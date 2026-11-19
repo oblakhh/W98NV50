@@ -35,10 +35,8 @@
  *              default), 0 dark.
  *   DosFlip    1 the display start written as one (the default), 0 the
  *              VBIOS's three writes.
- *   DosRetrace 1 port 3DAh's retrace bit lasts 16 lines in such
- *              a program (the default; needs DosFlip), 0 the card's. The
- *              port is taken over from the VDD at Init_Complete unless
- *              this or DosFlip is 0 then.
+ *   DosRetrace 1 port 3DAh's retrace bit lasts 15 lines in such a program
+ *              (the default; needs DosFlip), 0 as the VBIOS set it.
  * DosSecond, DosFlip and DosRetrace are read again at every MODE_SET.
  * Registered only at a boot load (Init_Complete arrives), never when a
  * tool loaded the VxD beside another display driver.
@@ -189,7 +187,6 @@ static void mv_log_outputs(u32 fn)
  * once (a program that scrolls with the VGA's two registers alone). */
 #define FLIP_POLL_MS    10u         /* the time-out that looks at held bytes */
 #define FLIP_HOLD_RUN_MS 30u        /* held bytes are written when the VM has run this long without writing CR35 */
-#define RETRACE_LINES   16u         /* port 3DAh's retrace bit, from the line the start is taken on */
 #define FLIP_LOWONLY    3u          /* that many times in a row with no CR35 between: a program of CR0C/CR0D alone */
 #define FLIP_TRACE      96u
 
@@ -210,11 +207,12 @@ static u64 mv_last_commit;
 #define FLIP_GAPS  7u
 static u32 mv_h_line[FLIP_LINES], mv_h_gap[FLIP_GAPS];
 static u32 mv_sync_end, mv_first, mv_total;
+#define FLIP_STARTS 10u
+static u32 mv_start_v[FLIP_STARTS], mv_start_n[FLIP_STARTS + 1], mv_n_port;  /* the starts written, by value */
+static u32 mv_start_succ[FLIP_STARTS], mv_start_prev, mv_n_repeat, mv_n_order;
+static u32 mv_cr11, mv_cr11_ours, mv_cr11_set;    /* DosRetrace: the VM's CR11, and that ours is in the register */
 static u32 mv_n_4f07[3];            /* INT 10h 4F07h calls: BL=00h, BL=80h, other */
-/* port 3DAh (DosRetrace) */
-static u32 mv_retrace, mv_old_3da, mv_n_3da, mv_n_3da_wide;
-static u32 mv_3da_lo, mv_3da_hi, mv_3da_h[16];
-static u32 mv_tk_ecx;
+static u32 mv_retrace;              /* DosRetrace */
 static u32 mv_exec_ms;
 static u32 mv_flush_to;
 static u32 mv_take[2];              /* head 0's lines before which a commit waits (the line counter's value) */
@@ -267,24 +265,6 @@ __declspec(naked) static void __cdecl vmm_vm_exec_time(u32 vm)
         dw      0x0040
         dw      0x0001
         mov     mv_exec_ms, eax
-        popad
-        ret
-    }
-}
-
-/* VDD_Takeover_VGA_Port (VDD 13h): EDX = the port, ECX = the new routine;
- * returns the VDD's in ECX */
-__declspec(naked) static void __cdecl vdd_takeover(u32 port, u32 handler)
-{
-    (void)port; (void)handler;
-    _asm {
-        pushad
-        mov     edx, [esp + 36]
-        mov     ecx, [esp + 40]
-        int     20h
-        dw      0x0013
-        dw      0x000A
-        mov     mv_tk_ecx, ecx
         popad
         ret
     }
@@ -354,22 +334,94 @@ static void flip_stats(u32 line)
     mv_last_commit = now;
 }
 
+/* TEST HOOK, DosFlipTest (a DWORD in the settings key, read with the other
+ * switches; never set in normal use): finds the line on which the display
+ * takes the start, which the guard of flip_commit must know and which is
+ * measured only for an unscaled raster (docs/hw/display.md "Display
+ * start"). A start whose CR35 half comes 40 us after its low half shows a
+ * frame from a mixed address when the display takes the start in between.
+ * With the switch set, starts written while the line counter is inside a
+ * window are split that way, and no line is guarded; under a program that
+ * flips without waiting (VBEPACE's phase f, thousands of flips a second)
+ * the wrong frames come many times a second while the window holds the
+ * line, and not otherwise. 1: the window is 64 lines and moves on by 64
+ * every 4 s, through the whole raster again and again; a value from 16:
+ * 8 lines, from that line on, 8 further every 4 s, for 64 lines. Each
+ * window is a log line. */
+static u32 mv_test, mv_test_lo, mv_test_hi, mv_test_split;
+static u64 mv_test_t;
+
+static nv_bool flip_test_window(u32 line)
+{
+    u64 now = os_time_us();
+    u32 step = mv_test == 1u ? 64u : 8u, base = mv_test == 1u ? 0u : mv_test, span = mv_test == 1u ? mv_total : 64u;
+    if (!mv_total) return NV_FALSE;
+    if (!mv_test_t || now - mv_test_t >= 4000000u) {
+        if (mv_test_t) mv_test_lo += step;
+        if (!mv_test_t || mv_test_lo >= base + span) mv_test_lo = base;
+        mv_test_hi = mv_test_lo + step;
+        os_warn("minivdd: flip: TEST HOOK DosFlipTest %u: starts written at lines %u to %u are split from now on (%u split in "
+                "the window before)", mv_test, mv_test_lo % mv_total, (mv_test_hi - 1u) % mv_total, mv_test_split);
+        mv_test_split = 0;
+        mv_test_t = now;
+    }
+    if (line < mv_test_lo % mv_total) line += mv_total;
+    return line >= mv_test_lo % mv_total && line < mv_test_lo % mv_total + step ? NV_TRUE : NV_FALSE;
+}
+
 /* the three registers as one, interrupts off: not on the two lines before
  * the display takes the start (a line is 32 us in the VBIOS's raster, the
  * six port writes take a few) */
 static void flip_commit(u32 cr35)
 {
     struct nv50_core *c = &mv_vxd->core;
-    u32 f = cpu_save_flags_cli(), line, n = 0, k;
+    u32 f = cpu_save_flags_cli(), line, n = 0, k, start;
     for (;;) {
         line = nv_rd32(c, 0x616340) & 0xffffu;
         for (k = 0; k < 2; k++) if (mv_take[k] && line + 2u >= mv_take[k] && line < mv_take[k]) break;
-        if (k == 2 || ++n > 4000u) break;
+        if (k == 2 || mv_test || ++n > 4000u) break;
     }
     if (n) mv_n_guard++;
-    if (mv_pend & 2u) crtc_out(0x0d, mv_held[1]);
-    if (mv_pend & 1u) crtc_out(0x0c, mv_held[0]);
-    crtc_out(0x35, cr35);               /* last: the index the VM selected stays selected */
+    /* through the engine's mirror of the CRTC (0x619400 + index, whole
+     * dwords: CR0C and CR0D are one, CR35 lies in the next): two stores
+     * one after the other, a fraction of a microsecond between them where
+     * six port writes take several. A dword that does not read back is
+     * written again through the ports. */
+    {
+        u32 a = nv_rd32(c, 0x61940c), b = nv_rd32(c, 0x619434), na, nb;
+        na = a;
+        if (mv_pend & 1u) na = (na & ~0x000000ffu) | mv_held[0];
+        if (mv_pend & 2u) na = (na & ~0x0000ff00u) | (u32)mv_held[1] << 8;
+        nb = (b & ~0x0000ff00u) | (cr35 & 0xffu) << 8;
+        nv_wr32(c, 0x61940c, na);
+        if (mv_test && flip_test_window(line)) {        /* TEST HOOK (DosFlipTest): the two halves 40 us apart */
+            u64 t = os_time_us();
+            while (os_time_us() - t < 40u) ;
+            mv_test_split++;
+        }
+        nv_wr32(c, 0x619434, nb);
+        if (nv_rd32(c, 0x61940c) != na || nv_rd32(c, 0x619434) != nb) {
+            mv_n_port++;
+            if (mv_pend & 2u) crtc_out(0x0d, mv_held[1]);
+            if (mv_pend & 1u) crtc_out(0x0c, mv_held[0]);
+            crtc_out(0x35, cr35);
+            io_out8(0x3d4, 0x35);
+        }
+        start = (na & 0xffu) << 8 | ((na >> 8) & 0xffu) | (cr35 & 0xffu) << 16;
+    }
+    for (k = 0; k < FLIP_STARTS; k++) {
+        if (mv_start_n[k] && mv_start_v[k] == start) break;
+        if (!mv_start_n[k]) { mv_start_v[k] = start; break; }
+    }
+    mv_start_n[k < FLIP_STARTS ? k : FLIP_STARTS]++;
+    /* the order: each value's successor as first seen; a start equal to
+     * the one before, or another successor than the first time, is counted */
+    if (k < FLIP_STARTS && mv_start_prev < FLIP_STARTS) {
+        if (k == mv_start_prev) mv_n_repeat++;
+        else if (!mv_start_succ[mv_start_prev]) mv_start_succ[mv_start_prev] = k + 1u;
+        else if (mv_start_succ[mv_start_prev] != k + 1u) mv_n_order++;
+    }
+    mv_start_prev = k;
     mv_pend = 0;
     mv_low_row = 0;
     mv_n_commit++;
@@ -480,6 +532,11 @@ u32 __cdecl nv50vxd_crtc_out(u32 vm, u32 index, u32 data)
             }
         }
     }
+    if (index == 0x11u && mv_cr11_set) {                /* the VM's own CR11: kept, the retrace's end stays ours */
+        mv_cr11 = data;
+        mv_cr11_ours = (data & 0xf0u) | (mv_cr11_ours & 0x0fu);
+        data = mv_cr11_ours;
+    }
     f = cpu_save_flags_cli();
     crtc_out(index, data);
     cpu_restore_flags(f);
@@ -544,73 +601,43 @@ __declspec(naked) static void mv_e16(void)
     }
 }
 
-/* ---- port 3DAh: a longer retrace bit (DosRetrace)
- * A program that waits for the vertical retrace polls bit 3 of port 3DAh.
- * In the VBIOS's VBE rasters the card sets it when head 0's line counter
- * reaches the picture's height, the line on which the display takes the
- * start, for 3 to 6 lines (105 us on the test PC, 2026-11-18; lines 600 to
- * 605 of 628 in the VM, 2026-11-19): a start written at the bit is shown
- * from the frame after the next. Windows takes the DOS VM off the CPU for
- * 100 to 250 us about 70 times a second, so now and then the whole pulse
- * falls into such a stretch and the wait takes the next one: a frame
- * shown twice, about once in 500. A start written a few lines later is
- * shown with the same frame, so in the trapped VM the bit is reported set
- * for RETRACE_LINES from that line on (0.5 ms in the 525-line raster),
- * read from the line counter; the other bits are the port's.
- *
- * The port is the VDD's: VDD_Takeover_VGA_Port puts this routine in
- * front of the VDD's own, which it hands back. Those routines are entered
- * with EAX = the data, EBX = the VM, EDX = the port, EDI = the VDD's data
- * of the VM, and the flags as input (ZF set: a write; CF set: the VM has
- * the hardware), one byte at a time (docs/ddi/runtime.md section 13): every
- * register and the flags go on to the VDD's routine as they came unless
- * the read is answered here. */
-u32 __cdecl nv50vxd_io_3da(u32 vm);
-u32 __cdecl nv50vxd_io_3da(u32 vm)
+/* ---- a longer retrace bit (DosRetrace)
+ * A program that waits for the vertical retrace polls bit 3 of port 3DAh,
+ * 105 us long in the VBIOS's 640x480 raster (lines 491 to 496 of 525 on
+ * the test PC; 599 to 605 of 628 in the VM's 800x600 one). Windows takes
+ * the DOS VM off the CPU for 100 to 250 us about 70 times a second, so
+ * now and then the whole pulse falls into such a stretch and the wait
+ * takes the next one: a frame shown twice. The bit follows the VGA CRTC's
+ * vertical retrace registers, not the head's sync: it starts on CR10's
+ * line and ends when the line counter's low four bits equal CR11's. With
+ * the end set fifteen lines after the start the card itself holds the bit
+ * that long (0.48 ms in the 525-line raster, still inside the picture's
+ * last lines and the blank, long before the display takes the next
+ * start); the head's raster and the sync the screen gets do not change
+ * (0x610b04 the same, VM, 2026-11-19). Nothing is trapped for it: a first
+ * version answered every read of the port from a trap, which cost Duke
+ * Nukem 3D 82000 traps a second on the test PC. The VM's own CR11 is put
+ * back when the trap of the display start ends. */
+static void retrace_cr11(nv_bool on)
 {
-    struct nv50_core *c = &mv_vxd->core;
-    u32 v, line;
-    if (!mv_retrace || !mv_flip_vm || vm != mv_flip_vm) return 0;
-    vdd_get_vm_info();
-    if (mv_crtc_vm != vm) return 0;
-    v = io_in8(0x3da);
-    line = nv_rd32(c, 0x616340) & 0xffffu;
-    mv_n_3da++;
-    if ((v & 8u) && mv_total) {
-        if (line < mv_3da_lo) mv_3da_lo = line;
-        if (line > mv_3da_hi) mv_3da_hi = line;
-        mv_3da_h[(line * 16u / mv_total) & 15u]++;
+    u32 f = cpu_save_flags_cli(), idx = io_in8(0x3d4), cr10, cr11;
+    if (on) {
+        io_out8(0x3d4, 0x10); cr10 = io_in8(0x3d5);
+        io_out8(0x3d4, 0x11); cr11 = io_in8(0x3d5);
+        if (!mv_cr11_set || cr11 != mv_cr11_ours) mv_cr11 = cr11;  /* not ours in the register: a mode set wrote it */
+        mv_cr11_ours = (mv_cr11 & 0xf0u) | ((cr10 + 15u) & 0x0fu);
+        io_out8(0x3d5, (u8)mv_cr11_ours);
+        if (!mv_cr11_set || cr11 != mv_cr11_ours)
+            os_info("minivdd: flip: CR10 %02x, CR11 %02x -> %02x: the card's retrace bit lasts 15 lines", cr10, mv_cr11,
+                    mv_cr11_ours);
+        mv_cr11_set = 1;
+    } else if (mv_cr11_set) {
+        io_out8(0x3d4, 0x11);
+        io_out8(0x3d5, (u8)mv_cr11);
+        mv_cr11_set = 0;
     }
-    if (mv_take[0] && mv_total > mv_take[0] && (line + mv_total - mv_take[0]) % mv_total < RETRACE_LINES) {
-        if (!(v & 8u)) mv_n_3da_wide++;
-        v |= 8u;
-    }
-    return 0x80000000u | v;
-}
-
-__declspec(naked) static void mv_io_3da(void)
-{
-    _asm {
-        pushfd
-        jz      c3da                    ; a write: the VDD's
-        cmp     ebx, mv_flip_vm
-        jne     c3da
-        pushad
-        push    ebx
-        call    nv50vxd_io_3da
-        add     esp, 4
-        test    eax, eax
-        js      a3da
-        popad
-    c3da:
-        popfd
-        jmp     dword ptr mv_old_3da
-    a3da:
-        mov     byte ptr [esp + 28], al
-        popad
-        popfd
-        ret
-    }
+    io_out8(0x3d4, (u8)idx);
+    cpu_restore_flags(f);
 }
 
 static void flip_traps(u32 vm, nv_bool on)
@@ -618,11 +645,9 @@ static void flip_traps(u32 vm, nv_bool on)
     if (on) {
         vmm_trap_on(vm, 0x3d4);
         vmm_trap_on(vm, 0x3d5);
-        if (mv_old_3da && mv_retrace) vmm_trap_on(vm, 0x3da);
     } else {
         vmm_trap_off(vm, 0x3d4);
         vmm_trap_off(vm, 0x3d5);
-        if (mv_old_3da) vmm_trap_off(vm, 0x3da);
     }
 }
 
@@ -632,9 +657,13 @@ static void flip_disarm(const char *why, nv_bool vm_alive)
     if (!vm) return;
     mv_flip_vm = 0;
     mv_pend = 0;
+    if (!vm_alive) mv_cr11_set = 0;
     if (vm_alive) {
         vdd_get_vm_info();
-        if (mv_crtc_vm == vm) flip_traps(vm, NV_FALSE);     /* full screen: the VDD has them off; else its own setting stays */
+        if (mv_crtc_vm == vm) {
+            retrace_cr11(NV_FALSE);
+            flip_traps(vm, NV_FALSE);                       /* full screen: the VDD has them off; else its own setting stays */
+        }
     }
     os_info("minivdd: flip: vm %08x: off (%s): %u trapped accesses, %u start(s) written as one (%u waited for the line), "
             "%u late; CR35 at most %u us after the low bytes", vm, why, mv_n_traps, mv_n_commit, mv_n_guard, mv_n_flush,
@@ -644,13 +673,15 @@ static void flip_disarm(const char *why, nv_bool vm_alive)
             "came without one: the protected-mode interface)", mv_h_line[0], mv_h_line[1], mv_h_line[2], mv_h_line[3],
             mv_h_line[4], mv_h_line[5], mv_n_4f07[0], mv_n_4f07[1], mv_n_4f07[2]);
     os_info("minivdd: flip: from one start to the next: under 5 ms %u, to 14 ms %u, one frame (14-20 ms) %u, 20-30 ms %u, two "
-            "frames (30-37 ms) %u, 37-54 ms %u, longer %u; port 3DAh: %u trapped reads, %u answered \"retrace\" where the "
-            "port said no", mv_h_gap[0], mv_h_gap[1], mv_h_gap[2], mv_h_gap[3], mv_h_gap[4], mv_h_gap[5], mv_h_gap[6],
-            mv_n_3da, mv_n_3da_wide);
-    os_info("minivdd: flip: the port's own retrace bit seen set at lines %u to %u; by sixteenths of the raster: %u %u %u %u %u %u "
-            "%u %u %u %u %u %u %u %u %u %u", mv_3da_lo, mv_3da_hi, mv_3da_h[0], mv_3da_h[1], mv_3da_h[2], mv_3da_h[3], mv_3da_h[4],
-            mv_3da_h[5], mv_3da_h[6], mv_3da_h[7], mv_3da_h[8], mv_3da_h[9], mv_3da_h[10], mv_3da_h[11], mv_3da_h[12],
-            mv_3da_h[13], mv_3da_h[14], mv_3da_h[15]);
+            "frames (30-37 ms) %u, 37-54 ms %u, longer %u", mv_h_gap[0], mv_h_gap[1], mv_h_gap[2], mv_h_gap[3], mv_h_gap[4],
+            mv_h_gap[5], mv_h_gap[6]);
+    os_info("minivdd: flip: the starts by value (4-byte units x count): %x x%u, %x x%u, %x x%u, %x x%u, %x x%u, %x x%u, %x x%u, "
+            "%x x%u, %x x%u, %x x%u, others x%u; %u the same as the one before, %u out of the order first seen; %u written "
+            "through the ports (the mirror did not read back)",
+            mv_start_v[0], mv_start_n[0], mv_start_v[1], mv_start_n[1], mv_start_v[2], mv_start_n[2], mv_start_v[3],
+            mv_start_n[3], mv_start_v[4], mv_start_n[4], mv_start_v[5], mv_start_n[5], mv_start_v[6], mv_start_n[6],
+            mv_start_v[7], mv_start_n[7], mv_start_v[8], mv_start_n[8], mv_start_v[9], mv_start_n[9], mv_start_n[10], mv_n_repeat,
+            mv_n_order, mv_n_port);
     flip_trace_log();
 }
 
@@ -673,13 +704,15 @@ static void flip_arm(u32 vm, u32 mode)
     mv_total = nv_rd32(c, NV_PDISPLAY_HEAD_TOTAL(0) + 4) >> 16;
     if (mv_flip_vm != vm) {
         mv_n_traps = mv_n_commit = mv_n_guard = mv_n_flush = 0;
-        mv_low_row = mv_gap_max = mv_n_3da = mv_n_3da_wide = mv_low_seen = mv_tri_row = 0;
+        mv_low_row = mv_gap_max = mv_low_seen = mv_tri_row = 0;
         mv_last_commit = 0;
-        mv_3da_lo = 0xffffu; mv_3da_hi = 0;
-        os_memset(mv_3da_h, 0, sizeof mv_3da_h);
         os_memset(mv_h_line, 0, sizeof mv_h_line);
         os_memset(mv_h_gap, 0, sizeof mv_h_gap);
         os_memset(mv_n_4f07, 0, sizeof mv_n_4f07);
+        os_memset(mv_start_n, 0, sizeof mv_start_n);
+        os_memset(mv_start_succ, 0, sizeof mv_start_succ);
+        mv_start_prev = FLIP_STARTS;
+        mv_n_port = mv_n_repeat = mv_n_order = 0;
         mv_trace_n = 0;
         mv_n_first = 0;
         mv_trace_logged = mv_trace_on = NV_FALSE;
@@ -688,11 +721,11 @@ static void flip_arm(u32 vm, u32 mode)
     }
     mv_flip_vm = vm;
     flip_traps(vm, NV_TRUE);
+    if (mv_retrace) retrace_cr11(NV_TRUE);
     if (mv_n_arm++ < 16u)
         os_info("minivdd: flip: vm %08x set VBE mode %04x: CRTC ports trapped, the display start written as one (head 0: "
-                "sync to line %u, picture from %u, takes the start at %u, blank at %u, total %u); port 3DAh %s", vm, mode,
-                mv_sync_end, mv_first, mv_take[0], mv_take[1], mv_total,
-                mv_old_3da && mv_retrace ? "trapped: the retrace bit lasts 16 lines" : "not trapped");
+                "sync to line %u, picture from %u, takes the start at %u, blank at %u, total %u)", vm, mode, mv_sync_end,
+                mv_first, mv_take[0], mv_take[1], mv_total);
 }
 
 static void flip_event(u32 fn, u32 vm, const struct client_regs *r, u32 eax, u32 edx)
@@ -835,8 +868,16 @@ void vxd_minivdd_switches(void)
     if (!vxd_reg_number("DosSecond", &n)) sec = n ? NV50_DOS2ND_SAME : NV50_DOS2ND_DARK;
     if (!vxd_reg_number("DosFlip", &n)) flip = n ? 1u : 0u;
     if (!vxd_reg_number("DosRetrace", &n)) ret = n ? 1u : 0u;
+    n = 0;
+    if (vxd_reg_number("DosFlipTest", &n)) n = 0;
+    if (n != mv_test) {
+        mv_test = n;
+        mv_test_t = 0;
+        mv_test_lo = 0;
+        if (n) os_warn("minivdd: DosFlipTest %u: TEST HOOK: the display start is split inside a moving window of lines", n);
+    }
     if (!mv_vxd->open) flip = 0;
-    if (!flip || !mv_old_3da) ret = 0;
+    if (!flip) ret = 0;
     if (sec == mv_second && flip == mv_flip && ret == mv_retrace && mv_switches_logged) return;
     mv_switches_logged = NV_TRUE;
     mv_second = sec;
@@ -848,8 +889,7 @@ void vxd_minivdd_switches(void)
             "DosRetrace %u (its port 3DAh %s)", mv_second,
             mv_second == NV50_DOS2ND_SAME ? "shows the DOS box too" : "is dark in a DOS box", mv_flip,
             mv_flip ? "written as one: CR0C and CR0D held until CR35" : "the VBIOS's three writes", mv_retrace,
-            mv_retrace ? "shows the retrace for 16 lines" : !mv_old_3da && mv_flip ? "is the card's: not taken over at "
-            "the start" : "is the card's");
+            mv_retrace ? "holds the retrace bit 15 lines: CR11" : "holds it as the VBIOS set it");
 }
 
 /* Init_Complete of a boot load: the VDD loaded us as the display's
@@ -878,17 +918,6 @@ void vxd_minivdd_register(struct vxd_state *v)
     for (i = 0; i < sizeof mv_entries / sizeof mv_entries[0]; i++) {
         if (mv_table[mv_entries[i].fn]) taken++;
         mv_table[mv_entries[i].fn] = (u32)mv_entries[i].entry;
-    }
-    /* port 3DAh is taken over once and for good, unless DosRetrace was 0
-     * (or DosFlip, which it needs) when Windows started */
-    i = 1;
-    if (!vxd_reg_number("DosRetrace", &i) && !i) i = 0; else i = 1;
-    if (i && !vxd_reg_number("DosFlip", &i) && !i) i = 0; else if (i) i = 1;
-    if (i && v->open) {
-        vdd_takeover(0x3da, (u32)mv_io_3da);
-        if (mv_tk_ecx >= 0xC0000000u && mv_tk_ecx != (u32)mv_io_3da) mv_old_3da = mv_tk_ecx;
-        if (mv_old_3da) os_info("minivdd: port 3DAh taken over from the VDD (its routine at %08x)", mv_old_3da);
-        else os_err("minivdd: VDD_Takeover_VGA_Port(3DAh) answered %08x: not a routine of the VDD", mv_tk_ecx);
     }
     mv_table[MINIVDD_VIRTUALIZE_CRTC_IN] = (u32)mv_e16;
     mv_table[MINIVDD_VIRTUALIZE_CRTC_OUT] = (u32)mv_e17;
