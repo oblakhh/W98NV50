@@ -324,7 +324,7 @@ __declspec(naked) static void vxd_control(void)
  * api.h "16-bit callers": the same requests as DeviceIoControl, with the
  * caller's 16:16 pointers in ECX/EDX translated through its LDT.
  *
- * The request's struct must lie inside the selector's limit (docs/history/open-points-2026-11-13.md
+ * The request's struct must lie inside the selector's limit (vxd/design.md
  * section 2, review 2026-11-06): a caller with a short segment would
  * otherwise have the VxD read or write past it. The descriptor comes from
  * _GetDescriptor and is trusted only when its base is the one

@@ -88,7 +88,7 @@
  *    nv50hal.dll then keep writing port 0xE9 as before.
  *    Later in 9, no bump (new calls, nothing changes layout): BO_OWN and
  *    BO_STATS, the buffers of a process that dies without its cleanup
- *    (docs/history/open-points-2026-11-13.md section 2). A VxD from before answers
+ *    (vxd/design.md "Processes and reclaim"). A VxD from before answers
  *    ERROR_NOT_SUPPORTED; nv50hal.dll then leaves its BOs unowned, as
  *    before.
  *    Later in 9, no bump (new calls, nothing changes layout): GAMMA_SET,

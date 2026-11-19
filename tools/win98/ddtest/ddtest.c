@@ -768,15 +768,15 @@ static void surface_rw(LPDIRECTDRAW dd, DWORD w, DWORD h, DWORD bpp)
 /* ------------------------------------------------------- 16-bpp GDI readback
  * On a 16-bit desktop GDI's GetPixel reported each 5-bit channel one step
  * higher than DirectDraw wrote it (0x18 as 0x20, 0x30 as 0x38, 2026-11-06;
- * docs/history/open-points-2026-11-13.md section 4). The pixel's bits are ours; what GetPixel
+ * docs/ddi/runtime.md section 11). The pixel's bits are ours; what GetPixel
  * reports for them is not: Pixel and ColorInfo are DIBENG.DLL's
- * (drv16/dibthunk.asm forwards both), and the DIB engine widens each
- * channel to 8 bits by a rule of its own. Our part is the format it is
- * told: FIVE6FIVE at 16 bpp (drv16/modes.c), the 5:6:5 DirectDraw gets
- * (drv16/dd.c) and the scanout shows. A 5:5:5 reading of the written word
- * cannot give what was seen (word 0x1806, r 3 b 6, read as 5:5:5 is r 0x30
- * b 0x30, not r 0x20 b 0x38), and DirectDraw's Lock writes plain memory,
- * so the reading is the DIB engine's widening, which nothing documents.
+ * (drv16/dibthunk.asm forwards both), and the DIB engine widens each channel
+ * to 8 bits by a rule of its own. Our part is the format it is told: FIVE6FIVE
+ * at 16 bpp (drv16/modes.c), the 5:6:5 DirectDraw gets (drv16/dd.c) and the
+ * scanout shows. A 5:5:5 reading of the written word cannot give what was seen
+ * (word 0x1806, r 3 b 6, read as 5:5:5 is r 0x30 b 0x30, not r 0x20 b 0x38),
+ * and DirectDraw's Lock writes plain memory, so the reading is the DIB
+ * engine's widening, which nothing documents.
  *
  * So the expectation at 16 bpp is measured, not assumed: gdi16_calibrate
  * writes every value of each channel alone through DirectDraw (rows
@@ -1179,18 +1179,18 @@ static BOOL vxd_open(void)
 }
 
 /* ---------------------------------------------------------------- reclaim
- * docs/history/open-points-2026-11-13.md section 2: a process that leaves without releasing its
- * DirectDraw objects. ddtest starts itself as a child ("ddtest
+ * vxd/design.md "Processes and reclaim": a process that leaves without
+ * releasing its DirectDraw objects. ddtest starts itself as a child ("ddtest
  * reclaim-exit" / "reclaim-kill"), which makes 6 offscreen surfaces of
- * 256x256x32 and 2 textures of 256x256x32 with 4 mip levels (2.6 MB),
- * then leaves without a Release: ExitProcess (DirectDraw's own cleanup
- * runs in its DLL_PROCESS_DETACH) or TerminateProcess (no DLL detach:
- * only DirectDraw's helper process or the VxD's Destroy_Process reclaim,
- * vxd/process.c, can free them). Its exit code is the KB it took. The
- * parent then waits up to 10 s for GetAvailableVidMem to come back to
- * where it was and for the VxD's BO_STATS to hold no more BOs than before
- * and none waiting. After TerminateProcess the HAL's own count follows
- * DirectDraw's cleanup only: an info line, the VxD's count is the check. */
+ * 256x256x32 and 2 textures of 256x256x32 with 4 mip levels (2.6 MB), then
+ * leaves without a Release: ExitProcess (DirectDraw's own cleanup runs in its
+ * DLL_PROCESS_DETACH) or TerminateProcess (no DLL detach: only DirectDraw's
+ * helper process or the VxD's Destroy_Process reclaim, vxd/process.c, can free
+ * them). Its exit code is the KB it took. The parent then waits up to 10 s for
+ * GetAvailableVidMem to come back to where it was and for the VxD's BO_STATS
+ * to hold no more BOs than before and none waiting. After TerminateProcess the
+ * HAL's own count follows DirectDraw's cleanup only: an info line, the VxD's
+ * count is the check. */
 static BOOL vxd_stats(struct nv50_bo_stats_out *s)
 {
     DWORD got = 0;

@@ -17,8 +17,8 @@
 
 #define MAX_SURFACES 4096
 static SURFREC surfs[MAX_SURFACES];
-/* Two budgets (2026-11-10, docs/history/open-points-2026-11-13.md "vid_used counts only surface
- * BOs"; docs/design.md: Windows sees at most the capped total, the GPU's own
+/* Two budgets (2026-11-10, hal32/design.md section 5, "Two budgets";
+ * docs/design.md: Windows sees at most the capped total, the GPU's own
  * copies use the VRAM beyond it):
  *
  *   vid_used / vid_total()          what the application asked for: its
@@ -354,7 +354,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
         return DDERR_OUTOFVIDEOMEMORY;
     }
     /* this process's: the VxD frees them if it dies without DirectDraw's
-     * cleanup (docs/history/open-points-2026-11-13.md section 2) */
+     * cleanup (vxd/design.md "Processes and reclaim") */
     vxd_bo_own(out.handle);
     vxd_bo_own(zc);
     ZeroMemory(&surfs[i], sizeof surfs[i]);

@@ -422,14 +422,14 @@ static DWORD DriverInit_body(DWORD context)
  * loads the DLL into applications. A process that
  * is killed gets no DLL_PROCESS_DETACH, so a count stayed above zero for
  * good and the 3D buffers (the 16 MB vertex ring among them) leaked when
- * the DLL went (docs/history/open-points-2026-11-13.md section 2). Each detach drops its own pid
- * and those of processes that are gone (hal_process_alive, as vxd.c gives
- * back VxD handles); the 3D buffers go when none is left. A live process
- * is never taken for gone (OpenProcess opens any live pid on Win9x); a
- * dead one whose pid a new process took keeps the buffers (a leak, as
- * before). A process the table cannot hold counts in `untracked`, which
- * keeps them too. The table and the 3D buffers' teardown are the HAL
- * lock's (DllMain takes it, hal_lock_dllmain). */
+ * the DLL went (hal32/design.md section 1, "Attach and detach"). Each detach
+ * drops its own pid and those of processes that are gone (hal_process_alive,
+ * as vxd.c gives back VxD handles); the 3D buffers go when none is left. A
+ * live process is never taken for gone (OpenProcess opens any live pid on
+ * Win9x); a dead one whose pid a new process took keeps the buffers (a leak,
+ * as before). A process the table cannot hold counts in `untracked`, which
+ * keeps them too. The table and the 3D buffers' teardown are the HAL lock's
+ * (DllMain takes it, hal_lock_dllmain). */
 #define MAX_ATTACHED 64
 static DWORD attached[MAX_ATTACHED];
 static LONG untracked;

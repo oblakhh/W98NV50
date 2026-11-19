@@ -1347,13 +1347,13 @@ static void lv_draw_rect(int x0, int y0, int x1, int y1, DWORD c)
 }
 
 /* MultiplyTransform(WORLD, translate (8, 6)) between BeginStateBlock and
- * EndStateBlock over an identity world (docs/history/open-points-2026-11-13.md section 2). D3D8
- * does not record MultiplyTransform: it changes the device's world at
+ * EndStateBlock over an identity world (hal32/design.md "21. State blocks").
+ * D3D8 does not record MultiplyTransform: it changes the device's world at
  * once and the block holds nothing (Wine d3d8 tests/device.c
- * test_multiply_transform, written against Windows; the card 2026-11-10).
- * Red right after recording: already 8, 6 off; green after one apply:
- * the same; blue after the world is reset to identity and the block
- * applied twice: in place (a recorded multiply or product would move it). */
+ * test_multiply_transform, written against Windows; the card 2026-11-10). Red
+ * right after recording: already 8, 6 off; green after one apply: the same;
+ * blue after the world is reset to identity and the block applied twice: in
+ * place (a recorded multiply or product would move it). */
 static void scene_sb_multiply(void)
 {
     D3DMATRIX i, p, t;
@@ -1390,16 +1390,16 @@ static void scene_sb_multiply(void)
 }
 
 /* DrawPrimitiveUP from an array that ends where a PAGE_NOACCESS page
- * begins (docs/history/open-points-2026-11-13.md §2): the HAL must read the draw's vertices and
- * nothing past them. 204 vertices (34 bands of two triangles: well above
- * the few vertices the runtime copies into its own buffer instead of
- * passing user memory) of the 20-byte TLV, drawn with the 28-byte FVF
- * XYZRHW | DIFFUSE | TEX1 at stride 20: each vertex's texture coordinates
- * read 8 bytes of the next vertex (unused: no texture), and the last
- * vertex's lie in the guard page. The HAL read them until 2026-11-10 (a
- * fault inside DrawPrimitives2 hangs Windows; with that HAL this scene
- * hangs). If the runtime refuses a stride shorter than the FVF, the same
- * array of TTLV at stride 28: then too no byte past it may be read. */
+ * begins (docs/ddi/runtime.md section 6): the HAL must read the draw's
+ * vertices and nothing past them. 204 vertices (34 bands of two triangles:
+ * well above the few vertices the runtime copies into its own buffer instead
+ * of passing user memory) of the 20-byte TLV, drawn with the 28-byte FVF
+ * XYZRHW | DIFFUSE | TEX1 at stride 20: each vertex's texture coordinates read
+ * 8 bytes of the next vertex (unused: no texture), and the last vertex's lie
+ * in the guard page. The HAL read them until 2026-11-10 (a fault inside
+ * DrawPrimitives2 hangs Windows; with that HAL this scene hangs). If the
+ * runtime refuses a stride shorter than the FVF, the same array of TTLV at
+ * stride 28: then too no byte past it may be read. */
 #define GUARD_BANDS 34
 static BYTE *g_guard_mem;               /* freed after the comparison (run's g_after) */
 static void guard_free(void)
@@ -3234,8 +3234,8 @@ static void point_tests(void)
 
 /* ------------------------------------------------------------ texture limits
  * The caps MaxTextureWidth/Height 4096 and MaxTextureRepeat 8192
- * (hal32/d3d/init.c extcaps; docs/history/open-points-2026-11-13.md "Caps without a test of their
- * own"). `d3d8test limits` runs only these.
+ * (hal32/d3d/init.c extcaps; hal32/design.md "25. Caps"). `d3d8test limits`
+ * runs only these.
  *
  * 4096x4096: one A8R8G8B8 level (64 MB, managed: the runtime's copy and
  * the HAL's surface and block-linear texture in video memory), every
@@ -3291,7 +3291,7 @@ static void scene_limits(void)
 }
 
 /* GetAvailableTextureMem against what a texture and a render target take
- * (docs/history/open-points-2026-11-13.md "vid_used counts only surface BOs"; hal32/surface.c, the
+ * (hal32/design.md section 5, "Two budgets"; hal32/surface.c, the
  * two budgets): the Windows-facing count holds what the application asked
  * for, so a 1024x1024 32-bit texture (4 MB) in D3DPOOL_DEFAULT takes its
  * 4 MB at CreateTexture and nothing more at the first draw that samples

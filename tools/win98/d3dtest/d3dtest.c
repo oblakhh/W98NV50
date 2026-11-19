@@ -3484,7 +3484,7 @@ static void tablefog_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
 /* ------------------------------------------- L: the DX5/DX6 interfaces */
 
 /*
- * Legacy Direct3D (docs/history/open-points-2026-11-13.md section 3 "Pre-DX7 behaviour"): the same
+ * Legacy Direct3D (hal32/design.md "Pre-DX7 contexts"): the same
  * kind of scenes through IDirect3D3/IDirect3DDevice3 (DX6: SetTexture and
  * the DX5 render states) and, where the runtime offers IDirect3D2 to this
  * program, IDirect3DDevice2 (DX5: TEXTUREHANDLE from

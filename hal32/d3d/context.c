@@ -220,7 +220,7 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
     prof_context(ctxs[i].id, TRUE);
     hal_log("ContextCreate: context %lu, interface %lu, pid %lx, dd local %08lx", ctxs[i].id, dxif, ctxs[i].pid,
             (DWORD)ctxs[i].ddlcl);
-    if (dxif < 3)                       /* docs/history/open-points-2026-11-13.md section 3, "Pre-DX7 behaviour" */
+    if (dxif < 3)                       /* hal32/design.md "Pre-DX7 contexts" */
         hal_log("ContextCreate: interface %lu is pre-DX7: TEXTUREHANDLE, TEXTUREMAPBLEND and the DX5 filter, address, "
                 "border, LOD bias and anisotropy states go to stage 0 (legacy.c)", dxif);
     log_surface("target", rt);
