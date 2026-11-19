@@ -28,6 +28,10 @@
  *               f  flips with 4F07h BL=00h as fast as they go, no wait
  *               p  flips through VBE 2.0's protected-mode interface (4F0Ah),
  *                  BL=80h, when the BIOS has one without a memory list
+ *               c  the VGA's start registers CR0C and CR0D written through
+ *                  the ports with no CR35, once a retrace (the picture moves
+ *                  eight lines up and down): for the driver's trap of the
+ *                  display start
  *   mode      a VBE mode number in hex; default: the 800x600 8 bpp mode with
  *             a linear framebuffer
  *
@@ -511,6 +515,33 @@ static void phase_flips(u32 secs, int how)
     vbe(0x4F07, 0x0080, 0, 0, 0);           /* page 0 again */
 }
 
+/* The VGA's own two start registers, CR0C and CR0D, written through the
+ * ports with no CR35 (a program that scrolls a VBE mode the VGA way): the
+ * start goes between line 0 and line 8 of page 0 once a retrace. For the
+ * driver's trap, which holds those two until CR35 comes. */
+static void phase_crtc(u32 secs)
+{
+    u64 t0, t, end;
+    u32 n = 0, start;
+    mark("[c] CR0C/CR0D alone, once a retrace");
+    note("\n[c] CR0C/CR0D alone, once a retrace\n", 0, 0, 0, 0);
+    t0 = rdtsc();
+    end = t0 + tsc_hz * secs;
+    do {
+        wait_retrace();
+        start = (n & 1) ? pitch * 8u / 4u : 0;
+        outp(0x3D4, 0x0C); outp(0x3D5, (start >> 8) & 0xFF);
+        outp(0x3D4, 0x0D); outp(0x3D5, start & 0xFF);
+        n++;
+        t = rdtsc();
+    } while (t < end);
+    outp(0x3D4, 0x0C); outp(0x3D5, 0);
+    outp(0x3D4, 0x0D); outp(0x3D5, 0);
+    outp(0x3D4, 0x0C);
+    note("crtc: %lu starts in %lu ms; CR0C reads %02lx at the end\n", n, us_of(t - t0) / 1000u, (u32)inp(0x3D5), 0);
+    vbe(0x4F07, 0x0080, 0, 0, 0);           /* page 0 again, CR35 too */
+}
+
 static void phase_vsync(u32 secs)
 {
     static struct hist h, hi;
@@ -696,6 +727,7 @@ int main(int argc, char **argv)
         case 'n': ensure_mode(); phase_flips(secs, FLIP_OWN); break;
         case 'f': ensure_mode(); phase_flips(secs, FLIP_FREE); break;
         case 'p': ensure_mode(); phase_flips(secs, FLIP_PMI); break;
+        case 'c': ensure_mode(); phase_crtc(secs); break;
         default: note_s("unknown phase in \"%s\"\n", ph); break;
         }
         log_flush();
