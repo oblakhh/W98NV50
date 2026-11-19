@@ -378,7 +378,7 @@ static DWORD DriverInit_body(DWORD context)
      * docs/history/plans/drivertab-plan.md T3): the flip rate under each flag
      * and vsync setting is what `ddtest vsync` measures */
     hi->ddCaps.dwCaps2 |= DDCAPS2_FLIPNOVSYNC | DDCAPS2_FLIPINTERVAL;
-    /* the primary's gamma ramp (hal32/README.md "Gamma"): the runtime takes
+    /* the primary's gamma ramp (hal32/design.md "9. Gamma"): the runtime takes
      * it to GDI, nv50.drv's DDIGammaRamp, the VxD's GAMMA_SET; what
      * `gammatest ddraw` checks */
     if (hal_gamma()) hi->ddCaps.dwCaps2 |= DDCAPS2_PRIMARYGAMMA;

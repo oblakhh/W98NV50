@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * prof.h - nv50hal.dll's profile: where the CPU's time goes and where it
- * waits for the GPU (hal32/README.md "Profile").
+ * waits for the GPU (hal32/design.md "Profile").
  *
  * Off unless HKLM\Software\nvlegacy\nv50 Profile (DWORD) is non-zero, read
  * at every ContextCreate (d3d/context.c, like PsDebug). Off, each probe is

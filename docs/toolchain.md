@@ -528,8 +528,8 @@ kernel32.dll,user32.dll` (2026-11-08: `,advapi32.dll` too, for the
 PsDebug registry value; ADVAPI32 is in the shared arena on Win98 SE,
 image base 0xBFE80000 in the VM's copy, like KERNEL32 0xBFF70000, USER32
 0xBFC00000 and GDI32 0xBFF20000, while MSVCRT's 0x78000000 is per
-process; its registry calls are VxDCalls into VMM, hal32/README.md
-"PsDebug").
+process; its registry calls are VxDCalls into VMM, hal32/design.md
+section 1).
 
 Recommendations for `hal32/`: link as hellodll does (`-nostartfiles`, own
 `DllMain` entry, `.def` exports), or go further to vmhal9x's `-nostdlib`

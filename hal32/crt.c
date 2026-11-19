@@ -2,7 +2,7 @@
 /*
  * crt.c - the few C library functions the shader compiler (shader/ir,
  * shader/frontend, shader/backend/nv50) needs inside nv50hal.dll, which
- * links no C runtime (hal32/README.md D2).
+ * links no C runtime (hal32/design.md section 1).
  *
  * Not msvcrt.dll: this DLL's import table is in its shared data, patched
  * once, and msvcrt is loaded per process (at its preferred base usually,

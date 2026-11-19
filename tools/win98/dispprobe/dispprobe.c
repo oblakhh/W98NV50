@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * dispprobe.c - where does the display start live on this card in VBE
- * modes, and how does vertical blank look (hal32/README.md H3; rule 5:
+ * modes, and how does vertical blank look (hal32/design.md section 7; rule 5:
  * diff first, write second).
  *
  * Lets the VBE BIOS move the display start (nv50.drv's private escape

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * d3dtest.c - checks of nv50hal.dll's Direct3D (hal32/README.md phase 5).
+ * d3dtest.c - checks of nv50hal.dll's Direct3D (hal32/design.md sections
+ * 10-24).
  *
  * D1 (targets and clears): a DX7 HAL device on an offscreen render target
  * with a Z buffer attached, in the desktop's format and, if the runtime
@@ -2092,7 +2093,7 @@ static DWORD want_bump_l6(DWORD x, DWORD y)
 /* D3DRENDERSTATE_COLORKEYENABLE with a source-keyed texture (DDSD_CKSRCBLT
  * or a later SetColorKey): texels matching the key are not drawn, so the
  * untextured background quad shows there, the texture everywhere else
- * (hal32/README.md "Colour keying"). The 8 x 8 texture is the grid with
+ * (hal32/design.md "Colour keying"). The 8 x 8 texture is the grid with
  * the key's magenta on every third diagonal (the grid's own texel (3, 6)
  * is magenta too); in A8R8G8B8 the key texels in odd columns have alpha
  * 0x80, which is not the key (alpha is part of it: Windows, Wine ddraw4.c

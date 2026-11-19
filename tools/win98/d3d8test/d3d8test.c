@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * d3d8test.c - checks of nv50hal.dll's DX8 path (hal32/README.md D7).
+ * d3d8test.c - checks of nv50hal.dll's DX8 path (hal32/design.md section 20).
  *
  * A DX8 HAL device (windowed, hardware vertex processing) draws into a
  * lockable render target with a D16 depth buffer; the target is read back

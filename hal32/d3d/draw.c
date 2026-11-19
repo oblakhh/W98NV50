@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * draw.c - drawing with the fixed-function programs (hal32/README.md D2).
+ * draw.c - drawing with the fixed-function programs (hal32/design.md section
+ * 16).
  *
  * Per draw: the framebuffer (hw.c), the fixed-function keys from the
  * context's state (shader/frontend: ff_build_keys), the two programs from

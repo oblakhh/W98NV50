@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * gammatest.c - the display's gamma ramp through every Win98 API that sets
- * one (hal32/README.md "Gamma", api.h GAMMA_*).
+ * one (hal32/design.md "9. Gamma", api.h GAMMA_*).
  *
  *   gammatest          gdi, ddraw, d3d8, crash (below), in that order
  *   gammatest gdi      GDI's SetDeviceGammaRamp on the desktop as it is

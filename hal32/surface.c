@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * surface.c - nv50hal.dll's video memory: CreateSurface, DestroySurface,
- * Lock, GetAvailDriverMemory (hal32/README.md H1).
+ * Lock, GetAvailDriverMemory (hal32/design.md section 5).
  *
  * Each offscreen surface is a VRAM buffer object of nv50core.vxd
  * (BO_ALLOC: pitch-linear, mapped for the CPU through BAR1), its fpVidMem
@@ -262,7 +262,7 @@ void surf_free_list_after_fault(LPDDRAWI_DDRAWSURFACE_LCL *l, DWORD n)
  * when the format asks for stencil. Mesa's kinds for Z16 (0x6c) and Z24S8
  * (0x28) are bank-swizzled, which the core does not give out yet; the
  * float depth buffer is at least as precise as 24-bit fixed point over
- * [0, 1] (hal32/README.md D1). */
+ * [0, 1] (hal32/design.md section 14). */
 BOOL is_dxt(DWORD fourcc)
 {
     return fourcc >= MAKEFOURCC('D', 'X', 'T', '1') && fourcc <= MAKEFOURCC('D', 'X', 'T', '5') &&

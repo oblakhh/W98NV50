@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * d3d.h - the Direct3D part of nv50hal.dll (hal32/README.md, phase 5).
+ * d3d.h - the Direct3D part of nv50hal.dll (hal32/design.md sections 10-29).
  *
  * D0 (discovery): the HAL offers a DX7-level Direct3D device and logs what
  * the runtime does with it; nothing is drawn yet. The DLL's data is shared
@@ -234,7 +234,7 @@ DWORD WINAPI ValidateTextureStageState32(LPD3DHAL_VALIDATETEXTURESTAGESTATEDATA 
 DWORD WINAPI SetRenderTarget32(LPD3DHAL_SETRENDERTARGETDATA d);
 DWORD WINAPI Clear32(LPD3DHAL_CLEARDATA d);
 
-/* PsDebug (hal32/README.md "PsDebug"): a bisecting switch for ps 1.4
+/* PsDebug (hal32/design.md "PsDebug"): a bisecting switch for ps 1.4
  * programs, HKLM\Software\nvlegacy\nv50 PsDebug (DWORD, absent = 0), read
  * at every ContextCreate. Bits 0-6 go to the compiler (shader.h
  * SH_DEBUG_*, part of the program cache key); the HAL applies these to the

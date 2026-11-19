@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * shadow.c - render target shadows (hal32/README.md D1; multisampled
+ * shadow.c - render target shadows (hal32/design.md section 13; multisampled
  * shadows docs/history/plans/fsaa-plan.md T10).
  *
  * The 3D engine draws into a block-linear copy of each render target (the

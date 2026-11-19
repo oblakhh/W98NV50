@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * flip.c - nv50hal.dll's flips and vertical blank (hal32/README.md H3).
+ * flip.c - nv50hal.dll's flips and vertical blank (hal32/design.md section 7).
  *
  * In the VBE modes the head shows the picture that starts at the VGA
  * CRTC's start address; nv50core.vxd moves it (SCANOUT_BASE) and reports

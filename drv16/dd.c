@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * dd.c - nv50.drv's half of the DirectDraw hand-off (hal32/README.md H0).
+ * dd.c - nv50.drv's half of the DirectDraw hand-off (hal32/design.md section
+ * 2).
  *
  * DirectDraw talks to the display driver through Control(DCICOMMAND) with a
  * DCICMD (hal32/ddi/ddhandoff9x.h). nv50.drv keeps DDRAW16's SetInfo, names

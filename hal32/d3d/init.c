@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * init.c - Direct3D in DDHALINFO and GetDriverInfo (hal32/README.md D0).
+ * init.c - Direct3D in DDHALINFO and GetDriverInfo (hal32/design.md section
+ * 10).
  *
  * The hand-off follows what a working Win9x HAL does (ref/vmhal9x, read
  * for the sequence, nothing copied): DDHALINFO carries flat 32-bit
@@ -56,7 +57,7 @@ static void primcaps(D3DPRIMCAPS *c)
                      D3DPSHADECAPS_SPECULARGOURAUDRGB | D3DPSHADECAPS_ALPHAFLATBLEND |
                      D3DPSHADECAPS_ALPHAGOURAUDBLEND | D3DPSHADECAPS_FOGFLAT | D3DPSHADECAPS_FOGGOURAUD;
     /* TRANSPARENCY: COLORKEYENABLE discards stage 0's source-keyed texels
-     * in the pixel programs (hal32/README.md "Colour keying"); backed by
+     * in the pixel programs (hal32/design.md "Colour keying"); backed by
      * d3dtest's `CK` lines and the DX6/DX5 colour key lines (CLAUDE.md
      * rule 1); drop it if one fails in the VM. Not COLORKEYBLEND (not
      * done). DX8 has no such bit (caps8 masks it). */
@@ -195,7 +196,7 @@ static void caps8(D3DCAPS8 *c)
     ZeroMemory(c, sizeof *c);
     c->DeviceType = D3DDEVTYPE_HAL;
     c->Caps2 = D3DCAPS2_CANRENDERWINDOWED;
-    if (hal_gamma()) c->Caps2 |= D3DCAPS2_FULLSCREENGAMMA;     /* hal32/README.md "Gamma"; `gammatest d3d8` */
+    if (hal_gamma()) c->Caps2 |= D3DCAPS2_FULLSCREENGAMMA;     /* hal32/design.md "9. Gamma"; `gammatest d3d8` */
     /* d3d8.dll derives PresentationIntervals from these two DirectDraw bits
      * in the driver's D3DCAPS8.Caps2, not from the field below and not from
      * DDHALINFO (its caps conversion at 0x410B12-0x410B32: ONE always,

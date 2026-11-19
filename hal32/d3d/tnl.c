@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * tnl.c - transform and lighting state (hal32/README.md D4).
+ * tnl.c - transform and lighting state (hal32/design.md section 19).
  *
  * The DP2 tokens SETTRANSFORM, CREATELIGHT, SETLIGHT and SETMATERIAL fill
  * the context's shadow; before a draw with untransformed vertices the

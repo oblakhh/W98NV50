@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * dp2.c - DrawPrimitives2 and the other per-context calls (hal32/README.md
- * D0: walk and log the token stream, draw nothing).
+ * dp2.c - DrawPrimitives2 and the other per-context calls (hal32/design.md
+ * sections 10 and 16).
  *
  * The walk is the parser later steps build on: every token's payload size
  * from the DDK layouts (hal32/ddi/d3dhal9x.h). Primitive tokens carry

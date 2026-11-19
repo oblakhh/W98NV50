@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * hw.c - the 3D engine for Direct3D (hal32/README.md D1).
+ * hw.c - the 3D engine for Direct3D (hal32/design.md section 12).
  *
  * The 3D object runs on the DirectDraw channel (every channel has it
  * bound, core/gr.c): rendering, the shadow copies and DirectDraw's blits

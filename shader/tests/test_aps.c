@@ -3,7 +3,7 @@
  * test_aps.c - 3DMark2001 SE's Advanced Pixel Shader water (ps_1_4, the
  * 48 tokens nv50hal logged in the VM on 2026-11-08) through the NV50
  * backend: where its five texture fetches land, and the PsDebug bisecting
- * aids (sh_parse_opts.debug, hal32/README.md "PsDebug").
+ * aids (sh_parse_opts.debug, hal32/design.md "PsDebug").
  *
  *  1. every fetch's register block starts on a multiple of 4 (ra.c: one
  *     aligned group of four per fetch, never shared by two fetches in

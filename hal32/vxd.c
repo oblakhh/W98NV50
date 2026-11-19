@@ -241,8 +241,8 @@ const struct nv50_settings *hal_settings(BOOL now)
  * the VxD's display path has the gamma ramp (GAMMA_GET answers with
  * NV50_GAMMAF_NATIVE: a native mode is up); asked whenever caps are
  * built (each mode set's DDCREATEDRIVEROBJECT, each GETD3DCAPS8). An
- * older VxD (no GAMMA_GET) or the VBE path: no gamma. hal32/README.md
- * "Gamma". */
+ * older VxD (no GAMMA_GET) or the VBE path: no gamma. hal32/design.md
+ * "9. Gamma". */
 BOOL hal_gamma(void)
 {
     static struct nv50_gamma g;

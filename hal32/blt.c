@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * blt.c - nv50hal.dll's DirectDraw channel and Blt on the 2D engine
- * (hal32/README.md H2).
+ * (hal32/design.md section 6).
  *
  * One channel for all processes, created by the first DriverInit and kept
  * in nv50.drv's shared block together with its struct pb (the DLL unloads
@@ -15,8 +15,8 @@
  * and the CPU: a blit that touches the primary first waits for the GDI
  * channel's last fence (wait_gdi), and then for its own fence before Blt
  * returns, so nothing GDI does afterwards can be overtaken by it. Blits
- * between offscreen surfaces stay asynchronous. (hal32/README.md, H2
- * decisions.)
+ * between offscreen surfaces stay asynchronous. (hal32/design.md
+ * section 6.)
  */
 #include "hal.h"
 #include "msaa.h"

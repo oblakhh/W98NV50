@@ -2517,7 +2517,8 @@ static void vsync_case(LPDIRECTDRAW dd, HWND wnd, const struct vcase *c, DWORD f
     if (!c->n && !fps) {
         /* Known hole of latest wins, recorded, not a check: without a HAL
          * call after the last flip, its start may still wait in the HAL
-         * (hal32/README.md). SCANOUT_STATUS goes to the VxD directly. */
+         * (hal32/design.md section 7). SCANOUT_STATUS goes to the VxD
+         * directly. */
         DWORD want_off = flips & 1 ? off1 : off0;
         Sleep(50);
         scan_status(&st);

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * nv50dd.h - the block nv50.drv shares with nv50hal.dll for the DirectDraw
- * hand-off (hal32/README.md, H0).
+ * hand-off (hal32/design.md section 2).
  *
  * nv50.drv allocates it once (DPMI memory in the shared arena, with an LDT
  * selector over it) and hands its flat address to DirectDraw as the

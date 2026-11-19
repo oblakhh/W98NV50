@@ -111,7 +111,7 @@ struct sh_parse_opts {
     /*
      * debug: bisecting aids (SH_DEBUG_*), 0 in normal use; part of the
      * cache key like the rest. The HAL sets it from the PsDebug registry
-     * value for ps 1.4 programs only (hal32/README.md "PsDebug").
+     * value for ps 1.4 programs only (hal32/design.md "PsDebug").
      */
     u32   debug;
 };

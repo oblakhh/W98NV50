@@ -88,7 +88,7 @@ UINT WINAPI __loadds SetPalette( UINT wStartIndex, UINT wNumEntries, LPVOID lpPa
  * with the ramp as WORD[3][256] (red, green, blue), the layout
  * DirectDraw's DDGAMMARAMP and Direct3D 8's D3DGAMMARAMP have too; on
  * Win9x IDirectDrawGammaControl and IDirect3DDevice8::SetGammaRamp are
- * expected to end here (hal32/README.md "Gamma"). The ramp goes to
+ * expected to end here (hal32/design.md "9. Gamma"). The ramp goes to
  * nv50core.vxd (GAMMA_SET/GET, api.h), which loads it into the heads'
  * LUT. TRUE when the VxD took it (or answered). */
 static struct nv50_gamma gamma_io;

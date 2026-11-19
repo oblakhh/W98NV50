@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * context.c - Direct3D contexts and DrawPrimitives2 surface handles
- * (hal32/README.md D0).
+ * (hal32/design.md section 10).
  *
  * ContextCreate gets the interface version in dwhContext (5 DX9, 4 DX8,
  * 3 DX7, 2 DX6, 1 DX5, 0 DX3; ref/vmhal9x d3dhal.c, read for the sequence)
@@ -70,8 +70,8 @@ SASSERT(MAX_HANDLES == HIDX_SLOTS, hidx_slots);
 DWORD d3d_log_budget = 700;
 
 /*
- * PsDebug (d3d.h, hal32/README.md): read at every ContextCreate, so a new
- * value takes effect with the next Direct3D context (programs compiled
+ * PsDebug (d3d.h, hal32/design.md section 28): read at every ContextCreate, so
+ * a new value takes effect with the next Direct3D context (programs compiled
  * with another value are other cache entries); hal_reg_dword (nv50hal.c).
  */
 DWORD d3d_ps_debug;

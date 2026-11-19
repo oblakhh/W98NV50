@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * texture.c - textures for the 3D engine (hal32/README.md D3).
+ * texture.c - textures for the 3D engine (hal32/design.md section 18).
  *
  * DirectDraw gives every mip level its own pitch-linear surface, which the
  * CPU (Lock) and the 2D engine (Blt) write; DXT1-5 levels are rows of

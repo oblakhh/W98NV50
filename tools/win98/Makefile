@@ -142,7 +142,8 @@ $(OUT)/dispprobe/dispprobe.exe: dispprobe/dispprobe.c ../../core/include/nv50cor
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# Phase 3 (hal32/README.md): DirectDraw through nv50hal.dll; results where the driver logs (TLOG).
+# Phase 3 (hal32/design.md sections 5-8): DirectDraw through nv50hal.dll;
+# results where the driver logs (TLOG).
 d3dtest: $(OUT)/d3dtest/d3dtest.exe
 $(OUT)/d3dtest/d3dtest.exe: d3dtest/d3dtest.c $(TLOG) ../../core/include/nv50core/api.h ../../core/msaa.c ../../core/msaa.h
 	@mkdir -p $(OUT)/d3dtest
@@ -209,7 +210,8 @@ $(OUT)/sehtest/sehtest.exe: sehtest/sehtest.c ../../hal32/seh.h ../../core/inclu
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # The gamma ramp through GDI, DirectDraw and Direct3D 8, checked against
-# nv50core.vxd's GAMMA_GET/GAMMA_LUT (hal32/README.md "Gamma"); results where the driver logs (TLOG).
+# nv50core.vxd's GAMMA_GET/GAMMA_LUT (hal32/design.md "9. Gamma"); results
+# where the driver logs (TLOG).
 gammatest: $(OUT)/gammatest/gammatest.exe
 $(OUT)/gammatest/gammatest.exe: gammatest/gammatest.c ../../core/include/nv50core/api.h $(TLOG)
 	@mkdir -p $(OUT)/gammatest
