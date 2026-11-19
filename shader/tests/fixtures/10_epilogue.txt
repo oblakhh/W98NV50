@@ -183,7 +183,7 @@ aux 16 = 0 0 1 1
 aux 17 = 0 0 1 0
 aux 18 = 1 -0.8 0 0
 tol 1e-4
-expect oC0 = 0.60653066 0 0.39346934 1  ; d = |(0.3 * 1 - 0.8) / 1| = |-0.5| = 0.5 (GeForce 8+ take |depth|, FF.md section 5); f = e^-0.5; window z stays in [0, 1] so the card runner can draw it
+expect oC0 = 0.60653066 0 0.39346934 1  ; d = |(0.3 * 1 - 0.8) / 1| = |-0.5| = 0.5 (GeForce 8+ take |depth|, shader/frontend/design.md section 5); f = e^-0.5; window z stays in [0, 1] so the card runner can draw it
 
 === fog epilogue after a ps_1_4 shader with two phases
 asm:

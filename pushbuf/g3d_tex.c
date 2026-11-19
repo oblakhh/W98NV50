@@ -20,9 +20,9 @@ typedef char g3d_wrap_numbers[(G3D_WRAP_REPEAT == NV_G80_TSC_WRAP_WRAP && G3D_WR
 /* nv50_formats.c's rows where they exist (D3D's A8R8G8B8 is gallium's
  * B8G8R8A8_UNORM); the bump formats are the HAL's: du and dv signed,
  * luminance unsigned, read in x, y and z by the fixed-function programs
- * (FF.md); B6G5R5's 5-bit du/dv read unsigned whatever the type says on
- * the G92 (STATUS.md 2026-11-03), hence L6V5U5's 32-bit copy. DXT blocks
- * are copied as 2 (DXT1) or 4 pixels of 4 bytes. */
+ * (shader/frontend/design.md); B6G5R5's 5-bit du/dv read unsigned whatever the
+ * type says on the G92 (STATUS.md 2026-11-03), hence L6V5U5's 32-bit copy. DXT
+ * blocks are copied as 2 (DXT1) or 4 pixels of 4 bytes. */
 const struct g3d_tex_fmt g3d_tex_fmts[G3D_TF_COUNT] = {
     [G3D_TF_BGRA8]       = { G3D_TIC0(A8B8G8R8, UNORM, UNORM, UNORM, UNORM, B, G, R, A), 1, 4, RAW32 },
     [G3D_TF_BGRX8]       = { G3D_TIC0(A8B8G8R8, UNORM, UNORM, UNORM, UNORM, B, G, R, ONE_FLOAT), 1, 4, RAW32 },

@@ -397,9 +397,9 @@ DWORD d3dtex_target(D3DCTX *c, DWORD stage)
     return !t ? 0 : t->nface == 6 ? IR_TEX_CUBE : IR_TEX_2D;
 }
 
-/* Colour keying (D3DRENDERSTATE_COLORKEYENABLE, FF.md "Colour keying"):
- * does the stage's texture have a source colour key, and its range for
- * the pixel program (texconv_ckey). DirectDraw keeps the key in the
+/* Colour keying (D3DRENDERSTATE_COLORKEYENABLE, shader/frontend/design.md
+ * "Colour keying"): does the stage's texture have a source colour key, and its
+ * range for the pixel program (texconv_ckey). DirectDraw keeps the key in the
  * surface's local (DDSD_CKSRCBLT at CreateSurface, SetColorKey later),
  * so this is read at every draw that keys. Keys on the top level, in
  * RGB formats (masks from the pixel format, or the display's); a key on

@@ -128,8 +128,9 @@ static const TXFMT fmts[] = {
       "A4R4G4B4", CONV_NONE },
     { 16, 0x0F00, 0, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A4B4G4R4 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), RAW16,
       "X4R4G4B4", CONV_NONE },
-    /* bump maps: du and dv signed, luminance unsigned in .z (FF.md: the
-     * fixed-function programs read du, dv from .xy and L from .z) */
+    /* bump maps: du and dv signed, luminance unsigned in .z
+     * (shader/frontend/design.md: the fixed-function programs read du, dv from
+     * .xy and L from .z) */
     { 16, 0x00FF, 0, BUMP, 1, 2, NV_TIC_0_COMPONENTS_SIZES_G8R8 | BUMP4 | SWZ(R, G, ONE_FLOAT, ONE_FLOAT), RAW16,
       "V8U8", CONV_NONE },
     /* L6V5U5: the G92 reads B6G5R5's 5-bit du/dv unsigned whatever the

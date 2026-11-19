@@ -64,7 +64,7 @@ struct g3d_tex_fmt {
 #define G3D_TF_BGR5X1       4   /* B5G5R5X1_UNORM: X1R5G5B5 */
 #define G3D_TF_BGRA4        5   /* B4G4R4A4_UNORM: A4R4G4B4 */
 #define G3D_TF_BGRX4        6   /* B4G4R4X4_UNORM: X4R4G4B4 */
-#define G3D_TF_DUDV8        7   /* bump du, dv: G8R8 signed, z and w read 1 (FF.md: L in .z): V8U8 */
+#define G3D_TF_DUDV8        7   /* bump du, dv: G8R8 signed, z and w read 1 (shader/frontend/design.md: L in .z): V8U8 */
 #define G3D_TF_DUDV8_L8     8   /* du, dv signed, luminance unsigned in z: X8L8V8U8, and L6V5U5's converted copy */
 #define G3D_TF_RGBA8_SNORM  9   /* R8G8B8A8_SNORM: Q8W8V8U8 */
 #define G3D_TF_DUDV16       10  /* R16_G16 signed, z and w read 1 (Mesa's R16G16_SNORM has z 0): V16U16 */

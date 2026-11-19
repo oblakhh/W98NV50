@@ -71,7 +71,7 @@ tree):
 | `vxd/` | `README.md`, `design.md` (the VxD, the mini-VDD, the registry switches) |
 | `drv16/` | `README.md`, `design.md` |
 | `hal32/` | `README.md`, `design.md` (sections numbered and cited), `history.md` |
-| `shader/` | `README.md` (the compiler's overview); `ir/`, `frontend/` and `backend/nv50/` each a `README.md` and a `design.md` (section numbers kept from the former READMEs and `FF.md`) |
+| `shader/` | `README.md` (the compiler's overview); `ir/`, `frontend/` and `backend/nv50/` each a `README.md` and a `design.md` (section numbers kept from the former READMEs and the former `FF.md`) |
 | `gl/` | `README.md`, `design.md` (the OpenGL driver; section 13 the OpenGL gates' full wording) |
 | `gl32/`, `tab32/`, `pushbuf/` | `README.md` each |
 | `tools/` | `README.md` (the tool index) and a `README.md` per tool folder |

@@ -8,7 +8,7 @@
  * pixel shader below 3.0 (Wine wined3d glsl_shader.c
  * shader_glsl_generate_ps_epilogue "SM < 3 does not replace the fog
  * stage"; the Windows results in Wine's d3d8 visual.c
- * fog_with_shader_test). Formulas: FF.md section 5.
+ * fog_with_shader_test). Formulas: design.md section 5.
  *
  * The depth of table fog comes either from FOG0 (the fixed-function
  * vertex program writes |z| or |w| there) or, behind an application

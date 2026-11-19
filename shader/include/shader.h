@@ -331,7 +331,7 @@ void sh_nv50_build_aux_cb(const struct sh_program *p, const float (*aux)[4],
  * frees with ir_module_fini(); on failure *m is finalised and diag says
  * why (SH_ERR_ARG for a malformed key). The programs read the constant
  * layout of shader/frontend/ffconst.h; the semantics they exchange are in
- * shader/frontend/FF.md. diag may be NULL.
+ * shader/frontend/design.md. diag may be NULL.
  */
 struct ffvs_key;
 struct ffps_key;

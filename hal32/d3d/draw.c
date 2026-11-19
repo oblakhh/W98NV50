@@ -150,7 +150,8 @@ void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
         if (rs == RS_COLORKEYBLENDENABLE && v) {
             /* DX7: key texels blended as transparent black instead of
              * discarded; no D3DPTEXTURECAPS_COLORKEYBLEND, so they are
-             * discarded as with COLORKEYENABLE alone (FF.md section 6) */
+             * discarded as with COLORKEYENABLE alone
+             * (shader/frontend/design.md section 6) */
             static DWORD n_ckb;
             if (!n_ckb++) hal_log("ctx %lu: COLORKEYBLENDENABLE is not done (no COLORKEYBLEND cap): keyed texels are "
                                   "discarded as with COLORKEYENABLE alone (logged once)", c->id);

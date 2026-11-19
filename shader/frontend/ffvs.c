@@ -3,13 +3,13 @@
  * ffvs.c - fixed-function vertex program generator: struct ffvs_key ->
  * IR module (docs/design.md "Shader pipeline", "Fixed-function keys",
  * "Emulated D3D features"). The constant layout is ffconst.h, the
- * VS -> PS semantic contract and every formula with its source FF.md.
+ * VS -> PS semantic contract and every formula with its source design.md.
  *
  * Formulas: the D3D9 SDK "Mathematics of Lighting", "Fog Formulas",
  * "Texture Coordinate Processing" pages (as documented, not in the repo),
  * cross-read with Wine's FFP generator (dlls/wined3d/glsl_shader.c,
  * shader_glsl_generate_ffp_vertex_shader) and, where they disagree, the
- * behaviour Wine's d3d9 visual tests record from Windows (FF.md lists
+ * behaviour Wine's d3d9 visual tests record from Windows (design.md lists
  * each case). No code is taken from Wine.
  *
  * Portable C99 subset (CLAUDE.md rule 2).

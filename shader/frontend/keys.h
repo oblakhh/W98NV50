@@ -25,7 +25,7 @@
  * are installed.
  *
  * The meaning of every field, which D3D state it derives from and the
- * canonicalisation rules are in FF.md ("Keys").
+ * canonicalisation rules are in design.md ("Keys").
  */
 #ifndef NV50_SH_KEYS_H
 #define NV50_SH_KEYS_H
@@ -337,7 +337,8 @@ struct ffps_key {
     u8 fog;                        /* enum ffps_fog */
     u8 fog_pos;                    /* table fog: depth from the fragment position input (IR_SEM_POSITION:
                                     * window z, 1/w) through c[FFPS_C_FOGSEL], not from FOG0: the vertex
-                                    * shader is the application's (FF.md section 5) */
+                                    * shader is the application's
+                                    * (design.md section 5) */
     u8 dither;                     /* enum ffps_dither: D3DRS_DITHERENABLE and the target's format */
     u8 ckey;                       /* colour keying: stage 0's sample within [c[FFPS_C_CKEY_LO],
                                     * c[FFPS_C_CKEY_HI]) in all four channels discards the pixel
@@ -446,7 +447,7 @@ void ff_build_keys(const struct ff_d3d_state *s, struct ffvs_key *vk, struct ffp
                    u8 light_order[FF_MAX_LIGHTS]);
 
 /*
- * State the generated programs cannot reproduce (FF.md "Gaps"); the HAL
+ * State the generated programs cannot reproduce (design.md "Gaps"); the HAL
  * checks this per draw and does not draw silently wrong. Nothing is
  * reported today; the values stay reserved:
  *   FF_UNSUP_TABLE_FOG_VS  (no longer reported: the pixel program takes the

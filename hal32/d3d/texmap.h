@@ -62,8 +62,9 @@ static const struct texmap_fmt texmap_fmts[] = {
     { 16, 0x7C00, 0, 0, G3D_TF_BGR5X1, "X1R5G5B5", TM_CONV_NONE },
     { 16, 0x0F00, 0xF000, 0, G3D_TF_BGRA4, "A4R4G4B4", TM_CONV_NONE },
     { 16, 0x0F00, 0, 0, G3D_TF_BGRX4, "X4R4G4B4", TM_CONV_NONE },
-    /* bump maps: du and dv signed, luminance unsigned in .z (FF.md: the
-     * fixed-function programs read du, dv from .xy and L from .z) */
+    /* bump maps: du and dv signed, luminance unsigned in .z
+     * (shader/frontend/design.md: the fixed-function programs read du, dv from
+     * .xy and L from .z) */
     { 16, 0x00FF, 0, TM_BUMP, G3D_TF_DUDV8, "V8U8", TM_CONV_NONE },
     /* L6V5U5: the G92 reads B6G5R5's 5-bit du/dv unsigned whatever the
      * TIC type says (STATUS.md 2026-11-03), so the copy is X8L8V8U8,

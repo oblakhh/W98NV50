@@ -2101,9 +2101,10 @@ static DWORD want_bump_l6(DWORD x, DWORD y)
  * SetColorKey(green, texel (4, 1)) before the right half's, 2 bilinear
  * filtering of 2 x 2 key blocks (a pixel whose four texels are all key is
  * discarded, one with none is the blend, the ones between are not judged:
- * FF.md section 6 item 13), 3 the keyed quad in front with Z on, then a
- * yellow quad behind it (a discarded pixel writes no depth: yellow at the
- * key texels), 4 a managed texture (the runtime's video-memory copy) */
+ * shader/frontend/design.md section 6 item 13), 3 the keyed quad in front with
+ * Z on, then a yellow quad behind it (a discarded pixel writes no depth:
+ * yellow at the key texels), 4 a managed texture (the runtime's video-memory
+ * copy) */
 #define CK_BG   0xFF2080F0
 #define CK_KEY  0xFFFF00FF
 #define CK_KEY2 0xFF00FF00
@@ -3303,7 +3304,8 @@ static void d4_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
  *     depth w, 1 / w linear on the screen;
  *   TFK_ORTHO: untransformed, orthographic projection: z_clip = z_view /
  *     10, linear on the screen (Wine d3d9 test_fog ortho rows; on an
- *     affine projection NVIDIA uses the vertex's z, FF.md section 6).
+ *     affine projection NVIDIA uses the vertex's z, shader/frontend/design.md
+ *     section 6).
  * The quads of TFK_PERSP and TFK_ORTHO are screen rectangles: in view
  * space their corners are (X, Y) on the screen times the depth (PERSP),
  * a plane whose depth runs from zl at the left edge to zr at the right.

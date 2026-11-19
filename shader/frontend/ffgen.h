@@ -93,7 +93,7 @@ static __inline void ffg_mov(struct ffg *g, struct ir_dst d, struct ir_src a) { 
 static __inline void ffg_sat(struct ffg *g, struct ir_dst d, struct ir_src a) { ffg_op1(g, IR_OP_MOV, d, a)->dst.sat = 1; }
 
 /*
- * fog.c: the fog stage (FF.md section 5) on temp rgb.xyz: mode is enum
+ * fog.c: the fog stage (design.md section 5) on temp rgb.xyz: mode is enum
  * sh_ps_fog (= enum ffps_fog); color / param / sel are the constant
  * operands (FOGCOLOR; (end, 1/(end-start), density); (A, B) of the depth
  * from the position input), depth_pos selects the fragment position

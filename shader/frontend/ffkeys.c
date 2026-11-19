@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * ffkeys.c - D3D state block -> fixed-function keys (keys.h, FF.md "Keys").
+ * ffkeys.c - D3D state block -> fixed-function keys (keys.h, design.md
+ * "Keys").
  *
  * Canonicalisation follows what D3D does with the state, so that every
  * state that draws the same thing gives the same key:
@@ -236,14 +237,15 @@ static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
     }
     for (i = 0; i < n; i++) {
         struct ffps_stage *st = &k->st[i];
-        /* PREMODULATE reads the next stage's texture (FF.md "Interpretations") */
+        /* PREMODULATE reads the next stage's texture (design.md
+         * "Interpretations") */
         if (st->cop == FF_D3DTOP_PREMODULATE && i + 1 < n && s->tex_target[i + 1] != IR_TEX_NONE)
             k->st[i + 1].tex = s->tex_target[i + 1];
     }
     /* colour keying (D3DRS_COLORKEYENABLE): stage 0's texture only, and
      * sampled for it even when no argument reads it, while stage 0 is
      * enabled (Wine utils.c wined3d_ffp_get_fs_settings, glsl_shader.c's
-     * tex_map; FF.md "Colour keying") */
+     * tex_map; design.md "Colour keying") */
     if (s->colorkey_enable && s->tex_ckey && n > 0 && s->tex_target[0] != IR_TEX_NONE) {
         k->ckey = 1;
         k->st[0].tex = s->tex_target[0];

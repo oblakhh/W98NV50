@@ -63,10 +63,10 @@ static __inline void texconv_l6v5u5(const u8 *src, u8 *dst, u32 n)
 /*
  * A texture's source colour key (DDCOLORKEY low / high value, in the
  * texture's own pixel format) as the range the pixel programs discard
- * (shader/frontend/ffconst.h FFPS_C_CKEY_LO / HI, FF.md "Colour keying"):
- * per channel (masks r, g, b, a; 0 = the format has none) the key's
- * value decoded as the sampler decodes it, v / (2^bits - 1), minus half a
- * step for lo, the high value's plus half a step for hi; a channel the
+ * (shader/frontend/ffconst.h FFPS_C_CKEY_LO / HI, shader/frontend/design.md
+ * "Colour keying"): per channel (masks r, g, b, a; 0 = the format has none)
+ * the key's value decoded as the sampler decodes it, v / (2^bits - 1), minus
+ * half a step for lo, the high value's plus half a step for hi; a channel the
  * format lacks gets (-1, 2), which every sample is in. A high value below
  * the low one in a channel (a single key whose high value was left 0)
  * counts as the low value.

@@ -20,7 +20,7 @@
  *   - "view space" = after WORLD and VIEW (D3D camera space); lights are
  *     given to D3D in world space and the HAL transforms them by VIEW.
  *
- * The meaning of each value and its D3D source is also tabled in FF.md.
+ * The meaning of each value and its D3D source is also tabled in design.md.
  */
 #ifndef NV50_SH_FFCONST_H
 #define NV50_SH_FFCONST_H
@@ -80,8 +80,8 @@
 /* Tweening: (D3DRS_TWEENFACTOR, 0, 0, 0) */
 #define FFVS_C_TWEEN           16
 
-/* 17..23 reserved. User clip planes (not generated yet, FF.md "Gaps"):
- * plane k in view space at FFVS_C_CLIPPLANE + k. */
+/* 17..23 reserved. User clip planes (design.md section 5, "User clip
+ * planes"): plane k in view space at FFVS_C_CLIPPLANE + k. */
 #define FFVS_C_CLIPPLANE       24   /* 24..31 */
 
 /*

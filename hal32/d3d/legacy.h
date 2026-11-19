@@ -243,7 +243,7 @@ static __inline u32 legacy_kind(u32 rs, u32 *def)
     case LG_RS_ROP2: *def = LG_R2_COPYPEN; return LG_UNSUPPORTED;     /* no ROP2 cap */
     case LG_RS_PLANEMASK: *def = 0xFFFFFFFFu; return LG_UNSUPPORTED;
     case LG_RS_ANTIALIAS:               /* no ANTIALIASSORT* cap (forced FSAA is the setting's) */
-    case LG_RS_WRAPU: case LG_RS_WRAPV: /* cylindrical wrapping, as WRAP0-7: not emulated (FF.md section 8) */
+    case LG_RS_WRAPU: case LG_RS_WRAPV: /* cylindrical wrapping, as WRAP0-7: not emulated (shader/frontend/design.md section 8) */
     case LG_RS_LINEPATTERN:             /* no LINEPATTERNREP cap */
     case LG_RS_STIPPLEDALPHA: case LG_RS_STIPPLEENABLE:  /* no stipple caps */
     case LG_RS_EDGEANTIALIAS:           /* no ANTIALIASEDGES cap */

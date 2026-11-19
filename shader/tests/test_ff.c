@@ -9,7 +9,7 @@
  *      raw D3D state (struct ff_d3d_state + the D3D-level scene below), NOT
  *      on keys or constants. Where the documentation is silent the choice
  *      is the one Windows makes according to the results recorded in Wine's
- *      d3d9 visual tests (FF.md lists each).
+ *      d3d9 visual tests (shader/frontend/design.md lists each).
  *   2. The path under test: ff_build_keys -> sh_build_ffvs/ffps -> IR,
  *      constants filled from the scene the way the HAL will (fill_consts,
  *      the ffconst.h contract), run in the CPU interpreter, VS outputs
@@ -758,7 +758,8 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
         if (!s->vs_is_ff && s->fog_table_mode >= 1 && s->fog_table_mode <= 3) {
             /* behind an application VS the pixel stage takes the depth from
              * the fragment position: z_clip = z_ndc * w (affine projection,
-             * NVIDIA: the vertex output z) or w (FF.md section 5) */
+             * NVIDIA: the vertex output z) or w (shader/frontend/design.md
+             * section 5) */
             float w = 1.0f / in->pos[3], zn = (in->pos[2] - sc->zmin) / (sc->zmax - sc->zmin);
             d = fabsf(proj_affine(&sc->proj) ? zn * w : w);
         }
@@ -2058,11 +2059,11 @@ static void test_dither(void)
         }
 }
 
-/* D3DRENDERSTATE_COLORKEYENABLE with a keyed stage-0 texture (FF.md
- * "Colour keying"): a 1x1 texture whose texel runs through every value of
- * one channel (the others at the key), in formats with 4..8 bits a
- * channel, with and without alpha; the pixel is discarded exactly when
- * the texel is the key (or in its range), against ref_ps; the key's range
+/* D3DRENDERSTATE_COLORKEYENABLE with a keyed stage-0 texture
+ * (shader/frontend/design.md "Colour keying"): a 1x1 texture whose texel runs
+ * through every value of one channel (the others at the key), in formats with
+ * 4..8 bits a channel, with and without alpha; the pixel is discarded exactly
+ * when the texel is the key (or in its range), against ref_ps; the key's range
  * is the HAL's (ffconst.h: value / (2^bits - 1) -+ half a step, a missing
  * channel (-1, 2)). Also: a key range, the texture read for the key
  * alone (SELECTARG1 DIFFUSE), and the colour of a kept pixel. */

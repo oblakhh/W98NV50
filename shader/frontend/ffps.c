@@ -10,7 +10,7 @@
  * generator (dlls/wined3d/glsl_shader.c shader_glsl_ffp_fragment_op) and
  * checked against Windows results recorded in Wine's d3d9 visual tests
  * (texop_test, fixed_function_bumpmap_test; tests/test_ff.c ports them).
- * FF.md lists every formula and the points where references disagree.
+ * design.md lists every formula and the points where references disagree.
  * No code is taken from Wine.
  *
  * Every stage result is saturated to [0, 1] (the fixed-function pipeline
@@ -125,7 +125,7 @@ static void top(struct psctx *p, u32 i, u32 op, u32 mask, s32 res,
         in = ffg_op(g, IR_OP_LRP, d, ffg_rep(ffg_t(p->cur), FFG_W), a1, a2); break;
     case FF_D3DTOP_BLENDTEXTUREALPHAPM: /* a1 + a2 * (1 - texture alpha) */
         in = ffg_op(g, IR_OP_MAD, d, a2, ffg_comp(ffg_rep(plain(p, texval(p, i)), FFG_W)), a1); break;
-    case FF_D3DTOP_PREMODULATE:         /* a1 * texture of the next stage (FF.md "Interpretations") */
+    case FF_D3DTOP_PREMODULATE:         /* a1 * texture of the next stage (design.md "Interpretations") */
         in = ffg_op2(g, IR_OP_MUL, d, a1, texval(p, i + 1)); break;
     case FF_D3DTOP_MODULATEALPHA_ADDCOLOR:    /* a1 + a1.a * a2 */
         in = ffg_op(g, IR_OP_MAD, d, a2, ffg_rep(a1, FFG_W), a1); break;
@@ -256,7 +256,7 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
     for (i = 0; i < k->nstages; i++)
         if (k->st[i].tex) sample(&p, i);
 
-    /* colour keying (FF.md "Colour keying"): stage 0's sample in the key's
+    /* colour keying (design.md "Colour keying"): stage 0's sample in the key's
      * range in every channel (ffconst.h FFPS_C_CKEY_LO / HI) discards the
      * pixel: m = the smallest of t - lo and hi - t over the four channels
      * is > 0 only when all four are inside, and kil(-m) fires then (the
