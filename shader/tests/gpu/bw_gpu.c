@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * bw_gpu.c - see bw_gpu.h (docs/plans/fsaa-compression-plan.md C0).
+ * bw_gpu.c - see bw_gpu.h (docs/history/plans/fsaa-compression-plan.md C0).
  *
  * How a number is taken: the whole batch is emitted into the ring first
  * (one pb_space for all of it, so no segment reaches the GPU early), then
@@ -17,8 +17,8 @@
  *   3D, alpha blend    8 x samples (read + write)
  * The memory's peak is printed next to them: memory clock x 2 (GDDR3,
  * two transfers a clock) x 32 bytes (the G92's 256-bit bus; assumed, not
- * read from the card). docs/plans/fsaa-compression-plan.md section 0: at the
- * boot clock (399.6 MHz) that is 25.6 GB/s.
+ * read from the card). docs/history/plans/fsaa-compression-plan.md section 0:
+ * at the boot clock (399.6 MHz) that is 25.6 GB/s.
  */
 #include "bw_gpu.h"
 #include "g3d.h"
@@ -232,8 +232,8 @@ static void quads_z(struct q3d *q, float z0, float dz)
     for (i = 0; i < 4 * QUADS; i++) q->v[i].a[q->apos][2] = z0 - (float)(i / 4) * dz;
 }
 
-/* Z cases (docs/plans/fsaa-compression-plan.md C4), each after a colour and
- * depth clear that is waited for outside the timing:
+/* Z cases (docs/history/plans/fsaa-compression-plan.md C4), each after a
+ * colour and depth clear that is waited for outside the timing:
  *   write   LESS with writes, every quad nearer than the last (all pass):
  *           Z read + Z write + colour write a sample
  *   pass    LESS, no writes, quads in front of the clear: Z read + colour
@@ -351,9 +351,9 @@ static int run_3d(struct gpu3d *g, int only_z)
         snprintf(what, sizeof what, "kind %02x, uncompressed", nv50_ms_kind(0x70, 32, levels[k]));
         for (b = 0; b < 2 && !r; b++) r = measure_3d(q, what, levels[k], b);
     }
-    /* C3 (docs/plans/fsaa-compression-plan.md): the same with compression tags,
-     * 4x/8x on their own kinds, 1x/2x on kind 78 (envytools: valid at MS1
-     * and MS2, the only colour kind with compression below 4x) */
+    /* C3 (docs/history/plans/fsaa-compression-plan.md): the same with
+     * compression tags, 4x/8x on their own kinds, 1x/2x on kind 78 (envytools:
+     * valid at MS1 and MS2, the only colour kind with compression below 4x) */
     for (k = 0; k < 4 && !r; k++) {
         char what[48];
         g->rt_flags = NV50_BO_FLAG_COMPRESS;

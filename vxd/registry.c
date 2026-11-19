@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * registry.c - the driver's settings in the registry (docs/plans/drivertab-plan.md
- * T2): HKLM\Software\nvlegacy\nv50, one DWORD value per stored field of
- * struct nv50_settings, named like the field (core/settings.h
- * NV50_SETTINGS_KEY, nv50_settings_reg_*).
+ * registry.c - the driver's settings in the registry
+ * (docs/history/plans/drivertab-plan.md T2): HKLM\Software\nvlegacy\nv50, one
+ * DWORD value per stored field of struct nv50_settings, named like the field
+ * (core/settings.h NV50_SETTINGS_KEY, nv50_settings_reg_*).
  *
  * vxd_settings_load at load: the defaults, every value found replaces its
  * field (DWORD, or a decimal string: nv50_settings_reg_parse), then the

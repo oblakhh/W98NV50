@@ -6,7 +6,7 @@
  * w9xfix.py shared): globals here exist once for the whole system, and
  * per-process state (the VxD handle) sits in tables keyed by process id.
  * Every entry point runs between hal_enter and hal_leave, which take and
- * give back the HAL lock (vxd.c, lock.h; docs/plans/hal-lock-plan.md):
+ * give back the HAL lock (vxd.c, lock.h; docs/history/plans/hal-lock-plan.md):
  * one thread at a time is inside, whatever the runtime's own locks do
  * (in the runs on record they serialise the callbacks too, the Win16
  * lock and another that DriverInit and DllMain lie outside of;
@@ -14,8 +14,8 @@
  * hal_log, vxd()'s handle table (interlocked), hal_process_alive.
  *
  * Every entry point is a HAL_ENTRY (below; guard.c, seh.h,
- * docs/plans/seh-plan.md): the callback the runtime calls hands its data
- * to hal_call, which runs hal_enter, the body and hal_leave inside a
+ * docs/history/plans/seh-plan.md): the callback the runtime calls hands its
+ * data to hal_call, which runs hal_enter, the body and hal_leave inside a
  * structured-exception frame at fs:[0]. A fault inside is logged first
  * (FAULT in <entry> ...: code, EIP as nv50hal+offset, registers, stack),
  * the entry's fault answer is written (an error in the result field and
@@ -66,18 +66,18 @@ DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out);
 void hal_enter_flags(const char *what, DWORD *save, DWORD flags);
 #define hal_enter(what, save) hal_enter_flags(what, save, 0)
 void hal_leave(const DWORD *save);
-/* the fault handler's leave stage (guard.c, docs/plans/seh-plan.md 5.4):
- * what the faulting entry left is reset (hal_recover) and the lock given
+/* the fault handler's leave stage (guard.c, docs/history/plans/seh-plan.md
+ * 5.4): what the faulting entry left is reset (hal_recover) and the lock given
  * back at once (outermost) or one level (nested); returns HLF_* */
 enum { HLF_NONE, HLF_GIVEN, HLF_NESTED, HLF_LOCKOFF, HLF_TAKEN };
 DWORD hal_leave_fault(const DWORD *save);
 DWORD hal_lock_depth(void);             /* the lock's depth when this thread owns it, else 0 */
 
 /* guard.c: the structured-exception frame around every entry point
- * (seh.h; docs/plans/seh-plan.md). Each entry is HAL_ENTRY: the callback
- * the runtime calls is fn32, which hands its data to hal_call; hal_call
- * runs fn32_in (hal_enter, the body, hal_leave) inside the frame. A fault
- * inside is logged, answered with the entry's fault answer (FAULT_BODY,
+ * (seh.h; docs/history/plans/seh-plan.md). Each entry is HAL_ENTRY: the
+ * callback the runtime calls is fn32, which hands its data to hal_call;
+ * hal_call runs fn32_in (hal_enter, the body, hal_leave) inside the frame. A
+ * fault inside is logged, answered with the entry's fault answer (FAULT_BODY,
  * with `d` the callback's data: the result field set, the return value
  * returned), what the entry held is given back (hal_leave_fault) and the
  * runtime gets the answer as if the callback had returned it. With SehOff
@@ -182,9 +182,9 @@ typedef struct {
     BOOL  sh_lin_newer;     /* the linear surface written since the last copy to the shadow */
     DWORD sh_gdi;           /* GDI's screen (a flip chain's buffer at offset 0): nv50dd.h gdiScreenDraws when
                              * the shadow and the memory last agreed (d3d/shadow.c gdi_check) */
-    /* T10 (docs/plans/fsaa-plan.md, core/msaa.h): the samples a pixel the 3D
-     * engine renders into the shadow (a Z buffer: into the buffer itself):
-     * 1, 2, 4 or 8, 0 for a colour surface without a shadow yet; the
+    /* T10 (docs/history/plans/fsaa-plan.md, core/msaa.h): the samples a pixel
+     * the 3D engine renders into the shadow (a Z buffer: into the buffer
+     * itself): 1, 2, 4 or 8, 0 for a colour surface without a shadow yet; the
      * block shifts; where the level came from */
     DWORD ms, ms_x, ms_y;
     DWORD ms_app;           /* the application's D3DMULTISAMPLE type (DDSCAPS3_MULTISAMPLE_MASK of

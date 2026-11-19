@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * native.c - the native display path behind the api.h display calls
- * (modesetting M7, docs/plans/modeset-plan.md) under the display policy
- * (docs/display-policy.md, API 9): what nv50tool native-set does on
+ * (modesetting M7, docs/history/plans/modeset-plan.md) under the display
+ * policy (docs/display-policy.md, API 9): what nv50tool native-set does on
  * Linux, as nv50core.vxd does it for nv50.drv.
  *
  *  - The probe (nv50_native_probe, from the first MODE_LIST or DISP_PORTS):
@@ -63,9 +63,9 @@
  *    cleared with its ORs detached. A combined set that fails for another
  *    reason than a timeout is tried again with the primary alone.
  *  - A set that fails goes through the recovery ladder
- *    (docs/plans/display-recovery-plan.md section 8: rung 1 re-init, rung
- *    2 drain, each once, every rung with its own time budget) and gives up
- *    by what it reached: A never taken, B alive (re-initialised without a
+ *    (docs/history/plans/display-recovery-plan.md section 8: rung 1 re-init,
+ *    rung 2 drain, each once, every rung with its own time budget) and gives
+ *    up by what it reached: A never taken, B alive (re-initialised without a
  *    mode, released LEAVE: never deactivated on the way to the VBIOS), C
  *    busy for good (nothing more written). The path is FAILED then.
  *  - SCANOUT_BASE is HEAD_SET_OFFSET on every head up + one UPDATE,
@@ -933,8 +933,8 @@ static nv_bool vbios_took_evo(struct nv50_core *c)
 /* Before a full-screen DOS box, while the engine is still ours: from the
  * release (nv50_native_release, reason SWITCH), which the mini-VDD's
  * PRE_HIRES_TO_VGA asks for before the VBIOS's mode set (vxd/minivdd.c;
- * docs/plans/minivdd-plan.md 3.2). The VBIOS's mode set programs head 0
- * and attaches the output it lit at POST to it; an output on head 1 it
+ * docs/history/plans/minivdd-plan.md 3.2). The VBIOS's mode set programs head
+ * 0 and attaches the output it lit at POST to it; an output on head 1 it
  * leaves there (the test PC, 2026-11-18), and of the outputs it finds on
  * head 0 it kept a connected screen's there and detached one nothing is
  * connected to in the VM (docs/hw/display.md "Release and DOS boxes"). A
@@ -1017,7 +1017,7 @@ static void log_release_state(struct nv50_core *c, const char *when)
             nv_rd32(c, NV_PDISPLAY_HEAD_TOTAL(0) + 4));
 }
 
-/* ---- the recovery ladder of nv50_native_mode_set (docs/plans/display-recovery-plan.md
+/* ---- the recovery ladder of nv50_native_mode_set (docs/history/plans/display-recovery-plan.md
  * section 8): every attempt gets its own time budget (disp.h G3); what
  * failed and the registers decide the next rung, each logged as an error
  * with what it saw. Rung 3 (the PDISPLAY reset, nv50_disp_reset) is not on

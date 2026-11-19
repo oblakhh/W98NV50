@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * imm.c - immediate mode (GL 1.1 2.6-2.7; docs/plans/opengl-plan.md 4.5):
- * glBegin/glEnd, the current colour, texture coordinates and normal, the
+ * imm.c - immediate mode (GL 1.1 2.6-2.7; docs/history/plans/opengl-plan.md
+ * 4.5): glBegin/glEnd, the current colour, texture coordinates and normal, the
  * vertices of a primitive assembled into the fixed layout (gl_int.h
  * struct gl_vtx) and drawn at glEnd (draw.c).
  *

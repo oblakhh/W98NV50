@@ -50,12 +50,12 @@ static u32 win32_error(int status)
     }
 }
 
-/* The display recovery's test switches (docs/plans/display-recovery-plan.md
- * section 9), DWORDs under HKLM\Software\nvlegacy\nv50 read at every
- * MODE_SET, so a test arms them without a reboot:
- *   DispTest = kind << 8 | count, armed once per value (the same value
- *     again does nothing; a new value, or the value after a reboot, arms
- *     again): 1 the next count sets fail before they push (fail_set),
+/* The display recovery's test switches
+ * (docs/history/plans/display-recovery-plan.md section 9), DWORDs under
+ * HKLM\Software\nvlegacy\nv50 read at every MODE_SET, so a test arms them
+ *   without a reboot: DispTest = kind << 8 | count, armed once per value (the
+ *     same value again does nothing; a new value, or the value after a reboot,
+ *     arms again): 1 the next count sets fail before they push (fail_set),
  *     2 the next count core inits take the first idle read as up
  *     (early_take), 3 the next init fails at step count (1-3, fail_init),
  *     4 the next count supervisor requests dropped (skip_super; kind 4
@@ -317,10 +317,10 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
                 "secondary port %u %ux%u @ %u Hz (why %u)", r, out.width, out.height, out.bpp, out.fb_pitch, out.fb_offset,
                 out.primary, out.view_width, out.view_height, out.out_width, out.out_height, out.refresh, out.secondary,
                 out.sec_width, out.sec_height, out.sec_refresh, out.sec_why);
-        /* the tick starts only with a mode up (docs/plans/display-recovery-
-         * plan.md G8); a failure that gave the engine up (released or
-         * down) stops it, one that left it up (no memory for the LUT)
-         * keeps it */
+        /* the tick starts only with a mode up
+         * (docs/history/plans/display-recovery-plan.md G8); a failure that
+         * gave the engine up (released or down) stops it, one that left it
+         * up (no memory for the LUT) keeps it */
         if (r == NV50_OK && c->disp) vxd_disp_tick_start();
         else if (r != NV50_OK && (!c->disp || c->disp->released)) vxd_disp_tick_stop();
         if (r != NV50_OK) return win32_error(r);
@@ -443,12 +443,13 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
         return reply(p, &out, sizeof out);
     }
 
-    /* The driver's settings (api.h API 8, docs/plans/drivertab-plan.md): kept
-     * here for every reader, read from the registry at load and written
-     * back by every SET that changed a value (registry.c, T2). SET logs
-     * what it stored; GET logs nothing (the HAL reads it while flipping).
-     * A changed fan mode or floor applies at once (T4); the floor is
-     * clamped to the VBIOS's range first when the driver drives the fan. */
+    /* The driver's settings (api.h API 8,
+     * docs/history/plans/drivertab-plan.md): kept here for every reader, read
+     * from the registry at load and written back by every SET that changed a
+     * value (registry.c, T2). SET logs what it stored; GET logs nothing (the
+     * HAL reads it while flipping). A changed fan mode or floor applies at
+     * once (T4); the floor is clamped to the VBIOS's range first when the
+     * driver drives the fan. */
     case NV50_IOCTL_SETTINGS_GET:
         return reply(p, &v->settings, sizeof v->settings);
 

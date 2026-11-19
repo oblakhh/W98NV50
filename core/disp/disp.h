@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * disp.h - the native display engine (PDISPLAY, EVO) for modesetting
- * M3/M4 (docs/plans/modeset-plan.md): the EVO core channel, the supervisor
- * interrupts with the VBIOS IED scripts, head/SOR programming.
+ * M3/M4 (docs/history/plans/modeset-plan.md): the EVO core channel, the
+ * supervisor interrupts with the VBIOS IED scripts, head/SOR programming.
  *
  * Ports (ref/linux/drivers/gpu/drm/nouveau):
  *   nvkm/engine/disp/nv50.c   disp init/oneinit/fini, core channel init,
@@ -127,9 +127,9 @@ struct nv50_evo_core {
      * cli, the waiters take os_lock for nothing longer than a load) */
     u32 errored;                /* an ERROR interrupt named this channel */
     u32 err_addr, err_data;     /* the 0x610080/84 record of the last one, decoded by nv50_disp_log_isr */
-    /* G4 (docs/plans/display-recovery-plan.md): a push that found no room
-     * (or GET stuck at 0) for its whole limit latches the channel stalled;
-     * nv50_evo_wait refuses at once from then on (every 256th refusal
+    /* G4 (docs/history/plans/display-recovery-plan.md): a push that found no
+     * room (or GET stuck at 0) for its whole limit latches the channel
+     * stalled; nv50_evo_wait refuses at once from then on (every 256th refusal
      * logged) until nv50_evo_core_init, so flips, the cursor and the LUT
      * fail in microseconds instead of 2 s each and the next mode set goes
      * to the ladder instead of pushing into it */
@@ -271,8 +271,8 @@ struct nv50_disp_hooks {
     u32 fake_update_done;   /* tests only: nv50_evo_update marks its notifier done itself (the fake card completes nothing) */
     u32 no_curs;            /* nv50_disp_init skips the cursor channel (nv50tool --no-cursor; the M7 behaviour) */
     u32 lose_updates;       /* tests only: the next N notified UPDATEs do not complete, fake_update_done or not (a set that dies once) */
-    /* docs/plans/display-recovery-plan.md section 9 (the VxD's DispTest,
-     * nv50tool's options) */
+    /* docs/history/plans/display-recovery-plan.md section 9 (the VxD's
+     * DispTest, nv50tool's options) */
     u32 stick_intr;         /* the next N supervisor requests: nv50_disp_intr leaves the INTR_1 bit unacked and unrecorded
                              * (a handler that "handles" without making the source drop) until the storm guard trips */
     u32 stuck_passes;       /* the storm guard (core/intr.c) trips after this many passes instead of 1000 (0: 1000) */
@@ -317,8 +317,8 @@ void nv50_disp_fini(struct nv50_core *c);
  * line. Not under os_lock. NV_FALSE when the channel was still busy after
  * the drain (logged with the state; the next mode set checks it). */
 nv_bool nv50_disp_release(struct nv50_core *c);
-/* The PDISPLAY reset (docs/plans/display-recovery-plan.md rung 3, for the
- * measurements M1/M2; unmeasured and NOT on the mode set's ladder):
+/* The PDISPLAY reset (docs/history/plans/display-recovery-plan.md rung 3, for
+ * the measurements M1/M2; unmeasured and NOT on the mode set's ladder):
  * nouveau's sequence its script interpreter runs for the POST's INIT_IO
  * on port 0x3c3 (nvkm/subdev/bios/init.c:1640-1651, ours core/bios/init.c
  * init_io): VPLL 0x614100 and 0x614900 parked, 0x00e18c bit 17,
@@ -384,7 +384,7 @@ void nv50_disp_watch(struct nv50_core *c);
 typedef nv_bool (*nv50_disp_done_fn)(struct nv50_core *c, void *ctx);
 int  nv50_disp_wait(struct nv50_core *c, nv50_disp_done_fn done, void *ctx, u32 ms);
 
-/* ---- the time budget (docs/plans/display-recovery-plan.md G2, G3)
+/* ---- the time budget (docs/history/plans/display-recovery-plan.md G2, G3)
  * Every wait on the display path takes its limit from nv50_disp_ms and
  * reports its timeout through nv50_disp_timeout. Inside an attempt (one
  * try at a mode set, an init, a fini, a release: one goal that either

@@ -43,12 +43,12 @@
  *
  * T10 (fsaa_tests, `d3d8test fsaa` only): multisampling, forced through
  * the driver's settings on a full-screen chain and explicit through
- * MultiSampleType where the format list offers it (docs/plans/fsaa-plan.md
- * F3/F5): the conformance triangle's edge pixels against the sample
- * table of core/msaa.c, MULTISAMPLEANTIALIAS FALSE, a Lock between
- * draws, what CheckDeviceMultiSampleType answers, D3DRS_MULTISAMPLEMASK
- * (each bit one sample on the application's targets, no effect on a
- * forced level).
+ * MultiSampleType where the format list offers it
+ * (docs/history/plans/fsaa-plan.md F3/F5): the conformance triangle's edge
+ * pixels against the sample table of core/msaa.c, MULTISAMPLEANTIALIAS FALSE,
+ * a Lock between draws, what CheckDeviceMultiSampleType answers,
+ * D3DRS_MULTISAMPLEMASK (each bit one sample on the application's targets, no
+ * effect on a forced level).
  *
  * ZBIAS (scene_zbias): coplanar rectangles at three depths, the offset
  * swept in eighths of a Z step on D16 and D24S8 ("info: ZBIAS ..."), a
@@ -3830,16 +3830,16 @@ out:
 }
 
 /* ------------------------------------------------------------ present (T3)
- * docs/plans/drivertab-plan.md T3: Present's rate in a full-screen 640x480 device
- * (one back buffer, SWAPEFFECT_FLIP) for each FullScreen_PresentationInterval
- * under each vsync / frame-limit setting, which this test sets through
- * nv50core.vxd (SETTINGS_SET) and puts back at the end. The runtime turns
- * IMMEDIATE into DDFLIP_NOVSYNC and TWO..FOUR into DDFLIP_INTERVALn (the
- * HAL logs the flags of each chain's first two Flip calls: "Flip call 1 of
- * this chain: flags ..."). Each case: SETTINGS_SET, Reset with the
- * interval (a new chain: the HAL reads the settings there), 400 ms of
- * Clear + Present to settle, then the Presents in 2 s against the refresh
- * measured on the display's line counter: a held case at refresh / n
+ * docs/history/plans/drivertab-plan.md T3: Present's rate in a full-screen
+ * 640x480 device (one back buffer, SWAPEFFECT_FLIP) for each
+ * FullScreen_PresentationInterval under each vsync / frame-limit setting,
+ * which this test sets through nv50core.vxd (SETTINGS_SET) and puts back at
+ * the end. The runtime turns IMMEDIATE into DDFLIP_NOVSYNC and TWO..FOUR into
+ * DDFLIP_INTERVALn (the HAL logs the flags of each chain's first two Flip
+ * calls: "Flip call 1 of this chain: flags ..."). Each case: SETTINGS_SET,
+ * Reset with the interval (a new chain: the HAL reads the settings there), 400
+ * ms of Clear + Present to settle, then the Presents in 2 s against the
+ * refresh measured on the display's line counter: a held case at refresh / n
  * within 4 % and 2 frames, one that is not held at least at 1.5 x
  * refresh. */
 
@@ -4199,7 +4199,7 @@ static void exit_tests(void)
 
 
 /* ------------------------------------------------------------ anisotropic filtering (T9)
- * docs/plans/drivertab-plan.md T9 (CLAUDE.md rule 1: these scenes back
+ * docs/history/plans/drivertab-plan.md T9 (CLAUDE.md rule 1: these scenes back
  * MaxAnisotropy 16, D3DPRASTERCAPS_ANISOTROPY and the ANISOTROPIC filter
  * caps). A floor seen at a steep angle: the whole 128x128 target, rhw 1
  * at the bottom edge and 0.25 at the top, u 0..1 across every row (one
@@ -4371,8 +4371,8 @@ out:
 
 
 /* ------------------------------------------------------------ FSAA / multisampling (T10)
- * docs/plans/fsaa-plan.md F3 (CLAUDE.md rule 1: these scenes gate the DX8
- * multisample types of the format list, F6). The conformance scene: a
+ * docs/history/plans/fsaa-plan.md F3 (CLAUDE.md rule 1: these scenes gate the
+ * DX8 multisample types of the format list, F6). The conformance scene: a
  * flat right triangle (8,8) (56,8) (8,56) in the foreground colour on
  * the background, whose hypotenuse crosses the pixels of the diagonal
  * at a known slope, plus an axis-aligned rectangle on pixel edges

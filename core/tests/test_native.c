@@ -1210,9 +1210,9 @@ static void test_native_rom(void)
     CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_DISABLE, 9), NV50_ERR_INVAL);
 
     /* ---- a failed set (every UPDATE dies): rung 0, rung 1, then give-up
-     * B (docs/plans/display-recovery-plan.md 8.2): the engine initialised
-     * again without a mode and released LEAVE, never deactivated on the
-     * way to the VBIOS; the path off ---- */
+     * B (docs/history/plans/display-recovery-plan.md 8.2): the engine
+     * initialised again without a mode and released LEAVE, never deactivated
+     * on the way to the VBIOS; the path off ---- */
     fake_set_reg(0x610024, 0x00000100);
     fake_set_reg(0x610200, 0x48070008);
     nv50_disp_hooks.fake_update_done = 0;                /* the UPDATE never completes */
@@ -1241,8 +1241,8 @@ static void test_native_rom(void)
 }
 
 /* ---------------------------------------------------------------- the recovery ladder
- * docs/plans/display-recovery-plan.md section 10, tests 6-11: each on a
- * fresh core with the card's ROM (a failed path stays off for the
+ * docs/history/plans/display-recovery-plan.md section 10, tests 6-11: each on
+ * a fresh core with the card's ROM (a failed path stays off for the
  * session), the capture card and the EIZO on the ports, 1024x768x32 */
 
 static struct nv50_native *ladder_fresh(struct nv50_mode_set_in *in, nv_bool set_first)

@@ -2,7 +2,7 @@
 /*
  * util.c - logging, memory, errors and float maths for gl/ (gl_int.h).
  *
- * The ICD runs without a C runtime (docs/plans/opengl-plan.md 4.1: the
+ * The ICD runs without a C runtime (docs/history/plans/opengl-plan.md 4.1: the
  * HAL's crt.c pieces only), so gl/ formats its own log lines and has its
  * own square root and sine. The maths is checked against libm in
  * gl/tests/test_gl_util.c.

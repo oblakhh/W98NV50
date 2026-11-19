@@ -213,8 +213,8 @@ static SURFREC *rec_of(LPDDRAWI_DDRAWSURFACE_LCL s)
 /* The context's targets as the 3D engine's framebuffer: the render
  * target's shadow (made and brought up to date here) and the Z buffer
  * (or, for a multisampled shadow, the Z buffer's companion at that level,
- * docs/plans/fsaa-plan.md 2.2: RT and ZETA sizes in elements, scissors and
- * viewport in pixels, MULTISAMPLE_MODE with them).
+ * docs/history/plans/fsaa-plan.md 2.2: RT and ZETA sizes in elements, scissors
+ * and viewport in pixels, MULTISAMPLE_MODE with them).
  * Returns the render target, or NULL if there is nothing to draw into. */
 SURFREC *d3dhw_bind(D3DCTX *c)
 {

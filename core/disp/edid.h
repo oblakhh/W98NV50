@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * edid.h - EDID 1.x: identity, the preferred detailed timing (modeset M6,
- * docs/plans/modeset-plan.md) and the screen's declared capabilities (the
- * display policy, docs/display-policy.md). Portable C; the sink's EDID is
+ * docs/history/plans/modeset-plan.md) and the screen's declared capabilities
+ * (the display policy, docs/display-policy.md). Portable C; the sink's EDID is
  * read over the bit-banged I2C port of the output's DCB entry (disp/i2c.h).
  *
  * The output timing of a digital screen is its preferred mode, the first

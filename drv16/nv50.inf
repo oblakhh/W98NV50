@@ -3,10 +3,10 @@
 ; nv50core.vxd (the GPU owner, loaded at boot as the display's mini-VDD),
 ; nv50hal.dll (DirectDraw/Direct3D), nv50cpl.dll (the "GeForce" page in
 ; Display Properties > Settings > Advanced, registered under this adapter's
-; key, HKR, so it leaves with the driver; docs/plans/drivertab-plan.md T5)
+; key, HKR, so it leaves with the driver; docs/history/plans/drivertab-plan.md T5)
 ; and nv50gl.dll (the OpenGL installable client driver: Windows 98's
 ; OPENGL32.DLL asks nv50.drv for the name NV50GL and looks it up under
-; OpenGLDrivers; docs/plans/opengl-plan.md 2.1, docs/ddi/runtime.md 15a).
+; OpenGLDrivers; docs/history/plans/opengl-plan.md 2.1, docs/ddi/runtime.md 15a).
 ;
 ; MODES lists a superset; nv50.drv's ValidateMode keeps what the card's VBE
 ; BIOS offers (DESIGN.md implementation direction 7).

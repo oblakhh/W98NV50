@@ -42,7 +42,7 @@
  * bilinear filtering, no depth written at key texels, a managed texture;
  * through IDirect3DDevice3 and IDirect3DDevice2 (TEXTUREMAPBLEND COPY).
  *
- * T10 (`d3dtest fsaa`, docs/plans/fsaa-plan.md F3): forced full-screen
+ * T10 (`d3dtest fsaa`, docs/history/plans/fsaa-plan.md F3): forced full-screen
  * antialiasing on a DX7 flip chain, set through nv50core.vxd's settings
  * before each chain: the conformance triangle's edge pixels against the
  * sample table of core/msaa.c at 2x, 4x, 8x (binary at the
@@ -84,7 +84,7 @@
  * no game calls (GetInfo, SetRenderTarget and the clears of the DX7, DX6,
  * DX5 and DX3 interfaces), each clear read back; `d3dtest exitlive`
  * leaves a DX7 device alive at ExitProcess (DDHELP's ContextDestroyAll).
- * Both beside `haltest fault arm` (docs/plans/seh-plan.md section 13).
+ * Both beside `haltest fault arm` (docs/history/plans/seh-plan.md section 13).
  *
  * Every check prints one "d3dtest: ..." line where the driver logs
  * (common/tlog.h: port 0xE9 in the VM, $VM_DIR/debugcon.log; the VxD's
@@ -4851,11 +4851,11 @@ static void fsaa_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
 /* ------------------------------------------- entries (`d3dtest entries`) */
 
 /* The calls that might reach the HAL entries no game or test program was
- * seen to call (docs/plans/seh-plan.md section 13 item 10): GetDriverState
- * (IDirect3DDevice7::GetInfo), SetRenderTarget, Clear, Clear2 (the DX7,
- * DX6, DX5 and DX3 interfaces' clears and target changes). Each clear is
- * read back, so a clear that reaches an entry which draws nothing fails.
- * Beside `haltest fault arm N 1` the same calls show the fault answers. */
+ * seen to call (docs/history/plans/seh-plan.md section 13 item 10):
+ * GetDriverState (IDirect3DDevice7::GetInfo), SetRenderTarget, Clear, Clear2
+ * (the DX7, DX6, DX5 and DX3 interfaces' clears and target changes). Each
+ * clear is read back, so a clear that reaches an entry which draws nothing
+ * fails. Beside `haltest fault arm N 1` the same calls show the fault answers. */
 #define E_W 32
 #define E_H 32
 

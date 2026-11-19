@@ -28,9 +28,9 @@ THE SOFTWARE.
  * driver answers; DCICOMMAND (the DirectDraw hand-off) comes back with
  * the HAL in phase 3, the FBHDA/TV-out escapes are not ours.
  *
- * OPENGL_GETINFO (phase 8, docs/plans/opengl-plan.md 2.1 and G2): Windows
- * 98 SE's OPENGL32.DLL (NT 4's, 4.0.1381.4) asks the display driver for
- * its installable client driver: ExtEscape(QUERYESCSUPPORT) for 0x1101
+ * OPENGL_GETINFO (phase 8, docs/history/plans/opengl-plan.md 2.1 and G2):
+ * Windows 98 SE's OPENGL32.DLL (NT 4's, 4.0.1381.4) asks the display driver
+ * for its installable client driver: ExtEscape(QUERYESCSUPPORT) for 0x1101
  * must answer above 0, then ExtEscape(0x1101) with 4 input bytes (a zero
  * DWORD) and a 532-byte output buffer, which it reads as
  *   long version         must be 2

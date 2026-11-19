@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * minivdd.c - nv50core.vxd as the display's mini-VDD
- * (docs/plans/minivdd-plan.md).
+ * (docs/history/plans/minivdd-plan.md).
  *
  * Windows' VDD (VxD 000Ah) loads the VxD the display's registry key names
  * as `minivdd` and offers it a table of entry points it calls around the
@@ -161,8 +161,8 @@ static void mv_log_outputs(u32 fn)
 }
 
 /* ---------------------------------------------------------------- the display start, written as one (DosFlip)
- * docs/plans/minivdd-plan.md 3.3. The VBIOS's Set Display Start (INT 10h
- * 4F07h in the DOS VM, or the protected-mode interface's copy of the same
+ * docs/history/plans/minivdd-plan.md 3.3. The VBIOS's Set Display Start (INT
+ * 10h 4F07h in the DOS VM, or the protected-mode interface's copy of the same
  * code in the program) writes the start as three byte registers through
  * ports 3D4h/3D5h, CR0C and CR0D first and CR35 last, and the display
  * takes whatever they hold when its line counter reaches the picture's

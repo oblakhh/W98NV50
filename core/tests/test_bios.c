@@ -7,8 +7,8 @@
  * refusal of an opcode that is not ported; the PLL calculator against the
  * coefficients nouveau programmed on the card (ref/dumps/
  * 2026-11-01-after-modeset.txt: 0x614104/0x614108 for 65000 kHz); the
- * script budget (G5 of docs/plans/display-recovery-plan.md) on a script
- * that calls itself and one that repeats for ever; the dry run of every
+ * script budget (G5 of docs/history/plans/display-recovery-plan.md) on a
+ * script that calls itself and one that repeats for ever; the dry run of every
  * script of the synthetic ROM, and its POST, against nvbios's listing of
  * it (core/tests/bios/synthetic-scripts.txt, make gen-bios). With each
  * card ROM in $VM_DIR (or NV50_TEST_ROM), its largest run against the
@@ -502,7 +502,7 @@ static void test_synthetic(void)
 #define S_SELF      0x3800      /* SUB_DIRECT to itself */
 #define S_LOOP      0x3840      /* three nested REPEAT 0xff around a ZM_REG */
 
-/* docs/plans/display-recovery-plan.md G5: a script that calls itself
+/* docs/history/plans/display-recovery-plan.md G5: a script that calls itself
  * stops at the nesting limit, one that repeats for ever at the opcode
  * budget; both with NV50_ERR_HW, loudly, every level returning at once */
 static void test_budget(void)

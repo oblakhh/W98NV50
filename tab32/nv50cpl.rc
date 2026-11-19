@@ -1,5 +1,5 @@
 /* nv50cpl.rc - the "GeForce" page of Display Properties > Settings >
- * Advanced (docs/plans/drivertab-plan.md T5): four groups, the radio button
+ * Advanced (docs/history/plans/drivertab-plan.md T5): four groups, the radio button
  * rows in the order of their api.h values (nv50cpl.h); the Display group
  * is the display policy's (docs/display-policy.md); the frame limit a
  * trackbar (comctl32's msctls_trackbar32) with its value beside it.

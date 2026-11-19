@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """
-gldispatch.py - the OpenGL 1.1 entry table of the ICD (docs/plans/opengl-plan.md
+gldispatch.py - the OpenGL 1.1 entry table of the ICD (docs/history/plans/opengl-plan.md
 4.1, 4.7; rule 4: the input snapshot and the output are committed).
 
 Input (committed, gl/gen/):
@@ -301,9 +301,9 @@ def gen(ents, impl, outdir, xents=()):
     c.append(" * gl/gen/gl_impl.in; do not edit (rule 4: regenerate, commit both).")
     c.append(" *")
     c.append(" * Every entry takes the current context (gl_cur: one process-wide pointer,")
-    c.append(" * docs/plans/opengl-plan.md 4.7) and does nothing without one; it leaves")
-    c.append(" * its number in gl_entry_cur (an extension entry GL_E_COUNT + its own), which")
-    c.append(" * names the entry in the log line of a GL error (gl/util.c gl_error). */")
+    c.append(" * docs/history/plans/opengl-plan.md 4.7) and does nothing without one; it")
+    c.append(" * leaves its number in gl_entry_cur (an extension entry GL_E_COUNT + its own),")
+    c.append(" * which names the entry in the log line of a GL error (gl/util.c gl_error). */")
     c.append('#include "gl_int.h"')
     c.append("")
     state = []

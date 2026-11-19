@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * test_screen.c - the desktop as nv50.drv reports it (api.h SCREEN_GET /
- * SCREEN_SET, core/screen.c; docs/plans/opengl-plan.md step G4: an OpenGL
- * swap writes the desktop only while the display is Windows'), no
+ * SCREEN_SET, core/screen.c; docs/history/plans/opengl-plan.md step G4: an
+ * OpenGL swap writes the desktop only while the display is Windows'), no
  * hardware. The native mode's own check (a report must be the mode up)
  * runs in test_native.c, which can set one.
  *

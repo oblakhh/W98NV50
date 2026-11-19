@@ -236,7 +236,8 @@ void nv50_fb_intr(struct nv50_core *c)
            st0, en ? en->name : "", st2, cl ? cl->name : "", st3, sc ? sc->name : "",
            st1, re ? re->name : "");
     /* ours: which BO, and its kind / compression / tags, so a fault of a
-     * compressed mapping reads as one (docs/plans/fsaa-compression-plan.md 5) */
+     * compressed mapping reads as one
+     * (docs/history/plans/fsaa-compression-plan.md 5) */
     nv50_bo_describe_va(c, ((u64)(trap[5] & 0xff) << 32) | ((trap[4] & 0xffff) << 16) | (trap[3] & 0xffff), "fb");
     c->vm_faults++;
 }
@@ -496,7 +497,7 @@ static const struct nv50_bitfield g84_mc_unhandled[] = {
     { 0x00004000, "CIPHER" }, { 0x00000001, "MPEG" }, { 0, NULL }
 };
 
-/* The storm guard (ours; docs/plans/display-recovery-plan.md G1; Linux
+/* The storm guard (ours; docs/history/plans/display-recovery-plan.md G1; Linux
  * has the same for unhandled lines only, kernel/irq/spurious.c). A source
  * a handler counts as handled but that is still set after it keeps the
  * level-triggered line asserted: the re-arm takes the interrupt again at

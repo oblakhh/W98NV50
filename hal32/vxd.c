@@ -295,7 +295,7 @@ DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out)
     return 0;
 }
 
-/* The lock's debug switches (docs/plans/hal-lock-plan.md section 5.7),
+/* The lock's debug switches (docs/history/plans/hal-lock-plan.md section 5.7),
  * DWORDs of HKLM\Software\nvlegacy\nv50, absent = 0; read at DriverInit
  * and at every ContextCreate (as PsDebug is), so they change without a
  * reboot. A new value is logged.
@@ -405,7 +405,7 @@ void hal_hold(const DWORD *save)
 
 /* ------------------------------------------------------------ the HAL lock */
 
-/* The HAL lock (lock.h; docs/plans/hal-lock-plan.md section 5): one
+/* The HAL lock (lock.h; docs/history/plans/hal-lock-plan.md section 5): one
  * recursive lock in the shared data around every entry point, taken in
  * hal_enter and given back in hal_leave, also by DriverInit and DllMain.
  * Its hooks: KERNEL32's thread and process ids, hal_process_alive,
@@ -457,8 +457,8 @@ void hal_lock_report(const char *when)
 
 /* A thread left the HAL without leaving (it died inside, a fault the
  * runtime caught, a takeover after 10 s), and the caller now owns the
- * lock (docs/plans/hal-lock-plan.md section 5.5): the words it wrote and
- * did not kick are dropped (they may name memory the VxD frees with its
+ * lock (docs/history/plans/hal-lock-plan.md section 5.5): the words it wrote
+ * and did not kick are dropped (they may name memory the VxD frees with its
  * process), the cached 2D and 3D state is emitted again at the next use
  * (every context's state with it: d3dhw_state_lost), the per-call state
  * of a DrawPrimitives2 and the profile's open categories are forgotten.
@@ -496,8 +496,8 @@ static DWORD lock_take(const char *what, DWORD *save, u32 lflags)
     return save[0];
 }
 
-/* The fault handler's leave stage (guard.c; docs/plans/seh-plan.md 5.4),
- * by what the faulting entry's hal_enter did:
+/* The fault handler's leave stage (guard.c; docs/history/plans/seh-plan.md
+ * 5.4), by what the faulting entry's hal_enter did:
  *   - nothing (save[0] 0: the fault came before or while it waited for
  *     the lock): nothing, another thread may be inside;
  *   - the lock, outermost: hal_recover, the lock given back;

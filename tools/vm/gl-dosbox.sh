@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # gl-dosbox.sh [N] - a full-screen DOS box while an OpenGL program draws
-# (docs/plans/opengl-plan.md 4.6 "DOS boxes", gate 8.2): gldemo runs in a
-# window and keeps swapping (its `always`), an MS-DOS Prompt is opened and
+# (docs/history/plans/opengl-plan.md 4.6 "DOS boxes", gate 8.2): gldemo runs in
+# a window and keeps swapping (its `always`), an MS-DOS Prompt is opened and
 # switched N times (default 3) between full screen and window with
 # Alt+Enter, then closed. Checked in the logs:
 #   - every time the display goes to the DOS box nv50gl.dll says so

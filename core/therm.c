@@ -26,9 +26,9 @@
  *     table, an unknown PWM line, a missing sensor or a reading above
  *     NV50_THERM_SANE_MAX leave the fan alone (or at max_duty);
  *   - at or above the linear range's top the duty goes to max at once.
- * The modes (docs/plans/drivertab-plan.md T4, api.h NV50_FAN_*): AUTO is the
- * linear curve (nouveau's NVKM_THERM_CTRL_AUTO); FIXED is a user duty as
- * a floor under the curve, never below the VBIOS's minimum (nouveau's
+ * The modes (docs/history/plans/drivertab-plan.md T4, api.h NV50_FAN_*): AUTO
+ * is the linear curve (nouveau's NVKM_THERM_CTRL_AUTO); FIXED is a user duty
+ * as a floor under the curve, never below the VBIOS's minimum (nouveau's
  * MANUAL holds a duty whatever the temperature; ours does not); VBIOS
  * hands the fan back to the firmware's power-on setting: the PWM as init
  * found it, and no tick touches it (nouveau's NONE).

@@ -4,7 +4,7 @@
  * (GL 1.1 6.1.2 for the conversions). Limits come from caps.c (rule 1),
  * the buffer sizes from the drawable. A query gl/ does not answer yet is
  * GL_INVALID_ENUM and one log line (the table-driven glGet of every GL 1.1
- * value is G19, docs/plans/opengl-plan.md 5.4).
+ * value is G19, docs/history/plans/opengl-plan.md 5.4).
  */
 #include "gl_int.h"
 

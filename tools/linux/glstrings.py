@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """glstrings.py - what OpenGL a Windows program asks for, read from its PE files.
 
-Phase 8 step G15 (docs/plans/opengl-plan.md 5.3). Host only, standard
+Phase 8 step G15 (docs/history/plans/opengl-plan.md 5.3). Host only, standard
 library only, strictly read-only on its inputs: files are opened for
 reading, nothing is written but the report on stdout, nothing is run.
 

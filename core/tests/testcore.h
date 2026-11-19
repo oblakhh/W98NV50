@@ -12,7 +12,7 @@
 
 static int fails;
 /* Expected failures: a check written for a gap a later step of a plan
- * closes (docs/plans/display-recovery-plan.md section 14) runs with
+ * closes (docs/history/plans/display-recovery-plan.md section 14) runs with
  * xfail_mode set; it fails as XFAIL, counted in xfails, and the test
  * still passes. The step that closes the gap drops the marking. */
 static int xfails, xfail_mode;

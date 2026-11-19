@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * test_comptag.c - the compression tag pool and NV50_BO_FLAG_COMPRESS
- * (core/comptag.c, core/bo.c; docs/plans/fsaa-compression-plan.md C1), no
- * hardware.
+ * (core/comptag.c, core/bo.c; docs/history/plans/fsaa-compression-plan.md C1),
+ * no hardware.
  *
  * The rules under test are nouveau's: the pool is NV_PFB_COMP_MAX_TAG + 1
  * cells, none if the register reads 0 (fb/nv20.c nv20_fb_tags); a BO takes

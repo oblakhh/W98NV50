@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * bios.h - the VBIOS image, its tables, and nouveau's init-script
- * interpreter, for the native modesetting track (docs/plans/modeset-plan.md M0).
+ * interpreter, for the native modesetting track
+ * (docs/history/plans/modeset-plan.md M0).
  *
  * Ported from nvkm/subdev/bios (base.c, image.c, pcir.c, npde.c, bit.c,
  * dcb.c, conn.c, i2c.c, gpio.c, disp.c, pll.c, ramcfg.c, init.c) and the
@@ -201,7 +202,7 @@ struct nv50_bios_init {             /* init.h struct nvbios_init */
     int error;                      /* first refusal (NV50_ERR_UNSUPP), or NV50_ERR_HW: the budget below stopped the run */
 };
 
-/* The script budget (ours, docs/plans/display-recovery-plan.md G5;
+/* The script budget (ours, docs/history/plans/display-recovery-plan.md G5;
  * nouveau's nvbios_exec has none): a run is bounded only by the ROM's
  * content otherwise (REPEAT counts, SUB/SUB_DIRECT nesting), and a damaged
  * image could loop in ring 0. One top-level run (nv50_bios_init_setup to

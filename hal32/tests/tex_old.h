@@ -3,8 +3,8 @@
  * tex_old.h - the texture layout, the TIC entries and the TSC entries of
  * hal32/d3d/texture.c as they were before step G3 of the OpenGL phase
  * moved their D3D-independent parts into pushbuf/g3d_tex.c
- * (docs/plans/opengl-plan.md section 8): the record test_texmap.c holds
- * the shared code and the HAL's D3D mapping to, byte for byte.
+ * (docs/history/plans/opengl-plan.md section 8): the record test_texmap.c
+ * holds the shared code and the HAL's D3D mapping to, byte for byte.
  *
  * Below the shims, every line is texture.c's text at commit 6545b0e
  * (lines 35-38, 40-111, 128-162, 281-296, 514-537, 552-607), taken out of

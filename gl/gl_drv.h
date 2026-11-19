@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * gl_drv.h - the narrow interface between the GL implementation (gl/) and
- * the shells that host it (docs/plans/opengl-plan.md 3, 4.1): gl32/ (the
- * ICD, nv50gl.dll, G2) and tools/linux/gl-gpu (the card runner, G1).
+ * the shells that host it (docs/history/plans/opengl-plan.md 3, 4.1): gl32/
+ * (the ICD, nv50gl.dll, G2) and tools/linux/gl-gpu (the card runner, G1).
  *
  * Everything Windows asks of an ICD stays on the shell's side; a Mesa port
  * would replace gl/ behind this header and keep the shell. gl/ itself is

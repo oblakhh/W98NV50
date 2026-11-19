@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * fb.c - a drawable's buffers, glClear, glReadPixels and the copy out
- * (docs/plans/opengl-plan.md 4.3, 4.5, 4.6).
+ * (docs/history/plans/opengl-plan.md 4.3, 4.5, 4.6).
  *
  * Buffers: the colour buffer block-linear, tile mode 0, kind 0x70, in the
  * desktop's format (BGRA8_UNORM or B5G6R5_UNORM); the depth buffer

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * comp_gpu.h - docs/plans/fsaa-compression-plan.md step C2: compressed
+ * comp_gpu.h - docs/history/plans/fsaa-compression-plan.md step C2: compressed
  * multisampled colour targets on the card (`build/shader-gpu comp`).
  * Renders the same scene into an uncompressed and a compressed target of
  * kind 0x78 (4x) / 0x79 (8x) and reads both back only through the GPU

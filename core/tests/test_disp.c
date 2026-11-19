@@ -6,9 +6,9 @@
  * scaling view math and the EDID parser on the capture card's EDID (M6), the
  * init register sequence, the display RAMHT and ctxdma words, the UPDATE
  * and GET_CAPABILITIES pushes, the interrupt and supervisor decode; the
- * M7 preparation (docs/plans/modeset-plan.md 4a): the ISR records and the poll
- * reports, a lost supervisor request is acked on a wait timeout, the fini
- * order (channel deactivated before the interrupts go off, outside
+ * M7 preparation (docs/history/plans/modeset-plan.md 4a): the ISR records and
+ * the poll reports, a lost supervisor request is acked on a wait timeout, the
+ * fini order (channel deactivated before the interrupts go off, outside
  * os_lock), a failed init unwinds and the next init works, the quiet
  * release and the re-take from the same memory (M7 review). With the
  * card's ROM (NV50_TEST_ROM, default $VM_DIR/gts250.rom; skipped with a
@@ -883,8 +883,8 @@ static void test_mode_set_rom(const struct nv50_bios *b)
 }
 
 /* ---------------------------------------------------------------- loud waits and recovery
- * docs/plans/display-recovery-plan.md section 10, tests 1-5: every wait
- * against a register that never answers, a whole init on a dead engine,
+ * docs/history/plans/display-recovery-plan.md section 10, tests 1-5: every
+ * wait against a register that never answers, a whole init on a dead engine,
  * the stall latch, the interrupt storm guard, the tick's watch. The fake
  * keeps virtual time, so every limit is checked in microseconds of real
  * time. Gaps the plan closes in a later step run under xfail_mode. */

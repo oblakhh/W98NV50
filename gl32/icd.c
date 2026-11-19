@@ -2,8 +2,9 @@
 /*
  * icd.c - nv50gl.dll's face to Windows 98's OPENGL32.DLL: the Drv*
  * exports of an installable client driver, the pixel formats, the windows
- * with their drawables, and the swap (docs/plans/opengl-plan.md 2.1, 4.6,
- * 4.7, section 6; what OPENGL32.DLL really does: docs/ddi/runtime.md 15a).
+ * with their drawables, and the swap (docs/history/plans/opengl-plan.md 2.1,
+ * 4.6, 4.7, section 6; what OPENGL32.DLL really does: docs/ddi/runtime.md
+ * 15a).
  *
  * How it is reached. OPENGL32.DLL (NT 4's 4.0.1381.4 on Windows 98 SE)
  * asks nv50.drv for the driver's name (OPENGL_GETINFO, drv16/control.c),

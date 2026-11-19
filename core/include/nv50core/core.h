@@ -219,7 +219,8 @@ struct nv50_therm {
     u32 bump_ms, slow_ms;
     u32 percent, since_ms, log_ms;
     int temp;
-    /* the fan modes (docs/plans/drivertab-plan.md T4; api.h NV50_FAN_*) */
+    /* the fan modes (docs/history/plans/drivertab-plan.md T4; api.h
+     * NV50_FAN_*) */
     u32 mode;                   /* NV50_FAN_*: AUTO after init */
     u32 fixed;                  /* FIXED's floor, percent, inside min_duty..max_duty */
     u32 target;                 /* what the last tick aimed for */
@@ -315,10 +316,11 @@ struct nv50_core {
     u32 gr_intrs;               /* gr.c: PGRAPH interrupts (errors and traps) handled so far */
     u32 disp_orphan_intr;       /* intr.c: PDISPLAY interrupts with no c->disp (released for the VBIOS), silenced */
     u32 intr_stuck_n;           /* intr.c storm guard: passes in a row that left a handled PMC source pending */
-    /* disp/disp.c, the display path's attempt (docs/plans/display-recovery-plan.md
-     * G2, G3): its time budget, its timeouts, whether its PDISPLAY state
-     * is logged. Here, not in c->disp: an attempt spans a fini and the
-     * init that clears c->disp's state. */
+    /* disp/disp.c, the display path's attempt
+     * (docs/history/plans/display-recovery-plan.md G2, G3): its time budget,
+     * its timeouts, whether its PDISPLAY state is logged. Here, not in
+     * c->disp: an attempt spans a fini and the init that clears c->disp's
+     * state. */
     u32 disp_att_n;             /* attempts opened since the core's open */
     nv_bool disp_att_open;
     nv_bool disp_att_spent;     /* its budget ran out (logged once) */
@@ -411,7 +413,7 @@ void nv50_mmu_unmap(struct nv50_core *c, gpu_addr va, u64 size, u32 shift);
 void nv50_mmu_flush(struct nv50_core *c);
 void nv50_mmu_fini(struct nv50_core *c);
 
-/* comptag.c: the tag pool (docs/plans/fsaa-compression-plan.md C1) */
+/* comptag.c: the tag pool (docs/history/plans/fsaa-compression-plan.md C1) */
 #define NV50_COMPTAG_MAX   4096u                    /* the PTE's TAG field is 12 bits */
 int  nv50_comptag_init(struct nv50_core *c);        /* reads NV_PFB_COMP_MAX_TAG; nv50_vram_init calls it */
 void nv50_comptag_fini(struct nv50_core *c);

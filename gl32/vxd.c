@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * vxd.c - what gl/ needs from the system (gl/gl_os.h), over nv50core.vxd
- * (docs/plans/opengl-plan.md 4.3; core/include/nv50core/api.h).
+ * (docs/history/plans/opengl-plan.md 4.3; core/include/nv50core/api.h).
  *
  * One handle and one channel per process. The channel is created at
  * gl_drv_open (the first context): CHAN_CREATE as NV50_CLIENT_GL with a

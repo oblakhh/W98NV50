@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * screen.c - the desktop as nv50.drv reports it (api.h SCREEN_GET and
- * SCREEN_SET; docs/plans/opengl-plan.md 4.4, 4.6): where it lies, its
+ * SCREEN_SET; docs/history/plans/opengl-plan.md 4.4, 4.6): where it lies, its
  * format, and whether the display shows it, for clients that write into
  * it without GDI (nv50gl.dll's swap). Ours: nouveau's clients learn the
  * mode from KMS.

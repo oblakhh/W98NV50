@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * gltest.c - the guest's OpenGL conformance test (docs/plans/opengl-plan.md
- * section 6, step G2): the scenes of gl/tests/scenes.c, which build/gl-gpu
- * runs on the card from Linux, through the real path of an application:
- * GDI's pixel-format functions, the system's OPENGL32.DLL, and whatever
- * driver it loads (nv50gl.dll, the ICD).
+ * gltest.c - the guest's OpenGL conformance test
+ * (docs/history/plans/opengl-plan.md section 6, step G2): the scenes of
+ * gl/tests/scenes.c, which build/gl-gpu runs on the card from Linux, through
+ * the real path of an application: GDI's pixel-format functions, the system's
+ * OPENGL32.DLL, and whatever driver it loads (nv50gl.dll, the ICD).
  *
  *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | crash | generic | aniso:forced |
  *           fsaa:forced | fsaa:N] ...

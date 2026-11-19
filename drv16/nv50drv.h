@@ -44,12 +44,12 @@ extern const struct vbe_state *modelist; /* the modes offered: the native table 
 void FallbackMode(void);                /* modes.c: an offered mode if the requested one is not */
 extern const struct vbe_mode *cur_mode; /* the mode PhysicalEnable set */
 extern WORD wScreenPitchBytes;
-/* The native display path (docs/plans/modeset-plan.md M7): nv50core.vxd sets
- * the modes through the display engine when its probe finds the ROM and a
- * TMDS output (MODE_LIST), else the VBE path stays. The scaling and the
- * outputs of every native set are the driver's settings (SETTINGS_GET,
- * docs/plans/drivertab-plan.md T2: the tab, nvset; the VxD keeps them in the
- * registry). SYSTEM.INI [display]:
+/* The native display path (docs/history/plans/modeset-plan.md M7):
+ * nv50core.vxd sets the modes through the display engine when its probe finds
+ * the ROM and a TMDS output (MODE_LIST), else the VBE path stays. The scaling
+ * and the outputs of every native set are the driver's settings (SETTINGS_GET,
+ * docs/history/plans/drivertab-plan.md T2: the tab, nvset; the VxD keeps them
+ * in the registry). SYSTEM.INI [display]:
  *   NativeDisplay=0    force the VBE path (the safe-mode escape)
  *   DisplayRelease=1..3  how the engine is parked for a DOS box / Disable:
  *                      1 full (fini + hand EVO back), 2 leave, 3 fini
@@ -147,8 +147,8 @@ BOOL accel_trap_test(void);
  * start. In: WORD bl (0x00 set, 0x80 set in vertical retrace, 0x01 get),
  * x, y. Out (optional): WORD ax, x, y. Returns 1 + AX. */
 #define NV50_ESC_DISPSTART  0x4E39
-/* Private escape (docs/plans/drivertab-plan.md T2): the driver's settings
- * changed (the tab after SETTINGS_SET). No input, no output. nv50.drv
+/* Private escape (docs/history/plans/drivertab-plan.md T2): the driver's
+ * settings changed (the tab after SETTINGS_SET). No input, no output. nv50.drv
  * reads them again (settings_get) and, when the display policy (API 9:
  * primary port, second screen, scaling) differs from what the native mode
  * up has, sets the same mode again with it (the full mode set: no

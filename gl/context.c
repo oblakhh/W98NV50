@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * context.c - the process's screen, contexts, drawables, the current
- * context, kicks and fences, the vertex ring (docs/plans/opengl-plan.md
- * 4.3, 4.7).
+ * context, kicks and fences, the vertex ring
+ * (docs/history/plans/opengl-plan.md 4.3, 4.7).
  *
  * The fixed buffers are sized and initialised as the HAL does
  * (hal32/d3d/hw.c d3dhw_ready: pushbuf/g3d.h sizes, g3d_init with the four

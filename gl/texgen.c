@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * texgen.c - texture coordinate generation (GL 1.1 section 2.10.4;
- * docs/plans/opengl-plan.md 5.4, steps G12 and G21): glTexGen and
+ * docs/history/plans/opengl-plan.md 5.4, steps G12 and G21): glTexGen and
  * glGetTexGen with table 6.14's initial values, per texture unit (the
  * active one, GL_ARB_multitexture), and the texture matrix's tests the
  * program keys take (ffmap.c).

@@ -1,6 +1,6 @@
 # tab32/Makefile - nv50cpl.dll, the driver's page in Display Properties >
-# Settings > Advanced (docs/plans/drivertab-plan.md T5), MinGW i686; `make win98`
-# at the top calls it.
+# Settings > Advanced (docs/history/plans/drivertab-plan.md T5), MinGW i686;
+# `make win98` at the top calls it.
 #
 # The recipe the T1 probe (tabprobe, removed 2026-11-14) proved in the VM: a COM server with
 # no CRT startup (-nostartfiles) and no C library (-nodefaultlibs, its own

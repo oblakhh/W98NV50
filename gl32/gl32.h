@@ -2,7 +2,7 @@
 /*
  * gl32.h - nv50gl.dll, the OpenGL installable client driver (ICD) that
  * Windows 98's OPENGL32.DLL loads into an application
- * (docs/plans/opengl-plan.md 2.1, 4.1; docs/ddi/runtime.md 15a).
+ * (docs/history/plans/opengl-plan.md 2.1, 4.1; docs/ddi/runtime.md 15a).
  *
  *   icd.c   the Drv* exports, pixel formats, windows and their drawables,
  *           the swap

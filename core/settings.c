@@ -2,8 +2,8 @@
 /*
  * settings.c - the driver's user settings: defaults, clamps, the store
  * SETTINGS_SET does, their registry form (T2), and the flip rules
- * nv50hal.dll applies (docs/plans/drivertab-plan.md T0, T2 and T3; settings.h
- * says who uses what).
+ * nv50hal.dll applies (docs/history/plans/drivertab-plan.md T0, T2 and T3;
+ * settings.h says who uses what).
  */
 #include "settings.h"
 

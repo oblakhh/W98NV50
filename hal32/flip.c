@@ -30,11 +30,11 @@
  * gets back to GDI's surface with an ordinary Flip, and destroying the
  * chain puts offset 0 back on screen (flip_reset).
  *
- * Vsync and the frame limit (docs/plans/drivertab-plan.md T3). The display takes
- * a start only at its take point, so a flip cannot tear; what the settings
- * (api.h struct nv50_settings, read from the VxD: hal_settings) and the
- * application's flags change is how often a start is written and whether
- * the application is held for it. core/settings.c nv50_flip_rule turns
+ * Vsync and the frame limit (docs/history/plans/drivertab-plan.md T3). The
+ * display takes a start only at its take point, so a flip cannot tear; what
+ * the settings (api.h struct nv50_settings, read from the VxD: hal_settings)
+ * and the application's flags change is how often a start is written and
+ * whether the application is held for it. core/settings.c nv50_flip_rule turns
  * them into a rule per Flip:
  *   takes   the take points between two starts written: a Flip is
  *           answered DDERR_WASSTILLDRAWING until the last start has been

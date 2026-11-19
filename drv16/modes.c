@@ -313,7 +313,7 @@ void native_release( WORD reason )
 }
 
 
-/* SCREEN_SET (api.h, docs/plans/opengl-plan.md G4): the desktop and
+/* SCREEN_SET (api.h, docs/history/plans/opengl-plan.md G4): the desktop and
  * whether the display shows it, for nv50gl.dll's swap, which writes into
  * the desktop without GDI. Not Windows' before every mode set
  * (SetDisplayMode), at SwitchToBgnd and at Disable; Windows' after every

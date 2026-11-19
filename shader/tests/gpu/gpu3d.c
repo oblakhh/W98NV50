@@ -87,7 +87,7 @@ static struct nv50_bo *bo(struct nv50_core *c, u64 size, const char *what)
 /* A CPU-mapped VRAM buffer with PTE kind `memtype` (the BAR1 mapping
  * carries it too, so the CPU sees the bytes where the GPU does). With
  * NV50_BO_FLAG_COMPRESS in `extra`: compressed PTEs and no CPU mapping
- * (docs/plans/fsaa-compression-plan.md C1), contents undefined. */
+ * (docs/history/plans/fsaa-compression-plan.md C1), contents undefined. */
 static struct nv50_bo *bo_kind(struct nv50_core *c, u64 size, u32 memtype, u32 extra, const char *what)
 {
     struct nv50_bo_alloc_in in;

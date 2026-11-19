@@ -28,7 +28,7 @@
  * the texture cache invalidation (g3d_tex_flush), as after every upload.
  *
  * What does not depend on Direct3D is shared with the OpenGL driver
- * (step G3, docs/plans/opengl-plan.md 4.2): the layout, the formats'
+ * (step G3, docs/history/plans/opengl-plan.md 4.2): the layout, the formats'
  * hardware side and the TIC/TSC words are pushbuf/g3d_tex.c; the
  * Direct3D formats and sampler states mapped onto it are d3d/texmap.h;
  * this file keeps the DirectDraw surfaces, the slots, the TSC cache, the

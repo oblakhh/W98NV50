@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * matrix.c - the matrix stacks (GL 1.1 2.10.2; docs/plans/opengl-plan.md
- * 4.5): MODELVIEW 32 deep, PROJECTION 2, TEXTURE 2 (GL 1.1's minimums,
- * caps.c). Matrices are column-major as GL gives them; every product is
- * top * M (2.10.2: "the current matrix is multiplied by M on the right").
- * The fixed-function vertex program gets them through ffmap.c. A texture
- * stack per unit (GL_ARB_multitexture: the active unit's), applied to the
- * unit's four coordinates since G21 (ffmap.c). The user clip planes (2.11) are here too:
- * glClipPlane takes the plane through the inverse of the modelview matrix
- * at the call.
+ * matrix.c - the matrix stacks (GL 1.1 2.10.2;
+ * docs/history/plans/opengl-plan.md 4.5): MODELVIEW 32 deep, PROJECTION 2,
+ * TEXTURE 2 (GL 1.1's minimums, caps.c). Matrices are column-major as GL gives
+ * them; every product is top * M (2.10.2: "the current matrix is multiplied by
+ * M on the right"). The fixed-function vertex program gets them through
+ * ffmap.c. A texture stack per unit (GL_ARB_multitexture: the active unit's),
+ * applied to the unit's four coordinates since G21 (ffmap.c). The user clip planes
+ * (2.11) are here too: glClipPlane takes the plane through the inverse of the
+ * modelview matrix at the call.
  */
 #include "gl_int.h"
 

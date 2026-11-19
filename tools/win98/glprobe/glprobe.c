@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * glprobe.c - what Windows 98's OPENGL32.DLL and GDI offer an OpenGL ICD
- * (docs/plans/opengl-plan.md step G0: its log answers U1, U2, U6 and U7 of
- * section 11). Read-only: no registry or INI write, no escape that changes
- * anything, no driver call but GET_INFO; the one file written is the
+ * (docs/history/plans/opengl-plan.md step G0: its log answers U1, U2, U6 and
+ * U7 of section 11). Read-only: no registry or INI write, no escape that
+ * changes anything, no driver call but GET_INFO; the one file written is the
  * result file C:\GLPROBE.TXT.
  *
  *   glprobe            (no arguments)

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * gldemo.c - a small visible OpenGL program that does what a game does
- * with its window and the display (docs/plans/opengl-plan.md steps G6 and
- * G7, gates 8.1 and 8.2): a textured cube turning over a textured floor,
+ * with its window and the display (docs/history/plans/opengl-plan.md steps G6
+ * and G7, gates 8.1 and 8.2): a textured cube turning over a textured floor,
  * in a window or full screen at a mode it sets itself, with a swap
  * interval, a gamma ramp, a frame counter in the picture, and the checks a
  * program can make of its own picture.

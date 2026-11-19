@@ -64,11 +64,11 @@ void gpu3d_close(struct gpu3d *g);
 #define GPU3D_TILED  1u
 #define GPU3D_ZETA   2u
 int  gpu3d_targets(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, u32 flags);
-/* the same at `samples` a pixel (docs/plans/fsaa-plan.md, core/msaa.h): the
- * targets and the Z buffer (w << ms_x) x (h << ms_y) elements of the
- * multisampled kinds (0x70 / 0x78 / 0x79, 0x40 + ms), block-linear
- * always; MULTISAMPLE_MODE set with them. gpu3d_pixel / gpu3d_depth then
- * take element coordinates. */
+/* the same at `samples` a pixel (docs/history/plans/fsaa-plan.md,
+ * core/msaa.h): the targets and the Z buffer (w << ms_x) x (h << ms_y)
+ * elements of the multisampled kinds (0x70 / 0x78 / 0x79, 0x40 + ms),
+ * block-linear always; MULTISAMPLE_MODE set with them. gpu3d_pixel /
+ * gpu3d_depth then take element coordinates. */
 int  gpu3d_targets_ms(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, u32 samples, u32 flags);
 /* MULTISAMPLE_ENABLE: coverage per sample (1) or one value a pixel in every sample (0) */
 void gpu3d_multisample(struct gpu3d *g, u32 enable);

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * gl_os.h - what gl/ needs from the system it runs in (docs/plans/opengl-plan.md
- * 4.1): memory, a log line, buffer objects, the channel and its fences, time.
+ * gl_os.h - what gl/ needs from the system it runs in
+ * (docs/history/plans/opengl-plan.md 4.1): memory, a log line, buffer objects,
+ * the channel and its fences, time.
  *
  * gl/ has no Windows header and no OS call of its own; the shell fills one
  * struct gl_os: gl32/ (nv50gl.dll, G2) over nv50core.vxd's ioctls, and

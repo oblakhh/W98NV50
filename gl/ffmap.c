@@ -2,7 +2,7 @@
 /*
  * ffmap.c - GL state into the fixed-function generators' state block
  * (struct ff_d3d_state, shader/frontend/keys.h) and their constants
- * (shader/frontend/ffconst.h); docs/plans/opengl-plan.md 4.2, 4.5.
+ * (shader/frontend/ffconst.h); docs/history/plans/opengl-plan.md 4.2, 4.5.
  *
  * This is the one place where GL meets the generators' Direct3D-style
  * state. G1 maps untextured, unlit drawing:

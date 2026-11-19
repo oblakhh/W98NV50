@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * gl_gpu.c - gl/ on the card from Linux (docs/plans/opengl-plan.md 4.1, G1):
- * the GL implementation linked with the in-process core over VFIO, as
- * build/shader-gpu links the shader compiler, and the conformance scenes
+ * gl_gpu.c - gl/ on the card from Linux (docs/history/plans/opengl-plan.md
+ * 4.1, G1): the GL implementation linked with the in-process core over VFIO,
+ * as build/shader-gpu links the shader compiler, and the conformance scenes
  * of gl/tests/scenes.c run through it, read back with glReadPixels.
  *
  *   build/gl-gpu [group|group/name ...]   the scenes (basic, xform, raster,

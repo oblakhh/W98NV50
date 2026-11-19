@@ -11,14 +11,14 @@ if [ -n "${2:-}" ]; then
   echo "== shader-gpu fixtures (phase 4 S1..)"; $2 fixtures
   echo "== shader-gpu ff (phase 4 S4)"; $2 ff
   echo "== shader-gpu nv50 (phase 4 S4)"; $2 nv50
-  echo "== shader-gpu msaa (T10 F1: multisampling, docs/plans/fsaa-plan.md)"; $2 msaa
-  echo "== shader-gpu comp (C2: compression tags, docs/plans/fsaa-compression-plan.md)"; $2 comp render write2d exhaust stale
+  echo "== shader-gpu msaa (T10 F1: multisampling, docs/history/plans/fsaa-plan.md)"; $2 msaa
+  echo "== shader-gpu comp (C2: compression tags, docs/history/plans/fsaa-compression-plan.md)"; $2 comp render write2d exhaust stale
   # C4: compressed Z in the mode the HAL uses (DOUBLE traps on Z32_S8_X24: not run)
   echo "== shader-gpu comp zeta single (C4: compressed Z32 / Z32_S8_X24 at 4x/8x)"; $2 comp zeta single
   echo "== shader-gpu zconv check (the Z lock's conversion on the card, hal32/d3d/zpass.c)"; $2 zconv check
   # `$2 bw` (C0/C3) and `$2 zconv time` stay out: numbers that move with host load, nothing judged
 fi
 if [ -n "${3:-}" ]; then
-  echo "== gl-gpu (phase 8 G1, G5, G8, G9, G10, G11, G18, G21: the GL scenes basic, xform, raster, read, tex, arrays, cva, mtex, envadd, clip, stencil, bgra, lists, compat, fog, fogdist, aniso, combine, combine4, lodbias, texlod, edge, light, material, texgen, texmat, cube, fsaa, the copy out, aniso under a forced 16, every group under a forced FSAA of 2x, 4x and 8x, docs/plans/opengl-plan.md)"; $3
+  echo "== gl-gpu (phase 8 G1, G5, G8, G9, G10, G11, G18, G21: the GL scenes basic, xform, raster, read, tex, arrays, cva, mtex, envadd, clip, stencil, bgra, lists, compat, fog, fogdist, aniso, combine, combine4, lodbias, texlod, edge, light, material, texgen, texmat, cube, fsaa, the copy out, aniso under a forced 16, every group under a forced FSAA of 2x, 4x and 8x, docs/history/plans/opengl-plan.md)"; $3
 fi
 echo "hw tests passed"

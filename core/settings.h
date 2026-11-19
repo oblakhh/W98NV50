@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * settings.h - the driver's user settings (docs/plans/drivertab-plan.md T0): the
- * defaults, the clamps, their registry form (T2), and what the vsync and
- * frame-limit settings mean for one flip.
+ * settings.h - the driver's user settings (docs/history/plans/drivertab-plan.md
+ * T0): the defaults, the clamps, their registry form (T2), and what the vsync
+ * and frame-limit settings mean for one flip.
  *
  * The structure itself is ABI (struct nv50_settings in api.h, SETTINGS_GET
  * and SETTINGS_SET). This file is the model every party shares: the VxD
@@ -57,14 +57,14 @@ u32 nv50_settings_clamp(struct nv50_settings *s);
  * clamp had to correct in *in. */
 u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *in, u32 *clamped);
 
-/* The registry form (docs/plans/drivertab-plan.md T2): HKLM\NV50_SETTINGS_KEY
- * holds one DWORD value per stored field, named like the field ("scale1",
- * "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary",
- * "scale2", "aniso", "fsaa", "fps_max"; API 9: the "scale" and "output" values of API 8 are no longer
- * read, so the display starts from the policy's defaults). nv50core.vxd
- * reads them at load (a value that is absent or not a number keeps its
- * default; then the whole set is clamped) and writes all of them after
- * every SETTINGS_SET that changed a value. gen, gamma[] and flags are
+/* The registry form (docs/history/plans/drivertab-plan.md T2):
+ * HKLM\NV50_SETTINGS_KEY holds one DWORD value per stored field, named like
+ * the field ("scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary",
+ * "secondary", "scale2", "aniso", "fsaa", "fps_max"; API 9: the "scale" and "output" values of API 8
+ * are no longer read, so the display starts from the policy's defaults).
+ * nv50core.vxd reads them at load (a value that is absent or not a number
+ * keeps its default; then the whole set is clamped) and writes all of them
+ * after every SETTINGS_SET that changed a value. gen, gamma[] and flags are
  * not stored. */
 #define NV50_SETTINGS_KEY   "Software\\nvlegacy\\nv50"
 #define NV50_SETTINGS_NREG  11u

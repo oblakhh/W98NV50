@@ -3,7 +3,7 @@
 Written 2026-11-19. A design, not built; nothing in the driver changes
 until step S0's findings are in. It takes up the point parked in
 `docs/open-points.md` section 2 ("a DOS game's uneven pacing") and in
-`docs/plans/minivdd-plan.md` section 5d. The facts it rests on are in
+`docs/history/plans/minivdd-plan.md` section 5d. The facts it rests on are in
 `docs/hw/display.md` "Release and DOS boxes", `docs/ddi/runtime.md`
 section 13 and `docs/compat.md` "Duke Nukem 3D"; what this file adds is
 the design, what is not verified, the steps and their gates.
@@ -253,7 +253,7 @@ free does not happen).
 
 A program's read goes to the same PTE as its write: it reads the shadow,
 which holds what it wrote, at memory speed (reads from the card are not
-helped by write-combining: `docs/plans/minivdd-plan.md` section 6).
+helped by write-combining: `docs/history/plans/minivdd-plan.md` section 6).
 
 What the shadow must hold that the program did not write:
 
@@ -687,7 +687,7 @@ Each phase runs with `ShadowLfb` 0 and 1; with 0 it documents today's
 behaviour, and a phase that fails with 0 is the test's fault. Also in
 the VM: phase `m` with the shadow on (columns at memory speed is the
 expected result), `VBEPACE 30 vnp` and `vf` (the flips' figures against
-`docs/plans/minivdd-plan.md` section 5a), a mode set from a VBE mode to
+`docs/history/plans/minivdd-plan.md` section 5a), a mode set from a VBE mode to
 another and to text, the program killed while armed (the window's PTEs
 logged direct afterwards), `tools/vm/dosbox-rt.sh` round trips, the six
 gates, and `LFBTEST`.

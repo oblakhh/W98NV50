@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * lock.h - the HAL lock: one recursive lock in nv50hal.dll's shared data
- * around every entry point, for every process (docs/plans/hal-lock-plan.md
- * section 5). Header only and free of Windows types, so
- * hal32/tests/test_lock.c checks it on Linux with pthreads.
+ * around every entry point, for every process
+ * (docs/history/plans/hal-lock-plan.md section 5). Header only and free of
+ * Windows types, so hal32/tests/test_lock.c checks it on Linux with pthreads.
  *
  * The lock word `owner` is the owner's thread id (system-wide on Win9x),
  * taken with a locked compare-exchange. The owner writes the rest of the

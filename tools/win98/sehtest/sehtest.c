@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * sehtest.c - the HAL's structured-exception frame (hal32/seh.h,
- * stabilisation item 12, docs/plans/seh-plan.md section 8 step 0) in an
- * ordinary Win32 process: whether a fault reaches a frame of ours first,
+ * stabilisation item 12, docs/history/plans/seh-plan.md section 8 step 0) in
+ * an ordinary Win32 process: whether a fault reaches a frame of ours first,
  * whether KERNEL32's RtlUnwind and a jump (or a changed CONTEXT) bring the
  * thread back, and what is left afterwards.
  *

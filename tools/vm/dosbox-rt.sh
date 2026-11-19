@@ -15,8 +15,8 @@
 # up to 30 s. Needs nvagent (AGENT_PORT) and nvinput.vxd for the keys
 # (nvremote --vxd: the only input path that reaches a full-screen DOS box).
 # DOSBOX_PICTURE=0: no capture is taken (a card with no screen connected);
-# the mode sets, the mini-VDD's release (docs/plans/minivdd-plan.md) and the
-# [E] lines are the check then.
+# the mode sets, the mini-VDD's release (docs/history/plans/minivdd-plan.md)
+# and the [E] lines are the check then.
 . "$(dirname "$0")/vm.conf"
 cd "$REPO" || exit 1
 N=${1:-5}

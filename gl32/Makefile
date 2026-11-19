@@ -1,5 +1,5 @@
 # gl32/Makefile - nv50gl.dll, the OpenGL installable client driver (MinGW
-# i686; docs/plans/opengl-plan.md 4.1).
+# i686; docs/history/plans/opengl-plan.md 4.1).
 #
 # The HAL's link recipe (hal32/Makefile, docs/toolchain.md "MinGW DLL
 # recipe") without what the shared arena asks of the HAL: an ordinary DLL

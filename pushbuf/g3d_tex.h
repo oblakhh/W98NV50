@@ -6,8 +6,8 @@
  * descriptions that name no API. Shared as source by the Direct3D HAL
  * (hal32/d3d/texture.c, which maps Direct3D's formats and texture stage
  * states onto these through hal32/d3d/texmap.h) and the OpenGL driver
- * (gl/, from step G5): docs/plans/opengl-plan.md section 4.2. Moved out
- * of texture.c in step G3; hal32/tests/test_texmap.c holds it to the
+ * (gl/, from step G5): docs/history/plans/opengl-plan.md section 4.2. Moved
+ * out of texture.c in step G3; hal32/tests/test_texmap.c holds it to the
  * words and offsets the HAL produced before, pushbuf/tests/test_g3d_tex.c
  * to Mesa's formulas. Mesa references are to
  * ref/mesa/src/gallium/drivers/nouveau/nv50/nv50_<file>.c.

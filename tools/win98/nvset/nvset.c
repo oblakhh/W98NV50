@@ -2,8 +2,8 @@
 /*
  * nvset.exe - the driver's settings from the command line, through
  * nv50core.vxd (SETTINGS_GET / SETTINGS_SET, api.h API 9). What the
- * driver tab's Apply will do (docs/plans/drivertab-plan.md T0), so every step of
- * the tab track can be tried before the tab exists:
+ * driver tab's Apply will do (docs/history/plans/drivertab-plan.md T0), so every
+ * step of the tab track can be tried before the tab exists:
  *
  *   NVSET                      the settings (the same as NVSET SHOW)
  *   NVSET vsync app|on|off     full-screen flips: the application's flags,

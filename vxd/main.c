@@ -107,9 +107,9 @@ __declspec(naked) static void fan_timeout_entry(void)
     }
 }
 
-/* The settings' fan mode (docs/plans/drivertab-plan.md T4) from the start; a
- * fixed floor below the VBIOS's minimum is raised to it in the VxD's copy
- * too, so SETTINGS_GET shows what runs. The tick runs in every mode (in
+/* The settings' fan mode (docs/history/plans/drivertab-plan.md T4) from the
+ * start; a fixed floor below the VBIOS's minimum is raised to it in the VxD's
+ * copy too, so SETTINGS_GET shows what runs. The tick runs in every mode (in
  * VBIOS mode it does nothing), so a later THERM_SET / SETTINGS_SET can
  * hand the fan back to the curve. */
 static void fan_start(void)
@@ -146,11 +146,11 @@ static void fan_stop(void)
  * stages (IED scripts, VPLL) run from nv50_disp_super_poll with interrupts
  * on. A mode set polls it itself; this tick serves requests that arrive
  * outside one (a flip's UPDATE, a lost interrupt's recovery) and reports
- * the ISR's error records; then nv50_disp_watch (docs/plans/display-
- * recovery-plan.md G6): a channel busy at every tick for 2 s with nothing
- * recorded is a lost request, logged and acked once. A VMM time-out
- * callback runs at event time, not
- * inside a ring-0 ioctl, so it never interleaves with a mode set's poll;
+ * the ISR's error records; then nv50_disp_watch
+ * (docs/history/plans/display-recovery-plan.md G6): a channel busy at every
+ * tick for 2 s with nothing recorded is a lost request, logged and acked
+ * once. A VMM time-out callback runs at event time, not inside a ring-0
+ * ioctl, so it never interleaves with a mode set's poll;
  * nv50_disp_super's busy flag covers the rest. */
 static u32 disp_timeout;
 static nv_bool disp_tick_on;

@@ -2325,9 +2325,9 @@ out:
 
 /* ---------------------------------------------------------------- vsync (T3)
  * The driver's vsync and frame-limit settings (api.h struct nv50_settings,
- * docs/plans/drivertab-plan.md T3) against the application's DDFLIP flags: per
- * case the settings are set through the VxD (SETTINGS_SET), a new chain
- * is made (the HAL reads the settings there), and the flips accepted in
+ * docs/history/plans/drivertab-plan.md T3) against the application's DDFLIP
+ * flags: per case the settings are set through the VxD (SETTINGS_SET), a new
+ * chain is made (the HAL reads the settings there), and the flips accepted in
  * 2 s are counted, each frame a colour fill of the back buffer, against
  * the refresh measured on the display's line counter. A held case must
  * run at refresh / n (within 4 % and 2 flips); a case that is not held at

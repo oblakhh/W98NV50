@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * msaa.h - the multisampling model (docs/plans/fsaa-plan.md, T10): how a
- * multisampled surface is laid out on the G92, the PTE kinds and the 3D
+ * msaa.h - the multisampling model (docs/history/plans/fsaa-plan.md, T10): how
+ * a multisampled surface is laid out on the G92, the PTE kinds and the 3D
  * engine's mode per sample count, the 2D engine's blit parameters for the
  * resolve (multisampled -> one value a pixel) and for the upload the other
  * way, the sample positions, and the video memory a forced level costs.
@@ -60,7 +60,7 @@ u32 nv50_ms_surface_bytes(u32 w, u32 h, u32 bpp, u32 samples);
 /* the 8x resolve's intermediate (2w x h, single-sample kind); 0 below 8x */
 u32 nv50_ms_temp_bytes(u32 w, u32 h, u32 bpp, u32 samples);
 
-/* Sample i of `samples` (docs/plans/fsaa-plan.md 1.1, Mesa
+/* Sample i of `samples` (docs/history/plans/fsaa-plan.md 1.1, Mesa
  * nv50_context_get_sample_position and nv50_tex.c msaa_sample_xy_offsets):
  * its position in the pixel as 1/16 pixel from the top-left corner
  * (x16, y16) and its element inside the pixel's block (ex, ey). 1 and
@@ -94,8 +94,8 @@ struct nv50_ms_blit {
     u32 sy_frac;
 };
 
-/* The resolve (docs/plans/fsaa-plan.md 1.4): the 2D engine's bilinear filter
- * over the big surface, the source origin at the centre of each pixel's
+/* The resolve (docs/history/plans/fsaa-plan.md 1.4): the 2D engine's bilinear
+ * filter over the big surface, the source origin at the centre of each pixel's
  * block so the tap averages it (Mesa nv50_blit_eng2d: du_dx = 1 << ms_x,
  * srcx = (x << ms_x) + (1 << ms_x) / 2, ORIGIN_CORNER). 2x and 4x take
  * one pass from the multisampled surface into the w x h picture; 8x (a
@@ -108,7 +108,7 @@ struct nv50_ms_blit {
  * it; until it ran, Mesa's). `pass` counts from 0. */
 u32  nv50_ms_resolve_passes(u32 samples);
 void nv50_ms_resolve_blit(u32 w, u32 h, u32 samples, u32 pass, s32 phase16, struct nv50_ms_blit *b);
-#define NV50_MS_RESOLVE_PHASE16 0   /* F1 (docs/plans/fsaa-plan.md): the bilinear filter's phase, 0 = Mesa's origin */
+#define NV50_MS_RESOLVE_PHASE16 0   /* F1 (docs/history/plans/fsaa-plan.md): the bilinear filter's phase, 0 = Mesa's origin */
 
 /* The upload the other way (a Blt or Lock wrote the linear picture; the
  * next draw needs it in every sample): a point-sampled blit replicating
@@ -125,9 +125,9 @@ void nv50_ms_resolve_blit(u32 w, u32 h, u32 samples, u32 pass, s32 phase16, stru
 void nv50_ms_upload_blit(u32 w, u32 h, u32 samples, u32 rule, struct nv50_ms_blit *b);
 
 /* Video memory (bytes) the 3D surfaces of a full-screen chain take at a
- * level (docs/plans/fsaa-plan.md 1.5): `buffers` back buffers drawn into (their
- * shadows at `samples`), one Z buffer at `samples` (Z32_FLOAT, with S8
- * when `stencil`), and the 8x intermediates; at samples 1 what today's
+ * level (docs/history/plans/fsaa-plan.md 1.5): `buffers` back buffers drawn
+ * into (their shadows at `samples`), one Z buffer at `samples` (Z32_FLOAT,
+ * with S8 when `stencil`), and the 8x intermediates; at samples 1 what today's
  * shadows and Z take. 0xffffffff when it does not fit the number. The
  * tab's line and the HAL's fallback use it. */
 u32 nv50_fsaa_cost(u32 w, u32 h, u32 bpp, u32 samples, u32 stencil, u32 buffers);

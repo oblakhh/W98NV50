@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * comptag.c - the G80 compression tag pool (docs/plans/fsaa-compression-plan.md
- * section 1 and step C1).
+ * comptag.c - the G80 compression tag pool
+ * (docs/history/plans/fsaa-compression-plan.md section 1 and step C1).
  *
  * The memory controller keeps a hidden tag RAM, addressed in cells of
  * 0x200 tag bits (envytools g80-vm.rst "compression tag address"); a
@@ -93,9 +93,9 @@ nv_bool nv50_comptag_zeta_kind(u32 kind)
            (kind >= NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 && kind <= NV_G80_STORAGE_TYPE_Z32_S8_X24_MS8);
 }
 
-/* The C4 experiment (docs/plans/fsaa-compression-plan.md): no reference
- * compresses Z32_FLOAT or Z32_S8_X24 (Mesa allocates them without the
- * compression bits, envytools' zeta table is a TODO); `shader-gpu comp
+/* The C4 experiment (docs/history/plans/fsaa-compression-plan.md): no
+ * reference compresses Z32_FLOAT or Z32_S8_X24 (Mesa allocates them without
+ * the compression bits, envytools' zeta table is a TODO); `shader-gpu comp
  * zeta` and `bw` set c->comptag_zeta_try to SINGLE or DOUBLE to try one
  * on the card for every Z kind, over the table. Nothing else sets it (the
  * VxD's core stays at NONE: the table's 4x/8x SINGLE). */

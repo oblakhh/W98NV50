@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * guard.c - the structured-exception frame around every HAL entry point
- * (stabilisation item 12, docs/plans/seh-plan.md section 5): hal_call,
+ * (stabilisation item 12, docs/history/plans/seh-plan.md section 5): hal_call,
  * the trampoline, the handler's Windows side and the switches. The
  * portable part (the guard record, the stage machine, the budgets) is
  * seh.h, tested on the host (hal32/tests/test_seh.c) and in an ordinary
@@ -219,8 +219,8 @@ static void g_done(struct hal_guard *g)
 
 /* ------------------------------------------------------------ fault injection */
 
-/* SehTest (docs/plans/seh-plan.md 5.7) = kind << 8 | entry, the entry by
- * the plan's section 4 number (0: every entry). It arms when a read finds
+/* SehTest (docs/history/plans/seh-plan.md 5.7) = kind << 8 | entry, the entry
+ * by the plan's section 4 number (0: every entry). It arms when a read finds
  * a value that is not 0 and differs from the read before (a value left in
  * the registry does not arm every ContextCreate); the arm is consumed in
  * the HAL's copy. SehTestPid: only that process (0: any). SehTestAfter n:

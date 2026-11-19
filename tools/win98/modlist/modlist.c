@@ -2,7 +2,7 @@
 /*
  * modlist.exe - the 32-bit modules each running process has loaded, with
  * their base and size: what the addresses of a profile are
- * (tools/vm/eipsample.py, docs/plans/gl-perf-plan.md GP0 P8).
+ * (tools/vm/eipsample.py, docs/history/plans/gl-perf-plan.md GP0 P8).
  *
  *   MODLIST [NAME]            every process whose executable's path holds
  *                             NAME (any case), or every process

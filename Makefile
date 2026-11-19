@@ -49,7 +49,7 @@ SHADER_LIB := $(BUILD)/libshader.a
 PB_SRC := $(wildcard pushbuf/*.c)
 PB_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(PB_SRC))
 
-# ---------------------------------------------------------------- gl (the OpenGL driver, docs/plans/opengl-plan.md 4.1)
+# ---------------------------------------------------------------- gl (the OpenGL driver, docs/history/plans/opengl-plan.md 4.1)
 # Portable C behind gl/gl_drv.h, GCC here and MinGW in nv50gl.dll; not Open
 # Watcom (rule 2 names core/ and shader/). gl/gen/ is generated from its
 # committed input by tools/gen/gldispatch.py (rule 4, gen-stale below).

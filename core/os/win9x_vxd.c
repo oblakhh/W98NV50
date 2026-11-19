@@ -49,8 +49,8 @@
 static nv_bool com1_ready, com1_absent;
 static enum os_log_level log_level = OS_LOG_INFO;
 
-/* docs/plans/display-recovery-plan.md G7 (O3): a UART that is there but
- * whose transmitter never empties costs COM1_SPIN port reads for every
+/* docs/history/plans/display-recovery-plan.md G7 (O3): a UART that is there
+ * but whose transmitter never empties costs COM1_SPIN port reads for every
  * character of every line, interrupts off. COM1_STUCK characters in a row
  * like that and COM1 is off for the session, one line in the ring. Belt
  * and braces: on a PC LogTo's automatic setting leaves COM1 alone already

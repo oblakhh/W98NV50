@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * scenes.h - the GL conformance scenes (docs/plans/opengl-plan.md section
- * 6), shared by the card runner (tools/linux/gl-gpu, G1) and the guest
+ * scenes.h - the GL conformance scenes (docs/history/plans/opengl-plan.md
+ * section 6), shared by the card runner (tools/linux/gl-gpu, G1) and the guest
  * test (tools/win98/gltest, G2).
  *
  * A scene is written against the GL API only: it draws a small picture,

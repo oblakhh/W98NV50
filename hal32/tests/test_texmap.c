@@ -3,7 +3,7 @@
  * test_texmap.c - the texture layout, TIC and TSC words of
  * hal32/d3d/texture.c before and after step G3 of the OpenGL phase moved
  * their D3D-independent parts into pushbuf/g3d_tex.c
- * (docs/plans/opengl-plan.md section 8): byte for byte the same.
+ * (docs/history/plans/opengl-plan.md section 8): byte for byte the same.
  *
  * tex_old.h holds texture.c's functions as they were (commit 6545b0e);
  * the new path is texmap.h (the D3D side, which texture.c includes) over

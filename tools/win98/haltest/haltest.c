@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * haltest.c - nv50hal.dll from several processes at once: the HAL lock
- * (stabilisation item 11, docs/plans/hal-lock-plan.md section 8).
+ * (stabilisation item 11, docs/history/plans/hal-lock-plan.md section 8).
  *
  *   haltest stress [s [roles]]  a dd, a tex7 and two d3d8 children at once
  *                         for s seconds (default 60); roles: another set,
@@ -1004,7 +1004,7 @@ static void sub_abandon(BOOL same)
 
 /* ------------------------------------------------------------ fault injection (item 12) */
 
-/* The HAL's SehTest switches (hal32/guard.c, docs/plans/seh-plan.md
+/* The HAL's SehTest switches (hal32/guard.c, docs/history/plans/seh-plan.md
  * section 6): written here, read by the HAL at a ContextCreate (a D3D8
  * device of this process: the value 0 first, then the value, as
  * sub_abandon does). Without a pid the HAL skips the arming process. */

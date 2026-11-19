@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * texmap.h - Direct3D's side of the HAL's textures (texture.c) over the
- * shared pushbuf/g3d_tex (docs/plans/opengl-plan.md 4.2, step G3): the
+ * shared pushbuf/g3d_tex (docs/history/plans/opengl-plan.md 4.2, step G3): the
  * DirectDraw surface formats the HAL samples, each with the g3d_tex
  * format its block-linear copy holds, and a stage's sampler states as
  * g3d_tex's API-neutral sampler. Header only, free of Windows types:

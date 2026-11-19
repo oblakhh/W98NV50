@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * shadow.c - render target shadows (hal32/README.md D1; multisampled
- * shadows docs/plans/fsaa-plan.md T10).
+ * shadows docs/history/plans/fsaa-plan.md T10).
  *
  * The 3D engine draws into a block-linear copy of each render target (the
  * G92 refuses a linear colour target together with a Z buffer, STATUS.md
@@ -80,8 +80,8 @@ static void bo_free(DWORD handle)
 
 /* The level a surface's shadow gets: the application's type if the
  * surface carries one, else the setting's for a flip chain member (the
- * only surfaces forcing applies to, docs/plans/fsaa-plan.md open question 2),
- * else 1. */
+ * only surfaces forcing applies to, docs/history/plans/fsaa-plan.md open
+ * question 2), else 1. */
 static DWORD wanted_level(const SURFREC *r, BOOL *forced)
 {
     *forced = FALSE;
@@ -121,9 +121,9 @@ BOOL shadow_attach(SURFREC *r)
                     r->height, r->bpp, bytes >> 10, vid_gpu_used >> 20, vid_gpu_total() >> 20);
             return FALSE;
         }
-        /* compression (docs/plans/fsaa-compression-plan.md C3/C5): the 4x/8x
-         * colour kinds 78/79 carry tags, 3.5x / 5x the fill rate on the card
-         * at the boot memory clock; 1x/2x gain nothing (kind 70 has no
+        /* compression (docs/history/plans/fsaa-compression-plan.md C3/C5): the
+         * 4x/8x colour kinds 78/79 carry tags, 3.5x / 5x the fill rate on the
+         * card at the boot memory clock; 1x/2x gain nothing (kind 70 has no
          * compressed form, 78 at MS1/MS2 measured no faster), 16 bpp keeps
          * kind 70. A shadow is never CPU-mapped (the core's condition); the
          * first use uploads the whole surface (shadow_upload) before any
@@ -467,13 +467,13 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
                 "depth", z->width, z->height, samples, bytes >> 10, vid_gpu_used >> 20, vid_gpu_total() >> 20);
         return 0;
     }
-    /* compression (docs/plans/fsaa-compression-plan.md C4): Z32 / Z32_S8_X24 at
-     * 4x/8x (kinds 42/43, 62/63) SINGLE, on the card 1.9-3.7x the depth
-     * fill rate with the colour compressed too; the core's table gives the
-     * mode. Never CPU-mapped (a companion only the 3D engine sees); stale
-     * cells before the application's first Clear decode as undefined depth
-     * without a fault (C4), as an uncompressed companion's VRAM would. Out
-     * of tag cells the VxD maps it uncompressed and logs it; a refusal
+    /* compression (docs/history/plans/fsaa-compression-plan.md C4): Z32 /
+     * Z32_S8_X24 at 4x/8x (kinds 42/43, 62/63) SINGLE, on the card 1.9-3.7x
+     * the depth fill rate with the colour compressed too; the core's table
+     * gives the mode. Never CPU-mapped (a companion only the 3D engine sees);
+     * stale cells before the application's first Clear decode as undefined
+     * depth without a fault (C4), as an uncompressed companion's VRAM would.
+     * Out of tag cells the VxD maps it uncompressed and logs it; a refusal
      * retries uncompressed. */
     comp = samples >= 4 ? NV50_BO_FLAG_COMPRESS : 0;
     z->zms_handle = bo_alloc(bytes, kind, comp, &z->zms_gpu, "Z companion", z->width, z->height);
@@ -493,7 +493,7 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
     if (!z->zms_warned) {
         z->zms_warned = TRUE;
         hal_log("Z companion: depth does not carry between the buffer's %lux and its %lux companion (a render target at "
-                "another level with this Z buffer and no clear sees undefined depth; docs/plans/fsaa-plan.md question 3)",
+                "another level with this Z buffer and no clear sees undefined depth; docs/history/plans/fsaa-plan.md question 3)",
                 z->ms, samples);
     }
     return z->zms_gpu;

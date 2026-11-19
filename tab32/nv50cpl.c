@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * nv50cpl.c - nvlegacy's page in Display Properties > Settings > Advanced
- * (docs/plans/drivertab-plan.md T5): the driver's settings for the GeForce
- * GTS 250, one page "GeForce" with four groups:
+ * (docs/history/plans/drivertab-plan.md T5): the driver's settings for the
+ * GeForce GTS 250, one page "GeForce" with four groups:
  *
  *   Display     the display policy (docs/display-policy.md, API 9): the
  *               primary screen, port 1 or port 2, each with the screen

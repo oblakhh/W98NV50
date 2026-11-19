@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * seh.h - the structured-exception frame around every HAL entry point
- * (stabilisation item 12, docs/plans/seh-plan.md section 5): the guard
+ * (stabilisation item 12, docs/history/plans/seh-plan.md section 5): the guard
  * record, the trampoline's text, the handler's stage machine, the code
  * filter and the budgets. Header only and free of Windows types, so
  * hal32/tests/test_seh.c checks the stage machine on Linux with fake

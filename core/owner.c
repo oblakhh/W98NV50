@@ -18,8 +18,8 @@
  * own cleanup after Destroy_Process) finds nothing and frees nothing
  * else. nv50tool never calls any of this.
  *
- * Channels (CHAN_OWN, docs/plans/opengl-plan.md 4.3: nv50gl.dll's, one per
- * process) take the same path: at the release an owned channel becomes
+ * Channels (CHAN_OWN, docs/history/plans/opengl-plan.md 4.3: nv50gl.dll's, one
+ * per process) take the same path: at the release an owned channel becomes
  * an orphan, destroyed once the GPU is idle on it (fifo.c
  * nv50_chan_gpu_idle: all of it fetched and drained, or stopped by the
  * core, and PGRAPH not busy). Orphan channels go first, so the BO reap,

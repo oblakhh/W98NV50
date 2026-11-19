@@ -34,7 +34,8 @@
  *                               the ROM from PROM, or from a file (then no card is needed)
  *   nv50tool post [--force]     run the VBIOS init tables and the DCB display scripts as
  *                               nouveau does at device init, only when CR00/CR1A say the card
- *                               was never POSTed (--force: run them anyway; docs/plans/modeset-plan.md M0)
+ *                               was never POSTed (--force: run them anyway;
+ *                               docs/history/plans/modeset-plan.md M0)
  *   nv50tool clocks [--rom f]   read only: the core, shader, memory, vdec, host clocks as the PLLs
  *                               are set (core/clk.c, nouveau's nv50_clk_read) and the VBIOS
  *                               performance levels (BIT 'P', bios/perf.c); --rom: the table from a file
@@ -73,10 +74,11 @@
  *   nv50tool disp-reset          nouveau's PDISPLAY reset alone (the 0x3c3 sequence, nv50_disp_reset; the
  *                               display recovery plan's M1/M2, unmeasured): the state before, 0x610200,
  *                               0x610030, 0x6194e8, 0x610010 after
- *   The display recovery's test hooks (docs/plans/display-recovery-plan.md section 9), with disp-set and
- *   native-set: --fail-set N (the next N sets fail before they push), --early-take (the next core init takes
- *   its first idle read as up, nouveau's wait), --stick-intr (the next supervisor request left unacked: the
- *   storm guard trips), --fallback 0|1|2 (the mode set's give-up B: re-init and LEAVE, FULL, LEAVE as it is)
+ *   The display recovery's test hooks (docs/history/plans/display-recovery-plan.md section 9), with
+ *   disp-set and native-set: --fail-set N (the next N sets fail before they push), --early-take (the next
+ *   core init takes its first idle read as up, nouveau's wait), --stick-intr (the next supervisor request
+ *   left unacked: the storm guard trips), --fallback 0|1|2 (the mode set's give-up B: re-init and LEAVE,
+ *   FULL, LEAVE as it is)
  *   --fail-init-count N (--fail-init fails the next N inits only, as the VxD's DispTest kind 3 does with 1;
  *   without it every init of the run fails and the ladder ends in its give-up),
  *   --skip-super-at 2|3 (the tool's own, with one set per run): the request of that stage of the first mode set is
@@ -226,9 +228,9 @@ static int cmd_rom(int argc, char **argv)
 }
 
 /* therm [auto|fixed N|vbios] [seconds]: core/therm.c on the card, as the
- * VxD runs it (docs/plans/drivertab-plan.md T4): init from the VBIOS, the mode,
- * a tick every 500 ms for the seconds given (default 0: one tick), the
- * fan registers before and after (0xe100 GPIO mode, 0xe114/0xe118 PWM 0,
+ * VxD runs it (docs/history/plans/drivertab-plan.md T4): init from the VBIOS,
+ * the mode, a tick every 500 ms for the seconds given (default 0: one tick),
+ * the fan registers before and after (0xe100 GPIO mode, 0xe114/0xe118 PWM 0,
  * 0x20400 the sensor), for the diff against nouveau's (rule 5;
  * ref/dumps/2026-11-10-nouveau-fan.txt). At the end the PWM goes back to
  * what init found (the VBIOS mode), since nothing drives the fan after the

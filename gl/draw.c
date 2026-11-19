@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * draw.c - what a draw needs on the channel, and the draw
- * (docs/plans/opengl-plan.md 4.5). Structured after the Direct3D HAL's
+ * (docs/history/plans/opengl-plan.md 4.5). Structured after the Direct3D HAL's
  * hal32/d3d/draw.c, which is proven on the card:
  *   - the program cache: fixed-function keys (ffmap.c gl_ffmap_keys),
  *     hashed, compiled by the shader compiler, each program at a fresh

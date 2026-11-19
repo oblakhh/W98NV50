@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * arrays.c - vertex arrays (GL 1.1 2.8; docs/plans/opengl-plan.md 4.5,
+ * arrays.c - vertex arrays (GL 1.1 2.8; docs/history/plans/opengl-plan.md 4.5,
  * step G8): the client arrays and their state, glArrayElement,
  * glDrawArrays, glDrawElements, glDrawRangeElements (GL 1.2's name, which
  * GL_EXT_draw_range_elements gives with an EXT suffix), glInterleavedArrays,
@@ -60,8 +60,8 @@
  * full barrier, PB_WMB, which empties the write-combining buffers, and a
  * read through BAR1, which returns only after the writes before it) and
  * only then writes IB_PUT; the HAL's vtx_copy (hal32/d3d/vtx.h) relies on
- * the same. Until docs/plans/gl-perf-plan.md GP1 (2026-11-16) every copy
- * read its last byte back, an uncached read of about 1.1 to 1.9 us in the
+ * the same. Until docs/history/plans/gl-perf-plan.md GP1 (2026-11-16) every
+ * copy read its last byte back, an uncached read of about 1.1 to 1.9 us in the
  * VM: 9 % of Unreal Tournament 2003's fly-by, 14 % of Unreal Tournament
  * 436's intro, 42 % of Quake 2's demo1 (GP0's profiles, docs/compat.md).
  */

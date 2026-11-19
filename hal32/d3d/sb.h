@@ -5,8 +5,8 @@
  * shared data, compacted when full. Header only and free of Windows
  * types, so hal32/tests/test_sb.c checks it on Linux.
  *
- * A recording is per context (docs/plans/hal-lock-plan.md section 7): any
- * number of contexts may record at once, each into its own entry, and a
+ * A recording is per context (docs/history/plans/hal-lock-plan.md section 7):
+ * any number of contexts may record at once, each into its own entry, and a
  * recording spans DrawPrimitives2 calls. A recording grows at the arena
  * top; one that is not at the top when it grows (another block was begun
  * or grew after it) is first moved to the top, its old place a gap the

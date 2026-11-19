@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * test_chanown.c - the channels of a destroyed process (api.h CHAN_OWN,
- * core/owner.c, fifo.c nv50_chan_gpu_idle; docs/plans/opengl-plan.md step
- * G4: nv50gl.dll's channel goes with the game that crashed), no hardware.
+ * core/owner.c, fifo.c nv50_chan_gpu_idle; docs/history/plans/opengl-plan.md
+ * step G4: nv50gl.dll's channel goes with the game that crashed), no hardware.
  *
  * What is checked is ours: CHAN_OWN takes only an existing channel
  * without an owner that no other process shares; a release makes the

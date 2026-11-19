@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * hwstate.c - GL state to the 3D class (docs/plans/opengl-plan.md 4.5),
- * each sequence checked against Mesa's nv50 driver (rule 5): the
+ * hwstate.c - GL state to the 3D class (docs/history/plans/opengl-plan.md
+ * 4.5), each sequence checked against Mesa's nv50 driver (rule 5): the
  * rasterizer, zsa and blend CSOs of ref/mesa/src/gallium/drivers/nouveau/
  * nv50/nv50_state.c ("state.c:NNN" below), the viewport and scissor of
  * nv50_state_validate.c, and the GL state tracker's window-system

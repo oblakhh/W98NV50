@@ -5,7 +5,7 @@
     tools/vm/poststate.py OUTDIR [--stay] [--wait SECS]
 
 For the reproduction of a hang at the first native mode set after Linux
-sessions (docs/plans/display-recovery-plan.md section 12.4). The card is in
+sessions (docs/history/plans/display-recovery-plan.md section 12.4). The card is in
 some state a Linux tool left (the caller saved `nv50tool disp-state` and
 `nv50tool dump` of it). This script:
 

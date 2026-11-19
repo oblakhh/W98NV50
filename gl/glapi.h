@@ -4,7 +4,7 @@
  *
  * Our own header rather than a system <GL/gl.h> (none on the build hosts
  * for MinGW's i686 Win98 target is guaranteed, and gl/ includes no OS
- * header, docs/plans/opengl-plan.md 4.1). Every value is the GL 1.1
+ * header, docs/history/plans/opengl-plan.md 4.1). Every value is the GL 1.1
  * specification's; `make gen-check` (tools/gen/gldispatch.py check-ref)
  * compares each #define GL_* here with ref/mesa/include/GL/gl.h. Add a
  * value when code needs it.

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* test_gl_stat.c - the statistics a context's last log lines give
- * (docs/plans/gl-perf-plan.md GP0): the bytes really copied into the
+ * (docs/history/plans/gl-perf-plan.md GP0): the bytes really copied into the
  * vertex ring (raw, converted, locked, immediate) against what each draw
  * has to copy, the command words kicked against the words the fake
  * channel was given (exactly, and within the unused end of the ring when

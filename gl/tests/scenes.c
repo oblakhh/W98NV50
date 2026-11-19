@@ -9153,8 +9153,8 @@ static void s_cube_max(struct gls *e)
 
 /* ------------------------------------------------------------ G11: forced FSAA */
 
-/* Forced multisampling (docs/plans/opengl-plan.md G11; the driver tab's
- * fsaa, gls.ms): the application's GL is unchanged, the picture is drawn
+/* Forced multisampling (docs/history/plans/opengl-plan.md G11; the driver
+ * tab's fsaa, gls.ms): the application's GL is unchanged, the picture is drawn
  * at 2, 4 or 8 samples a pixel and resolved. The scenes judge the edges
  * against core/msaa.h's model as d3d8test's fsaa scenes do for Direct3D's
  * forced level (nv50_ms_tri_cover: the samples of each pixel inside a

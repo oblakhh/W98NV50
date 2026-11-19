@@ -102,8 +102,8 @@ D3DCTX *ctx_of(ULONG_PTR id)
     return c && !c->dead ? c : NULL;
 }
 
-/* Item 12 (docs/plans/seh-plan.md 5.5): the fault handler's leave stage,
- * with the lock still held, for SetRenderTarget, Clear, Clear2,
+/* Item 12 (docs/history/plans/seh-plan.md 5.5): the fault handler's leave
+ * stage, with the lock still held, for SetRenderTarget, Clear, Clear2,
  * ValidateTextureStageState and DrawPrimitives2 (entries 21-25, whose
  * data begins with dwhContext). A context that faults SEH_CTX_MAX times is
  * dead: otherwise one that faults on every draw costs a dispatch and a log
@@ -121,8 +121,8 @@ void d3d_ctx_fault(ULONG_PTR id, DWORD entry)
     }
 }
 
-/* ContextDestroy's fault answer (docs/plans/seh-plan.md section 4): the
- * slot freed if it is still there, DD_OK (the runtime forgets the context
+/* ContextDestroy's fault answer (docs/history/plans/seh-plan.md section 4):
+ * the slot freed if it is still there, DD_OK (the runtime forgets the context
  * whatever the driver answers; a slot left would be a leak for good) */
 static void ctx_free_after_fault(ULONG_PTR id)
 {

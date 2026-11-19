@@ -3,9 +3,9 @@
  * gl/gen/gl_impl.in; do not edit (rule 4: regenerate, commit both).
  *
  * Every entry takes the current context (gl_cur: one process-wide pointer,
- * docs/plans/opengl-plan.md 4.7) and does nothing without one; it leaves
- * its number in gl_entry_cur (an extension entry GL_E_COUNT + its own), which
- * names the entry in the log line of a GL error (gl/util.c gl_error). */
+ * docs/history/plans/opengl-plan.md 4.7) and does nothing without one; it
+ * leaves its number in gl_entry_cur (an extension entry GL_E_COUNT + its own),
+ * which names the entry in the log line of a GL error (gl/util.c gl_error). */
 #include "gl_int.h"
 
 static void GLAPIENTRY e_NewList(GLuint list, GLenum mode)

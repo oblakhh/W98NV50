@@ -89,8 +89,8 @@ $(OUT)/iniset/iniset.exe: iniset/iniset.c
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # The driver's settings through nv50core.vxd (SETTINGS_GET/SET, api.h API 8;
-# docs/plans/drivertab-plan.md T0) and nv50.drv's NV50_ESC_SETTINGS (T2): what
-# the driver tab's Apply does.
+# docs/history/plans/drivertab-plan.md T0) and nv50.drv's NV50_ESC_SETTINGS
+# (T2): what the driver tab's Apply does.
 nvset: $(OUT)/nvset/nvset.exe
 $(OUT)/nvset/nvset.exe: nvset/nvset.c $(TLOG) ../../core/settings.c ../../core/settings.h ../../core/include/nv50core/api.h \
                         ../../core/include/nv50core/types.h
@@ -185,8 +185,9 @@ $(OUT)/ddtest/ddtest.exe: ddtest/ddtest.c ../../core/include/nv50core/api.h $(TL
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # The HAL from several processes at once: the HAL lock (stabilisation item
-# 11, docs/plans/hal-lock-plan.md section 8); results where the driver logs (TLOG).
-# advapi32: `haltest set` and LockTest write the HAL's registry switches.
+# 11, docs/history/plans/hal-lock-plan.md section 8); results where the driver logs
+# (TLOG). advapi32: `haltest set` and LockTest write the HAL's registry
+# switches.
 haltest: $(OUT)/haltest/haltest.exe
 $(OUT)/haltest/haltest.exe: haltest/haltest.c ../../core/include/nv50core/api.h $(TLOG)
 	@mkdir -p $(OUT)/haltest
@@ -196,8 +197,8 @@ $(OUT)/haltest/haltest.exe: haltest/haltest.c ../../core/include/nv50core/api.h 
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # The HAL's structured-exception frame (hal32/seh.h, stabilisation item 12,
-# docs/plans/seh-plan.md step 0) in an ordinary process: faults caught and
-# answered, registers and fs:[0] afterwards, RtlUnwind or the CONTEXT
+# docs/history/plans/seh-plan.md step 0) in an ordinary process: faults caught
+# and answered, registers and fs:[0] afterwards, RtlUnwind or the CONTEXT
 # variant (`sehtest ctx`); results where the driver logs (TLOG).
 sehtest: $(OUT)/sehtest/sehtest.exe
 $(OUT)/sehtest/sehtest.exe: sehtest/sehtest.c ../../hal32/seh.h ../../core/include/nv50core/types.h $(TLOG)
@@ -227,7 +228,7 @@ $(OUT)/gdibench/gdibench.exe: gdibench/gdibench.c $(TLOG)
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lmsvcrt -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# Phase 8 G0 (docs/plans/opengl-plan.md section 8): what Windows 98's
+# Phase 8 G0 (docs/history/plans/opengl-plan.md section 8): what Windows 98's
 # OPENGL32.DLL and GDI offer an ICD, read-only; results where the driver logs
 # (TLOG) and in C:\GLPROBE.TXT. OPENGL32.DLL and GetRandomRgn are bound at
 # run time (no Win98 SE export list for OPENGL32; its absence is an answer).
@@ -239,9 +240,9 @@ $(OUT)/glprobe/glprobe.exe: glprobe/glprobe.c ../../core/include/nv50core/api.h 
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -ladvapi32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# Phase 8 G2 (docs/plans/opengl-plan.md section 6): the conformance scenes
-# of gl/tests/scenes.c through GDI and the system's OPENGL32.DLL (bound at
-# run time, as the games bind it), the pixel formats and a first swap;
+# Phase 8 G2 (docs/history/plans/opengl-plan.md section 6): the conformance
+# scenes of gl/tests/scenes.c through GDI and the system's OPENGL32.DLL (bound
+# at run time, as the games bind it), the pixel formats and a first swap;
 # results where the driver logs (TLOG). SSE2 like gl-gpu's host build, so
 # the scenes' model computes what it computes there; hal32/crt.c for the
 # memset and memcpy GCC emits.

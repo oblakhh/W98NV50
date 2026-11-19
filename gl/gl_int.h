@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * gl_int.h - gl/'s internal structures (docs/plans/opengl-plan.md 4.3-4.7).
+ * gl_int.h - gl/'s internal structures (docs/history/plans/opengl-plan.md
+ * 4.3-4.7).
  *
  * One process, one screen (gl_scr): the channel, the 3D context's fixed
  * buffers, the vertex ring, the program cache, the constant buffers'
@@ -544,7 +545,7 @@ static __inline GLubyte gl_ubyte(GLfloat f) { return (GLubyte)(gl_clampf(f) * 25
  * glFinish, which then waits for the whole frame: Unreal Tournament 2003
  * calls it every frame, and its fly-by spent 48 % of the CPU's time in
  * that wait, docs/compat.md). A build may set another for a comparison
- * (-DGL_KICK_WORDS=...; docs/plans/gl-perf-plan.md GP0, GP4) */
+ * (-DGL_KICK_WORDS=...; docs/history/plans/gl-perf-plan.md GP0, GP4) */
 #ifndef GL_KICK_WORDS
 #define GL_KICK_WORDS 4096u
 #endif
