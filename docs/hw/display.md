@@ -1037,6 +1037,66 @@ makes the edges exact), 2026-11-08:
   the screen also shows whether the frames from a wrong start are gone
   (`docs/open-points.md`).
 
+- **On the test PC** (card A, the build of d6fa1bf, port 2 the primary:
+  head 0 on SOR1 at 1920x1200, head 1 on SOR0 at 1080p; 2026-11-19, the
+  owner at the screens, Duke Nukem 3D started from the desktop). The
+  VDD's table is at 0xC0083570 there, 62 entries. PRE_HIRES_TO_VGA found
+  0x610b70 `00000102`, 0x610b78 `00002101`; the fold (SOR0 onto head 0,
+  head 1 off) took 41 ms, the whole call 43 ms; POST_HIRES_TO_VGA came
+  151 ms after the release with 0x610b70 `00003101`, 0x610b78
+  `00002101`, head 0 at the VBIOS's 800x525 raster and head 1 stopped:
+  both screens showed the game. 7.7 minutes later the way back set both
+  heads at the first attempt. This is the arrangement that showed the
+  DOS box on both screens before; **port 1 the primary, the one that did
+  not, is not yet run**.
+- **The game's flips, and the trap's first give-up rule** (the same
+  run). Duke Nukem 3D flips through the protected-mode interface: no
+  4F07h reached the VDD in 7.7 minutes, and a flip is eight register
+  writes (CR3F = 57h, CR0C, CR0D, CR35, CR34 = 0, CR80 = 0, CR3F = 99h,
+  CR80 = 0; card A's VBIOS 62.92.89.00.07), 192356 trapped writes in 464
+  s: 52 flips a second. 4.6 s after the mode set, while the game loaded
+  (VMM's time-outs up to 89 ms late in that minute), the trap's 2 ms
+  time-out found CR0C/CR0D held with no CR35 yet, wrote them and passed
+  every later write through for the rest of the session: 67 starts were
+  written as one, about 24000 as before, and the owner saw the frames
+  from a wrong start as before. The VM had lost the CPU between the
+  VBIOS routine's writes. Since then (`vxd/minivdd.c`) held bytes wait
+  for CR35 by the VM's own execution time (`Get_VM_Exec_Time`): they are
+  written late only when the VM has run 30 ms without CR35, and only
+  three of those in a row with no CR35 between make the VM one whose low
+  bytes go out at once; CR35 after the low bytes three times in a row
+  takes it back. In the VM `VBEPACE`'s phase `c` (CR0C/CR0D through the
+  ports, once a retrace) gets two starts written late, then at once, and
+  a following phase with CR35 is held again; the longest CR35 after the
+  low bytes was 0.2 to 1.4 ms there.
+- **The VBE raster's retrace bit sits on the line the start is taken
+  on.** Port 3DAh's bit 3 read set with head 0's line counter at 599 to
+  605 of 628 in the VM's 800x600 raster (picture lines 25 to 624, the
+  sync at 0 to 3; 6070 reads with the bit set, none elsewhere;
+  `minivdd: flip: the port's own retrace bit seen set at lines ...`,
+  2026-11-19): the bit starts when the counter reaches the picture's
+  height, where the display takes the start ("Display start"), not at
+  the raster's sync. A program that waits for the bit and then writes
+  the start is therefore always one frame behind: the start it writes is
+  taken at the next such line. (The desktop's native rasters have the
+  bit in the sync's five lines, "Line counter and timing".) The test
+  PC's 640x480 raster is expected to show it at line 480 (the log line
+  says).
+- **A longer retrace bit for DOS programs** (the `DosRetrace` switch;
+  VM, card B, 2026-11-19). In a VM that has set a VBE mode the driver
+  takes port 3DAh's reads (`VDD_Takeover_VGA_Port`, `Enable_Local_
+  Trapping`) and reports bit 3 set for 16 lines from the take line on
+  (425 us in the VM's raster where the card's own lasts 106 us; 0.5 ms
+  in the 525-line raster), the other bits the port's. `VBEPACE 30 vnp`,
+  two runs each way: of about 3590 flips that wait for the retrace
+  (the program's own wait, and the protected-mode interface with
+  BL=80h) 54 and 54 came two frames after the one before with the
+  card's bit, 22 and 17 with the longer one; the flips' rate stays one
+  a frame (a first version that set the bit from the blank to the sync,
+  a second pulse 25 lines after the card's, made the protected-mode
+  interface flip twice a frame). A trapped read costs the VM 1.5 us
+  (11.9 against 10.4 us a read).
+
 ### Recovering a wedged engine
 
 - **The PDISPLAY reset (nouveau's 0x3c3 sequence, `nv50tool disp-reset`)
@@ -1311,12 +1371,15 @@ capture card on port 1, the EIZO on port 2), 2026-11-08 (night):
 
 - The second screen in a DOS box when port 1 is the primary ("Release and
   DOS boxes"): whether the VBIOS keeps the output the driver puts on
-  head 0 before its mode set (two screens on the test PC); if it does
+  head 0 before its mode set (seen with port 2 the primary on the test
+  PC, 2026-11-19; port 1 the primary is the open case); if it does
   not, what would (the same set again after POST_HIRES_TO_VGA through
   the VBIOS's channel is not tried).
-- The display start written as one ("Release and DOS boxes"): its cost
-  and its effect on a PC (`VBEPACE` with `DosFlip` 1 and 0, the capture
-  card's frames).
+- The display start written as one and the longer retrace bit ("Release
+  and DOS boxes"): their cost and effect on a PC (`VBEPACE` with
+  `DosFlip` and `DosRetrace` 1 and 0, the capture card's frames, the
+  game's own figures in the log); where the retrace bit sits in the test
+  PC's 640x480 raster.
 - Why the VBIOS drives 640x480 in a DOS box after taking the engine from
   the driver where it scales to the screen's native timing after a POST.
 - Hot-plug by interrupt (the GPIO lines, 0xe050/0xe054) instead of the

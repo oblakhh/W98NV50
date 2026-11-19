@@ -2069,8 +2069,24 @@ display, and what runs of it is the fan tick (`docs/hw/display.md`
   then it traps the CRTC ports of a DOS program in a VBE mode and writes
   the three registers as one, away from the line on which the display
   takes them (`DosFlip`, `docs/hw/display.md` "Release and DOS boxes";
-  run in the VM, to be seen on the test PC). Plain DOS on the same card
-  is expected to show the wrong frames (not measured).
+  run in the VM). On the test PC the first build of it gave up 4.6 s
+  into the game (the VM lost the CPU between two of the writes while the
+  game loaded, and one time-out switched the protection off for the
+  session: 67 of some 24000 starts written as one; the owner saw the
+  half-drawn frames as before, 2026-11-19); the rule is changed
+  (`docs/hw/display.md`) and not yet run there. Plain DOS on the same
+  card is expected to show the wrong frames (not measured).
+- **How it flips** (the test PC, 2026-11-19, the trap's log): through
+  VBE 2.0's protected-mode interface, eight CRTC writes a flip, 52 flips
+  a second over 7.7 minutes of play; no INT 10h 4F07h at all. So the
+  BIOS call that takes two frames is not in the game's path; its wait
+  for the retrace is the routine's own poll of port 3DAh, which under
+  Windows misses the 105 us bit now and then (a frame shown twice).
+  Since 2026-11-19 the driver makes that bit last 16 lines for such a
+  program (`DosRetrace`; in the VM a third as many missed retraces with
+  `VBEPACE`). Whether the game passes BL=80h or waits itself, and how
+  its flips are spaced, the next run's log says (`minivdd: flip: starts
+  written with the raster ...`, `from one start to the next ...`).
 - **"Wobbly" pacing**: not the driver holding the game up. A DOS program
   in the full-screen box loses the CPU for at most 0.25 ms at a time
   (1.7 % in all) and every tick of a 120 Hz timer arrives on time (5

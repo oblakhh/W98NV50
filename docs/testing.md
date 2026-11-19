@@ -382,20 +382,31 @@ DWORDs in the same key: `MiniVDD` (0: nothing is registered with the
 VDD, the DOS box as before 2026-11-19; read when Windows starts),
 `DosSecond` (a second screen in a full-screen DOS box: 1 the same
 picture, its output put onto head 0 before the VBIOS's mode set; 0 dark)
-and `DosFlip` (1: a DOS program's display start in a VBE mode written as
-one; 0: the VBIOS's three writes), the last two read at every MODE_SET
-(a DOS box round trip applies a change; one `minivdd: DosSecond ...,
-DosFlip ...` line when they changed). In the VM `tools/vm/nvreg.sh NAME
+`DosFlip` (1: a DOS program's display start in a VBE mode written as
+one; 0: the VBIOS's three writes) and `DosRetrace` (1: port 3DAh's
+retrace bit lasts 16 lines in such a program; 0: the card's; needs
+`DosFlip`, and the port is taken over from the VDD only when both are
+not 0 as Windows starts), the last three read at every MODE_SET (a DOS
+box round trip applies a change; one `minivdd: DosSecond ..., DosFlip
+..., DosRetrace ...` line when they changed). In the VM `tools/vm/nvreg.sh NAME
 VALUE|del` sets them through nvagent; the kit has `MINIVDD0.REG`,
-`MINIVDD1.REG` (the three deleted: the defaults) and `DOSFLIP0.REG`. What
+`MINIVDD1.REG` (the four deleted: the defaults), `DOSFLIP0.REG` and
+`DOSRETR0.REG`. What
 to look for in the VxD's log: `minivdd: VDD 400: dispatch table at ...,
 62 entries; 12 function(s) registered` at the start; at every switch to
 full screen `minivdd: PRE_HIRES_TO_VGA: display released for the VBIOS
 before its mode set (0)` and, at each of the four switch calls, who
 drives what (`DAC a b c SOR d e`: the armed owners, bit 0 head 0, bit 1
 head 1); for a DOS program in a VBE mode `minivdd: flip: vm ... set VBE
-mode ...` and at its end the count of starts written as one and the
-VBIOS's writes as trapped. `tools/vm/dosbox-rt.sh` counts the releases;
+mode ...` and at its end four lines: the starts written as one, the
+ones written late and the longest wait for CR35; where the raster was at
+each start and how many came through INT 10h 4F07h (by BL) or without
+(the protected-mode interface); the times from one start to the next
+(one frame, two frames) and port 3DAh's count; the lines at which the
+port's own retrace bit was seen; then the VBIOS's writes as trapped.
+`VBEPACE`'s phase `c` writes CR0C/CR0D alone (two starts written late,
+then `its low bytes are written at once`, and held again when a phase
+with CR35 follows). `tools/vm/dosbox-rt.sh` counts the releases;
 `DOSBOX_PICTURE=0` runs it on a card without a screen. `VBEPACE` (tools.md)
 in a full-screen box measures the trap's cost (phase f's call length and
 phase v's "a 3D4h write and 3D5h read", with `DosFlip` 1 and 0); in the
