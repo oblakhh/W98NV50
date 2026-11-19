@@ -27,7 +27,7 @@ $(OUT)/hellodll.dll: hellodll/hellodll.c hellodll/hellodll.def ../../core/includ
 	@mkdir -p $(OUT)
 	$(CC) $(DLL_CFLAGS) $(DLL_LDFLAGS) hellodll/hellodll.c hellodll/hellodll.def -o $@
 
-# Win98 load test of the DLL recipe (docs/toolchain.md open questions 1 and 5):
+# Win98 load test of the DLL recipe (docs/toolchain.md "Settled questions" 1 and 5):
 # the probe DLL, a variant with a TLS directory without callbacks, one with
 # subsystem/OS version 5.0, and a CRT-free loader that writes D:\HELLO.TXT.
 # Copy $(OUT)/hello/ to the transfer disk and run HELLO.EXE in the VM.

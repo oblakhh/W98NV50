@@ -6,8 +6,8 @@ DOS box's), and the EVO display engine the native modesetting in
 `core/disp/` drives. It is written for whoever changes the display code or
 chases a display fault; the code's contracts are in
 `core/disp/design.md`, the user-facing rules in `docs/display-policy.md`,
-and the dated working log behind these facts in `docs/hw/history.md`
-("(log DATE)" points there).
+and the dated working log behind these facts in `docs/hw/history.md`,
+where a "(log DATE)" in the text points.
 
 "The VM" is the reference VM, "the test PC" the bare-metal PC, card A and
 card B the two boards (`docs/hw/card.md` "Board variants"; the setups are

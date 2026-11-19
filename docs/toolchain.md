@@ -148,7 +148,7 @@ How JHRobotics links a Win9x-safe DLL:
   marks every section shared. fixlink's README: "Required for DirectDraw
   driver development"; it emulates MS link's `/shared`. `nv50hal.dll` does
   the same (image base 0xB0100000, `w9xfix.py shared`) and loads and works
-  under DirectDraw (2026-11-02, open question 4 below).
+  under DirectDraw (2026-11-02, settled question 4 below).
 - `check_imports.py` on the results: only kernel32, user32, gdi32 and
   advapi32, no TLS directory, subsystem 4.0, nothing on the provisional
   denylist. These DLLs run on real Win98 (SoftGPU), so their import sets

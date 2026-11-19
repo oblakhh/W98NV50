@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * loader.c - runs the hello DLL variants on Windows 98 (docs/toolchain.md
- * open questions 1 and 5): LoadLibrary each, call its exports, write what
+ * "Settled questions" 1 and 5): LoadLibrary each, call its exports, write what
  * happened to D:\HELLO.TXT (the transfer disk, read back on the host with
  * mtools) and to the console.
  *

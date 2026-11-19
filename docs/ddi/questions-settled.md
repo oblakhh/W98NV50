@@ -2,7 +2,7 @@
 
 The numbered questions about runtime behaviour that the `hal32/ddi/`
 headers cannot answer, with what is known now. Code and other documents
-cite them by number ("open-questions.md 19", the file's former name), so
+cite them by number ("questions-settled.md 19"; formerly open-questions.md), so
 every number stays, also for a question that is closed. The facts
 themselves live in [runtime.md](runtime.md) and the other topic files of
 this directory; the questions still open are tracked in

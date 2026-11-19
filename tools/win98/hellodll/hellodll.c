@@ -58,7 +58,7 @@ DWORD __stdcall HelloHeap(DWORD n)
 }
 
 #ifdef HELLO_TLS
-/* Probe for docs/toolchain.md open question 1: a TLS directory whose
+/* Probe for docs/toolchain.md "Settled questions" 1: a TLS directory whose
  * callback list is empty (what an MSVC-built DLL with __declspec(thread)
  * data and no TLS callbacks carries). GNU ld fills the PE TLS data
  * directory from the symbol __tls_used (C name _tls_used on i386). */

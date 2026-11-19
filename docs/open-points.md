@@ -13,7 +13,7 @@ and the evidence: the reference document and heading where what is known
 already stands. Items marked **To verify** are believed done or harmless
 but not shown; the ones only the owner can check are in the first
 section. The numbered runtime questions keep their numbers from
-`docs/ddi/questions-settled.md` ("question 19"), which code cites.
+`docs/ddi/questions-settled.md`, which code cites as "question 19".
 Hardware behaviour that is seen and not explained stays in the "Not
 understood" section of its `docs/hw/` document; this file has one
 pointer line per document.

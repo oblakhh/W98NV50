@@ -16,7 +16,7 @@ DDK documentation itself is not in the repository.
 | [handoff.md](handoff.md) | The DCICOMMAND hand-off step by step (order, pointer kinds, versions), mode changes, driver-allocated surfaces, palettes, flip chains |
 | [d3d-handshake.md](d3d-handshake.md) | The Direct3D DX7 path in detail: GetDriverInfo order and answers, contexts, CreateSurfaceEx, DrawPrimitives2 traffic; the DX8 format list's multisample bits |
 | [headers.md](headers.md) | The `hal32/ddi/` headers: coverage, verification against the references, pitfalls in other headers |
-| [questions-settled.md](questions-settled.md) | The numbered runtime questions that code and docs cite ("open-questions.md N"), each settled, open or not pursued |
+| [questions-settled.md](questions-settled.md) | The numbered runtime questions that code and docs cite ("questions-settled.md N"), each settled, open or not pursued |
 
 Questions still open are tracked in [../open-points.md](../open-points.md),
 section "Windows runtime", under their numbers.
