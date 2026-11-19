@@ -29,7 +29,18 @@ if $R ps | grep -q -i 'NVLOG'; then
   echo "winupdate: NVLOG.EXE runs on the PC: stop it first (nvremote kill PID)"; exit 1
 fi
 ini=$T/WININIT.INI
-printf '[rename]\r\n' > $ini
+# Another update may already be staged for the next boot (e.g. a sound driver's
+# [rename] line): keep its lines and add ours, never overwrite (2026-11-19).
+rm -f $T/WININIT.CUR
+$R get 'C:\WINDOWS\WININIT.INI' $T/WININIT.CUR >/dev/null 2>&1 || true
+if [ -s $T/WININIT.CUR ]; then
+  tr -d '\r' < $T/WININIT.CUR | grep -v -i -E '^C:\\WINDOWS\\SYSTEM\\NV50(\.DRV|CORE\.VXD|HAL\.DLL|CPL\.DLL)=' |
+    sed 's/$/\r/' > $ini
+  grep -q -i '^\[rename\]' $ini || printf '[rename]\r\n' >> $ini
+  echo "winupdate: WININIT.INI already holds staged lines; ours are added"
+else
+  printf '[rename]\r\n' > $ini
+fi
 n=0
 for f in $FILES; do
   src=$B/${f%%:*}; name=${f##*:}
