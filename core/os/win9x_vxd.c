@@ -33,6 +33,7 @@
  * Build: vxd/Makefile (wcc386 with the VxD flags of tools/gen/watcom_check.py).
  */
 #include "os/os.h"
+#include "nv50core/core.h"
 #include "vmm9x.h"
 #include "vxdlog.h"
 #include <stdarg.h>
@@ -492,6 +493,60 @@ static void bar_write_combine(u32 lin, u32 phys, u32 size)
     bar_pat_write_combine(lin, phys, size);
 }
 
+/* The VBIOS's VBE modes give a DOS program its linear framebuffer at BAR3
+ * + NV50_BAR3_VBE_OFFSET (16 MiB of BAR3's upper half, an alias of VRAM
+ * from 0: docs/hw/display.md "Framebuffer address"), which the program
+ * maps itself; uncached, a game that draws its pixels there one byte at a
+ * time needs a whole frame's time for an 800x600 picture (Duke Nukem 3D on
+ * the test PC, 2026-11-19). The DOS VM's page tables are not the driver's,
+ * so only an MTRR reaches them: MTRR.VXD as for BAR1. BAR3's lower half is
+ * instance memory and stays uncached. `LfbWC` 0 in the settings key: not. */
+static void lfb_write_combine(u32 bar3_phys, u32 bar3_size)
+{
+    u32 on = 1, st, base = bar3_phys + (u32)NV50_BAR3_VBE_OFFSET, size = bar3_size - (u32)NV50_BAR3_VBE_OFFSET;
+    if (bar3_size <= NV50_BAR3_VBE_OFFSET || (size & (size - 1)) || (base & (size - 1))) return;
+    if (!vxd_reg_number("LfbWC", &on) && !on) {
+        os_warn("bar3: LfbWC 0: the VBE modes' linear framebuffer (%08x, %u MB) stays uncached", base, size >> 20);
+        return;
+    }
+    if (!mtrr_get_version()) {
+        os_info("bar3: no MTRR.VXD: the VBE modes' linear framebuffer (%08x, %u MB) stays uncached", base, size >> 20);
+        return;
+    }
+    st = mtrr_set_physical_cache_type_range(base, 0, size, MTRR_FRAMEBUFFERCACHED);
+    if (st == 0) os_info("bar3: the VBE modes' linear framebuffer (%08x, %u MB) write-combining through MTRR.VXD", base, size >> 20);
+    else os_info("bar3: MTRR.VXD refused write-combining for the VBE modes' linear framebuffer (%08x, %u MB; status %08x): "
+                 "it stays uncached", base, size >> 20, st);
+}
+
+/* The memory types as the CPU has them, after the calls above: the
+ * default, and every variable range in use (types: 0 uncached, 1
+ * write-combining, 4 write-through, 5 write-protected, 6 write-back). Only
+ * on a CPU that says it has MTRRs (CPUID.1 EDX bit 12). */
+static void mtrr_log(void)
+{
+    u32 edx = 0, lo, hi, cap, i, n;
+    cpu_cpuid1(&edx);
+    if (!(edx & (1u << 12))) {
+        os_info("mtrr: the CPU has none (CPUID.1 EDX %08x)", edx);
+        return;
+    }
+    cpu_rdmsr(0xFEu, &cap, &hi);
+    cpu_rdmsr(0x2FFu, &lo, &hi);
+    n = cap & 0xffu;
+    os_info("mtrr: %u variable ranges, write-combining %s, default type %u, %s (cap %08x, def %08x)", n,
+            cap & 0x400u ? "supported" : "NOT supported", lo & 0xffu, lo & 0x800u ? "enabled" : "DISABLED", cap, lo);
+    if (n > 16u) n = 16u;
+    for (i = 0; i < n; i++) {
+        u32 blo, bhi, mlo, mhi;
+        cpu_rdmsr(0x200u + 2u * i, &blo, &bhi);
+        cpu_rdmsr(0x201u + 2u * i, &mlo, &mhi);
+        if (mlo & 0x800u)
+            os_info("mtrr: range %u: base %x%08x mask %x%08x type %u", i, bhi, blo & 0xfffff000u, mhi, mlo & 0xfffff000u,
+                    blo & 0xffu);
+    }
+}
+
 int os_bar_map(enum os_bar bar, u64 size, struct os_bar_map *out)
 {
     u64 phys, full;
@@ -516,6 +571,10 @@ int os_bar_map(enum os_bar bar, u64 size, struct os_bar_map *out)
      * barrier and the uncached IB_PUT store drain the write-combining
      * buffers before each kick (Intel SDM 11.3.1). */
     if (bar == OS_BAR1_FB) bar_write_combine(lin, (u32)phys, (u32)size);
+    if (bar == OS_BAR3_RAMIN) {
+        lfb_write_combine((u32)phys, (u32)size);
+        mtrr_log();
+    }
     if (bar == OS_BAR0_MMIO) {
         irq_pmc_intr = (volatile u32 *)(lin + 0x100u);  /* PMC_INTR_HOST */
         irq_pmc_en = (volatile u32 *)(lin + 0x140u);    /* PMC_INTR_EN_HOST */
