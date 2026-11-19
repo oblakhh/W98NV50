@@ -38,10 +38,44 @@ end).
   fan (automatic by temperature, a fixed speed, or the card's default),
   and an About box with the version.
 - **MS-DOS boxes**: full screen (Alt+Enter) and back, and in a window.
-  DOS programs in VGA and VESA graphics modes work in a full-screen box.
+  DOS programs in VGA and VESA graphics modes work in a full-screen box
+  (see "DOS games" below).
 - **Gamma ramps** for games that set their brightness.
 - **A driver log** (`NVLOG.EXE` writes it to `C:\NVLOG.TXT`) for bug
   reports, and `NVSET.EXE` for the settings from the command line.
+
+## DOS games
+
+A full-screen DOS box hands the screen to the card's own BIOS, the way
+DOS games expect it. The driver prepares that hand-over and helps the
+games while they run:
+
+- **A clean switch and return.** The driver parks its display engine
+  before the BIOS takes the screen and takes it back afterwards, with a
+  second attempt if the first fails. OpenGL and Direct3D programs are
+  told the screen is gone, so nothing draws over the DOS picture.
+- **Both screens show the game**, whichever port is the primary (the
+  BIOS alone would show it on one screen only).
+- **No torn or wrong frames.** The BIOS changes a page-flipping game's
+  display position in three steps, and the display could take a
+  half-written position, showing a frame from the wrong place; the
+  driver commits the position in one step.
+- **Fewer missed vertical retraces.** Under Windows a game can be paused
+  just when the short retrace signal comes and then shows a frame twice;
+  the driver makes the signal last about 0.4 ms instead of 0.1 ms.
+- **Fast video memory in VESA modes.** The PC's firmware leaves the
+  memory a VESA game draws into uncached; the driver makes it
+  write-combined, so a row of pixels is written in a fraction of the
+  time (an 800x600 page in 0.5 ms on the test PC).
+
+Measured on the test PC with two screens: Duke Nukem 3D at 800x600 on
+both screens, thousands of page flips with none wrong, 82 % of the frames
+at the full 60 a second (65 % before the fast video memory). Every part
+can be switched off with a file in the kit: `MINIVDD0.REG` (the whole
+DOS-box part, after a restart; `MINIVDD1.REG` turns it back on),
+`DOSFLIP0.REG`, `DOSRETR0.REG`, `LFBWC0.REG`. The kit's `BENCH` folder has
+the DOS test programs the measurements were made with (`VBEPACE.EXE`,
+`LFBTEST.EXE`). Limits are under "Known limits".
 
 ## Requirements
 
@@ -124,9 +158,12 @@ Things this version does not do, by design or not yet:
 - **OpenGL is a subset**, built for the games above. Other OpenGL
   programs may draw parts wrong or not at all. In particular, **display
   lists are not implemented** (programs that build them, such as some
-  screen savers and demos, draw nothing of them), nor are 1D textures,
-  `glCopyTexImage`, evaluators and selection; each missing function is
-  named once in the driver log. OpenGL offers **two texture units**
+  screen savers and demos, draw nothing of them), nor are saving and
+  restoring state (`glPushAttrib`/`glPopAttrib`), pixel drawing
+  (`glDrawPixels`, `glBitmap`, the raster position: bitmap fonts),
+  `glCopyTexImage`, 1D textures, color-index mode, evaluators, stipple,
+  logic ops, feedback and selection: 106 of the about 340 OpenGL 1.1
+  functions. Each missing function is named once in the driver log. OpenGL offers **two texture units**
   (enough for the games above; Unreal Tournament's single-pass fog and
   detail textures stay off). FSAA in OpenGL is forced from the GeForce
   page only.
@@ -152,29 +189,15 @@ Things this version does not do, by design or not yet:
   screen) leaves the display to the card's BIOS: no flat-panel scaling
   choice, no gamma, and returning from a full-screen DOS box can fail
   with a dark screen.
-- **Full-screen DOS boxes are the card's BIOS's**: the driver hands the
-  display over and takes it back. On the tested digital screens the BIOS
-  shows every DOS mode in a 640x480 picture at 60 Hz (an 800x600 game is
-  scaled down into it).
-  With two screens the BIOS used to leave the second one out when it was
-  not the screen the BIOS itself starts up on, and DOS games that flip
-  pages without waiting for the display could show a single frame from a
-  wrong position now and then (the BIOS writes the new position in three
-  steps). The driver now prepares both before the DOS box starts: it
-  puts the second screen on the picture the BIOS takes over, and it
-  writes a DOS program's new position in one step. Both are new and were
-  tested without screens attached: if a second screen stays without the
-  DOS picture, make the other port the primary on the GeForce page; if a
-  DOS box misbehaves, `MINIVDD0.REG` in the kit and a restart turn the
-  whole part off (`MINIVDD1.REG` turns it on again, `DOSFLIP0.REG`
-  turns off only the page flips' part). For such a program the driver
-  also makes the card's "vertical retrace" signal last longer, so that a
-  game waiting for it misses it less often under Windows (a missed one
-  shows a frame twice); `DOSRETR0.REG` turns that off. And the video
-  memory a DOS program draws into in a VESA linear-framebuffer mode is
-  now set up for fast writes (it was several times slower than the
-  desktop's, which cost games like Duke Nukem 3D at 800x600 their frame
-  rate); `LFBWC0.REG` turns that off.
+- **Full-screen DOS boxes are the card's BIOS's**: on the tested digital
+  screens the BIOS shows every DOS mode in a 640x480 picture at 60 Hz (an
+  800x600 game is scaled down into it). Pixels a game writes down a
+  column (Duke Nukem 3D's walls and sprites) still cost one trip to the
+  card each (about 0.1 us on the test PC), so very busy scenes can drop
+  to 30 frames a second for a moment. If a second screen stays without
+  the DOS picture on your PC, make the other port the primary on the
+  GeForce page; if a DOS box misbehaves, the switch files under "DOS
+  games" turn the driver's help off part by part.
 - **The primary screen is the one Windows started on**: a screen plugged
   in later becomes the second screen; it can be made the primary on the
   GeForce page or is chosen by the usual rule at the next start. An
@@ -244,7 +267,7 @@ these settings. Details of every run: `docs/compat.md` and
 | Sega Bass Fishing | Direct3D 6 | plays (see known issues) |
 | Dink Smallwood 1.08 | DirectDraw, 8 bits | plays |
 | DirectX 7.0a and 8.1 SDK samples | DirectDraw, Direct3D | all run; two DX8.1 samples (VolumeTexture, RTPatch) offer only the reference rasterizer, since their features are not offered by the driver |
-| Duke Nukem 3D (Atomic, 800x600 VESA) | MS-DOS | plays in a full-screen DOS box (see known limits) |
+| Duke Nukem 3D (Atomic, 800x600 VESA) | MS-DOS | plays in a full-screen DOS box on both screens, no wrong frames, 82 % of the frames at 60 a second (see known limits) |
 
 ## Reporting a problem
 

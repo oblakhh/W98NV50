@@ -3,7 +3,7 @@
 Reference documents on the GTS 250 (G92b, NV92) as measured, in the
 present tense, each fact with its evidence (tool, file, date). The dated
 working log they were distilled from is archived at
-`docs/history/hw-log.md`; "(log DATE)" in these files points there. Every
+`docs/hw/history.md`; "(log DATE)" in these files points there. Every
 new hardware finding gets a line in the topic document it belongs to,
 with the date and how it was verified (CLAUDE.md). Open hardware
 questions are in `docs/open-points.md` §6.

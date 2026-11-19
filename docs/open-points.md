@@ -62,42 +62,27 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
      does the white band flash at the top in phase f in plain DOS too,
      are the 33 ms flips of phases p and n there too.
 - **The DOS box on the test PC, next run** (2026-11-19,
-  `docs/plans/minivdd-plan.md` 5c). Seen there so far: the game on both
-  screens with either port the primary; the display start's protection
-  holds (0 late) but a whole wrong picture still flashes now and then;
-  29 % of the game's frames take two; the retrace trap made the sound
-  late. The build after c485aee changes all three (the commit through
-  the CRTC's mirror, write-combining for the VBE framebuffer, the
-  retrace bit by CR11). Its log starts with `bar3: the VBE modes' linear
-  framebuffer (f7000000, 16 MB) write-combining through MTRR.VXD`, the
-  `mtrr:` lines and `minivdd: ... DosRetrace 1 (... CR11)`.
-  1. `NVLOG` right after the start: the `bar3:` line (taken, or refused
-     with a status) and the `mtrr:` lines.
+  `docs/plans/minivdd-plan.md` 5d). Seen there with a9ba788: the game on
+  both screens, no wrong pictures, the pace much improved; the VBE
+  framebuffer still uncached (MTRR.VXD refused). The build after it
+  falls back to PAT; its log starts with `bar3: the VBE modes' linear
+  framebuffer (f7000000, 16 MB): MTRR.VXD refused write-combining
+  (status c0000001), trying PAT on the mapping at ...` and `bar3: the
+  VBE modes' linear framebuffer: write-combining through PAT entry 4
+  (...), 4096 pages`.
+  1. `NVLOG` right after the start: those two lines (or a `[W] bar3:`
+     line that says why not).
   2. `VBEPACE 10 vm` in a full-screen DOS box: C:\VBEPACE.LOG's `mem:
-     columns ... ns a byte` (uncached: tens of ns; write-combining: a
-     few) and "the retrace bit's length" (about 480 us; 105 before).
-     The same after `LFBWC0.REG` and a restart gives the uncached
-     figure; `LFBWC1.REG` and a restart put it back.
-  3. Duke Nukem 3D for ten minutes: the pace, the sound, the wrong
-     pictures. The log after it: `from one start to the next: ... one
-     frame x, ... two frames y` (5946 two against 13227 one before),
-     `the starts by value ...: ... others x0; N the same as the one
-     before, M out of the order first seen; 0 written through the
-     ports`, `0 late`.
-  4. If a wrong picture still flashes: a capture of the game on the
-     capture card (`tools/capture/capwatch.py`, the owner starting the
-     test) to see what the frame is; and the line on which the display
-     takes the start: `DosFlipTest` = 1 in the registry
-     (`HKLM\Software\nvlegacy\nv50`, a DWORD), one DOS box round trip,
-     then `VBEPACE 40 vf` watched or captured: the white band jumps
-     constantly during one or two of the 4-second steps, which the log
-     names (`TEST HOOK DosFlipTest 1: starts written at lines a to b`);
-     then the value set to that window's first line for the 8-line
-     steps, and deleted afterwards.
-  5. `VBEPACE 20 vnfpc` once more for the record (phase f's call length,
-     the `<50ms` counts of n and p).
-  6. If anything is worse than before: `MINIVDD0.REG` (the DOS box of
-     2026-11-18) and `LFBWC0.REG`, restart.
+     rows ... ns a byte` (a few ns or less with it; tens without) and
+     `mem: columns` (expected unchanged). `LFBWC0.REG` and a restart
+     give the figures without; `LFBWC1.REG` and a restart put it back.
+  3. Duke Nukem 3D for ten minutes: the pace against the last run; the
+     log's `from one start to the next: ... one frame x, ... two frames
+     y` (1622 and 1147 last time).
+  4. Windows' own use after it (the desktop, a Direct3D game, a DOS box
+     in a window): as before.
+  5. If anything is worse than before: `LFBWC0.REG`, restart;
+     `MINIVDD0.REG` for the DOS box of 2026-11-18.
 - **Upstream bug reports to file** (`issues/`, gitignored): envytools rnndb
   CR0C/CR0D/CR35 and the G80 head raster position (ready); driverctl's
   files installed at `/` on Ubuntu (ready); Open Watcom 2
@@ -170,18 +155,24 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
      start in a scaled raster (`DosFlipTest`, section 1); the same run
      in plain DOS (`VBEPACE 20 vf` from the DOS start-up entry);
    - **a DOS game's uneven pacing** (`docs/compat.md`): the driver holds
-     nothing up (no time-out of VMM 5 ms late during the game, twice).
-     Duke Nukem 3D takes two frames for 29 % of its pictures on the test
-     PC; the VBE modes' linear framebuffer is uncached (BAR3's upper
-     half), 40 ns a byte in the VM. Since 2026-11-19 the driver asks
-     MTRR.VXD for write-combining there (`LfbWC`) and makes the retrace
-     bit 15 lines long by CR11 (`DosRetrace`; the trap of port 3DAh that
-     did it first made the game's sound late). Open: both on the test PC
-     (section 1); the same in plain DOS, where neither applies; the game
-     with sound; a probe for system-management interrupts is not built.
-     Serving 4F07h in the driver was looked at and not built (the game
-     uses the protected-mode interface and does not wait for the
-     retrace);
+     nothing up during play. Duke Nukem 3D takes two frames for 40 % of
+     its pictures on the test PC; the VBE modes' linear framebuffer is
+     uncached (BAR3's upper half; MTRR.VXD refuses the range there).
+     The driver sets PAT write-combining on the mapping (`LfbWC`,
+     2026-11-19), which in the VM speeds writes along a row fifty times
+     and writes down a column not at all. On the test PC (VBEPACE `vm`,
+     2026-11-19, the build of d003dc1): rows 1 ns a byte (an 800x600 page
+     in 500 us), columns 96 ns a byte (46 ms a page); the retrace bit
+     399 us long with CR11 (105 us before), 297 retraces in 5 s none
+     missed; a 3DAh read 1.28 us, a trapped 3D4h write and 3D5h read
+     3.17 us. Duke Nukem 3D: 82 % of the frames in one frame, 14 % in
+     two (65 % and 28 % uncached). The columns stay the limit: ordinary memory
+     under the DOS program's framebuffer (the mapping's PTEs pointed at
+     locked pages while the program is in its VBE mode) and a copy to
+     the card at each trapped flip; a program that draws into the page
+     on show would need a timed copy as well. Not built, not designed in
+     detail. Also open: the same in plain DOS; a probe for
+     system-management interrupts;
    - **the VM only**: after `VGATEST` returns to text mode in its window,
      its INT 10h AH=0Fh dies on "an invalid instruction" at C000:E570,
      inside the VBIOS image at bytes that are data (2026-11-15); on the i3

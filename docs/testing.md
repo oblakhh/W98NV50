@@ -389,9 +389,11 @@ set it; needs `DosFlip`), the last three read at every MODE_SET (a DOS
 box round trip applies a change; one `minivdd: DosSecond ..., DosFlip
 ..., DosRetrace ...` line when they changed). `LfbWC` (0: the VBE
 modes' linear framebuffer, BAR3's upper 16 MiB, stays uncached; else
-MTRR.VXD is asked for write-combining over it when the VxD loads: a
-`bar3: ...` line, then the CPU's memory types, `mtrr: ...`; MTRR.VXD
-refuses in the VM). `DosFlipTest` is a test hook (`vxd/minivdd.c`
+MTRR.VXD is asked for write-combining over it when the VxD loads and,
+where it refuses (the VM, the test PC), the PAT bit is set on the VxD's
+mapping of it, which is the DOS program's too: `bar3: ...` lines, then
+the CPU's memory types, `mtrr: ...`; `VBEPACE`'s phase `m` shows it in
+its rows, 0.8 ns a byte against 42 in the VM). `DosFlipTest` is a test hook (`vxd/minivdd.c`
 `flip_test_window`): it splits the display start's two halves 40 us
 apart while the line counter is inside a window that moves every 4 s
 (1: 64 lines through the whole raster; n >= 16: 8 lines from line n on,

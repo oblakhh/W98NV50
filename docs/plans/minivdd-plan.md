@@ -171,7 +171,7 @@ game's timer interrupts.
 | 7 | The give-up rule by the VM's own time; the flips' figures in the log | done 2026-11-19 (VM, `VBEPACE` phase `c`) |
 | 8 | The longer retrace bit (`DosRetrace`): a trap of port 3DAh, then CR11 | done 2026-11-19 (VM) |
 | 9 | The commit through the CRTC's mirror; `DosFlipTest`; the starts by value in the log | done 2026-11-19 (VM) |
-| 10 | `LfbWC`: write-combining for the VBE modes' framebuffer | built 2026-11-19; MTRR.VXD refuses in the VM, the test PC is the test |
+| 10 | `LfbWC`: write-combining for the VBE modes' framebuffer | MTRR.VXD (refused in the VM and on the test PC), then PAT: done 2026-11-19 (VM, `VBEPACE` phase `m`) |
 
 ## 5. What the VDD does (VM, card B, no screen connected, 2026-11-19)
 
@@ -269,6 +269,18 @@ port the primary (`docs/hw/display.md` "Release and DOS boxes",
 None of the three is seen on a screen yet; the steps are in
 `docs/open-points.md` section 1.
 
+## 5d. The test PC's third run, and what followed
+
+The build of a9ba788: no wrong picture any more (the mirror commit), the
+pace much improved (the owner), the retrace bit by CR11 without a trap.
+MTRR.VXD refused the framebuffer's range (the firmware's uncached range
+lies over it), so the frames' split stayed. `LfbWC` now falls back to
+PAT on the VxD's mapping of BAR3's upper half, which is the DOS
+program's mapping too; in the VM rows are fifty times faster, columns
+are not (`docs/hw/display.md`). What is left for a game that draws in
+columns is a framebuffer in ordinary memory, copied at the flip
+(`docs/open-points.md` section 2): a design of its own.
+
 ## 6. Risks
 
 - **The hook runs a mode set in ring 0 at the VDD's call.** Its waits
@@ -294,7 +306,8 @@ None of the three is seen on a screen yet; the steps are in
   not looked at yet. A program that measures the retrace's length sees
   15 lines. `DosRetrace` 0 removes it.
 - **Write-combining over the VBE framebuffer** is MTRR.VXD's doing where
-  it accepts the range; a DOS program that reads its framebuffer back
+  it accepts the range, else the PAT bit in 4096 PTEs of the VxD's BAR3
+  mapping (each checked to map the expected page first); a DOS program that reads its framebuffer back
   reads as slowly as before. `LfbWC` 0 removes it.
 - **The driver now runs in every DOS box switch.** `MiniVDD` 0 takes it
   out again.

@@ -11,7 +11,7 @@ Status: runs on the GTS 250 since 2026-11-01 (`nv50tool init`,
 `chan-test`, `fill-test`, `copy-test`, `sysmem-test` over VFIO; a clean
 1 h stress run; the Win98 VxD on top of it since the same day). Every
 fact below marked with a date was seen on the card; "(log DATE)" points
-at the dated entry in `docs/history/hw-log.md`.
+at the dated entry in `docs/hw/history.md`.
 
 ## Bring-up order (`nv50_core_init`, core/bar.c)
 

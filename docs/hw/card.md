@@ -3,7 +3,7 @@
 What the chip and board are, what the VBIOS leaves behind, how the card
 behaves across POST and resets, its clocks and its fan. Every number here
 was read on this card; the evidence (tool, file, date) follows each fact.
-"(log DATE)" points at the dated entry in `docs/history/hw-log.md`.
+"(log DATE)" points at the dated entry in `docs/hw/history.md`.
 Display, 2D, 3D and the core bring-up have their own documents
 (`README.md` in this directory lists them).
 
@@ -380,7 +380,13 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   CPU's MTRRs. On the test PC MTRR.VXD takes BAR1's range (`bar1:
   write-combining through MTRR.VXD`, 2026-11-19); in the VM it refuses
   both (the VM's MTRRs: 8 variable ranges, default type 6, range 0
-  uncached from `80000000`), so the effect on a PC is not yet measured.
+  uncached from `80000000`). On the test PC it refuses this one
+  (`c0000001`: the firmware has an uncached range over
+  `f0000000`-`ffffffff`), so the VxD falls back to PAT on its own
+  mapping of those 16 MiB, which is the mapping a DOS program gets
+  (VM: rows 0.8 ns a byte instead of 42; columns 39 as before, one
+  write-combining buffer evicted a byte; `docs/hw/display.md` "Release
+  and DOS boxes"). Not yet measured on a PC.
 - vmdisp9x's vesamini logged "MTRR write-combining over the LFB" on this
   host (2026-11-01). How it got there while MTRR.VXD refuses, and whether
   guest MTRRs take effect at all under nested paging, was not checked.

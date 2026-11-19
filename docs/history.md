@@ -3,7 +3,7 @@
 A short timeline. The knowledge base (`docs/hw/`, `docs/ddi/`,
 `docs/compat.md`) does not depend on it; the dated evidence log that
 code comments cite as "STATUS.md <date>" is archived in
-`docs/history/hw-log.md`.
+`docs/hw/history.md`.
 
 | Date | What happened |
 | --- | --- |

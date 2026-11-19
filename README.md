@@ -1,62 +1,69 @@
 # nv50-legacy
 
-A native Windows 98 SE display driver for the NVIDIA GeForce GTS 250
-(G92b), a card NVIDIA never made a Windows 98 driver for. Written from
-scratch from public documentation of the hardware (nouveau, Mesa,
-envytools) and of the Windows 9x driver model.
+**A Windows 98 driver for the GeForce GTS 250.** NVIDIA never made one
+for this card; nv50-legacy is written from scratch, so a GTS 250 can run
+the games of the Windows 98 era: DirectX, OpenGL and DOS.
 
-**Version 0.9.0, a public beta.** Release notes:
-[RELEASE-NOTES.md](RELEASE-NOTES.md). Files, folders and registry keys
-keep the project's internal name, nvlegacy (`C:\NVLEGACY`,
-`HKLM\Software\nvlegacy`).
+Version 0.9.0, a public beta. What's new, what was tested and what is
+known not to work: [release notes](RELEASE-NOTES.md).
 
-## For users
+## What you get
 
-**What it does.** It gives Windows 98 SE an accelerated desktop at every
-resolution your screen offers, with the driver setting the display modes
-itself (flat-panel scaling, a second screen as a clone), DirectDraw,
-Direct3D up to the full DirectX 8.1 level (hardware T&L, vertex shaders
-1.1, pixel shaders 1.1 to 1.4) on the DirectX 9.0c runtime, an OpenGL
-driver for Quake 2, Quake III Arena, Return to Castle Wolfenstein and the
-Unreal engine games, antialiasing (FSAA) and anisotropic filtering, and a
-"GeForce" page in Display Properties for the screens, v-sync, a frame
-limit and the fan. MS-DOS boxes work full screen and in a window.
+- **The Windows desktop** at every resolution your screen offers,
+  widescreen and flat panels included, and a **second screen** showing
+  the same picture. Hardware cursor included.
+- **DirectX games** up to DirectX 8.1: DirectDraw and Direct3D with
+  hardware T&L and shaders.
+- **OpenGL games** built on the Quake 2, Quake III and Unreal engines.
+- **DOS games**, full screen or in a window.
+- **Antialiasing and anisotropic filtering**, and a **"GeForce" page** in
+  Display Properties for the screens, v-sync, a frame limit and fan speed.
 
-**The one supported card**: the GeForce GTS 250 with the G92b chip (PCI
-ID `10DE:0615`). Other G92 cards, the GeForce 8800 GT among them, are not
-supported yet; the 8800 GT is planned.
+## DOS games
 
-**Tested on**
+DOS support was designed in from the start. In a full-screen DOS box both 
+screens show the game, page-flipping works, no torn or wrong frames, and 
+VESA games draw into fast video memory. Duke Nukem 3D at 800x600 runs at 
+a full 60 frames a second most of the time. 
+The details are in the [release notes](RELEASE-NOTES.md#dos-games).
 
-- a real PC: Intel Core i3 540 on a Gigabyte GA-H55M-UD2H, 4 GB, Windows
-  98 SE, an MSI GTS 250 1 GB;
-- Windows 98 SE in a QEMU/KVM virtual machine on Linux with a second MSI
-  GTS 250 1 GB passed through to it.
+## What you need
 
-Games and benchmarks run on both: 3DMark2000 and 3DMark2001 SE, Quake 2,
-Quake III Arena, Return to Castle Wolfenstein, Unreal Tournament and the
-Unreal Tournament 2003 demo (Direct3D and OpenGL), Max Payne 1 and 2, Deus
-Ex and others; the list with results and the known issues are in the
-[release notes](RELEASE-NOTES.md).
+- A **GeForce GTS 250** with the G92b chip. Other cards, the 8800 GT
+  among them, are not supported yet, but work is in progress.
+- **Windows 98 Second Edition**, with DirectX 9.0c recommended.
+- A CPU with **SSE2** (Pentium 4, Athlon 64 or later).
 
-**Requirements**: Windows 98 SE, DirectX 9.0c recommended, a CPU with
-SSE2, the GTS 250 as the primary display in the BIOS.
+## Installing
 
-**Installing**: build or download the kit, copy its `NVLEGACY` folder to
-`C:\NVLEGACY` and install `NV50.INF` through Display Properties.
-The kit's `README.TXT` ([install/README.md](install/README.md)) is the
-starting point; the full guide with BIOS settings, the log, and the way
-back to the VGA driver is `GUIDE.TXT` in the kit
-([install/BAREMETAL.md](install/BAREMETAL.md)).
+Get the kit (`nv50-legacy-0.9.0.zip`), copy its `NVLEGACY` folder to
+`C:\NVLEGACY`, and install the driver from Display Properties with *Have
+Disk*. Step by step, with the BIOS settings and the way back to the
+standard VGA driver: the kit's `README.TXT` and `GUIDE.TXT`
+([install/README.md](install/README.md),
+[install/BAREMETAL.md](install/BAREMETAL.md)).
 
-**Reporting a bug**: use the project's issue tracker, with the driver's
-log (`C:\NVLEGACY\NVLOG.EXE` writes `C:\NVLOG.TXT`), the line in the
-kit's `VERSION.TXT`, your hardware and what you saw.
+## Tested with
 
-**Licence**: MIT (see `LICENSE`). Code carried over from nouveau, Mesa,
-envytools and vmdisp9x keeps its original copyright notices; the
-provenance of every header written from interface facts is recorded in
-the `SOURCES.md` files next to it and in `drv16/FORKED.md`.
+3DMark2000, 3DMark2001 SE, Quake 2, Quake III Arena, Return to Castle
+Wolfenstein, Unreal Tournament, the Unreal Tournament 2003 demo, Max
+Payne 1 and 2, Deus Ex, Doom I and II, Duke Nukem 3D and others, on 
+a real PC (Core i3 on H55 Board) and in a virtual machine. 
+Results and known problems: [release notes](RELEASE-NOTES.md).
+
+## Reporting a problem
+
+Open an issue on the project's tracker. Include the driver log (run
+`C:\NVLEGACY\NVLOG.EXE`, it writes `C:\NVLOG.TXT`), the line in the kit's
+`VERSION.TXT`, your hardware and what you saw.
+
+## Licence
+
+MIT (see `LICENSE`). Code carried over from nouveau, Mesa, envytools and
+vmdisp9x keeps its original notices; where every interface header comes
+from is recorded in the `SOURCES.md` files and `drv16/FORKED.md`.
+Files, folders and registry keys use the internal name `nvlegacy`
+(`C:\NVLEGACY`, `HKLM\Software\nvlegacy`).
 
 ## For developers
 
@@ -111,8 +118,48 @@ Start at [docs/README.md](docs/README.md). The main entries:
 
 ### Building
 
-    make && make test        # Linux side: core, shader compiler, OpenGL, nv50tool, tests
-    make win98               # drivers (needs Open Watcom 2 and MinGW-w64 i686)
-    make baremetal           # the install kit: install/out/nv50-legacy-<version>.zip
+``` 
+make && make test        # Linux side: core, shader compiler, OpenGL, nv50tool, tests
+make win98               # drivers (needs Open Watcom 2 and MinGW-w64 i686)
+make baremetal           # the install kit: install/out/nv50-legacy-<version>.zip
+```
 
 See `docs/build.md`.
+
+## Acknowledgements
+
+nv50-legacy stands on the work of these projects. Code carried over
+from them keeps its original copyright notice.
+
+- **nouveau**, the open-source Linux driver for NVIDIA cards: how the
+  card is brought up, its display engine, its memory and channels
+  ([Linux kernel, `drivers/gpu/drm/nouveau`](https://github.com/torvalds/linux/tree/master/drivers/gpu/drm/nouveau)).
+- **Mesa**, whose nouveau driver documents the card's 3D engine and its
+  shader instruction set ([gitlab.freedesktop.org/mesa/mesa](https://gitlab.freedesktop.org/mesa/mesa)).
+- **envytools**, the reverse-engineered register database and the VBIOS
+  tools ([github.com/envytools/envytools](https://github.com/envytools/envytools)).
+- **vmdisp9x** by JHRobotics, the Windows 9x display driver our 16-bit
+  display driver started from ([github.com/JHRobotics/vmdisp9x](https://github.com/JHRobotics/vmdisp9x)).
+
+Used as references for interface facts (no code taken):
+[vmhal9x](https://github.com/JHRobotics/vmhal9x),
+[SoftGPU](https://github.com/JHRobotics/softgpu),
+[ReactOS](https://github.com/reactos/reactos),
+[Wine](https://gitlab.winehq.org/wine/wine), the MinGW-w64 headers and
+Ralf Brown's Interrupt List. The drivers are built with
+[Open Watcom](https://github.com/open-watcom/open-watcom-v2) and
+[MinGW-w64](https://www.mingw-w64.org/).
+
+## A note on AI
+
+Most of the code and the documentation of nv50-legacy was written by AI
+coding agents, directed by one person: in today's words, it was largely
+"vibe coded". That is not the whole story, though. A lot of time and
+effort went into testing and evaluation: every hardware fact was checked
+against the card and written down with how it was measured, thousands of
+automated checks run on Linux with every build, and on the card itself
+and in Windows 98 with every change to the driver.
+The games and benchmarks in the release notes were played and
+compared by a person at the screen, on a real PC as well as in a virtual
+machine, and every milestone was signed off only after that. Bugs
+certainly remain. If you find one, please report it.

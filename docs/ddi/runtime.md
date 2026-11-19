@@ -1090,6 +1090,11 @@ observed: a DX8-level driver announces no query types and none arrived.
   programs and the gates ran as before (2026-11-19). It is not used now
   (a game polls 3DAh 82000 times a second: `docs/hw/display.md`); for
   3D4h/3D5h the driver uses the table's entries 16 and 17.
+- **A physical range is mapped once**: a DOS program's DPMI 0800h
+  mapping of the VBE framebuffer (BAR3 + 16 MiB) uses the page-table
+  entries of the VxD's own `_MapPhysToLinear` of BAR3: PAT bits set on
+  the VxD's mapping changed the speed of the DOS program's writes (VM,
+  `VBEPACE` phase `m`, 2026-11-19).
 - **`Get_VM_Exec_Time`** (VMM 0040h, EBX = the VM) returns the
   milliseconds the VM has run: it stands still while the VM is off the
   CPU (the driver's time-out for held CRTC bytes counts by it,

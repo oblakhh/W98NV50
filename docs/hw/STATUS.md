@@ -4,7 +4,7 @@ One entry per gate, newest first. A gate is passed only when the exit
 criterion in `docs/roadmap.md` is met, the evidence is linked here and the
 owner has signed it off. The dated hardware entries that used to follow
 this table (cited in code comments as "STATUS.md <date>") are archived in
-`docs/history/hw-log.md`; the facts they established are in the topic
+`docs/hw/history.md`; the facts they established are in the topic
 documents of this directory (`README.md` lists them).
 
 | Date | Phase | Gate | Evidence | Passed by |

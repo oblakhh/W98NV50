@@ -4,7 +4,7 @@ How the GTS 250's display side behaves, as measured: the connectors and
 the screens used on them, the VBIOS's VBE modes (the fallback path), and
 the EVO display engine our native modesetting drives (`core/disp/`,
 `docs/plans/modeset-plan.md`, `docs/display-policy.md`). "(log DATE)" points at
-the dated entry in `docs/history/hw-log.md`.
+the dated entry in `docs/hw/history.md`.
 
 Tools: on Linux (card on vfio-pci, VM off) `nv50tool disp-probe`,
 `disp-state`, `disp-init`, `disp-set`, `native-set`, `disp-ports`, and
@@ -1134,6 +1134,40 @@ makes the edges exact), 2026-11-08:
   order. The display's own copy of the start it took cannot be read:
   nothing in 0x600000-0x64ffff follows it but the mirror ("Display
   start").
+
+- **The test PC's third run** (the build of a9ba788, 2026-11-19, the
+  owner): the wrong pictures are gone (2953 starts through the mirror,
+  the seven pages 421 or 422 times each, none repeated, none out of
+  order, none through the ports, CR35 at most 102 us after the low
+  bytes); the pace "much improved, not perfect", with the retrace bit
+  by CR11 and nothing trapped for it. The frames' split is as before
+  (1622 one frame after the one before, 1147 two): MTRR.VXD refused the
+  framebuffer's range (status `c0000001`). The firmware's MTRRs there,
+  default type uncached: 0 to 2 GiB, 2 to 3 GiB and 3 to 3.5 GiB
+  write-back; `e0000000`-`efffffff` write-combining (BAR1, MTRR.VXD's);
+  `f0000000`-`ffffffff` write-back and the same range again uncached
+  (uncached wins); 4 to 4.5 GiB write-back, `118000000`-`11fffffff`
+  uncached. BAR3 lies under the uncached range, and no range can be
+  added over it.
+- **Write-combining for the VBE framebuffer by PAT** (2026-11-19, VM).
+  Where MTRR.VXD refuses, the VxD sets PAT write-combining on its own
+  mapping of BAR3's upper 16 MiB (4096 PTEs, each checked). The DOS
+  program's DPMI mapping of the same physical range is those PTEs: with
+  it `VBEPACE`'s phase `m` fills an 800x600 page in rows in 0.38 ms
+  (0.8 ns a byte) where it took 20.3 ms. **In columns the page takes
+  19.2 ms as before** (39 ns a byte): every byte goes to another cache
+  line, and a write-combining buffer that is evicted after one byte
+  costs what an uncached write costs. A game that draws its walls in
+  columns (Duke Nukem 3D's engine does) gains for its floors, ceilings
+  and whole-page work only; what would make columns fast is ordinary
+  memory under the program's framebuffer with a copy to the card at each
+  flip, which is not built. Not yet run on the test PC.
+- **The time-outs' lateness at the switch** (the test PC, every run:
+  `therm: tick: up to 87 ms late` in the minute of the DOS box's start,
+  nothing over 12 ms afterwards): the driver's call before the VBIOS's
+  mode set takes 43 to 49 ms there with a second screen (the set that
+  puts its output on head 0, polled in ring 0), the rest is the VBIOS's
+  mode sets and the game's start. Once a switch; nothing during play.
 
 ### Recovering a wedged engine
 

@@ -68,7 +68,7 @@ unless a section says otherwise.
 | Max Payne v1.05 | DX8 (4) | runs | [Max Payne](#max-payne-v105) |
 | Max Payne 2 v1.01 | DX8-level device | runs with shaders | [Max Payne 2](#max-payne-2-v101) |
 | UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
-| Duke Nukem 3D (Atomic) | DOS, VBE 2.0 800x600 | runs in a full-screen DOS box at the display's 60 frames a second; a frame from a wrong start now and then was the VBIOS's (the driver writes the start as one since 2026-11-19, not yet seen on a PC) | [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box) |
+| Duke Nukem 3D (Atomic) | DOS, VBE 2.0 800x600 | runs in a full-screen DOS box on both screens; no wrong frames since the start is written as one through the mirror (the test PC, 2026-11-19); 82 % of the frames at 60 a second with the VBE framebuffer write-combined (`LfbWC`, PAT), 65 % before | [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box) |
 | Quake 2 3.14, Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM (phase 8 G6-G9); the owner's look missing | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm-phase-8-g9) |
 | Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM (phase 8 G10): intro, first level, a multiplayer map; `checkpoint` needs the multiplayer patch; the owner's look missing | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm-phase-8-g10) |
 | Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs in the VM (phase 8 G18): the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; the owner's look missing | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm-phase-8-g18) |
@@ -2088,8 +2088,16 @@ display, and what runs of it is the fan tick (`docs/hw/display.md`
   uncached (BAR3's upper half, not the BAR1 the driver made
   write-combining; `docs/hw/display.md` "Release and DOS boxes"), 40 ns
   a byte in the VM, which for 480000 pixels is the whole frame. The
-  driver asks for write-combining there since 2026-11-19 (`LfbWC`); not
-  yet run on the test PC.
+  driver makes it write-combining since 2026-11-19 (`LfbWC`: MTRR.VXD,
+  which refused on the test PC, then PAT). That makes writes along a
+  row fifty times faster and writes down a column no faster (VM), and
+  the engine draws walls and sprites in columns: the gain on the test
+  PC is not yet measured.
+- **The third run** (2026-11-19, the owner): the wrong pictures gone,
+  "by far the best result so far", the pace much improved and not
+  perfect (1622 starts one frame after the one before, 1147 two); the
+  sound's delay went with a setting of the sound emulation (not the
+  driver's).
 - **The whole picture wrong for a frame**, as the owner sees it with the
   start "written as one" (the status bar in the middle, or another
   scene): the driver's own commit took microseconds and guarded a line
