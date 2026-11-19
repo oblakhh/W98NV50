@@ -100,8 +100,8 @@ Contents:
 - **Ownership.** The buffer objects only one process uses (a surface's
   memory, its shadows and Z companions, a texture's copy) are handed to it
   with `BO_OWN` (`vxd_bo_own`): the VxD frees them if Windows destroys the
-  process without DirectDraw's cleanup (`docs/architecture.md` section
-  2.7). The shared ones (the DirectDraw channel, the 3D buffers) stay
+  process without DirectDraw's cleanup (`vxd/design.md` section 5,
+  "Processes and reclaim"). The shared ones (the DirectDraw channel, the 3D buffers) stay
   nobody's. The HAL's own records of such a process (its SURFRECs,
   `vid_used`, contexts, state blocks, declarations) go only with
   DirectDraw's cleanup (DestroySurface, ContextDestroy,
@@ -507,7 +507,9 @@ present` with vsync off 4417.9 / 4417.7. The frame is on by default.
   beyond the BAR1 identity window, the instance-memory carve-out (VRAM /
   16 within 8..16 MB), a 32 MB margin and the Windows-facing total
   (`vid_budget_init`, logged as `VRAM budgets: ...`; about 717 MB on
-  the native path and 702 MB on the VBE path of the 1 GB card). What
+  the native path and 702 MB on the VBE path of the 1 GB card; the
+  logged line and the carve-out are in `docs/hw/bringup.md` "Instance
+  memory and the VRAM heap"). What
   Windows sees does not change with the copies; a copy that does not fit
   is refused with one line, an FSAA level falls back one level.
 
@@ -523,6 +525,11 @@ present` with vsync off 4417.9 / 4417.7. The frame is on by default.
   the GDI channel would need nv50.drv's pushbuffer state in shared memory
   and a lock between 16-bit GDI code and 32-bit HAL threads around every
   write.
+- **Waits spin.** No HAL wait for the card sleeps: `chan_wait` polls
+  the channel's fence against `GetTickCount` and after 2 s logs the
+  fence it missed, has the VxD log the hang state on COM1 (a 50 ms
+  `NV50_IOCTL_FENCE_WAIT`) and gives the channel up (`give_up`), so
+  later waits return at once (`blt.c`, CLAUDE.md rule 7).
 - **Ordering with GDI.** A HAL blit that touches the primary waits for
   the GDI channel's last fence first (as Lock does), and for its own
   fence before Blt returns, so anything GDI does afterwards comes after
@@ -539,7 +546,8 @@ present` with vsync off 4417.9 / 4417.7. The frame is on by default.
   with the stretch and shrink FX caps (integer and arbitrary). Not on the
   GPU, so not advertised, and done by DirectDraw's emulation: other ROPs,
   destination colour keys, key ranges, mirroring, keyed blits from
-  surfaces with an alpha channel.
+  surfaces with an alpha channel (`docs/hw/2d.md` "DirectDraw on the 2D
+  engine" has the engine's side).
 - **Colour keys** need `OPERATION_SRCCOPY_AND` and, at 32 bpp, the source
   read as BGRX8 with a 24-bit key; the X byte of keyed pixels becomes
   0xFF (`docs/hw/2d.md`). ddtest compares 32-bpp keyed results without it.
@@ -549,10 +557,18 @@ present` with vsync off 4417.9 / 4417.7. The frame is on by default.
   clipped, 16-bpp and keyed stretchers differ among themselves by a
   pixel, so there ddtest accepts one source pixel of difference and
   checks the GPU against the rule itself (`docs/hw/2d.md`).
-- **System-to-video blits.** DDCAPS_CANBLTSYSMEM with SRCCOPY: plain
-  same-format copies onto the HAL's textures are done by the CPU, every
-  format including DXT (managed textures, section 18); every other
-  system-memory blit goes back to the emulation.
+- **System-to-video blits.** DDCAPS_CANBLTSYSMEM with SRCCOPY: every
+  plain same-format copy from system memory is done by the CPU
+  (`sysmem_copy`), every format including DXT (managed textures,
+  section 18), onto every destination: the HAL's surfaces (textures,
+  offscreen surfaces, flip chain buffers, render targets with a Direct3D
+  shadow, never a Z buffer) and GDI's screen, through the clip list when
+  there is one. With the cap set the runtime brings every
+  system-to-video SRCCOPY here and one the HAL declines reaches the
+  application as DDERR_UNSUPPORTED (stretches, format changes, a
+  clipped DXT copy). These copies do not exclude the software
+  cursor (the VBE path); the measurements are in `docs/hw/2d.md`
+  "DirectDraw on the 2D engine".
 - The 2D engine's cached source surface is forgotten after a fill, so a
   later copy never takes a stale source.
 
@@ -588,9 +604,13 @@ present` with vsync off 4417.9 / 4417.7. The frame is on by default.
   flip never tears. The flip counts as done once the counter has passed
   `take_line` after the write; a write that may have crossed it counts as
   landed after it. The frame time since the write decides only with a
-  frame to spare, because the guest's clocks drift under load. Lock and
-  Blt on the buffer that is leaving the screen wait until the flip is
-  done.
+  frame to spare, because the guest's clocks drift under load
+  (QueryPerformanceCounter ran 4 % slow against the host under Donuts'
+  load; GetTickCount is too coarse on Win98), and 100 ms count as a take
+  whatever the frame time says. Takes are counted up to
+  `NV50_FLIP_TAKES_MAX` (8, `core/settings.h`); after that the start is
+  no longer followed (`flip.c` `flip_takes`). Lock and Blt on the buffer
+  that is leaving the screen wait until the flip is done.
 - **One start pending** at a time, whatever the chain length: a third
   buffer does not queue a second flip (no true triple buffering). Queuing
   two starts would need the EVO UPDATE queue depth measured first.
@@ -623,9 +643,12 @@ nv50_flip_rule`):
   taken yet is replaced by the newer target, which is written by the next
   Flip or by the first HAL call after the take (`hal_enter` ->
   `flip_poll`), so one start per frame reaches the display (one UPDATE
-  per frame natively, one two-register CRTC write on VBE). An application
+  per frame natively, one two-register CRTC write on VBE). A Flip to the
+  start written last writes nothing, so two buffers flipped faster than
+  the display do not restart the count every other frame. An application
   that stops calling the HAL right after its last flip leaves that frame
-  unwritten until its next call.
+  unwritten until its next call (a static "loading" frame drawn once;
+  `ddtest vsync` records it as an info line, not a check).
 - `nowait` (vsync off): Lock and Blt on the buffer on screen do not wait
   (tearing in its content, as vsync off always meant; the start itself
   never tears); GetFlipStatus(ISFLIPDONE) answers done.
@@ -926,7 +949,9 @@ alone and died leaves it until the next mode change or `gammatest`
 ## 15. Multisampling
 
 A render target's shadow may hold 2, 4 or 8 samples a pixel
-(`core/msaa.h`; the hardware facts in `docs/hw/3d.md`): a block-linear
+(`core/msaa.h`; the hardware facts (sample table, kinds, MSAA_MASK, the
+two-pass resolve rule, the tag budget, CPU_MAP refused with compression)
+are in `docs/hw/3d.md` "Multisampling" and "Compression"): a block-linear
 surface of (w << ms_x) x (h << ms_y) elements of a multisampled kind
 (2x = 2x1, 4x = 2x2, 8x = 4x2), `MULTISAMPLE_MODE` with the targets,
 RT/ZETA sizes in elements, the scissors and viewport in pixels.
@@ -1044,8 +1069,10 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   data type (FLOAT1-4, D3DCOLOR, UBYTE4 as USCALED, SHORT2/4 as SSCALED)
   and SKIP; CONSTMEM and EXT are skipped. For fixed-function processing the
   DX8 runtime accepts only the FVF's types and refuses SKIP (d3d8test's
-  probe, 2026-11-07). Blend weights, tweening and the tessellator are
-  refused (not advertised).
+  probe, 2026-11-07). A programmable vertex shader fetches every type
+  on the card: SKIP, UBYTE4, SHORT2 and D3DCOLOR inputs read back right
+  (d3d8test `scene_vs_types`, part of every gate run). Blend weights,
+  tweening and the tessellator are refused (not advertised).
 - **Streams.** A DX8 draw (DRAWPRIMITIVE and relatives) copies, per
   stream the layout reads, the vertex range it uses into one vertex-ring
   allocation (each stream 16-byte aligned), and binds one hardware vertex

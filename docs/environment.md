@@ -263,7 +263,10 @@ refuses without `SUDO_USER`) and does six things:
    `/etc/udev/rules.d/62-nvlegacy-vfio.rules`), and the user is added to
    the group. systemd-udevd warns that device ownership by a non-system
    user (`OWNER=`) is deprecated, hence a group. `nv50tool info` then runs
-   as the user (2026-11-01).
+   as the user (2026-11-01). The Linux tools also need a `RLIMIT_MEMLOCK`
+   large enough for their pinned pages (`ulimit -l`): when it is too
+   small, `VFIO_IOMMU_MAP_DMA` fails with ENOMEM and the core logs
+   `pinned: MAP_DMA: ... (RLIMIT_MEMLOCK?)` (`core/os/linux_vfio.c`).
 4. **sudoers and the two root helpers** (3.5).
 5. **The external USB keyboard and mouse** (USB 1209:0001) belongs to
    group `nvlegacy` (`63-nvlegacy-nethid.rules`), so QEMU can pass it to
@@ -371,7 +374,7 @@ The rows keep their order; other documents cite them by number.
 | Symptom | Cause | Recovery |
 | --- | --- | --- |
 | Linux tools read wrong VRAM after a VM session | BAR1/BAR3 left in VM mode (4.4) | none needed (`nv50_core_open` resets them, 2026-11-08); else one nouveau bind |
-| Windows froze after the VxD's init on every boot; the card asserted its interrupt line, which a host device shared (`irq 16: nobody cared`) | QEMU was killed 9 s into a boot and the VM started again over the card in that state (2026-11-07) | host reboot. Do not kill QEMU during the first seconds of its boot. Most likely the next row's cause |
+| Windows froze after the VxD's init on every boot; the card asserted its interrupt line, which a host device shared (`irq 16: nobody cared`) | QEMU was killed 9 s into a boot and the VM started again over the card in that state (2026-11-07): a pending card interrupt with PMC_INTR_EN left on across the POST, the next row's cause (`docs/hw/display.md` "What survives the VM's POST"). The driver unarms at every open and quiesces the card at shutdown since 2026-11-15; a killed owner can still leave the next row's four-minute storm | as the next row; a host reboot is not needed with a current driver. Do not kill QEMU during the first seconds of its boot |
 | Windows stops about 11 s into its boot with no log line after the VxD's load (or before it), nv50.drv never starts; the host counts some 53000 interrupts a second on the card's line (`grep vfio /proc/interrupts`), and after `hmp quit` its kernel logs `irq 16: nobody cared`, `Disabling IRQ #16` | a PMC interrupt source pending with PMC_INTR_EN left at 1 by the last session and no owner of the line: `nv50tool peek 100` shows it (`00000100` with `peek 2100` = `00000010` after a fault through a BAR in VM mode, 4.4). Neither the bus reset nor the POST clears it, so every start repeats it (2026-11-15, `docs/hw/display.md` "What survives the VM's POST") | With a current driver: wait, the VxD's open ends the storm (its warning "PMC_INTR_EN ... left armed by a previous owner"; desktop after 278 s in the VM), and a normal session does not leave the state. To save the four minutes: `vmctl.py hmp quit`, any `nv50tool` command (one `nv50tool disp-init` also acks the source: 0x100, 0x140, 0x2100 then read 0), start the VM. No host reboot. The host's line is enabled again by the next VM start. `nv50tool storm-state` makes the state for a test |
 | The display engine busy for good after Linux-side `disp-*` experiments; nouveau's probe fails too ("core827d allocation failed: -16") | a supervisor stage dropped (a test hook) left the core channel busy (`0x610200` = `0x8f0d0008`) | `nv50tool --force post` brings the engine back to the VBIOS's idle state; the picture then needs the VBIOS's own x86 display init, i.e. a VM start (2026-11-08) |
 | The first `native-set` of a session finds the engine wedged (0x6194e8 = 0x803, INTR_1 bit 8, head 0 at 800x525) | the state a FULL release leaves on Linux | one `nv50tool disp-init`, not `post --force` (2026-11-08). A Linux-side hazard only: in the VM the VBIOS answers the handover |
@@ -859,9 +862,11 @@ move brings the desktop back (`SwitchToFgnd`, mode set, self-test)
 INF older than the OpenGL driver needs the `OpenGLDrivers` value written
 once with `regedit /s` of `gl32/nv50gl.reg`. The batch files need CRLF
 line ends: with bare LF, COMMAND.COM runs nothing of DEVCOPY.BAT and the
-boot copy stops without a message (2026-11-14); `deploy.sh` refuses
-`install/*.bat` without them. After a deploy, the installed files' date
-in `C:\WINDOWS\SYSTEM` (`nvremote ls`) shows the copy happened. One
+boot copy stops without a message (2026-11-14: two boots in a row ran
+the old driver); `deploy.sh` refuses `install/*.bat` without them. After
+every deploy, check the installed files' size and date in
+`C:\WINDOWS\SYSTEM` (`nvremote ls 'C:\WINDOWS\SYSTEM\NV50HAL.DLL'`):
+they show the copy happened. One
 iteration:
 
 1. Build and put the files on the transfer disk: `make deploy` with the VM

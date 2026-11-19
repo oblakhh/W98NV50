@@ -247,7 +247,7 @@ Guarantees the backend may rely on after `ir_validate`:
 | `texcoord tN` | `MOV_sat tN.xyz, in(TC N)`; `MOV tN.w, 1` (SDK: UVW1) |
 | `texkill tN` / ps_1_4 `texkill r#/t#` | `KIL src.xyzz` (only x, y, z are tested in 1.x) |
 | `texbem tM, tN` | `c = in(TC M)` (divided by w if stage M is projected); `c.xy += tN.xx * be(2M).xy + tN.yy * be(2M).zw`; `TEX tM, c, sM` |
-| `texbeml` | as texbem, then `*= sat(tN.z * LSCALE + LOFFSET)` (all four components; the factor is clamped to [0,1] exactly like the fixed-function `BUMPENVMAPLUMINANCE` path in `frontend/ffps.c`, see FF.md) |
+| `texbeml` | as texbem, then `*= sat(tN.z * LSCALE + LOFFSET)` (all four components; the factor is clamped to [0,1] exactly like the fixed-function `BUMPENVMAPLUMINANCE` path in `frontend/ffps.c`, see `frontend/design.md`) |
 | `texreg2ar / gb / rgb tM, tN` | `TEX tM, tN.wx / .yz / .xyz, sM` |
 | `texm3x2pad/tex`, `texm3x3pad/tex/spec/vspec`, `texm3x3`, `texm3x2depth` | each row `DP3 h.k, in(TC row), tN`; then `TEX` with h, the reflection `R = 2N(N·E)/(N·N) - E` (E = `c#` or the rows' coordinate `.w`s), `(h.xyz, 1)`, or depth |
 | `texdp3 tM, tN` / `texdp3tex` | `DP3 tM, in(TC M), tN` / `TEX` at `(dot, 0, 0, 0)` |

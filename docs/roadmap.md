@@ -42,7 +42,13 @@ and the two OpenGL gates still open pass.
 - 1D textures (`glTexImage1D`, `glTexSubImage1D`);
 - texture queries: `glGetTexImage`, `glGetTexLevelParameter*`,
   `glAreTexturesResident`, `glPrioritizeTextures`;
-- edge flags (`glEdgeFlag*`).
+- edge flags (`glEdgeFlag*`);
+- texture borders and proxy textures; pixel-store row lengths and skips
+  (only the alignment is honoured, the rest is refused).
+
+Besides the stubs, `gl/design.md` section 12 lists the deliberate
+deviations from GL 1.1 and the known limits; each either becomes GL 1.1's
+behaviour or stays as an accepted exception.
 
 **Acceptable exceptions** (left as they are unless a program needs them):
 colour-index mode (`glIndex*`, `glClearIndex`, `glIndexMask`; no
@@ -54,10 +60,20 @@ possibly line and polygon stipple (`glLineStipple`, `glPolygonStipple`),
 logic operations (`glLogicOp`) and the accumulation buffer (`glAccum`,
 `glClearAccum`; no pixel format has one).
 
+**Extensions.** Not offered for any game, and accepted as such: paletted
+textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,
+`GL_SGI_cull_vertex`, FXT1 and `GL_EXT_clip_volume_hint` (a hint; it may
+be added empty if a binary insists). Not planned unless a game needs them:
+`GL_ATI_texture_env_combine3`, `GL_ARB_texture_env_crossbar`,
+`GL_EXT_secondary_color`, `GL_EXT_fog_coord`, texture units 3 and 4,
+vendor vertex-buffer extensions and `GL_NV_vertex_array_range`. Whether
+S3TC is offered is an open decision (`docs/open-points.md`).
+
 **Gates.** 8.6 (the Quake III-engine games: Jedi Knight II, Elite Force,
 Soldier of Fortune II, Alice, Allied Assault) and 8.8 (Serious Sam: The
 First Encounter and The Second Encounter) belong here; they wait for the
-games (`docs/design.md` "Phases and gates").
+games (`docs/design.md` "Phases and gates"). Gate 8.7 passed with Unreal
+Tournament; Unreal's own fly-by waits for the game too.
 
 **Done means.** Every GL 1.1 entry point is implemented or is one of the
 listed exceptions; each new feature has its `gl-gpu` scene and `gltest`
@@ -65,8 +81,7 @@ case (rule 1); gates 8.6 and 8.8 recorded in `docs/gates.md` once the
 games are there.
 
 **Not planned.** OpenGL 1.2 and later as a version, GLSL, vertex and
-fragment program extensions, S3TC (until a game needs it), Mesa as the
-implementation.
+fragment program extensions, Mesa as the implementation.
 
 ## 3. GeForce 8800 GT, more cards later
 

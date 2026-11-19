@@ -120,7 +120,10 @@ the measured facts are in `docs/hw/bringup.md`):
 2. **GPU virtual memory.** One NV50 page directory with 4 KB and 64 KB
    pages. The page table entry carries the memory type, which decides
    pitch-linear versus block-linear (tiled) layout, and the compression
-   tags for multisampled surfaces.
+   tags for multisampled surfaces. One VM is shared by every channel and
+   every client: Windows 98 has no per-process isolation of video memory
+   to preserve (every process sees the shared arena anyway), and one VM
+   keeps a buffer object's GPU address the same for all of them.
 3. **Take over BAR1 without losing the framebuffer.** On NV50 the CPU
    windows BAR1 and BAR3 go through their own GPU page tables once the
    driver programs them. Scanout is unaffected, but the CPU's and the
@@ -464,7 +467,8 @@ records what OPENGL32.DLL really does.
   and `GL_MAX_*` value in `gl/caps.c` names the `gl-gpu` scene and the
   `gltest` case that allow it. Reported: 15 GL extensions plus
   `WGL_EXT_swap_control`, `GL_MAX_TEXTURE_SIZE` 4096, two texture units,
-  six clip planes, eight lights, anisotropy 16.
+  six clip planes, eight lights, anisotropy 16, a LOD bias of up to 15,
+  cube maps up to 2048.
 
 ## Driver tab
 
@@ -669,8 +673,9 @@ tracks beside them. The dates and the evidence of each passed gate are
 | 8.8 Serious Sam | The First Encounter, The Second Encounter | each game's demo with its benchmark report in two presets; waiting for the games |
 | 8.9 Unreal Tournament 2003 | lighting, coordinate generation, cube maps, combine | the game's own fly-by and botmatch benchmarks at 1024x768x32, a ten-minute botmatch, the Direct3D renderer as the reference; `gltest light texgen cube` 0 failures |
 
-The full wording of each OpenGL gate is in `gl/design.md`; gates 8.6 and
-8.8 belong to the roadmap's OpenGL item.
+The full wording of each OpenGL gate, with its state, is in
+`gl/design.md` section 13, "The OpenGL gates"; gates 8.6 and 8.8 belong to
+the roadmap's OpenGL item.
 
 ## Implementation directions
 

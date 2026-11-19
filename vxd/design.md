@@ -37,8 +37,9 @@ screen reports · 11. The mini-VDD · 12. Write-combining · 13. Limits
   is logged and can be read back, and GET_INFO has no side effects.
 - **Shutdown and restart**: at `System_Exit` (a shut down) and
   `Device_Reboot_Notify` (a restart, which sends no `System_Exit`) the
-  VxD quiesces the card (`nv50_core_quiesce`: PMC_INTR_EN 0, BAR1 and
-  BAR3 back to linear, nothing of the display written), so the next boot
+  VxD quiesces the card (`nv50_core_quiesce`: PMC_INTR_EN 0x140 = 0,
+  BAR1 and BAR3 back to linear with 0x1708 = 0x170c = 0, nothing of the
+  display written; `core/bar.c`), so the next boot
   finds no interrupt armed (`docs/hw/display.md` "What survives the VM's
   POST"). The control messages it receives, in their order, are in
   `SOURCES.md`.

@@ -268,8 +268,15 @@ for a native-to-VBE fallback in mid-session; on the VBE path the HAL gets
 only the first 16 MiB for flip chains); the block also carries the GDI
 channel's control page and last fence, the DirectDraw channel's id,
 control page and `struct pb` (it outlives the DLL), and the flip-chain
-flag that keeps SaveScreenBitmap out of the window. The HAL's side and
-the block's layout: `hal32/` and `docs/ddi/handoff.md`.
+flag that keeps SaveScreenBitmap out of the window. While a flip chain
+exists nv50.drv counts its BitBlt and ExtTextOut calls onto the screen
+(`dd_screen_drawn`, called from `accel.c`) in the block's
+`gdiScreenDraws` (block version 5): the screen's memory is then the
+chain's buffer at offset 0, and the count tells the HAL that GDI's
+picture is newer than a Direct3D shadow of it (`hal32/design.md`
+section 13, "The GDI check"). Only GDI's own thread changes it; the HAL
+only compares. The HAL's side and the block's layout: `hal32/` and
+`docs/ddi/handoff.md`.
 
 ## 13. Logging
 

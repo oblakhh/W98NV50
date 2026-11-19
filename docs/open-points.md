@@ -1,955 +1,905 @@
 # Open points
 
-Everything known to be open, by topic. An item names where its evidence
-lives and what closes it. When an item is closed, the finding goes into
-the knowledge base (`docs/hw/`, `docs/ddi/`, `docs/compat.md`,
-`docs/environment.md`) and the item is deleted here; what was decided
-goes into `docs/history.md` if it matters later. State of the branch
-`p0-hw-bringup`, 2026-11-14.
+The single list of what is known to be open in nv50-legacy: decisions
+and hands-on tests for the owner, then the open work and the unanswered
+questions of each part of the system. It is for whoever picks up the
+next piece of work; the order of the larger work is `docs/roadmap.md`,
+the design the items refer to is `docs/design.md` and the code folders'
+`design.md` files, and the facts already settled are in the reference
+documents each item names.
 
-The order of work is in `docs/roadmap.md`. Facts measured on the card
-are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
-`docs/compat.md`.
+Each item has a bold title, a few lines on what is open, "Closes when"
+and the evidence: the reference document and heading where what is known
+already stands. Items marked **To verify** are believed done or harmless
+but not shown; the ones only the owner can check are in the first
+section. The numbered runtime questions keep their numbers from
+`docs/ddi/questions-settled.md` ("question 19"), which code cites.
+Hardware behaviour that is seen and not explained stays in the "Not
+understood" section of its `docs/hw/` document; this file has one
+pointer line per document.
 
-## 1. Decisions and actions for the owner
+**The rule:** closing an item means its fact goes into the reference
+document it names (with the method and date) and the item is deleted
+here, in the same commit. A decision that matters later also gets a
+line in `docs/history.md`. Test procedures live in `docs/testing.md`;
+an item here only points at them.
 
-- **Game list** (`tests/games.md`, `docs/compat.md`): the DX6/7 and DX8
-  titles beyond the ones run so far are still to choose. Far Cry 1.3x and
-  early Half-Life 2 builds were candidates for the dropped phase 7 and are
-  no longer needed.
-- **OpenGL games to supply** (phase 8, read on the host 2026-11-15,
-  `docs/compat.md` "OpenGL in the owner's games"): of the plan's titles
-  `$GAMES_SRC` holds Return to Castle Wolfenstein 1.0, Unreal Tournament 436
-  and the Unreal Tournament 2003 demo; Quake 2 (retail CD) and Quake III
-  Arena 1.11 (retail CD, point releases on it) since the evening. The
-  owner may supply Serious Sam and Soldier of Fortune II later; the
-  others are not available. Missing: Jedi Knight II, Star Trek: Elite Force, Medal of Honor: Allied Assault,
-  Soldier of Fortune II, American McGee's Alice, Serious Sam: The First
-  Encounter and The Second Encounter, Unreal, the full Unreal Tournament
-  2003 (opengl-plan.md section 13, "To provide"). Wolfenstein's copy has
-  no demo; gate 8.4 no longer asks for the multiplayer `checkpoint` (the
-  owner, 2026-11-16: the single player is enough).
-- **Screens plugged in while Windows runs, and the second screen in a
-  DOS box** (2026-11-18; needs hands at the screens, the test PC with
-  the build that has `DISP_RESCAN`, i.e. after its next restart).
-  **First results on the test PC (the build of d6fa1bf, 2026-11-19):**
-  pulling and re-plugging the non-primary screen (the capture card on
-  port 1, port 2 primary) is seen by the tab's rescan (`native: rescan:
-  port 1: digital ... -> none` and back after 4 s) and its picture comes
-  back (the owner); pulling the primary's screen changes nothing, by
-  design (the rescan skips the primary's port). Still to run: steps 1-4
-  below with the second screen plugged in after the start:
-  1. Start Windows with one screen on port 1, "Second screen: Same
-     picture" set. Plug the second screen into port 2. Open Display
-     Properties > Settings > Advanced > GeForce: within 4 s the page
-     names the screen on port 2 and it shows the desktop. Expected log
-     lines: `native: rescan: port 2: none screen ... -> digital screen`,
-     `settings: the screens changed`, `MODE_SET -> 0 ... secondary port
-     2`.
-  2. With the page open, pull that screen: within 4 s "Port 2: nothing
-     found", the note "only one screen is connected". Plug it in again.
-  3. The same with the screens swapped (the one left at boot on port 2,
-     the other plugged into port 1): the desktop stays on port 2 and
-     port 1 becomes the second screen; choosing "Port 1" as the primary
-     and Apply moves the desktop.
-  4. An analog screen (the DVI-I to VGA adapter) plugged into the free
-     port: found by its EDID, or as "a screen without EDID" by the load
-     test. Pulled while it shows the desktop it stays listed (the load
-     test cannot run on a DAC in use): turn the second screen off and
-     on.
-  5. Plain DOS against the DOS box (`BENCH\VBEPACE.EXE`, C:\VBEPACE.LOG):
-     `VBEPACE 20 vtpnf` from the DOS start-up entry and from Windows:
-     does the white band flash at the top in phase f in plain DOS too,
-     are the 33 ms flips of phases p and n there too.
-- **The DOS box on the test PC, next run** (2026-11-19,
-  `docs/plans/minivdd-plan.md` 5d). Seen there with a9ba788: the game on
-  both screens, no wrong pictures, the pace much improved; the VBE
-  framebuffer still uncached (MTRR.VXD refused). The build after it
-  falls back to PAT; its log starts with `bar3: the VBE modes' linear
-  framebuffer (f7000000, 16 MB): MTRR.VXD refused write-combining
-  (status c0000001), trying PAT on the mapping at ...` and `bar3: the
-  VBE modes' linear framebuffer: write-combining through PAT entry 4
-  (...), 4096 pages`.
-  1. `NVLOG` right after the start: those two lines (or a `[W] bar3:`
-     line that says why not).
-  2. `VBEPACE 10 vm` in a full-screen DOS box: C:\VBEPACE.LOG's `mem:
-     rows ... ns a byte` (a few ns or less with it; tens without) and
-     `mem: columns` (expected unchanged). `LFBWC0.REG` and a restart
-     give the figures without; `LFBWC1.REG` and a restart put it back.
-  3. Duke Nukem 3D for ten minutes: the pace against the last run; the
-     log's `from one start to the next: ... one frame x, ... two frames
-     y` (1622 and 1147 last time).
-  4. Windows' own use after it (the desktop, a Direct3D game, a DOS box
-     in a window): as before.
-  5. If anything is worse than before: `LFBWC0.REG`, restart;
-     `MINIVDD0.REG` for the DOS box of 2026-11-18.
-- **Upstream bug reports to file** (`issues/`, gitignored): envytools rnndb
-  CR0C/CR0D/CR35 and the G80 head raster position (ready); driverctl's
-  files installed at `/` on Ubuntu (ready); Open Watcom 2
-  `__segname("_TEXT")` dangling fixup in vmdisp9x's 16-bit drivers
-  (ready); vesamini never finishing Windows shutdown on the G92 (draft:
-  reproduce with an upstream Open Watcom 1.9 build first); QuickInstall's
-  El Torito loader dividing by zero under SeaBIOS (ready).
-- **Public release** (`docs/public-release.md`): the items marked "for
-  the owner" there, in particular the `ref/` policy.
-- **Live design doc**: the repository is the source of truth since
-  2026-11-13 (`docs/DESIGN.md`); the live copy is a snapshot. Decide
-  whether to keep refreshing it at milestones or to retire it
-  (reasoning in `docs/DESIGN.md`, "Where this document lives").
+Contents: Owner · GPU core · Display · VxD and DOS boxes · GDI driver ·
+DirectDraw and Direct3D · Shaders · OpenGL · Driver tab · Windows
+runtime · Applications · Tools, tests and environment
 
-## 2. Stabilisation (the current track)
+## Owner
 
-In the agreed order (after this one, the remaining items of this file,
-sections 2-7, before OpenGL; owner, 2026-11-14; item 12, crash
-protection, done 2026-11-14, docs/plans/seh-plan.md):
+### Decisions
 
-1. **DOS boxes** (2026-11-14): the full-screen round trip works in the
-   VM again (12 in a row; `docs/hw/display.md` "Release and DOS boxes")
-   and the windowed box is not stale after it, without a mini-VDD; so it
-   does on the i3 PC without the VM's aids and without the retry
-   (2026-11-15, `docs/hw/display.md` "Release and DOS boxes"). Left:
-   - **the mini-VDD** (2026-11-19, `docs/plans/minivdd-plan.md`,
-     `vxd/minivdd.c`): nv50core.vxd registers twelve of the VDD's
-     functions; the display is released in PRE_HIRES_TO_VGA, before the
-     VBIOS's mode set, and the screen is reported lost there, which
-     closes the gap an OpenGL swap had between the VBIOS's takeover and
-     `SwitchToBgnd`'s report on the native path (`docs/ddi/runtime.md`
-     15a; the VBE path's by the code, not run). Run in the VM only. The
-     VDD's blank fill of the pages 0xB8-0xC7 is the same with it
-     (`docs/ddi/runtime.md` section 13). Left: the test PC (section 1);
-     a GL program drawing across the switch with it (gltest's `swap:`
-     cases were not rerun);
-   - **the VBE path's way back from a full-screen DOS box fails in the
-     VM** (2026-11-16, `NativeDisplay=0`, romguard running, no GL
-     program involved): `RestoreDesktopMode`'s 4F02h 0118h answers 014F
-     and the desktop stays dark ("SET FAILED"); Windows goes on and
-     shuts down through nvagent. The same answer met `gltest
-     swap:mode`'s third mode set of a session (0112h after the boot's
-     0118h worked, 0117h and 0118h after it did not). `docs/hw/display.md`
-     has the earlier case (2026-11-06) and the VBIOS's mode list
-     changing with the displays; why it refuses is not known, and
-     `RestoreDesktopMode` does not try `FallbackMode`;
-   - a DOS box started full screen by a PIF is untried (DOS programs in
-     graphics modes work: `docs/hw/display.md` "Release and DOS boxes");
-   - **the second screen in a DOS box** (2026-11-18, the test PC;
-     `docs/hw/display.md` "Release and DOS boxes"): with port 1 the
-     primary the VBIOS left the second screen's output on head 1, which
-     kept scanning the desktop's surface. Since 2026-11-19 the release
-     for a DOS box comes before the VBIOS's mode set and puts that
-     output on head 0 first (`DosSecond` 1, the default; 0: head 1 off).
-     In the VM the VBIOS then detaches an output nothing is connected
-     to; on the test PC it kept a connected screen's output on head 0
-     when port 2 was the primary. Open: the same with port 1 the primary
-     and two screens (section 1). If the VBIOS detaches it there too the
-     second screen is dark in the DOS box, and showing the DOS box on it
-     would need the output attached again after every mode set of the
-     VBIOS, through the VBIOS's own channel: not tried;
-   - **a frame from a wrong display start in DOS games that flip pages**
-     (Duke Nukem 3D's "status bar in the middle", `docs/compat.md`): the
-     VBIOS's three byte writes against the display's latch. The driver
-     traps the CRTC ports of a DOS VM in a VBE mode and writes the start
-     itself (`DosFlip`). Its first commit (six port writes, a guard at
-     line 480) still let a whole wrong picture through now and then on
-     the test PC; it is two stores into the CRTC's mirror now. Open:
-     that on the test PC, and the line on which the display takes the
-     start in a scaled raster (`DosFlipTest`, section 1); the same run
-     in plain DOS (`VBEPACE 20 vf` from the DOS start-up entry);
-   - **a DOS game's uneven pacing** (`docs/compat.md`): the driver holds
-     nothing up during play. Duke Nukem 3D takes two frames for 40 % of
-     its pictures on the test PC; the VBE modes' linear framebuffer is
-     uncached (BAR3's upper half; MTRR.VXD refuses the range there).
-     The driver sets PAT write-combining on the mapping (`LfbWC`,
-     2026-11-19), which in the VM speeds writes along a row fifty times
-     and writes down a column not at all. On the test PC (VBEPACE `vm`,
-     2026-11-19, the build of d003dc1): rows 1 ns a byte (an 800x600 page
-     in 500 us), columns 96 ns a byte (46 ms a page); the retrace bit
-     399 us long with CR11 (105 us before), 297 retraces in 5 s none
-     missed; a 3DAh read 1.28 us, a trapped 3D4h write and 3D5h read
-     3.17 us. Duke Nukem 3D: 82 % of the frames in one frame, 14 % in
-     two (65 % and 28 % uncached). The columns stay the limit: ordinary memory
-     under the DOS program's framebuffer (the mapping's PTEs pointed at
-     locked pages while the program is in its VBE mode) and a copy to
-     the card at each trapped flip; a program that draws into the page
-     on show would need a timed copy as well. Not built, not designed in
-     detail. Also open: the same in plain DOS; a probe for
-     system-management interrupts;
-   - **the VM only**: after `VGATEST` returns to text mode in its window,
-     its INT 10h AH=0Fh dies on "an invalid instruction" at C000:E570,
-     inside the VBIOS image at bytes that are data (2026-11-15); on the i3
-     the same program finishes. The VM's ROM shadow (QEMU's RAM copy, kept
-     by romguard) is the suspect. A second case, 2026-11-15 evening: a
-     windowed `COMMAND.COM /C NVSET.EXE ...` (nvremote `run --capture`)
-     after 12 full-screen DOS round trips and a 3DMark run ended in
-     Windows' blue screen "A fatal exception 0D has occurred at
-     C000:0000FFFF" (read from B800:0 through QEMU's `xp`); the run just
-     before it worked, a key closed the DOS box and the desktop came back
-     whole. Tools in the VM avoid `COMMAND.COM` where they can
-     (`tools/vm/run3dm.sh` runs NVSET through nvagent directly);
-   - a native mode set that fails twice ended dark: the VBE fallback's
-     4F02 answered 014F after the FULL release and the shutdown then hung
-     (`docs/hw/display.md` "Recovering a wedged engine"). The new give-up
-     (B: an engine re-initialised without a mode, released LEAVE;
-     `DispFallback` 0/1/2 chooses) is in since 2026-11-15. On the i3 none
-     of the three lights the screen: 4F02h answers 014F after each, the
-     restart works after each (`docs/hw/display.md` "Recovering a wedged
-     engine"). Next: M4, a trace of the failing 4F02h, or a fallback that
-     does not depend on the VBIOS (a native set of a safe mode).
+- **Rule 6 and the shadow framebuffer's copy.** The shadow framebuffer
+  (roadmap item 4) copies a DOS program's dirty pages into VRAM from
+  offset 0, where the VBIOS's VBE modes scan out: only bytes the program
+  wrote, at the addresses it wrote, in a mode the VBIOS set for it,
+  nothing above 16 MiB. Whether this reading of rule 6 (never touch the
+  VRAM the VBIOS owns: the first 256 KB and the last 1 MB) holds is the
+  owner's to confirm before step S3; also which other DOS games the plan tests and
+  the default after S6. Closes when: decided and written into the plan.
+  Evidence: `docs/plans/shadowfb-plan.md` 3.3, 15.
+- **`ref/dumps/2026-11-08-nouveau-tmds.txt` is cited but not
+  committed.** It exists (with its `.raw`) only in the reference host's
+  checkout, yet `core/tests/test_disp.c`, `core/disp` and
+  `docs/hw/display.md` cite it; only the owner changes `ref/`. Closes
+  when: committed (and the `.raw` decided), or the citations say it is
+  local. Evidence: `git status`; `docs/hw/card.md` "nouveau reference
+  material".
+- **`ref/README.md` says `dumps/` holds "the VBIOS image"**; it never
+  did. Closes when: the owner corrects the sentence. Evidence:
+  `docs/history.md` decision log 2026-11-01 (no VBIOS in git).
+- **Upstream reports to file** (`issues/`, gitignored). Ready:
+  `envytools-rnndb-vga-cr-start-address-and-g80-head-stat`,
+  `nethid-i3-usb-unconfigured`, `nethid-win98-vm-first-test`,
+  `openwatcom2-ox-mkfp-segment-dropped`,
+  `ubuntu-driverctl-files-installed-at-root`,
+  `vmdisp9x-ow2-segname-text-fixup`,
+  `win98-quickinstall-eltorito-seabios-div0`. Drafts:
+  `qemu-pam-readonly-kvm`, `vmdisp9x-vesamini-shutdown-hang-g92`,
+  `vmhal9x-dx5-texblend-decalalpha-texturemin`. Closes when: each is
+  filed or dropped.
+- **Golden images.** Comparisons against Windows XP with NVIDIA's driver
+  on the same card (`tests/golden/`, judged by
+  `tools/capture/compare.py`) are planned and none exists; the gates are
+  judged by the test programs' own references and by eye. Wine's ddraw
+  and d3d8 suites are the other outside reference (they need Unicode
+  stubs or a separate KernelEx image; their cases are ported into
+  d3dtest and d3d8test instead). Closes when: the owner takes the XP
+  captures or drops the plan and `compare.py`. Evidence:
+  `docs/testing.md` 5; `docs/compat.md` "Wine's test suites";
+  `docs/environment.md` 5.21.
+- **The live design document on claude.ai** is a snapshot of the old
+  `docs/DESIGN.md`. Refresh it from `docs/design.md` at milestones, or
+  retire it with a pointer to the repository. Closes when: decided.
+  Evidence: `docs/history.md` "Overturned and parked".
+- **Publishing 0.9.0.** Name the tag (`v0.9.0` or other) and choose
+  where `nv50-legacy-0.9.0.zip` goes. The public remote still holds the
+  history before the rewrite of 2026-11-18 (`main` and `p0-hw-bringup`
+  up to 8703e0a): a force push of `main`, deleting `p0-hw-bringup`, and
+  GitHub support's purge or a new repository. Closes when: tagged,
+  published, and the remote holds only the rewritten history. Evidence:
+  `docs/history/public-release.md` item 2; `docs/history.md` 2026-11-18.
+- **The game list.** DX6/7 and DX8 titles beyond the ones run so far
+  are not chosen; users' reports after 0.9.0 may choose them. Closes
+  when: the titles are named in `tests/games.md` and on the games disk.
+  Evidence: `tests/games.md`; `docs/compat.md` "Overview".
+- **Games for OpenGL gates 8.6 and 8.8.** Missing: Jedi Knight II, Star
+  Trek: Elite Force, Medal of Honor: Allied Assault, Soldier of Fortune
+  II, American McGee's Alice (8.6); Serious Sam: The First Encounter
+  and The Second Encounter (8.8); also Unreal (gate 8.7 passed on Unreal
+  Tournament alone) and the full Unreal Tournament 2003. The owner may
+  supply Serious Sam and Soldier of Fortune II. What they need beyond
+  today is in `gl/design.md` 13 and roadmap item 2. Closes when: each
+  gate's games are on the games disk, or the gate is dropped. Evidence:
+  `docs/gates.md` 8.6, 8.8; `docs/compat.md` "OpenGL in the games
+  directory".
 
-Also in this track:
+Settled, for reference: the monitor EDID's serial is masked in
+the whole history (`docs/history.md` 2026-11-18). A second card, the
+GeForce 8800 GT, is roadmap item 3 with its plan in
+`docs/plans/8800gt.md`, not an open point here.
 
-- **Fault answers not exercised** (item 12, docs/plans/seh-plan.md
-  section 13 item 10): Clear2, Clear and SetRenderTarget cannot be
-  reached (DirectX 9.0c's runtime sends the clears and targets of every
-  interface, the DX3 viewport's Clear included, as DrawPrimitives2
-  tokens; `d3dtest entries`, 2026-11-17), so their frames and answers are
-  untested by a fault; DriverInit's and DllMain's frames are covered by
-  the gates passing with them, not by an injected fault. GetDriverState
-  and ContextDestroyAll were driven by one on 2026-11-17
-  (docs/ddi/runtime.md section 10).
-- **3DMark2001 SE 0.2 % lower with the fault frame** (item 12,
-  docs/compat.md, 2026-11-14): four pairs of runs, both orders, the frame
-  lower in each (-0.14 to -0.27 %); its measured cost (4.2 ns an entry,
-  about a million entries a run) is a hundredth of that. Inside the 0.5 %
-  criterion; what makes it is not known (stack depth, alignment, the
-  extra call level of `hal_call`?). Settles with the HAL's profile on a
-  pair of runs, or a variant of `hal_call` inlined into the wrappers.
-- **TerminateProcess inside DirectDraw wedges DDRAW.DLL's other
-  clients** (runtime.md section 10, 2026-11-14): after two to four kills
-  of a DX7 process inside CreateSurfaceEx, the next DX7 or DirectDraw
-  process stops inside DirectDraw for good (the HAL sees no entry of it),
-  while a D3D8 process goes on. The HAL's part is right (each death taken
-  over at once); whether the runtime leaves its cross-process lock owned,
-  and whether End Task of a hung game does the same, is open.
-- **The census of games** (LockCensus, item 11 step 8): which entries a
-  DX7 and a DX8 game of `tests/games.md` send without the Win16 lock
-  (3DMark2001 SE's are in `docs/ddi/runtime.md` section 5), and
-  GetFlipStatus and GetDriverState, which no run of 2026-11-14 called
-  (Clear, Clear2 and SetRenderTarget are never called, 2026-11-17). The
-  games need hands on the keyboard.
+### Hands-on tests
 
-- **The VBIOS handover logged as an error**: every switch of a DOS box to
-  full screen logs "[E] disp: 1 interrupt with bits we do not handle:
-  INTR_1 00000100 ... bit 8 is the VBIOS handover", which is the expected
-  takeover; it belongs in an [I] line while the display is released.
-- **Records of a process nobody cleans up after**: the HAL's SURFRECs,
-  `vid_used`, contexts, state blocks and vertex declarations of a process
-  that dies without ContextDestroy/ContextDestroyAll stay until the table
-  or arena is full (the VxD reclaims the buffer objects since 2026-11-10;
-  the HAL's own records are not reclaimed). Exact reclaim would need the
-  clients' emitted fences in the core; the VxD's idle test holds twice
-  2 ms apart because a channel switched out with methods in its saved
-  cache looks idle.
-- **Interrupts held off for long stretches**: `nv50_core_init`, run lists
-  and channel drains hold interrupts off for up to 10-20 s on a failing
-  channel; the fan timer cannot tick meanwhile (a starved tick leaves the
-  duty where it was).
-- **An owner that dies with an interrupt pending costs the next boot
-  four minutes** (the rest of the "silent hang" item, closed 2026-11-15:
-  `docs/hw/display.md` "What survives the VM's POST"). The core unarms
-  at every open and fini and the VxD quiesces the card at a shut down and
-  a restart, so a session that ends normally leaves nothing armed. After
-  a killed QEMU or tool with a source pending, Windows still crawls
-  through the storm from VPICD's start until the VxD's open unarms (263 s
-  in the VM, then a normal desktop); ending it earlier needs the unarm
-  in a static VxD's Sys_Critical_Init, before interrupts are on. Not
-  tried: "Restart in MS-DOS mode" (which messages arrive), and the i3 (a
-  PC's reset clears the card; the quiesce runs there all the same).
-  12.3 ran on 2026-11-18 (M1 yes, M2 no: after the PDISPLAY reset only
-  the VBIOS's scripts bring the picture back, docs/hw/display.md); rung 3
-  stays off. Open: whether the display scripts alone (without the memory
-  and clock init) restore it. Still to run: VM 11.6; the
-  early take does not kill a set under Linux, so rung 1 after it is
-  measured in the VM only.
+Procedures for the display tests are in `docs/testing.md` 3.5
+"Hands-on display tests on a PC".
 
-- **GDI and DirectDraw channels** are ordered only by waits on each
-  other's fences; a shared lock between nv50.drv and the HAL was left for
-  when measurements ask for it.
-- **CPU copies onto GDI's screen** (system-to-video SRCCOPY with a clip
-  list) do not exclude the software cursor; untested with the cursor over
-  the destination.
-- **Bare-metal testing** started 2026-11-15: on the i3 540 PC (card A, its
-  own Win98 SSD; kit `make baremetal`, `install/BAREMETAL.md`, driven
-  through nvagent, docs/environment.md) the driver installs through the
-  INF, comes up natively (VBIOS read from the card's PROM, the VBIOS
-  handover, IRQ 10 shared through VPICD) and runs 3DMark2001 SE (20414,
-  docs/compat.md) with a clean log. The VM gates pass there too
-  (2026-11-15, through nvagent, results from the log ring with NVLOG):
-  ddtest 273, d3dtest 296 (with the 4 MiB ring; the first run lost 27
-  to the 1 MiB one), d3dtest legacy 109, d3d8test 341, d3d8test fsaa 144,
-  gammatest 176 lines, 0 failures, no FAULT and no [E] line in any; a
-  new driver file goes in through WININIT.INI's `[rename]` and a restart
-  through nvremote (no hidden console program may run then:
-  docs/environment.md); five full-screen DOS box round trips with readable
-  text, the desktop back each time, every MODE_SET 0 at the first try
-  (no re-take retry), without the VM's aids (romguard, the iGPU's VGA
-  memory). Not yet run there: games. Untried there: port 0xE9 reading back 0xE9 under
-  QEMU's `-debugcon` (QEMU's `readback` default, from its source), whether
-  the VxD loads and logs while Windows runs vga.drv, the real-mode REGEDIT
-  import of `vgamode.reg`.
-- **Fresh install of the kit** passed in a VM copy on 2026-11-18
-  (docs/testing.md 3.4: install, the four test programs, a mode change,
-  the tab, the way back to VGA). Not covered by that run: starting from
-  Windows' "Standard PCI Graphics Adapter (VGA)" instead of VBEMP, a
-  second install over a removed one (Windows then offers the copy in
-  `INF\OTHER`), a colour depth change, and the first start on 640x480
-  (the copy kept VBEMP's 1024x768). `BENCH\DISPPROBE.EXE` in the kit is
-  not an 8.3 name, which `baremetal.sh` promises (a FAT copy gets
-  `DISPPR~1.EXE` as its short name).
+- **Rescan with real screens on the test PC.** Pulling and re-plugging
+  the non-primary screen works (2026-11-19). Still to run, with the
+  second screen plugged in after the start: steps 1-4 of testing.md 3.5
+  "Screens plugged in while Windows runs" (port 2 found within 4 s;
+  pulled; ports swapped and the primary moved; an analog screen found by
+  EDID or the load test). Closes when: the four results are in
+  `docs/hw/display.md` "Outputs and connectors". Evidence:
+  `core/disp/design.md` 14.
+- **Plain DOS against the DOS box.** The DOS-box figures (pacing, the
+  white band of phase f, the 33 ms flips of phases p and n, frames from
+  a wrong start) exist under Windows only; `VBEPACE 20 vtpnf` and `vf`
+  from the DOS start-up entry tell which are the DOS box's and which
+  the machine's (Duke Nukem 3D's 14 % of two-frame pictures). A probe
+  for system-management interrupts belongs to the same run. Closes
+  when: the figures are in `docs/hw/display.md` "Release and DOS boxes"
+  and `docs/compat.md` "Duke Nukem 3D in a full-screen DOS box".
+  Evidence: testing.md 3.5 "Plain DOS against the DOS box".
+- **Windows after a write-combined DOS box.** Steps 1-3 of testing.md
+  3.5 "The DOS box with the mini-VDD and write-combining" ran on the
+  test PC (2026-11-19); step 4 (the desktop, a Direct3D game and a
+  windowed DOS box behave as before) is not reported. Closes when:
+  confirmed, or a regression is filed under "VxD and DOS boxes".
+- **Tearing of the OpenGL swap** has not been looked at: with the wait
+  the copy goes into the blank, without it the copy lands anywhere; no
+  test sees either. `gldemo` draws a bar crossing the picture once a
+  second for eyes or the webcam. Closes when: looked at once with vsync
+  on and off, noted in `gl/design.md` 6.
+- **3DMark2001 SE on the test PC with EIST and C1E as before.** With
+  the BIOS at its defaults the score was 19981 against 20395; the
+  driver's share (about 0.4 %) is fixed in 187d2be. A run with EIST and
+  C1E set as on 2026-11-15 settles the PC's share. Closes when: the
+  score is in `docs/compat.md` "3DMark2001 SE". Evidence:
+  `install/BAREMETAL.md` section 2 "CPU power saving".
+- **HPET on the test PC.** PCI cards hung Windows 98 until HPET was
+  enabled and the phantom COM ports were removed in the same session
+  (2026-11-15); which change mattered is not established. Closes when:
+  HPET off with the COM ports gone is tried, or dropped as not worth a
+  test. Evidence: `install/BAREMETAL.md` section 2;
+  `docs/reference-setup.md` 4.
+- **The kit guide's unchecked points (question 34).** On the test PC:
+  whether nv50core.vxd loads and logs while Windows runs vga.drv after
+  `VGAMODE.REG`; whether `VGAMODE.BAT`'s real-mode REGEDIT import works
+  from "Command prompt only"; that port 0xE9 reads 0xFF where nothing
+  decodes it; the INF copy's name in `C:\WINDOWS\INF\OTHER\` with the
+  0.9.0 Provider; the onboard graphics' state with PEG first. Closes
+  when: each is checked and `install/BAREMETAL.md` sections 2 and 8 say
+  it without "(not sure)". Evidence: `docs/ddi/questions-settled.md` 34.
+- **The null-modem log.** `LOGCOM1.REG` (`LogTo` 7) sends the log to
+  COM1 at 115200 8N1; the test PC needs a COM header bracket, the host a
+  USB-to-serial adapter and a null-modem cable. Untried. Closes when: a
+  boot's log arrives on the host. Evidence: `install/BAREMETAL.md`
+  section 7; `docs/environment.md` 6.
+- **The VM after a power-off of the reference host.** With "Init
+  Display First: IGP" and the iGPU's VGA memory decode switched off at
+  every VM start the picture is clean after warm boots; after a cold
+  boot card A once gave a garbled dither (2026-11-06), before the decode
+  was known. Closes when: a VM start after a full power-off shows a
+  clean POST, start-up menu and desktop. Evidence:
+  `docs/environment.md` 2, 5.7; `docs/hw/card.md` "Not understood".
 
-## 3. Direct3D and the HAL (`hal32/`)
+## GPU core
 
-### Found on the i3 (gate 8.5's runs, 2026-11-18)
+- **System-memory buffers must be physically contiguous.**
+  `os_pinned_alloc` asks `_PageAllocate` for PAGECONTIG because the core
+  maps only contiguous system memory, so a large system-memory buffer
+  can fail on a fragmented heap; no failure is on record. Closes when:
+  the core maps page lists, or the largest allocation clients make is
+  shown to succeed always. Evidence: `vxd/design.md` 13.
+- **Fence waits spin.** FENCE_WAIT polls the fence page (a short spin,
+  then 100 us steps up to the timeout) in ring 0 instead of sleeping on
+  the card's interrupt. Closes when: a wait blocks on a semaphore the
+  ISR signals, or the spin is measured to cost nothing that matters.
+  Evidence: `core/fence.c`; `vxd/design.md` 3.
+- **Interrupts held off for long stretches.** `nv50_core_init`, run-list
+  updates and channel drains hold the core lock (interrupts off in the
+  VxD) for up to 10-20 s on a failing channel; the fan tick cannot run
+  meanwhile (it then leaves the duty where it was and logs its worst
+  lateness a minute). Closes when: those waits run with interrupts on or
+  are bounded to milliseconds. Evidence: `docs/hw/bringup.md` "Known
+  gaps"; `vxd/design.md` 13.
+- **Channel teardown drains only PFIFO.** `chan_drain` waits for the IB,
+  the pushbuffer and CACHE1's DMA pointers; methods still in CACHE1 and
+  work PGRAPH is executing are left to the context-save kick. A client
+  fence before destroy is the reliable wait; the VxD's reclaim tests for
+  idle twice, 2 ms apart. Closes when: the drain covers PGRAPH's work of
+  the channel, or it is shown harmless. Evidence: `docs/hw/bringup.md`
+  "Known gaps".
+- **Card B's fan tachometer** (GPIO 7, FAN_TACH) is not read, so no RPM
+  is reported; card A has no tachometer GPIO. Closes when: THERM_GET
+  reports the RPM on boards with the GPIO (and `nv50tool therm` and the
+  tab show it), or it is decided not to. Evidence: `docs/hw/card.md`
+  "Board variants".
+- Not understood (pointers): the 0x32ec run-list "pending" bit and
+  PFIFO's TLB on a channel switch (`docs/hw/bringup.md`); IB entry bit
+  63 (`docs/hw/registers.md`); CB_DATA's order against the draw before
+  it, the ROP's float-to-8-bit rounding, what the ROP stores for X24,
+  the compression enables and kinds 0x78 at MS1/MS2, and the untried
+  CSAA, alpha-to-coverage, ZCULL and RT_PITCH_WITH_MSAA
+  (`docs/hw/3d.md`), each with the probe that would settle it.
 
-- **The UT2003 demo's last Direct3D frame on the desktop after its exit:
-  fixed; `d3d8test exit` passes on the i3 too** (the build of e40aebd,
-  installed there 2026-11-18 12:2x: 0 of 24 points red, 0 failures; the
-  demo's own exit there not yet repeated). Reproduced in the VM (card B,
-  the same 3 of 3 exits; GDI's screen read out of VRAM with fbdump and
-  through GDI alike): the demo destroys its window before it releases
-  the device, Windows repaints the desktop into the back buffer, which is
-  GDI's screen memory after the demo's odd number of flips (2311), and
-  the runtime's release then flips back to it (flags 0x01000000) and
-  destroys the chain. The demo's last two DrawPrimitives2 calls (two
-  thirds of a frame, never presented) waited in the render target's
-  shadow, and that last Flip copied the shadow over the repainted
-  desktop. Since 2026-11-18 nv50.drv counts its screen draws while a
-  chain exists and the HAL drops a shadow's draws that GDI has drawn
-  over since (hal32/README.md, render targets); `d3d8test exit` checks
-  it (24 of 24 points red before, 0 after). Not counted: GDI drawing
-  that goes to the DIB engine without nv50.drv's BitBlt and ExtTextOut
-  (Output, StretchBlt, StretchDIBits, a stretched wallpaper); a repaint
-  of the desktop still counts through its icons, labels and the taskbar.
+## Display
 
-### To confirm in the VM (written and unit-tested, not yet run there)
+- **The VBE path's way back from a full-screen DOS box can fail.** In
+  the reference VM with `NativeDisplay=0` (2026-11-16)
+  `RestoreDesktopMode`'s 4F02h 0118h answers 014F and the desktop stays
+  dark; the same answer met `gltest swap:mode`'s third mode set. The
+  VBIOS's mode list changes with the displays; why it refuses is not
+  known, and `RestoreDesktopMode` does not try `FallbackMode`. Closes
+  when: the cause is known, or the return falls back to a mode the
+  VBIOS takes. Evidence: `docs/hw/display.md` "Mode sets".
+- **A native mode set that fails twice ends dark.** After the ladder's
+  give-up the VBIOS's 4F02h answers 014F whatever the release leaves (an
+  engine re-initialised without a mode and left running, left as it
+  was, or released FULL: all three `DispFallback` values on the test
+  PC, 2026-11-15); Windows runs on and a restart works. Next: a trace of
+  0x610200, 0x6194e8, 0x610024 and 0x610030 during the failing 4F02h, or
+  a fallback that does not depend on the VBIOS (a native set of a safe
+  mode). Closes when: one of them gives a desktop. Evidence:
+  `core/disp/design.md` 16; `docs/hw/display.md` "Recovering a wedged
+  engine".
+- **After the PDISPLAY reset only the VBIOS's POST brings the picture
+  back** (card B, 2026-11-18: the reset frees a channel busy for good,
+  the next set errors at UPDATE, the whole POST recovers it). Not
+  tried: the display scripts alone (no memory and clock init, so usable
+  under a running Windows), and nouveau's unstick bits
+  0x800000/0x600000 as a lighter way out. Until then the reset (rung 3)
+  stays off the ladder. A card session on Linux, kept for a session
+  with the owner at the screen. Closes when: measured and recorded.
+  Evidence: `docs/hw/display.md` "Recovering a wedged engine";
+  `docs/testing.md` 2.3 `disp-reset`.
+- **After a give-up the native path stays off until Windows restarts.**
+  The core marks the path FAILED and nv50.drv keeps the VBE path,
+  although after give-up B the engine would take a set again. Closes
+  when: a later native set is tried (at a DOS-box return or a settings
+  change), or this is decided final. Evidence: `core/disp/design.md` 16.
+- **Give-up C's log line names the wrong state.** When give-up B's init
+  fails the ladder ends in give-up C, whose label says "busy for good"
+  although the engine reads idle (`nv50tool native-set --fail-init 3`,
+  card B, 2026-11-15; `core/disp/native.c` `GIVE_UP_C`). Closes when:
+  the label names the path taken and a unit test checks the line.
+- **To verify: the ladder's rung 2 and give-up C in the reference VM**
+  (`DispTest` 0x0401 as a session's last test: a dropped stage-1
+  request). Under Linux the stage-2/3 drops are measured, and the early
+  take does not kill a set there, so rung 1 after it is measured in the
+  VM only. Closes when: one run is recorded in `docs/hw/display.md`
+  "Recovering a wedged engine".
+- **To verify: an analog screen on port 1.** Our EDID read and load test
+  with an analog screen are measured on port 2 only; under nouveau port
+  1's analog DDC answered without an EDID. Closes when: `disp-probe`
+  with the analog monitor on port 1 is recorded in `docs/hw/display.md`
+  "Outputs and connectors".
+- **To verify: the refresh nobody chose.** An analog secondary and
+  Display Properties' "Optimal" get the preferred timing's rate, or the
+  highest at or below it (`optimal_hz`, unit-tested); no run on a real
+  screen is recorded (expected: an analog LCD as the secondary at
+  60 Hz). Closes when: one run per screen kind is in
+  `docs/hw/display.md` "The display policy, as verified on the card".
+- **To verify: flip pacing with the second screen on.** A two-head
+  UPDATE completes after the later of the two heads' blanks, so flips
+  may follow the slower screen. Closes when: `ddtest vsync` and `rate`
+  with the second screen at another refresh are recorded in
+  `docs/hw/display.md` "Flip pacing measured".
+- Not understood (pointer): `docs/hw/display.md` "Not understood" (bit
+  25 of 0x610200, what 4F02h checks, the 640x480 of a DOS box after the
+  driver, USEVM, the TMDS diff's bits, head 0's latch during a two-head
+  UPDATE and the UPDATE queue's depth, the HIRES LUT's indexing, VGA DAC
+  writes in direct-colour VBE modes, the dead BAR page tables after a
+  POST, the capture device's YCbCr).
 
-- **The texture-register group rule**: measured 2026-11-08 (APS, 110 1:1
-  frames: 0 blocks with the aligned placement, 18 in 15 frames with the
-  old one, PsDebug 0x10; docs/hw/3d.md); left: 0x30 (old placement, a wait
-  after every fetch: none expected), which needs the frame detector of
-  then again (kept outside the repository), and for `make hw-test`:
-  a full-screen draw of two fetches in flight that share a group, the
-  second from a large texture at scattered coordinates, counting pixels
-  whose result holds the second fetch's coordinates.
+## VxD and DOS boxes
 
-### Not implemented or not measured
+- **OpenGL across a DOS-box switch with the mini-VDD.** The mini-VDD
+  reports the screen lost in PRE_HIRES_TO_VGA, before the VBIOS's mode
+  set; `gltest swap:` has not run since (2026-11-19), and on the VBE
+  path (`NativeDisplay=0`) the report is right by the code only. Closes
+  when: `gltest swap:` passes in the reference VM on both paths
+  (`tools/vm/gl-dosbox.sh`). Evidence: `vxd/design.md` 11;
+  `docs/ddi/runtime.md` 15a.
+- **To verify: a DOS box started full screen by a PIF.** Graphics-mode
+  DOS programs and Alt+Enter work; a PIF set to full screen is untried.
+  Closes when: one run in the reference VM or on the test PC is in
+  `docs/hw/display.md` "Release and DOS boxes".
+- **Where a scaled raster takes the display start.** The mini-VDD's
+  commit avoids the two lines before the picture's height, measured for
+  unscaled rasters only (the test PC shows its DOS box's 800x600 scaled
+  into 640x480); since the commit goes through the CRTC mirror no wrong
+  frame is seen. Closes when: `DosFlipTest` finds the line on the test
+  PC's screen (testing.md 3.5) and `docs/hw/display.md` "Display start
+  (VGA CRTC)" records it.
+- **A killed owner with an interrupt pending costs the next boot
+  minutes.** A session that ends normally leaves nothing armed; after a
+  killed QEMU or Linux tool with a source pending, Windows crawls
+  through the interrupt storm from VPICD's start until the VxD's open
+  unarms it (263 s in the reference VM). Ending it earlier needs the
+  unarm in a static VxD's Sys_Critical_Init; untried: "Restart in
+  MS-DOS mode" and the test PC (a PC's reset clears the card). Closes
+  when: the unarm moves earlier, or the case is judged VM-only.
+  Evidence: `docs/hw/display.md` "What survives the VM's POST".
+- Columns written into the VBE framebuffer stay at 96 ns a byte even
+  with write-combining: that is roadmap item 4, the shadow framebuffer
+  (`docs/plans/shadowfb-plan.md`), not an item here.
 
-- **COLORKEYBLENDENABLE** (DX7: key texels blended as transparent
-  black): logged, no COLORKEYBLEND cap; keys on bump or DXT textures are
-  ignored (logged). Plain colour keying works (`d3dtest ckey`, 35 lines,
-  0 failures, 2026-11-10; D3DPTEXTURECAPS_TRANSPARENCY offered).
+## GDI driver
 
-- **Lines**: drawn with the hardware's (GL) rules; D3D's last pixel
-  (LASTPIXEL) and row choice differ in 11 pixels of d3dtest's line scene
-  (known gap).
-- **Vertex blending**: `wMaxVertexBlendMatrices` is 0.
-- **Not advertised**: range fog, edge antialiasing; D3DRENDERSTATE_ANTIALIAS
-  is ignored (EnvCube asks for SORTINDEPENDENT on its cube faces).
-- **DX9 applications on the DX8-level device** (phase 6 plan P6): unknown
-  token path; does a DX8-level driver get their 1.x shaders, is
-  GETD3DCAPS9 needed, does the runtime strip `dcl` tokens from converted
-  vs_1_1 code. Settle with a d3d9 test program and the HAL's token log.
-  The DX9 SDK samples have not been run.
-- **VRAM copies of the DX8 vertex and index buffers** (needs the D3DBuffer
-  callbacks, `docs/ddi/open-questions.md`); the REF_CNT wait-for-idle at
-  every kick (needs a measurement of the 3D QUERY_GET fence against 2D
-  copies on the card).
-- **Performance pass not done**: render-target shadows are copied to the
-  linear surface on every Flip, Lock and Blt; DXT rows under 64 bytes and
-  system-to-video blits go through the CPU.
-- **The Z-buffer lock's remaining cost** (Motorhead at 1600x1200: lock
-  4.07 ms, 142 fps, 280 with the lock refused): the wait for the frame's
-  draws (about 2 ms), the pass (0.64 ms) and the copy (1.34 ms, M2MF's
-  2.9 GB/s into system memory), serialised in PGRAPH. Below that only a
-  VRAM twin read through BAR1 would go (suits Motorhead's 10-90 us locks,
-  costs seconds to an application reading the whole buffer). The
-  write-back's comparison (0.7 ms of CPU a frame) could move to the card
-  (a pass comparing the twin with the R16 target); not tried.
-- **Z compression at 1x and 2x** (kinds 0x40/0x41/0x60/0x61): measured
-  1.4-2.1x faster at 1x with tags, not run for correctness; the HAL's 1x
-  Z buffer is the application's CPU-mapped surface (Lock), so it would
-  need a GPU-only Z with copies on Lock (a 16-bit Z already has a linear
-  R16 twin). Z32_S8_X24 DOUBLE traps (ZETA_STORAGE_TYPE_MISMATCH).
-- **FSAA follow-ups** (`docs/plans/fsaa-plan.md` §7): the 8x resolve keeps
-  one 2w x h intermediate per shadow (two per double-buffered chain, 12 MB
-  at 1024x768x32), not one shared; whether forcing should also cover an
-  application's offscreen `DDSCAPS_3DDEVICE` target of the display's size
-  (windowed games); a Z companion's contents across 1x/MS binds (undefined
-  depth for a game that interleaves render-to-texture and the back buffer
-  with one Z and no clear; accepted, logged once per surface); CSAA
-  (`_VC_` modes, Z24_C8 / Z32_S8_C8: out of scope); alpha-to-coverage
-  (`MULTISAMPLE_CTRL` bit 0) as a later tab checkbox; a setting change
-  while a game runs takes effect at the next chain.
-- **Vertex attribute formats** UBYTE4 (USCALED) and D3DCOLOR as shader
-  inputs: parsed, never fetched on the card for vertex shaders (settle with
-  a d3d8test skinning-index scene).
-- **Runtime behaviour once VertexShaderVersion != 0**: whether the runtime
-  still refuses SKIP / non-FVF declaration types for fixed-function use.
-- **3DMark2000**: the Image Quality tests (0 of 2 in the default run), a
-  run at 32 bpp or another resolution; the CPU test "cannot run" (exact
-  message not read; the guest CPU has SSE and 98 SE enables it, so the
-  cause is open). 3DMark2000's per-test numbers were read off photos.
-- **3DMark2001 on a monitor**: watched by the owner through the capture
-  card only; a run on a monitor once clone mode is in daily use.
-- **MFCTex**: the preset texture-stage effects (combo box) were not driven.
-- **Golden images**: comparisons against Windows XP with NVIDIA's driver
-  were planned (`tests/sdk/README.md`); phases 3 to 6 were judged by
-  photos, captures and the test programs against the RGB device or
-  software T&L. The DX7 reference rasterizer is not installed (the SDK
-  ships only its symbols). Wine's d3d8 visual tests cannot run on Win98 as
-  they are; individual cases are ported into d3d8test.
-- **Legacy Direct3D**: whether the runtime translates every
-  TEXTUREMAPBLEND value and the filter and address states itself (both
-  paths work; the HAL's `legacy:` log lines tell); the dither runs in the
-  pixel program before blending (hardware dithers the blend's result), so
-  a blended draw dithers its source only.
-- **D3DRS_WRAP0-7** (cylindrical wrapping) and its DX5 form WRAPU/V are
-  not emulated: the G92 has no such interpolation (D3D10 dropped it), Wine
-  does not do it either; left until a game needs it (owner, 2026-11-13).
-- **BumpEarth** (SDK sample, not our bug): fails on any device rebuild;
-  with L6V5U5 offered, whether the rebuild picks it and runs is to be seen.
+- **CPU drawing right after GPU drawing is slower for a while** (95-103
+  ms against 77 ms in gdibench); the MMU/TLB hypothesis is untested.
+  Closes when: the cause is measured, or it no longer reproduces on the
+  test PC. Evidence: `docs/hw/2d.md` "Not understood".
+- **18-20 us of CPU per back-to-back small GPU operation** (10 us with
+  the GPU idle): not the fence, not the surface setup; the kick, the
+  BAR1 writes or the GPU. Closes when: profiled and attributed.
+  Evidence: `docs/hw/2d.md` "Not understood"; `docs/hw/bringup.md` "Not
+  understood".
+- **GDI and DirectDraw channels are ordered only by fence waits** (a HAL
+  blit touching the primary waits for GDI's fence and its own); an
+  asynchronous primary would need a lock shared by nv50.drv and the
+  HAL. Closes when: a measurement asks for the lock, or it is declared
+  enough. Evidence: `drv16/design.md` 3; `hal32/design.md` 6.
+- Not understood (pointer): PGRAPH DATA_ERROR 0x38 after a depth change
+  is avoided, not explained (`docs/hw/2d.md`).
 
-## 4. Shader compiler (`shader/`)
+## DirectDraw and Direct3D
 
-- **One colour output only** in the NV50 backend (MRT was phase 7).
-- **Table fog behind a programmable vertex shader** and fixed-function fog
-  after ps < 3.0 pixel shaders: generated (FF.md §8); the fragment
-  position input was confirmed on the card by `make hw-test` on 2026-11-08
-  for the fixtures, but the card runner checks it only at w = 1
-  (`shader/tests/gpu/gpu_stage.c`).
+- **Direct3D features not offered until a game needs them:**
+  COLORKEYBLENDENABLE (keyed texels are discarded as without it, logged;
+  keys on bump and DXT textures are ignored), vertex blending
+  (`wMaxVertexBlendMatrices` 0, blend weights and tweening refused),
+  range fog, edge antialiasing (D3DRENDERSTATE_ANTIALIAS is ignored),
+  and D3DRS_WRAP0-7 / WRAPU/V (the G92 has no cylindrical interpolation;
+  it would take per-triangle coordinate fixes). Closes per feature: a
+  game of the list needs it and a d3dtest or d3d8test scene backs the
+  cap (rule 1). Evidence: `hal32/design.md` 24, 25;
+  `shader/frontend/design.md` 8.
+- **Lines follow the hardware's (GL) rules**: D3D's last pixel and row
+  choice differ in 11 pixels of d3dtest's line scene (a known gap the
+  test reports). Closes when: the HAL emulates D3D's line rules (for
+  instance by quads), or a game is seen to need it.
+- **The dither runs before blending** (in the pixel program; hardware
+  dithers the blend's result), so a blended draw dithers its source
+  only. Closes when: a game shows banding from it, or it is dropped as a
+  design limit. Evidence: `hal32/design.md` 24 "Dither".
+- **Every kick ends with REF_CNT, which drains the GPU** (a bubble per
+  DrawPrimitives2 call; 258 kicks a frame in one 3DMark2001 test). A 3D
+  QUERY_GET release fence would not drain, but whether it lands only
+  after the 2D-engine copies before it is not measured. Closes when:
+  measured on the card (a large 2D copy, then QUERY_GET, the
+  destination's last line read when the query lands) and, if it holds,
+  switched. Evidence: `hal32/design.md` 27; `docs/hw/bringup.md` "Not
+  understood".
+- **No performance pass.** Render-target shadows are copied to the
+  linear surface on every Flip, Lock and Blt; DXT rows under 64 bytes
+  and system-to-video blits go through the CPU; textures have no fence
+  of their own; the 256 KB pushbuffer makes the CPU wait up to 17 times
+  a frame in 3DMark2001's Lobby. Closes when: a profile of the game list
+  shows which matter and they change, or they are judged not worth it.
+  Evidence: `hal32/design.md` 26, 27.
+- **The 16-bit Z lock's remaining cost** (Motorhead at 1600x1200: the
+  lock 4.07 ms, 142 fps, 280 with the lock refused): the wait for the
+  frame's draws (about 2 ms), the conversion pass (0.64 ms) and the copy
+  (1.34 ms at 2.9 GB/s), serialised in PGRAPH. A VRAM twin read through
+  BAR1 would suit short locks; the write-back's comparison (0.7 ms of
+  CPU) could move to the card. Not tried. Closes when: tried and
+  measured, or dropped. Evidence: `hal32/design.md` 14;
+  `docs/compat.md` "Motorhead".
+- **Only 16-bit Z buffers can be locked**: 24/32-bit, stencil and
+  multisampled ones answer DDERR_CANTLOCKSURFACE (logged). Closes when:
+  a game that locks one is seen and the twin is extended. Evidence:
+  `hal32/design.md` 14.
+- **Z compression at 1x and 2x** (kinds 0x40/0x41/0x60/0x61): 1.4-2.1x
+  faster at 1x with tags on the card, not run for correctness; the
+  HAL's 1x Z buffer is the application's CPU-mapped surface, so it would
+  need a GPU-only Z with copies on Lock. Z32_S8_X24 DOUBLE traps.
+  Closes when: `shader-gpu comp zeta` passes at 1x/2x and the HAL
+  allocates such a Z, or the item is dropped. Evidence:
+  `docs/hw/3d.md` "Depth".
+- **FSAA follow-ups**: one shared 8x intermediate instead of one per
+  shadow (12 MB at 1024x768x32 per chain); forcing also on an
+  application's offscreen DDSCAPS_3DDEVICE target of the display's size
+  (windowed games); a Z companion's contents across 1x/MS binds
+  (undefined depth if a game interleaves render-to-texture and the back
+  buffer with one Z and no clear; logged once a surface);
+  alpha-to-coverage (`MULTISAMPLE_CTRL` bit 0) as a tab option; a
+  setting change applies at the next chain. CSAA is out of scope.
+  Closes per item when done or dropped. Evidence: `hal32/design.md` 15.
+- **Fault answers no fault has exercised.** Clear, Clear2 and
+  SetRenderTarget are never called by the runtime (every interface
+  sends clears and targets as tokens), so their frames are untested;
+  DriverInit's and DllMain's frames are covered by the gates passing
+  with them, not by an injected fault. Closes when: a runtime path that
+  calls them is found and `haltest fault arm` drives it, else stays a
+  known limit. Evidence: `hal32/design.md` 4; `docs/ddi/runtime.md` 10.
+- **3DMark2001 SE scores 0.2 % lower with the fault frame** (four pairs
+  of runs, both orders, -0.14 to -0.27 %), a hundred times its measured
+  cost (4.2 ns an entry, about a million entries a run). Inside the
+  0.5 % criterion; the cause is not known (stack depth, alignment,
+  `hal_call`'s extra call level?). Closes when: the HAL's profile on a
+  pair of runs, or a variant of `hal_call` inlined into the wrappers,
+  explains it. Evidence: `hal32/design.md` 4; `docs/compat.md`
+  "3DMark2001 SE".
+- **To verify: a stack overflow inside the HAL** is not tested: whether
+  Windows 98 dispatches it to the fault frame at all. Closes when: a
+  `sehtest` case shows it. Evidence: `hal32/design.md` 4.
+- **The HAL's own records of a process nobody cleans up after**: its
+  SURFRECs, `vid_used`, contexts, state blocks, vertex declarations and
+  shader tokens stay until the table or arena is full (the VxD reclaims
+  the buffer objects). Exact reclaim would need the clients' emitted
+  fences in the core. Closes when: the HAL reclaims by process (for
+  instance at the next entry after `hal_process_alive` fails), or it is
+  decided against. Evidence: `hal32/design.md` 1.
+- **GDI drawing the shadow's check does not see**: drawing that goes to
+  the DIB engine without nv50.drv's BitBlt and ExtTextOut (Output,
+  StretchBlt, StretchDIBits, a stretched wallpaper) is not counted, so
+  a render target's shadow may still be flipped over it; a desktop
+  repaint counts through its icons, labels and taskbar. Closes when: a
+  case is seen and nv50.drv counts those paths too. Evidence:
+  `hal32/design.md` 13.
+- **One display start pending at a time**: a third buffer does not
+  queue a second flip. Queuing two starts needs the EVO UPDATE queue's
+  depth measured first; a GPU-side flip (an EVO base channel per head
+  acquiring a semaphore the render channel releases) or the VxD writing
+  the queued start from the vblank interrupt are the further options,
+  not needed while the lead bound holds. Related: under vsync off a start
+  that no later HAL call writes (an application's last flip before a
+  static loading frame) stays pending (`ddtest vsync` reports it as an
+  info line); the VBE path could write it at once. Closes when: a game
+  shows a frame of latency, a missed start or a stuck frame that
+  matters, or dropped. Evidence: `hal32/design.md` 7.
+- **A game's gamma ramp is lost at a D3D8 Reset or a DirectDraw mode
+  change** (every mode set loads the identity) until the game sets it
+  again; the VBE path has no gamma by design. Closes when: the ramp
+  survives a mode set of the same process, or games are shown to set it
+  again. Evidence: `hal32/design.md` 9; `drv16/design.md` 10.
+- **To verify: CPU copies onto GDI's screen and the software cursor.**
+  The HAL's system-to-video SRCCOPY with a clip list does not exclude
+  the software cursor (the VBE path only; the native path has the
+  hardware cursor). Closes when: tried with the cursor over the
+  destination on the VBE path, and fixed if it smears. Evidence:
+  `docs/hw/2d.md` "DirectDraw on the 2D engine (nv50hal.dll)".
+- **DirectDraw blits left to the emulation**: ROPs other than SRCCOPY,
+  destination colour keys (NV50_2D's source keying matches DirectDraw,
+  measured), key ranges, mirroring, keyed blits from surfaces with
+  alpha. Correct, but on the CPU. Closes when: a game needs one and it
+  moves to the 2D engine with a ddtest case. Evidence:
+  `hal32/design.md` 6; `docs/hw/2d.md`.
+- **Overlays are not offered** (DDOverlay says "no overlays"; Mosquito
+  not run). Whether the NV50 overlay channel scales YUV the way
+  DirectDraw expects is not measured; no game on record needs it.
+  Closes when: a game needs it and the overlay channel is measured, or
+  declared out of scope. Evidence: `hal32/design.md` 25.
+- **To verify: the VBE path's VRAM budgets.** With the 16 MiB instance
+  carve-out the arithmetic gives 240 / 702 MB on the VBE path; the
+  native path's 225 / 717 MB is read from a log, the VBE one not. Closes
+  when: a `NativeDisplay=0` boot's `VRAM budgets:` line is read.
+  Evidence: `docs/hw/bringup.md` "Instance memory and the VRAM heap".
+
+## Shaders
+
+- **The texture-register group rule rests on one A/B in the guest**
+  (3DMark2001's Advanced Pixel Shader water: 0 faulty blocks with
+  aligned texture blocks against 18, PsDebug 0x10, 2026-11-08). Not run:
+  PsDebug 0x30 (old placement plus a wait after every fetch: none
+  expected), and a `make hw-test` probe of two fetches in flight sharing
+  a group, the second from a large texture at scattered coordinates,
+  counting pixels that hold the second fetch's coordinates. Closes
+  when: the probe is in `shader-gpu assume`. Evidence:
+  `docs/hw/3d.md` "Not understood"; `shader/backend/nv50/design.md` 5.
+- **The fragment position input is checked on the card only at w = 1.**
+  Table fog behind a vertex shader and the 16-bpp dither read it; z
+  passes the `10_epilogue` fixtures, x and y are confirmed through the
+  dither's 4x4 pattern in the guest, and four of the 179 fixtures
+  (position x, y or 1/w != 1) are skipped by the card runner
+  (`shader/tests/gpu/gpu_stage.c`). Closes when: the runner draws those
+  fixtures at their w and position and they match the interpreter.
+  Evidence: `shader/backend/nv50/design.md` 2.
 - **`shader-gpu ff` logs render-target faults**: 567 times in one
-  `make hw-test` run (2026-11-15; 581 with the build before the 32 MiB
-  scanout window, so not that change's) `gr: TRAP_PROP ... RT_FAULT` and
-  `fb: trapped write at 20002000 ... [PROP] subclient 0 [RT0] reason
-  00000002 [PAGE_NOT_PRESENT]`, the address a 4 KiB BO of the test. The
-  run's verdicts are unchanged (63834 checks, 0 fail). Which draw of
-  `ff_gpu.c` renders with a target that is not mapped (a freed or not yet
-  bound colour target) is not looked at.
-- **ps 1.x range**: 1.1 shaders get [-8, 8] when 1.4 is advertised,
-  confirmed only through Wine's measurements of real hardware. Accepted.
-
-## 5. GDI driver, DirectDraw and the VxD (`drv16/`, `vxd/`)
-
-- **Overlays** are not offered (DDOverlay says "no overlays"; Mosquito not
-  run). Can the NV50 overlay layer scale YUV for DirectDraw overlays?
-- **Blit operations left to DirectDraw's emulation**: ROPs other than
-  SRCCOPY, destination colour keys, key ranges, mirroring, keyed blits
-  from surfaces with alpha. Correct, but on the CPU.
-- **Gamma**: HIRES at 16 bpp (how the head widens R5G6B5 into the 257
-  entries; the capture card shows it; `gammatest`'s "half" ramp must give
-  128,128,128 for white at both depths and the bands must not differ
-  between 16 and 32 bpp); a D3D8 Reset or a DirectDraw mode change in a
-  running game drops the ramp until the game sets it again (the mode set's
-  reset); the VBE path has no gamma. Whether the armed method mirror
-  (0x610a24/0x610a2c/0x610c5c + head * 0x540, + 4 the armed copy) reads
-  back as GAMMA_LUT assumes.
-- **CPU drawing right after GPU drawing is slower for a while** (95-103 ms
-  against 77 ms in gdibench); the MMU/TLB hypothesis is unverified.
-- **Guest clocks run slow under load** in the VM (QPC/timeGetTime 3.8 %
-  slow during Donuts; flip completion keeps a frame of margin for it): a
-  VM property, but it affects any timing measured inside the guest.
-- **VBE fallback path**: GetScanLine is wrong with a digital output (the
-  VBIOS scales; the counter counts the panel's lines while the head's
-  timing registers show a stale VGA timing), which nothing can convert; the
-  VBE path cannot choose a scaling mode (the VBIOS stretches); no gamma.
-- **Card B's fan tachometer** (GPIO 7, FAN_TACH) is not read:
-  `core/therm.c` could report the fan's RPM on such boards. Card A has no
-  tachometer GPIO.
-
-- **Teardown drain stops at PFIFO**: methods still in CACHE1 and work
-  PGRAPH is executing are left to the context-save kick; a client fence
-  before destroy is the reliable wait.
-- **0x32ec run-list "pending" bit**: bit 8 (nouveau) or rnndb's layout
-  (bit 12); never seen set.
-- **Does the card invalidate PFIFO's TLB on a channel switch?** nouveau
-  never flushes VM engine 5; our extra flush is harmless.
-- **The 32 MiB scanout window on the card** (`NV50_BAR1_IDENT_DEFAULT`,
-  2026-11-15, written and unit-tested; docs/hw/display.md "Framebuffer
-  placement"). **On the i3 (card A, 2026-11-15)**: the boot logs `BAR1 VM
-  with 32768 KiB identity window` and nv50.drv's `32768 KB window`;
-  `ddtest flipat 1920 1080 32 1` and `... 2` pass (display starts
-  8f0000, 10e0000, 100000, each once; every back buffer's GPU fill read
-  back through BAR1 right), and the HOLD shows the third buffer at VRAM
-  10e0000, above the old 16 MiB, on the capture card: top half red (GPU),
-  bottom half green (CPU through BAR1). In the VM `ddtest` whole passes
-  (273, 0 failures); `flipat` at 1920x1200, 1920x1080 and 1600x1200 cannot
-  run there now: card B sees only an analog screen without EDID (9 of 21
-  modes, up to 1024x768), so SetDisplayMode refuses. With the EIZO on
-  card B's DVI-D (2026-11-15): `flipat` 1920x1200x32 with 1 and 2 back
-  buffers, 1920x1080x32 and 1600x1200x32 with 2 pass (the third buffer
-  at VRAM 12a0000), and the 60 s HOLD has the head scanning the buffer at
-  12a0000 (the picture there not looked at; on the i3 the capture card
-  showed it right). The i3's DOS box round trips with this build: every
-  MODE_SET 0. `NativeDisplay=0` on the i3 (2026-11-15): `dd: framebuffer
-  at VRAM 00000000 ... window 16384 KB (VBE path)`, the HAL's budgets 240 /
-  686 MB; `flipat 1600 1200 32 1` and `1024 768 32 2` pass; `1600 1200 32
-  2` (22 MB) is refused by the HAL as the cap intends, and DirectDraw then
-  builds the chain itself in system memory (the front at 7ffc5000) whose
-  flips never move the display start: `flipat` counts that as 3 failures
-  where it should say "emulated" (a test-side fix). Left: `make hw-test`
-  (the larger identity range at BAR init).
-- **PBUS MMIO read faults** (0x1100 bit 3): the full set of addresses in
-  nv50tool's dump ranges that raise one, and what `nv50tool dump` should
-  do about them. Under nouveau only a rate-limited sample is visible, all
-  in PFB 0x100000-0x100fff. Over VFIO nobody acks the interrupt, so read
-  0x9084 after each register to get the full set; then decide whether the
-  dump skips the holes or reads them and acks (0x1100 bit 3 is what nouveau
-  writes, bus/nv50.c:68).
-- **VGA DAC writes in direct-colour VBE modes**: answered for 8 bpp
-  (palette through the DAC works); open for 16/32 bpp gamma. Moot on the
-  native path.
-- **NV50_2D colour key**: source keying matches DirectDraw (measured);
-  destination keying is left to emulation.
-- **Fan control**: trip-point VBIOS tables are not driven (left as the
-  VBIOS set them); nouveau's hardware thermal alarms
-  (0x20480/0x204c0/0x204c4/0x20414) are not programmed (no PBUS therm
-  interrupt handler). The tick logs its worst lateness of each minute
-  when it reaches 5 ms (`therm: tick: up to N ms late`, vxd/main.c,
-  2026-11-18); on the i3 the time stamps of a session with five DOS
-  boxes show 3 ms of drift a minute on the desktop and 16 to 26 in a DOS
-  box, no single gap.
-- **EVO ctxdma access mode**: the display ctxdmas carry ACCESSRW
-  READ_WRITE (flags0 0x0019003d) as nouveau's do; with USEVM (0x0011003d)
-  the EVO refused the handle (SET_CONTEXT_DMA_NOTIFIER: ERROR 4
-  INVALID_ARG code 84, 2026-11-08). What USEVM means to a display without a
-  VM behind it, and whether PRIV_US matters the same way.
-- **A core channel busy for good** (0x610200 bit 31 set, bits 1:0 off,
-  0x8f0d0008) after a supervisor sequence run with stale state (2026-11-08):
-  no stage-3 request, deactivation and re-init time out, acks latch in
-  0x610030 (0x800002b0). Which register unsticks it short of a POST:
-  nouveau's nv50_disp_core_init "unstick" bits 0x800000/0x600000 (its
-  conditions did not match: state 0x0d0000), PMC_ENABLE bit 30 (PDISPLAY
-  reset), or the VBIOS's display init script, in that order, each logged.
-- **Display connector / EDID**: the analog monitor through a DVI-I-to-VGA
-  adapter gets no EDID through nouveau ("DDC responded, but no EDID") while
-  Windows reads it through the VBIOS (VBE/DDC): the analog and digital DDC
-  handling on the DVI-I connector differs between the two.
-- **Flips on the display side**: a GPU-side flip (nouveau's
-  nv50_display_flip_next: an EVO base/sync channel per head acquiring a
-  semaphore the render channel releases after the resolve) or the VxD
-  writing the queued start from the vblank interrupt once its fence has
-  passed (one start a refresh without a HAL call, but a frame of latency
-  and an interrupt path the VxD does not have). Not needed while FLIP_LEAD
-  pacing holds; vsync on does not stutter.
-- **Boot clocks**: reported by `nv50tool clocks` / CLOCKS_GET; the perf
-  table and PDAEMON registers were not decoded further (reclocking is out
-  of scope).
-
-## 6. OpenGL (`gl/`, phase 8)
-
-Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5,
-G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10, G11, G18,
-G21 and G22 (2026-11-16) left open:
-
-- **Unreal Tournament's black flicker** (docs/compat.md "The owner's
-  findings of 2026-11-16"): in the lightmaps the game uploads (dark for
-  single frames); nothing in gl/ was found to add to it. Still there on
-  the owner's second look (2026-11-17), who accepted gate 8.7 with it (a
-  Direct3D title). Not measured: whether the game's Direct3D renderer
-  gets the same dark frames (an upload log in the HAL's TEXBLT path
-  would tell).
-- **Flat shading, what is not covered** (2026-11-17, docs/hw/3d.md):
-  flat lines and points under perspective have no scene of their own
-  (`basic/flat` draws them at w = 1); vertex fog rides in its own input
-  and stays interpolated under D3DSHADE_FLAT, as before (the reference
-  rasteriser's flat fog is not compared); the fixed-function pixel
+  `make hw-test` run (2026-11-15) `gr: TRAP_PROP ... RT_FAULT` and `fb:
+  trapped write ... [PAGE_NOT_PRESENT]` at a 4 KiB buffer of the test;
+  the verdicts are unchanged (63834 checks, 0 fail). Which draw of
+  `ff_gpu.c` renders into an unmapped target is not looked at. Closes
+  when: the draw is found and the log is clean.
+- **Six ps/vs 1.x interpretations have no Windows or reference result**:
+  texbeml's clamped luminance, texcoord's w = 1, texkill in 1.0-1.3
+  testing the coordinate, texm3x3spec/vspec without normalisation,
+  ps/vs 1.0 as 1.1, texm3x2depth writing its register. Closes when: each
+  is compared with Windows (a DX8 reference rasterizer or a GeForce-era
+  card), or a game shows one wrong. Evidence: `shader/ir/design.md` 14.
+- **Fixed-function choices without a Windows result**: PREMODULATE as
+  `a1 * texture(s+1)` (its cap stays unadvertised until checked), the
+  undivided view position for lighting and texgen under a non-affine
+  view matrix, the missing-texture rule for implicit readers, and the
+  interpretations listed in the front end's design. Closes when: each is
+  compared with Windows output or Wine records one. Evidence:
+  `shader/frontend/design.md` 6, 7.
+- **Flat shading, what is not covered**: flat lines and points under
+  perspective have no scene (`basic/flat` draws them at w = 1); vertex
+  fog stays interpolated under D3DSHADE_FLAT (the reference
+  rasterizer's flat fog is not compared); the fixed-function pixel
   programs double when a program switches the shade model with
-  otherwise equal state (a key bit).
-- **Unreal Tournament 2003's OpenGL renderer, what is not done or not
-  looked at** (G22, docs/compat.md): the i3 (gate 8.9; the owner looked
-  at the fly-by at 1x and 4x on 2026-11-16: right); a played match, the menus, other maps, a window, 16 bpp; its
-  detail settings other than the owner's ini. The full game is not
-  supplied.
-- **The vertex copies** (G22; measured by docs/plans/gl-perf-plan.md
-  GP0, 2026-11-16): every array draw copies the vertices of its range
-  and sends its indices inline: Unreal Tournament 2003's fly-by copies
-  2.24 MiB a frame (`memcpy` 17.8 % of the CPU's time, 2.6 GB/s, the
-  BAR1 write rate under VFIO). The HAL copies 1.0 to 1.3 MB a frame of
-  the same benchmark at about the same rate: 73 % of its draws reuse a
-  copy made earlier in the same DrawPrimitives2 call, a bracket GL has
-  not for client arrays. The read-back after each copy is gone since
-  GP1 (2026-11-16). What remains of the bytes would need
-  `GL_NV_vertex_array_range` with `wglAllocateMemoryNV` (the plan's 5.2:
-  offered only if a game refuses without; deferred until the copy steps
-  are measured, docs/compat.md, gl-perf-plan D1); not designed.
-- **glFinish waits for everything sent** (G22): Unreal Tournament 2003
-  and Quake III call it every frame. At 1024x768 the wait is the GPU's
-  backlog (GP0: the fly-by waits 0.92 ms a frame for 6.1 kicked batches,
-  a third of the frame's words; Quake III 1.12 ms, three quarters of
-  its words); at 640x480 the fly-by waits 0.04 ms. The GPU also idles at
-  each frame's start until the next first kick. Treating a per-frame
-  glFinish before a swap as a flush would remove the wait and is not
-  GL; left as it is.
-- **`GL_KICK_WORDS` (4096) is a first value** (G22): GP0 compared 65536
-  (the fly-by 147.7 and 149.5 fps against 198.1 and 199.1: the GPU gets
-  the frame late) and kicks without a fence inside a frame (200.9 and
-  201.2: a fence costs about 1 %); the sweep of 1024 to 8192 words and
-  an early first kick after glFinish are gl-perf-plan GP4.
-- **nv50gl.dll reads the clock once a batch** (gl-perf GP0, 2026-11-16):
-  `gl32/vxd.c glv_settings` calls `GetTickCount` to age the driver's
-  anisotropy setting at the first textured draw of every batch, and the
-  swap reads it three or four times; in the VM a call is a PIT read in
-  VMM, about 14 us (docs/environment.md 5.18). Ring 0 is 6.8 % of the
-  fly-by's profile, 1.9 % with the question every 64 batches (an
-  experiment build); the frame rate does not move at 1024x768 (GPU
-  bound). gl-perf-plan GP1b, not built.
-- **GP1 on the i3** (2026-11-16): the vertex copies without a read-back
-  are checked on card B in the VM (write-combined BAR1) and on Linux
-  (uncached BAR1), not on bare metal (gl-perf-plan P2; the i3 is another
-  agent's while this was written).
-- **A mipmapped cube map is not judged on the card or in the guest**
-  (G21): the `cube` scenes sample level 0; the levels of each face are
-  the host tests' alone. Cube maps with `GL_TEXTURE_BASE_LEVEL` and
-  `GL_TEXTURE_MAX_LEVEL` (G18's parameters, merged per face) have no
-  test of their own.
-- **GL_TEXTURE_WRAP_R is taken without GL 1.2** (G22, gl/tex.c): while
-  `GL_ARB_texture_cube_map` is reported, on the 2D and the cube target,
-  kept and answered, used by nothing (Unreal Tournament 2003 sets it on
-  its cube maps). GL 1.1 has no such parameter, so a program probing for
-  GL_INVALID_ENUM would see a GL 1.2 answer under a 1.1 version string.
-- **The Direct3D botmatch number of 2026-11-15 for the UT2003 demo
-  (241.7 fps) is not usable** (G22, docs/compat.md): that run's game
-  timer was calibrated at 25759 MHz. Why the game's calibration came out
-  eight times too high once is not known (the VM's clocks, 5.18 of
-  docs/environment.md).
-- **Two-sided lighting is not drawn** (G21): GL_LIGHT_MODEL_TWO_SIDE is
-  kept and answered, logged once; both faces are lit with the front
-  material and the normal as given. It needs a back colour output in
-  the generated vertex program, its linkage (BFC0, link.c sets BFC0_ID =
-  FFC0_ID) and VERTEX_TWO_SIDE_ENABLE: shared generator and back end.
-  Built when a program needs it (UT2003's renderer is not known to).
-- **glMaterial between glBegin and glEnd** applies to the whole
-  primitive (the value at glEnd; logged once a context): GL lets the
-  vertices after it have the new material. GL_COLOR_MATERIAL is the way
-  programs vary materials per vertex, and it is exact.
-- **Colour material from glColor is the byte colour** (G21): the vertex
-  colour goes to the program as bytes (both immediate layouts, as the
-  first group's games need), so a tracked material is the colour
-  rounded to 8 bits and clamped to [0, 1]; GL 1.1 keeps glColor's floats
-  (an over-bright 2.0 would light twice as much). glGetMaterial answers
-  the float colour.
-- **An incomplete cube map before an enabled complete 2D texture leaves
-  the unit off** (G21, gl/tex.c `gl_tex_validate`): GL 1.3 3.8.15 lists
-  the cube map first and 3.8.10 makes the unit as if disabled; Mesa takes
-  the next enabled target with a complete texture (gl-ref's known
-  `cube/incomplete-2d`). What NVIDIA's drivers of 2003 did is not known
-  here.
-- **GL_LIGHT_MODEL_COLOR_CONTROL (GL 1.2's separate specular colour)**
-  is refused (GL_INVALID_ENUM; `GL_EXT_rescale_normal` is in since G22); the
-  generator's single colour (`FFVS_GLL_SUMSPEC`) is a key bit apart, so
-  the separate colour is a small step when a program asks.
+  otherwise equal state (the key bit `flat`). Closes when: a scene
+  covers flat lines and points under perspective and the fog question
+  is compared. Evidence: `shader/backend/nv50/design.md` 2.
+- **Direct3D's table fog takes |z| or |w| per vertex**
+  (`shader/frontend/ffvs.c` `gen_fog`): a triangle crossing z = 0 or
+  w = 0 before the near plane cuts it gets the interpolation of the
+  vertices' absolute values (Mesa issue 15407; OpenGL takes |z| per
+  fragment). What GeForce 8 Windows drivers did is not known; changing
+  it changes Direct3D's programs (test_ffkeys' digest). Closes when: a
+  Direct3D game shows it, or Windows output is compared. Evidence:
+  `shader/frontend/design.md` 5.
 
-- **glVertex4 with w != 1** is sent as (x/w, y/w, z/w, 1) (gl/imm.c,
-  logged once): exact for clipping and interpolation only when all
-  vertices of a primitive share their w, and w = 0 is dropped. The
-  fixed-function vertex generator takes the input w as 1, Direct3D's
-  rule (shader/frontend/ffvs.c gen_transform); GL needs a new key bit
-  (the input w as given) in the shared generator. Decided 2026-11-15:
-  deferred until a program needs it (none of the plan's games calls
-  glVertex4, 5.1; the key bit would touch the D3D path's generator).
-- **glClear under a partial stencil write mask** clears every stencil
-  bit (logged once). Whether CLEAR_BUFFERS honours STENCIL_FRONT_MASK is
-  not measured; Mesa's state tracker draws a quad for masked clears.
-- **glReadPixels reads its staging buffer through BAR1** (VRAM, uncached
-  reads, one at a time byte by byte), depth and stencil (G9, copied by
-  M2MF) as colour: fine for single depths and the scenes, slow for whole
-  buffers. Measured in the VM (G9): Quake III's developer setting
-  `r_measureOverdraw 1` reads the 1024x768 stencil every frame and the
-  game runs at about 2 frames a second (49 frames in about 22 s; some
-  0.5 us an uncached read); a 1024x768 colour screenshot reads four bytes
-  a pixel the same way. Every read also waits for the frame so far
-  (Serious Sam's lens flares: G20). Quake III's flares, the plan's reason
-  for the depth read, make none in either retail binary (docs/compat.md).
-  The fix when a program needs it: a staging buffer in system memory
-  written by M2MF and read cached by the CPU, as the HAL's Z lock does
-  (hal32/d3d/shadow.c; gl_os would need a system-memory flag).
-- **glMultiTexCoordARB takes unit numbers 0 and 1 as targets** (G9,
-  logged once): Quake III's `r_primitives 3` passes them; GL says
-  GL_INVALID_ENUM, Mesa masks the target's low three bits. Other
-  invalid targets stay errors.
-- **Depth and stencil read-back (G9), what is not done**: a stencil read
-  as GL_BITMAP is refused (GL_INVALID_OPERATION, logged once); the depth
-  read gives the stored float whatever depth bits the pixel format
-  reports (the buffer is Z32_FLOAT for 16 and 24 bits alike: a 16-bit
-  format reads more precision than it names); pixel transfer (depth
-  scale and bias, index shift and offset, the stencil map) is not
-  applied: glPixelTransfer and glPixelMap are stubs.
-- **106 of the 336 entries are stubs** (1D textures, display list
-  creation, pixel rectangles, evaluators, selection, glEdgeFlag,
-  glPushClientAttrib/glPopClientAttrib, ...): each sets
-  GL_INVALID_OPERATION and logs "gl: glXxx not implemented" once.
-  glEnable of a capability not drawn yet (stipples, logic op, polygon
-  smoothing, 1D textures, GL_AUTO_NORMAL) is recorded and logged once;
-  GL_FOG is drawn since G10, lighting and coordinate generation since
-  G21.
-- **No display list is ever defined** (G9): glNewList, glEndList,
-  glGenLists and glListBase are stubs; glCallList and glCallLists accept
-  any list as one that is not defined (nothing is called, no error,
-  logged once a context), glIsList answers FALSE, glDeleteLists ignores
-  its names. A program that builds lists draws nothing of them (the
-  stub lines name it); G12/G17 if one is found.
-- **Textures (G5)**: not implemented and refused with
-  GL_INVALID_OPERATION and one log line: 1D textures, images with a
-  border, proxy targets, GL_COLOR_INDEX images; stubs: glCopyTexImage*,
-  glCopyTexSubImage*, glGetTexImage,
-  glGetTexLevelParameter* (G19), glPrioritizeTextures,
-  glAreTexturesResident (G17 if Unreal asks). GL_TEXTURE_PRIORITY is
-  kept and ignored. The texture matrix is applied since G21.
-- **Level 0 re-specified at another size or texel size drops the other
-  levels from the new chain** (gl/tex.c, logged once a texture): GL keeps
-  them (the texture is incomplete until they match again), so a program
-  that changes level 0 back to the old size must give the levels again.
-  A level that does not follow level 0's chain is recorded but not
-  stored. None of the plan's games does either.
-- **Two texture units** (G18): `GL_MAX_TEXTURE_UNITS_ARB` stays 2. The
-  plan's units 3 and 4 are not built: the immediate-mode vertex layout
-  (`struct gl_vtx`, 36 bytes with two coordinate sets) and the array
-  binding carry two, and the lighting and coordinate-generation work
-  (G12/G21) changes both files at the same time. Unreal Tournament's
-  later renderer runs with two (lightmaps in one pass); its fog in one
-  pass (combine4 on a third unit) and its one-pass detail textures (a
-  fourth) stay off. G21 is merged since 2026-11-16 (it added a 64-byte
-  layout with two sets of four coordinates), so this is free to start,
-  with scene group `mtex4`, which gate 8.9 names: Unreal Tournament
-  2003's demo ran on two units (its `MaxTextureUnits=8` cut to the
-  reported 2; more passes than Direct3D's renderer needs).
-- **Combine (G18), what is not done or not judged**: the EXT extension's
-  limits on the operands (its Arg2 only from the alpha) are not enforced:
-  the ARB one's set is taken under both names. `GL_TEXTUREn_ARB` as a
-  source is taken only with `GL_NV_texture_env_combine4` reported
-  (combine4 has it); `GL_ARB_texture_env_crossbar`, which the Unreal
-  Tournament 2003 demo looks for, is the same selector and is not
-  reported: its rule for a unit that is off differs from combine4's and
-  is not looked at (here such a source reads (0, 0, 0, 1)).
-  `GL_ARB_texture_env_dot3` is not mapped (the generators' DOTPRODUCT3
-  is there; no game of the owner's names it). **No game has used
-  combine4 or a scale on anything but GL_MODULATE**: Unreal Tournament
-  with two units sets MODULATE at twice and INTERPOLATE only; the rest
-  is covered by the scenes alone.
-- **GL_EXT_secondary_color is not offered** (G18): Unreal Tournament's
-  renderer looks for it behind `UseVertexSpecular` and runs without it
-  (fog on meshes in a pass of its own). The generators have the second
-  colour and its add (Direct3D's specular); gl/ lacks the array and the
-  immediate-mode component (the same layout question as the units).
-- **The LOD bias and the level-of-detail clamps are the TSC's** (G18):
-  a bias beyond 15 either way is 15 (the reported maximum),
-  `GL_TEXTURE_MIN_LOD` below 0 is 0 and `GL_TEXTURE_MAX_LOD` above 15 is
-  15 (4.8 fixed point). A negative minimum only moves where magnification
-  begins, which no scene looks at (the next item). One texture on two
-  units with different biases takes two TSC entries. Whether Unreal
-  Tournament's `LODBias` and `MaxAnisotropy` settings change its picture
-  as they should was not looked at.
-- **A texture's levels must share the chain's storage** (G5, G18): with
-  `GL_TEXTURE_BASE_LEVEL` above 0 the base level's format must be the
-  one the chain was made for (the level that defined it), or the texture
-  is incomplete; GL allows any.
-- **A GL error is logged once an entry and process** (G18, gl/util.c):
-  the second kind of error from the same entry is not seen in the log.
-  The census (`GlCensus`, G15) is still not built; each new pixel
-  program's stages are logged, which shows a game's environments.
-- **Unreal Tournament at 16 bpp needs the desktop's registry mode at
-  16 bpp** (G18, docs/compat.md): its OpenGL renderer does not set a
-  depth and the game's start puts the registry's mode back. There is no
-  tool in `tools/win98` that sets the desktop mode (a one-off in the
-  gitignored `tmp/g18/setmode` did it and put 1024x768x32 back).
-- **Unreal Tournament's intro fly-by is about a fifth slower with the
-  OpenGL renderer than with Direct3D** (G18, docs/compat.md: 189 and
-  191 fps against 230 and 219 at 1024x768x32 back to back, load average
-  1.2 to 2.3; under more load the numbers moved by a third), and one
-  loop takes 76 to 79 s against 64 to 67 s. Neither is explained: not
-  profiled (the swap is a copy where Direct3D flips; the renderer draws
-  from client arrays). Deus Ex's renderer (the same family) was not
-  started; the editor (selection mode, several viewports sharing
-  textures) is outside the gates.
-- **GL's minification/magnification switch point c** (0.5 when the
-  magnification filter is LINEAR and the minification filter
-  NEAREST_MIPMAP_*, 3.8.7): what the card does for lambda in (0, 0.5]
-  is not measured; the scenes keep away from it.
-- **No game of the plan's first three sets a texture's anisotropy**
-  (G10): Wolfenstein 1.0 answers "...ignoring
-  GL_EXT_texture_filter_anisotropic" whatever its cvar says (in the VM),
-  as the 1.41 source does. The extension is reported and passes its
-  scenes; in the games only the tab's forced level reaches it, and the
-  extension's per-texture path has not run in a game.
-- **Fog in Wolfenstein is judged by screenshots only** (G10): the ICD
-  does not log glFog calls, so which maps drew GL_FOG is read from the
-  pictures (village1's distance fog; the radial mode's thicker edges
-  with `r_ext_NV_fog_dist 1`). The census (`GlCensus`) would say it.
-- **Fog is computed per pixel whatever GL_FOG_HINT says** (GL_NICEST's
-  choice; G10): GL_FASTEST would allow the factor per vertex, which costs
-  the pixel program three or four instructions less. Not timed; the
-  hint is kept and a mode not followed is logged once a target.
-- **GL_NV_fog_distance's default is EYE_PLANE_ABSOLUTE_NV** (G10, GL
-  1.1's |z_eye|, Mesa's default; the extension leaves it to the
-  implementation and calls EYE_RADIAL_NV the ideal). Wolfenstein sets the
-  mode itself (`r_nv_fogdist_mode`, default GL_EYE_RADIAL_NV) when it
-  uses the extension. EYE_RADIAL_NV is computed per vertex and
-  interpolated, which the extension allows: on large polygons near the
-  eye the distance in a polygon's middle is too large (the scene draws
-  in 4 x 4 pixel quads, where the difference is below a step).
-- **GL_FOG_INDEX** is kept for glGet and used by nothing (no
-  colour-index pixel format). GL_FOG_COORDINATE_SOURCE_EXT is refused
-  (no GL_EXT_fog_coord).
-- **Anisotropy on a point minification is left at 1** (G10, gl/tex.c
-  `aniso_of`, the HAL's `texmap_sampler` rule): a texture with
-  GL_NEAREST or GL_NEAREST_MIPMAP_* and GL_TEXTURE_MAX_ANISOTROPY_EXT
-  above 1 samples isotropically, and the tab's forced level leaves it
-  too. The extension's "should" allows it; what the G92 does with
-  MIN_FILTER_NEAREST and the anisotropy bits is not measured. The forced
-  level reaches gl/ through `gl_os.aniso` once a batch (gl32: at most
-  every 250 ms, as nv50hal.dll).
-- **The HAL's table fog takes |z| or |w| per vertex** (shader/frontend
-  ffvs.c `gen_fog`, FFVS_FOG_DEPTH, unchanged by G10): a triangle that
-  crosses w = 0 or z = 0 before the near plane cuts it gets the
-  interpolation of the vertices' absolute values where it is cut, too
-  much fog near the eye (Mesa's issue 15407 for GL, fixed there by the
-  absolute value per fragment, which G10 gave OpenGL: `ffps_key.fog_abs`).
-  Whether Windows drivers of the GeForce 8 do the same for Direct3D is
-  not known (Wine's `fog_special_test` measures |z| only for whole
-  triangles behind the eye); no Direct3D game is known to show it.
-  Changing it would change Direct3D's programs (test_ffkeys' digest).
-- **Every texture upload waits for the 3D pipeline** (GRAPH_SERIALIZE
-  before the 2D copy, so a queued draw samples the old texels, and the
-  cache flush before the next textured draw). Not timed: Quake 2's
-  dynamic lightmaps are many small glTexSubImage2D calls a frame (G6's
-  Quake 2 runs show whether it matters).
-- **The default texture (name 0) is each context's own**, also when
-  contexts share their names (the later GL specifications' rule); GL
-  1.1 does not say.
-- **Pixel store**: alignment only; row lengths and skips are refused
-  (GL_INVALID_OPERATION, logged) until G19.
-- **One GL thread at a time** (G2, gl32/icd.c): the current context is
-  process-wide in gl/ and the generator emits one set of entry points;
-  the plan's second table for a second thread (4.7) is not built. A
-  `DrvSetContext` from a second thread while another thread's context is
-  current is refused and logged. The plan's games render from one
-  thread; `gltest` has no second-thread case yet.
-- **`DrvShareLists` shares texture names only** (G5): it refuses a
-  second context that has texture names of its own; there are no display
-  lists. Unreal Tournament calls `wglShareLists` between its viewports
-  (G17).
-- **The swap copies the whole client rectangle** (G2): no clipping to
-  the visible region (a covering window is painted over until it
-  repaints), no vsync, no swap interval; G6 and G7. A window dragged
-  partly off the screen is clipped to the screen.
-- **Drawables of a destroyed window** stay until the next context is
-  made or deleted, or the last context goes (the ICD is not told of a
-  window's end; it looks with `IsWindow` then).
-- **OPENGL32.DLL asks nv50.drv twice (`QUERYESCSUPPORT`,
-  `OPENGL_GETINFO`) before every pixel-format call** on a window without
-  an ICD format (docs/ddi/runtime.md 15a): Quake III's format scan is a
-  few dozen calls into the 16-bit driver at start-up; not timed.
-- **Points and lines of one pixel only** (caps.c's ranges, the scenes
-  `basic/points`, `basic/lines`); POINT_SMOOTH and LINE_SMOOTH reach the
-  hardware untested.
-- **What the games call is not known yet** (G15, 2026-11-15): the strings
-  of Wolfenstein and the three Unreal-engine renderers name all 336 GL
-  1.1 entries (they bind the whole table; Wolfenstein's runs in the VM,
-  G10, called no stub on the paths they took); the in-guest census
-  (`GlCensus`, opengl-plan.md 5.3) that logs what is asked and called is
-  not built. Until it runs, two readings of the strings are inferences:
-  that the UT2003 demo's renderer binds `glDrawRangeElements` in the group
-  of `GL_EXT_bgra` (and so refuses to run when `wglGetProcAddress` answers
-  NULL for it), and that Unreal Tournament's 2002 renderer no longer reads
-  `OpenGlDrv.ini`'s per-renderer sections.
-- **The swap's vsync wait misses blanks when the poll loses the
-  processor** (G7, 2026-11-16): the copy goes out in the display's
-  blank, which the ICD finds by polling the line counter; natively with
-  the picture scaled to the sink's height the blank is 35 of 1235 lines
-  (0.47 ms). On a quiet host Quake 2 with `gl_swapinterval 1` runs at
-  60.1 fps and `gltest swap:interval` at 59.95; with compilers running
-  on the host one Quake 2 run made 40.5 fps (279 of 883 blanks missed:
-  nv50gl.dll's statistics line counts them) and one `gltest` run 58.01.
-  Not measured on the i3, where nothing takes the processor from the
-  guest. If it shows there: copy when the raster is in the picture's
-  first lines too (a tear at the top instead of a frame late), or a
-  vertical-blank interrupt in the VxD.
-- **Tearing has not been looked at**: with a wait the copy is queued in
-  the blank and a 1024x768 copy is short against it, so no tear is
-  expected; without a wait the copy lands anywhere (a copy cannot be
-  latched as a flip is). No test can see either: gldemo draws a bar that
-  crosses the picture once a second for the owner's eyes or the webcam.
-- **A resize shows one frame at the old size** (G6): nothing tells the
-  ICD of a resize, it looks after every swap. A check at glViewport or
-  glClear would cost a USER call there.
-- **`wglSwapIntervalEXT` sets no last error** for a negative interval
-  (gl/ has no OS call; the extension asks for ERROR_INVALID_DATA), and
-  there is no `wglGetExtensionsStringEXT`/`ARB`: the name stands in
-  `GL_EXTENSIONS`, where Quake 2 and Quake III look.
-- **The swap interval's default is 1** (the extension's): under the
-  driver setting "application" a GL program that never calls
-  `wglSwapIntervalEXT` is held to the refresh rate; Direct3D programs
-  under the same setting are not unless they ask. The owner's VM runs
-  with the setting "off".
-- **Quake 2 on a 16-bpp desktop in a window, and its window moved by
-  hand**, were not run (G6; full screen at 16 bpp and `gltest`'s window
-  cases at 16 bpp were). Quake 2 is in the VM as `C:\Q2` (copied through
-  nvagent, without the videos), not on the games disk; it wants its CD
-  (`tmp/iso/quake2.iso` put into the drive with the monitor's `change
-  ide1-cd1`).
-- **Vertex arrays (G8), what is not done**: edge flags (the array is
-  recorded, glEdgeFlag a stub; polygon modes show every edge), the index
-  array (no colour-index formats); 4-component positions are divided by
-  w per vertex on the CPU (glVertex4's caveat; texture coordinates'
-  q is divided per fragment since G21); glDrawRangeElements trusts its range (an index outside reads
-  zeros; GL: undefined). Not timed: the copy of every unlocked array at
-  every draw (Quake III's colours and coordinates), the index range scan,
-  a draw under a lock copying the unlocked arrays from the lock's first
-  element. A draw whose copies exceed 3 MiB is drawn in the immediate
-  layout in pieces (logged once); no game is known to draw that much at
-  once.
-- **A Glide DLL takes Wolfenstein away from the ICD**: with `Glide3X` or
-  `Glide2X` loadable (a Glide wrapper installed on the test machine) the
-  game loads its own WickedGL driver from `gl/` instead of `opengl32`
-  unless `r_glIgnoreWicked3D` is 1 (compat.md).
-- **Forced FSAA (G11), what is not done**: forcing only: no pixel format
-  with samples, no `GL_ARB_multisample` or `WGL_ARB_pixel_format`, no
-  `GL_MULTISAMPLE` switch for a program to turn it off (none of the
-  plan's games asks). The swap resolves into the drawable's
-  single-sampled buffer and copies that to the window: one pass more
-  than a resolve straight into the visible rectangles would take (the
-  copy is 0.37 ms a frame at 1024x768x32 on card B, about 5 % of Quake
-  III's frame at 4x; the 8x resolve itself 1.86 ms, docs/hw/3d.md). The
-  depth buffer is Z32_S8_X24 under every pixel format, 8 bytes a sample
-  at 4x and 8x also where the format has no stencil (Z32_FLOAT would be
-  4; the HAL picks by the application's format). A changed setting
-  reaches a live window only at its next size.
-  `glCopyTexImage2D` and
-  `glCopyTexSubImage2D` are stubs; when they come they need the resolve
-  first, as `glReadPixels` has it. POINT_SMOOTH, LINE_SMOOTH and points
-  or lines wider than 1 are not judged under a forced level (the D3D
-  point rule is measured at size 1 only). The VRAM check counts the
-  buffer objects that exist (DirectDraw's surfaces still to come are not
-  held back) and keeps 128 MB for textures, a guess; its fallback ran on
-  the host only (on the 1 GB card the largest case, 1600x1200x32 at 8x,
-  198 MB, fits). The tab's cost line under the FSAA box is Direct3D's
-  (two back buffers and Z, `nv50_fsaa_cost`); a GL window takes one
-  multisampled colour buffer, its single-sampled picture and Z
-  (docs/hw/3d.md). Not run on the i3.
+## OpenGL
 
-## 7. Environment
+- **The GL 1.1 entries that are stubs, and the limits left until a
+  program needs them.** 106 of the 336 entries are logged stubs
+  (display lists, attribute stacks, pixel rectangles and pixel
+  transfer, 1D textures, `glCopyTex*`, texture queries, colour index,
+  evaluators, selection and feedback, accumulation, stipples, logic op,
+  edge flags); refused: texture borders, proxy targets, colour-index
+  images, pixel-store row lengths and skips, stencil read as GL_BITMAP,
+  pixel transfer on read-backs. By demand: two texture units and no
+  `GL_EXT_secondary_color` (Unreal Tournament's one-pass fog and detail
+  textures stay off); combine's operand limits, `GL_ARB_texture_env_
+  crossbar` and `_dot3`; two-sided lighting, glMaterial inside
+  glBegin/glEnd, the colour material as bytes, separate specular;
+  glVertex4 with w != 1 (divided on the CPU); glReadPixels through
+  uncached BAR1; one GL thread at a time; points and lines of one pixel
+  and `GL_EXT_point_parameters`; no application multisampling
+  (`GL_ARB_multisample`); `wglSwapIntervalEXT`'s last error and
+  `wglGetExtensionsString*`. Closes per family: implemented with its
+  `gl-gpu` scene and `gltest` case, or recorded as an accepted
+  exception. Evidence: `docs/roadmap.md` item 2; `gl/README.md`;
+  `gl/design.md` 12.
+- **A mipmapped cube map is not judged on the card or in the guest**:
+  the `cube` scenes sample level 0; the levels of each face and
+  `GL_TEXTURE_BASE_LEVEL`/`MAX_LEVEL` on cube maps have host tests
+  only. Closes when: a `cube` scene samples a mip level on the card and
+  in `gltest`. Evidence: `docs/hw/3d.md` "Cube maps".
+- **To verify: an incomplete cube map before an enabled complete 2D
+  texture leaves the unit off** (GL 1.3 3.8.15/3.8.10; Mesa takes the
+  next complete target). What NVIDIA's drivers of 2003 did is not
+  known. Closes when: a program shows which one it expects. Evidence:
+  `gl/design.md` 12.
+- **glClear under a partial stencil write mask clears every stencil
+  bit** (logged once). Whether CLEAR_BUFFERS honours STENCIL_FRONT_MASK
+  is not measured; Mesa draws a quad for masked clears. Closes when:
+  measured on the card and either used or replaced by a quad. Evidence:
+  `gl/design.md` 12.
+- **GL's switch point c = 0.5** (LINEAR magnification with
+  NEAREST_MIPMAP_* minification): what the card does for lambda in
+  (0, 0.5] is not measured; the scenes keep away from it. Closes when: a
+  scene measures it and gl/ follows GL there or records the difference.
+  Evidence: `gl/design.md` 12.
+- **Anisotropy on a point minification.** gl/ and the HAL leave
+  anisotropy at 1 for GL_NEAREST and GL_NEAREST_MIPMAP_* (the extension
+  allows it); what the G92 does with MIN_FILTER_NEAREST and the
+  anisotropy bits is not measured. Closes when: measured on the card and
+  recorded in `docs/hw/3d.md`. Evidence: `gl/design.md` 12.
+- **To verify: the swap's vsync wait on the test PC.** The ICD polls the
+  line counter for the blank (35 of 1235 lines natively, 0.47 ms); in
+  the VM under host load one Quake 2 run made 40.5 fps instead of 60
+  (279 of 883 blanks missed). Closes when: a run on the test PC shows no
+  missed blanks, or, if it does, the copy also starts in the picture's
+  first lines or the VxD gets a vertical-blank interrupt. Evidence:
+  `gl/design.md` 6.
+- **Forced FSAA, not done or not judged**: a resolve straight into the
+  window (one pass less; the copy is 0.37 ms a frame at 1024x768x32);
+  POINT_SMOOTH, LINE_SMOOTH and wide points or lines under a forced
+  level; the 128 MB VRAM margin is a guess and its fallback ran on the
+  host only; the tab's cost line is Direct3D's; no forced-FSAA run on
+  the test PC. Closes per item. Evidence: `gl/design.md` 6, 12;
+  `docs/compat.md` "Forced FSAA in the OpenGL games".
+- **To verify: two 3D contexts under load at once.** A GL program and a
+  Direct3D program drawing at the same time (two channels, two PGRAPH
+  contexts switching) are on record only with test loads (four channels
+  for two minutes). Closes when: `gltest` beside `d3d8test`, or a game
+  beside 3DMark, runs clean. Evidence: `docs/hw/bringup.md`.
 
-- **The VM depends on two aids since 2026-11-14** (`docs/environment.md`
-  5.7): the iGPU's VGA memory decode switched off at every VM start, and
-  `romguard.py` restoring the video ROM shadow after the VDD's blank
-  fill. The first is not retested after a host power-off (card A's
-  dither pattern of 2026-11-06 was a cold-boot finding); the second
-  wants the QEMU report filed (`issues/qemu-pam-readonly-kvm.md`, a
-  draft: the source reading is not verified against QEMU's tree) and
-  goes when QEMU honours the read-only PAM range under KVM. A proper
-  root helper for the iGPU's Miscellaneous Output register would be
-  simpler than the detour through the QEMU monitor (owner: a sudoers
-  line).
-- **The option ROM hang of 2026-11-14 16:53** (`docs/environment.md` 4.5)
-  and the KVM "emulation failure at EIP 0xa0000" restarts are probably
-  the iGPU's VGA memory decode too (the VBIOS keeps data at 0xA000
-  during its POST); not seen since the decode is switched off, 6 starts.
+## Driver tab
 
-- **SMB share for the guest**: QEMU's built-in `smb=` cannot enable SMB1,
-  which Win98 needs and current Samba disables; the way is an smbd of our
-  own with its own smb.conf (`server min protocol = NT1`, guest access)
-  through `-netdev user,guestfwd=tcp:10.0.2.4:139-cmd:smbd ...`, plus the
-  guest's network client and PCnet driver. Gain is modest (driver changes
-  need a guest reboot; tools come by ISO); do it when file exchange needs
-  it.
-- **The null-modem link** for the bare-metal PC is untried
-  (`docs/environment.md`).
+- **The GeForce page logs only to port 0xE9**, so on a PC its lines are
+  lost (nv50.drv and the HAL use the VxD's log ring there). Closes when:
+  `plog` follows `LogTo` through LOG_WRITE as the other clients do.
+  Evidence: `tab32/nv50cpl.c`; `vxd/design.md` 8.
+- **No Windows 98 SE export list for comctl32**, so the tab binds
+  `CreatePropertySheetPageA` with GetProcAddress instead of importing it
+  under `check_imports.py`'s audit. Closes when: the list is made from
+  the reference VM's COMCTL32.DLL and the tab imports it. Evidence:
+  `tab32/README.md`; `tools/win98/exports/`.
+
+## Windows runtime
+
+The numbered questions are `docs/ddi/questions-settled.md`; what is
+known of each is there and in `docs/ddi/runtime.md`.
+
+- **Question 1: the DXVERSION a DX7 application sends.** DX8
+  applications send 0x802; whether a DX7 application sends one on the
+  9.0c runtime, and which, is not recorded. Closes when: a `d3dtest`
+  run's log is read for the line.
+- **Question 4: NOTHANDLED for a GetDriverInfo2 type.** The runtime
+  goes on when a type is answered HANDLED with DDERR_CURRENTLYNOTAVAIL
+  (the HAL's answer); its reaction to DDHAL_DRIVER_NOTHANDLED is not
+  known, and nothing depends on it. Closes when: a test build answers
+  NOTHANDLED once and the log shows what follows.
+- **Question 5: DriverInit's return value.** DriverInit returns 1;
+  whether ddraw passes it on as GetDriverInfo's dwContext and
+  GetHeapAlignment's dwInstance is not known. Closes when: the HAL logs
+  dwContext and compares it with its return value.
+- **Question 13: world-matrix numbering.** SETTRANSFORM's world
+  matrices come as D3DTRANSFORMSTATE_WORLD (1, 4, 5, 6) or
+  D3DTS_WORLDMATRIX(n) (256 + n); which form each DX version sends is
+  not recorded (Sega Bass Fishing: 1). The HAL takes both. Closes when:
+  `d3dtest` and `d3d8test` runs log the types.
+- **Question 14: render states 61 and 62.** When the runtime sends
+  EVICTMANAGEDTEXTURES and SCENECAPTURE, and with what values, is not
+  recorded. Closes when: the DP2 log of a DX7 sample and a DX8 game is
+  read for them.
+- **Question 15: lpdwRStates.** Whether the driver must mirror render
+  states into the runtime's array (DX7) or for DX8 contexts; the HAL
+  does not, and nothing has missed it. Closes when: GetRenderState after
+  a DP2 state change is checked in `d3dtest`.
+- **Question 16: vertex and command buffer swapping.** The runtime
+  accepts a driver that swaps nothing; when a DX6/7 application gets
+  user-memory vertices (Sega Bass Fishing's flags 0x9), what swapping
+  gains and what dwVertexLength/dwReqVertexBufSize mean then is not
+  known. Closes when: a test build swaps and logs.
+- **Questions 19 and 21: DX8 vertex and index buffers in VRAM.** Without
+  the D3DBuffer callbacks (DDHAL_DDEXEBUFCALLBACKS) DX8 buffers stay in
+  the runtime's system memory, every draw copies its vertices into the
+  ring and pushes indices inline, and the driver sees no Lock. Not
+  known: which callbacks create the buffers once registered, what
+  dwLinearSize holds, whether the Locks then reach the driver with
+  DISCARDCONTENTS/NOOVERWRITE. Closes when: a test build registers the
+  callbacks and logs a DX8 sample's buffers, and the HAL owns them or
+  it is decided against. Evidence: `hal32/design.md` 17, 27.
+- **Question 22: the two format lists.** Whether the DX8 GETFORMAT list
+  must repeat lpTextureFormats, and what dwPrivateFormatBitCount does on
+  9x; the HAL keeps both in step. Closes when: a test build drops a
+  format from one list and a DX7 and a DX8 program enumerate.
+- **Question 23: ZPixelFormats with a DX8 format list.** Whether
+  GUID_ZPixelFormats is still asked when the DX8 list has ZSTENCIL
+  entries. Closes when: the GetDriverInfo log of one DX7 and one DX8
+  program is read.
+- **Question 25: gamma caps.** Whether DirectDraw offers
+  IDirectDrawGammaControl and d3d8 forwards SetGammaRamp without
+  DDCAPS2_PRIMARYGAMMA / D3DCAPS2_FULLSCREENGAMMA. Closes when:
+  `gammatest` runs on the VBE path, where the caps are off, and its
+  "skip" lines are read.
+- **Question 26: the gamma ramp at release.** DirectDraw puts the
+  identity back when the primary is released; whether d3d8 does at
+  device Release and DDHELP for a killed process is not known (the
+  VxD's own reset after a kill hides it). Closes when: `gammatest` runs
+  with the VxD's reset switched off.
+- **Whether Windows 98's GDI refuses gamma ramps far from the
+  identity** itself, as Windows 2000 does, is not known. Closes when: a
+  `gammatest` line with such a ramp is read. Evidence:
+  `hal32/design.md` 9.
+- **Question 27: ContextCreate's interface numbers.** Observed 0 (DX3),
+  1 (DX5), 3 (DX7), 4 (DX8), and 3 for Sega Bass Fishing, which is
+  recorded as a DX6 application that gets hardware T&L, while DX6
+  interfaces get none. Closes when: the ContextCreate lines of `d3dtest
+  legacy`'s L3 and L2 scenes are read.
+- **Question 28: DX9 applications on the DX8-level device.** Which
+  tokens reach the driver for a d3d9 program's vs_1_1/ps_1_1, whether
+  `dcl` tokens are stripped, whether GETD3DCAPS9 is needed; nothing DX9
+  has been run (the DX9 SDK samples neither), and whether Max Payne 2
+  renders through d3d8.dll or d3d9.dll is not recorded. Closes when: a
+  d3d9 build of a d3d8test scene runs with the HAL's token log on.
+  Evidence: `docs/ddi/runtime.md` 8.
+- **Question 30: legacy state translation.** Which TEXTUREMAPBLEND
+  values and DX5 filter and address states the runtime turns into stage
+  states itself (it does MODULATE for Motorhead); both paths work.
+  Closes when: the HAL's `legacy:` lines of a `d3dtest legacy` run are
+  read.
+- **Question 35: NVIDIA's fog interpolation.** Whether NVIDIA's Windows
+  driver of the time interpolated fog z linearly on the screen or
+  perspective-correctly under varying rhw (nv50-legacy does the
+  latter). Closes when: a capture of a fog scene under NVIDIA's driver
+  on a GeForce 8 is compared.
+- **Fixed-function declarations with vertex shaders offered.** The DX8
+  runtime refused SKIP and non-FVF types for fixed-function processing
+  (d3d8test's probe of 2026-11-07, before VertexShaderVersion was set);
+  whether it still does is not run. Closes when: the probe runs again
+  and the answer is in `docs/ddi/runtime.md` 6.
+- **DriverInit's repeats.** DriverInit runs once in a boot with many
+  windowed DirectDraw objects and 32 times or more in one 3DMark2001 SE
+  run; whether a mode change or exclusive mode brings it is not known.
+  Closes when: ddtest's exclusive-mode and mode-change cases are counted
+  against the log. Evidence: `docs/ddi/runtime.md` 2.
+- **To verify: what serialises the HAL's entries across processes.**
+  Entries without the Win16 lock never overlap (`haltest stress`,
+  2026-11-14); DirectDraw's own cross-process critical section is the
+  presumed cause. Closes when: DDRAW.DLL's entry stubs are read in a
+  disassembly, or a held lock is observed. Evidence:
+  `docs/ddi/runtime.md` 5.
+- **The Win16-lock census of games.** Which entries a DX7 and a DX8
+  game send without the Win16 lock (3DMark2001 SE's are recorded);
+  GetFlipStatus and DllMain are not counted. Needs hands on the
+  keyboard. Closes when: `LockCensus` 1 over one DX7 and one DX8 game of
+  `tests/games.md`, the counts in `docs/ddi/runtime.md` 5.
+- **TerminateProcess inside DirectDraw wedges DDRAW.DLL's other
+  clients.** After two to four kills of a DX7 process inside
+  CreateSurfaceEx the next DX7 or DirectDraw process stops inside
+  DirectDraw for good (the HAL sees no entry), while a D3D8 process goes
+  on; the HAL's part is right. Open: whether the runtime leaves its
+  cross-process lock owned, and whether End Task of a hung game does the
+  same. Closes when: `haltest kill` with End Task, and a look at
+  DDRAW.DLL's lock after a kill. Evidence: `docs/ddi/runtime.md` 10.
+- **MTRR.VXD refuses write-combining** in the reference VM (BAR1,
+  STATUS_NOT_SUPPORTED c00000bb) and on the test PC for the VBE
+  framebuffer in BAR3 (c0000001), though it takes BAR1 on the test PC;
+  the VxD falls back to PAT. Why is not understood (QEMU's CPU model,
+  the MTRR count, the range). Closes when: explained from MTRR.VXD's
+  code or the MTRR state, or dropped. Evidence: `docs/hw/card.md`
+  "BAR1 write-combining", "Not understood"; `docs/ddi/runtime.md` 13.
+
+## Applications
+
+- **3DMark2000**: its CPU test reports that it cannot run (the message
+  not read; the guest CPU has SSE); the two Image Quality tests and runs
+  at 32 bpp or another resolution are not run. Closes when: one run
+  reads the CPU test's message and runs the IQ tests, in
+  `docs/compat.md` "3DMark2000 v1.1".
+- **The UT2003 demo's drops in play** (Direct3D) were seen by hand
+  (2026-11-07), not measured; the benchmarks run smoothly. Needs hands
+  on the keyboard. Closes when: a played match with the HAL's flip
+  statistics is in `docs/compat.md` "Unreal Tournament 2003 demo
+  (v2206)".
+- **The UT2003 demo's timer calibration** came out eight times too high
+  once (25759 MHz, 2026-11-15), which made that Direct3D botmatch figure
+  unusable; why is not known (the VM's clocks?). Closes when: it recurs
+  and is traced, or is dropped after more clean runs. Evidence:
+  `docs/compat.md` "Unreal Tournament 2003 demo 2206 with its OpenGL
+  renderer in the VM".
+- **The UT2003 demo's OpenGL renderer, not run**: the menus, other maps,
+  a window, a 16-bpp desktop, detail settings other than the reference
+  ini (the benchmarks and a ten-minute match have run). Closes when: run once and
+  recorded in `docs/compat.md`.
+- **Unreal Tournament's OpenGL renderer, not looked at**: what
+  `LODBias` and `MaxAnisotropy` change in the picture, the two renderers
+  side by side by eye, the editor (several viewports sharing textures);
+  and why a loop of the intro takes longer with OpenGL (74.3 s against
+  68.3 s on the test PC, 76-79 s against 64-67 s in the VM) though the
+  frame rates are level. Closes when: one session covers them, or they
+  are dropped. Evidence: `docs/compat.md` "Unreal Tournament 436 with
+  its OpenGL renderer in the VM", "The bare-metal runs on the test PC".
+- **Unreal Tournament's dark lightmap frames under Direct3D.** With
+  OpenGL the game uploads dark lightmaps for single frames (measured;
+  gate 8.7 accepted it); whether its Direct3D renderer gets the same
+  frames is not measured. Closes when: an upload log in the HAL's TEXBLT
+  path over the fly-by tells. Evidence: `docs/compat.md` "Three drawing
+  defects in Quake 2, Wolfenstein and Unreal Tournament".
+- **Deus Ex's OpenGL renderer has not run** (its strings are read; it
+  looks for `GL_EXT_fog_coord` and `GL_EXT_secondary_color`, not
+  offered). Closes when: Deus Ex runs with OpenGlDrv and the result is
+  in `docs/compat.md` "Deus Ex 1.112fm: the OpenGL renderer".
+- **Quake 2 in a window on a 16-bpp desktop, and its window dragged by
+  hand**, have not run (full screen at 16 bpp and gltest's window cases
+  at 16 bpp have). Closes when: run once. Evidence: `docs/compat.md`
+  "Quake 2 (the retail CD) and Quake III Arena 1.11".
+- **SDK samples not judged in full**: MFCTex's preset texture-stage
+  effects (combo box), BumpEarth's device rebuild now that L6V5U5 is
+  offered (Alt-Enter once; the sample's own bug otherwise), VolumeFog
+  against a reference, Cull's second view, MFCPixelShader's shaders 1-5.
+  Closes when: each is driven once and judged. Evidence:
+  `docs/compat.md` "DirectX 7.0a SDK: Direct3D samples and tutorials",
+  "DirectX 8.1 SDK: Direct3D samples".
+- **To verify: the DX8.1 SDK sample count.** The gate log counts 36
+  samples, the table in `tests/sdk/README.md` names 34. Closes when: the
+  SDK's `bin` directory is listed and the table completed.
+- **DOS games on the games disk**: only Duke Nukem 3D is run. Closes
+  when: the others are tried in a full-screen DOS box and recorded in
+  `docs/compat.md`, or dropped.
+
+## Tools, tests and environment
+
+- **The ICD's census and test switches are not built**: `GlCensus` (log
+  every name asked of DrvGetProcAddress, every entry at its first call,
+  unknown enums, the pixel format, call counts), `GlExtOff` (hide named
+  extensions to test a game's fallbacks) and a `GLSEH=1` build with
+  framed gl* entries. Until then what a game calls is inferred from its
+  strings and the stub lines (Wolfenstein's fog judged by screenshots;
+  the UT2003 renderer's binding of glDrawRangeElements with
+  `GL_EXT_bgra`). Closes when: the switches exist and a census run per
+  game is in `docs/compat.md`. Evidence: `gl/design.md` 8.
+- **No tool sets the desktop mode.** Unreal Tournament's OpenGL
+  renderer sets no depth and the game puts the registry's mode back at
+  start, so its 16-bpp runs needed a one-off (ChangeDisplaySettings with
+  CDS_UPDATEREGISTRY). Closes when: `nvset` or a small `tools/win98`
+  tool sets and restores it.
+- **`nv50tool native-set --scale2` is never read**: the argument parser
+  matches `--scale2` first for `disp-set` (`disp_scale2`), so the later
+  `--scale1`/`--scale2` branch never sets `pol_scale2` and `native-set
+  --scale2 m` keeps the default (`tools/linux/nv50tool.c`). Closes when:
+  `--scale2` is handled per command and `native-set --scale2 full` shows
+  in the MODE_SET log line.
+- **PBUS MMIO read faults in nv50tool's dump ranges** (0x1100 bit 3):
+  only a rate-limited sample under nouveau is known, all in PFB
+  0x100000-0x100fff. Over VFIO nobody acks, so reading 0x9084 after
+  each register gives the full set; then `nv50tool dump` skips the holes
+  or reads and acks them (as nouveau's bus/nv50.c:68). Closes when: the
+  set is in `docs/hw/card.md` "MMIO quirks" and the dump does one or the
+  other.
+- **`ddtest flipat` counts an emulated chain as failures**: when the HAL
+  refuses a chain (on the VBE path, as the cap intends) DirectDraw
+  builds it in system memory and its flips never move the display
+  start; `flipat` reports 3 failures where it should say "emulated".
+  Closes when: the test says so. Evidence: `docs/hw/display.md`
+  "Framebuffer placement".
+- **`winupdate.sh` leaves `nv50gl.dll` out**: it stages four of the five
+  driver files on a PC; the ICD goes by hand. Closes when:
+  `gl32/nv50gl.dll` is in its FILES list and the check after the
+  restart covers it. Evidence: `tools/remote/winupdate.sh`.
+- **The kit's `BENCH\DISPPROBE.EXE` is not an 8.3 name**, which
+  `install/baremetal.sh` promises (a FAT copy gets `DISPPR~1.EXE`).
+  Closes when: the kit names it in 8.3 form (and `install/BAREMETAL.md`
+  follows). Evidence: `install/baremetal.sh`.
+- **The kit's fresh install, cases not run**: starting from Windows'
+  "Standard PCI Graphics Adapter (VGA)" instead of VBEMP, a second
+  install over a removed one (Windows then offers the copy in
+  `INF\OTHER`), a colour depth change, and the first start at 640x480
+  (the copy kept VBEMP's 1024x768). Closes when: each has run once in a
+  VM copy. Evidence: `docs/testing.md` 3.4.
+- **To verify: the 0.9.0 strings in a guest.** The tab's About box, the
+  Version tab of the five driver files, dxdiag's driver version, the
+  first log lines of each driver file, `GL_VERSION` in a game's
+  console, the model name in the driver wizard, the INF copy's name in
+  `INF\OTHER`, and the downgrade prompt of an INF install over the
+  current build. Closes when: run in the VM or on the test PC and noted
+  in `docs/testing.md`. Evidence: `RELEASE-NOTES.md`.
+- **The video ROM shadow under KVM.** QEMU 10.2.1 stores the guest's
+  writes into the read-only PAM range 0xC0000-0xCDFFF, so the VDD's
+  blank fill destroys the VBIOS and `romguard.py` restores it. The QEMU
+  report in `issues/` is a draft (the source reading is not checked
+  against QEMU's tree). Closes when: QEMU honours the range under KVM
+  and `romguard.py` goes. Evidence: `docs/environment.md` 5.7.
+- **Crashes inside the VBIOS image, in the VM only.** After `VGATEST`
+  returns to text mode in its window, its INT 10h AH=0Fh dies on an
+  invalid instruction at C000:E570 (bytes that are data), and once a
+  windowed `COMMAND.COM /C NVSET.EXE` after 12 full-screen round trips
+  ended in "fatal exception 0D at C000:0000FFFF" (2026-11-15); the test
+  PC finishes the same program. The ROM shadow is the suspect; tools in
+  the VM avoid `COMMAND.COM`. Closes when: traced to the shadow (and
+  gone with the item above), or reproduced on a PC. Evidence:
+  `docs/environment.md` 5.7.
+- **To verify: the option ROM stop at a VM start** (once, 2026-11-14;
+  and KVM's "emulation failure at EIP 0xa0000" restarts before): most
+  likely the iGPU's VGA memory decode, switched off at every start
+  since. Closes when: no recurrence over a working week of VM starts,
+  or a recurrence with the decode off. Evidence: `docs/environment.md`
+  4.5.
+- **An SMB share for the guest.** Windows 98 needs SMB1 with
+  LANMAN/NTLM, which current Samba disables and QEMU's built-in `smb=`
+  cannot enable; the way is an smbd of our own (`server min protocol =
+  NT1`, guest access) through `-netdev user,guestfwd=...`, plus the
+  guest's network client. The gain is modest (the transfer disk, CD
+  images and nvagent do the job). Closes when: the guest maps the share
+  and sees a file `make deploy` put there, or the share is dropped from
+  `run-win98.sh` and `deploy.sh`. Evidence: `docs/environment.md` 5.17.
+- **The root helpers fix the reference host's addresses.**
+  `nvlegacy-gpu-bind` and `nvlegacy-igpu-vgamem` hold the card's and the
+  iGPU's PCI address in the file (by design, not the caller's), and
+  `host-setup.sh` writes the card's address into the driverctl sudoers
+  lines; another host edits three places. Closes when: `host-setup.sh`
+  writes them from `vm.conf` at install time (roadmap item 3 needs it).
+  Evidence: `docs/environment.md` 3.5; `docs/plans/8800gt.md`.
+- **The HAL's imports are audited by DLL name only.** A deny list of
+  the KERNEL32 exports that start with the 16-bit thunk pattern (`mov
+  cl, n` / `jmp`) would make the "no Win16 lock in a callback" rule
+  mechanical (a holder that thunks deadlocks against a waiter holding
+  the Win16 lock until the 10 s takeover). Closes when: `check_imports`
+  gains it. Evidence: `hal32/design.md` 3.
+- **`install-display.sh`'s key sequence predates the GeForce tab**: it
+  drives Display Properties blind to install a driver from an INF.
+  Closes when: rechecked on a snapshot and fixed, or the script removed
+  in favour of the manual steps. Evidence: `docs/tools.md`.
+- **`nouveau-dump.sh` reads a fixed set of ranges**; the fan work's
+  PNVIO and PTHERM ranges were added by hand. Closes when: the script
+  takes extra ranges on its command line. Evidence: `docs/tools.md`.
+- **`-D__MSVCRT_VERSION__=0x600`** would turn post-VC6 CRT calls into
+  compile errors for the guest tools that import msvcrt (gdibench); the
+  HAL and the ICD import none, and the current mingw-w64 defaults to
+  0x600 already. Closes when: pinned in `tools/win98/Makefile`, or
+  dropped because no tool needs it. Evidence: `docs/toolchain.md`.
+- **To verify: the cost of a PIT read on a PC.** In the VM a ring-3
+  `GetTickCount` costs about 14 us (two trapped PIT accesses); on a PC
+  it should be about a microsecond. Closes when: measured on the test
+  PC and in `docs/environment.md` 5.18.
+- **To verify: capview after a re-plug.** Without capd, capview's
+  reader ends when the capture device is re-plugged; the script then
+  waits for the device and starts again, a path never seen run. Closes
+  when: a re-plug with capview running (capd stopped) shows the window
+  coming back. Evidence: `docs/environment.md` 5.14.
+- Not understood (pointers): `docs/hw/card.md` "Not understood" (the
+  garbled POST of card A with the iGPU first after a cold boot; a card
+  nouveau never touched under vfio's bus reset after a power-off; D3hot,
+  never observed, so the host keeps `vfio-pci.disable_idle_d3=1`).

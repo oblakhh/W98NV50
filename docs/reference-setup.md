@@ -43,12 +43,17 @@ Graphics enabled with iGPU multi-monitor. **Init Display First: IGP**
 card stays cold until the VM's option ROM POSTs it (environment.md
 section 2), and the iGPU is the boot VGA (`boot_vga` 1 on 00:02.0, 0 on
 01:00.0; 2026-11-01, 2026-11-14), so `run-win98.sh` switches the iGPU's
-VGA memory decode off at every VM start (environment.md 5.7). The
-host's mouse controller shares IRQ 16 with the card's line
-(environment.md 4.5).
+VGA memory decode off at every VM start (environment.md 5.7). Card A
+was last measured cold here on 2026-11-01, before the PEG setting; back
+on IGP, card B is cold after a host reboot (PMC_ENABLE `40030000`,
+`docs/hw/card.md` "POST and reset behaviour") and the VM's option ROM
+POSTs it (2026-11-14). The host's mouse controller shares IRQ 16 with
+the card's line (environment.md 4.5).
 
 **Operating system.** Ubuntu 26.04 LTS (26.04.1) with GNOME, kernel
-7.0.0-42-generic, QEMU 10.2.1, SeaBIOS 1.17.0, Mesa 26.0.8, GCC 15.2.0,
+7.0.0-42-generic (kernel arguments `intel_iommu=on iommu=pt
+vfio-pci.disable_idle_d3=1`, environment.md 3.2; on this kernel a
+`trace_pipe` reader loses mmiotrace data, environment.md 4.6), QEMU 10.2.1, SeaBIOS 1.17.0, Mesa 26.0.8, GCC 15.2.0,
 Python 3.14.4, Open Watcom 2 snapshot "Oct 31 2026", MinGW-w64
 `13-win32` (measured 2026-11-01 to 2026-11-13; the toolchain's details
 in [toolchain.md](toolchain.md) "Versions"). driverctl 0.115-2build1
@@ -118,13 +123,13 @@ is ever needed. (The shutdown finding is written up in `issues/`.)
 | Part | What |
 | --- | --- |
 | Board | Gigabyte GA-H55M-UD2H, Award BIOS F11 |
-| CPU | Intel Core i3 540 (its own graphics off) |
+| CPU | Intel Core i3 540 (Clarkdale, 2 cores, 3.06 GHz; its own graphics off) |
 | RAM | 4 GB |
-| Disk | Windows 98 SE (QuickInstall) on its own SSD, DirectX 9.0a |
-| The card | card A since 2026-11-14, in the long PCIEX16 slot; the driver runs there since 2026-11-15 |
+| Disk | Windows 98 SE (QuickInstall) on its own SSD, DirectX 9.0a; a resident DOS program and other device drivers added after 2026-11-15 |
+| The card | card A (VBIOS 62.92.89.00.07) since 2026-11-14, in the long PCIEX16 slot; the driver runs there since 2026-11-15 |
 | Remote control | nvagent in `C:\NVAGENT`, started at boot, `/allow` the reference host, its own token file on the reference host |
 | Input before Windows | a PS/2 or USB keyboard, or the reference host's external USB keyboard and mouse |
-| Picture | the capture device on card A's port 1 |
+| Picture | the capture device on card A's port 1; the desktop at 1024x768x32, centred in the capture device's 1920x1080 at 60 Hz. With two screens (2026-11-19): the monitor on port 2 over DVI-D at 1920x1200, the capture device on port 1 at 1920x1080, both digital |
 
 **BIOS settings as found and used** (install/BAREMETAL.md section 2 has
 them as instructions): Init Display First: PEG; the onboard graphics
@@ -146,8 +151,11 @@ off; SATA mode as Windows 98 was installed; USB Legacy Function enabled
   errors") and uses the BIOS's assignments, which are consistent. The
   GeForce shares IRQ 10 with other devices.
 - **MTRR.VXD refuses write-combining** for the VBE modes' linear
-  framebuffer (status c0000001, 2026-11-19), as it does in the VM, so
-  the VxD falls back to the PAT (`LfbWC`, testing.md 2.3).
+  framebuffer, BAR3's upper half (status c0000001, 2026-11-19), as it
+  does in the VM, while it accepts BAR1: the firmware's MTRRs set
+  f0000000-ffffffff uncached, over that range. The VxD falls back to the
+  PAT (`LfbWC`, testing.md 2.3; `docs/hw/card.md` "BAR1
+  write-combining").
 - **nv50.drv's DGROUP moves** between DriverInit and Enable, from
   `9077c640` to `907bf480` (2026-11-15; toolchain.md "16-bit driver
   logging").
@@ -182,11 +190,16 @@ adapter on the reference host and a null-modem cable would carry the
   stream. Its measured quirks (no-signal second, YCbCr decode without the
   EDID handshake, smeared columns, false colours on dark blue, "no
   signal" for certain black borders) are in environment.md 5.14.
-- **The analog monitor**: EIZO EV2436W, an LCD with VGA input, native
-  1920x1200, on a DVI-I-to-VGA adapter. It answers DDC with an EDID 1.3
+- **The analog monitor**: EIZO EV2436W, an LCD with VGA and DVI-D
+  inputs, native 1920x1200, on a DVI-I-to-VGA adapter as the analog
+  monitor and on DVI-D as a digital monitor (EDID range 59-61 Hz). It answers DDC with an EDID 1.3
   on its connector (2026-11-08); as the primary it ran at 75 Hz
   (2026-11-09). Under nouveau on the other connector it once answered
   DDC without an EDID and was forced on (2026-11-01).
+- **What watching costs the host**: a capture viewer window
+  (`capview.sh`, ffplay) takes about 45 % of a core and capd's ffmpeg
+  about 9 %; a remote desktop server (gnome-remote-desktop) loads the
+  host too (environment.md 5.19, 2026-11-10).
 - **The webcam**: a Logitech C920 aimed at the analog monitor
   (`tools/vm/camshot.sh`); it forgets its controls after a USB reset.
   The phase 2-5 gates' evidence was its photos of the analog monitor.

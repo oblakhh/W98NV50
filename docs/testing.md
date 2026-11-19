@@ -12,9 +12,10 @@ a date in parentheses is the evidence.
 Contents: 1. `make test`; 2. Card tests on Linux (2.1 preconditions, 2.2
 `make hw-test`, 2.3 nv50tool, 2.4 the stress test, 2.5 shader-gpu, 2.6
 gl-gpu, 2.7 gl-ref); 3. Guest test programs (3.1 output conventions, 3.2
-the programs, 3.3 running them in the VM, 3.4 fresh install); 4.
-Applications (4.1 SDK samples, 4.2 games, 4.3 benchmarks); 5. Golden
-images and references; 6. Reading the evidence; 7. Bare metal.
+the programs, 3.3 running them in the VM, 3.4 fresh install, 3.5
+hands-on display tests on a PC); 4. Applications (4.1 SDK samples, 4.2
+games, 4.3 benchmarks); 5. Golden images and references; 6. Reading the
+evidence; 7. Bare metal.
 
 | Level | Runs where | Entry point | Needs |
 | --- | --- | --- | --- |
@@ -275,7 +276,7 @@ header comment of `tools/linux/nv50tool.c` and its usage line.
 | `clocks [--rom f]` | the PLLs as set and the VBIOS performance levels | no |
 | `therm [auto\|fixed N\|vbios] [s]` | the fan control of `core/therm.c` over VFIO for s seconds, the PWM put back as found at the end | yes |
 | `vram-test` | heap allocation, 1 MiB written and read back through BAR1 | VRAM only |
-| `vbe-fb` | where the VBE modes' PhysBasePtr (BAR3 + 16 MiB) points before and after `init`: 4096 words at six offsets against BAR1 and, where the carve-out reaches past BAR3 + 16 MiB (a core without the VBE alias), against instance memory through the PRAMIN window; a last line per pass says whether BAR3 + 16 MiB is VRAM 0 at all six (docs/hw/display.md "Framebuffer address") | reads only; runs `init` |
+| `vbe-fb` | where the VBE modes' PhysBasePtr (BAR3 + 16 MiB) points before and after `init`: 4096 words at six offsets against BAR1 and, where the carve-out reaches past BAR3 + 16 MiB (a core without the VBE alias), against instance memory through the PRAMIN window; a last line per pass says whether BAR3 + 16 MiB is VRAM 0 at all six (docs/hw/display.md "Framebuffer address"). Expected: 4096 of 4096 words equal BAR1's at all six offsets, the same before `init`, each pass ending "BAR3 + 16 MiB is VRAM 0 at 6 of 6 offsets"; its Windows-side twin is `LFBTEST` in a full-screen DOS box under the driver (section 3.2) | reads only; runs `init` |
 | `storm-state` | test only: leaves the card as the frozen boot's reproduction found it (a BAR fault pending, PMC_INTR_EN = 1, the BARs in VM mode, no fini), for `tools/vm/poststate.py` and a VM start (docs/hw/display.md "What survives the VM's POST"); undo with any command that runs to its end, soon: the host's line has no handler | yes |
 | `init` | full bring-up through PGRAPH (`nv50_core_init`), a summary | yes |
 | `chan-test` | init, a channel, M2MF/2D/3D bound, three fence round trips | yes |
@@ -289,9 +290,9 @@ header comment of `tools/linux/nv50tool.c` and its usage line.
 | `disp-state` | PDISPLAY status and the core method mirror | no |
 | `disp-init [--dump f] [--hold s]` | brings up the EVO core channel (also the recovery of environment.md 4.5) | yes |
 | `disp-ports` | init, then what is on each port (API 9) | yes |
-| `disp-set ...` | a native mode with a test pattern, scaling, LUT, cursor, a second head (options in the usage line) | yes |
-| `native-set ...` | the VxD's own display sequence through the api.h calls (primary, secondary, scaling, refresh, `--identify`, `--release leave\|fini\|full`) | yes |
-| `disp-reset` | nouveau's PDISPLAY reset alone (the POST's 0x3c3 sequence: VPLLs parked, PMC_ENABLE bit 30 off for 10 ms), the state before, 0x610200/0x610030/0x6194e8/0x610010 after; not yet measured on the card (docs/open-points.md), last in a session | yes |
+| `disp-set ...` | a native mode with a test pattern, scaling, LUT, cursor, a second head (options in the usage line; beside them `--out2 N[,M]`, `--mode2 WxH` and `--scale2 m` for the second head, `--flip-test N` for N timed base flips on every head up) | yes |
+| `native-set ...` | the VxD's own display sequence through the api.h calls: `--primary 1\|2`, `--secondary on\|off`, `--scale1 m`, `--refresh N\|optimal`, `--src WxH`, `--bpp`, `--hold s`, `--identify S` (DISP_IDENTIFY for S seconds of the hold), `--then-primary N` (a second MODE_SET with that primary), `--release leave\|fini\|full`. The one-head `--outputs` of API 7 is gone (API 9's ports) | yes |
+| `disp-reset` | nouveau's PDISPLAY reset alone (the POST's 0x3c3 sequence: VPLLs parked, PMC_ENABLE bit 30 off for 10 ms), the state before, 0x610200/0x610030/0x6194e8/0x610010 after; it frees a core channel busy for good, but a mode set after it fails until a POST (card B, 2026-11-18: docs/hw/display.md), so run it last in a session | yes |
 
 **The display recovery's test hooks** (`core/disp/disp.h`
 `nv50_disp_hooks`, `core/disp/design.md`), with `disp-set` and
@@ -316,7 +317,8 @@ stage 2 or 3 is recoverable, a lost stage 1 is not).
 **The same switches in the VM and on a PC** are DWORDs under
 `HKLM\Software\nvlegacy\nv50` (in the VM `tools/vm/nvreg.sh NAME
 VALUE|del` sets them through nvagent; the kit has `.REG` files for the
-ones a user may need):
+ones a user may need). Every DWORD the VxD reads is listed in
+`vxd/design.md` section 7 "Registry switches"; the test-related ones:
 
 | Value | Read | What |
 | --- | --- | --- |
@@ -673,7 +675,7 @@ unless said otherwise).
 | `d3dtest` | the DX7 Direct3D HAL: targets and clears, pre-transformed scenes against DX7's RGB software device (coverage exact, colours within tolerance; the fill rule exact), textures (every format, filtering, address modes, mip selection, DXT1-5 with NVIDIA's DXT1 decode, TEXBLT), bump mapping, colour keying, table fog, ZBIAS, transform and lighting against the runtime's software T&L, legacy DX5/DX6 interfaces, dither, anisotropy, forced FSAA | none: everything; `aniso`, `bump`, `ckey`, `fog`, `fsaa`, `legacy` (with dither), `dither`; `fs16` (a probe); `entries`: GetInfo, SetRenderTarget and the clears of the DX7, DX6, DX5 and DX3 interfaces, each clear read back; `exitlive`: a DX7 device left alive at ExitProcess (DDHELP's ContextDestroyAll) | 299 lines, 0 failures; `legacy` 111 lines, 0 failures (2026-11-18); `entries` 8 checks, `exitlive` 2 (2026-11-17); 125 checks at the Direct3D gate |
 | `d3d8test` | the DX8 path: caps and formats as an application sees them, user-memory / vertex-buffer / indexed draws, vertex declarations over streams, state blocks, blend ops, the colour write mask, DX8 filters, vs 1.1 and ps 1.1-1.4 scenes (shaders assembled at build time), user clip planes behind a vs (clip space), fog after a shader, anisotropy, FSAA (forced and explicit, MULTISAMPLEMASK), ZBIAS, limits (4096x4096 textures, MaxTextureRepeat), point sprites, Present rates, a full-screen device's exit (its last unpresented draws must not land on the repainted desktop) | none: everything; `fsaa`, `aniso`, `limits`, `present`, `exit` | 354 lines, 0 failures (2026-11-18); `exit` 4 lines; `present` 21 lines, every interval measured; `fsaa` 144 lines, 0 failures (2026-11-14); 195 checks at the DX8 gate |
 | `gammatest` | the gamma ramp through GDI, IDirectDrawGammaControl and IDirect3DDevice8, each read back through the API and through the VxD (GAMMA_GET, GAMMA_LUT), held 3 s with a `HOLD` line for the capture device | none: all; `gdi`, `ddraw`, `d3d8`, `crash` (a child killed with a ramp set), `hold` (GDI's half ramp for 20 s) | 175 lines, 0 failures, 0 skips (2026-11-18) |
-| `haltest` | the HAL from several processes at once (`hal32/design.md`, the HAL lock): children of itself, all windowed, synchronised by named events; roles `dd` (fill, Blt, Lock and read back every pixel), `tex7` (DX7 mipmapped textures made, locked, released), `d3d8` (a textured quad per new texture, the centre read back), `sb8` (state blocks recorded interleaved with a partner), `kill`, `abandon`, `mix` (d3d8 and dd in one process); afterwards video memory and the VxD's BOs back where they were. Faults injected into each entry point (the structured-exception frame) | `stress [s [roles]]` (default 60 s, dd,tex7,d3d8,d3d8), `sb`, `kill [n]`, `abandon [same]`, `set NAME N` (a DWORD of the HAL's registry key), `role ROLE ...` (one child); `fault ENTRY KIND [AFTER [COUNT [ROLE]]]` (a victim child armed with `SehTest` for its pid beside a bystander, then a dd pass and the leak check; the victim logs every HRESULT that is not S_OK), `fault arm ENTRY KIND [AFTER [COUNT [PID]]]` (the switches only; then any program), `fault all KIND`, `fault disarm` | 2026-11-14: `stress 300` 6.06 million lock acquisitions, 0 waits; `stress` three times and `stress 15 d3d8,tex7` four times 0 failures, 556 000 d3d8 draws; `sb` 20 rounds, `abandon`, `abandon same` 0 failures; `kill 5` (LockHoldMs 2000) four deaths inside CreateSurfaceEx taken over at once, then DDRAW.DLL's clients wedged (the runtime's, docs/ddi/runtime.md sections 5 and 10). `fault` for entries 5, 8, 9, 10, 15 (d3d8 and tex7), 18, 19 and 25 (kinds 1, 3-7) 0 failures each, one FAULT line per fault, the lock given back; `fault 25 1 0 100` the context dead after 16 |
+| `haltest` | the HAL from several processes at once (`hal32/design.md`, the HAL lock): children of itself, all windowed, synchronised by named events; roles `dd` (fill, Blt, Lock and read back every pixel), `tex7` (DX7 mipmapped textures made, locked, released), `d3d8` (a textured quad per new texture, the centre read back), `sb8` (state blocks recorded interleaved with a partner), `kill`, `abandon`, `mix` (d3d8 and dd in one process); afterwards video memory and the VxD's BOs back where they were (the leak check is the parent's, after every child is gone; a child retries DDERR_SURFACEBUSY). Faults injected into each entry point (the structured-exception frame) | `stress [s [roles]]` (default 60 s, dd,tex7,d3d8,d3d8), `sb`, `kill [n]`, `abandon [same]`, `set NAME N` (a DWORD of the HAL's registry key), `role ROLE ...` (one child); `fault ENTRY KIND [AFTER [COUNT [ROLE]]]` (a victim child armed with `SehTest` for its pid beside a bystander, then a dd pass and the leak check; the victim logs every HRESULT that is not S_OK), `fault arm ENTRY KIND [AFTER [COUNT [PID]]]` (the switches only; then any program), `fault all KIND`, `fault disarm` | 2026-11-14: `stress 300` 6.06 million lock acquisitions, 0 waits; `stress` three times and `stress 15 d3d8,tex7` four times 0 failures, 556 000 d3d8 draws; `sb` 20 rounds, `abandon`, `abandon same` 0 failures; `kill 5` (LockHoldMs 2000) four deaths inside CreateSurfaceEx taken over at once, then DDRAW.DLL's clients wedged (the runtime's, docs/ddi/runtime.md sections 5 and 10). `fault` for entries 5, 8, 9, 10, 15 (d3d8 and tex7), 18, 19 and 25 (kinds 1, 3-7) 0 failures each, one FAULT line per fault, the lock given back; `fault 25 1 0 100` the context dead after 16 |
 | `sehtest` | the HAL's structured-exception frame (`hal32/seh.h`) in an ordinary process: kinds 1-5 caught and answered (read and write of 0x10, a call of 0xFF0, integer division by zero, `ud2`); EBX/ESI/EDI/EBP/ESP and fs:[0] after a fault as before; 100 000 faults in a loop (the time per fault); a second thread; a guard inside a guard; KERNEL32's own frames (`IsBadReadPtr`, `lstrlenA`); the unwind of a frame below ours and through ours from a frame above; the x87 state after a fault; a fault inside the log, answer and resume stages; the first bytes of KERNEL32's RtlUnwind | none: RtlUnwind and a jump (the HAL's way); `ctx`: the changed CONTEXT | both variants 0 failures: a fault 1.5 us (jump) / 1.0 us (context), a guarded call without one 6.7 ns; the access-violation record's two parameters are 0 and ffffffff whatever the access (2026-11-14, docs/ddi/runtime.md section 10) |
 | `gdibench` | nv50.drv's 2D path through GDI | none: timings with GPU drawing on, off, on; `check`: 27 cases drawn by the GPU and by the DIB engine, compared pixel for pixel (lines `gdicheck:`); `matrix`: the check in every mode of 8 bpp and up, switched live; `soak N`: N minutes of random drawing with the cursor visible, a check every minute, a mode switch every ten; `stats`; `trap`: a PGRAPH trap and its recovery time | `matrix` 15 modes, 0 pixels different; `soak 60` 2.9 million operations, 59 checks, 5 mode switches (2026-11-02) |
 | `xmmtest` | SSE state across task switches: CPUID, CR4.OSFXSR, 4 threads each with its own XMM and MXCSR pattern over thousands of switches, an SSE2 integer instruction | none; exit code 0 = all good | ok with `-cpu pentium3,+sse2` (2026-11-09) |
@@ -684,6 +686,7 @@ unless said otherwise).
 | `glprobe` | what Windows 98's `OPENGL32.DLL` and GDI offer an OpenGL ICD, changes nothing: `OPENGL32.DLL`'s and `GDI32.DLL`'s version resources and where the ICD loader's strings (`OpenGLdrivers`, the `Drv*` names, `wgl*PixelFormat`) sit in their bytes; `QUERYESCSUPPORT` for 0x1100-0x1102 with two of nv50.drv's escapes as controls; the `OpenGLdrivers` keys and SYSTEM.INI/WIN.INI sections; every pixel format GDI describes on a `CS_OWNDC` window and `ChoosePixelFormat` for two game requests; a context on the generic format with the four `glGetString` strings and `wglGetProcAddress` of extension entry points; `GetRandomRgn(SYSRGN)` with the window, client and DC origin beside it, half covered, a quarter covered, uncovered; the time of `GetClientRect`+`ClientToScreen`, `GetRandomRgn`+`GetRegionData` and `GET_INFO`. Lines also in `C:\GLPROBE.TXT`; `done: N failure(s)` counts calls that failed (`FAIL` lines), not answers such as "absent" | none | run in the VM and on the test PC (2026-11-15, docs/ddi/runtime.md) |
 | `nvinfo` | loads nv50core.vxd from its own directory, GET_INFO, a few REG_PEEKs, unloads; output on the console and `NVINFO.TXT` | `/hold` keeps it loaded 60 s | for a guest without the installed driver: with the driver installed it loads a second copy |
 | `vbetest` | `drv16/vbe.c`'s mode list from a Win16 app through DPMI; sets no mode | none; built only with `make -C tools/win98 vbetest` | 27 LFB modes, VBE 3.00 (2026-11-01) |
+| `LFBTEST` (DOS, `tools/dos/lfbtest`, the kit's `BENCH\`) | BAR3's VBE alias as a DOS program sees it: a 640x480 VBE mode with the linear framebuffer at PhysBasePtr, colour bars drawn and read back (`tools/dos/README.md`) | `[seconds] [mode]` | in a full-screen DOS box under the driver: its eight colour bars in a white frame on the screen, `PhysBasePtr = BAR3 + 1000000` in `C:\LFBTEST.LOG`, the desktop back afterwards (`docs/hw/display.md` "Framebuffer address"); `nv50tool vbe-fb` (2.3) is the same check from Linux |
 | `HELLO.EXE` (`make -C tools/win98 hello-test`) | the MinGW DLL recipe on Windows 98: the probe DLL, one with a TLS directory without callbacks, one with subsystem 5.0; writes `D:\HELLO.TXT` | none | answered (2026-11-01, toolchain.md "Settled questions" 1 and 5) |
 
 Tools that are not tests: `nvlog` (the log ring into a file), `nvset` (the
@@ -801,6 +804,104 @@ VGA mode, the VxD not loaded; left behind the five files in SYSTEM,
 `INF\OTHER\nvlegacyNV50.INF` and the three registry entries `REMOVE.REG`
 deletes (checked with `regedit /e`).
 
+### 3.5 Hands-on display tests on a PC
+
+Tests that need a person at the screens: cables pulled and plugged, a
+DOS game played, a picture judged by eye. They run on a PC with the kit
+installed (section 7); the test PC is the reference machine
+(reference-setup.md), and its results are quoted as such. The registry
+switches named here are in the table of section 2.3 (and
+`vxd/design.md` section 7 "Registry switches"); the kit's `.REG` files set them,
+and a change of `LfbWC` or `MiniVDD` needs a restart. Logs: `NVLOG` on
+the PC (section 7), `C:\VBEPACE.LOG` for VBEPACE (`tools/dos/README.md`).
+
+**Screens plugged in while Windows runs** (hotplug by rescan, the
+build with `DISP_RESCAN`). The rescan runs while the GeForce tab is
+shown (every 4 s) or on `NVSET rescan`; it skips the primary's port by
+design. On the test PC, with the capture device on port 1 and port 2
+the primary, pulling and re-plugging the non-primary screen is seen by
+the rescan (`native: rescan: port 1: digital ... -> none` and back
+after 4 s) and its picture comes back; pulling the primary's screen
+changes nothing (the test PC, 2026-11-19). With the second screen
+plugged in after the start:
+
+1. Start Windows with one screen on port 1, "Second screen: Same
+   picture" set. Plug the second screen into port 2. Open Display
+   Properties > Settings > Advanced > GeForce: within 4 s the page
+   names the screen on port 2 and it shows the desktop. Expected log
+   lines: `native: rescan: port 2: none screen ... -> digital screen`,
+   `settings: the screens changed`, `MODE_SET -> 0 ... secondary port
+   2`.
+2. With the page open, pull that screen: within 4 s "Port 2: nothing
+   found", the note "only one screen is connected". Plug it in again.
+3. The same with the screens swapped (the one left at boot on port 2,
+   the other plugged into port 1): the desktop stays on port 2 and
+   port 1 becomes the second screen; choosing "Port 1" as the primary
+   and Apply moves the desktop.
+4. An analog screen (the DVI-I to VGA adapter) plugged into the free
+   port: found by its EDID, or as "a screen without EDID" by the load
+   test. Pulled while it shows the desktop it stays listed (the load
+   test cannot run on a DAC in use): turn the second screen off and
+   on.
+
+A machine without a second screen tests the same path with
+`RescanTest` (section 2.3).
+
+**The second screen in a full-screen DOS box** (`DosSecond` 1, the
+default). With two screens connected, start a DOS program full screen
+(a VBE game such as Duke Nukem 3D, or `VBEPACE`), once with port 2 the
+primary and once with port 1 the primary: both screens show the DOS
+program, and the desktop comes back on both afterwards. `DosSecond` 0
+leaves the second screen dark instead. On the test PC both screens show
+the DOS program with either port the primary (the test PC, 2026-11-19).
+
+**Plain DOS against the DOS box** (`BENCH\VBEPACE.EXE`,
+`C:\VBEPACE.LOG`): `VBEPACE 20 vtpnf` once from the DOS start-up entry
+(no Windows, no driver) and once in a full-screen DOS box under
+Windows, and compare: whether the white band flashes at the top in
+phase f in plain DOS too, and whether the 33 ms flips of phases p and n
+are there too. `VBEPACE 20 vf` the same way compares the frames from a
+wrong display start (`DosFlip`) with plain DOS.
+
+**The line on which the display takes the start** (`DosFlipTest`, a
+test hook): set `DosFlipTest` (1, or n >= 16 for a window from line n
+on), run `VBEPACE 40 vf` in a full-screen DOS box and watch the screen
+(or the capture device with `tools/capture/capwatch.py`): while the
+window holds the line on which the display takes the start, frames from
+a wrong start come many times a second; the window that does it is the
+`TEST HOOK` log line of that moment. Run it in a scaled raster too (a
+VBE mode smaller than the screen). Delete the value afterwards.
+
+**The DOS box with the mini-VDD and write-combining** (`MiniVDD`,
+`DosFlip`, `DosRetrace`, `LfbWC` at their defaults):
+
+1. `NVLOG` right after the start: the VxD's two lines `bar3: the VBE
+   modes' linear framebuffer (f7000000, 16 MB): MTRR.VXD refused
+   write-combining (status c0000001), trying PAT on the mapping at ...`
+   and `bar3: the VBE modes' linear framebuffer: write-combining through
+   PAT entry 4 (...), 4096 pages` where MTRR.VXD refuses (the address is
+   the test PC's BAR3 upper half), or MTRR.VXD's acceptance, or a `[W]
+   bar3:` line that says why neither works.
+2. `VBEPACE 10 vm` in a full-screen DOS box: `C:\VBEPACE.LOG`'s `mem:
+   rows ... ns a byte` (a few ns or less with write-combining, tens
+   without) and `mem: columns`. `LFBWC0.REG` and a restart give the
+   figures without it; `LFBWC1.REG` and a restart put it back. The
+   test PC with it: rows 1 ns a byte (an 800x600 page in 500 us),
+   columns 96 ns a byte (46 ms a page); the retrace bit 399 us long
+   with CR11 (105 us without), 297 retraces in 5 s, none missed; a 3DAh
+   read 1.28 us, a trapped 3D4h write and 3D5h read 3.17 us (the test
+   PC, VBEPACE `vm`, 2026-11-19; `docs/hw/display.md`).
+3. Duke Nukem 3D for ten minutes: judge the pace by eye and read the
+   log's `from one start to the next: ... one frame x, ... two frames
+   y` (the mini-VDD's flip statistics, section 2.3). The test PC: 82 %
+   of the frames in one frame, 14 % in two (65 % and 28 % with the
+   framebuffer uncached; `docs/compat.md`).
+4. Windows' own use after it (the desktop, a Direct3D game, a DOS box
+   in a window): as before the DOS game.
+5. If anything is worse than without the mini-VDD's parts:
+   `LFBWC0.REG` and a restart; `DOSFLIP0.REG`, `DOSRETR0.REG`; and
+   `MINIVDD0.REG` for the DOS box without the mini-VDD.
+
 ## 4. Applications
 
 ### 4.1 SDK samples
@@ -835,7 +936,7 @@ DIR...` lists per game directory the OpenGL imports, the GL entry points
 and extensions named in its executables and renderer DLLs, the modules,
 pixel-format and driver hints and its GL settings in .ini and .cfg files
 (read-only; installers that are zip files are read in memory). The
-results are in compat.md.
+results are in compat.md "OpenGL in the games directory".
 
 ### 4.3 Benchmarks
 
@@ -877,8 +978,10 @@ sprites (2026-11-09; the comparison PC's Radeon X800: 74.9).
 
 **How to compare builds**: on a quiet host (no capture window: capd
 keeps the stream open headless; no remote desktop, nothing building;
-host load moves the game tests by 5-12 %, environment.md 5.19), back to
-back in one session, `nvset` checked first; or, inside one boot, A/B with
+`/proc/loadavg` below 0.5, noted with the results; host load moves the
+game tests by 5-12 %, environment.md 5.19), back to back in one session
+on one boot, three runs each and then the old build again, `nvset`
+checked first; or, inside one boot, A/B with
 a temporary registry switch between the two code paths (Motorhead's Z
 lock: 127 vs 142 fps in the same race, 2026-11-13). Record `top` during
 the game tests. `tools/vm/run3dm.sh` runs 3DMark2001 SE and keeps the
@@ -902,17 +1005,21 @@ shrinks says the frame is the GPU's. The profile beside them:
 `tools/vm/eipsample.py --hz 100` started at a debugcon line inside the
 timed part (the ICD's 512th swap, the HAL's first `flips: 600`; Unreal
 Tournament 2003's fly-by lasts about 12 s, not its 77 s of game time),
-runs added up to 1000 samples or more, `tools/win98/modlist` for the
-guest's modules, an unstripped link of the same build for the names and
-`objdump -d` of the hot addresses; the HAL's `Profile` 1 for Direct3D.
+runs added up to 1000 samples or more, its `--out` file kept,
+`tools/win98/modlist` for the guest's modules, an unstripped link of the
+same build for the names and `i686-w64-mingw32-objdump -d` of the hot
+addresses, read before a function's share is given a cause; the HAL's
+`Profile` 1 for Direct3D. When frame rates move less than the noise, the
+ICD's counters in a context's last log lines (`context drew`, `the
+process so far`) show whether a change did what it claims.
 
 ## 5. Golden images and references
 
-There are no golden images: `tests/sdk/README.md` plans comparisons
-against Windows XP with NVIDIA's driver on the same card
+There are no golden images: comparisons against Windows XP with
+NVIDIA's driver on the same card were planned
 (`tests/golden/<sample>/<res>.png`, judged by `tools/capture/compare.py`
-with a threshold), and neither the directory nor any capture from XP
-exists (docs/open-points.md). The DirectDraw, Direct3D and DX8 gates were
+with a threshold; `tests/sdk/README.md` "How they are judged"), and
+neither the directory nor any capture from XP exists (docs/open-points.md). The DirectDraw, Direct3D and DX8 gates were
 judged by photos of the monitor, capture frames and `fbdump.py` frames,
 by eye at the gates, and, pixel by pixel, by the test programs: d3dtest
 compares against DX7's RGB software device and the runtime's software

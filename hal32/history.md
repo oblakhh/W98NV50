@@ -188,7 +188,10 @@ epilogues were confirmed by `make hw-test` on 2026-11-08.
 - 2026-11-08: 3DMark2001's Advanced Pixel Shader water showed flashing
   blocks. Two fixes went in and stayed though neither changed the count:
   the constant buffers defined and bound once in `g3d_init` instead of
-  before every upload, and the texture cache invalidation. The blocks were
+  re-emitting `CB_DEF_ADDRESS_HIGH/LOW`, `CB_DEF_SET` and
+  `SET_PROGRAM_CB` before every `CB_ADDR`/`CB_DATA` upload (blocks of two
+  or more quads in 110 frames: 22 before, 20 after), and the texture
+  cache invalidation (18). The blocks were
   half-warps, and the cause was the backend placing texture register
   blocks anywhere; the fix (blocks on a multiple of 4) is in the backend,
   and PsDebug was made to bisect it (0x10 brings the old placement back).
@@ -327,8 +330,9 @@ a VRAM twin through BAR1 are uncached (the race below 10 fps); detiling
 with the 2D engine into VRAM first (7 GB/s) did not speed M2MF up. On
 2026-11-13 the conversion went into 512 KB bands overlapped with the
 copies (4.8 ms, the race 68 -> 127 fps, 1024x768 162 -> 256) and the
-write-back to a row comparison (1.8 ms + a 7.5 MB copy -> 0.7 ms); in the
-afternoon the conversion moved onto the card (`zpass.c`: 4.07 ms, 127 ->
+write-back to a row comparison (1.8 ms + a 7.5 MB copy -> 0.7 ms); the
+same day the conversion moved onto the card, a pass into an R16_UNORM
+target (`zpass.c`: 4.07 ms, 127 ->
 142 fps, 1024x768 251 -> 275, back to back).
 
 ## The HAL lock (2026-11-14)
@@ -387,7 +391,8 @@ freeing the pid's contexts (35bbb3b).
   `test_texmap` recorded the old words first (64d3243). One log line
   changed: V16U16 textures are logged at creation with the other signed
   formats (the old test, TIC word 0 masked with 0x7f, never matched it).
-- 2026-11-15: cube textures always CLAMP_TO_EDGE (acbcbb6); the DLL logs
+- 2026-11-15: cube textures always CLAMP_TO_EDGE (acbcbb6; until then
+  only the card tests clamped them); the DLL logs
   its attach and detach, which showed DDHELP as the only attach of a boot
   (bfb2de2).
 - 2026-11-17: flat shading through flat pixel inputs instead of

@@ -108,7 +108,7 @@ every draw's vertex fetch.
 
 | Directory | Holds | Compilers | Runs in |
 | --- | --- | --- | --- |
-| `gl/` | the GL implementation in portable C behind `gl_drv.h` | GCC (host tests, card runner; 32- and 64-bit clean), MinGW (nv50gl.dll). Not Open Watcom: rule 2 names `core/` and `shader/`; gl/ follows `pushbuf/g3d.h`, which is for 32-bit flat clients | Linux tests, Windows 98 ring 3 |
+| `gl/` | the GL implementation in portable C behind `gl_drv.h` (`build/libgl.a` on Linux, linked into the tests and gl-gpu; compiled into nv50gl.dll) | GCC (host tests, card runner; 32- and 64-bit clean), MinGW (nv50gl.dll). Not Open Watcom: rule 2 names `core/` and `shader/`; gl/ follows `pushbuf/g3d.h`, which is for 32-bit flat clients | Linux tests, Windows 98 ring 3 |
 | `gl/gen/` | the generated dispatch table and its committed inputs | `tools/gen/gldispatch.py` (rule 4) | build |
 | `gl/tests/` | host tests and the scenes shared by the card runner and the guest test | GCC | Linux |
 | `gl32/` | nv50gl.dll: the `Drv*` exports, pixel formats, drawables, the swap, `gl_os` over the VxD | MinGW i686, `-march=pentium4 -msse2`, no C runtime (`hal32/crt.c` compiled in as it is) | Windows 98, the game's process |
@@ -292,13 +292,14 @@ directly (`gl/hwstate.c`).
   boxes and 2D pictures and expect no border colour bleeding in, the
   behaviour of the drivers they were written on. GL 1.1's letter (the
   border colour blended in at the edge, `G3D_WRAP_CLAMP_GL`) under the
-  switch `GlClampSpec` = 1.
+  switch `GlClampSpec` = 1 (`gl_os.options` bit `GL_OPT_CLAMP_SPEC`,
+  `gl/gl_os.h`). The hardware's address modes are in `docs/hw/3d.md`.
 - `GL_TEXTURE_MAX_ANISOTROPY_EXT` goes into the TSC's anisotropy (16 at
   most) on a linear minification only; the driver tab's forced level
   comes through `gl_os.aniso`, asked once a batch, and raises a linear
   minification to it as the HAL's `texmap_sampler` does. On the card the
   level sampled under anisotropy is the extension's (a 16:1 footprint at
-  1, 2, 4, 16 samples level 4, 3, 2, 0; `docs/hw/3d.md`, 2026-11-16).
+  1, 2, 4, 16 samples level 4, 3, 2, 0; `docs/hw/3d.md` "Level of detail", 2026-11-16).
 - `GL_EXT_texture_lod_bias` is the unit's bias in the TSC entry of
   whatever texture it samples (13 bits, 8 of them the fraction: -16 to
   15 255/256); `GL_SGIS_texture_lod`'s base and maximum level are the
@@ -311,7 +312,7 @@ when a segment is full; constants uploaded as differences against a
 shadow (`g3d_cb_update`); the units' TIC/TSC entries bound before the
 programs, whose keys follow what the units sample; `VERTEX_ARRAY_FLUSH`
 after every copy (the vertex fetch keeps data across draws,
-`docs/hw/3d.md`). A copy into the ring needs no read-back: the kick's
+`docs/hw/3d.md` "Vertex fetch"). A copy into the ring needs no read-back: the kick's
 barrier (`PB_WMB`, a locked instruction, then a read through BAR1 before
 `IB_PUT`) makes the writes land, as for the HAL's vertex copies (section
 11).
@@ -404,7 +405,7 @@ and kinds (0x70/0x78/0x79 and 0x61/0x62/0x63; 4x and 8x compressed, as
 the HAL's forced buffers), drawn with `MULTISAMPLE_MODE`, multisample
 rasterization, the sample mask every sample, and points by the D3D
 raster rule (GL 1.3's multisample square; the OGL rule covers an uneven
-cross of samples, `docs/hw/3d.md`). Its single-sampled colour buffer
+cross of samples, `docs/hw/3d.md` "In OpenGL"). Its single-sampled colour buffer
 stays the picture every copy out reads, written by the HAL's bilinear
 resolve (`nv50_ms_resolve_blit` at `NV50_MS_RESOLVE_PHASE16`, 8x through
 a 2w x h intermediate: the same filter, origin and sample positions as
@@ -418,7 +419,7 @@ time, logged, while the buffers would leave less than 128 MB of
 `BO_STATS`), exceed 8192 elements across or down, or are refused.
 Unlike Direct3D's forcing (flip chains only) it covers windowed
 programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
-1024x768 at 2x, 4x and 8x (`docs/hw/3d.md`, 2026-11-16).
+1024x768 at 2x, 4x and 8x (`docs/hw/3d.md` "Multisampling", 2026-11-16).
 
 ## 7. Contexts, threads and entry points
 

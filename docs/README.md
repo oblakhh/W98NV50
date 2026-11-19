@@ -61,10 +61,22 @@ follows the same split.
 | `plans/` | Plans not yet executed: the GeForce 8800 GT (`8800gt.md`) and the shadow framebuffer (`shadowfb-plan.md`). Once a plan is executed, its facts are folded into the design documents and the plan moves to `history/plans/`. |
 | `history/` | The project archive, append-only (existing files are never edited): the design and the roadmap as they stood in 2026-11 (`DESIGN-2026-11.md`, `roadmap-2026-11.md`), the full gate log with the runs that did not pass (`gate-log-2026-11.md`), the public-release checklist (`public-release.md`), the record of the runtime's DP2 responses (`dp2-responses.md`), and the executed plans (`plans/`, text unchanged so that section citations still resolve). |
 
-The code folders' own documents: `core/`, `core/disp/`, `vxd/`,
-`drv16/`, `hal32/`, `shader/` (with `ir/`, `frontend/`, `backend/nv50/`),
-`gl/`, `gl32/`, `tab32/`, `pushbuf/`, `tools/` and `tests/` each have a
-`README.md`; `architecture.md` section 14 has the tree.
+The code folders' own documents (`architecture.md` section 14 has the
+tree):
+
+| Folder | Documents |
+| --- | --- |
+| `core/` (with `core/hw/`, `core/bios/`) | `README.md` each |
+| `core/disp/` | `README.md`, `design.md` (the display engine, the recovery ladder) |
+| `vxd/` | `README.md`, `design.md` (the VxD, the mini-VDD, the registry switches) |
+| `drv16/` | `README.md`, `design.md` |
+| `hal32/` | `README.md`, `design.md` (sections numbered and cited), `history.md` |
+| `shader/` | `README.md` (the compiler's overview); `ir/`, `frontend/` and `backend/nv50/` each a `README.md` and a `design.md` (section numbers kept from the former READMEs and `FF.md`) |
+| `gl/` | `README.md`, `design.md` (the OpenGL driver; section 13 the OpenGL gates' full wording) |
+| `gl32/`, `tab32/`, `pushbuf/` | `README.md` each |
+| `tools/` | `README.md` (the tool index) and a `README.md` per tool folder |
+| `tests/` | `README.md`, `games.md`, `sdk/README.md` |
+| `install/` | `README.md` and `BAREMETAL.md`, the kit's user documents |
 
 ## Where does a fact live
 

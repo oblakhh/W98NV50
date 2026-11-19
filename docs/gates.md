@@ -7,7 +7,8 @@ the runs that did not pass a gate, are archived unchanged in
 `docs/history/gate-log-2026-11.md`, and the dated hardware entries behind
 them in `docs/hw/history.md`. A gate is passed only when its exit
 criterion is met, the evidence is recorded and the owner has signed it
-off.
+off. Where a criterion asks for a right picture, a person judges it by
+eye on a monitor or the capture device.
 
 The tracks beside the phases (native modesetting and clone, the driver
 tab, stabilisation, the mini-VDD) have no gate rows; their steps and

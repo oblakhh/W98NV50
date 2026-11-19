@@ -15,7 +15,7 @@ Windows 98 is in `docs/ddi/runtime.md` section 12.
 | --- | --- |
 | `nv50cpl.c` | the COM server (class factory, `IShellExtInit`, `IShellPropSheetExt`, vtables in C), the page's dialog procedure, Apply |
 | `nv50cpl.h` | control ids and the CLSID |
-| `nv50cpl.rc` | the page's dialog (230x190 dialog units) and the version block |
+| `nv50cpl.rc` | the page's dialog (`IDD_PAGE`, 256x300 dialog units) and the version block |
 | `nv50cpl.def` | the exports (`DllGetClassObject`, `DllCanUnloadNow`) |
 | `nv50cpl.reg`, `nv50cpl-remove.reg` | the registration for the development loop (the INF does it on an install) |
 | `Makefile` | MinGW i686, called by `make win98` |
@@ -44,6 +44,16 @@ Windows 98 is in `docs/ddi/runtime.md` section 12.
   answer the escape; after a native failure in this session (GET_INFO
   `disp_state` FAILED) it stays usable with "applies at the next start".
   The Fan group when the driver does not drive the fan.
+- **The FSAA note** (`IDC_FSAA_NOTE` under the combo `IDC_FSAA`,
+  `nv50cpl.c` `fsaa_note`): the cost of the level at the desktop mode is
+  `nv50_fsaa_cost(width, height, bpp, level, stencil 1, back buffers 2)`
+  (`core/msaa.c`, the figure the HAL's fallback counts), set against what
+  DirectDraw may use: min(VRAM, 256 MB) less the framebuffer window
+  (GET_INFO `fb_gpu_size`, 16 MB when it is 0). It reads "At WxHxB: N MB
+  of video memory per game (of M MB)", or "N MB does not fit the M MB;
+  4x will be used" (the level `nv50_fsaa_fit` finds, or "no
+  antialiasing"), then "Applies to the next full-screen game." At 4x and
+  1024x768x32 it shows 48 MB of 240 MB (the reference VM, 2026-11-10).
 - **Screens plugged in later**: the page asks DISP_RESCAN when it is shown
   and every 4 s while it is; the labels follow, and with the second screen
   wanted the escape is sent once so it comes up (or goes off) at once. The
