@@ -24,8 +24,8 @@
  * Then the identity through the same API, and the VxD must show the LUT
  * off again at 16/32 bpp (or the palette alone at 8). DirectDraw and
  * Direct3D: what the runtime does when the application releases without
- * restoring the ramp is reported ("after release ...": an open question,
- * docs/ddi/open-questions.md), not judged.
+ * restoring the ramp is reported ("after release ...": open for d3d8,
+ * docs/ddi/questions-settled.md 26), not judged.
  *
  * The caps (DDCAPS2_PRIMARYGAMMA, D3DCAPS2_FULLSCREENGAMMA) are logged;
  * an API refusing a ramp without its cap is a "skip", with the cap a FAIL.

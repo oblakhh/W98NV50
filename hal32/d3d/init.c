@@ -335,7 +335,7 @@ static const struct { DWORD fmt, ops; WORD ms_flip, ms_blt; } fmt8[] = {
 
 /* GetDriverInfo2 (GUID_GetDriverInfo2, DD_GETDRIVERINFO2DATA first in
  * lpvData). Every query is logged: which ones the 9x runtimes send is
- * docs/ddi/open-questions.md 1-3. Unknown ones get DDERR_CURRENTLYNOTAVAIL
+ * docs/ddi/questions-settled.md 1-3. Unknown ones get DDERR_CURRENTLYNOTAVAIL
  * like vmhal9x's. */
 static void driver_info2(LPDDHAL_GETDRIVERINFODATA d)
 {
@@ -380,8 +380,8 @@ static void driver_info2(LPDDHAL_GETDRIVERINFODATA d)
         break;
     }
     case D3DGDI2_TYPE_GETMULTISAMPLEQUALITYLEVELS: {
-        /* docs/ddi/open-questions.md: never seen on 9x so far; one quality
-         * level per type we offer (the hardware has no quality knob) */
+        /* docs/ddi/questions-settled.md 8: never seen on 9x so far; one
+         * quality level per type we offer (the hardware has no quality knob) */
         DD_MULTISAMPLEQUALITYLEVELSDATA *m = (DD_MULTISAMPLEQUALITYLEVELSDATA *)q;
         m->QualityLevels = 1;
         n = sizeof(DD_MULTISAMPLEQUALITYLEVELSDATA);

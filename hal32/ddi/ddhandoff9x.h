@@ -65,7 +65,7 @@
  * windows-rs and the SDK text agree; DX7-era headers and vmdisp9x say
  * 0x0700). Each runtime reports its own version in DDVERSIONDATA and
  * D3DGDI2_TYPE_DXVERSION; which values the 9x DX9.0c runtime passes for
- * DX7/8/9 applications is an open question (docs/ddi/open-questions.md). */
+ * DX7 applications is an open question (docs/ddi/questions-settled.md 1). */
 #define DD_RUNTIME_VERSION      0x00000902UL
 
 /* Not a valid mode index. */

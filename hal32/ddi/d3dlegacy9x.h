@@ -278,7 +278,7 @@ typedef enum _D3DANTIALIASMODE {
 /* DX6/DX7 texture stage filter values (D3DTSS_MAGFILTER, MINFILTER,
  * MIPFILTER). They differ from the DX8+ D3DTEXF_* numbering; which one a
  * DX7 application's states arrive in at the DDI depends on the runtime
- * (see docs/ddi/open-questions.md). */
+ * (docs/ddi/questions-settled.md 12: DX7 contexts send DX7 numbers). */
 typedef enum _D3DTEXTUREMAGFILTER {
     D3DTFG_POINT         = 1,
     D3DTFG_LINEAR        = 2,
@@ -332,7 +332,7 @@ typedef enum _D3DTEXTUREMIPFILTER {
  * these D3DTSS_* numbers and sends sampler state through
  * D3DDP2OP_TEXTURESTAGESTATE. 12..25 are the DX8/DX7 numbers; 29..31
  * exist only at the DDI. How wStage encodes the displacement-map and
- * vertex samplers is open (docs/ddi/open-questions.md). */
+ * vertex samplers is not pursued (docs/ddi/questions-settled.md 11). */
 #define D3DTSS_ADDRESS                      ((D3DTEXTURESTAGESTATETYPE)12)
 #define D3DTSS_ADDRESSU                     ((D3DTEXTURESTAGESTATETYPE)13)
 #define D3DTSS_ADDRESSV                     ((D3DTEXTURESTAGESTATETYPE)14)

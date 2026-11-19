@@ -866,7 +866,7 @@ typedef struct _D3DHAL_DP2ADDDIRTYBOX {
  * d3dhal.h text; see SOURCES.md. --- */
 
 /* Followed by dwNumVertexElements D3DVERTEXELEMENT9 (whether the count
- * includes D3DDECL_END is open: docs/ddi/open-questions.md). */
+ * includes D3DDECL_END is not pursued: docs/ddi/questions-settled.md 9). */
 typedef struct _D3DHAL_DP2CREATEVERTEXSHADERDECL {
     DWORD dwHandle;
     DWORD dwNumVertexElements;
@@ -943,7 +943,7 @@ typedef struct _D3DHAL_DP2ISSUEQUERY {
 } D3DHAL_DP2ISSUEQUERY, *LPD3DHAL_DP2ISSUEQUERY;
 
 /*
- * Driver responses (docs/ddi/dp2-responses.md). After processing the
+ * Driver responses (docs/history/dp2-responses.md). After processing the
  * command buffer the driver may overwrite it with responses: each is a
  * D3DHAL_DP2RESPONSE header (bCommand = D3DDP2OP_RESPONSEQUERY or
  * D3DDP2OP_RESPONSECONTINUE) followed by wStateCount response records;
