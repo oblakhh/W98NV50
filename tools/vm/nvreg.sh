@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # nvreg.sh NAME VALUE|del ... - set or delete DWORD values under the guest's
 # HKLM\Software\nvlegacy\nv50 (the driver's switches that are not settings:
-# MiniVDD, DosSecond, DosFlip, DosRetrace, RescanTest, DispTest, DispFallback, LogTo)
+# MiniVDD, DosSecond, DosFlip, DosRetrace, DosFlipTest, LfbWC, RescanTest, DispTest, DispFallback, LogTo)
 # through nvagent: a .reg file put on C: and merged by regedit /s.
 #
 #   tools/vm/nvreg.sh RescanTest 1

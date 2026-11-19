@@ -28,6 +28,9 @@
  *               f  flips with 4F07h BL=00h as fast as they go, no wait
  *               p  flips through VBE 2.0's protected-mode interface (4F0Ah),
  *                  BL=80h, when the BIOS has one without a memory list
+ *               m  the linear framebuffer's speed: a page filled one byte
+ *                  at a time, in columns and in rows (ns a byte: uncached
+ *                  against write-combined video memory)
  *               c  the VGA's start registers CR0C and CR0D written through
  *                  the ports with no CR35, once a retrace (the picture moves
  *                  eight lines up and down): for the driver's trap of the
@@ -542,6 +545,36 @@ static void phase_crtc(u32 secs)
     vbe(0x4F07, 0x0080, 0, 0, 0);           /* page 0 again, CR35 too */
 }
 
+/* How fast the linear framebuffer takes the program's writes: the last
+ * page filled one byte at a time in columns (as a game draws walls) and
+ * in rows, for half the phase each. Uncached video memory takes some tens
+ * of nanoseconds a write, write-combined memory a few. */
+static void phase_mem(u32 secs)
+{
+    volatile u8 *base = fb + (pages - 1) * page_bytes;
+    u64 t0, t, half = tsc_hz * secs / 2u;
+    u32 x, y, n, us;
+    mark("[m] the framebuffer's speed");
+    note("\n[m] the linear framebuffer's speed (a %lux%lu page, one byte a write)\n", xres, yres, 0, 0);
+    n = 0; t0 = rdtsc();
+    do {
+        for (x = 0; x < xres; x++) for (y = 0; y < yres; y++) base[y * pitch + x] = (u8)(n + 1);
+        n++; t = rdtsc();
+    } while (t - t0 < half);
+    us = us_of(t - t0);
+    note("mem: columns: %lu pages in %lu ms: %lu us a page, %lu ns a byte\n", n, us / 1000u, us / n,
+         (u32)((u64)us * 1000u / ((u64)n * xres * yres)));
+    n = 0; t0 = rdtsc();
+    do {
+        for (y = 0; y < yres; y++) for (x = 0; x < xres; x++) base[y * pitch + x] = (u8)(n + 2);
+        n++; t = rdtsc();
+    } while (t - t0 < half);
+    us = us_of(t - t0);
+    note("mem: rows: %lu pages in %lu ms: %lu us a page, %lu ns a byte\n", n, us / 1000u, us / n,
+         (u32)((u64)us * 1000u / ((u64)n * xres * yres)));
+    draw_pages();
+}
+
 static void phase_vsync(u32 secs)
 {
     static struct hist h, hi;
@@ -728,6 +761,7 @@ int main(int argc, char **argv)
         case 'f': ensure_mode(); phase_flips(secs, FLIP_FREE); break;
         case 'p': ensure_mode(); phase_flips(secs, FLIP_PMI); break;
         case 'c': ensure_mode(); phase_crtc(secs); break;
+        case 'm': ensure_mode(); phase_mem(secs); break;
         default: note_s("unknown phase in \"%s\"\n", ph); break;
         }
         log_flush();
