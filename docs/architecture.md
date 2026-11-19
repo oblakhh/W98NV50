@@ -643,16 +643,25 @@ Windows' first thing in `SwitchToBgnd`, in `PhysicalDisable` and before
 every mode set, Windows' with the mode after every set that succeeded;
 `SwitchToFgnd` itself reports nothing (its mode set does), and the core
 clears the state at every native `MODE_SET` and `MODE_RELEASE`. That is
-what nv50gl.dll's swap asks (`SCREEN_GET`) before it writes the desktop. By the time the release comes
+what nv50gl.dll's swap asks (`SCREEN_GET`) before it writes the desktop.
+The VxD itself gives the display up first: as the display's mini-VDD it
+gets the VDD's PRE_HIRES_TO_VGA call before the VBIOS's mode set
+(`vxd/minivdd.c`), reports the screen lost and releases the engine
+there, with a second screen's output put onto head 0 so that the VBIOS's
+picture reaches both screens (the `DosSecond` switch); nv50.drv's
+release, 0.1 to 0.4 s later, then finds it done. With the mini-VDD
+switched off (`MiniVDD` 0), by the time the release comes
 the VBIOS has taken the core channel for its own mode set: nothing is
-pushed into it then, only the cursor channels go down. The re-take's
+pushed into it then, only the cursor channels go down. In a DOS VM that
+has set a VBE mode the mini-VDD also traps the CRTC ports and writes the
+display start's three registers as one (`DosFlip`;
+`docs/plans/minivdd-plan.md`). The re-take's
 core channel init waits for the engine to be idle for 500 us on end (the
 unstick of the VBIOS's channel takes up to a frame and bit 31 flickers
 meanwhile), and a mode set that fails is tried once more from a
 re-initialised engine before the path is given up (`docs/hw/display.md`
-"The core channel", "Release and DOS boxes"). No mini-VDD callbacks are
-registered; the windowed DOS box works without them
-(`docs/open-points.md`).
+"The core channel", "Release and DOS boxes"). The windowed DOS box is
+the VDD's own work; the mini-VDD's functions take no part in it.
 
 **The DirectDraw hand-off** (`drv16/dd.c`, `hal32/nv50dd.h`,
 `docs/ddi/handoff.md`). DirectDraw talks to the display driver through

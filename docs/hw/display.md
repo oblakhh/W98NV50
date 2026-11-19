@@ -314,6 +314,17 @@ ports 3D4/3D5), 2026-11-02:
   - `ddtest band` (palette entry 0 white from line x1 to x2) shows on
     screen rows ≈ x - 33..36, as the timing registers say.
   SCANOUT_STATUS reports this point as `take_line` (API 3).
+- **What one 4F07h writes** (card B, VBIOS 62.92.af.00.0b, VBE mode 0103h
+  in a full-screen DOS box, the VM, 2026-11-19; the data writes to port
+  3D5h as the mini-VDD's trap saw them, `vxd/minivdd.c`): CR3F = 57h,
+  **CR0C, CR0D, CR35**, CR34 = 0, CR80 = 1, CR3F = 0, CR3F = 57h, CR0F =
+  55h, CR0F = 0, CRA2 four times, CR82, CR83, CR80 twice: 19 data writes
+  a call, each after its index write (INT 10h; the protected-mode
+  interface's calls were not traced, their starts arrive the same way:
+  as many starts written as flips made). The start's three bytes come in
+  that order (page 3 of 800x600x8: `0c=7e 0d=40 35=05`); card A's VBIOS
+  62.92.89.00.07 writes the low sixteen bits before CR35 too ("Release
+  and DOS boxes"). The mirror at 0x61940c / 0x619434 follows them.
 - 4F07 with BL = 0x80 (set during vertical retrace) takes 32 ms a call;
   the VxD's register path takes microseconds (a REG_PEEK is 1.35 us).
 
@@ -881,8 +892,9 @@ makes the edges exact), 2026-11-08:
   entries looked at and the desktop after every return (every MODE_SET 0). What
   the screen on port 2 shows in the first arrangement was not looked at
   (the capture card is on port 1): the owner's report is "no picture".
-  Putting the second screen's output on head 0 before the VBIOS's mode
-  set needs a call before it (the mini-VDD's PRE_HIRES_TO_VGA): open.
+  Since 2026-11-19 the driver puts the second screen's output on head 0
+  before the VBIOS's mode set (below, "A second screen in a DOS box");
+  not yet seen with two screens.
 - **The DOS box's raster is 640x480 at 59.8 Hz whatever the DOS program
   sets** (the i3, 2026-11-18): with Duke Nukem 3D and `VBEPACE` in VBE
   mode 0103h (800x600x8) head 0 stays at the 800x525 total, 25.18 MHz
@@ -962,6 +974,68 @@ makes the edges exact), 2026-11-08:
   Alt+Enter: "fatal exception 0D at C000:FFFF"; the shutdown's mode set
   never returns; the VBE fallback's 4F02 answers 014F). Not a property of
   the card or of the driver.
+
+- **The release before the VBIOS's mode set** (the mini-VDD's
+  PRE_HIRES_TO_VGA, `vxd/minivdd.c`, `docs/plans/minivdd-plan.md`; VM,
+  card B, no screen connected, 2026-11-19). The VDD's call comes with the
+  engine still the driver's (0x6194e8 `0`, 0x610200 `2d0b001b`); the
+  release from it (cursor channels down, interrupts off, nothing
+  pending) takes 25 ms in the VM with the log on the serial port, the
+  VBIOS's mode set follows and is done 150 to 170 ms after the call
+  (0x6194e8 `803`, 0x610200 `0d07001b`), and nv50.drv's MODE_RELEASE
+  from `SwitchToBgnd` then answers "released already". The way back is
+  unchanged (every MODE_SET 0 at the first attempt in more than ten
+  round trips, the core init's busy re-read once or twice in most). With `MiniVDD` 0
+  nothing is registered and the release comes late as before.
+- **A second screen in a DOS box: its output onto head 0 before the
+  release** (`nv50_native_dos_prepare`, the `DosSecond` switch). With a
+  second screen on head 1 the release for a DOS box first sets head 0
+  again with both screens' outputs and head 1 off, one UPDATE (the
+  driver's clone case; nouveau drives one output resource a head, so
+  there is no dump to compare). In the VM (`RescanTest` 1: a made-up
+  analog screen on port 2, head 1 on DAC2; port 1 driven blind on DAC1):
+  before the call 0x610b60 `1`, 0x610b68 `2` (DAC1 head 0, DAC2 head
+  1); after the fold both DACs on head 0 (`DAC1 owner 1`, `DAC2 owner
+  1`, three supervisor stages, 42 ms, the whole call 90 to 105 ms with
+  the serial log); **after the VBIOS's mode set 0x610b68 reads 0**: the
+  VBIOS detached DAC2, to which nothing is connected, and kept DAC1 (its
+  720x400 text raster, 0x610af8 `01c10384`, 28.3 MHz). Head 1 is stopped
+  (line counter 0). On the way back head 1 comes up on DAC2 again (seven
+  round trips, every MODE_SET 0). So the VBIOS decides at its mode set
+  which outputs of head 0 it keeps; on the test PC it kept a connected
+  screen's SOR on head 0 (port 2 the primary, 19 of 19, above). Whether
+  it keeps the folded one with port 1 the primary needs the two screens
+  there (`docs/open-points.md`); if it does not, the second screen is
+  without a signal in the DOS box instead of showing the stale desktop.
+  A digital second screen is not folded onto a head 0 running above
+  165 MHz (head 1 goes off instead). With `DosSecond` 0 head 1 is turned
+  off.
+- **A VBE program brought back from the background**: nv50.drv's
+  `SwitchToBgnd` release comes before the mini-VDD's call there
+  (`docs/ddi/runtime.md` section 13) and before the VBIOS, so the
+  release itself prepares the second screen (reason SWITCH).
+- **The display start written as one** (the `DosFlip` switch,
+  `vxd/minivdd.c`; VM, card B, 2026-11-19). In a VM that has set a VBE
+  mode the driver traps ports 3D4h/3D5h, holds the writes to CR0C and
+  CR0D and writes all three registers when CR35 comes, with interrupts
+  off and not on the two lines before head 0's counter reaches the
+  picture's height or the blank (2 to 25 of 4000 starts waited); the
+  other registers of the call are written at once. `VBEPACE` in mode
+  0103h: the starts read back as whole pages (0x61940c / 0x619434
+  sampled through the monitor: the seven page addresses), 0 flips
+  refused, the flips' rates unchanged where they wait for the retrace
+  (59 a second with the program's own wait and through the
+  protected-mode interface). The cost, in the VM: an unsynchronised
+  4F07h takes 1.66 ms with the trap against 1.12 ms without (603
+  against 894 flips a second); the VM pays 10 us for every VGA port
+  access (an exit to QEMU) and the trap adds one index write per data
+  write, so the figure is the VM's. The trap itself costs about 0.5 us
+  an access (a 3D4h write and 3D5h read pair 21.6 us against 20.6 us).
+  On a PC, with about 60 trapped accesses a call, that is some 30 to
+  60 us on the 130 us the call takes there, 0.4 % of the CPU at 60
+  flips a second: to be measured with `VBEPACE` on the test PC, where
+  the screen also shows whether the frames from a wrong start are gone
+  (`docs/open-points.md`).
 
 ### Recovering a wedged engine
 
@@ -1236,16 +1310,17 @@ capture card on port 1, the EIZO on port 2), 2026-11-08 (night):
 ## Open
 
 - The second screen in a DOS box when port 1 is the primary ("Release and
-  DOS boxes"): what it shows, and a call before the VBIOS's mode set
-  (the mini-VDD) that puts its output on head 0 or turns it off.
+  DOS boxes"): whether the VBIOS keeps the output the driver puts on
+  head 0 before its mode set (two screens on the test PC); if it does
+  not, what would (the same set again after POST_HIRES_TO_VGA through
+  the VBIOS's channel is not tried).
+- The display start written as one ("Release and DOS boxes"): its cost
+  and its effect on a PC (`VBEPACE` with `DosFlip` 1 and 0, the capture
+  card's frames).
 - Why the VBIOS drives 640x480 in a DOS box after taking the engine from
   the driver where it scales to the screen's native timing after a POST.
 - Hot-plug by interrupt (the GPIO lines, 0xe050/0xe054) instead of the
   rescan on request; the rescan with a real plug on both ports.
-- Whether the mini-VDD hooks would move the release ahead of the VBIOS's
-  takeover (`docs/plans/modeset-plan.md` "DOS boxes on bare metal");
-  nothing seen needs it: the round trip works in the VM and on the i3
-  with the VBIOS taking the channel first.
 - What 0x610200 bit 25 means (set by an UPDATE pushed into the channel
   after the VBIOS's mode set), and what the engine does between the
   unstick and idle (0x610030 `0x2b0`, no interrupt).

@@ -31,7 +31,14 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
   owner, 2026-11-16: the single player is enough).
 - **Screens plugged in while Windows runs, and the second screen in a
   DOS box** (2026-11-18; needs hands at the screens, the test PC with
-  the build that has `DISP_RESCAN`, i.e. after its next restart):
+  the build that has `DISP_RESCAN`, i.e. after its next restart).
+  **First results on the test PC (the build of d6fa1bf, 2026-11-19):**
+  pulling and re-plugging the non-primary screen (the capture card on
+  port 1, port 2 primary) is seen by the tab's rescan (`native: rescan:
+  port 1: digital ... -> none` and back after 4 s) and its picture comes
+  back (the owner); pulling the primary's screen changes nothing, by
+  design (the rescan skips the primary's port). Still to run: steps 1-4
+  below with the second screen plugged in after the start:
   1. Start Windows with one screen on port 1, "Second screen: Same
      picture" set. Plug the second screen into port 2. Open Display
      Properties > Settings > Advanced > GeForce: within 4 s the page
@@ -50,15 +57,63 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
      test. Pulled while it shows the desktop it stays listed (the load
      test cannot run on a DAC in use): turn the second screen off and
      on.
-  5. The DOS box: with port 1 the primary and the second screen on, open
-     an MS-DOS Prompt, Alt+Enter, and say what the screen on port 2
-     shows (dark, the frozen desktop, noise, "no signal"); the same in a
-     DOS game; then with port 2 the primary (both should show the DOS
-     box).
-  6. Plain DOS against the DOS box (`BENCH\VBEPACE.EXE`, C:\VBEPACE.LOG):
+  5. Plain DOS against the DOS box (`BENCH\VBEPACE.EXE`, C:\VBEPACE.LOG):
      `VBEPACE 20 vtpnf` from the DOS start-up entry and from Windows:
      does the white band flash at the top in phase f in plain DOS too,
      are the 33 ms flips of phases p and n there too.
+- **The mini-VDD on the test PC** (2026-11-19, `docs/plans/minivdd-plan.md`;
+  built and run in the VM only, where no screen is connected: the two
+  screens are the test). **First results (the build of d6fa1bf, port 2
+  primary, the owner at the screens):** Duke Nukem 3D in a full-screen
+  DOS box shows on both screens; the log has the fold (`native: dos box:
+  the second screen's outputs (port 1, dcb mask 02) onto head 0 beside
+  port 2's`), after the VBIOS's mode set both SORs on head 0 (`SOR
+  00003101 00002101`), 859 display starts written as one, 1 late (Duke
+  writes CR0C/CR0D without CR35 once: passed through from then on), and
+  the way back sets both screens again (`MODE_SET -> 0`). Open: whether
+  the half-drawn frames are gone (the owner's longer test), the pace,
+  port 1 primary. With the build of 2026-11-19 or later
+  installed, the capture card on port 1, the second screen on port 2,
+  "Second screen: Same picture", the desktop at 1024x768x32:
+  1. After the start `NVLOG` has `minivdd: VDD 400: dispatch table at
+     ..., 62 entries; 12 function(s) registered` and `minivdd: DosSecond
+     1 (...), DosFlip 1 (...)`.
+  2. Port 1 the primary. MS-DOS Prompt, Alt+Enter: **what does the
+     screen on port 2 show** (the DOS text like the first, no signal, or
+     the old desktop)? Alt+Enter again: both show the desktop. The log
+     of the switch: `native: dos box: the second screen's outputs (port
+     2, ...) onto head 0 ... (0)`, `minivdd: PRE_HIRES_TO_VGA: display
+     released for the VBIOS before its mode set (0)`, then `minivdd:
+     POST_HIRES_TO_VGA: DAC ... SOR aaaaaaaa bbbbbbbb`: both SOR words
+     with bit 0 set mean both outputs on head 0 after the VBIOS's mode
+     set; a second word of 0 means the VBIOS detached the second screen.
+     Five round trips: every `MODE_SET -> 0`, no `[E]` line.
+  3. The same with Duke Nukem 3D (800x600 VESA): both screens show the
+     game? Alt+Tab to the desktop and back into the game (the VDD saves
+     and restores the game's screen): both again?
+  4. Port 2 the primary (worked before: both show the DOS box): the
+     same as 2, nothing lost.
+  5. `VBEPACE 20 vnfp` in a full-screen DOS box, twice: as installed
+     (`DosFlip` 1), and after `DOSFLIP0.REG` and one DOS box round trip
+     (the log line `minivdd: ... DosFlip 0` says it took). From
+     C:\VBEPACE.LOG: phase f's "the call's length" (the trap's cost: 130
+     us without it on 2026-11-18), phase v's "a 3D4h write and 3D5h
+     read", the flips a second of phases n and p (59.6 both times). On
+     the screen in phase f: the white band jumping to the top now and
+     then with `DosFlip` 0 (10 of 300 captured frames on 2026-11-18),
+     never with 1 (`tools/capture/capwatch.py` on the capture card
+     counts them). The log after the run: `minivdd: flip: vm ...: off
+     (...): N trapped accesses, M start(s) written as one (K waited for
+     the line), 0 late` and the trace of the VBIOS's writes (`0c=.. 0d=..
+     35=..` in that order).
+  6. Duke Nukem 3D for ten minutes with `DosFlip` 1 (`MINIVDD1.REG`
+     puts every switch back): the status bar in the middle of the
+     screen for a frame, still there? Is the game's pace as before?
+  7. Ctrl+Alt+Del and Esc on the desktop, a shut down, a restart: as
+     before.
+  8. If anything is worse than before: `MINIVDD0.REG`, restart (the log
+     then says `minivdd: MiniVDD 0`), and the DOS box is the one of
+     2026-11-18.
 - **Upstream bug reports to file** (`issues/`, gitignored): envytools rnndb
   CR0C/CR0D/CR35 and the G80 head raster position (ready); driverctl's
   files installed at `/` on Ubuntu (ready); Open Watcom 2
@@ -84,26 +139,17 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
    and the windowed box is not stale after it, without a mini-VDD; so it
    does on the i3 PC without the VM's aids and without the retry
    (2026-11-15, `docs/hw/display.md` "Release and DOS boxes"). Left:
-   - the mini-VDD functions (`docs/plans/modeset-plan.md` "DOS boxes on
-     bare metal") are still unregistered: nothing seen needs them, the
-     release comes after the VBIOS's takeover and that works. Whether a
-     mini-VDD narrows the VDD's blank fill of the pages 0xB8-0xC7
-     (`docs/ddi/runtime.md` section 13) is not known;
-   - **the late SwitchToBgnd and OpenGL**: measured in the VM
-     (phase 8 step G7, 2026-11-16; `docs/ddi/runtime.md` 15a): the
-     report comes 0.41 s after the VBIOS took the display natively and
-     0.26 s after its first write on the VBE path, and in six switches
-     the GL program did not get to swap in that time (its last copy 0.5
-     to 1.3 s before the first swap after the switch, which found the
-     report made). nv50gl.dll asks `SCREEN_GET` last, after its waits
-     and its USER and GDI calls. No mini-VDD hook was built. Left: what
-     keeps the program from running around the switch is not established
-     (the Win16 lock held by WINOLDAP is the likely reason, inferred),
-     so the VBE path's safety rests on six measurements, not on a rule;
-     and a switch that starts between the swap's `SCREEN_GET` and its
-     kick would still let one copy through. The hook
-     (PRE_HIRES_TO_VGA calling `nv50_screen_lost`) would close the
-     first; not measured on the i3;
+   - **the mini-VDD** (2026-11-19, `docs/plans/minivdd-plan.md`,
+     `vxd/minivdd.c`): nv50core.vxd registers twelve of the VDD's
+     functions; the display is released in PRE_HIRES_TO_VGA, before the
+     VBIOS's mode set, and the screen is reported lost there, which
+     closes the gap an OpenGL swap had between the VBIOS's takeover and
+     `SwitchToBgnd`'s report on the native path (`docs/ddi/runtime.md`
+     15a; the VBE path's by the code, not run). Run in the VM only. The
+     VDD's blank fill of the pages 0xB8-0xC7 is the same with it
+     (`docs/ddi/runtime.md` section 13). Left: the test PC (section 1);
+     a GL program drawing across the switch with it (gltest's `swap:`
+     cases were not rerun);
    - **the VBE path's way back from a full-screen DOS box fails in the
      VM** (2026-11-16, `NativeDisplay=0`, romguard running, no GL
      program involved): `RestoreDesktopMode`'s 4F02h 0118h answers 014F
@@ -116,30 +162,30 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
      `RestoreDesktopMode` does not try `FallbackMode`;
    - a DOS box started full screen by a PIF is untried (DOS programs in
      graphics modes work: `docs/hw/display.md` "Release and DOS boxes");
-   - **the second screen in a DOS box** (2026-11-18, the i3;
+   - **the second screen in a DOS box** (2026-11-18, the test PC;
      `docs/hw/display.md` "Release and DOS boxes"): with port 1 the
-     primary the VBIOS leaves the second screen's output on head 1, which
-     keeps scanning the desktop's surface at its own timing, so the
-     second screen does not show the DOS program; with port 2 the primary
-     both show it. Until it is fixed the tab's answer is to make the
-     screen that does not show the BIOS's start-up messages the primary.
-     The fix needs the driver to act before the VBIOS's mode set, which
-     comes 0.1 to 0.4 s before `SwitchToBgnd`: the mini-VDD's
-     PRE_HIRES_TO_VGA (above), putting the second screen's output on head
-     0 (both show the DOS box) or turning head 1 off (the second screen
-     dark, as section 3 of `docs/display-policy.md` says). Not built: it
-     cannot be judged without two screens on the card, and the VM's card
-     has none now. To settle first, by the owner at the screen: what the
-     second screen shows with port 1 the primary (dark, the frozen
-     desktop, or noise), in an MS-DOS Prompt and in a game;
+     primary the VBIOS left the second screen's output on head 1, which
+     kept scanning the desktop's surface. Since 2026-11-19 the release
+     for a DOS box comes before the VBIOS's mode set and puts that
+     output on head 0 first (`DosSecond` 1, the default; 0: head 1 off).
+     In the VM the VBIOS then detaches an output nothing is connected
+     to; on the test PC it kept a connected screen's output on head 0
+     when port 2 was the primary. Open: the same with port 1 the primary
+     and two screens (section 1). If the VBIOS detaches it there too the
+     second screen is dark in the DOS box, and showing the DOS box on it
+     would need the output attached again after every mode set of the
+     VBIOS, through the VBIOS's own channel: not tried;
    - **a frame from a wrong display start in DOS games that flip pages**
      (Duke Nukem 3D's "status bar in the middle", `docs/compat.md`): the
-     VBIOS's three byte writes against the display's latch, reproduced
-     with `VBEPACE`. Not the driver's; a mini-VDD that traps the CRTC
-     start registers of a full-screen DOS box and writes them as one
-     would be the only way in. Open: the same run in plain DOS
-     (`VBEPACE 20 vf` from the DOS start-up entry; the white band jumping
-     to the top is visible by eye), and how the game's own flips hit it;
+     VBIOS's three byte writes against the display's latch. Since
+     2026-11-19 the driver traps the CRTC ports of a DOS VM in a VBE
+     mode and writes the three registers as one (`DosFlip` 1, the
+     default; `docs/hw/display.md` "Release and DOS boxes"). Run in the
+     VM: the starts arrive whole, the flips' rates are unchanged, a
+     trapped access costs 0.5 us. Open: the cost and the effect on the
+     test PC (section 1), the same run in plain DOS (`VBEPACE 20 vf`
+     from the DOS start-up entry), and how the game's own flips hit the
+     latch at all;
    - **a DOS game's uneven pacing** (`docs/compat.md`): the driver holds
      nothing up (measured); a frame shown twice every 8 to 10 s from a
      missed retrace is Windows' and the VBIOS raster's. Open: the same in

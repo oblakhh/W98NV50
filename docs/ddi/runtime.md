@@ -1023,14 +1023,74 @@ observed: a DX8-level driver announces no query types and none arrived.
 - **`VMM_GetDDBList`** returns VMM's DDB first; the chain had 86 devices,
   VKD 2.10 with 25 services and VMOUSE 9.0 with 12 (nvinput, 2026-11-13).
   `Out_Debug_String` does nothing in the retail VMM.
-- **The mini-VDD**: "mini-VDD" only means VDD loads the VxD; ours
-  registers none of VDD's callbacks. The windowed DOS box showed its text
-  from before a full-screen round trip (the `ver` typed there missing)
-  plus a stray text cursor on 2026-11-02 (VBE path). On the native path
-  with the VM's VGA memory reaching the card and its ROM shadow kept
-  (`docs/environment.md` 5.7) the window shows what was typed in full
-  screen, and text typed in the window is on the full screen after the
-  next Alt+Enter: no stale text, with no callback registered (2026-11-14).
+- **The mini-VDD** (2026-11-19, the VM, Windows 98 SE's VDD 4.00;
+  `vxd/minivdd.c`, `docs/plans/minivdd-plan.md`). The VDD loads the VxD
+  the display's key names as `minivdd` with `Sys_Dynamic_Device_Init`
+  (the VxD's own log says "dynamic") and that VxD later gets
+  `Init_Complete` like a boot device. `VDD_Get_Mini_Dispatch_Table` (VDD
+  service 0Eh) returns EDI = a table of 62 dwords at 0xC007FAE8, all 0
+  until the mini-VDD fills in entry points; the VDD calls a non-zero
+  entry with EBX = the VM and EBP = its client registers and reads the
+  carry flag of some. `VDD_Get_VM_Info` (10h) returns EDI = the VM that
+  owns the CRTC (the system VM on the desktop and with windowed DOS
+  boxes, the DOS VM while it is full screen). Until 2026-11-19 the
+  driver registered nothing and the windowed and full-screen boxes
+  worked (2026-11-14); what the calls are, as they arrive:
+  - **To full screen** (Alt+Enter in a windowed prompt, or a windowed
+    program setting a graphics mode): RESTORE_REGISTERS (9) and
+    SAVE_REGISTERS (8) for the system VM, **PRE_HIRES_TO_VGA** (4) with
+    EBX = the DOS VM and the display engine still the driver's, the
+    VBIOS's mode set in that VM, **POST_HIRES_TO_VGA** (5) 172 ms later,
+    nv50.drv's `SwitchToBgnd` about 30 ms after that, then ENABLE_TRAPS
+    (13) and RESTORE_REGISTERS for the DOS VM.
+  - **Back**: SAVE_REGISTERS (DOS VM), **PRE_VGA_TO_HIRES** (6, system
+    VM), PRE_CRTC_MODE_CHANGE (28), nv50.drv's `RestoreDesktopMode`,
+    **POST_VGA_TO_HIRES** (7), RESTORE_REGISTERS.
+  - **A windowed prompt** opening, or a mode set in it: ENABLE_TRAPS,
+    PRE_INT_10_MODE_SET (48, EAX = the mode, twice a set); no
+    PRE_HIRES_TO_VGA. PRE_HIRES_TO_VGA was never seen without a switch
+    of the display following.
+  - **Every VBE call of any VM** (the system VM's too) ends in
+    VESA_CALL_POST_PROCESSING (47): EDX's low word the function
+    (`4f02`), its high word the mode of a 4F02h as the program gave it
+    (`4103`, `c103`), the client's AX the VBIOS's answer.
+  - **A full-screen VBE program sent to the background** (Alt+Tab): the
+    VM stops at once, the VDD saves its video memory through the
+    VBIOS's bank calls (28 s for 14 MB in the VM, where every VGA port
+    access is an exit to QEMU), POST_HIRES_SAVE_RESTORE (40), then
+    PRE_VGA_TO_HIRES and the desktop. **Back to it** (its taskbar
+    button): nv50.drv's `SwitchToBgnd` comes *first* here, then
+    ENABLE_TRAPS, PRE_HIRES_TO_VGA, the VDD's own 4F02h with bit 15 set
+    (`c103`: keep the memory), the memory restored, POST_HIRES_SAVE_
+    RESTORE, POST_HIRES_TO_VGA.
+  - Control messages around a VM (EBX = the VM): 07 Create_VM, 08, 09
+    its init, 0A VM_Terminate, 0D VM_Suspend, 0B VM_Not_Executeable, 0C
+    Destroy_VM (the "2" forms 27, 2A, 28, 29 after each).
+- **The VDD's CRTC ports** (read from the VDD's code in the VM's memory,
+  0xC025DB08 and 0xC025DB1C in this installation, 2026-11-19). Its
+  routines for 3D4h and 3D5h take byte accesses only, with EDI = the
+  VDD's data of the VM and the flags as input: ZF set = a write, CF set
+  = the VM has the hardware (the access goes to the port as well as into
+  the VM's copy, index at +4Eh, registers 00h-18h from +0Ch). For a
+  write to 3D5h it loads ECX with the index and, when table entry 17
+  (VIRTUALIZE_CRTC_OUT) is not 0, calls it with AL = the data; carry back
+  means "done, nothing more". A read of 3D5h that the VDD answers from
+  its copy (CF clear) goes to entry 16 (VIRTUALIZE_CRTC_IN) the same way,
+  AL = the answer with carry; with CF set the read is the port's, no
+  call. `VDD_Takeover_VGA_Port` (13h: EDX = the port, ECX = a handler;
+  returns the VDD's routine in ECX) hands back these internal routines:
+  a handler that jumps on to them must keep the flags and EDI and gets
+  no word or string access to split. A first version that compared
+  registers before the jump sent every windowed VM's writes down the
+  read path: the VBIOS in a console program's VM looped at C000:53CD
+  waiting for CRA8 to read 0. The driver does not use the takeover.
+- **A full-screen VM's CRTC ports are not trapped**: 4F07h's writes
+  reach entry 17 only after `Enable_Local_Trapping` (VMM 0098h) on 3D4h
+  and 3D5h for that VM; the VDD keeps its copy of the index from the
+  trapped 3D4h writes. `Disable_Local_Trapping` (009Ah) puts it back.
+  A trapped access costs about 0.5 us in the VM (a 3D4h write and 3D5h
+  read pair 20.6 us untrapped, 21.6 us trapped: the rest is QEMU's
+  handling of the port).
 - **The VDD blank-fills 16 pages from 0xB8000 when the System VM gets
   the display back** from a full-screen DOS box: a routine in the VDD's
   code (at 0xC025CCB2 in this installation) takes a page number, turns
@@ -1040,14 +1100,19 @@ observed: a DX8-level driver announces no query types and none arrived.
   return (25,000 register samples in 9 s) it ran for the pages 0xB8 to
   0xC7 with EBX the System VM's handle, more than once. The pages
   0xC0-0xC7 are the first 32 KiB of the video ROM: write-protected on a
-  PC, not in the VM (`docs/environment.md` 5.7, `romguard.py`). Whether a
-  registered mini-VDD changes the page range is not known (2026-11-14).
+  PC, not in the VM (`docs/environment.md` 5.7, `romguard.py`). With the
+  mini-VDD's functions registered the fill is the same (romguard's
+  restores after every return, 2026-11-19): a DOS program that calls the
+  VBIOS right after its own return to a window can still die at
+  C000:FFFF in the VM (`VBEPACE` did in several of its runs).
 - **Full-screen DOS box** (VBE path): the DRV gets `SwitchToBgnd`, the
   screen goes to text mode, and back comes `RestoreDesktopMode` and a
   repaint (2026-11-01). On the native display path the VBIOS takes the
   display about 0.75 s after Alt+Enter and the DRV's `SwitchToBgnd` comes
   about 3 s later; it does not wait for the driver (2026-11-08, details in
-  docs/hw/STATUS.md and docs/plans/modeset-plan.md).
+  docs/hw/STATUS.md and docs/plans/modeset-plan.md). Since 2026-11-19 the
+  VxD releases the display in the mini-VDD's PRE_HIRES_TO_VGA, before the
+  VBIOS's mode set (above), and `SwitchToBgnd`'s release finds it done.
 - **Ctrl+Alt+Del's text screen** ("System is busy waiting for the Close
   Program dialog") reaches the DRV as `SwitchToBgnd` (2026-11-09).
 - **Shutdown with another driver**: with vmdisp9x's vesamini active the
@@ -1331,7 +1396,11 @@ nv50gl.dll in the VM (steps G6 and G7, 2026-11-15 and 2026-11-16):
   program's last copy 274 ms before that first write (register trace
   through QEMU's monitor beside the logs, one switch); on the native
   path 0.41 s (one switch). USER and GDI calls of the swap waited up to
-  373 ms at other moments (the Win16 lock).
+  373 ms at other moments (the Win16 lock). On the native path the
+  mini-VDD's PRE_HIRES_TO_VGA reports the screen lost before the VBIOS's
+  mode set since 2026-11-19 (`screen: ... not Windows' (PRE_HIRES_TO_VGA)`);
+  on the VBE path (`NativeDisplay=0`) the same call reports it too (by
+  the code; not run).
 - **An MS-DOS Prompt opens the way the last one was closed**: full
   screen at once when the last was closed full screen.
 - **nv50gl.dll can be replaced while no process has it loaded**: a copy

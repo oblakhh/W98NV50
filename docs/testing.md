@@ -377,6 +377,31 @@ VM on 2026-11-18 from both the tab and nvset, two DOS box round trips
 with head 1 up in between, every MODE_SET 0. nvset's lines are in the
 debugcon log (`nvset:`), the tab's too (`nv50cpl: rescan:`).
 
+The mini-VDD's switches (`vxd/minivdd.c`, docs/plans/minivdd-plan.md),
+DWORDs in the same key: `MiniVDD` (0: nothing is registered with the
+VDD, the DOS box as before 2026-11-19; read when Windows starts),
+`DosSecond` (a second screen in a full-screen DOS box: 1 the same
+picture, its output put onto head 0 before the VBIOS's mode set; 0 dark)
+and `DosFlip` (1: a DOS program's display start in a VBE mode written as
+one; 0: the VBIOS's three writes), the last two read at every MODE_SET
+(a DOS box round trip applies a change; one `minivdd: DosSecond ...,
+DosFlip ...` line when they changed). In the VM `tools/vm/nvreg.sh NAME
+VALUE|del` sets them through nvagent; the kit has `MINIVDD0.REG`,
+`MINIVDD1.REG` (the three deleted: the defaults) and `DOSFLIP0.REG`. What
+to look for in the VxD's log: `minivdd: VDD 400: dispatch table at ...,
+62 entries; 12 function(s) registered` at the start; at every switch to
+full screen `minivdd: PRE_HIRES_TO_VGA: display released for the VBIOS
+before its mode set (0)` and, at each of the four switch calls, who
+drives what (`DAC a b c SOR d e`: the armed owners, bit 0 head 0, bit 1
+head 1); for a DOS program in a VBE mode `minivdd: flip: vm ... set VBE
+mode ...` and at its end the count of starts written as one and the
+VBIOS's writes as trapped. `tools/vm/dosbox-rt.sh` counts the releases;
+`DOSBOX_PICTURE=0` runs it on a card without a screen. `VBEPACE` (tools.md)
+in a full-screen box measures the trap's cost (phase f's call length and
+phase v's "a 3D4h write and 3D5h read", with `DosFlip` 1 and 0); in the
+VM its return to the window can end in the VM's own fault at C000:FFFF
+(environment.md 5.7).
+
 `--force` (anywhere on the line): `init` and the tests normally refuse,
 before writing anything, unless the card is chipset 0x92 with a 0x1540
 unit mask the committed context program accepts (`nv50_core_check`).

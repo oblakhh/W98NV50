@@ -40,7 +40,8 @@ How to build them: [build.md](build.md). How to run the tests:
 | `eipsample.py [--seconds S] [--hz N] [--module NAME=BASE[:SIZE][,NMFILE]]... [--out FILE]` | a sampling profile of the guest through the QEMU monitor: EIP and CS from `info registers` 25 to 40 times a second (each sample a short connection, so `romguard.py` keeps polling), the shares by ring, by module and, with an `nm -n` listing of the module's unstripped image, by function; for nv50gl.dll an unstripped copy linked with the Makefile's recipe without `-s` has the same addresses | current | keep | found Unreal Tournament 2003's per-frame glFinish wait in the ICD (2026-11-16, docs/compat.md); the host's `perf` is not allowed to sample the guest (`kernel.perf_event_paranoid` 4) |
 | `gates.sh` | the six VM gates through `runtest.sh` (`--hal`: item 11's haltest runs too), summary in `$OUT/gates.txt` | current | keep | the check after every driver change (testing.md) |
 | `run3dm.sh` | 3DMark2001 SE's default benchmark from the desktop shortcut, score and details captured to `$OUT` | current | keep | the performance check (testing.md 4.3) |
-| `dosbox-rt.sh` | opens an MS-DOS Prompt, N Alt+Enter round trips, `exit`; checks a picture after every switch and every mode set's result | current | keep | no other test covers the DOS box (it broke unnoticed, 2026-11-14) |
+| `dosbox-rt.sh` | opens an MS-DOS Prompt, N Alt+Enter round trips, `exit`; checks a picture after every switch (`DOSBOX_PICTURE=0`: not, for a card without a screen), every mode set's result, `[E]` lines and the mini-VDD's release | current | keep | no other test covers the DOS box (it broke unnoticed, 2026-11-14) |
+| `nvreg.sh` | `nvreg.sh NAME VALUE\|del ...`: sets or deletes DWORDs under the guest's `HKLM\Software\nvlegacy\nv50` through nvagent (a .reg file merged by `regedit /s`): the switches that are not settings (`MiniVDD`, `DosSecond`, `DosFlip`, `RescanTest`, `DispTest`, `DispFallback`, `LogTo`) | current, 2026-11-19 | keep | the mini-VDD's tests (docs/testing.md) |
 | `gl-dosbox.sh` | `gldemo always` in a window, an MS-DOS Prompt opened and switched N times between full screen and window, closed; checks nv50gl.dll's log: the display seen going each time, frames dropped, the copies back, gldemo's picture right at the end, no failed mode set, no FAULT or [E] line; summary `$OUT/gl-dosbox.txt` | current | keep | gate 8.2's DOS box item; needs romguard.py running (nothing in it holds the monitor socket) |
 | `vmctl.py` | the VM's HMP monitor: `shot`, `keys`, `type`, `hmp`, `wait-quit`, `click` | current | keep | how the agents drive the guest |
 | `vm-input.sh` | attaches or detaches the host's keyboard and mouse to a running VM (evdev) and sets `mouse_set 2` | current | keep | the owner's input without a VM restart |
@@ -170,6 +171,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `nv50mode.reg`, `nv50mode.bat` | colour depth 32 at 640x480 in `Config\0001\Display\Settings` (back to nv50.drv) | current | keep | the way out of the vga.drv trap |
 | `vgamode.reg`, `vgamode.bat` | colour depth 4 (vga.drv) | current | keep | the way back to VGA; the `.bat` imports with the DOS REGEDIT (untried on the PC) |
 | `logcom1.reg`, `logauto.reg` | `LogTo` 7 (the log on COM1 too) / 0 (automatic) | current | keep | |
+| `minivdd0.reg`, `minivdd1.reg`, `dosflip0.reg` | the mini-VDD's switches: `MiniVDD` 0 / the three switches deleted (defaults) / `DosFlip` 0 (docs/plans/minivdd-plan.md) | current, 2026-11-19 | keep | in the kit |
 
 ### Makefile targets that check or generate
 

@@ -68,7 +68,7 @@ unless a section says otherwise.
 | Max Payne v1.05 | DX8 (4) | runs | [Max Payne](#max-payne-v105) |
 | Max Payne 2 v1.01 | DX8-level device | runs with shaders | [Max Payne 2](#max-payne-2-v101) |
 | UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
-| Duke Nukem 3D (Atomic) | DOS, VBE 2.0 800x600 | runs in a full-screen DOS box at the display's 60 frames a second; a frame from a wrong start now and then is the VBIOS's | [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box) |
+| Duke Nukem 3D (Atomic) | DOS, VBE 2.0 800x600 | runs in a full-screen DOS box at the display's 60 frames a second; a frame from a wrong start now and then was the VBIOS's (the driver writes the start as one since 2026-11-19, not yet seen on a PC) | [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box) |
 | Quake 2 3.14, Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM (phase 8 G6-G9); the owner's look missing | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm-phase-8-g9) |
 | Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM (phase 8 G10): intro, first level, a multiplayer map; `checkpoint` needs the multiplayer patch; the owner's look missing | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm-phase-8-g10) |
 | Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs in the VM (phase 8 G18): the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; the owner's look missing | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm-phase-8-g18) |
@@ -2048,8 +2048,11 @@ display, and what runs of it is the fan tick (`docs/hw/display.md`
   59.8 Hz raster.
 - **The picture is 800x600 scaled into a 640x480 raster**, on both
   screens when port 2 is the primary and on the first only when port 1
-  is: the second screen then does not show the game (the VBIOS's doing;
-  the open point is in `docs/open-points.md` section 2).
+  is: the second screen then does not show the game (the VBIOS's doing).
+  Since 2026-11-19 the driver puts the second screen's output on head 0
+  before the VBIOS's mode set (`docs/hw/display.md` "Release and DOS
+  boxes"); with two screens it is not yet seen (`docs/open-points.md`
+  section 1).
 - **"A single frame half drawn" (the status bar in the middle of the
   screen)**: one frame shown from a wrong display start. The VBIOS
   writes the start as three byte registers and the display takes them at
@@ -2062,8 +2065,12 @@ display, and what runs of it is the fan tick (`docs/hw/display.md`
   loop is not selective enough: every red flash trips it), and how the
   game, which flips once a frame, comes to write the start at the
   display's blank is not known: its own wait is not in the measurements.
-  The driver takes no part in a DOS box's flip; plain DOS on the same
-  card is expected to do the same (not measured).
+  Until 2026-11-19 the driver took no part in a DOS box's flip; since
+  then it traps the CRTC ports of a DOS program in a VBE mode and writes
+  the three registers as one, away from the line on which the display
+  takes them (`DosFlip`, `docs/hw/display.md` "Release and DOS boxes";
+  run in the VM, to be seen on the test PC). Plain DOS on the same card
+  is expected to show the wrong frames (not measured).
 - **"Wobbly" pacing**: not the driver holding the game up. A DOS program
   in the full-screen box loses the CPU for at most 0.25 ms at a time
   (1.7 % in all) and every tick of a 120 Hz timer arrives on time (5

@@ -1,0 +1,239 @@
+# The mini-VDD: the second screen and the page flips of a full-screen DOS box
+
+Written 2026-11-19 (the owner's decision of that day). It replaces the
+unbuilt plan in `modeset-plan.md` ("DOS boxes on bare metal: the mini-VDD
+plan", 2026-11-08). Facts found on the way are in `docs/ddi/runtime.md`
+section 13 and `docs/hw/display.md` "Release and DOS boxes"; this file
+keeps the design, the steps and their status.
+
+## 1. The two defects
+
+Both were found on the test PC on 2026-11-18 (`docs/hw/display.md`
+"Release and DOS boxes", `docs/compat.md` "Duke Nukem 3D").
+
+- **(a) The second screen.** In a full-screen DOS box the VBIOS's mode
+  set programs head 0 and attaches the output it lit at POST (port 1's)
+  to it. The second screen's output stays where the driver had it. With
+  port 1 the primary that is head 1, which keeps scanning the desktop's
+  surface: the second screen does not show the DOS program. The driver's
+  release came 0.1 to 0.4 s after the VBIOS had taken the engine and
+  could push nothing.
+- **(b) A frame from a wrong display start.** The VBIOS writes the
+  display start as three byte registers (CR0C, CR0D, then CR35); the
+  display takes whatever they hold when its line counter reaches the
+  picture's height. About one unsynchronised flip in 4000 shows a frame
+  from a mixed address.
+
+## 2. What a mini-VDD is here
+
+Windows' VDD (VxD 000Ah) loads the VxD the display's registry key names
+(`HKR,DEFAULT,minivdd`, `drv16/nv50.inf`) with `Sys_Dynamic_Device_Init`
+while Windows starts, and offers it a table of entry points
+(`VDD_Get_Mini_Dispatch_Table`, service 0Eh: EDI = the table, ECX = its
+entries, 62 in Windows 98 SE). The VDD calls an entry that is not 0
+around what it does to the display, with EBX = the VM and EBP = its
+client registers. nv50core.vxd has been loaded this way since phase 2
+and registered nothing. No second binary is needed and the INF does not
+change: the mini-VDD is `vxd/minivdd.c` in nv50core.vxd.
+
+The interface is not in the repository (the DDK is not). Function
+numbers are taken as interface facts from vmdisp9x's `vxd_vdd.h`
+(reference only, `vxd/SOURCES.md`), service numbers from RBIL; what each
+call means is taken from what the VDD does in the VM, logged by the
+functions themselves (section 5).
+
+## 3. Design
+
+### 3.1 Registration and the switches
+
+- At `Init_Complete` (control message 02, which only a boot load gets):
+  `VDD_Get_Version`, `VDD_Get_Mini_Dispatch_Table`, the entries served
+  written into the table. A VxD loaded by a tool beside another display
+  driver gets no `Init_Complete` and registers nothing.
+- **The switches**, DWORDs under `HKLM\Software\nvlegacy\nv50`:
+  - `MiniVDD`: 1 (default) the functions are registered; 0 nothing is
+    registered and nothing below runs: the driver as it was before. Read
+    at `Init_Complete` (a restart applies it).
+  - `DosSecond`: a second screen in a full-screen DOS box: 1 (default)
+    its output onto head 0 before the VBIOS's mode set, 0 head 1 off.
+  - `DosFlip`: 1 (default) the display start of a DOS program in a VBE
+    mode is written as one (3.3), 0 not.
+  `DosSecond` and `DosFlip` are read again at every MODE_SET (a DOS box
+  round trip or a settings change applies them). The kit has
+  `MINIVDD0.REG`, `MINIVDD1.REG` (the defaults) and `DOSFLIP0.REG`; the
+  VM `tools/vm/nvreg.sh`.
+- **Fallback**: nv50.drv's `SwitchToBgnd` release stays. When the VxD
+  has released already it answers at once ("released already"); when the
+  mini-VDD is off or its call did not come it does what it always did.
+
+### 3.2 (a) PRE_HIRES_TO_VGA
+
+The VDD calls function 4 before it lets the DOS VM's INT 10h set the
+mode (section 5). The call, when the native display is up and no request
+of the driver is being served:
+
+1. `nv50_screen_lost`: OpenGL's swaps stop before the VBIOS draws.
+2. `nv50_mode_release(SWITCH, LEAVE)`. A release for a DOS box that
+   comes while the engine is still the driver's prepares the second
+   screen first (`nv50_native_dos_prepare`, `nv50_core.dos_second` =
+   `DosSecond`): one `nv50_disp_set_heads` with head 0 as it is plus the
+   second screen's outputs and head 1 off. The VBIOS then finds what it
+   finds with port 2 the primary, where both screens showed the DOS
+   box: the output is on head 0 already. Not done, and head 1 turned
+   off instead, when the second screen is digital and head 0's pixel
+   clock is above a single TMDS link's 165 MHz, when the fold fails, or
+   with `DosSecond` 0. Then the cursor is parked and the engine made
+   quiet and marked released.
+3. The supervisor tick is stopped.
+
+The preparation is in the release, not in the call, because the VDD's
+order differs when a VBE program comes back from the background:
+nv50.drv's `SwitchToBgnd` release comes first there (section 5).
+
+The way back needs nothing: PRE_VGA_TO_HIRES, nv50.drv's
+`RestoreDesktopMode` (the re-take with both heads), POST_VGA_TO_HIRES.
+
+nouveau never drives two output resources from one head
+(`possible_clones` 0), so there is no dump to diff the fold against; the
+method stream is the driver's own clone case of `nv50_disp_set_heads`
+(the blind port drives DAC and SOR of one connector from head 0), and
+the supervisor's per-OR handling is nouveau's.
+
+### 3.3 (b) The display start written as one
+
+The VBIOS's code runs in the DOS VM (INT 10h 4F07h in V86 mode, or the
+protected-mode interface's copy of it in the program), so the only way
+in is the I/O trap of ports 3D4h/3D5h.
+
+- The VDD owns those ports' trap handler and calls the mini-VDD's
+  VIRTUALIZE_CRTC_OUT (17) for every trapped write to 3D5h (AL = the
+  data, ECX = the index; carry back = done) and VIRTUALIZE_CRTC_IN (16)
+  for the reads it would answer from its copy (`docs/ddi/runtime.md`
+  section 13). `VDD_Takeover_VGA_Port` is not used: it hands out the
+  VDD's internal routines, whose inputs are flags and EDI.
+- The VDD does not trap a full-screen VM's CRTC ports. The trap is
+  switched on (`Enable_Local_Trapping`, 3D4h and 3D5h) for a VM when
+  VESA_CALL_POST_PROCESSING (47) reports a successful 4F02h with a mode
+  from 100h while that VM owns the CRTC, and off again at its next
+  AH=00h mode set (PRE_INT_10_MODE_SET, 48). VGA and text programs are
+  never trapped by this. The traps are switched on again whenever the
+  VDD announces it set them (ENABLE_TRAPS, DISABLE_TRAPS,
+  RESTORE_REGISTERS, POST_HIRES_SAVE_RESTORE).
+- In that VM, while it owns the CRTC: a write to CR0C or CR0D is held;
+  the write to CR35 writes all three with interrupts off, after a look
+  at head 0's line counter (not on the two lines before the picture's
+  height or the blank's first line); every other CRTC register is
+  written at once, and read from the hardware. A held byte that no CR35
+  follows within 2 ms is written by a time-out and the VM's low bytes
+  are written at once from then on.
+
+## 4. Steps
+
+| Step | What | Status |
+| --- | --- | --- |
+| 1 | Register, log every call with the engine's state | done 2026-11-19 (VM) |
+| 2 | PRE_HIRES_TO_VGA: screen lost, the second screen, the release; the switches | done 2026-11-19 (VM; `make test` `test_dos_prepare`) |
+| 3 | VM: round trips with and without a second screen (`RescanTest`), a VBE program to the background and back, `MiniVDD` 0, the gates | done 2026-11-19 |
+| 4 | The port trap: the VBIOS's write order, the cost with `VBEPACE` | done 2026-11-19 (VM) |
+| 5 | The decision on (b) | built, on by default (section 5a) |
+| 6 | Docs, the kit, the owner's tests on the test PC | docs and kit done; the tests are `docs/open-points.md` section 1 |
+
+## 5. What the VDD does (VM, card B, no screen connected, 2026-11-19)
+
+Windows 98 SE's VDD (version 4.00) returns a table of 62 entries, all
+0. The calls in their order for each kind of switch, the VDD's CRTC
+port routines and what a trap costs are in `docs/ddi/runtime.md`
+section 13. What decided the design:
+
+- PRE_HIRES_TO_VGA comes with the engine still the driver's (0x6194e8
+  `0`, 0x610200 `2d0b001b`), the VBIOS's mode set is done 150 to 170 ms
+  later (POST_HIRES_TO_VGA: `803`, `0d07001b`), nv50.drv's MODE_RELEASE
+  about 30 ms after that. It was never seen without a switch of the
+  display following (a windowed prompt's mode sets bring
+  PRE_INT_10_MODE_SET only).
+- When a VBE program comes back from the background nv50.drv's
+  `SwitchToBgnd` comes before PRE_HIRES_TO_VGA.
+- Every VBE call of any VM ends in VESA_CALL_POST_PROCESSING with the
+  function and, for 4F02h, the mode.
+- The VBIOS writes CR0C, CR0D, then CR35, among 19 register writes a
+  call (`docs/hw/display.md` "Display start (VGA CRTC)").
+
+## 5a. The port trap's cost and the decision
+
+Measured with `VBEPACE` in the VM's full-screen DOS box (mode 0103h,
+card B), `DosFlip` 1 against 0:
+
+| | `DosFlip` 0 | `DosFlip` 1 |
+| --- | --- | --- |
+| a 3D4h write and a 3D5h read (phase v) | 20.6 us | 21.4 to 21.7 us |
+| 4F07h BL=00h, unsynchronised (phase f) | 1.12 ms, 894 a second | 1.64 to 1.67 ms, 600 a second |
+| 4F07h BL=00h after the program's wait (phase n) | 1.16 ms, 59 a second | 1.69 to 1.77 ms, 59 a second |
+| the protected-mode interface, BL=80h (phase p) | 16.7 ms, 59 a second | 16.8 to 17.0 ms, 59 a second |
+
+In the VM every VGA port access is an exit to QEMU (10 us), and the
+trap turns the VBIOS's 19 register writes a call into 19 more port
+writes (the index again before each data byte): the 0.5 ms a call are
+those. The trap itself is the first row: 0.5 us an access. On a PC a
+port write takes about a microsecond, a call has about 60 trapped
+accesses: 30 to 60 us on the 130 us measured there on 2026-11-18. A game
+that flips 60 times a second pays under 0.5 % of the CPU; one that does
+not wait for the retrace still flips thousands of times a second. The
+flips that wait for the retrace keep their rate.
+
+**Decision**: built and on by default. The cost is small against what a
+DOS game does in a frame, it is confined to DOS programs in VBE modes,
+and `DosFlip` 0 removes it. What the VM cannot show is the screen: the
+count of frames from a wrong start with it on and off, and the cost on
+a PC, are the owner's steps on the test PC (`docs/open-points.md`
+section 1).
+
+## 6. Risks
+
+- **The hook runs a mode set in ring 0 at the VDD's call.** Its waits
+  are the mode set's own (each with its limit and its log lines, rule
+  7); a fold that fails falls back to head 1 off, and a release that
+  fails leaves what the VBIOS found before this plan.
+- **A PRE_HIRES_TO_VGA that no switch follows** would leave the desktop
+  released. Not seen (section 5: it comes only with a real switch);
+  nv50.drv sets the mode again at the next `SwitchToFgnd` or settings
+  change.
+- **The call arriving inside a request of ours** (a fault's blue screen
+  while the VxD works): the hook does nothing then but say so.
+- **What the VBIOS does with the folded output cannot be seen in the VM**
+  (no sink): there it detaches an output nothing is connected to
+  (`docs/hw/display.md` "Release and DOS boxes"). The test PC's two
+  screens are the test (section 8).
+- **The port trap** changes what a DOS program's I/O costs and depends
+  on the VBIOS writing CR35 last (both cards' VBIOSes do); a program
+  that writes the low registers alone is detected (one start 2 ms late,
+  then passed through). It is confined to VBE modes, and `DosFlip` 0
+  removes it. While the trap is on the VDD's own copy of the CRTC
+  registers does not follow the VM's writes; the VDD saves and restores
+  a VBE program's screen through the VBIOS, not from that copy (seen: a
+  program sent to the background and brought back flips on).
+- **The driver now runs in every DOS box switch.** `MiniVDD` 0 takes it
+  out again.
+
+## 7. Rollback
+
+`MiniVDD` = 0 (the kit's `MINIVDD0.REG`, or `tools/vm/nvreg.sh MiniVDD
+0`) and a restart: nothing is registered, and the release's second-screen
+setting stays at its old "head 1 off". In the source:
+`vxd_minivdd_register` is the only entry that changes what the VDD does.
+
+## 8. Tests
+
+- `make test`: `core/tests/test_native.c` `test_dos_prepare` (the fold,
+  the dark setting, the release that does it itself, a release that
+  finds the display released, the VBIOS there first).
+- VM (2026-11-19): `DOSBOX_PICTURE=0 tools/vm/dosbox-rt.sh` with and
+  without the made-up second screen (`RescanTest` 1), `VBEPACE` with
+  `DosFlip` 1 and 0, a VBE program sent to the background and brought
+  back, `MiniVDD` 0, the six gates.
+- The test PC (two screens): `docs/open-points.md` section 1.
+
+## 9. A fresh install
+
+Nothing new: the INF named nv50core.vxd as the mini-VDD before, the
+switches have defaults and no registry value is needed. The kit gains
+three `.REG` files.
