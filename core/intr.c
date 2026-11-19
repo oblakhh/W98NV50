@@ -16,7 +16,7 @@
  * From source, unverified on hardware.
  *
  * Under VFIO, INTx stays masked until the handler returns, so every pending
- * source must be cleared here or the line wedges (DESIGN.md direction 6).
+ * source must be cleared here or the line wedges (docs/design.md direction 6).
  * Handler order is nouveau's: the legacy per-subdev handlers in
  * g84_mc_intrs order (GR, then FB for any of 0x0002d101, then TIMER), then
  * FIFO, whose handler nvkm_fifo_oneinit adds later. Sources nouveau handles
@@ -353,7 +353,7 @@ void nv50_fifo_intr(struct nv50_core *c)
     if (stat & NV_PFIFO_INTR_DMA_PUSHER) {
         fifo_dma_pusher(c, chid);
         stat &= ~NV_PFIFO_INTR_DMA_PUSHER;
-        nv50_chan_kill(c, chid);   /* ours: DESIGN.md "traps reset only the channel" */
+        nv50_chan_kill(c, chid);   /* ours: docs/design.md "traps reset only the channel" */
     }
 
     if (stat & NV_PFIFO_INTR_SEMAPHORE) {

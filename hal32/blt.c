@@ -7,7 +7,7 @@
  * in nv50.drv's shared block together with its struct pb (the DLL unloads
  * whenever no process uses DirectDraw; the block lives as long as
  * nv50.drv). The HAL writes the pushbuffer and kicks IB_PUT itself, like
- * nv50.drv's GDI channel (DESIGN.md "Submission path"); every kick ends
+ * nv50.drv's GDI channel (docs/design.md "Submission path"); every kick ends
  * with a REF fence (pb_ref), and each surface remembers the last fence
  * that used it, for Lock, GetBltStatus and DestroySurface.
  *

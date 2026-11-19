@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * opt.c - the only optimisations the design asks for (DESIGN.md "Shader
+ * opt.c - the only optimisations the design asks for (docs/design.md "Shader
  * pipeline", stage 4): copy propagation and dead-code removal, plus
  * coalescing of copies into register blocks (texture operands, FP result
  * registers) so that the value is computed in place instead of moved.

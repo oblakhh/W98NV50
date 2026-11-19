@@ -17,14 +17,14 @@
  *    the carve-out gets BAR3's lower half. nouveau has no such mapping.
  *  - BAR1 gets an identity mapping of the VBE framebuffer window BEFORE
  *    0x1708 switches BAR1 to the VM, so the CPU view of scanout memory does
- *    not change (DESIGN.md "Take over BAR1"). nouveau enables BAR1 with an
- *    empty VM and maps buffers later.
+ *    not change (docs/design.md "Take over BAR1"). nouveau enables BAR1 with
+ *    an empty VM and maps buffers later.
  */
 #include "nv50core/core.h"
 #include "hw/nv50_regs.h"
 #include "hw/nv50_regs_extra.h"
 
-/* VBIOS reservations per DESIGN.md and CLAUDE.md rule 6; the same numbers
+/* VBIOS reservations per docs/design.md and CLAUDE.md rule 6; the same numbers
  * nouveau hardcodes in nvkm/subdev/fb/ramnv50.c nv50_ram_ctor():
  * rsvd_head = 256 KB ("vga memory"), rsvd_tail = 1 MB ("vbios etc"). */
 #define VRAM_RSVD_HEAD   (256u * 1024u)

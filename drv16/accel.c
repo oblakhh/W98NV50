@@ -5,7 +5,7 @@
  * The driver opens one channel through nv50core.vxd (CHAN_CREATE, which
  * also brings up the engines on first use), gives each of its memory
  * regions a selector (pushbuffer 64 KB, IB ring, control page, fence page)
- * and writes methods with pushbuf/pb.c and pb_nv50.c itself, as DESIGN.md
+ * and writes methods with pushbuf/pb.c and pb_nv50.c itself, as docs/design.md
  * wants: no VxD call per operation. Kicks write IB_PUT in the control page
  * (pb.c's default); waits read the fence page.
  *

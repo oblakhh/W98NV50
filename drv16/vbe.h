@@ -2,7 +2,7 @@
 /*
  * vbe.h - VESA BIOS Extensions from nv50.drv: INT 10h through DPMI's
  * "simulate real-mode interrupt" (INT 31h AX=0300h) with a DOS-memory
- * buffer, as DESIGN.md "Display driver" says (VBEMP does the same).
+ * buffer, as docs/design.md "Display driver" says (VBEMP does the same).
  *
  * Offsets in the VBE info and mode info blocks are those of the VBE 3.0
  * specification (VESA, 1998).

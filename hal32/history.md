@@ -66,7 +66,7 @@ and the result was in the gate log.
 | H2 | Blt on the GPU: the HAL's own channel (`CHAN_CREATE` through DeviceIoControl), copies, fills, stretches, ROPs, source and destination colour keys (`NV50_2D COLOR_KEY_*`, a DESIGN open question), GetBltStatus; ordering against the GDI channel on the primary | a `ddcheck` (like `gdibench check`) compares every Blt case with DirectDraw's own software emulation, pixel for pixel |
 | H3 | Flip and vertical blank: `SCANOUT_BASE` (display start inside the VBE framebuffer allocation, as VBE 4F07 does), WaitForVerticalBlank/GetScanLine (VGA input status 0x3DA in the VBE phase), GetFlipStatus | DDEx1-DDEx3 flip without stalls; ddtest measures flips per second |
 | H4 | 8-bit palettes: SetEntries through the VGA DAC (as nv50.drv's palette.c) | palette samples (DDEx2/DDEx3, Donuts at 8 bpp) show right colours |
-| H5 | Phase 3 exit (DESIGN.md): the DX7 SDK DirectDraw samples of `tests/sdk/README.md` and one DirectDraw game | gate log, owner sign-off |
+| H5 | Phase 3 exit (docs/history/DESIGN-2026-11.md): the DX7 SDK DirectDraw samples of `tests/sdk/README.md` and one DirectDraw game | gate log, owner sign-off |
 
 Progress, all on 2026-11-02: H0 done (sequence in `docs/ddi/handoff.md`).
 H1 done (ddtest, 26 checks). H2 done (ddtest, 143 checks: fills, copies,
@@ -85,13 +85,13 @@ Notes from the steps:
 - H0 used vmdisp9x's dddrv.c and vmhal9x's vmhal9x.c/ddraw.c as the
   reference for the sequence; nothing was copied (the owner's decision of
   2026-11-01 for the 16-bit headers applied to the hand-off code too).
-- H1 allocated surfaces in the driver as DESIGN.md said, not carved by
-  the runtime from heaps in `vmiData` (vmhal9x's way). At first the
-  primary and everything H1 did not place yet (flip chains, overlays,
+- H1 allocated surfaces in the driver as docs/history/DESIGN-2026-11.md said,
+  not carved by the runtime from heaps in `vmiData` (vmhal9x's way). At first
+  the primary and everything H1 did not place yet (flip chains, overlays,
   textures, Z buffers, execute buffers) stayed with the runtime.
-- H2 followed the nv50hal.dll section of DESIGN.md ("its own channel")
-  over the CHAN_CREATE row of its ioctl table ("one [channel] shared by
-  GDI and DirectDraw"); the row was left for the owner to reconcile.
+- H2 followed the nv50hal.dll section of docs/history/DESIGN-2026-11.md ("its
+  own channel") over the CHAN_CREATE row of its ioctl table ("one [channel]
+  shared by GDI and DirectDraw"); the row was left for the owner to reconcile.
   Destination colour keys and ROPs were not done on the GPU: ddcheck
   showed them correct in the emulation, and they stay there.
 - H3: until H5 the take point was assumed at the line wrap, which let
@@ -105,8 +105,8 @@ Notes from the steps:
 
 ## Phase 5: Direct3D, fixed function (2026-11-03 to 2026-11-07)
 
-Gate (DESIGN.md): the DX7 SDK Direct3D Immediate Mode samples and
-3DMark2000 run on the card.
+Gate (docs/history/DESIGN-2026-11.md): the DX7 SDK Direct3D Immediate Mode
+samples and 3DMark2000 run on the card.
 
 | Step | What | Done when |
 | --- | --- | --- |
@@ -134,10 +134,10 @@ Notes from the steps:
   logged (debugcon, a budget of 400 lines, first sightings of each token,
   render state and stage state).
 - **D1** (2026-11-03): the 3D object went onto the DirectDraw channel, not
-  a channel per context as DESIGN.md's ioctl table said (the CHAN_CREATE
-  row was left for the owner to reconcile). D1's plan had Z buffers as
-  D16 and D24S8; they became Z32_FLOAT whatever the application asked
-  (Mesa's Z16/Z24S8 kinds are bank-swizzled, which the core does not hand
+  a channel per context as docs/history/DESIGN-2026-11.md's ioctl table said
+  (the CHAN_CREATE row was left for the owner to reconcile). D1's plan had Z
+  buffers as D16 and D24S8; they became Z32_FLOAT whatever the application
+  asked (Mesa's Z16/Z24S8 kinds are bank-swizzled, which the core does not hand
   out).
 - **D2** (2026-11-03): the shader compiler was linked into the DLL with
   `crt.c`. Until that day the gcc driver's `-lmsvcrt` supplied the memset
@@ -408,7 +408,7 @@ freeing the pid's contexts (35bbb3b).
 | --- | --- | --- |
 | 2026-11-02 | DirectDraw gets its own channel, not GDI's | sharing needs nv50.drv's pushbuffer state in shared memory and a lock between 16-bit GDI code and 32-bit HAL threads |
 | 2026-11-02 | A HAL blit touching the primary waits for GDI's fence and its own; offscreen blits stay asynchronous | an asynchronous primary needs a lock shared by nv50.drv and the HAL; left for when measurements ask for it |
-| 2026-11-02 | Surfaces are buffer objects the driver allocates, not runtime heaps | DESIGN.md; the GPU address and fence per surface |
+| 2026-11-02 | Surfaces are buffer objects the driver allocates, not runtime heaps | docs/history/DESIGN-2026-11.md; the GPU address and fence per surface |
 | 2026-11-02 | No palette callbacks; the DAC is loaded by nv50.drv through the VxD | the runtime calls none of them |
 | 2026-11-03 | Direct3D in the same shared DLL | vmhal9x's second per-process DLL was not needed; contexts global |
 | 2026-11-03 | The 3D object on the DirectDraw channel | one order for rendering, shadow copies, Blt and Flip without fences between channels |
@@ -436,8 +436,9 @@ freeing the pid's contexts (35bbb3b).
 - **The x87-only link flags** (`-march=i686 -mno-sse -mfpmath=387`,
   direction 17's first form): the HAL is built for SSE2 and checks for it
   in DllMain.
-- **A channel per Direct3D context** (D1's plan, DESIGN.md's CHAN_CREATE
-  row): one DirectDraw channel carries all 3D work.
+- **A channel per Direct3D context** (D1's plan,
+  docs/history/DESIGN-2026-11.md's CHAN_CREATE row): one DirectDraw channel
+  carries all 3D work.
 - **Z buffers as D16 and D24S8** (D1's plan): Z32_FLOAT always.
 - **The take point at the line wrap** (H3 until H5).
 - **The `PerfOff` switches** (2026-11-09 to 2026-11-10).

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * hellodll.c - toolchain probe, not the HAL: the smallest DLL built the way
- * nv50hal.dll will be (DESIGN.md direction 17, docs/toolchain.md), so its
+ * nv50hal.dll will be (docs/design.md direction 17, docs/toolchain.md), so its
  * imports can be audited with tools/gen/check_imports.py.
  *
  * It deliberately uses what the HAL will use: the api.h ABI over

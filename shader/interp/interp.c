@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * interp.c - CPU interpreter for the vec4 IR: the test oracle (DESIGN.md,
+ * interp.c - CPU interpreter for the vec4 IR: the test oracle (docs/design.md,
  * "Testing hook"; implementation direction 14). Executes one invocation
  * with the semantics written down in shader/ir/README.md. Every decision
  * on implementation-defined float behaviour is listed there under

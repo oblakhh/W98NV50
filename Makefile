@@ -215,8 +215,8 @@ watcom-check:
 	@$(PYTHON) -I tools/gen/watcom_check.py
 
 # Builds the MinGW probe DLL with the HAL's link recipe and audits its
-# imports (DESIGN.md direction 17). Uses the real Win98 SE export lists once
-# they are committed in tools/win98/exports/win98se/.
+# imports (docs/design.md direction 17). Uses the real Win98 SE export lists
+# once they are committed in tools/win98/exports/win98se/.
 MINGW_CC     := i686-w64-mingw32-gcc
 WIN98_EXPORTS := tools/win98/exports/win98se
 mingw-check:

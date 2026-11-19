@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""check_imports.py - audit a Win32 PE's imports against Windows 98 SE (DESIGN.md direction 17).
+"""check_imports.py - audit a Win32 PE's imports against Windows 98 SE (docs/design.md direction 17).
 
 Subcommands:
 

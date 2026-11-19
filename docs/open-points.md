@@ -72,7 +72,7 @@ runtime · Applications · Tools, tests and environment
   `docs/testing.md` 5; `docs/compat.md` "Wine's test suites";
   `docs/environment.md` 5.21.
 - **The live design document on claude.ai** is a snapshot of the old
-  `docs/DESIGN.md`. Refresh it from `docs/design.md` at milestones, or
+  design document (archived as `docs/history/DESIGN-2026-11.md`). Refresh it from `docs/design.md` at milestones, or
   retire it with a pointer to the repository. Closes when: decided.
   Evidence: `docs/history.md` "Overturned and parked".
 - **Publishing 0.9.0.** Name the tag (`v0.9.0` or other) and choose

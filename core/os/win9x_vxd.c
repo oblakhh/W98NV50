@@ -23,8 +23,8 @@
  *   os_int10            not yet: returns -1
  *   os_log              the VxD's log ring (vxd/log.c, with a time stamp)
  *                       and COM1 at 115200 8N1, direct port I/O, set up on
- *                       the first message (DESIGN.md direction 18: COM1 is
- *                       disabled in the guest so VCOMM leaves it alone);
+ *                       the first message (docs/design.md direction 18: COM1
+ *                       is disabled in the guest so VCOMM leaves it alone);
  *                       COM1 only when vxd/log.c says so (LogTo, api.h:
  *                       by default only under QEMU) and the UART is there
  *                       (its line status does not read 0xFF)

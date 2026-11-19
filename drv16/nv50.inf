@@ -9,7 +9,7 @@
 ; OpenGLDrivers; docs/history/plans/opengl-plan.md 2.1, docs/ddi/runtime.md 15a).
 ;
 ; MODES lists a superset; nv50.drv's ValidateMode keeps what the card's VBE
-; BIOS offers (DESIGN.md implementation direction 7).
+; BIOS offers (docs/design.md implementation direction 7).
 
 [Version]
 Signature="$CHICAGO$"

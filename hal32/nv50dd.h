@@ -64,7 +64,7 @@ typedef struct {
                              * sees it at fb_gpu + fbOffset, SCANOUT_BASE takes fbOffset + chain
                              * offset. Rewritten by nv50.drv at every mode set: read it, do not
                              * copy it. */
-    DWORD vramSize;         /* VRAM bytes Windows may count (capped, DESIGN.md) */
+    DWORD vramSize;         /* VRAM bytes Windows may count (capped, docs/design.md) */
     NV50DD_MODE cur;        /* the mode being shown */
     DWORD curIndex;         /* its index in modes[] */
     DWORD numModes;

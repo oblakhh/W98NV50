@@ -566,7 +566,7 @@ int nv50_disp_set_heads(struct nv50_core *c, const struct nv50_disp_head_cfg *cf
     }
     /* Rule 6: never the VBIOS's VRAM, the first 256 KB included. The
      * scanout window [0, bar1_ident) is where every client (GDI, the HAL's
-     * flip chains) draws (BAR1 offset 0, DESIGN.md "Take over BAR1"), but
+     * flip chains) draws (BAR1 offset 0, docs/design.md "Take over BAR1"), but
      * its first 256 KB hold the VBIOS's VGA planes, font and its own EVO
      * instance block (0x610010 = 1 at boot): a desktop at VRAM 0 overwrote
      * them (STATUS.md 2026-11-08). So a framebuffer lies above the head,

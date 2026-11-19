@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * stress.c - `nv50tool stress`: the phase-1 core stress test (DESIGN.md test
- * levels, "Core": fills, blits, memory copies, fence stress, map/unmap,
+ * stress.c - `nv50tool stress`: the phase-1 core stress test (docs/design.md
+ * test levels, "Core": fills, blits, memory copies, fence stress, map/unmap,
  * deliberately broken pushbuffers; 1 hour without a hang, traps reset only
  * the channel; risk table: multi-channel PGRAPH context save/restore).
  *
