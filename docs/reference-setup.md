@@ -127,7 +127,7 @@ is ever needed. (The shutdown finding is written up in `issues/`.)
 | RAM | 4 GB |
 | Disk | Windows 98 SE (QuickInstall) on its own SSD, DirectX 9.0a; a resident DOS program and other device drivers added after 2026-11-15 |
 | The card | card A (VBIOS 62.92.89.00.07) since 2026-11-14, in the long PCIEX16 slot; the driver runs there since 2026-11-15 |
-| Remote control | nvagent in `C:\NVAGENT`, started at boot, `/allow` the reference host, its own token file on the reference host |
+| Remote control | nvagent in `C:\NVAGENT`, started at boot, `/allow` the reference host, its own token file on the reference host (`~/.config/nvlegacy/nvagent-i3.key`, passed as `nvremote.py --host <the test PC's address> --key ~/.config/nvlegacy/nvagent-i3.key`) |
 | Input before Windows | a PS/2 or USB keyboard, or the reference host's external USB keyboard and mouse |
 | Picture | the capture device on card A's port 1; the desktop at 1024x768x32, centred in the capture device's 1920x1080 at 60 Hz. With two screens (2026-11-19): the monitor on port 2 over DVI-D at 1920x1200, the capture device on port 1 at 1920x1080, both digital |
 

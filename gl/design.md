@@ -306,7 +306,8 @@ directly (`gl/hwstate.c`).
   TIC entry's first and last level, its LOD clamps the TSC's.
 
 **The program cache, constants, bindings** (`draw.c`): fixed-function
-keys hashed, compiled by the shader compiler, each program at a fresh
+keys hashed, looked up linearly by hash in a table of 128 programs
+(`GL_MAX_PROGS`), compiled by the shader compiler, each program at a fresh
 offset of its code segment, the whole cache reset after an idle wait
 when a segment is full; constants uploaded as differences against a
 shadow (`g3d_cb_update`); the units' TIC/TSC entries bound before the
@@ -346,7 +347,10 @@ channels is needed. Windowed and full screen are one path. Per swap
    `GetRegionData`, which Windows 98 answers in the DC's coordinates
    (`docs/ddi/runtime.md` 15a), moved by `GetDCOrgEx` to the drawable's;
    a covered, partly off-screen, minimised or hidden window gets exactly
-   its visible pixels. An empty region copies nothing.
+   its visible pixels. An empty region copies nothing. Where
+   `GetRandomRgn` gives no region (not seen on Windows 98; logged once),
+   the whole client rectangle is copied while the window's top-level
+   window is the foreground one and not minimised, nothing otherwise.
 4. **`SCREEN_GET`**, last, after the waits and after USER and GDI: if the
    display is not Windows' (a full-screen DOS box, a native mode not up)
    or its depth is not the drawable's, nothing is copied, the frame is
@@ -378,7 +382,8 @@ mouse cursor is drawn into the framebuffer and a swap over it erases it
 until it moves. DirectDraw and Direct3D run on their own channel and
 PGRAPH context; a full-screen DirectDraw flip chain shows another
 buffer, and a GL swap then writes into GDI's surface, invisible until
-DirectDraw flips back. A full-screen DOS box drops the frames from the
+DirectDraw flips back. Both allocate from the core's one VRAM heap; the
+HAL's budgets count only the HAL's own buffers, not the ICD's. A full-screen DOS box drops the frames from the
 moment nv50.drv reports background (`SwitchToBgnd`); the report comes
 after the VBIOS took the display (0.41 s natively, 0.26 s on the VBE
 path, in the reference VM), and a program does not get to swap in that time on
@@ -442,7 +447,9 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   336 entries in `GLDISPATCHTABLE` order, from Mesa's `gldrv.h`, checked
   against ReactOS's `glfuncs.h` by `make gen-check`), `gl_impl.in` (which
   entries gl/ implements; the other forms are derived conversions) and
-  `glext.in` (the extension entries, checked against Mesa's `glext.h`).
+  `glext.in` (the extension entries, checked against Mesa's `glext.h`;
+  the 32 `glMultiTexCoord*ARB` forms derive from `glMultiTexCoord4fARB`,
+  `glDrawRangeElementsEXT` from `glDrawRangeElements`).
   `gl_drv_get_proc` hands out an extension's entries only while `caps.c`
   reports the extension; `DrvGetProcAddress` reaches it for GL 1.1 names
   too.
@@ -458,7 +465,10 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   follow the specification: an enum outside the accepted set is
   `GL_INVALID_ENUM`, a negative size `GL_INVALID_VALUE`, any of these
   between `glBegin` and `glEnd` `GL_INVALID_OPERATION`, with no other
-  effect. Each new pixel program's stages are logged, which shows a
+  effect. A texture chain that finds no VRAM, also after a second try
+  once the GPU is idle and freed chains are reaped, and a draw that gets
+  no ring space are logged and answer `GL_OUT_OF_MEMORY`; nothing
+  blocks. Each new pixel program's stages are logged, which shows a
   game's texture environments.
 - **Strings**: `GL_VENDOR` "nv50-legacy", `GL_RENDERER` "nv50-legacy
   GeForce GTS 250 (NV92)", `GL_VERSION` "1.1.0" followed by the release
@@ -472,7 +482,7 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
 - Log lines start `gl: ` and go where the other parts write theirs
   (`LOG_WRITE`'s targets: port 0xE9 in a VM, the VxD's ring on a PC).
 - Every export logs its arguments, its answer, the thread and the Win16
-  lock's count (`_ConfirmWin16Lock`): its first calls, then at powers of
+  lock's count (`_ConfirmWin16Lock`): its first four calls, then at powers of
   two; all with `GlLog` = 1. The swap logs every change of the rule
   and of the screen's generation and, when a window or the GL goes, its
   counts (swaps, copies, dropped frames, blanks missed).
@@ -512,7 +522,10 @@ host tests) it works as if reported but is not in `GL_EXTENSIONS`. Since
 `gltest` case runs on a build that carries the row; once the card and
 the guest pass, the row moves into `exts[]` or `limits[]` in a commit of
 `caps.c` alone. The rows reported today and their scenes are listed in
-`README.md`.
+`README.md`. An extension's enums and parameters are accepted only while
+its row is reported (`gl_caps_has_ext`, also under `GL_OPT_EXT_TEST`);
+before that they are the errors plain GL 1.1 gives (`GL_CLAMP_TO_EDGE`
+is `GL_INVALID_ENUM` without `GL_EXT_texture_edge_clamp`).
 
 **Pixel formats.** Offered only on 16- and 32-bpp desktops (at 8 bpp,
 with `GlOff`, without the VxD or a VxD without `SCREEN_GET` the ICD
@@ -593,6 +606,12 @@ was not quiet):
   not for client arrays. A cache of client-array copies by pointer or
   hash is not done: client arrays may change between any two draws
   without a call, and a safe hash reads every byte.
+- Every array draw sends its whole vertex binding (the 16 attribute
+  formats, a fetch disable for each unused attribute, every array's
+  address and limit) and `VERTEX_ARRAY_FLUSH`; the HAL keeps a binding
+  that did not change. The fly-by's frame holds 77.8 thousand command
+  words against the HAL's 56.7 thousand (state 28.4 against 15.8
+  thousand, indices 49.4 against 40.9).
 - A read of each copy's last byte back through the write-combined BAR1
   mapping cost about 1.9 us a draw (9.4 % of the fly-by, 41.7 % of
   Quake 2's demo1 with 1321 `glBegin` draws a frame); it is not done: the

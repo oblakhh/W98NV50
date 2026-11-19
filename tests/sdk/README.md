@@ -99,7 +99,7 @@ buffers read out of the guest (2026-11-03; details in
 The reference VM with the DX9.0c runtime, nv50hal.dll, the samples'
 default windowed 400x300x32 device, judged by screen dumps through BAR1
 (`tools/vm/fbdump.py`; captures not in the repository). First run at
-ab6d00b (2026-11-07, a fixed-function driver), then with vertex and
+67acd1f (2026-11-07, a fixed-function driver), then with vertex and
 pixel shaders offered (2026-11-07). "sw vp" / "mixed vp": the sample
 chose software or mixed vertex processing itself.
 

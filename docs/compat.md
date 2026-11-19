@@ -198,21 +198,21 @@ Default benchmark, 1024x768x32, D3D hardware T&L, unless noted.
 | 2026-11-09 | vsync off, frame limit 1/1 | x87 **17697**, SSE2 **17914** (+1.2 %) | per test 0-1.5 %, most in the CPU-bound low-detail games (Dragothic low 262.7 -> 266.0, Lobby low 267.8 -> 271.0 fps); fill rate, polygons, shaders unchanged |
 | 2026-11-09 | HAL CPU-time changes, vsync off, Profile on | **17496 -> 19784** (+13 %) | High Polygon Count 1 light 73.2 -> 134.2 MTriangles/s; Vertex Shader 206.7 -> 292.4 fps; game tests +8 to +15 % (Car Chase low 220 -> 252 fps, HAL CPU 2.54 -> 1.88 ms a frame; Lobby low 241 -> 266, 2.03 -> 1.52 ms; Nature 117 -> 129). Car Chase low per frame: lookups 319 -> 53 us, constants 439 -> 319, indices 233 -> 125, log 123 -> 87; vertex copies stay 0.4-2.5 ms |
 | 2026-11-09 | hardware point sprites | **20029** | a digital monitor as the primary at 75 Hz plus the capture device as a second screen on head 1 (two heads scanning out at the boot memory clock). Point Sprites 12.0 -> **35.8 MSprites/s** (a Radeon X800 for comparison: 74.9) |
-| 2026-11-10 | build e280f15, on the reference host by hand | **23284** | |
-| 2026-11-10 | bisection run 1: e280f15, capture window and remote desktop running | **21755** | the same as HEAD's **21389** in the same conditions; see below |
-| 2026-11-10 | run 2: e280f15, quiet host, Profile on | **22969** | the 23284 above within 1-2 % per test |
-| 2026-11-10 | run 3: HEAD 71b78a8 (fan modes, refresh rule, anisotropy caps, point sprites), quiet | **22961** | |
-| 2026-11-10 | run 4: the stutter fix ca362fd on 71b78a8, quiet | **22979** | no cost anywhere |
+| 2026-11-10 | build 47dfebb, on the reference host by hand | **23284** | |
+| 2026-11-10 | bisection run 1: 47dfebb, capture window and remote desktop running | **21755** | the same as HEAD's **21389** in the same conditions; see below |
+| 2026-11-10 | run 2: 47dfebb, quiet host, Profile on | **22969** | the 23284 above within 1-2 % per test |
+| 2026-11-10 | run 3: HEAD ff55b70 (fan modes, refresh rule, anisotropy caps, point sprites), quiet | **22961** | |
+| 2026-11-10 | run 4: the stutter fix 1d49844 on ff55b70, quiet | **22979** | no cost anywhere |
 | 2026-11-10 | forced 4x FSAA, uncompressed | **9259** | see "FSAA" |
 | 2026-11-10 | 4x, colour compression | **10338** | |
 | 2026-11-10 | 4x, colour and Z compression | **12249** | |
-| 2026-11-14 | the HAL lock, card B, quiet host, alternating LockOff 0 / 1 | lock on **23316, 23207, 23229** (mean 23251); off **23266, 23229, 23290** (mean 23262) | the difference (-0.05 %) is inside the run-to-run spread (0.5 %); 1121325 gave 23323. About 0.69 million lock acquisitions a run, none waited. Per test, on1 / off1: Car Chase 323.3/158.0 vs 325.0/155.4, Dragothic 330.1/187.8 vs 329.9/187.3, Lobby 335.3/187.6 vs 335.0/187.8, Nature 138.0/137.9, fill 3055/13615 vs 3040/13628, high polygon 145.6/81.5 vs 145.4/81.6, EMBM 539.9/537.9, DOT3 279.2/279.2, VS 301.5/303.0, PS 670.9/667.6, APS 280.8/279.8, sprites 37.4/36.5 |
+| 2026-11-14 | the HAL lock, card B, quiet host, alternating LockOff 0 / 1 | lock on **23316, 23207, 23229** (mean 23251); off **23266, 23229, 23290** (mean 23262) | the difference (-0.05 %) is inside the run-to-run spread (0.5 %); 63cbee9 gave 23323. About 0.69 million lock acquisitions a run, none waited. Per test, on1 / off1: Car Chase 323.3/158.0 vs 325.0/155.4, Dragothic 330.1/187.8 vs 329.9/187.3, Lobby 335.3/187.6 vs 335.0/187.8, Nature 138.0/137.9, fill 3055/13615 vs 3040/13628, high polygon 145.6/81.5 vs 145.4/81.6, EMBM 539.9/537.9, DOT3 279.2/279.2, VS 301.5/303.0, PS 670.9/667.6, APS 280.8/279.8, sprites 37.4/36.5 |
 | 2026-11-14 | the structured-exception frame, card B, quiet host, alternating SehOff 0 / 1 in one boot (the frame on / off) | frame **23278, 23263, 23294** (mean 23278); no frame **23342, 23307, 23333** (mean 23327); then a pair in the other order: no frame **23261**, frame **23228** | -0.21 % with the frame for the three pairs, the criterion's 0.5 % kept; lower in all four pairs, both orders (-64, -44, -39, -33), -0.19 % over the four. The frame's own cost is 4.2 ns an entry (SehTest kind 9: an empty entry 2.04 ns called directly, 3.57 ns through hal_call without the frame, 7.72 ns with it), a few ms over a run's million entries: what makes the 0.2 % is not settled. Per test, frame / no frame (run 1 / run 2): Car Chase 323.2/157.3 vs 324.5/156.6, Dragothic 329.2/187.0 vs 329.3/188.0, Lobby 334.8/188.0 vs 336.3/189.5, Nature 138.1/138.0, fill 3050/13620 vs 3058/13625, high polygon 145.5/81.5 vs 145.3/81.5, EMBM 538.4/537.9, DOT3 279.1/279.7, VS 303.5/303.1, PS 670.3/667.4, APS 279.9/280.1, sprites 37.4/37.5. In the same boot: `ddtest rate` 27963 / 28065 flips a second (six runs each, 8/16/32 bpp; the spread within one setting 4-7 %), `d3d8test present` with vsync off 4417.9 / 4417.7 Presents a second |
-| 2026-11-15 | build 9651d96 (the OpenGL foundations merged: the HAL's texture layout and TIC/TSC words from pushbuf/g3d_tex), card B, quiet host, SHOT=fb | **23432** | Car Chase 325.0/157.6, Dragothic 332.0/189.6, Lobby 335.8/189.6, Nature 138.4, fill 3039.9/13522.5, high polygon 143.9/81.5, EMBM 539.2, DOT3 279.7, VS 303.2, PS 670.4, APS 280.4, sprites 36.5: inside the 2026-11-14 spread. A run before it scored **3299**: the registry held vsync application with a 30 fps limit, left by an interrupted settings sweep (every chain logged `frame limit 30 fps`); `tools/vm/run3dm.sh` sets vsync off and no limit itself since |
-| 2026-11-15 | **bare metal**: the test PC, card A (VBIOS 62.92.89.00.07), Windows 98 SE with DirectX 9.0a, kit b783bbe; desktop 1024x768x32 centred on the capture device's 1920x1080 at 60 Hz, vsync off; Pro edition with the four Image Quality tests deselected (17 tests) | **20414** | the first run outside the VM; the driver log (9248 lines) has no error, no FAULT line, no timeout. Car Chase 310.6/124.1, Dragothic 288.3/153.1, Lobby 308.7/157.4, Nature 132.3 fps; fill 2960/13467 MTexels/s; high polygon 138.8/81.2 MTriangles/s; EMBM 523.5, DOT3 272.1, VS 292.2, PS 647.3, APS 273.7 fps; sprites 35.5 MSprites/s. The GPU-bound tests are within 1-5 % of the VM's (card B, same boot clocks); the lower total is the CPU-bound game tests (Car Chase high 124 vs 158 fps): the test PC's CPU is slower than the reference host's |
-| 2026-11-15 | **bare metal**, the same PC and settings; the build of 3b9c302 (4 MiB log ring, the HAL's fault-answer fixes); Pro edition with all 21 tests (Game 7, Theoretical 6, DX8 Feature 4, Pro 4) | **20395** | the run the VM's are compared with (the Pro tests carry no score: -0.1 % against 20414); the driver log (9157 lines) has no error, no warning, no FAULT line, nothing lost. Car Chase 309.0/123.7, Dragothic 287.5/153.2, Lobby 310.7/157.0, Nature 132.3 fps; fill 2960/13544 MTexels/s; high polygon 139.1/81.3 MTriangles/s; EMBM 527.1, DOT3 272.2, VS 293.9, PS 651.6, APS 274.5 fps; sprites 36.9 MSprites/s |
-| 2026-11-18 | **bare metal**, the same PC and settings (all 21 tests), the build of 2439a43 (since 3b9c302: the OpenGL texture layout through pushbuf/g3d_tex, the flat-shading fix eb4c0c1, the GPU-copy budget and BAR3 changes, the OpenGL ICD installed beside the HAL); the test PC's Windows changed since 2026-11-15 (other device drivers and a resident DOS program not related to this driver); gate 8.5 | **19981, 19981** | two runs back to back, -2.0 % against 20395: outside the 0.5 % spread of the VM. The GPU-bound tests are the same or higher (fill 2993/13595 and 2972/13532, EMBM 531.3/533.6, DOT3 273.6/275.5, PS 652.6/650.0, APS 276.5/277.2, sprites 37.3/37.3); the CPU-bound game tests are lower (run 1 / run 2: Car Chase 306.6/118.9 and 302.0/116.3, Dragothic 282.1/147.6 and 285.2/149.1, Lobby 306.7/152.2 and 307.8/153.6, Nature 132.8/132.7 fps; high detail -2 to -6 %); high polygon 138.1/81.3 and 136.5/81.2 MTriangles/s, VS 291.2/286.9 fps. Whether the driver or the PC moved is not told apart: the PC changed since 2026-11-15 and the old build cannot be put back without a restart, and none was made during the runs; a back-to-back run of 3b9c302 and 2439a43 in the VM would settle the driver's share. The driver logs (10656 and 8929 lines) have no error, warning, FAULT, timeout or GL error line |
-| 2026-11-18 | the test PC's -2 % told apart in the VM: card B, quiet host, SHOT=fb, one boot a run, builds from worktrees; 3b9c302 (old) and b827f7a (new, the test PC's build plus docs) alternating, then the bisection points 9651d96 and 18f0a81, then 187d2be (new plus the program-lookup memo) around one more new | old **23280, 23279, 23291** (mean 23283); new **23221, 23192, 23147, 23177** (mean 23184, -0.4 %); 9651d96 **23315, 23304**; 18f0a81 **23235, 23285**; 187d2be **23381, 23370** (mean 23376) | Car Chase / Dragothic / Lobby high, old 157.6-158.2 / 187.8-188.3 / 186.8-187.6, new 155.5-157.0 / 184.9-186.4 / 184.2-186.1 fps (-1.1, -1.4, -1.0 %, no overlap), 187d2be 157.5-158.1 / 188.7-188.8 / 187.3-187.9; low detail, Nature and every GPU-bound test unchanged (low detail +0.5 % new). The driver's share of the test PC's -2 % is therefore about 0.4 % (1-1.4 % in the high-detail tests); the rest is the PC (the BIOS at its defaults, EIST/C1E possibly on: install/BAREMETAL.md). Cause, from the HAL's profile (Profile 1, 9651d96 against b827f7a, per frame): `prog` +15 to +30 % and `prep` +10 to +16 % in every test, `const` +3 %, the same draws and program binds; Car Chase high prep 140.2 -> 154.8, prog 133.6 -> 160.7, const 445.2 -> 462.3 us. The fixed-function keys grew with OpenGL's fields (ffvs_key 68 -> 104 bytes, ffps_key 104 -> 140), which get_prog hashed byte by byte and looked up in its 160-entry table at every draw. 187d2be compares the key with the program found last first: Car Chase high prog 106.4 us. The HAL lock and the fault frame are older than 3b9c302 and not in the difference. Scripts and screenshots not in the repository |
+| 2026-11-15 | build d514300 (the OpenGL foundations merged: the HAL's texture layout and TIC/TSC words from pushbuf/g3d_tex), card B, quiet host, SHOT=fb | **23432** | Car Chase 325.0/157.6, Dragothic 332.0/189.6, Lobby 335.8/189.6, Nature 138.4, fill 3039.9/13522.5, high polygon 143.9/81.5, EMBM 539.2, DOT3 279.7, VS 303.2, PS 670.4, APS 280.4, sprites 36.5: inside the 2026-11-14 spread. A run before it scored **3299**: the registry held vsync application with a 30 fps limit, left by an interrupted settings sweep (every chain logged `frame limit 30 fps`); `tools/vm/run3dm.sh` sets vsync off and no limit itself since |
+| 2026-11-15 | **bare metal**: the test PC, card A (VBIOS 62.92.89.00.07), Windows 98 SE with DirectX 9.0a, kit 8b83d50; desktop 1024x768x32 centred on the capture device's 1920x1080 at 60 Hz, vsync off; Pro edition with the four Image Quality tests deselected (17 tests) | **20414** | the first run outside the VM; the driver log (9248 lines) has no error, no FAULT line, no timeout. Car Chase 310.6/124.1, Dragothic 288.3/153.1, Lobby 308.7/157.4, Nature 132.3 fps; fill 2960/13467 MTexels/s; high polygon 138.8/81.2 MTriangles/s; EMBM 523.5, DOT3 272.1, VS 292.2, PS 647.3, APS 273.7 fps; sprites 35.5 MSprites/s. The GPU-bound tests are within 1-5 % of the VM's (card B, same boot clocks); the lower total is the CPU-bound game tests (Car Chase high 124 vs 158 fps): the test PC's CPU is slower than the reference host's |
+| 2026-11-15 | **bare metal**, the same PC and settings; the build of eaede39 (4 MiB log ring, the HAL's fault-answer fixes); Pro edition with all 21 tests (Game 7, Theoretical 6, DX8 Feature 4, Pro 4) | **20395** | the run the VM's are compared with (the Pro tests carry no score: -0.1 % against 20414); the driver log (9157 lines) has no error, no warning, no FAULT line, nothing lost. Car Chase 309.0/123.7, Dragothic 287.5/153.2, Lobby 310.7/157.0, Nature 132.3 fps; fill 2960/13544 MTexels/s; high polygon 139.1/81.3 MTriangles/s; EMBM 527.1, DOT3 272.2, VS 293.9, PS 651.6, APS 274.5 fps; sprites 36.9 MSprites/s |
+| 2026-11-18 | **bare metal**, the same PC and settings (all 21 tests), the build of 35bbb3b (since eaede39: the OpenGL texture layout through pushbuf/g3d_tex, the flat-shading fix e33b71f, the GPU-copy budget and BAR3 changes, the OpenGL ICD installed beside the HAL); the test PC's Windows changed since 2026-11-15 (other device drivers and a resident DOS program not related to this driver); gate 8.5 | **19981, 19981** | two runs back to back, -2.0 % against 20395: outside the 0.5 % spread of the VM. The GPU-bound tests are the same or higher (fill 2993/13595 and 2972/13532, EMBM 531.3/533.6, DOT3 273.6/275.5, PS 652.6/650.0, APS 276.5/277.2, sprites 37.3/37.3); the CPU-bound game tests are lower (run 1 / run 2: Car Chase 306.6/118.9 and 302.0/116.3, Dragothic 282.1/147.6 and 285.2/149.1, Lobby 306.7/152.2 and 307.8/153.6, Nature 132.8/132.7 fps; high detail -2 to -6 %); high polygon 138.1/81.3 and 136.5/81.2 MTriangles/s, VS 291.2/286.9 fps. Whether the driver or the PC moved is not told apart: the PC changed since 2026-11-15 and the old build cannot be put back without a restart, and none was made during the runs; a back-to-back run of eaede39 and 35bbb3b in the VM would settle the driver's share. The driver logs (10656 and 8929 lines) have no error, warning, FAULT, timeout or GL error line |
+| 2026-11-18 | the test PC's -2 % told apart in the VM: card B, quiet host, SHOT=fb, one boot a run, builds from worktrees; eaede39 (old) and 77b565a (new, the test PC's build plus docs) alternating, then the bisection points d514300 and 3cad39c, then d256cc8 (new plus the program-lookup memo) around one more new | old **23280, 23279, 23291** (mean 23283); new **23221, 23192, 23147, 23177** (mean 23184, -0.4 %); d514300 **23315, 23304**; 3cad39c **23235, 23285**; d256cc8 **23381, 23370** (mean 23376) | Car Chase / Dragothic / Lobby high, old 157.6-158.2 / 187.8-188.3 / 186.8-187.6, new 155.5-157.0 / 184.9-186.4 / 184.2-186.1 fps (-1.1, -1.4, -1.0 %, no overlap), d256cc8 157.5-158.1 / 188.7-188.8 / 187.3-187.9; low detail, Nature and every GPU-bound test unchanged (low detail +0.5 % new). The driver's share of the test PC's -2 % is therefore about 0.4 % (1-1.4 % in the high-detail tests); the rest is the PC (the BIOS at its defaults, EIST/C1E possibly on: install/BAREMETAL.md). Cause, from the HAL's profile (Profile 1, d514300 against 77b565a, per frame): `prog` +15 to +30 % and `prep` +10 to +16 % in every test, `const` +3 %, the same draws and program binds; Car Chase high prep 140.2 -> 154.8, prog 133.6 -> 160.7, const 445.2 -> 462.3 us. The fixed-function keys grew with OpenGL's fields (ffvs_key 68 -> 104 bytes, ffps_key 104 -> 140), which get_prog hashed byte by byte and looked up in its 160-entry table at every draw. d256cc8 compares the key with the program found last first: Car Chase high prog 106.4 us. The HAL lock and the fault frame are older than eaede39 and not in the difference. Scripts and screenshots not in the repository |
 
 The bisection runs (vsync off, 1024x768x32, a digital monitor as the
 primary at 60 Hz, second screen off, builds from separate worktrees), per test (Car Chase,
@@ -577,7 +577,7 @@ lens flares on, vsync off, HAL Profile 1.
   about 2000 writable locks (a checksum). The first four locks of a race
   are DDLOCK_WRITEONLY and write the whole buffer (15 of 15 bands copied
   back, once).
-- **Before** (2068b36): 68.5 fps (flips 68.1 a second), 14.5 ms a frame,
+- **Before** (e016b3d): 68.5 fps (flips 68.1 a second), 14.5 ms a frame,
   13.6 ms of it in the HAL; the lock 10.4 ms (the wait for the frame's
   draws and the M2MF copy of the 7.5 MB depth 6.8 ms, the CPU conversion
   3.6 ms), then before the next draw 1.8 ms of conversion and a 7.5 MB copy
@@ -701,7 +701,7 @@ or resolution.
   repository) and the water is right by eye in play (2026-11-17).
 - **The white wedge under the boat and the seam in the underwater
   water surface (ours, gone since the fix of 2026-11-17)**: on the build
-  of eb4c0c1, two passes of the attract loop (screenshots through
+  of e33b71f, two passes of the attract loop (screenshots through
   nvagent every 2 s, 2026-11-17, not in the repository) show the boat scene with the
   lake even under and beside the hull, where the capture of 2026-11-13
   (`attract-boat-after.png`) had a white wedge left of the boat, and the
@@ -756,7 +756,7 @@ is not recorded (runtime.md §8): its files name both (`d3d8.dll` in the
 renderer `e2driver/e2_d3d8_driver_mfc.dll`, `d3d9.dll` in `MaxPayne2.exe`
 and `SysInfo.dll`), and nothing of OpenGL (2026-11-15).
 
-- 2026-11-07 (fixed function, ab6d00b): menus, the graphic-novel
+- 2026-11-07 (fixed function, 67acd1f): menus, the graphic-novel
   intro, the in-engine cutscene and the first level right on D3D hardware
   T&L.
 - 2026-11-07 (vertex and pixel shaders offered): the game creates and
@@ -769,7 +769,7 @@ and `SysInfo.dll`), and nothing of OpenGL (2026-11-15).
 the games disk.
 
 - "CreateCubeTexture failed" at start: it needs mipmapped cube maps in
-  its formats; fixed 2026-11-07 (b63f6ae).
+  its formats; fixed 2026-11-07 (2bf19b5).
 - It uses software vertex processing (the runtime transforms and the HAL
   gets XYZRHW draws).
 - Played by hand (2026-11-07): right, the frame rate good most of the
@@ -919,7 +919,7 @@ III's `Quake3/quake3.exe` and `Quake3/baseq3` copied off the ISO to
 
 **State: runs; gate 8.3's timedemos complete; judged right by eye
 (gate 8.3, 2026-11-16).** Card B through nv50gl.dll in the VM,
-2026-11-16, the build of bf29300..220183b, native path, full screen 1024x768 at
+2026-11-16, the build of 4a19056..220183b, native path, full screen 1024x768 at
 32 bpp (`r_mode 6`; the desktop's depth, `r_colorbits` 0), the driver's
 vsync setting off and no frame limit, sound on (SB16, DirectSound),
 pixel format 1 (Quake III's `GLW_ChoosePFD( 32, 24, 8 )` scan picks it
@@ -1010,7 +1010,7 @@ conformance testing") calls `glMultiTexCoord2fARB(0, ...)` and `(1,
 ...)` with the unit's number instead of `GL_TEXTURE0_ARB`/
 `GL_TEXTURE1_ARB`; gl/ answered GL_INVALID_ENUM and both units kept
 stale coordinates. Mesa takes any target's low three bits without an
-error (`vbo_attrib_tmp.h`). Since commit cb6024b gl/ takes 0 and 1 as the
+error (`vbo_attrib_tmp.h`). Since commit 1def690 gl/ takes 0 and 1 as the
 units (logged once: "glMultiTexCoordARB with target 0: taken as
 GL_TEXTURE0_ARB (Quake III's r_primitives 3)"); the scene
 `compat/unit-numbers` holds it (card B and the VM). The pictures of
@@ -1107,7 +1107,7 @@ the multiplayer starts and loads a map; gate 8.4 passed (judged by eye,
 2026-11-17). The multiplayer `checkpoint` timedemo is not available: it
 comes with the multiplayer patch, which is not on the disc, and the gate
 does not ask for it.** Card B through nv50gl.dll in the VM, 2026-11-16,
-the build of 773ba4f, native path, full screen 1024x768 at 32 bpp (the
+the build of 0ebe237, native path, full screen 1024x768 at 32 bpp (the
 installed `r_mode 6`, `r_colorbits 32`), the driver's vsync setting off
 and no frame limit, sound on (SB16), `GL_EXTENSIONS` with
 `GL_NV_fog_distance` and `GL_EXT_texture_filter_anisotropic` beside the
@@ -1182,7 +1182,7 @@ depth buffers of the game's time every stored depth lies in [0, 1] and
 the bars always pass. gl/'s depth buffer is Z32_FLOAT, and stale VRAM
 holds negative depths and NaNs: on card B a `GL_LEQUAL` quad at window
 depth 0 on a new drawable failed on 5 of 3072 and 688 of 3551 pixels
-(`gl-gpu basic/fresh` without the fix). Since commit 6b4c945 gl/ clears
+(`gl-gpu basic/fresh` without the fix). Since commit 1007de0 gl/ clears
 a drawable's new buffers once before their first use (colour 0, depth 1,
 stencil 0); the bars are black (every pixel 0).
 
@@ -1553,7 +1553,7 @@ test PC's score of 2026-11-15, 0.4 % of it the driver's (fixed) and the
 rest the PC's. Gates 8.5 and 8.9 passed with these runs (2026-11-18).**
 The test PC (card A, [hw/card.md](hw/card.md)), its Windows 98 SE
 changed since 2026-11-15 (see the 3DMark2001 SE rows), the driver of
-2439a43 with the ICD (installed 2026-11-18 by
+35bbb3b with the ICD (installed 2026-11-18 by
 `tools/remote/winupdate.sh`), desktop 1024x768x32 on the capture device,
 every game full screen at the desktop's mode. The driver's vsync setting
 off and no frame limit for the runs (`NVSET vsync off fps none`; put
@@ -1634,7 +1634,7 @@ cube material texmat combine combine4`, 207 checks, 0 failures (the
 build has no `mtex4` group: gl/ reports two texture units); 3DMark2001
 SE twice (section "Scores" above: 19981, 19981 against 20395 on
 2026-11-15; the driver's share, about 0.4 %, measured in the VM and gone
-with 187d2be, the rest the PC);
+with d256cc8, the rest the PC);
 two Quake 2 instances
 full screen at once by mistake (a run started while the previous one
 still waited at its console): the first minimised itself, the second ran
@@ -1655,7 +1655,7 @@ render target's shadow over the repainted desktop. nv50.drv counts its
 screen draws while a chain exists and the HAL drops a shadow's draws
 that GDI has drawn over since (`hal32/design.md`; `d3d8test exit`: 24 of
 24 points red before, 0 after; the VM, 2026-11-18). On the test PC with
-the fix (the build of e40aebd, 2026-11-18): `d3d8test exit` 0 failures,
+the fix (the build of 9e73ef3, 2026-11-18): `d3d8test exit` 0 failures,
 the demo's Direct3D fly-by 238.7 fps (232.7-233.1 before), its exit
 leaving the desktop intact, the driver log without an [E] or [W] line.
 Not counted by nv50.drv: GDI drawing that goes to the DIB engine
@@ -1672,7 +1672,7 @@ nvagent.
 **State: measured; the read-back after each vertex copy is gone (build
 B below).** The VM, card B, 2026-11-16, 1024x768x32 unless said, the
 driver's vsync off, no frame limit, anisotropy and FSAA the
-application's. Builds: A', the per-frame counters (9af3bc4, with the
+application's. Builds: A', the per-frame counters (43a58b4, with the
 read-back); B, without the read-back; experiment builds from A' (not in
 the repository). The host ran a capture viewer throughout (about 45 % of
 a core; the capture service's encoder about 9 %), load average 1.0 to
@@ -1839,7 +1839,7 @@ Unreal Tournament 436 in screenshots, the test PC
 ### Three drawing defects in Quake 2, Wolfenstein and Unreal Tournament
 
 Three drawing defects seen by eye in the gate runs of 2026-11-16
-(nv50gl.dll of 07b1abf): two were the driver's and are fixed, one is the
+(nv50gl.dll of 36885f5): two were the driver's and are fixed, one is the
 game's own picture. Judged again by eye on 2026-11-17: Quake 2's water,
 Bass Fishing's water and Wolfenstein's models right; Unreal
 Tournament's flicker unchanged, accepted as the game's (gate 8.7,
@@ -1918,7 +1918,7 @@ Direct3D is not explained by anything found in gl/.
 and the Unreal Tournament 2003 demo's OpenGL renderer run at a forced
 2x, 4x and 8x in the VM with antialiased edges; the UT2003 demo's
 fly-by at 4x judged right by eye (2026-11-16).** Card B through
-nv50gl.dll in the VM, 2026-11-16, the build of 07b1abf, native path,
+nv50gl.dll in the VM, 2026-11-16, the build of 36885f5, native path,
 full screen 1024x768x32, the driver's vsync off and no frame limit. The
 level was set with `nvset fsaa N` before each run (the tab's setting;
 nv50gl.dll reads it when the game makes its window) and put back to the

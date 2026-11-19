@@ -78,7 +78,7 @@ runtime · Applications · Tools, tests and environment
 - **Publishing 0.9.0.** Name the tag (`v0.9.0` or other) and choose
   where `nv50-legacy-0.9.0.zip` goes. The public remote still holds the
   history before the rewrite of 2026-11-18 (`main` and `p0-hw-bringup`
-  up to 8703e0a): a force push of `main`, deleting `p0-hw-bringup`, and
+  up to c116763): a force push of `main`, deleting `p0-hw-bringup`, and
   GitHub support's purge or a new repository. Closes when: tagged,
   published, and the remote holds only the rewritten history. Evidence:
   `docs/history/public-release.md` item 2; `docs/history.md` 2026-11-18.
@@ -136,7 +136,7 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   on and off, noted in `gl/design.md` 6.
 - **3DMark2001 SE on the test PC with EIST and C1E as before.** With
   the BIOS at its defaults the score was 19981 against 20395; the
-  driver's share (about 0.4 %) is fixed in 187d2be. A run with EIST and
+  driver's share (about 0.4 %) is fixed in d256cc8. A run with EIST and
   C1E set as on 2026-11-15 settles the PC's share. Closes when: the
   score is in `docs/compat.md` "3DMark2001 SE". Evidence:
   `install/BAREMETAL.md` section 2 "CPU power saving".
@@ -572,11 +572,17 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   first lines or the VxD gets a vertical-blank interrupt. Evidence:
   `gl/design.md` 6.
 - **Forced FSAA, not done or not judged**: a resolve straight into the
-  window (one pass less; the copy is 0.37 ms a frame at 1024x768x32);
-  POINT_SMOOTH, LINE_SMOOTH and wide points or lines under a forced
-  level; the 128 MB VRAM margin is a guess and its fallback ran on the
-  host only; the tab's cost line is Direct3D's; no forced-FSAA run on
-  the test PC. Closes per item. Evidence: `gl/design.md` 6, 12;
+  window (one pass less; the copy is 0.37 ms a frame at 1024x768x32 on
+  card B, about 5 % of Quake III's frame at 4x); POINT_SMOOTH,
+  LINE_SMOOTH and wide points or lines under a forced level; a changed
+  setting reaches a live window only at its next size; the 128 MB VRAM
+  margin is a guess, the check counts only the buffer objects that
+  exist, and its fallback ran on the host only (on the 1 GB card the
+  largest case, 1600x1200x32 at 8x, takes 198 MB and fits); the tab's
+  cost line is Direct3D's (two back buffers and Z, `nv50_fsaa_cost`),
+  while a GL window takes one multisampled colour buffer, its
+  single-sampled picture and Z; no forced-FSAA run on the test PC.
+  Closes per item. Evidence: `gl/design.md` 6, 12;
   `docs/compat.md` "Forced FSAA in the OpenGL games".
 - **To verify: two 3D contexts under load at once.** A GL program and a
   Direct3D program drawing at the same time (two channels, two PGRAPH

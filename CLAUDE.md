@@ -77,7 +77,9 @@ machines.
    narrative, no open lists). `design.md`: the technical reference for
    that code (contracts, invariants, sequences, measured facts).
    `history.md`: how it evolved and the decisions, only where useful. A
-   new code folder gets a README.
+   new top-level code folder gets a README; a subfolder gets one when it
+   is built or used on its own, otherwise its parent's README describes
+   it in its file table.
 2. **Facts live once.** Hardware in `docs/hw/`, the Windows 9x runtime and
    DDI in `docs/ddi/`, applications in `docs/compat.md`, the toolchain in
    `docs/toolchain.md`, code contracts in the folder's `design.md`,

@@ -278,7 +278,11 @@ for a view-only UPDATE; the core refuses any `mode_set_in.flags`.
   reported in `mode_set_out.fb_offset` and GET_INFO `fb_offset` (0 again
   after a release or a failed set: the VBE path's base); clients take it
   from there. The window is 32 MiB: three 1920x1200x32 flip buffers fit
-  above the base (`docs/hw/display.md` "Framebuffer placement").
+  above the base (`docs/hw/display.md` "Framebuffer placement"). Every
+  set logs the base on each side: the VxD's `ioctl: MODE_SET -> ... at
+  VRAM x`, nv50.drv's `framebuffer at VRAM offset x: selector ...` and
+  `dd: framebuffer at VRAM x`, so a dark screen with the picture at the
+  wrong base is read from the logs.
 - **MODE_SET** initialises the engine on the first set and after a
   release (section 3), then sets head 0 (and head 1 for the secondary)
   with the sinks' timings and the requested scaling. The engine stays up
@@ -461,6 +465,7 @@ else is written.
 | W10 | `core_fini_wait` | the deactivation's state bits | 2 s ours, 100 ms a foreign channel |
 | W11, W12 | `curs_chan_init`, `curs_chan_fini` | the cursor channel's state | 2 s each, per head |
 | W13 | `curs_space` | FREE >= 4 | 100 ms; the position is lost, logged once |
+| W14 | `nv50_bar_flush` (`core/bar.c`, before every kick of the VRAM push buffer) | 0x070000 bit 1 clear (nouveau's `g84_bar_flush`) | 2 s; one line, goes on (not PDISPLAY: no state block) |
 | W15 | `init_condition_time` (`core/bios`) | a script's condition | 2 s (100 x 20 ms); skips to RESUME |
 | W16 | `nv50_bios_exec` | the end of a script | 840 opcodes or 16 levels (`core/bios/README.md`) |
 | W17 | `raise_scl` (`i2c.c`, probe only) | SCL high | 2.2 ms a clock; "no EDID" |
@@ -510,7 +515,9 @@ E4 and E5 differ only by what one ack does; E5 is known only after it.
   needed, set).
 - **Rung 1, clean re-init** (a failed set or init other than E8, or
   `stalled`/`errored` found on entry), when C is not busy: the LUT freed,
-  `nv50_disp_fini`, init, set. Once.
+  `nv50_disp_fini`, init, set. Once. A set that a rung got through is
+  logged as an error (`native: mode set N needed 2 attempts ...`,
+  `core/tests/test_native.c`).
 - **Rung 2, drain**, when C is busy: `nv50_evo_core_drain` (the stages
   run for up to 2 s), then one `nv50_disp_super_recover` (E4). Idle
   afterwards: rung 1. Still busy: E5. Once.

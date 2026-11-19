@@ -5,12 +5,12 @@
  * their D3D-independent parts into pushbuf/g3d_tex.c
  * (docs/history/plans/opengl-plan.md section 8): byte for byte the same.
  *
- * tex_old.h holds texture.c's functions as they were (commit 6545b0e);
+ * tex_old.h holds texture.c's functions as they were (commit 955e74b);
  * the new path is texmap.h (the D3D side, which texture.c includes) over
  * g3d_tex.c, called as texture.c calls them. Every case is computed both
  * ways and compared word by word; the old outputs are also pinned by one
  * FNV-1a digest per group, recorded from the old code before the move
- * (commit d57540e), and the new outputs must give the same digests:
+ * (commit 64d3243), and the new outputs must give the same digests:
  *   formats  every row of the format table (17 Direct3D formats): masks,
  *            FOURCC, name, conversion, and the hardware side (TIC word 0,
  *            block size, bytes per block, the 2D-engine copy format);
@@ -67,7 +67,7 @@ static void dg_word(struct digest *d, u32 v)
     }
 }
 
-/* the digests of texture.c at 6545b0e over the cases below (d57540e) */
+/* the digests of texture.c at 955e74b over the cases below (64d3243) */
 #define REC_FORMATS 0x9ed8dd5514bb6970ull
 #define REC_LAYOUTS 0xc954aebeb45b93e5ull
 #define REC_TIC     0x7073729779fb841dull
@@ -517,7 +517,7 @@ static void test_tsc(void)
 
 /* ------------------------------------------------------------ zpass.c's depth entries */
 
-/* zpass.c's tic() at 6545b0e (lines 120-138, the table addresses as
+/* zpass.c's tic() at 955e74b (lines 120-138, the table addresses as
  * buffers): the Z lock pass's TIC and TSC entry, written by hand */
 struct zsurf {
     u64 gpu;

@@ -1137,9 +1137,9 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   bindings and uploads; `zpass.c` builds its depth entries with the same
   functions. `hal32/tests/test_texmap.c` holds the result to what
   `texture.c` wrote before the move (`tests/tex_old.h`, texture.c at
-  6545b0e), word for word over 17 formats, 650250 layouts, 2601000 TIC
+  955e74b), word for word over 17 formats, 650250 layouts, 2601000 TIC
   and 2100676 TSC cases and zpass's 8836, and checks digests recorded
-  from the old code (d57540e).
+  from the old code (64d3243).
 - **TIC and TSC.** A texture's TIC entry is its slot (0..1023), written
   once when the copy is made. Sampler states become TSC entries through a
   cache of 512; when it is full the HAL waits for the channel and starts

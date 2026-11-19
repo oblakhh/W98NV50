@@ -12,7 +12,7 @@ cd "$REPO"
 SRC=${DEPLOY_OUT:-install/out}
 [ -f "$SRC/nv50.drv" ] || { echo "deploy.sh: no nv50.drv in $SRC" >&2; exit 1; }
 # COMMAND.COM needs CRLF: a batch file with bare LF line ends does not run
-# (devcopy.bat lost its CRs in a docs edit, 33a49d6, and the boot copy
+# (devcopy.bat lost its CRs in a docs edit, 1fcd495, and the boot copy
 # silently stopped, 2026-11-14)
 for f in install/*.bat; do
   if [ "$(grep -c "$(printf '\r')\$" "$f")" -ne "$(wc -l < "$f")" ]; then

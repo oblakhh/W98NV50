@@ -427,7 +427,7 @@ same channels.
 | integration: init, chan-test, fill-test, copy-test, sysmem-test, three channels, VA reuse; then with the card's 32 MiB BAR3 (512 MiB model): BAR3 + 16 MiB + x read and written as VRAM x, chan-test and fill-test | `core/tests/sim/test_sim_bringup.c` | tools/simgpu (independent model, its BAR window follows the page tables as it walks them); `simgpu_error_count() == 0`, model's ctxprog RAM = `nv92_ctxprog[]`, pixels and bytes read back through BAR1 |
 | integration: CACHE_ERROR, DMA_PUSHER, M2MF VM fault decoded and acknowledged; a fence queued with the model stopped lands during destroy; a killed channel is destroyed without waiting and never re-enabled | `core/tests/sim/test_sim_faults.c` | simgpu |
 
-The simgpu integration run (tools/simgpu @ 07d2e85, 2026-10-30) passes
+The simgpu integration run (tools/simgpu @ 30868fc, 2026-10-30) passes
 with 0 model errors: the fill (184x32 in a 256x64 A8R8G8B8
 surface) and the copy (200704 bytes in two 128 KiB chunks) exact, fences
 on 3 concurrent channels, VA reuse; the model's review-round checks

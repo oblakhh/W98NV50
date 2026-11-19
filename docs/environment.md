@@ -72,6 +72,14 @@ the host's desktop.
 
 ## 2. Host firmware
 
+This guide and the scripts are written for, and tried on, an Intel host
+(VT-d, `intel_iommu=on`) whose own display runs on the CPU's integrated
+graphics. An AMD host (AMD-Vi, `amd_iommu=on`) or a host whose display is
+a second discrete card should work the same way in principle, but has not
+been tried: the iGPU-specific steps (`IGPU_BDF`, its VGA decode switch)
+then do not apply, and the legacy VGA range must still not be claimed by
+the host's display card when the VM starts.
+
 - Intel Virtualization Technology on, VT-d on (update the BIOS if VT-d
   is missing). Boot the host in UEFI mode; the guest's BIOS is QEMU's
   SeaBIOS.
@@ -813,7 +821,10 @@ lines after a boot in the VM and 69 on the test PC, none garbled, the
 move logged (`DGROUP moved in linear memory: was 90969640, now
 909ac480`) (2026-11-15). The ring holds a whole `d3dtest` run: with
 `LogTo` 2 all 296 result lines and the done line (0 failures), 1.3 MB of
-log, nvlog reporting `ring 4096 KB` (VM, 2026-11-15).
+log, nvlog reporting `ring 4096 KB` (VM, 2026-11-15). A smaller ring
+does not: a `d3dtest` run on a PC writes about 1 MiB of the HAL's lines,
+and a 1 MiB ring lost the run's first 27 result lines (the test PC,
+2026-11-15).
 
 **A console program holds up Windows' shutdown**: a Win32 console
 program's console is a WINOLDAP window like a DOS box's, and at the end
@@ -1297,7 +1308,7 @@ section 2.
   installation through the INF, the first start, the log, the way back
   to VGA, and updates through `INSTALL.BAT` from the DOS prompt.
 - **The log** on a PC lives in the VxD's ring (`LogTo` automatic: port
-  0xE9 reads 0xFF there); `NVLOG.EXE` writes it to `C:\NVLOG.TXT`, and
+  0xE9 does not read back 0xE9 there); `NVLOG.EXE` writes it to `C:\NVLOG.TXT`, and
   `NVLOG /follow` from the StartUp folder keeps it through a hang
   (`C:\NVLOG.1` after the restart). `LOGCOM1.REG` (`LogTo` 7) adds COM1
   for a null-modem cable: 115200 baud, 8N1, no flow control, e.g.

@@ -1442,7 +1442,7 @@ the quiesce at shutdown, below.)
   `nv50tool disp-init` clears it: 0x100, 0x140 and 0x2100 read 0 after
   it (0x2140 still `04000050`); the VM then boots to the desktop in 29 s
   (2026-11-15).
-- **Every owner unarms** (97f0a82, 919f4df): `nv50_core_open` writes
+- **Every owner unarms** (20a17b2, 153720d): `nv50_core_open` writes
   PMC_INTR_EN = 0 before anything else (nouveau's
   `nvkm_device_preinit`) and warns when it was armed; every fini unarms
   whether it armed or not; and the VxD quiesces the card when Windows

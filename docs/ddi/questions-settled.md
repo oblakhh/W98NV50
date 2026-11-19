@@ -22,6 +22,10 @@ Sources besides the guest: the Microsoft-derived references (windows-rs
 bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
 `hal32/ddi/SOURCES.md`), reviewed 2026-10-30.
 
+Contents: Hand-off and versions (1-7); DrawPrimitives2 (8-17); Surfaces
+and handles (18-21); Formats and caps (22-23); Gamma (24-26); State
+blocks; Raised since (27-35).
+
 ## Hand-off and versions
 
 1. **Runtime version numbers.** Settled for what the driver sees:

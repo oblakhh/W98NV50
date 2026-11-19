@@ -90,6 +90,7 @@ summary:
 | 32-87 | 8 lights x 7 (colours, view-space position, to-light direction, range/attenuation, spot) |
 | 88-119 | texture matrices 0-7, columns |
 | 120 + 8n | WORLDMATRIX(n) * VIEW columns (4) and the normal matrix columns (3), n < 256 |
+| 128-159 | OpenGL only: the texture coordinate generation planes, component c of stage i at `FFVS_C_TEXGEN(i) + c`; these are WORLDMATRIX(1)-(4)'s slots, which only Direct3D's vertex blending reads, and OpenGL never blends |
 
 Total `FFVS_CONST_COUNT` = 2168 vec4 (34.7 KB) when the full blend
 palette is used; non-indexed programs read at most `c[151]`. With

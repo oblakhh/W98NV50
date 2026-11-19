@@ -790,7 +790,7 @@ must be off while the copy is made, and the copy runs in its own
    `NVLOG /q`, a full restart, then BAREMETAL.md section 8's way back to
    VGA and `REMOVE.REG`.
 
-On record (reference setup, kit of commit 28322a7, card B, 2026-11-18):
+On record (reference setup, kit of commit cc0fad6, card B, 2026-11-18):
 the wizard asks nothing beyond what section 4 says; the restart prompt
 comes only after both Close buttons. The desktop comes back at VBEMP's
 1024x768x32 (not the INF's 640x480), self-test ok. ddtest 273 lines,
@@ -967,11 +967,11 @@ HAL's `Profile` registry value gives a per-frame profile
 | 2026-11-10 | a run at the screen, configuration not recorded | 23284 |
 | 2026-11-10 | noisy host (capture window, remote desktop) / quiet host | 21755 / 22969, 22961, 22979 |
 | 2026-11-10 | forced 4x FSAA: uncompressed / colour compressed / colour and Z compressed | 9259 / 10338 / 12249 |
-| 2026-11-14 | card B (same boot clocks), HEAD 1121325, quiet host, the capture device as the only screen | 23323 |
+| 2026-11-14 | card B (same boot clocks), HEAD 63cbee9, quiet host, the capture device as the only screen | 23323 |
 | 2026-11-14 | the HAL lock, three runs each way alternating, `LockOff` 0 / 1 in one boot | 23316, 23207, 23229 / 23266, 23229, 23290 (means 23251 / 23262: no cost to see; about 0.69 million acquisitions a run, 0 waits); in the same boot `ddtest rate` (8/16/32 bpp, two runs each way) 28447 / 28682 flips a second (a flip about 35 us; the spread within one setting 2.5 %), `d3d8test present` with vsync off 4416 / 4415 Presents a second |
 | 2026-11-14 | the structured-exception frame, three runs each way alternating, `SehOff` 0 / 1 in one boot | 23278, 23263, 23294 / 23342, 23307, 23333 (means 23278 / 23327, -0.21 %); a fourth pair in the other order 23261 (off) / 23228 (on): lower with the frame in all four pairs, -0.19 % over them; the frame's own cost 4.2 ns an entry (`SehTest` kind 9); `ddtest rate` 27963 / 28065 flips a second, `d3d8test present` (vsync off) 4417.9 / 4417.7 Presents a second (docs/compat.md) |
-| 2026-11-14 | the cross-process handle fix (1b3b657) with the lock on | 23325 (Car Chase 323.7/158.5, Dragothic 329.6/187.3, Lobby 334.8/188.3, Nature 138.0 fps; fill 3053/13610 MTexels/s; point sprites 37.4 MSprites/s): unchanged |
-| 2026-11-18 | 3b9c302 / b827f7a, card B, quiet host, SHOT=fb, worktree builds deployed with `DEPLOY_OUT`, alternating; then 187d2be (the program-lookup memo) | 23280, 23279, 23291 / 23221, 23192, 23147, 23177 (means 23283 / 23184, -0.4 %, the high-detail game tests -1.0 to -1.4 %, no overlap); 187d2be 23381, 23370 (docs/compat.md) |
+| 2026-11-14 | the cross-process handle fix (6121416) with the lock on | 23325 (Car Chase 323.7/158.5, Dragothic 329.6/187.3, Lobby 334.8/188.3, Nature 138.0 fps; fill 3053/13610 MTexels/s; point sprites 37.4 MSprites/s): unchanged |
+| 2026-11-18 | eaede39 / 77b565a, card B, quiet host, SHOT=fb, worktree builds deployed with `DEPLOY_OUT`, alternating; then d256cc8 (the program-lookup memo) | 23280, 23279, 23291 / 23221, 23192, 23147, 23177 (means 23283 / 23184, -0.4 %, the high-detail game tests -1.0 to -1.4 %, no overlap); d256cc8 23381, 23370 (docs/compat.md) |
 
 Point Sprites went from 12.0 to 35.8 MSprites/s with hardware point
 sprites (2026-11-09; the comparison PC's Radeon X800: 74.9).

@@ -8,6 +8,10 @@ two PCs it was tested on, and it now needs testing on other people's
 machines. Please report what you find (see "Reporting a problem" at the
 end).
 
+Contents: What is in 0.9.0; DOS games; Requirements; Installing and
+removing; Known limits; Known issues; Tested on; Reporting a problem;
+Licence.
+
 ## What is in 0.9.0
 
 - **The Windows desktop**, accelerated by the card: every resolution
@@ -253,13 +257,13 @@ these settings. Details of every run: `docs/compat.md` and
 
 | Program | API | Result |
 | --- | --- | --- |
-| 3DMark2001 SE | Direct3D 8.1 | all tests; 19981-20414 on the i3 PC, about 23,300 in the VM; with forced 4x FSAA about 12,200 (VM) |
+| 3DMark2001 SE | Direct3D 8.1 | all tests; 19981-20414 on the test PC, about 23,300 in the VM; with forced 4x FSAA about 12,200 (VM) |
 | 3DMark2000 v1.1 | Direct3D 7 | all tests; 20318 (VM, 1024x768x16) |
-| Quake III Arena 1.11 and 1.32 | OpenGL | plays; `timedemo` `demo four` 298-300 fps on the i3 PC, 233-235 in the VM; 30-minute loop clean |
-| Quake 2 3.14 (3.20 executable) | OpenGL | plays in a window and full screen; `demo1` 382 fps on the i3 PC; 30-minute loop clean |
-| Return to Castle Wolfenstein 1.0 | OpenGL | intro and first level, multiplayer loads a map; 30 minutes clean on the i3 PC |
-| Unreal Tournament 2003 demo | Direct3D 8.1 and OpenGL | both renderers; fly-by Antalus 233 fps (Direct3D) and 197 fps (OpenGL) on the i3 PC; ten-minute OpenGL botmatch clean |
-| Unreal Tournament (GOTY; 436 for OpenGL) | Direct3D and OpenGL | plays; intro fly-by 211 fps (Direct3D) and 217 fps (OpenGL) on the i3 PC |
+| Quake III Arena 1.11 and 1.32 | OpenGL | plays; `timedemo` `demo four` 298-300 fps on the test PC, 233-235 in the VM; 30-minute loop clean |
+| Quake 2 3.14 (3.20 executable) | OpenGL | plays in a window and full screen; `demo1` 382 fps on the test PC; 30-minute loop clean |
+| Return to Castle Wolfenstein 1.0 | OpenGL | intro and first level, multiplayer loads a map; 30 minutes clean on the test PC |
+| Unreal Tournament 2003 demo | Direct3D 8.1 and OpenGL | both renderers; fly-by Antalus 233 fps (Direct3D) and 197 fps (OpenGL) on the test PC; ten-minute OpenGL botmatch clean |
+| Unreal Tournament (GOTY; 436 for OpenGL) | Direct3D and OpenGL | plays; intro fly-by 211 fps (Direct3D) and 217 fps (OpenGL) on the test PC |
 | Max Payne 1.05 | Direct3D 8 | menus, intro, play; with 4x FSAA too |
 | Max Payne 2 1.01 | Direct3D 8 level, with shaders | intro, cutscenes, play |
 | Deus Ex 1.112fm | Direct3D 7 | loads and plays saved games |

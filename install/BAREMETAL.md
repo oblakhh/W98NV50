@@ -14,6 +14,12 @@ the kit (`RELEASE-NOTES.md` in the repository).
 Marked **(not sure)**: things nobody has checked yet on the test PC's
 board or on a real PC.
 
+Contents: 1. Before you start; 2. BIOS settings; 3. What to copy; 4.
+Install; 5. The first start; 6. Getting the log; 7. The log on a serial
+cable; 7a. Remote test sessions; 8. When the display does not come up,
+and going back to VGA; 9. Updating to a newer build; 10. Where trouble
+on another PC is most likely.
+
 ## 1. Before you start
 
 - Make a copy of the Windows 98 SSD first (for example a `dd` image from

@@ -264,7 +264,7 @@ translated TEXTUREMAPBLEND MODULATE itself once.
   D3DPRASTERCAPS_DITHER had been dropped earlier that day for lack of a
   test (`p6: caps: drop DITHER and the legacy blend caps, test the texture
   limits`); they were offered again in the branch's last commit, the
-  first offer (82123fd) reverted in b4b0cc7 after the first VM run, and
+  first offer (f8b2705) reverted in 497387f after the first VM run, and
   kept once `d3dtest legacy` and `d3dtest dither` passed. The dither's
   first VM run failed on the ROP's rounding (round to 8 bits then the top
   bits, not round(c n)); the second missed 30 of 2560 pixels just above
@@ -349,14 +349,14 @@ dropped a dead process's unkicked words (`hal_drop_dead_batch`), and
 nothing did; both were half right.
 
 Steps (`docs/history/plans/hal-lock-plan.md` section 12): `lock.h` and
-`test_lock` (dd0c50b), `LockHoldMs` (a921768), LockCensus moved before the
-baseline (ddbdfb3), `haltest` and the unlocked baseline, which showed no
-overlap at all (38d35c0), a fix for the 2D engine's cached source after a
-fill found by `haltest mix` (6cfe0e1: 296 of 300 wrong before, 0 after),
-`procs[]` by compare-exchange (6352a2c), the lock itself (59c7e81),
-`hal_recover` and `LockTest`/`LockTestPid` (18f13c5), state blocks per
+`test_lock` (782713a), `LockHoldMs` (1adf1a9), LockCensus moved before the
+baseline (e894831), `haltest` and the unlocked baseline, which showed no
+overlap at all (0796a3e), a fix for the 2D engine's cached source after a
+fill found by `haltest mix` (f42c1fd: 296 of 300 wrong before, 0 after),
+`procs[]` by compare-exchange (44dcac4), the lock itself (f4e4811),
+`hal_recover` and `LockTest`/`LockTestPid` (c92eb74), state blocks per
 context with `sb.h` and `test_sb`, which found the compaction loop on an
-empty block (9fd07de), the cost on record (d48bd28), the documents. Gates
+empty block (16c4c5a), the cost on record (97bf351), the documents. Gates
 on the final HAL: ddtest 273 lines, d3dtest 296, d3dtest legacy 109,
 d3d8test 341, d3d8test fsaa 144, gammatest 176, 0 failures each.
 `haltest kill` showed the HAL's part right and the runtime wedging after
@@ -369,14 +369,14 @@ Stabilisation item 12. Faults inside callbacks had hung Windows twice on
 2026-11-07; validating pointers was rejected (it cannot see those faults,
 and costs a call per pointer on hot paths) for a frame of our own around
 every entry. Steps (`docs/history/plans/seh-plan.md` section 14):
-`seh.h` and `sehtest` (1fc263e; the dispatch facts F1-F4 settled in the
-VM), `test_seh` (f98911e), `guard.c` and `HAL_ENTRY` over the 25 entries
-with the map file (83d1de0), `SehTest` and `haltest fault`, the creations
-freeing their surfaces after a fault (949a4d4), dead contexts, broken
-recordings, DestroySurface's answer and the per-process key (7bf535e),
+`seh.h` and `sehtest` (b6ba37c; the dispatch facts F1-F4 settled in the
+VM), `test_seh` (6b82909), `guard.c` and `HAL_ENTRY` over the 25 entries
+with the map file (c82a965), `SehTest` and `haltest fault`, the creations
+freeing their surfaces after a fault (75b32a4), dead contexts, broken
+recordings, DestroySurface's answer and the per-process key (73332de),
 the remaining cases and an unprotected run that froze Windows as before
-(8502467), the cost (936ee4f: -0.21 % in 3DMark2001 SE), the gates
-(c685cff). On 2026-11-15 a faulted DestroySurface of a chain member
+(b068eed), the cost (efa8280: -0.21 % in 3DMark2001 SE), the gates
+(3a0b4a6). On 2026-11-15 a faulted DestroySurface of a chain member
 started freeing the whole chain, and the log stage's fault kept its EIP.
 On 2026-11-17 `d3dtest entries` and `exitlive` showed GetDriverState
 reached by `IDirect3DDevice7::GetInfo(4)`, ContextDestroyAll from DDHELP

@@ -6,7 +6,7 @@
  * (docs/history/plans/opengl-plan.md section 8): the record test_texmap.c
  * holds the shared code and the HAL's D3D mapping to, byte for byte.
  *
- * Below the shims, every line is texture.c's text at commit 6545b0e
+ * Below the shims, every line is texture.c's text at commit 955e74b
  * (lines 35-38, 40-111, 128-162, 281-296, 514-537, 552-607), taken out of
  * the file by a script, except:
  *   - tic_write takes the entry's address `e` instead of its number in
@@ -82,7 +82,7 @@ typedef int BOOL;
 #define fui          old_fui
 #define sampler      old_sampler
 
-/* ------------------------------------------------------------ texture.c at 6545b0e */
+/* ------------------------------------------------------------ texture.c at 955e74b */
 
 #define MAX_TEX    1024                 /* TIC entries 0..1023 (the table has 2048) */
 #define MAX_LEVELS 13                   /* 4096 x 4096 */
