@@ -14,6 +14,9 @@
 # about 9 s in the VM (docs/environment.md 5.7); the capture is retried for
 # up to 30 s. Needs nvagent (AGENT_PORT) and nvinput.vxd for the keys
 # (nvremote --vxd: the only input path that reaches a full-screen DOS box).
+# DOSBOX_PICTURE=0: no capture is taken (a card with no screen connected);
+# the mode sets, the mini-VDD's release (docs/plans/minivdd-plan.md) and the
+# [E] lines are the check then.
 . "$(dirname "$0")/vm.conf"
 cd "$REPO" || exit 1
 N=${1:-5}
@@ -31,13 +34,15 @@ shot() {    # shot FILE: a capture with a picture, retried for 30 s
   echo "NO SIGNAL"; return 1
 }
 check() {   # check LABEL SERIAL-LINE-BEFORE
-  pic=$(shot "$OUT/dosbox-rt-$1.png") || rc=1
+  if [ "${DOSBOX_PICTURE:-1}" = 0 ]; then pic="no capture"; sleep 3; else pic=$(shot "$OUT/dosbox-rt-$1.png") || rc=1; fi
   S=$(tail -n +$(($2+1)) "$SERIAL")
   res=$(echo "$S" | grep -a 'ioctl: MODE_SET -> ' | sed 's/.*MODE_SET -> \([0-9]*\).*/\1/' | tr '\n' ' ')
   retry=$(echo "$S" | grep -a -c 'one more try')
   err=$(echo "$S" | grep -a -c '^\[E\]')
+  mv=$(echo "$S" | grep -a -c 'minivdd: PRE_HIRES_TO_VGA: display released')
   for r in $res; do [ "$r" = 0 ] || rc=1; done
-  echo "$1: $pic; MODE_SET -> ${res:-none}; retries $retry; [E] lines $err" | tee -a "$T"
+  [ "$err" = 0 ] || rc=1
+  echo "$1: $pic; MODE_SET -> ${res:-none}; retries $retry; [E] lines $err; released by the mini-VDD $mv" | tee -a "$T"
 }
 L=$(wc -l < "$SERIAL")
 $R run command.com >/dev/null || { echo "dosbox-rt.sh: nvagent did not start command.com"; exit 1; }
