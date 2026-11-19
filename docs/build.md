@@ -261,7 +261,7 @@ guide):
   `VGATEST`, `LFBTEST` (`.EXE`, with `DOS32A.TXT`); the text files
   `NV50.INF`, `INSTALL.BAT`, `VGAMODE.REG`/`.BAT`, `NV50MODE.REG`/`.BAT`,
   `LOGCOM1.REG`, `LOGAUTO.REG`, `MINIVDD0.REG`, `MINIVDD1.REG`,
-  `DOSFLIP0.REG`, `DOSRETR0.REG`, `REMOVE.REG`, `README.TXT`
+  `DOSFLIP0.REG`, `DOSRETR0.REG`, `LFBWC0.REG`, `LFBWC1.REG`, `REMOVE.REG`, `README.TXT`
   (install/README.md), `GUIDE.TXT` (install/BAREMETAL.md), `RELNOTES.TXT`
   (RELEASE-NOTES.md), `LICENSE.TXT` (LICENSE) with CR LF line ends, and
   `VERSION.TXT` (the release version, build time, `git rev-parse --short

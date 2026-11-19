@@ -1084,11 +1084,12 @@ observed: a DX8-level driver announces no query types and none arrived.
   registers before the jump sent every windowed VM's writes down the
   read path: the VBIOS in a console program's VM looped at C000:53CD
   waiting for CRA8 to read 0. With the flags saved and restored around
-  its own test the takeover works: the driver takes port 3DAh this way
-  (the VDD's routine at 0xC025DBB4; ZF set on entry is a write, which
-  goes on to it untouched), and windowed prompts, console programs and
-  the gates run as before (2026-11-19). For 3D4h/3D5h the driver uses
-  the table's entries 16 and 17 instead.
+  its own test the takeover works: the driver took port 3DAh this way
+  for a day (the VDD's routine at 0xC025DBB4; ZF set on entry is a
+  write, which goes on to it untouched), and windowed prompts, console
+  programs and the gates ran as before (2026-11-19). It is not used now
+  (a game polls 3DAh 82000 times a second: `docs/hw/display.md`); for
+  3D4h/3D5h the driver uses the table's entries 16 and 17.
 - **`Get_VM_Exec_Time`** (VMM 0040h, EBX = the VM) returns the
   milliseconds the VM has run: it stands still while the VM is off the
   CPU (the driver's time-out for held CRTC bytes counts by it,

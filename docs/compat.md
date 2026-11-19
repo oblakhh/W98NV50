@@ -2077,16 +2077,28 @@ display, and what runs of it is the fan tick (`docs/hw/display.md`
   (`docs/hw/display.md`) and not yet run there. Plain DOS on the same
   card is expected to show the wrong frames (not measured).
 - **How it flips** (the test PC, 2026-11-19, the trap's log): through
-  VBE 2.0's protected-mode interface, eight CRTC writes a flip, 52 flips
-  a second over 7.7 minutes of play; no INT 10h 4F07h at all. So the
-  BIOS call that takes two frames is not in the game's path; its wait
-  for the retrace is the routine's own poll of port 3DAh, which under
-  Windows misses the 105 us bit now and then (a frame shown twice).
-  Since 2026-11-19 the driver makes that bit last 16 lines for such a
-  program (`DosRetrace`; in the VM a third as many missed retraces with
-  `VBEPACE`). Whether the game passes BL=80h or waits itself, and how
-  its flips are spaced, the next run's log says (`minivdd: flip: starts
-  written with the raster ...`, `from one start to the next ...`).
+  VBE 2.0's protected-mode interface, eight CRTC writes a flip, 43 to 52
+  flips a second; no INT 10h 4F07h at all. Every start is one of the
+  seven pages'. It does not wait for the retrace bit before the write:
+  its starts are spread over the raster, most in the picture's lower
+  half. It reads port 3DAh 82000 times a second all the same.
+- **Why it misses frames**: of 20806 starts 13227 came one frame after
+  the one before and 5946 two (2026-11-19, 8 minutes of play). The
+  suspect is the framebuffer: the VBE modes' linear framebuffer is
+  uncached (BAR3's upper half, not the BAR1 the driver made
+  write-combining; `docs/hw/display.md` "Release and DOS boxes"), 40 ns
+  a byte in the VM, which for 480000 pixels is the whole frame. The
+  driver asks for write-combining there since 2026-11-19 (`LfbWC`); not
+  yet run on the test PC.
+- **The whole picture wrong for a frame**, as the owner sees it with the
+  start "written as one" (the status bar in the middle, or another
+  scene): the driver's own commit took microseconds and guarded a line
+  that is measured only for unscaled rasters; it goes through the CRTC's
+  mirror now, two stores (`docs/hw/display.md`). Not yet run there.
+- **The longer retrace bit** (`DosRetrace`): the trap of port 3DAh cost
+  this game its sound's timing (200 ms behind, the owner) for a little
+  smoother pace; the bit is now made longer in the card (CR11), with no
+  trap.
 - **"Wobbly" pacing**: not the driver holding the game up. A DOS program
   in the full-screen box loses the CPU for at most 0.25 ms at a time
   (1.7 % in all) and every tick of a 120 Hz timer arrives on time (5

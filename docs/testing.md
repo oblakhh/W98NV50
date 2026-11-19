@@ -384,14 +384,25 @@ VDD, the DOS box as before 2026-11-19; read when Windows starts),
 picture, its output put onto head 0 before the VBIOS's mode set; 0 dark)
 `DosFlip` (1: a DOS program's display start in a VBE mode written as
 one; 0: the VBIOS's three writes) and `DosRetrace` (1: port 3DAh's
-retrace bit lasts 16 lines in such a program; 0: the card's; needs
-`DosFlip`, and the port is taken over from the VDD only when both are
-not 0 as Windows starts), the last three read at every MODE_SET (a DOS
+retrace bit lasts 15 lines in such a program, by CR11; 0: as the VBIOS
+set it; needs `DosFlip`), the last three read at every MODE_SET (a DOS
 box round trip applies a change; one `minivdd: DosSecond ..., DosFlip
-..., DosRetrace ...` line when they changed). In the VM `tools/vm/nvreg.sh NAME
+..., DosRetrace ...` line when they changed). `LfbWC` (0: the VBE
+modes' linear framebuffer, BAR3's upper 16 MiB, stays uncached; else
+MTRR.VXD is asked for write-combining over it when the VxD loads: a
+`bar3: ...` line, then the CPU's memory types, `mtrr: ...`; MTRR.VXD
+refuses in the VM). `DosFlipTest` is a test hook (`vxd/minivdd.c`
+`flip_test_window`): it splits the display start's two halves 40 us
+apart while the line counter is inside a window that moves every 4 s
+(1: 64 lines through the whole raster; n >= 16: 8 lines from line n on,
+over 64 lines), each window a `TEST HOOK` log line, to find on a screen
+the line on which the display takes the start: under `VBEPACE 40 vf` the
+frames from a wrong start come many times a second while the window
+holds it. Delete the value afterwards; it is taken up and dropped at a
+MODE_SET. In the VM `tools/vm/nvreg.sh NAME
 VALUE|del` sets them through nvagent; the kit has `MINIVDD0.REG`,
-`MINIVDD1.REG` (the four deleted: the defaults), `DOSFLIP0.REG` and
-`DOSRETR0.REG`. What
+`MINIVDD1.REG` (the four deleted: the defaults), `DOSFLIP0.REG`,
+`DOSRETR0.REG`, and `LFBWC0.REG` / `LFBWC1.REG`. What
 to look for in the VxD's log: `minivdd: VDD 400: dispatch table at ...,
 62 entries; 12 function(s) registered` at the start; at every switch to
 full screen `minivdd: PRE_HIRES_TO_VGA: display released for the VBIOS
@@ -402,8 +413,10 @@ mode ...` and at its end four lines: the starts written as one, the
 ones written late and the longest wait for CR35; where the raster was at
 each start and how many came through INT 10h 4F07h (by BL) or without
 (the protected-mode interface); the times from one start to the next
-(one frame, two frames) and port 3DAh's count; the lines at which the
-port's own retrace bit was seen; then the VBIOS's writes as trapped.
+(one frame, two frames); the starts by value with their counts, how
+many repeated the one before or left the order first seen; then the
+VBIOS's writes as trapped. `VBEPACE`'s phase `m` gives the linear
+framebuffer's speed in ns a byte.
 `VBEPACE`'s phase `c` writes CR0C/CR0D alone (two starts written late,
 then `its low bytes are written at once`, and held again when a phase
 with CR35 follows). `tools/vm/dosbox-rt.sh` counts the releases;

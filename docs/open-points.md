@@ -61,55 +61,43 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
      `VBEPACE 20 vtpnf` from the DOS start-up entry and from Windows:
      does the white band flash at the top in phase f in plain DOS too,
      are the 33 ms flips of phases p and n there too.
-- **The mini-VDD on the test PC** (2026-11-19, `docs/plans/minivdd-plan.md`).
-  Seen there with the first build (d6fa1bf, port 2 the primary): the
-  game on both screens, the way back, the rescan of the other port; the
-  display start's protection gave up after 4.6 s and the frames from a
-  wrong start stayed (`docs/hw/display.md` "Release and DOS boxes").
-  With the build that has `DosRetrace` (the log's start says `minivdd:
-  port 3DAh taken over from the VDD` and `minivdd: DosSecond 1 (...),
-  DosFlip 1 (...), DosRetrace 1 (...)`), the capture card on port 1, the
-  second screen on port 2, "Second screen: Same picture":
-  1. Duke Nukem 3D for ten minutes as it was run on 2026-11-19 (port 2
-     the primary). The half-drawn frames (the status bar in the middle):
-     gone? The pace: better, the same, worse? Then `NVLOG`; the lines
-     after the game: `minivdd: flip: vm ...: off (...): N trapped
-     accesses, M start(s) written as one (...), L late; CR35 at most U
-     us after the low bytes` (M near N/8, L 0, no `[W] minivdd: flip`
-     line); `starts written with the raster in the sync a, after it b,
-     ...; INT 10h 4F07h calls: ...` (where the game writes, and that it
-     uses the protected-mode interface); `from one start to the next:
-     ... one frame (14-20 ms) x, ... two frames (30-37 ms) y ...` (how
-     even its flips are); `the port's own retrace bit seen set at lines
-     p to q` (480 to 483 expected).
-  2. The same ten minutes after `DOSRETR0.REG` and a restart: is the
-     pace different by eye, and the "two frames" count in the log?
-     `MINIVDD1.REG` and a restart put it back.
-  3. **Port 1 the primary** (the arrangement in which the second screen
-     did not show the DOS box): MS-DOS Prompt, Alt+Enter, and the game:
-     what does the screen on port 2 show? The log: `native: dos box: the
-     second screen's outputs (port 2, ...) onto head 0 ... (0)`, then
-     `minivdd: POST_HIRES_TO_VGA: DAC ... SOR aaaaaaaa bbbbbbbb`: bit 0
-     set in both words means both outputs on head 0 after the VBIOS's
-     mode set; a second word of 0 means the VBIOS detached the second
-     screen.
-  4. Alt+Tab out of the game to the desktop and back (the VDD saves and
-     restores its screen): both screens again, the game goes on?
-  5. `VBEPACE 20 vnfpc` in a full-screen DOS box, as installed and after
-     `DOSFLIP0.REG` and a restart: from C:\VBEPACE.LOG phase f's "the
-     call's length" (130 us without the trap on 2026-11-18), phase v's
-     "a 3D4h write and 3D5h read" and "the retrace bit's length" (105 us
-     without, about 500 us with `DosRetrace`), the "<50ms" counts of
-     phases n and p (flips a frame late: 10 and 12 of 5970 before). In
-     phase f the white band jumps to the top now and then with `DosFlip`
-     0, never with 1 (`tools/capture/capwatch.py`). Phase c moves the
-     picture eight lines up and down (the log: two starts `written
-     late`, then `written at once`).
-  6. Ctrl+Alt+Del and Esc on the desktop, a shut down, a restart: as
-     before.
-  7. If anything is worse than before: `MINIVDD0.REG`, restart (the log
-     then says `minivdd: MiniVDD 0`), and the DOS box is the one of
-     2026-11-18.
+- **The DOS box on the test PC, next run** (2026-11-19,
+  `docs/plans/minivdd-plan.md` 5c). Seen there so far: the game on both
+  screens with either port the primary; the display start's protection
+  holds (0 late) but a whole wrong picture still flashes now and then;
+  29 % of the game's frames take two; the retrace trap made the sound
+  late. The build after c485aee changes all three (the commit through
+  the CRTC's mirror, write-combining for the VBE framebuffer, the
+  retrace bit by CR11). Its log starts with `bar3: the VBE modes' linear
+  framebuffer (f7000000, 16 MB) write-combining through MTRR.VXD`, the
+  `mtrr:` lines and `minivdd: ... DosRetrace 1 (... CR11)`.
+  1. `NVLOG` right after the start: the `bar3:` line (taken, or refused
+     with a status) and the `mtrr:` lines.
+  2. `VBEPACE 10 vm` in a full-screen DOS box: C:\VBEPACE.LOG's `mem:
+     columns ... ns a byte` (uncached: tens of ns; write-combining: a
+     few) and "the retrace bit's length" (about 480 us; 105 before).
+     The same after `LFBWC0.REG` and a restart gives the uncached
+     figure; `LFBWC1.REG` and a restart put it back.
+  3. Duke Nukem 3D for ten minutes: the pace, the sound, the wrong
+     pictures. The log after it: `from one start to the next: ... one
+     frame x, ... two frames y` (5946 two against 13227 one before),
+     `the starts by value ...: ... others x0; N the same as the one
+     before, M out of the order first seen; 0 written through the
+     ports`, `0 late`.
+  4. If a wrong picture still flashes: a capture of the game on the
+     capture card (`tools/capture/capwatch.py`, the owner starting the
+     test) to see what the frame is; and the line on which the display
+     takes the start: `DosFlipTest` = 1 in the registry
+     (`HKLM\Software\nvlegacy\nv50`, a DWORD), one DOS box round trip,
+     then `VBEPACE 40 vf` watched or captured: the white band jumps
+     constantly during one or two of the 4-second steps, which the log
+     names (`TEST HOOK DosFlipTest 1: starts written at lines a to b`);
+     then the value set to that window's first line for the 8-line
+     steps, and deleted afterwards.
+  5. `VBEPACE 20 vnfpc` once more for the record (phase f's call length,
+     the `<50ms` counts of n and p).
+  6. If anything is worse than before: `MINIVDD0.REG` (the DOS box of
+     2026-11-18) and `LFBWC0.REG`, restart.
 - **Upstream bug reports to file** (`issues/`, gitignored): envytools rnndb
   CR0C/CR0D/CR35 and the G80 head raster position (ready); driverctl's
   files installed at `/` on Ubuntu (ready); Open Watcom 2
@@ -173,34 +161,27 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
      VBIOS, through the VBIOS's own channel: not tried;
    - **a frame from a wrong display start in DOS games that flip pages**
      (Duke Nukem 3D's "status bar in the middle", `docs/compat.md`): the
-     VBIOS's three byte writes against the display's latch. Since
-     2026-11-19 the driver traps the CRTC ports of a DOS VM in a VBE
-     mode and writes the three registers as one (`DosFlip` 1, the
-     default; `docs/hw/display.md` "Release and DOS boxes"). The first
-     build gave the protection up on the test PC after one time-out
-     (the VM off the CPU between two writes); the rule now counts the
-     VM's own execution time and needs three in a row. Run in the VM.
-     Open: the game on the test PC with it (section 1), the same run in
-     plain DOS (`VBEPACE 20 vf` from the DOS start-up entry);
+     VBIOS's three byte writes against the display's latch. The driver
+     traps the CRTC ports of a DOS VM in a VBE mode and writes the start
+     itself (`DosFlip`). Its first commit (six port writes, a guard at
+     line 480) still let a whole wrong picture through now and then on
+     the test PC; it is two stores into the CRTC's mirror now. Open:
+     that on the test PC, and the line on which the display takes the
+     start in a scaled raster (`DosFlipTest`, section 1); the same run
+     in plain DOS (`VBEPACE 20 vf` from the DOS start-up entry);
    - **a DOS game's uneven pacing** (`docs/compat.md`): the driver holds
-     nothing up (measured 2026-11-18, and again on 2026-11-19: no
-     time-out of VMM 5 ms late in 7.5 minutes of the game). Duke Nukem
-     3D flips through the protected-mode interface, whose wait for the
-     retrace is a poll of port 3DAh; under Windows it misses the 105 us
-     bit now and then and a frame is shown twice. Since 2026-11-19 the
-     driver makes the bit last 16 lines for a DOS program in a VBE mode
-     (`DosRetrace` 1, the default): a third as many late flips with
-     `VBEPACE` in the VM. Open: the game on the test PC with it and
-     without (section 1; the log now has the flips' spacing and where in
-     the raster they are written); the same in plain DOS; the game with
-     sound (another VxD's time-outs ran up to 208 ms late in a session
-     with sound on, the owner's measurement); a probe in the VxD that
-     tells interrupts held off from a system-management interrupt is not
-     built. Serving 4F07h in the driver (the BIOS call that waits takes
-     two frames, 33.4 ms) was looked at and not built: no program seen
-     uses that call (the game does not), a V86 hook would not reach the
-     protected-mode interface, and waiting for the display in ring 0
-     would hold the game's 120 Hz timer up;
+     nothing up (no time-out of VMM 5 ms late during the game, twice).
+     Duke Nukem 3D takes two frames for 29 % of its pictures on the test
+     PC; the VBE modes' linear framebuffer is uncached (BAR3's upper
+     half), 40 ns a byte in the VM. Since 2026-11-19 the driver asks
+     MTRR.VXD for write-combining there (`LfbWC`) and makes the retrace
+     bit 15 lines long by CR11 (`DosRetrace`; the trap of port 3DAh that
+     did it first made the game's sound late). Open: both on the test PC
+     (section 1); the same in plain DOS, where neither applies; the game
+     with sound; a probe for system-management interrupts is not built.
+     Serving 4F07h in the driver was looked at and not built (the game
+     uses the protected-mode interface and does not wait for the
+     retrace);
    - **the VM only**: after `VGATEST` returns to text mode in its window,
      its INT 10h AH=0Fh dies on "an invalid instruction" at C000:E570,
      inside the VBIOS image at bytes that are data (2026-11-15); on the i3

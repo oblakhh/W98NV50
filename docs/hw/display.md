@@ -1069,33 +1069,71 @@ makes the edges exact), 2026-11-08:
   ports, once a retrace) gets two starts written late, then at once, and
   a following phase with CR35 is held again; the longest CR35 after the
   low bytes was 0.2 to 1.4 ms there.
-- **The VBE raster's retrace bit sits on the line the start is taken
-  on.** Port 3DAh's bit 3 read set with head 0's line counter at 599 to
-  605 of 628 in the VM's 800x600 raster (picture lines 25 to 624, the
-  sync at 0 to 3; 6070 reads with the bit set, none elsewhere;
-  `minivdd: flip: the port's own retrace bit seen set at lines ...`,
-  2026-11-19): the bit starts when the counter reaches the picture's
-  height, where the display takes the start ("Display start"), not at
-  the raster's sync. A program that waits for the bit and then writes
-  the start is therefore always one frame behind: the start it writes is
-  taken at the next such line. (The desktop's native rasters have the
-  bit in the sync's five lines, "Line counter and timing".) The test
-  PC's 640x480 raster is expected to show it at line 480 (the log line
-  says).
-- **A longer retrace bit for DOS programs** (the `DosRetrace` switch;
-  VM, card B, 2026-11-19). In a VM that has set a VBE mode the driver
-  takes port 3DAh's reads (`VDD_Takeover_VGA_Port`, `Enable_Local_
-  Trapping`) and reports bit 3 set for 16 lines from the take line on
-  (425 us in the VM's raster where the card's own lasts 106 us; 0.5 ms
-  in the 525-line raster), the other bits the port's. `VBEPACE 30 vnp`,
-  two runs each way: of about 3590 flips that wait for the retrace
-  (the program's own wait, and the protected-mode interface with
-  BL=80h) 54 and 54 came two frames after the one before with the
-  card's bit, 22 and 17 with the longer one; the flips' rate stays one
-  a frame (a first version that set the bit from the blank to the sync,
-  a second pulse 25 lines after the card's, made the protected-mode
-  interface flip twice a frame). A trapped read costs the VM 1.5 us
-  (11.9 against 10.4 us a read).
+- **The VBE raster's retrace bit is the VGA CRTC's, not the head's
+  sync.** Port 3DAh's bit 3 read set with head 0's line counter at 599
+  to 605 of 628 in the VM's 800x600 raster (picture lines 25 to 624, the
+  head's sync at 0 to 3) and at 491 to 496 of 525 in the test PC's
+  640x480 one (picture 34 to 513, sync 0 to 1; 34000 reads with the bit
+  set, none elsewhere; 2026-11-19): the VESA timings' sync lines counted
+  from the picture's first line. It follows CR10 and CR11: with CR11's
+  low four bits (the retrace's end) changed from `d` to `8` under CR10 =
+  `59` the bit's length went from 106 us to 396 us (15 lines) in the VM,
+  while head 0's armed raster stayed as it was (0x610b04 `0003007f`): the
+  screen's sync does not change, only the bit. A program that waits for
+  the bit and then writes the start writes after the line the display
+  takes it on (480 for an unscaled raster, "Display start"), so its
+  start is shown from the frame after the next.
+- **A longer retrace bit for DOS programs** (the `DosRetrace` switch).
+  First built as a trap of port 3DAh that answered the bit for 16 lines
+  (VM: late flips 54 and 54 of about 3590 without, 22 and 17 with,
+  `VBEPACE 30 vnp`). On the test PC Duke Nukem 3D read the port 82000
+  times a second (39.5 million trapped reads in 483 s); the owner found
+  the pace a little smoother and the sound 200 ms behind, and both gone
+  with the trap off (2026-11-19). Since then nothing is trapped: when a
+  DOS VM has set a VBE mode the driver sets CR11's end 15 lines after
+  CR10's start and puts the VM's value back at the end. VM, `VBEPACE 30
+  vnp`: 29 late flips of 3586, the bit 396 us long.
+- **The VBE modes' linear framebuffer is uncached** (2026-11-19). It is
+  BAR3 + 16 MiB ("Framebuffer address"; `f7000000` on the test PC), and
+  the write-combining the driver sets up is BAR1's (`docs/hw/card.md`).
+  `VBEPACE`'s phase `m` in the VM: an 800x600 page filled one byte at a
+  time takes 19.4 ms in columns and 20.3 ms in rows, 40 ns a byte: more
+  than a frame for touching every pixel once. Duke Nukem 3D draws that
+  way; on the test PC 29 % of its starts came two frames after the one
+  before (5946 of 20806, 13227 after one), about the same with the
+  retrace trap off (474 of 1287). The driver now asks MTRR.VXD for
+  write-combining over BAR3's upper 16 MiB when it loads (`LfbWC`, on by
+  default; the lower half is instance memory and stays uncached). In
+  the VM MTRR.VXD refuses, as for BAR1 (the VM's MTRRs: default type
+  write-back, one uncached range from 2 GiB up); on the test PC it took
+  BAR1's range, so this one is expected to be taken: **not yet seen
+  there**, and no figure with it exists. The VxD logs the CPU's variable
+  MTRRs after the calls (`mtrr: ...`).
+- **A whole wrong picture for one frame, still, with the starts written
+  "as one"** (the test PC, 2026-11-19, the owner: the whole screen, the
+  status bar in the middle or another scene, with `DosRetrace` off
+  every now and then, with it nearly never). Every start the game wrote
+  was a page's (the trace), none was written late. What was wrong is
+  the commit itself: it wrote the three registers through the ports,
+  six writes, several microseconds, and kept away only from the two
+  lines before line 480 and before the blank; that the display takes
+  the start at the picture's height is measured for unscaled rasters
+  only ("Display start"), and the test PC's raster shows 800x600 scaled
+  into 640x480. A start half written when the display takes it is a
+  start inside another page: the whole picture wrong for a frame. With
+  the game's starts spread over the raster (most in the picture's lower
+  half: it does not wait for the retrace bit before it writes) that
+  comes about as often as before the trap; with the longer bit the
+  starts gathered after line 480 and it nearly stopped. The commit now
+  goes through the engine's mirror of the CRTC (0x61940c holds CR0C and
+  CR0D, 0x619434 CR35: two dword stores one after the other, read back),
+  which leaves well under a microsecond between the halves wherever the
+  line is. The line itself can be found on a screen with the
+  `DosFlipTest` hook (`docs/testing.md`). The log now counts the starts
+  by value, those equal to the one before and those out of the ring's
+  order. The display's own copy of the start it took cannot be read:
+  nothing in 0x600000-0x64ffff follows it but the mirror ("Display
+  start").
 
 ### Recovering a wedged engine
 

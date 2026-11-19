@@ -58,11 +58,11 @@ functions themselves (section 5).
     its output onto head 0 before the VBIOS's mode set, 0 head 1 off.
   - `DosFlip`: 1 (default) the display start of a DOS program in a VBE
     mode is written as one (3.3), 0 not.
-  - `DosRetrace`: 1 (default) port 3DAh's retrace bit lasts 16 lines in
-    such a program (3.4), 0 the card's. Needs `DosFlip`.
+  - `DosRetrace`: 1 (default) the retrace bit lasts 15 lines in such a
+    program (3.4), 0 as the VBIOS set it. Needs `DosFlip`.
   `DosSecond`, `DosFlip` and `DosRetrace` are read again at every
-  MODE_SET (a DOS box round trip or a settings change applies them);
-  port 3DAh is taken over only at the start. The kit has `MINIVDD0.REG`,
+  MODE_SET (a DOS box round trip or a settings change applies them).
+  The kit has `MINIVDD0.REG`,
   `MINIVDD1.REG` (the defaults), `DOSFLIP0.REG` and `DOSRETR0.REG`; the
   VM `tools/vm/nvreg.sh`.
 - **Fallback**: nv50.drv's `SwitchToBgnd` release stays. When the VxD
@@ -123,9 +123,12 @@ in is the I/O trap of ports 3D4h/3D5h.
   VDD announces it set them (ENABLE_TRAPS, DISABLE_TRAPS,
   RESTORE_REGISTERS, POST_HIRES_SAVE_RESTORE).
 - In that VM, while it owns the CRTC: a write to CR0C or CR0D is held;
-  the write to CR35 writes all three with interrupts off, after a look
-  at head 0's line counter (not on the two lines before the picture's
-  height or the blank's first line); every other CRTC register is
+  the write to CR35 writes all three with interrupts off through the
+  engine's mirror of the CRTC (two dword stores, 0x61940c and 0x619434,
+  read back), after a look at head 0's line counter (not on the two
+  lines before the picture's height or the blank's first line: where the
+  display takes the start is measured for unscaled rasters only, so the
+  stores must be close together everywhere); every other CRTC register is
   written at once, and read from the hardware. Held bytes wait for CR35
   however long the VM is off the CPU: only when the VM has run 30 ms of
   its own time (`Get_VM_Exec_Time`) without writing CR35 does a time-out
@@ -135,21 +138,18 @@ in is the I/O trap of ports 3D4h/3D5h.
   the clock, switched the protection off for a whole session of Duke
   Nukem 3D on the test PC: section 5b.)
 
-### 3.4 Port 3DAh: a longer retrace bit (`DosRetrace`)
+### 3.4 A longer retrace bit (`DosRetrace`)
 
 A program that waits for the retrace polls bit 3 of port 3DAh, 105 us
 long in the VBIOS's raster; Windows takes the DOS VM off the CPU for 100
 to 250 us about 70 times a second, so about one wait in 500 misses the
-bit and the frame is shown twice. In the VBE rasters the bit starts on
-the line on which the display takes the start (measured, section 5b),
-so a start written some lines later is shown with the same frame. In
-the trapped VM the driver answers port 3DAh's reads itself: the port's
-value with bit 3 set for 16 lines from that line on, by head 0's line
-counter. The port is the VDD's; `VDD_Takeover_VGA_Port` puts the
-driver's routine in front (flags and EDI kept for the VDD's own, which
-gets everything else), once at `Init_Complete` unless `DosRetrace` or
-`DosFlip` is 0 then. `DosRetrace` 0 (read at every MODE_SET) leaves the
-port untrapped.
+bit and the frame is shown twice. The bit is the VGA CRTC's: it starts
+on CR10's line and ends when the line counter's low four bits equal
+CR11's; the head's raster does not follow those registers. When a DOS VM
+has set a VBE mode the driver sets CR11's end 15 lines after the start
+and puts the VM's value back when the trap of 3.3 ends. Nothing is
+trapped for it. (The first version answered port 3DAh's reads from a
+trap: section 5c.)
 
 Serving INT 10h 4F07h in the driver was the other idea (the BIOS's own
 wait takes two frames a call). Not built: Duke Nukem 3D, the program
@@ -169,7 +169,9 @@ game's timer interrupts.
 | 5 | The decision on (b) | built, on by default (section 5a) |
 | 6 | Docs, the kit, the owner's tests on the test PC | first run 2026-11-19 (section 5b); the next steps are `docs/open-points.md` section 1 |
 | 7 | The give-up rule by the VM's own time; the flips' figures in the log | done 2026-11-19 (VM, `VBEPACE` phase `c`) |
-| 8 | Port 3DAh's longer retrace bit (`DosRetrace`) | done 2026-11-19 (VM) |
+| 8 | The longer retrace bit (`DosRetrace`): a trap of port 3DAh, then CR11 | done 2026-11-19 (VM) |
+| 9 | The commit through the CRTC's mirror; `DosFlipTest`; the starts by value in the log | done 2026-11-19 (VM) |
+| 10 | `LfbWC`: write-combining for the VBE modes' framebuffer | built 2026-11-19; MTRR.VXD refuses in the VM, the test PC is the test |
 
 ## 5. What the VDD does (VM, card B, no screen connected, 2026-11-19)
 
@@ -245,6 +247,28 @@ the raster each start is written, the time from one start to the next,
 INT 10h 4F07h calls by BL, the longest wait for CR35, the lines of the
 card's own retrace bit.
 
+## 5c. The test PC's second run, and what followed
+
+The build of c485aee, Duke Nukem 3D with `DosRetrace` 1 and 0, either
+port the primary (`docs/hw/display.md` "Release and DOS boxes",
+`docs/compat.md`):
+
+- (a) works with port 1 the primary too.
+- The starts: 20806 written as one, 0 late; all pages. A whole wrong
+  picture still flashed now and then. The commit was six port writes
+  with a guard at a line that is not established for this raster; it is
+  two stores into the mirror now, and `DosFlipTest` finds the line.
+- The trap of port 3DAh took 82000 reads a second and made the sound
+  late: replaced by CR11.
+- 29 % of the game's frames took two. The VBE modes' linear framebuffer
+  is BAR3's upper half and uncached (40 ns a byte in the VM): `LfbWC`
+  asks MTRR.VXD for write-combining over it at the load
+  (`core/os/win9x_vxd.c`), with the CPU's MTRRs logged. Not the
+  mini-VDD's, and not switched by `MiniVDD`.
+
+None of the three is seen on a screen yet; the steps are in
+`docs/open-points.md` section 1.
+
 ## 6. Risks
 
 - **The hook runs a mode set in ring 0 at the VDD's call.** Its waits
@@ -265,17 +289,13 @@ card's own retrace bit.
   on the VBIOS writing CR35 last (both cards' VBIOSes do); a program
   that writes the low registers alone is detected (its first three
   starts 30 ms late, then written at once).
-- **The longer retrace bit** changes what a program reads from port
-  3DAh in a VBE mode (bit 3 only, 16 lines instead of 3 to 6) and makes
-  every read of the port a trap there (1.5 us more in the VM); a program
-  that measures the retrace's length, or polls the port for a raster
-  effect, sees the difference. It rests on the bit starting at the take
-  line, measured in the VM's raster only; the log line on the test PC
-  says where it is there. `DosRetrace` 0 removes it. It is confined to VBE modes, and `DosFlip` 0
-  removes it. While the trap is on the VDD's own copy of the CRTC
-  registers does not follow the VM's writes; the VDD saves and restores
-  a VBE program's screen through the VBIOS, not from that copy (seen: a
-  program sent to the background and brought back flips on).
+- **The longer retrace bit** is a write to CR11 in a VBE mode; the head's
+  raster did not change with it in the VM, the screen's sync on a PC is
+  not looked at yet. A program that measures the retrace's length sees
+  15 lines. `DosRetrace` 0 removes it.
+- **Write-combining over the VBE framebuffer** is MTRR.VXD's doing where
+  it accepts the range; a DOS program that reads its framebuffer back
+  reads as slowly as before. `LfbWC` 0 removes it.
 - **The driver now runs in every DOS box switch.** `MiniVDD` 0 takes it
   out again.
 

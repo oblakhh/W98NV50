@@ -371,6 +371,16 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   into VRAM from about 100 MB/s to about 2.9 GB/s (a 512x512 fill 10.3 ms
   -> 360 us, 726 Mpix/s); reads stay uncached (about 3 MB/s). Details per
   operation: `docs/hw/2d.md`.
+- **The VBE modes' linear framebuffer is not in BAR1** but at BAR3 +
+  16 MiB (`docs/hw/display.md` "Framebuffer address"), which a DOS
+  program maps itself: uncached, 40 ns a byte written (VM, `VBEPACE`'s
+  phase `m`, 2026-11-19). Since 2026-11-19 the VxD asks MTRR.VXD for
+  write-combining over BAR3's upper 16 MiB as well (`core/os/win9x_vxd.c`
+  `lfb_write_combine`; `LfbWC` 0 in the settings key: not) and logs the
+  CPU's MTRRs. On the test PC MTRR.VXD takes BAR1's range (`bar1:
+  write-combining through MTRR.VXD`, 2026-11-19); in the VM it refuses
+  both (the VM's MTRRs: 8 variable ranges, default type 6, range 0
+  uncached from `80000000`), so the effect on a PC is not yet measured.
 - vmdisp9x's vesamini logged "MTRR write-combining over the LFB" on this
   host (2026-11-01). How it got there while MTRR.VXD refuses, and whether
   guest MTRRs take effect at all under nested paging, was not checked.
