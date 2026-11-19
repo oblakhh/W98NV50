@@ -167,7 +167,10 @@ Things this version does not do, by design or not yet:
   DOS picture, make the other port the primary on the GeForce page; if a
   DOS box misbehaves, `MINIVDD0.REG` in the kit and a restart turn the
   whole part off (`MINIVDD1.REG` turns it on again, `DOSFLIP0.REG`
-  turns off only the page flips' part).
+  turns off only the page flips' part). For such a program the driver
+  also makes the card's "vertical retrace" signal last longer, so that a
+  game waiting for it misses it less often under Windows (a missed one
+  shows a frame twice); `DOSRETR0.REG` turns that off.
 - **The primary screen is the one Windows started on**: a screen plugged
   in later becomes the second screen; it can be made the primary on the
   GeForce page or is chosen by the usual rule at the next start. An

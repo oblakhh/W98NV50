@@ -98,12 +98,13 @@ What this directory of the repository holds and how the kit is made.
   nv50.drv).
 - `logcom1.reg` / `logauto.reg`: `LogTo` (api.h "log") 7, the whole log on
   COM1 as well, or 0, automatic.
-- `minivdd0.reg` / `minivdd1.reg` / `dosflip0.reg`: the mini-VDD's
-  switches (docs/plans/minivdd-plan.md): `MiniVDD` 0 (nothing registered
-  with the VDD: full-screen DOS boxes as before 2026-11-19; restart), the
-  three switches deleted (the defaults; restart), `DosFlip` 0 (a DOS
-  program's display start left to the VBIOS's three writes; from the next
-  mode set).
+- `minivdd0.reg` / `minivdd1.reg` / `dosflip0.reg` / `dosretr0.reg`: the
+  mini-VDD's switches (docs/plans/minivdd-plan.md): `MiniVDD` 0 (nothing
+  registered with the VDD: full-screen DOS boxes as before 2026-11-19;
+  restart), the four switches deleted (the defaults; restart), `DosFlip`
+  0 (a DOS program's display start left to the VBIOS's three writes),
+  `DosRetrace` 0 (port 3DAh's retrace bit the card's own); the last two
+  from the next mode set, a restart also leaves port 3DAh with the VDD.
 - `remove.reg`: for after the switch back to the standard VGA driver
   (BAREMETAL.md section 8): deletes what the INF wrote outside the
   adapter's key and Windows keeps (the `OpenGLDrivers` value, the tab's
