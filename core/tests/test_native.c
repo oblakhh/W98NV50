@@ -1516,6 +1516,111 @@ static void rescan_fresh(const u8 *e0, u32 l0, const u8 *e1, u32 l1)
     free(list);
 }
 
+/* Before a full-screen DOS box (nv50_native_dos_prepare, the mini-VDD's
+ * PRE_HIRES_TO_VGA): the second screen's outputs join head 0 or head 1
+ * goes off, then the release finds nothing more to park; a second release
+ * (nv50.drv's SwitchToBgnd) is answered at once. */
+static void dos_two_screens(struct nv50_mode_set_in *in)
+{
+    struct nv50_mode_set_out out;
+    /* the capture card (digital) on port 1, an analog screen on port 2 */
+    rescan_fresh(edid_ms2130, 256, edid_ev2436w, 128);
+    memset(in, 0, sizeof *in);
+    in->id = 8; in->primary = 1; in->secondary = 1; in->scale1 = in->scale2 = NV50_SCALE_ASPECT;
+    fake_armed_1080p();
+    fake_set_reg(0x610b6c, 0x00000002);                  /* DAC2 armed to head 1 */
+    fake_set_reg(0x611014, 65000 | (2u << 22));
+    fake_set_reg(0x61103c, 806u << 16 | 1344);
+    CHECK_EQ(nv50_mode_set(&core, in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 1); CHECK_EQ(out.secondary, 2); CHECK_EQ(out.sec_why, NV50_SEC_UP);
+}
+
+static void test_dos_prepare(void)
+{
+    struct nv50_mode_set_in in;
+    struct nv50_mode_set_out out;
+    struct nv50_native *n;
+    u32 h0, h1, rel;
+
+    /* 1: the same picture: head 0 takes the second screen's DAC too */
+    dos_two_screens(&in);
+    n = core.native;
+    h0 = n->head[0].outps; h1 = n->head[1].outps;
+    CHECK(h0 && h1 && !(h0 & h1));
+    fake_set_reg(0x610b6c, 0x00000001);                  /* DAC2 armed to head 0 after the UPDATE */
+    fake_log_clear();
+    CHECK_EQ(nv50_native_dos_prepare(&core, NV50_DOS2ND_SAME), NV50_OK);
+    CHECK_EQ(fake_log_count("DAC2 <- head 0"), 1);
+    CHECK_EQ(fake_log_count("head 1 -> off"), 1);
+    CHECK_EQ(n->head[0].outps, h0 | h1);
+    CHECK(!n->head[1].on);
+    CHECK_EQ(n->state, NV50_DISPS_UP);
+    CHECK_EQ(nv50_native_dos_prepare(&core, NV50_DOS2ND_SAME), NV50_OK);     /* again: nothing to do */
+    CHECK_EQ(fake_log_count("head 1 -> off"), 1);
+    rel = n->releases;
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_LEAVE), NV50_OK);
+    CHECK_EQ(n->releases, rel + 1);
+    CHECK_EQ(fake_log_count("turned off first"), 0);     /* the release had no head 1 to park */
+    CHECK(core.disp && core.disp->released);
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_LEAVE), NV50_OK);   /* nv50.drv's, later */
+    CHECK_EQ(n->releases, rel + 1);
+    CHECK_EQ(fake_log_count("released already"), 1);
+    CHECK_EQ(nv50_native_dos_prepare(&core, NV50_DOS2ND_SAME), NV50_OK);     /* released: nothing */
+    /* the way back: both heads again */
+    fake_set_reg(0x610b6c, 0x00000002);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.secondary, 2); CHECK_EQ(out.sec_why, NV50_SEC_UP);
+    CHECK_EQ(n->head[0].outps, h0); CHECK_EQ(n->head[1].outps, h1);
+    nv50_core_close(&core);
+
+    /* 2: dark: head 1 off, head 0's outputs as they were */
+    dos_two_screens(&in);
+    n = core.native;
+    h0 = n->head[0].outps;
+    fake_set_reg(0x610b6c, 0);
+    fake_log_clear();
+    CHECK_EQ(nv50_native_dos_prepare(&core, NV50_DOS2ND_DARK), NV50_OK);
+    CHECK_EQ(fake_log_count("turned off first"), 1);
+    CHECK_EQ(fake_log_count("DAC2 <- head 0"), 0);
+    CHECK_EQ(n->head[0].outps, h0); CHECK(!n->head[1].on);
+    nv50_core_close(&core);
+
+    /* the release for a DOS box does it itself (nv50.drv's SwitchToBgnd
+     * before the mini-VDD's call: a VBE program coming back); a release for
+     * Disable turns head 1 off whatever the setting */
+    dos_two_screens(&in);
+    n = core.native;
+    h0 = n->head[0].outps; h1 = n->head[1].outps;
+    core.dos_second = NV50_DOS2ND_SAME;
+    fake_set_reg(0x610b6c, 0x00000001);
+    fake_log_clear();
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_LEAVE), NV50_OK);
+    CHECK_EQ(fake_log_count("DAC2 <- head 0"), 1);
+    CHECK_EQ(fake_log_count("turned off first"), 0);
+    fake_set_reg(0x610b6c, 0x00000002);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(n->head[0].outps, h0); CHECK_EQ(n->head[1].outps, h1);
+    fake_set_reg(0x610b6c, 0);
+    fake_log_clear();
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_DISABLE, NV50_PARK_LEAVE), NV50_OK);
+    CHECK_EQ(fake_log_count("DAC2 <- head 0"), 0);
+    CHECK_EQ(fake_log_count("turned off first"), 1);
+    nv50_core_close(&core);
+
+    /* 3: the VBIOS there first: nothing pushed; a value that is no setting */
+    dos_two_screens(&in);
+    n = core.native;
+    fake_log_clear();
+    CHECK_EQ(nv50_native_dos_prepare(&core, 2), NV50_ERR_INVAL);
+    fake_set_reg(0x6194e8, 0x00000803);
+    CHECK_EQ(nv50_native_dos_prepare(&core, NV50_DOS2ND_SAME), NV50_ERR_BUSY);
+    CHECK(n->head[1].on);
+    CHECK_EQ(fake_log_count("disp: head"), 0);
+    nv50_core_close(&core);
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+    memset(&nv50_native_hooks, 0, sizeof nv50_native_hooks);
+}
+
 static void test_rescan(void)
 {
     struct nv50_mode_set_in in;
@@ -1861,7 +1966,7 @@ int main(void)
         FILE *f;
         if (!path) path = test_vm_file(buf, sizeof buf, "gts250.rom");
         f = fopen(path, "rb");
-        if (f) { fclose(f); test_native_rom(); test_blind(); test_rescan(); test_ladder(); }
+        if (f) { fclose(f); test_native_rom(); test_blind(); test_rescan(); test_dos_prepare(); test_ladder(); }
         else fprintf(stderr, "test_native: no ROM image (NV50_TEST_ROM or $VM_DIR/gts250.rom): native sequence skipped\n");
     }
     if (fails) { fprintf(stderr, "test_native: %d failure(s)\n", fails); return 1; }

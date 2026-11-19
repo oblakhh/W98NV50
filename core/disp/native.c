@@ -930,6 +930,83 @@ static nv_bool vbios_took_evo(struct nv50_core *c)
            (nv_rd32(c, NV_PDISPLAY_INTR_1) & 0x00000100);
 }
 
+/* Before a full-screen DOS box, while the engine is still ours: from the
+ * release (nv50_native_release, reason SWITCH), which the mini-VDD's
+ * PRE_HIRES_TO_VGA asks for before the VBIOS's mode set (vxd/minivdd.c;
+ * docs/plans/minivdd-plan.md 3.2). The VBIOS's mode set programs head 0
+ * and attaches the output it lit at POST to it; an output on head 1 it
+ * leaves there (the test PC, 2026-11-18), and of the outputs it finds on
+ * head 0 it kept a connected screen's there and detached one nothing is
+ * connected to in the VM (docs/hw/display.md "Release and DOS boxes"). A
+ * second screen left on head 1 would go on showing the desktop's surface.
+ * So, with one up, by `second`:
+ *   NV50_DOS2ND_SAME  its outputs onto head 0 beside the primary's, head 1
+ *                     off, in one UPDATE: the VBIOS finds what it finds
+ *                     with port 2 the primary, where both screens show the
+ *                     DOS program. For the moment until the VBIOS's set
+ *                     the second screen gets the primary's timing. Not
+ *                     with a digital second screen and head 0 above a
+ *                     single TMDS link's 165 MHz: head 1 off then.
+ *   NV50_DOS2ND_DARK  head 1 off with its outputs (the second screen has
+ *                     no signal in the DOS box); what the release does by
+ *                     itself when it comes before the VBIOS.
+ * Ours: nouveau drives one output resource per head; the method stream is
+ * nv50_disp_set_heads' clone case. NV50_OK when nothing was to do or it
+ * was done; the release follows in every case. */
+int nv50_native_dos_prepare(struct nv50_core *c, u32 second)
+{
+    struct nv50_native *n = c->native;
+    struct nv50_disp_head_cfg cfg[NV50_DISP_HEADS];
+    nv_bool own;
+    u32 i;
+    int r;
+    if (!n || n->state != NV50_DISPS_UP || !c->disp || c->disp->released || !c->disp->init_done) return NV50_OK;
+    if (!n->head[0].on || !n->head[1].on) return NV50_OK;
+    if (second > NV50_DOS2ND_SAME) return NV50_ERR_INVAL;
+    if (vbios_took_evo(c)) {
+        os_warn("native: dos box: the VBIOS has the engine already (0x6194e8 %08x): the second screen stays as it is",
+                nv_rd32(c, NV50_DISP_VBIOS_HANDOVER));
+        return NV50_ERR_BUSY;
+    }
+    if (second == NV50_DOS2ND_SAME && n->head[0].t.clock > 165000u) {
+        for (i = 0; i < NV50_DISP_OUTPS; i++)
+            if ((n->head[1].outps & (1u << i)) && c->disp->outp_valid[i] && c->disp->outp[i].type == NV50_DCB_OUTPUT_TMDS) {
+                os_warn("native: dos box: head 0 runs %u kHz, above one TMDS link: the digital second screen (port %u) is "
+                        "turned off instead of joining it", n->head[0].t.clock, n->port[n->head[1].port].id);
+                second = NV50_DOS2ND_DARK;
+                break;
+            }
+    }
+    own = nv50_disp_attempt_begin(c, NV_FALSE, "dos box");
+    r = NV50_ERR_INVAL;
+    if (second == NV50_DOS2ND_SAME) {
+        os_memset(cfg, 0, sizeof cfg);
+        cfg[0].state = NV50_HEADCFG_ON;
+        cfg[0].outps = n->head[0].outps | n->head[1].outps;
+        cfg[0].t = n->head[0].t;
+        cfg[0].scale = n->head[0].scale;
+        cfg[1].state = NV50_HEADCFG_OFF;
+        r = nv50_disp_set_heads(c, cfg, &n->fb);
+        os_info("native: dos box: the second screen's outputs (port %u, dcb mask %02x) onto head 0 beside port %u's (%02x), "
+                "head 1 off (%d)", n->port[n->head[1].port].id, n->head[1].outps, n->port[n->head[0].port].id,
+                n->head[0].outps, r);
+        if (r == NV50_OK) {
+            n->head[0].outps = cfg[0].outps;
+            n->head[1].on = NV_FALSE;
+        } else if (r != NV50_ERR_TIMEOUT && !vbios_took_evo(c)) {
+            os_err("native: dos box: that set FAILED (%d): head 1 off instead", r);
+        }
+    }
+    /* dark, or the fold refused before it pushed: head 1 off (a set that
+     * timed out is not followed by another) */
+    if (n->head[1].on && r != NV50_ERR_TIMEOUT && !vbios_took_evo(c)) {
+        head1_park(c, n);
+        r = NV50_OK;
+    }
+    if (own) nv50_disp_attempt_end(c);
+    return r;
+}
+
 /* ---------------------------------------------------------------- mode set */
 
 static void log_release_state(struct nv50_core *c, const char *when)
@@ -1437,6 +1514,13 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
         if (n && n->state == NV50_DISPS_UP) n->state = NV50_DISPS_RELEASED;
         return NV50_OK;
     }
+    /* released already (the mini-VDD's PRE_HIRES_TO_VGA came before
+     * nv50.drv's SwitchToBgnd; a second Disable): nothing more to quiet */
+    if (c->disp->released && n && n->state == NV50_DISPS_RELEASED) {
+        os_info("native: release: released already (0x6194e8 %08x, 0x610200 %08x)", nv_rd32(c, NV50_DISP_VBIOS_HANDOVER),
+                nv_rd32(c, 0x610200));
+        return NV50_OK;
+    }
     own = nv50_disp_attempt_begin(c, NV_FALSE, "release");     /* G3: the parks, the drain and a fini within one budget */
     log_release_state(c, "before the release");
     handover = c->disp->vbios_handover;
@@ -1460,7 +1544,10 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
         if (!c->disp->released && c->disp->init_done) nv50_curs_chan_fini(c);
         if (n) n->head[1].on = NV_FALSE;
     } else {
-        if (n) head1_park(c, n);        /* the second screen off: the VBIOS knows one head */
+        /* a second screen: for a DOS box as nv50_core.dos_second says (its
+         * outputs onto head 0, or off); else off: the VBIOS knows one head */
+        if (n && reason == NV50_RELEASE_SWITCH) nv50_native_dos_prepare(c, c->dos_second);
+        if (n) head1_park(c, n);
         if (n) curs_park(c, n);         /* M8: the cursor off, its channel down (the shape stays for the re-take) */
     }
     /* every policy: interrupts off, nothing pending, the engine marked

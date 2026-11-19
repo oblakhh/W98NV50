@@ -290,6 +290,9 @@ struct nv50_core {
     /* screen.c: the desktop as nv50.drv reports it (api.h SCREEN_SET) and
      * the generation SCREEN_GET answers; fb_gpu is filled at the GET */
     struct nv50_screen screen;
+    /* disp/native.c: what a release for a full-screen DOS box does with a
+     * second screen (NV50_DOS2ND_*; 0, dark, unless the OS layer sets it) */
+    u32 dos_second;
 
     /* disp/disp.c: the native display engine, NULL until nv50_disp_init
      * and again after nv50_disp_fini; while up it points at disp_mem */
@@ -514,6 +517,14 @@ u32  nv50_native_curs_lin(const struct nv50_core *c);     /* GET_INFO curs_lin (
 int  nv50_mode_list(struct nv50_core *c, const struct nv50_mode_list_in *in, struct nv50_mode_list_out *out);
 int  nv50_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct nv50_mode_set_out *out);
 int  nv50_mode_release(struct nv50_core *c, u32 reason, u32 policy);
+/* disp/native.c: a second screen when the display is released for a
+ * full-screen DOS box (MODE_RELEASE with NV50_RELEASE_SWITCH while the
+ * engine is still ours: the mini-VDD's PRE_HIRES_TO_VGA, or nv50.drv's
+ * SwitchToBgnd when it comes first): nv50_core.dos_second. The release
+ * calls nv50_native_dos_prepare itself. Not an api.h request. */
+#define NV50_DOS2ND_DARK    0u      /* head 1 off: the second screen without a signal */
+#define NV50_DOS2ND_SAME    1u      /* its outputs onto head 0: both screens show the DOS program */
+int  nv50_native_dos_prepare(struct nv50_core *c, u32 second);
 int  nv50_disp_ports(struct nv50_core *c, struct nv50_disp_ports_out *out);     /* API 9: DISP_PORTS */
 int  nv50_disp_identify(struct nv50_core *c, u32 on);                           /* API 9: DISP_IDENTIFY */
 int  nv50_disp_rescan(struct nv50_core *c, struct nv50_disp_rescan_out *out);   /* API 9: DISP_RESCAN */
