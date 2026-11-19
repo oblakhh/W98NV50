@@ -139,7 +139,7 @@ void g3d_init(struct pb *p, const struct g3d_bufs *b)
     m1(p, NV50_3D_STENCIL_ENABLE, 0);
     m1(p, NV50_3D_STENCIL_TWO_SIDE_ENABLE, 0);
     m1(p, NV50_3D_ALPHA_TEST_ENABLE, 0);
-    m1(p, NV50_3D_ISA_FLAGS, NV50_3D_ISA_FLAGS_MUL_ZERO_WINS);   /* backend README section 2 */
+    m1(p, NV50_3D_ISA_FLAGS, NV50_3D_ISA_FLAGS_MUL_ZERO_WINS);   /* shader/backend/nv50/design.md section 2 */
 
     /* positions in window pixels: the blitter's way (srf.c:1424-1429) */
     m1(p, NV50_3D_VIEWPORT_TRANSFORM_EN, 0);

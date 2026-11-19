@@ -3,7 +3,7 @@
  * lower.c - vec4 IR -> scalar LIR.
  *
  * Every IR instruction becomes scalar operations per written component,
- * with the semantics of shader/ir/README.md made explicit:
+ * with the semantics of shader/ir/design.md made explicit:
  *
  *   - swizzles are resolved at the source (one scalar value per position);
  *   - source abs / neg use the hardware modifiers where the instruction has
@@ -13,14 +13,14 @@
  *   - result shift is a mul by 2^shift, sat the hardware saturate of add /
  *     mad (folded into the producing add / mad, else an add.sat of -0.0),
  *     the ps 1.x range clamp a max + min pair;
- *   - macro ops are expanded exactly as README section 6 defines them.
+ *   - macro ops are expanded exactly as ir/design.md section 6 defines them.
  *
  * Virtual registers are single-assignment except for register blocks
  * (texture operands/results, FP result registers), which opt.c and ra.c
  * treat as units. Inputs, constants and immediates are loaded at their
  * first use; the program is straight-line, so the first use dominates
  * every later one. (Control flow will need these loads in the entry block
- * or per-block memoisation; see README.md.)
+ * or per-block memoisation; see design.md section 7.)
  */
 #include "backend/nv50/nv50.h"
 #include "backend/nv50/isa.h"
@@ -279,8 +279,8 @@ static s32 fetch_comp(struct lw *w, const struct ir_src *s, u32 comp)
         if (s->index < 0 || (u32)s->index >= w->m->ntemp) { fail(w, SH_ERR_IR, "temp index"); return 0; }
         v = w->temp[s->index * 4 + (s32)comp];
         if (v < 0) {
-            /* README section 7: sm1 temps are written before they are read;
-             * other front ends get zero-initialised temps */
+            /* ir/design.md section 7: sm1 temps are written before they are
+             * read; other front ends get zero-initialised temps */
             v = immbits(w, 0);
             w->temp[s->index * 4 + (s32)comp] = v;
         }
@@ -319,7 +319,7 @@ static s32 fetch_comp(struct lw *w, const struct ir_src *s, u32 comp)
 }
 
 /* source s of the current instruction at swizzle position pos, with the
- * README section 4 evaluation order: swizzle, abs, mod, neg */
+ * ir/design.md section 4 evaluation order: swizzle, abs, mod, neg */
 static struct val src(struct lw *w, const struct ir_inst *in, u32 s, u32 pos)
 {
     const struct ir_src *o = &in->src[s];
@@ -355,7 +355,7 @@ static int used_after(const struct lw *w, u32 from, s32 v)
     return 0;
 }
 
-/* apply shift / sat / range to a result (README section 5) */
+/* apply shift / sat / range to a result (ir/design.md section 5) */
 static s32 finish(struct lw *w, const struct ir_dst *d, s32 r)
 {
     u32 k;
@@ -367,8 +367,8 @@ static s32 finish(struct lw *w, const struct ir_dst *d, s32 r)
     }
     if (d->sat) {
         /* Saturate on add / mad only: PTX defines .sat as "NaN results are
-         * flushed to +0.0f" (README section 5 wants NaN -> 0), while g80.c
-         * says "cvt.sat to f32 doesn't convert NaNs to 0". A value that
+         * flushed to +0.0f" (ir/design.md section 5 wants NaN -> 0), while
+         * g80.c says "cvt.sat to f32 doesn't convert NaNs to 0". A value that
          * cannot take the flag is saturated by add.sat x + (-0.0), which is
          * x exactly. */
         s32 di = w->L->vregs[r].defi;
@@ -430,7 +430,7 @@ static s32 comp_op(struct lw *w, const struct ir_inst *in, u32 c)
     case IR_OP_SLT:
     case IR_OP_SGE:
         /* set gives 0xffffffff / 0; and with the bits of 1.0f gives 1.0 / 0.0.
-         * Ordered conditions: false for NaN (README section 9). */
+         * Ordered conditions: false for NaN (ir/design.md section 9). */
         t = set(w, in->op == IR_OP_SLT ? NV50_CC_L : NV50_CC_GE, a, src(w, in, 1, c));
         return op2(w, LOP_AND, V(t), V(one_bits(w)));
     case IR_OP_FRC:
@@ -466,7 +466,7 @@ static s32 comp_op(struct lw *w, const struct ir_inst *in, u32 c)
 }
 
 /* ((x0*y0 + x1*y1) + x2*y2) [+ x3*y3]: products rounded before the add, as
- * README section 6 and the interpreter (mad is not fused) */
+ * ir/design.md section 6 and the interpreter (mad is not fused) */
 static s32 dot(struct lw *w, const struct ir_inst *in, u32 s0, u32 s1, u32 n)
 {
     u32 k;
@@ -596,7 +596,7 @@ static void lower_tex(struct lw *w, const struct ir_inst *in)
     if (in->sampler >= 16) { fail(w, SH_ERR_IR, "sampler index"); return; }
     n = (target == IR_TEX_CUBE || target == IR_TEX_3D) ? 3 : 2;
     for (k = 0; k < n; k++) co[k] = (target == IR_TEX_1D && k == 1) ? imm(w, 0.0f) : src(w, in, 0, k);
-    /* 1D = 2D at v = 0 (README section 6) */
+    /* 1D = 2D at v = 0 (ir/design.md section 6) */
     if (in->op == IR_OP_TEX && (in->flags & IR_INSTF_TEX_PROJ)) {
         s32 q = op1(w, LOP_RCP, src(w, in, 0, 3));
         for (k = 0; k < n; k++) {

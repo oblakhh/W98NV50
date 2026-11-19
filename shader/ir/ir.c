@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* ir.c - IR module construction, op table and analysis helpers (see README.md). */
+/* ir.c - IR module construction, op table and analysis helpers (see design.md). */
 #include "ir/ir.h"
 #include <stdlib.h>
 #include <string.h>

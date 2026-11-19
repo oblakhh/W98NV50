@@ -88,9 +88,9 @@ static void check_fp(u32 which)
     CHECK(sh_compile_internal(SH_INT_POS_VP, &vp, &d) == SH_OK, "vp: %s", d.msg);
     CHECK(sh_nv50_link(&vp, &fp, &lk, &d) == SH_OK, "link %u: %s", which, d.msg);
     CHECK(sh_build_internal(which, &m, &d) == SH_OK, "build %u: %s", which, d.msg);
-    /* long-form float ops (backend README section 3): op in word 0 bits 28-31,
-     * word 1 bits 29-31; mul = 0xc / 0, mad = 0xe; add = 0xb. A mad in the
-     * conversion would truncate z * 65535. */
+    /* long-form float ops (backend/nv50/design.md section 3): op in word 0
+     * bits 28-31, word 1 bits 29-31; mul = 0xc / 0, mad = 0xe; add = 0xb. A
+     * mad in the conversion would truncate z * 65535. */
     for (k = 0; k + 1 < fp.code_words; k += 2) {
         u32 op = fp.code[k] >> 28;
         if (op == 0xe) mads++;

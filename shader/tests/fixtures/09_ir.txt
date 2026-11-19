@@ -1,7 +1,7 @@
 # Golden printed IR for representative shaders: the exact output of the
 # front end (lowering, temp numbering, I/O slots) is frozen here so that
 # changes are deliberate. Review a diff here like a code change: it is the
-# contract the backend sees. Format of the printed form: shader/ir/README.md.
+# contract the backend sees. Format of the printed form: shader/ir/design.md.
 
 === ir: ps_1_1 modifiers, coissue, output
 # def values are clamped to [-1,1]; t0 lives in r8; every ps1 write carries _clamp1; r0 -> out0 at the end.

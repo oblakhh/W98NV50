@@ -289,8 +289,8 @@ static int clone_hw_range(const struct sh_ir_module *m, struct sh_ir_module *o);
 
 /* 0: matches in the HAL configuration. > 0: matches only with the
  * smallest set of MODE_* flags within allowed, i.e. the mismatch is that
- * documented hardware difference (README section 5). -1: unexplained
- * (printed). */
+ * documented hardware difference (backend/nv50/design.md section 5). -1:
+ * unexplained (printed). */
 struct classify_ctx {
     const char *what;
     const struct sh_ir_module *m, *hw;
@@ -540,7 +540,7 @@ static void build_random(struct sh_ir_module *m, u32 stage, u32 seed)
             in->tex_target = m->sampler_target[smp];
             if (smp == 1) {
                 /* a zero or infinite cube direction (possible in a temp) is
-                 * undefined; README.md "Precision" */
+                 * undefined; backend/nv50/design.md "Precision" */
                 in->src[0] = SW(S(IR_FILE_INPUT, (s32)(lcg(&sd) % 4)), lcg(&sd) & 3, lcg(&sd) & 3, lcg(&sd) & 3, lcg(&sd) & 3);
                 if (lcg(&sd) & 1) in->src[0].neg = 1;
             }
@@ -598,10 +598,10 @@ static void build_random(struct sh_ir_module *m, u32 stage, u32 seed)
 }
 
 /* The ps 1.x range clamp is a max + min pair in the backend: NaN becomes
- * -range there, 0 in the interpreter (README.md, documented difference).
- * This rewrites every range-clamped result as  op -> t; max t, -R; min d, R
- * so that the interpreter's NaN-avoiding min/max (the hardware's
- * semantics) decide; used only to classify a mismatch. */
+ * -range there, 0 in the interpreter (backend/nv50/design.md section 5,
+ * documented difference). This rewrites every range-clamped result as  op ->
+ * t; max t, -R; min d, R so that the interpreter's NaN-avoiding min/max (the
+ * hardware's semantics) decide; used only to classify a mismatch. */
 static int clone_hw_range(const struct sh_ir_module *m, struct sh_ir_module *o)
 {
     u32 i;

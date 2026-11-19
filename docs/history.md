@@ -222,7 +222,7 @@ of 2026-11, `roadmap-2026-11.md`; the executed plans, `plans/`).
     (`docs/ddi/questions-settled.md` 2, 3 (DX9 part), 8, 9 (DX9 part),
     10, 11, 12 (DX7-level part), 14 (169, 196, 197), 17 (DX9 part));
   - the NV50 backend's sm2/sm3 notes (the former
-    `shader/backend/nv50/README.md` section 7): control flow as LIR basic
+    `shader/backend/nv50/design.md` section 7): control flow as LIR basic
     blocks with NV50 `bra`, `joinat`/`join`, `prebrk`/`brk`, `call`/`ret`
     (envytools g80.c `tabc`), liveness across blocks in `ra.c`, the
     first-use loads moved to the entry block; predication through `$c`

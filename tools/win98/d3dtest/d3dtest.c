@@ -4489,7 +4489,7 @@ static void dither_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
           "x + %lu, y + %lu%s)", best, DI_W * DI_H, best_dx, best_dy, best_flip ? ", rows flipped" : "");
     if (best_dx || best_dy || best_flip)
         say("NOTE dither: the pattern is D3D's window pixel shifted or flipped (the fragment position's x, y; "
-            "shader/backend/nv50/README.md: unverified on the card until now)");
+            "shader/backend/nv50/design.md section 2: unverified on the card until now)");
     /* every 4x4 block averages to the band's exact value */
     for (y = 0; y + 4 <= DI_H; y += 4)
         for (x = 0; x + 4 <= DI_W; x += 4)

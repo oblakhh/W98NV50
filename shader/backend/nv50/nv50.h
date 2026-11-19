@@ -15,8 +15,8 @@
  *
  * The LIR is straight-line. Control flow (sm2/sm3) will add basic blocks
  * and liveness across them; the passes are written per instruction list
- * so that extension stays local (see README.md "Extending to sm2/sm3").
- * Portable C subset (CLAUDE.md rule 2).
+ * so that extension stays local (see design.md "7. What the backend does not
+ * translate"). Portable C subset (CLAUDE.md rule 2).
  */
 #ifndef NV50_SH_BACKEND_NV50_H
 #define NV50_SH_BACKEND_NV50_H

@@ -10,7 +10,7 @@
  *
  * Method sequences follow Mesa's nv50 driver (cited in gpu3d.c); what
  * Mesa does not show directly is marked INFERRED there and is what the
- * S0 check (README.md) has to confirm on the card.
+ * smoke test (README.md `smoke`) confirms on the card.
  */
 #ifndef NV50_GPU3D_H
 #define NV50_GPU3D_H

@@ -179,7 +179,7 @@ int sh_parse_tokens(const u32 *tokens, u32 count, const struct sh_parse_opts *op
  * compiled program (modelled on Mesa nv50_program.c / nv50_shader_state.c;
  * method names are those of rnndb's nv50_3d.xml). The constant-buffer
  * layout contract, the I/O conventions and the linkage rules are in
- * shader/backend/nv50/README.md.
+ * shader/backend/nv50/design.md.
  */
 #define SH_NV50_INFO_VERSION   3       /* 2: vp_clip_*; 3: aux_count, fragment position input */
 #define SH_NV50_MAX_IO         32
@@ -308,7 +308,8 @@ int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
                  struct sh_nv50_linkage *out, struct sh_diag *diag);
 
 /*
- * Reference implementation of the constant upload contract (README.md):
+ * Reference implementation of the constant upload contract
+ * (shader/backend/nv50/design.md section 1):
  * builds the user c-space image for program p from the application's
  * float constants (app[0..napp), missing entries read 0): defs replace
  * application values, then const_clamp applies. cb has room for ncb vec4.

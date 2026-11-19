@@ -9,7 +9,7 @@
  *      or a precise error. sm2/sm3 stop after this step (UNSUPPORTED).
  *   2. translate(): vs_1_0/1_1 and ps_1_0..1_4 to IR. Every D3D modifier,
  *      the ps1 range clamp, co-issue, the ps1 texture-addressing ops and
- *      the matrix macros are made explicit here (see shader/ir/README.md,
+ *      the matrix macros are made explicit here (see shader/ir/design.md,
  *      "What the D3D front end lowers").
  *
  * Token encodings: frontend/d3dtok.h (mirrored from MinGW d3d9types.h and

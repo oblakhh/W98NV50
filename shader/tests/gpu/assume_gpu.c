@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * assume_gpu.c - one card micro-test per model ASSUMPTION of the ISA
- * simulator (sim.c marks them; README.md S4):
+ * simulator (sim.c marks them; README.md, command `assume`):
  *
  *   exit      an exit flag on an instruction whose predicate is false
  *   cbound    ld c[] at and beyond the bound size of the constant buffer

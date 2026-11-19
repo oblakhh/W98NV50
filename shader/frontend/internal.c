@@ -18,7 +18,7 @@
  *
  * The multiply and the add are separate IR instructions (the backend
  * emits mul and add, each rounded to nearest; the G92's mad would
- * truncate the product, backend README section 5); max and min return
+ * truncate the product, backend/nv50/design.md section 5); max and min return
  * the non-NaN operand, so a NaN gives 0 as maxps does in zconv.h; floor
  * equals zconv.h's truncation for f >= 0; denormal depths are flushed to
  * 0 by the G92 and give 0 on the CPU too (z * 65535 + 0.5 rounds to 0.5).

@@ -46,7 +46,7 @@
  * Advanced Pixel Shader water multiplied by another draw's c0 in warp-sized
  * blocks (docs/hw/STATUS.md 2026-11-08). The sizes are the bound sizes
  * the programs see (reads beyond them return 0, `assume cbound`): the
- * backend's constant contract (backend/nv50/README.md section 1). */
+ * backend's constant contract (shader/backend/nv50/design.md section 1). */
 #define G3D_CB_VS_USER       0u                            /* vertex c-space 0: c0..c255 */
 #define G3D_CB_FS_USER       1u                            /* fragment c-space 0: c0..c7, FF c0..c15 */
 #define G3D_CB_FS_AUX        2u                            /* fragment c-space 1 (SH_NV50_CB_AUX) */

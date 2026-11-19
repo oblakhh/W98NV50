@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * nv50_gpu.c - test_nv50's programs on the card (README.md S4): the
+ * nv50_gpu.c - test_nv50's programs on the card (README.md `nv50`): the
  * operations the sm1 front end never produces (pow, nrm, sincos, crs, ...,
  * cube / 3D / 1D / bias / txl fetches, flat inputs) and the random IR
  * differential. test_nv50.c runs each through the interpreter and the

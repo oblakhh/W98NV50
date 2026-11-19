@@ -15,8 +15,9 @@
  *   [mesa] ref/mesa/src/gallium/drivers/nouveau/codegen/nv50_ir_emit_nv50.cpp
  *          - Mesa's working emitter; function names are cited.
  *
- * All of this is "from source, unverified on hardware" (no GTS 250 has run
- * these programs yet). Every program the tests emit is disassembled with
+ * The encodings come from these sources and run on the GTS 250 (make
+ * hw-test, shader/tests/gpu, since 2026-11-03; design.md section 4 has the
+ * evidence). Every program the tests emit is disassembled with
  * envydis (make shader-hw-check) and executed by a simulator that decodes
  * with g80.c's field definitions independently of this file
  * (shader/backend/nv50/sim/).

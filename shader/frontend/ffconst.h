@@ -6,7 +6,7 @@
  * constant registers c[] (IR_FILE_CONST) at the indices below; the HAL
  * fills them from its D3D state shadow. Vertex and pixel programs have
  * separate constant files (the backend binds them as separate constant
- * buffers; see shader/backend/nv50/README.md for the GPU-side buffer
+ * buffers; see shader/backend/nv50/design.md for the GPU-side buffer
  * contract). Everything that is a constant here never enters a key.
  *
  * Conventions
@@ -186,7 +186,7 @@
  * Bump mapping does not use c[]: the pixel program reads IR_FILE_BUMPENV
  * (be[2s] = BUMPENVMAT00, 01, 10, 11 and be[2s+1] = (LSCALE, LOFFSET))
  * of the stage s whose COLOROP is BUMPENVMAP(LUMINANCE), as the ps 1.x
- * texbem path does (ir/README.md section 3).
+ * texbem path does (ir/design.md section 3).
  */
 
 #endif /* NV50_SH_FFCONST_H */

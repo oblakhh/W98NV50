@@ -6,8 +6,8 @@
  *
  * The full contract - register files, evaluation order of modifiers, the
  * exact semantics of every opcode, and what the front end has already
- * lowered - is in shader/ir/README.md. This header is the reference for
- * the layout; README.md is the reference for the meaning. The CPU
+ * lowered - is in shader/ir/design.md. This header is the reference for
+ * the layout; design.md is the reference for the meaning. The CPU
  * interpreter (shader/interp/) is the executable definition: if the
  * README and the interpreter disagree, that is a bug in one of them.
  *
@@ -151,7 +151,7 @@ struct ir_pred {
 /* ---------------------------------------------------------------- opcodes */
 
 /*
- * One line each; README.md has the full semantics table, which component
+ * One line each; design.md has the full semantics table, which component
  * of which source is read, and what is replicated.
  * s0..s2 are the evaluated sources; ".x" means position 0 after swizzle.
  */

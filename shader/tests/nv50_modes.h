@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * nv50_modes.h - the documented hardware behaviours of the NV50 simulator
- * (shader/backend/nv50/README.md section 5) as test modes, and the search
+ * (shader/backend/nv50/design.md section 5) as test modes, and the search
  * that explains a simulator/interpreter mismatch by the smallest set of
  * them. Shared by test_nv50.c and test_ff_nv50.c (Linux test code only).
  *

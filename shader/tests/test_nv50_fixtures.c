@@ -13,17 +13,17 @@
  * uses (ISA_FLAGS.MUL_ZERO_WINS set, G92 saturate). A mismatch that the
  * IEEE multiply or a NaN-flushing saturate (the interpreter's semantics)
  * explains is reported as HWDIFF, a documented hardware difference
- * (backend README section 5), not as a failure.
+ * (backend/nv50/design.md section 5), not as a failure.
  *
  *   build/shader/tests/test_nv50_fixtures [name-substring]
  *   NV50_DUMP_DIR=dir ...   also writes every program for make shader-hw-check
  *   SHADER_TEST_VERBOSE=1   prints LIR-level failures in detail
  *
- * Tolerance (README.md section 5): |sim - interp| <= tol or <= tol * |x|
- * with tol = max(fixture tol, 2^-14). It covers the difference between the
- * hardware's SFU approximations (measured on the nvhw model: rcp 2^-23.28
- * relative, rsqrt 2^-22.94, ex2 2^-22.71, sin/cos 2^-21.49 absolute, lg2
- * about 2^-22 absolute) and the interpreter's libm, amplified by the
+ * Tolerance (backend/nv50/design.md section 5): |sim - interp| <= tol or <=
+ * tol * |x| with tol = max(fixture tol, 2^-14). It covers the difference
+ * between the hardware's SFU approximations (measured on the nvhw model: rcp
+ * 2^-23.28 relative, rsqrt 2^-22.94, ex2 2^-22.71, sin/cos 2^-21.49 absolute,
+ * lg2 about 2^-22 absolute) and the interpreter's libm, amplified by the
  * longest chains in the fixtures: lit's pow (w * lg2(y), |w| <= 128, up to
  * 2^7 * 2^-22 * ln 2 = 2^-15.5 relative) and projections through rcp.
  */
@@ -132,9 +132,10 @@ static void nv50_fixture_check(struct tcase *t, const struct sh_ir_module *m, co
     /* the HAL's configuration: MUL_ZERO_WINS set, G92 saturate */
     r = run_mode(t, m, iio, &p, 0, 0, tol, &sio, why, sizeof why);
     if (r > 0) {
-        /* explained by a documented hardware difference (README section 5)?
-         * IEEE multiplication (0 * inf = NaN, as the interpreter), or a
-         * NaN-flushing saturate (the interpreter's sat; G92 keeps NaN) */
+        /* explained by a documented hardware difference
+         * (backend/nv50/design.md section 5)? IEEE multiplication (0 * inf =
+         * NaN, as the interpreter), or a NaN-flushing saturate (the
+         * interpreter's sat; G92 keeps NaN) */
         static const int modes[3][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 } };
         static const char *const names[3] = { "zero-wins multiply", "G92 saturate keeps NaN",
                                               "zero-wins multiply and G92 saturate" };

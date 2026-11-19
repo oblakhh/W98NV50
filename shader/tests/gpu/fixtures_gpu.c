@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * fixtures_gpu.c - every shader fixture on the card (README.md S1..S3):
+ * fixtures_gpu.c - every shader fixture on the card (README.md `fixtures`):
  * the fixture harness (test_fixtures.c, which also runs the interpreter)
  * with a hook that runs the compiled program on the 3D engine
  * (gpu_stage.c) and compares it with the interpreter (same tolerance as

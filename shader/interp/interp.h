@@ -3,8 +3,8 @@
  * interp.h - CPU interpreter for the vec4 IR: the test oracle (docs/design.md
  * "Testing hook", implementation direction 14). Linux harness only; uses
  * libm. The semantics it implements are the IR contract in
- * shader/ir/README.md; where D3D leaves float behaviour implementation
- * defined (rcp(0), log(0), NaN, frc rounding, ...) README.md says what
+ * shader/ir/design.md; where D3D leaves float behaviour implementation
+ * defined (rcp(0), log(0), NaN, frc rounding, ...) design.md says what
  * this interpreter does.
  */
 #ifndef NV50_SH_INTERP_H

@@ -12,7 +12,7 @@
  * states - with two hooks:
  *
  *   - every vertex and pixel program run is repeated on the simulator
- *     (sh_nv50_compile, constants uploaded per backend/nv50/README.md
+ *     (sh_nv50_compile, constants uploaded per backend/nv50/design.md
  *     section 1 through nv50_sim_run_program / sh_nv50_build_user_cb and
  *     _aux_cb) in the HAL configuration (ISA_FLAGS.MUL_ZERO_WINS, README
  *     section 2) with the simulator's bit-exact envytools FP/SFU models;
@@ -24,12 +24,12 @@
  *     as value / w, as the hardware stores them), and the FP's colour must
  *     match the per-stage chain.
  *
- * Tolerance (backend README section 5): max(the test's tolerance, 2^-14).
- * A mismatch with the interpreter is accepted only if switching exactly
- * ONE documented hardware behaviour to the interpreter's (nv50_modes.h:
- * zero-wins multiply, G92 saturate keeping NaN, SFU approximation, mad
- * product truncation, min/max zero sign; the same search test_nv50.c
- * uses) makes the outputs match; the interpreter's outputs then go
+ * Tolerance (backend/nv50/design.md section 5): max(the test's tolerance,
+ * 2^-14). A mismatch with the interpreter is accepted only if switching
+ * exactly ONE documented hardware behaviour to the interpreter's
+ * (nv50_modes.h: zero-wins multiply, G92 saturate keeping NaN, SFU
+ * approximation, mad product truncation, min/max zero sign; the same search
+ * test_nv50.c uses) makes the outputs match; the interpreter's outputs then go
  * downstream (the difference is the documented one, not an FF error).
  * During the Windows-data cases no such difference is accepted: there it
  * would mean the HAL configuration changes a recorded Windows result.

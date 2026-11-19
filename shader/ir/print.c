@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* print.c - stable textual form of the IR (README.md "Printed form"). */
+/* print.c - stable textual form of the IR (design.md "Printed form"). */
 #include "shader.h"
 #include "ir/ir.h"
 #include <stdio.h>

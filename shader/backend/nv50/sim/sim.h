@@ -18,7 +18,8 @@
  * Where the references do not document the hardware's behaviour, the
  * model follows measurements on the GTS 250 (shader/tests/gpu, `assume`
  * and the probes; docs/hw/STATUS.md); a new unmeasured guess is marked
- * "ASSUMPTION" in sim.c and listed in shader/backend/nv50/README.md.
+ * "ASSUMPTION" in sim.c and listed in shader/backend/nv50/design.md
+ * section 6 (none is left).
  */
 #ifndef NV50_SH_SIM_H
 #define NV50_SH_SIM_H
@@ -36,8 +37,8 @@ enum nv50_sim_ptype { NV50_SIM_VP = 1, NV50_SIM_FP = 4 };   /* g80.c VP / FP */
  * is IEEE multiplication and the G92 saturate:
  *   zero_wins  ISA_FLAGS (3D method 0x1690) bit 16 MUL_ZERO_WINS: 0 * x = +0
  *              in mul and mad, also for x = NaN / inf (rnndb g80_3d.xml).
- *              The HAL sets it for D3D programs (backend README section
- *              2), so the backend tests run with zero_wins = 1.
+ *              The HAL sets it for D3D programs (backend/nv50/design.md
+ *              section 2), so the backend tests run with zero_wins = 1.
  *   sat_fnz    saturate flushes NaN to 0: true from GT200 on (g80_fp.cc
  *              "fnz"), false on G92. Only used to classify mismatches.
  *   sfu_libm   rcp / rsqrt / lg2 / ex2 / sin / cos return correctly rounded
@@ -90,10 +91,10 @@ void nv50_sim_init(struct nv50_sim *s, int ptype);
 int  nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords);
 
 /*
- * Harness: run a compiled program the way the HAL would set it up (README.md
- * contract): user c-space built with sh_nv50_build_user_cb from consts
- * (nconst entries), aux c-space from bumpenv, vertex attributes packed per
- * VP_ATTR_EN, interpolants laid out per FP_INTERPOLANT_CTRL and the input
+ * Harness: run a compiled program the way the HAL would set it up (design.md
+ * section 1 contract): user c-space built with sh_nv50_build_user_cb from
+ * consts (nconst entries), aux c-space from bumpenv, vertex attributes packed
+ * per VP_ATTR_EN, interpolants laid out per FP_INTERPOLANT_CTRL and the input
  * order, perspective inputs stored as value / W with position.w = 1 / W;
  * a program reading the position (IR_SEM_POSITION input) gets that slot's
  * inputs[] as window x y z and 1 / w, and W = 1 / its w.

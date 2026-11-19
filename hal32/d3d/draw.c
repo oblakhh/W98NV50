@@ -601,9 +601,9 @@ static void bind_streams(const PROG *vp, const FVFINFO *v, const DWORD *stride, 
  * multiplied by another draw's c0 in warp-sized blocks (STATUS.md).
  *
  * Reads beyond a program's own constants: the backend's contract says
- * they return 0 (README section 1: the bound size's padding is zeroed,
- * beyond the bound size the hardware returns 0). The vertex user buffer
- * is bound at its full 4 KB, so an upload zeroes what the previous
+ * they return 0 (shader/backend/nv50/design.md section 1: the bound size's
+ * padding is zeroed, beyond the bound size the hardware returns 0). The vertex
+ * user buffer is bound at its full 4 KB, so an upload zeroes what the previous
  * upload wrote past this program's constants (cb_words tracks it); the
  * other three are always written whole.
  *
@@ -1177,7 +1177,7 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
     if (stage) {
         /* ps 1.0-1.3 sample the texture bound to stage N: its type and
          * projection; 1.4 advertised, so every 1.x shader gets [-8, 8]
-         * (shader/ir/README.md section 10) */
+         * (shader/ir/design.md section 10) */
         for (i = 0; i < 8; i++) {
             DWORD t = d3dtex_target(c, i);
             k.o.ps1_tex_target[i] = (u8)(t ? t : IR_TEX_2D);  /* none samples like 2D: one program, not two */

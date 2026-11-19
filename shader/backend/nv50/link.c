@@ -11,8 +11,9 @@
  *     nv50_vec4_map, nv50_fp_linkage_validate
  *
  * Method and field names: nv50_3d.xml.h (rnndb) in the same Mesa tree.
- * Everything here is from source, unverified on hardware. README.md in
- * this directory states the resulting contract for the HAL.
+ * Verified on the GTS 250 by `make hw-test` (shader/tests/gpu, phase 4
+ * gate, 2026-11-03). design.md in this directory states the resulting
+ * contract for the HAL.
  */
 #include "backend/nv50/nv50.h"
 #include <stdlib.h>
