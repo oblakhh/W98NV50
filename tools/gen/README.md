@@ -1,0 +1,37 @@
+# tools/gen: generators and checks
+
+The host-side generators that produce committed files from committed
+inputs, and the checks that keep the Windows side honest without running
+Windows: the Open Watcom subset, the api.h layout, the PE and NE audits,
+the post-link fixes, the release version, and the cross-checks against
+the reference sources in `ref/`. Python scripts run with `python3 -I`.
+The targets that run them and what each proves are in
+[docs/build.md](../../docs/build.md); the toolchain facts they enforce in
+[docs/toolchain.md](../../docs/toolchain.md).
+
+| File | What | Run by | Needs |
+| --- | --- | --- | --- |
+| `fetch-refs.sh [--status\|--latest]` | the `ref/` clones at the pinned commits (docs/build.md "Reference sources and pins") | by hand | network |
+| `watcom_check.py` | `make watcom-check`, eight steps: the probes, the portable sources under wcc386 with warnings as errors, the core's imports, the 16-bit headers and drv16's DDI headers under wcc, the api.h layout, the NE fixup trap, the linked `nv50core.vxd`'s helper modules, `test_logring` built with wcc386 and run | `make test` | Open Watcom (SKIP without) |
+| `watcom_probes/` (27 files) | one Open Watcom fact each, with its `expect:` line; a Watcom update that changes a fact fails there (docs/toolchain.md "Open Watcom: the portable subset") | watcom-check step 1 | Open Watcom |
+| `abi_layout.py` | api.h's layout read out of the objects of four compilers; every u64 at a multiple of 8 (rule 3) | watcom-check step 5 | |
+| `check_portable.py` | the Watcom subset by regex, plus the core-only rules (no C library, no floating point); no Watcom needed | `make test` | |
+| `check_version.py` | the release version: `core/include/nv50core/version.h` against itself, the INF's `DriverVer` and `Provider`, the version resources' product names and the top of the four user documents (docs/build.md "The version") | `make test` | |
+| `check_imports.py` | PE import audit against the Win98 SE export lists (`tools/win98/exports/win98se/`); `exports` makes the lists | every MinGW binary's build, `make mingw-check` | |
+| `check_ne.py check\|dump` | NE audit: dangling segment fixups, module indexes, fixup chains, entry table, the expected Windows version | `nv50.drv`, the Win16 tools | |
+| `w9xfix.py vxd\|check-vxd\|expver\|shared\|check-shared` | post-link fixes that replace vmdisp9x's fixlink: LE objects executable with relocation base 0, the NE expected version, PE sections shared | the VxD, nv50.drv, the HAL | |
+| `check_headers.py` | `make gen-check`: seven checks of the generated register headers against Mesa's rnndb headers, nouveau constants, envytools' librnn and lookup | `make gen-check` | `ref/`, the envytools build |
+| `rnnwalk.c` | an independent oracle over envytools' librnn (full-set equality with the generated headers) | gen-check step 4 | the envytools build |
+| `extract-ctxprog.sh [--check\|--disasm]`, `ctxprog/` (`harness.c`, `shim/`, `nouveau/` verbatim with `SOURCE`) | the NV92 context program from nouveau's generator, run by a host harness with the GTS 250's parameters | `make gen-ctxprog`; `--check` in `make test` | envydis for `--disasm` |
+| `mmt2trace.py` | MMIO traces: convert nouveau's, normalise ours, compare, check, update, srccheck | `make test`, `make gen-traces` | `ref/linux` for srccheck |
+| `nvapeek2dump.py` | `nvapeek` output to `nv50tool dump`'s format | `tools/linux/nouveau-dump.sh` | |
+| `nvbios_fixture.py` | the VBIOS init-script listing as a test fixture: the committed listing of `test_bios`'s synthetic ROM (`core/tests/bios/synthetic-scripts.txt`), and at test time a card ROM's listing (none is committed) | `make gen-bios`, `test_bios` | `nvbios` |
+| `d3dasm.c`, `d3dasm.h` | a D3D shader assembler for tests (host) | the shader tests, `shader-gpu`, d3d8test's build-time shaders | |
+| `ddi_layout_check.sh [--layout-only]` | `make ddi-check`: `hal32/ddi` against the reference DDI headers; `--layout-only` compiles the layout checks alone | `make ddi-check`, `make test` | MinGW; `ref/` for the full check |
+| `drv16_layout_check.py` | `make drv16-check`: `drv16/ddi16` against vmdisp9x's DDK headers | `make drv16-check` | `ref/vmdisp9x`, Open Watcom |
+| `rs2c.py` | windows-rs bindings to a C header (Microsoft's own declarations as a reference) | `make ddi-check` | `ref/windows-rs` |
+| `gldispatch.py extract\|gen\|check-ref` | the OpenGL 1.1 entry table of the ICD: `extract` (gldrv.h to `gl/gen/gl11.in`), `gen` (`gl/gen/gl_entries.[ch]`: implemented, derived and stub entries, each leaving its number in `gl_entry_cur` for the log line of a GL error), `check-ref` (the input against Mesa's gldrv.h and ReactOS's glfuncs.h, `gl/glapi.h`'s enums against Mesa's GL/gl.h) | `make gen-gl`; `gen-stale` in `make test`; `check-ref` in `make gen-check` | `ref/` for `check-ref` |
+| `tests/test_gen_tools.py` | the checkers' self-tests | `make test` | |
+
+The register-header generator itself lives with its input in
+`core/hw/gen/` (`gen_regs.py`, `test_gen_regs.py`, the rnndb snapshot).

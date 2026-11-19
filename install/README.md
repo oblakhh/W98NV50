@@ -22,7 +22,7 @@ In the kit this file is `README.TXT`. The other text files:
 
 - Windows 98 SE, DirectX 9.0c recommended, a CPU with SSE2.
 - In the BIOS, the GTS 250 is the primary display (PEG first) and the
-  processor's own graphics is off. On the tested Gigabyte H55 board
+  processor's own graphics is off. On the tested board (a Gigabyte H55)
   HPET is enabled (`GUIDE.TXT` section 2 says what was seen without).
 - **Back up your Windows 98 disk** (an image of it). This is a beta.
 - A keyboard that works before Windows starts, for the F8 boot menu.
@@ -85,7 +85,7 @@ What this directory of the repository holds and how the kit is made.
   does not hold the files. The driver tab's registration comes from the
   INF; without it, `regedit /s nv50cpl.reg` (`tab32/`, next to the files
   in `out/`; `nv50cpl-remove.reg` undoes it; its `Class\Display\0002` is
-  the VM's key). The OpenGL driver's registration (the `OpenGLDrivers`
+  the reference VM's key). The OpenGL driver's registration (the `OpenGLDrivers`
   value) comes from the INF too; on a system installed before the INF
   had it, `regedit /s nv50gl.reg` (`gl32/`, in `out/`;
   `nv50gl-remove.reg` undoes it: OpenGL is the system's software
@@ -99,9 +99,9 @@ What this directory of the repository holds and how the kit is made.
 - `logcom1.reg` / `logauto.reg`: `LogTo` (api.h "log") 7, the whole log on
   COM1 as well, or 0, automatic.
 - `minivdd0.reg` / `minivdd1.reg` / `dosflip0.reg` / `dosretr0.reg`: the
-  mini-VDD's switches (docs/plans/minivdd-plan.md): `MiniVDD` 0 (nothing
-  registered with the VDD: full-screen DOS boxes as before 2026-11-19;
-  restart), the four switches deleted (the defaults; restart), `DosFlip`
+  mini-VDD's switches (docs/testing.md 2.3): `MiniVDD` 0 (nothing
+  registered with the VDD: full-screen DOS boxes as Windows handles them
+  without the driver's part; restart), the four switches deleted (the defaults; restart), `DosFlip`
   0 (a DOS program's display start left to the VBIOS's three writes),
   `DosRetrace` 0 (port 3DAh's retrace bit the card's own); the last two
   from the next mode set.
@@ -117,7 +117,7 @@ What this directory of the repository holds and how the kit is made.
 **Known issue: a failed display start leaves Windows on vga.drv.** When
 nv50.drv fails to start once, Windows switches the colour depth to 16
 colours, which the INF maps to vga.drv, and keeps that at every later
-start, even when the cause is gone (seen 2026-11-06, docs/hw/STATUS.md).
+start, even when the cause is gone (2026-11-06, docs/hw/history.md).
 Choosing High Color in Display Properties and restarting brings nv50.drv
 back (or `nv50mode.reg`). BAREMETAL.md section 8 has the steps.
 

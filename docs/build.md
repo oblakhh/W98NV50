@@ -1,25 +1,33 @@
 # Building nv50-legacy
 
+How to build the driver, its tools and its tests, and what each make
+target needs and produces. It is for anyone building from source on
+Linux; the evidence behind the Open Watcom and MinGW facts used here is
+in [toolchain.md](toolchain.md), the host and VM setup in
+[environment.md](environment.md), the test procedures in
+[testing.md](testing.md), the tools in [tools.md](tools.md).
+
+Contents: Requirements; The Linux side: `make`; The Windows 98 side:
+`make win98`; The version; `make deploy`; `make baremetal`; `make clean`;
+Generators and committed generated files; Cross-checks; Reference
+sources and pins; The portable C subset.
+
 The repository builds in two halves from one top-level `Makefile`:
 
-- **The Linux side** (`make`): the portable GPU core and the shader
-  compiler as host libraries, the bring-up tool `nv50tool`, the card-side
-  shader runner `shader-gpu` and every unit test. GCC only; nothing here
-  needs the card, Open Watcom, MinGW or `ref/`.
+- **The Linux side** (`make`): the portable GPU core, the shader
+  compiler and the OpenGL driver's portable part as host libraries, the
+  bring-up tool `nv50tool`, the card-side runners `shader-gpu` and
+  `gl-gpu` and every unit test. GCC only; nothing here needs the card,
+  Open Watcom, MinGW or `ref/`.
 - **The Windows 98 side** (`make win98`): `nv50core.vxd` and `nv50.drv`
-  with Open Watcom 2, `nv50hal.dll` and `nv50cpl.dll` with MinGW-w64
-  (i686), and the guest test programs, gathered into `install/out/`.
+  with Open Watcom 2, `nv50hal.dll`, `nv50cpl.dll` and `nv50gl.dll` with
+  MinGW-w64 (i686), and the guest test programs, gathered into
+  `install/out/`.
 
 The cross-checks against reference sources (`gen-check`,
 `shader-hw-check`, `ddi-check`, `drv16-check`) need the pinned clones in
 `ref/` and, for some, a build of envytools. A normal build never needs
 `ref/` (CLAUDE.md rule 4).
-
-The evidence behind the Open Watcom and MinGW facts used here (C subset,
-link recipes, NE and LE post-link fixes, import audit) is in
-[toolchain.md](toolchain.md); this file does not repeat it. The host and
-VM setup is in [environment.md](environment.md), the test procedures in
-[testing.md](testing.md), every tool and script in [tools.md](tools.md).
 
 ## Requirements
 
@@ -41,11 +49,11 @@ winpthreads, whose imports were never audited; switch with
 fails on any import Windows 98 SE lacks, which is how a changed default
 CRT (`ucrtbase`, `api-ms-win-crt-*`, `libwinpthread` imports) would show
 up; the remedy then is pinning the CRT in `tools/win98/Makefile`
-(toolchain.md open question 6).
+(toolchain.md "Settled questions" 6).
 
 ### Toolchain versions measured
 
-| Tool | Build container, Ubuntu 24.04 (2026-10-24) | Development host, Ubuntu 26.04.1 LTS (2026-11-01) |
+| Tool | Build container, Ubuntu 24.04 (2026-10-24) | The reference host, Ubuntu 26.04.1 LTS (2026-11-01) |
 | --- | --- | --- |
 | Open Watcom 2.0 beta | snapshot dated "Oct 24 2026" | snapshot dated "Oct 31 2026" |
 | MinGW-w64 GCC | 13.2.0 (`13-win32`) | 13.2.0 (`13-win32`), package `gcc-mingw-w64-i686-win32` 13.2.0-6ubuntu1+26.1, the only alternative installed |
@@ -54,13 +62,13 @@ up; the remedy then is pinning the CRT in `tools/win98/Makefile`
 | Host GCC | 13.2 | 15.2.0 |
 | envytools @ f102b82 | builds | builds unchanged (its CMake pins `-std=gnu11`) |
 
-On the development host the same results as in the container came out of
-`make test` (Watcom and MinGW checks included, no SKIP), `make gen-check`,
-`make shader-hw-check` (240 programs, 7181 instructions, 0 failures) and
-`make ddi-check` (3292 items, 3 without reference, 0 unexplained)
-(2026-11-01). Checked again 2026-11-13 on the host: GCC 15.2.0,
+Both give the same results in `make test` (Watcom and MinGW checks
+included, no SKIP), `make gen-check`, `make shader-hw-check` (240
+programs, 7181 instructions, 0 failures) and `make ddi-check` (3292
+items, 3 without reference, 0 unexplained) (2026-11-01; the reference
+host's versions checked again 2026-11-13: GCC 15.2.0,
 `i686-w64-mingw32-gcc` `13-win32`, Python 3.14.4, QEMU 10.2.1, kernel
-7.0.0-42-generic.
+7.0.0-42-generic).
 
 GCC 15 defaults to C23. The Makefile pins `-std=c99` and the context
 program harness `-std=gnu11`, so the project does not depend on the
@@ -79,10 +87,11 @@ configure it with `-DCMAKE_C_FLAGS=-std=gnu17`.
 | `build/libshader.a` | the shader compiler: IR, sm1 front end, NV50 back end, CPU interpreter | `shader/ir`, `shader/frontend`, `shader/backend/nv50`, `shader/interp` |
 | `build/libsimgpu.a` | simgpu, a software model of the G92 for hardware-free tests (`tools/simgpu/README.md`) | `tools/simgpu/*.c` |
 | `build/pushbuf/*.o` | pushbuffer writer and NV50 method helpers | `pushbuf/*.c` |
-| `build/libgl.a` | the OpenGL driver's portable part (docs/plans/opengl-plan.md 4.1; GCC here, MinGW in `nv50gl.dll` from G2, not Open Watcom) | `gl/*.c`, `gl/gen/gl_entries.c` (generated: `make gen-gl`) |
+| `build/libgl.a` | the OpenGL driver's portable part (`gl/design.md`; GCC here, MinGW in `nv50gl.dll`, not Open Watcom) | `gl/*.c`, `gl/gen/gl_entries.c` (generated: `make gen-gl`) |
 | `build/nv50tool` | the Linux bring-up and card-test tool over VFIO (testing.md) | `tools/linux/*.c` + core + shader + pushbuf |
-| `build/shader-gpu` | the shader tests on the card (phase 4 and later card checks), run only by `make hw-test` | `shader/tests/gpu/*.c`, `tools/linux/bringup.c`, `tools/gen/d3dasm.c`, the NV50 ISA simulator, `-lm` |
-| `build/gl-gpu` | gl/ and its scenes on the card (phase 8 G1), run only by `make hw-test` | `tools/linux/gl-gpu/*.c`, `gl/tests/scenes.c`, `tools/linux/bringup.c`, libgl, core, shader, pushbuf |
+| `build/shader-gpu` | the shader tests on the card, run by `make hw-test` | `shader/tests/gpu/*.c`, `tools/linux/bringup.c`, `tools/gen/d3dasm.c`, the NV50 ISA simulator, `-lm` |
+| `build/gl-gpu` | gl/ and its scenes on the card, run by `make hw-test` | `tools/linux/gl-gpu/*.c`, `gl/tests/scenes.c`, `tools/linux/bringup.c`, libgl, core, shader, pushbuf |
+| `build/gl-ref` | the same scenes on the host's Mesa, run by `make gl-ref-check` (testing.md 2.7) | `tools/linux/gl-ref/*.c`, `gl/tests/scenes.c`, `core/msaa.c`; libEGL opened at run time |
 | `build/core/tests/test_*` | core unit tests: the MMIO-function core over the fake OS layer `core/tests/fake_os.c` | `core/tests/test_*.c` |
 | `build/core/tests/sim/test_sim_*` | integration tests: the core over simgpu, running `nv50tool`'s bring-up and stress code | `core/tests/sim/*.c`, `tools/linux/bringup.c`, `stress.c` |
 | `build/shader/tests/test_*` | compiler tests, linked with the test assembler `tools/gen/d3dasm.c` and the ISA simulator | `shader/tests/test_*.c` |
@@ -130,11 +139,10 @@ so header changes rebuild what uses them. Python scripts always run with
 | `gl32/` | `build/win98/gl32/nv50gl.dll` (the OpenGL ICD) with `nv50gl.map` | MinGW with the HAL's compiler flags (`-march=pentium4 -msse2 -mfpmath=sse`), `gl32/*.c`, `gl/*.c`, `gl/gen/*.c`, `hal32/crt.c`, `pushbuf/`, the shader compiler; `-shared -nostartfiles -nodefaultlibs -static-libgcc`, entry `_DllMain@12`, image base `0x6A000000`, an ordinary DLL (relocations kept, nothing shared); `libk32ord.a` from `hal32/k32ord.def` | `check_imports.py check` against the export lists |
 | `tools/win98/` | `build/win98/<tool>/<tool>.exe` | MinGW for the 32-bit tools (CRT-free, own entry points), Open Watcom `wcl` for the Win16 ones | `check_imports.py` per 32-bit binary, `check_ne.py` per Win16 one |
 
-`tools/win98`'s `all` builds nvinfo, dispprobe, ddtest, d3dtest,
-d3d8test, gammatest, gdibench, iniset, nvset, nvlog,
-xmmtest and inputtest (the remote-control agent nvagent and its input
-VxD nvinput.vxd are in their own repository since 2026-11-18: tools.md
-"Remote control"). Built only on request:
+`tools/win98`'s `all` builds the guest programs of
+`tools/win98/README.md` (the remote-control agent nvagent and its input
+VxD nvinput.vxd are in their own repository: tools.md "Remote
+control"). Built only on request:
 `hellodll` (the toolchain probe `make mingw-check` builds), `hello-test`
 (the loader and the three probe DLL variants) and `vbetest`
 (`make -C tools/win98 <name>`). `d3d8test`'s shader tokens are assembled
@@ -160,12 +168,12 @@ build compiles `dbgprint.c` with `-DDBGPRINT`, the log path nv50.drv uses
 `LogTo` says; environment.md "Logs"). `make win98 DEBUG=0` leaves it out.
 
 **Rebuilds after an ABI change.** The HAL and every guest tool depend on
-`core/include/nv50core/*.h`, so a change of `api.h` rebuilds them. Both
-dependencies were missing once: a stale `ddtest` whose SCANOUT_STATUS the
-VxD refused (2026-11-02), and an API 5 `nv50hal.dll` that failed every
-HAL device in the VM (2026-11-08). A component that talks to the VxD and
-is not rebuilt with a new `NV50CORE_API_VERSION` fails its `GET_INFO`
-check (rule 3).
+`core/include/nv50core/*.h` in their makefiles, so a change of `api.h`
+rebuilds them. Without that dependency a stale binary is the result: a
+`ddtest` whose SCANOUT_STATUS the VxD refused (2026-11-02), an API 5
+`nv50hal.dll` that failed every HAL device in the VM (2026-11-08). A
+component that talks to the VxD and is not rebuilt with a new
+`NV50CORE_API_VERSION` fails its `GET_INFO` check (rule 3).
 
 **What `package.sh` gathers** into `install/out/` (gitignored, recreated
 on every run):
@@ -206,7 +214,7 @@ Derived from it at build time:
 | Where | What shows it |
 | --- | --- |
 | `nv50core.vxd` | its first log line (`nv50core.vxd 0.9.0: static, api ...`) and the DDB's device version (major, minor; `vxd/vxd.h`) |
-| `nv50.drv` | its version resource (`drv16/version.h`, `res/display.rcv`; FILEVERSION 0.9.0.0, was 4.0.2.0) and `DriverInit`'s first log line |
+| `nv50.drv` | its version resource (`drv16/version.h`, `res/display.rcv`; FILEVERSION 0.9.0.0) and `DriverInit`'s first log line |
 | `nv50hal.dll`, `nv50gl.dll`, `nv50cpl.dll` | a version resource each (`hal32/version.rc`, included by `hal32/nv50hal.rc`, `gl32/nv50gl.rc` and `tab32/nv50cpl.rc`; windres) and their first log lines (the HAL's `DLL attach`, the ICD's `loaded at`, the tab's `loaded in`) |
 | the GeForce tab | the About box's first line (`nv50-legacy 0.9.0: nv50core.vxd API ...`) |
 | `nv50gl.dll` | `GL_VERSION` (`1.1.0 nv50-legacy 0.9.0`, `gl/caps.c`; `GL_VENDOR` `nv50-legacy`, `GL_RENDERER` `nv50-legacy GeForce GTS 250 (NV92)`), which games print in their console |
@@ -227,7 +235,7 @@ The version is for people. The binaries check each other with
 version and the tab's About box shows the VxD's API next to its own
 version. The MinGW DLLs are byte-identical across rebuilds with
 `SOURCE_DATE_EPOCH` set (the PE header's time stamp otherwise; the
-version resources carry none), checked 2026-11-18.
+version resources carry none) (checked 2026-11-18).
 
 ## `make deploy`
 
@@ -235,17 +243,17 @@ version resources carry none), checked 2026-11-18.
 
 - copies `install/out/*` to `$DEPLOY/nv50` (vm.conf: `tools/vm/deploy/`,
   gitignored), which QEMU exports to the guest as `\\10.0.2.4\qemu\nv50`
-  when Samba is installed (the guest side of that share is untried,
-  environment.md);
+  when Samba is installed (the guest side of that share is not set up,
+  environment.md 5.17);
 - when no QEMU runs on the VM's disk (`pgrep -f "file=$DISK"`), also
   writes the transfer disk with mtools: the driver files into `D:\NV50`,
   `install/out/bench/*` into `D:\BENCH`, `devcopy.bat` as
   `D:\DEVCOPY.BAT`, every name upper-cased (`MTOOLS_SKIP_CHECK=1`).
 
 With the VM running only the share is written; the transfer disk must not
-be written under a running guest (environment.md "Transfer disk"). The
-dev loop that installs the files at the next guest boot is in
-environment.md.
+be written under a running guest (environment.md 5.2, "Transfer disk
+rules"). The dev loop that installs the files at the next guest boot is
+in environment.md 5.10.
 
 ## `make baremetal`
 
@@ -257,8 +265,8 @@ guide):
   `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL`, `NV50GL.DLL`, `NVLOG.EXE`,
   `NVSET.EXE`; `BENCH\` with `DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`,
   `GDIBENCH`, `DISPPROBE`, `XMMTEST`, `GLPROBE`, `REGPEEK` (`.EXE`) and
-  the DOS tools `PCIDUMP`,
-  `VGATEST`, `LFBTEST` (`.EXE`, with `DOS32A.TXT`); the text files
+  the DOS tools `PCIDUMP`, `VGATEST`, `LFBTEST`, `VBEPACE` (`.EXE`, with
+  `DOS32A.TXT`; `tools/dos/README.md`); the text files
   `NV50.INF`, `INSTALL.BAT`, `VGAMODE.REG`/`.BAT`, `NV50MODE.REG`/`.BAT`,
   `LOGCOM1.REG`, `LOGAUTO.REG`, `MINIVDD0.REG`, `MINIVDD1.REG`,
   `DOSFLIP0.REG`, `DOSRETR0.REG`, `LFBWC0.REG`, `LFBWC1.REG`, `REMOVE.REG`, `README.TXT`
@@ -273,9 +281,9 @@ guide):
 Left out on purpose: `nvinfo` (it loads a second copy of the VxD from its
 own folder), the VM-only test tools, `nv50cpl.reg` (its
 `Class\Display\0002` is the VM's key; the INF registers the tab on any
-machine), and since 2026-11-18 the remote-control agent `NVAGENT.EXE`,
-its input VxD `NVINPUT.VXD` and their check `INPTEST.EXE` (inputtest):
-the agent is not part of the driver and lives in its own repository.
+machine), and the remote-control agent `NVAGENT.EXE`, its input VxD
+`NVINPUT.VXD` and their check `INPTEST.EXE` (inputtest): the agent is
+not part of the driver and lives in its own repository.
 
 ## `make clean`
 
@@ -302,8 +310,7 @@ stale.
 
 A card's VBIOS is NVIDIA's firmware and never committed, nor is a listing
 of it: `test_bios` makes the card ROM's listing at test time when the ROM
-and nvbios are there (the committed `gts250-scripts.txt` it replaced was
-removed 2026-11-18, docs/public-release.md item 1).
+and nvbios are there.
 
 ## Cross-checks
 
@@ -389,7 +396,7 @@ C library calls or headers, no floating point) and `make watcom-check`
 (the authoritative one: it compiles the real files).
 
 `core/include/nv50core/api.h` is an ABI shared by four compilers (rule 3,
-`NV50CORE_API_VERSION` 9 at the time of writing). `tools/gen/abi_layout.py`
+`NV50CORE_API_VERSION`). `tools/gen/abi_layout.py`
 reads every structure's layout out of the object files of all four and
 requires them to be identical; every u64 member sits at a multiple of 8
 and every structure that holds one has a size that is a multiple of 8.

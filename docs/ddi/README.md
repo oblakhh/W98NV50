@@ -1,17 +1,32 @@
 # docs/ddi: the Windows 9x DDI and runtime
 
-How the Windows 98 SE DirectDraw/Direct3D runtime (DirectX 9.0c), GDI and
-Windows itself behave toward a display driver, as observed, where the DDK
-documentation is thin or wrong; and the DDI headers the HAL is built on.
-Entries carry the date and evidence of the observation. Applications are
-in [../compat.md](../compat.md); the DDK documentation itself is not in the
-repository.
+How the Windows 98 SE DirectDraw/Direct3D runtime (DirectX 9.0c), GDI,
+OPENGL32.DLL and Windows itself behave toward a display driver, as
+observed where the DDK documentation is thin or wrong, and the DDI
+headers the HAL is built on. It is written for whoever works on
+`hal32/`, `drv16/`, `vxd/` or `gl32/` and needs to know what the system
+really sends and expects. Each fact carries its evidence: the method and
+the date it was seen. What individual applications do is in
+[../compat.md](../compat.md); the hardware is in [../hw/](../hw/); the
+DDK documentation itself is not in the repository.
 
 | File | What it holds |
 | --- | --- |
-| [runtime.md](runtime.md) | What the 9x runtime really does, by topic: hand-off and HAL placement, GetDriverInfo/GetDriverInfo2, caps per runtime, contexts, DrawPrimitives2 for DX7 and DX8, legacy DX5/DX6, surfaces and handles, process lifetime, GDI and the DIB engine, Display Properties and the registry, VMM services, input, guest timing |
-| [handoff.md](handoff.md) | The DCICOMMAND hand-off step by step as observed on 98 SE + DX9.0c (order, pointer kinds, versions), mode changes, driver-allocated surfaces, palettes, flip chains |
-| [d3d-handshake.md](d3d-handshake.md) | The Direct3D DX7 path as observed: GetDriverInfo order and answers, contexts, CreateSurfaceEx, DrawPrimitives2 traffic; the DX8 format list's multisample bits |
-| [dp2-responses.md](dp2-responses.md) | How DX9 query results return through DrawPrimitives2 (from documentation; not observed) |
+| [runtime.md](runtime.md) | What the 9x runtime does, by topic: hand-off and HAL placement, GetDriverInfo and GetDriverInfo2, caps per runtime, contexts, DrawPrimitives2 for DX7 and DX8, legacy DX5/DX6, surfaces and handles, process lifetime and faults, GDI and the DIB engine, Display Properties and the registry, VMM and the DOS box, input, time in the guest, OPENGL32.DLL and the ICD |
+| [handoff.md](handoff.md) | The DCICOMMAND hand-off step by step (order, pointer kinds, versions), mode changes, driver-allocated surfaces, palettes, flip chains |
+| [d3d-handshake.md](d3d-handshake.md) | The Direct3D DX7 path in detail: GetDriverInfo order and answers, contexts, CreateSurfaceEx, DrawPrimitives2 traffic; the DX8 format list's multisample bits |
 | [headers.md](headers.md) | The `hal32/ddi/` headers: coverage, verification against the references, pitfalls in other headers |
-| [open-questions.md](open-questions.md) | Runtime behaviour still to settle on the VM, with stable numbers that code and docs cite |
+| [questions-settled.md](questions-settled.md) | The numbered runtime questions that code and docs cite ("open-questions.md N"), each settled, open or not pursued |
+
+Questions still open are tracked in [../open-points.md](../open-points.md),
+section "Windows runtime", under their numbers.
+
+## Conventions
+
+- "The HAL" is `hal32/` (nv50hal.dll), "the DRV" `drv16/` (nv50.drv),
+  "the VxD" `vxd/` (nv50core.vxd), "the ICD" `gl32/` (nv50gl.dll).
+- "The VM" is the reference VM and "the test PC" the bare-metal PC of
+  [../reference-setup.md](../reference-setup.md); a fact without a
+  setup named was taken in the VM.
+- Logs and captures kept outside the repository are marked "(not in the
+  repository)".

@@ -1,21 +1,28 @@
-# Direct3D on the 9x runtime: what the DX7 path does (observed)
+# Direct3D on the 9x runtime: the DX7 path in detail
 
-Observed 2026-11-03 on Windows 98 SE with the DirectX 9.0c runtime, with
-nv50hal.dll's D0 build (hal32/README.md: a DX7-level HAL device without
-hardware T&L and without GetDriverInfo2, logging to debugcon). Programs:
-the DX7.0a SDK samples Boids (windowed, then closed) and Billboard
-(windowed, then Alt+Enter to full screen, then closed). Later additions
-are dated. The DX8 path (GetDriverInfo2, state blocks, user-memory
-streams), the legacy DX5/DX6 interfaces and everything else the runtime
-does are summarised by topic in [runtime.md](runtime.md).
+What the Windows 98 SE DirectX 9.0c runtime does when a DX7 application
+starts Direct3D on nv50hal.dll: the GetDriverInfo queries and the HAL's
+answers, contexts, surfaces and the DrawPrimitives2 traffic, plus the
+multisample bits of the DX8 format list. It is the detailed companion of
+[runtime.md](runtime.md) sections 3 to 6, which also cover the DX8 path
+(GetDriverInfo2, state blocks, user-memory streams) and the legacy
+DX5/DX6 interfaces; the DirectDraw side of the handshake is
+[handoff.md](handoff.md).
+
+The DX7 observations come from the DX7.0a SDK samples Boids (windowed,
+then closed) and Billboard (windowed, then Alt+Enter to full screen, then
+closed) on a DX7-level build of the HAL without hardware T&L and without
+GetDriverInfo2, logging to debugcon (the reference VM, 2026-11-03).
+Later observations carry their own date.
 
 ## GetDriverInfo
 
 Asked once per DirectDraw object, in this order (DriverInit runs again
 for every new DirectDraw object; DestroyDDLocal follows the enumeration
-object's release):
+object's release). The answer column is the current HAL's
+(`hal32/d3d/init.c` `d3d_get_driver_info`, `hal32/nv50hal.c`):
 
-| GUID | Expected size | D0 answer |
+| GUID | Expected size | The HAL's answer |
 | --- | --- | --- |
 | `d7b70ee0-4340-11cf-...` (the value of CLSID_DirectDraw) | 40 | declined |
 | GUID_Miscellaneous2Callbacks | 24 | CreateSurfaceEx, GetDriverState, DestroyDDLocal |
@@ -26,13 +33,14 @@ object's release):
 | GUID_D3DCallbacks3 | 24 | Clear2, ValidateTextureStageState, DrawPrimitives2 |
 | GUID_D3DParseUnknownCommandCallback | 0 | pointer kept per process |
 | GUID_KernelCallbacks | 16 | declined |
-| GUID_ZPixelFormats | 996 (room for the count and 41 formats) | 3 formats |
+| GUID_ZPixelFormats | 996 (room for the count and 41 formats) | 3 formats: Z16, Z24 in 32 bits, Z24S8 |
 | GUID_D3DExtendedCaps | 116 (the whole DX7 structure) | DX7 caps |
 | GUID_KernelCaps | 12 | declined |
-| GUID_DDMoreSurfaceCaps | 16 | declined (D0); since D3: `DDSCAPS2_CUBEMAP` |
+| GUID_DDMoreSurfaceCaps | 16 | `DDSCAPS2_CUBEMAP` |
 
 GUID_MiscellaneousCallbacks is asked as well (answered by the DirectDraw
-part since H1). Declining the others does no harm.
+part). Declining the others does no harm. A DX8-level driver is also
+asked GUID_GetDriverInfo2 (runtime.md section 3).
 
 GUID_DDMoreSurfaceCaps (2026-11-03): without it, DirectDraw 7 refuses to
 create cube maps in video memory (CreateSurface fails before the HAL is
@@ -49,16 +57,16 @@ DDERR_NODIRECTDRAWHW.
   (the interface version: 3 = DX7). Target and Z are surface locals
   (`lpDDSLcl`, `lpDDSZLcl`); `dwPID` / `lpDDLcl` are set. A DX5
   application (Motorhead, 2026-11-10) gets **1** there (DX8 applications
-  get 4; which interface gets 2 is open-questions.md 27) with the *same*
-  structure: the local and the surface locals, never the legacy
+  get 4; which interface gets 2 is questions-settled.md 27) with the
+  *same* structure: the local and the surface locals, never the legacy
   `lpDDGbl`/`lpDDS` interface pointers (the structure's form follows the
   driver's level, DrawPrimitives2, not the application's). Reading
-  `lpDDS` as an interface object took the local's `lpGbl` for `lpLcl` and
-  the global's reference count for `lpSurfMore`, and the game died in the
-  dereference under DirectDraw's lock: the desktop froze with the CPU idle. Even when a Z
-  buffer exists, the runtime may create the context without one
-  (`z: none`) and attach it with the first DrawPrimitives2's
-  `SETRENDERTARGET` (target handle, Z handle).
+  `lpDDS` as an interface object takes the local's `lpGbl` for `lpLcl`
+  and the global's reference count for `lpSurfMore`, and the game dies in
+  the dereference under DirectDraw's lock: the desktop freezes with the
+  CPU idle. Even when a Z buffer exists, the runtime may create the
+  context without one (`z: none`) and attach it with the first
+  DrawPrimitives2's `SETRENDERTARGET` (target handle, Z handle).
 - `CreateSurfaceEx` is called for the render target, the Z buffer, the
   textures and the runtime's **system-memory vertex and command buffers**
   (caps `DDSCAPS_EXECUTEBUFFER | DDSCAPS_SYSTEMMEMORY`, ddsCaps2 0x40 or
@@ -82,21 +90,20 @@ DDERR_NODIRECTDRAWHW.
   0x1c4 (XYZRHW, diffuse, specular, one texture coordinate set, 32 bytes)
   or 0x144 (XYZRHW, diffuse, one set, 28 bytes).
 - `dwFlags` in: 0x8 (SWAPCOMMANDBUFFER), 0xc, 0x1c (with SWAPVERTEXBUFFER,
-  REQVERTEXBUFSIZE). The HAL (D0 and every build since) swaps nothing and
-  leaves the flags as they came; the runtime carries on.
+  REQVERTEXBUFSIZE). The HAL swaps nothing and leaves the flags as they
+  came; the runtime carries on.
 - Tokens seen (counts from about 20 s of each sample): WINFO,
   RENDERSTATE, TEXTURESTAGESTATE, VIEWPORTINFO, SETRENDERTARGET, CLEAR,
   POINTS, LINELIST, LINELIST_IMM, TRIANGLESTRIP, TRIANGLEFAN_IMM,
   INDEXEDTRIANGLELIST2. All are sized by the DDK layouts; the runtime's
   parser has never been needed.
-- WINFO (2026-11-13, d3dtest TF): the DX7 runtime sends a context of
-  the plain HAL device no SETTRANSFORM, even for untransformed
-  vertices it transforms itself; the projection reaches the driver only
-  as WINFO's w range, sent again after each SetTransform(PROJECTION),
-  measured as
-  1 .. 1 for identity and orthographic matrices, 1 .. 19.999 for a
-  perspective one with near 1 and far 20. A T&L HAL context gets both.
-  The table-fog depth select (hal32/d3d/draw.c vs_constants) reads it.
+- WINFO (d3dtest, 2026-11-13): the DX7 runtime sends a context of the
+  plain HAL device no SETTRANSFORM, even for untransformed vertices it
+  transforms itself; the projection reaches the driver only as WINFO's
+  w range, sent again after each SetTransform(PROJECTION): 1 .. 1 for
+  identity and orthographic matrices, 1 .. 19.999 for a perspective one
+  with near 1 and far 20. A T&L HAL context gets both. The table-fog
+  depth select (`hal32/d3d/draw.c` `vs_constants`) reads it.
 - The first call sets 45 render states and 192 stage states (8 stages x
   24) to their defaults.
 - Without drawing, the samples' loop runs unthrottled: Boids made 188,735
@@ -106,13 +113,14 @@ DDERR_NODIRECTDRAWHW.
   `SETRENDERTARGET`: after each Flip the runtime names the new back
   buffer again (Flip swaps the chain's memory between its surfaces).
 
-## DX8 format list: multisample types (2026-11-10)
+## DX8 format list: multisample types
 
 `DDPIXELFORMAT.MultiSampleCaps.wFlipMSTypes` / `wBltMSTypes` in a
-GETFORMAT reply: bit n - 1 stands for D3DMULTISAMPLE_n_SAMPLES. Measured
-in the VM (docs/plans/fsaa-plan.md F5): R5G6B5 with bits 2 and 3 set made the
-DX9.0c runtime's CheckDeviceMultiSampleType answer yes for 3 and 4 and
-no for 2, full screen and windowed alike; all other formats (bits 0)
-answered no. `hal32/d3d/init.c` MS_BIT. The runtime sent no
-D3DGDI2_TYPE_GETMULTISAMPLEQUALITYLEVELS during that run (the HAL
-answers it "1 level" and logs it should it arrive).
+GETFORMAT reply: bit n - 1 stands for D3DMULTISAMPLE_n_SAMPLES. With bits
+2 and 3 set on R5G6B5, the DX9.0c runtime's CheckDeviceMultiSampleType
+answered yes for 3 and 4 and no for 2, full screen and windowed alike;
+all other formats (bits 0) answered no (a test build in the VM,
+2026-11-10). The HAL sets the bits per format (`hal32/d3d/init.c`
+`MS_BIT`). The runtime sent no D3DGDI2_TYPE_GETMULTISAMPLEQUALITYLEVELS
+during that run (the HAL answers it "1 level" and logs it should it
+arrive).

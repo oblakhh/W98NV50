@@ -1,10 +1,24 @@
 # Windows 98 toolchain: what is proven
 
-Phase 0, item 6. Everything here was run in the build container on
-2026-10-24 unless marked otherwise; nothing here needs the card. The checks
-that keep these facts true are `make watcom-check` and `make mingw-check`,
-both run by `make test` when the compiler is installed (each prints `SKIP`
-otherwise).
+What is proven about building Windows 98 code with Open Watcom 2 and
+MinGW-w64 from Linux: the versions, the C subset both compilers accept,
+the link recipes of the VxD, the 16-bit driver and the 32-bit DLLs, the
+post-link fixes, the import audit, structured exceptions without
+`__try`, SSE2, and the traps found on the way. It is the evidence behind
+[build.md](build.md) and CLAUDE.md rule 2. Every fact was measured in the
+Ubuntu 24.04 build container (2026-10-24) unless it says otherwise;
+nothing here needs the card. The checks that keep these facts true are
+`make watcom-check` and `make mingw-check`, both run by `make test` when
+the compiler is installed (each prints `SKIP` otherwise).
+
+Contents: Versions; vmdisp9x builds unchanged; vmhal9x (the HAL
+template) builds with MinGW; Open Watcom: the portable subset, with
+evidence (Warnings are errors for core/ and pushbuf/); api.h ABI: one
+layout under four compilers; The 16-bit headers; nv50core.vxd: build
+recipe that loads; 16-bit inline assembly; 16-bit NE fixups; 16-bit code
+that talks to the GPU; 16-bit driver logging; MinGW DLL recipe and import
+findings (Import audit tool); Structured-exception frames without
+`__try`; Settled questions; SSE2.
 
 ## Versions
 
@@ -15,7 +29,7 @@ otherwise).
 | Host GCC | 13 | `nv50tool`, tests, ABI column |
 
 The table is the Ubuntu 24.04 build container, where every fact in this file
-was measured. **Z77 host (Ubuntu 26.04.1, 2026-11-01):** Open Watcom 2.0 beta
+was measured. **The reference host (Ubuntu 26.04.1, 2026-11-01):** Open Watcom 2.0 beta
 snapshot dated "Oct 31 2026"; MinGW-w64 GCC 13.2.0 (`13-win32`, package
 `gcc-mingw-w64-i686-win32` 13.2.0-6ubuntu1+26.1, the only alternative
 installed), binutils 2.45.90, mingw-w64 runtime 13.0.0, default CRT still
@@ -34,37 +48,13 @@ else `/opt/watcom`.
 
 ## vmdisp9x builds unchanged (DESIGN direction 19)
 
-**Z77 host, 2026-11-01:** same procedure with the Oct 31 2026 Watcom
-snapshot: `wmake -h` exit 0 in 1.1 s, the same two warnings (W106 in
-vxd_vesa.c, `-Wformat` in fixlink), and all eight outputs have exactly the
-byte sizes in the table below. **But the 16-bit drivers this build makes do
-not load on Windows 98** (all four .drv; found with vesamini on the GTS 250,
-2026-11-01, "16-bit NE fixups" below). The first run looked like a G92
-problem: installed from vmdisp9x.inf, vesamini offered only 16/256 colours
-and 16 bit, booted into VGA, and selecting 16 bit made Windows report "There
-is a problem with your display settings. The adapter type is incorrect, or
-the current settings do not work with your hardware." The VBE side is fine:
-the VxD's debug log shows the G92's VBE 3.0 BIOS answering, 27 LFB modes listed,
-`VESA_init_hw(...) = TRUE`. BOOTLOG.TXT shows `LoadFail = vesamini.drv
-Failure code is 0000` right after DIBENG.DLL loads, and a debug build logging
-to port 0xE9 prints nothing, not even DriverInit's first line: KERNEL
-refuses the module before calling its entry point. With the one bad fixup
-retargeted in the binary, vesamini.drv loads, runs 640x480x16 and switches
-to 1024x768x32 without a restart on the GTS 250 (VBE modes 0x112 and 0x118:
-vesamini always programs 32 bpp and converts from a 16-bit shadow; MTRR
-write-combining over the LFB; docs/hw/STATUS.md). "Only 16/256/16 bit
-offered" was not vesamini either: Display Properties lists colour depths
-through the *active* driver, and in 16 colours that is `vga.drv` (the
-`MODES\4\640,480` entry vmdisp9x.inf writes), which caps the list; with
-vesamini active it offers 24 and 32 bit.
-
-Source: `ref/vmdisp9x` @ 767761d, copied to `/tmp/vmdisp9x-build/` (the ref
-is untouched). The only thing missing from the clone is its `fixlink`
-submodule (JHRobotics/fixlink @ c1fd1d2, the commit the superproject pins),
-cloned from GitHub into `fixlink/`.
+Source: `ref/vmdisp9x` @ 767761d, copied to a scratch directory outside
+`ref/` (the ref stays untouched). The only thing missing from the clone
+is its `fixlink` submodule (JHRobotics/fixlink @ c1fd1d2, the commit the
+superproject pins), cloned from GitHub into `fixlink/`.
 
     export WATCOM=/opt/watcom PATH=/opt/watcom/binl64:$PATH INCLUDE=/opt/watcom/h
-    cd /tmp/vmdisp9x-build/vmdisp9x && wmake -h
+    cd <copy>/vmdisp9x && wmake -h
 
 Result: exit 0 in about 1 s; 22 `wcc`, 29 `wcc386`, 2 `wasm`, 8 `wrc`,
 12 `wlink`, 1 `wlib` invocations, one host `gcc` for fixlink. One
@@ -81,6 +71,32 @@ compiler warning (`vxd_vesa.c(327): W106 Constant out of range`), one
 | qemumini.vxd | 24437 | LE |
 | vesamini.vxd | 30453 | LE |
 | vmwsmini.vxd | 45529 | LE |
+
+The reference host's Oct 31 2026 snapshot gives the same: `wmake -h`
+exit 0 in 1.1 s, the same two warnings, all eight outputs at exactly these
+byte sizes (2026-11-01).
+
+**The 16-bit drivers this build makes do not load on Windows 98** (all
+four .drv; "16-bit NE fixups" below; found with vesamini on the GTS 250,
+2026-11-01). The symptoms look like a G92 problem: installed from
+vmdisp9x.inf, vesamini offers only 16/256 colours and 16 bit, boots into
+VGA, and selecting 16 bit makes Windows report "There is a problem with
+your display settings. The adapter type is incorrect, or the current
+settings do not work with your hardware." The VBE side is fine: the
+VxD's debug log shows the G92's VBE 3.0 BIOS answering, 27 LFB modes
+listed, `VESA_init_hw(...) = TRUE`. BOOTLOG.TXT shows `LoadFail =
+vesamini.drv Failure code is 0000` right after DIBENG.DLL loads, and a
+debug build logging to port 0xE9 prints nothing, not even DriverInit's
+first line: KERNEL refuses the module before calling its entry point.
+With the one bad fixup retargeted in the binary, vesamini.drv loads, runs
+640x480x16 and switches to 1024x768x32 without a restart on the GTS 250
+(VBE modes 0x112 and 0x118: vesamini always programs 32 bpp and converts
+from a 16-bit shadow; MTRR write-combining over the LFB;
+`docs/hw/history.md` 2026-11-01). The short colour list is not
+vesamini's either: Display Properties lists colour depths through the
+*active* driver, and in 16 colours that is `vga.drv` (the
+`MODES\4\640,480` entry vmdisp9x.inf writes), which caps the list; with
+vesamini active it offers 24 and 32 bit.
 
 What it needs, precisely:
 
@@ -111,7 +127,7 @@ What it needs, precisely:
 
 ## vmhal9x (the HAL template) builds with MinGW
 
-`ref/vmhal9x` @ 8bc480e, copied to `/tmp/vmhal9x-build/`, submodules
+`ref/vmhal9x` @ 8bc480e, copied to a scratch directory, submodules
 cloned at their pinned commits: nocrt @ 0a09a82, fixlink @ a055481,
 regex-nocrt @ d50b757. `config.mk` from `config.mk-sample` with
 `CC=i686-w64-mingw32-gcc`, `WINDRES`/`DLLTOOL` likewise, `HOST_CC=gcc`;
@@ -176,14 +192,11 @@ the check.
 
 Consequences, enforced:
 
-- **CLAUDE.md's first rule text was partly wrong.** `//` in headers and
-  designated initialisers are fine with this Open Watcom 2 (they were
-  true limits of Open Watcom 1.9, which vmdisp9x's README still names).
-  The real limits are VLAs, compound literals, `_Static_assert` and
+- **The real limits** are VLAs, compound literals, `_Static_assert` and
   non-constant local aggregate initialisers, which CLAUDE.md rule 2
-  states. DESIGN.md's Conventions paragraph still says "no designated
-  initialisers"; the correction is for a human to accept in the living
-  doc (suggestion laid 2026-11-13, open-points.md §1).
+  states. `//` in headers and designated initialisers are fine with Open
+  Watcom 2 (they were true limits of Open Watcom 1.9, which vmdisp9x's
+  README still names).
 - **Watcom builds of `core/` need `-zastd=c99`** (GCC code freely mixes
   declarations and statements). The headers nv50.drv includes must also
   compile in C89 mode, because the 16-bit flags copied from vmdisp9x do not
@@ -200,15 +213,14 @@ Consequences, enforced:
   the map shows only modules `i8s` and `i8m` pulled in; `__U8D`/`__I8D`
   live in module `i8d`. The three modules import nothing and export
   exactly `__U8M __I8M __U8LS __I8LS __U8RS __I8RS __U8D __I8D` (checked
-  after extracting them). Recipe for `vxd/makefile` (phase 2): rather
-  than linking all of clib3s.lib, build a private library so nothing else
-  in the C library can be resolved by accident:
-  `wlib -q $(%WATCOM)/lib386/nt/clib3s.lib :i8s :i8m :i8d` (`:` is the
-  extract command of the Unix-hosted wlib; `*` on DOS/Windows hosts), then
-  `wlib -q -n i64.lib +i8s.o +i8m.o +i8d.o`, and `library i64.lib`.
-  (`vxd/Makefile` as built links `clib3s.lib` itself instead, and
-  watcom-check step 7 checks that only i8d, i8m and i8s come in; section
-  "nv50core.vxd: build recipe that loads" below.)
+  after extracting them). `vxd/Makefile` links `clib3s.lib` itself, and
+  watcom-check step 7 checks that only i8d, i8m and i8s come in (section
+  "nv50core.vxd: build recipe that loads" below). The stricter
+  alternative, a private library so nothing else in the C library can be
+  resolved by accident: `wlib -q $(%WATCOM)/lib386/nt/clib3s.lib :i8s
+  :i8m :i8d` (`:` is the extract command of the Unix-hosted wlib; `*` on
+  DOS/Windows hosts), then `wlib -q -n i64.lib +i8s.o +i8m.o +i8d.o`, and
+  `library i64.lib`.
   watcom-check enforces the other half: the core's objects may import only
   `os_*` functions declared in `core/os/os.h` and those eight helpers.
 - The VxD check flags are vmdisp9x's plus `-zl -zastd=c99 -bt=vxd -we
@@ -285,19 +297,19 @@ on packing; at api.h version 9 it is 40 structs, 550 values (2026-11-14).
 
 `types.h`, `api.h`, `pushbuf/pb.h` and `pushbuf/nv50_classes.h` compile
 with wcc in the nv50.drv mode (C89, small model, `-zW`, warnings as errors)
-and also in the medium, compact and large models. Open question for the
-drv16 author: in the small model `struct pb`'s pointers are 2-byte near
-pointers (verified with a sizeof assertion), so pb.h's inline writers can
-address one 64 KB segment, not a 256 KB pushbuffer through a flat selector.
-Either the 16-bit driver uses `__far`/huge pointers and a segment per
-64 KB window, or it hands pushbuffer writing to 32-bit code (vmdisp9x
-moved most of its work into the 32-bit side). Also: `u32` is
-`unsigned long` in 16-bit code, so a 16-bit printf needs `%lu`/`%lx`.
+and also in the medium, compact and large models. In the small model
+`struct pb`'s pointers are 2-byte near pointers (verified with a sizeof
+assertion), so pb.h's inline writers can address one 64 KB segment, not a
+256 KB pushbuffer through a flat selector; nv50.drv therefore links
+`pushbuf/pb.c` with far pointers and a DPMI selector for each of the
+pushbuffer, IB ring, control page and fence page (settled question 3).
+Also: `u32` is `unsigned long` in 16-bit code, so a 16-bit printf needs
+`%lu`/`%lx`.
 
-## nv50core.vxd: build recipe that loads (2026-11-01)
+## nv50core.vxd: build recipe that loads
 
 What `vxd/Makefile` does, each part shown to work by the VxD loading on
-Win98 SE (docs/hw/STATUS.md):
+Win98 SE (2026-11-01, `docs/hw/history.md`):
 
 - **GNU make drives wcc386/wlink directly**; no wmake. Compiler flags are
   `watcom_check.py`'s `VXD_FLAGS` (the ones the portable core is proven
@@ -311,7 +323,7 @@ Win98 SE (docs/hw/STATUS.md):
   `fixlink -vxd32`: every LE object gets the EXECUTABLE flag and relocation
   base 0. On vmdisp9x's vesamini.vxd its output is byte-identical to
   fixlink's (`w9xfix.py expver` likewise to `fixlink -40` on an NE file).
-  This answers open question 4 below without carrying fixlink.
+  This settles question 4 below without carrying fixlink.
 - **The DDB need not be first.** Ours is at 0002:797c (after CONST and
   CONST2) and loads; vmdisp9x's `VXD_DDB` is not first either (0002:0e4c in
   vesamini.vxd), despite a source comment saying it must be.
@@ -332,7 +344,7 @@ Win98 SE (docs/hw/STATUS.md):
 
 ## 16-bit inline assembly (Open Watcom 2.0 wcc)
 
-Found writing `tools/win98/pm16test` (2026-11-01):
+Found writing a 16-bit protected-mode test program (2026-11-01):
 
 - With Watcom's default 16-bit register calling convention, function
   parameters live in registers (DX:AX for a `u32`), and an `_asm` block
@@ -378,10 +390,10 @@ Rules for drv16:
   emitting the dangling fixup, that step fails and this section needs
   revising.
 
-## 16-bit code that talks to the GPU (nv50.drv, 2026-11-01)
+## 16-bit code that talks to the GPU (nv50.drv)
 
-Four traps hit while linking pushbuf/pb.c into nv50.drv (wcc, small model,
-`-zu`). `make watcom-check` compiles pb.c and pb_nv50.c 16-bit with warnings
+Four traps of linking pushbuf/pb.c into nv50.drv (wcc, small model,
+`-zu`), each hit on the card (2026-11-01, 2026-11-02). `make watcom-check` compiles pb.c and pb_nv50.c 16-bit with warnings
 as errors; the first two are runtime traps that compiler can't catch.
 
 - **A `u32` load or store is two 16-bit accesses.** wcc with `-6` still
@@ -390,7 +402,7 @@ as errors; the first two are runtime traps that compiler can't catch.
   only (envytools fifo/dma-pusher.rst: "Everything in the area should be
   accessed as 32-bit integers, like almost all of the MMIO space"). Split
   IB_PUT stores made the pusher fetch IB entries that were never written
-  (DMA_PUSHER IB_EMPTY, docs/hw/STATUS.md). pb.h's `PB_RD32`/`PB_WR32` are
+  (DMA_PUSHER IB_EMPTY, `docs/hw/history.md`). pb.h's `PB_RD32`/`PB_WR32` are
   one `mov eax, es:[bx]` / `mov es:[bx], edx` in 16-bit builds (`#pragma
   aux` with `.386`, which is allowed there, unlike inside `_asm`). Use them
   for every register access and for every word the GPU reads or writes
@@ -401,7 +413,7 @@ as errors; the first two are runtime traps that compiler can't catch.
   CheckCursor from the mouse and timer interrupts, on top of whatever
   16-bit code was running, and nothing saves the upper halves of EAX..EDI
   for it. A helper that loaded a 32-bit value through EAX/EDX hung Windows
-  at random (docs/hw/STATUS.md 2026-11-02). PB_RD32/PB_WR32 therefore do
+  at random (`docs/hw/history.md` 2026-11-02). PB_RD32/PB_WR32 therefore do
   their work in ECX between `push ecx` and `pop ecx`, and touch only AX
   and DX; `wdis` over accel.obj, pb.obj and pb_nv50.obj shows no other
   32-bit register use (wcc itself emits none in this code). Keep it so,
@@ -419,21 +431,19 @@ as errors; the first two are runtime traps that compiler can't catch.
 ## 16-bit driver logging
 
 **Port 0xE9 works from ring-3 16-bit code in the System VM** (2026-11-01,
-Win98 SE on the GTS 250 VM): `tools/win98/e9test` (a Win16 app doing `outp(0xE9,
-c)`) lands its line in `$DEBUGCON` (vm.conf: `debugcon.log` in the VM
-directory), which run-win98.sh connects with `-debugcon file:$DEBUGCON`;
-DEBUG.EXE's `o e9 41` in a DOS box does too.
-nv50.drv's debug build logs there (vmdisp9x's `dbgprint.c` with port 0xE9
-and no UART setup or LSR polling). The VxD logs at ring 0 to COM1
-(`$SERIAL`, `serial.log`). Not established: whether ring-3 writes to a COM
-port reach QEMU. vmdisp9x's default (DRV on COM2) never got the chance to
-show it here, because the DRV never ran in those boots. On a real machine
-without QEMU, port 0xE9 goes nowhere; release builds do not log from the DRV.
+Win98 SE in the VM): a Win16 test app doing `outp(0xE9, c)` lands its
+line in `$DEBUGCON` (vm.conf: `debugcon.log` in the VM directory), which
+run-win98.sh connects with `-debugcon file:$DEBUGCON`; DEBUG.EXE's `o e9
+41` in a DOS box does too. nv50.drv's debug build logs there (vmdisp9x's
+`dbgprint.c` with port 0xE9 and no UART setup or LSR polling). The VxD
+logs at ring 0 to COM1 (`$SERIAL`, `serial.log`). Not established:
+whether ring-3 writes to a COM port reach QEMU. On a real machine without
+QEMU, port 0xE9 goes nowhere.
 
-**On a PC the log goes into the VxD's memory** (2026-11-10, api.h "log";
-exercised in the VM the same day, not yet run on a PC): nv50core.vxd
-keeps a 4 MiB ring of locked pages (1 MiB until 2026-11-15)
-(`core/logring.c`, `vxd/log.c`) with its own lines and those nv50.drv and
+**On a PC the log goes into the VxD's memory** (api.h "log"; in the VM
+2026-11-10, on the test PC 2026-11-15): nv50core.vxd keeps a 4 MiB ring
+of locked pages (`core/logring.c`, `vxd/log.c`) with its own lines and
+those nv50.drv and
 nv50hal.dll send with LOG_WRITE; `tools/win98/nvlog` reads it into
 `C:\NVLOG.TXT`. Which way each part logs follows the registry's `LogTo`,
 else whether port 0xE9 reads back 0xE9: QEMU's debugcon device answers
@@ -448,16 +458,15 @@ asks for it (an enabled UART makes each character wait ~87 us with
 interrupts off). The ring does not survive a reboot; `nvlog /follow`
 keeps a file current for hangs.
 
-**nv50.drv's DGROUP moves in linear memory after DriverInit** (VM and the
-i3 PC, 2026-11-15): its selector stays, its base does not (VM:
-`90969640` before, `909ac480` from the first Enable on; the i3:
+**nv50.drv's DGROUP moves in linear memory after DriverInit** (the VM and
+the test PC, 2026-11-15): its selector stays, its base does not (VM:
+`90969640` before, `909ac480` from the first Enable on; the test PC:
 `9077c640`, then `907bf480`, also at the first Enable), although the
 linker marks the data segment `preload fixed`. A linear address of
 anything in DGROUP (what LOG_WRITE and CURSOR_SET take) is computed from
-`GetSelectorBase` when it is used, never kept. nv50.drv kept its log
-buffer's from the first line until 2026-11-15, and every line after
-DriverInit reached the ring as the bytes of other code (`drv16/dbgprint.c`
-now notes a move in the ring).
+`GetSelectorBase` when it is used, never kept: a log buffer address kept
+from DriverInit sends every later line to the ring as the bytes of other
+code. `drv16/dbgprint.c` notes a move in the ring.
 
 ## MinGW DLL recipe and import findings (DESIGN direction 17)
 
@@ -593,11 +602,11 @@ InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
 `[vista]` guess) is in Win98 SE's KERNEL32 export list. `check_imports.py`
 keeps its `--deny FILE` option for such lists.
 
-## Structured-exception frames without `__try` (2026-11-14)
+## Structured-exception frames without `__try`
 
 MinGW's GCC (13-win32 here) has no `__try`/`__except` for 32-bit code.
-nv50hal.dll links its own frame (stabilisation item 12,
-`docs/plans/seh-plan.md`):
+nv50hal.dll links its own frame (`hal32/design.md`; established
+2026-11-14):
 
 - **The frame is a top-level `__asm__` in a C file**
   (`hal32/seh.h` `SEH_TRAMPOLINE_ASM`, instantiated in `hal32/guard.c`
@@ -629,41 +638,45 @@ nv50hal.dll links its own frame (stabilisation item 12,
   lists every function's address of the stripped DLL, which turns the
   `nv50hal+offset` of a FAULT line into a function (not installed).
 
-## Open questions
+## Settled questions
 
-1. ~~Does Win98 SE accept a DLL whose TLS directory has no callbacks, and
-   does it reject subsystem versions above 4.0?~~ Answered 2026-11-01 in
+The questions of the toolchain's first evaluation, numbered because code
+and documents cite them by number. Each states its answer; the one still
+open (6) is carried in `docs/open-points.md`.
+
+1. **Does Win98 SE accept a DLL whose TLS directory has no callbacks, and
+   does it reject subsystem versions above 4.0?** Answered 2026-11-01 in
    the VM (`make -C tools/win98 hello-test`, HELLO.EXE writes D:\HELLO.TXT):
    on Windows 4.10.2222 A a DLL with a TLS directory and 0 callbacks loads
    and runs like the plain one (so the audit's "no TLS directory" is policy,
    not a load failure: static TLS in a LoadLibrary'd DLL still does not work
    before Vista); a DLL with subsystem/OS version 5.0 fails LoadLibrary with
    GetLastError 31. The audit's subsystem <= 4.0 rule is necessary.
-2. ~~Is `msvcrt.dll` acceptable for nv50hal.dll, or should it follow
-   vmhal9x to `-nostdlib` + nocrt? DDRAW loads the HAL into every
+2. **Is `msvcrt.dll` acceptable for nv50hal.dll, or should it follow
+   vmhal9x to `-nostdlib` + nocrt?** (DDRAW loads the HAL into every
    DirectDraw process; msvcrt is a system DLL on 98 SE, so the choice is
-   about robustness, not availability.~~ Answered 2026-11-03: no. An
+   about robustness, not availability.) Answered 2026-11-03: no. An
    msvcrt import in the shared-arena HAL hung Windows when a second
    Direct3D process started (the correction above); the HAL links
    `-nodefaultlibs` with its own `crt.c`.
-3. ~~pb.h in the 16-bit driver (near pointers, above).~~ Answered
+3. **pb.h in the 16-bit driver (near pointers, above).** Answered
    2026-11-01: nv50.drv links `pushbuf/pb.c` itself, 16-bit with far
    pointers and a DPMI selector for each of the pushbuffer, IB ring,
-   control page and fence page (STATUS.md 2026-11-01, D2); the traps of
-   that path are in "16-bit code that talks to the GPU" above.
-4. ~~`fixlink -vxd32` and `-shared` are needed but are not in our tree.~~
+   control page and fence page (`docs/hw/history.md` 2026-11-01); the
+   traps of that path are in "16-bit code that talks to the GPU" above.
+4. **`fixlink -vxd32` and `-shared` are needed but are not in our tree.**
    `-vxd32` and `-40`: `tools/gen/w9xfix.py` (byte-identical results,
    "nv50core.vxd: build recipe" above). `-shared`: `w9xfix.py shared` / `check-shared` (2026-11-02), used by
    hal32/Makefile; nv50hal.dll at 0xB0100000 loads and works under
    DirectDraw (docs/ddi/handoff.md).
-5. ~~The hello DLL has not been run on Win98 yet.~~ Done 2026-11-01: built
+5. **Does the hello DLL run on Win98?** Yes (2026-11-01): built
    with the recipe above it loads on Win98 SE, its exports resolve, the
    libgcc 64-bit division, x87 float, msvcrt heap and memcpy work, and
    FreeLibrary succeeds (`tools/win98/hello/loader.c`). MinGW picked image
    bases 0x6e840000/0x64280000 (private arena); the HAL takes
    `--image-base` above 0x80000000 (shared arena) as vmhal9x does:
    0xB0100000 (question 4).
-6. Should the HAL recipe pin `-D__MSVCRT_VERSION__=0x600` so the
+6. **Open.** Should the recipe pin `-D__MSVCRT_VERSION__=0x600` so the
    MinGW-w64 headers declare only what Win98 SE's msvcrt.dll (6.x, VC6
    era) provides, instead of the default 0x700 (`_mingw.h` in mingw-w64
    11.0.1 when neither `__CRTDLL__` nor `_UCRT` is set)? It would turn some post-VC6
@@ -673,11 +686,11 @@ nv50hal.dll links its own frame (stabilisation item 12,
    only guest tools that import msvcrt (gdibench); on the host's
    mingw-w64 13.0.0 the default already reads 0x600 (2026-11-01, table at
    the top).
-7. ~~Report the `__segname("_TEXT")` load failure to JHRobotics/vmdisp9x?~~
-   Written up as `issues/vmdisp9x-ow2-segname-text-fixup.md` for the owner
-   to file (CLAUDE.md conventions); nothing in our tree depends on it.
+7. **Report the `__segname("_TEXT")` load failure to JHRobotics/vmdisp9x?**
+   Written up in `issues/` (CLAUDE.md conventions); nothing in our tree
+   depends on it.
 
-## SSE2 (2026-11-09)
+## SSE2
 
 The 32-bit HAL (nv50hal.dll) is built with `-march=pentium4 -msse2
 -mfpmath=sse -mtune=generic`: every CPU on a PCIe board (Pentium 4/D,
@@ -685,7 +698,8 @@ Celeron D, Pentium M, Athlon 64, Sempron 754/939/AM2) has SSE2; SSE3 is
 not assumed (Northwood, early Athlon 64 lack it). Only ring-3 code may use
 XMM: Win98 SE saves the XMM registers and MXCSR per thread
 (`tools/win98/xmmtest`: 4 threads x 4000 switches, no change, VM with
-`-cpu pentium3,+sse2`). The VxD (ring 0, no save of the XMM state) and the
+`-cpu pentium3,+sse2`, 2026-11-09). The OpenGL ICD (nv50gl.dll) is built
+with the same flags. The VxD (ring 0, no save of the XMM state) and the
 16-bit nv50.drv stay x87/integer; core/ and shader/ stay portable C (rule
 2), so SIMD intrinsics belong only in HAL-specific files. `DllMain` and its
 CPUID check are built `target("no-sse,fpmath=387")`: on a CPU without

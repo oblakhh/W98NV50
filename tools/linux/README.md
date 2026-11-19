@@ -1,0 +1,26 @@
+# tools/linux: the card from Linux
+
+The programs that drive the GTS 250 from the Linux host over VFIO
+(`nv50tool`, `gl-gpu`), the hardware test sequence, the scripts that take
+nouveau's reference dumps and traces, and two host-only readers (`gl-ref`
+on the host's Mesa, `glstrings.py` on a game's files). The card tools
+need the card bound to vfio-pci and the VM off (docs/testing.md 2.1).
+Commands, preconditions and expected output are in
+[docs/testing.md](../../docs/testing.md) section 2; how they fit into the
+work in [docs/tools.md](../../docs/tools.md).
+
+| File | What | Needs |
+| --- | --- | --- |
+| `nv50tool.c` | `build/nv50tool`: the bring-up and card-test tool; its header comment lists every command (docs/testing.md 2.3) | the card |
+| `bringup.c`, `bringup.h` | the bring-up checks (init, channels, fill, copy, sysmem), shared by `nv50tool`, `shader-gpu`, `gl-gpu` and the simgpu integration tests: one implementation for the card and the model | |
+| `stress.c` | `nv50tool stress` (docs/testing.md 2.4); also run round-limited by `make test` over simgpu | the card |
+| `hw-test.sh` | the `make hw-test` sequence (docs/testing.md 2.2) | the card |
+| `gl-gpu/gl_gpu.c` | `build/gl-gpu`: the OpenGL driver `gl/` linked with the in-process core, its `gl_os` over `nv50_bo_alloc`, `bringup.c`'s channel and `nv50_fence_wait`; runs `gl/tests/scenes.c` on the card in every configuration, the GL opened with `GL_OPT_EXT_TEST` and the extension entries bound from `gl_drv_get_proc` (docs/testing.md 2.6). A subdirectory, since nv50tool links `tools/linux/*.c` | the card |
+| `gl-ref/gl_ref.c` | `build/gl-ref`: the same scenes on the host's Mesa (llvmpipe, offscreen through EGL's surfaceless platform, libEGL opened at run time, `LIBGL_ALWAYS_SOFTWARE`): a check of the scenes' models against an independent GL; checks about gl/'s own limits and the card print "known" (docs/testing.md 2.7); `make gl-ref-check`, not in `make test` (it follows the host's Mesa) | libEGL |
+| `glstrings.py` | what OpenGL a Windows program asks for, from its PE files on the host: OpenGL imports, `gl*`/`wgl*`/`glu*` names and extension names found as ASCII or UTF-16LE strings (with the filter that drops non-GL tokens, listed as "not counted"), OpenGL modules named, pixel-format and driver hints, requirement messages, vendor strings, other 3D APIs; per file or aggregated per game directory (`--aggregate`), zip, .pk3 and self-extractor members in memory (`--archives`), Markdown or JSON; strictly read-only, standard library only. Tested by `tests/test_glstrings.py` in `make test` | |
+| `nouveau-dump.sh OUT` | an MMIO dump under nouveau through `nvapeek`, converted to `nv50tool dump`'s format (docs/environment.md 4.6) | the card on nouveau, root (`nvapeek`) |
+| `mmiotrace-nouveau.sh OUT` | mmiotrace of nouveau binding the card and running kmscube, read from the non-consuming `trace` file (docs/environment.md 4.6); binds through `nvlegacy-gpu-bind nouveau`; refuses without `SUDO_USER` | root, `CONFIG_MMIOTRACE` |
+
+The reference trace and dumps these scripts made are in `ref/dumps/`;
+the scripts are needed again for any new nouveau reference sequence
+(rule 5).

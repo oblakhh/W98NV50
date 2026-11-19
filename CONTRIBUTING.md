@@ -34,15 +34,44 @@ everyone, people and coding agents alike (`CLAUDE.md` repeats them).
   envytools document, a Mesa function) or "from source, unverified on
   hardware". A change to the core's register sequence: `make gen-traces`,
   review the trace diff, commit the traces with the change.
-- Findings go to the knowledge base, not into commit messages alone:
-  hardware facts to `docs/hw/`, runtime and DDI behaviour to `docs/ddi/`,
-  application behaviour to `docs/compat.md`, environment and tool quirks to
-  `docs/environment.md` and `docs/tools.md`. Write the fact in the present
-  tense with how it was verified and the date; open questions go to
-  `docs/open-points.md`.
+- Findings go to the knowledge base, not into commit messages alone (see
+  "Documentation" below).
 - Independent review found real bugs in every round of the pre-hardware
   work (channel teardown, init order, TLB flushes, fixed-function maths);
   keep an independent review for anything that writes to the card.
+
+## Who does what
+
+The project is driven by one person with coding agents. The person does
+what needs hands or root: hardware, cabling, BIOS settings, the OS
+install and Secure Boot; one-off `sudo` (kernel arguments, packages,
+`tools/vm/host-setup.sh`, `setfacl` for the evdev devices); the
+interactive Windows 98 install steps when needed; watching the screens and
+playing games with real input; signing off gates; installing the kit on a
+bare-metal PC and reporting. The agents write and maintain the code, the
+scripts and the docs, drive the headless installs, prepare ISOs and
+disks, run the card tests, VM test runs, captures and benchmarks, build
+the kit and drive a test PC over the LAN.
+
+## Documentation
+
+The docs are kept current in the same commit as the code and must work
+for a newcomer with their own machines. In short (the full rules are in
+`CLAUDE.md` "Documentation" and the map in `docs/README.md`):
+
+- Each code folder: `README.md` (current state, contents, how to use it),
+  `design.md` (the technical reference), `history.md` where useful.
+- Facts live once: hardware in `docs/hw/`, the Windows runtime in
+  `docs/ddi/`, applications in `docs/compat.md`, toolchain facts in
+  `docs/toolchain.md`, decisions in `docs/history.md`.
+- Present tense; a date only as evidence with the method. Open items only
+  in `docs/open-points.md`; closing one moves its fact to the reference
+  doc in the same commit.
+- Code comments cite docs by path, section and heading: grep before
+  renaming, never renumber. `docs/history/` and `docs/hw/history.md` are
+  append-only.
+- Generic text names no machine; the project's own machines are
+  `docs/reference-setup.md`.
 
 ## Tests before a commit
 
@@ -54,10 +83,10 @@ counts: `docs/testing.md`.
 
 ## Commits and branches
 
-Commits are small and name the phase or track: `p1: fifo: create IB-mode
-channel`, `disp: policy: ...`, `docs: ...`. Work happens on `main`
-(until 2026-11-18 the hardware work ran on `p0-hw-bringup`); push only
-when the owner asks.
+Commits are small and name the part or track: `fifo: create IB-mode
+channel`, `disp: policy: ...`, `docs: ...`. Work happens on `main`;
+larger restructurings on a short-lived branch merged back. Push only when
+the owner asks.
 
 ## Bugs in other projects
 

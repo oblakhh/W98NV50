@@ -1,19 +1,26 @@
 # Architecture
 
-How nvlegacy is built, component by component, as the code stands. The
-design and the reasons behind it are `docs/DESIGN.md`; where this page and
+How nv50-legacy (repository and internal name `nvlegacy`) is built,
+component by component, as the code stands: the binaries, the GPU core,
+the ioctl API, the display driver, the HALs, the shader compiler, the
+display engine, the tab, the OpenGL driver in summary, logging, testing
+hooks and the repository layout. It is written for developers who want
+to find their way in the code. The design and the reasons behind it are
+`docs/design.md`, how it evolved `docs/history.md`; each code folder's
+`README.md` and `design.md` go deeper into its part. Where this page and
 the code disagree, the code is right and this page is out of date.
 
-nvlegacy is a native Windows 98 SE display driver for the GeForce GTS 250
-(G92b, chipset NV92, NVIDIA's Tesla generation, "NV50 family" in nouveau's
-terms). It gives Windows 98 an accelerated GDI desktop, a DirectDraw HAL,
-and Direct3D at the full DirectX 8.1 feature level (fixed function,
-hardware T&L, vertex shaders 1.1, pixel shaders 1.1 to 1.4) under the
-DirectX 9.0c runtime, plus native modesetting with flat-panel scaling,
-a second screen on its own timing, a hardware cursor, gamma ramps, forced
-FSAA and a driver page in Display Properties. Shader models 2.0 and 3.0
-are out of scope by the owner's decision (2026-11-07): the 9.0c runtime
-runs DX9 applications on the DX8-level device.
+nv50-legacy is a native Windows 98 SE display driver for the GeForce GTS
+250 (G92b, chipset NV92, NVIDIA's Tesla generation, "NV50 family" in
+nouveau's terms). It gives Windows 98 an accelerated GDI desktop, a
+DirectDraw HAL, and Direct3D at the full DirectX 8.1 feature level (fixed
+function, hardware T&L, vertex shaders 1.1, pixel shaders 1.1 to 1.4)
+under the DirectX 9.0c runtime, an OpenGL ICD with a native GL 1.1
+subset, native modesetting with flat-panel scaling, a second screen on
+its own timing, a hardware cursor, gamma ramps, forced FSAA, a driver
+page in Display Properties, and a mini-VDD for full-screen DOS boxes.
+Shader models 2.0 and 3.0 are out of scope (`docs/design.md` "Goals and
+scope"): the 9.0c runtime runs DX9 applications on the DX8-level device.
 
 Everything is written from public sources: nouveau (the kernel driver,
 ported register sequence by register sequence), Mesa's nv50 Gallium driver
@@ -33,11 +40,11 @@ Contents:
 8. [The shader compiler](#8-the-shader-compiler)
 9. [The display engine](#9-the-display-engine)
 10. [The driver tab](#10-the-driver-tab-nv50cpldll)
-11. [The OpenGL driver](#11-the-opengl-driver-gl-phase-8)
+11. [The OpenGL driver](#11-the-opengl-driver-gl)
 12. [Logging and diagnostics](#12-logging-and-diagnostics)
 13. [Testing hooks](#13-testing-hooks)
 14. [Repository layout](#14-repository-layout)
-15. [Rules and owner decisions that shape the code](#15-rules-and-owner-decisions-that-shape-the-code)
+15. [Rules and decisions that shape the code](#15-rules-and-decisions-that-shape-the-code)
 
 ## 1. The binaries
 
@@ -100,9 +107,10 @@ and the in-process core, so the Linux tests exercise the real ABI.
 | `hal32/` | MinGW i686 | Win98, in the shared arena | `pushbuf/`, `shader/`, `core/include`, `core/settings.c`, `core/msaa.c` |
 | `shader/` | GCC (tests, interpreter, simulator), MinGW (into the HAL) | Linux and Win98 | nothing |
 | `tab32/` | MinGW i686, `windres` | Win98, in desk.cpl's process | `core/include`, `core/msaa.c` |
-| `gl/` | GCC (tests, `gl-gpu`), MinGW (into nv50gl.dll from G2) | Linux, Win98 in the game's process | `pushbuf/`, `shader/`, `core/include` |
+| `gl/` | GCC (tests, `gl-gpu`), MinGW (into nv50gl.dll) | Linux, Win98 in the game's process | `pushbuf/`, `shader/`, `core/include` |
 | `tools/linux/` | GCC | Linux host | `core/`, `pushbuf/`, `shader/` |
-| `tools/win98/` | MinGW (Win32 tools), Open Watcom (16-bit tests, `nvinput.vxd`) | Win98 | `core/include` |
+| `tools/win98/` | MinGW (Win32 tools), Open Watcom (the Win16 tests) | Win98 | `core/include` |
+| `tools/dos/` | DOS tools (VBE and timing probes) | DOS boxes, plain DOS | nothing |
 
 `core/` and `shader/` compile with both GCC and Open Watcom, in the C99
 subset `docs/toolchain.md` documents (rule 2, `make watcom-check`). SSE2
@@ -159,7 +167,7 @@ both eagerly. The PMC resets touch only GR and FIFO.
 ### 2.2 Memory
 
 **The BARs.** BAR0 is 16 MiB of MMIO, BAR1 is the 256 MiB CPU window onto
-VRAM, BAR3 is the 32 MiB instance-memory window (`docs/hw/STATUS.md`,
+VRAM, BAR3 is the 32 MiB instance-memory window (`docs/hw/card.md`,
 `lspci`): its lower 16 MiB the carve-out, its upper 16 MiB VRAM
 [0, 16 MiB), the alias where every VBE mode's PhysBasePtr points, as in
 the BARs' linear mode (`docs/hw/display.md` "Framebuffer address"). The VxD maps all three once with `_MapPhysToLinear`; VMM never
@@ -185,7 +193,7 @@ unmaps them. BAR1 and BAR3 run through their own GPU page tables once
 - **The scanout window.** `[0, bar1_ident)` is identity-mapped in BAR1
   before `0x1708` switches BAR1 to its VM, so the CPU's view of the VBE
   framebuffer does not change when the core takes the card over
-  (DESIGN.md "Take over BAR1"). `bar1_ident` is a fixed 32 MiB
+  (`docs/design.md` "Take over BAR1"). `bar1_ident` is a fixed 32 MiB
   (`NV50_BAR1_IDENT_DEFAULT`): the native base (1 MiB) plus three
   1920x1200x32 frames, a triple-buffered flip chain of the largest native
   mode (`core/tests/test_native.c test_window` checks every mode). The
@@ -198,7 +206,7 @@ unmaps them. BAR1 and BAR3 run through their own GPU page tables once
   16 MiB).
 - **The VRAM heap** (`core/vram.c`) is a first-fit allocator with
   free-list coalescing and 4 KiB granularity (`vram_alloc` from the head,
-  `vram_alloc_tail` from the tail). It is **untyped** by owner decision: all
+  `vram_alloc_tail` from the tail). It is **untyped** by design: all
   of it is what nouveau calls type 0x01, "no bank swizzle". Kinds of that
   type (pitch-linear, tiled colour 0x70, the multisampled colour kinds,
   Z32_FLOAT 0x40+ms, Z32_FLOAT_S8 0x60+ms) are accepted; the bank-swizzled
@@ -212,8 +220,8 @@ unmaps them. BAR1 and BAR3 run through their own GPU page tables once
   window at 0x700000 (`nv50_instobj_*_slow`).
 
 **The 256 MiB Windows-facing cap.** Windows sees at most 256 MiB of video
-memory (owner guidance: Win98 software misreads large sizes and runs out
-of address space). nv50.drv writes `min(VRAM, 0x10000000)` into the
+memory (Win98 software misreads large sizes and runs out of address
+space). nv50.drv writes `min(VRAM, 0x10000000)` into the
 DirectDraw shared block (`drv16/dd.c dd_refresh`, `vramSize`); the HAL
 reports that total less the scanout window to DirectDraw
 (`hal32/surface.c vid_total`). The GPU itself uses all its VRAM through
@@ -320,8 +328,8 @@ is unused): rendering, render-target copies and DirectDraw's blits stay in
 one order without fences between channels, and Win98 games run one
 context at a time. Contexts share the channel's 3D state; the HAL emits
 what a context needs when it draws. `nv50tool` and test tools use
-`NV50_CLIENT_TOOL`. `NV50_CLIENT_GL` is nv50gl.dll's (phase 8,
-`docs/plans/opengl-plan.md` 4.3; not built yet): one channel per process
+`NV50_CLIENT_TOOL`. `NV50_CLIENT_GL` is nv50gl.dll's (section 11,
+`gl/design.md`): one channel per process
 that uses OpenGL, the only kind a process owns (`CHAN_OWN`, section 2.7).
 The client type names the channel in the VxD's log and the hang dump.
 
@@ -418,7 +426,7 @@ pushbuffer: the next entry from any process takes the lock over at once
 and drops them (`hal_recover`: `chan_drop_unkicked`, `pb_drop_unkicked`),
 then the 2D and 3D state is emitted again (section 5).
 
-Channels take the same path (`CHAN_OWN`, phase 8: nv50gl.dll's channel,
+Channels take the same path (`CHAN_OWN`: nv50gl.dll's channel,
 one per process; never the GDI or the DirectDraw channel). At
 `Destroy_Process` the process's channels go first, each once the GPU is
 idle on it (`fifo.c nv50_chan_gpu_idle`: everything kicked fetched and out
@@ -474,8 +482,8 @@ it. `THERM_GET`/`THERM_SET` serve the tab's live readout.
 
 **Clocks** (`core/clk.c`, nouveau's `clk/nv50.c` read paths). The card
 runs at the clocks the VBIOS set at power-on; the driver never
-reprograms a PLL (owner decision: stability first, the card is fast
-enough for Win98 games). `CLOCKS_GET` decodes core, shader, memory,
+reprograms a PLL (stability first, the card is fast enough for Win98
+games; `docs/history.md` "Decision log" 2026-11-09). `CLOCKS_GET` decodes core, shader, memory,
 vdec, host and dom6 from the PLL registers for the log and the profile.
 The VBIOS's own init scripts on this card cannot compute those PLLs either
 (their limit records have no input range), so nouveau never reclocks them
@@ -638,7 +646,7 @@ which sets the desktop mode again (a native `MODE_SET` re-initialises the
 display engine), reloads the palette at 8 bpp and re-runs the GDI
 channel's self-test. `PhysicalDisable` (text mode at exit, shutdown,
 driver change) releases the engine first. Around all of it nv50.drv
-reports the screen to the VxD (`SCREEN_SET`, phase 8 step G4): not
+reports the screen to the VxD (`SCREEN_SET`): not
 Windows' first thing in `SwitchToBgnd`, in `PhysicalDisable` and before
 every mode set, Windows' with the mode after every set that succeeded;
 `SwitchToFgnd` itself reports nothing (its mode set does), and the core
@@ -655,7 +663,7 @@ the VBIOS has taken the core channel for its own mode set: nothing is
 pushed into it then, only the cursor channels go down. In a DOS VM that
 has set a VBE mode the mini-VDD also traps the CRTC ports and writes the
 display start's three registers as one (`DosFlip`;
-`docs/plans/minivdd-plan.md`). The re-take's
+`vxd/design.md`). The re-take's
 core channel init waits for the engine to be idle for 500 us on end (the
 unstick of the VBIOS's channel takes up to a frame and bit 31 flickers
 meanwhile), and a mode set that fails is tried once more from a
@@ -728,7 +736,7 @@ cache) is global. Consequences that shape the code:
   KERNEL are avoided.
 - Every callback runs between `hal_enter` and `hal_leave`
   (`hal32/vxd.c`), which take and give back **the HAL lock**
-  (`hal32/lock.h`, docs/plans/hal-lock-plan.md): one recursive lock in the
+  (`hal32/lock.h`, `hal32/design.md`): one recursive lock in the
   shared data, its word the owner's thread id taken with a locked
   compare-exchange, also taken by `DriverInit` and `DllMain`. A waiter
   yields (`Sleep(0)`, then `Sleep(1)`), logs a loud line after 3 s and
@@ -741,10 +749,10 @@ cache) is global. Consequences that shape the code:
   takeover runs `hal_recover` (unkicked words dropped, the 2D and 3D state
   emitted again, a DrawPrimitives2's per-call state and the profile's
   open categories forgotten; a table the old owner was halfway through is
-  not repaired). `hal_leave_fault` is the fault handler's (item 12).
+  not repaired). `hal_leave_fault` is the fault handler's (below).
   Uncontended, the lock costs a locked compare-exchange and a few stores
   per entry: 15 ns measured alone, nothing to see in 3DMark2001 SE (lock
-  on 23251, off 23262, means of three runs, 2026-11-14; docs/compat.md). The runtime serialises the callbacks too in every run on
+  on 23251, off 23262, means of three runs; docs/compat.md). The runtime serialises the callbacks too in every run on
   record (the Win16 lock and another, docs/ddi/runtime.md section 5), so
   the lock waits only after a death or a fault. Registry switches
   (`HKLM\Software\nvlegacy\nv50`): `LockOff`, `LockHoldMs`, `LockTest`,
@@ -754,7 +762,7 @@ cache) is global. Consequences that shape the code:
   `hal_process_alive`.
 - Every callback is a `HAL_ENTRY` (`hal32/hal.h`) and runs inside **a
   structured-exception frame** (`hal32/guard.c`, `hal32/seh.h`,
-  docs/plans/seh-plan.md, stabilisation item 12): `hal_call` links a
+  `hal32/design.md`): `hal_call` links a
   registration record at `fs:[0]` around `hal_enter`, the body and
   `hal_leave` (a 20-instruction trampoline, a top-level `__asm__`: GCC
   for 32-bit Windows has no `__try`). A fault inside reaches this frame first (it is the
@@ -774,8 +782,8 @@ cache) is global. Consequences that shape the code:
   terminated (that wedges DDRAW.DLL's other clients). A Direct3D context
   that faults 16 times is dead: its entries answer `D3DHAL_CONTEXT_BAD`
   without running until ContextDestroy. Windows 98 dispatches the fault
-  on the faulting thread with the runtime's locks held, so before item 12
-  a fault hung Windows; now the application gets an error from one call
+  on the faulting thread with the runtime's locks held, so without the frame
+  a fault hangs Windows; now the application gets an error from one call
   and goes on (docs/ddi/runtime.md section 10). Cost: 4.2 ns an entry (an empty entry 3.6 ns without the frame, 7.7 ns with it); 3DMark2001 SE 0.2 % lower with the frame in four pairs of runs (docs/compat.md). Switches:
   `SehOff` (no frame), `SehTest`, `SehTestPid`, `SehTestAfter`,
   `SehTestCount` (fault injection, `haltest fault`).
@@ -927,7 +935,7 @@ for cube maps) and `GetDriverInfo2`.
 
 The texture layout and the TIC and TSC words are not the HAL's own:
 `pushbuf/g3d_tex.c` builds them from API-neutral descriptions for the HAL
-and the OpenGL driver (step G3 of phase 8, below and section 11).
+and the OpenGL driver (below and section 11).
 
 **The DP2 token loop** (`dp2.c`). `DrawPrimitives2` walks every token by
 its DDK payload size; tokens it does not know go to the runtime's parser,
@@ -1019,8 +1027,7 @@ palettized textures. Anisotropic filtering takes `MAXANISOTROPY` up to 16;
 the `aniso` setting forces a minimum level on linear minification. A lower
 mip level or a cube face set on its own samples nothing (the runtimes
 never hand one over). `TEXBLT` copies level by level with the CPU; managed
-textures arrive as system-to-video Blts. The split since phase 8's step
-G3: `g3d_tex` holds the layout (level offsets, tile modes, pitches, the
+textures arrive as system-to-video Blts. The split: `g3d_tex` holds the layout (level offsets, tile modes, pitches, the
 face stride, the size), the formats' hardware side (TIC word 0, block
 size, the 2D engine's raw-copy format), the TIC entry and the TSC entry
 from filter, wrap per axis, anisotropy, LOD bias and range, border colour
@@ -1061,7 +1068,7 @@ depths on the card); the CPU conversion stays as the fallback. After a
 writable Lock the CPU converts the changed bands back and M2MF writes the
 depth before the next draw (`zeta_upload`).
 
-**FSAA** (`shadow.c`, `core/msaa.h`, `docs/plans/fsaa-plan.md`). A shadow
+**FSAA** (`shadow.c`, `core/msaa.h`, `hal32/design.md`). A shadow
 may hold 2, 4 or 8 samples a pixel: a block-linear surface of
 `(w << ms_x) x (h << ms_y)` elements (2x = 2x1, 4x = 2x2, 8x = 4x2) of a
 multisampled kind, `MULTISAMPLE_MODE` with the targets, the scissors and
@@ -1244,9 +1251,9 @@ interface.
   built by `ffkeys.c ff_build_keys` (`frontend/keys.h`). The vertex key:
   XYZRHW, blending and tweening, normals, lighting with the count of each
   light type, material sources, specular and local viewer, fog mode
-  (and OpenGL's eye distance, `fog_eye`, phase 8 G10),
+  (and OpenGL's eye distance, `fog_eye`),
   point size, per stage texture coordinate generation, source, dimensions,
-  transform and projection (and, phase 8 G21, OpenGL's lighting rules
+  transform and projection (and OpenGL's lighting rules
   `gl_light` and its generation per component `tc_glgen`, set by
   `ff_gl_vertex` for OpenGL only). The pixel key: per stage colour and alpha
   operations and arguments, the texture type, bump mapping, result
@@ -1266,7 +1273,7 @@ interface.
   have the same stages built in, and the colour key's discard in the
   pixel program.
 
-**The IR** (`shader/ir/`, contract `shader/ir/README.md`). A linear list of
+**The IR** (`shader/ir/`, contract `shader/ir/design.md`). A linear list of
 vec4 instructions with swizzles, write masks, source modifiers (abs, neg,
 bias, bx2, complement, x2), result shift and saturate, structured control
 flow, and an I/O slot table linked by semantic. Register files: temps,
@@ -1276,7 +1283,7 @@ registers, predicates, and `BUMPENV`, the driver-side aux constants
 shader means is explicit: the backend never sees D3D tokens or versions.
 Every front end finishes with `ir_compute_usage` and `ir_validate`.
 
-**The backend** (`shader/backend/nv50/`, contract in its `README.md`):
+**The backend** (`shader/backend/nv50/`, contract in its `design.md`):
 
 | Stage | File | What |
 | --- | --- | --- |
@@ -1291,7 +1298,7 @@ fixed-function) constants, c-space 1 the aux constants. Immediates are
 `mov` instructions, never constants.
 
 **Hardware rules the backend obeys** (each measured on the card;
-`shader/backend/nv50/README.md` sections 4-6, `docs/hw/STATUS.md`):
+`shader/backend/nv50/design.md` sections 4-6, `docs/hw/3d.md`):
 
 - A texture fetch's results arrive asynchronously; a read waits only if
   it reads the fetch's first destination register. The backend writes only
@@ -1317,15 +1324,14 @@ fixed-function) constants, c-space 1 the aux constants. Immediates are
   holds them at the provoking vertex's c / w (wrong under perspective),
   so under D3DSHADE_FLAT and GL_FLAT the pixel programs take their
   colours as flat inputs instead (`ffps_key.flat`, `ps_flat`;
-  docs/hw/3d.md, 2026-11-17).
+  docs/hw/3d.md).
 - 1D textures are sampled as 2D of height 1.
 - Cube maps filter within a face. On the card that needs CLAMP_TO_EDGE
   addressing on the faces (with WRAP, linear filtering pulls in a face's
   opposite edge); the card-test runner sets it, and the HAL forces it on
-  cube samplers whatever the application's address states say (since
-  2026-11-15; since step G3 the flag `G3D_SAMPLER_CUBE` of
-  `pushbuf/g3d_tex.h`, which `hal32/d3d/texture.c` `sampler()` sets and
-  gl/ will set for its cube maps).
+  cube samplers whatever the application's address states say (the flag
+  `G3D_SAMPLER_CUBE` of `pushbuf/g3d_tex.h`, which `hal32/d3d/texture.c`
+  `sampler()` and gl/'s cube maps set).
 
 **The CPU interpreter** (`shader/interp/`, Linux only) executes the IR
 with libm floats and a small software sampler; it is the executable
@@ -1355,7 +1361,7 @@ Native modesetting is a port of nouveau's NV50 display code
 (`nvkm/engine/disp/nv50.c` with the G84 class, and the dispnv50 side:
 `core507d`, `head507d`, `sor507d`, `dac507d`). It was developed on Linux
 with `nv50tool disp-*` and runs in the VxD behind the api.h display calls.
-`core/disp/README.md` is the detailed account; `docs/display-policy.md` the
+`core/disp/design.md` is the detailed account; `docs/display-policy.md` the
 policy.
 
 | Piece | File | What |
@@ -1464,336 +1470,54 @@ DLL is an ordinary per-process DLL: x87 code, no C runtime, imports from
 KERNEL32, USER32 and GDI32; comctl32 is bound at run time. It logs to
 port 0xE9.
 
-## 11. The OpenGL driver (gl/, phase 8)
+## 11. The OpenGL driver (gl/)
 
-Phase 8 adds a fifth binary, `nv50gl.dll`, an installable client driver
-that Windows 98's own `OPENGL32.DLL` loads into a game's process
-(docs/plans/opengl-plan.md sections 2 and 4). Its GL implementation is
-`gl/`, which exists since G1 (2026-11-15) and runs on the card from
-Linux; its Windows shell is `gl32/` (G2, 2026-11-15; below):
+`nv50gl.dll` is the fifth binary: an installable client driver that
+Windows 98's own `OPENGL32.DLL` loads into a game's process. Its GL
+implementation is `gl/`; its Windows shell is `gl32/`. The detailed
+account (the pieces of gl/, textures, units, arrays, clip planes, fog,
+combine, lighting, coordinate generation, cube maps, forced FSAA, the
+shell's exports, the swap, the log) is `gl/design.md`; what OPENGL32.DLL
+really does is `docs/ddi/runtime.md` 15a. In summary:
 
 - **A narrow interface.** `gl/gl_drv.h` is everything a shell asks of
-  gl/: open the process's GL, contexts, drawables (a back buffer and a
-  depth/stencil buffer of a size and desktop format), make current, the
+  gl/ (the process's GL, contexts, drawables, make current, the
   336-entry dispatch table in `GLDISPATCHTABLE` order, extension
   functions by name, the copy out of a back buffer, "the channel is
-  lost". `gl/gl_os.h` is everything gl/ asks of its host: memory, a log
-  line, buffer objects, the channel and its fences, time, (G10) the
-  driver's forced anisotropy and (G11) its forced FSAA with the VRAM
-  free. gl/ has no OS
-  header and no C runtime beyond memcpy/memset/memcmp; GCC builds it for
-  the tests and the card runner, MinGW for the DLL (not Open Watcom).
-- **Its own channel.** One channel per process, its own PGRAPH context,
-  nothing shared at run time with nv50hal.dll; source is shared at build
-  time: `pushbuf/` (pb, g3d, and g3d_tex for the texture layout and the
-  TIC/TSC entries the HAL also uses, step G3), the shader compiler's
-  fixed-function generators. Every draw runs a generated program pair: `gl/ffmap.c`
-  turns GL state into the generators' `struct ff_d3d_state` and the GL
-  matrices into their constants.
-- **GL's conventions on the hardware** (`gl/hwstate.c`, docs/hw/3d.md
-  "OpenGL's conventions"): the buffers are stored top-down like the
-  screen and the viewport flips y; clip z stays in [-w, w]; the front
-  face is not flipped (the hardware decides facing on the stored
-  picture); flat shading from the last vertex, which the hardware applies
-  by GL's table including a polygon's first vertex (to the pixel
-  program's flat colour inputs: GL_FLAT is a bit of the pixel key); GL's numbers for
-  comparisons, blend factors and stencil operations pass through.
-- **The pieces**: `context.c` (screen, contexts, drawables, kicks and
-  fences, a 16 MiB vertex ring in four fenced segments), `state.c`,
-  `get.c`, `caps.c` (what is reported, each row naming the scene that
-  allows it: rule 1), `matrix.c`, `imm.c` (glBegin/glEnd into a 36-byte
-  layout, or the 64-byte one since G21), `draw.c` (the program cache, differential constant uploads,
-  the draw), `fb.c` (buffers, cleared once before their first use since
-  G10 because the Z32_FLOAT depth buffer's stale VRAM fails even window
-  depth 0 under GL_LEQUAL; glClear, glReadPixels, the copy out),
-  `tex.c` (textures, below; anisotropy and `glGetTexParameter`, G10;
-  cube maps, G21), `light.c` and `texgen.c` (G21, below),
-  `arrays.c` (vertex arrays, G8), `util.c`;
-  `gl/gen/gl_entries.[ch]` generated by `tools/gen/gldispatch.py`
-  from the committed table (implemented entries, generated conversions,
-  stubs that log their name once) and, since G8, from `gl/gen/glext.in`:
-  the extension entries (`glActiveTextureARB`, the 32
-  `glMultiTexCoord*ARB`, `glLockArraysEXT`, `glDrawRangeElements(EXT)`,
-  ...), which `gl_drv_get_proc` hands out only while `caps.c` reports
-  their extension. Tests: `gl/tests` (host, `make test`; the fake channel
-  carries out clears, 2D copies and every draw's vertex fetch) and
-  `tools/linux/gl-gpu` (the card, `make hw-test`), both running the
-  scenes of `gl/tests/scenes.c` that the guest's `gltest` runs through
-  `OPENGL32.DLL`; `tools/linux/gl-ref` runs the same scenes on the
-  host's Mesa (llvmpipe) as a check of their models.
-- **Textures** (`tex.c`, G5, 2026-11-15). Objects by the application's
-  names in a hash table per namespace, a default texture per context;
-  contexts share a namespace through `gl_drv_share` (`DrvShareLists`).
-  Level 0 allocates the whole chain in `pushbuf/g3d_tex`'s layout (kind
-  0x70, every level); a texel is stored by the base internal format
-  whatever resolution was asked: RGBA and RGB in four bytes
-  (`G3D_TF_RGBA8`, `G3D_TF_RGBX8`), luminance, alpha and intensity in one
-  and luminance-alpha in two, sampled through TIC swizzles (Mesa's
-  L8/A8/I8/L8A8 rows). The CPU converts the client's pixels into rows of
-  the stored format in the vertex ring; the 2D engine copies them raw into
-  the level after `GRAPH_SERIALIZE`, in order with the draws, and the next
-  textured draw flushes the TIC/TSC and texture caches. TIC entries are a
-  cache over the table's 2048, handed out by a clock hand to entries no
-  queued batch reads (each entry carries the fence of the last batch that
-  bound it); TSC entries are a cache of their eight words; a chain is
-  freed once the fence of its last batch has passed. Before a draw
-  `gl_tex_validate` decides whether unit 0 samples (`GL_TEXTURE_2D` on
-  and the texture complete) and binds its entries; `ffmap.c` turns the
-  environment mode and the base format into stage 0's Direct3D
-  operations (`gl_tex_env_stage`, GL 1.1 table 3.11; `GL_BLEND` as
-  `LERP` with the environment colour as the stage constant), so the
-  program cache needs no new key field.
-- **Two texture units** (G8, 2026-11-15; `GL_ARB_multitexture`). Each
-  unit has its binding, environment, `GL_TEXTURE_2D`, texture matrix
-  stack and current coordinates; `glActiveTextureARB` picks the one the
-  state calls act on, `glClientActiveTextureARB` the coordinate array.
-  Unit u is the generators' stage u (TEXCOORDu, sampler u, its own TIC
-  and TSC binding); a unit that is off before one that is on passes the
-  colour on, the stages end after the last unit that is on. The
-  immediate layout's second coordinates are unit 1's.
-- **Vertex arrays** (`arrays.c`, G8). A draw copies the element range its
-  indices span into the vertex ring and binds one hardware array per input
-  of the vertex program, at the address of the range's first element:
-  arrays in a format the hardware fetches (2 or 3 floats of position, 2
-  to 4 of texture coordinates, 3 of a normal, RGBA bytes) byte for byte
-  at the client's stride (interleaved ones in one copy), the rest
-  converted on the CPU (positions divided by w, colours to bytes and
-  normals to floats by table 2.6, coordinates to four floats: since G21 q
-  is divided per fragment, not on the CPU); an array that is off is a constant attribute
-  (`VTX_ATTR`). The indices go inline less the range's first
-  (`VB_ELEMENT_U32`, pairs in `VB_ELEMENT_U16`), as the HAL sends them.
-  Between `glLockArraysEXT` and `glUnlockArraysEXT` the arrays enabled at
-  the lock are copied once for the locked range and reused while their
-  pointer, size, type, stride and ring segment hold (a segment taken
-  again bumps its generation) and until a gl*Pointer call or
-  glEnable/DisableClientState names the array again, also with the same
-  address (the Quake III engine's fog pass rewrites and re-specifies
-  tess.svars.colors under the lock: Return to Castle Wolfenstein's
-  fogged models, docs/compat.md). A draw whose copies would take more than
-  3 MiB is drawn in the immediate layout, in pieces that draw the same.
-- **User clip planes** (G8): `glClipPlane` keeps the plane in eye
-  coordinates (through the inverse of the modelview at the call, 2.11),
-  which are the generators' view space; the vertex program writes a clip
-  distance per enabled plane and `g3d_programs` enables them, as for the
-  HAL's planes.
-- **Fog** (G10, 2026-11-16; GL 1.1 3.10). `glFog` keeps table 6.8's
-  state in `state.c`; `ffmap.c` gives the generators table fog in GL's
-  mode (the factor per pixel after the texture stages, rgb only) and
-  `gl_ffmap_keys` turns its depth into GL's eye-space distance with the
-  shared `ff_fog_distance` (shader/frontend/keys.h): the vertex program
-  passes the signed eye z, the pixel program takes |z| per fragment
-  (`ffps_key.fog_abs`), so the projection does not matter and a
-  primitive crossing the eye plane is fogged by each fragment's own
-  distance; with `GL_NV_fog_distance` also the signed z (`GL_EYE_PLANE`)
-  or |eye xyz| per vertex (`GL_EYE_RADIAL_NV`, `ffvs_key.fog_eye`). The
-  colour, end, 1/(end - start) and density are the pixel program's
-  constants. Direct3D's keys never carry the two new fields
-  (test_ffkeys' digest of what Direct3D's states compile to).
-- **The combine environment** (G18, 2026-11-16;
-  GL_EXT/ARB_texture_env_combine, GL_NV_texture_env_combine4). A unit in
-  `GL_COMBINE` mode keeps its functions, sources, operands and scales
-  (`struct gl_combine`, tex.c) and `gl_tex_combine_stage` turns them
-  into its texture stage: the sources are the stage arguments (TEXTURE,
-  the unit's environment colour as the stage's CONSTANT, the primary
-  colour as DIFFUSE, PREVIOUS as CURRENT), the operands the COMPLEMENT
-  and ALPHAREPLICATE modifiers, the functions Direct3D's operations
-  (SELECTARG1, MODULATE, ADD, ADDSIGNED, SUBTRACT, LERP with GL's Arg2
-  as arg0), a scale the 2X and 4X operations where Direct3D has them.
-  Where it has none the pixel key has OpenGL's fields, 0 for Direct3D:
-  a stage's colour and alpha shift (the result times 2 or 4 before the
-  saturation), a fourth argument with two operations (combine4's
-  Arg0 Arg1 + Arg2 Arg3 and its signed form) and two selectors (zero;
-  another stage's texture), taken only from a stage that says it is
-  OpenGL's (`ff_tss.gl`). `GL_EXT_texture_lod_bias` is the unit's bias in
-  the TSC entry of whatever texture it samples; `GL_SGIS_texture_lod`'s
-  base and maximum level are the TIC entry's first and last level, its
-  clamps the TSC's.
-- **Errors in the log** (G18): every generated entry leaves its number
-  in `gl_entry_cur`, and `gl_error` logs the first GL error of each entry
-  and process with the entry's name (an enumerated argument with its
-  values); `draw.c` logs each new pixel program's stages. A game's log
-  thus shows what it asked that gl/ refused and which environments it
-  set.
-  `glHint` keeps every GL 1.1 target and follows none (fog per pixel,
-  perspective-correct interpolation whatever it says), logging a mode
-  not followed once.
-- **When a batch goes to the GPU** (G22, 2026-11-16): at the swap, at
-  glFlush and glFinish, when the pushbuffer or the vertex ring needs it,
-  and after the draw that brings the commands not yet handed over to
-  `GL_KICK_WORDS` (4096; `gl_draw_done` in `context.c`, called at the end
-  of an array draw and of a glBegin draw), so that the GPU draws while
-  the program makes the rest of its frame. Without the last, a program
-  that calls glFinish every frame (Unreal Tournament 2003, Quake III)
-  had the GPU idle while it made the frame and waited while the GPU drew
-  it. A context's end logs what it drew and the process's kicks, ring
-  segments and fence waits by who asked ("context drew: ...", "the
-  process so far: ...").
-- **Lighting** (G21, 2026-11-16; GL 1.1 2.13, for Unreal Tournament
-  2003). `light.c` keeps glLight, glLightModel, glMaterial and
-  glColorMaterial's state (tables 6.9-6.11): a light's position through
-  the modelview at the call, its spot direction through the matrix's
-  upper-left 3x3, both in eye coordinates; the colour material's tracked
-  components follow the current colour. `ffmap.c` gives the generators
-  GL's lights by type (w 0 directional, a cutoff of 180 a point light,
-  else a spot light) in their slot order, the material, the light
-  model's ambient and the normal matrix (the inverse of the modelview's
-  upper-left 3x3) as vertex constants, GL_COLOR_MATERIAL as material
-  sources, a specular term only where a light and the front material
-  have one; where GL's rules are not Direct3D's the shared
-  `ff_gl_vertex` (shader/frontend/keys.h) sets OpenGL-only key fields
-  after `ff_build_keys` (`ffvs_key.gl_light`: the viewer at +z, the spot
-  rho^exponent inside the cutoff, no range, max(N.L, 0) and max(N.H,
-  0)^shininess, GL 1.1's single colour with the specular term in the
-  primary colour and no specular add in the pixel key). A directional
-  light with a cutoff has one spot factor for every vertex, which scales
-  its colours. Two-sided lighting is kept and answered, drawn one-sided.
-- **Normals and the wide immediate layout** (G21): a primitive whose
-  vertex program reads more than the 36-byte layout has
-  (`gl_ffmap_needs`: the normal for lighting or a generation that reads
-  it, a unit's r and q for a generation, its texture matrix or a cube
-  map) is assembled in a 64-byte layout (the current normal, all four
-  coordinates of each unit) and bound for its own draw; a q other than 1
-  takes a primitive into it at its vertex. Normal arrays are fetched as
-  floats or converted (table 2.6); the current normal is the constant
-  where the array is off. Without lighting, generation or a q nothing
-  changes for the first group's games.
-- **Coordinate generation, the texture matrix, projection** (G21; 2.10.4,
-  2.10.2). `texgen.c` keeps glTexGen per unit (the eye plane as p M^-1 at
-  the call). For a unit that samples, `ffmap.c` passes each enabled
-  component's mode to `ff_gl_vertex` (`ffvs_key.tc_glgen`, per component:
-  OBJECT_LINEAR, EYE_LINEAR, SPHERE_MAP with GL's eye down -z,
-  REFLECTION_MAP, NORMAL_MAP) with the planes as vertex constants
-  (`FFVS_C_TEXGEN`), applies the unit's texture matrix (unapplied before
-  G21) to all four coordinates where it is not the identity (Direct3D's
-  COUNT4) and divides by q per fragment (PROJECTED) where q may not be 1:
-  a generated q, a matrix whose last row is not (0, 0, 0, 1), a q in the
-  draw's coordinates (`gl_ffmap_src`: the immediate mode's, an array of
-  four components, the current coordinates). Texture coordinate arrays
-  are fetched with all their components.
-- **Cube maps** (G21, `GL_ARB_texture_cube_map`): each unit has
-  a cube map binding beside its 2D one (a default cube map per context)
-  and an enable that wins over GL_TEXTURE_2D; a cube texture object has
-  six faces' images and one allocation of six chains in `g3d_tex`'s cube
-  layout (each face one face stride on), a TIC entry of target CUBE and a
-  sampler clamping every axis (`G3D_SAMPLER_CUBE`); an incomplete cube
-  map (the extension's cube completeness, per face with G18's base and
-  maximum level) leaves the unit off. `GL_TEXTURE_WRAP_R` (GL 1.2) is
-  kept and answered while the extension is reported: Unreal Tournament
-  2003 sets it on its cube maps.
-- **`GL_EXT_rescale_normal`** (G22): the factor 1 / sqrt(m31^2 + m32^2 +
-  m33^2) of the inverse modelview is multiplied into the normal matrix's
-  constants (`ffmap.c` `normal_matrix`); the generated programs and
-  their keys are the ones without it.
-- **Anisotropic filtering** (G10, `GL_EXT_texture_filter_anisotropic`):
-  `GL_TEXTURE_MAX_ANISOTROPY_EXT` per texture into the TSC entry through
-  `g3d_tsc_entry`'s `max_aniso` (16 at most), on a linear minification
-  only; the driver tab's forced level comes through `gl_os.aniso` (gl32:
-  `SETTINGS_GET` at most every 250 ms), asked once a batch, and raises a
-  linear minification to it as the HAL's `texmap_sampler` does; a
-  texture's TSC entry is made again when it changes. `glGetTexParameter`
-  answers every parameter `tex.c` keeps.
-- **Forced FSAA** (G11, `gl/fb.c`): the driver tab's `fsaa` comes
-  through `gl_os.fsaa` (gl32: `SETTINGS_GET` read afresh) when a
-  drawable's buffers are made, at its creation and at every new size.
-  At 2, 4 or 8 the drawable gets a colour buffer and a Z32_S8_X24
-  buffer of that many samples a pixel, core/msaa.h's layout and kinds
-  (4x/8x compressed, as the HAL's forced shadows and Z companions),
-  drawn with MULTISAMPLE_MODE, multisample rasterization and points by
-  the D3D raster rule (GL's multisample square); its single-sampled
-  colour buffer stays the picture every copy out reads, written by the
-  HAL's bilinear resolve (`nv50_ms_resolve_blit`, 8x through a 2w x h
-  intermediate) before the swap's copy, a front present and a colour
-  `glReadPixels`, when something was drawn since the last one (a flag
-  set by every draw and clear). Depth reads give the mean of a pixel's
-  samples, stencil reads the centremost sample. The application sees
-  nothing else: no pixel format, no `GL_ARB_multisample`, one sample a
-  pixel. A level falls back one at a time, logged, while the buffers
-  would leave less than 128 MB of `gl_os.vram_free` (gl32: the core's
-  heap less every buffer object, `BO_STATS`), exceed 8192 elements or
-  are refused. Unlike Direct3D's forcing (flip chains only) it covers
-  windowed programs too: GL has one path for both.
-- **What waits for the card and the guest** (rule 1, `caps.c`): an
-  extension or limit whose code is in but whose scenes have not passed
-  on the card and in the guest is a pending row; under `GL_OPT_EXT_TEST`
-  (gl-gpu, the host tests) it works as if reported, without appearing in
-  `GL_EXTENSIONS`. G8's rows waited there until 2026-11-16 and are
-  reported since: `GL_ARB_multitexture` (with
-  `GL_MAX_TEXTURE_UNITS_ARB` 2), `GL_EXT_compiled_vertex_array`,
-  `GL_EXT_texture_env_add`, `GL_EXT_bgra` (the `GL_BGR_EXT`/`GL_BGRA_EXT`
-  client formats of `glTexImage2D`, `glTexSubImage2D`, `glReadPixels`),
-  `GL_EXT_draw_range_elements` (`glDrawRangeElements` and its EXT name),
-  `GL_MAX_CLIP_PLANES` 6. G10's waited there (their rows on the local
-  branch `g10-caps`) and are reported since 2026-11-16:
-  `GL_NV_fog_distance`, `GL_EXT_texture_filter_anisotropic` and
-  `GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT` 16. G21's waited there (their
-  rows on the local branch `g21-caps`) and are reported since
-  2026-11-16: `GL_MAX_LIGHTS` 8, `GL_ARB_texture_cube_map` and
-  `GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB` 2048; G22's
-  `GL_EXT_rescale_normal` likewise.
-
-**The shell, `gl32/`** (what Windows asks of an ICD; what `OPENGL32.DLL`
-really does is docs/ddi/runtime.md 15a):
-
-- **Being found.** `OPENGL32.DLL` asks the display driver with two
-  escapes; nv50.drv's `Control` (`drv16/control.c`) answers
-  `QUERYESCSUPPORT` for `OPENGL_GETINFO` and the escape itself with
-  `{2, 1, "NV50GL"}`. The INF's `OpenGLDrivers` value turns the name
-  into `nv50gl.dll`. Without the value or the DLL the system's software
-  renderer serves, as before.
-- **`icd.c`**: the eighteen `Drv*` exports. Three pixel formats on a
-  16- or 32-bpp desktop (the desktop's colour format; depth 24 with
-  stencil 8, depth 24, depth 16; one kind of buffer underneath), none
-  when `GlOff` is set, on another depth or without a VxD that has
-  `SCREEN_GET`: `OPENGL32.DLL` then lists only its generic formats. A
-  window that got a format is remembered by its handle; its drawable is
-  made at the first `DrvSetContext` in the client area's size and
-  follows it at `DrvSetContext` and after each swap. The process's GL
-  (`gl_drv_open`) comes up with the first context and is closed with
-  the last. `DrvSetContext` returns the 336-entry table of
-  `gl_drv_table`. One GL thread at a time: the current context is
-  process-wide in gl/.
-- **The swap** (`DrvSwapBuffers`; G6 and G7, 2026-11-16). Always a copy
-  by the 2D engine on the GL channel, after the frame's 3D work. Per
-  swap: the rule (`core/settings.c nv50_flip_rule` with the driver's
-  vsync and frame-limit settings, read with `SETTINGS_GET` every 250 ms,
-  and the drawable's interval from `WGL_EXT_swap_control`, 1 by
-  default); with a wait `gl_drv_finish` (the frame's GPU work) and then
-  the display's blank after the refreshes asked for, found by polling
-  `SCANOUT_STATUS` (the raster outside the desktop's picture; counted by
-  time from the last blank's start); a frame limit that is no whole
-  number of refreshes by time; then the window's visible region
-  (`GetRandomRgn(SYSRGN)`, DC-relative on Windows 98, moved by
-  `GetDCOrgEx`), then `SCREEN_GET`, and one copy a rectangle to the
-  desktop at `fb_gpu + fb_offset` while the display is Windows' and has
-  the drawable's depth; else the frame is dropped (its drawing is still
-  kicked). At most two frames ahead of the GPU (`nv50_flip_lead`). The
-  drawable follows the client area after every swap. With
-  `glDrawBuffer(GL_FRONT)` gl/ calls the shell at `glFlush` and
-  `glFinish` (`gl_os.front`), which copies the same way without the
-  rule. The log has a line for every change of the rule and of the
-  screen's generation and, when a window or the GL goes, its counts
-  (swaps, copies, dropped frames, blanks missed).
-- **`vxd.c`**: `gl_os` over nv50core.vxd. `CHAN_CREATE` as
-  `NV50_CLIENT_GL` (1 MiB pushbuffer, 2048 IB entries) with `CHAN_OWN`,
-  `BO_ALLOC` with `BO_OWN` for every buffer, so a process that dies
-  leaves nothing (section 2.7). Fences are the channel's reference
-  counter (`pb_ref`), polled on the control page; after 2 s a
-  `FENCE_WAIT` that cannot succeed makes the core write its hang dump,
-  the wait fails and gl/ marks the channel lost (rule 7). The same for a
-  pushbuffer that gets no room.
-- **Log and faults.** Lines start `gl: ` and go where the HAL's go
-  (`LOG_WRITE`'s targets: port 0xE9 in the VM, the ring on a PC). Every
-  export logs its arguments, answer, thread and the Win16 lock's count:
-  its first four calls, then at powers of two; all with `GlLog` = 1
-  (`HKLM\Software\nvlegacy\nv50`, read when the DLL loads, as
-  `GlOff` and `GlClampSpec`, which makes `GL_CLAMP` GL 1.1's clamp with
-  the border colour, `gl_os.options`; by default it is clamp-to-edge,
-  the plan's D3). `DrvShareLists(a, b)` gives b a's texture names
-  unless b has names of its own. Each export runs inside a frame at `fs:[0]` whose handler
-  logs `gl: FAULT in DrvX: code, address, nv50gl+offset, registers` and
-  passes the fault on to the application; the link map
-  (`build/win98/gl32/nv50gl.map`) names the function. The `gl*` entries
-  have no frame.
+  lost"); `gl/gl_os.h` is everything gl/ asks of its host (memory, a log
+  line, buffer objects, the channel and its fences, time, the driver's
+  forced anisotropy and FSAA, the VRAM free). gl/ has no OS header and no
+  C runtime beyond memcpy/memset/memcmp; GCC builds it for the tests and
+  the card runner, MinGW for the DLL.
+- **Its own channel.** One channel per process (`NV50_CLIENT_GL`, owned
+  with `CHAN_OWN`, section 2.7), its own PGRAPH context, nothing shared
+  at run time with nv50hal.dll. Source is shared at build time:
+  `pushbuf/` (pb, g3d, g3d_tex for the texture layout and the TIC/TSC
+  entries) and the shader compiler's fixed-function generators. Every
+  draw runs a generated program pair: `gl/ffmap.c` turns GL state into
+  the generators' `struct ff_d3d_state` and the GL matrices into their
+  constants.
+- **GL's conventions on the hardware** (`gl/hwstate.c`, `docs/hw/3d.md`
+  "OpenGL's conventions"): buffers stored top-down with the viewport
+  flipping y, clip z in [-w, w], the front face not flipped, flat shading
+  from the last vertex, GL's numbers for comparisons, blend factors and
+  stencil operations passed through.
+- **The entry points** come from `gl/gen/gl_entries.[ch]`, generated by
+  `tools/gen/gldispatch.py` from `gl/gen/gl11.in`, `gl_impl.in` and
+  `glext.in`: implemented entries, generated conversions, and stubs that
+  log their name once. Extension entries are handed out only while
+  `gl/caps.c` reports their extension (rule 1).
+- **The shell** (`gl32/`): nv50.drv answers `OPENGL_GETINFO` with
+  `NV50GL`; the eighteen `Drv*` exports; three pixel formats on a 16- or
+  32-bpp desktop; the swap, always a 2D-engine copy on the GL channel into
+  the window's visible region under the flip rule of section 7, dropped
+  while the display is not Windows' (`SCREEN_GET`); `gl_os` over the VxD;
+  a fault frame around each export.
+- **Tests**: `gl/tests` (host, `make test`, a fake channel),
+  `tools/linux/gl-gpu` (the card, `make hw-test`), `gltest` in the guest
+  through `OPENGL32.DLL`, all running the scenes of `gl/tests/scenes.c`;
+  `tools/linux/gl-ref` runs the same scenes on the host's Mesa as a check
+  of their models.
 
 ## 12. Logging and diagnostics
 
@@ -1889,15 +1613,21 @@ nvlegacy/
 ├── RELEASE-NOTES.md                    the release's notes for users (the kit's RELNOTES.TXT)
 ├── CLAUDE.md, CONTRIBUTING.md          entry points for agents and contributors
 ├── docs/                               documentation (docs/README.md is the map)
+│   ├── README.md                       the map of the documentation
+│   ├── design.md                       the design and its decisions
 │   ├── architecture.md                 this page
-│   ├── DESIGN.md                       the design and its decisions
-│   ├── display-policy.md               ports, screens, scaling (owner-approved)
-│   ├── toolchain.md                    what is proven about Open Watcom, MinGW, Win98 binaries
-│   ├── plans/                          step plans of the tracks (modeset, driver tab, FSAA, phase 6)
-│   ├── hw/                             what is known about the card: STATUS.md (gate log), bringup.md,
-│   │                                   ctxprog.md, registers.md, questions.md
+│   ├── roadmap.md, open-points.md      what comes next; the single list of open items
+│   ├── history.md, gates.md            timeline and decision log; the passed gates
+│   ├── display-policy.md               ports, screens, scaling
+│   ├── build.md, toolchain.md          build targets; what is proven about Open Watcom, MinGW, Win98 binaries
+│   ├── environment.md, reference-setup.md, testing.md, tools.md
+│   ├── compat.md                       games, benchmarks and SDK samples
+│   ├── plans/                          plans not yet executed
+│   ├── history/                        the frozen archive: old design, roadmap, gate log, executed plans
+│   ├── hw/                             what is known about the card: card.md, bringup.md, 3d.md, display.md,
+│   │                                   ctxprog.md, registers.md; history.md (the dated hardware log)
 │   └── ddi/                            what the Win9x runtime and DDI really do (hand-off, D3D handshake,
-│                                       DP2 responses, headers, open questions)
+│                                       runtime behaviour, headers, settled questions)
 ├── core/                               the GPU core: portable C, GCC and Open Watcom
 │   ├── include/nv50core/api.h          the ioctl ABI (rule 3)
 │   ├── include/nv50core/core.h         the core's internal API and struct nv50_core
@@ -1967,7 +1697,8 @@ nvlegacy/
     │                                   inputtest, exports/
     ├── vm/                             the passthrough VM: run-win98.sh, vmctl.py, deploy/package scripts,
     │                                   capshot.py, fbdump.py, host-setup.sh, switch-gpu.sh, vbe-iso/
-    ├── capture/                        compare.py (image diff for the planned golden images)
+    ├── dos/                            DOS tools: vbepace, vgatest, lfbtest, pcidump
+    ├── capture/                        compare.py (image diff)
     └── remote/                         nvremote.py (a shim: the nvagent repository's host client), winupdate.sh
 ```
 
@@ -1975,7 +1706,7 @@ Directory toolchains are in the table of section 1. Build commands and
 dependencies: `docs/build.md`; the host and VM setup:
 `docs/environment.md`; every tool: `docs/tools.md`.
 
-## 15. Rules and owner decisions that shape the code
+## 15. Rules and decisions that shape the code
 
 **The rules of `CLAUDE.md`, and where they show:**
 
@@ -2000,9 +1731,10 @@ dependencies: `docs/build.md`; the host and VM setup:
 7. **Hangs are loud.** Every fence wait has a timeout that logs PGRAPH and
    PFIFO status before anything else; display waits log PDISPLAY first.
 
-**Owner decisions and standing design choices the code follows:**
+**Standing design decisions the code follows** (dates and reasons in
+`docs/history.md` "Decision log"):
 
-- **Direct3D ends at DX8.1** (2026-11-07): vs 1.1, ps 1.1-1.4, a DDI 8
+- **Direct3D ends at DX8.1**: vs 1.1, ps 1.1-1.4, a DDI 8
   driver; sm2/sm3 decode in the front end but are refused.
 - **No typed VRAM heap**: the heap is untyped, so bank-swizzled kinds are
   refused and **Z buffers are always Z32_FLOAT** (with S8 when stencil is
@@ -2014,13 +1746,22 @@ dependencies: `docs/build.md`; the host and VM setup:
 - **No networking or remote control in the driver.** Remote control of a
   test PC is `nvagent.exe` (a test tool) and the input injection it needs
   is `nvinput.vxd`, a separate dynamic VxD loaded on demand; both live in
-  their own repository, nvagent, since 2026-11-18 (not in the driver's
-  kit); nv50core.vxd and api.h have no part in it.
+  their own repository, nvagent (not in the driver's kit); nv50core.vxd
+  and api.h have no part in it.
 - **Legacy down to DX5** without cost to newer paths: the DX5/DX6 states,
   colour keying, 16-bpp dither and L6V5U5 run only when an application
   asks for them.
 - **One DirectDraw channel for all processes, with Direct3D on it**; one
-  GDI channel.
+  GDI channel; one OpenGL channel per process that uses OpenGL, owned by
+  it.
+- **OpenGL is a native GL 1.1 subset**, not Mesa, behind the narrow
+  interface `gl/gl_drv.h` (section 11).
+- **The display's recovery ladder stops at rung 2**: the PDISPLAY reset
+  (rung 3) is not on it (`docs/hw/display.md` "Recovering a wedged
+  engine").
+- **The mini-VDD's switches are on by default** (`MiniVDD`, `DosSecond`,
+  `DosFlip`, `DosRetrace`, `LfbWC`), each a DWORD that turns its part
+  off.
 - **The display policy** (`docs/display-policy.md`): ports, not outputs;
   digital screens at their native timing with GPU scaling; analog screens
   at the desktop mode's timing; a secondary screen on its own timing; a

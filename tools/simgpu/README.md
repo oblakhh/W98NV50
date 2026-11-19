@@ -3,12 +3,22 @@
 `tools/simgpu/` is a software model of the GeForce GTS 250 (G92, NV92,
 Tesla) as the core sees it through BAR0, BAR1 and BAR3. `core/os/sim_os.c`
 implements `core/os/os.h` on top of it so that the real core code runs
-unmodified against the model. The model is Linux-only test infrastructure
-(`build/libsimgpu.a`); it is never built for Windows and is not subject to
-the Open Watcom rules.
+unmodified against the model; `make test`'s integration tests
+(`core/tests/sim/`) do that. The model is Linux-only test infrastructure
+(`build/libsimgpu.a`, built by `make`); it is never built for Windows and
+is not subject to the Open Watcom rules. This file is its reference: the
+independence rule, the API, what is modelled and from which source, and
+its tests.
 
-Everything the model knows about the hardware is **from source, unverified
-on hardware** (2026-10-24).
+Everything the model knows about the hardware is **from documentation
+and source, not checked against the card**: the card's own behaviour is
+in `docs/hw/`, and where the two disagree the card is right.
+
+Contents: Why it exists, and the independence rule; Files; API as
+implemented; What is modelled, and how faithfully; Not modelled; NVIDIA
+class headers; Where the model follows nouveau or Mesa; Disagreements
+between the sources; What the core port should expect from the model;
+Tests.
 
 ## Why it exists, and the independence rule
 
@@ -128,8 +138,8 @@ Semantics worth knowing:
   - PFIFO: `DMA_PUSHER` MEM_FAULT, or `SEMAPHORE` MEM_FAULT;
   - PGRAPH: `TRAP` for the unit (DISPATCH, M2MF or PROP), if enabled in `TRAP_EN`.
 
-  A fault raises no PMC line of its own. docs/open-points.md notes that
-  nouveau also routes PFB faults through the engine bits.
+  A fault raises no PMC line of its own; nouveau also handles PFB faults
+  through the engines' interrupt bits.
 - **PFIFO errors halt the channel** until the host clears the PFIFO `INTR`
   bit (`DMA_PUSHER`, `CACHE_ERROR` or `SEMAPHORE`). When it does, the model
   drops the rest of the failing pushbuffer segment (pusher errors) or the
@@ -220,7 +230,7 @@ the others are actions:
 
 | Spot | Assumption |
 | --- | --- |
-| `gr.c:fill_rect` | DRAW_SHAPE RECTANGLES: each pair of submitted vertices spans `[x0,x1) x [y0,y1)`. That every DRAW_POINT32_Y(j) write submits a vertex is NVIDIA's cl502d.h (RENDER_SOLID_PRIM_POINT_Y is an action, POINT_SET_X state); that the second vertex is exclusive is in no source (the author's recollection of xf86-video-nouveau, not in ref/), so it needs checking on the card. A reversed rectangle draws nothing, with a warning. Writing DRAW_SHAPE restarts the vertex count. |
+| `gr.c:fill_rect` | DRAW_SHAPE RECTANGLES: each pair of submitted vertices spans `[x0,x1) x [y0,y1)`. That every DRAW_POINT32_Y(j) write submits a vertex is NVIDIA's cl502d.h (RENDER_SOLID_PRIM_POINT_Y is an action, POINT_SET_X state); that the second vertex is exclusive is in no source (the author's recollection of xf86-video-nouveau, not in ref/); the card agrees: `nv50tool fill-test` reads every pixel of its 256x64 buffer back with the corner (x1, y1) exclusive, 0 wrong pixels (card A, 2026-11-01). A reversed rectangle draws nothing, with a warning. Writing DRAW_SHAPE restarts the vertex count. |
 | `gr.c:clip` | 2D operations are clipped to DST_WIDTH/HEIGHT as well as to the clip rectangle. |
 | `gr.c:blit` | Scaled point sampling: CORNER samples at src + i·du, CENTER at src + (i + ½)·du. Source pixels outside the source surface read 0 (with a warning). |
 | `gr.c:m2mf_exec` | If no DMA_NOTIFY is bound, the M2MF notifier is skipped with a warning. |
@@ -283,14 +293,14 @@ model's behaviour.
 | `test_simgpu_fifo` | every command form incl. SLI conditional and NON_MAIN/MGET, RAMFC save/reload, IB_PUT while unloaded, playlist and puller gating, autorun off with `simgpu_step` budgets, all pusher errors (IB_EMPTY, INVALID_CMD, INVALID_MTHD, MEM_FAULT) with halt and resume, RAMHT miss, empty subchannel, SOFTWARE-engine bind, binding all three classes, ILLEGAL_CLASS stall, semaphores (new/old release, GEQUAL/EQUAL acquire blocking and resuming, NOTIFY_INTR to the INTx line, the four error subtypes), NV4-style DMA mode with call/return/jumps, a two-channel playlist, an IB ring that wraps, method-number wrap, a driver-style recovery through CACHE1 writes, an IB fault that leaves IB_GET, CACHE1 naming a channel that failed first, the runaway bound |
 | `test_simgpu_gr` | ctxprog upload and the 512-word limit, missing ctxprog, missing or misplaced engine context, nouveau's word-3 quirk, CONTEXT_SWITCH, kick, FIFO pull gating, NOTIFY/DOUBLE_NOTIFY/no notify object, NOTIFY followed by a subchannel switch or DMA_NOTIFY, a non-DMA object in a DMA slot, M2MF copies (pitches, notifier, page-crossing line, BUFFER_NOTIFY, data errors, TRAP), 2D fills (BGRA8 and B5G6R5, clipping, ROP xor, vertex pairs from any POINT32 index, a reversed rectangle), blits (1:1 and overlapping), the query fence word, full reports, alignment, TRAP, rule 6 through an engine |
 
-ASan/UBSan were run once on all four programs: clean, including leak
-detection. `ASAN_OPTIONS=handle_segv=0` is needed so that the PROT_NONE
-probe child dies by the signal the VM test expects.
+All four programs run clean under ASan/UBSan, leak detection included
+(2026-10-24). `ASAN_OPTIONS=handle_segv=0` is needed so that the PROT_NONE
+probe child dies by the signal the VM test expects:
 
     F="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -std=c99 \
        -D_GNU_SOURCE -DNV50_HOST_LINUX=1 -Icore/include -Icore -Itools/simgpu"
-    gcc $F tools/simgpu/*.c tools/simgpu/tests/test_simgpu_vm.c -o /tmp/t && \
-        ASAN_OPTIONS=handle_segv=0 /tmp/t
+    gcc $F tools/simgpu/*.c tools/simgpu/tests/test_simgpu_vm.c -o build/asan_simgpu_vm && \
+        ASAN_OPTIONS=handle_segv=0 build/asan_simgpu_vm
 
 Set `SGT_LOG=2` in the environment to see the model's errors and warnings
 while the tests run.

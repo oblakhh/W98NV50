@@ -1,7 +1,15 @@
-# Display policy (owner-approved 2026-11-08)
+# Display policy
 
-A single-screen driver that can mirror to a second screen safely. Replaces
-the tab's "Automatic / Digital / Analog / Both" and the `output` setting.
+What the driver shows on which screen: the two ports, the primary and the
+second screen, which timings a screen may receive, scaling, and the
+GeForce tab's Display group. It is the user-facing rule set the native
+modesetting (`core/disp/`, API 9) implements; the code's contracts are in
+`core/disp/design.md` and what the card does when the policy runs is in
+`docs/hw/display.md` "The display policy, as verified on the card". The
+policy replaced the tab's earlier "Automatic / Digital / Analog / Both"
+choice and the `output` setting (2026-11-08).
+
+A single-screen driver that can mirror to a second screen safely.
 
 ## Ports and screens
 
@@ -16,11 +24,27 @@ the tab's "Automatic / Digital / Analog / Both" and the `output` setting.
   e.g. for multi-boot machines whose other OS handles two screens. When
   on, it shows the same picture as the primary on the **second display
   controller with its own timing**: a CRT may run at 85 Hz while a
-  capture card on the other port runs at 60. It stays off when no timing
-  inside its declared capabilities fits (below).
+  capture device on the other port runs at 60. It stays off when no
+  timing inside its declared capabilities fits (below).
 - Settings are stored **per port**, not per screen; the screen limits
   below are checked at every boot and mode set, so a port's history can
   never reach a screen that cannot take it.
+- **Detection**: one EDID read per port (the connector's two DCB entries
+  share the DDC lines); the signal type from the EDID's input byte;
+  without an EDID an analog screen when the DAC load detect sees one. No
+  screen at all: port 1 is driven blind, both signals at the no-EDID
+  cap. Detection happens at boot (the first MODE_LIST).
+- **Screens plugged in or pulled later** are seen when the GeForce tab is
+  shown, and every 4 s while it is (`DISP_RESCAN`), on every port but the
+  primary's: such a screen can become the second screen at once (the tab
+  sends nv50.drv the settings escape when "show the same picture" is on,
+  and the mode is set again), never the primary by itself. Head 0 stays
+  on the port the session started with until the tab names another
+  primary; the primary rule proper applies again at the next start.
+  Hot-plug interrupts are not used.
+- A primary chosen in the tab that cannot take the desktop mode applies
+  at the next start (then 640x480 at 60 Hz if it must) instead of being
+  refused.
 
 ## What a screen may receive
 
@@ -29,18 +53,38 @@ the tab's "Automatic / Digital / Analog / Both" and the `output` setting.
   descriptor (horizontal and vertical frequency, maximum pixel clock)
   and the listed modes.
 - **Digital screens are always driven at their native (preferred)
-  timing**; the desktop is placed into it by the GPU scaler (below).
+  timing**; the desktop is placed into it by the GPU scaler (below). The
+  preferred timing is used when one TMDS link carries it (165 MHz; dual
+  link is not used), else the largest listed detailed timing that
+  one link carries.
 - **Analog screens** get the desktop mode's own timing at the refresh
-  the user picked in Windows (within range).
-- **The refresh nobody picked** (the secondary screen; "Optimal" in
-  Windows for the primary; owner 2026-11-09): the refresh of the screen's
-  EDID preferred timing when that size is used, else the highest rate
-  inside its range at or below the preferred timing's rate, clamped to
-  the range. An analog LCD wants 60 (the EV2436W on VGA, preferred
-  1920x1200 at 60, got 75 at 1024x768 as the secondary before this); a
-  CRT whose preferred timing is 85 gets 85.
+  the user picked in Windows (within range): VESA DMT (normal blanking)
+  at the refresh asked, GTF only for a screen that declares GTF. An
+  analog screen with range limits also takes the detailed timings it
+  lists; without range limits only listed modes. The DAC's 400 MHz is
+  the analog ceiling whatever the EDID says (one tested monitor states
+  2000 MHz).
+- **Range limits are read with a tolerance**: a range descriptor's
+  integers count as inside within half a unit below the minimum and a
+  fifth of one above the maximum (59.94 Hz is inside "60"; DMT
+  1600x1200@65's 81.25 kHz is not inside "81") (`core/disp/edid.c`
+  `nv50_edid_caps_parse`, `nv50_edid_check`).
+- **The refresh nobody picked** (the secondary screen always; "Optimal"
+  in Windows for the primary, `NV50_REFRESH_OPTIMAL`): the highest rate
+  of the refresh list (56-120 Hz) the screen takes for the size that is
+  at or below its preferred timing's rate, which at the preferred size is
+  that rate itself (DMT timings at the list's rates; a preferred rate off
+  the list, e.g. 59.94, rounds first); the lowest it takes when its
+  preferred rate is under all of them; the highest when it has no
+  preferred timing (no EDID: the 60 Hz cap). An analog LCD so gets 60 (a
+  1920x1200 LCD on VGA whose preferred timing is 60 Hz), a CRT whose
+  preferred timing is 85 gets 85. The default (refresh 0) stays 60 Hz
+  when it fits (`core/disp/native.c` `optimal_hz`, tested in
+  `core/tests/test_native.c` `test_optimal` with two real EDIDs from
+  `ref/dumps` and a synthetic CRT).
 - **Unidentifiable screen** (no EDID): the user may go up to 1024x768 at
-  60 Hz, never more; the first and the fallback mode is 640x480 at 60 Hz.
+  60 Hz, never more (rates at or below 60 Hz, 800x600 at 56 Hz too); the
+  first and the fallback mode is 640x480 at 60 Hz.
 - **Fallback**: whenever the primary screen cannot take the stored
   desktop mode (another monitor, the other port), the driver starts in
   **640x480 at 60 Hz** and the user picks again.
@@ -50,7 +94,12 @@ the tab's "Automatic / Digital / Analog / Both" and the `output` setting.
 The resolution and refresh chosen there count. The driver refuses modes
 and refresh rates the primary screen cannot take (`ValidateMode` and the
 refresh query), so the lists only offer what fits; the INF still lists
-every mode the card can do.
+every mode the card can do. The refresh lists Display Properties offers
+are written by the VxD into the display class key's `MODES\bpp\w,h`
+default values ("60,72,75") after each MODE_LIST whose verdicts changed
+(`vxd/registry.c`; what Display Properties makes of them:
+`docs/ddi/runtime.md`); the driver clamps the rate to what the screen
+takes whatever the list says.
 
 ## Scaling (per port, applies to digital screens only)
 
@@ -58,7 +107,25 @@ every mode the card can do.
 - **Full**: stretched to the native timing.
 - **Aspect**: largest size with the desktop's aspect ratio (1600x1200 on
   1920x1200: 1:1 with bars).
+
 Analog screens never scale (they get the mode's timing).
+
+## Clone on two display controllers
+
+Head 0 drives the primary; head 1 drives the secondary with its own
+timing, scaler, output and cursor channel (chid 8), from the same
+framebuffer; both heads go in one UPDATE, so flips update both heads.
+Vsync, GetScanLine and the frame limit follow the primary. Such an
+UPDATE completes after the later of the two heads' vertical blanks
+(`docs/hw/display.md` "Heads, ORs and clocks"), so flips with the second
+screen on may be paced by it.
+
+Head 1 is turned off before the engine goes to the VBIOS at shutdown.
+For a full-screen DOS box the driver puts the second screen's output on
+head 0 before the VBIOS's mode set (`DosSecond`, default on; off: head 1
+is turned off), so the DOS program shows on both screens; the VBIOS
+keeps a connected screen's output there (`docs/hw/display.md` "Release
+and DOS boxes"). Head 1 comes back with the next mode set.
 
 ## The GeForce tab, Display group
 
@@ -68,83 +135,6 @@ Analog screens never scale (they get the mode's timing).
   because nothing fits.
 - Scaling for port 1 and port 2 (digital screens only).
 - **Identify ports**: shows a large "1" / "2" on each port's screen for
-  3 s (per-head, so a mirrored desktop still shows different numbers).
-
-## Order of work
-
-1. EDID capability parsing (range limits, listed modes), the clamp, the
-   no-EDID limit, the 640x480 fallback; `ValidateMode` and the refresh
-   filter in nv50.drv. The safety part, first.
-2. Port model: primary/secondary settings (replacing `output`), primary
-   selection rules, the per-port scaling (Centered/Full/Aspect).
-3. Clone on two display controllers: head 1 drives the secondary with its
-   own timing and scaler from the same framebuffer; flips update both
-   heads; vsync, GetScanLine and the frame limit follow the primary.
-4. The tab's Display group as above, with "Identify ports".
-
-## Status (2026-11-08, API 9)
-
-All four steps are in (commits `disp: policy:` and `tab:`), checked on the
-card from Linux at register level and on the capture card
-(docs/hw/STATUS.md "the display policy on the card"); not yet run in the
-VM. Where the code had to decide something the text above leaves open:
-
-1. **Limits** (core/disp/edid.c `nv50_edid_caps_parse`,
-   `nv50_edid_check`). A range descriptor's integers are inside within
-   half a unit below the minimum and a fifth of one above the maximum
-   (59.94 Hz against "60"; DMT 1600x1200@65's 81.25 kHz is not inside
-   "81"). An analog screen with range limits also takes the detailed
-   timings it lists; without range limits only listed modes. Its timing
-   for a desktop mode is VESA DMT (normal blanking) at the refresh asked,
-   GTF only for a screen that declares GTF (the EV2436W does not). The
-   no-EDID cap allows rates at or below 60 Hz (800x600 at 56 Hz too). A
-   digital screen gets its preferred timing when one TMDS link carries it
-   (165 MHz; dual link is untested), else its largest listed DTD that
-   does. The DAC's 400 MHz is the analog ceiling whatever the EDID says
-   (the EV2436W states 2000 MHz).
-2. **Screens**: one EDID read per port (the connector's two DCB entries
-   share the DDC lines); the signal type from the EDID's input byte;
-   without an EDID an analog screen when the DAC load detect sees one.
-   No screen at all: port 1 is driven blind, both signals at the no-EDID
-   cap. Detection happens at boot (the first MODE_LIST). A screen plugged
-   in or pulled later is seen when the GeForce tab is shown (and every
-   4 s while it is; `DISP_RESCAN`, 2026-11-18), on every port but the
-   primary's: it can become the second screen at once (the tab sends
-   nv50.drv the settings escape when "show the same picture" is on, and
-   the mode is set again), never the primary by itself. Head 0 stays on
-   the port the session started with until the tab names another
-   primary; the primary rule proper applies again at the next start.
-   Hot-plug interrupts are not used. The primary rule and the
-   fallback as above; a primary chosen in the tab that cannot take the
-   desktop mode applies at the next start (then 640x480 at 60 Hz if it
-   must) instead of being refused. `ValidateMode` keeps out what the
-   primary cannot take; the refresh lists Display Properties offers are
-   written by the VxD into the display class key's `MODES\bpp\w,h`
-   default values ("60,72,75"), the Win9x DDK's format as remembered:
-   **to verify in the VM** (the driver clamps the rate to what the
-   screen takes whatever the list says).
-3. **Clone**: head 1 drives the secondary with its own timing, scaler, OR
-   and cursor channel (chid 8); both heads in one UPDATE. Such an UPDATE
-   completes after the later of the two heads' vertical blanks (measured);
-   flips with the second screen on may be paced by it: **to check in the
-   VM**. Head 1 is turned off before the engine goes to the VBIOS (DOS
-   box, shutdown) and comes back with the next mode set; on a PC the
-   VBIOS has the engine before the driver hears of a DOS box, head 1 is
-   then left as it is, and whether the second screen shows the DOS box
-   depends on which port is the primary (2026-11-18,
-   `docs/hw/display.md` "Release and DOS boxes"; open).
-4. **The tab**: "Identify ports" points each head at its own picture of
-   its port's number (white on dark grey) for 3 s; a flip or a mode set
-   ends it early.
-5. **The refresh nobody picked** (2026-11-09; core/disp/native.c
-   `optimal_hz`, tested in core/tests/test_native.c `test_optimal` with
-   both screens' EDIDs from ref/dumps and a synthetic CRT): the highest
-   rate of the refresh list (56-120 Hz) the screen takes for the size
-   that is at or below its preferred timing's rate, which at the
-   preferred size is that rate itself (DMT timings at the list's rates;
-   a preferred rate off the list, e.g. 59.94, rounds first); the lowest
-   it takes when its preferred rate is under all of them; the highest
-   when it has no preferred timing (no EDID: the 60 Hz cap). Used for
-   the secondary always and for the primary's "Optimal"
-   (NV50_REFRESH_OPTIMAL); the default (refresh 0) stays 60 Hz when it
-   fits. Not yet run in the VM.
+  3 s (per-head, so a mirrored desktop still shows different numbers):
+  each head points at its own picture of its port's number (white on
+  dark grey); a flip or a mode set ends it early.

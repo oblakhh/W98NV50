@@ -84,14 +84,15 @@ Linux too, with a CPU interpreter as their test oracle.
 
 ### Status
 
-Phases 0 to 6 and phase 8 of the plan are passed (`docs/roadmap.md`,
-the gate log `docs/hw/STATUS.md`): the desktop, DirectDraw and Direct3D
-up to DirectX 8.1 (phase 7, DirectX 9 shader models, was dropped), native
-modesetting and the driver tab, the stabilisation track (the HAL lock,
-crash protection, DOS boxes, the display recovery ladder), and OpenGL,
-done for this release with gates 8.0-8.5, 8.7 and 8.9 passed (8.6 and
-8.8 wait for their games). The driver runs in the VM and on bare metal
-(the i3 540 PC since 2026-11-15). Open items: `docs/open-points.md`.
+All phases and gates of the design are passed except gates 8.6 and 8.8,
+which wait for their games ([docs/gates.md](docs/gates.md)): the desktop
+with native modesetting, DirectDraw and Direct3D up to DirectX 8.1,
+the driver tab, the stabilisation work (the HAL lock, crash protection,
+the display recovery ladder, DOS boxes with the mini-VDD) and the OpenGL
+ICD. It runs in the reference VM and on the test PC
+([docs/reference-setup.md](docs/reference-setup.md)). What comes next:
+[docs/roadmap.md](docs/roadmap.md); open items:
+[docs/open-points.md](docs/open-points.md).
 
 The version lives in `core/include/nv50core/version.h`; every binary,
 the INF and the kit take it from there (`docs/build.md`).
@@ -102,7 +103,7 @@ Start at [docs/README.md](docs/README.md). The main entries:
 
 - [docs/architecture.md](docs/architecture.md): how the driver is built,
   component by component, and how a frame flows.
-- [docs/DESIGN.md](docs/DESIGN.md): the design and its decisions.
+- [docs/design.md](docs/design.md): what the driver is, its design, phases and gates.
 - [docs/build.md](docs/build.md), [docs/environment.md](docs/environment.md),
   [docs/testing.md](docs/testing.md), [docs/tools.md](docs/tools.md): building,
   the host and VM setup, the test procedures, every tool.
@@ -111,7 +112,7 @@ Start at [docs/README.md](docs/README.md). The main entries:
   really do.
 - [docs/compat.md](docs/compat.md): games, benchmarks and samples.
 - [docs/roadmap.md](docs/roadmap.md), [docs/open-points.md](docs/open-points.md),
-  [docs/history.md](docs/history.md).
+  [docs/history.md](docs/history.md) (timeline and decision log).
 - [CONTRIBUTING.md](CONTRIBUTING.md): conventions and the rules that are
   not negotiable; [CLAUDE.md](CLAUDE.md) is the entry point for coding
   agents.

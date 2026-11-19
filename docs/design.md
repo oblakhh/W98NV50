@@ -1,25 +1,50 @@
-# NV50 Win98 Native Driver: Design
+# nv50-legacy: design
 
-The design of nvlegacy: what it is for, how it is structured and why.
-How the code is built in detail is `docs/architecture.md`; where the
-project stands is `docs/roadmap.md`. This file is the source of truth; the
-live copy on claude.ai is a snapshot of it (see "Where this document
-lives" at the end).
+The design of nv50-legacy (repository and internal name `nvlegacy`), a
+native Windows 98 SE driver for the GeForce GTS 250: what it is for, how
+it is structured and why. It is written for developers and reviewers who
+want the decisions behind the code; how each part is built in detail is
+`docs/architecture.md` and the folders' own `design.md` files, where the
+project goes next is `docs/roadmap.md`, and how the design got here
+(decisions with their dates, overturned ideas) is `docs/history.md`.
+When this document and the code disagree, the code is the arbiter until
+a maintainer decides otherwise.
+
+Contents:
+
+- [Goals and scope](#goals-and-scope)
+- [Architecture](#architecture)
+- [Shared GPU core (nv50core.vxd)](#shared-gpu-core-nv50corevxd)
+- [2D: display driver and DirectDraw HAL](#2d-display-driver-and-directdraw-hal)
+- [Direct3D HAL](#direct3d-hal)
+- [Shader pipeline](#shader-pipeline)
+- [OpenGL ICD](#opengl-icd)
+- [Driver tab](#driver-tab)
+- [Stabilisation: locks, faults and recovery](#stabilisation-locks-faults-and-recovery)
+- [DOS boxes](#dos-boxes)
+- [Development environment and testing](#development-environment-and-testing)
+- [Toolchain](#toolchain)
+- [Repository layout](#repository-layout)
+- [Phases and gates](#phases-and-gates)
+- [Implementation directions](#implementation-directions)
+- [Risks](#risks)
+- [References](#references)
 
 ## Goals and scope
 
-nvlegacy is a native Windows 98 SE display driver for the GeForce GTS 250.
-It implements the Windows 9x DirectX driver interface up to the DirectX
-8.1 feature level, so DirectDraw and every Direct3D version from 3 through
-8.1 run directly on the hardware, with no OpenGL or Wine translation layer
-in between. Most Windows 98 games stop at DirectX 8.1, and so does the
-driver (owner's decision, 2026-11-07); DirectX 9 applications still run,
-through the 9.0c runtime on the DX8-level device.
+nv50-legacy is a native Windows 98 SE display driver for the GeForce GTS
+250. It implements the Windows 9x DirectX driver interface up to the
+DirectX 8.1 feature level, so DirectDraw and every Direct3D version from
+3 through 8.1 run directly on the hardware, with no OpenGL or Wine
+translation layer in between, and it adds an OpenGL ICD for the OpenGL
+games of the era. Most Windows 98 games stop at DirectX 8.1, and so does
+the driver; DirectX 9 applications still run, through the 9.0c runtime on
+the DX8-level device.
 
 | Item | Detail |
 | --- | --- |
 | GPU | GeForce GTS 250 1 GB: G92b, chipset NV92, Tesla generation (NV50 family), PCIe |
-| Host | Core i3 540 (Clarkdale) retro PC for bare metal; a Z77 rig (i5-3470) with the card passed through to a VM for development |
+| Test machines | A Linux host with the card passed through to a Windows 98 VM for development, and a bare-metal Windows 98 PC; the reference setup is `docs/reference-setup.md`, how to build one `docs/environment.md` |
 | OS | Windows 98 SE with the DirectX 9.0c runtime (the last one for Windows 9x), which also serves DirectX 3 to 8.1 titles |
 | Reference material | nouveau kernel driver, Mesa's nv50 Gallium driver, envytools: all MIT-licensed, so code can be reused directly |
 
@@ -36,40 +61,46 @@ through the 9.0c runtime on the DX8-level device.
    most Windows 98 games live.
 5. **Native display.** Modesetting through the display engine, with
    flat-panel scaling, clone mode, gamma ramps and a hardware cursor, and a
-   driver tab in Display Properties (vsync, frame limit, FSAA, scaling, fan).
-6. **Proof:** 3DMark2000 and 3DMark2001 SE complete, plus a target game list
-   chosen with the owner.
+   driver tab in Display Properties (vsync, frame limit, anisotropy, FSAA,
+   scaling, fan).
+6. **Proof:** 3DMark2000 and 3DMark2001 SE complete, plus a target game
+   list (`tests/games.md`, `docs/compat.md`).
 7. **OpenGL.** An OpenGL ICD (`nv50gl.dll`, loaded by Windows 98's own
-   OPENGL32.DLL) on the same core, after stabilisation (phase 8): a native
-   fixed-function GL 1.1 subset for Quake 2, Quake III Arena and Return to
-   Castle Wolfenstein, sharing the HAL's pushbuffer, 3D state and
-   fixed-function program generators by source; not Mesa (owner,
-   2026-11-15; docs/plans/opengl-plan.md section 3). The ICD's shell sits
-   behind a narrow interface, so Mesa could still replace the GL part.
+   OPENGL32.DLL) on the same core: a native fixed-function GL 1.1 subset
+   for Quake 2, Quake III Arena and Return to Castle Wolfenstein and the
+   later target games, sharing the HAL's pushbuffer, 3D state and
+   fixed-function program generators by source; not Mesa (the reasons are
+   in `gl/design.md` and `docs/history.md`). The ICD's shell sits behind a
+   narrow interface, so another GL implementation could still replace the
+   GL part.
+8. **DOS programs.** Full-screen DOS boxes, including VBE games, work on
+   both screens and come back to the desktop; the display start and the
+   retrace signal behave as DOS games expect, and the VBE linear
+   framebuffer is write-combined.
 
 **Non-goals:** shader model 2.0 and above with the rest of the DirectX 9
-driver interface (the former phase 7, dropped 2026-11-07: real DirectX 9
-gaming is a Windows XP affair, and no game needs DX9 that does not also
-run on XP), reclocking (the card stays at its VBIOS boot clocks),
-multi-monitor beyond clone mode, TV-out, video decode and power
-management. Chip-specific code stays isolated so other G8x/G9x cards could
-follow.
+driver interface (real DirectX 9 gaming is a Windows XP affair, and no
+game needs DX9 that does not also run on XP), reclocking (the card stays
+at its VBIOS boot clocks), multi-monitor beyond clone mode, TV-out, video
+decode and power management. Chip-specific code stays isolated so other
+G8x/G9x cards could follow (`docs/roadmap.md`, the GeForce 8800 GT).
 
 ## Architecture
 
-The driver is three binaries in the places Windows 98 expects them, plus a
+The driver is four binaries in the places Windows 98 expects them, plus a
 small property-sheet DLL: a 16-bit display driver for GDI (`nv50.drv`), a
-32-bit HAL DLL for DirectDraw and Direct3D (`nv50hal.dll`), one ring-0 VxD
-that owns the GPU (`nv50core.vxd`), and the "GeForce" page in Display
-Properties (`nv50cpl.dll`).
+32-bit HAL DLL for DirectDraw and Direct3D (`nv50hal.dll`), an OpenGL ICD
+(`nv50gl.dll`), one ring-0 VxD that owns the GPU (`nv50core.vxd`), and the
+"GeForce" page in Display Properties (`nv50cpl.dll`).
 
-Applications reach the hardware through GDI (nv50.drv) or the DirectX
-runtime (nv50hal.dll). Both get memory and channels from the core through
-a small ioctl API, but then write pushbuffers and start the GPU
-themselves, so a frame needs no ioctl. A future OpenGL ICD (nv50gl.dll,
-docs/plans/opengl-plan.md) is a further client of the same core API. Test tooling that
-injects input into the guest is a separate VxD (`nvinput.vxd`): the
-graphics driver contains no networking or remote-control code.
+Applications reach the hardware through GDI (nv50.drv), the DirectX
+runtime (nv50hal.dll) or OPENGL32.DLL (nv50gl.dll). All of them get memory
+and channels from the core through a small ioctl API, but then write
+pushbuffers and start the GPU themselves, so a frame needs no ioctl. The
+VxD is also the display's mini-VDD, which is how it sees full-screen DOS
+boxes. The graphics driver contains no networking or remote-control code;
+the remote-control test tools and their input-injection VxD live in a
+separate repository (nvagent).
 
 ## Shared GPU core (nv50core.vxd)
 
@@ -119,21 +150,20 @@ the measured facts are in `docs/hw/bringup.md`):
 
 **Memory placement**
 
-- **What Windows 98 sees of VRAM:** at most 256 MB (owner guidance,
-  2026-11-01). Win98 has known trouble with large video memory
-  (address-space exhaustion, software that misreads large sizes), and
-  256 MB is plenty there. The cap is the video memory reported to
-  DirectDraw and Direct3D (`drv16/dd.c`); the GPU itself uses all of its
-  VRAM through its own page tables (render targets, texture copies, the
-  HAL's shadows and the core's heaps), so the chip is not slowed by it.
-  The HAL keeps two budgets: what the application asked for against the
-  Windows-facing total, and the GPU-only copies against the rest of the
-  heap (about 700 MB on the 1 GB card).
-- **The VRAM heap is untyped** (owner decision, 2026-11-10): a first-fit
-  allocator with free-list coalescing, no bank-swizzled kinds. Z buffers
-  are therefore always Z32_FLOAT (with an 8-bit stencil when asked), also
-  for D16 and D24: more depth precision than asked and less flicker in old
-  games, and the 4x/8x Z compression works on that format.
+- **What Windows 98 sees of VRAM:** at most 256 MB. Win98 has known
+  trouble with large video memory (address-space exhaustion, software that
+  misreads large sizes), and 256 MB is plenty there. The cap is the video
+  memory reported to DirectDraw and Direct3D (`drv16/dd.c`); the GPU
+  itself uses all of its VRAM through its own page tables (render targets,
+  texture copies, the HAL's shadows and the core's heaps), so the chip is
+  not slowed by it. The HAL keeps two budgets: what the application asked
+  for against the Windows-facing total, and the GPU-only copies against
+  the rest of the heap (about 700 MB on the 1 GB card).
+- **The VRAM heap is untyped:** a first-fit allocator with free-list
+  coalescing, no bank-swizzled kinds. Z buffers are therefore always
+  Z32_FLOAT (with an 8-bit stencil when asked), also for D16 and D24: more
+  depth precision than asked and less flicker in old games, and the 4x/8x
+  Z compression works on that format.
 - Pushbuffers, surfaces and the HAL's 16 MB vertex ring live in VRAM;
   vertex and index data arrive from the runtime's system memory and are
   copied into the ring per DP2 call. Pinned, physically contiguous system
@@ -142,14 +172,14 @@ the measured facts are in `docs/hw/bringup.md`):
 - Ring-3 access needs no special mapping on Win9x: pages the VxD maps with
   `_MapPhysToLinear` or allocates with `_PageAllocate` live in the system
   arena, readable and writable from ring 3 in every process. The core
-  hands the linear address to the client.
+  hands the linear address to the client. BAR1 is write-combining for the
+  CPU (MTRR.VXD where it works, otherwise PAT).
 - **Ownership.** A client marks its buffers as a process's (`BO_OWN`);
   the OpenGL ICD, which runs in the game's own process, also marks its
-  channel (`CHAN_OWN`, since 2026-11-15, docs/plans/opengl-plan.md); the
-  GDI and DirectDraw channels are never owned. The VxD hooks process
-  termination and frees what a crashed game left behind, the channel
-  first and only once the GPU is idle on it, the buffers once the display
-  no longer shows them.
+  channel (`CHAN_OWN`); the GDI and DirectDraw channels are never owned.
+  The VxD hooks process termination and frees what a crashed game left
+  behind, the channel first and only once the GPU is idle on it, the
+  buffers once the display no longer shows them.
 
 **Submission path.** Ring-3 clients write methods straight into their
 mapped pushbuffer and kick the channel by writing the IB put pointer in
@@ -160,14 +190,15 @@ through an ioctl that validates the stream first.
 **Core API (DeviceIoControl, `core/include/nv50core/api.h`, API version
 9).** The ABI carries a version number that `GET_INFO` returns; every
 client checks it before any other call, and incompatible changes bump it
-(rule 3). `docs/architecture.md` lists every call; the groups are:
+(rule 3). `docs/architecture.md` section 3 lists every call; the groups
+are:
 
 | Group | Calls | Notes |
 | --- | --- | --- |
 | Information | `GET_INFO` | chipset, VRAM, BAR sizes, VA layout, display ports, API version; first call of every client |
 | Buffer objects | `BO_ALLOC`, `BO_FREE`, `BO_OWN`, `BO_STATS` | VRAM or pinned system memory, pitch or block-linear, CPU-mapped on request; freed only after a fence passes; owned by a process |
-| Channels | `CHAN_CREATE`, `CHAN_DESTROY`, `FENCE_WAIT`, `SUBMIT` | one channel for GDI, one DirectDraw channel shared by every process, on which Direct3D runs too; `SUBMIT` validates and kicks a stream from the VxD side |
-| Display | `MODE_LIST`, `MODE_SET`, `MODE_RELEASE`, `SCANOUT_BASE`, `SCANOUT_STATUS`, `PALETTE_SET`, `CURSOR_SET`, `CURSOR_MOVE`, `DISP_PORTS`, `DISP_IDENTIFY`, `GAMMA_SET/GET/LUT` | native modesetting only (the VBE path is set by nv50.drv through DPMI); `MODE_RELEASE` parks the display for the VBIOS (DOS boxes) |
+| Channels | `CHAN_CREATE`, `CHAN_DESTROY`, `CHAN_OWN`, `FENCE_WAIT`, `SUBMIT` | one channel for GDI, one DirectDraw channel shared by every process, on which Direct3D runs too, one OpenGL channel per process; `SUBMIT` validates and kicks a stream from the VxD side |
+| Display | `MODE_LIST`, `MODE_SET`, `MODE_RELEASE`, `SCANOUT_BASE`, `SCANOUT_STATUS`, `PALETTE_SET`, `CURSOR_SET`, `CURSOR_MOVE`, `DISP_PORTS`, `DISP_IDENTIFY`, `DISP_RESCAN`, `GAMMA_SET/GET/LUT`, `SCREEN_GET/SET` | native modesetting only (the VBE path is set by nv50.drv through DPMI); `MODE_RELEASE` parks the display for the VBIOS (DOS boxes); `SCREEN_GET/SET` tell the OpenGL swap whether the desktop is Windows' |
 | Settings and sensors | `SETTINGS_GET/SET`, `THERM_GET/SET`, `CLOCKS_GET` | the driver tab's settings (registry-backed), the fan, the clocks (read only) |
 | Log | `LOG_WRITE`, `LOG_READ` | the VxD's log ring, the log on a real PC |
 | Debug | `REG_PEEK`, `REG_POKE` | `REG_PEEK` is served read-only in every build; `REG_POKE` is defined but not served by the VxD |
@@ -185,29 +216,38 @@ which draws everything in software by default. The driver accelerates
 fills, blits with any ROP3 and brush, screen-to-screen copies and
 SaveScreenBitmap through its own GDI channel, writing the pushbuffer
 through 16-bit selectors over the mapped regions with 32-bit inline
-assembly rather than calling the VxD per operation.
-Before DIBENG touches the framebuffer in software, the driver waits for
-outstanding GPU work; a flag tracks whether any is pending, so idle
-desktops pay nothing.
+assembly rather than calling the VxD per operation. Before DIBENG touches
+the framebuffer in software, the driver waits for outstanding GPU work; a
+flag tracks whether any is pending, so idle desktops pay nothing.
 
 Modes come from the display engine (native path) with the VBE BIOS as the
 fallback (`NativeDisplay` in SYSTEM.INI): VBE functions 4F00/4F01 list the
 modes, an INT 10h call through DPMI sets them at the BIOS default
 refresh, the way VBEMP does. The native path owns the refresh choice, the
 LUT (gamma ramps at every depth), the hardware cursor and the scaling
-policy; the VBE path has none of these and lets the VBIOS stretch. Full-screen DOS boxes and shutdown release the display to the
-VBIOS (`MODE_RELEASE`) and re-initialise it on return.
+policy; the VBE path has none of these and lets the VBIOS stretch.
+Full-screen DOS boxes and shutdown release the display to the VBIOS
+(`MODE_RELEASE`) and re-initialise it on return.
 
-**Native modesetting** is a port of nouveau's NV50 display code (`engine/disp`,
-the EVO channels) in `core/disp/`, developed on Linux through VFIO with
-the capture card as the display and folded into the VxD once stable. The
-VBIOS's own init scripts are run through an interpreter in `core/bios/`
-so a card can be brought to a known display state without a POST.
+**Native modesetting** is a port of nouveau's NV50 display code
+(`engine/disp`, the EVO channels) in `core/disp/`, developed on Linux
+through VFIO and folded into the VxD. The VBIOS's own init scripts are
+run through an interpreter in `core/bios/` so a card can be brought to a
+known display state without a POST. `core/disp/design.md` is the detailed
+account.
 
 **Display policy** (`docs/display-policy.md`): ports and screens, the
 primary's limits, a second screen on head 1 for clone mode, per-port
 scaling on digital screens (none, centre, full, aspect; aspect is the
 default), the refresh default for analog screens.
+
+**Screens plugged in while Windows runs** are found by a rescan, not by
+an interrupt: `DISP_RESCAN` looks again at every port but the primary's
+(EDID over DDC, the DAC load test on a free DAC) and touches no head; the
+next mode set applies what it found. The driver tab rescans when its page
+is shown and every 4 s while it is, nv50.drv on the settings escape, and
+nv50.drv sets the mode again when the screens changed. The primary's port
+is never rescanned: pulling the primary's screen changes nothing.
 
 **DirectDraw HAL (nv50hal.dll, 32-bit, ring 3).** Structured like vmhal9x.
 The 16-bit driver hands DirectDraw the HAL's entry points; the 32-bit DLL
@@ -223,7 +263,7 @@ through its own channel.
 | `GetBltStatus` / `GetFlipStatus` | Fence check, never blocks. |
 | `WaitForVerticalBlank` / `GetScanLine` | The head's line counter (`SCANOUT_STATUS`). |
 | Palettes (8-bit modes) | nv50.drv loads the DAC through the VxD (`PALETTE_SET`); the HAL has no palette callbacks. 2D blits work in 8 bpp; Direct3D is not offered in 8-bit modes. |
-| `UpdateOverlay` | Not offered. Whether the NV50 overlay scales YUV the way DirectDraw expects is open. |
+| `UpdateOverlay` | Not offered (whether the NV50 overlay scales YUV the way DirectDraw expects is in `docs/open-points.md`). |
 | Gamma | `SetDeviceGammaRamp`, `IDirectDrawGammaControl` and D3D8 `SetGammaRamp` all end in nv50.drv's `DDIGammaRamp`, which hands the ramp to the head's LUT. |
 
 The HAL also answers `GetDriverInfo`, which is where Direct3D plugs in.
@@ -233,7 +273,7 @@ The HAL also answers `GetDriverInfo`, which is where Direct3D plugs in.
 Direct3D lives in the same DLL and translates the DrawPrimitives2 (DP2)
 token stream into NV84_3D methods. Tokens only update a shadow copy of the
 state; real hardware state is emitted lazily, per dirty group, when a
-draw arrives.
+draw arrives. `hal32/design.md` is the detailed account.
 
 **DDI surface exposed.** The DX7 level (context create and destroy,
 `DrawPrimitives2`, `ValidateTextureStageState`, `Clear2`, the extended
@@ -244,7 +284,10 @@ volume textures), and the DX5/DX6 render states of the older interfaces,
 mapped onto stage 0. One HAL serves all runtimes: the DirectX 9.0c runtime
 on Windows 9x drives ddraw, d3d8 and d3d9 interfaces through this same
 driver, with older interfaces mapped onto the newer tokens by the runtime.
-DX9 applications run on the DX8-level caps.
+DX9 applications run on the DX8-level caps. Legacy support reaches down to
+DirectX 5 without costing the newer paths: the DX5/DX6 states, colour
+keying, 16-bpp dither and L6V5U5 run only when an application asks for
+them.
 
 **Per-context state.** Render states, eight texture stages, transforms,
 lights, material, viewport, clip planes, streams, indices, shader handles
@@ -295,7 +338,7 @@ and constants. Each group has a dirty bit.
 - **Vertex and index buffers.** The DX8 runtime keeps them in system
   memory; each draw copies what it needs into the 16 MB VRAM vertex ring
   and pushes its indices inline. There is no GPU-side index fetch and no
-  buffer renaming yet (`docs/open-points.md`).
+  buffer renaming.
 - **Depth.** Always Z32_FLOAT, with S8 when asked (above); D16 and D24
   locks are served through conversion.
 
@@ -307,10 +350,13 @@ conformance test, so nothing half-finished is advertised to games.
 
 ## Shader pipeline
 
-One compiler serves fixed function and shader models 1.1 to 1.4.
+One compiler serves fixed function and shader models 1.1 to 1.4, for
+Direct3D and, through the same fixed-function generators, for OpenGL.
 Everything becomes a vec4 intermediate form, which is lowered to scalar
-operations and emitted as NV50 machine code. The G92 has no fixed-function
-hardware, so this compiler sits under every single draw.
+operations and emitted as NV50 machine code. The G92 has no
+fixed-function hardware, so this compiler sits under every single draw.
+`shader/ir/design.md`, `shader/frontend/design.md` and
+`shader/backend/nv50/design.md` are the detailed accounts.
 
 **Stages**
 
@@ -349,7 +395,7 @@ hardware, so this compiler sits under every single draw.
   point size.
 - **Pixel key:** colour and alpha operation plus arguments per stage,
   texture type (2D, cube, volume), bump mapping, specular add, table fog
-  mode, colour key, dither.
+  mode, colour key, dither, flat colour inputs.
 - Alpha test, culling, blending and depth stay in hardware and never enter
   a key.
 
@@ -379,30 +425,136 @@ models runs the emitted code. Results from the GPU must match the
 interpreter (bit for bit for the fixtures), which isolates compiler bugs
 from state bugs.
 
+## OpenGL ICD
+
+`nv50gl.dll` is an installable client driver that Windows 98's own
+OPENGL32.DLL loads into a game's process: nv50.drv answers the
+`OPENGL_GETINFO` escape with `NV50GL`, and the INF's `OpenGLDrivers` value
+names the DLL. Without either, the system's software renderer serves as
+before. `gl/design.md` is the detailed account; `docs/ddi/runtime.md`
+records what OPENGL32.DLL really does.
+
+- **A native GL 1.1 subset, not Mesa.** The subset is what the target
+  games call, read from their published sources and binaries:
+  fixed-function GL 1.1 with vertex arrays, two texture units, fog,
+  lighting, texture coordinate generation, cube maps and the combine
+  environments. What is not implemented is a logged stub, never a silent
+  no-op; `docs/roadmap.md` lists what full GL 1.1 still needs.
+- **Two halves behind a narrow interface.** `gl/` is the GL
+  implementation (portable C, GCC for the tests and the card runner,
+  MinGW for the DLL); `gl32/` is the Windows shell (the `Drv*` exports,
+  pixel formats, the swap). `gl/gl_drv.h` is everything the shell asks of
+  gl/, `gl/gl_os.h` everything gl/ asks of its host.
+- **Its own channel per process** (owned with `CHAN_OWN`, reclaimed with
+  the process), its own pushbuffer and PGRAPH context; nothing is shared
+  with nv50hal.dll at run time. Source is shared at build time: the
+  pushbuffer writer and the 3D and texture sequences (`pushbuf/g3d`,
+  `pushbuf/g3d_tex`) and the shader compiler's fixed-function generators,
+  so every GL draw runs a generated program pair like a Direct3D
+  fixed-function draw.
+- **Pixel formats and the swap.** Three pixel formats on a 16- or 32-bpp
+  desktop (depth 24 with stencil 8, depth 24, depth 16). The swap is
+  always a copy by the 2D engine on the GL channel into the window's
+  visible region, under the same rule as Direct3D's flips (the tab's
+  vsync and frame limit, and `WGL_EXT_swap_control`); while the display
+  is not Windows' (a full-screen DOS box) or has another depth, frames
+  are dropped. The tab's forced FSAA (2x, 4x, 8x) and anisotropy reach
+  OpenGL too, with Direct3D's sample positions and resolve.
+- **Caps follow passing tests** (rule 1): every extension, pixel format
+  and `GL_MAX_*` value in `gl/caps.c` names the `gl-gpu` scene and the
+  `gltest` case that allow it. Reported: 15 GL extensions plus
+  `WGL_EXT_swap_control`, `GL_MAX_TEXTURE_SIZE` 4096, two texture units,
+  six clip planes, eight lights, anisotropy 16.
+
 ## Driver tab
 
 `tab32/nv50cpl.dll` is a property-sheet extension registered under the
 display class's `shellex\PropertySheetHandlers`. Its "GeForce" page sets
-scaling and outputs, vsync (application / on / off), the frame limit, the
-fan mode and the FSAA level. Settings live in
+the primary screen and the second screen, scaling per port, vsync
+(application / on / off), the frame limit, anisotropic filtering, the
+FSAA level and the fan mode. Settings live in
 `HKLM\Software\nvlegacy\nv50`; the VxD reads and writes them
 (`SETTINGS_GET/SET`), nv50.drv re-sets the mode through an escape when the
-display settings change, and the HAL reads them per process. The fan has
-three modes (auto, a fixed floor, VBIOS); no mode may go below the VBIOS's
-minimum duty.
+display settings change, and the HAL and the ICD read them per process.
+The fan has three modes (auto, a fixed floor, VBIOS); no mode may go below
+the VBIOS's minimum duty. The card stays at its VBIOS boot clocks: the
+driver reads the clocks and never reprograms them.
+
+## Stabilisation: locks, faults and recovery
+
+Windows 98 has no protection between a display driver's parts and the
+rest of the system, so the driver protects itself.
+
+- **The HAL lock.** Every HAL callback runs between `hal_enter` and
+  `hal_leave`, which take one recursive lock in the HAL's shared data,
+  across processes. A waiter logs a loud line after 3 s and every 3 s, and
+  takes the lock over when the holder's process is gone or after 10 s of
+  the same hold; every takeover re-emits the 2D and 3D state. Uncontended
+  it costs a locked compare-exchange and a few stores per entry.
+- **SEH crash protection.** Every HAL entry point runs inside a
+  structured-exception frame. A fault inside a callback is logged first
+  (entry, code address, registers, stack), answered with an error (never
+  NOTHANDLED), what the entry held is given back, and the application
+  goes on; the process is never terminated. A Direct3D context that
+  faults 16 times is dead. Not covered: a fault in ring 0, a hang without
+  a fault. `hal32/design.md` has both mechanisms.
+- **Process reclaim.** Buffers and owned channels of a process that died
+  are freed by the VxD (above, "Ownership").
+- **Loud display waits and a recovery ladder.** Every register wait on the
+  display path has a time limit and logs the PDISPLAY state first; one
+  mode-set attempt has one time budget; an interrupt source that never
+  drops is switched off by a storm guard. A native mode set that fails
+  goes through a ladder: rung 0 the set, rung 1 a re-init of an idle core
+  channel, rung 2 a drain of a busy one, each once; then a give-up that
+  leaves the engine in the state the VBIOS takes over, so nv50.drv's VBE
+  fallback still gets a desktop. **Rung 3, a PDISPLAY reset, is off:** it
+  frees a channel busy for good, but a native set after it shows no
+  picture until a POST (`docs/hw/display.md` "Recovering a wedged
+  engine"). `core/disp/design.md` has the ladder.
+- **Quiet shutdown.** The VxD quiesces the card's interrupts when Windows
+  goes down, so the next boot does not start with an interrupt storm.
+
+## DOS boxes
+
+The VxD is the display's mini-VDD (`HKR,DEFAULT,minivdd` in the INF):
+Windows' VDD calls it around every switch of the display to and from a
+DOS VM. `vxd/design.md` is the detailed account; `docs/ddi/runtime.md`
+section 13 records the VDD's calls.
+
+- **The release before the VBIOS.** On PRE_HIRES_TO_VGA the VxD reports
+  the screen lost (OpenGL's swaps stop) and releases the engine before
+  the VBIOS's mode set, instead of nv50.drv's release 0.1 to 0.4 s after
+  it. The way back is nv50.drv's ordinary mode set. The windowed DOS box
+  is the VDD's own work.
+- **The second screen** (`DosSecond`, on by default): its output is put
+  onto head 0 before the VBIOS's mode set, so both screens show the DOS
+  program (0: the second screen goes dark).
+- **The display start as one** (`DosFlip`, on by default): in a DOS VM
+  that has set a VBE mode, the CRTC ports are trapped; CR0C and CR0D are
+  held and written with CR35 as one, through the display engine's mirror
+  of the CRTC, not across the line on which the display takes the start.
+  The VBIOS's three byte writes otherwise show a frame from a mixed
+  address now and then.
+- **A longer retrace bit** (`DosRetrace`, on by default, needs
+  `DosFlip`): the VGA CRTC's CR11 is set so port 3DAh's retrace bit lasts
+  15 lines; a program that polls it no longer misses a whole pulse while
+  Windows has its VM off the CPU. Nothing is trapped for it.
+- **A write-combined VBE framebuffer** (`LfbWC`, on by default): the VBE
+  modes' linear framebuffer (BAR3's upper 16 MiB, an alias of VRAM from
+  0) is made write-combining through MTRR.VXD, or, where that refuses,
+  through PAT on the VxD's own mapping, which is also the DOS program's.
+
+Each switch is a DWORD in `HKLM\Software\nvlegacy\nv50` (`MiniVDD` 0
+registers nothing); the release kit carries `.REG` files for them.
 
 ## Development environment and testing
 
 Hardware bring-up happens in Linux user space, and Windows 98 testing in a
 VM that owns the GTS 250 through GPU passthrough. A hard lock then costs a
 VM restart instead of a reboot, and Windows 98 only receives code that
-already works on Linux. `docs/environment.md` is the runbook,
-`docs/testing.md` the procedures.
-
-| Machine | Role |
-| --- | --- |
-| Gigabyte Z77M-D3H, i5-3470 | Main rig: Linux host (Ubuntu 26.04 LTS), Win98 in a QEMU VM with the GTS 250 passed through; host display on the integrated graphics; the capture card on the GTS 250's DVI is the card's display |
-| Core i3 540 retro PC | Bare-metal Win98 check (its own Win98 SSD; card A since 2026-11-14) |
+already works on Linux; a bare-metal PC confirms what the VM cannot show.
+`docs/environment.md` is the setup guide, `docs/reference-setup.md` the
+machines this project runs on, `docs/testing.md` the procedures.
 
 **Test levels**
 
@@ -412,12 +564,13 @@ already works on Linux. `docs/environment.md` is the runbook,
 | Compiler | Linux | Every shader 1.x instruction and modifier, plus sampled fixed-function keys | GPU output matches the CPU interpreter |
 | 2D | Win98 | Desktop use, mode switches, DirectDraw SDK samples, `gdibench`, `ddtest` | No corruption, no hang, 0 failures |
 | Direct3D | Win98 | DX7 and DX8.1 SDK samples, `d3dtest`, `d3d8test` against the RGB device, software T&L or CPU-exact expectations | 0 failures; pictures right on the capture |
+| OpenGL | Linux and Win98 | The conformance scenes through gl/ on the card (`gl-gpu`) and through OPENGL32.DLL in the guest (`gltest`) | 0 failures; the same scenes on the host's Mesa as a check of their models |
 | Workloads | Win98 | 3DMark2000, 3DMark2001 SE, the game list | Completes and looks right |
 
-**Golden images.** Reference screenshots from Windows XP with NVIDIA's
-driver on the same card were planned; so far pictures are judged against
-the software device, the runtime's emulation and photographs or captures
-of the real thing, which has been enough.
+**Golden images.** Pictures are judged against the software device, the
+runtime's emulation and photographs or captures of the real thing;
+reference screenshots from Windows XP with NVIDIA's driver on the same
+card were planned and have not been needed.
 
 ## Toolchain
 
@@ -428,7 +581,7 @@ which the build depends on. `docs/toolchain.md` holds the evidence.
 | Piece | Tool |
 | --- | --- |
 | 16-bit display driver and VxD | Open Watcom 2, the compiler vmdisp9x uses |
-| 32-bit HAL DLL and the tab | MinGW-w64 i686 GCC, the HAL built `-march=pentium4 -msse2 -mfpmath=sse` (measured faster; the VM runs with SSE2), only Win98-era imports (kernel32, user32, gdi32, advapi32, ddraw) |
+| 32-bit HAL DLL, the ICD and the tab | MinGW-w64 i686 GCC, the HAL and the ICD built `-march=pentium4 -msse2 -mfpmath=sse` (measured faster), only Win98-era imports (kernel32, user32, gdi32, advapi32, ddraw) |
 | Core library and shader compiler | GCC on Linux, same sources as the VxD |
 | Resources and INF | Open Watcom wrc or windres; the INF is plain text |
 | DDI headers | Written fresh from interface facts, checked mechanically against Wine, ReactOS, vmhal9x and windows-rs (`hal32/ddi/SOURCES.md`) |
@@ -440,21 +593,24 @@ which the build depends on. `docs/toolchain.md` holds the evidence.
 ## Repository layout
 
 One repository holds everything. The split follows the binaries plus the
-two pieces they share: the GPU core (compiled into the VxD and the Linux
-tool) and the shader compiler (compiled into the HAL and the Linux test
-harness). Each top-level directory builds with exactly one toolchain.
-The tree with per-directory responsibilities is in `docs/architecture.md`.
+pieces they share: the GPU core (compiled into the VxD and the Linux
+tool), the pushbuffer writer, and the shader compiler (compiled into the
+HAL, the ICD and the Linux test harness). Each top-level directory builds
+with exactly one toolchain per target. The tree with per-directory
+responsibilities is in `docs/architecture.md` section 14.
 
 | Directory | Toolchain | Runs on | Depends on |
 | --- | --- | --- | --- |
 | `core/` | GCC (Linux tool), Open Watcom (VxD) | Linux ring 3, Win98 ring 0 | nothing but `os/` |
-| `pushbuf/` | header and small C, both compilers | every client | `core/include` |
+| `pushbuf/` | header and small C, every compiler | every client | `core/include` |
 | `drv16/` | Open Watcom 16-bit | Win98 GDI | `pushbuf/`, `core/include` |
 | `vxd/` | Open Watcom | Win98 ring 0 | `core/` |
 | `hal32/` | MinGW i686 | Win98, inside each process | `pushbuf/`, `shader/`, `core/include` |
+| `gl/` | GCC (tests, card runner), MinGW (ICD) | Linux and Win98, in the game's process | `pushbuf/`, `shader/`, `core/include` |
+| `gl32/` | MinGW i686 | Win98, in the game's process | `gl/`, `core/include` |
 | `tab32/` | MinGW i686 | Win98, Display Properties | `core/include` |
-| `shader/` | GCC (tests), MinGW (HAL) | Linux and Win98 | nothing |
-| `tools/linux/` | GCC | Linux host | `core/`, `pushbuf/`, `shader/` |
+| `shader/` | GCC (tests), MinGW (HAL, ICD) | Linux and Win98 | nothing |
+| `tools/linux/` | GCC | Linux host | `core/`, `pushbuf/`, `shader/`, `gl/` |
 | `tools/win98/` | MinGW, Open Watcom (the Win16 tools) | Win98 | `core/include` |
 
 **Conventions**
@@ -466,41 +622,61 @@ The tree with per-directory responsibilities is in `docs/architecture.md`.
   2), fixed-width types from a local `types.h`. If a file cannot be built
   by both, it does not belong in these directories.
 - `core/include/nv50core/api.h` is the ABI (rule 3).
-- Generated files (`hw/*.h`, `gr_ctxprog.c`) are committed along with the
-  script and input snapshot that produced them (rule 4).
+- Generated files (`hw/*.h`, `gr_ctxprog.c`, `gl/gen/gl_entries.[ch]`) are
+  committed along with the script and input snapshot that produced them
+  (rule 4).
 - Every directory with code has a `tests/` or a test target; `make test`
   runs the Linux-side tests, `make win98` produces `install/out/` ready
   for the deploy script.
-- `CLAUDE.md` stays short: the build and test commands, the phase in
-  progress, the rules, and pointers into `docs/`.
+- `CLAUDE.md` stays short: the build and test commands, the state, the
+  rules, and pointers into `docs/`.
 
-## Phased plan
+## Phases and gates
 
-Eight phases, each gated by a test it must pass; phases 0 to 6 are passed,
-phase 7 is dropped, phase 8 follows stabilisation. The table with the
-dates and the evidence is `docs/roadmap.md`; the gate log is
-`docs/hw/STATUS.md`.
+The work went in phases, each gated by a test it had to pass, and in
+tracks beside them. The dates and the evidence of each passed gate are
+`docs/gates.md`; why the order and the scope are what they are is
+`docs/history.md`. Phase 7 (the full DirectX 9 interface) was dropped
+(`docs/history.md`, "Overturned and parked").
 
-| Phase | Work | Exit criterion |
+| Phase or track | Work | Exit criterion |
 | --- | --- | --- |
-| 0 | Setup and reconnaissance: passthrough rig, serial log, nouveau dumps | VBE modes and register dumps captured |
-| 1 | GPU core in Linux user space via VFIO: page tables, channels, PGRAPH init, fences | 2D blits verified, 1 h stress clean |
+| 0 | Setup and reconnaissance: passthrough rig, serial log, nouveau dumps | VBE mode list and MMIO dumps under nouveau in `ref/dumps/`; `nv50tool info` reads BOOT0 over VFIO |
+| 1 | GPU core in Linux user space via VFIO: page tables, channels, PGRAPH init, fences | 2D blits verified pixel-exact by read-back; 1 h stress clean |
 | 2 | Win98 desktop on the core: VxD + nv50.drv with GPU fills and blits | Stable accelerated desktop, all modes |
 | 3 | DirectDraw HAL: blits, colour keys, flips, 8-bit palettes | SDK samples and a DirectDraw game run |
-| 4 | Shader compiler, sm1 level, on Linux (parallel with 2 and 3) | All tests match the CPU interpreter |
-| 5 | Direct3D: the DP2 DDI, fixed function | DX7 SDK samples, 3DMark2000 |
-| 6 | Shader model 1: the DX8.1 era | 3DMark2001 SE, most of the game list |
-| 7 | Full DirectX 9: sm 2.0 and 3.0, MRT, queries, instancing | dropped 2026-11-07 |
-| 8 | OpenGL ICD (native GL 1.1 subset for Quake 2, Quake III, RTCW) on the same core | after stabilisation |
+| 4 | Shader compiler, sm1 level, on Linux | All tests match the CPU interpreter, on the card |
+| 5 | Direct3D: the DP2 DDI, fixed function | DX7 SDK samples and 3DMark2000 complete |
+| 6 | Shader model 1: the DX8.1 era | 3DMark2001 SE and most of the game list |
+| 8 | OpenGL ICD (native GL 1.1 subset) on the same core | Gates 8.0-8.9 below |
+| Native modesetting and clone | `core/bios`, `core/disp`: init scripts, EVO, TMDS, DAC, scaling, the second head, the hardware cursor, gamma | Every mode on a digital and an analog screen and clone mode, on the card from Linux and in the VM |
+| Driver tab | `tab32/`: the GeForce page, the settings, vsync, frame limit, fan, anisotropy, FSAA | Each setting reaches the HAL, the display and the fan, in the VM |
+| Stabilisation | The HAL lock, SEH crash protection, process reclaim, the display recovery ladder, the smaller open points | A fault in a callback answered and logged, a crashed process reclaimed, a failed mode set ending in a desktop, the regression gates green |
+| Mini-VDD (DOS boxes) | `vxd/minivdd.c`: the release, the second screen, the display start, the retrace bit, the write-combined VBE framebuffer | DOS round trips with and without a second screen in the VM, and a VBE game on the test PC with no frame from a wrong start |
 
-Native modesetting was a third track on Linux that started after phase 1
-and landed when stable; the driver tab followed it; stabilisation and
-compatibility is the current track.
+**OpenGL gates**
+
+| Gate | Work | Exit criterion |
+| --- | --- | --- |
+| 8.0 Foundations | the probe, the Linux triangle, the ICD shell, the core additions | `gltest basic xform raster read pf` 0 failures in the VM; `gl-gpu` the same scenes on the card; the Direct3D and DirectDraw tests unchanged; a crashed `gltest crash` leaves no channel and no buffer behind |
+| 8.1 Quake 2 in a window | immediate mode, textures | `demo1` with `timedemo 1` at 640x480 and 1024x768 on 32- and 16-bpp desktops; the window moved, covered and uncovered; `gltest tex` 0 failures; the picture right |
+| 8.2 Full screen | mode changes, swap control, gamma, Alt+Tab, DOS box | Quake 2 full screen at every mode the display offers, in and out ten times; `gl_swapinterval` 0 and 1; Alt+Tab; a full-screen DOS box during a game; `gltest swap` 0 failures |
+| 8.3 Quake III Arena | arrays, multitexture, stencil, clip planes, depth read-back | `demo four` at 1024x768x32 with defaults and the listed variants; q3dm0's portal and mirror right; `gltest arrays mtex envadd cva clip` 0 failures |
+| 8.4 Return to Castle Wolfenstein | fog, anisotropy | the single player starts, plays the intro and the first level; `gltest fog aniso` 0 failures |
+| 8.5 Bare metal and soak | the test PC | the three timedemos on the test PC; 30 minutes of each game with a clean log; 3DMark2001 SE within its run-to-run spread |
+| 8.6 Quake III-engine games | Jedi Knight II, Elite Force, Soldier of Fortune II, Alice, Allied Assault | each game's first level or a map played ten minutes, a timedemo where the game has one; waiting for the games |
+| 8.7 Unreal and Unreal Tournament | OpenGLDrv as shipped | the intro fly-by and a botmatch, 16 and 32 bits, windowed and full screen, multitexture on and off |
+| 8.8 Serious Sam | The First Encounter, The Second Encounter | each game's demo with its benchmark report in two presets; waiting for the games |
+| 8.9 Unreal Tournament 2003 | lighting, coordinate generation, cube maps, combine | the game's own fly-by and botmatch benchmarks at 1024x768x32, a ten-minute botmatch, the Direct3D renderer as the reference; `gltest light texgen cube` 0 failures |
+
+The full wording of each OpenGL gate is in `gl/design.md`; gates 8.6 and
+8.8 belong to the roadmap's OpenGL item.
 
 ## Implementation directions
 
 Concrete guidance collected from the review passes, each item small on
-its own and expensive to discover the hard way. All of them hold.
+its own and expensive to discover the hard way. All of them hold. Code
+cites them by number.
 
 **GPU core**
 
@@ -543,11 +719,11 @@ its own and expensive to discover the hard way. All of them hold.
 
 **Shader compiler**
 
-14. The CPU interpreter came before the NV50 backend; every test case runs
+14. The CPU interpreter comes before the NV50 backend; every test case runs
     on both and the diff is the test oracle.
 15. ps 1.x semantics are the risky part: fixed-point ranges, `_bx2` and
     friends, texture-addressing ops that read earlier results. Wine's d3d8
-    shader tests were ported early.
+    shader tests are ported.
 16. `envydis` on every emitted program during tests catches encoding errors
     that happen to run.
 
@@ -567,24 +743,24 @@ its own and expensive to discover the hard way. All of them hold.
 ## Risks
 
 The biggest technical risk was taking over GPU memory mapping from the
-VESA BIOS without losing the picture; it is behind us. The biggest
+VESA BIOS without losing the picture; it did not materialise. The biggest
 practical risk is scope, so every phase leaves something usable behind.
 
-| Risk | Effect | Mitigation, and what happened |
+| Risk | Effect | Mitigation and outcome |
 | --- | --- | --- |
 | BAR1 takeover breaks the BIOS-set scanout, or later INT 10h mode changes | Black screen, mode switches fail | Framebuffer remapped at identical offsets; VBIOS VRAM untouched; native modesetting is the lasting fix. Worked from the first run. |
 | PGRAPH init or context errors on NV92 | 3D hangs | nouveau's generated context program unchanged; register dumps diffed against nouveau. No context error on the card. |
-| A GPU hang locks Windows 98 completely | Slow debugging | Linux bring-up first, Win98 testing in the passthrough VM, trap handler, watchdog in fence waits. |
+| A GPU hang locks Windows 98 completely | Slow debugging | Linux bring-up first, Win98 testing in the passthrough VM, trap handler, watchdog in fence waits, loud display waits. |
 | Shared-arena and RAM limits of Win98 | Allocation failures | BAR1 window mapped once; arena budgeted; VM at 512 MB RAM; VRAM capped at 256 MB for Windows. |
-| Old games lock surfaces every frame | Slow on block-linear memory | Pitch-linear dynamic surfaces; linear shadows; the Z-lock conversion on the GPU (Motorhead). |
+| Old games lock surfaces every frame | Slow on block-linear memory | Pitch-linear dynamic surfaces; linear shadows; the Z-lock conversion on the GPU. |
 | DDI behaviour only loosely documented | Game-specific bugs | The HAL's token log; findings in `docs/ddi/runtime.md`. |
-| Card stays at its boot clocks and fan curve | Heat or lower speed | Fan control from the VBIOS's linear mode (41-48 C under 3DMark2000); clocks stay at boot by decision. |
+| Card stays at its boot clocks and fan curve | Heat or lower speed | Fan control from the VBIOS's linear mode (41-48 C under 3DMark2000); clocks stay at boot. |
 | One-person scope | Project stalls | Each phase ships on its own. |
-| VGA mode switches for full-screen DOS boxes and shutdown | Hangs or garbage after returning from a DOS session | The Disable/Enable path drains all channels, releases the display and re-inits; the windowed DOS box after full screen still shows stale text (mini-VDD, open). |
-| PGRAPH context switching between the GDI channel and D3D channels | Corruption once a game runs beside the desktop | Multi-channel stress in phase 1; no corruption seen. |
-| Fixed-function shader keys explode combinatorially | Cache thrash and stutter in state-heavy games | Bounded cache; the program cache and token arena under shader-heavy games are still to measure. |
+| VGA mode switches for full-screen DOS boxes and shutdown | Hangs or garbage after returning from a DOS session | The mini-VDD releases the display before the VBIOS's mode set; the release leaves the core channel in the state the VBIOS takes over; the recovery ladder; the windowed DOS box shows what the full-screen session wrote. |
+| PGRAPH context switching between the GDI channel, the DirectDraw channel and OpenGL channels | Corruption once a game runs beside the desktop | Multi-channel stress in phase 1; no corruption seen. |
+| Fixed-function shader keys explode combinatorially | Cache thrash and stutter in state-heavy games | Bounded cache, reset as a whole; under the UT2003 demo the shader arena never filled and the program cache reset once after 160 programs (`docs/compat.md`). |
 | DX8 DDI structures missing from open-source headers | Build depends on the Microsoft DDK | Headers written fresh from interface facts and checked against Wine, ReactOS, vmhal9x and windows-rs. |
-| A fault inside a HAL callback hangs Windows | Debugging a crash costs a VM restart | Every HAL entry point runs inside a structured-exception frame (stabilisation item 12, 2026-11-14, `docs/plans/seh-plan.md`): a fault is logged and answered with an error, the lock given back. Not covered: a fault in ring 0, a hang without a fault. |
+| A fault inside a HAL callback hangs Windows | Debugging a crash costs a VM restart | Every HAL entry point runs inside a structured-exception frame: a fault is logged and answered with an error, the lock given back (`hal32/design.md`). Not covered: a fault in ring 0, a hang without a fault. |
 
 ## References
 
@@ -594,18 +770,3 @@ practical risk is scope, so every phase leaves something usable behind.
 - [vmdisp9x](https://github.com/JHRobotics/vmdisp9x), [vmhal9x](https://github.com/JHRobotics/vmhal9x), [SoftGPU](https://github.com/JHRobotics/softgpu): Win9x driver skeleton, DirectDraw HAL structure
 - [Michal Necasek's Win9x minidriver notes](http://www.os2museum.com/wp/windows-9x-video-minidriver-hd/): origin of the boxv9x driver
 - Windows 98 DDK and DirectX 9.0 DDK: DDI documentation (offline, read only)
-
-## Where this document lives
-
-This file is the source of truth. It began as an export of a Claude Docs
-document ("NV50 Win98 Native Driver: Design", with an "Environment setup"
-tab); the two drifted apart as decisions were taken in sessions on the
-card and recorded in the repository first. Since 2026-11-13 the direction
-is reversed: changes are made here, in commits reviewed like code, and the
-live document is a snapshot of this file refreshed at milestones (its
-"Environment setup" tab is superseded by `docs/environment.md`). The owner
-may retire the live copy altogether; nothing in the repository depends on
-it. Reasons: a public repository needs one authoritative design document
-next to the code; dated amendments in a living document cannot be
-reviewed against the code; and the repository already holds the evidence
-every design statement rests on.

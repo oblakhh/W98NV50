@@ -1,22 +1,208 @@
 # Project history
 
-A short timeline. The knowledge base (`docs/hw/`, `docs/ddi/`,
-`docs/compat.md`) does not depend on it; the dated evidence log that
-code comments cite as "STATUS.md <date>" is archived in
-`docs/hw/history.md`.
+How nv50-legacy got to its first release, 0.9.0: a timeline, the
+project-level decisions with their dates and reasons, and the ideas that
+were overturned or parked. It is written for anyone who wants to know
+why the project looks the way it does; the current design is
+`docs/design.md`, the passed gates with their evidence `docs/gates.md`,
+the dated hardware evidence `docs/hw/history.md`, and the frozen
+documents of the time (the old design, roadmap, gate log, executed
+plans) are under `docs/history/`. Design decisions inside one component
+are in that folder's own `history.md` (for example `hal32/history.md`).
+
+Contents:
+
+- [Timeline](#timeline)
+- [Before the hardware: the handover of 2026-10-30](#before-the-hardware-the-handover-of-2026-10-30)
+- [Decision log](#decision-log)
+- [Overturned and parked](#overturned-and-parked)
+
+## Timeline
 
 | Date | What happened |
 | --- | --- |
-| 2026-10-12 | Design document written (the live copy on claude.ai; `docs/DESIGN.md`). |
-| 2026-10-30 | Pre-hardware work finished in a build container without the card: generated register headers, the NV92 context program, the GPU core against the simgpu device model, the shader compiler against an ISA simulator, the DDI headers checked against Wine, ReactOS, vmhal9x and windows-rs, the toolchain facts. Nothing had run on a GTS 250. |
-| 2026-11-01 | The host (Ubuntu 26.04 LTS, Z77 rig) set up; the card identified; nouveau dumps and the mmiotrace taken; phases 0 and 1 passed (`nv50tool` over VFIO: init, channels, fills, copies, 1 h stress). Windows 98 SE installed headless with QuickInstall, passed through with VBEMP; the option-ROM failure traced to the host iGPU's VGA I/O decode. nv50core.vxd and nv50.drv first ran: VBE through DPMI, our blits on the monitor. Owner decisions: Ubuntu over Fedora, headers written fresh (no DDK text), 256 MB Windows-facing VRAM cap, read-back counts as "on screen" for phase 1. |
+| 2026-10-12 | The design document written, first as a Claude Docs document ("NV50 Win98 Native Driver: Design", with an "Environment setup" tab). |
+| 2026-10-23 | The repository scaffolded from the design document. |
+| 2026-10-30 | Pre-hardware work finished in a build container without the card: generated register headers, the NV92 context program, the GPU core against the simgpu device model, the shader compiler against an ISA simulator, the DDI headers checked against Wine, ReactOS, vmhal9x and windows-rs, the toolchain facts. Nothing had run on a GTS 250. The handover to the hardware written (below). |
+| 2026-11-01 | The reference host (Ubuntu 26.04 LTS) set up; the card identified; nouveau dumps and the mmiotrace taken; phases 0 and 1 passed (`nv50tool` over VFIO: init, channels, fills, copies, 1 h stress). Windows 98 SE installed headless with QuickInstall, passed through with VBEMP; the option-ROM failure traced to the host iGPU's VGA I/O decode. nv50core.vxd and nv50.drv first ran: VBE through DPMI, our blits on the monitor. |
 | 2026-11-02 | Phase 2 (accelerated desktop, all 15 VBE modes pixel-identical, 60 min soak) and phase 3 (DirectDraw HAL: DX7 SDK samples, Dink Smallwood, ddtest 171 checks) passed. Shader programs first ran on the card. |
-| 2026-11-03 | Phase 4 passed (`make hw-test`: every fixture, fixed-function and random program matches the interpreter; the G92's texture rules measured). Direct3D D0-D6: the HAL device, clears, draws, textures, T&L, 3DMark2000 completes. |
-| 2026-11-04 to 11-06 | Review fixes (three independent review agents); 3DMark2000's monk spikes and the handle-table overflow fixed; fan control (the VBIOS's linear mode); the capture card as the display; host BIOS set to "Init Display First: PEG". |
-| 2026-11-07 | Phase 5 signed off by the owner (3DMark2000 watched, Unreal Tournament played); the DX8 path (D7): vertex declarations, state blocks, 3DMark2001 SE completes; phase 6 passed the same night (6585 3DMarks, d3d8test 195 checks). Scope decision: Direct3D ends at DX8.1, phase 7 dropped, OpenGL wanted; order: modesetting, driver tab, stabilisation, OpenGL. The capture card became the card's only display. |
+| 2026-11-03 | Phase 4 passed (`make hw-test`: every fixture, fixed-function and random program matches the interpreter; the G92's texture rules measured). Direct3D steps D0-D6: the HAL device, clears, draws, textures, T&L, 3DMark2000 completes. |
+| 2026-11-04 to 11-06 | Review fixes (three independent review agents); 3DMark2000's monk spikes and the handle-table overflow fixed; fan control (the VBIOS's linear mode); the capture device as the display; the reference host's BIOS set to "Init Display First: PEG". |
+| 2026-11-07 | Phase 5 signed off by the owner (3DMark2000 watched, Unreal Tournament played); the DX8 path (D7): vertex declarations, state blocks, 3DMark2001 SE completes; phase 6 passed the same night (6585 3DMarks, d3d8test 195 checks). The scope decision (Direct3D ends at DX8.1, phase 7 dropped, OpenGL wanted) and the order of the tracks. |
 | 2026-11-08 | Native modesetting M0-M8 on the card and in the VM (init-script interpreter, EVO, TMDS, DAC and clone, scaling, hardware cursor); the display policy approved; the driver tab T0-T5 (settings, vsync modes, frame limit, the GeForce page); the Advanced Pixel Shader water blocks traced to texture-register placement. |
-| 2026-11-09 | CPU-time work in the HAL (hash lookups, SSE2 index work, constants as differences, the FLIP_LEAD pacing that removed the vsync-off stutter); fan modes, anisotropic filtering, hardware point sprites; the APS horizon lines shown to be 3DMark's own. Owner decision: the card stays at its boot clocks. |
-| 2026-11-10 | FSAA 2x/4x/8x with colour and Z compression (3DMark2001 at 4x from 9259 to a usable score); DX8 multisample types advertised; gamma ramps through the head's LUT; legacy DX5/DX6 states, 16-bpp dither, L6V5U5 bump maps; buffer objects reclaimed at process death; VRAM budgets; the log ring and the bare-metal kit; Motorhead runs. Owner decisions: no typed VRAM heap, Z buffers always Z32_FLOAT, legacy support down to DX5. |
+| 2026-11-09 | CPU-time work in the HAL (hash lookups, SSE2 index work, constants as differences, the FLIP_LEAD pacing that removed the vsync-off stutter); fan modes, anisotropic filtering, hardware point sprites; the APS horizon lines shown to be 3DMark's own. |
+| 2026-11-10 | FSAA 2x/4x/8x with colour and Z compression (3DMark2001 at 4x from 9259 to a usable score); DX8 multisample types advertised; gamma ramps through the head's LUT; legacy DX5/DX6 states, 16-bpp dither, L6V5U5 bump maps; buffer objects reclaimed at process death; VRAM budgets; the log ring and the bare-metal kit; Motorhead runs. |
 | 2026-11-12 | Motorhead's missing light effects: the game reads its Z buffer back; the 16-bit Z lock gets a linear R16 twin. |
-| 2026-11-13 | The Z-lock conversion moved onto the card (Motorhead 1600x1200: 127 to 142 fps); ZBIAS as a polygon offset, D3DRS_MULTISAMPLEMASK, table fog with w-fog; nvinput.vxd verified in the VM; Sega Bass Fishing's flat shading fixed. The merged branches on origin (`all-integ`, `p0-ddi-headers`, `p1-core-port`, `p1-simgpu`, `p4-shader-*`) deleted; origin holds `main` and `p0-hw-bringup`. The documentation restructured by topic; the repository became the source of truth for the design. |
-| 2026-11-14 | An external USB keyboard and mouse that the host drives (`VM_NETHID`) passed to the VM by default and verified: typing, DirectInput, exact mouse positioning, the startup menu. |
+| 2026-11-13 | The Z-lock conversion moved onto the card (Motorhead 1600x1200: 127 to 142 fps); ZBIAS as a polygon offset, D3DRS_MULTISAMPLEMASK, table fog with w-fog; nvinput.vxd (the input-injection VxD of the test tools) verified in the VM; Sega Bass Fishing's flat shading fixed. The merged branches on origin deleted. The documentation restructured by topic; the repository became the source of truth for the design. |
+| 2026-11-14 | Stabilisation items 11 and 12: the HAL lock across processes and the structured-exception frame around every HAL entry point. The windowed DOS box after full screen measured right (12 round trips). Card A moved into the test PC. An external USB keyboard and mouse passed to the VM by default. |
+| 2026-11-15 | The display's loud waits, time budget, storm guard and recovery ladder; the interrupt-storm boot fixed on both ends (quiesce at Windows' exit); BAR3's VBE alias and the 32 MiB scanout window; the VBE linear framebuffer working on the test PC. The OpenGL plan written and phase 8 started; the native GL 1.1 subset chosen over Mesa; G0-G5 done; gate 8.0 passed. |
+| 2026-11-16 | OpenGL G6-G11, G18, G21 and G22: the swap, vertex arrays, two units, clip planes, fog, anisotropy, forced FSAA, combine, lighting, coordinate generation, cube maps; Quake III, Wolfenstein, Unreal Tournament and the UT2003 demo through the ICD; gate 8.3 passed. The gl-perf plan's GP0 and GP1. The GeForce 8800 GT research plan. |
+| 2026-11-17 | The owner's findings fixed (flat shading under perspective, the Quake III engine's fog pass under a lock); gates 8.1, 8.2, 8.4 and 8.7 passed; the gl-perf plan stopped after GP1. |
+| 2026-11-18 | The PDISPLAY reset measured (M1, M2): rung 3 stays off. Gate 8.5's soak and gate 8.9 on the test PC; both passed; phase 8 done for the first release. The UT2003 demo's Direct3D exit fixed. Deus Ex's load hang traced to the guest's IDE disk in PIO mode. Screens plugged in while Windows runs found by a rescan. The release work: one version source (0.9.0), the public name nv50-legacy, SPDX lines, the user documents and the kit, the remote-control tools moved to their own repository, private matters out of the tracked files, the git history rewritten. |
+| 2026-11-19 | The mini-VDD: the release before the VBIOS, the second screen in a DOS box, the display start written as one through the CRTC mirror, the longer retrace bit through CR11, the VBE framebuffer write-combined through PAT; first runs on the test PC. The shadow framebuffer plan written. The README for end users; the documentation restructured for the public repository (roles per folder, one open list, this file). Release 0.9.0's kit and documents complete. |
+
+## Before the hardware: the handover of 2026-10-30
+
+The pre-hardware work ended with a handover document for the first
+session on the card (archived until 2026-11-19 as
+`docs/history/handover.md`; its text is in the git history). What it
+recorded, in short:
+
+- **State (its §1).** Everything that could be built and checked without
+  the card was on `main`: the register headers from envytools rnndb
+  (`make gen-check`), the NV92 context program from nouveau's
+  `ctxnv50.c`, the GPU core with per-step nouveau citations and golden
+  traces, `nv50tool` over VFIO tested against `tools/simgpu`, the shader
+  compiler against an ISA simulator with envytools' bit-exact float
+  models, the Win9x DDI headers checked against Wine, ReactOS, vmhal9x,
+  vmdisp9x and windows-rs, and the Win98 toolchain facts. Last full
+  verification in the container: `make test` passed; `make
+  shader-hw-check` 240 programs, 7181 instructions, 11 listings, 0
+  failures; `make ddi-check` 3292 items, 3 expected without reference, 0
+  unexplained. Not written yet: `vxd/`, `drv16/`, `hal32/` code,
+  `nv50tool stress`, a GPU runner for the shader tests.
+- **Rules on the card (§3).** One command at a time; the host display on
+  the iGPU; the G92 has no function-level reset; watch the host's kernel
+  log for AER and DMAR faults; `nv50tool init` refuses unless the chipset
+  is 0x92 and 0x1540 matches the context program; every `poke` backed by
+  a nouveau line or an envytools document; rules 5 and 6.
+- **Phase 0 and 1 procedure (§4, §5).** Identify the card, dump it under
+  nouveau, trace nouveau's bind with mmiotrace, then `nv50tool info`,
+  `vram-test`, `init`, `chan-test`, `fill-test`, `copy-test` one at a
+  time, each compared with nouveau's dump of the same state (§5.1, now
+  `docs/hw/bringup.md` "On the day the card arrives"). The questions the
+  card had to answer (§5.3) are answered in `docs/hw/bringup.md`,
+  `docs/hw/ctxprog.md` and `docs/hw/registers.md`.
+- **Missing before the phase-1 gate (§5.4).** Pushbuffer wrap fenced
+  first; `nv50tool stress` with several channels, BO churn and
+  deliberately broken pushbuffers; **system-memory paths** (a pushbuffer
+  and a copy source in pinned host memory, aperture 2, over VFIO); the
+  meaning of "on screen" for phase 1. All were done or decided on
+  2026-11-01 (`docs/hw/bringup.md`, the decision log below).
+- **The Windows 98 side (§6) and the shader runner (§7)**: the transfer
+  disk, the passthrough boot with VBEMP, COM1 disabled, the real Win98 SE
+  export lists, the hello DLL, vmdisp9x built unchanged (direction 19),
+  the GPU runner for the compiler; all done in phases 2 to 4.
+- **Working conventions (§8)**: every hardware claim carries its source
+  or "from source, unverified on hardware"; `make gen-traces` and a
+  line-by-line trace review for a change to the core's register
+  sequence; `make test` before every commit; an independent review for
+  anything that writes to the card; small phase-prefixed commits. They
+  live on in `CONTRIBUTING.md`.
+- **Decisions it asked for (§9)**: all taken; they are in the decision
+  log below (2026-11-01 and 2026-11-13).
+
+## Decision log
+
+Project-level decisions, oldest first: the date, the decision, the
+reason. Cite an entry by its date and title, for example
+`docs/history.md` "Decision log" 2026-11-01 "Headers written fresh"; each
+entry also has an HTML anchor of the same form.
+
+| Date | Decision | Reason |
+| --- | --- | --- |
+| 2026-10-12 | <a id="2026-10-12-native-driver"></a>**A native driver on public sources.** A Windows 98 display driver of its own for the GTS 250, written from nouveau, Mesa's nv50 driver and envytools, with the Windows side from vmdisp9x and vmhal9x; no translation layer. | No such driver exists; the references are MIT-licensed and complete enough for the G92. |
+| 2026-10-12 | <a id="2026-10-12-one-core"></a>**One ring-0 core, clients write their own pushbuffers.** The VxD owns the GPU; nv50.drv, the HAL (and later the ICD and the tab) are clients through a small versioned ioctl API; no ioctl per frame. | Another driver can reuse the core; a frame costs no ring transition. |
+| 2026-10-12 | <a id="2026-10-12-linux-first"></a>**Linux user space first, a passthrough VM second.** The core builds as `nv50tool` over VFIO; Windows 98 runs in a VM that owns the card. | A hang costs a process or a VM restart, not a reboot; Windows only receives code that ran on the card. |
+| 2026-10-12 | <a id="2026-10-12-caps-follow-tests"></a>**Caps follow passing tests** (rule 1). | Nothing half-finished is advertised to games. |
+| 2026-10-30 | <a id="2026-10-30-ddi-headers-fresh"></a>**DDI headers written fresh** (`hal32/ddi/`): from interface facts, checked mechanically against Wine, ReactOS, vmhal9x and windows-rs, nothing copied from the DDK. | vmhal9x's and vmdisp9x's DDK headers carry Microsoft DDK text, which their MIT grant cannot cover (`hal32/ddi/SOURCES.md` "Licence finding"). |
+| 2026-11-01 | <a id="2026-11-01-headers-written-fresh"></a>**Headers written fresh** for `drv16/` and `vxd/` too (handover §9.2): the 16-bit DDK structures and the VMM interface are ours, written from interface facts with recorded provenance (`drv16/ddi16/SOURCES.md`, `vxd/SOURCES.md`, `drv16/FORKED.md`); vmdisp9x's `ddk/` headers are not carried. | As for `hal32/ddi`: some of vmdisp9x's headers are Microsoft DDK text. Checked done 2026-11-13. |
+| 2026-11-01 | <a id="2026-11-01-ubuntu"></a>**Ubuntu 26.04 LTS for the reference host**, not Fedora as the first environment setup said. | The host as installed; `docs/environment.md` describes it. |
+| 2026-11-01 | <a id="2026-11-01-read-back-on-screen"></a>**Read-back counts as "on screen" for phase 1** (handover §9.4): blits verified pixel-exact by read-back pass the gate; seeing them on the monitor is the first phase-2 milestone. | Under VFIO nothing scans out (nouveau's mode goes with nouveau, PDISPLAY was not ported yet). |
+| 2026-11-01 | <a id="2026-11-01-256mb"></a>**Windows sees at most 256 MB of video memory**; the GPU uses all of its VRAM through its own page tables. | Win98 has known trouble with large video memory (address-space exhaustion, software that misreads large sizes). |
+| 2026-11-01 | <a id="2026-11-01-no-vbios-in-git"></a>**No VBIOS image in git** (handover §9.3): the ROM stays in the VM directory. Only a derived init-script listing was committed; it was replaced by a synthetic ROM's listing on 2026-11-18 and removed from the history. | The VBIOS is NVIDIA's firmware. |
+| 2026-11-07 | <a id="2026-11-07-scope-dx81"></a>**Scope decision: Direct3D ends at DX8.1** (vs 1.1, ps 1.1-1.4); phase 7 (sm2/sm3 with the rest of the DX9 DDI) dropped; OpenGL wanted. Order after phase 6: native modesetting with scaling and clone, the driver tab, stabilisation, OpenGL. | Most Windows 98 games stop at DX8.1; real DX9 gaming is a Windows XP affair, and no game needs DX9 that does not also run on XP; the 9.0c runtime runs DX9 applications on the DX8-level device. |
+| 2026-11-07 | <a id="2026-11-07-capture-display"></a>**The capture device is the card's only display** in the reference setup. | `capshot` sees the BIOS, the menus and safe mode, so pictures are taken from the host. |
+| 2026-11-08 | <a id="2026-11-08-display-policy"></a>**The display policy approved** (`docs/display-policy.md`): ports not outputs, digital screens at their native timing with GPU scaling (aspect by default), analog screens at the desktop mode's timing, a secondary screen on its own timing, a 640x480 fallback. | The reasoning per point is in `docs/display-policy.md`. |
+| 2026-11-08 | <a id="2026-11-08-tab-defaults"></a>**The driver tab's defaults**: settings in `HKLM\Software\nvlegacy\nv50`; fan modes Auto / Fixed N % (a floor) / VBIOS, never below the VBIOS's minimum duty; vsync "application" by default with force modes and a frame limit as a ceiling; gamma after the first tab steps; one page with four groups. Anisotropy and FSAA added to the tab on request the same day. | The recommendations of the tab plan, adopted. |
+| 2026-11-09 | <a id="2026-11-09-boot-clocks"></a>**The card stays at its VBIOS boot clocks**: core 400 / shader 810 / memory 400 MHz, not the 760/1836/1150 MHz 3D level NVIDIA's driver uses; the driver drives only the fan. | Compatibility and stability first; GDDR3 memory reclocking was never reverse engineered for the G92. Reopened only by a maintainer's decision. |
+| 2026-11-10 | <a id="2026-11-10-z32-untyped-heap"></a>**Z buffers always Z32_FLOAT** (with S8 when asked), also for D16 and D24; **no typed VRAM heap** (`nv50_bo_alloc` refuses the type-0x02 kinds). | More depth precision and less flicker in old games; 4x/8x Z compression works on that format; the Z16/Z24S8 kinds would have needed a typed heap. |
+| 2026-11-10 | <a id="2026-11-10-legacy-dx5"></a>**Legacy support down to DirectX 5**, without costing the newer paths. | Older Windows 98 games use the DX5 and DX6 interfaces. |
+| 2026-11-13 | <a id="2026-11-13-repo-source-of-truth"></a>**The repository is the source of truth for the design** (handover §9.1). The live design document is a snapshot, refreshed at milestones or retired; nothing in the repository depends on it. Its conventions paragraph was corrected (Open Watcom 2 accepts designated initialisers; the limits are VLAs, compound literals, `_Static_assert`, non-constant local aggregate initialisers). | A public repository needs one authoritative design next to the code; dated amendments in a living document cannot be reviewed against the code; the repository holds the evidence. |
+| 2026-11-13 | <a id="2026-11-13-branches-deleted"></a>**The merged branches deleted** on origin (`all-integ`, `p0-ddi-headers`, `p1-core-port`, `p1-simgpu`, `p4-shader-*`; handover §9.5). | Everything was on `main` or `p0-hw-bringup`. |
+| 2026-11-13 | <a id="2026-11-13-cylindrical-wrap"></a>**Cylindrical texture wrapping** (D3DRS_WRAP0-7) waits for a game that needs it. | No game on record uses it. |
+| 2026-11-14 | <a id="2026-11-14-stabilisation-order"></a>**Stabilisation order**: the HAL lock (item 11), SEH crash protection (item 12), the windowed DOS box, then all the smaller open points before OpenGL; bare-metal testing on the test PC with card A. | The driver had to survive crashes and DOS boxes before a fifth binary was added. |
+| 2026-11-15 | <a id="2026-11-15-native-gl"></a>**OpenGL as a native GL 1.1 subset ICD, not Mesa** (OpenGL plan D1). Target games: Quake 2, Quake III Arena, Return to Castle Wolfenstein (gates 8.0-8.5), extended (D2) by the Quake III-engine games (8.6), Unreal and Unreal Tournament (8.7), Serious Sam (8.8) and Unreal Tournament 2003 (8.9); `GL_CLAMP` as clamp-to-edge (D3); no S3TC in the first group's gates (D4); the read-only probe G0 before stabilisation closes (D5). Phase 8 starts after the smaller stabilisation points the owner approved that day; the PDISPLAY-reset measurement (M1, M2) is kept for a session with the owner at the screen. | The targets are fixed-function GL 1.1 with a few extensions; Mesa's nv50 driver needs Gallium, the GLSL compiler, a C++ code generator and a new winsys (a second code base larger than the driver, not testable with `make test`), would reuse nothing proven above the core, and reports GL 3.3, which rule 1 cannot cover. The ICD shell stays behind a narrow interface, so a Mesa port could still replace `gl/`. |
+| 2026-11-16 | <a id="2026-11-16-checkpoint-dropped"></a>**Gate 8.4 without the multiplayer `checkpoint` timedemo.** | Its patch is not on the owner's disc; the single player is enough. |
+| 2026-11-16 | <a id="2026-11-16-8800gt-research"></a>**A GeForce 8800 GT beside card B researched, not scheduled** (`docs/plans/8800gt.md`). | The owner asked whether the card fits the reference host's second slot; the answer (yes, with changes to card selection and the context program) is kept as a plan. |
+| 2026-11-17 | <a id="2026-11-17-ut-flicker-accepted"></a>**Unreal Tournament's black light-source flicker accepted** at gate 8.7. | The measurements put it in the game's own lightmap uploads; it is a Direct3D title anyway. |
+| 2026-11-17 | <a id="2026-11-17-gl-perf-stopped"></a>**The OpenGL performance plan stopped after GP1.** | *"Performance is sufficient"* (the owner): Quake III `demo four` at 285-290 fps, the UT2003 demo's OpenGL fly-by at 197 fps against Direct3D's 249. |
+| 2026-11-18 | <a id="2026-11-18-phase8-done"></a>**Phase 8 done for the first release**; gates 8.6 and 8.8 wait for their games. | Gates 8.0-8.5, 8.7 and 8.9 passed; the remaining games are not supplied. |
+| 2026-11-18 | <a id="2026-11-18-rung3-off"></a>**Rung 3 of the display recovery ladder (the PDISPLAY reset) stays off.** | M1: the reset frees a core channel busy for good (0x610200 `8f0d0008` to `48000008`); M2: a native set after it fails (RESERVED_METHOD) until a POST brings the engine back. |
+| 2026-11-18 | <a id="2026-11-18-quake2-320"></a>**Quake 2's 3.20 point release executable** (no CD check) with the retail 3.14 renderer counts for gate 8.5. | The test PC runs the game without its CD. |
+| 2026-11-18 | <a id="2026-11-18-name"></a>**The public name is nv50-legacy**; the internal names stay `nvlegacy` (repository, folder, file names, the registry key, the VxD's device name, `C:\NVLEGACY`, scripts, identifiers). | Installed drivers and the tools keep working. |
+| 2026-11-18 | <a id="2026-11-18-mit"></a>**MIT stays the licence**; `LICENSE` names "the nv50-legacy contributors". SPDX lines in the project's own sources; the vmdisp9x fork, verbatim envytools and nouveau copies and generated headers keep their own notices. | The references are MIT; provenance stays visible. |
+| 2026-11-18 | <a id="2026-11-18-version"></a>**One version source**, `core/include/nv50core/version.h` (0.9.0), checked against the INF and the user documents in `make test`; the downgrade prompt over development builds (`NV50.DRV` 4.0.2.0 to 0.9.0.0) is accepted. | One number for every binary, the kit and the documents. |
+| 2026-11-18 | <a id="2026-11-18-dx90c-recommended"></a>**DirectX 9.0c is recommended, not required.** | The VM and the fresh-install test ran 9.0c, the test PC 9.0a; nothing older was tried. |
+| 2026-11-18 | <a id="2026-11-18-nvagent-split"></a>**The remote-control tools leave the kit and the repository**: the agent, its input-injection VxD and their check moved with their history to their own repository, nvagent; `tools/remote/nvremote.py` is a shim. | The graphics driver contains no networking or remote-control code, and the kit should not either. |
+| 2026-11-18 | <a id="2026-11-18-journal"></a>**Private matters go into `journal.md`** (gitignored): the owner's own machines' problems that are not the driver's, other devices and projects, purchases. | The repository goes public. |
+| 2026-11-18 | <a id="2026-11-18-history-rewrite"></a>**The git history rewritten**: the VBIOS reads in the nouveau bind trace (15232 dword reads of 0x300000-0x30edfc, the 60928-byte image) removed in every commit, the monitor EDID's serial masked, the VBIOS script listing removed, a few private strings replaced; 920 commits; `main` is the working branch since (`p0-hw-bringup` folded into it). | NVIDIA's firmware and personal data must not be in a public history. |
+| 2026-11-19 | <a id="2026-11-19-minivdd"></a>**A mini-VDD in nv50core.vxd** (the plan of that day, replacing the unbuilt one of 2026-11-08): the release before the VBIOS, `DosSecond`, and `DosFlip` built and on by default. | Two defects on the test PC: the second screen did not show the DOS program, and about one unsynchronised flip in 4000 showed a frame from a mixed display start. The trap costs under 0.5 % of the CPU at 60 flips a second and only DOS programs in VBE modes pay it. |
+| 2026-11-19 | <a id="2026-11-19-cr11-retrace"></a>**The longer retrace bit through CR11, not a trap of port 3DAh.** | The trap cost Duke Nukem 3D 82000 traps a second on the test PC; CR11 makes the card hold the bit 15 lines with nothing trapped. |
+| 2026-11-19 | <a id="2026-11-19-lfbwc-pat"></a>**Write-combining for the VBE framebuffer through PAT where MTRR.VXD refuses.** | MTRR.VXD refuses in the VM and on the test PC (status c0000001, a firmware range over f0000000-ffffffff); PAT on the VxD's mapping holds under an uncached MTRR. |
+| 2026-11-19 | <a id="2026-11-19-roadmap"></a>**The roadmap after 0.9.0**: stabilisation and compatibility; full OpenGL 1.1 with acceptable exceptions; the GeForce 8800 GT; the shadow framebuffer for DOS games (`docs/roadmap.md`). | The release is out; these are the next steps. |
+| 2026-11-19 | <a id="2026-11-19-docs-restructure"></a>**The documentation restructured**: README, design.md and history.md per folder; facts live once; one open list (`docs/open-points.md`); executed plans folded into the design documents and archived under `docs/history/plans/`; the gate log in `docs/gates.md`; the hardware log in `docs/hw/history.md`; the reference machines in `docs/reference-setup.md` under neutral names. | An approachable, predictable structure for a public repository, without losing hard-won facts. |
+
+## Overturned and parked
+
+Ideas that were part of the design or the plan at some point and are not
+any more, or are parked for later. The texts of the time are in
+`docs/history/` (the design of 2026-11, `DESIGN-2026-11.md`; the roadmap
+of 2026-11, `roadmap-2026-11.md`; the executed plans, `plans/`).
+
+- **Phase 7, the full DirectX 9 interface** (shader models 2.0 and 3.0,
+  multiple render targets, queries, instancing, the DX9 DDI): dropped
+  2026-11-07 (decision log). The front end still decodes sm2 and sm3
+  tokens and refuses them. Far Cry 1.3x and early Half-Life 2 builds were
+  its candidate games; no longer needed.
+- **Mesa as the OpenGL implementation.** The design said "an OpenGL ICD
+  through Mesa's nv50 driver on the same core" until 2026-11-15; replaced
+  by the native GL 1.1 subset (decision log 2026-11-15). Mesa remains the
+  reference for every hardware method sequence.
+- **vmdisp9x's vesamini as a VBE reference desktop.** It runs on the GTS
+  250 once its Open Watcom build's NE fixup is corrected (2026-11-01,
+  `docs/toolchain.md`), but Windows never finishes shutting down with it
+  on the G92, so no VM snapshot keeps it; VBEMP is the VBE reference.
+- **The gl-perf steps after GP1** (`GL_NV_vertex_array_range`, the HAL's
+  copy and kept bindings, GP1b to GP7): not built, stopped 2026-11-17;
+  the plan is archived for a later need. The OpenGL plan's target of
+  "within 20 % of the Direct3D results" for Unreal Tournament 2003 was
+  not pursued further.
+- **S3TC for OpenGL** (OpenGL plan D6): not reported; the UT2003 demo
+  runs without it with a warning, and Wolfenstein's configuration has
+  compressed textures off.
+- **Rung 3 of the display recovery ladder, the PDISPLAY reset**: off since
+  M1/M2 on 2026-11-18 (decision log). `nv50tool disp-reset` keeps it as
+  a tool; whether the VBIOS's display scripts alone bring the engine back
+  after it is not measured.
+- **The trap of port 3DAh** for a longer retrace bit: built, then
+  replaced by CR11 on 2026-11-19 (decision log).
+- **MTRR.VXD for the VBE framebuffer**: refused on every machine tried;
+  PAT does the job (decision log 2026-11-19).
+- **The mini-VDD plan of 2026-11-08** in the modeset plan ("DOS boxes on
+  bare metal: the mini-VDD plan"): never built; replaced by the mini-VDD
+  plan of 2026-11-19.
+- **The shadow framebuffer for DOS games**: parked in the stabilisation
+  list and the mini-VDD plan as "a DOS game's uneven pacing", designed on
+  2026-11-19 (`docs/plans/shadowfb-plan.md`), now roadmap item 4.
+- **A typed VRAM heap** for Z16/Z24S8 and bank-swizzled kinds: dropped
+  2026-11-10 with the Z32_FLOAT rule.
+- **A software fallback for mixed cursor shapes**: not needed; the
+  engine's XOR composition is GDI's model exactly (modeset plan, M8).
+- **Golden images from Windows XP** with NVIDIA's driver on the same card:
+  planned in the design, never needed; pictures are judged against the
+  software device, the runtime's emulation and captures.
+- **The multiplayer `checkpoint` timedemo** in gate 8.4 and **`gltest
+  mtex4`** in gate 8.9: dropped (the patch is not on the owner's disc;
+  two texture units are reported, so the group does not exist).
+- **The live design document on claude.ai** ("NV50 Win98 Native Driver:
+  Design" with its "Environment setup" tab): the starting point of the
+  design; since 2026-11-13 a snapshot of the repository's design, its
+  environment tab superseded by `docs/environment.md`. Whether it is
+  refreshed or retired is the owner's call; nothing depends on it.
+- **The owner's machines as "the host" in the design**: the design named
+  the development rig and the bare-metal PC by their parts; since
+  2026-11-19 they are "the reference host" and "the test PC", described
+  in `docs/reference-setup.md`, and the design names no machine.
+- **The remote-control tools in the kit**: removed 2026-11-18 (decision
+  log).

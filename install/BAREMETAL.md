@@ -3,25 +3,25 @@
 The installation guide of nv50-legacy 0.9.0 (the version is in the kit's
 `VERSION.TXT`; in the kit this file is `GUIDE.TXT`, and `README.TXT` is
 the short version). For the GeForce GTS 250 in a real Windows 98 SE
-machine, written for the Core i3 540 on a Gigabyte GA-H55M-UD2H, 4 GB,
-Windows 98 SE on its own SSD. The driver has run on that PC since
-2026-11-15 and in a virtual machine (QEMU on Linux, the same kind of card
-passed through, 512 MB) before that; other PCs have not been tried, so
-expect surprises, and please send the log (section 6) with every report,
-good or bad. What is in this version and its known issues:
-`RELNOTES.TXT` in the kit (`RELEASE-NOTES.md` in the repository).
+machine. The driver is tested on one real PC, the project's test PC (a
+Core i3 540 on a Gigabyte GA-H55M-UD2H, 4 GB, Windows 98 SE on its own
+SSD), and in a virtual machine (QEMU on Linux, the same kind of card
+passed through, 512 MB); other PCs have not been tried, so expect
+surprises, and please send the log (section 6) with every report, good
+or bad. What is in this version and its known issues: `RELNOTES.TXT` in
+the kit (`RELEASE-NOTES.md` in the repository).
 
-Marked **(not sure)**: things nobody has checked yet on this board or on
-a real PC.
+Marked **(not sure)**: things nobody has checked yet on the test PC's
+board or on a real PC.
 
 ## 1. Before you start
 
 - Make a copy of the Windows 98 SSD first (for example a `dd` image from
   Linux). That is the real undo button. Windows 98's own registry backup
   (`scanreg /restore` at the DOS prompt) also works for the registry.
-- Windows 98 SE with DirectX 9.0c (recommended: the VM runs 9.0c, this
-  PC 9.0a; DirectX 8.1 is not tested), patched for this CPU and this much
-  memory as you already have it running.
+- Windows 98 SE with DirectX 9.0c (recommended: the VM runs 9.0c, the
+  test PC 9.0a; DirectX 8.1 is not tested), patched for your CPU and
+  your amount of memory as you already have it running.
 - A keyboard that works before Windows starts (the PS/2 port, or USB
   with the BIOS's legacy USB keyboard support on): you need the F8 boot
   menu to get out of trouble (section 8).
@@ -30,14 +30,14 @@ a real PC.
 
 ## 2. BIOS settings (GA-H55M-UD2H)
 
-Award BIOS, Delete at power-on. The names below are what Gigabyte's H55
-boards usually call them **(not sure** of the exact names and menus on
-your BIOS version**)**:
+The settings below are the test PC's board's (Award BIOS, Delete at
+power-on); other boards have the same settings under similar names. The
+names below are what Gigabyte's H55 boards usually call them **(not
+sure** of the exact names and menus on your BIOS version**)**:
 
 - **Advanced BIOS Features > Init Display First: PEG.** The GTS 250 in
-  the long PCIEX16 slot must be the primary display; this is also what
-  the Linux host of the VM uses.
-- **The i3 540's own graphics: off, or at least not first.** If there is
+  the long PCIEX16 slot must be the primary display.
+- **The processor's own graphics: off, or at least not first.** If there is
   an option for the onboard/internal graphics (Integrated Peripherals or
   Advanced BIOS Features, "Internal Graphics", "On-Chip VGA" or similar),
   set it to Disabled. Without such an option, PEG first usually turns
@@ -63,7 +63,7 @@ your BIOS version**)**:
   SpeedStep (EIST) and C1E on. Both let the CPU clock down while it
   waits, which can cost a few per cent in CPU-bound tests (3DMark2001
   SE's game tests, Quake timedemos). With the BIOS at its defaults for
-  the runs of 2026-11-18 the i3's 3DMark2001 SE score was 2 % lower
+  the runs of 2026-11-18 the test PC's 3DMark2001 SE score was 2 % lower
   (19981 against 20395), mostly in the high-detail game tests. The VM's
   comparison of the two builds puts the driver's share at about 0.4 % of
   the total (1 to 1.4 % in the high-detail game tests), gone with the
@@ -71,7 +71,7 @@ your BIOS version**)**:
   PC. To compare scores with older runs, set EIST and C1E as they were
   then (Advanced BIOS Features or MB Intelligent Tweaker; the names vary)
   and run again.
-- **HPET: Enabled on the test PC.** Seen on this board on 2026-11-15:
+- **HPET: Enabled on the test PC.** Seen on this board (2026-11-15):
   with HPET disabled, a fresh Windows 98 install hung at "Setting up
   Hardware" even without a card, and a card in a PCI slot got no proper
   resources from the BIOS (Device Manager showed the PCI card at I/O
@@ -89,8 +89,8 @@ your BIOS version**)**:
   IRQs to the USB controllers and to PCI cards: USB controllers with a
   yellow mark (Code 12, "cannot find enough free resources") and a
   Windows that hangs as soon as a PCI card is in. Remove both entries
-  (select, Remove, restart). Found and fixed on 2026-11-15; afterwards
-  a card in the PCI slot was detected without a hang. If you
+  (select, Remove, restart). On the test PC a card in the PCI slot was
+  then detected without a hang (2026-11-15). If you
   enable the serial port later for the null-modem cable (section 7),
   add COM1 back with Add New Hardware.
 - **IRQ steering:** leave it at its defaults. This board's BIOS routing
@@ -202,10 +202,11 @@ needs that id added to `[Models]` in `NV50.INF`; report the id
 - **Full-screen DOS boxes** belong to the card's BIOS: it shows every
   DOS mode as a 640x480 picture at 60 Hz. With two screens the driver
   puts the second one on the BIOS's picture before the DOS box starts
-  (new, not yet confirmed with two screens: if the second stays without
-  the DOS picture, make the other port the primary on the GeForce page
-  and please report it with the log). `MINIVDD0.REG` and a restart turn
-  the driver's part in DOS boxes off, `MINIVDD1.REG` on again.
+  (on the test PC a DOS game showed on both screens, 2026-11-19; if the
+  second stays without the DOS picture on your PC, make the other port
+  the primary on the GeForce page and please report it with the log).
+  `MINIVDD0.REG` and a restart turn the driver's part in DOS boxes off,
+  `MINIVDD1.REG` on again.
 - Then try what you like: the desktop, DOS boxes (full screen and back),
   DirectDraw and Direct3D games up to DirectX 8.1. Run `C:\NVLEGACY\NVLOG`
   afterwards (next section).
@@ -213,7 +214,7 @@ needs that id added to `[Models]` in `NV50.INF`; report the id
 ## 6. Getting the log
 
 The driver logs what it does (every mode set, every screen it finds,
-every error, timeouts with the GPU's state) into a 1 MB buffer in
+every error, timeouts with the GPU's state) into a 4 MB buffer in
 memory, oldest lines dropped first. Each line starts with the seconds
 since the driver loaded. The buffer is lost at every restart, so get it
 before you restart:
@@ -362,7 +363,7 @@ is only needed again when a new build says so.
 
 ## 10. Where trouble on another PC is most likely
 
-One real PC (the i3 540 above) has run the driver so far; on other
+One real PC (the test PC above) has run the driver so far; on other
 boards these are the places to watch:
 
 - The card POSTed by the board's BIOS instead of the VM's SeaBIOS; the

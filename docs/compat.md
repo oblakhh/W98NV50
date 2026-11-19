@@ -1,26 +1,58 @@
 # Applications: what each one does and needs
 
-One section per application nvlegacy has run or analysed: what state it
-is in, what was measured, what the application does that mattered to the
-driver, the bugs that are its own, and what is open. The short status
-table is [tests/games.md](../tests/games.md); the SDK sample tables are
-[tests/sdk/README.md](../tests/sdk/README.md); how the runtime itself
-behaves is [ddi/runtime.md](ddi/runtime.md).
+One section per application nv50-legacy has run or analysed: its state,
+what was measured, what the application does that mattered to the
+driver, and the bugs that are its own. It is the knowledge base for
+anyone who runs a game or benchmark on the driver, chases a defect in
+one, or wants to know why the driver does something an application
+needs. The short status table is [tests/games.md](../tests/games.md);
+the SDK sample tables are [tests/sdk/README.md](../tests/sdk/README.md);
+how the runtime itself behaves is [ddi/runtime.md](ddi/runtime.md); the
+hardware is in [hw/](hw/). Open items about applications are tracked in
+[open-points.md](open-points.md), section "Applications".
 
-Conventions as in runtime.md: "STATUS d" is the `docs/hw/STATUS.md` entry
-of date d; captures, frame dumps and logs kept outside the repository are
+Conventions. Evidence in parentheses names the method and the date.
+Captures, frame dumps, logs and scripts kept outside the repository are
 marked "(not in the repository)". All runs are on Windows 98 SE with the
-DirectX 9.0c runtime in the QEMU/KVM VM with the GTS 250 passed through,
-unless a section says otherwise.
+DirectX 9.0c runtime in the reference VM (QEMU/KVM, card B passed
+through) unless a section says otherwise; "the test PC" is the
+bare-metal PC with card A ([reference-setup.md](reference-setup.md)).
+"Judged by eye" means a person watched the picture on a monitor or the
+capture device, as the phase gates require ([gates.md](gates.md)).
+
+Contents:
+
+- [How applications are run and judged](#how-applications-are-run-and-judged)
+- [Overview](#overview): every application with its state
+- Benchmarks: [3DMark99](#3dmark99), [3DMark2000](#3dmark2000-v11),
+  [3DMark2001 SE](#3dmark2001-se), [DX9 titles](#dx9-titles)
+- Direct3D and DirectDraw games: [Unreal Tournament](#unreal-tournament-goty),
+  [Deus Ex](#deus-ex-v1112fm), [Motorhead](#motorhead),
+  [Sega Bass Fishing](#sega-bass-fishing),
+  [Dink Smallwood](#dink-smallwood-108), [Max Payne](#max-payne-v105),
+  [Max Payne 2](#max-payne-2-v101),
+  [UT2003 demo](#unreal-tournament-2003-demo-v2206)
+- OpenGL games: [OpenGL in the games directory](#opengl-in-the-games-directory)
+  (what each game asks for, the runs in the VM and on the test PC, the
+  comparison with Direct3D, defects, forced FSAA)
+- DOS: [Duke Nukem 3D in a full-screen DOS box](#duke-nukem-3d-in-a-full-screen-dos-box)
+- [Other programs](#other-programs)
+- SDK samples: [DX7 DirectDraw](#directx-70a-sdk-directdraw-samples),
+  [DX7 Direct3D](#directx-70a-sdk-direct3d-samples-and-tutorials),
+  [DX8.1](#directx-81-sdk-direct3d-samples),
+  [DX9](#directx-9-sdk-samples), [Wine's test suites](#wines-test-suites)
+- [The test tools' own quirks](#the-test-tools-own-quirks),
+  [Program bugs that are not ours](#program-bugs-that-are-not-ours)
 
 ## How applications are run and judged
 
-- **Judged by**: webcam photos of the card's monitor (until 2026-11-06),
-  frames read out of VRAM through BAR1 with `tools/vm/fbdump.py`, frames of
-  the MS2130 capture card (`tools/vm/capshot.py`, from 2026-11-06), the
-  owner watching on the analog monitor, and the project's test tools
-  (ddtest, d3dtest, d3d8test, gammatest) that compare against DirectDraw's
-  emulation, the RGB device or computed pictures.
+- **Judged by**: photos of the card's monitor (the earliest runs, until
+  2026-11-06), frames read out of VRAM through BAR1 with
+  `tools/vm/fbdump.py`, frames of the capture device
+  (`tools/vm/capshot.py`), a person watching on a monitor (the gates),
+  and the project's test tools (ddtest, d3dtest, d3d8test, gammatest)
+  that compare against DirectDraw's emulation, the RGB device or
+  computed pictures.
 - **Input**: DirectInput games do not see `keybd_event`/`mouse_event`
   (runtime.md §14). They are driven with QEMU's `sendkey` (held keys:
   `sendkey KEY 200`) or nvagent's `--vxd` path through
@@ -29,28 +61,27 @@ unless a section says otherwise.
   Dink Smallwood's menu (2026-11-02), UT2003's menus and 3DMark2000's
   resolution list (2026-11-07), not the driver.
 - **Benchmarks move with the host's load.** The game tests are CPU-bound
-  in the single-vCPU guest: with a capture window (ffplay, about 45 % of a
+  in the single-vCPU guest: with a capture viewer window (about 45 % of a
   core) and a remote desktop running, 3DMark2001's high-detail game tests
   lost 7 to 12 % (Lobby high 12 %, Car Chase high 8 %, Dragothic high
   7 %), the low-detail ones 0-4 %, Nature nothing; fill rate, polygons and
-  the shader tests do not move (STATUS 2026-11-10; the usual rule of thumb
-  is "5-12 %"). To compare builds: run them back to back, no capview
-  window (capd keeps the stream open headless; without capd `capview
-  --no-window`), no remote desktop session, nothing building on the host,
-  `top` recorded during the game tests. The host shows about 20 % system
-  time with QEMU at 100 % of a core.
+  the shader tests do not move (2026-11-10; the rule of thumb is "5-12
+  %"). To compare builds: run them back to back, no capture viewer
+  window, no remote desktop session, nothing building on the host, `top`
+  recorded during the game tests ([testing.md](testing.md)). The host
+  shows about 20 % system time with QEMU at 100 % of a core.
 - **The guest's clocks run 3.8 % slow under load** (runtime.md §15), so
   frame counters inside the guest read high (Donuts showed 62 at 60 Hz).
 - **Vsync**: with the driver's vsync at "application" (the default) every
   game test of 3DMark2001 runs at the refresh rate and the score says
   nothing about the card (6589 that way against 17697 with `nvset vsync
   off`, 2026-11-09). DX8 games present at the interval they ask for
-  since 2026-11-15 (ONE only before; runtime.md §4). Before 2026-11-08
-  every flip waited for the vertical blank.
+  (2026-11-15, runtime.md §4). Scores dated before 2026-11-08 were taken
+  with every flip waiting for the vertical blank.
 - **Clocks**: the card runs at the VBIOS's boot clocks (core 399.6,
   shader 810.0, memory 399.6 MHz, about 25.6 GB/s), not NVIDIA's 3D level
   (760/1836/1150 MHz): every fill-rate number below is bounded by that
-  (STATUS 2026-11-09; out of scope by the owner's decision).
+  (2026-11-09; reclocking is out of scope, [design.md](design.md)).
 
 ## Overview
 
@@ -61,19 +92,19 @@ unless a section says otherwise.
 | 3DMark2001 SE | DX8.1 (4) | runs, all 17 tests | [3DMark2001 SE](#3dmark2001-se) |
 | 3DMark03, Far Cry, Half-Life 2, 3DMark05/06 | DX9 | out of scope | [DX9 titles](#dx9-titles) |
 | Unreal Tournament GOTY | DX6/7 | runs | [Unreal Tournament](#unreal-tournament-goty) |
-| Deus Ex v1.112fm | DX7 (3) | runs; the load "hang" was the VM's PIO disk (DMA since 2026-11-18) | [Deus Ex](#deus-ex-v1112fm) |
+| Deus Ex v1.112fm | DX7 (3) | runs; slow loads were the VM's disk in PIO mode | [Deus Ex](#deus-ex-v1112fm) |
 | Motorhead (patch p3.1) | DX5 (1) | runs | [Motorhead](#motorhead) |
-| Sega Bass Fishing | DX6 per the trace (3) | runs; the attract loop right since the flat-shading fix | [Sega Bass Fishing](#sega-bass-fishing) |
+| Sega Bass Fishing | DX6 per the trace (3) | runs | [Sega Bass Fishing](#sega-bass-fishing) |
 | Dink Smallwood 1.08 | DirectDraw | runs | [Dink Smallwood](#dink-smallwood-108) |
 | Max Payne v1.05 | DX8 (4) | runs | [Max Payne](#max-payne-v105) |
 | Max Payne 2 v1.01 | DX8-level device | runs with shaders | [Max Payne 2](#max-payne-2-v101) |
 | UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
-| Duke Nukem 3D (Atomic) | DOS, VBE 2.0 800x600 | runs in a full-screen DOS box on both screens; no wrong frames since the start is written as one through the mirror (the test PC, 2026-11-19); 82 % of the frames at 60 a second with the VBE framebuffer write-combined (`LfbWC`, PAT), 65 % before | [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box) |
-| Quake 2 3.14, Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM (phase 8 G6-G9); the owner's look missing | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm-phase-8-g9) |
-| Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM (phase 8 G10): intro, first level, a multiplayer map; `checkpoint` needs the multiplayer patch; the owner's look missing | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm-phase-8-g10) |
-| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs in the VM (phase 8 G18): the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; the owner's look missing | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm-phase-8-g18) |
-| The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks in the VM (phase 8 G22); the owner's look missing | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm-phase-8-g22) |
-| The OpenGL renderers of the UT2003 demo and Deus Ex | OpenGL | read on the host (phase 8 G15); Deus Ex's not run | [OpenGL in the owner's games](#opengl-in-the-owners-games-phase-8-g15) |
+| Duke Nukem 3D (Atomic) | DOS, VBE 2.0 800x600 | runs in a full-screen DOS box on both screens; no wrong frames since the display start is written as one through the CRTC's mirror (the test PC, 2026-11-19); 82 % of the frames at 60 a second with the VBE framebuffer write-combined (`LfbWC`, PAT), 65 % before | [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box) |
+| Quake 2 3.14 (and the 3.20 executable), Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM and on the test PC; gates 8.1-8.3 passed | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm), [the test PC](#the-bare-metal-runs-on-the-test-pc) |
+| Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM and on the test PC: intro, levels, saved games, a multiplayer map; gate 8.4 passed; the multiplayer `checkpoint` timedemo needs the multiplayer patch | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm) |
+| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
+| The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
+| The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's not run | [OpenGL in the games directory](#opengl-in-the-games-directory) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
 | DX7.0a SDK Direct3D samples and tutorials | DX7 (3) | all run; two programs' own bugs | [DX7 Direct3D samples](#directx-70a-sdk-direct3d-samples-and-tutorials) |
 | DX8.1 SDK Direct3D samples | DX8.1 (4) | all on the HAL but VolumeTexture and RTPatch | [DX8.1 SDK](#directx-81-sdk-direct3d-samples) |
@@ -83,7 +114,7 @@ unless a section says otherwise.
 ## 3DMark99
 
 In QuickInstall's extras (it lands on C: with 3DMark2000 and 3DMark2001,
-docs/environment.md §4). Never run.
+docs/environment.md 5.3). Never run.
 
 ## 3DMark2000 v1.1
 
@@ -94,9 +125,9 @@ guest's IDE disk runs in PIO mode: the install wrote about 1 MB a minute.
 | Date | Build, conditions | Result |
 | --- | --- | --- |
 | 2026-11-03 | first runs, default benchmark (1024x768x16, 16-bit textures and Z, triple buffering, hardware T&L) | Helicopter and Adventure on the card, photographed right, 44-60 flips a second; then "3DMark could not initialize your 3D Accelerator ... DirectDrawSurface4 ... DDERR_UNSUPPORTED" |
-| 2026-11-03 | D6, the blit fix | completes, all 20 tests, **4306 3DMarks, CPU 478** |
+| 2026-11-03 | the blit fix | completes, all 20 tests, **4306 3DMarks, CPU 478** |
 | 2026-11-06 | handle-table fix | **4318** (screen read with fbdump.py); 4305 in another run of the day; reruns **4319**, **4320** (fan control on) |
-| 2026-11-07 | phase 5 sign-off | watched by the owner on the analog monitor: "flawless" |
+| 2026-11-07 | judged by eye on the analog monitor | every test right |
 | 2026-11-09 | CPU-time changes, vsync off | **20063**, every scene rendered (the DX7 path with the indexed-token packets) |
 | 2026-11-09 | DDHELP fix | **20318**, and exit without a fault |
 
@@ -123,13 +154,14 @@ What it does that mattered:
   get no release at all. Fixed 2026-11-06 (entries freed with their top
   surface and on DestroySurface, each test ending with 7 entries; table of
   16384).
-- **The monks' vertex spikes in Adventure** (owner, 2026-11-03): in some
-  frames some of the monks' triangles stretched to the edge of the screen.
+- **The monks' vertex spikes in Adventure** (seen on the monitor,
+  2026-11-03): in some frames some of the monks' triangles stretched to
+  the edge of the screen.
   Not the indices (a scan for draws referencing more vertices than
   `dwVertexLength` never fired); the HAL rewrote its vertex ring in place
   without `VERTEX_ARRAY_FLUSH`, and the G92's vertex fetch keeps data
   across draws. Fixed with a flush after every copy into the ring;
-  confirmed by the owner on the monitor.
+  confirmed on the monitor.
 - **The triple-buffered chain's render-target handles cycle 1, 2, 3** in
   SETRENDERTARGET (runtime.md §2).
 - **DDHELP after exit**: after 3DMark2000 exited, DDHELP faulted in the
@@ -138,19 +170,16 @@ What it does that mattered:
   owner before reading a copy.
 - **Its caps list** shows range fog, edge antialiasing and FSAA "No".
 - **Thermal load**: the GPU read 41-42 C under 3DMark2000 at 73 % fan and
-  peaked at 48 C at 27 % (STATUS 2026-11-06).
+  peaked at 48 C at 27 % (2026-11-06, `docs/hw/card.md`).
 - **On the VBE path** (before native modesetting) a run (4305) was followed
   by the VBIOS refusing 4F02 for 1024x768 (AX 014F) while 800x600 still
-  set, and Windows stayed in 3DMark's mode (STATUS 2026-11-06).
-
-Open:
+  set, and Windows stayed in 3DMark's mode (2026-11-06,
+  `docs/hw/display.md`).
 - **Its CPU test reports that it cannot run**; the message has not been
-  read. The VM's CPU (`-cpu pentium3`) has SSE and 98 SE enables it, so
-  the cause is unknown (the test's display-mode or T&L conditions, or the
-  CPU model QEMU reports).
-- **The Image Quality tests** (0 of 2 in the default run) and runs at 32
-  bpp or another resolution; the per-test numbers above were read off
-  photos.
+  read. The VM's CPU (`-cpu pentium3`) has SSE and 98 SE enables it.
+- **Not run**: the Image Quality tests (0 of 2 in the default run) and
+  runs at 32 bpp or another resolution; the per-test numbers above were
+  read off photos. Both are tracked in [open-points.md](open-points.md).
 
 ## 3DMark2001 SE
 
@@ -161,32 +190,32 @@ Default benchmark, 1024x768x32, D3D hardware T&L, unless noted.
 
 | Date | Build, conditions | 3DMarks | Notes |
 | --- | --- | --- | --- |
-| 2026-11-07 | D7, the first DX8 path | **5345** (5277 on a second run while frames were read out) | Game 1-3 low and high 57.7-60.1 fps (vertical blank); Nature, Pixel Shader, Advanced Pixel Shader "not supported by hardware"; fill rate 2892/3023 MTexels/s; high polygon count 62.9/62.8 MTriangles/s; EMBM 59.9, DOT3 60.0 fps; Vertex Shader (the runtime's software shader) 58.2 fps; point sprites 11.8 MSprites/s |
+| 2026-11-07 | the first DX8 path | **5345** (5277 on a second run while frames were read out) | Game 1-3 low and high 57.7-60.1 fps (vertical blank); Nature, Pixel Shader, Advanced Pixel Shader "not supported by hardware"; fill rate 2892/3023 MTexels/s; high polygon count 62.9/62.8 MTriangles/s; EMBM 59.9, DOT3 60.0 fps; Vertex Shader (the runtime's software shader) 58.2 fps; point sprites 11.8 MSprites/s |
 | 2026-11-07 | MaxStreams 16 | **5350** | no declarations, no refused draws |
 | 2026-11-07 | state blocks | **5364** | it sends no state blocks |
-| 2026-11-07 | phase 6, shaders on the card | **6585** (5364 without the shader tests) | every game test 59.6-59.9 fps (vertical blank), Nature 59.9, fill rate 2882/3020 MTexels/s, high polygon count 60.6/59.8 MTriangles/s, EMBM 59.9, DOT3 60.1, Vertex Shader 60.0 (58.2 through the runtime's software shader), Pixel Shader 59.9, Advanced Pixel Shader (ps 1.4) 59.8 fps, point sprites 10.7 MSprites/s |
+| 2026-11-07 | shaders on the card | **6585** (5364 without the shader tests) | every game test 59.6-59.9 fps (vertical blank), Nature 59.9, fill rate 2882/3020 MTexels/s, high polygon count 60.6/59.8 MTriangles/s, EMBM 59.9, DOT3 60.1, Vertex Shader 60.0 (58.2 through the runtime's software shader), Pixel Shader 59.9, Advanced Pixel Shader (ps 1.4) 59.8 fps, point sprites 10.7 MSprites/s |
 | 2026-11-09 | SSE2 HAL, vsync "application" | **6589** (x87) | every game test at the 60 Hz refresh: useless for comparisons |
 | 2026-11-09 | vsync off, frame limit 1/1 | x87 **17697**, SSE2 **17914** (+1.2 %) | per test 0-1.5 %, most in the CPU-bound low-detail games (Dragothic low 262.7 -> 266.0, Lobby low 267.8 -> 271.0 fps); fill rate, polygons, shaders unchanged |
 | 2026-11-09 | HAL CPU-time changes, vsync off, Profile on | **17496 -> 19784** (+13 %) | High Polygon Count 1 light 73.2 -> 134.2 MTriangles/s; Vertex Shader 206.7 -> 292.4 fps; game tests +8 to +15 % (Car Chase low 220 -> 252 fps, HAL CPU 2.54 -> 1.88 ms a frame; Lobby low 241 -> 266, 2.03 -> 1.52 ms; Nature 117 -> 129). Car Chase low per frame: lookups 319 -> 53 us, constants 439 -> 319, indices 233 -> 125, log 123 -> 87; vertex copies stay 0.4-2.5 ms |
-| 2026-11-09 | hardware point sprites | **20029** | EIZO primary at 75 Hz plus the capture card as a second screen on head 1 (two heads scanning out at the boot memory clock). Point Sprites 12.0 -> **35.8 MSprites/s** (the owner's Radeon X800: 74.9) |
-| (owner) | build e280f15, the owner's configuration | **23284** | |
+| 2026-11-09 | hardware point sprites | **20029** | a digital monitor as the primary at 75 Hz plus the capture device as a second screen on head 1 (two heads scanning out at the boot memory clock). Point Sprites 12.0 -> **35.8 MSprites/s** (a Radeon X800 for comparison: 74.9) |
+| 2026-11-10 | build e280f15, on the reference host by hand | **23284** | |
 | 2026-11-10 | bisection run 1: e280f15, capture window and remote desktop running | **21755** | the same as HEAD's **21389** in the same conditions; see below |
-| 2026-11-10 | run 2: e280f15, quiet host, Profile on | **22969** | the owner's 23284 within 1-2 % per test |
+| 2026-11-10 | run 2: e280f15, quiet host, Profile on | **22969** | the 23284 above within 1-2 % per test |
 | 2026-11-10 | run 3: HEAD 71b78a8 (fan modes, refresh rule, anisotropy caps, point sprites), quiet | **22961** | |
 | 2026-11-10 | run 4: the stutter fix ca362fd on 71b78a8, quiet | **22979** | no cost anywhere |
 | 2026-11-10 | forced 4x FSAA, uncompressed | **9259** | see "FSAA" |
 | 2026-11-10 | 4x, colour compression | **10338** | |
 | 2026-11-10 | 4x, colour and Z compression | **12249** | |
-| 2026-11-14 | the HAL lock (item 11), card B, quiet host, alternating LockOff 0 / 1 | lock on **23316, 23207, 23229** (mean 23251); off **23266, 23229, 23290** (mean 23262) | the difference (-0.05 %) is inside the run-to-run spread (0.5 %); 1121325 gave 23323. About 0.69 million lock acquisitions a run, none waited. Per test, on1 / off1: Car Chase 323.3/158.0 vs 325.0/155.4, Dragothic 330.1/187.8 vs 329.9/187.3, Lobby 335.3/187.6 vs 335.0/187.8, Nature 138.0/137.9, fill 3055/13615 vs 3040/13628, high polygon 145.6/81.5 vs 145.4/81.6, EMBM 539.9/537.9, DOT3 279.2/279.2, VS 301.5/303.0, PS 670.9/667.6, APS 280.8/279.8, sprites 37.4/36.5 |
-| 2026-11-14 | the structured-exception frame (item 12), card B, quiet host, alternating SehOff 0 / 1 in one boot (the frame on / off) | frame **23278, 23263, 23294** (mean 23278); no frame **23342, 23307, 23333** (mean 23327); then a pair in the other order: no frame **23261**, frame **23228** | -0.21 % with the frame for the three pairs, the criterion's 0.5 % kept; lower in all four pairs, both orders (-64, -44, -39, -33), -0.19 % over the four. The frame's own cost is 4.2 ns an entry (SehTest kind 9: an empty entry 2.04 ns called directly, 3.57 ns through hal_call without the frame, 7.72 ns with it), a few ms over a run's million entries: what makes the 0.2 % is not settled. Per test, frame / no frame (run 1 / run 2): Car Chase 323.2/157.3 vs 324.5/156.6, Dragothic 329.2/187.0 vs 329.3/188.0, Lobby 334.8/188.0 vs 336.3/189.5, Nature 138.1/138.0, fill 3050/13620 vs 3058/13625, high polygon 145.5/81.5 vs 145.3/81.5, EMBM 538.4/537.9, DOT3 279.1/279.7, VS 303.5/303.1, PS 670.3/667.4, APS 279.9/280.1, sprites 37.4/37.5. In the same boot: `ddtest rate` 27963 / 28065 flips a second (six runs each, 8/16/32 bpp; the spread within one setting 4-7 %), `d3d8test present` with vsync off 4417.9 / 4417.7 Presents a second |
-| 2026-11-15 | build 9651d96 (OpenGL G1-G4 merged; G3: the HAL's texture layout and TIC/TSC words from pushbuf/g3d_tex), card B, quiet host, SHOT=fb | **23432** | Car Chase 325.0/157.6, Dragothic 332.0/189.6, Lobby 335.8/189.6, Nature 138.4, fill 3039.9/13522.5, high polygon 143.9/81.5, EMBM 539.2, DOT3 279.7, VS 303.2, PS 670.4, APS 280.4, sprites 36.5: inside the 2026-11-14 spread. A run before it scored **3299**: the registry held vsync application with a 30 fps limit, left by an interrupted settings sweep (every chain logged `frame limit 30 fps`); `tools/vm/run3dm.sh` sets vsync off and no limit itself since |
-| 2026-11-15 | **bare metal**: the i3 540 PC (2 cores, 3.06 GHz, Clarkdale), GA-H55M-UD2H, card A (VBIOS 62.92.89.00.07), Windows 98 SE QuickInstall with DirectX 9.0a, kit b783bbe; desktop 1024x768x32 centred on the capture card's 1920x1080 at 60 Hz, vsync off; Pro edition with the four Image Quality tests deselected (17 tests) | **20414** | the first run outside the VM; the driver log (9248 lines) has no error, no FAULT line, no timeout. Car Chase 310.6/124.1, Dragothic 288.3/153.1, Lobby 308.7/157.4, Nature 132.3 fps; fill 2960/13467 MTexels/s; high polygon 138.8/81.2 MTriangles/s; EMBM 523.5, DOT3 272.1, VS 292.2, PS 647.3, APS 273.7 fps; sprites 35.5 MSprites/s. The GPU-bound tests are within 1-5 % of the VM's (card B, same boot clocks); the lower total is the CPU-bound game tests (Car Chase high 124 vs 158 fps): the i3 540 against the VM host's i5-3470 |
+| 2026-11-14 | the HAL lock, card B, quiet host, alternating LockOff 0 / 1 | lock on **23316, 23207, 23229** (mean 23251); off **23266, 23229, 23290** (mean 23262) | the difference (-0.05 %) is inside the run-to-run spread (0.5 %); 1121325 gave 23323. About 0.69 million lock acquisitions a run, none waited. Per test, on1 / off1: Car Chase 323.3/158.0 vs 325.0/155.4, Dragothic 330.1/187.8 vs 329.9/187.3, Lobby 335.3/187.6 vs 335.0/187.8, Nature 138.0/137.9, fill 3055/13615 vs 3040/13628, high polygon 145.6/81.5 vs 145.4/81.6, EMBM 539.9/537.9, DOT3 279.2/279.2, VS 301.5/303.0, PS 670.9/667.6, APS 280.8/279.8, sprites 37.4/36.5 |
+| 2026-11-14 | the structured-exception frame, card B, quiet host, alternating SehOff 0 / 1 in one boot (the frame on / off) | frame **23278, 23263, 23294** (mean 23278); no frame **23342, 23307, 23333** (mean 23327); then a pair in the other order: no frame **23261**, frame **23228** | -0.21 % with the frame for the three pairs, the criterion's 0.5 % kept; lower in all four pairs, both orders (-64, -44, -39, -33), -0.19 % over the four. The frame's own cost is 4.2 ns an entry (SehTest kind 9: an empty entry 2.04 ns called directly, 3.57 ns through hal_call without the frame, 7.72 ns with it), a few ms over a run's million entries: what makes the 0.2 % is not settled. Per test, frame / no frame (run 1 / run 2): Car Chase 323.2/157.3 vs 324.5/156.6, Dragothic 329.2/187.0 vs 329.3/188.0, Lobby 334.8/188.0 vs 336.3/189.5, Nature 138.1/138.0, fill 3050/13620 vs 3058/13625, high polygon 145.5/81.5 vs 145.3/81.5, EMBM 538.4/537.9, DOT3 279.1/279.7, VS 303.5/303.1, PS 670.3/667.4, APS 279.9/280.1, sprites 37.4/37.5. In the same boot: `ddtest rate` 27963 / 28065 flips a second (six runs each, 8/16/32 bpp; the spread within one setting 4-7 %), `d3d8test present` with vsync off 4417.9 / 4417.7 Presents a second |
+| 2026-11-15 | build 9651d96 (the OpenGL foundations merged: the HAL's texture layout and TIC/TSC words from pushbuf/g3d_tex), card B, quiet host, SHOT=fb | **23432** | Car Chase 325.0/157.6, Dragothic 332.0/189.6, Lobby 335.8/189.6, Nature 138.4, fill 3039.9/13522.5, high polygon 143.9/81.5, EMBM 539.2, DOT3 279.7, VS 303.2, PS 670.4, APS 280.4, sprites 36.5: inside the 2026-11-14 spread. A run before it scored **3299**: the registry held vsync application with a 30 fps limit, left by an interrupted settings sweep (every chain logged `frame limit 30 fps`); `tools/vm/run3dm.sh` sets vsync off and no limit itself since |
+| 2026-11-15 | **bare metal**: the test PC, card A (VBIOS 62.92.89.00.07), Windows 98 SE with DirectX 9.0a, kit b783bbe; desktop 1024x768x32 centred on the capture device's 1920x1080 at 60 Hz, vsync off; Pro edition with the four Image Quality tests deselected (17 tests) | **20414** | the first run outside the VM; the driver log (9248 lines) has no error, no FAULT line, no timeout. Car Chase 310.6/124.1, Dragothic 288.3/153.1, Lobby 308.7/157.4, Nature 132.3 fps; fill 2960/13467 MTexels/s; high polygon 138.8/81.2 MTriangles/s; EMBM 523.5, DOT3 272.1, VS 292.2, PS 647.3, APS 273.7 fps; sprites 35.5 MSprites/s. The GPU-bound tests are within 1-5 % of the VM's (card B, same boot clocks); the lower total is the CPU-bound game tests (Car Chase high 124 vs 158 fps): the test PC's CPU is slower than the reference host's |
 | 2026-11-15 | **bare metal**, the same PC and settings; the build of 3b9c302 (4 MiB log ring, the HAL's fault-answer fixes); Pro edition with all 21 tests (Game 7, Theoretical 6, DX8 Feature 4, Pro 4) | **20395** | the run the VM's are compared with (the Pro tests carry no score: -0.1 % against 20414); the driver log (9157 lines) has no error, no warning, no FAULT line, nothing lost. Car Chase 309.0/123.7, Dragothic 287.5/153.2, Lobby 310.7/157.0, Nature 132.3 fps; fill 2960/13544 MTexels/s; high polygon 139.1/81.3 MTriangles/s; EMBM 527.1, DOT3 272.2, VS 293.9, PS 651.6, APS 274.5 fps; sprites 36.9 MSprites/s |
-| 2026-11-18 | **bare metal**, the same PC and settings (all 21 tests), the build of 2439a43 (since 3b9c302: phase 8's G3 texture layout through pushbuf/g3d_tex, the flat-shading fix eb4c0c1, the GPU-copy budget and BAR3 changes, the OpenGL ICD installed beside the HAL); the i3's Windows as of 2026-11-18 (changed since 2026-11-15: other device drivers and a resident DOS program not related to this driver); gate 8.5 | **19981, 19981** | two runs back to back, -2.0 % against 20395: outside the 0.5 % spread of the VM. The GPU-bound tests are the same or higher (fill 2993/13595 and 2972/13532, EMBM 531.3/533.6, DOT3 273.6/275.5, PS 652.6/650.0, APS 276.5/277.2, sprites 37.3/37.3); the CPU-bound game tests are lower (run 1 / run 2: Car Chase 306.6/118.9 and 302.0/116.3, Dragothic 282.1/147.6 and 285.2/149.1, Lobby 306.7/152.2 and 307.8/153.6, Nature 132.8/132.7 fps; high detail -2 to -6 %); high polygon 138.1/81.3 and 136.5/81.2 MTriangles/s, VS 291.2/286.9 fps. Whether the driver or the PC moved is not told apart: the PC changed since 2026-11-15 and the old build cannot be put back without a restart, and none was made during the runs; a back-to-back run of 3b9c302 and 2439a43 in the VM would settle the driver's share. The driver logs (10656 and 8929 lines) have no error, warning, FAULT, timeout or GL error line |
-| 2026-11-18 | the i3's -2 % told apart in the VM: card B, quiet host, SHOT=fb, one boot a run, builds from worktrees; 3b9c302 (old) and b827f7a (new, the i3's build plus docs) alternating, then the bisection points 9651d96 and 18f0a81, then 187d2be (new plus the program-lookup memo) around one more new | old **23280, 23279, 23291** (mean 23283); new **23221, 23192, 23147, 23177** (mean 23184, -0.4 %); 9651d96 **23315, 23304**; 18f0a81 **23235, 23285**; 187d2be **23381, 23370** (mean 23376) | Car Chase / Dragothic / Lobby high, old 157.6-158.2 / 187.8-188.3 / 186.8-187.6, new 155.5-157.0 / 184.9-186.4 / 184.2-186.1 fps (-1.1, -1.4, -1.0 %, no overlap), 187d2be 157.5-158.1 / 188.7-188.8 / 187.3-187.9; low detail, Nature and every GPU-bound test unchanged (low detail +0.5 % new). The driver's share of the i3's -2 % is therefore about 0.4 % (1-1.4 % in the high-detail tests); the rest is the PC (the BIOS at its defaults, EIST/C1E possibly on: install/BAREMETAL.md). Cause, from the HAL's profile (Profile 1, 9651d96 against b827f7a, per frame): `prog` +15 to +30 % and `prep` +10 to +16 % in every test, `const` +3 %, the same draws and program binds; Car Chase high prep 140.2 -> 154.8, prog 133.6 -> 160.7, const 445.2 -> 462.3 us. The fixed-function keys grew with OpenGL's fields (ffvs_key 68 -> 104 bytes, ffps_key 104 -> 140), which get_prog hashed byte by byte and looked up in its 160-entry table at every draw. 187d2be compares the key with the program found last first: Car Chase high prog 106.4 us. The HAL lock and the fault frame are older than 3b9c302 and not in the difference. Scripts and screenshots: `tmp/ab3dm/` |
+| 2026-11-18 | **bare metal**, the same PC and settings (all 21 tests), the build of 2439a43 (since 3b9c302: the OpenGL texture layout through pushbuf/g3d_tex, the flat-shading fix eb4c0c1, the GPU-copy budget and BAR3 changes, the OpenGL ICD installed beside the HAL); the test PC's Windows changed since 2026-11-15 (other device drivers and a resident DOS program not related to this driver); gate 8.5 | **19981, 19981** | two runs back to back, -2.0 % against 20395: outside the 0.5 % spread of the VM. The GPU-bound tests are the same or higher (fill 2993/13595 and 2972/13532, EMBM 531.3/533.6, DOT3 273.6/275.5, PS 652.6/650.0, APS 276.5/277.2, sprites 37.3/37.3); the CPU-bound game tests are lower (run 1 / run 2: Car Chase 306.6/118.9 and 302.0/116.3, Dragothic 282.1/147.6 and 285.2/149.1, Lobby 306.7/152.2 and 307.8/153.6, Nature 132.8/132.7 fps; high detail -2 to -6 %); high polygon 138.1/81.3 and 136.5/81.2 MTriangles/s, VS 291.2/286.9 fps. Whether the driver or the PC moved is not told apart: the PC changed since 2026-11-15 and the old build cannot be put back without a restart, and none was made during the runs; a back-to-back run of 3b9c302 and 2439a43 in the VM would settle the driver's share. The driver logs (10656 and 8929 lines) have no error, warning, FAULT, timeout or GL error line |
+| 2026-11-18 | the test PC's -2 % told apart in the VM: card B, quiet host, SHOT=fb, one boot a run, builds from worktrees; 3b9c302 (old) and b827f7a (new, the test PC's build plus docs) alternating, then the bisection points 9651d96 and 18f0a81, then 187d2be (new plus the program-lookup memo) around one more new | old **23280, 23279, 23291** (mean 23283); new **23221, 23192, 23147, 23177** (mean 23184, -0.4 %); 9651d96 **23315, 23304**; 18f0a81 **23235, 23285**; 187d2be **23381, 23370** (mean 23376) | Car Chase / Dragothic / Lobby high, old 157.6-158.2 / 187.8-188.3 / 186.8-187.6, new 155.5-157.0 / 184.9-186.4 / 184.2-186.1 fps (-1.1, -1.4, -1.0 %, no overlap), 187d2be 157.5-158.1 / 188.7-188.8 / 187.3-187.9; low detail, Nature and every GPU-bound test unchanged (low detail +0.5 % new). The driver's share of the test PC's -2 % is therefore about 0.4 % (1-1.4 % in the high-detail tests); the rest is the PC (the BIOS at its defaults, EIST/C1E possibly on: install/BAREMETAL.md). Cause, from the HAL's profile (Profile 1, 9651d96 against b827f7a, per frame): `prog` +15 to +30 % and `prep` +10 to +16 % in every test, `const` +3 %, the same draws and program binds; Car Chase high prep 140.2 -> 154.8, prog 133.6 -> 160.7, const 445.2 -> 462.3 us. The fixed-function keys grew with OpenGL's fields (ffvs_key 68 -> 104 bytes, ffps_key 104 -> 140), which get_prog hashed byte by byte and looked up in its 160-entry table at every draw. 187d2be compares the key with the program found last first: Car Chase high prog 106.4 us. The HAL lock and the fault frame are older than 3b9c302 and not in the difference. Scripts and screenshots not in the repository |
 
-The bisection runs (vsync off, 1024x768x32, EIZO primary at 60 Hz, second
-screen off, builds from separate worktrees), per test (Car Chase,
+The bisection runs (vsync off, 1024x768x32, a digital monitor as the
+primary at 60 Hz, second screen off, builds from separate worktrees), per test (Car Chase,
 Dragothic and Lobby low/high fps; Nature fps; fill rate single/multi
 MTexels/s; High Polygon 1/8 lights MTriangles/s; EMBM, DOT3, Vertex Shader,
 Pixel Shader, Advanced Pixel Shader fps; sprites MSprites/s):
@@ -200,10 +229,9 @@ Pixel Shader, Advanced Pixel Shader fps; sprites MSprites/s):
 | 4 (22979) | 317.5/156.1 | 323.9/184.5 | 333.6/185.8 | 135.0 | 2993/13507 | 143.1/80.6 | 528.5 | 272.7 | 295.9 | 653.0 | 273.9 | 37.0 |
 
 - **The "regression" 23284 -> 21389 is the host, not the driver.** Run 1
-  had capview's ffplay window (about 45 % of a core) and
-  gnome-remote-desktop running, all four host cores at the 3.4 GHz
-  all-core turbo; run 2 the same build with `capview --no-window` (host
-  58 % idle). Vertex Shader and Pixel Shader at half speed in run 1 were a
+  had a capture viewer window (about 45 % of a core) and a remote desktop
+  server running, all four host cores at their all-core turbo; run 2 the
+  same build without the viewer window (host 58 % idle). Vertex Shader and Pixel Shader at half speed in run 1 were a
   one-off (the VS chain alternated 283 and 119 fps windows, both writing
   one start a refresh). The HAL's profile per frame in run 3 equals run
   2's in every category (Car Chase low: 2110 vs 2080 us a frame in the
@@ -217,8 +245,8 @@ Pixel Shader, Advanced Pixel Shader fps; sprites MSprites/s):
 - **It numbers lights freely, above 31**, more of them in high detail. A
   HAL that dropped light numbers from 32 up left Dragothic's rider, the
   High Polygon Count creatures and the EMBM creature black and Car Chase
-  high detail too dark (owner's first look, 2026-11-07); since then lights are
-  128 slots keyed by the application's index.
+  high detail too dark (by eye, 2026-11-07); the HAL keeps 128 light slots
+  keyed by the application's index.
 - **Nature needs Q8W8V8U8** (512x512, 3 levels) for its lake: a ps 1.0
   `texm3x3vspec` water shader behind the fixed-function vertex shader,
   FVF 0xA80442 (three 4D texture coordinate sets carrying the tangent
@@ -228,16 +256,17 @@ Pixel Shader, Advanced Pixel Shader fps; sprites MSprites/s):
   arrived): horizontal block garbage on the lake (fixed 2026-11-07, as was
   fog behind a pixel shader, missing the distance haze before). After the
   fixes the lake is rippled water reflecting the shore and the trees, 60
-  fps (frames of 2026-11-07, not in the repository); the owner on
-  2026-11-08: "Nature perfect".
-- **No state blocks, no vertex declarations**; before phase 6 its shader
-  tests ran on software vertex processing (the runtime's shader, 58.2 fps).
+  fps (frames of 2026-11-07, not in the repository), and Nature is right
+  by eye on the monitor (2026-11-08).
+- **No state blocks, no vertex declarations**; on a driver without vertex
+  shaders its shader tests run on software vertex processing (the
+  runtime's shader, 58.2 fps, 2026-11-07).
 - **One context per test**, so the HAL's per-context profile is one
   test's total.
 - **"DestroySurface entered while DrawPrimitives2 is inside"**
   (2026-11-07): the cleanup after 3DMark2001 died inside DrawPrimitives2
   (the 280-character log line), not two live processes
-  (docs/ddi/runtime.md §5, docs/plans/hal-lock-plan.md §2).
+  (docs/ddi/runtime.md §5).
 - **Load figures from the profile**: 258 kicks a frame in one test; up to
   17 pushbuffer waits a frame in Lobby; 0.1 Lock calls a frame (its DX8
   vertex buffers live in the runtime's system memory); the old linear
@@ -247,13 +276,13 @@ Pixel Shader, Advanced Pixel Shader fps; sprites MSprites/s):
   past a 256-byte buffer (fixed 2026-11-07, runtime.md §10).
 - **The vertex-shader crowd, Car Chase, Dragothic, Lobby, fill rate,
   polygons and DOT3** were judged from fbdump frames every 12 s
-  (2026-11-07), then watched by the owner (2026-11-07, 2026-11-08); the
-  owner tried the driver tab's frame-limit slider with it: "All good"
-  (2026-11-10).
+  (2026-11-07), then by eye on the monitor (2026-11-07, 2026-11-08), also
+  with the driver tab's frame-limit slider moved (2026-11-10).
 
 ### Advanced Pixel Shader: flashing blocks on the water (ours, fixed)
 
-- **Symptom** (owner, 1:1 dumps of both flip buffers, 2026-11-08): small
+- **Symptom** (seen on the monitor; 1:1 dumps of both flip buffers,
+  2026-11-08): small
   white or black boxes (about 8x2 or 10x3 pixels) flashing on the water in
   single frames, in about 20 % of frames: groups of 2x2 quads of at most 32
   pixels (staircases along the water triangles' edges) of a nearly uniform
@@ -287,7 +316,7 @@ Pixel Shader, Advanced Pixel Shader fps; sprites MSprites/s):
   blocks in 15 of 110 frames. With the CPU-time changes (2026-11-09): no
   flashing blocks (the detector's 4 hits are static scene detail in both
   buffers).
-- **The constant uploads do not race the draws** (the i3, card A,
+- **The constant uploads do not race the draws** (the test PC, card A,
   2026-11-15): with PsDebug 8 (ps 1.4 programs write c0 as their colour)
   the water of 14 captured frames is one flat colour each, 0 of 94208
   sampled pixels per frame more than 24 levels off the frame's median
@@ -298,8 +327,8 @@ Pixel Shader, Advanced Pixel Shader fps; sprites MSprites/s):
 
 ### Advanced Pixel Shader: 1-pixel lines at the horizon (not ours)
 
-**Closed 2026-11-09: 3DMark2001's own.** The owner ran the same test on a
-Radeon X800 Pro (native ps 1.4 path): the same lines.
+**3DMark2001's own** (2026-11-09): the same test on a Radeon X800 Pro
+(native ps 1.4 path) shows the same lines.
 
 - **What they are**: 1-pixel dark-blue lines (0x323296 whatever is around
   them) in both flip buffers, on rows 306-311, 315-316 and 334, 8 to 36 rows
@@ -337,7 +366,7 @@ Radeon X800 Pro (native ps 1.4 path): the same lines.
 ### Loading windows: "10-11 starts a second" (not a stutter)
 
 A per-flip trace (2026-11-10, first 1536 flip events of the first two
-chains, vsync off, EIZO at 60 Hz): the flip log's window "600 in 7171 ms,
+chains, vsync off, a digital monitor at 60 Hz): the flip log's window "600 in 7171 ms,
 66 starts written" holds a pause of 4.0 s (4005 and 4006 ms) without any
 Flip, plus 0.4-0.6 s before the first flips. While it flips (about 770 a
 second there) it flips every ~1.3 ms (each Flip waiting ~1.1 ms in
@@ -349,15 +378,15 @@ before the lead bound).
 
 ### Vsync off: the stutter in the fill-rate tests (ours, fixed)
 
-The owner saw the fill-rate tests stutter with vsync off, scores unchanged
-(2026-11-09). The flip log showed a bimodal rate of new display starts:
+With vsync off the fill-rate tests stuttered on the monitor, scores
+unchanged (2026-11-09). The flip log showed a bimodal rate of new display starts:
 about one per refresh (60/s) or only 4-8/s per 600-flip window, in windows
 at about 90-110 flips/s ("600 in 5252 ms ... 18 starts written"; one
 window at 99.8 flips/s and 11.3 starts/s before the CPU-time changes).
 DirectDraw flips were fine (ddtest vsync off: about 70 starts/s at 75 Hz).
 Cause: under "latest wins" the CPU submitted as many frames per refresh as
-the 256 KB pushbuffer holds. Fix (`hal32/flip.c` `flip_lead`, at most two
-frames ahead): fill rate multi-texturing at 268 fps with 60 starts a
+the 256 KB pushbuffer holds. The fix (`hal32/flip.c` `flip_lead`, at
+most two frames ahead): fill rate multi-texturing at 268 fps with 60 starts a
 second (16-20 before), 331 of 600 flips held; single-texturing 252 starts
 for 1168 flips (92 for 1190 before); the game tests 59-60 starts/s with 0
 held (Lobby low 474 held in one window, no loss); score unchanged (run 4
@@ -390,23 +419,19 @@ Forced 4x through the driver's `fsaa` setting (2026-11-10), per test
   quiet host is about 23000 for comparison.
 - Lobby's frames on the capture card look right (a shot at 105 fps, edges
   smooth; capture scaled and JPEG, the pixel tests are the evidence).
-- The owner decided the same day: no typed VRAM heap, Z stays Z32_FLOAT.
-
-### Open
-
-- docs/history/open-points-2026-11-13.md §2 still lists "3DMark2001 watched on a monitor" for the
-  phase 6 build; the owner's checks of 2026-11-08 covered Nature and the
-  Advanced Pixel Shader test on the native path.
+- No typed VRAM heap is kept for it, and Z stays Z32_FLOAT (decided
+  2026-11-10, [history.md](history.md)).
 
 ## DX9 titles
 
-Out of scope: Direct3D ends at DX8.1 (vs 1.1, ps 1.1-1.4; owner's scope
-decision 2026-11-07, CLAUDE.md). Recorded so the knowledge is not lost:
+Out of scope: Direct3D ends at DX8.1 (vs 1.1, ps 1.1-1.4;
+[design.md](design.md)). Recorded so the knowledge is not lost:
 
 - **3DMark03**: officially lists Windows 98/SE/ME and runs natively on 98
   SE (Vogons users have scores from 98 SE with GeForce 7800 GTX and Radeon
-  X800 cards; DESIGN.md). Needs sm2 (and sm1 for some tests).
-- **Far Cry 1.3x** (sm2/sm3 paths) and **early Half-Life 2 builds**: both
+  X800 cards). Needs shader model 2 (and 1 for some tests).
+- **Far Cry 1.3x** (shader model 2 and 3 paths) and **early Half-Life 2
+  builds**: both
   listed 98 SE at release; whether they run without KernelEx is unchecked.
 - **3DMark05, 3DMark06**: require Windows 2000/XP; KernelEx is not an
   option here.
@@ -414,80 +439,48 @@ decision 2026-11-07, CLAUDE.md). Recorded so the knowledge is not lost:
 ## Unreal Tournament (GOTY)
 
 **State: runs.** From the games disk, Direct3D renderer (DX6/7 interface).
-The owner played it at the phase 5 sign-off (2026-11-07) with sound
-through QEMU's Sound Blaster 16: "ran like a champ". Nothing in it has
-needed a driver change; no measurements beyond the intro fly-by's
-`timedemo` beside the OpenGL renderer's (237.7 fps at 1024x768x32 on a
-host that was not quiet, 2026-11-16). Its OpenGL renderer (a later one
-than 432's, linked 2002-09-07) is read in [OpenGL in the owner's
-games](#opengl-in-the-owners-games-phase-8-g15) and runs since phase 8
-G18: [Unreal Tournament with
-OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm-phase-8-g18).
+Played by hand with sound through QEMU's Sound
+Blaster 16, without a defect seen (2026-11-07). Nothing in it has needed
+a driver change; no measurements beyond the intro fly-by's `timedemo`
+beside the OpenGL renderer's (237.7 fps at 1024x768x32 on a host that
+was not quiet, 2026-11-16; on the test PC 211.1, 2026-11-18). Its OpenGL
+renderer (a later one than 432's, linked 2002-09-07) is read in [OpenGL
+in the games directory](#opengl-in-the-games-directory) and runs too:
+[Unreal Tournament with
+OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm).
 
 ## Deus Ex (v1.112fm)
 
-**State: loads and plays; the owner's "hangs" at "LOADING" were the
-VM's disk in PIO mode (settled 2026-11-17).** Unreal engine, D3DDrv
-renderer, a DX7 application (ContextCreate interface 3).
+**State: loads and plays.** Unreal engine, D3DDrv renderer, a DX7
+application (ContextCreate interface 3).
 
-- **2026-11-17 (owner, the build of 2439a43)**: the load of the owner's
-  save looked hung again, with the music playing, and finished after a
-  long time; later loads at 16 and at 32 bpp came at once but played at
-  about 10 frames a second for a minute (the HAL's flip statistics: 600
-  flips in 58 s). A sampling profile (`tools/vm/eipsample.py`) of that
-  minute: 97-99 % of the guest's time in ring 0 at one instruction,
-  `rep outsw` in the IDE driver, the disk written by PIO. Loading a game
-  copies the save (8 MB here) into `Save\Current`; at PIO speed (about
-  1 MB a minute, docs/environment.md 5.18) the first copy is the
-  "hang", and Windows' write-behind of a cached copy is the slow minute.
-  The owner switched the guest's disks to DMA (Device Manager, 2026-11-18):
-  the loads and the play after them are normal. Not the display driver:
-  the HAL kept flipping during the load and logged nothing unusual.
-
-- **2026-11-07 (owner, at 1024x768x32)**: hung at "LOADING" when loading a
-  saved game. The system stayed up: the guest CPU idled in the APM BIOS
-  (HLT), the fan timer kept logging, no fence-wait timeout in the logs,
-  and Ctrl+Alt+Del's Close Program listed "Deus Ex [Not responding]": the
-  game was blocked, not spinning. Last HAL activity: texture creation and
-  two flips of a 1024x768x32 triple-buffer chain (the second with a flip
-  still pending).
-- **2026-11-09 (owner, again)**: the trace's `SwitchToBgnd` and the release
-  to the VBIOS at its end are the owner's Ctrl+Alt+Del after the hang (the
-  screen capture is Windows' "System is busy waiting for the Close Program
-  dialog" text screen), not something the game did. The last HAL lines
-  before it are the menu's flips at 400-950 a second and the load dialog's
-  A1R5G5B5 UI textures (1477-1479, the sequence the next session logged as
-  textures 102-104), nothing of the level: the game blocked before it
-  created a level texture.
-- **2026-11-10, not reproduced** (driver of that day, headless through
-  vmctl, QEMU's SB16 on): D3DDrv at 640x480x16, UseDirectSound, digital
-  music; started from the Run dialog, the "Recovery Mode" dialog left by
-  the owner's hang dismissed with "Run Deus Ex", the intro skipped. Load
-  Game "NYC - Liberty Island" loaded in under 15 s and played (HUD,
-  inventory, mouse look, Liberty Island at night); "UNATCO Training
-  Course" from the game's own menu too; after Exit and a fresh start
-  Liberty Island again: **4 of 4 loads**, no HAL anomaly logged (captures
-  not in the repository).
-- **What the owner's sessions have that this has not**: the host keyboard
-  and mouse attached through evdev and a human at the monitor; the
-  2026-11-07 session at 1024x768x32.
-- **Why it is probably not a HAL wait**: the HAL has no wait that sleeps
-  (every wait spins and times out in 2 s with a log), so an idle guest
-  with the game "Not responding" waits elsewhere: USER and the Win16 lock,
-  DirectSound (QEMU's SB16 through PipeWire on the host, active in the
-  non-reproducing session too), or the game. The game's `DeusEx.log` is
-  cut at 4096 bytes (never flushed) and ends in the D3D caps.
-- **Gamma**: scenes came out dark while the driver offered no gamma ramp
-  (Liberty Island is a night map). Since 2026-11-10 the game sets its
-  brightness ramp at start (mid-grey 128 -> 161, the intro visibly
-  brighter); killed with the ramp set, the identity is back at once.
+- **Slow loads are the VM's disk, not the driver** (2026-11-17): loading
+  a saved game copies the save (8 MB here) into `Save\Current`; with the
+  guest's IDE disk in PIO mode (about 1 MB a minute,
+  [environment.md](environment.md) 5.18) the copy looked like a hang at
+  "LOADING" with the music playing, and Windows' write-behind of a
+  cached copy made the next minute play at about 10 frames a second (the
+  HAL's flip statistics: 600 flips in 58 s). A sampling profile
+  (`tools/vm/eipsample.py`) of that minute: 97-99 % of the guest's time
+  in ring 0 at one instruction, `rep outsw` in the IDE driver. With the
+  guest's disks switched to DMA in Device Manager the loads and the play
+  after them are normal (2026-11-18). The HAL kept flipping during the
+  load and logged nothing unusual.
+- **Saved games load and play** (D3DDrv at 640x480x16, UseDirectSound,
+  QEMU's SB16): "NYC - Liberty Island" in under 15 s, playing with HUD,
+  inventory and mouse look; "UNATCO Training Course" from the game's own
+  menu; 4 of 4 loads (2026-11-10, captures not in the repository). A
+  hang left the "Recovery Mode" dialog at the next start ("Run Deus Ex"
+  goes on).
+- **Gamma**: the game sets its brightness ramp at start (mid-grey 128 ->
+  161, the intro visibly brighter; 2026-11-10); killed with the ramp set,
+  the identity is back at once. Without a driver ramp its scenes are dark
+  (Liberty Island is a night map).
+- **Its log** (`DeusEx.log`) is cut at 4096 bytes (never flushed) and
+  ends in the D3D caps, so it says nothing about a hang.
 - **Steering it headless**: in its 640x480 menus the pointer moves 1.5
   pixels per PS/2 mickey from the top-left corner (vmctl's `click`
   overshoots); the save list takes the arrow keys, the buttons the mouse.
-
-Next try (docs/history/open-points-2026-11-13.md §2): with the owner present, the same save,
-`UseSound=False` in DeusEx.ini, then with the host input detached
-(`tools/vm/vm-input.sh`).
 
 ## Motorhead
 
@@ -499,11 +492,11 @@ autorun installer window; leave it.
 
 **Options** live in `E:\Motorhead\Game\MotorHead.CFG` (ScreenDimension,
 LensFlares, ZRead On, ...), read at start and written when the game quits
-through its menus. The owner had LensFlares Off; it was set On for every
-measurement below; ScreenDimension is left at the owner's 1600 1200. Once
-the option screen held 1920x1200, which the driver had no mode for:
-"Display mode not available" until set back. The cars' look is the game's
-own CarShading option (Reflection in the owner's file).
+through its menus. LensFlares is On for every measurement below (the
+installed file had Off); ScreenDimension is 1600 1200. With 1920x1200 in
+the option screen and no such driver mode the game says "Display mode
+not available" until it is set back. The cars' look is the game's own
+CarShading option (Reflection in the installed file).
 
 **Quit through its menus** (Esc, Quit to menu, Esc, Yes). A killed game
 leaves GDI at its mode and the next start hangs without a window
@@ -541,7 +534,7 @@ in the menus (vsync off). The game's per-frame Z lock was refused then
 
 ### The lights: it reads its Z buffer back every frame (ours, fixed 2026-11-12)
 
-The owner's finding (2026-11-11): no lens flare at the gantry light, no
+Seen on the monitor (2026-11-11): no lens flare at the gantry light, no
 hexagons along the flare axis, no tail-light glows. Reproduced in a quick
 race on RedRock at 1024x768x32. A per-draw trace of one frame:
 
@@ -566,7 +559,7 @@ race on RedRock at 1024x768x32. A per-draw trace of one frame:
 8. the HUD (A1R5G5B5 textures, SRCALPHA/INVSRCALPHA, rhw 100).
 
 The fix: a 16-bit Z buffer gets a linear R16 twin that Lock returns
-(hal32/README.md D1). Measured on the way: a VRAM twin written by the CPU
+(`hal32/design.md`). Measured on the way: a VRAM twin written by the CPU
 through BAR1 held the race below 10 fps; the 2D engine writing system
 memory ran at 60 MB/s (the race at 17 fps); M2MF did the copy in 1.1 ms
 and the CPU conversion of 1024x768 took 1.5 ms (the race at the 60 Hz
@@ -577,7 +570,7 @@ vsync rate).
 Conditions: Time Attack on NeoCity, the car standing on the start line,
 lens flares on, vsync off, HAL Profile 1.
 
-- **The owner's report**: smooth at 1024x768, stutters at 1600x1200.
+- **Seen**: smooth at 1024x768, stuttering at 1600x1200 (by eye).
 - **What the game does with the lock**: one Lock of the Z buffer a frame,
   flags 0x441 (DDLOCK_WAIT, writable). It holds the lock 9-90 us without a
   rectangle (it reads a few depths) and changed the buffer in none of
@@ -609,7 +602,7 @@ lens flares on, vsync off, HAL Profile 1.
   are the comparison). The lights are as with the CPU path (49 isolated
   pixels differ by more than 24 between the two captures: capture noise at
   edges).
-- **What the owner saw**: with vsync off, 68 fps on the 60 Hz screen means
+- **What the stutter was**: with vsync off, 68 fps on the 60 Hz screen means
   one frame in eight never shown (75 of 600, "latest wins"), a hitch about
   every eighth refresh; probably that, or places where the frame took
   longer (not measured). With vsync on, 1600x1200 holds 60.0 fps with
@@ -619,15 +612,15 @@ lens flares on, vsync off, HAL Profile 1.
   1.1 ms (7 GB/s), but M2MF from there into system memory is no faster
   (2.6 ms for the rest; 110 fps).
 
-Left (docs/history/open-points-2026-11-13.md §5): the wait for the frame's draws, the pass and the
-copy, which PGRAPH runs one after the other; the write-back's comparison
-(0.7 ms of CPU a frame for a game that writes nothing) could move to the
-card.
+What remains of the lock's cost is the wait for the frame's draws, the
+pass and the copy, which PGRAPH runs one after the other, and the
+write-back's comparison (0.7 ms of CPU a frame for a game that writes
+nothing); [open-points.md](open-points.md) tracks it.
 
 ## Sega Bass Fishing
 
-**State: runs; the attract loop's scenes are right (2026-11-17); the
-fishing after the flat-shading fix awaits the owner's look.**
+**State: runs: the attract loop, the menu, the lure selection and the
+fishing are right; the water judged right by eye (2026-11-17).**
 Activision Value, 1999; installed at `E:\Sega Bass Fishing`, no CD needed.
 `Config.exe` offers only the controller and the music source, no renderer
 or resolution.
@@ -658,16 +651,15 @@ or resolution.
   - Many vertices are behind the eye (w down to -9282 with w up to 8115 in
     the same strip, strips with every vertex at w < 0); the hardware clips
     them all (no draw with rhw <= 0 or z outside [0, 1] on that path).
-- **"Polygons all over the place" (ours, fixed 2026-11-13)**: the owner's
-  findings 4 and 5: the main menu unusable, stray polygons, elements
-  overdrawn; reproduced as a white menu with coloured wedges where its lake
+- **"Polygons all over the place" (ours, fixed 2026-11-13)**: reported as
+  the main menu unusable, stray polygons, elements overdrawn; reproduced as a white menu with coloured wedges where its lake
   picture belongs and huge pink/lavender wedges for the lodge scene's sky.
   Every FLAT-shaded textured triangle came out in one texel's colour: the
   backend put the pixel program's colour inputs where the program first
   read them (the texture coordinate first with MODULATE(texture,
   diffuse)), and SHADE_MODEL FLAT flattened the interpolants at
-  SEMANTIC_COLOR, the coordinate. The several lures of finding 4 are the
-  lure-selection screen, correct (owner).
+  SEMANTIC_COLOR, the coordinate. Several lures on the screen at once are
+  the lure-selection screen, correct.
 - **After the fix**: the Activision and Sega logos, the lodge with clouds
   and its reflection, the boat, the underwater scene, the cape, the main
   menu over its lake picture with the 3D boat, Arcade mode's area select,
@@ -688,10 +680,10 @@ or resolution.
   game or the area select Esc asks "Exit to main menu?" in a Windows
   dialog; after its Yes the title ignored Enter until the next round of
   3D scenes (2026-11-17).
-- **The water brighter and darker by triangle (ours, found 2026-11-16 by
-  the owner, fixed 2026-11-17)**: "seams/triangles" on the lake, a band
-  of it much brighter than the rest with a sharp diagonal edge
-  (`tmp/owner/bass-water-1.png`). The water strips are lit and drawn
+- **The water brighter and darker by triangle (ours, fixed 2026-11-17)**:
+  "seams/triangles" on the lake (seen by eye, 2026-11-16), a band of it
+  much brighter than the rest with a sharp diagonal edge (a screenshot,
+  not in the repository). The water strips are lit and drawn
   with SHADEMODE FLAT; SHADE_MODEL FLAT holds a colour at the first
   vertex's c / w, and the pixel program's perspective read made
   c w_pixel / w_vertex of it (docs/hw/3d.md): each triangle brighter or
@@ -704,15 +696,13 @@ or resolution.
   flat colour inputs since (`ffps_key.flat`, `ps_flat` behind a pixel
   shader); d3dtest "flat shading, a different rhw at each vertex" and
   the IDirect3DDevice3/2 scene of the same name fail on the HAL before
-  (1875 and 2484 pixels) and pass after. In the VM after the fix the
-  attract loop's lodge scene has an even lake (`tmp/glbugs/bass-03.png`,
-  2026-11-17); the fishing itself was not played again, the owner's look
-  is missing.
+  (1875 and 2484 pixels) and pass after. After the fix the attract
+  loop's lodge scene has an even lake (a screenshot, not in the
+  repository) and the water is right by eye in play (2026-11-17).
 - **The white wedge under the boat and the seam in the underwater
-  water surface (2026-11-13's two unjudged scenes; ours, gone since the
-  fix of 2026-11-17)**: on the build of eb4c0c1, two passes of the
-  attract loop (screenshots through nvagent every 2 s, 2026-11-17,
-  `tmp/bassA/`, not in the repository) show the boat scene with the
+  water surface (ours, gone since the fix of 2026-11-17)**: on the build
+  of eb4c0c1, two passes of the attract loop (screenshots through
+  nvagent every 2 s, 2026-11-17, not in the repository) show the boat scene with the
   lake even under and beside the hull, where the capture of 2026-11-13
   (`attract-boat-after.png`) had a white wedge left of the boat, and the
   underwater scene's surface one continuous texture shrinking toward the
@@ -732,14 +722,14 @@ installed with its NSIS installer, started through its DFArc2 front end
 with True Color and Windowed off. A DirectDraw game: 640x480x8 flip chain
 with a palette.
 
-- **2026-11-02 (phase 3 gate)**: the title screen (palette, animated
+- **2026-11-02**: the title screen (palette, animated
   signpost), the start of the game (Dink's house, fire animation, status
   bar, dialogue text), Dink walking with his mother moving around, the
   in-game menu over the dimmed scene, quitting back to the 1024x768x32
   desktop (mode restored). 600 flips in 10.04 s by the guest's clock
   (59.7 a second), every one seen taken on the line counter, nothing on
-  COM1. The owner played it too. Windows' idle monitor power-off came
-  as `SwitchToBgnd` during the session.
+  COM1. Played by hand too. Windows' idle monitor power-off came as
+  `SwitchToBgnd` during the session.
 - Its menu ignored clicks until QEMU's PS/2 mouse was made active
   (`mouse_set 2`), not the driver.
 - **2026-11-08**: with the hardware cursor the game's own pointer shows
@@ -751,12 +741,12 @@ with a palette.
 
 **State: runs.** DX8, from the games disk; no OpenGL path (its
 renderer is `e2driver/e2_d3d8_driver_mfc.dll`, 2026-11-15, [OpenGL in
-the owner's games](#opengl-in-the-owners-games-phase-8-g15)). The
-launcher offers "D3D Hardware T&L"; at 640x480x32 the main menu over its animated 3D
-background, New Game and the in-engine intro cutscene look right in
-fbdump frames, with no refused DX8 draws in the HAL log (2026-11-07). The
-owner: "looked good" (2026-11-07), and with forced 4x antialiasing and the
-advertised multisample types: "All good" (2026-11-10).
+the games directory](#opengl-in-the-games-directory)). The launcher
+offers "D3D Hardware T&L"; at 640x480x32 the main menu over its animated
+3D background, New Game and the in-engine intro cutscene look right in
+fbdump frames, with no refused DX8 draws in the HAL log (2026-11-07).
+Right by eye (2026-11-07), also with forced 4x antialiasing and with the
+advertised multisample types (2026-11-10).
 
 ## Max Payne 2 (v1.01)
 
@@ -766,11 +756,11 @@ is not recorded (runtime.md §8): its files name both (`d3d8.dll` in the
 renderer `e2driver/e2_d3d8_driver_mfc.dll`, `d3d9.dll` in `MaxPayne2.exe`
 and `SysInfo.dll`), and nothing of OpenGL (2026-11-15).
 
-- 2026-11-07 (D7, fixed function, ab6d00b): menus, the graphic-novel
+- 2026-11-07 (fixed function, ab6d00b): menus, the graphic-novel
   intro, the in-engine cutscene and the first level right on D3D hardware
   T&L.
-- 2026-11-07 (phase 6): the game creates and uses its vertex and pixel
-  shaders (logged, all compile); menus, the comic intro, the in-engine
+- 2026-11-07 (vertex and pixel shaders offered): the game creates and
+  uses its vertex and pixel shaders (logged, all compile); menus, the comic intro, the in-engine
   cutscene with its blur and the hospital gameplay right in fbdump frames.
 
 ## Unreal Tournament 2003 demo (v2206)
@@ -782,8 +772,8 @@ the games disk.
   its formats; fixed 2026-11-07 (b63f6ae).
 - It uses software vertex processing (the runtime transforms and the HAL
   gets XYZRHW draws).
-- The owner played it (2026-11-07): "looks great", the frame rate good
-  most of the time with some drops (not measured).
+- Played by hand (2026-11-07): right, the frame rate good most of the
+  time with some drops (not measured).
 - **With vs 1.1 advertised it takes hardware T&L, not vertex shaders**
   (the VM, 2026-11-15, the demo's own benchmarks, `Benchmark\flyby-antalus.bat`
   and `botmatch-antalus.bat`, 1024x768x32): its draws use DX8 vertex
@@ -804,61 +794,63 @@ the games disk.
   `CPU Speed=3202.7 MHz`, the fly-by 249 to 250 on the same day). The
   benchmark renders 2310 frames at a fixed step (77 s at 30 frames a
   game second) whatever the frame rate.
-- Its OpenGL renderer, read on the host: [OpenGL in the owner's
-  games](#opengl-in-the-owners-games-phase-8-g15); run in the VM:
-  [below](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm-phase-8-g22).
+- Its OpenGL renderer, read on the host: [OpenGL in the games
+  directory](#opengl-in-the-games-directory); run in the VM:
+  [below](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm).
 
-## OpenGL in the owner's games (phase 8 G15)
+## OpenGL in the games directory
 
-**State: read on the host, not run.** What every program in the owner's
-games directory (`GAMES_SRC` in `tools/vm/vm.conf`, the source of the games disk) asks of an
-OpenGL driver, read from its files on 2026-11-15 with `python3 -I
-tools/linux/glstrings.py --aggregate --archives $GAMES_SRC/*` (read-only;
-testing.md 4.2; the tool's header documents its filter). The full output
+**State: every program read on the host; the OpenGL games run (the
+sections below).** What every program in the reference setup's games
+directory (`$GAMES_SRC`, the source of the VM's games disk;
+[reference-setup.md](reference-setup.md)) asks of an OpenGL driver, read
+from its files on 2026-11-15 with `python3 -I tools/linux/glstrings.py
+--aggregate --archives $GAMES_SRC/*` (read-only; [testing.md](testing.md)
+4.2; the tool's header documents its filter). The full output
 is not in the repository; the tool reproduces it in one to two minutes.
 
 **What strings settle and what they do not.** A name in a file is a name
 the program binds or looks for, not one it calls: Wolfenstein's engine
 (Quake III's) and Unreal's OpenGLDrv bind all 336 GL 1.1 entries by name
 and call a subset, so the entry-point lists below are upper bounds; the
-calls come from the in-guest census (`GlCensus`, opengl-plan.md 5.3),
-which is not built yet. Extension names are what a binary looks for; its
+calls would come from an in-guest census (`GlCensus`), which is not
+built. Extension names are what a binary looks for; its
 own messages say what it does without them.
 
 **Unpacking.** The UT2003 demo's installer is a WinZip self-extractor: its
 members are read in memory (the System files were also copied into the
-gitignored `tmp/` for reading). The Wolfenstein ISO's `Setup\Setup.exe`
+host for reading). The Wolfenstein ISO's `Setup\Setup.exe`
 (661 MB) is a Wise installer whose payload is 175 raw deflate streams,
-each followed by its CRC32; a one-off script inflated them into `tmp/`
+each followed by its CRC32; a one-off script inflated them on the host
 (all CRCs right) without running anything: all 15 PE files of the
 installed directory are byte for byte (SHA-256) files of the installer.
 
 | Program in `$GAMES_SRC` | OpenGL | Renderer file | Built (PE link date, UTC), version |
 | --- | --- | --- | --- |
-| Quake 2 (added 2026-11-15 evening) | the renderer `ref_gl.dll` (or `ref_soft.dll`) | `ref_gl.dll` | the retail CD's `Install/Data` (track 1 of the owner's BIN/CUE, `ISO/Quake 2.iso.bin`), unpatched |
-| Quake III Arena (added 2026-11-15 evening) | the only renderer | `quake3.exe` (renderer linked in) | 1999-11-24, "Q3 1.11": the retail CD's `Quake3/` folder, unpatched; the CD also carries the point releases 1.16n to 1.32 in `Patches/` |
+| Quake 2 | the renderer `ref_gl.dll` (or `ref_soft.dll`) | `ref_gl.dll` | the retail CD's `Install/Data` (track 1 of the CD image), unpatched |
+| Quake III Arena | the only renderer | `quake3.exe` (renderer linked in) | 1999-11-24, "Q3 1.11": the retail CD's `Quake3/` folder, unpatched; the CD also carries the point releases 1.16n to 1.32 in `Patches/` |
 | Return to Castle Wolfenstein | the only renderer | `WolfSP.exe`, `WolfMP.exe` (renderer linked in) | 2001-11-13, "Wolf 1.0.0" (single player), "Wolf 1.0" (multiplayer): the retail CD, unpatched |
 | Unreal Tournament | a renderer to choose (the `.ini` has `GameRenderDevice=D3DDrv.D3DRenderDevice`) | `System/OpenGlDrv.dll` | 2002-09-07, "OpenGL renderer built: VOGEL FIXME"; the engine is 436 (`UNREALTOURNAMENT.log`: compiled 2000-10-24) |
 | Unreal Tournament 2003 demo 2206 | a renderer to choose (`RenderDevice=D3DDrv.D3DRenderDevice`; the OpenGL line commented out in `Default.ini`) | `System/OpenGLDrv.dll` in the installer | 2003-02-17, the build of the demo's other DLLs |
-| Deus Ex 1.112fm (not on the plan's list) | a renderer to choose (`DeusEx.ini`: D3DDrv) | `System/OpenGlDrv.dll` | 2000-12-21; the engine is 1100, compiled 2001-01-29 (`DEUSEX.log`) |
+| Deus Ex 1.112fm | a renderer to choose (`DeusEx.ini`: D3DDrv) | `System/OpenGlDrv.dll` | 2000-12-21; the engine is 1100, compiled 2001-01-29 (`DEUSEX.log`) |
 | Max Payne 1.05, Max Payne 2 1.01 | **none**: no OpenGL import, name or module in their 15 and 33 PE files | `e2driver/e2_d3d8_driver_mfc.dll` (d3d8.dll; Max Payne 2's executable and `SysInfo.dll` also name d3d9.dll) | - |
 | Motorhead, Sega Bass Fishing, Neverhood, the AquaNox demo installer (a UPX-packed download stub), the two PE files in `Dos/` (Comanche 3's `MAKEICON.EXE`, a Doom patch), Motorhead's patch in `ISO/` | none | DirectDraw and Direct3D; Motorhead also Glide (`glide2x.dll`) and PowerVR SGL (`sgl.dll`) | - |
 
-**Not in the owner's directory**, to be supplied for their gates
-(opengl-plan.md section 13, "To provide"): Jedi Knight II, Star Trek: Elite Force, Medal of Honor: Allied Assault, Soldier
-of Fortune II, American McGee's Alice, Serious Sam: The First Encounter
-and The Second Encounter, Unreal, and the full Unreal Tournament 2003
-(only the demo is here).
+**Not in the directory** (the other titles of the OpenGL plan's list,
+[open-points.md](open-points.md)): Jedi Knight II, Star Trek: Elite
+Force, Medal of Honor: Allied Assault, Soldier of Fortune II, American
+McGee's Alice, Serious Sam: The First Encounter and The Second
+Encounter, Unreal, and the full Unreal Tournament 2003 (only the demo is
+here).
 
 ### Quake 2 (the retail CD) and Quake III Arena 1.11
 
-The owner's CD images (2026-11-15 evening): Quake 2's data track was
-converted from its raw 2352-byte sectors to an ISO in the gitignored
-`tmp/iso/` (the filesystem's 189909 sectors lie inside track 1's 190284
-mode-1 sectors), its `Install/Data` copied to `$GAMES_SRC/Quake 2`; Quake
+The CD images (2026-11-15): Quake 2's data track was converted from its
+raw 2352-byte sectors to an ISO (the filesystem's 189909 sectors lie
+inside track 1's 190284 mode-1 sectors), its `Install/Data` copied to `$GAMES_SRC/Quake 2`; Quake
 III's `Quake3/quake3.exe` and `Quake3/baseq3` copied off the ISO to
-`$GAMES_SRC/Quake III Arena`. Nothing was run. Read with `glstrings.py
---aggregate [--archives]`:
+`$GAMES_SRC/Quake III Arena`. Read with `glstrings.py --aggregate
+[--archives]`:
 
 - **Quake 2** (`ref_gl.dll`): binds GL by name (`gl_driver` "opengl32",
   the cvar in both `quake2.exe` and `ref_gl.dll`); extensions looked for,
@@ -872,9 +864,8 @@ III's `Quake3/quake3.exe` and `Quake3/baseq3` copied off the ISO to
   Win95 OSR2.x"). `3dfxgl.dll` and `pvrgl.dll` beside it are 3dfx's and
   PowerVR's MiniGL drivers, used only when `gl_driver` names them.
   Timedemos in `baseq2/pak0.pak`: `demo1`, `demo2` (gate 8.1).
-  **Run 2026-11-16** in the VM through nv50gl.dll (steps G6 and G7 of
-  docs/plans/opengl-plan.md; copied to `C:\Q2` without the videos, the
-  CD image in the drive: the retail executable, which reports itself as
+  **Run in the VM** through nv50gl.dll (2026-11-16; copied to `C:\Q2`
+  without the videos, the CD image in the drive: the retail executable, which reports itself as
   3.14, refuses to start without it, "You must have the Quake2 CD in the
   drive to play"). It finds `WGL_EXT_swap_control` and none of the
   others, and calls no entry the driver does not have (no stub line in
@@ -891,25 +882,26 @@ III's `Quake3/quake3.exe` and `Quake3/baseq3` copied off the ISO to
   full-screen MS-DOS Prompt beside its window: it goes on drawing, the
   frames are dropped, the picture is back with the desktop. The picture
   (console, world with lightmaps, models, the status bar) is right in
-  the screenshots; the owner has not looked yet. `logfile 2` writes
-  `baseq2/qconsole.log`, which is how the frame rates were read.
-  **With G8** (2026-11-16, `GL_ARB_multitexture`,
+  the screenshots and by eye (gates 8.1 and 8.2, 2026-11-17). `logfile
+  2` writes `baseq2/qconsole.log`, which is how the frame rates were
+  read. **With the array extensions reported** (2026-11-16,
+  `GL_ARB_multitexture`,
   `GL_EXT_texture_env_add`, `GL_EXT_compiled_vertex_array`,
   `GL_EXT_bgra`, `GL_EXT_draw_range_elements` reported beside
   `WGL_EXT_swap_control`): it prints the longer `GL_EXTENSIONS` and still
   enables only `WGL_EXT_swap_control`; 3.14 asks for multitexture only by
   the SGIS name and for no locked arrays, so it draws as before. Same
   timedemo, the vsync setting off: in a window 640x480 281.0 fps, full
-  screen 1024x768 214.4 and 214.9 (two runs; G7's single run there gave
-  150.9, the window at 1024x768 215.7), no stub line, no `FAULT`, no
+  screen 1024x768 214.4 and 214.9 (two runs; a single earlier run there
+  gave 150.9, the window at 1024x768 215.7), no stub line, no `FAULT`, no
   `[E]`, no frame dropped.
 - **Quake III Arena 1.11** (`quake3.exe`): extensions looked for, each
   optional: `GL_ARB_multitexture`, `GL_EXT_compiled_vertex_array`,
   `GL_EXT_texture_env_add`, `GL_S3_s3tc` (1.11 does; Wolfenstein 1.0 does
   not), `WGL_EXT_swap_control`, `WGL_3DFX_gamma_control`. Timedemos in
   `pak0.pk3`: `demo001`, `demo002`; gate 8.3's `demo four` needs the 1.32
-  point release (on the CD, an installer for Windows). **Run 2026-11-16**
-  (G9), with the 1.32 point release since: next section.
+  point release (on the CD, an installer for Windows). Run in the VM
+  with both versions: next section.
 - **Quake III Arena 1.32** (`quake3.exe` of the point release, linked
   2002-10-07, "Q3 1.32", SHA-256 1ddf68b5...829cc0; read with
   `glstrings.py` 2026-11-16): binds all 336 GL 1.1 entries and the five
@@ -923,34 +915,34 @@ III's `Quake3/quake3.exe` and `Quake3/baseq3` copied off the ISO to
   `four.dm_68`, the same bytes; 1.32 plays the first it finds of 66, 67,
   68).
 
-### Quake III Arena 1.11 and 1.32 in the VM (phase 8 G9)
+### Quake III Arena 1.11 and 1.32 in the VM
 
-**State: runs; gate 8.3's timedemos complete, the owner's look is
-missing.** Card B through nv50gl.dll in the VM, 2026-11-16, the build of
-step G9 (docs/plans/opengl-plan.md), native path, full screen 1024x768 at
+**State: runs; gate 8.3's timedemos complete; judged right by eye
+(gate 8.3, 2026-11-16).** Card B through nv50gl.dll in the VM,
+2026-11-16, the build of bf29300..220183b, native path, full screen 1024x768 at
 32 bpp (`r_mode 6`; the desktop's depth, `r_colorbits` 0), the driver's
 vsync setting off and no frame limit, sound on (SB16, DirectSound),
 pixel format 1 (Quake III's `GLW_ChoosePFD( 32, 24, 8 )` scan picks it
-among 26), `GL_EXTENSIONS` with the six names of G8 and G7.
+among 26), `GL_EXTENSIONS` with the six array and swap extensions.
 
 **How it was run.** The retail 1.11 is on the games disk as `E:\Quake
 III Arena` (copied from the CD, not installed: no registry key, no
 `q3key`). 1.11 carries a CD check ("Game CD not in drive") and was run
-with `tmp/iso/quake3.iso` in the drive (`hmp change ide1-cd1`, which starts
+with the CD image in the drive (`hmp change ide1-cd1`, which starts
 the CD's autorun menu, `F:\DEMO32.EXE`, closed with nvagent). 1.32 starts
 without the CD. Both run from nvagent with `+set logfile 2 +set r_mode 6
 [the variant] +set timedemo 1 +set nextdemo quit +demo NAME`: the demo
 plays, the fps line goes to `baseq3\qconsole.log`, `nextdemo quit` ends
 the game. **Quake III archives every setting it is given in
 `q3config.cfg` at exit** (`r_ext_multitexture`, `r_primitives`,
-`cg_shadows`, `r_flares`, ...): the first series of variant runs (on the
-G8 build) accumulated them; every run since starts from the CD's
-38-byte `q3config.cfg` put back first. Pictures: nvagent's GDI
+`cg_shadows`, `r_flares`, ...): a first series of variant runs
+accumulated them; every run since starts from the CD's 38-byte
+`q3config.cfg` put back first. Pictures: nvagent's GDI
 screenshots of the desktop (the swap copies into GDI's screen); views
 with `+devmap MAP`, the console (`` ` ``) and `/setviewpos X Y Z YAW`
 (without the slash Quake III says it as chat; the teleport slides the
-player a little further). The scripts and every log and picture are in
-the gitignored `tmp/g9/` (`q3run.sh`, `q3view.sh`, `q3shots.sh`).
+player a little further). The scripts, logs and pictures are not in the
+repository.
 
 **The point release.** `Patches\q3pointrelease_132.exe` from the CD (a
 MindVision Installer VISE setup, 29 MB) run in the guest: Welcome,
@@ -984,8 +976,8 @@ the CD in the drive; 1.32 `demo four`, 1260 frames, without it):
 
 Every run completed; no stub called (no "not implemented" line), no
 `FAULT`, no `[E]` line, no frame dropped (the ICD's swap statistics:
-1379 and 1294 swaps copied). The host ran another agent's capture
-viewer (ffplay, about 45 % of a core) throughout, not a quiet host by
+1379 and 1294 swaps copied). The host ran a capture viewer (about 45 %
+of a core) throughout, not a quiet host by
 the rule above; runs back to back agree within 1 %. The strip variants
 (`r_ext_compiled_vertex_array 0`, `r_primitives 1` and `3`) send each
 strip with its own `glBegin`/`glEnd` (`tr_shade.c` R_DrawStripElements);
@@ -994,24 +986,24 @@ where their time goes is not profiled.
 **What Quake III calls that was not there.** Nothing in any of these
 runs: the stub census (the ICD logs a stub's name once) is empty for
 both versions, the menus, the intro cinematic and `devmap`. The two
-calls G9 built for, from the source: **`glCallList`** is reached only by
+calls the ICD was given for it, from the source: **`glCallList`** is reached only by
 a surface type no shipped map has (`tr_surface.c`
 RB_SurfaceDisplayList), not seen; **`glReadPixels(GL_DEPTH_COMPONENT)`**
 for the flares is never made: in 1.32 `r_flares 1` with `r_speeds 6`
 counts "flare adds:0 tests:0 renders:0" in every frame on q3dm7 (id's
 1.32 source has `RB_SurfaceFlare`'s body under `#if 0` and the call of
 `RB_AddDlightFlares` commented out), and 1.11 under `r_flares 1` made no
-read on the G8 build, whose depth read was a logging stub.
+read on an earlier build whose depth read was a logging stub.
 **`glReadPixels(GL_STENCIL_INDEX)`** is made by the developer setting
 `r_measureOverdraw 1` (typed in the console under `devmap`; given on
 the command line it is reset as a cheat): the whole 1024x768 stencil
 buffer a frame, Quake III's overdraw "dc" 2.18 to 3.22 on q3dm0, at about
 2 frames a second (the read goes through the staging buffer in VRAM by
-BAR1, uncached: docs/open-points.md 6).
+BAR1, uncached: [open-points.md](open-points.md)).
 
 **What looked wrong, and the fix.** `r_primitives 3` drew the
 multitextured world dark or with the wrong texels (q3dm0: floors black,
-walls untextured; `tmp/g9/m0-variants-*.png`). **Quake III's bug, met
+walls untextured; screenshots not in the repository). **Quake III's bug, met
 by gl/'s strictness**: its immediate path
 (`code/renderer/tr_shade.c` R_ArrayElementDiscrete, "just for OpenGL
 conformance testing") calls `glMultiTexCoord2fARB(0, ...)` and `(1,
@@ -1024,10 +1016,10 @@ GL_TEXTURE0_ARB (Quake III's r_primitives 3)"); the scene
 `compat/unit-numbers` holds it (card B and the VM). The pictures of
 `r_primitives 3` are the defaults' again.
 
-**Pictures** (screenshots in `tmp/g9/`, for the owner to compare with
-his eyes): `demo001` at normal speed (`shot-d1-*.png`: lightmaps,
+**Pictures** (screenshots, not in the repository): `demo001` at normal
+speed (lightmaps,
 models, the HUD, the lagometer, whose top half is its red background
-`gfx/2d/lag.jpg`); q3dm0 (1.11 and 1.32, `view-*.png`): **the mirror**
+`gfx/2d/lag.jpg`); q3dm0 (1.11 and 1.32): **the mirror**
 (`textures/common/mirror2` at y = -1341) shows the player model and the
 room reversed, the "QUAKE III" sign above it mirrored; **the portal**
 (`textures/sfx/portal_sfx`, its camera at 188 -376 72) shows the
@@ -1043,28 +1035,29 @@ need it) draw right.
 
 ### Return to Castle Wolfenstein 1.0
 
-- **Driver**: `r_glDriver` "opengl32" (the owner's `Main/wolfconfig.cfg`).
+- **Driver**: `r_glDriver` "opengl32" (the installed `Main/wolfconfig.cfg`).
   Before loading it the game tries `Glide3X` and `Glide2X`; if one loads,
   it loads `gl/openglv5.dll`, then `gl/openglv3.dll`, and makes that the
   driver unless `r_glIgnoreWicked3D` is 1 (the strings; the 1.41 source,
   `src/win32/win_glimp.c:1251-1268`, does the same). Those two files are
   Metabyte's OpenGL drivers for 3dfx Voodoo5 and Voodoo3 (Wicked3D's
   WickedGL; version resource "OpenGL Client DLL" 4.99, 345 `gl*`
-  exports, no ICD entries, importing glide2x/glide3x). With no Glide DLL installed (the VM, the i3) the game
+  exports, no ICD entries, importing glide2x/glide3x). With no Glide DLL
+  installed (the VM, the test PC) the game
   takes `opengl32`; a Glide wrapper installed later would take it away
   from the ICD. If opengl32 fails it tries `3dfxvgl`.
 - **Pixel format**: GDI's `DescribePixelFormat`, `SetPixelFormat` and
   `SwapBuffers` are imported from gdi32, `ChoosePixelFormat` is not (the
   engine scores the formats itself); the `wgl*PixelFormat` names are for
-  minidrivers. The owner's config asks `r_colorbits` 32, `r_depthbits`
+  minidrivers. The installed config asks `r_colorbits` 32, `r_depthbits`
   24, `r_stencilbits` 8 (`r_texturebits` 32).
 - **Entry points named**: all 336 of GL 1.1 and the 21 `wgl*` exports of
   OPENGL32.DLL (the qgl table); `glActiveTextureARB`,
   `glClientActiveTextureARB`, `glMultiTexCoord2fARB`, `glLockArraysEXT`,
   `glUnlockArraysEXT`, `wglSwapIntervalEXT`, `wglGetDeviceGammaRamp3DFX`,
   `wglSetDeviceGammaRamp3DFX`; the single player also `glPNTrianglesiATI`
-  and `glPNTrianglesfATI`. Nothing beyond steps G5-G10 but what the plan
-  does not offer (PN triangles, 3dfx gamma).
+  and `glPNTrianglesfATI`. Of these the ICD lacks only PN triangles and
+  3dfx gamma, which it does not offer.
 - **Extensions**, both executables: `GL_ARB_multitexture`,
   `GL_EXT_compiled_vertex_array`, `GL_EXT_texture_env_add` (also as the
   bare substring `EXT_texture_env_add`), `GL_EXT_texture_compression_s3tc`,
@@ -1073,8 +1066,8 @@ need it) draw right.
   `GL_NV_fog_distance`. **Not** `GL_S3_s3tc`, which the 1.41 source
   checks after the EXT name; the multiplayer 1.0 does not look for
   `GL_NV_fog_distance` either (the 1.41 multiplayer source does).
-  Read in the 1.41 single-player source for G10 (2026-11-16; the 1.0
-  single player does the same in the VM, next section):
+  Read in the 1.41 single-player source (2026-11-16; the 1.0 single
+  player does the same in the VM, next section):
   `GL_EXT_texture_filter_anisotropic` is found and
   ignored whatever `r_ext_texture_filter_anisotropic` says ("always
   ignored. unsupported.", `src/win32/win_glimp.c:1054-1073`; the only
@@ -1094,7 +1087,7 @@ need it) draw right.
   "banshee", "voodoo3", "voodoo graphics/1 tmu/2 mb", "glzicd". The ICD's
   renderer string, "nv50-legacy GeForce GTS 250 (NV92)" (`gl/caps.c`; "nvlegacy ..." before 2026-11-18), holds
   "geforce" and none of the others.
-- **The owner's `wolfconfig.cfg`** (written by an earlier run on some
+- **The installed `wolfconfig.cfg`** (written by an earlier run on some
   other driver): `r_ext_compressed_textures` 0 (the 1.41 source's default
   is 1), `r_ext_NV_fog_dist` 0 (the game writes 0 when the extension is
   missing, `win_glimp.c:1084-1088`), `r_ext_texture_filter_anisotropic` 0,
@@ -1107,28 +1100,29 @@ need it) draw right.
   loose demo: gate 8.4's `checkpoint` is the multiplayer patch's (the
   patch changes the executables, which are then read again).
 
-### Return to Castle Wolfenstein 1.0 in the VM (phase 8 G10)
+### Return to Castle Wolfenstein 1.0 in the VM
 
 **State: the single player starts, plays its intro and the first level;
-the multiplayer starts and loads a map; gate 8.4's `checkpoint` timedemo
-cannot run (the multiplayer patch is not on the owner's disc; dropped
-by the owner); gate 8.4 passed on the owner's look, 2026-11-17.** Card B through nv50gl.dll in the VM,
-2026-11-16, the build of step G10 (docs/plans/opengl-plan.md), native
-path, full screen 1024x768 at 32 bpp (the owner's `r_mode 6`,
-`r_colorbits 32`), the driver's vsync setting off and no frame limit,
-sound on (SB16), `GL_EXTENSIONS` with G10's `GL_NV_fog_distance` and
-`GL_EXT_texture_filter_anisotropic` beside G7's and G8's six names.
+the multiplayer starts and loads a map; gate 8.4 passed (judged by eye,
+2026-11-17). The multiplayer `checkpoint` timedemo is not available: it
+comes with the multiplayer patch, which is not on the disc, and the gate
+does not ask for it.** Card B through nv50gl.dll in the VM, 2026-11-16,
+the build of 773ba4f, native path, full screen 1024x768 at 32 bpp (the
+installed `r_mode 6`, `r_colorbits 32`), the driver's vsync setting off
+and no frame limit, sound on (SB16), `GL_EXTENSIONS` with
+`GL_NV_fog_distance` and `GL_EXT_texture_filter_anisotropic` beside the
+six array and swap extensions.
 
 **How it was run.** `E:\Return to Castle Wolfenstein` as copied from the
-owner's directory (not installed), its CD image in the drive
-(`tmp/iso/rtcw.iso`; the CD's autorun menu `F:\BIN\DEMO32.EXE` ignores
+games directory (not installed), its CD image in the drive (the CD's
+autorun menu `F:\BIN\DEMO32.EXE` ignores
 WM_CLOSE, its EXIT button closes it). Started from nvagent with `+set
 logfile 2` and the variant's `+set` pairs; the single player 1.0 writes
 its console to `Main\wconsole.log` (the 1.41 source's name,
 `rtcwconsole.log`, is the multiplayer 1.0's). **The game archives every
 setting in `wolfconfig.cfg` at exit** (as Quake III): every run starts
-from the owner's file put back first. It also writes on E: an autosave
-at every level start (`save\autosave\MAP.svg`, replacing the owner's
+from the installed file put back first. It also writes on E: an autosave
+at every level start (`save\autosave\MAP.svg`, replacing the installed
 `cutscene1`, `escape1`, `village1`), `save\current.svg` and
 `hunkusage.dat`; the multiplayer creates `wolfconfig_mp.cfg` and
 rewrites `rtcwkey` (169 bytes to 166): all put back from the host's copy
@@ -1140,8 +1134,7 @@ typed in the console the same; the briefing pages (`ui/pregame.menu`)
 wait for their forward arrow in the bottom right corner, clicked with
 QEMU's PS/2 mouse (`mouse_set 2`, the pointer pushed into the corner,
 30 x 25 mickeys back, a click; in the very corner the click misses the
-item). The scripts and every log and picture are in the gitignored
-`tmp/g10hw/` (`wolf.sh`, `arrow.sh`).
+item). The scripts, logs and pictures are not in the repository.
 
 **What it picks** (its console log; the ICD's log agrees): "26 PFDs
 found", "PIXELFORMAT 1 selected" (32-bit colour, depth 24, stencil 8);
@@ -1149,7 +1142,7 @@ found", "PIXELFORMAT 1 selected" (32-bit colour, depth 24, stencil 8);
 `GL_ARB_multitexture`, `GL_EXT_compiled_vertex_array`; "not found"
 `GL_EXT_texture_compression_s3tc`, `WGL_3DFX_gamma_control`,
 `GL_ATI_pn_triangles`; "...ignoring" `GL_EXT_texture_filter_anisotropic`
-and `GL_NV_fog_distance` (the owner's config has both cvars at 0);
+and `GL_NV_fog_distance` (the installed config has both cvars at 0);
 "rendering primitives: single glDrawElements", "texturemode:
 GL_LINEAR_MIPMAP_NEAREST", "compressed textures: disabled", "NV distance
 fog: disabled". With `+set r_ext_NV_fog_dist 1 +set
@@ -1167,10 +1160,10 @@ pixel format set, one context, `wglGetProcAddress` of
 
 | Run | What | Swaps copied (none dropped) |
 | --- | --- | --- |
-| 1, G10's build before the fix below | the intro `wolfintro.RoQ` (letterboxed, about 90 s) to its end, the main menu, `spmap cutscene1`: the OSA briefing page, the in-engine cutscene in the OSA office, escape1's briefing, escape1's in-engine opening (the cell, the guard), then play: walked to the guard and took his Luger (the HUD's ammunition 8 / 4) | 81559 |
+| 1, before the fix below | the intro `wolfintro.RoQ` (letterboxed, about 90 s) to its end, the main menu, `spmap cutscene1`: the OSA briefing page, the in-engine cutscene in the OSA office, escape1's briefing, escape1's in-engine opening (the cell, the guard), then play: walked to the guard and took his Luger (the HUD's ammunition 8 / 4) | 81559 |
 | 2, the fix in | the intro (its bars black), skipped with Esc; `spmap village1`: the briefing, the opening over the snowy, foggy village, the first room | 16192 |
 | 3, `r_ext_NV_fog_dist 1`, `r_ext_texture_filter_anisotropic 1` | as 2: village1's opening with radial fog, a little thicker toward the picture's edges than run 2's depth fog at the same moments (`sp2-sp3-sheet.png`) | 12119 |
-| 4, `com_maxfps 0`, `cg_drawFPS 1` | escape1's first playable view (the cell's door): **153, 160, 153, 142, 148 fps** read off five screenshots (each GDI screenshot costs the game a moment; the host ran another agent's capture viewer, ffplay at about 45 % of a core) | 66061 |
+| 4, `com_maxfps 0`, `cg_drawFPS 1` | escape1's first playable view (the cell's door): **153, 160, 153, 142, 148 fps** read off five screenshots (each GDI screenshot costs the game a moment; the host ran a capture viewer, about 45 % of a core) | 66061 |
 | 5, `WolfMP.exe` | the menu, `devmap mp_beach`: the limbo menu, the beach as spectator | 7652 |
 
 No run called a stub (no "not implemented" line), none logged `FAULT`,
@@ -1178,7 +1171,7 @@ a fence timeout or an `[E]` line. Nothing logged a `glHint` mode gl/ does
 not follow (the maps' fog hint is `GL_DONT_CARE`).
 
 **What looked wrong, and the fix.** The intro's letterbox bars, above
-and below the picture, showed noise in run 1 (`tmp/g10hw/sp1-020.png`)
+and below the picture, showed noise in run 1
 while the menus, the briefing pages, the cutscenes' own bars and the
 levels were right. The game draws the bars as two `DrawStretchPic`s with
 the script shader `white` (`scripts/gfx.shader`: depth test on,
@@ -1191,30 +1184,30 @@ holds negative depths and NaNs: on card B a `GL_LEQUAL` quad at window
 depth 0 on a new drawable failed on 5 of 3072 and 688 of 3551 pixels
 (`gl-gpu basic/fresh` without the fix). Since commit 6b4c945 gl/ clears
 a drawable's new buffers once before their first use (colour 0, depth 1,
-stencil 0); the bars are black (every pixel 0, `sp2-intro20.png`).
+stencil 0); the bars are black (every pixel 0).
 
-**Not done.** The multiplayer `timedemo 1; demo checkpoint` of gate
-8.4: the demo comes with the multiplayer patch (1.1 or later), which is
-not on the owner's disc and was not downloaded (the patch also replaces
-the executables, whose strings would be read again, G15). The owner's
-look at the pictures (`tmp/g10hw/*.png`); the i3; a timed single-player
-benchmark (the single player has no demo; `cg_drawFPS` is the only
-reading).
+**No timedemo.** The multiplayer `timedemo 1; demo checkpoint` comes with
+the multiplayer patch (1.1 or later), which is not on the disc (the
+patch also replaces the executables, whose strings would then be read
+again). The single player has no demo; `cg_drawFPS` is its only reading.
+The test PC's runs: [the bare-metal runs](#the-bare-metal-runs-on-the-test-pc).
 
-### Unreal Tournament 436 with its OpenGL renderer in the VM (phase 8 G18)
+### Unreal Tournament 436 with its OpenGL renderer in the VM
 
 **State: the intro fly-by, a windowed start, three switches between the
 window and full screen and a botmatch on DM-Turbine run right as far as
 screenshots show, with multitexture off and on, at 32 and 16 bpp; no
-entry point without an implementation is called; the owner's look is
-missing (gate 8.7).** Card B through nv50gl.dll in the VM, 2026-11-16,
-the build of step G18 (docs/plans/opengl-plan.md), the driver's vsync
+entry point without an implementation is called; gate 8.7 passed
+(2026-11-17) with a black flicker that is the game's own ([Three
+drawing defects](#three-drawing-defects-in-quake-2-wolfenstein-and-unreal-tournament)).**
+Card B through nv50gl.dll in the VM, 2026-11-16, the build of that day
+(gate 8.7's evidence row in [gates.md](gates.md)), the driver's vsync
 setting off and no frame limit, sound on (SB16).
 
 **How it was run.** `E:\Unreal Tournament\System\UnrealTournament.exe`
 from nvagent with the working directory `System`; no CD needed. The
 renderer is chosen in `System\UnrealTournament.ini`
-(`GameRenderDevice=OpenGLDrv.OpenGLRenderDevice` instead of the owner's
+(`GameRenderDevice=OpenGLDrv.OpenGLRenderDevice` instead of the installed
 `D3DDrv.D3DRenderDevice`), the mode in `[WinDrv.WindowsClient]`
 (`FullscreenViewportX/Y`, `StartupFullscreen`), the renderer's own
 switches in `[OpenGLDrv.OpenGLRenderDevice]`. The game writes
@@ -1227,8 +1220,8 @@ the console key (QEMU's `grave_accent`), `timedemo 1`, `open DM-Turbine`,
 `exit`; Alt+Enter between the window and full screen. The game's log is
 written when it exits.
 
-**What the renderer does with nothing in its section** (the owner's ini
-has only the six keys every renderer has): every switch of its own is
+**What the renderer does with nothing in its section** (the installed
+ini has only the six keys every renderer has): every switch of its own is
 off, so it draws with **one texture unit**, each surface's lightmap, fog
 and detail texture in passes of their own; it logs "MinLogTextureSize =
 2", "MaxLogTextureSize = 8" and, for every extension it finds, "Device
@@ -1258,7 +1251,7 @@ the call):
   `GL_EXT_texture_edge_clamp` since (scene `edge/clamp`).
 
 **The texture environments it sets** (the ICD logs each new pixel
-program's stages since G18; numbers as `shader/frontend/keys.h`):
+program's stages; numbers as `shader/frontend/keys.h`):
 
 | Units | Environment | Stage operations | Used for |
 | --- | --- | --- | --- |
@@ -1272,7 +1265,7 @@ DM-Turbine with two units: the renderer's one-pass fog (its "highlighted"
 environment, previous times one minus the texture's alpha plus the
 texture: combine4's `GL_ADD`, or Direct3D's BLENDTEXTUREALPHAPM) needs
 the fog map on a third unit. `GL_MAX_TEXTURE_UNITS_ARB` is 2
-(docs/open-points.md section 6).
+([open-points.md](open-points.md)).
 
 **Contexts.** One at a time: every switch between the window and full
 screen deletes the context and creates a new one on the same window
@@ -1299,12 +1292,12 @@ back to back (host load average 1.2 to 2.3):
 | Renderer and switches | Desktop | Loop: frames / seconds | Average (min, max) fps |
 | --- | --- | --- | --- |
 | OpenGL, `UseMultiTexture=True` (two units) | 32 bpp | 14473 / 76.70; again 14606 / 76.32 | **188.7** (94.2, 437); **191.4** (95.7, 441) |
-| OpenGL, the owner's ini (one unit) | 32 bpp | 13634 / 78.57 | **173.5** (89.5, 422) |
-| Direct3D (the owner's renderer, D3DDrv on nv50hal.dll) | 32 bpp | 15002 / 65.29; again 14536 / 66.53 | **229.8** (103.3, 764); **218.5** (81.8, 743) |
+| OpenGL, the installed ini (one unit) | 32 bpp | 13634 / 78.57 | **173.5** (89.5, 422) |
+| Direct3D (the installed renderer, D3DDrv on nv50hal.dll) | 32 bpp | 15002 / 65.29; again 14536 / 66.53 | **229.8** (103.3, 764); **218.5** (81.8, 743) |
 
-Earlier the same day, on the build before the last two caps rows and a
-host under more load (2 to 4; another build ran on it), where the
-numbers moved by a third between runs:
+On the build before the last two caps rows, the same day, with the host
+under more load (2 to 4; another build ran on it), where the numbers
+moved by a third between runs:
 
 | Renderer and switches | Desktop | Loop: frames / seconds | Average (min, max) fps |
 | --- | --- | --- | --- |
@@ -1325,15 +1318,15 @@ the player standing where it spawned, 1024x768x32, multitexture): the
 on-screen average 228.5 fps after 70 s (last second 218.7).
 
 **Not looked at**: a third and fourth unit (not offered), S3TC textures
-(the second CD's; decisions D4 and D6), paletted textures (not offered: the
-renderer uploads RGBA), the editor (selection mode, several viewports),
+(the second CD's; S3TC is not offered), paletted textures (not offered:
+the renderer uploads RGBA), the editor (selection mode, several viewports),
 what `LODBias` and `MaxAnisotropy` change in the picture, a comparison
 of the two renderers' pictures by eye. Deus Ex's renderer (the same
 family) was not started.
 
 ### Unreal Tournament 436: the OpenGL renderer
 
-- **Which renderer** (opengl-plan.md U13): not 432's. `System/OpenGlDrv.dll`
+- **Which renderer**: not 432's. `System/OpenGlDrv.dll`
   (126976 bytes, linked 2002-09-07, no version resource) has Daniel
   Vogel's build string and the later renderer's extension list; which
   release it came with is not in the file. `UNREALTOURNAMENT.ini` selects
@@ -1411,7 +1404,7 @@ family) was not started.
   `glDrawRangeElements` is the one name before `_GL_EXT_bgra`, so the
   bgra group holds it, and a `wglGetProcAddress("glDrawRangeElements")`
   that answers NULL makes the renderer bail out as if bgra were missing
-  (inferred from the order of the strings; the census will show it).
+  (inferred from the order of the strings; no call census confirms it).
   The base group (GL 1.1, the wgl and GDI functions) is required
   ("Missing symbols - aborting."). Optional, with a warning: "no support
   for combine3/4 extensions -> not all blend modes supported", "OpenGL
@@ -1432,44 +1425,45 @@ family) was not started.
   name), no compiled vertex arrays, no anisotropy, no swap control.
   "The OpenGL renderer doesn't support running the Editor."
 
-### Unreal Tournament 2003 demo 2206 with its OpenGL renderer in the VM (phase 8 G22)
+### Unreal Tournament 2003 demo 2206 with its OpenGL renderer in the VM
 
 **State: the demo's fly-by and botmatch benchmarks on Antalus and a
 ten-minute botmatch run to their end with the OpenGL renderer, the
-picture is Direct3D's as far as
-screenshots show, the ICD's log has no entry without an implementation
-and no GL error; the owner's look and a played match are missing (gate
-8.9).** Card B through nv50gl.dll in the VM, 2026-11-16, 1024x768x32,
-the driver's vsync setting off and no frame limit.
+picture is Direct3D's as far as screenshots show, the ICD's log has no
+entry without an implementation and no GL error; the fly-by judged
+right by eye at 1x and 4x (2026-11-16); gate 8.9 passed with the test
+PC's runs (2026-11-18). A played match is not run.** Card B through
+nv50gl.dll in the VM, 2026-11-16, 1024x768x32, the driver's vsync
+setting off and no frame limit.
 
 **How it was run.** The demo is installed in `C:\UT2003Demo` (since
-2026-11-07, the owner's; nothing was installed for this). The benchmark
+2026-11-07; nothing was installed for this). The benchmark
 batch files' command lines (`Benchmark\flyby-antalus.bat`,
 `botmatch-antalus.bat`) were given to `System\UT2003.exe` from nvagent
 with the working directory `Benchmark`, plus `-ini=G21.ini
--userini=G21User.ini`: copies of the owner's `UT2003.ini` and `User.ini`
-in `System`, the first with `RenderDevice=OpenGLDrv.OpenGLRenderDevice`
-instead of `D3DDrv.D3DRenderDevice` for the OpenGL runs and unchanged
-for the Direct3D ones. The owner's two files are never written that way
+-userini=G21User.ini`: copies of the installed `UT2003.ini` and
+`User.ini` in `System`, the first with
+`RenderDevice=OpenGLDrv.OpenGLRenderDevice` instead of
+`D3DDrv.D3DRenderDevice` for the OpenGL runs and unchanged for the
+Direct3D ones. The installed files are never written that way
 (compared byte for byte after the runs); the game still writes
 `UT2003.log`, `Benchmark\benchmark.log`, `lowframerate.log` and a file
 each into `Benchmark\Results`, `Logs` and `CSVs` per run: the three
 logs were put back from copies and the new files deleted (the listings
-as before). The run script and its output are in the gitignored
-`tmp/g21/ut2003/`.
+as before). The run script and its output are not in the repository.
 
 **What the renderer picks.** `ChoosePixelFormat` gives it format 1 ("C32
 RGB888 Z24 S8"). It logs "Device supports:" for `GL_EXT_bgra`,
 `GL_ARB_texture_cube_map`, `GL_ARB_texture_env_combine`,
 `GL_NV_texture_env_combine4`, `GL_EXT_texture_lod_bias`,
 `GL_ARB_multitexture`, and "WARNING: OpenGL renderer relies on DXTC/S3TC
-support for good performance." (no S3TC here, the plan's D4; its
-textures come uncompressed). No vertex-buffer extension is offered, so
+support for good performance." (S3TC is not offered; its textures come
+uncompressed). No vertex-buffer extension is offered, so
 it draws from client arrays: `glDrawRangeElements` only, no `glBegin`.
 It uses two texture units (the reported maximum).
 
 **What it asked for that was missing** (the ICD's log line for the first
-GL error of an entry, G18), each built with a host test and a scene:
+GL error of an entry), each built with a host test and a scene:
 
 - `glEnable(GL_RESCALE_NORMAL)` (0x803A) without GL 1.2 or the extension:
   `GL_EXT_rescale_normal` is implemented and reported (the factor in the
@@ -1496,8 +1490,8 @@ INTERPOLATE, ADD among them) all come through the generated programs.
 It calls `glFinish` once a frame.
 
 **Frame rates** (min / average / max of the benchmark's own line, runs
-back to back on the same boot, host load average 1.5 to 3.8 with the
-owner's capture viewer running; the minimum is the level's start):
+back to back on the same boot, host load average 1.5 to 3.8 with a
+capture viewer running; the minimum is the level's start):
 
 | Benchmark | OpenGL, first | OpenGL, since the batch is kicked while the frame is made | Direct3D |
 | --- | --- | --- | --- |
@@ -1508,10 +1502,10 @@ owner's capture viewer running; the minimum is the level's start):
   (`tools/vm/eipsample.py`, 480 samples over 12 s of the fly-by) had
   47.7 % of the CPU's time in the ICD's fence wait, 10.2 % in `memcpy`
   (the vertex copies), 6.2 % in the array draw, 24 % outside the ICD.
-  The wait was `glFinish`'s: `gl/` handed a frame's commands to the GPU
-  only at the swap or at a glFinish, so the GPU drew the frame while the
-  CPU waited for it. Since 2026-11-16 a batch goes to the GPU after the
-  draw that fills 4096 words (`gl_draw_done`); the same profile then has
+  The wait was `glFinish`'s: with a frame's commands handed to the GPU
+  only at the swap or at a glFinish, the GPU drew the frame while the
+  CPU waited for it. A batch goes to the GPU after the draw that fills
+  4096 words (`gl_draw_done`, 2026-11-16); the same profile then has
   15.6 % in the wait, 14.7 % in `memcpy`, 10.3 % in the draw.
 - **What is left against Direct3D** (79 % of its fly-by, 86 % of its
   botmatch): the cost of copying every draw's vertices and indices, the
@@ -1519,12 +1513,12 @@ owner's capture viewer running; the minimum is the level's start):
   copies too (the DX8 runtime keeps this game's buffers in system memory;
   `hal32/d3d/draw.c` `copy_streams` copies each draw's range into its
   ring, indices inline), only more cheaply: an SSE2 copy without a
-  read-back, reuse within one DrawPrimitives2 call, bindings kept. Steps
-  and measurements: docs/plans/gl-perf-plan.md (2026-11-16; GP0 measure,
-  GP1 drop gl/'s per-copy read-back through BAR1, then the HAL's copy and
-  kept bindings). `GL_NV_vertex_array_range` is deferred until those are
-  measured (the lead, after the plan's D1). GP0's measurements and GP1's
-  results: "OpenGL against Direct3D: where the time goes" below.
+  read-back, reuse within one DrawPrimitives2 call, bindings kept. The
+  measurements, and the removal of gl/'s read-back after each copy:
+  ["OpenGL against Direct3D: where the time
+  goes"](#opengl-against-direct3d-where-the-time-goes) below.
+  `GL_NV_vertex_array_range` is not offered
+  ([open-points.md](open-points.md)).
 - A screenshot taken through GDI during a run costs frames: runs with
   four to six screenshots gave 113 to 152 (OpenGL) and 198 to 211
   (Direct3D) in the fly-by; the table's runs have none.
@@ -1534,7 +1528,7 @@ of the fly-by and of the botmatch (the same bots at the same spots: the
 benchmark is deterministic by frame) show the same lighting on terrain,
 rocks, trees and players, the sky, the beams, the pickups' glow and the
 name tags; nothing missing, black or untextured in some thirty
-screenshots (`tmp/g21/ut2003/*-sheet.png`). Not
+screenshots (not in the repository). Not
 looked at pixel by pixel (the frames are not the same instants), not in
 motion, no menu, no played match, no other map, not 16 bpp, not a
 window.
@@ -1546,51 +1540,51 @@ swap copied, none dropped; 27.4 million array draws, 5.6 million program
 changes, the program cache reset twice; no GL error, no entry without an
 implementation, no `FAULT`, no fence timeout, no `[E]` line of the
 core; ten screenshots a minute apart show the match, the kill messages
-and the spectator's bar (`tmp/g21/ut2003/l1-sheet.png`).
+and the spectator's bar.
 
-### The bare-metal runs on the i3 (gate 8.5 and the i3 part of 8.9, 2026-11-18)
+### The bare-metal runs on the test PC
 
 **State: every timedemo and benchmark completes, each of the three
 first-group games ran 30 minutes and the Unreal Tournament 2003 demo
 ten, with no GL error, no entry without an implementation, no `FAULT`,
 no fence timeout and no `[E]` or `[W]` line in the driver's log; one
-new defect (Direct3D, below); 3DMark2001 SE 2.0 % under the i3's score
-before phase 8.** The i3 540 PC (card A, docs/hw/card.md), Windows 98 SE
-as of 2026-11-18 (changed since 2026-11-15, see the 3DMark2001 SE rows), the
-driver of 2439a43 with the ICD (installed 2026-11-18 by
-`tools/remote/winupdate.sh`), desktop 1024x768x32 on the capture card,
+defect found (Direct3D, below, fixed); 3DMark2001 SE 2.0 % under the
+test PC's score of 2026-11-15, 0.4 % of it the driver's (fixed) and the
+rest the PC's. Gates 8.5 and 8.9 passed with these runs (2026-11-18).**
+The test PC (card A, [hw/card.md](hw/card.md)), its Windows 98 SE
+changed since 2026-11-15 (see the 3DMark2001 SE rows), the driver of
+2439a43 with the ICD (installed 2026-11-18 by
+`tools/remote/winupdate.sh`), desktop 1024x768x32 on the capture device,
 every game full screen at the desktop's mode. The driver's vsync setting
 off and no frame limit for the runs (`NVSET vsync off fps none`; put
-back to `vsync app` afterwards). No restart during the runs. Driven from the dev host through
-nvagent; pictures from the capture card only (`capshot`), none during a
-measured run. Scripts, logs and pictures: the gitignored `tmp/i3/soak/`
-(`soak-sheet.png` has sixteen of them).
+back to `vsync app` afterwards). No restart during the runs. Driven from
+the reference host through nvagent; pictures from the capture device
+only, none during a measured run. Scripts, logs and pictures are not in
+the repository.
 
-**The games on the i3.** Copied from the host with nvagent, nothing
+**The games on the test PC.** Copied from the host with nvagent, nothing
 installed: Quake III Arena as `C:\GAMES\Quake3` (the retail `pak0.pk3`
 and the CD's 38-byte `q3config.cfg`, the 1.32 point release's
-`quake3.exe` and `pak1`-`pak8` from `tmp/g9/q3-132/`, the files the
-VM's G9 runs used); Quake 2 as `C:\GAMES\Quake2` (the retail CD's
+`quake3.exe` and `pak1`-`pak8`, the files of the VM's Quake III runs); Quake 2 as `C:\GAMES\Quake2` (the retail CD's
 files without the videos); the UT2003 demo as `C:\GAMES\ut2003demo`
 (the installer's WinZip archive unpacked on the host: its members are
 the installed tree; the game runs from it with `-ini=`/`-userini=`; no
 installer run). **Quake 2's CD check**: the
 retail 3.14 `quake2.exe` stops with "You must have the Quake2 CD in the
 drive to play" without the CD in a CD-ROM drive (`Sys_ScanForCD` looks
-for `install\data\quake2.exe` on a `DRIVE_CDROM`; the i3's drive holds
-another disc). With the owner's OK the 3.20 point release's
-`quake2.exe` (id Software's `q2-3.20-x86.exe` from the GWDG mirror of
+for `install\data\quake2.exe` on a `DRIVE_CDROM`; the test PC's drive
+holds another disc). The 3.20 point release's `quake2.exe` (id Software's `q2-3.20-x86.exe` from the GWDG mirror of
 ftp.idsoftware.com, sha256 2378de7c...6b4d4, read with `unzip` on the
 host; its `quake2.exe` has no such check) runs with the retail 3.14
 `ref_gl.dll` and `gamex86.dll`, so the renderer is the one gates 8.1
 and 8.2 accepted; the 3.14 executable is kept beside it as
 `QUAKE2.ORG`. Return to Castle Wolfenstein and Unreal Tournament 436 were
-on the i3 already (`C:\GAMES`); every file they write was put back from
+on the test PC already (`C:\GAMES`); every file they write was put back from
 copies taken first.
 
 **Timedemos** (`timedemo 1`, the frame rate the game prints):
 
-| Game | Run | i3 | VM, card B (for comparison) |
+| Game | Run | Test PC | VM, card B (for comparison) |
 | --- | --- | --- | --- |
 | Quake III 1.32 | `demo four` (1260 frames), defaults, CD's config | **298.1, 298.9, 299.7** | 232.6-234.9 |
 | Quake 2 (3.20 exe, 3.14 renderer) | `map demo1.dm2` (688-689 frames) | **381.7, 381.9, 382.0, 382.2** | 214.4-214.9 (3.14) |
@@ -1599,19 +1593,19 @@ copies taken first.
 | | fly-by Antalus, OpenGL | **197.4, 197.4** (min 98.8, 98.0) | 196.5-198.9 |
 | | botmatch Antalus, 12 bots, Direct3D | **120.5, 119.0** | 130.7-136.5 |
 | | botmatch Antalus, 12 bots, OpenGL | **113.6, 113.5** | 115.3-115.5 |
-| Unreal Tournament 436 | intro fly-by, one whole loop, Direct3D (the i3's ini) | **211.1** (14428 frames / 68.3 s) | 218.5, 229.8 |
+| Unreal Tournament 436 | intro fly-by, one whole loop, Direct3D (the test PC's ini) | **211.1** (14428 frames / 68.3 s) | 218.5, 229.8 |
 | | the same, OpenGL, one unit (the ini with only `GameRenderDevice` changed) | **217.1** (16137 frames / 74.3 s) | 173.5 |
 
 Quake 2's demos are a second or two long (the load at their start is
 in the figure). Return to Castle Wolfenstein 1.0 has no demo (the
 single player's only reading is `cg_drawFPS`, below). The UT2003 runs
-are the demo's `Benchmark\*-antalus.bat` command lines with the VM's G22
-ini copies (the owner's `UT2003.ini` with D3DDrv or OpenGLDrv, his
+are the demo's `Benchmark\*-antalus.bat` command lines with the VM's
+ini copies (the installed `UT2003.ini` with D3DDrv or OpenGLDrv, its
 `User.ini`) as `-ini=`/`-userini=`; `CPU Speed=3066 MHz` in every log;
 OpenGL is 85 % of Direct3D in the fly-by and 95 % in the botmatch on the
-i3 (79 % and 86 % in the VM's G22 runs); the CPU-bound botmatch is lower
-than the VM's on both renderers (the i3 540 against the VM host's
-i5-3470). The renderer picks pixel format 1 and logs the same "Device
+test PC (79 % and 86 % in the VM); the CPU-bound botmatch is lower than
+the VM's on both renderers (the test PC's CPU is slower than the
+reference host's). The renderer picks pixel format 1 and logs the same "Device
 supports" lines as in the VM; no "OpenGL Error" line.
 
 **Thirty minutes each** (the driver's log ring cleared before, read
@@ -1623,8 +1617,8 @@ after; "swaps" are the ICD's own count):
 | | 358 timedemos: 299.0 to 299.8 fps, median 299.4 | | | |
 | Quake 2 | `demo1.dm2` and `demo2.dm2` in turn as timedemos (`nextserver` aliases) | 02:01:06-02:31:15 | 643845 (0) | 227 lines; the same |
 | | 984 demo plays (492 each), 856 million `glBegin` draws, 4.2 million program changes | | | |
-| Wolfenstein 1.0, single player | the intro movie, then a saved game loaded every 3 minutes from the console (`loadgame`: the autosaves of escape1, village1, crypt1, tram, escape2 and crypt2, the owner's saves AAA, BBB, CCC and quicksave: ten loads), `com_maxfps 0`, `cg_drawFPS 1` | 02:31:41-03:02:13 | 607706 (0) | 271 lines; the same |
-| | `cg_drawFPS` 150 s after a load: escape1 190, village1 266, crypt1 235, tram 571, escape2 190, crypt2 400, the owner's saves 181, 285, 266 and 500 fps (escape1's cell door: 142-160 in the VM) | | | |
+| Wolfenstein 1.0, single player | the intro movie, then a saved game loaded every 3 minutes from the console (`loadgame`: the autosaves of escape1, village1, crypt1, tram, escape2 and crypt2, and four saves of a played game, AAA, BBB, CCC and quicksave: ten loads), `com_maxfps 0`, `cg_drawFPS 1` | 02:31:41-03:02:13 | 607706 (0) | 271 lines; the same |
+| | `cg_drawFPS` 150 s after a load: escape1 190, village1 266, crypt1 235, tram 571, escape2 190, crypt2 400, the four saves 181, 285, 266 and 500 fps (escape1's cell door: 142-160 in the VM) | | | |
 | UT2003 demo, OpenGL | the botmatch's command line in real time (no `-benchmark`, sound on, the attract camera) for 600 s, `exit` at the console | 03:11-03:21 | 74376 (0) | 1218 lines; the same; the game's log no "OpenGL Error" |
 
 The loops reload their maps all the time (Quake 2 984 times, Quake III's
@@ -1637,10 +1631,10 @@ motion.
 
 **Also on the same boot, all clean in the log**: `gltest light texgen
 cube material texmat combine combine4`, 207 checks, 0 failures (the
-build has no `mtex4` group: gl/ reports two texture units,
-docs/open-points.md section 6); 3DMark2001 SE twice (section "Scores"
-above: 19981, 19981 against 20395 on 2026-11-15; the driver's share,
-about 0.4 %, measured in the VM and gone with 187d2be, the rest the PC);
+build has no `mtex4` group: gl/ reports two texture units); 3DMark2001
+SE twice (section "Scores" above: 19981, 19981 against 20395 on
+2026-11-15; the driver's share, about 0.4 %, measured in the VM and gone
+with 187d2be, the rest the PC);
 two Quake 2 instances
 full screen at once by mistake (a run started while the previous one
 still waited at its console): the first minimised itself, the second ran
@@ -1648,31 +1642,43 @@ its timedemo at 198.8 fps, the first came back to full screen when
 focused and drew again, both quit cleanly, no log line beyond the
 swaps "with nothing visible" (79476) of the minimised one.
 
-**Found: the desktop after the UT2003 demo's Direct3D renderer**: the
-game's last frame stays on the screen where Windows does not paint
-again (3 of 3 exits; not after its OpenGL renderer, UT 436's Direct3D
-renderer, 3DMark or the Quake-engine games). Reproduced and fixed in
-the VM on 2026-11-18 (the demo's last, never presented draws copied out
-of the render target's shadow over the repainted desktop by the
-runtime's final Flip; d3d8test exit): docs/open-points.md section 3,
-"Found on the i3"; the i3 has not run the fixed build yet.
+**Found and fixed: the desktop after the UT2003 demo's Direct3D
+renderer**: the game's last frame stayed on the screen where Windows
+does not paint again (3 of 3 exits; not after its OpenGL renderer, UT
+436's Direct3D renderer, 3DMark or the Quake-engine games). The demo
+destroys its window before it releases the device; Windows repaints the
+desktop into GDI's screen, which is the chain's back buffer after the
+demo's odd number of flips (2311); the runtime's release then flips back
+to it (flags 0x01000000, docs/ddi/runtime.md §2), and the demo's last
+two DrawPrimitives2 calls, never presented, were copied out of the
+render target's shadow over the repainted desktop. nv50.drv counts its
+screen draws while a chain exists and the HAL drops a shadow's draws
+that GDI has drawn over since (`hal32/design.md`; `d3d8test exit`: 24 of
+24 points red before, 0 after; the VM, 2026-11-18). On the test PC with
+the fix (the build of e40aebd, 2026-11-18): `d3d8test exit` 0 failures,
+the demo's Direct3D fly-by 238.7 fps (232.7-233.1 before), its exit
+leaving the desktop intact, the driver log without an [E] or [W] line.
+Not counted by nv50.drv: GDI drawing that goes to the DIB engine
+without its BitBlt and ExtTextOut (Output, StretchBlt, StretchDIBits, a
+stretched wallpaper); a repaint of the desktop still counts through its
+icons, labels and the taskbar.
 
-**Not about the driver**: the i3's taskbar gathers empty buttons (fifteen
-after these runs) for programs started and ended through nvagent.
+**Not about the driver**: the test PC's taskbar gathers empty buttons
+(fifteen after these runs) for programs started and ended through
+nvagent.
 
-### OpenGL against Direct3D: where the time goes (gl-perf GP0, GP1)
+### OpenGL against Direct3D: where the time goes
 
-**State: measured; the plan's order changed from it; GP1 (no read-back
-after a vertex copy) is built and checked.** docs/plans/gl-perf-plan.md
-GP0 and GP1, the VM, card B, 2026-11-16, 1024x768x32 unless said, the
+**State: measured; the read-back after each vertex copy is gone (build
+B below).** The VM, card B, 2026-11-16, 1024x768x32 unless said, the
 driver's vsync off, no frame limit, anisotropy and FSAA the
-application's. Builds: A', GP0's counters (9af3bc4, with the read-back);
-B, GP1 (no read-back); experiment builds from A' in the gitignored
-`tmp/gp/`. The host ran the owner's capture viewer throughout (ffplay,
-about 45 % of a core; capd's ffmpeg about 9 %), load average 1.0 to
-2.2: not a quiet host by docs/testing.md 4.3, so builds and renderers
-alternate run by run on one boot and the old build runs again at the
-end. Scripts and logs: `tmp/gp/`.
+application's. Builds: A', the per-frame counters (9af3bc4, with the
+read-back); B, without the read-back; experiment builds from A' (not in
+the repository). The host ran a capture viewer throughout (about 45 % of
+a core; the capture service's encoder about 9 %), load average 1.0 to
+2.2: not a quiet host by [testing.md](testing.md) 4.3, so builds and
+renderers alternate run by run on one boot and the old build runs again
+at the end. Scripts and logs are not in the repository.
 
 **What a frame holds** (the context's last lines, docs/testing.md 4.3;
 divided by the glFinish calls, one a frame; K = 1024; build A'):
@@ -1697,7 +1703,7 @@ Quake III's GPU has three quarters of the frame's words still to do
 when glFinish is called (GPU-bound in the VM at 1024x768), Quake 2's
 GPU has kept up (CPU-bound).
 
-**The fly-by at two resolutions** (GP0 (d), three runs each, alternating):
+**The fly-by at two resolutions** (three runs each, alternating):
 
 | | 1024x768 | 640x480 |
 | --- | --- | --- |
@@ -1746,7 +1752,7 @@ Direct3D copies half the bytes, not cheaper bytes**: both loops move
 2.6 to 2.9 GB/s, the BAR1 write rate under VFIO; the HAL's reuse inside
 a DrawPrimitives2 call has no counterpart for GL's client arrays.
 
-**Ring 0** (GP0 (e)): its samples are VMM's PIT reads (`out 43h`, two
+**Ring 0**: its samples are VMM's PIT reads (`out 43h`, two
 `in 40h`) and interrupt returns (`out 20h`); the card raises no
 interrupt during the fly-by (vfio-intx on the host: 0 over 5 s, either
 renderer). It follows the kicks because nv50gl.dll asks the driver's
@@ -1780,12 +1786,12 @@ The PIT routine of the three games is another one than the
 `GetTickCount` path (UT2003's runs never enter it): their own clocks by
 all appearance, not traced.
 
-**GP1: no read-back after a vertex copy** (build B against A', A B A B
+**Without the read-back after a vertex copy** (build B against A', A B A B
 A B A on one boot, a run each in turn; the second loop for Unreal
 Tournament 436; host load 1.3 to 3.4, a browser on the host during the
 Unreal Tournament 436 runs):
 
-| Program | A' (with the read-back) | B (GP1) | Means | glFinish's wait a frame, A' to B |
+| Program | A' (with the read-back) | B (without) | Means | glFinish's wait a frame, A' to B |
 | --- | --- | --- | --- | --- |
 | UT2003 fly-by | 197.0, 197.3, 198.2, 196.7 | 199.9, 201.8, 199.4 | +1.6 % | 0.92 to 1.51 ms |
 | UT2003 botmatch, 12 bots | 112.1, 113.0, 114.8, 112.7 | 125.2, 126.2, 123.9 | +10.6 % | 0.13 to 0.29 ms |
@@ -1793,7 +1799,7 @@ Unreal Tournament 436 runs):
 | Unreal Tournament 436 CityIntro | 225.7, 223.1, 206.4 (load 2.5), 223.1 | 233.7, 230.3, 232.5 | +3.7 % (without the 206.4) | 0.88 to 1.45 ms |
 | Quake 2 3.20 demo1 | 283.9, 284.5, 286.1, 287.0 | 371.3, 370.7, 371.7 | +30.1 % | 0.44 to 1.48 ms |
 
-Wolfenstein was not run (no demo; G10's figures came from screenshots).
+Wolfenstein was not run (no demo; its figures come from screenshots).
 Every program's glFinish wait grows by about what the read-backs cost:
 the CPU time saved comes back as time the CPU waits for the GPU, so at
 1024x768 in the VM all four are now limited by the GPU (Quake 2's
@@ -1809,36 +1815,36 @@ used to). The Direct3D botmatch on the same boot, after the comparison
 (load 2.0 to 2.4): 126.5, 131.6, 121.0 fps; OpenGL's botmatch with B,
 125.2, 126.2, 123.9, is within its spread.
 
-**GP1's ten minutes** (B, the same boot): the botmatch's command line
+**Ten minutes without the read-back** (B, the same boot): the botmatch's command line
 without `-benchmark` (real time, the attract camera on the twelve bots)
 for 600 s, ended by `exit` at the console: 81835 frames (136 a second;
-G22's ten minutes with the read-back: 73938, 121 a second), each swap
+with the read-back: 73938, 121 a second), each swap
 copied, none dropped; 26.6 million array draws and 203.7 GiB copied
 into the ring without a read-back; no GL error, no entry without an
 implementation, no `FAULT`, no fence timeout, no `[E]` line of the core,
 no "OpenGL Error" in the game's log; ten screenshots a minute apart show
-the match with nothing stretched, missing or black
-(`tmp/gp/ut2003/l-b-sheet.png`). Quake 2's demo with B: two screenshots
+the match with nothing stretched, missing or black. Quake 2's demo with B: two screenshots
 in the demo, right. Every comparison run with B (above) ended without a
 GL error, `FAULT`, timeout or `[E]` line.
 
 Quake III's demo loop with B (twelve `demo four` in a row, a screenshot
-about every 5 s, the same boot after the owner's gate session): 1260
+about every 5 s, the same boot): 1260
 frames each, 288 to 294 fps in the loops without a screenshot (241 to
 249 with one), no GL complaint, no `[E]` line; the ten screenshots show
 the demo's fights and the loading screen
-between loops with nothing missing or stretched
-(`tmp/gp/q3/sb-q3-sheet.png`). Not done: Wolfenstein, Unreal Tournament
-436 in screenshots, the i3.
+between loops with nothing missing or stretched. Not done: Wolfenstein,
+Unreal Tournament 436 in screenshots, the test PC
+([open-points.md](open-points.md)).
 
-### The owner's findings of 2026-11-16 in Quake 2, Wolfenstein and Unreal Tournament (2026-11-17)
+### Three drawing defects in Quake 2, Wolfenstein and Unreal Tournament
 
-Three drawing defects the owner saw through nv50gl.dll of 07b1abf
-(docs/hw/STATUS.md): two were the driver's and are fixed, one is the
-game's own picture. The scripts, logs and pictures are in the gitignored
-`tmp/glbugs/`. The owner's second look (2026-11-17): Quake 2's water,
+Three drawing defects seen by eye in the gate runs of 2026-11-16
+(nv50gl.dll of 07b1abf): two were the driver's and are fixed, one is the
+game's own picture. Judged again by eye on 2026-11-17: Quake 2's water,
 Bass Fishing's water and Wolfenstein's models right; Unreal
-Tournament's flicker unchanged and accepted (docs/hw/STATUS.md).
+Tournament's flicker unchanged, accepted as the game's (gate 8.7,
+[gates.md](gates.md)). The scripts, logs and pictures are not in the
+repository.
 
 **Quake 2 3.14: water polygons too bright (ours, fixed).** Quake 2
 draws everything under `glShadeModel(GL_FLAT)` (GL_SetDefaultState) and
@@ -1854,14 +1860,13 @@ transparent, one whose provoking vertex is nearer brighter, up to white
 and opaque, by fan and by triangle, changing with the view. Not the
 window, the size or the map: any water near the viewer shows it
 (`map mine1`, the spawn: the slime at the bottom of the picture in two
-bright wedges, `tmp/glbugs/q2-mine1-old-new.png`, the owner's build on
-the left). With the pixel programs' colours as flat inputs
+bright wedges). With the pixel programs' colours as flat inputs
 (`ffps_key.flat`) the same view is even. The seams along the blocks'
-edges in the owner's description are not judged separately: the
+edges in the report are not judged separately: the
 per-vertex warp of the texture coordinates is Quake 2's own, the
 brightness steps between the fans were this defect. `demo1.dm2` (base2,
-about 60 s) passes no water; Quake 2 wants its CD in the drive
-(`tmp/iso/quake2.iso`, an Explorer window opens at the change).
+about 60 s) passes no water; Quake 2 wants its CD in the drive (the CD
+image; an Explorer window opens at the change).
 
 **Return to Castle Wolfenstein 1.0: bodies, cages and the skeleton
 "untextured" in escape1 (ours, fixed).** escape1.bsp has one fog volume
@@ -1883,8 +1888,7 @@ glEnable/DisableClientState now drop a locked array's copy
 engine relies on the pointer call, also in its dynamic light pass once
 a light). Quake III's fogged models take the same path. In the VM
 after the fix: the intro of escape1 with the doctor, the guards, the
-cage and the first room textured (`tmp/glbugs/wolf-c-sheet.png`,
-`wolf-d-sheet.png`); no stub, fault or `[E]` line.
+cage and the first room textured; no stub, fault or `[E]` line.
 
 **Unreal Tournament 436: the black flicker of lit surfaces in the
 fly-by (the game's own).** Whole lightmapped surfaces go dark for single
@@ -1897,8 +1901,7 @@ changed lightmap whole with `glTexSubImage2D` once a frame (11 to 32 of
 them a frame in the fly-by, 256 x 4 to 256 x 32 texels), and e.g. frame
 466 has texture 247's mean of R + G + B at 28 between 239 and 196,
 texture 205's at 0 between 150 and 118, frame 1061 texture 761's at 0
-between 183 and 188 (`tmp/glbugs/ut-lightmap-uploads.log`, the `UPL`
-lines). The lightmaps are computed by the game on the CPU; what the
+between 183 and 188 (the build's upload log, not in the repository). The lightmaps are computed by the game on the CPU; what the
 driver draws is what it was given. Ruled out on the way: waiting for
 the GPU after every upload (the same count), the locked arrays (none
 reused: the same count), the renderer's Z trick off (the same count),
@@ -1906,26 +1909,25 @@ all-black uploads alone (no relation: the dark frames' lightmaps are
 dim, not all zero). At 60 frames a second a light that the game
 switches off for one frame at random is a hard flicker; whether the
 game's Direct3D renderer shows the same frames is not measured (it has
-no such instrument), and the owner's impression that OpenGL flickers
-more is not explained by anything found in gl/.
+no such instrument), and the impression that OpenGL flickers more than
+Direct3D is not explained by anything found in gl/.
 
-### Forced FSAA in the OpenGL games (phase 8 G11)
+### Forced FSAA in the OpenGL games
 
 **State: the driver tab's FSAA reaches the OpenGL games; Quake III 1.32
 and the Unreal Tournament 2003 demo's OpenGL renderer run at a forced
-2x, 4x and 8x in the VM with antialiased edges; the owner's look is
-missing.** Card B through nv50gl.dll in the VM, 2026-11-16, step G11's
-build (docs/plans/opengl-plan.md), native path, full screen
-1024x768x32, the driver's vsync off and no frame limit. The level was
-set with `nvset fsaa N` before each run (the tab's setting; nv50gl.dll
-reads it when the game makes its window) and put back to the
-application's after. The host ran the owner's capture viewer (ffplay,
-about 45 % of a core) throughout, load average 1.5 to 2.5; runs back
-to back.
+2x, 4x and 8x in the VM with antialiased edges; the UT2003 demo's
+fly-by at 4x judged right by eye (2026-11-16).** Card B through
+nv50gl.dll in the VM, 2026-11-16, the build of 07b1abf, native path,
+full screen 1024x768x32, the driver's vsync off and no frame limit. The
+level was set with `nvset fsaa N` before each run (the tab's setting;
+nv50gl.dll reads it when the game makes its window) and put back to the
+application's after. The host ran a capture viewer (about 45 % of a
+core) throughout, load average 1.5 to 2.5; runs back to back.
 
 **What a game sees and does**: nothing; it asks for no multisampling
-(none of the plan's games can: no pixel format with samples is
-offered) and needs no setting. The ICD logs its window's buffers once:
+(none of these games can: no pixel format with samples is offered) and
+needs no setting. The ICD logs its window's buffers once:
 `drawable 1024x768x32: fsaa 4x forced by the driver's setting (4x
 asked): colour kind 78, depth kind 62, both compressed, 39936 KB in
 all` (2x 21504 KB, 8x 82944 KB). No stub called, no `FAULT`, no fence
@@ -1946,8 +1948,7 @@ CD's configuration put back before each run):
 4x keeps 53 % of the single-sampled rate (Direct3D's forced 4x keeps 44
 % in 3DMark2001 SE's Lobby, 145.2 against 333.6, above). Pictures:
 q3dm0 at three places (`+devmap q3dm0`, `/setviewpos`, nvagent's GDI
-screenshots; `tmp/g11/q3/view-m0-*.png`, zoomed by four in
-`tmp/g11/sheets/q3-m0-*.png`): the shotgun's and the player model's
+screenshots, not in the repository, also zoomed by four): the shotgun's and the player model's
 outlines and the steps' edges stair-step at 1x and are smooth at 4x,
 smoother at 8x; the textures inside the polygons are as sharp as at
 1x (the resolve averages a pixel's own samples only); the mirror, the
@@ -1957,8 +1958,8 @@ mirror was dark in the first 4x and 8x shots: its shader flashes it
 in a row at 4x show it lit twice.
 
 **Unreal Tournament 2003 demo 2206**, the demo's fly-by on Antalus
-(2310 frames, the owner's detail settings; the renderer chosen in a copy
-of his `UT2003.ini` given with `-ini=`, as in G22), the OpenGL renderer
+(2310 frames, the installed detail settings; the renderer chosen in a
+copy of the installed `UT2003.ini` given with `-ini=`), the OpenGL renderer
 and, for comparison, Direct3D under the same forced level (the HAL's
 flip chain, `docs/hw/3d.md`):
 
@@ -1971,8 +1972,8 @@ flip chain, `docs/hw/3d.md`):
 
 At 4x OpenGL keeps 46 % of its 1x rate, Direct3D 52 %: a frame costs
 OpenGL 6.0 ms more at 4x, Direct3D 3.7 ms. Inferred, not measured
-apart: the renderer calls `glFinish` every frame (G22,
-`docs/open-points.md`), so the GPU's added time at 4x adds to the CPU's
+apart: the renderer calls `glFinish` every frame
+([open-points.md](open-points.md)), so the GPU's added time at 4x adds to the CPU's
 instead of overlapping it as under Direct3D; the resolve and the copy
 are 1.1 ms of it (docs/hw/3d.md). The minimum frame rate is 49 to 50 at
 4x, 39 at 8x, 70 at 1x on OpenGL (44 and 59 on Direct3D). **A GDI
@@ -1981,24 +1982,23 @@ series took nvagent's screenshots 20 s into each run, which fell inside
 the slower forced runs (minimum 1.44 to 1.50 fps on both renderers,
 88.4 to 88.9 fps at 4x, 119.6 at 2x, 61.3 at 8x) and after the end of
 the 1x ones; the table is the runs without them. Pictures: GDI
-screenshots every 2 s at 1x and 4x (`tmp/g11/ut2003/s1-*.png`,
-`s4-*.png`; the fly-by is a fixed sequence of frames, so the shots catch
-nearby places, not the same frames); the cloth over the archway and the
-rocks' outlines against the sky stair-step at 1x and are smooth at 4x
-(`tmp/g11/sheets/ut-cloth-1x-4x.png`), the textures as at 1x.
+screenshots every 2 s at 1x and 4x (not in the repository; the fly-by is
+a fixed sequence of frames, so the shots catch nearby places, not the
+same frames); the cloth over the archway and the rocks' outlines against
+the sky stair-step at 1x and are smooth at 4x, the textures as at 1x.
 
-**The owner's files**: Quake III's `q3config.cfg` and `qconsole.log`
+**The games' files**: Quake III's `q3config.cfg` and `qconsole.log`
 put back from copies taken before (byte for byte), `games.log` cut back
 to its earlier 7378 bytes (the game appends a line block per
 `devmap`), the directory listings compared (names and sizes as
 before). The Unreal Tournament 2003 demo's `UT2003.ini` and `User.ini`
 were never written (`-ini=`/`-userini=` copies, removed after);
 `UT2003.log`, `Benchmark\benchmark.log` and `lowframerate.log` put back,
-the seventeen new `Benchmark\Results\avgfps-*.log` copied to
-`tmp/g11/ut2003/results/` and removed; the listings as before. The
-scripts, logs and pictures are in the gitignored `tmp/g11/`.
+the seventeen new `Benchmark\Results\avgfps-*.log` copied out and
+removed; the listings as before. The scripts, logs and pictures are not
+in the repository.
 
-### Deus Ex 1.112fm: the OpenGL renderer (not on the plan's list)
+### Deus Ex 1.112fm: the OpenGL renderer
 
 - `System/OpenGlDrv.dll` (110592 bytes, linked 2000-12-21, "OpenGL
   renderer built: %s %s"), the same family as Unreal Tournament's: the
@@ -2017,23 +2017,29 @@ scripts, logs and pictures are in the gitignored `tmp/g11/`.
   defaults, not a sign of a run. Beyond Unreal Tournament's renderer it
   looks for `GL_EXT_fog_coord` only.
 
-### Against the plan's section 5
+### Against the OpenGL plan's section 5
 
-| Plan claim (opengl-plan.md) | The owner's binaries |
+What the files show against what the OpenGL plan
+([history/plans/opengl-plan.md](history/plans/opengl-plan.md)) section
+5 expected of the games:
+
+| Plan claim | The binaries |
 | --- | --- |
 | 2.2: Wolfenstein loads `opengl32` by `r_glDriver` with Quake III's code; GDI's pixel-format functions, generic formats refused | **confirmed** (the strings, the gdi32 imports, `r_allowSoftwareGL`, `r_maskMinidriver`); **new**: the Glide check and the WickedGL drivers in `gl/` before it |
 | 5.1: Wolfenstein's extension functions (multitexture, CVA, `PNTrianglesiATI`), `wglSwapIntervalEXT`, the 3dfx gamma pair | **confirmed**; `glPNTrianglesfATI` is bound too |
 | 5.2: Wolfenstein looks for `GL_EXT_texture_compression_s3tc` or `GL_S3_s3tc` | **contradicted** for 1.0: the EXT name only |
 | 5.2: `GL_NV_fog_distance` (Wolfenstein), `GL_EXT_texture_filter_anisotropic` and `GL_ATI_pn_triangles` (single player) | anisotropy and PN triangles **confirmed** as single player only; fog distance is **single player only** too in 1.0 |
-| 5.3 (U13): which OpenGLDrv the owner's Unreal Tournament holds | **settled**: the later (Vogel) renderer, not 432's. The 432 list (`GL_S3_s3tc`, `WGL_EXT_swap_control`, `GL_WIN_swap_hint`, `GL_SGIS_multitexture`, `GL_EXT_clip_volume_hint`, point parameters, `SGI_cull_vertex`) does not apply; of the later file's upper bound it **confirms** `GL_EXT_texture_env_combine`, `GL_EXT_secondary_color`, `GL_EXT_texture_lod_bias` and precompressed S3TC (`glCompressedTexImage2DARB`), and **adds** `GL_ARB_texture_env_combine`, `GL_NV_texture_env_combine4`, `GL_SGIS_texture_lod`, anisotropy, `GL_EXT_bgra`, paletted textures; the upper bound's vertex programs, `GL_ATI_texture_env_combine3` and `GL_EXT_multi_draw_arrays` are **not** in it |
-| 5.3 (U15): Unreal Tournament 2003's OpenGL renderer: vertex arrays with a vendor buffer extension, lighting, coordinate generation, texture matrices, multitexture with combine (possibly dot3), cube maps, fog, stencil, precompressed S3TC; whether it runs without S3TC and needs a program extension unknown | for the demo **confirmed**: NV and ATI (and Apple) vertex buffers, all optional; lighting, coordinate generation, projectors, fog and cube maps (`GL_ARB_texture_cube_map`) by its method names; `GL_ARB_texture_env_combine`; precompressed S3TC, **optional** (a warning). **Not named**: any program extension, `GL_ARB_vertex_buffer_object`, dot3, the EXT combine name. **New**: `GL_EXT_bgra` required, with `glDrawRangeElements` in its group; `GL_ARB_texture_env_crossbar` and the NV/ATI combine3/4 extensions looked for |
+| 5.3: which OpenGLDrv the installed Unreal Tournament holds | **settled**: the later (Vogel) renderer, not 432's. The 432 list (`GL_S3_s3tc`, `WGL_EXT_swap_control`, `GL_WIN_swap_hint`, `GL_SGIS_multitexture`, `GL_EXT_clip_volume_hint`, point parameters, `SGI_cull_vertex`) does not apply; of the later file's upper bound it **confirms** `GL_EXT_texture_env_combine`, `GL_EXT_secondary_color`, `GL_EXT_texture_lod_bias` and precompressed S3TC (`glCompressedTexImage2DARB`), and **adds** `GL_ARB_texture_env_combine`, `GL_NV_texture_env_combine4`, `GL_SGIS_texture_lod`, anisotropy, `GL_EXT_bgra`, paletted textures; the upper bound's vertex programs, `GL_ATI_texture_env_combine3` and `GL_EXT_multi_draw_arrays` are **not** in it |
+| 5.3: Unreal Tournament 2003's OpenGL renderer: vertex arrays with a vendor buffer extension, lighting, coordinate generation, texture matrices, multitexture with combine (possibly dot3), cube maps, fog, stencil, precompressed S3TC; whether it runs without S3TC and needs a program extension unknown | for the demo **confirmed**: NV and ATI (and Apple) vertex buffers, all optional; lighting, coordinate generation, projectors, fog and cube maps (`GL_ARB_texture_cube_map`) by its method names; `GL_ARB_texture_env_combine`; precompressed S3TC, **optional** (a warning). **Not named**: any program extension, `GL_ARB_vertex_buffer_object`, dot3, the EXT combine name. **New**: `GL_EXT_bgra` required, with `glDrawRangeElements` in its group; `GL_ARB_texture_env_crossbar` and the NV/ATI combine3/4 extensions looked for |
 
 ## Duke Nukem 3D in a full-screen DOS box
 
-Duke Nukem 3D Atomic (the Build engine under DOS/4GW), `ScreenMode = 1`
-(VESA 2.0), 800x600, started from Windows 98 on the bare-metal PC with
-the driver's desktop at 1024x768x32 and the second screen on
-(2026-11-18). The DOS box is the VBIOS's: the driver has released the
+**State: runs on the test PC on both screens with no wrong pictures; 82
+% of its frames come one frame after the one before.** Duke Nukem 3D
+Atomic (the Build engine under DOS/4GW), `ScreenMode = 1` (VESA 2.0),
+800x600, started from Windows 98 on the test PC with the driver's
+desktop at 1024x768x32 and the second screen on (2026-11-18 and
+2026-11-19). The DOS box is the VBIOS's: the driver has released the
 display, and what runs of it is the fan tick (`docs/hw/display.md`
 "Release and DOS boxes" has the measurements behind every line here).
 
@@ -2046,13 +2052,19 @@ display, and what runs of it is the fan tick (`docs/hw/display.md`
   clock from the PIT at 120 Hz. With `DNRATE` its counter reads 59 and 60
   standing on the first level's roof: one flip a frame of the DOS box's
   59.8 Hz raster.
-- **The picture is 800x600 scaled into a 640x480 raster**, on both
-  screens when port 2 is the primary and on the first only when port 1
-  is: the second screen then does not show the game (the VBIOS's doing).
-  Since 2026-11-19 the driver puts the second screen's output on head 0
-  before the VBIOS's mode set (`docs/hw/display.md` "Release and DOS
-  boxes"); with two screens it is not yet seen (`docs/open-points.md`
-  section 1).
+- **How it flips** (the test PC, 2026-11-19, the trap's log): through
+  VBE 2.0's protected-mode interface, eight CRTC writes a flip, 43 to 52
+  flips a second; no INT 10h 4F07h at all. Every start is one of the
+  seven pages'. It does not wait for the retrace bit before the write:
+  its starts are spread over the raster, most in the picture's lower
+  half. It reads port 3DAh 82000 times a second all the same.
+- **The picture is 800x600 scaled into a 640x480 raster.** Left to
+  itself the VBIOS shows it on both screens when port 2 is the primary
+  and on the first only when port 1 is. The driver puts the second
+  screen's output on head 0 before the VBIOS's mode set (`DosSecond`,
+  `docs/hw/display.md` "Release and DOS boxes"): the game then shows on
+  both screens with either port the primary (the test PC, the builds of
+  d6fa1bf and c485aee, 2026-11-19).
 - **"A single frame half drawn" (the status bar in the middle of the
   screen)**: one frame shown from a wrong display start. The VBIOS
   writes the start as three byte registers and the display takes them at
@@ -2060,53 +2072,39 @@ display, and what runs of it is the fan tick (`docs/hw/display.md`
   last page to its first is the worst case (a start 276 lines into
   another page puts that page's status bar at the middle). Reproduced
   with `VBEPACE`'s unsynchronised flips (10 of 300 captured frames); with
-  flips that wait for the retrace none in 196 s. In the game itself it
-  was not caught (a watch on its status bar over five minutes of the demo
-  loop is not selective enough: every red flash trips it), and how the
-  game, which flips once a frame, comes to write the start at the
-  display's blank is not known: its own wait is not in the measurements.
-  Until 2026-11-19 the driver took no part in a DOS box's flip; since
-  then it traps the CRTC ports of a DOS program in a VBE mode and writes
-  the three registers as one, away from the line on which the display
-  takes them (`DosFlip`, `docs/hw/display.md` "Release and DOS boxes";
-  run in the VM). On the test PC the first build of it gave up 4.6 s
-  into the game (the VM lost the CPU between two of the writes while the
-  game loaded, and one time-out switched the protection off for the
-  session: 67 of some 24000 starts written as one; the owner saw the
-  half-drawn frames as before, 2026-11-19); the rule is changed
-  (`docs/hw/display.md`) and not yet run there. Plain DOS on the same
+  flips that wait for the retrace none in 196 s. How the game, which
+  flips once a frame, comes to write the start at the display's blank is
+  not known (a watch on its status bar over five minutes of the demo loop
+  is not selective enough: every red flash trips it). The driver traps
+  the CRTC ports of a DOS program in a VBE mode and writes the three
+  registers as one, through the CRTC's mirror in two stores (`DosFlip`,
+  `docs/hw/display.md`). With it the test PC shows no wrong pictures
+  (judged by eye, 2026-11-19). Two earlier forms failed there: six port
+  writes guarded at a fixed line let a whole wrong picture through now
+  and then (the guard line is measured only for unscaled rasters), and a
+  first build switched the protection off for the session after one
+  time-out (the VM lost the CPU between two of the writes while the game
+  loaded: 67 of some 24000 starts written as one). Plain DOS on the same
   card is expected to show the wrong frames (not measured).
-- **How it flips** (the test PC, 2026-11-19, the trap's log): through
-  VBE 2.0's protected-mode interface, eight CRTC writes a flip, 43 to 52
-  flips a second; no INT 10h 4F07h at all. Every start is one of the
-  seven pages'. It does not wait for the retrace bit before the write:
-  its starts are spread over the raster, most in the picture's lower
-  half. It reads port 3DAh 82000 times a second all the same.
-- **Why it misses frames**: of 20806 starts 13227 came one frame after
-  the one before and 5946 two (2026-11-19, 8 minutes of play). The
-  suspect is the framebuffer: the VBE modes' linear framebuffer is
-  uncached (BAR3's upper half, not the BAR1 the driver made
-  write-combining; `docs/hw/display.md` "Release and DOS boxes"), 40 ns
-  a byte in the VM, which for 480000 pixels is the whole frame. The
-  driver makes it write-combining since 2026-11-19 (`LfbWC`: MTRR.VXD,
-  which refused on the test PC, then PAT). That makes writes along a
-  row fifty times faster and writes down a column no faster (VM), and
-  the engine draws walls and sprites in columns: the gain on the test
-  PC is not yet measured.
-- **The third run** (2026-11-19, the owner): the wrong pictures gone,
-  "by far the best result so far", the pace much improved and not
-  perfect (1622 starts one frame after the one before, 1147 two); the
-  sound's delay went with a setting of the sound emulation (not the
-  driver's).
-- **The whole picture wrong for a frame**, as the owner sees it with the
-  start "written as one" (the status bar in the middle, or another
-  scene): the driver's own commit took microseconds and guarded a line
-  that is measured only for unscaled rasters; it goes through the CRTC's
-  mirror now, two stores (`docs/hw/display.md`). Not yet run there.
-- **The longer retrace bit** (`DosRetrace`): the trap of port 3DAh cost
-  this game its sound's timing (200 ms behind, the owner) for a little
-  smoother pace; the bit is now made longer in the card (CR11), with no
-  trap.
+- **Why it misses frames**: the VBE modes' linear framebuffer is
+  uncached (BAR3's upper half, not the BAR1 the driver makes
+  write-combining; `docs/hw/display.md` "Release and DOS boxes"): 40 ns
+  a byte in the VM, which for 480000 pixels is the whole frame. Uncached,
+  of 20806 starts 13227 came one frame after the one before and 5946 two
+  (8 minutes of play, 2026-11-19). The driver makes it write-combining
+  (`LfbWC`: MTRR.VXD, which refuses on the test PC, then PAT): writes
+  along a row 1 ns a byte (an 800x600 page in 500 us), down a column 96
+  ns a byte (46 ms a page), and the game shows 82 % of its frames one
+  frame after the one before and 14 % two (65 % and 28 % uncached; the
+  test PC, VBEPACE `vm` and the trap's log, the build of d003dc1,
+  2026-11-19). The engine draws walls and sprites in columns, which stay
+  the limit.
+- **The sound's delay** seen in one run went with a setting of the sound
+  emulation, not the driver's (2026-11-19).
+- **The longer retrace bit** (`DosRetrace`): a trap of port 3DAh cost
+  this game its sound's timing (200 ms behind, by ear) for a little
+  smoother pace; the bit is made longer in the card instead (CR11: 399
+  us against 105 us), with no trap.
 - **"Wobbly" pacing**: not the driver holding the game up. A DOS program
   in the full-screen box loses the CPU for at most 0.25 ms at a time
   (1.7 % in all) and every tick of a 120 Hz timer arrives on time (5
@@ -2116,23 +2114,22 @@ display, and what runs of it is the fan tick (`docs/hw/display.md`
   BIOS call that waits itself (4F07h BL=80h) takes two frames every time
   where the protected-mode interface takes one, and the raster's 59.8 Hz
   walks against the game's 120 Hz clock. Which of them the eye sees as
-  "slower, then faster" is not settled; whether plain DOS shows the same
-  is the owner's comparison to make (`VBEPACE 20 vtpn` in both).
+  "slower, then faster" is not settled; plain DOS is not compared
+  (`VBEPACE 20 vtpn` in both, [open-points.md](open-points.md)).
 
 ## Other programs
 
 - **Duke Nukem 3D**: its DOS setup runs in a DOS box from E: (2026-11-07);
   the game itself: [above](#duke-nukem-3d-in-a-full-screen-dos-box).
-- **Return to Castle Wolfenstein** (OpenGL): runs in the VM since
-  2026-11-16 ([Wolfenstein in the
-  VM](#return-to-castle-wolfenstein-10-in-the-vm-phase-8-g10)). The DOS
-  games on the games disk: not tried.
-- **The rest of the DX6/DX7 and DX8 game list** is still to choose with the
-  owner (docs/history/open-points-2026-11-13.md §1).
+- **Return to Castle Wolfenstein** (OpenGL): runs ([Wolfenstein in the
+  VM](#return-to-castle-wolfenstein-10-in-the-vm)). The DOS games on the
+  games disk: not tried.
+- **The rest of the DX6/DX7 and DX8 game list** is not chosen yet
+  ([open-points.md](open-points.md)).
 
 ## DirectX 7.0a SDK: DirectDraw samples
 
-**State: all run (phase 3 gate, 2026-11-02).** Binaries from Microsoft's
+**State: all run (2026-11-02).** Binaries from Microsoft's
 DirectX 7.0a SDK (archive.org item dx7adxf, `dx7adxf.exe` md5
 e55086ddcef274fbfe47fc3199ae4386, `DXF/samples/multimedia/ddraw/bin`),
 on a CD image. Table: tests/sdk/README.md.
@@ -2153,14 +2150,14 @@ on a CD image. Table: tests/sdk/README.md.
   dialog over it): right.
 - **ModeTest** lists 640x480 to 1600x1200 at 8/16/32 (VBE path).
 - **DDOverlay** says the adapter has no overlays (none advertised);
-  **Mosquito**, the other overlay sample, was not run. Open with overlays
-  (docs/history/open-points-2026-11-13.md §4).
+  **Mosquito**, the other overlay sample, was not run (overlays:
+  [open-points.md](open-points.md)).
 - The samples exposed stale VxD handles: the next DDEx process with a
   reused process id got the previous one's closed handle (runtime.md §2).
 
 ## DirectX 7.0a SDK: Direct3D samples and tutorials
 
-**State: all 27 samples and the 5 tutorials run (phase 5, 2026-11-03).**
+**State: all 27 samples and the 5 tutorials run (2026-11-03).**
 `DXF/samples/multimedia/d3dim/bin`; the tutorials built from
 `src/tutorials` with MinGW. On the T&L HAL device unless noted; full screen
 is the samples' Alt-Enter at 640x480x16, windowed the 1024x768x32 desktop.
@@ -2169,7 +2166,8 @@ not six.)
 
 - **Boids**: windowed and unthrottled it made 188,735 DrawPrimitives2 calls
   and 10.8 million draw tokens in about 20 s; full screen flip-paced at
-  59.76 fps with the runtime's software T&L (D2), textured globe from D3.
+  59.76 fps with the runtime's software T&L on the plain HAL device, the
+  globe textured.
   Two Boids side by side draw since the msvcrt fix (contexts 1 and 2, the
   second at 1129 fps windowed); a second Boids hung Windows before
   (runtime.md §10). Boids next to Notepad was always fine.
@@ -2186,8 +2184,8 @@ not six.)
   MF_ENABLED` to mean V8U8 is there; by then the item is checked
   (`MF_CHECKED`), and the other two formats it accepts are L6V5U5 and a
   24-bit U8V8L8 nobody has: "Generic application error". L6V5U5 is
-  offered since 2026-11-10; whether the rebuild then picks it and runs is
-  still to see.
+  offered (2026-11-10); whether the rebuild then picks it is not run
+  ([open-points.md](open-points.md)).
 - **BumpWaves**: white water until the managed bump map worked; while the
   runtime could not load the map it announced the handle again with
   CreateSurfaceEx every frame (278 times in one run).
@@ -2222,11 +2220,11 @@ not six.)
 ## DirectX 8.1 SDK: Direct3D samples
 
 **State: all run; every one on the HAL but VolumeTexture and RTPatch,
-which offer the reference rasterizer** (features not advertised). STATUS
-counts 36 samples (2026-11-07: "30 on the HAL, the other 6 need features
-not advertised"; the phase 6 gate: "35 of 36 on the HAL" while naming two
-exceptions); the table in tests/sdk/README.md names 34. The exact count
-is unsettled. Binaries from
+which offer the reference rasterizer** (features not advertised). The
+gate log counts 36 samples (2026-11-07: "30 on the HAL, the other 6 need
+features not advertised"; the phase 6 gate: "35 of 36 on the HAL" while
+naming two exceptions); the table in tests/sdk/README.md names 34. The
+exact count is not settled ([open-points.md](open-points.md)). Binaries from
 archive.org's `dx81sdk_full.exe` (md5 28533018267fa278bb1c603a67d86d2f,
 `DXSDK/samples/Multimedia/Direct3D/bin`), media through the `DX81SDK
 Samples Path` registry value; the samples' default windowed 400x300x32
@@ -2254,14 +2252,14 @@ repository). Table: tests/sdk/README.md.
   tessellation. **Cull**: draws; its second (debug) view not judged.
 - **PointSprites, SphereMap, VertexBlend, SkinnedMesh**: right through the
   runtime's vertex processing (SkinnedMesh chooses mixed).
-- **BumpSelfShadow, MFCPixelShader**: on the HAL since phase 6
-  (BumpSelfShadow's Earth bump-mapped; MFCPixelShader's shader 0, the other
+- **BumpSelfShadow, MFCPixelShader**: on the HAL with pixel shaders
+  offered (2026-11-07; BumpSelfShadow's Earth bump-mapped; MFCPixelShader's shader 0, the other
   five not switched to). **VertexShader, DolphinVS**: hardware vertex
-  processing since phase 6, right.
+  processing with vertex shaders offered (2026-11-07), right.
 - **VolumeFog**: fell back to the reference rasterizer ("Device does not
   support this Usage/ResType") until A8R8G8B8 became a render-target
-  format; since then a fog volume among green pillars on the HAL, not yet judged
-  against a reference.
+  format; since then a fog volume among green pillars on the HAL, not
+  judged against a reference.
 - **VolumeTexture**: volume textures not advertised. **RTPatch**: patches
   not advertised. Both offer the reference rasterizer.
 - Right from the first run: BillBoard, BumpEarth, BumpLens, ClipMirror,
@@ -2276,11 +2274,12 @@ applications on the DX8-level device (runtime.md §8).
 
 ## Wine's test suites
 
-Not run on Windows 98 as suites. The plan (docs/environment.md §4, DESIGN.md
-"Conformance tests"): cross-compile Wine's ddraw and d3d8 tests with MinGW,
+Not run on Windows 98 as suites. The way to run them, if wanted:
+cross-compile Wine's ddraw and d3d8 tests with MinGW,
 `-DUNICODE` off, stub the APIs Win98 lacks, and if that is not enough run
 them under KernelEx in a second, clearly labelled VM image, never in the
-driver-test image (KernelEx patches system DLLs).
+driver-test image (KernelEx patches system DLLs; docs/environment.md
+5.21).
 
 Their value so far is Windows' recorded behaviour. Cases ported into
 d3dtest/d3d8test or used as the semantics' source (runtime.md §6-7):
@@ -2289,7 +2288,7 @@ ddraw7 `test_table_fog_zw` and `test_fog_special`; d3d8 `device.c`
 `cnd_test`; d3d9 `visual.c` `constant_clamp_ps_test`, `texbem_test`,
 `texkill_test`, `texdepth_test`; `test_signed_formats` (L6V5U5); d3d8
 `test_specular_shaders`; `test_specular_lighting` and `test_fog`
-(shader/frontend/FF.md).
+(shader/frontend/design.md).
 
 ## The test tools' own quirks
 
@@ -2312,15 +2311,15 @@ What the project's tools do that is not the driver, so nobody chases it:
   0x7fff), on the CPU path and the card alike: the rasterised depth, not
   the conversion. A depth Clear stores the float as given; the scene uses
   clears since.
-- **ddtest H0/H1 on a 16-bit desktop** failed (1 of 121 and 0 of 121 right)
-  until their expectations followed GDI's 16-bpp read rule (runtime.md §11);
-  closed 2026-11-10, not ours.
+- **ddtest's primary and surface checks on a 16-bit desktop** failed (1
+  of 121 and 0 of 121 right) until their expectations followed GDI's
+  16-bpp read rule (runtime.md §11; 2026-11-10): the test's, not ours.
 - **ddtest's first blit test next to a 1x1 window** failed at 640x480x32:
   the desktop repainted the region after the blit (a mode change makes
   Explorer repaint asynchronously); with the window covering the screen
   and its messages pumped, as a full-screen program does, every mode
   passed (2026-11-02).
-- **ddtest's vsync checks assumed 60 Hz**; on the EIZO at 75 Hz they read
+- **ddtest's vsync checks assumed 60 Hz**; on a monitor at 75 Hz they read
   60 waits in 800 ms against an expected 799 until they followed the
   measured frame (2026-11-09). Its GetScanLine check samples by time.
 - **ddtest and d3d8test store settings while they run** (SETTINGS_SET
@@ -2336,10 +2335,8 @@ What the project's tools do that is not the driver, so nobody chases it:
   window's repaint on exit erases the drawing.
 - **Typing into the Run dialog** remotely needs a Delete before Enter: it
   completes from its history.
-- Check counts over time, for orientation: ddtest 26 (H1), 143 (H2), 167
-  (H3), 171 (H4, H5) checks, later 257 and 273 lines; d3dtest 16 (D1), 29
-  (D2), 44 (D3), 82, 125 checks, later 145, 224, 258, 267, 269 and 273
-  lines; d3d8test 52, 89, 112, 121, 195 checks, later 309 and 326 lines.
+- The programs' current line counts are in [testing.md](testing.md)
+  3.2; a run is judged by its failure count, not by a count.
 
 ## Program bugs that are not ours
 
@@ -2348,6 +2345,6 @@ What the project's tools do that is not the driver, so nobody chases it:
 - **Tutorial Enumerate** (DX7 SDK): system-memory Z buffer for the T&L HAL
   device.
 - **3DMark2001 SE Advanced Pixel Shader**: the 1-pixel horizon lines (its
-  water mesh is open at the far edge; the X800 Pro shows them too).
+  water mesh is open at the far edge; a Radeon X800 Pro shows them too).
 - **Deus Ex**: its log is never flushed (cut at 4096 bytes), so it says
   nothing about a hang.

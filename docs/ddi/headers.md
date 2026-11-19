@@ -1,16 +1,22 @@
 # DDI headers for nv50hal.dll
 
-Written 2026-10-24, updated 2026-10-30 after review (phase 0 item 3).
-Every declaration is matched by at least one reference (all but three by a
-Microsoft-derived one). In use on Windows 98 SE with the DirectX 9.0c
-runtime since 2026-11-02: the hand-off, DirectDraw, the DX7 and DX8
-Direct3D paths and the legacy interfaces run through these declarations
-(handoff.md, d3d-handshake.md, runtime.md); the DX9-only parts (DX9 DP2
-tokens, GetDriverInfo2 DX9 replies, responses) are not exercised.
+`hal32/ddi/` declares the Windows 9x DirectDraw and Direct3D driver
+interface the 32-bit HAL DLL needs to serve the DirectX 9.0c runtime (and
+through it DX3..DX8.1 applications). This document says what the headers
+cover, how they are verified against the references, and which pitfalls
+other headers hold; it is for whoever changes a declaration or wonders
+why the HAL does not include the DDK's files. Provenance per structure is
+in `hal32/ddi/SOURCES.md`; what the runtime does with the structures is in
+[runtime.md](runtime.md).
 
-`hal32/ddi/` declares the Windows 9x DirectDraw and Direct3D driver interface
-the 32-bit HAL DLL needs to serve the DirectX 9.0c runtime (and through it
-DX3..DX8.1 applications). Provenance per structure: `hal32/ddi/SOURCES.md`.
+Every declaration is matched by at least one reference (all but three by
+a Microsoft-derived one; reviewed 2026-10-30). The hand-off, DirectDraw,
+the DX7 and DX8 Direct3D paths and the legacy interfaces run through
+these declarations on Windows 98 SE with the DirectX 9.0c runtime
+([handoff.md](handoff.md), [d3d-handshake.md](d3d-handshake.md),
+runtime.md); the DX9-only parts (DX9 DP2 tokens, GetDriverInfo2 DX9
+replies, responses) are declared and not exercised, since the driver is
+DX8-level.
 
 ## Files
 
@@ -68,8 +74,9 @@ Confirmed details worth knowing (windows-rs and SDK text):
 for SET/DELETE VERTEXSHADERDECL and FUNC (in SETVERTEXSHADERDECL bit 0 set
 marks a declaration handle, clear an FVF code); the DX5 draw data blocks
 carry `dwFVFControl` (union with `VertexType`, and in place of
-`D3DHAL_DRAWPRIMITIVESDATA.dwReserved`). Query results come back through
-`D3DHAL_DP2RESPONSE` ([dp2-responses.md](dp2-responses.md)).
+`D3DHAL_DRAWPRIMITIVESDATA.dwReserved`). DX9 query results come back through
+`D3DHAL_DP2RESPONSE` (a summary of the documentation is archived in
+[docs/history/dp2-responses.md](../history/dp2-responses.md)).
 
 ## Verification
 
@@ -123,10 +130,10 @@ their GUIDs, so the HAL can refuse them), `DDHAL_CALLBACKS` (runtime-private),
 `d3dnthal.h`/`ddrawint.h` (NT), the DX3 execute-buffer data structures
 (`D3DHAL_EXECUTEDATA` etc.), the Vista DX9L tokens (97+).
 
-Still open (behaviour, not declarations): the element format of
+Behaviour rather than declarations (the element format of
 `SET*SHADERCONSTI/B`, whether `dwNumVertexElements` counts `D3DDECL_END`,
-and the rest of [open-questions.md](open-questions.md). Behaviour that is
-settled is in [runtime.md](runtime.md).
+both DX9 only) is in [questions-settled.md](questions-settled.md);
+behaviour that is settled is in [runtime.md](runtime.md).
 
 ## Pitfalls found
 
@@ -160,5 +167,6 @@ settled is in [runtime.md](runtime.md).
 
 ## What the headers cannot tell
 
-Runtime behaviour observed on the Win98 VM is in [runtime.md](runtime.md);
-what is still to observe is in [open-questions.md](open-questions.md).
+Runtime behaviour observed on Windows 98 SE is in [runtime.md](runtime.md);
+the numbered questions, settled and open, are in
+[questions-settled.md](questions-settled.md).

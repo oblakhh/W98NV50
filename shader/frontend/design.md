@@ -1,25 +1,27 @@
-# Fixed-function program generators
+# Fixed-function program generators: design
 
-The G92 has no fixed-function hardware, so every draw without a D3D
-shader runs programs generated from the current render state (DESIGN.md,
-"Shader pipeline", "Fixed-function keys", "Emulated D3D features"). This
-file is the contract between the generators, the HAL and the backend.
+The G92 has no fixed-function hardware, so every draw without an
+application shader runs programs generated from the current render state
+(docs/design.md, "Shader pipeline"). This document is the contract
+between the generators (`ffkeys.c`, `ffvs.c`, `ffps.c`, `fog.c`,
+`dither.c`), their two users (the Direct3D HAL, `hal32/d3d/`, and the
+OpenGL driver, `gl/ffmap.c`) and the backend: the keys, the I/O
+semantics, the constant layout, every formula with its source, and the
+choices made where the references disagree. The file table of the
+folder is `README.md` beside it; the IR the generators emit is
+`shader/ir/design.md`.
 
-| File | What |
-| --- | --- |
-| `keys.h` | `struct ffvs_key`, `struct ffps_key`, the D3D state block `struct ff_d3d_state`, D3D state numbers |
-| `ffkeys.c` | `ff_state_init`, `ff_state_set_rs/tss` (DP2 tokens), `ff_build_keys`, `ff_key_hash` |
-| `ffconst.h` | constant layout (`c[]` indices) the HAL fills |
-| `ffvs.c`, `ffps.c` | `sh_build_ffvs`, `sh_build_ffps` (declared in `include/shader.h`) |
-| `ffgen.h` | IR emission helpers shared by the two generators (internal) |
-| `../tests/test_ffkeys.c`, `../tests/test_ff.c` | tests, see "Testing" |
+Contents: 1. Flow; 2. I/O semantics; 3. Constants; 4. Keys; 5. Formulas
+(with "Colour keying"); 6. Decisions where the references disagree;
+7. Interpretations not covered by a reference result; 8. Gaps;
+9. Testing.
 
 ## 1. Flow
 
 ```
 DP2 RENDERSTATE / TEXTURESTAGESTATE --ff_state_set_rs/tss--> struct ff_d3d_state
 draw: HAL fills tex_target[], nlights/light_type[], decl, decl_tc_dims[], draw_points, vs_is_ff, ps_is_ff
-ff_build_keys(&state, &vk, &pk, light_order); ff_state_unsupported(&state) -> log / fall back (section 8)
+ff_build_keys(&state, &vk, &pk, light_order); ff_state_unsupported(&state) -> log / fall back (section 8; nothing reported today)
 cache lookup by ff_key_hash(key bytes) + memcmp
 miss: sh_compile_ffvs(&vk, &prog) / sh_compile_ffps(&pk, &prog)
       = sh_build_ffvs/ffps (validated IR) + sh_nv50_compile (NV50 code + 3D class state)
@@ -35,7 +37,7 @@ Either key may be skipped when that stage is programmable
 
 ## 2. I/O semantics
 
-Linkage is by semantic (ir/README.md section 2). Inputs the HAL's vertex
+Linkage is by semantic (ir/design.md section 2). Inputs the HAL's vertex
 fetch provides to the vertex program:
 
 | Semantic | Content | Read when |
@@ -66,7 +68,7 @@ The pixel program writes `COLOR0`. It reads `COLOR0`, `COLOR1` (for
 every sampling stage and `FOG0` for fog other than `SPECALPHA`. A
 programmable vertex shader in front of the FF pixel program provides the
 same semantics (oD0, oD1, oTn, oFog); table fog behind it (key `fog_pos`)
-reads the fragment position input `POSITION0` (window z, 1 / w; ir/README.md
+reads the fragment position input `POSITION0` (window z, 1 / w; ir/design.md
 section 2) instead of `FOG0`.
 
 ## 3. Constants
@@ -84,7 +86,7 @@ summary:
 | 13 | table-fog depth select (zsel, wsel): affine projection (1, 0), else (0, 1) |
 | 14, 15 | point (size, min, max), point scale (A, B, C, viewport height) |
 | 16 | tween factor |
-| 24-31 | reserved for clip planes (not generated, section 8) |
+| 24-31 | user clip planes 0-7 in view space (section 5, "User clip planes") |
 | 32-87 | 8 lights x 7 (colours, view-space position, to-light direction, range/attenuation, spot) |
 | 88-119 | texture matrices 0-7, columns |
 | 120 + 8n | WORLDMATRIX(n) * VIEW columns (4) and the normal matrix columns (3), n < 256 |
@@ -96,7 +98,7 @@ FFVS_CONST_COUNT`, so the backend reports `user_cb_vec4` = 2168 for the
 relatively addressed palette (without it the backend would bind only
 D3D's 256 vec4 and palette entries from index 17 on would read 0).
 
-Backend c-spaces (`backend/nv50/README.md` section 1): this `c[]` layout
+Backend c-spaces (`backend/nv50/design.md` section 1): this `c[]` layout
 is user c-space 0 (no defs, no clamp; build it like any program's with
 `sh_nv50_build_user_cb`), and the bump-env values go to aux c-space 1 in
 the same layout the ps 1.x bump instructions use.
@@ -134,7 +136,7 @@ Constant-only state never enters a key.
 | `fog`, `fog_range` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, `FOGVERTEXMODE`, `RANGEFOGENABLE` | table mode wins (DEPTH); XYZRHW or vertex mode NONE -> SPECALPHA |
 | `fog_eye` | OpenGL only: `ff_fog_distance` after `ff_build_keys` (gl/ffmap.c; `GL_FOG_DISTANCE_MODE_NV`) | 0 (CLIP) for Direct3D; Z or RADIAL only with DEPTH and without XYZRHW |
 | `point_size`, `point_per_vertex`, `point_scale` | point-list draw, `PSIZE` in decl, `D3DRS_POINTSCALEENABLE` | only for point lists; no scale for XYZRHW |
-| `clip_planes` | `D3DRS_CLIPPLANEENABLE` | recorded, not generated (section 8) |
+| `clip_planes` | `D3DRS_CLIPPLANEENABLE` | 0 for XYZRHW (section 8); each bit a clip-distance output (section 5) |
 | `tc_out_mask` | FF PS: stages that sample; app PS: stages with texgen or a present coordinate set | |
 | `tc_gen[i]`, `tc_src[i]`, `tc_dims[i]` | `D3DTSS_TEXCOORDINDEX` high / low word, components of that set in the decl | src/dims only for passthru; XYZRHW forces passthru |
 | `tc_xform[i]`, `tc_proj[i]` | `D3DTSS_TEXTURETRANSFORMFLAGS` | count 2-4 only (COUNT1 and invalid counts = no transform, Windows behaviour); proj dropped for COUNT4 and XYZRHW |
@@ -231,7 +233,9 @@ SPECULARENABLE gives the ps result 0x7f00, not 0xff00; the FF pixel program
 behind a vs does add it: 0x7f3f). With an application vertex shader:
 oFog is the factor as is, whatever FOGVERTEXMODE says; no oFog and no oD1
 is fully fogged; table mode wins and uses the fragment depth (W:
-`fog_with_shader_test`, GeForce 7600GS data). That depth comes from the
+`fog_with_shader_test`, GeForce 7600GS data; the `10_epilogue.txt`
+fixtures on the card, `make hw-test`, 2026-11-08, whose runner checks the
+position input at w = 1 only). That depth comes from the
 fragment position input: `d = |(pos.z * A + B) / pos.w|`, (A, B) = (1 /
 (zmax - zmin), -zmin / (zmax - zmin)) for an affine projection matrix
 (`z_clip = z_ndc * w`, the vertex output z) and (0, 1) otherwise (`w`);
@@ -271,6 +275,18 @@ components, and gl/ gives the texture matrix as COUNT4 (all four
 multiplied) with PROJECTED where q may not be 1 (the pixel program
 divides per fragment).
 
+**User clip planes.** For each plane k of `D3DRS_CLIPPLANEENABLE` the
+vertex program writes the scalar output `IR_SEM_CLIPDIST` k =
+`dp4(E, c[24 + k])`, E the view-space position; the HAL uploads the
+planes transformed to view space (gl/ uploads GL's eye-space planes,
+which are the same space). Behind an application vertex shader the D3D
+front end appends `CLIPDIST k = dp4(oPos, plane k)` for the bits of
+`sh_parse_opts.vs_clip_mask`, the planes in clip space as set (Wine
+`stateblock.c`: untransformed with a vs; `glsl_shader.c`:
+`dot(gl_Position, clip_planes[k])`), uploaded to the vertex aux c-space.
+Checked on the card by the `10_epilogue.txt` fixtures (`make hw-test`,
+2026-11-08).
+
 **Points.** `size = PSIZE or POINTSIZE`; scaled:
 `Vh * size * sqrt(1/(A + B*d + C*d^2))`, `d = |E|`; clamped to
 `[POINTSIZE_MIN, POINTSIZE_MAX]`.
@@ -300,8 +316,8 @@ the green of 565 / 15), M the 4x4 Bayer matrix at (x mod 4, y mod 4) of
 the window pixel (rows 0 8 2 10 | 12 4 14 6 | 3 11 1 9 | 15 7 13 5): a
 value the target holds is unchanged and any other one averages to itself
 within 1/32 step over 4x4 pixels. The G92's ROP makes an 8-bit value and
-keeps its top bits, not exactly at the half-way points (docs/hw/STATUS.md
-2026-11-10), so the program writes the middle of q's 8-bit bucket,
+keeps its top bits, not exactly at the half-way points (docs/hw/3d.md;
+`d3dtest legacy` in the reference VM, 2026-11-10), so the program writes the middle of q's 8-bit bucket,
 `c = sat((s q + (s - 1)/2) / 255)`, s = 2^(8 - bits), which any such
 rounding maps back to q; alpha untouched. The NV50 has no dither switch
 (rnndb, Mesa), so this is the pixel program's job; it runs before
@@ -348,7 +364,7 @@ section 6 for the choice and for filtering.
 7. **Bump luminance clamp**: FF clamps the factor to [0, 1] (Windows,
    `fixed_function_bumpmap_test`); the ps 1.x `texbeml` path applies the
    same clamp because it drives the same bump-env unit, although Wine's
-   GLSL `texbeml` does not clamp (ir/README.md sections 8 and 14).
+   GLSL `texbeml` does not clamp (ir/design.md sections 8 and 14).
 8. **Stage result saturation**: every stage result is clamped to [0, 1]
    (fixed-point pipeline); Wine leaves SELECT/MODULATE/LERP/BLEND results
    unclamped, which only differs for signed (V8U8-style) textures read
@@ -403,42 +419,38 @@ section 6 for the choice and for filtering.
 
 ## 8. Gaps
 
-* **User clip planes** are generated (since 2026-11-03): for each plane k
-  of `D3DRS_CLIPPLANEENABLE` the vertex program writes the scalar output
-  `IR_SEM_CLIPDIST` k = `dp4(E, c[24 + k])`, E the view-space position;
-  the HAL uploads the planes transformed to view space. Not for XYZRHW
-  vertices (the key's `clip_planes` is 0 there).
-* **Table fog behind a programmable vertex shader** (closed 2026-11-07):
-  the pixel key's `fog_pos` takes the depth from the fragment position
-  input (section 5); `FF_UNSUP_TABLE_FOG_VS` is no longer reported.
-  Unverified on the card until `make hw-test` runs the `10_epilogue.txt`
-  fixtures and `test_fog_behind_vs` (the position input is new).
-* **Fog after a ps < 3.0 pixel shader** (closed 2026-11-07): the D3D front
-  end appends the same stage (`fog.c`) with `sh_parse_opts.ps_fog`, its
-  constants in the aux c-space; sm2 is out of scope.
-* **User clip planes with an application vertex shader** (2026-11-07):
-  `sh_parse_opts.vs_clip_mask` appends `CLIPDIST k = dp4(oPos, plane k)`,
-  the planes in clip space as set (Wine `stateblock.c`: untransformed with
-  a vs; `glsl_shader.c`: `dot(gl_Position, clip_planes[k])`); the HAL
-  uploads them to the vertex aux c-space.
-* **Point sprites**: coordinate replacement (`D3DRS_POINTSPRITEENABLE`) is
-  left to the hardware's point-coordinate replacement on the TEXCOORD
-  interpolants (DESIGN.md "Point sprites"); the pixel key does not see it.
-* **D3DRS_WRAP0-7** (cylindrical texture wrapping) is not emulated.
-* **Dither before blending**: `D3DRS_DITHERENABLE` into a 16-bpp target is
-  the key's `dither` (section 5), applied to the program's colour, so a
-  blended draw's result is the blend of a dithered source with the
+What the generated programs do not reproduce, and the D3D features that
+are handled elsewhere. `ff_state_unsupported` reports nothing today; its
+flags `FF_UNSUP_TABLE_FOG_VS` and `FF_UNSUP_CLIP_PLANES` stay reserved
+since table fog behind a vertex shader (`fog_pos`) and the clip planes
+(section 5) are generated.
+
+* **User clip planes on XYZRHW vertices**: none (the key's `clip_planes`
+  is 0 there).
+* **Point sprites**: coordinate replacement (`D3DRS_POINTSPRITEENABLE`)
+  is left to the hardware's point-coordinate replacement on the TEXCOORD
+  interpolants (docs/design.md "Point sprites"); the pixel key does not
+  see it.
+* **D3DRS_WRAP0-7** (cylindrical texture wrapping) and its DX5 form
+  WRAPU/V are not emulated: the G92 has no such interpolation (D3D10
+  dropped it), so it would need per-triangle coordinate fixes on the CPU
+  or in a geometry program; Wine does not do it either.
+* **Dither before blending**: `D3DRS_DITHERENABLE` into a 16-bpp target
+  is the key's `dither` (section 5), applied to the program's colour, so
+  a blended draw's result is the blend of a dithered source with the
   undithered destination (hardware dithers the blend's result).
+* **`D3DRENDERSTATE_COLORKEYBLENDENABLE`** is not generated (section 6,
+  decision 13); the HAL logs it.
 * **Pre-DX7 behaviour**: DX6-and-older lighting (different attenuation)
   is not these programs' job: those interfaces have no hardware T&L, so
   the runtime transforms and lights with its own (DX6) rules and sends
-  TL vertices; nothing is missing. DX5 `TEXTUREMAPBLEND` and the other DX5/DX6 texture
+  TL vertices. DX5 `TEXTUREMAPBLEND` and the other DX5/DX6 texture
   render states reach the HAL and become stage-0 states there
-  (`hal32/d3d/legacy.c`, 2026-11-10), so these generators only ever see
-  stage states.
-* Texture format fix-ups (L6V5U5 luminance in `.z`, V8U8, palettes,
-  missing channels) are assumed to be done by the texture descriptors
-  (TIC swizzle), not by these programs.
+  (`hal32/d3d/legacy.c`), so these generators only ever see stage
+  states.
+* **Texture format fix-ups** (L6V5U5 luminance in `.z`, V8U8, palettes,
+  missing channels) are the texture descriptors' job (TIC swizzle), not
+  these programs'.
 
 ## 9. Testing
 
@@ -449,8 +461,9 @@ setters, rejected malformed keys, 2000 random states generating valid
 programs with no hash collision, and 113 D3D constants compared with
 MinGW's `d3d9types.h`; `ff_fog_distance` (OpenGL's keys change only
 with table fog from the fixed-function vertex program); and the digest
-of what 4200 Direct3D states compile to (NV50 code and metadata),
-recorded before phase 8 G10's OpenGL fields, which keep it.
+of what 4200 Direct3D states compile to (NV50 code and metadata,
+digest 1db68e48), recorded before the OpenGL-only key fields were added,
+which keep it.
 
 `tests/test_ff.c`: `ref_vs`/`ref_ps`, an independent plain-C model of
 section 5 working on the raw D3D state, versus the generated programs in
@@ -483,12 +496,18 @@ and `test_lighting` identity / rotation / non-affine / blended world (4).
 `tests/test_ff_nv50.c` runs all of `test_ff.c` again with every program
 compiled by the NV50 backend and executed on its ISA simulator
 (`backend/nv50/sim`, three SFU error models, tolerance 2^-14 per the
-backend README), constants uploaded through `sh_nv50_build_user_cb` /
+backend design.md section 5), constants uploaded through `sh_nv50_build_user_cb` /
 `_aux_cb`, and every reference comparison additionally linked VP -> FP
 through `sh_nv50_link` (VP_RESULT_MAP, FP_INTERPOLANT_CTRL). The
 simulator's results replace the interpreter's, so the Windows-recorded
 and reference checks judge the backend output. 1000 random states by
 default; `FF_RANDOM=n` sets the count for both tests (test_ff: 10000).
+
+`build/shader-gpu ff` runs the same suite on the card, every program
+compiled, drawn and read back (`make hw-test`;
+`shader/tests/gpu/README.md`): 8110 checks, 0 failures when it first
+passed (2026-11-03), 72289 checks with the OpenGL combine cases
+(2026-11-16).
 
 Provenance: D3D state numbers from MinGW-w64 `d3d9types.h`/`d3d8types.h`/
 `d3dtypes.h`; the Windows results are measured values from Wine's

@@ -1,10 +1,13 @@
 # Register and method definitions
 
-This note records where the core's register knowledge comes from (the
-envytools rnndb snapshot and the generator), not what the card has been
-seen to do; what the card does is in `card.md`, `bringup.md`, `2d.md`,
-`3d.md` and `display.md`. The registers named here were first used on the
-GTS 250 on 2026-11-01; corrections found on the card are in those files.
+This document records where the core's register and method names come
+from: the envytools rnndb snapshot, the generator that turns it into
+`core/hw/*.h`, the naming rules, how the headers are regenerated and
+cross-checked against Mesa, nouveau and envytools, and the corrections
+the generated headers brought to the provisional hand-written one. It is
+for anyone adding a register or moving to a newer rnndb. What the card
+does with these registers is in `card.md`, `bringup.md`, `2d.md`, `3d.md`
+and `display.md`; corrections found on the card are recorded there.
 
 ## Where the definitions come from
 
@@ -105,8 +108,8 @@ snapshot): `NV50_3D_UNK0DCC` (G80_3D only); `MULTISAMPLE_MODE` values 4, 5
 (GT215+), 6 and 0xb (GF100+); `NV50_2D_UNK258` (G94+); `G80_VSTATUS_UNK2`,
 `_FAULTED` (GF100+); `G80_ZETA_FORMAT_Z16_UNORM` (G200+; Mesa also rejects
 Z16 below NVA0_3D_CLASS in `nv50_screen_is_format_supported()`, which
-matters for D3DFMT_D16 in phase 4); `G80_TIC_SOURCE_*`/`G80_TIC_TYPE_*`
-(no texture header generated yet); `NV01_SUBCHAN__SIZE` (bare domain size).
+matters for D3DFMT_D16); `G80_TIC_SOURCE_*`/`G80_TIC_TYPE_*`
+(no texture header is generated); `NV01_SUBCHAN__SIZE` (bare domain size).
 
 rnndb itself overlaps registers at five places for this variant (lookup
 names the first, both are in our header as rnndb has them):
@@ -126,7 +129,7 @@ rest are listed in a comment.
 | `NV_PBUS_BAR3_CFG` 0x1708, `NV_PBUS_BAR1_CFG` 0x170c (swapped) | `NV_PBUS_HOST_MEM_BAR1` **0x1708**, `NV_PBUS_HOST_MEM_BAR3` **0x170c**, value `MODE_DMAOBJ` 0x80000000 \| dmaobj >> 4 | nouveau `subdev/bar/nv50.c` `nv50_bar_bar1_init()`, `nv50_bar_bar2_init()` ("bar2" = PCI BAR3); rnndb `bus/pbus.xml` |
 | `NV_PBUS_BAR_CFG` 0x1704 "instance of the BAR1 VM channel"; `bar.c` plan "inst >> 12 \| 0x80000000" | `NV_PBUS_HOST_MEM_CHAN` 0x1704, the BAR channel for both BARs: inst >> 12, then again with `WHICH_BAR` **0x40000000** | nouveau `subdev/bar/nv50.c` `nv50_bar_bar2_init()` |
 | `NV_PGRAPH_CTXCTL_CUR` 0x400784 "current context" (used in the hang dump) | `NV_PGRAPH_CTXCTL_CUR` **0x40032c**; 0x400784 is `CTXCTL_SWAP` | nouveau `engine/gr/nv50.c` `nv50_gr_intr()`; rnndb `pgraph.xml` |
-| `intr.c`: `stat = INTR_0 & INTR_EN_0`, unhandled sources masked in `INTR_EN_0` | 0x140 (`NV_PMC_INTR_EN_HOST`) holds only the HARDWARE/SOFTWARE master enables, so that AND hid every engine bit; the handler now reads `NV_PMC_INTR_HOST` and drops the master enable for sources it cannot handle yet | rnndb `bus/pmc.xml`; nouveau `subdev/mc/nv04.c` (`0x000140 + leaf*4` = 1 / 0) |
+| `intr.c`: `stat = INTR_0 & INTR_EN_0`, unhandled sources masked in `INTR_EN_0` | 0x140 (`NV_PMC_INTR_EN_HOST`) holds only the HARDWARE/SOFTWARE master enables, so that AND hid every engine bit; the handler reads `NV_PMC_INTR_HOST` and drops the master enable for sources it cannot handle | rnndb `bus/pmc.xml`; nouveau `subdev/mc/nv04.c` (`0x000140 + leaf*4` = 1 / 0) |
 | `NV_BOOT0_ARCH()` Tesla test accepted 0x80/0x90/0xa0 | `NV_CHIPSET_IS_TESLA()` also accepts 0x50 (G80) | nouveau `engine/device/base.c` `nvkm_device_ctor()` |
 | `NV50_3D_QUERY_GET_FENCE` 0x0000f010 | `NV50_FENCE_QUERY_GET` **0x1000f010** (`SHORT` was missing: without it the release writes the 16-byte query report instead of one word) | Mesa `nv50/nv50_screen.c` `nv50_screen_fence_emit()`; rnndb `graph/g80_3d.xml` SHORT doc |
 | `pb.h`: IB entry "no prefetch bit 41" | bit 41 is `NON_MAIN`; `pb.c` builds entries from `NV_IB_ENTRY_*` | rnndb `fifo/g80_pfifo.xml` `IB_ENTRY`; nouveau `nvif/chan506f.c` |
@@ -140,16 +143,23 @@ rest are listed in a comment.
 | PMC interrupt bits PFIFO 8, PGRAPH 12, PTIMER 20, PDISPLAY 26, SW 31; enable bits 8/12/20/30 | verified, now `NV_PMC_INTR_HOST_*` / `NV_PMC_ENABLE_*` | nouveau `subdev/mc/g84.c`; rnndb `bus/pmc.xml` |
 | Other provisional names (`NV_PMC_BOOT_0`, `NV_PMC_INTR_0`, `NV_PTIMER_TIME_0/1`, `NV_PTIMER_INTR_0`, `NV01_OBJECT`, ...) | renamed to the rnndb path: `NV_PMC_ID`, `NV_PMC_INTR_HOST`, `NV_PTIMER_TIME_LOW/HIGH`, `NV_PTIMER_INTR`, `NV50_*_SUBCHAN_OBJECT`; values unchanged | — |
 
-## Open questions found on the way
+## Facts from the cross-checks
 
-- `PFIFO.CACHE1.PLAYLIST_LEN` (0x32ec): rnndb says LEN is bits 11:0 on G84+
-  with an unknown bit 12, but nouveau's `nv50_runl_pending()` (also used for
-  G84 via `g84_fifo`'s `nv50_runl`) polls bit 8 (0x100) as "update pending".
-  The FIFO rewrite should follow nouveau and confirm on the card.
 - nouveau routes VM faults through the engine interrupt bits
   (`g84_mc_intrs` gives `NVKM_SUBDEV_FB` the mask 0x0002d101); there is no
-  dedicated PMC bit for PFB on G84-class chips.
+  dedicated PMC bit for PFB on G84-class chips. The core's handler order
+  and masks follow it (`docs/hw/bringup.md` "What is ported").
 - rnndb's `IB_ENTRY` on G80 has `SIZE` at 63:42 and no no-prefetch bit,
   while nouveau's `nvif_chan506f_gpfifo_push()` sets bit 63 for
-  "no_prefetch" on the 0x506f/0x826f channel classes too. `pb.c` never sets
-  it.
+  "no_prefetch" on the 0x506f/0x826f channel classes too. `pb.c` never
+  sets it.
+
+## Not understood
+
+- `PFIFO.CACHE1.PLAYLIST_LEN` (0x32ec): rnndb says LEN is bits 11:0 on
+  G84+ with an unknown bit 12, but nouveau's `nv50_runl_pending()` (also
+  used for G84 via `g84_fifo`'s `nv50_runl`) polls bit 8 (0x100) as
+  "update pending". The core polls bit 8 as nouveau does; on the card
+  reads of 0x32ec return the run-list length and neither bit was ever
+  seen set (`docs/hw/bringup.md` "PFIFO", 2026-11-01).
+- What IB entry bit 63 does on G92, if anything.

@@ -1,104 +1,125 @@
-# tools/win98 — guest-side utilities (MinGW i686)
+# tools/win98: guest-side programs
 
-Where the test tools' result lines go: `common/tlog.h` (32-bit tools) and
-`common/tlog16.h` (Win16 tools, through the VxD's PM API entry) follow the
-driver's log target (api.h "log"). On first use they ask nv50core.vxd
-with an empty LOG_WRITE; then each line goes to port 0xE9 (QEMU's
-debugcon: the VM, `$VM_DIR/debugcon.log`, as always), into the VxD's log
-ring (a PC: read it with `nvlog`), or both, as the VxD answers (LogTo).
-Without the VxD, or with an older one that does not know LOG_WRITE: port
-0xE9. Lines keep their prefix (`ddtest: ...`), so host scripts that grep
-debugcon.log work unchanged. Users: ddtest, d3dtest, d3d8test, gammatest, gdibench,
-nvset, dispprobe, xmmtest, vbetest, inputtest. nvinfo and the hello
-loader write the console / files only.
+The programs that run inside Windows 98 (the VM or a PC): the test
+programs that check the driver through the APIs applications use
+(DirectDraw, Direct3D 7 and 8, GDI, OpenGL, the gamma ramp), the
+utilities that go with the driver (`nvlog`, `nvset`), and a few probes
+and helpers. What each test checks, its arguments and the latest
+results are in [docs/testing.md](../../docs/testing.md) section 3; how
+they are run from the host in [docs/tools.md](../../docs/tools.md).
 
-The full inventory of the programs here, what each checks and how to run
-it, is `docs/tools.md` and `docs/testing.md`; this file keeps the notes
-that belong next to the code.
+**Build.** `make win98` (or `make -C tools/win98`) builds them into
+`build/win98/<tool>/`: the 32-bit tools with MinGW
+(`i686-w64-mingw32-gcc`, CRT-free: their own entry points,
+`-nodefaultlibs` or kernel32/user32 only, `-march=i686 -mno-sse
+-mfpmath=387 -static-libgcc`; gltest and gldemo SSE2, like the ICD), each
+binary's imports audited with `tools/gen/check_imports.py` against the
+Win98 SE export lists (DESIGN direction 17, docs/toolchain.md); the
+Win16 ones with Open Watcom `wcl`, audited with `check_ne.py`.
+`tools/vm/package.sh` puts them into `install/out/bench/`, `make
+deploy` onto the VM's `D:\BENCH`, `make baremetal` a subset into the
+kit's `BENCH\`. Built only on request: `hellodll`, `hello-test`,
+`vbetest` (`make -C tools/win98 <name>`).
 
-- `nvinfo.c` — opens `\\.\NV50CORE`, calls GET_INFO and prints it; the first
-  thing to run after the VxD loads (phase 2).
-- `nvlog/` — nv50core.vxd's log ring (api.h "log", LOG_READ) into a file,
-  for a PC where nothing listens on port 0xE9 or COM1
-  (install/BAREMETAL.md): `nvlog [file]` everything the ring holds into
-  `C:\NVLOG.TXT` (the three before it become `C:\NVLOG.1` to `.3`) and a message
-  box, `/q` without it; `nvlog /follow [file]` the same, then every new
-  line as it comes, on the console too and flushed to disk each time, until
-  Ctrl+C; `nvlog /clear` empties the ring. In the VM it shows the VxD's
-  own lines (COM1's, with time stamps); nv50.drv's and nv50hal.dll's join
-  them with `LogTo` 3 (api.h).
-- `nvset/` — the driver's settings through nv50core.vxd (SETTINGS_GET/SET,
-  api.h API 9; docs/plans/drivertab-plan.md T0), what the driver tab's Apply
-  will do: `nvset` prints them, `nvset vsync app|on|off`, `nvset fps 1..4`
-  (refresh / N), `nvset primary 1|2`, `nvset secondary on|off`, `nvset
-  scale1|scale2 centre|full|aspect` (docs/display-policy.md), `nvset fan
-  auto|vbios|fixed N`, `nvset reset`;
-  several pairs in one call. Prints what the VxD stored (it clamps) to the
-  console and the log (see the top). Only vsync and fps are applied today (the HAL,
-  T3); the others are stored for T2/T4/T6, and nothing survives a reboot
-  until T2 (the registry).
-- `gdibench/` — measures and checks nv50.drv's 2D path through plain GDI
-  calls; all output goes to the log (see the top; `$VM_DIR/debugcon.log` in the VM), nothing to
-  disk. Uses nv50.drv's private escapes 0x4E35..0x4E38 (`drv16/nv50drv.h`).
-  - `gdibench`: times fills, scrolls, PATINVERT, text, memory<->screen with
-    GPU drawing on, off, on again.
-  - `gdibench check`: 27 cases drawn on the GPU and by the DIB engine on the
-    same background, compared pixel by pixel.
-  - `gdibench matrix`: the check in every mode of 8 bpp and up, switched live.
-  - `gdibench soak N`: N minutes of random drawing with the cursor visible,
-    the check every minute, a mode switch every ten (D4 "hours of use").
-  - `gdibench stats`: the driver's BitBlt statistics into the log.
-  - `gdibench trap`: provokes a PGRAPH trap and times the recovery (IRQ path).
-  Copy `build/win98/gdibench/gdibench.exe` to the transfer disk (`D:\BENCH`)
-  and restart the guest (docs/environment.md "Dev loop") before running it.
-- `ddtest/` — checks of nv50hal.dll, the DirectDraw HAL (hal32/README.md);
-  one line per check to the log (see the top), failures say FAIL, the last line counts
-  them. H0: DirectDrawCreate, caps, the primary written through Lock and
-  read back with GDI. H1: video-memory surfaces at 8/16/32 bpp written and
-  read back, a 64-surface leak check, a 16 MB surface, a blit to the
-  primary. H2 (bltcheck): every Blt case on video memory (the HAL) and on
-  system memory (DirectDraw's emulation), compared: fills, copies,
-  overlaps, clip lists, source colour keys, stretches (the source carries
-  its own coordinates, so each pixel's origin is checked against the
-  HAL's sampling rule). Then exclusive full screen at 640x480x8/16/32
-  (switches the mode; `ddtest desktop` skips this part), under vsync
-  "application" and frame limit 1/1 whatever the settings were (put back
-  at the end), and the T3 flip-rate check (`ddtest vsync` alone): for 20
-  combinations of the vsync / frame-limit settings (set through the VxD)
-  and DDFLIP_WAIT / NOVSYNC / INTERVALn, the flips in 2 s at 640x480x16
-  against refresh / n, or at least 1.5 x refresh when nothing holds them.
-  `ddtest flipat W H [BPP [BACKS [HOLD]]]` runs the flip checks alone in
-  one exclusive mode with BACKS back buffers (default 32 bpp, 1 back
-  buffer; e.g. `ddtest flipat 1920 1200 32 2`, a triple-buffered chain of
-  the largest native mode), reads each back buffer's GPU fill back
-  through BAR1 and checks the display starts against base + k x frame;
-  with HOLD it then shows the chain's last buffer (top half red from the
-  GPU, bottom half green from the CPU) for HOLD seconds, for the capture
-  card.
-- `d3d8test/` — the DX8 path (hal32/README.md D7, phase 6 shaders), then
-  the T3 check (`d3d8test present` alone): Present's rate in a full-screen
-  640x480 device for each PresentationInterval under the vsync /
-  frame-limit settings, as ddtest's.
-- `gammatest/` — the gamma ramp (hal32/README.md "Gamma"): GDI's
-  SetDeviceGammaRamp on the desktop, IDirectDrawGammaControl exclusive at
-  640x480x8/16/32, IDirect3DDevice8::SetGammaRamp full screen at 32 and
-  16 bpp, then a child killed with a ramp set (`gammatest gdi|ddraw|d3d8|
-  crash` alone; `gammatest hold` keeps GDI's "half" ramp 20 s). Each ramp
-  is read back through the API and checked against nv50core.vxd
-  (GAMMA_GET, and GAMMA_LUT: head 0's armed LUT methods and every entry
-  of the table it reads), held 3 s after a `HOLD` line for the capture
-  card, and the identity is put back.
+**Where the lines go.** `common/tlog.h` (32-bit tools) and
+`common/tlog16.h` (Win16 tools, through the VxD's PM API entry) follow
+the driver's log target (api.h "log"). On first use they ask
+nv50core.vxd with an empty LOG_WRITE; then each line goes to port 0xE9
+(QEMU's debugcon: the VM, `$VM_DIR/debugcon.log`), into the VxD's log
+ring (a PC: read it with `nvlog`), or both, as the VxD answers (`LogTo`).
+Without the VxD, or with one that does not know LOG_WRITE: port 0xE9.
+Lines keep their prefix (`ddtest: ...`), so host scripts grep
+debugcon.log. nvinfo and the hello loader write the console and files
+only.
 
-- The remote-control agent `nvagent` and its input VxD `nvinput.vxd`
-  live in their own repository, nvagent, since 2026-11-18 (docs/tools.md
-  "Remote control"); `tools/remote/nvremote.py` runs its host client.
-- `inputtest/` — what DirectInput receives: a window plus a DirectInput 5
-  keyboard and mouse (exclusive foreground by default, `/kbd` and `/mouse
-  ex|nonex|off`), every key (DIK = scan code), mouse delta and button,
-  and the window's WM_KEY*/WM_CHAR/WM_*BUTTON*/WM_MOUSEMOVE and the cursor
-  position for N seconds (`inputtest [seconds]`, default 30), to the log
-  (see the top) and `C:\INPUTTEST.LOG`. DINPUT.DLL is bound at run time.
-  In the bare-metal kit as `BENCH\INPTEST.EXE` (8.3).
+## The programs
 
-All built with `i686-w64-mingw32-gcc -march=i686 -mno-sse -mfpmath=387 -static-libgcc`
-and audited with `objdump -p` against Win98 exports (CLAUDE.md direction 17).
+| Directory | What | In the kit |
+| --- | --- | --- |
+| `ddtest/` | DirectDraw HAL checks (nv50hal.dll) | yes |
+| `d3dtest/` | DX7 Direct3D checks | yes |
+| `d3d8test/` (with `shaders.asm`, assembled at build time by `tools/gen/d3dasm.c`: Windows 98 has no d3dx8 assembler) | DX8 path and shader checks, Present rates | yes |
+| `gammatest/` | gamma ramps through GDI, DirectDraw, D3D8 | |
+| `haltest/` | the HAL from several processes at once: stress, state blocks, killed owners, the lock's switches; faults injected into each entry point (`haltest fault`, the `SehTest` switches) | |
+| `sehtest/` | the HAL's structured-exception frame (`hal32/seh.h`) in an ordinary process | |
+| `gdibench/` | nv50.drv's 2D path: timings, a pixel check against the DIB engine, every mode, a soak | yes |
+| `gltest/` | the OpenGL conformance scenes (`gl/tests/scenes.c`) through the system's `OPENGL32.DLL` (bound by name at run time, as games bind it), the pixel-format list, the window and display cases, `wglShareLists`, process death, the generic fallback; links `gl/tests/scenes.c` and `hal32/crt.c` | yes |
+| `gldemo/` | a visible OpenGL program doing what a game does with its window and the display: a textured cube over a floor in a window or full screen (`full=WxHxBPP`), `interval=N`, `gamma=G`, `front`, `always`, `nap=N`, `secs=N`, `modes`, `cycle=N`; Alt+Tab as a game handles it; keys Esc, V, G, F; checks four corner marks of its picture on the screen once a second, shows the frame rate and a bar that crosses the picture once a second (tearing) | |
+| `glprobe/` | what Windows 98's `OPENGL32.DLL` and GDI offer an OpenGL ICD, read-only; lines also in `C:\GLPROBE.TXT` | yes |
+| `xmmtest/` | SSE state across task switches (exit code 0 = all good) | yes |
+| `dispprobe/` | where the VBE display start lives and how vertical blank looks (registers around VBE 4F07, the line counter, port 3DA); answered for the VM's VBIOS, in the kit for a PC's | yes |
+| `inputtest/` | what DirectInput 5 and the window messages receive: a window plus a DirectInput keyboard and mouse (exclusive foreground by default, `/kbd` and `/mouse ex\|nonex\|off`), every key (DIK = scan code), mouse delta and button, the window's messages and the cursor position for N seconds (default 30), to the log and `C:\INPUTTEST.LOG`; DINPUT.DLL bound at run time. The check of nvagent's input VxD | as `INPTEST.EXE` in `out/bench` only |
+| `nvlog/` | the VxD's log ring into a file (below) | yes |
+| `nvset/` | the driver's settings from the command line (below) | yes |
+| `iniset/` | one key of an INI file (SYSTEM.INI `[display]` for a test boot) | |
+| `regpeek/` | `REGPEEK ADDR[xN] ...`: card registers through the installed nv50core.vxd's read-only REG_PEEK, each once or N times 1 ms apart, to the console and appended to `C:\REGPEEK.TXT`; for the display engine while a full-screen DOS box or a game owns the screen | yes |
+| `modlist/` | `MODLIST [NAME]`: the 32-bit modules (base, end, size, path) of each running process whose path holds NAME, through Toolhelp32, to the log and `C:\MODLIST.TXT`; no window, so it runs beside a full-screen game without taking the focus; 16-bit modules are not listed. For profiles with `tools/vm/eipsample.py` | |
+| `wcopy/` | `WCOPY SRC DST`: a file or a tree copied with CopyFileA, same-size files skipped, one line per file to the console and `C:\WCOPY.TXT`; a Win32 copy inside the guest (Windows 98's XCOPY and XCOPY32 are DOS stubs that open a DOS box) | |
+| `nvinfo/` | loads nv50core.vxd from its own directory, GET_INFO, a few REG_PEEKs, unloads; the first probe on a guest without the installed driver (with the driver installed it loads a second copy, so it is not in the kit) | |
+| `vbetest/` | `drv16/vbe.c`'s VBE mode list from a Win16 app through DPMI; for the VBE fallback path (`NativeDisplay=0`) | |
+| `hellodll/` | the toolchain probe DLL with the HAL's link recipe; `make mingw-check` builds and audits it | |
+| `hello/loader.c` | runs the probe DLL variants on Windows 98 (`make -C tools/win98 hello-test`, writes `D:\HELLO.TXT`): the way to confirm that a changed MinGW still makes DLLs Windows 98 loads | |
+| `exports/win98se/*.txt` | the Win98 SE export lists (KERNEL32, USER32, GDI32, ADVAPI32, MSVCRT, DDRAW; 5825 names), the import audit's authority (docs/toolchain.md "Import audit tool") | |
+| `common/` | `tlog.h`, `tlog16.h` (above) | |
+
+The remote-control agent `nvagent` and its input VxD `nvinput.vxd` are in
+their own repository (docs/tools.md "Remote control");
+`tools/remote/nvremote.py` runs its host client.
+
+## Notes on single programs
+
+- **nvlog**: nv50core.vxd's log ring (api.h "log", LOG_READ) into a
+  file, for a PC where nothing listens on port 0xE9 or COM1
+  (install/BAREMETAL.md section 6): `nvlog [file]` everything the ring
+  holds into `C:\NVLOG.TXT` (the three before it become `C:\NVLOG.1` to
+  `.3`) and a message box, `/q` without it; `nvlog /follow [file]` the
+  same, then every new line as it comes, on the console too and flushed
+  to disk each time, until Ctrl+C, a WM_CLOSE or the end of the session
+  (it gives a hidden console up at once so Windows' shutdown is not held
+  up, docs/environment.md 5.9); `nvlog /clear` empties the ring. In the
+  VM it shows the VxD's own lines (COM1's, with time stamps); nv50.drv's
+  and nv50hal.dll's join them with `LogTo` 3.
+- **nvset**: the driver's settings through nv50core.vxd (SETTINGS_GET /
+  SETTINGS_SET, api.h), what the GeForce tab's Apply does: `nvset`
+  prints them; `vsync app|on|off`, `fps N|none` (15..200 in steps of
+  5), `scale1|scale2 centre|full|aspect` (docs/display-policy.md),
+  `primary 1|2`, `secondary on|off`, `fan auto|fixed N|vbios` (and `fan`
+  alone: THERM_GET), `aniso app|2|4|8|16`, `fsaa app|2|4|8`, `reset`,
+  `rescan` (DISP_RESCAN: a screen plugged in or pulled; when the second
+  screen is on and the screens changed, the settings escape to nv50.drv,
+  as the tab does). Several pairs in one call make one SETTINGS_SET; the
+  VxD clamps, stores the settings in `HKLM\Software\nvlegacy\nv50` and
+  answers what it stored, which is what is printed (to the console and
+  the log). vsync and fps apply at the next flip chain or within 250 ms;
+  the display policy at once (nv50.drv sets the mode again); the fan at
+  once; aniso within 250 ms; fsaa at the next full-screen flip chain and
+  the next GL window buffers. The header of `nvset/nvset.c` has every
+  detail.
+- **gdibench**: uses nv50.drv's private escapes 0x4E35..0x4E38
+  (`drv16/nv50drv.h`); `gdibench` times fills, scrolls, PATINVERT, text,
+  memory<->screen with GPU drawing on, off, on again; `check` (27 cases
+  against the DIB engine), `matrix` (every mode of 8 bpp and up, switched
+  live), `soak N` (N minutes of random drawing with the cursor visible, a
+  check every minute, a mode switch every ten), `stats` (the driver's
+  BitBlt statistics), `trap` (a PGRAPH trap and its recovery time).
+- **ddtest**: the primary (DirectDrawCreate, caps, Lock, read back with
+  GDI), video-memory surfaces, every Blt case on video memory (the HAL)
+  and on system memory (DirectDraw's emulation) compared (stretches
+  carry their own coordinates, so each pixel's origin is checked against
+  the HAL's sampling rule), exclusive full screen at 640x480x8/16/32
+  under vsync "application" and frame limit 1/1 (put back at the end),
+  and the flip-rate check (`ddtest vsync`): for 20 combinations of the
+  vsync / frame-limit settings and DDFLIP_WAIT / NOVSYNC / INTERVALn, the
+  flips in 2 s at 640x480x16 against refresh / n, or at least 1.5 x
+  refresh when nothing holds them. `ddtest flipat 1920 1200 32 2` is a
+  triple-buffered chain of the largest native mode.
+- **d3d8test present**: Present's rate in a full-screen 640x480 device
+  for each PresentationInterval under the vsync / frame-limit settings,
+  as ddtest's.
+- **gammatest**: GDI's SetDeviceGammaRamp on the desktop,
+  IDirectDrawGammaControl exclusive at 640x480x8/16/32,
+  IDirect3DDevice8::SetGammaRamp full screen at 32 and 16 bpp, then a
+  child killed with a ramp set; each ramp read back through the API and
+  checked against nv50core.vxd (GAMMA_GET, and GAMMA_LUT: head 0's armed
+  LUT methods and every entry of the table it reads), held 3 s after a
+  `HOLD` line for the capture device, and the identity put back.

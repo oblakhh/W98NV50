@@ -1,66 +1,117 @@
 # Documentation map
 
-Written in the present tense about how things are and why. Dates appear
-as evidence ("measured 2026-11-03"), not as narrative. When a document
-and the code disagree, the code is the arbiter until a human says
-otherwise.
+The developer documentation of nv50-legacy: what each document is for,
+where a given kind of fact lives, and the rules that keep it that way.
+Users start at the root `README.md` and `RELEASE-NOTES.md`; developers
+start here, then `design.md` and `architecture.md`. Everything is written
+in the present tense about how things are; dates appear only as evidence
+("measured on card B, 2026-11-03") or in the history files. When a
+document and the code disagree, the code is the arbiter until a
+maintainer decides otherwise.
 
-## Orientation
+## Three roles
+
+Every code folder has a `README.md`; folders with enough material also
+have a `design.md` and, where useful, a `history.md`. `docs/` itself
+follows the same split.
+
+| File | Role | Holds | Does not hold |
+| --- | --- | --- | --- |
+| `README.md` | what the folder is and how to use it | the current state, a file table, how to build, use and test | dates, narrative, open lists |
+| `design.md` | the technical reference | contracts, invariants, data layouts, sequences, measured facts with their evidence | step ids, superseded results |
+| `history.md` | how it evolved | the timeline, decisions with date and reason, overturned ideas | anything the code relies on today |
+
+## The documents in `docs/`
+
+**Start here**
 
 | File | What it is |
 | --- | --- |
-| `architecture.md` | The driver as built: binaries, GPU core, channels, memory, the HALs, the shader compiler, display, the tab, logging, how a frame flows, repository layout. |
-| `DESIGN.md` | The design document: goals, scope, the decisions behind the architecture, risks. The repository copy is the source of truth; the live copy on claude.ai is a snapshot. |
-| `roadmap.md` | Phases, gates and dates; the tracks after phase 6; the decisions that shape the order. |
-| `open-points.md` | Everything known to be open, by topic. |
-| `history.md` | A short timeline. |
+| `design.md` | The design: goals and scope, the parts and why they are so, the phases and gates, the implementation directions (cited by number), risks. |
+| `architecture.md` | The driver as built: binaries, GPU core, ioctl API, the display driver, the HALs, the shader compiler, the display engine, the tab, the OpenGL driver in summary, logging, testing hooks, repository layout. Sections are cited by number. |
+| `roadmap.md` | What comes after 0.9.0: four items, each with its goal, what "done" means and what is not planned. |
+| `open-points.md` | The single list of everything known to be open, by part of the system, each with what closes it. |
+| `history.md` | The timeline up to 0.9.0, the decision log, what was overturned or parked. |
+| `gates.md` | The passed phase gates with their evidence in short. |
 
-## Building, environment, testing, tools
+**Building, environment, testing, tools**
 
 | File | What it is |
 | --- | --- |
-| `build.md` | Build targets and what each needs. |
-| `environment.md` | The host, the card switching, the Windows 98 VM, the bare-metal PC. |
-| `testing.md` | `make test`, `make hw-test`, the VM test programs, benchmarks, evidence. |
-| `tools.md` | Every tool, script, generator and guest program: purpose, status, recommendation. |
+| `build.md` | Build targets, what each needs, the version source. |
 | `toolchain.md` | What is proven about Open Watcom and MinGW for Windows 98 (the evidence behind rule 2). |
+| `environment.md` | How to set up a development environment: a Linux host with the card on vfio-pci, the Windows 98 VM, optionally a capture device and a bare-metal PC. |
+| `reference-setup.md` | The machines this project runs on (the reference host, the reference VM, the test PC, card A and card B) and their quirks. |
+| `testing.md` | `make test`, `make hw-test`, the VM test programs, benchmarks, what counts as evidence. |
+| `tools.md` | The tool families and what each is for; the inventory is `tools/README.md`. |
 
-## Knowledge bases
+**Knowledge bases** (topic files, cited by name and heading)
 
 | Directory or file | What it holds |
 | --- | --- |
-| `hw/` | What is known about the GTS 250, measured on the card: the card, the core bring-up, the 2D and 3D engines, the display, the context program, the registers. `hw/STATUS.md` is the phase gate log. |
-| `ddi/` | What the Windows 9x DirectX runtime, GDI and Windows itself really do, as observed; the DDI headers and their provenance; open DDI questions. |
-| `compat.md` | Games, benchmarks and SDK samples: what each does, what it needs, what is open. |
-| `display-policy.md` | The display policy (ports, screens, clone, scaling), approved by the owner. |
+| `hw/` | What is known about the GTS 250, measured on the card: the card, the core bring-up, the 2D and 3D engines, the display, the context program, the registers. `hw/history.md` is the dated hardware log (append-only); `hw/STATUS.md` points to it and to `gates.md`. |
+| `ddi/` | What the Windows 9x DirectX runtime, GDI, the VDD and OPENGL32.DLL really do, as observed; the DDI headers and their provenance; the settled DDI questions. |
+| `compat.md` | Games, benchmarks and SDK samples: what each does, what it needs, how it runs. |
+| `display-policy.md` | The display policy: ports, screens, clone mode, scaling. |
 
-## Working plans
+**Plans and the archive**
 
-`plans/` holds the step-by-step plans of the tracks after phase 6
-(native modesetting, the driver tab, FSAA and its compression, phase 6
-itself, the HAL lock and the fault frame of stabilisation items 11 and
-12, the mini-VDD), and `8800gt.md`, a not-scheduled plan for a second card in the dev
-host. They are working documents with their step status; the facts they
-established are in the knowledge bases, the leftovers in `open-points.md`.
+| Directory | What it holds |
+| --- | --- |
+| `plans/` | Plans not yet executed: the GeForce 8800 GT (`8800gt.md`) and the shadow framebuffer (`shadowfb-plan.md`). Once a plan is executed, its facts are folded into the design documents and the plan moves to `history/plans/`. |
+| `history/` | The project archive, append-only (existing files are never edited): the design and the roadmap as they stood in 2026-11 (`DESIGN-2026-11.md`, `roadmap-2026-11.md`), the full gate log with the runs that did not pass (`gate-log-2026-11.md`), the public-release checklist (`public-release.md`), the record of the runtime's DP2 responses (`dp2-responses.md`), and the executed plans (`plans/`, text unchanged so that section citations still resolve). |
 
-## Release
+The code folders' own documents: `core/`, `core/disp/`, `vxd/`,
+`drv16/`, `hal32/`, `shader/` (with `ir/`, `frontend/`, `backend/nv50/`),
+`gl/`, `gl32/`, `tab32/`, `pushbuf/`, `tools/` and `tests/` each have a
+`README.md`; `architecture.md` section 14 has the tree.
 
-`public-release.md`: the checklist for taking the repository public, and
-what the first release (0.9.0) added on the user side. The project's
-public name is nv50-legacy; the repository and the internal names stay
-nvlegacy (`build.md` "The version"). The user documents
-themselves are outside `docs/`: `README.md` (the front page, users
-first), `RELEASE-NOTES.md` (what is in the version, requirements, known
-limits and issues, tested games), `install/README.md` (the kit's
-`README.TXT`, the short install guide) and `install/BAREMETAL.md` (the
-kit's `GUIDE.TXT`, the full guide). The version is kept in
-`core/include/nv50core/version.h` (`build.md` "The version").
+## Where does a fact live
 
-## History
+A fact is written once, in the place below, and everything else links to
+it.
 
-`history/` holds frozen documents that code comments and provenance files
-still cite by section: `hw-log.md` (the dated hardware log, "STATUS.md
-<date>"), `handover.md` (the 2026-10-30 handover to the hardware, "HANDOVER.md
-§n") and `open-points-2026-11-13.md` (the last diary-style open-points
-list, "OPENPOINTS.md section n"). The knowledge base does not depend on
-them; the live open items are in `open-points.md`.
+| Kind of fact | Place |
+| --- | --- |
+| A register, a method, a measured behaviour of the card | `docs/hw/` topic file, with "(method, date)" |
+| What Windows, the DirectX runtime, the VDD or OPENGL32.DLL does | `docs/ddi/` topic file |
+| How a game, benchmark or sample behaves on the driver | `docs/compat.md` |
+| A toolchain fact (Open Watcom, MinGW, Win98 binaries) | `docs/toolchain.md` |
+| A code contract, invariant or sequence | the code folder's `design.md` (or `README.md` where there is no design.md) |
+| An ioctl's arguments | `core/include/nv50core/api.h` |
+| Why the project is shaped as it is | `docs/design.md`; the decision and its date in `docs/history.md` |
+| Something known to be open | `docs/open-points.md`, and nowhere else |
+| A passed gate | `docs/gates.md` |
+| A tool's purpose and use | `tools/README.md` and the tool folder's README |
+| How to set up a machine | `docs/environment.md`; the reference machines' specifics in `docs/reference-setup.md` |
+| What users get, the known issues | `RELEASE-NOTES.md` (root) |
+| Private matters (troubles of a contributor's own machines that are not the driver's, purchases) | `journal.md` at the root, gitignored; never in tracked files |
+
+## Rules for writing
+
+- Present tense. A fact may carry one evidence parenthesis, "(method,
+  date)"; no times of day, no step ids as headings, no "first results".
+- Closing an open item means: the fact goes into its reference document
+  and the item is deleted from `open-points.md`, in the same commit.
+- A code change updates its folder's `README.md` or `design.md` in the
+  same commit.
+- Before renaming a file or a heading, grep for citations and fix them.
+  Numbered sections, the design's directions and numbered questions are
+  never renumbered: code comments cite them.
+- Generic text names no machine; the reference machines are "the
+  reference host", "the reference VM", "the test PC", "card A" and
+  "card B" (`reference-setup.md`).
+- Every document opens with an introduction; files over about 200 lines
+  get a contents list.
+- `docs/history/` and `docs/hw/history.md` are append-only; `ref/` is
+  never touched.
+
+## For agents and for humans
+
+- **Agents** start with the root `CLAUDE.md` (build and test commands,
+  the non-negotiable rules, where to look), then this map.
+- **Humans** new to the project: the root `README.md`, then `design.md`,
+  then `architecture.md`; `CONTRIBUTING.md` for how changes are made;
+  `environment.md` and `testing.md` before touching a card.
+- **Users** of the driver: the root `README.md`, `RELEASE-NOTES.md`, and
+  the kit's guides (`install/README.md`, `install/BAREMETAL.md`).

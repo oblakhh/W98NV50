@@ -1,24 +1,41 @@
-# SDK sample matrix
+# DirectX SDK samples
 
-Which DirectX SDK samples gate which phase, and how each is judged
-(golden image from Windows XP on the same card, `tools/capture/compare.py`
-threshold, or "completes without error" for non-visual ones).
+Which DirectX SDK samples are run against the driver, where their
+binaries come from, how they are run and judged, and the result of each.
+The samples cover DirectDraw (DX7.0a SDK), DX7 Direct3D (DX7.0a SDK) and
+DX8 Direct3D (DX8.1 SDK); what individual samples taught about the
+runtime and the driver is in [docs/compat.md](../../docs/compat.md), and
+the test programs that check the driver pixel by pixel are in
+[docs/testing.md](../../docs/testing.md).
 
-| Phase | Sample | Judged by |
+## Getting and running the samples
+
+| SDK | Source | Samples |
 | --- | --- | --- |
-| 3 | DX7 SDK ddraw: DDEx1–DDEx5, Donuts, SpaceDonuts, Stretch, Overlay (deferred) | completes, visual check |
-| 5 | DX7 SDK d3d: Tutorials 1–6, BumpEarth, Lightmap, EnvCube, Billboard, Fog, MFCFog | golden images |
-| 6 | DX8.1 SDK: VertexShader, PixelShader, Dolphin, SkinnedMesh, SphereMap, VolumeTexture, PointSprites, ShadowVolume | golden images |
-| 7 | DX9 SDK (Oct 2004 or earlier, 98-compatible): HLSLWithoutEffects, Instancing, HDRLighting (fp16), ShadowMap, PixelMotionBlur, MultiRenderTargets (CubeMapGS is DX10, skip) | golden images |
+| DirectX 7.0a SDK | archive.org item `dx7adxf`, `dx7adxf.exe` (MD5 e55086ddcef274fbfe47fc3199ae4386) | DirectDraw: `DXF/samples/multimedia/ddraw/bin`; Direct3D: `DXF/samples/multimedia/d3dim/bin`; the five tutorials built from `src/tutorials` with MinGW |
+| DirectX 8.1 SDK | archive.org, `dx81sdk_full.exe` (MD5 28533018267fa278bb1c603a67d86d2f) | `DXSDK/samples/Multimedia/Direct3D/bin`; media found through the `DX81SDK Samples Path` registry value |
 
-Golden images live in `tests/golden/<sample>/<res>.png`, captured from XP
-with the official NVIDIA driver at identical settings.
+The binaries reach the guest on a CD image. Full screen is a sample's
+Alt-Enter switch (640x480x16 for the DX7 samples); windowed is the
+desktop (1024x768x32) or, for the DX8.1 samples, their default 400x300x32
+device. A sample passes when it runs on the hardware device (the T&L HAL
+for DX7, the HAL for DX8) and its picture is right.
 
-## Results
+**How they are judged**: by eye (photos of the card's monitor for the
+first runs, then the capture device), by frames read out of VRAM through
+BAR1 (`tools/vm/fbdump.py`), and, where a picture needed proof, by both
+flip buffers read out of the guest. Golden images taken with NVIDIA's
+driver under Windows XP were planned (`tests/golden/<sample>/<res>.png`,
+compared by `tools/capture/compare.py`) and have not been taken; the DX7
+reference rasterizer is not installed (the SDK ships only its symbols).
+Pixel-exact checks are the job of the test programs (`ddtest`, `d3dtest`,
+`d3d8test`).
 
-Phase 3, DX7.0a SDK binaries (`DXF/samples/multimedia/ddraw/bin`), GTS 250 in
-the Win98 SE VM, nv50.drv + nv50core.vxd (API 3) + nv50hal.dll, judged by
-webcam photos of the card's monitor (details: docs/hw/STATUS.md 2026-11-02):
+## DX7.0a SDK: DirectDraw samples
+
+The GTS 250 in the reference VM, nv50.drv + nv50core.vxd + nv50hal.dll,
+judged by photos of the card's monitor (2026-11-02; details in
+[docs/hw/history.md](../../docs/hw/history.md), 2026-11-02):
 
 | Sample | Mode | Result |
 | --- | --- | --- |
@@ -31,29 +48,28 @@ webcam photos of the card's monitor (details: docs/hw/STATUS.md 2026-11-02):
 | Stretch | desktop 1024x768x32, windowed | 1x1, 3x3, 3x1 stretches through a clipper: right |
 | Wormhole | 640x480x8 | palette animation: right |
 | FSWindow | 640x480x16 | flip chain with a GDI dialog over it: right |
-| DDOverlay | | "no overlays" (none advertised; deferred). Mosquito, the other overlay sample, not run |
-| ModeTest | | lists 640x480..1600x1200 at 8/16/32 |
+| DDOverlay | | "no overlays" (none advertised). Mosquito, the other overlay sample, not run |
+| ModeTest | | lists 640x480..1600x1200 at 8/16/32 (the VBE path) |
 
-Phase 5 D5, DX7.0a SDK Direct3D samples (`DXF/samples/multimedia/d3dim/bin`)
-and the five DX7 tutorials (built from `src/tutorials` with MinGW), GTS 250
-in the Win98 SE VM, nv50hal.dll, on the T&L HAL device unless noted.
-Full screen is the samples' Alt-Enter switch, 640x480x16; windowed is the
-1024x768x32 desktop. Judged by webcam photos of the card's monitor, and for
-EnvCube by both flip buffers read out of the guest (`tools/vm/fbdump.py`).
-Details: docs/hw/STATUS.md 2026-11-03. The DX7 SDK has five tutorials, not
-six as the table above says.
+## DX7.0a SDK: Direct3D samples and tutorials
+
+All 27 samples and the five tutorials (the DX7 SDK has five, not six),
+the reference VM, nv50hal.dll, on the T&L HAL device unless noted;
+judged by photos of the card's monitor, and for EnvCube by both flip
+buffers read out of the guest (2026-11-03; details in
+[docs/hw/history.md](../../docs/hw/history.md), 2026-11-03):
 
 | Sample | Mode | Result |
 | --- | --- | --- |
 | Bend | full screen | right |
 | Billboard | full screen | right |
-| Boids | full screen; two windowed at once | right (two processes at once since the msvcrt fix) |
-| BumpEarth | windowed | right. Alt-Enter or maximising: the sample's own "Generic application error" on any device rebuild (STATUS.md) |
+| Boids | full screen; two windowed at once | right (two processes at once) |
+| BumpEarth | windowed | right. Alt-Enter or maximising: the sample's own "Generic application error" on any device rebuild ([docs/compat.md](../../docs/compat.md)) |
 | BumpWaves | full screen | right (managed V8U8 bump map) |
 | ClipMirror | full screen | right (user clip planes) |
 | Compress | full screen | right (DXT1) |
 | Dolphin | full screen | right |
-| EnvCube | windowed, full screen | right (render to cube faces; full screen since the flip-chain handle fix) |
+| EnvCube | windowed, full screen | right (render to cube faces) |
 | Filter | full screen | right |
 | Fireworks | full screen | right |
 | Flare | full screen | right |
@@ -78,27 +94,36 @@ six as the table above says.
 | Tutorial Texture | windowed | right |
 | Tutorial Enumerate | windowed | lists RGB Emulation, Direct3D HAL, Direct3D T&L HAL; on the HAL device right (lit cones). The T&L HAL choice exits at once: the tutorial puts the Z buffer in video memory only for IID_IDirect3DHALDevice (winmain.cpp:424), and a hardware device does not take a system-memory Z buffer |
 
-D7 (2026-11-07), DX8.1 SDK binaries (`DXSDK/samples/Multimedia/Direct3D/bin`
-from archive.org's `dx81sdk_full.exe`, MD5 28533018267fa278bb1c603a67d86d2f;
-media through the `DX81SDK Samples Path` registry value), GTS 250 in the
-Win98 SE VM with the DX9.0c runtime, nv50hal.dll at ab6d00b, the samples'
-default windowed 400x300x32 device. Judged by screen dumps through BAR1
-(`tools/vm/fbdump.py`, captures of 2026-11-07, not in the repository;, "before" =
-first run, "after" = with the fixes). "sw vp" / "mixed vp": the sample
-chose software or mixed vertex processing itself (no vertex shaders or
-vertex blending advertised).
+## DX8.1 SDK: Direct3D samples
+
+The reference VM with the DX9.0c runtime, nv50hal.dll, the samples'
+default windowed 400x300x32 device, judged by screen dumps through BAR1
+(`tools/vm/fbdump.py`; captures not in the repository). First run at
+ab6d00b (2026-11-07, a fixed-function driver), then with vertex and
+pixel shaders offered (2026-11-07). "sw vp" / "mixed vp": the sample
+chose software or mixed vertex processing itself.
 
 | Sample | Result |
 | --- | --- |
 | BillBoard, BumpEarth, BumpLens, ClipMirror, DotProduct3, Emboss, FishEye, Lighting, MFCFog, MFCTex, Pick, ProgressiveMesh, StencilDepth (D24S8), StencilMirror, Text3D | right |
-| BumpUnderWater, OptimizedMesh, ShadowVolume, Water | right since the state blocks (first run: black, or the mesh missing: CD3DFont's alpha test and blending stayed set) |
-| CubeMap | right since short strides are accepted (the teapot was refused: FVF 0x112 over 24-byte vertices) |
-| BumpWaves | right since `D3DPTEXTURECAPS_PROJECTED` (the water was undivided stripes) |
+| BumpUnderWater, OptimizedMesh, ShadowVolume, Water | right (they need state blocks: CD3DFont's alpha test and blending stay set without them) |
+| CubeMap | right (FVF 0x112 over 24-byte vertices: short strides are legal) |
+| BumpWaves | right (needs `D3DPTEXTURECAPS_PROJECTED`) |
 | EnhancedMesh | draws the mesh; N-patches are not advertised, so no tessellation |
 | Cull | draws; its second (debug) view not judged |
-| PointSprites, SphereMap, VertexBlend, SkinnedMesh (mixed vp) | right through the runtime's vertex processing |
-| BumpSelfShadow, MFCPixelShader | on the HAL since phase 6 (2026-11-07): BumpSelfShadow's Earth bump-mapped, MFCPixelShader's shader 0 (the other five not yet switched to) |
-| VolumeFog | on the HAL since A8R8G8B8 render targets (phase 6, 2026-11-07): fog volume among green pillars, not yet judged against a reference |
-| VertexShader, DolphinVS | hardware vertex processing since phase 6 (2026-11-07), right |
+| PointSprites | right on "HAL (hw vp)": 422 fps, the sparks as textured point sprites with their reflection (2026-11-15) |
+| SphereMap, VertexBlend, SkinnedMesh (mixed vp) | right through the runtime's vertex processing |
+| BumpSelfShadow, MFCPixelShader | on the HAL with pixel shaders: BumpSelfShadow's Earth bump-mapped, MFCPixelShader's shader 0 (the other five not switched to) |
+| VolumeFog | on the HAL (A8R8G8B8 render targets): a fog volume among green pillars, not judged against a reference |
+| VertexShader, DolphinVS | hardware vertex processing, right |
 | VolumeTexture | volume textures not advertised: reference rasterizer |
 | RTPatch | patches not advertised: reference rasterizer |
+
+The table names 34 samples; the gate log counts 36. Which two are
+missing here is not settled ([docs/open-points.md](../../docs/open-points.md)).
+
+## DX9 SDK samples
+
+Not run. With Direct3D ending at DX8.1 they matter only as DX9
+applications on the DX8-level device
+([docs/ddi/runtime.md](../../docs/ddi/runtime.md) section 8).

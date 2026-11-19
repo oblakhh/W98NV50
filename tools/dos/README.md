@@ -1,0 +1,32 @@
+# tools/dos: DOS programs for the card
+
+Small DOS programs, built with Open Watcom, that look at the PCI bus and
+at what DOS programs and games meet on the card: in plain DOS before
+Windows, and in a full-screen DOS box under the driver. They are in the
+bare-metal kit's `BENCH\` (install/BAREMETAL.md sections 2 and 6) and
+write their answers to the screen, to a log file on C: and, step by
+step, to port 0xE9 (QEMU's debugcon in the VM, so the last step before a
+crash is on the host). How they are used: [docs/tools.md](../../docs/tools.md).
+
+Each directory's `build.sh` writes into `build/dos/<name>/` (Open Watcom
+at `/opt/watcom` or `$WATCOM`); `make baremetal` runs them.
+
+| Program | What | Kind |
+| --- | --- | --- |
+| `pcidump/` (`PCIDUMP.EXE`, `PCISET.EXE`) | `PCIDUMP`: every PCI function's IDs, BARs, IRQ line and pin, the bridges' bus numbers and I/O/memory windows, 256 bytes of the LPC bridge, every bridge and every card, the LPC PIRQ routing, the `$PIR` table with its checksum and INT 1Ah B10Eh; writes nothing. `PCISET BB:DD.F REG.W VALUE`: single register writes with read-back. The address map changes with the cards in the slots, so ranges for `PCISET` come from a dump of the same configuration | 16-bit DOS |
+| `vgatest/` (`VGATEST.EXE`) | `VGATEST [seconds] [13]`: colour bars in mode 13h, then in VBE 0101h (640x480x256, banked through 4F05h), then the starting mode again; the INT 10h answers to the screen and `C:\VGATEST.LOG`. The drawing builds its far pointers per row: one build through Open Watcom's `-ox` trashed the DOS box's memory (2026-11-15; the compiler finding is written up in `issues/`) | 16-bit DOS |
+| `lfbtest/` (`LFBTEST.EXE`, `DOS32A.TXT`, `selftest.sh`) | `LFBTEST [seconds] [mode]`: VBE 4F00h/4F01h for a 640x480 mode with the linear framebuffer (32, else 24, else 8 bpp; or the hex `mode` given), the card's BAR1/BAR3 from the PCI BIOS (PhysBasePtr lies at BAR3 + 16 MiB on the GTS 250), 4F02h with bit 14, DPMI 0800h on PhysBasePtr, colour bars in a white frame through that mapping (8 bars: red, green, blue, yellow, cyan, magenta, grey, black; at 8 bpp VGATEST's 15), read back, held `seconds` (default 5), mode 3 again; `C:\LFBTEST.LOG` (appended before the way back too). The check of BAR3's VBE alias (`docs/hw/display.md` "Framebuffer address"): with the alias the bars show in a full-screen DOS box under the driver, without it the screen stays black | 32-bit DOS, DOS/32A bound in |
+| `vbepace/` (`VBEPACE.EXE`, `DOS32A.TXT`, `selftest.sh`) | `VBEPACE [seconds] [phases] [mode]`: what a DOS game's timing and page flips meet, measured inside the DOS program with the time-stamp counter: `h` a loop whose gaps are the stretches the program did not run, `t` the same under a 120 Hz timer (PIT and INT 8 as Build-engine games set them: the ticks' intervals, late and made-up ticks), `v` the VBE mode (800x600x8 with a linear framebuffer, or the hex `mode`) and port 3DAh's retrace period and length, then page flips through a ring of up to 7 pages with the timer running: `w` 4F07h BL=80h, `n` the program's own wait and BL=00h, `f` BL=00h unsynchronised, `p` the protected-mode interface (4F0Ah), `c` the VGA's CR0C/CR0D alone through the ports once a retrace (for the driver's trap of the display start), `m` the linear framebuffer's speed (a page filled a byte at a time in columns and rows: ns a byte); each call's length and the flips' intervals as histograms. The pages carry a white band over their last tenth, so `tools/capture/capwatch.py` counts frames shown from a wrong start. The phases run in the order given (`vhtwnfp` runs the loops full screen). Report to the screen and `C:\VBEPACE.LOG`; puts the PIT and INT 8 back | 32-bit DOS, DOS/32A bound in |
+
+**The 32-bit programs bind the DOS/32 Advanced DOS Extender** into the
+executable (`wcl386 -bt=dos -l=dos32a`: the extender is the stub, no
+second file to ship), with its licence next to them as `DOS32A.TXT` (its
+acknowledgment is in install/BAREMETAL.md). Not DOS/4GW: in a Windows 98
+DOS box on a PC with 4 GB, DOS/4GW 1.97 stops with "DOS/16M error: [6]
+not enough memory to load program" (the test PC, 2026-11-15).
+
+**Self-tests.** `lfbtest/selftest.sh` and `vbepace/selftest.sh` run the
+program under FreeDOS in a throwaway QEMU with QEMU's own VGA (no card,
+no Windows VM): they test the program, not the numbers. LFBTEST's draws
+0142h (640x480x32) and 0101h, reads them back and refuses a bad mode
+(2026-11-15).

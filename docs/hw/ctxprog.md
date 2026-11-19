@@ -1,10 +1,22 @@
 # NV92 PGRAPH context program (ctxprog) and initial context (ctxvals)
 
-Verified on the GTS 250 on 2026-11-01: nouveau uploads exactly
-`nv92_ctxprog[]` (mmiotrace), the unit mask 0x1540 reads `f30f00ff` and
-matches the generator's input, and PGRAPH runs with the committed program
-(`bringup.md`). The "to verify" section at the end records what each
-check found.
+This document describes the PGRAPH context-switch microcode and the
+default context image the core uploads for the G92b: how nouveau's
+generator is run offline and committed, which hardware inputs it reads,
+what it produces for this card, the upload and per-channel sequences, and
+how the result is checked. It is for anyone touching `core/gr.c`, the
+generator in `tools/gen/ctxprog/`, or a port to another Tesla chip. The
+bring-up around it is in `bringup.md`.
+
+Contents: What it is · How the harness reproduces nouveau · Hardware
+inputs · Result for the GTS 250 parameters · Upload sequence · Cross-checks
+done (offline) · Verified on the card · Corrections to the provisional
+header
+
+The committed program is the one nouveau uploads to this card, and PGRAPH
+runs with it: the unit mask 0x1540 reads `f30f00ff` and matches the
+generator's input, and a mmiotrace shows nouveau writing exactly
+`nv92_ctxprog[]` (2026-11-01; "Verified on the card").
 
 ## What it is
 
@@ -65,14 +77,14 @@ Every input the generator consumes (found by reading all of `ctxnv50.c` and
 | Input | Where read | Value used | Effect for chipset 0x92 |
 | --- | --- | --- | --- |
 | `device->chipset` | ~218 comparisons | `0x92` | everything |
-| `nvkm_rd32(0x1540)` | `nv50_gr_construct_mmio`, `_xfer1`, `_xfer2` (3 reads per mode, 6 total) | `0x030f00ff` **expected, unverified** | bits `0x03ff03ff` change the output |
+| `nvkm_rd32(0x1540)` | `nv50_gr_construct_mmio`, `_xfer1`, `_xfer2` (3 reads per mode, 6 total) | `0x030f00ff` (the card reads `f30f00ff`: the same in the mask) | bits `0x03ff03ff` change the output |
 | `device->fb->ram->type` | `nv50_gr_construct_mmio`, 0x407d08 default, only in the `chipset >= 0xa0` branch | `gddr3` (placeholder) | none: output identical for all 14 RAM types (harness checks; for 0xa0 it does flag a difference, so the probe works) |
 
 The "bits that change the output" mask is measured, not reasoned: the
 harness flips each of the 32 bits of the 0x1540 value and compares
 program, size and image.
 
-### 0x1540 bit layout and the expected GTS 250 value
+### 0x1540 bit layout and the GTS 250's value
 
 0x1540 is PBUS `HWUNITS_0` (envytools `rnndb/bus/pbus.xml`, variant
 G80:GF100): bits 0–15 `TPC_MASK`, 16–23 `PART_MASK` (memory partitions),
@@ -100,14 +112,14 @@ the bits the generator uses:
 
     TPC 0x00ff | PART 0x0f << 16 | MP 0x3 << 24  =  0x030f00ff
 
-**Expected, unverified on hardware.** The live register will also have bits
-outside the mask set (at least bit 28, likely 30); they do not affect the
-generator. The "16 ROPs" of the retail spec do not appear directly: the
-generator only sees the 4 partitions.
+The card reads `f30f00ff` (`nvapeek`, 2026-11-01): the same in the
+generator's bits, plus bits 28-31 (UNK28, UNK29, VDEC, UNK31) outside the
+mask, which do not affect the generator. The "16 ROPs" of the retail spec
+do not appear directly: the generator only sees the 4 partitions.
 
 `nv92_ctxprog_units_ok(live)` compares only the `0x03ff03ff` bits. The core
-must call it with the live 0x1540 before uploading and refuse (log and fail
-`nv50_gr_init`) on mismatch. A cut-down G92 (e.g. 7 TPs, `0x030f007f`) gives
+calls it with the live 0x1540 before uploading and refuses (log and fail
+`nv50_gr_init`) on mismatch (`nv50_core_check`, `docs/hw/bringup.md`). A cut-down G92 (e.g. 7 TPs, `0x030f007f`) gives
 a different program (240 words) and must be regenerated, not patched.
 
 ## Result for the GTS 250 parameters
@@ -125,7 +137,7 @@ Context image layout (from the listing): words 0x00–0x3f header (word 1 is
 0x2dd2 × 8 words; xfer area 2 ("mp") at word 0x173c0, 0x43e × 8 words; then
 0x400 words of padding (`ctxvals_pos += 0x400`, "no idea why you need it").
 
-## Upload sequence (for the gr.c port)
+## Upload sequence
 
 From `gr/nv50.c nv50_gr_init()` and `gr/ctxnv50.c nv50_grctx_init()`; order
 matters, do not tidy:
@@ -181,13 +193,16 @@ checked against ref/linux 5b0764a53235:
    start + vctx->inst->size - 1`, i.e. with the **rounded** size
    (start + 0x66fff). Note that +0x2c ORs in `lower_32_bits(start)`, not
    `upper_32_bits(start)`; that is what both `g84.c` and `fifo/nv50.c` write.
-   Recorded as written; check against a dump of nouveau's engine block.
+   The core writes it the same way and the card accepts it (4 channels
+   switching PGRAPH contexts for 2 minutes, 1138 re-creates in an hour,
+   2026-11-01; `docs/hw/bringup.md` simgpu finding 1). Not compared with a
+   dump of nouveau's own engine block.
 
-For our core: allocate `NV92_CTXVALS_ALLOC_SIZE` bytes, 4 KiB-aligned and
-contiguous, in instance memory (keeping rule 6: nouveau's VRAM heap already
-excludes the VBIOS-owned tail; ours must too); zero at least the first
-`NV92_CTXVALS_SIZE` bytes; write each `nv92_ctxvals[k].val` at
-`nv92_ctxvals[k].off`; then fill the engine block as above. The same text
+The core does the same: it allocates `NV92_CTXVALS_ALLOC_SIZE` bytes,
+4 KiB-aligned and contiguous, in instance memory (rule 6: like nouveau's
+VRAM heap, the carve-out excludes the VBIOS-owned tail); zeroes at least
+the first `NV92_CTXVALS_SIZE` bytes; writes each `nv92_ctxvals[k].val` at
+`nv92_ctxvals[k].off`; then fills the engine block as above. The same text
 is in the header comment of `core/gr_ctxprog.c`.
 
 Register roles per envytools `envydis/ctx.c` (header comment, G80): 0x400320
@@ -229,42 +244,49 @@ channel, 0x400784 the channel used for context memory access.
   block built by `nv50_gr_construct_mmio_ddata`, which has `chipset >= 0x94`
   extras).
 
-## To verify on the card (phase 0/1, needs the GTS 250)
+## Verified on the card
 
-1. **PMC_BOOT_0** chipset field = 0x92 for the G92b (nouveau has a single
-   `nv92_chipset` entry for 0x92; G92b reporting 0x92 is assumed).
-2. **Read 0x1540** (`nv50tool` peek, card on vfio-pci or under nouveau) and
-   check `(live ^ 0x030f00ff) & 0x03ff03ff == 0`. Record the full value in
-   `docs/hw/` and `ref/dumps/`. If it differs, regenerate with the live value
-   (`UNITS=` in `extract-ctxprog.sh`); do not hand-edit.
-3. **Compare the uploaded program with nouveau's.** Since the generator is
-   deterministic in (chipset, 0x1540, RAM type), confirming 1 and 2 already
-   implies nouveau uploads exactly `nv92_ctxprog[]`. Direct evidence, two ways:
-   - *mmiotrace*: enable the kernel's mmiotrace tracer before
-     `modprobe nouveau`; the trace should show a 32-bit write of 0 to
-     BAR0 + 0x400324 followed by 259 writes to BAR0 + 0x400328. Compare the
-     values with `nv92_ctxprog[]` (`build/ctxprog/harness --writes` prints the
-     expected sequence as BAR0 offset and value).
-   - *read back the code RAM* after nouveau init: 0x400328 is write-only. Per
-     envytools `envydis/ctx.c`, with the ctxprog stopped, write the PC
-     (0x400310) and poke 0x400304 with bits 0 and 1 set ("reload the opcode
-     register from current PC, but nothing else happens"); 0x400308 then holds
-     the instruction. Do this only with PGRAPH idle and no channel switch
-     pending; this procedure is from the envytools comment, untested.
-4. **Context size**: nouveau has no direct readout of `gr->size`; check
-   indirectly that a channel created by our core with a 0x66700-byte context
-   survives a context switch (phase 1).
+Each check was planned before the card was available and done on it on
+2026-11-01:
 
-## Errors found elsewhere
+1. **PMC_BOOT_0**: chipset field 0x92 for the G92b (`092a80a2`; nouveau
+   has a single `nv92_chipset` entry for 0x92). `docs/hw/card.md`.
+2. **0x1540** reads `f30f00ff`: `(live ^ 0x030f00ff) & 0x03ff03ff == 0`
+   (`nvapeek` under nouveau, `nv50tool info` over VFIO). A card that
+   differs needs a regeneration with its live value (`UNITS=` in
+   `extract-ctxprog.sh`), never a hand edit.
+3. **nouveau uploads exactly `nv92_ctxprog[]`**: in a complete mmiotrace
+   (`ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz`) nouveau writes
+   0x400324 = 0, then 259 words to 0x400328, identical in order and value
+   to `build/ctxprog/harness --writes` (BAR0 offset and value). It does so
+   when kmscube first uses PGRAPH, not at bind. Since the generator is
+   deterministic in (chipset, 0x1540, RAM type), 1 and 2 already implied
+   it.
+4. **Context size**: nouveau has no direct readout of `gr->size`;
+   channels created by the core with a 0x66700-byte context switch PGRAPH
+   contexts for 2 minutes on 4 channels and survive 1138 re-creates in
+   the 1 h stress run (`docs/hw/bringup.md` "Stress results").
 
-- `core/hw/nv50_regs.h` (provisional, hand-written) has
-  `NV_PGRAPH_CTXPROG_IDX 0x400320` and `NV_PGRAPH_CTXPROG_DATA 0x400324`.
-  nouveau `nv50_grctx_init()` writes the index to **0x400324** and the data to
-  **0x400328**; envydis `ctx.c` agrees and names 0x400320 the CMD register.
-- The same file comments `NV_PGRAPH_CTXCTL_CUR 0x400784` as "current
-  context"; envydis describes 0x400784 as the channel used for ctxprog memory
-  accesses, and nouveau `nv50_gr_intr` reads the current channel from
-  **0x40032c** (`& 0x0fffffff`). Not changed here (core/hw/ is owned by the
-  rnndb regeneration).
-- The old `extract-ctxprog.sh` stub said the program is readable back "from
-  0x400324"; it is not (see 3 above).
+Another way to read the code RAM back, untested: 0x400328 is write-only;
+per envytools `envydis/ctx.c`, with the ctxprog stopped, write the PC
+(0x400310) and poke 0x400304 with bits 0 and 1 set ("reload the opcode
+register from current PC, but nothing else happens"); 0x400308 then holds
+the instruction. Only with PGRAPH idle and no channel switch pending.
+
+## Corrections to the provisional header
+
+The hand-written `core/hw/nv50_regs.h` that preceded the generated one
+had two ctxprog registers wrong; the generated header has them right
+(`docs/hw/registers.md` "Corrections to the provisional hand-written
+header"):
+
+- `NV_PGRAPH_CTXPROG_IDX 0x400320` and `NV_PGRAPH_CTXPROG_DATA 0x400324`:
+  nouveau `nv50_grctx_init()` writes the index to **0x400324** and the
+  data to **0x400328**; envydis `ctx.c` agrees and names 0x400320 the CMD
+  register.
+- `NV_PGRAPH_CTXCTL_CUR 0x400784` as "current context": envydis describes
+  0x400784 as the channel used for ctxprog memory accesses, and nouveau
+  `nv50_gr_intr` reads the current channel from **0x40032c**
+  (`& 0x0fffffff`).
+- The code RAM is not readable back "from 0x400324", as an early
+  `extract-ctxprog.sh` stub said (see above).

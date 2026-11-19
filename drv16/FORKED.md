@@ -14,8 +14,8 @@ nv50core.vxd glue, `ddi16/`) is ours.
 | enable.c | enable.c | framebuffer from VBE + GET_INFO bar1_lin instead of FBHDA |
 | modes.c | modes.c | VBE through drv16/vbe.c and the native path (MODE_LIST/MODE_SET); every mode set and Disable report the screen (SCREEN_SET); no FBHDA, no SVGA/QEMU paths |
 | palette.c | palette.c | VGA DAC ports (no FBHDA) through PALETTE_SET; DDIGammaRamp (from dibcall.c) through GAMMA_SET/GET |
-| control.c | control.c | escapes only; DirectDraw/3D parts removed until phase 3; OPENGL_GETINFO answers our ICD's name (NV50GL) instead of vmdisp9x's Mesa and wrapper names |
-| dibcall.c | dibcall.c | DIB engine software cursor only (no VxD cursor), DDIGammaRamp moved to palette.c; BitBlt is ours (accel.c), replacing the HWBLT stub |
+| control.c | control.c | escapes: DCICOMMAND to our DirectDraw hand-off (dd.c), the private NV50_ESC_* escapes, OPENGL_GETINFO answers our ICD's name (NV50GL) instead of vmdisp9x's Mesa and wrapper names; the FBHDA and TV-out escapes removed |
+| dibcall.c | dibcall.c | the display engine's hardware cursor on the native path (hwcur.c), the DIB engine's software cursor otherwise; DDIGammaRamp moved to palette.c; BitBlt is ours (accel.c), replacing the HWBLT stub |
 | dibthunk.asm | dibthunk.asm | no forwarder for BitBlt |
 | scrsw.c, sswhook.asm | scrsw.c, sswhook.asm | includes; SwitchToBgnd reports the screen not Windows' (SCREEN_SET), waits for the GPU and parks the native display |
 | dbgprint.c | dbgprint.c | port 0xE9 only, no UART code; on a PC the lines go to nv50core.vxd's log ring (LOG_WRITE, api.h "log") |
@@ -26,4 +26,4 @@ nv50core.vxd glue, `ddi16/`) is ours.
 
 Not forked: vmdisp9x's `ddk/*.h`, `minidrv.h` and `vmm.h` (headers are
 written fresh, docs/history/handover.md §9.2; `ddi16/`), its VxDs, `pm16_calls*.c`
-(FBHDA protocol) and `dddrv.c` (DirectDraw, phase 3).
+(FBHDA protocol) and `dddrv.c` (its DirectDraw; ours is `dd.c` with nv50hal.dll).
