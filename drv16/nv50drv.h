@@ -100,7 +100,7 @@ void fb_rebase(DWORD off);              /* modes.c at every mode set; logs the b
 extern DWORD VDDEntryPoint;
 extern WORD  OurVMHandle;
 
-/* accel.c: the GDI channel (drv16/README.md D2/D3) */
+/* accel.c: the GDI channel (drv16/design.md section 3) */
 BOOL accel_init(void);                  /* open the channel once the mode is set; FALSE = software only */
 void accel_sync(void);                  /* wait until the GPU has finished what we gave it */
 BOOL accel_fill(WORD x0, WORD y0, WORD x1, WORD y1, DWORD color);  /* solid rectangle on the screen */

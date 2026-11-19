@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * accel.c - nv50.drv's GDI channel (drv16/README.md D2/D3).
+ * accel.c - nv50.drv's GDI channel (drv16/design.md section 3).
  *
  * The driver opens one channel through nv50core.vxd (CHAN_CREATE, which
  * also brings up the engines on first use), gives each of its memory
@@ -505,7 +505,7 @@ static DWORD n_fill, n_copy, n_soft;   /* counts for the debug log */
 static DWORD n_cursor_sync;             /* operations that waited because of the cursor */
 
 /* Why a BitBlt went to the DIB engine, for choosing what to accelerate
- * next (drv16/README.md D3); logged with the GPU counts. */
+ * next (drv16/design.md section 3); logged with the GPU counts. */
 enum { WHY_OFF, WHY_DST_MEM, WHY_BOUNDS, WHY_BRUSH, WHY_SRC_MEM, WHY_GPU, WHY_SMALL, WHY_N };
 
 /* Pure fills (no destination or source read) smaller than this go to the

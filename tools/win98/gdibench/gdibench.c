@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * gdibench.c - times the GDI operations a Win98 desktop is made of, with
- * nv50.drv's GPU drawing on and off (drv16/README.md D3 "desktop visibly
- * faster"; docs/hw/STATUS.md has the numbers).
+ * nv50.drv's GPU drawing on and off (drv16/design.md section 3,
+ * "Measured effect"; docs/hw/STATUS.md has the numbers).
  *
  * Covers the screen with a topmost popup, hides the cursor (so the DIB
  * engine never has to exclude it), and runs each test twice: GPU drawing

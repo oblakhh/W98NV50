@@ -102,7 +102,7 @@ WORD WINAPI __loadds SaveScreenBitmap( LPRECT lpRect, WORD wCommand )
 }
 
 /* BitBlt: the GPU takes fills and screen-to-screen copies it can do
- * (accel.c, drv16/README.md D3); everything else goes to the DIB engine.
+ * (accel.c, drv16/design.md section 3); everything else goes to the DIB engine.
  * nvlegacy: replaces upstream's HWBLT stub (drv16/FORKED.md). */
 BOOL WINAPI __loadds BitBlt( LPDIBENGINE lpDestDev, WORD wDestX, WORD wDestY, LPPDEVICE lpSrcDev,
                     WORD wSrcX, WORD wSrcY, WORD wXext, WORD wYext, DWORD dwRop3,

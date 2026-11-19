@@ -220,7 +220,7 @@ $(OUT)/gammatest/gammatest.exe: gammatest/gammatest.c ../../core/include/nv50cor
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lddraw -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# D3 measurement (drv16/README.md): GDI operations timed with nv50.drv's GPU
+# The GDI measurement (drv16/design.md section 3): GDI operations timed with nv50.drv's GPU
 # drawing on and off (escape NV50_ESC_ACCEL); results where the driver logs (TLOG).
 gdibench: $(OUT)/gdibench/gdibench.exe
 $(OUT)/gdibench/gdibench.exe: gdibench/gdibench.c $(TLOG)
