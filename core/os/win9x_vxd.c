@@ -423,7 +423,7 @@ static void cpu_wrmsr(u32 msr, u32 lo, u32 hi);
 
 static u32 pat_pt_lin[256];             /* page table mappings, per 4 MB of the BAR */
 
-static int bar_pat_write_combine(u32 lin, u32 phys, u32 size)
+static int bar_pat_write_combine(const char *what, u32 lin, u32 phys, u32 size)
 {
     u32 edx = 0, lo = 0, hi = 0, cr3, pd_lin, i, npages = size >> 12, done = 0;
     volatile u32 *pd, *pt = 0;
@@ -431,13 +431,13 @@ static int bar_pat_write_combine(u32 lin, u32 phys, u32 size)
 
     cpu_cpuid1(&edx);
     if (!(edx & (1u << 16))) {
-        os_warn("bar1: no PAT on this CPU, framebuffer stays uncached");
+        os_warn("%s: no PAT on this CPU, it stays uncached", what);
         return -1;
     }
     cr3 = cpu_read_cr3();
     pd_lin = vmm_map_phys_to_linear(cr3 & ~0xFFFu, 4096, 0);
     if (pd_lin == 0xFFFFFFFFu) {
-        os_warn("bar1: cannot map the page directory (CR3 %08x)", cr3);
+        os_warn("%s: cannot map the page directory (CR3 %08x)", what, cr3);
         return -1;
     }
     pd = (volatile u32 *)pd_lin;
@@ -445,14 +445,14 @@ static int bar_pat_write_combine(u32 lin, u32 phys, u32 size)
     for (i = 0; i < npages; i++) {
         u32 l = lin + (i << 12), pde = pd[l >> 22], pte;
         if (!(pde & PTE_P) || (pde & PDE_PS)) {
-            os_warn("bar1: PDE %08x for %08x is %s, framebuffer stays uncached", pde, l,
+            os_warn("%s: PDE %08x for %08x is %s, it stays uncached", what, pde, l,
                     (pde & PTE_P) ? "a 4 MB page" : "not present");
             return -1;
         }
         if ((l >> 22) != pt_index) {
             u32 m = (l >> 22) - first_pde < 256u ? vmm_map_phys_to_linear(pde & ~0xFFFu, 4096, 0) : 0xFFFFFFFFu;
             if (m == 0xFFFFFFFFu) {
-                os_warn("bar1: cannot map the page table at %08x", pde & ~0xFFFu);
+                os_warn("%s: cannot map the page table at %08x", what, pde & ~0xFFFu);
                 return -1;
             }
             pat_pt_lin[(l >> 22) - first_pde] = m;
@@ -461,7 +461,7 @@ static int bar_pat_write_combine(u32 lin, u32 phys, u32 size)
         }
         pte = pt[(l >> 12) & 0x3FFu];
         if (!(pte & PTE_P) || (pte & ~0xFFFu) != phys + (i << 12)) {
-            os_warn("bar1: PTE %08x for %08x does not map %08x, framebuffer stays uncached", pte, l,
+            os_warn("%s: PTE %08x for %08x does not map %08x, it stays uncached", what, pte, l,
                     phys + (i << 12));
             return -1;
         }
@@ -475,7 +475,7 @@ static int bar_pat_write_combine(u32 lin, u32 phys, u32 size)
         cpu_invlpg(l);
         done++;
     }
-    os_info("bar1: write-combining through PAT entry 4 (PAT %08x%08x -> %08x%08x), %u pages", hi, lo,
+    os_info("%s: write-combining through PAT entry 4 (PAT %08x%08x -> %08x%08x), %u pages", what, hi, lo,
             (hi & ~0xFFu) | PAT_WC, lo, done);
     return 0;
 }
@@ -490,33 +490,44 @@ static void bar_write_combine(u32 lin, u32 phys, u32 size)
         }
         os_info("bar1: MTRR.VXD refused write-combining (status %08x), trying PAT", st);
     }
-    bar_pat_write_combine(lin, phys, size);
+    bar_pat_write_combine("bar1", lin, phys, size);
 }
 
 /* The VBIOS's VBE modes give a DOS program its linear framebuffer at BAR3
  * + NV50_BAR3_VBE_OFFSET (16 MiB of BAR3's upper half, an alias of VRAM
  * from 0: docs/hw/display.md "Framebuffer address"), which the program
- * maps itself; uncached, a game that draws its pixels there one byte at a
- * time needs a whole frame's time for an 800x600 picture (Duke Nukem 3D on
- * the test PC, 2026-11-19). The DOS VM's page tables are not the driver's,
- * so only an MTRR reaches them: MTRR.VXD as for BAR1. BAR3's lower half is
- * instance memory and stays uncached. `LfbWC` 0 in the settings key: not. */
-static void lfb_write_combine(u32 bar3_phys, u32 bar3_size)
+ * maps itself (DPMI 0800h); uncached, a game that draws its pixels there
+ * one byte at a time needs a whole frame's time for an 800x600 picture
+ * (Duke Nukem 3D on the test PC, 2026-11-19). BAR3's lower half is
+ * instance memory and stays uncached.
+ *  1. MTRR.VXD, as for BAR1. It refuses where the firmware's own ranges
+ *     overlap there (the test PC: status c0000001, an uncached range over
+ *     f0000000-ffffffff), and in the VM.
+ *  2. Otherwise PAT on the driver's own mapping of those 16 MiB: VMM maps
+ *     a physical range once (_MapPhysToLinear hands the same linear
+ *     address out again), so the DOS program's mapping is these PTEs, and
+ *     PAT write-combining holds under an uncached MTRR (Intel SDM, the
+ *     table of effective memory types).
+ * `LfbWC` 0 in the settings key: neither. */
+static void lfb_write_combine(u32 bar3_lin, u32 bar3_phys, u32 bar3_size)
 {
-    u32 on = 1, st, base = bar3_phys + (u32)NV50_BAR3_VBE_OFFSET, size = bar3_size - (u32)NV50_BAR3_VBE_OFFSET;
+    u32 on = 1, st = 0, base = bar3_phys + (u32)NV50_BAR3_VBE_OFFSET, size = bar3_size - (u32)NV50_BAR3_VBE_OFFSET;
     if (bar3_size <= NV50_BAR3_VBE_OFFSET || (size & (size - 1)) || (base & (size - 1))) return;
     if (!vxd_reg_number("LfbWC", &on) && !on) {
         os_warn("bar3: LfbWC 0: the VBE modes' linear framebuffer (%08x, %u MB) stays uncached", base, size >> 20);
         return;
     }
-    if (!mtrr_get_version()) {
-        os_info("bar3: no MTRR.VXD: the VBE modes' linear framebuffer (%08x, %u MB) stays uncached", base, size >> 20);
-        return;
+    if (mtrr_get_version()) {
+        st = mtrr_set_physical_cache_type_range(base, 0, size, MTRR_FRAMEBUFFERCACHED);
+        if (st == 0) {
+            os_info("bar3: the VBE modes' linear framebuffer (%08x, %u MB) write-combining through MTRR.VXD", base, size >> 20);
+            return;
+        }
     }
-    st = mtrr_set_physical_cache_type_range(base, 0, size, MTRR_FRAMEBUFFERCACHED);
-    if (st == 0) os_info("bar3: the VBE modes' linear framebuffer (%08x, %u MB) write-combining through MTRR.VXD", base, size >> 20);
-    else os_info("bar3: MTRR.VXD refused write-combining for the VBE modes' linear framebuffer (%08x, %u MB; status %08x): "
-                 "it stays uncached", base, size >> 20, st);
+    os_info("bar3: the VBE modes' linear framebuffer (%08x, %u MB): MTRR.VXD %s (status %08x), trying PAT on the mapping at %08x",
+            base, size >> 20, mtrr_get_version() ? "refused write-combining" : "is not there", st,
+            bar3_lin + (u32)NV50_BAR3_VBE_OFFSET);
+    bar_pat_write_combine("bar3: the VBE modes' linear framebuffer", bar3_lin + (u32)NV50_BAR3_VBE_OFFSET, base, size);
 }
 
 /* The memory types as the CPU has them, after the calls above: the
@@ -572,7 +583,7 @@ int os_bar_map(enum os_bar bar, u64 size, struct os_bar_map *out)
      * buffers before each kick (Intel SDM 11.3.1). */
     if (bar == OS_BAR1_FB) bar_write_combine(lin, (u32)phys, (u32)size);
     if (bar == OS_BAR3_RAMIN) {
-        lfb_write_combine((u32)phys, (u32)size);
+        lfb_write_combine(lin, (u32)phys, (u32)size);
         mtrr_log();
     }
     if (bar == OS_BAR0_MMIO) {
