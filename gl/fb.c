@@ -281,7 +281,7 @@ void gl_fb_bind(struct gl_drawable *dr)
      * samples inside a square of the point's size centred on it, is the
      * D3D raster rule; the OGL rule (Mesa's, kept at 1x) covers an uneven
      * cross of samples over the pixel and its four neighbours there
-     * (docs/hw/3d.md "Multisampling", G11) */
+     * (docs/hw/3d.md "Multisampling") */
     pb_space(gl_scr.pb, 2);
     pb_method1(gl_scr.pb, S3D, NV50_3D_POINT_RASTER_RULES,
                dr->ms > 1 ? NV50_3D_POINT_RASTER_RULES_D3D : NV50_3D_POINT_RASTER_RULES_OGL);

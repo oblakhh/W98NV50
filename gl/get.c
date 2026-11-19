@@ -3,8 +3,9 @@
  * get.c - glGetBooleanv/Integerv/Floatv/Doublev for the state gl/ keeps
  * (GL 1.1 6.1.2 for the conversions). Limits come from caps.c (rule 1),
  * the buffer sizes from the drawable. A query gl/ does not answer yet is
- * GL_INVALID_ENUM and one log line (the table-driven glGet of every GL 1.1
- * value is G19, docs/history/plans/opengl-plan.md 5.4).
+ * GL_INVALID_ENUM and one log line (a table-driven glGet of every GL 1.1
+ * value is not built: what gate 8.8 needs, gl/design.md section 13;
+ * docs/history/plans/opengl-plan.md 5.4).
  */
 #include "gl_int.h"
 
