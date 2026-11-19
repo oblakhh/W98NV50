@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # mmiotrace-nouveau.sh OUT - mmiotrace of nouveau binding the GTS 250 and
-# running one GL program (docs/history/handover.md §4.3, bringup.md "On the day the card
-# arrives" step 1).
+# running one GL program (docs/hw/bringup.md "Taking and comparing a nouveau
+# trace").
 #
 #   precondition: card on vfio-pci (tools/vm/switch-gpu.sh vfio)
 #   run as root:  sudo tools/linux/mmiotrace-nouveau.sh <dir>/<date>-<state>.mmiotrace

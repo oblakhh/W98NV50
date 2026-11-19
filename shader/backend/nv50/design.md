@@ -156,7 +156,7 @@ programs, no stream output; Mesa writes the same methods in
 | `SEMANTIC_CLIP` | `(0 << 8) \| 4` | no clip distances (Mesa: `(clpd_nr << 8) \| 4`) |
 | `SEMANTIC_LAYER`, `SEMANTIC_VIEWPORT`, `LAYER`, `GP_VIEWPORT_ID_ENABLE` | 0 | no layer / viewport outputs |
 | `GP_ENABLE` | 0 | no geometry program |
-| `SEMANTIC_COLOR` | `sh_nv50_link` value; `CLMP_EN` optional | D3D below sm3 clamps vertex colours, but the front end already saturates `oD0`/`oD1` (IR design.md section 8) and the FF generators saturate their colours, so CLMP_EN is not needed for correctness |
+| `SEMANTIC_COLOR` | `sh_nv50_link` value; `CLMP_EN` optional | D3D below sm3 clamps vertex colours, but the front end already saturates `oD0`/`oD1` (`shader/ir/design.md` section 8) and the FF generators saturate their colours, so CLMP_EN is not needed for correctness |
 | `SEMANTIC_PTSZ`, `VP_RESULT_MAP*`, `FP_INTERPOLANT_CTRL`, `NOPERSPECTIVE_BITMAP` | `sh_nv50_link` | per program pair |
 
 **Linkage** (`sh_nv50_link`, Mesa `nv50_fp_linkage_validate` without

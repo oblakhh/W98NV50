@@ -16,7 +16,7 @@
 # serial lines of the run in $OUT/gl-dosbox.debugcon / .serial. Exit 1 on
 # a failed check. Keys go through nvinput.vxd as in dosbox-rt.sh; the
 # prompt is started through nvagent (the VM's video BIOS fault,
-# docs/open-points.md section 2: romguard.py must be running, which
+# docs/environment.md 5.7: romguard.py must be running, which
 # run-win98.sh sees to; nothing here holds the monitor socket).
 . "$(dirname "$0")/vm.conf"
 cd "$REPO" || exit 1

@@ -2,7 +2,8 @@
 
 Written 2026-11-19. A design, not built; nothing in the driver changes
 until step S0's findings are in. It takes up the point parked in
-`docs/open-points.md` section 2 ("a DOS game's uneven pacing") and in
+`docs/open-points.md` "VxD and DOS boxes" (the columns written into the
+VBE framebuffer) and in
 `docs/history/plans/minivdd-plan.md` section 5d. The facts it rests on are in
 `docs/hw/display.md` "Release and DOS boxes", `docs/ddi/runtime.md`
 section 13 and `docs/compat.md` "Duke Nukem 3D"; what this file adds is
@@ -25,14 +26,14 @@ writes the card through (section 3.3).
   test PC, `core/os/win9x_vxd.c` `lfb_write_combine`) a row costs 1 ns a
   byte and a column 96 ns a byte: an 800x600 page in rows 500 us, in
   columns 46 ms (the test PC, `VBEPACE 10 vm`, 2026-11-19,
-  `docs/open-points.md` section 2). Every byte of a column goes to
+  `docs/hw/display.md` "The VBE framebuffer's caching"). Every byte of a column goes to
   another cache line, and a write-combining buffer evicted after one
   byte costs what an uncached write costs (`docs/hw/display.md`,
-  "Write-combining for the VBE framebuffer by PAT").
+  "The VBE framebuffer's caching").
 - Duke Nukem 3D's engine draws walls and sprites in columns. On the test
   PC 82 % of its display starts come one frame after the one before and
   14 % two frames (65 % and 28 % uncached; the trap's log, 2026-11-19,
-  `docs/open-points.md` section 2).
+  `docs/hw/display.md` "The VBE framebuffer's caching").
 - The write-combining gain is used up. What is left is to take the
   program's writes off the bus altogether.
 
@@ -708,7 +709,8 @@ on the same boot arrangement:
    back in the game; quit to the desktop; start it again.
 3. Two or three other DOS games in VBE modes. **None is listed**: Duke
    Nukem 3D is the only DOS game in `docs/compat.md`, and
-   `tests/games.md` says of the games disk "not tried: DOS games". The
+   `docs/compat.md` "Other programs" says "The DOS games on the games
+   disk: not tried". The
    owner chooses; wanted are one of each kind, because each exercises
    another path:
    - a game that draws into the visible page or copies a finished

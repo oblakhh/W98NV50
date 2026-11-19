@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * simgpu.h - a G92 (NV92, Tesla) device model for hardware-free tests of
- * the GPU core. Linux only, C99. Contract: /home/claude/wt/SIMGPU_API.md;
- * what is modelled and how faithfully: tools/simgpu/README.md.
+ * the GPU core. Linux only, C99. The functions down to "additions" are
+ * the contract agreed with the core's tests; what is modelled and how
+ * faithfully: tools/simgpu/README.md.
  *
  * The model decodes hardware structures from envytools' hardware
  * documentation (docs/hw/) and the committed rnndb snapshot
@@ -120,8 +121,8 @@ void simgpu_observe(struct simgpu *g, simgpu_observer fn, void *ctx);
 u32  simgpu_error_count(const struct simgpu *g);
 
 /* ---------------------------------------------------------------- additions
- * Everything below is not in SIMGPU_API.md; the functions above are exactly
- * the agreed signatures. */
+ * Everything below is outside the agreed contract; the functions above are
+ * exactly the agreed signatures. */
 
 enum simgpu_err {
     SIMGPU_ERR_NONE = 0,

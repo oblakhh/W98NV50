@@ -33,7 +33,7 @@ vmd | value DDSCAPS2_HARDWAREDEINTERLACE | MS DDK copy (and ReactOS ddraw.h) def
 
 # Retired DirectDraw flags: the MS headers (vmdisp9x's DDK copy) and ReactOS
 # define them as 0; Wine/MinGW kept the old bit values. Our code must not use
-# these names (docs/ddi/headers.md, "MinGW ddraw.h pitfalls").
+# these names (docs/ddi/headers.md, "Pitfalls found").
 rosdd | value DDSCAPS_PRIMARYSURFACELEFT | ReactOS 0 (as MS); MinGW 0x400
 rosdd | value DDSCAPS2_HARDWAREDEINTERLACE | ReactOS 0 (as MS); MinGW 0x2
 rosdd | value DDPCAPS_INITIALIZE | ReactOS 0 (as Microsoft, see winrs); MinGW 0x8

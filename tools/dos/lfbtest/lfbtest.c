@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * lfbtest.c - a DOS program in a VBE linear-framebuffer mode, for the
- * full-screen DOS box on the nvlegacy driver (docs/open-points.md section
- * 5, "A VBE linear framebuffer ... while our driver is loaded";
- * docs/hw/display.md "Framebuffer address").
+ * full-screen DOS box on the nvlegacy driver (docs/hw/display.md
+ * "Framebuffer address" has its result).
  *
  *   LFBTEST [seconds] [mode]   hold the picture `seconds` (default 5, 1-60);
  *                              `mode` (hex, e.g. 112): that VBE mode instead
@@ -288,7 +287,7 @@ static void text_mode(void)
 
 /* Appends what the log does not have yet: before the way back to text
  * mode too, so a program that dies there (the VM's ROM shadow after a
- * DOS box's return, docs/open-points.md section 2) leaves its answers. */
+ * DOS box's return, docs/environment.md 5.7) leaves its answers. */
 static void log_flush(void)
 {
     FILE *f;

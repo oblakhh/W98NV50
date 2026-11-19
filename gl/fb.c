@@ -18,7 +18,7 @@
  * the games ran on, every stored depth lies in [0, 1] and such a fragment
  * always passes. Return to Castle Wolfenstein draws its cinematics'
  * letterbox bars that way on a depth buffer it has never cleared
- * (docs/compat.md, G10).
+ * (docs/compat.md "Return to Castle Wolfenstein 1.0 in the VM").
  *
  * Copies out (glReadPixels, gl_drv_present) are 2D-engine blits from the
  * block-linear colour buffer to a pitch-linear surface (pushbuf/pb_nv50.c;

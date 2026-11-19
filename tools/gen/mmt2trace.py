@@ -5,7 +5,7 @@
 Turns a kernel mmiotrace of nouveau (raw, or decoded by envytools' demmio)
 into the trace format the core's golden fixtures use, normalises the raw
 traces the core's recorder writes (core/tests/test_trace.c), and compares.
-Procedure for the day the card arrives: docs/hw/bringup.md.
+Procedure: docs/hw/bringup.md "Taking and comparing a nouveau trace".
 
 Trace format (one access or run per line, '#' comments):
 

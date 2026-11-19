@@ -94,7 +94,7 @@ runtime · Applications · Tools, tests and environment
   supply Serious Sam and Soldier of Fortune II. What they need beyond
   today is in `gl/design.md` 13 and roadmap item 2. Closes when: each
   gate's games are on the games disk, or the gate is dropped. Evidence:
-  `docs/gates.md` 8.6, 8.8; `docs/compat.md` "OpenGL in the games
+  `docs/design.md` "Phases and gates" (gates 8.6, 8.8); `docs/compat.md` "OpenGL in the games
   directory".
 
 Settled, for reference: the monitor EDID's serial is masked in
