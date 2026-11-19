@@ -5,7 +5,7 @@ OS layer `core/os/win9x_vxd.c` and the files here.
 
 | File | What |
 | --- | --- |
-| `minivdd.c` | the VDD's mini-VDD functions (docs/plans/minivdd-plan.md): the release in PRE_HIRES_TO_VGA before the VBIOS's mode set, a DOS program's display start written as one (the CRTC port trap), the switches `MiniVDD`, `DosSecond`, `DosFlip` |
+| `minivdd.c` | the VDD's mini-VDD functions (docs/plans/minivdd-plan.md): the release in PRE_HIRES_TO_VGA before the VBIOS's mode set, a DOS program's display start written as one (the CRTC port trap), port 3DAh's longer retrace bit for it, the switches `MiniVDD`, `DosSecond`, `DosFlip`, `DosRetrace` |
 | `main.c` | DDB (exported as ordinal 1), the control procedure (a naked register-interface wrapper around `nv50vxd_control`), the 16-bit PM API entry, the fan timer and the display supervisor tick |
 | `ioctl.c` | the requests of `core/include/nv50core/api.h`, for DeviceIoControl and the PM API alike |
 | `log.c`, `vxdlog.h` | the log ring (1 MiB locked, `core/logring.c`): every `os_log` line with a time stamp, LOG_WRITE from nv50.drv and nv50hal.dll, LOG_READ for `tools/win98/nvlog`; where each part logs (LogTo, the port 0xE9 test; api.h "log") |
