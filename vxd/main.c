@@ -269,6 +269,12 @@ u32 __cdecl nv50vxd_control(u32 msg, u32 vm, u32 ecx, u32 edx, u32 esi, u32 edi)
     case DEVICE_INIT:
     case SYS_DYNAMIC_DEVICE_INIT:
         return vxd_init(msg);
+    case INIT_COMPLETE:                 /* only a boot load gets it: the VDD loaded us as the display's mini-VDD */
+        vxd_minivdd_register(&vxd);
+        return 0;
+    case VM_NOT_EXECUTEABLE:
+        vxd_minivdd_vm_gone(vm);
+        return 0;
     case SYS_DYNAMIC_DEVICE_EXIT:
         vxd_exit();
         return 0;

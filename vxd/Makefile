@@ -21,7 +21,7 @@ CORE   := bar bo clk comptag fence fifo gr gr_ctxprog instmem intr logring mmu m
 BIOS   := tables init devinit
 DISP   := i2c disp evo mode edid native curs
 # main.obj first: the DDB is the first thing in the data object
-OBJS   := $(OUT)/main.obj $(OUT)/ioctl.obj $(OUT)/log.obj $(OUT)/process.obj $(OUT)/registry.obj $(OUT)/vmm9x.obj $(OUT)/win9x_vxd.obj \
+OBJS   := $(OUT)/main.obj $(OUT)/ioctl.obj $(OUT)/log.obj $(OUT)/minivdd.obj $(OUT)/process.obj $(OUT)/registry.obj $(OUT)/vmm9x.obj $(OUT)/win9x_vxd.obj \
           $(addprefix $(OUT)/core_,$(addsuffix .obj,$(CORE))) \
           $(addprefix $(OUT)/bios_,$(addsuffix .obj,$(BIOS))) \
           $(addprefix $(OUT)/disp_,$(addsuffix .obj,$(DISP)))

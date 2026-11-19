@@ -21,6 +21,7 @@ struct vxd_state {
     nv_bool open;           /* nv50_core_open succeeded: BARs mapped */
     nv_bool init_tried;     /* nv50_core_init was attempted (once per load) */
     nv_bool ready;          /* engines initialised and the scanout mapped */
+    u32 in_request;         /* requests being served (ioctl.c vxd_ioctl): the mini-VDD's calls do not touch the engine inside one */
     nv_bool exited;         /* System_Exit seen: the card is quiesced (nv50_core_quiesce), no request is served */
     /* the driver's settings (SETTINGS_GET/SET, api.h API 8): read from
      * the registry at load, the defaults (core/settings.c) for what is not
@@ -70,5 +71,11 @@ void vxd_process_refused(const char *call, const char *what, u32 id, u32 pid, u3
 #define NV50VXD_DISP_TICK_MS 20u
 void vxd_disp_tick_start(void);
 void vxd_disp_tick_stop(void);
+
+/* minivdd.c: the VDD's mini-VDD functions registered (Init_Complete of a
+ * boot load; the `MiniVDD` registry switch) */
+void vxd_minivdd_register(struct vxd_state *v);
+void vxd_minivdd_switches(void);                 /* DosSecond, DosFlip: at every MODE_SET */
+void vxd_minivdd_vm_gone(u32 vm);                /* VM_Not_Executeable */
 
 #endif

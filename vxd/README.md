@@ -5,6 +5,7 @@ OS layer `core/os/win9x_vxd.c` and the files here.
 
 | File | What |
 | --- | --- |
+| `minivdd.c` | the VDD's mini-VDD functions (docs/plans/minivdd-plan.md): the release in PRE_HIRES_TO_VGA before the VBIOS's mode set, a DOS program's display start written as one (the CRTC port trap), the switches `MiniVDD`, `DosSecond`, `DosFlip` |
 | `main.c` | DDB (exported as ordinal 1), the control procedure (a naked register-interface wrapper around `nv50vxd_control`), the 16-bit PM API entry, the fan timer and the display supervisor tick |
 | `ioctl.c` | the requests of `core/include/nv50core/api.h`, for DeviceIoControl and the PM API alike |
 | `log.c`, `vxdlog.h` | the log ring (1 MiB locked, `core/logring.c`): every `os_log` line with a time stamp, LOG_WRITE from nv50.drv and nv50hal.dll, LOG_READ for `tools/win98/nvlog`; where each part logs (LogTo, the port 0xE9 test; api.h "log") |
@@ -27,9 +28,9 @@ what follows is what the code does now.
   nv50core.vxd`) and loaded at boot as the display's mini-VDD (DEVICE_INIT,
   STATUS.md 2026-11-01); a dynamic load (`SYS_DYNAMIC_DEVICE_INIT`, nvinfo's
   `CreateFile("\\.\D:\NV\NV50CORE.VXD")`) still works when it is not
-  installed. "Mini-VDD" here means only that VDD loads it: it registers
-  none of VDD's mini-VDD callbacks (the windowed DOS box's stale text,
-  docs/history/open-points-2026-11-13.md §4). At load: the registry settings (`settings:` lines),
+  installed. At `Init_Complete` (a boot load only) it registers twelve
+  of the VDD's mini-VDD functions (`minivdd.c`, since 2026-11-19;
+  `MiniVDD` 0 in the settings key: none, as before). At load: the registry settings (`settings:` lines),
   `nv50_core_open` (finds the card, maps BAR0/1/3), the fan (`therm:`
   lines, the stored fan mode). The engines are initialised on the first
   request that needs them (`init: engines, first client request`), not at
@@ -111,10 +112,11 @@ what follows is what the code does now.
   check; `channels`, the channels that exist). nv50.drv's and the HAL's
   shared BOs stay until unload, as before.
 - **The screen** (SCREEN_GET/SCREEN_SET, phase 8 step G4): the VxD
-  learns of a VBE mode set and a full-screen DOS box only from nv50.drv's
-  report (`core/screen.c`); it clears the "Windows'" state itself at
-  every native MODE_SET and MODE_RELEASE. SwitchToBgnd's report comes
-  after the VBIOS took the display (`docs/open-points.md` section 2).
+  learns of a VBE mode set from nv50.drv's report (`core/screen.c`); it
+  clears the "Windows'" state itself at every native MODE_SET and
+  MODE_RELEASE, and at the mini-VDD's PRE_HIRES_TO_VGA before a
+  full-screen DOS box (`minivdd.c`; with `MiniVDD` 0 only SwitchToBgnd's
+  report says so, after the VBIOS took the display).
 - **No INT 10h**: `os_int10` returns -1. MODE_LIST/MODE_SET are the
   native display path only (`core/mode_vbe.c` answers NV50_ERR_UNSUPP
   without it); VBE modes are set by nv50.drv itself (`drv16/vbe.c`).
@@ -125,7 +127,7 @@ what follows is what the code does now.
   are checked against `_GetDescriptor`, which is not yet confirmed in the
   VM: if its base disagrees with `_SelectorMapFlat`'s, a `pm api:
   _GetDescriptor ...` line says so and the limits go unchecked.
-- **No mini-VDD callbacks** (above), and fences spin rather than sleep.
+- Fences spin rather than sleep.
 
 ## Trying a build in the VM
 
@@ -143,5 +145,4 @@ the drawing.
 
 ## Next
 
-Fences that sleep on the interrupt, the mini-VDD callbacks for the
-windowed DOS box.
+Fences that sleep on the interrupt.

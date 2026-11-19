@@ -126,7 +126,7 @@ static int ensure_ready(struct vxd_state *v)
     return NV50_OK;
 }
 
-u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
+static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
 {
     struct nv50_core *c = &v->core;
     u32 e;
@@ -308,6 +308,7 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         os_info("ioctl: MODE_SET id %u refresh %u flags %x primary %u secondary %u scale %u/%u", in.id, in.refresh, in.flags,
                 in.primary, in.secondary, in.scale1, in.scale2);
         disp_test_switches();
+        vxd_minivdd_switches();
         r = nv50_mode_set(c, &in, &out);
         /* the framebuffer's VRAM offset is what every client must draw at
          * (API 5): a dark screen with a wrong base is diagnosed from here
@@ -526,6 +527,18 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
     default:
         return ERROR_NOT_SUPPORTED;
     }
+}
+
+/* One request. in_request tells the mini-VDD's calls (minivdd.c) that
+ * they arrived inside one (a fault's text screen while the VxD works):
+ * they leave the engine alone then. */
+u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
+{
+    u32 e;
+    v->in_request++;
+    e = ioctl_do(v, p);
+    v->in_request--;
+    return e;
 }
 
 nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)

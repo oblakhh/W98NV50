@@ -23,6 +23,7 @@
 #define VXD_ID_UNDEFINED   0x0000u
 #define VXD_ID_VMM         0x0001u
 #define VXD_ID_VPICD       0x0003u
+#define VXD_ID_VDD         0x000Au      /* the display's VDD (RBIL table 01273) */
 #define VXD_ID_MTRR        0x004Au      /* MTRR.VXD (RBIL table 01309) */
 
 /* ------------------------------------------------------------ VMM services
@@ -100,6 +101,7 @@ typedef char vmm9x_ddb_size_check[sizeof(struct vxd_ddb) == 0x50 ? 1 : -1];
 #define SYS_VM_TERMINATE         0x04
 #define SYSTEM_EXIT              0x05
 #define SYS_CRITICAL_EXIT        0x06
+#define VM_NOT_EXECUTEABLE       0x0B   /* EBX = a VM that will run no more */
 #define DEVICE_REBOOT_NOTIFY     0x17   /* a restart: sent instead of System_Exit, interrupts on */
 #define CRIT_REBOOT_NOTIFY       0x18   /* the same, interrupts off */
 #define SYS_DYNAMIC_DEVICE_INIT  0x1B
@@ -242,6 +244,28 @@ void vpicd_physically_unmask(u32 handle);
 #pragma aux vpicd_physically_unmask = 0xCD 0x20 0x09 0x00 0x03 0x00 parm [eax] modify exact [eax ecx edx];
 void vpicd_force_default_behavior(u32 handle);
 #pragma aux vpicd_force_default_behavior = 0xCD 0x20 0x11 0x00 0x03 0x00 parm [eax] modify exact [eax ecx edx];
+
+/* ------------------------------------------------------------ the mini-VDD interface
+ * The VDD's table of mini-VDD entry points (VDD service 0Eh
+ * Get_Mini_Dispatch_Table: EDI = the table, ECX = its entries) by
+ * function number; minivdd.c has the ones served and how they are called.
+ * Numbers: interface facts, as in vmdisp9x's vxd_vdd.h (reference only);
+ * vxd/SOURCES.md. */
+#define MINIVDD_PRE_HIRES_TO_VGA           4u
+#define MINIVDD_POST_HIRES_TO_VGA          5u
+#define MINIVDD_PRE_VGA_TO_HIRES           6u
+#define MINIVDD_POST_VGA_TO_HIRES          7u
+#define MINIVDD_RESTORE_REGISTERS          9u
+#define MINIVDD_ENABLE_TRAPS               13u
+#define MINIVDD_DISABLE_TRAPS              14u
+#define MINIVDD_VIRTUALIZE_CRTC_IN          16u
+#define MINIVDD_VIRTUALIZE_CRTC_OUT         17u
+#define MINIVDD_POST_HIRES_SAVE_RESTORE    40u
+#define MINIVDD_VESA_CALL_POST_PROCESSING  47u
+#define MINIVDD_PRE_INT_10_MODE_SET        48u
+#define MINIVDD_NFUNC_40                   49u     /* the table of Windows 95 */
+#define MINIVDD_NFUNC                      62u     /* the table of Windows 98 */
+
 
 /* ------------------------------------------------------------ MTRR.VXD
  * Service 0 Get_Version (RBIL 01309; carry set when the VxD is not
