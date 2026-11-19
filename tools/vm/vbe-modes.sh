@@ -1,6 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# vbe-modes.sh OUT - VBE mode list of the GTS 250 (docs/history/handover.md §4.5).
+# vbe-modes.sh OUT - VBE mode list of the GTS 250 (docs/hw/display.md
+# "Mode list").
 #
 # Boots a GRUB (i386-pc) rescue ISO in a throwaway VM with the card passed
 # through as primary VGA (x-vga=on): SeaBIOS runs the card's option ROM,

@@ -86,7 +86,7 @@ are in `docs/gates.md`.
 ## Before the hardware: the handover of 2026-10-30
 
 The pre-hardware work ended with a handover document for the first
-session on the card (archived until 2026-11-19 as
+session on the card (archived until 2026-11-19, formerly
 `docs/history/handover.md`; its text is in the git history). What it
 recorded, in short:
 

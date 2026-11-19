@@ -12,7 +12,7 @@
 # rnndb SNAPSHOT commit. Existing clones are never touched; to re-pin one,
 # delete it and run this again. Moving a pin is a deliberate step: rerun
 # make test, gen-check, shader-hw-check and ddi-check against the new
-# commit and record it in docs/history/handover.md.
+# commit and record it in docs/build.md "Reference sources and pins".
 #
 # MESA_URL and WINE_URL override the upstream GitLab URLs (the pinned
 # commits also exist in the GitHub mirrors chaotic-cx/mesa-mirror and
@@ -89,4 +89,4 @@ fi
 # files the generator needs; refreshing it is a deliberate step described in
 # core/hw/gen/rnndb/SNAPSHOT and docs/hw/registers.md, not part of fetching.
 echo "refs fetched; rnndb snapshot is $(grep envytools-commit ../core/hw/gen/rnndb/SNAPSHOT)"
-echo "envytools tools (demmio, envydis, envyas, lookup) need a build: see docs/history/handover.md"
+echo "envytools tools (demmio, envydis, envyas, lookup) need a build: see docs/build.md, 'Reference sources and pins'"

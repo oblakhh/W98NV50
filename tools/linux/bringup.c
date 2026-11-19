@@ -280,11 +280,12 @@ int bringup_copy_test(struct nv50_core *c)
 
 /* ---------------------------------------------------------------- sysmem */
 
-/* docs/history/handover.md §5.4 "System-memory paths": pinned host memory mapped into the
- * GPU VM with aperture 2 (core/mmu.c, NVKM_MEM_TARGET_HOST, snooped). Part 1:
- * M2MF host -> VRAM -> host. Part 2: the GPU fetches a pushbuffer segment
- * from host memory; the IB entry and IB_PUT are written directly, as a ring-3
- * client does (nv50_chan_submit accepts only the channel's VRAM pushbuffer). */
+/* The system-memory paths (docs/history.md "Before the hardware: the handover
+ * of 2026-10-30"): pinned host memory mapped into the GPU VM with aperture 2
+ * (core/mmu.c, NVKM_MEM_TARGET_HOST, snooped). Part 1: M2MF host -> VRAM ->
+ * host. Part 2: the GPU fetches a pushbuffer segment from host memory; the IB
+ * entry and IB_PUT are written directly, as a ring-3 client does
+ * (nv50_chan_submit accepts only the channel's VRAM pushbuffer). */
 static struct nv50_bo *bo_sysmem(struct nv50_core *c, u64 size)
 {
     struct nv50_bo_alloc_in in;

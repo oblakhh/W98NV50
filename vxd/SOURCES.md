@@ -2,7 +2,7 @@
 
 `vxd/vmm9x.h` and `vxd/vmm9x.c` were written for nvlegacy (MIT). No
 Microsoft DDK text and no vmdisp9x code was copied (owner decision
-2026-11-01, docs/history/handover.md §9.2). Names follow the DDK so its documentation can
+2026-11-01, docs/history.md#2026-11-01-headers-written-fresh). Names follow the DDK so its documentation can
 be searched; numbers and layouts are interface facts, checked against:
 
 | Tag | What | How it is used |
