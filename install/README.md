@@ -104,7 +104,10 @@ What this directory of the repository holds and how the kit is made.
   restart), the four switches deleted (the defaults; restart), `DosFlip`
   0 (a DOS program's display start left to the VBIOS's three writes),
   `DosRetrace` 0 (port 3DAh's retrace bit the card's own); the last two
-  from the next mode set, a restart also leaves port 3DAh with the VDD.
+  from the next mode set.
+- `lfbwc0.reg` / `lfbwc1.reg`: `LfbWC` 0 (the VBE modes' linear
+  framebuffer, BAR3's upper half, left uncached) / deleted (write-combining
+  through MTRR.VXD, the default); read when the VxD loads.
 - `remove.reg`: for after the switch back to the standard VGA driver
   (BAREMETAL.md section 8): deletes what the INF wrote outside the
   adapter's key and Windows keeps (the `OpenGLDrivers` value, the tab's

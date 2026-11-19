@@ -170,7 +170,11 @@ Things this version does not do, by design or not yet:
   turns off only the page flips' part). For such a program the driver
   also makes the card's "vertical retrace" signal last longer, so that a
   game waiting for it misses it less often under Windows (a missed one
-  shows a frame twice); `DOSRETR0.REG` turns that off.
+  shows a frame twice); `DOSRETR0.REG` turns that off. And the video
+  memory a DOS program draws into in a VESA linear-framebuffer mode is
+  now set up for fast writes (it was several times slower than the
+  desktop's, which cost games like Duke Nukem 3D at 800x600 their frame
+  rate); `LFBWC0.REG` turns that off.
 - **The primary screen is the one Windows started on**: a screen plugged
   in later becomes the second screen; it can be made the primary on the
   GeForce page or is chosen by the usual rule at the next start. An

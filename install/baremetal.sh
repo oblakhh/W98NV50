@@ -72,6 +72,8 @@ txt install/minivdd0.reg    MINIVDD0.REG
 txt install/minivdd1.reg    MINIVDD1.REG
 txt install/dosflip0.reg    DOSFLIP0.REG
 txt install/dosretr0.reg    DOSRETR0.REG
+txt install/lfbwc0.reg      LFBWC0.REG
+txt install/lfbwc1.reg      LFBWC1.REG
 txt install/remove.reg      REMOVE.REG
 txt install/README.md       README.TXT
 txt install/BAREMETAL.md    GUIDE.TXT

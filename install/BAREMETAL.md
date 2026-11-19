@@ -129,6 +129,7 @@ the SSD mounted on Linux while Windows is off). What is in it:
 | `NV50MODE.REG`, `NV50MODE.BAT` | make Windows start on this driver again next time (section 8) |
 | `LOGCOM1.REG`, `LOGAUTO.REG` | the log on COM1 too, for a null-modem cable / back to normal (section 7) |
 | `MINIVDD0.REG`, `MINIVDD1.REG`, `DOSFLIP0.REG`, `DOSRETR0.REG` | the driver's part in full-screen DOS boxes off / every switch of it back to its default / only the page flips' part off / only the longer retrace signal off; restart after each |
+| `LFBWC0.REG`, `LFBWC1.REG` | the faster video memory for DOS programs in VESA linear-framebuffer modes off / on again; restart |
 | `REMOVE.REG` | after going back to the standard VGA driver: takes out the OpenGL entry, the tab's registration and the driver's settings (section 8) |
 | `BENCH\` | test programs (`DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`, ...; section 6) and the DOS tools of sections 2 and 6 |
 | `README.TXT` | the short version of this guide, the entry point |
