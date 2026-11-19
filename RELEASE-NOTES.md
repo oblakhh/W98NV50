@@ -156,12 +156,18 @@ Things this version does not do, by design or not yet:
   display over and takes it back. On the tested digital screens the BIOS
   shows every DOS mode in a 640x480 picture at 60 Hz (an 800x600 game is
   scaled down into it).
-  With two screens the second one shows the DOS box only when it is not
-  the screen the BIOS itself starts up on: if yours stays without the
-  DOS picture, make the other port the primary on the GeForce page. DOS
-  games that flip pages without waiting for the display (or under
-  Windows' timing) can show a single frame from a wrong position now and
-  then; that is in the card's BIOS and outside the driver.
+  With two screens the BIOS used to leave the second one out when it was
+  not the screen the BIOS itself starts up on, and DOS games that flip
+  pages without waiting for the display could show a single frame from a
+  wrong position now and then (the BIOS writes the new position in three
+  steps). The driver now prepares both before the DOS box starts: it
+  puts the second screen on the picture the BIOS takes over, and it
+  writes a DOS program's new position in one step. Both are new and were
+  tested without screens attached: if a second screen stays without the
+  DOS picture, make the other port the primary on the GeForce page; if a
+  DOS box misbehaves, `MINIVDD0.REG` in the kit and a restart turn the
+  whole part off (`MINIVDD1.REG` turns it on again, `DOSFLIP0.REG`
+  turns off only the page flips' part).
 - **The primary screen is the one Windows started on**: a screen plugged
   in later becomes the second screen; it can be made the primary on the
   GeForce page or is chosen by the usual rule at the next start. An

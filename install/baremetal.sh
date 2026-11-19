@@ -68,6 +68,9 @@ txt install/vgamode.bat     VGAMODE.BAT
 txt install/nv50mode.bat    NV50MODE.BAT
 txt install/logcom1.reg     LOGCOM1.REG
 txt install/logauto.reg     LOGAUTO.REG
+txt install/minivdd0.reg    MINIVDD0.REG
+txt install/minivdd1.reg    MINIVDD1.REG
+txt install/dosflip0.reg    DOSFLIP0.REG
 txt install/remove.reg      REMOVE.REG
 txt install/README.md       README.TXT
 txt install/BAREMETAL.md    GUIDE.TXT

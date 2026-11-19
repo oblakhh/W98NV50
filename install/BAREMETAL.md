@@ -128,6 +128,7 @@ the SSD mounted on Linux while Windows is off). What is in it:
 | `VGAMODE.REG`, `VGAMODE.BAT` | make Windows start on its plain 16-colour VGA driver next time (section 8) |
 | `NV50MODE.REG`, `NV50MODE.BAT` | make Windows start on this driver again next time (section 8) |
 | `LOGCOM1.REG`, `LOGAUTO.REG` | the log on COM1 too, for a null-modem cable / back to normal (section 7) |
+| `MINIVDD0.REG`, `MINIVDD1.REG`, `DOSFLIP0.REG` | the driver's part in full-screen DOS boxes off / every switch of it back to its default / only the page flips' part off; restart after the first two |
 | `REMOVE.REG` | after going back to the standard VGA driver: takes out the OpenGL entry, the tab's registration and the driver's settings (section 8) |
 | `BENCH\` | test programs (`DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`, ...; section 6) and the DOS tools of sections 2 and 6 |
 | `README.TXT` | the short version of this guide, the entry point |
@@ -198,9 +199,12 @@ needs that id added to `[Models]` in `NV50.INF`; report the id
   started on; choose the other port as the primary on the page to move
   it. `NVSET rescan` does the same from the command line.
 - **Full-screen DOS boxes** belong to the card's BIOS: it shows every
-  DOS mode as a 640x480 picture at 60 Hz. With two screens, the second
-  shows the DOS box only if it is not the screen the BIOS starts up on;
-  if it does not, make the other port the primary on the GeForce page.
+  DOS mode as a 640x480 picture at 60 Hz. With two screens the driver
+  puts the second one on the BIOS's picture before the DOS box starts
+  (new, not yet confirmed with two screens: if the second stays without
+  the DOS picture, make the other port the primary on the GeForce page
+  and please report it with the log). `MINIVDD0.REG` and a restart turn
+  the driver's part in DOS boxes off, `MINIVDD1.REG` on again.
 - Then try what you like: the desktop, DOS boxes (full screen and back),
   DirectDraw and Direct3D games up to DirectX 8.1. Run `C:\NVLEGACY\NVLOG`
   afterwards (next section).
