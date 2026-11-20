@@ -2043,9 +2043,13 @@ desktop at 1024x768x32 and the second screen on (2026-11-18 and
 display, and what runs of it is the fan tick (`docs/hw/display.md`
 "Release and DOS boxes" has the measurements behind every line here).
 
-- **It needs its PIF**: without a DPMI memory limit DOS/4GW stops with
-  "DOS/16M error: [6] not enough memory to load program" on a PC with
-  4 GB (Properties > Memory > DPMI memory 65535).
+- **Its PIF sets a fixed DPMI memory size**: with the DOS box's
+  "DPMI memory" left at "Auto" on a PC with a lot of RAM (4 GB on the
+  test PC, 2026-11-15) DOS/4GW stops with "DOS/16M error: [6] not enough
+  memory to load program". A fixed size in the program's properties
+  (Memory > DPMI memory: 16384 or 32768 KB is plenty; the test PC's PIF
+  has 65535) lets it start. This holds for every DOS/4GW and DOS/16M
+  program in a Windows 98 DOS box, not only this game.
 - **What it does**: VBE mode 800x600x8 with a linear framebuffer, a ring
   of at least seven pages (the display start walks through multiples of
   480000 bytes: CR35 0, 1, 3, 5, 7, 9, 10 seen with `regpeek`), its game

@@ -166,9 +166,9 @@ off; SATA mode as Windows 98 was installed; USB Legacy Function enabled
 - **CPU power saving**: with the BIOS at its defaults (EIST, C1E most
   likely on) the 3DMark2001 SE score was 2 % lower than in earlier runs
   (19981 against 20395, 2026-11-18; install/BAREMETAL.md section 2).
-- **DOS/4GW** stops in a Windows 98 DOS box on this 4 GB PC ("DOS/16M
-  error: [6] not enough memory", 2026-11-15), hence DOS/32A in the DOS
-  tools (`tools/dos/README.md`).
+- **DOS/4GW programs** need a fixed DPMI memory size in their PIF on
+  this 4 GB PC (`docs/compat.md` "Duke Nukem 3D in a full-screen DOS
+  box").
 
 **On the capture device** the test PC's 640x480 desktop sits at x
 132-1788, y 78-1002 of the 1920x1080 frame; the driver's 1024x768

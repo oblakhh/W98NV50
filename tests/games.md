@@ -61,4 +61,5 @@ Not possible without KernelEx (excluded): 3DMark05, 3DMark06.
   copy of the `.ini` given with `-ini=`/`-userini=`, so the installed
   files stay untouched. The UT2003 demo's benchmark batch files return at
   once under COMMAND.COM: wait for `Benchmark\Results\avgfps-*.log`.
-- **Duke Nukem 3D** needs a PIF with DPMI memory 65535.
+- **Duke Nukem 3D** needs a PIF with a fixed DPMI memory size (16384 KB
+  or more instead of "Auto"; `docs/compat.md`).

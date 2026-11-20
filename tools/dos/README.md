@@ -21,9 +21,11 @@ at `/opt/watcom` or `$WATCOM`); `make baremetal` runs them.
 **The 32-bit programs bind the DOS/32 Advanced DOS Extender** into the
 executable (`wcl386 -bt=dos -l=dos32a`: the extender is the stub, no
 second file to ship), with its licence next to them as `DOS32A.TXT` (its
-acknowledgment is in install/BAREMETAL.md). Not DOS/4GW: in a Windows 98
-DOS box on a PC with 4 GB, DOS/4GW 1.97 stops with "DOS/16M error: [6]
-not enough memory to load program" (the test PC, 2026-11-15).
+acknowledgment is in install/BAREMETAL.md). With DOS/4GW a separate
+`DOS4GW.EXE` would have to ship next to each program, and its DOS box
+would need a fixed DPMI memory size on a PC with a lot of RAM
+(`docs/compat.md` "Duke Nukem 3D in a full-screen DOS box"); the bound
+DOS/32A runs with the DOS box's defaults.
 
 **Self-tests.** `lfbtest/selftest.sh` and `vbepace/selftest.sh` run the
 program under FreeDOS in a throwaway QEMU with QEMU's own VGA (no card,

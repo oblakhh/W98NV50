@@ -33,8 +33,8 @@
  * the VBIOS's cleared framebuffer (black) instead: the bars went into the
  * driver's instance memory.
  *
- * 32-bit DOS, Open Watcom, DOS/32A bound in (build.sh; DOS/4GW stops in a
- * Windows 98 DOS box on a 4 GB PC with "not enough memory").
+ * 32-bit DOS, Open Watcom, DOS/32A bound in (build.sh: no second file to
+ * ship, and no fixed DPMI memory size needed in the DOS box's PIF).
  */
 #include <stdio.h>
 #include <stdlib.h>
