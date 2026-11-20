@@ -13,8 +13,7 @@ Every declaration is matched by at least one reference (all but three by
 a Microsoft-derived one; reviewed 2026-10-30). The hand-off, DirectDraw,
 the DX7 and DX8 Direct3D paths and the legacy interfaces run through
 these declarations on Windows 98 SE with the DirectX 9.0c runtime
-([handoff.md](handoff.md), [d3d-handshake.md](d3d-handshake.md),
-runtime.md); the DX9-only parts (DX9 DP2 tokens, GetDriverInfo2 DX9
+([runtime.md](runtime.md) sections 2 to 7); the DX9-only parts (DX9 DP2 tokens, GetDriverInfo2 DX9
 replies, responses) are declared and not exercised, since the driver is
 DX8-level.
 

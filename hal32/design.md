@@ -132,7 +132,7 @@ Contents:
   16-bit side, a flat one for the HAL. It is touched only outside
   interrupt time (nv50.drv mirrors the GDI channel's last fence there
   from `kick()`), so it need not be locked.
-- The sequence (`docs/ddi/handoff.md`): nv50.drv answers `DCICOMMAND`
+- The sequence (`docs/ddi/runtime.md` section 2): nv50.drv answers `DCICOMMAND`
   (`ddhandoff9x.h`) with DDVERSIONINFO, DDNEWCALLBACKFNS (it keeps
   DDRAW16's `SetInfo`), DDGET32BITDRIVERNAME (`NV50HAL.DLL`, `DriverInit`,
   the block's flat address) and DDCREATEDRIVEROBJECT (the current mode
@@ -614,8 +614,8 @@ present` with vsync off 4417.9 / 4417.7. The frame is on by default.
 - **One start pending** at a time, whatever the chain length: a third
   buffer does not queue a second flip (no true triple buffering). Queuing
   two starts would need the EVO UPDATE queue depth measured first.
-- **No FlipToGDISurface callback** (`docs/ddi/handoff.md`): with it the
-  runtime skips Flip for the first flip away from GDI's surface; without
+- **No FlipToGDISurface callback** (`docs/ddi/runtime.md` section 2):
+  with it the runtime skips Flip for the first flip away from GDI's surface; without
   it, it returns to GDI's surface with an ordinary Flip, and destroying
   the chain puts offset 0 back on screen (`flip_reset`).
 - **Two screens**: with the second screen on, the VxD writes each start
@@ -768,8 +768,8 @@ alone and died leaves it until the next mode change or `gammatest`
   D3DExtendedCaps, ZPixelFormats, D3DParseUnknownCommandCallback,
   Miscellaneous2Callbacks (CreateSurfaceEx, GetDriverState,
   DestroyDDLocal) and GUID_DDMoreSurfaceCaps (cube maps,
-  `docs/ddi/d3d-handshake.md`). `DDHALINFO_GETDRIVERINFO2` is set, so the
-  runtime also asks GetDriverInfo2 (section 20). The sequence was studied
+  `docs/ddi/runtime.md` section 3). `DDHALINFO_GETDRIVERINFO2` is set, so
+  the runtime also asks GetDriverInfo2 (section 20). The sequence was studied
   in vmhal9x (MIT), which keeps its D3D state in a second, per-process
   DLL; nothing is copied.
 - **Contexts** are a global table of 32 (`d3d/context.c`); ContextCreate
@@ -998,7 +998,7 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   multisampled target emits `MULTISAMPLE_ENABLE` 1 first (D3D clears
   before any draw).
 - **Caps.** The DX8 format list offers types 2, 4 and 8 (bit n - 1 for n
-  samples, measured, `docs/ddi/d3d-handshake.md`) on X8R8G8B8, A8R8G8B8,
+  samples, measured, `docs/ddi/runtime.md` section 3) on X8R8G8B8, A8R8G8B8,
   R5G6B5, D16, D24X8 and D24S8 (`wFlipMSTypes` and `wBltMSTypes`), the
   types `d3d8test fsaa` passes explicitly, full screen and windowed.
   GETMULTISAMPLEQUALITYLEVELS is answered "1 level" and logged.
@@ -1182,7 +1182,7 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   chain, face stride = the chain aligned to level 0's tile), with mip
   levels in every format; DirectDraw creates them in video memory only
   after GetDriverInfo(`GUID_DDMoreSurfaceCaps`) reports DDSCAPS2_CUBEMAP
-  (`docs/ddi/d3d-handshake.md`). A cube texture is always sampled
+  (`docs/ddi/runtime.md` section 3). A cube texture is always sampled
   CLAMP_TO_EDGE on u, v and w: on the G92 a WRAP cube face filtered
   LINEAR pulls in the same face's opposite edge (`docs/hw/3d.md`), and
   WRAP is D3D's default (`d3d8test` "cube map: WRAP addressing renders as
@@ -1354,11 +1354,14 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   bytes (the fixed-function key, or the `UKEY`), found by a hash and a
   walk over the table. Code goes into a 512 KB segment per stage in the
   code buffer, each program at a fresh place (no rewrite in place), up to
-  `D3D_CODE_INTERNAL`, above which the HAL's internal programs sit; the
+  `D3D_CODE_INTERNAL`, above which the HAL's internal programs sit (8 KB
+  starting 12 KB below each segment's end; the last 4 KB is the prefetch
+  pad; the segments are `G3D_VP_SEG` and `G3D_FP_SEG`); the
   table entry keeps a copy of the program info and up to 96 defs (no
   pointer into a process's heap). When the table or a segment is full the
-  cache waits for the channel and starts again (`3D: program cache reset
-  after N programs`). **The memo**: for each lookup kind (stage,
+  cache waits for the channel (nothing may still run the old code) and
+  starts again as a whole (`3D: program cache reset after N programs`);
+  there is no LRU eviction. **The memo**: for each lookup kind (stage,
   fixed-function or application) the program found last is compared
   first, in full, before the hash and the walk: most draws ask for the
   same programs as the draw before (3DMark2001 SE's game tests,

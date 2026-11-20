@@ -30,7 +30,7 @@ blocks; Raised since (27-35).
 
 1. **Runtime version numbers.** Settled for what the driver sees:
    `DDVERSIONINFO` arrives twice, `dwParam1` 0x930 then 0x902
-   ([handoff.md](handoff.md)); DX8 applications send
+   ([runtime.md](runtime.md) section 2); DX8 applications send
    `D3DGDI2_TYPE_DXVERSION` 0x802 ([runtime.md](runtime.md) section 3).
    Open: the `dwDXVersion` a DX7 application sends on the 9.0c runtime,
    if it sends one (`DD_RUNTIME_VERSION` is 0x0902 in ReactOS, 0x0700 in

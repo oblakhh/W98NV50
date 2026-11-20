@@ -276,7 +276,7 @@ chain's buffer at offset 0, and the count tells the HAL that GDI's
 picture is newer than a Direct3D shadow of it (`hal32/design.md`
 section 13, "The GDI check"). Only GDI's own thread changes it; the HAL
 only compares. The HAL's side and the block's layout: `hal32/` and
-`docs/ddi/handoff.md`.
+`docs/ddi/runtime.md` section 2.
 
 ## 13. Logging
 

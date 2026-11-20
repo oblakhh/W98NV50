@@ -68,7 +68,7 @@ and the result was in the gate log.
 | H4 | 8-bit palettes: SetEntries through the VGA DAC (as nv50.drv's palette.c) | palette samples (DDEx2/DDEx3, Donuts at 8 bpp) show right colours |
 | H5 | Phase 3 exit (docs/history/DESIGN-2026-11.md): the DX7 SDK DirectDraw samples of `tests/sdk/README.md` and one DirectDraw game | gate log, owner sign-off |
 
-Progress, all on 2026-11-02: H0 done (sequence in `docs/ddi/handoff.md`).
+Progress, all on 2026-11-02: H0 done (sequence in `docs/ddi/runtime.md` section 2).
 H1 done (ddtest, 26 checks). H2 done (ddtest, 143 checks: fills, copies,
 source colour keys and stretches on the GPU against DirectDraw's
 emulation). H3: flips, vertical blank and scan line work (ddtest, 167

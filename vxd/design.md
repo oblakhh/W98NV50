@@ -126,9 +126,14 @@ destroyed with `Destroy_Process` (0x34).
   show them: at once (up to 200 ms of polling), else at a later BO_ALLOC
   or BO_STATS. A channel still busy waits with its slot and is logged
   with the hang state; CHAN_CREATE tries again, CHAN_DESTROY leaves it
-  alone. A process announced twice without a `Destroy_Process` makes the
-  old one's BOs and channels nobody's. The identity gamma ramp is put
-  back when a process that owned buffers dies.
+  alone (the channel's drain tears it down after 10 s regardless). The
+  idle test is `core/fifo.c` `nv50_chan_gpu_idle`: everything kicked
+  fetched and out of CACHE1; words written and never kicked are never
+  run. Channel ids are reused, the lowest free one; BO handles are never
+  reused, so a later BO_FREE of a reclaimed BO finds nothing. A process
+  announced twice without a `Destroy_Process` makes the old one's BOs
+  and channels nobody's. The identity gamma ramp is put back when a
+  process that owned buffers dies.
 - nv50.drv's and the HAL's shared BOs and the GDI and DirectDraw
   channels are never owned; they stay until unload.
 - BO_STATS reports the counts (`channels`: the channels that exist).
@@ -139,8 +144,8 @@ destroyed with `Destroy_Process` (0x34).
 
 ## 6. Settings and the registry
 
-The user settings are `struct nv50_settings` (api.h; model in
-`core/settings.c`). **The VxD is the only writer** of the key
+The user settings are `struct nv50_settings` (api.h, 64 bytes; model in
+`core/settings.c`: defaults, clamps, registry form, the flip rule). **The VxD is the only writer** of the key
 `HKLM\Software\nvlegacy\nv50`:
 
 - At load it reads one DWORD per field, named like the field (`scale1`,
@@ -192,7 +197,7 @@ reads `PsDebug` and `Profile` from the same key (`hal32/`).
   (`_PageAllocate(PG_SYS, PAGEFIXED)`) so `os_log` may write it at
   interrupt time; a 2 KiB static early ring takes the lines before
   Device_Init and is moved in. Every `os_log` line goes in with a time
-  stamp, as do the lines nv50.drv, nv50hal.dll and nv50gl.dll send with LOG_WRITE;
+  stamp (seconds since the VxD loaded), as do the lines nv50.drv, nv50hal.dll and nv50gl.dll send with LOG_WRITE;
   LOG_READ hands it to `tools/win98/nvlog`. When it is full, whole lines
   at the oldest end go. Copies to and from a caller's buffer go through a
   256-byte stack chunk with interrupts on (the caller's pages may be
@@ -207,8 +212,9 @@ reads `PsDebug` and `Profile` from the same key (`hal32/`).
   would make every character wait ~87 us with interrupts off, and
   Windows' serial driver owns it on a PC). Otherwise the sum of: 1 the
   clients to port 0xE9 and the VxD to COM1, 2 the clients to the ring, 4
-  the clients to the ring with the VxD copying their lines to COM1.
-- **COM1** (`core/os/win9x_vxd.c`): written only when `LogTo` asks or
+  the clients to the ring with the VxD copying their lines to COM1. The
+  clients ask with an empty LOG_WRITE before their first line.
+- **COM1** (`core/os/win9x_vxd.c`; 115200 8N1, direct port I/O): written only when `LogTo` asks or
   under QEMU's debugcon. A UART whose line status reads 0xFF is absent; a
   transmitter that does not empty for 16 characters in a row (100000
   status reads each, interrupts off) switches COM1 off for the session
@@ -217,8 +223,11 @@ reads `PsDebug` and `Profile` from the same key (`hal32/`).
 ## 9. The fan
 
 `core/therm.c` (`docs/hw/card.md` "Thermal and fan" has the card's
-tables and the diff against nouveau). The fan tick drives it; the
-settings choose the mode:
+tables and the diff against nouveau). The core reads the VBIOS's fan
+tables through PROM and the temperature from the on-die sensor, and
+drives the PWM on the GPIO line the DCB names; anything unexpected (trip
+points, no fan table, an unknown line, no sensor) leaves the fan alone
+or at maximum. The fan tick drives it; the settings choose the mode:
 
 - **auto** (the default): the VBIOS's linear curve, in 3 % steps at the
   VBIOS's bump and slow-down periods;

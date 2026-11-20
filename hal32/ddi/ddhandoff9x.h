@@ -25,7 +25,7 @@
  *       DDNEWCALLBACKFNS     dwParam1 = 16:16 pointer to DDHALDDRAWFNS
  *                            (DDHAL_SetInfo, VidMemAlloc, VidMemFree in
  *                            DDRAW16.DLL, all 16:16); the driver keeps
- *                            lpSetInfo (observed 2026-11-02, docs/ddi/handoff.md)
+ *                            lpSetInfo (observed 2026-11-02, docs/ddi/runtime.md section 2)
  *       DDGET32BITDRIVERNAME out: DD32BITDRIVERDATA naming the 32-bit HAL
  *                            DLL, its init entry point and a context DWORD
  *       DDCREATEDRIVEROBJECT driver builds DDHALINFO and calls

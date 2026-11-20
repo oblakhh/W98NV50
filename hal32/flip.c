@@ -26,7 +26,7 @@
  * Flip chains live in the VBE window (surface.c): the front buffer at
  * offset 0, where GDI's screen is, the back buffers after it. No
  * FlipToGDISurface callback: with it the runtime skips Flip for the first
- * flip away from GDI's surface (docs/ddi/handoff.md); without it, it
+ * flip away from GDI's surface (docs/ddi/runtime.md section 2); without it, it
  * gets back to GDI's surface with an ordinary Flip, and destroying the
  * chain puts offset 0 back on screen (flip_reset).
  *

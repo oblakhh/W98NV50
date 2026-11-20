@@ -209,6 +209,7 @@ Default benchmark, 1024x768x32, D3D hardware T&L, unless noted.
 | 2026-11-10 | forced 4x FSAA, uncompressed | **9259** | see "FSAA" |
 | 2026-11-10 | 4x, colour compression | **10338** | |
 | 2026-11-10 | 4x, colour and Z compression | **12249** | |
+| 2026-11-14 | card B's first run (build 63cbee9, with the HAL lock), quiet host | **23323** | card B against card A's run 4 (22979) below, per test: Car Chase 322.7/155.4 vs 317.5/156.1, Dragothic 330.8/188.6 vs 323.9/184.5, Lobby 334.9/189.8 vs 333.6/185.8, Nature 138.2 vs 135.0 fps, fill rate 3040/13628 vs 2993/13507 MTexels/s, high polygon 146.0/81.5 vs 143.1/80.6 MTriangles/s, Vertex Shader 301.3 vs 295.9, Pixel Shader 670.5 vs 653.0, Advanced Pixel Shader 280.8 vs 273.9 fps, point sprites 36.5 vs 37.0 MSprites/s: within 1-3 %, as two boards at the same clocks should be ([hw/card.md](hw/card.md) "Board variants") |
 | 2026-11-14 | the HAL lock, card B, quiet host, alternating LockOff 0 / 1 | lock on **23316, 23207, 23229** (mean 23251); off **23266, 23229, 23290** (mean 23262) | the difference (-0.05 %) is inside the run-to-run spread (0.5 %); 63cbee9 gave 23323. About 0.69 million lock acquisitions a run, none waited. Per test, on1 / off1: Car Chase 323.3/158.0 vs 325.0/155.4, Dragothic 330.1/187.8 vs 329.9/187.3, Lobby 335.3/187.6 vs 335.0/187.8, Nature 138.0/137.9, fill 3055/13615 vs 3040/13628, high polygon 145.6/81.5 vs 145.4/81.6, EMBM 539.9/537.9, DOT3 279.2/279.2, VS 301.5/303.0, PS 670.9/667.6, APS 280.8/279.8, sprites 37.4/36.5 |
 | 2026-11-14 | the structured-exception frame, card B, quiet host, alternating SehOff 0 / 1 in one boot (the frame on / off) | frame **23278, 23263, 23294** (mean 23278); no frame **23342, 23307, 23333** (mean 23327); then a pair in the other order: no frame **23261**, frame **23228** | -0.21 % with the frame for the three pairs, the criterion's 0.5 % kept; lower in all four pairs, both orders (-64, -44, -39, -33), -0.19 % over the four. The frame's own cost is 4.2 ns an entry (SehTest kind 9: an empty entry 2.04 ns called directly, 3.57 ns through hal_call without the frame, 7.72 ns with it), a few ms over a run's million entries: what makes the 0.2 % is not settled. Per test, frame / no frame (run 1 / run 2): Car Chase 323.2/157.3 vs 324.5/156.6, Dragothic 329.2/187.0 vs 329.3/188.0, Lobby 334.8/188.0 vs 336.3/189.5, Nature 138.1/138.0, fill 3050/13620 vs 3058/13625, high polygon 145.5/81.5 vs 145.3/81.5, EMBM 538.4/537.9, DOT3 279.1/279.7, VS 303.5/303.1, PS 670.3/667.4, APS 279.9/280.1, sprites 37.4/37.5. In the same boot: `ddtest rate` 27963 / 28065 flips a second (six runs each, 8/16/32 bpp; the spread within one setting 4-7 %), `d3d8test present` with vsync off 4417.9 / 4417.7 Presents a second |
 | 2026-11-15 | build d514300 (the OpenGL foundations merged: the HAL's texture layout and TIC/TSC words from pushbuf/g3d_tex), card B, quiet host, SHOT=fb | **23432** | Car Chase 325.0/157.6, Dragothic 332.0/189.6, Lobby 335.8/189.6, Nature 138.4, fill 3039.9/13522.5, high polygon 143.9/81.5, EMBM 539.2, DOT3 279.7, VS 303.2, PS 670.4, APS 280.4, sprites 36.5: inside the 2026-11-14 spread. A run before it scored **3299**: the registry held vsync application with a 30 fps limit, left by an interrupted settings sweep (every chain logged `frame limit 30 fps`); `tools/vm/run3dm.sh` sets vsync off and no limit itself since |
@@ -414,12 +415,11 @@ Forced 4x through the driver's `fsaa` setting (2026-11-10), per test
 | Advanced Pixel Shader | 122.2 | 140.2 | 171.3 |
 | Point sprites | 14.7 | 15.0 | 15.1 |
 
-- Uncompressed, single texturing is exactly a quarter of 1x: 742 M x 4
-  samples x 8 bytes = 2969 M x 8 bytes; the fill test is bound by memory
-  bandwidth and every sample is written in full. Colour compression gains
-  the game scenes 10-16 %; then the uncompressed Z32_S8 companion (8 bytes
-  a sample) is the larger stream, which Z compression addresses. 1x on a
-  quiet host is about 23000 for comparison.
+- Uncompressed, single texturing is exactly a quarter of 1x: the fill
+  test is bound by memory bandwidth ([hw/3d.md](hw/3d.md) "Multisampling"
+  and "Compression" have the arithmetic and what compression changes on
+  the card). Colour compression gains the game scenes 10-16 %, Z
+  compression the rest. 1x on a quiet host is about 23000 for comparison.
 - Lobby's frames on the capture device look right (a shot at 105 fps, edges
   smooth; capture scaled and JPEG, the pixel tests are the evidence).
 - No typed VRAM heap is kept for it, and Z stays Z32_FLOAT (decided

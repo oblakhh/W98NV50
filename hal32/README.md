@@ -123,8 +123,8 @@ is in `design.md` "PsDebug").
 - `design.md`: the technical reference.
 - `history.md`: the phase 3, 5 and 6 steps (H0-H5, D0-D7), the later
   changes, the decisions and what was overturned.
-- `docs/ddi/`: what the runtime does (`runtime.md`, `d3d-handshake.md`,
-  `handoff.md`, `headers.md`).
+- `docs/ddi/`: what the runtime does (`runtime.md`, `headers.md`,
+  `questions-settled.md`).
 - `docs/hw/2d.md`, `docs/hw/3d.md`, `docs/hw/display.md`: the card's
   facts the HAL relies on.
 - `docs/compat.md`: games and benchmarks on the driver.

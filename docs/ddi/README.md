@@ -12,11 +12,15 @@ DDK documentation itself is not in the repository.
 
 | File | What it holds |
 | --- | --- |
-| [runtime.md](runtime.md) | What the 9x runtime does, by topic: hand-off and HAL placement, GetDriverInfo and GetDriverInfo2, caps per runtime, contexts, DrawPrimitives2 for DX7 and DX8, legacy DX5/DX6, surfaces and handles, process lifetime and faults, GDI and the DIB engine, Display Properties and the registry, VMM and the DOS box, input, time in the guest, OPENGL32.DLL and the ICD |
-| [handoff.md](handoff.md) | The DCICOMMAND hand-off step by step (order, pointer kinds, versions), mode changes, driver-allocated surfaces, palettes, flip chains |
-| [d3d-handshake.md](d3d-handshake.md) | The Direct3D DX7 path in detail: GetDriverInfo order and answers, contexts, CreateSurfaceEx, DrawPrimitives2 traffic; the DX8 format list's multisample bits |
+| [runtime.md](runtime.md) | What the 9x runtime does, by topic: the DCICOMMAND hand-off step by step and HAL placement, mode changes, driver-allocated surfaces, palettes, flip chains, GetDriverInfo (order and the HAL's answers) and GetDriverInfo2, caps per runtime, contexts, DrawPrimitives2 for DX7 and DX8, legacy DX5/DX6, surfaces and handles, process lifetime and faults, GDI and the DIB engine, Display Properties and the registry, VMM and the DOS box, input, time in the guest, OPENGL32.DLL and the ICD |
 | [headers.md](headers.md) | The `hal32/ddi/` headers: coverage, verification against the references, pitfalls in other headers |
 | [questions-settled.md](questions-settled.md) | The numbered runtime questions that code and docs cite ("questions-settled.md N"), each settled, open or not pursued |
+
+The archive (`docs/history/`, `docs/hw/history.md`) cites two former
+files of this folder, "handoff" and "d3d-handshake": their content is in
+runtime.md, sections 2 (hand-off, placement, mode changes, surfaces,
+palettes, flip chains), 3 (GetDriverInfo, the multisample bits), 5, 6
+and 9 (the DX7 path).
 
 Questions still open are tracked in [../open-points.md](../open-points.md),
 section "Windows runtime", under their numbers.

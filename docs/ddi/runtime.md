@@ -49,25 +49,32 @@ DirectInput and the virtual devices; 15. Time inside the guest;
   through. Timing facts (§15) are the VM's.
 - The test PC: Windows 98 SE from QuickInstall with DirectX 9.0a; facts
   seen there say so.
+- The DX7 observations dated 2026-11-03 that name Boids and Billboard
+  come from the DX7.0a SDK samples Boids (windowed, then closed) and
+  Billboard (windowed, then Alt+Enter to full screen, then closed) on a
+  DX7-level build of the HAL without hardware T&L and without
+  GetDriverInfo2, logging to debugcon.
 
 ## 2. DirectDraw: hand-off, HAL placement, mode changes
 
-The full hand-off sequence with its values is [handoff.md](handoff.md).
-In short (2026-11-02, `ddtest`, debugcon log):
+How DirectDraw finds and initialises the HAL: the first
+DirectDrawCreate after boot, as the DRV (`drv16/dd.c`), the HAL
+(`hal32/nv50hal.c`) and `ddtest` log it (2026-11-02, debugcon log, not
+in the repository):
 
 | Step | What the runtime does |
 | --- | --- |
-| 1 | `Control(QUERYESCSUPPORT, DCICOMMAND)`; the DRV answers `DD_HAL_VERSION` 0x100 |
-| 2 | `DDVERSIONINFO` twice, `dwParam1` 0x930 then 0x902; the DRV answers 0x902 both times |
-| 3 | `DDGET32BITDRIVERNAME` before `DDNEWCALLBACKFNS` |
-| 4 | DDRAW loads the HAL and calls `DriverInit(context)` (stdcall, one DWORD) at once; it returns 1 |
-| 5 | `DDNEWCALLBACKFNS`: a **16:16** pointer to DDHALDDRAWFNS (`dwSize` 16), whose `lpSetInfo` is 16:16 too (in DDRAW16) |
-| 6 | `DDCREATEDRIVEROBJECT`: the DRV fills DDHALINFO and calls `SetInfo(sel:off, FALSE)`, which returns TRUE |
-| 7 | Two classic DCI requests (`dwVersion` 0x100, command 1 = DCICREATEPRIMARYSURFACE); declining them is fine: DirectDraw works without DCI |
+| 1 | `Control(QUERYESCSUPPORT, DCICOMMAND)` (after a `Control(8)`, QUERYESCSUPPORT itself); the DRV answers `DD_HAL_VERSION` 0x100 |
+| 2 | `DCICOMMAND` `DDVERSIONINFO` twice, `dwParam1` **0x930** then **0x902**; the DRV answers `dwHALVersion` 0x902 (`DD_RUNTIME_VERSION`) both times |
+| 3 | `DDGET32BITDRIVERNAME` **before** `DDNEWCALLBACKFNS` (neither vmdisp9x's code nor the DRV depends on the order); out: `NV50HAL.DLL`, `DriverInit`, the shared block's flat address |
+| 4 | DDRAW loads NV50HAL.DLL and calls `DriverInit(context)` (stdcall, one DWORD) at once; it returns 1, as vmhal9x's does (what DDRAW does with the value is questions-settled.md 5) |
+| 5 | `DDNEWCALLBACKFNS`: `dwParam1` = 0x24370000, a **16:16** pointer to DDHALDDRAWFNS (`dwSize` 16), whose `lpSetInfo` is 16:16 too (0x23B70070, in DDRAW16), not flat |
+| 6 | `DDCREATEDRIVEROBJECT`: the DRV writes the current mode into DDHALINFO (in the shared block) and calls `SetInfo(sel:off, FALSE)`, which returns TRUE; out: the HAL's module handle |
+| 7 | Two classic DCI requests (`dwVersion` 0x100, `dwCommand` 1 = DCICREATEPRIMARYSURFACE); the DRV declines them (Control returns 0): DirectDraw works without DCI |
 
 - **DriverInit runs again for every new DirectDraw object**, and
   DestroyDDLocal follows the release of the enumeration's object
-  (d3d-handshake.md, 2026-11-03). Not always: in the boots of 2026-11-14
+  (Boids and Billboard, 2026-11-03). Not always: in the boots of 2026-11-14
   DriverInit ran once (`call 1` in its log line) while `haltest` made
   hundreds of windowed DirectDraw objects in other processes, and 32
   times and more in one 3DMark2001 SE run (full screen, mode changes);
@@ -76,7 +83,8 @@ In short (2026-11-02, `ddtest`, debugcon log):
 - **The HAL is not loaded into the application.** After DirectDrawCreate
   and many HAL calls, `GetModuleHandle("NV50HAL.DLL")` in ddtest returns
   NULL; the callbacks are reached at their shared-arena addresses
-  (2026-11-02). **DDHELP.EXE holds the load, and only it**: one
+  (2026-11-02). A test program that loads the DLL itself maps the same
+  shared instance. **DDHELP.EXE holds the load, and only it**: one
   `DLL_PROCESS_ATTACH` a boot, `DLL attach (pid fffd29cb,
   C:\WINDOWS\SYSTEM\DDHELP.EXE)`, and no attach or detach of any
   application through the gate programs and a `d3d8test` killed with
@@ -89,7 +97,8 @@ In short (2026-11-02, `ddtest`, debugcon log):
     pid went stale, and the next DDEx sample got the previous one's closed
     handle (`ERROR_INVALID_HANDLE` from SCANOUT_BASE, 2026-11-02). The HAL
     marks each process that opened a handle with a committed marker page
-    in the process's private arena, checked with `VirtualQuery`
+    in the process's private arena, which the process does not pass on
+    and which goes away with it, checked with `VirtualQuery`
     (`hal32/vxd.c`); a local atom cannot serve, since `FindAtomA` takes
     the Win16 lock (§10).
   - The HAL must open its VxD handle lazily in whichever process calls.
@@ -97,7 +106,7 @@ In short (2026-11-02, `ddtest`, debugcon log):
   section shared (`tools/gen/w9xfix.py shared`) loads there, and
   DriverInit's writes to the shared block are visible to the DRV
   (2026-11-02). Sufficient; whether a private-arena base would fail is
-  untried.
+  untried (questions-settled.md 6).
 - **DirectDraw aliases the card's physical ranges for every process**
   (`HEAPALIASINFO` in `DDRAWI_DIRECTDRAW_GBL.phaiHeapAliases`: A0000,
   B0000, BAR0 16 MB, BAR1 256 MB, BAR3 32 MB at user-writable
@@ -114,12 +123,20 @@ In short (2026-11-02, `ddtest`, debugcon log):
   runtime may free surfaces a mode change loses from another process than
   the one that made them (`hal32/design.md`).
 - **Caps the runtime adds itself.** With a DDHALINFO of only a Lock
-  callback, `DDCAPS_GDI` and no heaps, the runtime reports `dwCaps2`
+  callback (`DDHAL_SURFCB32_LOCK`, which returns NOTHANDLED after waiting
+  for the GDI channel), `dwCaps` = `DDCAPS_GDI` and no heaps, the runtime
+  reports `dwCaps` 0x00000400 (DDCAPS_GDI), `dwCaps2`
   `DDCAPS2_CANRENDERWINDOWED` (0x00080000) and `ddsCaps` `STANDARDVGAMODE |
-  MODEX` (0x40200000), video memory 0 (2026-11-02).
+  MODEX` (0x40200000), video memory 0. The primary locks at the BAR1
+  address the DRV puts in `vmiData.fpPrimary` (0x80038000), pitch 4096 at
+  1024x768x32, and pixels written there read back through GDI (121 of
+  121) (2026-11-02).
 - **Driver-allocated surfaces work without heaps** (`dwNumHeaps` 0): a
-  CreateSurface callback that sets `lpGbl->fpVidMem` and `lPitch` itself
-  and returns HANDLED/DD_OK is accepted; Lock hands out `fpVidMem`;
+  CreateSurface callback that sets `lpGbl->fpVidMem` (a BAR1 address of
+  a VRAM buffer object) and `lPitch` itself and returns HANDLED/DD_OK is
+  accepted; Lock hands out `fpVidMem`; the surface reports
+  `DDSCAPS_VIDEOMEMORY | DDSCAPS_LOCALVIDMEM` (set by the HAL);
+  DirectDraw's own emulation blits from such surfaces to the primary;
   DestroySurface comes on Release; `GetAvailableVidMem` asks
   `GetAvailDriverMemory` (GUID_MiscellaneousCallbacks) (ddtest,
   2026-11-02, 240 MB reported; 246784 KB free in `ddtest reclaim`,
@@ -130,7 +147,12 @@ In short (2026-11-02, `ddtest`, debugcon log):
 - **DirectDraw's emulation locks through the driver.** Its Blt onto the
   primary calls the driver's Lock callback once per blit and per
   read-back, so a HAL that waits there for the GDI channel orders CPU
-  writes after GDI's queued GPU drawing (2026-11-02).
+  writes after GDI's queued GPU drawing (2026-11-02). A program that
+  checks a blit by reading the screen back must own the area: after a
+  mode change Explorer repaints asynchronously, and a blit beside a 1x1
+  window was painted over (ddtest at 640x480x32); with the window
+  covering the screen and its messages pumped, as a full-screen program
+  does, every mode passes.
 - **`DDCAPS_CANBLTSYSMEM` changes the fallback.** With the cap set, a
   system-to-video Blt the HAL declines (`DDHAL_DRIVER_NOTHANDLED`) is not
   emulated: the application gets `DDERR_UNSUPPORTED` (3DMark2000's
@@ -143,7 +165,9 @@ In short (2026-11-02, `ddtest`, debugcon log):
   own copy fixes it.
 - **Palettes** of the 8-bit primary go through DDRAW16 and the display
   driver's SetPalette DDI, for CreatePalette, SetPalette and SetEntries
-  alike; none of the HAL's palette callbacks is ever called, with or
+  alike; none of the HAL's palette callbacks
+  (`DDHAL_CB32_CREATEPALETTE`, `DDHAL_SURFCB32_SETPALETTE`,
+  `DDHAL_PALCB32_SETENTRIES`/`DESTROYPALETTE`) is ever called, with or
   without `DDCAPS_PALETTE`/`DDSCAPS_PALETTE` (ddtest, 2026-11-02).
 - **A killed full-screen DirectDraw application leaves things behind.**
   Win9x runs no `DLL_PROCESS_DETACH` for a terminated process, so
@@ -162,8 +186,9 @@ In short (2026-11-02, `ddtest`, debugcon log):
 
 ### Flip chains
 
-See handoff.md "Flip chains". In short (ddtest, 2026-11-02; EnvCube,
-2026-11-03):
+Observed with the HAL logging every Flip, GetFlipStatus,
+FlipToGDISurface and DestroySurface (ddtest, 2026-11-02; EnvCube full
+screen, 2026-11-03):
 
 - `Flip` reaches the HAL with `dwFlags` 0 even when the application passed
   `DDFLIP_WAIT`; the runtime keeps the flag and calls Flip again for as
@@ -175,18 +200,24 @@ See handoff.md "Flip chains". In short (ddtest, 2026-11-02; EnvCube,
   kept its address while `fpVidMem` and `dwSurfaceHandle` alternated
   together (800d8000 with handle 2, 80038000 with handle 1). A handle
   names memory, not a surface local; DP2 `SETRENDERTARGET(h)` means the
-  local that holds h now (`hal32/d3d/context.c` `d3d_surface`).
+  local that holds h now (`hal32/d3d/context.c` `d3d_surface`). The HAL
+  finds chain buffers by address (`hal32/surface.c`).
 - `CreateSurfaceEx` comes for the chain's front only; back buffers (and
   mip levels, cube faces) are on the attach list, each with its own
-  handle; for a flip chain the list is cyclic.
+  handle; the driver walks the list, which is cyclic for a flip chain.
 - **A registered FlipToGDISurface callback changes how the runtime
-  flips**: the first flip of every chain after the first one in a
-  DirectDraw object came as `FlipToGDISurface(dwToGDI 0)` instead of a
-  Flip, and the display stayed on GDI's screen. Without the callback (as
-  vmhal9x and `hal32/nv50hal.c` register none) the runtime uses ordinary
-  Flips.
+  flips**: with it, the first flip of every chain after the first one in
+  a DirectDraw object (once a chain had been torn down, which calls
+  `FlipToGDISurface(dwToGDI 1)`) came as `FlipToGDISurface(dwToGDI 0)`
+  ("away from GDI's surface") instead of a Flip: the runtime moved its
+  pointers, the HAL was never asked to show the new front, and the
+  display stayed on GDI's screen. Without the callback (vmhal9x and
+  `hal32/nv50hal.c` register none) the runtime uses ordinary Flips to
+  get back to GDI's surface.
 - On release the runtime calls DestroySurface for a chain member whose
-  caps no longer have `DDSCAPS_FLIP`, not for every member.
+  caps no longer have `DDSCAPS_FLIP`, not for every member; the HAL
+  frees the whole chain on the first one and answers DD_OK for members
+  already gone.
 - Full-screen Direct3D re-sends `SETRENDERTARGET` every frame after Flip
   (Billboard: 2,198 DrawPrimitives2 calls, flip-paced); a triple-buffered
   chain's render-target handles cycle 1, 2, 3 (3DMark2000, 2026-11-03).
@@ -228,19 +259,35 @@ What the software emulation does, as ddtest measured it against the HAL
 
 ## 3. GetDriverInfo and GetDriverInfo2
 
-- **Order of the GetDriverInfo queries**, once per DirectDraw object,
-  right after the first SetInfo (2026-11-02, then with Direct3D on
-  2026-11-03; GUID: expected size): `d7b70ee0-4340-11cf-...` (the value of
-  CLSID_DirectDraw, not a DDI GUID: presumably a probe for drivers that
-  answer everything; 40), Miscellaneous2Callbacks (24),
-  VideoPortCallbacks (72), MotionCompCallbacks (48),
-  ColorControlCallbacks (12), D3DCallbacks2 (28), D3DCallbacks3 (24),
-  D3DParseUnknownCommandCallback (0), KernelCallbacks (16), ZPixelFormats
-  (996: the count and 41 formats), D3DExtendedCaps (116: the whole DX7
-  structure), KernelCaps (12), DDMoreSurfaceCaps (16).
-  MiscellaneousCallbacks is asked as well (its position is not recorded).
-  Declining everything but MiscellaneousCallbacks leaves a working
-  DirectDraw object without 3D.
+- **Order of the GetDriverInfo queries**: with
+  `DDHALINFO_GETDRIVERINFOSET`, once per DirectDraw object, right after
+  the first SetInfo, in the order of the table (2026-11-02 with
+  everything but MiscellaneousCallbacks declined, when
+  D3DParseUnknownCommandCallback did not appear in the list; with
+  Direct3D answered 2026-11-03). The answer column is the HAL's
+  (`hal32/d3d/init.c` `d3d_get_driver_info`, `hal32/nv50hal.c`).
+
+  | GUID | Expected size | The HAL's answer |
+  | --- | --- | --- |
+  | `d7b70ee0-4340-11cf-...` (the value of CLSID_DirectDraw, not a DDI GUID: presumably a probe for drivers that answer every GUID) | 40 | declined |
+  | GUID_Miscellaneous2Callbacks | 24 | CreateSurfaceEx, GetDriverState, DestroyDDLocal |
+  | GUID_VideoPortCallbacks | 72 | declined |
+  | GUID_MotionCompCallbacks | 48 | declined |
+  | GUID_ColorControlCallbacks | 12 | declined |
+  | GUID_D3DCallbacks2 | 28 | SetRenderTarget, Clear (never called) |
+  | GUID_D3DCallbacks3 | 24 | Clear2, ValidateTextureStageState, DrawPrimitives2 |
+  | GUID_D3DParseUnknownCommandCallback | 0 | pointer kept per process |
+  | GUID_KernelCallbacks | 16 | declined |
+  | GUID_ZPixelFormats | 996 (room for the count and 41 formats) | 3 formats: Z16, Z24 in 32 bits, Z24S8 |
+  | GUID_D3DExtendedCaps | 116 (the whole DX7 structure) | DX7 caps |
+  | GUID_KernelCaps | 12 | declined |
+  | GUID_DDMoreSurfaceCaps | 16 | `DDSCAPS2_CUBEMAP` |
+
+  GUID_MiscellaneousCallbacks is asked as well; the HAL's DirectDraw
+  part answers it and does not log it, so its position in the order is
+  not recorded. Declining everything but MiscellaneousCallbacks leaves a
+  working DirectDraw object without 3D; declining the ones marked so
+  above does no harm.
 - **GUID_DDMoreSurfaceCaps**: without `DDSCAPS2_CUBEMAP` there, DirectDraw
   7 refuses video-memory cube maps before calling the HAL. The reply is
   `dwSize` and `ddsCapsMore` followed by one heap-restriction pair per
@@ -265,7 +312,11 @@ What the software emulation does, as ddtest measured it against the HAL
   `DDPIXELFORMAT.MultiSampleCaps.wFlipMSTypes` / `wBltMSTypes`, bit n - 1
   = `D3DMULTISAMPLE_n_SAMPLES`. With bits 2 and 3 on R5G6B5 the runtime's
   `CheckDeviceMultiSampleType` answered yes for 3 and 4 and no for 2, full
-  screen and windowed (a test build, 2026-11-10).
+  screen and windowed; all other formats (bits 0) answered no (a test
+  build, 2026-11-10). The HAL sets the bits per format
+  (`hal32/d3d/init.c` `MS_BIT`), answers
+  `D3DGDI2_TYPE_GETMULTISAMPLEQUALITYLEVELS` with "1 level" and logs it
+  should it arrive.
 
 ## 4. Which caps each runtime reads
 
@@ -324,13 +375,13 @@ What the software emulation does, as ddtest measured it against the HAL
   arrived with 3 (2026-11-13). Which reading is right, and which
   interface gives 2, is open (questions-settled.md 27).
 - **The structure is the DX7 form for every interface**: the DirectDraw
-  local and the surface locals (`lpDDLcl`, `lpDDSLcl`, `lpDDSZLcl`), never
-  the legacy `lpDDGbl`/`lpDDS` interface pointers. The form follows the
-  driver's level (a DrawPrimitives2 driver), not the application's. A HAL
+  local and the surface locals (`lpDDLcl`, `lpDDSLcl`, `lpDDSZLcl`; `dwPID`
+  is set too), never the legacy `lpDDGbl`/`lpDDS` interface pointers.
+  The form follows the driver's level (a DrawPrimitives2 driver), not the application's. A HAL
   that read `lpDDS` as an interface object for `dwhContext < 3` took the
   local's `lpGbl` for `lpLcl` and the global's reference count (3) for
   `lpSurfMore`; Motorhead died in the dereference with DirectDraw's lock
-  held and the desktop froze (2026-11-10; §10).
+  held and the desktop froze with the CPU idle (2026-11-10; §10).
 - **The Z buffer may come later**: even when one exists, the runtime may
   create the context without it and attach it with the first
   DrawPrimitives2's `SETRENDERTARGET` (target handle, Z handle)
@@ -459,8 +510,9 @@ What the software emulation does, as ddtest measured it against the HAL
 
 - **Vertices** come from the runtime's system-memory vertex buffer surface
   (`lpDDVertex`), pre-transformed, FVF 0x1c4 (XYZRHW, diffuse, specular,
-  one texture coordinate set, 32 bytes) or 0x144 (28 bytes), for the
-  plain HAL device (Boids, Billboard, 2026-11-03). Sega Bass Fishing's
+  one texture coordinate set, 32 bytes) or 0x144 (XYZRHW, diffuse, one
+  set, 28 bytes), not `D3DHALDP2_USERMEMVERTICES`, for the plain HAL
+  device (Boids, Billboard, 2026-11-03). Sega Bass Fishing's
   untransformed draws came with flags 0x8, 0x9 and 0x1c (2026-11-13);
   0x1 is `D3DHALDP2_USERMEMVERTICES`, although the trace notes describe
   all its draws as coming from vertex-buffer surfaces
@@ -483,7 +535,8 @@ What the software emulation does, as ddtest measured it against the HAL
   driver only as `WINFO`'s w range, sent again after each
   `SetTransform(PROJECTION)`: 1 .. 1 for identity and orthographic
   matrices, 1 .. 19.999 for a perspective one with near 1 and far 20. A
-  T&L HAL context gets both (d3dtest TF, 2026-11-13).
+  T&L HAL context gets both (d3dtest TF, 2026-11-13). The table-fog
+  depth select reads the range (`hal32/d3d/draw.c` `vs_constants`).
 - **The T&L HAL device gets untransformed vertices** with SETTRANSFORM
   (DX6 numbering: type 1 WORLD, 3 PROJECTION), WINFO, SETLIGHT and
   SETMATERIAL. Sega Bass Fishing, ContextCreate interface 3: FVF 0x112
@@ -695,6 +748,11 @@ arrived (questions-settled.md 10).
   one run).
 - **A video-memory texture created without its own pixel format** has the
   display's format.
+- **The render target of a DX7 application**: windowed, an offscreen
+  video-memory surface with `DDSCAPS_3DDEVICE` (292x254 for Boids),
+  presented by Blt to the primary; full screen, a flip chain of two
+  buffers with `DDSCAPS_3DDEVICE`, the context renders into the back
+  buffer and Flip presents (2026-11-03).
 - **DXT surfaces**: the rows of 4x4 blocks are packed one after the other
   (as applications copy them), the driver's `lPitch` is the whole size,
   and DirectDraw reports it to the application as `dwLinearSize`

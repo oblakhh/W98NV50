@@ -1,13 +1,15 @@
 # Architecture
 
-How nv50-legacy (repository and internal name `nvlegacy`) is built,
-component by component, as the code stands: the binaries, the GPU core,
-the ioctl API, the display driver, the HALs, the shader compiler, the
-display engine, the tab, the OpenGL driver in summary, logging, testing
-hooks and the repository layout. It is written for developers who want
-to find their way in the code. The design and the reasons behind it are
-`docs/design.md`, how it evolved `docs/history.md`; each code folder's
-`README.md` and `design.md` go deeper into its part. Where this page and
+How nv50-legacy (repository and internal name `nvlegacy`) is built, as
+the code stands: the overview of the binaries and how they fit together,
+the contracts between them (the ioctl API, the shared block, the
+pushbuffer), how a frame flows, and the repository layout. It is written
+for developers who want to find their way in the code. Each part's
+details live in its code folder's `README.md` (the files, the build, the
+tests) and `design.md` (the reference), which every section names; the
+portable GPU core has no design document of its own, so sections 2.1 to
+2.6 and 3 are its reference. The design and the reasons behind it are
+`docs/design.md`, how it evolved `docs/history.md`. Where this page and
 the code disagree, the code is right and this page is out of date.
 
 nv50-legacy is a native Windows 98 SE display driver for the GeForce GTS
@@ -122,17 +124,8 @@ intrinsics appear only in HAL-specific headers (`hal32/d3d/idx.h`,
 One `struct nv50_core` (`core/include/nv50core/core.h`) holds the whole
 device: BAR mappings, the VRAM heap, instance memory, the shared GPU VM,
 the BAR VMs, 32 channel slots, the BO list, the display state and the fan.
-The VxD's files around it:
-
-| File | Role |
-| --- | --- |
-| `vxd/main.c` | DDB (exported as ordinal 1, device id `0x4E35`), the control procedure (`DEVICE_INIT`, dynamic init/exit, `W32_DEVICEIOCONTROL`, `CREATE_PROCESS`, `DESTROY_PROCESS`), the 16-bit PM API entry, the 500 ms fan timer and the 20 ms display supervisor tick |
-| `vxd/ioctl.c` | every api.h request, for DeviceIoControl and the PM API alike; `ensure_ready` brings the engines up on the first request that needs them; `vxd_ioctl_sizes` gives the PM API its struct sizes |
-| `vxd/process.c` | the Win32 processes Windows announced, for BO_OWN, CHAN_OWN and reclaim |
-| `vxd/registry.c` | the settings in `HKLM\Software\nvlegacy\nv50`, `LogTo`, and the refresh lists written into the display class key's `MODES` |
-| `vxd/log.c` | the 4 MiB log ring, LOG_WRITE/LOG_READ, where each part logs |
-| `vxd/vmm9x.c/.h` | the VMM, VPICD and registry services used, written fresh (`vxd/SOURCES.md`) |
-| `core/os/win9x_vxd.c` | the OS layer: PCI mechanism 1, `_MapPhysToLinear`, `_PageAllocate`, VPICD, `pushfd; cli` lock, RDTSC time, COM1, PAT write-combining for BAR1 |
+The core's files are listed in `core/README.md`, the VxD's around it in
+`vxd/README.md`.
 
 At load the VxD reads the settings, opens the device (`nv50_core_open`:
 finds the card, maps BAR0/1/3, reads BOOT0 and the VRAM size) and starts
@@ -140,9 +133,11 @@ the fan. The engines are initialised on the first request that needs them
 (BO_ALLOC, CHAN_CREATE, MODE_LIST, MODE_SET), so a failed init is logged
 and readable back, and GET_INFO stays free of side effects.
 The VxD's own side (loading and lifetime, the request path, interrupts,
-timers, processes and reclaim, the registry switches, the log, the fan,
-the mini-VDD in `vxd/minivdd.c`, write-combining) is described in full
-in `vxd/design.md`; this section is the core as the VxD hosts it.
+timers, processes and reclaim, the settings and registry switches, the
+log, the fan, the mini-VDD, write-combining) is described in full in
+`vxd/design.md`. Here, 2.1 to 2.6 are the reference for the portable
+core as the VxD hosts it; 2.7 to 2.10 summarise the VxD's services and
+point there.
 
 ### 2.1 Bring-up order
 
@@ -274,9 +269,8 @@ hands clients linear addresses in the `*_lin` fields of api.h: `bar1_lin`
 core-owned VRAM BOs mapped the same way), `ctrl_lin` (the channel's
 control page inside the BAR0 mapping) and `curs_lin` (the cursor
 channel's user page). nv50.drv puts DPMI selectors over them; the HAL uses
-them as flat pointers. The VxD makes BAR1 write-combining, through
-MTRR.VXD where it works and otherwise through PAT (BAR1's 4 KiB PTEs get
-the PAT bit), which made the CPU drawing paths 10-29 times faster.
+them as flat pointers. The VxD makes BAR1 write-combining
+(`vxd/design.md` section 12).
 
 ### 2.3 Buffer objects
 
@@ -411,100 +405,56 @@ ours, the display supervisor every 20 ms (`vxd_disp_tick_start`).
 
 ### 2.7 Process ownership and reclaim
 
-Win98 games crash, and a crashed process gets no cleanup from DirectDraw.
-`vxd/process.c` records the process ids VMM announces with
-`Create_Process` (0x33) and removes them on `Destroy_Process` (0x34); EDX
-carries the same value `GetCurrentProcessId` returns in ring 3. A client
-hands a BO to its process with `BO_OWN`, which the VxD accepts only for a
-pid it saw created and not destroyed. nv50hal.dll does so for a surface's
-memory, its shadows, Z companions and texture copies; never for its
-shared buffers, nv50.drv's or a channel's. On `Destroy_Process`
-(`core/owner.c nv50_owner_release_all`) the process's BOs become orphans,
-freed once nothing can use them: every channel fetched and drained,
-PGRAPH not busy, and the display not scanning out of them. That is tried
-at once for up to 200 ms, then at every later `BO_ALLOC` and `BO_STATS`.
-The VxD also puts the identity gamma ramp back when a process that owned
-buffers dies. A later `BO_FREE` of a reclaimed BO finds nothing (handles
-are never reused). On the HAL side, a process killed inside an entry
-point leaves the HAL lock owned and maybe unkicked methods in the shared
-pushbuffer: the next entry from any process takes the lock over at once
-and drops them (`hal_recover`: `chan_drop_unkicked`, `pb_drop_unkicked`),
-then the 2D and 3D state is emitted again (section 5).
-
-Channels take the same path (`CHAN_OWN`: nv50gl.dll's channel,
-one per process; never the GDI or the DirectDraw channel). At
-`Destroy_Process` the process's channels go first, each once the GPU is
-idle on it (`fifo.c nv50_chan_gpu_idle`: everything kicked fetched and out
-of CACHE1, or stopped by the core after a fault, and PGRAPH not busy,
-twice 2 ms apart); words written and never kicked are never run. Its BOs
-follow, and wait while any channel has work. A channel still not idle
-when the 200 ms are up is logged with the hang state and keeps its slot
-until it drains: nothing kills it. `CHAN_CREATE` tries again before it
-picks a slot (ids are reused, the lowest free one), and `CHAN_DESTROY`
-refuses such a channel (its drain tears down after 10 s regardless).
+Win98 games crash, and a crashed process gets no cleanup from DirectDraw
+or OpenGL. The VxD records the Win32 processes VMM announces
+(`vxd/process.c`); a client hands a buffer object to its process with
+`BO_OWN` and a channel with `CHAN_OWN` (nv50gl.dll's channel only; never
+the GDI or the DirectDraw channel, nor nv50.drv's and the HAL's shared
+buffers). When the process is destroyed its channels go first, then its
+buffers, each once the GPU is idle on it and the display does not show
+it (`core/owner.c`). The rules, the timing and the verification:
+`vxd/design.md` section 5. The HAL's own part, a process killed inside
+an entry point with the HAL lock held, is `hal32/design.md` section 3
+(section 5 here).
 
 ### 2.8 Settings
 
-The driver's user settings are `struct nv50_settings` (api.h, 64 bytes),
-modelled in `core/settings.c` (defaults, clamps, registry form, the flip
-rule). The VxD is the only writer:
-
-- At load it reads `HKLM\Software\nvlegacy\nv50`, one DWORD per field
-  (`scale1`, `vsync`, `fps_div`, `fan_mode`, `fan_fixed`, `primary`,
-  `secondary`, `scale2`, `aniso`, `fsaa`, `fps_max`; a decimal string is
-  read too), takes the defaults for what is absent and clamps the set.
-- `SETTINGS_SET` (the tab, `nvset`) stores a clamped copy, bumps `gen` when
-  a value changed, writes the values back with `_RegSetValueEx` and
-  `_RegFlushKey`, and applies fan changes at once.
-- Readers: nv50.drv reads the display policy (`primary`, `secondary`,
-  `scale1`, `scale2`) with `SETTINGS_GET` at DriverInit and before every
-  native mode set, and again on its private escape `NV50_ESC_SETTINGS`
-  (0x4E3A); the HAL reads `vsync`, `fps_max`, `aniso` and `fsaa` at every
-  flip chain and Direct3D context and at most every 250 ms while drawing
-  or flipping (`hal_settings`); nv50gl.dll reads the same four; the VxD
-  itself uses the fan fields.
-
-Other knobs: `LogTo` in the same key (the VxD, at load; section 12);
-`PsDebug` and `Profile` in the same key (the HAL, at every
-`ContextCreate`); `SYSTEM.INI [display] NativeDisplay=0` (force the VBE
-path) and `DisplayRelease=1..3` (the release policy) for nv50.drv. After
-a successful `MODE_LIST` the VxD writes the primary screen's refresh rates
-into the display class key's `MODES\bpp\w,h` values for Display
-Properties (`vxd/registry.c vxd_modes_refresh`).
+The user settings are `struct nv50_settings` (api.h), modelled in
+`core/settings.c`. The VxD is the only writer: it reads them from
+`HKLM\Software\nvlegacy\nv50` at load, and `SETTINGS_SET` (the tab,
+`nvset`) stores, clamps and writes them back. nv50.drv reads the display
+policy, nv50hal.dll and nv50gl.dll read vsync, the frame limit,
+anisotropy and FSAA, the VxD itself the fan fields. The value names, who
+reads what and when, the engineering switches in the same key and the
+`MODES` refresh lists: `vxd/design.md` sections 6 and 7; nv50.drv's
+`SYSTEM.INI` switches: `drv16/design.md` section 5; the HAL's switches:
+`hal32/README.md` "Registry switches".
 
 ### 2.9 Fan and clocks
 
 **Fan** (`core/therm.c`, nouveau's `therm/nv50.c` and `g84.c`). The VBIOS
-leaves the fan at a fixed duty (73 % on this card) that nothing under
-Win98 would change. The core reads the VBIOS's fan tables through PROM,
-the temperature from the on-die sensor, and drives the PWM on the GPIO
-line the DCB names: `AUTO` follows the VBIOS's linear curve in 3 % steps
-at the VBIOS's bump and slow-down periods, `FIXED` holds a floor under the
-curve (never below the VBIOS's minimum), `VBIOS` puts the power-on duty
-back and stops driving. Anything unexpected (trip points, no fan table,
-an unknown line, no sensor) leaves the fan alone or at maximum, and
-`nv50_therm_safe` sets the maximum duty whenever the driver stops driving
-it. `THERM_GET`/`THERM_SET` serve the tab's live readout.
+leaves the fan at a fixed duty that nothing under Win98 would change; the
+core drives it from a 500 ms tick in one of three modes (the VBIOS's
+curve, a fixed floor under it, hands off). `THERM_GET`/`THERM_SET` serve
+the tab's live readout. The modes and their safety rules:
+`vxd/design.md` section 9; the card's tables and measured temperatures:
+`docs/hw/card.md` "Thermal and fan".
 
 **Clocks** (`core/clk.c`, nouveau's `clk/nv50.c` read paths). The card
 runs at the clocks the VBIOS set at power-on; the driver never
-reprograms a PLL (stability first, the card is fast enough for Win98
-games; `docs/history.md` "Decision log" 2026-11-09). `CLOCKS_GET` decodes core, shader, memory,
-vdec, host and dom6 from the PLL registers for the log and the profile.
-The VBIOS's own init scripts on this card cannot compute those PLLs either
-(their limit records have no input range), so nouveau never reclocks them
-from the init tables.
+reprograms a PLL (`docs/history.md` "Decision log" 2026-11-09).
+`CLOCKS_GET` decodes core, shader, memory, vdec, host and dom6 from the
+PLL registers for the log and the profile. The values and why nouveau
+cannot reclock this card from its init tables either: `docs/hw/card.md`
+"Clocks" and "Tables (DCB, I2C, display scripts, PLL limits)".
 
 ### 2.10 The log ring
 
 The VxD keeps a 4 MiB ring of text in locked memory (`core/logring.c`,
-`vxd/log.c`; 2 KiB if the big ring cannot be allocated). Every `os_log`
-line of the VxD goes in with a time stamp (seconds since the VxD loaded),
-as do the lines nv50.drv, nv50hal.dll and nv50gl.dll send with `LOG_WRITE`. When it is
-full, whole lines at the oldest end go. `LOG_READ` returns the text from a
-position and reports what was lost; `tools/win98/nvlog` writes it to
-`C:\NVLOG.TXT` (also `/follow` and `/clear`). Section 12 has where each
-part logs.
+`vxd/log.c`) for its own `os_log` lines and those the clients send with
+`LOG_WRITE`; `LOG_READ` hands it to `tools/win98/nvlog`. The ring's
+rules and the `LogTo` targets: `vxd/design.md` section 8; section 12
+here has where each part logs.
 
 ## 3. The ioctl API
 
@@ -572,339 +522,160 @@ nv50.drv is a DIB-engine minidriver: Windows' DIB engine draws everything
 in software into the framebuffer, and the driver takes over what is worth
 taking. It is forked from vmdisp9x (itself from Michal Necasek's boxv9x);
 `drv16/FORKED.md` lists the forked files and what changed, and the 16-bit
-DDK structures are written fresh in `drv16/ddi16/`.
+DDK structures are written fresh in `drv16/ddi16/`. `drv16/README.md`
+has the file table, `drv16/design.md` is the reference (its section
+numbers below); this section is what the driver does and whom it talks
+to.
 
-| File | Role |
-| --- | --- |
-| `init.c` | DriverInit: connect to the VxD (`nvvxd_connect`), GET_INFO, read `SYSTEM.INI` and the settings, the VBE list, the native list |
-| `enable.c` | Enable/Disable, GDIINFO (with `C1_GAMMA_RAMP` on the native path), the PDevice, the framebuffer selector; `deBeginAccess` calls `accel_sync` |
-| `modes.c` | mode lists and validation (`ValidateMode`, export 700), `SetDisplayMode` (native `MODE_SET`, else VBE 4F02), `FallbackMode`, `RestoreDesktopMode`, `PhysicalDisable`, `native_settings` (the settings escape) |
-| `vbe.c` | VBE through DPMI's simulate-real-mode-interrupt (INT 31h 0300h) with one DOS buffer: 4F00/4F01, 4F02 with the LFB and keep-memory bits, 4F06, 4F07, 4F09, text mode |
-| `accel.c` | the GDI channel: BitBlt, SaveScreenBitmap, fences, the self-test, the software cursor's waits |
-| `dibcall.c`, `dibthunk.asm` | the DIB engine entry points the driver wraps (BitBlt, ExtTextOut, cursor calls) |
-| `hwcur.c` | the hardware cursor (native modes) |
-| `palette.c` | `SetRAMDAC` through `PALETTE_SET` (VGA DAC ports as fallback); `DDIGammaRamp` (export 32) through `GAMMA_SET`/`GAMMA_GET` |
-| `dd.c` | DirectDraw hand-off and the shared block |
-| `control.c` | `Control`: escapes (`NV50_ESC_ACCEL` .. `NV50_ESC_DISPSTART` 0x4E35-0x4E39 for tests, `NV50_ESC_SETTINGS` 0x4E3A), `DCICOMMAND` |
-| `scrsw.c`, `sswhook.asm` | screen switches (full-screen DOS box) |
-| `nvvxd.c` | the PM API call into the VxD |
-| `dbgprint.c` | logging to port 0xE9 or the VxD's ring (debug build) |
-| `res/` (with `nv50.rc`), `nv50.def` | fonts, colour table, config resources, export ordinals |
-
-**What runs on the GPU.** `accel_bitblt` takes every ROP3 whose source is
-the screen or absent (solid and pattern fills, screen-to-screen copies,
-every brush except transparent hatches), identical to the DIB engine pixel
-for pixel at 8, 16 and 32 bpp (`gdibench check`). SaveScreenBitmap copies
-into off-screen VRAM below the visible screen. Text, small fills,
-memory-to-screen blits and stretches stay in the DIB engine, which writes
-through the write-combined BAR1. GPU work is asynchronous: an operation is
-kicked and the driver returns. `accel_busy` records outstanding work;
-the DIB engine's `deBeginAccess`, the software cursor, mode sets, screen
-switches and Disable wait for it (REF poll, then the loud wait of 2.5).
-Each operation brackets itself with `CURSOREXCLUDE` while the software
-cursor lives in the framebuffer.
-
-**The flat pushbuffer writes.** The driver is 16-bit small-model code,
-yet writes the GPU's methods itself with `pushbuf/pb.c`, compiled 16-bit:
-each region (64 KiB pushbuffer, IB ring, control page, fence page) gets a
-DPMI selector, `struct pb` holds far pointers (`PB_FAR`), and every
-32-bit access to the GPU goes through `pb_rd32_16`/`pb_wr32_16`, inline
-assembly that does one 32-bit load or store and preserves the upper halves
-of the 32-bit registers (the code also runs at mouse-interrupt time).
-Split 16-bit stores to IB_PUT once made the pusher fetch IB entries never
-written; the control area takes only 32-bit accesses.
-
-**VBE path and native modes.** DriverInit builds the VBE list (4F00,
-4F01), then asks the VxD for `MODE_LIST`. When the VxD's probe found the
-ROM and a screen, GDI gets the native table (640x480 to 1920x1200 at 8,
-16, 32 bpp) and `SetDisplayMode` calls `MODE_SET` with the settings'
-display policy and the refresh Display Properties chose; the framebuffer
-then starts at VRAM 1 MiB (`fb_rebase`), with the native table's pitch (a
-multiple of 256 bytes). If the VxD refuses or the set fails, the driver
-logs `NATIVE SET FAILED` and uses the VBE path for the rest of the
-session. On the VBE path the driver sets the mode itself through INT 10h
-(the VxD has no INT 10h: `os_int10` returns -1), with the keep-memory bit
-(the BIOS clear is trapped write by write under passthrough), asks 4F06
-for a pitch that is a multiple of 64 bytes when the BIOS gives another
-(the 2D engine needs it), and takes the BIOS's default refresh.
-`NativeDisplay=0` in `SYSTEM.INI` forces the VBE path.
-
-**Mode validation.** The INF lists a superset of modes. `ValidateMode`
-and `IsModeOK` accept what the current list offers; on the native path
-that is what the primary screen can take (`NV50_MODEF_FITS`, computed from
-its EDID or the no-EDID cap, `native_verdicts`). `FallbackMode` starts in
-640x480 at 60 Hz when the stored mode does not fit (another monitor, the
-other port), and on the VBE path takes the largest offered mode inside the
-requested one when the VBIOS's list shrank (it depends on what is plugged
-in at POST).
-
-**Palettes.** The 9x runtime sets the primary's palette through DDRAW16
-and the display driver whatever the HAL offers, so the speed is made in
-`SetRAMDAC`: one `PALETTE_SET` loads up to 256 entries (the DAC through
-the display engine's mirror on the VBE path, the head's LUT natively),
-instead of 768 trapped port writes; the VGA DAC ports stay the fallback.
-
-**DOS box transitions.** `SwitchToBgnd` (a full-screen DOS box) waits for
-the GPU, discards the SaveScreenBitmap copies and parks the native
-display with `MODE_RELEASE` (policy LEAVE by default: the VBIOS takes the
-running EVO channel itself). `SwitchToFgnd` runs `RestoreDesktopMode`,
-which sets the desktop mode again (a native `MODE_SET` re-initialises the
-display engine), reloads the palette at 8 bpp and re-runs the GDI
-channel's self-test. `PhysicalDisable` (text mode at exit, shutdown,
-driver change) releases the engine first. Around all of it nv50.drv
-reports the screen to the VxD (`SCREEN_SET`): not
-Windows' first thing in `SwitchToBgnd`, in `PhysicalDisable` and before
-every mode set, Windows' with the mode after every set that succeeded;
-`SwitchToFgnd` itself reports nothing (its mode set does), and the core
-clears the state at every native `MODE_SET` and `MODE_RELEASE`. That is
-what nv50gl.dll's swap asks (`SCREEN_GET`) before it writes the desktop.
-The VxD itself gives the display up first: as the display's mini-VDD it
-gets the VDD's PRE_HIRES_TO_VGA call before the VBIOS's mode set
-(`vxd/minivdd.c`), reports the screen lost and releases the engine
-there, with a second screen's output put onto head 0 so that the VBIOS's
-picture reaches both screens (the `DosSecond` switch); nv50.drv's
-release, 0.1 to 0.4 s later, then finds it done. With the mini-VDD
-switched off (`MiniVDD` 0), by the time the release comes
-the VBIOS has taken the core channel for its own mode set: nothing is
-pushed into it then, only the cursor channels go down. In a DOS VM that
-has set a VBE mode the mini-VDD also traps the CRTC ports and commits
-the display start as one, by two dword stores into the CRTC mirror
-(`DosFlip`), and lengthens the retrace bit through CR11 (`DosRetrace`;
-`vxd/design.md` "The mini-VDD"). The re-take's
-core channel init waits for the engine to be idle for 500 us on end (the
-unstick of the VBIOS's channel takes up to a frame and bit 31 flickers
-meanwhile), and a mode set that fails is tried once more from a
-re-initialised engine before the path is given up (the recovery ladder,
-`core/disp/design.md` section 16; `docs/hw/display.md` "The core
-channel", "Release and DOS boxes"). The windowed DOS box is
-the VDD's own work; the mini-VDD's functions take no part in it.
-
-**The DirectDraw hand-off** (`drv16/dd.c`, `hal32/nv50dd.h`,
-`docs/ddi/handoff.md`). DirectDraw talks to the display driver through
-`Control(DCICOMMAND)`: `DDVERSIONINFO`; `DDNEWCALLBACKFNS` (nv50.drv keeps
-DDRAW16's `SetInfo`); `DDGET32BITDRIVERNAME` (nv50.drv answers
-`NV50HAL.DLL`, entry `DriverInit`, and the flat address of a 16 KiB block
-it allocated once with DPMI 0501h, which lands in the shared arena, with
-an LDT selector over it); `DriverInit` (the HAL builds `DDHALINFO` and its
-callback tables in the block, with 16:16 pointers made from the block's
-selector); `DDCREATEDRIVEROBJECT` (nv50.drv writes the current mode into
-the fields the HAL pointed out and calls `SetInfo`; a mode change repeats
-only this step). The block (version 5) also carries the framebuffer's
-offset and window, the Windows-facing VRAM total, the GDI channel's
-control page and last fence (so the HAL can wait for GDI), the
-DirectDraw channel's id, control page and `struct pb` (it outlives the
-DLL, which unloads whenever no program uses DirectDraw), the flip-chain
-flag that keeps SaveScreenBitmap out of the window, and `gdiScreenDraws`,
-nv50.drv's count of its BitBlt and ExtTextOut calls onto the screen while
-a flip chain exists, for the HAL's check that GDI drew over a render
-target (`hal32/design.md` section 13).
-
-**Gamma.** On the native path GDIINFO sets `C1_GAMMA_RAMP`; GDI's
-`SetDeviceGammaRamp`/`GetDeviceGammaRamp` reach `DDIGammaRamp`, which
-passes the WORD[3][256] ramp to `GAMMA_SET`/`GAMMA_GET`. DirectDraw's
-`IDirectDrawGammaControl` and Direct3D 8's `SetGammaRamp` are expected to
-end there on Win9x (`hal32/design.md` section 9, "Gamma"). The VBE path sets no gamma
-capability.
-
-**The hardware cursor** (`hwcur.c`, native modes). `SetCursor` hands
-USER's CURSORSHAPE to `CURSOR_SET`; on HW the DIB engine gets a NULL shape
-and draws no cursor, so the `CURSOREXCLUDE` brackets and cursor waits are
-skipped. `MoveCursor` runs at mouse-interrupt time and makes no VxD call:
-it writes the cursor channel's user page through a DPMI selector (wait for
-`FREE >= 4`, the image's top-left, `UPDATE`). A shape the hardware cannot
-show (larger than 64x64) goes to the DIB engine, for that shape only. The
-VBE path keeps the software cursor throughout.
-
-**The settings escape.** `ExtEscape(NV50_ESC_SETTINGS)` makes nv50.drv
-read the settings again and, when the display policy differs from the
-mode up, set the same mode again with the new one; with the same policy
-it asks `DISP_RESCAN` and sets the mode again all the same when the
-screens changed and the second screen is on. A new primary that
-cannot take the desktop mode is stored and applies at the next start; if
-the set fails otherwise, the old values go back into the VxD and are set
-again (natively, or on the VBE path after an engine failure).
+- **The VxD** (design section 2). DriverInit finds nv50core.vxd's
+  protected-mode API, checks `GET_INFO`'s API version and gets the BAR1
+  mapping, over which GDI's framebuffer selector lies. No call into the
+  VxD runs at interrupt time.
+- **The GDI channel** (section 3). The driver owns one channel and writes
+  its pushbuffer itself, with `pushbuf/pb.c` compiled 16-bit through far
+  pointers and single 32-bit loads and stores (the code also runs at
+  mouse-interrupt time). BitBlt with the screen as source or no source
+  (fills, pattern fills, copies) and SaveScreenBitmap run on the 2D
+  engine, pixel for pixel as the DIB engine draws them; text, small
+  fills, memory-to-screen blits and stretches stay in the DIB engine,
+  which writes through the write-combined BAR1. GPU work is
+  asynchronous: something waits for it only before the CPU touches the
+  screen (`deBeginAccess`, the software cursor, mode sets, screen
+  switches, Disable), with the loud wait of section 2.5.
+- **Modes** (sections 4 to 6). On the native path the mode list and every
+  mode set come from the VxD's display engine (`MODE_LIST`, `MODE_SET`
+  with the settings' display policy; the framebuffer at VRAM 1 MiB); if
+  the VxD has no native path, refuses or fails, the driver sets VBE
+  modes itself through INT 10h for the rest of the session (the VxD has
+  no INT 10h). `ValidateMode` accepts what the primary screen can take;
+  `NativeDisplay=0` in `SYSTEM.INI` forces the VBE path.
+- **Palettes** (section 7): one `PALETTE_SET` per `SetRAMDAC` instead of
+  768 trapped port writes.
+- **DOS boxes and Disable** (section 8). Before the VBIOS gets the
+  display (a full-screen DOS box, text mode at exit) the native display
+  is parked with `MODE_RELEASE`; the way back sets the desktop mode
+  again, which re-initialises the display engine. The VxD's mini-VDD
+  releases the engine first, before the VBIOS's mode set, and serves the
+  DOS program's flips and retrace waits (`vxd/design.md` section 11;
+  the engine's side, the fold of a second screen onto head 0 and the
+  recovery when a re-take fails: `core/disp/design.md` sections 12, 13
+  and 16). Around all of it nv50.drv reports to the VxD whether the
+  screen is Windows' (`SCREEN_SET`), which nv50gl.dll's swap asks
+  (`SCREEN_GET`) before it writes the desktop.
+- **The hardware cursor** (section 9, native modes): `SetCursor` hands
+  USER's shape to `CURSOR_SET`; `MoveCursor`, at mouse-interrupt time,
+  writes the cursor channel's user page directly. The VBE path keeps the
+  DIB engine's software cursor.
+- **Gamma** (section 10). On the native path GDI's
+  `SetDeviceGammaRamp`/`GetDeviceGammaRamp` reach `DDIGammaRamp` and
+  from there `GAMMA_SET`/`GAMMA_GET`; DirectDraw's and Direct3D 8's
+  gamma calls end in the same DDI on Win9x.
+- **The settings escape** (section 11). `ExtEscape(NV50_ESC_SETTINGS)`
+  makes nv50.drv read the settings again and set the mode again when the
+  display policy or the screens changed; the tab and `nvset` send it.
+- **The DirectDraw hand-off** (section 12; `docs/ddi/runtime.md` section 2 for the
+  runtime's side). DirectDraw asks the display driver through
+  `Control(DCICOMMAND)` for the 32-bit HAL's name; nv50.drv answers
+  `NV50HAL.DLL` and a 16 KiB block in the shared arena (`hal32/nv50dd.h`)
+  that both halves keep using: the framebuffer's place, the
+  Windows-facing VRAM total, the GDI channel's control page and last
+  fence (so the HAL can wait for GDI), the DirectDraw channel's state
+  (it outlives the DLL), and nv50.drv's count of its drawing onto the
+  screen while a flip chain exists.
 
 ## 5. The DirectDraw HAL (nv50hal.dll)
 
 `hal32/` builds one 32-bit DLL for DirectDraw and Direct3D. This section
 is the overview; `hal32/design.md` is the reference (its sections are
-numbered and stable) and `hal32/README.md` has the files, the build, the
-tests and the registry switches.
+numbered and stable, and named below) and `hal32/README.md` has the
+files, the build, the tests and the registry switches.
 
-- **One image for every process** (`hal32/design.md` section 1). The DLL
-  is linked at image base 0xB0100000 with every section shared
-  (`tools/gen/w9xfix.py shared`): DirectDraw keeps one driver object with
-  the HAL's callback addresses for all processes, so its data (surface
-  records, contexts, handle tables, the program cache) is global. Hence
-  no C runtime (`crt.c` gives the shader compiler the calling process's
-  heap and a few string functions; no allocation outlives its call),
-  imports only from DLLs in the shared arena (KERNEL32, USER32, ADVAPI32;
-  `check_imports.py --only-dlls`), one VxD handle per process
-  (`hal32/vxd.c`, validated with a marker page, since process ids are
-  reused and `DLL_PROCESS_DETACH` does not reliably arrive), and nothing
-  in a callback that takes the Win16 lock.
-- **The HAL lock** (`hal32/lock.h`, section 3): every callback runs
-  between `hal_enter` and `hal_leave`, one recursive lock in the shared
-  data whose word is the owner's thread id; a dead owner's lock is taken
-  over at once, a live owner's after 10 s, and every takeover runs
-  `hal_recover` (unkicked words dropped, the 2D and 3D state emitted
-  again). Uncontended it costs about 15 ns an entry. Switches `LockOff`,
-  `LockHoldMs`, `LockTest`, `LockTestPid`, `LockCensus`.
-- **Crash protection** (`hal32/guard.c`, `hal32/seh.h`, section 4): every
-  callback is a `HAL_ENTRY` inside a structured-exception frame linked at
-  `fs:[0]` by a small trampoline; a fault is logged first, the entry
-  answers an error (HANDLED, never NOTHANDLED), the lock is given back
-  and the application goes on; the process is never terminated. A
-  Direct3D context that faults 16 times is dead. Cost 4.2 ns an entry.
-  Switches `SehOff`, `SehTest`, `SehTestPid`, `SehTestAfter`,
-  `SehTestCount` (`haltest fault`).
-
-| File | Role |
-| --- | --- |
-| `nv50hal.c` | `DllMain` (the SSE2 check), `DriverInit` (DDHALINFO, caps, callback tables, mode list), `GetDriverInfo`, logging |
-| `surface.c` | `CreateSurface`, `DestroySurface`, `Lock`, `GetAvailDriverMemory`, the two VRAM budgets |
-| `blt.c` | the DirectDraw channel, `Blt` on NV50_2D, fences, the GDI ordering, `GetBltStatus` |
-| `flip.c` | `Flip`, `GetFlipStatus`, `WaitForVerticalBlank`, `GetScanLine`, vsync and the frame limit |
-| `vxd.c` | per-process VxD handles, `vxd_call`, `hal_enter`/`hal_leave` and the HAL lock (`hal_recover`, `hal_leave_fault`, the lock's switches, LockCensus), settings refresh |
-| `lock.h` | the HAL lock itself, header-only over six hooks (host test `hal32/tests/test_lock.c`) |
-| `guard.c` | the frame around every entry: `hal_call`, the trampoline, the fault handler's stages, `SehOff`, the fault injection (`SehTest`) |
-| `seh.h` | the frame's portable part: the guard record, the trampoline's assembly text, the stage machine, the code filter, the log budget (host test `hal32/tests/test_seh.c`; `tools/win98/sehtest` runs it in an ordinary process) |
-| `prof.c`, `prof.h` | the CPU-time profile |
-| `crt.c` | the compiler's C library |
-| `nv50dd.h` | the block shared with nv50.drv |
-| `d3d/` | Direct3D (section 6) |
-| `ddi/` | the Win9x DirectDraw/Direct3D DDI declarations, written for the project and checked against Wine, ReactOS, vmhal9x, vmdisp9x and windows-rs (`make ddi-check`, `ddi/SOURCES.md`) |
-
+- **One image for every process** (section 1). The DLL is linked into
+  the Win9x shared arena with every section shared: DirectDraw keeps one
+  driver object with the HAL's callback addresses for all processes, so
+  the HAL's data (surface records, contexts, handle tables, the program
+  cache) is global. Hence no C runtime, imports only from DLLs in the
+  shared arena, one VxD handle per process, and nothing in a callback
+  that takes the Win16 lock.
+- **The HAL lock** (section 3): every callback runs between `hal_enter`
+  and `hal_leave`, one recursive lock across processes; a dead owner's
+  lock is taken over and `hal_recover` drops unkicked words and emits
+  the 2D and 3D state again.
+- **Crash protection** (section 4): every callback is a `HAL_ENTRY`
+  inside a structured-exception frame; a fault is logged, the entry
+  answers an error, the lock is given back and the application goes on.
 - **Surfaces** (section 5): a VRAM buffer object per off-screen surface
-  (`BO_ALLOC`, pitch-linear, `CPU_MAP`, handed to the process with
-  `BO_OWN`), `fpVidMem` its BAR1 address, `lPitch` a multiple of 64
-  bytes; the primary is GDI's screen; flip chains live in the scanout
-  window, one at a time. What the CPU, GDI, the emulation and the display
-  read stays pitch-linear; what the 3D engine renders into or samples is
-  block-linear (render-target shadows, texture copies; section 6 below).
-  Two VRAM budgets: the application's surfaces against the
-  Windows-facing total (capped at 256 MiB) less the scanout window, and
-  the HAL's GPU-only copies against the rest of the heap. Lock waits for
-  the surface to leave the screen and for its last fence, and resolves a
-  render target's shadow first.
-- **Blt** on NV50_2D (section 6): fills, copies, stretches (the
-  emulation's sampling rule), SRCCOPY, source colour keys; everything
-  else goes to DirectDraw's emulation. A blit that touches the primary is
-  ordered against the GDI channel on both sides; blits between
-  off-screen surfaces stay asynchronous.
+  (`BO_ALLOC`, pitch-linear, CPU-mapped through BAR1, handed to the
+  process with `BO_OWN`); the primary is GDI's screen; flip chains live
+  in the scanout window. What the CPU, GDI, the emulation and the
+  display read stays pitch-linear; what the 3D engine renders into or
+  samples is block-linear (section 6 below). Two VRAM budgets: the
+  application's surfaces against the Windows-facing total (section
+  2.2), and the HAL's GPU-only copies against the rest of the heap.
+- **Blt** on NV50_2D (section 6): fills, copies, stretches, source
+  colour keys; everything else goes to DirectDraw's emulation. A blit
+  that touches the primary is ordered against the GDI channel on both
+  sides; blits between off-screen surfaces stay asynchronous.
 - **Flips, vsync and the frame limit** (section 7): `Flip` writes the new
-  start with `SCANOUT_BASE` (the VGA CRTC start through the display
-  engine's mirror on the VBE path, `HEAD_SET_OFFSET` natively, both heads
-  with a second screen), taken only at the display's take point, so a
-  flip never tears; one start is pending at a time. Each Flip gets a rule
-  from `core/settings.c nv50_flip_rule` (the `vsync` setting, `fps_max`,
-  the application's interval); under vsync off a Direct3D Flip waits for
-  the GPU work of the flip `FLIP_LEAD` = 2 before it, so the CPU stays at
-  most two frames ahead.
+  start with `SCANOUT_BASE`, taken only at the display's take point, so
+  a flip never tears; each Flip gets a rule from `core/settings.c
+  nv50_flip_rule` (the `vsync` setting, `fps_max`, the application's
+  interval). Section 7 here follows a frame through it.
 - **Palettes and gamma** (sections 8 and 9): no palette callbacks (see
   nv50.drv, section 4); gamma ramps reach `GAMMA_SET`.
-- **Process reclaim**: section 2.7 here; the HAL's own records of a dead
-  process go with DirectDraw's cleanup, the 3D context's buffers when the
-  last attached process is gone. **Overlays** are not offered.
+- **Process reclaim**: section 2.7 here. **Overlays** are not offered.
 
 ## 6. The Direct3D HAL
 
-Direct3D lives in `hal32/d3d/` of the same DLL. The 9x runtimes reach it
-through `DDHALINFO` (flat pointers to the global driver data and the DX3
-callback table), `GetDriverInfo` (D3DCallbacks2/3, extended caps, Z
-formats, the parse-unknown-command callback, Miscellaneous2 callbacks
-`CreateSurfaceEx`, `GetDriverState`, `DestroyDDLocal`, more surface caps
-for cube maps) and `GetDriverInfo2`.
-
-| File | Role |
-| --- | --- |
-| `init.c` | DDHALINFO's D3D part, the DX7 caps and texture/Z formats, `GetDriverInfo2` (DXVERSION, `GETD3DCAPS8`, the DX8 format list with multisample types, multisample quality levels) |
-| `context.c` | `ContextCreate`/`Destroy`, the surface handle table (16384 slots keyed by DirectDraw local and handle, hash-indexed by `hidx.h`), `CreateSurfaceEx`, PsDebug and Profile |
-| `dp2.c` | the DrawPrimitives2 token loop, state blocks, vertex declarations |
-| `draw.c` | the draw path: keys, program cache, constants, render states, viewport, streams, indices, primitives |
-| `tnl.c` | transforms, lights, material, clip planes into the fixed-function constants |
-| `texture.c` | texture copies and their uploads, TIC slots, the TSC cache, bindings, conversions, colour keys |
-| `texmap.h` | the Direct3D formats and sampler states as `pushbuf/g3d_tex` descriptions (header only, tested on Linux) |
-| `shadow.c` | render-target shadows, multisampled shadows and resolve, Z companions, the 16-bit Z buffer's twin |
-| `zpass.c` | the 16-bit Z lock's conversion pass on the card |
-| `hw.c` | the 3D engine's buffers (code, local memory, stack, TIC/TSC tables, constant buffers, vertex ring) and the framebuffer binding |
-| `shader.c` | DX8 vertex and pixel shader tokens, kept in a 2 MiB arena by (context, kind, handle) |
-| `legacy.c`, `legacy.h` | DX5/DX6 texture render states mapped to stage 0 |
-| `idx.h`, `vtx.h`, `zconv.h`, `texconv.h`, `hidx.h` | header-only helpers (SSE2 index scans, vertex copies, Z conversion, texel conversion, hash index), tested on Linux by `hal32/tests/` |
-
-The texture layout and the TIC and TSC words are not the HAL's own:
-`pushbuf/g3d_tex.c` builds them from API-neutral descriptions for the HAL
-and the OpenGL driver (below and section 11).
-
-The rest of this section is an overview; `hal32/design.md` sections
-10-25 are the reference.
+Direct3D lives in `hal32/d3d/` of the same DLL (files:
+`hal32/README.md`). The 9x runtimes reach it through `DDHALINFO`,
+`GetDriverInfo` and `GetDriverInfo2` (`docs/ddi/runtime.md` section 3). The
+texture layout and the TIC and TSC words are not the HAL's own:
+`pushbuf/g3d_tex.c` builds them from API-neutral descriptions for the
+HAL and the OpenGL driver (section 11). This section is an overview;
+`hal32/design.md` sections 10-25 are the reference.
 
 - **The DP2 token loop** (`dp2.c`, section 16). `DrawPrimitives2` walks
-  every token by its DDK payload size; unknown tokens go to the runtime's
-  parser. State tokens only update the context's shadow state (`D3DCTX`,
-  up to 32 contexts) and its dirty groups; `CLEAR`, `TEXBLT`,
-  `BUFFERBLT` and the draw tokens act. Palettized and volume textures and
-  patches are not offered.
+  every token; state tokens only update the context's shadow state and
+  its dirty groups; `CLEAR`, `TEXBLT`, `BUFFERBLT` and the draw tokens
+  act.
 - **The draw path** (`draw.c`, section 16), per draw: bind the
   framebuffer (the render target's shadow and the Z buffer or its
   companion); bring the textures' block-linear copies up to date; pick
   the programs (fixed-function keys or the application's shader, through
   the program cache, section 8 here); upload only the constant words that
-  changed (`g3d_cb_update`); emit the render states that are 3D-class
-  state and the viewport; copy the vertices the draw uses into the vertex
-  ring; draw. The pushbuffer is kicked at the end of the DrawPrimitives2
-  call or when the ring wraps (section 7).
+  changed; emit the render states that are 3D-class state and the
+  viewport; copy the vertices the draw uses into the vertex ring; draw.
+  The pushbuffer is kicked at the end of the DrawPrimitives2 call or
+  when the ring wraps (section 7).
 - **Vertex streams and the vertex ring** (section 17). The runtimes keep
   vertex and index buffers in their own system memory and never tell the
   HAL of their locks, so each call's vertices are copied once into a
-  16 MiB VRAM ring of four segments, each fenced; one layout type serves
-  FVF codes and DX8 declarations (up to 16 streams). Indices are always
-  pushed inline (`VB_ELEMENT_U16`/`U32`), rebased to the copied range,
-  scanned on the CPU with SSE2 (`MinIndex`/`NumVertices` are not
-  trusted); there is no GPU index fetch.
+  fenced VRAM ring; indices are pushed inline, rebased to the copied
+  range. There is no GPU index fetch.
 - **Textures** (`texture.c`, section 18): one block-linear copy of each
-  texture's chain in Mesa's miptree layout, cube maps in Mesa's layout,
-  TIC entry = the texture's slot, sampler states through a TSC cache;
-  the formats A8R8G8B8, X8R8G8B8, R5G6B5, A1R5G5B5, A4R4G4B4, DXT1-DXT5,
-  V8U8, X8L8V8U8, Q8W8V8U8, V16U16 and L6V5U5 (converted by the CPU to
-  X8L8V8U8, the G92 reads it unsigned); anisotropy up to 16.
+  texture's chain in Mesa's miptree layout, a TIC entry per texture,
+  sampler states through a TSC cache.
 - **Render targets and Z** (sections 13 and 14). The 3D engine draws into
-  a block-linear shadow (kind 0x70) of each render target; whichever
-  side was written last is newer and the 2D engine copies on the
-  DirectDraw channel in order with the 3D work. **Z buffers are always
-  block-linear Z32_FLOAT** (kind 0x40, or 0x60 with stencil), whatever
-  depth the application asked for (`docs/history.md` "Decision log"
-  2026-11-10). A 16-bit Z buffer can be locked through a linear R16
-  twin, converted on the card (`zpass.c`, the internal program
-  `SH_INT_ZCONV16_FP`).
-- **FSAA** (`shadow.c`, `core/msaa.h`, section 15): a shadow of 2, 4 or 8
-  samples a pixel, asked for by a DX8 multisample type or forced on the
-  flip chains by the `fsaa` setting; resolved by the 2D engine's bilinear
-  filter (8x in two passes); 4x and 8x colour and Z compressed.
+  a block-linear shadow of each render target; whichever side was
+  written last is newer and the 2D engine copies on the DirectDraw
+  channel in order with the 3D work. Z buffers are always block-linear
+  Z32_FLOAT, whatever depth the application asked for (`docs/history.md`
+  "Decision log" 2026-11-10).
+- **FSAA** (`shadow.c`, `core/msaa.h`, section 15): a multisampled
+  shadow, asked for by a DX8 multisample type or forced on the flip
+  chains by the `fsaa` setting, resolved by the 2D engine.
 - **State blocks** (section 21) are the driver's job on the DX8 runtime:
-  recorded raw, replayed through the normal token path, kept in an arena
-  in the shared data.
+  recorded raw and replayed through the normal token path.
 - **Legacy DX5/DX6, dither, colour keying, fog, points, ZBIAS**
-  (sections 23 and 24): DX5/DX6 render states mapped to stage 0 as Wine's
-  ddraw does; a 4x4 ordered dither in the pixel program for 16-bpp
-  targets; the colour key as a discard in the pixel program (stage 0);
-  vertex and table fog in the programs (epilogues behind application
-  shaders); ZBIAS as a polygon offset; point sprites through
-  `POINT_SPRITE_ENABLE` and `POINT_COORD_REPLACE_MAP`.
-- **Caps** (rule 1, `hal32/d3d/init.c`, section 25): hardware T&L with 8
-  lights, 6 user clip planes, 8 texture stages, 4096x4096 textures,
-  anisotropy 16, point size 64, 16 streams, 32-bit indices, vertex
-  shader 1.1 with 256 constants, pixel shader 1.4, multisample types 2,
-  4, 8; each cap backed by a passing `d3dtest`, `d3d8test` or
-  `shader/tests` case.
+  (sections 23 and 24) run in the generated programs or as 3D-class
+  state, only when an application asks for them.
+- **Caps** (rule 1, `hal32/d3d/init.c`, section 25): each cap is backed
+  by a passing `d3dtest`, `d3d8test` or `shader/tests` case; the list
+  with the test behind each cap is there.
 - **The DX9.0c runtime and a DX8-level device** (section 20). The HAL is
-  a DDI 8 driver: `GetDriverInfo2` answers `DXVERSION`, `GETD3DCAPS8`,
-  the DX8 format list and multisample quality levels, everything else
-  (including `GETD3DCAPS9`) `DDERR_CURRENTLYNOTAVAIL`. The 9.0c runtime
-  is expected to convert DX9 calls onto the DX8 token stream, so that
-  DX9 applications run with the DX8 feature set; no DX9 program has been
-  run (`docs/ddi/runtime.md` section 8). `ContextCreate` names the application's
-  interface: 5 DX9, 4 DX8, 3 DX7, 2 DX6, 1 DX5.
+  a DDI 8 driver; what the 9.0c runtime does with it is
+  `docs/ddi/runtime.md` section 8.
 
 ## 7. How a frame flows
 
@@ -973,9 +744,9 @@ wait for each other in the GPU.
 `shader/` turns D3D shader bytecode and fixed-function state into NV50
 machine code plus the 3D-class state the HAL programs. It builds with GCC
 for the Linux tests and with MinGW into nv50hal.dll and nv50gl.dll
-(without the IR printer, the interpreter and the simulator). `shader/include/shader.h` is its only public
-interface; `shader/README.md` is the overview of its parts, builds and
-tests.
+(without the IR printer, the interpreter and the simulator).
+`shader/include/shader.h` is its only public interface; `shader/README.md`
+is the overview of its parts, builds and tests.
 
 ```
  D3D tokens --sh_parse_tokens (d3dsm.c)--> vec4 IR --+--> NV50 backend --> sh_program
@@ -984,126 +755,42 @@ tests.
                                                      +--> CPU interpreter (tests only)
 ```
 
-**Front ends.**
-
-- `frontend/d3dsm.c`: a generic D3D9 token decoder for every version
-  (fixed parameter counts in 1.x, the length field from 2.0, comments,
-  END), then translation of `vs_1_0`/`vs_1_1` and `ps_1_0` to `ps_1_4` into
-  the IR. Every D3D modifier, the ps 1.x range clamp, co-issue, the ps 1.x
-  texture-addressing ops (`texbem`, the `texm3x*` family, `texreg2*`,
-  `texdepth`) and the matrix macros are made explicit there. sm2 and sm3
-  decode but stop with `SH_ERR_UNSUPPORTED`; the HAL passes
-  `SH_LEVEL_SM1`. The compile-time state D3D takes from outside the shader
-  (texture types bound to ps 1.x stages, projection flags, the register
-  range, the epilogues) is in `struct sh_parse_opts` and in the cache key.
-- `frontend/ffvs.c`, `ffps.c`: the fixed-function generators, from keys
-  built by `ffkeys.c ff_build_keys` (`frontend/keys.h`). The vertex key:
-  XYZRHW, blending and tweening, normals, lighting with the count of each
-  light type, material sources, specular and local viewer, fog mode
-  (and OpenGL's eye distance, `fog_eye`),
-  point size, per stage texture coordinate generation, source, dimensions,
-  transform and projection (and OpenGL's lighting rules
-  `gl_light` and its generation per component `tc_glgen`, set by
-  `ff_gl_vertex` for OpenGL only). The pixel key: per stage colour and alpha
-  operations and arguments, the texture type, bump mapping, result
-  register; specular add, fog mode (and OpenGL's |z| per fragment,
-  `fog_abs`), dither and colour key. Keys are
-  canonical bytes (no padding, unused fields zero), hashed for the cache.
-  Constant-only state never enters a key; alpha test, cull, blend and
-  depth stay hardware state. `ffconst.h` is the constant layout the HAL
-  fills. `shader/frontend/design.md` is the contract and lists the formulas and
-sources.
-- `frontend/internal.c`: the programs the HAL draws for itself: a
-  pass-through position program and `SH_INT_ZCONV16_FP`.
-- Epilogues, appended by the front end as D3D's fixed-function stages
-  after a shader: the fog stage behind a ps 1.x shader (`fog.c`,
-  `ps_fog`), user clip distances behind a vertex shader (`vs_clip_mask`,
-  `dp4(oPos, plane)`), the point size clamp (`vs_psize_clamp`) and the
-  16-bpp dither (`dither.c`, `ps_dither`). The fixed-function programs
-  have the same stages built in, and the colour key's discard in the
-  pixel program.
-
-**The IR** (`shader/ir/`, contract `shader/ir/design.md`). A linear list of
-vec4 instructions with swizzles, write masks, source modifiers (abs, neg,
-bias, bx2, complement, x2), result shift and saturate, structured control
-flow, and an I/O slot table linked by semantic. Register files: temps,
-inputs, outputs, float/int/bool constants, immediates, address and loop
-registers, predicates, and `BUMPENV`, the driver-side aux constants
-(bump-env matrices, fog behind a shader, clip planes). Everything a D3D
-shader means is explicit: the backend never sees D3D tokens or versions.
-Every front end finishes with `ir_compute_usage` and `ir_validate`.
-
-**The backend** (`shader/backend/nv50/`, contract in its `design.md`):
-
-| Stage | File | What |
-| --- | --- | --- |
-| lowering | `lower.c` | IR to a scalar LIR: swizzles resolved, abs/neg on the instructions that take them, source modifiers as add/mad, shift as mul, saturate on add/mad, the ps 1.x clamp as max+min, macros (m4x4, lit, dst, expp, logp, lrp, cnd, cmp, nrm, sincos, pow, crs) expanded exactly, cube coordinates divided by the major axis, projection by `rcp(w)`, kill as a predicated discard |
-| optimisation | `opt.c` | copy propagation, coalescing into register blocks, dead code removal, texture write masks packed from the first register |
-| register allocation | `ra.c` | linear scan over live intervals, first fit; register blocks (texture operands and results, the fragment result registers at `$r0`) are intervals of width > 1; **texture blocks start on a multiple of 4** |
-| emission | `emit.c`, `isa.h` | 64-bit long forms only (128 registers), every encoding with its envytools/Mesa source; the texture wait |
-| linkage | `link.c` | the I/O layout, `sh_nv50_info` (attribute enables, result map, interpolants, FP control, register counts, constant usage), `sh_nv50_link` (Mesa's `nv50_fp_linkage_validate` without geometry programs), the constant upload contract (`sh_nv50_build_user_cb`/`_aux_cb`) |
-
-Two constant spaces per stage: c-space 0 holds the application's (or the
-fixed-function) constants, c-space 1 the aux constants. Immediates are
-`mov` instructions, never constants.
-
-**Hardware rules the backend obeys** (each measured on the card;
-`shader/backend/nv50/design.md` sections 4-6, `docs/hw/3d.md`):
-
-- A texture fetch's results arrive asynchronously; a read waits only if
-  it reads the fetch's first destination register. The backend writes only
-  the components that are read, packed from the first register, and emits
-  `mov b32 # $rfirst` before an instruction that touches the results
-  without reading the first register.
-- The wait covers the aligned group of four registers the first register
-  is in, so texture blocks start on a multiple of 4 and two fetches in
-  flight never share a group (3DMark2001's Advanced Pixel Shader water).
-- `ISA_FLAGS` = `MUL_ZERO_WINS`: 0 times anything, NaN and infinity
-  included, is +0, D3D9's rule. The simulator runs in that mode.
-- `texauto cube` needs the major axis at +-1: the card picks the face but
-  does not divide the other coordinates.
-- An exit flag on a predicated instruction ends the program even when the
-  predicate is false; exit goes only on unpredicated instructions (or an
-  `exit nop`).
-- No `mul.sat` before G200; saturate folds into add/mad or an
-  `add.sat x, -0.0`. G92's saturate does not flush NaN.
-- `ld c[]` at or beyond the bound size reads 0. Bound sizes are multiples
-  of 256 bytes, and the padding is zeroed.
-- Flat shading flattens the interpolants `SEMANTIC_COLOR` names, so the
-  COLOR0/COLOR1 inputs are placed first in every fragment program. It
-  holds them at the provoking vertex's c / w (wrong under perspective),
-  so under D3DSHADE_FLAT and GL_FLAT the pixel programs take their
-  colours as flat inputs instead (`ffps_key.flat`, `ps_flat`;
-  docs/hw/3d.md).
-- 1D textures are sampled as 2D of height 1.
-- Cube maps filter within a face. On the card that needs CLAMP_TO_EDGE
-  addressing on the faces (with WRAP, linear filtering pulls in a face's
-  opposite edge); the card-test runner sets it, and the HAL forces it on
-  cube samplers whatever the application's address states say (the flag
-  `G3D_SAMPLER_CUBE` of `pushbuf/g3d_tex.h`, which `hal32/d3d/texture.c`
-  `sampler()` and gl/'s cube maps set).
-
-**The CPU interpreter** (`shader/interp/`, Linux only) executes the IR
-with libm floats and a small software sampler; it is the executable
-definition of the IR and the test oracle. **The ISA simulator**
-(`shader/backend/nv50/sim/`) decodes the emitted code with envytools'
-`g80.c` tables (independently of the backend's encoder) and computes with
-envytools' bit-exact FP and SFU models; every remaining difference from
-the interpreter is one of the rows the backend's `design.md` tabulates (the SFU
-approximations, flush-to-zero, mad rounding, `MUL_ZERO_WINS`). The same
-fixtures then run on the card (`shader/tests/gpu`, `make hw-test`).
-
-**The program cache in VRAM** (`hal32/d3d/draw.c`). Up to 160 compiled
-programs, keyed by stage, the fixed-function key bytes or the application
-shader's serial plus its `sh_parse_opts`, found by hash and `memcmp`. Code
-is copied into the 3D context's code buffer, one 512 KiB segment per
-stage (`G3D_VP_SEG`, `G3D_FP_SEG`); the program info and `def`s are copied
-into the shared cache. The internal programs sit at
-`D3D_CODE_INTERNAL`, 8 KiB starting 12 KiB below each segment's end (the
-last 4 KiB is the prefetch pad); the cache stays below. When the table or a
-segment is full the cache is reset as a whole, after waiting for the
-channel (nothing may still run the old code); there is no LRU eviction.
-Each program goes to a fresh place in its segment (no rewrite in place).
+- **Front ends** (`shader/frontend/`, its `README.md` and `design.md`).
+  The D3D token front end translates `vs_1_0`/`vs_1_1` and `ps_1_0` to
+  `ps_1_4` (sm2 and sm3 decode but are refused) and makes everything a
+  D3D shader means explicit. The fixed-function generators build a
+  vertex and a pixel program from keys (canonical bytes, hashed for the
+  cache; constant-only state never enters a key; alpha test, cull, blend
+  and depth stay hardware state); the OpenGL driver sets a few
+  OpenGL-only key fields. Epilogues append D3D's fixed-function stages
+  (fog, user clip planes, the point size clamp, the 16-bpp dither)
+  behind an application's shader.
+- **The IR** (`shader/ir/`, contract `shader/ir/design.md`): a linear
+  list of vec4 instructions with explicit modifiers and an I/O slot
+  table linked by semantic. The backend never sees D3D tokens or
+  versions.
+- **The backend** (`shader/backend/nv50/`, its `README.md` for the
+  stages, `design.md` for the contract): lowering to a scalar LIR,
+  optimisation, register allocation, emission, linkage
+  (`sh_nv50_info`, the constant upload contract). Two constant spaces
+  per stage: the application's (or the fixed-function) constants and
+  the aux constants.
+- **Hardware rules the backend obeys**, each measured on the card (when
+  a texture fetch's results arrive and the register-group rule,
+  `MUL_ZERO_WINS`, cube map coordinates and filtering, the exit flag,
+  saturate, constant reads beyond the bound size, flat shading):
+  `docs/hw/3d.md` and `shader/backend/nv50/design.md` sections 4-6.
+- **The CPU interpreter** (`shader/interp/`, Linux only) is the
+  executable definition of the IR and the test oracle; **the ISA
+  simulator** (`shader/backend/nv50/sim/`) decodes the emitted code
+  independently of the backend's encoder and computes bit-exactly;
+  every difference between the two is a documented row of the backend's
+  `design.md` section 5. The same fixtures then run on the card
+  (`shader/tests/gpu`, `make hw-test`).
+- **The program cache in VRAM** belongs to the client: the HAL's is
+  `hal32/design.md` section 22 (compiled programs keyed by stage and
+  key bytes, the code in one segment per stage of the 3D context's code
+  buffer, reset as a whole when full); gl/'s is `gl/design.md`.
 
 ## 9. The display engine
 
@@ -1111,89 +798,56 @@ Native modesetting is a port of nouveau's NV50 display code
 (`nvkm/engine/disp/nv50.c` with the G84 class, and the dispnv50 side:
 `core507d`, `head507d`, `sor507d`, `dac507d`). It was developed on Linux
 with `nv50tool disp-*` and runs in the VxD behind the api.h display calls.
-`core/disp/design.md` is the detailed account; `docs/display-policy.md` the
-policy.
+`core/disp/README.md` has the file table and the tests,
+`core/disp/design.md` is the reference (its section numbers below),
+`core/bios/README.md` the VBIOS tables and the init-script interpreter
+the engine runs, `docs/display-policy.md` the policy, `docs/hw/display.md`
+what the hardware showed.
 
-| Piece | File | What |
-| --- | --- | --- |
-| VBIOS tables | `core/bios/tables.c` | BIT, DCB outputs, connectors, I2C, GPIO, the display script table, output configs and clock compares, PLL limits and the PLL calculator, perf levels |
-| init-script interpreter | `core/bios/init.c`, `devinit.c` | the 29 opcodes this card's ROM uses, as nouveau's handlers; every other opcode is traced and refused; a dry run walks scripts without a card; POST only when the card was never posted |
-| I2C | `core/disp/i2c.c` | the bit-banged PNVIO ports, for scripts and EDID |
-| EDID | `core/disp/edid.c` | block 0 and one extension: identity, name, input type, range limits, listed modes, detailed timings |
-| EVO core channel | `core/disp/evo.c` | 64 KiB instance block with RAMHT, sync and VRAM ctxdmas, the 4 KiB VRAM push buffer, UPDATE with notifier, capabilities, the method mirror dump |
-| engine | `core/disp/disp.c` | `nv50_disp_init` (the VBIOS handover, IOR power, the armed outputs), `fini`, `release`, the interrupt handler, the supervisor (stages 1.0, 2.0, 2.1 VPLL, 2.2 OnInt2 and SOR clock, 3.0 OnInt3, running the VBIOS's scripts for every output on the head), DAC load detection |
-| heads and outputs | `core/disp/mode.c` | timing math, view (scaling) math, head methods, `SOR_SET_CONTROL` (single-link TMDS), `DAC_SET_CONTROL`, `nv50_disp_set_heads` (both heads in one UPDATE), DMT/GTF/1080p fallback timings, LUT writes |
-| cursor | `core/disp/curs.c` | the cursor PIO channels (chid 7 head 0, chid 8 head 1, user pages at BAR0 0x647000 + head * 0x1000), cursor methods, `nv50_cursor_convert` |
-| policy and API | `core/disp/native.c` | the probe, the mode table, MODE_LIST/SET/RELEASE, ports, identify, scanout base/status, palette, gamma, cursor |
-
-**Ports and screens.** The card's two DVI-I connectors are port 1 (DCB
-connector 0) and port 2 (DCB connector 1), each with an analog (DAC) and
-a digital (TMDS, SOR) entry. The probe (the first `MODE_LIST` or
-`DISP_PORTS`) only reads: the ROM, the DCB, one EDID per port, a DAC load
-detect; the VBIOS's picture stays. A digital screen runs at its EDID's
-preferred timing with the desktop scaled in, an analog screen at the
-desktop mode's own timing; a second screen is head 1 on the same
-framebuffer (clone on two display controllers). `DISP_RESCAN` looks
-again at every port but the primary's (a screen plugged in or pulled
-while Windows runs). Details: `core/disp/design.md` sections 6-8 and 14;
-the rules: `docs/display-policy.md`.
-
-**Mode set.** A fixed table of 21 modes (640x480 to 1920x1200 at 8/16/32
-bpp); the first `MODE_SET` (and the first after a release) initialises
-the engine; the framebuffer starts at VRAM 1 MiB inside the 32 MiB
-scanout window; the engine stays up across mode changes. A failed set
-goes through the recovery ladder (rung 1 a clean re-init, rung 2 a
-drain, each once; the PDISPLAY reset is not on the ladder) and then gives
-up: A (the handover never answered: the VBIOS's state untouched), B (the
-engine alive: re-initialised without a mode and released LEAVE, never
-deactivated on the way to the VBIOS) or C (busy for good: only the
-interrupt enables written). The native path is then FAILED for the
-session and nv50.drv's VBE fallback runs (`core/disp/design.md` section
-16, "The recovery ladder"). Every wait has a timeout and logs the
-PDISPLAY state first (section 15 there).
-
-**Cursor, gamma, release.** The hardware cursor is a 64x64 A8R8G8B8
-image composed with `COMPOSITION_XOR` (GDI's AND/XOR model pixel for
-pixel), before the scaler and after the LUT; the LUT is double-buffered
-and taken at the next vertical blank; every mode set and release puts
-the identity ramp back (`core/disp/design.md` sections 10 and 11).
-Before the VBIOS gets the display back (a full-screen DOS box, Disable)
-`MODE_RELEASE` parks the engine; the policy (`DisplayRelease`) is LEAVE
-by default (the VBIOS takes the running channel itself); FINI also
-finishes the engine as a driver unload does; FULL then hands EVO back to
-the VBIOS and is kept for experiments (section 12 there; the
-DOS-box side, the fold of the second screen onto head 0, section 13 and
-`vxd/design.md` "The mini-VDD").
-
-**The VBE fallback.** Without a native path (no ROM, no screen probe
-result, `NativeDisplay=0`, or a failed native set) the display stays the
-VBIOS's: nv50.drv sets VBE modes itself, `SCANOUT_BASE` writes the VGA
-CRTC start through the display engine's mirror at 0x619400,
-`SCANOUT_STATUS` reads the head the VBIOS uses, `PALETTE_SET` writes the
-DAC mirror at 0x619800, the cursor is the DIB engine's, gamma is the
-identity only, and `MODE_LIST`/`MODE_SET` answer `NV50_ERR_UNSUPP`
-(`core/mode_vbe.c`).
+- **Ports and screens** (sections 6-8 and 14). The card's two DVI-I
+  connectors are port 1 and port 2, each with an analog (DAC) and a
+  digital (TMDS, SOR) entry. The probe (the first `MODE_LIST` or
+  `DISP_PORTS`) only reads; the VBIOS's picture stays. A digital screen
+  runs at its EDID's preferred timing with the desktop scaled in, an
+  analog screen at the desktop mode's own timing; a second screen is
+  head 1 on the same framebuffer. `DISP_RESCAN` looks again at every
+  port but the primary's.
+- **Mode set** (sections 3, 4, 8). A fixed mode table; the first
+  `MODE_SET` (and the first after a release) initialises the engine,
+  taking it over from the VBIOS; the framebuffer starts at VRAM 1 MiB
+  inside the scanout window (section 2.2); the engine stays up across
+  mode changes.
+- **Recovery** (sections 15 and 16). Every wait has a timeout and logs
+  the PDISPLAY state first. A failed set goes through the recovery
+  ladder and then gives the display up in a defined state; the native
+  path is then FAILED for the session and nv50.drv's VBE fallback runs.
+- **Cursor, gamma, flips** (sections 9-11): the hardware cursor composed
+  as GDI's AND/XOR model, the double-buffered LUT (the identity ramp
+  back at every mode set and release), `SCANOUT_BASE` taken at the
+  vertical blank.
+- **Release** (sections 12 and 13). Before the VBIOS gets the display
+  back (a full-screen DOS box, Disable) `MODE_RELEASE` parks the engine
+  under a policy (LEAVE by default); the DOS-box side is section 4 here
+  and `vxd/design.md` section 11.
+- **The VBE fallback** (`core/mode_vbe.c`). Without a native path the
+  display stays the VBIOS's: nv50.drv sets VBE modes itself, and
+  `SCANOUT_BASE`, `SCANOUT_STATUS` and `PALETTE_SET` work through the
+  display engine's mirrors of the VGA CRTC and DAC (`docs/hw/display.md`);
+  the cursor is the DIB engine's, gamma is the identity only, and
+  `MODE_LIST`/`MODE_SET` answer `NV50_ERR_UNSUPP`.
 
 ## 10. The driver tab (nv50cpl.dll)
 
-`tab32/nv50cpl.c` is an in-process COM server (`IShellExtInit` +
-`IShellPropSheetExt`, vtables in C) that desk.cpl loads for this adapter
-only: the INF registers it under the display class key's
-`shellex\PropertySheetHandlers`. It adds its page only when the VxD
-answers `GET_INFO` with the API version it was built for. The page
-"GeForce" has four groups: Display (primary screen, second screen,
-scaling per port, "Identify ports"; applied by `SETTINGS_SET` and then
-`ExtEscape(NV50_ESC_SETTINGS)` so nv50.drv sets the mode again; the page
-asks `DISP_RESCAN` when shown and every 4 s), Direct3D and DirectDraw
-(vsync, frame limit, anisotropy, FSAA with its video-memory cost from
-`core/msaa.c`), Fan (automatic, fixed N % as a floor, do not control;
-`THERM_GET` every second) and About (`GET_INFO`). Apply sends only the
-controls the user changed. `tools/win98/nvset` sets the same values from
-the command line. The DLL is an ordinary per-process DLL: x87 code, no C
-runtime, imports from KERNEL32, USER32 and GDI32, comctl32 bound at run
-time; it logs to port 0xE9. The controls, the rules for greyed controls
-and the registration are in `tab32/README.md`; the settings themselves in
-`vxd/design.md` "Settings and the registry".
+`tab32/nv50cpl.c` is an in-process COM server that desk.cpl loads for
+this adapter only (the INF registers it under the display class key). It
+adds its page only when the VxD answers `GET_INFO` with the API version
+it was built for. The page "GeForce" has four groups: Display (applied
+by `SETTINGS_SET` and then `ExtEscape(NV50_ESC_SETTINGS)`, so nv50.drv
+sets the mode again), Direct3D and DirectDraw, Fan and About.
+`tools/win98/nvset` sets the same values from the command line. The DLL
+is an ordinary per-process DLL. The controls, the rules for greyed
+controls, the registration and the build are in `tab32/README.md`; the
+settings themselves in `vxd/design.md` "Settings and the registry".
 
 ## 11. The OpenGL driver (gl/)
 
@@ -1248,51 +902,35 @@ really does is `docs/ddi/runtime.md` 15a. In summary:
 
 | Source | Where its lines go |
 | --- | --- |
-| core and VxD (`os_log`, levels E/W/I/D) | always the VxD's log ring; also COM1 at 115200 8N1 (direct port I/O) under QEMU or when `LogTo` asks; Linux: stderr |
+| core and VxD (`os_log`, levels E/W/I/D) | always the VxD's log ring; also COM1 under QEMU or when `LogTo` asks; Linux: stderr |
 | nv50.drv (`dbg_printf`, debug build) | port 0xE9 (QEMU's debugcon) or `LOG_WRITE` into the ring, as the VxD answers |
-| nv50hal.dll (`hal_log`) | port 0xE9 (`REP OUTSB`) or `LOG_WRITE` into the ring, as the VxD answers |
+| nv50hal.dll (`hal_log`), nv50gl.dll | port 0xE9 or `LOG_WRITE` into the ring, as the VxD answers |
 | nv50cpl.dll | port 0xE9 |
 
-**`LogTo`** (`HKLM\Software\nvlegacy\nv50`, read by the VxD at load):
-0 or absent is automatic: under QEMU (port 0xE9 reads back 0xE9) nv50.drv
-and the HAL write port 0xE9 and the VxD writes COM1, as in the VM
-(`$VM_DIR/debugcon.log`, `$VM_DIR/serial.log` on the host); on a real PC
-(the port reads 0xFF) both send their lines to the ring and the VxD leaves
-COM1 alone. Otherwise the sum of `NV50_LOGTO_PORT` (1), `_RING` (2) and
-`_COM1` (4: the VxD copies the clients' lines to COM1 too). The clients
-ask with an empty `LOG_WRITE` before their first line.
-`tools/win98/nvlog` writes the ring to `C:\NVLOG.TXT` (keeping three older
-files; `/follow` for a hang). `install/logcom1.reg` and `logauto.reg` set
-`LogTo`.
+**`LogTo`** (read by the VxD at load) decides between them: automatic
+means port 0xE9 and COM1 under QEMU, the ring on a real PC
+(`vxd/design.md` section 8). `tools/win98/nvlog` writes the ring to
+`C:\NVLOG.TXT` (`tools/win98/README.md`); the kit's `logcom1.reg` and
+`logauto.reg` set `LogTo` (`install/README.md`).
 
 **Hang dumps.** Section 2.5. PGRAPH traps, PFIFO errors and VM faults are
 decoded into nouveau-style lines as they arrive (`fb: trapped write at
 ... on channel N ... reason ...`), with the BO behind the address. The
 display engine logs its state (`nv50_disp_log_state`: the PDISPLAY
 registers, the channel's PUT/GET, the error record, the method mirror)
-before any wait gives up.
+before any wait gives up (`core/disp/design.md` section 15).
 
-**PsDebug** (DWORD in the settings key, read at every `ContextCreate`):
-bisecting aids for an application's ps 1.4 program: replace the colour
-output by an intermediate while the program keeps every fetch (bits 0-3),
-the old texture block placement, a wait after every fetch, LOD 0 fetches
-(bits 4-6, part of the program cache key), point-sampled or clamped
-samplers and D3D point raster rules (bits 8-10). The table is in
-`hal32/design.md` section 28, "PsDebug".
+**The HAL's aids**: `PsDebug` (bisecting an application's ps 1.4
+program) and `Profile` (RDTSC timing of every HAL entry point, logged
+per interval and context) are DWORDs in the settings key, read at every
+`ContextCreate`: `hal32/design.md` sections 28 and 29. The HAL also logs
+each flip chain's rule and a summary at its end, the first sightings of
+each DP2 token and state, and every refused allocation. `BO_STATS` and
+the `vid_used`/`vid_gpu_used` lines show memory.
 
-**The profile** (DWORD `Profile`, read at every `ContextCreate`; 500 or
-more is the interval in ms): RDTSC timing of every HAL entry point and
-category, logged as a five-line block per interval and per context
-(frames and fps, time in the HAL, waits by site such as `flip_gpu` and
-`flip_lead`, counts, bytes, VxD calls, the clocks from `CLOCKS_GET`). Off,
-each probe is a load and a branch. Format: `hal32/design.md` section 29, "Profile".
-
-**Other.** The HAL logs each flip chain's rule and a summary at its end,
-the first sightings of each DP2 token and state (a budget of lines), and
-every refused allocation. `BO_STATS` and the `vid_used`/`vid_gpu_used`
-lines show memory. On Linux, `nv50tool dump`, `peek`, `disp-state` and
-`clocks` read the card; `tools/linux/nouveau-dump.sh` and
-`mmiotrace-nouveau.sh` produce the nouveau reference dumps.
+**On Linux**, `nv50tool dump`, `peek`, `disp-state` and `clocks` read
+the card; `tools/linux/nouveau-dump.sh` and `mmiotrace-nouveau.sh`
+produce the nouveau reference dumps.
 
 ## 13. Testing hooks
 

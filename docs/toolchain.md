@@ -670,7 +670,7 @@ open (6) is carried in `docs/open-points.md`.
    `-vxd32` and `-40`: `tools/gen/w9xfix.py` (byte-identical results,
    "nv50core.vxd: build recipe" above). `-shared`: `w9xfix.py shared` / `check-shared` (2026-11-02), used by
    hal32/Makefile; nv50hal.dll at 0xB0100000 loads and works under
-   DirectDraw (docs/ddi/handoff.md).
+   DirectDraw (docs/ddi/runtime.md section 2).
 5. **Does the hello DLL run on Win98?** Yes (2026-11-01): built
    with the recipe above it loads on Win98 SE, its exports resolve, the
    libgcc 64-bit division, x87 float, msvcrt heap and memcpy work, and

@@ -100,16 +100,11 @@ All card B evidence 2026-11-14. Consequences:
   stress 120 1 1` ok (1748 rounds, 1478 verifies, injected faults
   recovered), and in the VM ddtest, d3dtest, d3dtest legacy, d3d8test,
   d3d8test fsaa and gammatest report 0 failures (2026-11-14).
-- 3DMark2001 SE (default benchmark, vsync off, quiet host, reference VM):
-  **23323** on card B against 22961-22979 on card A (card A 2026-11-10,
-  Profile on; card B 2026-11-14 with a later build). Per test, card B /
-  card A: Car Chase 322.7/155.4 vs 317.5/156.1, Dragothic 330.8/188.6 vs
-  323.9/184.5, Lobby 334.9/189.8 vs 333.6/185.8, Nature 138.2 vs 135.0
-  fps, fill rate 3040/13628 vs 2993/13507 MTexels/s, high polygon
-  146.0/81.5 vs 143.1/80.6 MTriangles/s, vertex shader 301.3 vs 295.9,
-  pixel shader 670.5 vs 653.0, advanced pixel shader 280.8 vs 273.9 fps,
-  point sprites 36.5 vs 37.0 MSprites/s: within 1-3 %, as two boards at
-  the same clocks should be.
+- The two boards perform alike: 3DMark2001 SE gives **23323** on card B
+  against 22961-22979 on card A, every test within 1-3 % (default
+  benchmark, vsync off, quiet host, reference VM; card A 2026-11-10, card
+  B 2026-11-14 with a later build; the per-test figures are in
+  `docs/compat.md` "3DMark2001 SE", "Scores").
 - **An option ROM file handed to a VM must be the installed card's.**
   SeaBIOS runs it: card A's image on card B would run card A's init
   scripts and memory setup. Card A's image is kept as

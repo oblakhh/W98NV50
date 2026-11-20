@@ -291,7 +291,8 @@ UINT WINAPI __loadds Enable( LPVOID lpDevice, UINT style, LPSTR lpDeviceType,
             accel_selftest();
 
         /* DirectDraw learns the new mode from us: it sends no
-         * DDCREATEDRIVEROBJECT after a mode change (docs/ddi/handoff.md). */
+         * DDCREATEDRIVEROBJECT after a mode change (docs/ddi/runtime.md
+         * section 2). */
         dd_mode_changed();
         wEnabled = 1;
         

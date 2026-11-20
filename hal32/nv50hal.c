@@ -307,7 +307,7 @@ static DWORD DriverInit_body(DWORD context)
     a->cb.dwSize = sizeof a->cb;
     /* No FlipToGDISurface: with it, DirectDraw stops calling Flip for the
      * first flip away from GDI's surface and reports FlipToGDISurface(0)
-     * instead (seen 2026-11-02, docs/ddi/handoff.md); without it, it flips
+     * instead (seen 2026-11-02, docs/ddi/runtime.md section 2); without it, it flips
      * back to GDI's surface with an ordinary Flip, as with vmhal9x. */
     a->cb.dwFlags = DDHAL_CB32_CREATESURFACE | DDHAL_CB32_CANCREATESURFACE | DDHAL_CB32_WAITFORVERTICALBLANK |
                     DDHAL_CB32_GETSCANLINE;
