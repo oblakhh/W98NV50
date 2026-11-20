@@ -1,9 +1,8 @@
 # The shadow framebuffer: ordinary memory under a DOS program's VBE framebuffer
 
 Written 2026-11-19. A design, not built; nothing in the driver changes
-until step S0's findings are in. It takes up the point parked in
-`docs/open-points.md` "VxD and DOS boxes" (the columns written into the
-VBE framebuffer) and in
+until step S0's findings are in. It is roadmap item 4 (`docs/roadmap.md`) and takes up
+the columns written into the VBE framebuffer, parked in
 `docs/history/plans/minivdd-plan.md` section 5d. The facts it rests on are in
 `docs/hw/display.md` "Release and DOS boxes", `docs/ddi/runtime.md`
 section 13 and `docs/compat.md` "Duke Nukem 3D"; what this file adds is

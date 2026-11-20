@@ -187,8 +187,8 @@ the measured facts are in `docs/hw/bringup.md`):
 **Submission path.** Ring-3 clients write methods straight into their
 mapped pushbuffer and kick the channel by writing the IB put pointer in
 the mapped channel control area (8 KB per channel in BAR0; each client
-gets only its own page). No ioctl per frame. A debug build routes kicks
-through an ioctl that validates the stream first.
+gets only its own page). No ioctl per frame. `SUBMIT` exists as a debug path that
+validates a stream first; no client uses it.
 
 **Core API (DeviceIoControl, `core/include/nv50core/api.h`, API version
 9).** The ABI carries a version number that `GET_INFO` returns; every
@@ -201,7 +201,7 @@ are:
 | Information | `GET_INFO` | chipset, VRAM, BAR sizes, VA layout, display ports, API version; first call of every client |
 | Buffer objects | `BO_ALLOC`, `BO_FREE`, `BO_OWN`, `BO_STATS` | VRAM or pinned system memory, pitch or block-linear, CPU-mapped on request; freed only after a fence passes; owned by a process |
 | Channels | `CHAN_CREATE`, `CHAN_DESTROY`, `CHAN_OWN`, `FENCE_WAIT`, `SUBMIT` | one channel for GDI, one DirectDraw channel shared by every process, on which Direct3D runs too, one OpenGL channel per process; `SUBMIT` validates and kicks a stream from the VxD side |
-| Display | `MODE_LIST`, `MODE_SET`, `MODE_RELEASE`, `SCANOUT_BASE`, `SCANOUT_STATUS`, `PALETTE_SET`, `CURSOR_SET`, `CURSOR_MOVE`, `DISP_PORTS`, `DISP_IDENTIFY`, `DISP_RESCAN`, `GAMMA_SET/GET/LUT`, `SCREEN_GET/SET` | native modesetting only (the VBE path is set by nv50.drv through DPMI); `MODE_RELEASE` parks the display for the VBIOS (DOS boxes); `SCREEN_GET/SET` tell the OpenGL swap whether the desktop is Windows' |
+| Display | `MODE_LIST`, `MODE_SET`, `MODE_RELEASE`, `SCANOUT_BASE`, `SCANOUT_STATUS`, `PALETTE_SET`, `CURSOR_SET`, `CURSOR_MOVE`, `DISP_PORTS`, `DISP_IDENTIFY`, `DISP_RESCAN`, `GAMMA_SET/GET/LUT`, `SCREEN_GET/SET` | `MODE_LIST` and `MODE_SET` are native modesetting only (the VBE path is set by nv50.drv through DPMI); `MODE_RELEASE` parks the display for the VBIOS (DOS boxes); `SCREEN_GET/SET` tell the OpenGL swap whether the desktop is Windows' |
 | Settings and sensors | `SETTINGS_GET/SET`, `THERM_GET/SET`, `CLOCKS_GET` | the driver tab's settings (registry-backed), the fan, the clocks (read only) |
 | Log | `LOG_WRITE`, `LOG_READ` | the VxD's log ring, the log on a real PC |
 | Debug | `REG_PEEK`, `REG_POKE` | `REG_PEEK` is served read-only in every build; `REG_POKE` is defined but not served by the VxD |
@@ -301,9 +301,8 @@ and constants. Each group has a dirty bit.
    from the current state.
 2. Look the shaders up in the cache; compile on a miss.
 3. Emit dirty state groups, then vertex array bindings.
-4. Emit the draw: index buffer in memory for buffered draws, inline indices
-   for user-pointer draws, each DP2 draw record reading exactly its own
-   vertices.
+4. Emit the draw: indices pushed inline, each DP2 draw record reading
+   exactly its own vertices.
 
 **Token mapping (main cases)**
 
@@ -328,9 +327,10 @@ and constants. Each group has a dirty bit.
   (locks stay cheap) with a block-linear GPU copy refreshed after a lock
   or a TEXBLT. Each texture gets a TIC entry and each sampler state a TSC
   entry in the tables the 3D class reads from memory. Formats: 16- and
-  32-bit RGB variants, DXT1 to DXT5, L8, A8L8, A8, V8U8, X8L8V8U8, L6V5U5
-  (converted on the CPU: the G92 reads its 5-bit components unsigned),
-  cube maps, checked against Mesa's nv50 format tables. Volume and
+  32-bit RGB variants, DXT1 to DXT5, the bump formats V8U8, X8L8V8U8,
+  Q8W8V8U8, V16U16 and L6V5U5 (converted on the CPU: the G92 reads its
+  5-bit components unsigned), cube maps, checked against Mesa's nv50
+  format tables (`hal32/design.md` section 18 has the list). Volume and
   palettized textures are not advertised.
 - **Multisampling.** 2x, 4x and 8x, forced from the driver tab or asked for
   by DX8 applications, with colour and Z compression: block-linear
@@ -584,7 +584,7 @@ which the build depends on. `docs/toolchain.md` holds the evidence.
 | Piece | Tool |
 | --- | --- |
 | 16-bit display driver and VxD | Open Watcom 2, the compiler vmdisp9x uses |
-| 32-bit HAL DLL, the ICD and the tab | MinGW-w64 i686 GCC, the HAL and the ICD built `-march=pentium4 -msse2 -mfpmath=sse` (measured faster), only Win98-era imports (kernel32, user32, gdi32, advapi32, ddraw) |
+| 32-bit HAL DLL, the ICD and the tab | MinGW-w64 i686 GCC, the HAL and the ICD built `-march=pentium4 -msse2 -mfpmath=sse` (measured faster), only Win98-era imports (KERNEL32, USER32, ADVAPI32, and GDI32 for the ICD and the tab) |
 | Core library and shader compiler | GCC on Linux, same sources as the VxD |
 | Resources and INF | Open Watcom wrc or windres; the INF is plain text |
 | DDI headers | Written fresh from interface facts, checked mechanically against Wine, ReactOS, vmhal9x and windows-rs (`hal32/ddi/SOURCES.md`) |
@@ -665,7 +665,7 @@ tracks beside them. The dates and the evidence of each passed gate are
 | 8.1 Quake 2 in a window | immediate mode, textures | `demo1` with `timedemo 1` at 640x480 and 1024x768 on 32- and 16-bpp desktops; the window moved, covered and uncovered; `gltest tex` 0 failures; the picture right |
 | 8.2 Full screen | mode changes, swap control, gamma, Alt+Tab, DOS box | Quake 2 full screen at every mode the display offers, in and out ten times; `gl_swapinterval` 0 and 1; Alt+Tab; a full-screen DOS box during a game; `gltest swap` 0 failures |
 | 8.3 Quake III Arena | arrays, multitexture, stencil, clip planes, depth read-back | `demo four` at 1024x768x32 with defaults and the listed variants; q3dm0's portal and mirror right; `gltest arrays mtex envadd cva clip` 0 failures |
-| 8.4 Return to Castle Wolfenstein | fog, anisotropy | the single player starts, plays the intro and the first level; `gltest fog aniso` 0 failures |
+| 8.4 Return to Castle Wolfenstein | fog, anisotropy | the single player starts, plays the intro and the first level; `gltest fog aniso fogdist` 0 failures |
 | 8.5 Bare metal and soak | the test PC | the three timedemos on the test PC; 30 minutes of each game with a clean log; 3DMark2001 SE within its run-to-run spread |
 | 8.6 Quake III-engine games | Jedi Knight II, Elite Force, Soldier of Fortune II, Alice, Allied Assault | each game's first level or a map played ten minutes, a timedemo where the game has one; waiting for the games |
 | 8.7 Unreal and Unreal Tournament | OpenGLDrv as shipped | the intro fly-by and a botmatch, 16 and 32 bits, windowed and full screen, multitexture on and off |
@@ -690,8 +690,8 @@ cites them by number.
 2. nouveau's generated NV92 context program is used verbatim and its
    `gr/nv50.c` init sequence in order.
 3. Every VRAM address the VBIOS may use stays untouched (first 256 KB, last
-   1 MB); after each INT 10h mode set the BAR page tables and the `0x1700`
-   window are verified or restored.
+   1 MB); around each INT 10h mode set the BAR page tables and the `0x1700`
+   window are logged (`drv16/modes.c`).
 4. Channel control areas are 8 KB per channel in BAR0 (`0xc00000 + chid *
    0x2000`); each client gets only its own page.
 5. Fence timeouts are hang detection: on timeout, PGRAPH trap and PFIFO

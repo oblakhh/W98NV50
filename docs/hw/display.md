@@ -108,7 +108,7 @@ uses nouveau's g84 display class and g84 devinit
 
 ## The sinks used for the measurements
 
-### The monitor (EIZO EV2436W)
+### The analog monitor
 
 A 1920x1200 LCD, used analog through a DVI-I-to-VGA adapter ("the
 analog monitor") and digital on DVI-D. EDID
@@ -123,7 +123,7 @@ DTD = DMT 1920x1200@60 exactly (193.25 MHz, total 2592x1245, sync -+,
 59.88 Hz). An LCD on VGA: it wants 60 Hz. On DVI-D its EDID range is
 59-61 Hz and the driver runs it at 2080x1235, 154000 kHz (2026-11-15).
 
-### The capture device (MacroSilicon MS2130, "C1-1 USB3 Video", 345f:2130)
+### The capture device
 
 On a DVI-I port through a DVI-to-HDMI cable. A convenience, not a
 reference sink:

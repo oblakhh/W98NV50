@@ -245,6 +245,7 @@ these settings. Details of every run: `docs/compat.md` and
 | Dink Smallwood 1.08 | DirectDraw, 8 bits | plays |
 | DirectX 7.0a and 8.1 SDK samples | DirectDraw, Direct3D | all run but the overlay sample Mosquito (no overlays); two DX8.1 samples (VolumeTexture, RTPatch) offer only the reference rasterizer, since their features are not offered by the driver |
 | Duke Nukem 3D (Atomic, 800x600 VESA) | MS-DOS | plays in a full-screen DOS box on both screens, no wrong frames, 82 % of the frames at 60 a second (see known limits) |
+| Doom and Doom II | MS-DOS | play in a full-screen DOS box (played by hand on the real PC, judged by eye) |
 
 ## Reporting a problem
 

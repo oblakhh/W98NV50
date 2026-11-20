@@ -107,7 +107,7 @@ here: they come from the driver tab or `nvset` through the VxD.
 | --- | --- | --- | --- |
 | `Profile` | the CPU-time profile: 1 = on, 500 or more = on with that interval in ms | every ContextCreate | `design.md` "Profile" |
 | `PsDebug` | bisecting aids for ps 1.4 programs, samplers and point rules | every ContextCreate | `design.md` "PsDebug" |
-| `LogTo` | where the log goes (port 0xE9, the ring, or both); default by what the boot has | first log line | `docs/architecture.md` section 12 |
+| `LogTo` | where the log goes; the VxD's switch, which the HAL's log follows | by the VxD at load | `vxd/design.md` section 7 |
 | `LockOff` | 1: no HAL lock (the detector of before it) | DriverInit, ContextCreate | `design.md` section 3 |
 | `LockHoldMs` | each outermost CreateSurfaceEx stays inside n ms | DriverInit, ContextCreate | `design.md` section 3 |
 | `LockTest`, `LockTestPid` | one CreateSurfaceEx of that process leaves without giving the lock back | ContextCreate | `haltest abandon` |

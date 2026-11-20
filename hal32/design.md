@@ -1043,7 +1043,7 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   `FRONT_FACE` CW selects D3D's front faces: D3DCULL_CCW culls back
   faces, D3DCULL_CW front faces.
 - **Flat shading** (D3DSHADE_FLAT) is done by flat pixel-program inputs,
-  not `SHADE_MODEL` FLAT: the hardware holds a flat colour at the
+  not by `SHADE_MODEL` FLAT alone (which is still set): the hardware holds a flat colour at the
   provoking vertex's c / w under a perspective read, which is right only
   where every vertex has the same w (`docs/hw/3d.md`). The pixel key's
   `flat` and, behind an application's pixel shader, `sh_parse_opts.ps_flat`

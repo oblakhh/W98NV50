@@ -158,7 +158,7 @@ The user settings are `struct nv50_settings` (api.h; model in
 - Readers: nv50.drv (the display policy, at DriverInit, before every
   native set and on its settings escape), nv50hal.dll (vsync, frame
   limit, anisotropy, FSAA, at every flip chain and context and at most
-  every 250 ms while running), nv50gl.dll (FSAA), the VxD itself (the
+  every 250 ms while running), nv50gl.dll (the same four, per context), the VxD itself (the
   fan).
 - **MODES**: after a successful MODE_LIST the VxD writes the primary
   screen's refresh rates into the display class key's `MODES\bpp\w,h`
@@ -192,7 +192,7 @@ reads `PsDebug` and `Profile` from the same key (`hal32/`).
   (`_PageAllocate(PG_SYS, PAGEFIXED)`) so `os_log` may write it at
   interrupt time; a 2 KiB static early ring takes the lines before
   Device_Init and is moved in. Every `os_log` line goes in with a time
-  stamp, as do the lines nv50.drv and nv50hal.dll send with LOG_WRITE;
+  stamp, as do the lines nv50.drv, nv50hal.dll and nv50gl.dll send with LOG_WRITE;
   LOG_READ hands it to `tools/win98/nvlog`. When it is full, whole lines
   at the oldest end go. Copies to and from a caller's buffer go through a
   256-byte stack chunk with interrupts on (the caller's pages may be

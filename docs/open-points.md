@@ -655,10 +655,6 @@ known of each is there and in `docs/ddi/runtime.md`.
   device Release and DDHELP for a killed process is not known (the
   VxD's own reset after a kill hides it). Closes when: `gammatest` runs
   with the VxD's reset switched off.
-- **Whether Windows 98's GDI refuses gamma ramps far from the
-  identity** itself, as Windows 2000 does, is not known. Closes when: a
-  `gammatest` line with such a ramp is read. Evidence:
-  `hal32/design.md` 9.
 - **Question 27: ContextCreate's interface numbers.** Observed 0 (DX3),
   1 (DX5), 3 (DX7), 4 (DX8), and 3 for Sega Bass Fishing, which is
   recorded as a DX6 application that gets hardware T&L, while DX6
@@ -772,7 +768,8 @@ known of each is there and in `docs/ddi/runtime.md`.
 - **To verify: the DX8.1 SDK sample count.** The gate log counts 36
   samples, the table in `tests/sdk/README.md` names 34. Closes when: the
   SDK's `bin` directory is listed and the table completed.
-- **DOS games on the games disk**: only Duke Nukem 3D is run. Closes
+- **DOS games on the games disk**: Duke Nukem 3D is measured, Doom and
+  Doom II are played by hand (`docs/compat.md`). Closes
   when: the others are tried in a full-screen DOS box and recorded in
   `docs/compat.md`, or dropped.
 

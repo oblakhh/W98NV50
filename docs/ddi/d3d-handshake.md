@@ -17,8 +17,8 @@ Later observations carry their own date.
 
 ## GetDriverInfo
 
-Asked once per DirectDraw object, in this order (DriverInit runs again
-for every new DirectDraw object; DestroyDDLocal follows the enumeration
+Asked once per DirectDraw object, in this order (DriverInit usually runs again
+for a new DirectDraw object, not always: runtime.md section 2; DestroyDDLocal follows the enumeration
 object's release). The answer column is the current HAL's
 (`hal32/d3d/init.c` `d3d_get_driver_info`, `hal32/nv50hal.c`):
 

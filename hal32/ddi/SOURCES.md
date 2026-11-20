@@ -63,7 +63,7 @@ listed reference (apart from the entries under "Differences").
 | `DD_VERSION`, `DD_HAL_VERSION`, `DCI_VERSION`, `QUERYESCSUPPORT` | wine, mingw, ros7, vmh, vmd | |
 | `DCICMD` | wine, mingw, ros7, vmh, vmd | MinGW's `<dciddi.h>` version is used when included first |
 | `DD32BITDRIVERDATA`, `DDVERSIONDATA` | wine, mingw, ros7, vmh, vmd | |
-| `DD_RUNTIME_VERSION` | ros7, winrs (0x0902) | wine/mingw/vmh/vmd say 0x0700 (DX7 headers); see open questions |
+| `DD_RUNTIME_VERSION` | ros7, winrs (0x0902) | wine/mingw/vmh/vmd say 0x0700 (DX7 headers); `docs/ddi/questions-settled.md` 1 |
 | `MAX_DRIVER_NAME`, `DDUNSUPPORTEDMODE`, DLL names | wine, mingw, ros7 | |
 
 ### `ddrawi9x.h`

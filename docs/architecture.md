@@ -74,7 +74,7 @@ Contents:
 | `nv50.drv` | The display driver GDI talks to: a DIB-engine (DIBENG) minidriver forked from vmdisp9x. Sets modes (native or VBE), accelerates BitBlt and SaveScreenBitmap on the 2D engine, hands DirectDraw the HAL, owns the palette, gamma ramp and hardware cursor entry points. | GDI, as the display driver (`HKR,DEFAULT,drv,,nv50.drv`) | `drv16/` | Open Watcom `wcc` 16-bit, small model, NE, `check_ne.py` audit |
 | `nv50hal.dll` | The DirectDraw HAL and the Direct3D HAL (DX5 to DX8 interfaces through the 9.0c runtime), with the shader compiler linked in. Writes its own pushbuffer and kicks the GPU without an ioctl per frame. | DirectDraw, by the name nv50.drv gives it (`DDGET32BITDRIVERNAME`); one image in the Win9x shared arena, every section shared | `hal32/` + `shader/` + `pushbuf/` | MinGW-w64 i686 GCC, `-march=pentium4 -msse2`, no CRT, imports from KERNEL32, USER32, ADVAPI32 only |
 | `nv50cpl.dll` | The "GeForce" page in Display Properties > Settings > Advanced: display policy, vsync, frame limit, anisotropy, FSAA, fan. | `desk.cpl`, as a property sheet handler registered under the adapter's class key | `tab32/` | MinGW-w64 i686 GCC, x87, no CRT, imports from KERNEL32, USER32, GDI32 |
-| `nv50gl.dll` | The OpenGL installable client driver (section 11): the `Drv*` exports, three pixel formats, the swap, and the GL 1.1 implementation `gl/` with the shader compiler's fixed-function generators. Its own channel per process, its own pushbuffer. | Windows 98's `OPENGL32.DLL`, into each application that uses OpenGL: nv50.drv answers `OPENGL_GETINFO` with `NV50GL`, the registry's `OpenGLDrivers` names the DLL | `gl32/` + `gl/` + `shader/` + `pushbuf/` | MinGW-w64 i686 GCC, SSE2, no CRT (`hal32/crt.c`), an ordinary DLL (private data, relocations), imports from KERNEL32, USER32, ADVAPI32 |
+| `nv50gl.dll` | The OpenGL installable client driver (section 11): the `Drv*` exports, three pixel formats, the swap, and the GL 1.1 implementation `gl/` with the shader compiler's fixed-function generators. Its own channel per process, its own pushbuffer. | Windows 98's `OPENGL32.DLL`, into each application that uses OpenGL: nv50.drv answers `OPENGL_GETINFO` with `NV50GL`, the registry's `OpenGLDrivers` names the DLL | `gl32/` + `gl/` + `shader/` + `pushbuf/` | MinGW-w64 i686 GCC, SSE2, no CRT (`hal32/crt.c`), an ordinary DLL (private data, relocations), imports from KERNEL32, USER32, GDI32, ADVAPI32 |
 
 The INF (`drv16/nv50.inf`) copies all five into `WINDOWS\SYSTEM`
 (`DestinationDirs` 11), registers the VxD as the mini-VDD, lists every
@@ -105,7 +105,7 @@ and the in-process core, so the Linux tests exercise the real ABI.
 | `vxd/` | Open Watcom `wcc386`, `wlink` | Win98 ring 0 | `core/` |
 | `drv16/` | Open Watcom `wcc` 16-bit, `wasm`, `wrc` | Win98 GDI (16-bit protected mode) | `pushbuf/`, `core/include`, `hal32/nv50dd.h` |
 | `hal32/` | MinGW i686 | Win98, in the shared arena | `pushbuf/`, `shader/`, `core/include`, `core/settings.c`, `core/msaa.c` |
-| `shader/` | GCC (tests, interpreter, simulator), MinGW (into the HAL) | Linux and Win98 | nothing |
+| `shader/` | GCC (tests, interpreter, simulator), MinGW (into the HAL and the ICD) | Linux and Win98 | nothing |
 | `tab32/` | MinGW i686, `windres` | Win98, in desk.cpl's process | `core/include`, `core/msaa.c` |
 | `gl/` | GCC (tests, `gl-gpu`), MinGW (into nv50gl.dll) | Linux, Win98 in the game's process | `pushbuf/`, `shader/`, `core/include` |
 | `tools/linux/` | GCC | Linux host | `core/`, `pushbuf/`, `shader/` |
@@ -461,7 +461,8 @@ rule). The VxD is the only writer:
   native mode set, and again on its private escape `NV50_ESC_SETTINGS`
   (0x4E3A); the HAL reads `vsync`, `fps_max`, `aniso` and `fsaa` at every
   flip chain and Direct3D context and at most every 250 ms while drawing
-  or flipping (`hal_settings`); the VxD itself uses the fan fields.
+  or flipping (`hal_settings`); nv50gl.dll reads the same four; the VxD
+  itself uses the fan fields.
 
 Other knobs: `LogTo` in the same key (the VxD, at load; section 12);
 `PsDebug` and `Profile` in the same key (the HAL, at every
@@ -499,10 +500,10 @@ from the init tables.
 The VxD keeps a 4 MiB ring of text in locked memory (`core/logring.c`,
 `vxd/log.c`; 2 KiB if the big ring cannot be allocated). Every `os_log`
 line of the VxD goes in with a time stamp (seconds since the VxD loaded),
-as do the lines nv50.drv and nv50hal.dll send with `LOG_WRITE`. When it is
+as do the lines nv50.drv, nv50hal.dll and nv50gl.dll send with `LOG_WRITE`. When it is
 full, whole lines at the oldest end go. `LOG_READ` returns the text from a
 position and reports what was lost; `tools/win98/nvlog` writes it to
-`C:\NVLOG.TXT` (also `/follow` and `/clear`). Section 11 has where each
+`C:\NVLOG.TXT` (also `/follow` and `/clear`). Section 12 has where each
 part logs.
 
 ## 3. The ioctl API
@@ -588,7 +589,7 @@ DDK structures are written fresh in `drv16/ddi16/`.
 | `scrsw.c`, `sswhook.asm` | screen switches (full-screen DOS box) |
 | `nvvxd.c` | the PM API call into the VxD |
 | `dbgprint.c` | logging to port 0xE9 or the VxD's ring (debug build) |
-| `res/`, `nv50.def`, `nv50.rc` | fonts, colour table, config resources, export ordinals |
+| `res/` (with `nv50.rc`), `nv50.def` | fonts, colour table, config resources, export ordinals |
 
 **What runs on the GPU.** `accel_bitblt` takes every ROP3 whose source is
 the screen or absent (solid and pattern fills, screen-to-screen copies,
@@ -971,8 +972,8 @@ wait for each other in the GPU.
 
 `shader/` turns D3D shader bytecode and fixed-function state into NV50
 machine code plus the 3D-class state the HAL programs. It builds with GCC
-for the Linux tests and with MinGW into nv50hal.dll (without the IR
-printer and the simulator). `shader/include/shader.h` is its only public
+for the Linux tests and with MinGW into nv50hal.dll and nv50gl.dll
+(without the IR printer, the interpreter and the simulator). `shader/include/shader.h` is its only public
 interface; `shader/README.md` is the overview of its parts, builds and
 tests.
 
@@ -1379,7 +1380,7 @@ nvlegacy/
 ├── pushbuf/                            the pushbuffer writer every client shares
 │   ├── pb.h, pb.c                      method headers, ring and IB management, kicks, fences
 │   ├── pb_nv50.h, pb_nv50.c            channel object setup and 2D operations
-│   ├── g3d.h, g3d.c                    NV84_3D sequences (HAL and the Linux shader runner)
+│   ├── g3d.h, g3d.c                    NV84_3D sequences (HAL, OpenGL driver, the Linux shader runner)
 │   ├── g3d_tex.h, g3d_tex.c            texture layout, formats, TIC and TSC entries (HAL and gl/)
 │   └── nv50_classes.h                  classes, RAMHT handles, the fence query word
 ├── vxd/                                nv50core.vxd (Open Watcom): main.c, ioctl.c, process.c,
@@ -1403,7 +1404,7 @@ nvlegacy/
 ├── gl32/                               nv50gl.dll (MinGW): the OpenGL ICD's Windows shell (section 11),
 │                                       nv50gl.reg for a system installed before the INF had it
 ├── gl/                                 the OpenGL driver (GCC, MinGW; section 11): gl_drv.h, gl_os.h, the
-│   ├── gen/                            GL 1.1 entry table generated from gl11.in and gl_impl.in
+│   ├── gen/                            GL 1.1 entry table generated from gl11.in, gl_impl.in and glext.in
 │   └── tests/                          host tests (fake channel), the conformance scenes shared with gl-gpu
 ├── install/                            the release kit: README.md (its README.TXT), BAREMETAL.md (GUIDE.TXT),
 │                                       baremetal.sh; install.bat, registry snippets for LogTo and the colour depth

@@ -38,7 +38,9 @@ builds unchanged (its CMake pins `-std=gnu11`). With these, `make test`
 (watcom-check and mingw-check included, no SKIP), `make gen-check`,
 `make shader-hw-check` (240 programs, 7181 instructions, 0 failures) and
 `make ddi-check` (3292 items, 3 without reference, 0 unexplained) all pass,
-the same numbers as in the container.
+the same numbers as in the container. Checked again on the
+reference host on 2026-11-13: GCC 15.2.0, `i686-w64-mingw32-gcc`
+`13-win32`, Python 3.14.4, QEMU 10.2.1, kernel 7.0.0-42-generic.
 
 Environment for Watcom: `WATCOM=/opt/watcom PATH=/opt/watcom/binl64:$PATH
 INCLUDE=/opt/watcom/h`. `INCLUDE` is required: vmdisp9x's `dbgprint.c` is

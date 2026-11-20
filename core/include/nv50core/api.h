@@ -154,7 +154,7 @@ enum nv50_ioctl {
     NV50_IOCTL_CLOCKS_GET    = 0x0054,   /* the GPU's clocks as the PLLs are set (struct nv50_clocks; read only) */
     NV50_IOCTL_LOG_WRITE     = 0x0060,   /* API 9 (no bump): lines into the VxD's log ring; where to log */
     NV50_IOCTL_LOG_READ      = 0x0061,   /* API 9 (no bump): the ring's text from a position (DeviceIoControl only) */
-    NV50_IOCTL_REG_PEEK      = 0x00F0,   /* debug builds only */
+    NV50_IOCTL_REG_PEEK      = 0x00F0,   /* read-only, every build */
     NV50_IOCTL_REG_POKE      = 0x00F1    /* debug builds only */
 };
 

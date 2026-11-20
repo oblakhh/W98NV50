@@ -50,7 +50,7 @@ which also brings up the engines on first use), gives each region a DPMI
 selector (a 64 KiB pushbuffer, the IB ring of 512 entries, the control
 page, the fence page) and writes the methods itself with `pushbuf/pb.c`
 and `pb_nv50.c`, compiled 16-bit: no VxD call per operation. Kicks write
-IB_PUT in the control page; waits read the fence page.
+IB_PUT in the control page; waits read the channel's REF there (`pb_ref`).
 
 - **What runs on the GPU.** `accel_bitblt` takes every ROP3 whose source
   is the screen or absent: solid and pattern fills, screen-to-screen
@@ -72,10 +72,10 @@ IB_PUT in the control page; waits read the fence page.
   `DIB_BeginAccess`/`EndAccess` CURSOREXCLUDE and waits before EndAccess
   only if the cursor's last rectangle intersects the operation. With the
   hardware cursor (section 9) none of this runs.
-- **Waits** (CLAUDE.md rule 7): a spin of 5000 fence reads (an operation
-  normally ends within microseconds), then FENCE_WAIT in the core, which
-  keeps time, decodes PGRAPH traps meanwhile and logs PGRAPH and PFIFO at
-  its timeout. If that fails too, acceleration is switched off for good,
+- **Waits** (CLAUDE.md rule 7): a spin of 5000 REF reads (an operation
+  normally ends within microseconds), then up to about 2 s of them, then
+  a short FENCE_WAIT that cannot succeed, issued so that the core logs
+  PGRAPH and PFIFO at its timeout (`accel.c` `long_wait`). After that, acceleration is switched off for good,
   the last operation goes to the log, and the driver carries on in
   software. A self-test (a fill and overlapping copies, read back) runs
   after every mode set and DOS-box return; a failure switches

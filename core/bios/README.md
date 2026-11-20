@@ -14,7 +14,7 @@ Facts about the ROM itself (its tables, opcodes, PLL limits) are in
 | --- | --- |
 | `bios.h` | the API; its header lists nouveau's source file for every part |
 | `tables.c` | the image chain, BIT, version, DCB, connectors, I2C, GPIO, the display script table (output configs, clock compares), PLL limits and the PLL calculator, ramcfg, the performance table; read-only on the ROM |
-| `init.c` | the interpreter (`nvbios_exec`, `nvbios_post`) |
+| `init.c` | the interpreter (`nv50_bios_exec`, `nv50_bios_post_scripts`) |
 | `devinit.c` | what the scripts need from the card: VGA ports through the 0x601000 mirror, PLL set, GPIO reset, I2C; the ROM from PROM; the POST with nouveau's "already POSTed" guard |
 
 The image is a flat buffer the caller owns (64 KiB from PROM, or a file);

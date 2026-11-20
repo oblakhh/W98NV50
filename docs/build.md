@@ -53,22 +53,9 @@ up; the remedy then is pinning the CRT in `tools/win98/Makefile`
 
 ### Toolchain versions measured
 
-| Tool | Build container, Ubuntu 24.04 (2026-10-24) | The reference host, Ubuntu 26.04.1 LTS (2026-11-01) |
-| --- | --- | --- |
-| Open Watcom 2.0 beta | snapshot dated "Oct 24 2026" | snapshot dated "Oct 31 2026" |
-| MinGW-w64 GCC | 13.2.0 (`13-win32`) | 13.2.0 (`13-win32`), package `gcc-mingw-w64-i686-win32` 13.2.0-6ubuntu1+26.1, the only alternative installed |
-| binutils (MinGW) | 2.41.90 | 2.45.90 |
-| mingw-w64 runtime | 11.0.1, default CRT msvcrt | 13.0.0, default CRT msvcrt (`__MSVCRT_VERSION__` 0x600) |
-| Host GCC | 13.2 | 15.2.0 |
-| envytools @ f102b82 | builds | builds unchanged (its CMake pins `-std=gnu11`) |
-
-Both give the same results in `make test` (Watcom and MinGW checks
-included, no SKIP), `make gen-check`, `make shader-hw-check` (240
-programs, 7181 instructions, 0 failures) and `make ddi-check` (3292
-items, 3 without reference, 0 unexplained) (2026-11-01; the reference
-host's versions checked again 2026-11-13: GCC 15.2.0,
-`i686-w64-mingw32-gcc` `13-win32`, Python 3.14.4, QEMU 10.2.1, kernel
-7.0.0-42-generic).
+The versions every toolchain fact was measured with (the build
+container's and the reference host's), and the check results on both,
+are in [toolchain.md](toolchain.md) "Versions".
 
 GCC 15 defaults to C23. The Makefile pins `-std=c99` and the context
 program harness `-std=gnu11`, so the project does not depend on the
@@ -380,16 +367,9 @@ register-reading tools:
 ## The portable C subset
 
 `core/`, `shader/` and `pushbuf/` compile with GCC and with Open Watcom
-(rule 2). The real limits of Open Watcom 2 are VLAs, compound literals,
-`_Static_assert` and non-constant initialisers of local aggregates;
-`//` comments, designated initialisers, `inline` and `__VA_ARGS__` are
-fine (they were limits of Open Watcom 1.9 only). Plain `char` is unsigned
-under Watcom, `sizeof(enum)` depends on `-ei` and on 16 vs 32 bits (so no
-enums in `api.h` structures), 64-bit arithmetic calls helpers, the 16-bit
-headers must compile in C89 mode, and `core/` and `pushbuf/` compile
-with warnings as errors (W200, W201, W124, W136, W135, W139, W202 are the
-usual traps). The evidence for every one of these, the probe that pins
-it, and the consequences: [toolchain.md](toolchain.md).
+(rule 2). What the subset is, the evidence for every limit and the
+probe that pins it: [toolchain.md](toolchain.md) "Open Watcom: the
+portable subset, with evidence".
 
 Two checks enforce the subset: `tools/gen/check_portable.py` (regexes,
 always run by `make test`, no Watcom needed, plus the core-only rules: no

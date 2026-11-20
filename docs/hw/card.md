@@ -80,7 +80,7 @@ and board ID, a different VBIOS build and a different memory setup:
 | Strap 0x101000 | `9f42949a` (ramcfg group 6 of 8) | same | `nv50tool clocks`, `bios-trace` |
 | Boot clocks, PLL registers | core 399.6, shader 810, memory 399.6 MHz; c040 `2c801c33`, mpll `90596400`/`00002505` | same, register for register | `nv50tool clocks` |
 | VBIOS | 62.92.89.00.07, MSI part `MSINV154MS.460`, 119 blocks | **62.92.AF.00.0B**, MSI part `MSINV154MS.3B0`, dated 11/13/09, 121 blocks, checksum 0, no UEFI image (PCIR last-image bit) | `nv50tool rom`, nvbios |
-| Top performance level | 760 / 1836 / 1150 MHz (core/shader/memory), 1.20 V, timing entry 16: a factory overclock | **675 / 1620 / 1000 MHz, 1.12 V, timing entry 18**: reference clocks | `nv50tool clocks --rom`, nvbios |
+| Top performance level | 760 / 1836 / 1150 MHz (core/shader/memory), 1.20 V, timing entry 16: a factory overclock | **675 / 1620 / 1000 MHz, 1.12 V, timing entry 18** | `nv50tool clocks --rom`, nvbios |
 | Low level | 300 / 600 / 100 MHz, vdec 300 | 300 / 600 / 100 MHz, vdec 200 | same |
 | VBIOS strap override (nvbios "Straps 0") | select `7ffe23ff` value `00009400` | select `7ffe23c3` value `00009418` | nvbios |
 | DCB outputs | DVI-I x2: ANALOG OR 1 + TMDS OR 0 on I2C 0, ANALOG OR 2 + TMDS OR 1 on I2C 1 | same | nvbios |
@@ -424,8 +424,8 @@ values (period 4155, duty 3033) with `nv50tool poke`.
 | `2026-11-01-nouveau-bind-warm.trace.xz` | complete mmiotrace of nouveau binding a warm card plus kmscube, with phase marks (2066279 events, 0 overrun, 0 dropped); `docs/hw/bringup.md` compares against it |
 | `2026-11-01-vbe-modes.txt` | the VBE mode list (GRUB `videoinfo`) |
 | `2026-11-08-nouveau-dac-clone.txt` | nouveau driving DAC2 from head 1 at 1920x1200 |
-| `2026-11-08-nouveau-tmds.txt` | nouveau driving TMDS to the capture device at 1080p60 (cited by `core/tests/test_disp.c` and `docs/hw/display.md`); **not in the repository**: it exists only in the reference host's working checkout |
-| `2026-11-08-ms2130-edid.bin`, `2026-11-08-ev2436w-edid.bin` | the EDIDs of the capture device and of a digital monitor (EIZO EV2436W) |
+| `2026-11-08-nouveau-tmds.txt` | nouveau driving TMDS to the capture device at 1080p60 (cited by `core/tests/test_disp.c` and `docs/hw/display.md`); **not in the repository** (`docs/open-points.md`) |
+| `2026-11-08-ms2130-edid.bin`, `2026-11-08-ev2436w-edid.bin` | the EDIDs of the capture device and of the analog monitor |
 | `2026-11-10-nouveau-fan.txt` | nouveau driving the fan, PNVIO and PTHERM included |
 | `2026-11-14-newcard-fresh-vfio.txt` | `nv50tool dump` of card B on vfio-pci as it arrived |
 | `2026-11-14-newcard-nouveau-after-modeset.txt` | card B after nouveau's modeset ("Board variants") |
@@ -434,8 +434,8 @@ values (period 4155, duty 3033) with `nv50tool poke`.
 
 - **Which addresses raise a PBUS MMIO read fault.** Only a rate-limited
   sample is known ("MMIO quirks"); reading 0x9084 after each register
-  over VFIO would give the full set. Open point: what `nv50tool dump`
-  does about them.
+  over VFIO would give the full set. What `nv50tool dump`
+  does about them is in `docs/open-points.md`.
 - **Garbled output from the VM's POST of card A with the host's iGPU as
   the primary display after a cold boot** (on the capture device and on
   the monitor, DVI and VGA); clean with the host firmware set to "Init

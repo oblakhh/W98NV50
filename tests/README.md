@@ -10,7 +10,7 @@ full procedures, preconditions and expected results are in
 
 | File | What it holds |
 | --- | --- |
-| [games.md](games.md) | The game and benchmark list: interface, needs and state per title, and how to handle each title in a test run |
+| [games.md](games.md) | The game and benchmark list: interface and needs per title with a link to its results in `docs/compat.md`, and how to handle each title in a test run |
 | [sdk/README.md](sdk/README.md) | The DirectX SDK samples (DX7.0a DirectDraw and Direct3D, DX8.1 Direct3D): where to get them, how they are run and judged, the result of each |
 
 What each application does and needs is in

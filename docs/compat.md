@@ -5,7 +5,8 @@ what was measured, what the application does that mattered to the
 driver, and the bugs that are its own. It is the knowledge base for
 anyone who runs a game or benchmark on the driver, chases a defect in
 one, or wants to know why the driver does something an application
-needs. The short status table is [tests/games.md](../tests/games.md);
+needs. The test-run list (what each title needs, how to handle it in a
+run) is [tests/games.md](../tests/games.md);
 the SDK sample tables are [tests/sdk/README.md](../tests/sdk/README.md);
 how the runtime itself behaves is [ddi/runtime.md](ddi/runtime.md); the
 hardware is in [hw/](hw/). Open items about applications are tracked in
@@ -35,7 +36,8 @@ Contents:
 - OpenGL games: [OpenGL in the games directory](#opengl-in-the-games-directory)
   (what each game asks for, the runs in the VM and on the test PC, the
   comparison with Direct3D, defects, forced FSAA)
-- DOS: [Duke Nukem 3D in a full-screen DOS box](#duke-nukem-3d-in-a-full-screen-dos-box)
+- DOS: [Duke Nukem 3D in a full-screen DOS box](#duke-nukem-3d-in-a-full-screen-dos-box),
+  [Doom and Doom II in a full-screen DOS box](#doom-and-doom-ii-in-a-full-screen-dos-box)
 - [Other programs](#other-programs)
 - SDK samples: [DX7 DirectDraw](#directx-70a-sdk-directdraw-samples),
   [DX7 Direct3D](#directx-70a-sdk-direct3d-samples-and-tutorials),
@@ -100,6 +102,7 @@ Contents:
 | Max Payne 2 v1.01 | DX8-level device | runs with shaders | [Max Payne 2](#max-payne-2-v101) |
 | UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
 | Duke Nukem 3D (Atomic) | DOS, VBE 2.0 800x600 | runs in a full-screen DOS box on both screens; no wrong frames since the display start is written as one through the CRTC's mirror (the test PC, 2026-11-19); 82 % of the frames at 60 a second with the VBE framebuffer write-combined (`LfbWC`, PAT), 65 % before | [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box) |
+| Doom and Doom II | DOS | run in a full-screen DOS box; no defects seen (played by hand on the test PC, 2026-11) | [Doom and Doom II](#doom-and-doom-ii-in-a-full-screen-dos-box) |
 | Quake 2 3.14 (and the 3.20 executable), Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM and on the test PC; gates 8.1-8.3 passed | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm), [the test PC](#the-bare-metal-runs-on-the-test-pc) |
 | Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM and on the test PC: intro, levels, saved games, a multiplayer map; gate 8.4 passed; the multiplayer `checkpoint` timedemo needs the multiplayer patch | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm) |
 | Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
@@ -417,7 +420,7 @@ Forced 4x through the driver's `fsaa` setting (2026-11-10), per test
   the game scenes 10-16 %; then the uncompressed Z32_S8 companion (8 bytes
   a sample) is the larger stream, which Z compression addresses. 1x on a
   quiet host is about 23000 for comparison.
-- Lobby's frames on the capture card look right (a shot at 105 fps, edges
+- Lobby's frames on the capture device look right (a shot at 105 fps, edges
   smooth; capture scaled and JPEG, the pixel tests are the evidence).
 - No typed VRAM heap is kept for it, and Z stays Z32_FLOAT (decided
   2026-11-10, [history.md](history.md)).
@@ -2120,13 +2123,22 @@ display, and what runs of it is the fan tick (`docs/hw/display.md`
   "slower, then faster" is not settled; plain DOS is not compared
   (`VBEPACE 20 vtpn` in both, [open-points.md](open-points.md)).
 
+## Doom and Doom II in a full-screen DOS box
+
+**State: both run in a full-screen Windows 98 DOS box, no defects seen**
+(played by hand on the test PC, 2026-11). Doom and Doom II are played at
+length in a full-screen DOS box on the test PC and judged by eye; nothing
+is measured (no pacing figures, no frame captures), and the versions and
+sound settings are not recorded. The DOS box is the VBIOS's, as for
+[Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box).
+
 ## Other programs
 
 - **Duke Nukem 3D**: its DOS setup runs in a DOS box from E: (2026-11-07);
   the game itself: [above](#duke-nukem-3d-in-a-full-screen-dos-box).
 - **Return to Castle Wolfenstein** (OpenGL): runs ([Wolfenstein in the
-  VM](#return-to-castle-wolfenstein-10-in-the-vm)). The DOS games on the
-  games disk: not tried.
+  VM](#return-to-castle-wolfenstein-10-in-the-vm)). The other DOS games on
+  the games disk: not tried.
 - **The rest of the DX6/DX7 and DX8 game list** is not chosen yet
   ([open-points.md](open-points.md)).
 

@@ -19,7 +19,7 @@ numbers come from.
 | `minivdd.c` | the mini-VDD functions: the release before the VBIOS's mode set for a DOS box, a DOS program's display start written as one (the CRTC port trap), the longer retrace bit (CR11), the switches `MiniVDD`, `DosSecond`, `DosFlip`, `DosRetrace` |
 | `process.c` | the Win32 processes Windows announced, for BO_OWN, CHAN_OWN and the reclaim of a dead process's buffers and channels |
 | `registry.c` | the settings in `HKLM\Software\nvlegacy\nv50`, the switches read from there, the refresh rates written into the display class key's `MODES` |
-| `log.c`, `vxdlog.h` | the 4 MiB log ring (`core/logring.c`): every `os_log` line with a time stamp, LOG_WRITE from nv50.drv and nv50hal.dll, LOG_READ for `tools/win98/nvlog`; where each part logs (`LogTo`) |
+| `log.c`, `vxdlog.h` | the 4 MiB log ring (`core/logring.c`): every `os_log` line with a time stamp, LOG_WRITE from nv50.drv, nv50hal.dll and nv50gl.dll, LOG_READ for `tools/win98/nvlog`; where each part logs (`LogTo`) |
 | `vmm9x.h`, `vmm9x.c` | the VMM, VPICD, VDD, MTRR and registry services used, written fresh (`SOURCES.md`) |
 | `vxd.h` | declarations shared by these files |
 | `Makefile` | GNU make driving wcc386 and wlink, then `tools/gen/w9xfix.py vxd` |

@@ -941,7 +941,7 @@ arrived (questions-settled.md 10).
   (Windows 2000 and later refuse such ramps): gammatest's "half" (the
   brightest of 16 grey bands at 135,135,135, the darkest 8,8,8) and
   "channels" (R full, G half, B none: 255,126,0) arrived alike through
-  GDI, DirectDraw and D3D8, at 8, 16 and 32 bpp (capture card,
+  GDI, DirectDraw and D3D8, at 8, 16 and 32 bpp (the capture device,
   2026-11-10). Not known: whether the runtimes need
   `DDCAPS2_PRIMARYGAMMA` / `D3DCAPS2_FULLSCREENGAMMA` from the driver
   (questions-settled.md 25).
@@ -1017,8 +1017,8 @@ arrived (questions-settled.md 10).
   `C:\WINDOWS\INF\OTHER` (exact name not checked).
 - **The monitor's name** comes from the EDID read through the VBIOS
   (VBE/DDC): "<the EDID's model name> on <the INF's DeviceDesc>", e.g.
-  "EV2436W on NVIDIA GeForce GTS 250 (nvlegacy)" for the reference
-  host's digital monitor under an earlier INF (2026-11-01).
+  "EV2436W on NVIDIA GeForce GTS 250 (nvlegacy)" for the analog
+  monitor under an earlier INF (2026-11-01).
 - **Live mode switches** go through the DRV's ReEnable without a restart
   (`ChangeDisplaySettings`, gdibench matrix through 15 modes, 2026-11-02).
 
