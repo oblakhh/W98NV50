@@ -50,7 +50,7 @@ int main(void)
         CHECK(F.lines == lines + 1);    /* once per entry and process */
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
         CHECK(G(GetError)() == GL_NO_ERROR);
-        CHECK(G(GenLists)(1) == 0);
+        G(Bitmap)(0, 0, 0.0f, 0.0f, 0.0f, 0.0f, NULL);    /* another skeleton */
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
         /* a derived entry of a skeleton is named as the program called it,
          * once per entry as before */

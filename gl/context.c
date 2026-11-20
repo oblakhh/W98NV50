@@ -411,10 +411,12 @@ struct gl_context *gl_drv_current(void)
 }
 
 /* DrvShareLists: the texture names (tex.c), then the display lists
- * (list.c) */
+ * (list.c); both or neither: a second context with lists of its own is
+ * refused before its textures are joined */
 int gl_drv_share(struct gl_context *a, struct gl_context *b)
 {
     if (!a || !b) return 1;
+    if (a->list.ns != b->list.ns && gl_list_count(b)) return gl_list_share(a, b);    /* refused, logged */
     if (gl_tex_share(a, b)) return 1;
     return gl_list_share(a, b);
 }

@@ -1,0 +1,243 @@
+# gl_list.in - display lists (GL 1.1 5.4; docs/plans/gl11-plan.md WP1): what each entry of
+# gl_impl.in does between glNewList and glEndList (tools/gen/gldispatch.py). Every name of
+# gl_impl.in stands here once; fields are separated by tabs:
+#
+#   <Name>	fixed [<param>:<count> ...]
+#       compiled: the generator writes the entry's saver gl_ls_<Name> (a node of its scalar
+#       arguments, then of each pointer parameter named here <count> elements copied:
+#       <count> is a number or a C expression over the entry's parameters; gl_ln_<x>(pname)
+#       is list.c's count of a v form's values) and its replay (gli_<Name> with the node's
+#       values) into gl/gen/gl_list.c
+#   <Name>	custom
+#       compiled by hand: gl_ls_<Name> and its replay are list.c's (images unpacked with the
+#       current unpack state, control points, list names, array elements)
+#   <Name>	now
+#       not compiled: executed at once also while a list is compiled (5.4: the commands that
+#       return values or take client state, and the list commands themselves)
+#
+# A compiled entry's generated entry point (and every entry derived from it) tests
+# c->list.compiling and calls gl_ls_<Name>, which returns 1 under GL_COMPILE (the entry
+# returns) and 0 under GL_COMPILE_AND_EXECUTE (the entry goes on to gli_<Name>). The order
+# of the compiled names is the order of the opcodes GL_LO_<Name> (gl/gen/gl_list.h).
+
+# context.c
+GetError	now
+Finish	now
+Flush	now
+# imm.c
+Begin	fixed
+End	fixed
+Vertex2f	fixed
+Vertex2fv	fixed	v:2
+Vertex3f	fixed
+Vertex3fv	fixed	v:3
+Vertex4f	fixed
+Color4f	fixed
+Color4ub	fixed
+TexCoord4f	fixed
+Normal3f	fixed
+Rectf	fixed
+# matrix.c
+MatrixMode	fixed
+LoadIdentity	fixed
+LoadMatrixf	fixed	m:16
+MultMatrixf	fixed	m:16
+PushMatrix	fixed
+PopMatrix	fixed
+Translatef	fixed
+Rotatef	fixed
+Scalef	fixed
+Ortho	fixed
+Frustum	fixed
+# state.c
+Enable	fixed
+Disable	fixed
+IsEnabled	now
+ClearColor	fixed
+ClearDepth	fixed
+ClearStencil	fixed
+Viewport	fixed
+DepthRange	fixed
+Scissor	fixed
+ShadeModel	fixed
+FrontFace	fixed
+CullFace	fixed
+PolygonMode	fixed
+PolygonOffset	fixed
+LineWidth	fixed
+PointSize	fixed
+AlphaFunc	fixed
+BlendFunc	fixed
+DepthFunc	fixed
+DepthMask	fixed
+ColorMask	fixed
+StencilFunc	fixed
+StencilOp	fixed
+StencilMask	fixed
+Fogf	fixed
+Fogfv	fixed	params:gl_ln_fog(pname)
+Fogi	fixed
+Fogiv	fixed	params:gl_ln_fog(pname)
+Hint	fixed
+DrawBuffer	fixed
+ReadBuffer	fixed
+LineStipple	fixed
+PolygonStipple	custom
+GetPolygonStipple	now
+LogicOp	fixed
+EdgeFlag	fixed
+# get.c, caps.c
+GetBooleanv	now
+GetIntegerv	now
+GetFloatv	now
+GetDoublev	now
+GetString	now
+# fb.c
+ReadPixels	now
+# tex.c
+GenTextures	now
+BindTexture	fixed
+DeleteTextures	now
+IsTexture	now
+TexImage2D	custom
+TexSubImage2D	custom
+TexParameterf	fixed
+TexParameterfv	fixed	params:gl_ln_texparam(pname)
+TexParameteri	fixed
+TexParameteriv	fixed	params:gl_ln_texparam(pname)
+GetTexParameterfv	now
+GetTexParameteriv	now
+TexEnvf	fixed
+TexEnvfv	fixed	params:gl_ln_texenv(pname)
+TexEnvi	fixed
+TexEnviv	fixed	params:gl_ln_texenv(pname)
+GetTexEnvfv	now
+GetTexEnviv	now
+ActiveTextureARB	fixed
+PrioritizeTextures	fixed	textures:(n > 0 ? n : 0)	priorities:(n > 0 ? n : 0)
+AreTexturesResident	now
+# imm.c (GL_ARB_multitexture)
+MultiTexCoord4fARB	fixed
+# matrix.c (clip planes)
+ClipPlane	fixed	equation:4
+GetClipPlane	now
+# light.c
+Lightf	fixed
+Lightfv	fixed	params:gl_ln_light(pname)
+Lighti	fixed
+Lightiv	fixed	params:gl_ln_light(pname)
+GetLightfv	now
+GetLightiv	now
+LightModelf	fixed
+LightModelfv	fixed	params:gl_ln_lightmodel(pname)
+LightModeli	fixed
+LightModeliv	fixed	params:gl_ln_lightmodel(pname)
+Materialf	fixed
+Materialfv	fixed	params:gl_ln_material(pname)
+Materiali	fixed
+Materialiv	fixed	params:gl_ln_material(pname)
+GetMaterialfv	now
+GetMaterialiv	now
+ColorMaterial	fixed
+# texgen.c
+TexGend	fixed
+TexGendv	fixed	params:gl_ln_texgen(pname)
+TexGenf	fixed
+TexGenfv	fixed	params:gl_ln_texgen(pname)
+TexGeni	fixed
+TexGeniv	fixed	params:gl_ln_texgen(pname)
+GetTexGendv	now
+GetTexGenfv	now
+GetTexGeniv	now
+# arrays.c
+VertexPointer	now
+NormalPointer	now
+ColorPointer	now
+IndexPointer	now
+TexCoordPointer	now
+EdgeFlagPointer	now
+EnableClientState	now
+DisableClientState	now
+GetPointerv	now
+ClientActiveTextureARB	now
+InterleavedArrays	now
+LockArraysEXT	now
+UnlockArraysEXT	now
+ArrayElement	custom
+DrawArrays	custom
+DrawElements	custom
+DrawRangeElements	custom
+# clear.c (WP5)
+Clear	fixed
+# list.c (WP1)
+NewList	now
+EndList	now
+CallList	fixed
+CallLists	custom
+GenLists	now
+DeleteLists	now
+IsList	now
+ListBase	fixed
+# attrib.c (WP2)
+PushAttrib	fixed
+PopAttrib	fixed
+PushClientAttrib	now
+PopClientAttrib	now
+# pixel.c (WP3)
+PixelStorei	now
+PixelTransferf	fixed
+PixelMapfv	custom
+PixelMapuiv	custom
+PixelMapusv	custom
+GetPixelMapfv	now
+GetPixelMapuiv	now
+GetPixelMapusv	now
+# rpos.c (WP3)
+RasterPos4f	fixed
+# drawpix.c (WP3)
+Bitmap	custom
+DrawPixels	custom
+CopyPixels	fixed
+PixelZoom	fixed
+# teximage.c (WP4)
+TexImage1D	custom
+TexSubImage1D	custom
+CopyTexImage1D	fixed
+CopyTexImage2D	fixed
+CopyTexSubImage1D	fixed
+CopyTexSubImage2D	fixed
+GetTexImage	now
+GetTexLevelParameterfv	now
+GetTexLevelParameteriv	now
+# eval.c (WP6)
+Map1d	custom
+Map1f	custom
+Map2d	custom
+Map2f	custom
+MapGrid1f	fixed
+MapGrid2f	fixed
+EvalCoord1f	fixed
+EvalCoord2f	fixed
+EvalPoint1	fixed
+EvalPoint2	fixed
+EvalMesh1	fixed
+EvalMesh2	fixed
+GetMapdv	now
+GetMapfv	now
+GetMapiv	now
+# select.c (WP7)
+RenderMode	now
+SelectBuffer	now
+FeedbackBuffer	now
+InitNames	fixed
+LoadName	fixed
+PushName	fixed
+PopName	fixed
+PassThrough	fixed
+# index.c (WP9)
+Indexf	fixed
+ClearIndex	fixed
+IndexMask	fixed
+# accum.c (WP9)
+Accum	fixed
+ClearAccum	fixed

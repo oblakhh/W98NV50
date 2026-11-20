@@ -843,6 +843,8 @@ void gl_eval_context_fini(struct gl_context *c);
  * (refused: b has lists of its own) */
 int  gl_tex_share(struct gl_context *a, struct gl_context *b);
 int  gl_list_share(struct gl_context *a, struct gl_context *b);
+/* the display lists in c's namespace (gl_drv_share refuses before it shares anything) */
+u32  gl_list_count(const struct gl_context *c);
 
 /* Selection and feedback (select.c, WP7): while c->render_mode is not
  * GL_RENDER nothing reaches the channel; every draw hands its primitives

@@ -363,9 +363,9 @@ int main(void)
     CHECK(iv[0] == 6 && iv[1] == 0 && iv[2] == 0);
     teardown();
 
-    /* display lists (G9): none is ever defined, so calling one does nothing
-     * and is no error (5.4), inside glBegin/glEnd too; logged once; the
-     * list array is never read */
+    /* display lists (G9): calling one that is not defined does nothing and
+     * is no error (5.4), inside glBegin/glEnd too (the lists themselves:
+     * test_gl_list) */
     CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     {
         static const GLenum types[10] = { GL_BYTE, GL_UNSIGNED_BYTE, GL_SHORT, GL_UNSIGNED_SHORT, GL_INT, GL_UNSIGNED_INT,
@@ -375,10 +375,10 @@ int main(void)
         F.lines = 0;
         words = F.nlog;
         G(CallList)(1);
-        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == 1 && strstr(F.last_line, "glCallList"));
+        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == 0);
         G(CallList)(0);
-        for (i = 0; i < 10; i++) G(CallLists)(3, types[i], NULL);
-        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == 1 && F.nlog == words);
+        for (i = 0; i < 10; i++) G(CallLists)(3, types[i], "\1\2\3\4\5\6\7\10\11\12\13\14");
+        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == 0 && F.nlog == words);
         G(Begin)(GL_TRIANGLES);
         G(Vertex2f)(0.0f, 0.0f);
         G(CallList)(7);
@@ -405,8 +405,11 @@ int main(void)
         G(End)();
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
         lines = F.lines;
-        G(NewList)(1, 0x1300);              /* GL_COMPILE; glNewList is still a stub: logged as one */
-        CHECK(G(GetError)() == GL_INVALID_OPERATION && F.lines == lines + 1 && strstr(F.last_line, "NewList"));
+        G(NewList)(1, GL_COMPILE);          /* an empty list is one */
+        G(EndList)();
+        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines && G(IsList)(1) == GL_TRUE);
+        G(DeleteLists)(1, 1);
+        CHECK(G(IsList)(1) == GL_FALSE);
     }
     /* docs/plans/gl11-plan.md WP0: the evaluator map enables (their own
      * word, gl_state.eval_en) and GL_INDEX_LOGIC_OP are recorded and
