@@ -113,10 +113,11 @@ enum gl_cap {
     GLC_FOG, GLC_LIGHTING, GLC_NORMALIZE, GLC_COLOR_MATERIAL, GLC_LIGHT0, GLC_LIGHT7 = GLC_LIGHT0 + 7,
     GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q, GLC_TEXTURE_CUBE_MAP,
     GLC_RESCALE_NORMAL,
+    GLC_INDEX_LOGIC_OP,             /* colour index (E1): kept and answered; an RGBA context has nothing it would
+                                     * draw with (4.1.9), so its glEnable does not log */
     /* accepted and recorded, not drawn yet: the first glEnable logs */
     GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH, GLC_COLOR_LOGIC_OP, GLC_TEXTURE_1D,
     GLC_AUTO_NORMAL,
-    GLC_INDEX_LOGIC_OP,             /* colour index (E1): kept and answered, nothing draws with it */
     GLC_COUNT,                      /* the enables of gl_state.en and unit_en */
     /* the evaluator map enables (5.1; GL_ENABLE_BIT, GL_EVAL_BIT): bits of
      * gl_state.eval_en (GLC_EVAL_BIT), in the order of their GL values
