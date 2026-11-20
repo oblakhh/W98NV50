@@ -307,7 +307,8 @@ int gl_validate(struct gl_context *c)
         c->dirty = GL_D_ALL;
     }
     /* the texture units first: what they sample decides the programs */
-    if (((c->dirty & GL_D_TEX) || gl_any_unit_on(c, GLC_TEXTURE_2D) || gl_any_unit_on(c, GLC_TEXTURE_CUBE_MAP)) &&
+    if (((c->dirty & GL_D_TEX) || gl_any_unit_on(c, GLC_TEXTURE_2D) || gl_any_unit_on(c, GLC_TEXTURE_CUBE_MAP) ||
+         gl_any_unit_on(c, GLC_TEXTURE_1D)) &&
         !gl_tex_validate(c))
         return 0;
     if ((c->dirty & GL_D_PROG) && !programs(c)) return 0;

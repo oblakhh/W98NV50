@@ -145,7 +145,7 @@ static u8 glgen_of(GLenum m)
 /* a unit that may sample (the enables; gl_tex_validate decides) */
 static int unit_maybe(const struct gl_context *c, u32 u)
 {
-    return gl_unit_on(c, u, GLC_TEXTURE_2D) || gl_unit_on(c, u, GLC_TEXTURE_CUBE_MAP);
+    return gl_unit_on(c, u, GLC_TEXTURE_2D) || gl_unit_on(c, u, GLC_TEXTURE_CUBE_MAP) || gl_unit_on(c, u, GLC_TEXTURE_1D);
 }
 
 u32 gl_ffmap_needs(const struct gl_context *c)
