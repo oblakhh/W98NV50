@@ -874,25 +874,63 @@ struct gl_arr_elem {
 };
 void gl_arr_element(const struct gl_context *c, u32 i, struct gl_arr_elem *out);
 
-/* One vertex through GL's transform, lighting (2.13, both faces),
- * coordinate generation and texture matrices on the CPU (swtnl.c, WP7a;
- * for glRasterPos, selection and feedback). The skeleton transforms
- * position only (modelview, projection) and passes colour and
- * coordinates on; WP7a may change these structs before others use them
- * (the lead commits the change). */
+/* The CPU's vertex pipeline (swtnl.c, WP7a; for glRasterPos, selection
+ * and feedback): one vertex through GL's transform (2.10), lighting
+ * (2.13, both faces), coordinate generation (2.10.4) and the texture
+ * matrices, as the generated vertex program computes them (ffmap.c,
+ * shader/frontend/ffvs.c), then the clipping of 2.11 and the viewport. */
 struct gl_tnl_in {
-    GLfloat pos[4];                 /* object coordinates */
-    GLfloat color[4];
+    GLfloat pos[4];                 /* object coordinates (x, y, z, w) */
+    GLfloat color[4];               /* as given (the lit colour is clamped, 2.13.6) */
     GLfloat normal[3];
     GLfloat tc[GL_TEX_UNITS][4];
 };
 struct gl_tnl_out {
     GLfloat eye[4], clip[4];        /* eye and clip coordinates */
-    GLfloat color[2][4];            /* the front and the back colour, clamped */
-    GLfloat tc[GL_TEX_UNITS][4];    /* after generation and the texture matrix */
-    GLfloat dist;                   /* the eye distance (fog, GL_CURRENT_RASTER_DISTANCE) */
+    GLfloat color[2][4];            /* the front and the back colour, clamped; without two-sided lighting
+                                     * the back one is the front one */
+    GLfloat tc[GL_TEX_UNITS][4];    /* after generation and the texture matrix, of every unit (also one
+                                     * that samples nothing: 2.12's raster coordinates) */
+    GLfloat dist;                   /* the fog distance by GL_FOG_DISTANCE_MODE_NV, GL 1.1's |z_eye| by
+                                     * default (fog, GL_CURRENT_RASTER_DISTANCE) */
+    GLfloat win[4];                 /* window x, y (GL's: the origin lower left), z in the depth range, and
+                                     * the clip w; 0 while the vertex is outside the view volume */
+    u32 clipmask;                   /* GL_TNL_CLIP_*: the planes the vertex is outside of; 0: inside */
+    u8 edge;                        /* the edge from this vertex to the next is a boundary edge (2.6.2):
+                                     * 1 from gl_tnl_vertex, the caller's to change; kept by the clipping,
+                                     * whose new edges along a plane are boundary edges (2.13.8) */
 };
+/* gl_tnl_out.clipmask: bit p is plane p; the view volume -w <= x, x <= w,
+ * -w <= y, y <= w, -w <= z, z <= w, then the enabled glClipPlane planes */
+#define GL_TNL_CLIP_VIEW     0x03fu
+#define GL_TNL_CLIP_USER(k)  (0x040u << (k))
+#define GL_TNL_CLIP_PLANES   (6 + GL_CLIP_PLANES)
+/* in: a vertex at the origin with the current colour, normal and
+ * coordinates; the same with the attributes of an element of the enabled
+ * arrays (gl_arr_element); a vertex of the immediate layouts (struct
+ * gl_vtx with the current normal, or struct gl_vtxw) */
+void gl_tnl_in_current(const struct gl_context *c, struct gl_tnl_in *in);
+void gl_tnl_in_elem(const struct gl_context *c, const struct gl_arr_elem *e, struct gl_tnl_in *in);
+void gl_tnl_in_imm(const struct gl_context *c, const void *v, int wide, struct gl_tnl_in *in);
+/* the whole vertex; and its position alone (eye, clip, clipmask, win; the
+ * other fields zero, edge 1), which is all selection reads */
 void gl_tnl_vertex(struct gl_context *c, const struct gl_tnl_in *in, struct gl_tnl_out *out);
+void gl_tnl_position(const struct gl_context *c, const GLfloat *pos, struct gl_tnl_out *out);
+/* Clipping against the view volume and the enabled clip planes (2.11; a
+ * point is clipped by its clipmask alone). Every attribute of a new vertex
+ * is interpolated in clip space (2.13.8); the vertices left have clipmask
+ * 0 and their window coordinates.
+ * A line a-b: 0 if nothing of it is inside, else 1 with a and b its ends.
+ * A polygon of n vertices in v: the number of vertices left in v, 0 if
+ * nothing is inside. v and tmp each have room for cap vertices; n +
+ * GL_TNL_CLIP_PLANES is enough for a convex polygon (what GL requires of a
+ * polygon); vertices beyond cap are dropped. */
+int  gl_tnl_clip_line(const struct gl_context *c, struct gl_tnl_out *a, struct gl_tnl_out *b);
+u32  gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, struct gl_tnl_out *tmp, u32 cap);
+/* is the polygon of n clipped vertices front facing: the sign of its
+ * window area (2.13.1's equation 2.6) by glFrontFace (3.5.1); `area`, if
+ * not NULL, gets the area as GL counts it (positive: counter-clockwise) */
+int  gl_tnl_front(const struct gl_context *c, const struct gl_tnl_out *v, u32 n, GLfloat *area);
 
 /* ------------------------------------------------------------ pixel.c: the pixel core (WP3) */
 
