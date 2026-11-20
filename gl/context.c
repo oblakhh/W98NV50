@@ -335,6 +335,12 @@ struct gl_context *gl_drv_context_create(void)
     c->rpos.valid = GL_TRUE;
     c->pack.alignment = c->unpack.alignment = 4;
     c->render_mode = GL_RENDER;
+    if (gl_list_context_init(c)) {      /* the packages' own (skeletons until they are built) */
+        gl_tex_context_fini(c);
+        gl_free(c->vbuf);
+        gl_free(c);
+        return NULL;
+    }
     c->dirty = GL_D_ALL;
     gl_scr.nctx++;
     return c;
@@ -368,6 +374,10 @@ void gl_drv_context_destroy(struct gl_context *c)
         gl_log("glFinish found %u K words not kicked yet, and %u kicked batches of %u K words not done", gl_scr.st_fin_unk_k,
                gl_scr.st_fin_busy, gl_scr.st_fin_busy_k);
     }
+    gl_eval_context_fini(c);            /* the packages' own, before the textures go */
+    gl_attrib_context_fini(c);
+    gl_pixel_context_fini(c);
+    gl_list_context_fini(c);
     gl_tex_context_fini(c);
     gl_free(c->vbuf);
     gl_free(c);
@@ -398,6 +408,15 @@ int gl_drv_make_current(struct gl_context *c, struct gl_drawable *dr)
 struct gl_context *gl_drv_current(void)
 {
     return gl_cur;
+}
+
+/* DrvShareLists: the texture names (tex.c), then the display lists
+ * (list.c) */
+int gl_drv_share(struct gl_context *a, struct gl_context *b)
+{
+    if (!a || !b) return 1;
+    if (gl_tex_share(a, b)) return 1;
+    return gl_list_share(a, b);
 }
 
 /* ------------------------------------------------------------ drawables */

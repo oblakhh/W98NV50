@@ -537,9 +537,9 @@ void gl_tex_context_fini(struct gl_context *c)
     c->ns = NULL;
 }
 
-int gl_drv_share(struct gl_context *a, struct gl_context *b)
+/* DrvShareLists' texture part (context.c gl_drv_share) */
+int gl_tex_share(struct gl_context *a, struct gl_context *b)
 {
-    if (!a || !b) return 1;
     if (a->ns == b->ns) return 0;
     if (b->ns->nobj) {
         gl_log("share lists: the second context has %u texture names of its own: refused", b->ns->nobj);

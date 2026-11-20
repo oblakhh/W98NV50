@@ -329,6 +329,10 @@ void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, i
     struct pb *p;
     void *cpu;
     u32 first;
+    if (c->render_mode != GL_RENDER) {  /* selection, feedback: nothing reaches the channel (select.c) */
+        gl_select_draw(c, prim, v, n, wide);
+        return;
+    }
     if (!gl_validate(c)) return;
     c->stat.imm++;
     GL_STAT_ADD(c->stat.imm_kv, c->stat.imm_v, n);

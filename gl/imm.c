@@ -224,7 +224,8 @@ void gli_Begin(struct gl_context *c, GLenum mode)
     c->in_begin = 1;
     c->prim = mode;
     c->nv = 0;
-    c->imm_wide = gl_ffmap_needs(c) != 0 || c->tc_qmask;
+    /* selection and feedback take every attribute (select.c) */
+    c->imm_wide = gl_ffmap_needs(c) != 0 || c->tc_qmask || c->render_mode != GL_RENDER;
     c->imm_q = 0;
 }
 

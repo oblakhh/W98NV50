@@ -271,8 +271,8 @@ void gli_GetPointerv(struct gl_context *c, GLenum pname, GLvoid **params)
     case GL_INDEX_ARRAY_POINTER: i = GL_ARR_INDEX; break;
     case GL_TEXTURE_COORD_ARRAY_POINTER: i = (int)(GL_ARR_TEX0 + c->client_unit); break;
     case GL_EDGE_FLAG_ARRAY_POINTER: i = GL_ARR_EDGE; break;
-    case 0x0DF0: case 0x0DF3:           /* GL_FEEDBACK_BUFFER_POINTER, GL_SELECTION_BUFFER_POINTER: no such modes yet */
-        if (params) *params = NULL;
+    case GL_FEEDBACK_BUFFER_POINTER: case GL_SELECTION_BUFFER_POINTER:   /* select.c's */
+        if (params) *params = gl_select_pointer(c, pname);
         return;
     default:
         gl_error(c, GL_INVALID_ENUM);
@@ -477,6 +477,40 @@ void gli_ArrayElement(struct gl_context *c, GLint i)
         fetch(&c->arr[GL_ARR_VERTEX], e, 0, f);
         gli_Vertex4f(c, f[0], f[1], f[2], f[3]);
     }
+}
+
+/* one element's attributes as floats (gl_int.h; display lists, selection
+ * and feedback): what glArrayElement would give, without its effect */
+void gl_arr_element(const struct gl_context *c, u32 i, struct gl_arr_elem *out)
+{
+    u32 u;
+    GLfloat f[4];
+    out->has = 0;
+    for (u = 0; u < GL_ARR_COUNT; u++)
+        if (c->arr[u].on) out->has |= 1u << u;
+    for (u = 0; u < GL_TEX_UNITS; u++)
+        if (c->arr[GL_ARR_TEX0 + u].on) fetch(&c->arr[GL_ARR_TEX0 + u], i, 0, out->tc[u]);
+    if (c->arr[GL_ARR_COLOR].on) {
+        const struct gl_array *r = &c->arr[GL_ARR_COLOR];
+        if (r->type == GL_UNSIGNED_BYTE) {
+            GLubyte b[4];
+            fetch_color(r, i, b);
+            for (u = 0; u < 4; u++) out->color[u] = GL_NUB(b[u]);
+        } else {
+            fetch(r, i, 1, out->color);
+        }
+    }
+    if (c->arr[GL_ARR_NORMAL].on) {
+        fetch(&c->arr[GL_ARR_NORMAL], i, 1, f);
+        memcpy(out->normal, f, sizeof out->normal);
+    }
+    if (c->arr[GL_ARR_INDEX].on) {
+        fetch(&c->arr[GL_ARR_INDEX], i, 0, f);
+        out->index = f[0];
+    }
+    if (c->arr[GL_ARR_EDGE].on)         /* GLboolean bytes */
+        out->edge = c->arr[GL_ARR_EDGE].ptr[(u64)i * c->arr[GL_ARR_EDGE].step] ? GL_TRUE : GL_FALSE;
+    if (c->arr[GL_ARR_VERTEX].on) fetch(&c->arr[GL_ARR_VERTEX], i, 0, out->pos);
 }
 
 /* ------------------------------------------------------------ the draw */
@@ -844,6 +878,10 @@ static void draw(struct gl_context *c, GLenum mode, u32 count, GLenum itype, con
     struct pb *p;
     u32 nin = 0, k, sub, n, segs = 0;
     int lockable;
+    if (c->render_mode != GL_RENDER) {  /* selection, feedback: nothing reaches the channel (select.c) */
+        gl_select_arrays(c, mode, count, itype, idx, first);
+        return;
+    }
     if (!c->arr[GL_ARR_VERTEX].on || gl_scr.lost) return;   /* 2.8: no vertex array, no primitives */
     if (!(count = gl_whole(mode, count))) return;
     if (!idx) {

@@ -2,10 +2,11 @@
 /*
  * get.c - glGetBooleanv/Integerv/Floatv/Doublev for the state gl/ keeps
  * (GL 1.1 6.1.2 for the conversions). Limits come from caps.c (rule 1),
- * the buffer sizes from the drawable. A query gl/ does not answer yet is
- * GL_INVALID_ENUM and one log line (a table-driven glGet of every GL 1.1
- * value is not built: what gate 8.8 needs, docs/design.md "Phases and gates";
- * docs/history/plans/opengl-plan.md 5.4).
+ * the buffer sizes from the drawable, the state of the GL 1.1 completion's
+ * files from their getters (gl_int.h gl_list_get ...). A query gl/ does
+ * not answer yet is GL_INVALID_ENUM and one log line (a table-driven glGet
+ * of every GL 1.1 value is not built: what gate 8.8 needs, docs/design.md
+ * "Phases and gates"; docs/history/plans/opengl-plan.md 5.4).
  */
 #include "gl_int.h"
 
@@ -156,6 +157,14 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         r->n = l->n;
         return 1;
     }
+    /* the state of the GL 1.1 completion's files (docs/plans/gl11-plan.md
+     * 3.3): each file answers its own values, after the limits (which
+     * only caps.c reports) */
+    if (gl_list_get(c, pname, r) || gl_attrib_get(c, pname, r) || gl_pixel_get(c, pname, r) ||
+        gl_rpos_get(c, pname, r) || gl_raster_get(c, pname, r) || gl_teximage_get(c, pname, r) ||
+        gl_eval_get(c, pname, r) || gl_select_get(c, pname, r) || gl_index_get(c, pname, r) ||
+        gl_accum_get(c, pname, r))
+        return 1;
     if ((cap = gl_cap_index(pname)) >= 0) {   /* every enable is a boolean query too */
         gl_set1(r, GL_K_ENUM, gl_on(c, cap));
         return 1;
