@@ -86,8 +86,12 @@ static void names(void)
     CHECK(err() == GL_INVALID_VALUE);
     G(BindTexture)(GL_TEXTURE, 3);
     CHECK(err() == GL_INVALID_ENUM);
-    G(BindTexture)(GL_TEXTURE_1D, 3);    /* 1D textures: logged, refused */
-    CHECK(err() == GL_INVALID_OPERATION && strstr(F.last_line, "1D textures"));
+    G(BindTexture)(GL_TEXTURE_1D, 3);    /* 1D textures (WP4): a name of either target, not both */
+    CHECK(err() == GL_NO_ERROR && C->bound_1d[0]->name == 3 && C->bound_1d[0]->target == GL_TEXTURE_1D);
+    G(BindTexture)(GL_TEXTURE_2D, 3);
+    CHECK(err() == GL_INVALID_OPERATION);
+    G(BindTexture)(GL_TEXTURE_1D, 0);
+    CHECK(err() == GL_NO_ERROR && C->bound_1d[0] == C->def_1d);
     G(Begin)(GL_POINTS);
     G(BindTexture)(GL_TEXTURE_2D, 5);
     G(End)();
@@ -353,13 +357,16 @@ static void unpack_sub(void)
     G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_DOUBLE, src);
     CHECK(err() == GL_INVALID_ENUM);                /* type */
     G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 6, 6, 1, GL_RGBA, GL_UNSIGNED_BYTE, src);
-    CHECK(err() == GL_INVALID_OPERATION && strstr(F.last_line, "border"));
+    CHECK(err() == GL_NO_ERROR && strstr(F.last_line, "border") &&     /* E4: the 4 x 4 interior kept */
+          C->bound[0]->img[0].w == 4 && C->bound[0]->img[0].border == 1);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 5, 5, 1, GL_RGBA, GL_UNSIGNED_BYTE, src);
+    CHECK(err() == GL_INVALID_VALUE);               /* 3 + 2: not 2^n + 2 */
     G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 2, GL_RGBA, GL_UNSIGNED_BYTE, src);
     CHECK(err() == GL_INVALID_VALUE);
     G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, src);
     CHECK(err() == GL_INVALID_OPERATION && strstr(F.last_line, "COLOR_INDEX"));
     G(TexImage2D)(GL_PROXY_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    CHECK(err() == GL_INVALID_OPERATION);
+    CHECK(err() == GL_NO_ERROR && C->proxy[1][0].w == 4);    /* WP4: recorded (test_gl_teximage) */
     G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 4096, 4096, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     CHECK(err() == GL_NO_ERROR && C->bound[0]->nlvl == 13);
     G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 0, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
