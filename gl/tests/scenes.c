@@ -16,7 +16,7 @@
  * Interpolated colours are judged within 2 of 255, or one step and 2 of
  * 255 in a 5- or 6-bit channel.
  */
-#include "scenes.h"
+#include "scenes_int.h"
 #include "msaa.h"                       /* G11: the sample positions (core/msaa.c) */
 #include <stdarg.h>
 #include <stddef.h>
@@ -78,14 +78,11 @@ static void puts_(char *o, unsigned size, unsigned *n, const char *s)
 }
 
 /* "ok   group/name what (config): message" or "FAIL ..." */
-static void say(struct gls *e, int ok, const char *what, const char *fmt, ...)
+static void vsay(struct gls *e, int ok, const char *what, const char *fmt, va_list ap)
 {
     char line[400], msg[300];
     unsigned n = 0;
-    va_list ap;
-    va_start(ap, fmt);
     vfmt(msg, sizeof msg, fmt, ap);
-    va_end(ap);
     puts_(line, sizeof line, &n, ok ? "ok   " : "FAIL ");
     puts_(line, sizeof line, &n, cur_name);
     if (what && *what) {
@@ -105,20 +102,34 @@ static void say(struct gls *e, int ok, const char *what, const char *fmt, ...)
     e->print(e->ctx, line);
 }
 
-static void note(struct gls *e, const char *fmt, ...)
+static void say(struct gls *e, int ok, const char *what, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsay(e, ok, what, fmt, ap);
+    va_end(ap);
+}
+
+/* "info group/name: message" */
+static void vnote(struct gls *e, const char *fmt, va_list ap)
 {
     char line[400];
     unsigned n = 0;
-    va_list ap;
     const char *pre = "info ", *s = cur_name;
     while (*pre) put(line, sizeof line, &n, *pre++);
     while (*s) put(line, sizeof line, &n, *s++);
     put(line, sizeof line, &n, ':');
     put(line, sizeof line, &n, ' ');
-    va_start(ap, fmt);
     vfmt(line + n, sizeof line - n, fmt, ap);
-    va_end(ap);
     e->print(e->ctx, line);
+}
+
+static void note(struct gls *e, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vnote(e, fmt, ap);
+    va_end(ap);
 }
 
 /* ------------------------------------------------------------ binding */
@@ -142,6 +153,40 @@ static const struct { const char *name; unsigned off; } names[] = {
     B(TexEnvf), B(GetTexEnvfv), B(GetTexEnviv),
     B(Lightfv), B(Lightf), B(LightModelfv), B(LightModeli), B(Materialfv), B(Materialf), B(ColorMaterial), B(Normal3f),
     B(GetMaterialfv), B(TexGeni), B(TexGenfv), B(TexCoord3f),
+    /* the rest of GL 1.1 (scenes.h) */
+    B(NewList), B(EndList), B(GenLists), B(ListBase), B(Bitmap), B(Color3b), B(Color3bv), B(Color3d), B(Color3dv),
+    B(Color3fv), B(Color3i), B(Color3iv), B(Color3s), B(Color3sv), B(Color3ubv), B(Color3ui), B(Color3uiv),
+    B(Color3us), B(Color3usv), B(Color4b), B(Color4bv), B(Color4d), B(Color4dv), B(Color4fv), B(Color4i),
+    B(Color4iv), B(Color4s), B(Color4sv), B(Color4ubv), B(Color4ui), B(Color4uiv), B(Color4us), B(Color4usv),
+    B(EdgeFlag), B(EdgeFlagv), B(Indexd), B(Indexdv), B(Indexf), B(Indexfv), B(Indexi), B(Indexiv), B(Indexs),
+    B(Indexsv), B(Normal3b), B(Normal3bv), B(Normal3d), B(Normal3dv), B(Normal3fv), B(Normal3i), B(Normal3iv),
+    B(Normal3s), B(Normal3sv), B(RasterPos2d), B(RasterPos2dv), B(RasterPos2f), B(RasterPos2fv), B(RasterPos2i),
+    B(RasterPos2iv), B(RasterPos2s), B(RasterPos2sv), B(RasterPos3d), B(RasterPos3dv), B(RasterPos3f),
+    B(RasterPos3fv), B(RasterPos3i), B(RasterPos3iv), B(RasterPos3s), B(RasterPos3sv), B(RasterPos4d),
+    B(RasterPos4dv), B(RasterPos4f), B(RasterPos4fv), B(RasterPos4i), B(RasterPos4iv), B(RasterPos4s),
+    B(RasterPos4sv), B(Rectd), B(Rectdv), B(Rectfv), B(Recti), B(Rectiv), B(Rects), B(Rectsv), B(TexCoord1d),
+    B(TexCoord1dv), B(TexCoord1f), B(TexCoord1fv), B(TexCoord1i), B(TexCoord1iv), B(TexCoord1s), B(TexCoord1sv),
+    B(TexCoord2d), B(TexCoord2dv), B(TexCoord2fv), B(TexCoord2i), B(TexCoord2iv), B(TexCoord2s), B(TexCoord2sv),
+    B(TexCoord3d), B(TexCoord3dv), B(TexCoord3fv), B(TexCoord3i), B(TexCoord3iv), B(TexCoord3s), B(TexCoord3sv),
+    B(TexCoord4d), B(TexCoord4dv), B(TexCoord4fv), B(TexCoord4i), B(TexCoord4iv), B(TexCoord4s), B(TexCoord4sv),
+    B(Vertex2d), B(Vertex2dv), B(Vertex2fv), B(Vertex2i), B(Vertex2iv), B(Vertex2s), B(Vertex2sv), B(Vertex3d),
+    B(Vertex3dv), B(Vertex3fv), B(Vertex3i), B(Vertex3iv), B(Vertex3s), B(Vertex3sv), B(Vertex4d), B(Vertex4dv),
+    B(Vertex4fv), B(Vertex4i), B(Vertex4iv), B(Vertex4s), B(Vertex4sv), B(Fogiv), B(Lighti), B(Lightiv),
+    B(LightModelf), B(LightModeliv), B(LineStipple), B(Materiali), B(Materialiv), B(PolygonStipple),
+    B(TexParameteriv), B(TexImage1D), B(TexEnviv), B(TexGend), B(TexGendv), B(TexGenf), B(TexGeniv),
+    B(FeedbackBuffer), B(SelectBuffer), B(RenderMode), B(InitNames), B(LoadName), B(PassThrough), B(PopName),
+    B(PushName), B(DrawBuffer), B(ClearAccum), B(ClearIndex), B(IndexMask), B(Accum), B(Flush), B(PopAttrib),
+    B(PushAttrib), B(Map1d), B(Map1f), B(Map2d), B(Map2f), B(MapGrid1d), B(MapGrid1f), B(MapGrid2d), B(MapGrid2f),
+    B(EvalCoord1d), B(EvalCoord1dv), B(EvalCoord1f), B(EvalCoord1fv), B(EvalCoord2d), B(EvalCoord2dv),
+    B(EvalCoord2f), B(EvalCoord2fv), B(EvalMesh1), B(EvalPoint1), B(EvalMesh2), B(EvalPoint2), B(LogicOp),
+    B(PixelZoom), B(PixelTransferf), B(PixelTransferi), B(PixelStoref), B(PixelMapfv), B(PixelMapuiv),
+    B(PixelMapusv), B(ReadBuffer), B(CopyPixels), B(DrawPixels), B(GetDoublev), B(GetLightfv), B(GetLightiv),
+    B(GetMapdv), B(GetMapfv), B(GetMapiv), B(GetMaterialiv), B(GetPixelMapfv), B(GetPixelMapuiv), B(GetPixelMapusv),
+    B(GetPolygonStipple), B(GetTexGendv), B(GetTexGenfv), B(GetTexGeniv), B(GetTexImage), B(GetTexParameteriv),
+    B(GetTexLevelParameterfv), B(GetTexLevelParameteriv), B(LoadMatrixd), B(MultMatrixd), B(Rotated), B(Scaled),
+    B(Translated), B(EdgeFlagPointer), B(IndexPointer), B(Indexub), B(Indexubv), B(AreTexturesResident),
+    B(CopyTexImage1D), B(CopyTexImage2D), B(CopyTexSubImage1D), B(CopyTexSubImage2D), B(PrioritizeTextures),
+    B(TexSubImage1D), B(PopClientAttrib), B(PushClientAttrib),
 };
 #undef B
 
@@ -298,9 +343,6 @@ static void m_rect(struct gls *e, double x0, double y0, double x1, double y1, co
             else if (d > -EDGE) m_dc(e, x, y);
         }
 }
-
-/* a vertex in window coordinates with its colour and clip w */
-struct mv { double x, y, z, w; double c[4]; };
 
 /* a triangle (3.5.1): pixels whose centre is inside, colour flat (`flat`
  * not NULL) or interpolated perspective-correctly by the clip w's */
@@ -535,6 +577,7 @@ static void expect_error(struct gls *e, GLenum wanted, const char *what)
  * projection with window coordinates as object coordinates, and dithering
  * off (scenes that judge exact colours; basic/dither turns it on) */
 static void cmb_reset(struct gls *e);
+static void pkg_resets(struct gls *e);
 
 static void reset(struct gls *e)
 {
@@ -687,6 +730,7 @@ static void reset(struct gls *e)
         }
         if (e->ext.ActiveTextureARB) e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
     }
+    pkg_resets(e);                      /* the state the packages' scenes change (scenes_int.h) */
     while (g->GetError() != GL_NO_ERROR) { }
 }
 
@@ -3094,18 +3138,8 @@ static void s_lists_undefined(struct gls *e)
  * 3.8.7), with the card's linear weights (rounded half up to 1/256 an
  * axis, the bilinear corner rule; docs/hw/3d.md "Filtering weights"), and
  * the environment of table 3.11 on the fragment's colour. Nothing here
- * knows how the driver stores a texel. */
+ * knows how the driver stores a texel (struct mt: scenes_int.h). */
 
-enum { MB_A = 1, MB_L, MB_LA, MB_I, MB_RGB, MB_RGBA };
-
-#define MT_MAX 64
-#define MT_LV 7
-struct mt {
-    int w, h, nlvl, base;
-    GLenum minf, magf, ws, wt;
-    double border[4];
-    unsigned char tx[MT_LV][MT_MAX * MT_MAX * 4];
-};
 static struct mt mtex;
 
 static void mt_init(struct mt *t, int w, int h, int base)
@@ -7413,26 +7447,7 @@ static void s_texlod_state(struct gls *e)
 
 /* ------------------------------------------------------------ light, material (G21) */
 
-/* GL 1.1 2.13.1 in the model: a light as the scene gives it, in eye
- * coordinates (it is given under the identity modelview, unless a scene
- * says otherwise); the spot's cosine is given with its cutoff and the
- * exponents are integers, since the model has no libm */
-struct mlight {
-    int on;
-    double amb[4], dif[4], spc[4], pos[4], dir[3];
-    int exponent;
-    double cutoff, cos_cutoff;
-    double att[3];
-};
-struct mlit {
-    struct mlight l[8];
-    double mamb[4], mdif[4], mspc[4], memi[4];
-    int shin;
-    double lm_amb[4];
-    int local, normalize, cm;
-    GLenum cm_mode;
-    double mv[16];                      /* the modelview the vertices are drawn under */
-};
+/* the lighting model's state: scenes_int.h struct mlit */
 
 static double m_powi(double x, int n)
 {
@@ -9534,6 +9549,310 @@ const struct gls_scene gls_scenes[] = {
     { NULL, NULL, NULL },
 };
 
+/* ------------------------------------------------------------ for the packages' scene files (scenes_int.h) */
+
+GLubyte *const gls_got = got;
+GLubyte *const gls_want = want;
+unsigned char *const gls_care = care;
+double (*const gls_ms_off)[2] = ms_off;
+const unsigned char *const gls_pal = pal;
+
+int gls_ms_n(void)
+{
+    return ms_n;
+}
+
+void gls_say(struct gls *e, int ok, const char *what, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsay(e, ok, what, fmt, ap);
+    va_end(ap);
+}
+
+void gls_note(struct gls *e, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vnote(e, fmt, ap);
+    va_end(ap);
+}
+
+int gls_check(struct gls *e, const char *what)
+{
+    return check(e, what);
+}
+
+void gls_expect_error(struct gls *e, GLenum wanted, const char *what)
+{
+    expect_error(e, wanted, what);
+}
+
+void gls_read_all(struct gls *e)
+{
+    read_all(e);
+}
+
+int gls_pixel_ok(const struct gls *e, int i)
+{
+    return pixel_ok(e, i);
+}
+
+int gls_qdraw(double c, int bits)
+{
+    return qdraw(c, bits);
+}
+
+int gls_expand(int q, int bits)
+{
+    return expand(q, bits);
+}
+
+int gls_bits_of(const struct gls *e, int ch)
+{
+    return bits_of(e, ch);
+}
+
+void gls_m_set(struct gls *e, int x, int y, const double c[4], int how)
+{
+    m_set(e, x, y, c, how);
+}
+
+void gls_m_dc(struct gls *e, int x, int y)
+{
+    m_dc(e, x, y);
+}
+
+void gls_m_cover(struct gls *e, int x, int y, const double *d, const double c[4], int how)
+{
+    m_cover(e, x, y, d, c, how);
+}
+
+void gls_m_fill(struct gls *e, const double c[4])
+{
+    m_fill(e, c);
+}
+
+void gls_m_rect(struct gls *e, double x0, double y0, double x1, double y1, const double c[4])
+{
+    m_rect(e, x0, y0, x1, y1, c);
+}
+
+void gls_m_rect_exact(struct gls *e, double x0, double y0, double x1, double y1, const double c[4])
+{
+    m_rect_exact(e, x0, y0, x1, y1, c);
+}
+
+void gls_m_tri(struct gls *e, const struct mv *a, const struct mv *b, const struct mv *c, const double *flat)
+{
+    m_tri(e, a, b, c, flat);
+}
+
+void gls_m_tri_dc(struct gls *e, const struct mv *a, const struct mv *b, const struct mv *c)
+{
+    m_tri_dc(e, a, b, c);
+}
+
+void gls_m_line(struct gls *e, double x0, double y0, double x1, double y1, const double *c)
+{
+    m_line(e, x0, y0, x1, y1, c);
+}
+
+void gls_project(const double *mvp, const double *vp, const double *v, struct mv *o)
+{
+    project(mvp, vp, v, o);
+}
+
+void gls_mat_mul(double *r, const double *a, const double *b)
+{
+    mat_mul(r, a, b);
+}
+
+void gls_mat_id(double *m)
+{
+    mat_id(m);
+}
+
+void gls_mat_ortho(double *m, double l, double r, double b, double t, double n, double f)
+{
+    mat_ortho(m, l, r, b, t, n, f);
+}
+
+void gls_colour_of(int i, double c[4], GLubyte b[4])
+{
+    colour_of(i, c, b);
+}
+
+void gls_clear_to(struct gls *e, int r, int g, int b, int a)
+{
+    clear_to(e, r, g, b, a);
+}
+
+void gls_vtx(struct gls *e, double x, double y)
+{
+    vtx(e, x, y);
+}
+
+void gls_col(struct gls *e, const GLubyte b[4])
+{
+    col(e, b);
+}
+
+struct mv gls_wv(double x, double y, const double *c)
+{
+    return wv(x, y, c);
+}
+
+unsigned gls_decompose(GLenum prim, unsigned n, unsigned tri[][3], unsigned *prov)
+{
+    return decompose(prim, n, tri, prov);
+}
+
+const char *gls_prim_name(GLenum p)
+{
+    return prim_name(p);
+}
+
+void gls_mt_init(struct mt *t, int w, int h, int base)
+{
+    mt_init(t, w, h, base);
+}
+
+void gls_mt_texel(const struct mt *t, int l, int i, int j, double o[4])
+{
+    mt_texel(t, l, i, j, o);
+}
+
+void gls_mt_level(const struct gls *e, const struct mt *t, int l, double s, double tt, GLenum f, double o[4])
+{
+    mt_level(e, t, l, s, tt, f, o);
+}
+
+void gls_mt_sample(const struct gls *e, const struct mt *t, double s, double tt, double lambda, double o[4])
+{
+    mt_sample(e, t, s, tt, lambda, o);
+}
+
+void gls_mt_pattern(struct mt *t, int w, int h, int seed)
+{
+    mt_pattern(t, w, h, seed);
+}
+
+void gls_m_env(GLenum mode, int base, const double *f, const double *t, const double *c, double *o)
+{
+    m_env(mode, base, f, t, c, o);
+}
+
+void gls_m_over(const struct gls *e, const double *c, const int *bg, double *o)
+{
+    m_over(e, c, bg, o);
+}
+
+void gls_tquad(struct gls *e, double x0, double y0, double x1, double y1, double s0, double t0, double s1,
+               double t1)
+{
+    tquad(e, x0, y0, x1, y1, s0, t0, s1, t1);
+}
+
+void gls_m_tquad(struct gls *e, const struct mt *t, int x0, int y0, int x1, int y1, double s0, double t0,
+                 double s1, double t1, double lambda, GLenum mode, const double *f, const double *cc, const int *blend_bg, int how)
+{
+    m_tquad(e, t, x0, y0, x1, y1, s0, t0, s1, t1, lambda, mode, f, cc, blend_bg, how);
+}
+
+void gls_tex_upload(struct gls *e, const struct mt *t, int l, GLint internal, GLenum fmt)
+{
+    tex_upload(e, t, l, internal, fmt);
+}
+
+void gls_tex_params(struct gls *e, const struct mt *t)
+{
+    tex_params(e, t);
+}
+
+double gls_zstep(const struct gls *e)
+{
+    return zstep(e);
+}
+
+void gls_zs_clear(struct gls *e, int x0, int y0, int x1, int y1, double z, int st, GLbitfield what)
+{
+    zs_clear(e, x0, y0, x1, y1, z, st, what);
+}
+
+void gls_zquad(struct gls *e, int x0, int y0, int x1, int y1, double z0, double z1)
+{
+    zquad(e, x0, y0, x1, y1, z0, z1);
+}
+
+void gls_zs_projection(struct gls *e)
+{
+    zs_projection(e);
+}
+
+void gls_mlit_init(struct mlit *s)
+{
+    mlit_init(s);
+}
+
+void gls_m_lit(const struct mlit *s, const double *p, const double *n, const double *col, double *out)
+{
+    m_lit(s, p, n, col, out);
+}
+
+void gls_mlit_apply(struct gls *e, const struct mlit *s)
+{
+    mlit_apply(e, s);
+}
+
+void gls_lit_ortho(struct gls *e)
+{
+    lit_ortho(e);
+}
+
+void gls_lit_window(const struct gls *e, const struct mlit *s, const double *p, struct mv *o)
+{
+    lit_window(e, s, p, o);
+}
+
+void gls_lit_quad(struct gls *e, const struct mlit *s, double x0, double y0, double x1, double y1, double z,
+                  const double *n)
+{
+    lit_quad(e, s, x0, y0, x1, y1, z, n);
+}
+
+void gls_lit_off(struct gls *e)
+{
+    lit_off(e);
+}
+
+/* ------------------------------------------------------------ the run */
+
+/* the scene tables: this file's, then each package's with its reset
+ * (scenes_int.h) */
+static const struct {
+    const struct gls_scene *scenes;
+    void (*reset)(struct gls *e);
+} tables[] = {
+    { gls_scenes, NULL },
+    { gls_scenes_list, gls_reset_list },
+    { gls_scenes_attrib, gls_reset_attrib },
+    { gls_scenes_pixel, gls_reset_pixel },
+    { gls_scenes_teximage, gls_reset_teximage },
+    { gls_scenes_raster, gls_reset_raster },
+    { gls_scenes_light, gls_reset_light },
+    { gls_scenes_eval, gls_reset_eval },
+    { gls_scenes_select, gls_reset_select },
+    { gls_scenes_get, gls_reset_get },
+};
+
+static void pkg_resets(struct gls *e)
+{
+    unsigned t;
+    for (t = 0; t < sizeof tables / sizeof tables[0]; t++)
+        if (tables[t].reset) tables[t].reset(e);
+}
+
 static int selected(const struct gls_scene *s, const char *const *only, unsigned nonly)
 {
     unsigned i;
@@ -9555,7 +9874,7 @@ static int selected(const struct gls_scene *s, const char *const *only, unsigned
 
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly)
 {
-    unsigned i, before = e->fails;
+    unsigned i, t, before = e->fails;
     GLint bits;
     e->gl.GetIntegerv(GL_RED_BITS, &bits); e->rbits = bits;
     e->gl.GetIntegerv(GL_GREEN_BITS, &bits); e->gbits = bits;
@@ -9570,8 +9889,9 @@ unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly)
         ms_off[i][0] = x16 / 16.0;
         ms_off[i][1] = 1.0 - y16 / 16.0;        /* GL's y runs up, the stored rows down */
     }
-    for (i = 0; gls_scenes[i].group; i++) {
-        const struct gls_scene *s = &gls_scenes[i];
+    for (t = 0; t < sizeof tables / sizeof tables[0]; t++)   /* every table, every scene in it */
+    for (i = 0; tables[t].scenes[i].group; i++) {
+        const struct gls_scene *s = &tables[t].scenes[i];
         unsigned n = 0;
         const char *p;
         int k;

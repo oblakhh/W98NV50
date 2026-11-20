@@ -248,14 +248,16 @@ $(OUT)/glprobe/glprobe.exe: glprobe/glprobe.c ../../core/include/nv50core/api.h 
 # results where the driver logs (TLOG). SSE2 like gl-gpu's host build, so
 # the scenes' model computes what it computes there; hal32/crt.c for the
 # memset and memcpy GCC emits.
-GLTEST_DEPS = gltest/gltest.c ../../gl/tests/scenes.c ../../gl/tests/scenes.h ../../gl/glapi.h ../../gl/gen/gl_entries.h \
+# The scenes are scenes.c and the packages' scenes_*.c (docs/plans/gl11-plan.md 3.4).
+GLTEST_SCENES = $(wildcard ../../gl/tests/scenes*.c)
+GLTEST_DEPS = gltest/gltest.c $(GLTEST_SCENES) $(wildcard ../../gl/tests/scenes*.h) ../../gl/glapi.h ../../gl/gen/gl_entries.h \
               ../../hal32/crt.c ../../core/msaa.c ../../core/msaa.h
 gltest: $(OUT)/gltest/gltest.exe
 $(OUT)/gltest/gltest.exe: $(GLTEST_DEPS) $(TLOG)
 	@mkdir -p $(OUT)/gltest
 	$(CC) -O2 -march=pentium4 -msse2 -mfpmath=sse -mtune=generic -fno-asynchronous-unwind-tables -Wall -Wextra \
 	    -D__USE_MINGW_ANSI_STDIO=0 -I../../core/include -I../../core -I../../gl -I../../gl/tests \
-	    gltest/gltest.c ../../gl/tests/scenes.c ../../core/msaa.c ../../hal32/crt.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 \
+	    gltest/gltest.c $(GLTEST_SCENES) ../../core/msaa.c ../../hal32/crt.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 \
 	    -Wl,--subsystem,windows -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 

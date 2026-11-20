@@ -57,12 +57,14 @@ GL_SRC := $(wildcard gl/*.c gl/gen/*.c)
 GL_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(GL_SRC))
 GL_LIB := $(BUILD)/libgl.a
 GL_TESTS := $(patsubst gl/tests/%.c,$(BUILD)/gl/tests/%,$(wildcard gl/tests/test_*.c))
-GL_TEST_SUPPORT := gl/tests/fake.c gl/tests/scenes.c core/msaa.c
+# the scenes: scenes.c and the packages' scenes_*.c (docs/plans/gl11-plan.md 3.4)
+GL_SCENES  := $(wildcard gl/tests/scenes*.c)
+GL_TEST_SUPPORT := gl/tests/fake.c $(GL_SCENES) core/msaa.c
 GL_GPU     := $(BUILD)/gl-gpu
-GL_GPU_SRC := $(wildcard tools/linux/gl-gpu/*.c) gl/tests/scenes.c tools/linux/bringup.c
+GL_GPU_SRC := $(wildcard tools/linux/gl-gpu/*.c) $(GL_SCENES) tools/linux/bringup.c
 # the scenes on the host's own OpenGL (Mesa's llvmpipe through EGL): a check of their models
 GL_REF     := $(BUILD)/gl-ref
-GL_REF_SRC := $(wildcard tools/linux/gl-ref/*.c) gl/tests/scenes.c core/msaa.c
+GL_REF_SRC := $(wildcard tools/linux/gl-ref/*.c) $(GL_SCENES) core/msaa.c
 
 # ---------------------------------------------------------------- simgpu (Linux-only device model, tools/simgpu)
 SIMGPU_SRC := $(wildcard tools/simgpu/*.c)
