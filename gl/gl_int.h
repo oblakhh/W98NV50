@@ -894,6 +894,95 @@ struct gl_tnl_out {
 };
 void gl_tnl_vertex(struct gl_context *c, const struct gl_tnl_in *in, struct gl_tnl_out *out);
 
+/* ------------------------------------------------------------ pixel.c: the pixel core (WP3) */
+
+/* A pixel rectangle in client memory (3.6.3, 4.3.2) under a pixel store
+ * (c->unpack for what the program gives, c->pack for what it gets):
+ * the bytes of an element of `type` (0: GL_BITMAP, or no type), the
+ * elements of a group of `format` (the colour formats, GL_BGR(A)_EXT
+ * whether or not the extension is reported, GL_COLOR_INDEX,
+ * GL_STENCIL_INDEX, GL_DEPTH_COMPONENT; 0: no format), the bytes from one
+ * row to the next, and the first element of row `row` (0: the first in
+ * memory, the lowest) after the skips; *bit (may be NULL) is the first
+ * bit's number in that byte for GL_BITMAP, else 0 */
+u32  gl_px_esize(GLenum type);
+u32  gl_px_ncomp(GLenum format);
+u32  gl_px_stride(const struct gl_pixelstore *ps, u32 w, GLenum format, GLenum type);
+const u8 *gl_px_row(const struct gl_pixelstore *ps, u32 w, u32 h, GLenum format, GLenum type, const GLvoid *pixels,
+                    u32 row, u32 *bit);
+/* GL's initial pixel store (alignment 4, nothing else), and an image
+ * copied out of client memory into the layout that store reads: rows of
+ * the width, no skips, bytes in the host's order, bits from the highest
+ * (what a display list keeps and replays under gl_px_store_default) */
+void gl_px_store_default(struct gl_pixelstore *ps);
+u32  gl_px_image_bytes(u32 w, u32 h, GLenum format, GLenum type);
+void gl_px_copy_image(const struct gl_pixelstore *ps, u32 w, u32 h, GLenum format, GLenum type, const GLvoid *src,
+                      u8 *dst);
+
+/* Rows. `src`/`dst` is a row's first element (gl_px_row), `bit` its first
+ * bit for GL_BITMAP (else 0), w the groups. Flags: */
+#define GL_PX_XFER     1u           /* apply the pixel transfer operations (3.6.3, 4.3.2) */
+#define GL_PX_STENCIL  2u           /* indices are stencil indices (S_TO_S under GL_MAP_STENCIL), not colour indices */
+#define GL_PX_TO_RGBA  4u           /* (pixel.c's own: colour indices on their way to the I_TO_x maps) */
+/* the colour transfer state changes nothing (scales 1, biases 0, no
+ * GL_MAP_COLOR): the byte forms below then copy unsigned bytes */
+int  gl_px_color_identity(const struct gl_context *c);
+/* a row of a colour format, or of GL_COLOR_INDEX through the I_TO_R, _G,
+ * _B, _A maps, as RGBA floats (not clamped) or bytes (clamped) */
+void gl_px_unpack_rgba(const struct gl_context *c, const struct gl_pixelstore *ps, GLenum format, GLenum type,
+                       const u8 *src, u32 bit, u32 w, GLfloat *rgba, u32 flags);
+void gl_px_unpack_rgba8(const struct gl_context *c, const struct gl_pixelstore *ps, GLenum format, GLenum type,
+                        const u8 *src, u32 bit, u32 w, GLubyte *rgba, u32 flags);
+/* a row of indices (any type, GL_BITMAP too) as unsigned integers, of depths as floats in [0, 1] */
+void gl_px_unpack_index(const struct gl_context *c, const struct gl_pixelstore *ps, GLenum type, const u8 *src, u32 bit,
+                        u32 w, GLuint *idx, u32 flags);
+void gl_px_unpack_depth(const struct gl_context *c, const struct gl_pixelstore *ps, GLenum type, const u8 *src, u32 w,
+                        GLfloat *z, u32 flags);
+/* the other way (glReadPixels, glGetTexImage): RGBA to a colour format
+ * (luminance = R + G + B, every component clamped), indices, depths */
+void gl_px_pack_rgba(const struct gl_context *c, const struct gl_pixelstore *ps, GLenum format, GLenum type,
+                     const GLfloat *rgba, u32 w, u8 *dst, u32 flags);
+void gl_px_pack_rgba8(const struct gl_context *c, const struct gl_pixelstore *ps, GLenum format, GLenum type,
+                      const GLubyte *rgba, u32 w, u8 *dst, u32 flags);
+void gl_px_pack_index(const struct gl_context *c, const struct gl_pixelstore *ps, GLenum type, const GLuint *idx, u32 w,
+                      u8 *dst, u32 bit, u32 flags);
+void gl_px_pack_depth(const struct gl_context *c, const struct gl_pixelstore *ps, GLenum type, const GLfloat *z, u32 w,
+                      u8 *dst, u32 flags);
+
+/* ------------------------------------------------------------ meta.c: drawing in window coordinates (WP3) */
+
+/* What gl_meta_begin saves and gl_meta_end puts back */
+struct gl_meta {
+    struct gl_state st;
+    struct gl_mat mv, proj, tex[GL_TEX_UNITS];
+    struct gl_texobj *bound0;
+    GLenum env_mode0;
+    GLfloat lod_bias0;
+    u32 flags;
+    GLfloat dist;
+};
+#define GL_META_TEX 1u              /* unit 0 samples `tex` with GL_REPLACE, the other units are off */
+/* From here to gl_meta_end a vertex (x, y) is window position (x, y) at
+ * window depth z and eye distance dist (fog), whatever the program's
+ * matrices, viewport and depth range are; lighting, coordinate
+ * generation, texture matrices, clip planes, culling, polygon modes,
+ * offset, stipple and smoothing are off; the tests, blending, masks, fog
+ * and (without GL_META_TEX) the texture units stay the program's. The
+ * caller may change c->st further before its first draw (a clear's masks
+ * and tests); gl_meta_end restores everything. No entry that reads or
+ * keeps state may run in between. */
+void gl_meta_begin(struct gl_context *c, struct gl_meta *m, u32 flags, struct gl_texobj *tex, GLfloat z, GLfloat dist);
+void gl_meta_end(struct gl_context *c, struct gl_meta *m);
+/* a vertex of the wide layout at window (x, y) with colour col (RGBA
+ * bytes) and each unit's coordinates tc[unit] (NULL: (0, 0, 0, 1)) */
+void gl_meta_vertex(const struct gl_meta *m, struct gl_vtxw *v, GLfloat x, GLfloat y, const GLubyte *col,
+                    const GLfloat (*tc)[4]);
+/* draws n vertices (4 a quad); qmask: the units whose q is not 1 */
+void gl_meta_quads(struct gl_context *c, const struct gl_vtxw *v, u32 n, u32 qmask);
+/* one quad over the window rectangle [x0, x1) x [y0, y1) in colour col */
+void gl_meta_rect(struct gl_context *c, const struct gl_meta *m, GLfloat x0, GLfloat y0, GLfloat x1, GLfloat y1,
+                  const GLubyte *col);
+
 /* ------------------------------------------------------------ fb.c */
 
 int  gl_fb_alloc(struct gl_drawable *dr, u32 w, u32 h);
@@ -908,6 +997,19 @@ void gl_fb_resolve(struct gl_drawable *dr);
  * time, and kicks; 1: done, everything is kicked; 0: not the front buffer
  * (or no hook): the caller kicks */
 int  gl_fb_front(struct gl_context *c);
+/* for drawpix.c: the window rectangle (x, y, w, h) as w * h RGBA groups
+ * (glReadPixels' colours before the transfer operations), its depths
+ * (z, may be NULL) and stencil indices (s, may be NULL), row y first;
+ * what lies outside the drawable is 0. 0, or non-zero (lost, no memory) */
+int  gl_fb_read_rgba(struct gl_context *c, GLint x, GLint y, u32 w, u32 h, GLubyte *rgba);
+int  gl_fb_read_zs(struct gl_context *c, GLint x, GLint y, u32 w, u32 h, GLfloat *z, GLubyte *s);
+/* Depths (depth != 0) or stencil indices written into the window box
+ * [x0, x1) x [y0, y1) by read-modify-write (the plan's D2) under the
+ * scissor, the depth test and mask (stencil: the write mask). `row`
+ * gives the values of columns x0 .. x0 + n - 1 of GL row gy: z[k] or
+ * s[k], and have[k] non-zero where there is one */
+typedef void gl_fb_zs_row(void *ctx, GLint gy, GLint x0, u32 n, GLfloat *z, GLubyte *s, GLubyte *have);
+void gl_fb_write_zs(struct gl_context *c, GLint x0, GLint y0, GLint x1, GLint y1, int depth, gl_fb_zs_row *row, void *ctx);
 /* WGL_EXT_swap_control's functions (caps.c hands them out) */
 int GLAPIENTRY gl_wglSwapIntervalEXT(int interval);
 int GLAPIENTRY gl_wglGetSwapIntervalEXT(void);
