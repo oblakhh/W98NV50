@@ -7,7 +7,7 @@
 #                                        name and the version are the
 #                                        release's (core/include/nv50core/version.h)
 # Text files get CR LF line ends (Notepad, the DOS prompt); install/README.md
-# goes in as README.TXT (the entry point), BAREMETAL.md as GUIDE.TXT,
+# goes in as README.TXT (the entry point; its part for users), BAREMETAL.md as GUIDE.TXT,
 # RELEASE-NOTES.md as RELNOTES.TXT, LICENSE as LICENSE.TXT. Not in the kit: nvinfo (it loads a second copy of
 # the VxD from its own folder), the VM test tools (they log to port 0xE9,
 # which nothing reads on a PC), nv50cpl.reg (its Class\Display\0002 is
@@ -46,7 +46,7 @@ for t in ddtest d3dtest d3d8test gltest gdibench dispprobe xmmtest glprobe regpe
   T=$(echo $t | tr a-z A-Z)
   bin $B/$t/$t.exe BENCH/$T.EXE
 done
-# the BIOS's PCI state from DOS (tools/dos/pcidump; README.TXT section 2)
+# the BIOS's PCI state from DOS (tools/dos/pcidump; GUIDE.TXT section 2)
 tools/dos/pcidump/build.sh >/dev/null
 bin build/dos/pcidump/PCIDUMP.EXE BENCH/PCIDUMP.EXE
 # a DOS program in mode 13h and VBE 0101h, for the full-screen DOS box (tools/dos/vgatest)
@@ -75,7 +75,10 @@ txt install/dosretr0.reg    DOSRETR0.REG
 txt install/lfbwc0.reg      LFBWC0.REG
 txt install/lfbwc1.reg      LFBWC1.REG
 txt install/remove.reg      REMOVE.REG
-txt install/README.md       README.TXT
+# README.TXT is install/README.md down to its kit-end marker (the rest is for developers)
+sed '/^<!-- kit-end/,$d' install/README.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$OUT/readme.tmp"
+txt "$OUT/readme.tmp"       README.TXT
+rm -f "$OUT/readme.tmp"
 txt install/BAREMETAL.md    GUIDE.TXT
 txt RELEASE-NOTES.md        RELNOTES.TXT
 txt LICENSE                 LICENSE.TXT

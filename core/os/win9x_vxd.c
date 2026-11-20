@@ -57,7 +57,7 @@ static enum os_log_level log_level = OS_LOG_INFO;
  * (port 0xE9 reads 0xFF there; vxd/log.c), and with the BIOS's serial
  * port off the line status reads 0xFF (com1_init); the phantom COM ports
  * of 2026-11-15 were Windows' device entries, not the UART
- * (install/BAREMETAL.md section 2). */
+ * (docs/reference-setup.md 4). */
 #define COM1_SPIN       100000u
 #define COM1_STUCK      16u
 static u32 com1_stuck;

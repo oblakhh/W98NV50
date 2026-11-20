@@ -139,13 +139,12 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   driver's share (about 0.4 %) is fixed in d256cc8. A run with EIST and
   C1E set as on 2026-11-15 settles the PC's share. Closes when: the
   score is in `docs/compat.md` "3DMark2001 SE". Evidence:
-  `install/BAREMETAL.md` section 2 "CPU power saving".
+  `docs/reference-setup.md` 4 "CPU power saving".
 - **HPET on the test PC.** PCI cards hung Windows 98 until HPET was
   enabled and the phantom COM ports were removed in the same session
   (2026-11-15); which change mattered is not established. Closes when:
   HPET off with the COM ports gone is tried, or dropped as not worth a
-  test. Evidence: `install/BAREMETAL.md` section 2;
-  `docs/reference-setup.md` 4.
+  test. Evidence: `docs/reference-setup.md` 4.
 - **The kit guide's unchecked points (question 34).** On the test PC:
   whether nv50core.vxd loads and logs while Windows runs vga.drv after
   `VGAMODE.REG`; whether `VGAMODE.BAT`'s real-mode REGEDIT import works

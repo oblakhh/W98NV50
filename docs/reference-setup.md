@@ -131,11 +131,13 @@ is ever needed. (The shutdown finding is written up in `issues/`.)
 | Input before Windows | a PS/2 or USB keyboard, or the reference host's external USB keyboard and mouse |
 | Picture | the capture device on card A's port 1; the desktop at 1024x768x32, centred in the capture device's 1920x1080 at 60 Hz. With two screens (2026-11-19): the monitor on port 2 over DVI-D at 1920x1200, the capture device on port 1 at 1920x1080, both digital |
 
-**BIOS settings as found and used** (install/BAREMETAL.md section 2 has
-them as instructions): Init Display First: PEG; the onboard graphics
-off; SATA mode as Windows 98 was installed; USB Legacy Function enabled
-(seen 2026-11-15); HPET enabled; EIST and C1E at the BIOS's defaults
-(on, most likely).
+**BIOS settings as found and used** (Award BIOS, Delete at power-on;
+install/BAREMETAL.md section 2 has the generic advice for users):
+Advanced BIOS Features > Init Display First: PEG; the onboard graphics
+off; SATA mode as Windows 98 was installed (IDE); Integrated Peripherals
+> USB Legacy Function enabled (seen 2026-11-15); Onboard Serial Port 1
+disabled; HPET enabled; EIST and C1E at the BIOS's defaults (on, most
+likely).
 
 **Quirks that matter to the driver**, each found on this board:
 
@@ -143,9 +145,14 @@ off; SATA mode as Windows 98 was installed; USB Legacy Function enabled
   the phantom COM1/COM2 entries (`ROOT\*PNP0500`, the BIOS's serial port
   being off) were removed from Device Manager: with them, IRQ 4 and 3
   stayed reserved, the BIOS gave exactly those to the USB controllers and
-  PCI cards (Code 12), and a PCI card at I/O 0000-003F hung the boot
-  (2026-11-15; which of the two changes mattered is not established).
-  `tools/dos/pcidump` found it (install/BAREMETAL.md section 2).
+  PCI cards (Code 12), and a PCI card at I/O 0000-003F (the system's
+  own DMA and interrupt controller) hung the boot. With HPET disabled a
+  fresh Windows 98 install hung at "Setting up Hardware" even without a
+  card; after HPET was enabled the BIOS gave PCI cards proper addresses
+  and, the COM entries removed, a card in the PCI slot was detected
+  without a hang (2026-11-15; which of the two changes mattered is not
+  established, and HPET has not been taken back to check).
+  `tools/dos/pcidump` found it.
 - **The BIOS's `$PIR` routing table is faulty** (wrong checksum, extra
   entries): Windows switches IRQ steering off ("IRQ Table has some
   errors") and uses the BIOS's assignments, which are consistent. The
@@ -165,7 +172,9 @@ off; SATA mode as Windows 98 was installed; USB Legacy Function enabled
   5.9).
 - **CPU power saving**: with the BIOS at its defaults (EIST, C1E most
   likely on) the 3DMark2001 SE score was 2 % lower than in earlier runs
-  (19981 against 20395, 2026-11-18; install/BAREMETAL.md section 2).
+  (19981 against 20395, 2026-11-18), mostly in the high-detail game
+  tests; the driver's own share of that is about 0.4 % (`docs/compat.md`
+  "3DMark2001 SE").
 - **DOS/4GW programs** need a fixed DPMI memory size in their PIF on
   this 4 GB PC (`docs/compat.md` "Duke Nukem 3D in a full-screen DOS
   box").

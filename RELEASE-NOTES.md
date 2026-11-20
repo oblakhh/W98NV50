@@ -8,9 +8,9 @@ two PCs it was tested on, and it now needs testing on other people's
 machines. Please report what you find (see "Reporting a problem" at the
 end).
 
-Contents: What is in 0.9.0; DOS games; Requirements; Installing and
-removing; Known limits; Known issues; Tested on; Reporting a problem;
-Licence.
+Contents: What is in 0.9.0; DOS games; Requirements; Installing,
+updating and removing; Known limits; Known issues; Tested on; Reporting
+a problem; Licence.
 
 ## What is in 0.9.0
 
@@ -39,7 +39,8 @@ Licence.
   which port is the primary screen, the second screen, flat-panel
   scaling, "Identify ports", v-sync (application's choice, always on,
   always off), a frame limit, anisotropic filtering, antialiasing, the
-  fan (automatic by temperature, a fixed speed, or the card's default),
+  fan (automatic by temperature, a fixed minimum speed, or the card's
+  default),
   and an About box with the version.
 - **MS-DOS boxes**: full screen (Alt+Enter) and back, and in a window.
   DOS programs in VGA and VESA graphics modes work in a full-screen box
@@ -70,9 +71,9 @@ games while they run:
 - **Fast video memory in VESA modes.** The PC's firmware leaves the
   memory a VESA game draws into uncached; the driver makes it
   write-combined, so a row of pixels is written in a fraction of the
-  time (an 800x600 page in 0.5 ms on the test PC).
+  time (an 800x600 page in 0.5 ms on the real PC under "Tested on").
 
-Measured on the test PC with two screens: Duke Nukem 3D at 800x600 on
+Measured on that PC with two screens: Duke Nukem 3D at 800x600 on
 both screens, thousands of page flips with none wrong, 82 % of the frames
 at the full 60 a second (65 % before the fast video memory). Every part
 can be switched off with a file in the kit: `MINIVDD0.REG` (the whole
@@ -84,76 +85,50 @@ the DOS test programs the measurements were made with (`VBEPACE.EXE`,
 ## Requirements
 
 - **The card: a GeForce GTS 250 with the G92b chip, PCI ID
-  `10DE:0615`.** Tested on two MSI GTS 250 1 GB boards with different
-  BIOS versions. Other GTS 250 boards with the same ID should work but
-  have not been tried. Other G92 cards (GeForce 8800 GT, 8800 GTS 512,
+  `10DE:0615`.** GTS 250 boards other than the two under "Tested on"
+  should work with the same ID but have not been tried. Other G92 cards (GeForce 8800 GT, 8800 GTS 512,
   9800 GT, 9800 GTX/GTX+) are **not supported**: the installer does not
   offer the driver for them. Support for the 8800 GT is planned, not
   started.
 - **Windows 98 Second Edition.** Windows 98 first edition and Windows ME
   have not been tried.
-- **DirectX 9.0c is recommended.** The virtual machine and the fresh
-  install test used 9.0c, the real PC has 9.0a. Older DirectX versions
-  (8.1, or Windows 98 SE's own 6.1) have not been tested.
+- **DirectX 9.0c is recommended** (the DirectX runtime; tested with
+  9.0c and 9.0a). Older DirectX versions (8.1, or Windows 98 SE's own
+  6.1) have not been tested.
 - **A CPU with SSE2** (Pentium 4, Athlon 64 or later; every CPU on a
   board with a PCI Express slot has it).
-- **BIOS settings** (`GUIDE.TXT` section 2 in the kit, `install/BAREMETAL.md`
-  in the repository):
-  - the GTS 250 must be the **primary display** ("Init Display First:
-    PEG" or similar), and the processor's built-in graphics should be off,
-    so that Windows sees one display adapter;
-  - on the tested Gigabyte H55 board Windows 98 hung during setup and
-    PCI cards got no proper resources in a session in which **HPET was
-    disabled**, and not after it was enabled; whether HPET itself was
-    the reason is not established. If you meet either, try the other
-    setting;
-  - **CPU power saving** (Intel EIST/SpeedStep, C1E) can cost a few per
-    cent in CPU-bound benchmarks; turn it off for comparable scores (a
-    hint, not measured on its own).
-- A Windows 98 that already runs on your PC: with more than 512 MB of
-  memory, the usual patches for it. If the driver log shows
-  `_PageAllocate ... failed`, `MaxPhysPage=20000` under `[386Enh]` in
-  `SYSTEM.INI` limits Windows to 512 MB (`GUIDE.TXT` section 10).
+- **The GTS 250 is the PC's primary and only display adapter**: set in
+  the BIOS, with onboard or processor graphics off. This and the other
+  BIOS settings worth a look are in `GUIDE.TXT` section 2 (in the
+  repository: `install/BAREMETAL.md`).
+- **A Windows 98 that already runs on your PC**: with more than 512 MB
+  of memory, the usual patches for it (`GUIDE.TXT` section 10 if the
+  driver's log shows failed allocations).
 
-## Installing and removing
+## Installing, updating and removing
 
-In short; the full steps with every dialog are `GUIDE.TXT` sections 3-5
-in the kit (`install/BAREMETAL.md` in the repository).
-
-1. Make a backup of the Windows 98 disk first.
-2. Copy the kit's `NVLEGACY` folder to `C:\NVLEGACY`.
-3. Display Properties > Settings > Advanced > Adapter > Change... >
-   "Display a list of all the drivers in a specific location" > Have
-   Disk > `C:\NVLEGACY` > "NVIDIA GeForce GTS 250 (nv50-legacy)". Close,
-   Close, and let Windows restart.
-4. Choose your resolution and colours in Display Properties.
-
-**Updating** from an earlier build (the development builds named it nvlegacy): copy the new kit over
-`C:\NVLEGACY` and run `INSTALL.BAT` from "Command prompt only" (F8 at
-boot), `GUIDE.TXT` section 9. If you install through the INF over an
-earlier development build instead, Windows may say the file it is about
-to copy is older than the one installed (the early builds carried a
-higher internal version number for `NV50.DRV`); answer so that the new
-file is copied.
-
-**Removing**: Display Properties > Settings > Advanced > Adapter >
-Change... > Show all hardware > (Standard display types) > Standard PCI
-Graphics Adapter (VGA), restart, then double-click
-`C:\NVLEGACY\REMOVE.REG` to take out the OpenGL entry, the GeForce
-page's registration and the driver's settings (`GUIDE.TXT` section 8).
-
-**If the screen stays black**: F8 at boot > Safe mode, double-click
-`C:\NVLEGACY\VGAMODE.REG`, restart (`GUIDE.TXT` section 8).
+- **Installing**: the steps are in the kit's `README.TXT`, every dialog
+  and the BIOS settings in `GUIDE.TXT` (in the repository:
+  `install/README.md` and `install/BAREMETAL.md`). Make a backup of the
+  Windows 98 disk first.
+- **Updating** from an earlier build (the development builds named it
+  nvlegacy): `GUIDE.TXT` section 9. If you install through the INF over
+  an earlier development build instead, Windows may say the file it is
+  about to copy is older than the one installed (the early builds
+  carried a higher internal version number for `NV50.DRV`); answer so
+  that the new file is copied.
+- **Removing**, and what to do **if the screen stays black**:
+  `GUIDE.TXT` section 8.
 
 ## Known limits
 
 Things this version does not do, by design or not yet:
 
-- **No DirectX 9 shader models** (2.0, 3.0). Direct3D ends at the
-  DirectX 8.1 level. DirectX 9 games that need shader model 2 (3DMark03's
-  main tests, Far Cry, Half-Life 2) do not run; whether DirectX 9 programs
-  that can do without them run on the DirectX 8 level has not been
-  tested.
+- **Direct3D ends at the DirectX 8.1 level** (vertex shaders 1.1, pixel
+  shaders 1.1 to 1.4). Games that need DirectX 9 shaders (3DMark03's
+  main tests, Far Cry, Half-Life 2) are not supported; whether DirectX 9
+  programs that can do without them run on the DirectX 8 level has not
+  been tested.
 - **The card runs at its BIOS's start-up clocks** (core 400 MHz, shader
   810 MHz, memory 400 MHz), not at the higher 3D clocks NVIDIA's own
   drivers switch to. Every game in the list below is fast at these
@@ -197,7 +172,7 @@ Things this version does not do, by design or not yet:
   screens the BIOS shows every DOS mode in a 640x480 picture at 60 Hz (an
   800x600 game is scaled down into it). Pixels a game writes down a
   column (Duke Nukem 3D's walls and sprites) still cost one trip to the
-  card each (about 0.1 us on the test PC), so very busy scenes can drop
+  card each (about 0.1 us on the real PC), so very busy scenes can drop
   to 30 frames a second for a moment. If a second screen stays without
   the DOS picture on your PC, make the other port the primary on the
   GeForce page; if a DOS box misbehaves, the switch files under "DOS
@@ -214,9 +189,8 @@ Things this version does not do, by design or not yet:
 - **One failed start leaves Windows in 16 colours.** If the driver fails
   to start once, Windows switches to its own 640x480 16-colour VGA driver
   and stays there at every later start, even when the cause is gone.
-  Choose High Color in Display Properties and restart (or double-click
-  `NV50MODE.REG` and restart); `GUIDE.TXT` section 8. Please send the
-  log when it happens.
+  The way back is in `GUIDE.TXT` section 8. Please send the log when it
+  happens.
 - **Ending a hung DirectX 7 game** with Ctrl+Alt+Del > End Task may leave
   DirectDraw stuck for other DirectDraw and DirectX 7 programs until the
   next restart (seen when a test program was killed repeatedly; not seen
@@ -244,7 +218,8 @@ Things this version does not do, by design or not yet:
   Windows 98 SE with DirectX 9.0a, MSI GTS 250 1 GB
   ("card A"), a 1920x1080 screen with the desktop at 1024x768 centred.
 - **A virtual machine**: Windows 98 SE with DirectX 9.0c under QEMU/KVM
-  on Linux, with a second MSI GTS 250 1 GB ("card B") passed through to
+  on Linux, with a second MSI GTS 250 1 GB ("card B", another BIOS
+  version) passed through to
   it (Intel Core i5-3470 host), an EIZO EV2436W on DVI and analog, and a
   USB capture card as second screen.
 - A fresh install from the kit on a clean Windows 98 SE (in the virtual
@@ -257,13 +232,13 @@ these settings. Details of every run: `docs/compat.md` and
 
 | Program | API | Result |
 | --- | --- | --- |
-| 3DMark2001 SE | Direct3D 8.1 | all tests; 19981-20414 on the test PC, about 23,300 in the VM; with forced 4x FSAA about 12,200 (VM) |
-| 3DMark2000 v1.1 | Direct3D 7 | all tests; 20318 (VM, 1024x768x16) |
-| Quake III Arena 1.11 and 1.32 | OpenGL | plays; `timedemo` `demo four` 298-300 fps on the test PC, 233-235 in the VM; 30-minute loop clean |
-| Quake 2 3.14 (3.20 executable) | OpenGL | plays in a window and full screen; `demo1` 382 fps on the test PC; 30-minute loop clean |
-| Return to Castle Wolfenstein 1.0 | OpenGL | intro and first level, multiplayer loads a map; 30 minutes clean on the test PC |
-| Unreal Tournament 2003 demo | Direct3D 8.1 and OpenGL | both renderers; fly-by Antalus 233 fps (Direct3D) and 197 fps (OpenGL) on the test PC; ten-minute OpenGL botmatch clean |
-| Unreal Tournament (GOTY; 436 for OpenGL) | Direct3D and OpenGL | plays; intro fly-by 211 fps (Direct3D) and 217 fps (OpenGL) on the test PC |
+| 3DMark2001 SE | Direct3D 8.1 | all tests; 19981-20414 on the real PC, about 23,300 in the virtual machine; with forced 4x FSAA about 12,200 (virtual machine) |
+| 3DMark2000 v1.1 | Direct3D 7 | all tests; 20318 (virtual machine, 1024x768x16) |
+| Quake III Arena 1.11 and 1.32 | OpenGL | plays; `timedemo` `demo four` 298-300 fps on the real PC, 233-235 in the virtual machine; 30-minute loop clean |
+| Quake 2 3.14 (3.20 executable) | OpenGL | plays in a window and full screen; `demo1` 382 fps on the real PC; 30-minute loop clean |
+| Return to Castle Wolfenstein 1.0 | OpenGL | intro and first level, multiplayer loads a map; 30 minutes clean on the real PC |
+| Unreal Tournament 2003 demo | Direct3D 8.1 and OpenGL | both renderers; fly-by Antalus 233 fps (Direct3D) and 197 fps (OpenGL) on the real PC; ten-minute OpenGL botmatch clean |
+| Unreal Tournament (GOTY; 436 for OpenGL) | Direct3D and OpenGL | plays; intro fly-by 211 fps (Direct3D) and 217 fps (OpenGL) on the real PC |
 | Max Payne 1.05 | Direct3D 8 | menus, intro, play; with 4x FSAA too |
 | Max Payne 2 1.01 | Direct3D 8 level, with shaders | intro, cutscenes, play |
 | Deus Ex 1.112fm | Direct3D 7 | loads and plays saved games |
@@ -275,14 +250,9 @@ these settings. Details of every run: `docs/compat.md` and
 
 ## Reporting a problem
 
-Use the project's issue tracker. Please include:
-
-- `C:\NVLOG.TXT` (run `C:\NVLEGACY\NVLOG.EXE` before you restart; after
-  a hang, `C:\NVLOG.1` from `NVLOG /follow`, `GUIDE.TXT` section 6),
-- the line in `C:\NVLEGACY\VERSION.TXT`,
-- your board, CPU, memory, screens and how they are connected, the
-  DirectX version,
-- what you did and what you saw (a photo of the screen helps).
+Use the project's issue tracker. What to send (the driver's log first
+of all) is in the kit's `README.TXT` under "Reporting a problem"
+(`install/README.md` in the repository).
 
 ## Licence
 
