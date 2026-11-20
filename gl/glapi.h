@@ -6,8 +6,9 @@
  * for MinGW's i686 Win98 target is guaranteed, and gl/ includes no OS
  * header, docs/history/plans/opengl-plan.md 4.1). Every value is the GL 1.1
  * specification's; `make gen-check` (tools/gen/gldispatch.py check-ref)
- * compares each #define GL_* here with ref/mesa/include/GL/gl.h. Add a
- * value when code needs it.
+ * compares each #define GL_* here with ref/mesa/include/GL/gl.h. Every
+ * GL 1.1 value is here (the last ones at the end, gl11-plan WP0); add an
+ * extension's value when code needs it.
  *
  * GLAPIENTRY is the calling convention OPENGL32.DLL calls an ICD's table
  * with: __stdcall on 32-bit Windows (WINAPI, gldrv.h APIENTRY), the
@@ -513,5 +514,215 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_STENCIL_BUFFER_BIT             0x00000400
 #define GL_COLOR_BUFFER_BIT               0x00004000
 #define GL_ACCUM_BUFFER_BIT               0x00000200
+
+/* ---- the rest of GL 1.1's values (docs/plans/gl11-plan.md 3.2): every
+ * GL 1.1 name of Mesa's GL/gl.h is in this header from here on */
+
+/* Lines (table 6.12) */
+#define GL_LINE_STIPPLE_PATTERN           0x0B25
+#define GL_LINE_STIPPLE_REPEAT            0x0B26
+
+/* Polygons, the current edge flag */
+#define GL_EDGE_FLAG                      0x0B43
+
+/* Display lists (5.4) */
+#define GL_COMPILE                        0x1300
+#define GL_COMPILE_AND_EXECUTE            0x1301
+#define GL_LIST_BASE                      0x0B32
+#define GL_LIST_INDEX                     0x0B33
+#define GL_LIST_MODE                      0x0B30
+
+/* Lighting: the lights GL_LIGHT0 + i names */
+#define GL_LIGHT1                         0x4001
+#define GL_LIGHT2                         0x4002
+#define GL_LIGHT3                         0x4003
+#define GL_LIGHT4                         0x4004
+#define GL_LIGHT5                         0x4005
+#define GL_LIGHT6                         0x4006
+
+/* Accumulation buffer (4.2.4) */
+#define GL_ACCUM_RED_BITS                 0x0D58
+#define GL_ACCUM_GREEN_BITS               0x0D59
+#define GL_ACCUM_BLUE_BITS                0x0D5A
+#define GL_ACCUM_ALPHA_BITS               0x0D5B
+#define GL_ACCUM_CLEAR_VALUE              0x0B80
+#define GL_ACCUM                          0x0100
+#define GL_LOAD                           0x0101
+#define GL_MULT                           0x0103
+#define GL_RETURN                         0x0102
+
+/* Render modes (5.2, 5.3) */
+#define GL_FEEDBACK                       0x1C01
+#define GL_RENDER                         0x1C00
+#define GL_SELECT                         0x1C02
+
+/* Feedback (5.3) */
+#define GL_2D                             0x0600
+#define GL_3D                             0x0601
+#define GL_3D_COLOR                       0x0602
+#define GL_3D_COLOR_TEXTURE               0x0603
+#define GL_4D_COLOR_TEXTURE               0x0604
+#define GL_POINT_TOKEN                    0x0701
+#define GL_LINE_TOKEN                     0x0702
+#define GL_LINE_RESET_TOKEN               0x0707
+#define GL_POLYGON_TOKEN                  0x0703
+#define GL_BITMAP_TOKEN                   0x0704
+#define GL_DRAW_PIXEL_TOKEN               0x0705
+#define GL_COPY_PIXEL_TOKEN               0x0706
+#define GL_PASS_THROUGH_TOKEN             0x0700
+#define GL_FEEDBACK_BUFFER_POINTER        0x0DF0
+#define GL_FEEDBACK_BUFFER_SIZE           0x0DF1
+#define GL_FEEDBACK_BUFFER_TYPE           0x0DF2
+
+/* Selection (5.2) */
+#define GL_SELECTION_BUFFER_POINTER       0x0DF3
+#define GL_SELECTION_BUFFER_SIZE          0x0DF4
+
+/* Logic operations (4.1.7) */
+#define GL_INDEX_LOGIC_OP                 0x0BF1
+#define GL_LOGIC_OP_MODE                  0x0BF0
+#define GL_CLEAR                          0x1500
+#define GL_SET                            0x150F
+#define GL_COPY                           0x1503
+#define GL_COPY_INVERTED                  0x150C
+#define GL_NOOP                           0x1505
+#define GL_AND                            0x1501
+#define GL_NAND                           0x150E
+#define GL_OR                             0x1507
+#define GL_NOR                            0x1508
+#define GL_XOR                            0x1506
+#define GL_EQUIV                          0x1509
+#define GL_AND_REVERSE                    0x1502
+#define GL_AND_INVERTED                   0x1504
+#define GL_OR_REVERSE                     0x150B
+#define GL_OR_INVERTED                    0x150D
+
+/* Buffers, pixel drawing and reading */
+#define GL_AUX1                           0x040A
+#define GL_AUX2                           0x040B
+#define GL_AUX3                           0x040C
+#define GL_INDEX_BITS                     0x0D51
+#define GL_AUX_BUFFERS                    0x0C00
+#define GL_STEREO                         0x0C33
+
+/* Implementation limits (table 6.25; reported only as gl/caps.c says) */
+#define GL_MAX_LIST_NESTING               0x0B31
+#define GL_MAX_EVAL_ORDER                 0x0D30
+#define GL_MAX_PIXEL_MAP_TABLE            0x0D34
+#define GL_MAX_ATTRIB_STACK_DEPTH         0x0D35
+#define GL_MAX_NAME_STACK_DEPTH           0x0D37
+#define GL_MAX_CLIENT_ATTRIB_STACK_DEPTH  0x0D3B
+
+/* State queries */
+#define GL_ATTRIB_STACK_DEPTH             0x0BB0
+#define GL_CLIENT_ATTRIB_STACK_DEPTH      0x0BB1
+#define GL_CURRENT_INDEX                  0x0B01
+#define GL_CURRENT_RASTER_COLOR           0x0B04
+#define GL_CURRENT_RASTER_DISTANCE        0x0B09
+#define GL_CURRENT_RASTER_INDEX           0x0B05
+#define GL_CURRENT_RASTER_POSITION        0x0B07
+#define GL_CURRENT_RASTER_TEXTURE_COORDS  0x0B06
+#define GL_CURRENT_RASTER_POSITION_VALID  0x0B08
+#define GL_INDEX_CLEAR_VALUE              0x0C20
+#define GL_INDEX_MODE                     0x0C30
+#define GL_INDEX_WRITEMASK                0x0C21
+#define GL_NAME_STACK_DEPTH               0x0D70
+#define GL_RENDER_MODE                    0x0C40
+
+/* Evaluators (5.1; GL_MAP1_VERTEX_3, GL_MAP2_VERTEX_4, GL_AUTO_NORMAL are above) */
+#define GL_MAP1_COLOR_4                   0x0D90
+#define GL_MAP1_INDEX                     0x0D91
+#define GL_MAP1_NORMAL                    0x0D92
+#define GL_MAP1_TEXTURE_COORD_1           0x0D93
+#define GL_MAP1_TEXTURE_COORD_2           0x0D94
+#define GL_MAP1_TEXTURE_COORD_3           0x0D95
+#define GL_MAP1_TEXTURE_COORD_4           0x0D96
+#define GL_MAP1_VERTEX_4                  0x0D98
+#define GL_MAP2_COLOR_4                   0x0DB0
+#define GL_MAP2_INDEX                     0x0DB1
+#define GL_MAP2_NORMAL                    0x0DB2
+#define GL_MAP2_TEXTURE_COORD_1           0x0DB3
+#define GL_MAP2_TEXTURE_COORD_2           0x0DB4
+#define GL_MAP2_TEXTURE_COORD_3           0x0DB5
+#define GL_MAP2_TEXTURE_COORD_4           0x0DB6
+#define GL_MAP2_VERTEX_3                  0x0DB7
+#define GL_MAP1_GRID_DOMAIN               0x0DD0
+#define GL_MAP1_GRID_SEGMENTS             0x0DD1
+#define GL_MAP2_GRID_DOMAIN               0x0DD2
+#define GL_MAP2_GRID_SEGMENTS             0x0DD3
+#define GL_COEFF                          0x0A00
+#define GL_ORDER                          0x0A01
+#define GL_DOMAIN                         0x0A02
+
+/* Pixel transfer and maps (3.6.3; GL_ALPHA_SCALE is above) */
+#define GL_MAP_COLOR                      0x0D10
+#define GL_MAP_STENCIL                    0x0D11
+#define GL_INDEX_SHIFT                    0x0D12
+#define GL_INDEX_OFFSET                   0x0D13
+#define GL_RED_SCALE                      0x0D14
+#define GL_RED_BIAS                       0x0D15
+#define GL_GREEN_SCALE                    0x0D18
+#define GL_GREEN_BIAS                     0x0D19
+#define GL_BLUE_SCALE                     0x0D1A
+#define GL_BLUE_BIAS                      0x0D1B
+#define GL_ALPHA_BIAS                     0x0D1D
+#define GL_DEPTH_SCALE                    0x0D1E
+#define GL_DEPTH_BIAS                     0x0D1F
+#define GL_PIXEL_MAP_S_TO_S_SIZE          0x0CB1
+#define GL_PIXEL_MAP_I_TO_I_SIZE          0x0CB0
+#define GL_PIXEL_MAP_I_TO_R_SIZE          0x0CB2
+#define GL_PIXEL_MAP_I_TO_G_SIZE          0x0CB3
+#define GL_PIXEL_MAP_I_TO_B_SIZE          0x0CB4
+#define GL_PIXEL_MAP_I_TO_A_SIZE          0x0CB5
+#define GL_PIXEL_MAP_R_TO_R_SIZE          0x0CB6
+#define GL_PIXEL_MAP_G_TO_G_SIZE          0x0CB7
+#define GL_PIXEL_MAP_B_TO_B_SIZE          0x0CB8
+#define GL_PIXEL_MAP_A_TO_A_SIZE          0x0CB9
+#define GL_PIXEL_MAP_S_TO_S               0x0C71
+#define GL_PIXEL_MAP_I_TO_I               0x0C70
+#define GL_PIXEL_MAP_I_TO_R               0x0C72
+#define GL_PIXEL_MAP_I_TO_G               0x0C73
+#define GL_PIXEL_MAP_I_TO_B               0x0C74
+#define GL_PIXEL_MAP_I_TO_A               0x0C75
+#define GL_PIXEL_MAP_R_TO_R               0x0C76
+#define GL_PIXEL_MAP_G_TO_G               0x0C77
+#define GL_PIXEL_MAP_B_TO_B               0x0C78
+#define GL_PIXEL_MAP_A_TO_A               0x0C79
+#define GL_ZOOM_X                         0x0D16
+#define GL_ZOOM_Y                         0x0D17
+
+/* Texture level queries (glGetTexLevelParameter) */
+#define GL_TEXTURE_COMPONENTS             0x1003
+#define GL_TEXTURE_RED_SIZE               0x805C
+#define GL_TEXTURE_GREEN_SIZE             0x805D
+#define GL_TEXTURE_BLUE_SIZE              0x805E
+#define GL_TEXTURE_ALPHA_SIZE             0x805F
+#define GL_TEXTURE_LUMINANCE_SIZE         0x8060
+#define GL_TEXTURE_INTENSITY_SIZE         0x8061
+
+/* glPushAttrib bits */
+#define GL_CURRENT_BIT                    0x00000001
+#define GL_POINT_BIT                      0x00000002
+#define GL_LINE_BIT                       0x00000004
+#define GL_POLYGON_BIT                    0x00000008
+#define GL_POLYGON_STIPPLE_BIT            0x00000010
+#define GL_PIXEL_MODE_BIT                 0x00000020
+#define GL_LIGHTING_BIT                   0x00000040
+#define GL_FOG_BIT                        0x00000080
+#define GL_VIEWPORT_BIT                   0x00000800
+#define GL_TRANSFORM_BIT                  0x00001000
+#define GL_ENABLE_BIT                     0x00002000
+#define GL_HINT_BIT                       0x00008000
+#define GL_EVAL_BIT                       0x00010000
+#define GL_LIST_BIT                       0x00020000
+#define GL_TEXTURE_BIT                    0x00040000
+#define GL_SCISSOR_BIT                    0x00080000
+#define GL_ALL_ATTRIB_BITS                0xFFFFFFFF
+
+/* glPushClientAttrib bits */
+#define GL_CLIENT_PIXEL_STORE_BIT         0x00000001
+#define GL_CLIENT_VERTEX_ARRAY_BIT        0x00000002
+#define GL_ALL_CLIENT_ATTRIB_BITS         0xFFFFFFFF
+#define GL_CLIENT_ALL_ATTRIB_BITS         0xFFFFFFFF
 
 #endif /* NV50_GLAPI_H */
