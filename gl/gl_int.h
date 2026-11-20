@@ -32,6 +32,17 @@
 #define GL_PROJ_DEPTH       2       /* GL_MAX_PROJECTION_STACK_DEPTH */
 #define GL_TEX_DEPTH        2       /* GL_MAX_TEXTURE_STACK_DEPTH (applied since G21: ffmap.c) */
 #define GL_MAX_DIM       8192       /* drawable and viewport size (RT_HORIZ; caps.c) */
+/* the limits of the GL 1.1 completion (docs/plans/gl11-plan.md 5): the
+ * sizes the packages build to; caps.c reports each only after its scene
+ * passed (pending_limits[], rule 1) */
+#define GL_LIST_NESTING    64       /* GL_MAX_LIST_NESTING (WP1, lists/nesting) */
+#define GL_ATTRIB_DEPTH    16       /* GL_MAX_ATTRIB_STACK_DEPTH (WP2, attrib/depth) */
+#define GL_CATTRIB_DEPTH   16       /* GL_MAX_CLIENT_ATTRIB_STACK_DEPTH (WP2, attrib/client) */
+#define GL_PIXEL_MAP_MAX  256       /* GL_MAX_PIXEL_MAP_TABLE (WP3, drawpix/maps) */
+#define GL_EVAL_ORDER      30       /* GL_MAX_EVAL_ORDER (WP6, eval/order-max) */
+#define GL_NAME_DEPTH      64       /* GL_MAX_NAME_STACK_DEPTH (WP7, select/names) */
+#define GL_LINE_WIDTH_MAX  10.0f    /* the top of GL_LINE_WIDTH_RANGE if M5 allows (WP5, wide/lines; Mesa nv50's) */
+#define GL_POINT_SIZE_MAX  64.0f    /* the top of GL_POINT_SIZE_RANGE if M5 allows (WP5, wide/points) */
 
 /* the vertex ring (4.3): 16 MiB in four segments, each guarded by the
  * fence of its last use (hal32/d3d/hw.c's scheme) */
@@ -105,9 +116,19 @@ enum gl_cap {
     /* accepted and recorded, not drawn yet: the first glEnable logs */
     GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH, GLC_COLOR_LOGIC_OP, GLC_TEXTURE_1D,
     GLC_AUTO_NORMAL,
-    GLC_COUNT
+    GLC_INDEX_LOGIC_OP,             /* colour index (E1): kept and answered, nothing draws with it */
+    GLC_COUNT,                      /* the enables of gl_state.en and unit_en */
+    /* the evaluator map enables (5.1; GL_ENABLE_BIT, GL_EVAL_BIT): bits of
+     * gl_state.eval_en (GLC_EVAL_BIT), in the order of their GL values
+     * (GL_MAP1_COLOR_4 .. GL_MAP1_VERTEX_4, GL_MAP2_COLOR_4 ..
+     * GL_MAP2_VERTEX_4); accepted and recorded like the caps above */
+    GLC_MAP1_COLOR_4 = GLC_COUNT, GLC_MAP1_VERTEX_4 = GLC_MAP1_COLOR_4 + 8,
+    GLC_MAP2_COLOR_4, GLC_MAP2_VERTEX_4 = GLC_MAP2_COLOR_4 + 8,
+    GLC_END                         /* below 64: gl_scr.cap_logged has a bit for each */
 };
 #define GLC_FIRST_UNIMPL GLC_LINE_STIPPLE
+#define GLC_EVAL_BIT(cap) (1u << ((cap) - GLC_MAP1_COLOR_4))
+typedef char gl_cap_count_check[GLC_END <= 64 ? 1 : -1];
 /* the enables each texture unit has its own of (GL_ARB_multitexture: the
  * active unit's; gl_state.unit_en) */
 #define GLC_UNIT_CAPS ((1ull << GLC_TEXTURE_2D) | (1ull << GLC_TEXTURE_1D) | (1ull << GLC_TEXTURE_GEN_S) | \
@@ -134,6 +155,23 @@ struct gl_material {
     GLfloat index[3];               /* GL_COLOR_INDEXES: kept, no pixel format is colour-index */
 };
 
+/* glPixelStore's state of one direction (3.6.1, 4.3.2; table 6.17,
+ * GL_CLIENT_PIXEL_STORE_BIT): gl_context.pack, unpack */
+struct gl_pixelstore {
+    GLint row_length, skip_rows, skip_pixels;   /* 0 */
+    GLint alignment;                /* 4 */
+    GLboolean swap_bytes, lsb_first;            /* GL_FALSE */
+};
+
+/* the pixel transfer state (3.6.3, table 6.17, GL_PIXEL_MODE_BIT) without
+ * the maps (gl_context.pmap) */
+struct gl_pixelxfer {
+    GLboolean map_color, map_stencil;           /* GL_FALSE */
+    GLint index_shift, index_offset;            /* 0 */
+    GLfloat scale[4], bias[4];      /* GL_RED_SCALE .. GL_ALPHA_SCALE: 1; GL_RED_BIAS .. GL_ALPHA_BIAS: 0 */
+    GLfloat depth_scale, depth_bias;            /* 1, 0 */
+};
+
 struct gl_state {
     u64 en;                         /* 1 << enum gl_cap, the per-unit ones (GLC_UNIT_CAPS) excepted */
     u64 unit_en[GL_TEX_UNITS];      /* the per-unit enables of each texture unit */
@@ -156,7 +194,6 @@ struct gl_state {
     GLuint stencil_vmask, stencil_wmask;
     GLenum stencil_fail, stencil_zfail, stencil_zpass;
     GLfloat line_width, point_size;
-    GLint pack_align, unpack_align;
     GLenum draw_buffer, read_buffer;
     GLenum hint[5];                 /* PERSPECTIVE, POINT_SMOOTH, LINE_SMOOTH, POLYGON_SMOOTH, FOG */
     GLfloat clip[GL_CLIP_PLANES][4];/* glClipPlane's planes in eye coordinates (2.11) */
@@ -177,7 +214,102 @@ struct gl_state {
      * kept (p M^-1 at glTexGen) */
     GLenum gen_mode[GL_TEX_UNITS][4];
     GLfloat gen_obj[GL_TEX_UNITS][4][4], gen_eye[GL_TEX_UNITS][4][4];
+    /* ---- the GL 1.1 completion's state (docs/plans/gl11-plan.md 3.2),
+     * each with its attribute group (GL 1.1 tables 6.5-6.33) and its
+     * initial value (state.c gl_state_init) */
+    GLushort line_stipple;          /* GL_LINE_STIPPLE_PATTERN: 0xffff (GL_LINE_BIT; WP5) */
+    GLint line_repeat;              /* GL_LINE_STIPPLE_REPEAT: 1 (GL_LINE_BIT; WP5) */
+    u32 poly_stipple[32];           /* glPolygonStipple's rows, row 0 the lowest, bit 31 of a word the
+                                     * leftmost pixel as GL unpacks it (MSB first): all ones
+                                     * (GL_POLYGON_STIPPLE_BIT; WP5) */
+    GLenum logic_op;                /* GL_LOGIC_OP_MODE: GL_COPY (GL_COLOR_BUFFER_BIT; WP5) */
+    GLuint index_mask;              /* GL_INDEX_WRITEMASK: all ones (GL_COLOR_BUFFER_BIT; WP9, E1) */
+    GLfloat clear_index;            /* GL_INDEX_CLEAR_VALUE: 0 (GL_COLOR_BUFFER_BIT; WP9, E1) */
+    GLfloat clear_accum[4];         /* GL_ACCUM_CLEAR_VALUE: 0 (GL_ACCUM_BUFFER_BIT; WP9, E2) */
+    struct gl_pixelxfer xfer;       /* GL_PIXEL_MODE_BIT (WP3) */
+    GLfloat zoom_x, zoom_y;         /* GL_ZOOM_X, GL_ZOOM_Y: 1 (GL_PIXEL_MODE_BIT; WP3) */
+    u32 eval_en;                    /* GLC_EVAL_BIT of the 18 map enables: 0 (GL_ENABLE_BIT, GL_EVAL_BIT; WP6) */
+    GLint grid1_n;                  /* GL_MAP1_GRID_SEGMENTS: 1 (GL_EVAL_BIT; WP6) */
+    GLfloat grid1_u[2];             /* GL_MAP1_GRID_DOMAIN: 0, 1 */
+    GLint grid2_n[2];               /* GL_MAP2_GRID_SEGMENTS: 1, 1 (u, v) */
+    GLfloat grid2_u[2], grid2_v[2]; /* GL_MAP2_GRID_DOMAIN: 0, 1, 0, 1 */
 };
+
+/* the current raster position (2.12, table 6.5, GL_CURRENT_BIT; WP3
+ * rpos.c): window coordinates, the clip w, the eye distance and the
+ * associated colour, index and texture coordinates */
+struct gl_rpos {
+    GLfloat win[4];                 /* GL_CURRENT_RASTER_POSITION: (0, 0, 0, 1) */
+    GLfloat dist;                   /* GL_CURRENT_RASTER_DISTANCE: 0 */
+    GLfloat color[4];               /* GL_CURRENT_RASTER_COLOR: (1, 1, 1, 1) */
+    GLfloat index;                  /* GL_CURRENT_RASTER_INDEX: 1 */
+    GLfloat tc[GL_TEX_UNITS][4];    /* GL_CURRENT_RASTER_TEXTURE_COORDS of each unit: (0, 0, 0, 1) */
+    GLboolean valid;                /* GL_CURRENT_RASTER_POSITION_VALID: GL_TRUE */
+};
+
+/* the pixel maps (3.6.3, table 6.17; WP3): map k is GL_PIXEL_MAP_I_TO_I +
+ * k (I_TO_I, S_TO_S, I_TO_R, I_TO_G, I_TO_B, I_TO_A, R_TO_R, G_TO_G,
+ * B_TO_B, A_TO_A), each of size[k] entries, initially one entry of 0; the
+ * index maps' entries are integers kept as floats. Not part of any
+ * attribute group. */
+#define GL_PIXEL_MAPS 10
+struct gl_pixelmaps {
+    GLint size[GL_PIXEL_MAPS];
+    GLfloat v[GL_PIXEL_MAPS][GL_PIXEL_MAP_MAX];
+};
+
+/* an evaluator map (5.1, table 6.18; WP6 eval.c): not part of any
+ * attribute group. Initially order 1 (one control point: the target's
+ * initial current value, which pts == NULL stands for) on [0, 1]. */
+struct gl_map1 {
+    GLint order;                    /* GL_ORDER */
+    GLfloat u1, u2;                 /* GL_DOMAIN */
+    GLfloat *pts;                   /* order points of the target's size (gl_alloc), NULL: the initial one */
+};
+struct gl_map2 {
+    GLint uorder, vorder;
+    GLfloat u1, u2, v1, v2;
+    GLfloat *pts;                   /* uorder x vorder points, u fastest */
+};
+#define GL_MAPS 9                   /* the targets of each dimension: GL_MAP1_COLOR_4 + k, GL_MAP2_COLOR_4 + k */
+
+/* selection and feedback (5.2, 5.3; WP7 select.c): not part of any
+ * attribute group */
+struct gl_select {
+    GLuint *sel;                    /* glSelectBuffer's buffer and size (GL_SELECTION_BUFFER_POINTER, _SIZE) */
+    GLsizei sel_size;
+    u32 sel_n;                      /* words written since glRenderMode(GL_SELECT) */
+    u32 hits;                       /* hit records written */
+    u8 sel_overflow;
+    u8 hit;                         /* a primitive hit since the last name-stack change */
+    GLfloat zmin, zmax;             /* ... and the window depths it hit with */
+    GLuint names[GL_NAME_DEPTH];    /* the name stack (GL_NAME_STACK_DEPTH = nnames) */
+    u32 nnames;
+    GLfloat *fb;                    /* glFeedbackBuffer's buffer, size and type (GL_FEEDBACK_BUFFER_*) */
+    GLsizei fb_size;
+    GLenum fb_type;
+    u32 fb_n;
+    u8 fb_overflow;
+};
+
+/* display lists (5.4; WP1 list.c); the generated entries of the list-able
+ * commands test `compiling` */
+struct gl_listns;                   /* list.c: a list namespace, shared like textures (DrvShareLists) */
+struct gl_listbuild;                /* list.c: the list being compiled */
+struct gl_lists {
+    u8 compiling;                   /* between glNewList and glEndList */
+    GLenum mode;                    /* GL_LIST_MODE: GL_COMPILE or GL_COMPILE_AND_EXECUTE; 0 outside */
+    GLuint index;                   /* GL_LIST_INDEX: the list being compiled; 0 outside */
+    GLuint base;                    /* GL_LIST_BASE: 0 (GL_LIST_BIT) */
+    u32 depth;                      /* glCallList nesting while lists run (GL_LIST_NESTING) */
+    struct gl_listns *ns;           /* NULL until list.c makes it */
+    struct gl_listbuild *build;
+};
+
+/* the attribute stacks (6.1.14; WP2 attrib.c): GL_ATTRIB_DEPTH and
+ * GL_CATTRIB_DEPTH entries, allocated at the first push */
+struct gl_attrib_entry;             /* attrib.c */
+struct gl_cattrib_entry;
 
 /* ------------------------------------------------------------ vertex arrays (arrays.c) */
 
@@ -230,7 +362,7 @@ struct gl_tex_image {
     GLint internal;                 /* the internal format as asked */
     u8 base, hw;                    /* enum gl_base, enum gl_th */
     u8 in_bo;                       /* its texels are the object's chain at this level */
-    u8 pad;
+    u8 border;                      /* GL_TEXTURE_BORDER as given (E4: the border texels are not stored; WP4) */
 };
 
 /* A texture object (3.8.8): a name, its parameters, its images, and the
@@ -372,6 +504,36 @@ struct gl_context {
     } stat;
     u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */
     struct gl_texobj *unit_obj[GL_TEX_UNITS];    /* the texture it samples (gl_tex_touch), NULL: none */
+    /* ---- the GL 1.1 completion's state (docs/plans/gl11-plan.md 3.2),
+     * each with its attribute group and initial value (context.c) */
+    /* current values (table 6.5, GL_CURRENT_BIT) */
+    GLfloat index;                  /* GL_CURRENT_INDEX: 1 (WP9, E1) */
+    GLboolean edge;                 /* GL_EDGE_FLAG: GL_TRUE (WP5) */
+    struct gl_rpos rpos;            /* the current raster position (WP3) */
+    /* client state (GL_CLIENT_PIXEL_STORE_BIT; WP3 pixel.c) */
+    struct gl_pixelstore pack, unpack;
+    /* the pixel maps (no attribute group; WP3) */
+    struct gl_pixelmaps pmap;
+    struct gl_texobj *px_tex;       /* glDrawPixels' and glCopyPixels' scratch texture, NULL: none yet (WP3) */
+    /* 1D textures (WP4): stored as 2D chains of height 1; set up by tex.c,
+     * NULL until it does */
+    struct gl_texobj *def_1d;       /* the default 1D texture, name 0 */
+    struct gl_texobj *bound_1d[GL_TEX_UNITS];   /* GL_TEXTURE_BINDING_1D of each unit (GL_TEXTURE_BIT) */
+    struct gl_tex_image proxy[2][GL_TEX_LEVELS];/* GL_PROXY_TEXTURE_1D, GL_PROXY_TEXTURE_2D's levels (WP4) */
+    /* evaluators (no attribute group but the enables and grids in st; WP6) */
+    struct gl_map1 map1[GL_MAPS];   /* GL_MAP1_COLOR_4 + k */
+    struct gl_map2 map2[GL_MAPS];   /* GL_MAP2_COLOR_4 + k */
+    /* display lists (GL_LIST_BIT: list.base; WP1) */
+    struct gl_lists list;
+    /* the attribute stacks (WP2) */
+    struct gl_attrib_entry *attrib;             /* GL_ATTRIB_DEPTH entries, NULL until the first push */
+    u32 attrib_n;                               /* GL_ATTRIB_STACK_DEPTH */
+    struct gl_cattrib_entry *cattrib;           /* GL_CATTRIB_DEPTH entries */
+    u32 cattrib_n;                              /* GL_CLIENT_ATTRIB_STACK_DEPTH */
+    /* the render mode (5.2, 5.3; WP7): every draw hands over to select.c
+     * while it is not GL_RENDER (draw.c gl_draw_vertices, arrays.c draw) */
+    GLenum render_mode;             /* GL_RENDER_MODE: GL_RENDER */
+    struct gl_select sel;
 };
 
 #define GL_LOG_W        0x01u       /* glVertex4 with w != 1 */
@@ -387,6 +549,20 @@ struct gl_context {
 #define GL_LOG_LISTS    0x2000u     /* glCallList(s): no display list is ever defined */
 #define GL_LOG_READBITMAP 0x4000u   /* glReadPixels of stencil indices as GL_BITMAP */
 #define GL_LOG_UNITNUM  0x8000u     /* glMultiTexCoordARB with a unit's number as its target */
+#define GL_LOG_PIXSTORE 0x100u      /* glPixelStore of a value not implemented (pixel.c) */
+#define GL_LOG_GET      0x200u      /* glGet of a value not answered (get.c) */
+#define GL_LOG_READ     0x400u      /* glReadPixels of a type not implemented (fb.c) */
+#define GL_LOG_TWOSIDE  0x10000u    /* GL_LIGHT_MODEL_TWO_SIDE on: drawn one-sided (light.c) */
+#define GL_LOG_MATBEGIN 0x20000u    /* glMaterial between glBegin and glEnd (light.c, E3) */
+/* the GL 1.1 completion's (docs/plans/gl11-plan.md 2) */
+#define GL_LOG_DRAWPIX_TEX 0x40000u /* D1: a pixel rectangle while a texture unit is on (WP3) */
+#define GL_LOG_POLYSMOOTH  0x80000u /* E5: GL_POLYGON_SMOOTH drawn aliased (WP5) */
+#define GL_LOG_ACCUM    0x100000u   /* E2: glAccum without an accumulation buffer (WP9) */
+#define GL_LOG_LOGICOP16 0x200000u  /* M3's fallback: logic operations off at 16 bpp (WP5) */
+#define GL_LOG_NESTING  0x400000u   /* a glCallList beyond GL_MAX_LIST_NESTING, ignored (WP1) */
+#define GL_LOG_LISTMEM  0x800000u   /* a list that ran out of memory (WP1) */
+#define GL_LOG_COPYCTX  0x1000000u  /* DrvCopyContext's one-time line (WP2, WP8) */
+/* 0x2000000u .. 0x80000000u are free; the lead hands them out */
 
 struct gl_drawable {
     struct gl_drawable_desc d;
@@ -513,7 +689,10 @@ void gl_error(struct gl_context *c, GLenum e);
 /* GL_INVALID_ENUM for an enumerated argument: the log line names the two
  * values (a parameter's name and its value, a target and a parameter) */
 void gl_error_enum(struct gl_context *c, GLenum a, GLenum b);
-void gl_stub_hit(enum gl_entry e);
+/* an entry gl/ does not implement: GL_INVALID_OPERATION and its name once
+ * in the log; e is GL_E_* (a skeleton passes gl_entry_cur, so a derived
+ * entry is named as the program called it) */
+void gl_stub_hit(u32 e);
 #define GL_OUTSIDE(c) do { if ((c)->in_begin) { gl_error((c), GL_INVALID_OPERATION); return; } } while (0)
 
 /* float maths without libm (the ICD has none) */
@@ -582,6 +761,7 @@ int  gl_cap_index(GLenum cap);      /* enum gl_cap, or -1 */
 /* a glEnable flag; a per-unit one (GLC_UNIT_CAPS) of the active unit */
 static __inline int gl_on(const struct gl_context *c, int cap)
 {
+    if (cap >= GLC_MAP1_COLOR_4) return (int)((c->st.eval_en >> (cap - GLC_MAP1_COLOR_4)) & 1);
     if ((GLC_UNIT_CAPS >> cap) & 1) return (int)((c->st.unit_en[c->active_unit] >> cap) & 1);
     return (int)((c->st.en >> cap) & 1);
 }
@@ -604,6 +784,115 @@ gl_proc gl_caps_get_proc(const char *name);
 /* is the extension reported (an entry that takes its enums asks); under
  * GL_OPT_EXT_TEST also the implemented ones not reported yet (caps.c) */
 int gl_caps_has_ext(const char *name);
+
+/* a glGet value (get.c and the getters below): n values and how integer
+ * queries convert them (6.1.2) */
+#define GL_K_INT   0u                   /* rounded to the nearest integer */
+#define GL_K_COLOR 1u                   /* [-1, 1] mapped onto the whole integer range */
+#define GL_K_ENUM  2u                   /* an enum, a mask or a boolean: exact */
+struct gl_val {
+    u32 n, kind;
+    GLdouble v[16];
+};
+static __inline void gl_set1(struct gl_val *r, u32 kind, GLdouble a)
+{
+    r->n = 1;
+    r->kind = kind;
+    r->v[0] = a;
+}
+static __inline void gl_set4(struct gl_val *r, u32 kind, GLdouble a, GLdouble b, GLdouble c, GLdouble d)
+{
+    r->n = 4;
+    r->kind = kind;
+    r->v[0] = a; r->v[1] = b; r->v[2] = c; r->v[3] = d;
+}
+
+/* ------------------------------------------------------------ the GL 1.1 completion's hooks */
+
+/* docs/plans/gl11-plan.md 3.3: what the packages' files give the rest of
+ * gl/, each a skeleton (no effect, or 0) until its package builds it.
+ *
+ * Getters: get.c's query asks them in this order after its own values and
+ * caps.c's limits; each answers the values of its own state (1, r set) or
+ * 0. None answers a limit (GL_MAX_*: caps.c only, rule 1). */
+int  gl_list_get(struct gl_context *c, GLenum pname, struct gl_val *r);    /* list.c: GL_LIST_BASE, _INDEX, _MODE */
+int  gl_attrib_get(struct gl_context *c, GLenum pname, struct gl_val *r);  /* attrib.c: the stacks' depths */
+int  gl_pixel_get(struct gl_context *c, GLenum pname, struct gl_val *r);   /* pixel.c: transfer, the maps' sizes,
+                                                                             * zoom (pixel store: get.c) */
+int  gl_rpos_get(struct gl_context *c, GLenum pname, struct gl_val *r);    /* rpos.c: GL_CURRENT_RASTER_* */
+int  gl_raster_get(struct gl_context *c, GLenum pname, struct gl_val *r);  /* state.c: stipples, logic op, edge flag */
+int  gl_teximage_get(struct gl_context *c, GLenum pname, struct gl_val *r);/* teximage.c: GL_TEXTURE_BINDING_1D */
+int  gl_eval_get(struct gl_context *c, GLenum pname, struct gl_val *r);    /* eval.c: the grids */
+int  gl_select_get(struct gl_context *c, GLenum pname, struct gl_val *r);  /* select.c: render mode, name stack,
+                                                                             * buffers' sizes and type */
+int  gl_index_get(struct gl_context *c, GLenum pname, struct gl_val *r);   /* index.c: GL_CURRENT_INDEX, GL_INDEX_* */
+int  gl_accum_get(struct gl_context *c, GLenum pname, struct gl_val *r);   /* accum.c: GL_ACCUM_* */
+
+/* A context's own memory of the packages (context.c gl_drv_context_create
+ * and _destroy): list.c's names and lists; at the end, before the
+ * textures go, attrib.c's stacks, pixel.c's scratch texture and maps,
+ * eval.c's control points. init: 0, or non-zero (no memory: no context). */
+int  gl_list_context_init(struct gl_context *c);
+void gl_list_context_fini(struct gl_context *c);
+void gl_attrib_context_fini(struct gl_context *c);
+void gl_pixel_context_fini(struct gl_context *c);
+void gl_eval_context_fini(struct gl_context *c);
+/* DrvShareLists (gl_drv_share, context.c): after tex.c shared b's texture
+ * names with a's, list.c shares the lists the same way; 0, or non-zero
+ * (refused: b has lists of its own) */
+int  gl_tex_share(struct gl_context *a, struct gl_context *b);
+int  gl_list_share(struct gl_context *a, struct gl_context *b);
+
+/* Selection and feedback (select.c, WP7): while c->render_mode is not
+ * GL_RENDER nothing reaches the channel; every draw hands its primitives
+ * over instead. gl_draw_vertices (draw.c) passes the vertices of one
+ * primitive of type prim as it would draw them (glBegin takes the wide
+ * layout in these modes: imm.c); an array draw (arrays.c draw) passes its
+ * arguments (idx NULL: vertices first .. first + count - 1; itype
+ * GL_UNSIGNED_BYTE/SHORT/INT otherwise) before anything else, so
+ * select.c assembles the elements through gl_arr_element. glBitmap,
+ * glDrawPixels and glCopyPixels (drawpix.c) pass their token
+ * (GL_BITMAP_TOKEN, GL_DRAW_PIXEL_TOKEN, GL_COPY_PIXEL_TOKEN) and the
+ * current raster position. */
+void gl_select_draw(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide);
+void gl_select_arrays(struct gl_context *c, GLenum mode, u32 count, GLenum itype, const void *idx, u32 first);
+void gl_select_pixels(struct gl_context *c, GLenum token);
+/* glGetPointerv of GL_SELECTION_BUFFER_POINTER or GL_FEEDBACK_BUFFER_POINTER (arrays.c) */
+GLvoid *gl_select_pointer(struct gl_context *c, GLenum pname);
+
+/* One element of the enabled client arrays as floats (arrays.c; for
+ * lists, selection and feedback): 2.8's order of glArrayElement without
+ * its effect on the current values */
+struct gl_arr_elem {
+    u32 has;                        /* 1 << enum gl_arr: the arrays enabled (the others' fields are not set) */
+    GLfloat pos[4];                 /* as given, w not divided ((x, y, 0, 1) for two components) */
+    GLfloat color[4];               /* normalised as glColor does (table 2.6), not clamped */
+    GLfloat normal[3];              /* normalised as glNormal does */
+    GLfloat index;
+    GLboolean edge;
+    GLfloat tc[GL_TEX_UNITS][4];    /* (s, t, r, q), (s, 0, 0, 1) for one component */
+};
+void gl_arr_element(const struct gl_context *c, u32 i, struct gl_arr_elem *out);
+
+/* One vertex through GL's transform, lighting (2.13, both faces),
+ * coordinate generation and texture matrices on the CPU (swtnl.c, WP7a;
+ * for glRasterPos, selection and feedback). The skeleton transforms
+ * position only (modelview, projection) and passes colour and
+ * coordinates on; WP7a may change these structs before others use them
+ * (the lead commits the change). */
+struct gl_tnl_in {
+    GLfloat pos[4];                 /* object coordinates */
+    GLfloat color[4];
+    GLfloat normal[3];
+    GLfloat tc[GL_TEX_UNITS][4];
+};
+struct gl_tnl_out {
+    GLfloat eye[4], clip[4];        /* eye and clip coordinates */
+    GLfloat color[2][4];            /* the front and the back colour, clamped */
+    GLfloat tc[GL_TEX_UNITS][4];    /* after generation and the texture matrix */
+    GLfloat dist;                   /* the eye distance (fog, GL_CURRENT_RASTER_DISTANCE) */
+};
+void gl_tnl_vertex(struct gl_context *c, const struct gl_tnl_in *in, struct gl_tnl_out *out);
 
 /* ------------------------------------------------------------ fb.c */
 

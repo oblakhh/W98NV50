@@ -22,9 +22,6 @@
  */
 #include "gl_int.h"
 
-#define GL_LOG_TWOSIDE   0x10000u       /* GL_LIGHT_MODEL_TWO_SIDE on: drawn one-sided */
-#define GL_LOG_MATBEGIN  0x20000u       /* glMaterial between glBegin and glEnd */
-
 static void set4(GLfloat *d, GLfloat a, GLfloat b, GLfloat c, GLfloat e)
 {
     d[0] = a;

@@ -154,10 +154,10 @@ void gl_error_enum(struct gl_context *c, GLenum a, GLenum b)
 
 /* An entry gl/ does not implement (4.7): GL_INVALID_OPERATION, and its
  * name in the log once per process, so a program that needs more says so. */
-void gl_stub_hit(enum gl_entry e)
+void gl_stub_hit(u32 e)
 {
     if (gl_cur && gl_cur->error == GL_NO_ERROR) gl_cur->error = GL_INVALID_OPERATION;  /* its own line below */
-    if ((u32)e < GL_E_COUNT && !gl_scr.stub_logged[e]) {
+    if (e < GL_E_COUNT && !gl_scr.stub_logged[e]) {
         gl_scr.stub_logged[e] = 1;
         gl_log("%s not implemented", gl_entry_names[e]);
     }

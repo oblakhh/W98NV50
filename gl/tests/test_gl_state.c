@@ -408,6 +408,36 @@ int main(void)
         G(NewList)(1, 0x1300);              /* GL_COMPILE; glNewList is still a stub: logged as one */
         CHECK(G(GetError)() == GL_INVALID_OPERATION && F.lines == lines + 1 && strstr(F.last_line, "NewList"));
     }
+    /* docs/plans/gl11-plan.md WP0: the evaluator map enables (their own
+     * word, gl_state.eval_en) and GL_INDEX_LOGIC_OP are recorded and
+     * answered like the other enables not drawn yet */
+    {
+        GLint v = -1;
+        CHECK(G(IsEnabled)(GL_MAP1_COLOR_4) == GL_FALSE && G(IsEnabled)(GL_MAP2_VERTEX_4) == GL_FALSE);
+        G(Enable)(GL_MAP2_VERTEX_4);
+        G(Enable)(GL_MAP1_COLOR_4);
+        G(Enable)(GL_INDEX_LOGIC_OP);
+        CHECK(G(GetError)() == GL_NO_ERROR);
+        CHECK(G(IsEnabled)(GL_MAP2_VERTEX_4) == GL_TRUE && G(IsEnabled)(GL_MAP1_COLOR_4) == GL_TRUE);
+        CHECK(G(IsEnabled)(GL_MAP1_VERTEX_4) == GL_FALSE && G(IsEnabled)(GL_MAP2_COLOR_4) == GL_FALSE);
+        CHECK(C->st.eval_en == (GLC_EVAL_BIT(GLC_MAP1_COLOR_4) | GLC_EVAL_BIT(GLC_MAP2_VERTEX_4)));
+        CHECK(G(IsEnabled)(GL_INDEX_LOGIC_OP) == GL_TRUE);
+        G(GetIntegerv)(GL_MAP2_VERTEX_4, &v);
+        CHECK(v == 1 && G(GetError)() == GL_NO_ERROR);
+        G(Disable)(GL_MAP2_VERTEX_4);
+        G(Disable)(GL_MAP1_COLOR_4);
+        G(Disable)(GL_INDEX_LOGIC_OP);
+        CHECK(C->st.eval_en == 0 && G(IsEnabled)(GL_INDEX_LOGIC_OP) == GL_FALSE && G(GetError)() == GL_NO_ERROR);
+        G(Enable)(GL_MAP1_COLOR_4 + 9);     /* between the two sets: no map */
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+        /* the pixel store's state, answered from c->pack, c->unpack */
+        G(PixelStorei)(GL_UNPACK_ALIGNMENT, 2);
+        G(GetIntegerv)(GL_UNPACK_ALIGNMENT, &v);
+        CHECK(v == 2 && C->unpack.alignment == 2 && C->pack.alignment == 4);
+        G(GetIntegerv)(GL_PACK_ROW_LENGTH, &v);
+        CHECK(v == 0 && G(GetError)() == GL_NO_ERROR);
+        G(PixelStorei)(GL_UNPACK_ALIGNMENT, 4);
+    }
     teardown();
     return done("test_gl_state");
 }

@@ -685,7 +685,7 @@ static int upload(struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 w, u32 h
  * the unpack alignment; row lengths and skips are G19) */
 static u32 row_stride(const struct gl_context *c, GLenum format, GLenum type, u32 w)
 {
-    u32 e = esize(type), a = (u32)c->st.unpack_align, row = w * ncomp(format) * e;
+    u32 e = esize(type), a = (u32)c->unpack.alignment, row = w * ncomp(format) * e;
     return e >= a ? row : (row + a - 1) / a * a;
 }
 

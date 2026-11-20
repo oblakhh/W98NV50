@@ -32,7 +32,6 @@ void gl_state_init(struct gl_context *c)
     s->stencil_vmask = s->stencil_wmask = ~0u;
     s->stencil_fail = s->stencil_zfail = s->stencil_zpass = GL_KEEP;
     s->line_width = s->point_size = 1.0f;
-    s->pack_align = s->unpack_align = 4;
     s->draw_buffer = s->read_buffer = GL_BACK;   /* double-buffered (every pixel format is) */
     s->hint[0] = s->hint[1] = s->hint[2] = s->hint[3] = s->hint[4] = GL_DONT_CARE;
     s->fog_mode = GL_EXP;               /* table 6.8 */
@@ -42,6 +41,19 @@ void gl_state_init(struct gl_context *c)
     s->fog_dist = GL_EYE_PLANE_ABSOLUTE_NV;
     gl_light_state_init(s);             /* tables 6.9-6.11 */
     gl_texgen_state_init(s);            /* table 6.14 */
+    /* the GL 1.1 completion's state (gl_int.h; tables 6.12, 6.15-6.18) */
+    s->line_stipple = 0xffff;
+    s->line_repeat = 1;
+    memset(s->poly_stipple, 0xff, sizeof s->poly_stipple);
+    s->logic_op = GL_COPY;
+    s->index_mask = ~0u;
+    s->xfer.scale[0] = s->xfer.scale[1] = s->xfer.scale[2] = s->xfer.scale[3] = 1.0f;
+    s->xfer.depth_scale = 1.0f;
+    s->zoom_x = s->zoom_y = 1.0f;
+    s->grid1_n = 1;
+    s->grid1_u[1] = 1.0f;
+    s->grid2_n[0] = s->grid2_n[1] = 1;
+    s->grid2_u[1] = s->grid2_v[1] = 1.0f;
 }
 
 int gl_cap_index(GLenum cap)
@@ -74,6 +86,7 @@ int gl_cap_index(GLenum cap)
     case GL_TEXTURE_GEN_R: return GLC_TEXTURE_GEN_R;
     case GL_TEXTURE_GEN_Q: return GLC_TEXTURE_GEN_Q;
     case GL_AUTO_NORMAL: return GLC_AUTO_NORMAL;
+    case GL_INDEX_LOGIC_OP: return GLC_INDEX_LOGIC_OP;
     case GL_RESCALE_NORMAL_EXT:         /* while caps.c has GL_EXT_rescale_normal */
         return gl_caps_has_ext("GL_EXT_rescale_normal") ? GLC_RESCALE_NORMAL : -1;
     case GL_TEXTURE_CUBE_MAP_ARB:       /* while caps.c has GL_ARB_texture_cube_map */
@@ -81,6 +94,8 @@ int gl_cap_index(GLenum cap)
     default:
         if (cap >= GL_CLIP_PLANE0 && cap <= GL_CLIP_PLANE5) return GLC_CLIP_PLANE0 + (int)(cap - GL_CLIP_PLANE0);
         if (cap >= GL_LIGHT0 && cap <= GL_LIGHT7) return GLC_LIGHT0 + (int)(cap - GL_LIGHT0);
+        if (cap >= GL_MAP1_COLOR_4 && cap <= GL_MAP1_VERTEX_4) return GLC_MAP1_COLOR_4 + (int)(cap - GL_MAP1_COLOR_4);
+        if (cap >= GL_MAP2_COLOR_4 && cap <= GL_MAP2_VERTEX_4) return GLC_MAP2_COLOR_4 + (int)(cap - GL_MAP2_COLOR_4);
         return -1;
     }
 }
@@ -120,6 +135,11 @@ static void enable(struct gl_context *c, GLenum cap, int on)
     if (on && i >= GLC_FIRST_UNIMPL && !(gl_scr.cap_logged & (1ull << i))) {
         gl_scr.cap_logged |= 1ull << i;
         gl_log("glEnable(0x%x) not implemented: drawn as if it were off", cap);
+    }
+    if (i >= GLC_MAP1_COLOR_4) {        /* an evaluator map: its own word (gl_int.h GLC_EVAL_BIT) */
+        if (on) c->st.eval_en |= GLC_EVAL_BIT(i);
+        else c->st.eval_en &= ~GLC_EVAL_BIT(i);
+        return;
     }
     /* GL_ARB_multitexture: the texture enables are the active unit's */
     en = ((GLC_UNIT_CAPS >> i) & 1) ? &c->st.unit_en[c->active_unit] : &c->st.en;
@@ -559,8 +579,8 @@ void gli_PixelStorei(struct gl_context *c, GLenum pname, GLint param)
             gl_error(c, GL_INVALID_VALUE);
             return;
         }
-        if (pname == GL_PACK_ALIGNMENT) c->st.pack_align = param;
-        else c->st.unpack_align = param;
+        if (pname == GL_PACK_ALIGNMENT) c->pack.alignment = param;
+        else c->unpack.alignment = param;
         return;
     case GL_PACK_ROW_LENGTH: case GL_PACK_SKIP_ROWS: case GL_PACK_SKIP_PIXELS: case GL_PACK_SWAP_BYTES:
     case GL_PACK_LSB_FIRST: case GL_UNPACK_ROW_LENGTH: case GL_UNPACK_SKIP_ROWS: case GL_UNPACK_SKIP_PIXELS:
@@ -572,8 +592,8 @@ void gli_PixelStorei(struct gl_context *c, GLenum pname, GLint param)
         if (param == 0) return;         /* the initial value: what gl/ does anyway */
         /* G19 (plan 5.4): row lengths and skips are not implemented yet */
         gl_error(c, GL_INVALID_OPERATION);
-        if (!(c->logged & 0x100u)) {
-            c->logged |= 0x100u;
+        if (!(c->logged & GL_LOG_PIXSTORE)) {
+            c->logged |= GL_LOG_PIXSTORE;
             gl_log("glPixelStorei(0x%x, %d) not implemented", pname, param);
         }
         return;

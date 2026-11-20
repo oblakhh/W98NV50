@@ -596,7 +596,7 @@ static void read_zs(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h
     }
     if (!pixels || !w || !h || !ready(c)) return;
     dr = c->dr;
-    align = (u32)c->st.pack_align;
+    align = (u32)c->pack.alignment;
     rowbytes = (u32)w * esize;
     stride = esize >= align ? rowbytes : (rowbytes + align - 1) / align * align;
     x0 = x < 0 ? 0 : (u32)x;
@@ -680,8 +680,8 @@ void gli_ReadPixels(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h
         if (type == GL_BYTE || type == GL_SHORT || type == GL_UNSIGNED_SHORT || type == GL_INT ||
             type == GL_UNSIGNED_INT) {
             gl_error(c, GL_INVALID_OPERATION);
-            if (!(c->logged & 0x400u)) {
-                c->logged |= 0x400u;
+            if (!(c->logged & GL_LOG_READ)) {
+                c->logged |= GL_LOG_READ;
                 gl_log("glReadPixels type 0x%x not implemented", type);
             }
         } else {
@@ -692,7 +692,7 @@ void gli_ReadPixels(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h
     if (!pixels || !w || !h || !ready(c)) return;
     dr = c->dr;
     esize = type == GL_FLOAT ? 4 : 1;
-    align = (u32)c->st.pack_align;
+    align = (u32)c->pack.alignment;
     rowbytes = (u32)w * nc * esize;
     stride = esize >= align ? rowbytes : (rowbytes + align - 1) / align * align;
     /* the part inside the drawable, in GL rows [g0, g1) */

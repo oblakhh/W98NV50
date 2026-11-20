@@ -315,6 +315,26 @@ struct gl_context *gl_drv_context_create(void)
         for (u = 0; u < GL_TEX_UNITS; u++) c->tc[u][3] = 1.0f;   /* table 6.5: (0, 0, 0, 1) */
     }
     c->normal[2] = 1.0f;
+    /* the GL 1.1 completion's state (gl_int.h; tables 6.5, 6.17, 6.18, 5.2) */
+    c->index = 1.0f;
+    c->edge = GL_TRUE;
+    c->rpos.win[3] = 1.0f;
+    c->rpos.color[0] = c->rpos.color[1] = c->rpos.color[2] = c->rpos.color[3] = 1.0f;
+    c->rpos.index = 1.0f;
+    {
+        u32 u, k;
+        for (u = 0; u < GL_TEX_UNITS; u++) c->rpos.tc[u][3] = 1.0f;
+        for (k = 0; k < GL_PIXEL_MAPS; k++) c->pmap.size[k] = 1;    /* one entry of 0 */
+        for (k = 0; k < GL_MAPS; k++) {
+            c->map1[k].order = 1;
+            c->map1[k].u2 = 1.0f;
+            c->map2[k].uorder = c->map2[k].vorder = 1;
+            c->map2[k].u2 = c->map2[k].v2 = 1.0f;
+        }
+    }
+    c->rpos.valid = GL_TRUE;
+    c->pack.alignment = c->unpack.alignment = 4;
+    c->render_mode = GL_RENDER;
     c->dirty = GL_D_ALL;
     gl_scr.nctx++;
     return c;
