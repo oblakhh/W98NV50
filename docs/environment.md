@@ -20,8 +20,7 @@ measured, with the card or machine it was measured on where that matters.
 Contents: Checklist for a new setup; 1. What a setup needs; 2. Host
 firmware; 3. Host operating system; 4. The card on the host: vfio-pci and
 nouveau; 5. The Windows 98 SE virtual machine; 6. A bare-metal test PC.
-(Section 8 of earlier versions, the checklist, is now at the top;
-section 7 is no longer used.)
+(There is no section 7.)
 
 ## Checklist for a new setup
 
@@ -986,12 +985,12 @@ see it: a capture device on the card's digital output, `fbdump.py`
 (exact pixels from VRAM), nvagent's screenshot (what GDI sees), and a
 monitor (with a webcam for photos).
 
-**A capture device** (the reference setup's: a MacroSilicon MS2130 USB
-capture dongle on a DVI-I port through a DVI-to-HDMI cable,
-`/dev/video0`, 1920x1080 MJPEG at 30 fps; the facts below are that
-device's):
+**A capture device** (a USB capture dongle on a DVI-I port through a
+DVI-to-HDMI cable, a V4L2 device such as `/dev/video0`, 1920x1080 MJPEG
+at 30 fps; the facts below are measured on the reference setup's
+device, `docs/reference-setup.md` 5):
 
-- **The stream must be open for the card to see a screen.** The MS2130
+- **The stream must be open for the card to see a screen.** The device
   answers DDC (a 256-byte EDID) and shows up as connected only while its
   USB stream is open; closed, nouveau sees both DVI-I connectors
   disconnected, and the VBIOS, which chooses outputs and modes from the
@@ -1105,7 +1104,7 @@ sample: `hmp stop`, `memsave`, `hmp cont` (2026-11-08).
 
 **A webcam** (`tools/vm/camshot.sh OUT.jpg [skip]`, `CAM=/dev/videoN`)
 photographs the monitor: it sets fixed exposure and continuous autofocus
-every time (the reference setup's Logitech C920 forgets its controls
+every time (the reference setup's webcam forgets its controls
 after a USB reset) and skips 60 frames (about 2 s) for the autofocus: a
 sharpness measure over DOS-box text gave 121 after 3 frames, 178 after
 15, about 210 after 30, 302-307 after 60 or 90, and at most 190 with any
@@ -1159,7 +1158,7 @@ and Display Properties then offers only the depths vga.drv allows (16,
 **A failed display start leaves Windows on vga.drv** at every later boot,
 even when the cause is gone (2026-11-06): choose High Color in Display
 Properties and restart, or merge `install/nv50mode.reg`. Mode lists newer
-than the installed INF can be added to `Class\Display\0002\MODES` with
+than the installed INF can be added to the `Class\Display\NNNN\MODES` key with
 regedit (1920x1080 and 1920x1200, 2026-11-08).
 
 **Driver settings persist** in `HKLM\Software\nvlegacy\nv50` across boots

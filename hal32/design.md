@@ -1255,9 +1255,10 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   and GetDriverInfo2 answers DXVERSION, GETD3DCAPS8, the DX8 format list
   and multisample quality levels; every other query (GETD3DCAPS9
   included) gets `DDERR_CURRENTLYNOTAVAIL`. The 9.0c runtime serves
-  ddraw, d3d8 and d3d9 applications through this one driver, converting
-  DX9 calls onto the DX8 token stream itself, so DX9 applications run with
-  the DX8 feature set (`docs/ddi/runtime.md`).
+  ddraw, d3d8 and d3d9 applications through this one driver, and is
+  expected to convert DX9 calls onto the DX8 token stream itself, so that
+  DX9 applications run with the DX8 feature set (not verified:
+  `docs/ddi/runtime.md` section 8).
 - **D3DCAPS8** is the DX7 caps in the DX8 layout plus BLENDOP,
   COLORWRITEENABLE, `MaxStreams` 16, vertex shader 1.1 with 256
   constants, pixel shader 1.4 (`MaxPixelShaderValue` 8), `MaxPointSize` 64

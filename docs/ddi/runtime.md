@@ -643,8 +643,7 @@ arrived (questions-settled.md 10).
   the check is a d3d9 build of a d3d8test scene).
 - No `GETD3DCAPS9`, `GETDDIVERSION` or DX9 token has been seen.
 - Max Payne 2 v1.01 runs with its vertex and pixel shaders on the
-  DX8-level device (tests/games.md lists it as "DX9 runtime, DX8-level
-  device"); whether it calls d3d8.dll or d3d9.dll is not recorded, so it
+  DX8-level device; whether it calls d3d8.dll or d3d9.dll is not recorded, so it
   does not settle the question.
 - The DX9 SDK samples have not been run.
 

@@ -40,7 +40,7 @@ enum sh_level {                /* what the caps currently advertise; the front e
 #define SH_ERR_MODIFIER     (-9)   /* source/destination modifier not allowed here */
 #define SH_ERR_RULE        (-10)   /* violates a version rule (tex op order, phase, co-issue ...) */
 #define SH_ERR_LIMIT       (-11)   /* too many instructions / defs / temps / I/O slots */
-#define SH_ERR_UNSUPPORTED (-12)   /* valid input this build does not translate yet */
+#define SH_ERR_UNSUPPORTED (-12)   /* valid input the compiler does not translate */
 #define SH_ERR_IR          (-13)   /* IR failed validation (internal error or bad generator) */
 
 struct sh_diag {
@@ -260,7 +260,7 @@ struct sh_program {
  * Full compile of D3D bytecode: sh_parse_tokens (default options at the
  * given level), then the NV50 backend. On success *out holds the code
  * and metadata (free with sh_program_free); on failure *out is zeroed and
- * diag says why. Programs the backend does not translate yet (control
+ * diag says why. Programs the backend does not translate (control
  * flow, sm3 features) fail with SH_ERR_UNSUPPORTED.
  */
 int sh_compile_tokens(const u32 *tokens, u32 count, enum sh_level level,

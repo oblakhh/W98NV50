@@ -39,7 +39,7 @@ in this order:
    (`core/hw/gen/test_gen_regs.py`), then a fresh generation into
    `build/gen/` diffed against the committed `core/hw/*.h` ("core/hw/X is
    stale: run make gen" on a difference), and the GL entry table
-   regenerated from `gl/gen/gl11.in` and `gl_impl.in` into
+   regenerated from `gl/gen/gl11.in`, `gl_impl.in` and `glext.in` into
    `build/gen-gl/` diffed against `gl/gen/gl_entries.[ch]` ("run make
    gen-gl").
 2. Every test binary (every `test_*.c` of the directories below), each
@@ -195,7 +195,7 @@ in this order:
 
 It ends with **`all tests passed`**. With Watcom and MinGW installed there
 is no SKIP line except srccheck's when `ref/linux` is absent. On record
-(reference setup, 2026-11-14): 51 test binaries; watcom-check 27 probes,
+(reference setup, 2026-11-14): watcom-check 27 probes,
 49 of 49 portable files, api.h 40 structs / 550 values identical across
 six compiler columns, `nv50core.vxd` 207540 bytes; mingw-check
 "hellodll.dll: 9 imports from 2 DLLs ok".
@@ -907,17 +907,10 @@ VBE mode smaller than the screen). Delete the value afterwards.
 ### 4.1 SDK samples
 
 `tests/sdk/README.md` is the matrix of DirectX SDK samples and their
-results: the DX7.0a SDK DirectDraw samples (DDEx1-5, Donuts, Stretch,
-Wormhole, FSWindow; DDOverlay reports no overlays), all 27 DX7 SDK
-Direct3D samples and the five tutorials (BumpEarth's device rebuild and
-the Enumerate tutorial's T&L choice fail by the programs' own bugs), and
-the 36 DX8.1 SDK Direct3D samples (all but VolumeTexture and RTPatch,
-which use volume textures and patches, not advertised, and fall back to
-the reference rasterizer). Binaries: the DX7.0a SDK from archive.org item
-`dx7adxf` (`dx7adxf.exe`, MD5 e55086ddcef274fbfe47fc3199ae4386), the
-DX8.1 SDK from `dx81sdk_full.exe` (MD5 28533018267fa278bb1c603a67d86d2f,
-media through the `DX81SDK Samples Path` registry value); they reach the
-guest on CD images (the reference VM keeps the DX7 SDK samples as
+results (the DX7.0a SDK's DirectDraw and Direct3D samples and tutorials,
+the DX8.1 SDK's Direct3D samples), with where the binaries come from and
+how a sample is judged. The samples reach the guest on CD images (the
+reference VM keeps the DX7 SDK samples as
 `$VM_DIR/downloads/dx7sdk/dx7samples.iso`). Full screen is a sample's
 Alt-Enter (640x480x16), windowed the desktop.
 

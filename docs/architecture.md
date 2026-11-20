@@ -19,8 +19,8 @@ under the DirectX 9.0c runtime, an OpenGL ICD with a native GL 1.1
 subset, native modesetting with flat-panel scaling, a second screen on
 its own timing, a hardware cursor, gamma ramps, forced FSAA, a driver
 page in Display Properties, and a mini-VDD for full-screen DOS boxes.
-Shader models 2.0 and 3.0 are out of scope (`docs/design.md` "Goals and
-scope"): the 9.0c runtime runs DX9 applications on the DX8-level device.
+Shader models 2.0 and 3.0 are not supported (`docs/design.md` "Goals and
+scope").
 
 Everything is written from public sources: nouveau (the kernel driver,
 ported register sequence by register sequence), Mesa's nv50 Gallium driver
@@ -900,8 +900,9 @@ The rest of this section is an overview; `hal32/design.md` sections
   a DDI 8 driver: `GetDriverInfo2` answers `DXVERSION`, `GETD3DCAPS8`,
   the DX8 format list and multisample quality levels, everything else
   (including `GETD3DCAPS9`) `DDERR_CURRENTLYNOTAVAIL`. The 9.0c runtime
-  converts DX9 calls onto the DX8 token stream, so DX9 applications run
-  with the DX8 feature set. `ContextCreate` names the application's
+  is expected to convert DX9 calls onto the DX8 token stream, so that
+  DX9 applications run with the DX8 feature set; no DX9 program has been
+  run (`docs/ddi/runtime.md` section 8). `ContextCreate` names the application's
   interface: 5 DX9, 4 DX8, 3 DX7, 2 DX6, 1 DX5.
 
 ## 7. How a frame flows

@@ -124,6 +124,4 @@ missing here is not settled ([docs/open-points.md](../../docs/open-points.md)).
 
 ## DX9 SDK samples
 
-Not run. With Direct3D ending at DX8.1 they matter only as DX9
-applications on the DX8-level device
-([docs/ddi/runtime.md](../../docs/ddi/runtime.md) section 8).
+Not run ([docs/compat.md](../../docs/compat.md) "DirectX 9 SDK samples").

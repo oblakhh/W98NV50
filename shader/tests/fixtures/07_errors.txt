@@ -31,13 +31,13 @@ asm:
 .
 expect error LEVEL "above the enabled shader level 1"  ; caps say sm1: sm2 refused
 
-=== ps_2_0 at level 2 is not translated yet
+=== ps_2_0 at level 2 is not translated
 asm:
     ps_2_0
     mov oC0, v0
 .
 opt level 2
-expect error UNSUPPORTED "shader model 2 front end is not implemented"  ; generic decode passes, translation is later work
+expect error UNSUPPORTED "shader model 2 is not supported"  ; generic decode passes, translation is refused
 
 === vs_3_0 structure is decoded before the unsupported error
 asm:

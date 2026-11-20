@@ -141,7 +141,7 @@ Things this version does not do, by design or not yet:
   restoring state (`glPushAttrib`/`glPopAttrib`), pixel drawing
   (`glDrawPixels`, `glBitmap`, the raster position: bitmap fonts),
   `glCopyTexImage`, 1D textures, color-index mode, evaluators, stipple,
-  logic ops, feedback and selection: 106 of the about 340 OpenGL 1.1
+  logic ops, feedback and selection: 106 of the 336 OpenGL 1.1
   functions. Each missing function is named once in the driver log. OpenGL offers **two texture units**
   (enough for the games above; Unreal Tournament's single-pass fog and
   detail textures stay off). FSAA in OpenGL is forced from the GeForce
@@ -207,8 +207,6 @@ Things this version does not do, by design or not yet:
 - **Gamma after a mode change**: a DirectX 8 game that resets its device,
   or a DirectDraw game that changes the display mode while running, loses
   its gamma ramp until it sets it again.
-- **Sega Bass Fishing**: a white wedge under the boat and a seam on the
-  water surface seen from below; not compared against another card yet.
 - **3DMark2000**: its CPU test reports that it cannot run (seen in the
   virtual machine; the cause is not known).
 
@@ -233,19 +231,19 @@ these settings. Details of every run: `docs/compat.md` and
 | Program | API | Result |
 | --- | --- | --- |
 | 3DMark2001 SE | Direct3D 8.1 | all tests; 19981-20414 on the real PC, about 23,300 in the virtual machine; with forced 4x FSAA about 12,200 (virtual machine) |
-| 3DMark2000 v1.1 | Direct3D 7 | all tests; 20318 (virtual machine, 1024x768x16) |
+| 3DMark2000 v1.1 | Direct3D 7 | all 20 default tests (not its CPU test, see known issues); 20318 (virtual machine, 1024x768x16) |
 | Quake III Arena 1.11 and 1.32 | OpenGL | plays; `timedemo` `demo four` 298-300 fps on the real PC, 233-235 in the virtual machine; 30-minute loop clean |
 | Quake 2 3.14 (3.20 executable) | OpenGL | plays in a window and full screen; `demo1` 382 fps on the real PC; 30-minute loop clean |
 | Return to Castle Wolfenstein 1.0 | OpenGL | intro and first level, multiplayer loads a map; 30 minutes clean on the real PC |
-| Unreal Tournament 2003 demo | Direct3D 8.1 and OpenGL | both renderers; fly-by Antalus 233 fps (Direct3D) and 197 fps (OpenGL) on the real PC; ten-minute OpenGL botmatch clean |
+| Unreal Tournament 2003 demo | Direct3D 8.1 and OpenGL | both renderers; fly-by Antalus 239 fps (Direct3D) and 197 fps (OpenGL) on the real PC; ten-minute OpenGL botmatch clean |
 | Unreal Tournament (GOTY; 436 for OpenGL) | Direct3D and OpenGL | plays; intro fly-by 211 fps (Direct3D) and 217 fps (OpenGL) on the real PC |
 | Max Payne 1.05 | Direct3D 8 | menus, intro, play; with 4x FSAA too |
 | Max Payne 2 1.01 | Direct3D 8 level, with shaders | intro, cutscenes, play |
 | Deus Ex 1.112fm | Direct3D 7 | loads and plays saved games |
 | Motorhead (patch 3.1) | Direct3D 5 | plays with every light effect; 275 fps at 1024x768 |
-| Sega Bass Fishing | Direct3D 6 | plays (see known issues) |
+| Sega Bass Fishing | Direct3D 6 | plays |
 | Dink Smallwood 1.08 | DirectDraw, 8 bits | plays |
-| DirectX 7.0a and 8.1 SDK samples | DirectDraw, Direct3D | all run; two DX8.1 samples (VolumeTexture, RTPatch) offer only the reference rasterizer, since their features are not offered by the driver |
+| DirectX 7.0a and 8.1 SDK samples | DirectDraw, Direct3D | all run but the overlay sample Mosquito (no overlays); two DX8.1 samples (VolumeTexture, RTPatch) offer only the reference rasterizer, since their features are not offered by the driver |
 | Duke Nukem 3D (Atomic, 800x600 VESA) | MS-DOS | plays in a full-screen DOS box on both screens, no wrong frames, 82 % of the frames at 60 a second (see known limits) |
 
 ## Reporting a problem

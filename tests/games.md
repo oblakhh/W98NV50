@@ -15,14 +15,14 @@ copied to `C:\GAMES` ([docs/testing.md](../docs/testing.md) 4.2).
 | Game | Interface (ContextCreate interface) | Needs | State |
 | --- | --- | --- | --- |
 | 3DMark2000 v1.1 | DX7 | fixed function, hardware T&L | **Runs**, all 20 tests right; 20318 with vsync off (2026-11-09). Its CPU test reports that it cannot run; the Image Quality tests are not run |
-| 3DMark2001 SE | DX8.1 (4) | vs 1.1, ps 1.1-1.4 | **Runs every test**: 22961-22979 with vsync off on a quiet host (2026-11-10), 23381 (2026-11-18); on the test PC 20395 (2026-11-15); 4x FSAA 12249 with colour and Z compression. Its Advanced Pixel Shader horizon lines are the benchmark's own |
+| 3DMark2001 SE | DX8.1 (4) | vs 1.1, ps 1.1-1.4 | **Runs every test**: 22961-22979 with vsync off on a quiet host (2026-11-10), 23381 (2026-11-18); on the test PC 19981-20414 (2026-11-15 to 2026-11-18); 4x FSAA 12249 with colour and Z compression. Its Advanced Pixel Shader horizon lines are the benchmark's own |
 | 3DMark03, 3DMark05, 3DMark06, Far Cry 1.3x | DX9 | shader model 2 or 3 | Out of scope (Direct3D ends at DX8.1); 3DMark05/06 need Windows 2000 or later |
 | Dink Smallwood 1.08 (freeware, dinknetwork.com) | DirectDraw | 2D, 8 bpp | **Runs**: 640x480x8 flip chain, 59.7 flips a second (2026-11-02); right in clone mode and with the hardware cursor (2026-11-08) |
 | Unreal Tournament (GOTY) | DX6/7 (Direct3D renderer) | fixed function | **Runs** (2026-11-07) |
 | Deus Ex (v1.112fm) | DX7 (3), Direct3D renderer | fixed function | **Loads and plays** saved games; sets its brightness ramp at start. Slow loads in the VM are its disk in PIO mode (DMA cures it) |
 | Max Payne (v1.05) | DX8 (4) | fixed function | **Runs** with D3D hardware T&L, also with forced 4x FSAA (2026-11-10) |
-| Unreal Tournament 2003 demo (v2206) | DX8.1 (4) | fixed function (hardware T&L with vs 1.1 offered), ps 1.1 | **Runs**; fly-by Antalus 249-250 fps (2026-11-16). Its occasional frame drops in play are not measured |
-| Max Payne 2 (v1.01, German) | DX8-level device (d3d8.dll renderer; the executable also names d3d9.dll) | vs 1.1, ps 1.1 when offered | **Runs with its shaders** (2026-11-07) |
+| Unreal Tournament 2003 demo (v2206) | DX8.1 (4) | fixed function (hardware T&L with vs 1.1 offered), ps 1.1 | **Runs**; fly-by Antalus 249-250 fps (2026-11-16), 238.7 on the test PC (2026-11-18). Its occasional frame drops in play are not measured |
+| Max Payne 2 (v1.01, German) | DX8-level device (its files name d3d8.dll and d3d9.dll; which it calls is not recorded) | vs 1.1, ps 1.1 when offered | **Runs with its shaders** (2026-11-07) |
 | Motorhead (Gremlin, 1998, patch p3.1) | DX5 (1) | fixed function; reads its Z buffer back every frame | **Runs**, every light effect: 142 fps at 1600x1200 and 275 at 1024x768 with vsync off, 60 steady with vsync on (2026-11-13) |
 | Sega Bass Fishing (Activision Value, 1999) | DX6 per the trace (3); the runtime gives the T&L HAL untransformed vertices | fixed function, hardware T&L, flat shading | **Runs** at 640x480x16: logos, attract scenes, menu, lure selection, fishing; the water right (2026-11-17) |
 | Quake 2 (retail CD, 3.14; the 3.20 executable on the test PC) | OpenGL (`gl_driver` opengl32) | GL 1.1, `WGL_EXT_swap_control` (optional) | **Runs**: gates 8.1 and 8.2 passed (2026-11-17); `demo1` 382 fps on the test PC |

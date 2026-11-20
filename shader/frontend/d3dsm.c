@@ -1636,7 +1636,7 @@ int sh_parse_tokens(const u32 *tokens, u32 count, const struct sh_parse_opts *op
 
     r = decode(f);
     if (!r && f->major >= 2)
-        r = ERR(SH_ERR_UNSUPPORTED, "%s_%lu_%lu: the shader model %lu front end is not implemented yet",
+        r = ERR(SH_ERR_UNSUPPORTED, "%s_%lu_%lu: shader model %lu is not supported",
                 stage_prefix(f), (unsigned long)f->major, (unsigned long)f->minor, (unsigned long)f->major);
     if (r) { free(f->di); return r; }
 

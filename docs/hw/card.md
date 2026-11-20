@@ -149,11 +149,9 @@ skip without it. No listing of it is committed: `test_bios` makes the
 nvbios listing of the init scripts from the ROM at test time
 (`tools/gen/nvbios_fixture.py`, 2026-11-18), and the always-on listing
 comparison runs on the synthetic ROM (`core/tests/bios/synthetic-scripts.txt`).
-`ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz` recorded nouveau's 15232
-dword reads of PROM (0x300000-0x30edff), the whole 60928-byte image;
-those reads are stripped from the trace in the whole git history (a
-comment line marks where, 2026-11-18; `docs/history/public-release.md`
-item 2).
+nouveau reads PROM (0x300000-0x30edff) in 15232 dword reads at bind, the
+whole 60928-byte image; `ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz`
+leaves those reads out (a comment line marks where).
 
 ### Tables (DCB, I2C, display scripts, PLL limits)
 

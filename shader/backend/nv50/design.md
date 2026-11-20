@@ -381,14 +381,14 @@ programs only; the backend translates exactly what they produce. Anything
 else in the IR (design.md of the IR, its sm2/sm3 parts) fails with
 `SH_ERR_UNSUPPORTED` and a message naming it:
 
-| Not translated | Where it stops | What the NV50 has for it |
-| --- | --- | --- |
-| control flow (`IF`, `REP`, `LOOP`, `CALL`, ...) | `lower.c` | `bra`, `joinat`/`join`, `prebrk`/`brk`, `call`/`ret` (g80.c `tabc`); the first-use loads of `lower.c` and the intervals of `ra.c` assume straight-line code |
-| predicates (`SETP`, predicated instructions) | `lower.c` | `$c` registers; `set` to `$c0` is used for selects already |
-| derivatives (`DSX`, `DSY`) | `lower.c` | `quadop` (Mesa `emitQUADOP`) |
-| gradients (`TXD`), vertex texture fetch | `lower.c` | gradients by quad operations (Mesa); `texlod` in vertex programs |
-| relative temp, input or output addressing; constants relative to `aL` | `lower.c` | address registers |
-| VPOS, VFACE and other fragment inputs beyond the position | `link.c` | Mesa's `SV_POSITION` / `SV_FACE` handling |
+| Not translated | Where it stops |
+| --- | --- |
+| control flow (`IF`, `REP`, `LOOP`, `CALL`, ...) | `lower.c` |
+| predicates (`SETP`, predicated instructions) | `lower.c` |
+| derivatives (`DSX`, `DSY`) | `lower.c` |
+| gradients (`TXD`), vertex texture fetch | `lower.c` |
+| relative temp, input or output addressing; constants relative to `aL` | `lower.c` |
+| VPOS, VFACE and other fragment inputs beyond the position | `link.c` |
 
 Explicit LOD and bias (`texlod`, `texbias`, IR `TXL` and `TEX` with
 `IR_INSTF_TEX_BIAS`) are emitted directly, which is right only while the
@@ -402,5 +402,6 @@ more than COLOR0 and no test covers them. Only long (64-bit) forms with
 7-bit register fields are emitted, so the 64-register limit of the
 immediate forms does not apply (128 registers).
 
-Shader models 2 and 3 were planned as phase 7 and dropped (2026-11-07,
-`docs/history.md`).
+Shader models 2 and 3 are not supported; the decision, and the notes on
+what the NV50 has for each row above, are in `docs/history.md`
+"Overturned and parked".

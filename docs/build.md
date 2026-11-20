@@ -288,7 +288,7 @@ not part of the driver and lives in its own repository.
 ## `make clean`
 
 Removes `build/` and `install/out/` and runs `clean` in `vxd`, `drv16`,
-`hal32` and `tab32` (errors ignored). The guest tools live under
+`hal32`, `gl32` and `tab32` (errors ignored). The guest tools live under
 `build/win98/` and go with `build/`.
 
 ## Generators and committed generated files

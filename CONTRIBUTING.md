@@ -7,8 +7,10 @@ everyone, people and coding agents alike (`CLAUDE.md` repeats them).
 
 1. **Caps follow passing tests.** Never advertise a shader version, texture
    format or multisample type without a passing conformance test
-   (`shader/tests`, `tests/sdk`, the VM test programs). Games pick code
-   paths from caps and fail in confusing ways otherwise.
+   (`shader/tests`, `tests/sdk`, the VM test programs), and no OpenGL
+   extension, pixel format or `GL_MAX_*` value in `gl/caps.c` without a
+   passing `gl-gpu` scene and `gltest` case. Games pick code paths from
+   caps and fail in confusing ways otherwise.
 2. **`core/` and `shader/` compile with both GCC and Open Watcom** in the
    C99 subset `docs/toolchain.md` describes; `make watcom-check` enforces
    it.
@@ -86,21 +88,21 @@ counts: `docs/testing.md`.
 Commits are small and name the part or track: `fifo: create IB-mode
 channel`, `disp: policy: ...`, `docs: ...`. Work happens on `main`;
 larger restructurings on a short-lived branch merged back. Push only when
-the owner asks.
+the maintainer asks.
 
 ## Bugs in other projects
 
 Bugs found in vmdisp9x, QuickInstall, distro packages, envytools and the
 like go into `issues/` (gitignored), one Markdown file per issue: title,
 link to the affected repository or tracker, status (ready / draft),
-description, reproduction, evidence. The owner files them. The finding
+description, reproduction, evidence. The maintainer files them. The finding
 itself still goes into our docs like any other.
 
 ## Private matters
 
-The repository is public. Problems of the owner's own PCs that are not
+Problems of a contributor's own PCs that are not
 about the driver (a test PC's restart hang, its USB drivers, BIOS resets,
-reinstalls), the owner's other devices and projects, purchases and
+reinstalls), other devices and projects, purchases and
 personal plans go into `journal.md` at the repository root (gitignored),
 dated and with the file they concern. A tracked document keeps only what
 the driver needs, in neutral words ("the test PC", "an external USB

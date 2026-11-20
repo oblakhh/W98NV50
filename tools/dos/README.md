@@ -3,7 +3,7 @@
 Small DOS programs, built with Open Watcom, that look at the PCI bus and
 at what DOS programs and games meet on the card: in plain DOS before
 Windows, and in a full-screen DOS box under the driver. They are in the
-bare-metal kit's `BENCH\` (install/BAREMETAL.md sections 2 and 6) and
+bare-metal kit's `BENCH\` (install/BAREMETAL.md sections 2 and 6; `PCISET` is built but not in the kit) and
 write their answers to the screen, to a log file on C: and, step by
 step, to port 0xE9 (QEMU's debugcon in the VM, so the last step before a
 crash is on the host). How they are used: [docs/tools.md](../../docs/tools.md).

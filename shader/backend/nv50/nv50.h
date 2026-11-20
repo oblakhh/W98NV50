@@ -13,10 +13,8 @@
  *   nv50_ra          first-fit interval allocation (ra.c)
  *   nv50_emit        LIR -> 64-bit NV50 instructions (emit.c, isa.h)
  *
- * The LIR is straight-line. Control flow (sm2/sm3) will add basic blocks
- * and liveness across them; the passes are written per instruction list
- * so that extension stays local (see design.md "7. What the backend does not
- * translate"). Portable C subset (CLAUDE.md rule 2).
+ * The LIR is straight-line: control flow (sm2/sm3) is not translated
+ * (design.md "7. What the backend does not translate"). Portable C subset (CLAUDE.md rule 2).
  */
 #ifndef NV50_SH_BACKEND_NV50_H
 #define NV50_SH_BACKEND_NV50_H

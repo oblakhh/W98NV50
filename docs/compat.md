@@ -176,7 +176,7 @@ What it does that mattered:
   set, and Windows stayed in 3DMark's mode (2026-11-06,
   `docs/hw/display.md`).
 - **Its CPU test reports that it cannot run**; the message has not been
-  read. The VM's CPU (`-cpu pentium3`) has SSE and 98 SE enables it.
+  read. The VM's CPU (`-cpu pentium3,+sse2`) has SSE and 98 SE enables it.
 - **Not run**: the Image Quality tests (0 of 2 in the default run) and
   runs at 32 bpp or another resolution; the per-test numbers above were
   read off photos. Both are tracked in [open-points.md](open-points.md).
@@ -750,8 +750,8 @@ advertised multisample types (2026-11-10).
 
 ## Max Payne 2 (v1.01)
 
-**State: runs with its shaders.** German version. tests/games.md lists it
-as "DX9 runtime, DX8-level device"; whether it calls d3d8.dll or d3d9.dll
+**State: runs with its shaders.** German version. It runs on the DX8-level device;
+whether it calls d3d8.dll or d3d9.dll
 is not recorded (runtime.md §8): its files name both (`d3d8.dll` in the
 renderer `e2driver/e2_d3d8_driver_mfc.dll`, `d3d9.dll` in `MaxPayne2.exe`
 and `SysInfo.dll`), and nothing of OpenGL (2026-11-15).
@@ -1518,7 +1518,7 @@ capture viewer running; the minimum is the level's start):
   ["OpenGL against Direct3D: where the time
   goes"](#opengl-against-direct3d-where-the-time-goes) below.
   `GL_NV_vertex_array_range` is not offered
-  ([open-points.md](open-points.md)).
+  ([roadmap.md](roadmap.md) item 2).
 - A screenshot taken through GDI during a run costs frames: runs with
   four to six screenshots gave 113 to 152 (OpenGL) and 198 to 211
   (Direct3D) in the fly-by; the table's runs have none.
@@ -1972,8 +1972,7 @@ flip chain, `docs/hw/3d.md`):
 
 At 4x OpenGL keeps 46 % of its 1x rate, Direct3D 52 %: a frame costs
 OpenGL 6.0 ms more at 4x, Direct3D 3.7 ms. Inferred, not measured
-apart: the renderer calls `glFinish` every frame
-([open-points.md](open-points.md)), so the GPU's added time at 4x adds to the CPU's
+apart: the renderer calls `glFinish` every frame, so the GPU's added time at 4x adds to the CPU's
 instead of overlapping it as under Direct3D; the resolve and the copy
 are 1.1 ms of it (docs/hw/3d.md). The minimum frame rate is 49 to 50 at
 4x, 39 at 8x, 70 at 1x on OpenGL (44 and 59 on Direct3D). **A GDI
@@ -2272,8 +2271,7 @@ repository). Table: tests/sdk/README.md.
 
 ## DirectX 9 SDK samples
 
-Not run. tests/sdk/README.md lists the planned set (Oct 2004 or earlier,
-98-compatible); with Direct3D ending at DX8.1 they matter only as DX9
+Not run. With Direct3D ending at DX8.1 they matter only as DX9
 applications on the DX8-level device (runtime.md §8).
 
 ## Wine's test suites

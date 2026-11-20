@@ -15,7 +15,7 @@ one of them has a bug; fix both. The overview of the compiler is
 
 The IR can express shader models 2 and 3 (control flow, predicates,
 integer and boolean constants, derivatives, explicit-LOD texturing);
-nothing the driver feeds it produces them today: the D3D front end
+nothing the driver feeds it produces them: the D3D front end
 accepts shader model 1 for the HAL (`SH_LEVEL_SM1`), and the backend
 rejects the rest with `SH_ERR_UNSUPPORTED` (backend design.md section 7).
 

@@ -50,7 +50,7 @@ runtime · Applications · Tools, tests and environment
   material".
 - **`ref/README.md` says `dumps/` holds "the VBIOS image"**; it never
   did. Closes when: the owner corrects the sentence. Evidence:
-  `docs/history.md` decision log 2026-11-01 (no VBIOS in git).
+  `docs/history.md` decision log 2026-10-30 (no VBIOS in git).
 - **Upstream reports to file** (`issues/`, gitignored). Ready:
   `envytools-rnndb-vga-cr-start-address-and-g80-head-stat`,
   `nethid-i3-usb-unconfigured`, `nethid-win98-vm-first-test`,
@@ -63,7 +63,7 @@ runtime · Applications · Tools, tests and environment
   filed or dropped.
 - **Golden images.** Comparisons against Windows XP with NVIDIA's driver
   on the same card (`tests/golden/`, judged by
-  `tools/capture/compare.py`) are planned and none exists; the gates are
+  `tools/capture/compare.py`) were planned in the design and none exists; the gates are
   judged by the test programs' own references and by eye. Wine's ddraw
   and d3d8 suites are the other outside reference (they need Unicode
   stubs or a separate KernelEx image; their cases are ported into
@@ -75,13 +75,6 @@ runtime · Applications · Tools, tests and environment
   design document (archived as `docs/history/DESIGN-2026-11.md`). Refresh it from `docs/design.md` at milestones, or
   retire it with a pointer to the repository. Closes when: decided.
   Evidence: `docs/history.md` "Overturned and parked".
-- **Publishing 0.9.0.** Name the tag (`v0.9.0` or other) and choose
-  where `nv50-legacy-0.9.0.zip` goes. The public remote still holds the
-  history before the rewrite of 2026-11-18 (`main` and `p0-hw-bringup`
-  up to c116763): a force push of `main`, deleting `p0-hw-bringup`, and
-  GitHub support's purge or a new repository. Closes when: tagged,
-  published, and the remote holds only the rewritten history. Evidence:
-  `docs/history/public-release.md` item 2; `docs/history.md` 2026-11-18.
 - **The game list.** DX6/7 and DX8 titles beyond the ones run so far
   are not chosen; users' reports after 0.9.0 may choose them. Closes
   when: the titles are named in `tests/games.md` and on the games disk.
@@ -97,9 +90,7 @@ runtime · Applications · Tools, tests and environment
   `docs/design.md` "Phases and gates" (gates 8.6, 8.8); `docs/compat.md`
   "OpenGL in the games directory".
 
-Settled, for reference: the monitor EDID's serial is masked in
-the whole history (`docs/history.md` 2026-11-18). A second card, the
-GeForce 8800 GT, is roadmap item 3 with its plan in
+A second card, the GeForce 8800 GT, is roadmap item 3 with its plan in
 `docs/plans/8800gt.md`, not an open point here.
 
 ### Hands-on tests

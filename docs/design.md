@@ -38,8 +38,8 @@ DirectX 8.1 feature level, so DirectDraw and every Direct3D version from
 3 through 8.1 run directly on the hardware, with no OpenGL or Wine
 translation layer in between, and it adds an OpenGL ICD for the OpenGL
 games of the era. Most Windows 98 games stop at DirectX 8.1, and so does
-the driver; DirectX 9 applications still run, through the 9.0c runtime on
-the DX8-level device.
+the driver; DirectX 9 applications that need no more are expected to run
+through the 9.0c runtime on the DX8-level device (untested).
 
 | Item | Detail |
 | --- | --- |
@@ -57,7 +57,7 @@ the DX8-level device.
 3. **Direct3D fixed function.** T&L, multitexturing, DXT compression, cube
    maps: the DX6 and DX7 era, and the DX5 interfaces before them.
 4. **Shader model 1.** Vertex shader 1.1, pixel shader 1.1 to 1.4, vertex
-   streams, volume textures, point sprites: the DX8 and DX8.1 era, where
+   streams, point sprites: the DX8 and DX8.1 era, where
    most Windows 98 games live.
 5. **Native display.** Modesetting through the display engine, with
    flat-panel scaling, clone mode, gamma ramps and a hardware cursor, and a
@@ -241,8 +241,7 @@ account.
 
 **Display policy** (`docs/display-policy.md`): ports and screens, the
 primary's limits, a second screen on head 1 for clone mode, per-port
-scaling on digital screens (none, centre, full, aspect; aspect is the
-default), the refresh default for analog screens.
+scaling on digital screens (centre, the default; full; aspect), the refresh default for analog screens.
 
 **Screens plugged in while Windows runs** are found by a rescan, not by
 an interrupt: `DISP_RESCAN` looks again at every port but the primary's
@@ -261,7 +260,7 @@ through its own channel.
 | --- | --- |
 | `CreateSurface` / `DestroySurface` | Driver-allocated through `BO_ALLOC`. Every application surface is pitch-linear (that is what Lock hands out); render targets and depth buffers get a block-linear shadow the GPU draws into, textures a block-linear GPU copy. |
 | `Blt` | NV50_2D copies, fills, source colour keys and filtered stretches; ROPs other than SRCCOPY, destination keys, mirroring stay with DirectDraw's emulation. |
-| `Flip` | Native path: a new scanout base through the display engine; VBE path: the VGA CRTC start address. Three vsync modes from the tab (application / on / off), a frame limit at fractions of the refresh, and a pacing rule that keeps the CPU at most two frames ahead (`FLIP_LEAD`). |
+| `Flip` | Native path: a new scanout base through the display engine; VBE path: the VGA CRTC start address. Three vsync modes from the tab (application / on / off), a frame limit in frames per second (`fps_max`), and a pacing rule that keeps the CPU at most two frames ahead (`FLIP_LEAD`). |
 | `Lock` | A direct pointer after a wait for the GPU (`DDLOCK_DONOTWAIT` is not honoured; there is no Unlock callback). A render target's shadow is resolved into the linear surface on Lock, and the next draw re-reads it. A 16-bit Z buffer's lock converts the Z32 depth to R16 on the GPU into a system-memory twin and writes changes back. |
 | `GetBltStatus` / `GetFlipStatus` | Fence check, never blocks. |
 | `WaitForVerticalBlank` / `GetScanLine` | The head's line counter (`SCANOUT_STATUS`). |
@@ -282,12 +281,12 @@ draw arrives. `hal32/design.md` is the detailed account.
 `DrawPrimitives2`, `ValidateTextureStageState`, `Clear2`, the extended
 caps and the texture format list), the DX8 additions through
 `GetDriverInfo2` (`D3DCAPS8`, the DX8 format list with the multisample
-types, the DP2 tokens for streams, index buffers, shaders, state blocks and
-volume textures), and the DX5/DX6 render states of the older interfaces,
+types, the DP2 tokens for streams, index buffers, shaders and state blocks), and the DX5/DX6 render states of the older interfaces,
 mapped onto stage 0. One HAL serves all runtimes: the DirectX 9.0c runtime
 on Windows 9x drives ddraw, d3d8 and d3d9 interfaces through this same
 driver, with older interfaces mapped onto the newer tokens by the runtime.
-DX9 applications run on the DX8-level caps. Legacy support reaches down to
+DX9 applications get the DX8-level caps (untested: `docs/ddi/runtime.md`
+section 8). Legacy support reaches down to
 DirectX 5 without costing the newer paths: the DX5/DX6 states, colour
 keying, 16-bpp dither and L6V5U5 run only when an application asks for
 them.
@@ -480,7 +479,7 @@ FSAA level and the fan mode. Settings live in
 `HKLM\Software\nvlegacy\nv50`; the VxD reads and writes them
 (`SETTINGS_GET/SET`), nv50.drv re-sets the mode through an escape when the
 display settings change, and the HAL and the ICD read them per process.
-The fan has three modes (auto, a fixed floor, VBIOS); no mode may go below
+The fan has three modes (auto, a fixed floor, do not control); no mode may go below
 the VBIOS's minimum duty. The card stays at its VBIOS boot clocks: the
 driver reads the clocks and never reprograms them.
 

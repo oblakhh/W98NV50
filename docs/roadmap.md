@@ -66,8 +66,8 @@ textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,
 be added empty if a binary insists). Not planned unless a game needs them:
 `GL_ATI_texture_env_combine3`, `GL_ARB_texture_env_crossbar`,
 `GL_EXT_secondary_color`, `GL_EXT_fog_coord`, texture units 3 and 4,
-vendor vertex-buffer extensions and `GL_NV_vertex_array_range`. Whether
-S3TC is offered is an open decision (`docs/open-points.md`).
+vendor vertex-buffer extensions and `GL_NV_vertex_array_range`. S3TC is
+not offered (`docs/history.md` "Overturned and parked").
 
 **Gates.** 8.6 (the Quake III-engine games: Jedi Knight II, Elite Force,
 Soldier of Fortune II, Alice, Allied Assault) and 8.8 (Serious Sam: The

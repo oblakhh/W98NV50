@@ -35,7 +35,7 @@ out through `vmget.sh` (C:, VM off for fresh files), the transfer disk
 
 **The dev loop** is `make win98`, `tools/vm/cycle.sh` (graceful
 shutdown, deploy, boot with the agent's port, startup menu, wait for the
-display driver), then `tools/vm/gates.sh` (the six gate programs through
+display driver), then `tools/vm/gates.sh` (the six gate runs of ddtest, d3dtest, d3d8test and gammatest through
 `runtest.sh`, `--hal` for the multi-process tests) and, where they
 apply, `run3dm.sh` (3DMark2001 SE), `dosbox-rt.sh` (DOS box round
 trips) and `gl-dosbox.sh` (an OpenGL window across DOS box switches).
@@ -108,8 +108,8 @@ All 32-bit tools are CRT-free MinGW programs (their own entry point,
 the Win16 ones are Open Watcom programs audited with `check_ne.py`. Their
 lines go where the driver's go (`tlog.h`): port 0xE9 in the VM, the VxD's
 ring on a PC, each line prefixed with the tool's name. A check is `ok` or
-`FAIL`, the last line counts the failures, 0 is the pass. The gate
-programs (gdibench, ddtest, d3dtest, d3d8test, gammatest, gltest) grow
+`FAIL`, the last line counts the failures, 0 is the pass. The test
+programs the gates rest on (gdibench, ddtest, d3dtest, d3d8test, gammatest, gltest) grow
 with every feature: a feature is advertised once its scene passes (rule
 1). The probes (dispprobe, glprobe, vbetest, the hello loader, xmmtest,
 inputtest, sehtest) each answer one question about Windows 98 or the
@@ -149,8 +149,8 @@ on a bare-metal PC and in the VM (through `VM_AGENT_PORT`, environment.md
 5.17).
 
 **Its own repository: nvagent.** The agent, its input VxD and the host
-client are not part of the driver and live in their own repository (its
-history kept, `git subtree split`), not in the kit. Where it is found:
+client are not part of the driver and live in their own repository, not in
+the kit. Where it is found:
 `$NVAGENT_DIR`, default `../nvagent` next to this repository (a relative
 path counts from this repository's root). `make` there builds
 `build/nvagent/nvagent.exe` and `build/nvinput/nvinput.vxd` with the same

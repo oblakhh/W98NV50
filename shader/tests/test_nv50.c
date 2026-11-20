@@ -925,7 +925,7 @@ static void test_api(void)
             }
         }
     }
-    /* control flow: valid IR the backend does not translate yet */
+    /* control flow: valid IR the backend does not translate */
     {
         struct sh_ir_module m;
         struct ir_inst *in;

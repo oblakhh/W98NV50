@@ -17,7 +17,7 @@ in `docs/hw/`, and where the two disagree the card is right.
 Contents: Why it exists, and the independence rule; Files; API as
 implemented; What is modelled, and how faithfully; Not modelled; NVIDIA
 class headers; Where the model follows nouveau or Mesa; Disagreements
-between the sources; What the core port should expect from the model;
+between the sources; What the core can expect from the model;
 Tests.
 
 ## Why it exists, and the independence rule
@@ -258,7 +258,7 @@ the others are actions:
 | RAMHT SEARCH | — | SEARCH 16/32/64/128, SEARCH_FULL | always SEARCH_FULL | probes that many entries (full table with SEARCH_FULL) |
 | ctxprog size | envydis/ctx.c: "PC has 9 valid bits ... max. 512 insns" | — | `ctxprog_max = 512` | agree: 512 |
 
-## What the core port should expect from the model
+## What the core can expect from the model
 
 These follow from the documentation reading above. When the core trips
 one of them, the core or the model is wrong, and the table above says

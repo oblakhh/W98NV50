@@ -29,8 +29,8 @@ The details are in the [release notes](RELEASE-NOTES.md#dos-games).
 
 ## What you need
 
-- A **GeForce GTS 250** with the G92b chip. Other cards, the 8800 GT
-  among them, are not supported yet, but work is in progress.
+- A **GeForce GTS 250** with the G92b chip. Other cards are not supported;
+  the 8800 GT is next on the [roadmap](docs/roadmap.md), not started.
 - **Windows 98 Second Edition**, with DirectX 9.0c recommended.
 - A CPU with **SSE2** (Pentium 4, Athlon 64 or later).
 
