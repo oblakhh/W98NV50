@@ -1,7 +1,10 @@
 # gl_impl.in - the GL 1.1 entries gl/ implements as gli_<Name>(struct gl_context *c, ...)
-# (tools/gen/gldispatch.py; the other Vertex/Color/TexCoord/Normal/Rect forms and the
-# d forms of the matrix calls are derived from these, everything else is a stub).
-# One name a line, in the order of gl/*.c.
+# (tools/gen/gldispatch.py; the other Vertex/Color/TexCoord/Normal/Rect/RasterPos/Index/
+# EvalCoord forms, the d forms of the matrix and grid calls, PixelStoref, PixelTransferi
+# and EdgeFlagv are derived from these, everything else is a stub). One name a line, in
+# the order of gl/*.c. Since docs/plans/gl11-plan.md WP0 every GL 1.1 entry has its gli_
+# function in the file of the package that implements it; one not implemented yet is a
+# skeleton calling gl_stub_hit (the open entries: grep -c gl_stub_hit gl/*.c).
 
 # context.c
 GetError
@@ -62,13 +65,13 @@ Fogfv
 Fogi
 Fogiv
 Hint
-PixelStorei
 DrawBuffer
 ReadBuffer
-CallList
-CallLists
-IsList
-DeleteLists
+LineStipple
+PolygonStipple
+GetPolygonStipple
+LogicOp
+EdgeFlag
 # get.c, caps.c
 GetBooleanv
 GetIntegerv
@@ -76,7 +79,6 @@ GetFloatv
 GetDoublev
 GetString
 # fb.c
-Clear
 ReadPixels
 # tex.c
 GenTextures
@@ -98,6 +100,8 @@ TexEnviv
 GetTexEnvfv
 GetTexEnviv
 ActiveTextureARB
+PrioritizeTextures
+AreTexturesResident
 # imm.c (GL_ARB_multitexture)
 MultiTexCoord4fARB
 # matrix.c (clip planes)
@@ -149,3 +153,77 @@ ArrayElement
 DrawArrays
 DrawElements
 DrawRangeElements
+# clear.c (WP5)
+Clear
+# list.c (WP1)
+NewList
+EndList
+CallList
+CallLists
+GenLists
+DeleteLists
+IsList
+ListBase
+# attrib.c (WP2)
+PushAttrib
+PopAttrib
+PushClientAttrib
+PopClientAttrib
+# pixel.c (WP3)
+PixelStorei
+PixelTransferf
+PixelMapfv
+PixelMapuiv
+PixelMapusv
+GetPixelMapfv
+GetPixelMapuiv
+GetPixelMapusv
+# rpos.c (WP3)
+RasterPos4f
+# drawpix.c (WP3)
+Bitmap
+DrawPixels
+CopyPixels
+PixelZoom
+# teximage.c (WP4)
+TexImage1D
+TexSubImage1D
+CopyTexImage1D
+CopyTexImage2D
+CopyTexSubImage1D
+CopyTexSubImage2D
+GetTexImage
+GetTexLevelParameterfv
+GetTexLevelParameteriv
+# eval.c (WP6)
+Map1d
+Map1f
+Map2d
+Map2f
+MapGrid1f
+MapGrid2f
+EvalCoord1f
+EvalCoord2f
+EvalPoint1
+EvalPoint2
+EvalMesh1
+EvalMesh2
+GetMapdv
+GetMapfv
+GetMapiv
+# select.c (WP7)
+RenderMode
+SelectBuffer
+FeedbackBuffer
+InitNames
+LoadName
+PushName
+PopName
+PassThrough
+# index.c (WP9)
+Indexf
+ClearIndex
+IndexMask
+# accum.c (WP9)
+Accum
+ClearAccum

@@ -28,7 +28,9 @@ Output (committed, gl/gen/; `make test` regenerates into build/ and diffs):
   gl_entries.c the 336 entry points: implemented ones call gli_<Name> with the
                current context; the families below are derived from one
                implemented entry (Vertex*, Color*, TexCoord*, Normal*, Rect*,
-               the d forms of the matrix calls); every other entry is a stub
+               the d forms of the matrix calls, PixelStoref; RasterPos*,
+               Index*, EvalCoord*, MapGrid*d, PixelTransferi, EdgeFlagv);
+               every other entry is a stub
                that sets GL_INVALID_OPERATION and logs its name once
                (gl_stub_hit). Then the table in GLDISPATCHTABLE order and the
                names. After them the extension entries of glext.in
@@ -217,6 +219,25 @@ def derive(name, params, impl):
         return m.group(1) + "Matrixf", None     # converted through a float copy
     if name == "PixelStoref" and "PixelStorei" in impl:
         return "PixelStorei", ["pname", "(GLint)param"]
+    # the GL 1.1 completion (docs/plans/gl11-plan.md 3.1)
+    m = re.match(r"^RasterPos([234])([sifd])(v?)$", name)
+    if m and "RasterPos4f" in impl and name != "RasterPos4f":
+        n = int(m.group(1))
+        return "RasterPos4f", ["(GLfloat)" + x for x in comps(params, n)] + ["0.0f", "0.0f", "0.0f", "1.0f"][n:]
+    m = re.match(r"^Index(d|f|i|s|ub)(v?)$", name)
+    if m and "Indexf" in impl and name != "Indexf":
+        return "Indexf", ["(GLfloat)" + comps(params, 1)[0]]     # an index is no colour: not normalised (2.7)
+    m = re.match(r"^EvalCoord([12])([df])(v?)$", name)
+    if m and "EvalCoord%sf" % m.group(1) in impl and name != "EvalCoord%sf" % m.group(1):
+        n = int(m.group(1))
+        return "EvalCoord%df" % n, ["(GLfloat)" + x for x in comps(params, n)]
+    m = re.match(r"^MapGrid([12])d$", name)
+    if m and "MapGrid%sf" % m.group(1) in impl:
+        return "MapGrid%sf" % m.group(1), [("(GLfloat)" + nm) if t == "GLdouble" else nm for t, nm in split_params(params)]
+    if name == "PixelTransferi" and "PixelTransferf" in impl:
+        return "PixelTransferf", ["pname", "(GLfloat)param"]
+    if name == "EdgeFlagv" and "EdgeFlag" in impl:
+        return "EdgeFlag", ["flag[0]"]
     return None
 
 
@@ -236,7 +257,17 @@ def derive_ext(name, params, impl):
     return None
 
 
+def unclash(params):
+    """a parameter named c (glIndex*, glClearIndex) is c_ in the generated code:
+    c is the context there"""
+    if params == "void":
+        return params
+    return ", ".join(re.sub(r"(\W)c$", r"\1c_", p) for p in params.split(", "))
+
+
 def gen(ents, impl, outdir, xents=()):
+    ents = [(n, r, unclash(p)) for n, r, p in ents]
+    xents = [(n, r, unclash(p), x) for n, r, p, x in xents]
     impl_set = set(impl)
     names = [n for n, _, _ in ents]
     xnames = [n for n, _, _, _ in xents]
@@ -262,7 +293,9 @@ def gen(ents, impl, outdir, xents=()):
     h.append("/* the entry points in GLDISPATCHTABLE order, and their names (\"glNewList\", ...) */")
     h.append("extern const gl_proc gl_entry_table[GL_E_COUNT];")
     h.append("extern const char *const gl_entry_names[GL_E_COUNT];")
-    h.append("/* entries implemented by gl/ itself (gl_impl.in) or derived from one: 1, a stub: 0 */")
+    h.append("/* entries with a gli_ function (gl_impl.in) or derived from one: 1, a generated stub: 0. A")
+    h.append(" * gli_ skeleton that still calls gl_stub_hit counts as 1: the open entries are")
+    h.append(" * the gl_stub_hit calls in gl/'s files (docs/plans/gl11-plan.md 3.1) */")
     h.append("extern const unsigned char gl_entry_implemented[GL_E_COUNT];")
     h.append("")
     h.append("/* one pointer type per entry (the scenes and the shells call through these) */")

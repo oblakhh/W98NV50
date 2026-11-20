@@ -32,10 +32,13 @@ int main(void)
         impl += gl_entry_implemented[i];
         for (j = 0; j < i; j += 7) CHECKF(t[j] != t[i] || i == j, "entries %u and %u share a function", i, j);
     }
-    printf("test_gl_table: %u of 336 entries implemented or derived\n", impl);
+    printf("test_gl_table: %u of 336 entries have a gli_ function or derive from one\n", impl);
     CHECK(gl_entry_implemented[GL_E_Clear] && gl_entry_implemented[GL_E_Color3ub] && gl_entry_implemented[GL_E_Vertex2d]);
     CHECK(gl_entry_implemented[GL_E_Lightfv] && gl_entry_implemented[GL_E_Materialfv]);   /* G21 */
-    CHECK(!gl_entry_implemented[GL_E_LineStipple] && !gl_entry_implemented[GL_E_TexImage1D]);
+    /* since docs/plans/gl11-plan.md WP0 every entry has a gli_ function or
+     * derives from one; those not implemented yet are skeletons that
+     * behave as the generated stubs did */
+    CHECK(impl == 336 && gl_entry_implemented[GL_E_LineStipple] && gl_entry_implemented[GL_E_RasterPos2i]);
     /* a stub: GL_INVALID_OPERATION, its name once in the log */
     CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     {
@@ -49,6 +52,16 @@ int main(void)
         CHECK(G(GetError)() == GL_NO_ERROR);
         CHECK(G(GenLists)(1) == 0);
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
+        /* a derived entry of a skeleton is named as the program called it,
+         * once per entry as before */
+        lines = F.lines;
+        G(RasterPos2i)(1, 2);
+        CHECK(G(GetError)() == GL_INVALID_OPERATION);
+        CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glRasterPos2i not implemented") != NULL);
+        G(RasterPos3f)(1, 2, 3);
+        CHECK(F.lines == lines + 2 && strstr(F.last_line, "gl: glRasterPos3f not implemented") != NULL);
+        G(RasterPos2i)(1, 2);
+        CHECK(F.lines == lines + 2 && G(GetError)() == GL_INVALID_OPERATION);
     }
     /* a GL error is loud (4.8): the first of each entry and process is in
      * the log with the entry's name, an enumerated argument with its values */

@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * state.c - the state tracker: GL 1.1's per-fragment, rasterisation and
- * pixel-store state with its initial values (GL 1.1 tables 6.x) and the
- * dirty groups the emitters follow (hwstate.c, gl_int.h GL_D_*).
+ * state.c - the state tracker: GL 1.1's per-fragment and rasterisation
+ * state with its initial values (GL 1.1 tables 6.x) and the dirty groups
+ * the emitters follow (hwstate.c, gl_int.h GL_D_*). The pixel store is
+ * pixel.c's, the display lists list.c's (docs/plans/gl11-plan.md WP0).
  *
  * Errors follow the specification: an enum outside the accepted set is
  * GL_INVALID_ENUM, a negative size GL_INVALID_VALUE, any of these between
@@ -534,7 +535,7 @@ void gli_Fogiv(struct gl_context *c, GLenum pname, const GLint *params)
     fog(c, pname, v);
 }
 
-/* ------------------------------------------------------------ hints, pixel store, buffers */
+/* ------------------------------------------------------------ hints, buffers */
 
 /* 5.6: every GL 1.1 target is kept and answered by glGet; none changes
  * what gl/ draws. Interpolation is perspective-correct and fog is
@@ -566,39 +567,6 @@ void gli_Hint(struct gl_context *c, GLenum target, GLenum mode)
     if (!follows && !(gl_scr.hint_logged & (1u << i))) {
         gl_scr.hint_logged |= (u8)(1u << i);
         gl_log("glHint(0x%x, 0x%x) kept, not followed: %s", target, mode, what[i]);
-    }
-}
-
-void gli_PixelStorei(struct gl_context *c, GLenum pname, GLint param)
-{
-    GL_OUTSIDE(c);
-    switch (pname) {
-    case GL_PACK_ALIGNMENT:
-    case GL_UNPACK_ALIGNMENT:
-        if (param != 1 && param != 2 && param != 4 && param != 8) {
-            gl_error(c, GL_INVALID_VALUE);
-            return;
-        }
-        if (pname == GL_PACK_ALIGNMENT) c->pack.alignment = param;
-        else c->unpack.alignment = param;
-        return;
-    case GL_PACK_ROW_LENGTH: case GL_PACK_SKIP_ROWS: case GL_PACK_SKIP_PIXELS: case GL_PACK_SWAP_BYTES:
-    case GL_PACK_LSB_FIRST: case GL_UNPACK_ROW_LENGTH: case GL_UNPACK_SKIP_ROWS: case GL_UNPACK_SKIP_PIXELS:
-    case GL_UNPACK_SWAP_BYTES: case GL_UNPACK_LSB_FIRST:
-        if (param < 0) {
-            gl_error(c, GL_INVALID_VALUE);
-            return;
-        }
-        if (param == 0) return;         /* the initial value: what gl/ does anyway */
-        /* G19 (plan 5.4): row lengths and skips are not implemented yet */
-        gl_error(c, GL_INVALID_OPERATION);
-        if (!(c->logged & GL_LOG_PIXSTORE)) {
-            c->logged |= GL_LOG_PIXSTORE;
-            gl_log("glPixelStorei(0x%x, %d) not implemented", pname, param);
-        }
-        return;
-    default:
-        gl_error(c, GL_INVALID_ENUM);
     }
 }
 
@@ -637,58 +605,36 @@ void gli_ReadBuffer(struct gl_context *c, GLenum b)
     c->st.read_buffer = b;
 }
 
-/* ------------------------------------------------------------ display lists (none is defined) */
+/* ------------------------------------------------------------ stipples, logic op, edge flag (WP5) */
 
-/* Display lists are not implemented (plan G12): glNewList and glGenLists
- * are stubs, so no list is ever defined. Calling a list that is not
- * defined does nothing and is no error (GL 1.1 5.4), between glBegin and
- * glEnd too, so glCallList and glCallLists are accepted, logged once a
- * context. Quake III calls glCallList for a surface type no shipped map
- * has (code/renderer/tr_surface.c RB_SurfaceDisplayList). */
-static void no_list(struct gl_context *c, const char *what)
+/* skeletons with the stub behaviour until docs/plans/gl11-plan.md WP5 builds them */
+void gli_LineStipple(struct gl_context *c, GLint factor, GLushort pattern)
 {
-    if (!(c->logged & GL_LOG_LISTS)) {
-        c->logged |= GL_LOG_LISTS;
-        gl_log("%s: no display list is defined (display lists are not implemented): nothing called", what);
-    }
+    gl_stub_hit(gl_entry_cur);
 }
 
-void gli_CallList(struct gl_context *c, GLuint list)
+void gli_PolygonStipple(struct gl_context *c, const GLubyte *mask)
 {
-    (void)list;
-    no_list(c, "glCallList");
+    gl_stub_hit(gl_entry_cur);
 }
 
-/* the lists are not read: none of them could name a list */
-void gli_CallLists(struct gl_context *c, GLsizei n, GLenum type, const GLvoid *lists)
+void gli_GetPolygonStipple(struct gl_context *c, GLubyte *mask)
 {
-    (void)lists;
-    if (n < 0) {
-        gl_error(c, GL_INVALID_VALUE);
-        return;
-    }
-    switch (type) {
-    case GL_BYTE: case GL_UNSIGNED_BYTE: case GL_SHORT: case GL_UNSIGNED_SHORT: case GL_INT: case GL_UNSIGNED_INT:
-    case GL_FLOAT: case GL_2_BYTES: case GL_3_BYTES: case GL_4_BYTES:
-        break;
-    default:
-        gl_error(c, GL_INVALID_ENUM);
-        return;
-    }
-    if (n) no_list(c, "glCallLists");
+    gl_stub_hit(gl_entry_cur);
 }
 
-GLboolean gli_IsList(struct gl_context *c, GLuint list)
+void gli_LogicOp(struct gl_context *c, GLenum opcode)
 {
-    (void)list;
-    if (c->in_begin) gl_error(c, GL_INVALID_OPERATION);
-    return GL_FALSE;
+    gl_stub_hit(gl_entry_cur);
 }
 
-/* names that are no lists are ignored (5.4) */
-void gli_DeleteLists(struct gl_context *c, GLuint list, GLsizei range)
+void gli_EdgeFlag(struct gl_context *c, GLboolean flag)
 {
-    (void)list;
-    GL_OUTSIDE(c);
-    if (range < 0) gl_error(c, GL_INVALID_VALUE);
+    gl_stub_hit(gl_entry_cur);
+}
+
+/* glGet of the state above (gl_int.h, get.c's chain) */
+int gl_raster_get(struct gl_context *c, GLenum pname, struct gl_val *r)
+{
+    return 0;
 }

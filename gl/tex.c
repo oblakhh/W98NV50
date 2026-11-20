@@ -1807,3 +1807,17 @@ void gli_ActiveTextureARB(struct gl_context *c, GLenum texture)
     }
     c->active_unit = texture - GL_TEXTURE0_ARB;
 }
+
+/* ------------------------------------------------------------ priorities, residency (WP4) */
+
+/* skeletons with the stub behaviour until docs/plans/gl11-plan.md WP4 builds them */
+void gli_PrioritizeTextures(struct gl_context *c, GLsizei n, const GLuint *textures, const GLclampf *priorities)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
+GLboolean gli_AreTexturesResident(struct gl_context *c, GLsizei n, const GLuint *textures, GLboolean *residences)
+{
+    gl_stub_hit(gl_entry_cur);
+    return 0;
+}

@@ -46,6 +46,11 @@ void gl_drv_context_destroy(struct gl_context *c);      /* not while current */
  * should b share them further). 0, or non-zero: b has texture objects of
  * its own already (named ones; the default texture is each context's) */
 int  gl_drv_share(struct gl_context *a, struct gl_context *b);
+/* wglCopyContext(src, dst, mask): the attribute groups of mask (the
+ * glPushAttrib bits) from src into dst (attrib.c, docs/plans/gl11-plan.md
+ * WP2; WP8 wires DrvCopyContext to it). 0, or non-zero: refused (not
+ * implemented yet) */
+int  gl_drv_copy(struct gl_context *src, struct gl_context *dst, u32 mask);
 
 struct gl_drawable *gl_drv_drawable_create(const struct gl_drawable_desc *d);
 /* a new size (the window's client area): the buffers are made anew, their
