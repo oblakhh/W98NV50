@@ -210,8 +210,9 @@ Default benchmark, 1024x768x32, D3D hardware T&L, unless noted.
 | 2026-11-10 | 4x, colour compression | **10338** | |
 | 2026-11-10 | 4x, colour and Z compression | **12249** | |
 | 2026-11-14 | card B's first run (build 63cbee9, with the HAL lock), quiet host | **23323** | card B against card A's run 4 (22979) below, per test: Car Chase 322.7/155.4 vs 317.5/156.1, Dragothic 330.8/188.6 vs 323.9/184.5, Lobby 334.9/189.8 vs 333.6/185.8, Nature 138.2 vs 135.0 fps, fill rate 3040/13628 vs 2993/13507 MTexels/s, high polygon 146.0/81.5 vs 143.1/80.6 MTriangles/s, Vertex Shader 301.3 vs 295.9, Pixel Shader 670.5 vs 653.0, Advanced Pixel Shader 280.8 vs 273.9 fps, point sprites 36.5 vs 37.0 MSprites/s: within 1-3 %, as two boards at the same clocks should be ([hw/card.md](hw/card.md) "Board variants") |
-| 2026-11-14 | the HAL lock, card B, quiet host, alternating LockOff 0 / 1 | lock on **23316, 23207, 23229** (mean 23251); off **23266, 23229, 23290** (mean 23262) | the difference (-0.05 %) is inside the run-to-run spread (0.5 %); 63cbee9 gave 23323. About 0.69 million lock acquisitions a run, none waited. Per test, on1 / off1: Car Chase 323.3/158.0 vs 325.0/155.4, Dragothic 330.1/187.8 vs 329.9/187.3, Lobby 335.3/187.6 vs 335.0/187.8, Nature 138.0/137.9, fill 3055/13615 vs 3040/13628, high polygon 145.6/81.5 vs 145.4/81.6, EMBM 539.9/537.9, DOT3 279.2/279.2, VS 301.5/303.0, PS 670.9/667.6, APS 280.8/279.8, sprites 37.4/36.5 |
+| 2026-11-14 | the HAL lock, card B, quiet host, alternating LockOff 0 / 1 | lock on **23316, 23207, 23229** (mean 23251); off **23266, 23229, 23290** (mean 23262) | the difference (-0.05 %) is inside the run-to-run spread (0.5 %); 63cbee9 gave 23323. About 0.69 million lock acquisitions a run, none waited. Per test, on1 / off1: Car Chase 323.3/158.0 vs 325.0/155.4, Dragothic 330.1/187.8 vs 329.9/187.3, Lobby 335.3/187.6 vs 335.0/187.8, Nature 138.0/137.9, fill 3055/13615 vs 3040/13628, high polygon 145.6/81.5 vs 145.4/81.6, EMBM 539.9/537.9, DOT3 279.2/279.2, VS 301.5/303.0, PS 670.9/667.6, APS 280.8/279.8, sprites 37.4/36.5. In the same boot: `ddtest rate` (8/16/32 bpp, two runs each way) 28447 / 28682 flips a second (a flip about 35 us; the spread within one setting 2.5 %), `d3d8test present` with vsync off 4416 / 4415 Presents a second |
 | 2026-11-14 | the structured-exception frame, card B, quiet host, alternating SehOff 0 / 1 in one boot (the frame on / off) | frame **23278, 23263, 23294** (mean 23278); no frame **23342, 23307, 23333** (mean 23327); then a pair in the other order: no frame **23261**, frame **23228** | -0.21 % with the frame for the three pairs, the criterion's 0.5 % kept; lower in all four pairs, both orders (-64, -44, -39, -33), -0.19 % over the four. The frame's own cost is 4.2 ns an entry (SehTest kind 9: an empty entry 2.04 ns called directly, 3.57 ns through hal_call without the frame, 7.72 ns with it), a few ms over a run's million entries: what makes the 0.2 % is not settled. Per test, frame / no frame (run 1 / run 2): Car Chase 323.2/157.3 vs 324.5/156.6, Dragothic 329.2/187.0 vs 329.3/188.0, Lobby 334.8/188.0 vs 336.3/189.5, Nature 138.1/138.0, fill 3050/13620 vs 3058/13625, high polygon 145.5/81.5 vs 145.3/81.5, EMBM 538.4/537.9, DOT3 279.1/279.7, VS 303.5/303.1, PS 670.3/667.4, APS 279.9/280.1, sprites 37.4/37.5. In the same boot: `ddtest rate` 27963 / 28065 flips a second (six runs each, 8/16/32 bpp; the spread within one setting 4-7 %), `d3d8test present` with vsync off 4417.9 / 4417.7 Presents a second |
+| 2026-11-14 | the cross-process handle fix (6121416) with the lock on, card B | **23325** | unchanged: Car Chase 323.7/158.5, Dragothic 329.6/187.3, Lobby 334.8/188.3, Nature 138.0 fps; fill 3053/13610 MTexels/s; point sprites 37.4 MSprites/s |
 | 2026-11-15 | build d514300 (the OpenGL foundations merged: the HAL's texture layout and TIC/TSC words from pushbuf/g3d_tex), card B, quiet host, SHOT=fb | **23432** | Car Chase 325.0/157.6, Dragothic 332.0/189.6, Lobby 335.8/189.6, Nature 138.4, fill 3039.9/13522.5, high polygon 143.9/81.5, EMBM 539.2, DOT3 279.7, VS 303.2, PS 670.4, APS 280.4, sprites 36.5: inside the 2026-11-14 spread. A run before it scored **3299**: the registry held vsync application with a 30 fps limit, left by an interrupted settings sweep (every chain logged `frame limit 30 fps`); `tools/vm/run3dm.sh` sets vsync off and no limit itself since |
 | 2026-11-15 | **bare metal**: the test PC, card A (VBIOS 62.92.89.00.07), Windows 98 SE with DirectX 9.0a, kit 8b83d50; desktop 1024x768x32 centred on the capture device's 1920x1080 at 60 Hz, vsync off; Pro edition with the four Image Quality tests deselected (17 tests) | **20414** | the first run outside the VM; the driver log (9248 lines) has no error, no FAULT line, no timeout. Car Chase 310.6/124.1, Dragothic 288.3/153.1, Lobby 308.7/157.4, Nature 132.3 fps; fill 2960/13467 MTexels/s; high polygon 138.8/81.2 MTriangles/s; EMBM 523.5, DOT3 272.1, VS 292.2, PS 647.3, APS 273.7 fps; sprites 35.5 MSprites/s. The GPU-bound tests are within 1-5 % of the VM's (card B, same boot clocks); the lower total is the CPU-bound game tests (Car Chase high 124 vs 158 fps): the test PC's CPU is slower than the reference host's |
 | 2026-11-15 | **bare metal**, the same PC and settings; the build of eaede39 (4 MiB log ring, the HAL's fault-answer fixes); Pro edition with all 21 tests (Game 7, Theoretical 6, DX8 Feature 4, Pro 4) | **20395** | the run the VM's are compared with (the Pro tests carry no score: -0.1 % against 20414); the driver log (9157 lines) has no error, no warning, no FAULT line, nothing lost. Car Chase 309.0/123.7, Dragothic 287.5/153.2, Lobby 310.7/157.0, Nature 132.3 fps; fill 2960/13544 MTexels/s; high polygon 139.1/81.3 MTriangles/s; EMBM 527.1, DOT3 272.2, VS 293.9, PS 651.6, APS 274.5 fps; sprites 36.9 MSprites/s |
@@ -1717,7 +1718,8 @@ GPU has kept up (CPU-bound).
 
 Both renderers gain a fifth or more at 640x480: at 1024x768 the GPU
 (at the VBIOS's boot clocks) limits both. OpenGL is at 79 % of Direct3D
-at 1024x768 and 84 % at 640x480.
+at 1024x768 (5.07 against 4.01 ms a frame) and 84 % at 640x480 (3.95
+against 3.31 ms).
 
 **Where the CPU is** (`eipsample.py` at 100 samples a second from the
 ICD's 512th swap or the HAL's first "flips: 600" line, runs added up;
@@ -1753,7 +1755,16 @@ a frame, 50 to 77 us each) and 0.50 to 0.64 ms in vertex copies and
 stream binds; one 3 MB GPU copy a frame, as OpenGL's swap. **So
 Direct3D copies half the bytes, not cheaper bytes**: both loops move
 2.6 to 2.9 GB/s, the BAR1 write rate under VFIO; the HAL's reuse inside
-a DrawPrimitives2 call has no counterpart for GL's client arrays.
+a DrawPrimitives2 call (73 % of its draws) has no counterpart for GL's
+client arrays. In command words the fly-by's OpenGL frame holds 77.8
+thousand (the table's 76.0 K of 1024; 303 a draw; indices 49.4
+thousand, state 28.4) against the HAL's 56.7 thousand (227 KB over the
+context; indices 40.9, state 15.8): every OpenGL array draw sends its
+whole vertex binding (the 16 attribute formats, a fetch disable for
+each unused attribute, every array's address and limit) and
+`VERTEX_ARRAY_FLUSH`, where the HAL keeps a binding that did not
+change. The read-back after each copy is one instruction, about 1.9 us
+a draw.
 
 **Ring 0**: its samples are VMM's PIT reads (`out 43h`, two
 `in 40h`) and interrupt returns (`out 20h`); the card raises no
@@ -2235,11 +2246,11 @@ not six.)
 ## DirectX 8.1 SDK: Direct3D samples
 
 **State: all run; every one on the HAL but VolumeTexture and RTPatch,
-which offer the reference rasterizer** (features not advertised). The
-gate log counts 36 samples (2026-11-07: "30 on the HAL, the other 6 need
-features not advertised"; the phase 6 gate: "35 of 36 on the HAL" while
-naming two exceptions); the table in tests/sdk/README.md names 34. The
-exact count is not settled ([open-points.md](open-points.md)). Binaries from
+which offer the reference rasterizer** (features not advertised). There
+are 34 samples; the gate log's "36" (2026-11-07: "35 of 36 on the HAL")
+counts the files of the SDK's `bin` directory, which also holds
+`DxTex.exe` (the texture tool) and `Moire.scr` (a screen saver), neither
+recorded as run (listing of the unpacked SDK, 2026-11-20). Binaries from
 archive.org's `dx81sdk_full.exe` (md5 28533018267fa278bb1c603a67d86d2f,
 `DXSDK/samples/Multimedia/Direct3D/bin`), media through the `DX81SDK
 Samples Path` registry value; the samples' default windowed 400x300x32

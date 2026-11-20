@@ -261,9 +261,13 @@ sessions, 2026-11-09:
 | memory (mpll) | 0x4008 `90596400` / `00002505` | **399.6** |
 | vdec / host / dom6 | | 199.8 / 277.78 / 416.67 |
 
-- These are the VBIOS's boot clocks. Its 3D level (pstate 0f) is 760 /
-  1836 / 1150 MHz on card A, which NVIDIA's driver selects (the reference
-  GTS 250 is 738 / 1836 / 1100). At boot clocks the GPU runs at 53 % of
+- These are the VBIOS's boot clocks. Its 3D level (pstate 0f), which
+  NVIDIA's driver selects, differs per board: 760 / 1836 / 1150 MHz in
+  card A's VBIOS (a factory overclock) and 675 / 1620 / 1000 MHz in card
+  B's ("Board variants"; both read from the ROM's performance table).
+  738 / 1836 / 1100 MHz is NVIDIA's published specification of the
+  GeForce GTS 250 reference design, in neither VBIOS and not measured
+  here. At boot clocks the GPU runs at 53 % of
   card A's 3D core clock, 44 % of the shader clock and 35 % of the memory
   clock.
 - Memory bandwidth at the boot clock: 256 bit at 399.6 MHz GDDR3 =
@@ -389,23 +393,25 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   (2026-11-02). Details per operation: `docs/hw/2d.md`.
 - **The VBE modes' linear framebuffer is not in BAR1** but at BAR3 +
   16 MiB (`docs/hw/display.md` "Framebuffer address"), which a DOS
-  program maps itself. Uncached it costs 40 ns a byte written (VM,
-  `VBEPACE` phase `m`, 2026-11-19). The VxD asks MTRR.VXD for
+  program maps itself. The VxD asks MTRR.VXD for
   write-combining over BAR3's upper 16 MiB as well (`core/os/win9x_vxd.c`
   `lfb_write_combine`; `LfbWC` 0 in the settings key turns it off) and
   logs the CPU's MTRRs. MTRR.VXD refuses this range in the VM (the VM's
   MTRRs: 8 variable ranges, default type 6, range 0 uncached from
-  `80000000`) and on the test PC (`c0000001`: the firmware has an
-  uncached range over `f0000000`-`ffffffff`), so the VxD falls back to
+  `80000000`) and on the test PC (`c0000001`). The firmware's MTRRs
+  there, default type uncached: 0 to 2 GiB, 2 to 3 GiB and 3 to 3.5 GiB
+  write-back; `e0000000`-`efffffff` write-combining (BAR1, MTRR.VXD's);
+  `f0000000`-`ffffffff` write-back and the same range again uncached
+  (uncached wins); 4 to 4.5 GiB write-back, `118000000`-`11fffffff`
+  uncached. BAR3 lies under the uncached range, and no range can be
+  added over it (the VxD's `mtrr:` log, test PC, 2026-11-19). So the VxD
+  falls back to
   PAT on its own mapping of those 16 MiB, which is the mapping a DOS
   program gets (`bar3: ... write-combining through PAT entry 4 (...), 4096
-  pages`).
-- Effect on the VBE framebuffer: writes along a row 0.8 ns a byte
-  instead of 42 in the VM, 1 ns a byte on the test PC (an 800x600 page in
-  500 us); writes down a column stay slow, 39 ns a byte in the VM and
-  96 ns on the test PC (46 ms a page): one write-combining buffer is
-  evicted per byte (`VBEPACE 10 vm`, the build of d003dc1, 2026-11-19;
-  `docs/hw/display.md` "Release and DOS boxes").
+  pages`); PAT write-combining holds under an uncached MTRR.
+- Effect on the VBE framebuffer (rows fifty times faster, columns as
+  slow as uncached) and on a DOS game: `docs/hw/display.md` "The VBE
+  framebuffer's caching".
 - vmdisp9x's vesamini logged "MTRR write-combining over the LFB" in the
   reference VM (2026-11-01), while MTRR.VXD refuses there; how is not
   checked ("Not understood").

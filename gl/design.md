@@ -184,8 +184,8 @@ reclaims its channel and buffers (section 4).
 - **Ownership**: every buffer object is handed to the process with
   `BO_OWN`; the channel is the process's by `CHAN_OWN`. A program that
   dies inside a frame leaves nothing behind (`gltest crash`: two
-  children killed inside a frame, the channel and 9 buffer objects back
-  within 53 ms, in the reference VM, 2026-11-15).
+  children killed inside a frame; the reclaim and its timing:
+  `vxd/design.md` section 5, `docs/ddi/runtime.md` 15a).
 - **Fences**: `pb_ref` (the channel's reference counter) at every kick;
   a wait polls the control page, and after 2 s a `FENCE_WAIT` that
   cannot succeed makes the core write its PGRAPH/PFIFO hang dump; the
@@ -214,9 +214,9 @@ ICD offers no pixel format and the system's software renderer serves):
 | Addition | What | Why |
 | --- | --- | --- |
 | `NV50_CLIENT_GL` = 5 | client type for the log and the hang dump | which channel hung |
-| `CHAN_OWN` (0x0022) | hand a channel to the calling process; at `Destroy_Process` the core destroys it once the GPU is idle on it, before the process's buffer objects are reaped; one that never drains keeps its slot, logged with the hang state | a crashed game must not leak one of 31 channels and the buffers it pins |
-| `SCREEN_GET` (0x004D) | a generation number, the desktop's geometry, format and `fb_offset`, whether the display is Windows' (foreground) and whether a native mode is up | the swap must know where and whether to copy without trusting a value read earlier |
-| `SCREEN_SET` (0x004E), from nv50.drv | background first thing in `SwitchToBgnd`, in `PhysicalDisable` and before every mode set; foreground with the mode after every set that succeeded, on both display paths; the core clears foreground at every native `MODE_SET`/`MODE_RELEASE`; every report bumps the generation | on the VBE path the VxD does not otherwise learn of a full-screen DOS box |
+| `CHAN_OWN` (0x0022) | hand a channel to the calling process, destroyed once idle when the process dies (`vxd/design.md` section 5) | a crashed game must not leak one of 31 channels and the buffers it pins |
+| `SCREEN_GET` (0x004D) | the desktop as reported, whether the display is Windows', a generation (`vxd/design.md` section 10) | the swap must know where and whether to copy without trusting a value read earlier |
+| `SCREEN_SET` (0x004E), from nv50.drv | nv50.drv's reports around mode sets and DOS boxes (`drv16/design.md` section 8) | on the VBE path the VxD does not otherwise learn of a full-screen DOS box |
 
 `core/tests` cover channel ownership (create, own, release, slot free,
 buffers reaped); `tools/gen/abi_layout.py` covers the structures.
@@ -383,11 +383,13 @@ until it moves. DirectDraw and Direct3D run on their own channel and
 PGRAPH context; a full-screen DirectDraw flip chain shows another
 buffer, and a GL swap then writes into GDI's surface, invisible until
 DirectDraw flips back. Both allocate from the core's one VRAM heap; the
-HAL's budgets count only the HAL's own buffers, not the ICD's. A full-screen DOS box drops the frames from the
-moment nv50.drv reports background (`SwitchToBgnd`); the report comes
-after the VBIOS took the display (0.41 s natively, 0.26 s on the VBE
-path, in the reference VM), and a program does not get to swap in that time on
-either path (`docs/ddi/runtime.md` 15a). This keeps rule 6 on the VBE
+HAL's budgets count only the HAL's own buffers, not the ICD's. A
+full-screen DOS box drops the frames from the moment the screen is
+reported not Windows': by the mini-VDD before the VBIOS's mode set, or,
+without it, by nv50.drv's `SwitchToBgnd` after the VBIOS took the
+display, a time in which a program does not get to swap
+(`vxd/design.md` section 10; the timing: `docs/ddi/runtime.md` 15a).
+This keeps rule 6 on the VBE
 path, where the desktop sits at VRAM offset 0. The 3D work into the
 ICD's own buffers goes on. `tools/vm/gl-dosbox.sh` ran gldemo through
 two and three round trips of a full-screen DOS box (50000 to 60000
@@ -543,15 +545,15 @@ an exact match:
 | 3 | as 1 | 16 | 0 | `gltest pf` |
 
 `OPENGL32.DLL` appends its 24 generic formats after these three
-(formats 4-27). `ChoosePixelFormat` picks format 1 for (32, 24, 8),
-Quake 2's (24, 32, 0), (32, 24, 0) and Unreal Tournament's (24, 32, 8),
-and format 3 for (16, 16, 0): a request without stencil still gets the
-stencil format, and format 2 is reached only by a program that scores
-the formats itself, as Quake III does (in the reference VM, 2026-11-15).
+(formats 4-27). What `ChoosePixelFormat` picks for the games' requests
+is in `docs/ddi/runtime.md` 15a: a request without stencil still gets
+the stencil format, and format 2 is reached only by a program that
+scores the formats itself, as Quake III does.
 
 ## 10. Testing
 
-The scenes (`gl/tests/scenes.c`, 142 in 29 groups) are written against
+The scenes (`gl/tests/scenes.c`; the groups are listed in `README.md`)
+are written against
 the GL API only: each draws a small picture, reads it back with
 `glReadPixels` and compares it with a picture it computes from GL's
 rules (a model rasteriser with GL's pixel centres, window coordinates
@@ -559,25 +561,13 @@ from the lower left, colours quantised as the drawable stores them).
 Pixels whose centre lies within 0.05 pixel of an edge are not judged,
 except in the scenes about edges (`basic/centres`, `basic/fill`). Under
 forced FSAA the models cover each sample. The same file runs in four
-places:
-
-- `gl/tests/test_gl_scenes` (host, `make test`): through gl/ over the
-  fake channel, checking that no scene raises a GL error;
-- `tools/linux/gl-gpu` (the card, `make hw-test`): through gl/ and the
-  in-process core, in three configurations (64x48 BGRA8 with depth 24
-  and stencil 8, 67x53 BGRA8, 67x53 B5G6R5 with depth 16 and no
-  stencil), every group again at forced 2x, 4x and 8x, the texture wrap
-  scenes under `GlClampSpec`, anisotropy under a forced 16, and the copy
-  out;
-- `tools/linux/gl-ref` (`make gl-ref-check`): on the host's Mesa
-  (llvmpipe), as a check of the scenes' own models; the differences it
-  knows are listed in it (`cube/incomplete-2d`: Mesa takes the next
-  enabled complete target; `fog/across` on Mesa 26: \|z\| per vertex);
-- `tools/win98/gltest` (the guest): through GDI, `OPENGL32.DLL` and the
-  ICD, plus the WGL cases (the pixel format list and
-  `ChoosePixelFormat`'s picks, share lists, the swap's window cases,
-  intervals, mode changes, gamma, dropped frames, `GlOff`, a crashed
-  child).
+places: `gl/tests/test_gl_scenes` (host, `make test`, over the fake
+channel: no scene raises a GL error), `tools/linux/gl-gpu` (the card,
+`make hw-test`), `tools/linux/gl-ref` (the host's Mesa, a check of the
+scenes' own models) and `tools/win98/gltest` (the guest, through GDI,
+`OPENGL32.DLL` and the ICD, plus the WGL cases). The configurations,
+the forced runs and the differences gl-ref knows: `docs/testing.md`
+2.6, 2.7 and 3.2.
 
 Windows 98 receives only code that passed on the card. The host tests
 (`gl/tests/test_gl_*.c`) check each part against a reference written
@@ -591,53 +581,33 @@ table's order.
 
 ## 11. Performance
 
-Measured in the reference VM on card B at 1024x768x32 (`docs/compat.md`,
-"OpenGL against Direct3D: where the time goes", 2026-11-16, a host that
-was not quiet):
+The measurements (frame rates, per-frame counters, CPU profiles against
+the Direct3D HAL, the experiments) are application results:
+`docs/compat.md` "OpenGL against Direct3D: where the time goes"; the
+barrier fact behind the second decision is `docs/hw/3d.md` "Vertex
+fetch". What they settled in the design:
 
-- The frame is the GPU's at 1024x768 with both renderers, the CPU's at
-  640x480: the Unreal Tournament 2003 demo's fly-by runs at 79 % of
-  Direct3D's rate at 1024x768 (5.07 against 4.01 ms a frame) and 84 % at
-  640x480; `glFinish`'s wait drops from 0.92 to 0.04 ms a frame.
-- The vertex copies run at the same rate as the HAL's (2.6 against 2.9
-  GB/s, the BAR1 write rate under VFIO); gl/ copies twice the bytes
-  (2.24 MiB against 1.1 MB a frame) because 73 % of the HAL's draws reuse
-  a copy made earlier in the same DrawPrimitives2 call, a bracket GL has
-  not for client arrays. A cache of client-array copies by pointer or
-  hash is not done: client arrays may change between any two draws
-  without a call, and a safe hash reads every byte.
-- Every array draw sends its whole vertex binding (the 16 attribute
-  formats, a fetch disable for each unused attribute, every array's
-  address and limit) and `VERTEX_ARRAY_FLUSH`; the HAL keeps a binding
-  that did not change. The fly-by's frame holds 77.8 thousand command
-  words against the HAL's 56.7 thousand (state 28.4 against 15.8
-  thousand, indices 49.4 against 40.9).
-- A read of each copy's last byte back through the write-combined BAR1
-  mapping cost about 1.9 us a draw (9.4 % of the fly-by, 41.7 % of
-  Quake 2's demo1 with 1321 `glBegin` draws a frame); it is not done: the
-  kick's barrier makes the copy land (`test_gl_arrays copied_at_kick`;
-  card B and the reference VM, `arrays cva basic light` 20 and 10 times, 0
-  failures). Without it Quake 2 runs 30 % faster, the botmatch 10.6 %,
-  Unreal Tournament 436 3.7 %, Quake III 2.2 %, the fly-by 1.6 %
-  (2026-11-16).
-- A kick's `REF_CNT` fence costs about 1 % (kicks inside a frame without
-  it: 200.9 and 201.2 fps against 198.1 and 199.1); fewer kicks lose
-  (65536 words a batch: 147.7 and 149.5, the GPU gets the frame late).
-- `gl32/vxd.c glv_settings` reads `GetTickCount` to age the tab's
-  settings at the first textured draw of every batch, and the swap reads
-  it three or four times; in the reference VM each call is a PIT read in VMM,
-  about 14 us: ring 0 is 6.8 % of the fly-by's profile, 1.9 % with the
-  question every 64 batches; the frame rate does not move at 1024x768.
-- `OPENGL32.DLL`'s dispatch costs 0.4 % of the frame.
-
-- `glFinish` waits for everything sent, as GL says, and Unreal
-  Tournament 2003 and Quake III call it every frame: at 1024x768 the wait
-  is the GPU's backlog (the fly-by 0.92 ms a frame for 6.1 kicked
-  batches; Quake III 1.12 ms), and the GPU idles at each frame's start
-  until the next first kick. A `glFinish` before a swap is not treated as
-  a flush: that would not be GL.
-
-Frame rates of the games are in `docs/compat.md`.
+- **No cache of client-array copies.** gl/ copies every draw's range
+  into the ring, twice the bytes of the HAL, whose draws reuse a copy
+  made earlier in the same DrawPrimitives2 call, a bracket GL has not
+  for client arrays: they may change between any two draws without a
+  call, and a safe hash reads every byte.
+- **Every array draw sends its whole vertex binding** and
+  `VERTEX_ARRAY_FLUSH`; the HAL keeps a binding that did not change.
+- **No read-back after a vertex copy.** The kick's barrier makes the
+  copy land (`test_gl_arrays copied_at_kick`; card B and the reference
+  VM, `arrays cva basic light` 20 and 10 times, 0 failures, 2026-11-16).
+- **A kick ends in a `REF_CNT` fence, and the batch size stays**: the
+  fence costs about 1 %, fewer kicks lose a quarter (the GPU gets the
+  frame late).
+- **The tab's settings are aged with `GetTickCount`** (`gl32/vxd.c
+  glv_settings`) at the first textured draw of every batch, and the
+  swap reads it three or four times; asking less often saves ring-0
+  time and no frame rate, so it stays.
+- **`glFinish` waits for everything sent**, as GL says; Unreal
+  Tournament 2003 and Quake III call it every frame, and the GPU idles
+  at each frame's start until the next first kick. A `glFinish` before
+  a swap is not treated as a flush: that would not be GL.
 
 ## 12. Deviations from GL 1.1 and known limits
 
@@ -720,27 +690,10 @@ What is open about any of these is in `docs/open-points.md`, "OpenGL".
 
 ## 13. The OpenGL gates
 
-Phase 8's gates, as `docs/design.md` "Phases and gates" lists them in
-one line each. Each gate runs its games with their default settings and
-then with each offered extension switched off through the game's own
-cvar; both paths complete, and the log holds no `gl: ... not implemented`
-line, no `FAULT` and no fence timeout; every gate ends with a look at
-the picture against a reference (the game on Microsoft's software
-renderer with `GlOff`, or the game's Direct3D renderer). The dates and
-evidence of the passed gates are in `docs/gates.md`.
-
-| Gate | Work | Exit criterion | State |
-| --- | --- | --- | --- |
-| 8.0 Foundations | the probe, gl/ on the card from Linux, the ICD shell, the core API additions | `gltest basic xform raster read pf` 0 failures in the guest; `gl-gpu` the same scenes on the card; `d3dtest`, `d3d8test`, `ddtest` unchanged; a crashed `gltest crash` leaves no channel and no buffer object behind | passed |
-| 8.1 Quake 2 in a window | immediate mode, textures, single texturing | Quake 2 with `vid_fullscreen 0`, no extension reported, plays `demo1` to the end with `timedemo 1` at 640x480 and 1024x768 on a 32-bpp and a 16-bpp desktop; the window can be moved, covered and uncovered; `gltest tex` 0 failures; a look at the picture | passed |
-| 8.2 Full screen | mode changes, swap control, gamma, Alt+Tab, DOS box | Quake 2 full screen at every mode of its menu the display offers, in and out ten times; `gl_swapinterval` 0 and 1 give uncapped and refresh-rate frame rates; Alt+Tab and back; a full-screen DOS box during a game window drops frames and comes back; `gltest swap` 0 failures | passed |
-| 8.3 Quake III Arena | arrays, multitexture, stencil, clip planes, depth read-back | `timedemo 1; demo four` completes at 1024x768x32 with default settings, again with `r_ext_multitexture 0`, `r_ext_compiled_vertex_array 0`, `r_primitives 1` and `3`, `cg_shadows 2`, `r_flares 1`; a map with a portal and a mirror (q3dm0) looks right; `gltest arrays mtex envadd cva clip` 0 failures | passed |
-| 8.4 Return to Castle Wolfenstein | fog, anisotropy, fog distance | the single-player game starts, plays the intro and the first level; `gltest fog aniso fogdist` 0 failures (the multiplayer `checkpoint` timedemo was dropped: its patch is not supplied) | passed |
-| 8.5 Bare metal and soak | the kit with nv50gl.dll | the three timedemos on the test PC; 30 minutes of each game without a log line of the kinds above; 3DMark2001 SE within its run-to-run spread of the score before phase 8 | passed |
-| 8.6 Quake III-engine games | Jedi Knight II, Elite Force, Soldier of Fortune II, Alice, Allied Assault | each game starts with its default settings, loads its first level or a multiplayer map and is played for ten minutes; where the game replays demos a timedemo at 1024x768x32 completes (Alice and Allied Assault: a fixed scene with the game's frame counter, three readings); each extension the game uses off once; `gltest edge drawarrays` and, if reported, `points` 0 failures; signed game by game | open: the games are not supplied |
-| 8.7 Unreal and Unreal Tournament | their OpenGLDrv as shipped | Unreal: the castle fly-by with `timedemo 1` at 1024x768x32; Unreal Tournament: the intro fly-by with `timedemo 1` and a botmatch on one map, at 16 and 32 bits, windowed and full screen, mode changes from the game's menu, multitexture on and off in the `.ini`; detail textures and one-pass fog only with `combine` passing | passed on Unreal Tournament (Unreal not supplied) |
-| 8.8 Serious Sam | The First and The Second Encounter | each game's demo with its benchmark report at 1024x768x32 in the "normal" and "quality" presets; lens flares visible and occluded correctly; `gltest get lum texmat combine lodbias pixelstore` (and `query` if reported) 0 failures; with `combine` unreported the games complete the same demo single-textured | open: the games are not supplied |
-| 8.9 Unreal Tournament 2003 | OpenGL mode | the game's own benchmark (fly-by and botmatch) completes at 1024x768x32 with default detail; a botmatch of ten minutes; the same fly-by on this driver's Direct3D renderer as the reference picture and number; `gltest light texgen cube` (and `mtex4`, `s3tc`, `dot3` if reported) 0 failures | passed (on the demo 2206) |
+Phase 8's gates 8.0 to 8.9, their exit criteria and their states are in
+`docs/design.md` "Phases and gates" (the OpenGL gates); the dates and
+evidence of the passed ones in `docs/gates.md`; what the two open ones
+wait for in `docs/open-points.md`, "OpenGL".
 
 Optional steps beside the gates, each with its own small check: forced
 FSAA from the driver tab (built, `gltest fsaa:forced`), and for Quake 2

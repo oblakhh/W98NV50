@@ -197,7 +197,8 @@ reads `PsDebug` and `Profile` from the same key (`hal32/`).
   (`_PageAllocate(PG_SYS, PAGEFIXED)`) so `os_log` may write it at
   interrupt time; a 2 KiB static early ring takes the lines before
   Device_Init and is moved in. Every `os_log` line goes in with a time
-  stamp (seconds since the VxD loaded), as do the lines nv50.drv, nv50hal.dll and nv50gl.dll send with LOG_WRITE;
+  stamp (seconds since the VxD loaded), as do the lines nv50.drv, nv50hal.dll and nv50gl.dll send with LOG_WRITE
+  (one PM API call or DeviceIoControl per line);
   LOG_READ hands it to `tools/win98/nvlog`. When it is full, whole lines
   at the oldest end go. Copies to and from a caller's buffer go through a
   256-byte stack chunk with interrupts on (the caller's pages may be
@@ -206,7 +207,7 @@ reads `PsDebug` and `Profile` from the same key (`hal32/`).
 - **Targets** (`LogTo`, api.h `NV50_LOGTO_*`): automatic (0 or absent)
   tests whether port 0xE9 reads back 0xE9 (QEMU's debugcon answers with its
   `readback` default, 0xE9: `port 0xE9 reads e9` in the reference VM's
-  log, 2026-11-15; a PC reads 0xFF): there the
+  log, 2026-11-15; the test PC's does not, its value is not recorded): there the
   clients log to port 0xE9 and the VxD to COM1, as in the VM; elsewhere
   the clients log into the ring and the VxD stays off COM1 (its UART
   would make every character wait ~87 us with interrupts off, and
@@ -249,7 +250,9 @@ uses SETTINGS_SET).
 ## 10. The screen reports
 
 SCREEN_GET/SET (`core/screen.c`) tell OpenGL's swaps whether the display
-shows Windows' desktop. nv50.drv reports VBE mode sets and the DOS-box
+shows Windows' desktop (with the desktop's geometry, format and
+`fb_offset`, whether a native mode is up, and a generation number that
+every report bumps). nv50.drv reports VBE mode sets and the DOS-box
 switches; the core clears "Windows'" itself at every native MODE_SET and
 MODE_RELEASE, and the mini-VDD reports the screen lost in
 PRE_HIRES_TO_VGA, before the VBIOS draws (with `MiniVDD` 0 only
@@ -346,22 +349,10 @@ is the I/O trap:
   the time from one start to the next, 4F07h calls by BL, the longest
   wait for CR35.
 
-The trap's cost (VBEPACE in the reference VM's full-screen DOS box, mode
-0103h, card B, 2026-11-19):
-
-| | `DosFlip` 0 | `DosFlip` 1 |
-| --- | --- | --- |
-| a 3D4h write and a 3D5h read (phase v) | 20.6 us | 21.4 to 21.7 us |
-| 4F07h BL=00h, unsynchronised (phase f) | 1.12 ms, 894 a second | 1.64 to 1.67 ms, 600 a second |
-| 4F07h BL=00h after the program's own wait (phase n) | 1.16 ms, 59 a second | 1.69 to 1.77 ms, 59 a second |
-| the protected-mode interface, BL=80h (phase p) | 16.7 ms, 59 a second | 16.8 to 17.0 ms, 59 a second |
-
-In the VM every VGA port access is an exit to QEMU (about 10 us) and the
-trap adds an index write before each data write; the trap itself costs
-about 0.5 us an access. On the test PC a trapped 3D4h write and 3D5h
-read take 3.17 us against 1.28 us for a plain 3DAh read (VBEPACE `vm`,
-2026-11-19). Flips that wait for the retrace keep their rate. The trap
-depends on the VBIOS writing CR35 last (both cards' VBIOSes do).
+The trap's measured cost (in the reference VM and on the test PC) and
+the counts of a game session are in `docs/hw/display.md` "The display
+start written as one": flips that wait for the retrace keep their rate.
+The trap depends on the VBIOS writing CR35 last (both cards' VBIOSes do).
 
 **The longer retrace bit** (`DosRetrace`). A program that waits for the
 retrace polls bit 3 of port 3DAh, 105 us long in the VBIOS's raster;
@@ -386,8 +377,8 @@ display inside ring 0 would hold up the game's timer interrupts.
 - **BAR1** (the scanout window and every CPU mapping of VRAM): MTRR.VXD
   (`MTRRSetPhysicalCacheTypeRange`, cache type 2) where it accepts the
   range, else PAT on the VxD's mapping (`docs/hw/card.md` "BAR1
-  write-combining"). The CPU path of the GDI driver (text, small fills,
-  memory to screen, stretches) is 10 to 29 times faster with it.
+  write-combining", with what MTRR.VXD answers where and the measured
+  effect; the GDI driver's gain: `drv16/design.md` section 3).
 - **The VBE modes' linear framebuffer** (`LfbWC`): BAR3's upper 16 MiB,
   which the VBIOS's VBE modes hand a DOS program (an alias of VRAM from
   0; `docs/hw/display.md` "Framebuffer address"); BAR3's lower half is
@@ -398,11 +389,9 @@ display inside ring 0 would hold up the game's timer interrupts.
   VMM maps a physical range once, so the DOS program's DPMI mapping is
   these PTEs, and PAT write-combining holds under an uncached MTRR. The
   VxD logs the CPU's variable MTRRs after the calls (`mtrr: ...`). The
-  effect: rows of an 800x600 page fill fifty times faster (0.8 ns a byte
-  in the VM, 1 ns on the test PC); columns not at all (39 ns a byte in
-  the VM, 96 ns on the test PC), since every byte goes to another cache
-  line (VBEPACE phase `m`, 2026-11-19). A program that reads its
-  framebuffer back reads as slowly as before.
+  effect (rows fifty times faster, columns not at all) is measured in
+  `docs/hw/display.md` "The VBE framebuffer's caching". A program that
+  reads its framebuffer back reads as slowly as before.
 
 ## 13. Limits
 

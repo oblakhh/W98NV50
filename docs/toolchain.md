@@ -25,7 +25,7 @@ findings (Import audit tool); Structured-exception frames without
 | Tool | Version | Used for |
 | --- | --- | --- |
 | Open Watcom | 2.0 beta snapshot, binaries dated "Oct 24 2026" (`wcc386`, `wcc`, `wasm`, `wlink`, `wlib`, `wrc` in `/opt/watcom/binl64`) | `nv50core.vxd`, `nv50.drv` |
-| MinGW-w64 | GCC 13.2.0 (`13-win32`, win32 thread model), binutils 2.41.90, mingw-w64 runtime 11.0.1 (Ubuntu packages), default CRT msvcrt | `nv50hal.dll`, `tools/win98` |
+| MinGW-w64 | GCC 13.2.0 (`13-win32`, win32 thread model), binutils 2.41.90, mingw-w64 runtime 11.0.1 (Ubuntu packages), default CRT msvcrt | `nv50hal.dll`, `nv50gl.dll`, `nv50cpl.dll`, `tools/win98` |
 | Host GCC | 13 | `nv50tool`, tests, ABI column |
 
 The table is the Ubuntu 24.04 build container, where every fact in this file
@@ -36,17 +36,16 @@ installed), binutils 2.45.90, mingw-w64 runtime 13.0.0, default CRT still
 msvcrt (`__MSVCRT_VERSION__` 0x600); host GCC 15.2.0; envytools @ f102b82
 builds unchanged (its CMake pins `-std=gnu11`). With these, `make test`
 (watcom-check and mingw-check included, no SKIP), `make gen-check`,
-`make shader-hw-check` (240 programs, 7181 instructions, 0 failures) and
-`make ddi-check` (3292 items, 3 without reference, 0 unexplained) all pass,
-the same numbers as in the container. Checked again on the
-reference host on 2026-11-13: GCC 15.2.0, `i686-w64-mingw32-gcc`
-`13-win32`, Python 3.14.4, QEMU 10.2.1, kernel 7.0.0-42-generic.
+`make shader-hw-check` and `make ddi-check` all pass, with the same
+numbers as in the container ([build.md](build.md) "Cross-checks" has
+them) (checked again on the reference
+host, 2026-11-13). The reference host's other versions (kernel, QEMU,
+Python) are in [reference-setup.md](reference-setup.md).
 
-Environment for Watcom: `WATCOM=/opt/watcom PATH=/opt/watcom/binl64:$PATH
-INCLUDE=/opt/watcom/h`. `INCLUDE` is required: vmdisp9x's `dbgprint.c` is
-compiled without `-I` and fails with "Unable to open 'stdint.h'" without it.
-`watcom_check.py` sets all three itself and finds Watcom through `$WATCOM`,
-else `/opt/watcom`.
+The environment Watcom needs (`WATCOM`, `PATH`, `INCLUDE`, and why
+`INCLUDE` is required) is in [build.md](build.md) "The Windows 98
+side"; `watcom_check.py` sets all three itself and finds Watcom through
+`$WATCOM`, else `/opt/watcom`.
 
 ## vmdisp9x builds unchanged (DESIGN direction 19)
 
@@ -80,25 +79,19 @@ byte sizes (2026-11-01).
 
 **The 16-bit drivers this build makes do not load on Windows 98** (all
 four .drv; "16-bit NE fixups" below; found with vesamini on the GTS 250,
-2026-11-01). The symptoms look like a G92 problem: installed from
-vmdisp9x.inf, vesamini offers only 16/256 colours and 16 bit, boots into
-VGA, and selecting 16 bit makes Windows report "There is a problem with
-your display settings. The adapter type is incorrect, or the current
-settings do not work with your hardware." The VBE side is fine: the
-VxD's debug log shows the G92's VBE 3.0 BIOS answering, 27 LFB modes
-listed, `VESA_init_hw(...) = TRUE`. BOOTLOG.TXT shows `LoadFail =
-vesamini.drv Failure code is 0000` right after DIBENG.DLL loads, and a
-debug build logging to port 0xE9 prints nothing, not even DriverInit's
-first line: KERNEL refuses the module before calling its entry point.
-With the one bad fixup retargeted in the binary, vesamini.drv loads, runs
-640x480x16 and switches to 1024x768x32 without a restart on the GTS 250
-(VBE modes 0x112 and 0x118: vesamini always programs 32 bpp and converts
-from a 16-bit shadow; MTRR write-combining over the LFB;
-`docs/hw/history.md` 2026-11-01). The short colour list is not
-vesamini's either: Display Properties lists colour depths through the
-*active* driver, and in 16 colours that is `vga.drv` (the
-`MODES\4\640,480` entry vmdisp9x.inf writes), which caps the list; with
-vesamini active it offers 24 and 32 bit.
+2026-11-01). KERNEL refuses the module before calling its entry point:
+BOOTLOG.TXT shows `LoadFail = vesamini.drv Failure code is 0000` right
+after DIBENG.DLL loads, and a debug build logging to port 0xE9 prints
+nothing, not even DriverInit's first line. What Windows shows then
+looks like a G92 problem (VGA, a short colour list, "There is a problem
+with your display settings"): `docs/ddi/runtime.md` sections 12 and 13.
+The VBE side is fine: the VxD's debug log shows the G92's VBE 3.0 BIOS
+answering, 27 LFB modes listed, `VESA_init_hw(...) = TRUE`. With the one
+bad fixup retargeted in the binary, vesamini.drv loads, runs 640x480x16
+and switches to 1024x768x32 without a restart on the GTS 250 (VBE modes
+0x112 and 0x118: vesamini always programs 32 bpp and converts from a
+16-bit shadow; MTRR write-combining over the LFB; `docs/hw/history.md`
+2026-11-01), and offers 24 and 32 bit.
 
 What it needs, precisely:
 
@@ -253,7 +246,7 @@ ones a branch author is most likely to hit, each reproduced with wcc386:
 | W202 Symbol has been defined, but not referenced | an unused local variable, or an unused **non-inline** `static` function | delete it, or make a header helper `static __inline` (unused inline statics do not warn) |
 
 **shader/ is compiled with `-wx` but without `-we`.** It is linked only
-into nv50hal.dll, which MinGW builds; Watcom compiles it solely to hold it
+into nv50hal.dll and nv50gl.dll, which MinGW builds; Watcom compiles it solely to hold it
 to the language subset of CLAUDE.md rule 2. Language errors (VLA,
 compound literal, ...) still fail the check; Watcom-only warnings in
 `shader/` are printed as notes. Making them fatal would block shader work
@@ -336,13 +329,10 @@ Win98 SE (2026-11-01, `docs/hw/history.md`):
   EDX:EAX result comes back as an `unsigned long long`. The control
   procedure is a naked wrapper that pushes EAX..EDI for a `__cdecl` C
   function and turns its result into the carry flag.
-- **Dynamic loading for development:** `CreateFile("\\.\D:\NV\NV50CORE.VXD",
-  0, 0, NULL, OPEN_EXISTING, FILE_FLAG_DELETE_ON_CLOSE, NULL)` loads it from
-  that path (Sys_Dynamic_Device_Init), and closing the handle unloads it
-  (Sys_Dynamic_Device_Exit), so a new build needs no reboot.
-  `_MapPhysToLinear` hands back the same linear addresses on every load
-  (BAR0 e55c0000, BAR1 8312a000, BAR3 e6600000 in the VM), so reloading
-  does not leak address space.
+- **Dynamic loading for development:** `CreateFile` on the VxD's path
+  with `FILE_FLAG_DELETE_ON_CLOSE` loads it and closing the handle
+  unloads it, so a new build needs no reboot; the call and what Windows
+  does with it: `docs/ddi/runtime.md` section 13, "Dynamic loading".
 
 ## 16-bit inline assembly (Open Watcom 2.0 wcc)
 
@@ -401,21 +391,18 @@ as errors; the first two are runtime traps that compiler can't catch.
 - **A `u32` load or store is two 16-bit accesses.** wcc with `-6` still
   splits `*(volatile u32 __far *)p = v` into `mov es:[bx],cx` /
   `mov es:2[bx],dx`. The GPU's channel control area wants 32-bit accesses
-  only (envytools fifo/dma-pusher.rst: "Everything in the area should be
-  accessed as 32-bit integers, like almost all of the MMIO space"). Split
-  IB_PUT stores made the pusher fetch IB entries that were never written
-  (DMA_PUSHER IB_EMPTY, `docs/hw/history.md`). pb.h's `PB_RD32`/`PB_WR32` are
+  only, and split IB_PUT stores hang the pusher (`docs/hw/bringup.md`
+  "The channel control area (USER_DMA)"). pb.h's `PB_RD32`/`PB_WR32` are
   one `mov eax, es:[bx]` / `mov es:[bx], edx` in 16-bit builds (`#pragma
   aux` with `.386`, which is allowed there, unlike inside `_asm`). Use them
   for every register access and for every word the GPU reads or writes
   (ring, IB, fence page). A split fence read can also tear when the
   sequence number crosses 0xFFFF.
 - **Code that runs at interrupt time must not change 32-bit register
-  state.** USER calls a display driver's MoveCursor, SetCursor and
-  CheckCursor from the mouse and timer interrupts, on top of whatever
-  16-bit code was running, and nothing saves the upper halves of EAX..EDI
-  for it. A helper that loaded a 32-bit value through EAX/EDX hung Windows
-  at random (`docs/hw/history.md` 2026-11-02). PB_RD32/PB_WR32 therefore do
+  state** (USER calls the cursor entry points from the mouse and timer
+  interrupts and nothing saves the upper halves of EAX..EDI:
+  `docs/ddi/runtime.md` section 11; the driver's rule:
+  `drv16/design.md` section 3). PB_RD32/PB_WR32 therefore do
   their work in ECX between `push ecx` and `pop ecx`, and touch only AX
   and DX; `wdis` over accel.obj, pb.obj and pb_nv50.obj shows no other
   32-bit register use (wcc itself emits none in this code). Keep it so,
@@ -432,43 +419,16 @@ as errors; the first two are runtime traps that compiler can't catch.
 
 ## 16-bit driver logging
 
-**Port 0xE9 works from ring-3 16-bit code in the System VM** (2026-11-01,
-Win98 SE in the VM): a Win16 test app doing `outp(0xE9, c)` lands its
-line in `$DEBUGCON` (vm.conf: `debugcon.log` in the VM directory), which
-run-win98.sh connects with `-debugcon file:$DEBUGCON`; DEBUG.EXE's `o e9
-41` in a DOS box does too. nv50.drv's debug build logs there (vmdisp9x's
-`dbgprint.c` with port 0xE9 and no UART setup or LSR polling). The VxD
-logs at ring 0 to COM1 (`$SERIAL`, `serial.log`). Not established:
-whether ring-3 writes to a COM port reach QEMU. On a real machine without
-QEMU, port 0xE9 goes nowhere.
-
-**On a PC the log goes into the VxD's memory** (api.h "log"; in the VM
-2026-11-10, on the test PC 2026-11-15): nv50core.vxd keeps a 4 MiB ring
-of locked pages (`core/logring.c`, `vxd/log.c`) with its own lines and
-those nv50.drv and
-nv50hal.dll send with LOG_WRITE; `tools/win98/nvlog` reads it into
-`C:\NVLOG.TXT`. Which way each part logs follows the registry's `LogTo`,
-else whether port 0xE9 reads back 0xE9: QEMU's debugcon device answers
-reads with its `readback` property, 0xE9 by default (hw/char/debugcon.c,
-from memory of QEMU's source; confirmed in the VM 2026-11-10, where the
-VxD logged `LogTo 0 (automatic, QEMU's debugcon), port 0xE9 reads e9`,
-and `LogTo` 2, a PC's path, sent nv50.drv's and the HAL's lines to the
-ring), while on a PC nothing decodes the port and it reads 0xFF. Under QEMU everything stays as above;
-on a PC nv50.drv and the HAL send each line to the ring (one PM API call
-or DeviceIoControl per line) and the VxD leaves COM1 alone unless `LogTo`
-asks for it (an enabled UART makes each character wait ~87 us with
-interrupts off). The ring does not survive a reboot; `nvlog /follow`
-keeps a file current for hangs.
-
-**nv50.drv's DGROUP moves in linear memory after DriverInit** (the VM and
-the test PC, 2026-11-15): its selector stays, its base does not (VM:
-`90969640` before, `909ac480` from the first Enable on; the test PC:
-`9077c640`, then `907bf480`, also at the first Enable), although the
-linker marks the data segment `preload fixed`. A linear address of
-anything in DGROUP (what LOG_WRITE and CURSOR_SET take) is computed from
-`GetSelectorBase` when it is used, never kept: a log buffer address kept
-from DriverInit sends every later line to the ring as the bytes of other
-code. `drv16/dbgprint.c` notes a move in the ring.
+nv50.drv's debug build logs with vmdisp9x's `dbgprint.c`, changed to
+write port 0xE9 with no UART setup or LSR polling; a Win16 test program's
+`outp(0xE9, c)` lands in `$DEBUGCON` (vm.conf: `debugcon.log` in the VM
+directory), which run-win98.sh connects with `-debugcon file:$DEBUGCON`
+(2026-11-01). What Windows does with port 0xE9 and COM1:
+`docs/ddi/runtime.md` section 13. Where each part logs in the VM and on
+a PC (`LogTo`, the VxD's ring): `vxd/design.md` "Logging"; reading the
+logs: `docs/environment.md` 5.9. That nv50.drv's DGROUP moves in linear
+memory after DriverInit, so that a log buffer's linear address is never
+kept: `docs/ddi/runtime.md` section 11.
 
 ## MinGW DLL recipe and import findings (DESIGN direction 17)
 
@@ -512,37 +472,30 @@ forbids; Microsoft documents that static TLS in a DLL loaded with
 LoadLibrary does not work before Vista. None of these imports is known to
 be missing on Windows 98 SE: the KERNEL32 ones are Win95-era APIs, and the
 msvcrt ones (`_lock`, `_unlock`, `_iob`, `_initterm`, `_amsg_exit`) are
-believed present in the VC6-era msvcrt.dll that 98 SE ships, but that is
-**unverified** until the real export list is in the tree.
+in Win98 SE's msvcrt.dll (`tools/win98/exports/win98se/msvcrt.txt`).
 
 **Correction (2026-11-03): `-nostartfiles` does not drop the default
 libraries.** The gcc driver still adds `-lmingwex -lmsvcrt`, so a call GCC
 emits on its own (memset for zeroing a large struct, memcmp for a struct
 compare) binds to msvcrt.dll even when the source never names it.
 nv50hal.dll imported memset and memcmp that way. For a DLL in the shared
-arena that is a crash: the one import table is patched by the first
-process, and msvcrt.dll is per process (absent altogether from a process
-with a static C runtime). hal32 therefore links with `-nodefaultlibs`, supplies
+arena that is a crash (msvcrt.dll is per process, absent altogether from
+a process with a static C runtime; why, and which DLLs a shared-arena
+DLL may import from: `docs/ddi/runtime.md` section 10). hal32 therefore
+links with `-nodefaultlibs`, supplies
 memset/memcpy/memmove/memcmp in crt.c (compiled with
 `no-tree-loop-distribute-patterns`, so GCC does not turn the loops back
 into calls to themselves) and runs `check_imports.py --only-dlls
 kernel32.dll,user32.dll` (2026-11-08: `,advapi32.dll` too, for the
-PsDebug registry value; ADVAPI32 is in the shared arena on Win98 SE,
-image base 0xBFE80000 in the VM's copy, like KERNEL32 0xBFF70000, USER32
-0xBFC00000 and GDI32 0xBFF20000, while MSVCRT's 0x78000000 is per
-process; its registry calls are VxDCalls into VMM, hal32/design.md
-section 1).
+PsDebug registry value; ADVAPI32 is in the shared arena on Win98 SE).
 
-Recommendations for `hal32/`: link as hellodll does (`-nostartfiles`, own
-`DllMain` entry, `.def` exports), or go further to vmhal9x's `-nostdlib`
-plus a small CRT if msvcrt turns out to be a problem; use the win32 thread
-model compiler (`i686-w64-mingw32-gcc` here is `13-win32`; the `-posix`
-variant links winpthreads, whose imports were not audited); add
-`--image-base` above 0x80000000 and `fixlink -shared` as vmhal9x does.
-What `hal32/Makefile` does since the 2026-11-03 correction: `-nostartfiles
--nodefaultlibs`, its own `DllMain`, `.def` exports, image base 0xB0100000,
-`w9xfix.py shared`, imports from kernel32, user32 and advapi32 only, and
-no msvcrt at all (the SSE2 flags are in the last section).
+What `hal32/Makefile` does: `-nostartfiles -nodefaultlibs`, its own
+`DllMain`, `.def` exports, image base 0xB0100000 (above 0x80000000, the
+shared arena, as vmhal9x), `w9xfix.py shared`, imports from kernel32,
+user32 and advapi32 only, and no msvcrt at all (the SSE2 flags are in
+the last section). The compiler is the win32 thread model one
+(`i686-w64-mingw32-gcc` here is `13-win32`; the `-posix` variant links
+winpthreads, whose imports were not audited).
 `shader/ir/ir.c` uses `calloc`/`realloc`/`free`, which the HAL's `crt.c`
 supplies over `HeapAlloc` on the process heap, but it means `shader/` is
 not ring-0 code.
@@ -564,15 +517,10 @@ subsystem version above 4.0.
 come from the VM's own DLLs (Windows 98 SE via QuickInstall "Patched, Stock
 Installation", plus DirectX 9.0c; copied out of the disk image with
 `qemu-img convert -O raw` + `mcopy -i disk.raw@@1M`, since libguestfs cannot
-read Ubuntu's root-only /boot/vmlinuz): KERNEL32 4.10.0.2222, USER32
-4.10.0.2231, GDI32 4.10.0.2225, ADVAPI32 4.80.0.1675, MSVCRT 6.0.8397.0,
-DDRAW 4.9.0.904 (DirectX 9.0c), 5825 names. USER32/GDI32/ADVAPI32 carry
-updates over the original SE build; an export in them may be missing on an
-unpatched SE. `make mingw-check` uses the lists. The suspects below are
-settled by them: EncodePointer/DecodePointer absent, InitializeCriticalSection
-AndSpinCount present, `_aligned_malloc`, `_get_errno`, `*_s` absent; also
-absent and easy to hit: C99 `vsnprintf` (only `_vsnprintf`), `strtoull`,
-`GetFileSizeEx`, `SetFilePointerEx`.
+read Ubuntu's root-only /boot/vmlinuz), 5825 names; the DLLs' versions
+are in `docs/ddi/runtime.md` section 1. `make mingw-check` uses the
+lists. They settle the suspects below; what Win98 SE's DLLs lack that is
+easy to hit: `docs/ddi/runtime.md` section 10, "DLL loading".
 
 **Making the real Win98 SE lists (as done above):** copy
 `C:\WINDOWS\SYSTEM\KERNEL32.DLL`, `USER32.DLL`, `GDI32.DLL`,
@@ -619,19 +567,14 @@ nv50hal.dll links its own frame (`hal32/design.md`; established
   address the trampoline stores into the registration record at
   `fs:[0]`. Offsets into the C struct are asserted with
   `__builtin_offsetof` under `__i386__`.
-- **Windows 98 SE takes such a frame as it is**: a fault in ring-3
-  32-bit code reaches the innermost frame of the faulting thread first,
-  the handler may call `RtlUnwind` and jump back into the trampoline,
-  or change the CONTEXT and continue; a handler in the shared arena with
-  its record on the application's stack is accepted (no SafeSEH, no
-  vectored handlers); a fault inside the handler reaches the same frame
-  again (sehtest and the HAL, docs/ddi/runtime.md section 10).
+- **Windows 98 SE takes such a frame as it is**; how it dispatches a
+  fault and unwinds: `docs/ddi/runtime.md` section 10; the frame's
+  stages: `hal32/design.md` section 4.
 - **`RtlUnwind` is KERNEL32's** (`_RtlUnwind@16` in MinGW's
-  `libkernel32.a`, in Win98 SE's export list) and **keeps only ESP and
-  EBP**: it returns through VWIN32's continue service with EBX, ESI and
-  EDI as it had them (disassembly of KERNEL32 4.10.2222 at 0xBFF88388).
-  Called from C it breaks GCC's callee-saved registers; `SEH_UNWIND_ASM`
-  saves them around the call, as Microsoft's `__global_unwind2` does.
+  `libkernel32.a`, in Win98 SE's export list) and keeps only ESP and
+  EBP, so called from C it breaks GCC's callee-saved registers (EBX, ESI
+  and EDI come back as KERNEL32 had them); `SEH_UNWIND_ASM` saves them
+  around the call, as Microsoft's `__global_unwind2` does.
 - **The x87 state after a fault**: the resume path runs `fnclex` and
   `emms` (all tags empty, the control word kept); with two values left
   on the x87 stack by the faulting code, 8 loads afterwards sum right
@@ -649,11 +592,10 @@ open (6) is carried in `docs/open-points.md`.
 1. **Does Win98 SE accept a DLL whose TLS directory has no callbacks, and
    does it reject subsystem versions above 4.0?** Answered 2026-11-01 in
    the VM (`make -C tools/win98 hello-test`, HELLO.EXE writes D:\HELLO.TXT):
-   on Windows 4.10.2222 A a DLL with a TLS directory and 0 callbacks loads
-   and runs like the plain one (so the audit's "no TLS directory" is policy,
-   not a load failure: static TLS in a LoadLibrary'd DLL still does not work
-   before Vista); a DLL with subsystem/OS version 5.0 fails LoadLibrary with
-   GetLastError 31. The audit's subsystem <= 4.0 rule is necessary.
+   a TLS directory with 0 callbacks loads, subsystem/OS version 5.0 does
+   not (`docs/ddi/runtime.md` section 10, "DLL loading"). So the audit's
+   "no TLS directory" is policy, not a load failure, and its subsystem
+   <= 4.0 rule is necessary.
 2. **Is `msvcrt.dll` acceptable for nv50hal.dll, or should it follow
    vmhal9x to `-nostdlib` + nocrt?** (DDRAW loads the HAL into every
    DirectDraw process; msvcrt is a system DLL on 98 SE, so the choice is
@@ -699,8 +641,7 @@ The 32-bit HAL (nv50hal.dll) is built with `-march=pentium4 -msse2
 Celeron D, Pentium M, Athlon 64, Sempron 754/939/AM2) has SSE2; SSE3 is
 not assumed (Northwood, early Athlon 64 lack it). Only ring-3 code may use
 XMM: Win98 SE saves the XMM registers and MXCSR per thread
-(`tools/win98/xmmtest`: 4 threads x 4000 switches, no change, VM with
-`-cpu pentium3,+sse2`, 2026-11-09). The OpenGL ICD (nv50gl.dll) is built
+(`docs/ddi/runtime.md` section 10). The OpenGL ICD (nv50gl.dll) is built
 with the same flags. The VxD (ring 0, no save of the XMM state) and the
 16-bit nv50.drv stay x87/integer; core/ and shader/ stay portable C (rule
 2), so SIMD intrinsics belong only in HAL-specific files. `DllMain` and its

@@ -729,7 +729,9 @@ arrived (questions-settled.md 10).
   another process's handle entry: 15 of them, at five addresses, before
   600 draws were done). A driver that drops a
   handle because DestroySurface names "its" local drops live handles of
-  the D3D8 process. What identifies a surface for its whole life is the
+  the D3D8 process (a DX7 process releasing textures took the D3D8
+  process's handles with them: 0.4 % of that run's draws wrong while the
+  HAL matched the local, 0 since). What identifies a surface for its whole life is the
   driver's own record of the memory, not the local
   (`hal32/d3d/hown.h`).
 - **D3D8 fills a managed texture's video copy with a TEXBLT token**
@@ -977,6 +979,16 @@ arrived (questions-settled.md 10).
   that used EAX/EDX hung Windows at random after a full-screen DOS box
   (2026-11-02). Interrupt-time code must change no 32-bit register state
   and must not call the VxD.
+- **A 16-bit driver's DGROUP moves in linear memory after DriverInit**
+  (the VM and the test PC, 2026-11-15): nv50.drv's selector stays, its
+  base does not (VM: `90969640` before, `909ac480` from the first Enable
+  on; the test PC: `9077c640`, then `907bf480`, also at the first
+  Enable), although the linker marks the data segment `preload fixed`.
+  A linear address of anything in DGROUP (what LOG_WRITE and CURSOR_SET
+  take) is computed from `GetSelectorBase` when it is used, never kept:
+  a log buffer address kept from DriverInit sends every later line to
+  the ring as the bytes of other code. `drv16/dbgprint.c` notes a move
+  in the ring.
 - **SaveScreenBitmap** (DDI ordinal 92; GDIINFO `RC_SAVEBITMAP`): USER calls
   it for menus, the Run dialog and other `CS_SAVEBITS` windows: save (0)
   when the window appears, restore (1) with the same rectangle when it
@@ -988,8 +1000,9 @@ arrived (questions-settled.md 10).
   set, the ramp WORD[3][256] red, green, blue), offered when GDIINFO
   `dpCaps1` has `C1_GAMMA_RAMP` (0x0020): GDI `SetDeviceGammaRamp`,
   `IDirectDrawGammaControl` at 8, 16 and 32 bpp, and
-  `IDirect3DDevice8::SetGammaRamp` at 32 and 16 bpp (gammatest, 0 failures,
-  0 skips, with the caps set; 2026-11-10). The Win9x DDI has no HAL
+  `IDirect3DDevice8::SetGammaRamp` at 32 and 16 bpp (full screen only;
+  d3d8.dll on Win9x sits on DirectDraw's internals and takes DirectDraw's
+  path) (gammatest, 0 failures, 0 skips, with the caps set; 2026-11-10). The Win9x DDI has no HAL
   callback for the primary's ramp (DdControlColor is brightness and
   contrast). DirectDraw keeps the application's ramp and the original in
   the primary's `DDRAWI_DDRAWSURFACE_MORE` (`lpGammaRamp`,
@@ -1052,7 +1065,13 @@ arrived (questions-settled.md 10).
   `drv=vga.drv`, and in 16 colours Windows runs vga.drv, not the installed
   driver. SYSTEM.INI's `display.drv=pnpdrvr.drv` is the normal PnP stub.
   While vga.drv runs, Display Properties offers only 16, 256 and High
-  Color; under nv50.drv True Color too (2026-11-06).
+  Color; under nv50.drv True Color too (2026-11-06). Display Properties
+  lists colour depths through the active driver, so a display driver
+  KERNEL refused (below, BOOTLOG.TXT) looks like one that offers few
+  depths: Windows boots into VGA, and choosing 16 bit reports "There is
+  a problem with your display settings. The adapter type is incorrect,
+  or the current settings do not work with your hardware." (vmdisp9x's
+  vesamini, 2026-11-01).
 - **A failed display start sends Windows to vga.drv for good**: after one
   failed start Windows set 16 colours and ran vga.drv at every later boot
   (debugcon empty), even with the cause gone. Choosing High Color and
@@ -1094,8 +1113,11 @@ arrived (questions-settled.md 10).
   OPEN_EXISTING, FILE_FLAG_DELETE_ON_CLOSE, NULL)` loads a VxD from that
   path and closing the handle unloads it; `_MapPhysToLinear` hands back
   the same linear addresses on every load (BAR0 e55c0000, BAR1 8312a000,
-  BAR3 e6600000 in the VM). The DDB need not be the first thing in the
-  file (docs/toolchain.md, 2026-11-01).
+  BAR3 e6600000 in the VM), so reloading leaks no address space. The
+  load arrives as Sys_Dynamic_Device_Init, the unload as
+  Sys_Dynamic_Device_Exit. The DDB need not be the first thing in the
+  file (ours at 0002:797c, vesamini.vxd's at 0002:0e4c;
+  docs/toolchain.md, 2026-11-01).
 - **The PM API**: a Win16 program gets a VxD's entry from INT 2Fh AX=1684h
   BX=device id (003b:03e2 for 0x4E35) and passes 16:16 pointers, which
   `_SelectorMapFlat` translates (pm16test, 2026-11-01).
@@ -1248,8 +1270,11 @@ arrived (questions-settled.md 10).
 - **Port 0xE9** works from ring-3 16-bit code in the System VM and from DOS
   boxes (`tools/win98/e9test`, DEBUG.EXE `o e9 41`, 2026-11-01). Under QEMU
   the debugcon device reads back 0xE9 ("port 0xE9 reads e9", 2026-11-10);
-  on a PC nothing decodes the port and it should read 0xFF (not yet
-  seen; questions-settled.md 34).
+  the device answers reads with its `readback` property, 0xE9 by
+  default (QEMU's hw/char/debugcon.c, from memory of the source). On a
+  PC nothing decodes the port: it does not read back 0xE9 there (the
+  test PC, 2026-11-15: the VxD's automatic `LogTo` chose the ring); that
+  the value read is 0xFF is not recorded (questions-settled.md 34).
 - **COM1**: a VxD writing COM1's ports directly works with Windows' COM1
   enabled or disabled in Device Manager; disabling it keeps Windows'
   serial driver off the port (2026-11-01). An enabled UART makes each
@@ -1437,7 +1462,8 @@ The table is used from its start to near its end (`glBegin` is entry 7,
   24 generic ones and a context is "GDI Generic".
 - **`ChoosePixelFormat`** on a 32-bpp desktop picks format 1 (depth 24,
   stencil 8) for (colour 32, depth 24, stencil 8), for Quake 2's (24,
-  32, 0), for (32, 24, 0) and for (24, 32, 8); format 3 (depth 16) for
+  32, 0), for (32, 24, 0) and for Unreal Tournament's (24, 32, 8);
+  format 3 (depth 16) for
   (16, 16, 0). A request without stencil does not prefer the format
   without stencil: format 2 is reached only by its number. The same
   picks at 16 bpp.
@@ -1445,7 +1471,8 @@ The table is used from its start to near its end (`glBegin` is entry 7,
   the process exits: `DLL_PROCESS_DETACH` arrives with the process's
   end only. A process killed with `TerminateProcess` gives no detach;
   the VxD's `Destroy_Process` reclaim returns its channel and buffers
-  (`gltest crash`: 9 buffer objects and the channel back within 55 ms).
+  (`gltest crash`: 9 buffer objects and the channel back within 55 ms;
+  53 ms in another run of 2026-11-15).
 - **The VxD's linear addresses in an ordinary process**: the pushbuffer
   (0x82054000), the IB ring and the channel's control page (0xE3F65000)
   that `CHAN_CREATE` returns, and BAR1 addresses of `BO_ALLOC`, are

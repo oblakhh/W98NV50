@@ -194,11 +194,9 @@ in this order:
    layout checks under MinGW; "skipped" without MinGW).
 
 It ends with **`all tests passed`**. With Watcom and MinGW installed there
-is no SKIP line except srccheck's when `ref/linux` is absent. On record
-(reference setup, 2026-11-14): watcom-check 27 probes,
-49 of 49 portable files, api.h 40 structs / 550 values identical across
-six compiler columns, `nv50core.vxd` 207540 bytes; mingw-check
-"hellodll.dll: 9 imports from 2 DLLs ok".
+is no SKIP line except srccheck's when `ref/linux` is absent. The
+results on record of watcom-check and mingw-check: build.md
+"Cross-checks".
 
 `make test` before every commit; the cross-checks (`gen-check`,
 `shader-hw-check`, `ddi-check`, `drv16-check`) when the generator, the
@@ -291,7 +289,7 @@ header comment of `tools/linux/nv50tool.c` and its usage line.
 | `disp-init [--dump f] [--hold s]` | brings up the EVO core channel (also the recovery of environment.md 4.5) | yes |
 | `disp-ports` | init, then what is on each port (API 9) | yes |
 | `disp-set ...` | a native mode with a test pattern, scaling, LUT, cursor, a second head (options in the usage line; beside them `--out2 N[,M]`, `--mode2 WxH` and `--scale2 m` for the second head, `--flip-test N` for N timed base flips on every head up) | yes |
-| `native-set ...` | the VxD's own display sequence through the api.h calls: `--primary 1\|2`, `--secondary on\|off`, `--scale1 m`, `--refresh N\|optimal`, `--src WxH`, `--bpp`, `--hold s`, `--identify S` (DISP_IDENTIFY for S seconds of the hold), `--then-primary N` (a second MODE_SET with that primary), `--release leave\|fini\|full`. The one-head `--outputs` of API 7 is gone (API 9's ports) | yes |
+| `native-set ...` | the VxD's own display sequence through the api.h calls: `--primary 1\|2`, `--secondary on\|off`, `--scale1 m`, `--scale2 m`, `--refresh N\|optimal`, `--src WxH`, `--bpp`, `--hold s`, `--identify S` (DISP_IDENTIFY for S seconds of the hold), `--then-primary N` (a second MODE_SET with that primary), `--release leave\|fini\|full`. The one-head `--outputs` of API 7 is gone (API 9's ports) | yes |
 | `disp-reset` | nouveau's PDISPLAY reset alone (the POST's 0x3c3 sequence: VPLLs parked, PMC_ENABLE bit 30 off for 10 ms), the state before, 0x610200/0x610030/0x6194e8/0x610010 after; it frees a core channel busy for good, but a mode set after it fails until a POST (card B, 2026-11-18: docs/hw/display.md), so run it last in a session | yes |
 
 **The display recovery's test hooks** (`core/disp/disp.h`
@@ -312,7 +310,9 @@ it every init of the run fails and the ladder ends in its give-up, with
 1 it is the VxD's `DispTest` kind 3) and `--skip-super-at 2|3` (the
 request of that stage of the run's first mode set is dropped: a watcher
 thread arms `--skip-super 1` when the stage before it has run; a lost
-stage 2 or 3 is recoverable, a lost stage 1 is not).
+stage 2 or 3 is recoverable, a lost stage 1 is not), `--cycles N` (fini
++ init and the set, N times in one process) and `--keep` (the channel
+left running at exit, so the picture stays).
 
 **The same switches in the VM and on a PC** are DWORDs under
 `HKLM\Software\nvlegacy\nv50` (in the VM `tools/vm/nvreg.sh NAME
@@ -917,7 +917,8 @@ Alt-Enter (640x480x16), windowed the desktop.
 ### 4.2 Games
 
 `tests/games.md` lists every title with its interface, what it needs and
-its status; what each game does and needs is in `compat.md`. Games live
+a link to its results in `docs/compat.md`; what each game does and needs
+is in `compat.md`. Games live
 on the games disk (E:), CD images go in through `VM_CD` or `hmp change`
 (data tracks only). Per-game handling learnt in the VM (options files,
 how to quit cleanly, which keys reach a menu) is in games.md. Not
@@ -937,37 +938,18 @@ results are in compat.md "OpenGL in the games directory".
 default benchmark, 1024x768x16, 16-bit textures and Z, triple buffering,
 D3D hardware T&L, 20 tests. With vsync honoured (flags 0 make the HAL wait
 for the vertical blank) every test runs at the 60 Hz refresh, so that
-score says the benchmark runs, not how fast the card is: 4306 at the gate
-(2026-11-03), 4320 (2026-11-06). With vsync off: 20063 and 20318
-(2026-11-09). Not run: the two Image Quality tests, other depths and
-resolutions; its CPU test reports that it cannot run
-(docs/open-points.md).
+score says the benchmark runs, not how fast the card is; compare builds
+with vsync off. The scores on record and what is not run:
+docs/compat.md "3DMark2000 v1.1".
 
 **3DMark2001 SE**: the default benchmark, 1024x768x32, D3D hardware T&L,
 17 tests, with `nvset vsync off` (with vsync "application" every game test
 runs at the refresh: 6585-6589, useless for comparisons, 2026-11-09). The
 HAL's `Profile` registry value gives a per-frame profile
-(`hal32/README.md`). Scores on record (reference VM; card A until
-2026-11-14, card B from then; the test PC's in docs/compat.md):
-
-| Date | Build or setting | Score |
-| --- | --- | --- |
-| 2026-11-07 | the first DX8 path, vsync | 5345 (5277 while frames were read out) |
-| 2026-11-07 | DX8 gate, vsync, all 17 tests on the card | 6585 |
-| 2026-11-09 | x87 HAL / SSE2 HAL, vsync off | 17697 / 17914 |
-| 2026-11-09 | HAL CPU-time changes, vsync off | 17496 -> 19784 |
-| 2026-11-09 | the analog monitor at 75 Hz as primary plus the capture device on head 1 | 20029 |
-| 2026-11-10 | a run at the screen, configuration not recorded | 23284 |
-| 2026-11-10 | noisy host (capture window, remote desktop) / quiet host | 21755 / 22969, 22961, 22979 |
-| 2026-11-10 | forced 4x FSAA: uncompressed / colour compressed / colour and Z compressed | 9259 / 10338 / 12249 |
-| 2026-11-14 | card B (same boot clocks), HEAD 63cbee9, quiet host, the capture device as the only screen | 23323 |
-| 2026-11-14 | the HAL lock, three runs each way alternating, `LockOff` 0 / 1 in one boot | 23316, 23207, 23229 / 23266, 23229, 23290 (means 23251 / 23262: no cost to see; about 0.69 million acquisitions a run, 0 waits); in the same boot `ddtest rate` (8/16/32 bpp, two runs each way) 28447 / 28682 flips a second (a flip about 35 us; the spread within one setting 2.5 %), `d3d8test present` with vsync off 4416 / 4415 Presents a second |
-| 2026-11-14 | the structured-exception frame, three runs each way alternating, `SehOff` 0 / 1 in one boot | 23278, 23263, 23294 / 23342, 23307, 23333 (means 23278 / 23327, -0.21 %); a fourth pair in the other order 23261 (off) / 23228 (on): lower with the frame in all four pairs, -0.19 % over them; the frame's own cost 4.2 ns an entry (`SehTest` kind 9); `ddtest rate` 27963 / 28065 flips a second, `d3d8test present` (vsync off) 4417.9 / 4417.7 Presents a second (docs/compat.md) |
-| 2026-11-14 | the cross-process handle fix (6121416) with the lock on | 23325 (Car Chase 323.7/158.5, Dragothic 329.6/187.3, Lobby 334.8/188.3, Nature 138.0 fps; fill 3053/13610 MTexels/s; point sprites 37.4 MSprites/s): unchanged |
-| 2026-11-18 | eaede39 / 77b565a, card B, quiet host, SHOT=fb, worktree builds deployed with `DEPLOY_OUT`, alternating; then d256cc8 (the program-lookup memo) | 23280, 23279, 23291 / 23221, 23192, 23147, 23177 (means 23283 / 23184, -0.4 %, the high-detail game tests -1.0 to -1.4 %, no overlap); d256cc8 23381, 23370 (docs/compat.md) |
-
-Point Sprites went from 12.0 to 35.8 MSprites/s with hardware point
-sprites (2026-11-09; the comparison PC's Radeon X800: 74.9).
+(`hal32/README.md`). The scores on record (the reference VM with card
+A until 2026-11-14 and card B from then, the test PC, each with its
+build and conditions) are the table of docs/compat.md "3DMark2001 SE",
+"Scores"; a new run adds its row there.
 
 **How to compare builds**: on a quiet host (no capture window: capd
 keeps the stream open headless; no remote desktop, nothing building;

@@ -214,7 +214,7 @@ size, 2 format, 3 no channel).
 
 ## 10. Gamma
 
-`palette.c` `DDIGammaRamp` (export ordinal 32, as vmdisp9x has it). On the
+`palette.c` `DDIGammaRamp` (export ordinal 32, as vmdisp9x has it; `C1_GAMMA_RAMP` as in vmdisp9x's `ddk/gdidefs.h`). On the
 native path Enable sets `C1_GAMMA_RAMP` in GDIINFO, and GDI's
 SetDeviceGammaRamp/GetDeviceGammaRamp call `DDIGammaRamp(lpDev, fGetSet,
 lpRamp)` with the ramp as WORD[3][256] (red, green, blue). Set copies it
@@ -283,7 +283,9 @@ only compares. The HAL's side and the block's layout: `hal32/` and
 `dbgprint.c`: `dbg_printf` lines go to port 0xE9 (QEMU's debugcon,
 `$VM_DIR/debugcon.log`), which works from ring-3 16-bit code in the
 System VM, or into nv50core.vxd's log ring (LOG_WRITE) on a PC, as the
-VxD's `LogTo` decides (`vxd/design.md` "Logging"). The VxD's own lines go
+VxD's `LogTo` decides (`vxd/design.md` "Logging"). The log buffer's
+linear address is taken from `GetSelectorBase` at every line, because
+DGROUP moves after DriverInit (`docs/ddi/runtime.md` section 11). The VxD's own lines go
 to the ring and, in the VM, to COM1. Every mode-set step logs (`native_set:
 ...`, `settings: ...`, `hwcur: ...`, the first `DDIGammaRamp: ...`
 lines).

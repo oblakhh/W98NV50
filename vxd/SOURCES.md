@@ -21,7 +21,7 @@ be searched; numbers and layouts are interface facts, checked against:
 | DDB layout (0x50 bytes), 'Prev', DDB_Size, 'Rsv1'..'Rsv3', SDK version 0x0400, `Undefined_Init_Order` | — | yes | VxD loads |
 | control messages `Sys_Dynamic_Device_Init` 0x1B, `Sys_Dynamic_Device_Exit` 0x1C, `W32_DeviceIoControl` 0x23 | — | yes | received in that order on load/ioctl/unload |
 | control messages `System_Exit` 0x05, `Device_Reboot_Notify` 0x17, `Crit_Reboot_Notify` 0x18 | — | yes | received: 04, 24, 05, 25 at a shut down, 17, 2d, 18, 2e at a restart (VM, 2026-11-15); the VxD quiesces the card at 05 and 17 |
-| other control message numbers in vmm9x.h | — | yes | not yet |
+| other control message numbers in vmm9x.h | — | yes | `Init_Complete` 0x02 received at a boot load (the mini-VDD registers there), `Sys_VM_Terminate` 0x04 at a shut down (the row above); `Sys_Critical_Init` 0x00, `Device_Init` 0x01, `Sys_VM_Init` 0x03, `Sys_Critical_Exit` 0x06 and `VM_Not_Executeable` 0x0B are handled or defined but not confirmed by a log line |
 | `DIOCParams` layout, `DIOC_OPEN` 0, `DIOC_CLOSEHANDLE` -1 | — | yes | GET_INFO/REG_PEEK buffers arrive at +0x10..+0x20 |
 | `PG_SYS`, `PAGE*` flags, `HEAPZEROINIT` | — | yes | used by the calls above |
 | `_SelectorMapFlat` 0x006E | yes | yes | pm16test's 16:16 pointers resolve |

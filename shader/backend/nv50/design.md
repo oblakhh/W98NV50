@@ -69,9 +69,8 @@ Relative addressing: `mova` computes `$a(c+1) = floor(x) * 16` with
 comp]`. Address arithmetic is 16-bit (isa.rst: 16-bit address registers
 and c[] addressing), so negative indices wrap to large byte offsets. The
 IR wants out-of-range reads to give 0: this holds if reads at or beyond the
-bound size return 0 (measured: `ld c[]` at or beyond the bound size reads
-0 even where memory holds data, `shader-gpu assume cbound`, 2026-11-03;
-docs/hw/3d.md), except that indices `<= -4096` or `>= 4096` wrap back
+bound size return 0 (measured, `docs/hw/3d.md` "Constant buffers"),
+except that indices `<= -4096` or `>= 4096` wrap back
 into the c-space.
 
 Textures: the TIC index and the TSC index of a texture op are both the D3D
@@ -110,8 +109,8 @@ sampler / stage number (`texauto ... $tN $sN`). 1D textures are sampled as
   components packed. `fp_interp` = UMASK | COUNT_NONFLAT | COUNT (OFFSET is
   filled in by `sh_nv50_link`). Position z and w are what the table-fog
   epilogue uses (`frontend/fog.c`); x, y are laid out and the 16-bpp
-  dither reads them (`frontend/dither.c`). By the card runner x and y are
-  unverified on the card (it draws at w = 1 and checks z only); the
+  dither reads them (`frontend/dither.c`). The card runner draws at
+  w = 1 and checks z only (`docs/open-points.md`, "Shaders"); the
   dither's 4x4 pattern lines up with D3D's window pixel at 2560 of 2560
   pixels (`d3dtest legacy` in the reference VM, 2026-11-10). VPOS and VFACE inputs
   are not translated (section 7).
@@ -129,12 +128,10 @@ sampler / stage number (`texauto ... $tN $sN`). 1D textures are sampled as
   gets that from its varying order: "put front/back colors right after
   HPOS"); a program that reads a texture coordinate before its colour
   would otherwise have the coordinate at `FFC0_ID` and FLAT would flatten
-  it instead of the colours (d3dtest "flat shading with a texture" and
-  Sega Bass Fishing's menu and sky, in the reference VM, 2026-11-13).
-  The front ends do not rely on SHADE_MODEL FLAT for the colours: it
-  holds the interpolant at the provoking vertex's c / w, and the
-  perspective read gives c w_pixel / w_vertex (docs/hw/3d.md,
-  2026-11-17). Under flat shading they mark COLOR0 and COLOR1
+  it instead of the colours. The front ends do not rely on SHADE_MODEL
+  FLAT for the colours (what it does to them, and the cases that showed
+  both: `docs/hw/3d.md` "Rasterisation and interpolation"). Under flat
+  shading they mark COLOR0 and COLOR1
   `IR_IOF_FLAT` (keys.h `ffps_key.flat`, shader.h
   `sh_parse_opts.ps_flat`): flat inputs, last in the layout, read with
   the flat interpolation mode, not counted in `COLR_NR`.
@@ -212,7 +209,7 @@ against real NV50-family chips) checks it bit for bit.
   table says the opposite and is wrong (it carries a todo right below it).
 - **`exit nop` with the always predicate** (`0xe0000781`): hardware-
   verified, the same hwtest kernels. Mesa's `OP_EXIT` uses predicate 0
-  ("never"); that variant is unverified. Covered by the key program
+  ("never"); the backend does not emit that variant. Covered by the key program
   `fp_cmp_exit_nop`.
 - **`set` to `$c`**: hardware-verified by `g80_fp.cc` fcmp (~423-436):
   true gives 0xffffffff and `$c` = 2 (S), false gives 0 and `$c` = 1 (Z);
@@ -227,14 +224,13 @@ against real NV50-family chips) checks it bit for bit.
   0x40800000 inf, sign bit): nvhw `sfu.c` `sfu_pre`, hardware-verified by
   `g80_sfu.cc`; the simulator uses that model.
 - **Cube coordinates divided by the major axis** before `texauto cube`
-  (Mesa `nv50_ir_lowering_nv50.cpp` `handleTEX` ~782-795): needed; the
-  card picks the face by the major axis but does not divide the other
-  two coordinates (`shader-gpu assume cube`, 2026-11-03).
-- **`ld c[]` at or beyond the bound size returns 0** (`shader-gpu assume
-  cbound`, 2026-11-03; docs/hw/3d.md). The 16-bit address wrap at
-  indices beyond +-4096: no evidence.
+  (Mesa `nv50_ir_lowering_nv50.cpp` `handleTEX` ~782-795): needed on
+  the card (`docs/hw/3d.md` "Cube maps").
+- **`ld c[]` at or beyond the bound size returns 0** (`docs/hw/3d.md`
+  "Constant buffers"). The 16-bit address wrap at indices beyond +-4096
+  is taken from isa.rst, not measured.
 - **`interp cent`** (centroid, word 1 bit 16): encoded per g80.c, never
-  emitted by the sm1 front end, untested.
+  emitted by the sm1 front end.
 
 ## 5. Precision and documented differences from the interpreter
 
@@ -256,7 +252,8 @@ switched to the interpreter's and require a match (`test_nv50.c`
 `classify`, `test_nv50_fixtures.c`). Every fixture program matches
 without any of them (192 programs, `make test`, 2026-11-19); of 100000
 random IR programs 99738 match outright and every other one is explained
-by these rows (`test_nv50`).
+by these rows (a run of `test_nv50`'s random generator by hand;
+`make test` runs 3000).
 
 | Case | Interpreter | G92 (model) | Source |
 | --- | --- | --- | --- |
@@ -278,63 +275,33 @@ by these rows (`test_nv50`).
 | relative read with index <= -4096 or >= 4096 | 0 | aliases another constant | 16-bit addressing |
 
 
-**Texture filtering (measured on the GTS 250, 2026-11-03,
-`shader/tests/gpu`).** The texture unit rounds linear filter weights: each
-axis weight is frac(u * size - 0.5) rounded half up to 1/256, and the four
-bilinear weights are w11 = A * B / 256 rounded half up (A, B the rounded
-axis weights), w10 = A - w11, w01 = B - w11, w00 = 256 - A - B + w11. At
-exact weights FP32 texels blend exactly. The interpreter keeps exact
-weights (the D3D reference); `sh_texture.weight_bits = 8` gives the card's
-rule in the sampler, and `tex_weight_bits` in the simulator, which the
-card runner sets. Volume textures (measured the same way, 299 one-hot
-samples and 400 random 4x4x4 wrap lookups, all exact): per slice z the
-total T = C or 256 - C (C the rounded z weight), then, rounding each
-product half up, X1 = A * T / 256, X0 = T - X1, w11 = X1 * B / 256,
-w10 = X1 - w11, w00 = X0 * (256 - B) / 256, w01 = X0 - w00. For T = 256
-this is the bilinear rule above. Cube maps filter within a face (the
-runner clamps them); ties between major axes go z before y before x.
-Coordinates: WRAP applies to the normalised coordinate before scaling
-(u - floor(u)), and NaN becomes 0 (`sampler.c coord()`).
+**Texture filtering.** The texture unit rounds linear filter weights to
+1/256; the measured rule for bilinear and volume lookups, the cube-map
+ties and the coordinate rules (WRAP before scaling, NaN) are in
+`docs/hw/3d.md` "Filtering weights", "Coordinates" and "Cube maps". The
+interpreter keeps exact weights (the D3D reference);
+`sh_texture.weight_bits = 8` gives the card's rule in the sampler, and
+`tex_weight_bits` in the simulator, which the card runner sets. A NaN
+coordinate becomes 0 in the sampler too (`sampler.c coord()`).
 
-**Texture results (measured, 2026-11-03).** A fetch's results arrive
-asynchronously.
-- A read waits for them only if it reads the fetch's first destination
-  register; then all of them are there.
-- A read of another of its registers before that sees the old value.
-- An ALU write to one of its registers may be overwritten by the fetch
-  later.
-- The backend therefore:
-  - writes only the components that are read, packed from the first
-    register (opt.c `tex_masks`; envydis' mask packing holds for all 15
-    masks on the card);
-  - emits `mov b32 # $rfirst` before the first instruction that touches
-    the results without reading the first register (emit.c `tex_wait`).
-- The simulator reports both hazards as errors.
+**Texture results.** A fetch's results arrive asynchronously, and a
+read waits for them only through the aligned group of four registers
+that holds the fetch's first destination register (the measurements,
+random program 2217 and 3DMark2001's Advanced Pixel Shader water:
+`docs/hw/3d.md` "Texture results arrive asynchronously"). The backend
+therefore:
 
-**Texture blocks start on a multiple of 4.** The rule above is better
-read as "a read waits for a fetch only through the aligned group of four
-registers its first register is in": the one stale read seen (random
-program 2217) had its block at $r7-$r10, across two groups, and waiting
-on $r8 did not help; the probe that read .z and .w right after its fetch
-into the aligned $r4-$r7 never saw a stale value (`assume texraw`).
-Mesa never builds anything else: its allocator aligns every vector of
-3-4 registers to 4 and of 2 to 2 (nv50_ir_util.cpp
-`BitSet::findFreeRange`), so a texture result never crosses a group.
-With blocks placed anywhere, 3DMark2001's Advanced Pixel Shader water had
-four fetches in flight at $r11, $r7, $r15 and $r19, each running into the
-group the next one starts in, and half-warps of exactly four quads came
-out wrong; with aligned blocks it shows none (0 faulty blocks in 110
-frames against 18 in 15 of 110 frames with the old placement, in the reference VM,
-2026-11-08; docs/hw/3d.md). So:
-  - ra.c places every texture block (width 4) on a multiple of 4: one
-    aligned group per fetch, never shared by two fetches in flight;
-  - the simulator rejects a fetch whose block does not start on a
-    multiple of 4;
-  - `SH_DEBUG_TEX_UNALIGNED` (shader.h) restores the old placement, for
-    comparisons in the guest (the HAL's `PsDebug` switch).
-The rule rests on that comparison; a probe on the card with two fetches
-in flight sharing a group is not written (docs/open-points.md,
-"Shaders").
+- writes only the components that are read, packed from the first
+  register (opt.c `tex_masks`);
+- emits `mov b32 # $rfirst` before the first instruction that touches
+  the results without reading the first register (emit.c `tex_wait`);
+- places every texture block (width 4) on a multiple of 4 (ra.c): one
+  aligned group per fetch, never shared by two fetches in flight.
+
+The simulator reports a stale read, an ALU write into an unread fetch
+register and a block that does not start on a multiple of 4 as errors.
+`SH_DEBUG_TEX_UNALIGNED` (shader.h) restores the old placement, for
+comparisons in the guest (the HAL's `PsDebug` switch).
 
 **Bisecting aids (`sh_parse_opts.debug`, shader.h `SH_DEBUG_*`).** The
 front end can replace a ps 1.x colour output by an intermediate while
@@ -361,18 +328,12 @@ water.
 - The simulator (`sim/`) decodes with g80.c's tables and fields, copied
   with line numbers, independently of `isa.h`, and computes with the
   nvhw models (section 5). Its model is measured on the card where the
-  references are silent (`build/shader-gpu assume`, 2026-11-03):
-  - An exit flag on an instruction whose predicate is false still ends
-    the program; only the write is skipped. The simulator models that;
-    the backend puts exit only on unpredicated instructions.
-  - `ld c[]` at or beyond the bound size reads 0, also where memory
-    holds data.
-  - `texauto cube` needs the major axis at +-1. The card picks the face
-    by it but does not divide the other two coordinates.
-  - MUL_ZERO_WINS: mul and mad give +0 for 0 * +-inf and 0 * NaN, in
-    vertex and pixel programs. Without the flag the result is NaN
-    0x7fffffff. The simulator matches bit for bit in 16 of 16 runs.
-  No ASSUMPTION is left in `sim.c`.
+  references are silent (`build/shader-gpu assume`; `docs/hw/3d.md`
+  "Shader ISA behaviour", "Constant buffers", "Cube maps"): the exit
+  flag on a false predicate (so the backend puts exit only on
+  unpredicated instructions), `ld c[]` beyond the bound size,
+  `texauto cube`'s major axis, MUL_ZERO_WINS. No ASSUMPTION is left in
+  `sim.c`.
 
 ## 7. What the backend does not translate
 
@@ -398,7 +359,7 @@ same for everything, or else", g80.c ~1453, ~1457; Mesa's `handleTXB` /
 that: the sm1 front end produces neither, and `SH_DEBUG_*`'s LOD-0 mode
 uses a constant. Several colour outputs are laid out by `link.c` (colour
 i at `$r(4i)`, `FP_CONTROL` MULTIPLE_RESULTS) but no front end produces
-more than COLOR0 and no test covers them. Only long (64-bit) forms with
+more than COLOR0, so no test runs them. Only long (64-bit) forms with
 7-bit register fields are emitted, so the 64-register limit of the
 immediate forms does not apply (128 registers).
 

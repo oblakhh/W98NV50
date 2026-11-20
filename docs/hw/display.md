@@ -1199,20 +1199,10 @@ nothing is trapped for it):
   the VM: an 800x600 page filled one byte at a time takes 19.4 ms in
   columns and 20.3 ms in rows, 40 ns a byte: more than a frame for
   touching every pixel once (2026-11-19).
-- **MTRR.VXD refuses a range over BAR3 on the test PC** (status
-  `c0000001`): the firmware's MTRRs there, default type uncached: 0 to
-  2 GiB, 2 to 3 GiB and 3 to 3.5 GiB write-back; `e0000000`-`efffffff`
-  write-combining (BAR1, MTRR.VXD's); `f0000000`-`ffffffff` write-back and
-  the same range again uncached (uncached wins); 4 to 4.5 GiB write-back,
-  `118000000`-`11fffffff` uncached. BAR3 lies under the uncached range,
-  and no range can be added over it (the VxD's `mtrr:` log, test PC,
-  2026-11-19). In the VM MTRR.VXD refuses too (the VM's MTRRs: default
-  type write-back, one uncached range from 2 GiB up).
-- **PAT write-combining works on it**: the VxD sets PAT write-combining
-  on its own mapping of BAR3's upper 16 MiB (4096 PTEs, each checked to
-  map the expected page first), and a DOS program's DPMI mapping of the
-  same physical range is those PTEs (`LfbWC`). The lower half is instance
-  memory and stays uncached.
+- **MTRR.VXD refuses a range over BAR3** in the VM and on the test PC;
+  the MTRRs of both are in `docs/hw/card.md` "BAR1 write-combining".
+- **PAT write-combining works on it** (`LfbWC`; the mechanism is
+  `vxd/design.md` section 12):
   - VM: an 800x600 page in rows in 0.38 ms (0.8 ns a byte) where it took
     20.3 ms; **in columns 19.2 ms as before** (39 ns a byte): every byte
     goes to another cache line, and a write-combining buffer that is
@@ -1220,7 +1210,8 @@ nothing is trapped for it):
     (2026-11-19).
   - Test PC (`VBEPACE` `vm`, the build of d003dc1, 2026-11-19): rows
     1 ns a byte (an 800x600 page in 500 us), columns 96 ns a byte (46 ms
-    a page).
+    a page). In the VM a row write was 42 ns a byte uncached on that
+    build (`VBEPACE 10 vm`).
 - What this does to a game that draws in columns (Duke Nukem 3D,
   `docs/compat.md`): uncached, 29 % of its starts came two frames after
   the one before (5946 of 20806, 13227 after one; about the same with a

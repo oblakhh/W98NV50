@@ -48,16 +48,13 @@ build and test it.
 `NV50CORE_API_VERSION` (9) in `GET_INFO`; an incompatible change bumps
 it. New calls and
 fields taken from reserved space are compatible and do not bump it. The
-header is the documentation of each call's arguments and its version
-history lists every compatible addition within 9, for example: BO_OWN and
-BO_STATS (new calls; an older VxD answers ERROR_NOT_SUPPORTED and the
-HAL leaves its BOs unowned); `NV50_BO_FLAG_COMPRESS` (1u << 3; VRAM of
-64 KiB and more of a kind with a compressed form, refused with CPU_MAP
-or ZERO as NV50_ERR_INVAL, mapped uncompressed and logged when the tag
-cells run out; `bo.c`, `comptag.c`); and the settings `aniso`, `fsaa`
-and `fps_max` in what were reserved words of `struct nv50_settings`
-(`fsaa`: bit `NV50_SETTING_FSAA` (1u << 10), registry value "fsaa",
-clamped to 0 or a power of two in 2..8; `settings.c`).
+header is the documentation of each call's arguments, and its version
+history lists every compatible addition within 9 (new calls such as
+BO_OWN and BO_STATS, which an older VxD answers with
+ERROR_NOT_SUPPORTED; new flags such as `NV50_BO_FLAG_COMPRESS`; the
+settings `aniso`, `fsaa` (clamped to 0, 2, 4 or 8) and `fps_max` in
+what were reserved words of
+`struct nv50_settings`).
 `docs/architecture.md` section 3 explains the call families. `make
 watcom-check` compiles every api.h structure with GCC, Open Watcom (32-
 and 16-bit) and MinGW and fails if a layout differs.

@@ -146,80 +146,42 @@ what GDI sees, for the VM when the capture device is elsewhere;
 The host drives a Windows 98 machine over TCP the way `vmctl.py` drives
 the VM: `nvagent.exe` on the guest, `nvremote.py` on the host. It works
 on a bare-metal PC and in the VM (through `VM_AGENT_PORT`, environment.md
-5.17).
+5.17). The agent, its input VxD `nvinput.vxd` and the host client are
+not part of the driver and not in its kit: they live in their own
+repository, **nvagent**, whose `README.md` and `host/README.md` hold
+everything about them (building, installing the agent, the key file,
+every verb and exit code, the protocol, security, limits, the input
+VxD's conventions and its test plan). The graphics driver contains no
+networking or remote-control code; nv50core.vxd and `api.h` know nothing
+of the agent.
 
-**Its own repository: nvagent.** The agent, its input VxD and the host
-client are not part of the driver and live in their own repository, not in
-the kit. Where it is found:
-`$NVAGENT_DIR`, default `../nvagent` next to this repository (a relative
-path counts from this repository's root). `make` there builds
-`build/nvagent/nvagent.exe` and `build/nvinput/nvinput.vxd` with the same
-toolchains; `make test` runs its protocol test. Here,
-`tools/remote/nvremote.py` is a shim that runs
-`$NVAGENT_DIR/host/nvremote.py` (so `python3 tools/remote/nvremote.py
-...` works in every script), and `tools/vm/package.sh` takes
-`nvagent.exe`, its `.reg` files and `nvinput.vxd` from
-`$NVAGENT_DIR/build/` into `out/bench` and so onto the VM's `D:\BENCH`
-(without a build the guest keeps the copies it has). The full protocol,
-installation, security and limits are in that repository's
-`host/README.md`; in short:
+What this repository's scripts need:
 
-- **Protocol version 2** (nvagent 1.1): TCP port 9898, one client at a
-  time, requests `NVA1` + command + token + payload, replies `NVR1` +
-  status + payload, little-endian; commands for processes (PING, RUN,
-  KILL, WAIT, PS), files (PUT, GET, LS, RM, MKDIR, MOVE), input (KEY,
-  TYPE, INPUT, MOUSE), the screen (SCREEN, SHOT, WINLIST, FOCUS) and the
-  agent (POWER, QUIT, UPDATE). Version 2 only adds bits and replies a
-  version-1 peer ignores; a version-1 nvremote works with a version-2
-  agent, and a version-2 nvremote sets the new bits only when asked.
-- **The token** in `C:\NVAGENT.KEY` (8 to 64 characters) travels in clear
-  text with every request; `/allow <host IP>` limits who may connect; the
-  agent is a remote-administration backdoor for a test machine on a private
-  LAN, never reachable from the Internet. `nvagent /install` registers it
-  under RunServices (it starts before logon and survives logoff);
-  `/uninstall`, `/stop`; the log is `C:\NVAGENT.LOG`.
-- **nvremote** takes vmctl.py's syntax for `keys`, `type` and `click`, so
-  a test script switches between the VM and the PC by swapping the
-  command. Exit codes: 0 ok, 1 the agent reported a failure, 2 usage, 3
-  not reachable, 4 wrong token; `run --wait` returns the program's code
-  and 124 on timeout.
-- **Limits**: only while Windows runs (no BIOS, boot menu or DOS mode); a
-  hang takes the agent with it; `shot` sees what GDI sees, so full-screen
-  DirectX programs need the capture device; injected `keybd_event` and
-  `mouse_event` input does not reach DirectInput; a console program it
-  starts hidden can hold up Windows' shutdown (environment.md 5.9).
-- **Driver updates on a PC**: `tools/remote/winupdate.sh HOST KEYFILE`
-  stages the changed driver files through WININIT.INI and restarts the
-  PC into them (`tools/remote/README.md`).
-
-**An external USB keyboard and mouse** that the host drives (a device
-outside this repository, USB id 1209:0001) is the hardware answer to the
-DirectInput gap and to the screens before Windows. `run-win98.sh` passes
-it to the guest (`VM_NETHID`, default 1; `host-setup.sh` step 5 adds its
-udev rule); in the VM it types, combines keys, reaches DirectInput,
-positions exactly and works in the startup menu in boot protocol
-(2026-11-14, environment.md 5.13).
-
-**nvinput.vxd** is the software fallback: a small dynamic VxD that puts
-scan codes into VKD (`VKD_Force_Keys`) and mouse packets into VMOUSE
-(`VMD_Post_Pointer_Message`, `VMD_Post_Absolute_Pointer_Message`), where
-the hardware's own input enters, so DirectInput games, DOS boxes and the
-Ctrl+Alt+Del handler see it. It is separate from the driver by design:
-the graphics driver contains no networking or remote-control code.
-nvinput.vxd is built with the same toolchain as nv50core.vxd, in the
-nvagent repository, never installed with the driver; nv50core.vxd and
-`api.h` know nothing of it, and its interface is nvagent's
-`nvinput/nvinput.h` (DeviceIoControl codes `0x4E49000x`: INFO, KEYS,
-MOUSE, LOG). nvagent loads it on the first request that asks for the VxD
-path (`--vxd`, or `/vxdinput` for every request) from its own directory
-or `C:\NVAGENT\`, and closes it after 10 minutes unused, on `nvremote
-input unload` and at exit, but never by itself once a mouse packet went
-through (VMOUSE may keep the pointer it was handed): a VxD that has
-posted mouse packets stays loaded until a reboot, and an updated
-nvinput.vxd needs one. Each service call is checked against the device's
-own DDB first and logged before (port 0xE9, so a crash in the VM leaves
-the last line on the host) and after (a ring nvagent copies into its
-log). The register conventions come from the DDK documentation and were
-settled in the VM, with one correction: VMOUSE's button bits are 0x20
-left, 0x10 right, 0x08 middle, 0x04 button 4 (the DDK pages have right
-and middle swapped) (nvagent's `nvinput/SOURCES.md`, 2026-11-13).
+- **The checkout**: `$NVAGENT_DIR`, default `../nvagent` next to this
+  repository (a relative path counts from this repository's root), with
+  `make` run there for `build/nvagent/nvagent.exe` and
+  `build/nvinput/nvinput.vxd`.
+- **The client is reached through `tools/remote/nvremote.py`**, a shim
+  that runs `$NVAGENT_DIR/host/nvremote.py` with the same arguments, so
+  `python3 tools/remote/nvremote.py ...` works in every script
+  (`tools/remote/README.md`). It takes vmctl.py's syntax for `keys`,
+  `type` and `click`, so a test script switches between the VM and the
+  PC by swapping the command.
+- **Into the VM**: `tools/vm/package.sh` takes `nvagent.exe`, its `.reg`
+  files and `nvinput.vxd` from `$NVAGENT_DIR/build/` into `out/bench`
+  and so onto the VM's `D:\BENCH` (without a build the guest keeps the
+  copies it has); installing it in the guest is environment.md 5.17.
+- **What a test PC needs**: the agent installed with `/install /allow
+  <host IP>`, the token in `C:\NVAGENT.KEY`, `NVINPUT.VXD` next to the
+  agent for DirectInput games, on a private LAN only (environment.md
+  section 6). `tools/remote/winupdate.sh HOST KEYFILE` then stages the
+  changed driver files through WININIT.INI and restarts the PC into them
+  (`tools/remote/README.md`).
+- **Its limits that shape the test procedures**: it works only while
+  Windows runs; its screenshot sees what GDI sees, so full-screen
+  DirectX programs need the capture device; its injected `keybd_event`
+  input does not reach DirectInput (nvinput.vxd's path does); a console
+  program it starts hidden can hold up Windows' shutdown (environment.md
+  5.9). The hardware answer to the DirectInput gap and to the screens
+  before Windows is a host-driven external USB keyboard and mouse
+  (environment.md 5.13).

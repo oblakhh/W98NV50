@@ -119,8 +119,11 @@ chose software or mixed vertex processing itself.
 | VolumeTexture | volume textures not advertised: reference rasterizer |
 | RTPatch | patches not advertised: reference rasterizer |
 
-The table names 34 samples; the gate log counts 36. Which two are
-missing here is not settled ([docs/open-points.md](../../docs/open-points.md)).
+The table names all 34 samples. The SDK's `Direct3D/bin` directory holds
+36 files: these 34, `DxTex.exe` (the texture tool) and `Moire.scr` (a
+screen saver), neither recorded as run; the gate log's "36" is that
+directory's count (listing of the unpacked `dx81sdk_full.exe`,
+2026-11-20).
 
 ## DX9 SDK samples
 

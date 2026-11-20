@@ -96,9 +96,10 @@ used since the host booted, never while the VM runs), with `nv50tool`:
 | `disp-state` | the engine's state and the core method mirror, read only |
 | `disp-init [--dump f] [--hold s]` | the engine's init alone: notifier UPDATE, GET_CAPABILITIES |
 | `disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none\|centre\|full\|aspect] [--mode WxH] [--fill bars\|grey\|white\|black] [--overscan RRGGBB] [--bpp 8\|32] [--lut ramp\|inv] [--hold s] [--dump f]` | heads driven directly: the output timing from the first output's EDID, else `--mode` from the DMT table, else the source's DMT raster for an analog-only set, else CEA 1080p60; `--out 1,2` is one-head clone; the pattern drawn at the source size; `--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]` drives head 1 too (one UPDATE), `--flip-test N` times base flips on every head; `--cursor quad\|arrow\|ibeam\|mixed\|colour [--curs-at X,Y] [--curs-comp alpha\|premult\|xor] [--curs-size 32\|64] [--curs-walk] [--no-cursor]` the hardware cursor |
-| `native-set [--primary 1\|2] [--secondary on\|off] [--scale1 m] [--scale2 m] [--refresh N\|optimal] [--src WxH] [--bpp 8\|32] [--identify s] [--then-primary N] [--hold s] [--release leave\|fini\|full]` | the VxD's own sequence through the api.h calls: core init, MODE_LIST, GET_INFO, MODE_SET, the pattern at `fb_offset`, MODE_RELEASE |
-| both of the above | `--cycles N` (fini + init and the set, N times in one process), `--keep` (the channel left running at exit, so the picture stays), the test hooks `--fail-init N`, `--fail-init-count N`, `--skip-super N`, `--skip-super-at 2\|3`, `--fail-set N`, `--early-take`, `--stick-intr`, `--fallback 0\|1\|2` |
+| `native-set ...` | the VxD's own sequence through the api.h calls: core init, MODE_LIST, GET_INFO, MODE_SET, the pattern at `fb_offset`, MODE_RELEASE (options: `docs/testing.md` 2.3) |
+| both of the above | `--cycles N`, `--keep` and the recovery's test hooks (`--fail-init`, `--skip-super`, `--fail-set`, `--early-take`, `--stick-intr`, `--fallback`; `docs/testing.md` 2.3, `design.md` section 17) |
 | `disp-reset` | nouveau's PDISPLAY reset alone (`design.md` section 16) |
 
-`docs/tools.md` has the full option list; `docs/testing.md` the VM and
-test-PC procedures (`DispTest`, the DOS-box round trips).
+The full option list is `nv50tool`'s usage line (`tools/linux/nv50tool.c`);
+`docs/testing.md` 2.3 has the other commands and the test hooks, and the
+VM and test-PC procedures (`DispTest`, the DOS-box round trips).

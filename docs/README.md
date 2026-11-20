@@ -58,7 +58,7 @@ follows the same split.
 
 | Directory | What it holds |
 | --- | --- |
-| `plans/` | Plans not yet executed: the GeForce 8800 GT (`8800gt.md`) and the shadow framebuffer (`shadowfb-plan.md`). Once a plan is executed, its facts are folded into the design documents and the plan moves to `history/plans/`. |
+| `plans/` | Plans not yet executed: the rest of OpenGL 1.1 (`gl11-plan.md`), the GeForce 8800 GT (`8800gt.md`) and the shadow framebuffer (`shadowfb-plan.md`). Once a plan is executed, its facts are folded into the design documents and the plan moves to `history/plans/`. |
 | `history/` | The project archive, append-only (existing files are never edited): the design and the roadmap as they stood in 2026-11 (`DESIGN-2026-11.md`, `roadmap-2026-11.md`), the full gate log with the runs that did not pass (`gate-log-2026-11.md`), the record of the runtime's DP2 responses (`dp2-responses.md`), and the executed plans (`plans/`, text unchanged so that section citations still resolve). |
 
 The code folders' own documents (`architecture.md` section 14 has the
@@ -72,7 +72,7 @@ tree):
 | `drv16/` | `README.md`, `design.md` |
 | `hal32/` | `README.md`, `design.md` (sections numbered and cited), `history.md` |
 | `shader/` | `README.md` (the compiler's overview); `ir/`, `frontend/` and `backend/nv50/` each a `README.md` and a `design.md` (section numbers kept from the former READMEs and the former `FF.md`) |
-| `gl/` | `README.md`, `design.md` (the OpenGL driver; section 13 the OpenGL gates' full wording) |
+| `gl/` | `README.md`, `design.md` (the OpenGL driver) |
 | `gl32/`, `tab32/`, `pushbuf/` | `README.md` each |
 | `tools/` | `README.md` (the tool index) and a `README.md` per tool folder |
 | `tests/` | `README.md`, `games.md`, `sdk/README.md` |

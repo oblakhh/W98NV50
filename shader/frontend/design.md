@@ -159,7 +159,7 @@ Constant-only state never enters a key.
 | `specular_add` | `D3DRS_SPECULARENABLE` | OpenGL: 0 with `FFVS_GLL_SUMSPEC` (`ff_gl_vertex`: the vertex program summed the specular term into `COLOR0`) |
 | `fog`, `fog_pos` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, VS kind and outputs (`ff_fog_mode`) | table modes win (depth from `FOG0` with the FF VS; `fog_pos` = depth from the fragment position behind an application VS); else FACTOR (FF VS, VS writing oFog, or a VS writing neither oFog nor oD1: `FOG0` reads 0 = fully fogged, W: Wine d3d8 `fog_with_shader_test`) or SPECALPHA (VS writing oD1 but not oFog, Wine's rule) |
 | `fog_abs` | OpenGL only: `ff_fog_distance` with `EYE_PLANE_ABSOLUTE` (GL's default) | 0 for Direct3D; only with a table mode from `FOG0` (not `fog_pos`) |
-| `dither` | `D3DRS_DITHERENABLE` and the render target's format (`rt_dither`, draw time; `ff_dither_mode`) | 0 unless DITHERENABLE is on and the target is 16 bpp (565, 555, 444); 32-bpp targets never dither (as NVIDIA's drivers of the time: their dither only applied below 8 bits a channel) |
+| `dither` | `D3DRS_DITHERENABLE` and the render target's format (`rt_dither`, draw time; `ff_dither_mode`) | 0 unless DITHERENABLE is on and the target is 16 bpp (the classes 565, 555 and 444; the HAL renders every 16-bpp target as B5G6R5, so only 565 reaches it); 32-bpp targets never dither (as NVIDIA's drivers of the time: their dither only applied below 8 bits a channel) |
 | `flat` | `D3DRS_SHADEMODE` = FLAT (`shade_mode`; `ff_flat_mode`); gl/ sets it from glShadeModel | COLOR0 and COLOR1 become flat inputs (`IR_IOF_FLAT`: the provoking vertex's values). Not SHADE_MODEL FLAT alone: it holds c / w of that vertex, and the perspective read gives c w_pixel / w_vertex (docs/hw/3d.md, 2026-11-17). Behind an application pixel shader: `sh_parse_opts.ps_flat` |
 | `ckey` | `D3DRS_COLORKEYENABLE` (DX5-7) and a source colour key on stage 0's texture (`tex_ckey`, draw time) | 1 only with both, stage 0 enabled and textured; then `st[0].tex` is set even if no argument reads the texture |
 
@@ -320,10 +320,14 @@ within 1/32 step over 4x4 pixels. The G92's ROP makes an 8-bit value and
 keeps its top bits, not exactly at the half-way points (docs/hw/3d.md;
 `d3dtest legacy` in the reference VM, 2026-11-10), so the program writes the middle of q's 8-bit bucket,
 `c = sat((s q + (s - 1)/2) / 255)`, s = 2^(8 - bits), which any such
-rounding maps back to q; alpha untouched. The NV50 has no dither switch
+rounding maps back to q with 1.5 or more eighths of a step of margin;
+alpha untouched. The NV50 has no dither switch
 (rnndb, Mesa), so this is the pixel program's job; it runs before
 blending, not after it as a hardware dither would (a blended draw
-dithers its source colour).
+dithers its source colour). Cost: 51 NV50 instructions more for the
+default stage-0 program (16 -> 67), only in programs with the key set;
+the programs of 32-bpp targets are byte for byte the ones without it
+(3000 random keys compared).
 
 **Colour keying** (`ckey`, before the cascade): stage 0's sample t
 discards the pixel when `lo < t < hi` in all four channels (c[12], c[13]:
@@ -496,7 +500,7 @@ and `test_lighting` identity / rotation / non-affine / blended world (4).
 
 `tests/test_ff_nv50.c` runs all of `test_ff.c` again with every program
 compiled by the NV50 backend and executed on its ISA simulator
-(`backend/nv50/sim`, three SFU error models, tolerance 2^-14 per the
+(`backend/nv50/sim`, its bit-exact FP and SFU models, tolerance 2^-14 per the
 backend design.md section 5), constants uploaded through `sh_nv50_build_user_cb` /
 `_aux_cb`, and every reference comparison additionally linked VP -> FP
 through `sh_nv50_link` (VP_RESULT_MAP, FP_INTERPOLANT_CTRL). The

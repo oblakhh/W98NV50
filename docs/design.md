@@ -659,22 +659,28 @@ tracks beside them. The dates and the evidence of each passed gate are
 
 **OpenGL gates**
 
-| Gate | Work | Exit criterion |
-| --- | --- | --- |
-| 8.0 Foundations | the probe, the Linux triangle, the ICD shell, the core additions | `gltest basic xform raster read pf` 0 failures in the VM; `gl-gpu` the same scenes on the card; the Direct3D and DirectDraw tests unchanged; a crashed `gltest crash` leaves no channel and no buffer behind |
-| 8.1 Quake 2 in a window | immediate mode, textures | `demo1` with `timedemo 1` at 640x480 and 1024x768 on 32- and 16-bpp desktops; the window moved, covered and uncovered; `gltest tex` 0 failures; the picture right |
-| 8.2 Full screen | mode changes, swap control, gamma, Alt+Tab, DOS box | Quake 2 full screen at every mode the display offers, in and out ten times; `gl_swapinterval` 0 and 1; Alt+Tab; a full-screen DOS box during a game; `gltest swap` 0 failures |
-| 8.3 Quake III Arena | arrays, multitexture, stencil, clip planes, depth read-back | `demo four` at 1024x768x32 with defaults and the listed variants; q3dm0's portal and mirror right; `gltest arrays mtex envadd cva clip` 0 failures |
-| 8.4 Return to Castle Wolfenstein | fog, anisotropy | the single player starts, plays the intro and the first level; `gltest fog aniso fogdist` 0 failures |
-| 8.5 Bare metal and soak | the test PC | the three timedemos on the test PC; 30 minutes of each game with a clean log; 3DMark2001 SE within its run-to-run spread |
-| 8.6 Quake III-engine games | Jedi Knight II, Elite Force, Soldier of Fortune II, Alice, Allied Assault | each game's first level or a map played ten minutes, a timedemo where the game has one; waiting for the games |
-| 8.7 Unreal and Unreal Tournament | OpenGLDrv as shipped | the intro fly-by and a botmatch, 16 and 32 bits, windowed and full screen, multitexture on and off |
-| 8.8 Serious Sam | The First Encounter, The Second Encounter | each game's demo with its benchmark report in two presets; waiting for the games |
-| 8.9 Unreal Tournament 2003 | lighting, coordinate generation, cube maps, combine | the game's own fly-by and botmatch benchmarks at 1024x768x32, a ten-minute botmatch, the Direct3D renderer as the reference; `gltest light texgen cube` 0 failures |
+Each gate runs its games with their default settings and then with each
+offered extension switched off through the game's own cvar; both paths
+complete, and the log holds no `gl: ... not implemented` line, no
+`FAULT` and no fence timeout; every gate ends with a look at the picture
+against a reference (the game on Microsoft's software renderer with
+`GlOff`, or the game's Direct3D renderer).
 
-The full wording of each OpenGL gate, with its state, is in
-`gl/design.md` section 13, "The OpenGL gates"; gates 8.6 and 8.8 belong to
-the roadmap's OpenGL item.
+| Gate | Work | Exit criterion | State |
+| --- | --- | --- | --- |
+| 8.0 Foundations | the probe, gl/ on the card from Linux, the ICD shell, the core API additions | `gltest basic xform raster read pf` 0 failures in the guest; `gl-gpu` the same scenes on the card; `d3dtest`, `d3d8test`, `ddtest` unchanged; a crashed `gltest crash` leaves no channel and no buffer object behind | passed |
+| 8.1 Quake 2 in a window | immediate mode, textures, single texturing | Quake 2 with `vid_fullscreen 0`, no extension reported, plays `demo1` to the end with `timedemo 1` at 640x480 and 1024x768 on a 32-bpp and a 16-bpp desktop; the window can be moved, covered and uncovered; `gltest tex` 0 failures; a look at the picture | passed |
+| 8.2 Full screen | mode changes, swap control, gamma, Alt+Tab, DOS box | Quake 2 full screen at every mode of its menu the display offers, in and out ten times; `gl_swapinterval` 0 and 1 give uncapped and refresh-rate frame rates; Alt+Tab and back; a full-screen DOS box during a game window drops frames and comes back; `gltest swap` 0 failures | passed |
+| 8.3 Quake III Arena | arrays, multitexture, stencil, clip planes, depth read-back | `timedemo 1; demo four` completes at 1024x768x32 with default settings, again with `r_ext_multitexture 0`, `r_ext_compiled_vertex_array 0`, `r_primitives 1` and `3`, `cg_shadows 2`, `r_flares 1`; a map with a portal and a mirror (q3dm0) looks right; `gltest arrays mtex envadd cva clip` 0 failures | passed |
+| 8.4 Return to Castle Wolfenstein | fog, anisotropy, fog distance | the single-player game starts, plays the intro and the first level; `gltest fog aniso fogdist` 0 failures (the multiplayer `checkpoint` timedemo was dropped: its patch is not supplied) | passed |
+| 8.5 Bare metal and soak | the kit with nv50gl.dll | the three timedemos on the test PC; 30 minutes of each game without a log line of the kinds above; 3DMark2001 SE within its run-to-run spread of the score before phase 8 | passed |
+| 8.6 Quake III-engine games | Jedi Knight II, Elite Force, Soldier of Fortune II, Alice, Allied Assault | each game starts with its default settings, loads its first level or a multiplayer map and is played for ten minutes; where the game replays demos a timedemo at 1024x768x32 completes (Alice and Allied Assault: a fixed scene with the game's frame counter, three readings); each extension the game uses off once; `gltest edge drawarrays` and, if reported, `points` 0 failures; signed game by game | open: the games are not supplied |
+| 8.7 Unreal and Unreal Tournament | their OpenGLDrv as shipped | Unreal: the castle fly-by with `timedemo 1` at 1024x768x32; Unreal Tournament: the intro fly-by with `timedemo 1` and a botmatch on one map, at 16 and 32 bits, windowed and full screen, mode changes from the game's menu, multitexture on and off in the `.ini`; detail textures and one-pass fog only with `combine` passing | passed on Unreal Tournament (Unreal not supplied) |
+| 8.8 Serious Sam | The First and The Second Encounter | each game's demo with its benchmark report at 1024x768x32 in the "normal" and "quality" presets; lens flares visible and occluded correctly; `gltest get lum texmat combine lodbias pixelstore` (and `query` if reported) 0 failures; with `combine` unreported the games complete the same demo single-textured | open: the games are not supplied |
+| 8.9 Unreal Tournament 2003 | OpenGL mode (lighting, coordinate generation, cube maps, combine) | the game's own benchmark (fly-by and botmatch) completes at 1024x768x32 with default detail; a botmatch of ten minutes; the same fly-by on this driver's Direct3D renderer as the reference picture and number; `gltest light texgen cube` (and `mtex4`, `s3tc`, `dot3` if reported) 0 failures | passed (on the demo 2206) |
+
+Gates 8.6 and 8.8 belong to the roadmap's OpenGL item
+(`docs/roadmap.md`).
 
 ## Implementation directions
 

@@ -67,8 +67,10 @@ oracle:    sh_interp_run(&module, &io, &diag)          interp/ (Linux only)
 * `struct sh_parse_opts` carries the compile-time state D3D takes from
   outside the shader: the accepted shader level, the texture type bound to
   each ps 1.x stage, the ps 1.0-1.3 `D3DTTFF_PROJECTED` flags, the ps 1.x
-  register range and the vs constant count. These belong in the program
-  cache key next to the token hash.
+  register range, the vs constant count, the epilogues (`ps_fog`,
+  `ps_dither`, `ps_flat`, `vs_clip_mask`, `vs_psize_clamp`) and the
+  bisecting bits (`debug`); `shader.h` documents each field. These
+  belong in the program cache key next to the token hash.
 
 ## 2. Module
 

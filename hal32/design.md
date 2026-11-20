@@ -67,12 +67,11 @@ Contents:
   copies of the program info and defs.
 - **Imports.** The build fails if the DLL imports from anything but
   KERNEL32, USER32 and ADVAPI32 (`check_imports.py --only-dlls`), the three
-  that sit in the shared arena on Win98 SE (image bases 0xBFF70000,
-  0xBFC00000, 0xBFE80000), so the one import table holds in every
-  process. ADVAPI32 is there for the registry switches: RegOpenKeyExA,
-  RegQueryValueExA and RegCloseKey are VxDCalls into VMM's registry on
-  Win98 SE (RegOpenKeyExA pushes service 0x10011 and calls KERNEL32
-  ordinal 2: no 16-bit thunk, no Win16 lock). KERNEL32's nameless ordinal
+  that sit in the shared arena on Win98 SE, so the one import table
+  holds in every process. ADVAPI32 is there for the registry switches,
+  whose functions take no 16-bit thunk and no Win16 lock (the image
+  bases and the disassembly: `docs/ddi/runtime.md` section 10).
+  KERNEL32's nameless ordinal
   96 (`_ConfirmWin16Lock`, for LockCensus) comes through a small import
   library (`k32ord.def`); the audit sees it as `KERNEL32.dll #96`.
 - **SSE2.** The DLL is built `-march=pentium4 -msse2 -mfpmath=sse`
@@ -186,14 +185,14 @@ point), `t0`, `waiters`, and statistics the owner alone writes
 0` (a plain store; x86 stores are atomic and ordered), so a waiter that
 reads owner, pid, owner again and sees one owner twice never pairs a new
 owner with an old owner's pid. Thread ids are system-wide on Win9x
-(`GetCurrentThreadId` returns the thread object's address xored with a
-constant; disassembly at 0xBFF813EC, 2026-11-14); recursion is
+(`docs/ddi/runtime.md` section 10, "Threads, waits and what they cost",
+which has the KERNEL32 facts this lock rests on); recursion is
 `owner == tid && pid == GetCurrentProcessId()`.
 
 **Waiting.** A waiter retries the compare-exchange, yields (`Sleep(0)`
 four times, then `Sleep(1)`: Windows 98 runs one CPU, so spinning gains
-nothing; `Sleep` is VxDCall 0x2A0009 into VWIN32, no thunk, legal with
-the Win16 lock held), and:
+nothing; `Sleep` takes no thunk and is legal with the Win16 lock held),
+and:
 
 - checks at its first failure and every 64 ms whether the owner's
   process is alive (`hal_process_alive`: OpenProcess, GetExitCodeProcess);
@@ -281,11 +280,10 @@ fact for the loud line, the takeover and the fault handler.
 
 **Cost.** An uncontended acquire and release (GetCurrentThreadId, a
 locked compare-exchange, a store, the release) takes 15.4 ns
-(1 000 000 in a loop in the reference VM, 2026-11-14;
-GetCurrentProcessId alone 6.0 ns). 3DMark2001 SE makes about 0.69 million
-acquisitions a run; its score with the lock on and off agrees within
-0.05 % (23251 and 23262, means of three runs each, 2026-11-14;
-`docs/compat.md`). The profile shows lock waits as `PW_HALLOCK`.
+(`docs/ddi/runtime.md` section 10 has the measurement). 3DMark2001 SE's
+score with the lock on and off agrees within 0.05 % (`docs/compat.md`
+"3DMark2001 SE" Scores, the 2026-11-14 rows). The profile shows lock
+waits as `PW_HALLOCK`.
 
 **Switches** (`HKLM\Software\nvlegacy\nv50`, DWORD, read at `DriverInit`
 and every `ContextCreate`, absent = 0):
@@ -452,10 +450,10 @@ lock's 3 s line and the fence timeouts are for those).
 **Cost.** An empty entry takes 2.04 ns called directly, 3.57 ns through
 `hal_call` without the frame and 7.72 ns with it: the frame is 4.2 ns
 (`SehTest` kind 9, a million calls, 2026-11-14). 3DMark2001 SE scores
-about 0.2 % lower with the frame (four pairs of runs, both orders: 23278
-against 23327 in the first three; inside the 0.5 % spread between runs;
-`docs/compat.md`). `ddtest rate` 27963 / 28065 flips a second, `d3d8test
-present` with vsync off 4417.9 / 4417.7. The frame is on by default.
+about 0.2 % lower with the frame, inside the 0.5 % spread between runs
+(`docs/compat.md` "3DMark2001 SE" Scores, the 2026-11-14 rows, with the
+`ddtest rate` and `d3d8test present` figures). The frame is on by
+default.
 
 **Switches** (`HKLM\Software\nvlegacy\nv50`, DWORD, read with the lock's):
 
@@ -497,8 +495,8 @@ present` with vsync off 4417.9 / 4417.7. The frame is on by default.
 - **Two budgets** (`surface.c`). `vid_used` counts the application's
   surfaces against `vid_total()`: the Windows-facing VRAM total (capped at
   256 MB, `docs/design.md`) less the window the primary lives in
-  (`fbWindow`: 31 MB from the native base, 16 MB on the VBE path), so
-  225 and 240 MB on the 1 GB card. GetAvailableVidMem has no heaps to
+  (`fbWindow`: 31 MB from the native base, 16 MB on the VBE path).
+  GetAvailableVidMem has no heaps to
   look at and asks GetDriverInfo (`GUID_MiscellaneousCallbacks`,
   GetAvailDriverMemory): total `vid_total()`, free that less `vid_used`.
   `vid_gpu_used` counts the HAL's GPU-only copies (texture copies,
@@ -506,10 +504,9 @@ present` with vsync off 4417.9 / 4417.7. The frame is on by default.
   companions, the 3D context's buffers) against the core's VRAM heap
   beyond the BAR1 identity window, the instance-memory carve-out (VRAM /
   16 within 8..16 MB), a 32 MB margin and the Windows-facing total
-  (`vid_budget_init`, logged as `VRAM budgets: ...`; about 717 MB on
-  the native path and 702 MB on the VBE path of the 1 GB card; the
-  logged line and the carve-out are in `docs/hw/bringup.md` "Instance
-  memory and the VRAM heap"). What
+  (`vid_budget_init`, logged as `VRAM budgets: ...`; the figures on the
+  1 GB card, the logged line and the carve-out are in
+  `docs/hw/bringup.md` "Instance memory and the VRAM heap"). What
   Windows sees does not change with the copies; a copy that does not fit
   is refused with one line, an FSAA level falls back one level.
 
@@ -548,15 +545,10 @@ present` with vsync off 4417.9 / 4417.7. The frame is on by default.
   destination colour keys, key ranges, mirroring, keyed blits from
   surfaces with an alpha channel (`docs/hw/2d.md` "DirectDraw on the 2D
   engine" has the engine's side).
-- **Colour keys** need `OPERATION_SRCCOPY_AND` and, at 32 bpp, the source
-  read as BGRX8 with a 24-bit key; the X byte of keyed pixels becomes
-  0xFF (`docs/hw/2d.md`). ddtest compares 32-bpp keyed results without it.
-- **Stretching** follows the emulation's sampling rule as measured
-  (floor((i*s + e0)/d), e0 = s - d/2 shrinking, s/2 enlarging). It is
-  exact against the emulation at 32 bpp unclipped; the emulation's
-  clipped, 16-bpp and keyed stretchers differ among themselves by a
-  pixel, so there ddtest accepts one source pixel of difference and
-  checks the GPU against the rule itself (`docs/hw/2d.md`).
+- **Colour keys and stretching**: the engine's operations and formats
+  for keyed blits, and the emulation's sampling rule the stretches
+  follow (with what ddtest accepts where the emulation's own stretchers
+  differ), are in `docs/hw/2d.md` "DirectDraw on the 2D engine".
 - **System-to-video blits.** DDCAPS_CANBLTSYSMEM with SRCCOPY: every
   plain same-format copy from system memory is done by the CPU
   (`sysmem_copy`), every format including DXT (managed textures,
@@ -591,8 +583,9 @@ present` with vsync off 4417.9 / 4417.7. The frame is on by default.
   (`nv50dd.h` halFlipChain). The window (`fbWindow`) is 31 MB on the native
   path (the 32 MB scanout window from 1 MiB, core.h
   `NV50_BAR1_IDENT_DEFAULT`): three buffers of every native mode up to
-  1920x1200x32 (9024 KB each). On the VBE path nv50.drv caps it at 16 MB,
-  because a flip there moves the VGA CRTC start, untested past 16 MB: two
+  1920x1200x32. On the VBE path nv50.drv caps it at 16 MB, because a
+  flip there moves the VGA CRTC start, which nothing has driven past
+  16 MB (`docs/open-points.md`, "DirectDraw and Direct3D"): two
   1600x1200x32 buffers or three at 1280x1024x32. A chain that does not
   fit gets DDERR_OUTOFVIDEOMEMORY; `ddtest flipat W H BPP BACKS` checks
   one.
@@ -612,8 +605,8 @@ present` with vsync off 4417.9 / 4417.7. The frame is on by default.
   no longer followed (`flip.c` `flip_takes`). Lock and Blt on the buffer
   that is leaving the screen wait until the flip is done.
 - **One start pending** at a time, whatever the chain length: a third
-  buffer does not queue a second flip (no true triple buffering). Queuing
-  two starts would need the EVO UPDATE queue depth measured first.
+  buffer does not queue a second flip (no true triple buffering;
+  `docs/open-points.md`, "DirectDraw and Direct3D").
 - **No FlipToGDISurface callback** (`docs/ddi/runtime.md` section 2):
   with it the runtime skips Flip for the first flip away from GDI's surface; without
   it, it returns to GDI's surface with an ordinary Flip, and destroying
@@ -688,10 +681,9 @@ the first write after the take waits for the GPU to get through them:
 the animation freezes and jumps, 4-8 starts a second. So every Direct3D
 Flip under latest wins first waits for the GPU work of the Flip
 `FLIP_LEAD` = 2 flips before it (`flip_lead`, `nv50_flip_lead`): at most
-two frames ahead, the GPU always fed, every wait at most two frames.
-Measured: 3DMark2001's fill rate multi-texturing shows 60 starts a
-second (16-20 without the bound), its score unchanged (reference VM,
-2026-11-10). The profile shows the waits as `flip_lead`, the flip log as
+two frames ahead, the GPU always fed, every wait at most two frames
+(measured on 3DMark2001's fill-rate tests: `docs/compat.md` "Vsync off:
+the stutter in the fill-rate tests"). The profile shows the waits as `flip_lead`, the flip log as
 `held to 2 frames ahead of the GPU`; a hang at Flip names `PW_FLIP_LEAD`'s
 wait in its `fence not reached` line.
 
@@ -699,12 +691,9 @@ wait in its `fence not reached` line.
 
 The HAL has no palette callbacks. The 9x runtime sets the primary's
 palette through DDRAW16 and the display driver's SetPalette whatever the
-HAL offers (CreatePalette, SetPalette and SetEntries were never called,
-also with DDCAPS_PALETTE and DDSCAPS_PALETTE; reference VM, 2026-11-02).
-The speed is made in nv50.drv: its SetRAMDAC loads the DAC with one
-nv50core.vxd call (`PALETTE_SET`, the display engine's mirror of the DAC)
-instead of 768 trapped port writes, the ports staying the fallback;
-0.45 ms per 256 entries (ddtest, 2026-11-02).
+HAL offers (`docs/ddi/runtime.md` section 2). The speed is made in
+nv50.drv's SetRAMDAC (`drv16/design.md` section 7; the measurement:
+`docs/hw/display.md` "Palette").
 
 ## 9. Gamma
 
@@ -712,53 +701,24 @@ The HAL has no gamma callback: the Win9x DDI has none for the primary's
 ramp (DdControlColor is the overlay and primary colour controls,
 brightness and contrast, not the ramp). Where each API ends
 (`gammatest` passed in the reference VM, 0 failures, 0 skips,
-2026-11-10; `docs/ddi/runtime.md`, `docs/hw/display.md`):
-
-- **GDI** `SetDeviceGammaRamp` / `GetDeviceGammaRamp` (gdi32, on the
-  display DC): GDI calls the display driver's gamma DDI, export ordinal
-  32, when GDIINFO dpCaps1 has `C1_GAMMA_RAMP` (vmdisp9x: `DDIGammaRamp
-  (lpDev, fGetSet, lpRamp)`, fGetSet nonzero = set, the ramp
-  WORD[3][256]; `ddk/gdidefs.h` C1_GAMMA_RAMP 0x0020). nv50.drv exports it
-  (`drv16/palette.c`) and sets the flag on the native path only. Whether
-  Win98's GDI refuses ramps itself (Windows 2000 and later reject ramps
-  far from the identity) is not known; `gammatest gdi` sets two strong
-  ones.
-- **DirectDraw** `IDirectDrawGammaControl` (QueryInterface on the
-  primary): on Win9x the runtime implements it over GDI's device gamma,
-  keeping the application's ramp and the original in the surface's
-  DDRAWI_DDRAWSURFACE_MORE (`lpGammaRamp`, `lpOriginalGammaRamp`,
-  DDRAWISURF_SETGAMMA in Wine's ddrawi.h): it puts the original back when
-  the primary is released. `gammatest ddraw` logs the cap, whether
-  QueryInterface and SetGammaRamp work, and what is left after a release
-  without the identity.
-- **Direct3D 8** `IDirect3DDevice8::SetGammaRamp` (full screen only):
-  d3d8.dll on Win9x sits on DirectDraw's internals and takes DirectDraw's
-  path. `D3DCAPS2_FULLSCREENGAMMA` is the same bit as
-  DDCAPS2_PRIMARYGAMMA (0x20000); D3DCAPS8.Caps2 comes from the HAL's
-  D3DCAPS8 (`d3d/init.c` caps8). `gammatest d3d8` logs the cap and
-  whether the ramp reaches the VxD.
-- **Direct3D 7** has no gamma API of its own (DirectDraw's control on the
-  primary).
+2026-11-10): GDI's `SetDeviceGammaRamp`, DirectDraw's
+`IDirectDrawGammaControl` and Direct3D 8's `SetGammaRamp` all end in the
+display driver's `DDIGammaRamp`, which nv50.drv exports on the native
+path (`docs/ddi/runtime.md` section 11 has what each API does;
+`drv16/design.md` section 10 the driver's side). Direct3D 7 has no gamma
+API of its own. `gammatest gdi`, `ddraw` and `d3d8` log the caps and
+whether each ramp reaches the VxD.
 
 Caps: DDCAPS2_PRIMARYGAMMA (`nv50hal.c`) and D3DCAPS2_FULLSCREENGAMMA
 (`d3d/init.c`), both only while nv50core.vxd answers `GAMMA_GET` with
 `NV50_GAMMAF_NATIVE` (`hal_gamma()`; the VBE path has no gamma, and an
-older VxD without GAMMA_GET has none either).
+older VxD without GAMMA_GET has none either). D3DCAPS8.Caps2 comes
+from the HAL's D3DCAPS8 (`d3d/init.c` caps8).
 
-The ramp in the hardware (`core/disp/native.c`, api.h `GAMMA_*`): the
-head's output LUT, the table double-buffered like the 8 bpp palette;
-HIRES (BASE_LUT_LO bit 30) at 16/32 bpp, nouveau's mode for every cpp
-but 1; each entry `drm_color_lut_extract(v, 11) << 3` like
-head507d_olut_load; entry 256 repeats 255. The identity (every entry's
-high byte its index) leaves the LUT off at 16/32 bpp, bit for bit what
-was there before. 8 bpp: the palette through the ramp. Resets to the
-identity: every mode set (a game's own SetDisplayMode included, so a
-D3D8 Reset or a resolution change drops a ramp until the game sets it
-again), every release (DOS box), and the death of a process that still
-owned buffers (`vxd/process.c`: a crashed game; a calibration loader that
-owned nothing keeps its ramp). A process that set a ramp through GDI
-alone and died leaves it until the next mode change or `gammatest`
-(which ends with the identity).
+The ramp in the hardware (the head's output LUT, its encoding, and when
+it goes back to the identity) is `core/disp/design.md` section 10. For
+a game that means: its own SetDisplayMode, a D3D8 Reset or a resolution
+change drops a ramp until the game sets it again.
 
 ## 10. Direct3D: discovery and contexts
 
@@ -815,10 +775,8 @@ alone and died leaves it until the next mode change or `gammatest`
   memory and its address, which the entry keeps itself (`d3d/hown.h`,
   `hal32/tests/test_hown.c`), never by the local CreateSurfaceEx
   brought: that local's address comes back as another surface's local,
-  in another process too (`docs/ddi/runtime.md` section 9). Matching the
-  local as well let a DX7 process releasing textures take a D3D8
-  process's handles with them (`haltest stress 15 d3d8,tex7`: 0.4 % of
-  the draws wrong, 0 since; 2026-11-14). Only an entry without a copy (a
+  in another process too (`docs/ddi/runtime.md` section 9, with the run
+  that showed it). Only an entry without a copy (a
   flip chain member, whose local the table hands out and which therefore
   lives) is found by its local.
 - A TEXBLT whose handles do not resolve is logged (`TEXBLT from handle N
@@ -839,10 +797,9 @@ alone and died leaves it until the next mode change or `gammatest`
   `pushbuf/g3d.c`'s, which phase 4 verified on the card.
 - `g3d_init` also defines and binds the four constant buffers (`g3d.h`
   `G3D_CB_*`), once: between draws the HAL pushes only `CB_ADDR` /
-  `CB_DATA`, as Mesa does for uniforms. Re-defining and re-binding before
-  every upload let the next draw's constants reach the draw still running
-  (3DMark2001's Advanced Pixel Shader water, 2026-11-08,
-  `docs/hw/3d.md`).
+  `CB_DATA`, as Mesa does for uniforms; whether re-defining a buffer
+  before every upload races a draw still running is not established
+  (`docs/hw/3d.md` "Constant buffers").
 - After the HAL's own passes (the Z lock's conversion, section 14) or a
   recovery, `d3dhw_state_lost` makes the next draw emit the 3D state
   again.
@@ -870,15 +827,10 @@ alone and died leaves it until the next mode change or `gammatest`
   gdiScreenDraws, block version 5), and a shadow of that buffer whose
   count moved since it last agreed with the memory drops its draws and
   takes the memory before the next draw or resolve (`d3d/shadow.c`
-  `gdi_check`). The UT2003 demo destroys its window before it releases
-  the device, Windows repaints the desktop into the back buffer (GDI's
-  screen after an odd number of flips), and the runtime's release flips
-  back to it: without the check that last Flip copied the demo's last,
-  never presented draws over the repainted desktop (`d3d8test exit`: 24
-  of 24 points wrong before, 0 after; reference VM and test PC,
-  2026-11-18). Not counted: GDI drawing that goes to the DIB engine
-  without nv50.drv's BitBlt and ExtTextOut (Output, StretchBlt,
-  StretchDIBits, a stretched wallpaper).
+  `gdi_check`; `d3d8test exit`). The case that needs it, the UT2003
+  demo's exit, is in `docs/compat.md` "The bare-metal runs on the test
+  PC"; the GDI drawing the count does not see is in
+  `docs/open-points.md`, "DirectDraw and Direct3D".
 - A shadow that does not fit the GPU budget is refused (logged); the
   draws into that target are skipped.
 
@@ -932,18 +884,10 @@ alone and died leaves it until the next mode change or `gammatest`
 - **The write-back** is the CPU's: it converts in bands while the next is
   copied, and the upload copies back only the bands the CPU changed
   (compared row by row with the snapshot).
-- **Measured** (Motorhead, which locks writable every frame, reads a few
-  depths, holds the lock 9-90 us and writes none; reference VM): at
-  1600x1200 the lock 10.4 ms with a CPU conversion of one copy, 4.8 ms
-  with the banded CPU conversion, 4.07 ms with the card's pass (142 fps;
-  1024x768: 275); the write-back from 1.8 ms of conversion plus a 7.5 MB
-  copy to a 0.7 ms comparison (2026-11-13). PGRAPH runs the pass (0.64
-  ms) and the copies (1.34 ms at 2.9 GB/s) one after the other. The
-  facts that rule out the other ways (the 2D engine refuses a converting
-  blit from R32_FLOAT and writes system memory at 60 MB/s, the 3D engine
-  writes system memory at 0.2 GB/s, CPU writes into a VRAM twin through
-  BAR1 are uncached, detiling into VRAM first does not speed M2MF up) are
-  in `docs/hw/3d.md` and `docs/hw/2d.md`.
+- **Measured**: the lock's durations per path, the engine throughputs
+  behind them and the facts that rule out the other ways are in
+  `docs/hw/3d.md` "The 16-bit Z buffer lock" and "Bandwidth and engine
+  throughput"; Motorhead's frame rates in `docs/compat.md` "Motorhead".
 - A multisampled companion (section 15) is neither resolved nor uploaded.
 
 ## 15. Multisampling
@@ -1444,8 +1388,7 @@ runtime passes such an application's DX5/DX6 render states through, so
   Not drawn (no caps bit claims them) and logged once when set to other
   than their default: ANTIALIAS, WRAPU/V, LINEPATTERN, ROP2, PLANEMASK,
   STIPPLEDALPHA, STIPPLEENABLE, EDGEANTIALIAS. D3DRS_WRAP0-7 and its DX5
-  form WRAPU/V are not emulated: the G92 has no such interpolation (D3D10
-  dropped it), and Wine does not do it either.
+  form WRAPU/V are not emulated (`shader/frontend/design.md` section 8).
 - COLORKEYENABLE goes the DX7 way (below), and so does ZBIAS (section 14).
 
 ### Dither
@@ -1455,20 +1398,14 @@ D3DRS_DITHERENABLE (every interface): the 3D class has no dither switch
 stage: a 4x4 ordered (Bayer) dither from the fragment position
 (`shader/frontend/dither.c`). `prepare()` puts the render target's class
 into `ff.rt_dither` by the format the 3D engine renders (`sh_fmt`:
-B5G6R5 -> 565, BGR5_A1/X1 -> 555); the fixed-function key's `dither` and,
+B5G6R5 -> 565); the fixed-function key's `dither` and,
 behind an application's ps 1.x, `sh_parse_opts.ps_dither` follow
-`ff_dither_mode` (DITHERENABLE on and a 16-bpp target). 32-bpp targets
-ignore the state, as NVIDIA's drivers of the time did (their dither
-worked below 8 bits a channel only; not verified here), and their
-programs are byte for byte the ones without it (3000 random keys
-compared). The program computes the ideal ordered-dither step q itself
-and writes the middle of q's 8-bit bucket, which the G92's ROP (an 8-bit
-value, then its top bits, not exact at the half-way points;
-`docs/hw/3d.md`) maps back to q with 1.5 or more eighths of margin. Cost
-when on: 51 NV50 instructions more for the default stage-0 program
-(16 -> 67), only in those programs. The dither runs before blending
-(hardware dithers after it), so a blended draw dithers its source only.
-DITHERENABLE stays a raster-only state (a new key is a new program, which
+`ff_dither_mode` (DITHERENABLE on and a 16-bpp target; the HAL renders
+every 16-bpp target as B5G6R5, so 565 is the only class it sets).
+32-bpp targets ignore the state. The program, its formula, its cost
+and why it runs before blending: `shader/frontend/design.md` section 5,
+"Dither"; the ROP it is written for: `docs/hw/3d.md` "ROP: writing
+colour". DITHERENABLE stays a raster-only state (a new key is a new program, which
 marks the constants itself). Logged once: `3D: DITHERENABLE into a 16-bpp
 target: the pixel programs dither`.
 
@@ -1486,15 +1423,11 @@ alpha always matching), and `prepare()` marks the pixel constants when
 that range changes. Off, or an unkeyed texture, gives the programs
 without it.
 
-- Stage 0 only, as Wine (a key on a later stage's lightmap would punch
-  holes).
-- The filtered sample is compared: exact for point sampling; with
-  bilinear filtering only pixels whose texels are all key are discarded
-  (a one-texel fringe of the key's colour, as in Wine).
+- Stage 0 only, compared on the filtered sample, COLORKEYBLENDENABLE
+  not generated: `shader/frontend/design.md` section 6, decision 13.
+  The HAL logs COLORKEYBLENDENABLE once and discards keyed texels as
+  without it; no D3DPTEXTURECAPS_COLORKEYBLEND.
 - Keys on non-RGB textures (bump, DXT) are logged and ignored.
-- DX7's COLORKEYBLENDENABLE (key texels as transparent black, blended)
-  is not done: logged once, keyed texels are discarded as without it; no
-  D3DPTEXTURECAPS_COLORKEYBLEND.
 - Logged once when keying first happens (`3D: COLORKEYENABLE with a
   keyed texture`).
 - Caps: D3DPTEXTURECAPS_TRANSPARENCY in the DX5-7 primitive caps, on
@@ -1584,11 +1517,9 @@ covered by the regression runs (`ddtest`, `d3dtest`, `d3d8test`,
 ## 27. Costs that stay, and why
 
 - **No VRAM copy per DX8 vertex or index buffer.** The DX8 runtime keeps
-  these buffers in its own system memory (CreateSurfaceEx caps 0x00810800
-  with DDSCAPS2 0x24/0x28 vertex, 0x04000004/8 index, dynamic/static) and
-  the HAL is never told of a Lock or Unlock of them (no execute-buffer
-  callbacks; the profile shows 0.1 Lock calls per frame in 3DMark2001).
-  Without that, a copy kept across calls cannot know what changed, and
+  these buffers in its own system memory and the HAL is never told of a
+  Lock or Unlock of them (`docs/ddi/runtime.md` section 6). Without
+  that, a copy kept across calls cannot know what changed, and
   comparing the bytes costs as much as copying them. Getting there needs
   the D3DBuffer (DDHAL_DDEXEBUFCALLBACKS) callbacks, with the HAL owning
   the buffers' memory and seeing every lock with its DISCARD/NOOVERWRITE
@@ -1606,10 +1537,8 @@ covered by the regression runs (`ddtest`, `d3dtest`, `d3d8test`,
   resolve (a 2D-engine copy), the vertex ring's reuse, texture copies,
   `flip_write`; nv50.drv and the hang report read REF too. Whether a 3D
   QUERY_GET is written only after the 2D-engine copies before it have
-  landed is what `docs/hw/bringup.md` takes from Mesa, not something
-  measured on this card, so it stays. A test for it: nv50tool, a large 2D
-  copy, then QUERY_GET, read the destination's last line the moment the
-  query lands.
+  landed is not measured on this card, so REF stays (the test that
+  would decide it: `docs/open-points.md`, "DirectDraw and Direct3D").
 - **The pushbuffer is 256 KB** (`blt.c HAL_PB_SIZE`). The `pb` waits (up
   to 17 a frame in 3DMark2001's Lobby) are the CPU waiting for the GPU to
   fetch; with the constants sent as differences there is less to fetch.

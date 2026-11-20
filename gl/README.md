@@ -58,11 +58,13 @@ generators. How it is built and why is `design.md`; the shell is
   (`light/eight`); `GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB` 2048
   (`cube/max-size`).
 - **Not implemented** (106 of the 336 GL 1.1 entries are stubs): display
-  list creation (`glNewList`, `glEndList`, `glGenLists`, `glListBase`),
+  list creation (`glNewList`, `glEndList`, `glGenLists`, `glListBase`;
+  `glCallList(s)` of undefined lists and `glDeleteLists` exist),
   attribute stacks (`glPushAttrib`, `glPopAttrib`, the client forms),
   pixel rectangles (`glDrawPixels`, `glCopyPixels`, `glBitmap`,
-  `glRasterPos*`, `glPixelZoom`, pixel transfer and maps), 1D textures,
-  `glCopyTex*`, `glGetTexImage`, `glGetTexLevelParameter*`, colour-index
+  `glRasterPos*`, `glPixelZoom`, `glPixelTransfer*`, `glPixelMap*`), 1D
+  textures (`glTexImage1D`, `glTexSubImage1D`), `glCopyTexImage1D/2D`,
+  `glCopyTexSubImage1D/2D`, `glGetTexImage`, `glGetTexLevelParameter*`, colour-index
   mode (`glIndex*`, `glIndexMask`, `glClearIndex`), evaluators
   (`glMap*`, `glEvalCoord*`, `glEvalMesh*`, ...), selection and feedback
   (`glRenderMode`, `glSelectBuffer`, the name stack,
@@ -71,13 +73,10 @@ generators. How it is built and why is `design.md`; the shell is
   `glAreTexturesResident`. The full list is the generated table
   (`gen/gl_entries.c`, the entries calling `gl_stub_hit`).
 
-**The stub policy.** Every one of the 336 entries exists. An entry that
-is not implemented sets `GL_INVALID_OPERATION` and logs `gl: glXxx not
-implemented` once a process; `glEnable` of a capability that is not drawn
-is recorded and logged once. GL 1.1's core cannot be hidden behind a
-cap, so a game that needs a stub says so in the log, and the version
-string stays "1.1.0". A stub is implemented when a program needs it;
-the open list is `docs/open-points.md`, "OpenGL".
+**The stub policy** (`design.md` section 7): every one of the 336
+entries exists; one that is not implemented sets `GL_INVALID_OPERATION`
+and logs its name once a process. A stub is implemented when a program
+needs it; the open list is `docs/open-points.md`, "OpenGL".
 
 ## Files
 
@@ -138,9 +137,6 @@ and judge their read-back against pictures they compute from GL's rules.
 
 An extension, a pixel format or a limit is reported only when the scene
 its `caps.c` row names passes on the card and in the guest (CLAUDE.md
-rule 1). New code lands with its row in `pending[]` or
-`pending_limits[]`, where it works under `GL_OPT_EXT_TEST` (gl-gpu and
-the host tests) but is not reported; after `gl-gpu` and `gltest` pass
-on a build carrying the row, the row moves into `exts[]` or `limits[]`
-in a commit of `caps.c` alone. `design.md` section 9 has the details and
-the pixel formats.
+rule 1). How a row lands (`pending[]`, `GL_OPT_EXT_TEST`, the move into
+`exts[]` or `limits[]` in a commit of `caps.c` alone) and the pixel
+formats: `design.md` section 9.

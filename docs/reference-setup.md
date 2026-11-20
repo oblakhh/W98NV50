@@ -164,8 +164,8 @@ likely).
   PAT (`LfbWC`, testing.md 2.3; `docs/hw/card.md` "BAR1
   write-combining").
 - **nv50.drv's DGROUP moves** between DriverInit and Enable, from
-  `9077c640` to `907bf480` (2026-11-15; toolchain.md "16-bit driver
-  logging").
+  `9077c640` to `907bf480` (2026-11-15; docs/ddi/runtime.md section
+  11).
 - **A hidden console program holds up a restart**: an `NVLOG /follow`
   started hidden through nvremote stopped a restart until someone
   answered WINOLDAP's question at the screen (2026-11-15; environment.md

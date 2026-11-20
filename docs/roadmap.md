@@ -30,21 +30,13 @@ multi-monitor beyond clone mode, TV-out, video decode, power management
 the Windows 98 era can use, not only the subset the target games call,
 and the two OpenGL gates still open pass.
 
-**Missing today** (every one a logged stub in `gl/gen/gl_entries.c`):
-
-- display lists (`glNewList`, `glEndList`, `glGenLists`, `glListBase`;
-  `glCallList(s)` of undefined lists and `glDeleteLists` exist);
-- the attribute stacks (`glPushAttrib`, `glPopAttrib`,
-  `glPushClientAttrib`, `glPopClientAttrib`);
-- pixel rectangles: `glDrawPixels`, `glBitmap`, `glRasterPos*`,
-  `glCopyPixels`, `glPixelZoom`, `glPixelTransfer*`, `glPixelMap*`;
-- `glCopyTexImage1D/2D`, `glCopyTexSubImage1D/2D`;
-- 1D textures (`glTexImage1D`, `glTexSubImage1D`);
-- texture queries: `glGetTexImage`, `glGetTexLevelParameter*`,
-  `glAreTexturesResident`, `glPrioritizeTextures`;
-- edge flags (`glEdgeFlag*`);
-- texture borders and proxy textures; pixel-store row lengths and skips
-  (only the alignment is honoured, the rest is refused).
+**Missing today**: 106 of the 336 GL 1.1 entries are logged stubs
+(display lists, the attribute stacks, pixel rectangles, `glCopyTex*`, 1D
+textures, texture queries, edge flags and the families under "Acceptable
+exceptions" below); the list by family is `gl/README.md` "Not
+implemented", the full one the generated table `gl/gen/gl_entries.c`.
+Texture borders, proxy textures and pixel-store row lengths and skips
+are refused (`gl/design.md` section 12).
 
 Besides the stubs, `gl/design.md` section 12 lists the deliberate
 deviations from GL 1.1 and the known limits; each either becomes GL 1.1's
@@ -78,7 +70,8 @@ Tournament; Unreal's own fly-by waits for the game too.
 **Done means.** Every GL 1.1 entry point is implemented or is one of the
 listed exceptions; each new feature has its `gl-gpu` scene and `gltest`
 case (rule 1); gates 8.6 and 8.8 recorded in `docs/gates.md` once the
-games are there.
+games are there. The plan, with the inventory, the exceptions chosen
+and the work packages, is `docs/plans/gl11-plan.md`.
 
 **Not planned.** OpenGL 1.2 and later as a version, GLSL, vertex and
 fragment program extensions, Mesa as the implementation.

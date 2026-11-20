@@ -803,7 +803,7 @@ reach QEMU is not established.
 picks the targets; the VxD reads it at load. 0 or absent is automatic:
 under QEMU's debugcon (port 0xE9 reads back 0xE9; QEMU's `readback`
 property) nv50.drv and the HAL write port 0xE9 and the VxD writes COM1,
-as always in the VM; elsewhere (a PC: the port reads 0xFF) the two send
+as always in the VM; elsewhere (a PC: the port does not read back 0xE9) the two send
 their lines to the ring and the VxD leaves COM1 alone. Otherwise it is
 the sum of 1 (port 0xE9, and the VxD's lines on COM1), 2 (the ring) and 4
 (the ring, with the VxD copying the lines to COM1 at 115200 baud: slow).
@@ -815,7 +815,7 @@ e9`; nvlog wrote 1362 lines with time stamps) and with `LogTo` 2 (4
 lines on debugcon after the reboot, the rest in the ring) (2026-11-10).
 nv50.drv takes its log buffer's linear address at every line, because
 its DGROUP moves in linear memory between DriverInit and Enable
-(toolchain.md "16-bit driver logging"): with `LogTo` 2, 73 `nv50drv:`
+(docs/ddi/runtime.md section 11): with `LogTo` 2, 73 `nv50drv:`
 lines after a boot in the VM and 69 on the test PC, none garbled, the
 move logged (`DGROUP moved in linear memory: was 90969640, now
 909ac480`) (2026-11-15). The ring holds a whole `d3dtest` run: with

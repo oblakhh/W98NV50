@@ -326,9 +326,14 @@ nouveau does.
   through the gamma ramp. The palette is kept across modes.
 - **16/32 bpp**: a ramp other than the identity is loaded HIRES (bit 30;
   head507d_olut's mode for cpp != 1), each entry `drm_color_lut_extract(v,
-  11) << 3`; the identity turns the LUT off again (head827d_olut_clr).
+  11) << 3`, entry 256 repeating 255; the identity (every entry's high
+  byte its index) turns the LUT off again (head827d_olut_clr), bit for
+  bit what was there before.
 - Every mode set and release puts the identity back; the VxD also does at
-  the death of a process that owned buffers. GAMMA_LUT reads the armed
+  the death of a process that owned buffers (`vxd/process.c`: a crashed
+  game). A process that owned nothing and set a ramp through GDI alone
+  (a calibration loader) keeps it, also after its death, until the next
+  mode change. GAMMA_LUT reads the armed
   LUT methods back from the core channel's method mirror.
 - The hardware cursor is composed after the LUT: no ramp or palette
   touches it.
@@ -491,23 +496,23 @@ working init takes 20-50 ms and a set under 100 ms.
 logged as an error with its number, the signature it saw and the
 registers C = 0x610200, H = 0x6194e8, S = 0x610030 and INTR_1.
 
-**What the registers tell** (measured, `docs/hw/display.md` "The core
-channel", "The supervisor", "Recovering a wedged engine"):
+**What the registers tell.** The engine states E0 to E9, each with its
+register signature, its meaning and what was measured to clear it, are
+the table of `docs/hw/display.md` "Recovering a wedged engine" (also
+"The core channel", "The supervisor"). What the driver does in each:
 
-| State | Signature | Meaning | Recovery |
-| --- | --- | --- | --- |
-| E0 | C `48000008` or `48070008`, 0x610010 = 1; under VBE H `803` and INTR_1 bit 8 | the VBIOS's, parked | init with the handover |
-| E1 | C bits 0x13 set, bit 31 clear, H bit 1 clear | a channel left running | the pre-init deactivation (100 ms cap), init |
-| E2 | H bit 1 or INTR_1 bit 8; C `0d07001b` / `0f07001b` | the VBIOS took it (DOS box, shutdown) | handover, deactivate (`0d020008`), unstick, init, 500 us idle |
-| E3 | C bit 31, a request recorded or in INTR_1 | an UPDATE in flight | the poll runs the stages |
-| E4 | C bit 31, nothing recorded, INTR_1 0x70 clear, S bit 31 clear | a request whose interrupt was lost | one ack without a stage |
-| E5 | C bit 31 with S bit 31 latched (`800002b0`), or still busy 2 s after E4's ack; `8f0d001b`, deactivated `8f0d0008` | busy for good | none short of the VBIOS's POST scripts |
-| E6 | `core.errored`, C idle | a method refused | fini, init, set again |
-| E7 | notifier never done, no supervisor, C idle (`490a001b`), the methods in the assembly copy only | the set went into a channel not ready | fini, init, set again |
-| E8 | H bit 1 still set 2 s after bit 0 was cleared | the handover is not answered | none; the engine is still the VBIOS's |
-| E9 | W8: C not idle for 500 us within 2 s of the init | E4 or E5 at init | as E4, then E5 |
-
-E4 and E5 differ only by what one ack does; E5 is known only after it.
+| State | The driver's recovery |
+| --- | --- |
+| E0 the VBIOS's, parked | init with the handover |
+| E1 a channel left running | the pre-init deactivation (100 ms cap), init |
+| E2 the VBIOS took it | handover, deactivate, unstick, init, 500 us idle |
+| E3 an UPDATE in flight | the poll runs the stages |
+| E4 a request whose interrupt was lost | one ack without a stage |
+| E5 busy for good | none short of the VBIOS's POST scripts |
+| E6 a method refused (`core.errored`) | fini, init, set again |
+| E7 the set went into a channel not ready | fini, init, set again |
+| E8 the handover is not answered | none; the engine is still the VBIOS's |
+| E9 not idle within 2 s of the init (wait W8) | as E4, then E5 |
 
 **The rungs**:
 

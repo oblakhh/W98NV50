@@ -199,6 +199,22 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 
 ## Display
 
+- **An analog screen pulled while it shows the desktop stays listed.**
+  A DAC a head drives cannot be load-tested, so the screen counts as "a
+  screen without EDID" from then on (`RELEASE-NOTES.md` "Known limits").
+  Hotplug interrupts (the GPIO lines' interrupt, 0xe050/0xe054) are not
+  used. Closes when: the hotplug interrupt or another test that works
+  on a driven DAC tells the rescan the screen is gone, or it is recorded
+  as an accepted limit. Evidence: `core/disp/design.md` 14;
+  `docs/hw/display.md` "Outputs and connectors".
+- **One failed start leaves Windows on vga.drv.** When the driver fails
+  to start once, Windows switches to its 16-colour VGA driver and stays
+  there at every later start (`RELEASE-NOTES.md` "Known issues"; the way
+  back is `install/BAREMETAL.md` section 8). Whether the driver can
+  avoid the switch (failing DriverInit in a way Windows retries) or put
+  the colour depth back itself is not looked at. Closes when: looked at
+  and fixed, or recorded as Windows' behaviour in `docs/ddi/runtime.md`
+  section 12.
 - **The VBE path's way back from a full-screen DOS box can fail.** In
   the reference VM with `NativeDisplay=0` (2026-11-16)
   `RestoreDesktopMode`'s 4F02h 0118h answers 014F and the desktop stays
@@ -413,6 +429,13 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   repaint counts through its icons, labels and taskbar. Closes when: a
   case is seen and nv50.drv counts those paths too. Evidence:
   `hal32/design.md` 13.
+- **The VBE path's flip chains stop at 16 MB**: a flip there moves the
+  VGA CRTC start, which nothing has driven past 16 MB of VRAM, so
+  nv50.drv hands the HAL only the window's first 16 MB (two
+  1600x1200x32 buffers, three at 1280x1024x32). Closes when: a start
+  beyond 16 MB is tried on the VBE path (`ddtest flipat`) and the cap
+  follows the result, or the VBE path is judged not worth it. Evidence:
+  `hal32/design.md` 7; `drv16/dd.c` `dd_fb_changed`.
 - **One display start pending at a time**: a third buffer does not
   queue a second flip. Queuing two starts needs the EVO UPDATE queue's
   depth measured first; a GPU-side flip (an EVO base channel per head
@@ -477,6 +500,18 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   the verdicts are unchanged (63834 checks, 0 fail). Which draw of
   `ff_gpu.c` renders into an unmapped target is not looked at. Closes
   when: the draw is found and the log is clean.
+- **Backend encodings and paths without a measurement or a test**: the
+  16-bit address wrap of relative constant reads beyond +-4096 (from
+  isa.rst), Mesa's `exit` with predicate 0 (not emitted), `interp cent`
+  (encoded per g80.c, never emitted), and several colour outputs (laid
+  out by `link.c`, produced by no front end). Closes when: a
+  `shader-gpu assume` probe or a test covers each, or the unused ones
+  are removed. Evidence: `shader/backend/nv50/design.md` 1, 4, 7.
+- **32-bpp targets ignore DITHERENABLE** on the understanding that
+  NVIDIA's drivers of the time dithered below 8 bits a channel only;
+  that is not verified. Closes when: compared with a GeForce-era card
+  or its documentation, or a game shows banding at 32 bpp. Evidence:
+  `shader/frontend/design.md` 4 (the key's `dither`).
 - **Six ps/vs 1.x interpretations have no Windows or reference result**:
   texbeml's clamped luminance, texcoord's w = 1, texkill in 1.0-1.3
   testing the coordinate, texm3x3spec/vspec without normalisation,
@@ -511,21 +546,13 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 
 - **The GL 1.1 entries that are stubs, and the limits left until a
   program needs them.** 106 of the 336 entries are logged stubs
-  (display lists, attribute stacks, pixel rectangles and pixel
-  transfer, 1D textures, `glCopyTex*`, texture queries, colour index,
-  evaluators, selection and feedback, accumulation, stipples, logic op,
-  edge flags); refused: texture borders, proxy targets, colour-index
-  images, pixel-store row lengths and skips, stencil read as GL_BITMAP,
-  pixel transfer on read-backs. By demand: two texture units and no
-  `GL_EXT_secondary_color` (Unreal Tournament's one-pass fog and detail
-  textures stay off); combine's operand limits, `GL_ARB_texture_env_
-  crossbar` and `_dot3`; two-sided lighting, glMaterial inside
-  glBegin/glEnd, the colour material as bytes, separate specular;
-  glVertex4 with w != 1 (divided on the CPU); glReadPixels through
-  uncached BAR1; one GL thread at a time; points and lines of one pixel
-  and `GL_EXT_point_parameters`; no application multisampling
-  (`GL_ARB_multisample`); `wglSwapIntervalEXT`'s last error and
-  `wglGetExtensionsString*`. Closes per family: implemented with its
+  (the families: `gl/README.md` "Not implemented"); what is refused and
+  the limits left by demand (two texture units and no
+  `GL_EXT_secondary_color`, combine's operand limits, the lighting
+  limits, `glVertex4` with w != 1, read-backs, one GL thread at a time,
+  points and lines, no application multisampling, the WGL extension
+  strings) are each described in `gl/design.md` section 12. Closes per
+  family: implemented with its
   `gl-gpu` scene and `gltest` case, or recorded as an accepted
   exception. Evidence: `docs/roadmap.md` item 2; `gl/README.md`;
   `gl/design.md` 12.
@@ -574,6 +601,14 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   single-sampled picture and Z; no forced-FSAA run on the test PC.
   Closes per item. Evidence: `gl/design.md` 6, 12;
   `docs/compat.md` "Forced FSAA in the OpenGL games".
+- **Smooth points and lines are untested, two optional Quake 2
+  extensions are not built.** `GL_POINT_SMOOTH` and `GL_LINE_SMOOTH`
+  reach the hardware without a scene; `GL_SGIS_multitexture` and
+  `GL_EXT_point_parameters` (Quake 2 uses them when offered) are not
+  implemented. Closes when: a `basic` scene judges the smooth forms on
+  the card and in `gltest`; each extension is built with its scene and
+  `caps.c` row, or recorded as not planned. Evidence: `gl/design.md` 12
+  and 13.
 - **To verify: two 3D contexts under load at once.** A GL program and a
   Direct3D program drawing at the same time (two channels, two PGRAPH
   contexts switching) are on record only with test loads (four channels
@@ -765,9 +800,18 @@ known of each is there and in `docs/ddi/runtime.md`.
   Closes when: each is driven once and judged. Evidence:
   `docs/compat.md` "DirectX 7.0a SDK: Direct3D samples and tutorials",
   "DirectX 8.1 SDK: Direct3D samples".
-- **To verify: the DX8.1 SDK sample count.** The gate log counts 36
-  samples, the table in `tests/sdk/README.md` names 34. Closes when: the
-  SDK's `bin` directory is listed and the table completed.
+- **Motorhead after a kill.** A killed game (End Task, a terminate)
+  leaves the desktop at the game's mode, and the next start of the game
+  hangs; quitting through its menus is clean. Whether the hang is the
+  game's or DirectDraw's state after the kill (the item "TerminateProcess
+  inside DirectDraw" under "Windows runtime") is not looked at. Closes
+  when: the hang is traced (the log of the second start) and fixed or
+  recorded as the runtime's. Evidence: `docs/compat.md` "Motorhead";
+  `RELEASE-NOTES.md` "Known issues".
+- **The DX8.1 SDK's `DxTex.exe` and `Moire.scr` are not recorded as
+  run** (the two files of the SDK's `bin` directory beside the 34
+  samples). Closes when: each is run once and recorded in
+  `tests/sdk/README.md`, or dropped.
 - **DOS games on the games disk**: Duke Nukem 3D is measured, Doom and
   Doom II are played by hand (`docs/compat.md`). Closes
   when: the others are tried in a full-screen DOS box and recorded in
@@ -850,6 +894,12 @@ known of each is there and in `docs/ddi/runtime.md`.
   since. Closes when: no recurrence over a working week of VM starts,
   or a recurrence with the decode off. Evidence: `docs/environment.md`
   4.5.
+- **Ring-3 writes to a COM port under QEMU.** Whether a ring-3
+  program's writes to COM1's ports reach QEMU's serial file is not
+  established (port 0xE9 does, and the VxD's ring-0 writes to COM1 do).
+  Closes when: a Win16 or DOS test program's COM1 line appears in
+  `$SERIAL`, or the question is dropped (no part logs that way).
+  Evidence: `docs/environment.md` 5.9.
 - **An SMB share for the guest.** Windows 98 needs SMB1 with
   LANMAN/NTLM, which current Samba disables and QEMU's built-in `smb=`
   cannot enable; the way is an smbd of our own (`server min protocol =

@@ -11,18 +11,15 @@ does on Windows 98 is `docs/ddi/runtime.md` section 15a.
 
 ## How it is reached
 
-1. `OPENGL32.DLL` (NT 4's 4.0.1381.4 on Windows 98 SE) asks the display
-   driver for its ICD's name: `QUERYESCSUPPORT` and `OPENGL_GETINFO`
-   (0x1101), which nv50.drv answers with `{2, 1, "NV50GL"}`
-   (`drv16/control.c`).
-2. It looks the name up under
-   `HKLM\Software\Microsoft\Windows\CurrentVersion\OpenGLDrivers`
-   (`NV50GL` = `nv50gl.dll`, written by `drv16/nv50.inf`, or by
-   `nv50gl.reg` by hand).
-3. It loads the DLL and takes `DrvValidateVersion`,
-   `DrvSetCallbackProcs` and the sixteen other exports by name;
-   `DrvSetContext` returns gl/'s 336-entry table, through which every
-   `gl*` call goes.
+`OPENGL32.DLL` asks the display driver for its ICD's name (nv50.drv
+answers `OPENGL_GETINFO` with `{2, 1, "NV50GL"}`, `drv16/control.c`),
+looks the name up under
+`HKLM\Software\Microsoft\Windows\CurrentVersion\OpenGLDrivers`
+(`NV50GL` = `nv50gl.dll`, written by `drv16/nv50.inf`, or by
+`nv50gl.reg` by hand), loads the DLL and takes its eighteen `Drv*`
+exports by name; `DrvSetContext` returns gl/'s 336-entry table, through
+which every `gl*` call goes. The steps as `OPENGL32.DLL` takes them:
+`docs/ddi/runtime.md` 15a, "How OPENGL32.DLL finds and loads an ICD".
 
 Without the registry value or the DLL, OpenGL is Microsoft's software
 renderer, as on any Windows 98 system.
@@ -61,16 +58,13 @@ printer), `pushbuf/`, `core/msaa.c` and `core/settings.c`.
   stencil 8, depth 24, depth 16); at 8 bpp, without the VxD or with
   `GlOff` the system's software renderer serves.
 - Switches under `HKLM\Software\nvlegacy\nv50`, read when the DLL loads:
-  `GlOff` = 1 (offer no pixel formats: the system's software renderer;
-  the A/B for "is it our driver"), `GlLog` = 1 (log every export call),
-  `GlClampSpec` = 1 (`GL_CLAMP` by GL 1.1's letter instead of
-  clamp-to-edge).
+  `GlOff`, `GlLog`, `GlClampSpec` (each = 1; what they do:
+  `gl/design.md` section 8).
 - The driver tab's vsync, frame limit, forced anisotropy and forced FSAA
   apply to OpenGL as to Direct3D.
-- Log lines start `gl: ` (`NVLOG.TXT`, or a VM's debug console). A
-  fault inside an export is logged as `gl: FAULT in DrvX: ...
-  nv50gl+offset` and passed on to the program; `nv50gl.map` turns the
-  offset into a function.
+- Log lines start `gl: ` (`NVLOG.TXT`, or a VM's debug console); a
+  fault inside an export is a `gl: FAULT in DrvX` line, which
+  `nv50gl.map` resolves (`gl/design.md` section 8).
 
 ## Test
 
