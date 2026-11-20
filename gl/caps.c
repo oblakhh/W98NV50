@@ -93,8 +93,23 @@ static const struct gl_limit limits[] = {
     { GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB, 1, { (GLfloat)GL_CUBE_MAX, 0.0f }, "cube/max-size" },
 };
 
-/* implemented, not reported yet (above) */
+/* implemented, not reported yet (above). The GL 1.1 completion's limits
+ * (docs/plans/gl11-plan.md 5; gl_int.h) wait here from its WP0 on, each
+ * with the scene that allows it; the lead moves a row into limits[] once
+ * the scene passes on the card and in the guest. The ranges' rows are
+ * shadowed by limits[]' one-pixel rows until then (gl_caps_limit looks
+ * there first), and a row whose scene shows less is changed first. */
 static const struct gl_limit pending_limits[] = {
+    { GL_MAX_LIST_NESTING, 1, { (GLfloat)GL_LIST_NESTING, 0.0f }, "lists/nesting" },             /* WP1 */
+    { GL_MAX_ATTRIB_STACK_DEPTH, 1, { (GLfloat)GL_ATTRIB_DEPTH, 0.0f }, "attrib/depth" },        /* WP2 */
+    { GL_MAX_CLIENT_ATTRIB_STACK_DEPTH, 1, { (GLfloat)GL_CATTRIB_DEPTH, 0.0f }, "attrib/client" },
+    { GL_MAX_PIXEL_MAP_TABLE, 1, { (GLfloat)GL_PIXEL_MAP_MAX, 0.0f }, "drawpix/maps" },         /* WP3 */
+    { GL_LINE_WIDTH_RANGE, 2, { 1.0f, GL_LINE_WIDTH_MAX }, "wide/lines" },                      /* WP5, M5 */
+    { GL_LINE_WIDTH_GRANULARITY, 1, { 0.1f, 0.0f }, "wide/lines" },
+    { GL_POINT_SIZE_RANGE, 2, { 1.0f, GL_POINT_SIZE_MAX }, "wide/points" },
+    { GL_POINT_SIZE_GRANULARITY, 1, { 0.1f, 0.0f }, "wide/points" },
+    { GL_MAX_EVAL_ORDER, 1, { (GLfloat)GL_EVAL_ORDER, 0.0f }, "eval/order-max" },                /* WP6 */
+    { GL_MAX_NAME_STACK_DEPTH, 1, { (GLfloat)GL_NAME_DEPTH, 0.0f }, "select/names" },            /* WP7 */
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
 
