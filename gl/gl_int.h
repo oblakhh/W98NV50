@@ -128,6 +128,10 @@ enum gl_cap {
     GLC_END                         /* below 64: gl_scr.cap_logged has a bit for each */
 };
 #define GLC_FIRST_UNIMPL GLC_LINE_STIPPLE
+/* the caps from GLC_FIRST_UNIMPL on that are drawn by now (their packages
+ * add them) and the evaluator maps (WP6): their glEnable logs nothing */
+#define GLC_DRAWN_MASK (1ull << GLC_AUTO_NORMAL)
+#define GLC_UNDRAWN(i) ((i) >= GLC_FIRST_UNIMPL && (i) < GLC_COUNT && !((GLC_DRAWN_MASK >> (i)) & 1))
 #define GLC_EVAL_BIT(cap) (1u << ((cap) - GLC_MAP1_COLOR_4))
 typedef char gl_cap_count_check[GLC_END <= 64 ? 1 : -1];
 /* the enables each texture unit has its own of (GL_ARB_multitexture: the
