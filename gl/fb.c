@@ -66,6 +66,7 @@
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
 #include "nv50_classes.h"
+#include "hw/nv50_m2mf.h"
 
 #define S3D NV50_SUBCH_3D
 #define KIND_COLOR NV_G80_STORAGE_TYPE_BLOCKLINEAR          /* 0x70, 1x: core/msaa.c nv50_ms_kind */
@@ -373,38 +374,7 @@ static void fetch(const struct gl_drawable *dr, const u8 *src, GLubyte out[4])
     }
 }
 
-static u32 ncomp(GLenum format)
-{
-    switch (format) {
-    case GL_RED: case GL_GREEN: case GL_BLUE: case GL_ALPHA: case GL_LUMINANCE: return 1;
-    case GL_LUMINANCE_ALPHA: return 2;
-    case GL_RGB: return 3;
-    case GL_RGBA: return 4;
-    case GL_BGR_EXT: return gl_caps_has_ext("GL_EXT_bgra") ? 3 : 0;      /* B, G, R */
-    case GL_BGRA_EXT: return gl_caps_has_ext("GL_EXT_bgra") ? 4 : 0;
-    }
-    return 0;
-}
-
-/* the components of `format` from an RGBA pixel, as floats in [0, 1] */
-static void pack_px(GLenum format, const GLubyte px[4], GLfloat out[4])
-{
-    GLfloat r = GL_NUB(px[0]), g = GL_NUB(px[1]), b = GL_NUB(px[2]), a = GL_NUB(px[3]), l;
-    switch (format) {
-    case GL_RED: out[0] = r; break;
-    case GL_GREEN: out[0] = g; break;
-    case GL_BLUE: out[0] = b; break;
-    case GL_ALPHA: out[0] = a; break;
-    case GL_LUMINANCE: l = r + g + b; out[0] = l > 1.0f ? 1.0f : l; break;   /* 4.3.2: L = R + G + B, clamped */
-    case GL_LUMINANCE_ALPHA: l = r + g + b; out[0] = l > 1.0f ? 1.0f : l; out[1] = a; break;
-    case GL_RGB: out[0] = r; out[1] = g; out[2] = b; break;
-    case GL_BGR_EXT: out[0] = b; out[1] = g; out[2] = r; break;
-    case GL_BGRA_EXT: out[0] = b; out[1] = g; out[2] = r; out[3] = a; break;
-    default: out[0] = r; out[1] = g; out[2] = b; out[3] = a; break;
-    }
-}
-
-/* ------------------------------------------------------------ depth and stencil read-back (G9) */
+/* ------------------------------------------------------------ rows out of the buffers */
 
 /* An element of the depth/stencil buffer (Z32_S8_X24_FLOAT, kind 0x60) as
  * M2MF copies it out of the block-linear buffer: 8 bytes, the depth a
@@ -414,68 +384,7 @@ static void pack_px(GLenum format, const GLubyte px[4], GLfloat out[4])
 #define ZS_Z     0u
 #define ZS_S     4u
 
-/* bytes of an element of `type` for depth and stencil data (4.3.2; GL_BITMAP
- * is no element type here) */
-static u32 zs_esize(GLenum type)
-{
-    switch (type) {
-    case GL_UNSIGNED_BYTE: case GL_BYTE: return 1;
-    case GL_UNSIGNED_SHORT: case GL_SHORT: return 2;
-    case GL_UNSIGNED_INT: case GL_INT: case GL_FLOAT: return 4;
-    }
-    return 0;
-}
-
-/* a non-negative double below 2^32 to the nearest u32 below it (no
- * unsigned conversion: gl/ has no C runtime for one) */
-static u32 trunc_u32(double v)
-{
-    if (v >= 4294967295.0) return 0xffffffffu;
-    if (v >= 2147483648.0) return (u32)(s32)(v - 2147483648.0) + 0x80000000u;
-    return (u32)(s32)v;
-}
-
-/* a depth value as `type` (4.3.2 "Final Conversion"): clamped to [0, 1]
- * (a NaN reads 0), then table 4.7: c (2^n - 1) for the unsigned types and
- * ((2^n - 1) c - 1) / 2 for the signed ones, rounded to the nearest */
-static void put_depth(u8 *dst, GLenum type, GLfloat z)
-{
-    double c = z > 0.0f ? (z < 1.0f ? (double)z : 1.0) : 0.0;
-    GLfloat f;
-    u8 b;
-    s8 sb;
-    u16 us;
-    s16 ss;
-    u32 ui;
-    s32 si;
-    switch (type) {
-    case GL_FLOAT: f = (GLfloat)c; memcpy(dst, &f, 4); return;
-    case GL_UNSIGNED_BYTE: b = (u8)trunc_u32(c * 255.0 + 0.5); *dst = b; return;
-    case GL_BYTE: sb = (s8)trunc_u32(c * 127.5); memcpy(dst, &sb, 1); return;     /* ((255 c - 1) / 2) + 1/2 */
-    case GL_UNSIGNED_SHORT: us = (u16)trunc_u32(c * 65535.0 + 0.5); memcpy(dst, &us, 2); return;
-    case GL_SHORT: ss = (s16)trunc_u32(c * 32767.5); memcpy(dst, &ss, 2); return;
-    case GL_UNSIGNED_INT: ui = trunc_u32(c * 4294967295.0 + 0.5); memcpy(dst, &ui, 4); return;
-    case GL_INT: si = (s32)trunc_u32(c * 2147483647.5); memcpy(dst, &si, 4); return;
-    }
-}
-
-/* a stencil index as `type` (4.3.2): masked to the type's bits (table
- * 4.6), or converted to a float. Index shift, offset and the stencil map
- * (glPixelTransfer, glPixelMap) are at their initial values: both are
- * stubs. */
-static void put_stencil(u8 *dst, GLenum type, u32 s)
-{
-    GLfloat f;
-    u16 us;
-    u32 ui;
-    switch (type) {
-    case GL_FLOAT: f = (GLfloat)s; memcpy(dst, &f, 4); return;
-    case GL_UNSIGNED_BYTE: *dst = (u8)s; return;
-    case GL_BYTE: *dst = (u8)(s & 0x7fu); return;
-    case GL_UNSIGNED_SHORT: case GL_SHORT: us = (u16)s; memcpy(dst, &us, 2); return;
-    case GL_UNSIGNED_INT: case GL_INT: ui = s; memcpy(dst, &ui, 4); return;
-    }
-}
+#define ROW_STACK 256u                  /* pixels of a row kept on the stack */
 
 /* the element (ex, ey) of a pixel's block whose sample is the centremost
  * (nearest (8, 8) in 1/16 pixel; the lowest-numbered of the nearest): the
@@ -494,176 +403,441 @@ static void centre_sample(u32 ms, u32 *ex, u32 *ey)
     }
 }
 
-/* glReadPixels of GL_DEPTH_COMPONENT or GL_STENCIL_INDEX: the rows are
- * copied out of the depth/stencil buffer by M2MF (the 2D engine has no
- * format for it; Mesa reads zeta buffers with M2MF too) into the staging
- * buffer, the CPU converts. Quake III reads one depth at a time for its
- * flares and the whole stencil buffer under r_measureOverdraw. Under
- * forced FSAA the pixels' whole blocks come out (rows of (w << ms_x)
- * elements, 1 << ms_y of them a pixel row): the depth is the mean of the
- * block's samples, the stencil index the centremost sample's (above). */
-static void read_zs(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
-                    GLvoid *pixels)
+/* Columns [x0, x1) of GL rows [g0, g1) of the colour buffer, inside the
+ * drawable, as RGBA bytes a row at a time from the lowest: the 2D engine
+ * copies bands into the staging buffer (after the resolve under forced
+ * FSAA), the CPU converts. 0, or non-zero (lost, no memory) */
+static int color_rows(struct gl_context *c, u32 x0, u32 x1, u32 g0, u32 g1,
+                      void (*fn)(void *ctx, u32 g, const GLubyte *rgba), void *ctx)
 {
     struct gl_drawable *dr = c->dr;
-    struct pb *p;
-    u32 esize = zs_esize(type), rowbytes, stride, align, x0, x1, g0, g1, spitch, band, sx, sy, cx, cy;
-    if (!esize) {
-        if (type == GL_BITMAP && format == GL_STENCIL_INDEX) {     /* GL 1.1 has it; nothing asks for it */
-            gl_error(c, GL_INVALID_OPERATION);
-            if (!(c->logged & GL_LOG_READBITMAP)) {
-                c->logged |= GL_LOG_READBITMAP;
-                gl_log("glReadPixels GL_STENCIL_INDEX as GL_BITMAP not implemented");
-            }
-        } else {
-            gl_error(c, GL_INVALID_ENUM);
-        }
-        return;
+    GLubyte small[ROW_STACK * 4], *px = small;
+    u32 spitch, band, w = x1 - x0;
+    if (w > ROW_STACK && !(px = (GLubyte *)gl_alloc(w * 4))) {
+        gl_error(c, GL_OUT_OF_MEMORY);
+        return 1;
     }
-    /* 4.3.2: no depth (stencil) buffer, GL_INVALID_OPERATION; the buffer
-     * underneath always has both, the pixel format says what there is */
-    if (dr && (format == GL_DEPTH_COMPONENT ? !dr->d.depth_bits : !dr->d.stencil_bits)) {
-        gl_error(c, GL_INVALID_OPERATION);
-        return;
-    }
-    if (!pixels || !w || !h || !ready(c)) return;
-    dr = c->dr;
-    align = (u32)c->pack.alignment;
-    rowbytes = (u32)w * esize;
-    stride = esize >= align ? rowbytes : (rowbytes + align - 1) / align * align;
-    x0 = x < 0 ? 0 : (u32)x;
-    x1 = (s64)x + w > (s64)dr->d.width ? dr->d.width : (u32)(x + w);
-    g0 = y < 0 ? 0 : (u32)y;
-    g1 = (s64)y + h > (s64)dr->d.height ? dr->d.height : (u32)(y + h);
-    if (x1 <= x0 || g1 <= g0) return;
-    sx = dr->ms_x;
-    sy = dr->ms_y;
-    centre_sample(dr->ms, &cx, &cy);
-    spitch = pitch_of((x1 - x0) << sx, ZS_BYTES);
-    band = GL_STAGING_SIZE / (spitch << sy);
-    if (band > (2047u >> sy)) band = 2047u >> sy;   /* one M2MF line count */
-    p = gl_scr.pb;
-    while (g0 < g1) {
-        u32 n = g1 - g0 < band ? g1 - g0 : band, r, k;
-        u32 top = dr->d.height - g0 - n;
-        pb_space(p, 2 + PB_NV50_M2MF_OUT_WORDS);
-        pb_method1(p, S3D, NV50_3D_GRAPH_SERIALIZE, 0);   /* the depth and stencil writes have landed */
-        pb_nv50_m2mf_out(p, gl_scr.staging.gpu, spitch, dr->zeta.gpu, 0, dr->d.width << sx, dr->d.height << sy, x0 << sx,
-                         top << sy, (x1 - x0) << sx, n << sy, ZS_BYTES);
-        if (gl_idle()) return;
-        for (r = 0; r < n; r++) {
-            u32 g = g0 + r;             /* GL row; drawable row top + n - 1 - r */
-            const u8 *row = (const u8 *)gl_scr.staging.cpu + ((u64)(n - 1 - r) << sy) * spitch;
-            u8 *dst = (u8 *)pixels + (u64)(g - (u32)y) * stride + (u64)(x0 - (u32)x) * esize;
-            for (k = 0; k < x1 - x0; k++, dst += esize) {
-                const u8 *blk = row + ((u64)k << sx) * ZS_BYTES;   /* the pixel's element (0, 0) */
-                if (format == GL_DEPTH_COMPONENT) {
-                    GLfloat z;
-                    if (dr->ms > 1) {   /* the mean of the samples */
-                        double sum = 0.0;
-                        u32 ex, ey;
-                        for (ey = 0; ey < (1u << sy); ey++)
-                            for (ex = 0; ex < (1u << sx); ex++) {
-                                memcpy(&z, blk + (u64)ey * spitch + ex * ZS_BYTES + ZS_Z, 4);
-                                sum += z;
-                            }
-                        z = (GLfloat)(sum / (double)dr->ms);
-                    } else {
-                        memcpy(&z, blk + ZS_Z, 4);
-                    }
-                    put_depth(dst, type, z);
-                } else {
-                    put_stencil(dst, type, blk[(u64)cy * spitch + cx * ZS_BYTES + ZS_S]);
-                }
-            }
-        }
-        g0 += n;
-    }
-}
-
-/* 4.3.2 with the pack state of table 4.5 (alignment only; row length and
- * skips are G19, state.c): GL_UNSIGNED_BYTE and GL_FLOAT colour data, and
- * depth and stencil data of every type but GL_BITMAP (read_zs). The first
- * row in memory is window row y, the lowest. Pixels outside the drawable
- * are not written (their values are undefined, 4.3.2). */
-void gli_ReadPixels(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
-                    GLvoid *pixels)
-{
-    struct gl_drawable *dr;
-    u32 nc = ncomp(format), esize, rowbytes, stride, align, x0, x1, g0, g1, spitch, band;
-    GL_OUTSIDE(c);
-    if (w < 0 || h < 0) {
-        gl_error(c, GL_INVALID_VALUE);
-        return;
-    }
-    if (format == GL_COLOR_INDEX) {     /* RGBA mode only (every pixel format) */
-        gl_error(c, GL_INVALID_OPERATION);
-        return;
-    }
-    if (format == GL_DEPTH_COMPONENT || format == GL_STENCIL_INDEX) {
-        read_zs(c, x, y, w, h, format, type, pixels);
-        return;
-    }
-    if (!nc) {
-        gl_error(c, GL_INVALID_ENUM);
-        return;
-    }
-    if (type != GL_UNSIGNED_BYTE && type != GL_FLOAT) {
-        if (type == GL_BYTE || type == GL_SHORT || type == GL_UNSIGNED_SHORT || type == GL_INT ||
-            type == GL_UNSIGNED_INT) {
-            gl_error(c, GL_INVALID_OPERATION);
-            if (!(c->logged & GL_LOG_READ)) {
-                c->logged |= GL_LOG_READ;
-                gl_log("glReadPixels type 0x%x not implemented", type);
-            }
-        } else {
-            gl_error(c, GL_INVALID_ENUM);
-        }
-        return;
-    }
-    if (!pixels || !w || !h || !ready(c)) return;
-    dr = c->dr;
-    esize = type == GL_FLOAT ? 4 : 1;
-    align = (u32)c->pack.alignment;
-    rowbytes = (u32)w * nc * esize;
-    stride = esize >= align ? rowbytes : (rowbytes + align - 1) / align * align;
-    /* the part inside the drawable, in GL rows [g0, g1) */
-    x0 = x < 0 ? 0 : (u32)x;
-    x1 = (s64)x + w > (s64)dr->d.width ? dr->d.width : (u32)(x + w);
-    g0 = y < 0 ? 0 : (u32)y;
-    g1 = (s64)y + h > (s64)dr->d.height ? dr->d.height : (u32)(y + h);
-    if (x1 <= x0 || g1 <= g0) return;
     gl_fb_resolve(dr);                  /* forced FSAA: the samples into the picture read, once */
-    spitch = pitch_of(x1 - x0, dr->bpp);
+    spitch = pitch_of(w, dr->bpp);
     band = GL_STAGING_SIZE / spitch;
     while (g0 < g1) {
         /* GL rows [g0, g0 + n) are drawable rows [H - g0 - n, H - g0) */
         u32 n = g1 - g0 < band ? g1 - g0 : band, r, k;
         u32 top = dr->d.height - g0 - n;
-        copy_out(dr, gl_scr.staging.gpu, spitch, x1 - x0, n, 0, 0, x0, top, x1 - x0, n);
-        if (gl_idle()) return;
-        for (r = 0; r < n; r++) {
-            u32 g = g0 + r;             /* GL row; drawable row top + n - 1 - r */
+        copy_out(dr, gl_scr.staging.gpu, spitch, w, n, 0, 0, x0, top, w, n);
+        if (gl_idle()) break;
+        for (r = 0; r < n; r++) {       /* GL row g0 + r is drawable row top + n - 1 - r */
             const u8 *src = (const u8 *)gl_scr.staging.cpu + (u64)(n - 1 - r) * spitch;
-            u8 *dst = (u8 *)pixels + (u64)(g - (u32)y) * stride + (u64)(x0 - (u32)x) * nc * esize;
-            for (k = 0; k < x1 - x0; k++) {
-                GLubyte px[4];
-                fetch(dr, src + k * dr->bpp, px);
-                if (type == GL_UNSIGNED_BYTE && (format == GL_RGBA || format == GL_RGB)) {
-                    memcpy(dst + k * nc, px, nc);
-                } else {
-                    GLfloat f[4];
-                    u32 e;
-                    pack_px(format, px, f);
-                    for (e = 0; e < nc; e++) {
-                        if (type == GL_FLOAT) memcpy(dst + (k * nc + e) * 4, &f[e], 4);
-                        else dst[k * nc + e] = gl_ubyte(f[e]);
-                    }
-                }
-            }
+            for (k = 0; k < w; k++) fetch(dr, src + k * dr->bpp, px + k * 4);
+            fn(ctx, g0 + r, px);
         }
         g0 += n;
     }
+    if (px != small) gl_free(px);
+    return g0 < g1;
+}
+
+/* a band of the depth/stencil buffer out into the staging buffer: GL rows
+ * [g0, g0 + n) of columns [x0, x1), every sample's element (rows of
+ * (w << ms_x) elements, 1 << ms_y of them a pixel row), after the 3D
+ * writes have landed */
+static void zs_out(struct gl_drawable *dr, u32 x0, u32 x1, u32 g0, u32 n, u32 spitch)
+{
+    struct pb *p = gl_scr.pb;
+    u32 sx = dr->ms_x, sy = dr->ms_y, top = dr->d.height - g0 - n;
+    pb_space(p, 2 + PB_NV50_M2MF_OUT_WORDS);
+    pb_method1(p, S3D, NV50_3D_GRAPH_SERIALIZE, 0);
+    pb_nv50_m2mf_out(p, gl_scr.staging.gpu, spitch, dr->zeta.gpu, 0, dr->d.width << sx, dr->d.height << sy, x0 << sx,
+                     top << sy, (x1 - x0) << sx, n << sy, ZS_BYTES);
+}
+
+/* the rows a band of the depth/stencil buffer may have: the staging
+ * buffer's, and one M2MF line count */
+static u32 zs_band(const struct gl_drawable *dr, u32 spitch)
+{
+    u32 band = GL_STAGING_SIZE / (spitch << dr->ms_y);
+    if (band > (2047u >> dr->ms_y)) band = 2047u >> dr->ms_y;
+    return band ? band : 1;
+}
+
+/* Columns [x0, x1) of GL rows [g0, g1) of the depth/stencil buffer, a row
+ * at a time: the rows are copied out by M2MF (the 2D engine has no format
+ * for the buffer; Mesa reads zeta buffers with M2MF too) into the staging
+ * buffer. Quake III reads one depth at a time for its flares and the
+ * whole stencil buffer under r_measureOverdraw. Under forced FSAA the
+ * depth is the mean of the block's samples, the stencil index the
+ * centremost sample's (above). 0, or non-zero (lost, no memory) */
+static int zs_rows(struct gl_context *c, u32 x0, u32 x1, u32 g0, u32 g1,
+                   void (*fn)(void *ctx, u32 g, const GLfloat *z, const GLubyte *s), void *ctx)
+{
+    struct gl_drawable *dr = c->dr;
+    GLfloat zsmall[ROW_STACK], *zr = zsmall;
+    GLubyte ssmall[ROW_STACK], *sr = ssmall;
+    u32 w = x1 - x0, sx = dr->ms_x, sy = dr->ms_y, spitch = pitch_of(w << sx, ZS_BYTES), band = zs_band(dr, spitch), cx, cy;
+    if (w > ROW_STACK) {
+        zr = (GLfloat *)gl_alloc(w * sizeof zr[0]);
+        sr = (GLubyte *)gl_alloc(w);
+        if (!zr || !sr) {
+            gl_free(zr);
+            gl_free(sr);
+            gl_error(c, GL_OUT_OF_MEMORY);
+            return 1;
+        }
+    }
+    centre_sample(dr->ms, &cx, &cy);
+    while (g0 < g1) {
+        u32 n = g1 - g0 < band ? g1 - g0 : band, r, k;
+        zs_out(dr, x0, x1, g0, n, spitch);
+        if (gl_idle()) break;
+        for (r = 0; r < n; r++) {
+            const u8 *row = (const u8 *)gl_scr.staging.cpu + ((u64)(n - 1 - r) << sy) * spitch;
+            for (k = 0; k < w; k++) {
+                const u8 *blk = row + ((u64)k << sx) * ZS_BYTES;   /* the pixel's element (0, 0) */
+                GLfloat z;
+                if (dr->ms > 1) {       /* the mean of the samples */
+                    double sum = 0.0;
+                    u32 ex, ey;
+                    for (ey = 0; ey < (1u << sy); ey++)
+                        for (ex = 0; ex < (1u << sx); ex++) {
+                            memcpy(&z, blk + (u64)ey * spitch + ex * ZS_BYTES + ZS_Z, 4);
+                            sum += z;
+                        }
+                    z = (GLfloat)(sum / (double)dr->ms);
+                } else {
+                    memcpy(&z, blk + ZS_Z, 4);
+                }
+                zr[k] = z;
+                sr[k] = blk[(u64)cy * spitch + cx * ZS_BYTES + ZS_S];
+            }
+            fn(ctx, g0 + r, zr, sr);
+        }
+        g0 += n;
+    }
+    if (zr != zsmall) {
+        gl_free(zr);
+        gl_free(sr);
+    }
+    return g0 < g1;
+}
+
+/* the part of window box (x, y, w, h) inside the drawable: columns
+ * [*x0, *x1), GL rows [*g0, *g1); 0: none */
+static int inside(const struct gl_drawable *dr, GLint x, GLint y, u32 w, u32 h, u32 *x0, u32 *x1, u32 *g0, u32 *g1)
+{
+    s64 a = x, b = (s64)x + w, lo = y, hi = (s64)y + h;
+    if (a < 0) a = 0;
+    if (b > (s64)dr->d.width) b = dr->d.width;
+    if (lo < 0) lo = 0;
+    if (hi > (s64)dr->d.height) hi = dr->d.height;
+    if (b <= a || hi <= lo) return 0;
+    *x0 = (u32)a;
+    *x1 = (u32)b;
+    *g0 = (u32)lo;
+    *g1 = (u32)hi;
+    return 1;
+}
+
+/* ------------------------------------------------------------ glReadPixels */
+
+struct read_ctx {
+    struct gl_context *c;
+    GLenum format, type;
+    GLint x, y;
+    u32 w, h;
+    GLvoid *pixels;
+    u32 x0, n;                          /* the columns inside the drawable: x0 .. x0 + n - 1 */
+};
+
+/* where the groups of GL row g from column x0 on go (4.3.2 "Placement in
+ * client memory" under the pack state); *bit: the first one's bit for
+ * GL_BITMAP */
+static u8 *read_dst(const struct read_ctx *r, u32 g, u32 *bit)
+{
+    const struct gl_pixelstore *ps = &r->c->pack;
+    u32 skip = (u32)((s64)r->x0 - r->x);
+    u8 *row = (u8 *)gl_px_row(ps, r->w, r->h, r->format, r->type, r->pixels, (u32)((s64)g - r->y), bit);
+    if (r->type == GL_BITMAP) {
+        *bit += skip;
+        return row;
+    }
+    return row + (size_t)skip * gl_px_ncomp(r->format) * gl_px_esize(r->type);
+}
+
+static void read_color_row(void *ctx, u32 g, const GLubyte *rgba)
+{
+    const struct read_ctx *r = (const struct read_ctx *)ctx;
+    u32 bit;
+    gl_px_pack_rgba8(r->c, &r->c->pack, r->format, r->type, rgba, r->n, read_dst(r, g, &bit), GL_PX_XFER);
+}
+
+static void read_zs_row(void *ctx, u32 g, const GLfloat *z, const GLubyte *s)
+{
+    const struct read_ctx *r = (const struct read_ctx *)ctx;
+    u32 bit, done, n, i, es = gl_px_esize(r->type);
+    u8 *dst = read_dst(r, g, &bit);
+    if (r->format == GL_DEPTH_COMPONENT) {
+        gl_px_pack_depth(r->c, &r->c->pack, r->type, z, r->n, dst, GL_PX_XFER);
+        return;
+    }
+    for (done = 0; done < r->n; done += n) {
+        GLuint idx[64];
+        n = r->n - done < 64u ? r->n - done : 64u;
+        for (i = 0; i < n; i++) idx[i] = s[done + i];
+        gl_px_pack_index(r->c, &r->c->pack, r->type, idx, n, dst + done * es, r->type == GL_BITMAP ? bit + done : 0,
+                         GL_PX_XFER | GL_PX_STENCIL);
+    }
+}
+
+/* 4.3.2: the pixels of a window rectangle into client memory under the
+ * pack state of table 4.5 (pixel.c: row length, skips, alignment, swap
+ * bytes, LSB first) after the pixel transfer operations; colour in every
+ * colour format and type, depths in every type, stencil indices in every
+ * type and as GL_BITMAP. The first row in memory is window row y, the
+ * lowest. Pixels outside the drawable are not written (their values are
+ * undefined, 4.3.2). */
+void gli_ReadPixels(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
+                    GLvoid *pixels)
+{
+    struct read_ctx r;
+    u32 x1, g0, g1;
+    int zs = format == GL_DEPTH_COMPONENT || format == GL_STENCIL_INDEX;
+    GL_OUTSIDE(c);
+    if (w < 0 || h < 0) {
+        gl_error(c, GL_INVALID_VALUE);
+        return;
+    }
+    if (!gl_px_ncomp(format) || ((format == GL_BGR_EXT || format == GL_BGRA_EXT) && !gl_caps_has_ext("GL_EXT_bgra")) ||
+        (!gl_px_esize(type) && type != GL_BITMAP)) {
+        gl_error_enum(c, format, type);
+        return;
+    }
+    /* GL_BITMAP is for indices (GL_INVALID_ENUM with another format);
+     * colour indices are not read in RGBA mode (every pixel format) */
+    if (type == GL_BITMAP && format != GL_STENCIL_INDEX && format != GL_COLOR_INDEX) {
+        gl_error_enum(c, format, type);
+        return;
+    }
+    if (format == GL_COLOR_INDEX) {
+        gl_error(c, GL_INVALID_OPERATION);
+        return;
+    }
+    /* 4.3.2: no depth (stencil) buffer, GL_INVALID_OPERATION; the buffer
+     * underneath always has both, the pixel format says what there is */
+    if (zs && c->dr && (format == GL_DEPTH_COMPONENT ? !c->dr->d.depth_bits : !c->dr->d.stencil_bits)) {
+        gl_error(c, GL_INVALID_OPERATION);
+        return;
+    }
+    if (!pixels || !w || !h || !ready(c)) return;
+    r.c = c;
+    r.format = format;
+    r.type = type;
+    r.x = x;
+    r.y = y;
+    r.w = (u32)w;
+    r.h = (u32)h;
+    r.pixels = pixels;
+    if (!inside(c->dr, x, y, (u32)w, (u32)h, &r.x0, &x1, &g0, &g1)) return;
+    r.n = x1 - r.x0;
+    if (zs) zs_rows(c, r.x0, x1, g0, g1, read_zs_row, &r);
+    else color_rows(c, r.x0, x1, g0, g1, read_color_row, &r);
+}
+
+/* ------------------------------------------------------------ rectangles for drawpix.c */
+
+struct rect_ctx {
+    GLint x, y;
+    u32 w, x0, n;
+    GLubyte *rgba;
+    GLfloat *z;
+    GLubyte *s;
+};
+
+static size_t rect_at(const struct rect_ctx *r, u32 g)
+{
+    return (size_t)(u32)((s64)g - r->y) * r->w + (u32)((s64)r->x0 - r->x);
+}
+
+static void rect_color_row(void *ctx, u32 g, const GLubyte *rgba)
+{
+    const struct rect_ctx *r = (const struct rect_ctx *)ctx;
+    memcpy(r->rgba + rect_at(r, g) * 4, rgba, r->n * 4);
+}
+
+static void rect_zs_row(void *ctx, u32 g, const GLfloat *z, const GLubyte *s)
+{
+    const struct rect_ctx *r = (const struct rect_ctx *)ctx;
+    if (r->z) memcpy(r->z + rect_at(r, g), z, r->n * sizeof z[0]);
+    if (r->s) memcpy(r->s + rect_at(r, g), s, r->n);
+}
+
+int gl_fb_read_rgba(struct gl_context *c, GLint x, GLint y, u32 w, u32 h, GLubyte *rgba)
+{
+    struct rect_ctx r;
+    u32 x1, g0, g1;
+    memset(rgba, 0, (size_t)w * h * 4);
+    if (!ready(c)) return 1;
+    if (!inside(c->dr, x, y, w, h, &r.x0, &x1, &g0, &g1)) return 0;
+    r.x = x;
+    r.y = y;
+    r.w = w;
+    r.n = x1 - r.x0;
+    r.rgba = rgba;
+    return color_rows(c, r.x0, x1, g0, g1, rect_color_row, &r);
+}
+
+int gl_fb_read_zs(struct gl_context *c, GLint x, GLint y, u32 w, u32 h, GLfloat *z, GLubyte *s)
+{
+    struct rect_ctx r;
+    u32 x1, g0, g1;
+    if (z) memset(z, 0, (size_t)w * h * sizeof z[0]);
+    if (s) memset(s, 0, (size_t)w * h);
+    if (!ready(c)) return 1;
+    if (!inside(c->dr, x, y, w, h, &r.x0, &x1, &g0, &g1)) return 0;
+    r.x = x;
+    r.y = y;
+    r.w = w;
+    r.n = x1 - r.x0;
+    r.z = z;
+    r.s = s;
+    return zs_rows(c, r.x0, x1, g0, g1, rect_zs_row, &r);
+}
+
+/* a band of the staging buffer into the depth/stencil buffer at columns
+ * [x0, x1), GL rows [g0, g0 + n): zs_out's copy the other way (Mesa
+ * nv50_transfer.c nv50_m2mf_transfer_rect with a block-linear
+ * destination: TILING_POSITION_OUT takes x in bytes) */
+static void zs_in(struct gl_drawable *dr, u32 x0, u32 x1, u32 g0, u32 n, u32 spitch)
+{
+    struct pb *p = gl_scr.pb;
+    u32 sx = dr->ms_x, sy = dr->ms_y, top = (dr->d.height - g0 - n) << sy, rows = n << sy, done = 0;
+    pb_space(p, 11 + 13 * (rows / 2047u + 1u));
+    pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_IN, 1);
+    pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_PITCH_IN, spitch);
+    pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_OUT, 6);  /* LAYOUT, tile mode, pitch, height, depth, z */
+    pb_push(p, 0);
+    pb_push(p, 0);
+    pb_push(p, (dr->d.width << sx) * ZS_BYTES);
+    pb_push(p, dr->d.height << sy);
+    pb_push(p, 1);
+    pb_push(p, 0);
+    while (done < rows) {
+        u32 k = rows - done > 2047u ? 2047u : rows - done;
+        gpu_addr s = gl_scr.staging.gpu + (gpu_addr)done * spitch;
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN_HIGH, 2);
+        pb_push(p, (u32)(s >> 32));
+        pb_push(p, (u32)(dr->zeta.gpu >> 32));
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN, 2);
+        pb_push(p, (u32)s);
+        pb_push(p, (u32)dr->zeta.gpu);
+        pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_OUT, (top + done) << 16 | ((x0 << sx) * ZS_BYTES));
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_LINE_LENGTH_IN, 4);   /* LINE_LENGTH_IN, LINE_COUNT, FORMAT, BUFFER_NOTIFY */
+        pb_push(p, ((x1 - x0) << sx) * ZS_BYTES);
+        pb_push(p, k);
+        pb_push(p, (1u << 8) | 1u);
+        pb_push(p, 0);
+        done += k;
+    }
+}
+
+/* 4.1.6's comparison of an incoming depth with the stored one */
+static int z_pass(GLenum func, GLfloat in, GLfloat old)
+{
+    switch (func) {
+    case GL_NEVER: return 0;
+    case GL_LESS: return in < old;
+    case GL_EQUAL: return in == old;
+    case GL_LEQUAL: return in <= old;
+    case GL_GREATER: return in > old;
+    case GL_NOTEQUAL: return in != old;
+    case GL_GEQUAL: return in >= old;
+    }
+    return 1;
+}
+
+/* Depths or stencil indices written into window box [x0, x1) x [y0, y1)
+ * (glDrawPixels and glCopyPixels of GL_DEPTH_COMPONENT and
+ * GL_STENCIL_INDEX; the plan's D2): the generated pixel programs have no
+ * depth output and no stencil one exists, so the buffer's elements are
+ * read (M2MF, as glReadPixels does), merged by the CPU and written back
+ * (M2MF the other way), a band at a time, every sample of a pixel under
+ * forced FSAA. `row` gives the values of one GL row's columns (have[k]
+ * 0: none for that pixel). Of the per-fragment operations: the scissor
+ * test; for depths the depth test with its function and the depth mask
+ * (4.1.6: without the test nothing is written); for stencil indices the
+ * stencil write mask (3.6.4: exactly what GL applies to them). No colour
+ * fragment is made of a depth (D2). */
+void gl_fb_write_zs(struct gl_context *c, GLint bx0, GLint by0, GLint bx1, GLint by1, int depth, gl_fb_zs_row *row,
+                    void *ctx)
+{
+    const struct gl_state *st = &c->st;
+    struct gl_drawable *dr;
+    s64 ax0 = bx0, ay0 = by0, ax1 = bx1, ay1 = by1;
+    u32 x0, x1, g0, g1, w, sx, sy, spitch, band;
+    GLfloat *zr;
+    GLubyte *sr, *have, wm = (GLubyte)(st->stencil_wmask & 0xffu);
+    if (!ready(c)) return;
+    dr = c->dr;
+    if (depth ? (!dr->d.depth_bits || !gl_on(c, GLC_DEPTH_TEST) || !st->depth_mask) : (!dr->d.stencil_bits || !wm)) return;
+    if (gl_on(c, GLC_SCISSOR_TEST)) {
+        if (ax0 < st->sc_x) ax0 = st->sc_x;
+        if (ay0 < st->sc_y) ay0 = st->sc_y;
+        if (ax1 > (s64)st->sc_x + st->sc_w) ax1 = (s64)st->sc_x + st->sc_w;
+        if (ay1 > (s64)st->sc_y + st->sc_h) ay1 = (s64)st->sc_y + st->sc_h;
+    }
+    if (ax0 < 0) ax0 = 0;
+    if (ay0 < 0) ay0 = 0;
+    if (ax1 > (s64)dr->d.width) ax1 = dr->d.width;
+    if (ay1 > (s64)dr->d.height) ay1 = dr->d.height;
+    if (ax1 <= ax0 || ay1 <= ay0) return;
+    x0 = (u32)ax0;
+    x1 = (u32)ax1;
+    g0 = (u32)ay0;
+    g1 = (u32)ay1;
+    w = x1 - x0;
+    zr = (GLfloat *)gl_alloc(w * sizeof zr[0]);
+    sr = (GLubyte *)gl_alloc(w);
+    have = (GLubyte *)gl_alloc(w);
+    if (!zr || !sr || !have) {
+        gl_error(c, GL_OUT_OF_MEMORY);
+        goto out;
+    }
+    sx = dr->ms_x;
+    sy = dr->ms_y;
+    spitch = pitch_of(w << sx, ZS_BYTES);
+    band = zs_band(dr, spitch);
+    while (g0 < g1) {
+        u32 n = g1 - g0 < band ? g1 - g0 : band, r, k, ex, ey;
+        u8 *base = (u8 *)gl_scr.staging.cpu;
+        zs_out(dr, x0, x1, g0, n, spitch);
+        if (gl_idle()) break;
+        for (r = 0; r < n; r++) {
+            u8 *rp = base + ((u64)(n - 1 - r) << sy) * spitch;
+            memset(have, 0, w);
+            row(ctx, (GLint)(g0 + r), (GLint)x0, w, zr, sr, have);
+            for (k = 0; k < w; k++) {
+                if (!have[k]) continue;
+                for (ey = 0; ey < (1u << sy); ey++)
+                    for (ex = 0; ex < (1u << sx); ex++) {
+                        u8 *e = rp + (u64)ey * spitch + (((u64)k << sx) + ex) * ZS_BYTES;
+                        if (depth) {
+                            GLfloat old;
+                            memcpy(&old, e + ZS_Z, 4);
+                            if (z_pass(st->depth_func, zr[k], old)) memcpy(e + ZS_Z, &zr[k], 4);
+                        } else {
+                            e[ZS_S] = (u8)((e[ZS_S] & ~wm) | (sr[k] & wm));
+                        }
+                    }
+            }
+        }
+        (void)*(volatile u8 *)(base + ((u64)n << sy) * spitch - 1);     /* the rows land before the kick's write */
+        zs_in(dr, x0, x1, g0, n, spitch);
+        if (gl_idle()) break;           /* the staging buffer is free for the next band */
+        g0 += n;
+    }
+out:
+    gl_free(zr);
+    gl_free(sr);
+    gl_free(have);
 }
 
 int gl_drv_present(struct gl_drawable *dr, const struct gl_present *pr, u32 *seq)
