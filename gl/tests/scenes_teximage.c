@@ -929,17 +929,70 @@ static void s_texborder(struct gls *e)
 
 /* ------------------------------------------------------------ texindex */
 
-/* GL_COLOR_INDEX images (3.6.3 through the I_TO_R/G/B/A maps): once the
- * pixel core is in (WP3) */
+/* GL_COLOR_INDEX images (3.6.3): the indices shifted and offset, then
+ * through the I_TO_R/G/B/A maps; bytes and GL_BITMAP (MSB first) */
 static void s_texindex(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;
-    static GLubyte idx[4] = { 0, 1, 2, 3 };
+    static const GLfloat mr[8] = { 0, 1, 0.5f, 0.25f, 1, 0, 0.75f, 0.125f }, mg[8] = { 1, 0, 0.25f, 0.5f, 0, 1, 0.5f, 0.875f },
+                         mb[8] = { 0.5f, 0.5f, 1, 0, 0.25f, 0.75f, 0, 1 }, ma[8] = { 1, 1, 1, 1, 1, 1, 1, 1 }, z[1] = { 0 };
+    static const GLubyte idx[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 7, 6, 5, 4, 3, 2, 1, 0 };
+    static const GLubyte bits[4] = { 0xa5, 0x5a, 0xf0, 0x0f };   /* four rows of 8 */
+    int i, j, k;
+    gls_clear_to(e, 0, 0, 0, 255);
+    g->PixelMapfv(GL_PIXEL_MAP_I_TO_R, 8, mr);
+    g->PixelMapfv(GL_PIXEL_MAP_I_TO_G, 8, mg);
+    g->PixelMapfv(GL_PIXEL_MAP_I_TO_B, 8, mb);
+    g->PixelMapfv(GL_PIXEL_MAP_I_TO_A, 8, ma);
+    if (g->GetError() != GL_NO_ERROR) {
+        gls_note(e, "glPixelMapfv not implemented: GL_COLOR_INDEX images not judged");
+        return;
+    }
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    /* bytes, 4 x 4, index offset 1 (the map wraps at its size) */
+    g->PixelTransferi(GL_INDEX_OFFSET, 1);
     g->BindTexture(GL_TEXTURE_2D, 1600);
-    g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, idx);
-    if (g->GetError() != GL_NO_ERROR) gls_note(e, "GL_COLOR_INDEX images not implemented yet (the pixel core, WP3)");
-    (void)err(e);
-    del(e, 1600, 1);
+    tex_nearest(e, GL_TEXTURE_2D);
+    g->PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 4, 4, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, idx);
+    g->PixelTransferi(GL_INDEX_OFFSET, 0);
+    gls_mt_init(&mtx, 4, 4, MB_RGB);
+    mtx.minf = mtx.magf = GL_NEAREST;
+    for (i = 0; i < 16; i++) {
+        int m = (idx[i] + 1) & 7;
+        mtx.tx[0][i * 4] = (unsigned char)(mr[m] * 255 + 0.5);
+        mtx.tx[0][i * 4 + 1] = (unsigned char)(mg[m] * 255 + 0.5);
+        mtx.tx[0][i * 4 + 2] = (unsigned char)(mb[m] * 255 + 0.5);
+        mtx.tx[0][i * 4 + 3] = 255;
+    }
+    gls_tquad(e, 2, 2, 18, 18, 0, 0, 1, 1);
+    gls_m_tquad(e, &mtx, 2, 2, 18, 18, 0, 0, 1, 1, -1, GL_REPLACE, white, white, NULL, 1);
+    /* GL_BITMAP, 8 x 4, index shift 2: a set bit is index 4 */
+    g->PixelTransferi(GL_INDEX_SHIFT, 2);
+    g->BindTexture(GL_TEXTURE_2D, 1601);
+    tex_nearest(e, GL_TEXTURE_2D);
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 8, 4, 0, GL_COLOR_INDEX, GL_BITMAP, bits);
+    g->PixelTransferi(GL_INDEX_SHIFT, 0);
+    g->PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    gls_mt_init(&mtx, 8, 4, MB_RGB);
+    mtx.minf = mtx.magf = GL_NEAREST;
+    for (j = 0; j < 4; j++)
+        for (i = 0; i < 8; i++) {
+            int m = (bits[j] >> (7 - i)) & 1 ? 4 : 0;
+            unsigned char *p = &mtx.tx[0][(j * 8 + i) * 4];
+            p[0] = (unsigned char)(mr[m] * 255 + 0.5);
+            p[1] = (unsigned char)(mg[m] * 255 + 0.5);
+            p[2] = (unsigned char)(mb[m] * 255 + 0.5);
+            p[3] = 255;
+        }
+    gls_tquad(e, 24, 2, 56, 18, 0, 0, 1, 1);
+    gls_m_tquad(e, &mtx, 24, 2, 56, 18, 0, 0, 1, 1, -1, GL_REPLACE, white, white, NULL, 1);
+    g->Disable(GL_TEXTURE_2D);
+    for (k = 0; k < 4; k++) g->PixelMapfv(GL_PIXEL_MAP_I_TO_R + (GLenum)k, 1, z);
+    gls_expect_error(e, GL_NO_ERROR, "glTexImage2D of GL_COLOR_INDEX");
+    gls_check(e, "4 x 4 index bytes (offset 1) and 8 x 4 index bits (shift 2) through the I_TO_x maps");
+    del(e, 1600, 2);
 }
 
 const struct gls_scene gls_scenes_teximage[] = {
