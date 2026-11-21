@@ -189,7 +189,10 @@ static void get_image(void)
     G(GetTexImage)(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_SHORT, out);
     CHECK(((GLushort *)out)[1] == img[1] * 257u);
     G(GetTexImage)(GL_TEXTURE_2D, 0, GL_RGBA, GL_INT, out);
-    CHECK(((GLint *)out)[1] == (GLint)((img[1] / 255.0 * 4294967295.0 - 1) / 2 + 0.5));
+    {   /* within the pixel core's float precision of ((2^32 - 1) c - 1) / 2 */
+        double want = (img[1] / 255.0 * 4294967295.0 - 1) / 2, d = ((GLint *)out)[1] - want;
+        CHECK(d > -512.0 && d < 512.0);
+    }
     /* an alpha texture: (0, 0, 0, A) */
     G(BindTexture)(GL_TEXTURE_2D, 4);
     G(TexImage2D)(GL_TEXTURE_2D, 0, GL_ALPHA, 8, 4, 0, GL_ALPHA, GL_UNSIGNED_BYTE, img);
@@ -293,11 +296,88 @@ static void levels(void)
     teardown();
 }
 
+/* the pixel core under the images (WP3): the unpack's row length and
+ * skips, the transfer on glTexImage and on a copy (the read-back path),
+ * colour-index images through the I_TO_x maps, GL_BITMAP indices */
+static void unpack(void)
+{
+    static u8 img[8 * 4 * 4];
+    static const GLfloat ramp[4] = { 0.0f, 0.25f, 0.5f, 1.0f }, inv[4] = { 1.0f, 0.75f, 0.5f, 0.0f };
+    static const u8 idx[4] = { 0, 1, 2, 3 }, bits[2] = { 0xa0, 0x40 };   /* rows 1 0 1 0 / 0 1 0 0 */
+    struct gl_texobj *t;
+    const u8 *s;
+    int i, j, bad = 0;
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    for (i = 0; i < 8 * 4 * 4; i++) img[i] = (u8)(i * 5 + 1);
+    G(BindTexture)(GL_TEXTURE_2D, 5);
+    t = C->bound[0];
+    G(PixelStorei)(GL_UNPACK_ROW_LENGTH, 8);
+    G(PixelStorei)(GL_UNPACK_SKIP_PIXELS, 2);
+    G(PixelStorei)(GL_UNPACK_SKIP_ROWS, 1);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 4, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    G(Finish)();
+    for (j = 0; j < 2; j++)
+        for (i = 0; i < 4; i++)
+            if (memcmp(stored(t, 0, (u32)i, (u32)j), &img[((1 + j) * 8 + 2 + i) * 4], 4)) bad++;
+    CHECK(err() == GL_NO_ERROR && bad == 0);
+    /* a sub-image under the same store */
+    G(TexSubImage2D)(GL_TEXTURE_2D, 0, 1, 1, 2, 1, GL_RGBA, GL_UNSIGNED_BYTE, img + 4);
+    G(Finish)();
+    CHECK(err() == GL_NO_ERROR && !memcmp(stored(t, 0, 1, 1), img + 4 + (8 + 2) * 4, 4));
+    G(PixelStorei)(GL_UNPACK_ROW_LENGTH, 0);
+    G(PixelStorei)(GL_UNPACK_SKIP_PIXELS, 0);
+    G(PixelStorei)(GL_UNPACK_SKIP_ROWS, 0);
+    /* the transfer: red halved, blue biased */
+    G(PixelTransferf)(GL_RED_SCALE, 0.5f);
+    G(PixelTransferf)(GL_BLUE_BIAS, 0.25f);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGB, 2, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    G(Finish)();
+    s = stored(t, 0, 0, 0);
+    CHECK(err() == GL_NO_ERROR && s[0] == (u8)(img[0] / 2.0 + 0.5) && s[1] == img[1] &&
+          s[2] == (u8)((img[2] / 255.0 + 0.25) * 255.0 + 0.5));
+    /* a copy under the transfer takes the read-back path */
+    G(ClearColor)(0.8f, 0.4f, 0.2f, 1.0f);
+    G(Clear)(GL_COLOR_BUFFER_BIT);
+    G(CopyTexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, 4, 4, 0);
+    G(Finish)();
+    s = stored(t, 0, 3, 3);
+    CHECKF(err() == GL_NO_ERROR && s[0] == 102 && s[1] == 102 && s[2] == 115 && s[3] == 255, "%d %d %d %d", s[0], s[1],
+           s[2], s[3]);    /* 204 / 2, 51 + 64 */
+    G(PixelTransferf)(GL_RED_SCALE, 1.0f);
+    G(PixelTransferf)(GL_BLUE_BIAS, 0.0f);
+    /* colour indices through the maps */
+    G(PixelMapfv)(GL_PIXEL_MAP_I_TO_R, 4, ramp);
+    G(PixelMapfv)(GL_PIXEL_MAP_I_TO_G, 4, inv);
+    G(PixelMapfv)(GL_PIXEL_MAP_I_TO_B, 4, ramp);
+    G(PixelMapfv)(GL_PIXEL_MAP_I_TO_A, 4, inv);
+    G(PixelStorei)(GL_UNPACK_ALIGNMENT, 1);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, idx);
+    G(Finish)();
+    s = stored(t, 0, 1, 0);
+    CHECKF(err() == GL_NO_ERROR && s[0] == 64 && s[1] == 191 && s[2] == 64 && s[3] == 191, "%d %d %d %d", s[0], s[1],
+           s[2], s[3]);
+    s = stored(t, 0, 1, 1);
+    CHECK(s[0] == 255 && s[1] == 0 && s[3] == 0);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_LUMINANCE, 4, 2, 0, GL_COLOR_INDEX, GL_BITMAP, bits);
+    G(Finish)();
+    CHECK(err() == GL_NO_ERROR && stored(t, 0, 0, 0)[0] == 64 && stored(t, 0, 1, 0)[0] == 0 &&
+          stored(t, 0, 1, 1)[0] == 64 && stored(t, 0, 0, 1)[0] == 0);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 4, 2, 0, GL_RGBA, GL_BITMAP, bits);
+    CHECK(err() == GL_INVALID_ENUM);    /* GL_BITMAP only with indices */
+    CHECK(F.bad_blits == 0);
+    teardown();
+}
+
 int main(void)
 {
+    gl_tex_copy_path = 1;               /* the read-back path */
+    copies(GL_DRV_COLOR_BGRA8);
+    copies(GL_DRV_COLOR_B5G6R5);
+    gl_tex_copy_path = 0;               /* the blit where it applies (the fake's model of M6) */
     copies(GL_DRV_COLOR_BGRA8);
     copies(GL_DRV_COLOR_B5G6R5);
     get_image();
     levels();
+    unpack();
     return done("test_gl_teximage");
 }

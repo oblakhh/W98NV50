@@ -364,7 +364,7 @@ static void unpack_sub(void)
     G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 2, GL_RGBA, GL_UNSIGNED_BYTE, src);
     CHECK(err() == GL_INVALID_VALUE);
     G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, src);
-    CHECK(err() == GL_INVALID_OPERATION && strstr(F.last_line, "COLOR_INDEX"));
+    CHECK(err() == GL_NO_ERROR);                    /* WP4: indices through the I_TO_x maps (test_gl_teximage) */
     G(TexImage2D)(GL_PROXY_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     CHECK(err() == GL_NO_ERROR && C->proxy[1][0].w == 4);    /* WP4: recorded (test_gl_teximage) */
     G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 4096, 4096, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);

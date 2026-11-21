@@ -60,4 +60,8 @@ void gl_tex_rgba_to_stored(u32 th, const u8 *rgba, u8 *dst, u32 w);
  * G, B, 1), RGBA */
 void gl_tex_stored_to_rgba(u32 th, u32 base, const u8 *src, u8 *rgba, u32 w);
 
+/* glCopyTex*'s path (teximage.c): 0 the blit where it applies, 1 the
+ * read-back always (host tests compare the two) */
+extern u32 gl_tex_copy_path;
+
 #endif /* NV50_GL_TEX_INT_H */

@@ -21,8 +21,10 @@
  *
  * glGetTexImage (6.1.4): the level copied raw by the 2D engine from its
  * chain into the staging buffer in bands, its texels made RGBA by table
- * 6.1 and packed as glReadPixels packs (no pixel transfer: 6.1.4; a
- * luminance is the group's R).
+ * 6.1 and packed by the pixel core under the pack state (no pixel
+ * transfer: 6.1.4; a luminance is the group's R, as Mesa reads 6.1.4:
+ * texgetimage.c; glReadPixels' L = R + G + B is 4.3.2's for the
+ * framebuffer).
  *
  * glGetTexLevelParameter (6.1.3, table 6.18): the width and height with
  * the border, the internal format as given (1 for a level not defined),
@@ -34,8 +36,11 @@
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
 #include "nv50_classes.h"
+#include "hw/nv50_2d.h"
 
 #define S3D NV50_SUBCH_3D
+
+u32 gl_tex_copy_path;                   /* tex_int.h: 0 either path, 1 the read-back only (host tests) */
 
 static u32 pitch_of(u32 w, u32 bpp) { return (w * bpp + 63u) & ~63u; }
 
@@ -87,8 +92,10 @@ static void fb_row_rgba(u32 bpp, const u8 *src, u8 *o, u32 w)
 
 /* the rows of one band of the staging copy, bottom row first */
 struct fb_rows {
+    const struct gl_context *c;
+    struct gl_pixelstore ps;        /* GL's initial store: one row of RGBA bytes */
     const u8 *staging;              /* the band, drawable rows top-down */
-    u32 spitch, n, w, bpp, th;
+    u32 spitch, n, w, bpp, th, xfer;
     u8 *line, *rgba;                /* a staging row copied out, the RGBA row */
 };
 
@@ -98,6 +105,8 @@ static void fb_row(void *ctx, u32 r, u8 *dst)
     /* texel row r of the band is GL row g0 + r: drawable row top + n - 1 - r */
     memcpy(k->line, k->staging + (u64)(k->n - 1 - r) * k->spitch, k->w * k->bpp);   /* one pass over BAR1 */
     fb_row_rgba(k->bpp, k->line, k->rgba, k->w);
+    /* the transfer operations, as glCopyPixels takes them (3.8.2) */
+    if (k->xfer) gl_px_unpack_rgba8(k->c, &k->ps, GL_RGBA, GL_UNSIGNED_BYTE, k->rgba, 0, k->w, k->rgba, GL_PX_XFER);
     gl_tex_rgba_to_stored(k->th, k->rgba, dst, k->w);
 }
 
@@ -109,6 +118,9 @@ static void copy_readback(struct gl_context *c, struct gl_drawable *dr, struct g
     struct pb *p = gl_scr.pb;
     struct fb_rows k;
     u32 band, g;
+    k.c = c;
+    gl_px_store_default(&k.ps);
+    k.xfer = !gl_px_color_identity(c);
     k.spitch = pitch_of(w, dr->bpp);
     k.w = w;
     k.bpp = dr->bpp;
@@ -134,6 +146,39 @@ static void copy_readback(struct gl_context *c, struct gl_drawable *dr, struct g
         if (gl_tex_put_rows(t, fc, l, tx, ty + (g - g0), w, k.n, fb_row, &k)) break;
     }
     gl_free(k.line);
+}
+
+/* The blit path (docs/hw/3d.md M6): for RGB and RGBA storage without a
+ * pixel transfer, one 2D-engine blit from the colour buffer into the
+ * level, BGRA8 or B5G6R5 converted to RGBA8 (RGBX8) by the engine and the
+ * rows reversed (DV_DY -1 from the rectangle's top row, Mesa's flipped
+ * nv50_blit_eng2d with ORIGIN_CENTER): no read-back, no CPU, in order on
+ * the channel. The same texels as copy_readback (copytex/paths) */
+static void copy_blit(struct gl_drawable *dr, struct gl_texobj *t, u32 fc, u32 l, u32 tx, u32 ty, u32 x0, u32 g0,
+                      u32 g1, u32 w)
+{
+    const struct gl_tex_image *im = gl_tex_image_of(t, fc, l);
+    const struct g3d_tex_fmt *f = gl_tex_fmt(im->hw);
+    struct g3d_tex_level lv;
+    struct pb *p = gl_scr.pb;
+    u32 off = g3d_tex_level(f, t->w0, t->h0, l, &lv) + fc * t->face_stride;
+    u32 fmt = im->hw == GL_TH_RGBA8 ? NV_G80_SURFACE_FORMAT_RGBA8_UNORM : NV_G80_SURFACE_FORMAT_RGBX8_UNORM;
+    u32 top = dr->d.height - g1;        /* the drawable row of GL row g1 - 1, the texture's last */
+    pb_space(p, 2 + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_CTL_WORDS);
+    pb_method1(p, S3D, NV50_3D_GRAPH_SERIALIZE, 0);    /* the draws before have written it, queued ones read the old */
+    pb_nv50_2d_surface_tiled(p, 0, t->bo.gpu + off, lv.tile_mode, lv.bx, lv.by, fmt);
+    pb_nv50_2d_surface_tiled(p, 1, dr->color.gpu, 0, dr->d.width, dr->d.height, dr->format);
+    pb_nv50_2d_blit_ctl(p, NV50_2D_BLIT_CONTROL_FILTER_POINT_SAMPLE | NV50_2D_BLIT_CONTROL_ORIGIN_CENTER, tx, ty, w,
+                        g1 - g0, 1, 0, 0xffffffffu, 0, (s32)x0, 0, (s32)(top + (g1 - g0) - 1), 0);
+    t->batch = gl_scr.batch;
+    gl_scr.tex_flush = 1;
+}
+
+/* the blit path takes the copy: RGB or RGBA storage, no pixel transfer */
+static int blit_ok(const struct gl_context *c, const struct gl_tex_image *im)
+{
+    if (gl_tex_copy_path == 1 || !gl_px_color_identity(c)) return 0;
+    return im->hw == GL_TH_RGBA8 || im->hw == GL_TH_RGBX8;
 }
 
 /* CopyTexSubImage's work (3.8.2): the window rectangle (x, y, w, h) into
@@ -168,7 +213,8 @@ static void copy_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, 
     if (x1 <= x0 || y1 <= y0) return;
     gl_fb_resolve(dr);                  /* forced FSAA: the samples into the picture read, once */
     t->version++;
-    copy_readback(c, dr, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
+    if (blit_ok(c, im)) copy_blit(dr, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
+    else copy_readback(c, dr, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
 }
 
 /* 3.8.2: the internal formats of glTexImage but 1, 2, 3 and 4 */
@@ -268,78 +314,10 @@ static u32 get_ncomp(GLenum format)
     return 0;
 }
 
+/* the elements of a type glGetTexImage takes (GL_BITMAP not) */
 static u32 get_esize(GLenum type)
 {
-    switch (type) {
-    case GL_UNSIGNED_BYTE: case GL_BYTE: return 1;
-    case GL_UNSIGNED_SHORT: case GL_SHORT: return 2;
-    case GL_UNSIGNED_INT: case GL_INT: case GL_FLOAT: return 4;
-    }
-    return 0;
-}
-
-/* 4.3.2's final conversion of a component in [0, 1] to `type` (table 2.6
- * inverted: unsigned c (2^b - 1), signed ((2^b - 1) c - 1) / 2, rounded
- * to the nearest) */
-static void put_comp(u8 *dst, GLenum type, GLdouble v)
-{
-    GLfloat f = (GLfloat)v;
-    switch (type) {
-    case GL_UNSIGNED_BYTE: *dst = (u8)(v * 255.0 + 0.5); break;
-    case GL_BYTE: *(GLbyte *)dst = (GLbyte)((v * 255.0 - 1.0) / 2.0 + 0.5); break;
-    case GL_UNSIGNED_SHORT: { GLushort s = (GLushort)(v * 65535.0 + 0.5); memcpy(dst, &s, 2); break; }
-    case GL_SHORT: { GLshort s = (GLshort)((v * 65535.0 - 1.0) / 2.0 + 0.5); memcpy(dst, &s, 2); break; }
-    case GL_UNSIGNED_INT: {
-        GLdouble d = v * 4294967295.0 + 0.5;
-        GLuint u = d >= 4294967295.0 ? 4294967295u : (GLuint)d;
-        memcpy(dst, &u, 4);
-        break;
-    }
-    case GL_INT: {
-        GLdouble d = (v * 4294967295.0 - 1.0) / 2.0 + 0.5;
-        GLint i = d >= 2147483647.0 ? 2147483647 : (GLint)d;
-        memcpy(dst, &i, 4);
-        break;
-    }
-    default: memcpy(dst, &f, 4); break;  /* GL_FLOAT */
-    }
-}
-
-/* one RGBA texel as the components of `format`. A luminance is the
- * group's R: table 6.1 puts a luminance texture's L there with G = B = 0,
- * and of an RGB image GL_LUMINANCE gives R, as Mesa reads 6.1.4
- * (texgetimage.c; glReadPixels' L = R + G + B is 4.3.2's for the
- * framebuffer) */
-static u32 rgba_comps(GLenum format, const u8 *px, GLdouble *out)
-{
-    GLdouble r = px[0] / 255.0, g = px[1] / 255.0, b = px[2] / 255.0, a = px[3] / 255.0, l = r;
-    switch (format) {
-    case GL_RED: out[0] = r; return 1;
-    case GL_GREEN: out[0] = g; return 1;
-    case GL_BLUE: out[0] = b; return 1;
-    case GL_ALPHA: out[0] = a; return 1;
-    case GL_LUMINANCE: out[0] = l; return 1;
-    case GL_LUMINANCE_ALPHA: out[0] = l; out[1] = a; return 2;
-    case GL_RGB: out[0] = r; out[1] = g; out[2] = b; return 3;
-    case GL_BGR_EXT: out[0] = b; out[1] = g; out[2] = r; return 3;
-    case GL_BGRA_EXT: out[0] = b; out[1] = g; out[2] = r; out[3] = a; return 4;
-    default: out[0] = r; out[1] = g; out[2] = b; out[3] = a; return 4;
-    }
-}
-
-/* a row of RGBA texels into client memory as format and type */
-static void pack_row(GLenum format, GLenum type, const u8 *rgba, u8 *dst, u32 w)
-{
-    u32 i, k, e = get_esize(type);
-    if (type == GL_UNSIGNED_BYTE && format == GL_RGBA) {
-        memcpy(dst, rgba, w * 4u);
-        return;
-    }
-    for (i = 0; i < w; i++, rgba += 4) {
-        GLdouble f[4];
-        u32 n = rgba_comps(format, rgba, f);
-        for (k = 0; k < n; k++, dst += e) put_comp(dst, type, f[k]);
-    }
+    return type == GL_BITMAP ? 0u : gl_px_esize(type);
 }
 
 void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum format, GLenum type, GLvoid *pixels)
@@ -350,7 +328,7 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
     const struct g3d_tex_fmt *f;
     struct g3d_tex_level lv;
     struct pb *p = gl_scr.pb;
-    u32 nc, e, stride, row, spitch, band, y0, n, r, off, a;
+    u32 nc, e, spitch, band, y0, n, r, off, lum;
     u8 *line;
     GL_OUTSIDE(c);
     if (!gl_tex_target_of(c, target, 3, 0, &tt)) return;
@@ -377,9 +355,7 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
     }
     f = gl_tex_fmt(im->hw);
     off = g3d_tex_level(f, t->w0, t->h0, (u32)level, &lv) + tt.face * t->face_stride;
-    a = (u32)c->pack.alignment;
-    row = im->w * nc * e;
-    stride = e >= a ? row : (row + a - 1) / a * a;
+    lum = format == GL_LUMINANCE || format == GL_LUMINANCE_ALPHA;
     spitch = pitch_of(im->w, f->bpb);
     band = GL_STAGING_SIZE / spitch;
     if (!(line = (u8 *)gl_alloc(im->w * 8u))) {
@@ -398,8 +374,13 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
         for (r = 0; r < n; r++) {
             u8 *rgba = line + im->w * 4u;
             memcpy(line, (const u8 *)gl_scr.staging.cpu + (u64)r * spitch, im->w * f->bpb);
+            u32 i, bit;
+            u8 *dst = (u8 *)gl_px_row(&c->pack, im->w, im->h, format, type, pixels, y0 + r, &bit);
             gl_tex_stored_to_rgba(im->hw, im->base, line, rgba, im->w);
-            pack_row(format, type, rgba, (u8 *)pixels + (u64)(y0 + r) * stride, im->w);
+            /* a luminance is the group's R (above): the pack's L = R + G + B with G = B = 0 */
+            if (lum)
+                for (i = 0; i < im->w; i++) rgba[i * 4 + 1] = rgba[i * 4 + 2] = 0;
+            gl_px_pack_rgba8(c, &c->pack, format, type, rgba, im->w, dst, 0);   /* no transfer (6.1.4) */
         }
     }
     gl_free(line);

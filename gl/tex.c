@@ -168,18 +168,13 @@ static u32 esize(GLenum type)
     return 0;
 }
 
-/* format and type of a glTexImage2D/glTexSubImage2D: GL_NO_ERROR, or the
- * error (colour index logs: not implemented) */
+/* format and type of a texture image (3.8.1: the colour formats and
+ * GL_COLOR_INDEX, whose indices become RGBA through the I_TO_R/G/B/A maps,
+ * 3.6.3; GL_BITMAP only with GL_COLOR_INDEX): GL_NO_ERROR, or the error */
 static GLenum check_format(struct gl_context *c, GLenum format, GLenum type)
 {
-    if (format == GL_COLOR_INDEX) {
-        if (type != GL_BITMAP && !esize(type)) return GL_INVALID_ENUM;
-        if (!(c->logged & GL_LOG_TEXFMT)) {
-            c->logged |= GL_LOG_TEXFMT;
-            gl_log("glTexImage2D of GL_COLOR_INDEX texels not implemented");
-        }
-        return GL_INVALID_OPERATION;
-    }
+    (void)c;
+    if (format == GL_COLOR_INDEX) return type == GL_BITMAP || esize(type) ? GL_NO_ERROR : GL_INVALID_ENUM;
     if (!ncomp(format)) return GL_INVALID_ENUM;
     if ((format == GL_BGR_EXT || format == GL_BGRA_EXT) && !gl_caps_has_ext("GL_EXT_bgra")) return GL_INVALID_ENUM;
     if (type == GL_BITMAP) return GL_INVALID_ENUM;  /* colour index and stencil only */
@@ -724,40 +719,63 @@ int gl_tex_put_rows(struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 w, u32
     return 0;
 }
 
-/* rows of client memory (stride bytes apart) converted into the storage */
+/* rows of a client image converted into the storage: the image is iw x
+ * ih groups under the unpack state ps (its skips moved to the rows and
+ * columns taken), unpacked by the pixel core with the transfer operations
+ * (3.6.3: glTexImage's pixels go through them), or by convert_row when
+ * they are unsigned bytes of a colour format and the transfer changes
+ * nothing */
 struct client_rows {
-    u32 th, w, stride;
+    const struct gl_context *c;
+    struct gl_pixelstore ps;
+    u32 th, w, iw, ih, fast;
     GLenum format, type;
     const u8 *pixels;
+    GLubyte *rgba;                  /* w groups, when not fast */
 };
 
 static void client_row(void *ctx, u32 r, u8 *dst)
 {
     const struct client_rows *k = (const struct client_rows *)ctx;
-    convert_row(k->th, k->format, k->type, k->pixels + (u64)r * k->stride, dst, k->w);
+    u32 bit;
+    const u8 *src = gl_px_row(&k->ps, k->iw, k->ih, k->format, k->type, k->pixels, r, &bit);
+    if (k->fast) {
+        convert_row(k->th, k->format, k->type, src, dst, k->w);
+        return;
+    }
+    gl_px_unpack_rgba8(k->c, &k->ps, k->format, k->type, src, bit, k->w, k->rgba, GL_PX_XFER);
+    convert_row(k->th, GL_RGBA, GL_UNSIGNED_BYTE, k->rgba, dst, k->w);
 }
 
 /* rows y .. y + h - 1, columns x .. x + w - 1 of level l of face fc's
- * chain from client memory (stride bytes a row) */
-static int upload(struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 w, u32 h, GLenum format, GLenum type,
-                  const u8 *pixels, u32 stride)
+ * chain from the client image of iw x ih groups at pixels, from its group
+ * (sx, sy) on (a border or a sub-image's part on the border skipped) */
+static int upload(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 w, u32 h,
+                  GLenum format, GLenum type, const GLvoid *pixels, u32 iw, u32 ih, u32 sx, u32 sy)
 {
     struct client_rows k;
+    int r;
+    k.c = c;
+    k.ps = c->unpack;
+    k.ps.skip_pixels += (GLint)sx;
+    k.ps.skip_rows += (GLint)sy;
+    if (!k.ps.row_length) k.ps.row_length = (GLint)iw;     /* the skipped groups keep the rows' length */
     k.th = image(t, fc, l)->hw;
     k.w = w;
-    k.stride = stride;
+    k.iw = iw;
+    k.ih = ih;
     k.format = format;
     k.type = type;
-    k.pixels = pixels;
-    return gl_tex_put_rows(t, fc, l, x, y, w, h, client_row, &k);
-}
-
-/* bytes from one row of client pixels to the next (3.6.3, table 3.1:
- * the unpack alignment; row lengths and skips are G19) */
-static u32 row_stride(const struct gl_context *c, GLenum format, GLenum type, u32 w)
-{
-    u32 e = esize(type), a = (u32)c->unpack.alignment, row = w * ncomp(format) * e;
-    return e >= a ? row : (row + a - 1) / a * a;
+    k.pixels = (const u8 *)pixels;
+    k.fast = type == GL_UNSIGNED_BYTE && format != GL_COLOR_INDEX && gl_px_color_identity(c);
+    k.rgba = NULL;
+    if (!k.fast && !(k.rgba = (GLubyte *)gl_alloc(w * 4u))) {
+        gl_error(c, GL_OUT_OF_MEMORY);
+        return 1;
+    }
+    r = gl_tex_put_rows(t, fc, l, x, y, w, h, client_row, &k);
+    gl_free(k.rgba);
+    return r;
 }
 
 /* ------------------------------------------------------------ entries: objects */
@@ -948,12 +966,6 @@ static void border_note(struct gl_context *c)
     }
 }
 
-/* the bytes of one client pixel (a colour format; GL_COLOR_INDEX is refused before) */
-static u32 pixel_bytes(GLenum format, GLenum type)
-{
-    return ncomp(format) * esize(type);
-}
-
 struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target, GLint level, GLint internal,
                                   GLsizei w, GLsizei h, GLint border, GLenum format, GLenum type,
                                   const GLvoid *pixels)
@@ -1053,12 +1065,9 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
     im->hw = (u8)th;
     im->in_bo = (u8)ok;
     im->border = (u8)border;
-    if (ok && pixels) {
-        u32 stride = row_stride(c, format, type, (u32)w);
-        const u8 *src = (const u8 *)pixels + (u64)(dims == 1 ? 0 : border) * stride +
-                        (u64)border * pixel_bytes(format, type);
-        upload(t, face, (u32)level, 0, 0, (u32)iw, (u32)ih, format, type, src, stride);
-    }
+    if (ok && pixels)
+        upload(c, t, face, (u32)level, 0, 0, (u32)iw, (u32)ih, format, type, pixels, (u32)w, (u32)h, (u32)border,
+               dims == 1 ? 0u : (u32)border);
     return ok ? im : NULL;
 }
 
@@ -1076,7 +1085,6 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
     struct gl_texobj *t;
     struct gl_tex_image *im;
     s64 x0, y0, x1, y1, b, bh;
-    u32 stride;
     GLenum e;
     if (!gl_tex_target_of(c, target, dims, 0, &tt)) return;
     t = tt.obj;
@@ -1116,9 +1124,8 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
     y1 = (s64)y + h > (s64)im->h ? (s64)im->h : (s64)y + h;
     if (x1 <= x0 || y1 <= y0) return;
     t->version++;
-    stride = row_stride(c, format, type, (u32)w);
-    upload(t, tt.face, (u32)level, (u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0), format, type,
-           (const u8 *)pixels + (u64)(y0 - y) * stride + (u64)(x0 - x) * pixel_bytes(format, type), stride);
+    upload(c, t, tt.face, (u32)level, (u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0), format, type, pixels, (u32)w,
+           (u32)h, (u32)(x0 - x), (u32)(y0 - y));
 }
 
 void gli_TexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h,
