@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * clear.c - glClear (GL 1.1 4.2.3), moved from fb.c unchanged
- * (docs/plans/gl11-plan.md WP0; WP5 owns it: the masked stencil clear).
+ * clear.c - glClear (GL 1.1 4.2.3), moved from fb.c
+ * (docs/plans/gl11-plan.md WP0); WP5: the stencil clear under the stencil
+ * write mask.
  */
 #include "gl_int.h"
 #include "pb_nv50.h"
@@ -48,13 +49,8 @@ void gli_Clear(struct gl_context *c, GLbitfield mask)
         if (s->color_mask[3]) mode |= NV50_3D_CLEAR_BUFFERS_A;
     }
     if ((mask & GL_DEPTH_BUFFER_BIT) && s->depth_mask && dr->d.depth_bits) mode |= NV50_3D_CLEAR_BUFFERS_Z;
-    if ((mask & GL_STENCIL_BUFFER_BIT) && dr->d.stencil_bits && (s->stencil_wmask & 0xff)) {
-        if ((s->stencil_wmask & 0xff) != 0xff && !(c->logged & GL_LOG_CLEARMASK)) {
-            c->logged |= GL_LOG_CLEARMASK;
-            gl_log("glClear with stencil mask 0x%x: every stencil bit cleared (not implemented)", s->stencil_wmask);
-        }
+    if ((mask & GL_STENCIL_BUFFER_BIT) && dr->d.stencil_bits && (s->stencil_wmask & 0xff))
         mode |= NV50_3D_CLEAR_BUFFERS_S;
-    }
     if (!mode) return;
     p = gl_scr.pb;
     pb_space(p, 24);
@@ -67,7 +63,15 @@ void gli_Clear(struct gl_context *c, GLbitfield mask)
         for (i = 0; i < 4; i++) pb_push(p, gl_fui(s->clear_color[i]));
     }
     if (mode & NV50_3D_CLEAR_BUFFERS_Z) pb_method1(p, S3D, NV50_3D_CLEAR_DEPTH, gl_fui(s->clear_depth));
-    if (mode & NV50_3D_CLEAR_BUFFERS_S) pb_method1(p, S3D, NV50_3D_CLEAR_STENCIL, (u32)s->clear_stencil & 0xff);
+    if (mode & NV50_3D_CLEAR_BUFFERS_S) {
+        /* 4.2.3: the stencil write mask applies. CLEAR_BUFFERS writes the
+         * stencil bits STENCIL_FRONT_MASK lets through, whether the test is
+         * on or not (measured: docs/plans/gl11-plan.md M7); it is the value
+         * hwstate.c zsa sends while the test is on, and nothing reads it
+         * while the test is off */
+        pb_method1(p, S3D, NV50_3D_STENCIL_FRONT_MASK, s->stencil_wmask & 0xff);
+        pb_method1(p, S3D, NV50_3D_CLEAR_STENCIL, (u32)s->clear_stencil & 0xff);
+    }
     pb_method1(p, S3D, NV50_3D_CLEAR_BUFFERS, mode);
     pb_method1(p, S3D, NV50_3D_RT_ARRAY_MODE, 0);
     dr->ms_dirty = 1;
