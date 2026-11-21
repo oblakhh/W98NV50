@@ -19,8 +19,8 @@
  * unsigned bytes in RGBA order; 4-byte aligned, a stride below 4 KiB) is
  * copied byte for byte at the client's stride, and arrays interleaved in
  * one block are copied once; every other is converted on the CPU: a
- * position to 3 floats (4 components divided by w, as glVertex4 is,
- * imm.c), a colour to 4 bytes as glColor rounds it (table 2.6 and the
+ * position to 3 floats, or 4 where the array has a w (the vertex program
+ * takes it: shader/frontend/keys.h ffvs_key.gl_pos_w), a colour to 4 bytes as glColor rounds it (table 2.6 and the
  * clamp of 2.13.9), a normal to 3 floats (table 2.6), texture coordinates
  * to s, t, r, q (G21: an array of four is divided by q per fragment,
  * ffmap.c). Only the formats the card fetches for gl/ or the HAL are
@@ -409,27 +409,6 @@ static void fetch_color(const struct gl_array *r, u32 i, GLubyte o[4])
     }
 }
 
-/* element i of a position array as the generators take it: (x, y, z) with
- * w divided out (imm.c gli_Vertex4f) */
-static void fetch_pos(struct gl_context *c, const struct gl_array *r, u32 i, GLfloat o[3])
-{
-    GLfloat f[4];
-    fetch(r, i, 0, f);
-    if (r->size == 4 && f[3] != 1.0f) {
-        if (f[3] != 0.0f) {
-            f[0] /= f[3];
-            f[1] /= f[3];
-            f[2] /= f[3];
-        } else if (!(c->logged & GL_LOG_ARRW)) {
-            c->logged |= GL_LOG_ARRW;
-            gl_log("a vertex array element with w = 0: drawn as if w were 1");
-        }
-    }
-    o[0] = f[0];
-    o[1] = f[1];
-    o[2] = f[2];
-}
-
 /* element i of a texture coordinate array as vertices take it: s / q, t / q */
 static void fetch_tc(const struct gl_array *r, u32 i, GLfloat o[2])
 {
@@ -548,9 +527,9 @@ static s32 arr_of(u32 sem, u32 idx)
 static u32 raw_fmt(s32 a, const struct gl_array *r, u32 *esize)
 {
     if (((size_t)r->ptr & 3u) || (r->step & 3u) || r->step > NV50_3D_VERTEX_ARRAY_FETCH_STRIDE__MASK) return 0;
-    if (a == GL_ARR_VERTEX && r->type == GL_FLOAT && r->size <= 3) {
+    if (a == GL_ARR_VERTEX && r->type == GL_FLOAT) {    /* 2 to 4 components: the fetch fills (0, 1) */
         *esize = (u32)r->size * 4;
-        return r->size == 2 ? FMT_F2 : FMT_F3;
+        return r->size == 2 ? FMT_F2 : r->size == 3 ? FMT_F3 : FMT_F4;
     }
     if (a == GL_ARR_COLOR && r->type == GL_UNSIGNED_BYTE && r->size == 4) {
         *esize = 4;
@@ -585,13 +564,17 @@ static int convert(struct gl_context *c, s32 a, u32 sub, u32 n, struct src *s)
     u8 *dst;
     u32 i;
     s->fmt = conv_fmt(a, &s->esize);
+    if (a == GL_ARR_VERTEX && r->size == 4) {   /* with its w */
+        s->fmt = FMT_F4;
+        s->esize = 16;
+    }
     s->stride = s->esize;
     if (!(dst = (u8 *)gl_ring_bytes(n * s->esize, &s->gpu))) return 1;
     for (i = 0; i < n; i++, dst += s->esize) {
         if (a == GL_ARR_VERTEX) {
-            GLfloat v[3];
-            fetch_pos(c, r, sub + i, v);
-            memcpy(dst, v, 12);
+            GLfloat v[4];
+            fetch(r, sub + i, 0, v);
+            memcpy(dst, v, s->esize);
         } else if (a == GL_ARR_NORMAL) {
             GLfloat v[4];
             fetch(r, sub + i, 1, v);    /* table 2.6's signed conversion of integer normals */
@@ -723,8 +706,7 @@ static void expand_vtx(struct gl_context *c, u32 slot, GLenum itype, const void 
     if (c->imm_edge) c->ebuf[slot] = c->arr[GL_ARR_EDGE].on ? edge_at(c, e) : (u8)(c->edge ? 1 : 0);
     if (c->imm_wide) {
         struct gl_vtxw *v = (struct gl_vtxw *)c->vbuf + slot;
-        fetch_pos(c, &c->arr[GL_ARR_VERTEX], e, v->pos);
-        v->pos[3] = 1.0f;
+        fetch(&c->arr[GL_ARR_VERTEX], e, 0, v->pos);
         if (c->arr[GL_ARR_COLOR].on) fetch_color(&c->arr[GL_ARR_COLOR], e, v->col);
         else memcpy(v->col, c->color_ub, 4);
         if (c->arr[GL_ARR_NORMAL].on) {
@@ -740,8 +722,7 @@ static void expand_vtx(struct gl_context *c, u32 slot, GLenum itype, const void 
         }
     } else {
         struct gl_vtx *v = (struct gl_vtx *)c->vbuf + slot;
-        fetch_pos(c, &c->arr[GL_ARR_VERTEX], e, v->pos);
-        v->pos[3] = 1.0f;
+        fetch(&c->arr[GL_ARR_VERTEX], e, 0, v->pos);
         if (c->arr[GL_ARR_COLOR].on) fetch_color(&c->arr[GL_ARR_COLOR], e, v->col);
         else memcpy(v->col, c->color_ub, 4);
         for (u = 0; u < 2; u++) {       /* the layout's two sets of texture coordinates */

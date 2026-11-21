@@ -42,6 +42,13 @@
  * the material sources (the vertex colour), and GL's own rules where they
  * are not Direct3D's through ff_gl_vertex (shader/frontend/keys.h: the
  * viewer at +z, GL's spot and specular term, GL 1.1's single colour).
+ * GL_LIGHT_MODEL_TWO_SIDE is the generators' second lighting sum
+ * (FFVS_GLL_TWOSIDE): the back material beside the front one in the
+ * constants, the colour material by its face in the key (gl_back), the
+ * back colours selected by the hardware (draw.c VERTEX_TWO_SIDE_ENABLE).
+ * The position keeps its w (gl_pos_w): the program divides the eye
+ * coordinates by their w where GL takes a point (the lights, the local
+ * viewer, the reflection vector).
  *
  * Matrices: the generators compute v'.j = dp4(v, c[base + j]) and store
  * a Direct3D (row-vector) matrix by its columns; for GL's column-vector
@@ -84,17 +91,44 @@ static int rgb_zero(const GLfloat *v)
     return v[0] == 0.0f && v[1] == 0.0f && v[2] == 0.0f;
 }
 
-/* is there a specular term at all: a light with a specular colour and a
- * front material with one (or the colour material tracking it) */
-static int specular_on(const struct gl_context *c, const u8 *idx, u32 n)
+/* does GL_COLOR_MATERIAL track components of face f's material (0 front, 1 back) */
+static int cm_tracks(const struct gl_context *c, u32 f)
+{
+    return gl_on(c, GLC_COLOR_MATERIAL) && c->st.cm_face != (f ? GL_FRONT : GL_BACK);
+}
+
+/* is there a specular term at all on face f: a light with a specular
+ * colour and the face's material with one (or the colour material
+ * tracking it) */
+static int specular_on(const struct gl_context *c, const u8 *idx, u32 n, u32 f)
 {
     u32 k;
     int lit = 0;
     for (k = 0; k < n; k++)
         if (!rgb_zero(c->st.light[idx[k]].specular)) lit = 1;
     if (!lit) return 0;
-    if (gl_on(c, GLC_COLOR_MATERIAL) && c->st.cm_face != GL_BACK && c->st.cm_mode == GL_SPECULAR) return 1;
-    return !rgb_zero(c->st.mat[0].specular);
+    if (cm_tracks(c, f) && c->st.cm_mode == GL_SPECULAR) return 1;
+    return !rgb_zero(c->st.mat[f].specular);
+}
+
+/* the back face under two-sided lighting (ffvs_key.gl_back): the
+ * components of its material that are the vertex colour, and whether it
+ * has a specular term */
+static u8 back_face(const struct gl_context *c)
+{
+    u8 idx[GL_LIGHTS], b = 0;
+    u32 type[GL_LIGHTS], n = lights_sorted(c, idx, type);
+    if (specular_on(c, idx, n, 1)) b |= FFVS_GLB_SPEC;
+    if (cm_tracks(c, 1)) {
+        switch (c->st.cm_mode) {
+        case GL_AMBIENT: b |= FFVS_GLB_AMBIENT; break;
+        case GL_DIFFUSE: b |= FFVS_GLB_DIFFUSE; break;
+        case GL_SPECULAR: b |= FFVS_GLB_SPECULAR; break;
+        case GL_EMISSION: b |= FFVS_GLB_EMISSIVE; break;
+        default: b |= FFVS_GLB_AMBIENT | FFVS_GLB_DIFFUSE; break;
+        }
+    }
+    return b;
 }
 
 static void lighting(const struct gl_context *c, struct ff_d3d_state *s)
@@ -103,15 +137,14 @@ static void lighting(const struct gl_context *c, struct ff_d3d_state *s)
     u32 src = FF_D3DMCS_COLOR1;
     s->lighting = 1;
     s->nlights = lights_sorted(c, idx, s->light_type);
-    s->specular_enable = specular_on(c, idx, s->nlights) ? 1u : 0u;
+    s->specular_enable = specular_on(c, idx, s->nlights, 0) ? 1u : 0u;
     s->local_viewer = c->st.lm_local ? 1u : 0u;
-    s->normalize_normals = gl_on(c, GLC_NORMALIZE) ? 1u : 0u;
     s->color_vertex = 1;
     /* GL_COLOR_MATERIAL (2.13.3): the front material's tracked components
-     * are the vertex colour; the rest is the material (two-sided lighting
-     * is not drawn: the back material is not read) */
+     * are the vertex colour; the rest is the material (the back face's:
+     * back_face) */
     s->ambient_src = s->diffuse_src = s->specular_src = s->emissive_src = FF_D3DMCS_MATERIAL;
-    if (gl_on(c, GLC_COLOR_MATERIAL) && c->st.cm_face != GL_BACK) {
+    if (cm_tracks(c, 0)) {
         switch (c->st.cm_mode) {
         case GL_AMBIENT: s->ambient_src = src; break;
         case GL_DIFFUSE: s->diffuse_src = src; break;
@@ -201,6 +234,9 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
     ff_state_init(s);
     s->lighting = 0;
     s->specular_enable = 0;
+    /* GL_NORMALIZE (2.10.3) is the normal's, whatever reads it: the lights
+     * or a sphere, reflection or normal map without lighting */
+    s->normalize_normals = gl_on(c, GLC_NORMALIZE) ? 1u : 0u;
     if (gl_on(c, GLC_LIGHTING)) lighting(c, s);
     /* fog (3.10): table fog, the factor computed per pixel (GL allows
      * per vertex; GL_FOG_HINT is not followed, state.c), on the distance
@@ -272,10 +308,16 @@ void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_
     gl_ffmap_state(c, &s);
     ff_build_keys(&s, vk, pk, NULL);
     ff_fog_distance(vk, pk, fog_distance(c->st.fog_dist));
-    /* OpenGL's lighting rules, GL 1.1's single colour, the generated
-     * components of the units that sample */
+    /* OpenGL's lighting rules, GL 1.1's single colour, both faces under
+     * GL_LIGHT_MODEL_TWO_SIDE, the position's w, the generated components
+     * of the units that sample */
     memset(&g, 0, sizeof g);
     g.light = FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC;
+    if (s.lighting && c->st.lm_two) {
+        g.light |= FFVS_GLL_TWOSIDE;
+        g.back = back_face(c);
+    }
+    g.pos_w = 1;
     {
         u32 u, k;
         for (u = 0; u < GL_TEX_UNITS; u++) {
@@ -376,6 +418,12 @@ static void light_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nve
     putv(k, nvec, FFVS_C_MAT_SPECULAR, m->specular, 1.0f);
     putv(k, nvec, FFVS_C_MAT_EMISSIVE, m->emission, 1.0f);
     put4(k, nvec, FFVS_C_MAT_POWER, m->shininess, 0.0f, 0.0f, 0.0f);
+    m = &c->st.mat[1];                  /* the back material (FFVS_GLL_TWOSIDE) */
+    putv(k, nvec, FFVS_C_BACK_DIFFUSE, m->diffuse, 1.0f);
+    putv(k, nvec, FFVS_C_BACK_AMBIENT, m->ambient, 1.0f);
+    putv(k, nvec, FFVS_C_BACK_SPECULAR, m->specular, 1.0f);
+    putv(k, nvec, FFVS_C_BACK_EMISSIVE, m->emission, 1.0f);
+    put4(k, nvec, FFVS_C_BACK_POWER, m->shininess, 0.0f, 0.0f, 0.0f);
     for (i = 0; i < n; i++) {
         const struct gl_light *l = &c->st.light[idx[i]];
         u32 b = (u32)FFVS_C_LIGHT((s32)i);

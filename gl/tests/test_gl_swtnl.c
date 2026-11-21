@@ -8,14 +8,12 @@
  *     the API, random vertices through gl_tnl_vertex and through the
  *     generated vertex program in the interpreter with the keys and
  *     constants a draw would get (ffmap.c): clip position, lit colour,
- *     both units' coordinates, the fog distance, the clip planes' sides.
- *     The back colour against the program of the mirrored state (the
- *     materials exchanged, the normal reversed), since the generators
- *     light one face;
- *   - GL's letter where the draw path has none to compare with: a w
- *     other than 1, the window coordinates, lighting cases worked by
- *     hand, the inputs from the current values, an array element and the
- *     immediate layouts;
+ *     both units' coordinates, the fog distance, the clip planes' sides,
+ *     the back colour (the program's BCOLOR0 under two-sided lighting),
+ *     with positions of any w;
+ *   - GL's letter: a w other than 1, the window coordinates, lighting
+ *     cases worked by hand, the inputs from the current values, an array
+ *     element and the immediate layouts;
  *   - clipping: lines and convex polygons against the view volume and
  *     clip planes, judged by sampling the primitive in doubles (a point
  *     of it is inside the volume if and only if it is in what is left),
@@ -165,14 +163,10 @@ static void rand_state(struct st_info *si)
     double shin;
     memset(si, 0, sizeof *si);
     /* the normals: as transformed, GL_NORMALIZE or GL_RESCALE_NORMAL. A
-     * normal longer than 2 can overflow the specular power; the program
-     * then multiplies an infinity by its N.L > 0 flag, and where that is 0
-     * its colour is a NaN, where GL's term is 0 (letter() has the case).
-     * The random states stay clear of it: normalised under the arbitrary
-     * modelview, the shininess within 30 where a scaling modelview's
-     * normals are not normalised (eye normals below 16) */
-    nz = mvkind == 4 || chance(0.5) ? 1 : chance(0.3) ? 2 : 0;
-    shin = nz == 1 || mvkind < 2 ? 128 : 30;
+     * normal longer than 2 can overflow the specular power, which both
+     * keep finite (ffvs.c GL_POW_MAX; letter() has the case) */
+    nz = chance(0.5) ? 1 : chance(0.3) ? 2 : 0;
+    shin = 128;
     rand_projection();
     G(MatrixMode)(GL_MODELVIEW);
     rand_matrix((int)mvkind);
@@ -261,7 +255,7 @@ static void rand_state(struct st_info *si)
 #define SWTNL_TOL 1e-4
 #endif
 
-static u32 nstate, nvert, ncmp, nmis, nback, nnormfix, nwskip;
+static u32 nstate, nvert, ncmp, nmis, nback, nnormfix, nwne1, nwdiv;
 
 struct prog {
     struct ffvs_key vk;
@@ -276,21 +270,16 @@ static void prog_build(struct prog *p, const struct gl_context *k)
     struct ffps_key pk;
     struct sh_diag d;
     gl_ffmap_keys(k, &p->vk, &pk);
-    /* GL_NORMALIZE without lighting (2.10.3: the normal is normalised
-     * whatever reads it): ffmap.c gives the generators the flag only with
-     * GL_LIGHTING on, so a draw's sphere, reflection and normal maps read
-     * the normal as transformed. swtnl.c follows GL; the program is built
-     * as it should be, and the states this changes are counted */
-    if (p->vk.normal && !p->vk.normalize && ((k->st.en >> GLC_NORMALIZE) & 1)) {
-        p->vk.normalize = 1;
-        nnormfix++;
-    }
+    /* GL_NORMALIZE (2.10.3: the normal is normalised whatever reads it,
+     * a light or a sphere, reflection or normal map without lighting):
+     * the key has it wherever it reads the normal */
+    if (p->vk.normal && !p->vk.normalize && ((k->st.en >> GLC_NORMALIZE) & 1)) nnormfix++;
     p->ok = sh_build_ffvs(&p->vk, &p->vs, &d) == SH_OK;
     CHECKF(p->ok, "ffvs: %s", d.msg);
     gl_ffmap_vs_constants(k, p->vc, 256);
 }
 
-static int prog_run(struct prog *p, const struct gl_tnl_in *in, int flip_normal, struct sh_interp_io *io)
+static int prog_run(struct prog *p, const struct gl_tnl_in *in, struct sh_interp_io *io)
 {
     struct sh_diag d;
     u32 i, k;
@@ -303,7 +292,7 @@ static int prog_run(struct prog *p, const struct gl_tnl_in *in, int flip_normal,
         x[3] = 1;
         switch (p->vs.inputs[i].usage) {
         case IR_SEM_POSITION: for (k = 0; k < 4; k++) x[k] = in->pos[k]; break;
-        case IR_SEM_NORMAL: for (k = 0; k < 3; k++) x[k] = flip_normal ? -in->normal[k] : in->normal[k]; break;
+        case IR_SEM_NORMAL: for (k = 0; k < 3; k++) x[k] = in->normal[k]; break;
         case IR_SEM_COLOR: for (k = 0; k < 4; k++) x[k] = in->color[k]; break;
         case IR_SEM_TEXCOORD: for (k = 0; k < 4; k++) x[k] = in->tc[p->vs.inputs[i].usage_index][k]; break;
         default: break;
@@ -329,7 +318,7 @@ static void cmp(const char *what, u32 state, u32 v, u32 comp, double got, double
 static void differential(u32 states, u32 verts)
 {
     static struct gl_context K;         /* the context as a draw with both units sampling would see it */
-    static struct prog P, B;
+    static struct prog P;
     u32 s, v, k, u;
     for (s = 0; s < states; s++) {
         struct st_info si;
@@ -346,23 +335,19 @@ static void differential(u32 states, u32 verts)
         K.src_q = 3;
         prog_build(&P, &K);
         if (!P.ok) continue;
-        B.ok = 0;
-        if (si.lighting && si.two) {    /* the back face: the mirrored state's front */
-            struct gl_material t = K.st.mat[0];
-            K.st.mat[0] = K.st.mat[1];
-            K.st.mat[1] = t;
-            if (K.st.cm_face == GL_FRONT) K.st.cm_face = GL_BACK;
-            else if (K.st.cm_face == GL_BACK) K.st.cm_face = GL_FRONT;
-            prog_build(&B, &K);
-        }
+        /* the back colours are the program's under two-sided lighting, and only then */
+        CHECKF((ir_find_output(&P.vs, IR_SEM_BCOLOR, 0) >= 0) == (si.lighting && si.two) &&
+               (ir_find_output(&P.vs, IR_SEM_BCOLOR, 1) >= 0) == (si.lighting && si.two) && P.vk.gl_pos_w == 1,
+               "state %u: the key's two sides or position w", s);
         for (v = 0; v < verts; v++) {
             struct gl_tnl_in in;
             struct gl_tnl_out out, pos;
             struct sh_interp_io io;
             s32 o;
-            int wdiv;
             in.pos[0] = (GLfloat)rnd(-3, 3); in.pos[1] = (GLfloat)rnd(-3, 3); in.pos[2] = (GLfloat)rnd(-3, 3);
-            in.pos[3] = 1.0f;
+            /* w: 1 for most, else any, negative ones and 0 among them */
+            in.pos[3] = chance(0.6) ? 1.0f : chance(0.1) ? 0.0f : (GLfloat)(rnd(0.25, 3) * (chance(0.25) ? -1 : 1));
+            if (in.pos[3] != 1.0f) nwne1++;
             for (k = 0; k < 3; k++) in.normal[k] = (GLfloat)rnd(-1, 1);
             if (chance(0.5)) {          /* a unit normal */
                 double l = sqrt(in.normal[0] * in.normal[0] + in.normal[1] * in.normal[1] + in.normal[2] * in.normal[2]);
@@ -373,26 +358,19 @@ static void differential(u32 states, u32 verts)
                 for (k = 0; k < 4; k++) in.tc[u][k] = (GLfloat)rnd(-2, 2);
             memset(&out, 0xa5, sizeof out);
             gl_tnl_vertex(C, &in, &out);
-            if (!prog_run(&P, &in, 0, &io)) break;
+            if (!prog_run(&P, &in, &io)) break;
             nvert++;
             /* the position, exactly the program's arithmetic */
             o = ir_find_output(&P.vs, IR_SEM_POSITION, 0);
             for (k = 0; k < 4; k++) cmp("clip", s, v, k, out.clip[k], io.outputs[o][k], 1e-6);
             o = ir_find_output(&P.vs, IR_SEM_COLOR, 0);
-            /* an eye w other than 1 (the arbitrary modelview): swtnl.c lights
-             * and reflects at eye / w (2.13.1, 2.10.4), the program at the
-             * undivided eye; letter() has GL's values for such a vertex */
-            wdiv = out.eye[3] != 1.0f;
-            if (wdiv) nwskip++;
-            if (!(wdiv && si.lighting))
-                for (k = 0; k < 4; k++) cmp("colour", s, v, k, out.color[0][k], io.outputs[o][k], SWTNL_TOL);
+            /* an eye w other than 1 (the position's, the arbitrary
+             * modelview's): both light and reflect at eye / w (2.13.1, 2.10.4) */
+            if (out.eye[3] != 1.0f) nwdiv++;
+            for (k = 0; k < 4; k++) cmp("colour", s, v, k, out.color[0][k], io.outputs[o][k], SWTNL_TOL);
             for (u = 0; u < 2; u++) {
                 o = ir_find_output(&P.vs, IR_SEM_TEXCOORD, u);
                 if (o < 0) { CHECKF(0, "state %u: no TEXCOORD%u", s, u); continue; }
-                if (wdiv && (P.vk.tc_glgen[u][0] == FFVS_GLGEN_SPHERE || P.vk.tc_glgen[u][1] == FFVS_GLGEN_SPHERE ||
-                             P.vk.tc_glgen[u][0] == FFVS_GLGEN_REFLECTION || P.vk.tc_glgen[u][1] == FFVS_GLGEN_REFLECTION ||
-                             P.vk.tc_glgen[u][2] == FFVS_GLGEN_REFLECTION))
-                    continue;
                 for (k = 0; k < 4; k++) cmp(u ? "tc1" : "tc0", s, v, k, out.tc[u][k], io.outputs[o][k], SWTNL_TOL);
             }
             o = ir_find_output(&P.vs, IR_SEM_FOG, 0);
@@ -439,14 +417,12 @@ static void differential(u32 states, u32 verts)
                 }
             }
             CHECK(out.edge == 1);
-            /* the back colour */
-            if (B.ok && wdiv) {
-                /* not compared */
-            } else if (B.ok) {
-                struct sh_interp_io bo;
-                if (!prog_run(&B, &in, 1, &bo)) break;
-                o = ir_find_output(&B.vs, IR_SEM_COLOR, 0);
-                for (k = 0; k < 4; k++) cmp("back colour", s, v, k, out.color[1][k], bo.outputs[o][k], SWTNL_TOL);
+            /* the back colour: the program's own, GL 1.1's one colour (its second is 0) */
+            o = ir_find_output(&P.vs, IR_SEM_BCOLOR, 0);
+            if (o >= 0) {
+                s32 o1 = ir_find_output(&P.vs, IR_SEM_BCOLOR, 1);
+                for (k = 0; k < 4; k++) cmp("back colour", s, v, k, out.color[1][k], io.outputs[o][k], SWTNL_TOL);
+                if (o1 >= 0) CHECK(io.outputs[o1][0] == 0 && io.outputs[o1][1] == 0 && io.outputs[o1][2] == 0 && io.outputs[o1][3] == 0);
                 nback++;
             } else {
                 CHECK(memcmp(out.color[0], out.color[1], sizeof out.color[0]) == 0);
@@ -457,10 +433,10 @@ static void differential(u32 states, u32 verts)
                   memcmp(pos.win, out.win, sizeof pos.win) == 0 && pos.clipmask == out.clipmask && pos.edge == 1);
         }
         ir_module_fini(&P.vs);
-        if (B.ok) ir_module_fini(&B.vs);
         nstate++;
     }
     CHECKF(nmis == 0, "%u of %u compared values differ from the vertex program's", nmis, ncmp);
+    CHECKF(nnormfix == 0, "%u programs read a normal without GL_NORMALIZE's normalisation", nnormfix);
 }
 
 /* ------------------------------------------------------------ GL's letter */
@@ -1204,10 +1180,10 @@ int main(int argc, char **argv)
     CHECK(err() == GL_NO_ERROR);
     CHECK(F.bad_headers == 0);
     teardown();
-    printf("test_gl_swtnl: %u states, %u vertices (%u back colours), %u values against the vertex program, %u differ "
-           "(%u programs built with GL_NORMALIZE where ffmap.c leaves it out; %u vertices with an eye w other than 1: "
-           "position, coordinates without a reflection, fog and clipping compared); "
-           "%u lines (%u left, %u cut), %u polygons (%u left, %u cut), %u sampled points\n",
-           nstate, nvert, nback, ncmp, nmis, nnormfix, nwskip, nline, nline_in, nline_cut, npoly, npoly_in, npoly_cut, nsample);
+    printf("test_gl_swtnl: %u states, %u vertices (%u back colours from BCOLOR0; %u with a w other than 1, %u with an "
+           "eye w other than 1), %u values against the vertex program, %u differ, %u programs without GL_NORMALIZE's "
+           "normalisation; %u lines (%u left, %u cut), %u polygons (%u left, %u cut), %u sampled points\n",
+           nstate, nvert, nback, nwne1, nwdiv, ncmp, nmis, nnormfix, nline, nline_in, nline_cut, npoly, npoly_in, npoly_cut,
+           nsample);
     return done("test_gl_swtnl");
 }

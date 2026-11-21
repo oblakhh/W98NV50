@@ -16,12 +16,19 @@
  * accumulated before the material multiplies them. gl/tests/
  * test_gl_swtnl.c runs both over random states and compares.
  *
- * Where it is GL's and not the draw path's:
+ * As the program (the key's gl_pos_w and FFVS_GLL_TWOSIDE):
  *   - the position's w is used (the eye and clip coordinates, an
- *     OBJECT_LINEAR plane's fourth term); a draw sends (x/w, y/w, z/w, 1)
- *     until the generators take w (gl/design.md 12);
+ *     OBJECT_LINEAR plane's fourth term);
  *   - both faces are lit under GL_LIGHT_MODEL_TWO_SIDE: the back colour
  *     with the back material and the reversed normal (2.13.1);
+ *   - the lights, the local viewer and the reflection vector take the eye
+ *     position divided by its w (2.13.1's and 2.10.4's point in eye
+ *     coordinates; as it is where that w is 0). EYE_LINEAR, the clip
+ *     planes and the fog distance take the eye coordinates as they are,
+ *     as GL says;
+ *   - a specular power is kept finite (POW_MAX): one that overflows on a
+ *     face turned from the light is GL's 0, not an infinity times 0.
+ * Where it is GL's and not the draw path's:
  *   - the colour is taken as given: a tracked material (GL_COLOR_MATERIAL)
  *     is the float colour, where an immediate draw has it in bytes;
  *   - every unit's coordinates are generated and transformed, also of a
@@ -29,16 +36,6 @@
  *     four components;
  *   - powers and the constant square roots come from util.c (no libm in
  *     the ICD), within a few units in the last place of the interpreter's.
- *   - the lights, the local viewer and the reflection vector take the eye
- *     position divided by its w (2.13.1's and 2.10.4's point in eye
- *     coordinates), wherever that w is neither 1 nor 0; the program takes
- *     it undivided, the same wherever w_eye is 1 (every affine modelview
- *     with w = 1). The generators need the same division once they take
- *     the position's w (docs/plans/gl11-plan.md WP5b). EYE_LINEAR, the
- *     clip planes and the fog distance take the eye coordinates as they
- *     are, as GL says;
- *   - a specular power that overflows on a face turned from the light is
- *     GL's 0 (the program multiplies an infinity by 0).
  * As the program, and not to the letter: a spot light's edge is rho >
  * cos(cutoff) (Mesa's; GL: >=).
  * Clipping: a new vertex's attributes are interpolated in clip space; under
@@ -49,6 +46,7 @@
 #include "gl_int.h"
 
 #define TINY 1e-30f
+#define POW_MAX 1e18f                   /* ffvs.c GL_POW_MAX */
 
 /* ------------------------------------------------------------ the program's arithmetic */
 
@@ -375,6 +373,7 @@ static void lit(const struct tnl_setup *s, const GLfloat *V, const GLfloat *N, c
             nh = dp3(N, h);
             nh = nh > 0.0f ? nh : 0.0f;
             t = gl_powf(nh, m->shininess);
+            if (!(t < POW_MAX)) t = POW_MAX;    /* the program's MIN: also of a NaN */
             t *= 0.0f < nl ? 1.0f : 0.0f;
             t *= att;
             for (k = 0; k < 3; k++) spc[k] = l->spc[k] * t + spc[k];
@@ -456,10 +455,12 @@ void gl_tnl_vertex(struct gl_context *c, const struct gl_tnl_in *in, struct gl_t
     u32 k, u;
     setup(c, &s, 1);
     position(c, in->pos, out);
-    /* the point in eye coordinates the lights and the reflection see */
-    memcpy(V, out->eye, sizeof V);
-    if (out->eye[3] != 1.0f && out->eye[3] != 0.0f)
-        for (k = 0; k < 3; k++) V[k] = out->eye[k] / out->eye[3];
+    /* the point in eye coordinates the lights and the reflection see
+     * (ffvs.c eye_point: times the reciprocal of w, of 1 where w is 0) */
+    {
+        GLfloat rw = 1.0f / (out->eye[3] != 0.0f ? out->eye[3] : 1.0f);
+        for (k = 0; k < 3; k++) V[k] = out->eye[k] * rw;
+    }
     N[0] = N[1] = N[2] = 0.0f;
     if (s.need_n) {
         for (k = 0; k < 3; k++) N[k] = dp3(in->normal, s.nm[k]);

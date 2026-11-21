@@ -162,9 +162,8 @@ static void light_state(void)
     {
         u32 lines = F.lines;
         G(LightModelf)(GL_LIGHT_MODEL_TWO_SIDE, 1.0f);
-        CHECK(F.lines == lines + 1 && strstr(F.last_line, "two-sided"));   /* kept, logged once, not drawn */
         G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 2);
-        CHECK(F.lines == lines + 1);
+        CHECK(F.lines == lines);        /* drawn: nothing to log */
     }
     G(GetIntegerv)(GL_LIGHT_MODEL_TWO_SIDE, iv); CHECK(iv[0] == 1);
     G(LightModelf)(GL_LIGHT_MODEL_AMBIENT, 1.0f); CHECK(err() == GL_INVALID_ENUM);
@@ -259,8 +258,11 @@ struct rl {                             /* a light as given, in eye coordinates 
 struct rs {
     struct rl l[8];
     double mamb[4], mdif[4], mspc[4], memi[4], shin, lm_amb[4];
-    int local, normalize, cm, cm_mode;  /* cm: the colour material on (front) */
+    int local, normalize, cm, cm_mode;  /* cm: the colour material on (cm_face; 0: front) */
     double mv[16];                      /* the modelview (column-major) */
+    /* GL_LIGHT_MODEL_TWO_SIDE: the back material; the colour material's face; the vertices' w */
+    int two, cm_face;
+    double bamb[4], bdif[4], bspc[4], bemi[4], bshin, pw;
 };
 
 static double dot3(const double *a, const double *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
@@ -270,12 +272,18 @@ static void unit3(double *v)
     if (l > 0) { v[0] /= l; v[1] /= l; v[2] /= l; }
 }
 
-/* the lit colour of a vertex (object position p, normal n, colour col) */
-static void ref_light(const struct rs *s, const double *p, const double *n, const double *col, double *out)
+/* the lit colour of a vertex (object position p with its w, normal n,
+ * colour col): the front face's, or the back face's (2.13.1: the back
+ * material, the normal reversed; 2.13.3: the colour material by its face) */
+static void ref_light(const struct rs *s, const double *p, const double *n, const double *col, int back, double *out)
 {
     double V[4], N[3], a[3][3], inv[3][3], det, acm[4], dcm[4], scm[4], ecm[4], c[3];
+    double shin = back ? s->bshin : s->shin;
+    int cmf = s->cm_face ? s->cm_face : GL_FRONT, cm = s->cm && cmf != (back ? GL_FRONT : GL_BACK);
     u32 r, k, i;
-    for (r = 0; r < 4; r++) V[r] = s->mv[r] * p[0] + s->mv[4 + r] * p[1] + s->mv[8 + r] * p[2] + s->mv[12 + r];
+    for (r = 0; r < 4; r++) V[r] = s->mv[r] * p[0] + s->mv[4 + r] * p[1] + s->mv[8 + r] * p[2] + s->mv[12 + r] * p[3];
+    if (V[3] != 0)                      /* 2.13.1: the point in eye coordinates */
+        for (r = 0; r < 3; r++) V[r] /= V[3];
     for (r = 0; r < 3; r++)
         for (k = 0; k < 3; k++) a[r][k] = s->mv[k * 4 + r];
     inv[0][0] = a[1][1] * a[2][2] - a[1][2] * a[2][1];
@@ -295,11 +303,13 @@ static void ref_light(const struct rs *s, const double *p, const double *n, cons
         double q = sqrt(inv[2][0] * inv[2][0] + inv[2][1] * inv[2][1] + inv[2][2] * inv[2][2]) / fabs(det);
         for (k = 0; k < 3; k++) N[k] /= q;
     }
-    memcpy(acm, s->mamb, sizeof acm);
-    memcpy(dcm, s->mdif, sizeof dcm);
-    memcpy(scm, s->mspc, sizeof scm);
-    memcpy(ecm, s->memi, sizeof ecm);
-    if (s->cm) {
+    if (back)
+        for (k = 0; k < 3; k++) N[k] = -N[k];
+    memcpy(acm, back ? s->bamb : s->mamb, sizeof acm);
+    memcpy(dcm, back ? s->bdif : s->mdif, sizeof dcm);
+    memcpy(scm, back ? s->bspc : s->mspc, sizeof scm);
+    memcpy(ecm, back ? s->bemi : s->memi, sizeof ecm);
+    if (cm) {
         switch (s->cm_mode) {
         case GL_AMBIENT: memcpy(acm, col, sizeof acm); break;
         case GL_DIFFUSE: memcpy(dcm, col, sizeof dcm); break;
@@ -343,7 +353,7 @@ static void ref_light(const struct rs *s, const double *p, const double *n, cons
         f = nvp > 0 ? 1 : 0;
         for (k = 0; k < 3; k++)
             c[k] += att * spot * (acm[k] * l->amb[k] + (nvp > 0 ? nvp : 0) * dcm[k] * l->dif[k] +
-                                  f * pow(nh > 0 ? nh : 0, s->shin) * scm[k] * l->spc[k]);
+                                  f * pow(nh > 0 ? nh : 0, shin) * scm[k] * l->spc[k]);
     }
     for (k = 0; k < 3; k++) out[k] = c[k] < 0 ? 0 : c[k] > 1 ? 1 : c[k];
     out[3] = dcm[3] < 0 ? 0 : dcm[3] > 1 ? 1 : dcm[3];
@@ -387,6 +397,18 @@ static void apply(const struct rs *s)
     for (k = 0; k < 4; k++) f[k] = (GLfloat)s->memi[k];
     G(Materialfv)(GL_FRONT_AND_BACK, GL_EMISSION, f);
     G(Materialf)(GL_FRONT_AND_BACK, GL_SHININESS, (GLfloat)s->shin);
+    if (s->two) {
+        for (k = 0; k < 4; k++) f[k] = (GLfloat)s->bamb[k];
+        G(Materialfv)(GL_BACK, GL_AMBIENT, f);
+        for (k = 0; k < 4; k++) f[k] = (GLfloat)s->bdif[k];
+        G(Materialfv)(GL_BACK, GL_DIFFUSE, f);
+        for (k = 0; k < 4; k++) f[k] = (GLfloat)s->bspc[k];
+        G(Materialfv)(GL_BACK, GL_SPECULAR, f);
+        for (k = 0; k < 4; k++) f[k] = (GLfloat)s->bemi[k];
+        G(Materialfv)(GL_BACK, GL_EMISSION, f);
+        G(Materialf)(GL_BACK, GL_SHININESS, (GLfloat)s->bshin);
+    }
+    G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, s->two);
     for (k = 0; k < 4; k++) f[k] = (GLfloat)s->lm_amb[k];
     G(LightModelfv)(GL_LIGHT_MODEL_AMBIENT, f);
     G(LightModeli)(GL_LIGHT_MODEL_LOCAL_VIEWER, s->local);
@@ -397,7 +419,7 @@ static void apply(const struct rs *s)
         else G(Disable)(GL_RESCALE_NORMAL_EXT);
     }
     if (s->cm) {
-        G(ColorMaterial)(GL_FRONT, (GLenum)s->cm_mode);
+        G(ColorMaterial)(s->cm_face ? (GLenum)s->cm_face : GL_FRONT, (GLenum)s->cm_mode);
         G(Enable)(GL_COLOR_MATERIAL);
     }
     for (k = 0; k < 16; k++) m[k] = (GLfloat)s->mv[k];
@@ -405,7 +427,7 @@ static void apply(const struct rs *s)
     G(Enable)(GL_LIGHTING);
 }
 
-static u32 nvert, rng = 12345;
+static u32 nvert, nback, rng = 12345;
 static double rnd(double lo, double hi)
 {
     rng = rng * 1103515245u + 12345u;
@@ -423,7 +445,8 @@ static void run_case(const char *what, const struct rs *s, double tol)
     u32 v, i, bad = 0;
     apply(s);
     gl_ffmap_keys(C, &vk, &pk);
-    CHECKF(vk.lighting && vk.gl_light == (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC) && !pk.specular_add, "%s: keys", what);
+    CHECKF(vk.lighting && vk.gl_light == (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC | (s->two ? FFVS_GLL_TWOSIDE : 0u)) &&
+           vk.gl_pos_w == 1 && !pk.specular_add, "%s: keys", what);
     if (sh_build_ffvs(&vk, &vs, &d) != SH_OK) {
         CHECKF(0, "%s: ffvs: %s", what, d.msg);
         return;
@@ -431,20 +454,26 @@ static void run_case(const char *what, const struct rs *s, double tol)
     gl_ffmap_vs_constants(C, vc, 256);
     for (v = 0; v < 12; v++) {
         struct sh_interp_io io;
-        double p[3], n[3], col[4], want[4];
-        s32 oc;
+        double p[4], n[3], col[4], want[4], wantb[4];
+        s32 oc, ob;
         p[0] = rnd(-3, 3); p[1] = rnd(-3, 3); p[2] = rnd(-8, -1);
+        p[3] = 1;
+        if (s->pw != 0 && (v & 1)) {    /* the same point with another w (2.10) */
+            p[3] = s->pw * (1 + (v >> 1));
+            for (i = 0; i < 3; i++) p[i] = (double)(float)(p[i] * p[3]);
+        }
         n[0] = rnd(-1, 1); n[1] = rnd(-1, 1); n[2] = rnd(-1, 1);
         if (v == 0) { n[0] = 0; n[1] = 0; n[2] = 1; }       /* facing the eye */
         for (i = 0; i < 4; i++) col[i] = (double)((rng >> (4 + i * 5)) & 255) / 255.0;   /* exact in bytes */
-        ref_light(s, p, n, col, want);
+        ref_light(s, p, n, col, 0, want);
+        ref_light(s, p, n, col, 1, wantb);
         sh_interp_io_init(&io);
         io.fconst = (const float (*)[4])vc;
         io.nfconst = 256;
         for (i = 0; i < vs.ninput; i++) {
             float *x = io.inputs[i];
             switch (vs.inputs[i].usage) {
-            case IR_SEM_POSITION: x[0] = (float)p[0]; x[1] = (float)p[1]; x[2] = (float)p[2]; x[3] = 1; break;
+            case IR_SEM_POSITION: x[0] = (float)p[0]; x[1] = (float)p[1]; x[2] = (float)p[2]; x[3] = (float)p[3]; break;
             case IR_SEM_NORMAL: x[0] = (float)n[0]; x[1] = (float)n[1]; x[2] = (float)n[2]; x[3] = 1; break;
             case IR_SEM_COLOR: x[0] = (float)col[0]; x[1] = (float)col[1]; x[2] = (float)col[2]; x[3] = (float)col[3]; break;
             default: x[3] = 1; break;
@@ -464,6 +493,20 @@ static void run_case(const char *what, const struct rs *s, double tol)
         {
             s32 os = ir_find_output(&vs, IR_SEM_COLOR, 1);
             if (os >= 0 && (io.outputs[os][0] != 0 || io.outputs[os][1] != 0 || io.outputs[os][2] != 0)) bad++;
+        }
+        /* the back colour: an output of its own under two-sided lighting, none without */
+        ob = ir_find_output(&vs, IR_SEM_BCOLOR, 0);
+        if ((ob >= 0) != (s->two != 0)) {
+            bad++;
+        } else if (ob >= 0) {
+            for (i = 0; i < 4; i++)
+                if (fabs(io.outputs[ob][i] - wantb[i]) > tol) {
+                    if (bad++ < 3)
+                        fprintf(stderr, "  %s: vertex %u back component %u is %.6f, GL says %.6f\n", what, v, i,
+                                (double)io.outputs[ob][i], wantb[i]);
+                    break;
+                }
+            nback++;
         }
         nvert++;
     }
@@ -588,10 +631,52 @@ static void light_vertices(void)
         gl_ffmap_keys(C, &vk, &pk);
         CHECK(!vk.specular && !vk.local_viewer);
     }
+    /* two-sided lighting (2.13.1): every light type, a back material of
+     * its own with and without a specular term, the colour material on
+     * either face or both (2.13.3), vertices with a w other than 1 */
+    for (t = 0; t < 4; t++)
+        for (cm = 0; cm < 4; cm++)
+            for (nz = 0; nz < 2; nz++) {
+                static const GLenum faces[4] = { 0, GL_FRONT, GL_BACK, GL_FRONT_AND_BACK };
+                rs_init(&s);
+                rand_light(&s.l[t], (int)t);
+                rand_light(&s.l[4 + t], (int)((t + 1) % 4));
+                s.two = 1;
+                s.local = (int)((t + cm) & 1);
+                s.normalize = (int)nz;
+                s.shin = 9;
+                if (nz) {               /* the front has the specular term, or the back alone */
+                    s.mspc[0] = 0.4; s.mspc[1] = 0.6; s.mspc[2] = 0.8;
+                }
+                for (i = 0; i < 3; i++) {
+                    s.bamb[i] = rnd(0, 1);
+                    s.bdif[i] = rnd(0, 1);
+                    s.bspc[i] = cm == 1 && nz ? 0 : rnd(0.2, 1);
+                    s.bemi[i] = rnd(0, 0.2);
+                }
+                s.bamb[3] = s.bspc[3] = s.bemi[3] = 1;
+                s.bdif[3] = 0.25;
+                s.bshin = 30;
+                s.cm = cm != 0;
+                s.cm_face = (int)faces[cm];
+                s.cm_mode = (int)cms[(t + cm + nz) % 5];
+                s.pw = nz ? -0.75 : 0.5;
+                if (t == 3) {           /* and a modelview with a w row: eye w from it too */
+                    s.mv[3] = 0.05; s.mv[7] = -0.04; s.mv[15] = 1.5;
+                }
+                snprintf(what, sizeof what, "two-sided, %s light, colour material face 0x%x mode 0x%x, w %g",
+                         types[t], faces[cm], s.cm ? (unsigned)s.cm_mode : 0u, s.pw);
+                run_case(what, &s, 3e-4);
+            }
     /* lighting with no light: the scene colour */
     rs_init(&s);
     s.memi[1] = 0.3;
     run_case("no light", &s, 2e-4);
+    s.two = 1;
+    s.bemi[2] = 0.6; s.bemi[3] = 1;
+    s.bdif[3] = 1;
+    run_case("no light, two-sided", &s, 2e-4);
+    G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 0);
     G(Disable)(GL_LIGHTING);
     G(Disable)(GL_NORMALIZE);
     for (i = 0; i < 8; i++) G(Disable)(GL_LIGHT0 + i);
@@ -863,6 +948,6 @@ int main(void)
     }
     light_rescale();
     teardown();
-    printf("test_gl_light: %u lit vertices against GL 1.1 2.13.1\n", nvert);
+    printf("test_gl_light: %u lit vertices against GL 1.1 2.13.1, %u back colours of them\n", nvert, nback);
     return done("test_gl_light");
 }

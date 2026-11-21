@@ -147,6 +147,10 @@ again:
             return 0;
         }
         g3d_programs(gl_scr.pb, &vp->info, vp->off, &fp->info, fp->off, &lk);
+        /* two-sided lighting: a back-facing polygon's pixels read the back
+         * colours the linkage names (shader.h sh_nv50_linkage.two_side;
+         * Mesa nv50_state.c:248 with light_twoside) */
+        m1(gl_scr.pb, NV50_3D_VERTEX_TWO_SIDE_ENABLE, lk.two_side);
         c->stat.progs++;
         if (vp != gl_scr.vp) c->dirty |= GL_D_VSCONST | GL_D_VTXBIND;
         if (fp != gl_scr.fp) c->dirty |= GL_D_PSCONST;

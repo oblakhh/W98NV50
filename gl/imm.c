@@ -135,27 +135,11 @@ void gli_Vertex2fv(struct gl_context *c, const GLfloat *v) { vertex(c, v[0], v[1
 void gli_Vertex3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z) { vertex(c, x, y, z, 1.0f); }
 void gli_Vertex3fv(struct gl_context *c, const GLfloat *v) { vertex(c, v[0], v[1], v[2], 1.0f); }
 
-/* The fixed-function vertex program takes the object position as (x, y,
- * z, 1), as Direct3D defines it (shader/frontend/ffvs.c gen_transform). A
- * vertex with w != 1 is sent as (x/w, y/w, z/w, 1): the same point after
- * the perspective division, exact for clipping and interpolation when all
- * vertices of a primitive share their w, not otherwise; w = 0 (a point at
- * infinity) cannot be sent at all. None of the plan's games calls
- * glVertex4 (5.1); the generators need a key bit for the input w before
- * one does (open point, logged once). */
+/* The position's w goes to the vertex program as it is (GL 1.1 2.10;
+ * shader/frontend/keys.h ffvs_key.gl_pos_w) */
 void gli_Vertex4f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z, GLfloat w)
 {
-    if (w != 1.0f && c->in_begin) {
-        if (!(c->logged & GL_LOG_W)) {
-            c->logged |= GL_LOG_W;
-            gl_log("glVertex4 with w != 1: divided by w on the CPU (w = 0 dropped)");
-        }
-        if (w == 0.0f) return;
-        x /= w;
-        y /= w;
-        z /= w;
-    }
-    vertex(c, x, y, z, 1.0f);
+    vertex(c, x, y, z, w);
 }
 
 void gli_Color4f(struct gl_context *c, GLfloat r, GLfloat g, GLfloat b, GLfloat a)

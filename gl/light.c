@@ -16,9 +16,10 @@
  * vertex colour for them (ffmap.c), the state takes the current colour
  * when tracking starts and ends, at a glColorMaterial change and at
  * glGetMaterial (gl_light_track), and glMaterial leaves them alone, as
- * Mesa's _mesa_Materialfv does. Two-sided lighting is kept and answered,
- * not drawn: both faces are lit with the front material and the normal as
- * given (logged once a context; docs/open-points.md).
+ * Mesa's _mesa_Materialfv does. Two-sided lighting is the vertex
+ * program's second sum with the back material and the reversed normal
+ * (ffmap.c, the key's FFVS_GLL_TWOSIDE); the hardware takes the back
+ * colour for a back-facing polygon (draw.c).
  */
 #include "gl_int.h"
 
@@ -293,10 +294,7 @@ static void light_model(struct gl_context *c, GLenum pname, const GLfloat *v)
         return;
     case GL_LIGHT_MODEL_TWO_SIDE:
         c->st.lm_two = v[0] != 0.0f ? GL_TRUE : GL_FALSE;
-        if (c->st.lm_two && !(c->logged & GL_LOG_TWOSIDE)) {
-            c->logged |= GL_LOG_TWOSIDE;
-            gl_log("two-sided lighting not implemented: both faces lit with the front material and the normal as given");
-        }
+        c->dirty |= GL_D_PROG;          /* the back colours or none: the key */
         return;
     }
     gl_error(c, GL_INVALID_ENUM);

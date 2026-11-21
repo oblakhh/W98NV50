@@ -135,10 +135,10 @@ static int vertex_ok(u32 i, u32 e, const struct spec *vs, const struct spec *cs,
     if (hp < 0 || i >= F.draw.n) { sprintf(why, "no position input or vertex"); return 0; }
     a = F.draw.attr[i][hp];
     for (k = 0; k < 3; k++) {
-        double want = k < (u32)vs->size ? pos_raw(e, k) / w : 0.0;
+        double want = k < (u32)vs->size ? pos_raw(e, k) : 0.0;     /* as given: the program takes w */
         if (fabs(a[k] - want) > 1e-5) { sprintf(why, "position %u of element %u: %f, want %f", k, e, a[k], want); return 0; }
     }
-    if (a[3] != 1.0f) { sprintf(why, "position w %f", a[3]); return 0; }
+    if (a[3] != (float)w) { sprintf(why, "position w %f, want %f", a[3], w); return 0; }
     if (hc >= 0) {
         a = F.draw.attr[i][hc];
         for (k = 0; k < 4; k++) {

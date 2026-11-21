@@ -97,18 +97,19 @@ int main(void)
         CHECK(v[1].col[0] == 255 && v[1].col[1] == 0 && v[1].col[2] == 127 && v[1].col[3] == 255);
         CHECK(v[2].col[0] == 255 && v[2].col[1] == 0 && v[2].col[2] == 128);
     }
-    /* glVertex4 with w: divided on the CPU (imm.c), w = 0 dropped */
+    /* glVertex4 with w: sent as given (the vertex program takes w), w = 0 too */
     G(Begin)(GL_POINTS);
     ((gl_pfn_Vertex4f)gl_entry_table[GL_E_Vertex4f])(2.0f, 4.0f, 6.0f, 2.0f);
     ((gl_pfn_Vertex4f)gl_entry_table[GL_E_Vertex4f])(2.0f, 4.0f, 6.0f, 0.0f);
     G(End)();
     fake_log_reset(&F);
     G(Flush)();
-    CHECK(fake_nth(&F, S3, NV50_3D_VERTEX_BUFFER_COUNT, 0) == 1);
+    CHECK(fake_nth(&F, S3, NV50_3D_VERTEX_BUFFER_COUNT, 0) == 2);
     {
         const struct gl_vtx *v = (const struct gl_vtx *)((u8 *)gl_scr.ring.cpu +
                                                           (u64)fake_nth(&F, S3, NV50_3D_VERTEX_BUFFER_FIRST, 0) * GL_VTX_BYTES);
-        CHECK(v->pos[0] == 1.0f && v->pos[1] == 2.0f && v->pos[2] == 3.0f && v->pos[3] == 1.0f);
+        CHECK(v[0].pos[0] == 2.0f && v[0].pos[1] == 4.0f && v[0].pos[2] == 6.0f && v[0].pos[3] == 2.0f);
+        CHECK(v[1].pos[0] == 2.0f && v[1].pos[1] == 4.0f && v[1].pos[2] == 6.0f && v[1].pos[3] == 0.0f);
     }
     /* glRect: a polygon of four */
     fake_log_reset(&F);

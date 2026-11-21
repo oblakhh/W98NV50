@@ -186,16 +186,16 @@ static void test_map1_random(void)
                 int q;
                 sc = big;
                 for (q = 1; q < order; q++) sc *= f;
-                if (k == 8) sc *= 4;    /* divided by a w of at least 0.5 */
+                if (k == 8) sc *= 4;
             }
             dc(ref, order, n, t, want, NULL);
             vpos[0] = 10 * t; vpos[1] = 20 * t; vpos[2] = 30 * t;
             if (k == 7 || k == 8) {
                 int q;
-                for (q = 0; q < 3; q++) vpos[q] = k == 8 ? want[q] / want[3] : want[q];
+                for (q = 0; q < 3; q++) vpos[q] = want[q];        /* VERTEX_4: with its w */
             }
             CHECKF(near(o.pos[0], vpos[0], sc) && near(o.pos[1], vpos[1], sc) && near(o.pos[2], vpos[2], sc) &&
-                   o.pos[3] == 1.0, "trial %d k %d order %d: pos %g %g %g want %g %g %g", trial, k, order, o.pos[0],
+                   (k == 8 ? near(o.pos[3], want[3], sc) : o.pos[3] == 1.0), "trial %d k %d order %d: pos %g %g %g want %g %g %g", trial, k, order, o.pos[0],
                    o.pos[1], o.pos[2], vpos[0], vpos[1], vpos[2]);
             if (k == 0) {
                 int q, okc = 1;
@@ -284,7 +284,7 @@ static void test_map2_random(void)
             vpos[0] = 10 * tu; vpos[1] = 20 * tv; vpos[2] = 0;
             if (k == 7 || k == 8) {
                 int q;
-                for (q = 0; q < 3; q++) vpos[q] = k == 8 ? want[q] / want[3] : want[q];
+                for (q = 0; q < 3; q++) vpos[q] = want[q];        /* VERTEX_4: with its w */
             }
             CHECKF(near(o.pos[0], vpos[0], sc) && near(o.pos[1], vpos[1], sc) && near(o.pos[2], vpos[2], sc),
                    "trial %d k %d order %dx%d: pos %g %g %g want %g %g %g", trial, k, uo, vo, o.pos[0], o.pos[1],
@@ -433,12 +433,12 @@ static void test_precedence(void)
     CHECK(one1(0.5f, &o) == 1);
     CHECK(o.pos[0] == 1 && o.pos[1] == 2 && o.pos[2] == 3 && o.pos[3] == 1);
     CHECK(o.tc[0] == 0.5f && o.tc[1] == 0.125f && o.tc[2] == 0 && o.tc[3] == 1);
-    /* VERTEX_4 over VERTEX_3 (divided by w: imm.c), TEXTURE_COORD_4 over 2, the normal map */
+    /* VERTEX_4 over VERTEX_3 (with its w), TEXTURE_COORD_4 over 2, the normal map */
     G(Enable)(GL_MAP1_VERTEX_4);
     G(Enable)(GL_MAP1_TEXTURE_COORD_4);
     G(Enable)(GL_MAP1_NORMAL);
     CHECK(one1(0.5f, &o) == 1);
-    CHECK(o.pos[0] == 2 && o.pos[1] == 3 && o.pos[2] == 4 && o.pos[3] == 1);
+    CHECK(o.pos[0] == 4 && o.pos[1] == 6 && o.pos[2] == 8 && o.pos[3] == 2);
     CHECK(o.tc[0] == 1 && o.tc[1] == 2 && o.tc[2] == 3 && o.tc[3] == 4);
     CHECK(o.nrm[0] == 0 && o.nrm[1] == 1 && o.nrm[2] == 0);
     /* TEXTURE_COORD_1 alone: (s, 0, 0, 1), the current t not used */
