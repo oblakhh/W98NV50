@@ -552,23 +552,17 @@ struct gl_context {
     struct gl_select sel;
 };
 
-#define GL_LOG_W        0x01u       /* glVertex4 with w != 1 */
-#define GL_LOG_CLEARMASK 0x02u      /* glClear under a partial stencil mask */
 #define GL_LOG_BIG      0x04u       /* a primitive beyond GL_VTX_MAX vertices */
 #define GL_LOG_Q        0x08u       /* glTexCoord4 with q != 1 */
 #define GL_LOG_TEX1D    0x10u       /* 1D textures */
 #define GL_LOG_TEXBORDER 0x20u      /* a texture image with a border */
 #define GL_LOG_TEXFMT   0x40u       /* colour-index texture images, proxies */
 #define GL_LOG_ARRBIG   0x80u       /* an array draw larger than the ring gives one draw: expanded */
-#define GL_LOG_ARRW     0x800u      /* a vertex array of 4 components with w = 0 */
-#define GL_LOG_EDGE     0x1000u     /* edge flags (arrays and glEdgeFlag) not drawn */
-#define GL_LOG_LISTS    0x2000u     /* glCallList(s): no display list is ever defined */
 #define GL_LOG_READBITMAP 0x4000u   /* glReadPixels of stencil indices as GL_BITMAP */
 #define GL_LOG_UNITNUM  0x8000u     /* glMultiTexCoordARB with a unit's number as its target */
 #define GL_LOG_PIXSTORE 0x100u      /* glPixelStore of a value not implemented (pixel.c) */
 #define GL_LOG_GET      0x200u      /* glGet of a value not answered (get.c) */
 #define GL_LOG_READ     0x400u      /* glReadPixels of a type not implemented (fb.c) */
-#define GL_LOG_TWOSIDE  0x10000u    /* GL_LIGHT_MODEL_TWO_SIDE on: drawn one-sided (light.c) */
 #define GL_LOG_MATBEGIN 0x20000u    /* glMaterial between glBegin and glEnd (light.c, E3) */
 /* the GL 1.1 completion's (docs/plans/gl11-plan.md 2) */
 #define GL_LOG_DRAWPIX_TEX 0x40000u /* D1: a pixel rectangle while a texture unit is on (WP3) */
