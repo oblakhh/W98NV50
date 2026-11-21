@@ -587,6 +587,42 @@ static void s_copytex_fsaa(struct gls *e)
     del(e, 1140, 1);
 }
 
+/* Every value of a 5- and 6-bit component (B5G6R5) and 64 of an 8-bit
+ * one copied into an RGBA texture: the texels must be what glReadPixels
+ * reads (4.3.2's conversion of the stored value); the rule the texels
+ * follow is printed (M6: the 2D engine's own conversion) */
+static void s_copytex_expand(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static GLubyte want[64 * 4];
+    int i, k, bad, rep = 0, rnd = 0;
+    for (i = 0; i < 64; i++) {           /* column i: R = i / 2 of 31, G = i of 63, B = 31 - i / 2 */
+        g->Color4f((GLfloat)((i / 2) / 31.0), (GLfloat)(i / 63.0), (GLfloat)((31 - i / 2) / 31.0), 1.0f);
+        g->Begin(GL_QUADS);
+        gls_vtx(e, i, 0); gls_vtx(e, i + 1, 0); gls_vtx(e, i + 1, 2); gls_vtx(e, i, 2);
+        g->End();
+    }
+    g->Color4ub(255, 255, 255, 255);
+    g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+    g->ReadPixels(0, 0, 64, 1, GL_RGBA, GL_UNSIGNED_BYTE, want);
+    g->BindTexture(GL_TEXTURE_2D, 1150);
+    tex_nearest(e, GL_TEXTURE_2D);
+    g->CopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, 64, 1, 0);
+    bad = get_rgba(e, GL_TEXTURE_2D, 0, want, 64, 1);
+    for (i = 0; i < 64; i++)
+        for (k = 0; k < 3; k++) {
+            int bits = gls_bits_of(e, k), q, v = buf[i * 4 + k];
+            if (bits >= 8) continue;
+            q = (want[i * 4 + k] * ((1 << bits) - 1) + 127) / 255;
+            if (v == ((q << (8 - bits)) | (q >> (2 * bits - 8)))) rep++;
+            if (v == (q * 510 + (1 << bits) - 1) / (2 * ((1 << bits) - 1))) rnd++;
+        }
+    gls_say(e, !bad, "", "64 columns of every stored value: %d components wrong", bad);
+    if (gls_bits_of(e, 0) < 8) gls_note(e, "of 192 components: %d as bit replication, %d as 4.3.2's rounding", rep, rnd);
+    gls_expect_error(e, GL_NO_ERROR, "glCopyTexImage2D");
+    del(e, 1150, 1);
+}
+
 /* ------------------------------------------------------------ getteximage */
 
 /* glGetTexImage of each base format in each GL 1.1 colour format, bytes
@@ -1006,6 +1042,7 @@ const struct gls_scene gls_scenes_teximage[] = {
     { "copytex", "formats", s_copytex_formats },
     { "copytex", "paths", s_copytex_paths },
     { "copytex", "fsaa", s_copytex_fsaa },
+    { "copytex", "expand", s_copytex_expand },
     { "getteximage", "formats", s_getteximage_formats },
     { "getteximage", "types", s_getteximage_types },
     { "getteximage", "levels", s_getteximage_levels },

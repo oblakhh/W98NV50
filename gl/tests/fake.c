@@ -245,9 +245,9 @@ static void do_blit_bilinear(struct fake *f, u8 *d, int dlin, u32 dpitch, u32 dt
 
 /* A converting blit of the colour buffer into a GL texture level (WP4's
  * glCopyTex* path, docs/hw/3d.md M6): BGRA8 or B5G6R5 into RGBA8 or
- * RGBX8 bytes, a 5- or 6-bit component as 4.3.2's conversion rounds it
- * (the card's own rule is M6's question), alpha 1 from B5G6R5. 0: not
- * such a pair */
+ * RGBX8 bytes, a 5- or 6-bit component by bit replication as the card
+ * expands it (copytex/expand, 2026-11-21; gl/ blits only from BGRA8),
+ * alpha 1 from B5G6R5. 0: not such a pair */
 static int convert_px(u32 sf, u32 df, const u8 *s, u8 *d)
 {
     if (df != NV_G80_SURFACE_FORMAT_RGBA8_UNORM && df != NV_G80_SURFACE_FORMAT_RGBX8_UNORM) return 0;
@@ -255,9 +255,10 @@ static int convert_px(u32 sf, u32 df, const u8 *s, u8 *d)
         d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; d[3] = s[3];
     } else if (sf == NV_G80_SURFACE_FORMAT_B5G6R5_UNORM) {
         u32 v = (u32)s[0] | (u32)s[1] << 8;
-        d[0] = (u8)(((v >> 11) * 510u + 31u) / 62u);
-        d[1] = (u8)((((v >> 5) & 63u) * 510u + 63u) / 126u);
-        d[2] = (u8)(((v & 31u) * 510u + 31u) / 62u);
+        u32 r = v >> 11, g = (v >> 5) & 63u, b = v & 31u;
+        d[0] = (u8)(r << 3 | r >> 2);
+        d[1] = (u8)(g << 2 | g >> 4);
+        d[2] = (u8)(b << 3 | b >> 2);
         d[3] = 255;
     } else {
         return 0;

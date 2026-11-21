@@ -148,12 +148,15 @@ static void copy_readback(struct gl_context *c, struct gl_drawable *dr, struct g
     gl_free(k.line);
 }
 
-/* The blit path (docs/hw/3d.md M6): for RGB and RGBA storage without a
- * pixel transfer, one 2D-engine blit from the colour buffer into the
- * level, BGRA8 or B5G6R5 converted to RGBA8 (RGBX8) by the engine and the
- * rows reversed (DV_DY -1 from the rectangle's top row, Mesa's flipped
- * nv50_blit_eng2d with ORIGIN_CENTER): no read-back, no CPU, in order on
- * the channel. The same texels as copy_readback (copytex/paths) */
+/* The blit path (docs/hw/3d.md, M6): for RGB and RGBA storage without a
+ * pixel transfer from a BGRA8 colour buffer, one 2D-engine blit into the
+ * level, converted to RGBA8 (RGBX8) by the engine and the rows reversed
+ * (DV_DY -1 from the rectangle's top row, Mesa's flipped nv50_blit_eng2d
+ * with ORIGIN_CENTER): no read-back, no CPU, in order on the channel; the
+ * same texels as copy_readback (copytex/paths, card B, 2026-11-21). From
+ * B5G6R5 the engine expands a component by bit replication, which is not
+ * 4.3.2's rounding for 26 of the 96 five- and six-bit values
+ * (copytex/expand): 16-bpp drawables take the read-back */
 static void copy_blit(struct gl_drawable *dr, struct gl_texobj *t, u32 fc, u32 l, u32 tx, u32 ty, u32 x0, u32 g0,
                       u32 g1, u32 w)
 {
@@ -177,7 +180,7 @@ static void copy_blit(struct gl_drawable *dr, struct gl_texobj *t, u32 fc, u32 l
 /* the blit path takes the copy: RGB or RGBA storage, no pixel transfer */
 static int blit_ok(const struct gl_context *c, const struct gl_tex_image *im)
 {
-    if (gl_tex_copy_path == 1 || !gl_px_color_identity(c)) return 0;
+    if (gl_tex_copy_path == 1 || !gl_px_color_identity(c) || c->dr->bpp != 4) return 0;
     return im->hw == GL_TH_RGBA8 || im->hw == GL_TH_RGBX8;
 }
 
