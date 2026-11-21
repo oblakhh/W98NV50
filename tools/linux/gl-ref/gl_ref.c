@@ -126,6 +126,10 @@ static const struct { const char *scene, *why; } known[] = {
     { "stipple/line-polymode ", "llvmpipe's stipple counter in polygon mode GL_LINE follows none of the three "
                                 "readings; the card starts it at each polygon and runs it on around the edges "
                                 "(Mesa's tnl RESET_STIPPLE), as the scene judges" },
+    /* docs/plans/gl11-plan.md WP5b, 2026-11-21, Mesa 26.0.8 */
+    { "xform/vertex-w glVertex4 with w lit", "Mesa's lights take the eye coordinates undivided by their w "
+                                             "(ffvertex_prog.c build_lighting: VPpli = Ppli - V); GL 1.1 2.13.1's "
+                                             "vectors are between points, x / w: gl/ divides (ffvs.c eye_point)" },
 };
 static unsigned nknown;
 
