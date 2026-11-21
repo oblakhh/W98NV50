@@ -50,18 +50,19 @@ int main(void)
         CHECK(F.lines == lines + 1);    /* once per entry and process */
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
         CHECK(G(GetError)() == GL_NO_ERROR);
-        G(Bitmap)(0, 0, 0.0f, 0.0f, 0.0f, 0.0f, NULL);    /* another skeleton */
+        G(InitNames)();                 /* another skeleton */
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
         /* a derived entry of a skeleton is named as the program called it,
          * once per entry as before */
         lines = F.lines;
-        G(EvalCoord1d)(1.0);
-        CHECK(G(GetError)() == GL_INVALID_OPERATION);
-        CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glEvalCoord1d not implemented") != NULL);
-        G(EvalCoord2d)(1.0, 2.0);
-        CHECK(F.lines == lines + 2 && strstr(F.last_line, "gl: glEvalCoord2d not implemented") != NULL);
-        G(EvalCoord1d)(1.0);
-        CHECK(F.lines == lines + 2 && G(GetError)() == GL_INVALID_OPERATION);
+        {
+            GLboolean flag = GL_TRUE;
+            G(EdgeFlagv)(&flag);
+            CHECK(G(GetError)() == GL_INVALID_OPERATION);
+            CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glEdgeFlagv not implemented") != NULL);
+            G(EdgeFlagv)(&flag);
+            CHECK(F.lines == lines + 1 && G(GetError)() == GL_INVALID_OPERATION);
+        }
     }
     /* a GL error is loud (4.8): the first of each entry and process is in
      * the log with the entry's name, an enumerated argument with its values */
