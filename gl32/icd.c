@@ -58,7 +58,8 @@
  * gl/; a DrvSetContext from a second thread while another thread's
  * context is current is refused and logged.
  *
- * Texture names are shared between contexts by DrvShareLists (G5).
+ * Texture names and display lists are shared between contexts by
+ * DrvShareLists (G5); DrvCopyContext copies attribute groups.
  *
  * Every export logs its arguments, its answer, the thread and whether
  * the Win16 lock is held (the first calls of each, then at powers of
@@ -558,17 +559,24 @@ BOOL APIENTRY DrvReleaseContext(DHGLRC h)
     return r;
 }
 
+/* wglCopyContext(src, dst, mask): the attribute groups of mask (the
+ * glPushAttrib bits) from src into dst (gl_drv_copy: a push on src, a
+ * pop on dst; texture bindings by name in dst's namespace). Fails for an
+ * unknown handle or a dst inside glBegin */
 BOOL APIENTRY DrvCopyContext(DHGLRC src, DHGLRC dst, UINT mask)
 {
+    struct icd_ctx *cs, *cd;
+    BOOL r = FALSE;
     ENTER(E_COPY, "DrvCopyContext");
-    SAY(E_COPY, "(%lu, %lu, %08x) -> 0 (not implemented)", (DWORD)src, (DWORD)dst, mask);
+    if ((cs = ctx_of(src)) != NULL && (cd = ctx_of(dst)) != NULL) r = gl_drv_copy(cs->gl, cd->gl, mask) == 0;
+    SAY(E_COPY, "(%lu, %lu, %08x) -> %d", (DWORD)src, (DWORD)dst, mask, r);
     LEAVE();
-    return FALSE;
+    return r;
 }
 
-/* wglShareLists(a, b): b takes a's texture objects (gl_drv_share); it
- * fails when b has texture names of its own already (display lists are
- * not implemented: there is nothing else to share) */
+/* wglShareLists(a, b): b takes a's texture objects and display lists
+ * (gl_drv_share), both or neither; it fails when b has texture names or
+ * lists of its own already */
 BOOL APIENTRY DrvShareLists(DHGLRC a, DHGLRC b)
 {
     struct icd_ctx *ca, *cb;
