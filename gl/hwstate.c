@@ -122,22 +122,32 @@ static GLfloat clamp_limit(GLenum range, GLfloat v)
     return v < l->v[0] ? l->v[0] : v > l->v[1] ? l->v[1] : v;
 }
 
-/* nv50_rasterizer_state_create (state.c:225-345) */
+/* nv50_rasterizer_state_create (state.c:225-345). The smoothing enables
+ * as Mesa's state tracker sends them (st_atom_rasterizer.c: no point and
+ * line smoothing on a multisampled drawable, where GL 1.3 3.3.3 and 3.4.4
+ * rasterize by samples; here forced FSAA, which the application does not
+ * see). The line stipple as nv50_state.c:262 (LINE_STIPPLE = pattern << 8
+ * | factor - 1, the state tracker's factor - 1; off for an all-ones
+ * pattern, which stipples nothing). */
 static void raster(struct pb *p, const struct gl_context *c)
 {
     const struct gl_state *s = &c->st;
     int ofs_p = gl_on(c, GLC_POLYGON_OFFSET_POINT), ofs_l = gl_on(c, GLC_POLYGON_OFFSET_LINE);
-    int ofs_f = gl_on(c, GLC_POLYGON_OFFSET_FILL);
-    pb_space(p, 40);
+    int ofs_f = gl_on(c, GLC_POLYGON_OFFSET_FILL), ss = c->dr->ms <= 1;
+    int stip = gl_on(c, GLC_LINE_STIPPLE) && s->line_stipple != 0xffff;
+    pb_space(p, 48);
     m1(p, NV50_3D_SHADE_MODEL, s->shade_model == GL_FLAT ? NV50_3D_SHADE_MODEL_FLAT : NV50_3D_SHADE_MODEL_SMOOTH);
     m1(p, NV50_3D_LINE_WIDTH, gl_fui(clamp_limit(GL_LINE_WIDTH_RANGE, s->line_width)));
-    m1(p, NV50_3D_LINE_SMOOTH_ENABLE, gl_on(c, GLC_LINE_SMOOTH));
+    m1(p, NV50_3D_LINE_SMOOTH_ENABLE, ss && gl_on(c, GLC_LINE_SMOOTH));
+    m1(p, NV50_3D_LINE_STIPPLE_ENABLE, stip);
+    if (stip) m1(p, NV50_3D_LINE_STIPPLE, (u32)s->line_stipple << 8 | (u32)(s->line_repeat - 1));
     m1(p, NV50_3D_POINT_SIZE, gl_fui(clamp_limit(GL_POINT_SIZE_RANGE, s->point_size)));
-    m1(p, NV50_3D_POINT_SMOOTH_ENABLE, gl_on(c, GLC_POINT_SMOOTH));
+    m1(p, NV50_3D_POINT_SMOOTH_ENABLE, ss && gl_on(c, GLC_POINT_SMOOTH));
+    m1(p, NV50_3D_POLYGON_STIPPLE_ENABLE, gl_on(c, GLC_POLYGON_STIPPLE));
     pb_begin(p, S3D, NV50_3D_POLYGON_MODE_FRONT, 3);
     pb_push(p, s->poly_front);           /* GL_POINT/LINE/FILL = NV50_3D_POLYGON_MODE_* */
     pb_push(p, s->poly_back);
-    pb_push(p, 0);                       /* POLYGON_SMOOTH_ENABLE: GL_POLYGON_SMOOTH is not drawn */
+    pb_push(p, ss && gl_on(c, GLC_POLYGON_SMOOTH));   /* POLYGON_SMOOTH_ENABLE (M9 probe) */
     pb_begin(p, S3D, NV50_3D_CULL_FACE_ENABLE, 3);
     pb_push(p, gl_on(c, GLC_CULL_FACE));
     pb_push(p, s->front_face == GL_CW ? NV50_3D_FRONT_FACE_CW : NV50_3D_FRONT_FACE_CCW);
@@ -153,6 +163,25 @@ static void raster(struct pb *p, const struct gl_context *c)
         m1(p, NV50_3D_POLYGON_OFFSET_FACTOR, gl_fui(s->offset_factor));
         m1(p, NV50_3D_POLYGON_OFFSET_UNITS, gl_fui(s->offset_units));
         m1(p, NV50_3D_POLYGON_OFFSET_CLAMP, gl_fui(0.0f));
+    }
+}
+
+/* nv50_validate_stipple (state_validate.c:173): the 32 rows, each word
+ * byte-swapped (util_bswap32 of Mesa's pattern, whose bit 31 is a row's
+ * leftmost pixel: the hardware takes the bytes in memory order, the
+ * leftmost pixel in bit 7 of the lowest), and rows as the state tracker
+ * sends them for a framebuffer stored top-down (st_atom_stipple.c
+ * invert_stipple): hardware row i, which counts from the top of the
+ * stored picture, is GL's row (height - 1 - i) mod 32, so that the pattern
+ * stays anchored to GL's window origin at the lower left (3.5.2) */
+static void stipple(struct pb *p, const struct gl_context *c)
+{
+    u32 h = c->dr->d.height, i;
+    pb_space(p, 34);
+    pb_begin(p, S3D, NV50_3D_POLYGON_STIPPLE_PATTERN(0), 32);
+    for (i = 0; i < 32; i++) {
+        u32 w = c->st.poly_stipple[(h + 31u * 32u - 1u - i) & 31u];
+        pb_push(p, (w >> 24) | (w >> 8 & 0xff00u) | (w << 8 & 0xff0000u) | (w << 24));
     }
 }
 
@@ -192,17 +221,27 @@ static void zsa(struct pb *p, const struct gl_context *c)
 
 /* nv50_blend_state_create (state.c:91-200) for one target: GL 1.1 has one
  * factor pair for colour and alpha and FUNC_ADD (G80_BLEND_FACTOR = 0x4000
- * | GL's factor, nv50_blend_fac); the colour mask a nibble a channel */
+ * | GL's factor, nv50_blend_fac); the colour mask a nibble a channel. The
+ * logic operation (state.c:177: LOGIC_OP_ENABLE, then GL's operation)
+ * takes blending's place while GL_COLOR_LOGIC_OP is on (4.1.9) */
 static void blend(struct pb *p, const struct gl_context *c)
 {
     const struct gl_state *s = &c->st;
     u32 src = 0x4000u | s->blend_src, dst = 0x4000u | s->blend_dst, mask = 0;
+    int lop = gl_on(c, GLC_COLOR_LOGIC_OP);
     if (s->draw_buffer != GL_NONE) {
         mask = (s->color_mask[0] ? 0x0001u : 0) | (s->color_mask[1] ? 0x0010u : 0) |
                (s->color_mask[2] ? 0x0100u : 0) | (s->color_mask[3] ? 0x1000u : 0);
     }
-    pb_space(p, 16);
-    m1(p, NV50_3D_BLEND_ENABLE(0), gl_on(c, GLC_BLEND));
+    pb_space(p, 20);
+    m1(p, NV50_3D_BLEND_ENABLE(0), gl_on(c, GLC_BLEND) && !lop);
+    if (lop) {
+        pb_begin(p, S3D, NV50_3D_LOGIC_OP_ENABLE, 2);
+        pb_push(p, 1);
+        pb_push(p, s->logic_op);         /* GL_CLEAR .. GL_SET = NV50_3D_LOGIC_OP_* */
+    } else {
+        m1(p, NV50_3D_LOGIC_OP_ENABLE, 0);
+    }
     pb_begin(p, S3D, NV50_3D_BLEND_EQUATION_RGB, 5);
     pb_push(p, 0x8006);                  /* GL_FUNC_ADD */
     pb_push(p, src);
@@ -224,6 +263,7 @@ void gl_hw_emit(struct gl_context *c, u32 dirty)
     if (dirty & GL_D_VIEWPORT) viewport(p, c);
     if (dirty & GL_D_SCISSOR) scissor(p, c);
     if (dirty & GL_D_RAST) raster(p, c);
+    if (dirty & GL_D_STIPPLE) stipple(p, c);
     if (dirty & GL_D_ZSA) zsa(p, c);
     if (dirty & GL_D_BLEND) blend(p, c);
 }

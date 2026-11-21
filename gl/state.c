@@ -112,7 +112,10 @@ static u32 cap_dirty(int cap)
     case GLC_TEXTURE_2D: case GLC_TEXTURE_CUBE_MAP: case GLC_TEXTURE_1D:
         return GL_D_TEX;                /* gl_tex_validate decides whether the unit samples */
     case GLC_CULL_FACE: case GLC_POLYGON_OFFSET_FILL: case GLC_POLYGON_OFFSET_LINE: case GLC_POLYGON_OFFSET_POINT:
-    case GLC_LINE_SMOOTH: case GLC_POINT_SMOOTH: return GL_D_RAST;
+    case GLC_LINE_SMOOTH: case GLC_POINT_SMOOTH: case GLC_LINE_STIPPLE: case GLC_POLYGON_STIPPLE:
+    case GLC_POLYGON_SMOOTH:
+        return GL_D_RAST;
+    case GLC_COLOR_LOGIC_OP: return GL_D_BLEND;    /* the logic operation replaces blending (4.1.9) */
     case GLC_LIGHTING: case GLC_NORMALIZE: case GLC_COLOR_MATERIAL: case GLC_RESCALE_NORMAL:
         return GL_D_PROG | GL_D_VSCONST;   /* ffmap.c: the lights, the material sources, their constants */
     case GLC_TEXTURE_GEN_S: case GLC_TEXTURE_GEN_T: case GLC_TEXTURE_GEN_R: case GLC_TEXTURE_GEN_Q:
@@ -607,34 +610,94 @@ void gli_ReadBuffer(struct gl_context *c, GLenum b)
 
 /* ------------------------------------------------------------ stipples, logic op, edge flag (WP5) */
 
-/* skeletons with the stub behaviour until docs/plans/gl11-plan.md WP5 builds them */
+/* 3.4.2: the pattern and its repeat factor, clamped to [1, 256]; the
+ * hardware takes them as LINE_STIPPLE = pattern << 8 | factor - 1
+ * (hwstate.c raster) */
 void gli_LineStipple(struct gl_context *c, GLint factor, GLushort pattern)
 {
-    gl_stub_hit(gl_entry_cur);
+    GL_OUTSIDE(c);
+    c->st.line_stipple = pattern;
+    c->st.line_repeat = factor < 1 ? 1 : factor > 256 ? 256 : factor;
+    c->dirty |= GL_D_RAST;
 }
 
+/* Where bit j of row i of a 32 x 32 GL_BITMAP image lies under the pixel
+ * store ps (3.6.1, 3.6.4: rows of k = a ceil(l / 8a) bytes, l the row
+ * length or 32; skip_rows whole rows and skip_pixels bits first; the bits
+ * of a byte from the most significant one unless GL_UNPACK_LSB_FIRST;
+ * swap bytes does not apply to bitmaps). The byte, and its bit's mask. */
+static const GLubyte *stipple_bit(const struct gl_pixelstore *ps, const GLubyte *base, u32 i, u32 j, u32 *mask)
+{
+    u32 l = ps->row_length > 0 ? (u32)ps->row_length : 32u, a = ps->alignment > 0 ? (u32)ps->alignment : 1u;
+    u32 k = a * ((l + 8 * a - 1) / (8 * a));
+    u32 b = (ps->skip_pixels > 0 ? (u32)ps->skip_pixels : 0u) + j;
+    u32 row = (ps->skip_rows > 0 ? (u32)ps->skip_rows : 0u) + i;
+    *mask = ps->lsb_first ? 1u << (b & 7u) : 0x80u >> (b & 7u);
+    return base + (size_t)row * k + b / 8u;
+}
+
+/* 2.6.2, 3.5.2: the pattern unpacked as a 32 x 32 GL_BITMAP image with the
+ * unpack state; kept as gl_int.h says (row 0 the lowest, bit 31 the
+ * leftmost pixel) and sent through hwstate.c, whose rows follow the
+ * drawable's height */
 void gli_PolygonStipple(struct gl_context *c, const GLubyte *mask)
 {
-    gl_stub_hit(gl_entry_cur);
+    u32 i, j, m;
+    GL_OUTSIDE(c);
+    if (!mask) return;
+    for (i = 0; i < 32; i++) {
+        u32 w = 0;
+        for (j = 0; j < 32; j++)
+            if (*stipple_bit(&c->unpack, mask, i, j, &m) & m) w |= 0x80000000u >> j;
+        c->st.poly_stipple[i] = w;
+    }
+    c->dirty |= GL_D_STIPPLE;
 }
 
+/* 6.1.7: the pattern packed as a 32 x 32 GL_BITMAP image with the pack
+ * state; the bits of the image only are written */
 void gli_GetPolygonStipple(struct gl_context *c, GLubyte *mask)
 {
-    gl_stub_hit(gl_entry_cur);
+    u32 i, j, m;
+    GL_OUTSIDE(c);
+    if (!mask) return;
+    for (i = 0; i < 32; i++)
+        for (j = 0; j < 32; j++) {
+            GLubyte *p = (GLubyte *)stipple_bit(&c->pack, mask, i, j, &m);
+            if (c->st.poly_stipple[i] & (0x80000000u >> j)) *p = (GLubyte)(*p | m);
+            else *p = (GLubyte)(*p & ~m);
+        }
 }
 
+/* 4.1.9: the sixteen operations, GL's numbers as the 3D class takes them
+ * (LOGIC_OP_CLEAR .. LOGIC_OP_SET, nouveau_gldefs.h nvgl_logicop_func) */
 void gli_LogicOp(struct gl_context *c, GLenum opcode)
 {
-    gl_stub_hit(gl_entry_cur);
+    GL_OUTSIDE(c);
+    if (opcode < GL_CLEAR || opcode > GL_SET) {
+        gl_error_enum(c, opcode, 0);
+        return;
+    }
+    c->st.logic_op = opcode;
+    c->dirty |= GL_D_BLEND;
 }
 
+/* 2.6.2: the current edge flag, also between glBegin and glEnd (imm.c
+ * keeps it a vertex); glEdgeFlagv derives from it */
 void gli_EdgeFlag(struct gl_context *c, GLboolean flag)
 {
-    gl_stub_hit(gl_entry_cur);
+    c->edge = flag ? GL_TRUE : GL_FALSE;
 }
 
-/* glGet of the state above (gl_int.h, get.c's chain) */
+/* glGet of the state above (gl_int.h, get.c's chain; tables 6.5, 6.12,
+ * 6.15) */
 int gl_raster_get(struct gl_context *c, GLenum pname, struct gl_val *r)
 {
+    switch (pname) {
+    case GL_LINE_STIPPLE_PATTERN: gl_set1(r, GL_K_ENUM, c->st.line_stipple); return 1;
+    case GL_LINE_STIPPLE_REPEAT: gl_set1(r, GL_K_INT, c->st.line_repeat); return 1;
+    case GL_LOGIC_OP_MODE: gl_set1(r, GL_K_ENUM, c->st.logic_op); return 1;
+    case GL_EDGE_FLAG: gl_set1(r, GL_K_ENUM, c->edge); return 1;
+    }
     return 0;
 }
