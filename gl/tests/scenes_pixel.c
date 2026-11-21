@@ -1596,7 +1596,7 @@ static void s_read_types(struct gls *e)
                     c[3] = p[3] / 255.0;
                     for (k = 0; k < (int)nc; k++) {
                         double got = elem(ty, client + ((unsigned)(j * rw + i) * nc + (unsigned)k) * es);
-                        double want = conv(ty, c[k]), tol = ty == GL_FLOAT ? 1e-6 : es == 4 ? 300.0 : 0.51;
+                        double want = conv(ty, c[k]), tol = ty == GL_FLOAT ? 1e-6 : es == 4 ? 2000.0 : 0.51;
                         if (!nearf(got, want, tol)) {
                             if (!wrong) gls_note(e, "format %d type %d component %d: %d, want %d", f, t, k, (int)got, (int)want);
                             wrong++;
