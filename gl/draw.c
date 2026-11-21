@@ -325,7 +325,54 @@ int gl_validate(struct gl_context *c)
 
 /* ------------------------------------------------------------ the draw */
 
+/* 2.6.2: the edge flags of separate triangles, separate quadrilaterals
+ * and polygons; 3.5.4: they decide which edges and vertices GL_LINE and
+ * GL_POINT draw (strips and fans have none) */
+int gl_edges_drawn(const struct gl_context *c, GLenum prim)
+{
+    if (prim != GL_TRIANGLES && prim != GL_QUADS && prim != GL_POLYGON) return 0;
+    return c->st.poly_front != GL_FILL || c->st.poly_back != GL_FILL;
+}
+
+/* The vertices as inline indices inside one VERTEX_BEGIN_GL, with the
+ * EDGEFLAG method between the runs of equal flags: the hardware takes a
+ * vertex's flag from EDGEFLAG when the vertex arrives (old Mesa
+ * nv50_push.c's edge-flag runs; screen init leaves EDGEFLAG 1,
+ * nv50_screen.c:633 and g3d_init). 2047 indices a header (arrays.c
+ * emit_indices). */
+void gl_emit_edge_runs(u32 base, const u32 *idx, const u8 *edge, u32 n)
+{
+    struct pb *p = gl_scr.pb;
+    u32 i = 0, cur = 1;
+    while (i < n) {
+        u32 f = edge ? edge[i] : 1u, j = i, k;
+        while (j < n && (edge ? (u32)edge[j] : 1u) == f) j++;
+        if (f != cur) {
+            if (!pb_space(p, 2)) return;
+            m1(p, NV50_3D_EDGEFLAG, f);
+            cur = f;
+        }
+        while (i < j) {
+            k = j - i < 2047 ? j - i : 2047;
+            if (!pb_space(p, k + 1)) return;
+            pb_begin_ni(p, S3D, NV50_3D_VB_ELEMENT_U32, k);
+            for (; k; k--, i++) pb_push(p, idx ? idx[i] : base + i);
+        }
+    }
+    if (cur != 1) {
+        /* back to TRUE for every other draw: after the primitive, inside
+         * its VERTEX_BEGIN_GL (the caller's VERTEX_END_GL follows) */
+        if (!pb_space(p, 2)) return;
+        m1(p, NV50_3D_EDGEFLAG, 1);
+    }
+}
+
 void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide)
+{
+    gl_draw_vertices_ef(c, prim, v, n, wide, NULL);
+}
+
+void gl_draw_vertices_ef(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide, const u8 *edge)
 {
     struct pb *p;
     void *cpu;
@@ -372,9 +419,14 @@ void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, i
     pb_space(p, 10);
     m1(p, NV50_3D_VERTEX_ARRAY_FLUSH, 0);
     m1(p, NV50_3D_VERTEX_BEGIN_GL, prim);   /* GL_POINTS..GL_POLYGON = NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_* */
-    pb_begin(p, S3D, NV50_3D_VERTEX_BUFFER_FIRST, 2);
-    pb_push(p, first);
-    pb_push(p, n);
+    if (edge) {
+        gl_emit_edge_runs(first, NULL, edge, n);
+        pb_space(p, 2);
+    } else {
+        pb_begin(p, S3D, NV50_3D_VERTEX_BUFFER_FIRST, 2);
+        pb_push(p, first);
+        pb_push(p, n);
+    }
     m1(p, NV50_3D_VERTEX_END_GL, 0);
     gl_draw_done();
 }

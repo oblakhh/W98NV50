@@ -210,10 +210,6 @@ static void client_state(struct gl_context *c, GLenum a, int on)
         gl_error(c, GL_INVALID_ENUM);
         return;
     }
-    if (on && i == GL_ARR_EDGE && !(c->logged & GL_LOG_EDGE)) {
-        c->logged |= GL_LOG_EDGE;
-        gl_log("edge flags not drawn (GL_EDGE_FLAG_ARRAY): polygon modes show every edge");
-    }
     c->arr[i].on = (u8)on;
     c->lk[i].valid = 0;
 }
@@ -447,12 +443,20 @@ static void fetch_tc(const struct gl_array *r, u32 i, GLfloat o[2])
     o[1] = f[1];
 }
 
-/* 2.8: as TexCoord, Color, Normal and Vertex (in that order) of element i */
+/* element i of the edge flag array (GLboolean bytes) */
+static u8 edge_at(const struct gl_context *c, u32 i)
+{
+    return c->arr[GL_ARR_EDGE].ptr[(u64)i * c->arr[GL_ARR_EDGE].step] ? 1 : 0;
+}
+
+/* 2.8: as EdgeFlag, TexCoord, Color, Normal and Vertex (in that order) of
+ * element i */
 void gli_ArrayElement(struct gl_context *c, GLint i)
 {
     u32 u, e = (u32)i;
     GLfloat f[4];
     if (i < 0) return;
+    if (c->arr[GL_ARR_EDGE].on) c->edge = edge_at(c, e) ? GL_TRUE : GL_FALSE;
     for (u = 0; u < GL_TEX_UNITS; u++)
         if (c->arr[GL_ARR_TEX0 + u].on) {
             fetch(&c->arr[GL_ARR_TEX0 + u], e, 0, f);
@@ -508,8 +512,7 @@ void gl_arr_element(const struct gl_context *c, u32 i, struct gl_arr_elem *out)
         fetch(&c->arr[GL_ARR_INDEX], i, 0, f);
         out->index = f[0];
     }
-    if (c->arr[GL_ARR_EDGE].on)         /* GLboolean bytes */
-        out->edge = c->arr[GL_ARR_EDGE].ptr[(u64)i * c->arr[GL_ARR_EDGE].step] ? GL_TRUE : GL_FALSE;
+    if (c->arr[GL_ARR_EDGE].on) out->edge = edge_at(c, i) ? GL_TRUE : GL_FALSE;
     if (c->arr[GL_ARR_VERTEX].on) fetch(&c->arr[GL_ARR_VERTEX], i, 0, out->pos);
 }
 
@@ -714,6 +717,7 @@ static u32 index_at(GLenum itype, const void *idx, u32 first, u32 n)
 static void expand_vtx(struct gl_context *c, u32 slot, GLenum itype, const void *idx, u32 first, u32 k)
 {
     u32 e = index_at(itype, idx, first, k), u;
+    if (c->imm_edge) c->ebuf[slot] = c->arr[GL_ARR_EDGE].on ? edge_at(c, e) : (u8)(c->edge ? 1 : 0);
     if (c->imm_wide) {
         struct gl_vtxw *v = (struct gl_vtxw *)c->vbuf + slot;
         fetch_pos(c, &c->arr[GL_ARR_VERTEX], e, v->pos);
@@ -777,13 +781,27 @@ static void expand(struct gl_context *c, GLenum mode, u32 count, GLenum itype, c
     }
     max = max / unit * unit;
     if (gl_vbuf_reserve(c, count < max ? count : max)) return;
+    /* the edge flags where they are drawn (imm.c's buffer; drawn as all
+     * TRUE without room for it) */
+    c->imm_edge = 0;
+    if (gl_edges_drawn(c, mode) && (c->arr[GL_ARR_EDGE].on || !c->edge)) {
+        if (c->ecap < c->vcap) {
+            u8 *e = (u8 *)gl_alloc(c->vcap);
+            if (e) {
+                gl_free(c->ebuf);
+                c->ebuf = e;
+                c->ecap = c->vcap;
+            }
+        }
+        c->imm_edge = c->ecap >= c->vcap;
+    }
     for (;;) {
         int fan = (mode == GL_TRIANGLE_FAN || mode == GL_POLYGON) && start > 0;
         u32 o = fan ? 1 : 0;
         n = count - start < max - o ? count - start : max - o;
         if (fan) expand_vtx(c, 0, itype, idx, first, 0);
         for (i = 0; i < n; i++) expand_vtx(c, o + i, itype, idx, first, start + i);
-        gl_draw_vertices(c, prim, c->vbuf, gl_whole(prim, n + o), c->imm_wide);
+        gl_draw_vertices_ef(c, prim, c->vbuf, gl_whole(prim, n + o), c->imm_wide, c->imm_edge ? c->ebuf : NULL);
         if (start + n >= count) break;
         start += n - overlap;
     }
@@ -792,6 +810,7 @@ static void expand(struct gl_context *c, GLenum mode, u32 count, GLenum itype, c
         expand_vtx(c, 1, itype, idx, first, 0);
         gl_draw_vertices(c, GL_LINES, c->vbuf, 2, c->imm_wide);
     }
+    c->imm_edge = 0;
 }
 
 /* the arrays bound for the inputs in[], element `sub` at their address */
@@ -867,6 +886,29 @@ static void emit_indices(GLenum itype, const void *idx, u32 n, u32 sub)
     }
 }
 
+/* The draw's vertices with their edge flags (gl_emit_edge_runs, draw.c):
+ * the indices less sub, each vertex's flag from the edge flag array or the
+ * current flag. Without memory for them the flags are dropped (every
+ * edge drawn). */
+static void draw_edges(struct gl_context *c, u32 count, GLenum itype, const void *idx, u32 first, u32 sub)
+{
+    u32 *ix = (u32 *)gl_alloc(count * 5u), k;
+    u8 *ef;
+    if (!ix) {
+        if (idx) emit_indices(itype, idx, count, sub);
+        else gl_emit_edge_runs(first - sub, NULL, NULL, count);
+        return;
+    }
+    ef = (u8 *)(ix + count);
+    for (k = 0; k < count; k++) {
+        u32 e = index_at(itype, idx, first, k);
+        ix[k] = e - sub;
+        ef[k] = c->arr[GL_ARR_EDGE].on ? edge_at(c, e) : (u8)(c->edge ? 1 : 0);
+    }
+    gl_emit_edge_runs(0, ix, ef, count);
+    gl_free(ix);
+}
+
 /* glDrawArrays (idx NULL: vertices first .. first + count - 1) and
  * glDrawElements (count indices of type itype; with a range [lo, hi]
  * known when `ranged`) */
@@ -877,7 +919,7 @@ static void draw(struct gl_context *c, GLenum mode, u32 count, GLenum itype, con
     const struct gl_prog *vp;
     struct pb *p;
     u32 nin = 0, k, sub, n, segs = 0;
-    int lockable;
+    int lockable, edges;
     if (c->render_mode != GL_RENDER) {  /* selection, feedback: nothing reaches the channel (select.c) */
         gl_select_arrays(c, mode, count, itype, idx, first);
         return;
@@ -912,6 +954,9 @@ static void draw(struct gl_context *c, GLenum mode, u32 count, GLenum itype, con
     }
     if (!gl_validate(c)) return;
     vp = gl_scr.vp;
+    /* edge flags where they are drawn: the array's, or the current flag
+     * for every vertex (2.8: an array that is off) */
+    edges = gl_edges_drawn(c, mode) && (c->arr[GL_ARR_EDGE].on || !c->edge);
     lockable = c->locked && lo >= c->lock_first && hi < c->lock_first + c->lock_count;
     sub = lockable ? c->lock_first : lo;
     n = hi - sub + 1;
@@ -977,7 +1022,9 @@ static void draw(struct gl_context *c, GLenum mode, u32 count, GLenum itype, con
     pb_space(p, 8);
     m1(p, NV50_3D_VERTEX_ARRAY_FLUSH, 0);   /* the fetch may hold what it read at these addresses (draw.c) */
     m1(p, NV50_3D_VERTEX_BEGIN_GL, mode);
-    if (idx) {
+    if (edges) {
+        draw_edges(c, count, itype, idx, first, sub);
+    } else if (idx) {
         emit_indices(itype, idx, count, sub);
     } else {
         pb_begin(p, S3D, NV50_3D_VERTEX_BUFFER_FIRST, 2);

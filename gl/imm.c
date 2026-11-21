@@ -75,11 +75,36 @@ static void imm_widen(struct gl_context *c)
     c->imm_wide = 1;
 }
 
+/* 2.6.2: the flag of vertex nv. The primitive keeps a byte a vertex only
+ * from its first vertex whose flag is FALSE on (the vertices before it
+ * TRUE); without room the flags are dropped, and the primitive is drawn
+ * as if every flag were TRUE */
+static void edge_vertex(struct gl_context *c)
+{
+    if (c->ecap < c->vcap) {
+        u8 *e = (u8 *)gl_alloc(c->vcap);
+        if (!e) {
+            c->imm_edge = 0;
+            return;
+        }
+        if (c->imm_edge) memcpy(e, c->ebuf, c->nv);
+        gl_free(c->ebuf);
+        c->ebuf = e;
+        c->ecap = c->vcap;
+    }
+    if (!c->imm_edge) {
+        memset(c->ebuf, 1, c->nv);
+        c->imm_edge = 1;
+    }
+    c->ebuf[c->nv] = c->edge ? 1 : 0;
+}
+
 static __inline void vertex(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z, GLfloat w)
 {
     if (!c->in_begin) return;           /* outside glBegin/glEnd: undefined (2.6.3), ignored */
     if (c->tc_qmask && !c->imm_wide) imm_widen(c);
     if (c->nv == c->vcap && gl_vbuf_reserve(c, c->nv + 1)) return;
+    if (!c->edge || c->imm_edge) edge_vertex(c);
     if (c->imm_wide) {
         struct gl_vtxw *v = (struct gl_vtxw *)c->vbuf + c->nv++;
         u32 u;
@@ -227,6 +252,7 @@ void gli_Begin(struct gl_context *c, GLenum mode)
     /* selection and feedback take every attribute (select.c) */
     c->imm_wide = gl_ffmap_needs(c) != 0 || c->tc_qmask || c->render_mode != GL_RENDER;
     c->imm_q = 0;
+    c->imm_edge = 0;
 }
 
 /* the vertices of whole primitives (2.6.1: an incomplete one is ignored) */
@@ -256,7 +282,8 @@ void gli_End(struct gl_context *c)
     c->nv = 0;
     if (!n) return;
     gl_ffmap_src(c, c->imm_wide ? c->imm_q : 0u);    /* the units whose q was not 1: projected */
-    gl_draw_vertices(c, c->prim, c->vbuf, n, c->imm_wide);
+    gl_draw_vertices_ef(c, c->prim, c->vbuf, n, c->imm_wide,
+                        c->imm_edge && gl_edges_drawn(c, c->prim) ? c->ebuf : NULL);
 }
 
 /* 2.9: glRect is a polygon (x1, y1), (x2, y1), (x2, y2), (x1, y2) at z = 0 */
