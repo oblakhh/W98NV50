@@ -6,7 +6,7 @@
  * the real path of an application: GDI's pixel-format functions, the system's
  * OPENGL32.DLL, and whatever driver it loads (nv50gl.dll, the ICD).
  *
- *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | crash | generic | aniso:forced |
+ *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | crash | generic | aniso:forced |
  *           fsaa:forced | fsaa:N] ...
  *
  *   basic, xform, raster, read, tex, swap, G8's arrays, cva, mtex,
@@ -49,9 +49,20 @@
  *            and the scene group `swap` (swap/interval: the extension's
  *            name and functions)
  *   share    wglShareLists (DrvShareLists, step G5): a fresh context takes
- *            the first one's texture names, each draws the other's
- *            textures, a deletion in one is seen in the other, a context
- *            with a texture of its own is refused
+ *            the first one's texture names and display lists, each draws
+ *            the other's textures and calls the other's lists, a deletion
+ *            in one is seen in the other, a context with a texture or a
+ *            list of its own is refused and gets neither
+ *   copy     wglCopyContext (DrvCopyContext): the groups of the mask
+ *            reach the second context (read back with glGet and drawn),
+ *            the others stay, a texture binding goes by name,
+ *            GL_ALL_ATTRIB_BITS copies the rest
+ *   font     wglUseFontBitmapsA (Arial and the System font) and
+ *            wglUseFontOutlinesA (WGL_FONT_POLYGONS, WGL_FONT_LINES, an
+ *            extruded one): OPENGL32.DLL's lists called with text, no GL
+ *            error, the picture against the system's software renderer
+ *            on a generic format drawing the same, the Arial bitmaps also
+ *            against GDI's glyph bitmaps (GetGlyphOutline)
  *   crash    process death (step G4's check of CHAN_OWN and BO_OWN on the
  *            real path): a child process makes a context, draws and
  *            kills itself inside the frame (TerminateProcess: no DLL
@@ -72,7 +83,7 @@
  *            too)
  *   generic  for the switch GlOff = 1: no ICD format is listed and a
  *            context's renderer is "GDI Generic" (then nothing else runs)
- *   none:    every scene group, pf, swap, share
+ *   none:    every scene group, pf, swap, share, copy, font
  *   bpp=N    first changes the desktop to N bits a pixel at its size, as a
  *            game does before it makes its window
  *            (ChangeDisplaySettings, CDS_FULLSCREEN), and back at the end:
@@ -99,6 +110,7 @@ static BOOL (WINAPI *p_wglMakeCurrent)(HDC, HGLRC);
 static BOOL (WINAPI *p_wglDeleteContext)(HGLRC);
 static PROC (WINAPI *p_wglGetProcAddress)(LPCSTR);
 static BOOL (WINAPI *p_wglShareLists)(HGLRC, HGLRC);
+static BOOL (WINAPI *p_wglCopyContext)(HGLRC, HGLRC, UINT);
 static gl_pfn_DrawBuffer p_glDrawBuffer;        /* the swap cases' two entries beyond the scenes' */
 static gl_pfn_Flush p_glFlush;
 
@@ -1169,6 +1181,25 @@ static int rgb_is(const GLubyte *p, int r, int g, int b)
     return p[0] == r && p[1] == g && p[2] == b;
 }
 
+#define LIST_A 40                       /* the share case's list names */
+#define LIST_B 41
+#define LIST_OWN 60
+
+/* list `name` (which sets the colour) called, then the window covered
+ * untextured, its centre read back */
+static void list_px(struct win *x, GLuint name, GLubyte px[4])
+{
+    const struct gls_gl *g = &x->e.gl;
+    g->Disable(GL_DITHER);
+    g->ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    g->Clear(GL_COLOR_BUFFER_BIT);
+    g->Color4ub(255, 255, 255, 255);
+    g->CallList(name);
+    g->Rectf(-1.0f, -1.0f, 1.0f, 1.0f);
+    px[0] = px[1] = px[2] = px[3] = 0;
+    g->ReadPixels(x->e.w / 2, x->e.h / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+}
+
 static void share(void)
 {
     struct win a, b;
@@ -1186,8 +1217,24 @@ static void share(void)
         close_window(&a);
         return;
     }
+    p_wglMakeCurrent(a.dc, a.rc);
+    a.e.gl.NewList(LIST_A, GL_COMPILE);         /* a display list of the first context */
+    a.e.gl.Color4ub(0, 0, 255, 255);
+    a.e.gl.EndList();
+    p_wglMakeCurrent(b.dc, b.rc);
     r = p_wglShareLists(a.rc, b.rc);
     check(r, "share: wglShareLists of a fresh context (error %lu)", r ? 0 : GetLastError());
+    list_px(&b, LIST_A, px);
+    check(b.e.gl.IsList(LIST_A) && rgb_is(px, 0, 0, 255), "share: the second context calls the first one's list %d: %02x%02x%02x",
+          LIST_A, px[0], px[1], px[2]);
+    b.e.gl.NewList(LIST_B, GL_COMPILE);
+    b.e.gl.Color4ub(255, 255, 0, 255);
+    b.e.gl.EndList();
+    p_wglMakeCurrent(a.dc, a.rc);
+    list_px(&a, LIST_B, px);
+    check(a.e.gl.IsList(LIST_B) && rgb_is(px, 255, 255, 0), "share: the first context calls the second one's list %d: %02x%02x%02x",
+          LIST_B, px[0], px[1], px[2]);
+    p_wglMakeCurrent(b.dc, b.rc);
     tex_px(&b, 7, px);
     check(b.e.gl.IsTexture(7) && rgb_is(px, 255, 0, 0), "share: the second context draws the first one's texture 7: %02x%02x%02x",
           px[0], px[1], px[2]);
@@ -1202,8 +1249,26 @@ static void share(void)
         p_wglMakeCurrent(a.dc, a.rc);
         r = p_wglShareLists(a.rc, third);
         check(!r, "share: wglShareLists into a context with a texture name of its own is refused (%d)", r);
+        p_wglMakeCurrent(b.dc, third);
+        check(!b.e.gl.IsList(LIST_A), "share: the refused context has none of the first one's lists");
+        p_wglMakeCurrent(a.dc, a.rc);
     } else {
         check(0, "share: a third context (error %lu)", GetLastError());
+    }
+    if (third) p_wglDeleteContext(third);
+    third = p_wglCreateContext(b.dc);
+    if (third && p_wglMakeCurrent(b.dc, third)) {
+        b.e.gl.NewList(LIST_OWN, GL_COMPILE);       /* a list of its own */
+        b.e.gl.EndList();
+        p_wglMakeCurrent(a.dc, a.rc);
+        r = p_wglShareLists(a.rc, third);
+        check(!r, "share: wglShareLists into a context with a display list of its own is refused (%d)", r);
+        p_wglMakeCurrent(b.dc, third);
+        check(!b.e.gl.IsTexture(7) && !b.e.gl.IsList(LIST_A) && b.e.gl.IsList(LIST_OWN),
+              "share: the refused context has neither the first one's textures nor its lists, and keeps its own list");
+        p_wglMakeCurrent(a.dc, a.rc);
+    } else {
+        check(0, "share: a fourth context (error %lu)", GetLastError());
     }
     if (third) p_wglDeleteContext(third);
     p_wglMakeCurrent(b.dc, b.rc);
@@ -1216,8 +1281,389 @@ static void share(void)
     tex_px(&a, 8, px);
     check(a.e.gl.IsTexture(8) && rgb_is(px, 0, 255, 0), "share: the second context deleted, the first keeps texture 8: %02x%02x%02x",
           px[0], px[1], px[2]);
+    list_px(&a, LIST_B, px);
+    check(a.e.gl.IsList(LIST_B) && rgb_is(px, 255, 255, 0), "share: the second context deleted, the first keeps list %d: %02x%02x%02x",
+          LIST_B, px[0], px[1], px[2]);
+    a.e.gl.DeleteLists(LIST_A, 2);
+    check(!a.e.gl.IsList(LIST_A) && !a.e.gl.IsList(LIST_B), "share: the lists deleted");
     check(a.e.gl.GetError() == GL_NO_ERROR, "share: no GL error");
     close_window(&a);
+}
+
+/* ------------------------------------------------------------ copy */
+
+static int fnear(GLfloat a, double b)
+{
+    double d = (double)a - b;
+    return d < 0.002 && d > -0.002;
+}
+
+/* wglCopyContext (DrvCopyContext, gl_drv_copy): the groups of the mask
+ * reach the second context, the others stay; a texture binding goes by
+ * name; GL_ALL_ATTRIB_BITS takes the rest */
+static void copy(void)
+{
+    struct win a, b;
+    GLfloat f[4];
+    GLint v[1];
+    GLubyte px[4];
+    BOOL r;
+    if (!p_wglCopyContext) {
+        check(0, "copy: OPENGL32.DLL's wglCopyContext");
+        return;
+    }
+    if (open_window(&a, 32, 32, 1, "copy a")) return;
+    if (open_window(&b, 32, 32, 1, "copy b")) {
+        close_window(&a);
+        return;
+    }
+    p_wglMakeCurrent(a.dc, a.rc);
+    a.e.gl.ClearColor(0.0f, 0.0f, 1.0f, 1.0f);         /* GL_COLOR_BUFFER_BIT */
+    a.e.gl.Color4ub(255, 0, 0, 255);                    /* GL_CURRENT_BIT */
+    a.e.gl.Enable(GL_CULL_FACE);                        /* GL_ENABLE_BIT (and GL_POLYGON_BIT) */
+    a.e.gl.CullFace(GL_FRONT);                          /* GL_POLYGON_BIT: not copied first */
+    a.e.gl.DepthFunc(GL_GREATER);                       /* GL_DEPTH_BUFFER_BIT: not copied first */
+    a.e.gl.LineWidth(3.0f);                             /* GL_LINE_BIT: not copied first */
+    a.e.gl.BindTexture(GL_TEXTURE_2D, 5);               /* GL_TEXTURE_BIT: by name */
+    a.e.gl.Finish();
+    r = p_wglCopyContext(a.rc, b.rc, GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_ENABLE_BIT | GL_TEXTURE_BIT);
+    check(r, "copy: wglCopyContext(a, b, COLOR | CURRENT | ENABLE | TEXTURE) (error %lu)", r ? 0 : GetLastError());
+    p_wglMakeCurrent(b.dc, b.rc);
+    b.e.gl.GetFloatv(GL_COLOR_CLEAR_VALUE, f);
+    check(fnear(f[0], 0) && fnear(f[1], 0) && fnear(f[2], 1) && fnear(f[3], 1), "copy: the clear colour copied: %d %d %d %d (/1000)",
+          (int)(f[0] * 1000), (int)(f[1] * 1000), (int)(f[2] * 1000), (int)(f[3] * 1000));
+    b.e.gl.GetFloatv(GL_CURRENT_COLOR, f);
+    check(fnear(f[0], 1) && fnear(f[1], 0) && fnear(f[2], 0) && fnear(f[3], 1), "copy: the current colour copied: %d %d %d %d (/1000)",
+          (int)(f[0] * 1000), (int)(f[1] * 1000), (int)(f[2] * 1000), (int)(f[3] * 1000));
+    check(b.e.gl.IsEnabled(GL_CULL_FACE), "copy: GL_CULL_FACE's enable copied");
+    v[0] = 0;
+    b.e.gl.GetIntegerv(GL_CULL_FACE_MODE, v);
+    check(v[0] == GL_BACK, "copy: the cull face mode (GL_POLYGON_BIT) not copied: %x", v[0]);
+    v[0] = 0;
+    b.e.gl.GetIntegerv(GL_DEPTH_FUNC, v);
+    check(v[0] == GL_LESS, "copy: the depth function (GL_DEPTH_BUFFER_BIT) not copied: %x", v[0]);
+    b.e.gl.GetFloatv(GL_LINE_WIDTH, f);
+    check(fnear(f[0], 1), "copy: the line width (GL_LINE_BIT) not copied: %d/1000", (int)(f[0] * 1000));
+    v[0] = 0;
+    b.e.gl.GetIntegerv(GL_TEXTURE_BINDING_2D, v);
+    check(v[0] == 5, "copy: the texture binding copied by name: %d", v[0]);
+    /* the picture: the copied clear colour, then a rectangle in the copied current colour */
+    b.e.gl.Disable(GL_DITHER);
+    b.e.gl.Disable(GL_TEXTURE_2D);
+    b.e.gl.Clear(GL_COLOR_BUFFER_BIT);
+    px[0] = px[1] = px[2] = px[3] = 0;
+    b.e.gl.ReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    check(rgb_is(px, 0, 0, 255), "copy: the second context clears to the copied colour: %02x%02x%02x", px[0], px[1], px[2]);
+    b.e.gl.Disable(GL_CULL_FACE);
+    b.e.gl.Rectf(-1.0f, -1.0f, 1.0f, 1.0f);
+    b.e.gl.ReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    check(rgb_is(px, 255, 0, 0), "copy: the second context draws in the copied colour: %02x%02x%02x", px[0], px[1], px[2]);
+    p_wglMakeCurrent(a.dc, a.rc);
+    r = p_wglCopyContext(a.rc, b.rc, GL_ALL_ATTRIB_BITS);
+    check(r, "copy: wglCopyContext(a, b, GL_ALL_ATTRIB_BITS) (error %lu)", r ? 0 : GetLastError());
+    p_wglMakeCurrent(b.dc, b.rc);
+    v[0] = 0;
+    b.e.gl.GetIntegerv(GL_DEPTH_FUNC, v);
+    check(v[0] == GL_GREATER, "copy: all groups: the depth function copied: %x", v[0]);
+    v[0] = 0;
+    b.e.gl.GetIntegerv(GL_CULL_FACE_MODE, v);
+    check(v[0] == GL_FRONT, "copy: all groups: the cull face mode copied: %x", v[0]);
+    check(b.e.gl.IsEnabled(GL_CULL_FACE), "copy: all groups: GL_CULL_FACE on again");
+    b.e.gl.GetFloatv(GL_LINE_WIDTH, f);
+    check(fnear(f[0], 3), "copy: all groups: the line width copied: %d/1000", (int)(f[0] * 1000));
+    check(b.e.gl.GetError() == GL_NO_ERROR, "copy: no GL error in the second context");
+    p_wglMakeCurrent(a.dc, a.rc);
+    check(a.e.gl.GetError() == GL_NO_ERROR, "copy: no GL error in the first context");
+    close_window(&b);
+    close_window(&a);
+}
+
+/* ------------------------------------------------------------ font */
+
+/* wglUseFontBitmapsA and wglUseFontOutlinesA (OPENGL32.DLL builds display
+ * lists through the ICD's entries). Each picture is drawn twice, by the
+ * driver and by the system's software renderer on a generic pixel format,
+ * with the same font, lists and calls, and the two are compared as masks
+ * of lit pixels (exact for bitmaps; for the polygons a tolerance at the
+ * edges, where the rasterisers may differ; the lines' pixels each within
+ * a pixel of the other's, as a line on a pixel edge may go to either
+ * side, and their counts within a third). The TrueType bitmaps are also
+ * judged against GDI's glyph bitmaps (GetGlyphOutline GGO_BITMAP placed as
+ * glBitmap would place them: the origin at -gmptGlyphOrigin.x,
+ * gmBlackBoxY - gmptGlyphOrigin.y, the advance gmCellIncX).
+ * glPassThrough(1) around each call marks a traced driver's log (a no-op
+ * in GL_RENDER). */
+
+#define FW 128
+#define FH 64
+#define FBASE 1000
+#define FTEXT "nv50 Legacy, gl!"
+#define FDIGITS "0123456789"
+#define OTEXT "nv50 GL"
+
+enum { F_BITMAP_TT, F_BITMAP_SYS, F_POLYGONS, F_LINES, F_EXTRUDED, F_N };
+static const char *const f_name[F_N] = { "bitmaps (Arial)", "bitmaps (System)", "outlines (polygons)", "outlines (lines)",
+                                         "outlines (polygons, extruded)" };
+static GLubyte f_px[2][F_N][FW * FH * 4];
+static BOOL f_ok[2][F_N];
+static GLYPHMETRICSFLOAT f_gmf[96];
+static BOOL (WINAPI *p_wglUseFontBitmapsA)(HDC, DWORD, DWORD, DWORD);
+static BOOL (WINAPI *p_wglUseFontOutlinesA)(HDC, DWORD, DWORD, DWORD, FLOAT, FLOAT, int, LPGLYPHMETRICSFLOAT);
+
+static HFONT f_arial(void)
+{
+    return CreateFontA(-16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, ANSI_CHARSET, OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS,
+                       NONANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, "Arial");
+}
+
+static int lit(const GLubyte *p)
+{
+    return p[0] > 127 || p[1] > 127 || p[2] > 127;
+}
+
+static unsigned lit_count(const GLubyte *img)
+{
+    unsigned i, n = 0;
+    for (i = 0; i < FW * FH; i++) n += (unsigned)lit(img + 4 * i);
+    return n;
+}
+
+/* pixel i of a is lit and no pixel of b within one pixel is (a line
+ * exactly on a pixel edge may go to either side: rasterisers differ) */
+static int lonely(const GLubyte *a, const GLubyte *b, unsigned i)
+{
+    int x = (int)(i % FW), y = (int)(i / FW), dx, dy;
+    if (!lit(a + 4 * i)) return 0;
+    for (dy = -1; dy <= 1; dy++)
+        for (dx = -1; dx <= 1; dx++)
+            if (x + dx >= 0 && x + dx < FW && y + dy >= 0 && y + dy < FH && lit(b + 4 * ((y + dy) * FW + x + dx))) return 0;
+    return 1;
+}
+
+/* one picture of kind k in x's context, read back into o; who: 0 the driver, 1 generic */
+static void f_draw(struct win *x, HFONT tt, int k, GLubyte *o, int who)
+{
+    const struct gls_gl *g = &x->e.gl;
+    GLenum err;
+    BOOL r;
+    HGDIOBJ old = SelectObject(x->dc, k == F_BITMAP_SYS ? GetStockObject(SYSTEM_FONT) : (HGDIOBJ)tt);
+    g->PassThrough(1.0f);
+    if (k == F_BITMAP_TT || k == F_BITMAP_SYS)
+        r = p_wglUseFontBitmapsA(x->dc, 32, 96, FBASE);
+    else
+        r = p_wglUseFontOutlinesA(x->dc, 32, 96, FBASE, 0.0f, k == F_EXTRUDED ? 0.2f : 0.0f,
+                                  k == F_LINES ? WGL_FONT_LINES : WGL_FONT_POLYGONS, f_gmf);
+    g->PassThrough(1.0f);
+    SelectObject(x->dc, old);
+    err = g->GetError();
+    f_ok[who][k] = r;
+    if (who == 0) {
+        check(r, "font: %s: wglUseFont%s (error %lu)", f_name[k], k < F_POLYGONS ? "BitmapsA" : "OutlinesA", r ? 0 : GetLastError());
+        check(err == GL_NO_ERROR, "font: %s: no GL error after the lists are made: %x", f_name[k], err);
+        check(!r || g->IsList(FBASE + 'A' - 32), "font: %s: the list of 'A' exists", f_name[k]);
+        if (r && k >= F_POLYGONS)
+            check(f_gmf['A' - 32].gmfCellIncX > 0.3f && f_gmf['A' - 32].gmfCellIncX < 1.5f,
+                  "font: %s: 'A' advances %d/1000 em", f_name[k], (int)(f_gmf['A' - 32].gmfCellIncX * 1000));
+    } else if (!r || err != GL_NO_ERROR) {
+        out("info font: %s: the generic renderer's wglUseFont call %d, GL error %x", f_name[k], r, err);
+    }
+    g->Disable(GL_DITHER);
+    g->Disable(GL_DEPTH_TEST);
+    g->Disable(GL_LIGHTING);
+    g->Disable(GL_CULL_FACE);
+    g->Disable(GL_TEXTURE_2D);
+    g->ShadeModel(GL_FLAT);
+    g->ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    g->Clear(GL_COLOR_BUFFER_BIT);
+    g->MatrixMode(GL_PROJECTION);
+    g->LoadIdentity();
+    g->Ortho(0.0, FW, 0.0, FH, -1.0, 1.0);
+    g->MatrixMode(GL_MODELVIEW);
+    g->LoadIdentity();
+    g->Color4ub(255, 255, 255, 255);
+    g->ListBase(FBASE - 32);
+    g->PassThrough(1.0f);
+    if (k < F_POLYGONS) {
+        g->RasterPos2f(4.25f, 40.25f);
+        g->CallLists(sizeof FTEXT - 1, GL_UNSIGNED_BYTE, FTEXT);
+        g->RasterPos2f(4.25f, 12.25f);
+        g->CallLists(sizeof FDIGITS - 1, GL_UNSIGNED_BYTE, FDIGITS);
+    } else {
+        g->Translatef(4.0f, 20.0f, 0.0f);
+        g->Scalef(26.0f, 26.0f, 0.04f);         /* the extrusion's depth stays inside the volume */
+        g->CallLists(sizeof OTEXT - 1, GL_UNSIGNED_BYTE, OTEXT);
+    }
+    g->PassThrough(1.0f);
+    g->Finish();
+    ZeroMemory(o, FW * FH * 4);
+    g->ReadPixels(0, 0, FW, FH, GL_RGBA, GL_UNSIGNED_BYTE, o);
+    err = g->GetError();
+    if (who == 0) check(err == GL_NO_ERROR, "font: %s: no GL error after the text is drawn: %x", f_name[k], err);
+    g->ListBase(0);
+    g->DeleteLists(FBASE, 96);
+    g->LoadIdentity();
+}
+
+/* the TrueType bitmap text as GDI's glyph bitmaps place it: the pixels
+ * that differ from img; *model_lit the model's lit pixels */
+static unsigned f_gdi_model(HDC dc, HFONT tt, const GLubyte *img, unsigned *model_lit)
+{
+    static BYTE m[FW * FH];
+    static BYTE buf[4096];
+    static const char *const text[2] = { FTEXT, FDIGITS };
+    static const int ry[2] = { 40, 12 };
+    MAT2 id;
+    HGDIOBJ old = SelectObject(dc, tt);
+    unsigned bad = 0, i, t;
+    ZeroMemory(&id, sizeof id);
+    id.eM11.value = 1;
+    id.eM22.value = 1;
+    ZeroMemory(m, sizeof m);
+    for (t = 0; t < 2; t++) {
+        int px = 4, py = ry[t];
+        const char *c;
+        for (c = text[t]; *c; c++) {
+            GLYPHMETRICS gm;
+            DWORD n = GetGlyphOutlineA(dc, (UINT)(BYTE)*c, GGO_BITMAP, &gm, sizeof buf, buf, &id);
+            if (n != GDI_ERROR && n) {
+                int pitch = (int)((gm.gmBlackBoxX + 31) / 32 * 4), r, col;
+                for (r = 0; r < (int)gm.gmBlackBoxY; r++)
+                    for (col = 0; col < (int)gm.gmBlackBoxX; col++) {
+                        int x = px + gm.gmptGlyphOrigin.x + col, y = py + gm.gmptGlyphOrigin.y - 1 - r;
+                        if ((buf[r * pitch + col / 8] >> (7 - col % 8)) & 1 && x >= 0 && x < FW && y >= 0 && y < FH)
+                            m[y * FW + x] = 1;
+                    }
+            }
+            if (n != GDI_ERROR) px += gm.gmCellIncX;
+        }
+    }
+    SelectObject(dc, old);
+    *model_lit = 0;
+    for (i = 0; i < FW * FH; i++) {
+        *model_lit += m[i];
+        bad += m[i] != (BYTE)lit(img + 4 * i);
+    }
+    return bad;
+}
+
+/* a generic (software) double-buffered RGBA window format at the desktop's depth; 0: none */
+static int generic_format(HDC dc)
+{
+    PIXELFORMATDESCRIPTOR d;
+    int i, n = DescribePixelFormat(dc, 1, sizeof d, &d), bpp = desktop_bpp();
+    for (i = 1; i <= n; i++) {
+        if (!DescribePixelFormat(dc, i, sizeof d, &d)) continue;
+        if ((d.dwFlags & (PFD_GENERIC_FORMAT | PFD_GENERIC_ACCELERATED)) == PFD_GENERIC_FORMAT &&
+            (d.dwFlags & (PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER)) ==
+                (PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER) &&
+            d.iPixelType == PFD_TYPE_RGBA && d.cColorBits == bpp)
+            return i;
+    }
+    return 0;
+}
+
+static void font(void)
+{
+    struct win x;
+    HFONT tt;
+    TEXTMETRICA tm;
+    HWND hw;
+    HDC dc;
+    int gpf, k;
+    p_wglUseFontBitmapsA = (void *)GetProcAddress(ogl, "wglUseFontBitmapsA");
+    p_wglUseFontOutlinesA = (void *)GetProcAddress(ogl, "wglUseFontOutlinesA");
+    if (!p_wglUseFontBitmapsA || !p_wglUseFontOutlinesA) {
+        check(0, "font: OPENGL32.DLL's wglUseFontBitmapsA and wglUseFontOutlinesA");
+        return;
+    }
+    if (!(tt = f_arial())) {
+        check(0, "font: CreateFont(Arial) (error %lu)", GetLastError());
+        return;
+    }
+    /* the driver's pictures */
+    if (open_window(&x, FW, FH, 1, "font")) {
+        DeleteObject(tt);
+        return;
+    }
+    {
+        HGDIOBJ old = SelectObject(x.dc, tt);
+        GetTextMetricsA(x.dc, &tm);
+        SelectObject(x.dc, old);
+        out("info font: Arial at %ld pixels (ascent %ld, descent %ld), %s", tm.tmHeight, tm.tmAscent, tm.tmDescent,
+            (tm.tmPitchAndFamily & TMPF_TRUETYPE) ? "TrueType" : "not TrueType");
+    }
+    for (k = 0; k < F_N; k++) f_draw(&x, tt, k, f_px[0][k], 0);
+    {
+        unsigned ml, bad = f_gdi_model(x.dc, tt, f_px[0][F_BITMAP_TT], &ml);
+        check(f_ok[0][F_BITMAP_TT] && ml > 50 && bad == 0, "font: %s: the driver's text against GDI's glyph bitmaps: %u lit "
+              "pixels, the model %u, %u differ", f_name[F_BITMAP_TT], lit_count(f_px[0][F_BITMAP_TT]), ml, bad);
+    }
+    close_window(&x);
+    /* the system's software renderer, the same calls */
+    if (!(hw = make_window(FW, FH)) || !(dc = GetDC(hw))) {
+        check(0, "font: a window for the generic format");
+        DeleteObject(tt);
+        return;
+    }
+    gpf = generic_format(dc);
+    ReleaseDC(hw, dc);
+    DestroyWindow(hw);
+    pump();
+    if (!gpf) {
+        check(0, "font: no generic %d-bpp double-buffered window format", desktop_bpp());
+        DeleteObject(tt);
+        return;
+    }
+    if (open_window(&x, FW, FH, gpf, "font generic")) {
+        DeleteObject(tt);
+        return;
+    }
+    out("info font: the reference is format %d, renderer \"%s\"", gpf, (const char *)x.e.gl.GetString(GL_RENDERER));
+    for (k = 0; k < F_N; k++) f_draw(&x, tt, k, f_px[1][k], 1);
+    {
+        unsigned ml, bad = f_gdi_model(x.dc, tt, f_px[1][F_BITMAP_TT], &ml);
+        out("info font: %s: the generic renderer's text against GDI's glyph bitmaps: %u lit pixels, the model %u, %u differ",
+            f_name[F_BITMAP_TT], lit_count(f_px[1][F_BITMAP_TT]), ml, bad);
+    }
+    close_window(&x);
+    DeleteObject(tt);
+    /* the driver against the reference */
+    for (k = 0; k < F_N; k++) {
+        unsigned i, bad = 0, n0 = lit_count(f_px[0][k]), n1 = lit_count(f_px[1][k]), allow;
+        int x0 = FW, y0 = FH, x1 = -1, y1 = -1, ok;
+        for (i = 0; i < FW * FH; i++)
+            if (k == F_LINES ? lonely(f_px[0][k], f_px[1][k], i) || lonely(f_px[1][k], f_px[0][k], i)
+                             : lit(f_px[0][k] + 4 * i) != lit(f_px[1][k] + 4 * i)) {
+                int px = (int)(i % FW), py = (int)(i / FW);
+                bad++;
+                if (px < x0) x0 = px;
+                if (px > x1) x1 = px;
+                if (py < y0) y0 = py;
+                if (py > y1) y1 = py;
+            }
+        if (!f_ok[1][k]) {
+            check(!f_ok[0][k] || n0 > 30, "font: %s: the generic renderer made no lists; the driver's picture has %u lit pixels",
+                  f_name[k], n0);
+            continue;
+        }
+        allow = k < F_POLYGONS ? 0 : n1 / 10 + 8;
+        ok = f_ok[0][k] && n0 > 30 && bad <= allow && (k != F_LINES || (n0 * 4 >= n1 * 3 && n0 * 3 <= n1 * 4));
+        check(ok, "font: %s: the driver's picture against the generic renderer's: %u and %u lit pixels, %u %s (allowed %u; "
+              "in x %d..%d, y %d..%d)", f_name[k], n0, n1, bad, k == F_LINES ? "without a neighbour in the other" : "differ",
+              allow, x0, x1, y0, y1);
+        if (ok) continue;
+        /* the pictures where they differ, top row first: # both, d the driver only, g the generic renderer only */
+        for (i = (unsigned)y1 + 1; x1 >= 0 && i-- > (unsigned)y0;) {
+            char row[FW + 1];
+            int c;
+            for (c = x0; c <= x1; c++) {
+                int a = lit(f_px[0][k] + 4 * (i * FW + (unsigned)c)), b = lit(f_px[1][k] + 4 * (i * FW + (unsigned)c));
+                row[c - x0] = a && b ? '#' : a ? 'd' : b ? 'g' : '.';
+            }
+            row[x1 - x0 + 1] = 0;
+            out("info font: %s: y %2u %s", f_name[k], i, row);
+        }
+    }
 }
 
 /* ------------------------------------------------------------ crash */
@@ -1366,6 +1812,7 @@ void WINAPI _start(void)
     const char *swap_only = NULL;
     unsigned argc = 0, nscenes = 0, i;
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
+    int want_copy = 0, want_font = 0;
     int want_aniso_forced = 0, want_fsaa_forced = 0;
     DWORD fsaa_level = 0;
     char *p;
@@ -1390,6 +1837,8 @@ void WINAPI _start(void)
             swap_only = argv[i] + 5;
         }
         else if (is(argv[i], "share")) want_share = 1;
+        else if (is(argv[i], "copy")) want_copy = 1;
+        else if (is(argv[i], "font")) want_font = 1;
         else if (is(argv[i], "generic")) want_generic = 1;
         else if (is(argv[i], "crash")) want_crash = 1;
         else if (is(argv[i], "crash-child")) child = 1;
@@ -1417,6 +1866,7 @@ void WINAPI _start(void)
     p_wglDeleteContext = (void *)GetProcAddress(ogl, "wglDeleteContext");
     p_wglGetProcAddress = (void *)GetProcAddress(ogl, "wglGetProcAddress");
     p_wglShareLists = (void *)GetProcAddress(ogl, "wglShareLists");
+    p_wglCopyContext = (void *)GetProcAddress(ogl, "wglCopyContext");
     p_glDrawBuffer = (void *)GetProcAddress(ogl, "glDrawBuffer");
     p_glFlush = (void *)GetProcAddress(ogl, "glFlush");
     if (!p_wglCreateContext || !p_wglMakeCurrent || !p_wglDeleteContext || !p_glDrawBuffer || !p_glFlush) {
@@ -1444,6 +1894,8 @@ void WINAPI _start(void)
     if (all || want_pf) pf();
     if (all || want_swap) swap(swap_only);
     if (all || want_share) share();
+    if (all || want_copy) copy();
+    if (all || want_font) font();
     if (want_crash) crash();
     if (want_aniso_forced) aniso_forced();
     if (want_fsaa_forced) fsaa_forced(fsaa_level, scenes, nscenes);
