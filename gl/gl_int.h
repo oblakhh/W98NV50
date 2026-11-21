@@ -925,9 +925,15 @@ void gl_tnl_position(const struct gl_context *c, const GLfloat *pos, struct gl_t
  * A polygon of n vertices in v: the number of vertices left in v, 0 if
  * nothing is inside. v and tmp each have room for cap vertices; n +
  * GL_TNL_CLIP_PLANES is enough for a convex polygon (what GL requires of a
- * polygon); vertices beyond cap are dropped. */
-int  gl_tnl_clip_line(const struct gl_context *c, struct gl_tnl_out *a, struct gl_tnl_out *b);
-u32  gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, struct gl_tnl_out *tmp, u32 cap);
+ * polygon); vertices beyond cap are dropped.
+ * flat: NULL, or under GL_FLAT the primitive's provoking vertex (2.13.7;
+ * it may be one of the vertices passed): every vertex left then has its
+ * two colours instead of interpolated ones.
+ * A primitive with a coordinate that is not a number is dropped (0). */
+int  gl_tnl_clip_line(const struct gl_context *c, struct gl_tnl_out *a, struct gl_tnl_out *b,
+                      const struct gl_tnl_out *flat);
+u32  gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, struct gl_tnl_out *tmp, u32 cap,
+                      const struct gl_tnl_out *flat);
 /* is the polygon of n clipped vertices front facing: the sign of its
  * window area (2.13.1's equation 2.6) by glFrontFace (3.5.1); `area`, if
  * not NULL, gets the area as GL counts it (positive: counter-clockwise) */

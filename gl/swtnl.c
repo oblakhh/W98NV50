@@ -29,10 +29,22 @@
  *     four components;
  *   - powers and the constant square roots come from util.c (no libm in
  *     the ICD), within a few units in the last place of the interpreter's.
- * As the program, and not to the letter: the eye position is not divided
- * by its w for the lights, the viewer and the reflection vector (they are
- * the same wherever w_eye is 1, i.e. under every affine modelview with
- * w = 1); a spot light's edge is rho > cos(cutoff) (Mesa's; GL: >=).
+ *   - the lights, the local viewer and the reflection vector take the eye
+ *     position divided by its w (2.13.1's and 2.10.4's point in eye
+ *     coordinates), wherever that w is neither 1 nor 0; the program takes
+ *     it undivided, the same wherever w_eye is 1 (every affine modelview
+ *     with w = 1). The generators need the same division once they take
+ *     the position's w (docs/plans/gl11-plan.md WP5b). EYE_LINEAR, the
+ *     clip planes and the fog distance take the eye coordinates as they
+ *     are, as GL says;
+ *   - a specular power that overflows on a face turned from the light is
+ *     GL's 0 (the program multiplies an infinity by 0).
+ * As the program, and not to the letter: a spot light's edge is rho >
+ * cos(cutoff) (Mesa's; GL: >=).
+ * Clipping: a new vertex's attributes are interpolated in clip space; under
+ * GL_FLAT the caller names the provoking vertex and every vertex left has
+ * its colours (2.13.7). A primitive with a vertex that is not a number is
+ * dropped.
  */
 #include "gl_int.h"
 
@@ -392,7 +404,7 @@ static void reflection(const GLfloat *V, const GLfloat *N, GLfloat *R)
 }
 
 static void texcoords(const struct gl_context *c, const struct tnl_setup *s, u32 u, const struct gl_tnl_in *in,
-                      const struct gl_tnl_out *o, const GLfloat *N, GLfloat *out)
+                      const struct gl_tnl_out *o, const GLfloat *V, const GLfloat *N, GLfloat *out)
 {
     GLfloat a[4], R[3], sph[2];
     int have_r = 0, have_sph = 0;
@@ -409,7 +421,7 @@ static void texcoords(const struct gl_context *c, const struct tnl_setup *s, u32
             if (k < 3) a[k] = N[k];
         } else if (m == GL_SPHERE_MAP || m == GL_REFLECTION_MAP_ARB) {
             if (!have_r) {
-                reflection(o->eye, N, R);
+                reflection(V, N, R);
                 have_r = 1;
             }
             if (m == GL_REFLECTION_MAP_ARB) {
@@ -440,28 +452,32 @@ static void texcoords(const struct gl_context *c, const struct tnl_setup *s, u32
 void gl_tnl_vertex(struct gl_context *c, const struct gl_tnl_in *in, struct gl_tnl_out *out)
 {
     struct tnl_setup s;
-    GLfloat N[3];
+    GLfloat N[3], V[3];
     u32 k, u;
     setup(c, &s, 1);
     position(c, in->pos, out);
+    /* the point in eye coordinates the lights and the reflection see */
+    memcpy(V, out->eye, sizeof V);
+    if (out->eye[3] != 1.0f && out->eye[3] != 0.0f)
+        for (k = 0; k < 3; k++) V[k] = out->eye[k] / out->eye[3];
     N[0] = N[1] = N[2] = 0.0f;
     if (s.need_n) {
         for (k = 0; k < 3; k++) N[k] = dp3(in->normal, s.nm[k]);
         if (s.normalize) normalize3(N, N);
     }
     if (s.lighting) {
-        lit(&s, out->eye, N, &c->st.mat[0], s.track[0], in->color, out->color[0]);
+        lit(&s, V, N, &c->st.mat[0], s.track[0], in->color, out->color[0]);
         if (s.two) {
             GLfloat B[3];
             for (k = 0; k < 3; k++) B[k] = -N[k];
-            lit(&s, out->eye, B, &c->st.mat[1], s.track[1], in->color, out->color[1]);
+            lit(&s, V, B, &c->st.mat[1], s.track[1], in->color, out->color[1]);
         } else {
             memcpy(out->color[1], out->color[0], sizeof out->color[1]);
         }
     } else {
         for (k = 0; k < 4; k++) out->color[0][k] = out->color[1][k] = sat(in->color[k]);
     }
-    for (u = 0; u < GL_TEX_UNITS; u++) texcoords(c, &s, u, in, out, N, out->tc[u]);
+    for (u = 0; u < GL_TEX_UNITS; u++) texcoords(c, &s, u, in, out, V, N, out->tc[u]);
     /* the fog distance (3.10; GL_NV_fog_distance): what the vertex program
      * gives the pixel program, with EYE_PLANE_ABSOLUTE's absolute value */
     if (c->st.fog_dist == GL_EYE_RADIAL_NV) {
@@ -536,20 +552,41 @@ static void lerp(struct gl_tnl_out *o, const struct gl_tnl_out *a, const struct 
     o->dist = a->dist + t * (b->dist - a->dist);
 }
 
-/* a vertex the clipping leaves */
-static void clipped(const struct gl_context *c, struct gl_tnl_out *v)
+/* a vertex the clipping leaves; under flat shading with the provoking
+ * vertex's colours fc (2.13.7) */
+static void clipped(const struct gl_context *c, struct gl_tnl_out *v, const GLfloat *fc)
 {
     v->clipmask = 0;
+    if (fc) memcpy(v->color, fc, sizeof v->color);
     window(c, v);
 }
 
-int gl_tnl_clip_line(const struct gl_context *c, struct gl_tnl_out *a, struct gl_tnl_out *b)
+/* a position that is not a number: nothing of its primitive is drawn (its
+ * clipmask has every plane, a comparison with it being false) */
+static int nan_vertex(const struct gl_tnl_out *v)
+{
+    u32 k;
+    for (k = 0; k < 4; k++)
+        if (v->clip[k] != v->clip[k] || v->eye[k] != v->eye[k]) return 1;
+    return 0;
+}
+
+int gl_tnl_clip_line(const struct gl_context *c, struct gl_tnl_out *a, struct gl_tnl_out *b,
+                     const struct gl_tnl_out *flat)
 {
     u32 any = a->clipmask | b->clipmask, p;
-    GLfloat t0 = 0.0f, t1 = 1.0f;
+    GLfloat t0 = 0.0f, t1 = 1.0f, fc[2][4];
     struct gl_tnl_out na, nb;
     if (a->clipmask & b->clipmask) return 0;
-    if (!any) return 1;
+    if (flat) memcpy(fc, flat->color, sizeof fc);       /* flat may be a or b */
+    if (!any) {
+        if (flat) {
+            memcpy(a->color, fc, sizeof fc);
+            memcpy(b->color, fc, sizeof fc);
+        }
+        return 1;
+    }
+    if (nan_vertex(a) || nan_vertex(b)) return 0;
     for (p = 0; p < GL_TNL_CLIP_PLANES; p++) {
         GLfloat da, db, t;
         int ia, ib;
@@ -561,6 +598,7 @@ int gl_tnl_clip_line(const struct gl_context *c, struct gl_tnl_out *a, struct gl
         if (!ia && !ib) return 0;
         if (ia && ib) continue;
         t = da / (da - db);
+        if (!(t == t)) return 0;        /* a distance that is not a number */
         if (!ia) {
             if (t > t0) t0 = t;
         } else if (t < t1) {
@@ -577,8 +615,8 @@ int gl_tnl_clip_line(const struct gl_context *c, struct gl_tnl_out *a, struct gl
     nb.edge = b->edge;
     *a = na;
     *b = nb;
-    clipped(c, a);
-    clipped(c, b);
+    clipped(c, a, flat ? &fc[0][0] : NULL);
+    clipped(c, b, flat ? &fc[0][0] : NULL);
     return 1;
 }
 
@@ -586,20 +624,29 @@ int gl_tnl_clip_line(const struct gl_context *c, struct gl_tnl_out *a, struct gl
  * outside of. Edge flags (2.13.8): a new vertex that begins the edge along
  * the plane begins a boundary edge; one that ends it continues the cut
  * edge with that edge's flag */
-u32 gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, struct gl_tnl_out *tmp, u32 cap)
+u32 gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, struct gl_tnl_out *tmp, u32 cap,
+                     const struct gl_tnl_out *flat)
 {
     struct gl_tnl_out *src = v, *dst = tmp;
     u32 any = 0, all = ~0u, i, p;
+    GLfloat fc[2][4];
     if (n < 3) return 0;
+    if (flat) memcpy(fc, flat->color, sizeof fc);       /* flat may be one of v */
     for (i = 0; i < n; i++) {
         any |= v[i].clipmask;
         all &= v[i].clipmask;
     }
     if (all) return 0;
-    if (!any) return n;
+    if (!any) {
+        if (flat)
+            for (i = 0; i < n; i++) memcpy(v[i].color, fc, sizeof fc);
+        return n;
+    }
+    for (i = 0; i < n; i++)
+        if (v[i].clipmask && nan_vertex(&v[i])) return 0;
     for (p = 0; p < GL_TNL_CLIP_PLANES; p++) {
         struct gl_tnl_out *sw;
-        GLfloat da, db;
+        GLfloat da, db, t = 0.0f;
         u32 m = 0;
         if (!((any >> p) & 1)) continue;
         db = plane_dist(c, &src[0], p);
@@ -610,16 +657,21 @@ u32 gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, st
             db = plane_dist(c, b, p);
             ia = da >= 0.0f;
             ib = db >= 0.0f;
+            /* where the edge crosses the plane, from its end inside */
+            if (ia != ib) {
+                t = ia ? da / (da - db) : db / (db - da);
+                if (!(t == t)) return 0;                /* a distance that is not a number */
+            }
             if (ia) {
                 if (m < cap) dst[m++] = *a;
                 if (!ib && m < cap) {
-                    lerp(&dst[m], a, b, da / (da - db));
+                    lerp(&dst[m], a, b, t);
                     dst[m].edge = 1;
                     dst[m].clipmask = 0;
                     m++;
                 }
             } else if (ib && m < cap) {
-                lerp(&dst[m], b, a, db / (db - da));
+                lerp(&dst[m], b, a, t);
                 dst[m].edge = a->edge;
                 dst[m].clipmask = 0;
                 m++;
@@ -633,7 +685,7 @@ u32 gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, st
     }
     for (i = 0; i < n; i++) {
         if (src != v) v[i] = src[i];
-        clipped(c, &v[i]);
+        clipped(c, &v[i], flat ? &fc[0][0] : NULL);
     }
     return n;
 }

@@ -261,7 +261,7 @@ static void rand_state(struct st_info *si)
 #define SWTNL_TOL 1e-4
 #endif
 
-static u32 nstate, nvert, ncmp, nmis, nback, nnormfix;
+static u32 nstate, nvert, ncmp, nmis, nback, nnormfix, nwskip;
 
 struct prog {
     struct ffvs_key vk;
@@ -360,6 +360,7 @@ static void differential(u32 states, u32 verts)
             struct gl_tnl_out out, pos;
             struct sh_interp_io io;
             s32 o;
+            int wdiv;
             in.pos[0] = (GLfloat)rnd(-3, 3); in.pos[1] = (GLfloat)rnd(-3, 3); in.pos[2] = (GLfloat)rnd(-3, 3);
             in.pos[3] = 1.0f;
             for (k = 0; k < 3; k++) in.normal[k] = (GLfloat)rnd(-1, 1);
@@ -378,10 +379,20 @@ static void differential(u32 states, u32 verts)
             o = ir_find_output(&P.vs, IR_SEM_POSITION, 0);
             for (k = 0; k < 4; k++) cmp("clip", s, v, k, out.clip[k], io.outputs[o][k], 1e-6);
             o = ir_find_output(&P.vs, IR_SEM_COLOR, 0);
-            for (k = 0; k < 4; k++) cmp("colour", s, v, k, out.color[0][k], io.outputs[o][k], SWTNL_TOL);
+            /* an eye w other than 1 (the arbitrary modelview): swtnl.c lights
+             * and reflects at eye / w (2.13.1, 2.10.4), the program at the
+             * undivided eye; letter() has GL's values for such a vertex */
+            wdiv = out.eye[3] != 1.0f;
+            if (wdiv) nwskip++;
+            if (!(wdiv && si.lighting))
+                for (k = 0; k < 4; k++) cmp("colour", s, v, k, out.color[0][k], io.outputs[o][k], SWTNL_TOL);
             for (u = 0; u < 2; u++) {
                 o = ir_find_output(&P.vs, IR_SEM_TEXCOORD, u);
                 if (o < 0) { CHECKF(0, "state %u: no TEXCOORD%u", s, u); continue; }
+                if (wdiv && (P.vk.tc_glgen[u][0] == FFVS_GLGEN_SPHERE || P.vk.tc_glgen[u][1] == FFVS_GLGEN_SPHERE ||
+                             P.vk.tc_glgen[u][0] == FFVS_GLGEN_REFLECTION || P.vk.tc_glgen[u][1] == FFVS_GLGEN_REFLECTION ||
+                             P.vk.tc_glgen[u][2] == FFVS_GLGEN_REFLECTION))
+                    continue;
                 for (k = 0; k < 4; k++) cmp(u ? "tc1" : "tc0", s, v, k, out.tc[u][k], io.outputs[o][k], SWTNL_TOL);
             }
             o = ir_find_output(&P.vs, IR_SEM_FOG, 0);
@@ -429,7 +440,9 @@ static void differential(u32 states, u32 verts)
             }
             CHECK(out.edge == 1);
             /* the back colour */
-            if (B.ok) {
+            if (B.ok && wdiv) {
+                /* not compared */
+            } else if (B.ok) {
                 struct sh_interp_io bo;
                 if (!prog_run(&B, &in, 1, &bo)) break;
                 o = ir_find_output(&B.vs, IR_SEM_COLOR, 0);
@@ -662,6 +675,43 @@ static void letter(void)
     in.normal[0] = 0; in.normal[1] = 16 * -0.3f; in.normal[2] = 16 * 0.954f;
     gl_tnl_vertex(C, &in, &o);
     CHECK(near4(o.color[0], 0.25 * 0.5, 0, 0, 1, 1e-6));
+    /* 2.13.1 with a w other than 1: the lights see the point x / w. A
+     * point light at (1, 0, 0), diffuse 1, attenuation 1 + 0.5 d; the
+     * vertex (2, 0, -4, 2) is the point (1, 0, -2): the light straight
+     * along n = (0, 0, 1) at d = 2, so the colour is the material's
+     * diffuse (0.5, 1, 0.25) / 2. (From the undivided (2, 0, -4): n.l =
+     * 0.97, d = 4.1.) The same point as (-2, 0, 4, -2). The reflection of
+     * the eye ray about n (2.10.4, ARB_texture_cube_map): u = (1, 0, -2) /
+     * sqrt(5), r = u - 2 (n.u) n = (1, 0, 2) / sqrt(5) for both */
+    reset();
+    f[0] = f[1] = f[2] = 0; f[3] = 1;
+    G(LightModelfv)(GL_LIGHT_MODEL_AMBIENT, f);
+    G(Lightfv)(GL_LIGHT0, GL_SPECULAR, f);
+    G(Lightfv)(GL_LIGHT0, GL_AMBIENT, f);
+    f[0] = f[1] = f[2] = 1; G(Lightfv)(GL_LIGHT0, GL_DIFFUSE, f);
+    f[0] = 1; f[1] = 0; f[2] = 0; f[3] = 1; G(Lightfv)(GL_LIGHT0, GL_POSITION, f);
+    G(Lightf)(GL_LIGHT0, GL_LINEAR_ATTENUATION, 0.5f);
+    f[0] = 0.5f; f[1] = 1; f[2] = 0.25f; f[3] = 1; G(Materialfv)(GL_FRONT, GL_DIFFUSE, f);
+    G(Enable)(GL_LIGHT0);
+    G(Enable)(GL_LIGHTING);
+    G(TexGeni)(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP_ARB);
+    G(TexGeni)(GL_T, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP_ARB);
+    G(TexGeni)(GL_R, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP_ARB);
+    G(Enable)(GL_TEXTURE_GEN_S);
+    G(Enable)(GL_TEXTURE_GEN_T);
+    G(Enable)(GL_TEXTURE_GEN_R);
+    CHECK(err() == GL_NO_ERROR);
+    gl_tnl_in_current(C, &in);
+    in.pos[0] = 2; in.pos[1] = 0; in.pos[2] = -4; in.pos[3] = 2;
+    gl_tnl_vertex(C, &in, &o);
+    CHECK(near4(o.eye, 2, 0, -4, 2, 0));                /* the eye coordinates stay as they are */
+    CHECK(near4(o.color[0], 0.25, 0.5, 0.125, 1, 1e-6));
+    CHECK(near4(o.tc[0], 1 / sqrt(5.0), 0, 2 / sqrt(5.0), 1, 1e-6));
+    in.pos[0] = -2; in.pos[2] = 4; in.pos[3] = -2;
+    gl_tnl_vertex(C, &in, &o);
+    CHECK(near4(o.color[0], 0.25, 0.5, 0.125, 1, 1e-6));
+    CHECK(near4(o.tc[0], 1 / sqrt(5.0), 0, 2 / sqrt(5.0), 1, 1e-6));
+    G(Lightf)(GL_LIGHT0, GL_LINEAR_ATTENUATION, 0.0f);
     reset();
 }
 
@@ -833,7 +883,7 @@ static void clip_lines(u32 count)
         a0 = a;
         b0 = b;
         tol = 2e-5 * (scale_of(&a) > scale_of(&b) ? scale_of(&a) : scale_of(&b));
-        r = gl_tnl_clip_line(C, &a, &b);
+        r = gl_tnl_clip_line(C, &a, &b, NULL);
         nline++;
         if (r) {
             int ok = left_ok(&a) && left_ok(&b);
@@ -907,7 +957,7 @@ static void clip_polys(u32 count)
             if (2e-5 * scale_of(&v[i]) > tol) tol = 2e-5 * scale_of(&v[i]);
         }
         memcpy(v0, v, sizeof v0);
-        m = gl_tnl_clip_poly(C, v, nv, tmp, 4 + GL_TNL_CLIP_PLANES);
+        m = gl_tnl_clip_poly(C, v, nv, tmp, 4 + GL_TNL_CLIP_PLANES, NULL);
         npoly++;
         if (m) npoly_in++;
         if (m && anymask) npoly_cut++;
@@ -994,7 +1044,7 @@ static void clip_cases(void)
         v[i].edge = 0;
         v[i].tc[0][0] = quad[i][0] * 3;
     }
-    n = gl_tnl_clip_poly(C, v, 4, tmp, 8 + GL_TNL_CLIP_PLANES);
+    n = gl_tnl_clip_poly(C, v, 4, tmp, 8 + GL_TNL_CLIP_PLANES, NULL);
     CHECK(n == 4);
     for (i = 0; i < n; i++) {
         CHECK(fabs(fabs(v[i].clip[0]) - 1) < 1e-6 && fabs(fabs(v[i].clip[1]) - 1) < 1e-6 && v[i].edge == 1);
@@ -1026,7 +1076,7 @@ static void clip_cases(void)
     in.pos[0] = 0; in.pos[1] = 1; gl_tnl_vertex(C, &in, &v[2]);
     v[0].edge = 1; v[1].edge = 0; v[2].edge = 1;
     CHECK(v[1].clipmask == GL_TNL_CLIP_USER(5));
-    n = gl_tnl_clip_poly(C, v, 3, tmp, 8 + GL_TNL_CLIP_PLANES);
+    n = gl_tnl_clip_poly(C, v, 3, tmp, 8 + GL_TNL_CLIP_PLANES, NULL);
     CHECK(n == 4 && v[0].clip[0] == 0.0f && fabs(v[1].clip[0] - 0.5) < 1e-6 && v[1].clip[1] == 0.0f &&
           fabs(v[2].clip[0] - 0.5) < 1e-6 && fabs(v[2].clip[1] - 0.5) < 1e-6 && v[3].clip[1] == 1.0f);
     /* the edge 0-1 keeps its flag to the cut, the cut is a boundary edge,
@@ -1035,33 +1085,105 @@ static void clip_cases(void)
     /* a line through it: (-3, 0) to (3, 0) is left from x = -1 to 0.5 */
     in.pos[0] = -3; in.pos[1] = 0; gl_tnl_vertex(C, &in, &a);
     in.pos[0] = 3; gl_tnl_vertex(C, &in, &b);
-    CHECK(gl_tnl_clip_line(C, &a, &b) == 1 && fabs(a.clip[0] + 1) < 1e-6 && fabs(b.clip[0] - 0.5) < 1e-6 &&
+    CHECK(gl_tnl_clip_line(C, &a, &b, NULL) == 1 && fabs(a.clip[0] + 1) < 1e-6 && fabs(b.clip[0] - 0.5) < 1e-6 &&
           a.clipmask == 0 && b.clipmask == 0 && fabs(a.win[0]) < 1e-4 && fabs(b.win[0] - 24) < 1e-4);
     /* both ends outside one plane; outside different planes past a corner */
     in.pos[0] = 2; in.pos[1] = -3; gl_tnl_vertex(C, &in, &a);
     in.pos[0] = 3; in.pos[1] = 3; gl_tnl_vertex(C, &in, &b);
-    CHECK(gl_tnl_clip_line(C, &a, &b) == 0);
+    CHECK(gl_tnl_clip_line(C, &a, &b, NULL) == 0);
     G(Disable)(GL_CLIP_PLANE0 + 5);
     in.pos[0] = 0.5f; in.pos[1] = -2; gl_tnl_vertex(C, &in, &a);
     in.pos[0] = 2; in.pos[1] = -0.5f; gl_tnl_vertex(C, &in, &b);
-    CHECK(a.clipmask == 0x04 && b.clipmask == 0x02 && gl_tnl_clip_line(C, &a, &b) == 0);
+    CHECK(a.clipmask == 0x04 && b.clipmask == 0x02 && gl_tnl_clip_line(C, &a, &b, NULL) == 0);
+    /* GL_FLAT (2.13.7): every vertex left has the provoking vertex's two
+     * colours, a new one too; without it a new vertex's are interpolated */
+    {
+        struct gl_tnl_out a0, b0;
+        in.pos[0] = -3; in.pos[1] = 0; gl_tnl_vertex(C, &in, &a0);
+        in.pos[0] = 3; gl_tnl_vertex(C, &in, &b0);
+        a0.color[0][0] = 1; a0.color[0][1] = 0; a0.color[1][2] = 0.5f;
+        b0.color[0][0] = 0; b0.color[0][1] = 1; b0.color[1][2] = 0.25f;
+        a = a0; b = b0;
+        CHECK(gl_tnl_clip_line(C, &a, &b, NULL) == 1 && fabs(a.color[0][0] - 2 / 3.0) < 1e-6 &&
+              fabs(b.color[0][1] - 2 / 3.0) < 1e-6);
+        a = a0; b = b0;
+        CHECK(gl_tnl_clip_line(C, &a, &b, &b) == 1 && fabs(a.clip[0] + 1) < 1e-6 &&
+              memcmp(a.color, b0.color, sizeof a.color) == 0 && memcmp(b.color, b0.color, sizeof b.color) == 0);
+        /* a line wholly inside takes them too */
+        in.pos[0] = -0.5f; gl_tnl_vertex(C, &in, &a);
+        in.pos[0] = 0.5f; gl_tnl_vertex(C, &in, &b);
+        memcpy(a.color, a0.color, sizeof a.color);
+        memcpy(b.color, b0.color, sizeof b.color);
+        CHECK(gl_tnl_clip_line(C, &a, &b, &b) == 1 && memcmp(a.color, b0.color, sizeof a.color) == 0);
+        /* a triangle with a corner outside, the last vertex provoking, itself the one clipped away */
+        in.pos[0] = 0; in.pos[1] = 0; gl_tnl_vertex(C, &in, &v[0]);
+        in.pos[0] = 0; in.pos[1] = 0.5f; gl_tnl_vertex(C, &in, &v[1]);
+        in.pos[0] = 2; in.pos[1] = 0; gl_tnl_vertex(C, &in, &v[2]);
+        memset(v[0].color, 0, sizeof v[0].color);
+        memset(v[1].color, 0, sizeof v[1].color);
+        memcpy(v[2].color, b0.color, sizeof b0.color);
+        memcpy(v + 10, v, 3 * sizeof v[0]);
+        n = gl_tnl_clip_poly(C, v, 3, tmp, 8 + GL_TNL_CLIP_PLANES, &v[2]);
+        CHECK(n == 4);
+        for (i = 0; i < n; i++) CHECK(memcmp(v[i].color, b0.color, sizeof b0.color) == 0);
+        memcpy(v, v + 10, 3 * sizeof v[0]);
+        n = gl_tnl_clip_poly(C, v, 3, tmp, 8 + GL_TNL_CLIP_PLANES, NULL);
+        CHECK(n == 4 && v[0].color[0][1] == 0.0f && fabs(v[2].color[0][1] - 0.5) < 1e-6 &&
+              fabs(v[3].color[0][1] - 0.5) < 1e-6);
+        /* inside: unchanged but for the colours */
+        in.pos[0] = 0.5f; gl_tnl_vertex(C, &in, &v[2]);
+        memcpy(v[2].color, b0.color, sizeof b0.color);
+        n = gl_tnl_clip_poly(C, v, 3, tmp, 8 + GL_TNL_CLIP_PLANES, &v[2]);
+        CHECK(n == 3 && memcmp(v[0].color, b0.color, sizeof b0.color) == 0);
+    }
+    /* a coordinate that is not a number: the primitive is dropped,
+     * whichever vertex has it and whatever the others are */
+    {
+        GLfloat bad[4] = { 0, 0, 0, 1 }, good[4] = { 0.25f, 0.25f, 0, 1 }, out2[4] = { 3, 0.25f, 0, 1 };
+        bad[0] = (GLfloat)NAN;
+        gl_tnl_position(C, bad, &a);
+        gl_tnl_position(C, good, &b);
+        CHECK(a.clipmask != 0 && b.clipmask == 0);
+        CHECK(gl_tnl_clip_line(C, &a, &b, NULL) == 0);
+        gl_tnl_position(C, bad, &a);
+        gl_tnl_position(C, good, &b);
+        CHECK(gl_tnl_clip_line(C, &b, &a, NULL) == 0);
+        gl_tnl_position(C, good, &v[0]);
+        gl_tnl_position(C, bad, &v[1]);
+        good[1] = -0.25f;
+        gl_tnl_position(C, good, &v[2]);
+        CHECK(gl_tnl_clip_poly(C, v, 3, tmp, 8 + GL_TNL_CLIP_PLANES, NULL) == 0);
+        /* between two vertices outside the same plane */
+        gl_tnl_position(C, out2, &v[0]);
+        gl_tnl_position(C, bad, &v[1]);
+        out2[1] = -0.25f;
+        gl_tnl_position(C, out2, &v[2]);
+        gl_tnl_position(C, good, &v[3]);
+        CHECK(gl_tnl_clip_poly(C, v, 4, tmp, 8 + GL_TNL_CLIP_PLANES, NULL) == 0);
+        /* an infinite one */
+        bad[0] = (GLfloat)INFINITY;
+        gl_tnl_position(C, bad, &a);
+        gl_tnl_position(C, good, &b);
+        if (gl_tnl_clip_line(C, &a, &b, NULL))
+            CHECK(a.clip[0] == a.clip[0] && b.clip[0] == b.clip[0] && fabs(a.clip[0]) <= 1.0f + 1e-5f);
+    }
     /* fewer than three vertices, everything outside, and a cap too small for the result */
-    CHECK(gl_tnl_clip_poly(C, v, 2, tmp, 8) == 0);
+    CHECK(gl_tnl_clip_poly(C, v, 2, tmp, 8, NULL) == 0);
     for (i = 0; i < 3; i++) {
         in.pos[0] = 3 + (GLfloat)i; in.pos[1] = (GLfloat)i * (GLfloat)i;
         gl_tnl_vertex(C, &in, &v[i]);
     }
-    CHECK(gl_tnl_clip_poly(C, v, 3, tmp, 8) == 0);
+    CHECK(gl_tnl_clip_poly(C, v, 3, tmp, 8, NULL) == 0);
     in.pos[0] = 1.5f; in.pos[1] = 0; gl_tnl_vertex(C, &in, &v[0]);    /* a triangle over three sides: 6 vertices */
     in.pos[0] = -0.5f; in.pos[1] = 1.5f; gl_tnl_vertex(C, &in, &v[1]);
     in.pos[0] = -0.5f; in.pos[1] = -1.5f; gl_tnl_vertex(C, &in, &v[2]);
     memcpy(v + 10, v, 3 * sizeof v[0]);
-    n = gl_tnl_clip_poly(C, v, 3, tmp, 8 + GL_TNL_CLIP_PLANES);
+    n = gl_tnl_clip_poly(C, v, 3, tmp, 8 + GL_TNL_CLIP_PLANES, NULL);
     CHECK(n == 6);
     memset(&v[4], 0x5a, sizeof v[4]);
     memset(&tmp[4], 0x5a, sizeof tmp[4]);
     memcpy(v, v + 10, 3 * sizeof v[0]);
-    n = gl_tnl_clip_poly(C, v, 3, tmp, 4);
+    n = gl_tnl_clip_poly(C, v, 3, tmp, 4, NULL);
     CHECK(n <= 4 && ((const u8 *)&v[4])[0] == 0x5a && ((const u8 *)&tmp[4])[0] == 0x5a);
     reset();
 }
@@ -1083,8 +1205,9 @@ int main(int argc, char **argv)
     CHECK(F.bad_headers == 0);
     teardown();
     printf("test_gl_swtnl: %u states, %u vertices (%u back colours), %u values against the vertex program, %u differ "
-           "(%u programs built with GL_NORMALIZE where ffmap.c leaves it out); "
+           "(%u programs built with GL_NORMALIZE where ffmap.c leaves it out; %u vertices with an eye w other than 1: "
+           "position, coordinates without a reflection, fog and clipping compared); "
            "%u lines (%u left, %u cut), %u polygons (%u left, %u cut), %u sampled points\n",
-           nstate, nvert, nback, ncmp, nmis, nnormfix, nline, nline_in, nline_cut, npoly, npoly_in, npoly_cut, nsample);
+           nstate, nvert, nback, ncmp, nmis, nnormfix, nwskip, nline, nline_in, nline_cut, npoly, npoly_in, npoly_cut, nsample);
     return done("test_gl_swtnl");
 }
