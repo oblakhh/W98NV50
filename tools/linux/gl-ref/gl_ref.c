@@ -115,6 +115,17 @@ static const struct { const char *scene, *why; } known[] = {
     { "attrib/color-buffer drawn after a pop over glDrawBuffer(GL_NONE) ",
       "gl-ref's pbuffer (GL_DRAW_BUFFER GL_BACK, GL_READ_BUFFER GL_FRONT): after glDrawBuffer(GL_NONE) and back to "
       "GL_BACK, by the calls as by the pop alike, Mesa's draws reach no buffer that glReadPixels of either reads" },
+    /* docs/plans/gl11-plan.md WP5, 2026-11-20, Mesa 26.0.8 */
+    { "wide/lines GL_LINE_WIDTH_RANGE", "Mesa's lines go to 255 (gl/: 1..10, Mesa nv50's)" },
+    { "wide/points GL_POINT_SIZE_RANGE", "Mesa's points go to 256 (gl/: 1..64, Mesa nv50's)" },
+    { "edgeflag/arrays GL_TRIANGLE_STRIP", "Mesa takes the current edge flag for a strip's vertices; GL 1.1 2.6.2 "
+                                           "flags only separate triangles, quadrilaterals and polygons" },
+    { "wide/smooth-points a point", "llvmpipe draws GL_POINT_SMOOTH points aliased (no pixel in part; their coverage "
+                                    "sums within 5 %)" },
+    { "wide/smooth-polygons ", "llvmpipe draws GL_POLYGON_SMOOTH polygons aliased" },
+    { "stipple/line-polymode ", "llvmpipe's stipple counter in polygon mode GL_LINE follows none of the three "
+                                "readings; the card starts it at each polygon and runs it on around the edges "
+                                "(Mesa's tnl RESET_STIPPLE), as the scene judges" },
 };
 static unsigned nknown;
 

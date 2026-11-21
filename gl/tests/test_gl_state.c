@@ -20,6 +20,282 @@ static void draw(void)
     G(Flush)();
 }
 
+/* the n-th value written to method m since the last log reset, ~0u if none */
+static u32 nth(u32 mthd, u32 n) { return fake_nth(&F, S3, mthd, n); }
+
+/* the methods written between VERTEX_BEGIN_GL and VERTEX_END_GL of the
+ * last draw: EDGEFLAG's values in order (up to 8), and the count of inline
+ * indices (VB_ELEMENT_U32's data words) */
+static u32 edge_writes(u32 *vals, u32 *nidx)
+{
+    u32 i, begin = ~0u, n = 0;
+    G(Flush)();                         /* the fake decodes what is kicked */
+    for (i = 0; i < F.nlog; i++)
+        if (F.log[i].subc == S3 && F.log[i].mthd == NV50_3D_VERTEX_BEGIN_GL) begin = i;
+    *nidx = 0;
+    if (begin == ~0u) return 0;
+    for (i = begin + 1; i < F.nlog && !(F.log[i].subc == S3 && F.log[i].mthd == NV50_3D_VERTEX_END_GL); i++) {
+        if (F.log[i].subc != S3) continue;
+        if (F.log[i].mthd == NV50_3D_EDGEFLAG && n < 8) vals[n++] = F.log[i].val;
+        if (F.log[i].mthd == NV50_3D_VB_ELEMENT_U32) (*nidx)++;
+    }
+    return n;
+}
+
+/* docs/plans/gl11-plan.md WP5: the rasterisation state and what goes to
+ * the channel for it (nv50_state.c's sequences, hwstate.c) */
+static void wp5(void)
+{
+    static const GLboolean yes = GL_TRUE;
+    GLint iv[4];
+    GLfloat fv[2];
+    GLubyte pat[34 * 8], back[34 * 8];
+    u32 ev[8], nidx, n, i, j;
+    setup_opts = GL_OPT_EXT_TEST;       /* the pending ranges answer (caps.c) */
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    /* table 6.12, 6.15, 6.5's initial values */
+    G(GetIntegerv)(GL_LINE_STIPPLE_PATTERN, iv);
+    G(GetIntegerv)(GL_LINE_STIPPLE_REPEAT, iv + 1);
+    G(GetIntegerv)(GL_LOGIC_OP_MODE, iv + 2);
+    G(GetIntegerv)(GL_EDGE_FLAG, iv + 3);
+    CHECK(iv[0] == 0xffff && iv[1] == 1 && iv[2] == GL_COPY && iv[3] == GL_TRUE);
+    memset(back, 0, sizeof back);
+    G(GetPolygonStipple)(back);
+    for (i = 0; i < 128; i++) CHECK(back[i] == 0xff);
+    CHECK(G(IsEnabled)(GL_LINE_STIPPLE) == GL_FALSE && G(IsEnabled)(GL_POLYGON_STIPPLE) == GL_FALSE &&
+          G(IsEnabled)(GL_COLOR_LOGIC_OP) == GL_FALSE);
+    G(GetFloatv)(GL_LINE_WIDTH_RANGE, fv);
+    CHECK(fv[0] == 1.0f && fv[1] == GL_LINE_WIDTH_MAX);
+    /* the line stipple: LINE_STIPPLE = pattern << 8 | factor - 1, the
+     * factor clamped to [1, 256]; an all-ones pattern stipples nothing */
+    G(LineStipple)(0, 0x0f0f);
+    G(GetIntegerv)(GL_LINE_STIPPLE_REPEAT, iv);
+    CHECK(iv[0] == 1);
+    G(LineStipple)(300, 0x0f0f);
+    G(GetIntegerv)(GL_LINE_STIPPLE_REPEAT, iv);
+    G(GetIntegerv)(GL_LINE_STIPPLE_PATTERN, iv + 1);
+    CHECK(iv[0] == 256 && iv[1] == 0x0f0f);
+    G(Enable)(GL_LINE_STIPPLE);
+    draw();
+    CHECK(m3(NV50_3D_LINE_STIPPLE_ENABLE) == 1 && m3(NV50_3D_LINE_STIPPLE) == (0x0f0fu << 8 | 255u));
+    G(LineStipple)(3, 0xffff);
+    draw();
+    CHECK(m3(NV50_3D_LINE_STIPPLE_ENABLE) == 0);
+    G(LineStipple)(3, 0x1234);
+    draw();
+    CHECK(m3(NV50_3D_LINE_STIPPLE_ENABLE) == 1 && m3(NV50_3D_LINE_STIPPLE) == (0x1234u << 8 | 2u));
+    G(Disable)(GL_LINE_STIPPLE);
+    draw();
+    CHECK(m3(NV50_3D_LINE_STIPPLE_ENABLE) == 0);
+    G(Begin)(GL_LINES);
+    G(LineStipple)(1, 1);
+    G(End)();
+    CHECK(G(GetError)() == GL_INVALID_OPERATION);
+    /* the logic operation: GL's numbers, blending off while it is on */
+    G(Enable)(GL_BLEND);
+    G(LogicOp)(GL_XOR);
+    G(Enable)(GL_COLOR_LOGIC_OP);
+    draw();
+    CHECK(m3(NV50_3D_BLEND_ENABLE(0)) == 0 && m3(NV50_3D_LOGIC_OP_ENABLE) == 1 && m3(NV50_3D_LOGIC_OP) == 0x1506);
+    G(LogicOp)(0x1510);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    G(LogicOp)(GL_SET);
+    G(GetIntegerv)(GL_LOGIC_OP_MODE, iv);
+    draw();
+    CHECK(iv[0] == GL_SET && m3(NV50_3D_LOGIC_OP) == 0x150f);
+    G(Disable)(GL_COLOR_LOGIC_OP);
+    draw();
+    CHECK(m3(NV50_3D_BLEND_ENABLE(0)) == 1 && m3(NV50_3D_LOGIC_OP_ENABLE) == 0);
+    G(Disable)(GL_BLEND);
+    G(LogicOp)(GL_COPY);
+    /* the polygon stipple: unpacked as a GL_BITMAP image, packed back the
+     * same; the hardware's row i is GL's row (47 - i) mod 32 on this
+     * drawable, each word the row's bytes in memory order */
+    for (i = 0; i < 32; i++) {
+        pat[4 * i] = (GLubyte)i;
+        pat[4 * i + 1] = (GLubyte)(0x80 | i);
+        pat[4 * i + 2] = (GLubyte)~i;
+        pat[4 * i + 3] = 0x5a;
+    }
+    G(PolygonStipple)(pat);
+    G(Enable)(GL_POLYGON_STIPPLE);
+    fake_log_reset(&F);
+    draw();
+    CHECK(m3(NV50_3D_POLYGON_STIPPLE_ENABLE) == 1 && fake_count(&F, S3, NV50_3D_POLYGON_STIPPLE_PATTERN(0)) == 1);
+    for (i = 0; i < 32; i++) {
+        u32 r = (47u - i) & 31u;
+        CHECK(m3(NV50_3D_POLYGON_STIPPLE_PATTERN(i)) == (r | (0x80u | r) << 8 | (u32)(GLubyte)~r << 16 | 0x5au << 24));
+    }
+    fake_log_reset(&F);
+    draw();
+    CHECK(fake_count(&F, S3, NV50_3D_POLYGON_STIPPLE_PATTERN(0)) == 0);   /* sent once a change */
+    memset(back, 0, sizeof back);
+    G(GetPolygonStipple)(back);
+    CHECK(!memcmp(back, pat, 128));
+    /* unpack: row length 40, skip 1 row and 3 pixels, alignment 8, LSB
+     * first: row i's bit j at bit 3 + j of the row's 8 bytes */
+    memset(pat, 0, sizeof pat);
+    for (i = 0; i < 32; i++)
+        for (j = 0; j < 32; j++)
+            if ((i * 7 + j * 3) % 5 == 0) pat[(i + 1) * 8 + (3 + j) / 8] |= (GLubyte)(1u << ((3 + j) & 7));
+    /* the store as WP3's glPixelStorei will set it (pixel.c refuses all
+     * but the alignment until then) */
+    C->unpack.row_length = 40;
+    C->unpack.skip_rows = 1;
+    C->unpack.skip_pixels = 3;
+    C->unpack.alignment = 8;
+    C->unpack.lsb_first = GL_TRUE;
+    G(PolygonStipple)(pat);
+    for (i = 0; i < 32; i++)
+        for (j = 0; j < 32; j++)
+            CHECK(((C->st.poly_stipple[i] >> (31 - j)) & 1u) == ((i * 7 + j * 3) % 5 == 0));
+    memset(&C->unpack, 0, sizeof C->unpack);
+    C->unpack.alignment = 4;
+    /* pack: alignment 1, rows of 40 bits (5 bytes), LSB first, 4 pixels skipped;
+     * the bits around the image kept */
+    memset(back, 0xee, sizeof back);
+    C->pack.alignment = 1;
+    C->pack.row_length = 40;
+    C->pack.lsb_first = GL_TRUE;
+    C->pack.skip_pixels = 4;
+    G(GetPolygonStipple)(back);
+    for (i = 0; i < 32; i++)
+        for (j = 0; j < 32; j++)
+            CHECK(((back[i * 5 + (4 + j) / 8] >> ((4 + j) & 7)) & 1u) == ((i * 7 + j * 3) % 5 == 0));
+    CHECK((back[0] & 0x0f) == 0x0e && back[32 * 5] == 0xee);
+    memset(&C->pack, 0, sizeof C->pack);
+    C->pack.alignment = 4;
+    G(Disable)(GL_POLYGON_STIPPLE);
+    CHECK(G(GetError)() == GL_NO_ERROR);
+    /* edge flags: none sent in fill mode, nor for strips; in line mode the
+     * vertices as index runs with EDGEFLAG between them, 1 again after */
+    G(Begin)(GL_TRIANGLES);
+    G(EdgeFlag)(GL_TRUE); G(Vertex2f)(0, 0);
+    G(EdgeFlag)(GL_FALSE); G(Vertex2f)(4, 0);
+    G(EdgeFlag)(GL_TRUE); G(Vertex2f)(0, 4);
+    fake_log_reset(&F);
+    G(End)();
+    CHECK(edge_writes(ev, &nidx) == 0 && fake_count(&F, S3, NV50_3D_VERTEX_BUFFER_FIRST) == 1);
+    G(PolygonMode)(GL_BACK, GL_LINE);
+    G(Begin)(GL_TRIANGLES);
+    G(EdgeFlag)(GL_TRUE); G(Vertex2f)(0, 0);
+    G(EdgeFlag)(GL_FALSE); G(Vertex2f)(4, 0);
+    G(EdgeFlagv)(&yes);
+    G(Vertex2f)(0, 4);
+    G(EdgeFlag)(GL_FALSE);
+    fake_log_reset(&F);
+    G(End)();
+    n = edge_writes(ev, &nidx);
+    CHECK(n == 2 && ev[0] == 0 && ev[1] == 1 && nidx == 3 && F.draw.n == 3);
+    CHECK(fake_count(&F, S3, NV50_3D_VERTEX_BUFFER_FIRST) == 0);
+    CHECK(F.draw.index[1] == F.draw.index[0] + 1 && F.draw.index[2] == F.draw.index[0] + 2);
+    G(GetIntegerv)(GL_EDGE_FLAG, iv);
+    CHECK(iv[0] == GL_FALSE && G(GetError)() == GL_NO_ERROR);
+    /* every flag FALSE: one run; a strip has no flags */
+    G(Begin)(GL_QUADS);
+    for (i = 0; i < 8; i++) G(Vertex2f)((GLfloat)i, (GLfloat)(i & 2));
+    fake_log_reset(&F);
+    G(End)();
+    n = edge_writes(ev, &nidx);
+    CHECK(n == 2 && ev[0] == 0 && ev[1] == 1 && nidx == 8 && F.draw.n == 8);
+    G(Begin)(GL_TRIANGLE_STRIP);
+    for (i = 0; i < 4; i++) G(Vertex2f)((GLfloat)i, (GLfloat)(i & 1));
+    fake_log_reset(&F);
+    G(End)();
+    CHECK(edge_writes(ev, &nidx) == 0 && F.draw.n == 4);
+    G(EdgeFlag)(GL_TRUE);
+    /* arrays: the edge flag array by glDrawArrays, glDrawElements and
+     * glArrayElement, the current flag where it is off */
+    {
+        static const GLfloat v[12] = { 0, 0, 4, 0, 4, 4, 0, 4, 8, 0, 8, 4 };
+        static const GLboolean ef[6] = { 1, 1, 0, 1, 0, 0 };
+        static const GLushort ix[6] = { 5, 4, 1, 0, 2, 3 };
+        G(VertexPointer)(2, GL_FLOAT, 0, v);
+        G(EdgeFlagPointer)(0, ef);
+        G(EnableClientState)(GL_VERTEX_ARRAY);
+        G(EnableClientState)(GL_EDGE_FLAG_ARRAY);
+        fake_log_reset(&F);
+        G(DrawArrays)(GL_TRIANGLES, 0, 6);
+        n = edge_writes(ev, &nidx);
+        CHECK(n == 4 && ev[0] == 0 && ev[1] == 1 && ev[2] == 0 && ev[3] == 1 && nidx == 6 && F.draw.n == 6);
+        for (i = 0; i < 6; i++) CHECK(F.draw.index[i] == i && F.draw.attr[i][0][0] == v[2 * i]);
+        fake_log_reset(&F);
+        G(DrawElements)(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, ix);
+        n = edge_writes(ev, &nidx);     /* flags 0 0 1 1 0 1 */
+        CHECK(n == 4 && ev[0] == 0 && ev[1] == 1 && ev[2] == 0 && ev[3] == 1 && nidx == 6 && F.draw.n == 6);
+        for (i = 0; i < 6; i++) CHECK(F.draw.attr[i][0][0] == v[2 * ix[i]] && F.draw.attr[i][0][1] == v[2 * ix[i] + 1]);
+        G(PolygonMode)(GL_BACK, GL_FILL);
+        fake_log_reset(&F);
+        G(DrawArrays)(GL_TRIANGLES, 0, 6);
+        CHECK(edge_writes(ev, &nidx) == 0 && nidx == 0);
+        G(PolygonMode)(GL_FRONT, GL_POINT);
+        G(DisableClientState)(GL_EDGE_FLAG_ARRAY);
+        G(EdgeFlag)(GL_FALSE);
+        fake_log_reset(&F);
+        G(DrawArrays)(GL_TRIANGLES, 0, 3);
+        n = edge_writes(ev, &nidx);
+        CHECK(n == 2 && ev[0] == 0 && ev[1] == 1 && F.draw.n == 3);
+        G(EdgeFlag)(GL_TRUE);
+        fake_log_reset(&F);
+        G(DrawArrays)(GL_TRIANGLES, 0, 3);
+        CHECK(edge_writes(ev, &nidx) == 0 && fake_count(&F, S3, NV50_3D_VERTEX_BUFFER_FIRST) == 1);
+        G(EnableClientState)(GL_EDGE_FLAG_ARRAY);
+        G(Begin)(GL_TRIANGLES);
+        G(ArrayElement)(2);             /* takes its flag (2.8) */
+        G(ArrayElement)(1);
+        G(ArrayElement)(4);
+        fake_log_reset(&F);
+        G(End)();
+        n = edge_writes(ev, &nidx);
+        CHECK(n == 4 && ev[0] == 0 && ev[1] == 1 && ev[2] == 0 && ev[3] == 1 && F.draw.n == 3);
+        G(GetIntegerv)(GL_EDGE_FLAG, iv);
+        CHECK(iv[0] == GL_FALSE);
+        G(EdgeFlag)(GL_TRUE);
+        G(DisableClientState)(GL_EDGE_FLAG_ARRAY);
+        G(DisableClientState)(GL_VERTEX_ARRAY);
+        G(PolygonMode)(GL_FRONT_AND_BACK, GL_FILL);
+    }
+    /* wide and smooth lines and points: up to the pending ranges' tops
+     * under GL_OPT_EXT_TEST */
+    G(LineWidth)(7.0f);
+    G(PointSize)(5.5f);
+    G(Enable)(GL_LINE_SMOOTH);
+    G(Enable)(GL_POINT_SMOOTH);
+    draw();
+    CHECK(f3(NV50_3D_LINE_WIDTH) == 7.0f && f3(NV50_3D_POINT_SIZE) == 5.5f);
+    CHECK(m3(NV50_3D_LINE_SMOOTH_ENABLE) == 1 && m3(NV50_3D_POINT_SMOOTH_ENABLE) == 1);
+    G(LineWidth)(20.0f);
+    G(PointSize)(100.0f);
+    draw();
+    CHECK(f3(NV50_3D_LINE_WIDTH) == GL_LINE_WIDTH_MAX && f3(NV50_3D_POINT_SIZE) == GL_POINT_SIZE_MAX);
+    G(LineWidth)(1.0f);
+    G(PointSize)(1.0f);
+    /* the stencil clear under the write mask: STENCIL_FRONT_MASK before
+     * the clear (M7) */
+    G(StencilMask)(0x3c);
+    fake_log_reset(&F);
+    G(Clear)(GL_STENCIL_BUFFER_BIT);
+    G(Flush)();
+    CHECK(fake_count(&F, S3, NV50_3D_CLEAR_BUFFERS) == 1 && nth(NV50_3D_CLEAR_BUFFERS, 0) == NV50_3D_CLEAR_BUFFERS_S);
+    CHECK(fake_count(&F, S3, NV50_3D_STENCIL_FRONT_MASK) == 1 && nth(NV50_3D_STENCIL_FRONT_MASK, 0) == 0x3c);
+    G(StencilMask)(~0u);
+    G(Clear)(GL_STENCIL_BUFFER_BIT);
+    G(Flush)();
+    CHECK(m3(NV50_3D_STENCIL_FRONT_MASK) == 0xff);
+    CHECK(G(GetError)() == GL_NO_ERROR && F.bad_headers == 0);
+    teardown();
+    /* forced FSAA: no point and line smoothing (st_atom_rasterizer.c) */
+    setup_fsaa = 4;
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    G(Enable)(GL_LINE_SMOOTH);
+    G(Enable)(GL_POINT_SMOOTH);
+    draw();
+    CHECK(D->ms == 4 && m3(NV50_3D_LINE_SMOOTH_ENABLE) == 0 && m3(NV50_3D_POINT_SMOOTH_ENABLE) == 0);
+    teardown();
+    setup_fsaa = 0;
+    setup_opts = 0;
+}
+
 int main(void)
 {
     GLint iv[16];
@@ -135,12 +411,19 @@ int main(void)
     /* a cap that is not drawn yet: accepted, logged once; lighting is drawn (G21): no line */
     {
         u32 lines = F.lines;
-        G(Enable)(GL_LINE_STIPPLE);
-        CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(GL_LINE_STIPPLE) == GL_TRUE);
+        G(Enable)(GL_POLYGON_SMOOTH);
+        CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(GL_POLYGON_SMOOTH) == GL_TRUE);
         CHECK(F.lines == lines + 1 && strstr(F.last_line, "not implemented"));
-        G(Enable)(GL_LINE_STIPPLE);
+        G(Enable)(GL_POLYGON_SMOOTH);
         CHECK(F.lines == lines + 1);
+        G(Disable)(GL_POLYGON_SMOOTH);
+        G(Enable)(GL_LINE_STIPPLE);     /* drawn since WP5: no line */
+        G(Enable)(GL_POLYGON_STIPPLE);
+        G(Enable)(GL_COLOR_LOGIC_OP);
+        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines + 1);
         G(Disable)(GL_LINE_STIPPLE);
+        G(Disable)(GL_POLYGON_STIPPLE);
+        G(Disable)(GL_COLOR_LOGIC_OP);
         G(Enable)(GL_LIGHTING);
         CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(GL_LIGHTING) == GL_TRUE && F.lines == lines + 1);
         G(Disable)(GL_LIGHTING);
@@ -442,5 +725,6 @@ int main(void)
         G(PixelStorei)(GL_UNPACK_ALIGNMENT, 4);
     }
     teardown();
+    wp5();
     return done("test_gl_state");
 }
