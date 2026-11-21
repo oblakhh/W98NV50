@@ -670,9 +670,10 @@ static void test_getmap(void)
     CHECK(dd[0] == 0.5 && dd[1] == 1.5);
     G(GetIntegerv)(GL_AUTO_NORMAL, iv);
     CHECK(iv[0] == 0 && G(GetError)() == GL_NO_ERROR);
-    /* GL_MAX_EVAL_ORDER waits for its scene (caps.c pending): not answered here */
+    /* GL_MAX_EVAL_ORDER is reported (caps.c limits[], eval/order-max) */
+    iv[0] = 0;
     G(GetIntegerv)(GL_MAX_EVAL_ORDER, iv);
-    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    CHECK(iv[0] == GL_EVAL_ORDER && G(GetError)() == GL_NO_ERROR);
 }
 
 static void test_errors(void)

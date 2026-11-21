@@ -163,7 +163,7 @@ static void errors_and_depth(void)
     G(GetIntegerv)(GL_ATTRIB_STACK_DEPTH, &v);
     CHECK(v == 0);
     G(GetIntegerv)(GL_MAX_ATTRIB_STACK_DEPTH, &v);
-    CHECK(v == GL_ATTRIB_DEPTH);        /* pending row, answered under GL_OPT_EXT_TEST */
+    CHECK(v == GL_ATTRIB_DEPTH);        /* caps.c limits[] (attrib/depth) */
     G(GetIntegerv)(GL_MAX_CLIENT_ATTRIB_STACK_DEPTH, &v);
     CHECK(v == GL_CATTRIB_DEPTH);
     CHECK(G(GetError)() == GL_NO_ERROR);
@@ -713,7 +713,7 @@ int main(void)
     GLint v = 0;
     layout();
     cap_groups();
-    setup_opts = GL_OPT_EXT_TEST;       /* the pending depth rows, the extensions' entries */
+    setup_opts = GL_OPT_EXT_TEST;       /* the extensions' entries, as gl-gpu runs it */
     CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     fields();
     enables();

@@ -51,7 +51,7 @@ static void wp5(void)
     GLfloat fv[2];
     GLubyte pat[34 * 8], back[34 * 8];
     u32 ev[8], nidx, n, i, j;
-    setup_opts = GL_OPT_EXT_TEST;       /* the pending ranges answer (caps.c) */
+    setup_opts = GL_OPT_EXT_TEST;       /* as gl-gpu runs it */
     CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     /* table 6.12, 6.15, 6.5's initial values */
     G(GetIntegerv)(GL_LINE_STIPPLE_PATTERN, iv);
@@ -255,8 +255,7 @@ static void wp5(void)
         G(DisableClientState)(GL_VERTEX_ARRAY);
         G(PolygonMode)(GL_FRONT_AND_BACK, GL_FILL);
     }
-    /* wide and smooth lines and points: up to the pending ranges' tops
-     * under GL_OPT_EXT_TEST */
+    /* wide and smooth lines and points: up to the reported ranges' tops */
     G(LineWidth)(7.0f);
     G(PointSize)(5.5f);
     G(Enable)(GL_LINE_SMOOTH);
@@ -568,12 +567,12 @@ int main(void)
     /* polygon offset in GL's units; sizes clamped to what caps.c reports */
     G(Enable)(GL_POLYGON_OFFSET_FILL);
     G(PolygonOffset)(-1.0f, -2.0f);
-    G(PointSize)(5.0f);
-    G(LineWidth)(7.0f);
+    G(PointSize)(70.0f);
+    G(LineWidth)(12.0f);
     draw();
     CHECK(m3(NV50_3D_POLYGON_OFFSET_FILL_ENABLE) == 1 && m3(NV50_3D_POLYGON_OFFSET_LINE_ENABLE) == 0);
     CHECK(f3(NV50_3D_POLYGON_OFFSET_FACTOR) == -1.0f && f3(NV50_3D_POLYGON_OFFSET_UNITS) == -2.0f);
-    CHECK(f3(NV50_3D_POINT_SIZE) == 1.0f && f3(NV50_3D_LINE_WIDTH) == 1.0f);
+    CHECK(f3(NV50_3D_POINT_SIZE) == GL_POINT_SIZE_MAX && f3(NV50_3D_LINE_WIDTH) == GL_LINE_WIDTH_MAX);
     G(Disable)(GL_POLYGON_OFFSET_FILL);
     G(PointSize)(1.0f);
     G(LineWidth)(1.0f);

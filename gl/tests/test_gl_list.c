@@ -741,9 +741,10 @@ int main(void)
         G(LoadIdentity)();
         G(CallList)(80);
         CHECK(C->mv[0].m[12] == 64.0f && C->list.depth == 0);
-        /* the limit is glGet's only as a pending row (rule 1) */
+        /* the limit as glGet reports it (caps.c limits[], lists/nesting) */
+        iv[0] = 0;
         G(GetIntegerv)(GL_MAX_LIST_NESTING, iv);
-        CHECK(G(GetError)() == GL_INVALID_ENUM);
+        CHECK(iv[0] == GL_LIST_NESTING && G(GetError)() == GL_NO_ERROR);
         /* redefinition: the old definition stays until glEndList, and is what the list calls meanwhile */
         G(NewList)(90, GL_COMPILE);
         G(Translatef)(5.0f, 0.0f, 0.0f);

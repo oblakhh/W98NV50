@@ -445,15 +445,18 @@ int main(void)
     accumulation();
     scan();
     teardown();
-    /* without GL_OPT_EXT_TEST (the guest) the pending limits are not
-     * answered; a new screen, so that a first glEnable would log */
+    /* without GL_OPT_EXT_TEST (the guest) the reported limits answer (no
+     * pending limit is left); a new screen, so that a first glEnable
+     * would log */
     setup_opts = 0;
     CHECK(setup(W, H, GL_DRV_COLOR_B5G6R5, 16, 0) == 0);
     colour_index();
     {
         GLint v = SENT_I;
         G(GetIntegerv)(GL_MAX_LIST_NESTING, &v);
-        CHECK(G(GetError)() == GL_INVALID_ENUM && v == SENT_I);
+        CHECK(G(GetError)() == GL_NO_ERROR && v == GL_LIST_NESTING);
+        G(GetIntegerv)(GL_MAX_NAME_STACK_DEPTH, &v);
+        CHECK(G(GetError)() == GL_NO_ERROR && v == GL_NAME_DEPTH);
         G(GetIntegerv)(GL_ALPHA_BITS, &v);
         CHECK(v == 0);
         G(GetIntegerv)(GL_GREEN_BITS, &v);

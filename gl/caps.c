@@ -59,11 +59,14 @@ static const struct gl_limit limits[] = {
     /* a 4096 x 4096 RGBA8 texture made, its corners and middle sampled;
      * 8192 refused (tex.c GL_TEX_MAX, the 13 levels of g3d_tex) */
     { GL_MAX_TEXTURE_SIZE, 1, { 4096.0f, 0.0f }, "tex/max-size" },
-    /* points and lines of one pixel only: wider ones are G16's points scene */
-    { GL_POINT_SIZE_RANGE, 2, { 1.0f, 1.0f }, "basic/points" },
-    { GL_POINT_SIZE_GRANULARITY, 1, { 1.0f, 0.0f }, "basic/points" },
-    { GL_LINE_WIDTH_RANGE, 2, { 1.0f, 1.0f }, "basic/lines" },
-    { GL_LINE_WIDTH_GRANULARITY, 1, { 1.0f, 0.0f }, "basic/lines" },
+    /* wide and smooth points and lines (M5): sizes to GL_POINT_SIZE_MAX in
+     * the card's sixteenths, widths to GL_LINE_WIDTH_MAX in its eighths
+     * (wide/points, wide/lines; basic/points and basic/lines clamp to them;
+     * the GL 1.1 completion: card B, the VM at 32 and 16 bpp) */
+    { GL_POINT_SIZE_RANGE, 2, { 1.0f, GL_POINT_SIZE_MAX }, "wide/points" },
+    { GL_POINT_SIZE_GRANULARITY, 1, { 0.0625f, 0.0f }, "wide/points" },
+    { GL_LINE_WIDTH_RANGE, 2, { 1.0f, GL_LINE_WIDTH_MAX }, "wide/lines" },
+    { GL_LINE_WIDTH_GRANULARITY, 1, { 0.125f, 0.0f }, "wide/lines" },
     /* vertices 1/100 of a pixel on either side of a pixel centre land as
      * GL's rule says; GL 1.1's minimum is 4 bits */
     { GL_SUBPIXEL_BITS, 1, { 4.0f, 0.0f }, "basic/centres" },
@@ -91,26 +94,26 @@ static const struct gl_limit limits[] = {
      * sampled (cube/max-size; gl_int.h GL_CUBE_MAX;
      * G21: card B, the VM at 32 and 16 bpp) */
     { GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB, 1, { (GLfloat)GL_CUBE_MAX, 0.0f }, "cube/max-size" },
+    /* the GL 1.1 completion's limits (docs/plans/gl11-plan.md 5; gl_int.h),
+     * each scene on card B and in the VM at 32 and 16 bpp: lists nest 64
+     * deep (WP1), the two attribute stacks hold 16 (WP2), the pixel maps
+     * 256 entries (WP3), evaluator maps of order 30 (WP6), the name stack
+     * 64 names (WP7) */
+    { GL_MAX_LIST_NESTING, 1, { (GLfloat)GL_LIST_NESTING, 0.0f }, "lists/nesting" },
+    { GL_MAX_ATTRIB_STACK_DEPTH, 1, { (GLfloat)GL_ATTRIB_DEPTH, 0.0f }, "attrib/depth" },
+    { GL_MAX_CLIENT_ATTRIB_STACK_DEPTH, 1, { (GLfloat)GL_CATTRIB_DEPTH, 0.0f }, "attrib/client" },
+    { GL_MAX_PIXEL_MAP_TABLE, 1, { (GLfloat)GL_PIXEL_MAP_MAX, 0.0f }, "drawpix/maps" },
+    { GL_MAX_EVAL_ORDER, 1, { (GLfloat)GL_EVAL_ORDER, 0.0f }, "eval/order-max" },
+    { GL_MAX_NAME_STACK_DEPTH, 1, { (GLfloat)GL_NAME_DEPTH, 0.0f }, "select/names" },
 };
 
-/* implemented, not reported yet (above). The GL 1.1 completion's limits
- * (docs/plans/gl11-plan.md 5; gl_int.h) wait here from its WP0 on, each
- * with the scene that allows it; the lead moves a row into limits[] once
- * the scene passes on the card and in the guest. Under GL_OPT_EXT_TEST a
- * row here replaces limits[]' row of the same name (the ranges' one-pixel
- * rows: gl_caps_limit looks here first), and a row whose scene shows less
- * is changed first. */
+/* implemented, not reported yet (above): a row waits here with the scene
+ * that allows it and moves into limits[] once the scene passes on the
+ * card and in the guest (the GL 1.1 completion's limits waited here from
+ * its WP0 until its guest run). Under GL_OPT_EXT_TEST a row here replaces
+ * limits[]' row of the same name (gl_caps_limit looks here first), and a
+ * row whose scene shows less is changed first. */
 static const struct gl_limit pending_limits[] = {
-    { GL_MAX_LIST_NESTING, 1, { (GLfloat)GL_LIST_NESTING, 0.0f }, "lists/nesting" },             /* WP1 */
-    { GL_MAX_ATTRIB_STACK_DEPTH, 1, { (GLfloat)GL_ATTRIB_DEPTH, 0.0f }, "attrib/depth" },        /* WP2 */
-    { GL_MAX_CLIENT_ATTRIB_STACK_DEPTH, 1, { (GLfloat)GL_CATTRIB_DEPTH, 0.0f }, "attrib/client" },
-    { GL_MAX_PIXEL_MAP_TABLE, 1, { (GLfloat)GL_PIXEL_MAP_MAX, 0.0f }, "drawpix/maps" },         /* WP3 */
-    { GL_LINE_WIDTH_RANGE, 2, { 1.0f, GL_LINE_WIDTH_MAX }, "wide/lines" },                      /* WP5, M5 */
-    { GL_LINE_WIDTH_GRANULARITY, 1, { 0.125f, 0.0f }, "wide/lines" },   /* the card's eighths (M5) */
-    { GL_POINT_SIZE_RANGE, 2, { 1.0f, GL_POINT_SIZE_MAX }, "wide/points" },
-    { GL_POINT_SIZE_GRANULARITY, 1, { 0.0625f, 0.0f }, "wide/points" },  /* the card's sixteenths (M5) */
-    { GL_MAX_EVAL_ORDER, 1, { (GLfloat)GL_EVAL_ORDER, 0.0f }, "eval/order-max" },                /* WP6 */
-    { GL_MAX_NAME_STACK_DEPTH, 1, { (GLfloat)GL_NAME_DEPTH, 0.0f }, "select/names" },            /* WP7 */
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
 
