@@ -106,7 +106,7 @@ static const struct gl_limit pending_limits[] = {
     { GL_MAX_CLIENT_ATTRIB_STACK_DEPTH, 1, { (GLfloat)GL_CATTRIB_DEPTH, 0.0f }, "attrib/client" },
     { GL_MAX_PIXEL_MAP_TABLE, 1, { (GLfloat)GL_PIXEL_MAP_MAX, 0.0f }, "drawpix/maps" },         /* WP3 */
     { GL_LINE_WIDTH_RANGE, 2, { 1.0f, GL_LINE_WIDTH_MAX }, "wide/lines" },                      /* WP5, M5 */
-    { GL_LINE_WIDTH_GRANULARITY, 1, { 0.1f, 0.0f }, "wide/lines" },
+    { GL_LINE_WIDTH_GRANULARITY, 1, { 0.125f, 0.0f }, "wide/lines" },   /* the card's eighths (M5) */
     { GL_POINT_SIZE_RANGE, 2, { 1.0f, GL_POINT_SIZE_MAX }, "wide/points" },
     { GL_POINT_SIZE_GRANULARITY, 1, { 0.1f, 0.0f }, "wide/points" },
     { GL_MAX_EVAL_ORDER, 1, { (GLfloat)GL_EVAL_ORDER, 0.0f }, "eval/order-max" },                /* WP6 */

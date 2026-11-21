@@ -264,24 +264,46 @@ static void wp5(void)
     draw();
     CHECK(f3(NV50_3D_LINE_WIDTH) == 7.0f && f3(NV50_3D_POINT_SIZE) == 5.5f);
     CHECK(m3(NV50_3D_LINE_SMOOTH_ENABLE) == 1 && m3(NV50_3D_POINT_SMOOTH_ENABLE) == 1);
+    G(Enable)(GL_POLYGON_SMOOTH);
+    draw();
+    CHECK(m3(NV50_3D_POLYGON_SMOOTH_ENABLE) == 1);
+    G(Disable)(GL_POLYGON_SMOOTH);
     G(LineWidth)(20.0f);
     G(PointSize)(100.0f);
     draw();
     CHECK(f3(NV50_3D_LINE_WIDTH) == GL_LINE_WIDTH_MAX && f3(NV50_3D_POINT_SIZE) == GL_POINT_SIZE_MAX);
     G(LineWidth)(1.0f);
     G(PointSize)(1.0f);
-    /* the stencil clear under the write mask: STENCIL_FRONT_MASK before
-     * the clear (M7) */
+    /* the stencil clear under a partial write mask: a quad with GL_REPLACE
+     * of the clear value under the mask, no colour, the colour cleared by
+     * CLEAR_BUFFERS beside it (M7: the clear writes every stencil bit) */
     G(StencilMask)(0x3c);
+    G(ClearStencil)(0x1a5);
+    G(Enable)(GL_BLEND);
+    G(Enable)(GL_CULL_FACE);
+    G(CullFace)(GL_FRONT_AND_BACK);
+    fake_log_reset(&F);
+    G(Clear)(GL_STENCIL_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
+    G(Flush)();
+    CHECK(fake_count(&F, S3, NV50_3D_CLEAR_BUFFERS) == 1 && nth(NV50_3D_CLEAR_BUFFERS, 0) ==
+          (NV50_3D_CLEAR_BUFFERS_R | NV50_3D_CLEAR_BUFFERS_G | NV50_3D_CLEAR_BUFFERS_B | NV50_3D_CLEAR_BUFFERS_A));
+    CHECK(F.draw.prim == GL_QUADS && F.draw.n == 4 && nth(NV50_3D_COLOR_MASK(0), 0) == 0);
+    CHECK(nth(NV50_3D_STENCIL_ENABLE, 0) == 1 && nth(NV50_3D_STENCIL_FRONT_OP_ZPASS, 0) == GL_REPLACE &&
+          nth(NV50_3D_STENCIL_FRONT_FUNC_FUNC, 0) == GL_ALWAYS && nth(NV50_3D_STENCIL_FRONT_FUNC_REF, 0) == 0xa5 &&
+          nth(NV50_3D_STENCIL_FRONT_MASK, 0) == 0x3c && nth(NV50_3D_CULL_FACE_ENABLE, 0) == 0 &&
+          nth(NV50_3D_BLEND_ENABLE(0), 0) == 0);
+    draw();                             /* the program's state again */
+    CHECK(m3(NV50_3D_STENCIL_ENABLE) == 0 && m3(NV50_3D_COLOR_MASK(0)) == 0x1111 && m3(NV50_3D_CULL_FACE_ENABLE) == 1 &&
+          m3(NV50_3D_BLEND_ENABLE(0)) == 1);
+    G(Disable)(GL_BLEND);
+    G(Disable)(GL_CULL_FACE);
+    G(CullFace)(GL_BACK);
+    G(StencilMask)(~0u);
     fake_log_reset(&F);
     G(Clear)(GL_STENCIL_BUFFER_BIT);
     G(Flush)();
     CHECK(fake_count(&F, S3, NV50_3D_CLEAR_BUFFERS) == 1 && nth(NV50_3D_CLEAR_BUFFERS, 0) == NV50_3D_CLEAR_BUFFERS_S);
-    CHECK(fake_count(&F, S3, NV50_3D_STENCIL_FRONT_MASK) == 1 && nth(NV50_3D_STENCIL_FRONT_MASK, 0) == 0x3c);
-    G(StencilMask)(~0u);
-    G(Clear)(GL_STENCIL_BUFFER_BIT);
-    G(Flush)();
-    CHECK(m3(NV50_3D_STENCIL_FRONT_MASK) == 0xff);
+    G(ClearStencil)(0);
     CHECK(G(GetError)() == GL_NO_ERROR && F.bad_headers == 0);
     teardown();
     /* forced FSAA: no point and line smoothing (st_atom_rasterizer.c) */
@@ -289,8 +311,10 @@ static void wp5(void)
     CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     G(Enable)(GL_LINE_SMOOTH);
     G(Enable)(GL_POINT_SMOOTH);
+    G(Enable)(GL_POLYGON_SMOOTH);
     draw();
-    CHECK(D->ms == 4 && m3(NV50_3D_LINE_SMOOTH_ENABLE) == 0 && m3(NV50_3D_POINT_SMOOTH_ENABLE) == 0);
+    CHECK(D->ms == 4 && m3(NV50_3D_LINE_SMOOTH_ENABLE) == 0 && m3(NV50_3D_POINT_SMOOTH_ENABLE) == 0 &&
+          m3(NV50_3D_POLYGON_SMOOTH_ENABLE) == 0);
     teardown();
     setup_fsaa = 0;
     setup_opts = 0;
@@ -411,18 +435,20 @@ int main(void)
     /* a cap that is not drawn yet: accepted, logged once; lighting is drawn (G21): no line */
     {
         u32 lines = F.lines;
-        G(Enable)(GL_POLYGON_SMOOTH);
-        CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(GL_POLYGON_SMOOTH) == GL_TRUE);
+        G(Enable)(GL_TEXTURE_1D);       /* WP4's (GL_LINE_STIPPLE until WP5 drew it) */
+        CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(GL_TEXTURE_1D) == GL_TRUE);
         CHECK(F.lines == lines + 1 && strstr(F.last_line, "not implemented"));
-        G(Enable)(GL_POLYGON_SMOOTH);
+        G(Enable)(GL_TEXTURE_1D);
         CHECK(F.lines == lines + 1);
-        G(Disable)(GL_POLYGON_SMOOTH);
+        G(Disable)(GL_TEXTURE_1D);
         G(Enable)(GL_LINE_STIPPLE);     /* drawn since WP5: no line */
         G(Enable)(GL_POLYGON_STIPPLE);
+        G(Enable)(GL_POLYGON_SMOOTH);
         G(Enable)(GL_COLOR_LOGIC_OP);
         CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines + 1);
         G(Disable)(GL_LINE_STIPPLE);
         G(Disable)(GL_POLYGON_STIPPLE);
+        G(Disable)(GL_POLYGON_SMOOTH);
         G(Disable)(GL_COLOR_LOGIC_OP);
         G(Enable)(GL_LIGHTING);
         CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(GL_LIGHTING) == GL_TRUE && F.lines == lines + 1);

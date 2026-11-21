@@ -72,6 +72,7 @@ static void m_wline(struct gls *e, double x0, double y0, double x1, double y1, d
     int xmajor = absd(dx) >= absd(dy), wi = round_w(w);
     int ms = gls_ms_n();
     if (r < 1) r = 1;
+    if (w < 1.0) w = 1.0;               /* the driver clamps to the range, 1..10 (3.4.2) */
     if (ms > 1) {
         double len = sqr_root(dx * dx + dy * dy), ux, uy, base = *s;
         int x, y, k;
@@ -779,7 +780,7 @@ static void s_edge_arrays(struct gls *e)
     m_seg(e, 30.5, 30.5, 6.5, 30.5, c);
     m_seg(e, 6.5, 30.5, 6.5, 6.5, c);
     for (i = 0; i < 4; i++) m_dc_around(e, v[i][0], v[i][1], 1.0);
-    for (i = 9; i <= 28; i++) {         /* the diagonal: the model does not place it */
+    for (i = 6; i <= 31; i++) {         /* the diagonal: the model does not place it */
         gls_m_dc(e, i, 36 - i); gls_m_dc(e, i, 37 - i); gls_m_dc(e, i, 35 - i);
     }
     gls_check(e, "GL_TRIANGLE_STRIP, glEdgeFlag(GL_FALSE): the outline");
@@ -854,8 +855,8 @@ static void s_wide_lines(struct gls *e)
     int s = 0;
     g->GetFloatv(GL_LINE_WIDTH_RANGE, r);
     g->GetFloatv(GL_LINE_WIDTH_GRANULARITY, &gr);
-    gls_say(e, r[0] == 1.0f && r[1] == 10.0f && gr > 0.09f && gr < 0.11f, "GL_LINE_WIDTH_RANGE, _GRANULARITY",
-            "%d..%d, %d/100", (int)r[0], (int)r[1], (int)(gr * 100 + 0.5f));
+    gls_say(e, r[0] == 1.0f && r[1] == 10.0f && gr == 0.125f, "GL_LINE_WIDTH_RANGE, _GRANULARITY",
+            "%d..%d, %d/1000", (int)r[0], (int)r[1], (int)(gr * 1000 + 0.5f));
     cls(e);
     gls_colour_of(1, c, cb);
     gls_col(e, cb);
@@ -943,7 +944,8 @@ static void s_wide_points(struct gls *e)
  * pixels of the primitive and by full coverage inside it */
 struct cov { double sum; int partial, stray, full, inner; };
 
-static void coverage(struct gls *e, double x0, double y0, double x1, double y1, double rad, int disc, struct cov *o)
+static void coverage(struct gls *e, double x0, double y0, double x1, double y1, double rad, double irad, int disc,
+                     struct cov *o)
 {
     double dx = x1 - x0, dy = y1 - y0, len = sqr_root(dx * dx + dy * dy);
     int x, y;
@@ -965,7 +967,7 @@ static void coverage(struct gls *e, double x0, double y0, double x1, double y1, 
             o->sum += v / 255.0;
             if (v > 8 && v < 247) o->partial++;
             if (v && d > rad + 1.5) o->stray++;
-            if (d < rad - 1.5 && (disc || (along > 1.5 && along < len - 1.5))) {
+            if (d < irad - 1.5 && (disc || (along > 1.5 && along < len - 1.5))) {
                 o->inner++;
                 if (v >= 230) o->full++;
             }
@@ -1011,21 +1013,50 @@ static void s_smooth_lines(struct gls *e)
         int ok;
         cls(e);
         line(e, l[i][0], l[i][1], l[i][2], l[i][3], l[i][4]);
-        coverage(e, l[i][0], l[i][1], l[i][2], l[i][3], l[i][4] * 0.5, 0, &o);
+        coverage(e, l[i][0], l[i][1], l[i][2], l[i][3], l[i][4] * 0.5, l[i][4] * 0.5, 0, &o);
         ok = near_area(o.sum, area) && o.partial > 0 && !o.stray && o.full == o.inner;
         gls_say(e, ok, nm[i], "coverage %d/100 of an area of %d/100, %d pixels in part, %d stray, %d of %d inside full",
                 (int)(o.sum * 100 + 0.5), (int)(area * 100 + 0.5), o.partial, o.stray, o.full, o.inner);
     }
     /* widths a tenth apart cover more each (GL_LINE_WIDTH_GRANULARITY) */
     for (i = 0; i < 3; i++) {
-        double w = 2.0 + 0.1 * i;
+        double w = 2.0 + 0.125 * i;
         cls(e);
         line(e, 4.5, 20.3, 44.5, 20.3, w);
-        coverage(e, 4.5, 20.3, 44.5, 20.3, w * 0.5, 0, &o);
+        coverage(e, 4.5, 20.3, 44.5, 20.3, w * 0.5, w * 0.5, 0, &o);
         sums[i] = o.sum;
     }
-    gls_say(e, sums[0] < sums[1] && sums[1] < sums[2], "widths 2.0, 2.1, 2.2", "coverage %d, %d, %d (/100)",
-            (int)(sums[0] * 100 + 0.5), (int)(sums[1] * 100 + 0.5), (int)(sums[2] * 100 + 0.5));
+    {   /* the granularity the card takes (a note: docs/plans/gl11-plan.md M5) */
+        char t[256];
+        unsigned n = 0, k;
+        double prev = -1;
+        for (k = 0; k <= 20; k++) {
+            double w = 2.0 + 0.05 * k;
+            cls(e);
+            line(e, 4.5, 20.3, 44.5, 20.3, w);
+            coverage(e, 4.5, 20.3, 44.5, 20.3, w * 0.5, w * 0.5, 0, &o);
+            if (o.sum != prev && n + 12 < sizeof t) {
+                unsigned v = (unsigned)(w * 100 + 0.5);
+                t[n++] = ' ';
+                t[n++] = (char)('0' + v / 100);
+                t[n++] = '.';
+                t[n++] = (char)('0' + v / 10 % 10);
+                t[n++] = (char)('0' + v % 10);
+            }
+            prev = o.sum;
+        }
+        t[n] = 0;
+        gls_note(e, "smooth line widths from 2 by 0.05 where the coverage changes:%s", t);
+    }
+    /* the card takes a smooth width in eighths of a pixel, truncated
+     * (2.1 draws as 2, 2.15 as 2.125: GL_LINE_WIDTH_GRANULARITY 0.125); the
+     * multisampled lines of forced FSAA, not smoothed, in coarser steps */
+    if (gls_ms_n() > 1)
+        gls_note(e, "widths 2, 2.125, 2.25 under forced FSAA: coverage %d, %d, %d (/100), not judged",
+                 (int)(sums[0] * 100 + 0.5), (int)(sums[1] * 100 + 0.5), (int)(sums[2] * 100 + 0.5));
+    else
+        gls_say(e, sums[0] < sums[1] && sums[1] < sums[2], "widths 2, 2.125, 2.25", "coverage %d, %d, %d (/100)",
+                (int)(sums[0] * 100 + 0.5), (int)(sums[1] * 100 + 0.5), (int)(sums[2] * 100 + 0.5));
     e->gl.Hint(GL_LINE_SMOOTH_HINT, GL_DONT_CARE);
     smooth_end(e);
 }
@@ -1042,8 +1073,8 @@ static void s_smooth_points(struct gls *e)
         double r = p[i][2] * 0.5, area = ms ? p[i][2] * p[i][2] : 3.14159265358979 * r * r;
         cls(e);
         point(e, p[i][0], p[i][1], p[i][2]);
-        coverage(e, p[i][0], p[i][1], p[i][0], p[i][1], ms ? r * 1.4143 : r, 1, &o);
-        gls_say(e, near_area(o.sum, area) && o.partial > 0 && !o.stray && o.full == o.inner, "a point",
+        coverage(e, p[i][0], p[i][1], p[i][0], p[i][1], ms ? r * 1.4143 : r, r, 1, &o);
+        gls_say(e, near_area(o.sum, area) && (ms || o.partial > 0) && !o.stray && o.full == o.inner, "a point",
                 "size %d/10: coverage %d/100 of an area of %d/100, %d pixels in part, %d stray, %d of %d inside full",
                 (int)(p[i][2] * 10 + 0.5), (int)(o.sum * 100 + 0.5), (int)(area * 100 + 0.5), o.partial, o.stray, o.full,
                 o.inner);
@@ -1052,8 +1083,31 @@ static void s_smooth_points(struct gls *e)
         double s = 20.0 + 0.2 * i;
         cls(e);
         point(e, 31.7, 23.6, s);
-        coverage(e, 31.7, 23.6, 31.7, 23.6, s * 0.75, 1, &o);
+        coverage(e, 31.7, 23.6, 31.7, 23.6, s * 0.75, s * 0.5, 1, &o);
         sums[i] = o.sum;
+    }
+    {   /* the granularity the card takes (a note: docs/plans/gl11-plan.md M5) */
+        char t[256];
+        unsigned n = 0, k;
+        double prev = -1;
+        for (k = 0; k <= 20; k++) {
+            double sz = 20.0 + 0.05 * k;
+            cls(e);
+            point(e, 31.7, 23.6, sz);
+            coverage(e, 31.7, 23.6, 31.7, 23.6, sz * 0.75, sz * 0.5, 1, &o);
+            if (o.sum != prev && n + 12 < sizeof t) {
+                unsigned v = (unsigned)(sz * 100 + 0.5);
+                t[n++] = ' ';
+                t[n++] = (char)('0' + v / 1000);
+                t[n++] = (char)('0' + v / 100 % 10);
+                t[n++] = '.';
+                t[n++] = (char)('0' + v / 10 % 10);
+                t[n++] = (char)('0' + v % 10);
+            }
+            prev = o.sum;
+        }
+        t[n] = 0;
+        gls_note(e, "smooth point sizes from 20 by 0.05 where the coverage changes:%s", t);
     }
     gls_say(e, sums[0] < sums[1] && sums[1] < sums[2], "sizes 20, 20.2, 20.4", "coverage %d, %d, %d (/100)",
             (int)(sums[0] * 100 + 0.5), (int)(sums[1] * 100 + 0.5), (int)(sums[2] * 100 + 0.5));

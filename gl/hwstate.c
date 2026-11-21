@@ -123,6 +123,7 @@ static GLfloat clamp_limit(GLenum range, GLfloat v)
 }
 
 /* nv50_rasterizer_state_create (state.c:225-345). The smoothing enables
+ * (points, lines, polygons: wide/smooth-*, card B, 2026-11-21)
  * as Mesa's state tracker sends them (st_atom_rasterizer.c: no point and
  * line smoothing on a multisampled drawable, where GL 1.3 3.3.3 and 3.4.4
  * rasterize by samples; here forced FSAA, which the application does not
@@ -147,7 +148,7 @@ static void raster(struct pb *p, const struct gl_context *c)
     pb_begin(p, S3D, NV50_3D_POLYGON_MODE_FRONT, 3);
     pb_push(p, s->poly_front);           /* GL_POINT/LINE/FILL = NV50_3D_POLYGON_MODE_* */
     pb_push(p, s->poly_back);
-    pb_push(p, ss && gl_on(c, GLC_POLYGON_SMOOTH));   /* POLYGON_SMOOTH_ENABLE (M9 probe) */
+    pb_push(p, ss && gl_on(c, GLC_POLYGON_SMOOTH));   /* POLYGON_SMOOTH_ENABLE: coverage into alpha */
     pb_begin(p, S3D, NV50_3D_CULL_FACE_ENABLE, 3);
     pb_push(p, gl_on(c, GLC_CULL_FACE));
     pb_push(p, s->front_face == GL_CW ? NV50_3D_FRONT_FACE_CW : NV50_3D_FRONT_FACE_CCW);
