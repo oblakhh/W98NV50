@@ -432,26 +432,20 @@ int main(void)
     G(End)();
     CHECK(G(GetError)() == GL_INVALID_OPERATION && G(IsEnabled)(GL_BLEND) == GL_FALSE);
     CHECK(G(GetError)() == GL_NO_ERROR);
-    /* a cap that is not drawn yet: accepted, logged once; lighting is drawn (G21): no line */
+    /* the caps drawn: no "not implemented" line (gl_int.h GLC_UNDRAWN) */
     {
         u32 lines = F.lines;
-        G(Enable)(GL_TEXTURE_1D);       /* WP4's (GL_LINE_STIPPLE until WP5 drew it) */
-        CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(GL_TEXTURE_1D) == GL_TRUE);
-        CHECK(F.lines == lines + 1 && strstr(F.last_line, "not implemented"));
-        G(Enable)(GL_TEXTURE_1D);
-        CHECK(F.lines == lines + 1);
-        G(Disable)(GL_TEXTURE_1D);
-        G(Enable)(GL_LINE_STIPPLE);     /* drawn since WP5: no line */
-        G(Enable)(GL_POLYGON_STIPPLE);
-        G(Enable)(GL_POLYGON_SMOOTH);
-        G(Enable)(GL_COLOR_LOGIC_OP);
-        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines + 1);
-        G(Disable)(GL_LINE_STIPPLE);
-        G(Disable)(GL_POLYGON_STIPPLE);
-        G(Disable)(GL_POLYGON_SMOOTH);
-        G(Disable)(GL_COLOR_LOGIC_OP);
+        /* every cap from GLC_FIRST_UNIMPL on is drawn by now (WP4, WP5, WP6):
+         * none logs (GL_LINE_STIPPLE logged until WP5 drew it) */
+        static const GLenum drawn[6] = { GL_LINE_STIPPLE, GL_POLYGON_STIPPLE, GL_POLYGON_SMOOTH, GL_COLOR_LOGIC_OP,
+                                         GL_TEXTURE_1D, GL_AUTO_NORMAL };
+        for (i = 0; i < 6; i++) {
+            G(Enable)(drawn[i]);
+            CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(drawn[i]) == GL_TRUE);
+            G(Disable)(drawn[i]);
+        }
         G(Enable)(GL_LIGHTING);
-        CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(GL_LIGHTING) == GL_TRUE && F.lines == lines + 1);
+        CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(GL_LIGHTING) == GL_TRUE && F.lines == lines);
         G(Disable)(GL_LIGHTING);
     }
 

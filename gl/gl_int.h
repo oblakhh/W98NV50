@@ -116,7 +116,7 @@ enum gl_cap {
     GLC_RESCALE_NORMAL, GLC_TEXTURE_1D,
     GLC_INDEX_LOGIC_OP,             /* colour index (E1): kept and answered; an RGBA context has nothing it would
                                      * draw with (4.1.9), so its glEnable does not log */
-    /* accepted and recorded, not drawn yet: the first glEnable logs */
+    /* accepted and recorded; the first glEnable of one not in GLC_DRAWN_MASK logs (all are drawn now) */
     GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH, GLC_COLOR_LOGIC_OP,
     GLC_AUTO_NORMAL,
     GLC_COUNT,                      /* the enables of gl_state.en and unit_en */

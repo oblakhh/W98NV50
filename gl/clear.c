@@ -17,59 +17,37 @@
 #define S3D NV50_SUBCH_3D
 
 /* The stencil buffer inside the scissor box (GL's) set to the clear value
- * under the write mask: a quad over the drawable with the stencil test
- * GL_ALWAYS, reference the clear value, GL_REPLACE, the program's write
- * mask, no colour or depth written and nothing that changes coverage
- * (culling, polygon modes, stipple, smoothing, clip planes) or kills
- * fragments (alpha test); then every state as it was. The window-coordinate
- * setup of WP3's meta.c done here until that file is in (gl_meta_rect). */
+ * under the write mask: a quad over the drawable through meta.c (window
+ * coordinates; culling, polygon modes, stipple, smoothing, clip planes
+ * off) with the stencil test GL_ALWAYS, reference the clear value,
+ * GL_REPLACE, the program's write mask and scissor, no colour, no depth
+ * test, no alpha test, blending, logic operation, fog or texture; then
+ * every state as it was (gl_meta_end). The gl_meta block is large
+ * (struct gl_state): it is allocated */
 static void stencil_quad(struct gl_context *c)
 {
-    struct gl_state *keep = (struct gl_state *)gl_alloc(sizeof *keep);
-    struct gl_mat mv, proj;
-    struct gl_mat *pm = &c->proj[c->proj_n - 1], *mm = &c->mv[c->mv_n - 1];
-    GLfloat w = (GLfloat)c->dr->d.width, h = (GLfloat)c->dr->d.height;
+    static const GLubyte col[4] = { 0, 0, 0, 0 };
+    struct gl_meta *m = (struct gl_meta *)gl_alloc(sizeof *m);
+    struct gl_state *s = &c->st;
     u32 u;
-    if (!keep) {
+    if (!m) {
         gl_error(c, GL_OUT_OF_MEMORY);
         return;
     }
-    *keep = c->st;
-    mv = *mm;
-    proj = *pm;
-    gl_mat_identity(mm);
-    gl_mat_identity(pm);
-    pm->m[0] = 2.0f / w;
-    pm->m[5] = 2.0f / h;
-    pm->m[12] = -1.0f;
-    pm->m[13] = -1.0f;
-    c->st.en &= (1ull << GLC_SCISSOR_TEST) | (1ull << GLC_DITHER);
-    c->st.en |= 1ull << GLC_STENCIL_TEST;
-    for (u = 0; u < GL_TEX_UNITS; u++) c->st.unit_en[u] = 0;
-    c->st.eval_en = 0;
-    c->st.vp_x = c->st.vp_y = 0;
-    c->st.vp_w = (GLint)w;
-    c->st.vp_h = (GLint)h;
-    c->st.depth_near = 0.0f;
-    c->st.depth_far = 1.0f;
-    c->st.poly_front = c->st.poly_back = GL_FILL;
-    c->st.color_mask[0] = c->st.color_mask[1] = c->st.color_mask[2] = c->st.color_mask[3] = GL_FALSE;
-    c->st.stencil_func = GL_ALWAYS;
-    c->st.stencil_ref = c->st.clear_stencil & 0xff;     /* 4.2.3: masked to the buffer's 8 bits */
-    c->st.stencil_vmask = ~0u;
-    c->st.stencil_fail = c->st.stencil_zfail = c->st.stencil_zpass = GL_REPLACE;
-    c->dirty = GL_D_ALL;
-    gli_Begin(c, GL_QUADS);
-    gli_Vertex2f(c, 0.0f, 0.0f);
-    gli_Vertex2f(c, w, 0.0f);
-    gli_Vertex2f(c, w, h);
-    gli_Vertex2f(c, 0.0f, h);
-    gli_End(c);
-    c->st = *keep;
-    *mm = mv;
-    *pm = proj;
-    c->dirty = GL_D_ALL;
-    gl_free(keep);
+    gl_meta_begin(c, m, 0, NULL, 0.0f, 0.0f);
+    s->color_mask[0] = s->color_mask[1] = s->color_mask[2] = s->color_mask[3] = GL_FALSE;
+    s->en &= ~((1ull << GLC_DEPTH_TEST) | (1ull << GLC_ALPHA_TEST) | (1ull << GLC_BLEND) | (1ull << GLC_FOG) |
+               (1ull << GLC_COLOR_LOGIC_OP));
+    s->en |= 1ull << GLC_STENCIL_TEST;
+    for (u = 0; u < GL_TEX_UNITS; u++) s->unit_en[u] &= ~GLC_UNIT_CAPS;
+    s->stencil_func = GL_ALWAYS;
+    s->stencil_ref = s->clear_stencil & 0xff;  /* 4.2.3: masked to the buffer's 8 bits */
+    s->stencil_vmask = ~0u;
+    s->stencil_fail = s->stencil_zfail = s->stencil_zpass = GL_REPLACE;
+    c->dirty |= GL_D_ZSA | GL_D_BLEND | GL_D_PROG | GL_D_PSCONST | GL_D_TEX;
+    gl_meta_rect(c, m, 0.0f, 0.0f, (GLfloat)c->dr->d.width, (GLfloat)c->dr->d.height, col);
+    gl_meta_end(c, m);
+    gl_free(m);
 }
 
 /* nv50_clear with a scissor state (surface.c:457-562, pushbuf/g3d.c

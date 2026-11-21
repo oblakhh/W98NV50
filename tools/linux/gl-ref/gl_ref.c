@@ -117,7 +117,7 @@ static const struct { const char *scene, *why; } known[] = {
       "GL_BACK, by the calls as by the pop alike, Mesa's draws reach no buffer that glReadPixels of either reads" },
     /* docs/plans/gl11-plan.md WP5, 2026-11-20, Mesa 26.0.8 */
     { "wide/lines GL_LINE_WIDTH_RANGE", "Mesa's lines go to 255 in tenths (gl/: 1..10 in eighths, the card's)" },
-    { "wide/points GL_POINT_SIZE_RANGE", "Mesa's points go to 256 (gl/: 1..64, Mesa nv50's)" },
+    { "wide/points GL_POINT_SIZE_RANGE", "Mesa's points go to 256 in tenths (gl/: 1..64 in sixteenths, the card's)" },
     { "edgeflag/arrays GL_TRIANGLE_STRIP", "Mesa takes the current edge flag for a strip's vertices; GL 1.1 2.6.2 "
                                            "flags only separate triangles, quadrilaterals and polygons" },
     { "wide/smooth-points a point", "llvmpipe draws GL_POINT_SMOOTH points aliased (no pixel in part; their coverage "

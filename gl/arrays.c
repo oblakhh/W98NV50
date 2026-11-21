@@ -449,14 +449,17 @@ static u8 edge_at(const struct gl_context *c, u32 i)
     return c->arr[GL_ARR_EDGE].ptr[(u64)i * c->arr[GL_ARR_EDGE].step] ? 1 : 0;
 }
 
-/* 2.8: as EdgeFlag, TexCoord, Color, Normal and Vertex (in that order) of
- * element i */
+/* 2.8: as EdgeFlag, TexCoord, Color, Normal, Index and Vertex of element i */
 void gli_ArrayElement(struct gl_context *c, GLint i)
 {
     u32 u, e = (u32)i;
     GLfloat f[4];
     if (i < 0) return;
     if (c->arr[GL_ARR_EDGE].on) c->edge = edge_at(c, e) ? GL_TRUE : GL_FALSE;
+    if (c->arr[GL_ARR_INDEX].on) {      /* as glIndex (E1: kept, nothing draws with it) */
+        fetch(&c->arr[GL_ARR_INDEX], e, 0, f);
+        c->index = f[0];
+    }
     for (u = 0; u < GL_TEX_UNITS; u++)
         if (c->arr[GL_ARR_TEX0 + u].on) {
             fetch(&c->arr[GL_ARR_TEX0 + u], e, 0, f);

@@ -88,6 +88,10 @@ static void m_wline(struct gls *e, double x0, double y0, double x1, double y1, d
                     double along = qx * ux + qy * uy, across = absd(qx * -uy + qy * ux), v = along;
                     if (len - along < v) v = len - along;
                     if (w * 0.5 - across < v) v = w * 0.5 - across;
+                    /* a width between whole pixels: forced 2x rasterizes it
+                     * in coarser steps (2.6 and 2.4 as about 2.5): the
+                     * samples within 0.25 of a long edge not judged */
+                    if (w != (double)(int)w && absd(w * 0.5 - across) < 0.25) v = 0.0;
                     if (v > -EDGE && pat != 0xffffu) {
                         double u = (base + along) / r, f = u - flo(u), db = f < 1 - f ? f : 1 - f;
                         int bit = (int)((pat >> ((unsigned)flo(u) & 15u)) & 1u);
@@ -910,8 +914,8 @@ static void s_wide_points(struct gls *e)
     int i;
     g->GetFloatv(GL_POINT_SIZE_RANGE, r);
     g->GetFloatv(GL_POINT_SIZE_GRANULARITY, &gr);
-    gls_say(e, r[0] == 1.0f && r[1] == 64.0f && gr > 0.09f && gr < 0.11f, "GL_POINT_SIZE_RANGE, _GRANULARITY",
-            "%d..%d, %d/100", (int)r[0], (int)r[1], (int)(gr * 100 + 0.5f));
+    gls_say(e, r[0] == 1.0f && r[1] == 64.0f && gr == 0.0625f, "GL_POINT_SIZE_RANGE, _GRANULARITY",
+            "%d..%d, %d/10000", (int)r[0], (int)r[1], (int)(gr * 10000 + 0.5f));
     cls(e);
     for (i = 0; i < 8; i++) {
         gls_colour_of(i + 1, c, cb);
@@ -1080,7 +1084,7 @@ static void s_smooth_points(struct gls *e)
                 o.inner);
     }
     for (i = 0; i < 3; i++) {           /* GL_POINT_SIZE_GRANULARITY */
-        double s = 20.0 + 0.2 * i;
+        double s = 20.0 + 0.0625 * i;
         cls(e);
         point(e, 31.7, 23.6, s);
         coverage(e, 31.7, 23.6, 31.7, 23.6, s * 0.75, s * 0.5, 1, &o);
@@ -1109,8 +1113,15 @@ static void s_smooth_points(struct gls *e)
         t[n] = 0;
         gls_note(e, "smooth point sizes from 20 by 0.05 where the coverage changes:%s", t);
     }
-    gls_say(e, sums[0] < sums[1] && sums[1] < sums[2], "sizes 20, 20.2, 20.4", "coverage %d, %d, %d (/100)",
-            (int)(sums[0] * 100 + 0.5), (int)(sums[1] * 100 + 0.5), (int)(sums[2] * 100 + 0.5));
+    /* the card takes a smooth size in sixteenths, truncated
+     * (GL_POINT_SIZE_GRANULARITY 0.0625); the multisampled points of forced
+     * FSAA, not smoothed, in coarser steps */
+    if (ms)
+        gls_note(e, "sizes 20, 20.0625, 20.125 under forced FSAA: coverage %d, %d, %d (/100), not judged",
+                 (int)(sums[0] * 100 + 0.5), (int)(sums[1] * 100 + 0.5), (int)(sums[2] * 100 + 0.5));
+    else
+        gls_say(e, sums[0] < sums[1] && sums[1] < sums[2], "sizes 20, 20.0625, 20.125", "coverage %d, %d, %d (/100)",
+                (int)(sums[0] * 100 + 0.5), (int)(sums[1] * 100 + 0.5), (int)(sums[2] * 100 + 0.5));
     smooth_end(e);
 }
 

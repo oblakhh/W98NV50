@@ -52,16 +52,17 @@ int main(void)
         CHECK(G(GetError)() == GL_NO_ERROR);
         G(InitNames)();                 /* another skeleton */
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
-        /* a derived entry of a skeleton is named as the program called it,
-         * once per entry as before */
+        /* a derived entry converts to its canonical one: glEdgeFlagv to
+         * glEdgeFlag (was a skeleton's example until WP5; no skeleton with
+         * derived forms is left) */
         lines = F.lines;
         {
-            GLboolean flag = GL_TRUE;
+            GLboolean flag = GL_FALSE;
+            GLint v = -1;
             G(EdgeFlagv)(&flag);
-            CHECK(G(GetError)() == GL_INVALID_OPERATION);
-            CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glEdgeFlagv not implemented") != NULL);
-            G(EdgeFlagv)(&flag);
-            CHECK(F.lines == lines + 1 && G(GetError)() == GL_INVALID_OPERATION);
+            G(GetIntegerv)(GL_EDGE_FLAG, &v);
+            CHECK(G(GetError)() == GL_NO_ERROR && v == GL_FALSE && F.lines == lines);
+            G(EdgeFlag)(GL_TRUE);
         }
     }
     /* a GL error is loud (4.8): the first of each entry and process is in
