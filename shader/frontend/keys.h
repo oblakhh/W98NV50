@@ -258,7 +258,8 @@ enum ffvs_texgen {
  * replaces the generated ones, then the texture matrix as tc_xform says */
 enum ffvs_glgen {
     FFVS_GLGEN_NONE = 0,       /* the source's component */
-    FFVS_GLGEN_OBJECT,         /* OBJECT_LINEAR: c[FFVS_C_TEXGEN(i) + c] . the object position (x, y, z, 1) */
+    FFVS_GLGEN_OBJECT,         /* OBJECT_LINEAR: c[FFVS_C_TEXGEN(i) + c] . the object position (x, y, z, 1; its
+                                * own w under gl_pos_w) */
     FFVS_GLGEN_EYE,            /* EYE_LINEAR: c[FFVS_C_TEXGEN(i) + c] . the eye position */
     FFVS_GLGEN_SPHERE,         /* SPHERE_MAP (s, t only): r.xy / (2 |r + (0, 0, 1)|) + 0.5 */
     FFVS_GLGEN_REFLECTION,     /* REFLECTION_MAP (s, t, r): r = u - 2 (n.u) n, u = normalize(eye position) */
