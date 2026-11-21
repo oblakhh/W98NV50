@@ -682,8 +682,3 @@ int gl_pixel_get(struct gl_context *c, GLenum pname, struct gl_val *r)
     }
     return 0;
 }
-
-/* the scratch texture of glDrawPixels and glCopyPixels goes here once drawpix.c has one */
-void gl_pixel_context_fini(struct gl_context *c)
-{
-}
