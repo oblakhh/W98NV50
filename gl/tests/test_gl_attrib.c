@@ -572,6 +572,105 @@ static void nested(void)
     CHECK(G(GetError)() == GL_NO_ERROR);
 }
 
+/* NeHe lesson 43's FreeType text, call for call (FreeType.cpp make_dlist,
+ * pushScreenCoordinateMatrix, print, pop_projection_matrix; Lesson43.cpp
+ * DrawGLScene): the glPushAttrib(GL_TRANSFORM_BIT) around each
+ * glMatrixMode keeps the mode, so the stacks balance frame after frame.
+ * With glPushAttrib a stub (the build of the demos' first runs,
+ * docs/compat.md) the mode stayed GL_PROJECTION and the projection stack
+ * underflowed, then overflowed. */
+static void nehe43(void)
+{
+    GLuint base, tex = 0;
+    GLint vp[4], v;
+    GLfloat mv[16];
+    static const GLubyte text[] = "Active FreeType Text";
+    int frame, ch;
+    G(Viewport)(0, 0, 64, 48);                  /* ReSizeGLScene */
+    G(MatrixMode)(GL_PROJECTION);
+    G(LoadIdentity)();
+    G(Frustum)(-0.05, 0.05, -0.04, 0.04, 0.1, 100.0);
+    G(MatrixMode)(GL_MODELVIEW);
+    G(LoadIdentity)();
+    G(GenTextures)(1, &tex);
+    base = G(GenLists)(128);
+    CHECK(base != 0);
+    for (ch = 0; ch < 128; ch++) {
+        G(NewList)(base + (GLuint)ch, GL_COMPILE);
+        G(BindTexture)(GL_TEXTURE_2D, tex);
+        G(PushMatrix)();
+        G(Translatef)(1.0f, 0.0f, 0.0f);
+        G(Translatef)(0.0f, -2.0f, 0.0f);
+        G(Begin)(GL_QUADS);
+        G(TexCoord2d)(0, 0); G(Vertex2f)(0, 10);
+        G(TexCoord2d)(0, 1); G(Vertex2f)(0, 0);
+        G(TexCoord2d)(1, 1); G(Vertex2f)(8, 0);
+        G(TexCoord2d)(1, 0); G(Vertex2f)(8, 10);
+        G(End)();
+        G(PopMatrix)();
+        G(Translatef)(9.0f, 0.0f, 0.0f);
+        G(EndList)();
+    }
+    CHECK(G(GetError)() == GL_NO_ERROR);
+    for (frame = 0; frame < 3; frame++) {
+        G(Clear)(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        G(LoadIdentity)();
+        G(Translatef)(0.0f, 0.0f, -1.0f);
+        G(Color3ub)(0xff, 0, 0);
+        G(PushMatrix)();
+        G(LoadIdentity)();
+        G(Rotatef)((GLfloat)frame, 0, 0, 1);
+        G(Scalef)(1, 0.8f, 1);
+        G(Translatef)(-180, 0, 0);
+        /* print: pushScreenCoordinateMatrix */
+        G(PushAttrib)(GL_TRANSFORM_BIT);
+        G(GetIntegerv)(GL_VIEWPORT, vp);
+        G(MatrixMode)(GL_PROJECTION);
+        G(PushMatrix)();
+        G(LoadIdentity)();
+        G(Ortho)(vp[0], vp[2], vp[1], vp[3], -1.0, 1.0);       /* gluOrtho2D */
+        G(PopAttrib)();
+        G(PushAttrib)(GL_LIST_BIT | GL_CURRENT_BIT | GL_ENABLE_BIT | GL_TRANSFORM_BIT);
+        G(MatrixMode)(GL_MODELVIEW);
+        G(Disable)(GL_LIGHTING);
+        G(Enable)(GL_TEXTURE_2D);
+        G(Disable)(GL_DEPTH_TEST);
+        G(Enable)(GL_BLEND);
+        G(BlendFunc)(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        G(ListBase)(base);
+        G(GetFloatv)(GL_MODELVIEW_MATRIX, mv);
+        G(PushMatrix)();
+        G(LoadIdentity)();
+        G(Translatef)(320, 240, 0);
+        G(MultMatrixf)(mv);
+        G(CallLists)((GLsizei)(sizeof text - 1), GL_UNSIGNED_BYTE, text);
+        G(PopMatrix)();
+        G(PopAttrib)();
+        /* pop_projection_matrix */
+        G(PushAttrib)(GL_TRANSFORM_BIT);
+        G(MatrixMode)(GL_PROJECTION);
+        G(PopMatrix)();
+        G(PopAttrib)();
+        G(PopMatrix)();
+        CHECKF(G(GetError)() == GL_NO_ERROR, "frame %d: %s", frame, F.last_line);
+        G(GetIntegerv)(GL_MATRIX_MODE, &v);
+        CHECK(v == GL_MODELVIEW);
+        G(GetIntegerv)(GL_MODELVIEW_STACK_DEPTH, &v);
+        CHECK(v == 1);
+        G(GetIntegerv)(GL_PROJECTION_STACK_DEPTH, &v);
+        CHECK(v == 1);
+        G(GetIntegerv)(GL_ATTRIB_STACK_DEPTH, &v);
+        CHECK(v == 0);
+    }
+    G(DeleteLists)(base, 128);
+    G(DeleteTextures)(1, &tex);
+    G(Disable)(GL_TEXTURE_2D);
+    G(Disable)(GL_BLEND);
+    G(Enable)(GL_DEPTH_TEST);
+    gl_state_init(C);
+    CHECK(G(GetError)() == GL_NO_ERROR);
+}
+
 /* gl_drv_copy: the groups of the mask from one context into another */
 static void copy(void)
 {
@@ -626,6 +725,7 @@ int main(void)
     emitted();
     client();
     nested();
+    nehe43();
     copy();
     /* a context destroyed with entries on its stacks frees them */
     G(PushAttrib)(GL_ALL_ATTRIB_BITS);
