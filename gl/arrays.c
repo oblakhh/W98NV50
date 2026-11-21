@@ -337,12 +337,12 @@ void gli_LockArraysEXT(struct gl_context *c, GLint first, GLsizei count)
 {
     u32 a;
     GL_OUTSIDE(c);
-    if (first < 0 || count <= 0) {
-        gl_error(c, GL_INVALID_VALUE);
+    if (first < 0 || count <= 0) {      /* the extension's rule, Mesa's too: count 0 is refused */
+        gl_error_why(c, GL_INVALID_VALUE, "first %d, count %d", (int)first, (int)count);
         return;
     }
     if (c->locked) {
-        gl_error(c, GL_INVALID_OPERATION);
+        gl_error_why(c, GL_INVALID_OPERATION, "locked already (first %d, count %d)", (int)c->lock_first, (int)c->lock_count);
         return;
     }
     c->locked = 1;
@@ -360,7 +360,7 @@ void gli_UnlockArraysEXT(struct gl_context *c)
     u32 a;
     GL_OUTSIDE(c);
     if (!c->locked) {
-        gl_error(c, GL_INVALID_OPERATION);
+        gl_error_why(c, GL_INVALID_OPERATION, "no lock held");
         return;
     }
     c->locked = 0;

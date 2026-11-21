@@ -81,6 +81,40 @@ int main(void)
         G(TexParameteri)(GL_TEXTURE_2D, 0x1234, 8);
         CHECK(G(GetError)() == GL_INVALID_ENUM && F.lines == lines + 2);
     }
+    /* a refused value or state is named too: the arguments the rule
+     * refused, the stack and its depth, a call between glBegin and glEnd
+     * (what the demos' first runs logged without: docs/compat.md) */
+    {
+        u32 lines = F.lines;
+        ((gl_pfn_LockArraysEXT)gl_ext_table[GL_X_LockArraysEXT])(0, 0);
+        CHECK(G(GetError)() == GL_INVALID_VALUE);
+        CHECK(F.lines == lines + 1 &&
+              strstr(F.last_line, "gl: glLockArraysEXT: GL error 501 (GL_INVALID_VALUE): first 0, count 0;") != NULL);
+        ((gl_pfn_UnlockArraysEXT)gl_ext_table[GL_X_UnlockArraysEXT])();
+        CHECK(G(GetError)() == GL_INVALID_OPERATION);
+        CHECK(F.lines == lines + 2 && strstr(F.last_line, "(GL_INVALID_OPERATION): no lock held;") != NULL);
+        G(Ortho)(0.0, 640.0, 0.0, 480.0, -0.25, -0.25);
+        CHECK(G(GetError)() == GL_INVALID_VALUE);
+        CHECK(F.lines == lines + 3 &&
+              strstr(F.last_line, "gl: glOrtho: GL error 501 (GL_INVALID_VALUE): l 0.000, r 640.000, b 0.000, "
+                                  "t 480.000, n -0.250, f -0.250;") != NULL);
+        G(MatrixMode)(GL_PROJECTION);
+        G(PopMatrix)();
+        CHECK(G(GetError)() == GL_STACK_UNDERFLOW);
+        CHECK(F.lines == lines + 4 && strstr(F.last_line, "(GL_STACK_UNDERFLOW): matrix mode 1701, depth 1;") != NULL);
+        G(PushMatrix)();
+        G(PushMatrix)();
+        CHECK(G(GetError)() == GL_STACK_OVERFLOW);
+        CHECK(F.lines == lines + 5 && strstr(F.last_line, "(GL_STACK_OVERFLOW): matrix mode 1701, depth 2;") != NULL);
+        G(PopMatrix)();
+        G(MatrixMode)(GL_MODELVIEW);
+        G(Begin)(GL_QUADS);
+        G(Rotatef)(-45.0f, 0.0f, 1.0f, 0.0f);
+        G(End)();
+        CHECK(G(GetError)() == GL_INVALID_OPERATION);
+        CHECK(F.lines == lines + 6 &&
+              strstr(F.last_line, "gl: glRotatef: GL error 502 (GL_INVALID_OPERATION): between glBegin and glEnd;") != NULL);
+    }
     /* rule 1: the string names exactly what caps.c reports (no option set:
      * pending rows are not), under 512 bytes */
     {

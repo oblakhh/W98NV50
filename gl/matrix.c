@@ -116,7 +116,7 @@ void gli_PushMatrix(struct gl_context *c)
     default: n = &c->mv_n; max = GL_MV_DEPTH; s = c->mv; break;
     }
     if (*n >= max) {
-        gl_error(c, GL_STACK_OVERFLOW);
+        gl_error_why(c, GL_STACK_OVERFLOW, "matrix mode %x, depth %u", c->matrix_mode, *n);
         return;
     }
     s[*n] = s[*n - 1];
@@ -133,7 +133,7 @@ void gli_PopMatrix(struct gl_context *c)
     default: n = &c->mv_n; break;
     }
     if (*n <= 1) {
-        gl_error(c, GL_STACK_UNDERFLOW);
+        gl_error_why(c, GL_STACK_UNDERFLOW, "matrix mode %x, depth %u", c->matrix_mode, *n);
         return;
     }
     (*n)--;
@@ -194,7 +194,7 @@ void gli_Ortho(struct gl_context *c, GLdouble l, GLdouble r, GLdouble b, GLdoubl
     struct gl_mat m;
     GL_OUTSIDE(c);
     if (l == r || b == t || n == f) {
-        gl_error(c, GL_INVALID_VALUE);
+        gl_error_why(c, GL_INVALID_VALUE, "l %f, r %f, b %f, t %f, n %f, f %f", l, r, b, t, n, f);
         return;
     }
     gl_mat_identity(&m);
@@ -212,7 +212,7 @@ void gli_Frustum(struct gl_context *c, GLdouble l, GLdouble r, GLdouble b, GLdou
     struct gl_mat m;
     GL_OUTSIDE(c);
     if (n <= 0.0 || f <= 0.0 || l == r || b == t || n == f) {
-        gl_error(c, GL_INVALID_VALUE);
+        gl_error_why(c, GL_INVALID_VALUE, "l %f, r %f, b %f, t %f, n %f, f %f", l, r, b, t, n, f);
         return;
     }
     memset(&m, 0, sizeof m);

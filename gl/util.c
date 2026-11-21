@@ -127,29 +127,44 @@ void gl_free(void *p)
 /* GL keeps the first error until glGetError reads it (2.5) */
 u32 gl_entry_cur;
 
-static void error_log(struct gl_context *c, GLenum e, int with, GLenum a, GLenum b)
+/* records e; 1 when this is the entry's first error of the process, which
+ * the caller logs (its name and the error's in *name, *what) */
+static int error_record(struct gl_context *c, GLenum e, const char **name, const char **what)
 {
     u32 n = gl_entry_cur;
-    const char *name, *what;
     if (c && c->error == GL_NO_ERROR) c->error = e;
-    if (n >= GL_E_COUNT + GL_X_COUNT || gl_scr.err_logged[n]) return;
+    if (n >= GL_E_COUNT + GL_X_COUNT || gl_scr.err_logged[n]) return 0;
     gl_scr.err_logged[n] = 1;
-    name = n < GL_E_COUNT ? gl_entry_names[n] : gl_ext_names[n - GL_E_COUNT];
-    what = e == GL_INVALID_ENUM ? "GL_INVALID_ENUM" : e == GL_INVALID_VALUE ? "GL_INVALID_VALUE"
-         : e == GL_INVALID_OPERATION ? "GL_INVALID_OPERATION" : e == GL_STACK_OVERFLOW ? "GL_STACK_OVERFLOW"
-         : e == GL_STACK_UNDERFLOW ? "GL_STACK_UNDERFLOW" : e == GL_OUT_OF_MEMORY ? "GL_OUT_OF_MEMORY" : "?";
-    if (with) gl_log("%s: GL error %x (%s) for %x, %x; the first from this entry", name, e, what, a, b);
-    else gl_log("%s: GL error %x (%s); the first from this entry", name, e, what);
+    *name = n < GL_E_COUNT ? gl_entry_names[n] : gl_ext_names[n - GL_E_COUNT];
+    *what = e == GL_INVALID_ENUM ? "GL_INVALID_ENUM" : e == GL_INVALID_VALUE ? "GL_INVALID_VALUE"
+          : e == GL_INVALID_OPERATION ? "GL_INVALID_OPERATION" : e == GL_STACK_OVERFLOW ? "GL_STACK_OVERFLOW"
+          : e == GL_STACK_UNDERFLOW ? "GL_STACK_UNDERFLOW" : e == GL_OUT_OF_MEMORY ? "GL_OUT_OF_MEMORY" : "?";
+    return 1;
 }
 
 void gl_error(struct gl_context *c, GLenum e)
 {
-    error_log(c, e, 0, 0, 0);
+    const char *name, *what;
+    if (error_record(c, e, &name, &what)) gl_log("%s: GL error %x (%s); the first from this entry", name, e, what);
 }
 
 void gl_error_enum(struct gl_context *c, GLenum a, GLenum b)
 {
-    error_log(c, GL_INVALID_ENUM, 1, a, b);
+    const char *name, *what;
+    if (error_record(c, GL_INVALID_ENUM, &name, &what))
+        gl_log("%s: GL error %x (%s) for %x, %x; the first from this entry", name, GL_INVALID_ENUM, what, a, b);
+}
+
+void gl_error_why(struct gl_context *c, GLenum e, const char *fmt, ...)
+{
+    const char *name, *what;
+    char why[160];
+    va_list ap;
+    if (!error_record(c, e, &name, &what)) return;
+    va_start(ap, fmt);
+    gl_vfmt(why, sizeof why, fmt, ap);
+    va_end(ap);
+    gl_log("%s: GL error %x (%s): %s; the first from this entry", name, e, what, why);
 }
 
 /* An entry gl/ does not implement (4.7): GL_INVALID_OPERATION, and its

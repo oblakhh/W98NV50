@@ -682,7 +682,12 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
     256 MiB.
 - **Errors**: each generated entry leaves its number in `gl_entry_cur`,
   and `gl_error` logs the first GL error of each entry and process with
-  the entry's name and, for an enumerated argument, its value. Errors
+  the entry's name and, for an enumerated argument, its value;
+  `gl_error_why` adds what the rule refused where the error alone does
+  not say it: a call between `glBegin` and `glEnd`, `glLockArraysEXT`'s
+  first and count (or the lock held), an unlock without a lock,
+  `glOrtho`'s and `glFrustum`'s six values, the matrix stack's mode and
+  depth at an overflow or underflow. Errors
   follow the specification: an enum outside the accepted set is
   `GL_INVALID_ENUM`, a negative size `GL_INVALID_VALUE`, any of these
   between `glBegin` and `glEnd` `GL_INVALID_OPERATION`, with no other

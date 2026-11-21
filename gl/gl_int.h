@@ -703,11 +703,14 @@ void gl_error(struct gl_context *c, GLenum e);
 /* GL_INVALID_ENUM for an enumerated argument: the log line names the two
  * values (a parameter's name and its value, a target and a parameter) */
 void gl_error_enum(struct gl_context *c, GLenum a, GLenum b);
+/* gl_error whose log line also says why: the arguments or the state that
+ * the rule refused, as fmt formats them (gl_vfmt) */
+void gl_error_why(struct gl_context *c, GLenum e, const char *fmt, ...);
 /* an entry gl/ does not implement: GL_INVALID_OPERATION and its name once
  * in the log; e is GL_E_* (a skeleton passes gl_entry_cur, so a derived
  * entry is named as the program called it) */
 void gl_stub_hit(u32 e);
-#define GL_OUTSIDE(c) do { if ((c)->in_begin) { gl_error((c), GL_INVALID_OPERATION); return; } } while (0)
+#define GL_OUTSIDE(c) do { if ((c)->in_begin) { gl_error_why((c), GL_INVALID_OPERATION, "between glBegin and glEnd"); return; } } while (0)
 
 /* float maths without libm (the ICD has none) */
 GLfloat gl_sqrtf(GLfloat x);
