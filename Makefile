@@ -264,9 +264,9 @@ gen-stale:
 	done; echo "== generated headers match core/hw/gen/rnndb"
 	@rm -rf $(BUILD)/gen-gl && mkdir -p $(BUILD)/gen-gl
 	@$(PYTHON) -I tools/gen/gldispatch.py gen gl/gen $(BUILD)/gen-gl > /dev/null
-	@set -e; for f in gl_entries.h gl_entries.c; do \
+	@set -e; for f in gl_entries.h gl_entries.c gl_list.h gl_list.c; do \
 	    diff -u gl/gen/$$f $(BUILD)/gen-gl/$$f || { echo "gl/gen/$$f is stale: run make gen-gl"; exit 1; }; \
-	done; echo "== gl/gen matches gl/gen/gl11.in and gl/gen/gl_impl.in"
+	done; echo "== gl/gen matches gl/gen/gl11.in, gl/gen/gl_impl.in and gl/gen/gl_list.in"
 
 # Rewrite the golden MMIO traces from the current core (docs/hw/bringup.md).
 # Review the diff: every changed line is a changed register sequence.

@@ -133,7 +133,7 @@ static void enable(struct gl_context *c, GLenum cap, int on)
         gl_error_enum(c, cap, (GLenum)on);
         return;
     }
-    if (on && i >= GLC_FIRST_UNIMPL && !(gl_scr.cap_logged & (1ull << i))) {
+    if (on && GLC_UNDRAWN(i) && !(gl_scr.cap_logged & (1ull << i))) {
         gl_scr.cap_logged |= 1ull << i;
         gl_log("glEnable(0x%x) not implemented: drawn as if it were off", cap);
     }

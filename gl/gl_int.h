@@ -113,10 +113,11 @@ enum gl_cap {
     GLC_FOG, GLC_LIGHTING, GLC_NORMALIZE, GLC_COLOR_MATERIAL, GLC_LIGHT0, GLC_LIGHT7 = GLC_LIGHT0 + 7,
     GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q, GLC_TEXTURE_CUBE_MAP,
     GLC_RESCALE_NORMAL,
+    GLC_INDEX_LOGIC_OP,             /* colour index (E1): kept and answered; an RGBA context has nothing it would
+                                     * draw with (4.1.9), so its glEnable does not log */
     /* accepted and recorded, not drawn yet: the first glEnable logs */
     GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH, GLC_COLOR_LOGIC_OP, GLC_TEXTURE_1D,
     GLC_AUTO_NORMAL,
-    GLC_INDEX_LOGIC_OP,             /* colour index (E1): kept and answered, nothing draws with it */
     GLC_COUNT,                      /* the enables of gl_state.en and unit_en */
     /* the evaluator map enables (5.1; GL_ENABLE_BIT, GL_EVAL_BIT): bits of
      * gl_state.eval_en (GLC_EVAL_BIT), in the order of their GL values
@@ -127,6 +128,10 @@ enum gl_cap {
     GLC_END                         /* below 64: gl_scr.cap_logged has a bit for each */
 };
 #define GLC_FIRST_UNIMPL GLC_LINE_STIPPLE
+/* the caps from GLC_FIRST_UNIMPL on that are drawn by now (their packages
+ * add them) and the evaluator maps (WP6): their glEnable logs nothing */
+#define GLC_DRAWN_MASK (1ull << GLC_AUTO_NORMAL)
+#define GLC_UNDRAWN(i) ((i) >= GLC_FIRST_UNIMPL && (i) < GLC_COUNT && !((GLC_DRAWN_MASK >> (i)) & 1))
 #define GLC_EVAL_BIT(cap) (1u << ((cap) - GLC_MAP1_COLOR_4))
 typedef char gl_cap_count_check[GLC_END <= 64 ? 1 : -1];
 /* the enables each texture unit has its own of (GL_ARB_multitexture: the
@@ -842,6 +847,8 @@ void gl_eval_context_fini(struct gl_context *c);
  * (refused: b has lists of its own) */
 int  gl_tex_share(struct gl_context *a, struct gl_context *b);
 int  gl_list_share(struct gl_context *a, struct gl_context *b);
+/* the display lists in c's namespace (gl_drv_share refuses before it shares anything) */
+u32  gl_list_count(const struct gl_context *c);
 
 /* Selection and feedback (select.c, WP7): while c->render_mode is not
  * GL_RENDER nothing reaches the channel; every draw hands its primitives
@@ -924,9 +931,15 @@ void gl_tnl_position(const struct gl_context *c, const GLfloat *pos, struct gl_t
  * A polygon of n vertices in v: the number of vertices left in v, 0 if
  * nothing is inside. v and tmp each have room for cap vertices; n +
  * GL_TNL_CLIP_PLANES is enough for a convex polygon (what GL requires of a
- * polygon); vertices beyond cap are dropped. */
-int  gl_tnl_clip_line(const struct gl_context *c, struct gl_tnl_out *a, struct gl_tnl_out *b);
-u32  gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, struct gl_tnl_out *tmp, u32 cap);
+ * polygon); vertices beyond cap are dropped.
+ * flat: NULL, or under GL_FLAT the primitive's provoking vertex (2.13.7;
+ * it may be one of the vertices passed): every vertex left then has its
+ * two colours instead of interpolated ones.
+ * A primitive with a coordinate that is not a number is dropped (0). */
+int  gl_tnl_clip_line(const struct gl_context *c, struct gl_tnl_out *a, struct gl_tnl_out *b,
+                      const struct gl_tnl_out *flat);
+u32  gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, struct gl_tnl_out *tmp, u32 cap,
+                      const struct gl_tnl_out *flat);
 /* is the polygon of n clipped vertices front facing: the sign of its
  * window area (2.13.1's equation 2.6) by glFrontFace (3.5.1); `area`, if
  * not NULL, gets the area as GL counts it (positive: counter-clockwise) */

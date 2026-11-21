@@ -30,27 +30,32 @@ multi-monitor beyond clone mode, TV-out, video decode, power management
 the Windows 98 era can use, not only the subset the target games call,
 and the two OpenGL gates still open pass.
 
-**Missing today**: 106 of the 336 GL 1.1 entries are logged stubs
+**Missing today**: 92 of the 336 GL 1.1 entries are logged stubs
 (display lists, the attribute stacks, pixel rectangles, `glCopyTex*`, 1D
-textures, texture queries, edge flags and the families under "Acceptable
-exceptions" below); the list by family is `gl/README.md` "Not
-implemented", the full one the generated table `gl/gen/gl_entries.c`.
-Texture borders, proxy textures and pixel-store row lengths and skips
-are refused (`gl/design.md` section 12).
+textures, texture queries, edge flags, evaluators, selection and
+feedback, stipples, logic operations); the list by family is `gl/README.md` "Not implemented". Texture
+borders, proxy textures and pixel-store row lengths and skips are
+refused (`gl/design.md` section 12). Besides the stubs, `gl/design.md`
+section 12 lists the deliberate deviations from GL 1.1 and the known
+limits; each either becomes GL 1.1's behaviour or stays as an accepted
+exception.
 
-Besides the stubs, `gl/design.md` section 12 lists the deliberate
-deviations from GL 1.1 and the known limits; each either becomes GL 1.1's
-behaviour or stays as an accepted exception.
-
-**Acceptable exceptions** (left as they are unless a program needs them):
-colour-index mode (`glIndex*`, `glClearIndex`, `glIndexMask`; no
-colour-index pixel format is offered), evaluators (`glMap*`,
-`glMapGrid*`, `glEvalCoord*`, `glEvalPoint*`, `glEvalMesh*`,
-`glGetMap*`), feedback and selection (`glFeedbackBuffer`,
-`glSelectBuffer`, `glRenderMode`, the name stack, `glPassThrough`), and
-possibly line and polygon stipple (`glLineStipple`, `glPolygonStipple`),
-logic operations (`glLogicOp`) and the accumulation buffer (`glAccum`,
-`glClearAccum`; no pixel format has one).
+**The plan** is `docs/plans/gl11-plan.md`: what is implemented and how,
+by work package, with its scenes. It implements display lists, the
+attribute stacks, the pixel paths, the texture entries, stipples, logic
+operations, edge flags, wide and smooth points and lines, two-sided
+lighting, `glVertex4` with w != 1, evaluators, selection and feedback,
+and keeps as **exceptions**: colour-index rendering (no colour-index
+pixel format; the state is kept and answered), the accumulation buffer
+(no pixel format has one), `glMaterial` inside `glBegin`/`glEnd`,
+texture borders (accepted, the border texels dropped) and, if its scene
+is not usable, `GL_POLYGON_SMOOTH` (plan section 2, decided for the
+owner's review). Built so far: the files every family is implemented in
+with their hooks and scene files; the CPU vertex pipeline that the
+raster position, selection and feedback use (`gl/design.md` sections 2
+and 5); colour index and the accumulation buffer as exceptions, and
+`glGet`/`glIsEnabled` checked against every name of GL 1.1's state
+tables (`gl/design.md` sections 10 and 12).
 
 **Extensions.** Not offered for any game, and accepted as such: paletted
 textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,
@@ -70,8 +75,7 @@ Tournament; Unreal's own fly-by waits for the game too.
 **Done means.** Every GL 1.1 entry point is implemented or is one of the
 listed exceptions; each new feature has its `gl-gpu` scene and `gltest`
 case (rule 1); gates 8.6 and 8.8 recorded in `docs/gates.md` once the
-games are there. The plan, with the inventory, the exceptions chosen
-and the work packages, is `docs/plans/gl11-plan.md`.
+games are there.
 
 **Not planned.** OpenGL 1.2 and later as a version, GLSL, vertex and
 fragment program extensions, Mesa as the implementation.

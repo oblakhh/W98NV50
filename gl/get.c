@@ -1,12 +1,15 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * get.c - glGetBooleanv/Integerv/Floatv/Doublev for the state gl/ keeps
- * (GL 1.1 6.1.2 for the conversions). Limits come from caps.c (rule 1),
- * the buffer sizes from the drawable, the state of the GL 1.1 completion's
- * files from their getters (gl_int.h gl_list_get ...). A query gl/ does
- * not answer yet is GL_INVALID_ENUM and one log line (a table-driven glGet
- * of every GL 1.1 value is not built: what gate 8.8 needs, docs/design.md
- * "Phases and gates"; docs/history/plans/opengl-plan.md 5.4).
+ * get.c - glGetBooleanv/Integerv/Floatv/Doublev (GL 1.1 6.1.2 for the
+ * conversions). Limits come from caps.c (rule 1), the buffer sizes from
+ * the drawable, the state of the GL 1.1 completion's files from their
+ * getters (gl_int.h gl_list_get ...), every enable from gl_cap_index. A
+ * name nothing answers is GL_INVALID_ENUM and one log line.
+ *
+ * gl/tests/gettab.h lists every glGet and glIsEnabled name of GL 1.1's
+ * state tables (6.5-6.21) with its count, conversion and initial value;
+ * test_gl_get.c and the scene basic/get-all walk it
+ * (docs/plans/gl11-plan.md WP9).
  */
 #include "gl_int.h"
 
@@ -123,6 +126,9 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         gl_set1(r, GL_K_ENUM, s->fog_dist);
         return 1;
     case GL_DOUBLEBUFFER: case GL_RGBA_MODE: gl_set1(r, GL_K_ENUM, 1); return 1;
+    /* table 6.19: no pixel format has auxiliary buffers or is stereo */
+    case GL_AUX_BUFFERS: gl_set1(r, GL_K_INT, 0); return 1;
+    case GL_STEREO: gl_set1(r, GL_K_ENUM, GL_FALSE); return 1;
     case GL_TEXTURE_BINDING_2D: gl_set1(r, GL_K_ENUM, c->bound[c->active_unit]->name); return 1;
     case GL_TEXTURE_BINDING_CUBE_MAP_ARB:
         if (!gl_caps_has_ext("GL_ARB_texture_cube_map")) break;
@@ -189,14 +195,18 @@ static int get(struct gl_context *c, GLenum pname, struct gl_val *r)
     return 1;
 }
 
+/* 6.1.2: an enum, mask or boolean exactly; a colour component, depth
+ * range or clear value or normal coordinate by table 2.6's INT row
+ * inverted (f = (2c + 1) / (2^32 - 1): 1 is 2^31 - 1, -1 is -2^31; 0 is
+ * 0, not the -1/2 the formula gives); any other value rounded to the
+ * nearest integer; both clamped to the integer range */
 static GLint to_int(const struct gl_val *r, u32 i)
 {
     GLdouble v = r->v[i];
     if (r->kind == GL_K_ENUM) return (GLint)(GLuint)v;
     if (r->kind == GL_K_COLOR) {
-        v *= 2147483647.0;
-        if (v >= 2147483647.0) return 2147483647;
-        if (v <= -2147483648.0) return (GLint)0x80000000u;
+        if (v == 0.0) return 0;
+        v = (4294967295.0 * v - 1.0) / 2.0;
     }
     v = v < 0 ? v - 0.5 : v + 0.5;
     if (v >= 2147483647.0) return 2147483647;

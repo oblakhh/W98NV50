@@ -545,8 +545,14 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 ## OpenGL
 
 - **The GL 1.1 entries that are stubs, and the limits left until a
-  program needs them.** 106 of the 336 entries are logged stubs
-  (the families: `gl/README.md` "Not implemented"); what is refused and
+  program needs them.** 92 of the 336 entries are logged stubs, 59
+  skeletons and the forms derived from them (the families: `gl/README.md`
+  "Not implemented"; the work: `docs/plans/gl11-plan.md`); 51 of the 238
+  `glGet` names of `gl/tests/gettab.h` wait for those families (list 3,
+  attribute stacks 2, pixel transfer and maps 26, raster position 6,
+  stipples, logic operation and edge flag 4, 1D textures 1, evaluators 4,
+  selection and feedback 5; `GT_OPEN_OWNERS`, counted by `test_gl_get`,
+  not failed); what is refused and
   the limits left by demand (two texture units and no
   `GL_EXT_secondary_color`, combine's operand limits, the lighting
   limits, `glVertex4` with w != 1, read-backs, one GL thread at a time,
@@ -556,6 +562,31 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   `gl-gpu` scene and `gltest` case, or recorded as an accepted
   exception. Evidence: `docs/roadmap.md` item 2; `gl/README.md`;
   `gl/design.md` 12.
+- **GL_NORMALIZE is ignored while lighting is off.** `gl/ffmap.c` sets
+  the generators' `normalize_normals` only inside `lighting()`, so with
+  `GL_LIGHTING` off a sphere-map, reflection-map or normal-map generation
+  reads the normal unnormalised; GL 1.1 2.10.3 normalises whatever the
+  lighting, and so does the CPU pipeline (`test_gl_swtnl` builds those
+  programs with the normalisation added for its comparison and counts
+  them; host test, 2026-11-20). Closes when: the line moves into
+  `gl_ffmap_state`, the test no longer adds it, and a `texgen` scene with
+  a scaled normal passes on the card. Evidence: `gl/design.md` 5.
+- **NaN colour when the specular power overflows.** In
+  `shader/frontend/ffvs.c` `gen_lighting`, max(N.H, 0) >= 2 (unnormalised
+  normals) with a high shininess gives inf, and inf times 0 where N.L <=
+  0 is NaN; the interpreter saturates it to (0, 0, 0) where GL gives the
+  ambient term (probe: (0, 0, 0, 1) against (0.125, 0, 0, 1); host test,
+  2026-11-20; `test_gl_swtnl`'s random states keep clear of the case).
+  What the card's saturate does with the NaN is not measured. Closes when: the power is limited to a large finite value
+  before the N.L gate, `test_ffkeys`' Direct3D digest stays `1db68e48`
+  and `shader-gpu ff` passes. Evidence: `gl/design.md` 5;
+  `shader/frontend/design.md`.
+- **The CPU vertex pipeline sets up its lights per vertex.**
+  `gl_tnl_vertex` derives the lights and the normal matrix from the state
+  at every call; feedback of a large lit mesh would want the setup once a
+  primitive (`swtnl.c` has `setup()` and `struct tnl_setup` for that
+  split). Closes when: selection and feedback call a split setup, or
+  their timing shows it is not needed. Evidence: `gl/design.md` 5.
 - **A mipmapped cube map is not judged on the card or in the guest**:
   the `cube` scenes sample level 0; the levels of each face and
   `GL_TEXTURE_BASE_LEVEL`/`MAX_LEVEL` on cube maps have host tests

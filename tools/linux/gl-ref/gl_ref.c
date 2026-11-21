@@ -102,7 +102,12 @@ static const struct { const char *scene, *why; } known[] = {
     { "drawpix/index-transfer ", "Mesa's glDrawPixels leaves out the index shift and offset, and reads a GL_BITMAP "
                                  "image's rows elsewhere than glBitmap's" },
     { "zsrect/transfer ", "Mesa's glDrawPixels of stencil indices leaves out the shift, the offset and GL_MAP_STENCIL" },
-};
+    /* gl11 WP6, 2026-11-21, Mesa 26.0.8 */
+    { "eval/getmap-order ", "Mesa returns a 2D map's control points with the v index fastest (eval.c "
+                            "_mesa_copy_map_points2f); glGetMap's reference page: the u index fastest" },
+    { "eval/normals GL_AUTO_NORMAL, v reversed", "Mesa 26.0 takes the automatic normal by the normalised "
+                                                 "parameters, so a reversed domain does not turn it over (5.1: by u "
+                                                 "and v); ref/mesa's 27.0-devel scales it by du dv (vbo_exec_eval.c)" },};
 static unsigned nknown;
 
 static void print(void *ctx, const char *line)
