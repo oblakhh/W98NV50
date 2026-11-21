@@ -837,7 +837,7 @@ static void s_color_buffer(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;
     static const double cc[4] = { 0, 128 / 255.0, 0, 1 };
-    GLint db = 0;
+    GLint db = 0, rb = 0;
     GLboolean m[4] = { 0, 0, 0, 0 };
     GLubyte x[4], pass[4], fail[4];
     int w2 = e->w / 2, have_logic, have_index;
@@ -872,7 +872,8 @@ static void s_color_buffer(struct gls *e)
         g->ClearIndex(0.0f);
         g->IndexMask(~0u);
     }
-    g->Rectf(2.0f, 2.0f, 20.0f, 20.0f);
+    ub4(x, 255, 255, 255, 255);
+    rect(e, 2, 2, 20, 20, x);           /* blue 255 there (copied, or XORed onto the red) */
     g->PopAttrib();
     getf(e, GL_COLOR_CLEAR_VALUE, 4, cc, "GL_COLOR_CLEAR_VALUE");
     g->GetBooleanv(GL_COLOR_WRITEMASK, m);
@@ -890,9 +891,10 @@ static void s_color_buffer(struct gls *e)
         getf1(e, GL_INDEX_CLEAR_VALUE, 2.0, "GL_INDEX_CLEAR_VALUE");
         geti(e, GL_INDEX_WRITEMASK, 0x0f, "GL_INDEX_WRITEMASK");
     }
-    /* the clear writes red, green and alpha (blue masked: 0 from the red
-     * clear); a rectangle that passes the alpha test adds its red, one that
-     * fails leaves the clear */
+    /* the clear writes red, green and alpha; blue is masked: 0 from the
+     * red clear, 255 where the white rectangle went. A rectangle that
+     * passes the alpha test adds its red and leaves blue, one that fails
+     * leaves the clear */
     g->Clear(GL_COLOR_BUFFER_BIT);
     ub4(x, 0, 128, 0, 255);
     mrect(e, 0, 0, e->w, e->h, x, 1);
@@ -902,6 +904,8 @@ static void s_color_buffer(struct gls *e)
     rect(e, w2 + 2, 2, e->w - 2, e->h - 2, fail);
     ub4(x, 128, 128, 0, 255);
     mrect(e, 2, 2, w2 - 2, e->h - 2, x, 1);
+    ub4(x, 128, 128, 255, 255);
+    mrect(e, 2, 2, 20, 20, x, 1);
     gls_check(e, "masked clear, alpha test and blending after the pop");
     g->PushAttrib(GL_ALL_ATTRIB_BITS & ~GL_COLOR_BUFFER_BIT);
     g->BlendFunc(GL_ZERO, GL_SRC_COLOR);
@@ -912,11 +916,9 @@ static void s_color_buffer(struct gls *e)
     g->Disable(GL_ALPHA_TEST);
     g->BlendFunc(GL_ONE, GL_ZERO);
     g->AlphaFunc(GL_ALWAYS, 0.0f);
-    /* the draw buffer: GL_NONE under the push, drawn into after the pop
-     * (a picture of its own: Mesa 26.0's llvmpipe draws nothing after
-     * glDrawBuffer(GL_NONE), a draw and glDrawBuffer back, and it loses a
-     * partial colour mask in the picture above, pop or calls alike:
-     * gl-ref's known[]) */
+    /* the draw buffer: GL_NONE under the push, drawn into after the pop,
+     * read from the draw buffer (gl-ref's pbuffer draws to GL_BACK and
+     * reads GL_FRONT: one buffer until a glDrawBuffer, two after) */
     g->PushAttrib(GL_COLOR_BUFFER_BIT);
     g->DrawBuffer(GL_NONE);
     g->Rectf(2.0f, 2.0f, 20.0f, 20.0f);
@@ -926,7 +928,10 @@ static void s_color_buffer(struct gls *e)
     ub4(x, 255, 128, 0, 255);
     rect(e, 4, 4, w2, e->h - 4, x);
     mrect(e, 4, 4, w2, e->h - 4, x, 1);
+    g->GetIntegerv(GL_READ_BUFFER, &rb);
+    g->ReadBuffer((GLenum)db);
     gls_check(e, "drawn after a pop over glDrawBuffer(GL_NONE)");
+    g->ReadBuffer((GLenum)rb);
     g->ClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     if (have_index) {
         g->ClearIndex(0.0f);
