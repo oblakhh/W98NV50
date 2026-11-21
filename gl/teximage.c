@@ -21,7 +21,8 @@
  *
  * glGetTexImage (6.1.4): the level copied raw by the 2D engine from its
  * chain into the staging buffer in bands, its texels made RGBA by table
- * 6.1 and packed as glReadPixels packs (no pixel transfer: 6.1.4).
+ * 6.1 and packed as glReadPixels packs (no pixel transfer: 6.1.4; a
+ * luminance is the group's R).
  *
  * glGetTexLevelParameter (6.1.3, table 6.18): the width and height with
  * the border, the internal format as given (1 for a level not defined),
@@ -280,9 +281,9 @@ static u32 get_esize(GLenum type)
 /* 4.3.2's final conversion of a component in [0, 1] to `type` (table 2.6
  * inverted: unsigned c (2^b - 1), signed ((2^b - 1) c - 1) / 2, rounded
  * to the nearest) */
-static void put_comp(u8 *dst, GLenum type, GLfloat f)
+static void put_comp(u8 *dst, GLenum type, GLdouble v)
 {
-    GLdouble v = (GLdouble)(f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f);
+    GLfloat f = (GLfloat)v;
     switch (type) {
     case GL_UNSIGNED_BYTE: *dst = (u8)(v * 255.0 + 0.5); break;
     case GL_BYTE: *(GLbyte *)dst = (GLbyte)((v * 255.0 - 1.0) / 2.0 + 0.5); break;
@@ -304,12 +305,14 @@ static void put_comp(u8 *dst, GLenum type, GLfloat f)
     }
 }
 
-/* one RGBA texel as the components of `format` (4.3.2: L = R + G + B,
- * clamped) */
-static u32 rgba_comps(GLenum format, const u8 *px, GLfloat *out)
+/* one RGBA texel as the components of `format`. A luminance is the
+ * group's R: table 6.1 puts a luminance texture's L there with G = B = 0,
+ * and of an RGB image GL_LUMINANCE gives R, as Mesa reads 6.1.4
+ * (texgetimage.c; glReadPixels' L = R + G + B is 4.3.2's for the
+ * framebuffer) */
+static u32 rgba_comps(GLenum format, const u8 *px, GLdouble *out)
 {
-    GLfloat r = GL_NUB(px[0]), g = GL_NUB(px[1]), b = GL_NUB(px[2]), a = GL_NUB(px[3]), l = r + g + b;
-    if (l > 1.0f) l = 1.0f;
+    GLdouble r = px[0] / 255.0, g = px[1] / 255.0, b = px[2] / 255.0, a = px[3] / 255.0, l = r;
     switch (format) {
     case GL_RED: out[0] = r; return 1;
     case GL_GREEN: out[0] = g; return 1;
@@ -333,7 +336,7 @@ static void pack_row(GLenum format, GLenum type, const u8 *rgba, u8 *dst, u32 w)
         return;
     }
     for (i = 0; i < w; i++, rgba += 4) {
-        GLfloat f[4];
+        GLdouble f[4];
         u32 n = rgba_comps(format, rgba, f);
         for (k = 0; k < n; k++, dst += e) put_comp(dst, type, f[k]);
     }
