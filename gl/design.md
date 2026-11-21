@@ -556,7 +556,9 @@ for feedback); the primitives of all ten types, immediate and from
 arrays, are assembled as 2.6.1 names them, clipped against the view
 volume and the clip planes (2.11), and polygons are culled by facing
 (3.5.1). An array draw whose vertices do not fit in memory is
-`GL_OUT_OF_MEMORY`.
+`GL_OUT_OF_MEMORY`. `glClear` clears nothing in these modes (`clear.c`
+returns after its error checks; Mesa's behaviour, GL 1.1 names no
+effect).
 
 - `glRenderMode` returns the hit count (selection), the value count
   (feedback) or -1 after an overflow. Entering a mode without its buffer
@@ -587,8 +589,8 @@ volume and the clip planes (2.11), and polygons are culled by facing
   polygon mode. The pixel commands write their token with the raster
   position, and `glPassThrough` its token and value. Values past the
   buffer's end are counted and dropped.
-- `gl/tests/test_gl_select.c` (391 checks, host); the `select` (12) and
-  `feedback` (17) scenes are judged from the buffers, also by
+- `gl/tests/test_gl_select.c` (host); the `select` (13) and
+  `feedback` (18) scenes are judged from the buffers, also by
   `test_gl_scenes` on the host (all but `feedback/render`). On the card
   the whole `gl-gpu` run passes: 10063 checks, 0 failures (card B,
   2026-11-21).
@@ -741,9 +743,9 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   336-entry table; `DrvReleaseContext` kicks and unbinds;
   `DrvShareLists(a, b)` gives b a's texture names and display lists,
   both or neither: it is refused when b has lists or texture names of its
-  own (`gl_drv_share`, section 2); `DrvCopyContext` answers failure
-  (`gl_drv_copy` exists, the shell does not call it yet), and so do the
-  layer-plane exports (no overlay planes). Every export arrives on the calling application
+  own (`gl_drv_share`, section 2); `DrvCopyContext` (`wglCopyContext`)
+  is `gl_drv_copy` and answers TRUE unless that refuses; the layer-plane
+  exports answer failure (no overlay planes). Every export arrives on the calling application
   thread, never with the Win16 lock held (`docs/ddi/runtime.md` 15a), so
   the ICD may wait for the GPU and call USER inside an export.
 - **One GL thread at a time**: the current context is a process-wide
@@ -1012,7 +1014,7 @@ rasterisation methods (`test_gl_state`: the stipple, logic operation,
 edge-flag and smoothing methods' values), the attribute stacks
 (`test_gl_attrib`, 763 checks: the field
 table covers `struct gl_state` as laid out, every field and enable
-comes back from its group's pop and from no other), selection and feedback (`test_gl_select`, 391 checks), display lists
+comes back from its group's pop and from no other), selection and feedback (`test_gl_select`, 409 checks), display lists
 (`test_gl_list`: the encoding, every generated saver's
 round trip, names, nesting, images, arrays, sharing, memory; 810
 checks), every
@@ -1093,9 +1095,8 @@ Deliberate, each logged once where a program can run into it:
   `glGetMaterial` answers the float colour.
 - Selection and feedback (section 5): in feedback an immediate vertex's
   colour comes back as the wide layout keeps it, clamped to 8 bits a
-  component (array colours are exact); `glClear` in these modes still
-  clears (Mesa clears nothing); a polygon without area counts as back
-  facing and is a hit unless back faces are culled (Mesa drops it);
+  component (array colours are exact); a polygon without area counts as
+  back facing and is a hit unless back faces are culled (Mesa drops it);
   `glSelectBuffer`/`glFeedbackBuffer` with a NULL buffer store size 0,
   so entering the mode then is `GL_INVALID_OPERATION`, and the mode stays
   (Mesa switches anyway).
@@ -1183,10 +1184,8 @@ Deliberate, each logged once where a program can run into it:
   or deleted, or the last context goes: the ICD is not told of a
   window's end and looks with `IsWindow` then. A resize shows one frame
   at the old size.
-- Line widths up to 10 and point sizes up to 64 are drawn, but the
-  ranges reported stay 1 until the guest has run their scenes (rule 1;
-  `caps.c`'s `pending_limits[]`: widths 1 to 10 in eighths, sizes 1 to
-  64 in sixteenths, the card's steps). Smooth points cover about 10 %
+- Line widths go in eighths and point sizes in sixteenths (the card's
+  steps, the reported granularities). Smooth points cover about 10 %
   less than GL's disc. Under forced FSAA point and line smoothing are
   off.
 - `glDrawRangeElements` trusts its range: an index outside it reads

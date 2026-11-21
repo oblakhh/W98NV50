@@ -544,28 +544,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 
 ## OpenGL
 
-- **The GL 1.1 completion is not run in the guest, and its limits wait
-  for it.** Every GL 1.1 entry is implemented (`gl/README.md`), and the
-  whole `gl-gpu` run passes on the card (`gl/design.md` 5), but the new
-  scene groups have not run through `OPENGL32.DLL` in the guest; until
-  they do, `caps.c`'s `pending_limits[]` keep `GL_MAX_LIST_NESTING`,
-  `GL_MAX_ATTRIB_STACK_DEPTH`, `GL_MAX_CLIENT_ATTRIB_STACK_DEPTH`,
-  `GL_MAX_PIXEL_MAP_TABLE`, `GL_MAX_EVAL_ORDER`,
-  `GL_MAX_NAME_STACK_DEPTH` and the line width and point size ranges
-  (rule 1). Closes when: `gltest` passes the groups `lists`, `attrib`,
-  `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `read`,
-  `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`,
-  `texindex`, `stipple`, `logicop`, `edgeflag`, `wide`, `stencil`,
-  `light`, `xform`, `texgen`, `eval`, `select`, `feedback`, `basic`,
-  `index`, `accum`, and each row moves in a commit of `caps.c` alone.
-  Evidence: `docs/testing.md` 2.6, 3.2; `gl/design.md` 9.
-- **The WGL side of the GL 1.1 completion**: `wglUseFontBitmaps` and
-  `wglUseFontOutlines` (in `OPENGL32.DLL`, through the ICD's lists) have
-  no `gltest` case; `DrvShareLists` shares lists in gl/ but has no guest
-  case for them; `DrvCopyContext` answers failure although `gl_drv_copy`
-  works. Closes when: `gltest` cases judge the text of both functions
-  against GDI's glyphs, lists shared across contexts, and
-  `DrvCopyContext` calling `gl_drv_copy`. Evidence: `gl/design.md` 7.
 - **The limits left until a program needs them**: what is refused and
   the limits left by demand (two texture units and no
   `GL_EXT_secondary_color`, combine's operand limits, the lighting
@@ -574,14 +552,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   `gl/design.md` section 12. Closes per item: implemented with its
   `gl-gpu` scene and `gltest` case, or recorded as an accepted
   exception. Evidence: `docs/roadmap.md` item 2; `gl/design.md` 12.
-- **Medal of Honor's glOrtho arguments** (the demo, the reference VM,
-  2026-11-21): its `glOrtho` `GL_INVALID_VALUE` at renderer start is
-  GL's answer (the check Mesa makes too); which six values the game
-  passes is not on record. The other GL errors of the demos' and NeHe
-  lessons' first runs are settled in `docs/compat.md`. Closes when: a
-  run with the error log's values (`gl/design.md` 7) records them in
-  `docs/compat.md`. Evidence: `docs/compat.md` "Demos and the NeHe
-  lessons in the VM: first runs".
 - **A 1D texture's mip level follows t**: it samples a 2D texture of one
   row, and the hardware's level of detail counts a t that varies across
   the primitive. Closes when: t is replaced by a constant for 1D units
@@ -607,20 +577,11 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   no scene. Closes when: `light` and `xform` scenes judge them on the
   card and in the guest. Evidence: `gl/design.md` 5;
   `docs/hw/3d.md` "Two-sided colours".
-- **glClear in selection and feedback still clears** (Mesa clears
-  nothing outside `GL_RENDER`; GL 1.1 does not say). Closes when:
-  `clear.c` follows Mesa or the behaviour is kept as a deviation with a
-  `select` scene. Evidence: `gl/design.md` 12.
 - **The cost of selection and feedback**: every draw in these modes
   allocates about 124 bytes a vertex and sets the pipeline up per vertex.
   Closes when: a program that picks or feeds back large meshes is timed,
   or the allocation and setup go once a draw. Evidence: `gl/design.md`
   5.
-- **NeHe lesson 32's picking is not run in the guest** with selection
-  built (the scene `select/pick` does what it does). Closes when: the
-  lesson's picking hits in the VM, recorded in `docs/compat.md`.
-  Evidence: `docs/compat.md` "Demos and the NeHe lessons in the VM:
-  first runs".
 - **The CPU vertex pipeline sets up its lights per vertex.**
   `gl_tnl_vertex` derives the lights and the normal matrix from the state
   at every call; feedback of a large lit mesh would want the setup once a
@@ -814,13 +775,6 @@ known of each is there and in `docs/ddi/runtime.md`.
 
 ## Applications
 
-- **Jedi Knight II's brightness in play**: the capture frames are about
-  twice as bright as the GDI screenshots, what the Quake III engine's
-  overbright ramp does, while the run's `qconsole.log` says "0
-  overbright bits" (the reference VM, 2026-11-20). Closes when: a run
-  with `+set r_ignorehwgamma 1` shows the capture and the screenshot
-  alike, recorded in `docs/compat.md`. Evidence: `docs/compat.md` "Demos
-  and the NeHe lessons in the VM: first runs".
 - **3DMark2000**: its CPU test reports that it cannot run (the message
   not read; the guest CPU has SSE); the two Image Quality tests and runs
   at 32 bpp or another resolution are not run. Closes when: one run
@@ -889,6 +843,16 @@ known of each is there and in `docs/ddi/runtime.md`.
 
 ## Tools, tests and environment
 
+- **capshot.py's plane swap misfires on dark-blue frames**: Jedi Knight
+  II's menu comes out green and magenta (border 128, 0, 128) while the
+  device's own frame (capd's `latest.jpg`, `--raw`) is right; the
+  dark-blue false colours of `docs/hw/display.md` "The capture device"
+  (2026-11-08) may be the same misfire. Closes when: the swap is decided
+  by something a dark-blue picture cannot fool (or dropped, if the
+  colours always arrive right since the EDID is seen at POST) and the
+  0x000060 test frame is taken again with `--raw`. Evidence:
+  `docs/compat.md` "Demos and the NeHe lessons in the VM: first runs";
+  `docs/environment.md` 5.14.
 - **The ICD's census and test switches are not built**: `GlCensus` (log
   every name asked of DrvGetProcAddress, every entry at its first call,
   unknown enums, the pixel format, call counts), `GlExtOff` (hide named

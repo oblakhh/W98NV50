@@ -1441,7 +1441,8 @@ call sites in the DLL. All `__stdcall`:
 | `BOOL DrvSwapBuffers(HDC)` | `(dc)` | GDI's `SwapBuffers` on a window with an ICD format |
 | `PROC DrvGetProcAddress(LPCSTR)` | `(name)`, for GL 1.1 names too (`"glBegin"`) | every `wglGetProcAddress` |
 | `BOOL DrvShareLists(DHGLRC, DHGLRC)` | the two driver contexts | `wglShareLists` |
-| `DrvCopyContext`, `DrvDescribeLayerPlane` (5 arguments), `DrvSetLayerPaletteEntries` (5), `DrvGetLayerPaletteEntries` (5), `DrvRealizeLayerPalette` (3), `DrvSwapLayerBuffers` (2) | as Mesa's `gldrv.h` declares them | not seen called (no layer planes offered) |
+| `BOOL DrvCopyContext(DHGLRC, DHGLRC, UINT)` | the two driver contexts and the attribute mask | `wglCopyContext` (`gltest copy`, 2026-11-21) |
+| `DrvDescribeLayerPlane` (5 arguments), `DrvSetLayerPaletteEntries` (5), `DrvGetLayerPaletteEntries` (5), `DrvRealizeLayerPalette` (3), `DrvSwapLayerBuffers` (2) | as Mesa's `gldrv.h` declares them | not seen called (no layer planes offered) |
 
 The signatures and the 336-entry table are those of Mesa's `gldrv.h`
 and ReactOS's `icd.h`, written for NT: nothing differs on Windows 98.
@@ -1479,6 +1480,25 @@ The table is used from its start to near its end (`glBegin` is entry 7,
   writable from a private-arena process's ring 3 as they are for the
   shared-arena HAL: the first kick of a process's channel passes its
   fence.
+
+### wglUseFontBitmaps and wglUseFontOutlines
+
+Both live in OPENGL32.DLL and build display lists through the current
+context's table, so on an ICD they are the ICD's lists. Counted with a
+traced build that counts calls between `glPassThrough` markers placed
+around each call (`gltest font`, the reference VM, 2026-11-21), for 96
+glyphs from 32:
+
+| Call | GL calls made |
+| --- | --- |
+| `wglUseFontBitmapsA` | `glNewList` 96, `glEndList` 96, `glBitmap` 96, `glPixelStorei` 4, `glGetIntegerv` 2, `glGetError` 3 (also with the System raster font) |
+| `wglUseFontOutlinesA`, `WGL_FONT_POLYGONS` | `glNewList`/`glEndList` 96, `glBegin`/`glEnd` 1225, `glVertex2fv` 9157, `glNormal3f` 96, `glFrontFace` 96, `glTranslatef` 96, `glGetError` 97 |
+| `wglUseFontOutlinesA`, `WGL_FONT_LINES` | `glBegin`/`glEnd` 136, `glVertex2fv` 6927 |
+| `wglUseFontOutlinesA`, extrusion 0.2 | `glBegin`/`glEnd` 2830, `glVertex3f` 33494, `glNormal3fv` 6969, `glNormal3f` 288, `glFrontFace` 383 |
+
+The bitmaps save and restore the unpack state through `glGetIntegerv`
+and `glPixelStorei`. An ICD context and a context of the system's
+software renderer ("GDI Generic") work side by side in one process.
 
 ### Windows, the swap and the display
 

@@ -87,25 +87,41 @@ and the evidence, is in its section of `docs/compat.md`.
   in `C:\HLUPL\Half-LifeUplink` (a 2025 repack from archive.org, a RAR
   inside a zip, unpacked with the guest's 7-Zip 9.20). Start each from
   nvagent with its folder as working directory: `Bin\SeriousSam.exe`
-  (both Serious Sams; quit through the menu, then close the AfterSam
-  window); the Quake III engine games with `+set logfile 2`
-  (`GameData\jk2sp.exe`, `stvoy.exe`/`stvoyHM.exe`, `SoF2.exe`,
-  `MOHAADemo.exe`; the console log lands in `demo\`, `DemoEf\`,
+  (both Serious Sams; their menus take QEMU's `sendkey`, movement wants
+  held keys through nvinput.vxd, `nvremote keydown --vxd w`; quit through
+  the menu: Quit, Yes, Esc past the credits, then close the AfterSam
+  window The First Encounter opens); the Quake III engine games with
+  `+set logfile 2` (`GameData\jk2sp.exe`, `stvoy.exe`/`stvoyHM.exe`,
+  `SoF2.exe`, `MOHAADemo.exe`; the console log lands in `demo\`, `DemoEf\`,
   `demo\`, `main\`), console with Shift+grave (Jedi Knight II, Elite
-  Force, Soldier of Fortune II) or grave (Medal of Honor), then `quit`
-  (Jedi Knight II and Elite Force take `/quit` and `\quit` as text);
+  Force, Soldier of Fortune II) or grave (Medal of Honor, only with
+  `+set ui_console 1`, which it archives; `+map m3l3` starts the demo's
+  level at its briefing, whose Continue takes the PS/2 mouse), then
+  `quit` (Jedi Knight II and Elite Force's single player take `/quit` and
+  `\quit` as text; Holomatch says a plain `quit` as chat and takes
+  `/quit`); Jedi Knight II's `gfxinfo` gives the overbright bits in use;
   `alice.exe` (it ends on nvremote `kill`, WM_CLOSE, exit code 0);
   `glquake.exe` (3dfx's `opengl32.dll`, which GLQuake's setup copies
-  beside it, renamed to `opengl32.3dfx`: it would replace ours);
-  `hldemo.exe` with the renderer chosen in its Video modes page. Menus
-  that ignore the tablet (Medal of Honor, Soldier of Fortune II) take
-  QEMU's PS/2 mouse (`mouse_set 2`, `mouse_move`, `mouse_button`) or
+  beside it, renamed to `opengl32.3dfx`: it would replace ours; started
+  with `+timedemo demo1` its window stays minimised and draws nothing:
+  start it plain, `nvremote focus` its window, type `scr_conspeed 99999`
+  and `timedemo demo1` in its console; `quit` asks for Y);
+  `hldemo.exe` with the renderer chosen in its Video modes page (the
+  repack's splash window wants a click; Esc in the game returns to the
+  launcher, whose Quit asks for Ok). Take captures of dark-blue frames
+  (Jedi Knight II's menu) with `capshot.py --raw`: its plane swap
+  misfires on them. Menus that ignore the tablet (Medal of Honor,
+  Soldier of Fortune II) take QEMU's PS/2 mouse (`mouse_set 2`, `mouse_move`, `mouse_button`) or
   nvremote's relative `rmove` and `down`/`up`. They write their
-  configuration on C: (`jk2config.cfg`, `efconfig.cfg`, `myconfig.cfg`,
-  `newconfig.cfg`, Alice's `config.cfg`): back it up around a run that
-  changes settings.
+  configuration on C: (`jk2config.cfg`, `efconfig.cfg`, `hmconfig.cfg`,
+  `myconfig.cfg`, Medal of Honor's `newconfig.cfg` and
+  `configs\unnamedsoldier.cfg`, Alice's `config.cfg`, the Serious Sams'
+  `Scripts\PersistentSymbols.ini`, GLQuake's `id1\config.cfg`): back it
+  up around a run that changes settings.
 - **NeHe lessons** are not copied into the guest: they run from the same
   CD image (`F:\NEHE\LessonNN`). Start `LessonNN.exe` with its own
   folder as working directory (data files are relative), answer "Start
-  FullScreen?" with N for a window, Esc quits. Lesson 47 needs NVIDIA's `cgGL.dll`, which is
-  not installed.
+  FullScreen?" with N for a window, Esc quits (21 ignores it: close
+  it). Lesson 32's moving targets are hit with clicks aimed from capd's
+  `latest.jpg` (a GDI screenshot takes too long). Lesson 47 needs
+  NVIDIA's `cgGL.dll`, which is not installed.

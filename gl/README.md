@@ -34,8 +34,7 @@ generators. How it is built and why is `design.md`; the shell is
   command 5.4 lets into a list, nested, shared by `DrvShareLists`); the
   attribute stacks, server and client, 16 deep; line and polygon
   stipples, logic operations, edge flags, point and line smoothing,
-  `GL_POLYGON_SMOOTH`, points and lines wider than one pixel (the ranges
-  still reported as 1, below);
+  `GL_POLYGON_SMOOTH`, points and lines wider than one pixel;
   evaluators (every 5.1 entry, on the CPU); selection and feedback (on
   the CPU, in every primitive type and feedback format).
 - **Extensions**, each reported after its scene passed on the card and in
@@ -62,13 +61,18 @@ generators. How it is built and why is `design.md`; the shell is
 - **Limits**: `GL_MAX_MODELVIEW_STACK_DEPTH` 32, projection and texture
   stacks 2 (`xform/stacks`); `GL_MAX_VIEWPORT_DIMS` 8192
   (`xform/viewport-max`); `GL_MAX_TEXTURE_SIZE` 4096 (`tex/max-size`);
-  points and lines of one pixel (`basic/points`, `basic/lines`);
+  `GL_POINT_SIZE_RANGE` 1 to 64, granularity 0.0625 (`wide/points`);
+  `GL_LINE_WIDTH_RANGE` 1 to 10, granularity 0.125 (`wide/lines`);
   `GL_SUBPIXEL_BITS` 4 (`basic/centres`); `GL_MAX_TEXTURE_UNITS_ARB` 2
   (`mtex/units`); `GL_MAX_CLIP_PLANES` 6 (`clip/six`);
   `GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT` 16 (`aniso/max`);
   `GL_MAX_TEXTURE_LOD_BIAS_EXT` 15 (`lodbias/max`); `GL_MAX_LIGHTS` 8
   (`light/eight`); `GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB` 2048
-  (`cube/max-size`).
+  (`cube/max-size`); `GL_MAX_LIST_NESTING` 64 (`lists/nesting`);
+  `GL_MAX_ATTRIB_STACK_DEPTH` 16 (`attrib/depth`),
+  `GL_MAX_CLIENT_ATTRIB_STACK_DEPTH` 16 (`attrib/client`);
+  `GL_MAX_PIXEL_MAP_TABLE` 256 (`drawpix/maps`); `GL_MAX_EVAL_ORDER` 30
+  (`eval/order-max`); `GL_MAX_NAME_STACK_DEPTH` 64 (`select/names`).
 - **Exceptions** (`design.md` 12): colour index and the accumulation
   buffer are GL 1.1's behaviour for an RGBA context without them: no
   pixel format has either, the state is kept and `glGet` answers it,
@@ -148,7 +152,7 @@ still open is in `docs/open-points.md`, "OpenGL".
 | `make hw-test` | the card | `build/gl-gpu`: every scene group in three buffer configurations, under forced FSAA 2x/4x/8x, `GlClampSpec` and forced anisotropy |
 | `gltest` | the guest | the scenes through `OPENGL32.DLL` and the ICD, plus the WGL cases (`tools/win98/gltest`, `docs/testing.md`) |
 
-The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 297 scenes in 52
+The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 299 scenes in 52
 groups: `basic`, `xform`, `raster`, `read`, `tex`, `arrays`, `cva`,
 `mtex`, `envadd`, `clip`, `stencil`, `bgra`, `lists`, `compat`, `fog`,
 `fogdist`, `aniso`, `combine`, `combine4`, `lodbias`, `texlod`, `edge`,
