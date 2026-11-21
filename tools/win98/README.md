@@ -43,7 +43,7 @@ only.
 | `haltest/` | the HAL from several processes at once: stress, state blocks, killed owners, the lock's switches; faults injected into each entry point (`haltest fault`, the `SehTest` switches) | |
 | `sehtest/` | the HAL's structured-exception frame (`hal32/seh.h`) in an ordinary process | |
 | `gdibench/` | nv50.drv's 2D path: timings, a pixel check against the DIB engine, every mode, a soak | yes |
-| `gltest/` | the OpenGL conformance scenes (`gl/tests/scenes.c`) through the system's `OPENGL32.DLL` (bound by name at run time, as games bind it), the pixel-format list, the window and display cases, `wglShareLists`, process death, the generic fallback; links `gl/tests/scenes.c` and `hal32/crt.c` | yes |
+| `gltest/` | the OpenGL conformance scenes (`gl/tests/scenes*.c`) through the system's `OPENGL32.DLL` (bound by name at run time, as games bind it), the pixel-format list, the window and display cases, `wglShareLists`, process death, the generic fallback; links `gl/tests/scenes*.c` and `hal32/crt.c` | yes |
 | `gldemo/` | a visible OpenGL program doing what a game does with its window and the display: a textured cube over a floor in a window or full screen (`full=WxHxBPP`), `interval=N`, `gamma=G`, `front`, `always`, `nap=N`, `secs=N`, `modes`, `cycle=N`; Alt+Tab as a game handles it; keys Esc, V, G, F; checks four corner marks of its picture on the screen once a second, shows the frame rate and a bar that crosses the picture once a second (tearing) | |
 | `glprobe/` | what Windows 98's `OPENGL32.DLL` and GDI offer an OpenGL ICD, read-only; lines also in `C:\GLPROBE.TXT` | yes |
 | `xmmtest/` | SSE state across task switches (exit code 0 = all good) | yes |

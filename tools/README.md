@@ -53,7 +53,7 @@ the card and the VM (docs/environment.md section 1).
 | `shader/tests/nv50_hw_check.py` | `make shader-hw-check`'s envydis/envyas round trip |
 | `hal32/ddi/tests/ddi_layout.py`, `layout.c` | `make ddi-check` |
 | `shader/tests/gpu/` (`build/shader-gpu`) | the compiler's programs on the card |
-| `gl/tests/` (`scenes.c`, `fake.c`, `test_gl_*`) | the GL conformance scenes (card and guest) and gl/'s host tests |
+| `gl/tests/` (`scenes*.c`, `fake.c`, `test_gl_*`) | the GL conformance scenes (card and guest) and gl/'s host tests |
 | `core/tests/sim/` | the core over simgpu |
 | `install/baremetal.sh` | `make baremetal`: the release kit (install/README.md) |
 

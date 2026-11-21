@@ -77,14 +77,14 @@ configure it with `-DCMAKE_C_FLAGS=-std=gnu17`.
 | `build/libgl.a` | the OpenGL driver's portable part (`gl/design.md`; GCC here, MinGW in `nv50gl.dll`, not Open Watcom) | `gl/*.c`, `gl/gen/gl_entries.c` (generated: `make gen-gl`) |
 | `build/nv50tool` | the Linux bring-up and card-test tool over VFIO (testing.md) | `tools/linux/*.c` + core + shader + pushbuf |
 | `build/shader-gpu` | the shader tests on the card, run by `make hw-test` | `shader/tests/gpu/*.c`, `tools/linux/bringup.c`, `tools/gen/d3dasm.c`, the NV50 ISA simulator, `-lm` |
-| `build/gl-gpu` | gl/ and its scenes on the card, run by `make hw-test` | `tools/linux/gl-gpu/*.c`, `gl/tests/scenes.c`, `tools/linux/bringup.c`, libgl, core, shader, pushbuf |
-| `build/gl-ref` | the same scenes on the host's Mesa, run by `make gl-ref-check` (testing.md 2.7) | `tools/linux/gl-ref/*.c`, `gl/tests/scenes.c`, `core/msaa.c`; libEGL opened at run time |
+| `build/gl-gpu` | gl/ and its scenes on the card, run by `make hw-test` | `tools/linux/gl-gpu/*.c`, `gl/tests/scenes*.c`, `tools/linux/bringup.c`, libgl, core, shader, pushbuf |
+| `build/gl-ref` | the same scenes on the host's Mesa, run by `make gl-ref-check` (testing.md 2.7) | `tools/linux/gl-ref/*.c`, `gl/tests/scenes*.c`, `core/msaa.c`; libEGL opened at run time |
 | `build/core/tests/test_*` | core unit tests: the MMIO-function core over the fake OS layer `core/tests/fake_os.c` | `core/tests/test_*.c` |
 | `build/core/tests/sim/test_sim_*` | integration tests: the core over simgpu, running `nv50tool`'s bring-up and stress code | `core/tests/sim/*.c`, `tools/linux/bringup.c`, `stress.c` |
 | `build/shader/tests/test_*` | compiler tests, linked with the test assembler `tools/gen/d3dasm.c` and the ISA simulator | `shader/tests/test_*.c` |
 | `build/pushbuf/tests/test_*` | pushbuffer tests | `pushbuf/tests/test_*.c` |
 | `build/hal32/tests/test_*` | the HAL's portable pieces (`hal32/d3d/*.h` without Windows types) on Linux | `hal32/tests/test_*.c` |
-| `build/gl/tests/test_gl_*` | gl/'s host tests over a fake channel that decodes the pushbuffer and carries out clears and 2D blits | `gl/tests/test_gl_*.c`, `fake.c`, `scenes.c`, libgl, libshader (the interpreter) |
+| `build/gl/tests/test_gl_*` | gl/'s host tests over a fake channel that decodes the pushbuffer and carries out clears and 2D blits | `gl/tests/test_gl_*.c`, `fake.c`, `scenes*.c`, libgl, libshader (the interpreter) |
 | `build/tools/simgpu/tests/test_*` | the device model's own tests | `tools/simgpu/tests/test_*.c` |
 
 So the core exists in three variants: the VFIO build for the card, the

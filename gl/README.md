@@ -23,7 +23,8 @@ generators. How it is built and why is `design.md`; the shell is
   and type, the five environment modes; lighting and materials with
   colour material; texture coordinate generation and the texture matrix
   with projected coordinates; user clip planes; fog; `glReadPixels` of
-  colour, depth and stencil; `glGet*`, `glIsEnabled`, `glGetTexParameter`,
+  colour, depth and stencil; `glGet*` and `glIsEnabled` (every name of GL
+  1.1's state tables whose family is built), `glGetTexParameter`,
   `glGetTexEnv`, `glHint` (kept, not followed); `glCallList` as a call of
   a list that is not defined.
 - **Extensions**, each reported after its scene passed on the card and in
@@ -57,52 +58,71 @@ generators. How it is built and why is `design.md`; the shell is
   `GL_MAX_TEXTURE_LOD_BIAS_EXT` 15 (`lodbias/max`); `GL_MAX_LIGHTS` 8
   (`light/eight`); `GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB` 2048
   (`cube/max-size`).
-- **Not implemented** (106 of the 336 GL 1.1 entries are stubs): display
-  list creation (`glNewList`, `glEndList`, `glGenLists`, `glListBase`;
-  `glCallList(s)` of undefined lists and `glDeleteLists` exist),
-  attribute stacks (`glPushAttrib`, `glPopAttrib`, the client forms),
-  pixel rectangles (`glDrawPixels`, `glCopyPixels`, `glBitmap`,
-  `glRasterPos*`, `glPixelZoom`, `glPixelTransfer*`, `glPixelMap*`), 1D
-  textures (`glTexImage1D`, `glTexSubImage1D`), `glCopyTexImage1D/2D`,
-  `glCopyTexSubImage1D/2D`, `glGetTexImage`, `glGetTexLevelParameter*`, colour-index
-  mode (`glIndex*`, `glIndexMask`, `glClearIndex`), evaluators
-  (`glMap*`, `glEvalCoord*`, `glEvalMesh*`, ...), selection and feedback
+- **Exceptions** (`design.md` 12): colour index and the accumulation
+  buffer are GL 1.1's behaviour for an RGBA context without them: no
+  pixel format has either, the state is kept and `glGet` answers it,
+  `glAccum` is `GL_INVALID_OPERATION`.
+- **Not implemented** (92 of the 336 GL 1.1 entries: 59 skeletons and
+  the 33 forms derived from them): display list creation (`glNewList`,
+  `glEndList`, `glGenLists`, `glListBase`; `glCallList(s)` of undefined
+  lists and `glDeleteLists` exist), attribute stacks (`glPushAttrib`,
+  `glPopAttrib`, the client forms), pixel rectangles (`glDrawPixels`,
+  `glCopyPixels`, `glBitmap`, `glRasterPos*`, `glPixelZoom`,
+  `glPixelTransfer*`, `glPixelMap*`), 1D textures (`glTexImage1D`,
+  `glTexSubImage1D`), `glCopyTexImage1D/2D`, `glCopyTexSubImage1D/2D`,
+  `glGetTexImage`, `glGetTexLevelParameter*`, evaluators (`glMap*`,
+  `glEvalCoord*`, `glEvalMesh*`, ...), selection and feedback
   (`glRenderMode`, `glSelectBuffer`, the name stack,
-  `glFeedbackBuffer`, `glPassThrough`), the accumulation buffer, line and
-  polygon stipples, `glLogicOp`, `glEdgeFlag`, `glPrioritizeTextures`,
-  `glAreTexturesResident`. The full list is the generated table
-  (`gen/gl_entries.c`, the entries calling `gl_stub_hit`).
+  `glFeedbackBuffer`, `glPassThrough`), line and polygon stipples, `glLogicOp`, `glEdgeFlag`, `glPrioritizeTextures`,
+  `glAreTexturesResident`. The work that implements them or records them
+  as exceptions is `docs/plans/gl11-plan.md`.
 
 **The stub policy** (`design.md` section 7): every one of the 336
 entries exists; one that is not implemented sets `GL_INVALID_OPERATION`
-and logs its name once a process. A stub is implemented when a program
-needs it; the open list is `docs/open-points.md`, "OpenGL".
+and logs its name once a process. Such an entry is a *skeleton*: a
+`gli_` function in the file that will implement it (the file table
+below) that calls `gl_stub_hit`; a derived form (`glRasterPos2i` of
+`glRasterPos4f`) logs under its own name. The open entries are the
+skeletons, `grep -h 'gl_stub_hit(gl_entry_cur)' gl/*.c`. What is still
+open is in `docs/open-points.md`, "OpenGL".
 
 ## Files
 
 | File | What |
 | --- | --- |
-| `gl_drv.h` | the interface a shell uses: open, contexts, drawables, make current, the table, extension lookup, present, wait, finish, swap interval, lost |
+| `gl_drv.h` | the interface a shell uses: open, contexts, drawables, make current, the table, extension lookup, present, wait, finish, swap interval, lost, `gl_drv_copy` for `DrvCopyContext` |
 | `gl_os.h` | what gl/ needs from its host: memory, log, buffer objects, the channel and fences, time, the front present, the tab's forced anisotropy and FSAA, free VRAM, options |
-| `gl_int.h` | internal structures: the screen, contexts, drawables, state, texture objects, the vertex layouts, sizes and limits |
-| `glapi.h` | GL 1.1 types and the enum values gl/ uses (checked against Mesa's `GL/gl.h` by `make gen-check`) |
-| `context.c` | the process's screen, contexts, drawables, the current context, kicks and fences, the vertex ring |
-| `state.c` | the state tracker: GL 1.1's per-fragment, rasterisation and pixel-store state with its initial values, the dirty groups |
-| `get.c` | `glGet*` for the state gl/ keeps |
+| `gl_int.h` | internal structures: the screen, contexts, drawables, state (each field with its attribute group), texture objects, the vertex layouts, sizes and limits, the files' hooks (`design.md` 2) |
+| `glapi.h` | GL 1.1 types and every GL 1.1 enum value (checked against Mesa's `GL/gl.h` by `make gen-check`) |
+| `context.c` | the process's screen, contexts, drawables, the current context, kicks and fences, the vertex ring; the files' context init and fini, `gl_drv_share` |
+| `state.c` | the state tracker: GL 1.1's per-fragment and rasterisation state with its initial values, the dirty groups; skeletons: `glLineStipple`, `glPolygonStipple`, `glGetPolygonStipple`, `glLogicOp`, `glEdgeFlag` |
+| `get.c` | `glGet*`: its own state, `caps.c`'s limits, then the files' getters |
 | `caps.c` | what is reported, each row with its scene; the strings |
 | `matrix.c` | the matrix stacks, user clip planes |
 | `imm.c` | `glBegin`/`glEnd` and the current vertex attributes |
-| `arrays.c` | vertex arrays and the locked arrays |
+| `arrays.c` | vertex arrays and the locked arrays; `gl_arr_element` (one element as floats) |
 | `draw.c` | the program cache, constants, the draw, the batch kick |
 | `ffmap.c` | GL state into the fixed-function generators' state block and constants |
 | `hwstate.c` | GL state into 3D-class methods |
-| `tex.c` | texture objects, images, parameters, environments (combine), uploads, TIC/TSC entries, cube maps |
+| `tex.c` | texture objects, images, parameters, environments (combine), uploads, TIC/TSC entries, cube maps; skeletons: `glPrioritizeTextures`, `glAreTexturesResident` |
 | `light.c` | lighting state |
 | `texgen.c` | texture coordinate generation state |
-| `fb.c` | a drawable's buffers, forced FSAA, `glClear`, `glReadPixels`, the copy out |
+| `fb.c` | a drawable's buffers, forced FSAA, `glReadPixels`, the copy out |
+| `clear.c` | `glClear` |
+| `swtnl.c` | the CPU vertex pipeline: one vertex through transform, lighting of both faces, coordinate generation and the texture matrices; clipping of lines and polygons; window coordinates; facing (`design.md` 5); not called by a draw yet |
+| `list.c` | `glCallList(s)`, `glIsList`, `glDeleteLists` of undefined lists; skeletons: `glNewList`, `glEndList`, `glGenLists`, `glListBase` |
+| `attrib.c` | skeletons: `glPushAttrib`, `glPopAttrib`, `glPushClientAttrib`, `glPopClientAttrib`; `gl_drv_copy` refuses |
+| `pixel.c` | `glPixelStore` (the alignments); skeletons: `glPixelTransfer`, `glPixelMap*`, `glGetPixelMap*` |
+| `rpos.c` | skeleton: `glRasterPos` (every form derives from `glRasterPos4f`) |
+| `drawpix.c` | skeletons: `glBitmap`, `glDrawPixels`, `glCopyPixels`, `glPixelZoom` |
+| `teximage.c` | skeletons: `glTexImage1D`, `glTexSubImage1D`, `glCopyTexImage1D/2D`, `glCopyTexSubImage1D/2D`, `glGetTexImage`, `glGetTexLevelParameter*` |
+| `eval.c` | skeletons: 15 of the 23 evaluator entries, the other 8 derive from them (`glMap*`, `glMapGrid*`, `glEvalCoord*`, `glEvalPoint*`, `glEvalMesh*`, `glGetMap*`) |
+| `select.c` | skeletons: `glRenderMode`, `glSelectBuffer`, `glFeedbackBuffer`, the name stack, `glPassThrough`; the draws' hand-over in selection and feedback (`design.md` 2) |
+| `index.c` | colour index as an RGBA context keeps it (`design.md` 12): `glIndex` (every form derives from `glIndexf`), `glClearIndex`, `glIndexMask`, their `glGet` values |
+| `accum.c` | the accumulation buffer as a context without one has it (`design.md` 12): `glAccum`, `glClearAccum`, `GL_ACCUM_*` |
 | `util.c` | log formatting, memory, errors, float maths (no C runtime) |
-| `gen/` | `gl11.in` (the 336 entries in `GLDISPATCHTABLE` order), `gl_impl.in` (the implemented ones), `glext.in` (extension entries) and the generated `gl_entries.[ch]` |
-| `tests/` | host tests, the fake channel (`fake.c`), the scenes (`scenes.c`) |
+| `gen/` | `gl11.in` (the 336 entries in `GLDISPATCHTABLE` order), `gl_impl.in` (the entries with a `gli_` function, by file), `glext.in` (extension entries) and the generated `gl_entries.[ch]` |
+| `tests/` | host tests (`test_gl_*.c`), the table of GL 1.1's `glGet` names (`gettab.h`), the fake channel (`fake.c`), the scenes: `scenes.c` with the model and judging helpers (`scenes_int.h`), and the files `scenes_<part>.c` of the GL 1.1 completion's parts (`design.md` 10) |
 
 ## Build
 
@@ -121,17 +141,19 @@ needs it; the open list is `docs/open-points.md`, "OpenGL".
 
 | Check | Where | What |
 | --- | --- | --- |
-| `make test` | host | `tests/test_gl_*`: matrices, state and emitters, immediate mode, arrays and the vertex fetch, textures and their storage, environments and combine against references from the specifications, fog, lighting, coordinate generation, cube maps, LOD, anisotropy, read-back, forced FSAA, the swap's bookkeeping, statistics, the generated table and the strings, the float maths; `test_gl_scenes` runs every scene over the fake channel without a GL error |
+| `make test` | host | `tests/test_gl_*`: matrices, state and emitters, immediate mode, arrays and the vertex fetch, textures and their storage, environments and combine against references from the specifications, fog, lighting, coordinate generation, cube maps, LOD, anisotropy, read-back, forced FSAA, the swap's bookkeeping, statistics, the generated table and the strings, the float maths, the CPU vertex pipeline against the generated vertex program in the interpreter, every `glGet`/`glIsEnabled` name of GL 1.1's state tables (`tests/gettab.h`); `test_gl_scenes` runs every scene over the fake channel without a GL error |
 | `make gl-ref-check` | host | the scenes on the host's Mesa (llvmpipe), a check of the scenes' own models |
 | `make hw-test` | the card | `build/gl-gpu`: every scene group in three buffer configurations, under forced FSAA 2x/4x/8x, `GlClampSpec` and forced anisotropy |
 | `gltest` | the guest | the scenes through `OPENGL32.DLL` and the ICD, plus the WGL cases (`tools/win98/gltest`, `docs/testing.md`) |
 
-The scenes (`tests/scenes.c`, 142 scenes in 29 groups: `basic`, `xform`,
-`raster`, `read`, `tex`, `arrays`, `cva`, `mtex`, `envadd`, `clip`,
-`stencil`, `bgra`, `lists`, `compat`, `fog`, `fogdist`, `aniso`,
-`combine`, `combine4`, `lodbias`, `texlod`, `edge`, `light`, `material`,
-`texgen`, `texmat`, `cube`, `swap`, `fsaa`) draw through the GL API only
-and judge their read-back against pictures they compute from GL's rules.
+The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 147 scenes in 31
+groups: `basic`, `xform`, `raster`, `read`, `tex`, `arrays`, `cva`,
+`mtex`, `envadd`, `clip`, `stencil`, `bgra`, `lists`, `compat`, `fog`,
+`fogdist`, `aniso`, `combine`, `combine4`, `lodbias`, `texlod`, `edge`,
+`light`, `material`, `texgen`, `texmat`, `cube`, `swap`, `fsaa`,
+`index`, `accum`) draw
+through the GL API only and judge their read-back against pictures they
+compute from GL's rules.
 
 ## How caps follow tests
 

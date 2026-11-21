@@ -141,6 +141,54 @@ processes). `gl/draw.c` and `gl/tex.c` follow the HAL's structure
 (program cache by key hash, differential constant upload, TIC/TSC
 caches).
 
+**One file per family, and the hooks between them.** Every GL 1.1
+entry has its `gli_` function in the file of the family that implements
+it (`README.md`'s file table); one that is not built yet is a skeleton
+with the stub behaviour (section 7). The files meet through hooks
+declared in `gl_int.h`:
+
+- *State queries.* `get.c`'s `query()` answers from its own switch (the
+  pixel store from `c->pack`/`c->unpack` among it), then
+  `gl_array_query`, then `caps.c`'s limits, then asks the files' getters
+  in turn: `gl_list_get`, `gl_attrib_get`, `gl_pixel_get`,
+  `gl_rpos_get`, `gl_raster_get` (`state.c`: the stipples, the logic
+  operation, the edge flag), `gl_teximage_get`, `gl_eval_get`,
+  `gl_select_get`, `gl_index_get`, `gl_accum_get`; last the enables
+  (`gl_cap_index`). A getter answers only its own file's state: it
+  returns 1 with `struct gl_val` filled by `gl_set1`/`gl_set4` (kinds
+  `GL_K_INT`, rounded; `GL_K_COLOR`, [-1, 1] onto the integer range;
+  `GL_K_ENUM`, exact) or 0. It never answers a `GL_MAX_*` or a range:
+  limits are `caps.c`'s (rule 1, section 9) and are asked first.
+  `glGetIntegerv` converts a colour-type value by GL 1.1's table 2.6
+  exactly (1 to 2^31 - 1, -1 to -2^31, 0.5 to 1073741823) and rounds the
+  other floats and the matrices' entries (6.1.2). `gl/tests/gettab.h`
+  lists every `glGet` and `glIsEnabled` name of GL 1.1's state tables
+  6.5-6.21 (238 names, 66 of them enables) with its count, conversion,
+  initial value and the file that answers it (section 10).
+- *Context memory.* `gl_list_context_init` runs after every other init
+  (non-zero: the context is not made); at destroy
+  `gl_eval_context_fini`, `gl_attrib_context_fini`,
+  `gl_pixel_context_fini` and `gl_list_context_fini` run before the
+  textures go.
+- *Sharing and copying.* `gl_drv_share(a, b)` (`DrvShareLists`) joins
+  the texture namespaces (`gl_tex_share`), then the list namespaces
+  (`gl_list_share`); `gl_drv_copy` (`attrib.c`, declared in `gl_drv.h`)
+  is `DrvCopyContext`'s.
+- *Selection and feedback.* While `c->render_mode` is not `GL_RENDER`,
+  `gl_draw_vertices` hands each primitive to `gl_select_draw` (`glBegin`
+  takes the wide vertex layout in these modes, so an immediate primitive
+  arrives with its normal and both units' s, t, r, q), the array draws
+  hand theirs to `gl_select_arrays` before any other step, and nothing
+  reaches the channel; `gl_select_pixels` is for `glBitmap`,
+  `glDrawPixels` and `glCopyPixels` in these modes, `gl_select_pointer`
+  for `glGetPointerv`. While `glRenderMode` is a skeleton the mode stays
+  `GL_RENDER`.
+- *Elements on the CPU.* `gl_arr_element` (`arrays.c`) gives element i
+  of the enabled arrays as floats (the position with its w, the colour
+  normalised by table 2.6 and not clamped, the normal, index, edge flag,
+  both units' s, t, r, q) without touching the current values; the CPU
+  vertex pipeline (section 5) takes it as input.
+
 **The HAL lock and the HAL's fault frame are not used.** The lock
 protects the shared arena and the one DirectDraw channel; the ICD has
 neither, its channel, buffers and state belong to one process. A fault
@@ -318,6 +366,73 @@ barrier (`PB_WMB`, a locked instruction, then a read through BAR1 before
 `IB_PUT`) makes the writes land, as for the HAL's vertex copies (section
 11).
 
+**The CPU vertex pipeline** (`swtnl.c`; GL 1.1 2.10 to 2.13). What
+never reaches the channel (the raster position, selection, feedback)
+goes through a second implementation of the vertex stage on the CPU. It
+computes what the generated vertex program computes with `ffmap.c`'s
+keys and constants (`shader/frontend/ffvs.c`), in single floats, with
+the program's operations in the program's order: dot products summed
+from the left, the reciprocal square root of max(x, 1e-30), the lights
+in the generators' order (directional, point, spot), a light's terms
+summed before the material multiplies them.
+
+- `gl_tnl_vertex(c, in, out)` takes `struct gl_tnl_in` (the object
+  position with its w, the colour, the normal, both units' coordinates;
+  filled by `gl_tnl_in_current` from the current values, by
+  `gl_tnl_in_elem` from `gl_arr_element`'s element, by `gl_tnl_in_imm`
+  from an immediate vertex in either layout) and gives `struct
+  gl_tnl_out`: the eye and clip position; `clipmask`, the planes the
+  vertex is outside of (bits 0-5 the view volume's -w <= x, x <= w,
+  -w <= y, y <= w, -w <= z, z <= w; bits 6-11 the enabled clip planes);
+  `win`, window x and y (origin lower left), the depth in the depth range
+  and the clip w; the front and the back colour, clamped (under
+  `GL_LIGHT_MODEL_TWO_SIDE` the back one lit with the back material and
+  the reversed normal, else the front one); both units' coordinates after
+  generation and the texture matrix, all four components, also for a
+  unit that samples nothing (the raster position has them, 2.12);
+  `dist`, the fog distance by `GL_FOG_DISTANCE_MODE_NV` (|z_eye| by
+  default); `edge` 1.
+- `gl_tnl_position` is the position alone (eye, clip, `clipmask`,
+  `win`), which is all selection reads.
+- `gl_tnl_clip_line` and `gl_tnl_clip_poly` clip against the view volume
+  and the enabled planes (2.11); a point is clipped by its `clipmask`.
+  Every attribute of a new vertex is interpolated in clip space, the
+  edge flags are kept and the new edges along a plane are boundary edges
+  (2.13.8). The polygon's arrays have room for `cap` vertices; n +
+  `GL_TNL_CLIP_PLANES` is enough for a convex polygon, and vertices
+  beyond `cap` are dropped.
+- `gl_tnl_front` decides facing from the window area (2.13.1's equation
+  2.6) by `glFrontFace`; a polygon without area is back facing.
+- Where it is GL's and the draw path is not (section 12): the position's
+  w is used (eye and clip coordinates, an `GL_OBJECT_LINEAR` plane's
+  fourth term); both faces are lit; a tracked material is the float
+  colour, where an immediate draw has it in bytes. Powers and the
+  constant square roots come from `util.c`, within a few units in the
+  last place of the interpreter's. Where it follows the program and not
+  GL's letter, as the draw path does (section 12): the eye position is
+  not divided by its w for the lights, the viewer and the reflection
+  vector, and a spot light's edge is rho > cos(cutoff).
+- Each `gl_tnl_vertex` call derives the lights and the normal matrix
+  from the state again (`setup()`, `struct tnl_setup`).
+
+`gl/tests/test_gl_swtnl.c` runs the pipeline and the generated vertex
+program in the shader interpreter over random states (modelview,
+projection, lights of every type, both faces' materials, colour
+material, the viewer, normalisation, generation and texture matrices of
+both units, clip planes, the fog distance) and compares clip position,
+lit colour, coordinates, fog distance and the clip planes' sides; the
+back colour against the program of the mirrored state (materials
+exchanged, normal reversed). By default 1500 states of 16 vertices,
+530576 values, none differs by more than 1e-4 x (1 + the larger
+magnitude); 60000 states, 21158488 values: none at 1e-4, 1 at 1e-5;
+20000 states: 89 at 1e-6, from `util.c`'s pow and sqrt against libm
+(host test, 2026-11-20). Where the draw path has nothing to compare
+with (w other than 1, window coordinates, lighting cases worked by hand,
+the inputs), the test follows GL's text; the clipping of lines and
+convex polygons is judged by sampling each primitive in doubles, 223808
+points (a point is inside the volume if and only if it is in what is
+left), with the attributes' interpolation, the edge flags and facing.
+
 ## 6. Presenting: the swap
 
 `DrvSwapBuffers` is always a copy: the back buffer is the ICD's own;
@@ -435,7 +550,7 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   the context to the drawable of the DC's window and returns the
   336-entry table; `DrvReleaseContext` kicks and unbinds;
   `DrvShareLists(a, b)` gives b a's texture names unless b has names of
-  its own; `DrvCopyContext` and the layer-plane exports answer failure
+  its own (`gl_drv_share`, section 2); `DrvCopyContext` and the layer-plane exports answer failure
   (no overlay planes). Every export arrives on the calling application
   thread, never with the Win16 lock held (`docs/ddi/runtime.md` 15a), so
   the ICD may wait for the GPU and call USER inside an export.
@@ -447,18 +562,31 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
 - **The dispatch table** (`gl/gen/gl_entries.[ch]`) is generated by
   `tools/gen/gldispatch.py` from committed inputs (rule 4): `gl11.in` (the
   336 entries in `GLDISPATCHTABLE` order, from Mesa's `gldrv.h`, checked
-  against ReactOS's `glfuncs.h` by `make gen-check`), `gl_impl.in` (which
-  entries gl/ implements; the other forms are derived conversions) and
-  `glext.in` (the extension entries, checked against Mesa's `glext.h`;
-  the 32 `glMultiTexCoord*ARB` forms derive from `glMultiTexCoord4fARB`,
-  `glDrawRangeElementsEXT` from `glDrawRangeElements`).
+  against ReactOS's `glfuncs.h` by `make gen-check`), `gl_impl.in` (the
+  entries with a `gli_` function, listed under their file; the other
+  forms are derived conversions: the vertex, colour, coordinate, normal
+  and rectangle forms, the d forms of the matrix calls, `glPixelStoref`,
+  `glRasterPos{2,3,4}{s,i,f,d}(v)` to `glRasterPos4f` with z 0 and w 1,
+  `glIndex{d,f,i,s,ub}(v)` to `glIndexf` without normalisation,
+  `glEvalCoord{1,2}{d,f}(v)` to `glEvalCoord1f`/`2f`, `glMapGrid1d`/`2d`
+  to the f forms, `glPixelTransferi` to `glPixelTransferf`,
+  `glEdgeFlagv` to `glEdgeFlag`) and `glext.in` (the extension entries,
+  checked against Mesa's `glext.h`; the 32 `glMultiTexCoord*ARB` forms
+  derive from `glMultiTexCoord4fARB`, `glDrawRangeElementsEXT` from
+  `glDrawRangeElements`). A parameter named `c` (`glIndex*`,
+  `glClearIndex`) is `c_` in the generated code, where `c` is the
+  context.
   `gl_drv_get_proc` hands out an extension's entries only while `caps.c`
   reports the extension; `DrvGetProcAddress` reaches it for GL 1.1 names
   too.
-- **Every one of the 336 entries exists.** An entry outside the
-  implemented set is a generated stub: it sets `GL_INVALID_OPERATION`
-  and logs `gl: glXxx not implemented` once a process, so a program that
-  needs more says so in the log. `glEnable` of a capability that is not
+- **Every one of the 336 entries exists.** An entry that is not
+  implemented is a skeleton: a `gli_` function in the file of its family
+  (section 2) that calls `gl_stub_hit(gl_entry_cur)`, which sets
+  `GL_INVALID_OPERATION` and logs `gl: glXxx not implemented` once a
+  process under the name the program called (a derived form under its
+  own), so a program that needs more says so in the log. The open
+  entries are these calls (`grep -h 'gl_stub_hit(gl_entry_cur)'
+  gl/*.c`); `gl_entry_implemented[]` is 1 for every entry. `glEnable` of a capability that is not
   drawn is recorded and logged once. GL 1.1's core cannot be hidden behind
   a cap, so the version string stays "1.1.0" (section 9).
 - **Errors**: each generated entry leaves its number in `gl_entry_cur`,
@@ -513,7 +641,7 @@ size and line width ranges, subpixel bits) only when a named scene
 passes on the card (`gl-gpu`, `make hw-test`) and in the guest
 (`gltest`). The tables live in one file, `gl/caps.c`, as the Direct3D
 caps live in `hal32/d3d/init.c`; each row names its scene
-(`group/name` of `gl/tests/scenes.c`). GL 1.1's core is not a cap: what
+(`group/name` of the scenes, section 10). GL 1.1's core is not a cap: what
 is not implemented is a stub that logs (section 7), and the version
 stays "1.1.0".
 
@@ -552,9 +680,8 @@ scores the formats itself, as Quake III does.
 
 ## 10. Testing
 
-The scenes (`gl/tests/scenes.c`; the groups are listed in `README.md`)
-are written against
-the GL API only: each draws a small picture, reads it back with
+The scenes (`gl/tests/scenes.c` and `gl/tests/scenes_*.c`; the groups
+are listed in `README.md`) are written against the GL API only: each draws a small picture, reads it back with
 `glReadPixels` and compares it with a picture it computes from GL's
 rules (a model rasteriser with GL's pixel centres, window coordinates
 from the lower left, colours quantised as the drawable stores them).
@@ -569,12 +696,32 @@ scenes' own models) and `tools/win98/gltest` (the guest, through GDI,
 the forced runs and the differences gl-ref knows: `docs/testing.md`
 2.6, 2.7 and 3.2.
 
+The scenes are split by the part of gl/ they judge: `scenes.c` holds
+the model, the judging and the scenes of the subset, and exports what
+the other files use through `scenes_int.h` (everything with the `gls_`
+prefix); each family of the GL 1.1 completion has its own file
+`scenes_<part>.c` with a table `gls_scenes_<part>[]` and a reset
+`gls_reset_<part>` (`list`, `attrib`, `pixel`, `teximage`, `raster`,
+`light`, `eval`, `select`, `get`). `gls_run` walks `scenes.c`'s table,
+then the others in that order; a group may span tables. Before every
+scene `scenes.c`'s reset puts back GL's initial state as far as its
+scenes change it, then every file's reset puts back what its own scenes
+change, then the errors are cleared. `struct gls_gl` has every one of
+the 336 entries (the guest's `OPENGL32.DLL` exports them all).
+
 Windows 98 receives only code that passed on the card. The host tests
 (`gl/tests/test_gl_*.c`) check each part against a reference written
 from the specification and independent of gl/: the environment and
 combine modes through the generated pixel programs in the interpreter
 against GL 1.1's table 3.11 and the extensions' text, fog, lighting and
-coordinate generation against the specification's formulas, texel
+coordinate generation against the specification's formulas, the CPU
+vertex pipeline against the generated vertex program (section 5), every
+`glGet` and `glIsEnabled` name of `gettab.h` on a new context
+(`test_gl_get`: the four queries, the exact count, the initial values,
+the conversions, `glEnable`/`glDisable`, a scan of every enum value
+0-0xffff for answers outside the table; 9564 checks, host test,
+2026-11-21; the scene `basic/get-all` walks the same table through the
+GL API), texel
 storage against `g3d_tex`'s layout through the fake's block-linear model,
 vertex fetch, read-back, swap bookkeeping, statistics and the generated
 table's order.
@@ -618,6 +765,25 @@ Deliberate, each logged once where a program can run into it:
   targets while `GL_ARB_texture_cube_map` is reported (Unreal Tournament
   2003 sets it on its cube maps): a program probing for
   `GL_INVALID_ENUM` sees a GL 1.2 answer under a 1.1 version string.
+- **Colour index** (exception E1 of `docs/plans/gl11-plan.md`): no pixel
+  format is colour-index (an 8-bpp desktop gets the system's renderer,
+  section 9), and every context keeps the index state as GL 1.1 says for
+  an RGBA context: all `glIndex` forms (allowed between `glBegin` and
+  `glEnd`), `glClearIndex` and `glIndexMask` (`GL_INVALID_OPERATION`
+  there) set state and nothing draws with it, without an error or a log
+  line; `glGet` answers `GL_CURRENT_INDEX` and `GL_INDEX_CLEAR_VALUE`
+  (rounded), `GL_INDEX_WRITEMASK` (exact), `GL_INDEX_BITS` 0,
+  `GL_INDEX_MODE` false; `glEnable(GL_INDEX_LOGIC_OP)` is recorded
+  without a log line; a draw with the index array enabled
+  (`glIndexPointer`) draws without an error.
+- **Accumulation buffer** (exception E2): no pixel format has one
+  (`cAccumBits` 0). As GL 1.1 says for a context without it: `glAccum` is
+  `GL_INVALID_OPERATION`, logged once a context (an unknown operation
+  `GL_INVALID_ENUM`); `glClearAccum` clamps to [-1, 1], is kept and
+  answered; `glClear(GL_ACCUM_BUFFER_BIT)` is accepted and clears
+  nothing; `GL_ACCUM_*_BITS` are 0.
+- `glGetIntegerv(GL_ALPHA_TEST_REF)` converts the reference like a colour
+  (table 2.6), as Mesa does; 6.1.2's letter would round it.
 - `glMultiTexCoordARB` takes the unit numbers 0 and 1 as targets, as
   Mesa does (other invalid targets stay errors).
 - `glVertex4` with w != 1 is sent as (x/w, y/w, z/w, 1): exact for
@@ -628,6 +794,11 @@ Deliberate, each logged once where a program can run into it:
   vary materials per vertex, is exact. A tracked material is the vertex
   colour as bytes (rounded to 8 bits, clamped to [0, 1]);
   `glGetMaterial` answers the float colour.
+- Lighting takes the eye position as it is, not divided by its w, for
+  the lights, the viewer and the reflection vector (the same wherever
+  w_eye is 1, under every affine modelview with w = 1), and a spot
+  light's cone ends at rho > cos(cutoff) (Mesa's; GL says >=). The CPU
+  vertex pipeline does the same (section 5).
 - Two-sided lighting (`GL_LIGHT_MODEL_TWO_SIDE`) is kept and answered,
   drawn one-sided with the front material; it needs a back colour output
   in the generated vertex program, its linkage (BFC0) and

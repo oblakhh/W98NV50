@@ -161,7 +161,18 @@ in this order:
      the mean and stencil as the centremost sample, the fallback to a
      lower level), `test_gl_swap` (the front-buffer present at glFlush
      and glFinish, the swap interval), `test_gl_stat` (the statistics a
-     context's last log lines give). Extension tests run with
+     context's last log lines give), `test_gl_swtnl` (the CPU vertex
+     pipeline against the generated vertex program in the interpreter
+     over random states, GL's text where the draw path has nothing to
+     compare with, the clipping judged by sampling; `gl/design.md` 5 has
+     what it compares and the record; the number of states is its
+     argument, `build/gl/tests/test_gl_swtnl 60000`, 1500 by default),
+     `test_gl_get` (every `glGet` and `glIsEnabled` name of GL 1.1's
+     state tables from `gl/tests/gettab.h` on a new context, a scan of
+     every enum value for answers outside the table, colour index and
+     the accumulation buffer: `gl/design.md` 10 and 12; names whose
+     family is not built yet, `GT_OPEN_OWNERS`, are counted, not failed).
+     Extension tests run with
      `GL_OPT_EXT_TEST` where an extension's caps row is pending (rule 1),
      and check that its enums are refused without it.
 3. The golden MMIO traces: `mmt2trace.py check core/tests/traces
@@ -446,7 +457,8 @@ expects a leftover-free register file can pass by accident (2026-11-03).
 
 `build/gl-gpu [group|group/name ...]` runs the OpenGL driver `gl/` on the
 card through the in-process core (`gl/design.md`): the conformance scenes
-of `gl/tests/scenes.c` (the same file `gltest` runs in the guest, 3.2),
+of `gl/tests/scenes.c` and `gl/tests/scenes_*.c` (the files `gltest` runs
+in the guest, 3.2; how they are split and reset: `gl/design.md` 10),
 each a small picture read back with glReadPixels and compared with a
 model of GL's rules the scene computes (pixel centres, window row 0 the
 lowest, the provoking vertex, facing, the fill rule, colour
@@ -586,6 +598,15 @@ within the resolve's rounding.
   quad's edge through column 20 and a sloped plane read as floats: the
   mean of the samples, the plane's depth at the centre within 1e-5),
   `stencil` (the centremost sample's index across the edge).
+- `basic/get-all`: `gl/tests/gettab.h` through the GL API (the count,
+  the four queries agreeing, `glIsEnabled`, GL's initial value except
+  for the state the scenes cannot put back).
+- `index` (colour index in an RGBA context, `gl/design.md` 12): `state`
+  (the calls, their `glGet` values and errors), `draw` (the picture
+  unchanged by them, the index array enabled); `accum` (no accumulation
+  buffer): `none` (`glAccum`'s errors, `glClearAccum`'s value kept
+  and clamped), `clear` (`glClear` with `GL_ACCUM_BUFFER_BIT` clears the colour
+  buffer and nothing else, without an error).
 
 The light models are GL 1.1 2.13.1 per vertex in doubles, the triangles
 interpolated; the texture models sample a 4 x 4 texture or a cube of 24
@@ -616,7 +637,7 @@ and strings, its 8-bit storage of RGBA4/RGB5_A1/RGB5, its completeness
 rule, the card's 1/256 filter weights, GL 2.0's sizes that are not powers
 of two) print `gl-ref: known ...` with the reason and are not counted.
 Without libEGL it prints `gl-ref: skipped`. On record (reference host,
-Mesa 26.0.8, 2026-11-17): 692 checks, 0 failures, 42 known.
+Mesa 26.0.8, 2026-11-21): 746 checks, 0 failures, 42 known.
 
 Known differences on Mesa 26.0, each with its reason:
 
@@ -628,6 +649,11 @@ Known differences on Mesa 26.0, each with its reason:
   undefined.
 - `compat/unit-numbers`' target 2: Mesa masks the target and has eight
   units.
+- `basic/get-all` accepts two of Mesa's answers and prints them as
+  notes: `glGetIntegerv` of a matrix converts its entries like colours
+  (Mesa's `get.c` `TYPE_MATRIX`, `FLOAT_TO_INT`; GL 1.1 6.1.2 rounds
+  them), and on the pbuffer `GL_DRAW_BUFFER` is `GL_BACK` while
+  `GL_DOUBLEBUFFER` is false.
 - `cube/incomplete-2d`: Mesa takes the next enabled target with a
   complete texture (`texstate.c` `update_ff_texture_state`), gl/ the
   cube map, the first enabled one, which leaves the unit off when it is
@@ -682,7 +708,7 @@ unless said otherwise).
 | `inputtest` | what DirectInput 5 and the window messages receive of injected input | `[seconds] [/kbd ex\|nonex\|off] [/mouse ex\|nonex\|off] [/log FILE]` (default 30 s, `C:\INPUTTEST.LOG`) | nvinput.vxd's keys and mouse reach DirectInput, keybd_event's do not (2026-11-13) |
 | `dispprobe` | where the display start lives in the VBE modes and how vertical blank looks (registers diffed around VBE 4F07, the line counter, port 3DA) | none; `write`, `enc`, `enc8`, `enc16`, `show`. The screen jumps by 64 and 128 lines for a moment | answered for the VM's VBIOS (2026-11-02); in the kit for a PC's |
 | `gldemo` | a visible GL program for the swap, modes, swap interval and gamma; checks four marks of its own picture on the screen once a second | `[WxH] [full[=WxHxBPP]] [interval=N] [gamma=G] [secs=N] [front] [at=X,Y] [always] [nap=N] [modes[=SECS]] [cycle=N]` | lines `gldemo: ok`/`FAIL`/`info`, `gldemo: done: N failure(s)`; through `tools/vm/glrun.sh gldemo ...` |
-| `gltest` | the OpenGL ICD through the system's `OPENGL32.DLL` and GDI: the scene groups of `gl/tests/scenes.c` (2.6) that `gl-gpu` runs on the card from Linux, each on three windows (64x48 and 67x53 on pixel format 1, depth 24 with stencil 8; 67x53 on format 3, depth 16; the desktop's colour format), read back with `glReadPixels` and compared with the scenes' own model; extension entries come from `wglGetProcAddress`, which gives only reported ones, so a pending caps row is run on a build that carries it; the aniso and fsaa models take the tab's settings as `SETTINGS_GET` finds them; `basic/fresh` first on each window. `pf`: the formats as GDI lists them (the driver's three first, neither generic flag; the 24 generic ones after), `ChoosePixelFormat`'s picks for the games' requests, a context on each format whose bits are the descriptor's, the raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists` reach; `swap`: four coloured quarters, `SwapBuffers`, the window's pixels on the screen read through GDI (also `swap:NAME`: first, covered, move, resize, front, interval, mode, gamma, dropped); `share`: `wglShareLists` of a fresh context, each context drawing the other's textures, a deletion in one seen in the other, a context with a texture name of its own refused; `crash`: two children that kill themselves inside a frame, the VxD's buffer objects and channels (`BO_STATS`) back to before; `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp); `aniso:forced`: the tab's anisotropy set to 16, the `aniso` group judged with it, the settings put back; `fsaa:forced` (or `fsaa:N`): the tab's FSAA set to 2, 4 and 8 in turn, the named groups (none: every group) on the three windows judged per sample, the settings put back | none: every scene group, `pf`, `swap`, `share`; a group or `group/name`; `pf`, `swap`, `share`, `crash`, `generic`, `aniso:forced`, `fsaa:forced`, `fsaa:N`; `bpp=N` first: the desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does) | none 1168 checks, `bpp=16` 1169; `fsaa:forced` (every group at 2x, 4x, 8x) 2959, `bpp=16 fsaa:forced` 2960; `swap` with the tab at 4x 167; `aniso:forced` 31; `crash` 4 checks; `generic` with `GlOff` = 1 and with `bpp=8` 0 failures; all 0 failures, the settings put back (card B, 2026-11-16) |
+| `gltest` | the OpenGL ICD through the system's `OPENGL32.DLL` and GDI: the scene groups of `gl/tests/scenes*.c` (2.6) that `gl-gpu` runs on the card from Linux, each on three windows (64x48 and 67x53 on pixel format 1, depth 24 with stencil 8; 67x53 on format 3, depth 16; the desktop's colour format), read back with `glReadPixels` and compared with the scenes' own model; extension entries come from `wglGetProcAddress`, which gives only reported ones, so a pending caps row is run on a build that carries it; the aniso and fsaa models take the tab's settings as `SETTINGS_GET` finds them; `basic/fresh` first on each window. `pf`: the formats as GDI lists them (the driver's three first, neither generic flag; the 24 generic ones after), `ChoosePixelFormat`'s picks for the games' requests, a context on each format whose bits are the descriptor's, the raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists` reach; `swap`: four coloured quarters, `SwapBuffers`, the window's pixels on the screen read through GDI (also `swap:NAME`: first, covered, move, resize, front, interval, mode, gamma, dropped); `share`: `wglShareLists` of a fresh context, each context drawing the other's textures, a deletion in one seen in the other, a context with a texture name of its own refused; `crash`: two children that kill themselves inside a frame, the VxD's buffer objects and channels (`BO_STATS`) back to before; `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp); `aniso:forced`: the tab's anisotropy set to 16, the `aniso` group judged with it, the settings put back; `fsaa:forced` (or `fsaa:N`): the tab's FSAA set to 2, 4 and 8 in turn, the named groups (none: every group) on the three windows judged per sample, the settings put back | none: every scene group, `pf`, `swap`, `share`; a group or `group/name`; `pf`, `swap`, `share`, `crash`, `generic`, `aniso:forced`, `fsaa:forced`, `fsaa:N`; `bpp=N` first: the desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does) | none 1168 checks, `bpp=16` 1169; `fsaa:forced` (every group at 2x, 4x, 8x) 2959, `bpp=16 fsaa:forced` 2960; `swap` with the tab at 4x 167; `aniso:forced` 31; `crash` 4 checks; `generic` with `GlOff` = 1 and with `bpp=8` 0 failures; all 0 failures, the settings put back (card B, 2026-11-16) |
 | `glprobe` | what Windows 98's `OPENGL32.DLL` and GDI offer an OpenGL ICD, changes nothing: `OPENGL32.DLL`'s and `GDI32.DLL`'s version resources and where the ICD loader's strings (`OpenGLdrivers`, the `Drv*` names, `wgl*PixelFormat`) sit in their bytes; `QUERYESCSUPPORT` for 0x1100-0x1102 with two of nv50.drv's escapes as controls; the `OpenGLdrivers` keys and SYSTEM.INI/WIN.INI sections; every pixel format GDI describes on a `CS_OWNDC` window and `ChoosePixelFormat` for two game requests; a context on the generic format with the four `glGetString` strings and `wglGetProcAddress` of extension entry points; `GetRandomRgn(SYSRGN)` with the window, client and DC origin beside it, half covered, a quarter covered, uncovered; the time of `GetClientRect`+`ClientToScreen`, `GetRandomRgn`+`GetRegionData` and `GET_INFO`. Lines also in `C:\GLPROBE.TXT`; `done: N failure(s)` counts calls that failed (`FAIL` lines), not answers such as "absent" | none | run in the VM and on the test PC (2026-11-15, docs/ddi/runtime.md) |
 | `nvinfo` | loads nv50core.vxd from its own directory, GET_INFO, a few REG_PEEKs, unloads; output on the console and `NVINFO.TXT` | `/hold` keeps it loaded 60 s | for a guest without the installed driver: with the driver installed it loads a second copy |
 | `vbetest` | `drv16/vbe.c`'s mode list from a Win16 app through DPMI; sets no mode | none; built only with `make -C tools/win98 vbetest` | 27 LFB modes, VBE 3.00 (2026-11-01) |
