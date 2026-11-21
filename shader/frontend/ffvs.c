@@ -21,6 +21,12 @@
 
 #define LOG2E 1.44269504f
 #define TINY  1e-30f
+/* OpenGL's specular power (n.h)^shininess is kept finite: with a normal
+ * longer than 1 it overflows, and an infinity times the 0 of a face turned
+ * from the light, or of a light's colour channel, is not a number (the
+ * colour then black instead of the other terms). Whatever reaches this
+ * bound saturates the colour unless the factors after it are below 1e-18 */
+#define GL_POW_MAX 1e18f
 
 struct vsctx {
     struct ffg g;
@@ -28,6 +34,7 @@ struct vsctx {
     s32 pos;          /* temp: object position (xyz, 1) after tweening */
     s32 nrm;          /* temp: object normal after tweening, -1 none */
     s32 ec;           /* temp: view-space position (not divided by w) */
+    s32 ecd;          /* temp: OpenGL's point in eye coordinates, ec.xyz / ec.w (gl_pos_w), -1 until needed */
     s32 n;            /* temp: view-space normal, -1 none */
     s32 clip;         /* temp: clip-space position */
     s32 ndist;        /* temp .x: |ec.xyz| when needed, else -1 */
@@ -72,6 +79,26 @@ static void length3(struct ffg *g, s32 dst, struct ir_src src)
     ffg_op2(g, IR_OP_MUL, ffg_dt(dst, IR_MASK_X), ffg_t(t), ffg_rep(ffg_t(t), FFG_Y));
 }
 
+/* The view-space point the lights' vectors, the local viewer and the
+ * reflection vector are taken at. Direct3D: the view-space position.
+ * OpenGL (gl_pos_w; GL 1.1 2.13.1, 2.10.4): the eye coordinates divided by
+ * their w, as they are where that w is 0 */
+static struct ir_src eye_point(struct vsctx *v)
+{
+    struct ffg *g = &v->g;
+    if (!v->k->gl_pos_w) return ffg_t(v->ec);
+    if (v->ecd < 0) {
+        s32 t = ffg_temp(g);
+        v->ecd = ffg_temp(g);
+        /* t = w != 0 ? w : 1 */
+        ffg_op2(g, IR_OP_SLT, ffg_dt(t, IR_MASK_X), ffg_neg(ffg_abs(ffg_rep(ffg_t(v->ec), FFG_W))), ffg_l1(0.0f));
+        ffg_op2(g, IR_OP_ADD, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_t(v->ec), FFG_W), ffg_comp(ffg_rep(ffg_t(t), FFG_X)));
+        ffg_op1(g, IR_OP_RCP, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_t(t), FFG_X));
+        ffg_op2(g, IR_OP_MUL, ffg_dt(v->ecd, IR_MASK_XYZ), ffg_t(v->ec), ffg_rep(ffg_t(t), FFG_X));
+    }
+    return ffg_t(v->ecd);
+}
+
 static s32 dist_eye(struct vsctx *v)
 {
     if (v->ndist < 0) {
@@ -108,7 +135,8 @@ static void gen_transform(struct vsctx *v)
     s32 w = -1, tp = -1, tn = -1;
 
     /* object position with w = 1: D3D ignores the input w (Wine d3d9
-     * visual.c test_ffp_w, measured on Windows) */
+     * visual.c test_ffp_w, measured on Windows); OpenGL's has its w
+     * (gl_pos_w; GL 1.1 2.10) */
     v->pos = ffg_temp(g);
     if (k->tween) {
         s32 in1 = ffg_in(g, IR_SEM_POSITION, 1);
@@ -116,7 +144,8 @@ static void gen_transform(struct vsctx *v)
     } else {
         ffg_mov(g, ffg_dt(v->pos, IR_MASK_XYZ), ffg_i(in));
     }
-    ffg_mov(g, ffg_dt(v->pos, IR_MASK_W), ffg_l1(1.0f));
+    if (k->gl_pos_w) ffg_mov(g, ffg_dt(v->pos, IR_MASK_W), ffg_i(in));
+    else ffg_mov(g, ffg_dt(v->pos, IR_MASK_W), ffg_l1(1.0f));
     v->nrm = -1;
     if (k->normal) {
         s32 nin = ffg_in(g, IR_SEM_NORMAL, 0);
@@ -191,6 +220,13 @@ static struct ir_src mcs(struct vsctx *v, u32 src, s32 material)
     return ffg_c(material);
 }
 
+/* the back face's material component (FFVS_GLB_* bit): the vertex colour where it tracks it */
+static struct ir_src mcs_back(struct vsctx *v, u32 bit, s32 material)
+{
+    if (v->k->gl_back & bit) return ffg_i(ffg_in(&v->g, IR_SEM_COLOR, 0));
+    return ffg_c(material);
+}
+
 static void gen_lighting(struct vsctx *v, s32 od, s32 os)
 {
     struct ffg *g = &v->g;
@@ -199,14 +235,20 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
     s32 amb = ffg_temp(g), dif = ffg_temp(g), spc = -1, vdir = -1;
     s32 L = ffg_temp(g), att = ffg_temp(g), t = ffg_temp(g), h = -1;
     int nrm = v->n >= 0, gl = (k->gl_light & FFVS_GLL_MODEL) != 0, sum = (k->gl_light & FFVS_GLL_SUMSPEC) != 0;
-    struct ir_src V = ffg_t(v->ec);
+    /* OpenGL's two-sided lighting (2.13.1): the back face's sums with the
+     * reversed normal (its N.L and N.H are the front's negated) and the
+     * back material */
+    int two = (k->gl_light & FFVS_GLL_TWOSIDE) != 0, bspec = two && (k->gl_back & FFVS_GLB_SPEC);
+    s32 difb = -1, spcb = -1, tb = -1;
 
     ffg_mov(g, ffg_dt(amb, IR_MASK_XYZ), ffg_c(FFVS_C_AMBIENT));
     ffg_mov(g, ffg_dt(dif, IR_MASK_XYZ), ffg_l1(0.0f));
-    if (k->specular) {
-        spc = ffg_temp(g);
+    if (k->specular || bspec) {
+        if (k->specular) {
+            spc = ffg_temp(g);
+            ffg_mov(g, ffg_dt(spc, IR_MASK_XYZ), ffg_l1(0.0f));
+        }
         h = ffg_temp(g);
-        ffg_mov(g, ffg_dt(spc, IR_MASK_XYZ), ffg_l1(0.0f));
         if (nrm && nl) {
             /* direction to the viewer: local viewer -normalize(V), else
              * (0, 0, -1) (the D3D camera looks down +z; Wine glsl_shader.c,
@@ -215,11 +257,20 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
              * 2.13.1, Mesa ffvertex_prog.c build_lighting) */
             vdir = ffg_temp(g);
             if (k->local_viewer) {
-                normalize3(g, vdir, V);
+                normalize3(g, vdir, eye_point(v));
                 ffg_mov(g, ffg_dt(vdir, IR_MASK_XYZ), ffg_neg(ffg_t(vdir)));
             } else {
                 ffg_mov(g, ffg_dt(vdir, IR_MASK_XYZ), ffg_l(0.0f, 0.0f, gl ? 1.0f : -1.0f, 0.0f));
             }
+        }
+    }
+    if (two) {
+        difb = ffg_temp(g);
+        tb = ffg_temp(g);
+        ffg_mov(g, ffg_dt(difb, IR_MASK_XYZ), ffg_l1(0.0f));
+        if (bspec) {
+            spcb = ffg_temp(g);
+            ffg_mov(g, ffg_dt(spcb, IR_MASK_XYZ), ffg_l1(0.0f));
         }
     }
 
@@ -231,7 +282,7 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
             ffg_mov(g, ffg_dt(att, IR_MASK_X), ffg_l1(1.0f));
         } else {
             /* t = (1, d, d^2), att = 1 / dot(t, (a0, a1, a2)) if d <= range */
-            ffg_op2(g, IR_OP_ADD, ffg_dt(L, IR_MASK_XYZ), ffg_c(b + 3), ffg_neg(V));
+            ffg_op2(g, IR_OP_ADD, ffg_dt(L, IR_MASK_XYZ), ffg_c(b + 3), ffg_neg(eye_point(v)));
             ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_Z), ffg_t(L), ffg_t(L));
             ffg_op2(g, IR_OP_MAX, ffg_dt(t, IR_MASK_W), ffg_rep(ffg_t(t), FFG_Z), ffg_l1(TINY));
             ffg_op1(g, IR_OP_RSQ, ffg_dt(t, IR_MASK_W), ffg_rep(ffg_t(t), FFG_W));
@@ -276,16 +327,35 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
         else ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_X), ffg_l1(1.0f))->dst.sat = 1;
         ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(att), FFG_X));
         ffg_op(g, IR_OP_MAD, ffg_dt(dif, IR_MASK_XYZ), ffg_c(b + 0), ffg_rep(ffg_t(t), FFG_Y), ffg_t(dif));
-        if (k->specular) {
+        if (two) {              /* the back face: max(-N.L, 0) */
+            ffg_op2(g, IR_OP_MAX, ffg_dt(tb, IR_MASK_Y), ffg_neg(ffg_rep(ffg_t(t), FFG_X)), ffg_l1(0.0f));
+            ffg_op2(g, IR_OP_MUL, ffg_dt(tb, IR_MASK_Y), ffg_t(tb), ffg_rep(ffg_t(att), FFG_X));
+            ffg_op(g, IR_OP_MAD, ffg_dt(difb, IR_MASK_XYZ), ffg_c(b + 0), ffg_rep(ffg_t(tb), FFG_Y), ffg_t(difb));
+        }
+        if (k->specular || bspec) {
             /* H = normalize(L + vdir); specular += Ls * (N.H)^P * att when N.L > 0 and N.H > 0;
-             * OpenGL: max(N.H, 0)^P when N.L > 0 (2.13.1: 0^0 is 1, as Mesa's LIT) */
+             * OpenGL: max(N.H, 0)^P when N.L > 0 (2.13.1: 0^0 is 1, as Mesa's LIT), the power
+             * kept finite before the N.L gate multiplies it (GL_POW_MAX) */
             ffg_op2(g, IR_OP_ADD, ffg_dt(h, IR_MASK_XYZ), ffg_t(L), ffg_t(vdir));
             normalize3(g, h, ffg_t(h));
+        }
+        if (bspec) {            /* max(-N.H, 0)^P of the back material when -N.L > 0 */
+            ffg_op2(g, IR_OP_DP3, ffg_dt(tb, IR_MASK_Y), ffg_t(v->n), ffg_t(h));
+            ffg_op2(g, IR_OP_SLT, ffg_dt(tb, IR_MASK_Z), ffg_rep(ffg_t(t), FFG_X), ffg_l1(0.0f));
+            ffg_op2(g, IR_OP_MAX, ffg_dt(tb, IR_MASK_Y), ffg_neg(ffg_rep(ffg_t(tb), FFG_Y)), ffg_l1(0.0f));
+            ffg_op2(g, IR_OP_POW, ffg_dt(tb, IR_MASK_Y), ffg_rep(ffg_t(tb), FFG_Y), ffg_rep(ffg_c(FFVS_C_BACK_POWER), FFG_X));
+            ffg_op2(g, IR_OP_MIN, ffg_dt(tb, IR_MASK_Y), ffg_rep(ffg_t(tb), FFG_Y), ffg_l1(GL_POW_MAX));
+            ffg_op2(g, IR_OP_MUL, ffg_dt(tb, IR_MASK_Y), ffg_t(tb), ffg_rep(ffg_t(tb), FFG_Z));
+            ffg_op2(g, IR_OP_MUL, ffg_dt(tb, IR_MASK_Y), ffg_t(tb), ffg_rep(ffg_t(att), FFG_X));
+            ffg_op(g, IR_OP_MAD, ffg_dt(spcb, IR_MASK_XYZ), ffg_c(b + 1), ffg_rep(ffg_t(tb), FFG_Y), ffg_t(spcb));
+        }
+        if (k->specular) {
             ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_Y), ffg_t(v->n), ffg_t(h));
             ffg_op2(g, IR_OP_SLT, ffg_dt(t, IR_MASK_Z), ffg_l1(0.0f), ffg_rep(ffg_t(t), FFG_X));
             if (gl) ffg_op2(g, IR_OP_MAX, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_Y), ffg_l1(0.0f));
             else ffg_op2(g, IR_OP_SLT, ffg_dt(t, IR_MASK_W), ffg_l1(0.0f), ffg_rep(ffg_t(t), FFG_Y));
             ffg_op2(g, IR_OP_POW, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_Y), ffg_rep(ffg_c(FFVS_C_MAT_POWER), FFG_X));
+            if (gl) ffg_op2(g, IR_OP_MIN, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_Y), ffg_l1(GL_POW_MAX));
             ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(t), FFG_Z));
             if (!gl) ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(t), FFG_W));
             ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(att), FFG_X));
@@ -322,6 +392,27 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
         ffg_sat(g, ffg_do(os, IR_MASK_XYZW), ffg_i(ffg_in(g, IR_SEM_COLOR, 1)));
     } else {
         ffg_mov(g, ffg_do(os, IR_MASK_XYZW), ffg_l1(0.0f));
+    }
+    /* the back colours: the same sums of the back face's terms and material */
+    if (two) {
+        struct ir_src ca = mcs_back(v, FFVS_GLB_AMBIENT, FFVS_C_BACK_AMBIENT);
+        struct ir_src cd = mcs_back(v, FFVS_GLB_DIFFUSE, FFVS_C_BACK_DIFFUSE);
+        struct ir_src ce = mcs_back(v, FFVS_GLB_EMISSIVE, FFVS_C_BACK_EMISSIVE);
+        struct ir_src cs = mcs_back(v, FFVS_GLB_SPECULAR, FFVS_C_BACK_SPECULAR);
+        s32 ob = ffg_out(g, IR_SEM_BCOLOR, 0), ob1 = ffg_out(g, IR_SEM_BCOLOR, 1), r = ffg_temp(g);
+        ffg_op2(g, IR_OP_MUL, ffg_dt(r, IR_MASK_XYZ), ca, ffg_t(amb));
+        if (nrm) ffg_op(g, IR_OP_MAD, ffg_dt(r, IR_MASK_XYZ), cd, ffg_t(difb), ffg_t(r));
+        if (sum && bspec && nrm) ffg_op(g, IR_OP_MAD, ffg_dt(r, IR_MASK_XYZ), cs, ffg_t(spcb), ffg_t(r));
+        ffg_op2(g, IR_OP_ADD, ffg_do(ob, IR_MASK_XYZ), ffg_t(r), ce)->dst.sat = 1;
+        ffg_sat(g, ffg_do(ob, IR_MASK_W), cd);
+        if (!sum && bspec) {
+            ffg_op2(g, IR_OP_MUL, ffg_do(ob1, IR_MASK_XYZ), cs, ffg_t(spcb))->dst.sat = 1;
+            ffg_sat(g, ffg_do(ob1, IR_MASK_W), cs);
+        } else if (!sum && !k->specular && k->has_specular) {
+            ffg_sat(g, ffg_do(ob1, IR_MASK_XYZW), ffg_i(ffg_in(g, IR_SEM_COLOR, 1)));
+        } else {
+            ffg_mov(g, ffg_do(ob1, IR_MASK_XYZW), ffg_l1(0.0f));
+        }
     }
 }
 
@@ -439,12 +530,13 @@ static void gen_point(struct vsctx *v)
 
 /* -------------------------------------------------- texture coordinates */
 
-/* reflection of the eye ray I = normalize(V) about N: I - 2 (N.I) N */
+/* reflection of the eye ray I = normalize(V) about N: I - 2 (N.I) N (V:
+ * eye_point) */
 static void reflection(struct vsctx *v, s32 dst)
 {
     struct ffg *g = &v->g;
     s32 t = ffg_temp(g);
-    normalize3(g, dst, ffg_t(v->ec));
+    normalize3(g, dst, eye_point(v));
     if (v->n < 0) return;                     /* no normal: R = I */
     ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_X), ffg_t(v->n), ffg_t(dst));
     ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_l1(-2.0f));
@@ -604,8 +696,12 @@ int sh_build_ffvs(const struct ffvs_key *k, struct sh_ir_module *m, struct sh_di
     }
     if (k->blend_weights > 3 || k->fog > FFVS_FOG_DEPTH || k->blend_indexed > FFVS_BLENDIDX_COLOR ||
         k->fog_eye > FFVS_FOGEYE_RADIAL || (k->fog_eye && (k->fog != FFVS_FOG_DEPTH || k->xyzrhw)) ||
-        k->gl_light > (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC) || (k->gl_light && (!k->lighting || k->xyzrhw)) ||
-        k->gl_pad[0] || k->gl_pad[1] || k->gl_pad[2] ||
+        k->gl_light > FFVS_GLL_ALL || (k->gl_light && (!k->lighting || k->xyzrhw)) ||
+        ((k->gl_light & FFVS_GLL_TWOSIDE) && !(k->gl_light & FFVS_GLL_MODEL)) ||
+        k->gl_back > FFVS_GLB_ALL || (k->gl_back && !(k->gl_light & FFVS_GLL_TWOSIDE)) ||
+        ((k->gl_back & FFVS_GLB_SPECULAR) && !(k->gl_back & FFVS_GLB_SPEC)) ||
+        ((k->gl_back & (FFVS_GLB_ALL & ~FFVS_GLB_SPEC)) && !k->has_diffuse) ||
+        k->gl_pos_w > 1 || (k->gl_pos_w && k->xyzrhw) || k->gl_pad ||
         (u32)k->nlights_dir + k->nlights_point + k->nlights_spot > FF_MAX_LIGHTS) {
         ir_module_fini(m);
         return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffvs: key field out of range");
@@ -630,6 +726,7 @@ int sh_build_ffvs(const struct ffvs_key *k, struct sh_ir_module *m, struct sh_di
     v.g.m = m;
     v.k = k;
     v.ndist = -1;
+    v.ecd = -1;
     v.n = -1;
     v.ec = -1;
     v.nrm = -1;

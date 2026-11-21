@@ -169,14 +169,17 @@ static int assign_fp(const struct sh_ir_module *m, struct sh_nv50_info *info,
      * coordinate at FFC0_ID, and D3DSHADE_FLAT flattened the texture
      * coordinates instead of the colours (Sega Bass Fishing's menu and
      * sky, STATUS.md 2026-11-13). Then the other non-flat inputs, then
-     * the flat ones last ("nv50 wants flat FP inputs last"). */
-    for (pass = 0; pass < 4; pass++) {
+     * the flat ones last ("nv50 wants flat FP inputs last"), of them the
+     * colours first and in their order: a two-sided linkage names them as
+     * one run (sh_nv50_link). */
+    for (pass = 0; pass < 6; pass++) {
         for (k = 0; k < m->ninput; k++) {
             struct sh_nv50_varying *v;
             u32 flat = (m->inputs[k].flags & IR_IOF_FLAT) ? 1u : 0u;
             u32 mask = m->inputs[k].mask & 15u;
-            u32 colour = !flat && m->inputs[k].usage == IR_SEM_COLOR && m->inputs[k].usage_index < 2;
-            u32 want = colour ? m->inputs[k].usage_index : 2u + flat;
+            u32 anycol = m->inputs[k].usage == IR_SEM_COLOR && m->inputs[k].usage_index < 2;
+            u32 colour = !flat && anycol;
+            u32 want = anycol ? m->inputs[k].usage_index + 3u * flat : 2u + 3u * flat;
             if ((s32)k == pos) continue;
             if (want != pass) continue;
             v = &info->in[order++];
@@ -317,7 +320,8 @@ int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
     const struct sh_nv50_info *v, *f;
     u8 map[64];
     u32 lin[4], m = 0, i, n, c;
-    const struct sh_nv50_varying *hpos = NULL;
+    const struct sh_nv50_varying *hpos = NULL, *bfc[2];
+    u32 bfc_id, ffc_id = 0, ncol = 0, two = 0;
     if (!vp || !fp || !out) return sh_diag_set(diag, SH_ERR_ARG, ~0u, "sh_nv50_link: NULL argument");
     v = &vp->nv50;
     f = &fp->nv50;
@@ -344,12 +348,43 @@ int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
         m++;
     }
     out->semantic_clip = (n << 8) | 4;
-    out->semantic_color = f->fp_semantic_color | (m << 8);   /* BFC0_ID = FFC0_ID: no two-sided colour */
-    out->semantic_color += m - 4;
+    /* Two-sided colours (nv50_fp_linkage_validate, light_twoside): a vertex
+     * program that writes back colours (IR_SEM_BCOLOR) and a pixel program
+     * that reads a colour. The back colours come right after the clip
+     * distances, before the pixel program's inputs, each with the
+     * components the pixel program reads of the front one; SEMANTIC_COLOR
+     * names them (BFC0_ID), the front ones among the inputs (FFC0_ID) and
+     * their components (COLR_NR), and with VERTEX_TWO_SIDE_ENABLE a
+     * back-facing polygon's colour interpolants take the back colours'
+     * map entries. A back colour the vertex program does not write reads
+     * (0, 0, 0, 1). Without them BFC0_ID = FFC0_ID ("if light_twoside is
+     * active, FFC0_ID == BFC0_ID is invalid") */
+    bfc[0] = bfc[1] = NULL;
+    for (i = 0; i < v->noutput; i++)
+        if (v->out[i].sem == IR_SEM_BCOLOR && v->out[i].sem_index < 2) { bfc[v->out[i].sem_index] = &v->out[i]; two = 1; }
+    bfc_id = m;
+    if (two) {
+        two = 0;
+        for (c = 0; c < 2; c++)
+            for (i = 0; i < f->ninput; i++) {
+                if (f->in[i].sem != IR_SEM_COLOR || f->in[i].sem_index != c) continue;
+                m = vec4_map(map, m, lin, &f->in[i], bfc[c]);
+                two = 1;
+            }
+    }
+    out->two_side = two;
+    out->semantic_color = f->fp_semantic_color | (bfc_id << 8);
+    out->semantic_color += m - 4;                   /* the colour inputs are the first ones */
     out->fp_interp = f->fp_interp | (m << FP_INTERPOLANT_CTRL_OFFSET__SHIFT);
     for (i = 0; i < f->ninput; i++) {
         const struct sh_nv50_varying *src = NULL;
         if (f->in[i].sem == IR_SEM_POSITION) continue;  /* the fragment position: interpolated from HPOS, not mapped */
+        if (f->in[i].sem == IR_SEM_COLOR && f->in[i].sem_index < 2) {
+            u32 nc = 0;
+            for (c = 0; c < 4; c++) nc += (f->in[i].mask >> c) & 1u;
+            if (!ncol) ffc_id = m;
+            ncol += nc;
+        }
         for (n = 0; n < v->noutput; n++)
             if (v->out[n].sem == f->in[i].sem && v->out[n].sem_index == f->in[i].sem_index) { src = &v->out[n]; break; }
         if (f->in[i].sem == IR_SEM_TEXCOORD) {      /* the sprite coordinate, should sprites be on */
@@ -367,6 +402,10 @@ int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
         map[m++] = (u8)v->vp_psize_slot;
     }
     if (m > 64) return sh_diag_set(diag, SH_ERR_LIMIT, ~0u, "sh_nv50_link: result map too large");
+    /* two-sided: the front colours where they are, flat ones too (a flat
+     * colour input lies with the flat inputs at the end and is not in the
+     * pixel program's COLR_NR: assign_fp) */
+    if (two) out->semantic_color = ffc_id | (bfc_id << 8) | (ncol << SEMANTIC_COLOR_COLR_NR__SHIFT);
     out->result_map_size = m;
     out->result_map_words = (m + 3) / 4;
     for (i = 0; i < out->result_map_words; i++)

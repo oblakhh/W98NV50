@@ -289,6 +289,9 @@ enum ir_semantic {
     IR_SEM_VFACE = 34,     /* ps_3_0 vFace */
     IR_SEM_CLIPDIST = 35,  /* vertex output: a user clip distance, scalar (.x); usage_index = plane 0..7;
                               the primitive keeps where it is >= 0 */
+    IR_SEM_BCOLOR = 36,    /* vertex output: the back colour usage_index (0, 1) of two-sided lighting:
+                              what a back-facing polygon's pixel program reads as COLOR usage_index
+                              (the backend's linkage; no pixel input has this semantic) */
     IR_SEM_COUNT
 };
 

@@ -47,7 +47,7 @@ static void test_layout(void)
         FIELD(ffvs_key, fog), FIELD(ffvs_key, fog_range), FIELD(ffvs_key, point_size), FIELD(ffvs_key, point_per_vertex),
         FIELD(ffvs_key, point_scale), FIELD(ffvs_key, clip_planes), FIELD(ffvs_key, tc_out_mask), FIELD(ffvs_key, fog_eye),
         FIELD(ffvs_key, tc_gen), FIELD(ffvs_key, tc_src), FIELD(ffvs_key, tc_dims), FIELD(ffvs_key, tc_xform), FIELD(ffvs_key, tc_proj),
-        FIELD(ffvs_key, gl_light), FIELD(ffvs_key, gl_pad), FIELD(ffvs_key, tc_glgen)
+        FIELD(ffvs_key, gl_light), FIELD(ffvs_key, gl_back), FIELD(ffvs_key, gl_pos_w), FIELD(ffvs_key, gl_pad), FIELD(ffvs_key, tc_glgen)
     };
     static const struct field st[] = {
         FIELD(ffps_stage, cop), FIELD(ffps_stage, carg0), FIELD(ffps_stage, carg1), FIELD(ffps_stage, carg2),
@@ -594,7 +594,8 @@ static void test_gl_vertex_light(void)
     u32 f, spec;
     memset(&g, 0, sizeof g);
     for (spec = 0; spec < 2; spec++)
-        for (f = 0; f <= (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC); f++) {
+        for (f = 0; f <= FFVS_GLL_ALL; f++) {
+            u32 ef = (f & FFVS_GLL_MODEL) ? f : f & ~FFVS_GLL_TWOSIDE;     /* two sides: GL's model only */
             base(&s);
             s.lighting = 1;
             s.specular_enable = spec;
@@ -607,14 +608,14 @@ static void test_gl_vertex_light(void)
             keys(&s, &vk, &pk);
             g.light = (u8)f;
             ff_gl_vertex(&s, &g, &vk, &pk);
-            CHECK(vk.gl_light == f && pk.specular_add == ((f & FFVS_GLL_SUMSPEC) ? 0 : spec),
+            CHECK(vk.gl_light == ef && pk.specular_add == ((f & FFVS_GLL_SUMSPEC) ? 0 : spec),
                   "flags %u, specular %u: gl_light %u specular_add %u", f, spec, vk.gl_light, pk.specular_add);
             vk0.gl_light = vk.gl_light;
             pk0.specular_add = pk.specular_add;
             CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "flags %u: other fields changed", f);
             CHECK(sh_build_ffvs(&vk, &m, &d) == SH_OK, "flags %u: ffvs: %s", f, d.msg);
             ir_module_fini(&m);
-            if (f == 0 || (f == FFVS_GLL_SUMSPEC && !spec)) continue;   /* no specular term to sum */
+            if (ef == 0 || (ef == FFVS_GLL_SUMSPEC && !spec)) continue;   /* no specular term to sum */
             /* the GL model's program is not Direct3D's */
             CHECK(sh_compile_ffvs(&vk, &a, &d) == SH_OK, "flags %u: compile: %s", f, d.msg);
             vk.gl_light = 0;
@@ -652,11 +653,171 @@ static void test_gl_vertex_light(void)
     vk.gl_light = FFVS_GLL_MODEL;
     CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "gl_light without lighting accepted");
     vk.lighting = 1;
-    vk.gl_light = 4;
+    vk.gl_light = FFVS_GLL_TWOSIDE;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "two sides without GL's model accepted");
+    vk.gl_light = 8;
     CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "bad gl_light accepted");
     vk.gl_light = 0;
-    vk.gl_pad[1] = 1;
+    vk.gl_pad = 1;
     CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "gl_pad not 0 accepted");
+}
+
+static u32 map_entry(const struct sh_nv50_linkage *lk, u32 i)
+{
+    return (lk->result_map[i / 4] >> (8 * (i % 4))) & 0xffu;
+}
+
+/* ff_gl_vertex's two-sided lighting and position w (OpenGL): the back
+ * face's key bits canonical, the back colours as outputs of their own,
+ * the backend's linkage of them (Mesa nv50_fp_linkage_validate with
+ * light_twoside): after the clip distances, named by BFC0_ID, the front
+ * colours by FFC0_ID where the pixel program has them, flat ones too */
+static void test_gl_vertex_twoside(void)
+{
+    struct ff_d3d_state s;
+    struct ffvs_key vk, vk0;
+    struct ffps_key pk, pk0;
+    struct ff_gl_vertex g;
+    struct sh_program vp, vp1, fp;
+    struct sh_nv50_linkage lk, lk1;
+    struct sh_ir_module m;
+    struct sh_diag d;
+    u32 flat, i, c;
+    memset(&g, 0, sizeof g);
+    g.light = FFVS_GLL_ALL;
+    g.back = FFVS_GLB_ALL;
+    base(&s);
+    s.lighting = 1;
+    s.nlights = 1;
+    s.light_type[0] = FF_D3DLIGHT_POINT;
+    s.local_viewer = 1;
+    keys(&s, &vk0, &pk0);
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(vk.gl_light == FFVS_GLL_ALL && vk.gl_back == FFVS_GLB_ALL && vk.has_diffuse == 1 && vk.gl_pos_w == 0,
+          "two sides: gl_light %u gl_back 0x%x has_diffuse %u", vk.gl_light, vk.gl_back, vk.has_diffuse);
+    CHECK(vk.local_viewer == 1 && vk0.local_viewer == 0, "the back face's specular term without the local viewer");
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_OK, "two sides: %s", d.msg);
+    CHECK(ir_find_output(&m, IR_SEM_BCOLOR, 0) >= 0 && ir_find_output(&m, IR_SEM_BCOLOR, 1) >= 0, "no back colour outputs");
+    ir_module_fini(&m);
+    /* a tracked specular colour only with the term; no colour in the declaration: nothing tracked */
+    g.back = FFVS_GLB_SPECULAR | FFVS_GLB_AMBIENT;
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(vk.gl_back == FFVS_GLB_AMBIENT, "gl_back 0x%x", vk.gl_back);
+    g.back = FFVS_GLB_ALL;
+    s.decl &= ~FF_DECL_DIFFUSE;
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(vk.gl_back == FFVS_GLB_SPEC && vk.has_diffuse == 0, "no colour declared: gl_back 0x%x", vk.gl_back);
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_OK, "two sides without a colour: %s", d.msg);
+    ir_module_fini(&m);
+    s.decl |= FF_DECL_DIFFUSE;
+    /* one side: no back colours, no back bits */
+    g.light = FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC;
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(vk.gl_back == 0, "one side: gl_back 0x%x", vk.gl_back);
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_OK, "one side: %s", d.msg);
+    CHECK(ir_find_output(&m, IR_SEM_BCOLOR, 0) < 0 && ir_find_output(&m, IR_SEM_BCOLOR, 1) < 0, "one side: back colour outputs");
+    ir_module_fini(&m);
+    /* unlit: nothing of it; the position's w is its own */
+    g.light = FFVS_GLL_ALL;
+    g.pos_w = 1;
+    s.lighting = 0;
+    keys(&s, &vk0, &pk0);
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(vk.gl_pos_w == 1 && vk.gl_light == 0 && vk.gl_back == 0, "unlit: gl_light %u gl_back %u pos_w %u", vk.gl_light,
+          vk.gl_back, vk.gl_pos_w);
+    vk0.gl_pos_w = 1;
+    CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "unlit: other fields changed");
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_OK, "position w: %s", d.msg);
+    i = (u32)ir_find_input(&m, IR_SEM_POSITION, 0);
+    CHECK((m.inputs[i].mask & 15u) == 15u, "position w: the input's mask is 0x%x", m.inputs[i].mask);
+    ir_module_fini(&m);
+    s.decl |= FF_DECL_XYZRHW;
+    keys(&s, &vk0, &pk0);
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(!memcmp(&vk, &vk0, sizeof vk), "XYZRHW key changed by the position w");
+    /* bad keys */
+    base(&s);
+    s.lighting = 1;
+    keys(&s, &vk, &pk);
+    vk.gl_light = FFVS_GLL_MODEL;
+    vk.gl_back = FFVS_GLB_SPEC;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "gl_back without two sides accepted");
+    vk.gl_light = FFVS_GLL_MODEL | FFVS_GLL_TWOSIDE;
+    vk.gl_back = FFVS_GLB_SPECULAR;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "a tracked back specular colour without the term accepted");
+    vk.gl_back = FFVS_GLB_DIFFUSE;
+    vk.has_diffuse = 0;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "a tracked back colour without the colour accepted");
+    vk.gl_back = 0x20;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "bad gl_back accepted");
+    vk.gl_back = 0;
+    vk.gl_pos_w = 2;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "bad gl_pos_w accepted");
+    vk.gl_pos_w = 1;
+    vk.xyzrhw = 1;
+    vk.gl_light = 0;
+    vk.lighting = 0;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "gl_pos_w with XYZRHW accepted");
+
+    /* the linkage, smooth and flat, with two clip planes before the colours */
+    for (flat = 0; flat < 2; flat++) {
+        u32 bfc, ffc, nr, fin = ~0u, bout = ~0u, fout = ~0u;
+        base(&s);
+        s.lighting = 1;
+        s.nlights = 1;
+        s.light_type[0] = FF_D3DLIGHT_DIRECTIONAL;
+        s.clip_plane_enable = 5;
+        s.shade_mode = flat ? FF_D3DSHADE_FLAT : FF_D3DSHADE_GOURAUD;
+        g.light = FFVS_GLL_ALL;
+        g.back = 0;
+        g.pos_w = 1;
+        keys(&s, &vk, &pk);
+        ff_gl_vertex(&s, &g, &vk, &pk);
+        if (sh_compile_ffvs(&vk, &vp, &d) != SH_OK) { CHECK(0, "two-sided vertex program: %s", d.msg); return; }
+        vk.gl_light &= (u8)~FFVS_GLL_TWOSIDE;
+        if (sh_compile_ffvs(&vk, &vp1, &d) != SH_OK) { CHECK(0, "one-sided vertex program: %s", d.msg); return; }
+        if (sh_compile_ffps(&pk, &fp, &d) != SH_OK) { CHECK(0, "pixel program: %s", d.msg); return; }
+        CHECK(sh_nv50_link(&vp, &fp, &lk, &d) == SH_OK, "link: %s", d.msg);
+        CHECK(sh_nv50_link(&vp1, &fp, &lk1, &d) == SH_OK, "link: %s", d.msg);
+        for (i = 0; i < fp.nv50.ninput; i++)
+            if (fp.nv50.in[i].sem == IR_SEM_COLOR && fp.nv50.in[i].sem_index == 0) fin = i;
+        for (i = 0; i < vp.nv50.noutput; i++) {
+            if (vp.nv50.out[i].sem == IR_SEM_BCOLOR && vp.nv50.out[i].sem_index == 0) bout = i;
+            if (vp.nv50.out[i].sem == IR_SEM_COLOR && vp.nv50.out[i].sem_index == 0) fout = i;
+        }
+        if (fin == ~0u || bout == ~0u || fout == ~0u) { CHECK(0, "flat %u: no colour input or output", flat); return; }
+        CHECK(fp.nv50.in[fin].flat == flat, "flat %u: the colour input's flat is %u", flat, fp.nv50.in[fin].flat);
+        bfc = lk.semantic_color >> 8 & 0xff;
+        ffc = lk.semantic_color & 0xff;
+        nr = lk.semantic_color >> 16 & 0xff;
+        CHECK(lk.two_side == 1 && lk1.two_side == 0, "flat %u: two_side %u, one-sided %u", flat, lk.two_side, lk1.two_side);
+        /* HPOS, the planes 0..2 (plane 1 not written), the back colour, the inputs */
+        CHECK(bfc == 7 && nr == 4 && ffc >= 11 && lk.result_map_size == lk1.result_map_size + 4,
+              "flat %u: BFC0_ID %u FFC0_ID %u COLR_NR %u, map %u (one-sided %u)", flat, bfc, ffc, nr, lk.result_map_size,
+              lk1.result_map_size);
+        CHECK((lk.fp_interp >> 8 & 0xff) == 11 && (lk1.fp_interp >> 8 & 0xff) == 7, "flat %u: the inputs' offsets %u, %u", flat,
+              lk.fp_interp >> 8 & 0xff, lk1.fp_interp >> 8 & 0xff);
+        CHECK(flat ? ffc + 4 == lk.result_map_size : ffc == 11, "flat %u: FFC0_ID %u of %u", flat, ffc, lk.result_map_size);
+        for (c = 0; c < 4; c++) {
+            CHECK(map_entry(&lk, bfc + c) == vp.nv50.out[bout].slot[c], "flat %u: back colour entry %u is %u", flat, c,
+                  map_entry(&lk, bfc + c));
+            CHECK(map_entry(&lk, ffc + c) == vp.nv50.out[fout].slot[c], "flat %u: front colour entry %u is %u", flat, c,
+                  map_entry(&lk, ffc + c));
+        }
+        /* one-sided: as it was, BFC0_ID = FFC0_ID where the inputs begin */
+        CHECK((lk1.semantic_color & 0xff) == 7 && (lk1.semantic_color >> 8 & 0xff) == 7 &&
+              (lk1.semantic_color >> 16 & 0xff) == (flat ? 0u : 4u), "flat %u: one-sided SEMANTIC_COLOR 0x%x", flat,
+              lk1.semantic_color);
+        sh_program_free(&vp);
+        sh_program_free(&vp1);
+        sh_program_free(&fp);
+    }
 }
 
 /* ff_gl_vertex's coordinate generation (OpenGL): only on the stages the
@@ -1084,6 +1245,7 @@ int main(void)
     test_bad_keys();
     test_fog_distance();
     test_gl_vertex_light();
+    test_gl_vertex_twoside();
     test_gl_vertex_texgen();
     test_dither();
     test_flat();

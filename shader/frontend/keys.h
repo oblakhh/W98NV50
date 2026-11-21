@@ -34,12 +34,13 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 9           /* bump on any change of key layout or meaning (3: ffps_key.dither,
+#define FF_KEY_VERSION 10          /* bump on any change of key layout or meaning (3: ffps_key.dither,
                                     * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs,
                                     * 6: ffps_stage.cshift, ashift, carg3 and aarg3, the operations
                                     * FF_TOP_GL_* and the selectors FF_TA_GL_*; 6 and 7 on the
                                     * other side of a merge: ffvs_key.gl_light and tc_glgen;
-                                    * 8: both together; 9: ffps_key.flat) */
+                                    * 8: both together; 9: ffps_key.flat; 10: FFVS_GLL_TWOSIDE,
+                                    * ffvs_key.gl_back and gl_pos_w) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -230,6 +231,25 @@ enum ffvs_texgen {
                                     * the specular term max(N.H, 0)^shininess when N.L > 0 */
 #define FFVS_GLL_SUMSPEC 0x02u     /* GL 1.1's one colour: the specular term is added into COLOR0 before the
                                     * clamp, COLOR1 is 0 (ff_gl_vertex clears ffps_key.specular_add) */
+#define FFVS_GLL_TWOSIDE 0x04u     /* GL_LIGHT_MODEL_TWO_SIDE (2.13.1), with FFVS_GLL_MODEL only: the lighting
+                                    * sum a second time with the reversed normal and the back material
+                                    * (c[FFVS_C_BACK_*], ffvs_key.gl_back) into the back colours, the
+                                    * outputs IR_SEM_BCOLOR 0 (and 1: as COLOR1). The hardware takes them
+                                    * for a back-facing polygon where the linkage says two-sided
+                                    * (shader.h sh_nv50_linkage.two_side) */
+#define FFVS_GLL_ALL     0x07u
+
+/* ffvs_key.gl_back, with FFVS_GLL_TWOSIDE (else 0): the back face's
+ * material. The components that are the vertex colour COLOR0 instead of
+ * the back material's constant (GL_COLOR_MATERIAL by its face, 2.13.3),
+ * where the declaration has the colour; and whether the back face has a
+ * specular term at all (the front face's: ffvs_key.specular) */
+#define FFVS_GLB_AMBIENT  0x01u
+#define FFVS_GLB_DIFFUSE  0x02u
+#define FFVS_GLB_SPECULAR 0x04u    /* only with FFVS_GLB_SPEC */
+#define FFVS_GLB_EMISSIVE 0x08u
+#define FFVS_GLB_SPEC     0x10u    /* the back face's specular term is computed */
+#define FFVS_GLB_ALL      0x1fu
 
 /* ffvs_key.tc_glgen[i][c]: OpenGL's generation of component c (s, t, r,
  * q) of stage i's coordinates (GL 1.1 section 2.10.4, ARB_texture_cube_map
@@ -286,7 +306,15 @@ struct ffvs_key {
     u8 tc_proj[FF_MAX_STAGES]; /* D3DTTFF_PROJECTED: copy the divisor into .w */
     u8 gl_light;               /* FFVS_GLL_*: OpenGL's lighting rules (ff_gl_vertex), with lighting only; 0 for
                                 * Direct3D */
-    u8 gl_pad[3];              /* 0 */
+    u8 gl_back;                /* FFVS_GLB_*: the back face's material under FFVS_GLL_TWOSIDE; else 0 */
+    u8 gl_pos_w;               /* OpenGL (ff_gl_vertex): the position input's w is taken (Direct3D: the
+                                * object position is (x, y, z, 1)), and what GL computes at a point in
+                                * eye coordinates (the lights' vectors, the local viewer, the reflection
+                                * vector of SPHERE_MAP and REFLECTION_MAP: 2.13.1, 2.10.4) takes the eye
+                                * position divided by its w where that is not 0; EYE_LINEAR, the clip
+                                * planes and the fog distance take the eye coordinates as they are.
+                                * Not for XYZRHW; 0 for Direct3D */
+    u8 gl_pad;                 /* 0 */
     u8 tc_glgen[FF_MAX_STAGES][4]; /* enum ffvs_glgen of s, t, r, q: OpenGL's coordinate generation
                                     * (ff_gl_vertex), with tc_gen PASSTHRU only; 0 for Direct3D */
 };
@@ -496,7 +524,12 @@ void ff_fog_distance(struct ffvs_key *vk, struct ffps_key *pk, u32 mode);
  * be NULL. */
 struct ff_gl_vertex {
     u8 light;                  /* FFVS_GLL_*: with lighting on (s->lighting), ffvs_key.gl_light; with
-                                * FFVS_GLL_SUMSPEC the pixel key adds no specular colour */
+                                * FFVS_GLL_SUMSPEC the pixel key adds no specular colour; FFVS_GLL_TWOSIDE
+                                * only with FFVS_GLL_MODEL */
+    u8 back;                   /* FFVS_GLB_*: ffvs_key.gl_back under FFVS_GLL_TWOSIDE (a tracked component
+                                * only where s->decl has the colour, FFVS_GLB_SPECULAR only with
+                                * FFVS_GLB_SPEC) */
+    u8 pos_w;                  /* ffvs_key.gl_pos_w: the position's w is taken */
     u8 texgen[FF_MAX_STAGES][4];   /* enum ffvs_glgen of each stage's s, t, r, q: ffvs_key.tc_glgen of the
                                     * stages whose coordinates the program writes; the normal is read
                                     * (s->decl's NORMAL, s->normalize_normals) where one needs it */

@@ -279,8 +279,7 @@ int sh_nv50_compile_dbg(const struct sh_ir_module *m, u32 debug, struct sh_progr
 
 /*
  * Linkage of a vertex and a fragment program (Mesa nv50_fp_linkage_validate,
- * without geometry programs, two-sided colour, clip distances or stream
- * output): the values for VP_RESULT_MAP_SIZE, VP_RESULT_MAP(0..),
+ * without geometry programs or stream output): the values for VP_RESULT_MAP_SIZE, VP_RESULT_MAP(0..),
  * FP_INTERPOLANT_CTRL, NOPERSPECTIVE_BITMAP(0..3), SEMANTIC_COLOR and
  * SEMANTIC_PTSZ. Fragment inputs the vertex program does not write read
  * (0, 0, 0, 1) (result map entries 0x40 / 0x41, as Mesa).
@@ -303,6 +302,14 @@ struct sh_nv50_linkage {
      * nv50_sprite_coords_validate does for the enabled generic inputs.
      * Takes effect only with POINT_SPRITE_ENABLE; all 0 = none replaced. */
     u32 point_coord_map[8];
+    /* Two-sided colours: 1 when the vertex program writes back colours
+     * (IR_SEM_BCOLOR: OpenGL's two-sided lighting, keys.h FFVS_GLL_TWOSIDE)
+     * and the pixel program reads a colour. The result map then holds the
+     * back colours and SEMANTIC_COLOR names them (BFC0_ID) apart from the
+     * front ones (FFC0_ID); the client sends VERTEX_TWO_SIDE_ENABLE with
+     * this value whenever it sends the linkage: a back-facing polygon's
+     * pixels then read the back colours as COLOR0 and COLOR1 */
+    u32 two_side;
 };
 int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
                  struct sh_nv50_linkage *out, struct sh_diag *diag);

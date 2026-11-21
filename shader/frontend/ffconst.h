@@ -80,7 +80,17 @@
 /* Tweening: (D3DRS_TWEENFACTOR, 0, 0, 0) */
 #define FFVS_C_TWEEN           16
 
-/* 17..23 reserved. User clip planes (design.md section 5, "User clip
+/*
+ * OpenGL's back material (ffvs_key.gl_light FFVS_GLL_TWOSIDE; gl/ffmap.c):
+ * as the front one at FFVS_C_MAT_*.
+ */
+#define FFVS_C_BACK_DIFFUSE    17
+#define FFVS_C_BACK_AMBIENT    18
+#define FFVS_C_BACK_SPECULAR   19
+#define FFVS_C_BACK_EMISSIVE   20
+#define FFVS_C_BACK_POWER      21   /* (GL_SHININESS, 0, 0, 0) */
+
+/* 22..23 reserved. User clip planes (design.md section 5, "User clip
  * planes"): plane k in view space at FFVS_C_CLIPPLANE + k. */
 #define FFVS_C_CLIPPLANE       24   /* 24..31 */
 

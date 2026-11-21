@@ -329,13 +329,27 @@ void ff_gl_vertex(const struct ff_d3d_state *s, const struct ff_gl_vertex *g, st
                   struct ffps_key *pk)
 {
     int ffv = !(s->decl & FF_DECL_XYZRHW) && s->vs_is_ff;
-    u8 light = (u8)(g->light & (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC));
+    u8 light = (u8)(g->light & FFVS_GLL_ALL);
     u32 i, c, need_normal = 0;
     if (!ffv) return;
+    if (!(light & FFVS_GLL_MODEL)) light &= (u8)~FFVS_GLL_TWOSIDE;
     if (s->lighting) {
         if (vk) vk->gl_light = light;
+        if (vk && (light & FFVS_GLL_TWOSIDE)) {
+            /* the back face's material: its tracked components where there
+             * is a colour to track, the specular one only with the term */
+            u8 b = (u8)(g->back & FFVS_GLB_ALL);
+            if (!(s->decl & FF_DECL_DIFFUSE))
+                b &= (u8)~(FFVS_GLB_AMBIENT | FFVS_GLB_DIFFUSE | FFVS_GLB_SPECULAR | FFVS_GLB_EMISSIVE);
+            if (!(b & FFVS_GLB_SPEC)) b &= (u8)~FFVS_GLB_SPECULAR;
+            vk->gl_back = b;
+            /* the viewer's vector is read by either face's specular term */
+            if ((b & FFVS_GLB_SPEC) && s->local_viewer) vk->local_viewer = 1;
+            if ((b & (FFVS_GLB_AMBIENT | FFVS_GLB_DIFFUSE | FFVS_GLB_SPECULAR | FFVS_GLB_EMISSIVE))) vk->has_diffuse = 1;
+        }
         if (pk && (light & FFVS_GLL_SUMSPEC)) pk->specular_add = 0;
     }
+    if (vk && g->pos_w) vk->gl_pos_w = 1;
     if (!vk) return;
     for (i = 0; i < FF_MAX_STAGES; i++) {
         if (!(vk->tc_out_mask & (1u << i)) || vk->tc_gen[i] != FFVS_TCG_PASSTHRU) continue;
