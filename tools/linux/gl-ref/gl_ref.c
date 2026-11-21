@@ -96,6 +96,12 @@ static const struct { const char *scene, *why; } known[] = {
     { "cube/incomplete-2d ", "Mesa takes the next enabled target with a complete texture (texstate.c "
                              "update_ff_texture_state: the 2D texture); gl/ takes the cube map, the first enabled one "
                              "(3.8.15), and an incomplete one leaves the unit off" },
+    /* the GL 1.1 completion's pixel scenes (WP3), 2026-11-21, Mesa 26.0.8 */
+    { "pixstore/swap ", "Mesa reads swapped elements from the wrong place under a row length and skips" },
+    { "bitmap/fog ", "Mesa does not fog a bitmap's fragments at the raster distance (3.7, 3.10)" },
+    { "drawpix/index-transfer ", "Mesa's glDrawPixels leaves out the index shift and offset, and reads a GL_BITMAP "
+                                 "image's rows elsewhere than glBitmap's" },
+    { "zsrect/transfer ", "Mesa's glDrawPixels of stencil indices leaves out the shift, the offset and GL_MAP_STENCIL" },
     /* gl11 WP6, 2026-11-21, Mesa 26.0.8 */
     { "eval/getmap-order ", "Mesa returns a 2D map's control points with the v index fastest (eval.c "
                             "_mesa_copy_map_points2f); glGetMap's reference page: the u index fastest" },

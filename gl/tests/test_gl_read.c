@@ -155,8 +155,8 @@ static void run(u32 color)
     CHECK(G(GetError)() == GL_INVALID_VALUE);
     G(ReadPixels)(0, 0, 1, 1, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, buf);
     CHECK(G(GetError)() == GL_INVALID_OPERATION);
-    G(ReadPixels)(0, 0, 1, 1, GL_RGBA, GL_SHORT, buf);
-    CHECK(G(GetError)() == GL_INVALID_OPERATION);
+    G(ReadPixels)(0, 0, 1, 1, GL_RGBA, GL_SHORT, buf);  /* every type is read (test_gl_pixel) */
+    CHECK(G(GetError)() == GL_NO_ERROR);
     G(ReadPixels)(0, 0, 1, 1, 0x1234, GL_UNSIGNED_BYTE, buf);
     CHECK(G(GetError)() == GL_INVALID_ENUM);
     /* the copy out: rectangles of the stored (top-down) picture to a
@@ -389,15 +389,13 @@ static void run_zs(u32 color)
             }
         CHECK(bad == 0 && kept);
     }
-    /* errors: GL_BITMAP is no depth type (GL_INVALID_ENUM) and is not
-     * implemented for stencil indices (GL_INVALID_OPERATION, logged once) */
+    /* errors: GL_BITMAP is no depth type (GL_INVALID_ENUM); stencil indices
+     * are read as a bitmap, without a log line (test_gl_pixel has the bits) */
     G(ReadPixels)(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_BITMAP, buf);
     CHECK(G(GetError)() == GL_INVALID_ENUM);
     F.lines = 0;
     G(ReadPixels)(0, 0, 8, 1, GL_STENCIL_INDEX, GL_BITMAP, buf);
-    CHECK(G(GetError)() == GL_INVALID_OPERATION && F.lines == 1 && strstr(F.last_line, "GL_BITMAP"));
-    G(ReadPixels)(0, 0, 8, 1, GL_STENCIL_INDEX, GL_BITMAP, buf);
-    CHECK(G(GetError)() == GL_INVALID_OPERATION && F.lines == 1);
+    CHECK(G(GetError)() == GL_NO_ERROR && F.lines == 0);
     G(ReadPixels)(0, 0, 1, 1, GL_DEPTH_COMPONENT, 0x1234, buf);
     CHECK(G(GetError)() == GL_INVALID_ENUM);
     G(ReadPixels)(0, 0, 1, -1, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, buf);
