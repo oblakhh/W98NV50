@@ -277,9 +277,12 @@ static void t_lists(void)
 }
 static void t_attrib(void)
 {
+    /* the pop takes GL_BLEND back off; the second push stays on the stack
+     * (GL_ATTRIB_STACK_DEPTH 1: the case's visible effect, attrib.c) */
     G(PushAttrib)(GL_ENABLE_BIT);
     G(Enable)(GL_BLEND);
     G(PopAttrib)();
+    G(PushAttrib)(GL_COLOR_BUFFER_BIT);
 }
 static void t_pixel(void)
 {
