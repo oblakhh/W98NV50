@@ -243,15 +243,40 @@ static void do_blit_bilinear(struct fake *f, u8 *d, int dlin, u32 dpitch, u32 dt
     f->bilinear++;
 }
 
+/* A converting blit of the colour buffer into a GL texture level (WP4's
+ * glCopyTex* path, docs/hw/3d.md M6): BGRA8 or B5G6R5 into RGBA8 or
+ * RGBX8 bytes, a 5- or 6-bit component as 4.3.2's conversion rounds it
+ * (the card's own rule is M6's question), alpha 1 from B5G6R5. 0: not
+ * such a pair */
+static int convert_px(u32 sf, u32 df, const u8 *s, u8 *d)
+{
+    if (df != NV_G80_SURFACE_FORMAT_RGBA8_UNORM && df != NV_G80_SURFACE_FORMAT_RGBX8_UNORM) return 0;
+    if (sf == NV_G80_SURFACE_FORMAT_BGRA8_UNORM) {
+        d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; d[3] = s[3];
+    } else if (sf == NV_G80_SURFACE_FORMAT_B5G6R5_UNORM) {
+        u32 v = (u32)s[0] | (u32)s[1] << 8;
+        d[0] = (u8)(((v >> 11) * 510u + 31u) / 62u);
+        d[1] = (u8)((((v >> 5) & 63u) * 510u + 63u) / 126u);
+        d[2] = (u8)(((v & 31u) * 510u + 31u) / 62u);
+        d[3] = 255;
+    } else {
+        return 0;
+    }
+    if (df == NV_G80_SURFACE_FORMAT_RGBX8_UNORM) d[3] = 255;
+    return 1;
+}
+
 static void do_blit(struct fake *f)
 {
     const u32 *m = f->last[NV50_SUBCH_2D];
     gpu_addr dst = (u64)m[NV50_2D_DST_ADDRESS_HIGH / 4] << 32 | m[NV50_2D_DST_ADDRESS_LOW / 4];
     gpu_addr src = (u64)m[NV50_2D_SRC_ADDRESS_HIGH / 4] << 32 | m[NV50_2D_SRC_ADDRESS_LOW / 4];
     int dlin = m[NV50_2D_DST_LINEAR / 4] != 0, slin = m[NV50_2D_SRC_LINEAR / 4] != 0;
-    u32 bpp = bpp_of(m[NV50_2D_DST_FORMAT / 4]);
+    u32 bpp = bpp_of(m[NV50_2D_DST_FORMAT / 4]), sbpp = bpp_of(m[NV50_2D_SRC_FORMAT / 4]);
     u32 dpitch = dlin ? m[NV50_2D_DST_PITCH / 4] : (m[NV50_2D_DST_WIDTH / 4] * bpp + 63) & ~63u;
-    u32 spitch = slin ? m[NV50_2D_SRC_PITCH / 4] : (m[NV50_2D_SRC_WIDTH / 4] * bpp + 63) & ~63u;
+    u32 spitch = slin ? m[NV50_2D_SRC_PITCH / 4] : (m[NV50_2D_SRC_WIDTH / 4] * sbpp + 63) & ~63u;
+    int conv = m[NV50_2D_SRC_FORMAT / 4] != m[NV50_2D_DST_FORMAT / 4], flip;
+    u8 probe[4] = { 0, 0, 0, 0 };
     u32 dx = m[NV50_2D_BLIT_DST_X / 4], dy = m[NV50_2D_BLIT_DST_Y / 4];
     u32 w = m[NV50_2D_BLIT_DST_W / 4], h = m[NV50_2D_BLIT_DST_H / 4];
     u32 sx = m[NV50_2D_BLIT_SRC_X_INT / 4], sy = m[NV50_2D_BLIT_SRC_Y_INT / 4], x, y;
@@ -260,7 +285,7 @@ static void do_blit(struct fake *f)
     u8 *d = (u8 *)fake_cpu(f, dst), *s = (u8 *)fake_cpu(f, src);
     if (dlin) dth = 0;
     if (slin) sth = 0;
-    if (!d || !s || m[NV50_2D_SRC_FORMAT / 4] != m[NV50_2D_DST_FORMAT / 4]) {
+    if (!d || !s || (conv && !convert_px(m[NV50_2D_SRC_FORMAT / 4], m[NV50_2D_DST_FORMAT / 4], probe, probe))) {
         f->bad_blits++;
         return;
     }
@@ -273,15 +298,21 @@ static void do_blit(struct fake *f)
         f->blits++;
         return;
     }
-    if (m[NV50_2D_BLIT_DU_DX_INT / 4] != 1 || m[NV50_2D_BLIT_DV_DY_INT / 4] != 1 || m[NV50_2D_BLIT_DU_DX_FRACT / 4] ||
-        m[NV50_2D_BLIT_DV_DY_FRACT / 4]) {
+    /* 1:1, or rows reversed (DV_DY -1 from the last row, Mesa's flipped
+     * eng2d blit: ORIGIN_CENTER takes row SRC_Y - y) */
+    flip = m[NV50_2D_BLIT_DV_DY_INT / 4] == 0xffffffffu;
+    if (m[NV50_2D_BLIT_DU_DX_INT / 4] != 1 || (m[NV50_2D_BLIT_DV_DY_INT / 4] != 1 && !flip) ||
+        m[NV50_2D_BLIT_DU_DX_FRACT / 4] || m[NV50_2D_BLIT_DV_DY_FRACT / 4] || (flip && sy + 1 < h)) {
         f->bad_blits++;                     /* a scaled point-sampled blit: not modelled */
         return;
     }
     for (y = 0; y < h; y++)
-        for (x = 0; x < w; x++)
-            memcpy(d + surf_off(!dlin, dpitch, bpp, dx + x, dy + y, dth), s + surf_off(!slin, spitch, bpp, sx + x, sy + y, sth),
-                   bpp);
+        for (x = 0; x < w; x++) {
+            u8 *dp = d + surf_off(!dlin, dpitch, bpp, dx + x, dy + y, dth);
+            const u8 *sp = s + surf_off(!slin, spitch, sbpp, sx + x, flip ? sy - y : sy + y, sth);
+            if (conv) convert_px(m[NV50_2D_SRC_FORMAT / 4], m[NV50_2D_DST_FORMAT / 4], sp, dp);
+            else memcpy(dp, sp, bpp);
+        }
     f->blits++;
 }
 
