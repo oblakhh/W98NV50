@@ -305,13 +305,15 @@ static void t_eval(void)
     G(EvalMesh1)(GL_LINE, 0, 4);
     G(EvalMesh2)(GL_FILL, 0, 4, 0, 3);
 }
+/* in selection (su_case: the name stack's commands are ignored outside it, 5.2) */
 static void t_names(void)
 {
     G(InitNames)();
     G(PushName)(3);
+    G(PushName)(7);
     G(LoadName)(4);
     G(PopName)();
-    G(PassThrough)(1.5f);
+    G(PassThrough)(1.5f);               /* ignored here; its effect: test_gl_select */
 }
 
 static const struct { const char *name; void (*fn)(void); } cases[] = {
@@ -323,6 +325,18 @@ static const struct { const char *name; void (*fn)(void); } cases[] = {
 };
 
 static int su(void) { return setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8); }
+
+/* the context a case runs in: a fresh one, for "names" in selection mode */
+static int su_case(const char *name)
+{
+    static GLuint selbuf[16];
+    int r = su();
+    if (!r && !strcmp(name, "names")) {
+        G(SelectBuffer)(16, selbuf);
+        G(RenderMode)(GL_SELECT);
+    }
+    return r;
+}
 
 /* the opcodes of list `name` into seen[]; the nodes' count */
 static u32 ops_of(GLuint name, unsigned char *seen)
@@ -395,17 +409,17 @@ int main(void)
      * directly (a), compiled under GL_COMPILE (nothing happens: the fresh
      * context s0) and called (a again), compiled and executed (a) */
     memset(seen, 0, sizeof seen);
-    CHECK(su() == 0);
-    s0 = snap_new();
-    teardown();
     for (i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-        CHECK(su() == 0);
+        CHECK(su_case(cases[i].name) == 0);
+        s0 = snap_new();
+        teardown();
+        CHECK(su_case(cases[i].name) == 0);
         cases[i].fn();
         a = snap_new();
         CHECKF(snap_diff(s0, a)[0], "%s: the commands leave nothing to compare", cases[i].name);
         teardown();
 
-        CHECK(su() == 0);
+        CHECK(su_case(cases[i].name) == 0);
         G(NewList)(1, GL_COMPILE);
         CHECK(C->list.compiling && C->list.mode == GL_COMPILE && C->list.index == 1);
         cases[i].fn();
@@ -421,7 +435,7 @@ int main(void)
         free(b);
         teardown();
 
-        CHECK(su() == 0);
+        CHECK(su_case(cases[i].name) == 0);
         G(NewList)(1, GL_COMPILE_AND_EXECUTE);
         cases[i].fn();
         G(EndList)();
@@ -430,9 +444,9 @@ int main(void)
                snap_diff(a, b));
         free(b);
         free(a);
+        free(s0);
         teardown();
     }
-    free(s0);
     for (i = 0; i < GL_LO_COUNT; i++)
         if (gl_lo_fixed[i]) CHECKF(seen[i], "%s: no case compiles it", gl_lo_names[i]);
 

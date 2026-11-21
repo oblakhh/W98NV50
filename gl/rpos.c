@@ -16,9 +16,9 @@
  * other values as they are (GL: undefined); glBitmap, glDrawPixels and
  * glCopyPixels then draw nothing (drawpix.c).
  *
- * Selection (5.2) counts a valid raster position as a hit; select.c
- * (WP7) reads c->rpos when it is told of the pixel commands
- * (gl_select_pixels).
+ * Selection (5.2) counts a valid raster position as a hit: glRasterPos
+ * tells select.c (gl_select_rpos). Feedback writes the position with the
+ * pixel commands' tokens (gl_select_pixels).
  */
 #include "gl_int.h"
 
@@ -43,6 +43,7 @@ void gli_RasterPos4f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z, GLfl
     r->index = c->index;
     for (u = 0; u < GL_TEX_UNITS; u++) memcpy(r->tc[u], o.tc[u], sizeof r->tc[u]);
     r->valid = GL_TRUE;
+    gl_select_rpos(c);
 }
 
 int gl_rpos_get(struct gl_context *c, GLenum pname, struct gl_val *r)

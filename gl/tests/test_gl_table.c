@@ -39,19 +39,23 @@ int main(void)
      * derives from one; those not implemented yet are skeletons that
      * behave as the generated stubs did */
     CHECK(impl == 336 && gl_entry_implemented[GL_E_LineStipple] && gl_entry_implemented[GL_E_RasterPos2i]);
-    /* a stub: GL_INVALID_OPERATION, its name once in the log */
+    /* a stub: GL_INVALID_OPERATION, its name once in the log. No entry is
+     * one since docs/plans/gl11-plan.md WP7 (glPassThrough was the last
+     * skeleton); util.c's gl_stub_hit is kept and behaves so */
     CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     {
         u32 lines = F.lines;
-        G(PassThrough)(1.0f);           /* WP7's skeleton (glLineStipple until WP5 built it) */
+        gl_stub_hit(GL_E_PassThrough);
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
         CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glPassThrough not implemented") != NULL);
-        G(PassThrough)(1.0f);
+        gl_stub_hit(GL_E_PassThrough);
         CHECK(F.lines == lines + 1);    /* once per entry and process */
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
         CHECK(G(GetError)() == GL_NO_ERROR);
-        G(InitNames)();                 /* another skeleton */
-        CHECK(G(GetError)() == GL_INVALID_OPERATION);
+        lines = F.lines;
+        G(PassThrough)(1.0f);           /* the entries themselves: ignored outside their modes (5.2, 5.3) */
+        G(InitNames)();
+        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines);
         /* a derived entry converts to its canonical one: glEdgeFlagv to
          * glEdgeFlag (was a skeleton's example until WP5; no skeleton with
          * derived forms is left) */

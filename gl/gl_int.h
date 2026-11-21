@@ -298,6 +298,8 @@ struct gl_select {
     GLenum fb_type;
     u32 fb_n;
     u8 fb_overflow;
+    u8 fb_reset;                    /* the next segment written starts the line stipple again
+                                     * (GL_LINE_RESET_TOKEN) */
 };
 
 /* display lists (5.4; WP1 list.c); the generated entries of the list-able
@@ -876,6 +878,8 @@ u32  gl_list_count(const struct gl_context *c);
 void gl_select_draw(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide);
 void gl_select_arrays(struct gl_context *c, GLenum mode, u32 count, GLenum itype, const void *idx, u32 first);
 void gl_select_pixels(struct gl_context *c, GLenum token);
+/* glRasterPos (rpos.c), after it set c->rpos: a valid position is a hit in selection (5.2) */
+void gl_select_rpos(struct gl_context *c);
 /* glGetPointerv of GL_SELECTION_BUFFER_POINTER or GL_FEEDBACK_BUFFER_POINTER (arrays.c) */
 GLvoid *gl_select_pointer(struct gl_context *c, GLenum pname);
 

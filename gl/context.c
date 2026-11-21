@@ -335,6 +335,7 @@ struct gl_context *gl_drv_context_create(void)
     c->rpos.valid = GL_TRUE;
     c->pack.alignment = c->unpack.alignment = 4;
     c->render_mode = GL_RENDER;
+    c->sel.fb_type = GL_2D;
     if (gl_list_context_init(c)) {      /* the packages' own (skeletons until they are built) */
         gl_tex_context_fini(c);
         gl_free(c->vbuf);
