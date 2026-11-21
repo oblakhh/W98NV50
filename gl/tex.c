@@ -961,8 +961,8 @@ static void border_note(struct gl_context *c)
 {
     if (!(c->logged & GL_LOG_TEXBORDER)) {
         c->logged |= GL_LOG_TEXBORDER;
-        gl_log("texture image with a border: its border texels are dropped (sampling beyond the edge takes the "
-               "wrap mode and GL_TEXTURE_BORDER_COLOR)");
+        gl_log("texture image with a border: border texels dropped (E4; sampling beyond the edge takes the wrap "
+               "mode and GL_TEXTURE_BORDER_COLOR)");
     }
 }
 
