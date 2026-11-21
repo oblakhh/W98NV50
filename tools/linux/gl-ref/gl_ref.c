@@ -107,7 +107,14 @@ static const struct { const char *scene, *why; } known[] = {
                             "_mesa_copy_map_points2f); glGetMap's reference page: the u index fastest" },
     { "eval/normals GL_AUTO_NORMAL, v reversed", "Mesa 26.0 takes the automatic normal by the normalised "
                                                  "parameters, so a reversed domain does not turn it over (5.1: by u "
-                                                 "and v); ref/mesa's 27.0-devel scales it by du dv (vbo_exec_eval.c)" },};
+                                                 "and v); ref/mesa's 27.0-devel scales it by du dv (vbo_exec_eval.c)" },
+    /* GL 1.1 completion WP2, 2026-11-21, Mesa 26.0.8 */
+    { "attrib/enable GL_LIGHT0 .. GL_LIGHT7 back ", "Mesa's pop_enable_group saves the light enables and does not "
+                                                   "restore them (attrib.c; GL 1.1 table 6.10: lighting/enable)" },
+    { "attrib/color-buffer drawn after a pop over glDrawBuffer(GL_NONE) ",
+      "gl-ref's pbuffer (GL_DRAW_BUFFER GL_BACK, GL_READ_BUFFER GL_FRONT): after glDrawBuffer(GL_NONE) and back to "
+      "GL_BACK, by the calls as by the pop alike, Mesa's draws reach no buffer that glReadPixels of either reads" },
+};
 static unsigned nknown;
 
 static void print(void *ctx, const char *line)
