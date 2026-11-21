@@ -380,6 +380,7 @@ void gl_drv_context_destroy(struct gl_context *c)
     gl_list_context_fini(c);
     gl_tex_context_fini(c);
     gl_free(c->vbuf);
+    gl_free(c->ebuf);                   /* imm.c's edge flags (WP5) */
     gl_free(c);
     gl_scr.nctx--;
 }

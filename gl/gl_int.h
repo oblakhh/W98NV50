@@ -103,7 +103,8 @@ struct gl_mat { GLfloat m[16]; };   /* column-major, GL's layout: m[col * 4 + ro
 #define GL_D_PSCONST   0x0100u
 #define GL_D_VTXBIND   0x0200u      /* the vertex program's inputs changed: arrays bound again */
 #define GL_D_TEX       0x0400u      /* texture bindings and enables (tex.c gl_tex_validate) */
-#define GL_D_ALL       0x07ffu
+#define GL_D_STIPPLE   0x0800u      /* the polygon stipple's pattern (hwstate.c: its rows follow the drawable's height) */
+#define GL_D_ALL       0x0fffu
 
 /* glEnable flags gl/ keeps (bit numbers) */
 enum gl_cap {
@@ -129,8 +130,10 @@ enum gl_cap {
 };
 #define GLC_FIRST_UNIMPL GLC_LINE_STIPPLE
 /* the caps from GLC_FIRST_UNIMPL on that are drawn by now (their packages
- * add them) and the evaluator maps (WP6): their glEnable logs nothing */
-#define GLC_DRAWN_MASK (1ull << GLC_AUTO_NORMAL)
+ * add them) and the evaluator maps (WP6): their glEnable logs nothing.
+ * WP5: the stipples, the logic operation, polygon smoothing (hwstate.c) */
+#define GLC_DRAWN_MASK ((1ull << GLC_AUTO_NORMAL) | (1ull << GLC_LINE_STIPPLE) | (1ull << GLC_POLYGON_STIPPLE) | \
+                        (1ull << GLC_POLYGON_SMOOTH) | (1ull << GLC_COLOR_LOGIC_OP))
 #define GLC_UNDRAWN(i) ((i) >= GLC_FIRST_UNIMPL && (i) < GLC_COUNT && !((GLC_DRAWN_MASK >> (i)) & 1))
 #define GLC_EVAL_BIT(cap) (1u << ((cap) - GLC_MAP1_COLOR_4))
 typedef char gl_cap_count_check[GLC_END <= 64 ? 1 : -1];
@@ -514,6 +517,12 @@ struct gl_context {
     /* current values (table 6.5, GL_CURRENT_BIT) */
     GLfloat index;                  /* GL_CURRENT_INDEX: 1 (WP9, E1) */
     GLboolean edge;                 /* GL_EDGE_FLAG: GL_TRUE (WP5) */
+    /* the edge flags of the primitive being assembled (imm.c, WP5): kept
+     * a byte a vertex in ebuf (room for ecap) from its first vertex whose
+     * flag is FALSE on (imm_edge), else every flag is TRUE */
+    u8 *ebuf;
+    u32 ecap;
+    u8 imm_edge;
     struct gl_rpos rpos;            /* the current raster position (WP3) */
     /* client state (GL_CLIENT_PIXEL_STORE_BIT; WP3 pixel.c) */
     struct gl_pixelstore pack, unpack;
@@ -1073,6 +1082,17 @@ int  gl_validate(struct gl_context *c);
  * of the compact layout (struct gl_vtx), or of the wide one (struct
  * gl_vtxw) when `wide` */
 void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide);
+/* ... with an edge flag a vertex (edge[i] 0 or 1; NULL: all TRUE), drawn
+ * when gl_edges_drawn says they matter (WP5) */
+void gl_draw_vertices_ef(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide, const u8 *edge);
+/* edge flags change what primitive type prim draws: GL_TRIANGLES,
+ * GL_QUADS, GL_POLYGON with a polygon mode that is not GL_FILL (2.6.2,
+ * 3.5.4) */
+int  gl_edges_drawn(const struct gl_context *c, GLenum prim);
+/* inside VERTEX_BEGIN_GL .. VERTEX_END_GL: n vertices as inline indices
+ * (base + i, or idx[i] when idx is not NULL), with EDGEFLAG between the
+ * runs of equal flags (edge NULL: none); EDGEFLAG is 1 again at the end */
+void gl_emit_edge_runs(u32 base, const u32 *idx, const u8 *edge, u32 n);
 void gl_prog_reset(void);
 /* the vertices of whole primitives of type prim among n (2.6.1: an
  * incomplete one is ignored) */

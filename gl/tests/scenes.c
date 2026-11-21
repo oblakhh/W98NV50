@@ -1035,7 +1035,8 @@ static void s_points(struct gls *e)
     m_set(e, e->w - 1, e->h - 1, c, 1);
     check(e, "at pixel centres");
     g->GetFloatv(GL_POINT_SIZE_RANGE, range);
-    say(e, range[0] == 1.0f && range[1] == 1.0f, "GL_POINT_SIZE_RANGE", "%d..%d", (int)range[0], (int)range[1]);
+    say(e, range[0] == 1.0f && range[1] >= 1.0f, "GL_POINT_SIZE_RANGE", "%d..%d", (int)range[0], (int)range[1]);
+    if (range[1] != 1.0f) return;       /* wider points: wide/points (scenes_raster.c) */
     /* sizes are clamped to the range (3.3) */
     g->PointSize(4.0f);
     g->Begin(GL_POINTS);
@@ -1142,7 +1143,8 @@ static void s_lines(struct gls *e)
     m_line(e, 32.5, 20.5, 32.5, 4.5, c);
     check(e, "GL_LINE_STRIP, GL_LINE_LOOP");
     g->GetFloatv(GL_LINE_WIDTH_RANGE, range);
-    say(e, range[0] == 1.0f && range[1] == 1.0f, "GL_LINE_WIDTH_RANGE", "%d..%d", (int)range[0], (int)range[1]);
+    say(e, range[0] == 1.0f && range[1] >= 1.0f, "GL_LINE_WIDTH_RANGE", "%d..%d", (int)range[0], (int)range[1]);
+    if (range[1] != 1.0f) return;       /* wider lines: wide/lines (scenes_raster.c) */
     g->LineWidth(3.0f);                 /* clamped to the range (3.4.2) */
     g->Begin(GL_LINES);
     colour_of(6, c, b); col(e, b);

@@ -96,9 +96,10 @@ static const struct gl_limit limits[] = {
 /* implemented, not reported yet (above). The GL 1.1 completion's limits
  * (docs/plans/gl11-plan.md 5; gl_int.h) wait here from its WP0 on, each
  * with the scene that allows it; the lead moves a row into limits[] once
- * the scene passes on the card and in the guest. The ranges' rows are
- * shadowed by limits[]' one-pixel rows until then (gl_caps_limit looks
- * there first), and a row whose scene shows less is changed first. */
+ * the scene passes on the card and in the guest. Under GL_OPT_EXT_TEST a
+ * row here replaces limits[]' row of the same name (the ranges' one-pixel
+ * rows: gl_caps_limit looks here first), and a row whose scene shows less
+ * is changed first. */
 static const struct gl_limit pending_limits[] = {
     { GL_MAX_LIST_NESTING, 1, { (GLfloat)GL_LIST_NESTING, 0.0f }, "lists/nesting" },             /* WP1 */
     { GL_MAX_ATTRIB_STACK_DEPTH, 1, { (GLfloat)GL_ATTRIB_DEPTH, 0.0f }, "attrib/depth" },        /* WP2 */
@@ -121,11 +122,11 @@ static int ext_test(void)
 const struct gl_limit *gl_caps_limit(GLenum pname)
 {
     u32 i;
-    for (i = 0; i < sizeof limits / sizeof limits[0]; i++)
-        if (limits[i].pname == pname) return &limits[i];
     if (ext_test())
         for (i = 0; pending_limits[i].test; i++)
             if (pending_limits[i].pname == pname) return &pending_limits[i];
+    for (i = 0; i < sizeof limits / sizeof limits[0]; i++)
+        if (limits[i].pname == pname) return &limits[i];
     return NULL;
 }
 

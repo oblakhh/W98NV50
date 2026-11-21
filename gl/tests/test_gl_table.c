@@ -43,10 +43,10 @@ int main(void)
     CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     {
         u32 lines = F.lines;
-        G(LineStipple)(1, 0xf0f0);
+        G(PassThrough)(1.0f);           /* WP7's skeleton (glLineStipple until WP5 built it) */
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
-        CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glLineStipple not implemented") != NULL);
-        G(LineStipple)(1, 0xf0f0);
+        CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glPassThrough not implemented") != NULL);
+        G(PassThrough)(1.0f);
         CHECK(F.lines == lines + 1);    /* once per entry and process */
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
         CHECK(G(GetError)() == GL_NO_ERROR);
