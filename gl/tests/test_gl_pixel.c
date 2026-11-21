@@ -558,6 +558,165 @@ static void test_entries(void)
     CHECK(gl_px_color_identity(C) && G(GetError)() == GL_NO_ERROR);
 }
 
+/* ------------------------------------------------------------ over the fake channel */
+
+/* does the last draw have a vertex with an attribute (x, y, ., 1) */
+static int draw_has(float x, float y)
+{
+    u32 v, a;
+    for (v = 0; v < F.draw.n; v++)
+        for (a = 0; a < 16; a++)
+            if (F.draw.attr[v][a][0] == x && F.draw.attr[v][a][1] == y && F.draw.attr[v][a][3] == 1.0f) return 1;
+    return 0;
+}
+
+static void test_drawing(u32 fsaa)
+{
+    static GLfloat zin[5 * 3], zout[16 * 12];
+    static GLubyte sin[5 * 3], sout[16 * 12], img[6 * 4 * 4], rd[64 * 16];
+    static const GLubyte glyph[2] = { 0xf0, 0x81 };
+    GLfloat p[4];
+    GLboolean valid = 0;
+    u32 i, draws, bad;
+    int x, y;
+    setup_fsaa = fsaa;
+    CHECK(setup(16, 12, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    setup_fsaa = 0;
+    G(MatrixMode)(GL_PROJECTION);
+    G(Ortho)(0.0, 16.0, 0.0, 12.0, -1.0, 1.0);
+    G(MatrixMode)(GL_MODELVIEW);
+    /* the raster position */
+    G(RasterPos3f)(5.0f, 6.0f, -0.5f);
+    G(GetFloatv)(GL_CURRENT_RASTER_POSITION, p);
+    G(GetBooleanv)(GL_CURRENT_RASTER_POSITION_VALID, &valid);
+    CHECK(valid == GL_TRUE && near(p[0], 5.0) && near(p[1], 6.0) && near(p[2], 0.75) && near(p[3], 1.0));
+    G(RasterPos2i)(-1, 3);
+    G(GetBooleanv)(GL_CURRENT_RASTER_POSITION_VALID, &valid);
+    CHECK(valid == GL_FALSE);
+    draws = F.draw.draws;
+    G(PixelStorei)(GL_UNPACK_ALIGNMENT, 1);
+    G(Bitmap)(8, 2, 0, 0, 3, 0, glyph);                 /* invalid: nothing, no move */
+    CHECK(F.draw.draws == draws && G(GetError)() == GL_NO_ERROR);
+    /* a bitmap: a quad a run of bits, at the window positions */
+    G(RasterPos2i)(5, 6);
+    G(Bitmap)(8, 2, 1.0f, 0.0f, 3.0f, -2.0f, glyph);    /* row 0: bits 0..3; row 1: bits 0 and 7; origin x 1 */
+    gl_idle();
+    CHECK(F.draw.draws == draws + 1 && F.draw.prim == GL_QUADS && F.draw.n == 12);
+    CHECK(draw_has(4, 6) && draw_has(8, 7) && draw_has(4, 7) && draw_has(5, 8) && draw_has(11, 7) && draw_has(12, 8));
+    G(GetFloatv)(GL_CURRENT_RASTER_POSITION, p);
+    CHECK(near(p[0], 8.0) && near(p[1], 4.0));
+    CHECK(C->st.vp_w == 16 && C->st.depth_far == 1.0f && gl_on(C, GLC_LIGHTING) == 0);      /* the state is back */
+    /* a colour image: its texels in the scratch texture, one quad */
+    for (i = 0; i < sizeof img; i++) img[i] = (GLubyte)(i * 7 + 1);
+    G(RasterPos2i)(2, 3);
+    G(PixelZoom)(2.0f, -1.0f);
+    G(DrawPixels)(6, 4, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    G(PixelZoom)(1.0f, 1.0f);
+    gl_idle();
+    CHECK(F.draw.draws == draws + 2 && F.draw.n == 4 && draw_has(2, 3) && draw_has(14, -1));
+    CHECK(C->px_tex && C->px_tex->w0 == 64 && C->bound[0] != C->px_tex);
+    if (C->px_tex) {
+        const struct g3d_tex_fmt *f = gl_tex_fmt(GL_TH_RGBA8);
+        struct g3d_tex_level lv;
+        const u8 *base = (const u8 *)fake_cpu(&F, C->px_tex->bo.gpu);
+        bad = 0;
+        g3d_tex_level(f, 64, 64, 0, &lv);
+        for (y = 0; y < 4; y++)
+            for (x = 0; x < 6; x++)
+                if (memcmp(base + fake_surf_off(lv.pitch, 4, lv.tile_mode, (u32)x, (u32)y), img + (y * 6 + x) * 4, 4)) bad++;
+        CHECKF(bad == 0, "%u texels of the scratch texture wrong", bad);
+    }
+    /* depth and stencil rectangles (D2): through M2MF both ways, every sample */
+    G(ClearDepth)(0.5);
+    G(ClearStencil)(0x33);
+    G(Clear)(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    for (i = 0; i < 15; i++) {
+        zin[i] = (GLfloat)i / 16.0f;
+        sin[i] = (GLubyte)(i * 17 + 5);
+    }
+    G(RasterPos2i)(3, 2);
+    G(DrawPixels)(5, 3, GL_DEPTH_COMPONENT, GL_FLOAT, zin);     /* no depth test: nothing */
+    G(Enable)(GL_DEPTH_TEST);
+    G(DepthFunc)(GL_LESS);
+    G(RasterPos2i)(9, 8);
+    G(DrawPixels)(5, 3, GL_DEPTH_COMPONENT, GL_FLOAT, zin);     /* only the depths below 0.5 */
+    G(Disable)(GL_DEPTH_TEST);
+    G(StencilMask)(0xf0);
+    G(RasterPos2i)(1, 7);
+    G(DrawPixels)(5, 3, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, sin);
+    G(StencilMask)(~0u);
+    G(PixelStorei)(GL_PACK_ALIGNMENT, 1);
+    G(ReadPixels)(0, 0, 16, 12, GL_DEPTH_COMPONENT, GL_FLOAT, zout);
+    G(ReadPixels)(0, 0, 16, 12, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, sout);
+    bad = 0;
+    for (y = 0; y < 12; y++)
+        for (x = 0; x < 16; x++) {
+            float wz = 0.5f;
+            u8 ws = 0x33;
+            if (x >= 9 && x < 14 && y >= 8 && y < 11 && zin[(y - 8) * 5 + x - 9] < 0.5f) wz = zin[(y - 8) * 5 + x - 9];
+            if (x >= 1 && x < 6 && y >= 7 && y < 10) ws = (u8)((sin[(y - 7) * 5 + x - 1] & 0xf0) | 0x03);
+            if (zout[y * 16 + x] != wz || sout[y * 16 + x] != ws) bad++;
+        }
+    CHECKF(bad == 0 && G(GetError)() == GL_NO_ERROR, "fsaa %u: %u depths or stencil indices wrong", fsaa, bad);
+    /* glCopyPixels of both, zoomed */
+    G(Enable)(GL_DEPTH_TEST);
+    G(DepthFunc)(GL_ALWAYS);
+    G(PixelZoom)(2.0f, 1.0f);
+    G(RasterPos2i)(0, 0);
+    G(CopyPixels)(11, 8, 2, 2, GL_DEPTH);
+    G(CopyPixels)(1, 7, 2, 2, GL_STENCIL);
+    G(PixelZoom)(1.0f, 1.0f);
+    G(Disable)(GL_DEPTH_TEST);
+    G(ReadPixels)(0, 0, 4, 2, GL_DEPTH_COMPONENT, GL_FLOAT, zout + 100);
+    G(ReadPixels)(0, 0, 4, 2, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, sout + 100);
+    bad = 0;
+    for (y = 0; y < 2; y++)
+        for (x = 0; x < 4; x++)
+            if (zout[100 + y * 4 + x] != zout[(8 + y) * 16 + 11 + x / 2] || sout[100 + y * 4 + x] != sout[(7 + y) * 16 + 1 + x / 2])
+                bad++;
+    CHECKF(bad == 0 && G(GetError)() == GL_NO_ERROR, "fsaa %u: %u copied depths or indices wrong", fsaa, bad);
+    /* glReadPixels under the pack state: the groups where table 4.5 puts them */
+    G(ClearColor)(0.0f, 1.0f, 0.0f, 1.0f);
+    G(Clear)(GL_COLOR_BUFFER_BIT);
+    G(PixelStorei)(GL_PACK_ROW_LENGTH, 9);
+    G(PixelStorei)(GL_PACK_SKIP_ROWS, 1);
+    G(PixelStorei)(GL_PACK_SKIP_PIXELS, 2);
+    G(PixelStorei)(GL_PACK_ALIGNMENT, 4);
+    memset(rd, 0xcd, sizeof rd);
+    G(ReadPixels)(-1, 2, 5, 3, GL_RGB, GL_UNSIGNED_BYTE, rd);  /* the first column outside: not written */
+    bad = 0;
+    for (i = 0; i < sizeof rd; i++) {
+        u32 row = i / 28, col = i % 28;                 /* 9 groups of 3 bytes, padded to 28 */
+        int in = row >= 1 && row < 4 && col >= 3 * 3 && col < 7 * 3;
+        u8 want = in ? ((col % 3) == 1 ? 255 : 0) : 0xcd;
+        if (rd[i] != want) bad++;
+    }
+    CHECKF(bad == 0 && G(GetError)() == GL_NO_ERROR, "%u bytes of a read under the pack state wrong", bad);
+    /* stencil indices as a bitmap */
+    memset(rd, 0xff, 8);
+    G(PixelStorei)(GL_PACK_ROW_LENGTH, 0);
+    G(PixelStorei)(GL_PACK_SKIP_ROWS, 0);
+    G(PixelStorei)(GL_PACK_SKIP_PIXELS, 0);
+    G(PixelStorei)(GL_PACK_ALIGNMENT, 1);
+    G(ReadPixels)(0, 7, 8, 1, GL_STENCIL_INDEX, GL_BITMAP, rd);
+    {
+        u8 want = 0;
+        for (x = 0; x < 8; x++) want |= (u8)((sout[7 * 16 + x] & 1) << (7 - x));
+        CHECK(rd[0] == want && rd[1] == 0xff && G(GetError)() == GL_NO_ERROR);
+    }
+    G(ReadPixels)(0, 0, 1, 1, GL_RGBA, GL_BITMAP, rd);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    G(DrawPixels)(1, 1, GL_COLOR_INDEX, GL_DOUBLE, rd);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    G(CopyPixels)(0, 0, 1, 1, GL_RGBA);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    G(Bitmap)(-1, 1, 0, 0, 0, 0, glyph);
+    CHECK(G(GetError)() == GL_INVALID_VALUE);
+    CHECK(F.bad_blits == 0);
+    teardown();
+    CHECK(fake_live_bos() == 0);
+}
+
 int main(void)
 {
     setup_opts = GL_OPT_EXT_TEST;
@@ -567,5 +726,7 @@ int main(void)
     test_index();
     reset_xfer();
     teardown();
+    test_drawing(0);
+    test_drawing(4);
     return done("test_gl_pixel");
 }
