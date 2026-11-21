@@ -55,12 +55,12 @@ int main(void)
         /* a derived entry of a skeleton is named as the program called it,
          * once per entry as before */
         lines = F.lines;
-        G(RasterPos2i)(1, 2);
+        G(EvalCoord1d)(1.0);
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
-        CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glRasterPos2i not implemented") != NULL);
-        G(RasterPos3f)(1, 2, 3);
-        CHECK(F.lines == lines + 2 && strstr(F.last_line, "gl: glRasterPos3f not implemented") != NULL);
-        G(RasterPos2i)(1, 2);
+        CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glEvalCoord1d not implemented") != NULL);
+        G(EvalCoord2d)(1.0, 2.0);
+        CHECK(F.lines == lines + 2 && strstr(F.last_line, "gl: glEvalCoord2d not implemented") != NULL);
+        G(EvalCoord1d)(1.0);
         CHECK(F.lines == lines + 2 && G(GetError)() == GL_INVALID_OPERATION);
     }
     /* a GL error is loud (4.8): the first of each entry and process is in
