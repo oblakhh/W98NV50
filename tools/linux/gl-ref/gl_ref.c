@@ -97,6 +97,7 @@ static const struct { const char *scene, *why; } known[] = {
                              "update_ff_texture_state: the 2D texture); gl/ takes the cube map, the first enabled one "
                              "(3.8.15), and an incomplete one leaves the unit off" },
     /* the GL 1.1 completion's pixel scenes (WP3), 2026-11-21, Mesa 26.0.8 */
+    { "texborder/e4 ", "Mesa strips a texture border (width without the border, border 0, offset -1 refused); gl/ keeps the border in the sizes (E4)" },
     { "pixstore/swap ", "Mesa reads swapped elements from the wrong place under a row length and skips" },
     { "bitmap/fog ", "Mesa does not fog a bitmap's fragments at the raster distance (3.7, 3.10)" },
     { "drawpix/index-transfer ", "Mesa's glDrawPixels leaves out the index shift and offset, and reads a GL_BITMAP "
