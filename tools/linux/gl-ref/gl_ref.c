@@ -130,6 +130,18 @@ static const struct { const char *scene, *why; } known[] = {
     { "xform/vertex-w glVertex4 with w lit", "Mesa's lights take the eye coordinates undivided by their w "
                                              "(ffvertex_prog.c build_lighting: VPpli = Ppli - V); GL 1.1 2.13.1's "
                                              "vectors are between points, x / w: gl/ divides (ffvs.c eye_point)" },
+    /* docs/plans/gl11-plan.md WP7, 2026-11-21, Mesa 26.0.8 */
+    { "select/polymode ", "Mesa selects what the polygon mode would draw (a polygon around the volume drawn as points "
+                          "or lines: no hit); GL 1.1 5.2: the polygon itself, regardless of glPolygonMode" },
+    { "feedback/reset ", "Mesa 26.0 writes GL_LINE_TOKEN for every segment of lines, strips and loops "
+                         "(GL_LINE_RESET_TOKEN only for a polygon's first edge under GL_LINE); GL 1.1 5.3: "
+                         "GL_LINE_RESET_TOKEN where the stipple starts again (3.4.2)" },
+    { "feedback/flat ", "Mesa on llvmpipe returns every vertex's own colour under GL_FLAT (the flat shading is the "
+                        "fragment program's); GL 1.1 2.13.7: the provoking vertex's colour for the primitive" },
+    { "feedback/flat-lines ", "as feedback/flat: Mesa returns each end's own colour under GL_FLAT" },
+    { "feedback/edgeflag ", "Mesa 26.0 writes nothing in feedback for a primitive drawn with an edge flag (glEdgeFlag, "
+                            "the edge flag array) under GL_LINE and GL_POINT, and leaves out the edge the clipping "
+                            "adds along the volume's side (GL 1.1 2.11: a boundary edge)" },
 };
 static unsigned nknown;
 

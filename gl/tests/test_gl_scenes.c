@@ -5,14 +5,16 @@
  * scene must use the API without leaving a GL error, and everything sent
  * must decode. The pixel results of the drawing scenes mean nothing here
  * (the fake draws nothing) and are not judged (read/depth's clears are:
- * the fake clears depth and copies by M2MF, G9). G8's scenes run with the
+ * the fake clears depth and copies by M2MF, G9; the select and feedback
+ * groups are: their results are the buffers, computed on the CPU). G8's scenes run with the
  * pending extensions' entries (GL_OPT_EXT_TEST), as gl-gpu runs them; the
  * scenes' models are checked on the host's Mesa by build/gl-ref. */
 #include "gltest.h"
 #include "scenes.h"
 
 static u32 bad_lines, cleared_fail;
-static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "read/depth scissored clears " };
+static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "read/depth scissored clears ", "select/",
+                                     "feedback/" };
 
 static void print(void *ctx, const char *line)
 {
@@ -23,7 +25,8 @@ static void print(void *ctx, const char *line)
         printf("  %s\n", line);
     }
     for (i = 0; i < sizeof judged_here / sizeof judged_here[0]; i++)
-        if (!strncmp(line, "FAIL ", 5) && !strncmp(line + 5, judged_here[i], strlen(judged_here[i]))) {
+        if (!strncmp(line, "FAIL ", 5) && !strncmp(line + 5, judged_here[i], strlen(judged_here[i])) &&
+            strncmp(line + 5, "feedback/render ", 16)) {     /* that one reads pixels */
             cleared_fail++;
             printf("  %s\n", line);
         }
