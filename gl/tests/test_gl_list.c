@@ -39,6 +39,8 @@ static struct snap *snap_new(void)
     s->c.dr = NULL;
     s->c.vbuf = NULL;
     s->c.vcap = 0;
+    s->c.ebuf = NULL;              /* imm.c's edge-flag buffer (WP5): a heap address */
+    s->c.ecap = 0;
     s->c.ns = NULL;
     s->c.def = s->c.def_cube = s->c.def_1d = s->c.px_tex = NULL;
     for (u = 0; u < GL_TEX_UNITS; u++) {

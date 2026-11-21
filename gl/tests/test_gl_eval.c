@@ -359,6 +359,27 @@ static void test_autonormal(void)
         G(Disable)(GL_MAP2_COLOR_4 + (GLenum)k);
         G(Disable)(GL_MAP2_NORMAL);
     }
+    {   /* a bilinear patch far below or above float's square range still gives (0, 0, 1)
+         * (|du x dv| = s^2: 1e-24 and 1e22 left float's range before the scaling) */
+        static const GLfloat sz[2] = { 1e-12f, 1e11f };
+        int t;
+        for (t = 0; t < 2; t++) {
+            GLfloat s = sz[t], pt[12];
+            struct got o;
+            int q;
+            for (q = 0; q < 12; q++) pt[q] = 0.0f;
+            pt[3] = s; pt[7] = s; pt[9] = s; pt[10] = s;    /* (0,0,0) (s,0,0) (0,s,0) (s,s,0) */
+            G(Map2f)(GL_MAP2_VERTEX_3, 0.0f, 1.0f, 3, 2, 0.0f, 1.0f, 6, 2, pt);
+            G(Enable)(GL_MAP2_VERTEX_3);
+            G(Begin)(GL_POINTS);
+            G(EvalCoord2f)(0.5f, 0.5f);
+            last_vertex(&o);
+            G(End)();
+            CHECKF(dabs(o.nrm[0]) < 1e-6 && dabs(o.nrm[1]) < 1e-6 && dabs(o.nrm[2] - 1.0) < 1e-6,
+                   "patch size %g: normal %g %g %g want 0 0 1", (double)s, o.nrm[0], o.nrm[1], o.nrm[2]);
+            G(Disable)(GL_MAP2_VERTEX_3);
+        }
+    }
     G(Disable)(GL_AUTO_NORMAL);
     wide(0);
     CHECK(G(GetError)() == GL_NO_ERROR);

@@ -254,6 +254,19 @@ static void eval2(struct gl_context *c, GLfloat u, GLfloat v)
         m[0] = du[1] * dv[2] - du[2] * dv[1];
         m[1] = du[2] * dv[0] - du[0] * dv[2];
         m[2] = du[0] * dv[1] - du[1] * dv[0];
+        {                               /* scale to the largest component first: tiny or huge
+                                         * patches stay inside float for the square root */
+            GLdouble a = 0.0, b;
+            u32 i;
+            for (i = 0; i < 3; i++) {
+                b = m[i] < 0.0 ? -m[i] : m[i];
+                if (b > a)
+                    a = b;
+            }
+            if (a > 0.0)
+                for (i = 0; i < 3; i++)
+                    m[i] /= a;
+        }
         l = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
         if (l > 0.0) {                  /* a degenerate point keeps (0, 0, 0): GL leaves it open */
             l = 1.0 / gl_sqrtf((GLfloat)l);
