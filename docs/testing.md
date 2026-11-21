@@ -171,7 +171,12 @@ in this order:
      state tables from `gl/tests/gettab.h` on a new context, a scan of
      every enum value for answers outside the table, colour index and
      the accumulation buffer: `gl/design.md` 10 and 12; names whose
-     family is not built yet, `GT_OPEN_OWNERS`, are counted, not failed).
+     family is not built yet, `GT_OPEN_OWNERS`, are counted, not failed),
+     `test_gl_list` (display lists: the encoding, every generated saver's
+     round trip, names, nesting, images, arrays, sharing, memory),
+     `test_gl_eval` (random maps of every target and order against de
+     Casteljau's construction, the meshes, the automatic normal,
+     `glGetMap`).
      Extension tests run with
      `GL_OPT_EXT_TEST` where an extension's caps row is pending (rule 1),
      and check that its enums are refused without it.
@@ -534,9 +539,19 @@ within the resolve's rounding.
   `clip` (six planes, planes under rotations, a plane through depth),
   `stencil` (Quake III's shadow volumes, clears, masks), `bgra` (texels
   and read-back).
-- `lists/undefined` (`glCallList`, `glCallLists`, `glIsList`,
+- `lists`: `undefined` (`glCallList`, `glCallLists`, `glIsList`,
   `glDeleteLists` of lists that are not defined, inside `glBegin`/`glEnd`
-  too, errors); `compat/unit-numbers` (not GL: Quake III's
+  too, errors), `compile` (nothing executed under `GL_COMPILE`),
+  `compile-execute`, `nested` (lists calling lists), `nesting` (64 deep,
+  the 65th call ignored, `GL_MAX_LIST_NESTING`), `calllists` (the ten
+  name types with `glListBase`, table 5.2), `state` (enables, scissor,
+  colour mask, a clip plane set by lists), `texture` (`glTexImage2D` and
+  `glTexSubImage2D` keep their image as compiled), `arrays`
+  (`glDrawArrays`, `glDrawElements`, `glArrayElement` compiled by
+  element), `redefine`, `delete` (and `glGenLists`' names), `in-begin`
+  (`glCallList(s)` between `glBegin` and `glEnd`), `errors` (the list
+  commands' errors and the commands given while compiling); 148 checks
+  on Mesa per configuration (2026-11-21). `compat/unit-numbers` (not GL: Quake III's
   `r_primitives 3` strip with unit numbers 0 and 1 as
   `glMultiTexCoord2fARB` targets draws as with the enums; 2 stays
   GL_INVALID_ENUM).
@@ -598,6 +613,10 @@ within the resolve's rounding.
   quad's edge through column 20 and a sloped plane read as floats: the
   mean of the samples, the plane's depth at the centre within 1e-5),
   `stencil` (the centremost sample's index across the edge).
+- `eval`: `map1`, `map2` (curves and patches of every target),
+  `mesh1`, `mesh2` (the three modes), `normals` (`GL_AUTO_NORMAL` and the
+  normal map), `texcoords`, `getmap`, `getmap-order`, `order-max`
+  (`GL_MAX_EVAL_ORDER`).
 - `basic/get-all`: `gl/tests/gettab.h` through the GL API (the count,
   the four queries agreeing, `glIsEnabled`, GL's initial value except
   for the state the scenes cannot put back).
@@ -637,7 +656,7 @@ and strings, its 8-bit storage of RGBA4/RGB5_A1/RGB5, its completeness
 rule, the card's 1/256 filter weights, GL 2.0's sizes that are not powers
 of two) print `gl-ref: known ...` with the reason and are not counted.
 Without libEGL it prints `gl-ref: skipped`. On record (reference host,
-Mesa 26.0.8, 2026-11-21): 746 checks, 0 failures, 42 known.
+Mesa 26.0.8, 2026-11-21): 1020 checks, 0 failures, 46 known.
 
 Known differences on Mesa 26.0, each with its reason:
 
@@ -654,6 +673,10 @@ Known differences on Mesa 26.0, each with its reason:
   (Mesa's `get.c` `TYPE_MATRIX`, `FLOAT_TO_INT`; GL 1.1 6.1.2 rounds
   them), and on the pbuffer `GL_DRAW_BUFFER` is `GL_BACK` while
   `GL_DOUBLEBUFFER` is false.
+- `eval/getmap-order`: Mesa returns a 2D map's `GL_COEFF` v fastest,
+  gl/ u fastest as the reference page says.
+- `eval`'s automatic normal over a reversed domain: Mesa 26.0 does not
+  turn it over (ref/mesa's 27.0-devel does; inferred from the picture).
 - `cube/incomplete-2d`: Mesa takes the next enabled target with a
   complete texture (`texstate.c` `update_ff_texture_state`), gl/ the
   cube map, the first enabled one, which leaves the unit off when it is

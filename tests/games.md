@@ -32,6 +32,15 @@ copied to `C:\GAMES` ([docs/testing.md](../docs/testing.md) 4.2).
 | Unreal Tournament 436 with its OpenGL renderer | OpenGL | GL 1.1; uses `GL_SGIS_texture_lod` and the edge clamp without asking | [compat.md](../docs/compat.md#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
 | Unreal Tournament 2003 demo with its OpenGL renderer | OpenGL | `GL_EXT_bgra` and `glDrawRangeElements` required | [compat.md](../docs/compat.md#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
 | Deus Ex with its OpenGL renderer (not run) | OpenGL | as Unreal Tournament's, plus `GL_EXT_fog_coord` (optional) | [compat.md](../docs/compat.md#deus-ex-1112fm-the-opengl-renderer) |
+| Serious Sam: The First Encounter demo, The Second Encounter demo | OpenGL | `glGetTexLevelParameteriv` | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Star Wars Jedi Knight II: Jedi Outcast demo | OpenGL | as Quake III; a gamma ramp | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Star Trek Voyager: Elite Force demo (single player and Holomatch) | OpenGL | as Quake III | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Soldier of Fortune II demo | OpenGL | as Quake III; `GL_ARB_multisample` (optional) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Medal of Honor: Allied Assault demo | OpenGL | as Quake III; `glDrawPixels`, `glPixelZoom` | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| American McGee's Alice demo | OpenGL | GL 1.1, 16 bpp pixel format | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| GLQuake 0.97 (Quake shareware 1.06) | OpenGL | GL 1.1; `glColorTableEXT` (optional) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Half-Life: Uplink (demo) | OpenGL (or software, Direct3D) | GL 1.1 | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| NeHe OpenGL lessons 1-48 | OpenGL | display lists, attribute stack, raster position, 1D textures, selection, `glCopyTexImage2D`, `glPixelTransferf` | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Duke Nukem 3D Atomic | DOS, VBE 2.0, 800x600 | a full-screen DOS box | [compat.md](../docs/compat.md#duke-nukem-3d-in-a-full-screen-dos-box) |
 | Doom and Doom II | DOS | a full-screen DOS box | [compat.md](../docs/compat.md#doom-and-doom-ii-in-a-full-screen-dos-box) |
 
@@ -63,3 +72,40 @@ and the evidence, is in its section of `docs/compat.md`.
   `Benchmark\Results\avgfps-*.log`.
 - **Duke Nukem 3D** needs a PIF with a fixed DPMI memory size (16384 KB
   or more instead of "Auto").
+- **The OpenGL demos** live on the reference VM's C:, installed from a
+  CD image of the downloads (`hmp change ide1-cd1`; sources and checksums
+  kept with the downloads, not in the repository; guest writes to E:
+  stalled the guest in these installs, 2026-11-20), each into the
+  installer's default folder: `C:\Program Files\Croteam\Serious Sam
+  Demo` and `...\Serious Sam - The Second Encounter Demo`, `C:\Program
+  Files\LucasArts\Star Wars JK II Jedi Outcast Demo`, `C:\Program
+  Files\Raven\Star Trek Voyager Elite Force Demo`, `C:\Program
+  Files\Soldier of Fortune II - SP Demo`, `C:\Program Files\EA
+  GAMES\MOHAADemo`, `C:\Program Files\EA Games\American McGee's Alice
+  Demo`; Quake in `C:\QUAKE_SW` (its DOS installer `DEICE.EXE` and
+  `RESOURCE.EXE` in a DOS box, then GLQuake's setup), Half-Life: Uplink
+  in `C:\HLUPL\Half-LifeUplink` (a 2025 repack from archive.org, a RAR
+  inside a zip, unpacked with the guest's 7-Zip 9.20). Start each from
+  nvagent with its folder as working directory: `Bin\SeriousSam.exe`
+  (both Serious Sams; quit through the menu, then close the AfterSam
+  window); the Quake III engine games with `+set logfile 2`
+  (`GameData\jk2sp.exe`, `stvoy.exe`/`stvoyHM.exe`, `SoF2.exe`,
+  `MOHAADemo.exe`; the console log lands in `demo\`, `DemoEf\`,
+  `demo\`, `main\`), console with Shift+grave (Jedi Knight II, Elite
+  Force, Soldier of Fortune II) or grave (Medal of Honor), then `quit`
+  (Jedi Knight II and Elite Force take `/quit` and `\quit` as text);
+  `alice.exe` (it ends on nvremote `kill`, WM_CLOSE, exit code 0);
+  `glquake.exe` (3dfx's `opengl32.dll`, which GLQuake's setup copies
+  beside it, renamed to `opengl32.3dfx`: it would replace ours);
+  `hldemo.exe` with the renderer chosen in its Video modes page. Menus
+  that ignore the tablet (Medal of Honor, Soldier of Fortune II) take
+  QEMU's PS/2 mouse (`mouse_set 2`, `mouse_move`, `mouse_button`) or
+  nvremote's relative `rmove` and `down`/`up`. They write their
+  configuration on C: (`jk2config.cfg`, `efconfig.cfg`, `myconfig.cfg`,
+  `newconfig.cfg`, Alice's `config.cfg`): back it up around a run that
+  changes settings.
+- **NeHe lessons** are not copied into the guest: they run from the same
+  CD image (`F:\NEHE\LessonNN`). Start `LessonNN.exe` with its own
+  folder as working directory (data files are relative), answer "Start
+  FullScreen?" with N for a window, Esc quits. Lesson 47 needs NVIDIA's `cgGL.dll`, which is
+  not installed.

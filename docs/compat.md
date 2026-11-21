@@ -108,6 +108,9 @@ Contents:
 | Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
 | The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
 | The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's not run | [OpenGL in the games directory](#opengl-in-the-games-directory) |
+| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM (first runs, 2026-11-20/21); Serious Sam and Medal of Honor call stubs; Jedi Knight II's menu shows wrong colours on the screen | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Unreal (1998): the Sound Blaster Live! "Special Edition" demo | none | no OpenGL renderer (Glide, PowerVR SGL, software only); not run | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| NeHe OpenGL lessons 1-48 (VC++ builds) | OpenGL | 46 open a window and draw; 41 quits (no `GL_EXT_fog_coord`), 47 needs `cgGL.dll`; 16 call stubs | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
 | DX7.0a SDK Direct3D samples and tutorials | DX7 (3) | all run; two programs' own bugs | [DX7 Direct3D samples](#directx-70a-sdk-direct3d-samples-and-tutorials) |
 | DX8.1 SDK Direct3D samples | DX8.1 (4) | all on the HAL but VolumeTexture and RTPatch | [DX8.1 SDK](#directx-81-sdk-direct3d-samples) |
@@ -845,7 +848,8 @@ installed directory are byte for byte (SHA-256) files of the installer.
 Force, Medal of Honor: Allied Assault, Soldier of Fortune II, American
 McGee's Alice, Serious Sam: The First Encounter and The Second
 Encounter, Unreal, and the full Unreal Tournament 2003 (only the demo is
-here).
+here). Their freely distributed demos are installed on the VM's C: and
+had first runs: [Demos and the NeHe lessons in the VM](#demos-and-the-nehe-lessons-in-the-vm-first-runs).
 
 ### Quake 2 (the retail CD) and Quake III Arena 1.11
 
@@ -2044,6 +2048,101 @@ What the files show against what the OpenGL plan
 | 5.2: `GL_NV_fog_distance` (Wolfenstein), `GL_EXT_texture_filter_anisotropic` and `GL_ATI_pn_triangles` (single player) | anisotropy and PN triangles **confirmed** as single player only; fog distance is **single player only** too in 1.0 |
 | 5.3: which OpenGLDrv the installed Unreal Tournament holds | **settled**: the later (Vogel) renderer, not 432's. The 432 list (`GL_S3_s3tc`, `WGL_EXT_swap_control`, `GL_WIN_swap_hint`, `GL_SGIS_multitexture`, `GL_EXT_clip_volume_hint`, point parameters, `SGI_cull_vertex`) does not apply; of the later file's upper bound it **confirms** `GL_EXT_texture_env_combine`, `GL_EXT_secondary_color`, `GL_EXT_texture_lod_bias` and precompressed S3TC (`glCompressedTexImage2DARB`), and **adds** `GL_ARB_texture_env_combine`, `GL_NV_texture_env_combine4`, `GL_SGIS_texture_lod`, anisotropy, `GL_EXT_bgra`, paletted textures; the upper bound's vertex programs, `GL_ATI_texture_env_combine3` and `GL_EXT_multi_draw_arrays` are **not** in it |
 | 5.3: Unreal Tournament 2003's OpenGL renderer: vertex arrays with a vendor buffer extension, lighting, coordinate generation, texture matrices, multitexture with combine (possibly dot3), cube maps, fog, stencil, precompressed S3TC; whether it runs without S3TC and needs a program extension unknown | for the demo **confirmed**: NV and ATI (and Apple) vertex buffers, all optional; lighting, coordinate generation, projectors, fog and cube maps (`GL_ARB_texture_cube_map`) by its method names; `GL_ARB_texture_env_combine`; precompressed S3TC, **optional** (a warning). **Not named**: any program extension, `GL_ARB_vertex_buffer_object`, dot3, the EXT combine name. **New**: `GL_EXT_bgra` required, with `glDrawRangeElements` in its group; `GL_ARB_texture_env_crossbar` and the NV/ATI combine3/4 extensions looked for |
+
+### Demos and the NeHe lessons in the VM: first runs
+
+**State: every demo with an OpenGL renderer starts and reaches play;
+Serious Sam and Medal of Honor call stubs; Jedi Knight II's menu shows
+wrong colours on the screen; 46 of the 48 NeHe lessons draw, 16 of them
+call stubs.** Card B through nv50gl.dll in the VM, 2026-11-20 and
+2026-11-21, the build of 4138744 (nv50gl.dll 0.9.0, before the GL 1.1
+completion, `docs/plans/gl11-plan.md`), the driver's vsync setting off, sound on
+(SB16). First runs only: started, played or watched for a minute,
+quit; nothing measured beyond one timedemo. What each program logs as
+a stub (`<name> not implemented`, once per process) or as a GL error
+(`<entry>: GL error ...; the first from this entry`) is the ICD's debugcon
+output between the program's start and its end. The downloads, their
+sources and checksums, the scripts, logs and pictures are not in the
+repository; how each is installed and started: [tests/games.md](../tests/games.md).
+
+| Program | What ran | Renderer, pixel format | Stubs called; GL errors |
+| --- | --- | --- | --- |
+| Serious Sam: The First Encounter demo (1.00c) | the intro fly-by, the menu, the demo `DemoMP02`, quit (the AfterSam advertisement window follows) | "640x480xDesktop ICD fullscreen", format 1 (32 bpp, depth 24, stencil 8); `SeriousSam.log`: "OpenGL context created: nv50-legacy" | `glGetTexLevelParameteriv`; 21 textures log "level 0 now 1x1: the other levels must be given again" |
+| Serious Sam: The Second Encounter demo | the intro, the menu, the first demo | as The First Encounter | `glGetTexLevelParameteriv`; 8 textures log a level 0 of another size (32x64 to 64x128) |
+| Star Wars Jedi Knight II: Jedi Outcast demo (single player) | the menu, `map demo` (the demo's only map; the opening crawl, the first room) | format 1; `qconsole.log`: "...using" `GL_EXT_texture_env_add`, `GL_EXT_texture_filter_anisotropic`, `GL_EXT_texture_edge_clamp`, `WGL_EXT_swap_control`, `GL_ARB_multitexture`, `GL_EXT_compiled_vertex_array`; "GL_EXT_point_parameters not found", no texture compression; "GAMMA: hardware w/ 0 overbright bits" | none; `glLockArraysEXT` GL_INVALID_VALUE, `glUnlockArraysEXT` GL_INVALID_OPERATION |
+| Star Trek Voyager: Elite Force demo (single player, `stvoy.exe`) | the menu, `map borg1`, the opening cutscene | format 1; "...using" `GL_ARB_multitexture`, `GL_EXT_compiled_vertex_array`, `GL_EXT_texture_env_add`, `WGL_EXT_swap_control`; `GL_S3_s3tc` and `WGL_3DFX_gamma_control` not found | none; the same two `glLockArraysEXT`/`glUnlockArraysEXT` errors |
+| Elite Force Holomatch (`stvoyHM.exe`, in the same install) | `+map hm_borg2`, the arena | format 1 | none, no GL error |
+| Soldier of Fortune II demo (single player) | the menu, Single Player, Colombia: Temple Ruins, the jungle | format 1; "GAMMA: hardware w/ 1 overbright bits"; not found: `GL_ARB_multisample`, `GL_ATI_pn_triangles`, `GL_EXT_point_parameters`, `GL_EXT_secondary_color`, `GL_NV_fence`, `GL_NV_register_combiners`, `GL_NV_vertex_array_range` | none; the same two array-lock errors |
+| Medal of Honor: Allied Assault demo (single player) | the menu (the OSS office), Load Demo, Easy, the briefing, the level's first trench | 800x600, format 1; "...using" multitexture, CVA, `GL_EXT_texture_env_add`, `WGL_EXT_swap_control`; "...ignoring GL_EXT_texture_env_combine"; `qconsole.log`: "DrawBackground: using glDrawPixels with RGB data" | **`glDrawPixels`, `glPixelZoom`**; `glOrtho` GL_INVALID_VALUE; the two array-lock errors |
+| American McGee's Alice demo | the EA and Rogue logos, the menu, a new game on Easy: the intro cinematic in the engine, the first level | format 3 (16 bpp, depth 16, no stencil) | none, no GL error |
+| GLQuake 0.97 with the Quake shareware 1.06 data | the attract demos, `timedemo demo1`: 969 frames, 2.5 s, **391.1 fps** (640x480x16 full screen) | GLQuake sets 640x480x16; format 1 (R5G6B5, depth 24, stencil 8); asks `wglGetProcAddress("glColorTableEXT")` (null: no paletted textures) | none, no GL error |
+| Half-Life: Uplink (`hldemo.exe -gl`; the renderer chosen in Configuration > Video > Video modes > OpenGL) | a new game on Easy: the first corridor | format 1 (R5G6B5, depth 24, stencil 8) at 640x480x16 | none, no GL error |
+
+None of these runs logged a `FAULT`, an `[E]` line or a fence timeout
+(debugcon and COM1 of both sessions). The pictures (capture frames and
+GDI screenshots) look right by eye apart from Jedi Knight II's menu.
+
+**Jedi Knight II's menu on the screen.** The GDI screenshot of the main
+menu is right (grey title, dark blue background); the capture device's
+frame of the same menu shows the grey as green and the blue as magenta
+(mean colour 21, 26, 68 in the screenshot, 115, 52, 180 in the capture).
+The game set its gamma ramp when its window came up (COM1: `native:
+gamma set 5: a ramp (R 0000 ffff ffff, ...)`, the first ramp of the boot,
+with "LUT at VRAM 2164000 (two tables)"). After `map demo` (gamma sets 6
+to 8, the same ramp) the capture frames are neutral in colour and about
+twice as bright as the screenshots (20, 20, 36 against 33, 33, 71), what a
+ramp reaching full at 128 does. Elite Force Holomatch and Soldier of
+Fortune II set the same ramp and their frames are right in colour
+(capture frames and COM1, 2026-11-20). Open: `docs/open-points.md`,
+"Applications".
+
+**The array-lock errors.** Jedi Knight II, Elite Force (single player),
+Soldier of Fortune II and Medal of Honor, all Quake III engine
+derivatives, each log `glLockArraysEXT: GL error 501 (GL_INVALID_VALUE)`
+and then `glUnlockArraysEXT: GL error 502 (GL_INVALID_OPERATION)` once:
+a lock gl/ refuses (by the spec's rule for a count of 0 or less), and
+the unlock that follows it. The pictures are not affected as far as seen.
+Elite Force Holomatch does not log it in its run. This and the other GL
+errors in the tables are open: `docs/open-points.md`, "OpenGL".
+
+**Installing and starting them** is `tests/games.md`. What the
+programs do on the way: GLQuake's setup finds the Quake folder by itself
+and copies 3dfx's MiniGL `opengl32.dll` beside `glquake.exe`, which
+would replace Windows' `opengl32.dll` and with it nv50gl.dll (its
+checkbox takes neither clicks nor keys); GLQuake 0.97 runs the shareware
+data (`id1\pak0.pak` of 1.06) without complaint. Half-Life: Uplink's
+first choice of OpenGL in Video modes opens Internet Explorer on its "3D
+info site". **Unreal (1998)** has no freely distributed demo of its own;
+the demo bundled with Sound Blaster Live! cards ("Unreal Special
+Edition") carries `GlideDrv`, `SGLDrv` and `SoftDrv` only
+(`Default.ini`: `GameRenderDevice=SoftDrv.SoftwareRenderDevice`), no
+OpenGL renderer, and is not run.
+
+**The NeHe lessons** (the Visual C++ builds of lessons 1 to 48, from
+the Wayback Machine's copies of `nehe.gamedev.net/data/lessons/vc/`, run
+from the CD image with the lesson's folder as working directory, the
+"Start FullScreen?" box answered No, a screenshot after 6 s, Esc; VM,
+2026-11-20). The stubs they call are among those `glstrings.py` lists
+from their imports:
+
+| Lessons | Stubs called (and what gl/ logs besides) |
+| --- | --- |
+| 1-11, 16, 18-20, 23, 25-27, 29, 31, 33-35, 38, 40, 42, 45, 48 | none (19 and 21 log `glHint` for point and line smoothing "kept, not followed") |
+| 12, 28, 30, 44 | `glGenLists`, `glNewList`, `glEndList`; `glCallList` draws nothing; 30 also `glRotatef` GL_INVALID_OPERATION |
+| 17, 21, 24 | the same and `glListBase`; `glCallLists` draws nothing (21 did not end on Esc and was closed with WM_CLOSE) |
+| 13 (`wglUseFontBitmaps`) | `glGenLists`, `glListBase`, `glPushAttrib`, `glPopAttrib`, `glRasterPos2f`; `glCallLists` draws nothing |
+| 14, 15 (`wglUseFontOutlines`), 39 | `glGenLists`, `glNewList`, `glEndList`, `glListBase`, `glPushAttrib`, `glPopAttrib`; `glCallLists` draws nothing |
+| 43 (FreeType) | as 14, and `glRasterPos2f`; `glPushMatrix` GL_STACK_OVERFLOW and `glPopMatrix` GL_STACK_UNDERFLOW |
+| 32 (picking) | the list entries, `glLoadName`; `glCallLists` draws nothing |
+| 22 (bump mapping) | `glPixelTransferf` |
+| 36 (radial blur) | `glCopyTexImage2D` |
+| 37 (cel shading) | `glTexImage1D`; `glBindTexture(GL_TEXTURE_1D)` and `glTexParameteri` GL_INVALID_OPERATION; `glEnable(GL_TEXTURE_1D)` "drawn as if it were off" |
+| 46 (FSAA) | none; `glEnable`/`glDisable(GL_MULTISAMPLE_ARB)` GL_INVALID_ENUM (it asks for `WGL_ARB_multisample` and draws without it) |
+| 41 (volumetric fog) | quits before its window: it requires `GL_EXT_fog_coord` (its own check, no message) |
+| 47 (Cg) | does not start: `cgGL.dll` is not on the machine (Windows' "Error Starting Program") |
+
+Lesson 32's `glRenderMode`, `glSelectBuffer`, `glInitNames` and
+`glPushName`, which it imports, are not reached in 6 s without a click.
 
 ## Duke Nukem 3D in a full-screen DOS box
 

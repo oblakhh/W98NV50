@@ -545,14 +545,14 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 ## OpenGL
 
 - **The GL 1.1 entries that are stubs, and the limits left until a
-  program needs them.** 92 of the 336 entries are logged stubs, 59
+  program needs them.** 65 of the 336 entries are logged stubs, 40
   skeletons and the forms derived from them (the families: `gl/README.md`
-  "Not implemented"; the work: `docs/plans/gl11-plan.md`); 51 of the 238
-  `glGet` names of `gl/tests/gettab.h` wait for those families (list 3,
-  attribute stacks 2, pixel transfer and maps 26, raster position 6,
-  stipples, logic operation and edge flag 4, 1D textures 1, evaluators 4,
-  selection and feedback 5; `GT_OPEN_OWNERS`, counted by `test_gl_get`,
-  not failed); what is refused and
+  "Not implemented"; the work: `docs/plans/gl11-plan.md`); 44 of the 238
+  `glGet` names of `gl/tests/gettab.h` wait for those families
+  (attribute stacks 2, pixel transfer and maps 26, raster position 6,
+  stipples, logic operation and edge flag 4, 1D textures 1, selection
+  and feedback 5; `test_gl_get` counts an unanswered name
+  of a family in `GT_OPEN_OWNERS` and does not fail it); what is refused and
   the limits left by demand (two texture units and no
   `GL_EXT_secondary_color`, combine's operand limits, the lighting
   limits, `glVertex4` with w != 1, read-backs, one GL thread at a time,
@@ -576,11 +576,43 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   normals) with a high shininess gives inf, and inf times 0 where N.L <=
   0 is NaN; the interpreter saturates it to (0, 0, 0) where GL gives the
   ambient term (probe: (0, 0, 0, 1) against (0.125, 0, 0, 1); host test,
-  2026-11-20; `test_gl_swtnl`'s random states keep clear of the case).
-  What the card's saturate does with the NaN is not measured. Closes when: the power is limited to a large finite value
-  before the N.L gate, `test_ffkeys`' Direct3D digest stays `1db68e48`
+  2026-11-20; `test_gl_swtnl`'s random states keep clear of the case;
+  the CPU vertex pipeline gives GL's 0 for the term). What the card's
+  saturate does with the NaN is not measured. Closes when: the power is
+  limited to a large finite value before the N.L gate, `test_ffkeys`' Direct3D digest stays `1db68e48`
   and `shader-gpu ff` passes. Evidence: `gl/design.md` 5;
   `shader/frontend/design.md`.
+- **GL errors the first runs of the demos and the NeHe lessons hit**
+  (the build of 0.9.0, the reference VM, 2026-11-20/21): the four Quake
+  III-engine games (Jedi Knight II, Elite Force single player, Soldier
+  of Fortune II, Medal of Honor) each log `glLockArraysEXT`
+  `GL_INVALID_VALUE` and then `glUnlockArraysEXT`
+  `GL_INVALID_OPERATION` once; Medal of Honor `glOrtho`
+  `GL_INVALID_VALUE`; NeHe 30 `glRotatef` `GL_INVALID_OPERATION`; NeHe
+  43 `glPushMatrix` `GL_STACK_OVERFLOW` and `glPopMatrix`
+  `GL_STACK_UNDERFLOW`; NeHe 46 `glEnable(GL_MULTISAMPLE_ARB)`
+  `GL_INVALID_ENUM`. Whether each is the program's own error, which GL
+  gives too, or gl/'s is not settled. Beside them, NeHe 41 needs
+  `GL_EXT_fog_coord`, NeHe 47 NVIDIA's `cgGL.dll`, and GLQuake asks for
+  `glColorTableEXT` (paletted textures, not offered: `docs/roadmap.md`
+  item 2). Closes per error: the call is reproduced in a scene or a host
+  test and either gl/ is fixed or the error is shown to be GL's answer,
+  recorded in `docs/compat.md`. Evidence: `docs/compat.md` "Demos and
+  the NeHe lessons in the VM: first runs".
+- **Display lists are not run on the card or in the guest**, and
+  `GL_MAX_LIST_NESTING` (64) waits in `caps.c`'s `pending_limits[]`
+  (rule 1). Closes when: `gl-gpu lists` in every configuration and
+  `gltest lists` pass, and the row moves. Evidence: `gl/design.md` 7;
+  `docs/testing.md` 2.6.
+- **Evaluators are not run in the guest**, and `GL_MAX_EVAL_ORDER` (30)
+  waits in `caps.c`'s `pending_limits[]` (rule 1); on the card the
+  `eval` group passes (`gl/design.md` 5). Closes when: `gltest eval`
+  passes and the row moves. Evidence: `gl/design.md` 5.
+- **The cost of the list branch in every list-able entry is not
+  measured** (`glVertex3f` among them). Closes when: the Quake 2, Quake
+  III and Unreal Tournament time demos run within the noise of
+  `docs/compat.md`; if not, the hot entries get a second table reached
+  through a context pointer. Evidence: `gl/design.md` 7.
 - **The CPU vertex pipeline sets up its lights per vertex.**
   `gl_tnl_vertex` derives the lights and the normal matrix from the state
   at every call; feedback of a large lit mesh would want the setup once a
@@ -782,6 +814,17 @@ known of each is there and in `docs/ddi/runtime.md`.
 
 ## Applications
 
+- **Jedi Knight II's menu shows wrong colours on the screen** after the
+  game's first gamma ramp: the capture device shows the menu's grey as
+  green and its blue as magenta while a GDI screenshot of the same menu
+  is right; in the game the frames are neutral in colour but about twice
+  as bright as the screenshots. Elite Force Holomatch and Soldier of
+  Fortune II set the same kind of ramp and look right (capture frames
+  and COM1, the reference VM, 2026-11-20). Whether the LUT's first load
+  after boot, the ramp's upload or the capture is at fault is not known.
+  Closes when: the cause is found and the capture of the menu matches
+  the screenshot. Evidence: `docs/compat.md` "Demos and the NeHe lessons
+  in the VM: first runs"; `core/disp/design.md` 10 (the LUT).
 - **3DMark2000**: its CPU test reports that it cannot run (the message
   not read; the guest CPU has SSE); the two Image Quality tests and runs
   at 32 bpp or another resolution are not run. Closes when: one run

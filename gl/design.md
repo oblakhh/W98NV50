@@ -170,8 +170,9 @@ declared in `gl_int.h`:
   `gl_eval_context_fini`, `gl_attrib_context_fini`,
   `gl_pixel_context_fini` and `gl_list_context_fini` run before the
   textures go.
-- *Sharing and copying.* `gl_drv_share(a, b)` (`DrvShareLists`) joins
-  the texture namespaces (`gl_tex_share`), then the list namespaces
+- *Sharing and copying.* `gl_drv_share(a, b)` (`DrvShareLists`)
+  refuses when b has lists of its own (`gl_list_count`), then joins the
+  texture namespaces (`gl_tex_share`), then the list namespaces
   (`gl_list_share`); `gl_drv_copy` (`attrib.c`, declared in `gl_drv.h`)
   is `DrvCopyContext`'s.
 - *Selection and feedback.* While `c->render_mode` is not `GL_RENDER`,
@@ -303,7 +304,7 @@ directly (`gl/hwstate.c`).
 | `GL_DITHER` (on by default) | at 16 bpp the generators' ordered dither, as Direct3D's `DITHERENABLE`; nothing at 32 bpp |
 | `glDrawBuffer(GL_FRONT)` (and `FRONT_LEFT`, `LEFT`, `FRONT_AND_BACK`) | drawing goes to the back buffer and `glFlush`/`glFinish` present it through `gl_os.front` when something was sent since the last time; `GL_BACK_LEFT`/`GL_BACK_RIGHT` are the back buffer (no stereo formats) |
 | `glReadPixels` | colour: kick, a 2D-engine copy of the rectangle into the staging buffer, wait, the CPU converts and flips (pack alignment). Depth and stencil: rows of the Z32_S8_X24 buffer copied out by M2MF after `GRAPH_SERIALIZE` (the 2D engine has no format for it; on the card the depth float is in bytes 0-3 and the stencil in byte 4), depths clamped and converted by table 4.7, stencil indices masked |
-| `glCallList`, `glCallLists` | every list is one that is not defined (no list ever is: `glNewList` is a stub); nothing is called, no error, logged once a context. `glIsList` answers FALSE |
+| Display lists (`glNewList` ... `glCallList`) | no hardware form: a list records the commands and replays them through the same `gli_` functions (section 7) |
 | `glHint` | the five GL 1.1 targets are kept and none is followed (fog per pixel, perspective-correct interpolation); a mode not followed is logged once a target |
 
 **Textures** (`tex.c`; GL 1.1 3.8):
@@ -398,20 +399,28 @@ summed before the material multiplies them.
   and the enabled planes (2.11); a point is clipped by its `clipmask`.
   Every attribute of a new vertex is interpolated in clip space, the
   edge flags are kept and the new edges along a plane are boundary edges
-  (2.13.8). The polygon's arrays have room for `cap` vertices; n +
-  `GL_TNL_CLIP_PLANES` is enough for a convex polygon, and vertices
-  beyond `cap` are dropped.
+  (2.13.8). Their last parameter `flat` is NULL, or under `GL_FLAT` the
+  provoking vertex (2.13.7: the second of a line, the last of a triangle
+  or quadrilateral, the first of a `GL_POLYGON`), whose two colours every
+  vertex left then gets. A primitive with a position or a crossing
+  parameter that is not a number is dropped. The polygon's arrays have
+  room for `cap` vertices; n + `GL_TNL_CLIP_PLANES` is enough for a
+  convex polygon, and vertices beyond `cap` are dropped.
 - `gl_tnl_front` decides facing from the window area (2.13.1's equation
   2.6) by `glFrontFace`; a polygon without area is back facing.
 - Where it is GL's and the draw path is not (section 12): the position's
   w is used (eye and clip coordinates, an `GL_OBJECT_LINEAR` plane's
-  fourth term); both faces are lit; a tracked material is the float
-  colour, where an immediate draw has it in bytes. Powers and the
-  constant square roots come from `util.c`, within a few units in the
-  last place of the interpreter's. Where it follows the program and not
-  GL's letter, as the draw path does (section 12): the eye position is
-  not divided by its w for the lights, the viewer and the reflection
-  vector, and a spot light's edge is rho > cos(cutoff).
+  fourth term); the lights, the local viewer and the reflection vector
+  of the sphere and reflection maps take the eye position divided by its
+  w where that w is neither 1 nor 0 (2.13.1, 2.10.4), while
+  `GL_EYE_LINEAR`, the clip planes, the fog distance and `eye` keep the
+  eye coordinates as they are; both faces are lit; a specular power that
+  overflows on a face turned from the light is GL's 0; a tracked
+  material is the float colour, where an immediate draw has it in bytes.
+  Powers and the constant square roots come from `util.c`, within a few
+  units in the last place of the interpreter's. Where it follows the
+  program and not GL's letter, as the draw path does (section 12): a
+  spot light's edge is rho > cos(cutoff).
 - Each `gl_tnl_vertex` call derives the lights and the normal matrix
   from the state again (`setup()`, `struct tnl_setup`).
 
@@ -422,16 +431,47 @@ material, the viewer, normalisation, generation and texture matrices of
 both units, clip planes, the fog distance) and compares clip position,
 lit colour, coordinates, fog distance and the clip planes' sides; the
 back colour against the program of the mirrored state (materials
-exchanged, normal reversed). By default 1500 states of 16 vertices,
-530576 values, none differs by more than 1e-4 x (1 + the larger
-magnitude); 60000 states, 21158488 values: none at 1e-4, 1 at 1e-5;
-20000 states: 89 at 1e-6, from `util.c`'s pow and sqrt against libm
-(host test, 2026-11-20). Where the draw path has nothing to compare
-with (w other than 1, window coordinates, lighting cases worked by hand,
-the inputs), the test follows GL's text; the clipping of lines and
-convex polygons is judged by sampling each primitive in doubles, 223808
-points (a point is inside the volume if and only if it is in what is
-left), with the attributes' interpolation, the edge flags and facing.
+exchanged, normal reversed). The colours and the sphere and reflection
+coordinates of a vertex whose eye w is not 1 are not compared, since
+the program does not divide. By default 1500 states of 16 vertices,
+496144 values, none differs by more than 1e-4 x (1 + the larger
+magnitude); 20000 states, 6598656 values, none differs (host test,
+2026-11-21). Where the draw path has nothing to compare with (w other
+than 1, among them hand-worked w = 2 and w = -2 cases with a point
+light and a reflection map; window coordinates; lighting cases worked
+by hand; the inputs), the test follows GL's text; the clipping of lines
+and convex polygons is judged by sampling each primitive in doubles (a
+point is inside the volume if and only if it is in what is left), with
+the attributes' interpolation, flat colours, NaN positions, the edge
+flags and facing.
+
+**Evaluators** (`eval.c`; GL 1.1 5.1) run on the CPU over immediate
+mode. `glMap1`/`glMap2` (f and d) take the nine targets each with orders
+1 to 30 (`GL_EVAL_ORDER`); the control points are copied tightly (a 2D
+map's u index fastest). A map is evaluated by Horner's scheme in the
+Bernstein form, in doubles, after the domain mapping u' = (u - u1) /
+(u2 - u1). `glEvalCoord` evaluates every enabled map of its dimension
+and issues the results through `imm.c`'s `gli_` setters, the vertex
+last, then puts the current colour, normal and texture coordinates back
+(5.1); without an enabled vertex map nothing is issued. Which map wins:
+`VERTEX_4` over `VERTEX_3` (as `glVertex4`); of the texture-coordinate
+maps the one with the most coordinates (a missing t or r 0, q 1; unit
+0's coordinates); in two dimensions `GL_AUTO_NORMAL` with a vertex map
+gives the normalised dp/du x dp/dv (the domain's sign included, by the
+quotient rule for `VERTEX_4`) and wins over the normal map. The
+colour-index maps are kept and answered and evaluate to nothing
+(exception E1). `glMapGrid`, `glEvalPoint` and `glEvalMesh1/2` in
+`GL_POINT`, `GL_LINE` and (2D) `GL_FILL`, drawn as one quad strip a row,
+hit the grid's ends exactly; a mesh is `glBegin`/`glEnd` around
+`glEvalCoord`, so lists, selection and feedback see ordinary immediate
+primitives. `glGetMap` d, f and i answer `GL_COEFF`, `GL_ORDER` and
+`GL_DOMAIN`, a 2D map's coefficients u fastest (the reference page's
+order). `GL_AUTO_NORMAL` and the map enables are drawn caps
+(`GLC_DRAWN_MASK`, section 7). Checked by `test_gl_eval` against de
+Casteljau's construction on random maps (17757 checks, host test,
+2026-11-21) and on the card: `gl-gpu eval basic light material` 512
+checks and `gl-gpu fsaa eval basic` under forced FSAA 2x, 4x, 8x 1417
+checks, 0 failures (card B, 2026-11-21).
 
 ## 6. Presenting: the swap
 
@@ -549,8 +589,9 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   `wglCreateContext` whenever the export exists; `DrvSetContext` binds
   the context to the drawable of the DC's window and returns the
   336-entry table; `DrvReleaseContext` kicks and unbinds;
-  `DrvShareLists(a, b)` gives b a's texture names unless b has names of
-  its own (`gl_drv_share`, section 2); `DrvCopyContext` and the layer-plane exports answer failure
+  `DrvShareLists(a, b)` gives b a's texture names and display lists,
+  both or neither: it is refused when b has lists or texture names of its
+  own (`gl_drv_share`, section 2); `DrvCopyContext` and the layer-plane exports answer failure
   (no overlay planes). Every export arrives on the calling application
   thread, never with the Win16 lock held (`docs/ddi/runtime.md` 15a), so
   the ICD may wait for the GPU and call USER inside an export.
@@ -586,9 +627,59 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   process under the name the program called (a derived form under its
   own), so a program that needs more says so in the log. The open
   entries are these calls (`grep -h 'gl_stub_hit(gl_entry_cur)'
-  gl/*.c`); `gl_entry_implemented[]` is 1 for every entry. `glEnable` of a capability that is not
-  drawn is recorded and logged once. GL 1.1's core cannot be hidden behind
-  a cap, so the version string stays "1.1.0" (section 9).
+  gl/*.c`); `gl_entry_implemented[]` is 1 for every entry. `glEnable` of
+  a capability that is not drawn is recorded and logged once: the caps
+  from `GLC_FIRST_UNIMPL` on that are not in `GLC_DRAWN_MASK`
+  (`gl_int.h`, `GLC_UNDRAWN`); a family that draws one adds it to the
+  mask. The evaluator map enables never log. GL 1.1's core cannot be
+  hidden behind a cap, so the version string stays "1.1.0" (section 9).
+- **Display lists** (`list.c`; GL 1.1 5.4). `OPENGL32.DLL` copies the
+  table at `DrvSetContext`, so the table cannot be swapped for a
+  compiling one. Instead each generated entry of a command that goes
+  into lists calls `l_<Name>`, which tests `c->list.compiling` (one
+  predictable branch on the context the entry has loaded) and calls the
+  saver `gl_ls_<Name>`: it appends a node and returns 1 under
+  `GL_COMPILE` (the entry returns) or 0 under `GL_COMPILE_AND_EXECUTE`
+  (the entry goes on to `gli_<Name>`). Only the canonical forms are
+  saved; the derived entries convert first. `gl/gen/gl_list.in` classes
+  every name of `gl_impl.in`: `fixed` (119: scalars and arrays of a known
+  count; the generator writes saver and replay into `gl/gen/gl_list.c`,
+  `gl_list.h` has the opcodes `GL_LO_<Name>`), `custom` (19, written in
+  `list.c`) or `now` (60, never compiled: the commands 5.4 executes at
+  once, those that return values or take client state and the list
+  commands). The custom ones: images (`glTexImage1D/2D`,
+  `glTexSubImage1D/2D`, `glDrawPixels`, `glBitmap`, `glPolygonStipple`)
+  copied at compile time under the unpack state of the moment into rows
+  without gaps, swap-bytes and LSB-first recorded with them; the
+  `glPixelMap*` values copied; `glMap1/2` control points repacked as
+  floats (the d forms saved as f); `glCallLists`' names as u32 offsets,
+  `glListBase` applied when the list runs; `glArrayElement`,
+  `glDrawArrays`, `glDrawElements` and `glDrawRangeElements` compiled to
+  a begin, per element the enabled arrays' values (`gl_arr_element`), an
+  end (2.8). Replay is a switch calling `gli_<Name>` with the node's
+  values, so a list behaves as the same calls made again: state is read
+  when it runs, textures are bound by name, errors are raised by the
+  commands as they run.
+  - *Encoding*: a list is a chain of chunks of u32 words, the first of
+    64 words, each further one four times the last up to 64 KiB; a node
+    is one word, `op | words << 16` (0xffff: the count is the next
+    word), and its argument words; a node never spans chunks (a larger
+    one gets a chunk of its own) and holds no pointers.
+  - *Names*: a namespace (`struct gl_listns`) is a hash of 256 buckets,
+    reference-counted by its contexts; `glGenLists` finds a contiguous
+    free range, and a name it gave is an empty list (`glIsList` TRUE). A
+    list's body is reference-counted (its name holds one reference, every
+    run another), so a list deleted or redefined while it runs ends that
+    run intact. Calls nest 64 deep (`GL_LIST_NESTING`); a deeper call is
+    ignored and logged once a context. `glNewList` inside a list or
+    inside `glBegin` is `GL_INVALID_OPERATION`; `glCallList` is allowed
+    inside `glBegin`. `gl_list_get` answers `GL_LIST_BASE`,
+    `GL_LIST_INDEX`, `GL_LIST_MODE`.
+  - *Memory*: a failed allocation or a node beyond 2^26 words marks the
+    build; `glEndList` then raises `GL_OUT_OF_MEMORY` and the name keeps
+    its old definition. A namespace holds at most 2^20 names
+    (`glGenLists` beyond: `GL_OUT_OF_MEMORY`); one image node at most
+    256 MiB.
 - **Errors**: each generated entry leaves its number in `gl_entry_cur`,
   and `gl_error` logs the first GL error of each entry and process with
   the entry's name and, for an enumerated argument, its value. Errors
@@ -715,7 +806,10 @@ from the specification and independent of gl/: the environment and
 combine modes through the generated pixel programs in the interpreter
 against GL 1.1's table 3.11 and the extensions' text, fog, lighting and
 coordinate generation against the specification's formulas, the CPU
-vertex pipeline against the generated vertex program (section 5), every
+vertex pipeline against the generated vertex program (section 5),
+display lists (`test_gl_list`: the encoding, every generated saver's
+round trip, names, nesting, images, arrays, sharing, memory; 810
+checks), every
 `glGet` and `glIsEnabled` name of `gettab.h` on a new context
 (`test_gl_get`: the four queries, the exact count, the initial values,
 the conversions, `glEnable`/`glDisable`, a scan of every enum value
@@ -796,9 +890,9 @@ Deliberate, each logged once where a program can run into it:
   `glGetMaterial` answers the float colour.
 - Lighting takes the eye position as it is, not divided by its w, for
   the lights, the viewer and the reflection vector (the same wherever
-  w_eye is 1, under every affine modelview with w = 1), and a spot
-  light's cone ends at rho > cos(cutoff) (Mesa's; GL says >=). The CPU
-  vertex pipeline does the same (section 5).
+  w_eye is 1, under every affine modelview with w = 1; the CPU vertex
+  pipeline divides, section 5), and a spot light's cone ends at rho >
+  cos(cutoff) (Mesa's; GL says >=), in the CPU pipeline too.
 - Two-sided lighting (`GL_LIGHT_MODEL_TWO_SIDE`) is kept and answered,
   drawn one-sided with the front material; it needs a back colour output
   in the generated vertex program, its linkage (BFC0) and
@@ -841,8 +935,23 @@ Deliberate, each logged once where a program can run into it:
   `GL_EXTENSIONS`, where Quake 2 and Quake III look. The interval's
   default is 1, so under the tab's setting "application" a program that
   never asks is held to the refresh rate.
-- One GL thread at a time (section 7); `DrvShareLists` shares texture
-  names only (there are no display lists).
+- One GL thread at a time (section 7). `DrvShareLists` shares texture
+  names and display lists together; a second context with lists of its
+  own is refused before its textures are joined.
+- Evaluators (section 5): a NULL control-point array is
+  `GL_INVALID_VALUE` (as Mesa; GL 1.1 does not say), and `glMap` while
+  texture unit 1 is active is `GL_INVALID_OPERATION` (GL 1.2.1 F.2.13,
+  as Mesa); the evaluated texture coordinates are unit 0's.
+- Display lists (section 7): an unknown `pname` in a compiled v form
+  (`glLightfv`, `glMaterialfv`, `glTexParameterfv`, ...) is not refused
+  at compile time; the command raises its error when the list runs, as
+  in Mesa. Arguments that cannot be saved compile to an error node that
+  raises the command's error at the run. An array draw replayed inside
+  `glBegin`/`glEnd` raises `GL_INVALID_OPERATION` and its nodes are
+  skipped. A compiled `glBegin` without its `glEnd` is not noticed at
+  `glEndList`. After a compiled array draw has run, the current values
+  are its last element's. Lists replay through the `gli_` functions,
+  not pre-assembled vertices: correct, not fast.
 - A drawable of a destroyed window stays until the next context is made
   or deleted, or the last context goes: the ICD is not told of a
   window's end and looks with `IsWindow` then. A resize shows one frame
