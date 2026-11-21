@@ -463,9 +463,6 @@ static void s_lighting(struct gls *e)
     g->PopAttrib();
     g->LoadIdentity();
     gls_clear_to(e, 0, 0, 0, 255);
-    gls_lit_quad(e, &s, 2 - e->w * 0.5, 2 - e->h * 0.5, e->w * 0.5 - 2, e->h * 0.5 - 2, -20.0, n);
-    gls_lit_off(e);
-    gls_check(e, "the lit quad after the pop");
     isen(e, GL_LIGHTING, 1, "GL_LIGHTING");
     isen(e, GL_LIGHT0, 1, "GL_LIGHT0");
     isen(e, GL_LIGHT1, 0, "GL_LIGHT1");
@@ -491,6 +488,9 @@ static void s_lighting(struct gls *e)
         gls_say(e, ok, "the front material's GL_DIFFUSE", "%d %d %d (thousandths)", (int)(v[0] * 1000),
                 (int)(v[1] * 1000), (int)(v[2] * 1000));
     }
+    gls_lit_quad(e, &s, 2 - e->w * 0.5, 2 - e->h * 0.5, e->w * 0.5 - 2, e->h * 0.5 - 2, -20.0, n);
+    gls_lit_off(e);
+    gls_check(e, "the lit quad after the pop");
     g->PushAttrib(GL_ALL_ATTRIB_BITS & ~GL_LIGHTING_BIT);
     g->ShadeModel(GL_FLAT);
     g->PopAttrib();
@@ -784,16 +784,22 @@ static void s_enable(struct gls *e)
         GL_NORMALIZE, GL_POINT_SMOOTH, GL_POLYGON_OFFSET_FILL, GL_POLYGON_OFFSET_LINE, GL_POLYGON_OFFSET_POINT,
         GL_POLYGON_SMOOTH, GL_POLYGON_STIPPLE, GL_SCISSOR_TEST, GL_STENCIL_TEST, GL_TEXTURE_1D, GL_TEXTURE_2D,
         GL_TEXTURE_GEN_S, GL_TEXTURE_GEN_T, GL_TEXTURE_GEN_R, GL_TEXTURE_GEN_Q };
-    unsigned i, n = sizeof caps / sizeof caps[0], wrong = 0, first = 0;
+    unsigned i, n = sizeof caps / sizeof caps[0], wrong = 0, first = 0, lights = 0;
     GLubyte a[4], b[4], both[4];
     int x0 = 6, y0 = 4, x1 = e->w - 10, y1 = e->h - 8;
     for (i = 0; i < n; i++) g->Enable(caps[i]);
     g->PushAttrib(GL_ENABLE_BIT);
     for (i = 0; i < n; i++) g->Disable(caps[i]);
     g->PopAttrib();
-    for (i = 0; i < n; i++)
-        if (g->IsEnabled(caps[i]) != GL_TRUE && !wrong++) first = caps[i];
-    gls_say(e, !wrong, "every GL 1.1 enable back", "%u of %u off, the first 0x%x", wrong, n, first);
+    for (i = 0; i < n; i++) {
+        if (g->IsEnabled(caps[i]) == GL_TRUE) continue;
+        if (caps[i] >= GL_LIGHT0 && caps[i] <= GL_LIGHT7) lights++;
+        else if (!wrong++) first = caps[i];
+    }
+    gls_say(e, !wrong, "every GL 1.1 enable but the lights back", "%u of %u off, the first 0x%x", wrong, n - 8, first);
+    /* apart: Mesa's pop_enable_group keeps the light enables and does not
+     * put them back (GL 1.1 table 6.10: lighting/enable) */
+    gls_say(e, !lights, "GL_LIGHT0 .. GL_LIGHT7 back", "%u of 8 off", lights);
     for (i = 0; i < n; i++) g->Disable(caps[i]);
     gls_expect_error(e, GL_NO_ERROR, "glEnable/glDisable of every GL 1.1 enable");
     /* the picture: the scissor test, culling, blending ONE + ONE */
@@ -867,10 +873,7 @@ static void s_color_buffer(struct gls *e)
         g->IndexMask(~0u);
     }
     g->Rectf(2.0f, 2.0f, 20.0f, 20.0f);
-    g->DrawBuffer(GL_NONE);
-    g->Rectf(2.0f, 2.0f, 20.0f, 20.0f);
     g->PopAttrib();
-    geti(e, GL_DRAW_BUFFER, db, "GL_DRAW_BUFFER");
     getf(e, GL_COLOR_CLEAR_VALUE, 4, cc, "GL_COLOR_CLEAR_VALUE");
     g->GetBooleanv(GL_COLOR_WRITEMASK, m);
     gls_say(e, m[0] && m[1] && !m[2] && m[3], "GL_COLOR_WRITEMASK", "%d %d %d %d", m[0], m[1], m[2], m[3]);
@@ -909,6 +912,21 @@ static void s_color_buffer(struct gls *e)
     g->Disable(GL_ALPHA_TEST);
     g->BlendFunc(GL_ONE, GL_ZERO);
     g->AlphaFunc(GL_ALWAYS, 0.0f);
+    /* the draw buffer: GL_NONE under the push, drawn into after the pop
+     * (a picture of its own: Mesa 26.0's llvmpipe draws nothing after
+     * glDrawBuffer(GL_NONE), a draw and glDrawBuffer back, and it loses a
+     * partial colour mask in the picture above, pop or calls alike:
+     * gl-ref's known[]) */
+    g->PushAttrib(GL_COLOR_BUFFER_BIT);
+    g->DrawBuffer(GL_NONE);
+    g->Rectf(2.0f, 2.0f, 20.0f, 20.0f);
+    g->PopAttrib();
+    geti(e, GL_DRAW_BUFFER, db, "GL_DRAW_BUFFER");
+    gls_clear_to(e, 0, 0, 0, 255);
+    ub4(x, 255, 128, 0, 255);
+    rect(e, 4, 4, w2, e->h - 4, x);
+    mrect(e, 4, 4, w2, e->h - 4, x, 1);
+    gls_check(e, "drawn after a pop over glDrawBuffer(GL_NONE)");
     g->ClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     if (have_index) {
         g->ClearIndex(0.0f);
