@@ -554,6 +554,7 @@ static void s_fog(struct gls *e)
     g->PopAttrib();
     getf1(e, GL_FOG_END, 8.0, "GL_FOG_END after a pop of the other groups");
     g->Disable(GL_FOG);
+    g->Fogf(GL_FOG_INDEX, 0.0f);        /* (scenes.c's reset sets the rest of the fog) */
     balanced(e);
 }
 
@@ -1349,8 +1350,8 @@ const struct gls_scene gls_scenes_attrib[] = {
  * failed leaves one, and a leftover's pop runs after scenes.c's reset:
  * the next scene may then start from other state, after a failure that
  * already showed), and the state these scenes change that scenes.c's
- * reset does not set: the hints, the point size, the line width and the
- * smoothing enables */
+ * reset does not set: the hints, the point size, the line width, the
+ * smoothing enables and the fog index */
 void gls_reset_attrib(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;
@@ -1368,4 +1369,5 @@ void gls_reset_attrib(struct gls *e)
     g->LineWidth(1.0f);
     g->Disable(GL_POINT_SMOOTH);
     g->Disable(GL_LINE_SMOOTH);
+    g->Fogf(GL_FOG_INDEX, 0.0f);
 }
