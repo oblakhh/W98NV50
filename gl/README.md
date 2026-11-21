@@ -23,7 +23,8 @@ generators. How it is built and why is `design.md`; the shell is
   and type, colour-index images, the five environment modes; 1D textures,
   `glCopyTexImage`/`glCopyTexSubImage` 1D and 2D, `glGetTexImage`,
   `glGetTexLevelParameter`, proxies, priorities; lighting and materials with
-  colour material; texture coordinate generation and the texture matrix
+  colour material, two-sided lighting; positions of any w; texture
+  coordinate generation and the texture matrix
   with projected coordinates; user clip planes; fog; the pixel store in
   both directions, pixel transfer and maps; `glReadPixels` of every
   format and type, stencil as `GL_BITMAP` among them; the raster
@@ -35,7 +36,8 @@ generators. How it is built and why is `design.md`; the shell is
   stipples, logic operations, edge flags, point and line smoothing,
   `GL_POLYGON_SMOOTH`, points and lines wider than one pixel (the ranges
   still reported as 1, below);
-  evaluators (every 5.1 entry, on the CPU).
+  evaluators (every 5.1 entry, on the CPU); selection and feedback (on
+  the CPU, in every primitive type and feedback format).
 - **Extensions**, each reported after its scene passed on the card and in
   the guest (`caps.c`, CLAUDE.md rule 1):
 
@@ -74,19 +76,16 @@ generators. How it is built and why is `design.md`; the shell is
   textured by the program's units (D1), and their depth and stencil forms
   are written by the CPU without a colour fragment (D2). A texture
   border is accepted and its texels dropped (E4).
-- **Not implemented** (8 of the 336 GL 1.1 entries, all skeletons):
-  selection and feedback (`glRenderMode`, `glSelectBuffer`, the name
-  stack, `glFeedbackBuffer`, `glPassThrough`). The work that implements them or records
-  them as exceptions is `docs/plans/gl11-plan.md`.
+- **Not implemented**: none of the 336 GL 1.1 entries; what departs
+  from GL 1.1's letter is an exception or a deviation of `design.md`
+  section 12. How it was built: `docs/plans/gl11-plan.md`.
 
-**The stub policy** (`design.md` section 7): every one of the 336
-entries exists; one that is not implemented sets `GL_INVALID_OPERATION`
-and logs its name once a process. Such an entry is a *skeleton*: a
-`gli_` function in the file that will implement it (the file table
-below) that calls `gl_stub_hit`; a derived form (`glRasterPos2i` of
-`glRasterPos4f`) logs under its own name. The open entries are the
-skeletons, `grep -h 'gl_stub_hit(gl_entry_cur)' gl/*.c`. What is still
-open is in `docs/open-points.md`, "OpenGL".
+**Entries** (`design.md` section 7): every one of the 336 entries has
+its `gli_` function in the file of its family (the file table below) or
+derives from one. An entry that is not built would call `gl_stub_hit`
+(`GL_INVALID_OPERATION` and one log line a process); none does,
+`grep -h 'gl_stub_hit(gl_entry_cur)' gl/*.c` finds nothing. What is
+still open is in `docs/open-points.md`, "OpenGL".
 
 ## Files
 
@@ -111,7 +110,7 @@ open is in `docs/open-points.md`, "OpenGL".
 | `texgen.c` | texture coordinate generation state |
 | `fb.c` | a drawable's buffers, forced FSAA, `glReadPixels`, rectangles read for `drawpix.c`, depth and stencil rectangles written by read-modify-write, the copy out |
 | `clear.c` | `glClear`; under a partial stencil write mask its stencil part through a `meta.c` quad |
-| `swtnl.c` | the CPU vertex pipeline: one vertex through transform, lighting of both faces, coordinate generation and the texture matrices; clipping of lines and polygons; window coordinates; facing (`design.md` 5); used by the raster position |
+| `swtnl.c` | the CPU vertex pipeline: one vertex through transform, lighting of both faces, coordinate generation and the texture matrices; clipping of lines and polygons; window coordinates; facing (`design.md` 5); used by the raster position, selection and feedback |
 | `list.c` | display lists: the namespaces, compiling (the hand-written savers), nodes in chunks, replay, `glCallList(s)`, nesting, sharing, the `GL_LIST_*` values (`design.md` 7) |
 | `attrib.c`, `attrib.h` | the attribute stacks: `glPushAttrib`, `glPopAttrib`, `glPushClientAttrib`, `glPopClientAttrib`, their depths for `glGet`, `gl_drv_copy`; the field table that gives every field of the state block its group (`design.md` 7) |
 | `pixel.c` | the pixel core: `glPixelStore`, `glPixelTransfer`, `glPixelMap*`, `glGetPixelMap*`, a rectangle's layout in client memory, unpack and pack of its rows with the transfer operations (`design.md` 5) |
@@ -120,7 +119,7 @@ open is in `docs/open-points.md`, "OpenGL".
 | `meta.c` | drawing quads in window coordinates through the context's own pipeline, for `drawpix.c` and `clear.c` |
 | `teximage.c` | `glTexImage1D`, `glTexSubImage1D`, `glCopyTexImage1D/2D`, `glCopyTexSubImage1D/2D` (read-back and blit paths), `glGetTexImage`, `glGetTexLevelParameter*` |
 | `eval.c` | evaluators on the CPU: `glMap*`, `glMapGrid*`, `glEvalCoord*`, `glEvalPoint*`, `glEvalMesh*`, `glGetMap*`, `GL_AUTO_NORMAL`, the grid values (`design.md` 5) |
-| `select.c` | skeletons: `glRenderMode`, `glSelectBuffer`, `glFeedbackBuffer`, the name stack, `glPassThrough`; the draws' hand-over in selection and feedback (`design.md` 2) |
+| `select.c` | selection and feedback: `glRenderMode`, `glSelectBuffer`, `glFeedbackBuffer`, the name stack, `glPassThrough`, the draws, the raster position and the pixel commands in these modes (`design.md` 5) |
 | `index.c` | colour index as an RGBA context keeps it (`design.md` 12): `glIndex` (every form derives from `glIndexf`), `glClearIndex`, `glIndexMask`, their `glGet` values |
 | `accum.c` | the accumulation buffer as a context without one has it (`design.md` 12): `glAccum`, `glClearAccum`, `GL_ACCUM_*` |
 | `util.c` | log formatting, memory, errors, float maths (no C runtime) |
@@ -144,17 +143,17 @@ open is in `docs/open-points.md`, "OpenGL".
 
 | Check | Where | What |
 | --- | --- | --- |
-| `make test` | host | `tests/test_gl_*`: matrices, state and emitters, immediate mode, arrays and the vertex fetch, textures and their storage, environments and combine against references from the specifications, fog, lighting, coordinate generation, cube maps, LOD, anisotropy, read-back, forced FSAA, the swap's bookkeeping, statistics, the generated table and the strings, the float maths, the CPU vertex pipeline against the generated vertex program in the interpreter, every `glGet`/`glIsEnabled` name of GL 1.1's state tables (`tests/gettab.h`), the pixel core against a reference from 3.6 and 4.3.2, the attribute stacks (every state field in exactly one group), the texture image commands by both copy paths, the rasterisation methods, display lists (the encoding, every generated saver's round trip, names, nesting, images, arrays, sharing, memory), evaluators against de Casteljau; `test_gl_scenes` runs every scene over the fake channel without a GL error |
+| `make test` | host | `tests/test_gl_*`: matrices, state and emitters, immediate mode, arrays and the vertex fetch, textures and their storage, environments and combine against references from the specifications, fog, lighting, coordinate generation, cube maps, LOD, anisotropy, read-back, forced FSAA, the swap's bookkeeping, statistics, the generated table and the strings, the float maths, the CPU vertex pipeline against the generated vertex program in the interpreter, every `glGet`/`glIsEnabled` name of GL 1.1's state tables (`tests/gettab.h`), the pixel core against a reference from 3.6 and 4.3.2, the attribute stacks (every state field in exactly one group), the texture image commands by both copy paths, the rasterisation methods, selection and feedback, display lists (the encoding, every generated saver's round trip, names, nesting, images, arrays, sharing, memory), evaluators against de Casteljau; `test_gl_scenes` runs every scene over the fake channel without a GL error |
 | `make gl-ref-check` | host | the scenes on the host's Mesa (llvmpipe), a check of the scenes' own models |
 | `make hw-test` | the card | `build/gl-gpu`: every scene group in three buffer configurations, under forced FSAA 2x/4x/8x, `GlClampSpec` and forced anisotropy |
 | `gltest` | the guest | the scenes through `OPENGL32.DLL` and the ICD, plus the WGL cases (`tools/win98/gltest`, `docs/testing.md`) |
 
-The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 260 scenes in 50
+The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 297 scenes in 52
 groups: `basic`, `xform`, `raster`, `read`, `tex`, `arrays`, `cva`,
 `mtex`, `envadd`, `clip`, `stencil`, `bgra`, `lists`, `compat`, `fog`,
 `fogdist`, `aniso`, `combine`, `combine4`, `lodbias`, `texlod`, `edge`,
 `light`, `material`, `texgen`, `texmat`, `cube`, `swap`, `fsaa`,
-`index`, `accum`, `eval`, `attrib`, `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`, `stipple`, `logicop`, `edgeflag`, `wide`) draw
+`index`, `accum`, `eval`, `attrib`, `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`, `stipple`, `logicop`, `edgeflag`, `wide`, `select`, `feedback`) draw
 through the GL API only and judge their read-back against pictures they
 compute from GL's rules.
 

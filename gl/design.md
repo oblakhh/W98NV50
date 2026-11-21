@@ -181,9 +181,9 @@ declared in `gl_int.h`:
   arrives with its normal and both units' s, t, r, q), the array draws
   hand theirs to `gl_select_arrays` before any other step, and nothing
   reaches the channel; `gl_select_pixels` is for `glBitmap`,
-  `glDrawPixels` and `glCopyPixels` in these modes, `gl_select_pointer`
-  for `glGetPointerv`. While `glRenderMode` is a skeleton the mode stays
-  `GL_RENDER`.
+  `glDrawPixels` and `glCopyPixels` in these modes, `gl_select_rpos`
+  for `glRasterPos` (`rpos.c`), `gl_select_pointer` for `glGetPointerv`
+  (section 5, "Selection and feedback").
 - *Elements on the CPU.* `gl_arr_element` (`arrays.c`) gives element i
   of the enabled arrays as floats (the position with its w, the colour
   normalised by table 2.6 and not clamped, the normal, index, edge flag,
@@ -288,15 +288,15 @@ directly (`gl/hwstate.c`).
 | --- | --- |
 | MODELVIEW, PROJECTION and per-unit TEXTURE stacks (depth 32, 2, 2: GL 1.1's minimums) | CPU matrices (`matrix.c`), column-major as GL gives them; they go into the vertex constants as world-view = modelview and projection = GL's projection (row j of a GL matrix is the generators' column j) |
 | Window coordinates | the buffers are stored top-down like the screen and GL's origin is the lower left: the viewport transform flips y and the scissor's rows flip with it (Mesa's state tracker for a window-system framebuffer). Clip z stays in [-w, w]: the hardware clips there with `DEPTH_CLIP_NEGATIVE_Z` 0, as Mesa does for GL. The front-face sense is not flipped: the hardware decides facing on the stored picture, so `GL_CCW` is `FRONT_FACE_CCW` (card B, `gl-gpu`, 2026-11-15; `docs/hw/3d.md` "OpenGL's conventions") |
-| `glBegin`/`glEnd` (`imm.c`) | the vertices are assembled into a fixed layout (position 4 floats, colour 4 bytes, two 2-float texture coordinates: 36 bytes), or a 64-byte one when the program reads more (the normal for lighting or a generation that reads it, a unit's r and q for a generation, its texture matrix or a cube map, a q other than 1; decided at `glBegin`, and a q other than 1 widens a primitive at its vertex), copied into the vertex ring and drawn at `glEnd`. GL's primitive types go to the hardware unchanged (`VERTEX_BEGIN_GL`), the provoking vertex last; the hardware takes a polygon's first vertex itself, by GL's table 2.2 for all ten types. The other `glVertex`/`glColor`/`glTexCoord`/`glNormal`/`glRect` forms are generated conversions. `glVertex4` with w != 1 is sent as (x/w, y/w, z/w, 1): the generators take the input w as 1, Direct3D's rule |
-| Vertex arrays (`arrays.c`) | a draw copies the element range its indices span into the ring and binds one hardware array per input of the vertex program at the range's first element: arrays the hardware fetches as they are (2 or 3 floats of position, 2 to 4 of texture coordinates, 3 of a normal, RGBA bytes; 4-byte aligned, stride below 4 KiB) byte for byte at the client's stride, interleaved ones in one copy, the rest converted on the CPU (positions divided by w, colours to bytes and normals to floats by table 2.6, coordinates to four floats); an array that is off is a constant attribute (`VTX_ATTR`). Indices go inline less the range's first (`VB_ELEMENT_U32`, pairs in `VB_ELEMENT_U16`), as the HAL sends them; `glDrawRangeElements` trusts its range. A draw whose copies would exceed 3 MiB is drawn in the immediate layout in pieces |
+| `glBegin`/`glEnd` (`imm.c`) | the vertices are assembled into a fixed layout (position 4 floats, colour 4 bytes, two 2-float texture coordinates: 36 bytes), or a 64-byte one when the program reads more (the normal for lighting or a generation that reads it, a unit's r and q for a generation, its texture matrix or a cube map, a q other than 1; decided at `glBegin`, and a q other than 1 widens a primitive at its vertex), copied into the vertex ring and drawn at `glEnd`. GL's primitive types go to the hardware unchanged (`VERTEX_BEGIN_GL`), the provoking vertex last; the hardware takes a polygon's first vertex itself, by GL's table 2.2 for all ten types. The other `glVertex`/`glColor`/`glTexCoord`/`glNormal`/`glRect` forms are generated conversions. `glVertex4`'s w is sent as given, 0 too, and the vertex program takes it (`ffvs_key.gl_pos_w`) |
+| Vertex arrays (`arrays.c`) | a draw copies the element range its indices span into the ring and binds one hardware array per input of the vertex program at the range's first element: arrays the hardware fetches as they are (2 or 3 floats of position, 2 to 4 of texture coordinates, 3 of a normal, RGBA bytes; 4-byte aligned, stride below 4 KiB) byte for byte at the client's stride, interleaved ones in one copy, the rest converted on the CPU (4-float positions fetched as they are (`FMT_F4`), converted positions as 16 bytes with their w, colours to bytes and normals to floats by table 2.6, coordinates to four floats); an array that is off is a constant attribute (`VTX_ATTR`). Indices go inline less the range's first (`VB_ELEMENT_U32`, pairs in `VB_ELEMENT_U16`), as the HAL sends them; `glDrawRangeElements` trusts its range. A draw whose copies would exceed 3 MiB is drawn in the immediate layout in pieces |
 | `glLockArraysEXT`/`glUnlockArraysEXT` | the arrays enabled at the lock are copied once for the locked range and reused while their pointer, size, type, stride and ring segment hold, and until a `gl*Pointer` call or `glEnable/DisableClientState` names the array again, even with the same address (the Quake III engine's fog pass rewrites and re-specifies its colours under the lock; scene `cva/respecify`). Arrays enabled after the lock are not locked: the extension allows no more |
 | Texture environment (`GL_MODULATE`, `GL_REPLACE`, `GL_DECAL`, `GL_BLEND`, `GL_ADD`) by the bound texture's base format | `gl_tex_env_stage` writes Direct3D stage operations following GL 1.1's table 3.11: MODULATE = `MODULATE(TEXTURE, CURRENT)`; REPLACE = `SELECTARG1(TEXTURE)` (alpha `SELECTARG2(CURRENT)` on an RGB texture); DECAL = `BLENDTEXTUREALPHA`, current alpha; BLEND = `LERP(TEXTURE, CONSTANT, CURRENT)` with `GL_TEXTURE_ENV_COLOR` as the stage constant; ADD = `ADD` (alpha `MODULATE`). No key field is new |
 | Two texture units (`GL_ARB_multitexture`) | unit u is the generators' stage u (TEXCOORDu, sampler u, its own TIC and TSC binding); each unit has its binding, environment, enables, texture matrix stack and current coordinates. A unit that is off before one that is on passes the colour on; the stages end after the last unit that is on. Unit numbers 0 and 1 are taken as `glMultiTexCoordARB` targets as Mesa does (Quake III's `r_primitives 3` passes them; GL says `GL_INVALID_ENUM`) |
 | The combine environment (`GL_EXT/ARB_texture_env_combine`, `GL_NV_texture_env_combine4`) | `gl_tex_combine_stage`: sources TEXTURE, CONSTANT (the unit's environment colour), PRIMARY_COLOR, PREVIOUS are the stage arguments TEXTURE, CONSTANT, DIFFUSE, CURRENT; operands are the COMPLEMENT and ALPHAREPLICATE modifiers; REPLACE, MODULATE, ADD, ADD_SIGNED, SUBTRACT, INTERPOLATE are SELECTARG1, MODULATE, ADD, ADDSIGNED, SUBTRACT, LERP (GL's Arg2 as arg0); scales 2 and 4 of MODULATE and 2 of ADD_SIGNED are the 2X/4X operations. Where Direct3D has no form the pixel key has OpenGL's fields, 0 for Direct3D: `cshift`/`ashift` (the result times 2 or 4 before the saturation), `carg3`/`aarg3` with `FF_TOP_GL_ADD4` and `FF_TOP_GL_ADD4SIGNED` (combine4's sums of two products), the selectors `FF_TA_GL_ZERO` and `FF_TA_GL_TEX0 + n`, taken only from a stage marked `ff_tss.gl`. The ARB extension's operand set is accepted under both names |
 | Fog (`glFog`, GL 1.1 3.10; `GL_NV_fog_distance`) | the generators' table fog in GL's mode, the factor per pixel after the texture stages, on GL's eye-space distance whatever the projection: the vertex program passes the signed eye z and the pixel program takes \|z\| per fragment (`ffps_key.fog_abs`, `GL_EYE_PLANE_ABSOLUTE_NV`, the default), so a primitive that crosses the eye plane is fogged by each fragment's own distance (Mesa's issue 15407); `GL_EYE_PLANE` passes the signed z, `GL_EYE_RADIAL_NV` \|eye xyz\| per vertex, interpolated (`ffvs_key.fog_eye`). The colour, end, 1/(end - start) and density are pixel constants; start == end fogs everything. Fog is per pixel whatever `GL_FOG_HINT` says |
 | `glClipPlane` | the plane goes through the inverse of the modelview at the call (2.11) and is kept in eye coordinates, which are the generators' view space; the vertex program writes a clip distance per enabled plane (6 reported) |
-| Lighting (`light.c`; GL 1.1 2.13) | GL's lights by type (w 0 directional, a cutoff of 180 a point light, else a spot light) in the generators' slot order, the material, the light model's ambient and the normal matrix (the inverse of the modelview's upper-left 3x3) as vertex constants, `GL_COLOR_MATERIAL` as material sources; `ffvs_key.gl_light` gives GL's rules: the infinite viewer at +z, the spot rho^exponent inside the cutoff, no range, max(N.L, 0) not clamped at 1, max(N.H, 0)^shininess where N.L > 0, and GL 1.1's single colour (the specular term in the primary colour before the clamp, no specular add). A light's position goes through the modelview at the `glLight` call and its spot direction through the upper-left 3x3; a directional light with a cutoff has one spot factor, folded into its colours. Light and material colours are kept as given. `GL_EXT_rescale_normal` multiplies the factor 1/sqrt(m31^2 + m32^2 + m33^2) of the inverse modelview into the normal matrix's constants; the programs are the ones without it |
+| Lighting (`light.c`; GL 1.1 2.13) | GL's lights by type (w 0 directional, a cutoff of 180 a point light, else a spot light) in the generators' slot order, the material, the light model's ambient and the normal matrix (the inverse of the modelview's upper-left 3x3) as vertex constants, `GL_COLOR_MATERIAL` as material sources; `ffvs_key.gl_light` gives GL's rules: the infinite viewer at +z, the spot rho^exponent inside the cutoff, no range, max(N.L, 0) not clamped at 1, max(N.H, 0)^shininess where N.L > 0, and GL 1.1's single colour (the specular term in the primary colour before the clamp, no specular add). Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` lights the back face too, with the back material as constants and the colour material by its face (`gl_back`); the linkage of such a pair is two-sided and the draw sends `VERTEX_TWO_SIDE_ENABLE` with it (`docs/hw/3d.md` "Two-sided colours"). The lights, the local viewer and the reflection vector take the eye position divided by its w, and the specular power is kept finite before the N.L gate (`shader/frontend/design.md` section 5). `GL_NORMALIZE` normalises the normal whatever reads it, also with lighting off (`gl_ffmap_state`). A light's position goes through the modelview at the `glLight` call and its spot direction through the upper-left 3x3; a directional light with a cutoff has one spot factor, folded into its colours. Light and material colours are kept as given. `GL_EXT_rescale_normal` multiplies the factor 1/sqrt(m31^2 + m32^2 + m33^2) of the inverse modelview into the normal matrix's constants; the programs are the ones without it |
 | Texture coordinate generation, the texture matrix, projection (`texgen.c`; 2.10.4, 2.10.2) | per component (`ffvs_key.tc_glgen`): OBJECT_LINEAR, EYE_LINEAR (the plane kept as p M^-1 at the `glTexGen` call, as GL defines it), SPHERE_MAP with GL's eye down -z, REFLECTION_MAP and NORMAL_MAP; the planes as vertex constants (`FFVS_C_TEXGEN`); then the unit's texture matrix on all four coordinates (Direct3D's COUNT4) where it is not the identity, and the division by q per fragment (PROJECTED) where q may not be 1 (a generated q, a matrix whose last row is not (0, 0, 0, 1), a q in the draw's coordinates) |
 | Cube maps (`GL_ARB_texture_cube_map`) | a cube binding beside the 2D one per unit (a default cube map per context) and an enable that wins over `GL_TEXTURE_2D`; six faces' chains in `g3d_tex`'s cube layout (each face one face stride on), a TIC entry of target CUBE and a sampler clamping every axis (`G3D_SAMPLER_CUBE`: the card filters within a face and pulls in the opposite edge under WRAP). An incomplete cube map (completeness per face, with the base and maximum level) leaves the unit off. `GL_TEXTURE_WRAP_R` (GL 1.2) is kept and answered while the extension is reported |
 | Alpha test, blending, depth test and mask, depth range, stencil, colour mask, culling, polygon mode, polygon offset, scissor, line width, point size, line and polygon stipple, logic operation, point, line and polygon smoothing (`hwstate.c`) | 3D-class state, each sequence checked against Mesa's `nv50_state.c` and `nv50_state_validate.c` (rule 5); comparison functions, blend factors and stencil operations pass GL's own numbers (the 3D class takes them, `nouveau_gldefs.h`) |
@@ -515,19 +515,17 @@ summed before the material multiplies them.
   convex polygon, and vertices beyond `cap` are dropped.
 - `gl_tnl_front` decides facing from the window area (2.13.1's equation
   2.6) by `glFrontFace`; a polygon without area is back facing.
-- Where it is GL's and the draw path is not (section 12): the position's
-  w is used (eye and clip coordinates, an `GL_OBJECT_LINEAR` plane's
-  fourth term); the lights, the local viewer and the reflection vector
-  of the sphere and reflection maps take the eye position divided by its
-  w where that w is neither 1 nor 0 (2.13.1, 2.10.4), while
-  `GL_EYE_LINEAR`, the clip planes, the fog distance and `eye` keep the
-  eye coordinates as they are; both faces are lit; a specular power that
-  overflows on a face turned from the light is GL's 0; a tracked
-  material is the float colour, where an immediate draw has it in bytes.
+- As the generated program: the position's w is used (eye and clip
+  coordinates, an `GL_OBJECT_LINEAR` plane's fourth term); the lights,
+  the local viewer and the reflection vector of the sphere and reflection
+  maps take the eye position times 1/w where w is not 0 (2.13.1,
+  2.10.4), while `GL_EYE_LINEAR`, the clip planes, the fog distance and
+  `eye` keep the eye coordinates as they are; both faces are lit; the
+  specular power is limited to 1e18 before the N.L gate; a spot light's
+  edge is rho > cos(cutoff) (section 12). Unlike an immediate draw, a
+  tracked material is the float colour (the draw has it in bytes).
   Powers and the constant square roots come from `util.c`, within a few
-  units in the last place of the interpreter's. Where it follows the
-  program and not GL's letter, as the draw path does (section 12): a
-  spot light's edge is rho > cos(cutoff).
+  units in the last place of the interpreter's.
 - Each `gl_tnl_vertex` call derives the lights and the normal matrix
   from the state again (`setup()`, `struct tnl_setup`).
 
@@ -536,21 +534,64 @@ program in the shader interpreter over random states (modelview,
 projection, lights of every type, both faces' materials, colour
 material, the viewer, normalisation, generation and texture matrices of
 both units, clip planes, the fog distance) and compares clip position,
-lit colour, coordinates, fog distance and the clip planes' sides; the
-back colour against the program of the mirrored state (materials
-exchanged, normal reversed). The colours and the sphere and reflection
-coordinates of a vertex whose eye w is not 1 are not compared, since
-the program does not divide. By default 1500 states of 16 vertices,
-496144 values, none differs by more than 1e-4 x (1 + the larger
-magnitude); 20000 states, 6598656 values, none differs (host test,
-2026-11-21). Where the draw path has nothing to compare with (w other
-than 1, among them hand-worked w = 2 and w = -2 cases with a point
-light and a reflection map; window coordinates; lighting cases worked
-by hand; the inputs), the test follows GL's text; the clipping of lines
+lit colour, the back colour (the program's `BCOLOR0`), coordinates, fog
+distance and the clip planes' sides, at positions of any w. By default
+1500 states of 16 vertices, 527760 values, none differs by more than
+1e-4 x (1 + the larger magnitude); 60000 states, 21102360 values, none
+differs; no program needs `GL_NORMALIZE` added (host test, 2026-11-21).
+Where the draw path has nothing to compare with (hand-worked w = 2 and
+w = -2 cases with a point light and a reflection map; window
+coordinates; lighting cases worked by hand; the inputs), the test
+follows GL's text; the clipping of lines
 and convex polygons is judged by sampling each primitive in doubles (a
 point is inside the volume if and only if it is in what is left), with
 the attributes' interpolation, flat colours, NaN positions, the edge
 flags and facing.
+
+**Selection and feedback** (`select.c`; GL 1.1 5.2, 5.3). While the
+render mode is not `GL_RENDER` every draw hands its vertices over
+(section 2) and nothing reaches the channel. The vertices go through the
+CPU vertex pipeline (the position alone for selection, the whole vertex
+for feedback); the primitives of all ten types, immediate and from
+arrays, are assembled as 2.6.1 names them, clipped against the view
+volume and the clip planes (2.11), and polygons are culled by facing
+(3.5.1). An array draw whose vertices do not fit in memory is
+`GL_OUT_OF_MEMORY`.
+
+- `glRenderMode` returns the hit count (selection), the value count
+  (feedback) or -1 after an overflow. Entering a mode without its buffer
+  is `GL_INVALID_OPERATION` and the mode stays. The name stack is 64 deep
+  (`GL_NAME_DEPTH`), with GL's errors, and is emptied on leaving
+  selection.
+- Selection: a point, line or polygon of which something is left after
+  clipping, and a valid raster position, is a hit; its clipped vertices'
+  window depths widen the pending record's minimum and maximum. A culled
+  polygon is no hit; the polygon mode plays no part. The record (the
+  number of names, both depths scaled to 2^32 - 1, the names from the
+  bottom) is written at the next name-stack change or `glRenderMode`; a
+  record that does not fit is written as far as it fits. `glBitmap`,
+  `glDrawPixels` and `glCopyPixels` are not hits (5.2 names only
+  `glRasterPos`; Mesa agrees).
+- Feedback: what would be rasterised, after clipping, culling and the
+  polygon mode, in the five formats of table 5.2 (the fourth position
+  component is the clip w; the colour is the lit one, a back-facing
+  polygon's back colour under two-sided lighting, the provoking vertex's
+  under `GL_FLAT` by table 2.9; unit 0's four coordinates after
+  generation and the texture matrix, not divided by q).
+  `GL_LINE_RESET_TOKEN` marks where the line stipple starts again: the
+  first segment after `glBegin`, every `GL_LINES` segment and a polygon's
+  first edge under `GL_LINE`. One `GL_POLYGON_TOKEN` a clipped polygon
+  (nothing is split into triangles); under `GL_LINE` and `GL_POINT` a
+  polygon's boundary edges by the edge flags (immediate and arrays; the
+  edges the clipping adds are boundary edges), each face by its own
+  polygon mode. The pixel commands write their token with the raster
+  position, and `glPassThrough` its token and value. Values past the
+  buffer's end are counted and dropped.
+- `gl/tests/test_gl_select.c` (391 checks, host); the `select` (12) and
+  `feedback` (17) scenes are judged from the buffers, also by
+  `test_gl_scenes` on the host (all but `feedback/render`). On the card
+  the whole `gl-gpu` run passes: 10063 checks, 0 failures (card B,
+  2026-11-21).
 
 **Evaluators** (`eval.c`; GL 1.1 5.1) run on the CPU over immediate
 mode. `glMap1`/`glMap2` (f and d) take the nine targets each with orders
@@ -730,15 +771,14 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   `gl_drv_get_proc` hands out an extension's entries only while `caps.c`
   reports the extension; `DrvGetProcAddress` reaches it for GL 1.1 names
   too.
-- **Every one of the 336 entries exists.** An entry that is not
-  implemented is a skeleton: a `gli_` function in the file of its family
-  (section 2) that calls `gl_stub_hit(gl_entry_cur)`, which sets
+- **Every one of the 336 entries exists and is implemented.** An entry
+  not built would be a skeleton: a `gli_` function in the file of its
+  family (section 2) that calls `gl_stub_hit(gl_entry_cur)`, which sets
   `GL_INVALID_OPERATION` and logs `gl: glXxx not implemented` once a
   process under the name the program called (a derived form under its
-  own), so a program that needs more says so in the log. The open
-  entries are these calls (`grep -h 'gl_stub_hit(gl_entry_cur)'
-  gl/*.c`); `gl_entry_implemented[]` is 1 for every entry. `glEnable` of
-  a capability that is not drawn is recorded and logged once: the caps
+  own); none is left (`grep -h 'gl_stub_hit(gl_entry_cur)' gl/*.c` finds
+  nothing), and `gl_entry_implemented[]` is 1 for every entry. `glEnable`
+  of a capability that is not drawn is recorded and logged once: the caps
   from `GLC_FIRST_UNIMPL` on that are not in `GLC_DRAWN_MASK`
   (`gl_int.h`, `GLC_UNDRAWN`); a family that draws one adds it to the
   mask. The evaluator map enables never log. GL 1.1's core cannot be
@@ -956,7 +996,10 @@ Windows 98 receives only code that passed on the card. The host tests
 from the specification and independent of gl/: the environment and
 combine modes through the generated pixel programs in the interpreter
 against GL 1.1's table 3.11 and the extensions' text, fog, lighting and
-coordinate generation against the specification's formulas, the CPU
+coordinate generation against the specification's formulas
+(`test_gl_light`: 413 checks, 948 lit vertices and 396 back colours
+against GL 1.1 2.13.1 in doubles, the two-sided keys and
+`VERTEX_TWO_SIDE_ENABLE`), the CPU
 vertex pipeline against the generated vertex program (section 5), the
 pixel core against a reference written from 3.6 and 4.3.2
 (`test_gl_pixel`, 559 checks, also the raster position and the pixel
@@ -969,7 +1012,8 @@ rasterisation methods (`test_gl_state`: the stipple, logic operation,
 edge-flag and smoothing methods' values), the attribute stacks
 (`test_gl_attrib`, 763 checks: the field
 table covers `struct gl_state` as laid out, every field and enable
-comes back from its group's pop and from no other), display lists (`test_gl_list`: the encoding, every generated saver's
+comes back from its group's pop and from no other), selection and feedback (`test_gl_select`, 391 checks), display lists
+(`test_gl_list`: the encoding, every generated saver's
 round trip, names, nesting, images, arrays, sharing, memory; 810
 checks), every
 `glGet` and `glIsEnabled` name of `gettab.h` on a new context
@@ -1042,23 +1086,24 @@ Deliberate, each logged once where a program can run into it:
   (table 2.6), as Mesa does; 6.1.2's letter would round it.
 - `glMultiTexCoordARB` takes the unit numbers 0 and 1 as targets, as
   Mesa does (other invalid targets stay errors).
-- `glVertex4` with w != 1 is sent as (x/w, y/w, z/w, 1): exact for
-  clipping and interpolation only when all vertices of a primitive share
-  their w; w = 0 is dropped. The same for 4-component position arrays.
 - `glMaterial` between `glBegin` and `glEnd` applies to the whole
-  primitive (the value at `glEnd`); `GL_COLOR_MATERIAL`, the usual way to
+  primitive, on both faces (the value at `glEnd`; exception E3); `GL_COLOR_MATERIAL`, the usual way to
   vary materials per vertex, is exact. A tracked material is the vertex
   colour as bytes (rounded to 8 bits, clamped to [0, 1]);
   `glGetMaterial` answers the float colour.
-- Lighting takes the eye position as it is, not divided by its w, for
-  the lights, the viewer and the reflection vector (the same wherever
-  w_eye is 1, under every affine modelview with w = 1; the CPU vertex
-  pipeline divides, section 5), and a spot light's cone ends at rho >
-  cos(cutoff) (Mesa's; GL says >=), in the CPU pipeline too.
-- Two-sided lighting (`GL_LIGHT_MODEL_TWO_SIDE`) is kept and answered,
-  drawn one-sided with the front material; it needs a back colour output
-  in the generated vertex program, its linkage (BFC0) and
-  `VERTEX_TWO_SIDE_ENABLE`. `GL_LIGHT_MODEL_COLOR_CONTROL` (GL 1.2's
+- Selection and feedback (section 5): in feedback an immediate vertex's
+  colour comes back as the wide layout keeps it, clamped to 8 bits a
+  component (array colours are exact); `glClear` in these modes still
+  clears (Mesa clears nothing); a polygon without area counts as back
+  facing and is a hit unless back faces are culled (Mesa drops it);
+  `glSelectBuffer`/`glFeedbackBuffer` with a NULL buffer store size 0,
+  so entering the mode then is `GL_INVALID_OPERATION`, and the mode stays
+  (Mesa switches anyway).
+- A spot light's cone ends at rho > cos(cutoff) (Mesa's; GL says >=),
+  in the CPU pipeline too.
+- Under two-sided lighting `GL_LINES` take the front colour, and a
+  polygon drawn in `GL_LINE` mode its face's (`docs/hw/3d.md` "Two-sided
+  colours"). `GL_LIGHT_MODEL_COLOR_CONTROL` (GL 1.2's
   separate specular colour) is refused; the generator's single colour is
   a key bit apart (`FFVS_GLL_SUMSPEC`).
 - An incomplete cube map before an enabled complete 2D texture leaves

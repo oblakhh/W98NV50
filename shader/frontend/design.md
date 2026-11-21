@@ -42,7 +42,7 @@ fetch provides to the vertex program:
 
 | Semantic | Content | Read when |
 | --- | --- | --- |
-| `POSITION0` | object position xyz (w ignored: D3D uses 1, Wine `test_ffp_w`) | not XYZRHW |
+| `POSITION0` | object position xyz (w ignored: D3D uses 1, Wine `test_ffp_w`; OpenGL's `gl_pos_w` takes the input w) | not XYZRHW |
 | `POSITIONT0` | screen x, y, z, rhw | XYZRHW |
 | `POSITION1`, `NORMAL1` | second position / normal | tweening |
 | `BLENDWEIGHT0` | weights .x .y .z | 1-3 weights |
@@ -59,6 +59,7 @@ Vertex program outputs = pixel program inputs:
 | `POSITION0` | always | clip-space position |
 | `COLOR0` | always | diffuse, saturated (lit, or vertex diffuse, or (1,1,1,1)) |
 | `COLOR1` | always | specular, saturated (lit specular, or vertex specular, or 0) |
+| `BCOLOR0`, `BCOLOR1` (`IR_SEM_BCOLOR`) | OpenGL's `FFVS_GLL_TWOSIDE` | the back face's colours, lit with the reversed normal and the back material; no pixel input has this semantic: the backend's linkage hands them to a back-facing polygon's `COLOR0`/`COLOR1` (`backend/nv50/design.md` section 2) |
 | `TEXCOORDi` | bit i of `tc_out_mask` | coordinates **for texture stage i** (after TEXCOORDINDEX routing, texgen and the texture matrix). Stage i's texture is sampler i. |
 | `FOG0` (`.x`, scalar) | `fog != NONE` | vertex fog: the fog factor f (1 = no fog), saturated; FOGVERTEXMODE NONE / XYZRHW: the input specular alpha; table fog: the depth \|z\| or \|w\| for the pixel stage's table fog |
 | `PSIZE0` (`.x`, scalar) | `point_size` | clamped point size in pixels |
@@ -86,6 +87,7 @@ summary:
 | 13 | table-fog depth select (zsel, wsel): affine projection (1, 0), else (0, 1) |
 | 14, 15 | point (size, min, max), point scale (A, B, C, viewport height) |
 | 16 | tween factor |
+| 17-21 | OpenGL only (`FFVS_GLL_TWOSIDE`): the back material, diffuse, ambient, specular, emissive, (power) (`FFVS_C_BACK_*`), laid out as 7-11 |
 | 24-31 | user clip planes 0-7 in view space (section 5, "User clip planes") |
 | 32-87 | 8 lights x 7 (colours, view-space position, to-light direction, range/attenuation, spot) |
 | 88-119 | texture matrices 0-7, columns |
@@ -141,7 +143,9 @@ Constant-only state never enters a key.
 | `tc_out_mask` | FF PS: stages that sample; app PS: stages with texgen or a present coordinate set | |
 | `tc_gen[i]`, `tc_src[i]`, `tc_dims[i]` | `D3DTSS_TEXCOORDINDEX` high / low word, components of that set in the decl | src/dims only for passthru; XYZRHW forces passthru |
 | `tc_xform[i]`, `tc_proj[i]` | `D3DTSS_TEXTURETRANSFORMFLAGS` | count 2-4 only (COUNT1 and invalid counts = no transform, Windows behaviour); proj dropped for COUNT4 and XYZRHW |
-| `gl_light` | OpenGL only: `ff_gl_vertex` after `ff_build_keys` (gl/ffmap.c): `FFVS_GLL_MODEL` (GL 1.1's viewer, spot and specular rules), `FFVS_GLL_SUMSPEC` (GL 1.1's single colour) | 0 for Direct3D; only with lighting (not XYZRHW, not behind an application vertex shader) |
+| `gl_light` | OpenGL only: `ff_gl_vertex` after `ff_build_keys` (gl/ffmap.c): `FFVS_GLL_MODEL` (GL 1.1's viewer, spot and specular rules), `FFVS_GLL_SUMSPEC` (GL 1.1's single colour), `FFVS_GLL_TWOSIDE` (`GL_LIGHT_MODEL_TWO_SIDE`: the back colours) | 0 for Direct3D; only with lighting (not XYZRHW, not behind an application vertex shader); `FFVS_GLL_TWOSIDE` only with `FFVS_GLL_MODEL` |
+| `gl_back` | OpenGL only, with `FFVS_GLL_TWOSIDE`: `FFVS_GLB_*`, the back face's components that are the vertex colour (`GL_COLOR_MATERIAL` by its face) and whether it has a specular term (`FFVS_GLB_SPEC`) | 0 otherwise; a tracked component only where the declaration has the colour, `FFVS_GLB_SPECULAR` only with `FFVS_GLB_SPEC` |
+| `gl_pos_w` | OpenGL only: the position input's w is taken, and the lights, the local viewer and the reflection vector use the eye position divided by its w | 0 for Direct3D; not with XYZRHW |
 | `gl_pad` | - | 0 |
 | `tc_glgen[i][c]` | OpenGL only: `ff_gl_vertex` (`GL_TEXTURE_GEN_*`, `GL_TEXTURE_GEN_MODE`), per component s, t, r, q | 0 for Direct3D; only on written passthru stages of transformed vertices; SPHERE on s, t, REFLECTION and NORMAL on s, t, r; a mode reading the normal sets `normal`/`normalize` |
 
@@ -182,7 +186,13 @@ rounds each index to the nearest matrix (D3DCOLOR indices x 255 first),
 then scales by the palette stride. Tweening:
 `pos = lerp(POSITION0, POSITION1, t)`. Input w is ignored (W: `test_ffp_w`).
 `E` is not divided by `E.w` anywhere (W: `test_fog`, vertex fog uses the
-undivided view z).
+undivided view z). **OpenGL** with `gl_pos_w`: the position's w is taken
+(`E` and the clip position follow it), and what GL 1.1 computes at a
+point in eye coordinates, the lights' vectors, the local viewer and the
+reflection vector of `SPHERE_MAP` and `REFLECTION_MAP` (2.13.1,
+2.10.4), takes `E.xyz * (1 / E.w)` where `E.w` is not 0 (`eye_point()`;
+0 is taken as it is); `EYE_LINEAR`, the clip planes and the fog
+distance keep `E` undivided, as GL says.
 
 **XYZRHW.** `w = rhw != 0 ? 1/rhw : 1`, `clip = ((x,y,z)*scale + offset) * w, w)`.
 
@@ -209,12 +219,20 @@ is `rho^exponent` where `rho > cos(cutoff)` and 0 elsewhere (c[+6] =
 specification's `>=` differs on the cone's edge only); the diffuse term is
 `max(N.L, 0)`, not clamped at 1 (a normal longer than 1 without
 GL_NORMALIZE lights more; decision 5 below is Direct3D's); the specular
-term is `max(N.H, 0)^shininess` where `N.L > 0` (0^0 = 1, as Mesa's LIT);
+term is `max(N.H, 0)^shininess` where `N.L > 0` (0^0 = 1, as Mesa's LIT),
+the power limited to `GL_POW_MAX` = 1e18 before the `N.L > 0` gate
+multiplies it (an unnormalised normal with N.H >= 2 and a high shininess
+would overflow to inf, and inf x 0 is no number in the interpreter;
+the card gives +0 under `MUL_ZERO_WINS`, `backend/nv50/design.md`
+section 2);
 directional lights with a cutoff have a constant spot factor, which gl/
 folds into their colours. GL 1.1 has one colour (`FFVS_GLL_SUMSPEC`):
 `COLOR0 = sat(Ca*(Ga + ambient) + Cd*diffuse + Cs*specular + Ce)`,
 `COLOR1 = 0`, and the pixel program adds nothing (`specular_add` 0).
-Two-sided lighting is not generated (no back colour output).
+Two-sided lighting (`FFVS_GLL_TWOSIDE`): the lighting sum a second
+time with the normal reversed (the negated N.L and N.H) and the back
+material (c[17-21], the colour material by its face from `gl_back`)
+into `BCOLOR0`/`BCOLOR1`; the front colours are unchanged.
 
 **Fog.** Vertex fog is evaluated per vertex (W: `test_fog_interpolation`)
 on `d = |E.z|` or `|E.xyz|` (range): LINEAR `(end - d)/(end - start)`

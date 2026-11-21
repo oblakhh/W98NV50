@@ -454,7 +454,8 @@ void gl_select_arrays(struct gl_context *c, GLenum mode, u32 count, GLenum itype
     u32 i;
     if (!c->arr[GL_ARR_VERTEX].on) return;      /* 2.8: no vertex array, no primitives */
     if (!(count = gl_whole(mode, count))) return;
-    if (!(o = (struct gl_tnl_out *)gl_alloc(count * (u32)sizeof *o))) {
+    /* every vertex transformed once, in one piece; a count whose size would not fit is no memory either */
+    if (count > 0xffffffffu / (u32)sizeof *o || !(o = (struct gl_tnl_out *)gl_alloc(count * (u32)sizeof *o))) {
         gl_error(c, GL_OUT_OF_MEMORY);
         return;
     }

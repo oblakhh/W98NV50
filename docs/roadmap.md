@@ -30,34 +30,31 @@ multi-monitor beyond clone mode, TV-out, video decode, power management
 the Windows 98 era can use, not only the subset the target games call,
 and the two OpenGL gates still open pass.
 
-**Missing today**: 8 of the 336 GL 1.1 entries are logged stubs
-(selection and feedback); the list by
-family is `gl/README.md` "Not implemented"; which programs of the era
-call which of them is `docs/compat.md` "Demos and the NeHe lessons in
-the VM: first runs". Besides the stubs, `gl/design.md` section 12 lists the
-deliberate deviations from GL 1.1 and the known limits; each either
-becomes GL 1.1's behaviour or stays as an accepted exception.
-
-**The plan** is `docs/plans/gl11-plan.md`: what is implemented and how,
-by work package, with its scenes. It implements display lists, the
-attribute stacks, the pixel paths, the texture entries, stipples, logic
-operations, edge flags, wide and smooth points and lines, two-sided
-lighting, `glVertex4` with w != 1, evaluators, selection and feedback,
-and keeps as **exceptions**: colour-index rendering (no colour-index
+**State.** Every one of the 336 GL 1.1 entries is implemented, by the
+plan `docs/plans/gl11-plan.md` (decided for the owner's review): display
+lists and the attribute stacks (`gl/design.md` section 7); the pixel
+paths with the raster position, the texture entries with 1D textures,
+stipples, logic operations, edge flags, wide and smooth primitives,
+two-sided lighting and the position's w, evaluators, selection and
+feedback on the CPU vertex pipeline (sections 2 and 5); `glGet` and
+`glIsEnabled` for every name of GL 1.1's state tables (section 10). The
+**exceptions** (section 12): colour-index rendering (no colour-index
 pixel format; the state is kept and answered), the accumulation buffer
 (no pixel format has one), `glMaterial` inside `glBegin`/`glEnd`,
-texture borders (accepted, the border texels dropped) and, if its scene
-is not usable, `GL_POLYGON_SMOOTH` (plan section 2, decided for the
-owner's review). Built so far: the files every family is implemented in
-with their hooks and scene files; display lists and the attribute stacks (`gl/design.md`
-section 7); evaluators, the pixel paths with the raster position, the texture
-entries with 1D textures and borders as exception E4, stipples, logic
-operations, edge flags, wide and smooth primitives (`GL_POLYGON_SMOOTH`
-drawn, so exception E5 is not needed), and the CPU
-vertex pipeline that the raster position, selection and feedback use
-(sections 2 and 5); colour index and the accumulation buffer as exceptions, and
-`glGet`/`glIsEnabled` checked against every name of GL 1.1's state
-tables (`gl/design.md` sections 10 and 12).
+texture borders (accepted, the border texels dropped), pixel rectangles
+not textured by the program's units and their depth and stencil forms
+written by the CPU; `GL_POLYGON_SMOOTH` is drawn. Section 12 also lists
+the other deviations and known limits; each either becomes GL 1.1's
+behaviour or stays as an accepted exception. Which programs of the era
+called which of the former stubs is `docs/compat.md` "Demos and the
+NeHe lessons in the VM: first runs".
+
+**What remains** (`docs/open-points.md`, "OpenGL"): the new scene groups
+in the guest (`gltest`), then the pending `caps.c` rows for their limits
+(rule 1); the WGL side (`wglUseFontBitmaps` and `wglUseFontOutlines`
+judged, lists shared by `DrvShareLists` in the guest, `DrvCopyContext`
+wired to `gl_drv_copy`); the applications run again on the completed ICD
+(the NeHe lessons, Windows 98's OpenGL screensavers, the demos).
 
 **Extensions.** Not offered for any game, and accepted as such: paletted
 textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,

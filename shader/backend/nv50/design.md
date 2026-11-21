@@ -134,7 +134,15 @@ sampler / stage number (`texauto ... $tN $sN`). 1D textures are sampled as
   shading they mark COLOR0 and COLOR1
   `IR_IOF_FLAT` (keys.h `ffps_key.flat`, shader.h
   `sh_parse_opts.ps_flat`): flat inputs, last in the layout, read with
-  the flat interpolation mode, not counted in `COLR_NR`.
+  the flat interpolation mode, not counted in `COLR_NR`; among the flat
+  inputs the colours come first, COLOR0 then COLOR1, so that a two-sided
+  linkage names them as one run. On the card the flat colour inputs at
+  the end of the map with `FFC0_ID`/`COLR_NR` give the provoking
+  vertex's back colour (`docs/hw/3d.md` "Two-sided colours"). A review
+  of both trees (2026-11-21, about 4900 Direct3D fixed-function pairs,
+  flat and smooth) found Direct3D's programs bit-identical; only a ps 1.x
+  under `D3DSHADE_FLAT` that reads v1 before v0 gets another, consistent
+  slot order (the same picture).
 
 **Both:** `gpr_count` (`*_REG_ALLOC_TEMP`) = highest register + 1, at least
 4, and at least `fp_result_count` for fragment programs. Programs end with
@@ -157,11 +165,20 @@ programs, no stream output; Mesa writes the same methods in
 | `SEMANTIC_PTSZ`, `VP_RESULT_MAP*`, `FP_INTERPOLANT_CTRL`, `NOPERSPECTIVE_BITMAP` | `sh_nv50_link` | per program pair |
 
 **Linkage** (`sh_nv50_link`, Mesa `nv50_fp_linkage_validate` without
-geometry programs, two-sided colour, clip distances and stream output):
+geometry programs, clip distances and stream output):
 result map entries 0..3 are HPOS x y z w, then one entry per FP input
 component, matched by semantic and index; components the VP does not
 write read 0, or 1 for w (map values 0x40 / 0x41). PSIZE is appended with
-`SEMANTIC_PTSZ`. The test `test_nv50.c test_linkage` runs a VP and an FP
+`SEMANTIC_PTSZ`. **Two-sided colours** (Mesa's `light_twoside` case):
+when the VP writes back colours (`IR_SEM_BCOLOR` 0, 1: OpenGL's
+two-sided lighting) and the FP reads a colour, the back colours come
+right after HPOS and the clip distances, before the FP's inputs, each
+with the components the FP reads of the front one (a back colour the VP
+does not write reads (0, 0, 0, 1)); `SEMANTIC_COLOR` names them
+(`BFC0_ID`), the front colour inputs where they are (`FFC0_ID`, flat ones
+too) and their components (`COLR_NR`), and `sh_nv50_linkage.two_side` is
+1, for the client's `VERTEX_TWO_SIDE_ENABLE`. Without them `BFC0_ID` =
+`FFC0_ID`. `sh_nv50_info` has no new field, so `SH_NV50_INFO_VERSION` stays. The test `test_nv50.c test_linkage` runs a VP and an FP
 through the simulator connected by this map.
 
 ## 3. Instruction subset

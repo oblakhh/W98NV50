@@ -165,9 +165,11 @@ in this order:
      reference written from the extensions' text; Unreal Tournament's
      three environments; the LOD bias), `test_gl_texlod`
      (`GL_SGIS_texture_lod`, `GL_CLAMP_TO_EDGE`), `test_gl_light`
-     (glLight, glLightModel, glMaterial, glColorMaterial; 444 lit
-     vertices against GL 1.1 2.13.1, `GL_EXT_rescale_normal` among
-     them), `test_gl_texgen` (288 vertices' coordinates against 2.10.4
+     (glLight, glLightModel, glMaterial, glColorMaterial; 948 lit
+     vertices and 396 back colours against GL 1.1 2.13.1 in doubles,
+     `GL_EXT_rescale_normal` and positions of any w among them; the
+     two-sided keys and VERTEX_TWO_SIDE_ENABLE), `test_gl_texgen` (288
+     vertices' coordinates against 2.10.4
      and 2.10.2; 60 fragments of a projected triangle), `test_gl_cube`
      (`GL_ARB_texture_cube_map`: 320 samples against the extension's
      face and texel table, `GL_TEXTURE_WRAP_R`), `test_gl_fsaa` (the
@@ -188,7 +190,11 @@ in this order:
      every enum value for answers outside the table, colour index and
      the accumulation buffer: `gl/design.md` 10 and 12; names whose
      family is not built yet, `GT_OPEN_OWNERS`, are counted, not failed),
-     `test_gl_list` (display lists: the encoding, every generated saver's
+     `test_gl_select` (selection and feedback: hits, records, the name
+     stack, every primitive type through clipping and culling, the
+     feedback formats and tokens, polygon modes with edge flags, flat and
+     back colours, the pixel tokens, overflow, errors), `test_gl_list`
+     (display lists: the encoding, every generated saver's
      round trip, names, nesting, images, arrays, sharing, memory),
      `test_gl_eval` (random maps of every target and order against de
      Casteljau's construction, the meshes, the automatic normal,
@@ -520,7 +526,9 @@ within the resolve's rounding.
   floor under glFrustum with vertices behind the eye, and the fan once
   more in one colour; the model clips at the near plane).
 - `xform`: ortho, frustum, transforms, the stacks, depth range, clipping,
-  an 8192 viewport, polygon offset.
+  an 8192 viewport, polygon offset; `vertex-w` (glVertex4 and an array of
+  four components: perspective by w, lit by a point and a spot light at
+  x / w).
 - `raster`: alpha, blending, depth, colour mask, stencil, polygon mode.
 - `read`: formats, types, alignments, clipping; `depth` (scissored depth
   clears and drawn depths read as floats with the y flip, the seven
@@ -533,6 +541,16 @@ within the resolve's rounding.
   `transfer` (colour scale, bias and maps, depth scale and bias, the
   stencil shift, offset and map on what is read), `stencil-bitmap`
   (stencil indices as GL_BITMAP in both bit orders from a bit offset).
+- `select`: `hits`, `names`, `depth`, `clip`, `cull`, `polymode` (the
+  polygon mode plays no part), `overflow`, `rpos` (a valid raster
+  position is a hit), `prims` (all ten types), `arrays`, `pick` (picking
+  as NeHe lesson 32 does it, under `gluPickMatrix`'s matrix), `errors`; `feedback`: `formats` (the
+  five), `tokens`, `reset` (GL_LINE_RESET_TOKEN), `passthrough`,
+  `overflow`, `polygons`, `clip`, `cull`, `flat`, `flat-lines`,
+  `twoside`, `polymode`, `edgeflag`, `pixels`, `arrays`, `errors`,
+  `render` (back to GL_RENDER, a picture). Both are judged from the
+  buffers, and `test_gl_scenes` judges them on the host too (all but
+  `feedback/render`).
 - `stipple`: `polygon`, `polygon-anchor` (anchored to the window),
   `line`, `line-strip`, `line-factor`, `line-polymode` (the counter in
   polygon mode GL_LINE); `logicop`: `ops` (the sixteen operations at both
@@ -661,10 +679,18 @@ within the resolve's rounding.
   glDrawElements with the colour material), `position` (lights given
   under a modelview stay in eye coordinates), `rescale`
   (`GL_EXT_rescale_normal`: four unit normals under a uniform scale of 2
-  and under a scale of (2, 0.5, 0.5)).
+  and under a scale of (2, 0.5, 0.5)), `two-side` (both windings,
+  glFrontFace(GL_CW), one-sided again), `two-side-material` (the colour
+  material by face and mode, a specular term on one face alone, the
+  local viewer), `two-side-cull`, `two-side-flat` (the provoking vertex's
+  colour of the face shown), `two-side-lines` (GL_LINES and GL_LINE
+  outlines), `specular-overflow` (an unnormalised normal with a high
+  shininess on a face turned from the light: the ambient term).
 - `material`: `colour` (GL_COLOR_MATERIAL's five modes), `emission`,
   `shininess` (0, 1, 8, 128), `alpha`, `track`.
-- `texgen` (`object`, `eye`, `q`, `mixed`, `sphere`) and `texmat`
+- `texgen` (`object`, `eye`, `q`, `mixed`, `sphere`, `normalize`:
+  GL_SPHERE_MAP of scaled normals with GL_NORMALIZE and lighting off) and
+  `texmat`
   (`affine`, `projective`, `q`, `stack`, `arrays`).
 - `cube` (GL_ARB_texture_cube_map): `faces` (24 directions, each texel of
   each face), `normal`, `reflection`, `precedence` (before
@@ -702,8 +728,8 @@ texel's edge.
 `gl-gpu: FAIL ...` with the first three wrong pixels (`x,y=got/want`
 RGBA) and a map of the lowest rows, `gl-gpu: info ...`, gl/'s own `gl:
 ...` log; the last line `gl-gpu: done: N failure(s) of M checks`. On
-record (reference setup, card B): the whole run 3116 checks, 0 failures
-(`make hw-test`, 2026-11-17); one forced FSAA level of every group
+record (reference setup, card B): the whole run 10063 checks, 0
+failures (2026-11-21); one forced FSAA level of every group
 takes about 6 s and 652 checks (2026-11-16).
 
 ### 2.7 gl-ref
@@ -722,7 +748,7 @@ and strings, its 8-bit storage of RGBA4/RGB5_A1/RGB5, its completeness
 rule, the card's 1/256 filter weights, GL 2.0's sizes that are not powers
 of two) print `gl-ref: known ...` with the reason and are not counted.
 Without libEGL it prints `gl-ref: skipped`. On record (reference host,
-Mesa 26.0.8, 2026-11-21): 1020 checks, 0 failures, 46 known.
+Mesa 26.0.8, 2026-11-21): 2242 checks, 0 failures, 96 known.
 
 Known differences on Mesa 26.0, each with its reason:
 
@@ -743,6 +769,16 @@ Known differences on Mesa 26.0, each with its reason:
   gl/ u fastest as the reference page says.
 - `eval`'s automatic normal over a reversed domain: Mesa 26.0 does not
   turn it over (ref/mesa's 27.0-devel does; inferred from the picture).
+- `select/polymode`: Mesa selects what the polygon mode would draw (a
+  polygon around the volume drawn as points or lines is no hit; GL 1.1
+  5.2: the polygon itself). `feedback/reset`: Mesa 26.0 writes
+  GL_LINE_TOKEN for every segment of lines, strips and loops.
+  `feedback/flat`, `feedback/flat-lines`: llvmpipe returns each vertex's
+  own colour under GL_FLAT. `feedback/edgeflag`: Mesa 26.0 writes nothing
+  for a primitive with an edge flag under GL_LINE and GL_POINT and leaves
+  out the edge the clipping adds.
+- `xform/vertex-w`'s lit part: Mesa's lights take the eye coordinates
+  undivided by w (`ffvertex_prog.c`).
 - The rasterisation groups: Mesa reports its own line width and point
   size ranges; its edge flags on strips differ; llvmpipe follows none of
   the card's line-stipple counter rules and draws smooth points and

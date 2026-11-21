@@ -544,42 +544,36 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 
 ## OpenGL
 
-- **The GL 1.1 entries that are stubs, and the limits left until a
-  program needs them.** 8 of the 336 entries are logged stubs, all
-  skeletons (the families: `gl/README.md`
-  "Not implemented"; the work: `docs/plans/gl11-plan.md`); 5 of the 238
-  `glGet` names of `gl/tests/gettab.h` wait for selection and feedback
-  (`test_gl_get` counts an unanswered name of a family in
-  `GT_OPEN_OWNERS` and does not fail it); what is refused and
+- **The GL 1.1 completion is not run in the guest, and its limits wait
+  for it.** Every GL 1.1 entry is implemented (`gl/README.md`), and the
+  whole `gl-gpu` run passes on the card (`gl/design.md` 5), but the new
+  scene groups have not run through `OPENGL32.DLL` in the guest; until
+  they do, `caps.c`'s `pending_limits[]` keep `GL_MAX_LIST_NESTING`,
+  `GL_MAX_ATTRIB_STACK_DEPTH`, `GL_MAX_CLIENT_ATTRIB_STACK_DEPTH`,
+  `GL_MAX_PIXEL_MAP_TABLE`, `GL_MAX_EVAL_ORDER`,
+  `GL_MAX_NAME_STACK_DEPTH` and the line width and point size ranges
+  (rule 1). Closes when: `gltest` passes the groups `lists`, `attrib`,
+  `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `read`,
+  `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`,
+  `texindex`, `stipple`, `logicop`, `edgeflag`, `wide`, `stencil`,
+  `light`, `xform`, `texgen`, `eval`, `select`, `feedback`, `basic`,
+  `index`, `accum`, and each row moves in a commit of `caps.c` alone.
+  Evidence: `docs/testing.md` 2.6, 3.2; `gl/design.md` 9.
+- **The WGL side of the GL 1.1 completion**: `wglUseFontBitmaps` and
+  `wglUseFontOutlines` (in `OPENGL32.DLL`, through the ICD's lists) have
+  no `gltest` case; `DrvShareLists` shares lists in gl/ but has no guest
+  case for them; `DrvCopyContext` answers failure although `gl_drv_copy`
+  works. Closes when: `gltest` cases judge the text of both functions
+  against GDI's glyphs, lists shared across contexts, and
+  `DrvCopyContext` calling `gl_drv_copy`. Evidence: `gl/design.md` 7.
+- **The limits left until a program needs them**: what is refused and
   the limits left by demand (two texture units and no
   `GL_EXT_secondary_color`, combine's operand limits, the lighting
-  limits, `glVertex4` with w != 1, read-backs, one GL thread at a time,
-  points and lines, no application multisampling, the WGL extension
-  strings) are each described in `gl/design.md` section 12. Closes per
-  family: implemented with its
+  limits, read-backs, one GL thread at a time, no application
+  multisampling, the WGL extension strings) are each described in
+  `gl/design.md` section 12. Closes per item: implemented with its
   `gl-gpu` scene and `gltest` case, or recorded as an accepted
-  exception. Evidence: `docs/roadmap.md` item 2; `gl/README.md`;
-  `gl/design.md` 12.
-- **GL_NORMALIZE is ignored while lighting is off.** `gl/ffmap.c` sets
-  the generators' `normalize_normals` only inside `lighting()`, so with
-  `GL_LIGHTING` off a sphere-map, reflection-map or normal-map generation
-  reads the normal unnormalised; GL 1.1 2.10.3 normalises whatever the
-  lighting, and so does the CPU pipeline (`test_gl_swtnl` builds those
-  programs with the normalisation added for its comparison and counts
-  them; host test, 2026-11-20). Closes when: the line moves into
-  `gl_ffmap_state`, the test no longer adds it, and a `texgen` scene with
-  a scaled normal passes on the card. Evidence: `gl/design.md` 5.
-- **NaN colour when the specular power overflows.** In
-  `shader/frontend/ffvs.c` `gen_lighting`, max(N.H, 0) >= 2 (unnormalised
-  normals) with a high shininess gives inf, and inf times 0 where N.L <=
-  0 is NaN; the interpreter saturates it to (0, 0, 0) where GL gives the
-  ambient term (probe: (0, 0, 0, 1) against (0.125, 0, 0, 1); host test,
-  2026-11-20; `test_gl_swtnl`'s random states keep clear of the case;
-  the CPU vertex pipeline gives GL's 0 for the term). What the card's
-  saturate does with the NaN is not measured. Closes when: the power is
-  limited to a large finite value before the N.L gate, `test_ffkeys`' Direct3D digest stays `1db68e48`
-  and `shader-gpu ff` passes. Evidence: `gl/design.md` 5;
-  `shader/frontend/design.md`.
+  exception. Evidence: `docs/roadmap.md` item 2; `gl/design.md` 12.
 - **Medal of Honor's glOrtho arguments** (the demo, the reference VM,
   2026-11-21): its `glOrtho` `GL_INVALID_VALUE` at renderer start is
   GL's answer (the check Mesa makes too); which six values the game
@@ -588,29 +582,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   run with the error log's values (`gl/design.md` 7) records them in
   `docs/compat.md`. Evidence: `docs/compat.md` "Demos and the NeHe
   lessons in the VM: first runs".
-- **The attribute stacks are not run in the guest, and DrvCopyContext
-  still answers failure**: `GL_MAX_ATTRIB_STACK_DEPTH` and
-  `GL_MAX_CLIENT_ATTRIB_STACK_DEPTH` (16) wait in `caps.c`'s
-  `pending_limits[]` (rule 1); `gl_drv_copy` works (`test_gl_attrib`)
-  but `gl32/icd.c`'s `DrvCopyContext` does not call it. Closes when:
-  `gltest attrib` passes and the rows move; `DrvCopyContext` calls
-  `gl_drv_copy` with a `gltest` case. Evidence: `gl/design.md` 7.
-- **The rasterisation groups are not run in the guest**, and the line
-  width (1 to 10, granularity 0.125) and point size (1 to 64,
-  granularity 0.0625) ranges wait in `caps.c`'s `pending_limits[]` (rule
-  1); on the card they pass (`docs/hw/3d.md` "Stipples, logic
-  operations, edge flags, wide and smooth primitives"). Closes when:
-  `gltest stipple logicop edgeflag wide stencil` passes and the rows
-  move. Evidence: `gl/design.md` 5, 12.
-- **Selection gets no edge flags**: `gl_select_draw` receives a
-  primitive's vertices without their flags, which feedback's polygon
-  modes need (GL 5.3). Closes when: selection and feedback are built with
-  the flags and a `feedback` scene judges them. Evidence: `gl/design.md`
-  2, 5.
-- **The texture groups are not run in the guest** (`tex1d`, `copytex`,
-  `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`); on the
-  card they pass (`gl/design.md` 5). Closes when: `gltest` passes them.
-  Evidence: `gl/design.md` 5.
 - **A 1D texture's mip level follows t**: it samples a 2D texture of one
   row, and the hardware's level of detail counts a t that varies across
   the primitive. Closes when: t is replaced by a constant for 1D units
@@ -625,30 +596,31 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   Closes when: the copy without transfer takes the 2D engine and
   `copypix` passes on the card and in the guest, or a program shows the
   CPU path is fast enough. Evidence: `gl/design.md` 5.
-- **A valid raster position is not a selection hit yet**: GL 5.2 counts
-  `glRasterPos` (and the pixel commands at a valid position) as hits;
-  `select.c` gets them through `gl_select_pixels`, which is a skeleton
-  while selection is not built. Closes when: selection is built and a
-  `select` scene judges it. Evidence: `gl/design.md` 2.
-- **The pixel groups are not run in the guest**, and
-  `GL_MAX_PIXEL_MAP_TABLE` (256) waits in `caps.c`'s `pending_limits[]`
-  (rule 1); on the card they pass (`gl/design.md` 5). Closes when:
-  `gltest` runs `pixstore rpos bitmap drawpix copypix zsrect read` and the
-  row moves. Evidence: `gl/design.md` 5.
-- **Display lists are not run on the card or in the guest**, and
-  `GL_MAX_LIST_NESTING` (64) waits in `caps.c`'s `pending_limits[]`
-  (rule 1). Closes when: `gl-gpu lists` in every configuration and
-  `gltest lists` pass, and the row moves. Evidence: `gl/design.md` 7;
-  `docs/testing.md` 2.6.
-- **Evaluators are not run in the guest**, and `GL_MAX_EVAL_ORDER` (30)
-  waits in `caps.c`'s `pending_limits[]` (rule 1); on the card the
-  `eval` group passes (`gl/design.md` 5). Closes when: `gltest eval`
-  passes and the row moves. Evidence: `gl/design.md` 5.
 - **The cost of the list branch in every list-able entry is not
   measured** (`glVertex3f` among them). Closes when: the Quake 2, Quake
   III and Unreal Tournament time demos run within the noise of
   `docs/compat.md`; if not, the hot entries get a second table reached
   through a context pointer. Evidence: `gl/design.md` 7.
+- **Two-sided lighting and the position's w, cases without a scene**:
+  points under two-sided lighting and polygons in `GL_POINT` mode, and
+  primitives with w = 0 or with w of mixed signs, are drawn but judged by
+  no scene. Closes when: `light` and `xform` scenes judge them on the
+  card and in the guest. Evidence: `gl/design.md` 5;
+  `docs/hw/3d.md` "Two-sided colours".
+- **glClear in selection and feedback still clears** (Mesa clears
+  nothing outside `GL_RENDER`; GL 1.1 does not say). Closes when:
+  `clear.c` follows Mesa or the behaviour is kept as a deviation with a
+  `select` scene. Evidence: `gl/design.md` 12.
+- **The cost of selection and feedback**: every draw in these modes
+  allocates about 124 bytes a vertex and sets the pipeline up per vertex.
+  Closes when: a program that picks or feeds back large meshes is timed,
+  or the allocation and setup go once a draw. Evidence: `gl/design.md`
+  5.
+- **NeHe lesson 32's picking is not run in the guest** with selection
+  built (the scene `select/pick` does what it does). Closes when: the
+  lesson's picking hits in the VM, recorded in `docs/compat.md`.
+  Evidence: `docs/compat.md` "Demos and the NeHe lessons in the VM:
+  first runs".
 - **The CPU vertex pipeline sets up its lights per vertex.**
   `gl_tnl_vertex` derives the lights and the normal matrix from the state
   at every call; feedback of a large lit mesh would want the setup once a
