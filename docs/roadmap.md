@@ -30,17 +30,13 @@ multi-monitor beyond clone mode, TV-out, video decode, power management
 the Windows 98 era can use, not only the subset the target games call,
 and the two OpenGL gates still open pass.
 
-**Missing today**: 65 of the 336 GL 1.1 entries are logged stubs (the
-attribute stacks, pixel rectangles, `glCopyTex*`, 1D textures, texture
-queries, edge flags, selection and feedback, stipples, logic
-operations); the list by family is `gl/README.md` "Not implemented";
-which programs of the era call which of them is `docs/compat.md` "Demos
-and the NeHe lessons in the VM: first runs".
-Texture borders, proxy textures and pixel-store row lengths and skips are
-refused (`gl/design.md` section 12). Besides the stubs, `gl/design.md`
-section 12 lists the deliberate deviations from GL 1.1 and the known
-limits; each either becomes GL 1.1's behaviour or stays as an accepted
-exception.
+**Missing today**: 8 of the 336 GL 1.1 entries are logged stubs
+(selection and feedback); the list by
+family is `gl/README.md` "Not implemented"; which programs of the era
+call which of them is `docs/compat.md` "Demos and the NeHe lessons in
+the VM: first runs". Besides the stubs, `gl/design.md` section 12 lists the
+deliberate deviations from GL 1.1 and the known limits; each either
+becomes GL 1.1's behaviour or stays as an accepted exception.
 
 **The plan** is `docs/plans/gl11-plan.md`: what is implemented and how,
 by work package, with its scenes. It implements display lists, the
@@ -53,9 +49,13 @@ pixel format; the state is kept and answered), the accumulation buffer
 texture borders (accepted, the border texels dropped) and, if its scene
 is not usable, `GL_POLYGON_SMOOTH` (plan section 2, decided for the
 owner's review). Built so far: the files every family is implemented in
-with their hooks and scene files; display lists (`gl/design.md` section
-7); evaluators and the CPU vertex pipeline that the raster position,
-selection and feedback use (sections 2 and 5); colour index and the accumulation buffer as exceptions, and
+with their hooks and scene files; display lists and the attribute stacks (`gl/design.md`
+section 7); evaluators, the pixel paths with the raster position, the texture
+entries with 1D textures and borders as exception E4, stipples, logic
+operations, edge flags, wide and smooth primitives (`GL_POLYGON_SMOOTH`
+drawn, so exception E5 is not needed), and the CPU
+vertex pipeline that the raster position, selection and feedback use
+(sections 2 and 5); colour index and the accumulation buffer as exceptions, and
 `glGet`/`glIsEnabled` checked against every name of GL 1.1's state
 tables (`gl/design.md` sections 10 and 12).
 

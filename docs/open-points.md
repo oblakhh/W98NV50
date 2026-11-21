@@ -545,14 +545,12 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 ## OpenGL
 
 - **The GL 1.1 entries that are stubs, and the limits left until a
-  program needs them.** 65 of the 336 entries are logged stubs, 40
-  skeletons and the forms derived from them (the families: `gl/README.md`
-  "Not implemented"; the work: `docs/plans/gl11-plan.md`); 44 of the 238
-  `glGet` names of `gl/tests/gettab.h` wait for those families
-  (attribute stacks 2, pixel transfer and maps 26, raster position 6,
-  stipples, logic operation and edge flag 4, 1D textures 1, selection
-  and feedback 5; `test_gl_get` counts an unanswered name
-  of a family in `GT_OPEN_OWNERS` and does not fail it); what is refused and
+  program needs them.** 8 of the 336 entries are logged stubs, all
+  skeletons (the families: `gl/README.md`
+  "Not implemented"; the work: `docs/plans/gl11-plan.md`); 5 of the 238
+  `glGet` names of `gl/tests/gettab.h` wait for selection and feedback
+  (`test_gl_get` counts an unanswered name of a family in
+  `GT_OPEN_OWNERS` and does not fail it); what is refused and
   the limits left by demand (two texture units and no
   `GL_EXT_secondary_color`, combine's operand limits, the lighting
   limits, `glVertex4` with w != 1, read-backs, one GL thread at a time,
@@ -582,23 +580,61 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   limited to a large finite value before the N.L gate, `test_ffkeys`' Direct3D digest stays `1db68e48`
   and `shader-gpu ff` passes. Evidence: `gl/design.md` 5;
   `shader/frontend/design.md`.
-- **GL errors the first runs of the demos and the NeHe lessons hit**
-  (the build of 0.9.0, the reference VM, 2026-11-20/21): the four Quake
-  III-engine games (Jedi Knight II, Elite Force single player, Soldier
-  of Fortune II, Medal of Honor) each log `glLockArraysEXT`
-  `GL_INVALID_VALUE` and then `glUnlockArraysEXT`
-  `GL_INVALID_OPERATION` once; Medal of Honor `glOrtho`
-  `GL_INVALID_VALUE`; NeHe 30 `glRotatef` `GL_INVALID_OPERATION`; NeHe
-  43 `glPushMatrix` `GL_STACK_OVERFLOW` and `glPopMatrix`
-  `GL_STACK_UNDERFLOW`; NeHe 46 `glEnable(GL_MULTISAMPLE_ARB)`
-  `GL_INVALID_ENUM`. Whether each is the program's own error, which GL
-  gives too, or gl/'s is not settled. Beside them, NeHe 41 needs
-  `GL_EXT_fog_coord`, NeHe 47 NVIDIA's `cgGL.dll`, and GLQuake asks for
-  `glColorTableEXT` (paletted textures, not offered: `docs/roadmap.md`
-  item 2). Closes per error: the call is reproduced in a scene or a host
-  test and either gl/ is fixed or the error is shown to be GL's answer,
-  recorded in `docs/compat.md`. Evidence: `docs/compat.md` "Demos and
-  the NeHe lessons in the VM: first runs".
+- **Medal of Honor's glOrtho arguments** (the demo, the reference VM,
+  2026-11-21): its `glOrtho` `GL_INVALID_VALUE` at renderer start is
+  GL's answer (the check Mesa makes too); which six values the game
+  passes is not on record. The other GL errors of the demos' and NeHe
+  lessons' first runs are settled in `docs/compat.md`. Closes when: a
+  run with the error log's values (`gl/design.md` 7) records them in
+  `docs/compat.md`. Evidence: `docs/compat.md` "Demos and the NeHe
+  lessons in the VM: first runs".
+- **The attribute stacks are not run in the guest, and DrvCopyContext
+  still answers failure**: `GL_MAX_ATTRIB_STACK_DEPTH` and
+  `GL_MAX_CLIENT_ATTRIB_STACK_DEPTH` (16) wait in `caps.c`'s
+  `pending_limits[]` (rule 1); `gl_drv_copy` works (`test_gl_attrib`)
+  but `gl32/icd.c`'s `DrvCopyContext` does not call it. Closes when:
+  `gltest attrib` passes and the rows move; `DrvCopyContext` calls
+  `gl_drv_copy` with a `gltest` case. Evidence: `gl/design.md` 7.
+- **The rasterisation groups are not run in the guest**, and the line
+  width (1 to 10, granularity 0.125) and point size (1 to 64,
+  granularity 0.0625) ranges wait in `caps.c`'s `pending_limits[]` (rule
+  1); on the card they pass (`docs/hw/3d.md` "Stipples, logic
+  operations, edge flags, wide and smooth primitives"). Closes when:
+  `gltest stipple logicop edgeflag wide stencil` passes and the rows
+  move. Evidence: `gl/design.md` 5, 12.
+- **Selection gets no edge flags**: `gl_select_draw` receives a
+  primitive's vertices without their flags, which feedback's polygon
+  modes need (GL 5.3). Closes when: selection and feedback are built with
+  the flags and a `feedback` scene judges them. Evidence: `gl/design.md`
+  2, 5.
+- **The texture groups are not run in the guest** (`tex1d`, `copytex`,
+  `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`); on the
+  card they pass (`gl/design.md` 5). Closes when: `gltest` passes them.
+  Evidence: `gl/design.md` 5.
+- **A 1D texture's mip level follows t**: it samples a 2D texture of one
+  row, and the hardware's level of detail counts a t that varies across
+  the primitive. Closes when: t is replaced by a constant for 1D units
+  (a key or coordinate change) with a `tex1d` scene that varies t, or a
+  program shows it does not matter. Evidence: `gl/design.md` 12.
+- **The cube-map proxy is refused** (`GL_INVALID_OPERATION`, logged).
+  Closes when: it records or zeroes a level like the 2D proxy, with a
+  `cube` scene. Evidence: `gl/design.md` 12.
+- **glCopyPixels of colours goes through the CPU**: the source is read
+  back, transferred and uploaded again, also when no transfer operation
+  is set, where a 2D-engine copy into the scratch texture would do.
+  Closes when: the copy without transfer takes the 2D engine and
+  `copypix` passes on the card and in the guest, or a program shows the
+  CPU path is fast enough. Evidence: `gl/design.md` 5.
+- **A valid raster position is not a selection hit yet**: GL 5.2 counts
+  `glRasterPos` (and the pixel commands at a valid position) as hits;
+  `select.c` gets them through `gl_select_pixels`, which is a skeleton
+  while selection is not built. Closes when: selection is built and a
+  `select` scene judges it. Evidence: `gl/design.md` 2.
+- **The pixel groups are not run in the guest**, and
+  `GL_MAX_PIXEL_MAP_TABLE` (256) waits in `caps.c`'s `pending_limits[]`
+  (rule 1); on the card they pass (`gl/design.md` 5). Closes when:
+  `gltest` runs `pixstore rpos bitmap drawpix copypix zsrect read` and the
+  row moves. Evidence: `gl/design.md` 5.
 - **Display lists are not run on the card or in the guest**, and
   `GL_MAX_LIST_NESTING` (64) waits in `caps.c`'s `pending_limits[]`
   (rule 1). Closes when: `gl-gpu lists` in every configuration and
@@ -629,11 +665,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   next complete target). What NVIDIA's drivers of 2003 did is not
   known. Closes when: a program shows which one it expects. Evidence:
   `gl/design.md` 12.
-- **glClear under a partial stencil write mask clears every stencil
-  bit** (logged once). Whether CLEAR_BUFFERS honours STENCIL_FRONT_MASK
-  is not measured; Mesa draws a quad for masked clears. Closes when:
-  measured on the card and either used or replaced by a quad. Evidence:
-  `gl/design.md` 12.
 - **GL's switch point c = 0.5** (LINEAR magnification with
   NEAREST_MIPMAP_* minification): what the card does for lambda in
   (0, 0.5] is not measured; the scenes keep away from it. Closes when: a
@@ -653,8 +684,9 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   `gl/design.md` 6.
 - **Forced FSAA, not done or not judged**: a resolve straight into the
   window (one pass less; the copy is 0.37 ms a frame at 1024x768x32 on
-  card B, about 5 % of Quake III's frame at 4x); POINT_SMOOTH,
-  LINE_SMOOTH and wide points or lines under a forced level; a changed
+  card B, about 5 % of Quake III's frame at 4x); point and line
+  smoothing are off under a forced level, and fractional widths and
+  sizes go in coarser steps there; a changed
   setting reaches a live window only at its next size; the 128 MB VRAM
   margin is a guess, the check counts only the buffer objects that
   exist, and its fallback ran on the host only (on the 1 GB card the
@@ -664,14 +696,10 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   single-sampled picture and Z; no forced-FSAA run on the test PC.
   Closes per item. Evidence: `gl/design.md` 6, 12;
   `docs/compat.md` "Forced FSAA in the OpenGL games".
-- **Smooth points and lines are untested, two optional Quake 2
-  extensions are not built.** `GL_POINT_SMOOTH` and `GL_LINE_SMOOTH`
-  reach the hardware without a scene; `GL_SGIS_multitexture` and
-  `GL_EXT_point_parameters` (Quake 2 uses them when offered) are not
-  implemented. Closes when: a `basic` scene judges the smooth forms on
-  the card and in `gltest`; each extension is built with its scene and
-  `caps.c` row, or recorded as not planned. Evidence: `gl/design.md` 12
-  and 13.
+- **Two optional Quake 2 extensions are not built**:
+  `GL_SGIS_multitexture` and `GL_EXT_point_parameters` (Quake 2 uses
+  them when offered). Closes when: each is built with its scene and
+  `caps.c` row, or recorded as not planned. Evidence: `gl/design.md` 13.
 - **To verify: two 3D contexts under load at once.** A GL program and a
   Direct3D program drawing at the same time (two channels, two PGRAPH
   contexts switching) are on record only with test loads (four channels
@@ -814,17 +842,13 @@ known of each is there and in `docs/ddi/runtime.md`.
 
 ## Applications
 
-- **Jedi Knight II's menu shows wrong colours on the screen** after the
-  game's first gamma ramp: the capture device shows the menu's grey as
-  green and its blue as magenta while a GDI screenshot of the same menu
-  is right; in the game the frames are neutral in colour but about twice
-  as bright as the screenshots. Elite Force Holomatch and Soldier of
-  Fortune II set the same kind of ramp and look right (capture frames
-  and COM1, the reference VM, 2026-11-20). Whether the LUT's first load
-  after boot, the ramp's upload or the capture is at fault is not known.
-  Closes when: the cause is found and the capture of the menu matches
-  the screenshot. Evidence: `docs/compat.md` "Demos and the NeHe lessons
-  in the VM: first runs"; `core/disp/design.md` 10 (the LUT).
+- **Jedi Knight II's brightness in play**: the capture frames are about
+  twice as bright as the GDI screenshots, what the Quake III engine's
+  overbright ramp does, while the run's `qconsole.log` says "0
+  overbright bits" (the reference VM, 2026-11-20). Closes when: a run
+  with `+set r_ignorehwgamma 1` shows the capture and the screenshot
+  alike, recorded in `docs/compat.md`. Evidence: `docs/compat.md` "Demos
+  and the NeHe lessons in the VM: first runs".
 - **3DMark2000**: its CPU test reports that it cannot run (the message
   not read; the guest CPU has SSE); the two Image Quality tests and runs
   at 32 bpp or another resolution are not run. Closes when: one run

@@ -299,15 +299,19 @@ directly (`gl/hwstate.c`).
 | Lighting (`light.c`; GL 1.1 2.13) | GL's lights by type (w 0 directional, a cutoff of 180 a point light, else a spot light) in the generators' slot order, the material, the light model's ambient and the normal matrix (the inverse of the modelview's upper-left 3x3) as vertex constants, `GL_COLOR_MATERIAL` as material sources; `ffvs_key.gl_light` gives GL's rules: the infinite viewer at +z, the spot rho^exponent inside the cutoff, no range, max(N.L, 0) not clamped at 1, max(N.H, 0)^shininess where N.L > 0, and GL 1.1's single colour (the specular term in the primary colour before the clamp, no specular add). A light's position goes through the modelview at the `glLight` call and its spot direction through the upper-left 3x3; a directional light with a cutoff has one spot factor, folded into its colours. Light and material colours are kept as given. `GL_EXT_rescale_normal` multiplies the factor 1/sqrt(m31^2 + m32^2 + m33^2) of the inverse modelview into the normal matrix's constants; the programs are the ones without it |
 | Texture coordinate generation, the texture matrix, projection (`texgen.c`; 2.10.4, 2.10.2) | per component (`ffvs_key.tc_glgen`): OBJECT_LINEAR, EYE_LINEAR (the plane kept as p M^-1 at the `glTexGen` call, as GL defines it), SPHERE_MAP with GL's eye down -z, REFLECTION_MAP and NORMAL_MAP; the planes as vertex constants (`FFVS_C_TEXGEN`); then the unit's texture matrix on all four coordinates (Direct3D's COUNT4) where it is not the identity, and the division by q per fragment (PROJECTED) where q may not be 1 (a generated q, a matrix whose last row is not (0, 0, 0, 1), a q in the draw's coordinates) |
 | Cube maps (`GL_ARB_texture_cube_map`) | a cube binding beside the 2D one per unit (a default cube map per context) and an enable that wins over `GL_TEXTURE_2D`; six faces' chains in `g3d_tex`'s cube layout (each face one face stride on), a TIC entry of target CUBE and a sampler clamping every axis (`G3D_SAMPLER_CUBE`: the card filters within a face and pulls in the opposite edge under WRAP). An incomplete cube map (completeness per face, with the base and maximum level) leaves the unit off. `GL_TEXTURE_WRAP_R` (GL 1.2) is kept and answered while the extension is reported |
-| Alpha test, blending, depth test and mask, depth range, stencil, colour mask, culling, polygon mode, polygon offset, scissor, line width, point size (`hwstate.c`) | 3D-class state, each sequence checked against Mesa's `nv50_state.c` and `nv50_state_validate.c` (rule 5); comparison functions, blend factors and stencil operations pass GL's own numbers (the 3D class takes them, `nouveau_gldefs.h`) |
+| Alpha test, blending, depth test and mask, depth range, stencil, colour mask, culling, polygon mode, polygon offset, scissor, line width, point size, line and polygon stipple, logic operation, point, line and polygon smoothing (`hwstate.c`) | 3D-class state, each sequence checked against Mesa's `nv50_state.c` and `nv50_state_validate.c` (rule 5); comparison functions, blend factors and stencil operations pass GL's own numbers (the 3D class takes them, `nouveau_gldefs.h`) |
+| Stipples, logic operation (`state.c`, `hwstate.c`; GL 1.1 3.4.2, 3.5.2, 4.1.9) | `LINE_STIPPLE` = pattern << 8 \| (factor - 1); `POLYGON_STIPPLE_PATTERN` with the rows byte-swapped and hardware row i taking GL's row (h - 1 - i) mod 32, sent again with `glPolygonStipple`, a pop of the pattern's group and a new drawable (`GL_D_STIPPLE`); `glPolygonStipple`/`glGetPolygonStipple` unpack and pack the 32 x 32 `GL_BITMAP` with the pixel store; `LOGIC_OP_ENABLE` and `LOGIC_OP` with GL's numbers, blending off while it is on (`docs/hw/3d.md` "Stipples, logic operations, edge flags, wide and smooth primitives") |
+| Edge flags (`glEdgeFlag`, the edge-flag array; 2.6.2) | a primitive keeps a flag a vertex from its first `GL_FALSE` flag on; separate triangles, quadrilaterals and polygons under a polygon mode other than `GL_FILL` are sent as `VB_ELEMENT_U32` index runs with `EDGEFLAG` between them inside one begin/end (Mesa's former `nv50_push.c`), from immediate mode, `glDrawArrays`/`glDrawElements` (the array or the current flag) and the expanded draws; `glArrayElement` sets the current flag (2.8) |
+| Wide and smooth points and lines, `GL_POLYGON_SMOOTH` | `LINE_WIDTH` and `POINT_SIZE` up to 10 and 64, the smooth enables; under forced FSAA point and line smoothing are off (as Mesa's state tracker does with multisampling) |
+| `glClear` under a partial stencil write mask | `CLEAR_BUFFERS` writes every stencil bit, so the stencil part is a quad through `meta.c` with `GL_REPLACE` under the mask (`clear.c`); the colour and depth parts stay the hardware's clear |
 | `glShadeModel(GL_FLAT)` | a bit of the pixel key (`ffps_key.flat`): the colours are flat inputs of the pixel program, from the provoking vertex by `PROVOKING_VERTEX_LAST`. The hardware's `SHADE_MODEL` FLAT alone holds the colour at the provoking vertex's c / w, wrong under perspective (`docs/hw/3d.md`; scene `basic/flat-clip`, 2026-11-17) |
 | `GL_DITHER` (on by default) | at 16 bpp the generators' ordered dither, as Direct3D's `DITHERENABLE`; nothing at 32 bpp |
 | `glDrawBuffer(GL_FRONT)` (and `FRONT_LEFT`, `LEFT`, `FRONT_AND_BACK`) | drawing goes to the back buffer and `glFlush`/`glFinish` present it through `gl_os.front` when something was sent since the last time; `GL_BACK_LEFT`/`GL_BACK_RIGHT` are the back buffer (no stereo formats) |
-| `glReadPixels` | colour: kick, a 2D-engine copy of the rectangle into the staging buffer, wait, the CPU converts and flips (pack alignment). Depth and stencil: rows of the Z32_S8_X24 buffer copied out by M2MF after `GRAPH_SERIALIZE` (the 2D engine has no format for it; on the card the depth float is in bytes 0-3 and the stencil in byte 4), depths clamped and converted by table 4.7, stencil indices masked |
+| `glReadPixels` | colour: kick, a 2D-engine copy of the rectangle into the staging buffer, wait, the CPU converts, applies the transfer operations and packs it by the pack state (the pixel core, below). Depth and stencil: rows of the Z32_S8_X24 buffer copied out by M2MF after `GRAPH_SERIALIZE` (the 2D engine has no format for it; on the card the depth float is in bytes 0-3 and the stencil in byte 4), depths scaled, biased, clamped and converted by table 4.7, stencil indices shifted, offset, mapped and masked, also packed as `GL_BITMAP` |
 | Display lists (`glNewList` ... `glCallList`) | no hardware form: a list records the commands and replays them through the same `gli_` functions (section 7) |
 | `glHint` | the five GL 1.1 targets are kept and none is followed (fog per pixel, perspective-correct interpolation); a mode not followed is logged once a target |
 
-**Textures** (`tex.c`; GL 1.1 3.8):
+**Textures** (`tex.c`, `teximage.c`, `tex_int.h`; GL 1.1 3.8, 6.1.3, 6.1.4):
 
 - Objects by the application's names in a hash table per namespace (the
   first games never call `glGenTextures`; it reserves names, an object
@@ -324,7 +328,40 @@ directly (`gl/hwstate.c`).
   luminance-alpha in two through TIC swizzles (Mesa's rows: L8
   `R R R 1`, A8 `0 0 0 R`, I8 `R R R R`, L8A8 `R R R G`). Every GL 1.1
   colour format and type, and `GL_BGR_EXT`/`GL_BGRA_EXT`, is converted by
-  the CPU with the unpack alignment.
+  the CPU through the pixel core (above) under the whole unpack store and
+  the transfer operations; `GL_COLOR_INDEX` images of every type and
+  `GL_BITMAP` become colours through the I_TO_R/G/B/A maps; unsigned
+  bytes under an identity transfer take a direct conversion. A border
+  and a sub-image's part on it are skipped like the unpack skips.
+- 1D textures: a binding a unit and a default object for
+  `GL_TEXTURE_1D`, stored as a 2D chain of height 1 and sampled as 2D
+  with t clamped to the edge; `glTexImage1D` and `glTexSubImage1D` are
+  the 2D calls with one row. The enables go cube map, 2D, 1D.
+- `glCopyTexImage1D/2D`, `glCopyTexSubImage1D/2D` (3.8.2): after the
+  forced-FSAA resolve and `GRAPH_SERIALIZE`. The read-back path, for any
+  base format and with the transfer operations: the rectangle copied by
+  the 2D engine into the staging buffer in bands, made RGBA as
+  `glReadPixels` does, written into the level as an upload's rows. The
+  blit path, for RGB and RGBA storage under an identity transfer from a
+  32-bpp drawable: one 2D blit from the colour buffer into the level with
+  `DV_DY` -1 from the top row, `ORIGIN_CENTER`, the destination
+  `RGBA8_UNORM` or `RGBX8_UNORM`; it gives exactly the read-back path's
+  texels (`docs/hw/3d.md` "OpenGL's conventions"). From B5G6R5 the engine
+  expands components by bit replication, not by 4.3.2's rounding, so
+  16-bpp drawables take the read-back path. Pixels outside the drawable
+  leave their texels as they were.
+- `glGetTexImage` (6.1.4): the level copied raw by the 2D engine into the
+  staging buffer in bands, made RGBA by table 6.1 (a luminance is the
+  group's R, as Mesa reads 6.1.4) and packed under the pack state,
+  without pixel transfer (6.1.4 applies none). `glGetTexLevelParameter`
+  (6.1.3, table 6.18): width and height with the border, the internal
+  format as given (1 for a level not defined), the border, 8 bits for
+  each component the base format has.
+- Proxies (`GL_PROXY_TEXTURE_1D`/`2D`) record a level the chain could
+  hold or zero it; `glPrioritizeTextures` keeps the values and
+  `glAreTexturesResident` answers `GL_TRUE` (VRAM only).
+- On the card: every group, under every forced FSAA level, 8012 checks,
+  0 failures (`gl-gpu`, card B, 2026-11-21).
 - Uploads: the converted rows go into the vertex ring, and the 2D engine
   copies them raw into the level (R8_UNORM, B5G6R5 and BGRA8 copies of
   the stored bytes) after `GRAPH_SERIALIZE`, in order with the draws: a
@@ -353,6 +390,76 @@ directly (`gl/hwstate.c`).
   whatever texture it samples (13 bits, 8 of them the fraction: -16 to
   15 255/256); `GL_SGIS_texture_lod`'s base and maximum level are the
   TIC entry's first and last level, its LOD clamps the TSC's.
+
+**Pixels** (`pixel.c`, `rpos.c`, `drawpix.c`, `meta.c`, `fb.c`; GL 1.1
+3.6, 3.7, 4.3).
+
+- *The pixel core* (`pixel.c`): the whole pixel store in both
+  directions (row length, skip rows and pixels, alignment, swap bytes,
+  LSB first; 3.6.3 table 3.1, 4.3.2 table 4.5), `glPixelTransfer`,
+  `glPixelMap`/`glGetPixelMap` (sizes 1 to `GL_PIXEL_MAP_MAX` 256, the
+  I_TO_x, I_TO_I and S_TO_S maps powers of two; colour maps floats
+  clamped to [0, 1], index maps integers). The row functions unpack a
+  row of client groups to RGBA floats or bytes, indices or depths and
+  pack them back, with tables 3.4 and 4.7's conversions (luminance into
+  R, G, B and out as R + G + B) and, when asked, the transfer
+  operations: RGBA scale, bias and `GL_MAP_COLOR`; index shift and
+  offset, an index that becomes a colour through I_TO_R/G/B/A (every
+  pixel format is RGBA), one that stays an index through I_TO_I; stencil
+  shift, offset and `GL_MAP_STENCIL`; depth scale and bias. A row that
+  needs no conversion is copied.
+- *The raster position* (`rpos.c`, 2.12): `glRasterPos4f` (the 23 other
+  forms derive from it) is a vertex through the CPU vertex pipeline from
+  the current values (`gl_tnl_in_current`, `gl_tnl_vertex`). It is valid
+  when its clip mask is 0 (inside the view volume and every enabled clip
+  plane); then the window coordinates with the clip w, the colour (the
+  lit one under lighting), both units' coordinates and the eye distance
+  are kept. An invalid position leaves the other values as they were.
+- *Window-coordinate quads* (`meta.c`): `gl_meta_begin` saves what the
+  transform and rasterisation of a quad depend on and sets the modelview
+  and texture matrices to the identity, a projection onto the drawable's
+  window coordinates, the whole drawable as viewport and both ends of the
+  depth range to the raster z, so a quad lands at that window depth
+  exactly; the vertices' z is minus the eye distance, so fog reads it
+  (the fog distance mode as |z_eye| meanwhile). Lighting, generation,
+  clip planes, culling, polygon modes and offset, stipple and smoothing
+  are off; with `GL_META_TEX` unit 0 samples a given texture with
+  `GL_REPLACE` and the other units are off. `gl_meta_vertex`,
+  `gl_meta_quads`, `gl_meta_rect` draw; `gl_meta_end` puts everything
+  back. The tests, blending, masks, fog and the logic operation stay the
+  program's.
+- *`glBitmap`* (3.7): no texture of its own. The bitmap is unpacked
+  under the unpack state without transfer; its lower left corner is
+  floor(x_rp + 0.0001 - x_orig) (and the same in y, as Mesa); each run of
+  set bits of a row is one quad of the raster colour, textured by the
+  program's units at the raster texture coordinates and fogged at the
+  raster distance. Then the position moves by (xmove, ymove).
+- *`glDrawPixels`* of colours, luminance and colour indices (3.6.4): the
+  CPU unpacks and transfers the rows into the context's scratch texture
+  (RGBA8, a power of two from 64 to 2048 a side, grown on demand; a
+  larger image is drawn in tiles), and one quad through `meta.c` draws
+  it as unit 0 under `GL_NEAREST`. Group (n, m) covers the fragments
+  whose centres lie in [x_rp + zx n, x_rp + zx (n + 1)) x [y_rp + zy m,
+  y_rp + zy (m + 1)) (`glPixelZoom`, negative factors mirroring), so
+  every sample of a pixel takes its group under forced FSAA. Exception
+  D1: the fragments are not textured by the program's units (logged
+  once a context when one is on).
+- *`glCopyPixels`* of `GL_COLOR` (4.3.3): the source rectangle's part
+  inside the drawable is read as `glReadPixels` reads it (after the
+  resolve under forced FSAA), transferred by the CPU and drawn as above.
+- *Depth and stencil rectangles* (`glDrawPixels` and `glCopyPixels` of
+  `GL_DEPTH_COMPONENT` and `GL_STENCIL_INDEX`; exception D2, `fb.c`
+  `gl_fb_write_zs`): the generated pixel programs have no depth output,
+  so the buffer's elements are copied out by M2MF, merged by the CPU and
+  copied back, a band at a time, every sample of a pixel under forced
+  FSAA. Depths obey the scissor, the depth test with its function and
+  the depth mask (without the test nothing is written); stencil indices
+  the scissor and the stencil write mask. No colour fragment is made,
+  and the stencil and alpha tests do not apply.
+- On the card the pixel groups (`pixstore`, `rpos`, `bitmap`,
+  `drawpix`, `copypix`, `zsrect`, the `read` additions) pass in every
+  configuration, forced FSAA 2x, 4x, 8x and B5G6R5 among them: 1812
+  checks, 0 failures (`gl-gpu`, card B, 2026-11-21).
 
 **The program cache, constants, bindings** (`draw.c`): fixed-function
 keys hashed, looked up linearly by hash in a table of 128 programs
@@ -458,7 +565,9 @@ last, then puts the current colour, normal and texture coordinates back
 maps the one with the most coordinates (a missing t or r 0, q 1; unit
 0's coordinates); in two dimensions `GL_AUTO_NORMAL` with a vertex map
 gives the normalised dp/du x dp/dv (the domain's sign included, by the
-quotient rule for `VERTEX_4`) and wins over the normal map. The
+quotient rule for `VERTEX_4`; scaled before its square root, so very
+small and very large patches give a unit normal) and wins over the
+normal map. The
 colour-index maps are kept and answered and evaluate to nothing
 (exception E1). `glMapGrid`, `glEvalPoint` and `glEvalMesh1/2` in
 `GL_POINT`, `GL_LINE` and (2D) `GL_FILL`, drawn as one quad strip a row,
@@ -591,8 +700,9 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   336-entry table; `DrvReleaseContext` kicks and unbinds;
   `DrvShareLists(a, b)` gives b a's texture names and display lists,
   both or neither: it is refused when b has lists or texture names of its
-  own (`gl_drv_share`, section 2); `DrvCopyContext` and the layer-plane exports answer failure
-  (no overlay planes). Every export arrives on the calling application
+  own (`gl_drv_share`, section 2); `DrvCopyContext` answers failure
+  (`gl_drv_copy` exists, the shell does not call it yet), and so do the
+  layer-plane exports (no overlay planes). Every export arrives on the calling application
   thread, never with the Win16 lock held (`docs/ddi/runtime.md` 15a), so
   the ICD may wait for the GPU and call USER inside an export.
 - **One GL thread at a time**: the current context is a process-wide
@@ -680,6 +790,42 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
     its old definition. A namespace holds at most 2^20 names
     (`glGenLists` beyond: `GL_OUT_OF_MEMORY`); one image node at most
     256 MiB.
+- **Attribute stacks** (`attrib.c`, `attrib.h`; GL 1.1 6.1.14). Each
+  stack has 16 entries (`GL_ATTRIB_DEPTH`, `GL_CATTRIB_DEPTH`),
+  allocated at the first push; a push beyond is `GL_STACK_OVERFLOW`, a
+  pop of an empty stack `GL_STACK_UNDERFLOW`, without another effect, and
+  the server pair is `GL_INVALID_OPERATION` between `glBegin` and
+  `glEnd`. An entry holds its mask and a copy of what a group can
+  restore; a pop restores only its mask's groups by the Attribute column
+  of tables 6.5-6.33:
+  - the state block by the field table `gl_attrib_fields` (`attrib.h`):
+    every field of `struct gl_state` has exactly one group, except the
+    enable words, restored bit by bit (an enable belongs to
+    `GL_ENABLE_BIT` and to its own group: `GL_FOG` to `GL_FOG_BIT` too,
+    the units' texture enables to `GL_TEXTURE_BIT`, the map enables to
+    `GL_EVAL_BIT`); `test_gl_attrib` fails on a field without a row;
+  - `GL_CURRENT_BIT`: the colour, every unit's coordinates, the normal,
+    the index, the edge flag and the raster position with its valid bit;
+    `GL_TRANSFORM_BIT`: the matrix mode and the clip planes as kept, in
+    eye coordinates; `GL_LIST_BIT`: the list base;
+  - `GL_TEXTURE_BIT`: the active unit, each unit's environment, combine
+    state and LOD bias, its 1D, 2D and cube bindings, and the parameters
+    of the objects bound at the push. As in Mesa a binding comes back by
+    its name (a name deleted since is bound anew as an empty object) and
+    the saved parameters go in through `glTexParameter` for each one that
+    differs.
+  After a pop the dirty groups of every popped group are marked, and
+  `GL_COLOR_MATERIAL` follows its rule: an enable that goes off keeps the
+  colour it tracked, one that is on after the pop gives the tracked
+  material the current colour (2.13.3). The client stack keeps both
+  pixel stores (`GL_CLIENT_PIXEL_STORE_BIT`) and the arrays, the client
+  unit and the lock range (`GL_CLIENT_VERTEX_ARRAY_BIT`); its pop drops
+  the locked copies as a `gl*Pointer` call does. `gl_drv_copy(src, dst,
+  mask)` is a push on src and a pop on dst through the same functions,
+  texture bindings as names in dst's namespace; it answers 0 for src ==
+  dst and refuses a NULL context or a dst inside `glBegin`, logged once
+  (`GL_LOG_COPYCTX`). On the card: `gl-gpu attrib` 611 checks, and 407
+  under each forced FSAA level, 0 failures (card B, 2026-11-21).
 - **Errors**: each generated entry leaves its number in `gl_entry_cur`,
   and `gl_error` logs the first GL error of each entry and process with
   the entry's name and, for an enumerated argument, its value;
@@ -811,8 +957,19 @@ from the specification and independent of gl/: the environment and
 combine modes through the generated pixel programs in the interpreter
 against GL 1.1's table 3.11 and the extensions' text, fog, lighting and
 coordinate generation against the specification's formulas, the CPU
-vertex pipeline against the generated vertex program (section 5),
-display lists (`test_gl_list`: the encoding, every generated saver's
+vertex pipeline against the generated vertex program (section 5), the
+pixel core against a reference written from 3.6 and 4.3.2
+(`test_gl_pixel`, 559 checks, also the raster position and the pixel
+commands over the fake channel) and `glReadPixels` (`test_gl_read`, 724
+checks), the texture image commands (`test_gl_teximage`, 150 checks:
+`glCopyTex*` into the six storages at 32 and 16 bpp by both paths,
+`glGetTexImage`, `glGetTexLevelParameter`, proxies, priorities,
+residency, the 1D enable; `test_gl_tex` 6832 checks), the
+rasterisation methods (`test_gl_state`: the stipple, logic operation,
+edge-flag and smoothing methods' values), the attribute stacks
+(`test_gl_attrib`, 763 checks: the field
+table covers `struct gl_state` as laid out, every field and enable
+comes back from its group's pop and from no other), display lists (`test_gl_list`: the encoding, every generated saver's
 round trip, names, nesting, images, arrays, sharing, memory; 810
 checks), every
 `glGet` and `glIsEnabled` name of `gettab.h` on a new context
@@ -908,9 +1065,15 @@ Deliberate, each logged once where a program can run into it:
   the unit off (GL 1.3 3.8.15 and 3.8.10); Mesa takes the next enabled
   target with a complete texture.
 - A depth read gives the stored float whatever depth bits the pixel
-  format names (16 and 24 alike); a stencil read as `GL_BITMAP` is
-  refused; pixel transfer (scale, bias, maps) is not applied.
-- `glClear` under a partial stencil write mask clears every stencil bit.
+  format names (16 and 24 alike).
+- Pixel rectangles (section 5): exception D1, `glDrawPixels` and
+  `glCopyPixels` are not textured by the program's units (GL textures
+  them at the raster position's coordinates); exception D2, their depth
+  and stencil forms make no colour fragment and pass no stencil or alpha
+  test. The quads of `glBitmap`, `glDrawPixels` and `glCopyPixels` are
+  fogged at the raster distance taken as positive: under
+  `GL_EYE_PLANE`'s signed distance a raster position behind the eye is
+  fogged as if in front.
 - The default texture (name 0) is each context's own, also when contexts
   share their names (the later specifications' rule; GL 1.1 does not
   say).
@@ -918,8 +1081,22 @@ Deliberate, each logged once where a program can run into it:
   recorded but not stored; level 0 re-specified at another size drops
   the other levels (GL keeps them, incomplete); with
   `GL_TEXTURE_BASE_LEVEL` above 0 the base level must have the storage
-  the chain was made for. Pixel store: the alignment only; row lengths
-  and skips are refused.
+  the chain was made for.
+- **Texture borders** (exception E4): border 1 is accepted, the interior
+  stored and the border texels dropped; the sizes, `GL_TEXTURE_BORDER`
+  and the sub-image offsets (from -border) keep the border; sampling
+  beyond the edge follows the wrap mode with `GL_TEXTURE_BORDER_COLOR`.
+  Logged once a context ("border texels dropped (E4)"). Mesa strips the
+  border instead.
+- 1D textures sample a 2D texture of one row: the hardware's level of
+  detail takes t into account, so a t that varies across a primitive
+  changes the mip level; `glTexCoord1` and coordinates with s only are
+  not affected.
+- The cube-map proxy (`GL_PROXY_TEXTURE_CUBE_MAP_ARB`) is
+  `GL_INVALID_OPERATION`, logged once. The internal formats 1 to 4 in
+  `glCopyTexImage` are `GL_INVALID_VALUE` (Mesa: `GL_INVALID_ENUM`).
+  `glGetTexLevelParameter`'s internal format of a level not defined is 1
+  (Mesa: `GL_RGBA`).
 - The LOD bias and the LOD clamps are the TSC's: a bias beyond 15 either
   way is 15, `GL_TEXTURE_MIN_LOD` below 0 is 0, `GL_TEXTURE_MAX_LOD` above
   15 is 15 (4.8 fixed point). One texture on two units with different
@@ -961,11 +1138,14 @@ Deliberate, each logged once where a program can run into it:
   or deleted, or the last context goes: the ICD is not told of a
   window's end and looks with `IsWindow` then. A resize shows one frame
   at the old size.
-- Points and lines are one pixel wide (the reported ranges);
-  `POINT_SMOOTH` and `LINE_SMOOTH` reach the hardware untested.
+- Line widths up to 10 and point sizes up to 64 are drawn, but the
+  ranges reported stay 1 until the guest has run their scenes (rule 1;
+  `caps.c`'s `pending_limits[]`: widths 1 to 10 in eighths, sizes 1 to
+  64 in sixteenths, the card's steps). Smooth points cover about 10 %
+  less than GL's disc. Under forced FSAA point and line smoothing are
+  off.
 - `glDrawRangeElements` trusts its range: an index outside it reads
-  zeros (GL: undefined). Edge flags are recorded, `glEdgeFlag` is a stub,
-  and polygon modes show every edge.
+  zeros (GL: undefined).
 - Under forced FSAA the depth buffer is Z32_S8_X24 under every pixel
   format (8 bytes a sample at 4x and 8x also without stencil); the swap
   resolves into the drawable's single-sampled buffer and copies that,

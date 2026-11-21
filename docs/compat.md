@@ -108,7 +108,7 @@ Contents:
 | Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
 | The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
 | The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's not run | [OpenGL in the games directory](#opengl-in-the-games-directory) |
-| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM (first runs, 2026-11-20/21); Serious Sam and Medal of Honor call stubs; Jedi Knight II's menu shows wrong colours on the screen | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM (first runs, 2026-11-20/21); Serious Sam and Medal of Honor call stubs; Jedi Knight II's menu is in false colours on the capture device only | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Unreal (1998): the Sound Blaster Live! "Special Edition" demo | none | no OpenGL renderer (Glide, PowerVR SGL, software only); not run | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | NeHe OpenGL lessons 1-48 (VC++ builds) | OpenGL | 46 open a window and draw; 41 quits (no `GL_EXT_fog_coord`), 47 needs `cgGL.dll`; 16 call stubs | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
@@ -2052,12 +2052,12 @@ What the files show against what the OpenGL plan
 ### Demos and the NeHe lessons in the VM: first runs
 
 **State: every demo with an OpenGL renderer starts and reaches play;
-Serious Sam and Medal of Honor call stubs; Jedi Knight II's menu shows
-wrong colours on the screen; 46 of the 48 NeHe lessons draw, 16 of them
+Serious Sam and Medal of Honor call stubs; Jedi Knight II's menu is in
+false colours on the capture device only; 46 of the 48 NeHe lessons draw, 16 of them
 call stubs.** Card B through nv50gl.dll in the VM, 2026-11-20 and
 2026-11-21, the build of 4138744 (nv50gl.dll 0.9.0, before the GL 1.1
-completion, `docs/plans/gl11-plan.md`), the driver's vsync setting off, sound on
-(SB16). First runs only: started, played or watched for a minute,
+completion, `docs/plans/gl11-plan.md`), the driver's vsync setting
+off, sound on (SB16). First runs only: started, played or watched for a minute,
 quit; nothing measured beyond one timedemo. What each program logs as
 a stub (`<name> not implemented`, once per process) or as a GL error
 (`<entry>: GL error ...; the first from this entry`) is the ICD's debugcon
@@ -2080,7 +2080,8 @@ repository; how each is installed and started: [tests/games.md](../tests/games.m
 
 None of these runs logged a `FAULT`, an `[E]` line or a fence timeout
 (debugcon and COM1 of both sessions). The pictures (capture frames and
-GDI screenshots) look right by eye apart from Jedi Knight II's menu.
+GDI screenshots) look right by eye apart from Jedi Knight II's menu on
+the capture device.
 
 **Jedi Knight II's menu on the screen.** The GDI screenshot of the main
 menu is right (grey title, dark blue background); the capture device's
@@ -2093,17 +2094,28 @@ to 8, the same ramp) the capture frames are neutral in colour and about
 twice as bright as the screenshots (20, 20, 36 against 33, 33, 71), what a
 ramp reaching full at 128 does. Elite Force Holomatch and Soldier of
 Fortune II set the same ramp and their frames are right in colour
-(capture frames and COM1, 2026-11-20). Open: `docs/open-points.md`,
+(capture frames and COM1, 2026-11-20). The false colours are the capture
+device's own mode for dark-blue full frames (`docs/hw/display.md` "The
+capture device": the frame's YCbCr shown as RGB; the border reads 128,
+0, 128 instead of black); the ramp reaches the LUT as the game gives it
+(`core/disp/design.md` 10). The doubled brightness in play is what the
+Quake III engine's overbright ramp does; this run's `qconsole.log` says
+"0 overbright bits", so a retest decides it: `docs/open-points.md`,
 "Applications".
 
 **The array-lock errors.** Jedi Knight II, Elite Force (single player),
 Soldier of Fortune II and Medal of Honor, all Quake III engine
 derivatives, each log `glLockArraysEXT: GL error 501 (GL_INVALID_VALUE)`
 and then `glUnlockArraysEXT: GL error 502 (GL_INVALID_OPERATION)` once:
-a lock gl/ refuses (by the spec's rule for a count of 0 or less), and
-the unlock that follows it. The pictures are not affected as far as seen.
-Elite Force Holomatch does not log it in its run. This and the other GL
-errors in the tables are open: `docs/open-points.md`, "OpenGL".
+a lock with a count of 0, which `GL_EXT_compiled_vertex_array` refuses
+(Mesa gives the same error), and the unlock that follows it without a
+lock. The games' own error, not the driver's; the pictures are not
+affected. Elite Force Holomatch does not log it in its run. Medal of
+Honor's `glOrtho` `GL_INVALID_VALUE` is GL's answer to its arguments (the
+check Mesa makes too), from the game's `DrawBackground` timing at
+renderer start; which arguments it passes is open (`docs/open-points.md`,
+"OpenGL"; the driver's log line of a GL error names them, `gl/design.md`
+7).
 
 **Installing and starting them** is `tests/games.md`. What the
 programs do on the way: GLQuake's setup finds the Quake folder by itself
@@ -2128,16 +2140,16 @@ from their imports:
 | Lessons | Stubs called (and what gl/ logs besides) |
 | --- | --- |
 | 1-11, 16, 18-20, 23, 25-27, 29, 31, 33-35, 38, 40, 42, 45, 48 | none (19 and 21 log `glHint` for point and line smoothing "kept, not followed") |
-| 12, 28, 30, 44 | `glGenLists`, `glNewList`, `glEndList`; `glCallList` draws nothing; 30 also `glRotatef` GL_INVALID_OPERATION |
+| 12, 28, 30, 44 | `glGenLists`, `glNewList`, `glEndList`; `glCallList` draws nothing; 30 also `glRotatef` GL_INVALID_OPERATION (the lesson's own error: a `glRotatef` after `glBegin` inside its list) |
 | 17, 21, 24 | the same and `glListBase`; `glCallLists` draws nothing (21 did not end on Esc and was closed with WM_CLOSE) |
 | 13 (`wglUseFontBitmaps`) | `glGenLists`, `glListBase`, `glPushAttrib`, `glPopAttrib`, `glRasterPos2f`; `glCallLists` draws nothing |
 | 14, 15 (`wglUseFontOutlines`), 39 | `glGenLists`, `glNewList`, `glEndList`, `glListBase`, `glPushAttrib`, `glPopAttrib`; `glCallLists` draws nothing |
-| 43 (FreeType) | as 14, and `glRasterPos2f`; `glPushMatrix` GL_STACK_OVERFLOW and `glPopMatrix` GL_STACK_UNDERFLOW |
+| 43 (FreeType) | as 14, and `glRasterPos2f`; `glPushMatrix` GL_STACK_OVERFLOW and `glPopMatrix` GL_STACK_UNDERFLOW, which came from the `glPushAttrib` stub: with the attribute stacks the matrix mode is kept and both stacks balance (`test_gl_attrib` replays its calls) |
 | 32 (picking) | the list entries, `glLoadName`; `glCallLists` draws nothing |
 | 22 (bump mapping) | `glPixelTransferf` |
 | 36 (radial blur) | `glCopyTexImage2D` |
 | 37 (cel shading) | `glTexImage1D`; `glBindTexture(GL_TEXTURE_1D)` and `glTexParameteri` GL_INVALID_OPERATION; `glEnable(GL_TEXTURE_1D)` "drawn as if it were off" |
-| 46 (FSAA) | none; `glEnable`/`glDisable(GL_MULTISAMPLE_ARB)` GL_INVALID_ENUM (it asks for `WGL_ARB_multisample` and draws without it) |
+| 46 (FSAA) | none; `glEnable`/`glDisable(GL_MULTISAMPLE_ARB)` GL_INVALID_ENUM, GL's answer without `GL_ARB_multisample` (the lesson asks for `WGL_ARB_multisample`, draws without it and calls `glEnable` regardless) |
 | 41 (volumetric fog) | quits before its window: it requires `GL_EXT_fog_coord` (its own check, no message) |
 | 47 (Cg) | does not start: `cgGL.dll` is not on the machine (Windows' "Error Starting Program") |
 

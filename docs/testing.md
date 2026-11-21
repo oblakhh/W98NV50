@@ -120,16 +120,32 @@ in this order:
      generated table against `gl/gen/gl11.in`, the stubs' error and log
      line, the strings, the log line of the first GL error of an entry),
      `test_gl_state` (initial values and errors through glGet, every
-     emitter's methods, context and drawable switches, glHint's log
+     emitter's methods, the stipple, logic operation, edge-flag and
+     smoothing methods among them, context and drawable switches, glHint's log
      line), `test_gl_matrix` (the matrix entries against GL's formulas,
      the stacks, the fixed-function vertex program in the interpreter),
      `test_gl_imm` (immediate mode for all ten primitive types, the ring
      layout, ffmap's keys), `test_gl_read` (glReadPixels in every colour
-     format, both types and every alignment at BGRA8 and B5G6R5, depth
-     and stencil, the copy out), `test_gl_scenes` (every card scene
+     format and type under the whole pack state and the transfer
+     operations at BGRA8 and B5G6R5, depth and stencil, stencil as
+     GL_BITMAP, the copy out), `test_gl_pixel` (the pixel core against a
+     reference written from 3.6 and 4.3.2: the layout, every format and
+     type both ways, the transfer operations and maps; the raster
+     position, glBitmap, glDrawPixels, glCopyPixels and the depth and
+     stencil rectangles over the fake channel), `test_gl_attrib` (the
+     field table against `struct gl_state`, every field and enable back
+     from its own group's pop only, the stacks' limits and errors, the
+     texture units, colour material, the methods sent again after a pop,
+     the client stack, gl_drv_copy), `test_gl_teximage` (a picture in
+     the colour buffer through glCopyTex* into the six storages at 32 and
+     16 bpp by both paths, levels, sub-images, clipping by the drawable,
+     1D, borders; glGetTexImage's formats, types and alignment;
+     glGetTexLevelParameter, proxies, priorities, residency, the 1D
+     enable), `test_gl_scenes` (every card scene
      through gl/ without a GL error), `test_gl_tex` (texture names, every
-     storage format from every client format and type, the unpack
-     alignment, sub-images, completeness, the environment's five modes on
+     storage format from every client format and type, the unpack store
+     and transfer through the pixel core, colour-index images, 1D
+     textures, proxies, borders, sub-images, completeness, the environment's five modes on
      six base formats against GL 1.1's table 3.11, the TIC/TSC entries,
      `GL_CLAMP` with and without `GL_OPT_CLAMP_SPEC`, the TIC cache going
      round its 2048 entries, deferred frees, `gl_drv_share`, BGR/BGRA
@@ -513,7 +529,57 @@ within the resolve's rounding.
   depths' largest distance from their plane printed in units of 2^-24),
   `stencil` (clears and stencil operations as bytes, the seven types,
   clipping, Quake III's `r_measureOverdraw` count; without stencil bits
-  GL_INVALID_OPERATION).
+  GL_INVALID_OPERATION), `types` (colours in every type, table 4.7),
+  `transfer` (colour scale, bias and maps, depth scale and bias, the
+  stencil shift, offset and map on what is read), `stencil-bitmap`
+  (stencil indices as GL_BITMAP in both bit orders from a bit offset).
+- `stipple`: `polygon`, `polygon-anchor` (anchored to the window),
+  `line`, `line-strip`, `line-factor`, `line-polymode` (the counter in
+  polygon mode GL_LINE); `logicop`: `ops` (the sixteen operations at both
+  depths), `dither`; `edgeflag`: `triangles`, `quads`, `polygon`,
+  `arrays`; `wide`: `lines`, `points`, `smooth-lines`, `smooth-points`
+  (coverage sums within a tolerance), `smooth-polygons`;
+  `stencil/clear-mask` (a clear under a partial stencil write mask). The
+  hardware facts these measure are `docs/hw/3d.md` "Stipples, logic
+  operations, edge flags, wide and smooth primitives".
+- `tex1d`: `basic`, `mipmap` (the level by lambda with t constant),
+  `enable` (`GL_TEXTURE_2D` wins), `subimage`, `errors`; `copytex`:
+  `image` (into level 0 and levels 1-4), `sub` (clipped by the drawable;
+  the 1D forms), `formats` (every base internal format), `paths` (the
+  blit and the read-back give the same texels), `fsaa` (the resolved
+  colours), `expand` (every 5- and 6-bit value from B5G6R5: the rule the
+  2D engine follows printed); `getteximage`: `formats`, `types`,
+  `levels`; `texlevel/params`; `proxy/levels`; `texborder/e4`;
+  `texindex/maps` (colour-index bytes and bitmaps through the shift,
+  offset and I_TO_x maps).
+- `attrib`: one scene a group (`current`, `point`, `line`, `polygon`,
+  `polygon-stipple`, `pixel-mode`, `lighting`, `fog`, `depth-buffer`,
+  `accum-buffer`, `stencil-buffer`, `viewport`, `transform`, `enable`,
+  `color-buffer`, `hint`, `eval`, `list`, `texture`, `scissor`: set,
+  push, change, pop, then `glGet` and a picture compared), `all`,
+  `depth` (16 deep, the 17th push overflowing), `client`.
+- `pixstore`: `unpack` (glDrawPixels under row lengths, skips, every
+  alignment and swapped bytes), `swap`, `pack` (glReadPixels under the
+  pack state, the bytes between the groups untouched), `bitmap`
+  (GL_BITMAP's bit order, row length in bits, skip pixels).
+- `rpos`: `transform` (every form of glRasterPos through the matrices,
+  viewport and depth range, the current colour, coordinates and
+  distance), `clip` (outside the view volume or a clip plane invalid, on
+  the boundary valid), `lit` (the lit colour), `texgen` (generated and
+  transformed coordinates).
+- `bitmap`: `glyph`, `move` (the position moves, also off the window),
+  `invalid` (an invalid position draws nothing with any of the three
+  commands), `scissor` (the scissor, the depth test at the raster depth,
+  blending), `textured` (at the raster texture coordinates), `fog` (at
+  the raster distance).
+- `drawpix`: `formats` (every colour format in every type), `zoom`
+  (whole, mirrored and fractional factors), `transfer`, `maps`
+  (`GL_MAX_PIXEL_MAP_TABLE`), `index`, `index-transfer`, `blend`,
+  `depth-test`, `clip`; `copypix`: `color` (zoomed, mirrored, onto
+  itself), `transfer`, `clip`; `zsrect`: `depth` (depths under the depth
+  test, mask and scissor), `stencil` (indices under the write mask and
+  scissor; bytes, bitmaps, shift, offset, map), `transfer`, `copy`
+  (glCopyPixels of depth and stencil).
 - `tex`: `formats` (24 internal and client format pairs), `env` (the four
   GL 1.1 modes on six base formats), `filter`, `mipmap` (every
   minification filter at levels of detail -1 to 7.25), `wrap` (REPEAT and
@@ -677,6 +743,23 @@ Known differences on Mesa 26.0, each with its reason:
   gl/ u fastest as the reference page says.
 - `eval`'s automatic normal over a reversed domain: Mesa 26.0 does not
   turn it over (ref/mesa's 27.0-devel does; inferred from the picture).
+- The rasterisation groups: Mesa reports its own line width and point
+  size ranges; its edge flags on strips differ; llvmpipe follows none of
+  the card's line-stipple counter rules and draws smooth points and
+  polygons aliased.
+- `texborder/e4`: Mesa strips a texture border (sizes without it,
+  border 0, offset -1 refused).
+- `attrib/enable`: Mesa's `pop_enable_group` does not restore the light
+  enables (GL 1.1 table 6.10 lists them under lighting/enable);
+  `attrib/color-buffer` after `glDrawBuffer(GL_NONE)` and back: on the
+  pbuffer Mesa's draws reach no buffer `glReadPixels` reads.
+- The pixel groups: Mesa reads swapped bytes wrongly together with
+  skips; it does not fog bitmaps, and a bitmap takes the current instead
+  of the raster texture coordinates; `glDrawPixels` leaves out the index
+  shift and offset and the stencil map; maps of different sizes map
+  wrongly; `GL_LUMINANCE_ALPHA` reads 0 in the 32-bit integer types.
+  `GL_STENCIL_INDEX` and `GL_BITMAP` make Mesa print without end, so
+  those parts are skipped on it.
 - `cube/incomplete-2d`: Mesa takes the next enabled target with a
   complete texture (`texstate.c` `update_ff_texture_state`), gl/ the
   cube map, the first enabled one, which leaves the unit off when it is
