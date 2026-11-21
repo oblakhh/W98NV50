@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * drawpix.c - bitmaps and pixel rectangles (GL 1.1 3.6.4, 3.6.5, 3.7,
- * 4.3.3; docs/plans/gl11-plan.md WP3): glBitmap, glDrawPixels,
+ * 4.3.3; docs/history/plans/gl11-plan.md WP3): glBitmap, glDrawPixels,
  * glCopyPixels, glPixelZoom.
  *
  * All three draw at the current raster position (rpos.c) and draw

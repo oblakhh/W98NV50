@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * test_gl_select.c - selection and feedback (GL 1.1 5.2, 5.3;
- * docs/plans/gl11-plan.md WP7) against records computed by hand: a 64 x 48
+ * docs/history/plans/gl11-plan.md WP7) against records computed by hand: a 64 x 48
  * drawable under the identity matrices, so window x = (x + 1) 32, y =
  * (y + 1) 24, z = (z + 1) / 2. Selection: the hit records at the name
  * stack's changes and at glRenderMode, the depths' scale, clipping,

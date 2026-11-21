@@ -47,7 +47,7 @@ void gl_drv_context_destroy(struct gl_context *c);      /* not while current */
  * its own already (named ones; the default texture is each context's) */
 int  gl_drv_share(struct gl_context *a, struct gl_context *b);
 /* wglCopyContext(src, dst, mask): the attribute groups of mask (the
- * glPushAttrib bits) from src into dst (attrib.c, docs/plans/gl11-plan.md
+ * glPushAttrib bits) from src into dst (attrib.c, docs/history/plans/gl11-plan.md
  * WP2; WP8 wires DrvCopyContext to it): a push on src and a pop on dst,
  * texture bindings taken as names in dst's namespace. 0 (also for
  * src == dst), or non-zero: refused (a NULL context, or dst inside

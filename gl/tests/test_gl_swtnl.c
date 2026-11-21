@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* test_gl_swtnl.c - the CPU's vertex pipeline (gl/swtnl.c; docs/plans/
+/* test_gl_swtnl.c - the CPU's vertex pipeline (gl/swtnl.c; docs/history/plans/
  * gl11-plan.md WP7a) on the host:
  *   - the differential test: random GL state (modelview, projection,
  *     lights of every type, materials of both faces, the colour material,

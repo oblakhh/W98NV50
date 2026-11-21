@@ -32,7 +32,7 @@
 #define GL_PROJ_DEPTH       2       /* GL_MAX_PROJECTION_STACK_DEPTH */
 #define GL_TEX_DEPTH        2       /* GL_MAX_TEXTURE_STACK_DEPTH (applied since G21: ffmap.c) */
 #define GL_MAX_DIM       8192       /* drawable and viewport size (RT_HORIZ; caps.c) */
-/* the limits of the GL 1.1 completion (docs/plans/gl11-plan.md 5): the
+/* the limits of the GL 1.1 completion (docs/history/plans/gl11-plan.md 5): the
  * sizes the packages build to; caps.c reports each only after its scene
  * passed (pending_limits[], rule 1) */
 #define GL_LIST_NESTING    64       /* GL_MAX_LIST_NESTING (WP1, lists/nesting) */
@@ -222,7 +222,7 @@ struct gl_state {
      * kept (p M^-1 at glTexGen) */
     GLenum gen_mode[GL_TEX_UNITS][4];
     GLfloat gen_obj[GL_TEX_UNITS][4][4], gen_eye[GL_TEX_UNITS][4][4];
-    /* ---- the GL 1.1 completion's state (docs/plans/gl11-plan.md 3.2),
+    /* ---- the GL 1.1 completion's state (docs/history/plans/gl11-plan.md 3.2),
      * each with its attribute group (GL 1.1 tables 6.5-6.33) and its
      * initial value (state.c gl_state_init) */
     GLushort line_stipple;          /* GL_LINE_STIPPLE_PATTERN: 0xffff (GL_LINE_BIT; WP5) */
@@ -514,7 +514,7 @@ struct gl_context {
     } stat;
     u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */
     struct gl_texobj *unit_obj[GL_TEX_UNITS];    /* the texture it samples (gl_tex_touch), NULL: none */
-    /* ---- the GL 1.1 completion's state (docs/plans/gl11-plan.md 3.2),
+    /* ---- the GL 1.1 completion's state (docs/history/plans/gl11-plan.md 3.2),
      * each with its attribute group and initial value (context.c) */
     /* current values (table 6.5, GL_CURRENT_BIT) */
     GLfloat index;                  /* GL_CURRENT_INDEX: 1 (WP9, E1) */
@@ -564,7 +564,7 @@ struct gl_context {
 #define GL_LOG_GET      0x200u      /* glGet of a value not answered (get.c) */
 #define GL_LOG_READ     0x400u      /* glReadPixels of a type not implemented (fb.c) */
 #define GL_LOG_MATBEGIN 0x20000u    /* glMaterial between glBegin and glEnd (light.c, E3) */
-/* the GL 1.1 completion's (docs/plans/gl11-plan.md 2) */
+/* the GL 1.1 completion's (docs/history/plans/gl11-plan.md 2) */
 #define GL_LOG_DRAWPIX_TEX 0x40000u /* D1: a pixel rectangle while a texture unit is on (WP3) */
 #define GL_LOG_POLYSMOOTH  0x80000u /* E5: GL_POLYGON_SMOOTH drawn aliased (WP5) */
 #define GL_LOG_ACCUM    0x100000u   /* E2: glAccum without an accumulation buffer (WP9) */
@@ -822,7 +822,7 @@ static __inline void gl_set4(struct gl_val *r, u32 kind, GLdouble a, GLdouble b,
 
 /* ------------------------------------------------------------ the GL 1.1 completion's hooks */
 
-/* docs/plans/gl11-plan.md 3.3: what the packages' files give the rest of
+/* docs/history/plans/gl11-plan.md 3.3: what the packages' files give the rest of
  * gl/, each a skeleton (no effect, or 0) until its package builds it.
  *
  * Getters: get.c's query asks them in this order after its own values and

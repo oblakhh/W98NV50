@@ -42,7 +42,7 @@ static u32 edge_writes(u32 *vals, u32 *nidx)
     return n;
 }
 
-/* docs/plans/gl11-plan.md WP5: the rasterisation state and what goes to
+/* docs/history/plans/gl11-plan.md WP5: the rasterisation state and what goes to
  * the channel for it (nv50_state.c's sequences, hwstate.c) */
 static void wp5(void)
 {
@@ -713,7 +713,7 @@ int main(void)
         G(DeleteLists)(1, 1);
         CHECK(G(IsList)(1) == GL_FALSE);
     }
-    /* docs/plans/gl11-plan.md WP0: the evaluator map enables (their own
+    /* docs/history/plans/gl11-plan.md WP0: the evaluator map enables (their own
      * word, gl_state.eval_en) and GL_INDEX_LOGIC_OP are recorded and
      * answered like the other enables not drawn yet */
     {

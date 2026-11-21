@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * eval.c - evaluators (GL 1.1 5.1; docs/plans/gl11-plan.md WP6): glMap1,
+ * eval.c - evaluators (GL 1.1 5.1; docs/history/plans/gl11-plan.md WP6): glMap1,
  * glMap2, glMapGrid, glEvalCoord (the d and v forms derive from the f
  * ones, tools/gen/gldispatch.py), glEvalPoint, glEvalMesh, glGetMap, and
  * glGet's grid values. The map enables are gl_state.eval_en (state.c

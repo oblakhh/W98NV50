@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * attrib.h - what attrib.c (docs/plans/gl11-plan.md WP2) tells its host
+ * attrib.h - what attrib.c (docs/history/plans/gl11-plan.md WP2) tells its host
  * test about the attribute groups: the field table of struct gl_state and
  * the group of each enable. test_gl_attrib.c checks with them that every
  * field of struct gl_state has exactly one group (or is an enable word,

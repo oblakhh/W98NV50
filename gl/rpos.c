@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * rpos.c - the current raster position (GL 1.1 2.12; docs/plans/
+ * rpos.c - the current raster position (GL 1.1 2.12; docs/history/plans/
  * gl11-plan.md WP3): glRasterPos4f, which the other 23 forms derive from
  * (tools/gen/gldispatch.py: z 0 and w 1 where a form has none), and
  * glGet's GL_CURRENT_RASTER_* values.

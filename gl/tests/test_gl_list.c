@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* test_gl_list.c - display lists (gl/list.c, gl/gen/gl_list.c; GL 1.1 5.4;
- * docs/plans/gl11-plan.md WP1): the encoding (nodes, chunks, a node larger
+ * docs/history/plans/gl11-plan.md WP1): the encoding (nodes, chunks, a node larger
  * than a chunk), every generated saver's round trip (a command called
  * directly, compiled and called, compiled and executed leaves the same
  * context and the same draw), what GL_COMPILE does not execute and what is

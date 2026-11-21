@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * meta.c - drawing in window coordinates with the context's own pipeline
- * (docs/plans/gl11-plan.md WP3): what glBitmap, glDrawPixels and
+ * (docs/history/plans/gl11-plan.md WP3): what glBitmap, glDrawPixels and
  * glCopyPixels (drawpix.c) and a clear that the hardware's clear cannot
  * do (clear.c) draw their fragments with.
  *

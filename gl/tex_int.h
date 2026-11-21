@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * tex_int.h - what tex.c gives teximage.c (docs/plans/gl11-plan.md WP4):
+ * tex_int.h - what tex.c gives teximage.c (docs/history/plans/gl11-plan.md WP4):
  * the image targets, the image specification shared by glTexImage1D/2D
  * and glCopyTexImage1D/2D, and the texel rows into a level.
  */

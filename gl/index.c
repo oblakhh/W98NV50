@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * index.c - colour index (docs/plans/gl11-plan.md WP9, exception E1):
+ * index.c - colour index (docs/history/plans/gl11-plan.md WP9, exception E1):
  * glIndex (every form derives from glIndexf, tools/gen/gldispatch.py),
  * glIndexMask, glClearIndex, glGet's index values.
  *

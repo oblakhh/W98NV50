@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * list.c - display lists (GL 1.1 5.4; docs/plans/gl11-plan.md WP1):
+ * list.c - display lists (GL 1.1 5.4; docs/history/plans/gl11-plan.md WP1):
  * glNewList, glEndList, glCallList(s), glGenLists, glDeleteLists,
  * glIsList, glListBase, the list names shared by DrvShareLists, and
  * glGet's GL_LIST_* values.

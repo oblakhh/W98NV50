@@ -1,4 +1,4 @@
-# gl_list.in - display lists (GL 1.1 5.4; docs/plans/gl11-plan.md WP1): what each entry of
+# gl_list.in - display lists (GL 1.1 5.4; docs/history/plans/gl11-plan.md WP1): what each entry of
 # gl_impl.in does between glNewList and glEndList (tools/gen/gldispatch.py). Every name of
 # gl_impl.in stands here once; fields are separated by tabs:
 #

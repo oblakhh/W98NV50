@@ -2,7 +2,7 @@
 /*
  * teximage.c - the texture image commands beyond glTexImage2D and
  * glTexSubImage2D (GL 1.1 3.8.1-3.8.3, 6.1.3, 6.1.4;
- * docs/plans/gl11-plan.md WP4): 1D textures, glCopyTexImage1D/2D,
+ * docs/history/plans/gl11-plan.md WP4): 1D textures, glCopyTexImage1D/2D,
  * glCopyTexSubImage1D/2D, glGetTexImage, glGetTexLevelParameter, and
  * glGet's GL_TEXTURE_BINDING_1D. The image specification itself is
  * tex.c's (tex_int.h).

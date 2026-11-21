@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * scenes_list.c - the scenes of display lists (docs/plans/gl11-plan.md 5,
+ * scenes_list.c - the scenes of display lists (docs/history/plans/gl11-plan.md 5,
  * WP1; GL 1.1 5.4): `lists` (compile, compile-execute, nested, nesting,
  * calllists, state, texture, arrays, redefine, delete, in-begin, errors;
  * share is gltest's: it needs two contexts). Written against the GL API

@@ -235,7 +235,7 @@ def derive(name, params, impl):
         return m.group(1) + "Matrixf", None     # converted through a float copy
     if name == "PixelStoref" and "PixelStorei" in impl:
         return "PixelStorei", ["pname", "(GLint)param"]
-    # the GL 1.1 completion (docs/plans/gl11-plan.md 3.1)
+    # the GL 1.1 completion (docs/history/plans/gl11-plan.md 3.1)
     m = re.match(r"^RasterPos([234])([sifd])(v?)$", name)
     if m and "RasterPos4f" in impl and name != "RasterPos4f":
         n = int(m.group(1))
@@ -564,7 +564,7 @@ def gen(ents, impl, outdir, xents=(), lst=None, lorder=()):
     h.append("extern const char *const gl_entry_names[GL_E_COUNT];")
     h.append("/* entries with a gli_ function (gl_impl.in) or derived from one: 1, a generated stub: 0. A")
     h.append(" * gli_ skeleton that still calls gl_stub_hit counts as 1: the open entries are")
-    h.append(" * the gl_stub_hit calls in gl/'s files (docs/plans/gl11-plan.md 3.1) */")
+    h.append(" * the gl_stub_hit calls in gl/'s files (docs/history/plans/gl11-plan.md 3.1) */")
     h.append("extern const unsigned char gl_entry_implemented[GL_E_COUNT];")
     h.append("")
     h.append("/* one pointer type per entry (the scenes and the shells call through these) */")

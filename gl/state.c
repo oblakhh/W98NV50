@@ -3,7 +3,7 @@
  * state.c - the state tracker: GL 1.1's per-fragment and rasterisation
  * state with its initial values (GL 1.1 tables 6.x) and the dirty groups
  * the emitters follow (hwstate.c, gl_int.h GL_D_*). The pixel store is
- * pixel.c's, the display lists list.c's (docs/plans/gl11-plan.md WP0).
+ * pixel.c's, the display lists list.c's (docs/history/plans/gl11-plan.md WP0).
  *
  * Errors follow the specification: an enum outside the accepted set is
  * GL_INVALID_ENUM, a negative size GL_INVALID_VALUE, any of these between

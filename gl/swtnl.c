@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * swtnl.c - the CPU's vertex pipeline (docs/plans/gl11-plan.md WP7a):
+ * swtnl.c - the CPU's vertex pipeline (docs/history/plans/gl11-plan.md WP7a):
  * one vertex through GL's transform (GL 1.1 2.10), lighting (2.13, both
  * faces), coordinate generation (2.10.4) and the texture matrices, the
  * clipping of points, lines and polygons against the view volume and the

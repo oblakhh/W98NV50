@@ -140,7 +140,7 @@ struct gls_gl {
     gl_pfn_TexGeni TexGeni;
     gl_pfn_TexGenfv TexGenfv;
     gl_pfn_TexCoord3f TexCoord3f;
-    /* the rest of GL 1.1's entries, in the table's order (docs/plans/gl11-plan.md
+    /* the rest of GL 1.1's entries, in the table's order (docs/history/plans/gl11-plan.md
      * 3.4: the packages' scenes call any entry without changing this file) */
     gl_pfn_NewList NewList;
     gl_pfn_EndList EndList;

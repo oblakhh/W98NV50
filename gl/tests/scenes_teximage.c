@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_teximage.c - the scenes of texture images
- * (docs/plans/gl11-plan.md 5, WP4): `tex1d`, `copytex`, `getteximage`,
+ * (docs/history/plans/gl11-plan.md 5, WP4): `tex1d`, `copytex`, `getteximage`,
  * `texlevel`, `proxy`, `texborder` (E4), `texindex`. Written against the
  * GL API and judged against scenes.c's model (scenes_int.h).
  *

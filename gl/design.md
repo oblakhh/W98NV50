@@ -1067,7 +1067,7 @@ Deliberate, each logged once where a program can run into it:
   targets while `GL_ARB_texture_cube_map` is reported (Unreal Tournament
   2003 sets it on its cube maps): a program probing for
   `GL_INVALID_ENUM` sees a GL 1.2 answer under a 1.1 version string.
-- **Colour index** (exception E1 of `docs/plans/gl11-plan.md`): no pixel
+- **Colour index** (exception E1 of `docs/history/plans/gl11-plan.md`): no pixel
   format is colour-index (an 8-bpp desktop gets the system's renderer,
   section 9), and every context keeps the index state as GL 1.1 says for
   an RGBA context: all `glIndex` forms (allowed between `glBegin` and

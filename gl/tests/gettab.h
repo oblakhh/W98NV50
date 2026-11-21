@@ -5,7 +5,7 @@
  * command is glGetBooleanv, glGetIntegerv, glGetFloatv, glGetDoublev or
  * glIsEnabled), with its count, how the integer and boolean queries
  * convert it (6.1.2), its initial value and the file that answers it
- * (docs/plans/gl11-plan.md WP9). Walked by gl/tests/test_gl_get.c (a new
+ * (docs/history/plans/gl11-plan.md WP9). Walked by gl/tests/test_gl_get.c (a new
  * context: every value exact) and by the scene basic/get-all
  * (scenes_get.c: through the GL API, also on Mesa and in the guest).
  *

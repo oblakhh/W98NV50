@@ -515,7 +515,7 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_COLOR_BUFFER_BIT               0x00004000
 #define GL_ACCUM_BUFFER_BIT               0x00000200
 
-/* ---- the rest of GL 1.1's values (docs/plans/gl11-plan.md 3.2): every
+/* ---- the rest of GL 1.1's values (docs/history/plans/gl11-plan.md 3.2): every
  * GL 1.1 name of Mesa's GL/gl.h is in this header from here on */
 
 /* Lines (table 6.12) */

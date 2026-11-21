@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * accum.c - the accumulation buffer (docs/plans/gl11-plan.md WP9,
+ * accum.c - the accumulation buffer (docs/history/plans/gl11-plan.md WP9,
  * exception E2): glAccum, glClearAccum, glGet's accumulation values.
  *
  * No pixel format has an accumulation buffer (cAccumBits 0: a buffer

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * scenes_pixel.c - the scenes of pixels (docs/plans/gl11-plan.md 5, WP3):
+ * scenes_pixel.c - the scenes of pixels (docs/history/plans/gl11-plan.md 5, WP3):
  * `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect` (D2) and
  * the `read` additions. Written against the GL API and judged against
  * scenes.c's model (scenes_int.h).

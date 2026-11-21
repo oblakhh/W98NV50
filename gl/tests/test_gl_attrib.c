@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* test_gl_attrib.c - the attribute stacks (attrib.c, docs/plans/gl11-plan.md
+/* test_gl_attrib.c - the attribute stacks (attrib.c, docs/history/plans/gl11-plan.md
  * WP2): every field of struct gl_state belongs to exactly one group (its
  * row in attrib.c's table, the rows covering the structure as the compiler
  * lays it out) and comes back from a pop of that group and of no other;

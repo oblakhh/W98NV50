@@ -353,7 +353,7 @@ extern const gl_proc gl_entry_table[GL_E_COUNT];
 extern const char *const gl_entry_names[GL_E_COUNT];
 /* entries with a gli_ function (gl_impl.in) or derived from one: 1, a generated stub: 0. A
  * gli_ skeleton that still calls gl_stub_hit counts as 1: the open entries are
- * the gl_stub_hit calls in gl/'s files (docs/plans/gl11-plan.md 3.1) */
+ * the gl_stub_hit calls in gl/'s files (docs/history/plans/gl11-plan.md 3.1) */
 extern const unsigned char gl_entry_implemented[GL_E_COUNT];
 
 /* one pointer type per entry (the scenes and the shells call through these) */

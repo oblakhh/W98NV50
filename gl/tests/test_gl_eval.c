@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * test_gl_eval.c - evaluators (GL 1.1 5.1; docs/plans/gl11-plan.md WP6)
+ * test_gl_eval.c - evaluators (GL 1.1 5.1; docs/history/plans/gl11-plan.md WP6)
  * against a reference written from the specification: every map is a
  * Bezier curve or tensor-product patch, evaluated here by de Casteljau's
  * construction in double (independent of eval.c's Horner scheme), its

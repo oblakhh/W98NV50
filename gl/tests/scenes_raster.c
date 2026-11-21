@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * scenes_raster.c - the scenes of rasterisation (docs/plans/gl11-plan.md
+ * scenes_raster.c - the scenes of rasterisation (docs/history/plans/gl11-plan.md
  * 5, WP5): `stipple` (the polygon stipple and its anchoring, the line
  * stipple along segments, strips and loops, its repeat factor and its
  * counter in polygon mode GL_LINE), `logicop` (the sixteen operations at
@@ -1030,7 +1030,7 @@ static void s_smooth_lines(struct gls *e)
         coverage(e, 4.5, 20.3, 44.5, 20.3, w * 0.5, w * 0.5, 0, &o);
         sums[i] = o.sum;
     }
-    {   /* the granularity the card takes (a note: docs/plans/gl11-plan.md M5) */
+    {   /* the granularity the card takes (a note: docs/history/plans/gl11-plan.md M5) */
         char t[256];
         unsigned n = 0, k;
         double prev = -1;
@@ -1090,7 +1090,7 @@ static void s_smooth_points(struct gls *e)
         coverage(e, 31.7, 23.6, 31.7, 23.6, s * 0.75, s * 0.5, 1, &o);
         sums[i] = o.sum;
     }
-    {   /* the granularity the card takes (a note: docs/plans/gl11-plan.md M5) */
+    {   /* the granularity the card takes (a note: docs/history/plans/gl11-plan.md M5) */
         char t[256];
         unsigned n = 0, k;
         double prev = -1;
@@ -1128,7 +1128,7 @@ static void s_smooth_points(struct gls *e)
 /* GL_POLYGON_SMOOTH (3.5.6): a triangle's coverage as for the lines;
  * then a quadrilateral of two triangles drawn front to back with
  * GL_SRC_ALPHA_SATURATE, GL_ONE (GL's recipe), whose shared edge must not
- * show (docs/plans/gl11-plan.md M9) */
+ * show (docs/history/plans/gl11-plan.md M9) */
 static void s_smooth_polygons(struct gls *e)
 {
     static const double t[3][2] = { { 6.3, 5.7 }, { 54.6, 12.2 }, { 21.1, 41.8 } };

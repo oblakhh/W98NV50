@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * pixel.c - the pixel core (GL 1.1 3.6, 4.3.2; docs/plans/gl11-plan.md
+ * pixel.c - the pixel core (GL 1.1 3.6, 4.3.2; docs/history/plans/gl11-plan.md
  * WP3 milestone 3.1): glPixelStore, glPixelTransfer, glPixelMap and
  * glGetPixelMap, the layout of a pixel rectangle in client memory, the
  * unpack and pack of its rows with the transfer operations, glGet's pixel

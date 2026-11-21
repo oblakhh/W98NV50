@@ -35,12 +35,12 @@ int main(void)
     printf("test_gl_table: %u of 336 entries have a gli_ function or derive from one\n", impl);
     CHECK(gl_entry_implemented[GL_E_Clear] && gl_entry_implemented[GL_E_Color3ub] && gl_entry_implemented[GL_E_Vertex2d]);
     CHECK(gl_entry_implemented[GL_E_Lightfv] && gl_entry_implemented[GL_E_Materialfv]);   /* G21 */
-    /* since docs/plans/gl11-plan.md WP0 every entry has a gli_ function or
+    /* since docs/history/plans/gl11-plan.md WP0 every entry has a gli_ function or
      * derives from one; those not implemented yet are skeletons that
      * behave as the generated stubs did */
     CHECK(impl == 336 && gl_entry_implemented[GL_E_LineStipple] && gl_entry_implemented[GL_E_RasterPos2i]);
     /* a stub: GL_INVALID_OPERATION, its name once in the log. No entry is
-     * one since docs/plans/gl11-plan.md WP7 (glPassThrough was the last
+     * one since docs/history/plans/gl11-plan.md WP7 (glPassThrough was the last
      * skeleton); util.c's gl_stub_hit is kept and behaves so */
     CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     {

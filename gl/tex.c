@@ -63,7 +63,7 @@
  * are defined, square, of one size and storage, and with a mipmapping
  * filter each face's chain is (the extension's cube completeness).
  *
- * 1D textures (docs/plans/gl11-plan.md WP4): a binding a unit and a
+ * 1D textures (docs/history/plans/gl11-plan.md WP4): a binding a unit and a
  * default object for GL_TEXTURE_1D, stored as a 2D chain of height 1 and
  * sampled as a 2D texture with t clamped to the edge (the one row); the
  * enables go cube map, 2D, 1D. Proxies (GL_PROXY_TEXTURE_1D/2D) record a

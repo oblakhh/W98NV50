@@ -32,6 +32,14 @@ runtime · Applications · Tools, tests and environment
 
 ### Decisions
 
+- **The OpenGL 1.1 completion on branch `gl11`** waits for the owner's
+  review and merge: the exceptions and the decisions taken without the
+  owner (`docs/history.md` "Decision log" 2026-11-21 "OpenGL 1.1
+  complete, with exceptions"); whether an accumulation buffer with its
+  pixel formats is wanted; whether gates 8.6 and 8.8 are recorded from
+  the runs on the branch or repeated with the owner at the screen.
+  Closes when: decided, the branch merged or changed. Evidence:
+  `docs/history/plans/gl11-plan.md` 9; `docs/roadmap.md` item 2.
 - **Rule 6 and the shadow framebuffer's copy.** The shadow framebuffer
   (roadmap item 4) copies a DOS program's dirty pages into VRAM from
   offset 0, where the VBIOS's VBE modes scan out: only bytes the program

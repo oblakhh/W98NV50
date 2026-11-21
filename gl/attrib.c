@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * attrib.c - the attribute stacks (GL 1.1 6.1.14; docs/plans/gl11-plan.md
+ * attrib.c - the attribute stacks (GL 1.1 6.1.14; docs/history/plans/gl11-plan.md
  * WP2): glPushAttrib, glPopAttrib, glPushClientAttrib, glPopClientAttrib,
  * their depths for glGet, and gl_drv_copy for DrvCopyContext.
  *

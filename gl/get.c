@@ -9,7 +9,7 @@
  * gl/tests/gettab.h lists every glGet and glIsEnabled name of GL 1.1's
  * state tables (6.5-6.21) with its count, conversion and initial value;
  * test_gl_get.c and the scene basic/get-all walk it
- * (docs/plans/gl11-plan.md WP9).
+ * (docs/history/plans/gl11-plan.md WP9).
  */
 #include "gl_int.h"
 
@@ -163,7 +163,7 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         r->n = l->n;
         return 1;
     }
-    /* the state of the GL 1.1 completion's files (docs/plans/gl11-plan.md
+    /* the state of the GL 1.1 completion's files (docs/history/plans/gl11-plan.md
      * 3.3): each file answers its own values, after the limits (which
      * only caps.c reports) */
     if (gl_list_get(c, pname, r) || gl_attrib_get(c, pname, r) || gl_pixel_get(c, pname, r) ||

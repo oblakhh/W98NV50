@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* test_gl_teximage.c - WP4's texture image commands on the host
- * (docs/plans/gl11-plan.md 5): the fake channel carries out the 2D blits
+ * (docs/history/plans/gl11-plan.md 5): the fake channel carries out the 2D blits
  * (fake.h), so a picture written into the block-linear colour buffer comes
  * through glCopyTex*'s staging copy, the y flip and the conversion into
  * every storage format, and a level through glGetTexImage's copy out and

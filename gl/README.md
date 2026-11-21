@@ -1,7 +1,8 @@
 # gl/: the OpenGL implementation
 
 `gl/` is nv50-legacy's OpenGL: a native OpenGL 1.1 fixed-function
-implementation with the extensions Quake 2, the Quake III-engine games
+implementation, complete with the exceptions of `design.md` section 12
+(on branch `gl11`), with the extensions Quake 2, the Quake III-engine games
 and the Unreal-engine renderers use. It is portable C behind a narrow
 interface (`gl_drv.h`); the Windows shell `gl32/` makes it the
 installable client driver `nv50gl.dll` that Windows 98's `OPENGL32.DLL`
@@ -82,7 +83,7 @@ generators. How it is built and why is `design.md`; the shell is
   border is accepted and its texels dropped (E4).
 - **Not implemented**: none of the 336 GL 1.1 entries; what departs
   from GL 1.1's letter is an exception or a deviation of `design.md`
-  section 12. How it was built: `docs/plans/gl11-plan.md`.
+  section 12.
 
 **Entries** (`design.md` section 7): every one of the 336 entries has
 its `gli_` function in the file of its family (the file table below) or

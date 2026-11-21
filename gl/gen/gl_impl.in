@@ -2,7 +2,7 @@
 # (tools/gen/gldispatch.py; the other Vertex/Color/TexCoord/Normal/Rect/RasterPos/Index/
 # EvalCoord forms, the d forms of the matrix and grid calls, PixelStoref, PixelTransferi
 # and EdgeFlagv are derived from these, everything else is a stub). One name a line, in
-# the order of gl/*.c. Since docs/plans/gl11-plan.md WP0 every GL 1.1 entry has its gli_
+# the order of gl/*.c. Since docs/history/plans/gl11-plan.md WP0 every GL 1.1 entry has its gli_
 # function in the file of the package that implements it; one not implemented yet is a
 # skeleton calling gl_stub_hit (the open entries: grep -c gl_stub_hit gl/*.c).
 

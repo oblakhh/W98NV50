@@ -57,7 +57,7 @@ GL_SRC := $(wildcard gl/*.c gl/gen/*.c)
 GL_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(GL_SRC))
 GL_LIB := $(BUILD)/libgl.a
 GL_TESTS := $(patsubst gl/tests/%.c,$(BUILD)/gl/tests/%,$(wildcard gl/tests/test_*.c))
-# the scenes: scenes.c and the packages' scenes_*.c (docs/plans/gl11-plan.md 3.4)
+# the scenes: scenes.c and the packages' scenes_*.c (docs/history/plans/gl11-plan.md 3.4)
 GL_SCENES  := $(wildcard gl/tests/scenes*.c)
 GL_TEST_SUPPORT := gl/tests/fake.c $(GL_SCENES) core/msaa.c
 GL_GPU     := $(BUILD)/gl-gpu

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_attrib.c - the scenes of the attribute stacks
- * (docs/plans/gl11-plan.md 5, WP2): group `attrib`, a scene for each of
+ * (docs/history/plans/gl11-plan.md 5, WP2): group `attrib`, a scene for each of
  * glPushAttrib's twenty groups, `all`, `depth` (GL_MAX_ATTRIB_STACK_DEPTH,
  * overflow, underflow) and `client` (glPushClientAttrib, its depth).
  * Written against the GL API and judged against scenes.c's model

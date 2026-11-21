@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * test_gl_get.c - glGet and glIsEnabled of every GL 1.1 name
- * (docs/plans/gl11-plan.md WP9): the table gettab.h walked on a new
+ * (docs/history/plans/gl11-plan.md WP9): the table gettab.h walked on a new
  * context, each name through glGetDoublev, glGetFloatv, glGetIntegerv and
  * glGetBooleanv (its count exactly, its initial value, the conversions of
  * 6.1.2), every enable also through glIsEnabled, glEnable and glDisable;

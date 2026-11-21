@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * select.c - selection and feedback (GL 1.1 5.2, 5.3;
- * docs/plans/gl11-plan.md WP7): glRenderMode, glSelectBuffer, the name
+ * docs/history/plans/gl11-plan.md WP7): glRenderMode, glSelectBuffer, the name
  * stack, glFeedbackBuffer, glPassThrough, and the draws while the render
  * mode is not GL_RENDER, which never reach the channel.
  *

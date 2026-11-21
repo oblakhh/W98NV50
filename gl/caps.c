@@ -94,7 +94,7 @@ static const struct gl_limit limits[] = {
      * sampled (cube/max-size; gl_int.h GL_CUBE_MAX;
      * G21: card B, the VM at 32 and 16 bpp) */
     { GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB, 1, { (GLfloat)GL_CUBE_MAX, 0.0f }, "cube/max-size" },
-    /* the GL 1.1 completion's limits (docs/plans/gl11-plan.md 5; gl_int.h),
+    /* the GL 1.1 completion's limits (docs/history/plans/gl11-plan.md 5; gl_int.h),
      * each scene on card B and in the VM at 32 and 16 bpp: lists nest 64
      * deep (WP1), the two attribute stacks hold 16 (WP2), the pixel maps
      * 256 entries (WP3), evaluator maps of order 30 (WP6), the name stack

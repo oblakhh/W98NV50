@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * clear.c - glClear (GL 1.1 4.2.3), moved from fb.c
- * (docs/plans/gl11-plan.md WP0); WP5: the stencil clear under a partial
+ * (docs/history/plans/gl11-plan.md WP0); WP5: the stencil clear under a partial
  * stencil write mask, drawn as a quad because CLEAR_BUFFERS writes every
  * stencil bit whatever STENCIL_FRONT_MASK and STENCIL_ENABLE say
  * (stencil/clear-mask, card B, 2026-11-21: 0xa5 cleared over 0x5a under

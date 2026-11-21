@@ -2056,7 +2056,7 @@ with no stub called; 46 of the 48 NeHe lessons draw, none calls a stub;
 the GL errors left are the programs' own.** Card B through nv50gl.dll
 in the VM, the driver's vsync setting off, sound on (SB16): first runs
 with the build of 4138744 (nv50gl.dll 0.9.0, before the GL 1.1
-completion, `docs/plans/gl11-plan.md`, 2026-11-20 and 2026-11-21), and
+completion, `docs/history/plans/gl11-plan.md`, 2026-11-20 and 2026-11-21), and
 a retest of the demos and every NeHe lesson with the build of d1e5d8a
 (the GL 1.1 completion, 2026-11-21; Soldier of Fortune II and Elite
 Force's single player only in the first runs). Each run: started,

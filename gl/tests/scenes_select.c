@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_select.c - the scenes of selection and feedback (GL 1.1 5.2,
- * 5.3; docs/plans/gl11-plan.md 5, WP7): groups `select` and `feedback`.
+ * 5.3; docs/history/plans/gl11-plan.md 5, WP7): groups `select` and `feedback`.
  * Written against the GL API; nothing is drawn, the results are the
  * selection and feedback buffers, judged against records computed from
  * GL's rules.

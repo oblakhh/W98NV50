@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_get.c - the scenes of queries and the exceptions
- * (docs/plans/gl11-plan.md 5, WP9): `basic/get-all` (every glGet and
+ * (docs/history/plans/gl11-plan.md 5, WP9): `basic/get-all` (every glGet and
  * glIsEnabled name of GL 1.1, gettab.h), `index` (E1: colour index in an
  * RGBA context) and `accum` (E2: no accumulation buffer). Written against
  * the GL API and judged against GL's rules (scenes_int.h).

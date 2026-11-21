@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_int.h - what scenes.c gives the packages' scene files
- * (docs/plans/gl11-plan.md 3.4): the judging, the model, the texture,
+ * (docs/history/plans/gl11-plan.md 3.4): the judging, the model, the texture,
  * depth and lighting models, and the tables gls_run walks.
  *
  * A package's file gl/tests/scenes_<pkg>.c defines its table
