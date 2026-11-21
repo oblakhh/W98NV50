@@ -67,6 +67,9 @@ void gli_Clear(struct gl_context *c, GLbitfield mask)
         gl_error(c, GL_INVALID_VALUE);
         return;
     }
+    /* selection and feedback render no fragments (5.2, 5.3): a clear
+     * there changes no buffer, as in Mesa (clear.c: only in GL_RENDER) */
+    if (c->render_mode != GL_RENDER) return;
     if (gl_scr.lost || !(dr = c->dr)) return;
     if (gl_scr.owner != c || gl_scr.fb != dr) {
         if (!gl_validate(c)) return;    /* binds the targets, emits the state */
@@ -91,7 +94,7 @@ void gli_Clear(struct gl_context *c, GLbitfield mask)
     if ((mask & GL_DEPTH_BUFFER_BIT) && s->depth_mask && dr->d.depth_bits) mode |= NV50_3D_CLEAR_BUFFERS_Z;
     if ((mask & GL_STENCIL_BUFFER_BIT) && dr->d.stencil_bits && (s->stencil_wmask & 0xff)) {
         if ((s->stencil_wmask & 0xff) == 0xff) mode |= NV50_3D_CLEAR_BUFFERS_S;
-        else squad = c->render_mode == GL_RENDER;  /* 4.2.3: the write mask applies (the quad) */
+        else squad = 1;                 /* 4.2.3: the write mask applies (the quad) */
     }
     if (squad) stencil_quad(c);
     if (!mode) return;

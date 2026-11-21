@@ -1583,6 +1583,55 @@ static void f_render(struct gls *e)
     white(e);
 }
 
+/* glClear in selection or feedback changes no buffer (5.2, 5.3: no
+ * fragments are rendered; Mesa clears only in GL_RENDER) and writes no
+ * record: the colour, depth and stencil read back as cleared before */
+static void clear_in_mode(struct gls *e, int feedback)
+{
+    const struct gls_gl *g = &e->gl;
+    const char *what = feedback ? "glClear in feedback" : "glClear in selection";
+    GLint sbits = 0;
+    GLfloat z = -1.0f;
+    GLubyte st = 0;
+    struct fbk k;
+    g->GetIntegerv(GL_STENCIL_BITS, &sbits);
+    g->ClearDepth(0.25);
+    g->ClearStencil(0x5a);
+    g->Clear(GL_DEPTH_BUFFER_BIT | (sbits ? GL_STENCIL_BUFFER_BIT : 0));
+    gls_clear_to(e, 0, 0, 255, 255);
+    g->ClearColor(0.0f, 1.0f, 0.0f, 1.0f);
+    g->ClearDepth(1.0);
+    g->ClearStencil(0xa5);
+    if (feedback) fb_begin(e, &k, 64, GL_3D);
+    else sel_begin(e, 64);
+    g->Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | (sbits ? GL_STENCIL_BUFFER_BIT : 0));
+    if (sbits) {                        /* the masked stencil clear, a quad in GL_RENDER */
+        g->StencilMask(0x0f);
+        g->Clear(GL_STENCIL_BUFFER_BIT);
+        g->StencilMask(0xff);
+    }
+    if (feedback) {
+        fb_end(&k);
+        fb_done(&k, "no value");
+    } else {
+        sel_end(e, 0, 0, "no record");
+    }
+    gls_check(e, what);
+    g->ReadPixels(e->w / 2, e->h / 2, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &z);
+    gls_say(e, dabs(z - 0.25) <= 1e-3, what, "the depth stays 0.25: %d/1000", (int)(z * 1000.0f));
+    if (sbits) {
+        g->ReadPixels(e->w / 2, e->h / 2, 1, 1, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, &st);
+        gls_say(e, st == 0x5a, what, "the stencil stays 5a: %x", st);
+    }
+    g->ClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    g->ClearStencil(0);
+    g->Clear(GL_DEPTH_BUFFER_BIT | (sbits ? GL_STENCIL_BUFFER_BIT : 0));
+    gls_expect_error(e, GL_NO_ERROR, "no error");
+}
+
+static void s_clear(struct gls *e) { clear_in_mode(e, 0); }
+static void f_clear(struct gls *e) { clear_in_mode(e, 1); }
+
 const struct gls_scene gls_scenes_select[] = {
     { "select", "hits", s_hits },
     { "select", "names", s_names },
@@ -1596,6 +1645,7 @@ const struct gls_scene gls_scenes_select[] = {
     { "select", "arrays", s_arrays },
     { "select", "pick", s_pick },
     { "select", "errors", s_select_errors },
+    { "select", "clear", s_clear },
     { "feedback", "formats", f_formats },
     { "feedback", "tokens", f_tokens },
     { "feedback", "reset", f_reset },
@@ -1613,6 +1663,7 @@ const struct gls_scene gls_scenes_select[] = {
     { "feedback", "arrays", f_arrays },
     { "feedback", "errors", f_errors },
     { "feedback", "render", f_render },
+    { "feedback", "clear", f_clear },
     { NULL, NULL, NULL },
 };
 

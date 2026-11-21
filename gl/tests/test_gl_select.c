@@ -981,6 +981,56 @@ static void test_feedback_overflow_errors(void)
     CHECK(G(GetError)() == GL_NO_ERROR);
 }
 
+/* glClear in selection and feedback changes no buffer (5.2, 5.3: no
+ * fragments are rendered; Mesa's clear.c clears only in GL_RENDER): the
+ * colour, depth and stencil read back as they were, the masked stencil's
+ * quad is not drawn, no record is written; the errors still apply */
+static void test_clear_modes(void)
+{
+    GLubyte px[4];
+    GLfloat z[1];
+    GLubyte st[1];
+    u32 draws, mode;
+    G(ClearColor)(1.0f, 0.0f, 0.0f, 1.0f);
+    G(ClearDepth)(0.25);
+    G(ClearStencil)(0x5a);
+    G(Clear)(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    G(ClearColor)(0.0f, 1.0f, 0.0f, 1.0f);
+    G(ClearDepth)(1.0);
+    G(ClearStencil)(0xa5);
+    for (mode = 0; mode < 2; mode++) {
+        if (mode == 0) sel_begin(64);
+        else fb_begin(64, GL_3D);
+        G(Finish)();
+        draws = F.draw.draws;
+        G(Clear)(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        G(StencilMask)(0x0f);           /* the masked stencil clear: a quad in GL_RENDER */
+        G(Clear)(GL_STENCIL_BUFFER_BIT);
+        G(StencilMask)(0xff);
+        G(Clear)(0x80000000u);          /* a bad bit: GL_INVALID_VALUE in every mode */
+        CHECK(G(GetError)() == GL_INVALID_VALUE);
+        G(Finish)();
+        CHECK(F.draw.draws == draws);
+        CHECK(G(RenderMode)(GL_RENDER) == 0);
+        if (mode == 0) CHECK(sb[0] == GUARD);
+        else CHECK(fb[0] == -777.0f);
+        G(ReadPixels)(W / 2, H / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        G(ReadPixels)(W / 2, H / 2, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, z);
+        G(ReadPixels)(W / 2, H / 2, 1, 1, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, st);
+        CHECKF(px[0] == 255 && px[1] == 0 && px[2] == 0, "mode %u: colour %02x%02x%02x", mode, px[0], px[1], px[2]);
+        CHECKF(near(z[0], 0.25), "mode %u: depth %f", mode, (double)z[0]);
+        CHECKF(st[0] == 0x5a, "mode %u: stencil %02x", mode, st[0]);
+    }
+    /* in GL_RENDER again the clear clears */
+    G(Clear)(GL_COLOR_BUFFER_BIT);
+    G(ReadPixels)(W / 2, H / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CHECK(px[0] == 0 && px[1] == 255 && px[2] == 0);
+    G(ClearColor)(0.0f, 0.0f, 0.0f, 0.0f);
+    G(ClearDepth)(1.0);
+    G(ClearStencil)(0);
+    CHECK(G(GetError)() == GL_NO_ERROR);
+}
+
 /* after the modes: a draw reaches the channel again */
 static void test_render_again(void)
 {
@@ -1010,6 +1060,7 @@ int main(void)
     test_feedback_modes();
     test_feedback_pixels();
     test_feedback_overflow_errors();
+    test_clear_modes();
     test_render_again();
     teardown();
     return done("test_gl_select");
