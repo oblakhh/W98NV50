@@ -53,10 +53,9 @@ enum {
 
 /* The owners whose getter is not merged yet: their names may be
  * unanswered (GL_INVALID_ENUM), which the walks count and print as handed
- * over, not as a failure; an answer is judged like any other. WP9's last
- * pass, after every package is merged, sets this to 0. */
-#define GT_OPEN_OWNERS ((1u << GO_LIST) | (1u << GO_ATTRIB) | (1u << GO_PIXEL) | (1u << GO_RPOS) | \
-                        (1u << GO_RASTER) | (1u << GO_TEXIMAGE) | (1u << GO_EVAL) | (1u << GO_SELECT))
+ * over, not as a failure; an answer is judged like any other. None since
+ * every package is merged: every name is judged. */
+#define GT_OPEN_OWNERS 0u
 
 /* flags */
 #define GT_CAP   0x01u  /* a glIsEnabled name too (then n 1, GT_B) */
