@@ -3,7 +3,7 @@
  * scenes_light.c - the scenes of the generators' two-sided lighting and
  * position w (docs/plans/gl11-plan.md 5, WP5b): `light/two-side`,
  * `light/two-side-material`, `light/two-side-cull`, `light/two-side-flat`,
- * `light/specular-overflow`, `xform/vertex-w`, `texgen/normalize`. Written
+ * `light/two-side-lines`, `light/specular-overflow`, `xform/vertex-w`, `texgen/normalize`. Written
  * against the GL API and judged against scenes.c's model (scenes_int.h).
  *
  * The lit scenes draw under gls_lit_ortho: eye x, y in pixels from the
@@ -382,6 +382,85 @@ static void s_two_side_flat(struct gls *e)
     e->gl.LightModeli(GL_LIGHT_MODEL_TWO_SIDE, 0);
 }
 
+/* the pixels of row y from x0 to x1 that are colour c (rgb within a 5-bit step) */
+static int row_count(const struct gls *e, int y, int x0, int x1, const double *c)
+{
+    int x, k, n = 0;
+    for (x = x0; x <= x1; x++) {
+        const GLubyte *px = &gls_got[(y * e->w + x) * 4];
+        int ok = 1;
+        for (k = 0; k < 3; k++) {
+            int d = (int)px[k] - (int)(c[k] * 255.0 + 0.5);
+            if (d < -10 || d > 10) ok = 0;
+        }
+        n += ok;
+    }
+    return n;
+}
+
+/* What is no filled polygon (2.13.1: the back colour belongs to
+ * back-facing polygons): GL_LINES under two-sided lighting have the front
+ * colour; a polygon drawn in GL_LINE mode has its face's, a clockwise
+ * one's outline the back colour. Directional lights and one normal, so a
+ * face has one colour; judged on the long edges' inner pixels, which a
+ * line through the pixel centres covers whole in every configuration */
+static void s_two_side_lines(struct gls *e)
+{
+    static const int qx[4] = { 4, 40, 40, 4 }, qy[4] = { 0, 0, 8, 8 };
+    const struct gls_gl *g = &e->gl;
+    struct mtwo s;
+    struct tv v[4];
+    double cf[4], cb[4];
+    int q, k, n;
+    gls_lit_ortho(e);
+    two_lights(e, &s);
+    s.f.l[5].on = 0;
+    for (q = 0; q < 4; q++) {
+        v[q].p[2] = -20.0;
+        v[q].w = 1.0;
+        v[q].n[0] = 0; v[q].n[1] = 0; v[q].n[2] = 1;
+        for (k = 0; k < 4; k++) v[q].col[k] = 255;
+    }
+    v[0].p[0] = v[0].p[1] = 0;
+    face_colour(&s, &v[0], 0, cf);
+    face_colour(&s, &v[0], 1, cb);
+    gls_clear_to(e, 0, 0, 0, 255);
+    two_apply(e, &s);
+    /* two segments along rows 4 and 8 */
+    g->Begin(GL_LINES);
+    for (q = 0; q < 4; q++) {
+        v[q].p[0] = ((q & 1) ? 40.5 : 4.5) - e->w * 0.5;
+        v[q].p[1] = (q < 2 ? 4.5 : 8.5) - e->h * 0.5;
+        send(e, &v[q]);
+    }
+    g->End();
+    /* a clockwise quadrilateral's outline over rows 14 and 22, a counter-clockwise one's over rows 30 and 38 */
+    g->PolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    for (k = 0; k < 2; k++) {
+        g->Begin(GL_QUADS);
+        for (q = 0; q < 4; q++) {
+            int c = k ? q : 3 - q;
+            v[q].p[0] = qx[c] + 0.5 - e->w * 0.5;
+            v[q].p[1] = (k ? 30 : 14) + qy[c] + 0.5 - e->h * 0.5;
+            send(e, &v[q]);
+        }
+        g->End();
+    }
+    g->PolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    gls_lit_off(e);
+    g->LightModeli(GL_LIGHT_MODEL_TWO_SIDE, 0);
+    gls_read_all(e);
+    n = row_count(e, 4, 6, 38, cf) + row_count(e, 8, 6, 38, cf);
+    gls_say(e, n == 66, "GL_LINES under two-sided lighting: the front colour", "%d of 66 pixels (the back colour: %d)", n,
+            row_count(e, 4, 6, 38, cb) + row_count(e, 8, 6, 38, cb));
+    n = row_count(e, 14, 6, 38, cb) + row_count(e, 22, 6, 38, cb);
+    gls_say(e, n == 66, "a clockwise polygon in GL_LINE mode: the back colour", "%d of 66 pixels (the front colour: %d)", n,
+            row_count(e, 14, 6, 38, cf) + row_count(e, 22, 6, 38, cf));
+    n = row_count(e, 30, 6, 38, cf) + row_count(e, 38, 6, 38, cf);
+    gls_say(e, n == 66, "a counter-clockwise polygon in GL_LINE mode: the front colour", "%d of 66 pixels (the back colour: %d)",
+            n, row_count(e, 30, 6, 38, cb) + row_count(e, 38, 6, 38, cb));
+}
+
 /* A specular power beyond a float (2.13.1): normals sixteen times too long
  * without GL_NORMALIZE, shininess 128, the light from (0, 0.8, -0.6) (h =
  * normalize((0, 0.8, 0.4))). Turned from the light with n.h = 2.5: the
@@ -603,6 +682,7 @@ const struct gls_scene gls_scenes_light[] = {
     { "light", "two-side-material", s_two_side_material },
     { "light", "two-side-cull", s_two_side_cull },
     { "light", "two-side-flat", s_two_side_flat },
+    { "light", "two-side-lines", s_two_side_lines },
     { "light", "specular-overflow", s_specular_overflow },
     { "xform", "vertex-w", s_vertex_w },
     { "texgen", "normalize", s_texgen_normalize },

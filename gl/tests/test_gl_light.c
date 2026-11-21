@@ -707,9 +707,34 @@ static void light_keys(void)
     CHECK(vk.specular && !pk.specular_add && !vk.local_viewer);
     G(Materialfv)(GL_BACK, GL_SPECULAR, f);
     f[0] = f[1] = f[2] = 0; f[3] = 1;
-    G(Materialfv)(GL_FRONT, GL_SPECULAR, f);     /* the back material is not drawn */
+    G(Materialfv)(GL_FRONT, GL_SPECULAR, f);     /* one-sided: the back material is not drawn */
     gl_ffmap_keys(C, &vk, &pk);
-    CHECK(!vk.specular);
+    CHECK(!vk.specular && vk.gl_back == 0);
+    /* two-sided: the back face's specular term and tracked components are the key's */
+    G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 1);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.gl_light == (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC | FFVS_GLL_TWOSIDE) && vk.gl_back == FFVS_GLB_SPEC &&
+          !vk.specular && !vk.has_diffuse);
+    G(ColorMaterial)(GL_BACK, GL_AMBIENT_AND_DIFFUSE);
+    G(Enable)(GL_COLOR_MATERIAL);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.gl_back == (FFVS_GLB_SPEC | FFVS_GLB_AMBIENT | FFVS_GLB_DIFFUSE) && vk.has_diffuse &&
+          vk.diffuse_src == FF_D3DMCS_MATERIAL && vk.ambient_src == FF_D3DMCS_MATERIAL);
+    G(ColorMaterial)(GL_FRONT_AND_BACK, GL_EMISSION);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.gl_back == (FFVS_GLB_SPEC | FFVS_GLB_EMISSIVE) && vk.emissive_src == FF_D3DMCS_COLOR1);
+    G(ColorMaterial)(GL_FRONT, GL_DIFFUSE);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.gl_back == FFVS_GLB_SPEC && vk.diffuse_src == FF_D3DMCS_COLOR1);
+    G(Disable)(GL_COLOR_MATERIAL);
+    G(ColorMaterial)(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
+    G(Disable)(GL_LIGHTING);            /* no lighting: no two sides */
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.gl_light == 0 && vk.gl_back == 0 && vk.gl_pos_w == 1);
+    G(Enable)(GL_LIGHTING);
+    G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 0);
+    f[0] = f[1] = f[2] = 0; f[3] = 1;
+    G(Materialfv)(GL_BACK, GL_SPECULAR, f);
     G(ColorMaterial)(GL_FRONT, GL_SPECULAR);
     G(Enable)(GL_COLOR_MATERIAL);
     gl_ffmap_keys(C, &vk, &pk);
@@ -781,6 +806,32 @@ static void light_draws(void)
         CHECKF(F.draw.attr[v][hn][0] == n3[v][0] && F.draw.attr[v][hn][1] == n3[v][1] && F.draw.attr[v][hn][2] == n3[v][2],
                "vertex %u: normal (%f %f %f)", v, F.draw.attr[v][hn][0], F.draw.attr[v][hn][1], F.draw.attr[v][hn][2]);
         CHECK(F.draw.attr[v][hp][0] == (GLfloat)v && F.draw.attr[v][hp][1] == (GLfloat)(v * v) && F.draw.attr[v][hp][3] == 1.0f);
+    }
+    /* two-sided lighting: VERTEX_TWO_SIDE_ENABLE with the programs' linkage, back to 0 with the next */
+    CHECK(F.last[NV50_SUBCH_3D][NV50_3D_VERTEX_TWO_SIDE_ENABLE / 4] == 0);
+    G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 1);
+    G(Begin)(GL_TRIANGLES);
+    for (v = 0; v < 3; v++) G(Vertex4f)((GLfloat)v, (GLfloat)(v * v), -2.0f, 2.0f);
+    G(End)();
+    G(Flush)();
+    hp = hw_of(IR_SEM_POSITION, 0);
+    CHECK(F.last[NV50_SUBCH_3D][NV50_3D_VERTEX_TWO_SIDE_ENABLE / 4] == 1 && F.draw.n == 3 && hp >= 0);
+    {
+        u32 sc = F.last[NV50_SUBCH_3D][NV50_3D_SEMANTIC_COLOR / 4];
+        CHECKF((sc & 0xff) != (sc >> 8 & 0xff) && (sc >> 16 & 0xff) == 4, "SEMANTIC_COLOR 0x%x", sc);
+    }
+    /* and the position's w as given */
+    for (v = 0; v < 3 && hp >= 0; v++)
+        CHECK(F.draw.attr[v][hp][0] == (GLfloat)v && F.draw.attr[v][hp][2] == -2.0f && F.draw.attr[v][hp][3] == 2.0f);
+    G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 0);
+    G(Begin)(GL_TRIANGLES);
+    for (v = 0; v < 3; v++) G(Vertex3f)((GLfloat)v, (GLfloat)(v * v), -1.0f);
+    G(End)();
+    G(Flush)();
+    CHECK(F.last[NV50_SUBCH_3D][NV50_3D_VERTEX_TWO_SIDE_ENABLE / 4] == 0);
+    {
+        u32 sc = F.last[NV50_SUBCH_3D][NV50_3D_SEMANTIC_COLOR / 4];
+        CHECKF((sc & 0xff) == (sc >> 8 & 0xff), "one-sided SEMANTIC_COLOR 0x%x", sc);
     }
     /* glRect under lighting: the current normal */
     G(Normal3f)(0.0f, 0.0f, -1.0f);
