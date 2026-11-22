@@ -64,7 +64,7 @@
  * build gl/ with -DGL_CORE_BUILT=12 (13) in a build directory of their
  * own: under GL_OPT_EXT_TEST the version is then in force */
 #ifndef GL_CORE_BUILT
-#define GL_CORE_BUILT    12
+#define GL_CORE_BUILT    13
 #endif
 typedef char gl_core_check[GL_CORE_REPORTED <= GL_CORE_BUILT ? 1 : -1];
 
