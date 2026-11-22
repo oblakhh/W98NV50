@@ -23,7 +23,8 @@ Input (committed, gl/gen/):
                out (DrvGetProcAddress) only while it reports the entry's
                extension (rule 1); the column GL_VERSION_1_2 or GL_VERSION_1_3
                names a core entry, handed out while that version is in force
-               (gl_caps_core). `check-ref` compares every signature with
+               (gl_caps_core); names joined by | hand it out while any of
+               them is (DrawRangeElements: the EXT row or GL 1.2). `check-ref` compares every signature with
                ref/mesa's GL/gl.h and GL/glext.h.
   gl_list.in   display lists (GL 1.1 5.4): what each name of gl_impl.in does
                between glNewList and glEndList,

@@ -330,6 +330,19 @@ int gl_caps_core(u32 v)
 int gl_caps_has_ext(const char *name)
 {
     u32 i;
+    const char *bar;
+    /* glext.in's column of several names joined by '|' (an entry that is
+     * a core one and an extension's, glDrawRangeElements): any of them */
+    for (bar = name; *bar && *bar != '|'; bar++)
+        ;
+    if (*bar) {
+        char one[64];
+        u32 n = (u32)(bar - name);
+        if (n >= sizeof one) return 0;
+        for (i = 0; i < n; i++) one[i] = name[i];
+        one[n] = 0;
+        return gl_caps_has_ext(one) || gl_caps_has_ext(bar + 1);
+    }
     /* glext.in's column for the core entries (gl_caps_get_proc) */
     if (same(name, "GL_VERSION_1_2")) return gl_caps_core(12);
     if (same(name, "GL_VERSION_1_3")) return gl_caps_core(13);

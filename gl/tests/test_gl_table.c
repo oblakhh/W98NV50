@@ -152,6 +152,18 @@ int main(void)
                "%s: handed out or not as caps.c says", gl_ext_names[i]);
         for (j = 0; j < i; j++) CHECK(gl_ext_table[j] != gl_ext_table[i]);
     }
+    /* a column of names joined by '|': any of them (glDrawRangeElements is
+     * GL 1.2's name and GL_EXT_draw_range_elements'; its EXT name only the
+     * extension's) */
+    CHECK(!strcmp(gl_ext_exts[GL_X_DrawRangeElements], "GL_EXT_draw_range_elements|GL_VERSION_1_2") &&
+          !strcmp(gl_ext_exts[GL_X_DrawRangeElementsEXT], "GL_EXT_draw_range_elements"));
+    CHECK(gl_caps_has_ext("GL_X_none|GL_VERSION_1_2") == gl_caps_core(12) &&
+          gl_caps_has_ext("GL_X_none|GL_VERSION_1_3") == gl_caps_core(13) &&
+          gl_caps_has_ext("GL_VERSION_1_3|GL_EXT_bgra") && gl_caps_has_ext("GL_EXT_bgra|GL_X_none") &&
+          !gl_caps_has_ext("GL_X_none|GL_Y_none"));
+    gl_scr.options |= GL_OPT_EXT_TEST;
+    CHECK(gl_caps_has_ext("GL_X_none|GL_VERSION_1_2") == gl_caps_core(12));
+    gl_scr.options &= ~GL_OPT_EXT_TEST;
     /* WGL_EXT_swap_control (G7): reported, its functions from its row */
     CHECK(strstr((const char *)G(GetString)(GL_EXTENSIONS), "WGL_EXT_swap_control ") != NULL);
     CHECK(gl_drv_get_proc("wglSwapIntervalEXT") != NULL && gl_drv_get_proc("wglGetSwapIntervalEXT") != NULL);

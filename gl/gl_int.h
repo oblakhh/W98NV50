@@ -843,7 +843,8 @@ gl_proc gl_caps_get_proc(const char *name);
 /* is the extension reported (an entry that takes its enums asks); under
  * GL_OPT_EXT_TEST also the implemented ones not reported yet (caps.c).
  * "GL_VERSION_1_2" and "GL_VERSION_1_3" (glext.in's column of the core
- * entries) answer gl_caps_core(12) and gl_caps_core(13) */
+ * entries) answer gl_caps_core(12) and gl_caps_core(13); names joined by
+ * '|' (that column for an entry of both) answer whether any of them is */
 int gl_caps_has_ext(const char *name);
 
 /* GL's core is a cap by version (docs/plans/gl13-plan.md 3.1): version v

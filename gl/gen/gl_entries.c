@@ -4823,7 +4823,7 @@ const char *const gl_ext_exts[GL_X_COUNT + 1] = {
     "GL_ARB_multitexture",
     "GL_EXT_compiled_vertex_array",
     "GL_EXT_compiled_vertex_array",
-    "GL_EXT_draw_range_elements",
+    "GL_EXT_draw_range_elements|GL_VERSION_1_2",
     "GL_EXT_draw_range_elements",
     "GL_VERSION_1_2",
     "GL_VERSION_1_2",
