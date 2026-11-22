@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* test_gl_matrix.c - the matrix stacks and their entries against GL 1.1's
- * formulas (2.10.2) in double precision, and the transform as the card
+ * formulas (2.10.2) in double precision, GL 1.3's transpose forms and
+ * queries (2.10.2, 6.1.2), and the transform as the card
  * runs it: the fixed-function vertex program gl/ picks, with the constants
  * ffmap.c gives it, executed by the shader interpreter, must put a vertex
  * where projection * modelview * v puts it (clip z in [-w, w], GL's). */
@@ -104,6 +105,78 @@ int main(void)
     G(LoadIdentity)();
     G(MatrixMode)(GL_MODELVIEW);
     G(LoadIdentity)();
+    /* GL 1.3's transpose forms (2.10.2): LoadTransposeMatrix(m) is
+     * LoadMatrix(m^T), MultTransposeMatrix(m) MultMatrix(m^T), the d forms
+     * through the f ones; glGet's GL_TRANSPOSE_*_MATRIX give the top
+     * transposed (6.1.2) while 1.3 is in force; compiled into a list as
+     * themselves */
+    {
+        static const GLenum mode[3] = { GL_MODELVIEW, GL_PROJECTION, GL_TEXTURE };
+        static const GLenum q[3] = { GL_MODELVIEW_MATRIX, GL_PROJECTION_MATRIX, GL_TEXTURE_MATRIX };
+        static const GLenum qt[3] = { GL_TRANSPOSE_MODELVIEW_MATRIX, GL_TRANSPOSE_PROJECTION_MATRIX,
+                                      GL_TRANSPOSE_TEXTURE_MATRIX };
+        GLfloat r[16], r2[16], mt[16];
+        GLdouble rd[16];
+        double dr[16], dr2[16];
+        int j, core13;
+        gl_scr.options |= GL_OPT_EXT_TEST;      /* the built version (GL_CORE_BUILT) */
+        core13 = gl_caps_core(13);
+        for (k = 0; k < 3; k++) {
+            for (i = 0; i < 16; i++) {
+                r[i] = (GLfloat)(rnd(&seed) * 4);
+                r2[i] = (GLfloat)(rnd(&seed) * 4);
+            }
+            for (i = 0; i < 4; i++)                 /* the column-major forms of the row-major r, r2 */
+                for (j = 0; j < 4; j++) {
+                    dr[j * 4 + i] = r[i * 4 + j];
+                    dr2[j * 4 + i] = r2[i * 4 + j];
+                }
+            G(MatrixMode)(mode[k]);
+            ((gl_pfn_LoadTransposeMatrixf)gl_ext_table[GL_X_LoadTransposeMatrixf])(r);
+            G(GetFloatv)(q[k], m);
+            CHECKF(close_to(m, dr, 0), "glLoadTransposeMatrixf, mode %x", mode[k]);
+            for (i = 0; i < 16; i++) mt[i] = -1.0f;
+            G(GetFloatv)(qt[k], mt);
+            if (core13) {
+                CHECKF(G(GetError)() == GL_NO_ERROR && !memcmp(mt, r, sizeof r), "GL_TRANSPOSE_* of mode %x", mode[k]);
+            } else {
+                CHECKF(G(GetError)() == GL_INVALID_ENUM && mt[0] == -1.0f, "GL_TRANSPOSE_* before GL 1.3, mode %x", mode[k]);
+            }
+            for (i = 0; i < 16; i++) rd[i] = r2[i];
+            ((gl_pfn_MultTransposeMatrixd)gl_ext_table[GL_X_MultTransposeMatrixd])(rd);
+            dmul(ref, dr, dr2);
+            G(GetFloatv)(q[k], m);
+            CHECKF(close_to(m, ref, 1e-6), "glMultTransposeMatrixd, mode %x", mode[k]);
+            for (i = 0; i < 16; i++) rd[i] = r[i];
+            ((gl_pfn_LoadTransposeMatrixd)gl_ext_table[GL_X_LoadTransposeMatrixd])(rd);
+            ((gl_pfn_MultTransposeMatrixf)gl_ext_table[GL_X_MultTransposeMatrixf])(r2);
+            G(GetFloatv)(q[k], m);
+            CHECKF(close_to(m, ref, 1e-6), "glLoadTransposeMatrixd, glMultTransposeMatrixf, mode %x", mode[k]);
+            /* in a list: nothing at compile time, the same product when called */
+            G(LoadIdentity)();
+            G(NewList)(1, GL_COMPILE);
+            ((gl_pfn_LoadTransposeMatrixf)gl_ext_table[GL_X_LoadTransposeMatrixf])(r);
+            ((gl_pfn_MultTransposeMatrixf)gl_ext_table[GL_X_MultTransposeMatrixf])(r2);
+            G(EndList)();
+            G(GetFloatv)(q[k], m);
+            CHECK(m[0] == 1.0f && m[1] == 0.0f && m[5] == 1.0f);
+            G(CallList)(1);
+            G(DeleteLists)(1, 1);
+            G(GetFloatv)(q[k], m);
+            CHECKF(close_to(m, ref, 1e-6), "the transposes in a list, mode %x", mode[k]);
+            G(LoadIdentity)();
+        }
+        G(GetFloatv)(GL_TRANSPOSE_COLOR_MATRIX, mt);   /* the imaging subset's (X1) */
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+        ((gl_pfn_LoadTransposeMatrixf)gl_ext_table[GL_X_LoadTransposeMatrixf])(NULL);    /* nothing */
+        CHECK(G(GetError)() == GL_NO_ERROR);
+        G(Begin)(GL_POINTS);
+        ((gl_pfn_MultTransposeMatrixf)gl_ext_table[GL_X_MultTransposeMatrixf])(r);
+        G(End)();
+        CHECK(G(GetError)() == GL_INVALID_OPERATION);
+        gl_scr.options &= ~GL_OPT_EXT_TEST;
+        G(MatrixMode)(GL_MODELVIEW);
+    }
     /* stacks: 32, 2, 2 deep; overflow and underflow leave the stack as it is */
     for (k = 0; k < 31; k++) G(PushMatrix)();
     CHECK(G(GetError)() == GL_NO_ERROR);

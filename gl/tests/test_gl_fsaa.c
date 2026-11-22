@@ -143,6 +143,45 @@ static void run(u32 color, u32 fsaa)
         CHECKF(fake_count(&F, NV50_SUBCH_3D, NV50_3D_MSAA_MASK(0)) == 0, "%s: the sample mask stays g3d_init's", what);
     }
 
+    /* GL 1.3's multisample state (docs/plans/gl13-plan.md X4) does not
+     * reach the forced FSAA: with GL_MULTISAMPLE off and the three others
+     * on, a coverage of 0 inverted, the 3D class keeps its MULTISAMPLE_ENABLE
+     * and sample mask, and GL_SAMPLE_BUFFERS and GL_SAMPLES stay 0 */
+    gl_scr.options |= GL_OPT_EXT_TEST;
+    if (gl_caps_core(13)) {
+        GLint sb = -1, sn = -1;
+        fake_log_reset(&F);
+        G(Disable)(GL_MULTISAMPLE);
+        G(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        G(Enable)(GL_SAMPLE_ALPHA_TO_ONE);
+        G(Enable)(GL_SAMPLE_COVERAGE);
+        ((gl_pfn_SampleCoverage)gl_ext_table[GL_X_SampleCoverage])(0.0f, GL_TRUE);
+        G(GetIntegerv)(GL_SAMPLE_BUFFERS, &sb);
+        G(GetIntegerv)(GL_SAMPLES, &sn);
+        G(Begin)(GL_TRIANGLES);
+        G(Vertex2f)(-1.0f, -1.0f);
+        G(Vertex2f)(1.0f, -1.0f);
+        G(Vertex2f)(-1.0f, 1.0f);
+        G(End)();
+        G(Clear)(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        G(Flush)();
+        {
+            const u32 *m = F.last[NV50_SUBCH_3D];
+            CHECKF(G(GetError)() == GL_NO_ERROR && sb == 0 && sn == 0, "%s: GL_SAMPLE_BUFFERS %d, GL_SAMPLES %d", what,
+                   sb, sn);
+            CHECKF(fake_count(&F, NV50_SUBCH_3D, NV50_3D_MSAA_MASK(0)) == 0 &&
+                   (fake_count(&F, NV50_SUBCH_3D, NV50_3D_MULTISAMPLE_ENABLE) == 0 ||
+                    m[NV50_3D_MULTISAMPLE_ENABLE / 4] == (ms > 1 ? 1u : 0u)),
+                   "%s: the multisample enables reached the 3D class", what);
+        }
+        G(Enable)(GL_MULTISAMPLE);
+        G(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        G(Disable)(GL_SAMPLE_ALPHA_TO_ONE);
+        G(Disable)(GL_SAMPLE_COVERAGE);
+        ((gl_pfn_SampleCoverage)gl_ext_table[GL_X_SampleCoverage])(1.0f, GL_FALSE);
+    }
+    gl_scr.options &= ~GL_OPT_EXT_TEST;
+
     /* every sample cleared: the resolve gives each pixel its own colour */
     paint(w, h);
     b0 = F.bilinear;

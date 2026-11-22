@@ -107,6 +107,79 @@ static void fields(void)
     gl_state_init(C);
 }
 
+/* GL 1.3's GL_MULTISAMPLE_BIT (table 6.13 "multisample"; X4: kept, no
+ * effect): the four enables (GL_MULTISAMPLE initially on) and
+ * glSampleCoverage's value (clamped to [0, 1], 4.1.3) and invert come
+ * back from a pop of the group, the enables also from GL_ENABLE_BIT's,
+ * and stay as set after a pop of every other group; nothing logs */
+static void multisample(void)
+{
+    static const GLenum caps[4] = { GL_MULTISAMPLE, GL_SAMPLE_ALPHA_TO_COVERAGE, GL_SAMPLE_ALPHA_TO_ONE,
+                                    GL_SAMPLE_COVERAGE };
+    gl_pfn_SampleCoverage cov = (gl_pfn_SampleCoverage)gl_ext_table[GL_X_SampleCoverage];
+    GLfloat f = -1.0f;
+    GLboolean b = 7;
+    u32 i, lines = F.lines;
+    if (!gl_caps_core(13)) {            /* before GL 1.3: the enables are no enables */
+        for (i = 0; i < 4; i++) CHECK(gl_cap_index(caps[i]) < 0);
+        G(Enable)(GL_MULTISAMPLE);
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+        return;
+    }
+    CHECK(G(IsEnabled)(GL_MULTISAMPLE) == GL_TRUE && G(IsEnabled)(GL_SAMPLE_COVERAGE) == GL_FALSE);
+    for (i = 0; i < 4; i++) CHECK(gl_attrib_cap_group(gl_cap_index(caps[i])) == GL_MULTISAMPLE_BIT);
+    cov(0.25f, GL_TRUE);
+    G(Enable)(GL_SAMPLE_ALPHA_TO_ONE);
+    G(PushAttrib)(GL_MULTISAMPLE_BIT);
+    cov(2.0f, GL_FALSE);
+    G(GetFloatv)(GL_SAMPLE_COVERAGE_VALUE, &f);
+    CHECK(f == 1.0f);                   /* clamped */
+    cov(-3.0f, GL_FALSE);
+    G(GetFloatv)(GL_SAMPLE_COVERAGE_VALUE, &f);
+    CHECK(f == 0.0f);
+    G(Disable)(GL_MULTISAMPLE);
+    G(Disable)(GL_SAMPLE_ALPHA_TO_ONE);
+    G(Enable)(GL_SAMPLE_COVERAGE);
+    G(PopAttrib)();
+    G(GetFloatv)(GL_SAMPLE_COVERAGE_VALUE, &f);
+    G(GetBooleanv)(GL_SAMPLE_COVERAGE_INVERT, &b);
+    CHECK(f == 0.25f && b == GL_TRUE);
+    CHECK(G(IsEnabled)(GL_MULTISAMPLE) == GL_TRUE && G(IsEnabled)(GL_SAMPLE_ALPHA_TO_ONE) == GL_TRUE &&
+          G(IsEnabled)(GL_SAMPLE_COVERAGE) == GL_FALSE);
+    /* GL_ENABLE_BIT: the enables, not the coverage */
+    G(PushAttrib)(GL_ENABLE_BIT);
+    G(Disable)(GL_MULTISAMPLE);
+    G(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    cov(0.5f, GL_FALSE);
+    G(PopAttrib)();
+    G(GetFloatv)(GL_SAMPLE_COVERAGE_VALUE, &f);
+    CHECK(G(IsEnabled)(GL_MULTISAMPLE) == GL_TRUE && G(IsEnabled)(GL_SAMPLE_ALPHA_TO_COVERAGE) == GL_FALSE && f == 0.5f);
+    /* every other group: nothing of it */
+    G(PushAttrib)(GL_ALL_ATTRIB_BITS & ~(GL_MULTISAMPLE_BIT | GL_ENABLE_BIT));
+    cov(0.75f, GL_TRUE);
+    G(Disable)(GL_MULTISAMPLE);
+    G(PopAttrib)();
+    G(GetFloatv)(GL_SAMPLE_COVERAGE_VALUE, &f);
+    CHECK(G(IsEnabled)(GL_MULTISAMPLE) == GL_FALSE && f == 0.75f);
+    /* GL_ALL_ATTRIB_BITS has the group */
+    G(PushAttrib)(GL_ALL_ATTRIB_BITS);
+    G(Enable)(GL_MULTISAMPLE);
+    cov(0.125f, GL_FALSE);
+    G(PopAttrib)();
+    G(GetFloatv)(GL_SAMPLE_COVERAGE_VALUE, &f);
+    G(GetBooleanv)(GL_SAMPLE_COVERAGE_INVERT, &b);
+    CHECK(G(IsEnabled)(GL_MULTISAMPLE) == GL_FALSE && f == 0.75f && b == GL_TRUE);
+    G(Enable)(GL_MULTISAMPLE);
+    for (i = 1; i < 4; i++) G(Disable)(caps[i]);
+    cov(1.0f, GL_FALSE);
+    CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines);
+    G(Begin)(GL_POINTS);
+    cov(0.5f, GL_TRUE);
+    G(End)();
+    G(GetFloatv)(GL_SAMPLE_COVERAGE_VALUE, &f);
+    CHECK(G(GetError)() == GL_INVALID_OPERATION && f == 1.0f);
+}
+
 /* each enable through glEnable/glIsEnabled: back after a pop of its group
  * and of GL_ENABLE_BIT, left by a pop of the others; the texture units'
  * enables on each unit */
@@ -740,6 +813,7 @@ int main(void)
     CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     fields();
     enables();
+    multisample();
     errors_and_depth();
     current();
     transform_list();

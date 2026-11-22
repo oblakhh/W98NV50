@@ -39,7 +39,9 @@
  * 1.2) depth with the border (a 1D or 2D level's depth 1, 0 when not
  * defined), the internal format as given (1 for a level not defined),
  * the border, and the component sizes of the storage gl/ keeps the base
- * format in (8 bits for every component it has).
+ * format in (8 bits for every component it has); GL 1.3's
+ * GL_TEXTURE_COMPRESSED (false: no level is compressed, texcomp.c) and
+ * GL_TEXTURE_COMPRESSED_IMAGE_SIZE (GL_INVALID_OPERATION therefore).
  */
 #include "tex_int.h"
 #include "pb_nv50.h"
@@ -471,6 +473,14 @@ static int level_param(struct gl_context *c, GLenum target, GLint level, GLenum 
     case GL_TEXTURE_LUMINANCE_SIZE: case GL_TEXTURE_INTENSITY_SIZE:
         *v = im->w ? comp_size(im->hw, im->base, pname) : 0;
         return 1;
+    case GL_TEXTURE_COMPRESSED:         /* GL 1.3 (table 6.19; texcomp.c, X3: never) */
+        if (!gl_caps_core(13)) break;
+        *v = gl_tc_level_compressed(im) ? GL_TRUE : GL_FALSE;
+        return 1;
+    case GL_TEXTURE_COMPRESSED_IMAGE_SIZE:  /* 6.1.3: not on a proxy, nor on a level stored uncompressed */
+        if (!gl_caps_core(13)) break;
+        gl_error(c, GL_INVALID_OPERATION);
+        return 0;
     }
     gl_error(c, GL_INVALID_ENUM);
     return 0;

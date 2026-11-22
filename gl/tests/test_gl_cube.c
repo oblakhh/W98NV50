@@ -128,7 +128,7 @@ static void cube_state(void)
     G(Disable)(GL_TEXTURE_CUBE_MAP_ARB);
     X(ActiveTextureARB)(GL_TEXTURE0_ARB);
     CHECK(err() == GL_NO_ERROR);
-    /* images: square faces at most GL_CUBE_MAX; the cube target is no image target; proxies not implemented */
+    /* images: square faces at most GL_CUBE_MAX; the cube target is no image target */
     G(TexImage2D)(GL_TEXTURE_CUBE_MAP_NEGATIVE_Y_ARB, 0, GL_RGBA, 4, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     CHECK(err() == GL_INVALID_VALUE);
     G(TexImage2D)(GL_TEXTURE_CUBE_MAP_NEGATIVE_Y_ARB, 0, GL_RGBA, 2 * GL_CUBE_MAX, 2 * GL_CUBE_MAX, 0, GL_RGBA,
@@ -139,8 +139,31 @@ static void cube_state(void)
     CHECK(err() == GL_INVALID_VALUE);   /* level 1 of a 2 GL_CUBE_MAX chain */
     G(TexImage2D)(GL_TEXTURE_CUBE_MAP_ARB, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     CHECK(err() == GL_INVALID_ENUM);
+    /* the proxy (GL 1.3 3.8.1, docs/plans/gl13-plan.md WP6): a square
+     * level up to GL_CUBE_MAX recorded, a larger one zeroed, one that is
+     * not square GL_INVALID_VALUE; its levels apart from the 2D proxy's */
     G(TexImage2D)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    CHECK(err() == GL_INVALID_OPERATION);
+    CHECK(err() == GL_NO_ERROR);
+    G(GetTexLevelParameteriv)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 0, GL_TEXTURE_WIDTH, iv);
+    G(GetTexLevelParameteriv)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 0, GL_TEXTURE_HEIGHT, iv + 1);
+    CHECK(err() == GL_NO_ERROR && iv[0] == 2 && iv[1] == 2 && C->proxy[3][0].w == 2 && C->proxy[1][0].w == 0);
+    G(TexImage2D)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 1, GL_LUMINANCE, GL_CUBE_MAX / 2, GL_CUBE_MAX / 2, 0, GL_RGBA,
+                  GL_UNSIGNED_BYTE, NULL);
+    G(GetTexLevelParameteriv)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 1, GL_TEXTURE_WIDTH, iv);
+    G(GetTexLevelParameteriv)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 1, GL_TEXTURE_LUMINANCE_SIZE, iv + 1);
+    CHECK(err() == GL_NO_ERROR && iv[0] == GL_CUBE_MAX / 2 && iv[1] == 8);
+    G(TexImage2D)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 1, GL_RGBA, GL_CUBE_MAX, GL_CUBE_MAX, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    G(GetTexLevelParameteriv)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 1, GL_TEXTURE_WIDTH, iv);
+    G(GetTexLevelParameteriv)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 1, GL_TEXTURE_COMPONENTS, iv + 1);
+    CHECK(err() == GL_NO_ERROR && iv[0] == 0 && iv[1] == 1);    /* beyond the level's largest: zeroed */
+    G(TexImage2D)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 0, GL_RGBA, 4, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_INVALID_VALUE);
+    G(GetTexLevelParameteriv)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 0, GL_TEXTURE_WIDTH, iv);
+    CHECK(iv[0] == 2);                  /* the error left the level as it was */
+    G(TexImage1D)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 0, GL_RGBA, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_INVALID_ENUM);    /* a 2D target */
+    G(TexSubImage2D)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, face_px[0]);
+    CHECK(err() == GL_INVALID_ENUM);    /* no sub-image of a proxy */
     G(TexSubImage2D)(GL_TEXTURE_CUBE_MAP_POSITIVE_Z_ARB, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, face_px[0]);
     CHECK(err() == GL_INVALID_OPERATION);   /* the face has no image yet */
     /* parameters of the cube target are the cube map's */

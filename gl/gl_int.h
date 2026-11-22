@@ -146,9 +146,14 @@ enum gl_cap {
 /* the caps from GLC_FIRST_UNIMPL on that are drawn by now (their packages
  * add them) and the evaluator maps (WP6): their glEnable logs nothing.
  * WP5: the stipples, the logic operation, polygon smoothing (hwstate.c);
- * GL 1.2's WP3: GL_TEXTURE_3D (tex.c) */
+ * GL 1.2's WP3: GL_TEXTURE_3D (tex.c); GL 1.3's WP6: the four multisample
+ * enables, which have no effect without a multisample buffer (1.3 3.2.1,
+ * 4.1.3; X4: GL_SAMPLE_BUFFERS 0), so there is nothing to draw and nothing
+ * to log */
 #define GLC_DRAWN_MASK ((1ull << GLC_AUTO_NORMAL) | (1ull << GLC_LINE_STIPPLE) | (1ull << GLC_POLYGON_STIPPLE) | \
-                        (1ull << GLC_POLYGON_SMOOTH) | (1ull << GLC_COLOR_LOGIC_OP) | (1ull << GLC_TEXTURE_3D))
+                        (1ull << GLC_POLYGON_SMOOTH) | (1ull << GLC_COLOR_LOGIC_OP) | (1ull << GLC_TEXTURE_3D) | \
+                        (1ull << GLC_MULTISAMPLE) | (1ull << GLC_SAMPLE_ALPHA_TO_COVERAGE) | \
+                        (1ull << GLC_SAMPLE_ALPHA_TO_ONE) | (1ull << GLC_SAMPLE_COVERAGE))
 #define GLC_UNDRAWN(i) ((i) >= GLC_FIRST_UNIMPL && (i) < GLC_COUNT && !((GLC_DRAWN_MASK >> (i)) & 1))
 #define GLC_EVAL_BIT(cap) (1u << ((cap) - GLC_MAP1_COLOR_4))
 /* en, unit_en and gl_scr.cap_logged have a bit for each cap below GLC_COUNT,
@@ -571,7 +576,8 @@ struct gl_context {
      * tex.c, NULL until it does */
     struct gl_texobj *def_3d;       /* the default 3D texture, name 0 */
     struct gl_texobj *bound_3d[GL_TEX_UNITS];   /* GL_TEXTURE_BINDING_3D of each unit (GL_TEXTURE_BIT) */
-    struct gl_tex_image proxy[3][GL_TEX_LEVELS];/* GL_PROXY_TEXTURE_1D, _2D (WP4) and _3D's (GL 1.2; WP3) levels */
+    struct gl_tex_image proxy[4][GL_TEX_LEVELS];/* GL_PROXY_TEXTURE_1D, _2D (WP4), _3D's (GL 1.2; WP3) and
+                                                 * _CUBE_MAP's (GL_ARB_texture_cube_map, GL 1.3; WP6) levels */
     /* evaluators (no attribute group but the enables and grids in st; WP6) */
     struct gl_map1 map1[GL_MAPS];   /* GL_MAP1_COLOR_4 + k */
     struct gl_map2 map2[GL_MAPS];   /* GL_MAP2_COLOR_4 + k */
@@ -592,7 +598,7 @@ struct gl_context {
 #define GL_LOG_Q        0x08u       /* glTexCoord4 with q != 1 */
 #define GL_LOG_TEX1D    0x10u       /* 1D textures */
 #define GL_LOG_TEXBORDER 0x20u      /* a texture image with a border */
-#define GL_LOG_TEXFMT   0x40u       /* colour-index texture images, proxies */
+#define GL_LOG_TEXFMT   0x40u       /* free (was the cube map proxy, built since docs/plans/gl13-plan.md WP6) */
 #define GL_LOG_ARRBIG   0x80u       /* an array draw larger than the ring gives one draw: expanded */
 #define GL_LOG_READBITMAP 0x4000u   /* glReadPixels of stencil indices as GL_BITMAP */
 #define GL_LOG_UNITNUM  0x8000u     /* glMultiTexCoordARB with a unit's number as its target */
@@ -946,6 +952,8 @@ int  gl_select_get(struct gl_context *c, GLenum pname, struct gl_val *r);  /* se
                                                                              * buffers' sizes and type */
 int  gl_index_get(struct gl_context *c, GLenum pname, struct gl_val *r);   /* index.c: GL_CURRENT_INDEX, GL_INDEX_* */
 int  gl_accum_get(struct gl_context *c, GLenum pname, struct gl_val *r);   /* accum.c: GL_ACCUM_* */
+int  gl_texcomp_get(struct gl_context *c, GLenum pname, struct gl_val *r); /* texcomp.c: GL_NUM_COMPRESSED_TEXTURE_FORMATS,
+                                                                             * GL_COMPRESSED_TEXTURE_FORMATS (GL 1.3) */
 
 /* A context's own memory of the packages (context.c gl_drv_context_create
  * and _destroy): list.c's names and lists; at the end, before the

@@ -302,6 +302,155 @@ static void levels(void)
     teardown();
 }
 
+/* GL 1.3's compressed textures (3.8.1, 3.8.3, 6.1.3, 6.1.4;
+ * docs/plans/gl13-plan.md WP6, X3: no specific format). While 1.3 is in
+ * force the six generic formats are internal formats of glTexImage1D/2D/3D
+ * and glCopyTexImage1D/2D (and proxies): stored as their base formats
+ * (the storage, the component sizes), GL_TEXTURE_INTERNAL_FORMAT the
+ * base format, GL_TEXTURE_COMPRESSED false, _IMAGE_SIZE
+ * GL_INVALID_OPERATION; before 1.3 they are GL_INVALID_VALUE as any
+ * unknown value. The compressed commands: their target, level and size
+ * errors, then GL_INVALID_ENUM for every format;
+ * glGetCompressedTexImage GL_INVALID_OPERATION and nothing written;
+ * GL_NUM_COMPRESSED_TEXTURE_FORMATS 0, GL_COMPRESSED_TEXTURE_FORMATS
+ * nothing; the hint kept */
+static void compressed(void)
+{
+    static const struct { GLint generic; GLenum base_enum; u32 base, th; GLenum size; } gen[6] = {
+        { GL_COMPRESSED_ALPHA, GL_ALPHA, GL_BASE_ALPHA, GL_TH_A8, GL_TEXTURE_ALPHA_SIZE },
+        { GL_COMPRESSED_LUMINANCE, GL_LUMINANCE, GL_BASE_LUMINANCE, GL_TH_L8, GL_TEXTURE_LUMINANCE_SIZE },
+        { GL_COMPRESSED_LUMINANCE_ALPHA, GL_LUMINANCE_ALPHA, GL_BASE_LUMINANCE_ALPHA, GL_TH_LA8, GL_TEXTURE_ALPHA_SIZE },
+        { GL_COMPRESSED_INTENSITY, GL_INTENSITY, GL_BASE_INTENSITY, GL_TH_I8, GL_TEXTURE_INTENSITY_SIZE },
+        { GL_COMPRESSED_RGB, GL_RGB, GL_BASE_RGB, GL_TH_RGBX8, GL_TEXTURE_BLUE_SIZE },
+        { GL_COMPRESSED_RGBA, GL_RGBA, GL_BASE_RGBA, GL_TH_RGBA8, GL_TEXTURE_ALPHA_SIZE },
+    };
+    gl_pfn_CompressedTexImage2D ci2 = (gl_pfn_CompressedTexImage2D)gl_ext_table[GL_X_CompressedTexImage2D];
+    gl_pfn_CompressedTexImage1D ci1 = (gl_pfn_CompressedTexImage1D)gl_ext_table[GL_X_CompressedTexImage1D];
+    gl_pfn_CompressedTexImage3D ci3 = (gl_pfn_CompressedTexImage3D)gl_ext_table[GL_X_CompressedTexImage3D];
+    gl_pfn_CompressedTexSubImage2D cs2 = (gl_pfn_CompressedTexSubImage2D)gl_ext_table[GL_X_CompressedTexSubImage2D];
+    gl_pfn_CompressedTexSubImage1D cs1 = (gl_pfn_CompressedTexSubImage1D)gl_ext_table[GL_X_CompressedTexSubImage1D];
+    gl_pfn_CompressedTexSubImage3D cs3 = (gl_pfn_CompressedTexSubImage3D)gl_ext_table[GL_X_CompressedTexSubImage3D];
+    gl_pfn_GetCompressedTexImage gci = (gl_pfn_GetCompressedTexImage)gl_ext_table[GL_X_GetCompressedTexImage];
+    static u8 img[8 * 8 * 4], out[16];
+    GLint v[4] = { -7, -7, -7, -7 };
+    u32 i;
+    int core13;
+    setup_opts = GL_OPT_EXT_TEST;
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    setup_opts = 0;
+    core13 = gl_caps_core(13);
+    for (i = 0; i < sizeof img; i++) img[i] = (u8)(i * 13u + 5u);
+    G(BindTexture)(GL_TEXTURE_2D, 5);
+    for (i = 0; i < 6; i++) {
+        G(TexImage2D)(GL_TEXTURE_2D, 0, gen[i].generic, 8, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+        if (!core13) {
+            CHECKF(err() == GL_INVALID_VALUE, "0x%x before GL 1.3", gen[i].generic);
+            continue;
+        }
+        CHECKF(err() == GL_NO_ERROR && C->bound[0]->img[0].w == 8 && C->bound[0]->img[0].base == gen[i].base &&
+               C->bound[0]->img[0].hw == gen[i].th && C->bound[0]->chain_hw == gen[i].th, "0x%x", gen[i].generic);
+        CHECKF(lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT) == (GLint)gen[i].base_enum &&
+               lvp(GL_TEXTURE_2D, 0, gen[i].size) == 8 && lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED) == GL_FALSE &&
+               err() == GL_NO_ERROR, "0x%x: the level's parameters", gen[i].generic);
+        CHECK(lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED_IMAGE_SIZE) == -7 && err() == GL_INVALID_OPERATION);
+        /* 1D, 3D, a proxy, a copy */
+        G(TexImage1D)(GL_TEXTURE_1D, 0, gen[i].generic, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+        CHECK(err() == GL_NO_ERROR && lvp(GL_TEXTURE_1D, 0, GL_TEXTURE_INTERNAL_FORMAT) == (GLint)gen[i].base_enum);
+        ((gl_pfn_TexImage3D)gl_ext_table[GL_X_TexImage3D])(GL_TEXTURE_3D, 0, gen[i].generic, 2, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+        CHECK(err() == GL_NO_ERROR && lvp(GL_TEXTURE_3D, 0, GL_TEXTURE_INTERNAL_FORMAT) == (GLint)gen[i].base_enum);
+        G(TexImage2D)(GL_PROXY_TEXTURE_2D, 1, gen[i].generic, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        CHECK(err() == GL_NO_ERROR && lvp(GL_PROXY_TEXTURE_2D, 1, GL_TEXTURE_INTERNAL_FORMAT) == (GLint)gen[i].base_enum &&
+              lvp(GL_PROXY_TEXTURE_2D, 1, GL_TEXTURE_COMPRESSED) == GL_FALSE);
+        CHECK(lvp(GL_PROXY_TEXTURE_2D, 1, GL_TEXTURE_COMPRESSED_IMAGE_SIZE) == -7 && err() == GL_INVALID_OPERATION);
+        G(CopyTexImage2D)(GL_TEXTURE_2D, 1, (GLenum)gen[i].generic, 0, 0, 4, 2, 0);
+        CHECK(err() == GL_NO_ERROR && lvp(GL_TEXTURE_2D, 1, GL_TEXTURE_INTERNAL_FORMAT) == (GLint)gen[i].base_enum &&
+              C->bound[0]->img[1].base == gen[i].base);
+    }
+    CHECKF(!strstr(F.last_line, "not implemented"), "logged: %s", F.last_line);
+    /* the compressed commands: the errors before the format, then the format */
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 8, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    (void)err();
+    ci2(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA, 4, 4, 0, 16, img);
+    CHECK(err() == GL_INVALID_ENUM);    /* a generic format (3.8.3) */
+    ci2(GL_TEXTURE_2D, 0, 0x83f1, 4, 4, 0, 16, img);
+    CHECK(err() == GL_INVALID_ENUM);    /* S3TC's DXT3: not offered */
+    ci2(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, 16, img);
+    CHECK(err() == GL_INVALID_ENUM);    /* an uncompressed format */
+    ci2(GL_PROXY_TEXTURE_2D, 0, 0x83f0, 4, 4, 0, 8, img);
+    CHECK(err() == GL_INVALID_ENUM);    /* a proxy is a target, the format is not */
+    ci2(GL_TEXTURE_CUBE_MAP_POSITIVE_Y_ARB, 0, 0x83f0, 4, 4, 0, 8, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    ci2(GL_TEXTURE_1D, 0, 0x83f0, 4, 4, 0, 8, img);
+    CHECK(err() == GL_INVALID_ENUM);    /* the target */
+    ci2(GL_TEXTURE_2D, -1, 0x83f0, 4, 4, 0, 8, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    ci2(GL_TEXTURE_2D, 13, 0x83f0, 4, 4, 0, 8, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    ci2(GL_TEXTURE_2D, 0, 0x83f0, -4, 4, 0, 8, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    ci2(GL_TEXTURE_2D, 0, 0x83f0, 4, 4, 2, 8, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    ci2(GL_TEXTURE_2D, 0, 0x83f0, 4, 4, 0, -1, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    ci1(GL_TEXTURE_1D, 0, GL_COMPRESSED_LUMINANCE, 4, 0, 4, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    ci1(GL_TEXTURE_2D, 0, GL_COMPRESSED_LUMINANCE, 4, 0, 4, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    ci3(GL_TEXTURE_3D, 0, GL_COMPRESSED_RGB, 4, 4, 4, 0, 64, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    ci3(GL_TEXTURE_3D, 0, GL_COMPRESSED_RGB, 4, 4, -1, 0, 64, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    cs2(GL_TEXTURE_2D, 0, 0, 0, 4, 4, 0x83f0, 8, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    cs2(GL_TEXTURE_2D, 0, 0, 0, 4, 4, GL_RGBA, 8, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    cs2(GL_PROXY_TEXTURE_2D, 0, 0, 0, 4, 4, 0x83f0, 8, img);
+    CHECK(err() == GL_INVALID_ENUM);    /* no sub-image of a proxy */
+    cs2(GL_TEXTURE_2D, 0, 0, 0, 4, -4, 0x83f0, 8, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    cs1(GL_TEXTURE_1D, 0, 0, 4, GL_COMPRESSED_RGB, 4, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    cs1(GL_TEXTURE_1D, 20, 0, 4, GL_COMPRESSED_RGB, 4, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    cs3(GL_TEXTURE_3D, 0, 0, 0, 0, 2, 2, 2, GL_COMPRESSED_RGB, 4, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    cs3(GL_TEXTURE_2D, 0, 0, 0, 0, 2, 2, 2, GL_COMPRESSED_RGB, 4, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    G(Begin)(GL_POINTS);
+    ci2(GL_TEXTURE_2D, 0, 0x83f0, 4, 4, 0, 8, img);
+    G(End)();
+    CHECK(err() == GL_INVALID_OPERATION);
+    /* nothing changed */
+    CHECK(C->bound[0]->img[0].w == 8 && C->bound[0]->img[0].internal == GL_RGBA);
+    /* glGetCompressedTexImage */
+    memset(out, 0x5a, sizeof out);
+    gci(GL_TEXTURE_2D, 0, out);
+    CHECK(err() == GL_INVALID_OPERATION && out[0] == 0x5a);     /* uncompressed */
+    gci(GL_TEXTURE_2D, 3, out);
+    CHECK(err() == GL_INVALID_OPERATION);   /* not defined: internal format 1, uncompressed */
+    gci(GL_TEXTURE_2D, -1, out);
+    CHECK(err() == GL_INVALID_VALUE);
+    gci(GL_PROXY_TEXTURE_2D, 0, out);
+    CHECK(err() == GL_INVALID_ENUM);
+    gci(GL_TEXTURE_CUBE_MAP_ARB, 0, out);
+    CHECK(err() == GL_INVALID_ENUM);
+    gci(GL_TEXTURE_CUBE_MAP_NEGATIVE_X_ARB, 0, out);
+    CHECK(err() == GL_INVALID_OPERATION && out[0] == 0x5a);
+    /* the queries */
+    G(GetIntegerv)(GL_NUM_COMPRESSED_TEXTURE_FORMATS, v);
+    G(GetIntegerv)(GL_COMPRESSED_TEXTURE_FORMATS, v + 1);
+    G(Hint)(GL_TEXTURE_COMPRESSION_HINT, GL_NICEST);
+    G(GetIntegerv)(GL_TEXTURE_COMPRESSION_HINT, v + 2);
+    if (core13) {
+        CHECKF(err() == GL_NO_ERROR && v[0] == 0 && v[1] == -7 && v[2] == GL_NICEST, "%d %d %d", v[0], v[1], v[2]);
+        G(Hint)(GL_TEXTURE_COMPRESSION_HINT, GL_TEXTURE_2D);
+        CHECK(err() == GL_INVALID_ENUM && C->st.hint_tex_compression == GL_NICEST);
+    } else {
+        CHECK(err() == GL_INVALID_ENUM && v[0] == -7 && v[1] == -7 && v[2] == -7);
+    }
+    teardown();
+}
+
 /* the pixel core under the images (WP3): the unpack's row length and
  * skips, the transfer on glTexImage and on a copy (the read-back path),
  * colour-index images through the I_TO_x maps, GL_BITMAP indices */
@@ -786,5 +935,6 @@ int main(void)
     unpack();
     tex3d_images();
     tex3d_draw();
+    compressed();
     return done("test_gl_teximage");
 }

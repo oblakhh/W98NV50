@@ -317,11 +317,12 @@ static void t_eval(void)
     G(EvalMesh2)(GL_FILL, 0, 4, 0, 3);
 }
 /* GL 1.2 and 1.3's commands of glext.in (docs/plans/gl13-plan.md 3.3),
- * through their table entries: skeletons until their packages build them
- * (the stub's error is what the round trip compares), the custom ones'
- * savers list.c's skeletons. GL 1.2's 3D images (WP3): a 4 x 2 x 2
+ * through their table entries. GL 1.2's 3D images (WP3): a 4 x 2 x 2
  * texture bound to 3 under an unpack state with image height and skip
- * images (taken at compile time), a sub-image and a copy into it */
+ * images (taken at compile time), a sub-image and a copy into it. GL
+ * 1.3's (WP6): the transposes, the sample coverage, the compressed images
+ * (no format: GL_INVALID_ENUM, the error the round trip compares; the
+ * nodes' bytes are checked in main) */
 static void t_gl13(void)
 {
     static const GLubyte img[4] = { 1, 2, 3, 4 };
@@ -340,8 +341,14 @@ static void t_gl13(void)
     X(LoadTransposeMatrixf)(m16);
     X(MultTransposeMatrixd)(d16);
     X(SampleCoverage)(0.5f, GL_TRUE);
+    X(MultTransposeMatrixf)(m16);
+    X(LoadTransposeMatrixd)(d16);
     X(CompressedTexImage2D)(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGB, 4, 4, 0, 4, img);
     X(CompressedTexSubImage1D)(GL_TEXTURE_1D, 0, 0, 4, GL_COMPRESSED_RGB, 4, img);
+    X(CompressedTexImage3D)(GL_TEXTURE_3D, 0, GL_COMPRESSED_RGBA, 4, 4, 4, 0, 4, img);
+    X(CompressedTexImage1D)(GL_TEXTURE_1D, 0, 0x83f0, 4, 0, -1, img);     /* a negative size: no bytes kept */
+    X(CompressedTexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, 0, 1, 1, 1, GL_COMPRESSED_RGBA, 4, img);
+    X(CompressedTexSubImage2D)(GL_TEXTURE_2D, 0, 0, 0, 4, 4, GL_RGBA, 0, NULL);
 }
 /* in selection (su_case: the name stack's commands are ignored outside it, 5.2) */
 static void t_names(void)
@@ -625,6 +632,49 @@ int main(void)
         G(CallList)(1);
         CHECK(G(GetError)() == GL_INVALID_VALUE && G(IsEnabled)(GL_BLEND) == GL_TRUE);
         CHECK(strstr(F.last_line, "glScissor: GL error 501") != NULL);      /* named by the command */
+    }
+    teardown();
+
+    /* ---- GL 1.3 (docs/plans/gl13-plan.md WP6): the proxies of 5.4 are
+     * executed when compiled (glTexImage1D/2D/3D of GL_PROXY_TEXTURE_*,
+     * the cube map's among them), glGetCompressedTexImage too; a compressed
+     * image keeps imageSize bytes as given and raises its error at the run */
+    setup_opts = GL_OPT_EXT_TEST;
+    CHECK(su() == 0);
+    setup_opts = 0;
+    {
+        static const GLubyte bytes[7] = { 9, 8, 7, 6, 5, 4, 3 };
+        GLubyte out[4] = { 1, 1, 1, 1 };
+        G(NewList)(6, GL_COMPILE);
+        G(TexImage2D)(GL_PROXY_TEXTURE_2D, 0, GL_RGBA, 8, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        G(TexImage1D)(GL_PROXY_TEXTURE_1D, 0, GL_RGBA, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        G(TexImage2D)(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 0, GL_RGBA, 32, 32, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        if (gl_has_tex3d()) X(TexImage3D)(GL_PROXY_TEXTURE_3D, 0, GL_RGBA, 4, 4, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        CHECK(C->proxy[1][0].w == 8 && C->proxy[0][0].w == 16 && C->proxy[3][0].w == 32 &&
+              (!gl_has_tex3d() || C->proxy[2][0].d == 2));
+        X(GetCompressedTexImage)(GL_TEXTURE_2D, 0, out);
+        CHECK(G(GetError)() == GL_INVALID_OPERATION && out[0] == 1);    /* now: level 0 is not compressed */
+        X(CompressedTexImage2D)(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA, 4, 4, 0, 7, bytes);
+        CHECK(G(GetError)() == GL_NO_ERROR);
+        G(EndList)();
+        CHECK(ops_of(6, NULL) == 1);
+        p = gl_list_peek(C, 6, 0, &op, &words, NULL, NULL);
+        CHECK(p && op == GL_LO_CompressedTexImage2D && words == 7 + 1 + 2 && p[0] == GL_TEXTURE_2D &&
+              p[2] == GL_COMPRESSED_RGBA && p[6] == 7 && p[7] == 1 && !memcmp(p + 8, bytes, 7) &&
+              ((const GLubyte *)(p + 8))[7] == 0);
+        G(CallList)(6);
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+        if (gl_caps_core(13)) {         /* a generic format in glTexImage2D compiles and stores its base format */
+            G(BindTexture)(GL_TEXTURE_2D, 4);
+            G(NewList)(7, GL_COMPILE);
+            G(TexImage2D)(GL_TEXTURE_2D, 0, GL_COMPRESSED_LUMINANCE, 2, 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, bytes);
+            G(EndList)();
+            CHECK(C->bound[0]->img[0].w == 0);
+            G(CallList)(7);
+            CHECK(G(GetError)() == GL_NO_ERROR && C->bound[0]->img[0].w == 2 &&
+                  C->bound[0]->img[0].internal == GL_LUMINANCE && C->bound[0]->img[0].base == GL_BASE_LUMINANCE);
+            G(BindTexture)(GL_TEXTURE_2D, 0);
+        }
     }
     teardown();
 

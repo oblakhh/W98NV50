@@ -7,7 +7,8 @@
  * name nothing answers is GL_INVALID_ENUM and one log line.
  *
  * gl/tests/gettab.h lists every glGet and glIsEnabled name of GL 1.1's
- * state tables (6.5-6.21) with its count, conversion and initial value;
+ * state tables (6.5-6.21), then GL 1.2's and 1.3's (each row with its
+ * version), with its count, conversion and initial value;
  * test_gl_get.c and the scene basic/get-all walk it
  * (docs/history/plans/gl11-plan.md WP9).
  */
@@ -19,6 +20,16 @@ static void setm(struct gl_val *r, const struct gl_mat *m)
     r->n = 16;
     r->kind = GL_K_INT;
     for (i = 0; i < 16; i++) r->v[i] = m->m[i];
+}
+
+/* GL 1.3 6.1.2: a matrix queried transposed, row by row */
+static void setmt(struct gl_val *r, const struct gl_mat *m)
+{
+    u32 i, j;
+    r->n = 16;
+    r->kind = GL_K_INT;
+    for (i = 0; i < 4; i++)
+        for (j = 0; j < 4; j++) r->v[i * 4 + j] = m->m[j * 4 + i];
 }
 
 static u32 bits(const struct gl_context *c, GLenum pname)
@@ -143,6 +154,34 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         if (!gl_has_mtex()) break;
         gl_set1(r, GL_K_ENUM, GL_TEXTURE0_ARB + (pname == GL_ACTIVE_TEXTURE_ARB ? c->active_unit : c->client_unit));
         return 1;
+    /* GL 1.3 (while it is in force): the transposed matrices (6.1.2; the
+     * colour matrix's is the imaging subset's, X1), the multisample state
+     * (3.2.1, 4.1.3; X4: no pixel format has a multisample buffer, the
+     * driver's forced FSAA included), the compression hint (5.6) */
+    case GL_TRANSPOSE_MODELVIEW_MATRIX:
+    case GL_TRANSPOSE_PROJECTION_MATRIX:
+    case GL_TRANSPOSE_TEXTURE_MATRIX:
+        if (!gl_caps_core(13)) break;
+        if (pname == GL_TRANSPOSE_MODELVIEW_MATRIX) setmt(r, &c->mv[c->mv_n - 1]);
+        else if (pname == GL_TRANSPOSE_PROJECTION_MATRIX) setmt(r, &c->proj[c->proj_n - 1]);
+        else setmt(r, &c->tex[c->active_unit][c->tex_n[c->active_unit] - 1]);
+        return 1;
+    case GL_SAMPLE_COVERAGE_VALUE:
+        if (!gl_caps_core(13)) break;
+        gl_set1(r, GL_K_INT, s->sample_coverage);
+        return 1;
+    case GL_SAMPLE_COVERAGE_INVERT:
+        if (!gl_caps_core(13)) break;
+        gl_set1(r, GL_K_ENUM, s->sample_invert);
+        return 1;
+    case GL_SAMPLE_BUFFERS: case GL_SAMPLES:
+        if (!gl_caps_core(13)) break;
+        gl_set1(r, GL_K_INT, 0);
+        return 1;
+    case GL_TEXTURE_COMPRESSION_HINT:
+        if (!gl_caps_core(13)) break;
+        gl_set1(r, GL_K_ENUM, s->hint_tex_compression);
+        return 1;
     case GL_VERTEX_ARRAY: case GL_NORMAL_ARRAY: case GL_COLOR_ARRAY: case GL_INDEX_ARRAY:
     case GL_TEXTURE_COORD_ARRAY: case GL_EDGE_FLAG_ARRAY: {
         GLboolean on = GL_FALSE;
@@ -173,7 +212,7 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
     if (gl_list_get(c, pname, r) || gl_attrib_get(c, pname, r) || gl_pixel_get(c, pname, r) ||
         gl_rpos_get(c, pname, r) || gl_raster_get(c, pname, r) || gl_teximage_get(c, pname, r) ||
         gl_eval_get(c, pname, r) || gl_select_get(c, pname, r) || gl_index_get(c, pname, r) ||
-        gl_accum_get(c, pname, r))
+        gl_accum_get(c, pname, r) || gl_texcomp_get(c, pname, r))
         return 1;
     if ((cap = gl_cap_index(pname)) >= 0) {   /* every enable is a boolean query too */
         gl_set1(r, GL_K_ENUM, gl_on(c, cap));

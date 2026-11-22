@@ -62,6 +62,9 @@
  * over GL_TEXTURE_2D; a cube map is complete when its six faces' level 0
  * are defined, square, of one size and storage, and with a mipmapping
  * filter each face's chain is (the extension's cube completeness).
+ * GL_PROXY_TEXTURE_CUBE_MAP_ARB has one set of proxy levels for every
+ * face (GL 1.3 3.8.1): a square level up to GL_CUBE_MAX is recorded, a
+ * larger one zeroed, a level that is not square GL_INVALID_VALUE.
  *
  * 1D textures (docs/history/plans/gl11-plan.md WP4): a binding a unit and a
  * default object for GL_TEXTURE_1D, stored as a 2D chain of height 1 and
@@ -139,7 +142,9 @@ static u32 th_of(u32 base)
     }
 }
 
-/* table 3.16: the base format of an internal format, 0 if it is none */
+/* table 3.16: the base format of an internal format, 0 if it is none
+ * (and, while GL 1.3 is in force, table 3.18's six generic compressed
+ * formats: their base formats) */
 u32 gl_tex_base_of(GLint f)
 {
     switch (f) {
@@ -159,7 +164,7 @@ u32 gl_tex_base_of(GLint f)
     case GL_RGBA12: case GL_RGBA16:
         return GL_BASE_RGBA;
     }
-    return GL_BASE_NONE;
+    return gl_tc_generic_base(f);       /* GL 1.3's generic compressed formats (table 3.18; texcomp.c) */
 }
 
 /* the components of a pixel of client format f (3.6.3; GL_EXT_bgra's two
@@ -1000,17 +1005,6 @@ static u32 max3(u32 a, u32 b, u32 c)
     return m > c ? m : c;
 }
 
-/* proxies of cube maps (not kept: the context has the 1D and 2D proxies
- * only), logged once a context */
-static void target_unimpl(struct gl_context *c, GLenum target)
-{
-    if (!(c->logged & GL_LOG_TEXFMT)) {
-        c->logged |= GL_LOG_TEXFMT;
-        gl_log("a texture image of target 0x%x not implemented (proxies of cube maps)", target);
-    }
-    gl_error(c, GL_INVALID_OPERATION);
-}
-
 int gl_tex_target_of(struct gl_context *c, GLenum target, u32 dims, int proxies, struct gl_tex_target *tt)
 {
     memset(tt, 0, sizeof *tt);
@@ -1030,6 +1024,7 @@ int gl_tex_target_of(struct gl_context *c, GLenum target, u32 dims, int proxies,
         tt->obj = c->bound_cube[c->active_unit];
         tt->face = target - GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB;
         tt->max = GL_CUBE_MAX;
+        tt->cube = 1;
         return 1;
     }
     if ((dims & GL_TT_3D) && target == GL_TEXTURE_3D && gl_has_tex3d()) {
@@ -1053,9 +1048,13 @@ int gl_tex_target_of(struct gl_context *c, GLenum target, u32 dims, int proxies,
         tt->dims = 3;
         return 1;
     }
+    /* the cube map proxy (GL_ARB_texture_cube_map, GL 1.3 3.8.1): one set
+     * of levels for all faces, square, up to GL_CUBE_MAX */
     if (proxies && (dims & GL_TT_2D) && target == GL_PROXY_TEXTURE_CUBE_MAP_ARB && cube_ext()) {
-        target_unimpl(c, target);
-        return 0;
+        tt->proxy = c->proxy[3];
+        tt->max = GL_CUBE_MAX;
+        tt->cube = 1;
+        return 1;
     }
     gl_error(c, GL_INVALID_ENUM);
     return 0;
@@ -1100,13 +1099,14 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
         gl_error(c, GL_INVALID_VALUE);
         return NULL;
     }
+    internal = gl_tc_internal(internal);    /* a generic compressed format: its base format (3.8.1, X3) */
     t = tt.obj;
     max = tt.max;
     face = tt.face;
     iw = w - 2 * border;
     ih = dims == 1 ? h : h - 2 * border;    /* a 1D image has no border in t (its height is 1) */
     id = three ? d - 2 * border : 1;        /* nor a 1D or 2D one in r */
-    if (t && t->target == GL_TEXTURE_CUBE_MAP_ARB && w != h) {     /* the extension: square faces */
+    if (tt.cube && w != h) {            /* square faces, and a square cube map proxy (3.8.1) */
         gl_error(c, GL_INVALID_VALUE);
         return NULL;
     }

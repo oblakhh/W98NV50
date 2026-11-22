@@ -11,8 +11,9 @@
 #include "gl_int.h"
 
 /* What an image call's target names (GL 1.1 3.8.1, 3.8.2;
- * GL_ARB_texture_cube_map's faces; GL 1.2's GL_TEXTURE_3D and
- * GL_PROXY_TEXTURE_3D while gl_has_tex3d): the object and face, or for a
+ * GL_ARB_texture_cube_map's faces and its proxy, GL_PROXY_TEXTURE_CUBE_MAP;
+ * GL 1.2's GL_TEXTURE_3D and GL_PROXY_TEXTURE_3D while gl_has_tex3d): the
+ * object and face, or for a
  * proxy target the context's proxy levels (obj NULL). `dims` is a mask of
  * the dimensionalities the call takes (GL_TT_*); a target of another is
  * GL_INVALID_ENUM. */
@@ -26,6 +27,7 @@ struct gl_tex_target {
     struct gl_tex_image *proxy;     /* the proxy's GL_TEX_LEVELS levels */
     u32 max;                        /* the largest level-0 size of the target */
     u32 dims;                       /* the target's: 1, 2 or 3 */
+    u32 cube;                       /* a cube map's face or the cube map proxy: square images */
 };
 /* 1, or 0 with the error set; proxies: whether proxy targets are allowed */
 int gl_tex_target_of(struct gl_context *c, GLenum target, u32 dims, int proxies, struct gl_tex_target *tt);
@@ -81,6 +83,15 @@ void gl_tex_rgba_to_stored(u32 th, const u8 *rgba, u8 *dst, u32 w);
  * 0, 0, 1), LUMINANCE_ALPHA (L, 0, 0, A), INTENSITY (I, 0, 0, 1), RGB (R,
  * G, B, 1), RGBA */
 void gl_tex_stored_to_rgba(u32 th, u32 base, const u8 *src, u8 *rgba, u32 w);
+
+/* GL 1.3's compressed textures (texcomp.c; X3: no specific format): the
+ * base format of a generic compressed internal format (table 3.18; 0 for
+ * any other value or before 1.3), the internal format a level takes for
+ * one (3.8.1: generic formats replaced, others as given), whether a level
+ * is stored compressed (never) */
+u32 gl_tc_generic_base(GLint internal);
+GLint gl_tc_internal(GLint internal);
+int gl_tc_level_compressed(const struct gl_tex_image *im);
 
 /* glCopyTex*'s path (teximage.c): 0 the blit where it applies, 1 the
  * read-back always (host tests compare the two) */

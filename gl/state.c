@@ -550,19 +550,28 @@ void gli_Fogiv(struct gl_context *c, GLenum pname, const GLint *params)
 
 /* ------------------------------------------------------------ hints, buffers */
 
+/* glSampleCoverage (GL 1.3 4.1.3; docs/plans/gl13-plan.md X4): the value
+ * clamped to [0, 1] and the invert flag kept and answered (GL_MULTISAMPLE_BIT).
+ * No pixel format has a multisample buffer (GL_SAMPLE_BUFFERS 0), so 4.1.3
+ * makes no change to a fragment's alpha or coverage, whatever the four
+ * enables and these values say: nothing is sent. The driver's forced FSAA
+ * is below GL (fb.c, hwstate.c's MULTISAMPLE_ENABLE) and follows none of
+ * them. glext.in hands the entry out while GL 1.3 is in force. */
+void gli_SampleCoverage(struct gl_context *c, GLclampf value, GLboolean invert)
+{
+    GL_OUTSIDE(c);
+    c->st.sample_coverage = gl_clampf(value);
+    c->st.sample_invert = (GLboolean)(invert ? GL_TRUE : GL_FALSE);
+}
+
 /* 5.6: every GL 1.1 target is kept and answered by glGet; none changes
  * what gl/ draws. Interpolation is perspective-correct and fog is
  * computed per pixel (ffmap.c) whatever the hint, which is GL_NICEST's
  * choice; the smoothing hints have no effect on the hardware's own
  * smoothing. A mode gl/ does not follow is logged once a target and
- * process (GL_DONT_CARE never is). */
-/* glSampleCoverage (GL 1.3 4.1.3; docs/plans/gl13-plan.md WP6, X4): the
- * stub's behaviour until WP6 builds it */
-void gli_SampleCoverage(struct gl_context *c, GLclampf value, GLboolean invert)
-{
-    gl_stub_hit(gl_entry_cur);
-}
-
+ * process (GL_DONT_CARE never is). GL 1.3's GL_TEXTURE_COMPRESSION_HINT
+ * (while 1.3 is in force) is kept and answered and never logs: no image
+ * is compressed (texcomp.c, X3), so no mode has anything to follow. */
 void gli_Hint(struct gl_context *c, GLenum target, GLenum mode)
 {
     static const char *const what[5] = {
@@ -576,10 +585,20 @@ void gli_Hint(struct gl_context *c, GLenum target, GLenum mode)
     case GL_LINE_SMOOTH_HINT: i = 2; break;
     case GL_POLYGON_SMOOTH_HINT: i = 3; break;
     case GL_FOG_HINT: i = 4; break;
+    case GL_TEXTURE_COMPRESSION_HINT:
+        if (gl_caps_core(13)) {
+            i = 5;
+            break;
+        }
+        /* fall through */
     default: gl_error(c, GL_INVALID_ENUM); return;
     }
     if (mode != GL_DONT_CARE && mode != GL_FASTEST && mode != GL_NICEST) {
         gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    if (i == 5) {
+        c->st.hint_tex_compression = mode;
         return;
     }
     c->st.hint[i] = mode;

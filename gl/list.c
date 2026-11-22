@@ -514,10 +514,21 @@ static const GLvoid *img_begin(struct gl_context *c, const u32 *a, u32 nscal, st
     return (flags & IMG_HAS) ? (const GLvoid *)(a + nscal + 1u) : NULL;
 }
 
+/* 5.4: glTexImage1D/2D/3D of a proxy target (GL_PROXY_TEXTURE_1D, _2D,
+ * GL 1.3's _CUBE_MAP and _3D, while their targets are in force) are
+ * executed when called, not compiled */
+static int ls_proxy(GLenum target)
+{
+    return target == GL_PROXY_TEXTURE_1D || target == GL_PROXY_TEXTURE_2D ||
+           (target == GL_PROXY_TEXTURE_CUBE_MAP_ARB && gl_has_cube()) || (target == GL_PROXY_TEXTURE_3D && gl_has_tex3d());
+}
+
 int gl_ls_TexImage1D(struct gl_context *c, GLenum target, GLint level, GLint components, GLsizei width, GLint border,
                      GLenum format, GLenum type, const GLvoid *pixels)
 {
-    u32 *p = ls_image(c, GL_LO_TexImage1D, 7, width, 1, format, type, pixels);
+    u32 *p;
+    if (ls_proxy(target)) return 0;
+    p = ls_image(c, GL_LO_TexImage1D, 7, width, 1, format, type, pixels);
     if (p) {
         p[0] = target;
         p[1] = (u32)level;
@@ -533,7 +544,9 @@ int gl_ls_TexImage1D(struct gl_context *c, GLenum target, GLint level, GLint com
 int gl_ls_TexImage2D(struct gl_context *c, GLenum target, GLint level, GLint components, GLsizei width, GLsizei height,
                      GLint border, GLenum format, GLenum type, const GLvoid *pixels)
 {
-    u32 *p = ls_image(c, GL_LO_TexImage2D, 8, width, height, format, type, pixels);
+    u32 *p;
+    if (ls_proxy(target)) return 0;
+    p = ls_image(c, GL_LO_TexImage2D, 8, width, height, format, type, pixels);
     if (p) {
         p[0] = target;
         p[1] = (u32)level;
@@ -990,7 +1003,9 @@ void gli_CallLists(struct gl_context *c, GLsizei n, GLenum type, const GLvoid *l
 int gl_ls_TexImage3D(struct gl_context *c, GLenum target, GLint level, GLint internalformat, GLsizei width,
                      GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
 {
-    u32 *p = ls_image3(c, GL_LO_TexImage3D, 9, width, height, depth, format, type, pixels, 1);
+    u32 *p;
+    if (ls_proxy(target)) return 0;
+    p = ls_image3(c, GL_LO_TexImage3D, 9, width, height, depth, format, type, pixels, 1);
     if (p) {
         p[0] = target;
         p[1] = (u32)level;
@@ -1024,51 +1039,131 @@ int gl_ls_TexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint 
     return GL_LS_DONE(c);
 }
 
-/* The custom commands of GL 1.3 (gl_list.in; docs/plans/gl13-plan.md
- * 3.3): until their package writes the saver (WP6: imageSize bytes of a
- * compressed image), a node without arguments whose replay is the stub's
- * behaviour, as the command's is */
-static int ls_skeleton(struct gl_context *c, u32 op)
+/* GL 1.3's compressed images (3.8.3; docs/plans/gl13-plan.md WP6): the
+ * scalar words, then a flag (1: data given) and imageSize bytes of the
+ * data as given (no pixel store applies to a compressed image). The
+ * command is replayed as compiled, so every error of it comes at the run
+ * (under GL_COMPILE_AND_EXECUTE also now): a negative imageSize keeps no
+ * data and is the replay's GL_INVALID_VALUE. NULL: nothing to fill in */
+static u32 *ls_cimage(struct gl_context *c, u32 op, u32 nscal, GLsizei size, const GLvoid *data)
 {
-    gl_list_node(c, op, 0);
-    return GL_LS_DONE(c);
+    u32 bytes = data && size > 0 ? (u32)size : 0u, *p;
+    if (bytes > IMG_BYTES) {
+        gl_list_node(c, op, ~0u);       /* marks the list: no memory */
+        return NULL;
+    }
+    if (!(p = gl_list_node(c, op, nscal + 1u + (bytes + 3u) / 4u))) return NULL;
+    p[nscal] = data ? IMG_HAS : 0u;
+    if (bytes) {
+        ((GLubyte *)(p + nscal + 1u))[(bytes + 3u) / 4u * 4u - 1u] = 0;
+        memcpy(p + nscal + 1u, data, bytes);
+    }
+    return p;
+}
+
+static const GLvoid *cimage_of(const u32 *a, u32 nscal)
+{
+    return (a[nscal] & IMG_HAS) ? (const GLvoid *)(a + nscal + 1u) : NULL;
 }
 
 int gl_ls_CompressedTexImage3D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width,
                                GLsizei height, GLsizei depth, GLint border, GLsizei imageSize, const GLvoid *data)
 {
-    return ls_skeleton(c, GL_LO_CompressedTexImage3D);
+    u32 *p = ls_cimage(c, GL_LO_CompressedTexImage3D, 8, imageSize, data);
+    if (p) {
+        p[0] = target;
+        p[1] = (u32)level;
+        p[2] = internalformat;
+        p[3] = (u32)width;
+        p[4] = (u32)height;
+        p[5] = (u32)depth;
+        p[6] = (u32)border;
+        p[7] = (u32)imageSize;
+    }
+    return GL_LS_DONE(c);
 }
 
 int gl_ls_CompressedTexImage2D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width,
                                GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data)
 {
-    return ls_skeleton(c, GL_LO_CompressedTexImage2D);
+    u32 *p = ls_cimage(c, GL_LO_CompressedTexImage2D, 7, imageSize, data);
+    if (p) {
+        p[0] = target;
+        p[1] = (u32)level;
+        p[2] = internalformat;
+        p[3] = (u32)width;
+        p[4] = (u32)height;
+        p[5] = (u32)border;
+        p[6] = (u32)imageSize;
+    }
+    return GL_LS_DONE(c);
 }
 
 int gl_ls_CompressedTexImage1D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width,
                                GLint border, GLsizei imageSize, const GLvoid *data)
 {
-    return ls_skeleton(c, GL_LO_CompressedTexImage1D);
+    u32 *p = ls_cimage(c, GL_LO_CompressedTexImage1D, 6, imageSize, data);
+    if (p) {
+        p[0] = target;
+        p[1] = (u32)level;
+        p[2] = internalformat;
+        p[3] = (u32)width;
+        p[4] = (u32)border;
+        p[5] = (u32)imageSize;
+    }
+    return GL_LS_DONE(c);
 }
 
 int gl_ls_CompressedTexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset,
                                   GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format,
                                   GLsizei imageSize, const GLvoid *data)
 {
-    return ls_skeleton(c, GL_LO_CompressedTexSubImage3D);
+    u32 *p = ls_cimage(c, GL_LO_CompressedTexSubImage3D, 10, imageSize, data);
+    if (p) {
+        p[0] = target;
+        p[1] = (u32)level;
+        p[2] = (u32)xoffset;
+        p[3] = (u32)yoffset;
+        p[4] = (u32)zoffset;
+        p[5] = (u32)width;
+        p[6] = (u32)height;
+        p[7] = (u32)depth;
+        p[8] = format;
+        p[9] = (u32)imageSize;
+    }
+    return GL_LS_DONE(c);
 }
 
 int gl_ls_CompressedTexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset,
                                   GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data)
 {
-    return ls_skeleton(c, GL_LO_CompressedTexSubImage2D);
+    u32 *p = ls_cimage(c, GL_LO_CompressedTexSubImage2D, 8, imageSize, data);
+    if (p) {
+        p[0] = target;
+        p[1] = (u32)level;
+        p[2] = (u32)xoffset;
+        p[3] = (u32)yoffset;
+        p[4] = (u32)width;
+        p[5] = (u32)height;
+        p[6] = format;
+        p[7] = (u32)imageSize;
+    }
+    return GL_LS_DONE(c);
 }
 
 int gl_ls_CompressedTexSubImage1D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLsizei width,
                                   GLenum format, GLsizei imageSize, const GLvoid *data)
 {
-    return ls_skeleton(c, GL_LO_CompressedTexSubImage1D);
+    u32 *p = ls_cimage(c, GL_LO_CompressedTexSubImage1D, 6, imageSize, data);
+    if (p) {
+        p[0] = target;
+        p[1] = (u32)level;
+        p[2] = (u32)xoffset;
+        p[3] = (u32)width;
+        p[4] = format;
+        p[5] = (u32)imageSize;
+    }
+    return GL_LS_DONE(c);
 }
 
 /* ------------------------------------------------------------ replay */
@@ -1147,9 +1242,28 @@ static void ls_replay_custom(struct gl_context *c, u32 op, const u32 *a)
                           (GLsizei)a[7], a[8], a[9], img);
         c->unpack = saved;
         break;
-    case GL_LO_CompressedTexImage3D: case GL_LO_CompressedTexImage2D: case GL_LO_CompressedTexImage1D:  /* the skeletons */
-    case GL_LO_CompressedTexSubImage3D: case GL_LO_CompressedTexSubImage2D: case GL_LO_CompressedTexSubImage1D:
-        gl_stub_hit(gl_entry_cur);
+    case GL_LO_CompressedTexImage3D:
+        gli_CompressedTexImage3D(c, a[0], (GLint)a[1], a[2], (GLsizei)a[3], (GLsizei)a[4], (GLsizei)a[5], (GLint)a[6],
+                                 (GLsizei)a[7], cimage_of(a, 8));
+        break;
+    case GL_LO_CompressedTexImage2D:
+        gli_CompressedTexImage2D(c, a[0], (GLint)a[1], a[2], (GLsizei)a[3], (GLsizei)a[4], (GLint)a[5], (GLsizei)a[6],
+                                 cimage_of(a, 7));
+        break;
+    case GL_LO_CompressedTexImage1D:
+        gli_CompressedTexImage1D(c, a[0], (GLint)a[1], a[2], (GLsizei)a[3], (GLint)a[4], (GLsizei)a[5], cimage_of(a, 6));
+        break;
+    case GL_LO_CompressedTexSubImage3D:
+        gli_CompressedTexSubImage3D(c, a[0], (GLint)a[1], (GLint)a[2], (GLint)a[3], (GLint)a[4], (GLsizei)a[5],
+                                    (GLsizei)a[6], (GLsizei)a[7], a[8], (GLsizei)a[9], cimage_of(a, 10));
+        break;
+    case GL_LO_CompressedTexSubImage2D:
+        gli_CompressedTexSubImage2D(c, a[0], (GLint)a[1], (GLint)a[2], (GLint)a[3], (GLsizei)a[4], (GLsizei)a[5], a[6],
+                                    (GLsizei)a[7], cimage_of(a, 8));
+        break;
+    case GL_LO_CompressedTexSubImage1D:
+        gli_CompressedTexSubImage1D(c, a[0], (GLint)a[1], (GLint)a[2], (GLsizei)a[3], a[4], (GLsizei)a[5],
+                                    cimage_of(a, 6));
         break;
     }
 }

@@ -192,16 +192,22 @@ int main(void)
         gl_scr.options &= ~GL_OPT_EXT_TEST;
         printf("test_gl_table: GL %d.%d reported, %d.%d built\n", rep / 10, rep % 10, built / 10, built % 10);
     }
-    /* a skeleton among the extension entries: the stub's error and its
-     * name once in the log, as the program called it */
+    /* a stub among the extension entries: the stub's error and its name
+     * once in the log, as the program called it. No extension entry is
+     * one since docs/plans/gl13-plan.md WP6 (the transposes, glSampleCoverage
+     * and the compressed commands were the last skeletons); gl_stub_hit is
+     * called as a skeleton would call it under the entry's number */
     {
         u32 lines = F.lines;
         static const GLdouble m[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-        ((gl_pfn_LoadTransposeMatrixd)gl_ext_table[GL_X_LoadTransposeMatrixd])(m);   /* derived from the f form */
+        gl_stub_hit(GL_E_COUNT + GL_X_LoadTransposeMatrixd);
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
         CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glLoadTransposeMatrixd not implemented") != NULL);
-        ((gl_pfn_LoadTransposeMatrixd)gl_ext_table[GL_X_LoadTransposeMatrixd])(m);
+        gl_stub_hit(GL_E_COUNT + GL_X_LoadTransposeMatrixd);
         CHECK(G(GetError)() == GL_INVALID_OPERATION && F.lines == lines + 1);
+        /* the entry itself: derived from the f form, no error, nothing logged */
+        ((gl_pfn_LoadTransposeMatrixd)gl_ext_table[GL_X_LoadTransposeMatrixd])(m);
+        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines + 1);
     }
     CHECK(!strcmp((const char *)G(GetString)(GL_VENDOR), "nv50-legacy"));
     CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "nv50-legacy GeForce GTS 250 (NV92)"));
