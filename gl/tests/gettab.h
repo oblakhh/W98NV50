@@ -348,8 +348,17 @@ static const struct gt_row gt_rows[] = {
     GT_ONE(GL_SELECTION_BUFFER_SIZE, GT_I, GO_SELECT, GT_VAR, 0),
     GT_ONE(GL_FEEDBACK_BUFFER_SIZE, GT_I, GO_SELECT, GT_VAR, 0),
     GT_ONE(GL_FEEDBACK_BUFFER_TYPE, GT_E, GO_SELECT, GT_VAR, GL_2D),
-    /* GL 1.2's names (1.2.1's tables 6.5-6.31; WP5): after `#undef
-     * GT_ROWVER` / `#define GT_ROWVER 12` here, then 1.3's (WP8) under 13 */
+    /* GL 1.2's names: every glGet and glIsEnabled name of 1.2.1's tables
+     * 6.5-6.27 that GL 1.1's lack (WP5's audit), then 1.3's (WP8) under 13.
+     * Not rows: the imaging subset's (gray in those tables, 3.6.2: the
+     * colour matrix and its stacks, colour tables, convolution, histogram,
+     * minmax, the post-convolution and post-colour-matrix scales and
+     * biases, GL_BLEND_COLOR, GL_BLEND_EQUATION), which are not offered
+     * (docs/plans/gl13-plan.md X1): the walks' scan finds no answer for
+     * them; and the texture objects' and images' new values
+     * (GL_TEXTURE_WRAP_R, _MIN_LOD, _MAX_LOD, _BASE_LEVEL, _MAX_LEVEL,
+     * GL_TEXTURE_DEPTH), which are glGetTexParameter's and
+     * glGetTexLevelParameter's */
 #undef GT_ROWVER
 #define GT_ROWVER 12
     /* 1.2.1 table 6.17: the pixel store's three-dimensional images (WP1) */
@@ -363,6 +372,19 @@ static const struct gt_row gt_rows[] = {
     GT_ONE(GL_MAX_3D_TEXTURE_SIZE, GT_I, GO_CAPS, GT_MIN | GT_LIMIT, 16),
     /* 1.2.1 table 6.11: the light model's colour control (WP4) */
     GT_ONE(GL_LIGHT_MODEL_COLOR_CONTROL, GT_E, GO_GET, 0, GL_SINGLE_COLOR),
+    /* 1.2.1 table 6.7: normal rescaling (GL_EXT_rescale_normal's number) */
+    GT_ENABLE(GL_RESCALE_NORMAL, GO_GET, 0),
+    /* 1.2.1 table 6.25: the aliased ranges (3.3, 3.4: at least the smooth maxima rounded) and the smooth ones,
+     * whose numbers are GL 1.1's GL_POINT_SIZE_RANGE, _GRANULARITY, GL_LINE_WIDTH_RANGE, _GRANULARITY (the rows
+     * above, judged again under 1.2's names); the recommended sizes of glDrawRangeElements (2.8: no minimum) */
+    GT_TWO(GL_ALIASED_POINT_SIZE_RANGE, GT_F, GO_CAPS, GT_RANGE | GT_LIMIT, 1, 1),
+    GT_TWO(GL_SMOOTH_POINT_SIZE_RANGE, GT_F, GO_CAPS, GT_RANGE, 1, 1),
+    GT_ONE(GL_SMOOTH_POINT_SIZE_GRANULARITY, GT_F, GO_CAPS, GT_GRAN, 0),
+    GT_TWO(GL_ALIASED_LINE_WIDTH_RANGE, GT_F, GO_CAPS, GT_RANGE | GT_LIMIT, 1, 1),
+    GT_TWO(GL_SMOOTH_LINE_WIDTH_RANGE, GT_F, GO_CAPS, GT_RANGE, 1, 1),
+    GT_ONE(GL_SMOOTH_LINE_WIDTH_GRANULARITY, GT_F, GO_CAPS, GT_GRAN, 0),
+    GT_ONE(GL_MAX_ELEMENTS_INDICES, GT_I, GO_CAPS, GT_MIN | GT_LIMIT, 0),
+    GT_ONE(GL_MAX_ELEMENTS_VERTICES, GT_I, GO_CAPS, GT_MIN | GT_LIMIT, 0),
 };
 #define GT_ROWS (sizeof gt_rows / sizeof gt_rows[0])
 
