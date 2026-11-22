@@ -17,10 +17,10 @@ submission work on the card is in `docs/architecture.md` section 2.4 and
 | File | What |
 | --- | --- |
 | `pb.h`, `pb.c` | `struct pb` over a channel's ring and IB (from api.h CHAN_CREATE's answer): `pb_begin`/`pb_begin_ni`/`pb_method1`/`pb_push` (the NV04-style header: type in bits 31-29, count 28-18, subchannel 15-13, method >> 2 in 12-2), `pb_space`, `pb_kick` (the segment into an IB entry, IB_PUT in the control page), `pb_fence`/`pb_fence_passed` (a query release of the next sequence number to the fence page), `pb_ref` (the channel's reference counter, cheaper), `pb_drop_unkicked`; caller hooks for waiting and submitting |
-| `pb_nv50.h`, `pb_nv50.c` | the per-channel object setup (`pb_nv50_hwctx`: the 2D, M2MF and 3D objects on their subchannels), 2D surfaces, fills, blits (also scaled and with a colour key), ROP3 and patterns, M2MF rectangle and row copies |
+| `pb_nv50.h`, `pb_nv50.c` | the per-channel object setup (`pb_nv50_hwctx`: the 2D, M2MF and 3D objects on their subchannels), 2D surfaces (pitch-linear, block-linear, a slice of a block-linear 3D level), fills, blits (also scaled and with a colour key), ROP3 and patterns, M2MF rectangle and row copies |
 | `nv50_classes.h` | object classes, RAMHT handles and the composite method values the shared code emits; subchannels are api.h's `NV50_SUBCH_*` |
 | `g3d.h`, `g3d.c` | NV84_3D (class 0x8297) sequences shared by the Direct3D HAL, the OpenGL driver and the shader runner: init and constant buffers (`g3d_cb_update` sends only what changed), render targets and Z with their multisample modes, clears, shader programs, texture binding |
-| `g3d_tex.h`, `g3d_tex.c` | textures: the block-linear layout of a 2D or cube mip chain, TIC entries (texture headers) and TSC entries (samplers), from descriptions that name no API |
+| `g3d_tex.h`, `g3d_tex.c` | textures: the block-linear layout of a 2D, cube or 3D mip chain (a 3D level's slices: `g3d_tex_level3d`, `g3d_tex_zslice`), TIC entries (texture headers) and TSC entries (samplers), from descriptions that name no API |
 | `tests/` | unit tests (below) |
 
 ## Rules
@@ -39,7 +39,8 @@ submission work on the card is in `docs/architecture.md` section 2.4 and
   (`drv16/design.md` "The GDI channel").
 - The sequences were proven on the card where they first lived
   (nv50tool's fill test and the 1 h stress run for `pb_nv50.c`, the shader
-  runner for `g3d.c`, the HAL's texture tests for `g3d_tex.c`); a change
+  runner for `g3d.c`, the HAL's texture tests for `g3d_tex.c`, `gl-gpu
+  g3d3d` for the 3D chains); a change
   here changes what every client sends.
 - Rule 2 of CLAUDE.md holds here as in `core/`: `check_portable.py` covers
   this folder, and `make watcom-check` compiles `pb.h` in nv50.drv's
@@ -52,6 +53,6 @@ submission work on the card is in `docs/architecture.md` section 2.4 and
 | Test | What |
 | --- | --- |
 | `test_pb.c` | method header encoding and the IB entry layout against a fake channel |
-| `test_pb_nv50.c` | the 2D emitters' word counts and method order; the M2MF band copy's offsets |
+| `test_pb_nv50.c` | the 2D emitters' word counts and method order, the block-linear surfaces' words (one layer, a 3D level's slice); the M2MF band copy's offsets |
 | `test_g3d_cb.c`, `test_g3d_cb_update.c` | the constant-buffer sequences: buffers defined and bound once, an upload is CB_ADDR plus one non-incrementing CB_DATA; the difference upload against a model of the four buffers over random sequences |
-| `test_g3d_tex.c` | the texture layout, TIC and TSC entries against Mesa's nv50 driver restated in its own structure |
+| `test_g3d_tex.c` | the texture layouts (2D and cube chains; 3D chains with their slice offsets), TIC and TSC entries against Mesa's nv50 driver restated in its own structure |

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * g3d_tex.h - textures for the NV84 3D engine (G84_3D, class 0x8297):
- * the block-linear layout of a 2D or cube mip chain, TIC entries (the
+ * the block-linear layout of a 2D, cube or 3D mip chain, TIC entries (the
  * texture headers) and TSC entries (the samplers), built from
  * descriptions that name no API. Shared as source by the Direct3D HAL
  * (hal32/d3d/texture.c, which maps Direct3D's formats and texture stage
@@ -101,10 +101,13 @@ u32 g3d_tex_levels(u32 w, u32 h);
 
 struct g3d_tex_level {
     u32 offset;         /* bytes from the start of its face */
-    u32 tile_mode;      /* 0x00..0x40: blocks of 64 bytes x (4 << (tile_mode >> 4)) rows */
+    u32 tile_mode;      /* 0x00..0x40: blocks of 64 bytes x (4 << (tile_mode >> 4)) rows; a 3D level's
+                         * also has bits 8-11: 1 << them slices a block (0x100..0x500) */
     u32 bx, by;         /* the level's size in blocks (texels when bw is 1) */
     u32 pitch;          /* bytes per row of blocks, a multiple of 64 */
     u32 rows;           /* rows of blocks it takes: by rounded up to the tile's height */
+    u32 depth;          /* its slices: 1, or a 3D level's max(1, d >> l) */
+    u32 slices;         /* slices it takes: depth rounded up to the tile's depth */
 };
 /* Level l of a w x h chain in format f: its description into *lv (when
  * not NULL) and its offset as the result. Level l's offset is the size of
@@ -118,25 +121,69 @@ u32 g3d_tex_face_stride(const struct g3d_tex_fmt *f, u32 w, u32 h, u32 nlvl);
  * face strides; the client rounds up to its allocation granule */
 u32 g3d_tex_size(const struct g3d_tex_fmt *f, u32 w, u32 h, u32 nlvl, u32 nface);
 
+/* A 3D texture (Mesa's layout_3d): each level holds all its slices, the
+ * levels one after the other; level l is max(1, w >> l) x max(1, h >> l) x
+ * max(1, d >> l). A level's block is 64 bytes x 4 .. 16 rows x 1 .. 32
+ * slices (nv50_tex_choose_tile_dims_helper with is_3d: the height stops
+ * at 0x20, the depth bits are 0x100 for 2 slices .. 0x400 for more than
+ * 8, 0x500 for more than 16 where the height is under 0x20); the blocks
+ * lie row-major within a group of 1 << depth-bits slices, the slices of
+ * a block one after the other inside it (64 bytes x its rows each), the
+ * groups one after the other. The level takes pitch x rows x slices bytes
+ * (rows and slices rounded up to the block's).
+ *
+ * On the card (gl-gpu g3d3d, 2026-11-22): a THREE_D TIC samples every
+ * texel of every level of such a chain (1 x 1 x 1 to 256 x 256 x 256,
+ * sizes that are no powers of two, 1-, 2- and 4-byte texels), and the 2D
+ * engine (pb_nv50_2d_surface_tiled3d), M2MF (the tile mode, the depth and
+ * POSITION_Z) and the CPU through a mapping (g3d_tex_block_off) write and
+ * read the same bytes. docs/hw/3d.md "Layout and storage types". */
+
+/* the tile mode of a level of `rows` rows of blocks and `depth` slices */
+u32 g3d_tex_tile_mode3d(u32 rows, u32 depth);
+/* the levels of a full chain of a w x h x d texture, down to 1 x 1 x 1,
+ * at most G3D_TEX_MAX_LEVELS */
+u32 g3d_tex_levels3d(u32 w, u32 h, u32 d);
+/* Level l of a w x h x d chain in format f, as g3d_tex_level: its
+ * description into *lv (when not NULL), its offset from the texture's
+ * start as the result; g3d_tex_level3d(f, w, h, d, n, NULL) is the size
+ * of a chain of n levels. */
+u32 g3d_tex_level3d(const struct g3d_tex_fmt *f, u32 w, u32 h, u32 d, u32 l, struct g3d_tex_level *lv);
+/* the bytes a 3D chain of nlvl levels takes */
+u32 g3d_tex_size3d(const struct g3d_tex_fmt *f, u32 w, u32 h, u32 d, u32 nlvl);
+/* Mesa's nv50_mt_zslice_offset: where slice z of a 3D level starts, in
+ * bytes from the level's start. The slice is not contiguous there: its
+ * blocks follow each other at the 3D block's stride, which a surface or
+ * an M2MF copy reaches with the level's tile mode and depth. */
+u32 g3d_tex_zslice(const struct g3d_tex_level *lv, u32 z);
+/* where block (x, y) of slice z of a level lies, in bytes from the
+ * level's start (bpb: the format's bytes a block); for a 2D level z is 0.
+ * For CPU access to a mapped texture and for the tests. */
+u32 g3d_tex_block_off(const struct g3d_tex_level *lv, u32 bpb, u32 x, u32 y, u32 z);
+
 /* ------------------------------------------------------------ TIC entries */
 
 #define G3D_TEX_2D      0u      /* TWO_D, normalised coordinates */
 #define G3D_TEX_CUBE    1u      /* CUBEMAP: six faces at the face stride, normalised direction */
 #define G3D_TEX_RECT    2u      /* TWO_D_NO_MIPMAP with texel coordinates (Mesa's PIPE_TEXTURE_RECT
                                  * and its blitter's NV50_TEXVIEW_SCALED_COORDS): one level */
+#define G3D_TEX_3D      3u      /* THREE_D: a g3d_tex_level3d chain, normalised s, t, r; the sampler's
+                                 * wrap_p addresses r */
 
 struct g3d_tic {
     u32 tic0;           /* word 0: g3d_tex_fmts[].tic0, or the client's own (G3D_TIC0) */
     gpu_addr addr;      /* face 0, level 0 (40 bits) */
     u32 target;         /* G3D_TEX_* */
-    u32 tile_mode;      /* level 0's (g3d_tex_level) */
+    u32 tile_mode;      /* level 0's (g3d_tex_level; g3d_tex_level3d: with its depth bits) */
     u32 width, height;  /* level 0, in texels */
+    u32 depth;          /* level 0's slices; read for G3D_TEX_3D only */
     u32 levels;         /* 1..G3D_TEX_MAX_LEVELS: levels 0..levels-1 are sampled */
 };
 /* The eight words of a block-linear texture's TIC entry, written to e[0]
  * .. e[7] in that order (the client's table, or a buffer): Mesa's
- * nv50_create_texture_view for a class above NV50_3D, one 2D layer or
- * one cube (depth 6 / 6), levels 0..levels-1, no sRGB, border colour from
+ * nv50_create_texture_view for a class above NV50_3D, one 2D layer, one
+ * cube (depth 6 / 6) or a 3D texture (its depth, the tile mode's depth
+ * bits), levels 0..levels-1, no sRGB, border colour from
  * the sampler. The client writes an entry only while no queued work reads
  * it and flushes the TIC cache before the draw that uses it. */
 void g3d_tic_entry(u32 *e, const struct g3d_tic *t);

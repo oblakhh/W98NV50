@@ -88,8 +88,77 @@ u32 g3d_tex_level(const struct g3d_tex_fmt *f, u32 w, u32 h, u32 l, struct g3d_t
         lv->by = by;
         lv->pitch = (bx * f->bpb + 63u) & ~63u;
         lv->rows = (by + rows - 1) & ~(rows - 1);
+        lv->depth = 1;
+        lv->slices = 1;
     }
     return off;
+}
+
+/* nv50_tex_choose_tile_dims(nbx, nby, nz, true): twice the rows as for a
+ * 2D level but at most 0x20, then the depth bits */
+u32 g3d_tex_tile_mode3d(u32 rows, u32 depth)
+{
+    u32 ny = rows * 2, tm = ny > 16 ? 0x20 : ny > 8 ? 0x10 : 0;
+    if (depth > 16 && tm < 0x20) return tm | 0x500;
+    if (depth > 8) return tm | 0x400;
+    if (depth > 4) return tm | 0x300;
+    if (depth > 2) return tm | 0x200;
+    if (depth > 1) return tm | 0x100;
+    return tm;
+}
+
+u32 g3d_tex_levels3d(u32 w, u32 h, u32 d)
+{
+    u32 n = g3d_tex_levels(w, h), nd = g3d_tex_levels(d, 1);
+    return n > nd ? n : nd;
+}
+
+/* nv50_miptree_init_layout_tiled with layout_3d */
+u32 g3d_tex_level3d(const struct g3d_tex_fmt *f, u32 w, u32 h, u32 d, u32 l, struct g3d_tex_level *lv)
+{
+    u32 i, off = 0, bx, by, dz, tm, rows, tz, pitch;
+    for (i = 0;; i++) {
+        bx = blocks(w, i, f->bw);
+        by = blocks(h, i, f->bw);
+        dz = blocks(d, i, 1);
+        tm = g3d_tex_tile_mode3d(by, dz);
+        rows = 4u << ((tm >> 4) & 15u);
+        tz = 1u << ((tm >> 8) & 15u);
+        pitch = (bx * f->bpb + 63u) & ~63u;
+        if (i == l) break;
+        off += pitch * ((by + rows - 1) & ~(rows - 1)) * ((dz + tz - 1) & ~(tz - 1));
+    }
+    if (lv) {
+        lv->offset = off;
+        lv->tile_mode = tm;
+        lv->bx = bx;
+        lv->by = by;
+        lv->pitch = pitch;
+        lv->rows = (by + rows - 1) & ~(rows - 1);
+        lv->depth = dz;
+        lv->slices = (dz + tz - 1) & ~(tz - 1);
+    }
+    return off;
+}
+
+u32 g3d_tex_size3d(const struct g3d_tex_fmt *f, u32 w, u32 h, u32 d, u32 nlvl)
+{
+    return g3d_tex_level3d(f, w, h, d, nlvl, NULL);
+}
+
+u32 g3d_tex_zslice(const struct g3d_tex_level *lv, u32 z)
+{
+    u32 tds = (lv->tile_mode >> 8) & 15u;
+    u32 stride_2d = 256u << ((lv->tile_mode >> 4) & 15u);       /* NV50_TILE_SIZE_2D */
+    u32 stride_3d = (lv->rows * lv->pitch) << tds;
+    return (z & ((1u << tds) - 1)) * stride_2d + (z >> tds) * stride_3d;
+}
+
+u32 g3d_tex_block_off(const struct g3d_tex_level *lv, u32 bpb, u32 x, u32 y, u32 z)
+{
+    u32 ths = ((lv->tile_mode >> 4) & 15u) + 2, tds = (lv->tile_mode >> 8) & 15u, xb = x * bpb;
+    u32 tile = (y >> ths) * (lv->pitch >> 6) + (xb >> 6);       /* the block's place in its group, row-major */
+    return g3d_tex_zslice(lv, z) + ((tile << ths) << (6 + tds)) + ((y & ((1u << ths) - 1)) << 6) + (xb & 63u);
 }
 
 u32 g3d_tex_face_stride(const struct g3d_tex_fmt *f, u32 w, u32 h, u32 nlvl)
@@ -110,21 +179,25 @@ u32 g3d_tex_size(const struct g3d_tex_fmt *f, u32 w, u32 h, u32 nlvl, u32 nface)
 
 /* nv50_create_texture_view, block-linear, class > NV50_3D: word 2 holds
  * the address's high byte and level 0's GOBs per block in height (tile
- * mode bits 4-7 at 22); word 5 the depth (1: one layer, or a cube's 6 / 6)
- * and the last level; word 7 the levels the view samples. Without
+ * mode bits 4-7 at 22, a 3D texture's slices per block, bits 8-11, at
+ * 25); word 5 the depth (1: one layer, or a cube's 6 / 6; a 3D texture's
+ * slices) and the last level; word 7 the levels the view samples. Without
  * normalised coordinates Mesa keeps no MAP_MIP_LEVEL. */
 void g3d_tic_entry(u32 *e, const struct g3d_tic *t)
 {
     u32 type = t->target == G3D_TEX_CUBE ? NV_TIC_2_TEXTURE_TYPE_CUBEMAP
-             : t->target == G3D_TEX_RECT ? NV_TIC_2_TEXTURE_TYPE_TWO_D_NO_MIPMAP : NV_TIC_2_TEXTURE_TYPE_TWO_D;
+             : t->target == G3D_TEX_RECT ? NV_TIC_2_TEXTURE_TYPE_TWO_D_NO_MIPMAP
+             : t->target == G3D_TEX_3D ? NV_TIC_2_TEXTURE_TYPE_THREE_D : NV_TIC_2_TEXTURE_TYPE_TWO_D;
     u32 last = t->levels ? t->levels - 1 : 0;
+    u32 depth = t->target == G3D_TEX_3D ? t->depth : 1;
     e[0] = t->tic0;
     e[1] = (u32)t->addr;
     e[2] = 0x00001000u | NV_TIC_2_BORDER_SOURCE_COLOR | (t->target == G3D_TEX_RECT ? 0 : NV_TIC_2_NORMALIZED_COORDS) |
-           type | NV_TIC_2_LAYOUT_BLOCKLINEAR | ((u32)(t->addr >> 32) & 0xffu) | (t->tile_mode & 0xf0u) << 18;
+           type | NV_TIC_2_LAYOUT_BLOCKLINEAR | ((u32)(t->addr >> 32) & 0xffu) | (t->tile_mode & 0xf0u) << 18 |
+           (t->target == G3D_TEX_3D ? (t->tile_mode & 0xf00u) << 17 : 0);
     e[3] = 0x00300000u;
     e[4] = 0x80000000u | t->width;
-    e[5] = t->height | 1u << 16 | (t->target == G3D_TEX_RECT ? 0 : last << NV_TIC_5_MAP_MIP_LEVEL__SHIFT);
+    e[5] = t->height | depth << 16 | (t->target == G3D_TEX_RECT ? 0 : last << NV_TIC_5_MAP_MIP_LEVEL__SHIFT);
     e[6] = 0x03000000u;
     e[7] = last << 4;
 }

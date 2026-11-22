@@ -28,6 +28,20 @@ void pb_nv50_2d_surface(struct pb *p, int src, gpu_addr addr, u32 pitch, u32 wid
 /* a block-linear surface (one layer; tile_mode as Mesa's level tile_mode,
  * 0 = one GOB high) */
 void pb_nv50_2d_surface_tiled(struct pb *p, int src, gpu_addr addr, u32 tile_mode, u32 width, u32 height, u32 format);
+/* A level of a block-linear 3D texture (g3d_tex.h g3d_tex_level3d:
+ * tile_mode the level's with its depth bits, depth the level's slices,
+ * width x height its blocks) as a surface: Mesa's nv50_2d_texture_set /
+ * nv50_2d_transfer_rect, DST_DEPTH and DST_LAYER or the SRC pair. A slice
+ * z is addressed in one of two ways:
+ *   - addr = the level's start + g3d_tex_zslice(level, z), layer 0: for a
+ *     source and a destination alike;
+ *   - addr = the level's start, layer z: a destination only. The card
+ *     answers a source layer other than 0 with DATA_ERROR INVALID_VALUE
+ *     (gl-gpu g3d3d, 2026-11-22; Mesa never sends one).
+ * The function above is its depth 1, layer 0 case.
+ * PB_NV50_2D_SURFACE_WORDS words. */
+void pb_nv50_2d_surface_tiled3d(struct pb *p, int src, gpu_addr addr, u32 tile_mode, u32 depth, u32 layer, u32 width,
+                                u32 height, u32 format);
 
 /* M2MF copy of h rows of w * cpp bytes between two surfaces, each
  * pitch-linear (pitch != 0) or block-linear (pitch 0, tile mode tm: the

@@ -8,8 +8,14 @@
  *     u_minify, util_format_get_nblocks, align to NV50_TILE_SIZE_X/Y) and
  *     the layer stride (align to NV50_TILE_SIZE of level 0's tile mode),
  *     for every format x 30 widths x 30 heights x every mip count;
+ *   - the 3D layout: the same function with layout_3d
+ *     (nv50_tex_choose_tile_dims_helper's depth bits and height limit) and
+ *     nv50_mt_zslice_offset, for every size up to 64 x 64 x 64 and the
+ *     corners of 512 x 512 x 512 in 1-, 2- and 4-byte formats; every
+ *     block of a level has its own place inside the level's bytes;
  *   - TIC entries: nv50_create_texture_view for PIPE_TEXTURE_2D, _CUBE
- *     (array size 6) and _RECT (SCALED_COORDS) at a class above NV50_3D;
+ *     (array size 6), _RECT (SCALED_COORDS) and _3D at a class above
+ *     NV50_3D;
  *   - TSC entries: nv50_sampler_state_create for every wrap on every axis,
  *     every filter triple, anisotropy 0..20, LOD values across and beyond
  *     the clamps, border colours (the sRGB border bytes Mesa computes are
@@ -22,6 +28,7 @@
  * before step G3. */
 #include "g3d_tex.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int fails, checks;
@@ -180,13 +187,152 @@ static void test_layout(void)
     printf("  layout: %u chains match nv50_miptree_init_layout_tiled\n", cases);
 }
 
+/* ------------------------------------------------------------ the 3D layout */
+
+#define NV50_TILE_SHIFT_Y(m) ((((m) >> 4) & 0xfu) + 2u)
+#define NV50_TILE_SHIFT_Z(m) (((m) >> 8) & 0xfu)
+#define NV50_TILE_SIZE_Z(m)  (1u << NV50_TILE_SHIFT_Z(m))
+#define NV50_TILE_SIZE_2D(m) (NV50_TILE_SIZE_X(m) << NV50_TILE_SHIFT_Y(m))
+
+/* nv50_tex_choose_tile_dims_helper(nx, ny, nz, is_3d = true), called by
+ * nv50_tex_choose_tile_dims with ny * 2 */
+static u32 mesa_tile_dims3d(u32 ny, u32 nz)
+{
+    u32 tile_mode = 0x000;
+    ny *= 2;
+    if (ny > 64) tile_mode = 0x040;
+    else if (ny > 32) tile_mode = 0x030;
+    else if (ny > 16) tile_mode = 0x020;
+    else if (ny > 8) tile_mode = 0x010;
+    if (tile_mode > 0x020) tile_mode = 0x020;
+    if (nz > 16 && tile_mode < 0x020) return tile_mode | 0x500;
+    if (nz > 8) return tile_mode | 0x400;
+    if (nz > 4) return tile_mode | 0x300;
+    if (nz > 2) return tile_mode | 0x200;
+    if (nz > 1) return tile_mode | 0x100;
+    return tile_mode;
+}
+
+/* nv50_miptree_init_layout_tiled with layout_3d: d = depth0, minified a level */
+static void mesa_layout3d(const struct g3d_tex_fmt *f, u32 w, u32 h, u32 d, u32 last_level, struct mesa_mt *mt)
+{
+    u32 l;
+    mt->total_size = 0;
+    for (l = 0; l <= last_level; ++l) {
+        u32 nbx = (w + f->bw - 1) / f->bw, nby = (h + f->bw - 1) / f->bw;
+        mt->offset[l] = mt->total_size;
+        mt->tile_mode[l] = mesa_tile_dims3d(nby, d);
+        mt->pitch[l] = align(nbx * f->bpb, NV50_TILE_SIZE_X(mt->tile_mode[l]));
+        mt->total_size += mt->pitch[l] * align(nby, NV50_TILE_SIZE_Y(mt->tile_mode[l])) * align(d, NV50_TILE_SIZE_Z(mt->tile_mode[l]));
+        w = u_minify(w, 1);
+        h = u_minify(h, 1);
+        d = u_minify(d, 1);
+    }
+    mt->offset[l] = mt->total_size;
+}
+
+/* nv50_mt_zslice_offset */
+static u32 mesa_zslice(const struct mesa_mt *mt, const struct g3d_tex_fmt *f, u32 height0, u32 l, u32 z)
+{
+    u32 tds = NV50_TILE_SHIFT_Z(mt->tile_mode[l]), ths = NV50_TILE_SHIFT_Y(mt->tile_mode[l]);
+    u32 nby = (u_minify(height0, l) + f->bw - 1) / f->bw;
+    u32 stride_2d = NV50_TILE_SIZE_2D(mt->tile_mode[l]);
+    u32 stride_3d = (align(nby, (1u << ths)) * mt->pitch[l]) << tds;
+    return (z & ((1u << tds) - 1)) * stride_2d + (z >> tds) * stride_3d;
+}
+
+static u32 max3(u32 a, u32 b, u32 c) { return a > b ? (a > c ? a : c) : (b > c ? b : c); }
+
+static void layout3d_case(const struct g3d_tex_fmt *x, u32 w, u32 h, u32 d, int every_block)
+{
+    struct mesa_mt mt;
+    u32 n = g3d_tex_levels3d(w, h, d), l, z, m = max3(w, h, d), want_n = 1;
+    while (m > 1) { m >>= 1; want_n++; }
+    CHECK(n == want_n, "%ux%ux%u: %u levels, floor(log2(max)) + 1 is %u", w, h, d, n, want_n);
+    mesa_layout3d(x, w, h, d, n - 1, &mt);
+    for (l = 0; l < n; l++) {
+        struct g3d_tex_level lv;
+        u32 off = g3d_tex_level3d(x, w, h, d, l, &lv), end = mt.offset[l + 1] - mt.offset[l];
+        CHECK(off == mt.offset[l] && lv.offset == off && lv.tile_mode == mt.tile_mode[l] && lv.pitch == mt.pitch[l] &&
+              lv.bx == (u_minify(w, l) + x->bw - 1) / x->bw && lv.by == (u_minify(h, l) + x->bw - 1) / x->bw &&
+              lv.depth == u_minify(d, l) && lv.rows == align(lv.by, NV50_TILE_SIZE_Y(lv.tile_mode)) &&
+              lv.slices == align(lv.depth, NV50_TILE_SIZE_Z(lv.tile_mode)) && lv.pitch * lv.rows * lv.slices == end,
+              "%ux%ux%u bpb %u level %u: offset %u tm %x pitch %u (Mesa %u %x %u)", w, h, d, x->bpb, l, off, lv.tile_mode,
+              lv.pitch, mt.offset[l], mt.tile_mode[l], mt.pitch[l]);
+        for (z = 0; z < lv.depth; z++)
+            CHECK(g3d_tex_zslice(&lv, z) == mesa_zslice(&mt, x, h, l, z), "%ux%ux%u level %u slice %u: %u, Mesa %u", w, h, d,
+                  l, z, g3d_tex_zslice(&lv, z), mesa_zslice(&mt, x, h, l, z));
+        if (every_block) {
+            /* each block of each slice at its own bytes inside the level; block (0, 0) of a slice
+             * at the slice's offset; a row of a 64-byte column contiguous */
+            u8 *used = (u8 *)calloc(1, end);
+            u32 bx, by, k, clash = 0, out = 0;
+            for (z = 0; z < lv.depth; z++) {
+                if (g3d_tex_block_off(&lv, x->bpb, 0, 0, z) != g3d_tex_zslice(&lv, z)) out++;
+                for (by = 0; by < lv.by; by++)
+                    for (bx = 0; bx < lv.bx; bx++) {
+                        u32 o = g3d_tex_block_off(&lv, x->bpb, bx, by, z);
+                        if (o + x->bpb > end) { out++; continue; }
+                        for (k = 0; k < x->bpb; k++) clash += used[o + k]++;
+                        if (bx && (bx * x->bpb) % 64 && o != g3d_tex_block_off(&lv, x->bpb, bx - 1, by, z) + x->bpb) out++;
+                    }
+            }
+            CHECK(!clash && !out, "%ux%ux%u bpb %u level %u: %u bytes used twice, %u blocks misplaced", w, h, d, x->bpb, l, clash,
+                  out);
+            free(used);
+        }
+    }
+    CHECK(g3d_tex_level3d(x, w, h, d, n, NULL) == mt.total_size && g3d_tex_size3d(x, w, h, d, n) == mt.total_size,
+          "%ux%ux%u: size %u, Mesa %u", w, h, d, g3d_tex_size3d(x, w, h, d, n), mt.total_size);
+}
+
+static void test_layout3d(void)
+{
+    static const struct g3d_tex_fmt one = { 0, 1, 1, NV_G80_SURFACE_FORMAT_R8_UNORM, 1 };   /* gl/tex.c's 1-byte storages */
+    static const u32 corner[] = { 1, 2, 3, 100, 128, 255, 256, 511, 512 };
+    const struct g3d_tex_fmt *f[3];
+    u32 k, w, h, d, cases = 0;
+    f[0] = &one;
+    f[1] = &g3d_tex_fmts[G3D_TF_B5G6R5];
+    f[2] = &g3d_tex_fmts[G3D_TF_RGBA8];
+    /* the tile modes by hand: 4 rows, 2 slices .. 16 rows, 16 slices; 32 slices only under 16 rows */
+    CHECK(g3d_tex_tile_mode3d(1, 1) == 0x000 && g3d_tex_tile_mode3d(4, 2) == 0x100 && g3d_tex_tile_mode3d(5, 3) == 0x210 &&
+          g3d_tex_tile_mode3d(8, 8) == 0x310 && g3d_tex_tile_mode3d(9, 16) == 0x420 && g3d_tex_tile_mode3d(64, 64) == 0x420 &&
+          g3d_tex_tile_mode3d(8, 64) == 0x510 && g3d_tex_tile_mode3d(4, 17) == 0x500 && g3d_tex_tile_mode3d(512, 1) == 0x020,
+          "3D tile modes");
+    CHECK(g3d_tex_levels3d(1, 1, 1) == 1 && g3d_tex_levels3d(4, 4, 64) == 7 && g3d_tex_levels3d(512, 512, 512) == 10 &&
+          g3d_tex_levels3d(5, 7, 3) == 3, "3D levels");
+    for (k = 0; k < 3; k++) {
+        for (w = 1; w <= 64; w++)
+            for (h = 1; h <= 64; h++)
+                for (d = 1; d <= 64; d++) {
+                    if (k != 2 && (w + h + d) % 5) continue;        /* every size in 4 bytes, a fifth in 1 and 2 */
+                    layout3d_case(f[k], w, h, d, (w * 7 + h * 3 + d) % 199 == 0 || (w == h && h == d && (w < 8 || !(w & 7))));
+                    cases++;
+                }
+        for (w = 0; w < 9; w++)
+            for (h = 0; h < 9; h++)
+                for (d = 0; d < 9; d++) {
+                    layout3d_case(f[k], corner[w], corner[h], corner[d], corner[w] * corner[h] * corner[d] <= 4096);
+                    cases++;
+                }
+    }
+    printf("  3D layout: %u chains match nv50_miptree_init_layout_tiled and nv50_mt_zslice_offset\n", cases);
+}
+
 /* ------------------------------------------------------------ TIC */
 
 /* nv50_create_texture_view for a tiled miptree, class_3d > NV50_3D_CLASS,
- * no MSAA, view levels 0..last_level */
+ * no MSAA, view levels 0..last_level; depth0: a 3D texture's (else 1) */
+static void mesa_tic3(u32 *tic, u32 tic0, u64 addr, u32 target, u32 tile_mode, u32 w, u32 h, u32 depth0, u32 last_level);
 static void mesa_tic(u32 *tic, u32 tic0, u64 addr, u32 target, u32 tile_mode, u32 w, u32 h, u32 last_level)
 {
-    u32 depth = target == G3D_TEX_CUBE ? 6 : 1;          /* MAX2(array_size, depth0) */
+    mesa_tic3(tic, tic0, addr, target, tile_mode, w, h, 1, last_level);
+}
+
+static void mesa_tic3(u32 *tic, u32 tic0, u64 addr, u32 target, u32 tile_mode, u32 w, u32 h, u32 depth0, u32 last_level)
+{
+    u32 depth = target == G3D_TEX_CUBE ? 6 : depth0;     /* MAX2(array_size, depth0) */
     tic[0] = tic0;
     tic[2] = 0x00001000 | NV_TIC_2_BORDER_SOURCE_COLOR;
     if (target != G3D_TEX_RECT) tic[2] |= NV_TIC_2_NORMALIZED_COORDS;
@@ -195,6 +341,7 @@ static void mesa_tic(u32 *tic, u32 tic0, u64 addr, u32 target, u32 tile_mode, u3
     tic[2] |= ((tile_mode & 0x0f0) << (22 - 4)) | ((tile_mode & 0xf00) << (25 - 8));
     if (target == G3D_TEX_2D) tic[2] |= NV_TIC_2_TEXTURE_TYPE_TWO_D;
     else if (target == G3D_TEX_RECT) tic[2] |= NV_TIC_2_TEXTURE_TYPE_TWO_D_NO_MIPMAP;
+    else if (target == G3D_TEX_3D) tic[2] |= NV_TIC_2_TEXTURE_TYPE_THREE_D;
     else { depth /= 6; tic[2] |= NV_TIC_2_TEXTURE_TYPE_CUBEMAP; }
     tic[3] = 0x00300000;
     tic[4] = (1u << 31) | w;
@@ -236,6 +383,63 @@ static void test_tic(void)
                         cases++;
                     }
     printf("  TIC: %u entries match nv50_create_texture_view\n", cases);
+}
+
+/* PIPE_TEXTURE_3D: the type, the tile mode's depth bits at 25, the depth in word 5 */
+static void test_tic3d(void)
+{
+    static const u32 dims[][3] = { { 1, 1, 1 }, { 2, 2, 2 }, { 4, 4, 4 }, { 16, 8, 3 }, { 8, 8, 64 }, { 64, 4, 32 },
+                                   { 64, 64, 64 }, { 5, 7, 3 }, { 512, 4, 4 }, { 4, 512, 4 }, { 4, 4, 512 },
+                                   { 512, 512, 512 }, { 32, 16, 1 } };
+    static const u32 fm[] = { G3D_TF_RGBA8, G3D_TF_RGBX8, G3D_TF_B5G6R5, G3D_TF_BGRA4 };
+    static const u64 addrs[] = { 0x1000ull, 0x20000000ull, 0xfffffff000ull };
+    u32 i, f, a, n, cases = 0;
+    for (i = 0; i < sizeof dims / sizeof dims[0]; i++)
+        for (f = 0; f < 4; f++)
+            for (a = 0; a < 3; a++)
+                for (n = 1; n <= g3d_tex_levels3d(dims[i][0], dims[i][1], dims[i][2]); n++) {
+                    struct g3d_tic t;
+                    struct g3d_tex_level l0;
+                    u32 e[8], m[8], k;
+                    g3d_tex_level3d(&g3d_tex_fmts[fm[f]], dims[i][0], dims[i][1], dims[i][2], 0, &l0);
+                    t.tic0 = g3d_tex_fmts[fm[f]].tic0;
+                    t.addr = addrs[a];
+                    t.target = G3D_TEX_3D;
+                    t.tile_mode = l0.tile_mode;
+                    t.width = dims[i][0];
+                    t.height = dims[i][1];
+                    t.depth = dims[i][2];
+                    t.levels = n;
+                    memset(e, 0xee, sizeof e);
+                    g3d_tic_entry(e, &t);
+                    mesa_tic3(m, t.tic0, t.addr, G3D_TEX_3D, t.tile_mode, t.width, t.height, t.depth, n - 1);
+                    for (k = 0; k < 8; k++)
+                        CHECK(e[k] == m[k], "3D %ux%ux%u, %u levels: word %u %08x, Mesa %08x", t.width, t.height, t.depth, n, k,
+                              e[k], m[k]);
+                    cases++;
+                }
+    /* by hand: 8x8x64 is tile mode 0x510: 4 GOBs high (HEIGHT_FOUR), 32 slices (DEPTH_THIRTYTWO) */
+    {
+        struct g3d_tic t;
+        u32 e[8];
+        memset(&t, 0, sizeof t);
+        t.target = G3D_TEX_3D;
+        t.tile_mode = 0x510;
+        t.width = t.height = 8;
+        t.depth = 64;
+        t.levels = 7;
+        g3d_tic_entry(e, &t);
+        CHECK((e[2] & NV_TIC_2_TEXTURE_TYPE__MASK) == NV_TIC_2_TEXTURE_TYPE_THREE_D &&
+              (e[2] & NV_TIC_2_GOBS_PER_BLOCK_DEPTH__MASK) == NV_TIC_2_GOBS_PER_BLOCK_DEPTH_THIRTYTWO &&
+              (e[2] & NV_TIC_2_GOBS_PER_BLOCK_HEIGHT__MASK) == NV_TIC_2_GOBS_PER_BLOCK_HEIGHT_TWO &&
+              e[5] == (8u | 64u << 16 | 6u << NV_TIC_5_MAP_MIP_LEVEL__SHIFT) && e[7] == 6u << 4, "3D TIC by hand: %08x %08x",
+              e[2], e[5]);
+        /* the depth is not read for the other targets */
+        t.target = G3D_TEX_2D;
+        g3d_tic_entry(e, &t);
+        CHECK((e[5] >> 16 & 0xfff) == 1 && !(e[2] & NV_TIC_2_GOBS_PER_BLOCK_DEPTH__MASK), "2D TIC ignores the depth");
+    }
+    printf("  TIC: %u 3D entries match nv50_create_texture_view\n", cases);
 }
 
 /* ------------------------------------------------------------ TSC */
@@ -437,7 +641,9 @@ int main(void)
 {
     test_formats();
     test_layout();
+    test_layout3d();
     test_tic();
+    test_tic3d();
     test_tsc();
     test_gl();
     printf("test_g3d_tex: %d checks, %d failures\n", checks, fails);

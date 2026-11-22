@@ -98,6 +98,37 @@ int main(void)
     pb_nv50_2d_blit(&p, 1, 2, 3, 4, 5, 6);
     CHECK(p.cur - start == PB_NV50_2D_BLIT_WORDS);
 
+    /* a block-linear surface: one layer, and slice 5 of a 3D level of 16 slices */
+    start = p.cur;
+    pb_nv50_2d_surface_tiled(&p, 0, 0x123456000ull, 0x30, 640, 480, 0xcf);
+    CHECK(p.cur - start == PB_NV50_2D_SURFACE_WORDS);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_FORMAT, &v) >= 0 && v == 0xcf);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_LINEAR, &v) >= 0 && v == 0);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_BLOCK_DIMENSIONS, &v) >= 0 && v == 0x30);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_DEPTH, &v) >= 0 && v == 1);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_LAYER, &v) >= 0 && v == 0);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_WIDTH, &v) >= 0 && v == 640);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_HEIGHT, &v) >= 0 && v == 480);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_ADDRESS_HIGH, &v) >= 0 && v == 1);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_ADDRESS_LOW, &v) >= 0 && v == 0x23456000u);
+    start = p.cur;
+    pb_nv50_2d_surface_tiled3d(&p, 0, 0x123456000ull, 0x420, 16, 5, 64, 48, 0xcf);
+    CHECK(p.cur - start == PB_NV50_2D_SURFACE_WORDS);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_BLOCK_DIMENSIONS, &v) >= 0 && v == 0x420);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_DEPTH, &v) >= 0 && v == 16);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_LAYER, &v) >= 0 && v == 5);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_WIDTH, &v) >= 0 && v == 64);
+    CHECK(find(ring, start, p.cur, NV50_2D_DST_HEIGHT, &v) >= 0 && v == 48);
+    start = p.cur;
+    pb_nv50_2d_surface_tiled3d(&p, 1, 0x7000ull, 0x310, 8, 0, 8, 8, 0xe8);
+    CHECK(p.cur - start == PB_NV50_2D_SURFACE_WORDS);
+    CHECK(find(ring, start, p.cur, NV50_2D_SRC_FORMAT, &v) >= 0 && v == 0xe8);
+    CHECK(find(ring, start, p.cur, NV50_2D_SRC_LINEAR, &v) >= 0 && v == 0);
+    CHECK(find(ring, start, p.cur, NV50_2D_SRC_BLOCK_DIMENSIONS, &v) >= 0 && v == 0x310);
+    CHECK(find(ring, start, p.cur, NV50_2D_SRC_DEPTH, &v) >= 0 && v == 8);
+    CHECK(find(ring, start, p.cur, NV50_2D_SRC_LAYER, &v) >= 0 && v == 0);
+    CHECK(find(ring, start, p.cur, NV50_2D_SRC_ADDRESS_LOW, &v) >= 0 && v == 0x7000u);
+
     start = p.cur;
     pb_nv50_2d_color_key(&p, 1, NV50_2D_COLOR_KEY_FORMAT_32BPP, 0x00ff00ffu);
     CHECK(p.cur - start == PB_NV50_2D_COLOR_KEY_WORDS);
