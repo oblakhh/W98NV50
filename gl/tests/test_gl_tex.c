@@ -16,8 +16,16 @@
  *   - the TIC and TSC entries and bindings a draw sends, GL_CLAMP as
  *     clamp-to-edge and under GL_OPT_CLAMP_SPEC, the TIC cache going round
  *     its 2048 entries, buffers freed after their fence;
- *   - gl_drv_share. */
+ *   - gl_drv_share;
+ *   - 3D chains (pushbuf/g3d_tex.h, GL 1.2's storage): the fake's layout
+ *     of a 3D level, written from Mesa's formulas, against g3d_tex.c's for
+ *     every texel of every level over the sizes up to 64 x 64 x 64 in a
+ *     stride and the corners of the limit; slices and boxes written and
+ *     read back through the fake's 2D engine and M2MF with the sequences
+ *     the card passed (gl-gpu g3d3d), a source layer refused. */
 #include "gltest.h"
+#include "pb_nv50.h"
+#include "hw/nv50_m2mf.h"
 #include "interp/interp.h"
 #include "frontend/ffconst.h"
 #include "ir/ir.h"
@@ -853,6 +861,231 @@ static void sharing(void)
     teardown();
 }
 
+/* ------------------------------------------------------------ 3D chains */
+
+static u32 tx3(u32 l, u32 x, u32 y, u32 z) { return (l + 1) * 0x01000193u ^ (x + 1) * 0x9e3779b1u ^ (y + 1) * 0x85ebca6bu ^ (z + 1) * 0xc2b2ae35u; }
+
+static void layout3d_fake(const struct g3d_tex_fmt *f, u32 w, u32 h, u32 d, u32 *texels)
+{
+    u32 n = g3d_tex_levels3d(w, h, d), l, x, y, z, bad = 0;
+    for (l = 0; l < n; l++) {
+        struct g3d_tex_level lv;
+        g3d_tex_level3d(f, w, h, d, l, &lv);
+        for (z = 0; z < lv.depth; z++)
+            for (y = 0; y < lv.by; y++)
+                for (x = 0; x < lv.bx; x++) {
+                    if (fake_surf_off3d(lv.pitch, f->bpb, lv.tile_mode, lv.by, x, y, z) != g3d_tex_block_off(&lv, f->bpb, x, y, z))
+                        bad++;
+                    (*texels)++;
+                }
+        /* a level of one slice is laid out as a 2D level of its tile mode */
+        if (lv.depth == 1)
+            for (y = 0; y < lv.by; y++)
+                for (x = 0; x < lv.bx; x++)
+                    if (fake_surf_off3d(lv.pitch, f->bpb, lv.tile_mode, lv.by, x, y, 0) !=
+                        fake_surf_off(lv.pitch, f->bpb, lv.tile_mode, x, y)) bad++;
+    }
+    CHECKF(!bad, "%ux%ux%u, %u bytes a texel: %u texels where the fake and g3d_tex.c differ", w, h, d, f->bpb, bad);
+}
+
+static void chains3d(void)
+{
+    static const struct g3d_tex_fmt one = { 0, 1, 1, NV_G80_SURFACE_FORMAT_R8_UNORM, 1 };
+    static const u32 corner[] = { 1, 3, 128, 512 };
+    static const u32 dims[][3] = { { 4, 4, 4 }, { 16, 8, 3 }, { 8, 8, 64 }, { 64, 4, 32 }, { 33, 17, 9 }, { 32, 16, 1 },
+                                   { 64, 64, 64 }, { 1, 1, 1 }, { 2, 1, 1 }, { 1, 1, 8 } };
+    const struct g3d_tex_fmt *fm[3];
+    u32 k, w, h, d, texels = 0, cases = 0, i;
+    fm[0] = &one;
+    fm[1] = &g3d_tex_fmts[G3D_TF_B5G6R5];
+    fm[2] = &g3d_tex_fmts[G3D_TF_RGBA8];
+    for (k = 0; k < 3; k++) {
+        for (w = 1; w <= 64; w++)
+            for (h = 1; h <= 64; h++)
+                for (d = 1; d <= 64; d++)
+                    if ((w * 5 + h * 3 + d + k) % 251 == 0 || (w == h && h == d)) {
+                        layout3d_fake(fm[k], w, h, d, &texels);
+                        cases++;
+                    }
+        for (w = 0; w < 4; w++)
+            for (h = 0; h < 4; h++)
+                for (d = 0; d < 4; d++)
+                    if ((u64)corner[w] * corner[h] * corner[d] <= (1u << 18)) {
+                        layout3d_fake(fm[k], corner[w], corner[h], corner[d], &texels);
+                        cases++;
+                    }
+    }
+    printf("  3D chains: the fake's layout and g3d_tex.c's agree on %u texels of %u chains\n", texels, cases);
+
+    /* the sequences the card passed, over the fake: every slice of every
+     * level in through the 2D engine (the slice by DST_LAYER for even
+     * slices, by its offset for odd ones) or M2MF, a box at odd offsets
+     * over it, each slice out again by the 2D engine (offset) and M2MF */
+    CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    for (i = 0; i < sizeof dims / sizeof dims[0]; i++)
+        for (k = 0; k < 6; k++) {
+            const struct g3d_tex_fmt *f = fm[k % 3];
+            int m2mf = k >= 3;
+            struct pb *p = gl_scr.pb;
+            struct gl_bo tex, lin;
+            u32 n, l, x, y, z, bad = 0, size, pass, bb = F.bad_blits;
+            w = dims[i][0]; h = dims[i][1]; d = dims[i][2];
+            n = g3d_tex_levels3d(w, h, d);
+            size = g3d_tex_size3d(f, w, h, d, n);
+            memset(&tex, 0, sizeof tex);
+            memset(&lin, 0, sizeof lin);
+            CHECK(!F.os.bo_alloc(F.os.ctx, size, G3D_TEX_KIND, GL_BO_CPU, &tex) &&
+                  !F.os.bo_alloc(F.os.ctx, 2 * 64 * 4 * 64, 0, GL_BO_CPU, &lin));
+            if (!tex.cpu || !lin.cpu) continue;
+            memset(tex.cpu, 0xa5, size);
+            for (pass = 0; pass < 2; pass++)
+                for (l = 0; l < n; l++) {
+                    struct g3d_tex_level lv;
+                    u32 x0, y0, z0, bw, bh, bd, spitch;
+                    g3d_tex_level3d(f, w, h, d, l, &lv);
+                    x0 = pass ? lv.bx / 3 : 0; y0 = pass ? lv.by / 3 : 0; z0 = pass ? lv.depth / 3 : 0;
+                    bw = pass ? (lv.bx + 1) / 2 : lv.bx; bh = pass ? (lv.by + 1) / 2 : lv.by;
+                    bd = pass ? (lv.depth + 1) / 2 : lv.depth;
+                    spitch = (bw * f->bpb + 63u) & ~63u;
+                    for (z = z0; z < z0 + bd; z++) {
+                        for (y = 0; y < bh; y++)
+                            for (x = 0; x < bw; x++) {
+                                u32 v = tx3(l + pass * 16, x0 + x, y0 + y, z);
+                                memcpy((u8 *)lin.cpu + y * spitch + x * f->bpb, &v, f->bpb);
+                            }
+                        pb_space(p, 64);
+                        if (m2mf) {
+                            pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_OUT, 6);
+                            pb_push(p, 0);
+                            pb_push(p, lv.tile_mode);
+                            pb_push(p, lv.bx * f->bpb);
+                            pb_push(p, lv.by);
+                            pb_push(p, lv.depth);
+                            pb_push(p, z);
+                            pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_IN, 1);
+                            pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_PITCH_IN, spitch);
+                            pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN_HIGH, 2);
+                            pb_push(p, (u32)(lin.gpu >> 32));
+                            pb_push(p, (u32)((tex.gpu + lv.offset) >> 32));
+                            pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN, 2);
+                            pb_push(p, (u32)lin.gpu);
+                            pb_push(p, (u32)(tex.gpu + lv.offset));
+                            pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_OUT, y0 << 16 | x0 * f->bpb);
+                            pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_LINE_LENGTH_IN, 4);
+                            pb_push(p, bw * f->bpb);
+                            pb_push(p, bh);
+                            pb_push(p, (1u << 8) | 1u);
+                            pb_push(p, 0);
+                        } else {
+                            if (z & 1) pb_nv50_2d_surface_tiled3d(p, 0, tex.gpu + lv.offset + g3d_tex_zslice(&lv, z), lv.tile_mode,
+                                                                  lv.depth, 0, lv.bx, lv.by, f->copy);
+                            else pb_nv50_2d_surface_tiled3d(p, 0, tex.gpu + lv.offset, lv.tile_mode, lv.depth, z, lv.bx, lv.by, f->copy);
+                            pb_nv50_2d_surface(p, 1, lin.gpu, spitch, bw, bh, f->copy);
+                            pb_nv50_2d_blit(p, x0, y0, bw, bh, 0, 0);
+                        }
+                        gl_idle();
+                    }
+                }
+            /* the buffer: each texel where g3d_tex.c puts it, the background elsewhere */
+            {
+                u8 *want = (u8 *)malloc(size);
+                memset(want, 0xa5, size);
+                for (l = 0; l < n; l++) {
+                    struct g3d_tex_level lv;
+                    g3d_tex_level3d(f, w, h, d, l, &lv);
+                    for (z = 0; z < lv.depth; z++)
+                        for (y = 0; y < lv.by; y++)
+                            for (x = 0; x < lv.bx; x++) {
+                                int in = x >= lv.bx / 3 && x < lv.bx / 3 + (lv.bx + 1) / 2 && y >= lv.by / 3 &&
+                                         y < lv.by / 3 + (lv.by + 1) / 2 && z >= lv.depth / 3 && z < lv.depth / 3 + (lv.depth + 1) / 2;
+                                u32 v = tx3(l + (in ? 16 : 0), x, y, z);
+                                memcpy(want + lv.offset + g3d_tex_block_off(&lv, f->bpb, x, y, z), &v, f->bpb);
+                            }
+                }
+                CHECKF(!memcmp(want, tex.cpu, size), "%ux%ux%u %u bytes a texel, %s: the buffer after the uploads", w, h, d, f->bpb,
+                       m2mf ? "M2MF" : "the 2D engine");
+                /* out again */
+                for (l = 0; l < n; l++) {
+                    struct g3d_tex_level lv;
+                    u32 spitch;
+                    g3d_tex_level3d(f, w, h, d, l, &lv);
+                    spitch = (lv.bx * f->bpb + 63u) & ~63u;
+                    for (z = 0; z < lv.depth; z++) {
+                        memset(lin.cpu, 0, spitch * lv.by);
+                        pb_space(p, 64);
+                        if (m2mf) {
+                            pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_IN, 6);
+                            pb_push(p, 0);
+                            pb_push(p, lv.tile_mode);
+                            pb_push(p, lv.bx * f->bpb);
+                            pb_push(p, lv.by);
+                            pb_push(p, lv.depth);
+                            pb_push(p, z);
+                            pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_OUT, 1);
+                            pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_PITCH_OUT, spitch);
+                            pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN_HIGH, 2);
+                            pb_push(p, (u32)((tex.gpu + lv.offset) >> 32));
+                            pb_push(p, (u32)(lin.gpu >> 32));
+                            pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN, 2);
+                            pb_push(p, (u32)(tex.gpu + lv.offset));
+                            pb_push(p, (u32)lin.gpu);
+                            pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_IN, 0);
+                            pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_LINE_LENGTH_IN, 4);
+                            pb_push(p, lv.bx * f->bpb);
+                            pb_push(p, lv.by);
+                            pb_push(p, (1u << 8) | 1u);
+                            pb_push(p, 0);
+                        } else {
+                            pb_nv50_2d_surface(p, 0, lin.gpu, spitch, lv.bx, lv.by, f->copy);
+                            pb_nv50_2d_surface_tiled3d(p, 1, tex.gpu + lv.offset + g3d_tex_zslice(&lv, z), lv.tile_mode, lv.depth, 0,
+                                                       lv.bx, lv.by, f->copy);
+                            pb_nv50_2d_blit(p, 0, 0, lv.bx, lv.by, 0, 0);
+                        }
+                        gl_idle();
+                        for (y = 0; y < lv.by; y++)
+                            for (x = 0; x < lv.bx; x++)
+                                if (memcmp((u8 *)lin.cpu + y * spitch + x * f->bpb,
+                                           want + lv.offset + g3d_tex_block_off(&lv, f->bpb, x, y, z), f->bpb)) bad++;
+                    }
+                }
+                CHECKF(!bad, "%ux%ux%u %u bytes a texel, %s: %u texels read back wrong", w, h, d, f->bpb,
+                       m2mf ? "M2MF" : "the 2D engine", bad);
+                free(want);
+            }
+            CHECKF(F.bad_blits == bb, "%u copies refused", F.bad_blits - bb);
+            F.os.bo_free(F.os.ctx, &tex);
+            F.os.bo_free(F.os.ctx, &lin);
+        }
+    /* a source layer other than 0 is what the card refuses (DATA_ERROR): the fake copies nothing */
+    {
+        const struct g3d_tex_fmt *f = &g3d_tex_fmts[G3D_TF_RGBA8];
+        struct pb *p = gl_scr.pb;
+        struct g3d_tex_level lv;
+        struct gl_bo tex, lin;
+        u32 bb = F.bad_blits, done = F.blits;
+        memset(&tex, 0, sizeof tex);
+        memset(&lin, 0, sizeof lin);
+        g3d_tex_level3d(f, 4, 4, 4, 0, &lv);
+        CHECK(!F.os.bo_alloc(F.os.ctx, 4096, G3D_TEX_KIND, GL_BO_CPU, &tex) && !F.os.bo_alloc(F.os.ctx, 4096, 0, GL_BO_CPU, &lin));
+        pb_space(p, 64);
+        pb_nv50_2d_surface(p, 0, lin.gpu, 64, 4, 4, f->copy);
+        pb_nv50_2d_surface_tiled3d(p, 1, tex.gpu, lv.tile_mode, lv.depth, 1, lv.bx, lv.by, f->copy);
+        pb_nv50_2d_blit(p, 0, 0, 4, 4, 0, 0);
+        gl_idle();
+        CHECK(F.bad_blits == bb + 1 && F.blits == done);
+        /* and a destination layer the level does not have */
+        pb_space(p, 64);
+        pb_nv50_2d_surface_tiled3d(p, 0, tex.gpu, lv.tile_mode, lv.depth, 4, lv.bx, lv.by, f->copy);
+        pb_nv50_2d_surface(p, 1, lin.gpu, 64, 4, 4, f->copy);
+        pb_nv50_2d_blit(p, 0, 0, 4, 4, 0, 0);
+        gl_idle();
+        CHECK(F.bad_blits == bb + 2 && F.blits == done);
+        F.os.bo_free(F.os.ctx, &tex);
+        F.os.bo_free(F.os.ctx, &lin);
+    }
+    teardown();
+}
+
 int main(void)
 {
     names();
@@ -863,5 +1096,6 @@ int main(void)
     entries();
     caches();
     sharing();
+    chains3d();
     return done("test_gl_tex");
 }

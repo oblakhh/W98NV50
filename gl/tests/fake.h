@@ -12,8 +12,9 @@
  * block-linear tile mode 0, BGRA8 or B5G6R5, the float to unorm conversion
  * rounding) and on the Z32_S8_X24_FLOAT zeta buffer (the depth float and
  * the stencil byte, laid out as gl/fb.c reads them), the 2D engine's
- * unscaled blit (pitch-linear or block-linear tile mode 0 on either side)
- * and M2MF's copies (G9); G11: the clears reach every sample of a
+ * unscaled blit (pitch-linear or block-linear tile mode 0 on either side;
+ * a slice of a block-linear 3D level through DEPTH and LAYER, GL 1.2's 3D
+ * textures) and M2MF's copies (G9; a 3D level's slice through POSITION_Z); G11: the clears reach every sample of a
  * multisampled target (MULTISAMPLE_MODE's block per pixel), and the 2D
  * engine's bilinear blit (the multisample resolve: 32.32 steps and origin,
  * corner origin, the four nearest texel centres weighted, clamped at the
@@ -95,6 +96,11 @@ void *fake_cpu(struct fake *f, gpu_addr a);
 /* where texel (x, y) of a block-linear surface of `pitch` bytes a row and
  * Mesa's tile_mode lies, in bytes from its start (the model the blits use) */
 u64  fake_surf_off(u32 pitch, u32 bpp, u32 tile_mode, u32 x, u32 y);
+/* the same for slice z of a level of a block-linear 3D texture: tile_mode
+ * with its depth bits (8-11), `height` the level's rows of texels; from
+ * the level's start (Mesa's layout_3d, written independently of
+ * pushbuf/g3d_tex.c) */
+u64  fake_surf_off3d(u32 pitch, u32 bpp, u32 tile_mode, u32 height, u32 x, u32 y, u32 z);
 /* the live buffer objects (BO_FREE not yet called) */
 u32  fake_live_bos(void);
 /* the live buffer object at GPU address a: its kind, GL_BO_* flags and

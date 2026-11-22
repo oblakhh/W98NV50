@@ -59,6 +59,40 @@ u64 fake_surf_off(u32 pitch, u32 bpp, u32 tile_mode, u32 x, u32 y)
     return surf_off(1, pitch, bpp, x, y, (tile_mode >> 4) & 15);
 }
 
+/* The same for slice z of a block-linear 3D level (Mesa's layout_3d,
+ * nv50_miptree.c: nv50_miptree_init_layout_tiled, nv50_mt_zslice_offset;
+ * written from them, not from pushbuf/g3d_tex.c, which test_gl_tex holds
+ * against this). A block is 64 B x (4 << th) rows x (1 << td) slices, th
+ * and td the tile mode's bits 4-7 and 8-11: its slices lie one after the
+ * other inside it, each as a 2D block; the blocks of a group of 1 << td
+ * slices row-major; a group takes the pitch x the level's rows (`height`
+ * rounded up to the block's) x (1 << td) bytes, and the groups follow
+ * each other. What the card's texture unit, 2D engine and M2MF do with
+ * such a level: docs/hw/3d.md "Layout and storage types". */
+static u64 surf_off3(u32 pitch, u32 bpp, u32 th, u32 td, u32 height, u32 x, u32 y, u32 z)
+{
+    u32 bh = 4u << th, xb = x * bpp, rows = (height + bh - 1) / bh * bh;
+    u64 block = (u64)64 * bh << td;                 /* a 3D block's bytes */
+    u64 group = (u64)pitch * rows << td;            /* 1 << td slices of the level */
+    return (z >> td) * group + ((u64)(y / bh) * (pitch / 64) + xb / 64) * block + (z & ((1u << td) - 1)) * (u64)64 * bh +
+           (y % bh) * 64 + xb % 64;
+}
+
+u64 fake_surf_off3d(u32 pitch, u32 bpp, u32 tile_mode, u32 height, u32 x, u32 y, u32 z)
+{
+    return surf_off3(pitch, bpp, (tile_mode >> 4) & 15, (tile_mode >> 8) & 15, height, x, y, z);
+}
+
+/* a surface of the 2D engine or of M2MF as the methods describe it */
+struct surf { int lin; u32 pitch, bpp, th, td, height, layer; };
+
+static u64 soff(const struct surf *s, u32 x, u32 y)
+{
+    if (s->lin) return (u64)y * s->pitch + (u64)x * s->bpp;
+    if (!s->td) return surf_off(1, s->pitch, s->bpp, x, y, s->th);
+    return surf_off3(s->pitch, s->bpp, s->th, s->td, s->height, x, y, s->layer);
+}
+
 static u32 unorm(u32 bits_f, u32 n)
 {
     float f;
@@ -147,7 +181,9 @@ static void do_clear_zs(struct fake *f, u32 mode)
 
 /* M2MF (pb_nv50_m2mf_rows/_out): LINE_COUNT lines of LINE_LENGTH_IN bytes,
  * each side pitch-linear or block-linear (tile mode 0..5 of 4-row GOBs),
- * the block-linear side from its POSITION (x in bytes) */
+ * the block-linear side from its POSITION (x in bytes); a block-linear
+ * side whose tile mode has depth bits is slice POSITION_Z of a 3D level
+ * of BLOCKLINEAR_HEIGHT rows (Mesa nv50_m2mf_transfer_rect) */
 static void do_m2mf(struct fake *f)
 {
     const u32 *m = f->last[NV50_SUBCH_M2MF];
@@ -160,14 +196,27 @@ static void do_m2mf(struct fake *f)
     u32 dp = dlin ? m[NV50_M2MF_PITCH_OUT / 4] : (m[NV50_M2MF_BLOCKLINEAR_PITCH_OUT / 4] + 63) & ~63u;
     u32 sth = (m[NV50_M2MF_BLOCKLINEAR_DIMENSIONS_IN / 4] >> 4) & 15, dth = (m[NV50_M2MF_BLOCKLINEAR_DIMENSIONS_OUT / 4] >> 4) & 15;
     u8 *s = (u8 *)fake_cpu(f, src), *d = (u8 *)fake_cpu(f, dst);
+    struct surf S, D;
     if (!s || !d) {
         f->bad_blits++;
         return;
     }
+    S.lin = slin; S.pitch = sp; S.bpp = 1; S.th = sth;
+    S.td = slin ? 0 : (m[NV50_M2MF_BLOCKLINEAR_DIMENSIONS_IN / 4] >> 8) & 15;
+    S.height = m[NV50_M2MF_BLOCKLINEAR_HEIGHT_IN / 4];
+    S.layer = m[NV50_M2MF_BLOCKLINEAR_POSITION_IN_Z / 4];
+    D.lin = dlin; D.pitch = dp; D.bpp = 1; D.th = dth;
+    D.td = dlin ? 0 : (m[NV50_M2MF_BLOCKLINEAR_DIMENSIONS_OUT / 4] >> 8) & 15;
+    D.height = m[NV50_M2MF_BLOCKLINEAR_HEIGHT_OUT / 4];
+    D.layer = m[NV50_M2MF_BLOCKLINEAR_POSITION_OUT_Z / 4];
+    if ((S.td && S.layer >= m[NV50_M2MF_BLOCKLINEAR_DEPTH_IN / 4]) || (D.td && D.layer >= m[NV50_M2MF_BLOCKLINEAR_DEPTH_OUT / 4])) {
+        f->bad_blits++;                     /* a slice the level does not have */
+        return;
+    }
     for (l = 0; l < n; l++)
         for (b = 0; b < len; b++) {
-            u64 so = slin ? (u64)l * sp + b : surf_off(1, sp, 1, (spos & 0xffff) + b, (spos >> 16) + l, sth);
-            u64 dof = dlin ? (u64)l * dp + b : surf_off(1, dp, 1, (dpos & 0xffff) + b, (dpos >> 16) + l, dth);
+            u64 so = slin ? (u64)l * sp + b : soff(&S, (spos & 0xffff) + b, (spos >> 16) + l);
+            u64 dof = dlin ? (u64)l * dp + b : soff(&D, (dpos & 0xffff) + b, (dpos >> 16) + l);
             d[dof] = s[so];
         }
     f->m2mf++;
@@ -284,8 +333,27 @@ static void do_blit(struct fake *f)
     u32 dth = (m[NV50_2D_DST_BLOCK_DIMENSIONS / 4] & NV50_2D_DST_BLOCK_DIMENSIONS_HEIGHT__MASK) >> 4;
     u32 sth = (m[NV50_2D_SRC_BLOCK_DIMENSIONS / 4] & NV50_2D_DST_BLOCK_DIMENSIONS_HEIGHT__MASK) >> 4;
     u8 *d = (u8 *)fake_cpu(f, dst), *s = (u8 *)fake_cpu(f, src);
+    struct surf S, D;
     if (dlin) dth = 0;
     if (slin) sth = 0;
+    /* a block-linear side whose tile mode has depth bits: a 3D level of
+     * DEPTH slices and HEIGHT rows (pb_nv50_2d_surface_tiled3d). The
+     * destination is its slice DST_LAYER. The source's layer is 0 always:
+     * the card answers any other SRC_LAYER with a DATA_ERROR and copies
+     * nothing right, so a source slice is addressed by its offset (Mesa's
+     * nv50_2d_texture_set; gl-gpu g3d3d, 2026-11-22) */
+    D.lin = dlin; D.pitch = dpitch; D.bpp = bpp; D.th = dth;
+    D.td = dlin ? 0 : (m[NV50_2D_DST_BLOCK_DIMENSIONS / 4] & NV50_2D_DST_BLOCK_DIMENSIONS_DEPTH__MASK) >> 8;
+    D.height = m[NV50_2D_DST_HEIGHT / 4];
+    D.layer = m[NV50_2D_DST_LAYER / 4];
+    S.lin = slin; S.pitch = spitch; S.bpp = sbpp; S.th = sth;
+    S.td = slin ? 0 : (m[NV50_2D_SRC_BLOCK_DIMENSIONS / 4] & NV50_2D_DST_BLOCK_DIMENSIONS_DEPTH__MASK) >> 8;
+    S.height = m[NV50_2D_SRC_HEIGHT / 4];
+    S.layer = m[NV50_2D_SRC_LAYER / 4];
+    if ((!dlin && D.layer >= m[NV50_2D_DST_DEPTH / 4]) || (!slin && S.layer != 0)) {
+        f->bad_blits++;                     /* a slice the surface does not have; a source layer */
+        return;
+    }
     if (!d || !s || (conv && !convert_px(m[NV50_2D_SRC_FORMAT / 4], m[NV50_2D_DST_FORMAT / 4], probe, probe))) {
         f->bad_blits++;
         return;
@@ -293,6 +361,10 @@ static void do_blit(struct fake *f)
     if ((m[NV50_2D_BLIT_CONTROL / 4] & NV50_2D_BLIT_CONTROL_FILTER_BILINEAR) == NV50_2D_BLIT_CONTROL_FILTER_BILINEAR) {
         if (!(m[NV50_2D_BLIT_CONTROL / 4] & NV50_2D_BLIT_CONTROL_ORIGIN_CORNER)) {
             f->bad_blits++;                 /* the resolve's origin is the corner (core/msaa.c) */
+            return;
+        }
+        if (D.td || S.td) {
+            f->bad_blits++;                 /* a resolve into or out of a 3D level: not modelled */
             return;
         }
         do_blit_bilinear(f, d, dlin, dpitch, dth, s, slin, spitch, sth, bpp);
@@ -309,8 +381,8 @@ static void do_blit(struct fake *f)
     }
     for (y = 0; y < h; y++)
         for (x = 0; x < w; x++) {
-            u8 *dp = d + surf_off(!dlin, dpitch, bpp, dx + x, dy + y, dth);
-            const u8 *sp = s + surf_off(!slin, spitch, sbpp, sx + x, flip ? sy - y : sy + y, sth);
+            u8 *dp = d + soff(&D, dx + x, dy + y);
+            const u8 *sp = s + soff(&S, sx + x, flip ? sy - y : sy + y);
             if (conv) convert_px(m[NV50_2D_SRC_FORMAT / 4], m[NV50_2D_DST_FORMAT / 4], sp, dp);
             else memcpy(dp, sp, bpp);
         }
