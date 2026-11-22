@@ -18,7 +18,7 @@
  * Each row has the version that names it (11, 12, 13; docs/plans/gl13-plan.md
  * 3.7): the walks judge the rows up to the version in force and count a
  * later row's name as one no answer may come for. The rows of GL 1.2 and
- * 1.3 follow GL 1.1's under their own GT_ROWVER (WP5, WP8).
+ * 1.3 follow GL 1.1's under their own GT_ROWVER (WP5, WP6).
  *
  * Plain data: no GL calls, no C runtime (gltest links none).
  */
@@ -385,6 +385,45 @@ static const struct gt_row gt_rows[] = {
     GT_ONE(GL_SMOOTH_LINE_WIDTH_GRANULARITY, GT_F, GO_CAPS, GT_GRAN, 0),
     GT_ONE(GL_MAX_ELEMENTS_INDICES, GT_I, GO_CAPS, GT_MIN | GT_LIMIT, 0),
     GT_ONE(GL_MAX_ELEMENTS_VERTICES, GT_I, GO_CAPS, GT_MIN | GT_LIMIT, 0),
+    /* GL 1.3's names: every glGet and glIsEnabled name of 1.3's tables
+     * 6.5-6.29 that 1.2.1's lack (WP6). Several have the numbers of
+     * extensions reported before (GL_ARB_multitexture, GL_ARB_texture_cube_map):
+     * answered by them at every version and judged here under 1.3's
+     * names. Not rows: GL_TRANSPOSE_COLOR_MATRIX (the imaging subset's,
+     * X1); the texture environment's combine state (glGetTexEnv's) and
+     * the images' GL_TEXTURE_COMPRESSED and _IMAGE_SIZE
+     * (glGetTexLevelParameter's) */
+#undef GT_ROWVER
+#define GT_ROWVER 13
+    /* 1.3 table 6.6: the client's active unit (2.7) */
+    GT_ONE(GL_CLIENT_ACTIVE_TEXTURE, GT_E, GO_GET, 0, GL_TEXTURE0),
+    /* 1.3 table 6.8: the matrices transposed (6.1.2; the projection as GL_PROJECTION_MATRIX's row) */
+    GT_MATRIX(GL_TRANSPOSE_MODELVIEW_MATRIX, 0),
+    GT_MATRIX(GL_TRANSPOSE_PROJECTION_MATRIX, GT_VAR),
+    GT_MATRIX(GL_TRANSPOSE_TEXTURE_MATRIX, 0),
+    /* 1.3 table 6.13: multisample (3.2.1, 4.1.3; X4: kept and answered, no effect) */
+    GT_ENABLE(GL_MULTISAMPLE, GO_GET, 1),
+    GT_ENABLE(GL_SAMPLE_ALPHA_TO_COVERAGE, GO_GET, 0),
+    GT_ENABLE(GL_SAMPLE_ALPHA_TO_ONE, GO_GET, 0),
+    GT_ENABLE(GL_SAMPLE_COVERAGE, GO_GET, 0),
+    GT_ONE(GL_SAMPLE_COVERAGE_VALUE, GT_F, GO_GET, 0, 1),
+    GT_ONE(GL_SAMPLE_COVERAGE_INVERT, GT_B, GO_GET, 0, 0),
+    /* 1.3 table 6.15: the cube map enable and binding, the active unit (3.8.13, 2.7) */
+    GT_ENABLE(GL_TEXTURE_CUBE_MAP, GO_GET, 0),
+    GT_ONE(GL_TEXTURE_BINDING_CUBE_MAP, GT_I, GO_GET, 0, 0),
+    GT_ONE(GL_ACTIVE_TEXTURE, GT_E, GO_GET, 0, GL_TEXTURE0),
+    /* 1.3 table 6.24: the compression hint (5.6) */
+    GT_ONE(GL_TEXTURE_COMPRESSION_HINT, GT_E, GO_GET, 0, GL_DONT_CARE),
+    /* 1.3 tables 6.26-6.27: the implementation-dependent values: the units and the cube maps' size (1.3's
+     * minima 2 and 16), the compressed formats (none: X3; the list's count is the number's, so gl/'s
+     * is empty and the walks judge another GL's themselves), the multisample buffers of the pixel format
+     * (none: X4) */
+    GT_ONE(GL_MAX_TEXTURE_UNITS, GT_I, GO_CAPS, GT_MIN, 2),
+    GT_ONE(GL_MAX_CUBE_MAP_TEXTURE_SIZE, GT_I, GO_CAPS, GT_MIN, 16),
+    GT_ONE(GL_NUM_COMPRESSED_TEXTURE_FORMATS, GT_I, GO_GET, GT_MIN, 0),
+    { GL_COMPRESSED_TEXTURE_FORMATS, "GL_COMPRESSED_TEXTURE_FORMATS", 0, GT_E, GO_GET, 0, GT_ROWVER, { 0, 0, 0, 0 } },
+    GT_ONE(GL_SAMPLE_BUFFERS, GT_I, GO_GET, GT_DRAW, 0),
+    GT_ONE(GL_SAMPLES, GT_I, GO_GET, GT_DRAW, 0),
 };
 #define GT_ROWS (sizeof gt_rows / sizeof gt_rows[0])
 

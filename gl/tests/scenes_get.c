@@ -2,7 +2,8 @@
 /*
  * scenes_get.c - the scenes of queries and the exceptions
  * (docs/history/plans/gl11-plan.md 5, WP9): `basic/get-all` (every glGet and
- * glIsEnabled name of GL 1.1, gettab.h), `index` (E1: colour index in an
+ * glIsEnabled name of GL 1.1, and of 1.2 and 1.3 while they are in force,
+ * gettab.h), `index` (E1: colour index in an
  * RGBA context) and `accum` (E2: no accumulation buffer). Written against
  * the GL API and judged against GL's rules (scenes_int.h).
  */
@@ -54,6 +55,47 @@ static double int_of(const struct gt_row *r, double d, double *tol)
     }
 }
 
+/* GL 1.3's GL_COMPRESSED_TEXTURE_FORMATS (3.8.1, table 6.26): as many
+ * values as GL_NUM_COMPRESSED_TEXTURE_FORMATS says, in glGetIntegerv and
+ * glGetDoublev alike, none a generic compressed format and nothing beyond
+ * them (gl/: none, X3; another GL lists its formats) */
+#define CF_MAX 256
+static int compressed_formats(struct gls *e, const struct gt_row *r)
+{
+    const struct gls_gl *g = &e->gl;
+    static GLint iv[CF_MAX + 4];
+    static GLdouble d[CF_MAX + 4];
+    GLint n = -1, k;
+    GLenum err;
+    g->GetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &n);
+    if ((err = g->GetError()) != GL_NO_ERROR || n < 0 || n > CF_MAX) {
+        gls_say(e, 0, r->name, "GL_NUM_COMPRESSED_TEXTURE_FORMATS %d (glGetError %x; at most %d judged)", n, err, CF_MAX);
+        return 0;
+    }
+    for (k = 0; k < CF_MAX + 4; k++) { iv[k] = SENT_I; d[k] = SENT_D; }
+    g->GetIntegerv(r->pname, iv);
+    g->GetDoublev(r->pname, d);
+    if ((err = g->GetError()) != GL_NO_ERROR) {
+        gls_say(e, 0, r->name, "glGetError %x", err);
+        return 0;
+    }
+    for (k = 0; k < n + 4; k++) {
+        int ok = k < n ? iv[k] != SENT_I && d[k] == (GLdouble)iv[k] &&
+                         (iv[k] < GL_COMPRESSED_ALPHA || iv[k] > GL_COMPRESSED_RGBA)
+                       : iv[k] == SENT_I && d[k] == SENT_D;
+        if (!ok) {
+            gls_say(e, 0, r->name, "[%d] of %d: 0x%x", k, n, iv[k]);
+            return 0;
+        }
+    }
+    (void)g->IsEnabled(r->pname);
+    if ((err = g->GetError()) != GL_INVALID_ENUM) {
+        gls_say(e, 0, r->name, "glIsEnabled of a name that is no enable: glGetError %x", err);
+        return 0;
+    }
+    return 1;
+}
+
 /* one name: no error, n values in every form, the forms agree, the value
  * GL's; 1: judged right, 0: wrong (said), -1: not answered (counted) */
 static int one(struct gls *e, const struct gt_row *r, unsigned *open, unsigned *limits)
@@ -67,6 +109,7 @@ static int one(struct gls *e, const struct gt_row *r, unsigned *open, unsigned *
     unsigned k, n = r->n;
     for (k = 0; k < 20; k++) { d[k] = SENT_D; f[k] = SENT_F; iv[k] = SENT_I; b[k] = SENT_B; }
     while (g->GetError() != GL_NO_ERROR) { }
+    if (r->pname == GL_COMPRESSED_TEXTURE_FORMATS) return compressed_formats(e, r);    /* a count of its own */
     g->GetDoublev(r->pname, d);
     err = g->GetError();
     if (err == GL_INVALID_ENUM && (r->flags & GT_LIMIT)) {
