@@ -142,6 +142,13 @@ static const struct { const char *scene, *why; } known[] = {
     { "feedback/edgeflag ", "Mesa 26.0 writes nothing in feedback for a primitive drawn with an edge flag (glEdgeFlag, "
                             "the edge flag array) under GL_LINE and GL_POINT, and leaves out the edge the clipping "
                             "adds along the volume's side (GL 1.1 2.11: a boundary edge)" },
+    /* docs/plans/gl13-plan.md WP1, 2026-11-22, Mesa 26.0.8 */
+    { "packed/drawpix fields of 5 and 6 bits", "Mesa's glDrawPixels widens a packed field of 5 or 6 bits to 8 by "
+                                              "replicating its bits (one step off at some values); 1.2.1 3.6.4: "
+                                              "c / (2^N - 1), then the framebuffer's rounding (2.13.9)" },
+    { "packed/getteximage 10-bit fields", "Mesa's glGetTexImage widens an 8-bit texel to a 10-bit field by "
+                                          "replicating its bits (u_format's unorm conversion); table 4.7: "
+                                          "(2^10 - 1) c to the nearest" },
 };
 static unsigned nknown;
 
