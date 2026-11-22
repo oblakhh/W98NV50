@@ -753,6 +753,16 @@ static __inline GLfloat gl_clampf(GLfloat x) { return x < 0.0f ? 0.0f : x > 1.0f
 static __inline u32 gl_fui(GLfloat f) { union { GLfloat f; u32 u; } x; x.f = f; return x.u; }
 /* round(c * 255) of a colour clamped to [0, 1] */
 static __inline GLubyte gl_ubyte(GLfloat f) { return (GLubyte)(gl_clampf(f) * 255.0f + 0.5f); }
+/* a float given for an integer parameter, rounded to the nearest integer
+ * (halves away from 0) and clamped to GLint's range, NaN 0 (GL 1.2.1
+ * 3.6.1 for glPixelStoref, 3.6.3 for glPixelTransferf) */
+static __inline GLint gl_round_param(GLfloat f)
+{
+    if (!(f == f)) return 0;
+    if (f >= 2147483647.0f) return 2147483647;
+    if (f <= -2147483648.0f) return (GLint)0x80000000u;
+    return (GLint)(f < 0.0f ? (GLdouble)f - 0.5 : (GLdouble)f + 0.5);     /* in doubles: 0.49999997f + 0.5f is 1 */
+}
 
 /* GL 1.1 table 2.6: integer colour and normal components to floats */
 #define GL_NUB(x) ((GLfloat)(x) / 255.0f)
@@ -1054,6 +1064,11 @@ u32  gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, s
 int  gl_tnl_front(const struct gl_context *c, const struct gl_tnl_out *v, u32 n, GLfloat *area);
 
 /* ------------------------------------------------------------ pixel.c: the pixel core (WP3) */
+
+/* glPixelStoref's value as glPixelStorei takes it (1.2.1 3.6.1): a boolean
+ * parameter's GL_TRUE for any value but 0, an integer's rounded to the
+ * nearest (gl_round_param); the generated entry calls it */
+GLint gl_px_store_param(GLenum pname, GLfloat param);
 
 /* A pixel rectangle in client memory (3.6.3, 4.3.2) under a pixel store
  * (c->unpack for what the program gives, c->pack for what it gets):

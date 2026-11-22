@@ -759,7 +759,9 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   against ReactOS's `glfuncs.h` by `make gen-check`), `gl_impl.in` (the
   entries with a `gli_` function, listed under their file; the other
   forms are derived conversions: the vertex, colour, coordinate, normal
-  and rectangle forms, the d forms of the matrix calls, `glPixelStoref`,
+  and rectangle forms, the d forms of the matrix calls, `glPixelStoref`
+  to `glPixelStorei` (a boolean GL_TRUE for any value but 0, an integer
+  rounded to the nearest: `gl_px_store_param`, 1.2.1 3.6.1),
   `glRasterPos{2,3,4}{s,i,f,d}(v)` to `glRasterPos4f` with z 0 and w 1,
   `glIndex{d,f,i,s,ub}(v)` to `glIndexf` without normalisation,
   `glEvalCoord{1,2}{d,f}(v)` to `glEvalCoord1f`/`2f`, `glMapGrid1d`/`2d`

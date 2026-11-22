@@ -675,6 +675,15 @@ void gl_px_pack_rgba8(const struct gl_context *c, const struct gl_pixelstore *ps
 
 /* ------------------------------------------------------------ glPixelStore */
 
+GLint gl_px_store_param(GLenum pname, GLfloat param)
+{
+    switch (pname) {
+    case GL_PACK_SWAP_BYTES: case GL_PACK_LSB_FIRST: case GL_UNPACK_SWAP_BYTES: case GL_UNPACK_LSB_FIRST:
+        return param != 0.0f ? GL_TRUE : GL_FALSE;
+    }
+    return gl_round_param(param);
+}
+
 /* 3.6.1, 4.3.2 (tables 3.1, 4.5) */
 void gli_PixelStorei(struct gl_context *c, GLenum pname, GLint param)
 {
@@ -734,9 +743,10 @@ void gli_PixelTransferf(struct gl_context *c, GLenum pname, GLfloat param)
     switch (pname) {
     case GL_MAP_COLOR: x->map_color = param != 0.0f ? GL_TRUE : GL_FALSE; return;
     case GL_MAP_STENCIL: x->map_stencil = param != 0.0f ? GL_TRUE : GL_FALSE; return;
-    /* integers (the i form's value arrives exactly while it fits a float) */
-    case GL_INDEX_SHIFT: x->index_shift = (GLint)param; return;
-    case GL_INDEX_OFFSET: x->index_offset = (GLint)param; return;
+    /* integers, rounded to the nearest (3.6.3 takes glPixelStore's rules;
+     * the i form's value arrives exactly while it fits a float) */
+    case GL_INDEX_SHIFT: x->index_shift = gl_round_param(param); return;
+    case GL_INDEX_OFFSET: x->index_offset = gl_round_param(param); return;
     case GL_RED_SCALE: x->scale[0] = param; return;
     case GL_GREEN_SCALE: x->scale[1] = param; return;
     case GL_BLUE_SCALE: x->scale[2] = param; return;

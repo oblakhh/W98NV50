@@ -460,6 +460,74 @@ static void reset_xfer(void)
     for (i = 0; i < 10; i++) G(PixelMapfv)(GL_PIXEL_MAP_I_TO_I + i, 1, &z);
 }
 
+/* the float forms of glPixelStore and glPixelTransfer (1.2.1 3.6.1, 3.6.3;
+ * GL 1.1 the same): an integer parameter takes the value rounded to the
+ * nearest integer, a boolean one GL_TRUE for any value but 0; the
+ * generated glPixelStoref (gldispatch.py derive) and pixel.c */
+static void test_float_params(void)
+{
+    static const struct { GLfloat f; GLint want; } rounds[] = {
+        { 2.6f, 3 }, { 2.4f, 2 }, { 2.5f, 3 }, { 0.49999997f, 0 }, { -0.4f, 0 }, { 7.0f, 7 }, { 1e20f, 2147483647 },
+    };
+    static const GLenum ints[3] = { GL_UNPACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_UNPACK_SKIP_PIXELS };
+    static const GLenum bools[4] = { GL_PACK_SWAP_BYTES, GL_PACK_LSB_FIRST, GL_UNPACK_SWAP_BYTES, GL_UNPACK_LSB_FIRST };
+    GLint v;
+    u32 k, i;
+    for (k = 0; k < 3; k++)
+        for (i = 0; i < sizeof rounds / sizeof rounds[0]; i++) {
+            v = -5;
+            G(PixelStoref)(ints[k], rounds[i].f);
+            G(GetIntegerv)(ints[k], &v);
+            CHECKF(G(GetError)() == GL_NO_ERROR && v == rounds[i].want, "glPixelStoref(0x%x, %g): %d, want %d",
+                   ints[k], (double)rounds[i].f, v, rounds[i].want);
+        }
+    /* -0.6 rounds to -1: out of range, the value kept */
+    G(PixelStoref)(GL_UNPACK_ROW_LENGTH, -0.6f);
+    CHECK(G(GetError)() == GL_INVALID_VALUE);
+    G(GetIntegerv)(GL_UNPACK_ROW_LENGTH, &v);
+    CHECK(v == 2147483647);
+    /* the alignment: 3.6 and 4.4 round to 4, 1.6 to 2; 2.5 to 3 is out of range */
+    G(PixelStoref)(GL_PACK_ALIGNMENT, 3.6f);
+    G(GetIntegerv)(GL_PACK_ALIGNMENT, &v);
+    CHECK(G(GetError)() == GL_NO_ERROR && v == 4);
+    G(PixelStoref)(GL_UNPACK_ALIGNMENT, 1.6f);
+    G(GetIntegerv)(GL_UNPACK_ALIGNMENT, &v);
+    CHECK(G(GetError)() == GL_NO_ERROR && v == 2);
+    G(PixelStoref)(GL_UNPACK_ALIGNMENT, 2.5f);
+    CHECK(G(GetError)() == GL_INVALID_VALUE);
+    G(PixelStoref)(GL_PACK_ALIGNMENT, 4.4f);
+    G(GetIntegerv)(GL_PACK_ALIGNMENT, &v);
+    CHECK(G(GetError)() == GL_NO_ERROR && v == 4);
+    for (k = 0; k < 4; k++) {
+        G(PixelStoref)(bools[k], 0.25f);        /* not 0: GL_TRUE, though it rounds to 0 */
+        G(GetIntegerv)(bools[k], &v);
+        CHECKF(G(GetError)() == GL_NO_ERROR && v == GL_TRUE, "glPixelStoref(0x%x, 0.25): %d", bools[k], v);
+        G(PixelStoref)(bools[k], -0.0f);
+        G(GetIntegerv)(bools[k], &v);
+        CHECK(G(GetError)() == GL_NO_ERROR && v == GL_FALSE);
+    }
+    for (k = 0; k < 3; k++) G(PixelStorei)(ints[k], 0);
+    G(PixelStorei)(GL_UNPACK_ALIGNMENT, 4);
+    /* glPixelTransferf's two integers; the i form exact */
+    G(PixelTransferf)(GL_INDEX_SHIFT, 2.6f);
+    G(GetIntegerv)(GL_INDEX_SHIFT, &v);
+    CHECK(v == 3 && C->st.xfer.index_shift == 3);
+    G(PixelTransferf)(GL_INDEX_SHIFT, -2.6f);
+    G(GetIntegerv)(GL_INDEX_SHIFT, &v);
+    CHECK(v == -3 && C->st.xfer.index_shift == -3);
+    G(PixelTransferf)(GL_INDEX_OFFSET, 9.5f);
+    G(GetIntegerv)(GL_INDEX_OFFSET, &v);
+    CHECK(v == 10 && C->st.xfer.index_offset == 10);
+    G(PixelTransferf)(GL_INDEX_OFFSET, -1.4f);
+    CHECK(C->st.xfer.index_offset == -1);
+    G(PixelTransferi)(GL_INDEX_OFFSET, -7);
+    CHECK(C->st.xfer.index_offset == -7);
+    G(PixelTransferf)(GL_MAP_COLOR, 0.25f);
+    CHECK(C->st.xfer.map_color == GL_TRUE);
+    CHECK(G(GetError)() == GL_NO_ERROR);
+    reset_xfer();
+}
+
 static void test_entries(void)
 {
     static const GLenum store[12] = { GL_PACK_SWAP_BYTES, GL_PACK_LSB_FIRST, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS,
@@ -1103,6 +1171,7 @@ int main(void)
     setup_opts = GL_OPT_EXT_TEST;
     CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     test_entries();
+    test_float_params();
     test_color();
     test_index();
     reset_xfer();

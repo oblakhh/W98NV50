@@ -238,7 +238,9 @@ def derive(name, params, impl):
     if m and m.group(1) + "Matrixf" in impl:
         return m.group(1) + "Matrixf", None     # converted through a float copy
     if name == "PixelStoref" and "PixelStorei" in impl:
-        return "PixelStorei", ["pname", "(GLint)param"]
+        # 1.2.1 3.6.1: a boolean parameter is GL_TRUE for any value but 0, an integer one is
+        # rounded to the nearest integer (pixel.c gl_px_store_param), not truncated
+        return "PixelStorei", ["pname", "gl_px_store_param(pname, param)"]
     # the GL 1.1 completion (docs/history/plans/gl11-plan.md 3.1)
     m = re.match(r"^RasterPos([234])([sifd])(v?)$", name)
     if m and "RasterPos4f" in impl and name != "RasterPos4f":

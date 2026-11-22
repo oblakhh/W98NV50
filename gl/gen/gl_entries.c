@@ -2662,7 +2662,7 @@ static void GLAPIENTRY e_PixelStoref(GLenum pname, GLfloat param)
 {
     struct gl_context *c = gl_cur;
     gl_entry_cur = GL_E_PixelStoref;
-    if (c) gli_PixelStorei(c, pname, (GLint)param);
+    if (c) gli_PixelStorei(c, pname, gl_px_store_param(pname, param));
 }
 
 static void GLAPIENTRY e_PixelStorei(GLenum pname, GLint param)
