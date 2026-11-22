@@ -64,7 +64,8 @@
  * filter each face's chain is (the extension's cube completeness).
  * GL_PROXY_TEXTURE_CUBE_MAP_ARB has one set of proxy levels for every
  * face (GL 1.3 3.8.1): a square level up to GL_CUBE_MAX is recorded, a
- * larger one zeroed, a level that is not square GL_INVALID_VALUE.
+ * larger one or one that is not square zeroed (GL_INVALID_VALUE is the
+ * faces' error for a level that is not square, not the proxy's).
  *
  * 1D textures (docs/history/plans/gl11-plan.md WP4): a binding a unit and a
  * default object for GL_TEXTURE_1D, stored as a 2D chain of height 1 and
@@ -1106,7 +1107,7 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
     iw = w - 2 * border;
     ih = dims == 1 ? h : h - 2 * border;    /* a 1D image has no border in t (its height is 1) */
     id = three ? d - 2 * border : 1;        /* nor a 1D or 2D one in r */
-    if (tt.cube && w != h) {            /* square faces, and a square cube map proxy (3.8.1) */
+    if (tt.cube && t && w != h) {       /* square faces (1.3 3.8.1; the proxy: zeroed below) */
         gl_error(c, GL_INVALID_VALUE);
         return NULL;
     }
@@ -1122,11 +1123,14 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
     th = th_of(base);
     /* a size beyond the level's largest is an error, but a proxy the level
      * could not hold is zeroed (3.8.1); a 3D proxy also when the chain its
-     * level implies would take more than GL_3D_BYTES */
+     * level implies would take more than GL_3D_BYTES, the cube map proxy
+     * when its level is not square (1.3 3.8.1: "the maximum allowable width
+     * and height of a cube map texture must be the same"; the error is the
+     * faces' only) */
     if (!t) {
         im = &tt.proxy[level];
         memset(im, 0, sizeof *im);
-        if (!size_ok(iw) || !size_ok(ih) || !size_ok(id) ||
+        if (!size_ok(iw) || !size_ok(ih) || !size_ok(id) || (tt.cube && w != h) ||
             (GLint)(max >> level) < (GLint)max3((u32)iw, (u32)ih, three ? (u32)id : 0u))
             return NULL;
         if (three && iw && ih && id && size3d(th, (u32)iw << level, (u32)ih << level, (u32)id << level) > GL_3D_BYTES)
