@@ -139,14 +139,22 @@ const struct gl_attrib_field gl_attrib_fields[] = {
     SF(grid2_n, GL_EVAL_BIT),
     SF(grid2_u, GL_EVAL_BIT),
     SF(grid2_v, GL_EVAL_BIT),
+    /* GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.5; 1.3 tables 6.10, 6.13, 6.25) */
+    SF(light_color_control, GL_LIGHTING_BIT),
+    SF(hint_tex_compression, GL_HINT_BIT),
+    SF(sample_coverage, GL_MULTISAMPLE_BIT),
+    SF(sample_invert, GL_MULTISAMPLE_BIT),
 };
 const u32 gl_attrib_nfields = sizeof gl_attrib_fields / sizeof gl_attrib_fields[0];
 
-/* the GL 1.1 groups (GL_ALL_ATTRIB_BITS is all ones; bits beyond these are ignored) */
+/* the GL 1.1 groups and GL 1.3's GL_MULTISAMPLE_BIT (GL_ALL_ATTRIB_BITS is
+ * all ones; bits beyond these are ignored). The multisample group's state
+ * is reachable only at 1.3 (gl_caps_core): before, its pop restores what
+ * nothing can change */
 #define GROUPS (GL_CURRENT_BIT | GL_POINT_BIT | GL_LINE_BIT | GL_POLYGON_BIT | GL_POLYGON_STIPPLE_BIT | \
                 GL_PIXEL_MODE_BIT | GL_LIGHTING_BIT | GL_FOG_BIT | GL_DEPTH_BUFFER_BIT | GL_ACCUM_BUFFER_BIT | \
                 GL_STENCIL_BUFFER_BIT | GL_VIEWPORT_BIT | GL_TRANSFORM_BIT | GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | \
-                GL_HINT_BIT | GL_EVAL_BIT | GL_LIST_BIT | GL_TEXTURE_BIT | GL_SCISSOR_BIT)
+                GL_HINT_BIT | GL_EVAL_BIT | GL_LIST_BIT | GL_TEXTURE_BIT | GL_SCISSOR_BIT | GL_MULTISAMPLE_BIT)
 
 u32 gl_attrib_cap_group(int cap)
 {
@@ -161,13 +169,15 @@ u32 gl_attrib_cap_group(int cap)
     case GLC_STENCIL_TEST: return GL_STENCIL_BUFFER_BIT;
     case GLC_LINE_SMOOTH: case GLC_LINE_STIPPLE: return GL_LINE_BIT;
     case GLC_POINT_SMOOTH: return GL_POINT_BIT;
-    case GLC_TEXTURE_1D: case GLC_TEXTURE_2D: case GLC_TEXTURE_CUBE_MAP:
+    case GLC_TEXTURE_1D: case GLC_TEXTURE_2D: case GLC_TEXTURE_CUBE_MAP: case GLC_TEXTURE_3D:
     case GLC_TEXTURE_GEN_S: case GLC_TEXTURE_GEN_T: case GLC_TEXTURE_GEN_R: case GLC_TEXTURE_GEN_Q:
         return GL_TEXTURE_BIT;
     case GLC_FOG: return GL_FOG_BIT;
     case GLC_LIGHTING: case GLC_COLOR_MATERIAL: return GL_LIGHTING_BIT;
     case GLC_NORMALIZE: case GLC_RESCALE_NORMAL: return GL_TRANSFORM_BIT;   /* GL_EXT_rescale_normal: "transform/enable" */
     case GLC_AUTO_NORMAL: return GL_EVAL_BIT;
+    case GLC_MULTISAMPLE: case GLC_SAMPLE_ALPHA_TO_COVERAGE: case GLC_SAMPLE_ALPHA_TO_ONE: case GLC_SAMPLE_COVERAGE:
+        return GL_MULTISAMPLE_BIT;      /* 1.3 table 6.25: "multisample/enable" */
     }
     if (cap >= GLC_CLIP_PLANE0 && cap <= GLC_CLIP_PLANE5) return GL_TRANSFORM_BIT;
     if (cap >= GLC_LIGHT0 && cap <= GLC_LIGHT7) return GL_LIGHTING_BIT;

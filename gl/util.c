@@ -172,9 +172,9 @@ void gl_error_why(struct gl_context *c, GLenum e, const char *fmt, ...)
 void gl_stub_hit(u32 e)
 {
     if (gl_cur && gl_cur->error == GL_NO_ERROR) gl_cur->error = GL_INVALID_OPERATION;  /* its own line below */
-    if (e < GL_E_COUNT && !gl_scr.stub_logged[e]) {
+    if (e < GL_E_COUNT + GL_X_COUNT && !gl_scr.stub_logged[e]) {   /* an extension entry: GL_E_COUNT + GL_X_* */
         gl_scr.stub_logged[e] = 1;
-        gl_log("%s not implemented", gl_entry_names[e]);
+        gl_log("%s not implemented", e < GL_E_COUNT ? gl_entry_names[e] : gl_ext_names[e - GL_E_COUNT]);
     }
 }
 

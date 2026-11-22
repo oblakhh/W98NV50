@@ -15,7 +15,7 @@ void gl_state_init(struct gl_context *c)
 {
     struct gl_state *s = &c->st;
     memset(s, 0, sizeof *s);
-    s->en = 1ull << GLC_DITHER;         /* the only cap on by default */
+    s->en = (1ull << GLC_DITHER) | (1ull << GLC_MULTISAMPLE);   /* the caps on by default (GL_MULTISAMPLE: 1.3) */
     s->clear_depth = 1.0f;
     s->depth_near = 0.0f;
     s->depth_far = 1.0f;
@@ -55,6 +55,10 @@ void gl_state_init(struct gl_context *c)
     s->grid1_u[1] = 1.0f;
     s->grid2_n[0] = s->grid2_n[1] = 1;
     s->grid2_u[1] = s->grid2_v[1] = 1.0f;
+    /* GL 1.2 and 1.3 (gl_int.h; 1.3 tables 6.10, 6.13, 6.25) */
+    s->light_color_control = GL_SINGLE_COLOR;
+    s->hint_tex_compression = GL_DONT_CARE;
+    s->sample_coverage = 1.0f;
 }
 
 int gl_cap_index(GLenum cap)
@@ -92,6 +96,12 @@ int gl_cap_index(GLenum cap)
         return gl_has_rescale() ? GLC_RESCALE_NORMAL : -1;
     case GL_TEXTURE_CUBE_MAP_ARB:       /* while caps.c has GL_ARB_texture_cube_map or GL 1.3 is in force */
         return gl_has_cube() ? GLC_TEXTURE_CUBE_MAP : -1;
+    /* GL 1.2 and 1.3's (docs/plans/gl13-plan.md 3.5): by version only */
+    case GL_TEXTURE_3D: return gl_caps_core(12) ? GLC_TEXTURE_3D : -1;
+    case GL_MULTISAMPLE: return gl_caps_core(13) ? GLC_MULTISAMPLE : -1;
+    case GL_SAMPLE_ALPHA_TO_COVERAGE: return gl_caps_core(13) ? GLC_SAMPLE_ALPHA_TO_COVERAGE : -1;
+    case GL_SAMPLE_ALPHA_TO_ONE: return gl_caps_core(13) ? GLC_SAMPLE_ALPHA_TO_ONE : -1;
+    case GL_SAMPLE_COVERAGE: return gl_caps_core(13) ? GLC_SAMPLE_COVERAGE : -1;
     default:
         if (cap >= GL_CLIP_PLANE0 && cap <= GL_CLIP_PLANE5) return GLC_CLIP_PLANE0 + (int)(cap - GL_CLIP_PLANE0);
         if (cap >= GL_LIGHT0 && cap <= GL_LIGHT7) return GLC_LIGHT0 + (int)(cap - GL_LIGHT0);
@@ -109,7 +119,7 @@ static u32 cap_dirty(int cap)
     case GLC_SCISSOR_TEST: return GL_D_SCISSOR;
     case GLC_DITHER: return GL_D_PROG;
     case GLC_FOG: return GL_D_PROG | GL_D_PSCONST;     /* ffmap.c: the keys' fog, its constants */
-    case GLC_TEXTURE_2D: case GLC_TEXTURE_CUBE_MAP: case GLC_TEXTURE_1D:
+    case GLC_TEXTURE_2D: case GLC_TEXTURE_CUBE_MAP: case GLC_TEXTURE_1D: case GLC_TEXTURE_3D:
         return GL_D_TEX;                /* gl_tex_validate decides whether the unit samples */
     case GLC_CULL_FACE: case GLC_POLYGON_OFFSET_FILL: case GLC_POLYGON_OFFSET_LINE: case GLC_POLYGON_OFFSET_POINT:
     case GLC_LINE_SMOOTH: case GLC_POINT_SMOOTH: case GLC_LINE_STIPPLE: case GLC_POLYGON_STIPPLE:

@@ -119,14 +119,21 @@ enum gl_cap {
     /* accepted and recorded; the first glEnable of one not in GLC_DRAWN_MASK logs (all are drawn now) */
     GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH, GLC_COLOR_LOGIC_OP,
     GLC_AUTO_NORMAL,
-    GLC_COUNT,                      /* the enables of gl_state.en and unit_en */
+    /* GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.5): gl_cap_index maps them
+     * only while their version is in force (gl_caps_core), and their
+     * package adds them to GLC_DRAWN_MASK. GLC_TEXTURE_3D is a unit's
+     * (GL_TEXTURE_BIT, GL_ENABLE_BIT; WP3); the multisample ones are
+     * GL_MULTISAMPLE_BIT's and GL_ENABLE_BIT's (1.3 4.1.3, X4; WP6),
+     * GLC_MULTISAMPLE initially on */
+    GLC_TEXTURE_3D, GLC_MULTISAMPLE, GLC_SAMPLE_ALPHA_TO_COVERAGE, GLC_SAMPLE_ALPHA_TO_ONE, GLC_SAMPLE_COVERAGE,
+    GLC_COUNT,                      /* the enables of gl_state.en and unit_en (u64 words: at most 64) */
     /* the evaluator map enables (5.1; GL_ENABLE_BIT, GL_EVAL_BIT): bits of
      * gl_state.eval_en (GLC_EVAL_BIT), in the order of their GL values
      * (GL_MAP1_COLOR_4 .. GL_MAP1_VERTEX_4, GL_MAP2_COLOR_4 ..
      * GL_MAP2_VERTEX_4); accepted and recorded like the caps above */
     GLC_MAP1_COLOR_4 = GLC_COUNT, GLC_MAP1_VERTEX_4 = GLC_MAP1_COLOR_4 + 8,
     GLC_MAP2_COLOR_4, GLC_MAP2_VERTEX_4 = GLC_MAP2_COLOR_4 + 8,
-    GLC_END                         /* below 64: gl_scr.cap_logged has a bit for each */
+    GLC_END
 };
 #define GLC_FIRST_UNIMPL GLC_LINE_STIPPLE
 /* the caps from GLC_FIRST_UNIMPL on that are drawn by now (their packages
@@ -136,12 +143,14 @@ enum gl_cap {
                         (1ull << GLC_POLYGON_SMOOTH) | (1ull << GLC_COLOR_LOGIC_OP))
 #define GLC_UNDRAWN(i) ((i) >= GLC_FIRST_UNIMPL && (i) < GLC_COUNT && !((GLC_DRAWN_MASK >> (i)) & 1))
 #define GLC_EVAL_BIT(cap) (1u << ((cap) - GLC_MAP1_COLOR_4))
-typedef char gl_cap_count_check[GLC_END <= 64 ? 1 : -1];
+/* en, unit_en and gl_scr.cap_logged have a bit for each cap below GLC_COUNT,
+ * eval_en one for each map enable */
+typedef char gl_cap_count_check[GLC_COUNT <= 64 && GLC_END - GLC_COUNT <= 32 ? 1 : -1];
 /* the enables each texture unit has its own of (GL_ARB_multitexture: the
  * active unit's; gl_state.unit_en) */
 #define GLC_UNIT_CAPS ((1ull << GLC_TEXTURE_2D) | (1ull << GLC_TEXTURE_1D) | (1ull << GLC_TEXTURE_GEN_S) | \
                        (1ull << GLC_TEXTURE_GEN_T) | (1ull << GLC_TEXTURE_GEN_R) | (1ull << GLC_TEXTURE_GEN_Q) | \
-                       (1ull << GLC_TEXTURE_CUBE_MAP))
+                       (1ull << GLC_TEXTURE_CUBE_MAP) | (1ull << GLC_TEXTURE_3D))
 
 #define GL_TEX_UNITS      2         /* texture units: GL_ARB_multitexture's two (caps.c GL_MAX_TEXTURE_UNITS_ARB) */
 #define GL_CLIP_PLANES    6         /* GL_MAX_CLIP_PLANES, GL 1.1's minimum (caps.c) */
@@ -169,6 +178,7 @@ struct gl_pixelstore {
     GLint row_length, skip_rows, skip_pixels;   /* 0 */
     GLint alignment;                /* 4 */
     GLboolean swap_bytes, lsb_first;            /* GL_FALSE */
+    GLint skip_images, image_height;            /* GL 1.2 3.6.1, 4.3.2 (3D images): 0 (WP1) */
 };
 
 /* the pixel transfer state (3.6.3, table 6.17, GL_PIXEL_MODE_BIT) without
@@ -241,6 +251,13 @@ struct gl_state {
     GLfloat grid1_u[2];             /* GL_MAP1_GRID_DOMAIN: 0, 1 */
     GLint grid2_n[2];               /* GL_MAP2_GRID_SEGMENTS: 1, 1 (u, v) */
     GLfloat grid2_u[2], grid2_v[2]; /* GL_MAP2_GRID_DOMAIN: 0, 1, 0, 1 */
+    /* ---- GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.5), each with its
+     * attribute group (1.3 tables 6.5-6.33) and its initial value
+     * (state.c gl_state_init); the enables are enum gl_cap's */
+    GLenum light_color_control;     /* GL_LIGHT_MODEL_COLOR_CONTROL: GL_SINGLE_COLOR (GL_LIGHTING_BIT; 1.2 2.13.1, WP4) */
+    GLenum hint_tex_compression;    /* GL_TEXTURE_COMPRESSION_HINT: GL_DONT_CARE (GL_HINT_BIT; 1.3 5.6, WP6) */
+    GLfloat sample_coverage;        /* GL_SAMPLE_COVERAGE_VALUE: 1 (GL_MULTISAMPLE_BIT; 1.3 4.1.3, WP6) */
+    GLboolean sample_invert;        /* GL_SAMPLE_COVERAGE_INVERT: GL_FALSE (GL_MULTISAMPLE_BIT) */
 };
 
 /* the current raster position (2.12, table 6.5, GL_CURRENT_BIT; WP3
@@ -369,6 +386,7 @@ enum gl_th { GL_TH_RGBA8 = 0, GL_TH_RGBX8, GL_TH_L8, GL_TH_A8, GL_TH_I8, GL_TH_L
 
 struct gl_tex_image {
     u32 w, h;                       /* 0: the level is not defined */
+    u32 d;                          /* a 3D level's depth (GL 1.2 3.8.1; WP3), 0 for the other targets */
     GLint internal;                 /* the internal format as asked */
     u8 base, hw;                    /* enum gl_base, enum gl_th */
     u8 in_bo;                       /* its texels are the object's chain at this level */
@@ -400,6 +418,7 @@ struct gl_texobj {
     struct gl_tex_image *faces;     /* a cube map's faces 1..5 (-X, +Y, -Y, +Z, -Z), GL_TEX_LEVELS each */
     struct gl_bo bo;                /* the chain; handle 0: none */
     u32 w0, h0, nlvl;               /* the chain's level 0 and its levels */
+    u32 d0;                         /* a 3D texture's level 0 depth (GL 1.2; WP3), 0 for the other targets */
     u32 face_stride;                /* a cube map's: bytes from one face's chain to the next */
     u8 chain_hw;                    /* enum gl_th of level 0: the TIC entry's format */
     u8 complete, complete_ver_ok;   /* GL's completeness (3.8.9) as of `version` */
@@ -535,7 +554,11 @@ struct gl_context {
      * NULL until it does */
     struct gl_texobj *def_1d;       /* the default 1D texture, name 0 */
     struct gl_texobj *bound_1d[GL_TEX_UNITS];   /* GL_TEXTURE_BINDING_1D of each unit (GL_TEXTURE_BIT) */
-    struct gl_tex_image proxy[2][GL_TEX_LEVELS];/* GL_PROXY_TEXTURE_1D, GL_PROXY_TEXTURE_2D's levels (WP4) */
+    /* 3D textures (GL 1.2 3.8.1; docs/plans/gl13-plan.md WP3): set up by
+     * tex.c, NULL until it does */
+    struct gl_texobj *def_3d;       /* the default 3D texture, name 0 */
+    struct gl_texobj *bound_3d[GL_TEX_UNITS];   /* GL_TEXTURE_BINDING_3D of each unit (GL_TEXTURE_BIT) */
+    struct gl_tex_image proxy[3][GL_TEX_LEVELS];/* GL_PROXY_TEXTURE_1D, _2D (WP4) and _3D's (GL 1.2; WP3) levels */
     /* evaluators (no attribute group but the enables and grids in st; WP6) */
     struct gl_map1 map1[GL_MAPS];   /* GL_MAP1_COLOR_4 + k */
     struct gl_map2 map2[GL_MAPS];   /* GL_MAP2_COLOR_4 + k */
@@ -670,7 +693,7 @@ struct gl_screen {
     u32 ndfree, capdfree;
     u32 ntex;                       /* texture objects alive */
     /* logs */
-    u8 stub_logged[GL_E_COUNT];
+    u8 stub_logged[GL_E_COUNT + GL_X_COUNT];   /* an entry not implemented was logged (gl_stub_hit) */
     u8 err_logged[GL_E_COUNT + GL_X_COUNT];    /* a GL error of the entry was logged (gl_error) */
     u64 cap_logged;                 /* glEnable of a cap not drawn yet: logged once (bit per cap) */
     u8 hint_logged;                 /* glHint of a mode gl/ does not follow: logged once (bit per target) */
