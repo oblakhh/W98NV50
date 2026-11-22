@@ -132,6 +132,21 @@ static const struct gl_limit limits[] = {
     { GL_MAX_PIXEL_MAP_TABLE, 1, { (GLfloat)GL_PIXEL_MAP_MAX, 0.0f }, "drawpix/maps" },
     { GL_MAX_EVAL_ORDER, 1, { (GLfloat)GL_EVAL_ORDER, 0.0f }, "eval/order-max" },
     { GL_MAX_NAME_STACK_DEPTH, 1, { (GLfloat)GL_NAME_DEPTH, 0.0f }, "select/names" },
+    /* GL 1.2 (docs/plans/gl13-plan.md 3.6; answered only while 1.2 is in
+     * force, limit_core; GL_MAX_3D_TEXTURE_SIZE also while GL_EXT_texture3D
+     * is reported): 512 x 16 x 16, 16 x 512 x 16 and 16 x 16 x 512 made and
+     * sampled at their ends (tex3d/max-size); a glDrawRangeElements of
+     * exactly these many (core12/range-max); the aliased ranges with the
+     * values of GL_POINT_SIZE_RANGE and GL_LINE_WIDTH_RANGE, whose numbers
+     * 1.2 names GL_SMOOTH_* (the rows above; wide/points and wide/lines
+     * judge both forms). GL 1.3's GL_MAX_TEXTURE_UNITS and
+     * GL_MAX_CUBE_MAP_TEXTURE_SIZE are the ARB rows' numbers above
+     * (V12: card B, the VM at 32 and 16 bpp) */
+    { GL_MAX_3D_TEXTURE_SIZE, 1, { (GLfloat)GL_3D_MAX, 0.0f }, "tex3d/max-size" },
+    { GL_MAX_ELEMENTS_VERTICES, 1, { (GLfloat)GL_ELEMENTS_VMAX, 0.0f }, "core12/range-max" },
+    { GL_MAX_ELEMENTS_INDICES, 1, { (GLfloat)GL_ELEMENTS_IMAX, 0.0f }, "core12/range-max" },
+    { GL_ALIASED_POINT_SIZE_RANGE, 2, { 1.0f, GL_POINT_SIZE_MAX }, "wide/points" },
+    { GL_ALIASED_LINE_WIDTH_RANGE, 2, { 1.0f, GL_LINE_WIDTH_MAX }, "wide/lines" },
 };
 
 /* implemented, not reported yet (above): a row waits here with the scene
@@ -141,19 +156,6 @@ static const struct gl_limit limits[] = {
  * limits[]' row of the same name (gl_caps_limit looks here first), and a
  * row whose scene shows less is changed first. */
 static const struct gl_limit pending_limits[] = {
-    /* GL 1.2 (docs/plans/gl13-plan.md 3.6; answered only while 1.2 is in
-     * force, limit_core): 512 x 16 x 16, 16 x 512 x 16 and 16 x 16 x 512
-     * made and sampled at their ends (WP3); a glDrawRangeElements of
-     * exactly these many (WP5); the aliased ranges with the values of
-     * GL_POINT_SIZE_RANGE and GL_LINE_WIDTH_RANGE, whose numbers 1.2 names
-     * GL_SMOOTH_* (the rows above; wide/points and wide/lines judge both
-     * forms, WP5). GL 1.3's GL_MAX_TEXTURE_UNITS and
-     * GL_MAX_CUBE_MAP_TEXTURE_SIZE are the ARB rows' numbers above */
-    { GL_MAX_3D_TEXTURE_SIZE, 1, { (GLfloat)GL_3D_MAX, 0.0f }, "tex3d/max-size" },
-    { GL_MAX_ELEMENTS_VERTICES, 1, { (GLfloat)GL_ELEMENTS_VMAX, 0.0f }, "core12/range-max" },
-    { GL_MAX_ELEMENTS_INDICES, 1, { (GLfloat)GL_ELEMENTS_IMAX, 0.0f }, "core12/range-max" },
-    { GL_ALIASED_POINT_SIZE_RANGE, 2, { 1.0f, GL_POINT_SIZE_MAX }, "wide/points" },
-    { GL_ALIASED_LINE_WIDTH_RANGE, 2, { 1.0f, GL_LINE_WIDTH_MAX }, "wide/lines" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
 
@@ -278,6 +280,17 @@ static const struct gl_ext exts[] = {
      * Tournament 2003's renderer enables it without asking;
      * G22: card B, the VM at 32 and 16 bpp) */
     { "GL_EXT_rescale_normal", "light/rescale", NULL },
+    /* 3D textures under GL 1.2's numbers with glTexImage3DEXT and
+     * glTexSubImage3DEXT (glext.in): slices, filtering on r, chains, the
+     * wrap on r, sub-images, copies, read-back, proxies, the attribute
+     * stacks, lists, the errors, the largest size (tex3d; docs/plans/gl13-plan.md
+     * WP3; V12: card B, the VM at 32 and 16 bpp) */
+    { "GL_EXT_texture3D", "tex3d", NULL },
+    /* GL_LIGHT_MODEL_COLOR_CONTROL_EXT: the specular term added after
+     * texturing, single colour as before, two-sided lighting, fog after the
+     * sum, flat shading, colour material, the state (spec; WP4;
+     * V12: card B, the VM at 32 and 16 bpp) */
+    { "GL_EXT_separate_specular_color", "spec", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
@@ -285,10 +298,8 @@ static const struct gl_ext exts[] = {
  * WP0 also, ahead of their code, the four names GL 1.2 and 1.3 add to
  * GL_EXTENSIONS (its section 2): each is the same code as its core
  * feature under the row, reported when its scenes pass on the card and in
- * the guest, whatever the version */
+ * the guest, whatever the version (GL 1.2's two moved to exts[] in V12) */
 static const struct gl_ext pending[] = {
-    { "GL_EXT_texture3D", "tex3d", NULL },                      /* WP3; its two entries in glext.in */
-    { "GL_EXT_separate_specular_color", "spec", NULL },         /* WP4 */
     { "GL_ARB_texture_env_dot3", "tex13/dot3-rgb", NULL },      /* WP7: the tex13 group's dot3 scenes */
     { "GL_ARB_texture_border_clamp", "tex13/border-2d", NULL }, /* WP7: the tex13 group's border scenes */
     { NULL, NULL, NULL },

@@ -167,7 +167,8 @@ static void light_state(void)
     }
     G(GetIntegerv)(GL_LIGHT_MODEL_TWO_SIDE, iv); CHECK(iv[0] == 1);
     G(LightModelf)(GL_LIGHT_MODEL_AMBIENT, 1.0f); CHECK(err() == GL_INVALID_ENUM);
-    G(LightModeli)(0x81F8 /* GL_LIGHT_MODEL_COLOR_CONTROL, GL 1.2 */, 0x81F9); CHECK(err() == GL_INVALID_ENUM);
+    /* GL_LIGHT_MODEL_COLOR_CONTROL, GL 1.2's and GL_EXT_separate_specular_color's: refused without both */
+    G(LightModeli)(0x81F8, 0x81F9); CHECK(err() == (gl_has_sepspec() ? GL_NO_ERROR : GL_INVALID_ENUM));
     iv[0] = 0; iv[1] = 1073741823; iv[2] = 2147483647; iv[3] = 2147483647;
     G(LightModeliv)(GL_LIGHT_MODEL_AMBIENT, iv);
     G(GetFloatv)(GL_LIGHT_MODEL_AMBIENT, f); CHECK(fabs(f[0]) < 1e-6 && fabs(f[1] - 0.5) < 1e-6 && f[2] == 1.0f);
