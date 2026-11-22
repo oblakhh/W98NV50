@@ -159,20 +159,25 @@ int main(void)
      * GL_CORE_REPORTED; a version built but not reported is in force under
      * GL_OPT_EXT_TEST only, and its core entries (glext.in's
      * GL_VERSION_1_2/1_3 column) are handed out exactly then */
-    CHECK(!strncmp((const char *)G(GetString)(GL_VERSION),
-                   GL_CORE_REPORTED >= 13 ? "1.3.0 " : GL_CORE_REPORTED >= 12 ? "1.2.1 " : "1.1.0 ", 6));
-    CHECK(gl_caps_core(11) && gl_caps_core(12) == (GL_CORE_REPORTED >= 12) && gl_caps_core(13) == (GL_CORE_REPORTED >= 13));
-    CHECK(gl_caps_has_ext("GL_VERSION_1_2") == gl_caps_core(12) && gl_caps_has_ext("GL_VERSION_1_3") == gl_caps_core(13));
-    CHECK((gl_drv_get_proc("glTexImage3D") != NULL) == gl_caps_core(12) &&
-          (gl_drv_get_proc("glActiveTexture") != NULL) == gl_caps_core(13));
-    CHECK(strstr((const char *)G(GetString)(GL_EXTENSIONS), "GL_VERSION") == NULL);
-    gl_scr.options |= GL_OPT_EXT_TEST;
-    CHECK(gl_caps_core(GL_CORE_BUILT) && !gl_caps_core(GL_CORE_BUILT + 1));
-    CHECK((gl_drv_get_proc("glTexImage3D") != NULL) == (GL_CORE_BUILT >= 12) &&
-          (gl_drv_get_proc("glMultiTexCoord2f") != NULL) == (GL_CORE_BUILT >= 13));
-    CHECK(!strncmp((const char *)G(GetString)(GL_VERSION),
-                   GL_CORE_REPORTED >= 13 ? "1.3.0 " : GL_CORE_REPORTED >= 12 ? "1.2.1 " : "1.1.0 ", 6));
-    gl_scr.options &= ~GL_OPT_EXT_TEST;
+    {
+        const char *v = (const char *)G(GetString)(GL_VERSION);
+        int rep = !strncmp(v, "1.3.0 ", 6) ? 13 : !strncmp(v, "1.2.1 ", 6) ? 12 : !strncmp(v, "1.1.0 ", 6) ? 11 : 0;
+        int built;
+        CHECKF(rep != 0, "GL_VERSION \"%s\"", v);
+        CHECK(gl_drv_core() == rep && gl_caps_core(11) && !gl_caps_core((u32)rep + 1));
+        CHECK(gl_caps_has_ext("GL_VERSION_1_2") == gl_caps_core(12) && gl_caps_has_ext("GL_VERSION_1_3") == gl_caps_core(13));
+        CHECK((gl_drv_get_proc("glTexImage3D") != NULL) == (rep >= 12) &&
+              (gl_drv_get_proc("glActiveTexture") != NULL) == (rep >= 13));
+        CHECK(strstr((const char *)G(GetString)(GL_EXTENSIONS), "GL_VERSION") == NULL);
+        gl_scr.options |= GL_OPT_EXT_TEST;
+        built = gl_drv_core();
+        CHECK(built >= rep && gl_caps_core((u32)built) && !gl_caps_core((u32)built + 1));
+        CHECK((gl_drv_get_proc("glTexImage3D") != NULL) == (built >= 12) &&
+              (gl_drv_get_proc("glMultiTexCoord2f") != NULL) == (built >= 13));
+        CHECK(!strcmp((const char *)G(GetString)(GL_VERSION), v));
+        gl_scr.options &= ~GL_OPT_EXT_TEST;
+        printf("test_gl_table: GL %d.%d reported, %d.%d built\n", rep / 10, rep % 10, built / 10, built % 10);
+    }
     /* a skeleton among the extension entries: the stub's error and its
      * name once in the log, as the program called it */
     {

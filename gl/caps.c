@@ -9,7 +9,7 @@
  * hw-test) and, from G2 on, in the guest (gltest). The scene names are
  * group/name of gl/tests/scenes.c. GL's core is a cap by version
  * (docs/plans/gl13-plan.md 3.1): GL_VERSION names GL_CORE_REPORTED
- * (gl_int.h); a version that is built but not reported yet
+ * (below); a version that is built but not reported yet
  * (GL_CORE_BUILT) is in force under GL_OPT_EXT_TEST only, as a pending
  * row is (gl_caps_core); an entry not built yet is a stub that logs (4.7).
  *
@@ -54,8 +54,17 @@
 #define GL_BUILD_ID NVLEGACY_NAME_STR " " NVLEGACY_VERSION_STR
 #endif
 
-/* GL_VERSION's number: the version reported (gl_int.h GL_CORE_REPORTED;
- * 1.2.1 rather than 1.2.0: its corrections are the text judged against) */
+/* GL's core as a cap (gl_int.h gl_caps_core; docs/plans/gl13-plan.md 3.1):
+ * GL_CORE_REPORTED is the version GL_VERSION names, raised to 12 and to
+ * 13 by a commit of this file alone after the plan's section 9 (V12, V13);
+ * GL_CORE_BUILT the version whose features are built, raised by the merges
+ * of WP5 and WP8 */
+#define GL_CORE_REPORTED 11
+#define GL_CORE_BUILT    11
+typedef char gl_core_check[GL_CORE_REPORTED <= GL_CORE_BUILT ? 1 : -1];
+
+/* GL_VERSION's number: the version reported (1.2.1 rather than 1.2.0, as
+ * the plan names it: the specification with its corrections) */
 #if GL_CORE_REPORTED >= 13
 #define GL_CORE_STR "1.3.0"
 #elif GL_CORE_REPORTED >= 12
@@ -266,10 +275,11 @@ static const struct gl_ext exts[] = {
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
-/* implemented, not reported yet (above). The four names GL 1.2 and 1.3
- * add to GL_EXTENSIONS (docs/plans/gl13-plan.md 2): each the same code as
- * its core feature under the row, reported when its scenes pass on the
- * card and in the guest, whatever the version */
+/* implemented, not reported yet (above). Since docs/plans/gl13-plan.md
+ * WP0 also, ahead of their code, the four names GL 1.2 and 1.3 add to
+ * GL_EXTENSIONS (its section 2): each is the same code as its core
+ * feature under the row, reported when its scenes pass on the card and in
+ * the guest, whatever the version */
 static const struct gl_ext pending[] = {
     { "GL_EXT_texture3D", "tex3d", NULL },                      /* WP3; its two entries in glext.in */
     { "GL_EXT_separate_specular_color", "spec", NULL },         /* WP4 */

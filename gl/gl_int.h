@@ -830,18 +830,12 @@ gl_proc gl_caps_get_proc(const char *name);
  * entries) answer gl_caps_core(12) and gl_caps_core(13) */
 int gl_caps_has_ext(const char *name);
 
-/* GL's core is a cap by version (docs/plans/gl13-plan.md 3.1): GL_VERSION
- * names GL_CORE_REPORTED ("1.1.0", "1.2.1", "1.3.0"); GL_CORE_BUILT is
- * the version whose features are built, which gl-gpu and the host tests
- * run under GL_OPT_EXT_TEST before it is reported (the rule of caps.c's
- * pending[]). The packages' merges raise GL_CORE_BUILT to 12, then 13;
- * GL_CORE_REPORTED follows each in a commit of caps.c alone, after the
- * plan's section 9. */
-#define GL_CORE_REPORTED 11
-#define GL_CORE_BUILT    11
-typedef char gl_core_check[GL_CORE_REPORTED <= GL_CORE_BUILT ? 1 : -1];
-/* version v (11, 12, 13) is in force: v <= GL_CORE_REPORTED, or under
- * GL_OPT_EXT_TEST v <= GL_CORE_BUILT (caps.c) */
+/* GL's core is a cap by version (docs/plans/gl13-plan.md 3.1): version v
+ * (11, 12, 13) is in force when v <= caps.c's GL_CORE_REPORTED, the one
+ * GL_VERSION names, or under GL_OPT_EXT_TEST when v <= GL_CORE_BUILT, the
+ * one whose features are built (gl-gpu and the host tests run it before
+ * it is reported: the rule of caps.c's pending[]). gl_drv_core (gl_drv.h)
+ * is the highest version in force */
 int gl_caps_core(u32 v);
 
 /* The features GL 1.2 and 1.3 make core, which an extension row reaches
