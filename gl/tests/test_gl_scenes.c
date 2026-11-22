@@ -8,8 +8,11 @@
  * the fake clears depth and copies by M2MF, G9; the select and feedback
  * groups are: their results are the buffers, computed on the CPU; and
  * spec/state, state, the raster colour and feedback; core12/ranges and
- * core12/version, state; core13's state checks and cube-proxy; tex13's
- * dot3-errors and border-state). G8's scenes run with the
+ * core12/version, state; core13's state checks, cube-proxy and version;
+ * tex13's dot3-errors and border-state). core12/version and
+ * core13/version run once more with every extension row off
+ * (GL_OPT_CORE_ONLY: the versions' features taken by the version alone).
+ * G8's scenes run with the
  * pending extensions' entries (GL_OPT_EXT_TEST), as gl-gpu runs them; the
  * scenes' models are checked on the host's Mesa by build/gl-ref. */
 #include "gltest.h"
@@ -17,7 +20,7 @@
 
 static u32 bad_lines, cleared_fail;
 static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "read/depth scissored clears ", "select/",
-                                     "feedback/", "spec/state ", "core12/ranges ", "core12/version ",
+                                     "feedback/", "spec/state ", "core12/ranges ", "core12/version ", "core13/version ",
                                      /* GL 1.3's state checks (the pictures not) */
                                      "core13/names gl", "core13/names GL_", "core13/names the 32", "core13/names each",
                                      "core13/names the selectors", "core13/names the two units by",
@@ -90,6 +93,33 @@ int main(void)
             CHECK(F.bad_headers == 0);
             teardown();
         }
+    /* the versions' features by the version alone (docs/plans/gl13-plan.md
+     * WP8): every extension row off (GL_OPT_CORE_ONLY), GL_EXTENSIONS
+     * empty, no extension entry given; core12/version and core13/version
+     * still pass (a version not built says "not offered") */
+    {
+        static const char *const only[2] = { "core12/version", "core13/version" };
+        struct gls e;
+        const GLubyte *x;
+        memset(&e, 0, sizeof e);
+        setup_opts = GL_OPT_EXT_TEST | GL_OPT_CORE_ONLY;
+        CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+        x = G(GetString)(GL_EXTENSIONS);
+        CHECK(x && !x[0]);
+        CHECK(!gl_drv_get_proc("glActiveTextureARB") && !gl_drv_get_proc("wglSwapIntervalEXT"));
+        CHECK(!gl_drv_get_proc("glActiveTexture") == (gl_drv_core() < 13));
+        CHECK(gls_bind(&e, proc, NULL) == 0);
+        (void)gls_bind_ext(&e, xproc, NULL);    /* the extensions' entries are missing by design */
+        e.core = gl_drv_core();
+        e.w = 64;
+        e.h = 48;
+        e.config = "host, every extension row off";
+        e.print = print;
+        CHECK(gls_run(&e, only, 2) == 0);
+        CHECK(e.checks >= (gl_drv_core() >= 13 ? 20u : 10u));
+        teardown();
+        setup_opts = 0;
+    }
     CHECK(bad_lines == 0);
     CHECK(cleared_fail == 0);
     return done("test_gl_scenes");

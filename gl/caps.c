@@ -177,11 +177,31 @@ static int ext_test(void)
     return (gl_scr.options & GL_OPT_EXT_TEST) != 0;
 }
 
+/* GL_OPT_CORE_ONLY (gl_os.h): no extension row is reported or pending */
+static int core_only(void)
+{
+    return (gl_scr.options & GL_OPT_CORE_ONLY) != 0;
+}
+
+/* is a limit's name taken: its version in force, or for a name an
+ * extension row has (some with a later version's number), the row or
+ * that version (gl_int.h's gates) */
+static int limit_taken(GLenum pname)
+{
+    switch (pname) {
+    case GL_MAX_3D_TEXTURE_SIZE: return gl_has_tex3d();        /* also GL_EXT_texture3D's (_EXT) */
+    case GL_MAX_TEXTURE_UNITS: return gl_has_mtex();           /* GL_ARB_multitexture's, 1.3's */
+    case GL_MAX_CUBE_MAP_TEXTURE_SIZE: return gl_has_cube();   /* GL_ARB_texture_cube_map's, 1.3's */
+    case GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT: return gl_caps_has_ext("GL_EXT_texture_filter_anisotropic");
+    case GL_MAX_TEXTURE_LOD_BIAS_EXT: return gl_caps_has_ext("GL_EXT_texture_lod_bias");
+    }
+    return gl_caps_core(limit_core(pname));
+}
+
 const struct gl_limit *gl_caps_limit(GLenum pname)
 {
     u32 i;
-    /* GL_MAX_3D_TEXTURE_SIZE is also GL_EXT_texture3D's (_EXT, the same number) */
-    if (pname == GL_MAX_3D_TEXTURE_SIZE ? !gl_has_tex3d() : !gl_caps_core(limit_core(pname))) return NULL;
+    if (!limit_taken(pname)) return NULL;
     if (ext_test())
         for (i = 0; pending_limits[i].test; i++)
             if (pending_limits[i].pname == pname) return &pending_limits[i];
@@ -315,7 +335,7 @@ const GLubyte *gl_caps_string(GLenum name)
     case GL_VERSION: return (const GLubyte *)(GL_CORE_STR " " GL_BUILD_ID);
     case GL_EXTENSIONS: {
         u32 i, n = 0;
-        for (i = 0; exts[i].name; i++) {
+        for (i = 0; exts[i].name && !core_only(); i++) {
             const char *s = exts[i].name;
             while (*s && n + 2 < sizeof ext_string) ext_string[n++] = (GLubyte)*s++;
             ext_string[n++] = ' ';
@@ -357,6 +377,7 @@ int gl_caps_has_ext(const char *name)
     /* glext.in's column for the core entries (gl_caps_get_proc) */
     if (same(name, "GL_VERSION_1_2")) return gl_caps_core(12);
     if (same(name, "GL_VERSION_1_3")) return gl_caps_core(13);
+    if (core_only()) return 0;
     for (i = 0; exts[i].name; i++)
         if (same(exts[i].name, name)) return 1;
     if (ext_test())
@@ -381,6 +402,7 @@ gl_proc gl_caps_get_proc(const char *name)
     if (!name) return NULL;
     for (i = 0; gl_ext_names[i]; i++)
         if (same(gl_ext_names[i], name)) return gl_caps_has_ext(gl_ext_exts[i]) ? gl_ext_table[i] : NULL;
+    if (core_only()) return NULL;
     if ((p = row_proc(exts, name)) != NULL) return p;
     return ext_test() ? row_proc(pending, name) : NULL;
 }

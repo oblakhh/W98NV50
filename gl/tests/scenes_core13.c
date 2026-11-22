@@ -2,9 +2,9 @@
 /*
  * scenes_core13.c - the scenes of GL 1.3's entries without new hardware and
  * its version (docs/plans/gl13-plan.md WP6, WP8, section 5; GL 1.3 2.7,
- * 2.10.2, 3.8.1, 3.8.3, 4.1.3, 6.1.3, 6.1.4, appendix G): `core13` (names,
- * transpose, multisample-state, compressed, cube-proxy; WP8: get-all at 1.3,
- * version). Written against the GL API and judged against GL's rules
+ * 2.10.2, 3.8.1, 3.8.3, 4.1.3, 6.1.3, 6.1.4, appendix F): `core13` (names,
+ * transpose, multisample-state, compressed, cube-proxy; WP8: version).
+ * Written against the GL API and judged against GL's rules
  * (scenes_int.h); a scene asks gls_core for its version first and prints "not
  * offered" without a check when it is not in force (cube-proxy asks for the
  * cube maps instead: GL_ARB_texture_cube_map has the proxy too). Every 1.3
@@ -42,6 +42,13 @@
  *   not square zeroed without an error (a face's error is GL_INVALID_VALUE),
  *   the 2D proxy apart, no sub-image or read-back of it, executed rather
  *   than compiled in a list (5.4).
+ * - version: GL_VERSION's form and the version in force; every addition of
+ *   1.3's appendix F by its core names, no extension name looked up: the 46
+ *   entries, multitexture, cube maps, compressed textures, multisample, the
+ *   add, combine and dot3 environments with table 6.17's initial combine
+ *   state, the border clamp, the transpose matrices (state only: the
+ *   pictures are the other core13 and tex13 scenes'). test_gl_scenes also
+ *   runs it with every extension row off (GL_OPT_CORE_ONLY).
  *
  * No C runtime (gltest links none): the loops are the scene's own.
  */
@@ -837,12 +844,311 @@ static void s_cube_proxy(struct gls *e)
     g->DeleteLists(1341, 1);
 }
 
+/* ------------------------------------------------------------ core13/version */
+
+/* 6.1.11: "major.minor" or "major.minor.release", then nothing or a space
+ * and vendor information; *v: 10 major + minor (as written: 45 for Mesa's
+ * "4.5 ...") */
+static int vf13(const GLubyte *s, int *v)
+{
+    int i = 0, major = 0, minor = 0, n;
+    *v = 0;
+    if (!s) return 0;
+    for (n = 0; s[i] >= '0' && s[i] <= '9'; i++, n++) major = major * 10 + (s[i] - '0');
+    if (!n || s[i++] != '.') return 0;
+    for (n = 0; s[i] >= '0' && s[i] <= '9'; i++, n++) minor = minor * 10 + (s[i] - '0');
+    if (!n) return 0;
+    if (s[i] == '.') {
+        for (i++, n = 0; s[i] >= '0' && s[i] <= '9'; i++) n++;
+        if (!n) return 0;
+    }
+    if (s[i] != 0 && s[i] != ' ') return 0;
+    *v = 10 * major + minor;
+    return 1;
+}
+
+/* is `name` a word of GL_EXTENSIONS (compared as it is walked) */
+static int ext13(struct gls *e, const char *name)
+{
+    const char *s = (const char *)e->gl.GetString(GL_EXTENSIONS);
+    unsigned i;
+    if (!s) return 0;
+    while (*s) {
+        while (*s == ' ') s++;
+        for (i = 0; s[i] && s[i] != ' ' && s[i] == name[i]; i++) {
+        }
+        if ((!s[i] || s[i] == ' ') && !name[i]) return 1;
+        while (*s && *s != ' ') s++;
+    }
+    return 0;
+}
+
+static GLint env_get(struct gls *e, GLenum pname)
+{
+    GLint v = -1;
+    e->gl.GetTexEnviv(GL_TEXTURE_ENV, pname, &v);
+    return v;
+}
+
+/* The version (appendix F of 1.3, every addition over 1.2.1, by its core
+ * names only; no extension name is looked up, and test_gl_scenes runs this
+ * scene with every extension row off, GL_OPT_CORE_ONLY): GL_VERSION's form
+ * and the version in force; the 46 core entries; multitexture (F.4: the
+ * selectors, a unit's current coordinates, its coordinate array); cube
+ * maps (F.2: the enable, the binding, the six faces, the proxy, the
+ * limit, the two coordinate generations); compressed textures (F.1: the
+ * count of formats, the hint, a generic internal format, the image's
+ * GL_TEXTURE_COMPRESSED); multisample (F.3: the four enables, the coverage
+ * and its group, the buffers' counts); the environments (F.5-F.7: GL_ADD,
+ * GL_COMBINE with table 6.17's initial values of its fourteen names, the
+ * ten functions with GL_SUBTRACT and the two dot3 ones, the four sources,
+ * the operands, the scales); the border clamp (F.8: each wrap of a 2D,
+ * cube map and 3D texture); the transpose matrices (F.9: loaded and
+ * multiplied, the three queries) */
+static void s_version13(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    const GLubyte *s = g->GetString(GL_VERSION);
+    static const GLubyte px[4] = { 10, 20, 30, 40 };
+    static const GLfloat rows[16] = { 1, 0, 0, 5, 0, 2, 0, 6, 0, 0, 3, 7, 0, 0, 0, 1 };
+    static const GLdouble rowsd[16] = { 2, 0, 0, 1, 0, 2, 0, 2, 0, 0, 2, 3, 0, 0, 0, 1 };
+    GLfloat fv[16], tv[16], f4[4];
+    GLint iv = -1, iv2 = -1;
+    GLboolean bv = GL_FALSE;
+    GLuint tex[3] = { 1381, 1382, 1383 };
+    unsigned n = 0, k;
+    int v = 0, ok = vf13(s, &v), i;
+    gls_say(e, ok, "GL_VERSION", "\"%s\": major.minor[.release][ vendor]", s ? (const char *)s : "(null)");
+    gls_say(e, ok && (v > 13 ? 13 : v) <= e->core, "GL_VERSION's number", "names %d.%d, %d.%d in force", v / 10, v % 10,
+            e->core / 10, e->core % 10);
+    if (!gls_core(e, 13)) return;
+    (void)err_of(e);
+    /* the 46 entries by their core names (34 multitexture, 4 transpose, 1 coverage, 7 compressed) */
+#define E13(f) n += g->f != NULL
+    E13(ActiveTexture); E13(ClientActiveTexture);
+    E13(MultiTexCoord1d); E13(MultiTexCoord1dv); E13(MultiTexCoord1f); E13(MultiTexCoord1fv);
+    E13(MultiTexCoord1i); E13(MultiTexCoord1iv); E13(MultiTexCoord1s); E13(MultiTexCoord1sv);
+    E13(MultiTexCoord2d); E13(MultiTexCoord2dv); E13(MultiTexCoord2f); E13(MultiTexCoord2fv);
+    E13(MultiTexCoord2i); E13(MultiTexCoord2iv); E13(MultiTexCoord2s); E13(MultiTexCoord2sv);
+    E13(MultiTexCoord3d); E13(MultiTexCoord3dv); E13(MultiTexCoord3f); E13(MultiTexCoord3fv);
+    E13(MultiTexCoord3i); E13(MultiTexCoord3iv); E13(MultiTexCoord3s); E13(MultiTexCoord3sv);
+    E13(MultiTexCoord4d); E13(MultiTexCoord4dv); E13(MultiTexCoord4f); E13(MultiTexCoord4fv);
+    E13(MultiTexCoord4i); E13(MultiTexCoord4iv); E13(MultiTexCoord4s); E13(MultiTexCoord4sv);
+    E13(LoadTransposeMatrixf); E13(LoadTransposeMatrixd); E13(MultTransposeMatrixf); E13(MultTransposeMatrixd);
+    E13(SampleCoverage);
+    E13(CompressedTexImage3D); E13(CompressedTexImage2D); E13(CompressedTexImage1D);
+    E13(CompressedTexSubImage3D); E13(CompressedTexSubImage2D); E13(CompressedTexSubImage1D);
+    E13(GetCompressedTexImage);
+#undef E13
+    gls_say(e, n == 46, "the 1.3 entries", "%u of 46 given by their core names", n);
+    if (!g->ActiveTexture || !g->ClientActiveTexture || !g->MultiTexCoord4f || !g->SampleCoverage ||
+        !g->LoadTransposeMatrixf || !g->MultTransposeMatrixd)
+        return;
+    /* F.4 multitexture: the selectors, unit 1's coordinates and array */
+    g->GetIntegerv(GL_MAX_TEXTURE_UNITS, &iv);
+    gls_say(e, err_of(e) == GL_NO_ERROR && iv >= 2, "GL_MAX_TEXTURE_UNITS", "%d", iv);
+    g->ActiveTexture(GL_TEXTURE1);
+    g->ClientActiveTexture(GL_TEXTURE1);
+    g->MultiTexCoord4f(GL_TEXTURE1, 0.25f, 0.5f, 0.75f, 2.0f);
+    g->GetFloatv(GL_CURRENT_TEXTURE_COORDS, f4);
+    g->EnableClientState(GL_TEXTURE_COORD_ARRAY);
+    bv = g->IsEnabled(GL_TEXTURE_COORD_ARRAY);
+    g->DisableClientState(GL_TEXTURE_COORD_ARRAY);
+    g->GetIntegerv(GL_ACTIVE_TEXTURE, &iv);
+    g->GetIntegerv(GL_CLIENT_ACTIVE_TEXTURE, &iv2);
+    g->MultiTexCoord4f(GL_TEXTURE1, 0.0f, 0.0f, 0.0f, 1.0f);
+    g->ActiveTexture(GL_TEXTURE0);
+    g->ClientActiveTexture(GL_TEXTURE0);
+    gls_say(e, err_of(e) == GL_NO_ERROR && iv == GL_TEXTURE1 && iv2 == GL_TEXTURE1 && f4[0] == 0.25f && f4[3] == 2.0f &&
+                   bv == GL_TRUE,
+            "multitexture", "GL_ACTIVE_TEXTURE 0x%x, GL_CLIENT_ACTIVE_TEXTURE 0x%x, unit 1's s %d/100, q %d/100, its array %d",
+            iv, iv2, (int)(f4[0] * 100), (int)(f4[3] * 100), bv);
+    /* F.2 cube maps */
+    g->BindTexture(GL_TEXTURE_CUBE_MAP, tex[0]);
+    for (i = 0; i < 6; i++)
+        g->TexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + (GLenum)i, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    g->Enable(GL_TEXTURE_CUBE_MAP);
+    bv = g->IsEnabled(GL_TEXTURE_CUBE_MAP);
+    g->Disable(GL_TEXTURE_CUBE_MAP);
+    g->GetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &iv);
+    gls_say(e, err_of(e) == GL_NO_ERROR && bv == GL_TRUE && iv == (GLint)tex[0], "cube maps",
+            "the six faces, glIsEnabled(GL_TEXTURE_CUBE_MAP) %d, GL_TEXTURE_BINDING_CUBE_MAP %d", bv, iv);
+    g->TexImage2D(GL_PROXY_TEXTURE_CUBE_MAP, 0, GL_RGBA, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    g->GetTexLevelParameteriv(GL_PROXY_TEXTURE_CUBE_MAP, 0, GL_TEXTURE_WIDTH, &iv);
+    g->GetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &iv2);
+    gls_say(e, err_of(e) == GL_NO_ERROR && iv == 8 && iv2 >= 16, "GL_PROXY_TEXTURE_CUBE_MAP, GL_MAX_CUBE_MAP_TEXTURE_SIZE",
+            "%d wide, %d", iv, iv2);
+    g->TexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP);
+    g->TexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_NORMAL_MAP);
+    g->GetTexGeniv(GL_S, GL_TEXTURE_GEN_MODE, &iv);
+    g->GetTexGeniv(GL_T, GL_TEXTURE_GEN_MODE, &iv2);
+    g->TexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_EYE_LINEAR);
+    g->TexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_EYE_LINEAR);
+    gls_say(e, err_of(e) == GL_NO_ERROR && iv == GL_REFLECTION_MAP && iv2 == GL_NORMAL_MAP,
+            "GL_REFLECTION_MAP, GL_NORMAL_MAP", "0x%x, 0x%x", iv, iv2);
+    /* F.8 the border clamp on each target's wraps */
+    ok = 1;
+    {
+        static const GLenum wr[3] = { GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R };
+        for (i = 0; i < 3; i++) {
+            g->TexParameteri(GL_TEXTURE_CUBE_MAP, wr[i], GL_CLAMP_TO_BORDER);
+            g->GetTexParameteriv(GL_TEXTURE_CUBE_MAP, wr[i], &iv);
+            if (iv != GL_CLAMP_TO_BORDER) ok = 0;
+        }
+    }
+    g->BindTexture(GL_TEXTURE_CUBE_MAP, 0);
+    g->BindTexture(GL_TEXTURE_2D, tex[1]);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    g->TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLfloat)GL_CLAMP_TO_BORDER);
+    g->GetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &iv);
+    if (iv != GL_CLAMP_TO_BORDER) ok = 0;
+    if (g->TexImage3D) {
+        g->BindTexture(GL_TEXTURE_3D, tex[2]);
+        g->TexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_BORDER);
+        g->GetTexParameteriv(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, &iv);
+        if (iv != GL_CLAMP_TO_BORDER) ok = 0;
+        g->BindTexture(GL_TEXTURE_3D, 0);
+    }
+    gls_say(e, err_of(e) == GL_NO_ERROR && ok, "GL_CLAMP_TO_BORDER", "s, t, r of a cube map, s, t of a 2D texture%s",
+            g->TexImage3D ? ", r of a 3D texture" : "");
+    /* F.1 compressed textures: with or without formats, a generic one is taken */
+    g->GetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &iv);
+    g->Hint(GL_TEXTURE_COMPRESSION_HINT, GL_NICEST);
+    g->GetIntegerv(GL_TEXTURE_COMPRESSION_HINT, &iv2);
+    g->Hint(GL_TEXTURE_COMPRESSION_HINT, GL_DONT_CARE);
+    gls_say(e, err_of(e) == GL_NO_ERROR && iv >= 0 && iv2 == GL_NICEST,
+            "GL_NUM_COMPRESSED_TEXTURE_FORMATS, GL_TEXTURE_COMPRESSION_HINT", "%d, 0x%x", iv, iv2);
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGB, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    iv = -1;
+    g->GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED, &iv);
+    gls_say(e, err_of(e) == GL_NO_ERROR && (iv == GL_TRUE || iv == GL_FALSE), "GL_COMPRESSED_RGB",
+            "taken, GL_TEXTURE_COMPRESSED %d", iv);
+    g->BindTexture(GL_TEXTURE_2D, 0);
+    g->DeleteTextures(3, tex);
+    /* F.3 multisample: the state, whatever the pixel format has */
+    bv = g->IsEnabled(GL_MULTISAMPLE);
+    g->Enable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    g->Enable(GL_SAMPLE_ALPHA_TO_ONE);
+    g->Enable(GL_SAMPLE_COVERAGE);
+    g->PushAttrib(GL_MULTISAMPLE_BIT);
+    g->SampleCoverage(0.5f, GL_TRUE);
+    g->GetFloatv(GL_SAMPLE_COVERAGE_VALUE, f4);
+    g->GetIntegerv(GL_SAMPLE_COVERAGE_INVERT, &iv);
+    g->PopAttrib();
+    g->GetFloatv(GL_SAMPLE_COVERAGE_VALUE, &f4[1]);
+    ok = g->IsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE) && g->IsEnabled(GL_SAMPLE_ALPHA_TO_ONE) && g->IsEnabled(GL_SAMPLE_COVERAGE);
+    g->Disable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    g->Disable(GL_SAMPLE_ALPHA_TO_ONE);
+    g->Disable(GL_SAMPLE_COVERAGE);
+    g->GetIntegerv(GL_SAMPLE_BUFFERS, &iv2);
+    gls_say(e, err_of(e) == GL_NO_ERROR && bv == GL_TRUE && ok && f4[0] == 0.5f && iv == GL_TRUE && f4[1] == 1.0f &&
+                   iv2 >= 0,
+            "multisample", "GL_MULTISAMPLE %d at first, the three enables %d, coverage %d/100 inverted %d, popped %d/100, "
+            "GL_SAMPLE_BUFFERS %d", bv, ok, (int)(f4[0] * 100), iv, (int)(f4[1] * 100), iv2);
+    /* F.5-F.7: the environments on unit 1 (its combine state as table 6.17 begins it) */
+    g->ActiveTexture(GL_TEXTURE1);
+    {
+        static const GLenum nm[14] = { GL_COMBINE_RGB, GL_COMBINE_ALPHA, GL_SOURCE0_RGB, GL_SOURCE1_RGB, GL_SOURCE2_RGB,
+                                       GL_SOURCE0_ALPHA, GL_SOURCE1_ALPHA, GL_SOURCE2_ALPHA, GL_OPERAND0_RGB,
+                                       GL_OPERAND1_RGB, GL_OPERAND2_RGB, GL_OPERAND0_ALPHA, GL_OPERAND1_ALPHA,
+                                       GL_OPERAND2_ALPHA };
+        static const GLint init[14] = { GL_MODULATE, GL_MODULATE, GL_TEXTURE, GL_PREVIOUS, GL_CONSTANT, GL_TEXTURE,
+                                        GL_PREVIOUS, GL_CONSTANT, GL_SRC_COLOR, GL_SRC_COLOR, GL_SRC_ALPHA,
+                                        GL_SRC_ALPHA, GL_SRC_ALPHA, GL_SRC_ALPHA };
+        unsigned bad = 0;
+        GLfloat sc[2] = { 0, 0 };
+        for (k = 0; k < 14; k++)
+            if (env_get(e, nm[k]) != init[k]) bad++;
+        g->GetTexEnvfv(GL_TEXTURE_ENV, GL_RGB_SCALE, &sc[0]);
+        g->GetTexEnvfv(GL_TEXTURE_ENV, GL_ALPHA_SCALE, &sc[1]);
+        gls_say(e, err_of(e) == GL_NO_ERROR && !bad && sc[0] == 1.0f && sc[1] == 1.0f, "table 6.17's combine state",
+                "unit 1's sixteen names at their initial values: %u wrong, scales %d/10, %d/10", bad, (int)(sc[0] * 10),
+                (int)(sc[1] * 10));
+    }
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_ADD);
+    iv = env_get(e, GL_TEXTURE_ENV_MODE);
+    gls_say(e, err_of(e) == GL_NO_ERROR && iv == GL_ADD, "GL_ADD", "GL_TEXTURE_ENV_MODE 0x%x", iv);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
+    {
+        static const GLenum rgbf[8] = { GL_REPLACE, GL_MODULATE, GL_ADD, GL_ADD_SIGNED, GL_INTERPOLATE, GL_SUBTRACT,
+                                         GL_DOT3_RGB, GL_DOT3_RGBA };
+        static const GLenum srcs[4] = { GL_TEXTURE, GL_CONSTANT, GL_PRIMARY_COLOR, GL_PREVIOUS };
+        static const GLenum ops[4] = { GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA };
+        unsigned bad = 0;
+        GLfloat sc[2] = { 0, 0 };
+        for (k = 0; k < 8; k++) {
+            g->TexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, (GLint)rgbf[k]);
+            if (err_of(e) != GL_NO_ERROR || env_get(e, GL_COMBINE_RGB) != (GLint)rgbf[k]) bad++;
+            if (k < 6) {
+                g->TexEnvi(GL_TEXTURE_ENV, GL_COMBINE_ALPHA, (GLint)rgbf[k]);
+                if (err_of(e) != GL_NO_ERROR || env_get(e, GL_COMBINE_ALPHA) != (GLint)rgbf[k]) bad++;
+            }
+        }
+        for (k = 0; k < 4; k++) {
+            g->TexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_RGB + k % 3, (GLint)srcs[k]);
+            g->TexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_ALPHA + k % 3, (GLint)srcs[k]);
+            g->TexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_RGB + k % 3, (GLint)ops[k]);
+            g->TexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_ALPHA + k % 3, (GLint)ops[2 + (k & 1)]);
+            if (err_of(e) != GL_NO_ERROR || env_get(e, GL_SOURCE0_RGB + k % 3) != (GLint)srcs[k] ||
+                env_get(e, GL_SOURCE0_ALPHA + k % 3) != (GLint)srcs[k] ||
+                env_get(e, GL_OPERAND0_RGB + k % 3) != (GLint)ops[k] ||
+                env_get(e, GL_OPERAND0_ALPHA + k % 3) != (GLint)ops[2 + (k & 1)])
+                bad++;
+        }
+        g->TexEnvf(GL_TEXTURE_ENV, GL_RGB_SCALE, 4.0f);
+        g->TexEnvf(GL_TEXTURE_ENV, GL_ALPHA_SCALE, 2.0f);
+        g->GetTexEnvfv(GL_TEXTURE_ENV, GL_RGB_SCALE, &sc[0]);
+        g->GetTexEnvfv(GL_TEXTURE_ENV, GL_ALPHA_SCALE, &sc[1]);
+        gls_say(e, err_of(e) == GL_NO_ERROR && !bad && sc[0] == 4.0f && sc[1] == 2.0f, "GL_COMBINE",
+                "the eight RGB and six alpha functions (GL_SUBTRACT, GL_DOT3_RGB, GL_DOT3_RGBA), the four sources, the "
+                "four operands, GL_RGB_SCALE 4, GL_ALPHA_SCALE 2: %u wrong", bad);
+        /* a texture unit as a source is GL 1.4's (GL_ARB_texture_env_crossbar) or GL_NV_texture_env_combine4's */
+        if (v <= 13 && !ext13(e, "GL_ARB_texture_env_crossbar") && !ext13(e, "GL_NV_texture_env_combine4")) {
+            g->TexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_RGB, GL_TEXTURE0);
+            gls_expect_error(e, GL_INVALID_ENUM, "GL_TEXTURE0 as a source (not GL 1.3's)");
+        }
+        g->TexEnvf(GL_TEXTURE_ENV, GL_RGB_SCALE, 1.0f);
+        g->TexEnvf(GL_TEXTURE_ENV, GL_ALPHA_SCALE, 1.0f);
+    }
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    g->ActiveTexture(GL_TEXTURE0);
+    (void)err_of(e);
+    /* F.9 the transpose matrices: loaded and multiplied, the plain and the transposed queries */
+    g->MatrixMode(GL_MODELVIEW);
+    g->PushMatrix();
+    g->LoadTransposeMatrixf(rows);
+    g->MultTransposeMatrixd(rowsd);
+    g->GetFloatv(GL_MODELVIEW_MATRIX, fv);
+    g->GetFloatv(GL_TRANSPOSE_MODELVIEW_MATRIX, tv);
+    g->PopMatrix();
+    ok = 1;
+    {
+        /* rows * rowsd, row-major, then column-major in fv */
+        double m[16];
+        int r, c, q;
+        for (r = 0; r < 4; r++)
+            for (c = 0; c < 4; c++) {
+                m[r * 4 + c] = 0;
+                for (q = 0; q < 4; q++) m[r * 4 + c] += (double)rows[r * 4 + q] * rowsd[q * 4 + c];
+            }
+        for (r = 0; r < 4; r++)
+            for (c = 0; c < 4; c++)
+                if (absd(fv[c * 4 + r] - m[r * 4 + c]) > 1e-5 || absd(tv[r * 4 + c] - m[r * 4 + c]) > 1e-5) ok = 0;
+    }
+    g->GetFloatv(GL_TRANSPOSE_PROJECTION_MATRIX, tv);
+    g->GetFloatv(GL_TRANSPOSE_TEXTURE_MATRIX, fv);
+    gls_say(e, err_of(e) == GL_NO_ERROR && ok && fv[0] == 1.0f && fv[3] == 0.0f, "the transpose matrices",
+            "glLoadTransposeMatrixf, glMultTransposeMatrixd: GL_MODELVIEW_MATRIX and GL_TRANSPOSE_MODELVIEW_MATRIX %s; "
+            "GL_TRANSPOSE_PROJECTION_MATRIX, _TEXTURE_MATRIX answered", ok ? "agree" : "differ");
+}
+
 const struct gls_scene gls_scenes_core13[] = {
     { "core13", "names", s_names },
     { "core13", "transpose", s_transpose },
     { "core13", "multisample-state", s_multisample_state },
     { "core13", "compressed", s_compressed },
     { "core13", "cube-proxy", s_cube_proxy },
+    { "core13", "version", s_version13 },
     { NULL, NULL, NULL },
 };
 

@@ -40,6 +40,10 @@ struct gl_bo {
                                  * hand out their functions and accept their enums, so that gl-gpu and
                                  * the host tests can run that test; GL_EXTENSIONS stays as it is. Not
                                  * a switch of gl32 (the guest tests a build with the caps row) */
+#define GL_OPT_CORE_ONLY  4u    /* no extension row at all: GL_EXTENSIONS empty, no extension's entries or
+                                 * enums, so that a version's features are shown to be taken by the
+                                 * version alone (test_gl_scenes' core12/version and core13/version,
+                                 * docs/plans/gl13-plan.md WP8). Not a switch of gl32 */
 
 struct gl_os {
     void *ctx;                  /* passed back to every hook */
