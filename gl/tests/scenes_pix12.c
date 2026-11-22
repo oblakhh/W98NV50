@@ -275,10 +275,11 @@ static int stride_of(int w, int s, int a)
 }
 
 /* 4.3.2, table 4.7: the drawable read in each type and format of table
- * 3.8, under alignments 1 and 8 and a row length. A component stored in
- * m bits is q / (2^m - 1) (4.3.2 "Conversion of RGBA values"); at fewer
- * than 8 bits the byte glReadPixels gives is a rounding of it, so a field
- * may be one step off where the two lie on either side of an edge */
+ * 3.8, under alignments 1 and 8 and a row length, judged against the
+ * component glReadPixels gives as an unsigned byte (as read/types judges
+ * the other types): exact at 8 bits; from a drawable of fewer bits gl/
+ * reads through that byte, so a 10-bit field is within two steps of
+ * q / (2^m - 1) (gl/design.md 12) */
 static void s_packed_read(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;
@@ -318,10 +319,8 @@ static void s_packed_read(struct gls *e)
                     for (k = 0; k < pk[t].n; k++) {
                         int c = comp_of(f, k), bits = gls_bits_of(e, c);
                         double m = (double)fmax_of(t, k), want;
-                        if (bits == 0) want = m;                                /* no alpha bits: alpha 1 */
-                        else if (bits < 8) want = (double)(int)(px[c] * ((1 << bits) - 1) / 255.0 + 0.5) / ((1 << bits) - 1) * m;
-                        else want = px[c] / 255.0 * m;
-                        if (!nearf((double)v[c], want, bits && bits < 8 ? 1.0 : 0.5 + 1e-6)) {
+                        want = bits ? px[c] / 255.0 * m : m;                    /* no alpha bits: alpha 1 */
+                        if (!nearf((double)v[c], want, 0.5 + 1e-6)) {
                             if (!wrong)
                                 gls_note(e, "%s format %x alignment %d pixel %d,%d component %d: %u, want %d/100", pk[t].name,
                                          f, a, x, y, c, (unsigned)v[c], (int)(want * 100.0));
