@@ -59,6 +59,9 @@ from it. None of the programs tried asks for more than GL 1.1 and the
 extensions already reported; the only wishes seen are
 `GL_EXT_fog_coord` (NeHe lesson 41) and `GL_ARB_multisample` (lesson
 46).
+The owner approved OpenGL 1.2.1 and then 1.3 under that rule; the plan
+is `docs/plans/gl13-plan.md` (branch `gl13`); 1.4 is decided later, only
+if a game needs it.
 
 **Extensions.** Not offered for any game, and accepted as such: paletted
 textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,
