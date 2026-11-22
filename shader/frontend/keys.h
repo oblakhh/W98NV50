@@ -34,13 +34,14 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 10          /* bump on any change of key layout or meaning (3: ffps_key.dither,
+#define FF_KEY_VERSION 11          /* bump on any change of key layout or meaning (3: ffps_key.dither,
                                     * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs,
                                     * 6: ffps_stage.cshift, ashift, carg3 and aarg3, the operations
                                     * FF_TOP_GL_* and the selectors FF_TA_GL_*; 6 and 7 on the
                                     * other side of a merge: ffvs_key.gl_light and tc_glgen;
                                     * 8: both together; 9: ffps_key.flat; 10: FFVS_GLL_TWOSIDE,
-                                    * ffvs_key.gl_back and gl_pos_w) */
+                                    * ffvs_key.gl_back and gl_pos_w; 11: FF_TOP_GL_DOT3RGB, and an
+                                    * OpenGL stage's DOTPRODUCT3 takes the alpha's shift) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -133,7 +134,15 @@
  * only from a stage that says it is OpenGL's (ff_tss.gl) */
 #define FF_TOP_GL_ADD4                    27     /* arg0 * arg1 + arg2 * arg3 */
 #define FF_TOP_GL_ADD4SIGNED              28     /* arg0 * arg1 + arg2 * arg3 - 0.5 */
-#define FF_TOP_LAST                       28
+/* GL 1.3's GL_DOT3_RGB (3.8.12, GL_ARB_texture_env_dot3): DOTPRODUCT3's
+ * 4 (arg1 - 0.5) . (arg2 - 0.5) into the colour only, the alpha operation
+ * as set. GL_DOT3_RGBA is DOTPRODUCT3 itself (the dot product into all
+ * four, the alpha operation replaced), on an OpenGL stage with the alpha
+ * scaled by ff_tss.alphashift (1.3 3.8.12: "The RGB and ALPHA results of
+ * the texture function are then multiplied by the values of RGB_SCALE and
+ * ALPHA_SCALE, respectively"). As an alpha operation it is DOTPRODUCT3's */
+#define FF_TOP_GL_DOT3RGB                 29
+#define FF_TOP_LAST                       29
 
 /* D3DTA_* argument selectors and modifiers */
 #define FF_D3DTA_SELECTMASK             0x0f
@@ -355,7 +364,8 @@ struct ffps_stage {
                                     * saturated: OpenGL's GL_RGB_SCALE and GL_ALPHA_SCALE where Direct3D
                                     * has no operation of that scale (ff_tss.colorshift). 0 for Direct3D
                                     * and for the operations that carry a scale (MODULATE2X, MODULATE4X,
-                                    * ADDSIGNED2X) */
+                                    * ADDSIGNED2X); DOTPRODUCT3's alpha the colour's on a Direct3D
+                                    * stage, ff_tss.alphashift on an OpenGL one (GL_DOT3_RGBA) */
     u8 carg3, aarg3;               /* the fourth argument of FF_TOP_GL_ADD4(SIGNED); else 0 */
 };
 

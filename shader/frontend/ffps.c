@@ -137,7 +137,8 @@ static void top(struct psctx *p, u32 i, u32 op, u32 mask, s32 res,
     case FF_D3DTOP_MODULATEINVCOLOR_ADDALPHA: /* (1 - a1) * a2 + a1.a */
         a1 = plain(p, a1);
         in = ffg_op(g, IR_OP_MAD, d, ffg_comp(a1), a2, ffg_rep(a1, FFG_W)); break;
-    case FF_D3DTOP_DOTPRODUCT3: {             /* sat(4 * dot(a1 - .5, a2 - .5)), replicated */
+    case FF_D3DTOP_DOTPRODUCT3:               /* sat(4 * dot(a1 - .5, a2 - .5)), replicated */
+    case FF_TOP_GL_DOT3RGB: {                 /* OpenGL's GL_DOT3_RGB: the same, the colour only (keys.h) */
         struct ir_src b1 = plain(p, a1), b2 = plain(p, a2);
         b1.mod = IR_SMOD_BX2; b2.mod = IR_SMOD_BX2;
         in = ffg_op2(g, IR_OP_DP3, d, b1, b2);

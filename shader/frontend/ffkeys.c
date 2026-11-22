@@ -118,6 +118,7 @@ static u32 op_args(u32 op)
 {
     switch (op) {
     case FF_TOP_GL_ADD4: case FF_TOP_GL_ADD4SIGNED: return A0 | A1 | A2 | A3;
+    case FF_TOP_GL_DOT3RGB: return A1 | A2;
     case FF_D3DTOP_SELECTARG1: return A1;
     case FF_D3DTOP_SELECTARG2: return A2;
     case FF_D3DTOP_MULTIPLYADD: case FF_D3DTOP_LERP: return A0 | A1 | A2;
@@ -126,7 +127,7 @@ static u32 op_args(u32 op)
     }
 }
 
-/* gl: the stage is OpenGL's (ff_tss.gl): its two operations beyond Direct3D's too */
+/* gl: the stage is OpenGL's (ff_tss.gl): its operations beyond Direct3D's too */
 static int op_valid(u32 op, int gl) { return op >= FF_D3DTOP_DISABLE && op <= (gl ? (u32)FF_TOP_LAST : (u32)FF_D3DTOP_LERP); }
 
 /* reads this stage's texture without naming D3DTA_TEXTURE */
@@ -206,12 +207,15 @@ static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
             r[0] = t->alphaarg0; r[1] = t->alphaarg1; r[2] = t->alphaarg2; r[3] = t->alphaarg3;
             canon_op(aop, r, gl, has_tex, &st->aop, &st->aarg0, &st->aarg1, &st->aarg2, &st->aarg3);
             if (st->aop == FF_D3DTOP_DISABLE) st->aop = 0;
+            if (st->aop == FF_TOP_GL_DOT3RGB) st->aop = FF_D3DTOP_DOTPRODUCT3;    /* the same alpha (keys.h) */
         }
         if (!st->aop) st->aarg0 = st->aarg1 = st->aarg2 = st->aarg3 = 0;
         /* OpenGL's scale (keys.h): of an operation that has a result and
-         * no scale of its own */
+         * no scale of its own; DOTPRODUCT3's alpha, the colour operation's
+         * result, the colour's on a Direct3D stage and GL_ALPHA_SCALE on an
+         * OpenGL one (GL_DOT3_RGBA, GL 1.3 3.8.12) */
         if (op_shifts(st->cop)) st->cshift = (u8)(t->colorshift > 2 ? 2 : t->colorshift);
-        if (st->cop == FF_D3DTOP_DOTPRODUCT3) st->ashift = st->cshift;
+        if (st->cop == FF_D3DTOP_DOTPRODUCT3 && !gl) st->ashift = st->cshift;
         else if (op_shifts(st->aop)) st->ashift = (u8)(t->alphashift > 2 ? 2 : t->alphashift);
         st->result_temp = (t->resultarg & FF_D3DTA_SELECTMASK) == FF_D3DTA_TEMP;
         if (has_tex && (reads_texture(st->cop, st->carg0, st->carg1, st->carg2, st->carg3) ||
