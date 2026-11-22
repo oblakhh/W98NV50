@@ -664,6 +664,16 @@ int main(void)
               ((const GLubyte *)(p + 8))[7] == 0);
         G(CallList)(6);
         CHECK(G(GetError)() == GL_INVALID_ENUM);
+        /* a proxy of another dimensionality is compiled: no error now, its
+         * GL_INVALID_ENUM when the list runs (5.4; Mesa's save_TexImage1D) */
+        G(NewList)(8, GL_COMPILE);
+        G(TexImage1D)(GL_PROXY_TEXTURE_2D, 0, GL_RGBA, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        G(TexImage2D)(GL_PROXY_TEXTURE_1D, 0, GL_RGBA, 8, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        CHECK(G(GetError)() == GL_NO_ERROR);
+        G(EndList)();
+        CHECK(ops_of(8, NULL) == 2);
+        G(CallList)(8);
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
         if (gl_caps_core(13)) {         /* a generic format in glTexImage2D compiles and stores its base format */
             G(BindTexture)(GL_TEXTURE_2D, 4);
             G(NewList)(7, GL_COMPILE);

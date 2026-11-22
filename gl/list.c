@@ -514,20 +514,23 @@ static const GLvoid *img_begin(struct gl_context *c, const u32 *a, u32 nscal, st
     return (flags & IMG_HAS) ? (const GLvoid *)(a + nscal + 1u) : NULL;
 }
 
-/* 5.4: glTexImage1D/2D/3D of a proxy target (GL_PROXY_TEXTURE_1D, _2D,
- * GL 1.3's _CUBE_MAP and _3D, while their targets are in force) are
- * executed when called, not compiled */
-static int ls_proxy(GLenum target)
+/* 5.4: a glTexImage1D/2D/3D of its own proxy target is executed when
+ * called, not compiled: 1D with GL_PROXY_TEXTURE_1D, 2D with _2D or the
+ * cube map's, 3D with _3D (while their targets are in force). Any other
+ * pairing is compiled, so its GL_INVALID_ENUM comes when the list runs
+ * (as Mesa's dlist.c save_TexImage1D/3D) */
+static int ls_proxy(GLenum target, int dims)
 {
-    return target == GL_PROXY_TEXTURE_1D || target == GL_PROXY_TEXTURE_2D ||
-           (target == GL_PROXY_TEXTURE_CUBE_MAP_ARB && gl_has_cube()) || (target == GL_PROXY_TEXTURE_3D && gl_has_tex3d());
+    if (dims == 1) return target == GL_PROXY_TEXTURE_1D;
+    if (dims == 2) return target == GL_PROXY_TEXTURE_2D || (target == GL_PROXY_TEXTURE_CUBE_MAP_ARB && gl_has_cube());
+    return target == GL_PROXY_TEXTURE_3D && gl_has_tex3d();
 }
 
 int gl_ls_TexImage1D(struct gl_context *c, GLenum target, GLint level, GLint components, GLsizei width, GLint border,
                      GLenum format, GLenum type, const GLvoid *pixels)
 {
     u32 *p;
-    if (ls_proxy(target)) return 0;
+    if (ls_proxy(target, 1)) return 0;
     p = ls_image(c, GL_LO_TexImage1D, 7, width, 1, format, type, pixels);
     if (p) {
         p[0] = target;
@@ -545,7 +548,7 @@ int gl_ls_TexImage2D(struct gl_context *c, GLenum target, GLint level, GLint com
                      GLint border, GLenum format, GLenum type, const GLvoid *pixels)
 {
     u32 *p;
-    if (ls_proxy(target)) return 0;
+    if (ls_proxy(target, 2)) return 0;
     p = ls_image(c, GL_LO_TexImage2D, 8, width, height, format, type, pixels);
     if (p) {
         p[0] = target;
@@ -1004,7 +1007,7 @@ int gl_ls_TexImage3D(struct gl_context *c, GLenum target, GLint level, GLint int
                      GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
 {
     u32 *p;
-    if (ls_proxy(target)) return 0;
+    if (ls_proxy(target, 3)) return 0;
     p = ls_image3(c, GL_LO_TexImage3D, 9, width, height, depth, format, type, pixels, 1);
     if (p) {
         p[0] = target;
