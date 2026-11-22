@@ -311,6 +311,17 @@ static const struct gl_ext exts[] = {
      * sum, flat shading, colour material, the state (spec; WP4;
      * V12: card B, the VM at 32 and 16 bpp) */
     { "GL_EXT_separate_specular_color", "spec", NULL },
+    /* GL_DOT3_RGB_ARB and GL_DOT3_RGBA_ARB as combine functions: 4 (a - 0.5)
+     * . (b - 0.5) into every channel (RGBA: alpha too, the alpha function
+     * ignored), under the RGB and alpha scales, on unit 1, the errors
+     * (tex13/dot3-*; docs/plans/gl13-plan.md WP7;
+     * V13: card B, the VM at 32 and 16 bpp) */
+    { "GL_ARB_texture_env_dot3", "tex13/dot3-rgb", NULL },
+    /* GL_CLAMP_TO_BORDER_ARB on s, t and r: the border colour beyond the
+     * edge under NEAREST and LINEAR, each base format's border colour, mip
+     * levels, 1D, 3D and cube map faces, GlClampSpec, the state
+     * (tex13/border-*; WP7; V13: card B, the VM at 32 and 16 bpp) */
+    { "GL_ARB_texture_border_clamp", "tex13/border-2d", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
@@ -318,10 +329,9 @@ static const struct gl_ext exts[] = {
  * WP0 also, ahead of their code, the four names GL 1.2 and 1.3 add to
  * GL_EXTENSIONS (its section 2): each is the same code as its core
  * feature under the row, reported when its scenes pass on the card and in
- * the guest, whatever the version (GL 1.2's two moved to exts[] in V12) */
+ * the guest, whatever the version (GL 1.2's two moved to exts[] in V12,
+ * GL 1.3's two in V13) */
 static const struct gl_ext pending[] = {
-    { "GL_ARB_texture_env_dot3", "tex13/dot3-rgb", NULL },      /* WP7: the tex13 group's dot3 scenes */
-    { "GL_ARB_texture_border_clamp", "tex13/border-2d", NULL }, /* WP7: the tex13 group's border scenes */
     { NULL, NULL, NULL },
 };
 
