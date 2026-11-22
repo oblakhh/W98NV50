@@ -4,7 +4,7 @@
  * (docs/plans/gl13-plan.md WP7, section 5; GL 1.3 3.8.4, 3.8.5, 3.8.7,
  * 3.8.12): `tex13` (dot3-rgb, dot3-rgba, dot3-scale, dot3-unit1,
  * dot3-errors; border-2d, border-colours, border-mip, border-3d,
- * border-1d, border-clampspec, border-state). Written against the GL API
+ * border-1d, border-cube, border-clampspec, border-state). Written against the GL API
  * and judged against GL's rules (scenes_int.h).
  *
  * Each runs where its feature is taken: GL 1.3 or its ARB row
@@ -1061,6 +1061,103 @@ static void s_border_1d(struct gls *e)
     }
 }
 
+/* ------------------------------------------------------------ cube maps */
+
+/* the direction whose face is f (table 3.20's order) at (s, t) in it: the
+ * table inverted with the major axis at 1 */
+static void cube_dir(int f, double s, double t, GLfloat *r)
+{
+    double sc = 2 * s - 1, tc = 2 * t - 1;
+    switch (f) {
+    case 0: r[0] = 1; r[1] = (GLfloat)-tc; r[2] = (GLfloat)-sc; break;
+    case 1: r[0] = -1; r[1] = (GLfloat)-tc; r[2] = (GLfloat)sc; break;
+    case 2: r[0] = (GLfloat)sc; r[1] = 1; r[2] = (GLfloat)tc; break;
+    case 3: r[0] = (GLfloat)sc; r[1] = -1; r[2] = (GLfloat)-tc; break;
+    case 4: r[0] = (GLfloat)sc; r[1] = (GLfloat)-tc; r[2] = 1; break;
+    default: r[0] = (GLfloat)-sc; r[1] = (GLfloat)-tc; r[2] = -1; break;
+    }
+}
+
+/* GL_CLAMP_TO_BORDER on a cube map (3.8.6: the face's s and t go through
+ * 3.8.7 and its wrap modes; 3.8.5: GL_CLAMP_TO_BORDER's range reaches half
+ * a texel beyond the face): six 4 x 4 RGBA faces of their own texels, a
+ * border colour, at seven places of each face (inside, a tenth of a texel
+ * cell, 0.05, from each edge and two corners), one constant direction a
+ * 3 x 3 quad, under GL_NEAREST (the face's texels only: s and t stay in
+ * [0, 1]) and GL_LINEAR (at 0.05 the border weighs 0.3 against the edge
+ * texel's 0.7, at a corner as both axes say), with s and t to the border,
+ * both to the edge, and s to the border with t to the edge */
+static void s_border_cube(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static struct mt cf[6];
+    static const double pos[7][2] = { { 0.4, 0.6 }, { 0.05, 0.6 }, { 0.95, 0.4 }, { 0.4, 0.05 },
+                                      { 0.6, 0.95 }, { 0.05, 0.05 }, { 0.95, 0.95 } };
+    static const GLenum ws[3][2] = { { GL_CLAMP_TO_BORDER, GL_CLAMP_TO_BORDER }, { GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE },
+                                     { GL_CLAMP_TO_BORDER, GL_CLAMP_TO_EDGE } };
+    static const char *const wn[3] = { "s and t to the border", "s and t to the edge",
+                                       "s to the border, t to the edge" };
+    GLfloat b[4];
+    GLint bound = -1;
+    GLuint tn = 1350;
+    int w, f, p, q, k, x, y;
+    char what[96];
+    if (!border_given(e)) return;
+    g->GetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &bound);
+    if (err(e) != GL_NO_ERROR) {
+        (void)offered(e, 0, "GL_ARB_texture_cube_map");
+        return;
+    }
+    for (k = 0; k < 4; k++) b[k] = (GLfloat)bc13[k];
+    g->BindTexture(GL_TEXTURE_CUBE_MAP, tn);
+    for (f = 0; f < 6; f++) {
+        gls_mt_init(&cf[f], 4, 4, MB_RGBA);
+        pattern13(&cf[f], 0, 4, 4, 3 * f + 1);
+        for (k = 0; k < 4; k++) cf[f].border[k] = bc13[k];
+        g->TexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + (GLenum)f, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                      cf[f].tx[0]);
+    }
+    g->TexParameterfv(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_BORDER_COLOR, b);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    g->Enable(GL_TEXTURE_CUBE_MAP);
+    for (w = 0; w < 3; w++) {
+        gls_clear_to(e, bg13[0], bg13[1], bg13[2], bg13[3]);
+        g->TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, (GLint)ws[w][0]);
+        g->TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, (GLint)ws[w][1]);
+        g->TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, (GLint)ws[w][0]);
+        for (q = 0; q < 2; q++) {
+            GLint flt = q ? GL_LINEAR : GL_NEAREST;
+            g->TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, flt);
+            g->TexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, flt);
+            for (f = 0; f < 6; f++) {
+                cf[f].ws = ws[w][0];
+                cf[f].wt = ws[w][1];
+                cf[f].minf = cf[f].magf = (GLenum)flt;
+                for (p = 0; p < 7; p++) {
+                    int x0 = 1 + q * 30 + p * 4, y0 = 1 + f * 4;
+                    GLfloat r[3];
+                    double tx[4];
+                    if (x0 + 3 > e->w || y0 + 3 > e->h) continue;
+                    cube_dir(f, pos[p][0], pos[p][1], r);
+                    g->TexCoord3f(r[0], r[1], r[2]);
+                    g->Rectf((GLfloat)x0, (GLfloat)y0, (GLfloat)(x0 + 3), (GLfloat)(y0 + 3));
+                    gls_mt_sample(e, &cf[f], pos[p][0], pos[p][1], 0, tx);
+                    for (y = y0; y < y0 + 3; y++)
+                        for (x = x0; x < x0 + 3; x++) gls_m_set(e, x, y, tx, 2);
+                }
+            }
+        }
+        for (k = 0; wn[w][k]; k++) what[k] = wn[w][k];
+        what[k] = 0;
+        gls_check(e, what);
+    }
+    g->Disable(GL_TEXTURE_CUBE_MAP);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    g->BindTexture(GL_TEXTURE_CUBE_MAP, 0);
+    g->DeleteTextures(1, &tn);
+    (void)bound;
+}
+
 /* ------------------------------------------------------------ GL_CLAMP (GlClampSpec) */
 
 /* GL_CLAMP with GL_LINEAR at the edges of the six base formats with a
@@ -1204,6 +1301,7 @@ const struct gls_scene gls_scenes_tex13[] = {
     { "tex13", "border-mip", s_border_mip },
     { "tex13", "border-3d", s_border_3d },
     { "tex13", "border-1d", s_border_1d },
+    { "tex13", "border-cube", s_border_cube },
     { "tex13", "border-clampspec", s_border_clampspec },
     { "tex13", "border-state", s_border_state },
     { NULL, NULL, NULL },

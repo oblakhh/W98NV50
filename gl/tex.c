@@ -56,9 +56,9 @@
  * GL_CUBE_MAX), one allocation of six chains in Mesa's cube layout (the
  * faces one face stride apart, g3d_tex_face_stride; level 0 of any face
  * decides the size), a TIC entry of target CUBE and a sampler that clamps
- * every axis to the edge (G3D_SAMPLER_CUBE, docs/hw/3d.md "Cube maps":
- * the card filters within a face). Each unit has its cube map binding
- * beside its 2D one and its GL_TEXTURE_CUBE_MAP_ARB enable, which wins
+ * s and t to the face's edge (docs/hw/3d.md "Cube maps": the card filters
+ * within a face), or under GL_CLAMP_TO_BORDER to its border. Each unit
+ * has its cube map binding beside its 2D one and its GL_TEXTURE_CUBE_MAP_ARB enable, which wins
  * over GL_TEXTURE_2D; a cube map is complete when its six faces' level 0
  * are defined, square, of one size and storage, and with a mipmapping
  * filter each face's chain is (the extension's cube completeness).
@@ -94,9 +94,9 @@
  * Border clamp (GL 1.3 3.8.5, 3.8.7; GL_ARB_texture_border_clamp's row
  * reaches the same code: gl_has_border_clamp; docs/plans/gl13-plan.md
  * WP7): GL_CLAMP_TO_BORDER on s, t and a 3D texture's r is the sampler's
- * BORDER (a cube map's sampler keeps every axis at the edge,
- * G3D_SAMPLER_CUBE, the mode kept and answered); the TSC entry holds the
- * border colour as the base format makes it (border_hw, tables 3.15 and
+ * BORDER, a cube map's s and t too (the card applies it at each face's
+ * edges, as 3.8.6 has the face's coordinates wrapped); the TSC entry holds
+ * the border colour as the base format makes it (border_hw, tables 3.15 and
  * 3.21), for GL_CLAMP under GlClampSpec as well. Dot3 (GL 1.3 3.8.12;
  * GL_ARB_texture_env_dot3's row: gl_has_dot3): GL_DOT3_RGB and
  * GL_DOT3_RGBA as GL_COMBINE_RGB's functions (gl_tex_combine_stage).
@@ -2039,7 +2039,16 @@ static u32 tsc_of(struct gl_texobj *t, GLfloat bias)
     /* a 1D texture is one row: t clamped to it (GL_TEXTURE_WRAP_T kept, not used) */
     s.wrap_v = t->target == GL_TEXTURE_1D ? G3D_WRAP_EDGE : wrap_hw(t->wrap_t);
     s.wrap_p = t->target == GL_TEXTURE_3D ? wrap_hw(t->wrap_r) : G3D_WRAP_REPEAT;     /* r: a 3D texture's only */
-    if (t->target == GL_TEXTURE_CUBE_MAP_ARB) s.flags = G3D_SAMPLER_CUBE;   /* every axis to the edge */
+    /* a cube map's faces filter each within itself (docs/hw/3d.md "Cube
+     * maps"): s and t to the face's edge (GL_REPEAT and GL_CLAMP too, as
+     * G3D_SAMPLER_CUBE makes them for the HAL), GL_CLAMP_TO_BORDER to the
+     * border (1.3 3.8.6: the face's s and t through 3.8.7's wraps; the card
+     * takes BORDER per face, tex13/border-cube); r unused */
+    if (t->target == GL_TEXTURE_CUBE_MAP_ARB) {
+        s.wrap_u = t->wrap_s == GL_CLAMP_TO_BORDER ? G3D_WRAP_BORDER : G3D_WRAP_EDGE;
+        s.wrap_v = t->wrap_t == GL_CLAMP_TO_BORDER ? G3D_WRAP_BORDER : G3D_WRAP_EDGE;
+        s.wrap_p = G3D_WRAP_EDGE;
+    }
     s.mag = t->mag_filter == GL_NEAREST ? G3D_FILTER_NEAREST : G3D_FILTER_LINEAR;
     s.min = t->min_filter == GL_NEAREST || t->min_filter == GL_NEAREST_MIPMAP_NEAREST ||
             t->min_filter == GL_NEAREST_MIPMAP_LINEAR ? G3D_FILTER_NEAREST : G3D_FILTER_LINEAR;

@@ -895,21 +895,31 @@ static void border_clamp(void)
               tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_REPEAT && tsc_border(tsc, f[3].b));
         G(Disable)(GL_TEXTURE_3D);
     }
-    /* a cube map: taken and answered on s, t and r; the sampler clamps
-     * every axis to the edge whatever they say (G3D_SAMPLER_CUBE) */
+    /* a cube map: taken and answered on s, t and r; the sampler takes the
+     * border on s and t (each face's edges, tex13/border-cube), r at the
+     * edge; GL_REPEAT and GL_CLAMP to the edge as before */
     G(Enable)(GL_TEXTURE_CUBE_MAP);
     G(BindTexture)(GL_TEXTURE_CUBE_MAP, 8);
     G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
     G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
     G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_BORDER);
+    G(TexParameterfv)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_BORDER_COLOR, bc);
     for (i = 0; i < 6; i++)
         G(TexImage2D)(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
     fake_log_reset(&F);
     draw_point();
     tsc = tsc_bound();
     CHECK(err() == GL_NO_ERROR && C->bound_cube[0]->wrap_r == GL_CLAMP_TO_BORDER &&
-          tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_EDGE &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_BORDER &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_V__SHIFT) == G3D_WRAP_BORDER &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_P__SHIFT) == G3D_WRAP_EDGE && tsc_border(tsc, bc));
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP);
+    fake_log_reset(&F);
+    draw_point();
+    tsc = tsc_bound();
+    CHECK(err() == GL_NO_ERROR && tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_EDGE &&
           tsc_wrap(tsc, NV_TSC_0_ADDRESS_V__SHIFT) == G3D_WRAP_EDGE &&
           tsc_wrap(tsc, NV_TSC_0_ADDRESS_P__SHIFT) == G3D_WRAP_EDGE);
     G(Disable)(GL_TEXTURE_CUBE_MAP);

@@ -178,6 +178,12 @@ static const struct { const char *scene, *why; } known[] = {
     { "core13/cube-proxy GL_PROXY_TEXTURE_CUBE_MAP while a list is compiled",
       "Mesa compiles glTexImage2D of GL_PROXY_TEXTURE_CUBE_MAP (dlist.c save_TexImage2D executes only "
       "GL_PROXY_TEXTURE_2D); 1.3 5.4 names both as executed immediately" },
+    /* docs/plans/gl13-plan.md WP8, 2026-11-22, Mesa 26.0.8 */
+    { "tex13/border-cube s and t to the border", "llvmpipe clamps a cube map's s and t to the edge whatever their "
+                                                  "wrap (lp_bld_sample_soa.c: 'Technically GL allows any wrap mode'); "
+                                                  "1.3 3.8.6 takes the face's s and t through 3.8.7's wraps, the "
+                                                  "card's BORDER per face does" },
+    { "tex13/border-cube s to the border, t to the edge", "as tex13/border-cube s and t to the border" },
 };
 static unsigned nknown;
 
