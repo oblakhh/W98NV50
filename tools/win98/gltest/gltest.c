@@ -69,7 +69,9 @@
  *            is reported and NULL before (glDrawRangeElements also while
  *            GL_EXT_draw_range_elements is), the EXT 3D entries by
  *            GL_EXT_texture3D, the imaging subset's never without
- *            GL_ARB_imaging (X1), a GL 1.1 name NULL or OPENGL32.DLL's
+ *            GL_ARB_imaging (X1), the ARB names of 1.3's entries
+ *            (multitexture, transpose, multisample, compression) only by
+ *            their extension's name, a GL 1.1 name NULL or OPENGL32.DLL's
  *            own export
  *   crash    process death (step G4's check of CHAN_OWN and BO_OWN on the
  *            real path): a child process makes a context, draws and
@@ -1366,6 +1368,12 @@ static void getproc(void)
         "glCopyConvolutionFilter1D", "glGetConvolutionFilter", "glHistogram", "glResetHistogram", "glGetHistogram",
         "glMinmax", "glResetMinmax", "glGetMinmax",
     };
+    /* the ARB names of 1.3's entries: given by their extension rows only, whatever the version */
+    static const char *const arb_mtex[] = { "glActiveTextureARB", "glClientActiveTextureARB", "glMultiTexCoord2fARB",
+                                            "glMultiTexCoord4fvARB" };
+    static const char *const arb_transpose[] = { "glLoadTransposeMatrixfARB", "glMultTransposeMatrixdARB" };
+    static const char *const arb_ms[] = { "glSampleCoverageARB" };
+    static const char *const arb_comp[] = { "glCompressedTexImage2DARB", "glGetCompressedTexImageARB" };
     static const char *const v11[] = { "glBegin", "glTexImage2D", "glBindTexture", "glDrawElements" };
     struct win x;
     const char *ver, *ext;
@@ -1391,6 +1399,11 @@ static void getproc(void)
     getproc_names(ext3d, 2, has_word(ext, "GL_EXT_texture3D"), "GL_EXT_texture3D");
     getproc_names(v13, sizeof v13 / sizeof v13[0], v >= 13, v >= 13 ? "GL 1.3 reported" : "GL 1.3 not reported");
     getproc_names(imaging, sizeof imaging / sizeof imaging[0], has_word(ext, "GL_ARB_imaging"), "the imaging subset");
+    getproc_names(arb_mtex, sizeof arb_mtex / sizeof arb_mtex[0], has_word(ext, "GL_ARB_multitexture"),
+                  "GL_ARB_multitexture");
+    getproc_names(arb_transpose, 2, has_word(ext, "GL_ARB_transpose_matrix"), "GL_ARB_transpose_matrix");
+    getproc_names(arb_ms, 1, has_word(ext, "GL_ARB_multisample"), "GL_ARB_multisample");
+    getproc_names(arb_comp, 2, has_word(ext, "GL_ARB_texture_compression"), "GL_ARB_texture_compression");
     for (i = 0; i < (int)(sizeof v11 / sizeof v11[0]); i++) {
         PROC f = p_wglGetProcAddress(v11[i]), d = GetProcAddress(ogl, v11[i]);
         check(f == NULL || f == d, "getproc: %s: %08lx (NULL or OPENGL32.DLL's %08lx)", v11[i], (DWORD)f, (DWORD)d);
