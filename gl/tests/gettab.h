@@ -15,6 +15,11 @@
  * glGetPointerv, glGetString) are not here: those commands have their
  * own tests. Extension names are not GL 1.1's.
  *
+ * Each row has the version that names it (11, 12, 13; docs/plans/gl13-plan.md
+ * 3.7): the walks judge the rows up to the version in force and count a
+ * later row's name as one no answer may come for. The rows of GL 1.2 and
+ * 1.3 follow GL 1.1's under their own GT_ROWVER (WP5, WP8).
+ *
  * Plain data: no GL calls, no C runtime (gltest links none).
  */
 #ifndef NV50_GL_GETTAB_H
@@ -75,15 +80,18 @@ struct gt_row {
     GLenum pname;
     const char *name;
     unsigned char n, type, owner, flags;
+    unsigned char ver;      /* the version that names it: 11, 12, 13 */
     double v[4];
 };
 
-#define GT_ONE(p, t, o, f, a)            { p, #p, 1, t, o, f, { a, 0, 0, 0 } }
-#define GT_TWO(p, t, o, f, a, b)         { p, #p, 2, t, o, f, { a, b, 0, 0 } }
-#define GT_THREE(p, t, o, f, a, b, c)    { p, #p, 3, t, o, f, { a, b, c, 0 } }
-#define GT_FOUR(p, t, o, f, a, b, c, d)  { p, #p, 4, t, o, f, { a, b, c, d } }
-#define GT_ENABLE(p, o, on)              { p, #p, 1, GT_B, o, GT_CAP, { on, 0, 0, 0 } }
-#define GT_MATRIX(p, f)                  { p, #p, 16, GT_X, GO_GET, f, { 0, 0, 0, 0 } }
+/* the rows take the version GT_ROWVER stands for where they are written */
+#define GT_ROWVER 11
+#define GT_ONE(p, t, o, f, a)            { p, #p, 1, t, o, f, GT_ROWVER, { a, 0, 0, 0 } }
+#define GT_TWO(p, t, o, f, a, b)         { p, #p, 2, t, o, f, GT_ROWVER, { a, b, 0, 0 } }
+#define GT_THREE(p, t, o, f, a, b, c)    { p, #p, 3, t, o, f, GT_ROWVER, { a, b, c, 0 } }
+#define GT_FOUR(p, t, o, f, a, b, c, d)  { p, #p, 4, t, o, f, GT_ROWVER, { a, b, c, d } }
+#define GT_ENABLE(p, o, on)              { p, #p, 1, GT_B, o, GT_CAP, GT_ROWVER, { on, 0, 0, 0 } }
+#define GT_MATRIX(p, f)                  { p, #p, 16, GT_X, GO_GET, f, GT_ROWVER, { 0, 0, 0, 0 } }
 
 static const struct gt_row gt_rows[] = {
     /* table 6.5: current values and associated data */
@@ -207,7 +215,7 @@ static const struct gt_row gt_rows[] = {
     GT_ENABLE(GL_BLEND, GO_GET, 0),
     GT_ONE(GL_BLEND_SRC, GT_E, GO_GET, 0, GL_ONE),
     GT_ONE(GL_BLEND_DST, GT_E, GO_GET, 0, GL_ZERO),
-    { GL_DITHER, "GL_DITHER", 1, GT_B, GO_GET, GT_CAP | GT_VAR, { 1, 0, 0, 0 } },
+    { GL_DITHER, "GL_DITHER", 1, GT_B, GO_GET, GT_CAP | GT_VAR, GT_ROWVER, { 1, 0, 0, 0 } },
     GT_ENABLE(GL_INDEX_LOGIC_OP, GO_GET, 0),    /* also GL_LOGIC_OP, the same value */
     GT_ENABLE(GL_COLOR_LOGIC_OP, GO_GET, 0),
     GT_ONE(GL_LOGIC_OP_MODE, GT_E, GO_RASTER, 0, GL_COPY),
@@ -340,6 +348,8 @@ static const struct gt_row gt_rows[] = {
     GT_ONE(GL_SELECTION_BUFFER_SIZE, GT_I, GO_SELECT, GT_VAR, 0),
     GT_ONE(GL_FEEDBACK_BUFFER_SIZE, GT_I, GO_SELECT, GT_VAR, 0),
     GT_ONE(GL_FEEDBACK_BUFFER_TYPE, GT_E, GO_SELECT, GT_VAR, GL_2D),
+    /* GL 1.2's names (1.2.1's tables 6.5-6.31; WP5): after `#undef
+     * GT_ROWVER` / `#define GT_ROWVER 12` here, then 1.3's (WP8) under 13 */
 };
 #define GT_ROWS (sizeof gt_rows / sizeof gt_rows[0])
 

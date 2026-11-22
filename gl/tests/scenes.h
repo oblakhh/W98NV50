@@ -374,6 +374,60 @@ struct gls_gl {
     gl_pfn_TexSubImage1D TexSubImage1D;
     gl_pfn_PopClientAttrib PopClientAttrib;
     gl_pfn_PushClientAttrib PushClientAttrib;
+    /* GL 1.2 and 1.3's entries (docs/plans/gl13-plan.md 3.7): OPENGL32.DLL
+     * exports none of them, so gls_bind_ext binds them from the driver's
+     * lookup (wglGetProcAddress, gl_drv_get_proc, eglGetProcAddress); NULL
+     * while the GL's version has none, which is no missing entry. A scene
+     * asks gls_core before it uses one */
+    gl_pfn_TexImage3D TexImage3D;
+    gl_pfn_TexSubImage3D TexSubImage3D;
+    gl_pfn_CopyTexSubImage3D CopyTexSubImage3D;
+    gl_pfn_ActiveTexture ActiveTexture;
+    gl_pfn_ClientActiveTexture ClientActiveTexture;
+    gl_pfn_MultiTexCoord1d MultiTexCoord1d;
+    gl_pfn_MultiTexCoord1dv MultiTexCoord1dv;
+    gl_pfn_MultiTexCoord1f MultiTexCoord1f;
+    gl_pfn_MultiTexCoord1fv MultiTexCoord1fv;
+    gl_pfn_MultiTexCoord1i MultiTexCoord1i;
+    gl_pfn_MultiTexCoord1iv MultiTexCoord1iv;
+    gl_pfn_MultiTexCoord1s MultiTexCoord1s;
+    gl_pfn_MultiTexCoord1sv MultiTexCoord1sv;
+    gl_pfn_MultiTexCoord2d MultiTexCoord2d;
+    gl_pfn_MultiTexCoord2dv MultiTexCoord2dv;
+    gl_pfn_MultiTexCoord2f MultiTexCoord2f;
+    gl_pfn_MultiTexCoord2fv MultiTexCoord2fv;
+    gl_pfn_MultiTexCoord2i MultiTexCoord2i;
+    gl_pfn_MultiTexCoord2iv MultiTexCoord2iv;
+    gl_pfn_MultiTexCoord2s MultiTexCoord2s;
+    gl_pfn_MultiTexCoord2sv MultiTexCoord2sv;
+    gl_pfn_MultiTexCoord3d MultiTexCoord3d;
+    gl_pfn_MultiTexCoord3dv MultiTexCoord3dv;
+    gl_pfn_MultiTexCoord3f MultiTexCoord3f;
+    gl_pfn_MultiTexCoord3fv MultiTexCoord3fv;
+    gl_pfn_MultiTexCoord3i MultiTexCoord3i;
+    gl_pfn_MultiTexCoord3iv MultiTexCoord3iv;
+    gl_pfn_MultiTexCoord3s MultiTexCoord3s;
+    gl_pfn_MultiTexCoord3sv MultiTexCoord3sv;
+    gl_pfn_MultiTexCoord4d MultiTexCoord4d;
+    gl_pfn_MultiTexCoord4dv MultiTexCoord4dv;
+    gl_pfn_MultiTexCoord4f MultiTexCoord4f;
+    gl_pfn_MultiTexCoord4fv MultiTexCoord4fv;
+    gl_pfn_MultiTexCoord4i MultiTexCoord4i;
+    gl_pfn_MultiTexCoord4iv MultiTexCoord4iv;
+    gl_pfn_MultiTexCoord4s MultiTexCoord4s;
+    gl_pfn_MultiTexCoord4sv MultiTexCoord4sv;
+    gl_pfn_LoadTransposeMatrixf LoadTransposeMatrixf;
+    gl_pfn_LoadTransposeMatrixd LoadTransposeMatrixd;
+    gl_pfn_MultTransposeMatrixf MultTransposeMatrixf;
+    gl_pfn_MultTransposeMatrixd MultTransposeMatrixd;
+    gl_pfn_SampleCoverage SampleCoverage;
+    gl_pfn_CompressedTexImage3D CompressedTexImage3D;
+    gl_pfn_CompressedTexImage2D CompressedTexImage2D;
+    gl_pfn_CompressedTexImage1D CompressedTexImage1D;
+    gl_pfn_CompressedTexSubImage3D CompressedTexSubImage3D;
+    gl_pfn_CompressedTexSubImage2D CompressedTexSubImage2D;
+    gl_pfn_CompressedTexSubImage1D CompressedTexSubImage1D;
+    gl_pfn_GetCompressedTexImage GetCompressedTexImage;
 };
 
 /* Extension entries, from wglGetProcAddress / gl_drv_get_proc: NULL while
@@ -389,6 +443,8 @@ struct gls_ext {
     gl_pfn_UnlockArraysEXT UnlockArraysEXT;
     gl_pfn_DrawRangeElements DrawRangeElements;
     gl_pfn_DrawRangeElementsEXT DrawRangeElementsEXT;
+    gl_pfn_TexImage3DEXT TexImage3DEXT;             /* GL_EXT_texture3D (docs/plans/gl13-plan.md WP3) */
+    gl_pfn_TexSubImage3DEXT TexSubImage3DEXT;
 };
 
 struct gls {
@@ -426,12 +482,19 @@ struct gls {
     /* scenes gls_run has run on this gls (its drawable) so far: basic/fresh
      * judges only as the first (G10) */
     unsigned ran;
+    /* the GL version the scenes may use (11, 12, 13; docs/plans/gl13-plan.md
+     * 3.7): gl-gpu and test_gl_scenes set it from gl/'s gl_caps_core (a
+     * version built runs before it is reported); 0: gls_run takes it from
+     * the GL_VERSION it reads (gl-ref, gltest), at most 13 */
+    int core;
 };
 
 /* the entry points by name ("glBegin"); 0, or the number not found */
 int gls_bind(struct gls *e, gl_proc (*proc)(void *ctx, const char *name), void *ctx);
 /* the extension entries by name (the context must be current: wgl's
- * GetProcAddress); the number not found, which is no failure by itself */
+ * GetProcAddress); the number not found, which is no failure by itself.
+ * It binds GL 1.2 and 1.3's entries of struct gls_gl the same way, which
+ * it does not count */
 int gls_bind_ext(struct gls *e, gl_proc (*proc)(void *ctx, const char *name), void *ctx);
 
 struct gls_scene {

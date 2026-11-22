@@ -783,8 +783,10 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   of a capability that is not drawn is recorded and logged once: the caps
   from `GLC_FIRST_UNIMPL` on that are not in `GLC_DRAWN_MASK`
   (`gl_int.h`, `GLC_UNDRAWN`); a family that draws one adds it to the
-  mask. The evaluator map enables never log. GL 1.1's core cannot be
-  hidden behind a cap, so the version string stays "1.1.0" (section 9).
+  mask. The evaluator map enables never log. GL's core is a cap by
+  version (section 9): a core entry beyond the 336 (`glext.in`'s
+  `GL_VERSION_1_2`/`GL_VERSION_1_3` lines) is handed out while its version
+  is in force.
 - **Display lists** (`list.c`; GL 1.1 5.4). `OPENGL32.DLL` copies the
   table at `DrvSetContext`, so the table cannot be swapped for a
   compiling one. Instead each generated entry of a command that goes
@@ -925,9 +927,12 @@ size and line width ranges, subpixel bits) only when a named scene
 passes on the card (`gl-gpu`, `make hw-test`) and in the guest
 (`gltest`). The tables live in one file, `gl/caps.c`, as the Direct3D
 caps live in `hal32/d3d/init.c`; each row names its scene
-(`group/name` of the scenes, section 10). GL 1.1's core is not a cap: what
-is not implemented is a stub that logs (section 7), and the version
-stays "1.1.0".
+(`group/name` of the scenes, section 10). GL's core is a cap by version
+(`docs/plans/gl13-plan.md` 3.1): `GL_VERSION` names `GL_CORE_REPORTED`
+(`gl_int.h`; "1.1.0" today), and a version whose features are built but not
+reported yet (`GL_CORE_BUILT`) is in force under `GL_OPT_EXT_TEST` only, as
+a pending row is (`gl_caps_core`); an entry not built is a stub that logs
+(section 7).
 
 **How a row lands.** A row whose code is in waits in `caps.c`'s
 `pending[]`/`pending_limits[]`; under `GL_OPT_EXT_TEST` (gl-gpu and the

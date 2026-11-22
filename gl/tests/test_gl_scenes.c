@@ -63,6 +63,7 @@ int main(void)
             CHECK(setup(sizes[s][0], sizes[s][1], colors[c], 24, colors[c] == GL_DRV_COLOR_BGRA8 ? 8 : 0) == 0);
             CHECK(gls_bind(&e, proc, NULL) == 0);
             CHECK(gls_bind_ext(&e, xproc, NULL) == 0);
+            e.core = gl_drv_core();     /* the version built (GL_OPT_EXT_TEST), as gl-gpu runs it */
             e.w = (int)sizes[s][0];
             e.h = (int)sizes[s][1];
             e.config = "host";

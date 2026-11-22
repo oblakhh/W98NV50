@@ -475,6 +475,11 @@ gl_proc gl_drv_get_proc(const char *name)
     return gl_caps_get_proc(name);
 }
 
+int gl_drv_core(void)
+{
+    return gl_caps_core(13) ? 13 : gl_caps_core(12) ? 12 : 11;
+}
+
 /* ------------------------------------------------------------ entries */
 
 GLenum gli_GetError(struct gl_context *c)

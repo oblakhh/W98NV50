@@ -40,6 +40,13 @@ extern const struct gls_scene gls_scenes_light[];       /* WP5b: light/two-side*
 extern const struct gls_scene gls_scenes_eval[];        /* WP6: eval */
 extern const struct gls_scene gls_scenes_select[];      /* WP7: select, feedback */
 extern const struct gls_scene gls_scenes_get[];         /* WP9: basic/get-all, index, accum */
+/* GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.7, 5): empty until their packages fill them */
+extern const struct gls_scene gls_scenes_pix12[];       /* WP1: packed, pixstore/images */
+extern const struct gls_scene gls_scenes_tex3d[];       /* WP3: tex3d */
+extern const struct gls_scene gls_scenes_spec[];        /* WP4: spec */
+extern const struct gls_scene gls_scenes_core12[];      /* WP5: core12 */
+extern const struct gls_scene gls_scenes_core13[];      /* WP6, WP8: core13 */
+extern const struct gls_scene gls_scenes_tex13[];       /* WP7: tex13 */
 void gls_reset_list(struct gls *e);
 void gls_reset_attrib(struct gls *e);
 void gls_reset_pixel(struct gls *e);
@@ -49,6 +56,18 @@ void gls_reset_light(struct gls *e);
 void gls_reset_eval(struct gls *e);
 void gls_reset_select(struct gls *e);
 void gls_reset_get(struct gls *e);
+void gls_reset_pix12(struct gls *e);
+void gls_reset_tex3d(struct gls *e);
+void gls_reset_spec(struct gls *e);
+void gls_reset_core12(struct gls *e);
+void gls_reset_core13(struct gls *e);
+void gls_reset_tex13(struct gls *e);
+
+/* may a scene use GL version v (12, 13): v <= e->core (gls.core); if not,
+ * one "info ... not offered" line and 0, and the scene returns without a
+ * check. The extension rows' scenes ask their row's entries instead (NULL
+ * from gls_bind_ext: the row is not given) */
+int gls_core(struct gls *e, int v);
 
 /* ------------------------------------------------------------ judging */
 

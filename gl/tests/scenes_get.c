@@ -198,7 +198,9 @@ static void s_get_all(struct gls *e)
     for (i = 0; i < GO_COUNT; i++) open[i] = 0;
     matrix_noted = 0;
     for (i = 0; i < GT_ROWS; i++) {
-        int r = one(e, &gt_rows[i], open, &limits);
+        int r;
+        if (gt_rows[i].ver > e->core) continue;     /* a later version's name (gls.core) */
+        r = one(e, &gt_rows[i], open, &limits);
         if (r > 0) right++;
         else if (r == 0) wrong++;
         else none++;
@@ -207,8 +209,8 @@ static void s_get_all(struct gls *e)
     for (i = 0; i < GO_COUNT; i++)
         if (open[i]) gls_note(e, "%u names not answered yet: %s", open[i], gt_owner_name[i]);
     if (limits) gls_note(e, "%u limits not reported (caps.c pending_limits[], rule 1)", limits);
-    gls_say(e, wrong == 0, "every GL 1.1 name", "%u names: %u right, %u wrong, %u not answered", (unsigned)GT_ROWS,
-            right, wrong, none);
+    gls_say(e, wrong == 0, e->core > 11 ? "every name of the version in force" : "every GL 1.1 name",
+            "%u names: %u right, %u wrong, %u not answered", right + wrong + none, right, wrong, none);
 }
 
 /* ------------------------------------------------------------ index (E1) */

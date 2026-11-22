@@ -232,6 +232,7 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
     memset(&e, 0, sizeof e);
     if (gls_bind(&e, proc, NULL)) say(0, "every entry the scenes call");
     if (gls_bind_ext(&e, xproc, NULL)) say(0, "every extension entry the scenes call (GL_OPT_EXT_TEST)");
+    e.core = gl_drv_core();             /* the version built runs before it is reported (GL_OPT_EXT_TEST) */
     e.w = (int)k->w;
     e.h = (int)k->h;
     e.config = k->name;

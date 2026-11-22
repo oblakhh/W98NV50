@@ -205,9 +205,27 @@ int gls_bind(struct gls *e, gl_proc (*proc)(void *ctx, const char *name), void *
 #define X(n) { "gl" #n, (unsigned)((char *)&((struct gls_ext *)0)->n - (char *)0) }
 static const struct { const char *name; unsigned off; } xnames[] = {
     X(ActiveTextureARB), X(ClientActiveTextureARB), X(MultiTexCoord2fARB), X(MultiTexCoord2fvARB), X(LockArraysEXT),
-    X(UnlockArraysEXT), X(DrawRangeElements), X(DrawRangeElementsEXT),
+    X(UnlockArraysEXT), X(DrawRangeElements), X(DrawRangeElementsEXT), X(TexImage3DEXT), X(TexSubImage3DEXT),
 };
 #undef X
+
+/* GL 1.2 and 1.3's entries of struct gls_gl (scenes.h): from the same
+ * lookup, NULL while the version has none */
+#define B(n) { "gl" #n, (unsigned)((char *)&((struct gls_gl *)0)->n - (char *)0) }
+static const struct { const char *name; unsigned off; } vnames[] = {
+    B(TexImage3D), B(TexSubImage3D), B(CopyTexSubImage3D), B(ActiveTexture), B(ClientActiveTexture),
+    B(MultiTexCoord1d), B(MultiTexCoord1dv), B(MultiTexCoord1f), B(MultiTexCoord1fv), B(MultiTexCoord1i),
+    B(MultiTexCoord1iv), B(MultiTexCoord1s), B(MultiTexCoord1sv), B(MultiTexCoord2d), B(MultiTexCoord2dv),
+    B(MultiTexCoord2f), B(MultiTexCoord2fv), B(MultiTexCoord2i), B(MultiTexCoord2iv), B(MultiTexCoord2s),
+    B(MultiTexCoord2sv), B(MultiTexCoord3d), B(MultiTexCoord3dv), B(MultiTexCoord3f), B(MultiTexCoord3fv),
+    B(MultiTexCoord3i), B(MultiTexCoord3iv), B(MultiTexCoord3s), B(MultiTexCoord3sv), B(MultiTexCoord4d),
+    B(MultiTexCoord4dv), B(MultiTexCoord4f), B(MultiTexCoord4fv), B(MultiTexCoord4i), B(MultiTexCoord4iv),
+    B(MultiTexCoord4s), B(MultiTexCoord4sv), B(LoadTransposeMatrixf), B(LoadTransposeMatrixd),
+    B(MultTransposeMatrixf), B(MultTransposeMatrixd), B(SampleCoverage), B(CompressedTexImage3D),
+    B(CompressedTexImage2D), B(CompressedTexImage1D), B(CompressedTexSubImage3D), B(CompressedTexSubImage2D),
+    B(CompressedTexSubImage1D), B(GetCompressedTexImage),
+};
+#undef B
 
 int gls_bind_ext(struct gls *e, gl_proc (*proc)(void *ctx, const char *name), void *ctx)
 {
@@ -218,6 +236,8 @@ int gls_bind_ext(struct gls *e, gl_proc (*proc)(void *ctx, const char *name), vo
         if (!f) missing++;
         *(gl_proc *)((char *)&e->ext + xnames[i].off) = f;
     }
+    for (i = 0; i < sizeof vnames / sizeof vnames[0]; i++)
+        *(gl_proc *)((char *)&e->gl + vnames[i].off) = proc(ctx, vnames[i].name);
     return missing;
 }
 
@@ -9846,6 +9866,13 @@ static const struct {
     { gls_scenes_eval, gls_reset_eval },
     { gls_scenes_select, gls_reset_select },
     { gls_scenes_get, gls_reset_get },
+    /* GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.7, 5) */
+    { gls_scenes_pix12, gls_reset_pix12 },
+    { gls_scenes_tex3d, gls_reset_tex3d },
+    { gls_scenes_spec, gls_reset_spec },
+    { gls_scenes_core12, gls_reset_core12 },
+    { gls_scenes_core13, gls_reset_core13 },
+    { gls_scenes_tex13, gls_reset_tex13 },
 };
 
 static void pkg_resets(struct gls *e)
@@ -9874,10 +9901,30 @@ static int selected(const struct gls_scene *s, const char *const *only, unsigned
     return 0;
 }
 
+/* the version a GL_VERSION string names, as gls.core takes it: 11, 12 or
+ * 13 (a later one is 13: the scenes know no more) */
+static int version_of(const GLubyte *s)
+{
+    int major, minor;
+    if (!s || s[0] < '0' || s[0] > '9' || s[1] != '.' || s[2] < '0' || s[2] > '9') return 11;
+    major = s[0] - '0';
+    minor = s[2] - '0';
+    if (major > 1 || minor >= 3) return 13;
+    return minor == 2 ? 12 : 11;
+}
+
+int gls_core(struct gls *e, int v)
+{
+    if (v <= e->core) return 1;
+    note(e, "not offered: GL %d.%d is not in force (%d.%d)", v / 10, v % 10, e->core / 10, e->core % 10);
+    return 0;
+}
+
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly)
 {
     unsigned i, t, before = e->fails;
     GLint bits;
+    if (!e->core) e->core = version_of(e->gl.GetString(GL_VERSION));
     e->gl.GetIntegerv(GL_RED_BITS, &bits); e->rbits = bits;
     e->gl.GetIntegerv(GL_GREEN_BITS, &bits); e->gbits = bits;
     e->gl.GetIntegerv(GL_BLUE_BITS, &bits); e->bbits = bits;

@@ -75,8 +75,12 @@ struct gl_context *gl_drv_current(void);
  * order (gl/gen/gl_entries.h), for DrvSetContext */
 const gl_proc *gl_drv_table(u32 *count);
 /* an extension function by name ("glLockArraysEXT"), only when gl/caps.c
- * reports its extension; NULL otherwise (DrvGetProcAddress) */
+ * reports its extension; NULL otherwise (DrvGetProcAddress). A core entry
+ * beyond the table ("glActiveTexture") while its version is in force */
 gl_proc gl_drv_get_proc(const char *name);
+/* the GL version in force: 11, 12 or 13 (gl/caps.c gl_caps_core; under
+ * GL_OPT_EXT_TEST the version built, else the one GL_VERSION names) */
+int gl_drv_core(void);
 
 /* Copies the drawable's back buffer to a pitch-linear surface (the
  * desktop for the swap, 4.6; any surface for the card tests): every

@@ -138,11 +138,15 @@ static void set_cap(GLenum p, int on)
 /* the names of gettab.h on a new context */
 static void walk(void)
 {
-    u32 i, k, answered = 0, caps = 0;
+    u32 i, k, answered = 0, caps = 0, later = 0;
     for (i = 0; i < GT_ROWS; i++) {
         const struct gt_row *r = &gt_rows[i];
         GLdouble d[20];
         double x[16];
+        if (!gl_caps_core(r->ver)) {    /* a later version's name: scan() expects no answer */
+            later++;
+            continue;
+        }
         for (k = 0; k < 20; k++) d[k] = SENT_D;
         clear_errors();
         G(GetDoublev)(r->pname, d);
@@ -175,19 +179,21 @@ static void walk(void)
                    r->name);
         }
     }
-    printf("test_gl_get: %u GL 1.1 names (%u enables), %u answered\n", (unsigned)GT_ROWS, caps, answered);
+    printf("test_gl_get: %u names up to GL %d.%d (%u enables), %u answered; %u of a later version\n",
+           (unsigned)GT_ROWS - later, gl_drv_core() / 10, gl_drv_core() % 10, caps, answered, later);
     for (i = 0; i < GO_COUNT; i++)
         if (handed[i]) printf("test_gl_get:   %u not answered yet: %s\n", handed[i], gt_owner_name[i]);
 }
 
-/* every value gl/ answers is in gettab.h or an extension's (caps.c); the
- * scan covers GL 1.1's ranges and the extensions' */
+/* every value gl/ answers is in gettab.h, up to the version in force, or
+ * an extension's (caps.c); the scan covers GL 1.1's ranges and the
+ * extensions' */
 static int in_table(GLenum p)
 {
     u32 i;
     if (p == GL_LOGIC_OP) return 1;     /* GL_INDEX_LOGIC_OP's value */
     for (i = 0; i < GT_ROWS; i++)
-        if (gt_rows[i].pname == p) return 1;
+        if (gt_rows[i].pname == p && gl_caps_core(gt_rows[i].ver)) return 1;
     return 0;
 }
 
