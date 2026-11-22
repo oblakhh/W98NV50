@@ -1145,7 +1145,7 @@ static void ls_replay_custom(struct gl_context *c, u32 op, const u32 *a)
                           (GLsizei)a[7], a[8], a[9], img);
         c->unpack = saved;
         break;
-    case GL_LO_CompressedTexImage3D:                            /* the skeletons (gl_entry_cur: the command) */ case GL_LO_CompressedTexImage2D: case GL_LO_CompressedTexImage1D:
+    case GL_LO_CompressedTexImage3D: case GL_LO_CompressedTexImage2D: case GL_LO_CompressedTexImage1D:  /* the skeletons */
     case GL_LO_CompressedTexSubImage3D: case GL_LO_CompressedTexSubImage2D: case GL_LO_CompressedTexSubImage1D:
         gl_stub_hit(gl_entry_cur);
         break;

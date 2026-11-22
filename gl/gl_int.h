@@ -543,7 +543,7 @@ struct gl_context {
         u32 progs, vsconst, psconst;    /* validations that bound other programs, uploaded constants */
     } stat;
     u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */
-    u8 unit_3d[GL_TEX_UNITS];       /* it samples its 3D texture (GL 1.2: GL_TEXTURE_3D wins over 2D, the cube map over it) */
+    u8 unit_3d[GL_TEX_UNITS];       /* it samples its 3D texture (GL 1.2: before 2D, after the cube map) */
     struct gl_texobj *unit_obj[GL_TEX_UNITS];    /* the texture it samples (gl_tex_touch), NULL: none */
     /* ---- the GL 1.1 completion's state (docs/history/plans/gl11-plan.md 3.2),
      * each with its attribute group and initial value (context.c) */

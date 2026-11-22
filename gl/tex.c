@@ -713,8 +713,12 @@ static int chain_alloc(struct gl_context *c, struct gl_texobj *t, u32 w, u32 h, 
         for (l = fc ? 0 : 1; l < GL_TEX_LEVELS; l++) keep += image(t, fc, l)->in_bo;
     if (t->bo.handle && keep && !(t->logged & 1)) {
         t->logged |= 1;
-        gl_log("texture %u: level 0 now %ux%ux%u: the other levels must be given again (each texture logs this once)",
-               t->name, w, h, is3d ? d : 1u);
+        if (is3d)
+            gl_log("texture %u: level 0 now %ux%ux%u: the other levels must be given again (each texture logs this "
+                   "once)", t->name, w, h, d);
+        else
+            gl_log("texture %u: level 0 now %ux%u: the other levels must be given again (each texture logs this once)",
+                   t->name, w, h);
     }
     obj_drop_chain(t);
     memset(&bo, 0, sizeof bo);
@@ -729,8 +733,10 @@ static int chain_alloc(struct gl_context *c, struct gl_texobj *t, u32 w, u32 h, 
         gl_idle();
         gl_tex_reap();
         if (gl_scr.os.bo_alloc(gl_scr.os.ctx, size, G3D_TEX_KIND, 0, &bo)) {
-            gl_log("texture %u: %ux%ux%u, %u levels (%u KiB): no memory", t->name, w, h, is3d ? d : 1u, n,
-                   (u32)(size >> 10));
+            if (is3d)
+                gl_log("texture %u: %ux%ux%u, %u levels (%u KiB): no memory", t->name, w, h, d, n, (u32)(size >> 10));
+            else
+                gl_log("texture %u: %ux%u, %u levels (%u KiB): no memory", t->name, w, h, n, (u32)(size >> 10));
             gl_error(c, GL_OUT_OF_MEMORY);
             return 1;
         }
@@ -1169,8 +1175,12 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
              (!three || (t->d0 >> level ? t->d0 >> level : 1) == (u32)id);
         if (!ok && !(t->logged & 2)) {
             t->logged |= 2;
-            gl_log("texture %u: level %d (%dx%dx%d) does not fit the chain of level 0 (%ux%ux%u): the texture is "
-                   "incomplete", t->name, level, iw, ih, id, t->w0, t->h0, three ? t->d0 : 1u);
+            if (three)
+                gl_log("texture %u: level %d (%dx%dx%d) does not fit the chain of level 0 (%ux%ux%u): the texture is "
+                       "incomplete", t->name, level, iw, ih, id, t->w0, t->h0, t->d0);
+            else
+                gl_log("texture %u: level %d (%dx%d) does not fit the chain of level 0 (%ux%u): the texture is "
+                       "incomplete", t->name, level, iw, ih, t->w0, t->h0);
         }
     }
     im->w = (u32)iw;
