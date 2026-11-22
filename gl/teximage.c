@@ -311,8 +311,8 @@ static u32 get_ncomp(GLenum format)
     case GL_LUMINANCE_ALPHA: return 2;
     case GL_RGB: return 3;
     case GL_RGBA: return 4;
-    case GL_BGR_EXT: return gl_caps_has_ext("GL_EXT_bgra") ? 3 : 0;
-    case GL_BGRA_EXT: return gl_caps_has_ext("GL_EXT_bgra") ? 4 : 0;
+    case GL_BGR_EXT: return gl_has_bgra() ? 3 : 0;
+    case GL_BGRA_EXT: return gl_has_bgra() ? 4 : 0;
     }
     return 0;
 }

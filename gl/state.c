@@ -88,10 +88,10 @@ int gl_cap_index(GLenum cap)
     case GL_TEXTURE_GEN_Q: return GLC_TEXTURE_GEN_Q;
     case GL_AUTO_NORMAL: return GLC_AUTO_NORMAL;
     case GL_INDEX_LOGIC_OP: return GLC_INDEX_LOGIC_OP;
-    case GL_RESCALE_NORMAL_EXT:         /* while caps.c has GL_EXT_rescale_normal */
-        return gl_caps_has_ext("GL_EXT_rescale_normal") ? GLC_RESCALE_NORMAL : -1;
-    case GL_TEXTURE_CUBE_MAP_ARB:       /* while caps.c has GL_ARB_texture_cube_map */
-        return gl_caps_has_ext("GL_ARB_texture_cube_map") ? GLC_TEXTURE_CUBE_MAP : -1;
+    case GL_RESCALE_NORMAL_EXT:         /* while caps.c has GL_EXT_rescale_normal or GL 1.2 is in force */
+        return gl_has_rescale() ? GLC_RESCALE_NORMAL : -1;
+    case GL_TEXTURE_CUBE_MAP_ARB:       /* while caps.c has GL_ARB_texture_cube_map or GL 1.3 is in force */
+        return gl_has_cube() ? GLC_TEXTURE_CUBE_MAP : -1;
     default:
         if (cap >= GL_CLIP_PLANE0 && cap <= GL_CLIP_PLANE5) return GLC_CLIP_PLANE0 + (int)(cap - GL_CLIP_PLANE0);
         if (cap >= GL_LIGHT0 && cap <= GL_LIGHT7) return GLC_LIGHT0 + (int)(cap - GL_LIGHT0);

@@ -7,8 +7,11 @@
  * and an extension (GL_EXTENSIONS, gl_drv_get_proc) are reported only
  * when the scene this table names passes on the card (gl-gpu, make
  * hw-test) and, from G2 on, in the guest (gltest). The scene names are
- * group/name of gl/tests/scenes.c. GL 1.1's core is not a cap: what is not
- * implemented is a stub that logs (4.7) and the version stays "1.1.0".
+ * group/name of gl/tests/scenes.c. GL's core is a cap by version
+ * (docs/plans/gl13-plan.md 3.1): GL_VERSION names GL_CORE_REPORTED
+ * (gl_int.h); a version that is built but not reported yet
+ * (GL_CORE_BUILT) is in force under GL_OPT_EXT_TEST only, as a pending
+ * row is (gl_caps_core); an entry not built yet is a stub that logs (4.7).
  *
  * G1: no extension (G7: the first, WGL_EXT_swap_control); the limits below are the ones the basic, xform,
  * raster and read scenes check. G5: GL_MAX_TEXTURE_SIZE after tex/max-size
@@ -49,6 +52,16 @@
  * in their console ("1.1.0 nv50-legacy 0.9.0") */
 #ifndef GL_BUILD_ID
 #define GL_BUILD_ID NVLEGACY_NAME_STR " " NVLEGACY_VERSION_STR
+#endif
+
+/* GL_VERSION's number: the version reported (gl_int.h GL_CORE_REPORTED;
+ * 1.2.1 rather than 1.2.0: its corrections are the text judged against) */
+#if GL_CORE_REPORTED >= 13
+#define GL_CORE_STR "1.3.0"
+#elif GL_CORE_REPORTED >= 12
+#define GL_CORE_STR "1.2.1"
+#else
+#define GL_CORE_STR "1.1.0"
 #endif
 
 static const struct gl_limit limits[] = {
@@ -238,7 +251,7 @@ const GLubyte *gl_caps_string(GLenum name)
     switch (name) {
     case GL_VENDOR: return (const GLubyte *)NVLEGACY_NAME_STR;
     case GL_RENDERER: return (const GLubyte *)(NVLEGACY_NAME_STR " GeForce GTS 250 (NV92)");
-    case GL_VERSION: return (const GLubyte *)("1.1.0 " GL_BUILD_ID);
+    case GL_VERSION: return (const GLubyte *)(GL_CORE_STR " " GL_BUILD_ID);
     case GL_EXTENSIONS: {
         u32 i, n = 0;
         for (i = 0; exts[i].name; i++) {
@@ -259,9 +272,17 @@ static int same(const char *a, const char *b)
     return *a == *b;
 }
 
+int gl_caps_core(u32 v)
+{
+    return v <= GL_CORE_REPORTED || (ext_test() && v <= GL_CORE_BUILT);
+}
+
 int gl_caps_has_ext(const char *name)
 {
     u32 i;
+    /* glext.in's column for the core entries (gl_caps_get_proc) */
+    if (same(name, "GL_VERSION_1_2")) return gl_caps_core(12);
+    if (same(name, "GL_VERSION_1_3")) return gl_caps_core(13);
     for (i = 0; exts[i].name; i++)
         if (same(exts[i].name, name)) return 1;
     if (ext_test())

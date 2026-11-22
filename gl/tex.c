@@ -176,7 +176,7 @@ static GLenum check_format(struct gl_context *c, GLenum format, GLenum type)
     (void)c;
     if (format == GL_COLOR_INDEX) return type == GL_BITMAP || esize(type) ? GL_NO_ERROR : GL_INVALID_ENUM;
     if (!ncomp(format)) return GL_INVALID_ENUM;
-    if ((format == GL_BGR_EXT || format == GL_BGRA_EXT) && !gl_caps_has_ext("GL_EXT_bgra")) return GL_INVALID_ENUM;
+    if ((format == GL_BGR_EXT || format == GL_BGRA_EXT) && !gl_has_bgra()) return GL_INVALID_ENUM;
     if (type == GL_BITMAP) return GL_INVALID_ENUM;  /* colour index and stencil only */
     if (!esize(type)) return GL_INVALID_ENUM;
     return GL_NO_ERROR;
@@ -802,7 +802,7 @@ void gli_GenTextures(struct gl_context *c, GLsizei n, GLuint *names)
 
 static int cube_ext(void)
 {
-    return gl_caps_has_ext("GL_ARB_texture_cube_map");
+    return gl_has_cube();
 }
 
 void gli_BindTexture(struct gl_context *c, GLenum target, GLuint name)
@@ -1139,7 +1139,7 @@ void gli_TexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint x
 
 static int wrap_ok(GLenum v)
 {
-    return v == GL_REPEAT || v == GL_CLAMP || (v == GL_CLAMP_TO_EDGE && gl_caps_has_ext("GL_EXT_texture_edge_clamp"));
+    return v == GL_REPEAT || v == GL_CLAMP || (v == GL_CLAMP_TO_EDGE && gl_has_edge_clamp());
 }
 
 static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const GLfloat *v)
@@ -1194,7 +1194,7 @@ static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const G
     case GL_TEXTURE_MAX_LEVEL:
         /* GL_SGIS_texture_lod: the levels the texture is made of; the TIC
          * entry names them, so it is made again */
-        if (!gl_caps_has_ext("GL_SGIS_texture_lod")) break;
+        if (!gl_has_texlod()) break;
         if (v[0] < 0.0f) {
             gl_error(c, GL_INVALID_VALUE);
             return;
@@ -1208,7 +1208,7 @@ static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const G
         goto changed;
     case GL_TEXTURE_MIN_LOD:
     case GL_TEXTURE_MAX_LOD:
-        if (!gl_caps_has_ext("GL_SGIS_texture_lod")) break;
+        if (!gl_has_texlod()) break;
         if (pname == GL_TEXTURE_MIN_LOD) t->min_lod = v[0];
         else t->max_lod = v[0];
         goto changed;
@@ -1312,7 +1312,7 @@ static int tex_param_get(struct gl_context *c, GLenum target, GLenum pname, GLfl
     case GL_TEXTURE_MAX_LEVEL:
     case GL_TEXTURE_MIN_LOD:
     case GL_TEXTURE_MAX_LOD:
-        if (!gl_caps_has_ext("GL_SGIS_texture_lod")) break;
+        if (!gl_has_texlod()) break;
         v[0] = pname == GL_TEXTURE_BASE_LEVEL ? (GLfloat)t->base_level : pname == GL_TEXTURE_MAX_LEVEL ? (GLfloat)t->max_level
              : pname == GL_TEXTURE_MIN_LOD ? t->min_lod : t->max_lod;
         *is_enum = 0;
@@ -1356,7 +1356,7 @@ void gli_GetTexParameteriv(struct gl_context *c, GLenum target, GLenum pname, GL
  * fourth source and operand, and GL_ZERO and GL_TEXTUREn_ARB as sources */
 static int has_combine(void)
 {
-    return gl_caps_has_ext("GL_EXT_texture_env_combine") || gl_caps_has_ext("GL_ARB_texture_env_combine");
+    return gl_has_combine();
 }
 
 static int has_combine4(void)
@@ -1385,7 +1385,7 @@ static int combine_value_ok(int kind, GLenum e)
     switch (kind) {
     case 0:
         return e == GL_REPLACE || e == GL_MODULATE || e == GL_ADD || e == GL_ADD_SIGNED || e == GL_INTERPOLATE ||
-               (e == GL_SUBTRACT && gl_caps_has_ext("GL_ARB_texture_env_combine"));
+               (e == GL_SUBTRACT && (gl_caps_has_ext("GL_ARB_texture_env_combine") || gl_caps_core(13)));
     case 1:
         return e == GL_TEXTURE || e == GL_CONSTANT || e == GL_PRIMARY_COLOR || e == GL_PREVIOUS ||
                (has_combine4() && (e == GL_ZERO || (e >= GL_TEXTURE0_ARB && e < GL_TEXTURE0_ARB + GL_TEX_UNITS)));
@@ -1417,7 +1417,7 @@ static void tex_env(struct gl_context *c, GLenum target, GLenum pname, const GLf
     }
     if (pname == GL_TEXTURE_ENV_MODE) {
         if (e != GL_MODULATE && e != GL_DECAL && e != GL_BLEND && e != GL_REPLACE &&
-            !(e == GL_ADD && gl_caps_has_ext("GL_EXT_texture_env_add")) &&
+            !(e == GL_ADD && gl_has_envadd()) &&
             !(e == GL_COMBINE && has_combine()) && !(e == GL_COMBINE4_NV && has_combine4())) {
             gl_error_enum(c, pname, e);
             return;

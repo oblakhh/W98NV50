@@ -384,7 +384,7 @@ void gli_DrawPixels(struct gl_context *c, GLsizei width, GLsizei height, GLenum 
         gl_error(c, GL_INVALID_VALUE);
         return;
     }
-    if (!gl_px_ncomp(format) || ((format == GL_BGR_EXT || format == GL_BGRA_EXT) && !gl_caps_has_ext("GL_EXT_bgra")) ||
+    if (!gl_px_ncomp(format) || ((format == GL_BGR_EXT || format == GL_BGRA_EXT) && !gl_has_bgra()) ||
         (!gl_px_esize(type) && type != GL_BITMAP) ||
         (type == GL_BITMAP && format != GL_COLOR_INDEX && format != GL_STENCIL_INDEX)) {
         gl_error_enum(c, format, type);

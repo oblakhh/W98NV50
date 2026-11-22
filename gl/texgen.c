@@ -42,7 +42,7 @@ static int mode_ok(GLenum m, int c)
 {
     if (m == GL_OBJECT_LINEAR || m == GL_EYE_LINEAR) return 1;
     if (m == GL_SPHERE_MAP) return c < 2;
-    if (m == GL_REFLECTION_MAP_ARB || m == GL_NORMAL_MAP_ARB) return c < 3 && gl_caps_has_ext("GL_ARB_texture_cube_map");
+    if (m == GL_REFLECTION_MAP_ARB || m == GL_NORMAL_MAP_ARB) return c < 3 && gl_has_cube();
     return 0;
 }
 

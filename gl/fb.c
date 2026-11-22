@@ -606,7 +606,7 @@ void gli_ReadPixels(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h
         gl_error(c, GL_INVALID_VALUE);
         return;
     }
-    if (!gl_px_ncomp(format) || ((format == GL_BGR_EXT || format == GL_BGRA_EXT) && !gl_caps_has_ext("GL_EXT_bgra")) ||
+    if (!gl_px_ncomp(format) || ((format == GL_BGR_EXT || format == GL_BGRA_EXT) && !gl_has_bgra()) ||
         (!gl_px_esize(type) && type != GL_BITMAP)) {
         gl_error_enum(c, format, type);
         return;

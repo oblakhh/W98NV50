@@ -795,8 +795,65 @@ const struct gl_limit *gl_caps_limit(GLenum pname);
 const GLubyte *gl_caps_string(GLenum name);
 gl_proc gl_caps_get_proc(const char *name);
 /* is the extension reported (an entry that takes its enums asks); under
- * GL_OPT_EXT_TEST also the implemented ones not reported yet (caps.c) */
+ * GL_OPT_EXT_TEST also the implemented ones not reported yet (caps.c).
+ * "GL_VERSION_1_2" and "GL_VERSION_1_3" (glext.in's column of the core
+ * entries) answer gl_caps_core(12) and gl_caps_core(13) */
 int gl_caps_has_ext(const char *name);
+
+/* GL's core is a cap by version (docs/plans/gl13-plan.md 3.1): GL_VERSION
+ * names GL_CORE_REPORTED ("1.1.0", "1.2.1", "1.3.0"); GL_CORE_BUILT is
+ * the version whose features are built, which gl-gpu and the host tests
+ * run under GL_OPT_EXT_TEST before it is reported (the rule of caps.c's
+ * pending[]). The packages' merges raise GL_CORE_BUILT to 12, then 13;
+ * GL_CORE_REPORTED follows each in a commit of caps.c alone, after the
+ * plan's section 9. */
+#define GL_CORE_REPORTED 11
+#define GL_CORE_BUILT    11
+typedef char gl_core_check[GL_CORE_REPORTED <= GL_CORE_BUILT ? 1 : -1];
+/* version v (11, 12, 13) is in force: v <= GL_CORE_REPORTED, or under
+ * GL_OPT_EXT_TEST v <= GL_CORE_BUILT (caps.c) */
+int gl_caps_core(u32 v);
+
+/* The features GL 1.2 and 1.3 make core, which an extension row reaches
+ * already: an entry takes their enums while the row is reported or the
+ * version is in force (docs/plans/gl13-plan.md 3.2) */
+static __inline int gl_has_bgra(void)       /* GL_BGR, GL_BGRA (1.2 3.6.4) */
+{
+    return gl_caps_has_ext("GL_EXT_bgra") || gl_caps_core(12);
+}
+static __inline int gl_has_edge_clamp(void) /* GL_CLAMP_TO_EDGE (1.2 3.8.4) */
+{
+    return gl_caps_has_ext("GL_EXT_texture_edge_clamp") || gl_caps_core(12);
+}
+static __inline int gl_has_texlod(void)     /* GL_TEXTURE_BASE/MAX_LEVEL, GL_TEXTURE_MIN/MAX_LOD (1.2 3.8.3) */
+{
+    return gl_caps_has_ext("GL_SGIS_texture_lod") || gl_caps_core(12);
+}
+static __inline int gl_has_rescale(void)    /* GL_RESCALE_NORMAL (1.2 2.10.3) */
+{
+    return gl_caps_has_ext("GL_EXT_rescale_normal") || gl_caps_core(12);
+}
+static __inline int gl_has_range(void)      /* glDrawRangeElements (1.2 2.8) */
+{
+    return gl_caps_has_ext("GL_EXT_draw_range_elements") || gl_caps_core(12);
+}
+static __inline int gl_has_mtex(void)       /* multitexture (1.3 2.7, 2.8, 2.10.2) */
+{
+    return gl_caps_has_ext("GL_ARB_multitexture") || gl_caps_core(13);
+}
+static __inline int gl_has_cube(void)       /* cube maps (1.3 3.8.6, 3.8.13) */
+{
+    return gl_caps_has_ext("GL_ARB_texture_cube_map") || gl_caps_core(13);
+}
+static __inline int gl_has_envadd(void)     /* GL_ADD (1.3 3.8.12) */
+{
+    return gl_caps_has_ext("GL_EXT_texture_env_add") || gl_caps_core(13);
+}
+static __inline int gl_has_combine(void)    /* GL_COMBINE (1.3 3.8.12; the ARB operand set) */
+{
+    return gl_caps_has_ext("GL_EXT_texture_env_combine") || gl_caps_has_ext("GL_ARB_texture_env_combine") ||
+           gl_caps_core(13);
+}
 
 /* a glGet value (get.c and the getters below): n values and how integer
  * queries convert them (6.1.2) */

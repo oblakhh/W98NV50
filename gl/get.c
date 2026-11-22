@@ -131,12 +131,12 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
     case GL_STEREO: gl_set1(r, GL_K_ENUM, GL_FALSE); return 1;
     case GL_TEXTURE_BINDING_2D: gl_set1(r, GL_K_ENUM, c->bound[c->active_unit]->name); return 1;
     case GL_TEXTURE_BINDING_CUBE_MAP_ARB:
-        if (!gl_caps_has_ext("GL_ARB_texture_cube_map")) break;
+        if (!gl_has_cube()) break;
         gl_set1(r, GL_K_ENUM, c->bound_cube[c->active_unit]->name);
         return 1;
     case GL_ACTIVE_TEXTURE_ARB:
     case GL_CLIENT_ACTIVE_TEXTURE_ARB:
-        if (!gl_caps_has_ext("GL_ARB_multitexture")) break;
+        if (!gl_has_mtex()) break;
         gl_set1(r, GL_K_ENUM, GL_TEXTURE0_ARB + (pname == GL_ACTIVE_TEXTURE_ARB ? c->active_unit : c->client_unit));
         return 1;
     case GL_VERTEX_ARRAY: case GL_NORMAL_ARRAY: case GL_COLOR_ARRAY: case GL_INDEX_ARRAY:
