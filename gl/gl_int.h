@@ -47,9 +47,9 @@
  * reports each only after its scene passed and while its version is in
  * force (pending_limits[], gl_caps_core) */
 #define GL_3D_MAX         512       /* GL_MAX_3D_TEXTURE_SIZE (WP3, tex3d/max-size): 1.2's minimum is 16 */
-#define GL_ELEMENTS_VMAX  32768     /* GL_MAX_ELEMENTS_VERTICES (WP5, arrays/range-max): a draw of this many is one
+#define GL_ELEMENTS_VMAX  32768     /* GL_MAX_ELEMENTS_VERTICES (WP5, core12/range-max): a draw of this many is one
                                      * copy below arrays.c's 3 MiB */
-#define GL_ELEMENTS_IMAX  65536     /* GL_MAX_ELEMENTS_INDICES (WP5, arrays/range-max) */
+#define GL_ELEMENTS_IMAX  65536     /* GL_MAX_ELEMENTS_INDICES (WP5, core12/range-max) */
 
 /* the vertex ring (4.3): 16 MiB in four segments, each guarded by the
  * fence of its last use (hal32/d3d/hw.c's scheme) */

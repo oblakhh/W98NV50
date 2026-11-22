@@ -150,8 +150,8 @@ static const struct gl_limit pending_limits[] = {
      * forms, WP5). GL 1.3's GL_MAX_TEXTURE_UNITS and
      * GL_MAX_CUBE_MAP_TEXTURE_SIZE are the ARB rows' numbers above */
     { GL_MAX_3D_TEXTURE_SIZE, 1, { (GLfloat)GL_3D_MAX, 0.0f }, "tex3d/max-size" },
-    { GL_MAX_ELEMENTS_VERTICES, 1, { (GLfloat)GL_ELEMENTS_VMAX, 0.0f }, "arrays/range-max" },
-    { GL_MAX_ELEMENTS_INDICES, 1, { (GLfloat)GL_ELEMENTS_IMAX, 0.0f }, "arrays/range-max" },
+    { GL_MAX_ELEMENTS_VERTICES, 1, { (GLfloat)GL_ELEMENTS_VMAX, 0.0f }, "core12/range-max" },
+    { GL_MAX_ELEMENTS_INDICES, 1, { (GLfloat)GL_ELEMENTS_IMAX, 0.0f }, "core12/range-max" },
     { GL_ALIASED_POINT_SIZE_RANGE, 2, { 1.0f, GL_POINT_SIZE_MAX }, "wide/points" },
     { GL_ALIASED_LINE_WIDTH_RANGE, 2, { 1.0f, GL_LINE_WIDTH_MAX }, "wide/lines" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */

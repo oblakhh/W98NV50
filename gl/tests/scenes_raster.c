@@ -861,6 +861,14 @@ static void s_wide_lines(struct gls *e)
     g->GetFloatv(GL_LINE_WIDTH_GRANULARITY, &gr);
     gls_say(e, r[0] == 1.0f && r[1] == 10.0f && gr == 0.125f, "GL_LINE_WIDTH_RANGE, _GRANULARITY",
             "%d..%d, %d/1000", (int)r[0], (int)r[1], (int)(gr * 1000 + 0.5f));
+    /* GL 1.2 (3.4): these lines are aliased, clamped to GL_ALIASED_LINE_WIDTH_RANGE's top; gl/ answers
+     * the smooth range (GL 1.1's GL_LINE_WIDTH_RANGE, 1.2's GL_SMOOTH_LINE_WIDTH_RANGE) */
+    if (e->core >= 12) {
+        GLfloat a[2] = { 0, 0 };
+        g->GetFloatv(GL_ALIASED_LINE_WIDTH_RANGE, a);
+        gls_say(e, a[0] == 1.0f && a[1] == r[1], "GL_ALIASED_LINE_WIDTH_RANGE", "%d..%d", (int)a[0], (int)a[1]);
+        r[1] = a[1];
+    }
     cls(e);
     gls_colour_of(1, c, cb);
     gls_col(e, cb);
@@ -886,7 +894,7 @@ static void s_wide_lines(struct gls *e)
     m_wline(e, 4.5, 4.3, 44.5, 20.1, 3, c, 0xffffu, 1, &s);
     line(e, 52.3, 4.5, 40.1, 44.5, 4);
     m_wline(e, 52.3, 4.5, 40.1, 44.5, 4, c, 0xffffu, 1, &s);
-    line(e, 4.5, 40.7, 30.5, 26.7, 12); /* clamped to the range's top, 10 */
+    line(e, 4.5, 40.7, 30.5, 26.7, 12); /* clamped to the (aliased) range's top, 10 */
     m_wline(e, 4.5, 40.7, 30.5, 26.7, r[1] < 12 ? r[1] : 12, c, 0xffffu, 1, &s);
     gls_check(e, "sloped widths 3 and 4, 12 clamped to 10");
     /* 3.4.2: an aliased width is rounded to the nearest integer */
@@ -916,6 +924,13 @@ static void s_wide_points(struct gls *e)
     g->GetFloatv(GL_POINT_SIZE_GRANULARITY, &gr);
     gls_say(e, r[0] == 1.0f && r[1] == 64.0f && gr == 0.0625f, "GL_POINT_SIZE_RANGE, _GRANULARITY",
             "%d..%d, %d/10000", (int)r[0], (int)r[1], (int)(gr * 10000 + 0.5f));
+    /* GL 1.2 (3.3): these points are aliased, clamped to GL_ALIASED_POINT_SIZE_RANGE's top (as lines above) */
+    if (e->core >= 12) {
+        GLfloat a[2] = { 0, 0 };
+        g->GetFloatv(GL_ALIASED_POINT_SIZE_RANGE, a);
+        gls_say(e, a[0] == 1.0f && a[1] == r[1], "GL_ALIASED_POINT_SIZE_RANGE", "%d..%d", (int)a[0], (int)a[1]);
+        r[1] = a[1];
+    }
     cls(e);
     for (i = 0; i < 8; i++) {
         gls_colour_of(i + 1, c, cb);
@@ -936,7 +951,7 @@ static void s_wide_points(struct gls *e)
     point(e, 20.0, 12.0, 70);
     m_point(e, 20.0, 12.0, r[1] < 70 ? r[1] : 70, c);
     g->PointSize(1.0f);
-    gls_check(e, "size 70 clamped to the range's top, 64");
+    gls_check(e, "size 70 clamped to the (aliased) range's top, 64");
 }
 
 /* Smooth lines and points (3.3.2, 3.4.3): white drawn with GL_SRC_ALPHA,
