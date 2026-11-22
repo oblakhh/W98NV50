@@ -165,6 +165,19 @@ static const struct { const char *scene, *why; } known[] = {
     { "spec/fog fog after the colour sum: the highlight", "Mesa's colour sum is not clamped before fog "
                                                           "(ff_fragment_shader.c: an fadd, then st_nir_lower_fog); "
                                                           "1.2.1 3.9 clamps the sum to [0, 1], then 3.10 fogs it" },
+    /* docs/plans/gl13-plan.md WP6, 2026-11-22, Mesa 26.0.8 */
+    { "core13/names glActiveTexture of no unit", "Mesa's glActiveTexture takes units up to its combined image units "
+                                                 "(texstate.c _mesa_max_tex_unit, later versions' rule), beyond "
+                                                 "GL_TEXTURE0 + 31; 1.3 2.7: below GL_MAX_TEXTURE_UNITS" },
+    { "basic/get-all GL_SAMPLE_COVERAGE_INVERT", "Mesa takes GL_SAMPLE_COVERAGE_INVERT as an enable too (enable.c: "
+                                                 "glEnable and glIsEnabled of it); 1.3 4.1.3 and table 6.13: set by "
+                                                 "glSampleCoverage, queried by glGetBooleanv only" },
+    { "basic/get-all every name of the version in force", "as basic/get-all GL_SAMPLE_COVERAGE_INVERT (the one name "
+                                                          "Mesa answers otherwise)" },
+    { "core13/names the selectors after an error", "as core13/names glActiveTexture of no unit: Mesa took the unit" },
+    { "core13/cube-proxy GL_PROXY_TEXTURE_CUBE_MAP while a list is compiled",
+      "Mesa compiles glTexImage2D of GL_PROXY_TEXTURE_CUBE_MAP (dlist.c save_TexImage2D executes only "
+      "GL_PROXY_TEXTURE_2D); 1.3 5.4 names both as executed immediately" },
 };
 static unsigned nknown;
 

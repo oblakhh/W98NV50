@@ -8,7 +8,7 @@
  * the fake clears depth and copies by M2MF, G9; the select and feedback
  * groups are: their results are the buffers, computed on the CPU; and
  * spec/state, state, the raster colour and feedback; core12/ranges and
- * core12/version, state). G8's scenes run with the
+ * core12/version, state; core13's state checks and cube-proxy). G8's scenes run with the
  * pending extensions' entries (GL_OPT_EXT_TEST), as gl-gpu runs them; the
  * scenes' models are checked on the host's Mesa by build/gl-ref. */
 #include "gltest.h"
@@ -16,7 +16,17 @@
 
 static u32 bad_lines, cleared_fail;
 static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "read/depth scissored clears ", "select/",
-                                     "feedback/", "spec/state ", "core12/ranges ", "core12/version " };
+                                     "feedback/", "spec/state ", "core12/ranges ", "core12/version ",
+                                     /* GL 1.3's state checks (the pictures not) */
+                                     "core13/names gl", "core13/names GL_", "core13/names the 32", "core13/names each",
+                                     "core13/names the selectors", "core13/names the two units by",
+                                     "core13/transpose gl", "core13/transpose the transposes",
+                                     "core13/transpose feedback", "core13/multisample-state the ",
+                                     "core13/multisample-state gl", "core13/multisample-state GL_",
+                                     "core13/multisample-state changed", "core13/multisample-state back",
+                                     "core13/multisample-state kept", "core13/multisample-state compiled",
+                                     "core13/compressed GL_", "core13/compressed gl", "core13/compressed the generic formats drawn",
+                                     "core13/cube-proxy " };
 
 static void print(void *ctx, const char *line)
 {
