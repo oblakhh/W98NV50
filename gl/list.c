@@ -377,7 +377,10 @@ void gli_ListBase(struct gl_context *c, GLuint base)
  * (row length, skips, alignment), into rows without gaps; the bytes
  * themselves are kept as given, so GL_UNPACK_SWAP_BYTES and
  * GL_UNPACK_LSB_FIRST are recorded with the image and set again for the
- * replay, whose unpack state is otherwise the packed one (alignment 1). */
+ * replay, whose unpack state is otherwise the packed one (alignment 1). A
+ * 3D image (GL 1.2's glTexImage3D, glTexSubImage3D) is taken as its d
+ * images one after the other, each by the image height and skip images of
+ * that moment (1.2.1 3.8.1), and replayed with both 0. */
 
 #define IMG_HAS   1u
 #define IMG_SWAP  2u
@@ -408,23 +411,24 @@ static u32 img_esize(GLenum type)
 }
 
 /* a node of op with nscal scalar words (the caller's), then the image's
- * flags and its packed rows; NULL: nothing to fill in (no memory, or the
- * image cannot be taken and the list has the command's error instead) */
-static u32 *ls_image(struct gl_context *c, u32 op, u32 nscal, GLsizei w, GLsizei h, GLenum format, GLenum type,
-                     const GLvoid *pixels)
+ * flags and its packed rows (of d images: a 3D image, `three`, else d is
+ * 1); NULL: nothing to fill in (no memory, or the image cannot be taken
+ * and the list has the command's error instead) */
+static u32 *ls_image3(struct gl_context *c, u32 op, u32 nscal, GLsizei w, GLsizei h, GLsizei d, GLenum format,
+                      GLenum type, const GLvoid *pixels, int three)
 {
     const struct gl_pixelstore *ps = &c->unpack;
     const GLubyte *src = (const GLubyte *)pixels;
     u32 n = img_comps(format), s = img_esize(type), a, l, skip_px, skip_rows, flags, *p;
-    u64 stride, row, total;
+    u64 stride, row, total, img_rows, skip_img;
     GLubyte *dst;
-    GLsizei r;
+    GLsizei r, k;
     if (!pixels) {                      /* no image (glTexImage's NULL, a glBitmap that only moves) */
         if (!(p = gl_list_node(c, op, nscal + 1u))) return NULL;
         p[nscal] = 0;
         return p;
     }
-    if (w < 0 || h < 0) {
+    if (w < 0 || h < 0 || d < 0) {
         ls_error(c, GL_INVALID_VALUE);
         return NULL;
     }
@@ -452,7 +456,10 @@ static u32 *ls_image(struct gl_context *c, u32 op, u32 nscal, GLsizei w, GLsizei
         if (s < a) stride = (stride + a - 1u) / a * a;
         row = (u64)(u32)w * n * s;
     }
-    total = row * (u32)h;
+    /* the images' rows apart and the images skipped (1.2.1 3.8.1) */
+    img_rows = three && ps->image_height > 0 ? (u64)(u32)ps->image_height : (u64)(u32)h;
+    skip_img = three && ps->skip_images > 0 ? (u64)(u32)ps->skip_images : 0u;
+    total = row * (u32)h * (u32)d;
     if (total > IMG_BYTES) {
         gl_list_node(c, op, ~0u);       /* marks the list: no memory */
         return NULL;
@@ -464,9 +471,10 @@ static u32 *ls_image(struct gl_context *c, u32 op, u32 nscal, GLsizei w, GLsizei
     p[nscal] = flags;
     dst = (GLubyte *)(p + nscal + 1u);
     if (total) dst[((u32)total + 3u) / 4u * 4u - 1u] = 0;
+    for (k = 0; k < d; k++)
     for (r = 0; r < h; r++) {
-        const GLubyte *sr = src + (skip_rows + (u64)(u32)r) * stride;
-        GLubyte *dr = dst + (u64)(u32)r * row;
+        const GLubyte *sr = src + ((skip_img + (u64)(u32)k) * img_rows + skip_rows + (u64)(u32)r) * stride;
+        GLubyte *dr = dst + ((u64)(u32)k * (u32)h + (u64)(u32)r) * row;
         if (type != GL_BITMAP) {
             memcpy(dr, sr + (u64)skip_px * n * s, (size_t)row);
         } else if (!(skip_px & 7u)) {
@@ -484,6 +492,12 @@ static u32 *ls_image(struct gl_context *c, u32 op, u32 nscal, GLsizei w, GLsizei
     return p;
 }
 
+static u32 *ls_image(struct gl_context *c, u32 op, u32 nscal, GLsizei w, GLsizei h, GLenum format, GLenum type,
+                     const GLvoid *pixels)
+{
+    return ls_image3(c, op, nscal, w, h, 1, format, type, pixels, 0);
+}
+
 /* replay: the image of a node (NULL: none) and the unpack state it is
  * read under; the caller puts `saved` back after the command */
 static const GLvoid *img_begin(struct gl_context *c, const u32 *a, u32 nscal, struct gl_pixelstore *saved)
@@ -491,6 +505,7 @@ static const GLvoid *img_begin(struct gl_context *c, const u32 *a, u32 nscal, st
     u32 flags = a[nscal];
     *saved = c->unpack;
     c->unpack.row_length = c->unpack.skip_rows = c->unpack.skip_pixels = 0;
+    c->unpack.skip_images = c->unpack.image_height = 0;     /* a 3D image's images follow each other */
     c->unpack.alignment = 1;
     c->unpack.swap_bytes = (GLboolean)((flags & IMG_SWAP) ? GL_TRUE : GL_FALSE);
     c->unpack.lsb_first = (GLboolean)((flags & IMG_LSB) ? GL_TRUE : GL_FALSE);
@@ -965,29 +980,56 @@ void gli_CallLists(struct gl_context *c, GLsizei n, GLenum type, const GLvoid *l
     }
 }
 
-/* ------------------------------------------------------------ GL 1.2 and 1.3's images (skeletons) */
+/* ------------------------------------------------------------ GL 1.2 and 1.3's images */
 
-/* The custom commands of GL 1.2 and 1.3 (gl_list.in; docs/plans/gl13-plan.md
- * 3.3): until their package writes the saver (WP3: the 3D images under the
- * unpack state of the moment, image height and skip images included; WP6:
- * imageSize bytes of a compressed image), a node without arguments whose
- * replay is the stub's behaviour, as the command's is */
-static int ls_skeleton(struct gl_context *c, u32 op)
-{
-    gl_list_node(c, op, 0);
-    return GL_LS_DONE(c);
-}
-
+/* GL 1.2's 3D images (docs/plans/gl13-plan.md WP3): w x h x d under the
+ * unpack state of the moment, image height and skip images included
+ * (ls_image3) */
 int gl_ls_TexImage3D(struct gl_context *c, GLenum target, GLint level, GLint internalformat, GLsizei width,
                      GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
 {
-    return ls_skeleton(c, GL_LO_TexImage3D);
+    u32 *p = ls_image3(c, GL_LO_TexImage3D, 9, width, height, depth, format, type, pixels, 1);
+    if (p) {
+        p[0] = target;
+        p[1] = (u32)level;
+        p[2] = (u32)internalformat;
+        p[3] = (u32)width;
+        p[4] = (u32)height;
+        p[5] = (u32)depth;
+        p[6] = (u32)border;
+        p[7] = format;
+        p[8] = type;
+    }
+    return GL_LS_DONE(c);
 }
 
 int gl_ls_TexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset,
                         GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels)
 {
-    return ls_skeleton(c, GL_LO_TexSubImage3D);
+    u32 *p = ls_image3(c, GL_LO_TexSubImage3D, 10, width, height, depth, format, type, pixels, 1);
+    if (p) {
+        p[0] = target;
+        p[1] = (u32)level;
+        p[2] = (u32)xoffset;
+        p[3] = (u32)yoffset;
+        p[4] = (u32)zoffset;
+        p[5] = (u32)width;
+        p[6] = (u32)height;
+        p[7] = (u32)depth;
+        p[8] = format;
+        p[9] = type;
+    }
+    return GL_LS_DONE(c);
+}
+
+/* The custom commands of GL 1.3 (gl_list.in; docs/plans/gl13-plan.md
+ * 3.3): until their package writes the saver (WP6: imageSize bytes of a
+ * compressed image), a node without arguments whose replay is the stub's
+ * behaviour, as the command's is */
+static int ls_skeleton(struct gl_context *c, u32 op)
+{
+    gl_list_node(c, op, 0);
+    return GL_LS_DONE(c);
 }
 
 int gl_ls_CompressedTexImage3D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width,
@@ -1091,8 +1133,19 @@ static void ls_replay_custom(struct gl_context *c, u32 op, const u32 *a)
         gli_Map2f(c, a[0], gl_lf(a[1]), gl_lf(a[2]), (GLint)a[3], (GLint)a[4], gl_lf(a[5]), gl_lf(a[6]), (GLint)a[7],
                   (GLint)a[8], (const GLfloat *)(const void *)(a + 9));
         break;
-    case GL_LO_TexImage3D: case GL_LO_TexSubImage3D:            /* the skeletons (gl_entry_cur: the command) */
-    case GL_LO_CompressedTexImage3D: case GL_LO_CompressedTexImage2D: case GL_LO_CompressedTexImage1D:
+    case GL_LO_TexImage3D:
+        img = img_begin(c, a, 9, &saved);
+        gli_TexImage3D(c, a[0], (GLint)a[1], (GLint)a[2], (GLsizei)a[3], (GLsizei)a[4], (GLsizei)a[5], (GLint)a[6], a[7],
+                       a[8], img);
+        c->unpack = saved;
+        break;
+    case GL_LO_TexSubImage3D:
+        img = img_begin(c, a, 10, &saved);
+        gli_TexSubImage3D(c, a[0], (GLint)a[1], (GLint)a[2], (GLint)a[3], (GLint)a[4], (GLsizei)a[5], (GLsizei)a[6],
+                          (GLsizei)a[7], a[8], a[9], img);
+        c->unpack = saved;
+        break;
+    case GL_LO_CompressedTexImage3D:                            /* the skeletons (gl_entry_cur: the command) */ case GL_LO_CompressedTexImage2D: case GL_LO_CompressedTexImage1D:
     case GL_LO_CompressedTexSubImage3D: case GL_LO_CompressedTexSubImage2D: case GL_LO_CompressedTexSubImage1D:
         gl_stub_hit(gl_entry_cur);
         break;

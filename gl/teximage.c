@@ -4,15 +4,21 @@
  * glTexSubImage2D (GL 1.1 3.8.1-3.8.3, 6.1.3, 6.1.4;
  * docs/history/plans/gl11-plan.md WP4): 1D textures, glCopyTexImage1D/2D,
  * glCopyTexSubImage1D/2D, glGetTexImage, glGetTexLevelParameter, and
- * glGet's GL_TEXTURE_BINDING_1D. The image specification itself is
- * tex.c's (tex_int.h).
+ * glGet's GL_TEXTURE_BINDING_1D; GL 1.2's glTexImage3D, glTexSubImage3D,
+ * glCopyTexSubImage3D and GL_TEXTURE_BINDING_3D (1.2.1 3.8.1, 3.8.2,
+ * 6.1.3, 6.1.4; docs/plans/gl13-plan.md WP3). The image specification
+ * itself is tex.c's (tex_int.h).
  *
  * 1D images are 2D images of height 1 (tex.c), so glTexImage1D and
- * glTexSubImage1D are the 2D calls with one row and no border in t.
+ * glTexSubImage1D are the 2D calls with one row and no border in t. 3D
+ * images are tex.c's image calls with a depth: their slices one after the
+ * other, each read from the client's image of the same number (the image
+ * height and skip images of the unpack state).
  *
  * glCopyTex* (3.8.2): the rectangle of the colour buffer as glCopyPixels
  * would read it, its rows from the lowest up as the texture's rows from
- * t = 0. After gl_fb_resolve (forced FSAA) the rectangle is copied by the
+ * t = 0 (glCopyTexSubImage3D: of slice zoffset; the read-back path only,
+ * the plan's choice). After gl_fb_resolve (forced FSAA) the rectangle is copied by the
  * 2D engine into the staging buffer after GRAPH_SERIALIZE, so every draw
  * queued before has landed, in bands; the CPU makes RGBA bytes of it as
  * glReadPixels does and the rows go into the level as an upload's do (the
@@ -20,14 +26,18 @@
  * leave their texels as they were (their values are undefined, 4.3.2).
  *
  * glGetTexImage (6.1.4): the level copied raw by the 2D engine from its
- * chain into the staging buffer in bands, its texels made RGBA by table
- * 6.1 and packed by the pixel core under the pack state (no pixel
+ * chain into the staging buffer in bands (a 3D level slice by slice, each
+ * the source at its offset: a source layer other than 0 is a DATA_ERROR on
+ * the card, pushbuf/g3d_tex.h), its texels made RGBA by table 6.1 and
+ * packed by the pixel core under the pack state (a 3D level's slices as
+ * the images of 4.3.2: the image height and skip images; no pixel
  * transfer: 6.1.4; a luminance is the group's R, as Mesa reads 6.1.4:
  * texgetimage.c; glReadPixels' L = R + G + B is 4.3.2's for the
  * framebuffer).
  *
- * glGetTexLevelParameter (6.1.3, table 6.18): the width and height with
- * the border, the internal format as given (1 for a level not defined),
+ * glGetTexLevelParameter (6.1.3, table 6.18): the width, height and (GL
+ * 1.2) depth with the border (a 1D or 2D level's depth 1, 0 when not
+ * defined), the internal format as given (1 for a level not defined),
  * the border, and the component sizes of the storage gl/ keeps the base
  * format in (8 bits for every component it has).
  */
@@ -50,14 +60,14 @@ void gli_TexImage1D(struct gl_context *c, GLenum target, GLint level, GLint comp
                     GLint border, GLenum format, GLenum type, const GLvoid *pixels)
 {
     GL_OUTSIDE(c);
-    gl_tex_image(c, 1, target, level, components, width, 1, border, format, type, pixels);
+    gl_tex_image(c, 1, target, level, components, width, 1, 1, border, format, type, pixels);
 }
 
 void gli_TexSubImage1D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLsizei width,
                        GLenum format, GLenum type, const GLvoid *pixels)
 {
     GL_OUTSIDE(c);
-    gl_tex_subimage(c, 1, target, level, xoffset, 0, width, 1, format, type, pixels);
+    gl_tex_subimage(c, 1, target, level, xoffset, 0, 0, width, 1, 1, format, type, pixels);
 }
 
 /* ------------------------------------------------------------ copies from the colour buffer */
@@ -111,9 +121,9 @@ static void fb_row(void *ctx, u32 r, u8 *dst)
 }
 
 /* the read-back path: window rows [g0, g1) x columns [x0, x0 + w) of the
- * colour buffer to texels (tx, ty) .. of level l of face fc */
-static void copy_readback(struct gl_context *c, struct gl_drawable *dr, struct gl_texobj *t, u32 fc, u32 l, u32 tx, u32 ty, u32 x0,
-                          u32 g0, u32 g1, u32 w)
+ * colour buffer to texels (tx, ty) .. of slice tz of level l of face fc */
+static void copy_readback(struct gl_context *c, struct gl_drawable *dr, struct gl_texobj *t, u32 fc, u32 l, u32 tx,
+                          u32 ty, u32 tz, u32 x0, u32 g0, u32 g1, u32 w)
 {
     struct pb *p = gl_scr.pb;
     struct fb_rows k;
@@ -143,7 +153,7 @@ static void copy_readback(struct gl_context *c, struct gl_drawable *dr, struct g
         pb_nv50_2d_surface_tiled(p, 1, dr->color.gpu, 0, dr->d.width, dr->d.height, dr->format);
         pb_nv50_2d_blit(p, 0, 0, w, k.n, x0, top);
         if (gl_idle()) break;
-        if (gl_tex_put_rows(t, fc, l, tx, ty + (g - g0), w, k.n, fb_row, &k)) break;
+        if (gl_tex_put_rows(t, fc, l, tz, tx, ty + (g - g0), w, k.n, fb_row, &k)) break;
     }
     gl_free(k.line);
 }
@@ -161,10 +171,9 @@ static void copy_blit(struct gl_drawable *dr, struct gl_texobj *t, u32 fc, u32 l
                       u32 g1, u32 w)
 {
     const struct gl_tex_image *im = gl_tex_image_of(t, fc, l);
-    const struct g3d_tex_fmt *f = gl_tex_fmt(im->hw);
     struct g3d_tex_level lv;
     struct pb *p = gl_scr.pb;
-    u32 off = g3d_tex_level(f, t->w0, t->h0, l, &lv) + fc * t->face_stride;
+    u32 off = gl_tex_level_of(t, fc, l, &lv);
     u32 fmt = im->hw == GL_TH_RGBA8 ? NV_G80_SURFACE_FORMAT_RGBA8_UNORM : NV_G80_SURFACE_FORMAT_RGBX8_UNORM;
     u32 top = dr->d.height - g1;        /* the drawable row of GL row g1 - 1, the texture's last */
     pb_space(p, 2 + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_CTL_WORDS);
@@ -177,23 +186,27 @@ static void copy_blit(struct gl_drawable *dr, struct gl_texobj *t, u32 fc, u32 l
     gl_scr.tex_flush = 1;
 }
 
-/* the blit path takes the copy: RGB or RGBA storage, no pixel transfer */
-static int blit_ok(const struct gl_context *c, const struct gl_tex_image *im)
+/* the blit path takes the copy: RGB or RGBA storage of a 1D or 2D level,
+ * no pixel transfer (a 3D slice takes the read-back path: the plan's
+ * choice, no second measurement) */
+static int blit_ok(const struct gl_context *c, const struct gl_texobj *t, const struct gl_tex_image *im)
 {
-    if (gl_tex_copy_path == 1 || !gl_px_color_identity(c) || c->dr->bpp != 4) return 0;
+    if (gl_tex_copy_path == 1 || !gl_px_color_identity(c) || c->dr->bpp != 4 || t->target == GL_TEXTURE_3D) return 0;
     return im->hw == GL_TH_RGBA8 || im->hw == GL_TH_RGBX8;
 }
 
 /* CopyTexSubImage's work (3.8.2): the window rectangle (x, y, w, h) into
- * the level's texels from (tx, ty) (interior coordinates: a border texel,
- * at -1 or at the interior's size, is dropped by E4), both clipped */
-static void copy_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, GLint tx, GLint ty, GLint x, GLint y,
-                      GLsizei w, GLsizei h)
+ * the level's texels from (tx, ty) of slice tz (interior coordinates: a
+ * border texel, at -1 or at the interior's size, is dropped by E4 and X2),
+ * both clipped */
+static void copy_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, GLint tx, GLint ty, GLint tz, GLint x,
+                      GLint y, GLsizei w, GLsizei h)
 {
     struct gl_tex_image *im = gl_tex_image_of(t, fc, l);
     struct gl_drawable *dr;
     s64 x0 = x, y0 = y, x1 = (s64)x + w, y1 = (s64)y + h, d;
     if (gl_scr.lost || !c->dr || !w || !h) return;
+    if (t->target == GL_TEXTURE_3D && (tz < 0 || (u32)tz >= im->d)) return;     /* X2: a border slice */
     if (!im->in_bo) {
         if (!(t->logged & 4)) {
             t->logged |= 4;
@@ -216,8 +229,8 @@ static void copy_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, 
     if (x1 <= x0 || y1 <= y0) return;
     gl_fb_resolve(dr);                  /* forced FSAA: the samples into the picture read, once */
     t->version++;
-    if (blit_ok(c, im)) copy_blit(dr, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
-    else copy_readback(c, dr, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
+    if (blit_ok(c, t, im)) copy_blit(dr, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
+    else copy_readback(c, dr, t, fc, l, (u32)tx, (u32)ty, (u32)tz, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
 }
 
 /* 3.8.2: the internal formats of glTexImage but 1, 2, 3 and 4 */
@@ -235,10 +248,11 @@ static void copy_image(struct gl_context *c, u32 dims, GLenum target, GLint leve
 {
     struct gl_tex_target tt;
     GL_OUTSIDE(c);
-    if (!gl_tex_target_of(c, target, dims, 0, &tt)) return;
+    if (!gl_tex_target_of(c, target, dims == 1 ? GL_TT_1D : GL_TT_2D, 0, &tt)) return;
     if (!copy_internal_ok(c, (GLint)internal)) return;
     /* the level defined as glTexImage defines it, then its texels copied */
-    if (!gl_tex_image(c, dims, target, level, (GLint)internal, w, h, border, GL_RGBA, GL_UNSIGNED_BYTE, NULL)) return;
+    if (!gl_tex_image(c, dims, target, level, (GLint)internal, w, h, 1, border, GL_RGBA, GL_UNSIGNED_BYTE, NULL))
+        return;
     if (border) {                       /* E4: the interior is (x + 1, y + 1) on; a 1D image has no border in t */
         x += 1;
         w -= 2;
@@ -247,17 +261,17 @@ static void copy_image(struct gl_context *c, u32 dims, GLenum target, GLint leve
             h -= 2;
         }
     }
-    copy_rect(c, tt.obj, tt.face, (u32)level, 0, 0, x, y, w, h);
+    copy_rect(c, tt.obj, tt.face, (u32)level, 0, 0, 0, x, y, w, h);
 }
 
-static void copy_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level, GLint xoff, GLint yoff, GLint x,
-                          GLint y, GLsizei w, GLsizei h)
+static void copy_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level, GLint xoff, GLint yoff,
+                          GLint zoff, GLint x, GLint y, GLsizei w, GLsizei h)
 {
     struct gl_tex_target tt;
     struct gl_tex_image *im;
-    s64 b, bh;
+    s64 b, bh, bd, id;
     GL_OUTSIDE(c);
-    if (!gl_tex_target_of(c, target, dims, 0, &tt)) return;
+    if (!gl_tex_target_of(c, target, 1u << (dims - 1), 0, &tt)) return;
     if (level < 0 || level >= GL_TEX_LEVELS) {
         gl_error(c, GL_INVALID_VALUE);
         return;
@@ -269,12 +283,15 @@ static void copy_subimage(struct gl_context *c, u32 dims, GLenum target, GLint l
     }
     b = im->border;
     bh = dims == 1 ? 0 : b;
-    if (w < 0 || h < 0 || xoff < -b || yoff < -bh || (s64)xoff + w > (s64)im->w + b ||
-        (s64)yoff + h > (s64)im->h + bh) {
+    bd = dims == 3 ? b : 0;
+    id = dims == 3 ? (s64)im->d : 1;
+    /* 1.2.1 3.8.2: zoffset within [-b, d - b) of the depth d with the border */
+    if (w < 0 || h < 0 || xoff < -b || yoff < -bh || zoff < -bd || (s64)xoff + w > (s64)im->w + b ||
+        (s64)yoff + h > (s64)im->h + bh || (s64)zoff + 1 > id + bd) {
         gl_error(c, GL_INVALID_VALUE);
         return;
     }
-    copy_rect(c, tt.obj, tt.face, (u32)level, xoff, yoff, x, y, w, h);
+    copy_rect(c, tt.obj, tt.face, (u32)level, xoff, yoff, zoff, x, y, w, h);
 }
 
 void gli_CopyTexImage1D(struct gl_context *c, GLenum target, GLint level, GLenum internalFormat, GLint x, GLint y,
@@ -292,13 +309,13 @@ void gli_CopyTexImage2D(struct gl_context *c, GLenum target, GLint level, GLenum
 void gli_CopyTexSubImage1D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint x, GLint y,
                            GLsizei width)
 {
-    copy_subimage(c, 1, target, level, xoffset, 0, x, y, width, 1);
+    copy_subimage(c, 1, target, level, xoffset, 0, 0, x, y, width, 1);
 }
 
 void gli_CopyTexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint x,
                            GLint y, GLsizei width, GLsizei height)
 {
-    copy_subimage(c, 2, target, level, xoffset, yoffset, x, y, width, height);
+    copy_subimage(c, 2, target, level, xoffset, yoffset, 0, x, y, width, height);
 }
 
 /* ------------------------------------------------------------ glGetTexImage */
@@ -331,10 +348,10 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
     const struct g3d_tex_fmt *f;
     struct g3d_tex_level lv;
     struct pb *p = gl_scr.pb;
-    u32 nc, e, spitch, band, y0, n, r, off, lum;
+    u32 nc, e, spitch, band, y0, n, r, off, lum, z, nz, stop;
     u8 *line;
     GL_OUTSIDE(c);
-    if (!gl_tex_target_of(c, target, 3, 0, &tt)) return;
+    if (!gl_tex_target_of(c, target, GL_TT_ANY, 0, &tt)) return;
     if (level < 0 || level >= GL_TEX_LEVELS) {
         gl_error(c, GL_INVALID_VALUE);
         return;
@@ -358,7 +375,8 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
         return;
     }
     f = gl_tex_fmt(im->hw);
-    off = g3d_tex_level(f, t->w0, t->h0, (u32)level, &lv) + tt.face * t->face_stride;
+    off = gl_tex_level_of(t, tt.face, (u32)level, &lv);
+    nz = tt.dims == 3 ? im->d : 1;
     lum = format == GL_LUMINANCE || format == GL_LUMINANCE_ALPHA;
     spitch = pitch_of(im->w, f->bpb);
     band = GL_STAGING_SIZE / spitch;
@@ -366,20 +384,28 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
         gl_error(c, GL_OUT_OF_MEMORY);
         return;
     }
-    /* rows in increasing t, the first texel row first (6.1.4) */
+    /* rows in increasing t, the first texel row first (6.1.4); a 3D
+     * level's slices in increasing r, each an image of 4.3.2. A slice is
+     * the 2D engine's source at its offset (layer 0) */
+    for (z = 0, stop = 0; z < nz && !stop; z++)
     for (y0 = 0; y0 < im->h; y0 += n) {
         n = im->h - y0 < band ? im->h - y0 : band;
         pb_space(p, 2 + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_WORDS);
         pb_method1(p, S3D, NV50_3D_GRAPH_SERIALIZE, 0);    /* the uploads and copies queued before have landed */
         pb_nv50_2d_surface(p, 0, gl_scr.staging.gpu, spitch, im->w, n, f->copy);
-        pb_nv50_2d_surface_tiled(p, 1, t->bo.gpu + off, lv.tile_mode, lv.bx, lv.by, f->copy);
+        pb_nv50_2d_surface_tiled3d(p, 1, t->bo.gpu + off + g3d_tex_zslice(&lv, z), lv.tile_mode, lv.depth, 0, lv.bx,
+                                   lv.by, f->copy);
         pb_nv50_2d_blit(p, 0, 0, im->w, n, 0, y0);
-        if (gl_idle()) break;
+        if (gl_idle()) {
+            stop = 1;
+            break;
+        }
         for (r = 0; r < n; r++) {
             u8 *rgba = line + im->w * 4u;
             memcpy(line, (const u8 *)gl_scr.staging.cpu + (u64)r * spitch, im->w * f->bpb);
             u32 i, bit;
-            u8 *dst = (u8 *)gl_px_row(&c->pack, im->w, im->h, format, type, pixels, y0 + r, &bit);
+            u8 *dst = tt.dims == 3 ? (u8 *)gl_px_row3(&c->pack, im->w, im->h, format, type, pixels, z, y0 + r, &bit)
+                                   : (u8 *)gl_px_row(&c->pack, im->w, im->h, format, type, pixels, y0 + r, &bit);
             gl_tex_stored_to_rgba(im->hw, im->base, line, rgba, im->w);
             /* a luminance is the group's R (above): the pack's L = R + G + B with G = B = 0 */
             if (lum)
@@ -425,16 +451,20 @@ static int level_param(struct gl_context *c, GLenum target, GLint level, GLenum 
         gl_error(c, GL_INVALID_OPERATION);
         return 0;
     }
-    if (!gl_tex_target_of(c, target, 3, 1, &tt)) return 0;
+    if (!gl_tex_target_of(c, target, GL_TT_ANY, 1, &tt)) return 0;
     if (level < 0 || level >= GL_TEX_LEVELS) {
         gl_error(c, GL_INVALID_VALUE);
         return 0;
     }
-    one_d = target == GL_TEXTURE_1D || target == GL_PROXY_TEXTURE_1D;
+    one_d = tt.dims == 1;
     im = tt.obj ? gl_tex_image_of(tt.obj, tt.face, (u32)level) : &tt.proxy[level];
     switch (pname) {
     case GL_TEXTURE_WIDTH: *v = im->w ? (GLint)(im->w + 2u * im->border) : 0; return 1;
     case GL_TEXTURE_HEIGHT: *v = im->w ? (GLint)(one_d ? 1u : im->h + 2u * im->border) : 0; return 1;
+    case GL_TEXTURE_DEPTH:              /* GL 1.2 (table 6.18): a 1D or 2D level's is 1 */
+        if (!gl_has_tex3d()) break;
+        *v = im->w ? (GLint)(tt.dims == 3 ? im->d + 2u * im->border : 1u) : 0;
+        return 1;
     case GL_TEXTURE_COMPONENTS: *v = im->w ? im->internal : 1; return 1;    /* = GL_TEXTURE_INTERNAL_FORMAT */
     case GL_TEXTURE_BORDER: *v = im->w ? im->border : 0; return 1;
     case GL_TEXTURE_RED_SIZE: case GL_TEXTURE_GREEN_SIZE: case GL_TEXTURE_BLUE_SIZE: case GL_TEXTURE_ALPHA_SIZE:
@@ -458,28 +488,31 @@ void gli_GetTexLevelParameteriv(struct gl_context *c, GLenum target, GLint level
     if (level_param(c, target, level, pname, &v) && params) *params = v;
 }
 
-/* ------------------------------------------------------------ GL 1.2's 3D images (skeletons) */
+/* ------------------------------------------------------------ GL 1.2's 3D images */
 
-/* glTexImage3D, glTexSubImage3D, glCopyTexSubImage3D (GL 1.2 3.8.1,
- * 3.8.2; docs/plans/gl13-plan.md WP3): the stub's behaviour until WP3
- * builds them. glext.in hands them out (and their EXT names) only while
- * GL 1.2 (GL_EXT_texture3D) is in force */
+/* glTexImage3D, glTexSubImage3D, glCopyTexSubImage3D (1.2.1 3.8.1,
+ * 3.8.2): tex.c's image calls of dimensionality 3 and the copy into slice
+ * zoffset. glext.in hands them out (and the first two's EXT names) only
+ * while GL 1.2 or GL_EXT_texture3D is in force; their targets
+ * (GL_TEXTURE_3D, GL_PROXY_TEXTURE_3D) likewise (gl_has_tex3d) */
 void gli_TexImage3D(struct gl_context *c, GLenum target, GLint level, GLint internalformat, GLsizei width,
                     GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
 {
-    gl_stub_hit(gl_entry_cur);
+    GL_OUTSIDE(c);
+    gl_tex_image(c, 3, target, level, internalformat, width, height, depth, border, format, type, pixels);
 }
 
 void gli_TexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset,
                        GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels)
 {
-    gl_stub_hit(gl_entry_cur);
+    GL_OUTSIDE(c);
+    gl_tex_subimage(c, 3, target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels);
 }
 
 void gli_CopyTexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset,
                            GLint zoffset, GLint x, GLint y, GLsizei width, GLsizei height)
 {
-    gl_stub_hit(gl_entry_cur);
+    copy_subimage(c, 3, target, level, xoffset, yoffset, zoffset, x, y, width, height);
 }
 
 /* ------------------------------------------------------------ hooks (gl_int.h) */
@@ -488,6 +521,10 @@ int gl_teximage_get(struct gl_context *c, GLenum pname, struct gl_val *r)
 {
     if (pname == GL_TEXTURE_BINDING_1D) {
         gl_set1(r, GL_K_ENUM, c->bound_1d[c->active_unit]->name);
+        return 1;
+    }
+    if (pname == GL_TEXTURE_BINDING_3D && gl_has_tex3d()) {
+        gl_set1(r, GL_K_ENUM, c->bound_3d[c->active_unit]->name);
         return 1;
     }
     return 0;

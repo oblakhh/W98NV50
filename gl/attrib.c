@@ -219,8 +219,8 @@ static u32 dirty_of(u32 mask)
 
 /* ------------------------------------------------------------ the entries */
 
-enum { TT_1D, TT_2D, TT_CUBE, TT_N };
-static const GLenum tt_target[TT_N] = { GL_TEXTURE_1D, GL_TEXTURE_2D, GL_TEXTURE_CUBE_MAP_ARB };
+enum { TT_1D, TT_2D, TT_CUBE, TT_3D, TT_N };
+static const GLenum tt_target[TT_N] = { GL_TEXTURE_1D, GL_TEXTURE_2D, GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_3D };
 
 /* a bound texture object's parameters (table 6.15 and the extensions'
  * additions: GL_TEXTURE_BIT) */
@@ -270,7 +270,7 @@ struct gl_cattrib_entry {
 
 static struct gl_texobj *bound_of(const struct gl_context *c, u32 u, u32 t)
 {
-    return t == TT_1D ? c->bound_1d[u] : t == TT_2D ? c->bound[u] : c->bound_cube[u];
+    return t == TT_1D ? c->bound_1d[u] : t == TT_2D ? c->bound[u] : t == TT_CUBE ? c->bound_cube[u] : c->bound_3d[u];
 }
 
 static void save_params(struct gl_texparams *p, const struct gl_texobj *o)

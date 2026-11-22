@@ -118,7 +118,8 @@ static void enables(void)
         GL_TEXTURE_2D, GL_CLIP_PLANE0, GL_CLIP_PLANE5, GL_FOG, GL_LIGHTING, GL_NORMALIZE, GL_COLOR_MATERIAL, GL_LIGHT0,
         GL_LIGHT7, GL_TEXTURE_GEN_S, GL_TEXTURE_GEN_Q, GL_LINE_STIPPLE, GL_POLYGON_STIPPLE, GL_POLYGON_SMOOTH,
         GL_COLOR_LOGIC_OP, GL_TEXTURE_1D, GL_AUTO_NORMAL, GL_INDEX_LOGIC_OP, GL_MAP1_COLOR_4, GL_MAP1_VERTEX_4,
-        GL_MAP2_TEXTURE_COORD_2, GL_MAP2_VERTEX_4, GL_RESCALE_NORMAL_EXT, GL_TEXTURE_CUBE_MAP_ARB };
+        GL_MAP2_TEXTURE_COORD_2, GL_MAP2_VERTEX_4, GL_RESCALE_NORMAL_EXT, GL_TEXTURE_CUBE_MAP_ARB,
+        GL_TEXTURE_3D };                /* GL 1.2's, here GL_EXT_texture3D's pending row */
     u32 i, u;
     for (i = 0; i < sizeof caps / sizeof caps[0]; i++) {
         int cap = gl_cap_index(caps[i]);
@@ -344,6 +345,28 @@ static void texture(void)
     G(BindTexture)(GL_TEXTURE_2D, names[0]);
     G(GetTexParameterfv)(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, fv);
     CHECK(fv[0] == 0.0f && fv[3] == 0.0f);
+    /* GL 1.2's 3D binding and its texture's GL_TEXTURE_WRAP_R (GL_EXT_texture3D's pending row here) */
+    {
+        struct gl_texobj *t3;
+        G(BindTexture)(GL_TEXTURE_3D, names[1]);
+        CHECK(G(GetError)() == GL_INVALID_OPERATION);   /* a 2D texture's name */
+        G(BindTexture)(GL_TEXTURE_3D, 40);
+        t3 = C->bound_3d[0];
+        G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP);
+        G(PushAttrib)(GL_TEXTURE_BIT);
+        G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        G(BindTexture)(GL_TEXTURE_3D, 41);
+        G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);   /* not bound at the push: stays */
+        G(PopAttrib)();
+        CHECK(C->bound_3d[0] == t3 && t3->wrap_r == GL_CLAMP && G(GetError)() == GL_NO_ERROR);
+        G(BindTexture)(GL_TEXTURE_3D, 41);
+        CHECK(C->bound_3d[0]->wrap_r == GL_CLAMP_TO_EDGE);
+        G(BindTexture)(GL_TEXTURE_3D, 0);
+        {
+            GLuint n3[2] = { 40, 41 };
+            G(DeleteTextures)(2, n3);
+        }
+    }
     /* a name deleted since the push is bound anew, as an empty object */
     G(PushAttrib)(GL_TEXTURE_BIT);
     G(DeleteTextures)(1, &names[0]);

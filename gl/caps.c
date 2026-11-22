@@ -178,7 +178,8 @@ static int ext_test(void)
 const struct gl_limit *gl_caps_limit(GLenum pname)
 {
     u32 i;
-    if (!gl_caps_core(limit_core(pname))) return NULL;
+    /* GL_MAX_3D_TEXTURE_SIZE is also GL_EXT_texture3D's (_EXT, the same number) */
+    if (pname == GL_MAX_3D_TEXTURE_SIZE ? !gl_has_tex3d() : !gl_caps_core(limit_core(pname))) return NULL;
     if (ext_test())
         for (i = 0; pending_limits[i].test; i++)
             if (pending_limits[i].pname == pname) return &pending_limits[i];

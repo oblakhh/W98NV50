@@ -5,9 +5,15 @@
  * through glCopyTex*'s staging copy, the y flip and the conversion into
  * every storage format, and a level through glGetTexImage's copy out and
  * pack; 1D textures, proxies, borders (E4), glGetTexLevelParameter,
- * priorities and residency, the errors GL 1.1 gives. */
+ * priorities and residency, the errors GL 1.1 gives. GL 1.2's 3D textures
+ * (docs/plans/gl13-plan.md WP3): the slices in the fake's 3D layout under
+ * the image height and skip images, sub-images, borders (X2), the chain,
+ * glGetTexImage, glCopyTexSubImage3D, proxies, the errors of 1.2.1 3.8.1
+ * and 3.8.2, the TIC and TSC entries, the program, the enables' order and
+ * GL_TEXTURE_BIT. */
 #include "gltest.h"
 #include "tex_int.h"
+#include "ir/ir.h"
 
 static GLenum err(void)
 {
@@ -368,6 +374,369 @@ static void unpack(void)
     teardown();
 }
 
+/* ------------------------------------------------------------ GL 1.2's 3D textures (docs/plans/gl13-plan.md WP3) */
+
+#define X(name) ((gl_pfn_##name)gl_ext_table[GL_X_##name])
+#define S3 NV50_SUBCH_3D
+
+/* texel (x, y) of slice z of level l of 3D texture t, as stored: the
+ * fake's layout (written apart from pushbuf/g3d_tex.c's) */
+static const u8 *stored3d(struct gl_texobj *t, u32 l, u32 x, u32 y, u32 z)
+{
+    const struct g3d_tex_fmt *f = gl_tex_fmt(t->img[l].hw);
+    struct g3d_tex_level lv;
+    u32 off = g3d_tex_level3d(f, t->w0, t->h0, t->d0, l, &lv);
+    u8 *base = (u8 *)fake_cpu(&F, t->bo.gpu);
+    if (!base) return NULL;
+    return base + off + fake_surf_off3d(lv.pitch, f->bpb, lv.tile_mode, lv.by, x, y, z);
+}
+
+/* group (i, j) of image k of a client image of w x h groups of 4 bytes,
+ * images `ih` rows apart, under row length rl and the skips */
+static const u8 *cl3(const u8 *img, u32 rl, u32 ih, u32 sp, u32 sr, u32 si, u32 i, u32 j, u32 k)
+{
+    return img + (((si + k) * ih + sr + j) * rl + sp + i) * 4u;
+}
+
+/* every texel of a w x h rectangle of slice tz of level 0 from window (x, y): bad texels */
+static int compare_copy3(struct gl_texobj *t, u32 tz, u32 tx, u32 ty, int x, int y, u32 w, u32 h)
+{
+    u32 i, j;
+    int bad = 0;
+    G(Finish)();
+    for (j = 0; j < h; j++)
+        for (i = 0; i < w; i++) {
+            GLubyte c[4];
+            const u8 *p = stored3d(t, 0, tx + i, ty + j, tz);
+            colour(x + (int)i, y + (int)j, c, 4);
+            if (!p || memcmp(p, c, 4)) bad++;
+        }
+    return bad;
+}
+
+static void draw_tri(void)
+{
+    G(Begin)(GL_TRIANGLES);
+    G(TexCoord3f)(0.5f, 0.5f, 0.5f);
+    G(Vertex2f)(0, 0); G(Vertex2f)(1, 0); G(Vertex2f)(0, 1);
+    G(End)();
+    G(Flush)();
+}
+
+static const u32 *tic_words(u32 i) { return (const u32 *)((u8 *)fake_cpu(&F, gl_scr.txc.gpu) + i * 32); }
+static const u32 *tsc_words(u32 i) { return (const u32 *)((u8 *)fake_cpu(&F, gl_scr.txc.gpu) + G3D_TSC_OFF + i * 32); }
+
+/* the images: unpack image height and skip images, sub-images, a border
+ * (X2), the chain's levels, glGetTexImage under the pack's image fields,
+ * glCopyTexSubImage3D into a slice, proxies, glGetTexLevelParameter, the
+ * errors of 1.2.1 3.8.1 and 3.8.2 */
+static void tex3d_images(void)
+{
+    static u8 img[8 * 6 * 7 * 4], out[8 * 6 * 7 * 4 + 64];
+    struct gl_texobj *t;
+    u32 i, j, k, bad;
+    GLint b = -1;
+    setup_opts = GL_OPT_EXT_TEST;       /* GL_EXT_texture3D's row, pending: GL 1.2's 3D textures at core 11 too */
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    setup_opts = 0;
+    for (i = 0; i < sizeof img; i++) img[i] = (u8)(i * 7 + 3);
+    G(BindTexture)(GL_TEXTURE_3D, 5);
+    t = C->bound_3d[0];
+    CHECK(err() == GL_NO_ERROR && t->name == 5 && t->target == GL_TEXTURE_3D);
+    G(GetIntegerv)(GL_TEXTURE_BINDING_3D, &b);
+    CHECK(b == 5);
+    /* 4 x 2 x 4 from a client image of 8 x 6 groups a row, images 5 rows apart (image height), one image skipped */
+    G(PixelStorei)(GL_UNPACK_ROW_LENGTH, 8);
+    G(PixelStorei)(GL_UNPACK_IMAGE_HEIGHT, 5);
+    G(PixelStorei)(GL_UNPACK_SKIP_IMAGES, 1);
+    G(PixelStorei)(GL_UNPACK_SKIP_ROWS, 2);
+    G(PixelStorei)(GL_UNPACK_SKIP_PIXELS, 3);
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 4, 2, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    G(Finish)();
+    CHECK(err() == GL_NO_ERROR && t->w0 == 4 && t->h0 == 2 && t->d0 == 4 && t->nlvl == 3 && t->img[0].d == 4);
+    CHECK(t->bo.size >= g3d_tex_size3d(gl_tex_fmt(GL_TH_RGBA8), 4, 2, 4, 3));
+    for (bad = 0, k = 0; k < 4; k++)
+        for (j = 0; j < 2; j++)
+            for (i = 0; i < 4; i++)
+                if (memcmp(stored3d(t, 0, i, j, k), cl3(img, 8, 5, 3, 2, 1, i, j, k), 4)) bad++;
+    CHECKF(bad == 0, "%u texels wrong", bad);
+    /* a sub-image of 2 x 1 x 2 at (1, 1, 2) under the same store */
+    X(TexSubImage3D)(GL_TEXTURE_3D, 0, 1, 1, 2, 2, 1, 2, GL_RGBA, GL_UNSIGNED_BYTE, img + 16);
+    G(Finish)();
+    for (bad = 0, k = 0; k < 4; k++)
+        for (j = 0; j < 2; j++)
+            for (i = 0; i < 4; i++) {
+                int in = i >= 1 && i < 3 && j == 1 && k >= 2;
+                const u8 *w = in ? cl3(img + 16, 8, 5, 3, 2, 1, i - 1, 0, k - 2) : cl3(img, 8, 5, 3, 2, 1, i, j, k);
+                if (memcmp(stored3d(t, 0, i, j, k), w, 4)) bad++;
+            }
+    CHECKF(err() == GL_NO_ERROR && bad == 0, "%u texels wrong", bad);
+    G(PixelStorei)(GL_UNPACK_ROW_LENGTH, 0);
+    G(PixelStorei)(GL_UNPACK_IMAGE_HEIGHT, 0);
+    G(PixelStorei)(GL_UNPACK_SKIP_IMAGES, 0);
+    G(PixelStorei)(GL_UNPACK_SKIP_ROWS, 0);
+    G(PixelStorei)(GL_UNPACK_SKIP_PIXELS, 0);
+    /* the chain: levels 1 (2 x 1 x 2) and 2 (1 x 1 x 1); the depth halves with the rest */
+    X(TexImage3D)(GL_TEXTURE_3D, 1, GL_RGBA, 2, 1, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    X(TexImage3D)(GL_TEXTURE_3D, 2, GL_RGBA, 1, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, img + 64);
+    G(Finish)();
+    CHECK(err() == GL_NO_ERROR && t->img[1].in_bo && t->img[2].in_bo && !memcmp(stored3d(t, 1, 1, 0, 1), img + 12, 4) &&
+          !memcmp(stored3d(t, 2, 0, 0, 0), img + 64, 4));
+    G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    CHECK(gl_tex_complete(t));
+    X(TexImage3D)(GL_TEXTURE_3D, 1, GL_RGBA, 2, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);  /* a depth that does not halve */
+    CHECK(err() == GL_NO_ERROR && !t->img[1].in_bo && !gl_tex_complete(t));
+    X(TexImage3D)(GL_TEXTURE_3D, 1, GL_RGBA, 2, 1, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(gl_tex_complete(t));
+    /* glGetTexImage of each level; under the pack's image height and skip images */
+    memset(out, 0xcd, sizeof out);
+    G(GetTexImage)(GL_TEXTURE_3D, 1, GL_RGBA, GL_UNSIGNED_BYTE, out);
+    CHECK(err() == GL_NO_ERROR && !memcmp(out, img, 16) && out[16] == 0xcd);
+    memset(out, 0xcd, sizeof out);
+    G(PixelStorei)(GL_PACK_IMAGE_HEIGHT, 3);
+    G(PixelStorei)(GL_PACK_SKIP_IMAGES, 2);
+    G(GetTexImage)(GL_TEXTURE_3D, 0, GL_RGBA, GL_UNSIGNED_BYTE, out);
+    for (bad = 0, k = 0; k < 4; k++)
+        for (j = 0; j < 3; j++)
+            for (i = 0; i < 4; i++) {
+                const u8 *g = out + (((2 + k) * 3 + j) * 4 + i) * 4;
+                if (j == 2 ? g[0] != 0xcd : memcmp(g, stored3d(t, 0, i, j, k), 4)) bad++;
+            }
+    CHECKF(err() == GL_NO_ERROR && bad == 0 && out[0] == 0xcd, "%u groups wrong", bad);
+    G(PixelStorei)(GL_PACK_IMAGE_HEIGHT, 0);
+    G(PixelStorei)(GL_PACK_SKIP_IMAGES, 0);
+    /* a luminance 3D texture: one byte a texel */
+    G(BindTexture)(GL_TEXTURE_3D, 6);
+    G(PixelStorei)(GL_UNPACK_ALIGNMENT, 1);
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_LUMINANCE, 8, 4, 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, img);
+    G(PixelStorei)(GL_UNPACK_ALIGNMENT, 4);
+    G(Finish)();
+    t = C->bound_3d[0];
+    for (bad = 0, k = 0; k < 2; k++)
+        for (j = 0; j < 4; j++)
+            for (i = 0; i < 8; i++)
+                if (*stored3d(t, 0, i, j, k) != img[(k * 4 + j) * 8 + i]) bad++;
+    CHECKF(err() == GL_NO_ERROR && bad == 0 && t->chain_hw == GL_TH_L8, "%u texels wrong", bad);
+    /* a border (X2): the interior stored, the sizes keep it; a sub-image on the border slice dropped */
+    G(BindTexture)(GL_TEXTURE_3D, 7);
+    t = C->bound_3d[0];
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGB, 4, 4, 3, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    G(Finish)();
+    CHECK(err() == GL_NO_ERROR && t->w0 == 2 && t->h0 == 2 && t->d0 == 1 && lvp(GL_TEXTURE_3D, 0, GL_TEXTURE_DEPTH) == 3 &&
+          lvp(GL_TEXTURE_3D, 0, GL_TEXTURE_WIDTH) == 4 && lvp(GL_TEXTURE_3D, 0, GL_TEXTURE_BORDER) == 1);
+    CHECK(!memcmp(stored3d(t, 0, 1, 0, 0), cl3(img, 4, 4, 1, 1, 1, 1, 0, 0), 3));
+    X(TexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, -1, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, img + 100);
+    G(Finish)();
+    CHECK(err() == GL_NO_ERROR && !memcmp(stored3d(t, 0, 0, 0, 0), cl3(img, 4, 4, 1, 1, 1, 0, 0, 0), 3));
+    X(TexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, -2, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(TexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, 1, 1, 1, 2, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_VALUE);   /* z + d > d_s - b_s = 2 */
+    /* glGetTexLevelParameter: GL_TEXTURE_DEPTH of the other targets (1, 0 undefined) */
+    G(BindTexture)(GL_TEXTURE_2D, 8);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_DEPTH) == 1 && lvp(GL_TEXTURE_2D, 1, GL_TEXTURE_DEPTH) == 0 &&
+          lvp(GL_TEXTURE_1D, 0, GL_TEXTURE_DEPTH) == 0 && lvp(GL_TEXTURE_3D, 5, GL_TEXTURE_DEPTH) == 0 &&
+          err() == GL_NO_ERROR);
+    /* glCopyTexSubImage3D: a window rectangle into slice 1 of a 4 x 4 x 2 texture (the read-back path) */
+    G(BindTexture)(GL_TEXTURE_3D, 9);
+    t = C->bound_3d[0];
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 4, 4, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    G(Clear)(GL_COLOR_BUFFER_BIT);
+    G(Finish)();
+    paint();
+    X(CopyTexSubImage3D)(GL_TEXTURE_3D, 0, 1, 0, 1, 5, 3, 2, 3);
+    CHECK(err() == GL_NO_ERROR && compare_copy3(t, 1, 1, 0, 5, 3, 2, 3) == 0);
+    CHECK(!memcmp(stored3d(t, 0, 0, 0, 1), cl3(img, 4, 4, 0, 0, 0, 0, 0, 1), 4) &&
+          !memcmp(stored3d(t, 0, 1, 0, 0), cl3(img, 4, 4, 0, 0, 0, 1, 0, 0), 4));
+    X(CopyTexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, 2, 0, 0, 1, 1);
+    CHECK(err() == GL_INVALID_VALUE);   /* zoffset beyond the depth */
+    X(CopyTexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, -1, 0, 0, 1, 1);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(CopyTexSubImage3D)(GL_TEXTURE_3D, 3, 0, 0, 0, 0, 0, 1, 1);
+    CHECK(err() == GL_INVALID_OPERATION);   /* no such level */
+    X(CopyTexSubImage3D)(GL_TEXTURE_2D, 0, 0, 0, 0, 0, 0, 1, 1);
+    CHECK(err() == GL_INVALID_ENUM);
+    /* proxies: recorded, zeroed beyond GL_3D_MAX or 256 MiB */
+    X(TexImage3D)(GL_PROXY_TEXTURE_3D, 0, GL_RGBA, 512, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_PROXY_TEXTURE_3D, 0, GL_TEXTURE_WIDTH) == 512 &&
+          lvp(GL_PROXY_TEXTURE_3D, 0, GL_TEXTURE_DEPTH) == 16 && lvp(GL_PROXY_TEXTURE_3D, 0, GL_TEXTURE_RED_SIZE) == 8);
+    X(TexImage3D)(GL_PROXY_TEXTURE_3D, 0, GL_RGBA, 1024, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_PROXY_TEXTURE_3D, 0, GL_TEXTURE_WIDTH) == 0 &&
+          lvp(GL_PROXY_TEXTURE_3D, 0, GL_TEXTURE_DEPTH) == 0);
+    X(TexImage3D)(GL_PROXY_TEXTURE_3D, 0, GL_RGBA, 512, 512, 512, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_PROXY_TEXTURE_3D, 0, GL_TEXTURE_WIDTH) == 0);     /* 512 MiB */
+    X(TexImage3D)(GL_PROXY_TEXTURE_3D, 0, GL_LUMINANCE, 512, 512, 512, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_PROXY_TEXTURE_3D, 0, GL_TEXTURE_WIDTH) == 512);   /* 146 MiB */
+    X(TexImage3D)(GL_PROXY_TEXTURE_3D, 1, GL_RGBA, 512, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_PROXY_TEXTURE_3D, 1, GL_TEXTURE_WIDTH) == 0);     /* beyond level 1's 256 */
+    G(GetTexImage)(GL_PROXY_TEXTURE_3D, 0, GL_RGBA, GL_UNSIGNED_BYTE, out);
+    CHECK(err() == GL_INVALID_ENUM);
+    /* the errors of 3.8.1 */
+    X(TexImage3D)(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    G(TexImage2D)(GL_TEXTURE_3D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 2, 2, 3, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_VALUE);   /* 3 is not 2^n */
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 2, 2, -1, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 2, 2, 1024, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_INVALID_VALUE);   /* beyond GL_MAX_3D_TEXTURE_SIZE */
+    X(TexImage3D)(GL_TEXTURE_3D, 10, GL_RGBA, 1, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_INVALID_VALUE);   /* level 10 of a 512 chain */
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 2, 2, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(TexImage3D)(GL_TEXTURE_3D, 0, 5, 2, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 2, 2, 2, 0, GL_DEPTH_COMPONENT, GL_FLOAT, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    X(TexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, 0, 1, 1, -1, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(TexSubImage3D)(GL_TEXTURE_3D, 4, 0, 0, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_OPERATION);
+    X(TexSubImage3D)(GL_TEXTURE_2D, 0, 0, 0, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_ENUM);
+    /* a zero-sized image: the level undefined */
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 4, 4, 0, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_NO_ERROR && !t->img[0].w && lvp(GL_TEXTURE_3D, 0, GL_TEXTURE_WIDTH) == 0);
+    /* a name bound to 2D before is not a 3D texture (3.8.8) */
+    G(BindTexture)(GL_TEXTURE_3D, 8);
+    CHECK(err() == GL_INVALID_OPERATION);
+    /* deleted while bound: the default 3D texture */
+    {
+        GLuint n = 9;
+        G(DeleteTextures)(1, &n);
+        CHECK(C->bound_3d[0] == C->def_3d && err() == GL_NO_ERROR);
+    }
+    CHECK(F.bad_blits == 0);
+    teardown();
+}
+
+/* the draw: the TIC entry (THREE_D, the depth, the tile mode's depth
+ * bits), the sampler's wrap on r, the program's 3D stage with four
+ * coordinates; the enables' order cube map, 3D, 2D, 1D (1.3 3.8.15); the
+ * attribute stack; without the row and the version none of it */
+static void tex3d_draw(void)
+{
+    static u8 img[16 * 8 * 32 * 4];
+    const struct g3d_tex_fmt *f = gl_tex_fmt(GL_TH_RGBA8);
+    struct gl_texobj *t;
+    struct g3d_tic d;
+    struct g3d_sampler s;
+    struct g3d_tex_level l0;
+    u32 e[8], k[8], i, bind, tsc;
+    GLboolean q;
+    setup_opts = GL_OPT_EXT_TEST;
+    CHECK(setup(32, 32, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    setup_opts = 0;
+    for (i = 0; i < sizeof img; i++) img[i] = (u8)(i * 13 + 1);
+    G(BindTexture)(GL_TEXTURE_3D, 3);
+    t = C->bound_3d[0];
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 16, 8, 32, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    G(Enable)(GL_TEXTURE_3D);
+    q = G(IsEnabled)(GL_TEXTURE_3D);
+    CHECK(err() == GL_NO_ERROR && q == GL_TRUE && !strstr(F.last_line, "not implemented"));
+    fake_log_reset(&F);
+    draw_tri();
+    CHECK(err() == GL_NO_ERROR && C->unit_on[0] && C->unit_3d[0] && !C->unit_cube[0] && C->unit_obj[0] == t);
+    g3d_tex_level3d(f, 16, 8, 32, 0, &l0);
+    CHECK((l0.tile_mode & 0xf00) != 0);  /* 32 slices: the tile has depth */
+    memset(&d, 0, sizeof d);
+    d.tic0 = f->tic0;
+    d.addr = t->bo.gpu;
+    d.target = G3D_TEX_3D;
+    d.tile_mode = l0.tile_mode;
+    d.width = 16;
+    d.height = 8;
+    d.depth = 32;
+    d.levels = 6;
+    g3d_tic_entry(e, &d);
+    e[7] = 5u << 4;                     /* tex.c's first and last level (GL_SGIS_texture_lod's view) */
+    bind = fake_nth(&F, S3, NV50_3D_BIND_TIC(2), 0);
+    CHECK(bind != ~0u && (bind >> 9) == (u32)t->tic && !memcmp(tic_words((u32)t->tic), e, 32));
+    CHECK((tic_words((u32)t->tic)[2] & NV_TIC_2_TEXTURE_TYPE__MASK) == NV_TIC_2_TEXTURE_TYPE_THREE_D &&
+          ((tic_words((u32)t->tic)[5] & NV_TIC_5_DEPTH__MASK) >> NV_TIC_5_DEPTH__SHIFT) == 32);
+    memset(&s, 0, sizeof s);
+    s.wrap_u = s.wrap_v = G3D_WRAP_REPEAT;
+    s.wrap_p = G3D_WRAP_EDGE;
+    s.mag = G3D_FILTER_LINEAR;
+    s.min = G3D_FILTER_NEAREST;
+    s.mip = G3D_MIP_NONE;
+    s.max_lod = 15.0f;
+    g3d_tsc_entry(k, &s);
+    tsc = fake_nth(&F, S3, NV50_3D_BIND_TSC(2), 0) >> 12;
+    CHECK(!memcmp(tsc_words(tsc), k, 32));
+    {
+        const struct ffps_key *pk = (const struct ffps_key *)gl_scr.fp->key;
+        const struct ffvs_key *vk = (const struct ffvs_key *)gl_scr.vp->key;
+        CHECK(pk->st[0].tex == IR_TEX_3D && !pk->st[0].proj && vk->tc_dims[0] == 4);
+    }
+    /* GL_TEXTURE_WRAP_R GL_REPEAT: a new sampler */
+    G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+    fake_log_reset(&F);
+    draw_tri();
+    s.wrap_p = G3D_WRAP_REPEAT;
+    g3d_tsc_entry(k, &s);
+    tsc = fake_nth(&F, S3, NV50_3D_BIND_TSC(2), 0) >> 12;
+    CHECK(tsc != (~0u >> 12) && !memcmp(tsc_words(tsc), k, 32));
+    /* the order: a complete 2D texture loses to the 3D one, the cube map wins over it */
+    G(BindTexture)(GL_TEXTURE_2D, 4);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    G(Enable)(GL_TEXTURE_2D);
+    G(Enable)(GL_TEXTURE_1D);
+    draw_tri();
+    CHECK(C->unit_3d[0] && C->unit_obj[0] == t);
+    G(BindTexture)(GL_TEXTURE_CUBE_MAP_ARB, 5);
+    for (i = 0; i < 6; i++)
+        G(TexImage2D)(GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB + i, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    G(Enable)(GL_TEXTURE_CUBE_MAP_ARB);
+    draw_tri();
+    CHECK(C->unit_cube[0] && !C->unit_3d[0] && C->unit_obj[0] == C->bound_cube[0]);
+    G(Disable)(GL_TEXTURE_CUBE_MAP_ARB);
+    /* an incomplete 3D texture: the unit off, the 2D one does not stand in */
+    G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    draw_tri();
+    CHECK(!C->unit_on[0] && !C->unit_3d[0]);
+    G(Disable)(GL_TEXTURE_3D);
+    draw_tri();
+    CHECK(C->unit_on[0] && C->unit_obj[0] == C->bound[0]);
+    /* GL_TEXTURE_BIT: the 3D binding, its enable and parameters */
+    G(PushAttrib)(GL_TEXTURE_BIT);
+    G(BindTexture)(GL_TEXTURE_3D, 6);
+    G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP);
+    G(Enable)(GL_TEXTURE_3D);
+    G(PopAttrib)();
+    CHECK(err() == GL_NO_ERROR && C->bound_3d[0] == t && !G(IsEnabled)(GL_TEXTURE_3D) &&
+          C->bound_3d[0]->wrap_r == GL_REPEAT);
+    G(BindTexture)(GL_TEXTURE_3D, 6);
+    CHECK(C->bound_3d[0]->wrap_r == GL_CLAMP);  /* 6's own parameter is not the group's */
+    G(Disable)(GL_TEXTURE_2D);
+    G(Disable)(GL_TEXTURE_1D);
+    CHECK(F.bad_blits == 0 && err() == GL_NO_ERROR);
+    teardown();
+    /* neither the row nor GL 1.2 in force (a build of core 11 without GL_OPT_EXT_TEST): GL_INVALID_ENUM */
+    CHECK(setup(32, 32, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    if (!gl_has_tex3d()) {
+        G(Enable)(GL_TEXTURE_3D);
+        CHECK(err() == GL_INVALID_ENUM);
+        G(BindTexture)(GL_TEXTURE_3D, 1);
+        CHECK(err() == GL_INVALID_ENUM);
+        X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 1, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+        CHECK(err() == GL_INVALID_ENUM);
+        G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_R, GL_REPEAT);
+        CHECK(err() == GL_INVALID_ENUM || gl_caps_has_ext("GL_ARB_texture_cube_map"));
+        G(PixelStorei)(GL_UNPACK_IMAGE_HEIGHT, 1);
+        CHECK(err() == GL_INVALID_ENUM);
+        CHECK(lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_DEPTH) == -7 && err() == GL_INVALID_ENUM);
+    }
+    teardown();
+}
+
 int main(void)
 {
     gl_tex_copy_path = 1;               /* the read-back path */
@@ -379,5 +748,7 @@ int main(void)
     get_image();
     levels();
     unpack();
+    tex3d_images();
+    tex3d_draw();
     return done("test_gl_teximage");
 }

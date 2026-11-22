@@ -821,35 +821,37 @@ static void test_row3(void)
 }
 
 /* the entries with GL 1.2's pixels: the four pixel store names (table
- * 3.1, 4.3.2) and the pairing error of every image command while 1.2 is
- * in force, GL_INVALID_ENUM for all of it before */
+ * 3.1, 4.3.2; also GL_EXT_texture3D's, its row pending or reported) and
+ * the pairing error of every image command while 1.2 is in force,
+ * GL_INVALID_ENUM for all of it before */
 static void test_packed_entries(void)
 {
     static const GLenum names[4] = { GL_PACK_SKIP_IMAGES, GL_PACK_IMAGE_HEIGHT, GL_UNPACK_SKIP_IMAGES,
                                      GL_UNPACK_IMAGE_HEIGHT };
     static u8 buf[256];
     static const GLuint tex77 = 77;
-    int core = gl_caps_core(12);
+    int core = gl_caps_core(12), st = gl_has_tex3d();
     GLenum bad_err = core ? GL_INVALID_OPERATION : GL_INVALID_ENUM, ok_err = core ? GL_NO_ERROR : GL_INVALID_ENUM;
+    GLenum st_err = st ? GL_NO_ERROR : GL_INVALID_ENUM;
     GLint v;
     GLfloat f;
     u32 k;
     for (k = 0; k < 4; k++) {
         v = -5;
         G(GetIntegerv)(names[k], &v);
-        CHECK(core ? v == 0 && G(GetError)() == GL_NO_ERROR : v == -5 && G(GetError)() == GL_INVALID_ENUM);
+        CHECK(st ? v == 0 && G(GetError)() == GL_NO_ERROR : v == -5 && G(GetError)() == GL_INVALID_ENUM);
         G(PixelStorei)(names[k], 3 + (GLint)k);
-        CHECK(G(GetError)() == ok_err);
+        CHECK(G(GetError)() == st_err);
         G(PixelStoref)(names[k], 7.0f);
-        CHECK(G(GetError)() == ok_err);
+        CHECK(G(GetError)() == st_err);
         G(PixelStorei)(names[k], -1);
-        CHECK(G(GetError)() == (core ? GL_INVALID_VALUE : GL_INVALID_ENUM));
-        if (core) {
+        CHECK(G(GetError)() == (st ? GL_INVALID_VALUE : GL_INVALID_ENUM));
+        if (st) {
             G(GetFloatv)(names[k], &f);
             CHECK(f == 7.0f);
         }
     }
-    if (core) {
+    if (st) {
         CHECK(C->pack.skip_images == 7 && C->pack.image_height == 7 && C->unpack.skip_images == 7 &&
               C->unpack.image_height == 7);
         G(PushClientAttrib)(GL_CLIENT_PIXEL_STORE_BIT);

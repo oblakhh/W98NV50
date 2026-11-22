@@ -688,7 +688,7 @@ void gli_PixelStorei(struct gl_context *c, GLenum pname, GLint param)
     }
     switch (pname) {                    /* GL 1.2 (table 3.1, 4.3.2): the three-dimensional images' */
     case GL_PACK_SKIP_IMAGES: case GL_UNPACK_SKIP_IMAGES: case GL_PACK_IMAGE_HEIGHT: case GL_UNPACK_IMAGE_HEIGHT:
-        if (!gl_caps_core(12)) {
+        if (!gl_has_tex3d()) {          /* GL 1.2's, or GL_EXT_texture3D's (the same numbers) */
             gl_error_enum(c, pname, (GLenum)param);
             return;
         }
@@ -865,7 +865,7 @@ int gl_pixel_get(struct gl_context *c, GLenum pname, struct gl_val *r)
     case GL_ZOOM_X: gl_set1(r, GL_K_INT, c->st.zoom_x); return 1;
     case GL_ZOOM_Y: gl_set1(r, GL_K_INT, c->st.zoom_y); return 1;
     }
-    if (gl_caps_core(12))               /* GL 1.2's (1.2.1 table 6.17) */
+    if (gl_has_tex3d())                 /* GL 1.2's (1.2.1 table 6.17), GL_EXT_texture3D's */
         switch (pname) {
         case GL_PACK_SKIP_IMAGES: gl_set1(r, GL_K_INT, c->pack.skip_images); return 1;
         case GL_PACK_IMAGE_HEIGHT: gl_set1(r, GL_K_INT, c->pack.image_height); return 1;

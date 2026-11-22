@@ -97,7 +97,7 @@ int gl_cap_index(GLenum cap)
     case GL_TEXTURE_CUBE_MAP_ARB:       /* while caps.c has GL_ARB_texture_cube_map or GL 1.3 is in force */
         return gl_has_cube() ? GLC_TEXTURE_CUBE_MAP : -1;
     /* GL 1.2 and 1.3's (docs/plans/gl13-plan.md 3.5): by version only */
-    case GL_TEXTURE_3D: return gl_caps_core(12) ? GLC_TEXTURE_3D : -1;
+    case GL_TEXTURE_3D: return gl_has_tex3d() ? GLC_TEXTURE_3D : -1;     /* GL 1.2, GL_EXT_texture3D */
     case GL_MULTISAMPLE: return gl_caps_core(13) ? GLC_MULTISAMPLE : -1;
     case GL_SAMPLE_ALPHA_TO_COVERAGE: return gl_caps_core(13) ? GLC_SAMPLE_ALPHA_TO_COVERAGE : -1;
     case GL_SAMPLE_ALPHA_TO_ONE: return gl_caps_core(13) ? GLC_SAMPLE_ALPHA_TO_ONE : -1;

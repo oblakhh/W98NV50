@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * tex_int.h - what tex.c gives teximage.c (docs/history/plans/gl11-plan.md WP4):
- * the image targets, the image specification shared by glTexImage1D/2D
- * and glCopyTexImage1D/2D, and the texel rows into a level.
+ * tex_int.h - what tex.c gives teximage.c (docs/history/plans/gl11-plan.md WP4;
+ * GL 1.2's 3D textures, docs/plans/gl13-plan.md WP3): the image targets,
+ * the image specification shared by glTexImage1D/2D/3D and
+ * glCopyTexImage1D/2D, and the texel rows into a level's slice.
  */
 #ifndef NV50_GL_TEX_INT_H
 #define NV50_GL_TEX_INT_H
@@ -10,46 +11,62 @@
 #include "gl_int.h"
 
 /* What an image call's target names (GL 1.1 3.8.1, 3.8.2;
- * GL_ARB_texture_cube_map's faces): the object and face, or for a proxy
- * target the context's proxy levels (obj NULL). dims 1 or 2: the call's
- * dimensionality; a target of the other is GL_INVALID_ENUM. */
+ * GL_ARB_texture_cube_map's faces; GL 1.2's GL_TEXTURE_3D and
+ * GL_PROXY_TEXTURE_3D while gl_has_tex3d): the object and face, or for a
+ * proxy target the context's proxy levels (obj NULL). `dims` is a mask of
+ * the dimensionalities the call takes (GL_TT_*); a target of another is
+ * GL_INVALID_ENUM. */
+#define GL_TT_1D  1u
+#define GL_TT_2D  2u
+#define GL_TT_3D  4u
+#define GL_TT_ANY 7u                    /* glGetTexImage, glGetTexLevelParameter */
 struct gl_tex_target {
     struct gl_texobj *obj;          /* NULL: a proxy target */
     u32 face;                       /* a cube map's face, +X .. -Z as 0..5 */
     struct gl_tex_image *proxy;     /* the proxy's GL_TEX_LEVELS levels */
     u32 max;                        /* the largest level-0 size of the target */
+    u32 dims;                       /* the target's: 1, 2 or 3 */
 };
 /* 1, or 0 with the error set; proxies: whether proxy targets are allowed */
 int gl_tex_target_of(struct gl_context *c, GLenum target, u32 dims, int proxies, struct gl_tex_target *tt);
 
 /* level l of face f of t */
 struct gl_tex_image *gl_tex_image_of(struct gl_texobj *t, u32 f, u32 l);
+/* where level l of face f of t's chain lies (its description into *lv):
+ * the offset from the chain's start, Mesa's 2D, cube or 3D layout */
+u32 gl_tex_level_of(const struct gl_texobj *t, u32 f, u32 l, struct g3d_tex_level *lv);
 
 /* the base format (enum gl_base) of an internal format, 0: none (table 3.16) */
 u32 gl_tex_base_of(GLint internal);
 
-/* glTexImage1D/2D's work after the entry's own checks (3.8.1): level,
- * internal format, size (w and h with the border, h 1 for 1D), border,
- * format and type checked; proxies recorded or zeroed; the level defined
- * and given a place in the chain; pixels (NULL: none) uploaded through the
- * unpack state. Returns the image when it is in the chain (NULL otherwise
- * or on an error). E4: a border's texels are dropped, logged once. */
+/* glTexImage1D/2D/3D's work after the entry's own checks (3.8.1): dims
+ * 1, 2 or 3; level, internal format, size (w, h and d with the border, h
+ * 1 for 1D, d 1 for 1D and 2D), border, format and type checked; proxies
+ * recorded or zeroed; the level defined and given a place in the chain;
+ * pixels (NULL: none) uploaded through the unpack state (a 3D image's
+ * slices by the image height and skip images, 1.2.1 3.8.1). Returns the
+ * image when it is in the chain (NULL otherwise or on an error). E4 (X2
+ * for 3D): a border's texels are dropped, logged once. */
 struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target, GLint level, GLint internal,
-                                  GLsizei w, GLsizei h, GLint border, GLenum format, GLenum type,
+                                  GLsizei w, GLsizei h, GLsizei d, GLint border, GLenum format, GLenum type,
                                   const GLvoid *pixels);
 
-/* glTexSubImage1D/2D (3.8.2): offsets relative to the interior (a border
- * texel is at -1 and at the interior's size: dropped) */
-void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level, GLint x, GLint y, GLsizei w,
-                     GLsizei h, GLenum format, GLenum type, const GLvoid *pixels);
+/* glTexSubImage1D/2D/3D (3.8.2): offsets relative to the interior (a
+ * border texel is at -1 and at the interior's size: dropped); z and d are
+ * 0 and 1 for 1D and 2D */
+void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level, GLint x, GLint y, GLint z,
+                     GLsizei w, GLsizei h, GLsizei d, GLenum format, GLenum type, const GLvoid *pixels);
 
-/* Texel rows into level l of face fc of t's chain: rows y .. y + h - 1,
- * columns x .. x + w - 1 of the stored format, produced row by row by
- * row(ctx, r, dst) (r from 0; dst takes w texels of the image's storage),
- * staged in the vertex ring and copied raw by the 2D engine after
- * GRAPH_SERIALIZE (tex.c's upload). 0, or 1 if the ring gave nothing. */
+/* Texel rows into slice z (0 but for a 3D texture) of level l of face fc
+ * of t's chain: rows y .. y + h - 1, columns x .. x + w - 1 of the stored
+ * format, produced row by row by row(ctx, r, dst) (r from 0; dst takes w
+ * texels of the image's storage), staged in the vertex ring and copied raw
+ * by the 2D engine after GRAPH_SERIALIZE (tex.c's upload), into a 3D
+ * level's slice at its offset (g3d_tex_zslice). 0, or 1 if the ring gave
+ * nothing. */
 typedef void (*gl_tex_row_fn)(void *ctx, u32 r, u8 *dst);
-int gl_tex_put_rows(struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 w, u32 h, gl_tex_row_fn row, void *ctx);
+int gl_tex_put_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, u32 x, u32 y, u32 w, u32 h, gl_tex_row_fn row,
+                    void *ctx);
 
 /* a row of w RGBA bytes (R, G, B, A) into w texels of storage th (table
  * 3.15: L and I from R, A from A) */

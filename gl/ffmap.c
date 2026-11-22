@@ -178,7 +178,8 @@ static u8 glgen_of(GLenum m)
 /* a unit that may sample (the enables; gl_tex_validate decides) */
 static int unit_maybe(const struct gl_context *c, u32 u)
 {
-    return gl_unit_on(c, u, GLC_TEXTURE_2D) || gl_unit_on(c, u, GLC_TEXTURE_CUBE_MAP) || gl_unit_on(c, u, GLC_TEXTURE_1D);
+    return gl_unit_on(c, u, GLC_TEXTURE_2D) || gl_unit_on(c, u, GLC_TEXTURE_CUBE_MAP) ||
+           gl_unit_on(c, u, GLC_TEXTURE_1D) || gl_unit_on(c, u, GLC_TEXTURE_3D);
 }
 
 u32 gl_ffmap_needs(const struct gl_context *c)
@@ -189,7 +190,9 @@ u32 gl_ffmap_needs(const struct gl_context *c)
         u32 gen;
         if (!unit_maybe(c, u)) continue;
         gen = gen_mask(c, u);
-        if (gen || gl_texmat_on(c, u) || gl_unit_on(c, u, GLC_TEXTURE_CUBE_MAP)) need |= GL_NEED_TC4(u);
+        /* a cube map's direction and a 3D texture's r need all four */
+        if (gen || gl_texmat_on(c, u) || gl_unit_on(c, u, GLC_TEXTURE_CUBE_MAP) || gl_unit_on(c, u, GLC_TEXTURE_3D))
+            need |= GL_NEED_TC4(u);
         for (k = 0; k < 4; k++)
             if (((gen >> k) & 1) && glgen_of(c->st.gen_mode[u][k]) >= FFVS_GLGEN_SPHERE) need |= GL_NEED_NORMAL;
     }
@@ -205,12 +208,15 @@ void gl_ffmap_src(struct gl_context *c, u32 qmask)
 
 /* The coordinates of the units that sample (2.10.4, 2.10.2): with a
  * generated component, a texture matrix that is not the identity, a q
- * that may not be 1, or a cube map the unit's set has its four components;
+ * that may not be 1, a cube map or a 3D texture (GL 1.2: r) the unit's
+ * set has its four components;
  * the matrix multiplies all four (Direct3D's COUNT4); the coordinates are
  * divided by q per fragment (PROJECTED) where q may not be 1: a q in the
  * draw's coordinates (c->src_q), a generated q, a matrix that makes one (a
  * cube map's direction is not divided: the stage samples by (s, t, r)).
- * A unit sampling its cube map samples a cube (GL_ARB_texture_cube_map) */
+ * A unit sampling its cube map samples a cube (GL_ARB_texture_cube_map),
+ * one sampling its 3D texture a THREE_D texture by (s, t, r) (divided by
+ * q where projected) */
 static void texcoords(const struct gl_context *c, struct ff_d3d_state *s)
 {
     u32 u;
@@ -218,10 +224,11 @@ static void texcoords(const struct gl_context *c, struct ff_d3d_state *s)
         u32 gen, mat, proj;
         if (!c->unit_on[u]) continue;
         if (c->unit_cube[u]) s->tex_target[u] = IR_TEX_CUBE;
+        else if (c->unit_3d[u]) s->tex_target[u] = IR_TEX_3D;
         gen = gen_mask(c, u);
         mat = (u32)gl_texmat_on(c, u);
         proj = ((c->src_q >> u) & 1) || (gen & 8u) || (mat && gl_texmat_projective(c, u));
-        if (gen || mat || proj || c->unit_cube[u]) s->decl_tc_dims[u] = 4;
+        if (gen || mat || proj || c->unit_cube[u] || c->unit_3d[u]) s->decl_tc_dims[u] = 4;
         s->tss[u].ttff = (mat ? FF_D3DTTFF_COUNT4 : FF_D3DTTFF_DISABLE) | (proj ? FF_D3DTTFF_PROJECTED : 0u);
     }
 }

@@ -228,7 +228,8 @@ static void draw_image(struct gl_context *c, u32 i0, u32 j0, u32 w, u32 h, px_ro
     u32 ti, tj, u;
     if (!c->dr || gl_scr.lost || zx == 0.0f || zy == 0.0f || !(zx == zx) || !(zy == zy)) return;
     for (u = 0; u < GL_TEX_UNITS; u++)
-        if ((c->st.unit_en[u] & ((1ull << GLC_TEXTURE_2D) | (1ull << GLC_TEXTURE_1D) | (1ull << GLC_TEXTURE_CUBE_MAP))) &&
+        if ((c->st.unit_en[u] & ((1ull << GLC_TEXTURE_2D) | (1ull << GLC_TEXTURE_1D) | (1ull << GLC_TEXTURE_CUBE_MAP) |
+                                 (1ull << GLC_TEXTURE_3D))) &&
             !(c->logged & GL_LOG_DRAWPIX_TEX)) {
             c->logged |= GL_LOG_DRAWPIX_TEX;
             gl_log("glDrawPixels/glCopyPixels with a texture unit on: the image is not textured (each context logs this once)");

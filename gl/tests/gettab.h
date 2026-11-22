@@ -357,6 +357,10 @@ static const struct gt_row gt_rows[] = {
     GT_ONE(GL_UNPACK_SKIP_IMAGES, GT_I, GO_PIXEL, 0, 0),
     GT_ONE(GL_PACK_IMAGE_HEIGHT, GT_I, GO_PIXEL, 0, 0),
     GT_ONE(GL_PACK_SKIP_IMAGES, GT_I, GO_PIXEL, 0, 0),
+    /* 3D textures (1.2.1 6.2: the texture objects' enable and binding, the implementation-dependent limit; WP3) */
+    GT_ENABLE(GL_TEXTURE_3D, GO_GET, 0),
+    GT_ONE(GL_TEXTURE_BINDING_3D, GT_I, GO_TEXIMAGE, 0, 0),
+    GT_ONE(GL_MAX_3D_TEXTURE_SIZE, GT_I, GO_CAPS, GT_MIN | GT_LIMIT, 16),
 };
 #define GT_ROWS (sizeof gt_rows / sizeof gt_rows[0])
 

@@ -205,12 +205,20 @@ static void scan(void)
         GL_MAX_TEXTURE_LOD_BIAS_EXT, GL_TEXTURE_BINDING_CUBE_MAP_ARB, GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB,
         GL_TEXTURE_CUBE_MAP_ARB, GL_RESCALE_NORMAL_EXT,
     };
+    /* GL_EXT_texture3D's names are GL 1.2's (its row, pending or reported) */
+    static const GLenum ext3d[] = {
+        GL_TEXTURE_3D, GL_TEXTURE_BINDING_3D, GL_MAX_3D_TEXTURE_SIZE, GL_PACK_SKIP_IMAGES, GL_PACK_IMAGE_HEIGHT,
+        GL_UNPACK_SKIP_IMAGES, GL_UNPACK_IMAGE_HEIGHT,
+    };
+    int has3d = gl_caps_has_ext("GL_EXT_texture3D");
     u32 p, k, extra = 0;
     for (p = 0; p < 0x10000u; p++) {
         GLdouble d[20];
         int known = in_table(p);
         for (k = 0; k < sizeof ext / sizeof ext[0]; k++)
             if (ext[k] == p) known = 1;
+        for (k = 0; has3d && k < sizeof ext3d / sizeof ext3d[0]; k++)
+            if (ext3d[k] == p) known = 1;
         d[0] = SENT_D;
         G(GetDoublev)(p, d);
         if (G(GetError)() == GL_NO_ERROR && !known) {

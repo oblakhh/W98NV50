@@ -145,9 +145,10 @@ enum gl_cap {
 #define GLC_FIRST_UNIMPL GLC_LINE_STIPPLE
 /* the caps from GLC_FIRST_UNIMPL on that are drawn by now (their packages
  * add them) and the evaluator maps (WP6): their glEnable logs nothing.
- * WP5: the stipples, the logic operation, polygon smoothing (hwstate.c) */
+ * WP5: the stipples, the logic operation, polygon smoothing (hwstate.c);
+ * GL 1.2's WP3: GL_TEXTURE_3D (tex.c) */
 #define GLC_DRAWN_MASK ((1ull << GLC_AUTO_NORMAL) | (1ull << GLC_LINE_STIPPLE) | (1ull << GLC_POLYGON_STIPPLE) | \
-                        (1ull << GLC_POLYGON_SMOOTH) | (1ull << GLC_COLOR_LOGIC_OP))
+                        (1ull << GLC_POLYGON_SMOOTH) | (1ull << GLC_COLOR_LOGIC_OP) | (1ull << GLC_TEXTURE_3D))
 #define GLC_UNDRAWN(i) ((i) >= GLC_FIRST_UNIMPL && (i) < GLC_COUNT && !((GLC_DRAWN_MASK >> (i)) & 1))
 #define GLC_EVAL_BIT(cap) (1u << ((cap) - GLC_MAP1_COLOR_4))
 /* en, unit_en and gl_scr.cap_logged have a bit for each cap below GLC_COUNT,
@@ -404,15 +405,18 @@ struct gl_tex_image {
  * chain in VRAM in Mesa's 2D miptree layout (g3d_tex) for the size and
  * storage of level 0, every level allocated; a cube map
  * (GL_ARB_texture_cube_map, G21) has six faces' images (img is +X's,
- * faces the other five's) and six chains one face stride apart. */
+ * faces the other five's) and six chains one face stride apart; a 3D
+ * texture (GL 1.2) one chain in Mesa's 3D layout (g3d_tex_level3d: each
+ * level all its slices). */
 struct gl_texobj {
     GLuint name;                    /* 0: a context's default texture */
     struct gl_texobj *next;         /* its namespace's hash chain */
     u32 refs;                       /* the name, every unit it is bound to */
-    GLenum target;                  /* 0: a name glGenTextures gave, not bound yet; GL_TEXTURE_2D,
-                                     * GL_TEXTURE_CUBE_MAP_ARB */
+    GLenum target;                  /* 0: a name glGenTextures gave, not bound yet; GL_TEXTURE_1D, GL_TEXTURE_2D,
+                                     * GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_3D */
     GLenum min_filter, mag_filter, wrap_s, wrap_t;
-    GLenum wrap_r;                  /* GL_TEXTURE_WRAP_R: kept and answered; a 2D texture and a cube map have no r to wrap */
+    GLenum wrap_r;                  /* GL_TEXTURE_WRAP_R: a 3D texture's r (the sampler's wrap_p); kept and answered
+                                     * on the other targets, which have no r to wrap */
     GLfloat border[4];
     GLfloat priority;
     GLfloat max_aniso;              /* GL_TEXTURE_MAX_ANISOTROPY_EXT: 1 .. GL_ANISO_MAX */
@@ -539,6 +543,7 @@ struct gl_context {
         u32 progs, vsconst, psconst;    /* validations that bound other programs, uploaded constants */
     } stat;
     u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */
+    u8 unit_3d[GL_TEX_UNITS];       /* it samples its 3D texture (GL 1.2: GL_TEXTURE_3D wins over 2D, the cube map over it) */
     struct gl_texobj *unit_obj[GL_TEX_UNITS];    /* the texture it samples (gl_tex_touch), NULL: none */
     /* ---- the GL 1.1 completion's state (docs/history/plans/gl11-plan.md 3.2),
      * each with its attribute group and initial value (context.c) */
@@ -861,6 +866,10 @@ static __inline int gl_has_range(void)      /* glDrawRangeElements (1.2 2.8) */
 {
     return gl_caps_has_ext("GL_EXT_draw_range_elements") || gl_caps_core(12);
 }
+static __inline int gl_has_tex3d(void)      /* 3D textures (1.2 3.8.1, 3.8.2; GL_EXT_texture3D's names are its) */
+{
+    return gl_caps_has_ext("GL_EXT_texture3D") || gl_caps_core(12);
+}
 static __inline int gl_has_mtex(void)       /* multitexture (1.3 2.7, 2.8, 2.10.2) */
 {
     return gl_caps_has_ext("GL_ARB_multitexture") || gl_caps_core(13);
@@ -915,7 +924,7 @@ int  gl_pixel_get(struct gl_context *c, GLenum pname, struct gl_val *r);   /* pi
                                                                              * zoom (pixel store: get.c) */
 int  gl_rpos_get(struct gl_context *c, GLenum pname, struct gl_val *r);    /* rpos.c: GL_CURRENT_RASTER_* */
 int  gl_raster_get(struct gl_context *c, GLenum pname, struct gl_val *r);  /* state.c: stipples, logic op, edge flag */
-int  gl_teximage_get(struct gl_context *c, GLenum pname, struct gl_val *r);/* teximage.c: GL_TEXTURE_BINDING_1D */
+int  gl_teximage_get(struct gl_context *c, GLenum pname, struct gl_val *r);/* teximage.c: GL_TEXTURE_BINDING_1D, _3D */
 int  gl_eval_get(struct gl_context *c, GLenum pname, struct gl_val *r);    /* eval.c: the grids */
 int  gl_select_get(struct gl_context *c, GLenum pname, struct gl_val *r);  /* select.c: render mode, name stack,
                                                                              * buffers' sizes and type */

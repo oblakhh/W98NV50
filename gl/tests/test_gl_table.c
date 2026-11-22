@@ -182,12 +182,11 @@ int main(void)
      * name once in the log, as the program called it */
     {
         u32 lines = F.lines;
-        ((gl_pfn_TexImage3DEXT)gl_ext_table[GL_X_TexImage3DEXT])(GL_TEXTURE_3D, 0, GL_RGBA, 1, 1, 1, 0, GL_RGBA,
-                                                                  GL_UNSIGNED_BYTE, NULL);
+        static const GLdouble m[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+        ((gl_pfn_LoadTransposeMatrixd)gl_ext_table[GL_X_LoadTransposeMatrixd])(m);   /* derived from the f form */
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
-        CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glTexImage3DEXT not implemented") != NULL);
-        ((gl_pfn_TexImage3DEXT)gl_ext_table[GL_X_TexImage3DEXT])(GL_TEXTURE_3D, 0, GL_RGBA, 1, 1, 1, 0, GL_RGBA,
-                                                                  GL_UNSIGNED_BYTE, NULL);
+        CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glLoadTransposeMatrixd not implemented") != NULL);
+        ((gl_pfn_LoadTransposeMatrixd)gl_ext_table[GL_X_LoadTransposeMatrixd])(m);
         CHECK(G(GetError)() == GL_INVALID_OPERATION && F.lines == lines + 1);
     }
     CHECK(!strcmp((const char *)G(GetString)(GL_VENDOR), "nv50-legacy"));

@@ -72,8 +72,24 @@
  * GL_TEXTURE_BORDER keep the border (logged once a context). Priorities
  * are kept; every texture is resident (VRAM only).
  *
- * glTexImage1D, glTexSubImage1D, glCopyTex*, glGetTexImage and
- * glGetTexLevelParameter are teximage.c's, over tex_int.h.
+ * 3D textures (GL 1.2 3.8.1, 3.8.2; GL_EXT_texture3D's row reaches the
+ * same code: gl_has_tex3d; docs/plans/gl13-plan.md WP3): a binding a unit
+ * and a default object for GL_TEXTURE_3D, one chain in Mesa's 3D layout
+ * (g3d_tex_level3d: each level holds its max(1, d >> l) slices, the levels
+ * one after the other; sizes 2^n (+ 2 border) up to GL_3D_MAX in each
+ * direction, a chain at most GL_3D_BYTES), a TIC entry of type THREE_D and
+ * GL_TEXTURE_WRAP_R as the sampler's wrap on r. A slice is uploaded as a
+ * 2D level's rows are, into the 2D engine's destination at the slice's
+ * offset (g3d_tex_zslice, the level's tile mode and depth: gl-gpu g3d3d,
+ * 2026-11-22); a 3D image's slices are read by the unpack state's image
+ * height and skip images (gl_px_row3). The enables go cube map, 3D, 2D,
+ * 1D (1.3 3.8.15); completeness is 3.8.10's with the depth halving like
+ * the width and height (the chain's sizes). Borders (X2): as E4. A 3D
+ * texture of depth 1 is a 3D chain, not a 2D one.
+ *
+ * glTexImage1D, glTexSubImage1D, glCopyTex*, glGetTexImage,
+ * glGetTexLevelParameter, glTexImage3D, glTexSubImage3D and
+ * glCopyTexSubImage3D are teximage.c's, over tex_int.h.
  */
 #include "tex_int.h"
 #include "pb_nv50.h"
@@ -83,6 +99,7 @@
 
 #define S3D NV50_SUBCH_3D
 #define BAND (1u << 20)                 /* texel bytes a ring allocation carries */
+#define GL_3D_BYTES (256u << 20)        /* the most a 3D texture's chain may take (a proxy beyond it is zeroed) */
 
 /* ------------------------------------------------------------ formats */
 
@@ -416,6 +433,13 @@ struct gl_tex_image *gl_tex_image_of(struct gl_texobj *t, u32 f, u32 l)
     return image(t, f, l);
 }
 
+u32 gl_tex_level_of(const struct gl_texobj *t, u32 f, u32 l, struct g3d_tex_level *lv)
+{
+    const struct g3d_tex_fmt *fm = gl_tex_fmt(t->chain_hw);
+    if (t->target == GL_TEXTURE_3D) return g3d_tex_level3d(fm, t->w0, t->h0, t->d0, l, lv);
+    return g3d_tex_level(fm, t->w0, t->h0, l, lv) + f * t->face_stride;
+}
+
 static void obj_drop_chain(struct gl_texobj *t)
 {
     u32 l, f;
@@ -424,7 +448,7 @@ static void obj_drop_chain(struct gl_texobj *t)
         t->tic = -1;
     }
     gl_tex_defer_free(&t->bo, t->batch);
-    t->w0 = t->h0 = t->nlvl = t->face_stride = 0;
+    t->w0 = t->h0 = t->d0 = t->nlvl = t->face_stride = 0;
     for (f = 0; f < nfaces(t); f++)
         for (l = 0; l < GL_TEX_LEVELS; l++) image(t, f, l)->in_bo = 0;
 }
@@ -542,6 +566,15 @@ int gl_tex_context_init(struct gl_context *c, struct gl_texns *ns)
     }
     c->def_1d->target = GL_TEXTURE_1D;
     c->def_1d->refs = 1;
+    if (!(c->def_3d = obj_new(0))) {
+        obj_unref(c->def_1d);
+        obj_unref(c->def_cube);
+        obj_unref(c->def);
+        if (!ns->refs) gl_free(ns);
+        return 1;
+    }
+    c->def_3d->target = GL_TEXTURE_3D;
+    c->def_3d->refs = 1;
     ns->refs++;
     c->ns = ns;
     for (u = 0; u < GL_TEX_UNITS; u++) {
@@ -551,6 +584,8 @@ int gl_tex_context_init(struct gl_context *c, struct gl_texns *ns)
         c->def_cube->refs++;
         c->bound_1d[u] = c->def_1d;
         c->def_1d->refs++;
+        c->bound_3d[u] = c->def_3d;
+        c->def_3d->refs++;
         c->env_mode[u] = GL_MODULATE;   /* table 6.16: MODULATE, colour (0, 0, 0, 0) */
         combine_init(&c->comb[u]);
         c->lod_bias[u] = 0.0f;
@@ -568,6 +603,8 @@ void gl_tex_context_fini(struct gl_context *c)
         c->bound_cube[u] = NULL;
         obj_unref(c->bound_1d[u]);
         c->bound_1d[u] = NULL;
+        obj_unref(c->bound_3d[u]);
+        c->bound_3d[u] = NULL;
         c->unit_obj[u] = NULL;
     }
     obj_unref(c->def);
@@ -576,6 +613,8 @@ void gl_tex_context_fini(struct gl_context *c)
     c->def_cube = NULL;
     obj_unref(c->def_1d);
     c->def_1d = NULL;
+    obj_unref(c->def_3d);
+    c->def_3d = NULL;
     ns_unref(c->ns);
     c->ns = NULL;
 }
@@ -654,30 +693,44 @@ static void m1(struct pb *p, u32 mthd, u32 v)
     pb_method1(p, S3D, mthd, v);
 }
 
-/* a new chain for level 0 of w x h in storage th: every level (of the six
- * faces of a cube map), the old chain (and the levels in it) freed once
- * the GPU is done with it */
-static int chain_alloc(struct gl_context *c, struct gl_texobj *t, u32 w, u32 h, u32 th)
+/* the bytes a 3D chain of level 0 w x h x d in storage th takes */
+static u32 size3d(u32 th, u32 w, u32 h, u32 d)
+{
+    return g3d_tex_size3d(gl_tex_fmt(th), w, h, d, g3d_tex_levels3d(w, h, d));
+}
+
+/* a new chain for level 0 of w x h (x d for a 3D texture) in storage th:
+ * every level (of the six faces of a cube map), the old chain (and the
+ * levels in it) freed once the GPU is done with it */
+static int chain_alloc(struct gl_context *c, struct gl_texobj *t, u32 w, u32 h, u32 d, u32 th)
 {
     const struct g3d_tex_fmt *f = gl_tex_fmt(th);
-    u32 n = g3d_tex_levels(w, h), l, fc, keep = 0, nf = nfaces(t);
-    u64 size = ((u64)g3d_tex_size(f, w, h, n, nf) + 4095u) & ~(u64)4095u;
+    int is3d = t->target == GL_TEXTURE_3D;
+    u32 n = is3d ? g3d_tex_levels3d(w, h, d) : g3d_tex_levels(w, h), l, fc, keep = 0, nf = nfaces(t);
+    u64 size = ((u64)(is3d ? g3d_tex_size3d(f, w, h, d, n) : g3d_tex_size(f, w, h, n, nf)) + 4095u) & ~(u64)4095u;
     struct gl_bo bo;
     for (fc = 0; fc < nf; fc++)
         for (l = fc ? 0 : 1; l < GL_TEX_LEVELS; l++) keep += image(t, fc, l)->in_bo;
     if (t->bo.handle && keep && !(t->logged & 1)) {
         t->logged |= 1;
-        gl_log("texture %u: level 0 now %ux%u: the other levels must be given again (each texture logs this once)",
-               t->name, w, h);
+        gl_log("texture %u: level 0 now %ux%ux%u: the other levels must be given again (each texture logs this once)",
+               t->name, w, h, is3d ? d : 1u);
     }
     obj_drop_chain(t);
     memset(&bo, 0, sizeof bo);
+    if (is3d && size > GL_3D_BYTES) {   /* beyond what a proxy says fits (gl_tex_image) */
+        gl_log("texture %u: %ux%ux%u, %u levels (%u KiB): more than a 3D texture may take", t->name, w, h, d, n,
+               (u32)(size >> 10));
+        gl_error(c, GL_OUT_OF_MEMORY);
+        return 1;
+    }
     if (gl_scr.os.bo_alloc(gl_scr.os.ctx, size, G3D_TEX_KIND, 0, &bo)) {
         /* what waits to be freed may be in the way: once more after the GPU is idle */
         gl_idle();
         gl_tex_reap();
         if (gl_scr.os.bo_alloc(gl_scr.os.ctx, size, G3D_TEX_KIND, 0, &bo)) {
-            gl_log("texture %u: %ux%u, %u levels (%u KiB): no memory", t->name, w, h, n, (u32)(size >> 10));
+            gl_log("texture %u: %ux%ux%u, %u levels (%u KiB): no memory", t->name, w, h, is3d ? d : 1u, n,
+                   (u32)(size >> 10));
             gl_error(c, GL_OUT_OF_MEMORY);
             return 1;
         }
@@ -685,20 +738,26 @@ static int chain_alloc(struct gl_context *c, struct gl_texobj *t, u32 w, u32 h, 
     t->bo = bo;
     t->w0 = w;
     t->h0 = h;
+    t->d0 = is3d ? d : 0;
     t->nlvl = n;
     t->face_stride = nf > 1 ? g3d_tex_face_stride(f, w, h, n) : 0;
     t->chain_hw = (u8)th;
     return 0;
 }
 
-int gl_tex_put_rows(struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 w, u32 h, gl_tex_row_fn row, void *ctx)
+int gl_tex_put_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, u32 x, u32 y, u32 w, u32 h, gl_tex_row_fn row,
+                    void *ctx)
 {
     const struct g3d_tex_fmt *f = gl_tex_fmt(image(t, fc, l)->hw);
     struct pb *p = gl_scr.pb;
     struct g3d_tex_level lv;
-    u32 off = g3d_tex_level(f, t->w0, t->h0, l, &lv) + fc * t->face_stride, spitch = (w * f->bpb + 63u) & ~63u;
+    u32 off = gl_tex_level_of(t, fc, l, &lv), spitch = (w * f->bpb + 63u) & ~63u;
     u32 band, y0, n, r;
     if (!w || !h) return 0;
+    /* slice z of a 3D level: the 2D engine's destination at the slice's
+     * offset with the level's tile mode and depth (pushbuf/g3d_tex.h); a
+     * 2D level is its slice 0 of depth 1 */
+    off += g3d_tex_zslice(&lv, z);
     band = BAND / spitch;
     if (!band) band = 1;
     pb_space(p, 2);
@@ -711,7 +770,7 @@ int gl_tex_put_rows(struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 w, u32
         for (r = 0; r < n; r++) row(ctx, y0 + r, dst + r * spitch);
         (void)*(volatile u8 *)(dst + (n - 1) * spitch);   /* the rows land before the kick's write */
         pb_space(p, 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_WORDS);
-        pb_nv50_2d_surface_tiled(p, 0, t->bo.gpu + off, lv.tile_mode, lv.bx, lv.by, f->copy);
+        pb_nv50_2d_surface_tiled3d(p, 0, t->bo.gpu + off, lv.tile_mode, lv.depth, 0, lv.bx, lv.by, f->copy);
         pb_nv50_2d_surface(p, 1, src, spitch, w, n, f->copy);
         pb_nv50_2d_blit(p, x, y + y0, w, n, 0, 0);
     }
@@ -730,6 +789,7 @@ struct client_rows {
     const struct gl_context *c;
     struct gl_pixelstore ps;
     u32 th, w, iw, ih, fast;
+    u32 three, img;                 /* a 3D image (read by gl_px_row3), and the image the slice's rows are from */
     GLenum format, type;
     const u8 *pixels;
     GLubyte *rgba;                  /* w groups, when not fast */
@@ -739,7 +799,8 @@ static void client_row(void *ctx, u32 r, u8 *dst)
 {
     const struct client_rows *k = (const struct client_rows *)ctx;
     u32 bit;
-    const u8 *src = gl_px_row(&k->ps, k->iw, k->ih, k->format, k->type, k->pixels, r, &bit);
+    const u8 *src = k->three ? gl_px_row3(&k->ps, k->iw, k->ih, k->format, k->type, k->pixels, k->img, r, &bit)
+                             : gl_px_row(&k->ps, k->iw, k->ih, k->format, k->type, k->pixels, r, &bit);
     if (k->fast) {
         convert_row(k->th, k->format, k->type, src, dst, k->w);
         return;
@@ -749,18 +810,27 @@ static void client_row(void *ctx, u32 r, u8 *dst)
 }
 
 /* rows y .. y + h - 1, columns x .. x + w - 1 of level l of face fc's
- * chain from the client image of iw x ih groups at pixels, from its group
- * (sx, sy) on (a border or a sub-image's part on the border skipped) */
-static int upload(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 w, u32 h,
-                  GLenum format, GLenum type, const GLvoid *pixels, u32 iw, u32 ih, u32 sx, u32 sy)
+ * chain (slices z .. z + d - 1 of a 3D level) from the client image of iw
+ * x ih groups (x d images when `three`: 1.2.1 3.8.1) at pixels, from its
+ * group (sx, sy) of image sz on (a border or a sub-image's part on the
+ * border skipped) */
+static int upload(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 z, u32 w, u32 h,
+                  u32 d, GLenum format, GLenum type, const GLvoid *pixels, u32 iw, u32 ih, u32 sx, u32 sy, u32 sz,
+                  u32 three)
 {
     struct client_rows k;
-    int r;
+    int r = 0;
+    u32 i;
     k.c = c;
     k.ps = c->unpack;
     k.ps.skip_pixels += (GLint)sx;
     k.ps.skip_rows += (GLint)sy;
     if (!k.ps.row_length) k.ps.row_length = (GLint)iw;     /* the skipped groups keep the rows' length */
+    k.three = three;
+    if (three) {                        /* the skipped rows keep the images' height */
+        k.ps.skip_images += (GLint)sz;
+        if (k.ps.image_height <= 0) k.ps.image_height = (GLint)ih;
+    }
     k.th = image(t, fc, l)->hw;
     k.w = w;
     k.iw = iw;
@@ -774,7 +844,10 @@ static int upload(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 
         gl_error(c, GL_OUT_OF_MEMORY);
         return 1;
     }
-    r = gl_tex_put_rows(t, fc, l, x, y, w, h, client_row, &k);
+    for (i = 0; i < d && !r; i++) {
+        k.img = i;
+        r = gl_tex_put_rows(t, fc, l, z + i, x, y, w, h, client_row, &k);
+    }
     gl_free(k.rgba);
     return r;
 }
@@ -819,6 +892,9 @@ void gli_BindTexture(struct gl_context *c, GLenum target, GLuint name)
     } else if (target == GL_TEXTURE_CUBE_MAP_ARB && cube_ext()) {
         slot = &c->bound_cube[c->active_unit];
         def = c->def_cube;
+    } else if (target == GL_TEXTURE_3D && gl_has_tex3d()) {
+        slot = &c->bound_3d[c->active_unit];
+        def = c->def_3d;
     } else {
         gl_error(c, GL_INVALID_ENUM);
         return;
@@ -877,6 +953,12 @@ void gli_DeleteTextures(struct gl_context *c, GLsizei n, const GLuint *names)
                 obj_unref(t);
                 c->dirty |= GL_D_TEX;
             }
+            if (c->bound_3d[u] == t) {
+                c->bound_3d[u] = c->def_3d;
+                c->def_3d->refs++;
+                obj_unref(t);
+                c->dirty |= GL_D_TEX;
+            }
         }
         unlink_name(c->ns, t);
     }
@@ -894,10 +976,17 @@ GLboolean gli_IsTexture(struct gl_context *c, GLuint name)
 
 /* ------------------------------------------------------------ entries: images */
 
-/* GL 1.1 3.8.1: a size is 2^n (+ 2 * border); the largest GL_TEX_MAX */
+/* GL 1.1 3.8.1: a size is 2^n (+ 2 * border); the largest GL_TEX_MAX
+ * (GL_3D_MAX for a 3D texture: the level's own limit is checked apart) */
 static int size_ok(GLsizei v)
 {
     return v >= 0 && v <= GL_TEX_MAX && (v & (v - 1)) == 0;
+}
+
+static u32 max3(u32 a, u32 b, u32 c)
+{
+    u32 m = a > b ? a : b;
+    return m > c ? m : c;
 }
 
 /* proxies of cube maps (not kept: the context has the 1D and 2D proxies
@@ -915,30 +1004,45 @@ int gl_tex_target_of(struct gl_context *c, GLenum target, u32 dims, int proxies,
 {
     memset(tt, 0, sizeof *tt);
     tt->max = GL_TEX_MAX;
-    if ((dims & 2) && target == GL_TEXTURE_2D) {
+    tt->dims = 2;
+    if ((dims & GL_TT_2D) && target == GL_TEXTURE_2D) {
         tt->obj = c->bound[c->active_unit];
         return 1;
     }
-    if ((dims & 1) && target == GL_TEXTURE_1D) {
+    if ((dims & GL_TT_1D) && target == GL_TEXTURE_1D) {
         tt->obj = c->bound_1d[c->active_unit];
+        tt->dims = 1;
         return 1;
     }
-    if ((dims & 2) && target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB && target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z_ARB &&
-        cube_ext()) {
+    if ((dims & GL_TT_2D) && target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB &&
+        target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z_ARB && cube_ext()) {
         tt->obj = c->bound_cube[c->active_unit];
         tt->face = target - GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB;
         tt->max = GL_CUBE_MAX;
         return 1;
     }
-    if (proxies && (dims & 2) && target == GL_PROXY_TEXTURE_2D) {
+    if ((dims & GL_TT_3D) && target == GL_TEXTURE_3D && gl_has_tex3d()) {
+        tt->obj = c->bound_3d[c->active_unit];
+        tt->max = GL_3D_MAX;
+        tt->dims = 3;
+        return 1;
+    }
+    if (proxies && (dims & GL_TT_2D) && target == GL_PROXY_TEXTURE_2D) {
         tt->proxy = c->proxy[1];
         return 1;
     }
-    if (proxies && (dims & 1) && target == GL_PROXY_TEXTURE_1D) {
+    if (proxies && (dims & GL_TT_1D) && target == GL_PROXY_TEXTURE_1D) {
         tt->proxy = c->proxy[0];
+        tt->dims = 1;
         return 1;
     }
-    if (proxies && (dims & 2) && target == GL_PROXY_TEXTURE_CUBE_MAP_ARB && cube_ext()) {
+    if (proxies && (dims & GL_TT_3D) && target == GL_PROXY_TEXTURE_3D && gl_has_tex3d()) {
+        tt->proxy = c->proxy[2];
+        tt->max = GL_3D_MAX;
+        tt->dims = 3;
+        return 1;
+    }
+    if (proxies && (dims & GL_TT_2D) && target == GL_PROXY_TEXTURE_CUBE_MAP_ARB && cube_ext()) {
         target_unimpl(c, target);
         return 0;
     }
@@ -947,12 +1051,14 @@ int gl_tex_target_of(struct gl_context *c, GLenum target, u32 dims, int proxies,
 }
 
 /* the object a parameter call's target names: the active unit's 2D or 1D
- * texture or (GL_ARB_texture_cube_map) its cube map */
+ * texture, (GL_ARB_texture_cube_map) its cube map or (GL 1.2) its 3D
+ * texture */
 static struct gl_texobj *param_target(struct gl_context *c, GLenum target)
 {
     if (target == GL_TEXTURE_2D) return c->bound[c->active_unit];
     if (target == GL_TEXTURE_1D) return c->bound_1d[c->active_unit];
     if (target == GL_TEXTURE_CUBE_MAP_ARB && cube_ext()) return c->bound_cube[c->active_unit];
+    if (target == GL_TEXTURE_3D && gl_has_tex3d()) return c->bound_3d[c->active_unit];
     gl_error(c, GL_INVALID_ENUM);
     return NULL;
 }
@@ -968,18 +1074,18 @@ static void border_note(struct gl_context *c)
 }
 
 struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target, GLint level, GLint internal,
-                                  GLsizei w, GLsizei h, GLint border, GLenum format, GLenum type,
+                                  GLsizei w, GLsizei h, GLsizei d, GLint border, GLenum format, GLenum type,
                                   const GLvoid *pixels)
 {
     struct gl_tex_target tt;
     struct gl_texobj *t;
     struct gl_tex_image *im;
-    u32 base, th, ok, face, max;
-    GLsizei iw, ih;
+    u32 base, th, ok, face, max, three = dims == 3;
+    GLsizei iw, ih, id;
     GLenum e;
-    if (!gl_tex_target_of(c, target, dims, 1, &tt)) return NULL;
+    if (!gl_tex_target_of(c, target, 1u << (dims - 1), 1, &tt)) return NULL;
     if (level < 0 || level >= GL_TEX_LEVELS || !(base = gl_tex_base_of(internal)) || border < 0 || border > 1 ||
-        w < 0 || h < 0) {
+        w < 0 || h < 0 || d < 0) {
         gl_error(c, GL_INVALID_VALUE);
         return NULL;
     }
@@ -988,12 +1094,13 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
     face = tt.face;
     iw = w - 2 * border;
     ih = dims == 1 ? h : h - 2 * border;    /* a 1D image has no border in t (its height is 1) */
+    id = three ? d - 2 * border : 1;        /* nor a 1D or 2D one in r */
     if (t && t->target == GL_TEXTURE_CUBE_MAP_ARB && w != h) {     /* the extension: square faces */
         gl_error(c, GL_INVALID_VALUE);
         return NULL;
     }
     /* 2^n + 2 border (3.8.1) */
-    if (iw < 0 || ih < 0 || (iw & (iw - 1)) || (ih & (ih - 1))) {
+    if (iw < 0 || ih < 0 || id < 0 || (iw & (iw - 1)) || (ih & (ih - 1)) || (id & (id - 1))) {
         gl_error(c, GL_INVALID_VALUE);
         return NULL;
     }
@@ -1003,20 +1110,26 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
     }
     th = th_of(base);
     /* a size beyond the level's largest is an error, but a proxy the level
-     * could not hold is zeroed (3.8.1) */
+     * could not hold is zeroed (3.8.1); a 3D proxy also when the chain its
+     * level implies would take more than GL_3D_BYTES */
     if (!t) {
         im = &tt.proxy[level];
         memset(im, 0, sizeof *im);
-        if (!size_ok(iw) || !size_ok(ih) || (GLint)(max >> level) < (iw > ih ? iw : ih)) return NULL;
+        if (!size_ok(iw) || !size_ok(ih) || !size_ok(id) ||
+            (GLint)(max >> level) < (GLint)max3((u32)iw, (u32)ih, three ? (u32)id : 0u))
+            return NULL;
+        if (three && iw && ih && id && size3d(th, (u32)iw << level, (u32)ih << level, (u32)id << level) > GL_3D_BYTES)
+            return NULL;
         im->w = (u32)iw;
         im->h = (u32)ih;
+        im->d = three ? (u32)id : 0;
         im->internal = internal;
         im->base = (u8)base;
         im->hw = (u8)th;
         im->border = (u8)border;
         return NULL;
     }
-    if (!size_ok(iw) || !size_ok(ih) || (GLint)(max >> level) < (iw > ih ? iw : ih)) {
+    if (!size_ok(iw) || !size_ok(ih) || !size_ok(id) || (GLint)(max >> level) < (GLint)max3((u32)iw, (u32)ih, three ? (u32)id : 0u)) {
         gl_error(c, GL_INVALID_VALUE);
         return NULL;
     }
@@ -1024,16 +1137,16 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
     if (gl_scr.lost) return NULL;
     im = image(t, face, (u32)level);
     t->version++;
-    if (!iw || !ih) {                   /* a zero-sized image: the level is undefined (3.8.9) */
+    if (!iw || !ih || !id) {            /* a zero-sized image: the level is undefined (3.8.9) */
         memset(im, 0, sizeof *im);
         return NULL;
     }
     /* a place in the chain: level 0 decides the chain; a level before
      * level 0 makes one for the size it implies */
     if (level == 0) {
-        if (!t->bo.handle || t->w0 != (u32)iw || t->h0 != (u32)ih ||
+        if (!t->bo.handle || t->w0 != (u32)iw || t->h0 != (u32)ih || (three && t->d0 != (u32)id) ||
             gl_tex_fmt(t->chain_hw)->bpb != gl_tex_fmt(th)->bpb) {
-            if (chain_alloc(c, t, (u32)iw, (u32)ih, th)) {
+            if (chain_alloc(c, t, (u32)iw, (u32)ih, (u32)id, th)) {
                 memset(im, 0, sizeof *im);
                 return NULL;
             }
@@ -1046,29 +1159,31 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
         }
         ok = 1;
     } else {
-        u32 w0 = (u32)iw << level, h0 = dims == 1 ? 1u : (u32)ih << level;
-        if (!t->bo.handle && w0 <= max && h0 <= max && chain_alloc(c, t, w0, h0, th)) {
+        u32 w0 = (u32)iw << level, h0 = dims == 1 ? 1u : (u32)ih << level, d0 = three ? (u32)id << level : 1u;
+        if (!t->bo.handle && w0 <= max && h0 <= max && d0 <= max && chain_alloc(c, t, w0, h0, d0, th)) {
             memset(im, 0, sizeof *im);
             return NULL;
         }
         ok = t->bo.handle && (u32)level < t->nlvl && gl_tex_fmt(t->chain_hw)->bpb == gl_tex_fmt(th)->bpb &&
-             (t->w0 >> level ? t->w0 >> level : 1) == (u32)iw && (t->h0 >> level ? t->h0 >> level : 1) == (u32)ih;
+             (t->w0 >> level ? t->w0 >> level : 1) == (u32)iw && (t->h0 >> level ? t->h0 >> level : 1) == (u32)ih &&
+             (!three || (t->d0 >> level ? t->d0 >> level : 1) == (u32)id);
         if (!ok && !(t->logged & 2)) {
             t->logged |= 2;
-            gl_log("texture %u: level %d (%dx%d) does not fit the chain of level 0 (%ux%u): the texture is incomplete",
-                   t->name, level, iw, ih, t->w0, t->h0);
+            gl_log("texture %u: level %d (%dx%dx%d) does not fit the chain of level 0 (%ux%ux%u): the texture is "
+                   "incomplete", t->name, level, iw, ih, id, t->w0, t->h0, three ? t->d0 : 1u);
         }
     }
     im->w = (u32)iw;
     im->h = (u32)ih;
+    im->d = three ? (u32)id : 0;
     im->internal = internal;
     im->base = (u8)base;
     im->hw = (u8)th;
     im->in_bo = (u8)ok;
     im->border = (u8)border;
     if (ok && pixels)
-        upload(c, t, face, (u32)level, 0, 0, (u32)iw, (u32)ih, format, type, pixels, (u32)w, (u32)h, (u32)border,
-               dims == 1 ? 0u : (u32)border);
+        upload(c, t, face, (u32)level, 0, 0, 0, (u32)iw, (u32)ih, (u32)id, format, type, pixels, (u32)w, (u32)h,
+               (u32)border, dims == 1 ? 0u : (u32)border, three ? (u32)border : 0u, three);
     return ok ? im : NULL;
 }
 
@@ -1076,18 +1191,19 @@ void gli_TexImage2D(struct gl_context *c, GLenum target, GLint level, GLint inte
                     GLint border, GLenum format, GLenum type, const GLvoid *pixels)
 {
     GL_OUTSIDE(c);
-    gl_tex_image(c, 2, target, level, internal, w, h, border, format, type, pixels);
+    gl_tex_image(c, 2, target, level, internal, w, h, 1, border, format, type, pixels);
 }
 
-void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level, GLint x, GLint y, GLsizei w,
-                     GLsizei h, GLenum format, GLenum type, const GLvoid *pixels)
+void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level, GLint x, GLint y, GLint z,
+                     GLsizei w, GLsizei h, GLsizei d, GLenum format, GLenum type, const GLvoid *pixels)
 {
     struct gl_tex_target tt;
     struct gl_texobj *t;
     struct gl_tex_image *im;
-    s64 x0, y0, x1, y1, b, bh;
+    s64 x0, y0, z0, x1, y1, z1, b, bh, bd, id;
+    u32 three = dims == 3;
     GLenum e;
-    if (!gl_tex_target_of(c, target, dims, 0, &tt)) return;
+    if (!gl_tex_target_of(c, target, 1u << (dims - 1), 0, &tt)) return;
     t = tt.obj;
     if (level < 0 || level >= GL_TEX_LEVELS) {
         gl_error(c, GL_INVALID_VALUE);
@@ -1103,14 +1219,18 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
         return;
     }
     /* offsets count from the interior: the border lies at -1 and at the
-     * interior's size (3.8.2); a 1D image has neither in t */
+     * interior's size (3.8.2); a 1D image has neither in t, a 1D or 2D one
+     * none in r */
     b = im->border;
     bh = dims == 1 ? 0 : b;
-    if (w < 0 || h < 0 || x < -b || y < -bh || (s64)x + w > (s64)im->w + b || (s64)y + h > (s64)im->h + bh) {
+    bd = three ? b : 0;
+    id = three ? (s64)im->d : 1;
+    if (w < 0 || h < 0 || d < 0 || x < -b || y < -bh || z < -bd || (s64)x + w > (s64)im->w + b ||
+        (s64)y + h > (s64)im->h + bh || (s64)z + d > id + bd) {
         gl_error(c, GL_INVALID_VALUE);
         return;
     }
-    if (!w || !h || !pixels || gl_scr.lost) return;
+    if (!w || !h || !d || !pixels || gl_scr.lost) return;
     if (!im->in_bo) {
         if (!(t->logged & 4)) {
             t->logged |= 4;
@@ -1118,22 +1238,24 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
         }
         return;
     }
-    /* E4: the part on the border is dropped */
+    /* E4 (X2): the part on the border is dropped */
     x0 = x < 0 ? 0 : x;
     y0 = y < 0 ? 0 : y;
+    z0 = z < 0 ? 0 : z;
     x1 = (s64)x + w > (s64)im->w ? (s64)im->w : (s64)x + w;
     y1 = (s64)y + h > (s64)im->h ? (s64)im->h : (s64)y + h;
-    if (x1 <= x0 || y1 <= y0) return;
+    z1 = (s64)z + d > id ? id : (s64)z + d;
+    if (x1 <= x0 || y1 <= y0 || z1 <= z0) return;
     t->version++;
-    upload(c, t, tt.face, (u32)level, (u32)x0, (u32)y0, (u32)(x1 - x0), (u32)(y1 - y0), format, type, pixels, (u32)w,
-           (u32)h, (u32)(x0 - x), (u32)(y0 - y));
+    upload(c, t, tt.face, (u32)level, (u32)x0, (u32)y0, (u32)z0, (u32)(x1 - x0), (u32)(y1 - y0), (u32)(z1 - z0),
+           format, type, pixels, (u32)w, (u32)h, (u32)(x0 - x), (u32)(y0 - y), (u32)(z0 - z), three);
 }
 
 void gli_TexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h,
                        GLenum format, GLenum type, const GLvoid *pixels)
 {
     GL_OUTSIDE(c);
-    gl_tex_subimage(c, 2, target, level, x, y, w, h, format, type, pixels);
+    gl_tex_subimage(c, 2, target, level, x, y, 0, w, h, 1, format, type, pixels);
 }
 
 /* ------------------------------------------------------------ entries: parameters */
@@ -1165,12 +1287,14 @@ static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const G
         else t->wrap_t = e;
         goto changed;
     case GL_TEXTURE_WRAP_R:
-        /* GL 1.2's third wrap mode, with GL_ARB_texture_cube_map reported:
-         * Unreal Tournament 2003 sets it to GL_CLAMP_TO_EDGE on its cube
-         * maps without asking for GL 1.2. Kept and answered; nothing
+        /* GL 1.2's third wrap mode (3.8.4): a 3D texture's r. Also with
+         * GL_ARB_texture_cube_map reported alone: Unreal Tournament 2003
+         * sets it to GL_CLAMP_TO_EDGE on its cube maps without asking for
+         * GL 1.2. Kept and answered on the other targets, where nothing
          * wraps along r (a cube map's sampler clamps every axis) */
-        if (!cube_ext() || !wrap_ok(e)) break;
+        if ((!cube_ext() && !gl_has_tex3d()) || !wrap_ok(e)) break;
         t->wrap_r = e;
+        if (t->target == GL_TEXTURE_3D) goto changed;
         return;
     case GL_TEXTURE_BORDER_COLOR:
         t->border[0] = gl_clampf(v[0]);
@@ -1275,8 +1399,8 @@ void gli_TexParameteriv(struct gl_context *c, GLenum target, GLenum pname, const
     tex_param(c, target, pname, v);
 }
 
-/* glGetTexParameter (6.1.3, table 6.15) of the bound 2D texture (or cube
- * map): the parameters tex.c keeps; GL_TEXTURE_RESIDENT is true (every
+/* glGetTexParameter (6.1.3, table 6.15) of the bound 1D, 2D or 3D
+ * texture (or cube map): the parameters tex.c keeps; GL_TEXTURE_RESIDENT is true (every
  * texture stays in VRAM) */
 static int tex_param_get(struct gl_context *c, GLenum target, GLenum pname, GLfloat *v, int *n, int *is_enum)
 {
@@ -1294,7 +1418,7 @@ static int tex_param_get(struct gl_context *c, GLenum target, GLenum pname, GLfl
     case GL_TEXTURE_WRAP_S: v[0] = (GLfloat)t->wrap_s; return 1;
     case GL_TEXTURE_WRAP_T: v[0] = (GLfloat)t->wrap_t; return 1;
     case GL_TEXTURE_WRAP_R:
-        if (!cube_ext()) break;
+        if (!cube_ext() && !gl_has_tex3d()) break;
         v[0] = (GLfloat)t->wrap_r;
         return 1;
     case GL_TEXTURE_RESIDENT: v[0] = 1.0f; return 1;
@@ -1766,13 +1890,14 @@ static void tic_write(u32 k, const struct gl_texobj *t)
     u32 *e = (u32 *)((u8 *)gl_scr.txc.cpu + k * 32);
     struct g3d_tex_level l0;
     struct g3d_tic d;
-    g3d_tex_level(f, t->w0, t->h0, 0, &l0);
+    gl_tex_level_of(t, 0, 0, &l0);      /* a 3D level's tile mode with its depth bits */
     d.tic0 = f->tic0;
     d.addr = t->bo.gpu;
-    d.target = t->target == GL_TEXTURE_CUBE_MAP_ARB ? G3D_TEX_CUBE : G3D_TEX_2D;
+    d.target = t->target == GL_TEXTURE_CUBE_MAP_ARB ? G3D_TEX_CUBE : t->target == GL_TEXTURE_3D ? G3D_TEX_3D : G3D_TEX_2D;
     d.tile_mode = l0.tile_mode;
     d.width = t->w0;
     d.height = t->h0;
+    d.depth = t->target == GL_TEXTURE_3D ? t->d0 : 1u;
     d.levels = t->nlvl;
     g3d_tic_entry(e, &d);
     /* GL_SGIS_texture_lod: the view's first and last level (Mesa
@@ -1825,7 +1950,7 @@ static u32 tsc_of(struct gl_texobj *t, GLfloat bias)
     s.wrap_u = wrap_hw(t->wrap_s);
     /* a 1D texture is one row: t clamped to it (GL_TEXTURE_WRAP_T kept, not used) */
     s.wrap_v = t->target == GL_TEXTURE_1D ? G3D_WRAP_EDGE : wrap_hw(t->wrap_t);
-    s.wrap_p = G3D_WRAP_REPEAT;
+    s.wrap_p = t->target == GL_TEXTURE_3D ? wrap_hw(t->wrap_r) : G3D_WRAP_REPEAT;     /* r: a 3D texture's only */
     if (t->target == GL_TEXTURE_CUBE_MAP_ARB) s.flags = G3D_SAMPLER_CUBE;   /* every axis to the edge */
     s.mag = t->mag_filter == GL_NEAREST ? G3D_FILTER_NEAREST : G3D_FILTER_LINEAR;
     s.min = t->min_filter == GL_NEAREST || t->min_filter == GL_NEAREST_MIPMAP_NEAREST ||
@@ -1912,19 +2037,21 @@ int gl_tex_validate(struct gl_context *c)
         int lost_one = 0;
         any = 0;
         for (u = 0; u < GL_TEX_UNITS; u++) {
-            /* GL_ARB_texture_cube_map: the cube map's enable wins over the
-             * 2D one, the 2D one over the 1D one (3.8.10); an incomplete
-             * texture of the target that wins is the unit off */
+            /* the enables go cube map (GL_ARB_texture_cube_map), 3D (GL
+             * 1.2), 2D, 1D (1.3 3.8.15): the first that is on wins; an
+             * incomplete texture of the target that wins is the unit off */
             u8 cube = (u8)gl_unit_on(c, u, GLC_TEXTURE_CUBE_MAP);
+            u8 d3 = (u8)(!cube && gl_unit_on(c, u, GLC_TEXTURE_3D));
             int tex2d = gl_unit_on(c, u, GLC_TEXTURE_2D);
-            struct gl_texobj *t = cube ? c->bound_cube[u] : tex2d ? c->bound[u] : c->bound_1d[u];
-            u8 on = (u8)((cube || tex2d || gl_unit_on(c, u, GLC_TEXTURE_1D)) && gl_tex_complete(t));
+            struct gl_texobj *t = cube ? c->bound_cube[u] : d3 ? c->bound_3d[u] : tex2d ? c->bound[u] : c->bound_1d[u];
+            u8 on = (u8)((cube || d3 || tex2d || gl_unit_on(c, u, GLC_TEXTURE_1D)) && gl_tex_complete(t));
             u8 base = on ? t->img[t->base_level].base : 0;
-            if (!on) cube = 0;
-            if (on != c->unit_on[u] || base != c->unit_base[u] || cube != c->unit_cube[u]) {
+            if (!on) cube = d3 = 0;
+            if (on != c->unit_on[u] || base != c->unit_base[u] || cube != c->unit_cube[u] || d3 != c->unit_3d[u]) {
                 c->unit_on[u] = on;
                 c->unit_base[u] = base;
                 c->unit_cube[u] = cube;
+                c->unit_3d[u] = d3;
                 c->dirty |= GL_D_PROG;
             }
             use[u] = on ? t : NULL;

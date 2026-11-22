@@ -26,6 +26,11 @@ struct snap {
         GLfloat border[4], prio;
         u32 w, h;
     } tex[GL_TEX_UNITS];
+    struct {                            /* the 3D binding (GL 1.2): its name, wrap r, level 0's size */
+        GLuint name;
+        GLenum wr;
+        u32 w, h, d;
+    } t3[GL_TEX_UNITS];
     u32 draws, dn, dprim;
     float attr[6][16][4];
 };
@@ -42,10 +47,15 @@ static struct snap *snap_new(void)
     s->c.ebuf = NULL;              /* imm.c's edge-flag buffer (WP5): a heap address */
     s->c.ecap = 0;
     s->c.ns = NULL;
-    s->c.def = s->c.def_cube = s->c.def_1d = s->c.px_tex = NULL;
+    s->c.def = s->c.def_cube = s->c.def_1d = s->c.def_3d = s->c.px_tex = NULL;
     for (u = 0; u < GL_TEX_UNITS; u++) {
-        const struct gl_texobj *t = C->bound[u];
-        s->c.bound[u] = s->c.bound_cube[u] = s->c.bound_1d[u] = s->c.unit_obj[u] = NULL;
+        const struct gl_texobj *t = C->bound[u], *t3 = C->bound_3d[u];
+        s->c.bound[u] = s->c.bound_cube[u] = s->c.bound_1d[u] = s->c.bound_3d[u] = s->c.unit_obj[u] = NULL;
+        s->t3[u].name = t3->name;
+        s->t3[u].wr = t3->wrap_r;
+        s->t3[u].w = t3->img[0].w;
+        s->t3[u].h = t3->img[0].h;
+        s->t3[u].d = t3->img[0].d;
         s->bound[u] = t->name;
         s->tex[u].minf = t->min_filter;
         s->tex[u].magf = t->mag_filter;
@@ -309,13 +319,24 @@ static void t_eval(void)
 /* GL 1.2 and 1.3's commands of glext.in (docs/plans/gl13-plan.md 3.3),
  * through their table entries: skeletons until their packages build them
  * (the stub's error is what the round trip compares), the custom ones'
- * savers list.c's skeletons */
+ * savers list.c's skeletons. GL 1.2's 3D images (WP3): a 4 x 2 x 2
+ * texture bound to 3 under an unpack state with image height and skip
+ * images (taken at compile time), a sub-image and a copy into it */
 static void t_gl13(void)
 {
     static const GLubyte img[4] = { 1, 2, 3, 4 };
-    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 1, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
-    X(TexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
-    X(CopyTexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, 0, 1, 2, 3, 4);
+    static GLubyte vol[4 * 3 * 4 * 4];
+    u32 i;
+    for (i = 0; i < sizeof vol; i++) vol[i] = (GLubyte)(i * 7 + 3);
+    G(BindTexture)(GL_TEXTURE_3D, 3);
+    G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP);
+    G(PixelStorei)(GL_UNPACK_IMAGE_HEIGHT, 3);
+    G(PixelStorei)(GL_UNPACK_SKIP_IMAGES, 1);
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 4, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, vol);
+    G(PixelStorei)(GL_UNPACK_IMAGE_HEIGHT, 0);
+    G(PixelStorei)(GL_UNPACK_SKIP_IMAGES, 0);
+    X(TexSubImage3D)(GL_TEXTURE_3D, 0, 1, 1, 1, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    X(CopyTexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, 1, 1, 2, 3, 1);
     X(LoadTransposeMatrixf)(m16);
     X(MultTransposeMatrixd)(d16);
     X(SampleCoverage)(0.5f, GL_TRUE);
@@ -348,7 +369,10 @@ static int su(void) { return setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8); }
 static int su_case(const char *name)
 {
     static GLuint selbuf[16];
-    int r = su();
+    int r;
+    setup_opts = !strcmp(name, "gl13") ? GL_OPT_EXT_TEST : 0;     /* GL 1.2's 3D textures before their version */
+    r = su();
+    setup_opts = 0;
     if (!r && !strcmp(name, "names")) {
         G(SelectBuffer)(16, selbuf);
         G(RenderMode)(GL_SELECT);
