@@ -8,7 +8,8 @@
  * the fake clears depth and copies by M2MF, G9; the select and feedback
  * groups are: their results are the buffers, computed on the CPU; and
  * spec/state, state, the raster colour and feedback; core12/ranges and
- * core12/version, state; core13's state checks and cube-proxy). G8's scenes run with the
+ * core12/version, state; core13's state checks and cube-proxy; tex13's
+ * dot3-errors and border-state). G8's scenes run with the
  * pending extensions' entries (GL_OPT_EXT_TEST), as gl-gpu runs them; the
  * scenes' models are checked on the host's Mesa by build/gl-ref. */
 #include "gltest.h"
@@ -26,7 +27,9 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      "core13/multisample-state changed", "core13/multisample-state back",
                                      "core13/multisample-state kept", "core13/multisample-state compiled",
                                      "core13/compressed GL_", "core13/compressed gl", "core13/compressed the generic formats drawn",
-                                     "core13/cube-proxy " };
+                                     "core13/cube-proxy ",
+                                     /* WP7's state scenes */
+                                     "tex13/dot3-errors ", "tex13/border-state " };
 
 static void print(void *ctx, const char *line)
 {

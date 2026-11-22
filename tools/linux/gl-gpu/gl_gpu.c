@@ -15,7 +15,8 @@
  *                                         configurations, then `present`;
  *                                         with tex, tex/wrap once more with
  *                                         GL_OPT_CLAMP_SPEC (gl32's
- *                                         GlClampSpec: GL_CLAMP to the letter);
+ *                                         GlClampSpec: GL_CLAMP to the letter),
+ *                                         with tex13 its border-clampspec;
  *                                         with aniso (G10), the aniso group
  *                                         once more with the driver's
  *                                         anisotropy forced to 16 (gl_os.aniso);
@@ -412,18 +413,25 @@ int main(int argc, char **argv)
         for (i = 0; i < 6 && !gl_drv_lost() && (argc < 2 || named); i++)
             run_config(&fsaa_configs[i], (const char *const *)(argv + 1), (unsigned)(argc - 1));
     }
-    /* GL_CLAMP to GL 1.1's letter: the GL opened again with the option */
-    for (i = 1; !gl_drv_lost() && (argc < 2 || i < (unsigned)argc); i++) {
-        static const char *const wrap[1] = { "tex/wrap" };
-        if (argc >= 2 && strcmp(argv[i], "tex") && strcmp(argv[i], "tex/wrap")) continue;
-        gl_drv_close();
-        os.options = GL_OPT_CLAMP_SPEC | GL_OPT_EXT_TEST;
-        if (gl_drv_open(&os)) {
-            say(0, "gl_drv_open with GL_OPT_CLAMP_SPEC");
-            break;
+    /* GL_CLAMP to GL 1.1's letter: the GL opened again with the option, for
+     * tex/wrap and tex13/border-clampspec (the border colour by base format) */
+    {
+        static const char *const all[2] = { "tex/wrap", "tex13/border-clampspec" };
+        const char *spec[2];
+        unsigned n = 0;
+        for (i = 0; i < 2; i++) {
+            unsigned a, gl = (unsigned)strcspn(all[i], "/");
+            int named = argc < 2;
+            for (a = 1; a < (unsigned)argc; a++)
+                if (!strcmp(argv[a], all[i]) || (strlen(argv[a]) == gl && !strncmp(argv[a], all[i], gl))) named = 1;
+            if (named) spec[n++] = all[i];
         }
-        run_config(&clamp_config, wrap, 1);
-        break;
+        if (n && !gl_drv_lost()) {
+            gl_drv_close();
+            os.options = GL_OPT_CLAMP_SPEC | GL_OPT_EXT_TEST;
+            if (gl_drv_open(&os)) say(0, "gl_drv_open with GL_OPT_CLAMP_SPEC");
+            else run_config(&clamp_config, spec, n);
+        }
     }
     /* the driver's forced anisotropy (the tab's aniso 16): the aniso group once more */
     for (i = 1; !gl_drv_lost() && (argc < 2 || i < (unsigned)argc); i++) {
