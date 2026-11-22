@@ -63,6 +63,20 @@ The owner approved OpenGL 1.2.1 and then 1.3 under that rule; the plan
 is `docs/plans/gl13-plan.md` (branch `gl13`); 1.4 is decided later, only
 if a game needs it.
 
+**State of 1.2 and 1.3** (branch `gl13`, not merged): **OpenGL 1.2.1 is
+complete** and `GL_VERSION` says "1.2.1" (2026-11-22): 3D textures, the
+packed pixel types and image fields, the separate specular colour,
+`glDrawRangeElements` with its limits, the aliased ranges, every 1.2
+name of the state tables; `GL_EXT_texture3D` and
+`GL_EXT_separate_specular_color` reported as well. Its exceptions are
+X1, the imaging subset (optional in 1.2: not offered), and X2, 3D
+texture borders handled as E4 (`gl/design.md` section 12). No program
+tried reads the version number, and each runs at 1.2.1 as at 1.1.0
+(`docs/compat.md` "The OpenGL programs at GL 1.2.1"). **OpenGL 1.3** is
+in progress on the same branch: the transposes, multisample state,
+compressed textures, `GL_ARB_texture_env_dot3` and
+`GL_ARB_texture_border_clamp`, then the version step.
+
 **Extensions.** Not offered for any game, and accepted as such: paletted
 textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,
 `GL_SGI_cull_vertex`, FXT1 and `GL_EXT_clip_volume_hint` (a hint; it may

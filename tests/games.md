@@ -65,11 +65,22 @@ and the evidence, is in its section of `docs/compat.md`.
   Wolfenstein writes on E: back around each run. Console commands in a
   game need their slash.
 - **Quake 2 3.14 and Quake III 1.11 want their CD in the drive**; the
-  3.20 executable and Quake III 1.32 do not.
+  3.20 executable and Quake III 1.32 do not. A CD change opens the
+  disc's autorun program or an Explorer window: close an Explorer window
+  by its window (focus, Alt+F4), never with nvremote's `kill` of its
+  process, which is Explorer itself (the shell closes; `run
+  C:\WINDOWS\EXPLORER.EXE` brings it back).
+- **Wolfenstein 1.0's single player** starts without a map on its
+  command line: with `+spmap MAP` it stops on its logo (one frame
+  drawn), with `+map MAP` a key during the load ends it with "VM_Call
+  with NULL vm". Esc past the intro, then `spmap MAP` in the console.
 - **Unreal Tournament and the UT2003 demo**: choose the renderer in a
-  copy of the `.ini` given with `-ini=`/`-userini=`. The UT2003 demo's
-  benchmark batch files return at once: wait for
-  `Benchmark\Results\avgfps-*.log`.
+  copy of the `.ini` given with `INI=` (Unreal Tournament 436; with a
+  map, `DM-Turbine?game=Botpack.DeathMatchPlus`, fire starts the match,
+  `exit` in the console ends it) or `-ini=`/`-userini=` (the UT2003
+  demo). The UT2003 demo's benchmark batch files return at once: wait
+  for `Benchmark\Results\avgfps-*.log`; the fly-by's 2310 frames take
+  about 11 s at 200 fps.
 - **Duke Nukem 3D** needs a PIF with a fixed DPMI memory size (16384 KB
   or more instead of "Auto").
 - **The OpenGL demos** live on the reference VM's C:, installed from a
@@ -87,7 +98,8 @@ and the evidence, is in its section of `docs/compat.md`.
   in `C:\HLUPL\Half-LifeUplink` (a 2025 repack from archive.org, a RAR
   inside a zip, unpacked with the guest's 7-Zip 9.20). Start each from
   nvagent with its folder as working directory: `Bin\SeriousSam.exe`
-  (both Serious Sams; their menus take QEMU's `sendkey`, movement wants
+  (both Serious Sams; their menus take QEMU's `sendkey` and nvremote's
+  `click`, movement wants
   held keys through nvinput.vxd, `nvremote keydown --vxd w`; quit through
   the menu: Quit, Yes, Esc past the credits, then close the AfterSam
   window The First Encounter opens); the Quake III engine games with
@@ -100,15 +112,19 @@ and the evidence, is in its section of `docs/compat.md`.
   `quit` (Jedi Knight II and Elite Force's single player take `/quit` and
   `\quit` as text; Holomatch says a plain `quit` as chat and takes
   `/quit`); Jedi Knight II's `gfxinfo` gives the overbright bits in use;
-  `alice.exe` (it ends on nvremote `kill`, WM_CLOSE, exit code 0);
+  `alice.exe` (its menus take QEMU's PS/2 mouse, `vmctl.py click`: New
+  Game, Easy starts the intro in the engine; it ends on nvremote `kill`,
+  WM_CLOSE, exit code 0); Soldier of Fortune II with `+map demo_col3`
+  starts the demo's level without its menus;
   `glquake.exe` (3dfx's `opengl32.dll`, which GLQuake's setup copies
   beside it, renamed to `opengl32.3dfx`: it would replace ours; started
   with `+timedemo demo1` its window stays minimised and draws nothing:
   start it plain, `nvremote focus` its window, type `scr_conspeed 99999`
   and `timedemo demo1` in its console; `quit` asks for Y);
   `hldemo.exe` with the renderer chosen in its Video modes page (the
-  repack's splash window wants a click; Esc in the game returns to the
-  launcher, whose Quit asks for Ok). Take captures of dark-blue frames
+  repack's splash window wants a click, which nvremote gives as `move`
+  then `down` and `up` (its `click` is ignored there); Esc in the game
+  returns to the launcher, whose Quit asks for Ok). Take captures of dark-blue frames
   (Jedi Knight II's menu) with `capshot.py --raw`: its plane swap
   misfires on them. Menus that ignore the tablet (Medal of Honor,
   Soldier of Fortune II) take QEMU's PS/2 mouse (`mouse_set 2`, `mouse_move`, `mouse_button`) or

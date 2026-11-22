@@ -143,7 +143,7 @@ Constant-only state never enters a key.
 | `tc_out_mask` | FF PS: stages that sample; app PS: stages with texgen or a present coordinate set | |
 | `tc_gen[i]`, `tc_src[i]`, `tc_dims[i]` | `D3DTSS_TEXCOORDINDEX` high / low word, components of that set in the decl | src/dims only for passthru; XYZRHW forces passthru |
 | `tc_xform[i]`, `tc_proj[i]` | `D3DTSS_TEXTURETRANSFORMFLAGS` | count 2-4 only (COUNT1 and invalid counts = no transform, Windows behaviour); proj dropped for COUNT4 and XYZRHW |
-| `gl_light` | OpenGL only: `ff_gl_vertex` after `ff_build_keys` (gl/ffmap.c): `FFVS_GLL_MODEL` (GL 1.1's viewer, spot and specular rules), `FFVS_GLL_SUMSPEC` (GL 1.1's single colour), `FFVS_GLL_TWOSIDE` (`GL_LIGHT_MODEL_TWO_SIDE`: the back colours) | 0 for Direct3D; only with lighting (not XYZRHW, not behind an application vertex shader); `FFVS_GLL_TWOSIDE` only with `FFVS_GLL_MODEL` |
+| `gl_light` | OpenGL only: `ff_gl_vertex` after `ff_build_keys` (gl/ffmap.c): `FFVS_GLL_MODEL` (GL 1.1's viewer, spot and specular rules), `FFVS_GLL_SUMSPEC` (GL 1.1's single colour, and GL 1.2's `GL_SINGLE_COLOR`; without it, GL 1.2's `GL_SEPARATE_SPECULAR_COLOR`: the specular term in `COLOR1`/`BCOLOR1`), `FFVS_GLL_TWOSIDE` (`GL_LIGHT_MODEL_TWO_SIDE`: the back colours) | 0 for Direct3D; only with lighting (not XYZRHW, not behind an application vertex shader); `FFVS_GLL_TWOSIDE` only with `FFVS_GLL_MODEL` |
 | `gl_back` | OpenGL only, with `FFVS_GLL_TWOSIDE`: `FFVS_GLB_*`, the back face's components that are the vertex colour (`GL_COLOR_MATERIAL` by its face) and whether it has a specular term (`FFVS_GLB_SPEC`) | 0 otherwise; a tracked component only where the declaration has the colour, `FFVS_GLB_SPECULAR` only with `FFVS_GLB_SPEC` |
 | `gl_pos_w` | OpenGL only: the position input's w is taken, and the lights, the local viewer and the reflection vector use the eye position divided by its w | 0 for Direct3D; not with XYZRHW |
 | `gl_pad` | - | 0 |
@@ -160,7 +160,7 @@ Constant-only state never enters a key.
 | `st[i].tex` | texture bound to stage i (2D/cube/volume) | only if the stage samples (explicit TEXTURE arg, implicit BLENDTEXTUREALPHA(PM)/bump, or the previous stage is PREMODULATE) |
 | `st[i].proj` | `D3DTTFF_PROJECTED` | only for 2D/volume |
 | `st[i].bump` | previous stage BUMPENVMAP(LUMINANCE) | only if this stage samples |
-| `specular_add` | `D3DRS_SPECULARENABLE` | OpenGL: 0 with `FFVS_GLL_SUMSPEC` (`ff_gl_vertex`: the vertex program summed the specular term into `COLOR0`) |
+| `specular_add` | `D3DRS_SPECULARENABLE` | OpenGL: 0 with `FFVS_GLL_SUMSPEC` (`ff_gl_vertex`: the vertex program summed the specular term into `COLOR0`); 1 under GL 1.2's separate specular colour where a face has a term (gl/ffmap.c sets it also for a back face's term alone) |
 | `fog`, `fog_pos` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, VS kind and outputs (`ff_fog_mode`) | table modes win (depth from `FOG0` with the FF VS; `fog_pos` = depth from the fragment position behind an application VS); else FACTOR (FF VS, VS writing oFog, or a VS writing neither oFog nor oD1: `FOG0` reads 0 = fully fogged, W: Wine d3d8 `fog_with_shader_test`) or SPECALPHA (VS writing oD1 but not oFog, Wine's rule) |
 | `fog_abs` | OpenGL only: `ff_fog_distance` with `EYE_PLANE_ABSOLUTE` (GL's default) | 0 for Direct3D; only with a table mode from `FOG0` (not `fog_pos`) |
 | `dither` | `D3DRS_DITHERENABLE` and the render target's format (`rt_dither`, draw time; `ff_dither_mode`) | 0 unless DITHERENABLE is on and the target is 16 bpp (the classes 565, 555 and 444; the HAL renders every 16-bpp target as B5G6R5, so only 565 reaches it); 32-bpp targets never dither (as NVIDIA's drivers of the time: their dither only applied below 8 bits a channel) |
@@ -229,6 +229,11 @@ directional lights with a cutoff have a constant spot factor, which gl/
 folds into their colours. GL 1.1 has one colour (`FFVS_GLL_SUMSPEC`):
 `COLOR0 = sat(Ca*(Ga + ambient) + Cd*diffuse + Cs*specular + Ce)`,
 `COLOR1 = 0`, and the pixel program adds nothing (`specular_add` 0).
+GL 1.2's separate specular colour is the key without `FFVS_GLL_SUMSPEC`:
+`Cs*specular` goes to `COLOR1` (its alpha 0) and the pixel program adds
+it after the texture stages and before fog, as Direct3D's specular add
+(1.2.1 3.9); no generator change (`test_ffkeys`' Direct3D digest stays
+`1db68e48`).
 Two-sided lighting (`FFVS_GLL_TWOSIDE`): the lighting sum a second
 time with the normal reversed (the negated N.L and N.H) and the back
 material (c[17-21], the colour material by its face from `gl_back`)

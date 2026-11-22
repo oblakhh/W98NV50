@@ -1439,7 +1439,7 @@ call sites in the DLL. All `__stdcall`:
 | `BOOL DrvReleaseContext(DHGLRC)` | `(ctx)` | `wglMakeCurrent(NULL, NULL)` |
 | `BOOL DrvDeleteContext(DHGLRC)` | `(ctx)` | `wglDeleteContext` |
 | `BOOL DrvSwapBuffers(HDC)` | `(dc)` | GDI's `SwapBuffers` on a window with an ICD format |
-| `PROC DrvGetProcAddress(LPCSTR)` | `(name)`, for GL 1.1 names too (`"glBegin"`) | every `wglGetProcAddress` |
+| `PROC DrvGetProcAddress(LPCSTR)` | `(name)`, for GL 1.1 names too (`"glBegin"`) and for the core names of later versions (`"glTexImage3D"`), which OPENGL32.DLL does not export: a program reaches GL 1.2 and 1.3 entries only through it, and the ICD answers them while their version is reported (`gltest getproc`, 2026-11-22) | every `wglGetProcAddress` |
 | `BOOL DrvShareLists(DHGLRC, DHGLRC)` | the two driver contexts | `wglShareLists` |
 | `BOOL DrvCopyContext(DHGLRC, DHGLRC, UINT)` | the two driver contexts and the attribute mask | `wglCopyContext` (`gltest copy`, 2026-11-21) |
 | `DrvDescribeLayerPlane` (5 arguments), `DrvSetLayerPaletteEntries` (5), `DrvGetLayerPaletteEntries` (5), `DrvRealizeLayerPalette` (3), `DrvSwapLayerBuffers` (2) | as Mesa's `gldrv.h` declares them | not seen called (no layer planes offered) |

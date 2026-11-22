@@ -1,8 +1,9 @@
 # gl/: the OpenGL implementation
 
-`gl/` is nv50-legacy's OpenGL: a native OpenGL 1.1 fixed-function
+`gl/` is nv50-legacy's OpenGL: a native OpenGL 1.2.1 fixed-function
 implementation, complete with the exceptions of `design.md` section 12
-(on branch `gl11`), with the extensions Quake 2, the Quake III-engine games
+(on branch `gl13`, where OpenGL 1.3 is in progress; GL 1.1 was completed
+on `gl11`), with the extensions Quake 2, the Quake III-engine games
 and the Unreal-engine renderers use. It is portable C behind a narrow
 interface (`gl_drv.h`); the Windows shell `gl32/` makes it the
 installable client driver `nv50gl.dll` that Windows 98's `OPENGL32.DLL`
@@ -13,7 +14,15 @@ generators. How it is built and why is `design.md`; the shell is
 
 ## What it implements
 
-- **GL 1.1** with `GL_VERSION` "1.1.0 nv50-legacy <release>":
+- **GL 1.2.1** with `GL_VERSION` "1.2.1 nv50-legacy <release>": what
+  1.2 adds to the list below: 3D textures (`glTexImage3D`,
+  `glTexSubImage3D`, `glCopyTexSubImage3D`, `GL_TEXTURE_WRAP_R`, the 3D
+  proxy), the packed pixel types and the pixel store's image fields, the
+  separate specular colour, `glDrawRangeElements` and its limits, BGRA
+  formats, clamp to edge, the texture level of detail, normal rescaling
+  and the aliased point and line ranges by version. The core entries of
+  1.2 are reached through `wglGetProcAddress`.
+- **GL 1.1**:
   immediate mode with every vertex, colour, texture coordinate and normal
   form; vertex arrays (`glDrawArrays`, `glDrawElements`,
   `glArrayElement`, `glInterleavedArrays`); the matrix stacks; the
@@ -58,6 +67,8 @@ generators. How it is built and why is `design.md`; the shell is
   | `GL_EXT_texture_edge_clamp` | `edge` |
   | `GL_ARB_texture_cube_map` | `cube` |
   | `GL_EXT_rescale_normal` | `light/rescale` |
+  | `GL_EXT_texture3D` | `tex3d` |
+  | `GL_EXT_separate_specular_color` | `spec` |
 
 - **Limits**: `GL_MAX_MODELVIEW_STACK_DEPTH` 32, projection and texture
   stacks 2 (`xform/stacks`); `GL_MAX_VIEWPORT_DIMS` 8192
@@ -73,23 +84,33 @@ generators. How it is built and why is `design.md`; the shell is
   `GL_MAX_ATTRIB_STACK_DEPTH` 16 (`attrib/depth`),
   `GL_MAX_CLIENT_ATTRIB_STACK_DEPTH` 16 (`attrib/client`);
   `GL_MAX_PIXEL_MAP_TABLE` 256 (`drawpix/maps`); `GL_MAX_EVAL_ORDER` 30
-  (`eval/order-max`); `GL_MAX_NAME_STACK_DEPTH` 64 (`select/names`).
+  (`eval/order-max`); `GL_MAX_NAME_STACK_DEPTH` 64 (`select/names`);
+  at 1.2: `GL_MAX_3D_TEXTURE_SIZE` 512 (`tex3d/max-size`, also with
+  `GL_EXT_texture3D`), `GL_MAX_ELEMENTS_VERTICES` 32768 and
+  `GL_MAX_ELEMENTS_INDICES` 65536 (`core12/range-max`),
+  `GL_ALIASED_POINT_SIZE_RANGE` 1 to 64 (`wide/points`),
+  `GL_ALIASED_LINE_WIDTH_RANGE` 1 to 10 (`wide/lines`).
 - **Exceptions** (`design.md` 12): colour index and the accumulation
   buffer are GL 1.1's behaviour for an RGBA context without them: no
   pixel format has either, the state is kept and `glGet` answers it,
   `glAccum` is `GL_INVALID_OPERATION`. Pixel rectangles are not
   textured by the program's units (D1), and their depth and stencil forms
   are written by the CPU without a colour fragment (D2). A texture
-  border is accepted and its texels dropped (E4).
-- **Not implemented**: none of the 336 GL 1.1 entries; what departs
-  from GL 1.1's letter is an exception or a deviation of `design.md`
-  section 12.
+  border is accepted and its texels dropped (E4; X2 for 3D textures).
+  GL 1.2's imaging subset is not offered (X1).
+- **Not implemented**: none of the 336 GL 1.1 entries and none of
+  GL 1.2's; of GL 1.3's (built while its version is in force only under
+  `GL_OPT_EXT_TEST`), the transposes, `glSampleCoverage` and the seven
+  compressed-texture entries are still skeletons. What departs from
+  GL's letter is an exception or a deviation of `design.md` section 12.
 
-**Entries** (`design.md` section 7): every one of the 336 entries has
-its `gli_` function in the file of its family (the file table below) or
-derives from one. An entry that is not built would call `gl_stub_hit`
-(`GL_INVALID_OPERATION` and one log line a process); none does,
-`grep -h 'gl_stub_hit(gl_entry_cur)' gl/*.c` finds nothing. What is
+**Entries** (`design.md` section 7): every one of the 336 entries, and
+every core entry of 1.2 and 1.3 (`gen/glext.in`), has its `gli_`
+function in the file of its family (the file table below) or derives
+from one. An entry that is not built calls `gl_stub_hit`
+(`GL_INVALID_OPERATION` and one log line a process): `grep -h
+'gl_stub_hit(gl_entry_cur)' gl/*.c` finds GL 1.3's ten skeletons and
+`list.c`'s replay of the compressed images. What is
 still open is in `docs/open-points.md`, "OpenGL".
 
 ## Files
@@ -110,7 +131,7 @@ still open is in `docs/open-points.md`, "OpenGL".
 | `draw.c` | the program cache, constants, the draw, the batch kick, edge-flag runs |
 | `ffmap.c` | GL state into the fixed-function generators' state block and constants |
 | `hwstate.c` | GL state into 3D-class methods (stipples, logic operation, smoothing among them) |
-| `tex.c`, `tex_int.h` | texture objects, images, parameters, environments (combine), uploads through the pixel core, TIC/TSC entries, cube maps, 1D textures, proxies, borders (E4), priorities and residency |
+| `tex.c`, `tex_int.h` | texture objects, images, parameters, environments (combine), uploads through the pixel core, TIC/TSC entries, cube maps, 1D and 3D textures, proxies, borders (E4, X2), priorities and residency |
 | `light.c` | lighting state |
 | `texgen.c` | texture coordinate generation state |
 | `fb.c` | a drawable's buffers, forced FSAA, `glReadPixels`, rectangles read for `drawpix.c`, depth and stencil rectangles written by read-modify-write, the copy out |
@@ -118,17 +139,18 @@ still open is in `docs/open-points.md`, "OpenGL".
 | `swtnl.c` | the CPU vertex pipeline: one vertex through transform, lighting of both faces, coordinate generation and the texture matrices; clipping of lines and polygons; window coordinates; facing (`design.md` 5); used by the raster position, selection and feedback |
 | `list.c` | display lists: the namespaces, compiling (the hand-written savers), nodes in chunks, replay, `glCallList(s)`, nesting, sharing, the `GL_LIST_*` values (`design.md` 7) |
 | `attrib.c`, `attrib.h` | the attribute stacks: `glPushAttrib`, `glPopAttrib`, `glPushClientAttrib`, `glPopClientAttrib`, their depths for `glGet`, `gl_drv_copy`; the field table that gives every field of the state block its group (`design.md` 7) |
-| `pixel.c` | the pixel core: `glPixelStore`, `glPixelTransfer`, `glPixelMap*`, `glGetPixelMap*`, a rectangle's layout in client memory, unpack and pack of its rows with the transfer operations (`design.md` 5) |
+| `pixel.c` | the pixel core: `glPixelStore`, `glPixelTransfer`, `glPixelMap*`, `glGetPixelMap*`, a rectangle's layout in client memory (GL 1.2's image fields too), unpack and pack of its rows with the transfer operations, GL 1.2's packed types (`design.md` 5) |
 | `rpos.c` | the raster position: `glRasterPos` (every form derives from `glRasterPos4f`) through the CPU vertex pipeline, `GL_CURRENT_RASTER_*` |
 | `drawpix.c` | `glBitmap`, `glDrawPixels`, `glCopyPixels`, `glPixelZoom` |
 | `meta.c` | drawing quads in window coordinates through the context's own pipeline, for `drawpix.c` and `clear.c` |
-| `teximage.c` | `glTexImage1D`, `glTexSubImage1D`, `glCopyTexImage1D/2D`, `glCopyTexSubImage1D/2D` (read-back and blit paths), `glGetTexImage`, `glGetTexLevelParameter*` |
+| `teximage.c` | `glTexImage1D`, `glTexSubImage1D`, `glTexImage3D`, `glTexSubImage3D`, `glCopyTexImage1D/2D`, `glCopyTexSubImage1D/2D` (read-back and blit paths), `glCopyTexSubImage3D`, `glGetTexImage`, `glGetTexLevelParameter*` |
+| `texcomp.c` | GL 1.3's compressed-texture entries (skeletons) |
 | `eval.c` | evaluators on the CPU: `glMap*`, `glMapGrid*`, `glEvalCoord*`, `glEvalPoint*`, `glEvalMesh*`, `glGetMap*`, `GL_AUTO_NORMAL`, the grid values (`design.md` 5) |
 | `select.c` | selection and feedback: `glRenderMode`, `glSelectBuffer`, `glFeedbackBuffer`, the name stack, `glPassThrough`, the draws, the raster position and the pixel commands in these modes (`design.md` 5) |
 | `index.c` | colour index as an RGBA context keeps it (`design.md` 12): `glIndex` (every form derives from `glIndexf`), `glClearIndex`, `glIndexMask`, their `glGet` values |
 | `accum.c` | the accumulation buffer as a context without one has it (`design.md` 12): `glAccum`, `glClearAccum`, `GL_ACCUM_*` |
 | `util.c` | log formatting, memory, errors, float maths (no C runtime) |
-| `gen/` | `gl11.in` (the 336 entries in `GLDISPATCHTABLE` order), `gl_impl.in` (the entries with a `gli_` function, by file), `gl_list.in` (what each of them does in a display list), `glext.in` (extension entries) and the generated `gl_entries.[ch]` and `gl_list.[ch]` (the generated savers and their replay) |
+| `gen/` | `gl11.in` (the 336 entries in `GLDISPATCHTABLE` order), `gl_impl.in` (the entries with a `gli_` function, by file), `gl_list.in` (what each of them does in a display list), `glext.in` (extension entries and the core entries of 1.2 and 1.3, each with the extensions or versions it belongs to) and the generated `gl_entries.[ch]` and `gl_list.[ch]` (the generated savers and their replay) |
 | `tests/` | host tests (`test_gl_*.c`), the table of GL 1.1's `glGet` names (`gettab.h`), the fake channel (`fake.c`), the scenes: `scenes.c` with the model and judging helpers (`scenes_int.h`), and the files `scenes_<part>.c` of the GL 1.1 completion's parts (`design.md` 10) |
 
 ## Build
@@ -153,12 +175,12 @@ still open is in `docs/open-points.md`, "OpenGL".
 | `make hw-test` | the card | `build/gl-gpu`: every scene group in three buffer configurations, under forced FSAA 2x/4x/8x, `GlClampSpec` and forced anisotropy |
 | `gltest` | the guest | the scenes through `OPENGL32.DLL` and the ICD, plus the WGL cases (`tools/win98/gltest`, `docs/testing.md`) |
 
-The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 299 scenes in 52
+The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 339 scenes in 56
 groups: `basic`, `xform`, `raster`, `read`, `tex`, `arrays`, `cva`,
 `mtex`, `envadd`, `clip`, `stencil`, `bgra`, `lists`, `compat`, `fog`,
 `fogdist`, `aniso`, `combine`, `combine4`, `lodbias`, `texlod`, `edge`,
 `light`, `material`, `texgen`, `texmat`, `cube`, `swap`, `fsaa`,
-`index`, `accum`, `eval`, `attrib`, `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`, `stipple`, `logicop`, `edgeflag`, `wide`, `select`, `feedback`) draw
+`index`, `accum`, `eval`, `attrib`, `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`, `stipple`, `logicop`, `edgeflag`, `wide`, `select`, `feedback`, `packed`, `tex3d`, `spec`, `core12`) draw
 through the GL API only and judge their read-back against pictures they
 compute from GL's rules.
 

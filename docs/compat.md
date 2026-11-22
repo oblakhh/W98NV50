@@ -35,7 +35,8 @@ Contents:
   [UT2003 demo](#unreal-tournament-2003-demo-v2206)
 - OpenGL games: [OpenGL in the games directory](#opengl-in-the-games-directory)
   (what each game asks for, the runs in the VM and on the test PC, the
-  comparison with Direct3D, defects, forced FSAA)
+  comparison with Direct3D, defects, forced FSAA,
+  [the programs at GL 1.2.1](#the-opengl-programs-at-gl-121))
 - DOS: [Duke Nukem 3D in a full-screen DOS box](#duke-nukem-3d-in-a-full-screen-dos-box),
   [Doom and Doom II in a full-screen DOS box](#doom-and-doom-ii-in-a-full-screen-dos-box)
 - [Other programs](#other-programs)
@@ -103,14 +104,14 @@ Contents:
 | UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
 | Duke Nukem 3D (Atomic) | DOS, VBE 2.0 800x600 | runs in a full-screen DOS box on both screens; no wrong frames since the display start is written as one through the CRTC's mirror (the test PC, 2026-11-19); 82 % of the frames at 60 a second with the VBE framebuffer write-combined (`LfbWC`, PAT), 65 % before | [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box) |
 | Doom and Doom II | DOS | run in a full-screen DOS box; no defects seen (played by hand on the test PC, 2026-11) | [Doom and Doom II](#doom-and-doom-ii-in-a-full-screen-dos-box) |
-| Quake 2 3.14 (and the 3.20 executable), Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM and on the test PC; gates 8.1-8.3 passed | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm), [the test PC](#the-bare-metal-runs-on-the-test-pc) |
-| Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM and on the test PC: intro, levels, saved games, a multiplayer map; gate 8.4 passed; the multiplayer `checkpoint` timedemo needs the multiplayer patch | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm) |
-| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
-| The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
+| Quake 2 3.14 (and the 3.20 executable), Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM and on the test PC; gates 8.1-8.3 passed; the same at GL 1.2.1 ([1.2.1](#the-opengl-programs-at-gl-121)) | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm), [the test PC](#the-bare-metal-runs-on-the-test-pc) |
+| Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM and on the test PC: intro, levels, saved games, a multiplayer map; gate 8.4 passed; the multiplayer `checkpoint` timedemo needs the multiplayer patch; the same at GL 1.2.1 ([1.2.1](#the-opengl-programs-at-gl-121)) | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm) |
+| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker; the same at GL 1.2.1 ([1.2.1](#the-opengl-programs-at-gl-121)) | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
+| The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed; the same at GL 1.2.1 ([1.2.1](#the-opengl-programs-at-gl-121)) | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
 | The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's not run | [OpenGL in the games directory](#opengl-in-the-games-directory) |
-| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM with no stub called (retest with the GL 1.1 completion, 2026-11-21); the GL errors left are the games' own | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM with no stub called (retest with the GL 1.1 completion, 2026-11-21); the GL errors left are the games' own; the same at GL 1.2.1 ([1.2.1](#the-opengl-programs-at-gl-121)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Unreal (1998): the Sound Blaster Live! "Special Edition" demo | none | no OpenGL renderer (Glide, PowerVR SGL, software only); not run | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
-| NeHe OpenGL lessons 1-48 (VC++ builds) | OpenGL | 46 open a window and draw, none calls a stub, lesson 32's picking hits (2026-11-21); 41 quits (no `GL_EXT_fog_coord`), 47 needs `cgGL.dll` | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| NeHe OpenGL lessons 1-48 (VC++ builds) | OpenGL | 46 open a window and draw, none calls a stub, lesson 32's picking hits (2026-11-21); 41 quits (no `GL_EXT_fog_coord`), 47 needs `cgGL.dll`; the same at GL 1.2.1 ([1.2.1](#the-opengl-programs-at-gl-121)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
 | DX7.0a SDK Direct3D samples and tutorials | DX7 (3) | all run; two programs' own bugs | [DX7 Direct3D samples](#directx-70a-sdk-direct3d-samples-and-tutorials) |
 | DX8.1 SDK Direct3D samples | DX8.1 (4) | all on the HAL but VolumeTexture and RTPatch | [DX8.1 SDK](#directx-81-sdk-direct3d-samples) |
@@ -2120,7 +2121,8 @@ error 502 (GL_INVALID_OPERATION): no lock held` once: a lock of no
 elements, which `GL_EXT_compiled_vertex_array` refuses (Mesa gives the
 same error), and the unlock that follows it without a lock. The games'
 own error, not the driver's; the pictures are not affected. Elite Force
-Holomatch does not log it.
+Holomatch logs it in some runs and not in others, whatever the build
+([at GL 1.2.1](#the-opengl-programs-at-gl-121): two of seven runs).
 
 **Medal of Honor's glOrtho error** is `glOrtho(0, 0, 0, 0, -1000,
 1000)` once at renderer start (`l 0.000, r 0.000, b 0.000, t 0.000, n
@@ -2191,6 +2193,79 @@ a GDI screenshot takes 2.4 s, too slow to aim) score a hit: "Score: 1"
 in the lesson's status line after 17 clicks; four runs with about 70
 clicks in all log no GL error (the reference VM, 2026-11-21). The
 selection path itself is judged by the scene `select/pick`.
+
+### The OpenGL programs at GL 1.2.1
+
+**State: no program reads the version number; every OpenGL program
+the VM has run starts and reaches play with `GL_VERSION`
+"1.2.1 nv50-legacy 0.9.0", each as it did at 1.1.0: the same entries
+asked for, the same "...using" and "not found" lines, no stub, no new
+GL error, no `FAULT`, `[E]` or fence timeout.** The version step of
+`docs/plans/gl13-plan.md` (section 5): the renderers read on the host
+first, then each program run in the reference VM with card B on the
+build that names 1.2.1 and reports `GL_EXT_texture3D` and
+`GL_EXT_separate_specular_color` (2026-11-22). Logs, scripts and
+pictures are not in the repository.
+
+**What the renderers ask of the version** (`python3 -I
+tools/linux/glstrings.py --aggregate [--archives]` over `$GAMES_SRC`'s
+Quake 2, Quake III Arena, Wolfenstein, Unreal Tournament, the UT2003
+demo's installer and Deus Ex, and over the demos' executables and
+renderers copied out of the VM: both Serious Sams' `Engine.dll`,
+`jk2sp.exe`, `stvoy.exe`, `stvoyHM.exe`, `SoF2.exe`, `MOHAADemo.exe`,
+`alice.exe`, `glquake.exe`, Half-Life's `hw.dll` and `hldemo.exe`,
+Quake III 1.32's `quake3.exe`, and the 48 NeHe lessons; with a scan of
+their ASCII and UTF-16 strings for version numbers; 2026-11-22):
+
+- **No version comparison.** The games' renderers print the string
+  (`GL_VERSION: %s`); Alice and Medal of Honor also stop on a NULL one
+  ("OPENGL Version string is NULL"). No "1.2" or "1.3", no number
+  parsed next to the GL strings.
+- **GL 1.2 core names**: the Serious Engine (both demos) names
+  `glDrawRangeElements`, `glTexImage3D`, `glTexSubImage3D` and
+  `glCopyTexSubImage3D` beside their `EXT` names, in its table of
+  function names (with `glBlendColorEXT`, `glBlendEquationEXT`,
+  `glColorTableEXT` and the NV entries); at 1.2.1 it asks
+  `wglGetProcAddress` for none of them (six names The First Encounter,
+  seven The Second, every one read with `GlLog` = 1). The UT2003 demo's renderer
+  asks for `glDrawRangeElements` by that name, which
+  `GL_EXT_draw_range_elements` hands out at 1.1 and the version at 1.2.
+- **GL 1.3 core names**: the OpenGL renderers of Unreal Tournament and
+  Deus Ex name `glCompressedTexImage2D` and `glCompressedTexSubImage2D`
+  as UTF-16 strings beside the `ARB` names (watched at 1.3); nothing
+  names `glActiveTexture` or the other core multitexture names.
+- **The imaging subset**: no program names `glBlendColor` or
+  `glBlendEquation`; only the Serious Engine names the `EXT` forms and
+  does not ask for them. No `GL_EXT_blend_*` row is needed for 1.2.1.
+
+**The runs** (each started from nvagent as in
+[tests/games.md](../tests/games.md), played or watched for a minute,
+quit; the ICD's debugcon lines and COM1 between start and end; the
+pictures by GDI screenshot or the capture device):
+
+| Program | What ran at 1.2.1 | Against 1.1.0 |
+| --- | --- | --- |
+| Serious Sam TFE demo | the intro, the menu, a new game on Easy (Karnak) | `SeriousSam.log` the same but for the version; the one "level 0 now 1x1" line |
+| Serious Sam TSE demo | the intro, the menu, a new game on Easy (Palenque, under water) | the same, no texture level line |
+| Jedi Knight II demo | `+map demo`: the crawl, the opening, play | the same extension lines; the two array-lock errors |
+| Elite Force (single player) | `+map borg1`: the cutscene | the same; the two array-lock errors |
+| Elite Force Holomatch | `+map hm_borg2`, the arena, seven runs | the two array-lock errors in two of four runs on the 1.2.1 build and in none of three on a 1.1.0 build of the same session; the 1.2.1 build gives both outcomes, so they follow the run (what the first frames draw), not the version |
+| Soldier of Fortune II demo | `+map demo_col3`: the jungle | the same lines; the two array-lock errors |
+| Medal of Honor demo | `+map m3l3`: the briefing, the trench, Quit | the same; `glOrtho` and the array-lock errors; `DrawBackground` took RGB this time (309346 against 308790 clocks: its own timing decides) |
+| Alice demo | the menu, a new game on Easy: the intro in the engine, the first level | the same, no GL error |
+| GLQuake 0.97 | `timedemo demo1`: 718.8 fps, 717.6 with the 1.1.0 build right before (the console's method, 640x480x16) | the same; `glColorTableEXT` asked, NULL |
+| Half-Life: Uplink | a new game on Easy: the first corridor | the same, no GL error |
+| Quake 2 3.14 | `timedemo 1`, `map demo1.dm2`, 1024x768 full screen: 381.9 and 386.9 fps | the same lines; `wglSwapIntervalEXT` only |
+| Quake III Arena 1.32 | `demo four`, 1024x768x32: 324.0 fps; the demo played | the same lines |
+| Wolfenstein 1.0 (single player) | the intro, the menu, `spmap escape1`, the briefing, the opening in the cell | the same lines |
+| Unreal Tournament 436, OpenGLDrv | `DM-Turbine` botmatch at 1024x768x32 | the same "Device supports" list and entries |
+| UT2003 demo, OpenGL | the fly-by Antalus, four runs: 204.5, 204.5, 204.6, 204.2 | the same entries, `glDrawRangeElements` by its core name; no GL error |
+| NeHe lessons 1-48 | each windowed, a GDI screenshot after 6 s | the same as the GL 1.1 retest (above), lesson by lesson; 24 lists "Version 1.2.1 nv50-legacy 0.9.0" |
+
+The frame rates are the day's, not a comparison with the older records
+above (other builds, host load average about 1). The Windows 98 OpenGL
+screen savers are not installed in the reference VM (only the Channel
+Screen Saver) and were not run.
 
 ## Duke Nukem 3D in a full-screen DOS box
 

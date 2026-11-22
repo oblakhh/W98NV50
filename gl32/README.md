@@ -72,7 +72,8 @@ printer), `pushbuf/`, `core/msaa.c` and `core/settings.c`.
 DLL in a window, plus the WGL cases (pixel formats and
 `ChoosePixelFormat`'s picks, share lists with display lists and
 textures, `wglCopyContext`, `wglUseFontBitmaps` and `wglUseFontOutlines`
-against the system's software renderer, the swap's covered, moved,
+against the system's software renderer, the core entries of GL 1.2 and
+1.3 through `wglGetProcAddress` by the version reported, the swap's covered, moved,
 resized and front cases, swap intervals, mode changes, gamma, dropped
 frames, `GlOff`, a child that crashes inside a frame); `gldemo` draws a
 visible picture in a window and full screen; `glprobe` reports what
