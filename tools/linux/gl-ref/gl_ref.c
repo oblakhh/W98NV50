@@ -149,6 +149,18 @@ static const struct { const char *scene, *why; } known[] = {
     { "packed/getteximage 10-bit fields", "Mesa's glGetTexImage widens an 8-bit texel to a 10-bit field by "
                                           "replicating its bits (u_format's unorm conversion); table 4.7: "
                                           "(2^10 - 1) c to the nearest" },
+    /* docs/plans/gl13-plan.md WP3, 2026-11-22, Mesa 26.0.8 */
+    { "tex3d/border ", "Mesa strips a texture border (sizes without it, border 0, offset -1 refused); gl/ keeps the "
+                       "border in the sizes (X2, as E4)" },
+    { "tex3d/texlevel level 1 with a border", "Mesa strips a texture border (as tex3d/border)" },
+    { "tex3d/texlevel an undefined level's internal format", "Mesa answers GL_RGBA (GL 3.0's initial value); 1.2.1 "
+                                                             "table 6.12: 1" },
+    { "tex3d/incomplete ", "Mesa takes the next enabled target with a complete texture (as cube/incomplete-2d); gl/ "
+                           "takes the 3D texture, the first enabled one (3.8.15), and an incomplete one leaves the unit "
+                           "off" },
+    { "tex3d/errors depth 3", "GL 2.0 and later take sizes that are not powers of two" },
+    { "tex3d/errors format GL_DEPTH_COMPONENT", "Mesa raises GL_INVALID_OPERATION (later versions' depth textures); "
+                                                "1.2.1 3.8.1 knows no such format: GL_INVALID_ENUM" },
 };
 static unsigned nknown;
 
