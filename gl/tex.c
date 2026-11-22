@@ -1497,7 +1497,10 @@ void gli_GetTexParameteriv(struct gl_context *c, GLenum target, GLenum pname, GL
  * implementation (the ARB one adds GL_SUBTRACT and lifts the EXT one's
  * limits on the operands, which are not enforced here: with both reported
  * a program cannot tell); GL_NV_texture_env_combine4 adds the mode, the
- * fourth source and operand, and GL_ZERO and GL_TEXTUREn_ARB as sources */
+ * fourth source and operand, and GL_ZERO and GL_TEXTUREn_ARB as sources;
+ * GL 1.3 (and GL_ARB_texture_env_dot3, gl_has_dot3) GL_DOT3_RGB and
+ * GL_DOT3_RGBA as GL_COMBINE_RGB's functions, not GL_COMBINE_ALPHA's
+ * (3.8.12: table 3.24 lists them for the RGB function only) */
 static int has_combine(void)
 {
     return gl_has_combine();
@@ -1524,12 +1527,13 @@ static void *combine_param(struct gl_combine *cb, GLenum pname, int *kind)
     return NULL;
 }
 
-static int combine_value_ok(int kind, GLenum e)
+static int combine_value_ok(GLenum pname, int kind, GLenum e)
 {
     switch (kind) {
     case 0:
         return e == GL_REPLACE || e == GL_MODULATE || e == GL_ADD || e == GL_ADD_SIGNED || e == GL_INTERPOLATE ||
-               (e == GL_SUBTRACT && (gl_caps_has_ext("GL_ARB_texture_env_combine") || gl_caps_core(13)));
+               (e == GL_SUBTRACT && (gl_caps_has_ext("GL_ARB_texture_env_combine") || gl_caps_core(13))) ||
+               ((e == GL_DOT3_RGB || e == GL_DOT3_RGBA) && pname == GL_COMBINE_RGB && gl_has_dot3());
     case 1:
         return e == GL_TEXTURE || e == GL_CONSTANT || e == GL_PRIMARY_COLOR || e == GL_PREVIOUS ||
                (has_combine4() && (e == GL_ZERO || (e >= GL_TEXTURE0_ARB && e < GL_TEXTURE0_ARB + GL_TEX_UNITS)));
@@ -1592,7 +1596,7 @@ static void tex_env(struct gl_context *c, GLenum target, GLenum pname, const GLf
             return;
         }
         if (p) {
-            if (!combine_value_ok(kind, e)) {
+            if (!combine_value_ok(pname, kind, e)) {
                 gl_error(c, GL_INVALID_ENUM);
                 return;
             }
@@ -1818,11 +1822,14 @@ static u32 combine_arg(GLenum src, GLenum operand, u32 unit, int alpha)
 
 /* One combine function with its scale 2^shift as a stage operation
  * (GL_ARB_texture_env_combine's table; GL_NV_texture_env_combine4's for
- * GL_ADD and GL_ADD_SIGNED when four is set). a[] are GL's Arg0..Arg3.
- * Direct3D has the operation for every function at scale 1, for
- * GL_MODULATE at 2 and 4 and for GL_ADD_SIGNED at 2; the other scales are
- * the stage's shift (keys.h), and combine4's two sums of products are the
- * generators' OpenGL operations. arg[] are the stage's arg0..arg3. */
+ * GL_ADD and GL_ADD_SIGNED when four is set; GL 1.3's table 3.24 for the
+ * dot3 functions). a[] are GL's Arg0..Arg3. Direct3D has the operation
+ * for every function at scale 1, for GL_MODULATE at 2 and 4 and for
+ * GL_ADD_SIGNED at 2; the other scales are the stage's shift (keys.h), and
+ * combine4's two sums of products are the generators' OpenGL operations.
+ * GL_DOT3_RGBA is Direct3D's DOTPRODUCT3 (the dot product in all four
+ * components), GL_DOT3_RGB the generators' FF_TOP_GL_DOT3RGB (the colour
+ * only). arg[] are the stage's arg0..arg3. */
 static void combine_op(GLenum func, const u32 *a, u32 shift, int four, u32 *op, u32 *arg, u32 *sh)
 {
     arg[0] = arg[1] = arg[2] = arg[3] = FF_D3DTA_CURRENT;
@@ -1859,6 +1866,11 @@ static void combine_op(GLenum func, const u32 *a, u32 shift, int four, u32 *op, 
         *op = FF_D3DTOP_LERP;
         arg[0] = a[2]; arg[1] = a[0]; arg[2] = a[1];
         break;
+    case GL_DOT3_RGB:                   /* 4 ((Arg0r - 0.5)(Arg1r - 0.5) + ... b): DOTPRODUCT3's arg1, arg2 */
+    case GL_DOT3_RGBA:
+        *op = func == GL_DOT3_RGB ? FF_TOP_GL_DOT3RGB : FF_D3DTOP_DOTPRODUCT3;
+        arg[1] = a[0]; arg[2] = a[1];
+        break;
     default:                            /* GL_MODULATE: Arg0 Arg1 */
         *op = shift == 1 ? FF_D3DTOP_MODULATE2X : shift == 2 ? FF_D3DTOP_MODULATE4X : FF_D3DTOP_MODULATE;
         *sh = 0;
@@ -1875,6 +1887,18 @@ void gl_tex_combine_stage(GLenum mode, const struct gl_combine *cb, u32 unit, st
     for (i = 0; i < 4; i++) a[i] = combine_arg(cb->src_rgb[i], cb->op_rgb[i], unit, 0);
     combine_op(cb->rgb, a, cb->rgb_shift, four, &t->colorop, arg, &t->colorshift);
     t->colorarg0 = arg[0]; t->colorarg1 = arg[1]; t->colorarg2 = arg[2]; t->colorarg3 = arg[3];
+    if (cb->rgb == GL_DOT3_RGBA) {
+        /* "The result generated from COMBINE_ALPHA is ignored for
+         * DOT3_RGBA" (1.3 table 3.24): the alpha is the colour's dot
+         * product, multiplied by GL_ALPHA_SCALE ("The RGB and ALPHA
+         * results of the texture function are then multiplied by the
+         * values of RGB_SCALE and ALPHA_SCALE, respectively", 3.8.12; Mesa
+         * ff_fragment_shader.c: only the EXT form drops both scales) */
+        t->alphaop = t->colorop;
+        t->alphaarg0 = arg[0]; t->alphaarg1 = arg[1]; t->alphaarg2 = arg[2]; t->alphaarg3 = arg[3];
+        t->alphashift = cb->alpha_shift;
+        return;
+    }
     for (i = 0; i < 4; i++) a[i] = combine_arg(cb->src_alpha[i], cb->op_alpha[i], unit, 1);
     combine_op(cb->alpha, a, cb->alpha_shift, four, &t->alphaop, arg, &t->alphashift);
     t->alphaarg0 = arg[0]; t->alphaarg1 = arg[1]; t->alphaarg2 = arg[2]; t->alphaarg3 = arg[3];

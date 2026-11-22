@@ -14,6 +14,11 @@
  *     sampler, against a reference written from the extensions' text
  *     (ARB_texture_env_combine's table of functions and its "Arg" rules,
  *     NV_texture_env_combine4's ADD and ADD_SIGNED), independent of gl/;
+ *   - GL 1.3's dot3 functions (GL_ARB_texture_env_dot3's row): GL_DOT3_RGB
+ *     and GL_DOT3_RGBA as GL_COMBINE_RGB's functions only, refused while
+ *     neither is in force; their stage operations (FF_TOP_GL_DOT3RGB,
+ *     DOTPRODUCT3 with the alpha at GL_ALPHA_SCALE); among the random
+ *     environments against 1.3's table 3.24 in doubles;
  *   - GL_EXT_texture_lod_bias: each unit's bias, its queries, and the
  *     bias field of the TSC entry a draw binds for the unit. */
 #include "gltest.h"
@@ -75,6 +80,18 @@ static void state(void)
         G(TexEnvf)(GL_TEXTURE_ENV, GL_COMBINE_ALPHA, (GLfloat)funcs[5 - i]);
         CHECK(err() == GL_NO_ERROR && geti(GL_COMBINE_RGB) == (GLint)funcs[i] && geti(GL_COMBINE_ALPHA) == (GLint)funcs[5 - i]);
     }
+    /* GL 1.3's dot3 (GL_ARB_texture_env_dot3, pending under
+     * GL_OPT_EXT_TEST): GL_COMBINE_RGB's functions; as GL_COMBINE_ALPHA's
+     * GL_INVALID_ENUM (table 3.24), the state kept */
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_DOT3_RGB);
+    CHECK(err() == GL_NO_ERROR && geti(GL_COMBINE_RGB) == GL_DOT3_RGB && C->comb[1].rgb == GL_DOT3_RGB);
+    G(TexEnvf)(GL_TEXTURE_ENV, GL_COMBINE_RGB, (GLfloat)GL_DOT3_RGBA);
+    CHECK(err() == GL_NO_ERROR && geti(GL_COMBINE_RGB) == GL_DOT3_RGBA && C->comb[0].rgb == GL_MODULATE);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_COMBINE_ALPHA, GL_DOT3_RGB); CHECK(err() == GL_INVALID_ENUM);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_COMBINE_ALPHA, GL_DOT3_RGBA); CHECK(err() == GL_INVALID_ENUM);
+    CHECK(geti(GL_COMBINE_ALPHA) == (GLint)funcs[0]);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_COMBINE_RGB, (GLint)funcs[5]);
+    CHECK(err() == GL_NO_ERROR);
     for (k = 0; k < 4; k++)
         for (i = 0; i < 7; i++) {
             G(TexEnvi)(GL_TEXTURE_ENV, GL_SOURCE0_RGB + k, (GLint)srcs[i]);
@@ -157,6 +174,12 @@ static void unreported(void)
     GLint v = 7;
     GLfloat f = 7.0f;
     const char *x = (const char *)G(GetString)(GL_EXTENSIONS);
+    /* GL 1.3's dot3 while neither GL 1.3 nor GL_ARB_texture_env_dot3 is reported */
+    if (!gl_has_dot3() && strstr(x, "GL_ARB_texture_env_combine")) {
+        G(TexEnvi)(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_DOT3_RGB); CHECK(err() == GL_INVALID_ENUM);
+        G(TexEnvi)(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_DOT3_RGBA); CHECK(err() == GL_INVALID_ENUM);
+        CHECK(C->comb[0].rgb == GL_MODULATE);
+    }
     if (strstr(x, "GL_EXT_texture_env_combine")) return;       /* reported: nothing to refuse */
     G(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE); CHECK(err() == GL_INVALID_ENUM);
     G(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE4_NV); CHECK(err() == GL_INVALID_ENUM);
@@ -214,6 +237,27 @@ static void mapping(void)
                    pk.st[0].aop == m[i].op[2 - s] && pk.st[0].ashift == m[i].shift[2 - s],
                    "mode %x function %x scale %u: colour op %u shift %u, alpha op %u shift %u", m[i].mode, m[i].func,
                    1u << s, pk.st[0].cop, pk.st[0].cshift, pk.st[0].aop, pk.st[0].ashift);
+        }
+    /* GL 1.3's dot3: GL_DOT3_RGB the generators' FF_TOP_GL_DOT3RGB (the
+     * colour only, the alpha its own function's), GL_DOT3_RGBA Direct3D's
+     * DOTPRODUCT3 with the alpha the dot product at GL_ALPHA_SCALE whatever
+     * GL_COMBINE_ALPHA is (combine4's mode the same) */
+    for (i = 0; i < 2; i++)
+        for (s = 0; s < 3; s++) {
+            GLenum mode = i ? GL_COMBINE4_NV : GL_COMBINE;
+            set_func(mode, GL_DOT3_RGB, GL_ADD, s, 2 - s);
+            gl_ffmap_keys(C, &vk, &pk);
+            CHECKF(pk.st[0].cop == FF_TOP_GL_DOT3RGB && pk.st[0].cshift == s &&
+                   pk.st[0].aop == (i ? FF_TOP_GL_ADD4 : FF_D3DTOP_ADD) && pk.st[0].ashift == 2 - s &&
+                   pk.st[0].carg1 == FF_D3DTA_TEXTURE && pk.st[0].carg2 == FF_D3DTA_CURRENT,
+                   "GL_DOT3_RGB scale %u: colour op %u shift %u, alpha op %u shift %u", 1u << s, pk.st[0].cop,
+                   pk.st[0].cshift, pk.st[0].aop, pk.st[0].ashift);
+            set_func(mode, GL_DOT3_RGBA, GL_MODULATE, s, 2 - s);
+            gl_ffmap_keys(C, &vk, &pk);
+            CHECKF(pk.st[0].cop == FF_D3DTOP_DOTPRODUCT3 && pk.st[0].cshift == s && pk.st[0].aop == FF_D3DTOP_DOTPRODUCT3 &&
+                   pk.st[0].ashift == 2 - s && pk.st[0].aarg1 == pk.st[0].carg1 && pk.st[0].aarg2 == pk.st[0].carg2,
+                   "GL_DOT3_RGBA scale %u: colour op %u shift %u, alpha op %u shift %u", 1u << s, pk.st[0].cop,
+                   pk.st[0].cshift, pk.st[0].aop, pk.st[0].ashift);
         }
     /* the arguments: the defaults in GL_MODULATE are texture times previous */
     G(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
@@ -323,18 +367,28 @@ static double ref_arg(const struct runit *un, const struct runit *all, int k, u3
 
 static void ref_unit(const struct runit *un, const struct runit *all, const double *prim, const double *prev, double *o)
 {
-    int k;
+    int k, j;
+    double dot = 0;
     if (un->mode == GL_MODULATE) {      /* GL 1.1 table 3.11 by the source colours above */
         for (k = 0; k < 3; k++) o[k] = un->base == GL_BASE_ALPHA ? prev[k] : prev[k] * un->tex[k];
         o[3] = prev[3] * un->tex[3];
         return;
     }
+    /* GL 1.3 table 3.24: 4 ((Arg0r - 0.5)(Arg1r - 0.5) + ...g + ...b) of
+     * the RGB arguments, "placed into each of the 3 (RGB) or 4 (RGBA)
+     * components"; COMBINE_ALPHA's result ignored for DOT3_RGBA */
+    for (j = 0; j < 3; j++)
+        dot += (ref_arg(un, all, j, 0, prim, prev) - 0.5) * (ref_arg(un, all, j, 1, prim, prev) - 0.5);
+    dot *= 4;
     for (k = 0; k < 4; k++) {
         int al = k == 3;
         double a0 = ref_arg(un, all, k, 0, prim, prev), a1 = ref_arg(un, all, k, 1, prim, prev);
         double a2 = ref_arg(un, all, k, 2, prim, prev), a3 = ref_arg(un, all, k, 3, prim, prev), v;
         int four = un->mode == GL_COMBINE4_NV;
-        switch (un->func[al]) {
+        GLenum f = un->func[al];
+        if (un->func[0] == GL_DOT3_RGBA || (!al && un->func[0] == GL_DOT3_RGB)) f = GL_DOT3_RGB;
+        switch (f) {
+        case GL_DOT3_RGB: v = dot; break;
         case GL_REPLACE: v = a0; break;
         case GL_MODULATE: v = a0 * a1; break;
         case GL_ADD: v = four ? a0 * a1 + a2 * a3 : a0 + a1; break;
@@ -352,7 +406,9 @@ static GLenum pick(const GLenum *list, u32 n) { return list[(u32)rand() % n]; }
 /* sets unit u's environment through the entries and records it in r */
 static void random_unit(u32 u, struct runit *r, int allow4)
 {
-    static const GLenum funcs[6] = { GL_REPLACE, GL_MODULATE, GL_ADD, GL_ADD_SIGNED, GL_INTERPOLATE, GL_SUBTRACT };
+    /* the RGB function's list has GL 1.3's two dot3 ones at its end */
+    static const GLenum funcs[8] = { GL_REPLACE, GL_MODULATE, GL_ADD, GL_ADD_SIGNED, GL_INTERPOLATE, GL_SUBTRACT,
+                                     GL_DOT3_RGB, GL_DOT3_RGBA };
     static const GLenum srcs[7] = { GL_TEXTURE, GL_CONSTANT, GL_PRIMARY_COLOR, GL_PREVIOUS, GL_ZERO, GL_TEXTURE0_ARB,
                                     GL_TEXTURE1_ARB };
     static const GLenum ops[4] = { GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR };
@@ -361,7 +417,7 @@ static void random_unit(u32 u, struct runit *r, int allow4)
     r->mode = m == 0 ? GL_MODULATE : m < 5 || !allow4 ? GL_COMBINE : GL_COMBINE4_NV;
     G(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, (GLint)r->mode);
     for (al = 0; al < 2; al++) {
-        r->func[al] = pick(funcs, 6);
+        r->func[al] = pick(funcs, al ? 6 : 8);
         r->scale[al] = 1u << ((u32)rand() % 3);
         G(TexEnvi)(GL_TEXTURE_ENV, al ? GL_COMBINE_ALPHA : GL_COMBINE_RGB, (GLint)r->func[al]);
         G(TexEnvi)(GL_TEXTURE_ENV, al ? GL_ALPHA_SCALE : GL_RGB_SCALE, (GLint)r->scale[al]);
@@ -432,7 +488,7 @@ static void describe(const struct runit *r, char *o, size_t n)
 
 static void results(void)
 {
-    u32 trial, runs = 0, units2 = 0, with4 = 0, shifted = 0;
+    u32 trial, runs = 0, units2 = 0, with4 = 0, shifted = 0, dot3 = 0;
     srand(18);
     for (trial = 0; trial < 30000; trial++) {
         struct runit r[2];
@@ -486,10 +542,12 @@ static void results(void)
         units2 += two;
         with4 += r[0].mode == GL_COMBINE4_NV || (two && r[1].mode == GL_COMBINE4_NV);
         shifted += pk.st[0].cshift || pk.st[0].ashift || pk.st[1].cshift || pk.st[1].ashift;
+        dot3 += (r[0].mode != GL_MODULATE && (r[0].func[0] == GL_DOT3_RGB || r[0].func[0] == GL_DOT3_RGBA)) ||
+                (two && r[1].mode != GL_MODULATE && (r[1].func[0] == GL_DOT3_RGB || r[1].func[0] == GL_DOT3_RGBA));
     }
-    printf("test_gl_combine: %u combine programs run (%u on two units, %u with combine4, %u with a shifted stage)\n", runs,
-           units2, with4, shifted);
-    CHECK(runs > 25000 && with4 > 3000 && shifted > 5000);
+    printf("test_gl_combine: %u combine programs run (%u on two units, %u with combine4, %u with a shifted stage, "
+           "%u with dot3)\n", runs, units2, with4, shifted, dot3);
+    CHECK(runs > 25000 && with4 > 3000 && shifted > 5000 && dot3 > 5000);
     /* Unreal Tournament's three environments (docs/compat.md): the
      * lightmap unit's modulate at twice, the "memorized" interpolation by
      * the previous alpha, and combine4's fog map (previous times one minus
