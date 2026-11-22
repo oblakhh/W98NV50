@@ -16,6 +16,11 @@
  *   - the TIC and TSC entries and bindings a draw sends, GL_CLAMP as
  *     clamp-to-edge and under GL_OPT_CLAMP_SPEC, the TIC cache going round
  *     its 2048 entries, buffers freed after their fence;
+ *   - GL 1.3's GL_CLAMP_TO_BORDER (GL_ARB_texture_border_clamp's row):
+ *     refused while neither is in force; the TSC's BORDER on s, t and a 3D
+ *     texture's r, not on a cube map's; the border colour in the entry as
+ *     each storage is to sample it (tex.c border_hw), also GL_CLAMP's under
+ *     GL_OPT_CLAMP_SPEC, made again when the storage changes;
  *   - gl_drv_share;
  *   - 3D chains (pushbuf/g3d_tex.h, GL 1.2's storage): the fake's layout
  *     of a 3D level, written from Mesa's formulas, against g3d_tex.c's for
@@ -771,6 +776,170 @@ static void entries(void)
     teardown();
 }
 
+/* ------------------------------------------------------------ GL_CLAMP_TO_BORDER */
+
+static u32 tsc_bound(void)
+{
+    return fake_nth(&F, S3, NV50_3D_BIND_TSC(2), 0) >> 12;
+}
+
+static u32 tsc_wrap(u32 tsc, u32 shift)
+{
+    return (tsc_words(tsc)[0] >> shift) & 7;
+}
+
+/* do the TSC entry's words 4-7 hold b */
+static int tsc_border(u32 tsc, const float *b)
+{
+    u32 k;
+    for (k = 0; k < 4; k++)
+        if (tsc_words(tsc)[4 + k] != gl_fui(b[k])) return 0;
+    return 1;
+}
+
+static void border_clamp(void)
+{
+    /* the border colour (0.25, 0.5, 0.75, 0.375) as each storage is to
+     * sample it: table 3.15's components of the base format, made into
+     * table 3.21's source colour (the TIC's swizzle does not reach the
+     * TSC's colour: docs/hw/3d.md) */
+    static const struct { GLint internal; u32 th; float b[4]; } f[6] = {
+        { GL_ALPHA, GL_TH_A8, { 0.0f, 0.0f, 0.0f, 0.375f } },
+        { GL_LUMINANCE, GL_TH_L8, { 0.25f, 0.25f, 0.25f, 1.0f } },
+        { GL_LUMINANCE_ALPHA, GL_TH_LA8, { 0.25f, 0.25f, 0.25f, 0.375f } },
+        { GL_INTENSITY, GL_TH_I8, { 0.25f, 0.25f, 0.25f, 0.25f } },
+        { GL_RGB, GL_TH_RGBX8, { 0.25f, 0.5f, 0.75f, 1.0f } },
+        { GL_RGBA, GL_TH_RGBA8, { 0.25f, 0.5f, 0.75f, 0.375f } } };
+    static const GLfloat bc[4] = { 0.25f, 0.5f, 0.75f, 0.375f };
+    static u8 px[8 * 8 * 8 * 4];
+    u32 i, tsc, before;
+    /* refused while neither GL 1.3 nor the row is in force (rule 1: no GL_OPT_EXT_TEST) */
+    setup_opts = 0;
+    CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    G(BindTexture)(GL_TEXTURE_2D, 5);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    if (!gl_has_border_clamp()) CHECK(err() == GL_INVALID_ENUM && C->bound[0]->wrap_s == GL_REPEAT);
+    teardown();
+    setup_opts = GL_OPT_EXT_TEST;
+    CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECK(gl_has_border_clamp());
+    G(Enable)(GL_TEXTURE_2D);
+    G(BindTexture)(GL_TEXTURE_2D, 5);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    G(TexParameterf)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLfloat)GL_CLAMP_TO_BORDER);
+    G(TexParameterfv)(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, bc);
+    CHECK(err() == GL_NO_ERROR && C->bound[0]->wrap_s == GL_CLAMP_TO_BORDER && C->bound[0]->wrap_t == GL_CLAMP_TO_BORDER);
+    {
+        GLint v = 0;
+        G(GetTexParameteriv)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &v);
+        CHECK(v == GL_CLAMP_TO_BORDER);
+    }
+    /* each storage: BORDER on s and t, its colour; the same texture name
+     * re-specified in each format in turn (a format of the same texel
+     * size keeps the chain and changes the storage: a new entry still) */
+    for (i = 0; i < 6; i++) {
+        G(TexImage2D)(GL_TEXTURE_2D, 0, f[i].internal, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        fake_log_reset(&F);
+        draw_point();
+        tsc = tsc_bound();
+        CHECKF(C->bound[0]->chain_hw == f[i].th && tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_BORDER &&
+               tsc_wrap(tsc, NV_TSC_0_ADDRESS_V__SHIFT) == G3D_WRAP_BORDER && tsc_border(tsc, f[i].b),
+               "storage %u: TSC %u wraps %u %u border %08x %08x %08x %08x", f[i].th, tsc,
+               tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT), tsc_wrap(tsc, NV_TSC_0_ADDRESS_V__SHIFT), tsc_words(tsc)[4],
+               tsc_words(tsc)[5], tsc_words(tsc)[6], tsc_words(tsc)[7]);
+    }
+    /* L8 after I8 after A8: one byte each, the chain kept, the storage's entry */
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_ALPHA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    draw_point();
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_LUMINANCE, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    fake_log_reset(&F);
+    draw_point();
+    CHECK(tsc_border(tsc_bound(), f[1].b));
+    /* GL_REPEAT on t again: the entry's t, the colour kept */
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    fake_log_reset(&F);
+    draw_point();
+    tsc = tsc_bound();
+    CHECK(tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_BORDER &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_V__SHIFT) == G3D_WRAP_REPEAT && tsc_border(tsc, f[1].b));
+    G(Disable)(GL_TEXTURE_2D);
+    /* 1D: s to the border, its one row clamped to the edge */
+    G(Enable)(GL_TEXTURE_1D);
+    G(BindTexture)(GL_TEXTURE_1D, 6);
+    G(TexParameteri)(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    G(TexParameteri)(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    G(TexParameteri)(GL_TEXTURE_1D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    G(TexParameterfv)(GL_TEXTURE_1D, GL_TEXTURE_BORDER_COLOR, bc);
+    G(TexImage1D)(GL_TEXTURE_1D, 0, GL_LUMINANCE_ALPHA, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    fake_log_reset(&F);
+    draw_point();
+    tsc = tsc_bound();
+    CHECK(err() == GL_NO_ERROR && tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_BORDER &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_V__SHIFT) == G3D_WRAP_EDGE && tsc_border(tsc, f[2].b));
+    G(Disable)(GL_TEXTURE_1D);
+    /* 3D (GL 1.2's target): r to the border */
+    if (gl_has_tex3d()) {
+        gl_pfn_TexImage3D ti3 = (gl_pfn_TexImage3D)gl_ext_table[GL_X_TexImage3D];
+        G(Enable)(GL_TEXTURE_3D);
+        G(BindTexture)(GL_TEXTURE_3D, 7);
+        G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_BORDER);
+        G(TexParameterfv)(GL_TEXTURE_3D, GL_TEXTURE_BORDER_COLOR, bc);
+        ti3(GL_TEXTURE_3D, 0, GL_INTENSITY, 4, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        fake_log_reset(&F);
+        draw_point();
+        tsc = tsc_bound();
+        CHECK(err() == GL_NO_ERROR && C->bound_3d[0]->wrap_r == GL_CLAMP_TO_BORDER &&
+              tsc_wrap(tsc, NV_TSC_0_ADDRESS_P__SHIFT) == G3D_WRAP_BORDER &&
+              tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_REPEAT && tsc_border(tsc, f[3].b));
+        G(Disable)(GL_TEXTURE_3D);
+    }
+    /* a cube map: taken and answered on s, t and r; the sampler clamps
+     * every axis to the edge whatever they say (G3D_SAMPLER_CUBE) */
+    G(Enable)(GL_TEXTURE_CUBE_MAP);
+    G(BindTexture)(GL_TEXTURE_CUBE_MAP, 8);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_BORDER);
+    for (i = 0; i < 6; i++)
+        G(TexImage2D)(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    fake_log_reset(&F);
+    draw_point();
+    tsc = tsc_bound();
+    CHECK(err() == GL_NO_ERROR && C->bound_cube[0]->wrap_r == GL_CLAMP_TO_BORDER &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_EDGE &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_V__SHIFT) == G3D_WRAP_EDGE &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_P__SHIFT) == G3D_WRAP_EDGE);
+    G(Disable)(GL_TEXTURE_CUBE_MAP);
+    /* a parameter that changes nothing the entry holds makes no entry */
+    G(Enable)(GL_TEXTURE_2D);
+    fake_log_reset(&F);
+    draw_point();
+    before = gl_scr.ntsc;
+    G(TexParameterfv)(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, bc);
+    draw_point();
+    CHECK(gl_scr.ntsc == before);
+    G(Disable)(GL_TEXTURE_2D);
+    teardown();
+    /* GL_OPT_CLAMP_SPEC: GL_CLAMP's border colour by the storage too */
+    setup_opts = GL_OPT_CLAMP_SPEC;
+    CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    G(Enable)(GL_TEXTURE_2D);
+    G(BindTexture)(GL_TEXTURE_2D, 5);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+    G(TexParameterfv)(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, bc);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_ALPHA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    fake_log_reset(&F);
+    draw_point();
+    tsc = tsc_bound();
+    CHECK(tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_CLAMP_GL && tsc_border(tsc, f[0].b));
+    teardown();
+    setup_opts = 0;
+}
+
 /* the TIC cache going round, buffers freed after their fence */
 static void caches(void)
 {
@@ -1094,6 +1263,7 @@ int main(void)
     completeness();
     environment();
     entries();
+    border_clamp();
     caches();
     sharing();
     chains3d();

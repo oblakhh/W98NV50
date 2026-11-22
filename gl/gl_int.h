@@ -913,6 +913,10 @@ static __inline int gl_has_dot3(void)       /* GL_DOT3_RGB, GL_DOT3_RGBA (1.3 3.
 {
     return gl_caps_has_ext("GL_ARB_texture_env_dot3") || gl_caps_core(13);
 }
+static __inline int gl_has_border_clamp(void)   /* GL_CLAMP_TO_BORDER (1.3 3.8.5; GL_ARB_texture_border_clamp) */
+{
+    return gl_caps_has_ext("GL_ARB_texture_border_clamp") || gl_caps_core(13);
+}
 
 /* a glGet value (get.c and the getters below): n values and how integer
  * queries convert them (6.1.2) */

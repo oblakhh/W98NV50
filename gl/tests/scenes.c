@@ -3180,7 +3180,8 @@ static void mt_init(struct mt *t, int w, int h, int base)
 }
 
 /* texel (i, j) of level l as doubles; i or j outside the level: the
- * border colour (only GL_CLAMP to the letter reaches outside) */
+ * border colour (only GL_CLAMP to the letter and GL 1.3's
+ * GL_CLAMP_TO_BORDER reach outside) */
 static void mt_texel(const struct mt *t, int l, int i, int j, double o[4])
 {
     int w = t->w >> l, h = t->h >> l, k;
@@ -3210,6 +3211,7 @@ static int wrap_i(const struct gls *e, GLenum wrap, int i, int n)
 {
     if (wrap == GL_REPEAT) return imod(i, n);
     if (wrap == GL_CLAMP && e->clamp_spec) return i;    /* outside: the border (mt_texel) */
+    if (wrap == GL_CLAMP_TO_BORDER) return i;           /* GL 1.3 3.8.5: likewise */
     return i < 0 ? 0 : i >= n ? n - 1 : i;              /* clamp-to-edge (D3) */
 }
 
@@ -3223,8 +3225,9 @@ static void mt_level(const struct gls *e, const struct mt *t, int l, double s, d
     if (t->wt == GL_CLAMP) tt = tt < 0 ? 0 : tt > 1 ? 1 : tt;
     if (f == GL_NEAREST) {
         int i = (int)ffloor(s * w), j = (int)ffloor(tt * h);
-        if (t->ws != GL_REPEAT && i >= w) i = w - 1;              /* u = 1 takes the last texel */
-        if (t->wt != GL_REPEAT && j >= h) j = h - 1;
+        /* s = 1 takes the last texel (3.17); beyond 1 GL_CLAMP_TO_BORDER's border */
+        if (t->ws != GL_REPEAT && i >= w && (t->ws != GL_CLAMP_TO_BORDER || s <= 1)) i = w - 1;
+        if (t->wt != GL_REPEAT && j >= h && (t->wt != GL_CLAMP_TO_BORDER || tt <= 1)) j = h - 1;
         mt_texel(t, l, wrap_i(e, t->ws, i, w), wrap_i(e, t->wt, j, h), o);
     } else {
         double u = s * w - 0.5, v = tt * h - 0.5, c00[4], c10[4], c01[4], c11[4];

@@ -91,6 +91,16 @@
  * the width and height (the chain's sizes). Borders (X2): as E4. A 3D
  * texture of depth 1 is a 3D chain, not a 2D one.
  *
+ * Border clamp (GL 1.3 3.8.5, 3.8.7; GL_ARB_texture_border_clamp's row
+ * reaches the same code: gl_has_border_clamp; docs/plans/gl13-plan.md
+ * WP7): GL_CLAMP_TO_BORDER on s, t and a 3D texture's r is the sampler's
+ * BORDER (a cube map's sampler keeps every axis at the edge,
+ * G3D_SAMPLER_CUBE, the mode kept and answered); the TSC entry holds the
+ * border colour as the base format makes it (border_hw, tables 3.15 and
+ * 3.21), for GL_CLAMP under GlClampSpec as well. Dot3 (GL 1.3 3.8.12;
+ * GL_ARB_texture_env_dot3's row: gl_has_dot3): GL_DOT3_RGB and
+ * GL_DOT3_RGBA as GL_COMBINE_RGB's functions (gl_tex_combine_stage).
+ *
  * glTexImage1D, glTexSubImage1D, glCopyTex*, glGetTexImage,
  * glGetTexLevelParameter, glTexImage3D, glTexSubImage3D and
  * glCopyTexSubImage3D are teximage.c's, over tex_int.h.
@@ -759,6 +769,7 @@ static int chain_alloc(struct gl_context *c, struct gl_texobj *t, u32 w, u32 h, 
     t->nlvl = n;
     t->face_stride = nf > 1 ? g3d_tex_face_stride(f, w, h, n) : 0;
     t->chain_hw = (u8)th;
+    t->pver++;                          /* the TSC entry's border colour follows the storage (border_hw) */
     return 0;
 }
 
@@ -1166,7 +1177,8 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
                 return NULL;
             }
         } else if (t->chain_hw != th) {
-            t->chain_hw = (u8)th;       /* the same layout, another format: a new TIC entry */
+            t->chain_hw = (u8)th;       /* the same layout, another format: a new TIC entry, */
+            t->pver++;                  /* and a TSC entry for its border colour (border_hw) */
             if (t->tic >= 0) {
                 gl_scr.tic[t->tic].obj = NULL;
                 t->tic = -1;
@@ -1281,7 +1293,8 @@ void gli_TexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint x
 
 static int wrap_ok(GLenum v)
 {
-    return v == GL_REPEAT || v == GL_CLAMP || (v == GL_CLAMP_TO_EDGE && gl_has_edge_clamp());
+    return v == GL_REPEAT || v == GL_CLAMP || (v == GL_CLAMP_TO_EDGE && gl_has_edge_clamp()) ||
+           (v == GL_CLAMP_TO_BORDER && gl_has_border_clamp());
 }
 
 static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const GLfloat *v)
@@ -1955,7 +1968,34 @@ static u32 wrap_hw(GLenum w)
 {
     if (w == GL_REPEAT) return G3D_WRAP_REPEAT;
     if (w == GL_CLAMP && (gl_scr.options & GL_OPT_CLAMP_SPEC)) return G3D_WRAP_CLAMP_GL;
+    if (w == GL_CLAMP_TO_BORDER) return G3D_WRAP_BORDER;   /* GL 1.3 3.8.5: the border colour outside */
     return G3D_WRAP_EDGE;               /* GL_CLAMP by the plan's D3, GL_CLAMP_TO_EDGE */
+}
+
+/* GL_TEXTURE_BORDER_COLOR as the TSC entry of a texture stored as th
+ * takes it (G3D_WRAP_BORDER, G3D_WRAP_CLAMP_GL): the colour is
+ * "interpreted to match the texture's internal format in a manner
+ * consistent with table 3.15" (1.3 3.8.7), so a texture samples the
+ * components its base format keeps of it, as table 3.21 makes the source
+ * colour of them: alpha (0, 0, 0, A), luminance (R, R, R, 1), intensity
+ * (R, R, R, R), luminance-alpha (R, R, R, A), RGB (R, G, B, 1). The entry
+ * holds that colour, the one the program is to see, as Mesa's state
+ * tracker sends it to nv50 (st_atom_sampler.c: st_translate_color by the
+ * base format under PIPE_QUIRK_TEXTURE_BORDER_COLOR_SWIZZLE_NV50). The
+ * card takes each component a TIC swizzle reads from the border colour at
+ * the first channel that reads it, so the colour as given would sample
+ * the same through the one- and two-byte storages' swizzles
+ * (docs/hw/3d.md "Border colour", M5); this form does not depend on it */
+static void border_hw(u32 th, const GLfloat *b, float *o)
+{
+    switch (th) {
+    case GL_TH_A8: o[0] = o[1] = o[2] = 0.0f; o[3] = b[3]; break;
+    case GL_TH_L8: o[0] = o[1] = o[2] = b[0]; o[3] = 1.0f; break;
+    case GL_TH_I8: o[0] = o[1] = o[2] = o[3] = b[0]; break;
+    case GL_TH_LA8: o[0] = o[1] = o[2] = b[0]; o[3] = b[3]; break;
+    case GL_TH_RGBX8: o[0] = b[0]; o[1] = b[1]; o[2] = b[2]; o[3] = 1.0f; break;
+    default: o[0] = b[0]; o[1] = b[1]; o[2] = b[2]; o[3] = b[3]; break;
+    }
 }
 
 /* The anisotropy of t's sampler (GL_EXT_texture_filter_anisotropic):
@@ -2013,7 +2053,7 @@ static u32 tsc_of(struct gl_texobj *t, GLfloat bias)
     s.max_lod = t->max_lod < 15.0f ? t->max_lod : 15.0f;
     if (s.max_lod < s.min_lod) s.max_lod = s.min_lod;
     s.lod_bias = bias;
-    for (i = 0; i < 4; i++) s.border[i] = t->border[i];
+    border_hw(t->chain_hw, t->border, s.border);
     g3d_tsc_entry(k, &s);
     if (!gl_scr.tsc_gen) gl_scr.tsc_gen = 1;
     for (i = 0; i < gl_scr.ntsc; i++)
