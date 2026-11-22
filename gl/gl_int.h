@@ -262,7 +262,8 @@ struct gl_state {
     /* ---- GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.5), each with its
      * attribute group (1.3 tables 6.5-6.33) and its initial value
      * (state.c gl_state_init); the enables are enum gl_cap's */
-    GLenum light_color_control;     /* GL_LIGHT_MODEL_COLOR_CONTROL: GL_SINGLE_COLOR (GL_LIGHTING_BIT; 1.2 2.13.1, WP4) */
+    GLenum light_color_control;     /* GL_LIGHT_MODEL_COLOR_CONTROL: GL_SINGLE_COLOR or GL_SEPARATE_SPECULAR_COLOR
+                                     * (GL_LIGHTING_BIT; 1.2 2.13.1, gl_has_sepspec) */
     GLenum hint_tex_compression;    /* GL_TEXTURE_COMPRESSION_HINT: GL_DONT_CARE (GL_HINT_BIT; 1.3 5.6, WP6) */
     GLfloat sample_coverage;        /* GL_SAMPLE_COVERAGE_VALUE: 1 (GL_MULTISAMPLE_BIT; 1.3 4.1.3, WP6) */
     GLboolean sample_invert;        /* GL_SAMPLE_COVERAGE_INVERT: GL_FALSE (GL_MULTISAMPLE_BIT) */
@@ -870,6 +871,10 @@ static __inline int gl_has_tex3d(void)      /* 3D textures (1.2 3.8.1, 3.8.2; GL
 {
     return gl_caps_has_ext("GL_EXT_texture3D") || gl_caps_core(12);
 }
+static __inline int gl_has_sepspec(void)    /* GL_LIGHT_MODEL_COLOR_CONTROL (1.2 2.13.1; its EXT row) */
+{
+    return gl_caps_has_ext("GL_EXT_separate_specular_color") || gl_caps_core(12);
+}
 static __inline int gl_has_mtex(void)       /* multitexture (1.3 2.7, 2.8, 2.10.2) */
 {
     return gl_caps_has_ext("GL_ARB_multitexture") || gl_caps_core(13);
@@ -994,8 +999,11 @@ struct gl_tnl_in {
 };
 struct gl_tnl_out {
     GLfloat eye[4], clip[4];        /* eye and clip coordinates */
-    GLfloat color[2][4];            /* the front and the back colour, clamped; without two-sided lighting
-                                     * the back one is the front one */
+    GLfloat color[2][4];            /* the front and the back (primary) colour, clamped; without two-sided
+                                     * lighting the back one is the front one. Under
+                                     * GL_SEPARATE_SPECULAR_COLOR without the specular term (1.2 2.13.1) */
+    GLfloat spec[2][4];             /* the front and the back secondary colour, clamped: the specular term
+                                     * under lighting with GL_SEPARATE_SPECULAR_COLOR, else 0; alpha 0 */
     GLfloat tc[GL_TEX_UNITS][4];    /* after generation and the texture matrix, of every unit (also one
                                      * that samples nothing: 2.12's raster coordinates) */
     GLfloat dist;                   /* the fog distance by GL_FOG_DISTANCE_MODE_NV, GL 1.1's |z_eye| by

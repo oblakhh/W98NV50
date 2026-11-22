@@ -119,6 +119,10 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         return 1;
     case GL_LIGHT_MODEL_LOCAL_VIEWER: gl_set1(r, GL_K_ENUM, s->lm_local); return 1;
     case GL_LIGHT_MODEL_TWO_SIDE: gl_set1(r, GL_K_ENUM, s->lm_two); return 1;
+    case GL_LIGHT_MODEL_COLOR_CONTROL:  /* GL 1.2 table 6.11, GL_EXT_separate_specular_color's */
+        if (!gl_has_sepspec()) break;
+        gl_set1(r, GL_K_ENUM, s->light_color_control);
+        return 1;
     case GL_COLOR_MATERIAL_FACE: gl_set1(r, GL_K_ENUM, s->cm_face); return 1;
     case GL_COLOR_MATERIAL_PARAMETER: gl_set1(r, GL_K_ENUM, s->cm_mode); return 1;
     case GL_FOG_DISTANCE_MODE_NV:

@@ -37,7 +37,9 @@
  * boundary edges). A vertex is x, y (GL_2D), z (GL_3D and up), the clip w
  * (GL_4D_COLOR_TEXTURE), the colour (GL_3D_COLOR and up: the lit one, a
  * back-facing polygon's back colour under two-sided lighting, the
- * provoking vertex's under GL_FLAT) and unit 0's four texture coordinates
+ * provoking vertex's under GL_FLAT; the primary colour, 1.2 5.3: under
+ * GL_SEPARATE_SPECULAR_COLOR without the specular term, which only the
+ * colour sum adds) and unit 0's four texture coordinates
  * after generation and the texture matrix, not divided by q
  * (GL_*_COLOR_TEXTURE). The pixel commands write their token and the
  * raster position with its colour and coordinates. Values past the

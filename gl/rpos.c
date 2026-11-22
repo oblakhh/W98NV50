@@ -7,7 +7,10 @@
  *
  * glRasterPos treats its coordinates as a vertex's (2.12): the CPU
  * pipeline's vertex (swtnl.c gl_tnl_vertex) gives the eye and clip
- * coordinates, the colour (the lit one while lighting is on), the texture
+ * coordinates, the colour (the lit one while lighting is on: the primary
+ * colour, under GL 1.2's GL_SEPARATE_SPECULAR_COLOR without the specular
+ * term; 1.2.1 keeps one raster colour, table 6.12, and glBitmap's
+ * fragments have no secondary colour, as Mesa's), the texture
  * coordinates after generation and the texture matrices, and the eye
  * distance, its clip mask and its window coordinates. The position is
  * valid when the point lies in the view volume (-w <= x, y, z <= w) and

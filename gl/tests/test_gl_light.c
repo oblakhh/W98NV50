@@ -263,7 +263,9 @@ struct rs {
     /* GL_LIGHT_MODEL_TWO_SIDE: the back material; the colour material's face; the vertices' w */
     int two, cm_face;
     double bamb[4], bdif[4], bspc[4], bemi[4], bshin, pw;
+    int sep;                            /* GL 1.2's GL_SEPARATE_SPECULAR_COLOR (2.13.1) */
 };
+static int rs_sep;                      /* what rs_init gives sep */
 
 static double dot3(const double *a, const double *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 static void unit3(double *v)
@@ -272,12 +274,16 @@ static void unit3(double *v)
     if (l > 0) { v[0] /= l; v[1] /= l; v[2] /= l; }
 }
 
-/* the lit colour of a vertex (object position p with its w, normal n,
+/* the lit colours of a vertex (object position p with its w, normal n,
  * colour col): the front face's, or the back face's (2.13.1: the back
- * material, the normal reversed; 2.13.3: the colour material by its face) */
-static void ref_light(const struct rs *s, const double *p, const double *n, const double *col, int back, double *out)
+ * material, the normal reversed; 2.13.3: the colour material by its face).
+ * out is c_pri, sec c_sec (1.2 2.13.1: under GL_SINGLE_COLOR (0, 0, 0, 0)
+ * and the specular term in c_pri; under GL_SEPARATE_SPECULAR_COLOR the
+ * specular term, alpha 0), both clamped (2.13.6) */
+static void ref_light(const struct rs *s, const double *p, const double *n, const double *col, int back, double *out,
+                      double *sec)
 {
-    double V[4], N[3], a[3][3], inv[3][3], det, acm[4], dcm[4], scm[4], ecm[4], c[3];
+    double V[4], N[3], a[3][3], inv[3][3], det, acm[4], dcm[4], scm[4], ecm[4], c[3], cs[3] = { 0, 0, 0 };
     double shin = back ? s->bshin : s->shin;
     int cmf = s->cm_face ? s->cm_face : GL_FRONT, cm = s->cm && cmf != (back ? GL_FRONT : GL_BACK);
     u32 r, k, i;
@@ -351,12 +357,18 @@ static void ref_light(const struct rs *s, const double *p, const double *n, cons
         nvp = dot3(N, VP);
         nh = dot3(N, h);
         f = nvp > 0 ? 1 : 0;
-        for (k = 0; k < 3; k++)
-            c[k] += att * spot * (acm[k] * l->amb[k] + (nvp > 0 ? nvp : 0) * dcm[k] * l->dif[k] +
-                                  f * pow(nh > 0 ? nh : 0, shin) * scm[k] * l->spc[k]);
+        for (k = 0; k < 3; k++) {
+            double spec = f * pow(nh > 0 ? nh : 0, shin) * scm[k] * l->spc[k];
+            c[k] += att * spot * (acm[k] * l->amb[k] + (nvp > 0 ? nvp : 0) * dcm[k] * l->dif[k] + (s->sep ? 0 : spec));
+            if (s->sep) cs[k] += att * spot * spec;
+        }
     }
-    for (k = 0; k < 3; k++) out[k] = c[k] < 0 ? 0 : c[k] > 1 ? 1 : c[k];
+    for (k = 0; k < 3; k++) {
+        out[k] = c[k] < 0 ? 0 : c[k] > 1 ? 1 : c[k];
+        sec[k] = cs[k] < 0 ? 0 : cs[k] > 1 ? 1 : cs[k];
+    }
     out[3] = dcm[3] < 0 ? 0 : dcm[3] > 1 ? 1 : dcm[3];
+    sec[3] = 0;
 }
 
 /* gl/'s state from the reference's, through the API */
@@ -412,6 +424,8 @@ static void apply(const struct rs *s)
     for (k = 0; k < 4; k++) f[k] = (GLfloat)s->lm_amb[k];
     G(LightModelfv)(GL_LIGHT_MODEL_AMBIENT, f);
     G(LightModeli)(GL_LIGHT_MODEL_LOCAL_VIEWER, s->local);
+    if (gl_has_sepspec())
+        G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, s->sep ? GL_SEPARATE_SPECULAR_COLOR : GL_SINGLE_COLOR);
     if (s->normalize == 1) G(Enable)(GL_NORMALIZE);
     else G(Disable)(GL_NORMALIZE);
     if (gl_caps_has_ext("GL_EXT_rescale_normal")) {
@@ -427,7 +441,7 @@ static void apply(const struct rs *s)
     G(Enable)(GL_LIGHTING);
 }
 
-static u32 nvert, nback, rng = 12345;
+static u32 nvert, nback, nsec, nvert_sep, rng = 12345;
 static double rnd(double lo, double hi)
 {
     rng = rng * 1103515245u + 12345u;
@@ -445,8 +459,11 @@ static void run_case(const char *what, const struct rs *s, double tol)
     u32 v, i, bad = 0;
     apply(s);
     gl_ffmap_keys(C, &vk, &pk);
-    CHECKF(vk.lighting && vk.gl_light == (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC | (s->two ? FFVS_GLL_TWOSIDE : 0u)) &&
-           vk.gl_pos_w == 1 && !pk.specular_add, "%s: keys", what);
+    /* the colour sum (3.9) where a face has a specular term, under the separate colour only */
+    CHECKF(vk.lighting && vk.gl_light == (FFVS_GLL_MODEL | (s->sep ? 0u : FFVS_GLL_SUMSPEC) |
+                                          (s->two ? FFVS_GLL_TWOSIDE : 0u)) &&
+           vk.gl_pos_w == 1 && pk.specular_add == (s->sep && (vk.specular || (vk.gl_back & FFVS_GLB_SPEC))),
+           "%s: keys", what);
     if (sh_build_ffvs(&vk, &vs, &d) != SH_OK) {
         CHECKF(0, "%s: ffvs: %s", what, d.msg);
         return;
@@ -454,7 +471,7 @@ static void run_case(const char *what, const struct rs *s, double tol)
     gl_ffmap_vs_constants(C, vc, 256);
     for (v = 0; v < 12; v++) {
         struct sh_interp_io io;
-        double p[4], n[3], col[4], want[4], wantb[4];
+        double p[4], n[3], col[4], want[4], wantb[4], wsec[4], wsecb[4];
         s32 oc, ob;
         p[0] = rnd(-3, 3); p[1] = rnd(-3, 3); p[2] = rnd(-8, -1);
         p[3] = 1;
@@ -465,8 +482,8 @@ static void run_case(const char *what, const struct rs *s, double tol)
         n[0] = rnd(-1, 1); n[1] = rnd(-1, 1); n[2] = rnd(-1, 1);
         if (v == 0) { n[0] = 0; n[1] = 0; n[2] = 1; }       /* facing the eye */
         for (i = 0; i < 4; i++) col[i] = (double)((rng >> (4 + i * 5)) & 255) / 255.0;   /* exact in bytes */
-        ref_light(s, p, n, col, 0, want);
-        ref_light(s, p, n, col, 1, wantb);
+        ref_light(s, p, n, col, 0, want, wsec);
+        ref_light(s, p, n, col, 1, wantb, wsecb);
         sh_interp_io_init(&io);
         io.fconst = (const float (*)[4])vc;
         io.nfconst = 256;
@@ -491,14 +508,28 @@ static void run_case(const char *what, const struct rs *s, double tol)
                 break;
             }
         {
+            /* the secondary colour, COLOR1 (its alpha is not read: the
+             * colour sum adds RGB, 3.9, and GL's alpha is 0) */
             s32 os = ir_find_output(&vs, IR_SEM_COLOR, 1);
-            if (os >= 0 && (io.outputs[os][0] != 0 || io.outputs[os][1] != 0 || io.outputs[os][2] != 0)) bad++;
+            if (os < 0) {
+                bad++;
+            } else {
+                for (i = 0; i < 3; i++)
+                    if (fabs(io.outputs[os][i] - wsec[i]) > tol) {
+                        if (bad++ < 3)
+                            fprintf(stderr, "  %s: vertex %u secondary component %u is %.6f, GL says %.6f\n", what, v,
+                                    i, (double)io.outputs[os][i], wsec[i]);
+                        break;
+                    }
+                if (wsec[0] > 0 || wsec[1] > 0 || wsec[2] > 0) nsec++;
+            }
         }
-        /* the back colour: an output of its own under two-sided lighting, none without */
+        /* the back colours: outputs of their own under two-sided lighting, none without */
         ob = ir_find_output(&vs, IR_SEM_BCOLOR, 0);
         if ((ob >= 0) != (s->two != 0)) {
             bad++;
         } else if (ob >= 0) {
+            s32 ob1 = ir_find_output(&vs, IR_SEM_BCOLOR, 1);
             for (i = 0; i < 4; i++)
                 if (fabs(io.outputs[ob][i] - wantb[i]) > tol) {
                     if (bad++ < 3)
@@ -506,9 +537,22 @@ static void run_case(const char *what, const struct rs *s, double tol)
                                 (double)io.outputs[ob][i], wantb[i]);
                     break;
                 }
+            if (ob1 < 0) {
+                bad++;
+            } else {
+                for (i = 0; i < 3; i++)
+                    if (fabs(io.outputs[ob1][i] - wsecb[i]) > tol) {
+                        if (bad++ < 3)
+                            fprintf(stderr, "  %s: vertex %u back secondary component %u is %.6f, GL says %.6f\n",
+                                    what, v, i, (double)io.outputs[ob1][i], wsecb[i]);
+                        break;
+                    }
+                if (wsecb[0] > 0 || wsecb[1] > 0 || wsecb[2] > 0) nsec++;
+            }
             nback++;
         }
         nvert++;
+        if (s->sep) nvert_sep++;
     }
     CHECKF(bad == 0, "%s: %u of 12 vertices off", what, bad);
     ir_module_fini(&vs);
@@ -531,6 +575,7 @@ static void rs_init(struct rs *s)
     s->mspc[3] = s->memi[3] = 1;
     s->lm_amb[0] = s->lm_amb[1] = s->lm_amb[2] = 0.2; s->lm_amb[3] = 1;
     for (i = 0; i < 16; i++) s->mv[i] = (i % 5) == 0;
+    s->sep = rs_sep;
 }
 
 static void rand_light(struct rl *l, int type)
@@ -677,6 +722,7 @@ static void light_vertices(void)
     s.bdif[3] = 1;
     run_case("no light, two-sided", &s, 2e-4);
     G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 0);
+    if (gl_has_sepspec()) G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SINGLE_COLOR);
     G(Disable)(GL_LIGHTING);
     G(Disable)(GL_NORMALIZE);
     for (i = 0; i < 8; i++) G(Disable)(GL_LIGHT0 + i);
@@ -972,11 +1018,130 @@ static void light_rescale(void)
     CHECK(err() == GL_NO_ERROR);
 }
 
+/* ------------------------------------------------------------ GL 1.2's colour control */
+
+static GLenum color_control(void)
+{
+    GLint iv[1] = { 99 };
+    G(GetIntegerv)(GL_LIGHT_MODEL_COLOR_CONTROL, iv);
+    return err() == GL_NO_ERROR ? (GLenum)iv[0] : 0;
+}
+
+/* GL_LIGHT_MODEL_COLOR_CONTROL (1.2 2.13.1, table 6.11; the number of
+ * GL_EXT_separate_specular_color): refused while neither GL 1.2 nor the
+ * row is in force; else the four forms, the two names only, nothing inside
+ * glBegin, GL_LIGHTING_BIT, a list, and the keys of each choice */
+static void sep_state(void)
+{
+    struct ffvs_key vk;
+    struct ffps_key pk;
+    struct sh_ir_module m;
+    struct sh_diag d;
+    GLint iv[1];
+    GLfloat f[4];
+    GLuint list;
+    if (!gl_has_sepspec()) {
+        iv[0] = 99;
+        G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SEPARATE_SPECULAR_COLOR);
+        CHECK(err() == GL_INVALID_ENUM && C->st.light_color_control == GL_SINGLE_COLOR);
+        G(GetIntegerv)(GL_LIGHT_MODEL_COLOR_CONTROL, iv);
+        CHECK(err() == GL_INVALID_ENUM && iv[0] == 99);
+        return;
+    }
+    CHECK(color_control() == GL_SINGLE_COLOR);
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SEPARATE_SPECULAR_COLOR);
+    CHECK(color_control() == GL_SEPARATE_SPECULAR_COLOR);
+    G(LightModelf)(GL_LIGHT_MODEL_COLOR_CONTROL, (GLfloat)GL_SINGLE_COLOR);
+    CHECK(color_control() == GL_SINGLE_COLOR);
+    f[0] = (GLfloat)GL_SEPARATE_SPECULAR_COLOR; f[1] = f[2] = f[3] = 0;
+    G(LightModelfv)(GL_LIGHT_MODEL_COLOR_CONTROL, f);
+    CHECK(color_control() == GL_SEPARATE_SPECULAR_COLOR);
+    iv[0] = GL_SINGLE_COLOR;
+    G(LightModeliv)(GL_LIGHT_MODEL_COLOR_CONTROL, iv);
+    CHECK(color_control() == GL_SINGLE_COLOR);
+    G(GetFloatv)(GL_LIGHT_MODEL_COLOR_CONTROL, f);
+    CHECK(err() == GL_NO_ERROR && f[0] == (GLfloat)GL_SINGLE_COLOR);
+    /* another value is GL_INVALID_ENUM and changes nothing; inside glBegin GL_INVALID_OPERATION */
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, 0); CHECK(err() == GL_INVALID_ENUM);
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SPECULAR); CHECK(err() == GL_INVALID_ENUM);
+    G(LightModelf)(GL_LIGHT_MODEL_COLOR_CONTROL, (GLfloat)GL_SEPARATE_SPECULAR_COLOR + 0.5f);
+    CHECK(err() == GL_INVALID_ENUM);
+    G(Begin)(GL_POINTS);
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SEPARATE_SPECULAR_COLOR);
+    G(End)();
+    CHECK(err() == GL_INVALID_OPERATION && color_control() == GL_SINGLE_COLOR);
+    /* GL_LIGHTING_BIT keeps it (1.2.1 table 6.11), GL_ENABLE_BIT does not */
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SEPARATE_SPECULAR_COLOR);
+    G(PushAttrib)(GL_LIGHTING_BIT);
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SINGLE_COLOR);
+    G(PopAttrib)();
+    CHECK(color_control() == GL_SEPARATE_SPECULAR_COLOR);
+    G(PushAttrib)(GL_ENABLE_BIT);
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SINGLE_COLOR);
+    G(PopAttrib)();
+    CHECK(color_control() == GL_SINGLE_COLOR);
+    /* compiled into a list, executed by glCallList */
+    list = G(GenLists)(1);
+    G(NewList)(list, GL_COMPILE);
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SEPARATE_SPECULAR_COLOR);
+    G(EndList)();
+    CHECK(color_control() == GL_SINGLE_COLOR);
+    G(CallList)(list);
+    CHECK(color_control() == GL_SEPARATE_SPECULAR_COLOR);
+    G(DeleteLists)(list, 1);
+    /* the keys: no lighting, no secondary colour (2.13.1) */
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.gl_light == 0 && !pk.specular_add);
+    /* lighting without a specular term: the vertex program's COLOR1 is 0, nothing to add */
+    G(Enable)(GL_LIGHTING);
+    G(Enable)(GL_LIGHT0);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.gl_light == FFVS_GLL_MODEL && !vk.specular && !pk.specular_add);
+    f[0] = f[1] = f[2] = 0.5f; f[3] = 1;
+    G(Materialfv)(GL_FRONT, GL_SPECULAR, f);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.gl_light == FFVS_GLL_MODEL && vk.specular && pk.specular_add);
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SINGLE_COLOR);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.gl_light == (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC) && vk.specular && !pk.specular_add);
+    /* two-sided, a specular term on the back face alone: BCOLOR1 and the sum */
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SEPARATE_SPECULAR_COLOR);
+    G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 1);
+    G(Materialfv)(GL_BACK, GL_SPECULAR, f);
+    f[0] = f[1] = f[2] = 0;
+    G(Materialfv)(GL_FRONT, GL_SPECULAR, f);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.gl_light == (FFVS_GLL_MODEL | FFVS_GLL_TWOSIDE) && vk.gl_back == FFVS_GLB_SPEC && !vk.specular &&
+          pk.specular_add);
+    if (sh_build_ffvs(&vk, &m, &d) == SH_OK) {
+        CHECK(ir_find_output(&m, IR_SEM_COLOR, 1) >= 0 && ir_find_output(&m, IR_SEM_BCOLOR, 1) >= 0);
+        ir_module_fini(&m);
+    } else {
+        CHECKF(0, "ffvs: %s", d.msg);
+    }
+    if (sh_build_ffps(&pk, &m, &d) == SH_OK) {
+        CHECK(ir_find_input(&m, IR_SEM_COLOR, 1) >= 0);            /* the colour sum reads COLOR1 */
+        ir_module_fini(&m);
+    } else {
+        CHECKF(0, "ffps: %s", d.msg);
+    }
+    G(Materialfv)(GL_BACK, GL_SPECULAR, f);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.gl_back == 0 && !pk.specular_add);
+    /* back to table 6.11 */
+    G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 0);
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SINGLE_COLOR);
+    G(Disable)(GL_LIGHT0);
+    G(Disable)(GL_LIGHTING);
+    CHECK(err() == GL_NO_ERROR);
+}
+
 int main(void)
 {
     setup_opts = 0;
     CHECK(setup(32, 32, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     light_state();
+    sep_state();                        /* refused: neither GL 1.2 nor its row in force */
     light_keys();
     light_vertices();
     light_draws();
@@ -997,8 +1162,18 @@ int main(void)
         G(GetIntegerv)(GL_MAX_LIGHTS, iv);
         CHECK(err() == GL_NO_ERROR && iv[0] == 8);
     }
+    /* GL 1.2's separate specular colour (GL_EXT_separate_specular_color's
+     * pending row): the state on the new context, and every case of
+     * light_vertices again with both colours */
+    CHECK(gl_has_sepspec());
+    sep_state();
     light_rescale();
+    rs_sep = 1;
+    light_vertices();
+    rs_sep = 0;
+    CHECK(nsec > 0);
     teardown();
-    printf("test_gl_light: %u lit vertices against GL 1.1 2.13.1, %u back colours of them\n", nvert, nback);
+    printf("test_gl_light: %u lit vertices against GL 1.1 2.13.1 (%u of them with GL 1.2's separate specular colour, "
+           "%u secondary colours not 0), %u back colours of them\n", nvert, nvert_sep, nsec, nback);
     return done("test_gl_light");
 }

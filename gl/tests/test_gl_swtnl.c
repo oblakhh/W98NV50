@@ -10,7 +10,9 @@
  *     constants a draw would get (ffmap.c): clip position, lit colour,
  *     both units' coordinates, the fog distance, the clip planes' sides,
  *     the back colour (the program's BCOLOR0 under two-sided lighting),
- *     with positions of any w;
+ *     GL 1.2's separate specular colour (the secondary colours against
+ *     the program's COLOR1 and BCOLOR1, the primary ones without the
+ *     term), with positions of any w;
  *   - GL's letter: a w other than 1, the window coordinates, lighting
  *     cases worked by hand, the inputs from the current values, an array
  *     element and the immediate layouts;
@@ -148,7 +150,7 @@ static void rand_material(GLenum face, double shininess)
 }
 
 struct st_info {
-    int lighting, two, cm, fog_dist;
+    int lighting, two, cm, fog_dist, sep;
 };
 
 static void rand_state(struct st_info *si)
@@ -189,6 +191,9 @@ static void rand_state(struct st_info *si)
     G(LightModeli)(GL_LIGHT_MODEL_LOCAL_VIEWER, chance(0.5));
     si->two = chance(0.5);
     G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, si->two);
+    /* GL 1.2's colour control (GL_EXT_separate_specular_color's row under GL_OPT_EXT_TEST) */
+    si->sep = chance(0.5);
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, si->sep ? GL_SEPARATE_SPECULAR_COLOR : GL_SINGLE_COLOR);
     si->cm = chance(0.5);
     if (si->cm) {
         G(ColorMaterial)(cmf[rnu() % 3], cmm[rnu() % 5]);
@@ -255,7 +260,7 @@ static void rand_state(struct st_info *si)
 #define SWTNL_TOL 1e-4
 #endif
 
-static u32 nstate, nvert, ncmp, nmis, nback, nnormfix, nwne1, nwdiv;
+static u32 nstate, nvert, ncmp, nmis, nback, nnormfix, nwne1, nwdiv, nsec, nbsec;
 
 struct prog {
     struct ffvs_key vk;
@@ -417,15 +422,34 @@ static void differential(u32 states, u32 verts)
                 }
             }
             CHECK(out.edge == 1);
-            /* the back colour: the program's own, GL 1.1's one colour (its second is 0) */
+            /* the secondary colour: the program's COLOR1 under GL 1.2's
+             * separate specular colour (its alpha, which nothing reads, is
+             * the material's; GL's is 0), else 0 as GL 1.1's one colour */
+            o = ir_find_output(&P.vs, IR_SEM_COLOR, 1);
+            if (o < 0) {
+                CHECKF(0, "state %u: no COLOR1", s);
+            } else {
+                for (k = 0; k < 3; k++) cmp("secondary", s, v, k, out.spec[0][k], io.outputs[o][k], SWTNL_TOL);
+                CHECK(out.spec[0][3] == 0.0f);
+                if (!(si.lighting && si.sep)) CHECK(out.spec[0][0] == 0 && out.spec[0][1] == 0 && out.spec[0][2] == 0);
+                if (si.lighting && si.sep && (out.spec[0][0] > 0 || out.spec[0][1] > 0 || out.spec[0][2] > 0)) nsec++;
+            }
+            /* the back colours: the program's own (its BCOLOR1 0 under GL 1.1's one colour) */
             o = ir_find_output(&P.vs, IR_SEM_BCOLOR, 0);
             if (o >= 0) {
                 s32 o1 = ir_find_output(&P.vs, IR_SEM_BCOLOR, 1);
                 for (k = 0; k < 4; k++) cmp("back colour", s, v, k, out.color[1][k], io.outputs[o][k], SWTNL_TOL);
-                if (o1 >= 0) CHECK(io.outputs[o1][0] == 0 && io.outputs[o1][1] == 0 && io.outputs[o1][2] == 0 && io.outputs[o1][3] == 0);
+                if (o1 < 0) CHECKF(0, "state %u: no BCOLOR1", s);
+                else if (!si.sep)
+                    CHECK(io.outputs[o1][0] == 0 && io.outputs[o1][1] == 0 && io.outputs[o1][2] == 0 && io.outputs[o1][3] == 0);
+                if (o1 >= 0)
+                    for (k = 0; k < 3; k++) cmp("back secondary", s, v, k, out.spec[1][k], io.outputs[o1][k], SWTNL_TOL);
+                CHECK(out.spec[1][3] == 0.0f);
+                if (si.sep && (out.spec[1][0] > 0 || out.spec[1][1] > 0 || out.spec[1][2] > 0)) nbsec++;
                 nback++;
             } else {
-                CHECK(memcmp(out.color[0], out.color[1], sizeof out.color[0]) == 0);
+                CHECK(memcmp(out.color[0], out.color[1], sizeof out.color[0]) == 0 &&
+                      memcmp(out.spec[0], out.spec[1], sizeof out.spec[0]) == 0);
             }
             /* the position alone is the same position */
             gl_tnl_position(C, in.pos, &pos);
@@ -473,6 +497,7 @@ static void reset(void)
     for (i = 0; i < GL_CLIP_PLANES; i++) G(Disable)(GL_CLIP_PLANE0 + i);
     G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 0);
     G(LightModeli)(GL_LIGHT_MODEL_LOCAL_VIEWER, 0);
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SINGLE_COLOR);
     G(LightModelfv)(GL_LIGHT_MODEL_AMBIENT, amb);
     G(Materialfv)(GL_FRONT_AND_BACK, GL_AMBIENT, amb);
     G(Materialfv)(GL_FRONT_AND_BACK, GL_DIFFUSE, dif);
@@ -640,6 +665,38 @@ static void letter(void)
     in.normal[1] = 0.8660254f; in.normal[2] = 0.5f;
     gl_tnl_vertex(C, &in, &o);
     CHECK(near4(o.color[0], 0.125, 0.0625, 0, 1, 1e-6));
+    CHECK(near4(o.spec[0], 0, 0, 0, 0, 0) && near4(o.spec[1], 0, 0, 0, 0, 0));     /* GL 1.1's one colour */
+    /* GL 1.2's separate specular colour (2.13.1): the same term is the
+     * secondary colour, alpha 0, and the primary one is without it; the
+     * back face (the reversed normal faces away: its emission) has none.
+     * The back diffuse material as before the colour material tracked it */
+    f[0] = 1; f[1] = 0.5f; f[2] = 0.25f; f[3] = 0.25f; G(Materialfv)(GL_BACK, GL_DIFFUSE, f);
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SEPARATE_SPECULAR_COLOR);
+    gl_tnl_vertex(C, &in, &o);
+    CHECK(near4(o.color[0], 0, 0, 0, 1, 1e-6) && near4(o.spec[0], 0.125, 0.0625, 0, 0, 1e-6));
+    CHECK(near4(o.color[1], 0.125, 0, 0, 0.25, 1e-6) && near4(o.spec[1], 0, 0, 0, 0, 0));
+    /* a specular term on the back face alone: n.l of the reversed normal
+     * 0.5, n.h 0.5, the back shininess 2: 0.25 x 0.5; its diffuse term
+     * (1, 0.5, 0.25) x 0.5 x 0.5 and emission (0.125, 0, 0) the primary */
+    f[0] = f[1] = f[2] = 0.5f; f[3] = 1; G(Materialfv)(GL_BACK, GL_SPECULAR, f);
+    G(Materialf)(GL_BACK, GL_SHININESS, 2.0f);
+    in.normal[2] = -0.5f;
+    gl_tnl_vertex(C, &in, &o);
+    CHECK(near4(o.color[0], 0, 0, 0, 1, 1e-6) && near4(o.spec[0], 0, 0, 0, 0, 0));
+    CHECK(near4(o.color[1], 0.375, 0.125, 0.0625, 0.25, 1e-6) && near4(o.spec[1], 0.125, 0.125, 0.125, 0, 1e-6));
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SINGLE_COLOR);
+    gl_tnl_vertex(C, &in, &o);
+    CHECK(near4(o.color[1], 0.5, 0.25, 0.1875, 0.25, 1e-6) && near4(o.spec[1], 0, 0, 0, 0, 0));
+    /* without lighting there is no secondary colour (2.13.1) */
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SEPARATE_SPECULAR_COLOR);
+    G(Disable)(GL_LIGHTING);
+    gl_tnl_vertex(C, &in, &o);
+    CHECK(near4(o.spec[0], 0, 0, 0, 0, 0) && near4(o.spec[1], 0, 0, 0, 0, 0));
+    G(Enable)(GL_LIGHTING);
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SINGLE_COLOR);
+    f[0] = f[1] = f[2] = 0; f[3] = 1; G(Materialfv)(GL_BACK, GL_SPECULAR, f);
+    G(Materialf)(GL_BACK, GL_SHININESS, 0.0f);
+    in.normal[2] = 0.5f;
     /* a specular power that overflows on a face turned away from the
      * light: the light from (0, 0.8, -0.6), h = normalize((0, 0.8, 0.4)),
      * n = 16 (0, -0.3, 0.954): n.l < 0, n.h = 2.53, 2.53^128 is beyond a
@@ -1079,12 +1136,16 @@ static void clip_cases(void)
         in.pos[0] = 3; gl_tnl_vertex(C, &in, &b0);
         a0.color[0][0] = 1; a0.color[0][1] = 0; a0.color[1][2] = 0.5f;
         b0.color[0][0] = 0; b0.color[0][1] = 1; b0.color[1][2] = 0.25f;
+        a0.spec[0][1] = 0.75f; a0.spec[1][0] = 0;       /* the secondary colours (GL 1.2) alike */
+        b0.spec[0][1] = 0; b0.spec[1][0] = 0.375f;
         a = a0; b = b0;
         CHECK(gl_tnl_clip_line(C, &a, &b, NULL) == 1 && fabs(a.color[0][0] - 2 / 3.0) < 1e-6 &&
-              fabs(b.color[0][1] - 2 / 3.0) < 1e-6);
+              fabs(b.color[0][1] - 2 / 3.0) < 1e-6 && fabs(a.spec[0][1] - 0.5) < 1e-6 &&
+              fabs(b.spec[1][0] - 0.25) < 1e-6);
         a = a0; b = b0;
         CHECK(gl_tnl_clip_line(C, &a, &b, &b) == 1 && fabs(a.clip[0] + 1) < 1e-6 &&
-              memcmp(a.color, b0.color, sizeof a.color) == 0 && memcmp(b.color, b0.color, sizeof b.color) == 0);
+              memcmp(a.color, b0.color, sizeof a.color) == 0 && memcmp(b.color, b0.color, sizeof b.color) == 0 &&
+              memcmp(a.spec, b0.spec, sizeof a.spec) == 0 && memcmp(b.spec, b0.spec, sizeof b.spec) == 0);
         /* a line wholly inside takes them too */
         in.pos[0] = -0.5f; gl_tnl_vertex(C, &in, &a);
         in.pos[0] = 0.5f; gl_tnl_vertex(C, &in, &b);
@@ -1098,10 +1159,12 @@ static void clip_cases(void)
         memset(v[0].color, 0, sizeof v[0].color);
         memset(v[1].color, 0, sizeof v[1].color);
         memcpy(v[2].color, b0.color, sizeof b0.color);
+        memcpy(v[2].spec, b0.spec, sizeof b0.spec);
         memcpy(v + 10, v, 3 * sizeof v[0]);
         n = gl_tnl_clip_poly(C, v, 3, tmp, 8 + GL_TNL_CLIP_PLANES, &v[2]);
         CHECK(n == 4);
-        for (i = 0; i < n; i++) CHECK(memcmp(v[i].color, b0.color, sizeof b0.color) == 0);
+        for (i = 0; i < n; i++)
+            CHECK(memcmp(v[i].color, b0.color, sizeof b0.color) == 0 && memcmp(v[i].spec, b0.spec, sizeof b0.spec) == 0);
         memcpy(v, v + 10, 3 * sizeof v[0]);
         n = gl_tnl_clip_poly(C, v, 3, tmp, 8 + GL_TNL_CLIP_PLANES, NULL);
         CHECK(n == 4 && v[0].color[0][1] == 0.0f && fabs(v[2].color[0][1] - 0.5) < 1e-6 &&
@@ -1180,10 +1243,12 @@ int main(int argc, char **argv)
     CHECK(err() == GL_NO_ERROR);
     CHECK(F.bad_headers == 0);
     teardown();
-    printf("test_gl_swtnl: %u states, %u vertices (%u back colours from BCOLOR0; %u with a w other than 1, %u with an "
+    printf("test_gl_swtnl: %u states, %u vertices (%u back colours from BCOLOR0; %u front and %u back secondary "
+           "colours not 0 from COLOR1 and BCOLOR1; %u with a w other than 1, %u with an "
            "eye w other than 1), %u values against the vertex program, %u differ, %u programs without GL_NORMALIZE's "
            "normalisation; %u lines (%u left, %u cut), %u polygons (%u left, %u cut), %u sampled points\n",
-           nstate, nvert, nback, nwne1, nwdiv, ncmp, nmis, nnormfix, nline, nline_in, nline_cut, npoly, npoly_in, npoly_cut,
-           nsample);
+           nstate, nvert, nback, nsec, nbsec, nwne1, nwdiv, ncmp, nmis, nnormfix, nline, nline_in, nline_cut, npoly,
+           npoly_in, npoly_cut, nsample);
+    CHECKF(nsec > 0 && nbsec > 0, "the differential test drew no secondary colour");
     return done("test_gl_swtnl");
 }

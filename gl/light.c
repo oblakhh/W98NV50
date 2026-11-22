@@ -19,7 +19,12 @@
  * Mesa's _mesa_Materialfv does. Two-sided lighting is the vertex
  * program's second sum with the back material and the reversed normal
  * (ffmap.c, the key's FFVS_GLL_TWOSIDE); the hardware takes the back
- * colour for a back-facing polygon (draw.c).
+ * colour for a back-facing polygon (draw.c). GL 1.2's
+ * GL_LIGHT_MODEL_COLOR_CONTROL (2.13.1; GL_EXT_separate_specular_color's
+ * number, gl_has_sepspec) chooses between GL 1.1's single colour and the
+ * separate specular colour, which ffmap.c makes the vertex program's
+ * COLOR1 (BCOLOR1) and the pixel program's colour sum after the texture
+ * stages (3.9).
  */
 #include "gl_int.h"
 
@@ -295,6 +300,15 @@ static void light_model(struct gl_context *c, GLenum pname, const GLfloat *v)
     case GL_LIGHT_MODEL_TWO_SIDE:
         c->st.lm_two = v[0] != 0.0f ? GL_TRUE : GL_FALSE;
         c->dirty |= GL_D_PROG;          /* the back colours or none: the key */
+        return;
+    case GL_LIGHT_MODEL_COLOR_CONTROL:
+        /* GL 1.2 2.13.1 (GL_EXT_separate_specular_color's number): one of
+         * the two names, compared as Mesa does (the float of the enum); any
+         * other value is GL_INVALID_ENUM and changes nothing */
+        if (!gl_has_sepspec()) break;
+        if (v[0] != (GLfloat)GL_SINGLE_COLOR && v[0] != (GLfloat)GL_SEPARATE_SPECULAR_COLOR) break;
+        c->st.light_color_control = v[0] == (GLfloat)GL_SINGLE_COLOR ? GL_SINGLE_COLOR : GL_SEPARATE_SPECULAR_COLOR;
+        c->dirty |= GL_D_PROG;          /* the specular term in COLOR0 or in COLOR1 and the colour sum: the keys */
         return;
     }
     gl_error(c, GL_INVALID_ENUM);

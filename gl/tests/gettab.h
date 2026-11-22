@@ -361,6 +361,8 @@ static const struct gt_row gt_rows[] = {
     GT_ENABLE(GL_TEXTURE_3D, GO_GET, 0),
     GT_ONE(GL_TEXTURE_BINDING_3D, GT_I, GO_TEXIMAGE, 0, 0),
     GT_ONE(GL_MAX_3D_TEXTURE_SIZE, GT_I, GO_CAPS, GT_MIN | GT_LIMIT, 16),
+    /* 1.2.1 table 6.11: the light model's colour control (WP4) */
+    GT_ONE(GL_LIGHT_MODEL_COLOR_CONTROL, GT_E, GO_GET, 0, GL_SINGLE_COLOR),
 };
 #define GT_ROWS (sizeof gt_rows / sizeof gt_rows[0])
 

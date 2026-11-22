@@ -219,6 +219,8 @@ static void scan(void)
             if (ext[k] == p) known = 1;
         for (k = 0; has3d && k < sizeof ext3d / sizeof ext3d[0]; k++)
             if (ext3d[k] == p) known = 1;
+        /* GL_EXT_separate_specular_color's name is GL 1.2's */
+        if (p == GL_LIGHT_MODEL_COLOR_CONTROL && gl_caps_has_ext("GL_EXT_separate_specular_color")) known = 1;
         d[0] = SENT_D;
         G(GetDoublev)(p, d);
         if (G(GetError)() == GL_NO_ERROR && !known) {

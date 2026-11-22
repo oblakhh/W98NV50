@@ -21,6 +21,13 @@
  *     OBJECT_LINEAR plane's fourth term);
  *   - both faces are lit under GL_LIGHT_MODEL_TWO_SIDE: the back colour
  *     with the back material and the reversed normal (2.13.1);
+ *   - GL 1.2's separate specular colour (2.13.1, without FFVS_GLL_SUMSPEC):
+ *     the primary colour without the specular term, the secondary one the
+ *     specular term alone (COLOR1, BCOLOR1), each clamped (2.13.6); its
+ *     alpha is GL's 0 (the program's COLOR1.a, which nothing reads, is the
+ *     material's). Feedback and the raster position take the primary
+ *     colour (5.3, 2.12); the secondary one is kept for the clipping and
+ *     flat shading like the primary (2.13.7, 2.13.8);
  *   - the lights, the local viewer and the reflection vector take the eye
  *     position divided by its w (2.13.1's and 2.10.4's point in eye
  *     coordinates; as it is where that w is 0). EYE_LINEAR, the clip
@@ -111,6 +118,7 @@ struct tnl_setup {
     GLfloat nm[3][3];               /* the normal matrix: n'.k = dp3(n, nm[k]) (ffmap.c normal_matrix) */
     u32 need_n, normalize;
     u32 lighting, nlights, local, two, spec_light;
+    u32 sep;                        /* GL_SEPARATE_SPECULAR_COLOR: the specular term is the secondary colour */
     struct tnl_light l[GL_LIGHTS];
     GLfloat lm_amb[3];
     u32 track[2];                   /* TR_*: the material components of each face that are the colour */
@@ -233,6 +241,7 @@ static void setup(const struct gl_context *c, struct tnl_setup *s, int attrs)
         if (s->nlights) s->need_n = 1;
         s->local = c->st.lm_local ? 1u : 0u;
         s->two = c->st.lm_two ? 1u : 0u;
+        s->sep = c->st.light_color_control == GL_SEPARATE_SPECULAR_COLOR ? 1u : 0u;
         memcpy(s->lm_amb, c->st.lm_ambient, sizeof s->lm_amb);
         s->track[0] = tracked(c, 0);
         s->track[1] = tracked(c, 1);
@@ -319,11 +328,13 @@ void gl_tnl_position(const struct gl_context *c, const GLfloat *pos, struct gl_t
 
 /* ------------------------------------------------------------ lighting (2.13.1) */
 
-/* one face's colour: the eye position V, its normal N (reversed for the
+/* one face's colours: the eye position V, its normal N (reversed for the
  * back face), the face's material with the tracked components the vertex
- * colour. ffvs.c gen_lighting with FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC */
+ * colour. ffvs.c gen_lighting with FFVS_GLL_MODEL and FFVS_GLL_SUMSPEC
+ * (out the one colour, sec 0) or without it (out without the specular
+ * term, sec = sat(Cs * the specular sum)) */
 static void lit(const struct tnl_setup *s, const GLfloat *V, const GLfloat *N, const struct gl_material *m, u32 track,
-                const GLfloat *col, GLfloat *out)
+                const GLfloat *col, GLfloat *out, GLfloat *sec)
 {
     const GLfloat *ca = (track & TR_AMB) ? col : m->ambient, *cd = (track & TR_DIF) ? col : m->diffuse;
     const GLfloat *cs = (track & TR_SPC) ? col : m->specular, *ce = (track & TR_EMI) ? col : m->emission;
@@ -382,10 +393,12 @@ static void lit(const struct tnl_setup *s, const GLfloat *V, const GLfloat *N, c
     for (k = 0; k < 3; k++) {
         GLfloat r = ca[k] * amb[k];
         r = cd[k] * dif[k] + r;
-        if (spec) r = cs[k] * spc[k] + r;
+        if (spec && !s->sep) r = cs[k] * spc[k] + r;
         out[k] = sat(r + ce[k]);
+        sec[k] = spec && s->sep ? sat(cs[k] * spc[k]) : 0.0f;
     }
     out[3] = sat(cd[3]);
+    sec[3] = 0.0f;
 }
 
 /* ------------------------------------------------------------ texture coordinates (2.10.4, 2.10.2) */
@@ -467,16 +480,21 @@ void gl_tnl_vertex(struct gl_context *c, const struct gl_tnl_in *in, struct gl_t
         if (s.normalize) normalize3(N, N);
     }
     if (s.lighting) {
-        lit(&s, V, N, &c->st.mat[0], s.track[0], in->color, out->color[0]);
+        lit(&s, V, N, &c->st.mat[0], s.track[0], in->color, out->color[0], out->spec[0]);
         if (s.two) {
             GLfloat B[3];
             for (k = 0; k < 3; k++) B[k] = -N[k];
-            lit(&s, V, B, &c->st.mat[1], s.track[1], in->color, out->color[1]);
+            lit(&s, V, B, &c->st.mat[1], s.track[1], in->color, out->color[1], out->spec[1]);
         } else {
             memcpy(out->color[1], out->color[0], sizeof out->color[1]);
+            memcpy(out->spec[1], out->spec[0], sizeof out->spec[1]);
         }
     } else {
-        for (k = 0; k < 4; k++) out->color[0][k] = out->color[1][k] = sat(in->color[k]);
+        /* the current colour is the primary one, the secondary one 0 (2.13.1) */
+        for (k = 0; k < 4; k++) {
+            out->color[0][k] = out->color[1][k] = sat(in->color[k]);
+            out->spec[0][k] = out->spec[1][k] = 0.0f;
+        }
     }
     for (u = 0; u < GL_TEX_UNITS; u++) texcoords(c, &s, u, in, out, V, N, out->tc[u]);
     /* the fog distance (3.10; GL_NV_fog_distance): what the vertex program
@@ -548,17 +566,37 @@ static void lerp(struct gl_tnl_out *o, const struct gl_tnl_out *a, const struct 
         o->clip[k] = a->clip[k] + t * (b->clip[k] - a->clip[k]);
         o->color[0][k] = a->color[0][k] + t * (b->color[0][k] - a->color[0][k]);
         o->color[1][k] = a->color[1][k] + t * (b->color[1][k] - a->color[1][k]);
+        o->spec[0][k] = a->spec[0][k] + t * (b->spec[0][k] - a->spec[0][k]);
+        o->spec[1][k] = a->spec[1][k] + t * (b->spec[1][k] - a->spec[1][k]);
         for (u = 0; u < GL_TEX_UNITS; u++) o->tc[u][k] = a->tc[u][k] + t * (b->tc[u][k] - a->tc[u][k]);
     }
     o->dist = a->dist + t * (b->dist - a->dist);
 }
 
+/* the provoking vertex's colours under flat shading, both faces' primary
+ * and secondary ones (2.13.7), copied before the vertices change */
+struct flatc {
+    GLfloat color[2][4], spec[2][4];
+};
+
+static void flat_get(struct flatc *f, const struct gl_tnl_out *v)
+{
+    memcpy(f->color, v->color, sizeof f->color);
+    memcpy(f->spec, v->spec, sizeof f->spec);
+}
+
+static void flat_put(struct gl_tnl_out *v, const struct flatc *f)
+{
+    memcpy(v->color, f->color, sizeof v->color);
+    memcpy(v->spec, f->spec, sizeof v->spec);
+}
+
 /* a vertex the clipping leaves; under flat shading with the provoking
- * vertex's colours fc (2.13.7) */
-static void clipped(const struct gl_context *c, struct gl_tnl_out *v, const GLfloat *fc)
+ * vertex's colours fc */
+static void clipped(const struct gl_context *c, struct gl_tnl_out *v, const struct flatc *fc)
 {
     v->clipmask = 0;
-    if (fc) memcpy(v->color, fc, sizeof v->color);
+    if (fc) flat_put(v, fc);
     window(c, v);
 }
 
@@ -576,14 +614,15 @@ int gl_tnl_clip_line(const struct gl_context *c, struct gl_tnl_out *a, struct gl
                      const struct gl_tnl_out *flat)
 {
     u32 any = a->clipmask | b->clipmask, p;
-    GLfloat t0 = 0.0f, t1 = 1.0f, fc[2][4];
+    GLfloat t0 = 0.0f, t1 = 1.0f;
+    struct flatc fc;
     struct gl_tnl_out na, nb;
     if (a->clipmask & b->clipmask) return 0;
-    if (flat) memcpy(fc, flat->color, sizeof fc);       /* flat may be a or b */
+    if (flat) flat_get(&fc, flat);      /* flat may be a or b */
     if (!any) {
         if (flat) {
-            memcpy(a->color, fc, sizeof fc);
-            memcpy(b->color, fc, sizeof fc);
+            flat_put(a, &fc);
+            flat_put(b, &fc);
         }
         return 1;
     }
@@ -616,8 +655,8 @@ int gl_tnl_clip_line(const struct gl_context *c, struct gl_tnl_out *a, struct gl
     nb.edge = b->edge;
     *a = na;
     *b = nb;
-    clipped(c, a, flat ? &fc[0][0] : NULL);
-    clipped(c, b, flat ? &fc[0][0] : NULL);
+    clipped(c, a, flat ? &fc : NULL);
+    clipped(c, b, flat ? &fc : NULL);
     return 1;
 }
 
@@ -630,9 +669,9 @@ u32 gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, st
 {
     struct gl_tnl_out *src = v, *dst = tmp;
     u32 any = 0, all = ~0u, i, p;
-    GLfloat fc[2][4];
+    struct flatc fc;
     if (n < 3) return 0;
-    if (flat) memcpy(fc, flat->color, sizeof fc);       /* flat may be one of v */
+    if (flat) flat_get(&fc, flat);      /* flat may be one of v */
     for (i = 0; i < n; i++) {
         any |= v[i].clipmask;
         all &= v[i].clipmask;
@@ -640,7 +679,7 @@ u32 gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, st
     if (all) return 0;
     if (!any) {
         if (flat)
-            for (i = 0; i < n; i++) memcpy(v[i].color, fc, sizeof fc);
+            for (i = 0; i < n; i++) flat_put(&v[i], &fc);
         return n;
     }
     for (i = 0; i < n; i++)
@@ -686,7 +725,7 @@ u32 gl_tnl_clip_poly(const struct gl_context *c, struct gl_tnl_out *v, u32 n, st
     }
     for (i = 0; i < n; i++) {
         if (src != v) v[i] = src[i];
-        clipped(c, &v[i], flat ? &fc[0][0] : NULL);
+        clipped(c, &v[i], flat ? &fc : NULL);
     }
     return n;
 }

@@ -42,6 +42,9 @@
  * the material sources (the vertex colour), and GL's own rules where they
  * are not Direct3D's through ff_gl_vertex (shader/frontend/keys.h: the
  * viewer at +z, GL's spot and specular term, GL 1.1's single colour).
+ * GL 1.2's GL_SEPARATE_SPECULAR_COLOR (2.13.1, 3.9) is the key without
+ * FFVS_GLL_SUMSPEC: the specular term is the vertex program's COLOR1
+ * (BCOLOR1) and the pixel program adds it after the stages (specular_add).
  * GL_LIGHT_MODEL_TWO_SIDE is the generators' second lighting sum
  * (FFVS_GLL_TWOSIDE): the back material beside the front one in the
  * constants, the colour material by its face in the key (gl_back), the
@@ -315,11 +318,13 @@ void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_
     gl_ffmap_state(c, &s);
     ff_build_keys(&s, vk, pk, NULL);
     ff_fog_distance(vk, pk, fog_distance(c->st.fog_dist));
-    /* OpenGL's lighting rules, GL 1.1's single colour, both faces under
+    /* OpenGL's lighting rules, GL 1.1's single colour unless GL 1.2's
+     * separate specular colour is chosen, both faces under
      * GL_LIGHT_MODEL_TWO_SIDE, the position's w, the generated components
      * of the units that sample */
     memset(&g, 0, sizeof g);
-    g.light = FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC;
+    g.light = FFVS_GLL_MODEL;
+    if (c->st.light_color_control != GL_SEPARATE_SPECULAR_COLOR) g.light |= FFVS_GLL_SUMSPEC;
     if (s.lighting && c->st.lm_two) {
         g.light |= FFVS_GLL_TWOSIDE;
         g.back = back_face(c);
@@ -335,6 +340,15 @@ void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_
         }
     }
     ff_gl_vertex(&s, &g, vk, pk);
+    /* GL 1.2's separate specular colour (2.13.1, 3.9): the vertex program
+     * writes the specular term into COLOR1 (BCOLOR1) and the pixel
+     * program adds it after the texture stages, before fog (ffps.c
+     * specular_add, RGB only: the secondary alpha is 0). ff_build_keys
+     * asks for the sum where the front face has a specular term; a back
+     * face's term alone asks for it too. Without lighting there is no
+     * secondary colour (s.specular_enable 0) */
+    if (pk && s.lighting && !(g.light & FFVS_GLL_SUMSPEC) && (g.light & FFVS_GLL_TWOSIDE) && (g.back & FFVS_GLB_SPEC))
+        pk->specular_add = 1;
 }
 
 /* row j of a GL matrix: the generators' column j */

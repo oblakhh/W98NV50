@@ -1043,6 +1043,49 @@ static void test_render_again(void)
     CHECK(G(GetError)() == GL_NO_ERROR);
 }
 
+/* GL 1.2's separate specular colour (2.13.1): feedback returns the
+ * primary colours (5.3), without the specular term, and so does the raster
+ * position (2.12; 1.2.1 keeps one raster colour); under GL_SINGLE_COLOR
+ * both have it. A directional light along n = (0, 0, 1), shininess 0: the
+ * specular term is the material's specular colour, (0.5, 0.25, 0.125) */
+static void test_feedback_separate(void)
+{
+    static const GLfloat zero[4] = { 0, 0, 0, 1 }, dif[4] = { 0.25f, 0.25f, 0, 0.5f };
+    static const GLfloat spc[4] = { 0.5f, 0.25f, 0.125f, 1 };
+    GLfloat rc[4];
+    u32 pass;
+    if (!gl_has_sepspec()) return;
+    G(LightModelfv)(GL_LIGHT_MODEL_AMBIENT, zero);
+    G(Materialfv)(GL_FRONT_AND_BACK, GL_AMBIENT, zero);
+    G(Materialfv)(GL_FRONT_AND_BACK, GL_DIFFUSE, dif);
+    G(Materialfv)(GL_FRONT_AND_BACK, GL_SPECULAR, spc);
+    G(Normal3f)(0, 0, 1);
+    G(Enable)(GL_LIGHT0);
+    G(Enable)(GL_LIGHTING);
+    for (pass = 0; pass < 2; pass++) {
+        double r = pass ? 0.25 : 0.75, g = pass ? 0.25 : 0.5, b = pass ? 0.0 : 0.125;
+        G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, pass ? GL_SEPARATE_SPECULAR_COLOR : GL_SINGLE_COLOR);
+        fb_begin(512, GL_3D_COLOR);
+        ccw(0.0);
+        G(ShadeModel)(GL_FLAT);
+        ccw(0.0);
+        G(ShadeModel)(GL_SMOOTH);
+        CHECK(G(RenderMode)(GL_RENDER) == 46);
+        CHECKF(fb[0] == (GLfloat)GL_POLYGON_TOKEN && fb[1] == 3.0f && vtx3c(2, 16, 12, 0.5, r, g, b, 0.5) &&
+               vtx3c(9, 48, 12, 0.5, r, g, b, 0.5) && vtx3c(16, 32, 36, 0.5, r, g, b, 0.5), "pass %u: smooth", pass);
+        CHECKF(fb[23] == (GLfloat)GL_POLYGON_TOKEN && vtx3c(25, 16, 12, 0.5, r, g, b, 0.5) &&
+               vtx3c(39, 32, 36, 0.5, r, g, b, 0.5), "pass %u: flat", pass);
+        G(RasterPos2f)(0.0f, 0.0f);
+        G(GetFloatv)(GL_CURRENT_RASTER_COLOR, rc);
+        CHECKF(near(rc[0], r) && near(rc[1], g) && near(rc[2], b) && near(rc[3], 0.5), "pass %u: raster colour", pass);
+    }
+    G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SINGLE_COLOR);
+    G(Disable)(GL_LIGHTING);
+    G(Disable)(GL_LIGHT0);
+    G(Materialfv)(GL_FRONT_AND_BACK, GL_SPECULAR, zero);
+    CHECK(G(GetError)() == GL_NO_ERROR);
+}
+
 int main(void)
 {
     CHECK(setup(W, H, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
@@ -1062,6 +1105,10 @@ int main(void)
     test_feedback_overflow_errors();
     test_clear_modes();
     test_render_again();
+    teardown();
+    setup_opts = GL_OPT_EXT_TEST;       /* GL_EXT_separate_specular_color's pending row, as gl-gpu runs it */
+    CHECK(setup(W, H, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    test_feedback_separate();
     teardown();
     return done("test_gl_select");
 }
