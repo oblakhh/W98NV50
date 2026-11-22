@@ -457,6 +457,30 @@ void gli_GetTexLevelParameteriv(struct gl_context *c, GLenum target, GLint level
     if (level_param(c, target, level, pname, &v) && params) *params = v;
 }
 
+/* ------------------------------------------------------------ GL 1.2's 3D images (skeletons) */
+
+/* glTexImage3D, glTexSubImage3D, glCopyTexSubImage3D (GL 1.2 3.8.1,
+ * 3.8.2; docs/plans/gl13-plan.md WP3): the stub's behaviour until WP3
+ * builds them. glext.in hands them out (and their EXT names) only while
+ * GL 1.2 (GL_EXT_texture3D) is in force */
+void gli_TexImage3D(struct gl_context *c, GLenum target, GLint level, GLint internalformat, GLsizei width,
+                    GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
+void gli_TexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset,
+                       GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
+void gli_CopyTexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset,
+                           GLint zoffset, GLint x, GLint y, GLsizei width, GLsizei height)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
 /* ------------------------------------------------------------ hooks (gl_int.h) */
 
 int gl_teximage_get(struct gl_context *c, GLenum pname, struct gl_val *r)

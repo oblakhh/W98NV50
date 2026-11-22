@@ -841,6 +841,78 @@ static __inline void l_ClearAccum(struct gl_context *c, GLfloat red, GLfloat gre
     gli_ClearAccum(c, red, green, blue, alpha);
 }
 
+static __inline void l_TexImage3D(struct gl_context *c, GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
+{
+    if (c->list.compiling && gl_ls_TexImage3D(c, target, level, internalformat, width, height, depth, border, format, type, pixels)) return;
+    gli_TexImage3D(c, target, level, internalformat, width, height, depth, border, format, type, pixels);
+}
+
+static __inline void l_TexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels)
+{
+    if (c->list.compiling && gl_ls_TexSubImage3D(c, target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels)) return;
+    gli_TexSubImage3D(c, target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels);
+}
+
+static __inline void l_CopyTexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLint x, GLint y, GLsizei width, GLsizei height)
+{
+    if (c->list.compiling && gl_ls_CopyTexSubImage3D(c, target, level, xoffset, yoffset, zoffset, x, y, width, height)) return;
+    gli_CopyTexSubImage3D(c, target, level, xoffset, yoffset, zoffset, x, y, width, height);
+}
+
+static __inline void l_LoadTransposeMatrixf(struct gl_context *c, const GLfloat *m)
+{
+    if (c->list.compiling && gl_ls_LoadTransposeMatrixf(c, m)) return;
+    gli_LoadTransposeMatrixf(c, m);
+}
+
+static __inline void l_MultTransposeMatrixf(struct gl_context *c, const GLfloat *m)
+{
+    if (c->list.compiling && gl_ls_MultTransposeMatrixf(c, m)) return;
+    gli_MultTransposeMatrixf(c, m);
+}
+
+static __inline void l_SampleCoverage(struct gl_context *c, GLclampf value, GLboolean invert)
+{
+    if (c->list.compiling && gl_ls_SampleCoverage(c, value, invert)) return;
+    gli_SampleCoverage(c, value, invert);
+}
+
+static __inline void l_CompressedTexImage3D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLsizei imageSize, const GLvoid *data)
+{
+    if (c->list.compiling && gl_ls_CompressedTexImage3D(c, target, level, internalformat, width, height, depth, border, imageSize, data)) return;
+    gli_CompressedTexImage3D(c, target, level, internalformat, width, height, depth, border, imageSize, data);
+}
+
+static __inline void l_CompressedTexImage2D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data)
+{
+    if (c->list.compiling && gl_ls_CompressedTexImage2D(c, target, level, internalformat, width, height, border, imageSize, data)) return;
+    gli_CompressedTexImage2D(c, target, level, internalformat, width, height, border, imageSize, data);
+}
+
+static __inline void l_CompressedTexImage1D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLint border, GLsizei imageSize, const GLvoid *data)
+{
+    if (c->list.compiling && gl_ls_CompressedTexImage1D(c, target, level, internalformat, width, border, imageSize, data)) return;
+    gli_CompressedTexImage1D(c, target, level, internalformat, width, border, imageSize, data);
+}
+
+static __inline void l_CompressedTexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLsizei imageSize, const GLvoid *data)
+{
+    if (c->list.compiling && gl_ls_CompressedTexSubImage3D(c, target, level, xoffset, yoffset, zoffset, width, height, depth, format, imageSize, data)) return;
+    gli_CompressedTexSubImage3D(c, target, level, xoffset, yoffset, zoffset, width, height, depth, format, imageSize, data);
+}
+
+static __inline void l_CompressedTexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data)
+{
+    if (c->list.compiling && gl_ls_CompressedTexSubImage2D(c, target, level, xoffset, yoffset, width, height, format, imageSize, data)) return;
+    gli_CompressedTexSubImage2D(c, target, level, xoffset, yoffset, width, height, format, imageSize, data);
+}
+
+static __inline void l_CompressedTexSubImage1D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data)
+{
+    if (c->list.compiling && gl_ls_CompressedTexSubImage1D(c, target, level, xoffset, width, format, imageSize, data)) return;
+    gli_CompressedTexSubImage1D(c, target, level, xoffset, width, format, imageSize, data);
+}
+
 /* ---- the entries */
 
 static void GLAPIENTRY e_NewList(GLuint list, GLenum mode)
@@ -4163,6 +4235,371 @@ static void GLAPIENTRY x_DrawRangeElementsEXT(GLenum mode, GLuint start, GLuint 
     if (c) l_DrawRangeElements(c, mode, start, end, count, type, indices);
 }
 
+static void GLAPIENTRY x_TexImage3D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_TexImage3D;
+    if (c) l_TexImage3D(c, target, level, internalformat, width, height, depth, border, format, type, pixels);
+}
+
+static void GLAPIENTRY x_TexSubImage3D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_TexSubImage3D;
+    if (c) l_TexSubImage3D(c, target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels);
+}
+
+static void GLAPIENTRY x_CopyTexSubImage3D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLint x, GLint y, GLsizei width, GLsizei height)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CopyTexSubImage3D;
+    if (c) l_CopyTexSubImage3D(c, target, level, xoffset, yoffset, zoffset, x, y, width, height);
+}
+
+static void GLAPIENTRY x_TexImage3DEXT(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_TexImage3DEXT;
+    if (c) l_TexImage3D(c, target, level, (GLint)internalformat, width, height, depth, border, format, type, pixels);
+}
+
+static void GLAPIENTRY x_TexSubImage3DEXT(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_TexSubImage3DEXT;
+    if (c) l_TexSubImage3D(c, target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, pixels);
+}
+
+static void GLAPIENTRY x_ActiveTexture(GLenum texture)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_ActiveTexture;
+    if (c) l_ActiveTextureARB(c, texture);
+}
+
+static void GLAPIENTRY x_ClientActiveTexture(GLenum texture)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_ClientActiveTexture;
+    if (c) gli_ClientActiveTextureARB(c, texture);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1d(GLenum target, GLdouble s)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1d;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1dv(GLenum target, const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1dv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1f(GLenum target, GLfloat s)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1f;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1fv(GLenum target, const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1fv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1i(GLenum target, GLint s)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1i;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1iv(GLenum target, const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1iv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1s(GLenum target, GLshort s)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1s;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1sv(GLenum target, const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1sv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2d(GLenum target, GLdouble s, GLdouble t)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2d;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2dv(GLenum target, const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2dv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2f(GLenum target, GLfloat s, GLfloat t)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2f;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2fv(GLenum target, const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2fv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2i(GLenum target, GLint s, GLint t)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2i;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2iv(GLenum target, const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2iv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2s(GLenum target, GLshort s, GLshort t)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2s;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2sv(GLenum target, const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2sv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3d(GLenum target, GLdouble s, GLdouble t, GLdouble r)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3d;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3dv(GLenum target, const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3dv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3f(GLenum target, GLfloat s, GLfloat t, GLfloat r)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3f;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3fv(GLenum target, const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3fv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3i(GLenum target, GLint s, GLint t, GLint r)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3i;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3iv(GLenum target, const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3iv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3s(GLenum target, GLshort s, GLshort t, GLshort r)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3s;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3sv(GLenum target, const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3sv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4d(GLenum target, GLdouble s, GLdouble t, GLdouble r, GLdouble q)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4d;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4dv(GLenum target, const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4dv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4f(GLenum target, GLfloat s, GLfloat t, GLfloat r, GLfloat q)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4f;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4fv(GLenum target, const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4fv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4i(GLenum target, GLint s, GLint t, GLint r, GLint q)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4i;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4iv(GLenum target, const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4iv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4s(GLenum target, GLshort s, GLshort t, GLshort r, GLshort q)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4s;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4sv(GLenum target, const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4sv;
+    if (c) l_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
+}
+
+static void GLAPIENTRY x_LoadTransposeMatrixf(const GLfloat *m)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_LoadTransposeMatrixf;
+    if (c) l_LoadTransposeMatrixf(c, m);
+}
+
+static void GLAPIENTRY x_LoadTransposeMatrixd(const GLdouble *m)
+{
+    struct gl_context *c = gl_cur;
+    GLfloat f[16];
+    int k;
+    gl_entry_cur = GL_E_COUNT + GL_X_LoadTransposeMatrixd;
+    if (!c) return;
+    for (k = 0; k < 16; k++) f[k] = (GLfloat)m[k];
+    l_LoadTransposeMatrixf(c, f);
+}
+
+static void GLAPIENTRY x_MultTransposeMatrixf(const GLfloat *m)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultTransposeMatrixf;
+    if (c) l_MultTransposeMatrixf(c, m);
+}
+
+static void GLAPIENTRY x_MultTransposeMatrixd(const GLdouble *m)
+{
+    struct gl_context *c = gl_cur;
+    GLfloat f[16];
+    int k;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultTransposeMatrixd;
+    if (!c) return;
+    for (k = 0; k < 16; k++) f[k] = (GLfloat)m[k];
+    l_MultTransposeMatrixf(c, f);
+}
+
+static void GLAPIENTRY x_SampleCoverage(GLclampf value, GLboolean invert)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SampleCoverage;
+    if (c) l_SampleCoverage(c, value, invert);
+}
+
+static void GLAPIENTRY x_CompressedTexImage3D(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLsizei imageSize, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CompressedTexImage3D;
+    if (c) l_CompressedTexImage3D(c, target, level, internalformat, width, height, depth, border, imageSize, data);
+}
+
+static void GLAPIENTRY x_CompressedTexImage2D(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CompressedTexImage2D;
+    if (c) l_CompressedTexImage2D(c, target, level, internalformat, width, height, border, imageSize, data);
+}
+
+static void GLAPIENTRY x_CompressedTexImage1D(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLint border, GLsizei imageSize, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CompressedTexImage1D;
+    if (c) l_CompressedTexImage1D(c, target, level, internalformat, width, border, imageSize, data);
+}
+
+static void GLAPIENTRY x_CompressedTexSubImage3D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLsizei imageSize, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CompressedTexSubImage3D;
+    if (c) l_CompressedTexSubImage3D(c, target, level, xoffset, yoffset, zoffset, width, height, depth, format, imageSize, data);
+}
+
+static void GLAPIENTRY x_CompressedTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CompressedTexSubImage2D;
+    if (c) l_CompressedTexSubImage2D(c, target, level, xoffset, yoffset, width, height, format, imageSize, data);
+}
+
+static void GLAPIENTRY x_CompressedTexSubImage1D(GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CompressedTexSubImage1D;
+    if (c) l_CompressedTexSubImage1D(c, target, level, xoffset, width, format, imageSize, data);
+}
+
+static void GLAPIENTRY x_GetCompressedTexImage(GLenum target, GLint lod, GLvoid *img)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_GetCompressedTexImage;
+    if (c) gli_GetCompressedTexImage(c, target, lod, img);
+}
+
 const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
     (gl_proc)x_ActiveTextureARB,
     (gl_proc)x_ClientActiveTextureARB,
@@ -4202,6 +4639,57 @@ const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
     (gl_proc)x_UnlockArraysEXT,
     (gl_proc)x_DrawRangeElements,
     (gl_proc)x_DrawRangeElementsEXT,
+    (gl_proc)x_TexImage3D,
+    (gl_proc)x_TexSubImage3D,
+    (gl_proc)x_CopyTexSubImage3D,
+    (gl_proc)x_TexImage3DEXT,
+    (gl_proc)x_TexSubImage3DEXT,
+    (gl_proc)x_ActiveTexture,
+    (gl_proc)x_ClientActiveTexture,
+    (gl_proc)x_MultiTexCoord1d,
+    (gl_proc)x_MultiTexCoord1dv,
+    (gl_proc)x_MultiTexCoord1f,
+    (gl_proc)x_MultiTexCoord1fv,
+    (gl_proc)x_MultiTexCoord1i,
+    (gl_proc)x_MultiTexCoord1iv,
+    (gl_proc)x_MultiTexCoord1s,
+    (gl_proc)x_MultiTexCoord1sv,
+    (gl_proc)x_MultiTexCoord2d,
+    (gl_proc)x_MultiTexCoord2dv,
+    (gl_proc)x_MultiTexCoord2f,
+    (gl_proc)x_MultiTexCoord2fv,
+    (gl_proc)x_MultiTexCoord2i,
+    (gl_proc)x_MultiTexCoord2iv,
+    (gl_proc)x_MultiTexCoord2s,
+    (gl_proc)x_MultiTexCoord2sv,
+    (gl_proc)x_MultiTexCoord3d,
+    (gl_proc)x_MultiTexCoord3dv,
+    (gl_proc)x_MultiTexCoord3f,
+    (gl_proc)x_MultiTexCoord3fv,
+    (gl_proc)x_MultiTexCoord3i,
+    (gl_proc)x_MultiTexCoord3iv,
+    (gl_proc)x_MultiTexCoord3s,
+    (gl_proc)x_MultiTexCoord3sv,
+    (gl_proc)x_MultiTexCoord4d,
+    (gl_proc)x_MultiTexCoord4dv,
+    (gl_proc)x_MultiTexCoord4f,
+    (gl_proc)x_MultiTexCoord4fv,
+    (gl_proc)x_MultiTexCoord4i,
+    (gl_proc)x_MultiTexCoord4iv,
+    (gl_proc)x_MultiTexCoord4s,
+    (gl_proc)x_MultiTexCoord4sv,
+    (gl_proc)x_LoadTransposeMatrixf,
+    (gl_proc)x_LoadTransposeMatrixd,
+    (gl_proc)x_MultTransposeMatrixf,
+    (gl_proc)x_MultTransposeMatrixd,
+    (gl_proc)x_SampleCoverage,
+    (gl_proc)x_CompressedTexImage3D,
+    (gl_proc)x_CompressedTexImage2D,
+    (gl_proc)x_CompressedTexImage1D,
+    (gl_proc)x_CompressedTexSubImage3D,
+    (gl_proc)x_CompressedTexSubImage2D,
+    (gl_proc)x_CompressedTexSubImage1D,
+    (gl_proc)x_GetCompressedTexImage,
     NULL
 };
 
@@ -4244,6 +4732,57 @@ const char *const gl_ext_names[GL_X_COUNT + 1] = {
     "glUnlockArraysEXT",
     "glDrawRangeElements",
     "glDrawRangeElementsEXT",
+    "glTexImage3D",
+    "glTexSubImage3D",
+    "glCopyTexSubImage3D",
+    "glTexImage3DEXT",
+    "glTexSubImage3DEXT",
+    "glActiveTexture",
+    "glClientActiveTexture",
+    "glMultiTexCoord1d",
+    "glMultiTexCoord1dv",
+    "glMultiTexCoord1f",
+    "glMultiTexCoord1fv",
+    "glMultiTexCoord1i",
+    "glMultiTexCoord1iv",
+    "glMultiTexCoord1s",
+    "glMultiTexCoord1sv",
+    "glMultiTexCoord2d",
+    "glMultiTexCoord2dv",
+    "glMultiTexCoord2f",
+    "glMultiTexCoord2fv",
+    "glMultiTexCoord2i",
+    "glMultiTexCoord2iv",
+    "glMultiTexCoord2s",
+    "glMultiTexCoord2sv",
+    "glMultiTexCoord3d",
+    "glMultiTexCoord3dv",
+    "glMultiTexCoord3f",
+    "glMultiTexCoord3fv",
+    "glMultiTexCoord3i",
+    "glMultiTexCoord3iv",
+    "glMultiTexCoord3s",
+    "glMultiTexCoord3sv",
+    "glMultiTexCoord4d",
+    "glMultiTexCoord4dv",
+    "glMultiTexCoord4f",
+    "glMultiTexCoord4fv",
+    "glMultiTexCoord4i",
+    "glMultiTexCoord4iv",
+    "glMultiTexCoord4s",
+    "glMultiTexCoord4sv",
+    "glLoadTransposeMatrixf",
+    "glLoadTransposeMatrixd",
+    "glMultTransposeMatrixf",
+    "glMultTransposeMatrixd",
+    "glSampleCoverage",
+    "glCompressedTexImage3D",
+    "glCompressedTexImage2D",
+    "glCompressedTexImage1D",
+    "glCompressedTexSubImage3D",
+    "glCompressedTexSubImage2D",
+    "glCompressedTexSubImage1D",
+    "glGetCompressedTexImage",
     NULL
 };
 
@@ -4286,5 +4825,56 @@ const char *const gl_ext_exts[GL_X_COUNT + 1] = {
     "GL_EXT_compiled_vertex_array",
     "GL_EXT_draw_range_elements",
     "GL_EXT_draw_range_elements",
+    "GL_VERSION_1_2",
+    "GL_VERSION_1_2",
+    "GL_VERSION_1_2",
+    "GL_EXT_texture3D",
+    "GL_EXT_texture3D",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
+    "GL_VERSION_1_3",
     NULL
 };

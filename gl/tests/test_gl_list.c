@@ -96,6 +96,7 @@ static const GLfloat m16[16] = { 1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0.25f, -0.5
 static const GLfloat f4[4] = { 0.25f, 0.5f, 0.75f, 1.0f };
 static const GLint i4[4] = { 0x10000000, 0x20000000, 0x40000000, 0x7fffffff };
 static const GLdouble d4[4] = { 1.0, 0.5, -0.25, 2.0 };
+static const GLdouble d16[16] = { 1, 0, 0, 0.5, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 
 static void tri(void)
 {
@@ -305,6 +306,22 @@ static void t_eval(void)
     G(EvalMesh1)(GL_LINE, 0, 4);
     G(EvalMesh2)(GL_FILL, 0, 4, 0, 3);
 }
+/* GL 1.2 and 1.3's commands of glext.in (docs/plans/gl13-plan.md 3.3),
+ * through their table entries: skeletons until their packages build them
+ * (the stub's error is what the round trip compares), the custom ones'
+ * savers list.c's skeletons */
+static void t_gl13(void)
+{
+    static const GLubyte img[4] = { 1, 2, 3, 4 };
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 1, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    X(TexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    X(CopyTexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, 0, 1, 2, 3, 4);
+    X(LoadTransposeMatrixf)(m16);
+    X(MultTransposeMatrixd)(d16);
+    X(SampleCoverage)(0.5f, GL_TRUE);
+    X(CompressedTexImage2D)(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGB, 4, 4, 0, 4, img);
+    X(CompressedTexSubImage1D)(GL_TEXTURE_1D, 0, 0, 4, GL_COMPRESSED_RGB, 4, img);
+}
 /* in selection (su_case: the name stack's commands are ignored outside it, 5.2) */
 static void t_names(void)
 {
@@ -322,6 +339,7 @@ static const struct { const char *name; void (*fn)(void); } cases[] = {
     { "raster", t_raster }, { "tests", t_tests }, { "fog", t_fog }, { "fogiv", t_fogiv }, { "tex", t_tex },
     { "copytex", t_copytex }, { "light", t_light }, { "material", t_material }, { "texgen", t_texgen },
     { "lists", t_lists }, { "attrib", t_attrib }, { "pixel", t_pixel }, { "eval", t_eval }, { "names", t_names },
+    { "gl13", t_gl13 },
 };
 
 static int su(void) { return setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8); }
@@ -401,7 +419,7 @@ int main(void)
             else CHECKF(!strcmp(gl_lo_names[i], gl_ext_names[gl_lo_entry[i] - GL_E_COUNT]), "op %u", i);
             fixed += gl_lo_fixed[i];
         }
-        CHECK(GL_LO_COUNT == 138 && fixed == 119);
+        CHECK(GL_LO_COUNT == 150 && fixed == 123);     /* GL 1.1's 138 and 119, then GL 1.2 and 1.3's */
         CHECK(gl_lo_fixed[GL_LO_Begin] && !gl_lo_fixed[GL_LO_TexImage2D] && !gl_lo_fixed[GL_LO_CallLists]);
     }
 

@@ -4,7 +4,9 @@
 # reports its extension (rule 1). The implemented ones are named in gl_impl.in; the other
 # MultiTexCoord forms derive from MultiTexCoord4fARB, DrawRangeElementsEXT from
 # DrawRangeElements (GL 1.2 name of the same entry, asked by name by Unreal Tournament 2003).
-# Every signature is checked against ref/mesa GL/glext.h by check-ref (make gen-check).
+# The column GL_VERSION_1_2 or GL_VERSION_1_3 names a core entry beyond GL 1.1's table, handed
+# out while that version is in force (gl/caps.c gl_caps_core; docs/plans/gl13-plan.md 3.3).
+# Every signature is checked against ref/mesa GL/gl.h and GL/glext.h by check-ref (make gen-check).
 ActiveTextureARB	void	GLenum texture	GL_ARB_multitexture
 ClientActiveTextureARB	void	GLenum texture	GL_ARB_multitexture
 MultiTexCoord1dARB	void	GLenum target, GLdouble s	GL_ARB_multitexture
@@ -43,3 +45,57 @@ LockArraysEXT	void	GLint first, GLsizei count	GL_EXT_compiled_vertex_array
 UnlockArraysEXT	void	void	GL_EXT_compiled_vertex_array
 DrawRangeElements	void	GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices	GL_EXT_draw_range_elements
 DrawRangeElementsEXT	void	GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices	GL_EXT_draw_range_elements
+# GL 1.2: 3D textures (3.8.1, 3.8.2) and GL_EXT_texture3D's names of them
+TexImage3D	void	GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels	GL_VERSION_1_2
+TexSubImage3D	void	GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels	GL_VERSION_1_2
+CopyTexSubImage3D	void	GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLint x, GLint y, GLsizei width, GLsizei height	GL_VERSION_1_2
+TexImage3DEXT	void	GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels	GL_EXT_texture3D
+TexSubImage3DEXT	void	GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels	GL_EXT_texture3D
+# GL 1.3: multitexture's core names (2.7, 2.8, 2.10.2), derived from the ARB functions
+ActiveTexture	void	GLenum texture	GL_VERSION_1_3
+ClientActiveTexture	void	GLenum texture	GL_VERSION_1_3
+MultiTexCoord1d	void	GLenum target, GLdouble s	GL_VERSION_1_3
+MultiTexCoord1dv	void	GLenum target, const GLdouble *v	GL_VERSION_1_3
+MultiTexCoord1f	void	GLenum target, GLfloat s	GL_VERSION_1_3
+MultiTexCoord1fv	void	GLenum target, const GLfloat *v	GL_VERSION_1_3
+MultiTexCoord1i	void	GLenum target, GLint s	GL_VERSION_1_3
+MultiTexCoord1iv	void	GLenum target, const GLint *v	GL_VERSION_1_3
+MultiTexCoord1s	void	GLenum target, GLshort s	GL_VERSION_1_3
+MultiTexCoord1sv	void	GLenum target, const GLshort *v	GL_VERSION_1_3
+MultiTexCoord2d	void	GLenum target, GLdouble s, GLdouble t	GL_VERSION_1_3
+MultiTexCoord2dv	void	GLenum target, const GLdouble *v	GL_VERSION_1_3
+MultiTexCoord2f	void	GLenum target, GLfloat s, GLfloat t	GL_VERSION_1_3
+MultiTexCoord2fv	void	GLenum target, const GLfloat *v	GL_VERSION_1_3
+MultiTexCoord2i	void	GLenum target, GLint s, GLint t	GL_VERSION_1_3
+MultiTexCoord2iv	void	GLenum target, const GLint *v	GL_VERSION_1_3
+MultiTexCoord2s	void	GLenum target, GLshort s, GLshort t	GL_VERSION_1_3
+MultiTexCoord2sv	void	GLenum target, const GLshort *v	GL_VERSION_1_3
+MultiTexCoord3d	void	GLenum target, GLdouble s, GLdouble t, GLdouble r	GL_VERSION_1_3
+MultiTexCoord3dv	void	GLenum target, const GLdouble *v	GL_VERSION_1_3
+MultiTexCoord3f	void	GLenum target, GLfloat s, GLfloat t, GLfloat r	GL_VERSION_1_3
+MultiTexCoord3fv	void	GLenum target, const GLfloat *v	GL_VERSION_1_3
+MultiTexCoord3i	void	GLenum target, GLint s, GLint t, GLint r	GL_VERSION_1_3
+MultiTexCoord3iv	void	GLenum target, const GLint *v	GL_VERSION_1_3
+MultiTexCoord3s	void	GLenum target, GLshort s, GLshort t, GLshort r	GL_VERSION_1_3
+MultiTexCoord3sv	void	GLenum target, const GLshort *v	GL_VERSION_1_3
+MultiTexCoord4d	void	GLenum target, GLdouble s, GLdouble t, GLdouble r, GLdouble q	GL_VERSION_1_3
+MultiTexCoord4dv	void	GLenum target, const GLdouble *v	GL_VERSION_1_3
+MultiTexCoord4f	void	GLenum target, GLfloat s, GLfloat t, GLfloat r, GLfloat q	GL_VERSION_1_3
+MultiTexCoord4fv	void	GLenum target, const GLfloat *v	GL_VERSION_1_3
+MultiTexCoord4i	void	GLenum target, GLint s, GLint t, GLint r, GLint q	GL_VERSION_1_3
+MultiTexCoord4iv	void	GLenum target, const GLint *v	GL_VERSION_1_3
+MultiTexCoord4s	void	GLenum target, GLshort s, GLshort t, GLshort r, GLshort q	GL_VERSION_1_3
+MultiTexCoord4sv	void	GLenum target, const GLshort *v	GL_VERSION_1_3
+# GL 1.3: transpose matrices (2.10.2), sample coverage (4.1.3), compressed textures (3.8.3, 6.1.4)
+LoadTransposeMatrixf	void	const GLfloat *m	GL_VERSION_1_3
+LoadTransposeMatrixd	void	const GLdouble *m	GL_VERSION_1_3
+MultTransposeMatrixf	void	const GLfloat *m	GL_VERSION_1_3
+MultTransposeMatrixd	void	const GLdouble *m	GL_VERSION_1_3
+SampleCoverage	void	GLclampf value, GLboolean invert	GL_VERSION_1_3
+CompressedTexImage3D	void	GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLsizei imageSize, const GLvoid *data	GL_VERSION_1_3
+CompressedTexImage2D	void	GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data	GL_VERSION_1_3
+CompressedTexImage1D	void	GLenum target, GLint level, GLenum internalformat, GLsizei width, GLint border, GLsizei imageSize, const GLvoid *data	GL_VERSION_1_3
+CompressedTexSubImage3D	void	GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLsizei imageSize, const GLvoid *data	GL_VERSION_1_3
+CompressedTexSubImage2D	void	GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data	GL_VERSION_1_3
+CompressedTexSubImage1D	void	GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data	GL_VERSION_1_3
+GetCompressedTexImage	void	GLenum target, GLint lod, GLvoid *img	GL_VERSION_1_3

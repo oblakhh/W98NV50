@@ -144,7 +144,7 @@ int main(void)
     /* the extension entries of glext.in: all there, handed out exactly
      * while their extension is reported (pending: test_gl_arrays, under
      * GL_OPT_EXT_TEST) */
-    CHECK(GL_X_COUNT == 38 && gl_ext_names[GL_X_COUNT] == NULL);
+    CHECK(GL_X_COUNT == 89 && gl_ext_names[GL_X_COUNT] == NULL);  /* 38, then GL 1.2 and 1.3's 51 */
     for (i = 0; i < GL_X_COUNT; i++) {
         CHECKF(gl_ext_table[i] != NULL && !strncmp(gl_ext_names[i], "gl", 2), "extension entry %u", i);
         CHECKF((gl_drv_get_proc(gl_ext_names[i]) == gl_ext_table[i]) == (gl_caps_has_ext(gl_ext_exts[i]) != 0) &&
@@ -155,7 +155,36 @@ int main(void)
     /* WGL_EXT_swap_control (G7): reported, its functions from its row */
     CHECK(strstr((const char *)G(GetString)(GL_EXTENSIONS), "WGL_EXT_swap_control ") != NULL);
     CHECK(gl_drv_get_proc("wglSwapIntervalEXT") != NULL && gl_drv_get_proc("wglGetSwapIntervalEXT") != NULL);
-    CHECK(!strncmp((const char *)G(GetString)(GL_VERSION), "1.1.0 ", 6));
+    /* the version as a cap (docs/plans/gl13-plan.md 3.1): GL_VERSION names
+     * GL_CORE_REPORTED; a version built but not reported is in force under
+     * GL_OPT_EXT_TEST only, and its core entries (glext.in's
+     * GL_VERSION_1_2/1_3 column) are handed out exactly then */
+    CHECK(!strncmp((const char *)G(GetString)(GL_VERSION),
+                   GL_CORE_REPORTED >= 13 ? "1.3.0 " : GL_CORE_REPORTED >= 12 ? "1.2.1 " : "1.1.0 ", 6));
+    CHECK(gl_caps_core(11) && gl_caps_core(12) == (GL_CORE_REPORTED >= 12) && gl_caps_core(13) == (GL_CORE_REPORTED >= 13));
+    CHECK(gl_caps_has_ext("GL_VERSION_1_2") == gl_caps_core(12) && gl_caps_has_ext("GL_VERSION_1_3") == gl_caps_core(13));
+    CHECK((gl_drv_get_proc("glTexImage3D") != NULL) == gl_caps_core(12) &&
+          (gl_drv_get_proc("glActiveTexture") != NULL) == gl_caps_core(13));
+    CHECK(strstr((const char *)G(GetString)(GL_EXTENSIONS), "GL_VERSION") == NULL);
+    gl_scr.options |= GL_OPT_EXT_TEST;
+    CHECK(gl_caps_core(GL_CORE_BUILT) && !gl_caps_core(GL_CORE_BUILT + 1));
+    CHECK((gl_drv_get_proc("glTexImage3D") != NULL) == (GL_CORE_BUILT >= 12) &&
+          (gl_drv_get_proc("glMultiTexCoord2f") != NULL) == (GL_CORE_BUILT >= 13));
+    CHECK(!strncmp((const char *)G(GetString)(GL_VERSION),
+                   GL_CORE_REPORTED >= 13 ? "1.3.0 " : GL_CORE_REPORTED >= 12 ? "1.2.1 " : "1.1.0 ", 6));
+    gl_scr.options &= ~GL_OPT_EXT_TEST;
+    /* a skeleton among the extension entries: the stub's error and its
+     * name once in the log, as the program called it */
+    {
+        u32 lines = F.lines;
+        ((gl_pfn_TexImage3DEXT)gl_ext_table[GL_X_TexImage3DEXT])(GL_TEXTURE_3D, 0, GL_RGBA, 1, 1, 1, 0, GL_RGBA,
+                                                                  GL_UNSIGNED_BYTE, NULL);
+        CHECK(G(GetError)() == GL_INVALID_OPERATION);
+        CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glTexImage3DEXT not implemented") != NULL);
+        ((gl_pfn_TexImage3DEXT)gl_ext_table[GL_X_TexImage3DEXT])(GL_TEXTURE_3D, 0, GL_RGBA, 1, 1, 1, 0, GL_RGBA,
+                                                                  GL_UNSIGNED_BYTE, NULL);
+        CHECK(G(GetError)() == GL_INVALID_OPERATION && F.lines == lines + 1);
+    }
     CHECK(!strcmp((const char *)G(GetString)(GL_VENDOR), "nv50-legacy"));
     CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "nv50-legacy GeForce GTS 250 (NV92)"));
     CHECK(G(GetString)(0x1234) == NULL && G(GetError)() == GL_INVALID_ENUM);

@@ -929,7 +929,58 @@ enum gl_xentry {
     GL_X_UnlockArraysEXT = 35,
     GL_X_DrawRangeElements = 36,
     GL_X_DrawRangeElementsEXT = 37,
-    GL_X_COUNT = 38
+    GL_X_TexImage3D = 38,
+    GL_X_TexSubImage3D = 39,
+    GL_X_CopyTexSubImage3D = 40,
+    GL_X_TexImage3DEXT = 41,
+    GL_X_TexSubImage3DEXT = 42,
+    GL_X_ActiveTexture = 43,
+    GL_X_ClientActiveTexture = 44,
+    GL_X_MultiTexCoord1d = 45,
+    GL_X_MultiTexCoord1dv = 46,
+    GL_X_MultiTexCoord1f = 47,
+    GL_X_MultiTexCoord1fv = 48,
+    GL_X_MultiTexCoord1i = 49,
+    GL_X_MultiTexCoord1iv = 50,
+    GL_X_MultiTexCoord1s = 51,
+    GL_X_MultiTexCoord1sv = 52,
+    GL_X_MultiTexCoord2d = 53,
+    GL_X_MultiTexCoord2dv = 54,
+    GL_X_MultiTexCoord2f = 55,
+    GL_X_MultiTexCoord2fv = 56,
+    GL_X_MultiTexCoord2i = 57,
+    GL_X_MultiTexCoord2iv = 58,
+    GL_X_MultiTexCoord2s = 59,
+    GL_X_MultiTexCoord2sv = 60,
+    GL_X_MultiTexCoord3d = 61,
+    GL_X_MultiTexCoord3dv = 62,
+    GL_X_MultiTexCoord3f = 63,
+    GL_X_MultiTexCoord3fv = 64,
+    GL_X_MultiTexCoord3i = 65,
+    GL_X_MultiTexCoord3iv = 66,
+    GL_X_MultiTexCoord3s = 67,
+    GL_X_MultiTexCoord3sv = 68,
+    GL_X_MultiTexCoord4d = 69,
+    GL_X_MultiTexCoord4dv = 70,
+    GL_X_MultiTexCoord4f = 71,
+    GL_X_MultiTexCoord4fv = 72,
+    GL_X_MultiTexCoord4i = 73,
+    GL_X_MultiTexCoord4iv = 74,
+    GL_X_MultiTexCoord4s = 75,
+    GL_X_MultiTexCoord4sv = 76,
+    GL_X_LoadTransposeMatrixf = 77,
+    GL_X_LoadTransposeMatrixd = 78,
+    GL_X_MultTransposeMatrixf = 79,
+    GL_X_MultTransposeMatrixd = 80,
+    GL_X_SampleCoverage = 81,
+    GL_X_CompressedTexImage3D = 82,
+    GL_X_CompressedTexImage2D = 83,
+    GL_X_CompressedTexImage1D = 84,
+    GL_X_CompressedTexSubImage3D = 85,
+    GL_X_CompressedTexSubImage2D = 86,
+    GL_X_CompressedTexSubImage1D = 87,
+    GL_X_GetCompressedTexImage = 88,
+    GL_X_COUNT = 89
 };
 extern const gl_proc gl_ext_table[GL_X_COUNT + 1];
 extern const char *const gl_ext_names[GL_X_COUNT + 1];   /* "glActiveTextureARB", ..., NULL */
@@ -973,6 +1024,57 @@ typedef void (GLAPIENTRY *gl_pfn_LockArraysEXT)(GLint first, GLsizei count);
 typedef void (GLAPIENTRY *gl_pfn_UnlockArraysEXT)(void);
 typedef void (GLAPIENTRY *gl_pfn_DrawRangeElements)(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices);
 typedef void (GLAPIENTRY *gl_pfn_DrawRangeElementsEXT)(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices);
+typedef void (GLAPIENTRY *gl_pfn_TexImage3D)(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels);
+typedef void (GLAPIENTRY *gl_pfn_TexSubImage3D)(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels);
+typedef void (GLAPIENTRY *gl_pfn_CopyTexSubImage3D)(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLint x, GLint y, GLsizei width, GLsizei height);
+typedef void (GLAPIENTRY *gl_pfn_TexImage3DEXT)(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels);
+typedef void (GLAPIENTRY *gl_pfn_TexSubImage3DEXT)(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels);
+typedef void (GLAPIENTRY *gl_pfn_ActiveTexture)(GLenum texture);
+typedef void (GLAPIENTRY *gl_pfn_ClientActiveTexture)(GLenum texture);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord1d)(GLenum target, GLdouble s);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord1dv)(GLenum target, const GLdouble *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord1f)(GLenum target, GLfloat s);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord1fv)(GLenum target, const GLfloat *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord1i)(GLenum target, GLint s);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord1iv)(GLenum target, const GLint *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord1s)(GLenum target, GLshort s);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord1sv)(GLenum target, const GLshort *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord2d)(GLenum target, GLdouble s, GLdouble t);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord2dv)(GLenum target, const GLdouble *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord2f)(GLenum target, GLfloat s, GLfloat t);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord2fv)(GLenum target, const GLfloat *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord2i)(GLenum target, GLint s, GLint t);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord2iv)(GLenum target, const GLint *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord2s)(GLenum target, GLshort s, GLshort t);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord2sv)(GLenum target, const GLshort *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord3d)(GLenum target, GLdouble s, GLdouble t, GLdouble r);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord3dv)(GLenum target, const GLdouble *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord3f)(GLenum target, GLfloat s, GLfloat t, GLfloat r);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord3fv)(GLenum target, const GLfloat *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord3i)(GLenum target, GLint s, GLint t, GLint r);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord3iv)(GLenum target, const GLint *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord3s)(GLenum target, GLshort s, GLshort t, GLshort r);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord3sv)(GLenum target, const GLshort *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord4d)(GLenum target, GLdouble s, GLdouble t, GLdouble r, GLdouble q);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord4dv)(GLenum target, const GLdouble *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord4f)(GLenum target, GLfloat s, GLfloat t, GLfloat r, GLfloat q);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord4fv)(GLenum target, const GLfloat *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord4i)(GLenum target, GLint s, GLint t, GLint r, GLint q);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord4iv)(GLenum target, const GLint *v);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord4s)(GLenum target, GLshort s, GLshort t, GLshort r, GLshort q);
+typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord4sv)(GLenum target, const GLshort *v);
+typedef void (GLAPIENTRY *gl_pfn_LoadTransposeMatrixf)(const GLfloat *m);
+typedef void (GLAPIENTRY *gl_pfn_LoadTransposeMatrixd)(const GLdouble *m);
+typedef void (GLAPIENTRY *gl_pfn_MultTransposeMatrixf)(const GLfloat *m);
+typedef void (GLAPIENTRY *gl_pfn_MultTransposeMatrixd)(const GLdouble *m);
+typedef void (GLAPIENTRY *gl_pfn_SampleCoverage)(GLclampf value, GLboolean invert);
+typedef void (GLAPIENTRY *gl_pfn_CompressedTexImage3D)(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLsizei imageSize, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_CompressedTexImage2D)(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_CompressedTexImage1D)(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLint border, GLsizei imageSize, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage3D)(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLsizei imageSize, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage2D)(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage1D)(GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_GetCompressedTexImage)(GLenum target, GLint lod, GLvoid *img);
 
 void gli_ActiveTextureARB(struct gl_context *c, GLenum texture);
 void gli_ClientActiveTextureARB(struct gl_context *c, GLenum texture);
@@ -980,5 +1082,18 @@ void gli_MultiTexCoord4fARB(struct gl_context *c, GLenum target, GLfloat s, GLfl
 void gli_LockArraysEXT(struct gl_context *c, GLint first, GLsizei count);
 void gli_UnlockArraysEXT(struct gl_context *c);
 void gli_DrawRangeElements(struct gl_context *c, GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices);
+void gli_TexImage3D(struct gl_context *c, GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels);
+void gli_TexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels);
+void gli_CopyTexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLint x, GLint y, GLsizei width, GLsizei height);
+void gli_LoadTransposeMatrixf(struct gl_context *c, const GLfloat *m);
+void gli_MultTransposeMatrixf(struct gl_context *c, const GLfloat *m);
+void gli_SampleCoverage(struct gl_context *c, GLclampf value, GLboolean invert);
+void gli_CompressedTexImage3D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLsizei imageSize, const GLvoid *data);
+void gli_CompressedTexImage2D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data);
+void gli_CompressedTexImage1D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLint border, GLsizei imageSize, const GLvoid *data);
+void gli_CompressedTexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLsizei imageSize, const GLvoid *data);
+void gli_CompressedTexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data);
+void gli_CompressedTexSubImage1D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data);
+void gli_GetCompressedTexImage(struct gl_context *c, GLenum target, GLint lod, GLvoid *img);
 
 #endif

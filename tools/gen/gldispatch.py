@@ -17,10 +17,14 @@ Input (committed, gl/gen/):
   glext.in     the extension entries gl/ has beyond the table, one per line:
                "<Name>\\t<return type>\\t<parameter list>\\t<extension>"; each
                is implemented (named in gl_impl.in) or derived from one that is
-               (the MultiTexCoord*ARB forms, DrawRangeElementsEXT). gl/caps.c
-               hands one out (DrvGetProcAddress) only while it reports the
-               entry's extension (rule 1). `check-ref` compares every signature
-               with ref/mesa's GL/glext.h.
+               (the MultiTexCoord*ARB forms, DrawRangeElementsEXT; GL 1.3's core
+               multitexture names to the ARB functions, the EXT 3D names to the
+               core ones, the d transposes to the f ones). gl/caps.c hands one
+               out (DrvGetProcAddress) only while it reports the entry's
+               extension (rule 1); the column GL_VERSION_1_2 or GL_VERSION_1_3
+               names a core entry, handed out while that version is in force
+               (gl_caps_core). `check-ref` compares every signature with
+               ref/mesa's GL/gl.h and GL/glext.h.
   gl_list.in   display lists (GL 1.1 5.4): what each name of gl_impl.in does
                between glNewList and glEndList,
                "<Name>\\t<class>[\\t<param>:<count> ...]": `fixed` (compiled; saver
@@ -270,6 +274,27 @@ def derive_ext(name, params, impl):
         return "MultiTexCoord4fARB", [ps[0][1]] + ["(GLfloat)" + x for x in c] + ["0.0f", "0.0f", "0.0f", "1.0f"][n:]
     if name == "DrawRangeElementsEXT" and "DrawRangeElements" in impl:
         return "DrawRangeElements", [nm for _, nm in split_params(params)]
+    # GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.3): the core multitexture names are the
+    # ARB functions, the EXT 3D names the core ones, the d transposes the f ones
+    m = re.match(r"^MultiTexCoord([1234])([sifd])(v?)$", name)
+    if m and "MultiTexCoord4fARB" in impl:
+        n = int(m.group(1))
+        ps = split_params(params)
+        if m.group(3):
+            c = ["%s[%d]" % (ps[1][1], k) for k in range(n)]
+        else:
+            c = [nm for _, nm in ps[1:]]
+        return "MultiTexCoord4fARB", [ps[0][1]] + ["(GLfloat)" + x for x in c] + ["0.0f", "0.0f", "0.0f", "1.0f"][n:]
+    m = re.match(r"^(Active|ClientActive)Texture$", name)
+    if m and name + "ARB" in impl:
+        return name + "ARB", [nm for _, nm in split_params(params)]
+    m = re.match(r"^(TexImage3D|TexSubImage3D)EXT$", name)
+    if m and m.group(1) in impl:
+        # glTexImage3DEXT's internalformat is a GLenum, glTexImage3D's a GLint
+        return m.group(1), [("(GLint)" + nm) if nm == "internalformat" else nm for _, nm in split_params(params)]
+    m = re.match(r"^(Load|Mult)TransposeMatrixd$", name)
+    if m and m.group(1) + "TransposeMatrixf" in impl:
+        return m.group(1) + "TransposeMatrixf", None     # converted through a float copy
     return None
 
 
@@ -692,20 +717,29 @@ def gen(ents, impl, outdir, xents=(), lst=None, lorder=()):
     for n, r, p, _ in xents:
         ps = split_params(p)
         call = ", ".join(nm for _, nm in ps)
-        c.append("static %s GLAPIENTRY x_%s(%s)" % (r, n, p))
-        c.append("{")
-        c.append("    struct gl_context *c = gl_cur;")
-        c.append("    gl_entry_cur = GL_E_COUNT + GL_X_%s;" % n)
-        if n in impl_set:
-            if r == "void":
-                c.append("    if (c) %s(c%s);" % (target(n), (", " + call) if call else ""))
-            else:
-                c.append("    return c ? gli_%s(c%s) : 0;" % (n, (", " + call) if call else ""))
-        else:
+        d = None
+        if n not in impl_set:
             d = derive_ext(n, p, impl_set)
             if not d:
                 raise SystemExit("glext.in: %s is neither implemented (gl_impl.in) nor derived" % n)
             nderx += 1
+        c.append("static %s GLAPIENTRY x_%s(%s)" % (r, n, p))
+        c.append("{")
+        c.append("    struct gl_context *c = gl_cur;")
+        if d and d[1] is None:          # (Load|Mult)TransposeMatrixd: through a float copy
+            c.append("    GLfloat f[16];")
+            c.append("    int k;")
+        c.append("    gl_entry_cur = GL_E_COUNT + GL_X_%s;" % n)
+        if not d:
+            if r == "void":
+                c.append("    if (c) %s(c%s);" % (target(n), (", " + call) if call else ""))
+            else:
+                c.append("    return c ? gli_%s(c%s) : 0;" % (n, (", " + call) if call else ""))
+        elif d[1] is None:
+            c.append("    if (!c) return;")
+            c.append("    for (k = 0; k < 16; k++) f[k] = (GLfloat)%s[k];" % ps[0][1])
+            c.append("    %s(c, f);" % target(d[0]))
+        else:
             c.append("    if (c) %s(c, %s);" % (target(d[0]), ", ".join(d[1])))
         c.append("}")
         c.append("")

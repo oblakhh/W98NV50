@@ -1319,6 +1319,65 @@ int gl_ls_ClearAccum(struct gl_context *c, GLfloat red, GLfloat green, GLfloat b
     return GL_LS_DONE(c);
 }
 
+int gl_ls_CopyTexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLint x, GLint y, GLsizei width, GLsizei height)
+{
+    u32 *l_p;
+    if (!(l_p = gl_list_node(c, GL_LO_CopyTexSubImage3D, 9u))) return GL_LS_DONE(c);
+    l_p[0] = (u32)target;
+    l_p[1] = (u32)level;
+    l_p[2] = (u32)xoffset;
+    l_p[3] = (u32)yoffset;
+    l_p[4] = (u32)zoffset;
+    l_p[5] = (u32)x;
+    l_p[6] = (u32)y;
+    l_p[7] = (u32)width;
+    l_p[8] = (u32)height;
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_LoadTransposeMatrixf(struct gl_context *c, const GLfloat *m)
+{
+    u32 *l_p;
+    u32 *l_q;
+    u32 l_n0 = (u32)(16);
+    if (!m) return GL_LS_DONE(c);
+    if (l_n0 > GL_LS_NMAX) {
+        gl_list_node(c, GL_LO_LoadTransposeMatrixf, ~0u);
+        return GL_LS_DONE(c);
+    }
+    if (!(l_p = gl_list_node(c, GL_LO_LoadTransposeMatrixf, 0u + 1u + (l_n0 * (u32)sizeof(GLfloat) + 3u) / 4u))) return GL_LS_DONE(c);
+    l_q = l_p + 0;
+    l_q[0] = l_n0;
+    memcpy(l_q + 1, m, l_n0 * sizeof(GLfloat));
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_MultTransposeMatrixf(struct gl_context *c, const GLfloat *m)
+{
+    u32 *l_p;
+    u32 *l_q;
+    u32 l_n0 = (u32)(16);
+    if (!m) return GL_LS_DONE(c);
+    if (l_n0 > GL_LS_NMAX) {
+        gl_list_node(c, GL_LO_MultTransposeMatrixf, ~0u);
+        return GL_LS_DONE(c);
+    }
+    if (!(l_p = gl_list_node(c, GL_LO_MultTransposeMatrixf, 0u + 1u + (l_n0 * (u32)sizeof(GLfloat) + 3u) / 4u))) return GL_LS_DONE(c);
+    l_q = l_p + 0;
+    l_q[0] = l_n0;
+    memcpy(l_q + 1, m, l_n0 * sizeof(GLfloat));
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_SampleCoverage(struct gl_context *c, GLclampf value, GLboolean invert)
+{
+    u32 *l_p;
+    if (!(l_p = gl_list_node(c, GL_LO_SampleCoverage, 2u))) return GL_LS_DONE(c);
+    l_p[0] = gl_fui(value);
+    l_p[1] = (u32)invert;
+    return GL_LS_DONE(c);
+}
+
 int gl_list_replay_fixed(struct gl_context *c, u32 op, const u32 *a)
 {
     switch (op) {
@@ -1577,6 +1636,18 @@ int gl_list_replay_fixed(struct gl_context *c, u32 op, const u32 *a)
     case GL_LO_IndexMask: gli_IndexMask(c, (GLuint)a[0]); return 1;
     case GL_LO_Accum: gli_Accum(c, (GLenum)a[0], gl_lf(a[1])); return 1;
     case GL_LO_ClearAccum: gli_ClearAccum(c, gl_lf(a[0]), gl_lf(a[1]), gl_lf(a[2]), gl_lf(a[3])); return 1;
+    case GL_LO_CopyTexSubImage3D: gli_CopyTexSubImage3D(c, (GLenum)a[0], (GLint)a[1], (GLint)a[2], (GLint)a[3], (GLint)a[4], (GLint)a[5], (GLint)a[6], (GLsizei)a[7], (GLsizei)a[8]); return 1;
+    case GL_LO_LoadTransposeMatrixf: {
+        const u32 *q0 = a + 0;
+        gli_LoadTransposeMatrixf(c, (const GLfloat *)(const void *)(q0 + 1));
+        return 1;
+    }
+    case GL_LO_MultTransposeMatrixf: {
+        const u32 *q0 = a + 0;
+        gli_MultTransposeMatrixf(c, (const GLfloat *)(const void *)(q0 + 1));
+        return 1;
+    }
+    case GL_LO_SampleCoverage: gli_SampleCoverage(c, gl_lf(a[0]), (GLboolean)a[1]); return 1;
     }
     return 0;
 }
@@ -1720,6 +1791,18 @@ const char *const gl_lo_names[GL_LO_COUNT] = {
     "glIndexMask",
     "glAccum",
     "glClearAccum",
+    "glTexImage3D",
+    "glTexSubImage3D",
+    "glCopyTexSubImage3D",
+    "glLoadTransposeMatrixf",
+    "glMultTransposeMatrixf",
+    "glSampleCoverage",
+    "glCompressedTexImage3D",
+    "glCompressedTexImage2D",
+    "glCompressedTexImage1D",
+    "glCompressedTexSubImage3D",
+    "glCompressedTexSubImage2D",
+    "glCompressedTexSubImage1D",
 };
 
 const unsigned short gl_lo_entry[GL_LO_COUNT] = {
@@ -1861,6 +1944,18 @@ const unsigned short gl_lo_entry[GL_LO_COUNT] = {
     GL_E_IndexMask,
     GL_E_Accum,
     GL_E_ClearAccum,
+    GL_E_COUNT + GL_X_TexImage3D,
+    GL_E_COUNT + GL_X_TexSubImage3D,
+    GL_E_COUNT + GL_X_CopyTexSubImage3D,
+    GL_E_COUNT + GL_X_LoadTransposeMatrixf,
+    GL_E_COUNT + GL_X_MultTransposeMatrixf,
+    GL_E_COUNT + GL_X_SampleCoverage,
+    GL_E_COUNT + GL_X_CompressedTexImage3D,
+    GL_E_COUNT + GL_X_CompressedTexImage2D,
+    GL_E_COUNT + GL_X_CompressedTexImage1D,
+    GL_E_COUNT + GL_X_CompressedTexSubImage3D,
+    GL_E_COUNT + GL_X_CompressedTexSubImage2D,
+    GL_E_COUNT + GL_X_CompressedTexSubImage1D,
 };
 
 const unsigned char gl_lo_fixed[GL_LO_COUNT] = {
@@ -1868,5 +1963,5 @@ const unsigned char gl_lo_fixed[GL_LO_COUNT] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1,
     1, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
 };

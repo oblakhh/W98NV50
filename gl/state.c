@@ -556,6 +556,13 @@ void gli_Fogiv(struct gl_context *c, GLenum pname, const GLint *params)
  * choice; the smoothing hints have no effect on the hardware's own
  * smoothing. A mode gl/ does not follow is logged once a target and
  * process (GL_DONT_CARE never is). */
+/* glSampleCoverage (GL 1.3 4.1.3; docs/plans/gl13-plan.md WP6, X4): the
+ * stub's behaviour until WP6 builds it */
+void gli_SampleCoverage(struct gl_context *c, GLclampf value, GLboolean invert)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
 void gli_Hint(struct gl_context *c, GLenum target, GLenum mode)
 {
     static const char *const what[5] = {

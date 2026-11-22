@@ -241,3 +241,23 @@ IndexMask	fixed
 # accum.c (WP9)
 Accum	fixed
 ClearAccum	fixed
+# ---- GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.3; 5.4 of 1.3 lets every one of them into a
+# list but GetCompressedTexImage). The custom ones' savers are list.c's skeletons until their
+# package writes them (the images under the unpack state; imageSize bytes of a compressed one)
+# teximage.c (WP3)
+TexImage3D	custom
+TexSubImage3D	custom
+CopyTexSubImage3D	fixed
+# matrix.c (WP6)
+LoadTransposeMatrixf	fixed	m:16
+MultTransposeMatrixf	fixed	m:16
+# state.c (WP6)
+SampleCoverage	fixed
+# texcomp.c (WP6)
+CompressedTexImage3D	custom
+CompressedTexImage2D	custom
+CompressedTexImage1D	custom
+CompressedTexSubImage3D	custom
+CompressedTexSubImage2D	custom
+CompressedTexSubImage1D	custom
+GetCompressedTexImage	now

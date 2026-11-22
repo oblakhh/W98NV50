@@ -957,6 +957,68 @@ void gli_CallLists(struct gl_context *c, GLsizei n, GLenum type, const GLvoid *l
     }
 }
 
+/* ------------------------------------------------------------ GL 1.2 and 1.3's images (skeletons) */
+
+/* The custom commands of GL 1.2 and 1.3 (gl_list.in; docs/plans/gl13-plan.md
+ * 3.3): until their package writes the saver (WP3: the 3D images under the
+ * unpack state of the moment, image height and skip images included; WP6:
+ * imageSize bytes of a compressed image), a node without arguments whose
+ * replay is the stub's behaviour, as the command's is */
+static int ls_skeleton(struct gl_context *c, u32 op)
+{
+    gl_list_node(c, op, 0);
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_TexImage3D(struct gl_context *c, GLenum target, GLint level, GLint internalformat, GLsizei width,
+                     GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
+{
+    return ls_skeleton(c, GL_LO_TexImage3D);
+}
+
+int gl_ls_TexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset,
+                        GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels)
+{
+    return ls_skeleton(c, GL_LO_TexSubImage3D);
+}
+
+int gl_ls_CompressedTexImage3D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width,
+                               GLsizei height, GLsizei depth, GLint border, GLsizei imageSize, const GLvoid *data)
+{
+    return ls_skeleton(c, GL_LO_CompressedTexImage3D);
+}
+
+int gl_ls_CompressedTexImage2D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width,
+                               GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data)
+{
+    return ls_skeleton(c, GL_LO_CompressedTexImage2D);
+}
+
+int gl_ls_CompressedTexImage1D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width,
+                               GLint border, GLsizei imageSize, const GLvoid *data)
+{
+    return ls_skeleton(c, GL_LO_CompressedTexImage1D);
+}
+
+int gl_ls_CompressedTexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset,
+                                  GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format,
+                                  GLsizei imageSize, const GLvoid *data)
+{
+    return ls_skeleton(c, GL_LO_CompressedTexSubImage3D);
+}
+
+int gl_ls_CompressedTexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset,
+                                  GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data)
+{
+    return ls_skeleton(c, GL_LO_CompressedTexSubImage2D);
+}
+
+int gl_ls_CompressedTexSubImage1D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLsizei width,
+                                  GLenum format, GLsizei imageSize, const GLvoid *data)
+{
+    return ls_skeleton(c, GL_LO_CompressedTexSubImage1D);
+}
+
 /* ------------------------------------------------------------ replay */
 
 /* the hand-written commands' nodes (a: the argument words) */
@@ -1020,6 +1082,11 @@ static void ls_replay_custom(struct gl_context *c, u32 op, const u32 *a)
     case GL_LO_Map2f:
         gli_Map2f(c, a[0], gl_lf(a[1]), gl_lf(a[2]), (GLint)a[3], (GLint)a[4], gl_lf(a[5]), gl_lf(a[6]), (GLint)a[7],
                   (GLint)a[8], (const GLfloat *)(const void *)(a + 9));
+        break;
+    case GL_LO_TexImage3D: case GL_LO_TexSubImage3D:            /* the skeletons (gl_entry_cur: the command) */
+    case GL_LO_CompressedTexImage3D: case GL_LO_CompressedTexImage2D: case GL_LO_CompressedTexImage1D:
+    case GL_LO_CompressedTexSubImage3D: case GL_LO_CompressedTexSubImage2D: case GL_LO_CompressedTexSubImage1D:
+        gl_stub_hit(gl_entry_cur);
         break;
     }
 }

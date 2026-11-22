@@ -149,7 +149,19 @@ enum gl_lop {
     GL_LO_IndexMask = 135,
     GL_LO_Accum = 136,
     GL_LO_ClearAccum = 137,
-    GL_LO_COUNT = 138
+    GL_LO_TexImage3D = 138,    /* custom */
+    GL_LO_TexSubImage3D = 139,    /* custom */
+    GL_LO_CopyTexSubImage3D = 140,
+    GL_LO_LoadTransposeMatrixf = 141,
+    GL_LO_MultTransposeMatrixf = 142,
+    GL_LO_SampleCoverage = 143,
+    GL_LO_CompressedTexImage3D = 144,    /* custom */
+    GL_LO_CompressedTexImage2D = 145,    /* custom */
+    GL_LO_CompressedTexImage1D = 146,    /* custom */
+    GL_LO_CompressedTexSubImage3D = 147,    /* custom */
+    GL_LO_CompressedTexSubImage2D = 148,    /* custom */
+    GL_LO_CompressedTexSubImage1D = 149,    /* custom */
+    GL_LO_COUNT = 150
 };
 
 extern const char *const gl_lo_names[GL_LO_COUNT];       /* "glBegin", ... */
@@ -310,6 +322,18 @@ int gl_ls_ClearIndex(struct gl_context *c, GLfloat c_);
 int gl_ls_IndexMask(struct gl_context *c, GLuint mask);
 int gl_ls_Accum(struct gl_context *c, GLenum op, GLfloat value);
 int gl_ls_ClearAccum(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha);
+int gl_ls_TexImage3D(struct gl_context *c, GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const GLvoid *pixels);
+int gl_ls_TexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const GLvoid *pixels);
+int gl_ls_CopyTexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLint x, GLint y, GLsizei width, GLsizei height);
+int gl_ls_LoadTransposeMatrixf(struct gl_context *c, const GLfloat *m);
+int gl_ls_MultTransposeMatrixf(struct gl_context *c, const GLfloat *m);
+int gl_ls_SampleCoverage(struct gl_context *c, GLclampf value, GLboolean invert);
+int gl_ls_CompressedTexImage3D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLsizei imageSize, const GLvoid *data);
+int gl_ls_CompressedTexImage2D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data);
+int gl_ls_CompressedTexImage1D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLint border, GLsizei imageSize, const GLvoid *data);
+int gl_ls_CompressedTexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLsizei imageSize, const GLvoid *data);
+int gl_ls_CompressedTexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data);
+int gl_ls_CompressedTexSubImage1D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data);
 
 /* gl/list.c: the values a v form copies for pname: what the command itself reads of its
  * array (a name it does not know is refused by the command when the list runs) */

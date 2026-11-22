@@ -227,3 +227,22 @@ IndexMask
 # accum.c (WP9)
 Accum
 ClearAccum
+# ---- GL 1.2 and 1.3 (glext.in's GL_VERSION_1_2/1_3 entries; docs/plans/gl13-plan.md 3.3):
+# skeletons calling gl_stub_hit until their package builds them
+# teximage.c (WP3)
+TexImage3D
+TexSubImage3D
+CopyTexSubImage3D
+# matrix.c (WP6)
+LoadTransposeMatrixf
+MultTransposeMatrixf
+# state.c (WP6)
+SampleCoverage
+# texcomp.c (WP6)
+CompressedTexImage3D
+CompressedTexImage2D
+CompressedTexImage1D
+CompressedTexSubImage3D
+CompressedTexSubImage2D
+CompressedTexSubImage1D
+GetCompressedTexImage

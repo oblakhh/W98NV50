@@ -309,3 +309,18 @@ void gli_GetClipPlane(struct gl_context *c, GLenum plane, GLdouble *eq)
     if (!eq) return;
     for (j = 0; j < 4; j++) eq[j] = c->st.clip[plane - GL_CLIP_PLANE0][j];
 }
+
+/* ------------------------------------------------------------ GL 1.3's transpose matrices (skeletons) */
+
+/* glLoadTransposeMatrixf, glMultTransposeMatrixf (GL 1.3 2.10.2; the d
+ * forms derive from them; docs/plans/gl13-plan.md WP6): the stub's
+ * behaviour until WP6 builds them */
+void gli_LoadTransposeMatrixf(struct gl_context *c, const GLfloat *m)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
+void gli_MultTransposeMatrixf(struct gl_context *c, const GLfloat *m)
+{
+    gl_stub_hit(gl_entry_cur);
+}
