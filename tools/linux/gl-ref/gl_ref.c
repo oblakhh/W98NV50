@@ -161,6 +161,10 @@ static const struct { const char *scene, *why; } known[] = {
     { "tex3d/errors depth 3", "GL 2.0 and later take sizes that are not powers of two" },
     { "tex3d/errors format GL_DEPTH_COMPONENT", "Mesa raises GL_INVALID_OPERATION (later versions' depth textures); "
                                                 "1.2.1 3.8.1 knows no such format: GL_INVALID_ENUM" },
+    /* docs/plans/gl13-plan.md WP4, 2026-11-22, Mesa 26.0.8 */
+    { "spec/fog fog after the colour sum: the highlight", "Mesa's colour sum is not clamped before fog "
+                                                          "(ff_fragment_shader.c: an fadd, then st_nir_lower_fog); "
+                                                          "1.2.1 3.9 clamps the sum to [0, 1], then 3.10 fogs it" },
 };
 static unsigned nknown;
 
