@@ -849,7 +849,9 @@ def check_ref(repo):
                 bad += 1
                 print("gldispatch check-ref: FAIL glext.in gl%s: %s (%s), GL/glext.h %s (%s)" % (n, r, p, mr, mp))
                 continue
-            if x not in extdefs:
+            # a column of names joined by '|' (an entry that is a core one and an
+            # extension's, glDrawRangeElements): each of them
+            if any(one not in extdefs for one in x.split("|")):
                 bad += 1
                 print("gldispatch check-ref: FAIL glext.in gl%s: extension %s is not defined in GL/glext.h" % (n, x))
                 continue
