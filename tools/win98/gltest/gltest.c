@@ -6,8 +6,8 @@
  * the real path of an application: GDI's pixel-format functions, the system's
  * OPENGL32.DLL, and whatever driver it loads (nv50gl.dll, the ICD).
  *
- *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | crash | generic | aniso:forced |
- *           fsaa:forced | fsaa:N] ...
+ *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | getproc | crash | generic |
+ *           aniso:forced | fsaa:forced | fsaa:N] ...
  *
  *   basic, xform, raster, read, tex, swap, G8's arrays, cva, mtex,
  *   envadd, clip, stencil, bgra, G9's lists and compat (and read/depth,
@@ -63,6 +63,14 @@
  *            error, the picture against the system's software renderer
  *            on a generic format drawing the same, the Arial bitmaps also
  *            against GDI's glyph bitmaps (GetGlyphOutline)
+ *   getproc  wglGetProcAddress (DrvGetProcAddress) by the version
+ *            GL_VERSION names (docs/plans/gl13-plan.md section 5): every
+ *            core-named entry of GL 1.2 and 1.3 is given while its version
+ *            is reported and NULL before (glDrawRangeElements also while
+ *            GL_EXT_draw_range_elements is), the EXT 3D entries by
+ *            GL_EXT_texture3D, the imaging subset's never without
+ *            GL_ARB_imaging (X1), a GL 1.1 name NULL or OPENGL32.DLL's
+ *            own export
  *   crash    process death (step G4's check of CHAN_OWN and BO_OWN on the
  *            real path): a child process makes a context, draws and
  *            kills itself inside the frame (TerminateProcess: no DLL
@@ -1301,6 +1309,95 @@ static int fnear(GLfloat a, double b)
 /* wglCopyContext (DrvCopyContext, gl_drv_copy): the groups of the mask
  * reach the second context, the others stay; a texture binding goes by
  * name; GL_ALL_ATTRIB_BITS takes the rest */
+/* ------------------------------------------------------------ getproc */
+
+static int has_word(const char *list, const char *word)
+{
+    const char *p = list;
+    int n = lstrlenA(word);
+    while (p && *p) {
+        int k = 0, i = 0;
+        while (p[k] && p[k] != ' ') k++;
+        if (k == n) {
+            while (i < n && p[i] == word[i]) i++;
+            if (i == n) return 1;
+        }
+        p += k;
+        while (*p == ' ') p++;
+    }
+    return 0;
+}
+
+/* wglGetProcAddress of each name against whether it should be given */
+static void getproc_names(const char *const *names, unsigned n, int want, const char *why)
+{
+    unsigned i, wrong = 0;
+    for (i = 0; i < n; i++) {
+        PROC f = p_wglGetProcAddress(names[i]);
+        if ((f != NULL) != want) {
+            wrong++;
+            check(0, "getproc: %s: %08lx (%s)", names[i], (DWORD)f, why);
+        }
+    }
+    check(wrong == 0, "getproc: %u entries %s (%s): %u wrong", n, want ? "given" : "NULL", why, wrong);
+}
+
+static void getproc(void)
+{
+    static const char *const v12[] = { "glTexImage3D", "glTexSubImage3D", "glCopyTexSubImage3D" };
+    static const char *const range[] = { "glDrawRangeElements" };
+    static const char *const ext3d[] = { "glTexImage3DEXT", "glTexSubImage3DEXT" };
+    static const char *const v13[] = {
+        "glActiveTexture", "glClientActiveTexture", "glMultiTexCoord1d", "glMultiTexCoord1dv", "glMultiTexCoord1f",
+        "glMultiTexCoord1fv", "glMultiTexCoord1i", "glMultiTexCoord1iv", "glMultiTexCoord1s", "glMultiTexCoord1sv",
+        "glMultiTexCoord2d", "glMultiTexCoord2dv", "glMultiTexCoord2f", "glMultiTexCoord2fv", "glMultiTexCoord2i",
+        "glMultiTexCoord2iv", "glMultiTexCoord2s", "glMultiTexCoord2sv", "glMultiTexCoord3d", "glMultiTexCoord3dv",
+        "glMultiTexCoord3f", "glMultiTexCoord3fv", "glMultiTexCoord3i", "glMultiTexCoord3iv", "glMultiTexCoord3s",
+        "glMultiTexCoord3sv", "glMultiTexCoord4d", "glMultiTexCoord4dv", "glMultiTexCoord4f", "glMultiTexCoord4fv",
+        "glMultiTexCoord4i", "glMultiTexCoord4iv", "glMultiTexCoord4s", "glMultiTexCoord4sv", "glLoadTransposeMatrixf",
+        "glLoadTransposeMatrixd", "glMultTransposeMatrixf", "glMultTransposeMatrixd", "glSampleCoverage",
+        "glCompressedTexImage3D", "glCompressedTexImage2D", "glCompressedTexImage1D", "glCompressedTexSubImage3D",
+        "glCompressedTexSubImage2D", "glCompressedTexSubImage1D", "glGetCompressedTexImage",
+    };
+    /* the imaging subset's (1.2.1 3.6.2, 4.1.6): not offered (docs/plans/gl13-plan.md X1) */
+    static const char *const imaging[] = {
+        "glBlendColor", "glBlendEquation", "glColorTable", "glColorSubTable", "glCopyColorTable", "glColorTableParameterfv",
+        "glGetColorTable", "glConvolutionFilter1D", "glConvolutionFilter2D", "glSeparableFilter2D",
+        "glCopyConvolutionFilter1D", "glGetConvolutionFilter", "glHistogram", "glResetHistogram", "glGetHistogram",
+        "glMinmax", "glResetMinmax", "glGetMinmax",
+    };
+    static const char *const v11[] = { "glBegin", "glTexImage2D", "glBindTexture", "glDrawElements" };
+    struct win x;
+    const char *ver, *ext;
+    int v, i;
+    if (!p_wglGetProcAddress) {
+        check(0, "getproc: OPENGL32.DLL's wglGetProcAddress");
+        return;
+    }
+    if (open_window(&x, 32, 32, 1, "getproc")) return;
+    ver = (const char *)x.e.gl.GetString(GL_VERSION);
+    ext = (const char *)x.e.gl.GetString(GL_EXTENSIONS);
+    if (!ver || !ext) {
+        check(0, "getproc: GL_VERSION, GL_EXTENSIONS");
+        close_window(&x);
+        return;
+    }
+    /* as gls_run reads it: 11, 12, 13 (also above 1.3) */
+    v = ver[0] > '1' || (ver[0] == '1' && ver[1] == '.' && ver[2] >= '3') ? 13 : ver[0] == '1' && ver[2] == '2' ? 12 : 11;
+    out("info getproc: GL_VERSION \"%s\": GL %d.%d's entries", ver, v / 10, v % 10);
+    getproc_names(v12, sizeof v12 / sizeof v12[0], v >= 12, v >= 12 ? "GL 1.2 reported" : "GL 1.2 not reported");
+    getproc_names(range, 1, v >= 12 || has_word(ext, "GL_EXT_draw_range_elements"),
+                  "GL 1.2 or GL_EXT_draw_range_elements");
+    getproc_names(ext3d, 2, has_word(ext, "GL_EXT_texture3D"), "GL_EXT_texture3D");
+    getproc_names(v13, sizeof v13 / sizeof v13[0], v >= 13, v >= 13 ? "GL 1.3 reported" : "GL 1.3 not reported");
+    getproc_names(imaging, sizeof imaging / sizeof imaging[0], has_word(ext, "GL_ARB_imaging"), "the imaging subset");
+    for (i = 0; i < (int)(sizeof v11 / sizeof v11[0]); i++) {
+        PROC f = p_wglGetProcAddress(v11[i]), d = GetProcAddress(ogl, v11[i]);
+        check(f == NULL || f == d, "getproc: %s: %08lx (NULL or OPENGL32.DLL's %08lx)", v11[i], (DWORD)f, (DWORD)d);
+    }
+    close_window(&x);
+}
+
 static void copy(void)
 {
     struct win a, b;
@@ -1812,7 +1909,7 @@ void WINAPI _start(void)
     const char *swap_only = NULL;
     unsigned argc = 0, nscenes = 0, i;
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
-    int want_copy = 0, want_font = 0;
+    int want_copy = 0, want_font = 0, want_getproc = 0;
     int want_aniso_forced = 0, want_fsaa_forced = 0;
     DWORD fsaa_level = 0;
     char *p;
@@ -1839,6 +1936,7 @@ void WINAPI _start(void)
         else if (is(argv[i], "share")) want_share = 1;
         else if (is(argv[i], "copy")) want_copy = 1;
         else if (is(argv[i], "font")) want_font = 1;
+        else if (is(argv[i], "getproc")) want_getproc = 1;
         else if (is(argv[i], "generic")) want_generic = 1;
         else if (is(argv[i], "crash")) want_crash = 1;
         else if (is(argv[i], "crash-child")) child = 1;
@@ -1896,6 +1994,7 @@ void WINAPI _start(void)
     if (all || want_share) share();
     if (all || want_copy) copy();
     if (all || want_font) font();
+    if (all || want_getproc) getproc();
     if (want_crash) crash();
     if (want_aniso_forced) aniso_forced();
     if (want_fsaa_forced) fsaa_forced(fsaa_level, scenes, nscenes);
