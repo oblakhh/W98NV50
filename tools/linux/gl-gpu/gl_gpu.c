@@ -28,6 +28,11 @@
  *                                         among them
  *   build/gl-gpu fsaa:N [group ...]     the named groups (none: all) at
  *                                         forced N (2, 4, 8) only
+ *   build/gl-gpu g3d3d [fmt=F] [path=P] [size=N] [deep] [srclayer]
+ *                                         only the 3D texture storage probe
+ *                                         (g3d3d.c: pushbuf/'s 3D chains, no
+ *                                         GL), which a run without arguments
+ *                                         starts with
  *
  * The GL is opened with GL_OPT_EXT_TEST (gl/gl_os.h): the extensions
  * caps.c has implemented but does not report yet give their entries and
@@ -49,6 +54,7 @@
 #include "gen/gl_entries.h"
 #include "scenes.h"
 #include "bringup.h"
+#include "g3d3d.h"
 #include "nv50core/core.h"
 #include "os/os.h"
 #include "hw/nv50_defs.h"
@@ -351,6 +357,15 @@ int main(int argc, char **argv)
     if (bringup_init(&core)) {
         nv50_core_close(&core);
         return 1;
+    }
+    /* the 3D texture storage probe (g3d3d.c): pushbuf/ on its own channel, before the GL opens */
+    if (argc < 2 || !strcmp(argv[1], "g3d3d")) {
+        g3d3d_run(&core, argc > 2 ? argc - 2 : 0, argv + 2, &checks, &fails);
+        if (argc >= 2) {
+            nv50_core_close(&core);
+            printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);
+            return fails ? 1 : 0;
+        }
     }
     memset(&os, 0, sizeof os);
     os.mem_alloc = mem_alloc;

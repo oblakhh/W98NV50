@@ -61,7 +61,8 @@ GL_TESTS := $(patsubst gl/tests/%.c,$(BUILD)/gl/tests/%,$(wildcard gl/tests/test
 GL_SCENES  := $(wildcard gl/tests/scenes*.c)
 GL_TEST_SUPPORT := gl/tests/fake.c $(GL_SCENES) core/msaa.c
 GL_GPU     := $(BUILD)/gl-gpu
-GL_GPU_SRC := $(wildcard tools/linux/gl-gpu/*.c) $(GL_SCENES) tools/linux/bringup.c
+# g3d3d.c (the 3D texture storage probe) runs on the shader runner's 3D driver and judges by the fake's layout
+GL_GPU_SRC := $(wildcard tools/linux/gl-gpu/*.c) $(GL_SCENES) tools/linux/bringup.c shader/tests/gpu/gpu3d.c gl/tests/fake.c
 # the scenes on the host's own OpenGL (Mesa's llvmpipe through EGL): a check of their models
 GL_REF     := $(BUILD)/gl-ref
 GL_REF_SRC := $(wildcard tools/linux/gl-ref/*.c) $(GL_SCENES) core/msaa.c
@@ -136,9 +137,9 @@ $(SHADER_GPU): $(SHADER_GPU_SRC) $(wildcard shader/tests/gpu/*.h) tools/linux/br
 	$(CC) $(CFLAGS) $(INC) -Itools/linux -Itools/gen -Ishader/tests $(SHADER_GPU_SRC) $(PB_OBJ) $(CORE_LIB) $(SHADER_LIB) -lm -o $@
 
 # G1 of phase 8: gl/ on the card (tools/linux/gl-gpu), run only by hw-test.
-$(GL_GPU): $(GL_GPU_SRC) $(wildcard gl/tests/*.h) tools/linux/bringup.h $(GL_LIB) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
+$(GL_GPU): $(GL_GPU_SRC) $(wildcard gl/tests/*.h tools/linux/gl-gpu/*.h) shader/tests/gpu/gpu3d.h tools/linux/bringup.h $(GL_LIB) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(INC) -Igl -Igl/tests -Itools/linux $(GL_GPU_SRC) $(GL_LIB) $(PB_OBJ) $(CORE_LIB) $(SHADER_LIB) -lm -o $@
+	$(CC) $(CFLAGS) $(INC) -Igl -Igl/tests -Itools/linux -Ishader/tests/gpu $(GL_GPU_SRC) $(GL_LIB) $(PB_OBJ) $(CORE_LIB) $(SHADER_LIB) -lm -o $@
 
 # Tests link the libraries; test files are self-contained and print "ok" or fail non-zero.
 # Core tests run the MMIO-function build of the core over the fake OS layer.
