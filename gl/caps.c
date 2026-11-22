@@ -127,8 +127,34 @@ static const struct gl_limit limits[] = {
  * limits[]' row of the same name (gl_caps_limit looks here first), and a
  * row whose scene shows less is changed first. */
 static const struct gl_limit pending_limits[] = {
+    /* GL 1.2 (docs/plans/gl13-plan.md 3.6; answered only while 1.2 is in
+     * force, limit_core): 512 x 16 x 16, 16 x 512 x 16 and 16 x 16 x 512
+     * made and sampled at their ends (WP3); a glDrawRangeElements of
+     * exactly these many (WP5); the aliased ranges with the values of
+     * GL_POINT_SIZE_RANGE and GL_LINE_WIDTH_RANGE, whose numbers 1.2 names
+     * GL_SMOOTH_* (the rows above; wide/points and wide/lines judge both
+     * forms, WP5). GL 1.3's GL_MAX_TEXTURE_UNITS and
+     * GL_MAX_CUBE_MAP_TEXTURE_SIZE are the ARB rows' numbers above */
+    { GL_MAX_3D_TEXTURE_SIZE, 1, { (GLfloat)GL_3D_MAX, 0.0f }, "tex3d/max-size" },
+    { GL_MAX_ELEMENTS_VERTICES, 1, { (GLfloat)GL_ELEMENTS_VMAX, 0.0f }, "arrays/range-max" },
+    { GL_MAX_ELEMENTS_INDICES, 1, { (GLfloat)GL_ELEMENTS_IMAX, 0.0f }, "arrays/range-max" },
+    { GL_ALIASED_POINT_SIZE_RANGE, 2, { 1.0f, GL_POINT_SIZE_MAX }, "wide/points" },
+    { GL_ALIASED_LINE_WIDTH_RANGE, 2, { 1.0f, GL_LINE_WIDTH_MAX }, "wide/lines" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
+
+/* the version a limit's name belongs to (11: GL 1.1's or an extension's):
+ * a later one answers only while its version is in force, pending or
+ * reported (gl_caps_core) */
+static u32 limit_core(GLenum pname)
+{
+    switch (pname) {
+    case GL_MAX_3D_TEXTURE_SIZE: case GL_MAX_ELEMENTS_VERTICES: case GL_MAX_ELEMENTS_INDICES:
+    case GL_ALIASED_POINT_SIZE_RANGE: case GL_ALIASED_LINE_WIDTH_RANGE:
+        return 12;
+    }
+    return 11;
+}
 
 static int ext_test(void)
 {
@@ -138,6 +164,7 @@ static int ext_test(void)
 const struct gl_limit *gl_caps_limit(GLenum pname)
 {
     u32 i;
+    if (!gl_caps_core(limit_core(pname))) return NULL;
     if (ext_test())
         for (i = 0; pending_limits[i].test; i++)
             if (pending_limits[i].pname == pname) return &pending_limits[i];
@@ -239,8 +266,15 @@ static const struct gl_ext exts[] = {
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
-/* implemented, not reported yet (above) */
+/* implemented, not reported yet (above). The four names GL 1.2 and 1.3
+ * add to GL_EXTENSIONS (docs/plans/gl13-plan.md 2): each the same code as
+ * its core feature under the row, reported when its scenes pass on the
+ * card and in the guest, whatever the version */
 static const struct gl_ext pending[] = {
+    { "GL_EXT_texture3D", "tex3d", NULL },                      /* WP3; its two entries in glext.in */
+    { "GL_EXT_separate_specular_color", "spec", NULL },         /* WP4 */
+    { "GL_ARB_texture_env_dot3", "tex13/dot3-rgb", NULL },      /* WP7: the tex13 group's dot3 scenes */
+    { "GL_ARB_texture_border_clamp", "tex13/border-2d", NULL }, /* WP7: the tex13 group's border scenes */
     { NULL, NULL, NULL },
 };
 

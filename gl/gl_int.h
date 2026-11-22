@@ -43,6 +43,13 @@
 #define GL_NAME_DEPTH      64       /* GL_MAX_NAME_STACK_DEPTH (WP7, select/names) */
 #define GL_LINE_WIDTH_MAX  10.0f    /* the top of GL_LINE_WIDTH_RANGE if M5 allows (WP5, wide/lines; Mesa nv50's) */
 #define GL_POINT_SIZE_MAX  64.0f    /* the top of GL_POINT_SIZE_RANGE if M5 allows (WP5, wide/points) */
+/* the limits of GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.6, 4): caps.c
+ * reports each only after its scene passed and while its version is in
+ * force (pending_limits[], gl_caps_core) */
+#define GL_3D_MAX         512       /* GL_MAX_3D_TEXTURE_SIZE (WP3, tex3d/max-size): 1.2's minimum is 16 */
+#define GL_ELEMENTS_VMAX  32768     /* GL_MAX_ELEMENTS_VERTICES (WP5, arrays/range-max): a draw of this many is one
+                                     * copy below arrays.c's 3 MiB */
+#define GL_ELEMENTS_IMAX  65536     /* GL_MAX_ELEMENTS_INDICES (WP5, arrays/range-max) */
 
 /* the vertex ring (4.3): 16 MiB in four segments, each guarded by the
  * fence of its last use (hal32/d3d/hw.c's scheme) */
