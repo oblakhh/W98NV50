@@ -170,16 +170,17 @@ static u32 esize(GLenum type)
 
 /* format and type of a texture image (3.8.1: the colour formats and
  * GL_COLOR_INDEX, whose indices become RGBA through the I_TO_R/G/B/A maps,
- * 3.6.3; GL_BITMAP only with GL_COLOR_INDEX): GL_NO_ERROR, or the error */
+ * 3.6.3; GL_BITMAP only with GL_COLOR_INDEX; GL 1.2's packed types with
+ * the formats of their fields, 1.2.1 3.6.4 table 3.8): GL_NO_ERROR, or
+ * the error */
 static GLenum check_format(struct gl_context *c, GLenum format, GLenum type)
 {
     (void)c;
-    if (format == GL_COLOR_INDEX) return type == GL_BITMAP || esize(type) ? GL_NO_ERROR : GL_INVALID_ENUM;
-    if (!ncomp(format)) return GL_INVALID_ENUM;
+    if (format != GL_COLOR_INDEX && !ncomp(format)) return GL_INVALID_ENUM;
     if ((format == GL_BGR_EXT || format == GL_BGRA_EXT) && !gl_has_bgra()) return GL_INVALID_ENUM;
-    if (type == GL_BITMAP) return GL_INVALID_ENUM;  /* colour index and stencil only */
-    if (!esize(type)) return GL_INVALID_ENUM;
-    return GL_NO_ERROR;
+    if (type == GL_BITMAP) return format == GL_COLOR_INDEX ? GL_NO_ERROR : GL_INVALID_ENUM;
+    if (!esize(type) && !gl_px_packed(type)) return GL_INVALID_ENUM;
+    return gl_px_type_error(format, type);
 }
 
 /* ------------------------------------------------------------ texel conversion */

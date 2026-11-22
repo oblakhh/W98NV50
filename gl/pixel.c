@@ -46,19 +46,72 @@
  * I_TO_I and S_TO_S powers of two; colour maps hold floats clamped to
  * [0, 1] (the integer forms as table 2.6 converts them), index maps
  * integers.
+ *
+ * GL 1.2 (docs/plans/gl13-plan.md WP1; 1.2.1 3.6.4, tables 3.8-3.12,
+ * 4.3.2 table 4.7): the twelve packed types, a group one element of 1, 2
+ * or 4 bytes (gl_px_nelem) whose bit fields are the components, the
+ * first in the most significant bits, under a _REV type in the least;
+ * SWAP_BYTES swaps the element before the fields are taken; a field f of
+ * N bits is f / (2^N - 1) in and (2^N - 1) c to the nearest out; with
+ * GL_BGRA the first field is blue. They pair with GL_RGB (the four of
+ * three fields) or GL_RGBA and GL_BGRA (the eight of four), else
+ * GL_INVALID_OPERATION in every image command (gl_px_type_ok), and exist
+ * only while GL 1.2 is in force (gl_caps_core). The pixel store's
+ * GL_PACK/UNPACK_SKIP_IMAGES and _IMAGE_HEIGHT are kept here and read
+ * only by the three-dimensional images (gl_px_row3).
  */
 #include "gl_int.h"
 
 /* ------------------------------------------------------------ formats, layout */
 
+/* GL 1.2's packed types (tables 3.8-3.11): the element's bytes, the
+ * fields, and the shift and width of the first to the fourth field */
+struct px_packed {
+    GLenum type;
+    u8 size, n;
+    u8 shift[4], bits[4];
+};
+
+static const struct px_packed packed[12] = {
+    { GL_UNSIGNED_BYTE_3_3_2, 1, 3, { 5, 2, 0, 0 }, { 3, 3, 2, 0 } },
+    { GL_UNSIGNED_BYTE_2_3_3_REV, 1, 3, { 0, 3, 6, 0 }, { 3, 3, 2, 0 } },
+    { GL_UNSIGNED_SHORT_5_6_5, 2, 3, { 11, 5, 0, 0 }, { 5, 6, 5, 0 } },
+    { GL_UNSIGNED_SHORT_5_6_5_REV, 2, 3, { 0, 5, 11, 0 }, { 5, 6, 5, 0 } },
+    { GL_UNSIGNED_SHORT_4_4_4_4, 2, 4, { 12, 8, 4, 0 }, { 4, 4, 4, 4 } },
+    { GL_UNSIGNED_SHORT_4_4_4_4_REV, 2, 4, { 0, 4, 8, 12 }, { 4, 4, 4, 4 } },
+    { GL_UNSIGNED_SHORT_5_5_5_1, 2, 4, { 11, 6, 1, 0 }, { 5, 5, 5, 1 } },
+    { GL_UNSIGNED_SHORT_1_5_5_5_REV, 2, 4, { 0, 5, 10, 15 }, { 5, 5, 5, 1 } },
+    { GL_UNSIGNED_INT_8_8_8_8, 4, 4, { 24, 16, 8, 0 }, { 8, 8, 8, 8 } },
+    { GL_UNSIGNED_INT_8_8_8_8_REV, 4, 4, { 0, 8, 16, 24 }, { 8, 8, 8, 8 } },
+    { GL_UNSIGNED_INT_10_10_10_2, 4, 4, { 22, 12, 2, 0 }, { 10, 10, 10, 2 } },
+    { GL_UNSIGNED_INT_2_10_10_10_REV, 4, 4, { 0, 10, 20, 30 }, { 10, 10, 10, 2 } },
+};
+
+static const struct px_packed *packed_of(GLenum type)
+{
+    u32 i;
+    if (type < GL_UNSIGNED_BYTE_3_3_2 || type > GL_UNSIGNED_INT_2_10_10_10_REV) return NULL;
+    for (i = 0; i < 12; i++)
+        if (packed[i].type == type) return &packed[i];
+    return NULL;
+}
+
+u32 gl_px_packed(GLenum type)
+{
+    const struct px_packed *pk = packed_of(type);
+    return pk ? pk->n : 0u;
+}
+
 u32 gl_px_esize(GLenum type)
 {
+    const struct px_packed *pk;
     switch (type) {
     case GL_UNSIGNED_BYTE: case GL_BYTE: return 1;
     case GL_UNSIGNED_SHORT: case GL_SHORT: return 2;
     case GL_UNSIGNED_INT: case GL_INT: case GL_FLOAT: return 4;
     }
-    return 0;
+    pk = packed_of(type);
+    return pk ? pk->size : 0u;
 }
 
 u32 gl_px_ncomp(GLenum format)
@@ -73,6 +126,37 @@ u32 gl_px_ncomp(GLenum format)
     return 0;
 }
 
+u32 gl_px_nelem(GLenum format, GLenum type)
+{
+    u32 n = gl_px_ncomp(format);
+    return n && gl_px_packed(type) ? 1u : n;
+}
+
+u32 gl_px_gsize(GLenum format, GLenum type)
+{
+    return gl_px_nelem(format, type) * gl_px_esize(type);
+}
+
+/* 1.2.1 3.6.4 "Unpacking" and table 3.8: a packed type is GL 1.2's, and
+ * the components of its fields are the format's */
+GLenum gl_px_type_error(GLenum format, GLenum type)
+{
+    u32 n = gl_px_packed(type);
+    if (!n) return GL_NO_ERROR;
+    if (!gl_caps_core(12)) return GL_INVALID_ENUM;
+    if (n == 3 ? format == GL_RGB : format == GL_RGBA || format == GL_BGRA) return GL_NO_ERROR;
+    return GL_INVALID_OPERATION;
+}
+
+int gl_px_type_ok(struct gl_context *c, GLenum format, GLenum type)
+{
+    GLenum e = gl_px_type_error(format, type);
+    if (e == GL_NO_ERROR) return 1;
+    if (e == GL_INVALID_ENUM) gl_error_enum(c, format, type);
+    else gl_error_why(c, e, "type %x has %u components, format %x does not", type, gl_px_packed(type), format);
+    return 0;
+}
+
 void gl_px_store_default(struct gl_pixelstore *ps)
 {
     memset(ps, 0, sizeof *ps);
@@ -83,7 +167,7 @@ u32 gl_px_stride(const struct gl_pixelstore *ps, u32 w, GLenum format, GLenum ty
 {
     u32 l = ps->row_length > 0 ? (u32)ps->row_length : w, a = (u32)ps->alignment, s = gl_px_esize(type), row;
     if (type == GL_BITMAP) return a * ((l + 8u * a - 1u) / (8u * a));
-    row = l * gl_px_ncomp(format) * s;
+    row = l * gl_px_nelem(format, type) * s;
     return s >= a ? row : (row + a - 1u) / a * a;
 }
 
@@ -97,7 +181,18 @@ const u8 *gl_px_row(const struct gl_pixelstore *ps, u32 w, u32 h, GLenum format,
         return p + ((u32)ps->skip_pixels >> 3);
     }
     if (bit) *bit = 0;
-    return p + (size_t)(u32)ps->skip_pixels * gl_px_ncomp(format) * gl_px_esize(type);
+    return p + (size_t)(u32)ps->skip_pixels * gl_px_gsize(format, type);
+}
+
+/* 1.2.1 3.8.1 (TexImage3D's unpacking) and 4.3.2: the images follow each
+ * other, each of `image height` rows (the height when that is not
+ * positive), the first after `skip images` images */
+const u8 *gl_px_row3(const struct gl_pixelstore *ps, u32 w, u32 h, GLenum format, GLenum type, const GLvoid *pixels,
+                     u32 img, u32 row, u32 *bit)
+{
+    u32 rows = ps->image_height > 0 ? (u32)ps->image_height : h;
+    size_t skip = ((size_t)(u32)ps->skip_images + img) * rows * gl_px_stride(ps, w, format, type);
+    return gl_px_row(ps, w, h, format, type, (const u8 *)pixels + skip, row, bit);
 }
 
 u32 gl_px_image_bytes(u32 w, u32 h, GLenum format, GLenum type)
@@ -125,7 +220,7 @@ void gl_px_copy_image(const struct gl_pixelstore *ps, u32 w, u32 h, GLenum forma
                       u8 *dst)
 {
     struct gl_pixelstore d;
-    u32 s = gl_px_esize(type), n = w * gl_px_ncomp(format), stride, r, i, k, bit;
+    u32 s = gl_px_esize(type), n = w * gl_px_nelem(format, type), stride, r, i, k, bit;
     gl_px_store_default(&d);
     stride = gl_px_stride(&d, w, format, type);
     for (r = 0; r < h; r++, dst += stride) {
@@ -243,6 +338,62 @@ static __inline void index_out(u8 *p, GLenum type, int swap, u32 v)
     wr(p, 4, swap, gl_fui(v >= 0x80000000u ? (GLfloat)(s32)(v - 0x80000000u) + 2147483648.0f : (GLfloat)(s32)v));
 }
 
+/* the component (0 R .. 3 A) that field k of a packed group of `format`
+ * holds (table 3.12) */
+static __inline u32 field_comp(GLenum format, u32 k)
+{
+    return format == GL_BGRA && k < 3 ? 2u - k : k;
+}
+
+/* w packed groups to RGBA floats: each field f of N bits f / (2^N - 1)
+ * (3.6.4 "Conversion to floating-point"), blue first under GL_BGRA, alpha
+ * 1 for the three-field types */
+static void packed_in(const struct px_packed *pk, GLenum format, const u8 *src, u32 w, int swap, GLfloat *out)
+{
+    u32 i, k;
+    for (i = 0; i < w; i++, src += pk->size) {
+        u32 v = rd(src, pk->size, swap);
+        GLfloat *o = out + i * 4;
+        o[3] = 1.0f;
+        for (k = 0; k < pk->n; k++) {
+            u32 max = (1u << pk->bits[k]) - 1u;
+            o[field_comp(format, k)] = (GLfloat)((v >> pk->shift[k]) & max) / (GLfloat)max;
+        }
+    }
+}
+
+/* the other way (4.3.2 "Final Conversion", table 4.7): each component
+ * clamped to [0, 1] (a NaN gives 0), (2^N - 1) c to the nearest */
+static void packed_out(const struct px_packed *pk, GLenum format, const GLfloat *rgba, u32 w, int swap, u8 *dst)
+{
+    u32 i, k;
+    for (i = 0; i < w; i++, dst += pk->size) {
+        u32 v = 0;
+        for (k = 0; k < pk->n; k++) {
+            GLfloat f = rgba[i * 4 + field_comp(format, k)];
+            double c = f > 0.0f ? (f < 1.0f ? (double)f : 1.0) : 0.0;
+            u32 max = (1u << pk->bits[k]) - 1u;
+            v |= trunc_u32(c * (double)max + 0.5) << pk->shift[k];
+        }
+        wr(dst, pk->size, swap, v);
+    }
+}
+
+/* the bytes of a group of four 8-bit fields (GL_UNSIGNED_INT_8_8_8_8 and
+ * _REV with GL_RGBA or GL_BGRA) that hold R, G, B, A, as rd() reads the
+ * element: 1 and pos[] set, or 0 for any other type and format */
+static int bytes_8888(GLenum format, GLenum type, int swap, u32 pos[4])
+{
+    const struct px_packed *pk;
+    u32 k;
+    if ((type != GL_UNSIGNED_INT_8_8_8_8 && type != GL_UNSIGNED_INT_8_8_8_8_REV) ||
+        (format != GL_RGBA && format != GL_BGRA))
+        return 0;
+    pk = packed_of(type);
+    for (k = 0; k < 4; k++) pos[field_comp(format, k)] = swap ? 3u - pk->shift[k] / 8u : pk->shift[k] / 8u;
+    return 1;
+}
+
 /* ------------------------------------------------------------ transfer */
 
 #define MAP(k) ((k) - GL_PIXEL_MAP_I_TO_I)
@@ -347,6 +498,11 @@ void gl_px_unpack_rgba(const struct gl_context *c, const struct gl_pixelstore *p
         }
         return;
     }
+    if (packed_of(type)) {
+        packed_in(packed_of(type), format, src, w, sw, out);
+        if (flags & GL_PX_XFER) xfer_rgba(c, out, w);
+        return;
+    }
     for (i = 0; i < w; i++, src += s * gl_px_ncomp(format)) {
         GLfloat *o = out + i * 4;
         o[0] = o[1] = o[2] = 0.0f;
@@ -374,8 +530,15 @@ void gl_px_unpack_rgba8(const struct gl_context *c, const struct gl_pixelstore *
                         const u8 *src, u32 bit, u32 w, GLubyte *out, u32 flags)
 {
     GLfloat f[CHUNK * 4];
-    u32 i, done, n, gs = gl_px_ncomp(format) * gl_px_esize(type);
-    if (type == GL_UNSIGNED_BYTE && format != GL_COLOR_INDEX && (!(flags & GL_PX_XFER) || gl_px_color_identity(c))) {
+    u32 i, done, n, gs = gl_px_gsize(format, type), pos[4];
+    int ident = !(flags & GL_PX_XFER) || gl_px_color_identity(c);
+    if (ident && bytes_8888(format, type, ps->swap_bytes, pos)) {     /* GL 1.2's byte orders of RGBA8 */
+        for (i = 0; i < w; i++, src += 4, out += 4) {
+            out[0] = src[pos[0]]; out[1] = src[pos[1]]; out[2] = src[pos[2]]; out[3] = src[pos[3]];
+        }
+        return;
+    }
+    if (type == GL_UNSIGNED_BYTE && format != GL_COLOR_INDEX && ident) {
         switch (format) {               /* nothing to convert */
         case GL_RGBA: memcpy(out, src, w * 4); return;
         case GL_RGB:
@@ -440,12 +603,18 @@ void gl_px_pack_rgba(const struct gl_context *c, const struct gl_pixelstore *ps,
                      const GLfloat *rgba, u32 w, u8 *dst, u32 flags)
 {
     GLfloat v[CHUNK * 4];
+    const struct px_packed *pk = packed_of(type);
     u32 i, k, done, n, s = gl_px_esize(type);
     int sw = ps->swap_bytes;
     for (done = 0; done < w; done += n) {
         n = w - done < CHUNK ? w - done : CHUNK;
         memcpy(v, rgba + done * 4, n * 4 * sizeof v[0]);
         if (flags & GL_PX_XFER) xfer_rgba(c, v, n);
+        if (pk) {
+            packed_out(pk, format, v, n, sw, dst);
+            dst += n * pk->size;
+            continue;
+        }
         for (i = 0; i < n; i++, dst += s * gl_px_ncomp(format)) {
             const GLfloat *p = v + i * 4;
             switch (format) {
@@ -475,8 +644,15 @@ void gl_px_pack_rgba8(const struct gl_context *c, const struct gl_pixelstore *ps
                       const GLubyte *rgba, u32 w, u8 *dst, u32 flags)
 {
     GLfloat f[CHUNK * 4];
-    u32 i, done, n, gs = gl_px_ncomp(format) * gl_px_esize(type);
-    if (type == GL_UNSIGNED_BYTE && (!(flags & GL_PX_XFER) || gl_px_color_identity(c))) {
+    u32 i, done, n, gs = gl_px_gsize(format, type), pos[4];
+    int ident = !(flags & GL_PX_XFER) || gl_px_color_identity(c);
+    if (ident && bytes_8888(format, type, ps->swap_bytes, pos)) {     /* GL 1.2's byte orders of RGBA8 */
+        for (i = 0; i < w; i++, rgba += 4, dst += 4) {
+            dst[pos[0]] = rgba[0]; dst[pos[1]] = rgba[1]; dst[pos[2]] = rgba[2]; dst[pos[3]] = rgba[3];
+        }
+        return;
+    }
+    if (type == GL_UNSIGNED_BYTE && ident) {
         switch (format) {               /* nothing to convert */
         case GL_RGBA: memcpy(dst, rgba, w * 4); return;
         case GL_RGB:
@@ -506,9 +682,20 @@ void gli_PixelStorei(struct gl_context *c, GLenum pname, GLint param)
     GL_OUTSIDE(c);
     switch (pname) {
     case GL_PACK_SWAP_BYTES: case GL_PACK_LSB_FIRST: case GL_PACK_ROW_LENGTH: case GL_PACK_SKIP_ROWS:
-    case GL_PACK_SKIP_PIXELS: case GL_PACK_ALIGNMENT:
+    case GL_PACK_SKIP_PIXELS: case GL_PACK_ALIGNMENT: case GL_PACK_SKIP_IMAGES: case GL_PACK_IMAGE_HEIGHT:
         ps = &c->pack;
         break;
+    }
+    switch (pname) {                    /* GL 1.2 (table 3.1, 4.3.2): the three-dimensional images' */
+    case GL_PACK_SKIP_IMAGES: case GL_UNPACK_SKIP_IMAGES: case GL_PACK_IMAGE_HEIGHT: case GL_UNPACK_IMAGE_HEIGHT:
+        if (!gl_caps_core(12)) {
+            gl_error_enum(c, pname, (GLenum)param);
+            return;
+        }
+        if (param < 0) break;
+        if (pname == GL_PACK_SKIP_IMAGES || pname == GL_UNPACK_SKIP_IMAGES) ps->skip_images = param;
+        else ps->image_height = param;
+        return;
     }
     switch (pname) {
     case GL_PACK_ALIGNMENT: case GL_UNPACK_ALIGNMENT:
@@ -529,6 +716,8 @@ void gli_PixelStorei(struct gl_context *c, GLenum pname, GLint param)
         if (param < 0) break;
         ps->skip_pixels = param;
         return;
+    case GL_PACK_SKIP_IMAGES: case GL_UNPACK_SKIP_IMAGES: case GL_PACK_IMAGE_HEIGHT: case GL_UNPACK_IMAGE_HEIGHT:
+        break;                          /* (above: a negative value) */
     default:
         gl_error_enum(c, pname, (GLenum)param);
         return;
@@ -676,6 +865,13 @@ int gl_pixel_get(struct gl_context *c, GLenum pname, struct gl_val *r)
     case GL_ZOOM_X: gl_set1(r, GL_K_INT, c->st.zoom_x); return 1;
     case GL_ZOOM_Y: gl_set1(r, GL_K_INT, c->st.zoom_y); return 1;
     }
+    if (gl_caps_core(12))               /* GL 1.2's (1.2.1 table 6.17) */
+        switch (pname) {
+        case GL_PACK_SKIP_IMAGES: gl_set1(r, GL_K_INT, c->pack.skip_images); return 1;
+        case GL_PACK_IMAGE_HEIGHT: gl_set1(r, GL_K_INT, c->pack.image_height); return 1;
+        case GL_UNPACK_SKIP_IMAGES: gl_set1(r, GL_K_INT, c->unpack.skip_images); return 1;
+        case GL_UNPACK_IMAGE_HEIGHT: gl_set1(r, GL_K_INT, c->unpack.image_height); return 1;
+        }
     if (pname >= GL_PIXEL_MAP_I_TO_I_SIZE && pname <= GL_PIXEL_MAP_A_TO_A_SIZE) {
         gl_set1(r, GL_K_INT, c->pmap.size[pname - GL_PIXEL_MAP_I_TO_I_SIZE]);
         return 1;

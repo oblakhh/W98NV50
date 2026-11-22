@@ -6,9 +6,16 @@
  * (scale, bias, the ten maps, index shift and offset, depth scale and
  * bias) in both directions over random images and states; the entries
  * (glPixelStore, glPixelTransfer, glPixelMap, glGetPixelMap, their errors
- * and glGet values); then, over the fake channel, the raster position,
- * glBitmap's and glDrawPixels' vertices, the depth and stencil rectangles
- * and glReadPixels' pack state. */
+ * and glGet values); GL 1.2's packed types (docs/plans/gl13-plan.md WP1)
+ * against a reference written from 1.2.1's tables 3.8-3.12 and 4.7 in
+ * every type, format, byte order and alignment, their round trips and
+ * every value of the 8- and 16-bit types, the pairing of table 3.8, the
+ * three-dimensional rows, the pixel store's image fields; then, over the
+ * fake channel, the raster position, glBitmap's and glDrawPixels'
+ * vertices, the depth and stencil rectangles and glReadPixels' pack
+ * state. The parts of GL 1.2 judge its entries by gl_caps_core(12): a
+ * build with -DGL_CORE_BUILT=12 runs them in force, the others check that
+ * GL 1.1 refuses them. */
 #include "gltest.h"
 
 /* ------------------------------------------------------------ the reference */
@@ -558,6 +565,341 @@ static void test_entries(void)
     CHECK(gl_px_color_identity(C) && G(GetError)() == GL_NO_ERROR);
 }
 
+/* ------------------------------------------------------------ GL 1.2's packed types */
+
+/* tables 3.9-3.11 as the specification draws them: each type's element
+ * bytes and the most and least significant bit of its first to fourth
+ * component (docs/plans/gl13-plan.md WP1) */
+static const struct {
+    GLenum type;
+    u32 size, n;
+    int hi[4], lo[4];
+} r_pk[12] = {
+    { GL_UNSIGNED_BYTE_3_3_2, 1, 3, { 7, 4, 1, 0 }, { 5, 2, 0, 0 } },
+    { GL_UNSIGNED_BYTE_2_3_3_REV, 1, 3, { 2, 5, 7, 0 }, { 0, 3, 6, 0 } },
+    { GL_UNSIGNED_SHORT_5_6_5, 2, 3, { 15, 10, 4, 0 }, { 11, 5, 0, 0 } },
+    { GL_UNSIGNED_SHORT_5_6_5_REV, 2, 3, { 4, 10, 15, 0 }, { 0, 5, 11, 0 } },
+    { GL_UNSIGNED_SHORT_4_4_4_4, 2, 4, { 15, 11, 7, 3 }, { 12, 8, 4, 0 } },
+    { GL_UNSIGNED_SHORT_4_4_4_4_REV, 2, 4, { 3, 7, 11, 15 }, { 0, 4, 8, 12 } },
+    { GL_UNSIGNED_SHORT_5_5_5_1, 2, 4, { 15, 10, 5, 0 }, { 11, 6, 1, 0 } },
+    { GL_UNSIGNED_SHORT_1_5_5_5_REV, 2, 4, { 4, 9, 14, 15 }, { 0, 5, 10, 15 } },
+    { GL_UNSIGNED_INT_8_8_8_8, 4, 4, { 31, 23, 15, 7 }, { 24, 16, 8, 0 } },
+    { GL_UNSIGNED_INT_8_8_8_8_REV, 4, 4, { 7, 15, 23, 31 }, { 0, 8, 16, 24 } },
+    { GL_UNSIGNED_INT_10_10_10_2, 4, 4, { 31, 21, 11, 1 }, { 22, 12, 2, 0 } },
+    { GL_UNSIGNED_INT_2_10_10_10_REV, 4, 4, { 9, 19, 29, 31 }, { 0, 10, 20, 30 } },
+};
+
+/* every format an image command knows */
+static const GLenum all_fmts[13] = { GL_COLOR_INDEX, GL_STENCIL_INDEX, GL_DEPTH_COMPONENT, GL_RED, GL_GREEN, GL_BLUE,
+                                     GL_ALPHA, GL_RGB, GL_RGBA, GL_BGR, GL_BGRA, GL_LUMINANCE, GL_LUMINANCE_ALPHA };
+
+/* the f-th format type t pairs with (table 3.8) */
+static GLenum r_pk_fmt(u32 t, u32 f)
+{
+    return r_pk[t].n == 3 ? GL_RGB : f ? GL_BGRA : GL_RGBA;
+}
+
+/* table 3.7: the element at p as the number it is after SWAP_BYTES */
+static u32 r_pk_elem(u32 size, const u8 *p, int swap)
+{
+    u32 v = 0, i;
+    for (i = 0; i < size; i++) v |= (u32)p[swap ? size - 1 - i : i] << (8 * i);
+    return v;
+}
+
+static void r_pk_put(u32 size, u32 v, int swap, u8 *p)
+{
+    u32 i;
+    for (i = 0; i < size; i++) p[swap ? size - 1 - i : i] = (u8)(v >> (8 * i));
+}
+
+/* table 3.12: the component (0 R .. 3 A) component k of a group of `format` is */
+static u32 r_pk_comp(GLenum format, u32 k)
+{
+    static const u32 bgra[4] = { 2, 1, 0, 3 };
+    return format == GL_BGRA ? bgra[k] : k;
+}
+
+static u32 r_pk_bits(u32 t, u32 k)
+{
+    return (u32)(r_pk[t].hi[k] - r_pk[t].lo[k] + 1);
+}
+
+/* 3.6.4 "Conversion to floating-point": field c of N bits is c / (2^N - 1) */
+static void r_pk_group(u32 t, GLenum format, u32 v, double *o)
+{
+    u32 k;
+    o[0] = o[1] = o[2] = 0.0;
+    o[3] = 1.0;
+    for (k = 0; k < r_pk[t].n; k++) {
+        u32 m = (1u << r_pk_bits(t, k)) - 1u;
+        o[r_pk_comp(format, k)] = (double)((v >> r_pk[t].lo[k]) & m) / (double)m;
+    }
+}
+
+/* table 3.1 with 3.6.4's rule for packed groups (one element of `size` bytes) */
+static size_t r_pk_offset(const struct gl_pixelstore *ps, u32 w, u32 size, u32 x, u32 y)
+{
+    u32 l = ps->row_length > 0 ? (u32)ps->row_length : w, a = (u32)ps->alignment, k;
+    k = size >= a ? l : a / size * ((size * l + a - 1) / a);
+    return ((size_t)ps->skip_rows + y) * k * size + ((size_t)ps->skip_pixels + x) * size;
+}
+
+/* the packed group at p is RGBA v packed by table 4.7 (c = (2^N - 1) f of
+ * each field, f clamped to [0, 1], to the nearest); a field may be one
+ * step off where the float's product and the double's lie on either side
+ * of a rounding edge */
+static int r_pk_packed_ok(u32 t, GLenum format, const double *v, u32 got)
+{
+    u32 k;
+    for (k = 0; k < r_pk[t].n; k++) {
+        u32 m = (1u << r_pk_bits(t, k)) - 1u, a = (got >> r_pk[t].lo[k]) & m;
+        double e = clamp01(v[r_pk_comp(format, k)]) * m + 0.5, fr = e - (double)(u32)e;
+        u32 b = (u32)e;
+        if (a != b && !((a + 1 == b || b + 1 == a) && (fr < 1e-4 || fr > 1.0 - 1e-4))) return 0;
+    }
+    return 1;
+}
+
+static void test_packed(void)
+{
+    static const GLint al[4] = { 1, 2, 4, 8 };
+    static const double nudges[3] = { 0.0, 1e-5, -1e-5 };
+    u32 t, fi, sw, ai, it, x, y, k, i, cases = 0;
+    u32 bad_lay = 0, bad_un = 0, bad_un8 = 0, bad_pk = 0, bad_pk8 = 0, bad_rt = 0, bad_err = 0, bad_val = 0;
+    /* the element sizes and fields */
+    for (t = 0; t < 12; t++) {
+        CHECK(gl_px_esize(r_pk[t].type) == r_pk[t].size && gl_px_packed(r_pk[t].type) == r_pk[t].n);
+        CHECK(gl_px_nelem(GL_RGBA, r_pk[t].type) == 1 && gl_px_gsize(GL_BGRA, r_pk[t].type) == r_pk[t].size);
+        CHECK(gl_px_nelem(0x1234, r_pk[t].type) == 0);
+    }
+    CHECK(gl_px_packed(GL_UNSIGNED_BYTE) == 0 && gl_px_packed(GL_FLOAT) == 0 && gl_px_packed(GL_BITMAP) == 0);
+    CHECK(gl_px_nelem(GL_RGBA, GL_UNSIGNED_SHORT) == 4 && gl_px_gsize(GL_RGB, GL_FLOAT) == 12);
+    /* the pairing (table 3.8) while GL 1.2 is in force; before, no type at all */
+    for (t = 0; t < 12; t++)
+        for (fi = 0; fi < 13; fi++) {
+            GLenum f = all_fmts[fi], want;
+            int pairs = r_pk[t].n == 3 ? f == GL_RGB : f == GL_RGBA || f == GL_BGRA;
+            want = !gl_caps_core(12) ? GL_INVALID_ENUM : pairs ? GL_NO_ERROR : GL_INVALID_OPERATION;
+            if (gl_px_type_error(f, r_pk[t].type) != want) bad_err++;
+        }
+    for (fi = 0; fi < 13; fi++)
+        if (gl_px_type_error(all_fmts[fi], GL_UNSIGNED_SHORT) || gl_px_type_error(all_fmts[fi], GL_BITMAP)) bad_err++;
+    CHECKF(bad_err == 0, "%u format and type pairs judged against table 3.8 wrongly", bad_err);
+    /* every type and format, swapped or not, under every alignment, with random row lengths and skips */
+    for (t = 0; t < 12; t++)
+        for (fi = 0; fi < (r_pk[t].n == 3 ? 1u : 2u); fi++)
+            for (sw = 0; sw < 2; sw++)
+                for (ai = 0; ai < 4; ai++)
+                    for (it = 0; it < 12; it++) {
+                        GLenum f = r_pk_fmt(t, fi), ty = r_pk[t].type;
+                        struct gl_pixelstore ps;
+                        u32 s = r_pk[t].size, w = 1 + rnd() % 70, h = 1 + rnd() % 3, flags = it % 4 == 3 ? GL_PX_XFER : 0;
+                        GLfloat got[70 * 4], src[70 * 4];
+                        GLubyte got8[70 * 4], b8[70 * 4];
+                        u8 back[70 * 4];
+                        const u8 *row;
+                        cases++;
+                        random_store(&ps, w);
+                        ps.swap_bytes = (GLboolean)sw;
+                        ps.alignment = al[ai];
+                        if (it == 7) random_xfer();
+                        if (it == 11) reset_xfer();
+                        for (i = 0; i < sizeof img; i++) img[i] = (u8)rnd();
+                        if (gl_px_stride(&ps, w, f, ty) != r_pk_offset(&ps, w, s, 0, 1) - r_pk_offset(&ps, w, s, 0, 0))
+                            bad_lay++;
+                        for (y = 0; y < h; y++) {
+                            row = gl_px_row(&ps, w, h, f, ty, img, y, NULL);
+                            if (row != img + r_pk_offset(&ps, w, s, 0, y)) bad_lay++;
+                            gl_px_unpack_rgba(C, &ps, f, ty, row, 0, w, got, flags);
+                            gl_px_unpack_rgba8(C, &ps, f, ty, row, 0, w, got8, flags);
+                            for (x = 0; x < w; x++) {
+                                u32 ok = 0, ok8 = 0, nd;
+                                for (nd = 0; nd < 3; nd++) {
+                                    double want[4];
+                                    r_pk_group(t, f, r_pk_elem(s, img + r_pk_offset(&ps, w, s, x, y), (int)sw), want);
+                                    if (flags) r_xfer(C, want, nudges[nd]);
+                                    for (k = 0; k < 4; k++) {
+                                        double b = clamp01(want[k]) * 255.0;
+                                        int q = (int)(b + 0.5), d = q - got8[x * 4 + k];
+                                        double fr = b + 0.5 - q;
+                                        if (near(got[x * 4 + k], want[k])) ok |= 1u << k;
+                                        if (!d || ((d == 1 || d == -1) && (fr < 1e-3 || fr > 1.0 - 1e-3))) ok8 |= 1u << k;
+                                    }
+                                }
+                                if (ok != 15) bad_un++;
+                                if (ok8 != 15) bad_un8++;
+                            }
+                        }
+                        /* packing a row of floats (table 4.7), then of bytes (as the float form of the bytes) */
+                        for (i = 0; i < w * 4; i++) src[i] = (GLfloat)(rnd() % 1400) / 1000.0f - 0.2f;
+                        memset(out, 0xaa, w * s + 8);
+                        gl_px_pack_rgba(C, &ps, f, ty, src, w, out, flags);
+                        if (out[w * s] != 0xaa) bad_pk++;
+                        for (x = 0; x < w; x++) {
+                            u32 nd, good = 0;
+                            for (nd = 0; nd < 3 && !good; nd++) {
+                                double v[4];
+                                for (k = 0; k < 4; k++) v[k] = src[x * 4 + k];
+                                if (flags) r_xfer(C, v, nudges[nd]);
+                                good = (u32)r_pk_packed_ok(t, f, v, r_pk_elem(s, out + x * s, (int)sw));
+                            }
+                            if (!good) bad_pk++;
+                        }
+                        for (i = 0; i < w * 4; i++) {
+                            b8[i] = (GLubyte)rnd();
+                            src[i] = b8[i] / 255.0f;
+                        }
+                        gl_px_pack_rgba8(C, &ps, f, ty, b8, w, out, flags);
+                        gl_px_pack_rgba(C, &ps, f, ty, src, w, out + 4096, flags);
+                        if (memcmp(out, out + 4096, w * s)) bad_pk8++;
+                        /* round trips without transfer: every element back as it was, through floats and,
+                         * for fields of at most 8 bits, through bytes */
+                        row = gl_px_row(&ps, w, h, f, ty, img, 0, NULL);
+                        gl_px_unpack_rgba(C, &ps, f, ty, row, 0, w, got, 0);
+                        gl_px_pack_rgba(C, &ps, f, ty, got, w, back, 0);
+                        if (memcmp(back, row, w * s)) bad_rt++;
+                        gl_px_unpack_rgba8(C, &ps, f, ty, row, 0, w, got8, 0);
+                        gl_px_pack_rgba8(C, &ps, f, ty, got8, w, back, 0);
+                        if (r_pk_bits(t, 0) <= 8 && memcmp(back, row, w * s)) bad_rt++;
+                    }
+    reset_xfer();
+    /* every value of the two 8-bit types and of the 16-bit ones, each format, swapped and not */
+    for (t = 0; t < 8; t++)
+        for (fi = 0; fi < (r_pk[t].n == 3 ? 1u : 2u); fi++)
+            for (sw = 0; sw < 2; sw++) {
+                struct gl_pixelstore d;
+                GLenum f = r_pk_fmt(t, fi);
+                u32 v, top = r_pk[t].size == 1 ? 256u : 65536u;
+                gl_px_store_default(&d);
+                d.swap_bytes = (GLboolean)sw;
+                for (v = 0; v < top; v++) {
+                    u8 e[2], back[2];
+                    GLfloat f4[4];
+                    GLubyte b4[4];
+                    double want[4];
+                    r_pk_put(r_pk[t].size, v, (int)sw, e);
+                    gl_px_unpack_rgba(C, &d, f, r_pk[t].type, e, 0, 1, f4, GL_PX_XFER);
+                    gl_px_unpack_rgba8(C, &d, f, r_pk[t].type, e, 0, 1, b4, GL_PX_XFER);
+                    r_pk_group(t, f, v, want);
+                    for (k = 0; k < 4; k++)
+                        if (!near(f4[k], want[k]) || b4[k] != (GLubyte)(want[k] * 255.0 + 0.5)) bad_val++;
+                    gl_px_pack_rgba(C, &d, f, r_pk[t].type, f4, 1, back, GL_PX_XFER);
+                    if (memcmp(back, e, r_pk[t].size)) bad_val++;
+                    gl_px_pack_rgba8(C, &d, f, r_pk[t].type, b4, 1, back, GL_PX_XFER);
+                    if (memcmp(back, e, r_pk[t].size)) bad_val++;
+                }
+            }
+    CHECKF(bad_lay == 0, "%u rows of packed groups not where table 3.1 puts them", bad_lay);
+    CHECKF(bad_un == 0, "%u packed components unpacked wrongly (of %u images)", bad_un, cases);
+    CHECKF(bad_un8 == 0, "%u packed components unpacked to bytes wrongly", bad_un8);
+    CHECKF(bad_pk == 0, "%u packed groups packed wrongly", bad_pk);
+    CHECKF(bad_pk8 == 0, "%u packed rows from bytes differ from the float form", bad_pk8);
+    CHECKF(bad_rt == 0, "%u packed rows changed by an unpack and a pack", bad_rt);
+    CHECKF(bad_val == 0, "%u values of the 8- and 16-bit types wrong", bad_val);
+}
+
+/* three-dimensional addressing (GL 1.2 3.8.1): images `image height`
+ * rows apart, `skip images` of them skipped; the 2D layout ignores both */
+static void test_row3(void)
+{
+    u32 it, bad = 0;
+    for (it = 0; it < 500; it++) {
+        struct gl_pixelstore ps;
+        GLenum f = cfmts[rnd() % 10], t = types[rnd() % 7];
+        u32 w = 1 + rnd() % 20, h = 1 + rnd() % 5, im = rnd() % 4, row = rnd() % h, rows;
+        size_t base;
+        random_store(&ps, w);
+        ps.skip_images = rnd() % 2 ? 0 : (GLint)(rnd() % 3);
+        ps.image_height = rnd() % 2 ? 0 : (GLint)(h + rnd() % 3);
+        rows = ps.image_height > 0 ? (u32)ps.image_height : h;
+        base = ((size_t)ps.skip_images + im) * rows * (r_offset(&ps, w, f, t, 0, 1) - r_offset(&ps, w, f, t, 0, 0));
+        if (gl_px_row3(&ps, w, h, f, t, img, im, row, NULL) != img + base + r_offset(&ps, w, f, t, 0, row)) bad++;
+        if (gl_px_row(&ps, w, h, f, t, img, row, NULL) != img + r_offset(&ps, w, f, t, 0, row)) bad++;
+    }
+    CHECKF(bad == 0, "%u rows of three-dimensional images misplaced", bad);
+}
+
+/* the entries with GL 1.2's pixels: the four pixel store names (table
+ * 3.1, 4.3.2) and the pairing error of every image command while 1.2 is
+ * in force, GL_INVALID_ENUM for all of it before */
+static void test_packed_entries(void)
+{
+    static const GLenum names[4] = { GL_PACK_SKIP_IMAGES, GL_PACK_IMAGE_HEIGHT, GL_UNPACK_SKIP_IMAGES,
+                                     GL_UNPACK_IMAGE_HEIGHT };
+    static u8 buf[256];
+    static const GLuint tex77 = 77;
+    int core = gl_caps_core(12);
+    GLenum bad_err = core ? GL_INVALID_OPERATION : GL_INVALID_ENUM, ok_err = core ? GL_NO_ERROR : GL_INVALID_ENUM;
+    GLint v;
+    GLfloat f;
+    u32 k;
+    for (k = 0; k < 4; k++) {
+        v = -5;
+        G(GetIntegerv)(names[k], &v);
+        CHECK(core ? v == 0 && G(GetError)() == GL_NO_ERROR : v == -5 && G(GetError)() == GL_INVALID_ENUM);
+        G(PixelStorei)(names[k], 3 + (GLint)k);
+        CHECK(G(GetError)() == ok_err);
+        G(PixelStoref)(names[k], 7.0f);
+        CHECK(G(GetError)() == ok_err);
+        G(PixelStorei)(names[k], -1);
+        CHECK(G(GetError)() == (core ? GL_INVALID_VALUE : GL_INVALID_ENUM));
+        if (core) {
+            G(GetFloatv)(names[k], &f);
+            CHECK(f == 7.0f);
+        }
+    }
+    if (core) {
+        CHECK(C->pack.skip_images == 7 && C->pack.image_height == 7 && C->unpack.skip_images == 7 &&
+              C->unpack.image_height == 7);
+        G(PushClientAttrib)(GL_CLIENT_PIXEL_STORE_BIT);
+        G(PixelStorei)(GL_UNPACK_SKIP_IMAGES, 1);
+        G(PixelStorei)(GL_PACK_IMAGE_HEIGHT, 2);
+        G(PopClientAttrib)();
+        CHECK(C->unpack.skip_images == 7 && C->pack.image_height == 7 && G(GetError)() == GL_NO_ERROR);
+        for (k = 0; k < 4; k++) G(PixelStorei)(names[k], 0);
+    }
+    /* the image commands: a pair of table 3.8, then mismatches */
+    G(BindTexture)(GL_TEXTURE_2D, 77);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_BGRA, GL_UNSIGNED_SHORT_4_4_4_4_REV, buf);
+    CHECK(G(GetError)() == ok_err);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_SHORT_5_6_5, buf);
+    CHECK(G(GetError)() == bad_err);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE_3_3_2, buf);
+    CHECK(G(GetError)() == bad_err);
+    G(TexImage1D)(GL_TEXTURE_1D, 0, GL_RGB, 2, 0, GL_BGR, GL_UNSIGNED_SHORT_5_6_5, buf);
+    CHECK(G(GetError)() == bad_err);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGB, 2, 2, 0, GL_RGB, GL_UNSIGNED_SHORT_5_6_5_REV, buf);
+    CHECK(G(GetError)() == ok_err);
+    G(TexSubImage2D)(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_LUMINANCE, GL_UNSIGNED_INT_8_8_8_8, buf);
+    CHECK(G(GetError)() == bad_err);
+    G(TexSubImage2D)(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_INT_10_10_10_2, buf);
+    CHECK(G(GetError)() == ok_err);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, 0x1234, GL_UNSIGNED_SHORT_5_6_5, buf);   /* no format first */
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    memset(buf, 0xcd, sizeof buf);
+    G(GetTexImage)(GL_TEXTURE_2D, 0, GL_RGB, GL_UNSIGNED_SHORT_1_5_5_5_REV, buf);
+    CHECK(G(GetError)() == bad_err && buf[0] == 0xcd);
+    G(GetTexImage)(GL_TEXTURE_2D, 0, GL_BGRA, GL_UNSIGNED_SHORT_1_5_5_5_REV, buf);
+    CHECK(G(GetError)() == ok_err);
+    G(RasterPos2i)(0, 0);
+    G(DrawPixels)(1, 1, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT_10_10_10_2, buf);
+    CHECK(G(GetError)() == bad_err);
+    G(DrawPixels)(1, 1, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE_3_3_2, buf);
+    CHECK(G(GetError)() == bad_err);
+    G(DrawPixels)(1, 1, GL_RGB, GL_UNSIGNED_INT_8_8_8_8_REV, buf);
+    CHECK(G(GetError)() == bad_err);
+    memset(buf, 0xcd, sizeof buf);
+    G(ReadPixels)(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE_2_3_3_REV, buf);
+    CHECK(G(GetError)() == bad_err && buf[0] == 0xcd);
+    G(ReadPixels)(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT_4_4_4_4, buf);
+    CHECK(G(GetError)() == bad_err && buf[0] == 0xcd);
+    G(ReadPixels)(0, 0, 1, 1, GL_BGRA, GL_UNSIGNED_SHORT_4_4_4_4, buf);
+    CHECK(G(GetError)() == ok_err);
+    G(DeleteTextures)(1, &tex77);
+    CHECK(G(GetError)() == GL_NO_ERROR);
+}
+
 /* ------------------------------------------------------------ over the fake channel */
 
 /* does the last draw have a vertex with an attribute (x, y, ., 1) */
@@ -626,6 +968,30 @@ static void test_drawing(u32 fsaa)
                 if (memcmp(base + fake_surf_off(lv.pitch, 4, lv.tile_mode, (u32)x, (u32)y), img + (y * 6 + x) * 4, 4)) bad++;
         CHECKF(bad == 0, "%u texels of the scratch texture wrong", bad);
     }
+    if (gl_caps_core(12) && C->px_tex) {    /* a packed image (3.6.4): the fields as bytes, B first under GL_BGRA */
+        static const GLushort px4[3] = { 0x1234, 0xf0a5, 0x0f00 };
+        const struct g3d_tex_fmt *f = gl_tex_fmt(GL_TH_RGBA8);
+        struct g3d_tex_level lv;
+        const u8 *base = (const u8 *)fake_cpu(&F, C->px_tex->bo.gpu);
+        G(RasterPos2i)(2, 3);
+        G(DrawPixels)(3, 1, GL_BGRA, GL_UNSIGNED_SHORT_4_4_4_4, px4);
+        gl_idle();
+        g3d_tex_level(f, C->px_tex->w0, C->px_tex->h0, 0, &lv);
+        bad = 0;
+        for (x = 0; x < 3; x++) {
+            const u8 *t = base + fake_surf_off(lv.pitch, 4, lv.tile_mode, (u32)x, 0);
+            u32 v = px4[x], k;
+            /* fields B, G, R, A from the top: R is the third, (v >> 4) & 15 */
+            u8 w4[4];
+            w4[0] = (u8)(((v >> 4) & 15u) * 17u);
+            w4[1] = (u8)(((v >> 8) & 15u) * 17u);
+            w4[2] = (u8)(((v >> 12) & 15u) * 17u);
+            w4[3] = (u8)((v & 15u) * 17u);
+            for (k = 0; k < 4; k++)
+                if (t[k] != w4[k]) bad++;
+        }
+        CHECKF(bad == 0 && G(GetError)() == GL_NO_ERROR, "%u components of a packed image in the scratch texture wrong", bad);
+    }
     /* depth and stencil rectangles (D2): through M2MF both ways, every sample */
     G(ClearDepth)(0.5);
     G(ClearStencil)(0x33);
@@ -692,6 +1058,19 @@ static void test_drawing(u32 fsaa)
         if (rd[i] != want) bad++;
     }
     CHECKF(bad == 0 && G(GetError)() == GL_NO_ERROR, "%u bytes of a read under the pack state wrong", bad);
+    if (gl_caps_core(12)) {             /* GL 1.2's packed types out of the drawable (4.3.2, table 4.7) */
+        GLushort s565[4];
+        G(PixelStorei)(GL_PACK_ROW_LENGTH, 0);
+        G(PixelStorei)(GL_PACK_SKIP_ROWS, 0);
+        G(PixelStorei)(GL_PACK_SKIP_PIXELS, 0);
+        G(PixelStorei)(GL_PACK_SWAP_BYTES, 1);
+        memset(rd, 0xcd, sizeof rd);
+        G(ReadPixels)(3, 3, 3, 1, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, s565);
+        G(ReadPixels)(3, 3, 2, 1, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8, rd);
+        G(PixelStorei)(GL_PACK_SWAP_BYTES, 0);
+        CHECK(s565[0] == 0xe007 && s565[2] == 0xe007 && rd[0] == 0 && rd[1] == 0xff && rd[2] == 0 && rd[3] == 0xff &&
+              rd[7] == 0xff && rd[8] == 0xcd && G(GetError)() == GL_NO_ERROR);
+    }
     /* stencil indices as a bitmap */
     memset(rd, 0xff, 8);
     G(PixelStorei)(GL_PACK_ROW_LENGTH, 0);
@@ -725,6 +1104,9 @@ int main(void)
     test_color();
     test_index();
     reset_xfer();
+    test_packed();
+    test_row3();
+    test_packed_entries();
     teardown();
     test_drawing(0);
     test_drawing(4);

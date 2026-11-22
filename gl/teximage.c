@@ -345,6 +345,7 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
         gl_error(c, GL_INVALID_ENUM);
         return;
     }
+    if (!gl_px_type_ok(c, format, type)) return;   /* GL 1.2's packed types (6.1.4, 3.6.4 table 3.8) */
     t = tt.obj;
     im = gl_tex_image_of(t, tt.face, (u32)level);
     if (!im->w || !pixels || gl_scr.lost || !p) return;    /* no image: nothing is written */

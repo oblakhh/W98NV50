@@ -276,7 +276,7 @@ static void unpack_rows(void *ctx, u32 j, u32 i, u32 n, GLubyte *dst)
     u32 bit;
     const u8 *row = gl_px_row(&s->c->unpack, s->w, s->h, s->format, s->type, s->pixels, j, &bit);
     if (s->type == GL_BITMAP) bit += i;
-    else row += (size_t)i * gl_px_ncomp(s->format) * gl_px_esize(s->type);
+    else row += (size_t)i * gl_px_gsize(s->format, s->type);
     gl_px_unpack_rgba8(s->c, &s->c->unpack, s->format, s->type, row, bit, n, dst, GL_PX_XFER);
 }
 
@@ -390,6 +390,7 @@ void gli_DrawPixels(struct gl_context *c, GLsizei width, GLsizei height, GLenum 
         gl_error_enum(c, format, type);
         return;
     }
+    if (!gl_px_type_ok(c, format, type)) return;   /* GL 1.2's packed types (3.6.4, table 3.8) */
     if (zs && !zs_buffer(c, format == GL_DEPTH_COMPONENT)) return;
     if (!c->rpos.valid) return;
     if (c->render_mode != GL_RENDER) {

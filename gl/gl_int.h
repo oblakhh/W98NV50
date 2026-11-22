@@ -1052,6 +1052,27 @@ u32  gl_px_ncomp(GLenum format);
 u32  gl_px_stride(const struct gl_pixelstore *ps, u32 w, GLenum format, GLenum type);
 const u8 *gl_px_row(const struct gl_pixelstore *ps, u32 w, u32 h, GLenum format, GLenum type, const GLvoid *pixels,
                     u32 row, u32 *bit);
+/* GL 1.2's packed types (1.2.1 3.6.4, table 3.8; docs/plans/gl13-plan.md
+ * WP1): the fields of one (3, 4; 0: not a packed type), whatever version
+ * is in force; the elements of a group (1 for a packed type, else the
+ * format's components; 0: no format) and its bytes (not for GL_BITMAP);
+ * the error a format and type pair has beyond what their own names tell
+ * (GL_INVALID_ENUM: a packed type before GL 1.2 is in force,
+ * GL_INVALID_OPERATION: one whose fields are not the format's
+ * components; GL_NO_ERROR for every other type), and the same raised
+ * (0) or not (1). Every image command asks gl_px_type_ok after its own
+ * checks of the two names */
+u32  gl_px_packed(GLenum type);
+u32  gl_px_nelem(GLenum format, GLenum type);
+u32  gl_px_gsize(GLenum format, GLenum type);
+GLenum gl_px_type_error(GLenum format, GLenum type);
+int  gl_px_type_ok(struct gl_context *c, GLenum format, GLenum type);
+/* row `row` of image `img` of a three-dimensional image of w x h groups
+ * (GL 1.2 3.8.1, 4.3.2): the images `image height` rows apart (h when
+ * not positive), the first after `skip images` images; gl_px_row is its
+ * image 0 without the two image fields (1D and 2D images ignore them) */
+const u8 *gl_px_row3(const struct gl_pixelstore *ps, u32 w, u32 h, GLenum format, GLenum type, const GLvoid *pixels,
+                     u32 img, u32 row, u32 *bit);
 /* GL's initial pixel store (alignment 4, nothing else), and an image
  * copied out of client memory into the layout that store reads: rows of
  * the width, no skips, bytes in the host's order, bits from the highest

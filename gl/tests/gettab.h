@@ -350,6 +350,13 @@ static const struct gt_row gt_rows[] = {
     GT_ONE(GL_FEEDBACK_BUFFER_TYPE, GT_E, GO_SELECT, GT_VAR, GL_2D),
     /* GL 1.2's names (1.2.1's tables 6.5-6.31; WP5): after `#undef
      * GT_ROWVER` / `#define GT_ROWVER 12` here, then 1.3's (WP8) under 13 */
+#undef GT_ROWVER
+#define GT_ROWVER 12
+    /* 1.2.1 table 6.17: the pixel store's three-dimensional images (WP1) */
+    GT_ONE(GL_UNPACK_IMAGE_HEIGHT, GT_I, GO_PIXEL, 0, 0),
+    GT_ONE(GL_UNPACK_SKIP_IMAGES, GT_I, GO_PIXEL, 0, 0),
+    GT_ONE(GL_PACK_IMAGE_HEIGHT, GT_I, GO_PIXEL, 0, 0),
+    GT_ONE(GL_PACK_SKIP_IMAGES, GT_I, GO_PIXEL, 0, 0),
 };
 #define GT_ROWS (sizeof gt_rows / sizeof gt_rows[0])
 

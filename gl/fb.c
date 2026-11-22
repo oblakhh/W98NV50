@@ -560,7 +560,7 @@ static u8 *read_dst(const struct read_ctx *r, u32 g, u32 *bit)
         *bit += skip;
         return row;
     }
-    return row + (size_t)skip * gl_px_ncomp(r->format) * gl_px_esize(r->type);
+    return row + (size_t)skip * gl_px_gsize(r->format, r->type);
 }
 
 static void read_color_row(void *ctx, u32 g, const GLubyte *rgba)
@@ -611,6 +611,7 @@ void gli_ReadPixels(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h
         gl_error_enum(c, format, type);
         return;
     }
+    if (!gl_px_type_ok(c, format, type)) return;   /* GL 1.2's packed types (4.3.2, 3.6.4 table 3.8) */
     /* GL_BITMAP is for indices (GL_INVALID_ENUM with another format);
      * colour indices are not read in RGBA mode (every pixel format) */
     if (type == GL_BITMAP && format != GL_STENCIL_INDEX && format != GL_COLOR_INDEX) {

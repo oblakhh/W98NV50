@@ -428,6 +428,14 @@ static u32 *ls_image(struct gl_context *c, u32 op, u32 nscal, GLsizei w, GLsizei
         ls_error(c, GL_INVALID_VALUE);
         return NULL;
     }
+    if (gl_px_packed(type)) {           /* GL 1.2's packed types (3.6.4): a group is one element */
+        if (gl_px_type_error(format, type) == GL_INVALID_ENUM) {
+            ls_error(c, GL_INVALID_ENUM);   /* not in force: the type is no type */
+            return NULL;
+        }
+        n = n ? 1u : 0u;                /* a pairing error is the replayed command's */
+        s = gl_px_esize(type);
+    }
     if (type == GL_BITMAP ? (format != GL_COLOR_INDEX && format != GL_STENCIL_INDEX) : (!n || !s)) {
         ls_error(c, GL_INVALID_ENUM);
         return NULL;
