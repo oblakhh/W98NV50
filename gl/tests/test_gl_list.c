@@ -1171,6 +1171,20 @@ int main(void)
         G(Translatef)(2.0f, 0.0f, 0.0f);
         G(EndList)();
         CHECK(G(GetError)() == GL_OUT_OF_MEMORY && G(IsList)(3) == GL_FALSE && live == 0);
+        /* images whose bytes would wrap the product of their sizes in 64 bits (2^24 bytes a row times 2^20 times
+         * 2^20; 2^34 times 2^30): beyond what a node holds, the list dropped, nothing read or written */
+        G(NewList)(3, GL_COMPILE);
+        X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 1 << 20, 1 << 20, 1 << 20, 0, GL_RGBA, GL_FLOAT, names);
+        G(EndList)();
+        CHECK(G(GetError)() == GL_OUT_OF_MEMORY && G(IsList)(3) == GL_FALSE && live == 0);
+        G(NewList)(3, GL_COMPILE);
+        X(TexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, 0, 1 << 20, 1 << 20, 1 << 20, GL_RGBA, GL_FLOAT, names);
+        G(EndList)();
+        CHECK(G(GetError)() == GL_OUT_OF_MEMORY && G(IsList)(3) == GL_FALSE && live == 0);
+        G(NewList)(3, GL_COMPILE);
+        G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 1 << 30, 1 << 30, 0, GL_RGBA, GL_FLOAT, names);
+        G(EndList)();
+        CHECK(G(GetError)() == GL_OUT_OF_MEMORY && G(IsList)(3) == GL_FALSE && live == 0);
         /* a context that goes while it compiles, and its lists with it */
         before = live;
         c2 = gl_drv_context_create();

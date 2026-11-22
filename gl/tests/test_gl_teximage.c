@@ -597,6 +597,28 @@ static void tex3d_images(void)
     CHECK(err() == GL_INVALID_OPERATION);
     X(TexSubImage3D)(GL_TEXTURE_2D, 0, 0, 0, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
     CHECK(err() == GL_INVALID_ENUM);
+    /* the levels a target has (3.8.1, 3.8.2, 6.1.3, 6.1.4): 0 .. 9 for 3D (GL_3D_MAX 512), 0 .. 11 for a cube
+     * map's faces, 0 .. 12 for 2D; beyond, GL_INVALID_VALUE */
+    X(TexImage3D)(GL_TEXTURE_3D, 10, GL_RGBA, 0, 0, 0, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(TexImage3D)(GL_PROXY_TEXTURE_3D, 12, GL_RGBA, 0, 0, 0, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(TexImage3D)(GL_TEXTURE_3D, 9, GL_RGBA, 0, 0, 0, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_NO_ERROR);
+    X(TexSubImage3D)(GL_TEXTURE_3D, 10, 0, 0, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(TexSubImage3D)(GL_TEXTURE_3D, 9, 0, 0, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    CHECK(err() == GL_INVALID_OPERATION);   /* a level it has, not defined */
+    X(CopyTexSubImage3D)(GL_TEXTURE_3D, 12, 0, 0, 0, 0, 0, 1, 1);
+    CHECK(err() == GL_INVALID_VALUE);
+    G(GetTexImage)(GL_TEXTURE_3D, 10, GL_RGBA, GL_UNSIGNED_BYTE, out);
+    CHECK(err() == GL_INVALID_VALUE);
+    CHECK(lvp(GL_TEXTURE_3D, 11, GL_TEXTURE_WIDTH) == -7 && err() == GL_INVALID_VALUE);
+    CHECK(lvp(GL_PROXY_TEXTURE_3D, 10, GL_TEXTURE_DEPTH) == -7 && err() == GL_INVALID_VALUE);
+    CHECK(lvp(GL_TEXTURE_3D, 9, GL_TEXTURE_WIDTH) == 0 && err() == GL_NO_ERROR);
+    CHECK(lvp(GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB, 12, GL_TEXTURE_WIDTH) == -7 && err() == GL_INVALID_VALUE);
+    CHECK(lvp(GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB, 11, GL_TEXTURE_WIDTH) == 0 && err() == GL_NO_ERROR);
+    CHECK(lvp(GL_TEXTURE_2D, 12, GL_TEXTURE_WIDTH) == 0 && err() == GL_NO_ERROR);
     /* a zero-sized image: the level undefined */
     X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 4, 4, 0, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     CHECK(err() == GL_NO_ERROR && !t->img[0].w && lvp(GL_TEXTURE_3D, 0, GL_TEXTURE_WIDTH) == 0);
@@ -682,6 +704,20 @@ static void tex3d_draw(void)
     g3d_tsc_entry(k, &s);
     tsc = fake_nth(&F, S3, NV50_3D_BIND_TSC(2), 0) >> 12;
     CHECK(tsc != (~0u >> 12) && !memcmp(tsc_words(tsc), k, 32));
+    /* no anisotropy on a 3D texture, the application's nor the driver's forced level (tex.c aniso_of) */
+    F.aniso = 16;
+    G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    G(TexParameterf)(GL_TEXTURE_3D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8.0f);
+    G(Flush)();                         /* a new batch: the forced level asked again */
+    fake_log_reset(&F);
+    draw_tri();
+    s.min = G3D_FILTER_LINEAR;
+    s.max_aniso = 1;
+    g3d_tsc_entry(k, &s);
+    tsc = fake_nth(&F, S3, NV50_3D_BIND_TSC(2), 0) >> 12;
+    CHECK(err() == GL_NO_ERROR && gl_scr.aniso_force == 16 && tsc != (~0u >> 12) && !memcmp(tsc_words(tsc), k, 32));
+    F.aniso = 0;
+    G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     /* the order: a complete 2D texture loses to the 3D one, the cube map wins over it */
     G(BindTexture)(GL_TEXTURE_2D, 4);
     G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);

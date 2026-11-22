@@ -30,6 +30,11 @@ struct gl_tex_target {
 /* 1, or 0 with the error set; proxies: whether proxy targets are allowed */
 int gl_tex_target_of(struct gl_context *c, GLenum target, u32 dims, int proxies, struct gl_tex_target *tt);
 
+/* a level the target has: 0 .. log2 of its largest size (3.8.1, 3.8.2,
+ * 6.1.3, 6.1.4: GL_INVALID_VALUE beyond; 12 for 1D and 2D, 11 for a cube
+ * map's faces, 9 for 3D) */
+int gl_tex_level_ok(const struct gl_tex_target *tt, GLint level);
+
 /* level l of face f of t */
 struct gl_tex_image *gl_tex_image_of(struct gl_texobj *t, u32 f, u32 l);
 /* where level l of face f of t's chain lies (its description into *lv):

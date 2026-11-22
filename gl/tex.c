@@ -428,6 +428,11 @@ static struct gl_tex_image *image(struct gl_texobj *t, u32 f, u32 l)
     return &t->faces[(f - 1) * GL_TEX_LEVELS + l];
 }
 
+int gl_tex_level_ok(const struct gl_tex_target *tt, GLint level)
+{
+    return level >= 0 && level < GL_TEX_LEVELS && (tt->max >> level) != 0;
+}
+
 struct gl_tex_image *gl_tex_image_of(struct gl_texobj *t, u32 f, u32 l)
 {
     return image(t, f, l);
@@ -1090,7 +1095,7 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
     GLsizei iw, ih, id;
     GLenum e;
     if (!gl_tex_target_of(c, target, 1u << (dims - 1), 1, &tt)) return NULL;
-    if (level < 0 || level >= GL_TEX_LEVELS || !(base = gl_tex_base_of(internal)) || border < 0 || border > 1 ||
+    if (!gl_tex_level_ok(&tt, level) || !(base = gl_tex_base_of(internal)) || border < 0 || border > 1 ||
         w < 0 || h < 0 || d < 0) {
         gl_error(c, GL_INVALID_VALUE);
         return NULL;
@@ -1215,7 +1220,7 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
     GLenum e;
     if (!gl_tex_target_of(c, target, 1u << (dims - 1), 0, &tt)) return;
     t = tt.obj;
-    if (level < 0 || level >= GL_TEX_LEVELS) {
+    if (!gl_tex_level_ok(&tt, level)) {
         gl_error(c, GL_INVALID_VALUE);
         return;
     }
@@ -1936,6 +1941,11 @@ static u32 wrap_hw(GLenum w)
 static u32 aniso_of(const struct gl_texobj *t)
 {
     u32 a;
+    /* A 3D texture is filtered isotropically, the application's value
+     * kept and answered: no scene has measured the card's anisotropic
+     * footprint of a THREE_D texture (the tex3d scenes run at no forced
+     * level), and the extension's degree is the implementation's choice */
+    if (t->target == GL_TEXTURE_3D) return 1;
     if (t->min_filter != GL_LINEAR && t->min_filter != GL_LINEAR_MIPMAP_NEAREST &&
         t->min_filter != GL_LINEAR_MIPMAP_LINEAR)
         return 1;

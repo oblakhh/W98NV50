@@ -272,7 +272,7 @@ static void copy_subimage(struct gl_context *c, u32 dims, GLenum target, GLint l
     s64 b, bh, bd, id;
     GL_OUTSIDE(c);
     if (!gl_tex_target_of(c, target, 1u << (dims - 1), 0, &tt)) return;
-    if (level < 0 || level >= GL_TEX_LEVELS) {
+    if (!gl_tex_level_ok(&tt, level)) {
         gl_error(c, GL_INVALID_VALUE);
         return;
     }
@@ -352,7 +352,7 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
     u8 *line;
     GL_OUTSIDE(c);
     if (!gl_tex_target_of(c, target, GL_TT_ANY, 0, &tt)) return;
-    if (level < 0 || level >= GL_TEX_LEVELS) {
+    if (!gl_tex_level_ok(&tt, level)) {
         gl_error(c, GL_INVALID_VALUE);
         return;
     }
@@ -452,7 +452,7 @@ static int level_param(struct gl_context *c, GLenum target, GLint level, GLenum 
         return 0;
     }
     if (!gl_tex_target_of(c, target, GL_TT_ANY, 1, &tt)) return 0;
-    if (level < 0 || level >= GL_TEX_LEVELS) {
+    if (!gl_tex_level_ok(&tt, level)) {
         gl_error(c, GL_INVALID_VALUE);
         return 0;
     }

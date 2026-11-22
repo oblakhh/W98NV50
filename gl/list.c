@@ -459,7 +459,9 @@ static u32 *ls_image3(struct gl_context *c, u32 op, u32 nscal, GLsizei w, GLsize
     /* the images' rows apart and the images skipped (1.2.1 3.8.1) */
     img_rows = three && ps->image_height > 0 ? (u64)(u32)ps->image_height : (u64)(u32)h;
     skip_img = three && ps->skip_images > 0 ? (u64)(u32)ps->skip_images : 0u;
-    total = row * (u32)h * (u32)d;
+    /* each factor bounded before the product (w, h and d of 2^31 would wrap it) */
+    total = row > IMG_BYTES || (row && (u64)(u32)h > IMG_BYTES / row) ? IMG_BYTES + 1ull : row * (u32)h;
+    if (total <= IMG_BYTES) total = total && (u64)(u32)d > IMG_BYTES / total ? IMG_BYTES + 1ull : total * (u32)d;
     if (total > IMG_BYTES) {
         gl_list_node(c, op, ~0u);       /* marks the list: no memory */
         return NULL;
