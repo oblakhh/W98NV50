@@ -59,7 +59,7 @@
  * 13 by a commit of this file alone after the plan's section 9 (V12, V13);
  * GL_CORE_BUILT the version whose features are built, raised by the merges
  * of WP5 and WP8 */
-#define GL_CORE_REPORTED 11
+#define GL_CORE_REPORTED 12
 /* a package's checks before its version is built (WP1-WP4, WP6, WP7) can
  * build gl/ with -DGL_CORE_BUILT=12 (13) in a build directory of their
  * own: under GL_OPT_EXT_TEST the version is then in force */
