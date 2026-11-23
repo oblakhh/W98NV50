@@ -395,8 +395,28 @@ enum gl_base { GL_BASE_NONE = 0, GL_BASE_ALPHA, GL_BASE_LUMINANCE, GL_BASE_LUMIN
                GL_BASE_RGB, GL_BASE_RGBA, GL_BASE_COUNT };
 /* what a texel is stored as (tex.c gl_tex_fmt): RGBA and RGB bytes (RGB with
  * alpha read as one), and one or two bytes for the luminance, alpha and
- * intensity formats, sampled through the TIC's swizzles */
-enum gl_th { GL_TH_RGBA8 = 0, GL_TH_RGBX8, GL_TH_L8, GL_TH_A8, GL_TH_I8, GL_TH_LA8, GL_TH_COUNT };
+ * intensity formats, sampled through the TIC's swizzles; then the S3TC
+ * block storages (docs/plans/s3tc-plan.md 3.4: RGB DXT1 with alpha read as
+ * one, RGBA DXT1, DXT3, DXT5), 4x4 texels a block, which no level takes
+ * before the plan's WP2 */
+enum gl_th { GL_TH_RGBA8 = 0, GL_TH_RGBX8, GL_TH_L8, GL_TH_A8, GL_TH_I8, GL_TH_LA8,
+             GL_TH_DXT1_RGB, GL_TH_DXT1, GL_TH_DXT3, GL_TH_DXT5, GL_TH_COUNT };
+/* a storage's block: 4 (texels a side) for the DXT storages, 1 for the others */
+static __inline u32 gl_th_block(u32 th)
+{
+    return th >= GL_TH_DXT1_RGB && th <= GL_TH_DXT5 ? 4u : 1u;
+}
+/* the bytes of a storage's block (of a texel when gl_th_block is 1) */
+static __inline u32 gl_th_bytes(u32 th)
+{
+    switch (th) {
+    case GL_TH_L8: case GL_TH_A8: case GL_TH_I8: return 1;
+    case GL_TH_LA8: return 2;
+    case GL_TH_DXT1_RGB: case GL_TH_DXT1: return 8;
+    case GL_TH_DXT3: case GL_TH_DXT5: return 16;
+    }
+    return 4;
+}
 
 struct gl_tex_image {
     u32 w, h;                       /* 0: the level is not defined */

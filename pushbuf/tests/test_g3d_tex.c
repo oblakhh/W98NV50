@@ -67,8 +67,9 @@ static void test_formats(void)
         { G3D_TF_DXT5, 0, 4, 16, "C4(A, DXT5_RGBA, NONE, R, G, B, A, UNORM, DXT45)" },
         { G3D_TF_RGBA8, 0, 1, 4, "C4(A, R8G8B8A8_UNORM, RGBA8_UNORM, R, G, B, A, UNORM, A8B8G8R8)" },
         { G3D_TF_RGBX8, 0, 1, 4, "F3(A, R8G8B8X8_UNORM, RGBX8_UNORM, R, G, B, xx, UNORM, A8B8G8R8)" },
+        { G3D_TF_DXT1_RGB, 0, 4, 8, "F3(A, DXT1_RGB, NONE, R, G, B, xx, UNORM, DXT1, T)" },
     };
-    u32 want[13], i;
+    u32 want[14], i;
     want[0] = C4(B, G, R, A, UNORM, A8B8G8R8);
     want[1] = F3(B, G, R, UNORM, A8B8G8R8);
     want[2] = F3(B, G, R, UNORM, B5G6R5);
@@ -82,6 +83,7 @@ static void test_formats(void)
     want[10] = C4(R, G, B, A, UNORM, DXT45);
     want[11] = C4(R, G, B, A, UNORM, A8B8G8R8);
     want[12] = F3(R, G, B, UNORM, A8B8G8R8);
+    want[13] = F3(R, G, B, UNORM, DXT1);
     for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
         const struct g3d_tex_fmt *f = &g3d_tex_fmts[rows[i].id];
         CHECK(f->tic0 == want[i], "format %u: tic0 %08x, Mesa's %s %08x", rows[i].id, f->tic0, rows[i].row, want[i]);

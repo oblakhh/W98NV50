@@ -137,6 +137,10 @@ const struct g3d_tex_fmt *gl_tex_fmt(u32 th)
     case GL_TH_L8: return &own_fmts[0];
     case GL_TH_A8: return &own_fmts[1];
     case GL_TH_I8: return &own_fmts[2];
+    case GL_TH_DXT1_RGB: return &g3d_tex_fmts[G3D_TF_DXT1_RGB];
+    case GL_TH_DXT1: return &g3d_tex_fmts[G3D_TF_DXT1];
+    case GL_TH_DXT3: return &g3d_tex_fmts[G3D_TF_DXT3];
+    case GL_TH_DXT5: return &g3d_tex_fmts[G3D_TF_DXT5];
     default: return &own_fmts[3];
     }
 }

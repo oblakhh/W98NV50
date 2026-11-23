@@ -40,6 +40,7 @@ const struct g3d_tex_fmt g3d_tex_fmts[G3D_TF_COUNT] = {
     [G3D_TF_DXT5]        = { G3D_TIC0(DXT45, UNORM, UNORM, UNORM, UNORM, R, G, B, A), 4, 16, RAW32 },
     [G3D_TF_RGBA8]       = { G3D_TIC0(A8B8G8R8, UNORM, UNORM, UNORM, UNORM, R, G, B, A), 1, 4, RAW32 },
     [G3D_TF_RGBX8]       = { G3D_TIC0(A8B8G8R8, UNORM, UNORM, UNORM, UNORM, R, G, B, ONE_FLOAT), 1, 4, RAW32 },
+    [G3D_TF_DXT1_RGB]    = { G3D_TIC0(DXT1, UNORM, UNORM, UNORM, UNORM, R, G, B, ONE_FLOAT), 4, 8, RAW32 },
 };
 
 /* ------------------------------------------------------------ layout */
