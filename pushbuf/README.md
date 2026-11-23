@@ -20,7 +20,7 @@ submission work on the card is in `docs/architecture.md` section 2.4 and
 | `pb_nv50.h`, `pb_nv50.c` | the per-channel object setup (`pb_nv50_hwctx`: the 2D, M2MF and 3D objects on their subchannels), 2D surfaces (pitch-linear, block-linear, a slice of a block-linear 3D level), fills, blits (also scaled and with a colour key), ROP3 and patterns, M2MF rectangle and row copies |
 | `nv50_classes.h` | object classes, RAMHT handles and the composite method values the shared code emits; subchannels are api.h's `NV50_SUBCH_*` |
 | `g3d.h`, `g3d.c` | NV84_3D (class 0x8297) sequences shared by the Direct3D HAL, the OpenGL driver and the shader runner: init and constant buffers (`g3d_cb_update` sends only what changed), render targets and Z with their multisample modes, clears, shader programs, texture binding |
-| `g3d_tex.h`, `g3d_tex.c` | textures: the block-linear layout of a 2D, cube or 3D mip chain (a 3D level's slices: `g3d_tex_level3d`, `g3d_tex_zslice`), TIC entries (texture headers) and TSC entries (samplers), from descriptions that name no API |
+| `g3d_tex.h`, `g3d_tex.c` | textures: the block-linear layout of a 2D, cube or 3D mip chain (a 3D level's slices: `g3d_tex_level3d`, `g3d_tex_zslice`), the texture formats (`G3D_TF_*`; the block formats DXT1, DXT1_RGB, DXT3, DXT5 among them, `G3D_TF_DXT1_RGB` OpenGL's RGB DXT1 with alpha one, Mesa's row), TIC entries (texture headers) and TSC entries (samplers), from descriptions that name no API |
 | `tests/` | unit tests (below) |
 
 ## Rules

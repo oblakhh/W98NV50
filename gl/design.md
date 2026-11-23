@@ -526,6 +526,73 @@ lists and `glGet`. Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` 
   configuration, forced FSAA 2x, 4x, 8x and B5G6R5 among them: 1812
   checks, 0 failures (`gl-gpu`, card B, 2026-11-21).
 
+**S3TC** (`GL_EXT_texture_compression_s3tc`, `GL_S3_s3tc`,
+`GL_ARB_texture_compression`; `dxtc.c`, `texcomp.c`, `tex.c`,
+`teximage.c`):
+
+- *The codec* (`dxtc.c`). The decoder (`gl_dxt_decode`, `_row`) is the
+  card's (`docs/hw/3d.md` "Formats"): DXT1 by NVIDIA's interpolation,
+  three colours when c0 <= c1 with index 3 opaque black in RGB DXT1 and
+  transparent in RGBA DXT1; DXT3's alpha a * 17; DXT5's alpha by the
+  card's steps; DXT3/5 colour blocks always four colours. The encoder
+  (`gl_dxt_encode`, `_row`) is own integer-only code, the same bytes on
+  every compiler, after the common methods (single-colour tables, the
+  principal axis by integer power iteration, two least-squares refits, a
+  three-colour candidate for DXT1 with black for RGB DXT1's dark texels,
+  DXT5's eight- and six-value modes), every error measured through the
+  card's decode, red, green and blue weighted 3:4:2. RGBA DXT1 makes a
+  texel with alpha below 128 transparent (index 3); DXT3 and DXT5 colour
+  blocks are written with c0 > c1 (or equal with every index 0); DXT3
+  takes the nearest nibble; DXT5's alpha error stays within (max -
+  min) / 13 + 1. A partial block repeats the level's texels (x mod w',
+  y mod h') and reads nothing outside. `gl_dxt_init` makes the tables
+  once a process (at `gl_drv_open`). Quality and speed against Mesa's
+  libtxc_dxtn: `docs/build.md` "Cross-checks" (`make dxtc-check`); the
+  encoder takes 1.7 to 2.2 times Mesa's time on the host.
+- *Storage.* Four block storages (`GL_TH_DXT1_RGB`, `_DXT1`, `_DXT3`,
+  `_DXT5`; `G3D_TF_DXT1_RGB` is TIC DXT1 with alpha one), the chain in
+  Mesa's layout counted in blocks (`docs/hw/3d.md` "Formats"). A row of
+  `texcomp.c`'s table is in force while its `caps.c` row is: the four EXT
+  formats (RGBA DXT1 not "general", so not listed in
+  `GL_COMPRESSED_TEXTURE_FORMATS`; `GL_NUM_COMPRESSED_TEXTURE_FORMATS`
+  3 while the EXT row is in force) and the four `GL_S3_s3tc` names. Each
+  format is taken on `GL_TEXTURE_2D`, the cube faces and both 2D proxies.
+- *The raw path.* `glCompressedTexImage2D` defines the level as
+  `glTexImage2D` does (sizes, square faces, the chain, proxies), border
+  0 (else `GL_INVALID_OPERATION`), `imageSize` ceil(w/4) ceil(h/4) blocks
+  (else `GL_INVALID_VALUE`; the log line names the size expected), the
+  blocks copied raw by the 2D engine (`gl_tex_put_blocks`: a block as 2
+  or 4 RAW32 pixels). `glCompressedTexSubImage2D`, in Mesa's order: the
+  level of that very format (`GL_INVALID_OPERATION`), inside it
+  (`GL_INVALID_VALUE`), the extension's block rule
+  (`GL_INVALID_OPERATION`), the rectangle's size (`GL_INVALID_VALUE`).
+  The 1D and 3D compressed commands with an S3TC format are
+  `GL_INVALID_ENUM`. `glGetCompressedTexImage` reads the level's blocks
+  tightly packed (`gl_tex_get_rows`); `glGetTexImage` decodes them by the
+  card's rule before the pack. `GL_TEXTURE_COMPRESSED` is true on a level
+  of blocks, `GL_TEXTURE_COMPRESSED_IMAGE_SIZE` its bytes, the component
+  sizes 4 (Mesa's answer). Chains are reused by layout (bytes and
+  block), and `border_hw` gives RGB DXT1 alpha one.
+- *Images into S3TC levels* (`gl_tc_put_rgba`): `glTexImage2D`,
+  `glTexSubImage2D`, `glCopyTexImage2D` and `glCopyTexSubImage2D` into
+  an S3TC format compress the image: the pixel core makes RGBA rows
+  (unpack state, transfer), the encoder writes a row of blocks into
+  process memory, and the row is copied into the vertex ring whole (the
+  ring is write-combined: encoding into it took DXT3 ten times longer in
+  the guest, 65 against 6 ms for a 256 x 256 image). Copies read the
+  colour buffer back after the forced-FSAA resolve, whole blocks, pixels
+  outside the drawable (0, 0, 0, 0). The sub-image calls follow the
+  extension's block rule to the letter, its exception for a rectangle
+  at (0, 0) of any size included (Mesa refuses that one). While the EXT
+  row is in force `GL_COMPRESSED_RGB` becomes RGB DXT1 and
+  `GL_COMPRESSED_RGBA` DXT5 (D2, Mesa's choice); the other four generic
+  formats keep their base formats uncompressed. `GL_S3_s3tc`'s names
+  store RGB DXT1 (`GL_RGB_S3TC`, `GL_RGB4_S3TC`) and DXT3
+  (`GL_RGBA_S3TC`, `GL_RGBA4_S3TC`), answered as given (D3).
+  `GL_TEXTURE_COMPRESSION_HINT` is kept and not followed (D5). A context
+  counts what it encoded (`c->stat.tc_*`) and logs it at its end; the
+  first large image a texture encodes is logged with its time.
+
 **The program cache, constants, bindings** (`draw.c`): fixed-function
 keys hashed, looked up linearly by hash in a table of 128 programs
 (`GL_MAX_PROGS`), compiled by the shader compiler, each program at a fresh
@@ -978,9 +1045,13 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   (`nv50core/version.h`; the version reported, section 9). None of the
   target games' renderer-name checks matches it, which is their generic
   path, and none of them compares the version (`docs/compat.md`). The
-  extension string stays below 512 bytes (482 now): the Quake
-  III-engine games copy it into 1024-byte buffers; a further name needs
-  that bound and those copies looked at again.
+  extension string stays below 1024 bytes (`ext_string[1024]`; 552
+  now): the smallest copy a target game makes is 1024 bytes (Quake III
+  1.11 and Wolfenstein's multiplayer; the others' in `docs/compat.md`
+  "S3TC in the OpenGL programs"), and new names are appended, so a game
+  that cut the string would lose only them. `GL_ARB_texture_compression`'s
+  seven `ARB` entry names derive from the core compressed commands and
+  are handed out by that row.
 
 ## 8. Faults, logging and switches
 
@@ -1256,25 +1327,34 @@ Deliberate, each logged once where a program can run into it:
   border instead.
 - **3D texture borders** (exception X2): as E4, `border` 1 accepted,
   the border texels dropped, the sizes and `GL_TEXTURE_BORDER` keep it.
+- S3TC: the decode is the card's (NVIDIA's DXT1 colours: white and
+  black give green 0xaf/0x50 where the appendix's thirds give 0xaa/0x55;
+  DXT5's alpha by the card's steps), and `glGetTexImage` returns what is
+  sampled (C1 of `docs/plans/s3tc-plan.md`, a hardware limit like the
+  16-bit formats' bit replication). 1D, 3D and bordered images of an
+  S3TC internal format through `glTexImage*`/`glCopyTexImage*` are
+  stored as their base format, uncompressed (`GL_TEXTURE_COMPRESSED`
+  false, the internal format the base one; 3.8.1, D7). Mixing RGB DXT1
+  and RGBA DXT1 levels in one chain makes the texture incomplete (the
+  storages differ; 3.8.10 "the same internal format").
 - 1D textures sample a 2D texture of one row: the hardware's level of
   detail takes t into account, so a t that varies across a primitive
   changes the mip level; `glTexCoord1` and coordinates with s only are
   not affected.
-- **Specific compressed formats** (exception X3 of
-  `docs/history/plans/gl13-plan.md`): there are none, as GL 1.3 allows, so the
-  compressed API holds to the letter with an empty format table
-  (`texcomp.c`): `GL_NUM_COMPRESSED_TEXTURE_FORMATS` 0 and
-  `GL_COMPRESSED_TEXTURE_FORMATS` without a value; the six generic
-  compressed internal formats are replaced by their base formats in
-  `glTexImage*`, `glCopyTexImage*` and proxies (stored uncompressed,
-  `GL_TEXTURE_INTERNAL_FORMAT` the base format, `GL_TEXTURE_COMPRESSED`
-  false); `glCompressedTex*Image*` check the target, then the level,
-  sizes, border and `imageSize` (`GL_INVALID_VALUE`), then the format
-  (`GL_INVALID_ENUM` for every one); `glGetCompressedTexImage` and
-  `GL_TEXTURE_COMPRESSED_IMAGE_SIZE` are `GL_INVALID_OPERATION`;
-  `GL_TEXTURE_COMPRESSION_HINT` is kept. The table is laid out for an
-  S3TC row (GL format, base format, `G3D_TF_*` storage, block size and
-  bytes, the dimensionalities it takes).
+- **Compressed formats.** S3TC's (section 5) are the only ones, in
+  force while `GL_EXT_texture_compression_s3tc` (and `GL_S3_s3tc` for
+  its names) is reported; the encoder is lossy, within the bounds of
+  `make dxtc-check` (`docs/build.md` "Cross-checks"). Without the rows
+  (`GL_OPT_CORE_ONLY` shows it) the compressed API holds to GL 1.3's
+  letter with no format, as exception X3 of
+  `docs/history/plans/gl13-plan.md` had it: `GL_NUM_COMPRESSED_TEXTURE_FORMATS`
+  0, the six generic formats replaced by their base formats,
+  `glCompressedTex*Image*` `GL_INVALID_ENUM` after the target, level,
+  size, border and `imageSize` checks, `glGetCompressedTexImage` and
+  `GL_TEXTURE_COMPRESSED_IMAGE_SIZE` `GL_INVALID_OPERATION`. The
+  generic `GL_COMPRESSED_ALPHA`, `_LUMINANCE`, `_LUMINANCE_ALPHA` and
+  `_INTENSITY` stay uncompressed (no S3TC format has their base
+  formats).
 - A cube map's `GL_REPEAT` and `GL_CLAMP` sample at the face's edge
   (as `GL_CLAMP_TO_EDGE`; GL 1.3 3.8.6 runs a face's s and t through
   3.8.7's wraps), and its `GL_CLAMP` does not follow `GlClampSpec`;

@@ -38,8 +38,9 @@ runtime · Applications · Tools, tests and environment
   exceptions X1 and X2" and 2026-11-23 "OpenGL 1.3.0, exceptions
   X1-X5"), and whether `gl13` is merged together with `gl11` or after
   its own review (S3TC and multisample pixel formats are decided: yes,
-  on the stacked branches `gl-s3tc` and `gl-msaa`; their plans' own
-  decisions wait for the same review). Closes when: decided.
+  on the stacked branches `gl-s3tc` and `gl-msaa`; S3TC's own decisions,
+  `docs/history.md` "Decision log" 2026-11-23 "S3TC built", wait for the
+  same review). Closes when: decided.
   Evidence: `docs/history/plans/gl13-plan.md` 10; `docs/roadmap.md` item 2.
 - **The OpenGL 1.1 completion on branch `gl11`** waits for the owner's
   review and merge: the exceptions and the decisions taken without the
@@ -834,10 +835,16 @@ known of each is there and in `docs/ddi/runtime.md`.
   frames is not measured. Closes when: an upload log in the HAL's TEXBLT
   path over the fly-by tells. Evidence: `docs/compat.md` "Three drawing
   defects in Quake 2, Wolfenstein and Unreal Tournament".
-- **Deus Ex's OpenGL renderer has not run** (its strings are read; it
-  looks for `GL_EXT_fog_coord` and `GL_EXT_secondary_color`, not
-  offered). Closes when: Deus Ex runs with OpenGlDrv and the result is
-  in `docs/compat.md` "Deus Ex 1.112fm: the OpenGL renderer".
+- **No game has uploaded precompressed RGB DXT1 data**: Unreal
+  Tournament and Deus Ex pass their DXT1 textures as
+  `GL_COMPRESSED_RGB_S3TC_DXT1_EXT` (index 3 of a three-colour block
+  opaque black: the plan's T1, measured with `gdxt` and the `s3tc`
+  scenes), but the installed Unreal Tournament has no S3TC package (the
+  second CD's textures) and Deus Ex's are paletted; Medal of Honor's demo
+  has no `.dds` file. Only the UT2003 demo's RGBA DXT1/DXT3/DXT5 data has
+  run. Closes when: Unreal Tournament's S3TC textures (or another
+  program's RGB DXT1 data) run with `UseS3TC=True` and the picture is in
+  `docs/compat.md` "S3TC in the OpenGL programs".
 - **Quake 2 in a window on a 16-bpp desktop, and its window dragged by
   hand**, have not run (full screen at 16 bpp and gltest's window cases
   at 16 bpp have). Closes when: run once. Evidence: `docs/compat.md`
@@ -887,6 +894,13 @@ known of each is there and in `docs/ddi/runtime.md`.
   the UT2003 renderer's binding of glDrawRangeElements with
   `GL_EXT_bgra`). Closes when: the switches exist and a census run per
   game is in `docs/compat.md`. Evidence: `gl/design.md` 8.
+- **nvagent's `wait` hangs while a full-screen game runs**: `nvremote
+  --timeout 60 wait PID --timeout 40` on Jedi Knight II and Elite Force
+  returned neither after 40 nor after 60 s (killed after eight minutes),
+  and the agent answered no `ping` meanwhile; QEMU's keys still reached
+  the game (2026-11-23). Closes when: traced in the nvagent repository,
+  or `wait` returns at its timeout with the agent answering other
+  commands. Evidence: `tests/games.md` (the OpenGL demos' `quit`).
 - **No tool sets the desktop mode.** Unreal Tournament's OpenGL
   renderer sets no depth and the game puts the registry's mode back at
   start, so its 16-bpp runs needed a one-off (ChangeDisplaySettings with

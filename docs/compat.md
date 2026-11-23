@@ -36,8 +36,9 @@ Contents:
 - OpenGL games: [OpenGL in the games directory](#opengl-in-the-games-directory)
   (what each game asks for, the runs in the VM and on the test PC, the
   comparison with Direct3D, defects, forced FSAA,
-  [the programs at GL 1.2.1](#the-opengl-programs-at-gl-121) and
-  [at GL 1.3.0](#the-opengl-programs-at-gl-130))
+  [the programs at GL 1.2.1](#the-opengl-programs-at-gl-121),
+  [at GL 1.3.0](#the-opengl-programs-at-gl-130) and
+  [with S3TC](#s3tc-in-the-opengl-programs))
 - DOS: [Duke Nukem 3D in a full-screen DOS box](#duke-nukem-3d-in-a-full-screen-dos-box),
   [Doom and Doom II in a full-screen DOS box](#doom-and-doom-ii-in-a-full-screen-dos-box)
 - [Other programs](#other-programs)
@@ -105,14 +106,14 @@ Contents:
 | UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
 | Duke Nukem 3D (Atomic) | DOS, VBE 2.0 800x600 | runs in a full-screen DOS box on both screens; no wrong frames since the display start is written as one through the CRTC's mirror (the test PC, 2026-11-19); 82 % of the frames at 60 a second with the VBE framebuffer write-combined (`LfbWC`, PAT), 65 % before | [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box) |
 | Doom and Doom II | DOS | run in a full-screen DOS box; no defects seen (played by hand on the test PC, 2026-11) | [Doom and Doom II](#doom-and-doom-ii-in-a-full-screen-dos-box) |
-| Quake 2 3.14 (and the 3.20 executable), Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM and on the test PC; gates 8.1-8.3 passed; the same at GL 1.2.1 and 1.3.0 ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130)) | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm), [the test PC](#the-bare-metal-runs-on-the-test-pc) |
-| Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM and on the test PC: intro, levels, saved games, a multiplayer map; gate 8.4 passed; the multiplayer `checkpoint` timedemo needs the multiplayer patch; the same at GL 1.2.1 and 1.3.0 ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130)) | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm) |
-| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker; the same at GL 1.2.1 and 1.3.0 ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130)) | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
-| The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed; the same at GL 1.2.1 and 1.3.0 ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130)) | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
-| The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's runs in the VM at GL 1.3.0: the logo, a saved game on Liberty Island | [OpenGL in the games directory](#opengl-in-the-games-directory), [1.3.0](#the-opengl-programs-at-gl-130) |
-| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM with no stub called (retest with the GL 1.1 completion, 2026-11-21); the GL errors left are the games' own; the same at GL 1.2.1 and 1.3.0 ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Quake 2 3.14 (and the 3.20 executable), Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM and on the test PC; gates 8.1-8.3 passed; the same at GL 1.2.1 and 1.3.0, Quake III also with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs)) | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm), [the test PC](#the-bare-metal-runs-on-the-test-pc) |
+| Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM and on the test PC: intro, levels, saved games, a multiplayer map; gate 8.4 passed; the multiplayer `checkpoint` timedemo needs the multiplayer patch; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs)) | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm) |
+| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs)) | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
+| The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs)) | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
+| The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's runs in the VM at GL 1.3.0: the logo, a saved game on Liberty Island; with S3TC the logo and intro map | [OpenGL in the games directory](#opengl-in-the-games-directory), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs) |
+| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM with no stub called (retest with the GL 1.1 completion, 2026-11-21); the GL errors left are the games' own; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Unreal (1998): the Sound Blaster Live! "Special Edition" demo | none | no OpenGL renderer (Glide, PowerVR SGL, software only); not run | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
-| NeHe OpenGL lessons 1-48 (VC++ builds) | OpenGL | 46 open a window and draw, none calls a stub, lesson 32's picking hits (2026-11-21); 41 quits (no `GL_EXT_fog_coord`), 47 needs `cgGL.dll`; the same at GL 1.2.1 and 1.3.0, where lesson 46's `glEnable(GL_MULTISAMPLE_ARB)` is taken without an error ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| NeHe OpenGL lessons 1-48 (VC++ builds) | OpenGL | 46 open a window and draw, none calls a stub, lesson 32's picking hits (2026-11-21); 41 quits (no `GL_EXT_fog_coord`), 47 needs `cgGL.dll`; the same at GL 1.2.1 and 1.3.0, where lesson 46's `glEnable(GL_MULTISAMPLE_ARB)` is taken without an error; the same with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
 | DX7.0a SDK Direct3D samples and tutorials | DX7 (3) | all run; two programs' own bugs | [DX7 Direct3D samples](#directx-70a-sdk-direct3d-samples-and-tutorials) |
 | DX8.1 SDK Direct3D samples | DX8.1 (4) | all on the HAL but VolumeTexture and RTPatch | [DX8.1 SDK](#directx-81-sdk-direct3d-samples) |
@@ -2338,6 +2339,91 @@ pictures by GDI screenshot or the capture device):
 
 The frame rates are the day's (host load average about 1), each within
 a percent of the 1.2.1 run's.
+
+### S3TC in the OpenGL programs
+
+**State: with `GL_ARB_texture_compression`,
+`GL_EXT_texture_compression_s3tc` and `GL_S3_s3tc` reported, every
+OpenGL program the VM has run starts and reaches play as at GL 1.3.0; the
+games that ask for compression get it, their pictures show no garbage and
+no holes, no run logs a stub, a `FAULT`, an `[E]` line, a fence timeout,
+an `imageSize` error or a GL error that was not there before. Quake III
+1.11 and Jedi Knight II compress by default now; the UT2003 demo's
+warning about S3TC is gone and its fly-by runs 4.6 % faster. Every Quake
+III-engine game prints the 552-byte `GL_EXTENSIONS` whole.** The VS step
+of `docs/plans/s3tc-plan.md` (section 5): each program run in the
+reference VM with card B on the build that reports the three rows
+(2026-11-23). Which game does what with S3TC, read from the binaries
+and sources, is the plan's WP0 reading, summed up below. Logs, scripts
+and pictures are not in the repository.
+
+**Who compresses what** (the renderers read on the host: `objdump -d`
+around `glGetString(GL_EXTENSIONS)`, the cvars' defaults, the S3TC enum
+immediates; 2026-11-23):
+
+- **The driver compresses** for every Quake III-engine game that asks:
+  they pass RGBA bytes to `glTexImage2D` with an S3TC internal format and
+  build their mip chains to 1x1 themselves. `GL_RGB4_S3TC` for images
+  without alpha through `GL_S3_s3tc` (Quake III 1.11 and 1.32, Elite
+  Force, Alice; Wolfenstein and Jedi Knight II when only that name is
+  there); `GL_COMPRESSED_RGBA_S3TC_DXT5_EXT` for every image in
+  Wolfenstein through the EXT name; RGB DXT1 for opaque and DXT5 for
+  alpha images in Jedi Knight II at `r_texturebits` 16; 0x83F0/0x83F3 in
+  Soldier of Fortune II when its format cvars name them.
+- **Precompressed data** comes only from the Unreal engines and Medal of
+  Honor through `glCompressedTexImage2DARB`: RGB DXT1 in Unreal
+  Tournament and Deus Ex (`UseS3TC`), RGBA DXT1, DXT3 and DXT5 on 2D
+  textures and cube maps in the UT2003 demo, `.dds` files in Medal of
+  Honor.
+- **The generic formats** (`GL_COMPRESSED_RGB_ARB`/`_RGBA_ARB`, RGB
+  DXT1 and DXT5 here) only in the Serious Engine, for textures of quality
+  3.
+- **The defaults**: on in Quake III 1.11 (`r_ext_compress_textures` 1,
+  the CD's configuration sets nothing), Jedi Knight II (installed 1),
+  Medal of Honor (installed `r_ext_compressed_textures` 1), the UT2003
+  demo (always when offered); off in Quake III 1.32, Elite Force, Alice,
+  Wolfenstein's installed configuration (its binaries' default is 1),
+  Unreal Tournament and Deus Ex (`UseS3TC`), the Serious Sams (texture
+  quality 1); Soldier of Fortune II's format cvars name placeholders
+  ("GL_SOLID_FORMAT") that compress nothing.
+- **The extension string**: Quake III 1.11 and Wolfenstein 1.0's
+  multiplayer copy `GL_EXTENSIONS` into 1024 bytes, the other Quake
+  III-engine games into 2048 to 8192 or keep the pointer; 552 bytes fit
+  them all.
+
+**The runs** (each started from nvagent as in
+[tests/games.md](../tests/games.md); the ICD's debugcon lines and COM1
+between start and end, its "context encoded N K texels into S3TC blocks
+in M ms" line at the context's end, the game's console log; pictures by
+GDI screenshot and the capture device; frame rates with `GlLog` off):
+
+| Program | Run | Result |
+| --- | --- | --- |
+| Quake III Arena 1.11 | `demo001` timedemo, 1024x768x32, from `C:\` with `+set fs_cdpath F:\Quake3` and the CD in the drive; compression by default, then `+set r_ext_compress_textures 0`, back to back | "...using GL_S3_s3tc", "compressed textures: enabled"; 321.7 and 322.2 fps against 317.5 and 316.8; 2649 K texels encoded (RGB DXT1) in 383 ms, the whole run 0.35 s longer (6.97 s against 6.6 s); the demo at normal speed looks right |
+| Quake III Arena 1.32 | `demo four` timedemo with `r_ext_compressed_textures` 1 and 0, back to back | "...using GL_S3_s3tc"; 327.8 and 329.2 fps against 324.6 and 323.7; 2469 K texels in 320 ms; looks right |
+| Wolfenstein 1.0 (single player) | `+set r_ext_compressed_textures 1`, then 0: Esc past the intro, `spmap escape1`, the briefing, its arrow clicked, the opening in the cell | "...using GL_EXT_texture_compression_s3tc", "compressed textures: enabled"; 7666 K texels into DXT5 in 800 ms; `CL_InitCGame` 1.47 s against 1.20 s (3.61 s on the first, cold load); briefing and opening look right |
+| Jedi Knight II demo | `+map demo` at the installed configuration (compression on, `r_texturebits` 16): the crawl, the opening, play | ".....using GL_EXT_texture_compression_s3tc", "compressed textures: enabled", "texture compression method: GL_EXT_texture_compression_s3tc"; 12600 K texels in 1490 ms; looks right; the two array-lock errors as before |
+| Elite Force (single player) | `+set r_ext_compress_textures 1 +map borg1`: the briefing text, the cutscene, the level | "...using GL_S3_s3tc", enabled; 3146 K texels (RGB DXT1) in 497 ms; looks right; the two array-lock errors as before |
+| Elite Force Holomatch | `+map hm_borg2` at its installed configuration (compression off) | as at 1.3.0; no GL error this run |
+| Alice demo | `+set r_ext_compress_textures 1 +map d_gvillage`: the first level | "...using GL_S3_s3tc", enabled; 2278 K texels in 361 ms; looks right |
+| Soldier of Fortune II demo | `+map demo_col3` at the installed configuration, then with `+set r_tf_solid_compressed GL_COMPRESSED_RGB_DXT1 +set r_tf_alpha_compressed GL_COMPRESSED_RGBA_DXT5` | installed: the same format lines as before, nothing compressed; with the cvars: "Compressed solid texture format: GL_COMPRESSED_RGB_DXT1", 24835 K texels in 3201 ms, the jungle looks right; the two array-lock errors as before |
+| Medal of Honor demo | `+map m3l3` at the installed configuration (`r_ext_compressed_textures` 1) | "...using GL_EXT_texture_compression_s3tc", "...using GL_ARB_texture_compression", "compressed textures: enabled"; `glCompressedTexImage2DARB` asked and given; the demo's `Pak0`-`Pak5` hold no `.dds` file (`unzip -l`), so nothing compressed is uploaded; the briefing looks right; `glOrtho` and the array-lock errors as before |
+| Unreal Tournament 436, OpenGLDrv | `DM-Turbine` botmatch, 1024x768x32, `UseS3TC=True` in the copy given with `INI=` | "Device supports" adds `GL_ARB_texture_compression` and `GL_EXT_texture_compression_s3tc`, "Trying to use S3TC extension."; `glCompressedTexImage2DARB` and `glCompressedTexSubImage2DARB` asked beside the twelve names of 1.3.0 (`GlLog` = 1); no "Missing function"; the installed packages hold no DXT texture (the second CD's are not installed), so nothing compressed is uploaded |
+| Deus Ex 1.112fm, OpenGLDrv | `UseS3TC=True` in the copy given with `INI=`: the logo and the intro map (a map named on the command line is not taken) | "Device supports" adds both names; the same two compressed entries asked; no GL error; its packages are paletted |
+| UT2003 demo, OpenGL | the fly-by Antalus, two runs a build, back to back with the same build without the rows | the warning "OpenGL renderer relies on DXTC/S3TC support" gone, "Device supports" names both; `glCompressedTexImage2DARB` and `glCompressedTexSubImage2DARB` asked; **213.7 and 213.7 fps against 204.3 and 204.3**; the foliage's alpha and the rocks look right |
+| Serious Sam TSE demo | the intro and menu at the installed settings; then `tex_iNormalQuality` 33 in `PersistentSymbols.ini` | installed: nothing compressed, the log as before; at quality 33 the generic `GL_COMPRESSED_RGBA_ARB` (its `tex_bAlternateCompression` 1) becomes DXT5: 12186 K texels in 1383 ms, Palenque looks right, no GL error from its `GL_TEXTURE_COMPRESSED` queries |
+| Serious Sam TFE demo | the intro and menu (compression type 0 installed) | as before, the one "level 0 now 1x1" line |
+| GLQuake 0.97 | `timedemo demo1` in its console | 718.1 fps, as before |
+| Half-Life: Uplink | `hldemo.exe -gl -console +map hldemo1`: the opening, `quit` in the console | as before, no entry asked, no GL error |
+| NeHe lessons 1-48 | each windowed, a GDI screenshot after 6 s | the same as at 1.3.0, lesson by lesson |
+
+**The encoder's cost at load** is the context's encode line: 0.3 to 0.4 s
+for the Quake III maps, 0.8 s for Wolfenstein's level, 1.5 s for Jedi
+Knight II's, 3.2 s for Soldier of Fortune II's jungle with its format
+cvars set (`gltest dxtspeed` in the VM: a 256x256 image in 9.4 ms as RGB
+DXT1, 5.0 ms RGBA DXT1, 5.9 ms DXT3, 6.4 ms DXT5, against 0.13 ms
+uncompressed). No load measured here doubles (the plan's T6). Quake 2
+3.14 was not run (it asks for nothing of S3TC).
 
 ## Duke Nukem 3D in a full-screen DOS box
 

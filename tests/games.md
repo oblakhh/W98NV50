@@ -65,7 +65,11 @@ and the evidence, is in its section of `docs/compat.md`.
   Wolfenstein writes on E: back around each run. Console commands in a
   game need their slash.
 - **Quake 2 3.14 and Quake III 1.11 want their CD in the drive**; the
-  3.20 executable and Quake III 1.32 do not. A CD change opens the
+  3.20 executable and Quake III 1.32 do not. `E:\Quake III Arena` is
+  1.32; 1.11 runs from its `quake3.exe` alone in a folder on C: with
+  `+set fs_cdpath F:\Quake3` and its CD image in the drive (the data
+  from the CD; `q3config.cfg` and the console log land in the folder's
+  `baseq3`: delete the folder afterwards). A CD change opens the
   disc's autorun program or an Explorer window: close an Explorer window
   by its window (focus, Alt+F4), never with nvremote's `kill` of its
   process, which is Explorer itself (the shell closes; `run
@@ -74,6 +78,8 @@ and the evidence, is in its section of `docs/compat.md`.
   command line: with `+spmap MAP` it stops on its logo (one frame
   drawn), with `+map MAP` a key during the load ends it with "VM_Call
   with NULL vm". Esc past the intro, then `spmap MAP` in the console.
+  Its console log's `CL_InitCGame: N seconds` is the level's load time;
+  the first load after a boot is cold (3.6 s against 1.5 s for escape1).
 - **Unreal Tournament and the UT2003 demo**: choose the renderer in a
   copy of the `.ini` given with `INI=` (Unreal Tournament 436; with a
   map, `DM-Turbine?game=Botpack.DeathMatchPlus`, fire starts the match,
@@ -87,13 +93,32 @@ and the evidence, is in its section of `docs/compat.md`.
   from where the pointer is, about one mickey a pixel at 1024x768), its
   Load Game list the arrow keys; loading a save copies it into
   `Save\Current` (empty it afterwards); it ends on nvremote `kill`
-  (WM_CLOSE, exit code 0).
+  (WM_CLOSE, exit code 0); a map named on its command line is not taken
+  (the intro map starts).
 - **Which entries an OpenGL program asks for**: the ICD logs every
   `DrvGetProcAddress` only with `GlLog` = 1 (`tools/vm/nvreg.sh GlLog
   1`, read when a program loads the DLL; `GlLog del` afterwards), and
   otherwise the first four calls and then powers of two
   ([gl/design.md](../gl/design.md) 8): a comparison of the names asked
-  for between two builds needs it on both runs.
+  for between two builds needs it on both runs. `GlLog` = 1 logs every
+  other ICD call too, each `DrvSwapBuffers` among them: no frame rate is
+  taken with it (the UT2003 fly-by 156 fps with it, 214 without,
+  2026-11-23).
+- **Texture compression in a run**: the ICD logs "context encoded N K
+  texels into S3TC blocks in M ms" when a context that compressed
+  images ends, and the first image of 64 K texels or more it encodes;
+  precompressed uploads (`glCompressedTexImage2DARB`) log nothing but
+  their errors. The switches: Quake III 1.11 `r_ext_compress_textures`
+  (on by default), 1.32, Wolfenstein and Medal of Honor
+  `r_ext_compressed_textures`, Elite Force, Alice and Jedi Knight II
+  `r_ext_compress_textures` (Jedi Knight II's installed configuration
+  on), Soldier of Fortune II `r_tf_solid_compressed
+  GL_COMPRESSED_RGB_DXT1` and `r_tf_alpha_compressed
+  GL_COMPRESSED_RGBA_DXT5` (installed: placeholders that compress
+  nothing), Unreal Tournament and Deus Ex `UseS3TC=True` in the
+  renderer's section of the `INI=` copy, the Serious Sams
+  `tex_iNormalQuality` 33 in `Scripts\PersistentSymbols.ini`; the UT2003
+  demo compresses whenever the driver offers it.
 - **Duke Nukem 3D** needs a PIF with a fixed DPMI memory size (16384 KB
   or more instead of "Auto").
 - **The OpenGL demos** live on the reference VM's C:, installed from a
@@ -124,9 +149,12 @@ and the evidence, is in its section of `docs/compat.md`.
   level at its briefing, whose Continue takes the PS/2 mouse), then
   `quit` (Jedi Knight II and Elite Force's single player take `/quit` and
   `\quit` as text; Holomatch says a plain `quit` as chat and takes
-  `/quit`); Jedi Knight II's `gfxinfo` gives the overbright bits in use;
+  `/quit`; type it with `vmctl.py type`: while an nvremote `wait` on the
+  game runs, nvagent answers no other command, 2026-11-23); Jedi Knight
+  II's `gfxinfo` gives the overbright bits in use;
   `alice.exe` (its menus take QEMU's PS/2 mouse, `vmctl.py click`: New
-  Game, Easy starts the intro in the engine; it ends on nvremote `kill`,
+  Game, Easy starts the intro in the engine; `+map d_gvillage` the first
+  level at once; it ends on nvremote `kill`,
   WM_CLOSE, exit code 0); Soldier of Fortune II with `+map demo_col3`
   starts the demo's level without its menus;
   `glquake.exe` (3dfx's `opengl32.dll`, which GLQuake's setup copies
@@ -134,7 +162,9 @@ and the evidence, is in its section of `docs/compat.md`.
   with `+timedemo demo1` its window stays minimised and draws nothing:
   start it plain, `nvremote focus` its window, type `scr_conspeed 99999`
   and `timedemo demo1` in its console; `quit` asks for Y);
-  `hldemo.exe` with the renderer chosen in its Video modes page (the
+  `hldemo.exe` with the renderer chosen in its Video modes page, or
+  `hldemo.exe -gl -console +map hldemo1` (the level at once; `quit` in
+  its console) (the
   repack's splash window wants a click, which nvremote gives as `move`
   then `down` and `up` (its `click` is ignored there); Esc in the game
   returns to the launcher, whose Quit asks for Ok). Take captures of dark-blue frames
