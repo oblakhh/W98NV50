@@ -359,6 +359,13 @@ static const struct gl_ext exts[] = {
      * engine's games look for this name only; VS: card B, the VM at 32 and
      * 16 bpp) */
     { "GL_S3_s3tc", "s3tc/s3-names", NULL, X_GL },
+    /* wglGetExtensionsStringARB (gl32/wgl.c, answered by DrvGetProcAddress
+     * while this row is in force): the WGL string (gl_caps_wgl_string), the
+     * same with a context current, with none and after the last one went,
+     * NULL for no DC; GL_EXTENSIONS keeps no WGL name but
+     * WGL_EXT_swap_control (wgl:strings; docs/plans/msaa-plan.md MV,
+     * 2026-11-23: the VM at 32 and 16 bpp, gltest wgl 163 and 164 checks) */
+    { "WGL_ARB_extensions_string", "wgl:strings", NULL, X_WGL },
     { NULL, NULL, NULL, X_GL },         /* ends with a NULL name */
 };
 
@@ -383,7 +390,6 @@ static const struct gl_ext pending[] = {
      * wglGetExtensionsStringARB and wglGetExtensionsStringEXT: both names,
      * with a context current and with none, the pointer kept after the
      * context went (gltest wgl:strings) */
-    { "WGL_ARB_extensions_string", "wgl:strings", NULL, X_WGL },
     { "WGL_EXT_extensions_string", "wgl:strings", NULL, X_WGL },
     /* wglGetPixelFormatAttribivARB, wglGetPixelFormatAttribfvARB and
      * wglChoosePixelFormatARB over the plain formats: every attribute of
