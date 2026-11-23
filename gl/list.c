@@ -1000,7 +1000,7 @@ void gli_CallLists(struct gl_context *c, GLsizei n, GLenum type, const GLvoid *l
 
 /* ------------------------------------------------------------ GL 1.2 and 1.3's images */
 
-/* GL 1.2's 3D images (docs/plans/gl13-plan.md WP3): w x h x d under the
+/* GL 1.2's 3D images (docs/history/plans/gl13-plan.md WP3): w x h x d under the
  * unpack state of the moment, image height and skip images included
  * (ls_image3) */
 int gl_ls_TexImage3D(struct gl_context *c, GLenum target, GLint level, GLint internalformat, GLsizei width,
@@ -1042,7 +1042,7 @@ int gl_ls_TexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint 
     return GL_LS_DONE(c);
 }
 
-/* GL 1.3's compressed images (3.8.3; docs/plans/gl13-plan.md WP6): the
+/* GL 1.3's compressed images (3.8.3; docs/history/plans/gl13-plan.md WP6): the
  * scalar words, then a flag (1: data given) and imageSize bytes of the
  * data as given (no pixel store applies to a compressed image). The
  * command is replayed as compiled, so every error of it comes at the run

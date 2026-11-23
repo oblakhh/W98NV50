@@ -277,7 +277,7 @@ def derive_ext(name, params, impl):
         return "MultiTexCoord4fARB", [ps[0][1]] + ["(GLfloat)" + x for x in c] + ["0.0f", "0.0f", "0.0f", "1.0f"][n:]
     if name == "DrawRangeElementsEXT" and "DrawRangeElements" in impl:
         return "DrawRangeElements", [nm for _, nm in split_params(params)]
-    # GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.3): the core multitexture names are the
+    # GL 1.2 and 1.3 (docs/history/plans/gl13-plan.md 3.3): the core multitexture names are the
     # ARB functions, the EXT 3D names the core ones, the d transposes the f ones
     m = re.match(r"^MultiTexCoord([1234])([sifd])(v?)$", name)
     if m and "MultiTexCoord4fARB" in impl:

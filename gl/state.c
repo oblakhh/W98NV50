@@ -96,7 +96,7 @@ int gl_cap_index(GLenum cap)
         return gl_has_rescale() ? GLC_RESCALE_NORMAL : -1;
     case GL_TEXTURE_CUBE_MAP_ARB:       /* while caps.c has GL_ARB_texture_cube_map or GL 1.3 is in force */
         return gl_has_cube() ? GLC_TEXTURE_CUBE_MAP : -1;
-    /* GL 1.2 and 1.3's (docs/plans/gl13-plan.md 3.5): by version only */
+    /* GL 1.2 and 1.3's (docs/history/plans/gl13-plan.md 3.5): by version only */
     case GL_TEXTURE_3D: return gl_has_tex3d() ? GLC_TEXTURE_3D : -1;     /* GL 1.2, GL_EXT_texture3D */
     case GL_MULTISAMPLE: return gl_caps_core(13) ? GLC_MULTISAMPLE : -1;
     case GL_SAMPLE_ALPHA_TO_COVERAGE: return gl_caps_core(13) ? GLC_SAMPLE_ALPHA_TO_COVERAGE : -1;
@@ -550,7 +550,7 @@ void gli_Fogiv(struct gl_context *c, GLenum pname, const GLint *params)
 
 /* ------------------------------------------------------------ hints, buffers */
 
-/* glSampleCoverage (GL 1.3 4.1.3; docs/plans/gl13-plan.md X4): the value
+/* glSampleCoverage (GL 1.3 4.1.3; docs/history/plans/gl13-plan.md X4): the value
  * clamped to [0, 1] and the invert flag kept and answered (GL_MULTISAMPLE_BIT).
  * No pixel format has a multisample buffer (GL_SAMPLE_BUFFERS 0), so 4.1.3
  * makes no change to a fragment's alpha or coverage, whatever the four

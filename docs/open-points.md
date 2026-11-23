@@ -36,11 +36,11 @@ runtime · Applications · Tools, tests and environment
   the exceptions and the decisions taken without the owner
   (`docs/history.md` "Decision log" 2026-11-22 "OpenGL 1.2.1, with
   exceptions X1 and X2" and 2026-11-23 "OpenGL 1.3.0, exceptions
-  X1-X5"); whether S3TC comes back with 1.3's compressed
-  API, whether multisample pixel formats through `WGL_ARB_pixel_format`
-  are wanted beside the tab's forced FSAA, and whether `gl13` is merged
-  together with `gl11` or after its own review. Closes when: decided.
-  Evidence: `docs/plans/gl13-plan.md` 10; `docs/roadmap.md` item 2.
+  X1-X5"), and whether `gl13` is merged together with `gl11` or after
+  its own review (S3TC and multisample pixel formats are decided: yes,
+  on the stacked branches `gl-s3tc` and `gl-msaa`; their plans' own
+  decisions wait for the same review). Closes when: decided.
+  Evidence: `docs/history/plans/gl13-plan.md` 10; `docs/roadmap.md` item 2.
 - **The OpenGL 1.1 completion on branch `gl11`** waits for the owner's
   review and merge: the exceptions and the decisions taken without the
   owner (`docs/history.md` "Decision log" 2026-11-21 "OpenGL 1.1

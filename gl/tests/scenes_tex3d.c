@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * scenes_tex3d.c - the scenes of 3D textures (docs/plans/gl13-plan.md WP3,
+ * scenes_tex3d.c - the scenes of 3D textures (docs/history/plans/gl13-plan.md WP3,
  * section 5; GL 1.2.1 3.8.1, 3.8.2, 3.8.4-3.8.10, 6.1.3, 6.1.4): `tex3d`
  * (slices, linear-r, mipmap, wrap-r, subimage, copysub, getteximage,
  * texlevel, proxy, incomplete, enable-order, texgen-r, texmatrix, projected,

@@ -2203,7 +2203,7 @@ the VM has run starts and reaches play with `GL_VERSION`
 "1.2.1 nv50-legacy 0.9.0", each as it did at 1.1.0: the same entries
 asked for, the same "...using" and "not found" lines, no stub, no new
 GL error, no `FAULT`, `[E]` or fence timeout.** The version step of
-`docs/plans/gl13-plan.md` (section 5): the renderers read on the host
+`docs/history/plans/gl13-plan.md` (section 5): the renderers read on the host
 first, then each program run in the reference VM with card B on the
 build that names 1.2.1 and reports `GL_EXT_texture3D` and
 `GL_EXT_separate_specular_color` (2026-11-22). Logs, scripts and
@@ -2280,7 +2280,7 @@ stub, no new GL error, no `FAULT`, `[E]` or fence timeout. Deus Ex's
 OpenGL renderer runs too. Unreal Tournament's and Deus Ex's renderers
 do not ask for `glCompressedTexImage2D` or `glCompressedTexSubImage2D`,
 which they name. NeHe lesson 46's `glEnable(GL_MULTISAMPLE_ARB)` is
-taken without an error.** The version step of `docs/plans/gl13-plan.md`
+taken without an error.** The version step of `docs/history/plans/gl13-plan.md`
 (section 5): the renderers read on the host first, then each program
 run in the reference VM with card B on the build that names 1.3.0 and
 reports `GL_ARB_texture_env_dot3` and `GL_ARB_texture_border_clamp`

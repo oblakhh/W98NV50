@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * g3d3d.c - gl-gpu g3d3d: 3D texture storage on the card, before gl/ uses
- * it (docs/plans/gl13-plan.md WP2, measurements M1-M3). No GL here: the
+ * it (docs/history/plans/gl13-plan.md WP2, measurements M1-M3). No GL here: the
  * probe drives pushbuf/ (g3d_tex.h's 3D chain and TIC, pb_nv50.h's layered
  * 2D surface) on the shader runner's small 3D driver (shader/tests/gpu/
  * gpu3d.c: a channel, a render target, a program pair, immediate draws).

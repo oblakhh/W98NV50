@@ -64,7 +64,7 @@
  *            on a generic format drawing the same, the Arial bitmaps also
  *            against GDI's glyph bitmaps (GetGlyphOutline)
  *   getproc  wglGetProcAddress (DrvGetProcAddress) by the version
- *            GL_VERSION names (docs/plans/gl13-plan.md section 5): every
+ *            GL_VERSION names (docs/history/plans/gl13-plan.md section 5): every
  *            core-named entry of GL 1.2 and 1.3 is given while its version
  *            is reported and NULL before (glDrawRangeElements also while
  *            GL_EXT_draw_range_elements is), the EXT 3D entries by
@@ -1361,7 +1361,7 @@ static void getproc(void)
         "glCompressedTexImage3D", "glCompressedTexImage2D", "glCompressedTexImage1D", "glCompressedTexSubImage3D",
         "glCompressedTexSubImage2D", "glCompressedTexSubImage1D", "glGetCompressedTexImage",
     };
-    /* the imaging subset's (1.2.1 3.6.2, 4.1.6): not offered (docs/plans/gl13-plan.md X1) */
+    /* the imaging subset's (1.2.1 3.6.2, 4.1.6): not offered (docs/history/plans/gl13-plan.md X1) */
     static const char *const imaging[] = {
         "glBlendColor", "glBlendEquation", "glColorTable", "glColorSubTable", "glCopyColorTable", "glColorTableParameterfv",
         "glGetColorTable", "glConvolutionFilter1D", "glConvolutionFilter2D", "glSeparableFilter2D",

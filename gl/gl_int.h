@@ -43,7 +43,7 @@
 #define GL_NAME_DEPTH      64       /* GL_MAX_NAME_STACK_DEPTH (WP7, select/names) */
 #define GL_LINE_WIDTH_MAX  10.0f    /* the top of GL_LINE_WIDTH_RANGE if M5 allows (WP5, wide/lines; Mesa nv50's) */
 #define GL_POINT_SIZE_MAX  64.0f    /* the top of GL_POINT_SIZE_RANGE if M5 allows (WP5, wide/points) */
-/* the limits of GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.6, 4): caps.c
+/* the limits of GL 1.2 and 1.3 (docs/history/plans/gl13-plan.md 3.6, 4): caps.c
  * reports each only after its scene passed and while its version is in
  * force (pending_limits[], gl_caps_core) */
 #define GL_3D_MAX         512       /* GL_MAX_3D_TEXTURE_SIZE (WP3, tex3d/max-size): 1.2's minimum is 16 */
@@ -126,7 +126,7 @@ enum gl_cap {
     /* accepted and recorded; the first glEnable of one not in GLC_DRAWN_MASK logs (all are drawn now) */
     GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH, GLC_COLOR_LOGIC_OP,
     GLC_AUTO_NORMAL,
-    /* GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.5): gl_cap_index maps them
+    /* GL 1.2 and 1.3 (docs/history/plans/gl13-plan.md 3.5): gl_cap_index maps them
      * only while their version is in force (gl_caps_core), and their
      * package adds them to GLC_DRAWN_MASK. GLC_TEXTURE_3D is a unit's
      * (GL_TEXTURE_BIT, GL_ENABLE_BIT; WP3); the multisample ones are
@@ -264,7 +264,7 @@ struct gl_state {
     GLfloat grid1_u[2];             /* GL_MAP1_GRID_DOMAIN: 0, 1 */
     GLint grid2_n[2];               /* GL_MAP2_GRID_SEGMENTS: 1, 1 (u, v) */
     GLfloat grid2_u[2], grid2_v[2]; /* GL_MAP2_GRID_DOMAIN: 0, 1, 0, 1 */
-    /* ---- GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.5), each with its
+    /* ---- GL 1.2 and 1.3 (docs/history/plans/gl13-plan.md 3.5), each with its
      * attribute group (1.3 tables 6.5-6.33) and its initial value
      * (state.c gl_state_init); the enables are enum gl_cap's */
     GLenum light_color_control;     /* GL_LIGHT_MODEL_COLOR_CONTROL: GL_SINGLE_COLOR or GL_SEPARATE_SPECULAR_COLOR
@@ -572,7 +572,7 @@ struct gl_context {
      * NULL until it does */
     struct gl_texobj *def_1d;       /* the default 1D texture, name 0 */
     struct gl_texobj *bound_1d[GL_TEX_UNITS];   /* GL_TEXTURE_BINDING_1D of each unit (GL_TEXTURE_BIT) */
-    /* 3D textures (GL 1.2 3.8.1; docs/plans/gl13-plan.md WP3): set up by
+    /* 3D textures (GL 1.2 3.8.1; docs/history/plans/gl13-plan.md WP3): set up by
      * tex.c, NULL until it does */
     struct gl_texobj *def_3d;       /* the default 3D texture, name 0 */
     struct gl_texobj *bound_3d[GL_TEX_UNITS];   /* GL_TEXTURE_BINDING_3D of each unit (GL_TEXTURE_BIT) */
@@ -598,7 +598,7 @@ struct gl_context {
 #define GL_LOG_Q        0x08u       /* glTexCoord4 with q != 1 */
 #define GL_LOG_TEX1D    0x10u       /* 1D textures */
 #define GL_LOG_TEXBORDER 0x20u      /* a texture image with a border */
-#define GL_LOG_TEXFMT   0x40u       /* free (was the cube map proxy, built since docs/plans/gl13-plan.md WP6) */
+#define GL_LOG_TEXFMT   0x40u       /* free (was the cube map proxy, built since docs/history/plans/gl13-plan.md WP6) */
 #define GL_LOG_ARRBIG   0x80u       /* an array draw larger than the ring gives one draw: expanded */
 #define GL_LOG_READBITMAP 0x4000u   /* glReadPixels of stencil indices as GL_BITMAP */
 #define GL_LOG_UNITNUM  0x8000u     /* glMultiTexCoordARB with a unit's number as its target */
@@ -853,7 +853,7 @@ gl_proc gl_caps_get_proc(const char *name);
  * '|' (that column for an entry of both) answer whether any of them is */
 int gl_caps_has_ext(const char *name);
 
-/* GL's core is a cap by version (docs/plans/gl13-plan.md 3.1): version v
+/* GL's core is a cap by version (docs/history/plans/gl13-plan.md 3.1): version v
  * (11, 12, 13) is in force when v <= caps.c's GL_CORE_REPORTED, the one
  * GL_VERSION names, or under GL_OPT_EXT_TEST when v <= GL_CORE_BUILT, the
  * one whose features are built (gl-gpu and the host tests run it before
@@ -863,7 +863,7 @@ int gl_caps_core(u32 v);
 
 /* The features GL 1.2 and 1.3 make core, which an extension row reaches
  * already: an entry takes their enums while the row is reported or the
- * version is in force (docs/plans/gl13-plan.md 3.2) */
+ * version is in force (docs/history/plans/gl13-plan.md 3.2) */
 static __inline int gl_has_bgra(void)       /* GL_BGR, GL_BGRA (1.2 3.6.4) */
 {
     return gl_caps_has_ext("GL_EXT_bgra") || gl_caps_core(12);
@@ -1101,7 +1101,7 @@ u32  gl_px_ncomp(GLenum format);
 u32  gl_px_stride(const struct gl_pixelstore *ps, u32 w, GLenum format, GLenum type);
 const u8 *gl_px_row(const struct gl_pixelstore *ps, u32 w, u32 h, GLenum format, GLenum type, const GLvoid *pixels,
                     u32 row, u32 *bit);
-/* GL 1.2's packed types (1.2.1 3.6.4, table 3.8; docs/plans/gl13-plan.md
+/* GL 1.2's packed types (1.2.1 3.6.4, table 3.8; docs/history/plans/gl13-plan.md
  * WP1): the fields of one (3, 4; 0: not a packed type), whatever version
  * is in force; the elements of a group (1 for a packed type, else the
  * format's components; 0: no format) and its bytes (not for GL_BITMAP);

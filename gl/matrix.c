@@ -316,7 +316,7 @@ void gli_GetClipPlane(struct gl_context *c, GLenum plane, GLdouble *eq)
 
 /* glLoadTransposeMatrixf, glMultTransposeMatrixf (GL 1.3 2.10.2: "the
  * same as LoadMatrix and MultMatrix with the matrix transposed"; the d
- * forms derive from them through a float copy, docs/plans/gl13-plan.md
+ * forms derive from them through a float copy, docs/history/plans/gl13-plan.md
  * WP6). m is given row by row: element (i, j) at m[i * 4 + j], kept
  * column by column as every matrix here. Compiled into lists as
  * themselves (gl_list.in: fixed m:16) */

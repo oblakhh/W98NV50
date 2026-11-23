@@ -43,7 +43,7 @@ struct gl_bo {
 #define GL_OPT_CORE_ONLY  4u    /* no extension row at all: GL_EXTENSIONS empty, no extension's entries or
                                  * enums, so that a version's features are shown to be taken by the
                                  * version alone (test_gl_scenes' core12/version and core13/version,
-                                 * docs/plans/gl13-plan.md WP8). Not a switch of gl32 */
+                                 * docs/history/plans/gl13-plan.md WP8). Not a switch of gl32 */
 
 struct gl_os {
     void *ctx;                  /* passed back to every hook */

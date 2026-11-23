@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * texcomp.c - compressed textures (GL 1.3 3.8.1, 3.8.3, 6.1.3, 6.1.4;
- * docs/plans/gl13-plan.md WP6, exception X3): glCompressedTexImage1D/2D/3D,
+ * docs/history/plans/gl13-plan.md WP6, exception X3): glCompressedTexImage1D/2D/3D,
  * glCompressedTexSubImage1D/2D/3D, glGetCompressedTexImage, the generic
  * compressed internal formats of glTexImage* and glCopyTexImage*,
  * GL_NUM_COMPRESSED_TEXTURE_FORMATS and GL_COMPRESSED_TEXTURE_FORMATS.

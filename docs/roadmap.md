@@ -60,7 +60,7 @@ extensions already reported; the only wishes seen are
 `GL_EXT_fog_coord` (NeHe lesson 41) and `GL_ARB_multisample` (lesson
 46).
 The owner approved OpenGL 1.2.1 and then 1.3 under that rule; the plan
-is `docs/plans/gl13-plan.md` (branch `gl13`); 1.4 is decided later, only
+is `docs/history/plans/gl13-plan.md` (branch `gl13`); 1.4 is decided later, only
 if a game needs it.
 
 **State of 1.2 and 1.3** (branch `gl13`, not merged): **OpenGL 1.3 is
@@ -79,10 +79,12 @@ buffer (the tab's forced FSAA stays below GL); X5, `GL_CLAMP_TO_BORDER`
 samples the border colour, not border texels. No program tried reads the
 version number or asks for a 1.3 core entry, and each runs at 1.3.0 as
 at 1.1.0 (`docs/compat.md` "The OpenGL programs at GL 1.3.0"). **OpenGL
-1.4** is taken up only if a game needs it. Open for the owner: whether
-S3TC comes back now that the compressed API exists, and whether
-multisample pixel formats through `WGL_ARB_pixel_format` are wanted
-beside the tab's forced FSAA (`docs/open-points.md`, "Owner").
+1.4** is taken up only if a game needs it. Of the owner's questions on
+`gl13` (`docs/open-points.md`, "Owner"), two were decided on 2026-11-23:
+S3TC comes back (plan `docs/plans/s3tc-plan.md`, branch `gl-s3tc` from
+`gl13`), and then multisample pixel formats through
+`WGL_ARB_pixel_format` beside the tab's forced FSAA (plan
+`docs/plans/msaa-plan.md`, branch `gl-msaa` from `gl-s3tc`).
 
 **Extensions.** Not offered for any game, and accepted as such: paletted
 textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,
@@ -91,7 +93,8 @@ be added empty if a binary insists). Not planned unless a game needs them:
 `GL_ATI_texture_env_combine3`, `GL_ARB_texture_env_crossbar`,
 `GL_EXT_secondary_color`, `GL_EXT_fog_coord`, texture units 3 and 4,
 vendor vertex-buffer extensions and `GL_NV_vertex_array_range`. S3TC is
-not offered (`docs/history.md` "Overturned and parked").
+not offered yet (`docs/history.md` "Overturned and parked"); its plan is
+`docs/plans/s3tc-plan.md`.
 
 **Gates.** 8.6 (the Quake III-engine games: Jedi Knight II, Elite Force,
 Soldier of Fortune II, Alice, Allied Assault) and 8.8 (Serious Sam: The

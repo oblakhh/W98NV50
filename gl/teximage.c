@@ -6,7 +6,7 @@
  * glCopyTexSubImage1D/2D, glGetTexImage, glGetTexLevelParameter, and
  * glGet's GL_TEXTURE_BINDING_1D; GL 1.2's glTexImage3D, glTexSubImage3D,
  * glCopyTexSubImage3D and GL_TEXTURE_BINDING_3D (1.2.1 3.8.1, 3.8.2,
- * 6.1.3, 6.1.4; docs/plans/gl13-plan.md WP3). The image specification
+ * 6.1.3, 6.1.4; docs/history/plans/gl13-plan.md WP3). The image specification
  * itself is tex.c's (tex_int.h).
  *
  * 1D images are 2D images of height 1 (tex.c), so glTexImage1D and

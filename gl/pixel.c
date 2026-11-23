@@ -47,7 +47,7 @@
  * [0, 1] (the integer forms as table 2.6 converts them), index maps
  * integers.
  *
- * GL 1.2 (docs/plans/gl13-plan.md WP1; 1.2.1 3.6.4, tables 3.8-3.12,
+ * GL 1.2 (docs/history/plans/gl13-plan.md WP1; 1.2.1 3.6.4, tables 3.8-3.12,
  * 4.3.2 table 4.7): the twelve packed types, a group one element of 1, 2
  * or 4 bytes (gl_px_nelem) whose bit fields are the components, the
  * first in the most significant bits, under a _REV type in the least;

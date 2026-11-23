@@ -9,7 +9,7 @@
  * compares each #define GL_* here with ref/mesa/include/GL/gl.h. Every
  * GL 1.1 value is here (the last ones at the end, gl11-plan WP0), and
  * every GL 1.2.1 and 1.3 value but the imaging subset's (the block at the
- * end, docs/plans/gl13-plan.md WP0); add an extension's value when code
+ * end, docs/history/plans/gl13-plan.md WP0); add an extension's value when code
  * needs it.
  *
  * GLAPIENTRY is the calling convention OPENGL32.DLL calls an ICD's table
@@ -727,7 +727,7 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_ALL_CLIENT_ATTRIB_BITS         0xFFFFFFFF
 #define GL_CLIENT_ALL_ATTRIB_BITS         0xFFFFFFFF
 
-/* ---- OpenGL 1.2.1 and 1.3 (docs/plans/gl13-plan.md 1, 3.4): every name of
+/* ---- OpenGL 1.2.1 and 1.3 (docs/history/plans/gl13-plan.md 1, 3.4): every name of
  * the plan's inventory, the imaging subset's excepted (X1) but for
  * GL_TRANSPOSE_COLOR_MATRIX, which 1.3's transpose queries name. Accepted
  * only by version (gl_caps_core) or by an extension row that has the same

@@ -5,7 +5,7 @@
 # MultiTexCoord forms derive from MultiTexCoord4fARB, DrawRangeElementsEXT from
 # DrawRangeElements (GL 1.2 name of the same entry, asked by name by Unreal Tournament 2003).
 # The column GL_VERSION_1_2 or GL_VERSION_1_3 names a core entry beyond GL 1.1's table, handed
-# out while that version is in force (gl/caps.c gl_caps_core; docs/plans/gl13-plan.md 3.3).
+# out while that version is in force (gl/caps.c gl_caps_core; docs/history/plans/gl13-plan.md 3.3).
 # Names joined by | hand the entry out while any of them is: glDrawRangeElements is GL 1.2's
 # core name and GL_EXT_draw_range_elements' (whose own name is DrawRangeElementsEXT).
 # Every signature is checked against ref/mesa GL/gl.h and GL/glext.h by check-ref (make gen-check).

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * tex_int.h - what tex.c gives teximage.c (docs/history/plans/gl11-plan.md WP4;
- * GL 1.2's 3D textures, docs/plans/gl13-plan.md WP3): the image targets,
+ * GL 1.2's 3D textures, docs/history/plans/gl13-plan.md WP3): the image targets,
  * the image specification shared by glTexImage1D/2D/3D and
  * glCopyTexImage1D/2D, and the texel rows into a level's slice.
  */

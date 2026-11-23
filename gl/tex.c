@@ -77,7 +77,7 @@
  * are kept; every texture is resident (VRAM only).
  *
  * 3D textures (GL 1.2 3.8.1, 3.8.2; GL_EXT_texture3D's row reaches the
- * same code: gl_has_tex3d; docs/plans/gl13-plan.md WP3): a binding a unit
+ * same code: gl_has_tex3d; docs/history/plans/gl13-plan.md WP3): a binding a unit
  * and a default object for GL_TEXTURE_3D, one chain in Mesa's 3D layout
  * (g3d_tex_level3d: each level holds its max(1, d >> l) slices, the levels
  * one after the other; sizes 2^n (+ 2 border) up to GL_3D_MAX in each
@@ -92,7 +92,7 @@
  * texture of depth 1 is a 3D chain, not a 2D one.
  *
  * Border clamp (GL 1.3 3.8.5, 3.8.7; GL_ARB_texture_border_clamp's row
- * reaches the same code: gl_has_border_clamp; docs/plans/gl13-plan.md
+ * reaches the same code: gl_has_border_clamp; docs/history/plans/gl13-plan.md
  * WP7): GL_CLAMP_TO_BORDER on s, t and a 3D texture's r is the sampler's
  * BORDER, a cube map's s and t too (the card applies it at each face's
  * edges, as 3.8.6 has the face's coordinates wrapped); the TSC entry holds

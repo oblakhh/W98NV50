@@ -6,7 +6,7 @@
  * (scale, bias, the ten maps, index shift and offset, depth scale and
  * bias) in both directions over random images and states; the entries
  * (glPixelStore, glPixelTransfer, glPixelMap, glGetPixelMap, their errors
- * and glGet values); GL 1.2's packed types (docs/plans/gl13-plan.md WP1)
+ * and glGet values); GL 1.2's packed types (docs/history/plans/gl13-plan.md WP1)
  * against a reference written from 1.2.1's tables 3.8-3.12 and 4.7 in
  * every type, format, byte order and alignment, their round trips and
  * every value of the 8- and 16-bit types, the pairing of table 3.8, the
@@ -637,7 +637,7 @@ static void test_entries(void)
 
 /* tables 3.9-3.11 as the specification draws them: each type's element
  * bytes and the most and least significant bit of its first to fourth
- * component (docs/plans/gl13-plan.md WP1) */
+ * component (docs/history/plans/gl13-plan.md WP1) */
 static const struct {
     GLenum type;
     u32 size, n;

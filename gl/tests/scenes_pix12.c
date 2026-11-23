@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_pix12.c - the scenes of the pixels of GL 1.2
- * (docs/plans/gl13-plan.md WP1, section 5; GL 1.2.1 3.6.4, 4.3.2, tables
+ * (docs/history/plans/gl13-plan.md WP1, section 5; GL 1.2.1 3.6.4, 4.3.2, tables
  * 3.8-3.12 and 4.7): `packed` (the twelve packed types through every image
  * command: teximage, drawpix, read, getteximage, swap, pairing, list) and
  * `pixstore/images` (GL_UNPACK/PACK_SKIP_IMAGES and _IMAGE_HEIGHT as state;

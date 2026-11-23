@@ -241,7 +241,7 @@ IndexMask	fixed
 # accum.c (WP9)
 Accum	fixed
 ClearAccum	fixed
-# ---- GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.3; 5.4 of 1.3 lets every one of them into a
+# ---- GL 1.2 and 1.3 (docs/history/plans/gl13-plan.md 3.3; 5.4 of 1.3 lets every one of them into a
 # list but GetCompressedTexImage). The custom ones' savers are list.c's (the images under the
 # unpack state; imageSize bytes of a compressed one)
 # teximage.c (WP3)

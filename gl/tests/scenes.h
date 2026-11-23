@@ -374,7 +374,7 @@ struct gls_gl {
     gl_pfn_TexSubImage1D TexSubImage1D;
     gl_pfn_PopClientAttrib PopClientAttrib;
     gl_pfn_PushClientAttrib PushClientAttrib;
-    /* GL 1.2 and 1.3's entries (docs/plans/gl13-plan.md 3.7): OPENGL32.DLL
+    /* GL 1.2 and 1.3's entries (docs/history/plans/gl13-plan.md 3.7): OPENGL32.DLL
      * exports none of them, so gls_bind_ext binds them from the driver's
      * lookup (wglGetProcAddress, gl_drv_get_proc, eglGetProcAddress); NULL
      * while the GL's version has none, which is no missing entry. A scene
@@ -443,7 +443,7 @@ struct gls_ext {
     gl_pfn_UnlockArraysEXT UnlockArraysEXT;
     gl_pfn_DrawRangeElements DrawRangeElements;
     gl_pfn_DrawRangeElementsEXT DrawRangeElementsEXT;
-    gl_pfn_TexImage3DEXT TexImage3DEXT;             /* GL_EXT_texture3D (docs/plans/gl13-plan.md WP3) */
+    gl_pfn_TexImage3DEXT TexImage3DEXT;             /* GL_EXT_texture3D (docs/history/plans/gl13-plan.md WP3) */
     gl_pfn_TexSubImage3DEXT TexSubImage3DEXT;
 };
 
@@ -482,7 +482,7 @@ struct gls {
     /* scenes gls_run has run on this gls (its drawable) so far: basic/fresh
      * judges only as the first (G10) */
     unsigned ran;
-    /* the GL version the scenes may use (11, 12, 13; docs/plans/gl13-plan.md
+    /* the GL version the scenes may use (11, 12, 13; docs/history/plans/gl13-plan.md
      * 3.7): gl-gpu and test_gl_scenes set it from gl/'s gl_caps_core (a
      * version built runs before it is reported); 0: gls_run takes it from
      * the GL_VERSION it reads (gl-ref, gltest), at most 13 */

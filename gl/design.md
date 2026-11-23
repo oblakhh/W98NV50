@@ -164,7 +164,7 @@ declared in `gl_int.h`:
   other floats and the matrices' entries (6.1.2). `gl/tests/gettab.h`
   lists every `glGet` and `glIsEnabled` name of GL 1.1's state tables
   6.5-6.21 (238 names, 66 of them enables) and those 1.2.1's tables
-  6.5-6.27 add (17 at 1.2: 255 names), each with its count, conversion,
+  6.5-6.27 add and 1.3's tables 6.5-6.29 after them (255 names at 1.2, 275 at 1.3), each with its count, conversion,
   initial value, the file that answers it and the version it belongs to
   (`GT_ROWVER`; section 10). A name of a later version is answered only
   while that version is in force (section 9).
@@ -979,7 +979,8 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   target games' renderer-name checks matches it, which is their generic
   path, and none of them compares the version (`docs/compat.md`). The
   extension string stays below 512 bytes (482 now): the Quake
-  III-engine games copy it into 1024-byte buffers.
+  III-engine games copy it into 1024-byte buffers; a further name needs
+  that bound and those copies looked at again.
 
 ## 8. Faults, logging and switches
 
@@ -1178,7 +1179,7 @@ fetch". What they settled in the design:
 Deliberate, each logged once where a program can run into it:
 
 - `GL_CLAMP` is clamp-to-edge unless `GlClampSpec` is set (section 5).
-- **The imaging subset** (exception X1 of `docs/plans/gl13-plan.md`;
+- **The imaging subset** (exception X1 of `docs/history/plans/gl13-plan.md`;
   1.2.1 3.6.2 and 4.1.7's blend colour and equation, optional in 1.2):
   `GL_EXTENSIONS` has no `GL_ARB_imaging`, its entries are NULL from
   `wglGetProcAddress` and its enums are `GL_INVALID_ENUM`; `gettab.h` has
@@ -1260,7 +1261,7 @@ Deliberate, each logged once where a program can run into it:
   changes the mip level; `glTexCoord1` and coordinates with s only are
   not affected.
 - **Specific compressed formats** (exception X3 of
-  `docs/plans/gl13-plan.md`): there are none, as GL 1.3 allows, so the
+  `docs/history/plans/gl13-plan.md`): there are none, as GL 1.3 allows, so the
   compressed API holds to the letter with an empty format table
   (`texcomp.c`): `GL_NUM_COMPRESSED_TEXTURE_FORMATS` 0 and
   `GL_COMPRESSED_TEXTURE_FORMATS` without a value; the six generic

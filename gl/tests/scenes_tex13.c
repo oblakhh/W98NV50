@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_tex13.c - the scenes of GL 1.3's texture features with hardware
- * (docs/plans/gl13-plan.md WP7, section 5; GL 1.3 3.8.4, 3.8.5, 3.8.7,
+ * (docs/history/plans/gl13-plan.md WP7, section 5; GL 1.3 3.8.4, 3.8.5, 3.8.7,
  * 3.8.12): `tex13` (dot3-rgb, dot3-rgba, dot3-scale, dot3-unit1,
  * dot3-errors; border-2d, border-colours, border-mip, border-3d,
  * border-1d, border-cube, border-clampspec, border-state). Written against the GL API
@@ -696,7 +696,7 @@ static int npasses(struct gls *e)
  * texels weighed 0.8 against the border's 0.2). Each format shows
  * the components of the border colour it keeps (3.8.7, table 3.15) as
  * its texels' (table 3.21). The combine pass prints what each format's
- * border reads back as (docs/plans/gl13-plan.md M5: the TIC's swizzle of
+ * border reads back as (docs/history/plans/gl13-plan.md M5: the TIC's swizzle of
  * the one- and two-byte storages and the TSC's border colour) */
 static void s_border_2d(struct gls *e)
 {
@@ -760,7 +760,7 @@ static void s_border_2d(struct gls *e)
     }
 }
 
-/* Four border colours on the six base formats (docs/plans/gl13-plan.md
+/* Four border colours on the six base formats (docs/history/plans/gl13-plan.md
  * M5): each format's 4 x 4 texture drawn at s and t from 2 to 3 (all
  * border) under GL_NEAREST, through combine's REPLACE of the texture (the
  * texture source colour itself; GL_REPLACE where combine is not taken),
@@ -814,7 +814,7 @@ static void s_border_colours(struct gls *e)
     }
 }
 
-/* The border at each level of a mipmap (docs/plans/gl13-plan.md M6): an
+/* The border at each level of a mipmap (docs/history/plans/gl13-plan.md M6): an
  * 8 x 8 texture whose levels 0 to 3 are one colour each, GL_LINEAR_MIPMAP_NEAREST,
  * GL_CLAMP_TO_BORDER, drawn at levels of detail 0, 1 and 2 (12, 6 and 3
  * pixels for s and t from -0.3 to 1.2): the border is blended in at each
@@ -927,7 +927,7 @@ static int tex3d_given(struct gls *e)
 /* GL_CLAMP_TO_BORDER on a 3D texture's r (and s): 4 x 4 x 4 slices drawn
  * texel for pixel in s and t at nine r from -0.3 to 1.3 (GL_NEAREST: the
  * border beyond the first and the last slice; GL_LINEAR: blended with
- * them by r's weight, docs/plans/gl13-plan.md M6), then s to the border
+ * them by r's weight, docs/history/plans/gl13-plan.md M6), then s to the border
  * from -0.45 to 1.55 over 8 pixels at a slice's centre */
 static void s_border_3d(struct gls *e)
 {

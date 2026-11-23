@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_core13.c - the scenes of GL 1.3's entries without new hardware and
- * its version (docs/plans/gl13-plan.md WP6, WP8, section 5; GL 1.3 2.7,
+ * its version (docs/history/plans/gl13-plan.md WP6, WP8, section 5; GL 1.3 2.7,
  * 2.10.2, 3.8.1, 3.8.3, 4.1.3, 6.1.3, 6.1.4, appendix F): `core13` (names,
  * transpose, multisample-state, compressed, cube-proxy; WP8: version).
  * Written against the GL API and judged against GL's rules

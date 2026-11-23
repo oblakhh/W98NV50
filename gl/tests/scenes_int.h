@@ -40,7 +40,7 @@ extern const struct gls_scene gls_scenes_light[];       /* WP5b: light/two-side*
 extern const struct gls_scene gls_scenes_eval[];        /* WP6: eval */
 extern const struct gls_scene gls_scenes_select[];      /* WP7: select, feedback */
 extern const struct gls_scene gls_scenes_get[];         /* WP9: basic/get-all, index, accum */
-/* GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.7, 5): empty until their packages fill them */
+/* GL 1.2 and 1.3 (docs/history/plans/gl13-plan.md 3.7, 5): empty until their packages fill them */
 extern const struct gls_scene gls_scenes_pix12[];       /* WP1: packed, pixstore/images */
 extern const struct gls_scene gls_scenes_tex3d[];       /* WP3: tex3d */
 extern const struct gls_scene gls_scenes_spec[];        /* WP4: spec */

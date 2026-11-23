@@ -316,7 +316,7 @@ static void t_eval(void)
     G(EvalMesh1)(GL_LINE, 0, 4);
     G(EvalMesh2)(GL_FILL, 0, 4, 0, 3);
 }
-/* GL 1.2 and 1.3's commands of glext.in (docs/plans/gl13-plan.md 3.3),
+/* GL 1.2 and 1.3's commands of glext.in (docs/history/plans/gl13-plan.md 3.3),
  * through their table entries. GL 1.2's 3D images (WP3): a 4 x 2 x 2
  * texture bound to 3 under an unpack state with image height and skip
  * images (taken at compile time), a sub-image and a copy into it. GL
@@ -635,7 +635,7 @@ int main(void)
     }
     teardown();
 
-    /* ---- GL 1.3 (docs/plans/gl13-plan.md WP6): the proxies of 5.4 are
+    /* ---- GL 1.3 (docs/history/plans/gl13-plan.md WP6): the proxies of 5.4 are
      * executed when compiled (glTexImage1D/2D/3D of GL_PROXY_TEXTURE_*,
      * the cube map's among them), glGetCompressedTexImage too; a compressed
      * image keeps imageSize bytes as given and raises its error at the run */

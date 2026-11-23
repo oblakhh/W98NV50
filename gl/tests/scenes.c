@@ -9871,7 +9871,7 @@ static const struct {
     { gls_scenes_eval, gls_reset_eval },
     { gls_scenes_select, gls_reset_select },
     { gls_scenes_get, gls_reset_get },
-    /* GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.7, 5) */
+    /* GL 1.2 and 1.3 (docs/history/plans/gl13-plan.md 3.7, 5) */
     { gls_scenes_pix12, gls_reset_pix12 },
     { gls_scenes_tex3d, gls_reset_tex3d },
     { gls_scenes_spec, gls_reset_spec },

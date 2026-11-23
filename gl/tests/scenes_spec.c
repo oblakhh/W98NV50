@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_spec.c - the scenes of the separate specular colour
- * (docs/plans/gl13-plan.md WP4, section 5; GL 1.2.1 2.13.1, 2.13.7, 3.9,
+ * (docs/history/plans/gl13-plan.md WP4, section 5; GL 1.2.1 2.13.1, 2.13.7, 3.9,
  * 3.10, 5.3, table 6.11): `spec` (separate, single, two-side, fog, flat,
  * color-material, state). Written against the GL API and judged against
  * GL's rules (scenes_int.h).

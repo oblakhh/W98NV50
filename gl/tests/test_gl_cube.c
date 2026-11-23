@@ -139,7 +139,7 @@ static void cube_state(void)
     CHECK(err() == GL_INVALID_VALUE);   /* level 1 of a 2 GL_CUBE_MAX chain */
     G(TexImage2D)(GL_TEXTURE_CUBE_MAP_ARB, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     CHECK(err() == GL_INVALID_ENUM);
-    /* the proxy (GL 1.3 3.8.1, docs/plans/gl13-plan.md WP6): a square
+    /* the proxy (GL 1.3 3.8.1, docs/history/plans/gl13-plan.md WP6): a square
      * level up to GL_CUBE_MAX recorded, a larger one and one that is not
      * square zeroed, without an error (the faces' GL_INVALID_VALUE); its
      * levels apart from the 2D proxy's */

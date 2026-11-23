@@ -93,7 +93,7 @@ int main(void)
             CHECK(F.bad_headers == 0);
             teardown();
         }
-    /* the versions' features by the version alone (docs/plans/gl13-plan.md
+    /* the versions' features by the version alone (docs/history/plans/gl13-plan.md
      * WP8): every extension row off (GL_OPT_CORE_ONLY), GL_EXTENSIONS
      * empty, no extension entry given; core12/version and core13/version
      * still pass (a version not built says "not offered") */

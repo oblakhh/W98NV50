@@ -142,14 +142,14 @@ static const struct { const char *scene, *why; } known[] = {
     { "feedback/edgeflag ", "Mesa 26.0 writes nothing in feedback for a primitive drawn with an edge flag (glEdgeFlag, "
                             "the edge flag array) under GL_LINE and GL_POINT, and leaves out the edge the clipping "
                             "adds along the volume's side (GL 1.1 2.11: a boundary edge)" },
-    /* docs/plans/gl13-plan.md WP1, 2026-11-22, Mesa 26.0.8 */
+    /* docs/history/plans/gl13-plan.md WP1, 2026-11-22, Mesa 26.0.8 */
     { "packed/drawpix fields of 5 and 6 bits", "Mesa's glDrawPixels widens a packed field of 5 or 6 bits to 8 by "
                                               "replicating its bits (one step off at some values); 1.2.1 3.6.4: "
                                               "c / (2^N - 1), then the framebuffer's rounding (2.13.9)" },
     { "packed/getteximage 10-bit fields", "Mesa's glGetTexImage widens an 8-bit texel to a 10-bit field by "
                                           "replicating its bits (u_format's unorm conversion); table 4.7: "
                                           "(2^10 - 1) c to the nearest" },
-    /* docs/plans/gl13-plan.md WP3, 2026-11-22, Mesa 26.0.8 */
+    /* docs/history/plans/gl13-plan.md WP3, 2026-11-22, Mesa 26.0.8 */
     { "tex3d/border ", "Mesa strips a texture border (sizes without it, border 0, offset -1 refused); gl/ keeps the "
                        "border in the sizes (X2, as E4)" },
     { "tex3d/texlevel level 1 with a border", "Mesa strips a texture border (as tex3d/border)" },
@@ -161,11 +161,11 @@ static const struct { const char *scene, *why; } known[] = {
     { "tex3d/errors depth 3", "GL 2.0 and later take sizes that are not powers of two" },
     { "tex3d/errors format GL_DEPTH_COMPONENT", "Mesa raises GL_INVALID_OPERATION (later versions' depth textures); "
                                                 "1.2.1 3.8.1 knows no such format: GL_INVALID_ENUM" },
-    /* docs/plans/gl13-plan.md WP4, 2026-11-22, Mesa 26.0.8 */
+    /* docs/history/plans/gl13-plan.md WP4, 2026-11-22, Mesa 26.0.8 */
     { "spec/fog fog after the colour sum: the highlight", "Mesa's colour sum is not clamped before fog "
                                                           "(ff_fragment_shader.c: an fadd, then st_nir_lower_fog); "
                                                           "1.2.1 3.9 clamps the sum to [0, 1], then 3.10 fogs it" },
-    /* docs/plans/gl13-plan.md WP6, 2026-11-22, Mesa 26.0.8 */
+    /* docs/history/plans/gl13-plan.md WP6, 2026-11-22, Mesa 26.0.8 */
     { "core13/names glActiveTexture of no unit", "Mesa's glActiveTexture takes units up to its combined image units "
                                                  "(texstate.c _mesa_max_tex_unit, later versions' rule), beyond "
                                                  "GL_TEXTURE0 + 31; 1.3 2.7: below GL_MAX_TEXTURE_UNITS" },
@@ -178,7 +178,7 @@ static const struct { const char *scene, *why; } known[] = {
     { "core13/cube-proxy GL_PROXY_TEXTURE_CUBE_MAP while a list is compiled",
       "Mesa compiles glTexImage2D of GL_PROXY_TEXTURE_CUBE_MAP (dlist.c save_TexImage2D executes only "
       "GL_PROXY_TEXTURE_2D); 1.3 5.4 names both as executed immediately" },
-    /* docs/plans/gl13-plan.md WP8, 2026-11-22, Mesa 26.0.8 */
+    /* docs/history/plans/gl13-plan.md WP8, 2026-11-22, Mesa 26.0.8 */
     { "tex13/border-cube s and t to the border", "llvmpipe clamps a cube map's s and t to the edge whatever their "
                                                   "wrap (lp_bld_sample_soa.c: 'Technically GL allows any wrap mode'); "
                                                   "1.3 3.8.6 takes the face's s and t through 3.8.7's wraps, the "

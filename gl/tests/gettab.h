@@ -15,7 +15,7 @@
  * glGetPointerv, glGetString) are not here: those commands have their
  * own tests. Extension names are not GL 1.1's.
  *
- * Each row has the version that names it (11, 12, 13; docs/plans/gl13-plan.md
+ * Each row has the version that names it (11, 12, 13; docs/history/plans/gl13-plan.md
  * 3.7): the walks judge the rows up to the version in force and count a
  * later row's name as one no answer may come for. The rows of GL 1.2 and
  * 1.3 follow GL 1.1's under their own GT_ROWVER (WP5, WP6).
@@ -354,7 +354,7 @@ static const struct gt_row gt_rows[] = {
      * colour matrix and its stacks, colour tables, convolution, histogram,
      * minmax, the post-convolution and post-colour-matrix scales and
      * biases, GL_BLEND_COLOR, GL_BLEND_EQUATION), which are not offered
-     * (docs/plans/gl13-plan.md X1): the walks' scan finds no answer for
+     * (docs/history/plans/gl13-plan.md X1): the walks' scan finds no answer for
      * them; and the texture objects' and images' new values
      * (GL_TEXTURE_WRAP_R, _MIN_LOD, _MAX_LOD, _BASE_LEVEL, _MAX_LEVEL,
      * GL_TEXTURE_DEPTH), which are glGetTexParameter's and

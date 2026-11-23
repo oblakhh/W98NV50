@@ -143,7 +143,7 @@ static void run(u32 color, u32 fsaa)
         CHECKF(fake_count(&F, NV50_SUBCH_3D, NV50_3D_MSAA_MASK(0)) == 0, "%s: the sample mask stays g3d_init's", what);
     }
 
-    /* GL 1.3's multisample state (docs/plans/gl13-plan.md X4) does not
+    /* GL 1.3's multisample state (docs/history/plans/gl13-plan.md X4) does not
      * reach the forced FSAA: with GL_MULTISAMPLE off and the three others
      * on, a coverage of 0 inverted, the 3D class keeps its MULTISAMPLE_ENABLE
      * and sample mask, and GL_SAMPLE_BUFFERS and GL_SAMPLES stay 0 */

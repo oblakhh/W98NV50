@@ -6,7 +6,7 @@
  * every storage format, and a level through glGetTexImage's copy out and
  * pack; 1D textures, proxies, borders (E4), glGetTexLevelParameter,
  * priorities and residency, the errors GL 1.1 gives. GL 1.2's 3D textures
- * (docs/plans/gl13-plan.md WP3): the slices in the fake's 3D layout under
+ * (docs/history/plans/gl13-plan.md WP3): the slices in the fake's 3D layout under
  * the image height and skip images, sub-images, borders (X2), the chain,
  * glGetTexImage, glCopyTexSubImage3D, proxies, the errors of 1.2.1 3.8.1
  * and 3.8.2, the TIC and TSC entries, the program, the enables' order and
@@ -303,7 +303,7 @@ static void levels(void)
 }
 
 /* GL 1.3's compressed textures (3.8.1, 3.8.3, 6.1.3, 6.1.4;
- * docs/plans/gl13-plan.md WP6, X3: no specific format). While 1.3 is in
+ * docs/history/plans/gl13-plan.md WP6, X3: no specific format). While 1.3 is in
  * force the six generic formats are internal formats of glTexImage1D/2D/3D
  * and glCopyTexImage1D/2D (and proxies): stored as their base formats
  * (the storage, the component sizes), GL_TEXTURE_INTERNAL_FORMAT the
@@ -523,7 +523,7 @@ static void unpack(void)
     teardown();
 }
 
-/* ------------------------------------------------------------ GL 1.2's 3D textures (docs/plans/gl13-plan.md WP3) */
+/* ------------------------------------------------------------ GL 1.2's 3D textures (docs/history/plans/gl13-plan.md WP3) */
 
 #define X(name) ((gl_pfn_##name)gl_ext_table[GL_X_##name])
 #define S3 NV50_SUBCH_3D

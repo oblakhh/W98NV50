@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_core12.c - the scenes of the rest of GL 1.2 and its version
- * (docs/plans/gl13-plan.md WP5, section 5; GL 1.2.1 2.8, 3.3, 3.4, 6.1.11,
+ * (docs/history/plans/gl13-plan.md WP5, section 5; GL 1.2.1 2.8, 3.3, 3.4, 6.1.11,
  * tables 6.24-6.25): `core12` (range-max, ranges, version). Written
  * against the GL API and judged against GL's rules (scenes_int.h); a scene
  * asks gls_core for its version first and prints "not offered" without a

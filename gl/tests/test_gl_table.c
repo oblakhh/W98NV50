@@ -169,7 +169,7 @@ int main(void)
     /* WGL_EXT_swap_control (G7): reported, its functions from its row */
     CHECK(strstr((const char *)G(GetString)(GL_EXTENSIONS), "WGL_EXT_swap_control ") != NULL);
     CHECK(gl_drv_get_proc("wglSwapIntervalEXT") != NULL && gl_drv_get_proc("wglGetSwapIntervalEXT") != NULL);
-    /* the version as a cap (docs/plans/gl13-plan.md 3.1): GL_VERSION names
+    /* the version as a cap (docs/history/plans/gl13-plan.md 3.1): GL_VERSION names
      * GL_CORE_REPORTED; a version built but not reported is in force under
      * GL_OPT_EXT_TEST only, and its core entries (glext.in's
      * GL_VERSION_1_2/1_3 column) are handed out exactly then */
@@ -194,7 +194,7 @@ int main(void)
     }
     /* a stub among the extension entries: the stub's error and its name
      * once in the log, as the program called it. No extension entry is
-     * one since docs/plans/gl13-plan.md WP6 (the transposes, glSampleCoverage
+     * one since docs/history/plans/gl13-plan.md WP6 (the transposes, glSampleCoverage
      * and the compressed commands were the last skeletons); gl_stub_hit is
      * called as a skeleton would call it under the entry's number */
     {

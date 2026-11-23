@@ -8,7 +8,7 @@
  * when the scene this table names passes on the card (gl-gpu, make
  * hw-test) and, from G2 on, in the guest (gltest). The scene names are
  * group/name of gl/tests/scenes.c. GL's core is a cap by version
- * (docs/plans/gl13-plan.md 3.1): GL_VERSION names GL_CORE_REPORTED
+ * (docs/history/plans/gl13-plan.md 3.1): GL_VERSION names GL_CORE_REPORTED
  * (below); a version that is built but not reported yet
  * (GL_CORE_BUILT) is in force under GL_OPT_EXT_TEST only, as a pending
  * row is (gl_caps_core); an entry not built yet is a stub that logs (4.7).
@@ -54,7 +54,7 @@
 #define GL_BUILD_ID NVLEGACY_NAME_STR " " NVLEGACY_VERSION_STR
 #endif
 
-/* GL's core as a cap (gl_int.h gl_caps_core; docs/plans/gl13-plan.md 3.1):
+/* GL's core as a cap (gl_int.h gl_caps_core; docs/history/plans/gl13-plan.md 3.1):
  * GL_CORE_REPORTED is the version GL_VERSION names, raised to 12 and to
  * 13 by a commit of this file alone after the plan's section 9 (V12, V13);
  * GL_CORE_BUILT the version whose features are built, raised by the merges
@@ -132,7 +132,7 @@ static const struct gl_limit limits[] = {
     { GL_MAX_PIXEL_MAP_TABLE, 1, { (GLfloat)GL_PIXEL_MAP_MAX, 0.0f }, "drawpix/maps" },
     { GL_MAX_EVAL_ORDER, 1, { (GLfloat)GL_EVAL_ORDER, 0.0f }, "eval/order-max" },
     { GL_MAX_NAME_STACK_DEPTH, 1, { (GLfloat)GL_NAME_DEPTH, 0.0f }, "select/names" },
-    /* GL 1.2 (docs/plans/gl13-plan.md 3.6; answered only while 1.2 is in
+    /* GL 1.2 (docs/history/plans/gl13-plan.md 3.6; answered only while 1.2 is in
      * force, limit_core; GL_MAX_3D_TEXTURE_SIZE also while GL_EXT_texture3D
      * is reported): 512 x 16 x 16, 16 x 512 x 16 and 16 x 16 x 512 made and
      * sampled at their ends (tex3d/max-size); a glDrawRangeElements of
@@ -303,7 +303,7 @@ static const struct gl_ext exts[] = {
     /* 3D textures under GL 1.2's numbers with glTexImage3DEXT and
      * glTexSubImage3DEXT (glext.in): slices, filtering on r, chains, the
      * wrap on r, sub-images, copies, read-back, proxies, the attribute
-     * stacks, lists, the errors, the largest size (tex3d; docs/plans/gl13-plan.md
+     * stacks, lists, the errors, the largest size (tex3d; docs/history/plans/gl13-plan.md
      * WP3; V12: card B, the VM at 32 and 16 bpp) */
     { "GL_EXT_texture3D", "tex3d", NULL },
     /* GL_LIGHT_MODEL_COLOR_CONTROL_EXT: the specular term added after
@@ -314,7 +314,7 @@ static const struct gl_ext exts[] = {
     /* GL_DOT3_RGB_ARB and GL_DOT3_RGBA_ARB as combine functions: 4 (a - 0.5)
      * . (b - 0.5) into every channel (RGBA: alpha too, the alpha function
      * ignored), under the RGB and alpha scales, on unit 1, the errors
-     * (tex13/dot3-*; docs/plans/gl13-plan.md WP7;
+     * (tex13/dot3-*; docs/history/plans/gl13-plan.md WP7;
      * V13: card B, the VM at 32 and 16 bpp) */
     { "GL_ARB_texture_env_dot3", "tex13/dot3-rgb", NULL },
     /* GL_CLAMP_TO_BORDER_ARB on s, t and r: the border colour beyond the
@@ -325,7 +325,7 @@ static const struct gl_ext exts[] = {
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
-/* implemented, not reported yet (above). Since docs/plans/gl13-plan.md
+/* implemented, not reported yet (above). Since docs/history/plans/gl13-plan.md
  * WP0 also, ahead of their code, the four names GL 1.2 and 1.3 add to
  * GL_EXTENSIONS (its section 2): each is the same code as its core
  * feature under the row, reported when its scenes pass on the card and in

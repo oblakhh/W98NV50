@@ -139,7 +139,7 @@ const struct gl_attrib_field gl_attrib_fields[] = {
     SF(grid2_n, GL_EVAL_BIT),
     SF(grid2_u, GL_EVAL_BIT),
     SF(grid2_v, GL_EVAL_BIT),
-    /* GL 1.2 and 1.3 (docs/plans/gl13-plan.md 3.5; 1.3 tables 6.10, 6.13, 6.25) */
+    /* GL 1.2 and 1.3 (docs/history/plans/gl13-plan.md 3.5; 1.3 tables 6.10, 6.13, 6.25) */
     SF(light_color_control, GL_LIGHTING_BIT),
     SF(hint_tex_compression, GL_HINT_BIT),
     SF(sample_coverage, GL_MULTISAMPLE_BIT),

@@ -203,7 +203,7 @@ in this order:
      and 1.2.1's state tables from `gl/tests/gettab.h` up to the version
      in force on a new context, a scan of every enum value for answers
      outside the table or of a later version, colour index and the
-     accumulation buffer: `gl/design.md` 10 and 12; 255 names at 1.2),
+     accumulation buffer: `gl/design.md` 10 and 12; 255 names at 1.2, 275 at 1.3),
      `test_gl_select` (selection and feedback: hits, records, the name
      stack, every primitive type through clipping and culling, the
      feedback formats and tokens, polygon modes with edge flags, flat and
