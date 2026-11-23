@@ -496,7 +496,7 @@ static void s_mesh1(struct gls *e)
 static void s_mesh2(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;
-    static double net[4 * 4 * 3], pts[7 * 5][2];
+    static double net[4 * 4 * 3], pts[7 * 5][3];   /* dc2 writes n = 3 values */
     double c[4], c2[4];
     int i, j, k;
     /* GL_FILL over a bent 4 x 4 net (the interior points moved), the grid
