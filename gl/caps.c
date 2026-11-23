@@ -48,9 +48,9 @@
  * Multisample pixel formats (docs/plans/msaa-plan.md WP0): the pixel
  * formats are rows too (pfs[], pending_pfs[]: gl_caps_pf, which gl32
  * offers), a row names the string it belongs to (GL_EXTENSIONS, the WGL
- * string of wglGetExtensionsStringARB/EXT, or both: gl_caps_wgl_string),
- * and the plan's five rows wait in pending[] with the nine formats with
- * samples in pending_pfs[].
+ * string of wglGetExtensionsStringARB/EXT, or both: gl_caps_wgl_string);
+ * the plan's five rows and the nine formats with samples waited in
+ * pending[] and pending_pfs[] until its MV step (2026-11-23).
  */
 #include "gl_int.h"
 #include "nv50core/version.h"
@@ -382,6 +382,14 @@ static const struct gl_ext exts[] = {
      * MV, 2026-11-23: card B, gl-gpu's seven multisample configurations;
      * the VM at 32 and 16 bpp, gltest msaa:2/4/8 and wgl:set) */
     { "WGL_ARB_multisample", "msaa/buffers", NULL, X_WGL },
+    /* glSampleCoverageARB (glext.in, derived from GL 1.3's glSampleCoverage;
+     * the enums are GL 1.3's) and the multisample state with an effect on a
+     * drawable of a format with samples: GL_MULTISAMPLE, the coverage mask,
+     * alpha to coverage and to one, smoothing, points, clears, reads and
+     * copies (the msaa group; MV, 2026-11-23: card B, the whole gl-gpu 0
+     * failures of 29110 checks; the VM at 32 and 16 bpp, gltest msaa:2/4/8
+     * 5321 and 5319 checks each, fsaa:forced 15991 and 15983) */
+    { "GL_ARB_multisample", "msaa/buffers", NULL, X_GL },
     { NULL, NULL, NULL, X_GL },         /* ends with a NULL name */
 };
 
@@ -396,17 +404,14 @@ static const struct gl_ext exts[] = {
  * GL_EXT_texture_compression_s3tc (the four formats of texcomp.c's table,
  * the generic RGB and RGBA formats compressed) and GL_S3_s3tc (its four
  * names), each moved into exts[] in a commit of its own in the plan's VS
- * step (gl_int.h gl_has_tc_arb, gl_has_s3tc, gl_has_s3names) */
+ * step (gl_int.h gl_has_tc_arb, gl_has_s3tc, gl_has_s3names). Since
+ * docs/plans/msaa-plan.md WP0 its five rows (its section 2), ahead of their
+ * code: WGL_ARB_extensions_string, WGL_EXT_extensions_string and
+ * WGL_ARB_pixel_format (their functions gl32's, answered by
+ * DrvGetProcAddress while a row is in force), WGL_ARB_multisample and
+ * GL_ARB_multisample, each moved into exts[] in a commit of its own in
+ * the plan's MV step, the nine formats with samples into pfs[] in one */
 static const struct gl_ext pending[] = {
-    /* Since docs/plans/msaa-plan.md WP0 its five rows (its section 2),
-     * ahead of their code. The WGL ones name the WGL string only and have
-     * no procs here: gl32 answers their functions itself in
-     * DrvGetProcAddress while a row is in force (the plan's WP1, gl32/wgl.c;
-     * the format table below and WP1's gl/pf.c are gl/'s) */
-    /* glSampleCoverageARB (glext.in, derived from GL 1.3's glSampleCoverage;
-     * the extension's enums are GL 1.3's values) and the multisample state
-     * with an effect on a drawable with sample buffers (the msaa group) */
-    { "GL_ARB_multisample", "msaa/buffers", NULL, X_GL },
     { NULL, NULL, NULL, X_GL },
 };
 
