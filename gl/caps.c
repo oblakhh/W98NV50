@@ -324,6 +324,14 @@ static const struct gl_ext exts[] = {
      * levels, 1D, 3D and cube map faces, GlClampSpec, the state
      * (tex13/border-*; WP7; V13: card B, the VM at 32 and 16 bpp) */
     { "GL_ARB_texture_border_clamp", "tex13/border-2d", NULL },
+    /* glCompressedTexImage1D/2D/3DARB, glCompressedTexSubImage1D/2D/3DARB
+     * and glGetCompressedTexImageARB: GL 1.3's compressed entries under
+     * their ARB names, its enums by version; raw DXT images on 2D and cube
+     * map targets, sub-images at block offsets, the read-back, the level
+     * queries, proxies, lists, the errors (s3tc/arb-names and the raw
+     * s3tc scenes; docs/plans/s3tc-plan.md; VS: card B, the VM at 32 and
+     * 16 bpp) */
+    { "GL_ARB_texture_compression", "s3tc/arb-names", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
@@ -337,10 +345,9 @@ static const struct gl_ext exts[] = {
  * (the seven ARB entry names of glext.in; its enums are GL 1.3's),
  * GL_EXT_texture_compression_s3tc (the four formats of texcomp.c's table,
  * the generic RGB and RGBA formats compressed) and GL_S3_s3tc (its four
- * names), each moved into exts[] in a commit of its own after the plan's
- * section 9 (gl_int.h gl_has_tc_arb, gl_has_s3tc, gl_has_s3names) */
+ * names), each moved into exts[] in a commit of its own in the plan's VS
+ * step (gl_int.h gl_has_tc_arb, gl_has_s3tc, gl_has_s3names) */
 static const struct gl_ext pending[] = {
-    { "GL_ARB_texture_compression", "s3tc/arb-names", NULL },
     { "GL_EXT_texture_compression_s3tc", "s3tc/formats", NULL },
     { "GL_S3_s3tc", "s3tc/s3-names", NULL },
     { NULL, NULL, NULL },
