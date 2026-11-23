@@ -8,7 +8,7 @@
  * program can make of its own picture.
  *
  *   gldemo [WxH] [full | full=WxHxBPP] [interval=N] [gamma=G] [secs=N]
- *          [front] [at=X,Y] [always] [nap=N] [modes[=SECS]] [cycle=N]
+ *          [front] [at=X,Y] [always] [nap=N] [modes[=SECS]] [cycle=N] [ms=N]
  *
  *   WxH          the window's client area (default 640x480)
  *   full         full screen at the desktop's mode; full=WxHxBPP at that
@@ -39,6 +39,14 @@
  *                window and context, the picture checked, then the next
  *   cycle=N      N times full screen at the mode given and back to the
  *                window, 2 s each, the picture checked in both
+ *   ms=N         the window's pixel format through wglChoosePixelFormatARB
+ *                (docs/plans/msaa-plan.md WP1) with N samples (0: none
+ *                asked), its pointer taken the way NeHe 46 and Soldier of
+ *                Fortune II take it: under a dummy window's context that
+ *                is deleted before the real window's format is chosen;
+ *                with no such format (or no WGL_ARB_pixel_format)
+ *                ChoosePixelFormat's, as those programs fall back. The
+ *                format, GL_SAMPLE_BUFFERS and GL_SAMPLES are logged
  *
  *   Keys: Esc ends; V the next swap interval (0, 1, 2); G the gamma ramp
  *   on and off; F the front buffer on and off.
@@ -58,6 +66,7 @@
 #include "../common/tlog.h"
 #include "glapi.h"
 #include "gen/gl_entries.h"
+#include "wgl.h"
 
 static unsigned fails, checks;
 static HINSTANCE inst;
@@ -69,10 +78,13 @@ static BOOL (WINAPI *p_wglDeleteContext)(HGLRC);
 static PROC (WINAPI *p_wglGetProcAddress)(LPCSTR);
 static int (WINAPI *p_wglSwapIntervalEXT)(int);
 static int (WINAPI *p_wglGetSwapIntervalEXT)(void);
+static BOOL (WINAPI *p_wglChoosePixelFormatARB)(HDC, const int *, const FLOAT *, UINT, int *, UINT *);
+static const char *(WINAPI *p_wglGetExtensionsStringARB)(HDC);
 
 #define GLFUNCS(X) X(Clear) X(ClearColor) X(Enable) X(Disable) X(Viewport) X(MatrixMode) X(LoadIdentity) X(Frustum) \
     X(Ortho) X(Translatef) X(Rotatef) X(Begin) X(End) X(TexCoord2f) X(Vertex3f) X(Vertex2f) X(Color3f) X(TexImage2D) \
-    X(TexParameteri) X(BindTexture) X(DepthFunc) X(Finish) X(Flush) X(DrawBuffer) X(GetString) X(GetError) X(TexEnvi)
+    X(TexParameteri) X(BindTexture) X(DepthFunc) X(Finish) X(Flush) X(DrawBuffer) X(GetString) X(GetError) X(TexEnvi) \
+    X(GetIntegerv)
 #define X(n) static gl_pfn_##n gl##n;
 GLFUNCS(X)
 #undef X
@@ -129,7 +141,8 @@ static struct {
     int secs, front;
     int modes, mode_secs, cycle;
     int always, nap;
-} opt = { 640, 480, 80, 60, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 2, 0, 0, 0 };
+    int ms;                             /* ms=N: samples through wglChoosePixelFormatARB; -1: not asked */
+} opt = { 640, 480, 80, 60, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 2, 0, 0, 0, -1 };
 
 static HWND hwnd;
 static HDC dc;
@@ -284,6 +297,85 @@ static void window_close(void)
     pump();
 }
 
+/* ms=N: the pointers under a dummy window's context, which goes with its
+ * window before the real window's format is chosen (NeHe 46, Soldier of
+ * Fortune II); once a run. 0, or non-zero: no WGL_ARB_pixel_format */
+static int ms_pointers(void)
+{
+    static int asked;
+    static const char cls[] = "gldemo-dummy";
+    PIXELFORMATDESCRIPTOR want, got;
+    HWND w;
+    HDC d;
+    HGLRC r;
+    int pf;
+    if (asked) return !p_wglChoosePixelFormatARB;
+    asked = 1;
+    {
+        WNDCLASSA wc;
+        ZeroMemory(&wc, sizeof wc);
+        wc.lpfnWndProc = DefWindowProcA;
+        wc.hInstance = inst;
+        wc.lpszClassName = cls;
+        RegisterClassA(&wc);
+    }
+    if (!(w = CreateWindowExA(0, cls, cls, WS_POPUP, 0, 0, 32, 32, NULL, NULL, inst, NULL)) || !(d = GetDC(w))) {
+        check(0, "ms=%d: a dummy window", opt.ms);
+        if (w) DestroyWindow(w);
+        return 1;
+    }
+    ZeroMemory(&want, sizeof want);
+    want.nSize = sizeof want;
+    want.nVersion = 1;
+    want.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    want.iPixelType = PFD_TYPE_RGBA;
+    want.cColorBits = 24;
+    want.cDepthBits = 32;
+    ZeroMemory(&got, sizeof got);
+    if ((pf = ChoosePixelFormat(d, &want)) && DescribePixelFormat(d, pf, sizeof got, &got) && SetPixelFormat(d, pf, &got) &&
+        (r = p_wglCreateContext(d)) != NULL) {
+        if (p_wglMakeCurrent(d, r) && p_wglGetProcAddress) {
+            p_wglChoosePixelFormatARB = (void *)p_wglGetProcAddress("wglChoosePixelFormatARB");
+            p_wglGetExtensionsStringARB = (void *)p_wglGetProcAddress("wglGetExtensionsStringARB");
+            out("info ms=%d: under a dummy window's context (format %d): wglChoosePixelFormatARB %s, WGL string \"%s\"", opt.ms,
+                pf, p_wglChoosePixelFormatARB ? "there" : "not offered",
+                p_wglGetExtensionsStringARB ? p_wglGetExtensionsStringARB(d) : "(no wglGetExtensionsStringARB)");
+        }
+        p_wglMakeCurrent(NULL, NULL);
+        p_wglDeleteContext(r);
+    }
+    ReleaseDC(w, d);
+    DestroyWindow(w);
+    pump();
+    return !p_wglChoosePixelFormatARB;
+}
+
+/* ms=N: the format wglChoosePixelFormatARB puts first for the window (no
+ * context current); 0: none */
+static int ms_format(void)
+{
+    int il[] = { WGL_DRAW_TO_WINDOW_ARB, 1, WGL_SUPPORT_OPENGL_ARB, 1, WGL_DOUBLE_BUFFER_ARB, 1,
+                 WGL_ACCELERATION_ARB, WGL_FULL_ACCELERATION_ARB, WGL_PIXEL_TYPE_ARB, WGL_TYPE_RGBA_ARB,
+                 WGL_COLOR_BITS_ARB, 16, WGL_DEPTH_BITS_ARB, 24, WGL_SAMPLE_BUFFERS_ARB, 1, WGL_SAMPLES_ARB, 0, 0, 0 };
+    int f[4] = { 0, 0, 0, 0 };
+    UINT n = 0;
+    if (ms_pointers()) {
+        out("info ms=%d: no wglChoosePixelFormatARB: ChoosePixelFormat's format", opt.ms);
+        return 0;
+    }
+    if (GetDeviceCaps(dc, BITSPIXEL) > 16) il[11] = 24;
+    if (opt.ms > 0) il[17] = opt.ms;
+    else il[14] = 0;                    /* ms=0: no samples asked, the list ends before them */
+    if (!p_wglChoosePixelFormatARB(dc, il, NULL, 4, f, &n) || !n) {
+        out("info ms=%d: wglChoosePixelFormatARB gives no format (%lu formats, error %lu): ChoosePixelFormat's format", opt.ms,
+            (DWORD)n, GetLastError());
+        return 0;
+    }
+    out("info ms=%d: wglChoosePixelFormatARB with no context current: %lu formats, %d %d %d %d", opt.ms, (DWORD)n, f[0], f[1],
+        f[2], f[3]);
+    return f[0];
+}
+
 /* the window (full screen: the mode first, as the games do), its pixel
  * format and context; 0, or non-zero (said) */
 static int window_open(void)
@@ -350,7 +442,9 @@ static int window_open(void)
     want.cDepthBits = 32;
     want.iLayerType = PFD_MAIN_PLANE;
     ZeroMemory(&got, sizeof got);
-    if (!(pf = ChoosePixelFormat(dc, &want)) || !DescribePixelFormat(dc, pf, sizeof got, &got) || !SetPixelFormat(dc, pf, &got) ||
+    pf = opt.ms >= 0 ? ms_format() : 0;
+    if (!pf) pf = ChoosePixelFormat(dc, &want);
+    if (!pf || !DescribePixelFormat(dc, pf, sizeof got, &got) || !SetPixelFormat(dc, pf, &got) ||
         !(rc = p_wglCreateContext(dc)) || !p_wglMakeCurrent(dc, rc)) {
         check(0, "a pixel format and a context (format %d, error %lu)", pf, GetLastError());
         window_close();
@@ -362,6 +456,12 @@ static int window_open(void)
         opt.full ? "full screen" : "window", cw, ch, pf, (got.dwFlags & PFD_GENERIC_FORMAT) ? "generic" : "ICD", got.cColorBits,
         got.cDepthBits, got.cStencilBits, (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION),
         p_wglSwapIntervalEXT ? "there" : "not offered");
+    if (opt.ms >= 0) {
+        GLint sb = -1, sm = -1;
+        glGetIntegerv(GL_SAMPLE_BUFFERS, &sb);
+        glGetIntegerv(GL_SAMPLES, &sm);
+        out("info ms=%d: format %d, GL_SAMPLE_BUFFERS %d, GL_SAMPLES %d", opt.ms, pf, sb, sm);
+    }
     if (opt.interval >= 0) {
         if (p_wglSwapIntervalEXT) out("info wglSwapIntervalEXT(%d): %d", opt.interval, p_wglSwapIntervalEXT(opt.interval));
         else out("info interval=%d: the driver has no wglSwapIntervalEXT", opt.interval);
@@ -644,6 +744,7 @@ void WINAPI _start(void)
         else if (starts(a, "modes=")) { a += 6; opt.modes = 1; opt.mode_secs = number(&a); }
         else if (starts(a, "modes")) opt.modes = 1;
         else if (starts(a, "cycle=")) { a += 6; opt.cycle = number(&a); }
+        else if (starts(a, "ms=")) { a += 3; opt.ms = number(&a); }
         else if (*a >= '0' && *a <= '9') { opt.w = number(&a); if (*a) a++; opt.h = number(&a); }
         else out("info unknown argument \"%s\"", a);
     }
