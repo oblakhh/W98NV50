@@ -29,8 +29,23 @@
  *                                         each sample; with arguments the
  *                                         named groups so when `fsaa` is
  *                                         among them
+ *                                         docs/plans/msaa-plan.md WP2: every
+ *                                         group once more on a pixel format's
+ *                                         2, 4 and 8 samples (desc.samples,
+ *                                         gl_os.fsaa answering 0) in 64x48
+ *                                         bgra8 and 67x53 b5g6r5, and on 2x
+ *                                         beside the tab's 8x (the format
+ *                                         wins), the models covering each
+ *                                         sample (gls.app_ms); with arguments
+ *                                         the named groups so when `msaa` is
+ *                                         among them
  *   build/gl-gpu fsaa:N [group ...]     the named groups (none: all) at
  *                                         forced N (2, 4, 8) only
+ *   build/gl-gpu msaa:N [group ...]     the named groups (none: all) on a
+ *                                         pixel format's N samples only
+ *   build/gl-gpu msprobe [N] [part]     only the multisample probe
+ *                                         (msprobe.c: A1-A7 of the plan's
+ *                                         section 8, per sample)
  *   build/gl-gpu g3d3d [fmt=F] [path=P] [size=N] [deep] [srclayer]
  *                                         only the 3D texture storage probe
  *                                         (g3d3d.c: pushbuf/'s 3D chains, no
@@ -64,6 +79,7 @@
 #include "bringup.h"
 #include "g3d3d.h"
 #include "gdxt.h"
+#include "msprobe.h"
 #include "nv50core/core.h"
 #include "os/os.h"
 #include "hw/nv50_defs.h"
@@ -208,22 +224,35 @@ static void say(int ok, const char *what)
     printf("gl-gpu: %s %s\n", ok ? "ok  " : "FAIL", what);
 }
 
-struct config { u32 w, h, color, depth, stencil; const char *name; int clamp_spec; u32 aniso; u32 fsaa; };
+/* samples: the pixel format's (desc.samples; docs/plans/msaa-plan.md WP2) */
+struct config { u32 w, h, color, depth, stencil; const char *name; int clamp_spec; u32 aniso; u32 fsaa; u32 samples; };
 static const struct config configs[] = {
-    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8", 0, 0, 0 },
-    { 67, 53, GL_DRV_COLOR_BGRA8, 24, 8, "67x53 bgra8 d24s8", 0, 0, 0 },
-    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16", 0, 0, 0 },
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8", 0, 0, 0, 0 },
+    { 67, 53, GL_DRV_COLOR_BGRA8, 24, 8, "67x53 bgra8 d24s8", 0, 0, 0, 0 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16", 0, 0, 0, 0 },
 };
-static const struct config clamp_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 GlClampSpec", 1, 0, 0 };
-static const struct config aniso_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 aniso forced 16", 0, 16, 0 };
+static const struct config clamp_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 GlClampSpec", 1, 0, 0, 0 };
+static const struct config aniso_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 aniso forced 16", 0, 16, 0, 0 };
 /* G11: the driver's forced FSAA */
 static const struct config fsaa_configs[6] = {
-    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 2x", 0, 0, 2 },
-    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 2x", 0, 0, 2 },
-    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 4x", 0, 0, 4 },
-    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 4x", 0, 0, 4 },
-    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 8x", 0, 0, 8 },
-    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 8x", 0, 0, 8 },
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 2x", 0, 0, 2, 0 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 2x", 0, 0, 2, 0 },
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 4x", 0, 0, 4, 0 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 4x", 0, 0, 4, 0 },
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 8x", 0, 0, 8, 0 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 8x", 0, 0, 8, 0 },
+};
+/* docs/plans/msaa-plan.md WP2: a pixel format's samples, the tab's level
+ * not asked (gl_os.fsaa answering 0), and 2x beside the tab's 8x (P-D3) */
+#define N_MSAA 7
+static const struct config msaa_configs[N_MSAA] = {
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 msaa 2x", 0, 0, 0, 2 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 msaa 2x", 0, 0, 0, 2 },
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 msaa 4x", 0, 0, 0, 4 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 msaa 4x", 0, 0, 0, 4 },
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 msaa 8x", 0, 0, 0, 8 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 msaa 8x", 0, 0, 0, 8 },
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 msaa 2x, forced 8x", 0, 0, 8, 2 },
 };
 
 static int run_config(const struct config *k, const char *const *only, unsigned nonly)
@@ -237,8 +266,8 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
     d.color = k->color;
     d.depth_bits = k->depth;
     d.stencil_bits = k->stencil;
-    d.samples = 0;                      /* the plain formats' drawable; forced FSAA through gl_os.fsaa */
-    forced_fsaa = k->fsaa;              /* asked when the drawable's buffers are made */
+    d.samples = k->samples;             /* a pixel format's samples, or 0: forced FSAA through gl_os.fsaa */
+    forced_fsaa = k->fsaa;              /* asked when the drawable's buffers are made (not for a format's samples) */
     if (!(c = gl_drv_context_create()) || !(dr = gl_drv_drawable_create(&d)) || gl_drv_make_current(c, dr)) {
         forced_fsaa = 0;
         say(0, "a context and a drawable");
@@ -260,7 +289,12 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
     e.aniso_force = (int)k->aniso;
     forced_aniso = k->aniso;
     e.ms = (int)gl_drv_drawable_samples(dr);
-    if (k->fsaa && (u32)e.ms != k->fsaa) say(0, "the drawable at the forced FSAA level");
+    e.app_ms = gl_drv_drawable_app_ms(dr);
+    if (k->samples) {
+        if ((u32)e.ms != k->samples || !e.app_ms) say(0, "the drawable at its pixel format's samples (the tab not asked)");
+    } else if (k->fsaa && ((u32)e.ms != k->fsaa || e.app_ms)) {
+        say(0, "the drawable at the forced FSAA level");
+    }
     gls_run(&e, only, nonly);
     forced_aniso = 0;
     checks += e.checks;
@@ -408,12 +442,22 @@ int main(int argc, char **argv)
         nv50_core_close(&core);
         return 1;
     }
-    /* fsaa:N: the named groups at forced N only */
-    if (argc >= 2 && !strncmp(argv[1], "fsaa:", 5)) {
+    /* the multisample probe (msprobe.c, docs/plans/msaa-plan.md section 8) */
+    if (argc >= 2 && !strcmp(argv[1], "msprobe")) {
+        msprobe_run(argc - 2, argv + 2, &checks, &fails, &forced_fsaa);
+        if (gl_drv_lost()) say(0, "the channel hung (the hang dump is above)");
+        gl_drv_close();
+        nv50_core_close(&core);
+        printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);
+        return fails ? 1 : 0;
+    }
+    /* fsaa:N: the named groups at forced N only; msaa:N on a pixel format's N samples */
+    if (argc >= 2 && (!strncmp(argv[1], "fsaa:", 5) || !strncmp(argv[1], "msaa:", 5))) {
         u32 n = (u32)atoi(argv[1] + 5);
-        for (i = 0; i < 6 && !gl_drv_lost(); i++)
-            if (fsaa_configs[i].fsaa == n) {
-                run_config(&fsaa_configs[i], (const char *const *)(argv + 2), (unsigned)(argc - 2));
+        int app = argv[1][0] == 'm';
+        for (i = 0; i < (app ? N_MSAA : 6u) && !gl_drv_lost(); i++)
+            if (app ? msaa_configs[i].samples == n : fsaa_configs[i].fsaa == n) {
+                run_config(app ? &msaa_configs[i] : &fsaa_configs[i], (const char *const *)(argv + 2), (unsigned)(argc - 2));
             }
         if (gl_drv_lost()) say(0, "the channel hung (the hang dump is above)");
         gl_drv_close();
@@ -432,6 +476,15 @@ int main(int argc, char **argv)
             if (!strcmp(argv[i], "fsaa") || !strncmp(argv[i], "fsaa/", 5)) named = 1;
         for (i = 0; i < 6 && !gl_drv_lost() && (argc < 2 || named); i++)
             run_config(&fsaa_configs[i], (const char *const *)(argv + 1), (unsigned)(argc - 1));
+    }
+    /* a pixel format's samples (docs/plans/msaa-plan.md WP2): every group, or
+     * the named groups if msaa is among them */
+    {
+        int named = 0;
+        for (i = 1; i < (unsigned)argc; i++)
+            if (!strcmp(argv[i], "msaa") || !strncmp(argv[i], "msaa/", 5)) named = 1;
+        for (i = 0; i < N_MSAA && !gl_drv_lost() && (argc < 2 || named); i++)
+            run_config(&msaa_configs[i], (const char *const *)(argv + 1), (unsigned)(argc - 1));
     }
     /* GL_CLAMP to GL 1.1's letter: the GL opened again with the option, for
      * tex/wrap, tex13/border-clampspec (the border colour by base format)
