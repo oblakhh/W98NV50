@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * wgl.h - the WGL extensions' attribute names and values that the pixel
- * formats of nv50gl.dll answer (docs/plans/msaa-plan.md section 2):
+ * formats of nv50gl.dll answer (docs/history/plans/msaa-plan.md section 2):
  * WGL_ARB_pixel_format's attributes and their values, WGL_ARB_multisample's
  * two attributes. Values only, no Win32 type: gl/'s format table and its
  * matching (gl/caps.c, WP1's gl/pf.c) are portable and host-tested, the

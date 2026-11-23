@@ -83,7 +83,7 @@ at 1.1.0 (`docs/compat.md` "The OpenGL programs at GL 1.3.0"). **OpenGL
 `gl13` (`docs/open-points.md`, "Owner"), two were decided on 2026-11-23:
 S3TC comes back, and then multisample pixel formats through
 `WGL_ARB_pixel_format` beside the tab's forced FSAA (plan
-`docs/plans/msaa-plan.md`, branch `gl-msaa` from `gl-s3tc`). **S3TC is
+`docs/history/plans/msaa-plan.md`, branch `gl-msaa` from `gl-s3tc`). **S3TC is
 complete** on branch `gl-s3tc` (from `gl13`; 2026-11-23):
 `GL_ARB_texture_compression`, `GL_EXT_texture_compression_s3tc` and
 `GL_S3_s3tc` reported, the four formats on 2D textures and cube maps,

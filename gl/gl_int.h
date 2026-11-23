@@ -112,7 +112,7 @@ struct gl_mat { GLfloat m[16]; };   /* column-major, GL's layout: m[col * 4 + ro
 #define GL_D_TEX       0x0400u      /* texture bindings and enables (tex.c gl_tex_validate) */
 #define GL_D_STIPPLE   0x0800u      /* the polygon stipple's pattern (hwstate.c: its rows follow the drawable's height) */
 #define GL_D_MS        0x1000u      /* multisample rasterization, alpha to coverage and to one, the sample mask, the
-                                     * point rule (hwstate.c ms: GL 1.3 3.2.1, 4.1.3; docs/plans/msaa-plan.md WP2) */
+                                     * point rule (hwstate.c ms: GL 1.3 3.2.1, 4.1.3; docs/history/plans/msaa-plan.md WP2) */
 #define GL_D_ALL       0x1fffu
 
 /* glEnable flags gl/ keeps (bit numbers) */
@@ -134,7 +134,7 @@ enum gl_cap {
      * (GL_TEXTURE_BIT, GL_ENABLE_BIT; WP3); the multisample ones are
      * GL_MULTISAMPLE_BIT's and GL_ENABLE_BIT's (1.3 4.1.3; WP6),
      * GLC_MULTISAMPLE initially on; drawn on a pixel format's sample
-     * buffers (hwstate.c's GL_D_MS; docs/plans/msaa-plan.md WP2) */
+     * buffers (hwstate.c's GL_D_MS; docs/history/plans/msaa-plan.md WP2) */
     GLC_TEXTURE_3D, GLC_MULTISAMPLE, GLC_SAMPLE_ALPHA_TO_COVERAGE, GLC_SAMPLE_ALPHA_TO_ONE, GLC_SAMPLE_COVERAGE,
     GLC_COUNT,                      /* the enables of gl_state.en and unit_en (u64 words: at most 64) */
     /* the evaluator map enables (5.1; GL_ENABLE_BIT, GL_EVAL_BIT): bits of
@@ -152,7 +152,7 @@ enum gl_cap {
  * GL 1.2's WP3: GL_TEXTURE_3D (tex.c); GL 1.3's WP6: the four multisample
  * enables, which have no effect without a multisample buffer (1.3 3.2.1,
  * 4.1.3) and have one on a pixel format's sample buffers
- * (docs/plans/msaa-plan.md WP2, hwstate.c): nothing to log */
+ * (docs/history/plans/msaa-plan.md WP2, hwstate.c): nothing to log */
 #define GLC_DRAWN_MASK ((1ull << GLC_AUTO_NORMAL) | (1ull << GLC_LINE_STIPPLE) | (1ull << GLC_POLYGON_STIPPLE) | \
                         (1ull << GLC_POLYGON_SMOOTH) | (1ull << GLC_COLOR_LOGIC_OP) | (1ull << GLC_TEXTURE_3D) | \
                         (1ull << GLC_MULTISAMPLE) | (1ull << GLC_SAMPLE_ALPHA_TO_COVERAGE) | \
@@ -651,7 +651,7 @@ struct gl_drawable {
                                      * 8x resolve's 2w x h intermediate; none at 1x */
     u32 ms, ms_x, ms_y;             /* samples a pixel (1, 2, 4, 8) and the block a pixel takes (core/msaa.h) */
     u32 app_ms;                     /* 1: the samples are the pixel format's (d.samples), GL sees them
-                                     * (GL_SAMPLE_BUFFERS 1, GL_SAMPLES ms; docs/plans/msaa-plan.md P-D3); 0: none,
+                                     * (GL_SAMPLE_BUFFERS 1, GL_SAMPLES ms; docs/history/plans/msaa-plan.md P-D3); 0: none,
                                      * or the tab's forced FSAA below GL */
     u32 ms_dirty;                   /* drawn into since the last resolve into `color` (fb.c gl_fb_resolve) */
     u64 bytes;                      /* VRAM the buffers take */
@@ -1319,7 +1319,7 @@ void gl_hw_emit(struct gl_context *c, u32 dirty);
  * glSampleCoverage's mask while multisampling is in effect with
  * GL_SAMPLE_COVERAGE on, else every sample (0xffff) */
 u32  gl_hw_sample_mask(const struct gl_context *c);
-/* glSampleCoverage's mask at `samples` (docs/plans/msaa-plan.md P-D8, Mesa's
+/* glSampleCoverage's mask at `samples` (docs/history/plans/msaa-plan.md P-D8, Mesa's
  * st_atom_msaa.c): the lowest floor(value x samples) samples, the others
  * under `invert`; bit n is sample n (docs/hw/3d.md "Multisampling") */
 u32  gl_ms_coverage_mask(u32 samples, GLfloat value, GLboolean invert);

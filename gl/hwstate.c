@@ -155,7 +155,7 @@ u32 gl_hw_sample_mask(const struct gl_context *c)
     return gl_ms_coverage_mask(c->dr->ms, c->st.sample_coverage, c->st.sample_invert);
 }
 
-/* The GL_D_MS group (docs/plans/msaa-plan.md WP2): Mesa's
+/* The GL_D_MS group (docs/history/plans/msaa-plan.md WP2): Mesa's
  * nv50_rasterizer_state_create MULTISAMPLE_ENABLE (state.c:259),
  * nv50_blend_state_create MULTISAMPLE_CTRL (state.c:196-201) and
  * nv50_validate_sample_mask (state_validate.c:412) with

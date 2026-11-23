@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* test_gl_pf.c - the pixel formats' descriptors, their WGL attributes and
- * wglChoosePixelFormatARB's matching (gl/pf.c; docs/plans/msaa-plan.md WP1):
+ * wglChoosePixelFormatARB's matching (gl/pf.c; docs/history/plans/msaa-plan.md WP1):
  * every attribute of every format at both colour formats, with the formats
  * with samples (the build's rows: reported, or pending and counted under
  * GL_OPT_EXT_TEST) and without them (GlMsFormats = 0, or a build that

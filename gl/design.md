@@ -1428,7 +1428,7 @@ Deliberate, each logged once where a program can run into it:
   value clamped to [0, 1], the invert kept) are kept, answered and
   pushed and have no effect; the tab's forced FSAA stays invisible to GL
   there (`glDisable(GL_MULTISAMPLE)` does not turn it off; P4 of
-  `docs/plans/msaa-plan.md`). On a format with samples: fewer samples
+  `docs/history/plans/msaa-plan.md`). On a format with samples: fewer samples
   than the format names when the buffers do not fit, logged (P1);
   `WGL_NUMBER_PIXEL_FORMATS_ARB` counts the ICD's formats only (P2); the
   coverage mask takes the same samples at every pixel, no dither (P3);

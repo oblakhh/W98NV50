@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_msaa.c - the scenes of the multisample pixel formats
- * (docs/plans/msaa-plan.md section 5; GL 1.3 3.2.1, 3.3-3.5's multisample
+ * (docs/history/plans/msaa-plan.md section 5; GL 1.3 3.2.1, 3.3-3.5's multisample
  * rasterization, 4.1.3, 4.2.3, 4.3, ARB_multisample): the group `msaa`,
  * walked after s3tc.
  *

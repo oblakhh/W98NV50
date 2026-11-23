@@ -32,7 +32,7 @@ struct gl_drawable_desc {
     u32 color;                      /* GL_DRV_COLOR_* */
     u32 depth_bits;                 /* what the pixel format says (0, 16, 24); the buffer is Z32_FLOAT */
     u32 stencil_bits;               /* 0 or 8 */
-    /* the samples a pixel the pixel format names (docs/plans/msaa-plan.md
+    /* the samples a pixel the pixel format names (docs/history/plans/msaa-plan.md
      * 3.5, P-D3): 2, 4, 8: the drawable's buffers at that level (one level
      * lower at a time when they do not fit, P-D10), the tab's forced FSAA
      * not asked, GL sees them (GL_SAMPLE_BUFFERS, GL_MULTISAMPLE; WP2);
@@ -91,14 +91,14 @@ gl_proc gl_drv_get_proc(const char *name);
 /* is gl/caps.c's row `name` in force (reported, or pending under
  * GL_OPT_EXT_TEST): the shell's own functions of a WGL row
  * (wglGetExtensionsStringARB, ...: gl32/wgl.c) are handed out by
- * DrvGetProcAddress only while it is (docs/plans/msaa-plan.md WP1; gl/pf.c).
+ * DrvGetProcAddress only while it is (docs/history/plans/msaa-plan.md WP1; gl/pf.c).
  * Usable before gl_drv_open and after gl_drv_close */
 int gl_drv_has_ext(const char *name);
 /* the GL version in force: 11, 12 or 13 (gl/caps.c gl_caps_core; under
  * GL_OPT_EXT_TEST the version built, else the one GL_VERSION names) */
 int gl_drv_core(void);
 
-/* The pixel formats gl/caps.c reports (rule 1; docs/plans/msaa-plan.md
+/* The pixel formats gl/caps.c reports (rule 1; docs/history/plans/msaa-plan.md
  * 3.2): format i (1..gl_caps_pf_count()) is gl_caps_pf(i), NULL beyond.
  * The plain formats first, the ones with samples after them (P-D1), the
  * latter counted only under GL_OPT_EXT_TEST until they are reported. What

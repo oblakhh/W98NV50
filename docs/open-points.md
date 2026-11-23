@@ -47,7 +47,7 @@ runtime · Applications · Tools, tests and environment
   decided, the branches merged or changed. Evidence:
   `docs/history/plans/gl11-plan.md` 9,
   `docs/history/plans/gl13-plan.md` 10,
-  `docs/history/plans/s3tc-plan.md` 10, `docs/plans/msaa-plan.md` 10;
+  `docs/history/plans/s3tc-plan.md` 10, `docs/history/plans/msaa-plan.md` 10;
   `docs/roadmap.md` item 2.
 - **Rule 6 and the shadow framebuffer's copy.** The shadow framebuffer
   (roadmap item 4) copies a DOS program's dirty pages into VRAM from
@@ -849,7 +849,7 @@ known of each is there and in `docs/ddi/runtime.md`.
   format has its colour 24 and alpha 8: its plain format is expected),
   Soldier of Fortune II at `r_ext_multisample` 2 and 8, at 16 bpp and
   beside the tab's FSAA (the format's samples should win, P-D3 of
-  `docs/plans/msaa-plan.md`), a game's frame rate with a format's
+  `docs/history/plans/msaa-plan.md`), a game's frame rate with a format's
   samples, the test PC (the VM's runs and gltest's `wgl` and `msaa:N`
   cases at 32 and 16 bpp have run). Closes when: run once and recorded
   in `docs/compat.md` "Multisample pixel formats in the OpenGL

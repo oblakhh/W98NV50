@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * wgl.c - the WGL extensions' functions of nv50gl.dll
- * (docs/plans/msaa-plan.md WP1, P-D4, P-D5): wglGetExtensionsStringARB and
+ * (docs/history/plans/msaa-plan.md WP1, P-D4, P-D5): wglGetExtensionsStringARB and
  * wglGetExtensionsStringEXT (WGL_ARB_extensions_string,
  * WGL_EXT_extensions_string), wglGetPixelFormatAttribivARB,
  * wglGetPixelFormatAttribfvARB and wglChoosePixelFormatARB

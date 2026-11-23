@@ -62,7 +62,7 @@ static void stencil_quad(struct gl_context *c)
  * write masks apply; "Clearing the Multisample Buffer"): the sample mask
  * glSampleCoverage makes (hwstate.c, gl_hw_sample_mask) is every sample
  * around the clear, as the Direct3D HAL clears its targets
- * (docs/plans/msaa-plan.md WP2). */
+ * (docs/history/plans/msaa-plan.md WP2). */
 void gli_Clear(struct gl_context *c, GLbitfield mask)
 {
     struct gl_drawable *dr;

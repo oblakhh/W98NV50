@@ -306,7 +306,7 @@ def derive_ext(name, params, impl):
     m = re.match(r"^((?:Get)?Compressed\w+)ARB$", name)
     if m and m.group(1) in impl:
         return m.group(1), [nm for _, nm in split_params(params)]
-    # GL_ARB_multisample (docs/plans/msaa-plan.md 3.4): glSampleCoverageARB is GL 1.3's
+    # GL_ARB_multisample (docs/history/plans/msaa-plan.md 3.4): glSampleCoverageARB is GL 1.3's
     # glSampleCoverage (compiled into lists as it is)
     if name == "SampleCoverageARB" and "SampleCoverage" in impl:
         return "SampleCoverage", [nm for _, nm in split_params(params)]
@@ -894,7 +894,7 @@ def check_ref(repo):
                 mine += 1
     print("gldispatch check-ref: %d enum values of gl/glapi.h equal Mesa's GL/gl.h" % mine)
     # the WGL attribute names and values of gl/wgl.h against Mesa's GL/wglext.h
-    # (docs/plans/msaa-plan.md 3.4)
+    # (docs/history/plans/msaa-plan.md 3.4)
     wref = {}
     with open(os.path.join(repo, "ref/mesa/include/GL/wglext.h"), encoding="latin-1") as f:
         for line in f:

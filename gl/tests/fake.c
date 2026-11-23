@@ -112,7 +112,7 @@ static void ms_shifts(const struct fake *f, u32 *sx, u32 *sy)
     *sy = mode >= NV50_3D_MULTISAMPLE_MODE_2X2 ? 1 : 0;
 }
 
-/* docs/plans/msaa-plan.md WP2: does the clear reach element (x, y)? Its
+/* docs/history/plans/msaa-plan.md WP2: does the clear reach element (x, y)? Its
  * sample's bit of MSAA_MASK(0) (bit n sample n, docs/hw/3d.md
  * "Multisampling"). Whether the card applies the mask to CLEAR_BUFFERS is
  * not measured (the HAL and gl/ clear under every sample); the fake takes

@@ -13,7 +13,7 @@
  * reads the mean of the samples and stencil the centremost one; a level
  * that does not fit the VRAM gl_os.vram_free reports, the engines' 8192
  * elements or BO_ALLOC falls back one level at a time, logged; at 1x
- * nothing of it happens. Since docs/plans/msaa-plan.md WP0 also
+ * nothing of it happens. Since docs/history/plans/msaa-plan.md WP0 also
  * g3d_ms_ctrl's MULTISAMPLE_CTRL and the scenes' sample positions
  * (gls.pos: the caller's, or core/msaa.h's when it gives none). Since its
  * WP2 a pixel format's samples (desc.samples): the same buffers at the
@@ -381,7 +381,7 @@ static void compression(void)
     setup_fsaa = 0;
 }
 
-/* MULTISAMPLE_CTRL (docs/plans/msaa-plan.md 3.5): g3d_init leaves 0, and
+/* MULTISAMPLE_CTRL (docs/history/plans/msaa-plan.md 3.5): g3d_init leaves 0, and
  * g3d_ms_ctrl's two flags are bits 0 and 4 (Mesa nv50_state.c:196-201).
  * gl/ does not send it yet (the plan's WP2) */
 static void ms_ctrl(void)
@@ -403,7 +403,7 @@ static void ms_ctrl(void)
     teardown();
 }
 
-/* the scenes' sample positions (docs/plans/msaa-plan.md 3.6): gls_run takes
+/* the scenes' sample positions (docs/history/plans/msaa-plan.md 3.6): gls_run takes
  * gls.pos as the caller gives it (gl-ref: Mesa's), and core/msaa.h's, the
  * card's, when the caller leaves it 0, in GL window coordinates */
 static gl_proc pos_proc(void *ctx, const char *name)
@@ -513,7 +513,7 @@ static void fallback(void)
     setup_fsaa = 0;
 }
 
-/* ------------------------------------------------------------ a pixel format's samples (docs/plans/msaa-plan.md WP2) */
+/* ------------------------------------------------------------ a pixel format's samples (docs/history/plans/msaa-plan.md WP2) */
 
 #define SC(v, inv) ((gl_pfn_SampleCoverage)gl_ext_table[GL_X_SampleCoverage])((GLfloat)(v), (GLboolean)(inv))
 

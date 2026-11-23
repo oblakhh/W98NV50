@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * pf.h - the pixel formats as a shell offers them (docs/plans/msaa-plan.md
+ * pf.h - the pixel formats as a shell offers them (docs/history/plans/msaa-plan.md
  * WP1, P-D1, P-D5, P-D6, P-D9): the descriptor of each format at the
  * desktop's colour format, every attribute of WGL_ARB_pixel_format and
  * WGL_ARB_multisample, and wglChoosePixelFormatARB's matching and order.

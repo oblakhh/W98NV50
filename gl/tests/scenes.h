@@ -438,7 +438,7 @@ struct gls_gl {
     gl_pfn_CompressedTexSubImage2DARB CompressedTexSubImage2DARB;
     gl_pfn_CompressedTexSubImage1DARB CompressedTexSubImage1DARB;
     gl_pfn_GetCompressedTexImageARB GetCompressedTexImageARB;
-    /* GL_ARB_multisample's name of glSampleCoverage (docs/plans/msaa-plan.md
+    /* GL_ARB_multisample's name of glSampleCoverage (docs/history/plans/msaa-plan.md
      * 3.4), bound the same way: NULL while its row is not given */
     gl_pfn_SampleCoverageARB SampleCoverageARB;
 };
@@ -493,7 +493,7 @@ struct gls {
      * group judges the edges by the samples each pixel has inside */
     int ms;
     /* the drawable has sample buffers GL sees (GL_SAMPLE_BUFFERS 1;
-     * docs/plans/msaa-plan.md 3.6): gl-ref's multisample objects, a pixel
+     * docs/history/plans/msaa-plan.md 3.6): gl-ref's multisample objects, a pixel
      * format with samples (the plan's WP2: gl-gpu's msaa configurations,
      * gltest's msaa windows); 0: none, or forced FSAA below GL (ms alone).
      * A scene that asserts GL 1.3 4.1.3's "no effect without a multisample

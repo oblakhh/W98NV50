@@ -175,7 +175,7 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         return 1;
     case GL_SAMPLE_BUFFERS: case GL_SAMPLES:
         /* the drawable's sample buffers as its pixel format has them
-         * (docs/plans/msaa-plan.md WP2): 1 and its samples (P-D10: what the
+         * (docs/history/plans/msaa-plan.md WP2): 1 and its samples (P-D10: what the
          * buffers got); 0 and 0 without, the tab's forced FSAA included (P4) */
         if (!gl_caps_core(13)) break;
         if (c->dr && c->dr->app_ms) gl_set1(r, GL_K_INT, pname == GL_SAMPLE_BUFFERS ? 1.0 : (GLdouble)c->dr->ms);

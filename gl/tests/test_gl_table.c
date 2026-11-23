@@ -187,7 +187,7 @@ int main(void)
         CHECKF(v == 0.25f && b == GL_TRUE && G(GetError)() == GL_NO_ERROR, "glSampleCoverageARB: %g %u", v, b);
     }
     gl_scr.options &= ~GL_OPT_EXT_TEST;
-    /* The WGL string (docs/plans/msaa-plan.md 3.3): the reported rows that
+    /* The WGL string (docs/history/plans/msaa-plan.md 3.3): the reported rows that
      * name it (WGL_EXT_swap_control in both strings, the WGL_ARB ones in it
      * alone), in byte order, one space between two names, none at the end;
      * the pending ones neither in it nor in GL_EXTENSIONS, also under
@@ -223,7 +223,7 @@ int main(void)
         CHECK(!strcmp(gl_caps_wgl_string(), ""));
         gl_scr.options &= ~GL_OPT_CORE_ONLY;
     }
-    /* The pixel formats (docs/plans/msaa-plan.md 3.2): the three plain ones
+    /* The pixel formats (docs/history/plans/msaa-plan.md 3.2): the three plain ones
      * of today (gl32 offers these, never counting the pending ones), the
      * nine with samples after them under GL_OPT_EXT_TEST, each the twin of
      * the plain format three by three before it */

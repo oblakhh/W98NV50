@@ -65,7 +65,7 @@
  *            error, the picture against the system's software renderer
  *            on a generic format drawing the same, the Arial bitmaps also
  *            against GDI's glyph bitmaps (GetGlyphOutline)
- *   wgl      the WGL extensions' functions (docs/plans/msaa-plan.md WP1),
+ *   wgl      the WGL extensions' functions (docs/history/plans/msaa-plan.md WP1),
  *            their pointers taken under a dummy window's context that is
  *            then deleted (the calls run with no context current unless a
  *            case says otherwise; a build without the WGL rows gives none
@@ -94,7 +94,7 @@
  *                        the tab's FSAA at 8x (SETTINGS_SET, put back):
  *                        the formats with samples keep theirs, the plain
  *                        ones none GL sees, and a 2x window's edges show 2
- *                        samples (msaa/wins; docs/plans/msaa-plan.md P-D3)
+ *                        samples (msaa/wins; docs/history/plans/msaa-plan.md P-D3)
  *   dxtspeed the S3TC encoder's speed in this guest (docs/history/plans/s3tc-plan.md
  *            T6; only when named): glTexImage2D of 256x256 RGBA images
  *            (gradients and noise, as game textures are) into each S3TC
@@ -130,7 +130,7 @@
  *            sample at that level, the settings put back; `fsaa:N` one
  *            level. The other runs take the setting as found (the models
  *            too)
- *   msaa:N   a pixel format's N samples (docs/plans/msaa-plan.md WP2; N 2,
+ *   msaa:N   a pixel format's N samples (docs/history/plans/msaa-plan.md WP2; N 2,
  *            4, 8): the named scene groups (none: every group, the msaa
  *            group among them) on the three windows on the twins of
  *            formats 1, 1 and 3 with N samples (formats 4 to 12), the
@@ -324,7 +324,7 @@ static int open_window(struct win *x, int w, int h, int pf, const char *what)
     x->e.print = print;
     x->e.aniso_force = scene_aniso;
     x->e.ms = scene_fsaa;
-    /* a pixel format's sample buffers (docs/plans/msaa-plan.md WP2): as GL
+    /* a pixel format's sample buffers (docs/history/plans/msaa-plan.md WP2): as GL
      * says them; such a format's drawable is not forced by the tab (P-D3),
      * so a fall back to one sample leaves one */
     {
@@ -459,7 +459,7 @@ static void pf(void)
     }
     out("info pf: desktop %d bpp", bpp);
     n = list_formats(dc, &total);
-    /* three, or twelve with the formats with samples (docs/plans/msaa-plan.md
+    /* three, or twelve with the formats with samples (docs/history/plans/msaa-plan.md
      * P-D1: after the plain ones, each describing as its twin) */
     check(n == 3 || n == 12, "pf: the driver's formats lead the list (%d: 3, or 12 with the formats with samples), %d generic "
           "ones follow", n, total - (n > 0 ? n : -n));
@@ -1488,7 +1488,7 @@ static void getproc(void)
 
 /* ------------------------------------------------------------ wgl */
 
-/* The WGL extensions' functions (docs/plans/msaa-plan.md WP1): the five
+/* The WGL extensions' functions (docs/history/plans/msaa-plan.md WP1): the five
  * that DrvGetProcAddress hands out while their rows are in force. Each
  * case takes the pointers as a program does, under a dummy window's
  * context on format 1, deletes that context and window (the last context:

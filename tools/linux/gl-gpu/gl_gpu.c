@@ -29,7 +29,7 @@
  *                                         each sample; with arguments the
  *                                         named groups so when `fsaa` is
  *                                         among them
- *                                         docs/plans/msaa-plan.md WP2: every
+ *                                         docs/history/plans/msaa-plan.md WP2: every
  *                                         group once more on a pixel format's
  *                                         2, 4 and 8 samples (desc.samples,
  *                                         gl_os.fsaa answering 0) in 64x48
@@ -224,7 +224,7 @@ static void say(int ok, const char *what)
     printf("gl-gpu: %s %s\n", ok ? "ok  " : "FAIL", what);
 }
 
-/* samples: the pixel format's (desc.samples; docs/plans/msaa-plan.md WP2) */
+/* samples: the pixel format's (desc.samples; docs/history/plans/msaa-plan.md WP2) */
 struct config { u32 w, h, color, depth, stencil; const char *name; int clamp_spec; u32 aniso; u32 fsaa; u32 samples; };
 static const struct config configs[] = {
     { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8", 0, 0, 0, 0 },
@@ -242,7 +242,7 @@ static const struct config fsaa_configs[6] = {
     { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 8x", 0, 0, 8, 0 },
     { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 8x", 0, 0, 8, 0 },
 };
-/* docs/plans/msaa-plan.md WP2: a pixel format's samples, the tab's level
+/* docs/history/plans/msaa-plan.md WP2: a pixel format's samples, the tab's level
  * not asked (gl_os.fsaa answering 0), and 2x beside the tab's 8x (P-D3) */
 #define N_MSAA 7
 static const struct config msaa_configs[N_MSAA] = {
@@ -442,7 +442,7 @@ int main(int argc, char **argv)
         nv50_core_close(&core);
         return 1;
     }
-    /* the multisample probe (msprobe.c, docs/plans/msaa-plan.md section 8) */
+    /* the multisample probe (msprobe.c, docs/history/plans/msaa-plan.md section 8) */
     if (argc >= 2 && !strcmp(argv[1], "msprobe")) {
         msprobe_run(argc - 2, argv + 2, &checks, &fails, &forced_fsaa);
         if (gl_drv_lost()) say(0, "the channel hung (the hang dump is above)");
@@ -477,7 +477,7 @@ int main(int argc, char **argv)
         for (i = 0; i < 6 && !gl_drv_lost() && (argc < 2 || named); i++)
             run_config(&fsaa_configs[i], (const char *const *)(argv + 1), (unsigned)(argc - 1));
     }
-    /* a pixel format's samples (docs/plans/msaa-plan.md WP2): every group, or
+    /* a pixel format's samples (docs/history/plans/msaa-plan.md WP2): every group, or
      * the named groups if msaa is among them */
     {
         int named = 0;

@@ -54,7 +54,7 @@
  * 8192 elements, or BO_ALLOC refuses them; a changed setting applies to
  * the next drawable or size.
  *
- * A pixel format's samples (docs/plans/msaa-plan.md WP2; desc.samples 2,
+ * A pixel format's samples (docs/history/plans/msaa-plan.md WP2; desc.samples 2,
  * 4, 8): the same buffers at the format's level, made by the same code
  * and falling back the same way, one level at a time, logged (P-D10, P1);
  * the tab's level is not asked (P-D3: the application's format wins).

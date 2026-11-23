@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * pf.c - the pixel formats' descriptors, their WGL attributes and
- * wglChoosePixelFormatARB's matching (pf.h; docs/plans/msaa-plan.md WP1).
+ * wglChoosePixelFormatARB's matching (pf.h; docs/history/plans/msaa-plan.md WP1).
  * The rows are gl/caps.c's (gl_caps_pf); the order of a choice is Mesa's
  * (ref/mesa/src/gallium/frontends/wgl/stw_ext_pixelformat.c, read for the
  * semantics: the same criteria, weights and ties).

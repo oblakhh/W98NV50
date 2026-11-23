@@ -40,7 +40,7 @@
  *   cycle=N      N times full screen at the mode given and back to the
  *                window, 2 s each, the picture checked in both
  *   ms=N         the window's pixel format through wglChoosePixelFormatARB
- *                (docs/plans/msaa-plan.md WP1) with N samples (0: none
+ *                (docs/history/plans/msaa-plan.md WP1) with N samples (0: none
  *                asked), its pointer taken the way NeHe 46 and Soldier of
  *                Fortune II take it: under a dummy window's context that
  *                is deleted before the real window's format is chosen;

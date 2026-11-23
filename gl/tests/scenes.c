@@ -229,7 +229,7 @@ static const struct { const char *name; unsigned off; } vnames[] = {
     B(CompressedTexImage3DARB), B(CompressedTexImage2DARB), B(CompressedTexImage1DARB),
     B(CompressedTexSubImage3DARB), B(CompressedTexSubImage2DARB), B(CompressedTexSubImage1DARB),
     B(GetCompressedTexImageARB),
-    /* GL_ARB_multisample's name (docs/plans/msaa-plan.md 3.4): NULL while its row is not given */
+    /* GL_ARB_multisample's name (docs/history/plans/msaa-plan.md 3.4): NULL while its row is not given */
     B(SampleCoverageARB),
 };
 #undef B
@@ -9910,7 +9910,7 @@ static const struct {
     { gls_scenes_tex13, gls_reset_tex13 },
     /* S3TC (docs/history/plans/s3tc-plan.md 3.7, 5) */
     { gls_scenes_s3tc, gls_reset_s3tc },
-    /* multisample pixel formats (docs/plans/msaa-plan.md 3.6, 5) */
+    /* multisample pixel formats (docs/history/plans/msaa-plan.md 3.6, 5) */
     { gls_scenes_msaa, gls_reset_msaa },
 };
 

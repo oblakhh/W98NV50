@@ -12,7 +12,7 @@
  *                                         framebuffer object of 4 and one
  *                                         of 8 samples (below)
  *
- * The multisample objects (docs/plans/msaa-plan.md 3.7): llvmpipe has EGL
+ * The multisample objects (docs/history/plans/msaa-plan.md 3.7): llvmpipe has EGL
  * pbuffer configurations with 4 and 8 samples, but glReadPixels from such a
  * pbuffer fails ("no readbuffer"), so the scenes draw into a framebuffer
  * object of 4 or 8 samples (glRenderbufferStorageMultisample: RGBA8 and
@@ -242,14 +242,14 @@ static const struct { const char *scene, *why; } known[] = {
     { "s3tc/replaced glTexImage3D", "Mesa takes S3TC in 3D textures where its ES 3 compatibility is on and "
                                     "compresses them; 3.8.1 lets a GL that cannot replace the format by its base "
                                     "format, as gl/ does (the plan's D7)" },
-    /* docs/plans/msaa-plan.md WP2, 2026-11-23, Mesa 26.0.8 */
+    /* docs/history/plans/msaa-plan.md WP2, 2026-11-23, Mesa 26.0.8 */
     { "msaa/smooth point ", "llvmpipe draws GL_POINT_SMOOTH points aliased where it smooths at all (as "
                             "wide/smooth-points)" },
     { "msaa/smooth polygon ", "llvmpipe draws GL_POLYGON_SMOOTH polygons aliased (as wide/smooth-polygons)" },
 };
 
 /* the same in the multisample objects only (configurations named "msaa";
- * docs/plans/msaa-plan.md WP0, 2026-11-23, Mesa 26.0.8) */
+ * docs/history/plans/msaa-plan.md WP0, 2026-11-23, Mesa 26.0.8) */
 static const struct { const char *scene, *why; } known_ms[] = {
     { "read/depth quads at 0.3 and from 0.1 to 0.9", "gl-ref's resolve blits depth as one sample, Mesa's choice "
       "(sample 0, off the pixel's centre); gl/ reads the mean of a pixel's samples, the plane's depth at its centre "
@@ -260,7 +260,7 @@ static const struct { const char *scene, *why; } known_ms[] = {
       "group whose zoomed rectangle holds the pixel's centre for every sample (gl/'s forced FSAA writes every "
       "sample so, the plan's P-D11), where 1.3 3.6.6 makes a fragment of each group for the samples inside its "
       "rectangle" },
-    /* docs/plans/msaa-plan.md WP2, 2026-11-23, Mesa 26.0.8 */
+    /* docs/history/plans/msaa-plan.md WP2, 2026-11-23, Mesa 26.0.8 */
     { "msaa/read depth: drawn by samples", "as read/depth quads at 0.3 and from 0.1 to 0.9: one sample through the "
       "blit, not the mean" },
     { "msaa/drawpix under glSampleCoverage(0.5)", "Mesa's glDrawPixels writes every sample whatever "
@@ -612,7 +612,7 @@ struct config { int w, h, samples; const char *name; };
 static const struct config configs[] = {
     { 64, 48, 0, "64x48 rgba8 d24s8 llvmpipe" },
     { 67, 53, 0, "67x53 rgba8 d24s8 llvmpipe" },
-    /* the multisample objects (docs/plans/msaa-plan.md 3.7); llvmpipe has
+    /* the multisample objects (docs/history/plans/msaa-plan.md 3.7); llvmpipe has
      * no 2x (a request for 2 gets 4) */
     { 64, 48, 4, "64x48 rgba8 d24s8 llvmpipe msaa 4x" },
     { 64, 48, 8, "64x48 rgba8 d24s8 llvmpipe msaa 8x" },

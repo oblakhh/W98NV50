@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * msprobe.c - gl-gpu msprobe: what the card does with a pixel format's
- * samples (docs/plans/msaa-plan.md WP2, section 8, A1-A7), kept as a test.
+ * samples (docs/history/plans/msaa-plan.md WP2, section 8, A1-A7), kept as a test.
  * gl/ draws through its GL entries into a drawable of 2, 4 or 8 samples
  * (desc.samples, 64x32 BGRA8 d24s8); then the multisampled colour buffer
  * is copied raw by M2MF into the staging buffer and judged per sample

@@ -2438,7 +2438,7 @@ Fortune II with `r_ext_multisample 4` ask through
 `wglChoosePixelFormatARB`, get a 4x format and draw antialiased edges;
 lesson 46's key turns `GL_MULTISAMPLE` off and on. Frame rates equal
 the build's without the rows, run back to back.** The MV step of
-`docs/plans/msaa-plan.md` (section 5): each program run in the reference
+`docs/history/plans/msaa-plan.md` (section 5): each program run in the reference
 VM with card B on the build that reports the five rows and the nine
 formats (2026-11-23). Logs, scripts and pictures are not in the
 repository.

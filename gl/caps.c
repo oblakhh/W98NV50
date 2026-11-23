@@ -45,7 +45,7 @@
  * G22: GL_EXT_rescale_normal after them (that game's renderer enables
  * GL_RESCALE_NORMAL without asking).
  *
- * Multisample pixel formats (docs/plans/msaa-plan.md WP0): the pixel
+ * Multisample pixel formats (docs/history/plans/msaa-plan.md WP0): the pixel
  * formats are rows too (pfs[], pending_pfs[]: gl_caps_pf, which gl32
  * offers), a row names the string it belongs to (GL_EXTENSIONS, the WGL
  * string of wglGetExtensionsStringARB/EXT, or both: gl_caps_wgl_string);
@@ -226,7 +226,7 @@ const struct gl_limit *gl_caps_limit(GLenum pname)
  * extension there), a WGL row's from its procs (wgl functions are not in
  * the generated table). */
 struct gl_ext_proc { const char *name; gl_proc proc; };
-/* which string names a row (docs/plans/msaa-plan.md 3.3): GL_EXTENSIONS
+/* which string names a row (docs/history/plans/msaa-plan.md 3.3): GL_EXTENSIONS
  * (the default, 0), the WGL string of wglGetExtensionsStringARB/EXT
  * (gl_caps_wgl_string), or both (WGL_EXT_swap_control: Quake 2 and the
  * Serious Engine look for it in GL_EXTENSIONS: the plan's P-D7, WP0's reading) */
@@ -363,7 +363,7 @@ static const struct gl_ext exts[] = {
      * while this row is in force): the WGL string (gl_caps_wgl_string), the
      * same with a context current, with none and after the last one went,
      * NULL for no DC; GL_EXTENSIONS keeps no WGL name but
-     * WGL_EXT_swap_control (wgl:strings; docs/plans/msaa-plan.md MV,
+     * WGL_EXT_swap_control (wgl:strings; docs/history/plans/msaa-plan.md MV,
      * 2026-11-23: the VM at 32 and 16 bpp, gltest wgl 163 and 164 checks) */
     { "WGL_ARB_extensions_string", "wgl:strings", NULL, X_WGL },
     /* wglGetExtensionsStringEXT: the same string (wgl:strings; MV,
@@ -405,7 +405,7 @@ static const struct gl_ext exts[] = {
  * the generic RGB and RGBA formats compressed) and GL_S3_s3tc (its four
  * names), each moved into exts[] in a commit of its own in the plan's VS
  * step (gl_int.h gl_has_tc_arb, gl_has_s3tc, gl_has_s3names). Since
- * docs/plans/msaa-plan.md WP0 its five rows (its section 2), ahead of their
+ * docs/history/plans/msaa-plan.md WP0 its five rows (its section 2), ahead of their
  * code: WGL_ARB_extensions_string, WGL_EXT_extensions_string and
  * WGL_ARB_pixel_format (their functions gl32's, answered by
  * DrvGetProcAddress while a row is in force), WGL_ARB_multisample and
@@ -454,7 +454,7 @@ static int before(const char *a, const char *b)
     return (unsigned char)*a < (unsigned char)*b;
 }
 
-/* The WGL string (wglGetExtensionsStringARB and _EXT; docs/plans/msaa-plan.md
+/* The WGL string (wglGetExtensionsStringARB and _EXT; docs/history/plans/msaa-plan.md
  * 3.3): the reported rows that name it, in byte order as Mesa's ICD lists
  * its own (stw_ext_extensionsstring.c), one space between two names, none
  * at the end. As GL_EXTENSIONS it names reported rows only, also under
@@ -480,7 +480,7 @@ const char *gl_caps_wgl_string(void)
     return wgl_string;
 }
 
-/* Pixel formats (rule 1; docs/plans/msaa-plan.md 2, P-D1): the rows the
+/* Pixel formats (rule 1; docs/history/plans/msaa-plan.md 2, P-D1): the rows the
  * shell offers, numbered from 1 in this order (DrvDescribePixelFormat). The
  * buffers underneath the plain formats are the same (Z32_FLOAT with
  * stencil); the descriptors differ so that ChoosePixelFormat and the
@@ -505,7 +505,7 @@ static const struct gl_pf pfs[] = {
 };
 
 /* implemented, not offered yet: none (the nine formats with samples
- * waited here from docs/plans/msaa-plan.md WP0 until its MV step, counted
+ * waited here from docs/history/plans/msaa-plan.md WP0 until its MV step, counted
  * only under GL_OPT_EXT_TEST). A pending format is counted after pfs[]
  * under that option, and moves into pfs[] in a commit of this file alone */
 static const struct gl_pf pending_pfs[] = {

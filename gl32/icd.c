@@ -23,7 +23,7 @@
  * only on a 16- or 32-bpp desktop, all DRAW_TO_WINDOW | SUPPORT_OPENGL |
  * DOUBLEBUFFER in the desktop's colour format; the descriptors differ in
  * depth and stencil bits, the buffers are the same. A format with samples
- * (docs/plans/msaa-plan.md, pending) comes after the plain ones and
+ * (docs/history/plans/msaa-plan.md, pending) comes after the plain ones and
  * describes as its twin; the switch GlMsFormats = 0 leaves them out. None
  * when the switch GlOff is set, the VxD is missing or too old, or the
  * desktop has another depth: OPENGL32.DLL then serves the DC with its
@@ -86,7 +86,7 @@
 static HINSTANCE self;
 static CRITICAL_SECTION cs;
 static DWORD sw_off, sw_log, sw_clamp; /* HKLM\Software\nvlegacy\nv50: GlOff, GlLog, GlClampSpec */
-static DWORD sw_ms = 1;                /* GlMsFormats: 0 offers the formats without samples only (docs/plans/msaa-plan.md P-D1) */
+static DWORD sw_ms = 1;                /* GlMsFormats: 0 offers the formats without samples only (docs/history/plans/msaa-plan.md P-D1) */
 static DWORD show_tick;                 /* GetTickCount when the swap or front present under way was entered */
 static int rgn_dc_relative;             /* Windows 9x: GetRandomRgn(SYSRGN) answers in the DC's coordinates */
 
@@ -202,7 +202,7 @@ int icd_ms_formats(void)
 
 /* how many formats this desktop gets (gl/pf.c), and its colour format.
  * Asks only the VxD (SCREEN_GET), never gl/'s screen state: the WGL
- * functions call it with no context current (docs/plans/msaa-plan.md P-D4) */
+ * functions call it with no context current (docs/history/plans/msaa-plan.md P-D4) */
 int icd_pf_count(u32 *color)
 {
     static DWORD why_logged;
@@ -325,7 +325,7 @@ static int win_drawable(struct icd_win *w)
     d.color = w->color;
     d.depth_bits = f->depth;
     d.stencil_bits = f->stencil;
-    d.samples = f->samples;             /* the format's (docs/plans/msaa-plan.md P-D3; gl/ takes them from WP2 on) */
+    d.samples = f->samples;             /* the format's (docs/history/plans/msaa-plan.md P-D3; gl/ takes them from WP2 on) */
     if (!(w->dr = gl_drv_drawable_create(&d))) return 1;
     gl_drv_set_swap_interval(w->dr, w->interval);
     w->w = cw;
@@ -599,7 +599,7 @@ PROC APIENTRY DrvGetProcAddress(LPCSTR name)
     ENTER(E_GETPROC, "DrvGetProcAddress");
     /* the WGL rows' functions are gl32's (wgl.c) and need no GL: answered
      * first, also with gl/ down (OPENGL32.DLL asks only with a context
-     * current; the functions work without one: docs/plans/msaa-plan.md P-D4) */
+     * current; the functions work without one: docs/history/plans/msaa-plan.md P-D4) */
     if (!(p = wgl_proc(name))) p = gl_up ? (PROC)gl_drv_get_proc(name) : NULL;
     SAY(E_GETPROC, "(\"%.80s\") -> %08lx", name ? name : "", (DWORD)p);
     LEAVE();
