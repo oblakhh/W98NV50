@@ -2,8 +2,9 @@
 /* test_gl_pf.c - the pixel formats' descriptors, their WGL attributes and
  * wglChoosePixelFormatARB's matching (gl/pf.c; docs/plans/msaa-plan.md WP1):
  * every attribute of every format at both colour formats, with the formats
- * with samples (pending, under GL_OPT_EXT_TEST) and without them (the
- * guest's build, GlMsFormats = 0); every criterion of the matching, the
+ * with samples (the build's rows: reported, or pending and counted under
+ * GL_OPT_EXT_TEST) and without them (GlMsFormats = 0, or a build that
+ * keeps them pending); every criterion of the matching, the
  * order, empty and NULL lists, the errors; the request shapes of the
  * programs read in the plan's WP0 (NeHe lesson 46, Soldier of Fortune II,
  * the Serious Engine's T-buffer path). */
@@ -346,20 +347,24 @@ int main(void)
 {
     static const u32 colors[2] = { GL_DRV_COLOR_BGRA8, GL_DRV_COLOR_B5G6R5 };
     int got[4];
-    u32 k, n;
-    /* the guest's build: three formats, with or without GlMsFormats */
+    u32 k, n, n0;
+    /* the guest's build: the formats gl/caps.c reports (three while the
+     * nine with samples are pending, twelve once they are reported), the
+     * plain three with GlMsFormats = 0 */
     gl_scr.options = 0;
-    CHECK(gl_caps_pf_count() == 3);
+    n0 = gl_caps_pf_count();
+    CHECKF(n0 == 3 || n0 == 12, "the guest's build: %u formats", n0);
     for (k = 0; k < 2; k++) {
-        formats_and_attribs(colors[k], 1, 3);
+        formats_and_attribs(colors[k], 1, n0);
         formats_and_attribs(colors[k], 0, 3);
-        choose_plain(colors[k], 1);
+        if (n0 == 12) choose_samples(colors[k]);
+        else choose_plain(colors[k], 1);
         choose_plain(colors[k], 0);
-        programs(colors[k], 1, 0);
+        programs(colors[k], 1, n0 == 12);
     }
     /* a NaN or out-of-range float attribute or value is taken as 0 or
      * clamped (no float-to-int undefined behaviour): a NaN id ends nothing
-     * and matches nothing, so all three formats come back */
+     * and matches nothing, so every format comes back (at most 4) */
     {
         float fl[5];
         volatile float zero = 0.0f;
@@ -369,10 +374,10 @@ int main(void)
                "a NaN id and a depth of 1e30: %u formats (none has 2^31 depth bits)", n);
         fl[0] = 1.0f, fl[1] = zero / zero, fl[2] = 0.0f;
         n = 99;
-        CHECKF(gl_pf_choose(colors[0], 1, NULL, fl, 4, got, &n) == GL_PF_OK && n == 3, "an unknown id with a NaN value: %u formats",
-               n);
+        CHECKF(gl_pf_choose(colors[0], 1, NULL, fl, 4, got, &n) == GL_PF_OK && n == (n0 < 4 ? n0 : 4),
+               "an unknown id with a NaN value: %u formats", n);
     }
-    /* the formats with samples (pending: under GL_OPT_EXT_TEST) */
+    /* the formats with samples (pending ones count under GL_OPT_EXT_TEST) */
     gl_scr.options = GL_OPT_EXT_TEST;
     CHECK(gl_caps_pf_count() == 12);
     for (k = 0; k < 2; k++) {
@@ -395,7 +400,8 @@ int main(void)
         n = 99;
         CHECK(gl_pf_choose(color, 1, NULL, NULL, 4, got, &n) == GL_PF_OK && n == 0);
     }
-    /* the rows DrvGetProcAddress asks for: pending until the lead moves them */
+    /* the rows DrvGetProcAddress asks for: in force under GL_OPT_EXT_TEST,
+     * pending or reported */
     gl_scr.options = 0;
     CHECK(gl_drv_has_ext("WGL_EXT_swap_control") && gl_drv_has_ext("GL_ARB_multitexture"));
     CHECK(!gl_drv_has_ext(NULL) && !gl_drv_has_ext("WGL_no_such_extension") && !gl_drv_has_ext(""));
