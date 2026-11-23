@@ -7,6 +7,7 @@
 #   make gen-gl     the GL entry table (gl/gen/) from its committed input
 #   make gen-bios   the nvbios listing of test_bios's synthetic ROM (needs ref/envytools)
 #   make hw-test    tests that need the GTS 250 bound to vfio-pci
+#   make dxtc-check gl/'s S3TC encoder against Mesa's (needs ref/mesa; DXTC_CORPUS=dir adds images)
 #   make win98      drv16 + vxd (Open Watcom), hal32, tab32 and gl32 (MinGW) into install/out/
 #   make deploy     copy install/out/ to the VM share (tools/vm/deploy/)
 #   make baremetal  win98, then the kit for a real PC in install/out/baremetal/ and a zip (install/BAREMETAL.md)
@@ -87,7 +88,7 @@ PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard
 HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal32/tests/test_*.c))
 
 .PHONY: gl-ref-check
-.PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-bios gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
+.PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-bios gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check dxtc-check
 
 all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_LIB) $(GL_TESTS) $(GL_GPU) $(GL_REF)
 
@@ -240,6 +241,18 @@ ddi-check:
 # drv16/ddi16 headers against vmdisp9x's DDK headers in ref/ (Open Watcom wcc)
 drv16-check:
 	@BUILD=$(BUILD) $(PYTHON) -I tools/gen/drv16_layout_check.py
+
+# gl/dxtc.c's S3TC encoder against libtxc_dxtn, Mesa's, compiled from ref/mesa;
+# both judged by the card's decode (gl/tests/dxtref.c) over made images and
+# the PAM files in DXTC_CORPUS (tools/gen/dxtc_corpus.py; docs/plans/s3tc-plan.md WP1).
+# Mesa's util/glheader.h is replaced by an empty file: glapi.h has its types.
+DXTC_CHECK := $(BUILD)/dxtc-check/dxtc_check
+dxtc-check:
+	@test -f ref/mesa/src/util/format/texcompress_s3tc_tmp.h || { echo "dxtc-check: no ref/mesa (tools/gen/fetch-refs.sh)"; exit 1; }
+	@mkdir -p $(BUILD)/dxtc-check/util && : > $(BUILD)/dxtc-check/util/glheader.h
+	@$(CC) $(CFLAGS) -Wno-unused-function -Wno-sign-compare $(INC) -Igl -Ihal32/d3d -Igl/tests -I$(BUILD)/dxtc-check -Iref/mesa/src \
+	    tools/gen/dxtc_check.c gl/dxtc.c gl/tests/dxtref.c -lm -o $(DXTC_CHECK)
+	@$(DXTC_CHECK) $(if $(DXTC_CORPUS),$(wildcard $(DXTC_CORPUS)/*.pam))
 
 # Register/method headers from the committed rnndb snapshot (CLAUDE.md rule 4).
 GEN_HEADERS := nv50_defs.h nv50_regs.h nv50_2d.h nv50_3d.h nv50_m2mf.h
