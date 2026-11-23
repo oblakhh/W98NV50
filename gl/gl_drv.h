@@ -82,6 +82,12 @@ const gl_proc *gl_drv_table(u32 *count);
  * reports its extension; NULL otherwise (DrvGetProcAddress). A core entry
  * beyond the table ("glActiveTexture") while its version is in force */
 gl_proc gl_drv_get_proc(const char *name);
+/* is gl/caps.c's row `name` in force (reported, or pending under
+ * GL_OPT_EXT_TEST): the shell's own functions of a WGL row
+ * (wglGetExtensionsStringARB, ...: gl32/wgl.c) are handed out by
+ * DrvGetProcAddress only while it is (docs/plans/msaa-plan.md WP1; gl/pf.c).
+ * Usable before gl_drv_open and after gl_drv_close */
+int gl_drv_has_ext(const char *name);
 /* the GL version in force: 11, 12 or 13 (gl/caps.c gl_caps_core; under
  * GL_OPT_EXT_TEST the version built, else the one GL_VERSION names) */
 int gl_drv_core(void);
