@@ -7,7 +7,7 @@
  * OPENGL32.DLL, and whatever driver it loads (nv50gl.dll, the ICD).
  *
  *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | getproc | wgl | wgl:NAME | dxtspeed |
- *           crash | generic | aniso:forced | fsaa:forced | fsaa:N] ...
+ *           crash | generic | aniso:forced | fsaa:forced | fsaa:N | msaa:N] ...
  *
  *   basic, xform, raster, read, tex, swap, G8's arrays, cva, mtex,
  *   envadd, clip, stencil, bgra, G9's lists and compat (and read/depth,
@@ -90,7 +90,11 @@
  *                        second window, set, a context, a frame on the
  *                        screen
  *              set       every format on a fresh window: GL_SAMPLE_BUFFERS
- *                        and GL_SAMPLES as its attributes say
+ *                        and GL_SAMPLES as its attributes say; again with
+ *                        the tab's FSAA at 8x (SETTINGS_SET, put back):
+ *                        the formats with samples keep theirs, the plain
+ *                        ones none GL sees, and a 2x window's edges show 2
+ *                        samples (msaa/wins; docs/plans/msaa-plan.md P-D3)
  *   dxtspeed the S3TC encoder's speed in this guest (docs/history/plans/s3tc-plan.md
  *            T6; only when named): glTexImage2D of 256x256 RGBA images
  *            (gradients and noise, as game textures are) into each S3TC
@@ -126,6 +130,12 @@
  *            sample at that level, the settings put back; `fsaa:N` one
  *            level. The other runs take the setting as found (the models
  *            too)
+ *   msaa:N   a pixel format's N samples (docs/plans/msaa-plan.md WP2; N 2,
+ *            4, 8): the named scene groups (none: every group, the msaa
+ *            group among them) on the three windows on the twins of
+ *            formats 1, 1 and 3 with N samples (formats 4 to 12), the
+ *            models covering each sample at what GL_SAMPLES says;
+ *            "not offered" on a build without them
  *   generic  for the switch GlOff = 1: no ICD format is listed and a
  *            context's renderer is "GDI Generic" (then nothing else runs)
  *   none:    every scene group, pf, swap, share, copy, font, getproc, wgl
@@ -314,6 +324,21 @@ static int open_window(struct win *x, int w, int h, int pf, const char *what)
     x->e.print = print;
     x->e.aniso_force = scene_aniso;
     x->e.ms = scene_fsaa;
+    /* a pixel format's sample buffers (docs/plans/msaa-plan.md WP2): as GL
+     * says them; such a format's drawable is not forced by the tab (P-D3),
+     * so a fall back to one sample leaves one */
+    {
+        GLint sb = 0, sn = 0;
+        const char *v = (const char *)x->e.gl.GetString(GL_VERSION);
+        if (v && (v[0] > '1' || (v[0] == '1' && v[2] >= '3'))) {
+            x->e.gl.GetIntegerv(GL_SAMPLE_BUFFERS, &sb);
+            x->e.gl.GetIntegerv(GL_SAMPLES, &sn);
+            while (x->e.gl.GetError() != GL_NO_ERROR) { }
+        }
+        x->e.app_ms = sb == 1 && sn > 1;
+        if (x->e.app_ms) x->e.ms = sn;
+        else if (pf > 3 && !(x->d.dwFlags & (PFD_GENERIC_FORMAT | PFD_GENERIC_ACCELERATED))) x->e.ms = 1;
+    }
     x->e.dxt_card = 1;                  /* the s3tc models decode as the card */
     if (p_wglGetProcAddress) {          /* WGL_EXT_swap_control, when the driver hands it out (swap/interval) */
         x->e.SwapIntervalEXT = (void *)p_wglGetProcAddress("wglSwapIntervalEXT");
@@ -346,7 +371,9 @@ static void run_scenes(int w, int h, int pf, const char *const *only, unsigned n
     DescribePixelFormat(s, pf, sizeof d, &d);
     ReleaseDC(NULL, s);
     wsprintfA(config, "%dx%d %s d%us%u", w, h, d.cColorBits == 16 ? "b5g6r5" : "bgra8", d.cDepthBits, d.cStencilBits);
+    if (pf > 3) wsprintfA(config + lstrlenA(config), " format %d", pf);
     if (open_window(&x, w, h, pf, config)) return;
+    if (x.e.app_ms) wsprintfA(config + lstrlenA(config), " msaa %dx", x.e.ms);
     strings(&x, config);
     check(!(x.d.dwFlags & (PFD_GENERIC_FORMAT | PFD_GENERIC_ACCELERATED)), "%s: format %d is the driver's (%s)", config, pf,
           flags_of(x.d.dwFlags));
@@ -1900,7 +1927,14 @@ static void wgl_choose(void)
         check(num >= 1 && got[0] == 1, "wgl:choose: a game's request: format %d first", got[0]);
         wgl_choice(dc, "a game's request", game, 1, 64, got);
         num = wgl_choice(dc, "depth 24, no stencil", d24s0, 0, 64, got);
-        check(num >= 2 && got[0] == 2 && got[1] == 1, "wgl:choose: depth 24, no stencil: %d %d first", got[0], got[1]);
+        {   /* 2 first; of the plain formats 2, then 1 (its twins with samples between: no attribute
+             * of the list tells them from 2, so they tie with it and go by number, Mesa's order) */
+            int plain[2] = { 0, 0 }, np = 0, k;
+            for (k = 0; k < (int)num && k < 64 && np < 2; k++)
+                if (got[k] <= 3) plain[np++] = got[k];
+            check(num >= 2 && got[0] == 2 && plain[1] == 1, "wgl:choose: depth 24, no stencil: %d first, the plain ones %d %d",
+                  got[0], plain[0], plain[1]);
+        }
         num = wgl_choice(dc, "depth 16", d16, 0, 64, got);
         check(num >= 3 && got[0] == 3, "wgl:choose: depth 16: %d first", got[0]);
         wgl_choice(dc, "depth 16", d16, 1, 64, got);
@@ -2092,6 +2126,78 @@ static void wgl_set(void)
               samples, wp.attribiv ? "" : ", WGL_ARB_pixel_format not offered", sb, sm);
         close_window(&x);
     }
+    /* the tab's FSAA at 8x beside them (P-D3): a format with samples keeps
+     * its own, a plain one is forced below GL; a 2x window's edges show 2 */
+    if (n > 3) {
+        static const char *const only[2] = { "msaa/buffers", "msaa/wins" };
+        struct nv50_settings saved, st, got;
+        DWORD e;
+        if ((e = vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &saved, sizeof saved)) != 0) {
+            check(0, "wgl:set: SETTINGS_GET (error %lu)", e);
+            return;
+        }
+        st = saved;
+        st.fsaa = 8;
+        if ((e = vxd_io(NV50_IOCTL_SETTINGS_SET, &st, sizeof st, &got, sizeof got)) != 0 || got.fsaa != 8) {
+            check(0, "wgl:set: SETTINGS_SET fsaa 8 (error %lu)", e);
+            return;
+        }
+        Sleep(300);                     /* the driver reads the settings at most every 250 ms */
+        scene_fsaa = 8;
+        for (i = 1; i <= n; i++) {
+            struct win x;
+            GLint sb = -1, sm = -1;
+            int samples;
+            char what[48];
+            wsprintfA(what, "wgl:set format %d, tab 8x", i);
+            if (open_window(&x, 64, 48, i, what)) continue;
+            samples = wgl_samples(x.dc, i);
+            x.e.gl.GetIntegerv(GL_SAMPLE_BUFFERS, &sb);
+            x.e.gl.GetIntegerv(GL_SAMPLES, &sm);
+            check(sb == (samples > 0) && sm == samples,
+                  "wgl:set: format %d (%d samples) beside the tab's 8x: GL_SAMPLE_BUFFERS %d, GL_SAMPLES %d", i, samples, sb, sm);
+            if (i == 4 || i == 1) {     /* the 2x format, and a plain one forced to 8x: their edges */
+                x.e.config = i == 4 ? "64x48 format 4 (2x) beside the tab's 8x" : "64x48 format 1 under the tab's 8x";
+                gls_run(&x.e, only, 2);
+                checks += x.e.checks;
+                fails += x.e.fails;
+            }
+            close_window(&x);
+        }
+        scene_fsaa = (int)saved.fsaa;
+        e = vxd_io(NV50_IOCTL_SETTINGS_SET, &saved, sizeof saved, &got, sizeof got);
+        check(e == 0 && got.fsaa == saved.fsaa, "wgl:set: the settings are back (fsaa %lu; error %lu)", (DWORD)got.fsaa, e);
+    }
+}
+
+/* ------------------------------------------------------------ msaa:N */
+
+/* the scene groups on the three windows of gl-gpu's configurations, on the
+ * twins of formats 1, 1 and 3 with N samples (P-D1's order: 3 + 3 log2 N) */
+static void msaa_formats(DWORD n, const char *const *only, unsigned nonly)
+{
+    HWND hwnd;
+    HDC dc;
+    int count, k = n == 2 ? 3 : n == 4 ? 6 : n == 8 ? 9 : 0;
+    if (!k) {
+        check(0, "msaa:%lu: 2, 4 or 8 samples", n);
+        return;
+    }
+    if (!(hwnd = make_window(32, 32)) || !(dc = GetDC(hwnd))) {
+        check(0, "msaa:%lu: a window", n);
+        return;
+    }
+    count = driver_formats(dc);
+    ReleaseDC(hwnd, dc);
+    DestroyWindow(hwnd);
+    pump();
+    if (count < 3 + k) {
+        out("info msaa:%lu: not offered (%d driver formats: the build has no formats with samples)", n, count);
+        return;
+    }
+    run_scenes(64, 48, 1 + k, only, nonly);
+    run_scenes(67, 53, 1 + k, only, nonly);
+    run_scenes(67, 53, 3 + k, only, nonly);
 }
 
 static void wgl(const char *only)
@@ -2690,7 +2796,7 @@ void WINAPI _start(void)
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
     int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0, want_wgl = 0;
     int want_aniso_forced = 0, want_fsaa_forced = 0;
-    DWORD fsaa_level = 0;
+    DWORD fsaa_level = 0, msaa_level = 0;
     char *p;
     inst = GetModuleHandleA(NULL);
     lstrcpynA(cmd, GetCommandLineA(), sizeof cmd);
@@ -2732,6 +2838,8 @@ void WINAPI _start(void)
             want_fsaa_forced = 1;
             fsaa_level = number(argv[i] + 5);
         }
+        else if (argv[i][0] == 'm' && argv[i][1] == 's' && argv[i][2] == 'a' && argv[i][3] == 'a' && argv[i][4] == ':')
+            msaa_level = number(argv[i] + 5);
         else scenes[nscenes++] = argv[i];
     }
     all = others == 0;
@@ -2785,6 +2893,7 @@ void WINAPI _start(void)
     if (want_crash) crash();
     if (want_aniso_forced) aniso_forced();
     if (want_fsaa_forced) fsaa_forced(fsaa_level, scenes, nscenes);
+    if (msaa_level) msaa_formats(msaa_level, scenes, nscenes);
 done:
     if (mode) {
         ChangeDisplaySettingsA(NULL, 0);
