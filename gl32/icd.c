@@ -19,12 +19,16 @@
  * DrvSetContext returns.
  *
  * Pixel formats (section 6): the rows of gl/caps.c (gl_caps_pf; three,
- * since gl32 never counts the pending ones), only on a 16- or 32-bpp
- * desktop, all DRAW_TO_WINDOW | SUPPORT_OPENGL | DOUBLEBUFFER in the
- * desktop's colour format; the descriptors differ in depth and stencil
- * bits, the buffers are the same. None when the switch GlOff is set, the
- * VxD is missing or too old, or the desktop has another depth:
- * OPENGL32.DLL then serves the DC with its software renderer.
+ * since gl32 never counts the pending ones) as gl/pf.c describes them,
+ * only on a 16- or 32-bpp desktop, all DRAW_TO_WINDOW | SUPPORT_OPENGL |
+ * DOUBLEBUFFER in the desktop's colour format; the descriptors differ in
+ * depth and stencil bits, the buffers are the same. A format with samples
+ * (docs/plans/msaa-plan.md, pending) comes after the plain ones and
+ * describes as its twin; the switch GlMsFormats = 0 leaves them out. None
+ * when the switch GlOff is set, the VxD is missing or too old, or the
+ * desktop has another depth: OPENGL32.DLL then serves the DC with its
+ * software renderer. WGL_ARB_pixel_format's functions (wgl.c) answer the
+ * same formats by their attributes.
  *
  * Windows and drawables. A window that got one of our formats is
  * remembered by its handle; its drawable (back buffer, depth/stencil) is
@@ -68,6 +72,7 @@
  * Windows handles it (4.8).
  */
 #include "gl32.h"
+#include "pf.h"
 #include "gen/gl_entries.h"
 #include "settings.h"
 #include "nv50core/version.h"
@@ -81,12 +86,13 @@
 static HINSTANCE self;
 static CRITICAL_SECTION cs;
 static DWORD sw_off, sw_log, sw_clamp; /* HKLM\Software\nvlegacy\nv50: GlOff, GlLog, GlClampSpec */
+static DWORD sw_ms = 1;                /* GlMsFormats: 0 offers the formats without samples only (docs/plans/msaa-plan.md P-D1) */
 static DWORD show_tick;                 /* GetTickCount when the swap or front present under way was entered */
 static int rgn_dc_relative;             /* Windows 9x: GetRandomRgn(SYSRGN) answers in the DC's coordinates */
 
 struct icd_win {
     HWND hwnd;                          /* NULL: free */
-    int pf;                             /* 1..gl_caps_pf_count() */
+    int pf;                             /* 1..icd_pf_count() */
     struct gl_drawable *dr;
     u32 w, h, color;
     u32 interval;                       /* WGL_EXT_swap_control's, kept when the drawable is made anew */
@@ -118,19 +124,7 @@ static struct {
 
 /* ------------------------------------------------------------ the log, the frame */
 
-enum {
-    E_VALIDATE, E_CALLBACKS, E_DESCRIBE, E_SETPF, E_CREATE, E_CREATELAYER, E_DELETE, E_SET, E_RELEASE, E_COPY,
-    E_SHARE, E_GETPROC, E_SWAP, E_SWAPLAYER, E_DESCLAYER, E_SETLAYERPAL, E_GETLAYERPAL, E_REALIZELAYERPAL, E_N
-};
 static DWORD calls[E_N];
-
-struct icd_frame {
-    struct icd_frame *prev;             /* the registration record at fs:[0] */
-    void *handler;
-    const char *name;
-    DWORD w16;
-    int say;
-};
 
 /* A fault inside an export: logged first (rule 7), then passed on to the
  * application's own handling; nothing is answered or unwound here. */
@@ -151,7 +145,7 @@ static int __cdecl icd_fault(EXCEPTION_RECORD *rec, struct icd_frame *f, CONTEXT
     return 1;                           /* ExceptionContinueSearch */
 }
 
-static void frame_in(struct icd_frame *f, int e, const char *name)
+void icd_frame_in(struct icd_frame *f, int e, const char *name)
 {
     DWORD n;
     f->name = name;
@@ -163,18 +157,13 @@ static void frame_in(struct icd_frame *f, int e, const char *name)
     f->say = sw_log || n <= 4 || !(n & (n - 1));
 }
 
-static void frame_out(struct icd_frame *f)
+void icd_frame_out(struct icd_frame *f)
 {
     LeaveCriticalSection(&cs);
     __asm__ volatile("movl (%0), %%eax; movl %%eax, %%fs:0" : : "r"(f) : "eax", "memory");
 }
 
-#define ENTER(e, name) struct icd_frame fr; frame_in(&fr, e, name)
-#define LEAVE() frame_out(&fr)
-/* the call's line: "DrvX(...) -> ...", then which call, thread, lock */
-#define SAY(e, ...) do { if (fr.say) said(&fr, e, __VA_ARGS__); } while (0)
-
-static void said(const struct icd_frame *f, int e, const char *fmt, ...)
+void icd_said(const struct icd_frame *f, int e, const char *fmt, ...)
 {
     char text[400];
     va_list ap;
@@ -184,24 +173,42 @@ static void said(const struct icd_frame *f, int e, const char *fmt, ...)
     glv_log("%s%s [call %lu, thread %lx, Win16 lock %lu]", f->name, text, calls[e], GetCurrentThreadId(), f->w16);
 }
 
-static DWORD reg_dword(const char *name)
+/* a DWORD switch under HKLM\Software\nvlegacy\nv50; `def` when it is not there */
+static DWORD reg_dword_or(const char *name, DWORD def)
 {
     HKEY k;
-    DWORD v = 0, type = 0, size = sizeof v;
-    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\nvlegacy\\nv50", 0, KEY_QUERY_VALUE, &k) != ERROR_SUCCESS) return 0;
-    if (RegQueryValueExA(k, name, NULL, &type, (BYTE *)&v, &size) != ERROR_SUCCESS || type != REG_DWORD) v = 0;
+    DWORD v = def, type = 0, size = sizeof v;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\nvlegacy\\nv50", 0, KEY_QUERY_VALUE, &k) != ERROR_SUCCESS) return def;
+    if (RegQueryValueExA(k, name, NULL, &type, (BYTE *)&v, &size) != ERROR_SUCCESS || type != REG_DWORD) v = def;
     RegCloseKey(k);
     return v;
 }
 
+static DWORD reg_dword(const char *name)
+{
+    return reg_dword_or(name, 0);
+}
+
 /* ------------------------------------------------------------ pixel formats */
 
-/* how many formats this desktop gets, and its colour format */
-static int pf_count(u32 *color)
+/* the PFD_* flags gl/pf.h names by their values */
+typedef char pf_flags_check[GL_PF_DOUBLEBUFFER == PFD_DOUBLEBUFFER && GL_PF_DRAW_TO_WINDOW == PFD_DRAW_TO_WINDOW &&
+                            GL_PF_SUPPORT_OPENGL == PFD_SUPPORT_OPENGL ? 1 : -1];
+
+int icd_ms_formats(void)
+{
+    return sw_ms != 0;
+}
+
+/* how many formats this desktop gets (gl/pf.c), and its colour format.
+ * Asks only the VxD (SCREEN_GET), never gl/'s screen state: the WGL
+ * functions call it with no context current (docs/plans/msaa-plan.md P-D4) */
+int icd_pf_count(u32 *color)
 {
     static DWORD why_logged;
     struct nv50_screen s;
     DWORD why = 0;
+    u32 c;
     if (color) *color = 0;
     if (sw_off) why = 1;
     else if (glv_open()) why = 2;
@@ -217,33 +224,31 @@ static int pf_count(u32 *color)
         return 0;
     }
     why_logged = 0;
-    if (color) *color = s.bpp == 32 ? GL_DRV_COLOR_BGRA8 : GL_DRV_COLOR_B5G6R5;
-    return (int)gl_caps_pf_count();
+    c = s.bpp == 32 ? GL_DRV_COLOR_BGRA8 : GL_DRV_COLOR_B5G6R5;
+    if (color) *color = c;
+    return (int)gl_pf_count(c, icd_ms_formats());
 }
 
-static void pf_fill(PIXELFORMATDESCRIPTOR *p, int i, u32 color)
+/* format i's descriptor (gl/pf.c gl_pf_describe; a format with samples
+ * describes as its twin); 0, or non-zero: no such format */
+static int pf_fill(PIXELFORMATDESCRIPTOR *p, int i, u32 color)
 {
-    const struct gl_pf *f = gl_caps_pf((u32)i);
+    struct gl_pf_desc d;
+    if (gl_pf_describe(i, color, icd_ms_formats(), &d)) return 1;
     ZeroMemory(p, sizeof *p);
     p->nSize = sizeof *p;
     p->nVersion = 1;
-    p->dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    p->dwFlags = d.flags;
     p->iPixelType = PFD_TYPE_RGBA;
-    if (color == GL_DRV_COLOR_BGRA8) {
-        p->cColorBits = 32;
-        p->cRedBits = 8;   p->cRedShift = 16;
-        p->cGreenBits = 8; p->cGreenShift = 8;
-        p->cBlueBits = 8;  p->cBlueShift = 0;
-        p->cAlphaBits = 8; p->cAlphaShift = 24;
-    } else {
-        p->cColorBits = 16;
-        p->cRedBits = 5;   p->cRedShift = 11;
-        p->cGreenBits = 6; p->cGreenShift = 5;
-        p->cBlueBits = 5;  p->cBlueShift = 0;
-    }
-    p->cDepthBits = (BYTE)f->depth;
-    p->cStencilBits = (BYTE)f->stencil;
+    p->cColorBits = (BYTE)d.color_bits;
+    p->cRedBits = (BYTE)d.red_bits;     p->cRedShift = (BYTE)d.red_shift;
+    p->cGreenBits = (BYTE)d.green_bits; p->cGreenShift = (BYTE)d.green_shift;
+    p->cBlueBits = (BYTE)d.blue_bits;   p->cBlueShift = (BYTE)d.blue_shift;
+    p->cAlphaBits = (BYTE)d.alpha_bits; p->cAlphaShift = (BYTE)d.alpha_shift;
+    p->cDepthBits = (BYTE)d.depth_bits;
+    p->cStencilBits = (BYTE)d.stencil_bits;
     p->iLayerType = PFD_MAIN_PLANE;
+    return 0;
 }
 
 /* ------------------------------------------------------------ windows */
@@ -314,13 +319,13 @@ static int win_drawable(struct icd_win *w)
         w->h = ch;
         return 0;
     }
-    if (!pf_count(&w->color) || !(f = gl_caps_pf((u32)w->pf))) return 1;
+    if (!icd_pf_count(&w->color) || !(f = gl_caps_pf((u32)w->pf))) return 1;
     d.width = cw;
     d.height = ch;
     d.color = w->color;
     d.depth_bits = f->depth;
     d.stencil_bits = f->stencil;
-    d.samples = 0;                      /* the plain formats' (docs/plans/msaa-plan.md WP1 takes the format's) */
+    d.samples = f->samples;             /* the format's (docs/plans/msaa-plan.md P-D3; gl/ takes them from WP2 on) */
     if (!(w->dr = gl_drv_drawable_create(&d))) return 1;
     gl_drv_set_swap_interval(w->dr, w->interval);
     w->w = cw;
@@ -429,10 +434,9 @@ LONG APIENTRY DrvDescribePixelFormat(HDC hdc, INT i, ULONG size, PIXELFORMATDESC
     u32 color;
     LONG n;
     ENTER(E_DESCRIBE, "DrvDescribePixelFormat");
-    n = pf_count(&color);
+    n = icd_pf_count(&color);
     if (pfd && n) {
-        if (i < 1 || i > n || size < sizeof *pfd) n = 0;
-        else pf_fill(pfd, i, color);
+        if (i < 1 || i > n || size < sizeof *pfd || pf_fill(pfd, i, color)) n = 0;
     }
     SAY(E_DESCRIBE, "(dc %lx, %d, %lu, %08lx) -> %ld", (DWORD)hdc, i, size, (DWORD)pfd, n);
     LEAVE();
@@ -448,7 +452,7 @@ BOOL APIENTRY DrvSetPixelFormat(HDC hdc, LONG i)
     ENTER(E_SETPF, "DrvSetPixelFormat");
     hwnd = WindowFromDC(hdc);
     win_reap();
-    if (hwnd && i >= 1 && i <= pf_count(NULL)) {
+    if (hwnd && i >= 1 && i <= icd_pf_count(NULL)) {
         if ((w = win_find(hwnd)) != NULL) {
             r = w->pf == i;             /* a window's format is set once */
         } else {
@@ -593,7 +597,10 @@ PROC APIENTRY DrvGetProcAddress(LPCSTR name)
 {
     PROC p;
     ENTER(E_GETPROC, "DrvGetProcAddress");
-    p = gl_up ? (PROC)gl_drv_get_proc(name) : NULL;
+    /* the WGL rows' functions are gl32's (wgl.c) and need no GL: answered
+     * first, also with gl/ down (OPENGL32.DLL asks only with a context
+     * current; the functions work without one: docs/plans/msaa-plan.md P-D4) */
+    if (!(p = wgl_proc(name))) p = gl_up ? (PROC)gl_drv_get_proc(name) : NULL;
     SAY(E_GETPROC, "(\"%.80s\") -> %08lx", name ? name : "", (DWORD)p);
     LEAVE();
     return p;
@@ -960,13 +967,15 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         sw_off = reg_dword("GlOff");
         sw_log = reg_dword("GlLog");
         sw_clamp = reg_dword("GlClampSpec");
+        sw_ms = reg_dword_or("GlMsFormats", 1);
         exe[0] = 0;
         GetModuleFileNameA(NULL, exe, sizeof exe);
         for (base = exe, i = 0; exe[i]; i++)
             if (exe[i] == '\\') base = exe + i + 1;
-        glv_log("nv50gl.dll " NVLEGACY_VERSION_STR " loaded at %08lx into %s (pid %lx)%s%s%s", (DWORD)inst, base, GetCurrentProcessId(),
-                sw_off ? "; GlOff: no pixel formats" : "", sw_log ? "; GlLog" : "",
-                sw_clamp ? "; GlClampSpec: GL_CLAMP to GL 1.1's letter" : "");
+        glv_log("nv50gl.dll " NVLEGACY_VERSION_STR " loaded at %08lx into %s (pid %lx)%s%s%s%s", (DWORD)inst, base,
+                GetCurrentProcessId(), sw_off ? "; GlOff: no pixel formats" : "", sw_log ? "; GlLog" : "",
+                sw_clamp ? "; GlClampSpec: GL_CLAMP to GL 1.1's letter" : "",
+                sw_ms ? "" : "; GlMsFormats 0: the formats without samples only");
     } else if (reason == DLL_PROCESS_DETACH) {
         /* FreeLibrary: everything is given back here. A process that
          * exits is cleaned up by the VxD (CHAN_OWN, BO_OWN): its other

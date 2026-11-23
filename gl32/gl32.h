@@ -5,7 +5,9 @@
  * (docs/history/plans/opengl-plan.md 2.1, 4.1; docs/ddi/runtime.md 15a).
  *
  *   icd.c   the Drv* exports, pixel formats, windows and their drawables,
- *           the swap
+ *           the swap; the export frame and its log
+ *   wgl.c   the WGL extensions' functions DrvGetProcAddress hands out
+ *           (wglGetExtensionsStringARB/EXT, WGL_ARB_pixel_format's three)
  *   vxd.c   gl/'s OS layer (gl/gl_os.h) over nv50core.vxd, the screen
  *           (SCREEN_GET), the display's raster (SCANOUT_STATUS), the
  *           driver's settings (SETTINGS_GET), the log
@@ -26,6 +28,40 @@
 typedef ULONG DHGLRC;
 typedef struct _GLCLTPROCTABLE *PGLCLTPROCTABLE;        /* { int cEntries; the entries in GLDISPATCHTABLE order } */
 typedef VOID (APIENTRY *PFN_SETPROCTABLE)(PGLCLTPROCTABLE);
+
+/* icd.c: the frame every export and every wgl.c function runs inside (a
+ * fault is logged before Windows handles it; the critical section) and
+ * its log line (the first four calls of each, then at powers of two; all
+ * with GlLog) */
+enum {
+    E_VALIDATE, E_CALLBACKS, E_DESCRIBE, E_SETPF, E_CREATE, E_CREATELAYER, E_DELETE, E_SET, E_RELEASE, E_COPY,
+    E_SHARE, E_GETPROC, E_SWAP, E_SWAPLAYER, E_DESCLAYER, E_SETLAYERPAL, E_GETLAYERPAL, E_REALIZELAYERPAL,
+    E_WGL_EXTARB, E_WGL_EXTEXT, E_WGL_ATTRIBIV, E_WGL_ATTRIBFV, E_WGL_CHOOSE, E_N
+};
+struct icd_frame {
+    struct icd_frame *prev;             /* the registration record at fs:[0] */
+    void *handler;
+    const char *name;
+    DWORD w16;
+    int say;
+};
+void icd_frame_in(struct icd_frame *f, int e, const char *name);
+void icd_frame_out(struct icd_frame *f);
+void icd_said(const struct icd_frame *f, int e, const char *fmt, ...);
+#define ENTER(e, name) struct icd_frame fr; icd_frame_in(&fr, e, name)
+#define LEAVE() icd_frame_out(&fr)
+/* the call's line: "DrvX(...) -> ...", then which call, thread, lock */
+#define SAY(e, ...) do { if (fr.say) icd_said(&fr, e, __VA_ARGS__); } while (0)
+
+/* icd.c: the formats this desktop gets (gl/pf.c gl_pf_count at the
+ * desktop's colour, the switch GlMsFormats), and that colour (0: none:
+ * GlOff, no VxD, not 16 or 32 bpp); usable with no context current */
+int  icd_pf_count(u32 *color);
+int  icd_ms_formats(void);              /* GlMsFormats: 0 offers the plain formats only */
+
+/* wgl.c: the WGL function `name` while gl/caps.c's row of it is in
+ * force, else NULL (DrvGetProcAddress asks before gl/'s table) */
+PROC wgl_proc(LPCSTR name);
 
 /* vxd.c */
 void glv_log(const char *fmt, ...);             /* one "gl: " line, wvsprintfA's formats */
