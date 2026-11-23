@@ -6,8 +6,8 @@
  * the real path of an application: GDI's pixel-format functions, the system's
  * OPENGL32.DLL, and whatever driver it loads (nv50gl.dll, the ICD).
  *
- *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | getproc | dxtspeed | crash | generic |
- *           aniso:forced | fsaa:forced | fsaa:N] ...
+ *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | getproc | wgl | wgl:NAME | dxtspeed |
+ *           crash | generic | aniso:forced | fsaa:forced | fsaa:N] ...
  *
  *   basic, xform, raster, read, tex, swap, G8's arrays, cva, mtex,
  *   envadd, clip, stencil, bgra, G9's lists and compat (and read/depth,
@@ -23,7 +23,9 @@
  *            when its case passes here); the info line names what is
  *            missing
  *   pf       the pixel formats as GDI describes them: ours first (ICD:
- *            neither generic flag), the system's generic ones after;
+ *            neither generic flag; 3, or 12 with the formats with samples,
+ *            4 to 12 each describing as its twin), the system's generic
+ *            ones after;
  *            ChoosePixelFormat's picks for the games' requests; a context
  *            on each of our formats whose bits are the descriptor's, with
  *            the raster scenes on format 2
@@ -63,6 +65,32 @@
  *            error, the picture against the system's software renderer
  *            on a generic format drawing the same, the Arial bitmaps also
  *            against GDI's glyph bitmaps (GetGlyphOutline)
+ *   wgl      the WGL extensions' functions (docs/plans/msaa-plan.md WP1),
+ *            their pointers taken under a dummy window's context that is
+ *            then deleted (the calls run with no context current unless a
+ *            case says otherwise; a build without the WGL rows gives none
+ *            and the cases check only that); `wgl:NAME` runs one:
+ *              strings   wglGetExtensionsStringARB/EXT: the same string,
+ *                        its form, the names as the functions are given,
+ *                        GL_EXTENSIONS with no WGL name but
+ *                        WGL_EXT_swap_control, the ARB one on the
+ *                        screen's DC and NULL for no DC, with a context
+ *                        current, with none, after the last one went
+ *              attribs   wglGetPixelFormatAttribivARB/fvARB: every
+ *                        attribute of every format against its
+ *                        descriptor, the count (format 0 too), the
+ *                        errors (format, attribute, plane, DC)
+ *              choose    wglChoosePixelFormatARB: each answer judged by
+ *                        the extension's rules and Mesa's order through
+ *                        the attributes; plain requests give 1 to 3
+ *                        first; impossible ones none; every sample count;
+ *                        the lists of NeHe 46 (a context current), the
+ *                        Serious Engine and Soldier of Fortune II (none)
+ *              flow      a format chosen with no context current on a
+ *                        second window, set, a context, a frame on the
+ *                        screen
+ *              set       every format on a fresh window: GL_SAMPLE_BUFFERS
+ *                        and GL_SAMPLES as its attributes say
  *   dxtspeed the S3TC encoder's speed in this guest (docs/history/plans/s3tc-plan.md
  *            T6; only when named): glTexImage2D of 256x256 RGBA images
  *            (gradients and noise, as game textures are) into each S3TC
@@ -100,7 +128,7 @@
  *            too)
  *   generic  for the switch GlOff = 1: no ICD format is listed and a
  *            context's renderer is "GDI Generic" (then nothing else runs)
- *   none:    every scene group, pf, swap, share, copy, font
+ *   none:    every scene group, pf, swap, share, copy, font, getproc, wgl
  *   bpp=N    first changes the desktop to N bits a pixel at its size, as a
  *            game does before it makes its window
  *            (ChangeDisplaySettings, CDS_FULLSCREEN), and back at the end:
@@ -115,6 +143,7 @@
 #include <windows.h>
 #include "../common/tlog.h"
 #include "scenes.h"
+#include "wgl.h"
 
 static unsigned fails, checks;
 static HMODULE ogl;
@@ -403,15 +432,22 @@ static void pf(void)
     }
     out("info pf: desktop %d bpp", bpp);
     n = list_formats(dc, &total);
-    check(n == 3, "pf: three driver formats lead the list (%d), %d generic ones follow", n, total - (n > 0 ? n : -n));
-    for (i = 1; i <= 3 && i <= n; i++) {
+    /* three, or twelve with the formats with samples (docs/plans/msaa-plan.md
+     * P-D1: after the plain ones, each describing as its twin) */
+    check(n == 3 || n == 12, "pf: the driver's formats lead the list (%d: 3, or 12 with the formats with samples), %d generic "
+          "ones follow", n, total - (n > 0 ? n : -n));
+    for (i = 1; i <= n; i++) {
+        PIXELFORMATDESCRIPTOR twin;
+        int k = (i - 1) % 3;
         ZeroMemory(&d, sizeof d);
+        ZeroMemory(&twin, sizeof twin);
         DescribePixelFormat(dc, i, sizeof d, &d);
+        DescribePixelFormat(dc, k + 1, sizeof twin, &twin);
         check(d.dwFlags == (PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER) && d.iPixelType == PFD_TYPE_RGBA &&
-              d.cColorBits == bpp && d.cAlphaBits == (bpp == 32 ? 8 : 0) && d.cDepthBits == ours[i - 1].depth &&
-              d.cStencilBits == ours[i - 1].stencil,
-              "pf: format %d is window, OpenGL, double-buffered RGBA, colour %d, alpha %d, depth %d, stencil %d", i, bpp,
-              bpp == 32 ? 8 : 0, ours[i - 1].depth, ours[i - 1].stencil);
+              d.cColorBits == bpp && d.cAlphaBits == (bpp == 32 ? 8 : 0) && d.cDepthBits == ours[k].depth &&
+              d.cStencilBits == ours[k].stencil && !memcmp(&d, &twin, sizeof d),
+              "pf: format %d is window, OpenGL, double-buffered RGBA, colour %d, alpha %d, depth %d, stencil %d%s", i, bpp,
+              bpp == 32 ? 8 : 0, ours[k].depth, ours[k].stencil, i > 3 ? " (its twin's descriptor)" : "");
     }
     /* the requests of section 2.2 and 5.3's sources */
     choose(dc, "Quake III at 32 bpp", 32, 24, 8);
@@ -1423,6 +1459,639 @@ static void getproc(void)
     close_window(&x);
 }
 
+/* ------------------------------------------------------------ wgl */
+
+/* The WGL extensions' functions (docs/plans/msaa-plan.md WP1): the five
+ * that DrvGetProcAddress hands out while their rows are in force. Each
+ * case takes the pointers as a program does, under a dummy window's
+ * context on format 1, deletes that context and window (the last context:
+ * the ICD's GL goes down) and calls them from then on with no context
+ * current (P-D4; Soldier of Fortune II's case), some also with one. A
+ * build that reports no WGL row gives none of them: the cases say so and
+ * check only that. */
+
+typedef const char *(WINAPI *pfn_wgl_ext_arb)(HDC);
+typedef const char *(WINAPI *pfn_wgl_ext_ext)(void);
+typedef BOOL (WINAPI *pfn_wgl_attribiv)(HDC, int, int, UINT, const int *, int *);
+typedef BOOL (WINAPI *pfn_wgl_attribfv)(HDC, int, int, UINT, const int *, FLOAT *);
+typedef BOOL (WINAPI *pfn_wgl_choose)(HDC, const int *, const FLOAT *, UINT, int *, UINT *);
+
+static struct {
+    int asked, failed;
+    pfn_wgl_ext_arb ext_arb;
+    pfn_wgl_ext_ext ext_ext;
+    pfn_wgl_attribiv attribiv;
+    pfn_wgl_attribfv attribfv;
+    pfn_wgl_choose choose;
+    PROC swap_interval;
+    char gl_ext[1100];                  /* GL_EXTENSIONS of that context */
+} wp;
+
+/* 0, or non-zero: no window or context for the pointers (said) */
+static int wgl_procs(void)
+{
+    struct win x;
+    const char *s;
+    if (wp.asked) return wp.failed;
+    wp.asked = 1;
+    if (!p_wglGetProcAddress || open_window(&x, 32, 32, 1, "wgl: the dummy window")) {
+        check(0, "wgl: a dummy window with a context for wglGetProcAddress");
+        return wp.failed = 1;
+    }
+    wp.ext_arb = (pfn_wgl_ext_arb)(void *)p_wglGetProcAddress("wglGetExtensionsStringARB");
+    wp.ext_ext = (pfn_wgl_ext_ext)(void *)p_wglGetProcAddress("wglGetExtensionsStringEXT");
+    wp.attribiv = (pfn_wgl_attribiv)(void *)p_wglGetProcAddress("wglGetPixelFormatAttribivARB");
+    wp.attribfv = (pfn_wgl_attribfv)(void *)p_wglGetProcAddress("wglGetPixelFormatAttribfvARB");
+    wp.choose = (pfn_wgl_choose)(void *)p_wglGetProcAddress("wglChoosePixelFormatARB");
+    wp.swap_interval = p_wglGetProcAddress("wglSwapIntervalEXT");
+    s = (const char *)x.e.gl.GetString(GL_EXTENSIONS);
+    lstrcpynA(wp.gl_ext, s ? s : "", sizeof wp.gl_ext);
+    close_window(&x);
+    out("info wgl: under the dummy window's context wglGetExtensionsStringARB %08lx, wglGetExtensionsStringEXT %08lx, "
+        "wglGetPixelFormatAttribivARB %08lx, wglGetPixelFormatAttribfvARB %08lx, wglChoosePixelFormatARB %08lx; the "
+        "context and window are gone, the calls below have none current unless they say so", (DWORD)wp.ext_arb,
+        (DWORD)wp.ext_ext, (DWORD)wp.attribiv, (DWORD)wp.attribfv, (DWORD)wp.choose);
+    return 0;
+}
+
+/* the driver's formats as GDI lists them: those before the first generic one */
+static int driver_formats(HDC dc)
+{
+    PIXELFORMATDESCRIPTOR d;
+    int n = DescribePixelFormat(dc, 1, sizeof d, &d), i;
+    for (i = 1; i <= n; i++) {
+        ZeroMemory(&d, sizeof d);
+        if (!DescribePixelFormat(dc, i, sizeof d, &d) || (d.dwFlags & (PFD_GENERIC_FORMAT | PFD_GENERIC_ACCELERATED))) break;
+    }
+    return i - 1;
+}
+
+/* the WGL string's form: names "WGL_...", one space between two, none at
+ * either end, in byte order, each once */
+static int wgl_form(const char *s)
+{
+    const char *prev = NULL, *p = s;
+    if (!s) return 0;
+    if (!*s) return 1;
+    for (;;) {
+        const char *q = p;
+        if (q[0] != 'W' || q[1] != 'G' || q[2] != 'L' || q[3] != '_') return 0;
+        while (*q && *q != ' ') q++;
+        if (prev) {
+            /* prev < p in byte order */
+            const char *a = prev, *b = p;
+            while (*a != ' ' && *a == *b) a++, b++;
+            if (*a == ' ' ? (*b == ' ' || !*b) : (*b == ' ' || !*b || (unsigned char)*a > (unsigned char)*b)) return 0;
+        }
+        if (!*q) return 1;
+        if (q[1] == ' ' || !q[1]) return 0;
+        prev = p;
+        p = q + 1;
+    }
+}
+
+static void wgl_strings(void)
+{
+    static const char *const wgl_rows[] = { "WGL_ARB_extensions_string", "WGL_EXT_extensions_string", "WGL_ARB_pixel_format",
+                                            "WGL_ARB_multisample" };
+    struct win x;
+    const char *a, *e, *s;
+    HDC screen;
+    PROC again;
+    DWORD err;
+    int k, others = 0;
+    if (wgl_procs()) return;
+    /* P-D7: GL_EXTENSIONS names no WGL name but WGL_EXT_swap_control */
+    for (k = 0; k < (int)(sizeof wgl_rows / sizeof wgl_rows[0]); k++) others += has_word(wp.gl_ext, wgl_rows[k]);
+    check(others == 0 && has_word(wp.gl_ext, "WGL_EXT_swap_control") == (wp.swap_interval != NULL),
+          "wgl:strings: GL_EXTENSIONS names WGL_EXT_swap_control as wglSwapIntervalEXT is given (%d) and no other WGL name (%d)",
+          wp.swap_interval != NULL, others);
+    if (!wp.ext_arb && !wp.ext_ext) {
+        out("info wgl:strings: neither wglGetExtensionsStringARB nor wglGetExtensionsStringEXT is given (this build reports "
+            "no WGL string row)");
+        check(!wp.attribiv && !wp.attribfv && !wp.choose,
+              "wgl:strings: nor are WGL_ARB_pixel_format's functions (a program could not find them)");
+        return;
+    }
+    /* with a context current, as NeHe 46 calls it (wglGetCurrentDC) */
+    if (open_window(&x, 32, 32, 1, "wgl:strings")) return;
+    a = wp.ext_arb ? wp.ext_arb(x.dc) : NULL;
+    e = wp.ext_ext ? wp.ext_ext() : NULL;
+    s = a ? a : e;
+    out("info wgl:strings: \"%s\" (%d bytes)", s ? s : "(NULL)", s ? lstrlenA(s) : 0);
+    check(s && wgl_form(s), "wgl:strings: the string's form (WGL_ names, single spaces, byte order, each once)");
+    check(!a || !e || streq(a, e), "wgl:strings: the ARB and the EXT function give the same string");
+    check(s && has_word(s, "WGL_ARB_extensions_string") == (wp.ext_arb != NULL) &&
+          has_word(s, "WGL_EXT_extensions_string") == (wp.ext_ext != NULL),
+          "wgl:strings: the string names the extensions string functions given (ARB %d, EXT %d)", wp.ext_arb != NULL,
+          wp.ext_ext != NULL);
+    check(s && has_word(s, "WGL_ARB_pixel_format") == (wp.choose != NULL) && (wp.choose != NULL) == (wp.attribiv != NULL) &&
+          (wp.choose != NULL) == (wp.attribfv != NULL),
+          "wgl:strings: WGL_ARB_pixel_format named as its three functions are given (%d %d %d)", wp.choose != NULL,
+          wp.attribiv != NULL, wp.attribfv != NULL);
+    check(s && has_word(s, "WGL_EXT_swap_control") == (wp.swap_interval != NULL),
+          "wgl:strings: WGL_EXT_swap_control named as wglSwapIntervalEXT is given (%d)", wp.swap_interval != NULL);
+    if (wp.ext_arb) {
+        screen = GetDC(NULL);
+        check(streq(wp.ext_arb(screen), s), "wgl:strings: wglGetExtensionsStringARB on the screen's DC");
+        ReleaseDC(NULL, screen);
+        SetLastError(0);
+        a = wp.ext_arb(NULL);
+        err = GetLastError();
+        check(a == NULL && err == ERROR_DC_NOT_FOUND, "wgl:strings: wglGetExtensionsStringARB(NULL): %08lx, error %lu", (DWORD)a,
+              err);
+    }
+    /* with no context current: what OPENGL32.DLL's wglGetProcAddress does
+     * then (it does not reach the ICD), and the pointers taken before */
+    p_wglMakeCurrent(NULL, NULL);
+    again = p_wglGetProcAddress("wglGetExtensionsStringARB");
+    out("info wgl:strings: wglGetProcAddress(\"wglGetExtensionsStringARB\") with no context current: %08lx (error %lu)",
+        (DWORD)again, again ? 0 : GetLastError());
+    check((!wp.ext_arb || streq(wp.ext_arb(x.dc), s)) && (!wp.ext_ext || streq(wp.ext_ext(), s)),
+          "wgl:strings: the same string with no context current");
+    close_window(&x);
+    /* the context and window gone (the ICD's GL down) */
+    screen = GetDC(NULL);
+    check((!wp.ext_arb || streq(wp.ext_arb(screen), s)) && (!wp.ext_ext || streq(wp.ext_ext(), s)),
+          "wgl:strings: the same string after the last context went");
+    ReleaseDC(NULL, screen);
+}
+
+/* every attribute of WGL_ARB_pixel_format but the count, and WGL_ARB_multisample's two */
+static int wgl_attr_list(int *a)
+{
+    int n = 0, k;
+    for (k = WGL_DRAW_TO_WINDOW_ARB; k <= WGL_TRANSPARENT_ARB; k++) a[n++] = k;
+    for (k = WGL_SHARE_DEPTH_ARB; k <= WGL_AUX_BUFFERS_ARB; k++) a[n++] = k;
+    for (k = WGL_TRANSPARENT_RED_VALUE_ARB; k <= WGL_TRANSPARENT_INDEX_VALUE_ARB; k++) a[n++] = k;
+    a[n++] = WGL_SAMPLE_BUFFERS_ARB;
+    a[n++] = WGL_SAMPLES_ARB;
+    return n;
+}
+
+/* what the descriptor says the attribute is (the samples: what the format answers, judged apart) */
+static int wgl_from_pfd(const PIXELFORMATDESCRIPTOR *d, int a, int samples)
+{
+    DWORD f = d->dwFlags;
+    switch (a) {
+    case WGL_DRAW_TO_WINDOW_ARB: return (f & PFD_DRAW_TO_WINDOW) != 0;
+    case WGL_DRAW_TO_BITMAP_ARB: return (f & PFD_DRAW_TO_BITMAP) != 0;
+    case WGL_ACCELERATION_ARB:
+        return !(f & PFD_GENERIC_FORMAT) ? WGL_FULL_ACCELERATION_ARB :
+               (f & PFD_GENERIC_ACCELERATED) ? WGL_GENERIC_ACCELERATION_ARB : WGL_NO_ACCELERATION_ARB;
+    case WGL_NEED_PALETTE_ARB: return (f & PFD_NEED_PALETTE) != 0;
+    case WGL_NEED_SYSTEM_PALETTE_ARB: return (f & PFD_NEED_SYSTEM_PALETTE) != 0;
+    case WGL_SWAP_LAYER_BUFFERS_ARB: return (f & PFD_SWAP_LAYER_BUFFERS) != 0;
+    case WGL_SWAP_METHOD_ARB:
+        return (f & PFD_SWAP_COPY) ? WGL_SWAP_COPY_ARB : (f & PFD_SWAP_EXCHANGE) ? WGL_SWAP_EXCHANGE_ARB : WGL_SWAP_UNDEFINED_ARB;
+    case WGL_NUMBER_OVERLAYS_ARB: return d->bReserved & 15;
+    case WGL_NUMBER_UNDERLAYS_ARB: return d->bReserved >> 4;
+    case WGL_TRANSPARENT_ARB: case WGL_TRANSPARENT_RED_VALUE_ARB: case WGL_TRANSPARENT_GREEN_VALUE_ARB:
+    case WGL_TRANSPARENT_BLUE_VALUE_ARB: case WGL_TRANSPARENT_ALPHA_VALUE_ARB: case WGL_TRANSPARENT_INDEX_VALUE_ARB:
+        return 0;                       /* no layer planes, nothing transparent */
+    case WGL_SHARE_DEPTH_ARB: case WGL_SHARE_STENCIL_ARB: case WGL_SHARE_ACCUM_ARB: return 1;       /* the main plane: always */
+    case WGL_SUPPORT_GDI_ARB: return (f & PFD_SUPPORT_GDI) != 0;
+    case WGL_SUPPORT_OPENGL_ARB: return (f & PFD_SUPPORT_OPENGL) != 0;
+    case WGL_DOUBLE_BUFFER_ARB: return (f & PFD_DOUBLEBUFFER) != 0;
+    case WGL_STEREO_ARB: return (f & PFD_STEREO) != 0;
+    case WGL_PIXEL_TYPE_ARB: return d->iPixelType == PFD_TYPE_RGBA ? WGL_TYPE_RGBA_ARB : WGL_TYPE_COLORINDEX_ARB;
+    case WGL_COLOR_BITS_ARB: return d->cColorBits;
+    case WGL_RED_BITS_ARB: return d->cRedBits;
+    case WGL_RED_SHIFT_ARB: return d->cRedShift;
+    case WGL_GREEN_BITS_ARB: return d->cGreenBits;
+    case WGL_GREEN_SHIFT_ARB: return d->cGreenShift;
+    case WGL_BLUE_BITS_ARB: return d->cBlueBits;
+    case WGL_BLUE_SHIFT_ARB: return d->cBlueShift;
+    case WGL_ALPHA_BITS_ARB: return d->cAlphaBits;
+    case WGL_ALPHA_SHIFT_ARB: return d->cAlphaShift;
+    case WGL_ACCUM_BITS_ARB: return d->cAccumBits;
+    case WGL_ACCUM_RED_BITS_ARB: return d->cAccumRedBits;
+    case WGL_ACCUM_GREEN_BITS_ARB: return d->cAccumGreenBits;
+    case WGL_ACCUM_BLUE_BITS_ARB: return d->cAccumBlueBits;
+    case WGL_ACCUM_ALPHA_BITS_ARB: return d->cAccumAlphaBits;
+    case WGL_DEPTH_BITS_ARB: return d->cDepthBits;
+    case WGL_STENCIL_BITS_ARB: return d->cStencilBits;
+    case WGL_AUX_BUFFERS_ARB: return d->cAuxBuffers;
+    case WGL_SAMPLE_BUFFERS_ARB: return samples > 0;
+    case WGL_SAMPLES_ARB: return samples;
+    }
+    return -12345;
+}
+
+/* a format's samples by WGL_SAMPLES_ARB (0 when the functions are not given or it fails) */
+static int wgl_samples(HDC dc, int i)
+{
+    static const int a[1] = { WGL_SAMPLES_ARB };
+    int v = 0;
+    if (!wp.attribiv || !wp.attribiv(dc, i, 0, 1, a, &v)) return 0;
+    return v;
+}
+
+/* one query that must fail with `want` */
+static void wgl_attr_error(HDC dc, const char *when, const char *what, int i, int plane, int attribute, DWORD want)
+{
+    int a[3], v[3];
+    FLOAT fv[3];
+    BOOL ri, rf;
+    DWORD ei, ef;
+    a[0] = WGL_DRAW_TO_WINDOW_ARB, a[1] = attribute, a[2] = WGL_COLOR_BITS_ARB;
+    SetLastError(0);
+    ri = wp.attribiv(dc, i, plane, 3, a, v);
+    ei = GetLastError();
+    SetLastError(0);
+    rf = wp.attribfv(dc, i, plane, 3, a, fv);
+    ef = GetLastError();
+    check(!ri && !rf && ei == want && ef == want, "wgl:attribs %s: %s (format %d, plane %d, attribute %x): iv %d error %lu, fv %d "
+          "error %lu, want FALSE with %lu", when, what, i, plane, attribute, ri, ei, rf, ef, want);
+}
+
+static void wgl_attribs_on(HDC dc, const char *when)
+{
+    int attrs[48], vi[48], na = wgl_attr_list(attrs), n = driver_formats(dc), i, k, count = -1, wrong;
+    FLOAT vf[48], fcount = -1.0f;
+    static const int num[1] = { WGL_NUMBER_PIXEL_FORMATS_ARB };
+    PIXELFORMATDESCRIPTOR d, twin;
+    /* the count: the driver's formats (P-D5), whatever the format number and plane */
+    check(wp.attribiv(dc, 0, 0, 1, num, &count) && count == n && wp.attribfv(dc, 0, 0, 1, num, &fcount) && fcount == (FLOAT)n,
+          "wgl:attribs %s: WGL_NUMBER_PIXEL_FORMATS_ARB with format 0: %d (float %d), the driver's formats %d", when, count,
+          (int)fcount, n);
+    count = -1;
+    check(wp.attribiv(dc, n + 5, 3, 1, num, &count) && count == n, "wgl:attribs %s: the count with format %d, plane 3: %d",
+          when, n + 5, count);
+    for (i = 1; i <= n; i++) {
+        int samples;
+        ZeroMemory(&d, sizeof d);
+        DescribePixelFormat(dc, i, sizeof d, &d);
+        for (k = 0; k < na; k++) vi[k] = -12345, vf[k] = -12345.0f;
+        if (!wp.attribiv(dc, i, 0, (UINT)na, attrs, vi) || !wp.attribfv(dc, i, 0, (UINT)na, attrs, vf)) {
+            check(0, "wgl:attribs %s: format %d's %d attributes (error %lu)", when, i, na, GetLastError());
+            continue;
+        }
+        samples = vi[na - 1];
+        for (wrong = 0, k = 0; k < na; k++) {
+            int want = wgl_from_pfd(&d, attrs[k], samples);
+            if (vi[k] != want || vf[k] != (FLOAT)want) {
+                if (wrong++ < 4) out("info wgl:attribs %s: format %d attribute %x: %d (float %d), the descriptor says %d", when, i,
+                                     attrs[k], vi[k], (int)vf[k], want);
+            }
+        }
+        check(wrong == 0, "wgl:attribs %s: format %d's %d attributes, integer and float, as its descriptor says (%d differ); "
+              "samples %d", when, i, na, wrong, samples);
+        if (i <= 3) {
+            check(samples == 0, "wgl:attribs %s: format %d has no samples (%d)", when, i, samples);
+        } else {
+            /* a format with samples describes as its twin among 1-3 */
+            ZeroMemory(&twin, sizeof twin);
+            DescribePixelFormat(dc, (i - 1) % 3 + 1, sizeof twin, &twin);
+            check((samples == 2 || samples == 4 || samples == 8) && !memcmp(&d, &twin, sizeof d),
+                  "wgl:attribs %s: format %d (%d samples) describes as format %d", when, i, samples, (i - 1) % 3 + 1);
+        }
+    }
+    /* the errors (SetLastError) */
+    wgl_attr_error(dc, when, "format 0", 0, 0, WGL_DEPTH_BITS_ARB, ERROR_INVALID_PIXEL_FORMAT);
+    wgl_attr_error(dc, when, "format -1", -1, 0, WGL_DEPTH_BITS_ARB, ERROR_INVALID_PIXEL_FORMAT);
+    wgl_attr_error(dc, when, "a format beyond the count", n + 1, 0, WGL_DEPTH_BITS_ARB, ERROR_INVALID_PIXEL_FORMAT);
+    wgl_attr_error(dc, when, "an unknown attribute (the 3dfx samples)", 1, 0, 0x2061, ERROR_INVALID_DATA);
+    wgl_attr_error(dc, when, "the count's neighbour 0x200B", 1, 0, 0x200B, ERROR_INVALID_DATA);
+    wgl_attr_error(dc, when, "a layer plane", 1, 1, WGL_DEPTH_BITS_ARB, ERROR_INVALID_DATA);
+    wgl_attr_error(dc, when, "an underlay plane", 1, -1, WGL_SAMPLES_ARB, ERROR_INVALID_DATA);
+    wgl_attr_error(NULL, when, "no DC", 1, 0, WGL_DEPTH_BITS_ARB, ERROR_DC_NOT_FOUND);
+    {   /* the attributes that ignore the plane are answered on any */
+        static const int any[2] = { WGL_DRAW_TO_WINDOW_ARB, WGL_SWAP_METHOD_ARB };
+        int v[2] = { -1, -1 };
+        check(wp.attribiv(dc, 1, 2, 2, any, v) && v[0] == 1 && v[1] == WGL_SWAP_UNDEFINED_ARB,
+              "wgl:attribs %s: WGL_DRAW_TO_WINDOW_ARB and WGL_SWAP_METHOD_ARB on plane 2: %d %x", when, v[0], v[1]);
+        check(wp.attribiv(dc, 1, 0, 0, NULL, NULL) && wp.attribfv(dc, 1, 0, 0, NULL, NULL),
+              "wgl:attribs %s: no attribute asked", when);
+    }
+}
+
+static void wgl_attribs(void)
+{
+    struct win x;
+    HWND hwnd;
+    HDC dc;
+    if (wgl_procs()) return;
+    if (!wp.attribiv || !wp.attribfv) {
+        out("info wgl:attribs: WGL_ARB_pixel_format is not offered by this build");
+        return;
+    }
+    /* no context current, a fresh window without a format (the dummy's are gone) */
+    if (!(hwnd = make_window(32, 32)) || !(dc = GetDC(hwnd))) {
+        check(0, "wgl:attribs: a window");
+        return;
+    }
+    wgl_attribs_on(dc, "with no context");
+    ReleaseDC(hwnd, dc);
+    DestroyWindow(hwnd);
+    pump();
+    /* and on a window with a format and a context current */
+    if (open_window(&x, 32, 32, 1, "wgl:attribs")) return;
+    wgl_attribs_on(x.dc, "with a context");
+    close_window(&x);
+}
+
+/* ---- wgl:choose: each answer judged by the extension's rules through the
+ * attributes the formats answer, the order by Mesa's weights (P-D6) */
+
+static int wgl_how(int a, int *weight)
+{
+    *weight = 0;
+    switch (a) {
+    case WGL_DRAW_TO_WINDOW_ARB: case WGL_DRAW_TO_BITMAP_ARB: case WGL_NEED_PALETTE_ARB: case WGL_NEED_SYSTEM_PALETTE_ARB:
+    case WGL_SWAP_LAYER_BUFFERS_ARB: case WGL_SUPPORT_GDI_ARB: case WGL_SUPPORT_OPENGL_ARB: case WGL_DOUBLE_BUFFER_ARB:
+    case WGL_STEREO_ARB:
+        return 'b';                     /* exact, a boolean */
+    case WGL_ACCELERATION_ARB: case WGL_SWAP_METHOD_ARB: case WGL_PIXEL_TYPE_ARB:
+        return 'e';                     /* exact */
+    case WGL_NUMBER_OVERLAYS_ARB: case WGL_NUMBER_UNDERLAYS_ARB: *weight = 4; return 'm';
+    case WGL_COLOR_BITS_ARB: case WGL_RED_BITS_ARB: case WGL_GREEN_BITS_ARB: case WGL_BLUE_BITS_ARB: case WGL_ALPHA_BITS_ARB:
+    case WGL_ACCUM_BITS_ARB: case WGL_ACCUM_RED_BITS_ARB: case WGL_ACCUM_GREEN_BITS_ARB: case WGL_ACCUM_BLUE_BITS_ARB:
+    case WGL_ACCUM_ALPHA_BITS_ARB: case WGL_DEPTH_BITS_ARB: case WGL_STENCIL_BITS_ARB:
+        *weight = 1;
+        return 'm';                     /* at least; the excess a unit */
+    case WGL_AUX_BUFFERS_ARB: case WGL_SAMPLE_BUFFERS_ARB: case WGL_SAMPLES_ARB: *weight = 2; return 'm';
+    }
+    return 0;                           /* ignored or unknown */
+}
+
+/* format i against a list: -1 not a match, else its cost */
+static int wgl_cost(HDC dc, int i, const int *il)
+{
+    int cost = 0, w, have, how;
+    for (; il && il[0]; il += 2) {
+        if (!(how = wgl_how(il[0], &w))) continue;
+        if (!wp.attribiv(dc, i, 0, 1, il, &have)) return -1;
+        if (how == 'b' ? (have != 0) != (il[1] != 0) : how == 'e' ? have != il[1] : have < il[1]) return -1;
+        if (how == 'm') cost += (have - il[1]) * w;
+    }
+    return cost;
+}
+
+/* a choice of up to `max` (no context current unless the caller made one):
+ * the formats returned match and are in the order of their cost, a tie
+ * by number; with max at least the count, every match is returned. The
+ * float list, when given, is the integer one in floats (judged as it) */
+static UINT wgl_choice(HDC dc, const char *what, const int *il, int with_floats, UINT max, int *got)
+{
+    FLOAT fl[64];
+    UINT num = 99, k;
+    int n = driver_formats(dc), i, ok = 1, prev = -1, prev_i = 0, matches = 0, cost;
+    BOOL r;
+    if (with_floats) {
+        for (k = 0; il[2 * k] && k < 31; k++) fl[2 * k] = (FLOAT)il[2 * k], fl[2 * k + 1] = (FLOAT)il[2 * k + 1];
+        fl[2 * k] = 0.0f, fl[2 * k + 1] = 0.0f;
+    }
+    for (k = 0; k < 16; k++) got[k] = 0;
+    SetLastError(0);
+    r = with_floats ? wp.choose(dc, NULL, fl, max, got, &num) : wp.choose(dc, il, NULL, max, got, &num);
+    if (!r || num > max) {
+        check(0, "wgl:choose: %s: %d, %u formats (error %lu)", what, r, num, GetLastError());
+        return 0;
+    }
+    for (k = 0; k < num; k++) {
+        cost = wgl_cost(dc, got[k], il);
+        if (got[k] < 1 || got[k] > n || cost < 0 || cost < prev || (cost == prev && got[k] < prev_i)) ok = 0;
+        prev = cost;
+        prev_i = got[k];
+    }
+    for (i = 1; i <= n; i++) matches += wgl_cost(dc, i, il) >= 0;
+    if ((int)max >= n && (int)num != matches) ok = 0;
+    if ((int)max < n && (int)num != (matches < (int)max ? matches : (int)max)) ok = 0;
+    check(ok, "wgl:choose: %s%s: %u of %d matches (max %u): %d %d %d %d ...", what, with_floats ? " (float list)" : "", num,
+          matches, max, got[0], got[1], got[2], got[3]);
+    return num;
+}
+
+static void wgl_choose(void)
+{
+    struct win x;
+    HWND hwnd;
+    HDC dc;
+    int bpp = desktop_bpp(), n, got[16], count, samples, k, any_ms = 0;
+    UINT num;
+    if (wgl_procs()) return;
+    if (!wp.choose || !wp.attribiv) {
+        out("info wgl:choose: WGL_ARB_pixel_format is not offered by this build");
+        return;
+    }
+    if (!(hwnd = make_window(32, 32)) || !(dc = GetDC(hwnd))) {
+        check(0, "wgl:choose: a window");
+        return;
+    }
+    n = driver_formats(dc);
+    for (k = 4; k <= n; k++) any_ms |= wgl_samples(dc, k) > 0;
+    out("info wgl:choose: %d driver formats at %d bpp, %s", n, bpp, any_ms ? "some with samples" : "none with samples");
+    {   /* the plain requests: format 1 to 3 first */
+        int game[] = { WGL_DRAW_TO_WINDOW_ARB, 1, WGL_SUPPORT_OPENGL_ARB, 1, WGL_DOUBLE_BUFFER_ARB, 1,
+                       WGL_PIXEL_TYPE_ARB, WGL_TYPE_RGBA_ARB, WGL_COLOR_BITS_ARB, bpp, WGL_DEPTH_BITS_ARB, 24,
+                       WGL_STENCIL_BITS_ARB, 8, 0, 0 };
+        int d24s0[] = { WGL_DEPTH_BITS_ARB, 24, WGL_STENCIL_BITS_ARB, 0, WGL_ACCELERATION_ARB, WGL_FULL_ACCELERATION_ARB, 0 };
+        int d16[] = { WGL_DEPTH_BITS_ARB, 16, WGL_SUPPORT_OPENGL_ARB, 1, 0 };
+        int none[] = { 0 };
+        num = wgl_choice(dc, "no attributes", none, 0, 64, got);
+        check(num == (UINT)n && got[0] == 1 && got[1] == 2 && got[2] == 3, "wgl:choose: no attributes: every format, 1 2 3 first");
+        num = wgl_choice(dc, "a game's request (depth 24, stencil 8)", game, 0, 64, got);
+        check(num >= 1 && got[0] == 1, "wgl:choose: a game's request: format %d first", got[0]);
+        wgl_choice(dc, "a game's request", game, 1, 64, got);
+        num = wgl_choice(dc, "depth 24, no stencil", d24s0, 0, 64, got);
+        check(num >= 2 && got[0] == 2 && got[1] == 1, "wgl:choose: depth 24, no stencil: %d %d first", got[0], got[1]);
+        num = wgl_choice(dc, "depth 16", d16, 0, 64, got);
+        check(num >= 3 && got[0] == 3, "wgl:choose: depth 16: %d first", got[0]);
+        wgl_choice(dc, "depth 16", d16, 1, 64, got);
+        num = wgl_choice(dc, "at most one", d16, 0, 1, got);
+        check(num == 1 && got[0] == 3, "wgl:choose: nMaxFormats 1: %u, %d", num, got[0]);
+        num = 99;
+        check(wp.choose(dc, d16, NULL, 0, got, &num) && num == 0, "wgl:choose: nMaxFormats 0: %u", num);
+        SetLastError(0);
+        num = 99;
+        check(!wp.choose(NULL, d16, NULL, 4, got, &num) && GetLastError() == ERROR_DC_NOT_FOUND && num == 0,
+              "wgl:choose: no DC: FALSE, ERROR_DC_NOT_FOUND (%lu), 0 formats", GetLastError());
+    }
+    {   /* what no format has */
+        static const int never[][2] = {
+            { WGL_DRAW_TO_BITMAP_ARB, 1 }, { WGL_ACCELERATION_ARB, WGL_GENERIC_ACCELERATION_ARB },
+            { WGL_ACCELERATION_ARB, WGL_NO_ACCELERATION_ARB }, { WGL_SUPPORT_GDI_ARB, 1 }, { WGL_STEREO_ARB, 1 },
+            { WGL_PIXEL_TYPE_ARB, WGL_TYPE_COLORINDEX_ARB }, { WGL_SWAP_METHOD_ARB, WGL_SWAP_COPY_ARB },
+            { WGL_SWAP_METHOD_ARB, WGL_SWAP_EXCHANGE_ARB }, { WGL_DOUBLE_BUFFER_ARB, 0 }, { WGL_ACCUM_BITS_ARB, 1 },
+            { WGL_AUX_BUFFERS_ARB, 1 }, { WGL_NUMBER_OVERLAYS_ARB, 1 }, { WGL_COLOR_BITS_ARB, 33 },
+            { WGL_DEPTH_BITS_ARB, 32 }, { WGL_STENCIL_BITS_ARB, 9 }, { WGL_SAMPLES_ARB, 9 },
+        };
+        unsigned bad = 0;
+        for (k = 0; k < (int)(sizeof never / sizeof never[0]); k++) {
+            int il[3];
+            il[0] = never[k][0], il[1] = never[k][1], il[2] = 0;
+            num = 99;
+            if (!wp.choose(dc, il, NULL, 16, got, &num) || num != 0) {
+                bad++;
+                out("info wgl:choose: attribute %x = %d: %u formats", never[k][0], never[k][1], num);
+            }
+        }
+        check(bad == 0, "wgl:choose: %u impossible requests give no format (%u did)", (unsigned)(sizeof never / sizeof never[0]),
+              bad);
+    }
+    /* every sample count, and the sample buffers */
+    for (samples = 0; samples <= 16; samples = samples ? samples * 2 : 1) {
+        int il[] = { WGL_SAMPLES_ARB, samples, WGL_SUPPORT_OPENGL_ARB, 1, 0 };
+        char what[40];
+        wsprintfA(what, "samples %d", samples);
+        num = wgl_choice(dc, what, il, 0, 64, got);
+        if (samples == 0) check(num == (UINT)n && got[0] == 1, "wgl:choose: samples 0: the plain formats first (%d)", got[0]);
+    }
+    {
+        int sb1[] = { WGL_SAMPLE_BUFFERS_ARB, 1, 0 };
+        num = wgl_choice(dc, "sample buffers 1", sb1, 0, 64, got);
+        check((num > 0) == any_ms, "wgl:choose: sample buffers 1: %u formats (%s with samples)", num, any_ms ? "some" : "none");
+    }
+    /* the Serious Engine's T-buffer request (WP0's reading 6a.5): the count
+     * with format 0, unknown 3dfx attributes, no float list: a plain format */
+    {
+        static const int num_attr[1] = { WGL_NUMBER_PIXEL_FORMATS_ARB };
+        int il[] = { WGL_DRAW_TO_WINDOW_ARB, 1, WGL_SUPPORT_OPENGL_ARB, 1, WGL_DOUBLE_BUFFER_ARB, 1,
+                     WGL_PIXEL_TYPE_ARB, WGL_TYPE_RGBA_ARB, WGL_COLOR_BITS_ARB, bpp, WGL_DEPTH_BITS_ARB, 0,
+                     0x2060, 1, 0x2061, 2, 0, 0 };
+        int fmts[64];
+        count = -1;
+        check(wp.attribiv(dc, 0, 0, 1, num_attr, &count) && count == n, "wgl:choose: Serious Engine: the count with format 0: %d",
+              count);
+        num = 99;
+        if (count > 0 && count <= 64 && wp.choose(dc, il, NULL, (UINT)count, fmts, &num))
+            check(num == (UINT)n && fmts[0] >= 1 && fmts[0] <= 3 && wgl_samples(dc, fmts[0]) == 0,
+                  "wgl:choose: Serious Engine's T-buffer request: %u formats, the first %d (a plain one)", num, fmts[0]);
+        else
+            check(0, "wgl:choose: Serious Engine's T-buffer request (error %lu)", GetLastError());
+    }
+    /* Soldier of Fortune II (6a.3, 6a.4): no context current, nMaxFormats 2,
+     * no WGL_SUPPORT_OPENGL_ARB, r_ext_multisample's raw value */
+    {
+        static const int ns[] = { 1, 2, 3, 4, 8, 16 };
+        for (k = 0; k < (int)(sizeof ns / sizeof ns[0]); k++) {
+            int il[] = { WGL_COLOR_BITS_ARB, bpp > 16 ? 24 : 16, WGL_ALPHA_BITS_ARB, bpp > 16 ? 8 : 0,
+                         WGL_DEPTH_BITS_ARB, bpp > 16 ? 24 : 16, WGL_STENCIL_BITS_ARB, bpp > 16 ? 8 : 0,
+                         WGL_SAMPLES_ARB, ns[k], WGL_DRAW_TO_WINDOW_ARB, 1, WGL_ACCELERATION_ARB, WGL_FULL_ACCELERATION_ARB,
+                         WGL_DOUBLE_BUFFER_ARB, 1, WGL_SAMPLE_BUFFERS_ARB, 1, 0, 0 };
+            char what[60];
+            wsprintfA(what, "Soldier of Fortune II, r_ext_multisample %d", ns[k]);
+            num = wgl_choice(dc, what, il, 0, 2, got);
+            check(any_ms || num == 0, "wgl:choose: %s: no format without formats with samples (%u)", what, num);
+            if (num) check(wgl_samples(dc, got[0]) >= ns[k], "wgl:choose: %s: format %d has %d samples", what, got[0],
+                           wgl_samples(dc, got[0]));
+        }
+    }
+    ReleaseDC(hwnd, dc);
+    DestroyWindow(hwnd);
+    pump();
+    /* NeHe lesson 46 (6a.1, 6a.2): with its window's context current, nMaxFormats 1 */
+    if (open_window(&x, 32, 32, 1, "wgl:choose NeHe 46")) return;
+    for (samples = 4; samples >= 2; samples -= 2) {
+        int il[] = { WGL_DRAW_TO_WINDOW_ARB, 1, WGL_SUPPORT_OPENGL_ARB, 1, WGL_ACCELERATION_ARB, WGL_FULL_ACCELERATION_ARB,
+                     WGL_COLOR_BITS_ARB, 24, WGL_ALPHA_BITS_ARB, 8, WGL_DEPTH_BITS_ARB, 16, WGL_STENCIL_BITS_ARB, 0,
+                     WGL_DOUBLE_BUFFER_ARB, 1, WGL_SAMPLE_BUFFERS_ARB, 1, WGL_SAMPLES_ARB, samples, 0, 0 };
+        FLOAT fl[2] = { 0.0f, 0.0f };
+        char what[60];
+        wsprintfA(what, "NeHe 46, %d samples", samples);
+        wgl_choice(x.dc, what, il, 0, 1, got);
+        num = 99;
+        got[0] = 0;
+        check(wp.choose(x.dc, il, fl, 1, got, &num) && (any_ms && bpp == 32 ? num == 1 && wgl_samples(x.dc, got[0]) == samples :
+                                                                                num == 0),
+              "wgl:choose: %s with its float list {0, 0}: %u, format %d", what, num, got[0]);
+    }
+    close_window(&x);
+}
+
+/* the dummy-window flow (P-D4): the pointers from a context that is gone,
+ * the format chosen on a second window, set there, a context, a frame */
+static void wgl_flow(void)
+{
+    struct win x;
+    int bpp = desktop_bpp(), f[4];
+    UINT num = 0;
+    GLint sb = -1, sm = -1;
+    if (wgl_procs()) return;
+    if (!wp.choose) {
+        out("info wgl:flow: WGL_ARB_pixel_format is not offered by this build");
+        return;
+    }
+    ZeroMemory(&x, sizeof x);
+    if (!(x.hwnd = make_window(64, 48)) || !(x.dc = GetDC(x.hwnd))) {
+        check(0, "wgl:flow: the second window");
+        close_window(&x);
+        return;
+    }
+    {
+        int il[] = { WGL_DRAW_TO_WINDOW_ARB, 1, WGL_SUPPORT_OPENGL_ARB, 1, WGL_DOUBLE_BUFFER_ARB, 1,
+                     WGL_PIXEL_TYPE_ARB, WGL_TYPE_RGBA_ARB, WGL_COLOR_BITS_ARB, bpp > 16 ? 24 : 16, WGL_DEPTH_BITS_ARB, 16,
+                     WGL_ACCELERATION_ARB, WGL_FULL_ACCELERATION_ARB, 0, 0 };
+        f[0] = 0;
+        if (!wp.choose(x.dc, il, NULL, 4, f, &num) || num < 1) {
+            check(0, "wgl:flow: wglChoosePixelFormatARB with no context current: %u formats (error %lu)", num, GetLastError());
+            close_window(&x);
+            return;
+        }
+    }
+    ZeroMemory(&x.d, sizeof x.d);
+    if (!DescribePixelFormat(x.dc, f[0], sizeof x.d, &x.d) || !SetPixelFormat(x.dc, f[0], &x.d) ||
+        !(x.rc = p_wglCreateContext(x.dc)) || !p_wglMakeCurrent(x.dc, x.rc) || gls_bind(&x.e, proc, NULL)) {
+        check(0, "wgl:flow: format %d set, a context on it (error %lu)", f[0], GetLastError());
+        close_window(&x);
+        return;
+    }
+    x.pf = f[0];
+    pump();
+    x.e.gl.GetIntegerv(GL_SAMPLE_BUFFERS, &sb);
+    x.e.gl.GetIntegerv(GL_SAMPLES, &sm);
+    check(GetPixelFormat(x.dc) == f[0] && sb == (wgl_samples(x.dc, f[0]) > 0) && sm == wgl_samples(x.dc, f[0]),
+          "wgl:flow: format %d chosen with no context current and set on a second window; GetPixelFormat %d, "
+          "GL_SAMPLE_BUFFERS %d, GL_SAMPLES %d", f[0], GetPixelFormat(x.dc), sb, sm);
+    show(&x, 40, 200, 90);
+    want_px(&x, "wgl:flow: the frame", 32, 24, 40, 200, 90);
+    want_px(&x, "wgl:flow: the frame", 2, 2, 40, 200, 90);
+    close_window(&x);
+}
+
+/* every format the build offers, set on a fresh window with a context:
+ * GL_SAMPLE_BUFFERS and GL_SAMPLES as its attributes say (formats 4 to 12,
+ * the tab's forced FSAA beside them: the plan's WP2) */
+static void wgl_set(void)
+{
+    HWND hwnd;
+    HDC dc;
+    int n, i;
+    if (wgl_procs()) return;
+    if (!(hwnd = make_window(32, 32)) || !(dc = GetDC(hwnd))) {
+        check(0, "wgl:set: a window");
+        return;
+    }
+    n = driver_formats(dc);
+    ReleaseDC(hwnd, dc);
+    DestroyWindow(hwnd);
+    pump();
+    for (i = 1; i <= n; i++) {
+        struct win x;
+        GLint sb = -1, sm = -1;
+        int samples;
+        char what[40];
+        wsprintfA(what, "wgl:set format %d", i);
+        if (open_window(&x, 32, 32, i, what)) continue;
+        samples = wgl_samples(x.dc, i);
+        x.e.gl.GetIntegerv(GL_SAMPLE_BUFFERS, &sb);
+        x.e.gl.GetIntegerv(GL_SAMPLES, &sm);
+        check(sb == (samples > 0) && sm == samples, "wgl:set: format %d (%d samples%s): GL_SAMPLE_BUFFERS %d, GL_SAMPLES %d", i,
+              samples, wp.attribiv ? "" : ", WGL_ARB_pixel_format not offered", sb, sm);
+        close_window(&x);
+    }
+}
+
+static void wgl(const char *only)
+{
+    if (!only || streq(only, "strings")) wgl_strings();
+    if (!only || streq(only, "attribs")) wgl_attribs();
+    if (!only || streq(only, "choose")) wgl_choose();
+    if (!only || streq(only, "flow")) wgl_flow();
+    if (!only || streq(only, "set")) wgl_set();
+}
+
 /* ------------------------------------------------------------ dxtspeed */
 
 /* a 256x256 RGBA image of smooth gradients with noise and a few hard
@@ -2005,10 +2674,10 @@ void WINAPI _start(void)
     static const char *argv[32];
     const char *scenes[32];
     char path[MAX_PATH];
-    const char *swap_only = NULL;
+    const char *swap_only = NULL, *wgl_only = NULL;
     unsigned argc = 0, nscenes = 0, i;
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
-    int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0;
+    int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0, want_wgl = 0;
     int want_aniso_forced = 0, want_fsaa_forced = 0;
     DWORD fsaa_level = 0;
     char *p;
@@ -2031,6 +2700,11 @@ void WINAPI _start(void)
         else if (argv[i][0] == 's' && argv[i][1] == 'w' && argv[i][2] == 'a' && argv[i][3] == 'p' && argv[i][4] == ':') {
             want_swap = 1;
             swap_only = argv[i] + 5;
+        }
+        else if (is(argv[i], "wgl")) want_wgl = 1;
+        else if (argv[i][0] == 'w' && argv[i][1] == 'g' && argv[i][2] == 'l' && argv[i][3] == ':') {
+            want_wgl = 1;
+            wgl_only = argv[i] + 4;
         }
         else if (is(argv[i], "share")) want_share = 1;
         else if (is(argv[i], "copy")) want_copy = 1;
@@ -2095,6 +2769,7 @@ void WINAPI _start(void)
     if (all || want_copy) copy();
     if (all || want_font) font();
     if (all || want_getproc) getproc();
+    if (all || want_wgl) wgl(wgl_only);
     if (want_dxtspeed) dxtspeed();
     if (want_crash) crash();
     if (want_aniso_forced) aniso_forced();
