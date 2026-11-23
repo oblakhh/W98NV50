@@ -1711,13 +1711,17 @@ static void wgl_attribs_on(HDC dc, const char *when)
     FLOAT vf[48], fcount = -1.0f;
     static const int num[1] = { WGL_NUMBER_PIXEL_FORMATS_ARB };
     PIXELFORMATDESCRIPTOR d, twin;
-    /* the count: the driver's formats (P-D5), whatever the format number and plane */
-    check(wp.attribiv(dc, 0, 0, 1, num, &count) && count == n && wp.attribfv(dc, 0, 0, 1, num, &fcount) && fcount == (FLOAT)n,
+    BOOL ri, rf;
+    /* the count: the driver's formats (P-D5), whatever the format number and
+     * plane (each call made before its check: the message shows its answer) */
+    ri = wp.attribiv(dc, 0, 0, 1, num, &count);
+    rf = wp.attribfv(dc, 0, 0, 1, num, &fcount);
+    check(ri && count == n && rf && fcount == (FLOAT)n,
           "wgl:attribs %s: WGL_NUMBER_PIXEL_FORMATS_ARB with format 0: %d (float %d), the driver's formats %d", when, count,
           (int)fcount, n);
     count = -1;
-    check(wp.attribiv(dc, n + 5, 3, 1, num, &count) && count == n, "wgl:attribs %s: the count with format %d, plane 3: %d",
-          when, n + 5, count);
+    ri = wp.attribiv(dc, n + 5, 3, 1, num, &count);
+    check(ri && count == n, "wgl:attribs %s: the count with format %d, plane 3: %d", when, n + 5, count);
     for (i = 1; i <= n; i++) {
         int samples;
         ZeroMemory(&d, sizeof d);
@@ -1759,7 +1763,8 @@ static void wgl_attribs_on(HDC dc, const char *when)
     {   /* the attributes that ignore the plane are answered on any */
         static const int any[2] = { WGL_DRAW_TO_WINDOW_ARB, WGL_SWAP_METHOD_ARB };
         int v[2] = { -1, -1 };
-        check(wp.attribiv(dc, 1, 2, 2, any, v) && v[0] == 1 && v[1] == WGL_SWAP_UNDEFINED_ARB,
+        ri = wp.attribiv(dc, 1, 2, 2, any, v);
+        check(ri && v[0] == 1 && v[1] == WGL_SWAP_UNDEFINED_ARB,
               "wgl:attribs %s: WGL_DRAW_TO_WINDOW_ARB and WGL_SWAP_METHOD_ARB on plane 2: %d %x", when, v[0], v[1]);
         check(wp.attribiv(dc, 1, 0, 0, NULL, NULL) && wp.attribfv(dc, 1, 0, 0, NULL, NULL),
               "wgl:attribs %s: no attribute asked", when);
@@ -1901,12 +1906,16 @@ static void wgl_choose(void)
         wgl_choice(dc, "depth 16", d16, 1, 64, got);
         num = wgl_choice(dc, "at most one", d16, 0, 1, got);
         check(num == 1 && got[0] == 3, "wgl:choose: nMaxFormats 1: %u, %d", num, got[0]);
+        BOOL r;
+        DWORD err;
         num = 99;
-        check(wp.choose(dc, d16, NULL, 0, got, &num) && num == 0, "wgl:choose: nMaxFormats 0: %u", num);
+        r = wp.choose(dc, d16, NULL, 0, got, &num);
+        check(r && num == 0, "wgl:choose: nMaxFormats 0: %d, %u formats", r, num);
         SetLastError(0);
         num = 99;
-        check(!wp.choose(NULL, d16, NULL, 4, got, &num) && GetLastError() == ERROR_DC_NOT_FOUND && num == 0,
-              "wgl:choose: no DC: FALSE, ERROR_DC_NOT_FOUND (%lu), 0 formats", GetLastError());
+        r = wp.choose(NULL, d16, NULL, 4, got, &num);
+        err = GetLastError();
+        check(!r && err == ERROR_DC_NOT_FOUND && num == 0, "wgl:choose: no DC: %d, error %lu, %u formats", r, err, num);
     }
     {   /* what no format has */
         static const int never[][2] = {
@@ -1951,9 +1960,10 @@ static void wgl_choose(void)
                      WGL_PIXEL_TYPE_ARB, WGL_TYPE_RGBA_ARB, WGL_COLOR_BITS_ARB, bpp, WGL_DEPTH_BITS_ARB, 0,
                      0x2060, 1, 0x2061, 2, 0, 0 };
         int fmts[64];
+        BOOL r;
         count = -1;
-        check(wp.attribiv(dc, 0, 0, 1, num_attr, &count) && count == n, "wgl:choose: Serious Engine: the count with format 0: %d",
-              count);
+        r = wp.attribiv(dc, 0, 0, 1, num_attr, &count);
+        check(r && count == n, "wgl:choose: Serious Engine: the count with format 0: %d", count);
         num = 99;
         if (count > 0 && count <= 64 && wp.choose(dc, il, NULL, (UINT)count, fmts, &num))
             check(num == (UINT)n && fmts[0] >= 1 && fmts[0] <= 3 && wgl_samples(dc, fmts[0]) == 0,
@@ -1991,10 +2001,11 @@ static void wgl_choose(void)
         char what[60];
         wsprintfA(what, "NeHe 46, %d samples", samples);
         wgl_choice(x.dc, what, il, 0, 1, got);
+        BOOL r;
         num = 99;
         got[0] = 0;
-        check(wp.choose(x.dc, il, fl, 1, got, &num) && (any_ms && bpp == 32 ? num == 1 && wgl_samples(x.dc, got[0]) == samples :
-                                                                                num == 0),
+        r = wp.choose(x.dc, il, fl, 1, got, &num);
+        check(r && (any_ms && bpp == 32 ? num == 1 && wgl_samples(x.dc, got[0]) == samples : num == 0),
               "wgl:choose: %s with its float list {0, 0}: %u, format %d", what, num, got[0]);
     }
     close_window(&x);
