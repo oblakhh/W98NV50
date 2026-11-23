@@ -39,7 +39,16 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      "s3tc/getcompressed RGB", "s3tc/getcompressed DXT", "s3tc/getcompressed glCompressed",
                                      "s3tc/subimage a", "s3tc/subimage beyond", "s3tc/subimage DXT3",
                                      "s3tc/subimage glCompressed", "s3tc/subimage the 2x2", "s3tc/list compiled",
-                                     "s3tc/arb-names gl" };
+                                     "s3tc/arb-names gl",
+                                     /* WP3's: the encoded blocks read back and judged, the errors, the level
+                                      * parameters (the pictures not) */
+                                     "s3tc/encode RGB", "s3tc/encode DXT", "s3tc/encode-levels RGB",
+                                     "s3tc/encode-levels DXT", "s3tc/encode-sub RGB", "s3tc/encode-sub DXT",
+                                     "s3tc/encode-sub glTexSubImage2D", "s3tc/encode-sub a", "s3tc/encode-sub beyond",
+                                     "s3tc/copytex RGB", "s3tc/copytex DXT", "s3tc/copytex glCopyTex",
+                                     "s3tc/generic GL_COMPRESSED_RGB ", "s3tc/generic GL_COMPRESSED_RGBA ",
+                                     "s3tc/generic GL_COMPRESSED_TEXTURE_FORMATS", "s3tc/generic the generic formats ",
+                                     "s3tc/s3-names GL_RGB", "s3tc/replaced " };
 
 static void print(void *ctx, const char *line)
 {

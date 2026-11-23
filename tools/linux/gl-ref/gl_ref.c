@@ -188,6 +188,26 @@ static const struct { const char *scene, *why; } known[] = {
     { "s3tc/errors glCompressedTexImage3D of DXT5", "Mesa takes S3TC in 3D textures where its ES 3 compatibility is "
                                                     "on (teximage.c _mesa_target_can_be_compressed); "
                                                     "GL_EXT_texture_compression_s3tc's Errors: GL_INVALID_ENUM" },
+    /* docs/plans/s3tc-plan.md WP3, 2026-11-23, Mesa 26.0.8 */
+    { "s3tc/encode-sub glTexSubImage2D 3x5 at (0, 0)", "Mesa applies the block rule at (0, 0) too (teximage.c "
+                                                       "error_check_subtexture_dimensions); the extension's amendment "
+                                                       "of 3.8.2: a size short of the edge is an error only when an "
+                                                       "offset is not 0" },
+    { "s3tc/generic the generic formats ", "Mesa stores GL_COMPRESSED_LUMINANCE and _LUMINANCE_ALPHA compressed as "
+                                           "LATC (st_format.c), which 3.8.1 allows; gl/ has no compressed format of "
+                                           "those base formats and stores them uncompressed (the plan's D2)" },
+    { "s3tc/s3-names GL_RGB", "Mesa answers GL_TEXTURE_INTERNAL_FORMAT of a compressed level with the EXT format it "
+                              "stores (texparam.c _mesa_compressed_format_to_glenum); gl/ the S3 name given (6.1.3, "
+                              "the plan's D3)" },
+    { "s3tc/replaced glTexImage1D", "Mesa refuses S3TC in 1D textures (GL_INVALID_ENUM, teximage.c "
+                                    "_mesa_target_can_be_compressed); 3.8.1 replaces the format by its base format" },
+    { "s3tc/replaced glCopyTexImage1D", "as s3tc/replaced glTexImage1D" },
+    { "s3tc/replaced glTexImage2D(DXT5) with a border", "Mesa refuses a compressed format with a border "
+                                                        "(GL_INVALID_OPERATION); 3.8.1 replaces the format by its "
+                                                        "base format (\"... 3D textures or borders\")" },
+    { "s3tc/replaced glTexImage3D", "Mesa takes S3TC in 3D textures where its ES 3 compatibility is on and "
+                                    "compresses them; 3.8.1 lets a GL that cannot replace the format by its base "
+                                    "format, as gl/ does (the plan's D7)" },
 };
 static unsigned nknown;
 

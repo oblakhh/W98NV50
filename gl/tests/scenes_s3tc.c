@@ -5,8 +5,8 @@
  * GL_S3_s3tc, GL_ARB_texture_compression): the group `s3tc` (WP2's raw
  * scenes formats, rgb-rgba, levels, nonsquare, subimage, getcompressed,
  * getteximage, texlevel, cube, proxy, errors, filter, border, list, mixed,
- * big, arb-names; WP3's encoding scenes encode, encode-sub, copytex,
- * generic, s3-names, replaced). Written against the GL API and judged
+ * big, arb-names; WP3's encoding scenes encode, encode-levels, encode-sub,
+ * copytex, generic, s3-names, replaced). Written against the GL API and judged
  * against GL's rules (scenes_int.h).
  *
  * Each scene runs while its row is given: the format scenes while
@@ -947,6 +947,667 @@ static void s_arb_names(struct gls *e)
     gls_check(e, "a DXT3 image through the ARB names");
 }
 
+/* ------------------------------------------------------------ WP3: images the GL encodes */
+
+/* The encoding scenes judge an encoded level two ways: its blocks
+ * (glGetCompressedTexImage) decoded by the model's decoder against the
+ * image GL was given, by the bounds every encoder of the time meets (the
+ * plan's section 5: a block of one colour, or of two, whose channels are
+ * 5- and 6-bit values exactly; any other block of one colour within
+ * enc_tol_solid; the rest by its mean squared error; RGBA DXT1's alpha by
+ * the 0.5 threshold, DXT3's within a step, DXT5's within the block's range
+ * a seventh or a thirteenth); and the texture drawn, against those decoded
+ * blocks. gl-ref runs Mesa's encoder (libtxc_dxtn: DXT3's alpha truncated,
+ * its DXT5 alpha and colour search coarser), so its bounds are wider; gl/
+ * meets the narrow ones (gls.dxt_card) */
+
+static unsigned char enc_src[16 * 16 * 4], enc_cl[16 * 16 * 4], enc_eff[16 * 16 * 4], enc_blk[16 * 16 * 2],
+    enc_dec[16 * 16 * 4];
+
+static int enc_x5(int v) { int q = v >> 3; return ((q << 3) | (q >> 2)) == v; }
+static int enc_x6(int v) { int q = v >> 2; return ((q << 2) | (q >> 4)) == v; }
+static int enc_exact(const unsigned char *p) { return enc_x5(p[0]) && enc_x6(p[1]) && enc_x5(p[2]); }
+
+/* the 16 x 16 RGBA test image: block row 0 one colour a block (exact 5/6/5
+ * values in blocks 0, 1, 3; block 2 not), row 1 two exact colours a block
+ * in a checkerboard of 2 x 2 texels, both opaque; row 2 a ramp across in
+ * each channel, alpha 17 x, 17 steps of DXT3's; row 3 a diagonal blend,
+ * alpha from 0 to 255 down and across (some below 128) */
+static void enc_image(unsigned seed)
+{
+    static const unsigned char solid[4][3] = { { 255, 255, 255 }, { 165, 40, 24 }, { 100, 150, 200 }, { 74, 203, 247 } };
+    static const unsigned char two[4][2][3] = {
+        { { 0, 0, 0 }, { 255, 255, 255 } }, { { 255, 0, 0 }, { 0, 130, 255 } },
+        { { 66, 186, 156 }, { 222, 20, 8 } }, { { 33, 255, 132 }, { 0, 0, 255 } },
+    };
+    int x, y;
+    for (y = 0; y < 16; y++)
+        for (x = 0; x < 16; x++) {
+            unsigned char *p = enc_src + (y * 16 + x) * 4;
+            int b = x >> 2, k;
+            switch (y >> 2) {
+            case 0: for (k = 0; k < 3; k++) p[k] = solid[(b + (int)seed) & 3][k]; p[3] = 255; break;
+            case 1: for (k = 0; k < 3; k++) p[k] = two[(b + (int)seed) & 3][((x >> 1) + (y >> 1)) & 1][k]; p[3] = 255; break;
+            case 2:
+                p[0] = (unsigned char)(x * 17);
+                p[1] = (unsigned char)(255 - x * 13 - (int)seed);
+                p[2] = (unsigned char)(40 + x * 9 + y);
+                p[3] = (unsigned char)(x * 17);
+                break;
+            default:
+                p[0] = (unsigned char)(x * 8 + y * 7 + (int)seed * 3);
+                p[1] = (unsigned char)(200 - x * 5 - y * 6);
+                p[2] = (unsigned char)(30 + (x + y) * 6);
+                p[3] = (unsigned char)((x * 13 + (y - 12) * 40) & 255);
+                break;
+            }
+        }
+}
+
+/* the client images: their format, type and name, made from enc_src into
+ * enc_cl; enc_eff the RGBA the GL takes from them (3.6.4, 3.8.1: luminance
+ * into R, G and B, alpha one where it is missing; the packed fields widened
+ * by c / (2^N - 1)) */
+static const struct { GLenum fmt, type; int core; const char *name; } enc_cls[7] = {
+    { GL_RGBA, GL_UNSIGNED_BYTE, 11, "RGBA bytes" },
+    { GL_BGRA_EXT, GL_UNSIGNED_BYTE, 12, "BGRA bytes" },
+    { GL_RGB, GL_UNSIGNED_BYTE, 11, "RGB bytes" },
+    { GL_LUMINANCE, GL_UNSIGNED_BYTE, 11, "LUMINANCE bytes" },
+    { GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, 11, "LUMINANCE_ALPHA bytes" },
+    { GL_RGBA, GL_UNSIGNED_SHORT_4_4_4_4, 12, "RGBA 4_4_4_4" },
+    { GL_RGB, GL_UNSIGNED_SHORT_5_6_5, 12, "RGB 5_6_5" },
+};
+
+static void enc_client(int c)
+{
+    int i;
+    for (i = 0; i < 256; i++) {
+        const unsigned char *s = enc_src + i * 4;
+        unsigned char *o = enc_eff + i * 4;
+        unsigned v;
+        switch (c) {
+        case 0: memcpy(enc_cl + i * 4, s, 4); memcpy(o, s, 4); break;
+        case 1:
+            enc_cl[i * 4] = s[2]; enc_cl[i * 4 + 1] = s[1]; enc_cl[i * 4 + 2] = s[0]; enc_cl[i * 4 + 3] = s[3];
+            memcpy(o, s, 4);
+            break;
+        case 2: memcpy(enc_cl + i * 3, s, 3); memcpy(o, s, 3); o[3] = 255; break;
+        case 3: enc_cl[i] = s[0]; o[0] = o[1] = o[2] = s[0]; o[3] = 255; break;
+        case 4: enc_cl[i * 2] = s[0]; enc_cl[i * 2 + 1] = s[3]; o[0] = o[1] = o[2] = s[0]; o[3] = s[3]; break;
+        case 5:
+            v = (unsigned)(s[0] >> 4) << 12 | (unsigned)(s[1] >> 4) << 8 | (unsigned)(s[2] >> 4) << 4 | (unsigned)(s[3] >> 4);
+            enc_cl[i * 2] = (unsigned char)v;       /* the host's order: little-endian on every runner */
+            enc_cl[i * 2 + 1] = (unsigned char)(v >> 8);
+            o[0] = (unsigned char)((s[0] >> 4) * 17); o[1] = (unsigned char)((s[1] >> 4) * 17);
+            o[2] = (unsigned char)((s[2] >> 4) * 17); o[3] = (unsigned char)((s[3] >> 4) * 17);
+            break;
+        default:
+            v = (unsigned)(s[0] >> 3) << 11 | (unsigned)(s[1] >> 2) << 5 | (unsigned)(s[2] >> 3);
+            enc_cl[i * 2] = (unsigned char)v;
+            enc_cl[i * 2 + 1] = (unsigned char)(v >> 8);
+            o[0] = (unsigned char)(((s[0] >> 3) * 510 + 31) / 62);
+            o[1] = (unsigned char)(((s[1] >> 2) * 510 + 63) / 126);
+            o[2] = (unsigned char)(((s[2] >> 3) * 510 + 31) / 62);
+            o[3] = 255;
+            break;
+        }
+    }
+}
+
+static int enc_abs(int v) { return v < 0 ? -v : v; }
+
+/* The w x h level just encoded from enc_eff (rows of 16 texels) in format
+ * f: its blocks read back into enc_blk and decoded into enc_dec, each
+ * judged by the bounds above; one gls_say. `fuzz` widens the exact checks
+ * by the client's own rounding (the packed fields: Mesa widens 5 and 6
+ * bits by replicating them, gl-ref's known packed/ differences) */
+static void enc_judge(struct gls *e, int f, int w, int h, int fuzz, const char *what)
+{
+    const struct gls_gl *g = &e->gl;
+    int card = e->dxt_card, tol_x = (card ? 0 : 1) + fuzz, tol_s = card ? 4 : 8, n = s3_bytes(f, w, h);
+    int bx, by, x, y, k, bad_x = 0, bad_s = 0, bad_a = 0, cnt = 0;
+    double sum = 0, mse, bound = card ? 30.0 : 60.0;
+    GLint size = -7;
+    memset(enc_blk, 0x5a, sizeof enc_blk);
+    g->GetCompressedTexImage(GL_TEXTURE_2D, 0, enc_blk);
+    g->GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size);
+    if (err(e) != GL_NO_ERROR || size != n) {
+        gls_say(e, 0, s3f[f].name, "%s: glGetCompressedTexImage: an error or %d bytes for %d", what, size, n);
+        return;
+    }
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++)
+            dxtref_texel(s3f[f].ref, card ? DXTREF_CARD : DXTREF_SPEC, enc_blk, w, x, y, enc_dec + (y * 16 + x) * 4);
+    for (by = 0; by < h; by += 4)
+        for (bx = 0; bx < w; bx += 4) {
+            /* the block's colours, its opaque texels' only in RGBA DXT1; one, two or more */
+            int nc = 0, ex = 1, amin = 255, amax = 0, bw = w - bx < 4 ? w - bx : 4, bh = h - by < 4 ? h - by : 4;
+            const unsigned char *col[2] = { NULL, NULL };
+            for (y = by; y < by + bh; y++)
+                for (x = bx; x < bx + bw; x++) {
+                    const unsigned char *s = enc_eff + (y * 16 + x) * 4;
+                    if (s[3] < amin) amin = s[3];
+                    if (s[3] > amax) amax = s[3];
+                    if ((f == 1 && s[3] < 128) || nc > 2) continue;
+                    for (k = 0; k < nc && memcmp(col[k], s, 3); k++) {
+                    }
+                    if (k == nc) {
+                        if (nc < 2) col[nc] = s;
+                        nc++;
+                    }
+                }
+            for (k = 0; k < nc && k < 2; k++) ex &= enc_exact(col[k]);
+            for (y = by; y < by + bh; y++)
+                for (x = bx; x < bx + bw; x++) {
+                    const unsigned char *s = enc_eff + (y * 16 + x) * 4, *d = enc_dec + (y * 16 + x) * 4;
+                    int da = enc_abs((int)d[3] - (int)s[3]);
+                    /* alpha */
+                    if (s3f[f].base == MB_RGB) bad_a += d[3] != 255;
+                    else if (f == 1) bad_a += d[3] != (s[3] < 128 ? 0 : 255);
+                    else if (f == 2) bad_a += da > (card ? 8 : 15);
+                    else bad_a += da > (amax - amin) / (card ? 13 : 7) + (card ? 1 : 2);
+                    if (f == 1 && s[3] < 128) {
+                        bad_a += d[0] || d[1] || d[2];      /* transparent black */
+                        continue;
+                    }
+                    for (k = 0; k < 3; k++) {
+                        int dk = enc_abs((int)d[k] - (int)s[k]);
+                        if (nc <= 2 && ex) bad_x += dk > tol_x;
+                        else if (nc == 1) bad_s += dk > tol_s;
+                        else {
+                            sum += (double)dk * dk;
+                            cnt++;
+                        }
+                    }
+                }
+        }
+    mse = cnt ? sum / cnt : 0;
+    gls_say(e, !bad_x && !bad_s && !bad_a && mse <= bound, s3f[f].name,
+            "%s %dx%d: %d components off in exact blocks, %d in one-colour blocks, %d alphas off, the rest's mean "
+            "squared error %d/100 (bound %d)", what, w, h, bad_x, bad_s, bad_a, (int)(mse * 100), (int)bound);
+}
+
+/* ------------------------------------------------------------ s3tc/encode */
+
+/* glTexImage2D of uncompressed images into each S3TC format (D1): the
+ * client's RGBA, BGRA, RGB, luminance, luminance-alpha bytes and two packed
+ * types, each judged by enc_judge; the RGBA images drawn 1:1 against their
+ * decoded blocks, replaced and blended */
+static void s_encode(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    int f, c;
+    if (!s3_given(e)) return;
+    s3_begin(e);
+    for (f = 0; f < 4; f++) {
+        g->BindTexture(GL_TEXTURE_2D, (GLuint)(1500 + f));
+        for (c = 6; c >= 0; c--) {
+            if (enc_cls[c].core > e->core) continue;
+            enc_image((unsigned)(f + c));
+            enc_client(c);
+            g->PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            g->TexImage2D(GL_TEXTURE_2D, 0, (GLint)s3f[f].gl, 16, 16, 0, enc_cls[c].fmt, enc_cls[c].type, enc_cl);
+            g->PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            gls_expect_error(e, GL_NO_ERROR, enc_cls[c].name);
+            enc_judge(e, f, 16, 16, c >= 5 ? 1 : 0, enc_cls[c].name);
+        }
+        /* the last: RGBA bytes, drawn */
+        gls_mt_init(&mt_a, 16, 16, s3f[f].base);
+        mt_a.minf = mt_a.magf = GL_NEAREST;
+        s3_model(e, &mt_a, 0, f, enc_blk, 16, 16);
+        gls_tex_params(e, &mt_a);
+        s3_quad(e, &mt_a, f * 16, 2, f * 16 + 16, 18, 0, 0, 1, 1, -1, 0, s3_how(e));
+        s3_quad(e, &mt_a, f * 16, 22, f * 16 + 16, 38, 0, 0, 1, 1, -1, 1, s3_how(e));
+    }
+    s3_end(e);
+    gls_expect_error(e, GL_NO_ERROR, "the encoded textures drawn");
+    gls_check(e, "the four formats encoded from RGBA bytes, drawn 1:1 replaced and blended");
+}
+
+/* ------------------------------------------------------------ s3tc/encode-levels */
+
+/* chains 16 x 16 to 1 x 1 given level by level by glTexImage2D (as the
+ * Quake III-engine games give theirs; the 2 x 2 and 1 x 1 levels partial
+ * blocks), each level one exact colour of its own: every texel exact; drawn
+ * at each level's size (GL_NEAREST_MIPMAP_NEAREST), then the 2 x 2 and
+ * 1 x 1 levels under GL_LINEAR_MIPMAP_NEAREST (filtering within the last
+ * levels' partial blocks, the plan's T7) */
+static void s_encode_levels(struct gls *e)
+{
+    static const unsigned char col[5][4] = {
+        { 255, 0, 0, 255 }, { 0, 130, 255, 64 }, { 165, 255, 24, 255 }, { 74, 40, 247, 0 }, { 255, 255, 255, 200 },
+    };
+    const struct gls_gl *g = &e->gl;
+    int f, l, i, bad;
+    if (!s3_given(e)) return;
+    s3_begin(e);
+    for (f = 0; f < 4; f++) {
+        int x = (f & 1) * 32, y = (f >> 1) * 22 + 2, x0 = x;
+        g->BindTexture(GL_TEXTURE_2D, (GLuint)(1500 + f));
+        gls_mt_init(&mt_a, 16, 16, s3f[f].base);
+        mt_a.nlvl = 5;
+        mt_a.minf = GL_NEAREST_MIPMAP_NEAREST;
+        mt_a.magf = GL_NEAREST;
+        for (l = 0, bad = 0; l < 5; l++) {
+            int n = 16 >> l;
+            unsigned char a = (unsigned char)(f == 1 ? 255 : col[l][3]);     /* RGBA DXT1: opaque */
+            for (i = 0; i < n * n; i++) {
+                memcpy(enc_cl + i * 4, col[l], 3);
+                enc_cl[i * 4 + 3] = a;
+            }
+            g->TexImage2D(GL_TEXTURE_2D, l, (GLint)s3f[f].gl, n, n, 0, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+            memset(enc_blk, 0, sizeof enc_blk);
+            g->GetCompressedTexImage(GL_TEXTURE_2D, l, enc_blk);
+            s3_model(e, &mt_a, l, f, enc_blk, n, n);
+            for (i = 0; i < n * n; i++) {
+                const unsigned char *d = &mt_a.tx[l][i * 4];
+                int k, tol = e->dxt_card ? 0 : 1;
+                for (k = 0; k < 4; k++) {
+                    int want = k < 3 ? col[l][k] : s3f[f].base == MB_RGB ? 255 : f == 2 ? (a + 8) / 17 * 17 : a;
+                    if (k == 3 && f == 2 && !e->dxt_card) want = a >> 4 << 4 | a >> 4;     /* libtxc_dxtn truncates */
+                    bad += enc_abs((int)d[k] - want) > tol;
+                }
+            }
+        }
+        gls_say(e, err(e) == GL_NO_ERROR && !bad, s3f[f].name, "a chain to 1x1 encoded level by level: %d components "
+                "off the levels' colours", bad);
+        gls_tex_params(e, &mt_a);
+        for (l = 0; l < 5; l++) {
+            int n = 16 >> l;
+            s3_quad(e, &mt_a, x, y, x + n, y + n, 0, 0, 1, 1, (double)l, 1, s3_how(e));
+            x += n;
+        }
+        /* the last two levels filtered: lambda 3 and 4 */
+        mt_a.minf = GL_LINEAR_MIPMAP_NEAREST;
+        mt_a.magf = GL_LINEAR;
+        gls_tex_params(e, &mt_a);
+        s3_quad(e, &mt_a, x0, y + 17, x0 + 2, y + 19, 0, 0, 1, 1, 3, 1, 2);
+        s3_quad(e, &mt_a, x0 + 4, y + 17, x0 + 5, y + 18, 0, 0, 1, 1, 4, 1, 2);
+    }
+    s3_end(e);
+    gls_expect_error(e, GL_NO_ERROR, "the chains drawn");
+    gls_check(e, "chains of the four formats encoded to 1x1, drawn at each level's size and filtered at the last two");
+}
+
+/* ------------------------------------------------------------ s3tc/encode-sub */
+
+/* glTexSubImage2D into an encoded 16 x 16 level (the extension's amendment
+ * of 3.8.2): whole blocks at block offsets, the right column of blocks;
+ * every block outside the rectangles kept byte for byte, those inside the
+ * blocks the rectangle's image has as a level of its own (judged by
+ * enc_judge); the block rule's errors (an offset of 1, sizes short of
+ * the edge away from (0, 0)) change nothing; at (0, 0) any size is taken
+ * (only an offset not 0 makes a size short of the edge an error) */
+static void s_encode_sub(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static unsigned char before[16 * 16];
+    static const struct { int x, y, w, h; } r[3] = { { 4, 4, 4, 4 }, { 8, 12, 8, 4 }, { 12, 0, 4, 16 } };
+    int f, k, bx, by, kept, n;
+    if (!s3_given(e)) return;
+    s3_begin(e);
+    for (f = 0; f < 4; f++) {
+        int bb = s3f[f].bytes;
+        g->BindTexture(GL_TEXTURE_2D, (GLuint)(1500 + f));
+        enc_image((unsigned)f);
+        enc_client(0);
+        g->TexImage2D(GL_TEXTURE_2D, 0, (GLint)s3f[f].gl, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+        g->GetCompressedTexImage(GL_TEXTURE_2D, 0, before);
+        /* the errors first: the level as it was */
+        g->TexSubImage2D(GL_TEXTURE_2D, 0, 1, 1, 3, 3, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+        gls_expect_error(e, GL_INVALID_OPERATION, "glTexSubImage2D at (1, 1)");
+        g->TexSubImage2D(GL_TEXTURE_2D, 0, 4, 0, 3, 4, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+        gls_expect_error(e, GL_INVALID_OPERATION, "a width of 3 short of the edge at (4, 0)");
+        g->TexSubImage2D(GL_TEXTURE_2D, 0, 0, 4, 4, 6, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+        gls_expect_error(e, GL_INVALID_OPERATION, "a height of 6 short of the edge at (0, 4)");
+        g->TexSubImage2D(GL_TEXTURE_2D, 0, 0, 2, 4, 4, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+        gls_expect_error(e, GL_INVALID_OPERATION, "a yoffset of 2");
+        g->TexSubImage2D(GL_TEXTURE_2D, 0, 12, 12, 8, 4, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+        gls_expect_error(e, GL_INVALID_VALUE, "beyond the level");
+        g->GetCompressedTexImage(GL_TEXTURE_2D, 0, enc_blk);
+        gls_say(e, err(e) == GL_NO_ERROR && !memcmp(before, enc_blk, (size_t)(16 * bb)), s3f[f].name,
+                "unchanged by the errors");
+        /* the rectangles: each from its own image, the blocks outside kept */
+        for (k = 0; k < 3; k++) {
+            int y;
+            enc_image((unsigned)(f + 5 + k));
+            enc_client(0);
+            for (y = 0; y < r[k].h; y++)        /* the rectangle's texels from (0, 0) of the image, rows of w */
+                memmove(enc_cl + y * r[k].w * 4, enc_eff + (y * 16) * 4, (size_t)(r[k].w * 4));
+            g->TexSubImage2D(GL_TEXTURE_2D, 0, r[k].x, r[k].y, r[k].w, r[k].h, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+            gls_expect_error(e, GL_NO_ERROR, "glTexSubImage2D at block offsets");
+            g->GetCompressedTexImage(GL_TEXTURE_2D, 0, enc_blk);
+            for (by = 0, kept = 1, n = 0; by < 4; by++)
+                for (bx = 0; bx < 4; bx++) {
+                    int in = bx * 4 >= r[k].x && bx * 4 < r[k].x + r[k].w && by * 4 >= r[k].y && by * 4 < r[k].y + r[k].h;
+                    int o = (by * 4 + bx) * bb;
+                    if (!in) kept &= !memcmp(before + o, enc_blk + o, (size_t)bb);
+                    else n++;
+                }
+            gls_say(e, kept, s3f[f].name, "(%d, %d) %dx%d: the %d blocks outside kept", r[k].x, r[k].y, r[k].w, r[k].h,
+                    16 - n);
+            memcpy(before, enc_blk, (size_t)(16 * bb));
+            for (by = 0; by < r[k].h / 4; by++)     /* the rectangle's blocks */
+                for (bx = 0; bx < r[k].w / 4; bx++) {
+                    int o = ((r[k].y / 4 + by) * 4 + r[k].x / 4 + bx) * bb;
+                    memcpy(img_b + (by * (r[k].w / 4) + bx) * bb, enc_blk + o, (size_t)bb);
+                }
+            /* the rectangle's image as a level of its own, judged by the bounds; under the card's
+             * decode (gl/: one encoder for images and sub-images) its blocks are the sub-image's,
+             * which GL does not ask (Mesa's differ: its sub-image path is another) */
+            g->BindTexture(GL_TEXTURE_2D, 1510);
+            g->TexImage2D(GL_TEXTURE_2D, 0, (GLint)s3f[f].gl, r[k].w, r[k].h, 0, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+            enc_judge(e, f, r[k].w, r[k].h, 0, "the rectangle's image");
+            if (e->dxt_card)
+                gls_say(e, !memcmp(img_b, enc_blk, (size_t)(r[k].w * r[k].h / 16 * bb)), s3f[f].name,
+                        "(%d, %d) %dx%d: the blocks of the rectangle's image as a level", r[k].x, r[k].y, r[k].w,
+                        r[k].h);
+            g->BindTexture(GL_TEXTURE_2D, (GLuint)(1500 + f));
+        }
+        /* at (0, 0): a 3 x 5 rectangle is no error (the extension's rule), the other blocks kept */
+        g->TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 3, 5, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+        gls_expect_error(e, GL_NO_ERROR, "glTexSubImage2D 3x5 at (0, 0)");
+        g->GetCompressedTexImage(GL_TEXTURE_2D, 0, enc_blk);
+        for (by = 0, kept = 1; by < 4; by++)
+            for (bx = 0; bx < 4; bx++)
+                if (bx || by > 1) kept &= !memcmp(before + (by * 4 + bx) * bb, enc_blk + (by * 4 + bx) * bb, (size_t)bb);
+        gls_say(e, kept, s3f[f].name, "(0, 0) 3x5: the 14 blocks it does not touch kept");
+        /* drawn: the model the level's blocks */
+        gls_mt_init(&mt_a, 16, 16, s3f[f].base);
+        mt_a.minf = mt_a.magf = GL_NEAREST;
+        s3_model(e, &mt_a, 0, f, enc_blk, 16, 16);
+        gls_tex_params(e, &mt_a);
+        s3_quad(e, &mt_a, f * 16, 2, f * 16 + 16, 18, 0, 0, 1, 1, -1, 1, s3_how(e));
+    }
+    s3_end(e);
+    gls_expect_error(e, GL_NO_ERROR, "the levels drawn");
+    gls_check(e, "sub-images encoded into the four formats, drawn");
+}
+
+/* ------------------------------------------------------------ s3tc/copytex */
+
+/* glCopyTexImage2D with each S3TC format and glCopyTexSubImage2D into such
+ * a level (3.8.2, the extension): the colour buffer's 16 x 16 rectangle of
+ * cleared rectangles (blocks of one colour, of two, and four colours)
+ * copied, its blocks judged against what glReadPixels reads there; a
+ * sub-rectangle at a block offset, the blocks outside it kept; the block
+ * rule's error; the texture drawn beside */
+static void s_copytex(struct gls *e)
+{
+    static const unsigned char pal[6][3] = {
+        { 255, 0, 0 }, { 0, 255, 255 }, { 255, 255, 255 }, { 0, 0, 255 }, { 255, 255, 0 }, { 0, 0, 0 },
+    };
+    const struct gls_gl *g = &e->gl;
+    static unsigned char before[16 * 16];
+    int f, k, x, y, bx, by, kept;
+    if (!s3_given(e)) return;
+    gls_clear_to(e, 0, 0, 0, 255);
+    g->Enable(GL_SCISSOR_TEST);
+    for (k = 0; k < 24; k++) {          /* 4 x 4 blocks of 4 x 4 at (4, 4): mostly one colour, some halves */
+        int px = 4 + (k % 4) * 4, py = 4 + (k / 4 % 4) * 4, w = k >= 16 ? 2 : 4, h = k >= 20 ? 2 : 4;
+        const unsigned char *p = pal[(k * 5 + 1) % 6];
+        if (k >= 16) px = 4 + ((k - 16) % 4) * 4, py = 4 + ((k - 16) / 2) * 4;
+        g->Scissor(px, py, w, h);
+        g->ClearColor(p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f, 1.0f);
+        g->Clear(GL_COLOR_BUFFER_BIT);
+    }
+    g->Disable(GL_SCISSOR_TEST);
+    g->ClearColor(0, 0, 0, 0);
+    /* what is there: the image the copies take (alpha one where the drawable has no alpha) */
+    g->PixelStorei(GL_PACK_ALIGNMENT, 1);
+    g->ReadPixels(4, 4, 16, 16, GL_RGBA, GL_UNSIGNED_BYTE, enc_src);
+    if (!e->abits)
+        for (k = 0; k < 256; k++) enc_src[k * 4 + 3] = 255;
+    for (f = 0; f < 4; f++) {
+        int bb = s3f[f].bytes;
+        g->BindTexture(GL_TEXTURE_2D, (GLuint)(1500 + f));
+        g->CopyTexImage2D(GL_TEXTURE_2D, 0, s3f[f].gl, 4, 4, 16, 16, 0);
+        gls_expect_error(e, GL_NO_ERROR, "glCopyTexImage2D");
+        memcpy(enc_eff, enc_src, sizeof enc_eff);
+        enc_judge(e, f, 16, 16, 0, "glCopyTexImage2D");
+        memcpy(before, enc_blk, (size_t)(16 * bb));
+        /* (8, 4) 8 x 8 from (8, 8): blocks (2, 1) .. (3, 2) */
+        g->CopyTexSubImage2D(GL_TEXTURE_2D, 0, 8, 4, 8, 8, 8, 8);
+        gls_expect_error(e, GL_NO_ERROR, "glCopyTexSubImage2D at (8, 4)");
+        g->CopyTexSubImage2D(GL_TEXTURE_2D, 0, 2, 0, 4, 4, 4, 4);
+        gls_expect_error(e, GL_INVALID_OPERATION, "glCopyTexSubImage2D at (2, 0)");
+        g->GetCompressedTexImage(GL_TEXTURE_2D, 0, enc_blk);
+        for (by = 0, kept = 1; by < 4; by++)
+            for (bx = 0; bx < 4; bx++)
+                if (bx < 2 || by < 1 || by > 2) kept &= !memcmp(before + (by * 4 + bx) * bb, enc_blk + (by * 4 + bx) * bb, (size_t)bb);
+        gls_say(e, err(e) == GL_NO_ERROR && kept, s3f[f].name, "glCopyTexSubImage2D: the 12 blocks outside kept");
+        /* the copied part: the pattern's texels (4, 4) .. (11, 11) */
+        g->ReadPixels(8, 8, 8, 8, GL_RGBA, GL_UNSIGNED_BYTE, enc_dec);
+        for (y = 0; y < 16; y++)
+            for (x = 0; x < 16; x++) {
+                unsigned char *o = enc_eff + (y * 16 + x) * 4;
+                if (x >= 8 && y >= 4 && y < 12) memcpy(o, enc_dec + ((y - 4) * 8 + x - 8) * 4, 4);
+                else memcpy(o, enc_src + (y * 16 + x) * 4, 4);
+                if (!e->abits) o[3] = 255;
+            }
+        enc_judge(e, f, 16, 16, 0, "glCopyTexSubImage2D");
+        /* drawn at (24, 2), (44, 2), (24, 22), (44, 22): clear of the pattern */
+        gls_mt_init(&mt_a, 16, 16, s3f[f].base);
+        mt_a.minf = mt_a.magf = GL_NEAREST;
+        s3_model(e, &mt_a, 0, f, enc_blk, 16, 16);
+        gls_tex_params(e, &mt_a);
+        g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+        g->Enable(GL_TEXTURE_2D);
+        x = 24 + (f & 1) * 20;
+        y = 2 + (f >> 1) * 20;
+        gls_tquad(e, x, y, x + 16, y + 16, 0, 0, 1, 1);
+        g->Disable(GL_TEXTURE_2D);
+        gls_m_tquad(e, &mt_a, x, y, x + 16, y + 16, 0, 0, 1, 1, -1, GL_REPLACE, white, zero, NULL, s3_how(e));
+    }
+    g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    /* the pattern stays as cleared: its model is what was read */
+    for (y = 0; y < 16; y++)
+        for (x = 0; x < 16; x++) {
+            const unsigned char *s = enc_src + (y * 16 + x) * 4;
+            double cc[4];
+            cc[0] = s[0] / 255.0; cc[1] = s[1] / 255.0; cc[2] = s[2] / 255.0; cc[3] = e->abits ? s[3] / 255.0 : 1.0;
+            gls_m_set(e, 4 + x, 4 + y, cc, 1);
+        }
+    gls_expect_error(e, GL_NO_ERROR, "the copies drawn");
+    gls_check(e, "the four formats copied into by glCopyTexImage2D and glCopyTexSubImage2D, drawn");
+}
+
+/* ------------------------------------------------------------ s3tc/generic */
+
+/* the generic formats (3.8.1, the plan's D2): GL_COMPRESSED_RGB and
+ * GL_COMPRESSED_RGBA stored compressed as RGB DXT1 and DXT5 (the internal
+ * format answered, the image size, glGetCompressedTexImage, drawn against
+ * the blocks), the other four uncompressed as their base formats; RGB DXT1,
+ * DXT3 and DXT5 in GL_COMPRESSED_TEXTURE_FORMATS, RGBA DXT1 not */
+static void s_generic(struct gls *e)
+{
+    static const struct { GLint gen; GLenum spec; int f; } gr[2] = {
+        { GL_COMPRESSED_RGB, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 0 },
+        { GL_COMPRESSED_RGBA, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 3 },
+    };
+    static const struct { GLint gen; GLenum base; } go[4] = {
+        { GL_COMPRESSED_ALPHA, GL_ALPHA }, { GL_COMPRESSED_LUMINANCE, GL_LUMINANCE },
+        { GL_COMPRESSED_LUMINANCE_ALPHA, GL_LUMINANCE_ALPHA }, { GL_COMPRESSED_INTENSITY, GL_INTENSITY },
+    };
+    const struct gls_gl *g = &e->gl;
+    static GLint list[260];
+    GLint n = -7, k, has[4] = { 0, 0, 0, 0 };
+    int i;
+    if (!s3_given(e)) return;
+    for (k = 0; k < 260; k++) list[k] = -7;
+    g->GetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &n);
+    if (n > 0 && n <= 256) g->GetIntegerv(GL_COMPRESSED_TEXTURE_FORMATS, list);
+    for (k = 0; k < n && k < 256; k++)
+        for (i = 0; i < 4; i++) has[i] += list[k] == (GLint)s3f[i].gl;
+    gls_say(e, err(e) == GL_NO_ERROR && has[0] == 1 && has[1] == 0 && has[2] == 1 && has[3] == 1, "GL_COMPRESSED_TEXTURE_FORMATS",
+            "%d formats: RGB DXT1 %d, RGBA DXT1 %d, DXT3 %d, DXT5 %d times", n, has[0], has[1], has[2], has[3]);
+    s3_begin(e);
+    for (i = 0; i < 2; i++) {
+        GLint c = -7, ifmt = -7, size = -7;
+        int f = gr[i].f;
+        g->BindTexture(GL_TEXTURE_2D, (GLuint)(1500 + i));
+        enc_image((unsigned)i + 2);
+        enc_client(0);
+        g->TexImage2D(GL_TEXTURE_2D, 0, gr[i].gen, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+        g->GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED, &c);
+        g->GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &ifmt);
+        g->GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size);
+        gls_say(e, err(e) == GL_NO_ERROR && c == GL_TRUE && ifmt == (GLint)gr[i].spec && size == s3_bytes(f, 16, 16),
+                i ? "GL_COMPRESSED_RGBA" : "GL_COMPRESSED_RGB", "compressed %d as 0x%x, %d bytes", c, ifmt, size);
+        enc_judge(e, f, 16, 16, 0, i ? "GL_COMPRESSED_RGBA" : "GL_COMPRESSED_RGB");
+        gls_mt_init(&mt_a, 16, 16, s3f[f].base);
+        mt_a.minf = mt_a.magf = GL_NEAREST;
+        s3_model(e, &mt_a, 0, f, enc_blk, 16, 16);
+        gls_tex_params(e, &mt_a);
+        s3_quad(e, &mt_a, 2 + i * 20, 2, 18 + i * 20, 18, 0, 0, 1, 1, -1, 1, s3_how(e));
+    }
+    s3_end(e);
+    for (i = 0; i < 4; i++) {
+        GLint c = -7, ifmt = -7;
+        g->BindTexture(GL_TEXTURE_2D, 1502);
+        g->TexImage2D(GL_TEXTURE_2D, 0, go[i].gen, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+        g->GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED, &c);
+        g->GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &ifmt);
+        gls_say(e, err(e) == GL_NO_ERROR && c == GL_FALSE && ifmt == (GLint)go[i].base, "the generic formats",
+                "0x%x: compressed %d, internal format 0x%x (the base format 0x%x)", go[i].gen, c, ifmt, go[i].base);
+    }
+    gls_expect_error(e, GL_NO_ERROR, "the generic formats drawn");
+    gls_check(e, "the generic RGB and RGBA formats stored compressed, drawn");
+}
+
+/* ------------------------------------------------------------ s3tc/s3-names */
+
+/* GL_S3_s3tc's four names (the plan's D3): GL_RGB_S3TC and GL_RGB4_S3TC
+ * store RGB DXT1, GL_RGBA_S3TC and GL_RGBA4_S3TC DXT3, by glTexImage2D
+ * (encoded, judged and drawn) and glCompressedTexImage2D (the blocks given
+ * back); GL_TEXTURE_INTERNAL_FORMAT the name given. Runs while the names are
+ * taken (GL_S3_s3tc reported, or pending under GL_OPT_EXT_TEST) */
+static void s_s3_names(struct gls *e)
+{
+    static const struct { GLenum name; int f; const char *what; } nm[4] = {
+        { GL_RGB_S3TC, 0, "GL_RGB_S3TC" }, { GL_RGB4_S3TC, 0, "GL_RGB4_S3TC" },
+        { GL_RGBA_S3TC, 2, "GL_RGBA_S3TC" }, { GL_RGBA4_S3TC, 2, "GL_RGBA4_S3TC" },
+    };
+    const struct gls_gl *g = &e->gl;
+    int i;
+    GLenum r;
+    if (!s3_given(e)) return;
+    g->BindTexture(GL_TEXTURE_2D, 1500);
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGB4_S3TC, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, img_c);
+    r = err(e);
+    if (r != GL_NO_ERROR) {
+        if (ext_named(e, "GL_S3_s3tc")) gls_say(e, 0, "glTexImage2D(GL_RGB4_S3TC)", "refused (%x) while GL_S3_s3tc is reported", r);
+        else gls_note(e, "not offered: GL_S3_s3tc");
+        return;
+    }
+    s3_begin(e);
+    for (i = 0; i < 4; i++) {
+        int f = nm[i].f, ok;
+        GLint ifmt = -7, size = -7;
+        g->BindTexture(GL_TEXTURE_2D, (GLuint)(1500 + i));
+        enc_image((unsigned)i + 7);
+        enc_client(0);
+        g->TexImage2D(GL_TEXTURE_2D, 0, (GLint)nm[i].name, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, enc_cl);
+        g->GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &ifmt);
+        g->GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size);
+        gls_say(e, err(e) == GL_NO_ERROR && ifmt == (GLint)nm[i].name && size == s3_bytes(f, 16, 16), nm[i].what,
+                "glTexImage2D: internal format 0x%x, %d bytes (%s)", ifmt, size, s3f[f].name);
+        enc_judge(e, f, 16, 16, 0, nm[i].what);
+        gls_mt_init(&mt_a, 16, 16, s3f[f].base);
+        mt_a.minf = mt_a.magf = GL_NEAREST;
+        s3_model(e, &mt_a, 0, f, enc_blk, 16, 16);
+        gls_tex_params(e, &mt_a);
+        s3_quad(e, &mt_a, i * 16, 2, i * 16 + 16, 18, 0, 0, 1, 1, -1, 1, s3_how(e));
+        /* glCompressedTexImage2D of the name: the blocks given come back */
+        s3_image(f, 8, 8, (unsigned)i + 30, img_a);
+        g->BindTexture(GL_TEXTURE_2D, (GLuint)(1504 + i));
+        g->CompressedTexImage2D(GL_TEXTURE_2D, 0, nm[i].name, 8, 8, 0, s3_bytes(f, 8, 8), img_a);
+        memset(img_c, 0x5a, 80);
+        g->GetCompressedTexImage(GL_TEXTURE_2D, 0, img_c);
+        ifmt = -7;
+        g->GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &ifmt);
+        ok = err(e) == GL_NO_ERROR && !memcmp(img_c, img_a, (size_t)s3_bytes(f, 8, 8)) && img_c[s3_bytes(f, 8, 8)] == 0x5a;
+        gls_say(e, ok && ifmt == (GLint)nm[i].name, nm[i].what, "glCompressedTexImage2D: the %d bytes back, internal "
+                "format 0x%x", s3_bytes(f, 8, 8), ifmt);
+        gls_mt_init(&mt_b, 8, 8, s3f[f].base);
+        mt_b.minf = mt_b.magf = GL_NEAREST;
+        s3_model(e, &mt_b, 0, f, img_a, 8, 8);
+        gls_tex_params(e, &mt_b);
+        s3_quad(e, &mt_b, i * 16, 22, i * 16 + 8, 30, 0, 0, 1, 1, -1, 1, s3_how(e));
+    }
+    s3_end(e);
+    gls_expect_error(e, GL_NO_ERROR, "the S3 names drawn");
+    gls_check(e, "GL_S3_s3tc's four names by glTexImage2D and glCompressedTexImage2D, drawn");
+}
+
+/* ------------------------------------------------------------ s3tc/replaced */
+
+/* 3.8.1 and the plan's D7: an S3TC internal format where S3TC cannot be
+ * (glTexImage1D, glTexImage3D, a border of 1, glCopyTexImage1D) is replaced
+ * by its base format: no error, GL_TEXTURE_COMPRESSED false,
+ * GL_TEXTURE_INTERNAL_FORMAT the base format, the texels exact */
+static void s_replaced(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    GLint c = -7, ifmt = -7;
+    GLenum r;
+    int i, bad;
+    if (!s3_given(e)) return;
+    for (i = 0; i < 64; i++) {
+        img_a[i * 4] = (unsigned char)(i * 4); img_a[i * 4 + 1] = (unsigned char)(255 - i * 3);
+        img_a[i * 4 + 2] = (unsigned char)(i * 7); img_a[i * 4 + 3] = (unsigned char)(i * 5 + 3);
+    }
+    /* 1D, RGBA DXT1 -> GL_RGBA */
+    g->BindTexture(GL_TEXTURE_1D, 1500);
+    g->TexImage1D(GL_TEXTURE_1D, 0, (GLint)s3f[1].gl, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, img_a);
+    r = err(e);
+    g->GetTexLevelParameteriv(GL_TEXTURE_1D, 0, GL_TEXTURE_COMPRESSED, &c);
+    g->GetTexLevelParameteriv(GL_TEXTURE_1D, 0, GL_TEXTURE_INTERNAL_FORMAT, &ifmt);
+    memset(img_c, 0x5a, 64);
+    g->GetTexImage(GL_TEXTURE_1D, 0, GL_RGBA, GL_UNSIGNED_BYTE, img_c);
+    gls_say(e, r == GL_NO_ERROR && err(e) == GL_NO_ERROR && c == GL_FALSE && ifmt == GL_RGBA && !memcmp(img_c, img_a, 32),
+            "glTexImage1D(RGBA DXT1)", "glGetError %x; compressed %d, internal format 0x%x, the texels as given", r, c,
+            ifmt);
+    /* 2D with a border, DXT5 -> GL_RGBA: the interior's texels */
+    g->BindTexture(GL_TEXTURE_2D, 1501);
+    g->TexImage2D(GL_TEXTURE_2D, 0, (GLint)s3f[3].gl, 6, 6, 1, GL_RGBA, GL_UNSIGNED_BYTE, img_a);
+    r = err(e);
+    c = ifmt = -7;
+    g->GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED, &c);
+    g->GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &ifmt);
+    gls_say(e, r == GL_NO_ERROR && err(e) == GL_NO_ERROR && c == GL_FALSE && ifmt == GL_RGBA,
+            "glTexImage2D(DXT5) with a border", "glGetError %x; compressed %d, internal format 0x%x", r, c, ifmt);
+    /* 3D (GL 1.2), RGB DXT1 -> GL_RGB */
+    if (e->core >= 12 && g->TexImage3D) {
+        g->BindTexture(GL_TEXTURE_3D, 1502);
+        g->TexImage3D(GL_TEXTURE_3D, 0, (GLint)s3f[0].gl, 4, 4, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, img_a);
+        r = err(e);
+        c = ifmt = -7;
+        g->GetTexLevelParameteriv(GL_TEXTURE_3D, 0, GL_TEXTURE_COMPRESSED, &c);
+        g->GetTexLevelParameteriv(GL_TEXTURE_3D, 0, GL_TEXTURE_INTERNAL_FORMAT, &ifmt);
+        memset(img_c, 0x5a, 160);
+        g->GetTexImage(GL_TEXTURE_3D, 0, GL_RGBA, GL_UNSIGNED_BYTE, img_c);
+        for (i = 0, bad = 0; i < 32; i++)
+            bad += memcmp(img_c + i * 4, img_a + i * 4, 3) || img_c[i * 4 + 3] != 255;
+        gls_say(e, r == GL_NO_ERROR && err(e) == GL_NO_ERROR && c == GL_FALSE && ifmt == GL_RGB && !bad,
+                "glTexImage3D(RGB DXT1)", "glGetError %x; compressed %d, internal format 0x%x, %d texels off", r, c,
+                ifmt, bad);
+        g->BindTexture(GL_TEXTURE_3D, 0);
+    }
+    /* glCopyTexImage1D, DXT3 -> GL_RGBA */
+    gls_clear_to(e, 40, 80, 120, 200);
+    g->BindTexture(GL_TEXTURE_1D, 1503);
+    g->CopyTexImage1D(GL_TEXTURE_1D, 0, s3f[2].gl, 0, 0, 8, 0);
+    r = err(e);
+    c = ifmt = -7;
+    g->GetTexLevelParameteriv(GL_TEXTURE_1D, 0, GL_TEXTURE_COMPRESSED, &c);
+    g->GetTexLevelParameteriv(GL_TEXTURE_1D, 0, GL_TEXTURE_INTERNAL_FORMAT, &ifmt);
+    gls_say(e, r == GL_NO_ERROR && err(e) == GL_NO_ERROR && c == GL_FALSE && ifmt == GL_RGBA, "glCopyTexImage1D(DXT3)",
+            "glGetError %x; compressed %d, internal format 0x%x", r, c, ifmt);
+    g->BindTexture(GL_TEXTURE_1D, 0);
+}
+
 const struct gls_scene gls_scenes_s3tc[] = {
     { "s3tc", "formats", s_formats },
     { "s3tc", "rgb-rgba", s_rgb_rgba },
@@ -965,6 +1626,13 @@ const struct gls_scene gls_scenes_s3tc[] = {
     { "s3tc", "mixed", s_mixed },
     { "s3tc", "big", s_big },
     { "s3tc", "arb-names", s_arb_names },
+    { "s3tc", "encode", s_encode },
+    { "s3tc", "encode-levels", s_encode_levels },
+    { "s3tc", "encode-sub", s_encode_sub },
+    { "s3tc", "copytex", s_copytex },
+    { "s3tc", "generic", s_generic },
+    { "s3tc", "s3-names", s_s3_names },
+    { "s3tc", "replaced", s_replaced },
     { NULL, NULL, NULL },
 };
 
