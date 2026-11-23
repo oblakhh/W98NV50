@@ -74,6 +74,23 @@ static unsigned colour_block(int card, int four, const unsigned char *p, unsigne
     return black;
 }
 
+/* The card's interpolated DXT5 alpha of index i (docs/hw/3d.md "Formats",
+ * measured over every endpoint pair and index by gl-gpu gdxt, the plan's
+ * T2, 2026-11-23): from the endpoint nearer the index a step of s units
+ * towards the other, s 1, 2 or 4, a unit (u + 1/4) / 512 of their
+ * difference with u 72 (eight values) or 96 (six values), rounded half up
+ * at 512 / s: (2^(9 - sh) near + u e + floor(e / 4) + 2^(8 - sh)) >> (9 -
+ * sh), e = far - near, s = 2^sh */
+static int card_alpha(int a0, int a1, int i)
+{
+    /* the index's near endpoint (0: a0, 1: a1) and shift, eight then six values */
+    static const signed char near8[8] = { 0, 0, 0, 0, 1, 0, 1, 1 }, sh8[8] = { 0, 0, 0, 1, 2, 2, 1, 0 };
+    static const signed char near6[8] = { 0, 0, 0, 0, 1, 1, 0, 0 }, sh6[8] = { 0, 0, 0, 1, 1, 0, 0, 0 };
+    int eight = a0 > a1, nr = eight ? near8[i] : near6[i], sh = eight ? sh8[i] : sh6[i], u = eight ? 72 : 96;
+    int p = nr ? a1 : a0, e = (nr ? a0 : a1) - p, q4 = e >= 0 ? e / 4 : -((-e + 3) / 4);
+    return (p * (1 << (9 - sh)) + u * e + q4 + (1 << (8 - sh))) >> (9 - sh);
+}
+
 /* DXT5's alpha block at p into the 16 alphas of rgba */
 static void dxt5_alpha(int card, const unsigned char *p, unsigned char *rgba)
 {
@@ -81,11 +98,9 @@ static void dxt5_alpha(int card, const unsigned char *p, unsigned char *rgba)
     pal[0] = a0;
     pal[1] = a1;
     if (a0 > a1) {
-        for (i = 2; i < 8; i++)
-            pal[i] = card ? ((8 - i) * a0 + (i - 1) * a1 + 3) / 7 : spec_mix(8 - i, a0, i - 1, a1, 255);
+        for (i = 2; i < 8; i++) pal[i] = card ? card_alpha(a0, a1, i) : spec_mix(8 - i, a0, i - 1, a1, 255);
     } else {
-        for (i = 2; i < 6; i++)
-            pal[i] = card ? ((6 - i) * a0 + (i - 1) * a1 + 2) / 5 : spec_mix(6 - i, a0, i - 1, a1, 255);
+        for (i = 2; i < 6; i++) pal[i] = card ? card_alpha(a0, a1, i) : spec_mix(6 - i, a0, i - 1, a1, 255);
         pal[6] = 0;
         pal[7] = 255;
     }

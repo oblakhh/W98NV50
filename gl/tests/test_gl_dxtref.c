@@ -114,13 +114,16 @@ int main(void)
         for (k = 0; k < 6; k++) b[2 + k] = (unsigned char)(bits >> (8 * k));
         colour(b + 8, 0xFFFF, 0xFFFF, ramp);
         for (card = 0; card < 2; card++) {
+            /* the card's alphas of these two blocks as sampled (gl-gpu gdxt, 2026-11-23) */
+            static const int measured[2][8] = { { 240, 48, 213, 186, 156, 132, 102, 75 }, { 48, 240, 84, 120, 168, 204, 0, 255 } };
             dxtref_block(DXTREF_DXT5, card, b, t);
             for (k = 0; k < 16; k++) {
                 int v = k & 7, a0 = b[0], a1 = b[1], want;
-                if (v == 0) want = a0;
+                if (card) want = measured[i][v];
+                else if (v == 0) want = a0;
                 else if (v == 1) want = a1;
-                else if (!i) want = card ? ((8 - v) * a0 + (v - 1) * a1 + 3) / 7 : (2 * ((8 - v) * a0 + (v - 1) * a1) + 7) / 14;
-                else if (v < 6) want = card ? ((6 - v) * a0 + (v - 1) * a1 + 2) / 5 : (2 * ((6 - v) * a0 + (v - 1) * a1) + 5) / 10;
+                else if (!i) want = (2 * ((8 - v) * a0 + (v - 1) * a1) + 7) / 14;
+                else if (v < 6) want = (2 * ((6 - v) * a0 + (v - 1) * a1) + 5) / 10;
                 else want = v == 6 ? 0 : 255;
                 CHECKF(t[4 * k + 3] == want, "DXT5 mode %d card %d index %d: %d, want %d", i, card, v, t[4 * k + 3], want);
             }

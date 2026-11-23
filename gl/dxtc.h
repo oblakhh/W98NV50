@@ -36,11 +36,14 @@ void gl_dxt_init(void);
  *   RGBA DXT1 alpha 0 at index 3 of a three-colour block, 255 elsewhere;
  * - DXT3: alpha a * 17 of each 4-bit a; DXT5: the alpha block's eight- or
  *   six-value mode; their colour block always in four-colour mode (the
- *   extension's rule, the plan's T3);
+ *   extension's rule; on the card whatever c0 and c1, the plan's T3);
  * - colours: the endpoints by bit replication, the interpolations by
- *   NVIDIA's formulas (docs/hw/3d.md "Formats"), DXT5's alpha as
- *   ((8 - i) a0 + (i - 1) a1 + 3) / 7 and ((6 - i) a0 + (i - 1) a1 + 2) / 5
- *   (the model until the plan's T2 measures it). */
+ *   NVIDIA's formulas (docs/hw/3d.md "Formats"); DXT5's interpolated alpha
+ *   k units from the nearer endpoint p towards the other q, (512 p + k (w e
+ *   + floor(e / 4)) + 256) / 512 with e = q - p, w 72 in eight-value mode
+ *   (indices 2, 3, 5: k 1, 2, 4 from a0; 7, 6, 4 from a1) and 96 in
+ *   six-value mode (2, 3 from a0; 5, 4 from a1; k 1, 2): the card's, every
+ *   case measured (the plan's T2). */
 void gl_dxt_decode(u32 th, const u8 *block, u8 rgba[64]);
 
 /* 16 texels into one block of storage th:
@@ -57,7 +60,7 @@ void gl_dxt_decode(u32 th, const u8 *block, u8 rgba[64]);
  * - DXT3: each alpha the nearest 4-bit value (a * 17); DXT5: the alpha
  *   endpoints and indices of the least squared error the encoder finds
  *   (eight- or six-value mode), no texel further from its alpha than
- *   (max - min) / 14 + 1 of the block's alphas, exact for a block of one
+ *   (max - min) / 13 + 1 of the block's alphas, exact for a block of one
  *   or two alphas or of 0, 255 and one more;
  * - DXT3, DXT5: the colour block always c0 > c1, or c0 == c1 with every
  *   index 0 (their decode never depends on the order, the plan's T3);

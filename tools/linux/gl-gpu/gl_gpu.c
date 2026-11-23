@@ -34,6 +34,11 @@
  *                                         (g3d3d.c: pushbuf/'s 3D chains, no
  *                                         GL), which a run without arguments
  *                                         starts with
+ *   build/gl-gpu gdxt [fmt=F] [path=P] [size=N] [tables] [dump=DIR]
+ *                                         only the S3TC storage probe
+ *                                         (gdxt.c: pushbuf/'s DXT chains and
+ *                                         gl/'s decoder, no GL), which a run
+ *                                         without arguments runs second
  *
  * The GL is opened with GL_OPT_EXT_TEST (gl/gl_os.h): the extensions
  * caps.c has implemented but does not report yet give their entries and
@@ -56,6 +61,7 @@
 #include "scenes.h"
 #include "bringup.h"
 #include "g3d3d.h"
+#include "gdxt.h"
 #include "nv50core/core.h"
 #include "os/os.h"
 #include "hw/nv50_defs.h"
@@ -363,6 +369,15 @@ int main(int argc, char **argv)
     /* the 3D texture storage probe (g3d3d.c): pushbuf/ on its own channel, before the GL opens */
     if (argc < 2 || !strcmp(argv[1], "g3d3d")) {
         g3d3d_run(&core, argc > 2 ? argc - 2 : 0, argv + 2, &checks, &fails);
+        if (argc >= 2) {
+            nv50_core_close(&core);
+            printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);
+            return fails ? 1 : 0;
+        }
+    }
+    /* the S3TC storage probe (gdxt.c, docs/plans/s3tc-plan.md T1-T5): likewise */
+    if (argc < 2 || !strcmp(argv[1], "gdxt")) {
+        gdxt_run(&core, argc > 2 ? argc - 2 : 0, argv + 2, &checks, &fails);
         if (argc >= 2) {
             nv50_core_close(&core);
             printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);

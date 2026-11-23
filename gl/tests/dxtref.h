@@ -18,12 +18,14 @@
  *   replication (as the 16-bit formats, docs/hw/3d.md), DXT1 by NVIDIA's
  *   interpolation (red and blue (2a + b) * 22 / 8 and (a + b) * 33 / 8 from
  *   the 5-bit values, green from the 8-bit expansions by the d formula,
- *   C division; d3dtest, 2026-11-03), DXT3's alpha a * 17; DXT5's alpha
- *   ((8 - i) a0 + (i - 1) a1 + 3) / 7 and ((6 - i) a0 + (i - 1) a1 + 2) / 5,
- *   the model d3dtest judged within 2 (the plan's T2 settles it); DXT3/5
- *   colour blocks in four-colour mode whatever c0 and c1 (Direct3D's rule,
- *   the plan's T3 settles it); index 3 of a three-colour RGB DXT1 block
- *   opaque black (the plan's T1).
+ *   C division; d3dtest, 2026-11-03), DXT3's alpha a * 17; DXT5's
+ *   interpolated alpha 1, 2 or 4 units from the endpoint nearer the index,
+ *   a unit (72 + 1/4) / 512 of the endpoints' difference in eight-value
+ *   mode and (96 + 1/4) / 512 in six-value mode (dxtref.c card_alpha);
+ *   DXT3/5 colour blocks in four-colour mode whatever c0 and c1; index 3 of
+ *   a three-colour RGB DXT1 block opaque black. Every endpoint pair and
+ *   index of the four formats sampled on the card is this decode exactly
+ *   (gl-gpu gdxt's tables, the plan's T1-T3, 2026-11-23).
  *
  * Texels come out as RGBA bytes, 16 a block in row-major order (texel
  * (x, y) of the block at 4 (4 y + x)). Plain C without the C runtime (gltest

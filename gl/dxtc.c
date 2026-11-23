@@ -96,17 +96,39 @@ static u32 decode_colour(const u8 *p, int four, u8 *rgba)
     return black;
 }
 
-/* DXT5's eight alphas: eight-value mode when a0 > a1, else six values with
- * 0 and 255 (the model of the card until the plan's T2) */
+/* an interpolated DXT5 alpha as the card computes it: k (1, 2 or 4) units
+ * of w + 1/4 over 512 of the way from the nearer endpoint p to the other
+ * one q, rounded half up; floor(e / 4) (C division truncates). The
+ * numerator is never negative (e >= -p) */
+static int alpha_mix(int p, int q, int k, int w)
+{
+    int e = q - p, f = e >= 0 ? e / 4 : -((3 - e) / 4);
+    return (512 * p + k * (w * e + f) + 256) / 512;
+}
+
+/* DXT5's eight alphas as the card samples them (docs/hw/3d.md "Formats";
+ * gl-gpu gdxt, the plan's T2: every (a0, a1) and index of both modes,
+ * 2026-11-23). Eight-value mode when a0 > a1, units of 72.25 / 512 (1/7 is
+ * 73.14): indices 2, 3, 5 are 1, 2, 4 units from a0, indices 7, 6, 4 are
+ * 1, 2, 4 units from a1. Six values otherwise, units of 96.25 / 512 (1/5
+ * is 102.4): indices 2, 3 are 1, 2 units from a0, 5, 4 from a1; 6 and 7
+ * are 0 and 255 */
 static void alpha_palette(int a0, int a1, int pal[8])
 {
-    int i;
     pal[0] = a0;
     pal[1] = a1;
     if (a0 > a1) {
-        for (i = 2; i < 8; i++) pal[i] = ((8 - i) * a0 + (i - 1) * a1 + 3) / 7;
+        pal[2] = alpha_mix(a0, a1, 1, 72);
+        pal[3] = alpha_mix(a0, a1, 2, 72);
+        pal[4] = alpha_mix(a1, a0, 4, 72);
+        pal[5] = alpha_mix(a0, a1, 4, 72);
+        pal[6] = alpha_mix(a1, a0, 2, 72);
+        pal[7] = alpha_mix(a1, a0, 1, 72);
     } else {
-        for (i = 2; i < 6; i++) pal[i] = ((6 - i) * a0 + (i - 1) * a1 + 2) / 5;
+        pal[2] = alpha_mix(a0, a1, 1, 96);
+        pal[3] = alpha_mix(a0, a1, 2, 96);
+        pal[4] = alpha_mix(a1, a0, 2, 96);
+        pal[5] = alpha_mix(a1, a0, 1, 96);
         pal[6] = 0;
         pal[7] = 255;
     }
@@ -618,7 +640,8 @@ static int alpha_refit(const int *al, const struct afit *f, int *a0, int *a1)
 }
 
 /* up to two refits, each kept while the error falls and no texel is
- * further off than the block's bound (14 * worst <= range + 14) */
+ * further off than the block's bound (13 * worst <= range + 13: the
+ * card's widest step of eight values is 78.5 / 512 of the range) */
 static void alpha_improve(const int *al, int range, struct afit *best)
 {
     struct afit f;
@@ -631,7 +654,7 @@ static void alpha_improve(const int *al, int range, struct afit *best)
         }
         if (!six && a0 == a1) break;
         alpha_eval(al, a0, a1, &f);
-        if (f.err >= best->err || 14 * f.worst > range + 14) break;
+        if (f.err >= best->err || 13 * f.worst > range + 13) break;
         *best = f;
     }
 }
@@ -659,7 +682,7 @@ static void encode_alpha5(const u8 *rgba, u8 *out)
             if (lo > hi) lo = hi = 0;               /* only 0 and 255: exact */
             alpha_eval(al, lo, hi, &f);
             alpha_improve(al, mx - mn, &f);
-            if (f.err < best.err && 14 * f.worst <= mx - mn + 14) best = f;
+            if (f.err < best.err && 13 * f.worst <= mx - mn + 13) best = f;
         }
     }
     out[0] = (u8)best.a0;

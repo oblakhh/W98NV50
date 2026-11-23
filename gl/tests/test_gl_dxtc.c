@@ -6,7 +6,7 @@
  *   colour of one varying channel no worse than a brute force over that
  *   channel's endpoint pairs and indices; two such colours exact; RGBA
  *   DXT1's alpha threshold; DXT3's alpha to the 4-bit step; DXT5's alpha
- *   within (max - min) / 14 + 1 and exact for two values or 0, 255 and one
+ *   within (max - min) / 13 + 1 and exact for two values or 0, 255 and one
  *   more; gradients and random blocks within the mean squared errors
  *   below; partial blocks from the level's texels only; a decoded block
  *   encoded again decodes the same; the same bytes every time;
@@ -127,8 +127,9 @@ static void test_decoder(void)
     gl_dxt_decode(GL_TH_DXT3, b, t);
     for (k = 0, bad = 0; k < 16; k++) bad += t[4 * k + 3] != k * 17;
     CHECK(!bad);
-    /* DXT5: eight values (200, 60: 180 160 140 120 100 80) and six (60,
-     * 200: 88 116 144 172, then 0 and 255), the indices 0..7 twice */
+    /* DXT5: eight values (200, 60: 180 160 139 121 100 80) and six (60,
+     * 200: 86 113 147 174, then 0 and 255), the indices 0..7 twice: the
+     * card's alphas as sampled (gl-gpu gdxt, the plan's T2, 2026-11-23) */
     b[0] = 200, b[1] = 60;
     {
         u32 v = 0;
@@ -137,8 +138,8 @@ static void test_decoder(void)
     }
     gl_dxt_decode(GL_TH_DXT5, b, t);
     {
-        static const int eight[8] = { 200, 60, 180, 160, 140, 120, 100, 80 };
-        static const int six[8] = { 60, 200, 88, 116, 144, 172, 0, 255 };
+        static const int eight[8] = { 200, 60, 180, 160, 139, 121, 100, 80 };
+        static const int six[8] = { 60, 200, 86, 113, 147, 174, 0, 255 };
         for (k = 0, bad = 0; k < 16; k++) bad += t[4 * k + 3] != eight[k & 7];
         CHECK(!bad);
         b[0] = 60, b[1] = 200;
@@ -287,7 +288,8 @@ static void test_two_colours(void)
 }
 
 /* RGBA DXT1: alpha below 128 transparent black, else opaque; DXT3: the
- * nearest 4-bit alpha; DXT5: within (max - min) / 14 + 1, exact for two
+ * nearest 4-bit alpha; DXT5: within (max - min) / 13 + 1 (the card's widest
+ * step of eight values is 78.5 / 512 of the range), exact for two
  * values and for 0, 255 and one more */
 static void test_alpha(void)
 {
@@ -326,7 +328,7 @@ static void test_alpha(void)
         for (k = 0; k < 16; k++) {
             int d = t[4 * k + 3] - src[4 * k + 3];
             if (d < 0) d = -d;
-            if (14 * d > mx - mn + 14) {
+            if (13 * d > mx - mn + 13) {
                 if (!bad5) fprintf(stderr, "DXT5 alpha %d for %d (range %d..%d)\n", t[4 * k + 3], src[4 * k + 3], mn, mx);
                 bad5++;
             }
