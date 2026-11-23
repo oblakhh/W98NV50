@@ -329,7 +329,7 @@ five WGL names and `glSampleCoverageARB` by their rows.
 | Program | Run | Looks at |
 | --- | --- | --- |
 | NeHe lesson 46 | windowed; its key toggles `GL_MULTISAMPLE` (nvagent's input) | the names asked; the format it sets (a 4x one); edges antialiased in `capshot.py`'s picture, aliased after the toggle; the frame time at 1x and 4x (A7) |
-| Serious Sam TFE and TSE demos | the engine's multisample setting (WP0) on, a level | the format chosen, the picture, the frame rate |
+| Serious Sam TFE and TSE demos | a level (regression; the engine's multisample path is the 3dfx T-buffer, WP0's reading) | no format with samples chosen, the picture, the frame rate |
 | Soldier of Fortune II demo | its multisample setting (WP0), `+map demo_col3` | "...using GL_ARB_multisample", the format, the picture |
 | `gldemo ms=4`, windowed and full screen | as `docs/testing.md` 3.2 | its marks, the swap's timing |
 | Every program of the GL 1.3 regression set, NeHe lessons 1-48 | as `docs/history/plans/gl13-plan.md` section 5 | **the format each sets is the one it set before** (the ICD's log); the Quake III-engine games count nine more formats ("PFDs found"); frame rates within the noise; with the tab at 4x the forced runs as before |
@@ -408,9 +408,12 @@ configurations, forced FSAA 2x/4x/8x, the seven multisample ones,
 `fsaa:forced` pass at 32 and 16 bpp on a build that carries the rows,
 with A8 recorded; `make hw-test` and `gates.sh` pass there; section 5's
 runs show **no program setting a format with samples it did not ask
-for**, and NeHe lesson 46 and at least one of the Serious Sam demos and
-Soldier of Fortune II drawing antialiased through a format with
-samples.
+for**, and NeHe lesson 46 and Soldier of Fortune II drawing
+antialiased through a format with samples. (Amended after WP0's reading:
+the Serious Engine's only multisample path is the 3dfx T-buffer behind
+`GL_3DFX_multisample`, so the Serious Sam demos are run as a regression
+check and as a test shape for `wglChoosePixelFormatARB`, not as an exit
+criterion.)
 
 The formats land in one commit of `caps.c` alone, each name in its
 own; a row whose criteria do not hold stays pending and the owner
