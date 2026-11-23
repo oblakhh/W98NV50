@@ -339,6 +339,12 @@ static const struct gl_ext exts[] = {
      * GL_NUM_COMPRESSED_TEXTURE_FORMATS 3 (s3tc; VS: card B, the VM at 32
      * and 16 bpp) */
     { "GL_EXT_texture_compression_s3tc", "s3tc/formats", NULL },
+    /* GL_RGB_S3TC and GL_RGB4_S3TC as RGB DXT1, GL_RGBA_S3TC and
+     * GL_RGBA4_S3TC as DXT3, by the image commands and the compressed ones,
+     * the internal format answered as given (s3tc/s3-names; the Quake III
+     * engine's games look for this name only; VS: card B, the VM at 32 and
+     * 16 bpp) */
+    { "GL_S3_s3tc", "s3tc/s3-names", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
@@ -355,7 +361,6 @@ static const struct gl_ext exts[] = {
  * names), each moved into exts[] in a commit of its own in the plan's VS
  * step (gl_int.h gl_has_tc_arb, gl_has_s3tc, gl_has_s3names) */
 static const struct gl_ext pending[] = {
-    { "GL_S3_s3tc", "s3tc/s3-names", NULL },
     { NULL, NULL, NULL },
 };
 
