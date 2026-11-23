@@ -366,6 +366,9 @@ static const struct gl_ext exts[] = {
      * WGL_EXT_swap_control (wgl:strings; docs/plans/msaa-plan.md MV,
      * 2026-11-23: the VM at 32 and 16 bpp, gltest wgl 163 and 164 checks) */
     { "WGL_ARB_extensions_string", "wgl:strings", NULL, X_WGL },
+    /* wglGetExtensionsStringEXT: the same string (wgl:strings; MV,
+     * 2026-11-23: the VM at 32 and 16 bpp) */
+    { "WGL_EXT_extensions_string", "wgl:strings", NULL, X_WGL },
     { NULL, NULL, NULL, X_GL },         /* ends with a NULL name */
 };
 
@@ -386,11 +389,7 @@ static const struct gl_ext pending[] = {
      * ahead of their code. The WGL ones name the WGL string only and have
      * no procs here: gl32 answers their functions itself in
      * DrvGetProcAddress while a row is in force (the plan's WP1, gl32/wgl.c;
-     * the format table below and WP1's gl/pf.c are gl/'s).
-     * wglGetExtensionsStringARB and wglGetExtensionsStringEXT: both names,
-     * with a context current and with none, the pointer kept after the
-     * context went (gltest wgl:strings) */
-    { "WGL_EXT_extensions_string", "wgl:strings", NULL, X_WGL },
+     * the format table below and WP1's gl/pf.c are gl/'s) */
     /* wglGetPixelFormatAttribivARB, wglGetPixelFormatAttribfvARB and
      * wglChoosePixelFormatARB over the plain formats: every attribute of
      * every format against DescribePixelFormat and the errors (gltest
