@@ -484,18 +484,24 @@ static const struct gl_pf pfs[] = {
     { 24, 8, 0, "pf" },
     { 24, 0, 0, "pf" },
     { 16, 0, 0, "pf" },
-};
-
-/* implemented, not offered yet: the nine formats with samples, each the
- * twin of a plain one (the same descriptor: it has no field for samples),
- * after the plain ones (P-D1), at 2, 4 and 8 samples (P-D2). Counted only
- * under GL_OPT_EXT_TEST, which gl32 never sets, until the msaa group
- * passes on the card and in the guest (the plan's section 9); they then
- * move into pfs[] in a commit of this file alone */
-static const struct gl_pf pending_pfs[] = {
+    /* the nine with samples, each the twin of a plain one (the same
+     * descriptor: it has no field for samples), after the plain ones
+     * (P-D1), at 2, 4 and 8 samples (P-D2): the msaa group on the card
+     * (gl-gpu's seven multisample configurations) and in the guest on
+     * formats 4 to 12 (gltest msaa:2/4/8 and wgl:set; the plan's MV,
+     * 2026-11-23: card B, the whole gl-gpu 0 failures of 29110 checks; the
+     * VM at 32 and 16 bpp, 0 failures, OPENGL32.DLL lists 36 formats, 12
+     * the ICD's, and ChoosePixelFormat's picks stay 1 and 3) */
     { 24, 8, 2, "msaa" }, { 24, 0, 2, "msaa" }, { 16, 0, 2, "msaa" },
     { 24, 8, 4, "msaa" }, { 24, 0, 4, "msaa" }, { 16, 0, 4, "msaa" },
     { 24, 8, 8, "msaa" }, { 24, 0, 8, "msaa" }, { 16, 0, 8, "msaa" },
+};
+
+/* implemented, not offered yet: none (the nine formats with samples
+ * waited here from docs/plans/msaa-plan.md WP0 until its MV step, counted
+ * only under GL_OPT_EXT_TEST). A pending format is counted after pfs[]
+ * under that option, and moves into pfs[] in a commit of this file alone */
+static const struct gl_pf pending_pfs[] = {
     { 0, 0, 0, NULL },                  /* ends with a NULL test */
 };
 
