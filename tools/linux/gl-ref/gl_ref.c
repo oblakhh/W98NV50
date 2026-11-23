@@ -8,7 +8,28 @@
  *   build/gl-ref [group|group/name ...]   the scenes (none: all) on an
  *                                         offscreen 64x48 and a 67x53
  *                                         RGBA8 pbuffer with depth 24 and
- *                                         stencil 8
+ *                                         stencil 8, then on a 64x48
+ *                                         framebuffer object of 4 and one
+ *                                         of 8 samples (below)
+ *
+ * The multisample objects (docs/plans/msaa-plan.md 3.7): llvmpipe has EGL
+ * pbuffer configurations with 4 and 8 samples, but glReadPixels from such a
+ * pbuffer fails ("no readbuffer"), so the scenes draw into a framebuffer
+ * object of 4 or 8 samples (glRenderbufferStorageMultisample: RGBA8 and
+ * DEPTH24_STENCIL8) bound in place of the pbuffer, with gls.ms the samples,
+ * gls.app_ms 1 and gls.pos the positions glGetMultisamplefv answers. Every
+ * group runs there with the per-sample models, a check of those models
+ * against a second implementation. gl-ref's own glReadPixels, glCopyPixels
+ * and glCopyTex* resolve the object into a single-sampled one by
+ * glBlitFramebuffer (the scissor test off) and read from that; depth and
+ * stencil come through the blit as one sample (Mesa's choice), not as the
+ * mean and the centremost sample gl/ reads, which are known differences.
+ * glDrawBuffer and glReadBuffer take the default framebuffer's names
+ * (GL_FRONT, GL_BACK, ...) as its colour attachment, and the queries,
+ * glPushAttrib and glPopAttrib answer and keep the names the scenes set.
+ * While a display list is compiled the wrappers do nothing of their own
+ * (their state changes would be compiled): the real command, on the
+ * multisampled object.
  *
  * A scene that fails here and passes on the card (gl-gpu) has a model
  * that follows the card rather than GL, or GL leaves the case open; one
@@ -21,7 +42,8 @@
  * counted; every G8 scene must pass, every G10 one but fog/across on
  * a Mesa older than ref/mesa's, and every G21 one (light, material,
  * texgen, texmat, cube) but cube/incomplete-2d, where Mesa reads the
- * target order differently (known[]).
+ * target order differently (known[]). The multisample objects have their
+ * own few (known_ms[]: depth through the blit, glDrawPixels under a zoom).
  *
  * No GL or EGL header is needed: libEGL.so.1 is opened at run time
  * (EGL_PLATFORM_SURFACELESS_MESA, a pbuffer, the compatibility profile)
@@ -61,6 +83,18 @@ typedef unsigned int EGLenum;
 #define EGL_WIDTH           0x3057
 #define EGL_HEIGHT          0x3056
 #define EGL_OPENGL_API      0x30A2
+
+/* GL 3.0's framebuffer objects and GL 3.2's sample positions (Mesa's
+ * GL/glext.h) */
+#define GL_READ_FRAMEBUFFER         0x8CA8
+#define GL_DRAW_FRAMEBUFFER         0x8CA9
+#define GL_FRAMEBUFFER              0x8D40
+#define GL_RENDERBUFFER             0x8D41
+#define GL_FRAMEBUFFER_COMPLETE     0x8CD5
+#define GL_COLOR_ATTACHMENT0        0x8CE0
+#define GL_DEPTH_STENCIL_ATTACHMENT 0x821A
+#define GL_DEPTH24_STENCIL8         0x88F0
+#define GL_SAMPLE_POSITION          0x8E50
 
 typedef void (*fnptr)(void);
 static fnptr (*egl_proc)(const char *);
@@ -209,6 +243,20 @@ static const struct { const char *scene, *why; } known[] = {
                                     "compresses them; 3.8.1 lets a GL that cannot replace the format by its base "
                                     "format, as gl/ does (the plan's D7)" },
 };
+
+/* the same in the multisample objects only (configurations named "msaa";
+ * docs/plans/msaa-plan.md WP0, 2026-11-23, Mesa 26.0.8) */
+static const struct { const char *scene, *why; } known_ms[] = {
+    { "read/depth quads at 0.3 and from 0.1 to 0.9", "gl-ref's resolve blits depth as one sample, Mesa's choice "
+      "(sample 0, off the pixel's centre); gl/ reads the mean of a pixel's samples, the plane's depth at its centre "
+      "(the plan's P-D11; 1.3 4.3.2 recommends the centremost sample and allows any function of them)" },
+    { "fsaa/depth ", "as read/depth quads at 0.3 and from 0.1 to 0.9: one sample through the blit, not the mean" },
+    { "drawpix/zoom zoomed and mirrored images", "Mesa's glDrawPixels under a fractional zoom on a multisample "
+      "buffer gives some pixels on an edge between two groups the neighbouring group; the scene's model takes the "
+      "group whose zoomed rectangle holds the pixel's centre for every sample (gl/'s forced FSAA writes every "
+      "sample so, the plan's P-D11), where 1.3 3.6.6 makes a fragment of each group for the samples inside its "
+      "rectangle" },
+};
 static unsigned nknown;
 
 static void print(void *ctx, const char *line)
@@ -222,19 +270,342 @@ static void print(void *ctx, const char *line)
                 nknown++;
                 return;
             }
+    if (!strncmp(line, "FAIL ", 5) && strstr(line, " msaa "))
+        for (i = 0; i < sizeof known_ms / sizeof known_ms[0]; i++)
+            if (!strncmp(line + 5, known_ms[i].scene, strlen(known_ms[i].scene))) {
+                printf("gl-ref: known %s [%s]\n", line + 5, known_ms[i].why);
+                nknown++;
+                return;
+            }
     printf("gl-ref: %s\n", line);
 }
 
-static gl_proc proc(void *ctx, const char *name)
+/* ------------------------------------------------------------ the multisample objects */
+
+typedef void (*pfn_gen)(GLsizei, GLuint *);
+typedef void (*pfn_bind)(GLenum, GLuint);
+typedef void (*pfn_storage_ms)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+typedef void (*pfn_attach)(GLenum, GLenum, GLenum, GLuint);
+typedef GLenum (*pfn_status)(GLenum);
+typedef void (*pfn_blit)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+typedef void (*pfn_sample_pos)(GLenum, GLuint, GLfloat *);
+typedef void (*pfn_delete)(GLsizei, const GLuint *);
+
+static struct {
+    int on;                             /* the scenes draw into ms_fb */
+    int w, h;
+    GLuint ms_fb, rs_fb, rb[4];         /* the multisampled object, the resolved one, their renderbuffers */
+    GLenum draw, read;                  /* the buffers the scenes named (GL_BACK, GL_FRONT, GL_NONE, ...) */
+    struct { GLbitfield mask; GLenum draw, read; } stack[64];
+    unsigned depth;
+    /* the real entries */
+    gl_pfn_ReadPixels ReadPixels;
+    gl_pfn_CopyPixels CopyPixels;
+    gl_pfn_CopyTexImage1D CopyTexImage1D;
+    gl_pfn_CopyTexImage2D CopyTexImage2D;
+    gl_pfn_CopyTexSubImage1D CopyTexSubImage1D;
+    gl_pfn_CopyTexSubImage2D CopyTexSubImage2D;
+    gl_pfn_CopyTexSubImage3D CopyTexSubImage3D;
+    gl_pfn_DrawBuffer DrawBuffer;
+    gl_pfn_ReadBuffer ReadBuffer;
+    gl_pfn_GetIntegerv GetIntegerv;
+    gl_pfn_GetFloatv GetFloatv;
+    gl_pfn_GetDoublev GetDoublev;
+    gl_pfn_GetBooleanv GetBooleanv;
+    gl_pfn_PushAttrib PushAttrib;
+    gl_pfn_PopAttrib PopAttrib;
+    gl_pfn_IsEnabled IsEnabled;
+    gl_pfn_Enable Enable;
+    gl_pfn_Disable Disable;
+    pfn_bind BindFramebuffer;
+    pfn_blit BlitFramebuffer;
+} M;
+
+/* a default framebuffer's colour buffer name as the object's attachment */
+static GLenum attachment(GLenum mode)
 {
-    (void)ctx;
-    return (gl_proc)egl_proc(name);         /* both function pointer types */
+    switch (mode) {
+    case GL_NONE: return GL_NONE;
+    case GL_FRONT: case GL_BACK: case GL_LEFT: case GL_FRONT_LEFT: case GL_BACK_LEFT: case GL_FRONT_AND_BACK:
+        return GL_COLOR_ATTACHMENT0;
+    }
+    return mode;                        /* the real command's error */
 }
 
-struct config { int w, h; const char *name; };
+/* a display list is being compiled: the wrappers add nothing */
+static int compiling(void)
+{
+    GLint idx = 0;
+    M.GetIntegerv(GL_LIST_INDEX, &idx);
+    return idx != 0;
+}
+
+/* the multisampled object resolved into rs_fb, which becomes the read
+ * framebuffer (with the read buffer the scenes named); 0, or 1 while a list
+ * is compiled (nothing done) */
+static int resolve(void)
+{
+    GLboolean sc;
+    if (compiling()) return 1;
+    sc = M.IsEnabled(GL_SCISSOR_TEST);
+    if (sc) M.Disable(GL_SCISSOR_TEST);         /* the blit is scissored (Mesa blit.c) */
+    M.BindFramebuffer(GL_READ_FRAMEBUFFER, M.ms_fb);
+    M.ReadBuffer(GL_COLOR_ATTACHMENT0);
+    M.BindFramebuffer(GL_DRAW_FRAMEBUFFER, M.rs_fb);
+    M.BlitFramebuffer(0, 0, M.w, M.h, 0, 0, M.w, M.h, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
+                      GL_NEAREST);
+    M.BindFramebuffer(GL_DRAW_FRAMEBUFFER, M.ms_fb);
+    M.ReadBuffer(attachment(M.read));           /* the object's own, as the scenes named it */
+    if (sc) M.Enable(GL_SCISSOR_TEST);
+    M.BindFramebuffer(GL_READ_FRAMEBUFFER, M.rs_fb);
+    M.ReadBuffer(attachment(M.read));
+    return 0;
+}
+
+static void unresolve(int r)
+{
+    if (!r) M.BindFramebuffer(GL_READ_FRAMEBUFFER, M.ms_fb);
+}
+
+static void GLAPIENTRY w_ReadPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, GLvoid *p)
+{
+    int r = resolve();
+    M.ReadPixels(x, y, w, h, f, t, p);
+    unresolve(r);
+}
+
+static void GLAPIENTRY w_CopyPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum type)
+{
+    int r = resolve();
+    M.CopyPixels(x, y, w, h, type);
+    unresolve(r);
+}
+
+static void GLAPIENTRY w_CopyTexImage1D(GLenum t, GLint l, GLenum f, GLint x, GLint y, GLsizei w, GLint b)
+{
+    int r = resolve();
+    M.CopyTexImage1D(t, l, f, x, y, w, b);
+    unresolve(r);
+}
+
+static void GLAPIENTRY w_CopyTexImage2D(GLenum t, GLint l, GLenum f, GLint x, GLint y, GLsizei w, GLsizei h, GLint b)
+{
+    int r = resolve();
+    M.CopyTexImage2D(t, l, f, x, y, w, h, b);
+    unresolve(r);
+}
+
+static void GLAPIENTRY w_CopyTexSubImage1D(GLenum t, GLint l, GLint xo, GLint x, GLint y, GLsizei w)
+{
+    int r = resolve();
+    M.CopyTexSubImage1D(t, l, xo, x, y, w);
+    unresolve(r);
+}
+
+static void GLAPIENTRY w_CopyTexSubImage2D(GLenum t, GLint l, GLint xo, GLint yo, GLint x, GLint y, GLsizei w, GLsizei h)
+{
+    int r = resolve();
+    M.CopyTexSubImage2D(t, l, xo, yo, x, y, w, h);
+    unresolve(r);
+}
+
+static void GLAPIENTRY w_CopyTexSubImage3D(GLenum t, GLint l, GLint xo, GLint yo, GLint zo, GLint x, GLint y, GLsizei w,
+                                           GLsizei h)
+{
+    int r = resolve();
+    M.CopyTexSubImage3D(t, l, xo, yo, zo, x, y, w, h);
+    unresolve(r);
+}
+
+static void GLAPIENTRY w_DrawBuffer(GLenum mode)
+{
+    if (attachment(mode) == mode || compiling()) {
+        M.DrawBuffer(mode);             /* an error, or compiled */
+        return;
+    }
+    M.DrawBuffer(attachment(mode));
+    M.draw = mode;
+}
+
+static void GLAPIENTRY w_ReadBuffer(GLenum mode)
+{
+    if (attachment(mode) == mode || compiling()) {
+        M.ReadBuffer(mode);
+        return;
+    }
+    M.ReadBuffer(attachment(mode));
+    M.read = mode;
+}
+
+/* the draw and read buffers as the scenes named them */
+static int buffer_query(GLenum pname, GLenum *v)
+{
+    if (pname == GL_DRAW_BUFFER) *v = M.draw;
+    else if (pname == GL_READ_BUFFER) *v = M.read;
+    else return 0;
+    return 1;
+}
+
+static void GLAPIENTRY w_GetIntegerv(GLenum pname, GLint *p)
+{
+    GLenum v;
+    M.GetIntegerv(pname, p);
+    if (buffer_query(pname, &v)) p[0] = (GLint)v;
+}
+
+static void GLAPIENTRY w_GetFloatv(GLenum pname, GLfloat *p)
+{
+    GLenum v;
+    M.GetFloatv(pname, p);
+    if (buffer_query(pname, &v)) p[0] = (GLfloat)v;
+}
+
+static void GLAPIENTRY w_GetDoublev(GLenum pname, GLdouble *p)
+{
+    GLenum v;
+    M.GetDoublev(pname, p);
+    if (buffer_query(pname, &v)) p[0] = (GLdouble)v;
+}
+
+static void GLAPIENTRY w_GetBooleanv(GLenum pname, GLboolean *p)
+{
+    GLenum v;
+    M.GetBooleanv(pname, p);
+    if (buffer_query(pname, &v)) p[0] = v != GL_NONE;
+}
+
+static void GLAPIENTRY w_PushAttrib(GLbitfield mask)
+{
+    GLint d0 = 0, d1 = 0;
+    M.GetIntegerv(GL_ATTRIB_STACK_DEPTH, &d0);
+    M.PushAttrib(mask);
+    M.GetIntegerv(GL_ATTRIB_STACK_DEPTH, &d1);
+    if (d1 == d0 + 1 && M.depth < sizeof M.stack / sizeof M.stack[0]) {
+        M.stack[M.depth].mask = mask;
+        M.stack[M.depth].draw = M.draw;
+        M.stack[M.depth].read = M.read;
+        M.depth++;
+    }
+}
+
+static void GLAPIENTRY w_PopAttrib(void)
+{
+    GLint d0 = 0, d1 = 0;
+    M.GetIntegerv(GL_ATTRIB_STACK_DEPTH, &d0);
+    M.PopAttrib();
+    M.GetIntegerv(GL_ATTRIB_STACK_DEPTH, &d1);
+    if (d1 == d0 - 1 && M.depth) {
+        M.depth--;
+        if (M.stack[M.depth].mask & GL_COLOR_BUFFER_BIT) M.draw = M.stack[M.depth].draw;
+        if (M.stack[M.depth].mask & GL_PIXEL_MODE_BIT) M.read = M.stack[M.depth].read;
+    }
+}
+
+static const struct { const char *name; gl_proc w; } wrapped[] = {
+    { "glReadPixels", (gl_proc)w_ReadPixels }, { "glCopyPixels", (gl_proc)w_CopyPixels },
+    { "glCopyTexImage1D", (gl_proc)w_CopyTexImage1D }, { "glCopyTexImage2D", (gl_proc)w_CopyTexImage2D },
+    { "glCopyTexSubImage1D", (gl_proc)w_CopyTexSubImage1D }, { "glCopyTexSubImage2D", (gl_proc)w_CopyTexSubImage2D },
+    { "glCopyTexSubImage3D", (gl_proc)w_CopyTexSubImage3D }, { "glDrawBuffer", (gl_proc)w_DrawBuffer },
+    { "glReadBuffer", (gl_proc)w_ReadBuffer }, { "glGetIntegerv", (gl_proc)w_GetIntegerv },
+    { "glGetFloatv", (gl_proc)w_GetFloatv }, { "glGetDoublev", (gl_proc)w_GetDoublev },
+    { "glGetBooleanv", (gl_proc)w_GetBooleanv }, { "glPushAttrib", (gl_proc)w_PushAttrib },
+    { "glPopAttrib", (gl_proc)w_PopAttrib },
+};
+
+/* the scenes' entries: the wrappers above while the object is bound */
+static gl_proc ms_proc(void *ctx, const char *name)
+{
+    unsigned i;
+    (void)ctx;
+    if (M.on)
+        for (i = 0; i < sizeof wrapped / sizeof wrapped[0]; i++)
+            if (!strcmp(name, wrapped[i].name)) return wrapped[i].w;
+    return (gl_proc)egl_proc(name);
+}
+
+/* the multisampled object of `samples` and its resolve, bound for the
+ * scenes; the positions into e->pos. 0, or why not */
+static const char *ms_open(int w, int h, int samples, struct gls *e)
+{
+    pfn_gen gen_fb = (pfn_gen)egl_proc("glGenFramebuffers"), gen_rb = (pfn_gen)egl_proc("glGenRenderbuffers");
+    pfn_bind bind_rb = (pfn_bind)egl_proc("glBindRenderbuffer");
+    pfn_storage_ms storage = (pfn_storage_ms)egl_proc("glRenderbufferStorageMultisample");
+    pfn_attach attach = (pfn_attach)egl_proc("glFramebufferRenderbuffer");
+    pfn_status status = (pfn_status)egl_proc("glCheckFramebufferStatus");
+    pfn_sample_pos sample_pos = (pfn_sample_pos)egl_proc("glGetMultisamplefv");
+    GLint sb = 0, sn = 0;
+    int k, i;
+    memset(&M, 0, sizeof M);
+#define R(n) M.n = (gl_pfn_##n)egl_proc("gl" #n)
+    R(ReadPixels); R(CopyPixels); R(CopyTexImage1D); R(CopyTexImage2D); R(CopyTexSubImage1D); R(CopyTexSubImage2D);
+    R(CopyTexSubImage3D); R(DrawBuffer); R(ReadBuffer); R(GetIntegerv); R(GetFloatv); R(GetDoublev); R(GetBooleanv);
+    R(PushAttrib); R(PopAttrib); R(IsEnabled); R(Enable); R(Disable);
+#undef R
+    M.BindFramebuffer = (pfn_bind)egl_proc("glBindFramebuffer");
+    M.BlitFramebuffer = (pfn_blit)egl_proc("glBlitFramebuffer");
+    if (!gen_fb || !gen_rb || !bind_rb || !storage || !attach || !status || !sample_pos || !M.BindFramebuffer ||
+        !M.BlitFramebuffer || !M.CopyTexSubImage3D)
+        return "no framebuffer object entries";
+    M.w = w;
+    M.h = h;
+    gen_fb(1, &M.ms_fb);
+    gen_fb(1, &M.rs_fb);
+    gen_rb(4, M.rb);
+    for (k = 0; k < 2; k++) {
+        M.BindFramebuffer(GL_FRAMEBUFFER, k ? M.rs_fb : M.ms_fb);
+        bind_rb(GL_RENDERBUFFER, M.rb[2 * k]);
+        storage(GL_RENDERBUFFER, k ? 0 : samples, GL_RGBA8, w, h);
+        attach(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, M.rb[2 * k]);
+        bind_rb(GL_RENDERBUFFER, M.rb[2 * k + 1]);
+        storage(GL_RENDERBUFFER, k ? 0 : samples, GL_DEPTH24_STENCIL8, w, h);
+        attach(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, M.rb[2 * k + 1]);
+        if (status(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return "an incomplete framebuffer object";
+    }
+    bind_rb(GL_RENDERBUFFER, 0);
+    M.BindFramebuffer(GL_FRAMEBUFFER, M.ms_fb);
+    M.GetIntegerv(GL_SAMPLE_BUFFERS, &sb);
+    M.GetIntegerv(GL_SAMPLES, &sn);
+    if (sb != 1 || sn != samples) return "not the samples asked for";
+    for (i = 0; i < samples && i < 8; i++) {
+        GLfloat v[2] = { -1.0f, -1.0f };
+        sample_pos(GL_SAMPLE_POSITION, (GLuint)i, v);
+        if (v[0] < 0.0f || v[0] > 1.0f || v[1] < 0.0f || v[1] > 1.0f) return "no sample positions";
+        e->pos[i][0] = v[0];
+        e->pos[i][1] = v[1];
+    }
+    /* a double-buffered drawable's initial buffers (GL 1.1 4.2.1, 4.3.2) */
+    M.DrawBuffer(GL_COLOR_ATTACHMENT0);
+    M.ReadBuffer(GL_COLOR_ATTACHMENT0);
+    M.draw = M.read = GL_BACK;
+    while (((gl_pfn_GetError)egl_proc("glGetError"))() != GL_NO_ERROR) {
+    }
+    e->ms = samples;
+    e->app_ms = 1;
+    M.on = 1;
+    return NULL;
+}
+
+static void ms_close(void)
+{
+    pfn_delete del_fb = (pfn_delete)egl_proc("glDeleteFramebuffers"), del_rb = (pfn_delete)egl_proc("glDeleteRenderbuffers");
+    if (!M.on) return;
+    M.BindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (del_fb) {
+        del_fb(1, &M.ms_fb);
+        del_fb(1, &M.rs_fb);
+    }
+    if (del_rb) del_rb(4, M.rb);
+    M.on = 0;
+}
+
+struct config { int w, h, samples; const char *name; };
 static const struct config configs[] = {
-    { 64, 48, "64x48 rgba8 d24s8 llvmpipe" },
-    { 67, 53, "67x53 rgba8 d24s8 llvmpipe" },
+    { 64, 48, 0, "64x48 rgba8 d24s8 llvmpipe" },
+    { 67, 53, 0, "67x53 rgba8 d24s8 llvmpipe" },
+    /* the multisample objects (docs/plans/msaa-plan.md 3.7); llvmpipe has
+     * no 2x (a request for 2 gets 4) */
+    { 64, 48, 4, "64x48 rgba8 d24s8 llvmpipe msaa 4x" },
+    { 64, 48, 8, "64x48 rgba8 d24s8 llvmpipe msaa 8x" },
 };
 
 int main(int argc, char **argv)
@@ -305,11 +676,27 @@ int main(int argc, char **argv)
                    (const char *)gs(GL_VERSION));
         }
         memset(&e, 0, sizeof e);
-        if (gls_bind(&e, proc, NULL)) {
+        if (k->samples) {
+            const char *why = ms_open(k->w, k->h, k->samples, &e);
+            int s;
+            if (why) {
+                printf("gl-ref: FAIL %s: %s\n", k->name, why);
+                fails++;
+                ms_close();
+                make_current(dpy, NULL, NULL, NULL);
+                destroy_surface(dpy, surf);
+                destroy_context(dpy, ctx);
+                continue;
+            }
+            printf("gl-ref: info %s: sample positions", k->name);
+            for (s = 0; s < k->samples; s++) printf(" (%g, %g)", e.pos[s][0], e.pos[s][1]);
+            printf("\n");
+        }
+        if (gls_bind(&e, ms_proc, NULL)) {
             printf("gl-ref: FAIL every entry the scenes call\n");
             fails++;
         }
-        gls_bind_ext(&e, proc, NULL);
+        gls_bind_ext(&e, ms_proc, NULL);
         e.w = k->w;
         e.h = k->h;
         e.config = k->name;
@@ -319,6 +706,7 @@ int main(int argc, char **argv)
         gls_run(&e, (const char *const *)(argv + 1), (unsigned)(argc - 1));
         checks += e.checks;
         fails += e.fails;
+        ms_close();
         make_current(dpy, NULL, NULL, NULL);
         destroy_surface(dpy, surf);
         destroy_context(dpy, ctx);
