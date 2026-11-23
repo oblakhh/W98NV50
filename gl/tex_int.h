@@ -103,23 +103,35 @@ void gl_tex_rgba_to_stored(u32 th, const u8 *rgba, u8 *dst, u32 w);
  * G, B, 1), RGBA */
 void gl_tex_stored_to_rgba(u32 th, u32 base, const u8 *src, u8 *rgba, u32 w);
 
-/* GL 1.3's compressed textures (texcomp.c; docs/plans/s3tc-plan.md WP2):
- * the base format of a generic compressed internal format (table 3.18; 0
- * for any other value or before 1.3), of any compressed one (a generic
- * one, or a specific one in force), the internal format a level of
- * dimensionality dims and that border takes for one (3.8.1: generic
- * formats replaced by their base formats, an S3TC format in 1D, 3D or with
- * a border likewise, D7; others as given), its storage (GL_TH_COUNT: not a
- * specific compressed format), whether a level is stored compressed, its
- * GL_TEXTURE_COMPRESSED_IMAGE_SIZE, and the one-time log of an image that
- * should have been compressed into an S3TC level (WP3) */
+/* GL 1.3's compressed textures (texcomp.c; docs/plans/s3tc-plan.md WP2,
+ * WP3): the base format of a generic compressed internal format (table
+ * 3.18; 0 for any other value or before 1.3), of any compressed one (a
+ * generic one, or a specific one in force), the internal format a level of
+ * dimensionality dims and that border takes for one (3.8.1: a generic
+ * format the specific one the GL chooses, D2, or its base format; an S3TC
+ * format in 1D, 3D or with a border its base format, D7; others as given),
+ * its storage (GL_TH_COUNT: not a specific compressed format), whether a
+ * level is stored compressed, its GL_TEXTURE_COMPRESSED_IMAGE_SIZE */
 u32 gl_tc_generic_base(GLint internal);
 u32 gl_tc_base(GLint internal);
 GLint gl_tc_internal(GLint internal, u32 dims, GLint border);
 u32 gl_tc_storage(GLint internal);
 int gl_tc_level_compressed(const struct gl_tex_image *im);
 u32 gl_tc_level_size(const struct gl_tex_image *im);
-void gl_tc_unencoded(struct gl_context *c);
+/* glTexSubImage2D's and glCopyTexSubImage2D's rectangle (x, y) w x h into
+ * level im (its bounds checked): the extension's block rule when im is
+ * stored compressed; 1, or 0 with GL_INVALID_OPERATION set */
+int gl_tc_sub_ok(struct gl_context *c, const struct gl_tex_image *im, GLint x, GLint y, GLsizei w, GLsizei h);
+/* An image into a level of S3TC blocks (D1): the w x h texels at texel (x,
+ * y) of level l of face fc (x and y multiples of 4), row r of them (r from
+ * 0, the lowest first) made by src(ctx, r, dst) as w RGBA bytes (R, G, B,
+ * A; an RGB level ignores A), encoded a row of blocks at a time (dxtc.c)
+ * and uploaded by gl_tex_put_blocks; the texels a partial block lacks are
+ * the rectangle's own repeated (dxtc.h). Counted in the context's
+ * statistics. 0, or 1 if the ring gave nothing or no memory was left
+ * (GL_OUT_OF_MEMORY) */
+int gl_tc_put_rgba(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 w, u32 h,
+                   gl_tex_row_fn src, void *ctx);
 
 /* glCopyTex*'s path (teximage.c): 0 the blit where it applies, 1 the
  * read-back always (host tests compare the two) */

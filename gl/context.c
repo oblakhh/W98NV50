@@ -11,6 +11,7 @@
  * while the batch not yet kicked uses it kicks first).
  */
 #include "gl_int.h"
+#include "dxtc.h"
 
 struct gl_screen gl_scr;
 struct gl_context *gl_cur;
@@ -87,6 +88,7 @@ int gl_drv_open(const struct gl_os *os)
     gl_scr.cb_words[G3D_CB_VS_USER] = G3D_CB_VS_USER_SIZE / 4;   /* new memory: zero it whole once */
     gl_scr.cb_words[G3D_CB_FS_USER] = G3D_CB_FS_USER_SIZE / 4;
     gl_scr.cb_words[G3D_CB_FS_AUX] = gl_scr.cb_words[G3D_CB_VS_AUX] = G3D_CB_AUX_SIZE / 4;
+    gl_dxt_init();                      /* the S3TC encoder's tables, before the first image (dxtc.h) */
     gl_scr.open = 1;
     if (gl_idle()) {
         gl_log("3D init: no fence");
@@ -375,6 +377,9 @@ void gl_drv_context_destroy(struct gl_context *c)
         gl_log("glFinish found %u K words not kicked yet, and %u kicked batches of %u K words not done", gl_scr.st_fin_unk_k,
                gl_scr.st_fin_busy, gl_scr.st_fin_busy_k);
     }
+    if (c->stat.tc_kt || c->stat.tc_t)  /* images given uncompressed into S3TC levels (texcomp.c) */
+        gl_log("context encoded %u K texels into S3TC blocks in %u ms (with their upload)", c->stat.tc_kt,
+               (u32)(c->stat.tc_us / 1000u));
     gl_eval_context_fini(c);            /* the packages' own, before the textures go */
     gl_attrib_context_fini(c);
     gl_pixel_context_fini(c);

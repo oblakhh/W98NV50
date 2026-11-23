@@ -567,6 +567,11 @@ struct gl_context {
         u32 raw_b, conv_b, lock_b, imm_b;
         u32 lock_reuse;                 /* inputs drawn from a lock's copy an earlier draw made */
         u32 progs, vsconst, psconst;    /* validations that bound other programs, uploaded constants */
+        /* texels encoded into S3TC blocks (texcomp.c gl_tc_put_rgba), in
+         * 1024s and the remainder, and the time the encoding and upload
+         * took (gl_os time_us) */
+        u32 tc_kt, tc_t;
+        u64 tc_us;
     } stat;
     u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */
     u8 unit_3d[GL_TEX_UNITS];       /* it samples its 3D texture (GL 1.2: before 2D, after the cube map) */
@@ -618,7 +623,7 @@ struct gl_context {
 #define GL_LOG_Q        0x08u       /* glTexCoord4 with q != 1 */
 #define GL_LOG_TEX1D    0x10u       /* 1D textures */
 #define GL_LOG_TEXBORDER 0x20u      /* a texture image with a border */
-#define GL_LOG_TEXFMT   0x40u       /* an image into an S3TC level not compressed (texcomp.c gl_tc_unencoded) */
+#define GL_LOG_TEXFMT   0x40u       /* the first S3TC image of 64 K texels or more encoded (texcomp.c gl_tc_put_rgba) */
 #define GL_LOG_ARRBIG   0x80u       /* an array draw larger than the ring gives one draw: expanded */
 #define GL_LOG_READBITMAP 0x4000u   /* glReadPixels of stencil indices as GL_BITMAP */
 #define GL_LOG_UNITNUM  0x8000u     /* glMultiTexCoordARB with a unit's number as its target */

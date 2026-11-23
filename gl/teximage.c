@@ -24,6 +24,10 @@
  * glReadPixels does and the rows go into the level as an upload's do (the
  * storage of any base format: table 3.15). Pixels outside the drawable
  * leave their texels as they were (their values are undefined, 4.3.2).
+ * Into a level of S3TC blocks (docs/plans/s3tc-plan.md WP3) the rectangle
+ * goes by the read-back path in bands of whole rows of blocks, encoded
+ * (copy_blocks): every block it touches is written whole, its pixels
+ * outside the drawable as (0, 0, 0, 0).
  *
  * glGetTexImage (6.1.4): the level copied raw by the 2D engine from its
  * chain into the staging buffer in bands (tex.c gl_tex_get_rows; a 3D
@@ -165,6 +169,83 @@ static void copy_readback(struct gl_context *c, struct gl_drawable *dr, struct g
     gl_free(k.line);
 }
 
+/* the rows of one band of a copy into an S3TC level: every row of the
+ * rectangle the band covers, the drawable's pixels made RGBA (and
+ * transferred) as fb_row does, those outside the drawable 0 */
+struct blk_rows {
+    const struct gl_context *c;
+    struct gl_pixelstore ps;        /* GL's initial store: one row of RGBA bytes */
+    const u8 *staging;              /* the band's drawable rows inside the rectangle, top-down */
+    u32 spitch, bpp, xfer, w;
+    u32 cx0, cn;                    /* the rectangle's columns inside the drawable: cn from cx0 */
+    s64 gr0;                        /* the GL row of the band's first texel row */
+    s64 ga, gb;                     /* the GL rows read into the staging copy: [ga, gb) */
+    u8 *line;
+};
+
+static void blk_row(void *ctx, u32 r, u8 *dst)
+{
+    struct blk_rows *k = (struct blk_rows *)ctx;
+    s64 g = k->gr0 + (s64)r;
+    memset(dst, 0, k->w * 4u);
+    if (g < k->ga || g >= k->gb || !k->cn) return;
+    memcpy(k->line, k->staging + (u64)(k->gb - 1 - g) * k->spitch, k->cn * k->bpp);   /* one pass over BAR1 */
+    fb_row_rgba(k->bpp, k->line, dst + k->cx0 * 4u, k->cn);
+    if (k->xfer)
+        gl_px_unpack_rgba8(k->c, &k->ps, GL_RGBA, GL_UNSIGNED_BYTE, dst + k->cx0 * 4u, 0, k->cn, dst + k->cx0 * 4u,
+                           GL_PX_XFER);
+}
+
+/* A copy into a level of S3TC blocks (docs/plans/s3tc-plan.md WP3): the
+ * window rectangle (x, y) w x h to the level's texels from (tx, ty) (a
+ * block's corner, gl_tc_sub_ok; inside the level), as copy_readback reads
+ * it (the 2D engine's copy into the staging buffer after GRAPH_SERIALIZE,
+ * the CPU's RGBA and transfer; never the blit path) in bands of whole rows
+ * of blocks, each band encoded and uploaded (texcomp.c gl_tc_put_rgba).
+ * Every block the rectangle touches is written whole: a pixel outside the
+ * drawable, whose value is undefined (4.3.2), is taken as (0, 0, 0, 0)
+ * (an uncompressed level keeps its texel instead: copy_rect) */
+static void copy_blocks(struct gl_context *c, struct gl_drawable *dr, struct gl_texobj *t, u32 fc, u32 l, u32 tx,
+                        u32 ty, GLint x, GLint y, u32 w, u32 h)
+{
+    struct pb *p = gl_scr.pb;
+    struct blk_rows k;
+    s64 cx0 = x < 0 ? -(s64)x : 0, cx1 = (s64)x + w > (s64)dr->d.width ? (s64)dr->d.width - x : (s64)w;
+    u32 band, r0, n;
+    k.c = c;
+    gl_px_store_default(&k.ps);
+    k.xfer = !gl_px_color_identity(c);
+    k.bpp = dr->bpp;
+    k.w = w;
+    k.cx0 = cx1 > cx0 ? (u32)cx0 : 0;
+    k.cn = cx1 > cx0 ? (u32)(cx1 - cx0) : 0;
+    k.spitch = pitch_of(k.cn ? k.cn : 1u, dr->bpp);
+    k.staging = (const u8 *)gl_scr.staging.cpu;
+    k.line = (u8 *)gl_alloc(k.cn * 4u + 4u);
+    if (!k.line) {
+        gl_error(c, GL_OUT_OF_MEMORY);
+        return;
+    }
+    band = (GL_STAGING_SIZE / k.spitch) & ~3u;     /* whole rows of blocks */
+    for (r0 = 0; r0 < h; r0 += n) {
+        n = h - r0 < band ? h - r0 : band;
+        k.gr0 = (s64)y + r0;
+        k.ga = k.gr0 < 0 ? 0 : k.gr0;
+        k.gb = k.gr0 + n > (s64)dr->d.height ? (s64)dr->d.height : k.gr0 + n;
+        if (k.cn && k.ga < k.gb) {
+            u32 rows = (u32)(k.gb - k.ga), top = dr->d.height - (u32)k.gb;   /* GL row gb - 1 is drawable row top */
+            pb_space(p, 2 + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_WORDS);
+            pb_method1(p, S3D, NV50_3D_GRAPH_SERIALIZE, 0);
+            pb_nv50_2d_surface(p, 0, gl_scr.staging.gpu, k.spitch, k.cn, rows, dr->format);
+            pb_nv50_2d_surface_tiled(p, 1, dr->color.gpu, 0, dr->d.width, dr->d.height, dr->format);
+            pb_nv50_2d_blit(p, 0, 0, k.cn, rows, (u32)((s64)x + k.cx0), top);
+            if (gl_idle()) break;
+        }
+        if (gl_tc_put_rgba(c, t, fc, l, tx, ty + r0, w, n, blk_row, &k)) break;
+    }
+    gl_free(k.line);
+}
+
 /* The blit path (docs/hw/3d.md, M6): for RGB and RGBA storage without a
  * pixel transfer from a BGRA8 colour buffer, one 2D-engine blit into the
  * level, converted to RGBA8 (RGBX8) by the engine and the rows reversed
@@ -221,12 +302,15 @@ static void copy_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, 
         }
         return;
     }
-    if (gl_th_block(im->hw) != 1) {     /* into an S3TC level: compressing the copy is the plan's WP3 */
-        gl_tc_unencoded(c);
-        return;
-    }
     if (gl_scr.fb != c->dr && !gl_validate(c)) return;     /* the targets bound, the queued draws before */
     dr = c->dr;
+    if (gl_th_block(im->hw) != 1) {     /* into an S3TC level: every block it touches, encoded */
+        if (tx < 0 || ty < 0 || (s64)tx + w > (s64)im->w || (s64)ty + h > (s64)im->h) return;  /* no border */
+        gl_fb_resolve(dr);
+        t->version++;
+        copy_blocks(c, dr, t, fc, l, (u32)tx, (u32)ty, x, y, (u32)w, (u32)h);
+        return;
+    }
     /* the texels inside the interior */
     if (tx < 0) { x0 -= tx; tx = 0; }
     if (ty < 0) { y0 -= ty; ty = 0; }
@@ -302,6 +386,7 @@ static void copy_subimage(struct gl_context *c, u32 dims, GLenum target, GLint l
         gl_error(c, GL_INVALID_VALUE);
         return;
     }
+    if (!gl_tc_sub_ok(c, im, xoff, yoff, w, h)) return;  /* an S3TC level: the extension's block rule */
     copy_rect(c, tt.obj, tt.face, (u32)level, xoff, yoff, zoff, x, y, w, h);
 }
 

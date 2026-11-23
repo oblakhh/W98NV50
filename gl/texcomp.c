@@ -42,18 +42,34 @@
  *   back raw (tex.c gl_tex_get_rows) and written tightly, no pack state
  *   (6.1.4: GL_TEXTURE_COMPRESSED_IMAGE_SIZE bytes); an uncompressed level
  *   is GL_INVALID_OPERATION and nothing is written;
- * - glTexImage2D (and glCopyTexImage2D) with an S3TC internal format on a
- *   2D target without a border define the level in the S3TC storage;
- *   compressing an image into it is the plan's WP3: until then the image
- *   is not stored (its texels undefined; gl_tc_unencoded logs it once a
- *   context), and glTexSubImage2D and glCopyTexSubImage2D into such a level
- *   store nothing. 1D, 3D and bordered images of an S3TC internal format
- *   are stored as its base format, uncompressed (3.8.1: "can not support
- *   images compressed in the chosen internal format for any reason
- *   (e.g., ... 3D textures or borders)"; the plan's D7), and answer the
- *   base format;
- * - the generic formats (table 3.18) are replaced by their base formats
- *   (3.8.1): no specific format takes them yet (the plan's D2 is WP3's);
+ * - glTexImage2D, glCopyTexImage2D (teximage.c) and their sub-image calls
+ *   into a level of S3TC blocks: the image made RGBA bytes by the pixel
+ *   core (the unpack state and the transfer operations, as for any internal
+ *   format; a copy's pixels as glCopyPixels reads them), encoded a row of
+ *   blocks at a time by dxtc.c and uploaded (gl_tc_put_rgba; the plan's
+ *   D1). 1D, 3D and bordered images of an S3TC internal format are stored
+ *   as its base format, uncompressed (3.8.1: "can not support images
+ *   compressed in the chosen internal format for any reason (e.g., ... 3D
+ *   textures or borders)"; the plan's D7), and answer the base format;
+ * - glTexSubImage2D and glCopyTexSubImage2D into an S3TC level follow the
+ *   extension's amendment of 3.8.2 (gl_tc_sub_ok): GL_INVALID_OPERATION when
+ *   an offset is no multiple of 4, or, unless both offsets are 0, a size is
+ *   no multiple of 4 and does not reach the level's edge. So every block the
+ *   rectangle touches lies inside it but at the level's edge and in the
+ *   last block column or row of a rectangle at (0, 0): such a block is
+ *   encoded from the rectangle's texels alone (dxtc.h's repetition), and its
+ *   texels outside the rectangle are undefined, as the extension leaves them
+ *   ("the contents of any 4x4 block ... that does not intersect the area
+ *   being modified are preserved");
+ * - the generic formats (table 3.18): while GL_EXT_texture_compression_s3tc
+ *   is in force GL_COMPRESSED_RGB becomes GL_COMPRESSED_RGB_S3TC_DXT1_EXT
+ *   and GL_COMPRESSED_RGBA GL_COMPRESSED_RGBA_S3TC_DXT5_EXT (the plan's D2,
+ *   Mesa's st_format.c choice), which GL_TEXTURE_INTERNAL_FORMAT answers
+ *   (3.8.1: "its value is replaced by the symbolic constant for a specific
+ *   compressed internal format"); the other four, and both before the row,
+ *   by their base formats (3.8.1: "If no specific compressed format is
+ *   available"). The choice depends on the call's dimensionality and border
+ *   only, never on other state or the data (3.8.1's invariance);
  * - GL_NUM_COMPRESSED_TEXTURE_FORMATS counts the rows in force fit for
  *   general use (3.8.1): RGB DXT1, DXT3, DXT5; RGBA DXT1's one bit of
  *   alpha is not (Mesa's reading), nor are the S3 names (aliases).
@@ -65,6 +81,7 @@
  * glGetCompressedTexImage is executed when called (gl_list.in: now).
  */
 #include "tex_int.h"
+#include "dxtc.h"
 
 /* a specific compressed internal format gl/ supports (1.3 table 3.17) */
 struct gl_tc_format {
@@ -117,20 +134,36 @@ static u64 tc_size(const struct gl_tc_format *f, u32 w, u32 h)
     return (u64)((w + f->bw - 1u) / f->bw) * ((h + f->bh - 1u) / f->bh) * f->bbytes;
 }
 
+/* table 3.18's six generic formats: the base format and, while the row
+ * of GL_EXT_texture_compression_s3tc is in force, the specific format the
+ * GL chooses for them (the plan's D2; Mesa's st_format.c: RGB DXT1 and
+ * DXT5); 0: none (no S3TC format has the other four's base formats) */
+static const struct { GLint generic; u8 base; GLenum specific; } tc_generic[6] = {
+    { GL_COMPRESSED_ALPHA, GL_BASE_ALPHA, 0 },
+    { GL_COMPRESSED_LUMINANCE, GL_BASE_LUMINANCE, 0 },
+    { GL_COMPRESSED_LUMINANCE_ALPHA, GL_BASE_LUMINANCE_ALPHA, 0 },
+    { GL_COMPRESSED_INTENSITY, GL_BASE_INTENSITY, 0 },
+    { GL_COMPRESSED_RGB, GL_BASE_RGB, GL_COMPRESSED_RGB_S3TC_DXT1_EXT },
+    { GL_COMPRESSED_RGBA, GL_BASE_RGBA, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT },
+};
+
+/* the row of tc_generic for f, -1 for any other value or while GL 1.3 is
+ * not in force */
+static int tc_generic_of(GLint f)
+{
+    u32 i;
+    if (!gl_caps_core(13)) return -1;
+    for (i = 0; i < 6u; i++)
+        if (tc_generic[i].generic == f) return (int)i;
+    return -1;
+}
+
 /* table 3.18: the base format of a generic compressed internal format,
  * 0 for any other value or while GL 1.3 is not in force */
 u32 gl_tc_generic_base(GLint f)
 {
-    if (!gl_caps_core(13)) return GL_BASE_NONE;
-    switch (f) {
-    case GL_COMPRESSED_ALPHA: return GL_BASE_ALPHA;
-    case GL_COMPRESSED_LUMINANCE: return GL_BASE_LUMINANCE;
-    case GL_COMPRESSED_LUMINANCE_ALPHA: return GL_BASE_LUMINANCE_ALPHA;
-    case GL_COMPRESSED_INTENSITY: return GL_BASE_INTENSITY;
-    case GL_COMPRESSED_RGB: return GL_BASE_RGB;
-    case GL_COMPRESSED_RGBA: return GL_BASE_RGBA;
-    }
-    return GL_BASE_NONE;
+    int g = tc_generic_of(f);
+    return g < 0 ? GL_BASE_NONE : tc_generic[g].base;
 }
 
 /* the base format of a compressed internal format (generic, or a specific
@@ -143,17 +176,22 @@ u32 gl_tc_base(GLint f)
 
 /* 3.8.1: the internal format a level of dimensionality dims (1, 2, 3) and
  * border is given for internal format f. A generic compressed format
- * becomes its base format (no specific one takes it yet: the plan's D2 is
- * WP3's); a specific one that cannot be stored compressed there (S3TC: 1D,
- * 3D, a border; the plan's D7) its base format too; every other value
- * stays */
+ * becomes the specific one the GL chooses for it (tc_generic: RGB and RGBA
+ * while the EXT row is in force), else its base format; a specific one
+ * that cannot be stored compressed there (S3TC: 1D, 3D, a border; the
+ * plan's D7) its base format too; every other value stays */
 GLint gl_tc_internal(GLint f, u32 dims, GLint border)
 {
     static const GLint base_enum[] = { 0, GL_ALPHA, GL_LUMINANCE, GL_LUMINANCE_ALPHA, GL_INTENSITY, GL_RGB, GL_RGBA };
-    const struct gl_tc_format *t = tc_find((GLenum)f);
-    u32 b = gl_tc_generic_base(f);
+    const struct gl_tc_format *t;
+    int g = tc_generic_of(f);
+    if (g >= 0) {
+        if (!tc_generic[g].specific || !tc_find(tc_generic[g].specific)) return base_enum[tc_generic[g].base];
+        f = (GLint)tc_generic[g].specific;
+    }
+    t = tc_find((GLenum)f);
     if (t) return (t->dims & (1u << (dims - 1u))) && !border ? f : base_enum[t->base];
-    return b ? base_enum[b] : f;
+    return f;
 }
 
 /* the storage (enum gl_th) of a level of internal format f as
@@ -178,15 +216,86 @@ u32 gl_tc_level_size(const struct gl_tex_image *im)
     return ((im->w + 3u) / 4u) * ((im->h + 3u) / 4u) * gl_th_bytes(im->hw);
 }
 
-/* glTexImage2D, glTexSubImage2D, glCopyTexImage2D or glCopyTexSubImage2D
- * of an image into an S3TC level: not encoded (the plan's WP3), the level
- * keeps what it had, logged once a context */
-void gl_tc_unencoded(struct gl_context *c)
+/* the extension's amendment of 3.8.2 for glTexSubImage2D and
+ * glCopyTexSubImage2D into a level stored compressed (the bounds checked
+ * before): GL_INVALID_OPERATION "only if" an offset is no multiple of 4,
+ * or a size is no multiple of 4, does not reach the level's edge and an
+ * offset is not 0. 1, or 0 with the error set */
+int gl_tc_sub_ok(struct gl_context *c, const struct gl_tex_image *im, GLint x, GLint y, GLsizei w, GLsizei h)
 {
-    if (c->logged & GL_LOG_TEXFMT) return;
-    c->logged |= GL_LOG_TEXFMT;
-    gl_log("texture image into an S3TC level: not compressed by this build (its texels are undefined; "
-           "glCompressedTexImage2D stores blocks)");
+    int at0 = !x && !y;
+    if (!gl_tc_level_compressed(im)) return 1;
+    if ((x & 3) || (y & 3) || (!at0 && (w & 3) && (s64)x + w != (s64)im->w) ||
+        (!at0 && (h & 3) && (s64)y + h != (s64)im->h)) {
+        gl_error_why(c, GL_INVALID_OPERATION, "(%d, %d) %dx%d into a %ux%u S3TC level: offsets of 4 texels, sizes "
+                     "too short of the edge (the extension's rule)",
+                     (int)x, (int)y, (int)w, (int)h, im->w, im->h);
+        return 0;
+    }
+    return 1;
+}
+
+/* ------------------------------------------------------------ the encoder's path */
+
+static const char *tc_name(u32 th)
+{
+    switch (th) {
+    case GL_TH_DXT1_RGB: return "RGB DXT1";
+    case GL_TH_DXT1: return "RGBA DXT1";
+    case GL_TH_DXT3: return "DXT3";
+    default: return "DXT5";
+    }
+}
+
+/* a row of blocks from up to four RGBA rows the caller's function makes */
+struct tc_enc {
+    gl_tex_row_fn src;
+    void *ctx;
+    u32 th, w, h;
+    u8 *rgba;                       /* four rows of w RGBA texels */
+};
+
+static void tc_enc_row(void *ctx, u32 br, u8 *dst)
+{
+    const struct tc_enc *k = (const struct tc_enc *)ctx;
+    u32 j, n = k->h - 4u * br < 4u ? k->h - 4u * br : 4u;
+    for (j = 0; j < n; j++) k->src(k->ctx, 4u * br + j, k->rgba + j * k->w * 4u);
+    gl_dxt_encode_row(k->th, k->rgba, k->w * 4u, k->w, n, dst);
+}
+
+int gl_tc_put_rgba(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 w, u32 h,
+                   gl_tex_row_fn src, void *ctx)
+{
+    const struct gl_tex_image *im = gl_tex_image_of(t, fc, l);
+    struct tc_enc k;
+    u64 t0 = 0, us = 0;
+    u32 n = w * h;
+    int r;
+    if (!w || !h) return 0;
+    k.src = src;
+    k.ctx = ctx;
+    k.th = im->hw;
+    k.w = w;
+    k.h = h;
+    if (!(k.rgba = (u8 *)gl_alloc(w * 16u))) {
+        gl_error(c, GL_OUT_OF_MEMORY);
+        return 1;
+    }
+    if (gl_scr.os.time_us) t0 = gl_scr.os.time_us(gl_scr.os.ctx);
+    r = gl_tex_put_blocks(t, fc, l, x / 4u, y / 4u, (w + 3u) / 4u, (h + 3u) / 4u, tc_enc_row, &k);
+    if (gl_scr.os.time_us) us = gl_scr.os.time_us(gl_scr.os.ctx) - t0;
+    gl_free(k.rgba);
+    /* the statistics (context.c's last lines), and the first large image's time */
+    c->stat.tc_t += n & 1023u;
+    c->stat.tc_kt += (n >> 10) + (c->stat.tc_t >> 10);
+    c->stat.tc_t &= 1023u;
+    c->stat.tc_us += us;
+    if (n >= 65536u && !(c->logged & GL_LOG_TEXFMT)) {
+        c->logged |= GL_LOG_TEXFMT;
+        gl_log("texture %u: %ux%u texels encoded as %s and uploaded in %u us (the first of 64 K texels or more of "
+               "this context)", t->name, w, h, tc_name(k.th), (u32)us);
+    }
+    return r;
 }
 
 /* glGet's GL_NUM_COMPRESSED_TEXTURE_FORMATS and GL_COMPRESSED_TEXTURE_FORMATS
@@ -302,7 +411,8 @@ void gli_CompressedTexImage2D(struct gl_context *c, GLenum target, GLint level, 
         return;
     }
     if ((u64)imageSize != tc_size(f, (u32)width, (u32)height)) {
-        gl_error(c, GL_INVALID_VALUE);
+        gl_error_why(c, GL_INVALID_VALUE, "imageSize %d, the %dx%d image of format %x takes %u bytes", (int)imageSize,
+                     (int)width, (int)height, (u32)internalformat, (u32)tc_size(f, (u32)width, (u32)height));
         return;
     }
     /* the level as glTexImage2D defines it: sizes, square faces, the chain, a proxy recorded or zeroed */
@@ -353,7 +463,8 @@ void gli_CompressedTexSubImage2D(struct gl_context *c, GLenum target, GLint leve
         return;
     }
     if ((u64)imageSize != tc_size(f, (u32)width, (u32)height)) {
-        gl_error(c, GL_INVALID_VALUE);
+        gl_error_why(c, GL_INVALID_VALUE, "imageSize %d, the %dx%d rectangle of format %x takes %u bytes",
+                     (int)imageSize, (int)width, (int)height, (u32)format, (u32)tc_size(f, (u32)width, (u32)height));
         return;
     }
     if (!width || !height || !data || gl_scr.lost) return;

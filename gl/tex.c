@@ -26,9 +26,11 @@
  * layout with a block for a texel (g3d_tex_level's bw 4; a level of 1 or 2
  * texels is one block), uploaded and read back as rows of blocks, each
  * block 2 or 4 RAW32 pixels of the 2D engine's copy (gl-gpu gdxt, the
- * plan's T4 and T5). A level whose size does not follow the chain's level 0
- * is recorded (it makes the texture incomplete, as GL says) but has no
- * place in the chain; re-specifying level 0 with another size or texel
+ * plan's T4 and T5); an image given uncompressed is made RGBA rows by
+ * the pixel core as for any storage and encoded into blocks (upload,
+ * texcomp.c gl_tc_put_rgba). A level whose size does not follow the
+ * chain's level 0 is recorded (it makes the texture incomplete, as GL
+ * says) but has no place in the chain; re-specifying level 0 with another size or texel
  * size makes a new chain and drops the other levels from it (logged once
  * a texture): they must be given again, which the plan's games do anyway.
  *
@@ -890,7 +892,7 @@ static int upload(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 
 {
     struct client_rows k;
     int r = 0;
-    u32 i;
+    u32 i, tc;
     k.c = c;
     k.ps = c->unpack;
     k.ps.skip_pixels += (GLint)sx;
@@ -902,10 +904,8 @@ static int upload(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 
         if (k.ps.image_height <= 0) k.ps.image_height = (GLint)ih;
     }
     k.th = image(t, fc, l)->hw;
-    if (gl_th_block(k.th) != 1) {       /* an image into an S3TC level: compressing it is the plan's WP3 */
-        gl_tc_unencoded(c);
-        return 0;
-    }
+    tc = gl_th_block(k.th) != 1;        /* an S3TC level: the rows as RGBA bytes for the encoder (texcomp.c) */
+    if (tc) k.th = GL_TH_RGBA8;
     k.w = w;
     k.iw = iw;
     k.ih = ih;
@@ -920,7 +920,8 @@ static int upload(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 
     }
     for (i = 0; i < d && !r; i++) {
         k.img = i;
-        r = gl_tex_put_rows(t, fc, l, z + i, x, y, w, h, client_row, &k);
+        r = tc ? gl_tc_put_rgba(c, t, fc, l, x, y, w, h, client_row, &k)
+               : gl_tex_put_rows(t, fc, l, z + i, x, y, w, h, client_row, &k);
     }
     gl_free(k.rgba);
     return r;
@@ -1309,6 +1310,7 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
         gl_error(c, GL_INVALID_VALUE);
         return;
     }
+    if (!gl_tc_sub_ok(c, im, x, y, w, h)) return;     /* an S3TC level: the extension's block rule */
     if (!w || !h || !d || !pixels || gl_scr.lost) return;
     if (!im->in_bo) {
         if (!(t->logged & 4)) {
