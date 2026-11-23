@@ -438,6 +438,9 @@ struct gls_gl {
     gl_pfn_CompressedTexSubImage2DARB CompressedTexSubImage2DARB;
     gl_pfn_CompressedTexSubImage1DARB CompressedTexSubImage1DARB;
     gl_pfn_GetCompressedTexImageARB GetCompressedTexImageARB;
+    /* GL_ARB_multisample's name of glSampleCoverage (docs/plans/msaa-plan.md
+     * 3.4), bound the same way: NULL while its row is not given */
+    gl_pfn_SampleCoverageARB SampleCoverageARB;
 };
 
 /* Extension entries, from wglGetProcAddress / gl_drv_get_proc: NULL while
@@ -482,13 +485,25 @@ struct gls {
      * forced configuration); 0: the application's choice. aniso's models
      * take it (G10) */
     int aniso_force;
-    /* the samples a pixel the driver forces on the drawable (G11: the tab's
-     * fsaa, gl32 through SETTINGS_GET; gl-gpu's forced configurations); 0
-     * or 1: none. The models then cover each sample at core/msaa.h's
-     * positions and compare a pixel with the mean of its samples (the
-     * resolve), and the fsaa group judges the edges against
-     * nv50_ms_tri_cover */
+    /* the samples a pixel the drawable's buffers hold: the driver's forced
+     * FSAA (G11: the tab's fsaa, gl32 through SETTINGS_GET; gl-gpu's forced
+     * configurations) or the drawable's own sample buffers (app_ms below);
+     * 0 or 1: none. The models then cover each sample at pos[] and compare
+     * a pixel with the mean of its samples (the resolve), and the fsaa
+     * group judges the edges by the samples each pixel has inside */
     int ms;
+    /* the drawable has sample buffers GL sees (GL_SAMPLE_BUFFERS 1;
+     * docs/plans/msaa-plan.md 3.6): gl-ref's multisample objects, a pixel
+     * format with samples (the plan's WP2: gl-gpu's msaa configurations,
+     * gltest's msaa windows); 0: none, or forced FSAA below GL (ms alone).
+     * A scene that asserts GL 1.3 4.1.3's "no effect without a multisample
+     * buffer" (core13/multisample-state) judges by it */
+    int app_ms;
+    /* sample s's position in its pixel for the per-sample models, in GL
+     * window coordinates (x right, y up, 0..1; the pixel's centre 0.5,
+     * 0.5), for s below ms: the implementation's (gl-ref: Mesa's, from
+     * glGetMultisamplefv). All 0: gls_run takes core/msaa.h's, the card's */
+    double pos[8][2];
     /* scenes gls_run has run on this gls (its drawable) so far: basic/fresh
      * judges only as the first (G10) */
     unsigned ran;

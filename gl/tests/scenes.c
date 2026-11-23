@@ -17,7 +17,7 @@
  * 255 in a 5- or 6-bit channel.
  */
 #include "scenes_int.h"
-#include "msaa.h"                       /* G11: the sample positions (core/msaa.c) */
+#include "msaa.h"                       /* G11: the card's sample positions (core/msaa.c), gls.pos's default */
 #include <stdarg.h>
 #include <stddef.h>
 #include <string.h>                     /* memcpy, memset: hal32/crt.c in gltest */
@@ -27,10 +27,11 @@
 
 static GLubyte got[MAXPX * 4], want[MAXPX * 4];
 static unsigned char care[MAXPX];       /* 0: not judged, 1: exact, 2: interpolated */
-/* Forced FSAA (G11; gls.ms): every pixel's samples as the targets store
- * them, at core/msaa.h's positions; want[] is their mean (what the
- * resolve gives), split[] says they differ (an edge: the resolve's
- * rounding adds to the tolerance). With one sample want[] is all there is. */
+/* Forced FSAA (G11; gls.ms) and sample buffers (gls.app_ms): every
+ * pixel's samples as the targets store them, at gls.pos's positions
+ * (core/msaa.h's on the card); want[] is their mean (what the resolve
+ * gives), split[] says they differ (an edge: the resolve's rounding adds
+ * to the tolerance). With one sample want[] is all there is. */
 static int ms_n = 1;
 static double ms_off[NV50_MS_MAX][2];   /* sample s in its pixel, GL window coordinates (x right, y up) */
 static GLubyte wsm[MAXPX * NV50_MS_MAX * 4];
@@ -228,6 +229,8 @@ static const struct { const char *name; unsigned off; } vnames[] = {
     B(CompressedTexImage3DARB), B(CompressedTexImage2DARB), B(CompressedTexImage1DARB),
     B(CompressedTexSubImage3DARB), B(CompressedTexSubImage2DARB), B(CompressedTexSubImage1DARB),
     B(GetCompressedTexImageARB),
+    /* GL_ARB_multisample's name (docs/plans/msaa-plan.md 3.4): NULL while its row is not given */
+    B(SampleCoverageARB),
 };
 #undef B
 
@@ -9218,16 +9221,38 @@ static const unsigned char fs_bg[4] = { 32, 64, 96, 255 }, fs_fg[4] = { 224, 160
  * see every count of samples */
 static const double fs_tri[3][2] = { { 4.0625, 3.5 }, { 44.5625, 3.5 }, { 4.0625, 36.5 } };
 
-/* samples of GL pixel (x, y) inside the triangle (*edge: one lies on it) */
+/* samples of GL pixel (x, y) inside the triangle (*edge: one lies on it,
+ * where the fill rule decides): the samples at gls.pos's positions
+ * (ms_off), the pixel's centre with one sample. On a grid of 1/256 pixel,
+ * exact for the triangle's 1/16 and every position measured or reported
+ * so far (the card's 1/16, Mesa's eighths); core/msaa.h's
+ * nv50_ms_tri_cover is the same rule at the card's positions */
 static unsigned fs_cover(const struct gls *e, int x, int y, int *edge)
 {
-    s32 v[3][2];
-    int k;
+    s64 v[3][2];
+    int k, s;
+    unsigned n = 0;
+    (void)e;
+    *edge = 0;
     for (k = 0; k < 3; k++) {
-        v[k][0] = (s32)(fs_tri[k][0] * 16.0 + 0.5);
-        v[k][1] = (s32)((e->h - fs_tri[k][1]) * 16.0 + 0.5);    /* the stored rows run down */
+        v[k][0] = (s32)(fs_tri[k][0] * 256.0 + 0.5);      /* through s32: no __fixdfdi in gltest */
+        v[k][1] = (s32)(fs_tri[k][1] * 256.0 + 0.5);
     }
-    return nv50_ms_tri_cover((u32)ms_n, (const s32 (*)[2])v, (u32)x, (u32)(e->h - 1 - y), edge);
+    for (s = 0; s < ms_n; s++) {
+        s64 sx = (s64)(x * 256 + (s32)((ms_n > 1 ? ms_off[s][0] : 0.5) * 256.0 + 0.5));
+        s64 sy = (s64)(y * 256 + (s32)((ms_n > 1 ? ms_off[s][1] : 0.5) * 256.0 + 0.5));
+        s64 e0 = (v[1][0] - v[0][0]) * (sy - v[0][1]) - (v[1][1] - v[0][1]) * (sx - v[0][0]);
+        s64 e1 = (v[2][0] - v[1][0]) * (sy - v[1][1]) - (v[2][1] - v[1][1]) * (sx - v[1][0]);
+        s64 e2 = (v[0][0] - v[2][0]) * (sy - v[2][1]) - (v[0][1] - v[2][1]) * (sx - v[2][0]);
+        int pos = e0 > 0 || e1 > 0 || e2 > 0, neg = e0 < 0 || e1 < 0 || e2 < 0;
+        if (pos && neg) continue;       /* outside */
+        if (e0 == 0 || e1 == 0 || e2 == 0) {
+            *edge = 1;
+            continue;
+        }
+        n++;
+    }
+    return n;
 }
 
 /* the stored value (as read back) of byte channel value v, and the
@@ -9885,6 +9910,8 @@ static const struct {
     { gls_scenes_tex13, gls_reset_tex13 },
     /* S3TC (docs/history/plans/s3tc-plan.md 3.7, 5) */
     { gls_scenes_s3tc, gls_reset_s3tc },
+    /* multisample pixel formats (docs/plans/msaa-plan.md 3.6, 5) */
+    { gls_scenes_msaa, gls_reset_msaa },
 };
 
 static void pkg_resets(struct gls *e)
@@ -9944,11 +9971,19 @@ unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly)
     e->gl.GetIntegerv(GL_DEPTH_BITS, &bits); e->dbits = bits;
     e->gl.GetIntegerv(GL_STENCIL_BITS, &bits); e->sbits = bits;
     ms_n = e->ms > 1 ? (int)nv50_ms_level((u32)e->ms) : 1;
-    for (i = 0; i < (unsigned)ms_n; i++) {      /* core/msaa.c: 1/16 pixel from the stored pixel's top left */
-        u32 x16 = 8, y16 = 8;
-        nv50_ms_sample_pos((u32)ms_n, i, &x16, &y16, NULL, NULL);
-        ms_off[i][0] = x16 / 16.0;
-        ms_off[i][1] = 1.0 - y16 / 16.0;        /* GL's y runs up, the stored rows down */
+    {
+        int given = 0;                          /* the caller's positions (gls.pos), else the card's */
+        for (i = 0; i < (unsigned)ms_n; i++) given |= e->pos[i][0] != 0.0 || e->pos[i][1] != 0.0;
+        for (i = 0; i < (unsigned)ms_n && !given; i++) {  /* core/msaa.c: 1/16 pixel from the stored pixel's top left */
+            u32 x16 = 8, y16 = 8;
+            nv50_ms_sample_pos((u32)ms_n, i, &x16, &y16, NULL, NULL);
+            e->pos[i][0] = x16 / 16.0;
+            e->pos[i][1] = 1.0 - y16 / 16.0;    /* GL's y runs up, the stored rows down */
+        }
+        for (i = 0; i < (unsigned)ms_n; i++) {
+            ms_off[i][0] = e->pos[i][0];
+            ms_off[i][1] = e->pos[i][1];
+        }
     }
     for (t = 0; t < sizeof tables / sizeof tables[0]; t++)   /* every table, every scene in it */
     for (i = 0; tables[t].scenes[i].group; i++) {

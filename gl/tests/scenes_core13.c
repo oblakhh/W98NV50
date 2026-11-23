@@ -523,8 +523,10 @@ static void s_multisample_state(struct gls *e)
     ms_state(e, "the initial state", 1, 0, 0, 0, 1.0, 0);
     g->GetIntegerv(GL_SAMPLE_BUFFERS, &sb);
     g->GetIntegerv(GL_SAMPLES, &sn);
-    gls_say(e, err_of(e) == GL_NO_ERROR && (sb == 0 ? sn == 0 : sb == 1 && sn >= 2), "GL_SAMPLE_BUFFERS, GL_SAMPLES",
-            "%d, %d", sb, sn);
+    /* the drawable's sample buffers as GL sees them (gls.app_ms): forced
+     * FSAA is below GL (0 and 0) */
+    gls_say(e, err_of(e) == GL_NO_ERROR && (e->app_ms ? sb == 1 && sn >= 2 : sb == 0 && sn == 0),
+            "GL_SAMPLE_BUFFERS, GL_SAMPLES", "%d, %d (sample buffers %d)", sb, sn, e->app_ms);
     g->SampleCoverage(2.5f, GL_TRUE);
     ms_state(e, "glSampleCoverage(2.5, GL_TRUE): clamped", 1, 0, 0, 0, 1.0, 1);
     g->SampleCoverage(-0.5f, GL_FALSE);
@@ -560,8 +562,8 @@ static void s_multisample_state(struct gls *e)
     ms_state(e, "the list called", 1, 0, 0, 1, 0.25, 1);
     g->Disable(GL_SAMPLE_COVERAGE);
     g->SampleCoverage(1.0f, GL_FALSE);
-    if (sb != 0) {
-        gls_note(e, "a multisample buffer: 4.1.3 applies, the pictures are not judged");
+    if (e->app_ms) {
+        gls_note(e, "a multisample buffer: 4.1.3 applies, the pictures are not judged here (the msaa group)");
         return;
     }
     /* no multisample buffer: no setting changes what is drawn (4.1.3) */

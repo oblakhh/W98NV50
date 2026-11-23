@@ -13,8 +13,11 @@
  * reads the mean of the samples and stencil the centremost one; a level
  * that does not fit the VRAM gl_os.vram_free reports, the engines' 8192
  * elements or BO_ALLOC falls back one level at a time, logged; at 1x
- * nothing of it happens. */
+ * nothing of it happens. Since docs/plans/msaa-plan.md WP0 also
+ * g3d_ms_ctrl's MULTISAMPLE_CTRL and the scenes' sample positions
+ * (gls.pos: the caller's, or core/msaa.h's when it gives none). */
 #include "gltest.h"
+#include "scenes_int.h"
 #include "msaa.h"
 #include "hw/nv50_defs.h"
 
@@ -367,6 +370,90 @@ static void compression(void)
     setup_fsaa = 0;
 }
 
+/* MULTISAMPLE_CTRL (docs/plans/msaa-plan.md 3.5): g3d_init leaves 0, and
+ * g3d_ms_ctrl's two flags are bits 0 and 4 (Mesa nv50_state.c:196-201).
+ * gl/ does not send it yet (the plan's WP2) */
+static void ms_ctrl(void)
+{
+    static const u32 want[4] = { 0x00, 0x01, 0x10, 0x11 };
+    u32 k;
+    CHECK(setup(16, 8, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    G(Clear)(GL_COLOR_BUFFER_BIT);
+    G(Finish)();
+    CHECK(fake_count(&F, NV50_SUBCH_3D, NV50_3D_MULTISAMPLE_CTRL) >= 1 && F.last[NV50_SUBCH_3D][NV50_3D_MULTISAMPLE_CTRL / 4] == 0);
+    for (k = 0; k < 4; k++) {
+        u32 n = fake_count(&F, NV50_SUBCH_3D, NV50_3D_MULTISAMPLE_CTRL);
+        g3d_ms_ctrl(gl_scr.pb, k & 1, k >> 1);
+        gl_kick();
+        CHECKF(fake_count(&F, NV50_SUBCH_3D, NV50_3D_MULTISAMPLE_CTRL) == n + 1 &&
+               F.last[NV50_SUBCH_3D][NV50_3D_MULTISAMPLE_CTRL / 4] == want[k], "alpha to coverage %u, to one %u: %x", k & 1,
+               k >> 1, F.last[NV50_SUBCH_3D][NV50_3D_MULTISAMPLE_CTRL / 4]);
+    }
+    teardown();
+}
+
+/* the scenes' sample positions (docs/plans/msaa-plan.md 3.6): gls_run takes
+ * gls.pos as the caller gives it (gl-ref: Mesa's), and core/msaa.h's, the
+ * card's, when the caller leaves it 0, in GL window coordinates */
+static gl_proc pos_proc(void *ctx, const char *name)
+{
+    u32 i;
+    (void)ctx;
+    for (i = 0; i < GL_E_COUNT; i++)
+        if (!strcmp(gl_entry_names[i], name)) return gl_entry_table[i];
+    return NULL;
+}
+
+static void pos_print(void *ctx, const char *line)
+{
+    (void)ctx;
+    (void)line;
+}
+
+static void scene_pos(void)
+{
+    static const char *const none[1] = { "no-such-group" };
+    static const double mesa4[4][2] = { { 0.375, 0.125 }, { 0.875, 0.375 }, { 0.125, 0.625 }, { 0.625, 0.875 } };
+    u32 ms, i;
+    CHECK(setup(16, 8, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    for (ms = 2; ms <= 8; ms *= 2) {
+        struct gls e;
+        memset(&e, 0, sizeof e);
+        CHECK(gls_bind(&e, pos_proc, NULL) == 0);
+        e.w = 16;
+        e.h = 8;
+        e.config = "host";
+        e.print = pos_print;
+        e.ms = (int)ms;
+        CHECK(gls_run(&e, none, 1) == 0 && e.checks == 0);
+        for (i = 0; i < ms; i++) {
+            u32 x16 = 0, y16 = 0;
+            nv50_ms_sample_pos(ms, i, &x16, &y16, NULL, NULL);
+            CHECKF(e.pos[i][0] == x16 / 16.0 && e.pos[i][1] == 1.0 - y16 / 16.0 && gls_ms_n() == (int)ms &&
+                   gls_ms_off[i][0] == e.pos[i][0] && gls_ms_off[i][1] == e.pos[i][1],
+                   "%ux sample %u: %g %g", ms, i, e.pos[i][0], e.pos[i][1]);
+        }
+        for (; i < 8; i++) CHECK(e.pos[i][0] == 0.0 && e.pos[i][1] == 0.0);
+    }
+    {
+        struct gls e;
+        memset(&e, 0, sizeof e);
+        CHECK(gls_bind(&e, pos_proc, NULL) == 0);
+        e.w = 16;
+        e.h = 8;
+        e.config = "host";
+        e.print = pos_print;
+        e.ms = 4;
+        e.app_ms = 1;
+        memcpy(e.pos, mesa4, sizeof mesa4);
+        CHECK(gls_run(&e, none, 1) == 0);
+        for (i = 0; i < 4; i++)
+            CHECK(e.pos[i][0] == mesa4[i][0] && e.pos[i][1] == mesa4[i][1] && gls_ms_off[i][0] == mesa4[i][0] &&
+                  gls_ms_off[i][1] == mesa4[i][1]);
+    }
+    teardown();
+}
+
 static void fallback(void)
 {
     const u32 w = 37, h = 23;
@@ -425,5 +512,7 @@ int main(void)
     }
     compression();
     fallback();
+    ms_ctrl();
+    scene_pos();
     return done("test_gl_fsaa");
 }

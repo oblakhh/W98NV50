@@ -49,6 +49,8 @@ extern const struct gls_scene gls_scenes_core13[];      /* WP6, WP8: core13 */
 extern const struct gls_scene gls_scenes_tex13[];       /* WP7: tex13 */
 /* S3TC (docs/history/plans/s3tc-plan.md 3.7, 5): empty until its WP2 and WP3 fill it */
 extern const struct gls_scene gls_scenes_s3tc[];        /* WP2, WP3: s3tc */
+/* multisample pixel formats (docs/plans/msaa-plan.md 3.6, 5): empty until its WP2 fills it */
+extern const struct gls_scene gls_scenes_msaa[];        /* WP2: msaa */
 void gls_reset_list(struct gls *e);
 void gls_reset_attrib(struct gls *e);
 void gls_reset_pixel(struct gls *e);
@@ -65,6 +67,7 @@ void gls_reset_core12(struct gls *e);
 void gls_reset_core13(struct gls *e);
 void gls_reset_tex13(struct gls *e);
 void gls_reset_s3tc(struct gls *e);
+void gls_reset_msaa(struct gls *e);
 
 /* may a scene use GL version v (12, 13): v <= e->core (gls.core); if not,
  * one "info ... not offered" line and 0, and the scene returns without a
