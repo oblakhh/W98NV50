@@ -9,6 +9,7 @@
 #include "hw/nv50_3d.h"
 #include "hw/nv50_m2mf.h"
 #include "hw/nv50_defs.h"
+#include "msaa.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -111,6 +112,22 @@ static void ms_shifts(const struct fake *f, u32 *sx, u32 *sy)
     *sy = mode >= NV50_3D_MULTISAMPLE_MODE_2X2 ? 1 : 0;
 }
 
+/* docs/plans/msaa-plan.md WP2: does the clear reach element (x, y)? Its
+ * sample's bit of MSAA_MASK(0) (bit n sample n, docs/hw/3d.md
+ * "Multisampling"). Whether the card applies the mask to CLEAR_BUFFERS is
+ * not measured (the HAL and gl/ clear under every sample); the fake takes
+ * it, so a clear under a coverage mask shows in the samples */
+static int clear_sample(const struct fake *f, u32 x, u32 y)
+{
+    u32 sx, sy, n, mask = f->last[NV50_SUBCH_3D][NV50_3D_MSAA_MASK(0) / 4];
+    int s;
+    ms_shifts(f, &sx, &sy);
+    n = 1u << (sx + sy);
+    if (n == 1) return mask & 1u;
+    s = nv50_ms_sample_at(n, x & ((1u << sx) - 1u), y & ((1u << sy) - 1u));
+    return s >= 0 && ((mask >> s) & 1u);
+}
+
 /* the clear's rectangle in elements: SCREEN_SCISSOR's pixels, every
  * sample of each (docs/hw/3d.md "Multisampling": the clear reaches every
  * element) */
@@ -139,6 +156,7 @@ static void do_clear(struct fake *f, u32 mode)
     for (y = y0; y < y1; y++)
         for (x = x0; x < x1; x++) {
             u8 *p = base + surf_off(1, pitch, bpp, x, y, 0);
+            if (!clear_sample(f, x, y)) continue;
             if (bpp == 4) {             /* B, G, R, A */
                 if (mode & NV50_3D_CLEAR_BUFFERS_B) p[0] = (u8)unorm(cc[2], 255);
                 if (mode & NV50_3D_CLEAR_BUFFERS_G) p[1] = (u8)unorm(cc[1], 255);
@@ -174,6 +192,7 @@ static void do_clear_zs(struct fake *f, u32 mode)
     for (y = y0; y < y1; y++)
         for (x = x0; x < x1; x++) {
             u8 *p = base + surf_off(1, pitch, 8, x, y, 0);
+            if (!clear_sample(f, x, y)) continue;
             if (mode & NV50_3D_CLEAR_BUFFERS_Z) memcpy(p, &m[NV50_3D_CLEAR_DEPTH / 4], 4);
             if (mode & NV50_3D_CLEAR_BUFFERS_S) p[4] = (u8)m[NV50_3D_CLEAR_STENCIL / 4];
         }

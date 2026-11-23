@@ -15,7 +15,9 @@
  * unscaled blit (pitch-linear or block-linear tile mode 0 on either side;
  * a slice of a block-linear 3D level through DEPTH and LAYER, GL 1.2's 3D
  * textures) and M2MF's copies (G9; a 3D level's slice through POSITION_Z); G11: the clears reach every sample of a
- * multisampled target (MULTISAMPLE_MODE's block per pixel), and the 2D
+ * multisampled target (MULTISAMPLE_MODE's block per pixel) whose bit
+ * MSAA_MASK(0) has (docs/plans/msaa-plan.md WP2: not measured on the card,
+ * where gl/ and the HAL clear under every sample), and the 2D
  * engine's bilinear blit (the multisample resolve: 32.32 steps and origin,
  * corner origin, the four nearest texel centres weighted, clamped at the
  * edges, rounded) is carried out. Nothing else is drawn; but every draw's vertex fetch is

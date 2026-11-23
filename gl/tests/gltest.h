@@ -30,6 +30,7 @@ static u32 setup_opts;              /* gl_os.options of the next setup (GL_OPT_*
 static u32 setup_fsaa;              /* gl_os.fsaa's answer for the next setup (G11) */
 static u64 setup_vram;              /* gl_os.vram_free's answer for the next setup; 0: unknown */
 static u32 setup_fail_kind;         /* bo_alloc of this kind fails in the next setup (fake.h fail_kind) */
+static u32 setup_samples;           /* the drawable's desc.samples (a pixel format's; docs/plans/msaa-plan.md WP2) */
 
 static __inline int setup(u32 w, u32 h, u32 color, u32 depth, u32 stencil)
 {
@@ -46,7 +47,7 @@ static __inline int setup(u32 w, u32 h, u32 color, u32 depth, u32 stencil)
     d.color = color;
     d.depth_bits = depth;
     d.stencil_bits = stencil;
-    d.samples = 0;
+    d.samples = setup_samples;
     if (!(C = gl_drv_context_create()) || !(D = gl_drv_drawable_create(&d))) return 1;
     return gl_drv_make_current(C, D);
 }

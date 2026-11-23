@@ -15,7 +15,15 @@
  * elements or BO_ALLOC falls back one level at a time, logged; at 1x
  * nothing of it happens. Since docs/plans/msaa-plan.md WP0 also
  * g3d_ms_ctrl's MULTISAMPLE_CTRL and the scenes' sample positions
- * (gls.pos: the caller's, or core/msaa.h's when it gives none). */
+ * (gls.pos: the caller's, or core/msaa.h's when it gives none). Since its
+ * WP2 a pixel format's samples (desc.samples): the same buffers at the
+ * format's level whatever the tab says (P-D3), GL_SAMPLE_BUFFERS and
+ * GL_SAMPLES, the methods each multisample state sends (MULTISAMPLE_ENABLE,
+ * MULTISAMPLE_CTRL, MSAA_MASK by P-D8, the point rule, the smoothing
+ * enables) and when (the enables, glSampleCoverage, a list, a pop, a
+ * drawable bound), the clear under every sample (the fake applies
+ * MSAA_MASK to clears), the stencil quad without the coverage, the fall
+ * back through gl_os.vram_free (P-D10). */
 #include "gltest.h"
 #include "scenes_int.h"
 #include "msaa.h"
@@ -143,7 +151,10 @@ static void run(u32 color, u32 fsaa)
                m[NV50_3D_MULTISAMPLE_ENABLE / 4]);
         CHECKF(m[NV50_3D_SCREEN_SCISSOR_HORIZ / 4] == (u32)w << 16 && m[NV50_3D_SCREEN_SCISSOR_VERT / 4] == (u32)h << 16,
                "%s: the screen scissor in pixels", what);
-        CHECKF(fake_count(&F, NV50_SUBCH_3D, NV50_3D_MSAA_MASK(0)) == 0, "%s: the sample mask stays g3d_init's", what);
+        CHECKF(fake_count(&F, NV50_SUBCH_3D, NV50_3D_MSAA_MASK(0)) >= 1 && m[NV50_3D_MSAA_MASK(0) / 4] == 0xffff &&
+               m[NV50_3D_MSAA_MASK(3) / 4] == 0xffff, "%s: the sample mask every sample", what);
+        CHECKF(m[NV50_3D_POINT_RASTER_RULES / 4] == (ms > 1 ? NV50_3D_POINT_RASTER_RULES_D3D : NV50_3D_POINT_RASTER_RULES_OGL),
+               "%s: POINT_RASTER_RULES %u", what, m[NV50_3D_POINT_RASTER_RULES / 4]);
     }
 
     /* GL 1.3's multisample state (docs/history/plans/gl13-plan.md X4) does not
@@ -172,10 +183,10 @@ static void run(u32 color, u32 fsaa)
             const u32 *m = F.last[NV50_SUBCH_3D];
             CHECKF(G(GetError)() == GL_NO_ERROR && sb == 0 && sn == 0, "%s: GL_SAMPLE_BUFFERS %d, GL_SAMPLES %d", what,
                    sb, sn);
-            CHECKF(fake_count(&F, NV50_SUBCH_3D, NV50_3D_MSAA_MASK(0)) == 0 &&
-                   (fake_count(&F, NV50_SUBCH_3D, NV50_3D_MULTISAMPLE_ENABLE) == 0 ||
-                    m[NV50_3D_MULTISAMPLE_ENABLE / 4] == (ms > 1 ? 1u : 0u)),
-                   "%s: the multisample enables reached the 3D class", what);
+            CHECKF(m[NV50_3D_MSAA_MASK(0) / 4] == 0xffff && m[NV50_3D_MULTISAMPLE_CTRL / 4] == 0 &&
+                   m[NV50_3D_MULTISAMPLE_ENABLE / 4] == (ms > 1 ? 1u : 0u),
+                   "%s: the multisample enables reached the 3D class (mask %x, ctrl %x, enable %u)", what,
+                   m[NV50_3D_MSAA_MASK(0) / 4], m[NV50_3D_MULTISAMPLE_CTRL / 4], m[NV50_3D_MULTISAMPLE_ENABLE / 4]);
         }
         G(Enable)(GL_MULTISAMPLE);
         G(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
@@ -502,6 +513,306 @@ static void fallback(void)
     setup_fsaa = 0;
 }
 
+/* ------------------------------------------------------------ a pixel format's samples (docs/plans/msaa-plan.md WP2) */
+
+#define SC(v, inv) ((gl_pfn_SampleCoverage)gl_ext_table[GL_X_SampleCoverage])((GLfloat)(v), (GLboolean)(inv))
+
+/* a triangle: the state is validated, the methods sent */
+static void draw1(void)
+{
+    G(Begin)(GL_TRIANGLES);
+    G(Vertex2f)(-1.0f, -1.0f);
+    G(Vertex2f)(1.0f, -1.0f);
+    G(Vertex2f)(-1.0f, 1.0f);
+    G(End)();
+    G(Flush)();
+}
+
+static u32 M(u32 mthd)
+{
+    return F.last[NV50_SUBCH_3D][mthd / 4];
+}
+
+static GLint geti(GLenum pname)
+{
+    GLint v = -1;
+    G(GetIntegerv)(pname, &v);
+    return v;
+}
+
+/* the index in the fake's log of the first `mthd` from `from` on; nlog: none */
+static u32 log_find(u32 mthd, u32 from)
+{
+    u32 i;
+    for (i = from; i < F.nlog; i++)
+        if (F.log[i].subc == NV50_SUBCH_3D && F.log[i].mthd == mthd) return i;
+    return F.nlog;
+}
+
+/* the value of the last `mthd` before log index `before`; def: none */
+static u32 log_last(u32 mthd, u32 before, u32 def)
+{
+    u32 i, v = def;
+    for (i = 0; i < before && i < F.nlog; i++)
+        if (F.log[i].subc == NV50_SUBCH_3D && F.log[i].mthd == mthd) v = F.log[i].val;
+    return v;
+}
+
+/* P-D8: the lowest floor(v x N) samples, the others inverted */
+static u32 want_mask(u32 n, double v, int inv)
+{
+    u32 k = (u32)(v * n), m = (1u << k) - 1u;
+    return (inv ? ~m : m) & ((1u << n) - 1u);
+}
+
+static void app_run(u32 color, u32 samples)
+{
+    static GLubyte buf[64 * 64 * 4];
+    const int w = 37, h = 23;
+    u32 ms = nv50_ms_level(samples), bpp = color == GL_DRV_COLOR_B5G6R5 ? 16 : 32, k, i;
+    char what[64];
+    int bad, x, y;
+    snprintf(what, sizeof what, "format %ux %u bpp", ms, bpp);
+    setup_samples = samples;
+    setup_fsaa = 8;                     /* the tab at 8x beside the format's level: the format wins (P-D3) */
+    setup_opts = GL_OPT_EXT_TEST;
+    CHECKF(setup((u32)w, (u32)h, color, 24, 8) == 0, "%s", what);
+    setup_samples = 0;
+    setup_fsaa = 0;
+    setup_opts = 0;
+    CHECKF(gl_drv_drawable_samples(D) == ms && gl_drv_drawable_app_ms(D) && D->app_ms == 1, "%s: %u samples, app_ms %u",
+           what, gl_drv_drawable_samples(D), D->app_ms);
+    CHECKF(strstr(F.last_line, "of its pixel format") != NULL, "%s: [%s]", what, F.last_line);
+    CHECKF(D->bytes == bytes_at((u32)w, (u32)h, bpp, ms) && D->msc.handle && (ms < 8 || D->tmp.handle), "%s: the buffers", what);
+    CHECKF(geti(GL_SAMPLE_BUFFERS) == 1 && geti(GL_SAMPLES) == (GLint)ms && G(GetError)() == GL_NO_ERROR,
+           "%s: GL_SAMPLE_BUFFERS %d, GL_SAMPLES %d", what, geti(GL_SAMPLE_BUFFERS), geti(GL_SAMPLES));
+
+    /* the initial state: GL_MULTISAMPLE on, the rest off */
+    fake_log_reset(&F);
+    draw1();
+    CHECKF(M(NV50_3D_MULTISAMPLE_ENABLE) == 1 && M(NV50_3D_MULTISAMPLE_CTRL) == 0 && M(NV50_3D_MSAA_MASK(0)) == 0xffff &&
+           M(NV50_3D_POINT_RASTER_RULES) == NV50_3D_POINT_RASTER_RULES_D3D && M(NV50_3D_MULTISAMPLE_MODE) == nv50_ms_mode(ms),
+           "%s: initially enable %u ctrl %x mask %x points %u", what, M(NV50_3D_MULTISAMPLE_ENABLE), M(NV50_3D_MULTISAMPLE_CTRL),
+           M(NV50_3D_MSAA_MASK(0)), M(NV50_3D_POINT_RASTER_RULES));
+
+    /* the coverage: every k/N and between, inverted, P-D8's masks */
+    G(Enable)(GL_SAMPLE_COVERAGE);
+    for (k = 0; k <= 2 * ms; k++) {
+        double v = (double)k / (2.0 * ms);
+        int inv;
+        for (inv = 0; inv < 2; inv++) {
+            SC(v, inv);
+            draw1();
+            CHECKF(M(NV50_3D_MSAA_MASK(0)) == want_mask(ms, v, inv) && M(NV50_3D_MSAA_MASK(3)) == want_mask(ms, v, inv),
+                   "%s: glSampleCoverage(%g, %d): mask %x, want %x", what, v, inv, M(NV50_3D_MSAA_MASK(0)),
+                   want_mask(ms, v, inv));
+        }
+    }
+    SC(0.5, 0);
+    for (i = 0; i <= ms; i++)           /* gl_ms_coverage_mask itself */
+        CHECKF(gl_ms_coverage_mask(ms, (GLfloat)i / (GLfloat)ms, GL_FALSE) == (1u << i) - 1u &&
+               gl_ms_coverage_mask(ms, (GLfloat)i / (GLfloat)ms, GL_TRUE) == ((~((1u << i) - 1u)) & ((1u << ms) - 1u)),
+               "%s: gl_ms_coverage_mask(%u/%u)", what, i, ms);
+    /* GL_MULTISAMPLE off: no 4.1.3, whole pixels by the centre rule */
+    G(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    G(Enable)(GL_SAMPLE_ALPHA_TO_ONE);
+    draw1();
+    CHECKF(M(NV50_3D_MULTISAMPLE_CTRL) == 0x11 && M(NV50_3D_MSAA_MASK(0)) == want_mask(ms, 0.5, 0) &&
+           M(NV50_3D_MULTISAMPLE_ENABLE) == 1, "%s: alpha to coverage and to one: ctrl %x mask %x", what,
+           M(NV50_3D_MULTISAMPLE_CTRL), M(NV50_3D_MSAA_MASK(0)));
+    G(Disable)(GL_SAMPLE_ALPHA_TO_ONE);
+    draw1();
+    CHECKF(M(NV50_3D_MULTISAMPLE_CTRL) == 0x01, "%s: alpha to coverage alone: ctrl %x", what, M(NV50_3D_MULTISAMPLE_CTRL));
+    G(Disable)(GL_MULTISAMPLE);
+    draw1();
+    CHECKF(M(NV50_3D_MULTISAMPLE_ENABLE) == 0 && M(NV50_3D_MULTISAMPLE_CTRL) == 0 && M(NV50_3D_MSAA_MASK(0)) == 0xffff &&
+           M(NV50_3D_POINT_RASTER_RULES) == NV50_3D_POINT_RASTER_RULES_OGL,
+           "%s: GL_MULTISAMPLE off: enable %u ctrl %x mask %x points %u", what, M(NV50_3D_MULTISAMPLE_ENABLE),
+           M(NV50_3D_MULTISAMPLE_CTRL), M(NV50_3D_MSAA_MASK(0)), M(NV50_3D_POINT_RASTER_RULES));
+    CHECKF(geti(GL_SAMPLE_BUFFERS) == 1 && geti(GL_SAMPLES) == (GLint)ms, "%s: the queries with GL_MULTISAMPLE off", what);
+    /* smoothing: off while multisampling is in effect, GL's with it off */
+    G(Enable)(GL_LINE_SMOOTH);
+    G(Enable)(GL_POINT_SMOOTH);
+    G(Enable)(GL_POLYGON_SMOOTH);
+    draw1();
+    CHECKF(M(NV50_3D_LINE_SMOOTH_ENABLE) == 1 && M(NV50_3D_POINT_SMOOTH_ENABLE) == 1 && M(NV50_3D_POLYGON_SMOOTH_ENABLE) == 1,
+           "%s: smoothing with GL_MULTISAMPLE off", what);
+    G(Enable)(GL_MULTISAMPLE);
+    draw1();
+    CHECKF(M(NV50_3D_LINE_SMOOTH_ENABLE) == 0 && M(NV50_3D_POINT_SMOOTH_ENABLE) == 0 && M(NV50_3D_POLYGON_SMOOTH_ENABLE) == 0 &&
+           M(NV50_3D_MULTISAMPLE_ENABLE) == 1 && M(NV50_3D_MULTISAMPLE_CTRL) == 0x01 &&
+           M(NV50_3D_MSAA_MASK(0)) == want_mask(ms, 0.5, 0), "%s: GL_MULTISAMPLE on again: no smoothing, ctrl %x mask %x", what,
+           M(NV50_3D_MULTISAMPLE_CTRL), M(NV50_3D_MSAA_MASK(0)));
+    G(Disable)(GL_LINE_SMOOTH);
+    G(Disable)(GL_POINT_SMOOTH);
+    G(Disable)(GL_POLYGON_SMOOTH);
+    G(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+
+    /* the clear under every sample, the mask before and after it */
+    fake_log_reset(&F);
+    G(ClearColor)(0.25f, 0.5f, 0.75f, 1.0f);
+    G(Clear)(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    G(Flush)();
+    {
+        u32 at = log_find(NV50_3D_CLEAR_BUFFERS, 0), after = log_find(NV50_3D_MSAA_MASK(0), at);
+        CHECKF(at < F.nlog && log_last(NV50_3D_MSAA_MASK(0), at, 0xffff) == 0xffff && after < F.nlog &&
+               F.log[after].val == want_mask(ms, 0.5, 0), "%s: the clear's mask %x, then %x", what,
+               log_last(NV50_3D_MSAA_MASK(0), at, 0xffff), after < F.nlog ? F.log[after].val : 0xdeadu);
+    }
+    memset(buf, 0xcd, sizeof buf);
+    G(PixelStorei)(GL_PACK_ALIGNMENT, 4);
+    G(ReadPixels)(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, buf);
+    for (bad = 0, y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            const GLubyte *p = buf + (y * w + x) * 4;
+            if (p[0] != stored(64, bpp == 16 ? 5 : 8) || p[1] != stored(128, bpp == 16 ? 6 : 8) ||
+                p[2] != stored(191, bpp == 16 ? 5 : 8))
+                bad++;
+        }
+    CHECKF(bad == 0, "%s: %d pixels not the clear colour in every sample (coverage 0.5 on)", what, bad);
+    /* the stencil quad (a partial write mask) without the coverage and alpha to coverage */
+    G(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    G(StencilMask)(0x0f);
+    fake_log_reset(&F);
+    G(Clear)(GL_STENCIL_BUFFER_BIT);
+    G(Flush)();
+    {
+        u32 at = log_find(NV50_3D_VERTEX_BEGIN_GL, 0);
+        CHECKF(at < F.nlog && log_last(NV50_3D_MSAA_MASK(0), at, 0xdead) == 0xffff &&
+               log_last(NV50_3D_MULTISAMPLE_CTRL, at, 0xdead) == 0, "%s: the stencil quad: mask %x ctrl %x", what,
+               log_last(NV50_3D_MSAA_MASK(0), at, 0xdead), log_last(NV50_3D_MULTISAMPLE_CTRL, at, 0xdead));
+    }
+    G(StencilMask)(0xff);
+    draw1();
+    CHECKF(M(NV50_3D_MSAA_MASK(0)) == want_mask(ms, 0.5, 0) && M(NV50_3D_MULTISAMPLE_CTRL) == 0x01,
+           "%s: after the stencil quad: mask %x ctrl %x", what, M(NV50_3D_MSAA_MASK(0)), M(NV50_3D_MULTISAMPLE_CTRL));
+    G(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+
+    /* glPushAttrib(GL_MULTISAMPLE_BIT) / glPopAttrib, GL_ENABLE_BIT */
+    G(PushAttrib)(GL_MULTISAMPLE_BIT);
+    SC(1.0, 1);
+    G(Disable)(GL_SAMPLE_COVERAGE);
+    G(Disable)(GL_MULTISAMPLE);
+    draw1();
+    CHECKF(M(NV50_3D_MSAA_MASK(0)) == 0xffff && M(NV50_3D_MULTISAMPLE_ENABLE) == 0, "%s: changed under the push", what);
+    G(PopAttrib)();
+    draw1();
+    CHECKF(M(NV50_3D_MSAA_MASK(0)) == want_mask(ms, 0.5, 0) && M(NV50_3D_MULTISAMPLE_ENABLE) == 1,
+           "%s: GL_MULTISAMPLE_BIT popped: mask %x enable %u", what, M(NV50_3D_MSAA_MASK(0)), M(NV50_3D_MULTISAMPLE_ENABLE));
+    G(PushAttrib)(GL_ENABLE_BIT);
+    G(Disable)(GL_SAMPLE_COVERAGE);
+    draw1();
+    CHECKF(M(NV50_3D_MSAA_MASK(0)) == 0xffff, "%s: GL_SAMPLE_COVERAGE off under GL_ENABLE_BIT", what);
+    G(PopAttrib)();
+    draw1();
+    CHECKF(M(NV50_3D_MSAA_MASK(0)) == want_mask(ms, 0.5, 0), "%s: GL_ENABLE_BIT popped: mask %x", what,
+           M(NV50_3D_MSAA_MASK(0)));
+    /* glSampleCoverage compiled into a list */
+    {
+        GLuint l = G(GenLists)(1);
+        G(NewList)(l, GL_COMPILE);
+        SC(0.25, 1);
+        G(EndList)();
+        draw1();
+        CHECKF(M(NV50_3D_MSAA_MASK(0)) == want_mask(ms, 0.5, 0), "%s: compiled, not run", what);
+        G(CallList)(l);
+        draw1();
+        CHECKF(M(NV50_3D_MSAA_MASK(0)) == want_mask(ms, 0.25, 1), "%s: the list run: mask %x", what, M(NV50_3D_MSAA_MASK(0)));
+        G(DeleteLists)(l, 1);
+    }
+    SC(0.5, 0);
+
+    /* another drawable bound: a plain format's (as the tab has it) and back */
+    {
+        struct gl_drawable_desc d2;
+        struct gl_drawable *D2;
+        d2.width = 16;
+        d2.height = 8;
+        d2.color = color;
+        d2.depth_bits = 24;
+        d2.stencil_bits = 8;
+        d2.samples = 0;
+        F.fsaa = 0;
+        CHECK((D2 = gl_drv_drawable_create(&d2)) != NULL);
+        CHECK(gl_drv_make_current(C, D2) == 0);
+        fake_log_reset(&F);
+        draw1();
+        CHECKF(M(NV50_3D_MSAA_MASK(0)) == 0xffff && M(NV50_3D_MULTISAMPLE_ENABLE) == 0 &&
+               M(NV50_3D_POINT_RASTER_RULES) == NV50_3D_POINT_RASTER_RULES_OGL && geti(GL_SAMPLE_BUFFERS) == 0 &&
+               geti(GL_SAMPLES) == 0, "%s: a plain drawable bound: mask %x enable %u", what, M(NV50_3D_MSAA_MASK(0)),
+               M(NV50_3D_MULTISAMPLE_ENABLE));
+        {   /* its first clear (fb_init) under every sample */
+            u32 at = log_find(NV50_3D_CLEAR_BUFFERS, 0);
+            CHECKF(at < F.nlog && log_last(NV50_3D_MSAA_MASK(0), at, 0xdead) == 0xffff, "%s: fb_init's clear: mask %x", what,
+                   log_last(NV50_3D_MSAA_MASK(0), at, 0xdead));
+        }
+        CHECK(gl_drv_make_current(C, D) == 0);
+        draw1();
+        CHECKF(M(NV50_3D_MSAA_MASK(0)) == want_mask(ms, 0.5, 0) && M(NV50_3D_MULTISAMPLE_ENABLE) == 1 &&
+               geti(GL_SAMPLES) == (GLint)ms, "%s: back: mask %x enable %u", what, M(NV50_3D_MSAA_MASK(0)),
+               M(NV50_3D_MULTISAMPLE_ENABLE));
+        CHECK(gl_drv_make_current(C, D2) == 0);
+        gl_drv_make_current(NULL, NULL);
+        gl_drv_drawable_destroy(D2);
+        CHECK(gl_drv_make_current(C, D) == 0);
+    }
+    G(Disable)(GL_SAMPLE_COVERAGE);
+    CHECK(G(GetError)() == GL_NO_ERROR);
+    CHECKF(F.bad_blits == 0, "%s: %u blits refused", what, F.bad_blits);
+    teardown();
+}
+
+/* P-D10: a format's level that does not fit falls back one at a time,
+ * logged; GL_SAMPLES what the buffers got, GL_SAMPLE_BUFFERS 0 at one */
+static void app_fallback(void)
+{
+    const u32 w = 37, h = 23;
+    u64 need4 = bytes_at(w, h, 32, 4);
+    setup_samples = 8;
+    setup_vram = need4 + GL_FSAA_RESERVE;
+    CHECK(setup(w, h, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECKF(gl_drv_drawable_samples(D) == 4 && D->app_ms && strstr(F.last_line, "(8x asked, fewer fit)") &&
+           geti(GL_SAMPLE_BUFFERS) == 1 && geti(GL_SAMPLES) == 4, "format 8x, room for 4x: %u samples [%s]",
+           gl_drv_drawable_samples(D), F.last_line);
+    teardown();
+    setup_vram = 1;
+    CHECK(setup(w, h, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECKF(gl_drv_drawable_samples(D) == 1 && !D->app_ms && !gl_drv_drawable_app_ms(D) && strstr(F.last_line, "no level fits") &&
+           geti(GL_SAMPLE_BUFFERS) == 0 && geti(GL_SAMPLES) == 0, "format 8x, no room: %u samples [%s]",
+           gl_drv_drawable_samples(D), F.last_line);
+    fake_log_reset(&F);
+    G(Enable)(GL_SAMPLE_COVERAGE);
+    SC(0.0, 0);
+    draw1();
+    CHECKF(M(NV50_3D_MSAA_MASK(0)) == 0xffff && M(NV50_3D_MULTISAMPLE_ENABLE) == 0, "format 8x at one sample: no coverage");
+    teardown();
+    setup_vram = 0;
+    /* the tab's level is not asked for a format's drawable, its resize included */
+    setup_fsaa = 2;
+    setup_samples = 4;
+    CHECK(setup(w, h, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECK(gl_drv_drawable_samples(D) == 4 && D->app_ms);
+    F.fsaa = 8;
+    CHECK(gl_drv_drawable_resize(D, 40, 30) == 0);
+    CHECKF(gl_drv_drawable_samples(D) == 4 && D->app_ms && D->bytes == bytes_at(40, 30, 32, 4), "resize: %u samples",
+           gl_drv_drawable_samples(D));
+    teardown();
+    setup_fsaa = 0;
+    setup_samples = 0;
+    /* a plain format under the tab: forced, invisible to GL (P4) */
+    setup_fsaa = 4;
+    CHECK(setup(w, h, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECKF(gl_drv_drawable_samples(D) == 4 && !D->app_ms && !gl_drv_drawable_app_ms(D) && geti(GL_SAMPLE_BUFFERS) == 0 &&
+           geti(GL_SAMPLES) == 0, "forced 4x: app_ms %u", D->app_ms);
+    G(Disable)(GL_MULTISAMPLE);
+    G(Enable)(GL_LINE_SMOOTH);
+    draw1();
+    CHECKF(M(NV50_3D_MULTISAMPLE_ENABLE) == 1 && M(NV50_3D_LINE_SMOOTH_ENABLE) == 0 &&
+           M(NV50_3D_POINT_RASTER_RULES) == NV50_3D_POINT_RASTER_RULES_D3D, "forced 4x: GL_MULTISAMPLE off changes nothing");
+    teardown();
+    setup_fsaa = 0;
+}
+
 int main(void)
 {
     static const u32 levels[5] = { 0, 2, 3, 4, 8 };
@@ -514,5 +825,11 @@ int main(void)
     fallback();
     ms_ctrl();
     scene_pos();
+    for (i = 0; i < 5; i++) {
+        if (levels[i] < 2) continue;
+        app_run(GL_DRV_COLOR_BGRA8, levels[i]);
+        app_run(GL_DRV_COLOR_B5G6R5, levels[i]);
+    }
+    app_fallback();
     return done("test_gl_fsaa");
 }
