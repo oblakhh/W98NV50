@@ -6,7 +6,7 @@
  * the real path of an application: GDI's pixel-format functions, the system's
  * OPENGL32.DLL, and whatever driver it loads (nv50gl.dll, the ICD).
  *
- *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | getproc | crash | generic |
+ *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | getproc | dxtspeed | crash | generic |
  *           aniso:forced | fsaa:forced | fsaa:N] ...
  *
  *   basic, xform, raster, read, tex, swap, G8's arrays, cva, mtex,
@@ -63,6 +63,13 @@
  *            error, the picture against the system's software renderer
  *            on a generic format drawing the same, the Arial bitmaps also
  *            against GDI's glyph bitmaps (GetGlyphOutline)
+ *   dxtspeed the S3TC encoder's speed in this guest (docs/plans/s3tc-plan.md
+ *            T6; only when named): glTexImage2D of 256x256 RGBA images
+ *            (gradients and noise, as game textures are) into each S3TC
+ *            format and into GL_RGBA8, and of whole chains to 1x1 as the
+ *            Quake III-engine games give theirs, each timed to glFinish;
+ *            info lines of MB of RGBA a second; "not offered" without
+ *            GL_EXT_texture_compression_s3tc's formats
  *   getproc  wglGetProcAddress (DrvGetProcAddress) by the version
  *            GL_VERSION names (docs/history/plans/gl13-plan.md section 5): every
  *            core-named entry of GL 1.2 and 1.3 is given while its version
@@ -1416,6 +1423,80 @@ static void getproc(void)
     close_window(&x);
 }
 
+/* ------------------------------------------------------------ dxtspeed */
+
+/* a 256x256 RGBA image of smooth gradients with noise and a few hard
+ * edges, alpha a ramp with steps (seed: another image) */
+static void dxt_image(GLubyte *img, unsigned seed)
+{
+    unsigned x, y, s = seed * 2654435761u + 7u;
+    for (y = 0; y < 256; y++)
+        for (x = 0; x < 256; x++) {
+            GLubyte *p = img + (y * 256 + x) * 4;
+            unsigned n;
+            s = s * 1103515245u + 12345u;
+            n = (s >> 16) & 31u;
+            p[0] = (GLubyte)((x + n + seed * 40) & 255);
+            p[1] = (GLubyte)((y / 2 + 64 + n) & 255);
+            p[2] = (GLubyte)(((x ^ y) & 32 ? 200 : 40) + (n >> 1));
+            p[3] = (GLubyte)((x / 32) * 36);
+        }
+}
+
+/* the mean time of `reps` uploads of `what` (glFinish before and after), in us */
+static DWORD dxt_time(struct win *x, GLint internal, int chain, int reps, const GLubyte *img, GLubyte *half)
+{
+    const struct gls_gl *g = &x->e.gl;
+    LONGLONG t0;
+    int r, l;
+    g->Finish();
+    t0 = now_us();
+    for (r = 0; r < reps; r++) {
+        g->TexImage2D(GL_TEXTURE_2D, 0, internal, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+        for (l = 1; chain && l <= 8; l++)       /* the games' own smaller levels: here every other texel */
+            g->TexImage2D(GL_TEXTURE_2D, l, internal, 256 >> l, 256 >> l, 0, GL_RGBA, GL_UNSIGNED_BYTE, half);
+    }
+    g->Finish();
+    return (DWORD)((now_us() - t0) / reps);
+}
+
+static void dxtspeed(void)
+{
+    static const struct { GLint f; const char *name; } fm[5] = {
+        { 0x83f0, "RGB DXT1" }, { 0x83f1, "RGBA DXT1" }, { 0x83f2, "DXT3" }, { 0x83f3, "DXT5" }, { GL_RGBA8, "GL_RGBA8" },
+    };
+    struct win x;
+    GLubyte *img, *half;
+    GLuint name = 77;
+    int i;
+    if (open_window(&x, 32, 32, 1, "dxtspeed")) return;
+    img = (GLubyte *)HeapAlloc(GetProcessHeap(), 0, 256 * 256 * 4 * 2);
+    if (!img) {
+        check(0, "dxtspeed: memory");
+        close_window(&x);
+        return;
+    }
+    half = img + 256 * 256 * 4;
+    dxt_image(img, 1);
+    dxt_image(half, 2);
+    x.e.gl.BindTexture(GL_TEXTURE_2D, name);
+    x.e.gl.TexImage2D(GL_TEXTURE_2D, 0, 0x83f0, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    if (x.e.gl.GetError() != GL_NO_ERROR) {
+        out("info dxtspeed: not offered: GL_EXT_texture_compression_s3tc");
+    } else {
+        for (i = 0; i < 5; i++) {
+            DWORD one = dxt_time(&x, fm[i].f, 0, 8, img, half), chain = dxt_time(&x, fm[i].f, 1, 4, img, half);
+            /* 256 KiB of RGBA an image, 341.3 KiB a chain to 1x1 */
+            out("info dxtspeed: %s: a 256x256 image in %lu us (%lu.%lu MB/s of RGBA), a chain to 1x1 in %lu us",
+                fm[i].name, one, one ? 262144UL / one : 0UL, one ? (2621440UL / one) % 10UL : 0UL, chain);
+        }
+        check(x.e.gl.GetError() == GL_NO_ERROR, "dxtspeed: no GL error");
+    }
+    x.e.gl.DeleteTextures(1, &name);
+    HeapFree(GetProcessHeap(), 0, img);
+    close_window(&x);
+}
+
 static void copy(void)
 {
     struct win a, b;
@@ -1927,7 +2008,7 @@ void WINAPI _start(void)
     const char *swap_only = NULL;
     unsigned argc = 0, nscenes = 0, i;
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
-    int want_copy = 0, want_font = 0, want_getproc = 0;
+    int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0;
     int want_aniso_forced = 0, want_fsaa_forced = 0;
     DWORD fsaa_level = 0;
     char *p;
@@ -1955,6 +2036,7 @@ void WINAPI _start(void)
         else if (is(argv[i], "copy")) want_copy = 1;
         else if (is(argv[i], "font")) want_font = 1;
         else if (is(argv[i], "getproc")) want_getproc = 1;
+        else if (is(argv[i], "dxtspeed")) want_dxtspeed = 1;
         else if (is(argv[i], "generic")) want_generic = 1;
         else if (is(argv[i], "crash")) want_crash = 1;
         else if (is(argv[i], "crash-child")) child = 1;
@@ -2013,6 +2095,7 @@ void WINAPI _start(void)
     if (all || want_copy) copy();
     if (all || want_font) font();
     if (all || want_getproc) getproc();
+    if (want_dxtspeed) dxtspeed();
     if (want_crash) crash();
     if (want_aniso_forced) aniso_forced();
     if (want_fsaa_forced) fsaa_forced(fsaa_level, scenes, nscenes);
