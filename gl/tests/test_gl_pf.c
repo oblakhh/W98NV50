@@ -357,6 +357,21 @@ int main(void)
         choose_plain(colors[k], 0);
         programs(colors[k], 1, 0);
     }
+    /* a NaN or out-of-range float attribute or value is taken as 0 or
+     * clamped (no float-to-int undefined behaviour): a NaN id ends nothing
+     * and matches nothing, so all three formats come back */
+    {
+        float fl[5];
+        volatile float zero = 0.0f;
+        fl[0] = zero / zero, fl[1] = 1.0f, fl[2] = (float)0x2022 /* WGL_DEPTH_BITS_ARB */, fl[3] = 1e30f, fl[4] = 0.0f;
+        n = 99;
+        CHECKF(gl_pf_choose(colors[0], 1, NULL, fl, 4, got, &n) == GL_PF_OK && n == 0,
+               "a NaN id and a depth of 1e30: %u formats (none has 2^31 depth bits)", n);
+        fl[0] = 1.0f, fl[1] = zero / zero, fl[2] = 0.0f;
+        n = 99;
+        CHECKF(gl_pf_choose(colors[0], 1, NULL, fl, 4, got, &n) == GL_PF_OK && n == 3, "an unknown id with a NaN value: %u formats",
+               n);
+    }
     /* the formats with samples (pending: under GL_OPT_EXT_TEST) */
     gl_scr.options = GL_OPT_EXT_TEST;
     CHECK(gl_caps_pf_count() == 12);

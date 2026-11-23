@@ -165,7 +165,7 @@ void icd_frame_out(struct icd_frame *f)
 
 void icd_said(const struct icd_frame *f, int e, const char *fmt, ...)
 {
-    char text[400];
+    char text[1025];                    /* wvsprintfA writes up to 1024 characters */
     va_list ap;
     va_start(ap, fmt);
     wvsprintfA(text, fmt, ap);

@@ -62,8 +62,18 @@ static DWORD pf_error(int r)
     return r == GL_PF_E_FORMAT ? ERROR_INVALID_PIXEL_FORMAT : ERROR_INVALID_DATA;
 }
 
-/* up to eight {attribute, value} pairs of a list for the log line */
-static void pairs(char *o, const int *il, const float *fl)
+/* up to eight {attribute, value} pairs of a list for the log line, never
+ * more than size bytes (one pair prints up to 21 characters: an id above
+ * 0xffff with a large value) */
+static int clamp_int(float f)
+{
+    if (f != f) return 0;
+    if (f >= 2147483647.0f) return 0x7fffffff;
+    if (f <= -2147483648.0f) return (int)0x80000000u;
+    return (int)f;
+}
+
+static void pairs(char *o, int size, const int *il, const float *fl)
 {
     int k;
     o[0] = 0;
@@ -72,13 +82,14 @@ static void pairs(char *o, const int *il, const float *fl)
         return;
     }
     for (k = 0; k < 8; k++) {
-        int a = il ? il[2 * k] : (int)fl[2 * k];
+        int a = il ? il[2 * k] : clamp_int(fl[2 * k]);
         if (!a) {
             if (!k) lstrcpyA(o, " empty");
             return;
         }
+        if (lstrlenA(o) > size - 26) break;
         if (il) wsprintfA(o + lstrlenA(o), " %x=%d", a, il[2 * k + 1]);
-        else wsprintfA(o + lstrlenA(o), " %x=%d", a, (int)(fl[2 * k + 1] * 100.0f));      /* in hundredths */
+        else wsprintfA(o + lstrlenA(o), " %x=%d", a, clamp_int(fl[2 * k + 1] * 100.0f));    /* in hundredths */
     }
     lstrcatA(o, " ...");
 }
@@ -90,9 +101,11 @@ static const char *WINAPI w_GetExtensionsStringARB(HDC hdc)
     const char *s = NULL;
     DWORD err = 0;
     ENTER(E_WGL_EXTARB, "wglGetExtensionsStringARB");
-    if (!dc_valid(hdc)) err = ERROR_DC_NOT_FOUND;
-    else s = gl_caps_wgl_string();
-    SAY(E_WGL_EXTARB, "(dc %lx) -> \"%.200s\"%s", (DWORD)hdc, s ? s : "", s ? "" : " NULL, ERROR_DC_NOT_FOUND");
+    /* the string whatever the DC, as Mesa's stw does: a program that passes
+     * wglGetCurrentDC() with nothing current and reads the answer must not
+     * get NULL (the spec allows NULL for an invalid DC; compatibility first) */
+    s = gl_caps_wgl_string();
+    SAY(E_WGL_EXTARB, "(dc %lx) -> \"%.200s\"", (DWORD)hdc, s);
     LEAVE();
     if (err) SetLastError(err);
     return s;
@@ -176,8 +189,8 @@ static BOOL WINAPI w_ChoosePixelFormatARB(HDC hdc, const int *il, const FLOAT *f
         if (num) *num = n;
     }
     if (fr.say) {
-        pairs(ilist, il, NULL);
-        pairs(flist, NULL, fl);
+        pairs(ilist, (int)sizeof ilist, il, NULL);
+        pairs(flist, (int)sizeof flist, NULL, fl);
         if (err)
             icd_said(&fr, E_WGL_CHOOSE, "(dc %lx, int%s, float%s, max %u) -> FALSE, error %lu", (DWORD)hdc, ilist, flist, max,
                      err);

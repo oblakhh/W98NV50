@@ -203,6 +203,7 @@ static void score(u32 count, u32 color, int ms, int attribute, int want, u8 *dro
 /* a float list's value as the integer list's: the nearest integer */
 static int nearest(float f)
 {
+    if (f != f) return 0;               /* NaN */
     if (f >= 2147483647.0f) return 0x7fffffff;
     if (f <= -2147483648.0f) return (int)0x80000000u;
     return (int)(f >= 0.0f ? f + 0.5f : f - 0.5f);
@@ -228,7 +229,7 @@ int gl_pf_choose(u32 color, int ms, const int *iattribs, const float *fattribs, 
     if (iattribs)
         for (; iattribs[0]; iattribs += 2) score(count, color, ms, iattribs[0], iattribs[1], dropped, cost);
     if (fattribs)
-        for (; fattribs[0] != 0.0f; fattribs += 2) score(count, color, ms, (int)fattribs[0], nearest(fattribs[1]), dropped, cost);
+        for (; fattribs[0] != 0.0f; fattribs += 2) score(count, color, ms, nearest(fattribs[0]), nearest(fattribs[1]), dropped, cost);
     /* the formats left by cost, a tie by number (an insertion sort is
      * stable, as Mesa's bubble sort is) */
     for (k = 0; k < count; k++) {

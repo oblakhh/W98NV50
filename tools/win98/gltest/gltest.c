@@ -1625,8 +1625,10 @@ static void wgl_strings(void)
         SetLastError(0);
         a = wp.ext_arb(NULL);
         err = GetLastError();
-        check(a == NULL && err == ERROR_DC_NOT_FOUND, "wgl:strings: wglGetExtensionsStringARB(NULL): %08lx, error %lu", (DWORD)a,
-              err);
+        /* the string whatever the DC, as Mesa's stw: a program that passes
+         * wglGetCurrentDC() with nothing current gets it, not NULL */
+        check(a != NULL && streq(a, s), "wgl:strings: wglGetExtensionsStringARB(NULL) answers the string: %08lx, error %lu",
+              (DWORD)a, err);
     }
     /* with no context current: what OPENGL32.DLL's wglGetProcAddress does
      * then (it does not reach the ICD), and the pointers taken before */
