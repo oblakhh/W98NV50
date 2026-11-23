@@ -120,7 +120,7 @@ int main(void)
               strstr(F.last_line, "gl: glRotatef: GL error 502 (GL_INVALID_OPERATION): between glBegin and glEnd;") != NULL);
     }
     /* rule 1: the string names exactly what caps.c reports (no option set:
-     * pending rows are not), under 512 bytes */
+     * pending rows are not), under 1024 bytes (docs/plans/s3tc-plan.md D4) */
     {
         static const char *const known[] = { "WGL_EXT_swap_control", "GL_ARB_multitexture",
                                               "GL_EXT_compiled_vertex_array",
@@ -130,10 +130,12 @@ int main(void)
                                               "GL_NV_texture_env_combine4", "GL_EXT_texture_lod_bias", "GL_SGIS_texture_lod",
                                               "GL_EXT_texture_edge_clamp", "GL_ARB_texture_cube_map", "GL_EXT_rescale_normal",
                                               "GL_EXT_texture3D", "GL_EXT_separate_specular_color",
-                                              "GL_ARB_texture_env_dot3", "GL_ARB_texture_border_clamp" };
+                                              "GL_ARB_texture_env_dot3", "GL_ARB_texture_border_clamp",
+                                              "GL_ARB_texture_compression", "GL_EXT_texture_compression_s3tc",
+                                              "GL_S3_s3tc" };
         const char *x = (const char *)G(GetString)(GL_EXTENSIONS);
         u32 k, len = (u32)strlen(x), named = 0;
-        CHECK(len < 512 && (len == 0 || x[len - 1] == ' '));
+        CHECK(len < 1024 && (len == 0 || x[len - 1] == ' '));
         for (k = 0; k < sizeof known / sizeof known[0]; k++) {
             char word[64];
             sprintf(word, "%s ", known[k]);

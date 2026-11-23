@@ -9,7 +9,7 @@
  * gl_caps_core), and the generic formats are internal formats only then.
  *
  * GL 1.3 defines no specific compressed format (table 3.17 is empty) and
- * neither does gl/: the format table below has no row, so
+ * neither does gl/ yet: no row of the format table below is in force, so
  * GL_NUM_COMPRESSED_TEXTURE_FORMATS is 0 (1.3's minimum) and
  * GL_COMPRESSED_TEXTURE_FORMATS has no value. What follows from it is
  * 1.3's letter, not a deviation:
@@ -27,14 +27,15 @@
  *   GL_TEXTURE_COMPRESSED_IMAGE_SIZE are GL_INVALID_OPERATION (6.1.3,
  *   6.1.4; the latter also on every proxy).
  *
- * The table is laid out for a later S3TC row (parked: docs/history.md
- * "Overturned and parked"; the card samples DXT1/3/5, g3d_tex.h
- * G3D_TF_DXT*): a row names the GL format, its base format, the storage,
- * its block and the dimensionalities it takes. Such a row would add the
- * image size check (3.8.3: GL_INVALID_VALUE when imageSize is not the
- * blocks' size), a raw upload of the blocks into the chain, its read-back
- * for glGetCompressedTexImage and an answer in GL_TEXTURE_COMPRESSED;
- * nothing of that is written while no row exists.
+ * The table holds S3TC's rows since docs/plans/s3tc-plan.md WP0 (its
+ * section 2: GL_EXT_texture_compression_s3tc's four formats and GL_S3_s3tc's
+ * four names over two of their storages), declared ahead of their code:
+ * none is in force (tc_in_force) until the plan's WP2 builds the image
+ * size check (3.8.3: GL_INVALID_VALUE when imageSize is not the blocks'
+ * size), the raw upload of the blocks into the chain, its read-back for
+ * glGetCompressedTexImage and the answer in GL_TEXTURE_COMPRESSED (TC_BUILT
+ * below), and then only while its caps.c row is (gl_has_s3tc,
+ * gl_has_s3names); until then everything above holds as written.
  *
  * Display lists: the six image commands are compiled as themselves with
  * imageSize bytes of the data (list.c), so their error comes at the run;
@@ -46,23 +47,50 @@
 struct gl_tc_format {
     GLenum format;                  /* the GL value; 0 ends the table */
     u8 base;                        /* enum gl_base */
-    u8 tf;                          /* the storage, G3D_TF_* */
+    u8 th;                          /* the storage, enum gl_th (tex.c gl_tex_fmt: its G3D_TF_*) */
     u8 bw, bh;                      /* the block in texels */
     u8 bbytes;                      /* bytes a block */
     u8 dims;                        /* the dimensionalities it takes, GL_TT_* (S3TC: 2D and cube faces) */
+    u8 general;                     /* fit for general-purpose use (3.8.1): in GL_COMPRESSED_TEXTURE_FORMATS */
+    u8 row;                         /* the caps.c row that must be in force, TC_ROW_* */
+};
+#define TC_ROW_EXT 1u               /* GL_EXT_texture_compression_s3tc (gl_has_s3tc) */
+#define TC_ROW_S3  2u               /* GL_S3_s3tc (gl_has_s3names) */
+/* the rows' storage, upload and read-back are built (docs/plans/s3tc-plan.md
+ * WP2 sets it to 1); 0: no row is in force, whatever caps.c says */
+#ifndef TC_BUILT
+#define TC_BUILT 0
+#endif
+
+/* docs/plans/s3tc-plan.md 2: the four formats of GL_EXT_texture_compression_s3tc
+ * (RGBA DXT1 not for general use: one bit of alpha, Mesa's reading), then
+ * GL_S3_s3tc's names as aliases of the RGB DXT1 and DXT3 storages (D3:
+ * Mesa's mapping; never listed) */
+static const struct gl_tc_format gl_tc_formats[] = {
+    { GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_BASE_RGB, GL_TH_DXT1_RGB, 4, 4, 8, GL_TT_2D, 1, TC_ROW_EXT },
+    { GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, GL_BASE_RGBA, GL_TH_DXT1, 4, 4, 8, GL_TT_2D, 0, TC_ROW_EXT },
+    { GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, GL_BASE_RGBA, GL_TH_DXT3, 4, 4, 16, GL_TT_2D, 1, TC_ROW_EXT },
+    { GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_BASE_RGBA, GL_TH_DXT5, 4, 4, 16, GL_TT_2D, 1, TC_ROW_EXT },
+    { GL_RGB_S3TC, GL_BASE_RGB, GL_TH_DXT1_RGB, 4, 4, 8, GL_TT_2D, 0, TC_ROW_S3 },
+    { GL_RGB4_S3TC, GL_BASE_RGB, GL_TH_DXT1_RGB, 4, 4, 8, GL_TT_2D, 0, TC_ROW_S3 },
+    { GL_RGBA_S3TC, GL_BASE_RGBA, GL_TH_DXT3, 4, 4, 16, GL_TT_2D, 0, TC_ROW_S3 },
+    { GL_RGBA4_S3TC, GL_BASE_RGBA, GL_TH_DXT3, 4, 4, 16, GL_TT_2D, 0, TC_ROW_S3 },
+    { 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 };
 
-/* no row (X3); a row here is enumerated by GL_COMPRESSED_TEXTURE_FORMATS
- * when it is fit for general-purpose use (3.8.1) */
-static const struct gl_tc_format gl_tc_formats[] = {
-    { 0, 0, 0, 0, 0, 0, 0 },
-};
+/* is a row in force: built, and its caps.c row reported (or pending under
+ * GL_OPT_EXT_TEST) */
+static int tc_in_force(const struct gl_tc_format *f)
+{
+    if (!TC_BUILT) return 0;
+    return f->row == TC_ROW_EXT ? gl_has_s3tc() : f->row == TC_ROW_S3 ? gl_has_s3names() : 0;
+}
 
 static const struct gl_tc_format *tc_find(GLenum f)
 {
     u32 i;
     for (i = 0; gl_tc_formats[i].format; i++)
-        if (gl_tc_formats[i].format == f) return &gl_tc_formats[i];
+        if (gl_tc_formats[i].format == f) return tc_in_force(&gl_tc_formats[i]) ? &gl_tc_formats[i] : NULL;
     return NULL;
 }
 
@@ -92,11 +120,12 @@ GLint gl_tc_internal(GLint f)
     u32 b = gl_tc_generic_base(f), i;
     if (!b) return f;
     for (i = 0; gl_tc_formats[i].format; i++)
-        if (gl_tc_formats[i].base == b) return (GLint)gl_tc_formats[i].format;
+        if (gl_tc_formats[i].base == b && gl_tc_formats[i].general && tc_in_force(&gl_tc_formats[i]))
+            return (GLint)gl_tc_formats[i].format;
     return base_enum[b];
 }
 
-/* whether a level is stored compressed: never (no row) */
+/* whether a level is stored compressed: never while no row is in force */
 int gl_tc_level_compressed(const struct gl_tex_image *im)
 {
     return tc_find((GLenum)im->internal) != NULL && im->w != 0;
@@ -106,20 +135,20 @@ int gl_tc_level_compressed(const struct gl_tex_image *im)
  * (1.3 table 6.26; while GL 1.3 is in force) */
 int gl_texcomp_get(struct gl_context *c, GLenum pname, struct gl_val *r)
 {
-    u32 n;
+    u32 i, n = 0;
+    GLenum list[16];                    /* gl_val holds 16 */
     (void)c;
     if (!gl_caps_core(13)) return 0;
-    for (n = 0; gl_tc_formats[n].format; n++)
-        ;
+    for (i = 0; gl_tc_formats[i].format; i++)
+        if (gl_tc_formats[i].general && tc_in_force(&gl_tc_formats[i]) && n < 16u) list[n++] = gl_tc_formats[i].format;
     if (pname == GL_NUM_COMPRESSED_TEXTURE_FORMATS) {
         gl_set1(r, GL_K_INT, (GLdouble)n);
         return 1;
     }
     if (pname == GL_COMPRESSED_TEXTURE_FORMATS) {
-        u32 i;
         r->kind = GL_K_ENUM;
-        r->n = n < 16u ? n : 16u;       /* gl_val holds 16 */
-        for (i = 0; i < r->n; i++) r->v[i] = gl_tc_formats[i].format;
+        r->n = n;
+        for (i = 0; i < n; i++) r->v[i] = list[i];
         return 1;
     }
     return 0;

@@ -834,7 +834,7 @@ int main(void)
     CHECK(gl_drv_get_proc("glLockArraysEXT") == (gl_proc)X(LockArraysEXT) &&
           gl_drv_get_proc("glDrawRangeElementsEXT") == gl_ext_table[GL_X_DrawRangeElementsEXT] &&
           gl_drv_get_proc("glDrawRangeElementsARB") == NULL);
-    CHECK(strlen((const char *)G(GetString)(GL_EXTENSIONS)) < 512);   /* the reported rows only (test_gl_table) */
+    CHECK(strlen((const char *)G(GetString)(GL_EXTENSIONS)) < 1024);  /* the reported rows only (test_gl_table) */
     teardown();
     return done("test_gl_arrays");
 }

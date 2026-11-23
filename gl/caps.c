@@ -212,7 +212,9 @@ const struct gl_limit *gl_caps_limit(GLenum pname)
 
 /* Extensions. A row is { name, the scene that allows it, its functions
  * outside gl/gen/glext.in }; the extension string is built from the rows
- * (under 512 bytes, 4.7), and gl_caps_get_proc hands out only the entries
+ * (under 1024 bytes: docs/plans/s3tc-plan.md D4, the copy Quake III 1.11
+ * and Wolfenstein's multiplayer make of it; under 512 until that plan's
+ * WP0), and gl_caps_get_proc hands out only the entries
  * of a reported row: a GL row's from glext.in (the entries name their
  * extension there), a WGL row's from its procs (wgl functions are not in
  * the generated table). */
@@ -330,12 +332,24 @@ static const struct gl_ext exts[] = {
  * GL_EXTENSIONS (its section 2): each is the same code as its core
  * feature under the row, reported when its scenes pass on the card and in
  * the guest, whatever the version (GL 1.2's two moved to exts[] in V12,
- * GL 1.3's two in V13) */
+ * GL 1.3's two in V13). Since docs/plans/s3tc-plan.md WP0 the three S3TC
+ * rows (its section 2), ahead of their code: GL_ARB_texture_compression
+ * (the seven ARB entry names of glext.in; its enums are GL 1.3's),
+ * GL_EXT_texture_compression_s3tc (the four formats of texcomp.c's table,
+ * the generic RGB and RGBA formats compressed) and GL_S3_s3tc (its four
+ * names), each moved into exts[] in a commit of its own after the plan's
+ * section 9 (gl_int.h gl_has_tc_arb, gl_has_s3tc, gl_has_s3names) */
 static const struct gl_ext pending[] = {
+    { "GL_ARB_texture_compression", "s3tc/arb-names", NULL },
+    { "GL_EXT_texture_compression_s3tc", "s3tc/formats", NULL },
+    { "GL_S3_s3tc", "s3tc/s3-names", NULL },
     { NULL, NULL, NULL },
 };
 
-static GLubyte ext_string[512];
+/* 1023 characters and the terminator (D4): the string as Quake III 1.11 and
+ * Wolfenstein 1.0's multiplayer copy it whole (Q_strncpyz into 1024 bytes;
+ * the other Quake III-engine games copy more or keep the pointer) */
+static GLubyte ext_string[1024];
 
 const GLubyte *gl_caps_string(GLenum name)
 {

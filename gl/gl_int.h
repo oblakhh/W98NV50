@@ -937,6 +937,24 @@ static __inline int gl_has_border_clamp(void)   /* GL_CLAMP_TO_BORDER (1.3 3.8.5
 {
     return gl_caps_has_ext("GL_ARB_texture_border_clamp") || gl_caps_core(13);
 }
+/* S3TC (docs/plans/s3tc-plan.md 2, 3.5), an extension's row each, whatever
+ * the version: the four formats of GL_EXT_texture_compression_s3tc (its
+ * rows of texcomp.c's table, and the generic RGB and RGBA formats
+ * becoming two of them, D2), GL_S3_s3tc's four names (aliases of two
+ * rows, D3); GL_ARB_texture_compression's row only hands out the seven
+ * ARB entry names (glext.in): its enums are GL 1.3's, in force by version */
+static __inline int gl_has_s3tc(void)
+{
+    return gl_caps_has_ext("GL_EXT_texture_compression_s3tc");
+}
+static __inline int gl_has_s3names(void)
+{
+    return gl_caps_has_ext("GL_S3_s3tc");
+}
+static __inline int gl_has_tc_arb(void)
+{
+    return gl_caps_has_ext("GL_ARB_texture_compression");
+}
 
 /* a glGet value (get.c and the getters below): n values and how integer
  * queries convert them (6.1.2) */
