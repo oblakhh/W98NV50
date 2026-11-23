@@ -110,3 +110,6 @@ CompressedTexSubImage3DARB	void	GLenum target, GLint level, GLint xoffset, GLint
 CompressedTexSubImage2DARB	void	GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data	GL_ARB_texture_compression
 CompressedTexSubImage1DARB	void	GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data	GL_ARB_texture_compression
 GetCompressedTexImageARB	void	GLenum target, GLint level, GLvoid *img	GL_ARB_texture_compression
+# GL_ARB_multisample (docs/plans/msaa-plan.md 3.4): the ARB name of GL 1.3's glSampleCoverage, derived
+# from it (compiled into lists as it is); the extension's enums are GL 1.3's values
+SampleCoverageARB	void	GLfloat value, GLboolean invert	GL_ARB_multisample

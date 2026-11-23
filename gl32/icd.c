@@ -18,12 +18,13 @@
  * OPENGL32's wgl* functions; the gl* functions go through the table
  * DrvSetContext returns.
  *
- * Pixel formats (section 6): three, only on a 16- or 32-bpp desktop, all
- * DRAW_TO_WINDOW | SUPPORT_OPENGL | DOUBLEBUFFER in the desktop's colour
- * format; the descriptors differ in depth and stencil bits, the buffers
- * are the same. None when the switch GlOff is set, the VxD is missing or
- * too old, or the desktop has another depth: OPENGL32.DLL then serves
- * the DC with its software renderer.
+ * Pixel formats (section 6): the rows of gl/caps.c (gl_caps_pf; three,
+ * since gl32 never counts the pending ones), only on a 16- or 32-bpp
+ * desktop, all DRAW_TO_WINDOW | SUPPORT_OPENGL | DOUBLEBUFFER in the
+ * desktop's colour format; the descriptors differ in depth and stencil
+ * bits, the buffers are the same. None when the switch GlOff is set, the
+ * VxD is missing or too old, or the desktop has another depth:
+ * OPENGL32.DLL then serves the DC with its software renderer.
  *
  * Windows and drawables. A window that got one of our formats is
  * remembered by its handle; its drawable (back buffer, depth/stencil) is
@@ -74,7 +75,6 @@
 #define ICD_DRIVER_VERSION 1            /* drv16/nv50drv.h NV50_GL_DRIVER_VERSION: OPENGL_GETINFO's answer */
 #define MAX_CTX 64
 #define MAX_WIN 32
-#define N_PF 3
 #define SWAP_LEAD 2                     /* swaps the CPU may be ahead of the GPU (hal32/flip.c FLIP_LEAD) */
 #define SYSRGN 4                        /* GetRandomRgn: the visible region */
 
@@ -86,7 +86,7 @@ static int rgn_dc_relative;             /* Windows 9x: GetRandomRgn(SYSRGN) answ
 
 struct icd_win {
     HWND hwnd;                          /* NULL: free */
-    int pf;                             /* 1..N_PF */
+    int pf;                             /* 1..gl_caps_pf_count() */
     struct gl_drawable *dr;
     u32 w, h, color;
     u32 interval;                       /* WGL_EXT_swap_control's, kept when the drawable is made anew */
@@ -115,8 +115,6 @@ static struct {
     int count;
     gl_proc entry[GL_E_COUNT];
 } proc_table;
-
-static const struct { BYTE depth, stencil; } pfs[N_PF] = { { 24, 8 }, { 24, 0 }, { 16, 0 } };
 
 /* ------------------------------------------------------------ the log, the frame */
 
@@ -220,11 +218,12 @@ static int pf_count(u32 *color)
     }
     why_logged = 0;
     if (color) *color = s.bpp == 32 ? GL_DRV_COLOR_BGRA8 : GL_DRV_COLOR_B5G6R5;
-    return N_PF;
+    return (int)gl_caps_pf_count();
 }
 
 static void pf_fill(PIXELFORMATDESCRIPTOR *p, int i, u32 color)
 {
+    const struct gl_pf *f = gl_caps_pf((u32)i);
     ZeroMemory(p, sizeof *p);
     p->nSize = sizeof *p;
     p->nVersion = 1;
@@ -242,8 +241,8 @@ static void pf_fill(PIXELFORMATDESCRIPTOR *p, int i, u32 color)
         p->cGreenBits = 6; p->cGreenShift = 5;
         p->cBlueBits = 5;  p->cBlueShift = 0;
     }
-    p->cDepthBits = pfs[i - 1].depth;
-    p->cStencilBits = pfs[i - 1].stencil;
+    p->cDepthBits = (BYTE)f->depth;
+    p->cStencilBits = (BYTE)f->stencil;
     p->iLayerType = PFD_MAIN_PLANE;
 }
 
@@ -304,6 +303,7 @@ static void client_size(HWND hwnd, u32 *w, u32 *h)
 static int win_drawable(struct icd_win *w)
 {
     struct gl_drawable_desc d;
+    const struct gl_pf *f;
     u32 cw, ch;
     client_size(w->hwnd, &cw, &ch);
     if (w->dr) {
@@ -314,12 +314,13 @@ static int win_drawable(struct icd_win *w)
         w->h = ch;
         return 0;
     }
-    if (!pf_count(&w->color)) return 1;
+    if (!pf_count(&w->color) || !(f = gl_caps_pf((u32)w->pf))) return 1;
     d.width = cw;
     d.height = ch;
     d.color = w->color;
-    d.depth_bits = pfs[w->pf - 1].depth;
-    d.stencil_bits = pfs[w->pf - 1].stencil;
+    d.depth_bits = f->depth;
+    d.stencil_bits = f->stencil;
+    d.samples = 0;                      /* the plain formats' (docs/plans/msaa-plan.md WP1 takes the format's) */
     if (!(w->dr = gl_drv_drawable_create(&d))) return 1;
     gl_drv_set_swap_interval(w->dr, w->interval);
     w->w = cw;
@@ -327,7 +328,7 @@ static int win_drawable(struct icd_win *w)
     w->lead[0] = w->lead[1] = w->lead_pos = 0;
     w->t_blank = 0;
     glv_log("window %lx: drawable %lux%lu, format %d (%s, depth %u, stencil %u)", (DWORD)w->hwnd, (DWORD)cw, (DWORD)ch,
-            w->pf, w->color == GL_DRV_COLOR_BGRA8 ? "A8R8G8B8" : "R5G6B5", pfs[w->pf - 1].depth, pfs[w->pf - 1].stencil);
+            w->pf, w->color == GL_DRV_COLOR_BGRA8 ? "A8R8G8B8" : "R5G6B5", f->depth, f->stencil);
     return 0;
 }
 

@@ -237,6 +237,7 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
     d.color = k->color;
     d.depth_bits = k->depth;
     d.stencil_bits = k->stencil;
+    d.samples = 0;                      /* the plain formats' drawable; forced FSAA through gl_os.fsaa */
     forced_fsaa = k->fsaa;              /* asked when the drawable's buffers are made */
     if (!(c = gl_drv_context_create()) || !(dr = gl_drv_drawable_create(&d)) || gl_drv_make_current(c, dr)) {
         forced_fsaa = 0;
@@ -298,6 +299,7 @@ static void present(void)
     d.color = GL_DRV_COLOR_BGRA8;
     d.depth_bits = 24;
     d.stencil_bits = 8;
+    d.samples = 0;
     if (!(c = gl_drv_context_create()) || !(dr = gl_drv_drawable_create(&d)) || gl_drv_make_current(c, dr) ||
         !(dst = nv50_bo_new_kernel(&core, (u64)pitch * 64, 0)) || !dst->cpu) {
         say(0, "present: a context, a drawable, a destination");

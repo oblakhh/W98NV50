@@ -132,7 +132,7 @@ int main(void)
                                               "GL_EXT_texture3D", "GL_EXT_separate_specular_color",
                                               "GL_ARB_texture_env_dot3", "GL_ARB_texture_border_clamp",
                                               "GL_ARB_texture_compression", "GL_EXT_texture_compression_s3tc",
-                                              "GL_S3_s3tc" };
+                                              "GL_S3_s3tc", "GL_ARB_multisample" };
         const char *x = (const char *)G(GetString)(GL_EXTENSIONS);
         u32 k, len = (u32)strlen(x), named = 0;
         CHECK(len < 1024 && (len == 0 || x[len - 1] == ' '));
@@ -148,7 +148,8 @@ int main(void)
     /* the extension entries of glext.in: all there, handed out exactly
      * while their extension is reported (pending: test_gl_arrays, under
      * GL_OPT_EXT_TEST) */
-    CHECK(GL_X_COUNT == 96 && gl_ext_names[GL_X_COUNT] == NULL);  /* 38, GL 1.2 and 1.3's 51, GL_ARB_texture_compression's 7 */
+    /* 38, GL 1.2 and 1.3's 51, GL_ARB_texture_compression's 7, GL_ARB_multisample's 1 */
+    CHECK(GL_X_COUNT == 97 && gl_ext_names[GL_X_COUNT] == NULL);
     for (i = 0; i < GL_X_COUNT; i++) {
         CHECKF(gl_ext_table[i] != NULL && !strncmp(gl_ext_names[i], "gl", 2), "extension entry %u", i);
         CHECKF((gl_drv_get_proc(gl_ext_names[i]) == gl_ext_table[i]) == (gl_caps_has_ext(gl_ext_exts[i]) != 0) &&
@@ -171,6 +172,81 @@ int main(void)
     /* WGL_EXT_swap_control (G7): reported, its functions from its row */
     CHECK(strstr((const char *)G(GetString)(GL_EXTENSIONS), "WGL_EXT_swap_control ") != NULL);
     CHECK(gl_drv_get_proc("wglSwapIntervalEXT") != NULL && gl_drv_get_proc("wglGetSwapIntervalEXT") != NULL);
+    /* GL_ARB_multisample's entry: glSampleCoverageARB is glSampleCoverage
+     * (glext.in), handed out by its row */
+    CHECK(!strcmp(gl_ext_exts[GL_X_SampleCoverageARB], "GL_ARB_multisample") &&
+          (gl_drv_get_proc("glSampleCoverageARB") != NULL) == (gl_caps_has_ext("GL_ARB_multisample") != 0));
+    gl_scr.options |= GL_OPT_EXT_TEST;
+    CHECK(gl_drv_get_proc("glSampleCoverageARB") == gl_ext_table[GL_X_SampleCoverageARB]);
+    ((gl_pfn_SampleCoverageARB)gl_ext_table[GL_X_SampleCoverageARB])(0.25f, GL_TRUE);
+    {
+        GLfloat v = -1.0f;
+        GLboolean b = GL_FALSE;
+        G(GetFloatv)(GL_SAMPLE_COVERAGE_VALUE, &v);
+        G(GetBooleanv)(GL_SAMPLE_COVERAGE_INVERT, &b);
+        CHECKF(v == 0.25f && b == GL_TRUE && G(GetError)() == GL_NO_ERROR, "glSampleCoverageARB: %g %u", v, b);
+    }
+    gl_scr.options &= ~GL_OPT_EXT_TEST;
+    /* The WGL string (docs/plans/msaa-plan.md 3.3): the reported rows that
+     * name it (WGL_EXT_swap_control in both strings, the WGL_ARB ones in it
+     * alone), in byte order, one space between two names, none at the end;
+     * the pending ones neither in it nor in GL_EXTENSIONS, also under
+     * GL_OPT_EXT_TEST, where they are in force */
+    {
+        static const char *const wgl[] = { "WGL_ARB_extensions_string", "WGL_ARB_multisample", "WGL_ARB_pixel_format",
+                                           "WGL_EXT_extensions_string", "WGL_EXT_swap_control" };
+        char want[256];
+        const char *x = (const char *)G(GetString)(GL_EXTENSIONS);
+        int reported[5];
+        u32 k, opt;
+        for (k = 0; k < 5; k++) reported[k] = gl_caps_has_ext(wgl[k]);    /* no option set: the reported rows */
+        CHECK(reported[4]);
+        for (opt = 0; opt < 2; opt++) {
+            if (opt) gl_scr.options |= GL_OPT_EXT_TEST;
+            want[0] = 0;
+            for (k = 0; k < 5; k++) {
+                char word[64];
+                sprintf(word, "%s ", wgl[k]);
+                CHECKF((strstr(x, word) != NULL) == (k == 4), "%s in GL_EXTENSIONS: only WGL_EXT_swap_control", wgl[k]);
+                CHECKF(gl_caps_has_ext(wgl[k]) == (reported[k] || opt), "%s in force (option %u)", wgl[k], opt);
+                if (!reported[k]) continue;
+                if (want[0]) strcat(want, " ");
+                strcat(want, wgl[k]);
+            }
+            CHECKF(!strcmp(gl_caps_wgl_string(), want), "the WGL string \"%s\", want \"%s\"", gl_caps_wgl_string(), want);
+            CHECK(!strcmp((const char *)G(GetString)(GL_EXTENSIONS), x));
+        }
+        gl_scr.options &= ~GL_OPT_EXT_TEST;
+        /* all five: the plan's 113 bytes */
+        CHECK(!(reported[0] && reported[1] && reported[2] && reported[3]) || strlen(gl_caps_wgl_string()) == 113);
+        gl_scr.options |= GL_OPT_CORE_ONLY;
+        CHECK(!strcmp(gl_caps_wgl_string(), ""));
+        gl_scr.options &= ~GL_OPT_CORE_ONLY;
+    }
+    /* The pixel formats (docs/plans/msaa-plan.md 3.2): the three plain ones
+     * of today (gl32 offers these, never counting the pending ones), the
+     * nine with samples after them under GL_OPT_EXT_TEST, each the twin of
+     * the plain format three by three before it */
+    {
+        static const u32 want[12][3] = { { 24, 8, 0 }, { 24, 0, 0 }, { 16, 0, 0 }, { 24, 8, 2 }, { 24, 0, 2 }, { 16, 0, 2 },
+                                         { 24, 8, 4 }, { 24, 0, 4 }, { 16, 0, 4 }, { 24, 8, 8 }, { 24, 0, 8 }, { 16, 0, 8 } };
+        u32 k, opt, n = gl_caps_pf_count();
+        CHECKF(n == 3 || n == 12, "%u formats reported", n);
+        for (opt = 0; opt < 2; opt++) {
+            if (opt) {
+                gl_scr.options |= GL_OPT_EXT_TEST;
+                n = 12;
+            }
+            CHECK(gl_caps_pf_count() == n && gl_caps_pf(0) == NULL && gl_caps_pf(n + 1) == NULL);
+            for (k = 1; k <= n; k++) {
+                const struct gl_pf *f = gl_caps_pf(k), *twin = gl_caps_pf((k - 1) % 3 + 1);
+                CHECKF(f && f->depth == want[k - 1][0] && f->stencil == want[k - 1][1] && f->samples == want[k - 1][2] &&
+                       f->depth == twin->depth && f->stencil == twin->stencil && !strcmp(f->test, k <= 3 ? "pf" : "msaa"),
+                       "format %u (option %u)", k, opt);
+            }
+        }
+        gl_scr.options &= ~GL_OPT_EXT_TEST;
+    }
     /* the version as a cap (docs/history/plans/gl13-plan.md 3.1): GL_VERSION names
      * GL_CORE_REPORTED; a version built but not reported is in force under
      * GL_OPT_EXT_TEST only, and its core entries (glext.in's

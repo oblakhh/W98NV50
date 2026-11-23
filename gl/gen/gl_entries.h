@@ -987,7 +987,8 @@ enum gl_xentry {
     GL_X_CompressedTexSubImage2DARB = 93,
     GL_X_CompressedTexSubImage1DARB = 94,
     GL_X_GetCompressedTexImageARB = 95,
-    GL_X_COUNT = 96
+    GL_X_SampleCoverageARB = 96,
+    GL_X_COUNT = 97
 };
 extern const gl_proc gl_ext_table[GL_X_COUNT + 1];
 extern const char *const gl_ext_names[GL_X_COUNT + 1];   /* "glActiveTextureARB", ..., NULL */
@@ -1089,6 +1090,7 @@ typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage3DARB)(GLenum target, GLin
 typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage2DARB)(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data);
 typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage1DARB)(GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data);
 typedef void (GLAPIENTRY *gl_pfn_GetCompressedTexImageARB)(GLenum target, GLint level, GLvoid *img);
+typedef void (GLAPIENTRY *gl_pfn_SampleCoverageARB)(GLfloat value, GLboolean invert);
 
 void gli_ActiveTextureARB(struct gl_context *c, GLenum texture);
 void gli_ClientActiveTextureARB(struct gl_context *c, GLenum texture);

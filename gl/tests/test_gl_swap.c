@@ -58,6 +58,7 @@ int main(void)
     d.color = GL_DRV_COLOR_BGRA8;
     d.depth_bits = 24;
     d.stencil_bits = 8;
+    d.samples = 0;
     CHECK((C = gl_drv_context_create()) != NULL && (D = gl_drv_drawable_create(&d)) != NULL);
     CHECK(gl_drv_make_current(C, D) == 0);
     CHECK(F.os.bo_alloc(F.os.ctx, 64 * 8, 0, GL_BO_CPU, &screen) == 0);

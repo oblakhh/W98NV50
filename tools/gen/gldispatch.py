@@ -20,7 +20,8 @@ Input (committed, gl/gen/):
                (the MultiTexCoord*ARB forms, DrawRangeElementsEXT; GL 1.3's core
                multitexture names to the ARB functions, the EXT 3D names to the
                core ones, the d transposes to the f ones, GL_ARB_texture_compression's
-               ARB names to the core compressed ones). gl/caps.c hands one
+               ARB names to the core compressed ones, glSampleCoverageARB to
+               glSampleCoverage). gl/caps.c hands one
                out (DrvGetProcAddress) only while it reports the entry's
                extension (rule 1); the column GL_VERSION_1_2 or GL_VERSION_1_3
                names a core entry, handed out while that version is in force
@@ -63,7 +64,8 @@ Usage:
   gldispatch.py gen IN_DIR OUT_DIR          (gl11.in + gl_impl.in + glext.in + gl_list.in -> the four files)
   gldispatch.py check-ref [REPO]            (gl11.in against ref/mesa and ref/reactos,
                                              glext.in against ref/mesa's GL/glext.h,
-                                             gl/glapi.h's enums against ref/mesa's GL/gl.h)
+                                             gl/glapi.h's enums against ref/mesa's GL/gl.h,
+                                             gl/wgl.h's values against ref/mesa's GL/wglext.h)
 """
 import os
 import re
@@ -304,6 +306,10 @@ def derive_ext(name, params, impl):
     m = re.match(r"^((?:Get)?Compressed\w+)ARB$", name)
     if m and m.group(1) in impl:
         return m.group(1), [nm for _, nm in split_params(params)]
+    # GL_ARB_multisample (docs/plans/msaa-plan.md 3.4): glSampleCoverageARB is GL 1.3's
+    # glSampleCoverage (compiled into lists as it is)
+    if name == "SampleCoverageARB" and "SampleCoverage" in impl:
+        return "SampleCoverage", [nm for _, nm in split_params(params)]
     return None
 
 
@@ -887,6 +893,30 @@ def check_ref(repo):
             else:
                 mine += 1
     print("gldispatch check-ref: %d enum values of gl/glapi.h equal Mesa's GL/gl.h" % mine)
+    # the WGL attribute names and values of gl/wgl.h against Mesa's GL/wglext.h
+    # (docs/plans/msaa-plan.md 3.4)
+    wref = {}
+    with open(os.path.join(repo, "ref/mesa/include/GL/wglext.h"), encoding="latin-1") as f:
+        for line in f:
+            m = re.match(r"^#define\s+(WGL_\w+)\s+(0x[0-9A-Fa-f]+|\d+)\b", line)
+            if m and m.group(1) not in wref:
+                wref[m.group(1)] = int(m.group(2), 0)
+    wmine = 0
+    with open(os.path.join(repo, "gl/wgl.h")) as f:
+        for line in f:
+            m = re.match(r"^#define\s+(WGL_\w+)\s+(0x[0-9A-Fa-f]+|\d+)u?\b", line)
+            if not m:
+                continue
+            nm, v = m.group(1), int(m.group(2).rstrip("u"), 0)
+            if nm not in wref:
+                bad += 1
+                print("gldispatch check-ref: FAIL gl/wgl.h %s is not in GL/wglext.h" % nm)
+            elif wref[nm] != v:
+                bad += 1
+                print("gldispatch check-ref: FAIL gl/wgl.h %s = 0x%x, GL/wglext.h 0x%x" % (nm, v, wref[nm]))
+            else:
+                wmine += 1
+    print("gldispatch check-ref: %d values of gl/wgl.h equal Mesa's GL/wglext.h" % wmine)
     return 1 if bad else 0
 
 

@@ -4649,6 +4649,13 @@ static void GLAPIENTRY x_GetCompressedTexImageARB(GLenum target, GLint level, GL
     if (c) gli_GetCompressedTexImage(c, target, level, img);
 }
 
+static void GLAPIENTRY x_SampleCoverageARB(GLfloat value, GLboolean invert)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SampleCoverageARB;
+    if (c) l_SampleCoverage(c, value, invert);
+}
+
 const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
     (gl_proc)x_ActiveTextureARB,
     (gl_proc)x_ClientActiveTextureARB,
@@ -4746,6 +4753,7 @@ const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
     (gl_proc)x_CompressedTexSubImage2DARB,
     (gl_proc)x_CompressedTexSubImage1DARB,
     (gl_proc)x_GetCompressedTexImageARB,
+    (gl_proc)x_SampleCoverageARB,
     NULL
 };
 
@@ -4846,6 +4854,7 @@ const char *const gl_ext_names[GL_X_COUNT + 1] = {
     "glCompressedTexSubImage2DARB",
     "glCompressedTexSubImage1DARB",
     "glGetCompressedTexImageARB",
+    "glSampleCoverageARB",
     NULL
 };
 
@@ -4946,5 +4955,6 @@ const char *const gl_ext_exts[GL_X_COUNT + 1] = {
     "GL_ARB_texture_compression",
     "GL_ARB_texture_compression",
     "GL_ARB_texture_compression",
+    "GL_ARB_multisample",
     NULL
 };

@@ -761,6 +761,7 @@ static void entries(void)
         dd.color = GL_DRV_COLOR_BGRA8;
         dd.depth_bits = 24;
         dd.stencil_bits = 8;
+        dd.samples = 0;
         CHECK(gl_drv_open(&F.os) == 0 && (C = gl_drv_context_create()) != NULL && (D = gl_drv_drawable_create(&dd)) != NULL);
         CHECK(gl_drv_make_current(C, D) == 0);
     }

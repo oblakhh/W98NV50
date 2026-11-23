@@ -632,7 +632,7 @@ int main(void)
         struct gl_drawable_desc dd;
         struct gl_drawable *d2;
         u32 k0, seq0 = D->last_seq;
-        dd.width = 20; dd.height = 10; dd.color = GL_DRV_COLOR_BGRA8; dd.depth_bits = 24; dd.stencil_bits = 8;
+        dd.width = 20; dd.height = 10; dd.color = GL_DRV_COLOR_BGRA8; dd.depth_bits = 24; dd.stencil_bits = 8; dd.samples = 0;
         CHECK((d2 = gl_drv_drawable_create(&dd)) != NULL);
         G(Begin)(GL_POINTS); G(Vertex2f)(0.0f, 0.0f); G(End)();     /* into D, not kicked */
         gl_drv_make_current(C, d2);

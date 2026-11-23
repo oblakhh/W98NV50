@@ -46,6 +46,7 @@ static __inline int setup(u32 w, u32 h, u32 color, u32 depth, u32 stencil)
     d.color = color;
     d.depth_bits = depth;
     d.stencil_bits = stencil;
+    d.samples = 0;
     if (!(C = gl_drv_context_create()) || !(D = gl_drv_drawable_create(&d))) return 1;
     return gl_drv_make_current(C, D);
 }

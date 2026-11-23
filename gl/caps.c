@@ -44,6 +44,13 @@
  * generation and the texture matrix are GL 1.1's core and have no row.
  * G22: GL_EXT_rescale_normal after them (that game's renderer enables
  * GL_RESCALE_NORMAL without asking).
+ *
+ * Multisample pixel formats (docs/plans/msaa-plan.md WP0): the pixel
+ * formats are rows too (pfs[], pending_pfs[]: gl_caps_pf, which gl32
+ * offers), a row names the string it belongs to (GL_EXTENSIONS, the WGL
+ * string of wglGetExtensionsStringARB/EXT, or both: gl_caps_wgl_string),
+ * and the plan's five rows wait in pending[] with the nine formats with
+ * samples in pending_pfs[].
  */
 #include "gl_int.h"
 #include "nv50core/version.h"
@@ -219,7 +226,14 @@ const struct gl_limit *gl_caps_limit(GLenum pname)
  * extension there), a WGL row's from its procs (wgl functions are not in
  * the generated table). */
 struct gl_ext_proc { const char *name; gl_proc proc; };
-struct gl_ext { const char *name; const char *test; const struct gl_ext_proc *procs; };
+/* which string names a row (docs/plans/msaa-plan.md 3.3): GL_EXTENSIONS
+ * (the default, 0), the WGL string of wglGetExtensionsStringARB/EXT
+ * (gl_caps_wgl_string), or both (WGL_EXT_swap_control: Quake 2 and the
+ * Serious Engine look for it in GL_EXTENSIONS: the plan's P-D7, WP0's reading) */
+#define X_GL   0u
+#define X_WGL  1u
+#define X_BOTH 2u
+struct gl_ext { const char *name; const char *test; const struct gl_ext_proc *procs; u32 str; };
 static const struct gl_ext_proc swap_control_procs[] = {
     { "wglSwapIntervalEXT", (gl_proc)gl_wglSwapIntervalEXT },
     { "wglGetSwapIntervalEXT", (gl_proc)gl_wglGetSwapIntervalEXT },
@@ -228,39 +242,39 @@ static const struct gl_ext_proc swap_control_procs[] = {
 static const struct gl_ext exts[] = {
     /* the interval's state on the card and in the guest; what it does to
      * the swap in the guest: gltest swap's interval cases at 0, 1 and 2
-     * (G7, 2026-11-15). In GL_EXTENSIONS, where Quake 2 and Quake III
-     * look for it */
-    { "WGL_EXT_swap_control", "swap/interval", swap_control_procs },
+     * (G7, 2026-11-15). In GL_EXTENSIONS, where Quake 2 and the Serious
+     * Engine look for it (Quake III asks for its function by address) */
+    { "WGL_EXT_swap_control", "swap/interval", swap_control_procs, X_BOTH },
     /* two units through glActiveTextureARB, glClientActiveTextureARB and
      * glMultiTexCoord*ARB: every pair of environment modes, unit 1
      * alone, each unit's coordinates and state (mtex;
      * G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
-    { "GL_ARB_multitexture", "mtex", NULL },
+    { "GL_ARB_multitexture", "mtex", NULL, X_GL },
     /* GL_ADD on the six base formats and on unit 1 (envadd;
      * G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_texture_env_add", "envadd", NULL },
+    { "GL_EXT_texture_env_add", "envadd", NULL, X_GL },
     /* glLockArraysEXT/glUnlockArraysEXT: locked arrays copied once, the
      * same pictures as unlocked, Quake III's colours enabled after the
      * lock, a repointed array, the errors (cva;
      * G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_compiled_vertex_array", "cva", NULL },
+    { "GL_EXT_compiled_vertex_array", "cva", NULL, X_GL },
     /* GL_BGR_EXT, GL_BGRA_EXT in glTexImage2D, glTexSubImage2D and
      * glReadPixels (bgra; G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_bgra", "bgra", NULL },
+    { "GL_EXT_bgra", "bgra", NULL, X_GL },
     /* glDrawRangeElements and its EXT name: six primitives, a range
      * whose end is below its start (arrays/range;
      * G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_draw_range_elements", "arrays/range", NULL },
+    { "GL_EXT_draw_range_elements", "arrays/range", NULL, X_GL },
     /* GL_FOG_DISTANCE_MODE_NV in glFog and glGet: EYE_RADIAL_NV on a
      * plane in small quads, EYE_PLANE's signed z in front of and across
      * the eye plane, EYE_PLANE_ABSOLUTE_NV (the default), the errors
      * (fogdist; G10: card B, the VM at 32 and 16 bpp) */
-    { "GL_NV_fog_distance", "fogdist", NULL },
+    { "GL_NV_fog_distance", "fogdist", NULL, X_GL },
     /* GL_TEXTURE_MAX_ANISOTROPY_EXT per texture: the level 16:1, 4:1
      * and 4:4 footprints sample at 1, 2, 4 and 16, the state, the
      * driver's forced 16 (aniso, gl-gpu's forced run, gltest
      * aniso:forced; G10: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_texture_filter_anisotropic", "aniso", NULL },
+    { "GL_EXT_texture_filter_anisotropic", "aniso", NULL, X_GL },
     /* GL_COMBINE as a unit's environment: the six functions, the four
      * sources, the colour and alpha operands, GL_RGB_SCALE and
      * GL_ALPHA_SCALE 1, 2, 4 on each function, on one unit and on two, the
@@ -268,62 +282,62 @@ static const struct gl_ext exts[] = {
      * G18: card B, the VM at 32 and 16 bpp). One implementation under both
      * names: the EXT one's numbers are the ARB one's, which adds
      * GL_SUBTRACT and the operands the EXT one leaves out */
-    { "GL_EXT_texture_env_combine", "combine", NULL },
-    { "GL_ARB_texture_env_combine", "combine", NULL },
+    { "GL_EXT_texture_env_combine", "combine", NULL, X_GL },
+    { "GL_ARB_texture_env_combine", "combine", NULL, X_GL },
     /* GL_COMBINE4_NV: GL_ADD and GL_ADD_SIGNED as Arg0 Arg1 + Arg2 Arg3,
      * the fourth source and operand, GL_ZERO and GL_TEXTUREn_ARB as
      * sources (combine4;
      * G18: card B, the VM at 32 and 16 bpp) */
-    { "GL_NV_texture_env_combine4", "combine4", NULL },
+    { "GL_NV_texture_env_combine4", "combine4", NULL, X_GL },
     /* GL_TEXTURE_LOD_BIAS_EXT of each unit: the level a 2:1 and a 4:1
      * footprint sample at biases between -2 and the maximum, each unit
      * its own, the state (lodbias;
      * G18: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_texture_lod_bias", "lodbias", NULL },
+    { "GL_EXT_texture_lod_bias", "lodbias", NULL, X_GL },
     /* GL_TEXTURE_BASE_LEVEL, GL_TEXTURE_MAX_LEVEL, GL_TEXTURE_MIN_LOD and
      * GL_TEXTURE_MAX_LOD (GL 1.2's numbers): a chain of four levels that is
      * complete under a maximum level, the level sampled from a base
      * level, the clamps, the state (texlod;
      * G18: card B, the VM at 32 and 16 bpp) */
-    { "GL_SGIS_texture_lod", "texlod", NULL },
+    { "GL_SGIS_texture_lod", "texlod", NULL, X_GL },
     /* GL_CLAMP_TO_EDGE as a wrap mode: the edge texels on s, on t and on
      * both under NEAREST and LINEAR, whatever GL_CLAMP is taken as (edge;
      * G18: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_texture_edge_clamp", "edge", NULL },
+    { "GL_EXT_texture_edge_clamp", "edge", NULL, X_GL },
     /* GL_TEXTURE_CUBE_MAP_ARB's binding, enable and six face targets, cube
      * completeness, the face a direction picks and its orientation, the
      * REFLECTION_MAP_ARB and NORMAL_MAP_ARB generation (cube; for
      * Unreal Tournament 2003's specular cube maps;
      * G21: card B, the VM at 32 and 16 bpp) */
-    { "GL_ARB_texture_cube_map", "cube", NULL },
+    { "GL_ARB_texture_cube_map", "cube", NULL, X_GL },
     /* GL_RESCALE_NORMAL_EXT: the normals times 1 / sqrt(m31^2 + m32^2 +
      * m33^2) of the inverse modelview, lit like normalised ones under a
      * uniform scale and unlike them under another (light/rescale; Unreal
      * Tournament 2003's renderer enables it without asking;
      * G22: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_rescale_normal", "light/rescale", NULL },
+    { "GL_EXT_rescale_normal", "light/rescale", NULL, X_GL },
     /* 3D textures under GL 1.2's numbers with glTexImage3DEXT and
      * glTexSubImage3DEXT (glext.in): slices, filtering on r, chains, the
      * wrap on r, sub-images, copies, read-back, proxies, the attribute
      * stacks, lists, the errors, the largest size (tex3d; docs/history/plans/gl13-plan.md
      * WP3; V12: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_texture3D", "tex3d", NULL },
+    { "GL_EXT_texture3D", "tex3d", NULL, X_GL },
     /* GL_LIGHT_MODEL_COLOR_CONTROL_EXT: the specular term added after
      * texturing, single colour as before, two-sided lighting, fog after the
      * sum, flat shading, colour material, the state (spec; WP4;
      * V12: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_separate_specular_color", "spec", NULL },
+    { "GL_EXT_separate_specular_color", "spec", NULL, X_GL },
     /* GL_DOT3_RGB_ARB and GL_DOT3_RGBA_ARB as combine functions: 4 (a - 0.5)
      * . (b - 0.5) into every channel (RGBA: alpha too, the alpha function
      * ignored), under the RGB and alpha scales, on unit 1, the errors
      * (tex13/dot3-*; docs/history/plans/gl13-plan.md WP7;
      * V13: card B, the VM at 32 and 16 bpp) */
-    { "GL_ARB_texture_env_dot3", "tex13/dot3-rgb", NULL },
+    { "GL_ARB_texture_env_dot3", "tex13/dot3-rgb", NULL, X_GL },
     /* GL_CLAMP_TO_BORDER_ARB on s, t and r: the border colour beyond the
      * edge under NEAREST and LINEAR, each base format's border colour, mip
      * levels, 1D, 3D and cube map faces, GlClampSpec, the state
      * (tex13/border-*; WP7; V13: card B, the VM at 32 and 16 bpp) */
-    { "GL_ARB_texture_border_clamp", "tex13/border-2d", NULL },
+    { "GL_ARB_texture_border_clamp", "tex13/border-2d", NULL, X_GL },
     /* glCompressedTexImage1D/2D/3DARB, glCompressedTexSubImage1D/2D/3DARB
      * and glGetCompressedTexImageARB: GL 1.3's compressed entries under
      * their ARB names, its enums by version; raw DXT images on 2D and cube
@@ -331,21 +345,21 @@ static const struct gl_ext exts[] = {
      * queries, proxies, lists, the errors (s3tc/arb-names and the raw
      * s3tc scenes; docs/history/plans/s3tc-plan.md; VS: card B, the VM at 32 and
      * 16 bpp) */
-    { "GL_ARB_texture_compression", "s3tc/arb-names", NULL },
+    { "GL_ARB_texture_compression", "s3tc/arb-names", NULL, X_GL },
     /* the four formats (RGB and RGBA DXT1, DXT3, DXT5) as raw blocks and
      * encoded from images by glTexImage2D, glCopyTexImage2D and the
      * sub-image calls, decoded by the card's rule for glGetTexImage; the
      * generic GL_COMPRESSED_RGB and _RGBA as RGB DXT1 and DXT5;
      * GL_NUM_COMPRESSED_TEXTURE_FORMATS 3 (s3tc; VS: card B, the VM at 32
      * and 16 bpp) */
-    { "GL_EXT_texture_compression_s3tc", "s3tc/formats", NULL },
+    { "GL_EXT_texture_compression_s3tc", "s3tc/formats", NULL, X_GL },
     /* GL_RGB_S3TC and GL_RGB4_S3TC as RGB DXT1, GL_RGBA_S3TC and
      * GL_RGBA4_S3TC as DXT3, by the image commands and the compressed ones,
      * the internal format answered as given (s3tc/s3-names; the Quake III
      * engine's games look for this name only; VS: card B, the VM at 32 and
      * 16 bpp) */
-    { "GL_S3_s3tc", "s3tc/s3-names", NULL },
-    { NULL, NULL, NULL },               /* ends with a NULL name */
+    { "GL_S3_s3tc", "s3tc/s3-names", NULL, X_GL },
+    { NULL, NULL, NULL, X_GL },         /* ends with a NULL name */
 };
 
 /* implemented, not reported yet (above). Since docs/history/plans/gl13-plan.md
@@ -361,7 +375,30 @@ static const struct gl_ext exts[] = {
  * names), each moved into exts[] in a commit of its own in the plan's VS
  * step (gl_int.h gl_has_tc_arb, gl_has_s3tc, gl_has_s3names) */
 static const struct gl_ext pending[] = {
-    { NULL, NULL, NULL },
+    /* Since docs/plans/msaa-plan.md WP0 its five rows (its section 2),
+     * ahead of their code. The WGL ones name the WGL string only and have
+     * no procs here: gl32 answers their functions itself in
+     * DrvGetProcAddress while a row is in force (the plan's WP1, gl32/wgl.c;
+     * the format table below and WP1's gl/pf.c are gl/'s).
+     * wglGetExtensionsStringARB and wglGetExtensionsStringEXT: both names,
+     * with a context current and with none, the pointer kept after the
+     * context went (gltest wgl:strings) */
+    { "WGL_ARB_extensions_string", "wgl:strings", NULL, X_WGL },
+    { "WGL_EXT_extensions_string", "wgl:strings", NULL, X_WGL },
+    /* wglGetPixelFormatAttribivARB, wglGetPixelFormatAttribfvARB and
+     * wglChoosePixelFormatARB over the plain formats: every attribute of
+     * every format against DescribePixelFormat and the errors (gltest
+     * wgl:attribs), the matching (wgl:choose), the dummy-window flow
+     * (wgl:flow) */
+    { "WGL_ARB_pixel_format", "wgl:attribs", NULL, X_WGL },
+    /* WGL_SAMPLE_BUFFERS_ARB and WGL_SAMPLES_ARB with the nine formats of
+     * pending_pfs[] (msaa/buffers: the queries on each format's drawable) */
+    { "WGL_ARB_multisample", "msaa/buffers", NULL, X_WGL },
+    /* glSampleCoverageARB (glext.in, derived from GL 1.3's glSampleCoverage;
+     * the extension's enums are GL 1.3's values) and the multisample state
+     * with an effect on a drawable with sample buffers (the msaa group) */
+    { "GL_ARB_multisample", "msaa/buffers", NULL, X_GL },
+    { NULL, NULL, NULL, X_GL },
 };
 
 /* 1023 characters and the terminator (D4): the string as Quake III 1.11 and
@@ -379,6 +416,7 @@ const GLubyte *gl_caps_string(GLenum name)
         u32 i, n = 0;
         for (i = 0; exts[i].name && !core_only(); i++) {
             const char *s = exts[i].name;
+            if (exts[i].str == X_WGL) continue;     /* the WGL string's alone */
             while (*s && n + 2 < sizeof ext_string) ext_string[n++] = (GLubyte)*s++;
             ext_string[n++] = ' ';
         }
@@ -393,6 +431,80 @@ static int same(const char *a, const char *b)
 {
     while (*a && *a == *b) a++, b++;
     return *a == *b;
+}
+
+/* a before b in byte order */
+static int before(const char *a, const char *b)
+{
+    while (*a && *a == *b) a++, b++;
+    return (unsigned char)*a < (unsigned char)*b;
+}
+
+/* The WGL string (wglGetExtensionsStringARB and _EXT; docs/plans/msaa-plan.md
+ * 3.3): the reported rows that name it, in byte order as Mesa's ICD lists
+ * its own (stw_ext_extensionsstring.c), one space between two names, none
+ * at the end. As GL_EXTENSIONS it names reported rows only, also under
+ * GL_OPT_EXT_TEST, and none under GL_OPT_CORE_ONLY. With the plan's five
+ * names 113 bytes */
+static char wgl_string[256];
+
+const char *gl_caps_wgl_string(void)
+{
+    const char *last = "";
+    u32 n = 0, i;
+    for (;;) {
+        const char *next = NULL;
+        for (i = 0; exts[i].name && !core_only(); i++)
+            if (exts[i].str != X_GL && before(last, exts[i].name) && (!next || before(exts[i].name, next)))
+                next = exts[i].name;
+        if (!next) break;
+        if (n && n + 1 < sizeof wgl_string) wgl_string[n++] = ' ';
+        for (i = 0; next[i] && n + 1 < sizeof wgl_string; i++) wgl_string[n++] = next[i];
+        last = next;
+    }
+    wgl_string[n] = 0;
+    return wgl_string;
+}
+
+/* Pixel formats (rule 1; docs/plans/msaa-plan.md 2, P-D1): the rows the
+ * shell offers, numbered from 1 in this order (DrvDescribePixelFormat). The
+ * buffers underneath the plain formats are the same (Z32_FLOAT with
+ * stencil); the descriptors differ so that ChoosePixelFormat and the
+ * games' own scoring find an exact match (gl/design.md 9). The three plain
+ * formats: depth test, stencil counting, destination alpha blending
+ * (gltest pf; moved here from gl32/icd.c by the plan's WP0) */
+static const struct gl_pf pfs[] = {
+    { 24, 8, 0, "pf" },
+    { 24, 0, 0, "pf" },
+    { 16, 0, 0, "pf" },
+};
+
+/* implemented, not offered yet: the nine formats with samples, each the
+ * twin of a plain one (the same descriptor: it has no field for samples),
+ * after the plain ones (P-D1), at 2, 4 and 8 samples (P-D2). Counted only
+ * under GL_OPT_EXT_TEST, which gl32 never sets, until the msaa group
+ * passes on the card and in the guest (the plan's section 9); they then
+ * move into pfs[] in a commit of this file alone */
+static const struct gl_pf pending_pfs[] = {
+    { 24, 8, 2, "msaa" }, { 24, 0, 2, "msaa" }, { 16, 0, 2, "msaa" },
+    { 24, 8, 4, "msaa" }, { 24, 0, 4, "msaa" }, { 16, 0, 4, "msaa" },
+    { 24, 8, 8, "msaa" }, { 24, 0, 8, "msaa" }, { 16, 0, 8, "msaa" },
+    { 0, 0, 0, NULL },                  /* ends with a NULL test */
+};
+
+u32 gl_caps_pf_count(void)
+{
+    u32 n = sizeof pfs / sizeof pfs[0], i;
+    if (ext_test())
+        for (i = 0; pending_pfs[i].test; i++) n++;
+    return n;
+}
+
+const struct gl_pf *gl_caps_pf(u32 i)
+{
+    u32 plain = sizeof pfs / sizeof pfs[0];
+    if (i < 1 || i > gl_caps_pf_count()) return NULL;
+    return i <= plain ? &pfs[i - 1] : &pending_pfs[i - 1 - plain];
 }
 
 int gl_caps_core(u32 v)

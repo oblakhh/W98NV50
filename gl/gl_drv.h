@@ -32,6 +32,10 @@ struct gl_drawable_desc {
     u32 color;                      /* GL_DRV_COLOR_* */
     u32 depth_bits;                 /* what the pixel format says (0, 16, 24); the buffer is Z32_FLOAT */
     u32 stencil_bits;               /* 0 or 8 */
+    /* the samples a pixel the pixel format names (docs/plans/msaa-plan.md
+     * 3.5, P-D3): 0, none: the driver tab's forced FSAA decides, invisible
+     * to GL, as before. Until the plan's WP2 gl/ takes 0 whatever is given */
+    u32 samples;
 };
 
 /* The process's GL: the channel, the context buffers, the vertex ring.
@@ -81,6 +85,24 @@ gl_proc gl_drv_get_proc(const char *name);
 /* the GL version in force: 11, 12 or 13 (gl/caps.c gl_caps_core; under
  * GL_OPT_EXT_TEST the version built, else the one GL_VERSION names) */
 int gl_drv_core(void);
+
+/* The pixel formats gl/caps.c reports (rule 1; docs/plans/msaa-plan.md
+ * 3.2): format i (1..gl_caps_pf_count()) is gl_caps_pf(i), NULL beyond.
+ * The plain formats first, the ones with samples after them (P-D1), the
+ * latter counted only under GL_OPT_EXT_TEST until they are reported. What
+ * a format's descriptor says beyond these (the desktop's colour, the
+ * flags) is the shell's. Usable before gl_drv_open and after gl_drv_close */
+struct gl_pf {
+    u32 depth, stencil;             /* bits: 24/8, 24/0, 16/0 */
+    u32 samples;                    /* 0: none (WGL_SAMPLES_ARB 0), else 2, 4, 8 */
+    const char *test;               /* the gltest case or scene group that allows the row */
+};
+u32 gl_caps_pf_count(void);
+const struct gl_pf *gl_caps_pf(u32 i);
+/* the WGL extension string (wglGetExtensionsStringARB/EXT; the plan's 3.3):
+ * the reported rows of gl/caps.c that name it, in byte order, one space
+ * between two names; "" when there is none */
+const char *gl_caps_wgl_string(void);
 
 /* Copies the drawable's back buffer to a pitch-linear surface (the
  * desktop for the swap, 4.6; any surface for the card tests): every
