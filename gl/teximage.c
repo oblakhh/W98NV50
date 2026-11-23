@@ -26,24 +26,29 @@
  * leave their texels as they were (their values are undefined, 4.3.2).
  *
  * glGetTexImage (6.1.4): the level copied raw by the 2D engine from its
- * chain into the staging buffer in bands (a 3D level slice by slice, each
- * the source at its offset: a source layer other than 0 is a DATA_ERROR on
- * the card, pushbuf/g3d_tex.h), its texels made RGBA by table 6.1 and
- * packed by the pixel core under the pack state (a 3D level's slices as
- * the images of 4.3.2: the image height and skip images; no pixel
- * transfer: 6.1.4; a luminance is the group's R, as Mesa reads 6.1.4:
- * texgetimage.c; glReadPixels' L = R + G + B is 4.3.2's for the
- * framebuffer).
+ * chain into the staging buffer in bands (tex.c gl_tex_get_rows; a 3D
+ * level slice by slice, each the source at its offset: a source layer
+ * other than 0 is a DATA_ERROR on the card, pushbuf/g3d_tex.h), its
+ * texels made RGBA by table 6.1 and packed by the pixel core under the
+ * pack state (a 3D level's slices as the images of 4.3.2: the image height
+ * and skip images; no pixel transfer: 6.1.4; a luminance is the group's R,
+ * as Mesa reads 6.1.4: texgetimage.c; glReadPixels' L = R + G + B is
+ * 4.3.2's for the framebuffer). A level of S3TC blocks is read as rows of
+ * blocks and decoded by the card's rule (dxtc.c; docs/plans/s3tc-plan.md
+ * D6): what is returned is what the card samples.
  *
  * glGetTexLevelParameter (6.1.3, table 6.18): the width, height and (GL
  * 1.2) depth with the border (a 1D or 2D level's depth 1, 0 when not
  * defined), the internal format as given (1 for a level not defined),
  * the border, and the component sizes of the storage gl/ keeps the base
- * format in (8 bits for every component it has); GL 1.3's
- * GL_TEXTURE_COMPRESSED (false: no level is compressed, texcomp.c) and
- * GL_TEXTURE_COMPRESSED_IMAGE_SIZE (GL_INVALID_OPERATION therefore).
+ * format in (8 bits for every component it has; 4 for an S3TC level, as
+ * Mesa answers for its S3TC formats); GL 1.3's GL_TEXTURE_COMPRESSED (true
+ * for a level of S3TC blocks, texcomp.c) and GL_TEXTURE_COMPRESSED_IMAGE_SIZE
+ * (its blocks' bytes; GL_INVALID_OPERATION on a proxy and on an
+ * uncompressed level).
  */
 #include "tex_int.h"
+#include "dxtc.h"
 #include "pb_nv50.h"
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
@@ -216,6 +221,10 @@ static void copy_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, 
         }
         return;
     }
+    if (gl_th_block(im->hw) != 1) {     /* into an S3TC level: compressing the copy is the plan's WP3 */
+        gl_tc_unencoded(c);
+        return;
+    }
     if (gl_scr.fb != c->dr && !gl_validate(c)) return;     /* the targets bound, the queued draws before */
     dr = c->dr;
     /* the texels inside the interior */
@@ -342,16 +351,56 @@ static u32 get_esize(GLenum type)
     return type == GL_BITMAP ? 0u : gl_px_esize(type);
 }
 
+/* glGetTexImage's rows: each row of the staging copy (texels, or a row of
+ * blocks decoded into its up to four rows of texels) made RGBA by table
+ * 6.1 and packed into the client's image */
+struct get_rows {
+    struct gl_context *c;
+    const struct gl_tex_image *im;
+    GLenum format, type;
+    GLvoid *pixels;
+    u32 three, z, lum, bytes;
+    u8 *line, *rgba;                    /* a staging row copied out; RGBA texel rows (four for blocks) */
+};
+
+/* texel row y of slice z, RGBA, into the client's image */
+static void get_pack(struct get_rows *k, u32 y, u8 *rgba)
+{
+    const struct gl_tex_image *im = k->im;
+    u32 i, bit;
+    u8 *dst = k->three ? (u8 *)gl_px_row3(&k->c->pack, im->w, im->h, k->format, k->type, k->pixels, k->z, y, &bit)
+                       : (u8 *)gl_px_row(&k->c->pack, im->w, im->h, k->format, k->type, k->pixels, y, &bit);
+    /* a luminance is the group's R (above): the pack's L = R + G + B with G = B = 0 */
+    if (k->lum)
+        for (i = 0; i < im->w; i++) rgba[i * 4 + 1] = rgba[i * 4 + 2] = 0;
+    gl_px_pack_rgba8(k->c, &k->c->pack, k->format, k->type, rgba, im->w, dst, 0);   /* no transfer (6.1.4) */
+}
+
+static void get_row(void *ctx, u32 r, const u8 *src)
+{
+    struct get_rows *k = (struct get_rows *)ctx;
+    const struct gl_tex_image *im = k->im;
+    u32 j, n;
+    memcpy(k->line, src, k->bytes);     /* one pass over BAR1 */
+    if (gl_th_block(im->hw) == 1) {
+        gl_tex_stored_to_rgba(im->hw, im->base, k->line, k->rgba, im->w);
+        get_pack(k, r, k->rgba);
+        return;
+    }
+    /* a row of blocks: texel rows 4 r .. 4 r + 3 as the card decodes them
+     * (D6; RGB DXT1's alpha one, table 6.1's for RGB) */
+    n = im->h - 4u * r < 4u ? im->h - 4u * r : 4u;
+    gl_dxt_decode_row(im->hw, k->line, im->w, n, k->rgba, im->w * 4u);
+    for (j = 0; j < n; j++) get_pack(k, 4u * r + j, k->rgba + j * im->w * 4u);
+}
+
 void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum format, GLenum type, GLvoid *pixels)
 {
     struct gl_tex_target tt;
     struct gl_texobj *t;
     struct gl_tex_image *im;
-    const struct g3d_tex_fmt *f;
-    struct g3d_tex_level lv;
-    struct pb *p = gl_scr.pb;
-    u32 nc, e, spitch, band, y0, n, r, off, lum, z, nz, stop;
-    u8 *line;
+    struct get_rows k;
+    u32 nc, e, z, nz, bw;
     GL_OUTSIDE(c);
     if (!gl_tex_target_of(c, target, GL_TT_ANY, 0, &tt)) return;
     if (!gl_tex_level_ok(&tt, level)) {
@@ -367,7 +416,7 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
     if (!gl_px_type_ok(c, format, type)) return;   /* GL 1.2's packed types (6.1.4, 3.6.4 table 3.8) */
     t = tt.obj;
     im = gl_tex_image_of(t, tt.face, (u32)level);
-    if (!im->w || !pixels || gl_scr.lost || !p) return;    /* no image: nothing is written */
+    if (!im->w || !pixels || gl_scr.lost || !gl_scr.pb) return;    /* no image: nothing is written */
     if (!im->in_bo) {
         if (!(t->logged & 8)) {
             t->logged |= 8;
@@ -376,55 +425,40 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
         }
         return;
     }
-    f = gl_tex_fmt(im->hw);
-    off = gl_tex_level_of(t, tt.face, (u32)level, &lv);
+    bw = gl_th_block(im->hw);
+    k.c = c;
+    k.im = im;
+    k.format = format;
+    k.type = type;
+    k.pixels = pixels;
+    k.three = tt.dims == 3;
+    k.lum = format == GL_LUMINANCE || format == GL_LUMINANCE_ALPHA;
+    k.bytes = (im->w + bw - 1u) / bw * gl_tex_fmt(im->hw)->bpb;
     nz = tt.dims == 3 ? im->d : 1;
-    lum = format == GL_LUMINANCE || format == GL_LUMINANCE_ALPHA;
-    spitch = pitch_of(im->w, f->bpb);
-    band = GL_STAGING_SIZE / spitch;
-    if (!(line = (u8 *)gl_alloc(im->w * 8u))) {
+    /* a staging row (at most 4 w + 12 bytes), then RGBA rows (one, or four of blocks) */
+    if (!(k.line = (u8 *)gl_alloc(im->w * 4u + 16u + im->w * 4u * bw))) {
         gl_error(c, GL_OUT_OF_MEMORY);
         return;
     }
+    k.rgba = k.line + im->w * 4u + 16u;
     /* rows in increasing t, the first texel row first (6.1.4); a 3D
-     * level's slices in increasing r, each an image of 4.3.2. A slice is
-     * the 2D engine's source at its offset (layer 0) */
-    for (z = 0, stop = 0; z < nz && !stop; z++)
-    for (y0 = 0; y0 < im->h; y0 += n) {
-        n = im->h - y0 < band ? im->h - y0 : band;
-        pb_space(p, 2 + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_WORDS);
-        pb_method1(p, S3D, NV50_3D_GRAPH_SERIALIZE, 0);    /* the uploads and copies queued before have landed */
-        pb_nv50_2d_surface(p, 0, gl_scr.staging.gpu, spitch, im->w, n, f->copy);
-        pb_nv50_2d_surface_tiled3d(p, 1, t->bo.gpu + off + g3d_tex_zslice(&lv, z), lv.tile_mode, lv.depth, 0, lv.bx,
-                                   lv.by, f->copy);
-        pb_nv50_2d_blit(p, 0, 0, im->w, n, 0, y0);
-        if (gl_idle()) {
-            stop = 1;
-            break;
-        }
-        for (r = 0; r < n; r++) {
-            u8 *rgba = line + im->w * 4u;
-            memcpy(line, (const u8 *)gl_scr.staging.cpu + (u64)r * spitch, im->w * f->bpb);
-            u32 i, bit;
-            u8 *dst = tt.dims == 3 ? (u8 *)gl_px_row3(&c->pack, im->w, im->h, format, type, pixels, z, y0 + r, &bit)
-                                   : (u8 *)gl_px_row(&c->pack, im->w, im->h, format, type, pixels, y0 + r, &bit);
-            gl_tex_stored_to_rgba(im->hw, im->base, line, rgba, im->w);
-            /* a luminance is the group's R (above): the pack's L = R + G + B with G = B = 0 */
-            if (lum)
-                for (i = 0; i < im->w; i++) rgba[i * 4 + 1] = rgba[i * 4 + 2] = 0;
-            gl_px_pack_rgba8(c, &c->pack, format, type, rgba, im->w, dst, 0);   /* no transfer (6.1.4) */
-        }
+     * level's slices in increasing r, each an image of 4.3.2 */
+    for (z = 0; z < nz; z++) {
+        k.z = z;
+        if (gl_tex_get_rows(t, tt.face, (u32)level, z, get_row, &k)) break;
     }
-    gl_free(line);
+    gl_free(k.line);
 }
 
 /* ------------------------------------------------------------ glGetTexLevelParameter */
 
-/* the bits of component pname that storage th keeps of base format `base` */
+/* the bits of component pname that storage th keeps of base format
+ * `base`: 8 a component, and 4 for the S3TC storages (Mesa's approximate
+ * answer for its S3TC formats, format_info.py get_channel_bits; 6.1.3 asks
+ * for the actual resolution, which a block format has none of) */
 static GLint comp_size(u32 th, u32 base, GLenum pname)
 {
-    int r = 0, g = 0, b = 0, al = 0, l = 0, i = 0;
-    (void)th;                           /* every storage keeps 8 bits a component */
+    int r = 0, g = 0, b = 0, al = 0, l = 0, i = 0, n = gl_th_block(th) == 4 ? 4 : 8;
     switch (base) {
     case GL_BASE_ALPHA: al = 1; break;
     case GL_BASE_LUMINANCE: l = 1; break;
@@ -434,12 +468,12 @@ static GLint comp_size(u32 th, u32 base, GLenum pname)
     case GL_BASE_RGBA: r = g = b = al = 1; break;
     }
     switch (pname) {
-    case GL_TEXTURE_RED_SIZE: return r ? 8 : 0;
-    case GL_TEXTURE_GREEN_SIZE: return g ? 8 : 0;
-    case GL_TEXTURE_BLUE_SIZE: return b ? 8 : 0;
-    case GL_TEXTURE_ALPHA_SIZE: return al ? 8 : 0;
-    case GL_TEXTURE_LUMINANCE_SIZE: return l ? 8 : 0;
-    default: return i ? 8 : 0;          /* GL_TEXTURE_INTENSITY_SIZE */
+    case GL_TEXTURE_RED_SIZE: return r ? n : 0;
+    case GL_TEXTURE_GREEN_SIZE: return g ? n : 0;
+    case GL_TEXTURE_BLUE_SIZE: return b ? n : 0;
+    case GL_TEXTURE_ALPHA_SIZE: return al ? n : 0;
+    case GL_TEXTURE_LUMINANCE_SIZE: return l ? n : 0;
+    default: return i ? n : 0;          /* GL_TEXTURE_INTENSITY_SIZE */
     }
 }
 
@@ -473,14 +507,18 @@ static int level_param(struct gl_context *c, GLenum target, GLint level, GLenum 
     case GL_TEXTURE_LUMINANCE_SIZE: case GL_TEXTURE_INTENSITY_SIZE:
         *v = im->w ? comp_size(im->hw, im->base, pname) : 0;
         return 1;
-    case GL_TEXTURE_COMPRESSED:         /* GL 1.3 (table 6.19; texcomp.c, X3: never) */
+    case GL_TEXTURE_COMPRESSED:         /* GL 1.3 (table 6.19; texcomp.c: a level of S3TC blocks) */
         if (!gl_caps_core(13)) break;
         *v = gl_tc_level_compressed(im) ? GL_TRUE : GL_FALSE;
         return 1;
     case GL_TEXTURE_COMPRESSED_IMAGE_SIZE:  /* 6.1.3: not on a proxy, nor on a level stored uncompressed */
         if (!gl_caps_core(13)) break;
-        gl_error(c, GL_INVALID_OPERATION);
-        return 0;
+        if (!tt.obj || !gl_tc_level_compressed(im)) {
+            gl_error(c, GL_INVALID_OPERATION);
+            return 0;
+        }
+        *v = (GLint)gl_tc_level_size(im);
+        return 1;
     }
     gl_error(c, GL_INVALID_ENUM);
     return 0;

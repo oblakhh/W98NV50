@@ -618,7 +618,7 @@ struct gl_context {
 #define GL_LOG_Q        0x08u       /* glTexCoord4 with q != 1 */
 #define GL_LOG_TEX1D    0x10u       /* 1D textures */
 #define GL_LOG_TEXBORDER 0x20u      /* a texture image with a border */
-#define GL_LOG_TEXFMT   0x40u       /* free (was the cube map proxy, built since docs/history/plans/gl13-plan.md WP6) */
+#define GL_LOG_TEXFMT   0x40u       /* an image into an S3TC level not compressed (texcomp.c gl_tc_unencoded) */
 #define GL_LOG_ARRBIG   0x80u       /* an array draw larger than the ring gives one draw: expanded */
 #define GL_LOG_READBITMAP 0x4000u   /* glReadPixels of stencil indices as GL_BITMAP */
 #define GL_LOG_UNITNUM  0x8000u     /* glMultiTexCoordARB with a unit's number as its target */

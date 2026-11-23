@@ -21,7 +21,12 @@
  * alpha reads one), luminance, alpha and intensity as one byte and
  * luminance-alpha as two, sampled through the TIC's swizzles as Mesa's
  * nv50_formats.c rows L8_UNORM, A8_UNORM, I8_UNORM and L8A8_UNORM
- * describe them. A level whose size does not follow the chain's level 0
+ * describe them. The S3TC formats (texcomp.c) are stored as their 4x4
+ * blocks of 8 or 16 bytes (G3D_TF_DXT1_RGB, _DXT1, _DXT3, _DXT5): the same
+ * layout with a block for a texel (g3d_tex_level's bw 4; a level of 1 or 2
+ * texels is one block), uploaded and read back as rows of blocks, each
+ * block 2 or 4 RAW32 pixels of the 2D engine's copy (gl-gpu gdxt, the
+ * plan's T4 and T5). A level whose size does not follow the chain's level 0
  * is recorded (it makes the texture incomplete, as GL says) but has no
  * place in the chain; re-specifying level 0 with another size or texel
  * size makes a new chain and drops the other levels from it (logged once
@@ -159,7 +164,7 @@ static u32 th_of(u32 base)
 
 /* table 3.16: the base format of an internal format, 0 if it is none
  * (and, while GL 1.3 is in force, table 3.18's six generic compressed
- * formats: their base formats) */
+ * formats and the specific ones in force: their base formats) */
 u32 gl_tex_base_of(GLint f)
 {
     switch (f) {
@@ -179,7 +184,7 @@ u32 gl_tex_base_of(GLint f)
     case GL_RGBA12: case GL_RGBA16:
         return GL_BASE_RGBA;
     }
-    return gl_tc_generic_base(f);       /* GL 1.3's generic compressed formats (table 3.18; texcomp.c) */
+    return gl_tc_base(f);               /* GL 1.3's compressed formats (tables 3.17, 3.18; texcomp.c) */
 }
 
 /* the components of a pixel of client format f (3.6.3; GL_EXT_bgra's two
@@ -718,6 +723,15 @@ static void m1(struct pb *p, u32 mthd, u32 v)
     pb_method1(p, S3D, mthd, v);
 }
 
+/* storages a and b lay a chain out alike: the bytes of a texel or block
+ * and the block (an RGBA8 and an RGBX8 chain, a DXT1 and an RGB DXT1, a
+ * DXT3 and a DXT5 one) */
+static int same_layout(u32 a, u32 b)
+{
+    const struct g3d_tex_fmt *x = gl_tex_fmt(a), *y = gl_tex_fmt(b);
+    return x->bpb == y->bpb && x->bw == y->bw;
+}
+
 /* the bytes a 3D chain of level 0 w x h x d in storage th takes */
 static u32 size3d(u32 th, u32 w, u32 h, u32 d)
 {
@@ -784,7 +798,7 @@ int gl_tex_put_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, u32 x, u32 y, u32
     struct pb *p = gl_scr.pb;
     struct g3d_tex_level lv;
     u32 off = gl_tex_level_of(t, fc, l, &lv), spitch = (w * f->bpb + 63u) & ~63u;
-    u32 band, y0, n, r;
+    u32 band, y0, n, r, ppb = f->bpb / f->cpb;   /* the raw copy's pixels a texel or block (a DXT block: 2 or 4) */
     if (!w || !h) return 0;
     /* slice z of a 3D level: the 2D engine's destination at the slice's
      * offset with the level's tile mode and depth (pushbuf/g3d_tex.h); a
@@ -802,12 +816,36 @@ int gl_tex_put_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, u32 x, u32 y, u32
         for (r = 0; r < n; r++) row(ctx, y0 + r, dst + r * spitch);
         (void)*(volatile u8 *)(dst + (n - 1) * spitch);   /* the rows land before the kick's write */
         pb_space(p, 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_WORDS);
-        pb_nv50_2d_surface_tiled3d(p, 0, t->bo.gpu + off, lv.tile_mode, lv.depth, 0, lv.bx, lv.by, f->copy);
-        pb_nv50_2d_surface(p, 1, src, spitch, w, n, f->copy);
-        pb_nv50_2d_blit(p, x, y + y0, w, n, 0, 0);
+        pb_nv50_2d_surface_tiled3d(p, 0, t->bo.gpu + off, lv.tile_mode, lv.depth, 0, lv.bx * ppb, lv.by, f->copy);
+        pb_nv50_2d_surface(p, 1, src, spitch, w * ppb, n, f->copy);
+        pb_nv50_2d_blit(p, x * ppb, y + y0, w * ppb, n, 0, 0);
     }
     t->batch = gl_scr.batch;
     gl_scr.tex_flush = 1;
+    return 0;
+}
+
+int gl_tex_get_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, gl_tex_get_fn row, void *ctx)
+{
+    const struct g3d_tex_fmt *f = gl_tex_fmt(image(t, fc, l)->hw);
+    struct pb *p = gl_scr.pb;
+    struct g3d_tex_level lv;
+    u32 off = gl_tex_level_of(t, fc, l, &lv), ppb = f->bpb / f->cpb, spitch, band, y0, n, r;
+    spitch = (lv.bx * f->bpb + 63u) & ~63u;
+    band = GL_STAGING_SIZE / spitch;
+    /* a slice of a 3D level is the source at its offset, layer 0 (a source
+     * layer other than 0 is a DATA_ERROR on the card, pushbuf/g3d_tex.h) */
+    off += g3d_tex_zslice(&lv, z);
+    for (y0 = 0; y0 < lv.by; y0 += n) {
+        n = lv.by - y0 < band ? lv.by - y0 : band;
+        pb_space(p, 2 + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_WORDS);
+        m1(p, NV50_3D_GRAPH_SERIALIZE, 0);      /* the uploads and copies queued before have landed */
+        pb_nv50_2d_surface(p, 0, gl_scr.staging.gpu, spitch, lv.bx * ppb, n, f->copy);
+        pb_nv50_2d_surface_tiled3d(p, 1, t->bo.gpu + off, lv.tile_mode, lv.depth, 0, lv.bx * ppb, lv.by, f->copy);
+        pb_nv50_2d_blit(p, 0, 0, lv.bx * ppb, n, 0, y0);
+        if (gl_idle()) return 1;
+        for (r = 0; r < n; r++) row(ctx, y0 + r, (const u8 *)gl_scr.staging.cpu + (u64)r * spitch);
+    }
     return 0;
 }
 
@@ -864,6 +902,10 @@ static int upload(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 
         if (k.ps.image_height <= 0) k.ps.image_height = (GLint)ih;
     }
     k.th = image(t, fc, l)->hw;
+    if (gl_th_block(k.th) != 1) {       /* an image into an S3TC level: compressing it is the plan's WP3 */
+        gl_tc_unencoded(c);
+        return 0;
+    }
     k.w = w;
     k.iw = iw;
     k.ih = ih;
@@ -1115,7 +1157,9 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
         gl_error(c, GL_INVALID_VALUE);
         return NULL;
     }
-    internal = gl_tc_internal(internal);    /* a generic compressed format: its base format (3.8.1, X3) */
+    /* a generic compressed format: its base format; an S3TC one in 1D, 3D or
+     * with a border likewise (3.8.1; texcomp.c) */
+    internal = gl_tc_internal(internal, dims, border);
     t = tt.obj;
     max = tt.max;
     face = tt.face;
@@ -1135,7 +1179,7 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
         gl_error(c, e);
         return NULL;
     }
-    th = th_of(base);
+    if ((th = gl_tc_storage(internal)) == GL_TH_COUNT) th = th_of(base);    /* an S3TC format: its blocks */
     /* a size beyond the level's largest is an error, but a proxy the level
      * could not hold is zeroed (3.8.1); a 3D proxy also when the chain its
      * level implies would take more than GL_3D_BYTES, the cube map proxy
@@ -1175,7 +1219,7 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
      * level 0 makes one for the size it implies */
     if (level == 0) {
         if (!t->bo.handle || t->w0 != (u32)iw || t->h0 != (u32)ih || (three && t->d0 != (u32)id) ||
-            gl_tex_fmt(t->chain_hw)->bpb != gl_tex_fmt(th)->bpb) {
+            !same_layout(t->chain_hw, th)) {
             if (chain_alloc(c, t, (u32)iw, (u32)ih, (u32)id, th)) {
                 memset(im, 0, sizeof *im);
                 return NULL;
@@ -1195,7 +1239,7 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
             memset(im, 0, sizeof *im);
             return NULL;
         }
-        ok = t->bo.handle && (u32)level < t->nlvl && gl_tex_fmt(t->chain_hw)->bpb == gl_tex_fmt(th)->bpb &&
+        ok = t->bo.handle && (u32)level < t->nlvl && same_layout(t->chain_hw, th) &&
              (t->w0 >> level ? t->w0 >> level : 1) == (u32)iw && (t->h0 >> level ? t->h0 >> level : 1) == (u32)ih &&
              (!three || (t->d0 >> level ? t->d0 >> level : 1) == (u32)id);
         if (!ok && !(t->logged & 2)) {
@@ -1997,8 +2041,8 @@ static void border_hw(u32 th, const GLfloat *b, float *o)
     case GL_TH_L8: o[0] = o[1] = o[2] = b[0]; o[3] = 1.0f; break;
     case GL_TH_I8: o[0] = o[1] = o[2] = o[3] = b[0]; break;
     case GL_TH_LA8: o[0] = o[1] = o[2] = b[0]; o[3] = b[3]; break;
-    case GL_TH_RGBX8: o[0] = b[0]; o[1] = b[1]; o[2] = b[2]; o[3] = 1.0f; break;
-    default: o[0] = b[0]; o[1] = b[1]; o[2] = b[2]; o[3] = b[3]; break;
+    case GL_TH_RGBX8: case GL_TH_DXT1_RGB: o[0] = b[0]; o[1] = b[1]; o[2] = b[2]; o[3] = 1.0f; break;
+    default: o[0] = b[0]; o[1] = b[1]; o[2] = b[2]; o[3] = b[3]; break;     /* RGBA8 and RGBA DXT1, DXT3, DXT5 */
     }
 }
 

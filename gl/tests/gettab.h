@@ -415,9 +415,9 @@ static const struct gt_row gt_rows[] = {
     /* 1.3 table 6.24: the compression hint (5.6) */
     GT_ONE(GL_TEXTURE_COMPRESSION_HINT, GT_E, GO_GET, 0, GL_DONT_CARE),
     /* 1.3 tables 6.26-6.27: the implementation-dependent values: the units and the cube maps' size (1.3's
-     * minima 2 and 16), the compressed formats (none: X3; the list's count is the number's, so gl/'s
-     * is empty and the walks judge another GL's themselves), the multisample buffers of the pixel format
-     * (none: X4) */
+     * minima 2 and 16), the compressed formats (the list's count is the number's: test_gl_get and the
+     * walks judge it by the number; gl/'s are S3TC's three while their row is in force), the multisample
+     * buffers of the pixel format (none: X4) */
     GT_ONE(GL_MAX_TEXTURE_UNITS, GT_I, GO_CAPS, GT_MIN, 2),
     GT_ONE(GL_MAX_CUBE_MAP_TEXTURE_SIZE, GT_I, GO_CAPS, GT_MIN, 16),
     GT_ONE(GL_NUM_COMPRESSED_TEXTURE_FORMATS, GT_I, GO_GET, GT_MIN, 0),

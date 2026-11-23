@@ -10,9 +10,13 @@
  * the image height and skip images, sub-images, borders (X2), the chain,
  * glGetTexImage, glCopyTexSubImage3D, proxies, the errors of 1.2.1 3.8.1
  * and 3.8.2, the TIC and TSC entries, the program, the enables' order and
- * GL_TEXTURE_BIT. */
+ * GL_TEXTURE_BIT. GL 1.3's compressed commands with no format in force,
+ * then S3TC's storage and raw path (docs/plans/s3tc-plan.md WP2): the
+ * blocks in the fake's layout, sub-images, both read-backs, the level
+ * parameters, proxies, cube faces, lists, the ARB names, every error. */
 #include "gltest.h"
 #include "tex_int.h"
+#include "dxtref.h"
 #include "ir/ir.h"
 
 static GLenum err(void)
@@ -303,7 +307,9 @@ static void levels(void)
 }
 
 /* GL 1.3's compressed textures (3.8.1, 3.8.3, 6.1.3, 6.1.4;
- * docs/history/plans/gl13-plan.md WP6, X3: no specific format). While 1.3 is in
+ * docs/history/plans/gl13-plan.md WP6) with no specific format in force:
+ * the S3TC rows pending and GL_OPT_EXT_TEST off, as the guest runs before
+ * the rows are reported (s3tc() below has them). While 1.3 is in
  * force the six generic formats are internal formats of glTexImage1D/2D/3D
  * and glCopyTexImage1D/2D (and proxies): stored as their base formats
  * (the storage, the component sizes), GL_TEXTURE_INTERNAL_FORMAT the
@@ -335,9 +341,9 @@ static void compressed(void)
     GLint v[4] = { -7, -7, -7, -7 };
     u32 i;
     int core13;
-    setup_opts = GL_OPT_EXT_TEST;
-    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     setup_opts = 0;
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECK(!gl_has_s3tc() && !gl_has_s3names());
     core13 = gl_caps_core(13);
     for (i = 0; i < sizeof img; i++) img[i] = (u8)(i * 13u + 5u);
     G(BindTexture)(GL_TEXTURE_2D, 5);
@@ -922,6 +928,307 @@ static void tex3d_draw(void)
     teardown();
 }
 
+/* S3TC's storage and raw path (docs/plans/s3tc-plan.md WP2; GL 1.3 3.8.3,
+ * 6.1.3, 6.1.4, GL_EXT_texture_compression_s3tc, GL_S3_s3tc,
+ * GL_ARB_texture_compression) with the rows pending under GL_OPT_EXT_TEST:
+ * glCompressedTexImage2D's blocks in the fake's block-linear layout (2D
+ * levels down to 1x1, cube faces, the S3 names), glCompressedTexSubImage2D
+ * at block offsets, glGetCompressedTexImage's bytes and
+ * glGetTexImage's decode (dxtref's card model), the level parameters,
+ * proxies, D7's base formats for 1D, 3D and bordered images, the TIC's
+ * format, completeness, a list, the ARB entries, and every error of 3.8.3
+ * and the extension. Nothing here is encoded (WP3) */
+static u8 *s3_stored(struct gl_texobj *t, u32 fc, u32 l, u32 bx, u32 by)
+{
+    const struct g3d_tex_fmt *f = gl_tex_fmt(t->chain_hw);
+    struct g3d_tex_level lv;
+    u32 off = g3d_tex_level(f, t->w0, t->h0, l, &lv) + fc * t->face_stride;
+    u8 *base = (u8 *)fake_cpu(&F, t->bo.gpu);
+    return base ? base + off + fake_surf_off(lv.pitch, f->bpb, lv.tile_mode, bx, by) : NULL;
+}
+
+/* blocks of a w x h level in their client order, each byte naming its block and the seed */
+static void s3_blocks(u8 *d, u32 w, u32 h, u32 bytes, u32 seed)
+{
+    u32 n = (w + 3) / 4 * ((h + 3) / 4) * bytes, i;
+    for (i = 0; i < n; i++) d[i] = (u8)(i * 7u + seed * 31u + (i / bytes) * 13u + 1u);
+}
+
+/* the level's blocks in the fake's layout are d (the client's order) */
+static int s3_level_is(struct gl_texobj *t, u32 fc, u32 l, const u8 *d, u32 w, u32 h, u32 bytes)
+{
+    u32 nbx = (w + 3) / 4, nby = (h + 3) / 4, x, y;
+    int bad = 0;
+    G(Finish)();
+    for (y = 0; y < nby; y++)
+        for (x = 0; x < nbx; x++) {
+            const u8 *s = s3_stored(t, fc, l, x, y);
+            if (!s || memcmp(s, d + (y * nbx + x) * bytes, bytes)) bad++;
+        }
+    return bad;
+}
+
+static void s3tc(void)
+{
+    gl_pfn_CompressedTexImage2D ci2 = (gl_pfn_CompressedTexImage2D)gl_ext_table[GL_X_CompressedTexImage2D];
+    gl_pfn_CompressedTexImage1D ci1 = (gl_pfn_CompressedTexImage1D)gl_ext_table[GL_X_CompressedTexImage1D];
+    gl_pfn_CompressedTexImage3D ci3 = (gl_pfn_CompressedTexImage3D)gl_ext_table[GL_X_CompressedTexImage3D];
+    gl_pfn_CompressedTexSubImage2D cs2 = (gl_pfn_CompressedTexSubImage2D)gl_ext_table[GL_X_CompressedTexSubImage2D];
+    gl_pfn_CompressedTexSubImage1D cs1 = (gl_pfn_CompressedTexSubImage1D)gl_ext_table[GL_X_CompressedTexSubImage1D];
+    gl_pfn_CompressedTexSubImage3D cs3 = (gl_pfn_CompressedTexSubImage3D)gl_ext_table[GL_X_CompressedTexSubImage3D];
+    gl_pfn_GetCompressedTexImage gci = (gl_pfn_GetCompressedTexImage)gl_ext_table[GL_X_GetCompressedTexImage];
+    gl_pfn_CompressedTexImage2DARB ci2a = (gl_pfn_CompressedTexImage2DARB)gl_ext_table[GL_X_CompressedTexImage2DARB];
+    gl_pfn_GetCompressedTexImageARB gcia = (gl_pfn_GetCompressedTexImageARB)gl_ext_table[GL_X_GetCompressedTexImageARB];
+    static const struct { GLenum f; u32 th, bytes, base; int ref; } fm[4] = {
+        { GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_TH_DXT1_RGB, 8, GL_BASE_RGB, DXTREF_DXT1_RGB },
+        { GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, GL_TH_DXT1, 8, GL_BASE_RGBA, DXTREF_DXT1 },
+        { GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, GL_TH_DXT3, 16, GL_BASE_RGBA, DXTREF_DXT3 },
+        { GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_TH_DXT5, 16, GL_BASE_RGBA, DXTREF_DXT5 },
+    };
+    static u8 d[64 * 64], out[64 * 64 + 64], px[32 * 32 * 4 + 64];
+    struct gl_texobj *t;
+    GLint v[4] = { -7, -7, -7, -7 };
+    u32 i, l, k, x, y;
+    int bad;
+    setup_opts = GL_OPT_EXT_TEST;       /* the S3TC rows pending, as gl-gpu runs them */
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    setup_opts = 0;
+    CHECK(gl_has_s3tc() && gl_has_s3names() && gl_caps_core(13) && ci2a && gcia);
+    G(GetIntegerv)(GL_NUM_COMPRESSED_TEXTURE_FORMATS, v);
+    G(GetIntegerv)(GL_COMPRESSED_TEXTURE_FORMATS, v + 1);
+    CHECKF(err() == GL_NO_ERROR && v[0] == 3 && v[1] == GL_COMPRESSED_RGB_S3TC_DXT1_EXT &&
+           v[2] == GL_COMPRESSED_RGBA_S3TC_DXT3_EXT && v[3] == GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, "%d: %x %x %x", v[0], v[1],
+           v[2], v[3]);
+    G(BindTexture)(GL_TEXTURE_2D, 11);
+    t = C->bound[0];
+    /* each format: a 16 x 16 chain to 1 x 1, every level's blocks where the layout puts them */
+    for (i = 0; i < 4; i++) {
+        for (l = 0; l < 5; l++) {
+            u32 w = 16u >> l;
+            s3_blocks(d, w, w, fm[i].bytes, i * 8 + l);
+            ci2(GL_TEXTURE_2D, (GLint)l, fm[i].f, (GLsizei)w, (GLsizei)w, 0, (GLsizei)((w + 3) / 4 * ((w + 3) / 4) * fm[i].bytes), d);
+            CHECKF(err() == GL_NO_ERROR && t->img[l].w == w && t->img[l].hw == fm[i].th && t->img[l].in_bo &&
+                   t->img[l].internal == (GLint)fm[i].f && t->img[l].base == fm[i].base, "%x level %u", fm[i].f, l);
+            CHECKF(!s3_level_is(t, 0, l, d, w, w, fm[i].bytes), "%x level %u: the blocks", fm[i].f, l);
+        }
+        CHECK(t->chain_hw == fm[i].th && t->nlvl == 5 && t->w0 == 16);
+        CHECK(lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED) == GL_TRUE &&
+              lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED_IMAGE_SIZE) == (GLint)(16 * fm[i].bytes) &&
+              lvp(GL_TEXTURE_2D, 4, GL_TEXTURE_COMPRESSED_IMAGE_SIZE) == (GLint)fm[i].bytes &&
+              lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT) == (GLint)fm[i].f &&
+              lvp(GL_TEXTURE_2D, 3, GL_TEXTURE_WIDTH) == 2 && lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_RED_SIZE) == 4 &&
+              lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_ALPHA_SIZE) == (fm[i].base == GL_BASE_RGB ? 0 : 4) &&
+              lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_LUMINANCE_SIZE) == 0 && err() == GL_NO_ERROR);
+        /* glGetCompressedTexImage: the level's bytes as given, tightly; level 4 (1 x 1) one block */
+        for (l = 0; l < 5; l++) {
+            u32 w = 16u >> l, n = (w + 3) / 4 * ((w + 3) / 4) * fm[i].bytes;
+            s3_blocks(d, w, w, fm[i].bytes, i * 8 + l);
+            memset(out, 0x5a, sizeof out);
+            gci(GL_TEXTURE_2D, (GLint)l, out);
+            CHECKF(err() == GL_NO_ERROR && !memcmp(out, d, n) && out[n] == 0x5a, "%x level %u read back", fm[i].f, l);
+        }
+        /* glGetTexImage: the card's decode of each texel (dxtref), level 0 and the 2 x 2 level */
+        for (l = 0; l < 5; l += 3) {
+            u32 w = 16u >> l;
+            s3_blocks(d, w, w, fm[i].bytes, i * 8 + l);
+            memset(px, 0x5a, sizeof px);
+            G(GetTexImage)(GL_TEXTURE_2D, (GLint)l, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            for (y = 0, bad = 0; y < w; y++)
+                for (x = 0; x < w; x++) {
+                    u8 want[4];
+                    dxtref_texel(fm[i].ref, DXTREF_CARD, d, (int)w, (int)x, (int)y, want);
+                    if (memcmp(px + (y * w + x) * 4, want, 4)) bad++;
+                }
+            CHECKF(err() == GL_NO_ERROR && !bad && px[w * w * 4] == 0x5a, "%x level %u glGetTexImage: %d texels", fm[i].f,
+                   l, bad);
+        }
+        /* as luminance: R (6.1.4, Mesa's reading) */
+        s3_blocks(d, 16, 16, fm[i].bytes, i * 8);
+        G(GetTexImage)(GL_TEXTURE_2D, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, px);
+        for (y = 0, bad = 0; y < 16; y++)
+            for (x = 0; x < 16; x++) {
+                u8 want[4];
+                dxtref_texel(fm[i].ref, DXTREF_CARD, d, 16, (int)x, (int)y, want);
+                bad += px[y * 16 + x] != want[0];
+            }
+        CHECKF(err() == GL_NO_ERROR && !bad, "%x as GL_LUMINANCE: %d", fm[i].f, bad);
+    }
+    /* the TIC entry takes the storage's format (DXT5's, the last) and the texture is complete */
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    G(Enable)(GL_TEXTURE_2D);
+    draw_tri();
+    CHECK(C->unit_on[0] && t->tic >= 0 && tic_words((u32)t->tic)[0] == g3d_tex_fmts[G3D_TF_DXT5].tic0);
+    /* sub-images: block (1, 1) of level 0, then the 2 x 2 level whole (its width reached) */
+    s3_blocks(d, 16, 16, 16, 24);
+    for (k = 0; k < 16; k++) out[k] = (u8)(0xc0 + k);
+    cs2(GL_TEXTURE_2D, 0, 4, 4, 4, 4, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, out);
+    CHECK(err() == GL_NO_ERROR);
+    memcpy(d + (1 * 4 + 1) * 16, out, 16);
+    CHECK(!s3_level_is(t, 0, 0, d, 16, 16, 16));
+    /* 8 x 4 at (8, 12): blocks (2, 3) and (3, 3) */
+    for (k = 0; k < 32; k++) out[k] = (u8)(0x80 + k);
+    cs2(GL_TEXTURE_2D, 0, 8, 12, 8, 4, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 32, out);
+    CHECK(err() == GL_NO_ERROR);
+    memcpy(d + (3 * 4 + 2) * 16, out, 32);
+    CHECK(!s3_level_is(t, 0, 0, d, 16, 16, 16));
+    s3_blocks(d, 2, 2, 16, 99);
+    cs2(GL_TEXTURE_2D, 3, 0, 0, 2, 2, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, d);
+    CHECK(err() == GL_NO_ERROR && !s3_level_is(t, 0, 3, d, 2, 2, 16));
+    cs2(GL_TEXTURE_2D, 4, 0, 0, 1, 1, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, d);
+    CHECK(err() == GL_NO_ERROR && !s3_level_is(t, 0, 4, d, 1, 1, 16));
+    /* the sub-image errors: the block rule, the format, the bounds, the size, other dimensionalities */
+    cs2(GL_TEXTURE_2D, 0, 2, 0, 4, 4, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, out);
+    CHECK(err() == GL_INVALID_OPERATION);   /* xoffset not a multiple of 4 */
+    cs2(GL_TEXTURE_2D, 0, 0, 4, 2, 4, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, out);
+    CHECK(err() == GL_INVALID_OPERATION);   /* width 2 short of the edge */
+    cs2(GL_TEXTURE_2D, 0, 12, 14, 4, 2, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, out);
+    CHECK(err() == GL_INVALID_OPERATION);   /* yoffset 14 */
+    cs2(GL_TEXTURE_2D, 1, 4, 6, 4, 2, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, out);
+    CHECK(err() == GL_INVALID_OPERATION);   /* yoffset 6 */
+    cs2(GL_TEXTURE_2D, 1, 4, 4, 4, 4, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, out);
+    CHECK(err() == GL_NO_ERROR);            /* level 1's last block */
+    cs2(GL_TEXTURE_2D, 0, 0, 0, 4, 4, GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, 16, out);
+    CHECK(err() == GL_INVALID_OPERATION);   /* another format than the level's */
+    cs2(GL_TEXTURE_2D, 0, 12, 12, 8, 4, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 32, out);
+    CHECK(err() == GL_INVALID_VALUE);       /* beyond the level */
+    cs2(GL_TEXTURE_2D, 0, -4, 0, 4, 4, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, out);
+    CHECK(err() == GL_INVALID_VALUE);
+    cs2(GL_TEXTURE_2D, 0, 0, 0, 4, 4, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 8, out);
+    CHECK(err() == GL_INVALID_VALUE);       /* imageSize */
+    cs2(GL_TEXTURE_2D, 5, 0, 0, 4, 4, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, out);
+    CHECK(err() == GL_INVALID_OPERATION);   /* level 5: not defined */
+    cs2(GL_TEXTURE_2D, 0, 0, 0, 4, 4, GL_COMPRESSED_RGBA, 16, out);
+    CHECK(err() == GL_INVALID_ENUM);
+    cs1(GL_TEXTURE_1D, 0, 0, 4, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 8, out);
+    CHECK(err() == GL_INVALID_ENUM);        /* the extension: S3TC is 2D only */
+    cs3(GL_TEXTURE_3D, 0, 0, 0, 0, 4, 4, 1, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, out);
+    CHECK(err() == GL_INVALID_ENUM);
+    /* the image errors */
+    ci2(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, 16, 1, 256, d);
+    CHECK(err() == GL_INVALID_OPERATION);   /* a border */
+    ci2(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, 16, 0, 255, d);
+    CHECK(err() == GL_INVALID_VALUE);       /* imageSize */
+    ci2(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 2, 2, 0, 2, d);
+    CHECK(err() == GL_INVALID_VALUE);       /* w * h / 2 for 2 x 2 (UT 436's rule): one block is 8 bytes */
+    ci2(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 12, 16, 0, 192, d);
+    CHECK(err() == GL_INVALID_VALUE);       /* not a power of two (3.8.1) */
+    ci2(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, 16, 2, 256, d);
+    CHECK(err() == GL_INVALID_VALUE);
+    ci2(GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB, 0, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, 8, 0, 128, d);
+    CHECK(err() == GL_INVALID_VALUE);       /* a face is square */
+    ci2(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA, 16, 16, 0, 256, d);
+    CHECK(err() == GL_INVALID_ENUM);
+    ci2(GL_TEXTURE_3D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, 16, 0, 256, d);
+    CHECK(err() == GL_INVALID_ENUM);
+    ci1(GL_TEXTURE_1D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 16, 0, 64, d);
+    CHECK(err() == GL_INVALID_ENUM);
+    ci3(GL_TEXTURE_3D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 4, 4, 4, 0, 64, d);
+    CHECK(err() == GL_INVALID_ENUM);
+    CHECK(t->img[0].internal == GL_COMPRESSED_RGBA_S3TC_DXT5_EXT && t->img[0].w == 16);
+    /* glGetCompressedTexImage of an uncompressed level; GL_TEXTURE_COMPRESSED_IMAGE_SIZE of it */
+    G(BindTexture)(GL_TEXTURE_2D, 12);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    memset(out, 0x5a, 16);
+    gci(GL_TEXTURE_2D, 0, out);
+    CHECK(err() == GL_INVALID_OPERATION && out[0] == 0x5a);
+    CHECK(lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED_IMAGE_SIZE) == -7 && err() == GL_INVALID_OPERATION);
+    /* a mixed chain: a DXT1 level 0 and an RGBA level 1 (not in the chain): incomplete */
+    s3_blocks(d, 4, 4, 8, 1);
+    ci2(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, 4, 4, 0, 8, d);
+    G(TexImage2D)(GL_TEXTURE_2D, 1, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    G(TexImage2D)(GL_TEXTURE_2D, 2, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CHECK(err() == GL_NO_ERROR && !C->bound[0]->img[1].in_bo && !gl_tex_complete(C->bound[0]));
+    /* the S3 names (D3): stored as RGB DXT1 and DXT3, answered as given */
+    s3_blocks(d, 8, 8, 8, 5);
+    ci2(GL_TEXTURE_2D, 0, GL_RGB4_S3TC, 8, 8, 0, 32, d);
+    CHECK(err() == GL_NO_ERROR && C->bound[0]->img[0].hw == GL_TH_DXT1_RGB &&
+          lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT) == GL_RGB4_S3TC && !s3_level_is(C->bound[0], 0, 0, d, 8, 8, 8));
+    cs2(GL_TEXTURE_2D, 0, 0, 0, 4, 4, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 8, d);
+    CHECK(err() == GL_INVALID_OPERATION);   /* the format must be the level's as given */
+    s3_blocks(d, 8, 8, 16, 6);
+    ci2(GL_TEXTURE_2D, 0, GL_RGBA_S3TC, 8, 8, 0, 64, d);
+    CHECK(err() == GL_NO_ERROR && C->bound[0]->img[0].hw == GL_TH_DXT3 &&
+          lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT) == GL_RGBA_S3TC);
+    /* the ARB names do what the core ones do */
+    s3_blocks(d, 8, 8, 8, 7);
+    ci2a(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 8, 8, 0, 32, d);
+    memset(out, 0x5a, 64);
+    gcia(GL_TEXTURE_2D, 0, out);
+    CHECK(err() == GL_NO_ERROR && !memcmp(out, d, 32) && out[32] == 0x5a);
+    /* a cube map: DXT5 on each face, each face's blocks in its chain */
+    G(BindTexture)(GL_TEXTURE_CUBE_MAP_ARB, 13);
+    for (k = 0; k < 6; k++)
+        for (l = 0; l < 4; l++) {
+            u32 w = 8u >> l;
+            s3_blocks(d, w, w, 16, k * 4 + l);
+            ci2(GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB + k, (GLint)l, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, (GLsizei)w, (GLsizei)w,
+                0, (GLsizei)((w + 3) / 4 * ((w + 3) / 4) * 16), d);
+        }
+    CHECK(err() == GL_NO_ERROR);
+    for (k = 0, bad = 0; k < 6; k++)
+        for (l = 0; l < 4; l++) {
+            u32 w = 8u >> l;
+            s3_blocks(d, w, w, 16, k * 4 + l);
+            bad += s3_level_is(C->bound_cube[0], k, l, d, w, w, 16);
+            memset(out, 0x5a, 80);
+            gci(GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB + k, (GLint)l, out);
+            bad += memcmp(out, d, (w + 3) / 4 * ((w + 3) / 4) * 16) != 0;
+        }
+    CHECKF(!bad && err() == GL_NO_ERROR && gl_tex_complete(C->bound_cube[0]), "cube: %d", bad);
+    /* proxies: recorded compressed, the size not asked of a proxy; one too large zeroed */
+    ci2(GL_PROXY_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, 64, 32, 0, 64 * 32, NULL);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_WIDTH) == 64 &&
+          lvp(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED) == GL_TRUE &&
+          lvp(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT) == GL_COMPRESSED_RGBA_S3TC_DXT3_EXT);
+    CHECK(lvp(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED_IMAGE_SIZE) == -7 && err() == GL_INVALID_OPERATION);
+    ci2(GL_PROXY_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, 8192, 8, 0, 8192 * 8, NULL);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_WIDTH) == 0 &&
+          lvp(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED) == GL_FALSE);
+    ci2(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 0, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 16, 16, 0, 128, NULL);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_PROXY_TEXTURE_CUBE_MAP_ARB, 0, GL_TEXTURE_WIDTH) == 16);
+    /* glTexImage2D with an S3TC internal format: the level defined in its storage (no pixels;
+     * with pixels the image is not compressed yet: WP3, logged once); D7: 1D, 3D and a border
+     * store the base format, uncompressed */
+    G(BindTexture)(GL_TEXTURE_2D, 14);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_NO_ERROR && C->bound[0]->img[0].hw == GL_TH_DXT5 &&
+          lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED) == GL_TRUE &&
+          lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED_IMAGE_SIZE) == 64);
+    s3_blocks(d, 8, 8, 16, 3);
+    cs2(GL_TEXTURE_2D, 0, 0, 0, 8, 8, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 64, d);
+    CHECK(err() == GL_NO_ERROR && !s3_level_is(C->bound[0], 0, 0, d, 8, 8, 16));
+    G(TexSubImage2D)(GL_TEXTURE_2D, 0, 0, 0, 4, 4, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CHECK(err() == GL_NO_ERROR && !s3_level_is(C->bound[0], 0, 0, d, 8, 8, 16) && strstr(F.last_line, "S3TC"));
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 4, 4, 1, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_NO_ERROR && C->bound[0]->img[0].hw == GL_TH_RGBX8 &&
+          lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT) == GL_RGB && lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED) == GL_FALSE);
+    G(TexImage1D)(GL_TEXTURE_1D, 0, GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_TEXTURE_1D, 0, GL_TEXTURE_INTERNAL_FORMAT) == GL_RGBA &&
+          C->bound_1d[0]->img[0].hw == GL_TH_RGBA8);
+    ((gl_pfn_TexImage3D)gl_ext_table[GL_X_TexImage3D])(GL_TEXTURE_3D, 0, GL_RGB4_S3TC, 4, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_TEXTURE_3D, 0, GL_TEXTURE_INTERNAL_FORMAT) == GL_RGB &&
+          lvp(GL_TEXTURE_3D, 0, GL_TEXTURE_COMPRESSED) == GL_FALSE);
+    /* the generic formats stay their base formats (D2 is WP3's) */
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT) == GL_RGBA &&
+          C->bound[0]->img[0].hw == GL_TH_RGBA8);
+    /* a list: the compiled image defines the level when it runs */
+    s3_blocks(d, 4, 4, 8, 9);
+    G(BindTexture)(GL_TEXTURE_2D, 15);
+    G(NewList)(5, GL_COMPILE);
+    ci2(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 4, 4, 0, 8, d);
+    G(EndList)();
+    CHECK(err() == GL_NO_ERROR && !C->bound[0]->img[0].w);
+    memset(d, 0, 8);                        /* the list keeps its own copy */
+    G(CallList)(5);
+    CHECK(err() == GL_NO_ERROR && C->bound[0]->img[0].hw == GL_TH_DXT1_RGB);
+    s3_blocks(d, 4, 4, 8, 9);
+    CHECK(!s3_level_is(C->bound[0], 0, 0, d, 4, 4, 8));
+    G(DeleteLists)(5, 1);
+    CHECK(F.bad_blits == 0 && err() == GL_NO_ERROR);
+    teardown();
+}
+
 int main(void)
 {
     gl_tex_copy_path = 1;               /* the read-back path */
@@ -936,5 +1243,6 @@ int main(void)
     tex3d_images();
     tex3d_draw();
     compressed();
+    s3tc();
     return done("test_gl_teximage");
 }

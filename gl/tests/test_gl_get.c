@@ -43,6 +43,12 @@ static void expected(const struct gt_row *r, double *x)
         x[1] = l->v[1];
     }
     if (r->pname == GL_AUX_BUFFERS) x[0] = 0.0;
+    if (r->pname == GL_NUM_COMPRESSED_TEXTURE_FORMATS) x[0] = gl_has_s3tc() ? 3.0 : 0.0;
+    if (r->pname == GL_COMPRESSED_TEXTURE_FORMATS) {    /* the rows of texcomp.c for general use, in its order */
+        x[0] = GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+        x[1] = GL_COMPRESSED_RGBA_S3TC_DXT3_EXT;
+        x[2] = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+    }
     if (!(r->flags & GT_DRAW)) return;
     switch (r->pname) {
     case GL_VIEWPORT: case GL_SCISSOR_BOX: x[0] = x[1] = 0; x[2] = W; x[3] = H; break;
@@ -141,11 +147,21 @@ static void walk(void)
     u32 i, k, answered = 0, caps = 0, later = 0;
     for (i = 0; i < GT_ROWS; i++) {
         const struct gt_row *r = &gt_rows[i];
+        struct gt_row cf;
         GLdouble d[20];
         double x[16];
         if (!gl_caps_core(r->ver)) {    /* a later version's name: scan() expects no answer */
             later++;
             continue;
+        }
+        /* GL_COMPRESSED_TEXTURE_FORMATS: as many values as
+         * GL_NUM_COMPRESSED_TEXTURE_FORMATS (gettab.h): S3TC's three for
+         * general use while GL_EXT_texture_compression_s3tc is in force
+         * (texcomp.c; under GL_OPT_EXT_TEST pending), none before */
+        if (r->pname == GL_COMPRESSED_TEXTURE_FORMATS) {
+            cf = *r;
+            cf.n = (unsigned char)(gl_has_s3tc() ? 3 : 0);
+            r = &cf;
         }
         for (k = 0; k < 20; k++) d[k] = SENT_D;
         clear_errors();
@@ -481,6 +497,9 @@ int main(void)
         CHECK(v == 0);
         G(GetIntegerv)(GL_ACCUM_ALPHA_BITS, &v);
         CHECK(v == 0 && G(GetError)() == GL_NO_ERROR);
+        /* no S3TC row reported: no compressed format (texcomp.c) */
+        G(GetIntegerv)(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &v);
+        CHECK(G(GetError)() == GL_NO_ERROR && v == (gl_has_s3tc() ? 3 : 0));
     }
     teardown();
     return done("test_gl_get");

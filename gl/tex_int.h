@@ -69,11 +69,30 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
  * format, produced row by row by row(ctx, r, dst) (r from 0; dst takes w
  * texels of the image's storage), staged in the vertex ring and copied raw
  * by the 2D engine after GRAPH_SERIALIZE (tex.c's upload), into a 3D
- * level's slice at its offset (g3d_tex_zslice). 0, or 1 if the ring gave
- * nothing. */
+ * level's slice at its offset (g3d_tex_zslice). A storage of blocks (the
+ * S3TC ones, gl_th_block 4) counts x, y, w, h in blocks and a row is a row
+ * of blocks: each block goes as 2 or 4 RAW32 pixels (docs/hw/3d.md
+ * "Layout and storage types"). 0, or 1 if the ring gave nothing. */
 typedef void (*gl_tex_row_fn)(void *ctx, u32 r, u8 *dst);
 int gl_tex_put_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, u32 x, u32 y, u32 w, u32 h, gl_tex_row_fn row,
                     void *ctx);
+/* the same for a 2D level or a face's level of blocks (docs/plans/s3tc-plan.md
+ * WP2): nbx x nby blocks at block (bx, by), a row of nbx blocks a call */
+static __inline int gl_tex_put_blocks(struct gl_texobj *t, u32 fc, u32 l, u32 bx, u32 by, u32 nbx, u32 nby,
+                                      gl_tex_row_fn row, void *ctx)
+{
+    return gl_tex_put_rows(t, fc, l, 0, bx, by, nbx, nby, row, ctx);
+}
+
+/* Every row of slice z of level l of face fc, raw: copied by the 2D engine
+ * into the staging buffer in bands after GRAPH_SERIALIZE (the uploads and
+ * draws queued before have landed), each row handed to row(ctx, r, src)
+ * in increasing r with src in the staging buffer (a row of texels of the
+ * storage, or of blocks: the level's bx of them). glGetTexImage's and
+ * glGetCompressedTexImage's read-back. 0, or 1 when the wait failed (the
+ * channel is lost; rows not handed over). */
+typedef void (*gl_tex_get_fn)(void *ctx, u32 r, const u8 *src);
+int gl_tex_get_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, gl_tex_get_fn row, void *ctx);
 
 /* a row of w RGBA bytes (R, G, B, A) into w texels of storage th (table
  * 3.15: L and I from R, A from A) */
@@ -84,14 +103,23 @@ void gl_tex_rgba_to_stored(u32 th, const u8 *rgba, u8 *dst, u32 w);
  * G, B, 1), RGBA */
 void gl_tex_stored_to_rgba(u32 th, u32 base, const u8 *src, u8 *rgba, u32 w);
 
-/* GL 1.3's compressed textures (texcomp.c; X3: no specific format): the
- * base format of a generic compressed internal format (table 3.18; 0 for
- * any other value or before 1.3), the internal format a level takes for
- * one (3.8.1: generic formats replaced, others as given), whether a level
- * is stored compressed (never) */
+/* GL 1.3's compressed textures (texcomp.c; docs/plans/s3tc-plan.md WP2):
+ * the base format of a generic compressed internal format (table 3.18; 0
+ * for any other value or before 1.3), of any compressed one (a generic
+ * one, or a specific one in force), the internal format a level of
+ * dimensionality dims and that border takes for one (3.8.1: generic
+ * formats replaced by their base formats, an S3TC format in 1D, 3D or with
+ * a border likewise, D7; others as given), its storage (GL_TH_COUNT: not a
+ * specific compressed format), whether a level is stored compressed, its
+ * GL_TEXTURE_COMPRESSED_IMAGE_SIZE, and the one-time log of an image that
+ * should have been compressed into an S3TC level (WP3) */
 u32 gl_tc_generic_base(GLint internal);
-GLint gl_tc_internal(GLint internal);
+u32 gl_tc_base(GLint internal);
+GLint gl_tc_internal(GLint internal, u32 dims, GLint border);
+u32 gl_tc_storage(GLint internal);
 int gl_tc_level_compressed(const struct gl_tex_image *im);
+u32 gl_tc_level_size(const struct gl_tex_image *im);
+void gl_tc_unencoded(struct gl_context *c);
 
 /* glCopyTex*'s path (teximage.c): 0 the blit where it applies, 1 the
  * read-back always (host tests compare the two) */

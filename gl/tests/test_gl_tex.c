@@ -27,7 +27,10 @@
  *     every texel of every level over the sizes up to 64 x 64 x 64 in a
  *     stride and the corners of the limit; slices and boxes written and
  *     read back through the fake's 2D engine and M2MF with the sequences
- *     the card passed (gl-gpu g3d3d), a source layer refused. */
+ *     the card passed (gl-gpu g3d3d), a source layer refused;
+ *   - S3TC chains (docs/plans/s3tc-plan.md WP2): the fake's block layout
+ *     against g3d_tex.c's for every level of every power-of-two size, the
+ *     face stride; the four storages' border colour in the TSC entry. */
 #include "gltest.h"
 #include "pb_nv50.h"
 #include "hw/nv50_m2mf.h"
@@ -803,13 +806,18 @@ static void border_clamp(void)
      * sample it: table 3.15's components of the base format, made into
      * table 3.21's source colour (the TIC's swizzle does not reach the
      * TSC's colour: docs/hw/3d.md) */
-    static const struct { GLint internal; u32 th; float b[4]; } f[6] = {
+    static const struct { GLint internal; u32 th; float b[4]; } f[10] = {
         { GL_ALPHA, GL_TH_A8, { 0.0f, 0.0f, 0.0f, 0.375f } },
         { GL_LUMINANCE, GL_TH_L8, { 0.25f, 0.25f, 0.25f, 1.0f } },
         { GL_LUMINANCE_ALPHA, GL_TH_LA8, { 0.25f, 0.25f, 0.25f, 0.375f } },
         { GL_INTENSITY, GL_TH_I8, { 0.25f, 0.25f, 0.25f, 0.25f } },
         { GL_RGB, GL_TH_RGBX8, { 0.25f, 0.5f, 0.75f, 1.0f } },
-        { GL_RGBA, GL_TH_RGBA8, { 0.25f, 0.5f, 0.75f, 0.375f } } };
+        { GL_RGBA, GL_TH_RGBA8, { 0.25f, 0.5f, 0.75f, 0.375f } },
+        /* S3TC's storages (texcomp.c, its rows pending: GL_OPT_EXT_TEST), defined without an image */
+        { GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_TH_DXT1_RGB, { 0.25f, 0.5f, 0.75f, 1.0f } },
+        { GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, GL_TH_DXT1, { 0.25f, 0.5f, 0.75f, 0.375f } },
+        { GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, GL_TH_DXT3, { 0.25f, 0.5f, 0.75f, 0.375f } },
+        { GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_TH_DXT5, { 0.25f, 0.5f, 0.75f, 0.375f } } };
     static const GLfloat bc[4] = { 0.25f, 0.5f, 0.75f, 0.375f };
     static u8 px[8 * 8 * 8 * 4];
     u32 i, tsc, before;
@@ -838,8 +846,8 @@ static void border_clamp(void)
     /* each storage: BORDER on s and t, its colour; the same texture name
      * re-specified in each format in turn (a format of the same texel
      * size keeps the chain and changes the storage: a new entry still) */
-    for (i = 0; i < 6; i++) {
-        G(TexImage2D)(GL_TEXTURE_2D, 0, f[i].internal, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    for (i = 0; i < 10; i++) {
+        G(TexImage2D)(GL_TEXTURE_2D, 0, f[i].internal, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, i < 6 ? px : NULL);
         fake_log_reset(&F);
         draw_point();
         tsc = tsc_bound();
@@ -1038,6 +1046,49 @@ static void sharing(void)
     CHECK(G(IsTexture)(8) == GL_TRUE);   /* C still holds the namespace */
     CHECK(err() == GL_NO_ERROR);
     teardown();
+}
+
+/* ------------------------------------------------------------ S3TC chains */
+
+/* the S3TC storages' 2D and cube chains (docs/plans/s3tc-plan.md WP2): each
+ * block of each level where the fake's formula puts it (fake_surf_off with
+ * a block for a texel) is where g3d_tex.c's does, the level of 1 or 2
+ * texels one block; the face stride a whole chain aligned to level 0's
+ * tile; over every power-of-two size to 4096 a side */
+static void chains_dxt(void)
+{
+    static const u32 tf[4] = { G3D_TF_DXT1_RGB, G3D_TF_DXT1, G3D_TF_DXT3, G3D_TF_DXT5 };
+    u32 k, a, b, l, x, y, blocks = 0, chains = 0, bad = 0;
+    for (k = 0; k < 4; k++) {
+        const struct g3d_tex_fmt *f = &g3d_tex_fmts[tf[k]];
+        CHECK(f->bw == 4 && f->bpb == (k < 2 ? 8u : 16u) && f->copy == NV_G80_SURFACE_FORMAT_BGRA8_UNORM && f->cpb == 4);
+        for (a = 0; a <= 12; a++)
+            for (b = 0; b <= 12; b++) {
+                u32 w = 1u << a, h = 1u << b, n = g3d_tex_levels(w, h), off = 0, stride;
+                struct g3d_tex_level l0;
+                if (w * h > (1u << 20) && !(a == 12 && b == 12)) continue;
+                chains++;
+                for (l = 0; l < n; l++) {
+                    struct g3d_tex_level lv;
+                    u32 lw = w >> l ? w >> l : 1, lh = h >> l ? h >> l : 1;
+                    if (g3d_tex_level(f, w, h, l, &lv) != off) bad++;
+                    if (lv.bx != (lw + 3) / 4 || lv.by != (lh + 3) / 4 || lv.pitch != ((lv.bx * f->bpb + 63u) & ~63u)) bad++;
+                    for (y = 0; y < lv.by; y += lv.by > 64 ? 61 : 1)
+                        for (x = 0; x < lv.bx; x += lv.bx > 64 ? 59 : 1) {
+                            if (fake_surf_off(lv.pitch, f->bpb, lv.tile_mode, x, y) != g3d_tex_block_off(&lv, f->bpb, x, y, 0))
+                                bad++;
+                            blocks++;
+                        }
+                    off += lv.pitch * lv.rows;
+                }
+                g3d_tex_level(f, w, h, 0, &l0);
+                stride = g3d_tex_face_stride(f, w, h, n);
+                if (stride < off || stride % (256u << (l0.tile_mode >> 4)) || stride - off >= (256u << (l0.tile_mode >> 4)))
+                    bad++;
+            }
+    }
+    CHECKF(!bad, "%u differences", bad);
+    printf("  S3TC chains: the fake's layout and g3d_tex.c's agree on %u blocks of %u chains\n", blocks, chains);
 }
 
 /* ------------------------------------------------------------ 3D chains */
@@ -1277,5 +1328,6 @@ int main(void)
     caches();
     sharing();
     chains3d();
+    chains_dxt();
     return done("test_gl_tex");
 }
