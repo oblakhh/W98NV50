@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * dxtc.c - the S3TC codec (dxtc.h; docs/plans/s3tc-plan.md WP1).
+ * dxtc.c - the S3TC codec (dxtc.h; docs/history/plans/s3tc-plan.md WP1).
  *
  * The decoder follows docs/hw/3d.md "Formats" (D6, C1). The encoder is own
  * code after the common methods of S3TC encoders: single-colour tables

@@ -33,7 +33,7 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      "core13/cube-proxy ",
                                      /* WP7's state scenes */
                                      "tex13/dot3-errors ", "tex13/border-state ",
-                                     /* S3TC's (docs/plans/s3tc-plan.md WP2): bytes and decodes through the fake's
+                                     /* S3TC's (docs/history/plans/s3tc-plan.md WP2): bytes and decodes through the fake's
                                       * copies, the level parameters, proxies, errors (the pictures not) */
                                      "s3tc/texlevel ", "s3tc/getteximage ", "s3tc/proxy ", "s3tc/errors ",
                                      "s3tc/getcompressed RGB", "s3tc/getcompressed DXT", "s3tc/getcompressed glCompressed",

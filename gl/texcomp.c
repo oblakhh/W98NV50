@@ -2,7 +2,7 @@
 /*
  * texcomp.c - compressed textures (GL 1.3 3.8.1, 3.8.3, 6.1.3, 6.1.4;
  * GL_ARB_texture_compression, GL_EXT_texture_compression_s3tc, GL_S3_s3tc;
- * docs/history/plans/gl13-plan.md WP6, docs/plans/s3tc-plan.md WP2):
+ * docs/history/plans/gl13-plan.md WP6, docs/history/plans/s3tc-plan.md WP2):
  * glCompressedTexImage1D/2D/3D, glCompressedTexSubImage1D/2D/3D,
  * glGetCompressedTexImage, the specific and generic compressed internal
  * formats of glTexImage* and glCopyTexImage*, GL_TEXTURE_COMPRESSED's
@@ -12,7 +12,7 @@
  * GL_ARB_texture_compression is), and the generic formats are internal
  * formats only then.
  *
- * The specific formats (the table below; docs/plans/s3tc-plan.md 2): the
+ * The specific formats (the table below; docs/history/plans/s3tc-plan.md 2): the
  * four of GL_EXT_texture_compression_s3tc and GL_S3_s3tc's four names over
  * the RGB DXT1 and DXT3 storages, each in force while its caps.c row is
  * (gl_has_s3tc, gl_has_s3names; reported, or pending under
@@ -97,7 +97,7 @@ struct gl_tc_format {
 #define TC_ROW_EXT 1u               /* GL_EXT_texture_compression_s3tc (gl_has_s3tc) */
 #define TC_ROW_S3  2u               /* GL_S3_s3tc (gl_has_s3names) */
 
-/* docs/plans/s3tc-plan.md 2: the four formats of GL_EXT_texture_compression_s3tc
+/* docs/history/plans/s3tc-plan.md 2: the four formats of GL_EXT_texture_compression_s3tc
  * (RGBA DXT1 not for general use: one bit of alpha, Mesa's reading), then
  * GL_S3_s3tc's names as aliases of the RGB DXT1 and DXT3 storages (D3:
  * Mesa's mapping; never listed) */

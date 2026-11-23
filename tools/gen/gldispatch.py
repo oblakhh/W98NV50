@@ -299,7 +299,7 @@ def derive_ext(name, params, impl):
     m = re.match(r"^(Load|Mult)TransposeMatrixd$", name)
     if m and m.group(1) + "TransposeMatrixf" in impl:
         return m.group(1) + "TransposeMatrixf", None     # converted through a float copy
-    # GL_ARB_texture_compression (docs/plans/s3tc-plan.md 3.3): the ARB names of
+    # GL_ARB_texture_compression (docs/history/plans/s3tc-plan.md 3.3): the ARB names of
     # the compressed commands are the core ones
     m = re.match(r"^((?:Get)?Compressed\w+)ARB$", name)
     if m and m.group(1) in impl:

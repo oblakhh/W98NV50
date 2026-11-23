@@ -24,7 +24,7 @@
  * glReadPixels does and the rows go into the level as an upload's do (the
  * storage of any base format: table 3.15). Pixels outside the drawable
  * leave their texels as they were (their values are undefined, 4.3.2).
- * Into a level of S3TC blocks (docs/plans/s3tc-plan.md WP3) the rectangle
+ * Into a level of S3TC blocks (docs/history/plans/s3tc-plan.md WP3) the rectangle
  * goes by the read-back path in bands of whole rows of blocks, encoded
  * (copy_blocks): every block it touches is written whole, its pixels
  * outside the drawable as (0, 0, 0, 0).
@@ -38,7 +38,7 @@
  * and skip images; no pixel transfer: 6.1.4; a luminance is the group's R,
  * as Mesa reads 6.1.4: texgetimage.c; glReadPixels' L = R + G + B is
  * 4.3.2's for the framebuffer). A level of S3TC blocks is read as rows of
- * blocks and decoded by the card's rule (dxtc.c; docs/plans/s3tc-plan.md
+ * blocks and decoded by the card's rule (dxtc.c; docs/history/plans/s3tc-plan.md
  * D6): what is returned is what the card samples.
  *
  * glGetTexLevelParameter (6.1.3, table 6.18): the width, height and (GL
@@ -196,7 +196,7 @@ static void blk_row(void *ctx, u32 r, u8 *dst)
                            GL_PX_XFER);
 }
 
-/* A copy into a level of S3TC blocks (docs/plans/s3tc-plan.md WP3): the
+/* A copy into a level of S3TC blocks (docs/history/plans/s3tc-plan.md WP3): the
  * window rectangle (x, y) w x h to the level's texels from (tx, ty) (a
  * block's corner, gl_tc_sub_ok; inside the level), as copy_readback reads
  * it (the 2D engine's copy into the staging buffer after GRAPH_SERIALIZE,

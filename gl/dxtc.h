@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * dxtc.h - the S3TC codec of gl/ (docs/plans/s3tc-plan.md WP1, D1, D6):
+ * dxtc.h - the S3TC codec of gl/ (docs/history/plans/s3tc-plan.md WP1, D1, D6):
  * blocks of the four storages GL_TH_DXT1_RGB, GL_TH_DXT1, GL_TH_DXT3 and
  * GL_TH_DXT5 (gl_int.h enum gl_th; GL_EXT_texture_compression_s3tc's
  * COMPRESSED_RGB_S3TC_DXT1, COMPRESSED_RGBA_S3TC_DXT1, _DXT3, _DXT5) from

@@ -2351,7 +2351,7 @@ an `imageSize` error or a GL error that was not there before. Quake III
 1.11 and Jedi Knight II compress by default now; the UT2003 demo's
 warning about S3TC is gone and its fly-by runs 4.6 % faster. Every Quake
 III-engine game prints the 552-byte `GL_EXTENSIONS` whole.** The VS step
-of `docs/plans/s3tc-plan.md` (section 5): each program run in the
+of `docs/history/plans/s3tc-plan.md` (section 5): each program run in the
 reference VM with card B on the build that reports the three rows
 (2026-11-23). Which game does what with S3TC, read from the binaries
 and sources, is the plan's WP0 reading, summed up below. Logs, scripts

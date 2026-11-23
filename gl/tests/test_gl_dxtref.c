@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* test_gl_dxtref.c - the tests' S3TC reference decoder (gl/tests/dxtref.c,
- * docs/plans/s3tc-plan.md 3.8) on the cases docs/hw/3d.md "Formats" and
+ * docs/history/plans/s3tc-plan.md 3.8) on the cases docs/hw/3d.md "Formats" and
  * the extension's appendix give: the endpoints, the white/black thirds
  * (green 0xaf/0x50 on the card, 0xaa/0x55 by the appendix), the
  * three-colour mode and its index 3 in RGB and RGBA DXT1, DXT3's 4-bit

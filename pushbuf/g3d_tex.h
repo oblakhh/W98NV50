@@ -75,7 +75,7 @@ struct g3d_tex_fmt {
                                  * gl-gpu tex, 2026-11-15) */
 #define G3D_TF_RGBX8        15  /* R8G8B8X8_UNORM: GL's RGB, alpha read as one (gl/tex.c; the same) */
 #define G3D_TF_DXT1_RGB     16  /* DXT1_RGB: GL's COMPRESSED_RGB_S3TC_DXT1_EXT, alpha read as one (gl/tex.c;
-                                 * docs/plans/s3tc-plan.md 3.4, its T1 on the card) */
+                                 * docs/history/plans/s3tc-plan.md 3.4, its T1 on the card) */
 #define G3D_TF_COUNT        17
 extern const struct g3d_tex_fmt g3d_tex_fmts[G3D_TF_COUNT];
 

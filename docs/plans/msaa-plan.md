@@ -5,7 +5,7 @@ formats with 2, 4 and 8 samples a pixel, reached through
 `WGL_ARB_pixel_format` and `WGL_ARB_multisample`, the WGL extension
 strings, and GL 1.3's multisample state (`GL_ARB_multisample`) with an
 effect on the card. It is written for agents that work **one at a time**
-on branch `gl-msaa`, made from `gl-s3tc` once `docs/plans/s3tc-plan.md`
+on branch `gl-msaa`, made from `gl-s3tc` once `docs/history/plans/s3tc-plan.md`
 is executed; the lead merges each package after its tests and a review.
 The owner decided on 2026-11-23 to take up S3TC and then multisample
 pixel formats. The accumulation buffer stays out (exception E2; the
@@ -14,7 +14,7 @@ pushed; the owner reviews later.
 
 Read first: `CLAUDE.md` (rules 1, 2, 5 and the documentation rules),
 `docs/history/plans/gl13-plan.md` (the procedure; its X4),
-`docs/plans/s3tc-plan.md` (the same procedure one branch earlier),
+`docs/history/plans/s3tc-plan.md` (the same procedure one branch earlier),
 `gl/design.md` (sections 6 "Forced FSAA", 7, 9 "Pixel formats", 10,
 12), `gl/fb.c`, `core/msaa.h`, `pushbuf/g3d.h` (the multisample state),
 `gl32/README.md` and `gl32/icd.c` (the pixel formats, `DrvGetProcAddress`),
@@ -98,7 +98,7 @@ and 32 bpp, as today's three):
 is "WGL_ARB_extensions_string WGL_ARB_multisample WGL_ARB_pixel_format
 WGL_EXT_extensions_string WGL_EXT_swap_control" (113 bytes);
 `GL_EXTENSIONS` gets `GL_ARB_multisample` (571 bytes with the S3TC
-names, under the 1024-byte bound of `docs/plans/s3tc-plan.md` D4).
+names, under the 1024-byte bound of `docs/history/plans/s3tc-plan.md` D4).
 
 **Decisions, taken here for the owner's review:**
 
@@ -358,7 +358,7 @@ own go through the lead as in the S3TC plan.
 
 ## 7. Integration, review, test
 
-As `docs/plans/s3tc-plan.md` section 7, with `gl-msaa`, worktree
+As `docs/history/plans/s3tc-plan.md` section 7, with `gl-msaa`, worktree
 branches `gl-msaa-<wp>`, commits `gl-msaa: <wp>: ...` and output under
 `tmp/gl-msaa/<wp>/`. In addition:
 

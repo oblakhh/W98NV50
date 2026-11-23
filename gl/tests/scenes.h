@@ -428,7 +428,7 @@ struct gls_gl {
     gl_pfn_CompressedTexSubImage2D CompressedTexSubImage2D;
     gl_pfn_CompressedTexSubImage1D CompressedTexSubImage1D;
     gl_pfn_GetCompressedTexImage GetCompressedTexImage;
-    /* GL_ARB_texture_compression's names of the seven (docs/plans/s3tc-plan.md
+    /* GL_ARB_texture_compression's names of the seven (docs/history/plans/s3tc-plan.md
      * 3.7), bound the same way: NULL while the driver does not give its
      * row; s3tc/arb-names asks them */
     gl_pfn_CompressedTexImage3DARB CompressedTexImage3DARB;
@@ -497,7 +497,7 @@ struct gls {
      * version built runs before it is reported); 0: gls_run takes it from
      * the GL_VERSION it reads (gl-ref, gltest), at most 13 */
     int core;
-    /* the DXT decode the s3tc scenes' models take (docs/plans/s3tc-plan.md
+    /* the DXT decode the s3tc scenes' models take (docs/history/plans/s3tc-plan.md
      * 3.7; gl/tests/dxtref.h): 1 the card's (gl-gpu, gltest, test_gl_scenes
      * over the fake), 0 the extension's appendix with a tolerance of 1
      * (gl-ref: Mesa truncates its thirds) */

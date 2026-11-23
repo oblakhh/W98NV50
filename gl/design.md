@@ -1330,7 +1330,7 @@ Deliberate, each logged once where a program can run into it:
 - S3TC: the decode is the card's (NVIDIA's DXT1 colours: white and
   black give green 0xaf/0x50 where the appendix's thirds give 0xaa/0x55;
   DXT5's alpha by the card's steps), and `glGetTexImage` returns what is
-  sampled (C1 of `docs/plans/s3tc-plan.md`, a hardware limit like the
+  sampled (C1 of `docs/history/plans/s3tc-plan.md`, a hardware limit like the
   16-bit formats' bit replication). 1D, 3D and bordered images of an
   S3TC internal format through `glTexImage*`/`glCopyTexImage*` are
   stored as their base format, uncompressed (`GL_TEXTURE_COMPRESSED`

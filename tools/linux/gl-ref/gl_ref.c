@@ -184,11 +184,11 @@ static const struct { const char *scene, *why; } known[] = {
                                                   "1.3 3.8.6 takes the face's s and t through 3.8.7's wraps, the "
                                                   "card's BORDER per face does" },
     { "tex13/border-cube s to the border, t to the edge", "as tex13/border-cube s and t to the border" },
-    /* docs/plans/s3tc-plan.md WP2, 2026-11-23, Mesa 26.0.8 */
+    /* docs/history/plans/s3tc-plan.md WP2, 2026-11-23, Mesa 26.0.8 */
     { "s3tc/errors glCompressedTexImage3D of DXT5", "Mesa takes S3TC in 3D textures where its ES 3 compatibility is "
                                                     "on (teximage.c _mesa_target_can_be_compressed); "
                                                     "GL_EXT_texture_compression_s3tc's Errors: GL_INVALID_ENUM" },
-    /* docs/plans/s3tc-plan.md WP3, 2026-11-23, Mesa 26.0.8 */
+    /* docs/history/plans/s3tc-plan.md WP3, 2026-11-23, Mesa 26.0.8 */
     { "s3tc/encode-sub glTexSubImage2D 3x5 at (0, 0)", "Mesa applies the block rule at (0, 0) too (teximage.c "
                                                        "error_check_subtexture_dimensions); the extension's amendment "
                                                        "of 3.8.2: a size short of the edge is an error only when an "

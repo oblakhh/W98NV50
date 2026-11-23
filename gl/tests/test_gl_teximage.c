@@ -11,7 +11,7 @@
  * glGetTexImage, glCopyTexSubImage3D, proxies, the errors of 1.2.1 3.8.1
  * and 3.8.2, the TIC and TSC entries, the program, the enables' order and
  * GL_TEXTURE_BIT. GL 1.3's compressed commands with no format in force,
- * then S3TC's storage and raw path (docs/plans/s3tc-plan.md WP2): the
+ * then S3TC's storage and raw path (docs/history/plans/s3tc-plan.md WP2): the
  * blocks in the fake's layout, sub-images, both read-backs, the level
  * parameters, proxies, cube faces, lists, the ARB names, every error. */
 #include "gltest.h"
@@ -310,7 +310,7 @@ static void levels(void)
 /* GL 1.3's compressed textures (3.8.1, 3.8.3, 6.1.3, 6.1.4;
  * docs/history/plans/gl13-plan.md WP6) with no specific format in force:
  * every extension row off (GL_OPT_CORE_ONLY), so the S3TC rows, reported
- * since docs/plans/s3tc-plan.md's VS step, are not in force: GL 1.3 by its
+ * since docs/history/plans/s3tc-plan.md's VS step, are not in force: GL 1.3 by its
  * version alone (s3tc() below has the rows). While 1.3 is in
  * force the six generic formats are internal formats of glTexImage1D/2D/3D
  * and glCopyTexImage1D/2D (and proxies): stored as their base formats
@@ -931,7 +931,7 @@ static void tex3d_draw(void)
     teardown();
 }
 
-/* S3TC's storage and raw path (docs/plans/s3tc-plan.md WP2; GL 1.3 3.8.3,
+/* S3TC's storage and raw path (docs/history/plans/s3tc-plan.md WP2; GL 1.3 3.8.3,
  * 6.1.3, 6.1.4, GL_EXT_texture_compression_s3tc, GL_S3_s3tc,
  * GL_ARB_texture_compression) with the rows pending under GL_OPT_EXT_TEST:
  * glCompressedTexImage2D's blocks in the fake's block-linear layout (2D
@@ -1233,7 +1233,7 @@ static void s3tc(void)
     teardown();
 }
 
-/* Images into S3TC levels (docs/plans/s3tc-plan.md WP3; 3.8.1, 3.8.2,
+/* Images into S3TC levels (docs/history/plans/s3tc-plan.md WP3; 3.8.1, 3.8.2,
  * GL_EXT_texture_compression_s3tc, GL_S3_s3tc) over the fake: each level's
  * blocks are what gl_dxt_encode_row makes of the image as the pixel core
  * gives it (RGBA, RGB, BGRA, luminance and packed client images, the

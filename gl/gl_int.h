@@ -396,7 +396,7 @@ enum gl_base { GL_BASE_NONE = 0, GL_BASE_ALPHA, GL_BASE_LUMINANCE, GL_BASE_LUMIN
 /* what a texel is stored as (tex.c gl_tex_fmt): RGBA and RGB bytes (RGB with
  * alpha read as one), and one or two bytes for the luminance, alpha and
  * intensity formats, sampled through the TIC's swizzles; then the S3TC
- * block storages (docs/plans/s3tc-plan.md 3.4: RGB DXT1 with alpha read as
+ * block storages (docs/history/plans/s3tc-plan.md 3.4: RGB DXT1 with alpha read as
  * one, RGBA DXT1, DXT3, DXT5), 4x4 texels a block, which no level takes
  * before the plan's WP2 */
 enum gl_th { GL_TH_RGBA8 = 0, GL_TH_RGBX8, GL_TH_L8, GL_TH_A8, GL_TH_I8, GL_TH_LA8,
@@ -942,7 +942,7 @@ static __inline int gl_has_border_clamp(void)   /* GL_CLAMP_TO_BORDER (1.3 3.8.5
 {
     return gl_caps_has_ext("GL_ARB_texture_border_clamp") || gl_caps_core(13);
 }
-/* S3TC (docs/plans/s3tc-plan.md 2, 3.5), an extension's row each, whatever
+/* S3TC (docs/history/plans/s3tc-plan.md 2, 3.5), an extension's row each, whatever
  * the version: the four formats of GL_EXT_texture_compression_s3tc (its
  * rows of texcomp.c's table, and the generic RGB and RGBA formats
  * becoming two of them, D2), GL_S3_s3tc's four names (aliases of two

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * gdxt.c - gl-gpu gdxt: S3TC storage on the card (docs/plans/s3tc-plan.md
+ * gdxt.c - gl-gpu gdxt: S3TC storage on the card (docs/history/plans/s3tc-plan.md
  * WP2, measurements T1-T5). No GL here: the probe drives pushbuf/
  * (g3d_tex.h's block chains and TIC, pb_nv50.h's 2D surfaces) on the
  * shader runner's small 3D driver (shader/tests/gpu/gpu3d.c), as g3d3d.c

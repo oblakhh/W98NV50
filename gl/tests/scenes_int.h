@@ -47,7 +47,7 @@ extern const struct gls_scene gls_scenes_spec[];        /* WP4: spec */
 extern const struct gls_scene gls_scenes_core12[];      /* WP5: core12 */
 extern const struct gls_scene gls_scenes_core13[];      /* WP6, WP8: core13 */
 extern const struct gls_scene gls_scenes_tex13[];       /* WP7: tex13 */
-/* S3TC (docs/plans/s3tc-plan.md 3.7, 5): empty until its WP2 and WP3 fill it */
+/* S3TC (docs/history/plans/s3tc-plan.md 3.7, 5): empty until its WP2 and WP3 fill it */
 extern const struct gls_scene gls_scenes_s3tc[];        /* WP2, WP3: s3tc */
 void gls_reset_list(struct gls *e);
 void gls_reset_attrib(struct gls *e);

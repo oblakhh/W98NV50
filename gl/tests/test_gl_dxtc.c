@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* test_gl_dxtc.c - the S3TC codec (gl/dxtc.c, docs/plans/s3tc-plan.md WP1)
+/* test_gl_dxtc.c - the S3TC codec (gl/dxtc.c, docs/history/plans/s3tc-plan.md WP1)
  * against the tests' reference decoder (gl/tests/dxtref.c, DXTREF_CARD):
  * - the decoder on the documented cases and 10^5 random blocks a format;
  * - the encoder: every solid colour of 5/6/5 values exact; every solid

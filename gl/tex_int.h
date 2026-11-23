@@ -76,7 +76,7 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
 typedef void (*gl_tex_row_fn)(void *ctx, u32 r, u8 *dst);
 int gl_tex_put_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, u32 x, u32 y, u32 w, u32 h, gl_tex_row_fn row,
                     void *ctx);
-/* the same for a 2D level or a face's level of blocks (docs/plans/s3tc-plan.md
+/* the same for a 2D level or a face's level of blocks (docs/history/plans/s3tc-plan.md
  * WP2): nbx x nby blocks at block (bx, by), a row of nbx blocks a call */
 static __inline int gl_tex_put_blocks(struct gl_texobj *t, u32 fc, u32 l, u32 bx, u32 by, u32 nbx, u32 nby,
                                       gl_tex_row_fn row, void *ctx)
@@ -103,7 +103,7 @@ void gl_tex_rgba_to_stored(u32 th, const u8 *rgba, u8 *dst, u32 w);
  * G, B, 1), RGBA */
 void gl_tex_stored_to_rgba(u32 th, u32 base, const u8 *src, u8 *rgba, u32 w);
 
-/* GL 1.3's compressed textures (texcomp.c; docs/plans/s3tc-plan.md WP2,
+/* GL 1.3's compressed textures (texcomp.c; docs/history/plans/s3tc-plan.md WP2,
  * WP3): the base format of a generic compressed internal format (table
  * 3.18; 0 for any other value or before 1.3), of any compressed one (a
  * generic one, or a specific one in force), the internal format a level of

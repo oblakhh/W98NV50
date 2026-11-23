@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * dxtc_check.c - `make dxtc-check` (docs/plans/s3tc-plan.md WP1): gl/dxtc.c's
+ * dxtc_check.c - `make dxtc-check` (docs/history/plans/s3tc-plan.md WP1): gl/dxtc.c's
  * encoder against libtxc_dxtn, the encoder Mesa ships
  * (ref/mesa/src/util/format/texcompress_s3tc_tmp.h, MIT, compiled here as
  * it is), over a corpus of images and their mip chains down to 1x1, both

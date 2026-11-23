@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * scenes_s3tc.c - the scenes of S3TC (docs/plans/s3tc-plan.md section 5;
+ * scenes_s3tc.c - the scenes of S3TC (docs/history/plans/s3tc-plan.md section 5;
  * GL 1.3 3.8.1, 3.8.3, 6.1.3, 6.1.4, GL_EXT_texture_compression_s3tc,
  * GL_S3_s3tc, GL_ARB_texture_compression): the group `s3tc` (WP2's raw
  * scenes formats, rgb-rgba, levels, nonsquare, subimage, getcompressed,

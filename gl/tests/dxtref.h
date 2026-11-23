@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * dxtref.h - S3TC blocks decoded for the tests (docs/plans/s3tc-plan.md
+ * dxtref.h - S3TC blocks decoded for the tests (docs/history/plans/s3tc-plan.md
  * 3.8): the reference the codec's host test (test_gl_dxtc), the fake's
  * sampling of the DXT storages (fake.c) and the s3tc scenes' models judge
  * against. Written from the extension's appendix

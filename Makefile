@@ -59,7 +59,7 @@ GL_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(GL_SRC))
 GL_LIB := $(BUILD)/libgl.a
 GL_TESTS := $(patsubst gl/tests/%.c,$(BUILD)/gl/tests/%,$(wildcard gl/tests/test_*.c))
 # the scenes: scenes.c and the packages' scenes_*.c (docs/history/plans/gl11-plan.md 3.4), with the
-# tests' S3TC reference decoder their models take (dxtref.c, docs/plans/s3tc-plan.md 3.8)
+# tests' S3TC reference decoder their models take (dxtref.c, docs/history/plans/s3tc-plan.md 3.8)
 GL_SCENES  := $(wildcard gl/tests/scenes*.c) gl/tests/dxtref.c
 GL_TEST_SUPPORT := gl/tests/fake.c $(GL_SCENES) core/msaa.c
 GL_GPU     := $(BUILD)/gl-gpu
@@ -244,7 +244,7 @@ drv16-check:
 
 # gl/dxtc.c's S3TC encoder against libtxc_dxtn, Mesa's, compiled from ref/mesa;
 # both judged by the card's decode (gl/tests/dxtref.c) over made images and
-# the PAM files in DXTC_CORPUS (tools/gen/dxtc_corpus.py; docs/plans/s3tc-plan.md WP1).
+# the PAM files in DXTC_CORPUS (tools/gen/dxtc_corpus.py; docs/history/plans/s3tc-plan.md WP1).
 # Mesa's util/glheader.h is replaced by an empty file: glapi.h has its types.
 DXTC_CHECK := $(BUILD)/dxtc-check/dxtc_check
 dxtc-check:

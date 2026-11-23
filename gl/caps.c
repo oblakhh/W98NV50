@@ -212,7 +212,7 @@ const struct gl_limit *gl_caps_limit(GLenum pname)
 
 /* Extensions. A row is { name, the scene that allows it, its functions
  * outside gl/gen/glext.in }; the extension string is built from the rows
- * (under 1024 bytes: docs/plans/s3tc-plan.md D4, the copy Quake III 1.11
+ * (under 1024 bytes: docs/history/plans/s3tc-plan.md D4, the copy Quake III 1.11
  * and Wolfenstein's multiplayer make of it; under 512 until that plan's
  * WP0), and gl_caps_get_proc hands out only the entries
  * of a reported row: a GL row's from glext.in (the entries name their
@@ -329,7 +329,7 @@ static const struct gl_ext exts[] = {
      * their ARB names, its enums by version; raw DXT images on 2D and cube
      * map targets, sub-images at block offsets, the read-back, the level
      * queries, proxies, lists, the errors (s3tc/arb-names and the raw
-     * s3tc scenes; docs/plans/s3tc-plan.md; VS: card B, the VM at 32 and
+     * s3tc scenes; docs/history/plans/s3tc-plan.md; VS: card B, the VM at 32 and
      * 16 bpp) */
     { "GL_ARB_texture_compression", "s3tc/arb-names", NULL },
     /* the four formats (RGB and RGBA DXT1, DXT3, DXT5) as raw blocks and
@@ -353,7 +353,7 @@ static const struct gl_ext exts[] = {
  * GL_EXTENSIONS (its section 2): each is the same code as its core
  * feature under the row, reported when its scenes pass on the card and in
  * the guest, whatever the version (GL 1.2's two moved to exts[] in V12,
- * GL 1.3's two in V13). Since docs/plans/s3tc-plan.md WP0 the three S3TC
+ * GL 1.3's two in V13). Since docs/history/plans/s3tc-plan.md WP0 the three S3TC
  * rows (its section 2), ahead of their code: GL_ARB_texture_compression
  * (the seven ARB entry names of glext.in; its enums are GL 1.3's),
  * GL_EXT_texture_compression_s3tc (the four formats of texcomp.c's table,

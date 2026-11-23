@@ -28,7 +28,7 @@
  *     stride and the corners of the limit; slices and boxes written and
  *     read back through the fake's 2D engine and M2MF with the sequences
  *     the card passed (gl-gpu g3d3d), a source layer refused;
- *   - S3TC chains (docs/plans/s3tc-plan.md WP2): the fake's block layout
+ *   - S3TC chains (docs/history/plans/s3tc-plan.md WP2): the fake's block layout
  *     against g3d_tex.c's for every level of every power-of-two size, the
  *     face stride; the four storages' border colour in the TSC entry. */
 #include "gltest.h"
@@ -1050,7 +1050,7 @@ static void sharing(void)
 
 /* ------------------------------------------------------------ S3TC chains */
 
-/* the S3TC storages' 2D and cube chains (docs/plans/s3tc-plan.md WP2): each
+/* the S3TC storages' 2D and cube chains (docs/history/plans/s3tc-plan.md WP2): each
  * block of each level where the fake's formula puts it (fake_surf_off with
  * a block for a texel) is where g3d_tex.c's does, the level of 1 or 2
  * texels one block; the face stride a whole chain aligned to level 0's

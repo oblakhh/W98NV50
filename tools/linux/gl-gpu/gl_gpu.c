@@ -377,7 +377,7 @@ int main(int argc, char **argv)
             return fails ? 1 : 0;
         }
     }
-    /* the S3TC storage probe (gdxt.c, docs/plans/s3tc-plan.md T1-T5): likewise */
+    /* the S3TC storage probe (gdxt.c, docs/history/plans/s3tc-plan.md T1-T5): likewise */
     if (argc < 2 || !strcmp(argv[1], "gdxt")) {
         gdxt_run(&core, argc > 2 ? argc - 2 : 0, argv + 2, &checks, &fails);
         if (argc >= 2) {
@@ -454,7 +454,7 @@ int main(int argc, char **argv)
     }
     /* the driver's forced anisotropy (the tab's aniso 16): the aniso group
      * once more, and s3tc (anisotropy on the S3TC storages,
-     * docs/plans/s3tc-plan.md T7); each when named or a group of it named */
+     * docs/history/plans/s3tc-plan.md T7); each when named or a group of it named */
     {
         static const char *const all[2] = { "aniso", "s3tc" };
         const char *an[8];

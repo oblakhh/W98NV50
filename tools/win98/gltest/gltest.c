@@ -63,7 +63,7 @@
  *            error, the picture against the system's software renderer
  *            on a generic format drawing the same, the Arial bitmaps also
  *            against GDI's glyph bitmaps (GetGlyphOutline)
- *   dxtspeed the S3TC encoder's speed in this guest (docs/plans/s3tc-plan.md
+ *   dxtspeed the S3TC encoder's speed in this guest (docs/history/plans/s3tc-plan.md
  *            T6; only when named): glTexImage2D of 256x256 RGBA images
  *            (gradients and noise, as game textures are) into each S3TC
  *            format and into GL_RGBA8, and of whole chains to 1x1 as the

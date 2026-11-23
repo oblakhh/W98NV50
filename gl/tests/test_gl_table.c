@@ -120,7 +120,7 @@ int main(void)
               strstr(F.last_line, "gl: glRotatef: GL error 502 (GL_INVALID_OPERATION): between glBegin and glEnd;") != NULL);
     }
     /* rule 1: the string names exactly what caps.c reports (no option set:
-     * pending rows are not), under 1024 bytes (docs/plans/s3tc-plan.md D4) */
+     * pending rows are not), under 1024 bytes (docs/history/plans/s3tc-plan.md D4) */
     {
         static const char *const known[] = { "WGL_EXT_swap_control", "GL_ARB_multitexture",
                                               "GL_EXT_compiled_vertex_array",

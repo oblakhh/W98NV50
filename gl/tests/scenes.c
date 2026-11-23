@@ -224,7 +224,7 @@ static const struct { const char *name; unsigned off; } vnames[] = {
     B(MultTransposeMatrixf), B(MultTransposeMatrixd), B(SampleCoverage), B(CompressedTexImage3D),
     B(CompressedTexImage2D), B(CompressedTexImage1D), B(CompressedTexSubImage3D), B(CompressedTexSubImage2D),
     B(CompressedTexSubImage1D), B(GetCompressedTexImage),
-    /* GL_ARB_texture_compression's names (docs/plans/s3tc-plan.md 3.7): NULL while its row is not given */
+    /* GL_ARB_texture_compression's names (docs/history/plans/s3tc-plan.md 3.7): NULL while its row is not given */
     B(CompressedTexImage3DARB), B(CompressedTexImage2DARB), B(CompressedTexImage1DARB),
     B(CompressedTexSubImage3DARB), B(CompressedTexSubImage2DARB), B(CompressedTexSubImage1DARB),
     B(GetCompressedTexImageARB),
@@ -1708,7 +1708,7 @@ static void s_errors(struct gls *e)
     {   /* what caps.c reports (rule 1): names "GL_..." or "WGL_..." one
          * space apart, under 1024 bytes: old games copy it into fixed
          * buffers, of 1024 bytes in Quake III 1.11 and Wolfenstein's
-         * multiplayer (docs/plans/s3tc-plan.md D4); what each name means
+         * multiplayer (docs/history/plans/s3tc-plan.md D4); what each name means
          * is its own scene's */
         unsigned n = 0, ok = s != NULL;
         while (ok && n < 4096 && s[n]) {       /* bounded: not a strlen call (gltest has no C runtime) */
@@ -9883,7 +9883,7 @@ static const struct {
     { gls_scenes_core12, gls_reset_core12 },
     { gls_scenes_core13, gls_reset_core13 },
     { gls_scenes_tex13, gls_reset_tex13 },
-    /* S3TC (docs/plans/s3tc-plan.md 3.7, 5) */
+    /* S3TC (docs/history/plans/s3tc-plan.md 3.7, 5) */
     { gls_scenes_s3tc, gls_reset_s3tc },
 };
 
