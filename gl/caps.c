@@ -369,6 +369,14 @@ static const struct gl_ext exts[] = {
     /* wglGetExtensionsStringEXT: the same string (wgl:strings; MV,
      * 2026-11-23: the VM at 32 and 16 bpp) */
     { "WGL_EXT_extensions_string", "wgl:strings", NULL, X_WGL },
+    /* wglGetPixelFormatAttribivARB, wglGetPixelFormatAttribfvARB and
+     * wglChoosePixelFormatARB (gl32/wgl.c over gl/pf.c) with no context
+     * current: every attribute of every format against its descriptor, the
+     * count (also for format 0), the errors (wgl:attribs), Mesa's matching
+     * and order with the requests of NeHe 46, Soldier of Fortune II and the
+     * Serious Engine (wgl:choose), the dummy window's flow (wgl:flow; MV,
+     * 2026-11-23: the VM at 32 and 16 bpp) */
+    { "WGL_ARB_pixel_format", "wgl:attribs", NULL, X_WGL },
     { NULL, NULL, NULL, X_GL },         /* ends with a NULL name */
 };
 
@@ -390,12 +398,6 @@ static const struct gl_ext pending[] = {
      * no procs here: gl32 answers their functions itself in
      * DrvGetProcAddress while a row is in force (the plan's WP1, gl32/wgl.c;
      * the format table below and WP1's gl/pf.c are gl/'s) */
-    /* wglGetPixelFormatAttribivARB, wglGetPixelFormatAttribfvARB and
-     * wglChoosePixelFormatARB over the plain formats: every attribute of
-     * every format against DescribePixelFormat and the errors (gltest
-     * wgl:attribs), the matching (wgl:choose), the dummy-window flow
-     * (wgl:flow) */
-    { "WGL_ARB_pixel_format", "wgl:attribs", NULL, X_WGL },
     /* WGL_SAMPLE_BUFFERS_ARB and WGL_SAMPLES_ARB with the nine formats of
      * pending_pfs[] (msaa/buffers: the queries on each format's drawable) */
     { "WGL_ARB_multisample", "msaa/buffers", NULL, X_WGL },
