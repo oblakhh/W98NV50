@@ -242,6 +242,10 @@ static const struct { const char *scene, *why; } known[] = {
     { "s3tc/replaced glTexImage3D", "Mesa takes S3TC in 3D textures where its ES 3 compatibility is on and "
                                     "compresses them; 3.8.1 lets a GL that cannot replace the format by its base "
                                     "format, as gl/ does (the plan's D7)" },
+    /* docs/plans/msaa-plan.md WP2, 2026-11-23, Mesa 26.0.8 */
+    { "msaa/smooth point ", "llvmpipe draws GL_POINT_SMOOTH points aliased where it smooths at all (as "
+                            "wide/smooth-points)" },
+    { "msaa/smooth polygon ", "llvmpipe draws GL_POLYGON_SMOOTH polygons aliased (as wide/smooth-polygons)" },
 };
 
 /* the same in the multisample objects only (configurations named "msaa";
@@ -256,6 +260,12 @@ static const struct { const char *scene, *why; } known_ms[] = {
       "group whose zoomed rectangle holds the pixel's centre for every sample (gl/'s forced FSAA writes every "
       "sample so, the plan's P-D11), where 1.3 3.6.6 makes a fragment of each group for the samples inside its "
       "rectangle" },
+    /* docs/plans/msaa-plan.md WP2, 2026-11-23, Mesa 26.0.8 */
+    { "msaa/read depth: drawn by samples", "as read/depth quads at 0.3 and from 0.1 to 0.9: one sample through the "
+      "blit, not the mean" },
+    { "msaa/drawpix under glSampleCoverage(0.5)", "Mesa's glDrawPixels writes every sample whatever "
+      "glSampleCoverage says; 1.3 4.1.3 applies to a pixel rectangle's fragments as to any other's (gl/ draws them "
+      "through the pipeline, the coverage mask included)" },
 };
 static unsigned nknown;
 
