@@ -327,6 +327,17 @@ BLENDTEXTUREALPHAPM `a1 + a2*(1-tex.a)`, MODULATEALPHA_ADDCOLOR
 MODULATEINVALPHA_ADDCOLOR `(1-a1.a)*a2 + a1`, MODULATEINVCOLOR_ADDALPHA
 `(1-a1)*a2 + a1.a`, DOTPRODUCT3 `4*dot3(a1-.5, a2-.5)` into rgba,
 MULTIPLYADD `a1*a2 + a0`, LERP `a0*a1 + (1-a0)*a2`; all W: `texop_test`.
+DOTPRODUCT3 replaces the stage's alpha operation (Wine's rule). **OpenGL**
+(GL 1.3 3.8.12, `GL_COMBINE`'s dot3): `FF_TOP_GL_DOT3RGB` (29), taken only
+from a stage marked `ff_tss.gl`, is DOTPRODUCT3's
+`4*dot3(a1-.5, a2-.5)` into the colour only, the alpha operation as set
+(`GL_DOT3_RGB`; as an alpha operation it is DOTPRODUCT3's); `GL_DOT3_RGBA`
+is DOTPRODUCT3 itself, whose alpha on an OpenGL stage takes the stage's
+`alphashift` (`GL_ALPHA_SCALE`: "The RGB and ALPHA results of the texture
+function are then multiplied by the values of RGB_SCALE and ALPHA_SCALE,
+respectively"; Mesa the same) and on a Direct3D stage the colour's shift,
+0. The plan named the new operation `FF_TOP_GL_DOT3RGBA`; the one
+Direct3D lacks is the colour-only one.
 BUMPENVMAP(LUMINANCE) on stage s: current unchanged; stage s+1 samples at
 `uv + (du*M00 + dv*M10, du*M01 + dv*M11)` (offset times w when
 projected), luminance multiplies that sample by
@@ -491,7 +502,7 @@ MinGW's `d3d9types.h`; `ff_fog_distance` (OpenGL's keys change only
 with table fog from the fixed-function vertex program); and the digest
 of what 4200 Direct3D states compile to (NV50 code and metadata,
 digest 1db68e48), recorded before the OpenGL-only key fields were added,
-which keep it.
+which keep it (also with `FF_KEY_VERSION` 11, GL 1.3's dot3).
 
 `tests/test_ff.c`: `ref_vs`/`ref_ps`, an independent plain-C model of
 section 5 working on the raw D3D state, versus the generated programs in

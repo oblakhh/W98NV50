@@ -63,19 +63,26 @@ The owner approved OpenGL 1.2.1 and then 1.3 under that rule; the plan
 is `docs/plans/gl13-plan.md` (branch `gl13`); 1.4 is decided later, only
 if a game needs it.
 
-**State of 1.2 and 1.3** (branch `gl13`, not merged): **OpenGL 1.2.1 is
-complete** and `GL_VERSION` says "1.2.1" (2026-11-22): 3D textures, the
-packed pixel types and image fields, the separate specular colour,
-`glDrawRangeElements` with its limits, the aliased ranges, every 1.2
-name of the state tables; `GL_EXT_texture3D` and
-`GL_EXT_separate_specular_color` reported as well. Its exceptions are
-X1, the imaging subset (optional in 1.2: not offered), and X2, 3D
-texture borders handled as E4 (`gl/design.md` section 12). No program
-tried reads the version number, and each runs at 1.2.1 as at 1.1.0
-(`docs/compat.md` "The OpenGL programs at GL 1.2.1"). **OpenGL 1.3** is
-in progress on the same branch: the transposes, multisample state,
-compressed textures, `GL_ARB_texture_env_dot3` and
-`GL_ARB_texture_border_clamp`, then the version step.
+**State of 1.2 and 1.3** (branch `gl13`, not merged): **OpenGL 1.3 is
+complete** and `GL_VERSION` says "1.3.0" (2026-11-23; "1.2.1" from
+2026-11-22). GL 1.2.1: 3D textures, the packed pixel types and image
+fields, the separate specular colour, `glDrawRangeElements` with its
+limits, the aliased ranges. GL 1.3: the multitexture, cube-map, `GL_ADD`
+and combine features by version, dot3, `GL_CLAMP_TO_BORDER`, the
+transposes, the compressed-texture API, the multisample state, the
+cube-map proxy. `GL_EXT_texture3D`, `GL_EXT_separate_specular_color`,
+`GL_ARB_texture_env_dot3` and `GL_ARB_texture_border_clamp` are reported
+as well. The exceptions (`gl/design.md` section 12): X1, the imaging
+subset (optional: not offered); X2, 3D texture borders as E4; X3, no
+specific compressed format (S3TC stays parked); X4, no multisample
+buffer (the tab's forced FSAA stays below GL); X5, `GL_CLAMP_TO_BORDER`
+samples the border colour, not border texels. No program tried reads the
+version number or asks for a 1.3 core entry, and each runs at 1.3.0 as
+at 1.1.0 (`docs/compat.md` "The OpenGL programs at GL 1.3.0"). **OpenGL
+1.4** is taken up only if a game needs it. Open for the owner: whether
+S3TC comes back now that the compressed API exists, and whether
+multisample pixel formats through `WGL_ARB_pixel_format` are wanted
+beside the tab's forced FSAA (`docs/open-points.md`, "Owner").
 
 **Extensions.** Not offered for any game, and accepted as such: paletted
 textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,

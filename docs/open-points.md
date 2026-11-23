@@ -35,7 +35,8 @@ runtime · Applications · Tools, tests and environment
 - **OpenGL 1.2.1 and 1.3 on branch `gl13`** wait for the owner's review:
   the exceptions and the decisions taken without the owner
   (`docs/history.md` "Decision log" 2026-11-22 "OpenGL 1.2.1, with
-  exceptions X1 and X2"); whether S3TC comes back with 1.3's compressed
+  exceptions X1 and X2" and 2026-11-23 "OpenGL 1.3.0, exceptions
+  X1-X5"); whether S3TC comes back with 1.3's compressed
   API, whether multisample pixel formats through `WGL_ARB_pixel_format`
   are wanted beside the tab's forced FSAA, and whether `gl13` is merged
   together with `gl11` or after its own review. Closes when: decided.
@@ -584,9 +585,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   the primitive. Closes when: t is replaced by a constant for 1D units
   (a key or coordinate change) with a `tex1d` scene that varies t, or a
   program shows it does not matter. Evidence: `gl/design.md` 12.
-- **The cube-map proxy is refused** (`GL_INVALID_OPERATION`, logged).
-  Closes when: it records or zeroes a level like the 2D proxy, with a
-  `cube` scene. Evidence: `gl/design.md` 12.
 - **glCopyPixels of colours goes through the CPU**: the source is read
   back, transferred and uploaded again, also when no transfer operation
   is set, where a 2D-engine copy into the scratch texture would do.
@@ -660,14 +658,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   `GL_SGIS_multitexture` and `GL_EXT_point_parameters` (Quake 2 uses
   them when offered). Closes when: each is built with its scene and
   `caps.c` row, or recorded as not planned. Evidence: `gl/design.md` 13.
-- **To verify at GL 1.3: the core names the renderers hold.** The
-  OpenGL renderers of Unreal Tournament 436 and Deus Ex name
-  `glCompressedTexImage2D` and `glCompressedTexSubImage2D` as UTF-16
-  strings beside their `ARB` names; at 1.3 `wglGetProcAddress` hands
-  them out (with no compressed format, X3 of the plan). Closes when:
-  the 1.3 version step's runs show what Unreal Tournament does with them
-  (`docs/plans/gl13-plan.md` section 5). Evidence: `docs/compat.md` "The
-  OpenGL programs at GL 1.2.1".
 - **To verify: two 3D contexts under load at once.** A GL program and a
   Direct3D program drawing at the same time (two channels, two PGRAPH
   contexts switching) are on record only with test loads (four channels

@@ -31,7 +31,7 @@ copied to `C:\GAMES` ([docs/testing.md](../docs/testing.md) 4.2).
 | Return to Castle Wolfenstein 1.0 | OpenGL | as Quake III; `GL_NV_fog_distance` with its cvar on | [compat.md](../docs/compat.md#return-to-castle-wolfenstein-10-in-the-vm) |
 | Unreal Tournament 436 with its OpenGL renderer | OpenGL | GL 1.1; uses `GL_SGIS_texture_lod` and the edge clamp without asking | [compat.md](../docs/compat.md#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
 | Unreal Tournament 2003 demo with its OpenGL renderer | OpenGL | `GL_EXT_bgra` and `glDrawRangeElements` required | [compat.md](../docs/compat.md#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
-| Deus Ex with its OpenGL renderer (not run) | OpenGL | as Unreal Tournament's, plus `GL_EXT_fog_coord` (optional) | [compat.md](../docs/compat.md#deus-ex-1112fm-the-opengl-renderer) |
+| Deus Ex with its OpenGL renderer | OpenGL | as Unreal Tournament's, plus `GL_EXT_fog_coord` (optional) | [compat.md](../docs/compat.md#the-opengl-programs-at-gl-130) |
 | Serious Sam: The First Encounter demo, The Second Encounter demo | OpenGL | `glGetTexLevelParameteriv` | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Star Wars Jedi Knight II: Jedi Outcast demo | OpenGL | as Quake III; a gamma ramp | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Star Trek Voyager: Elite Force demo (single player and Holomatch) | OpenGL | as Quake III | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
@@ -80,7 +80,20 @@ and the evidence, is in its section of `docs/compat.md`.
   `exit` in the console ends it) or `-ini=`/`-userini=` (the UT2003
   demo). The UT2003 demo's benchmark batch files return at once: wait
   for `Benchmark\Results\avgfps-*.log`; the fly-by's 2310 frames take
-  about 11 s at 200 fps.
+  about 11 s at 200 fps. **Deus Ex** takes the renderer the same way
+  (`DeusEx.exe INI=COPY.ini` from `System`, the copy with
+  `GameRenderDevice=OpenGLDrv.OpenGLRenderDevice`); its menus take
+  QEMU's PS/2 mouse (`mouse_set 2`, then `mouse_move` in small steps
+  from where the pointer is, about one mickey a pixel at 1024x768), its
+  Load Game list the arrow keys; loading a save copies it into
+  `Save\Current` (empty it afterwards); it ends on nvremote `kill`
+  (WM_CLOSE, exit code 0).
+- **Which entries an OpenGL program asks for**: the ICD logs every
+  `DrvGetProcAddress` only with `GlLog` = 1 (`tools/vm/nvreg.sh GlLog
+  1`, read when a program loads the DLL; `GlLog del` afterwards), and
+  otherwise the first four calls and then powers of two
+  ([gl/design.md](../gl/design.md) 8): a comparison of the names asked
+  for between two builds needs it on both runs.
 - **Duke Nukem 3D** needs a PIF with a fixed DPMI memory size (16384 KB
   or more instead of "Auto").
 - **The OpenGL demos** live on the reference VM's C:, installed from a
@@ -125,8 +138,9 @@ and the evidence, is in its section of `docs/compat.md`.
   repack's splash window wants a click, which nvremote gives as `move`
   then `down` and `up` (its `click` is ignored there); Esc in the game
   returns to the launcher, whose Quit asks for Ok). Take captures of dark-blue frames
-  (Jedi Knight II's menu) with `capshot.py --raw`: its plane swap
-  misfires on them. Menus that ignore the tablet (Medal of Honor,
+  (Jedi Knight II's menu) and of Quake 2's dark levels with
+  `capshot.py --raw`: its plane swap misfires on them (a purple
+  picture). Menus that ignore the tablet (Medal of Honor,
   Soldier of Fortune II) take QEMU's PS/2 mouse (`mouse_set 2`, `mouse_move`, `mouse_button`) or
   nvremote's relative `rmove` and `down`/`up`. They write their
   configuration on C: (`jk2config.cfg`, `efconfig.cfg`, `hmconfig.cfg`,

@@ -295,14 +295,14 @@ directly (`gl/hwstate.c`).
 
 | GL | Becomes |
 | --- | --- |
-| MODELVIEW, PROJECTION and per-unit TEXTURE stacks (depth 32, 2, 2: GL 1.1's minimums) | CPU matrices (`matrix.c`), column-major as GL gives them; they go into the vertex constants as world-view = modelview and projection = GL's projection (row j of a GL matrix is the generators' column j) |
+| MODELVIEW, PROJECTION and per-unit TEXTURE stacks (depth 32, 2, 2: GL 1.1's minimums) | CPU matrices (`matrix.c`), column-major as GL gives them; they go into the vertex constants as world-view = modelview and projection = GL's projection (row j of a GL matrix is the generators' column j). GL 1.3's transposes (2.10.2): `glLoadTransposeMatrix`/`glMultTransposeMatrix` (f and d) and `GL_TRANSPOSE_MODELVIEW/PROJECTION/TEXTURE_MATRIX`, compiled into lists as themselves; `GL_TRANSPOSE_COLOR_MATRIX` is the imaging subset's (X1, `GL_INVALID_ENUM`) |
 | Window coordinates | the buffers are stored top-down like the screen and GL's origin is the lower left: the viewport transform flips y and the scissor's rows flip with it (Mesa's state tracker for a window-system framebuffer). Clip z stays in [-w, w]: the hardware clips there with `DEPTH_CLIP_NEGATIVE_Z` 0, as Mesa does for GL. The front-face sense is not flipped: the hardware decides facing on the stored picture, so `GL_CCW` is `FRONT_FACE_CCW` (card B, `gl-gpu`, 2026-11-15; `docs/hw/3d.md` "OpenGL's conventions") |
 | `glBegin`/`glEnd` (`imm.c`) | the vertices are assembled into a fixed layout (position 4 floats, colour 4 bytes, two 2-float texture coordinates: 36 bytes), or a 64-byte one when the program reads more (the normal for lighting or a generation that reads it, a unit's r and q for a generation, its texture matrix or a cube map, a q other than 1; decided at `glBegin`, and a q other than 1 widens a primitive at its vertex), copied into the vertex ring and drawn at `glEnd`. GL's primitive types go to the hardware unchanged (`VERTEX_BEGIN_GL`), the provoking vertex last; the hardware takes a polygon's first vertex itself, by GL's table 2.2 for all ten types. The other `glVertex`/`glColor`/`glTexCoord`/`glNormal`/`glRect` forms are generated conversions. `glVertex4`'s w is sent as given, 0 too, and the vertex program takes it (`ffvs_key.gl_pos_w`) |
 | Vertex arrays (`arrays.c`) | a draw copies the element range its indices span into the ring and binds one hardware array per input of the vertex program at the range's first element: arrays the hardware fetches as they are (2 or 3 floats of position, 2 to 4 of texture coordinates, 3 of a normal, RGBA bytes; 4-byte aligned, stride below 4 KiB) byte for byte at the client's stride, interleaved ones in one copy, the rest converted on the CPU (4-float positions fetched as they are (`FMT_F4`), converted positions as 16 bytes with their w, colours to bytes and normals to floats by table 2.6, coordinates to four floats); an array that is off is a constant attribute (`VTX_ATTR`). Indices go inline less the range's first (`VB_ELEMENT_U32`, pairs in `VB_ELEMENT_U16`), as the HAL sends them; `glDrawRangeElements` trusts its range. A draw whose copies would exceed 3 MiB is drawn in the immediate layout in pieces |
 | `glLockArraysEXT`/`glUnlockArraysEXT` | the arrays enabled at the lock are copied once for the locked range and reused while their pointer, size, type, stride and ring segment hold, and until a `gl*Pointer` call or `glEnable/DisableClientState` names the array again, even with the same address (the Quake III engine's fog pass rewrites and re-specifies its colours under the lock; scene `cva/respecify`). Arrays enabled after the lock are not locked: the extension allows no more |
 | Texture environment (`GL_MODULATE`, `GL_REPLACE`, `GL_DECAL`, `GL_BLEND`, `GL_ADD`) by the bound texture's base format | `gl_tex_env_stage` writes Direct3D stage operations following GL 1.1's table 3.11: MODULATE = `MODULATE(TEXTURE, CURRENT)`; REPLACE = `SELECTARG1(TEXTURE)` (alpha `SELECTARG2(CURRENT)` on an RGB texture); DECAL = `BLENDTEXTUREALPHA`, current alpha; BLEND = `LERP(TEXTURE, CONSTANT, CURRENT)` with `GL_TEXTURE_ENV_COLOR` as the stage constant; ADD = `ADD` (alpha `MODULATE`). No key field is new |
 | Two texture units (`GL_ARB_multitexture`) | unit u is the generators' stage u (TEXCOORDu, sampler u, its own TIC and TSC binding); each unit has its binding, environment, enables, texture matrix stack and current coordinates. A unit that is off before one that is on passes the colour on; the stages end after the last unit that is on. Unit numbers 0 and 1 are taken as `glMultiTexCoordARB` targets as Mesa does (Quake III's `r_primitives 3` passes them; GL says `GL_INVALID_ENUM`) |
-| The combine environment (`GL_EXT/ARB_texture_env_combine`, `GL_NV_texture_env_combine4`) | `gl_tex_combine_stage`: sources TEXTURE, CONSTANT (the unit's environment colour), PRIMARY_COLOR, PREVIOUS are the stage arguments TEXTURE, CONSTANT, DIFFUSE, CURRENT; operands are the COMPLEMENT and ALPHAREPLICATE modifiers; REPLACE, MODULATE, ADD, ADD_SIGNED, SUBTRACT, INTERPOLATE are SELECTARG1, MODULATE, ADD, ADDSIGNED, SUBTRACT, LERP (GL's Arg2 as arg0); scales 2 and 4 of MODULATE and 2 of ADD_SIGNED are the 2X/4X operations. Where Direct3D has no form the pixel key has OpenGL's fields, 0 for Direct3D: `cshift`/`ashift` (the result times 2 or 4 before the saturation), `carg3`/`aarg3` with `FF_TOP_GL_ADD4` and `FF_TOP_GL_ADD4SIGNED` (combine4's sums of two products), the selectors `FF_TA_GL_ZERO` and `FF_TA_GL_TEX0 + n`, taken only from a stage marked `ff_tss.gl`. The ARB extension's operand set is accepted under both names |
+| The combine environment (`GL_EXT/ARB_texture_env_combine`, `GL_NV_texture_env_combine4`) | `gl_tex_combine_stage`: sources TEXTURE, CONSTANT (the unit's environment colour), PRIMARY_COLOR, PREVIOUS are the stage arguments TEXTURE, CONSTANT, DIFFUSE, CURRENT; operands are the COMPLEMENT and ALPHAREPLICATE modifiers; REPLACE, MODULATE, ADD, ADD_SIGNED, SUBTRACT, INTERPOLATE are SELECTARG1, MODULATE, ADD, ADDSIGNED, SUBTRACT, LERP (GL's Arg2 as arg0); scales 2 and 4 of MODULATE and 2 of ADD_SIGNED are the 2X/4X operations. Where Direct3D has no form the pixel key has OpenGL's fields, 0 for Direct3D: `cshift`/`ashift` (the result times 2 or 4 before the saturation), `carg3`/`aarg3` with `FF_TOP_GL_ADD4` and `FF_TOP_GL_ADD4SIGNED` (combine4's sums of two products), the selectors `FF_TA_GL_ZERO` and `FF_TA_GL_TEX0 + n`, taken only from a stage marked `ff_tss.gl`. The ARB extension's operand set is accepted under both names. GL 1.3's `GL_DOT3_RGB` and `GL_DOT3_RGBA` (table 3.24; also through `GL_ARB_texture_env_dot3`'s row, `gl_has_dot3`) are `GL_COMBINE_RGB` functions only (`GL_INVALID_ENUM` as `GL_COMBINE_ALPHA`): `GL_DOT3_RGB` is `FF_TOP_GL_DOT3RGB` with `GL_RGB_SCALE` as the stage's shift and the alpha by its own function; `GL_DOT3_RGBA` is `DOTPRODUCT3` with the alpha the dot product at `GL_ALPHA_SCALE`, the alpha function ignored (`shader/frontend/design.md` section 5) |
 | Fog (`glFog`, GL 1.1 3.10; `GL_NV_fog_distance`) | the generators' table fog in GL's mode, the factor per pixel after the texture stages, on GL's eye-space distance whatever the projection: the vertex program passes the signed eye z and the pixel program takes \|z\| per fragment (`ffps_key.fog_abs`, `GL_EYE_PLANE_ABSOLUTE_NV`, the default), so a primitive that crosses the eye plane is fogged by each fragment's own distance (Mesa's issue 15407); `GL_EYE_PLANE` passes the signed z, `GL_EYE_RADIAL_NV` \|eye xyz\| per vertex, interpolated (`ffvs_key.fog_eye`). The colour, end, 1/(end - start) and density are pixel constants; start == end fogs everything. Fog is per pixel whatever `GL_FOG_HINT` says |
 | `glClipPlane` | the plane goes through the inverse of the modelview at the call (2.11) and is kept in eye coordinates, which are the generators' view space; the vertex program writes a clip distance per enabled plane (6 reported) |
 | Lighting (`light.c`; GL 1.1 2.13) | GL's lights by type (w 0 directional, a cutoff of 180 a point light, else a spot light) in the generators' slot order, the material, the light model's ambient and the normal matrix (the inverse of the modelview's upper-left 3x3) as vertex constants, `GL_COLOR_MATERIAL` as material sources; `ffvs_key.gl_light` gives GL's rules: the infinite viewer at +z, the spot rho^exponent inside the cutoff, no range, max(N.L, 0) not clamped at 1, max(N.H, 0)^shininess where N.L > 0, and GL 1.1's single colour (the specular term in the primary colour before the clamp, no specular add). GL 1.2's `GL_LIGHT_MODEL_COLOR_CONTROL` (also through
@@ -314,7 +314,7 @@ program adds it after the texture stages and before fog, clamped
 lighting there is no secondary colour. It is kept in `GL_LIGHTING_BIT`,
 lists and `glGet`. Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` lights the back face too, with the back material as constants and the colour material by its face (`gl_back`); the linkage of such a pair is two-sided and the draw sends `VERTEX_TWO_SIDE_ENABLE` with it (`docs/hw/3d.md` "Two-sided colours"). The lights, the local viewer and the reflection vector take the eye position divided by its w, and the specular power is kept finite before the N.L gate (`shader/frontend/design.md` section 5). `GL_NORMALIZE` normalises the normal whatever reads it, also with lighting off (`gl_ffmap_state`). A light's position goes through the modelview at the `glLight` call and its spot direction through the upper-left 3x3; a directional light with a cutoff has one spot factor, folded into its colours. Light and material colours are kept as given. `GL_EXT_rescale_normal` multiplies the factor 1/sqrt(m31^2 + m32^2 + m33^2) of the inverse modelview into the normal matrix's constants; the programs are the ones without it |
 | Texture coordinate generation, the texture matrix, projection (`texgen.c`; 2.10.4, 2.10.2) | per component (`ffvs_key.tc_glgen`): OBJECT_LINEAR, EYE_LINEAR (the plane kept as p M^-1 at the `glTexGen` call, as GL defines it), SPHERE_MAP with GL's eye down -z, REFLECTION_MAP and NORMAL_MAP; the planes as vertex constants (`FFVS_C_TEXGEN`); then the unit's texture matrix on all four coordinates (Direct3D's COUNT4) where it is not the identity, and the division by q per fragment (PROJECTED) where q may not be 1 (a generated q, a matrix whose last row is not (0, 0, 0, 1), a q in the draw's coordinates) |
-| Cube maps (`GL_ARB_texture_cube_map`) | a cube binding beside the 2D one per unit (a default cube map per context) and an enable that wins over `GL_TEXTURE_2D`; six faces' chains in `g3d_tex`'s cube layout (each face one face stride on), a TIC entry of target CUBE and a sampler clamping every axis (`G3D_SAMPLER_CUBE`: the card filters within a face and pulls in the opposite edge under WRAP). An incomplete cube map (completeness per face, with the base and maximum level) leaves the unit off. `GL_TEXTURE_WRAP_R` (GL 1.2, a 3D texture's r) is also kept and answered on cube maps and 2D textures while the cube-map extension is reported, where nothing wraps along r (Unreal Tournament 2003 sets it without asking for 1.2) |
+| Cube maps (`GL_ARB_texture_cube_map`) | a cube binding beside the 2D one per unit (a default cube map per context) and an enable that wins over `GL_TEXTURE_2D`; six faces' chains in `g3d_tex`'s cube layout (each face one face stride on), a TIC entry of target CUBE and a sampler of its own: s and t BORDER under `GL_CLAMP_TO_BORDER`, the face's edge under every other wrap, r at the edge (the card filters within a face and pulls in the opposite edge under WRAP; `G3D_SAMPLER_CUBE`, which clamps every axis, is the Direct3D HAL's). An incomplete cube map (completeness per face, with the base and maximum level) leaves the unit off. `GL_TEXTURE_WRAP_R` (GL 1.2, a 3D texture's r) is also kept and answered on cube maps and 2D textures while the cube-map extension is reported, where nothing wraps along r (Unreal Tournament 2003 sets it without asking for 1.2) |
 | Alpha test, blending, depth test and mask, depth range, stencil, colour mask, culling, polygon mode, polygon offset, scissor, line width, point size, line and polygon stipple, logic operation, point, line and polygon smoothing (`hwstate.c`) | 3D-class state, each sequence checked against Mesa's `nv50_state.c` and `nv50_state_validate.c` (rule 5); comparison functions, blend factors and stencil operations pass GL's own numbers (the 3D class takes them, `nouveau_gldefs.h`) |
 | Stipples, logic operation (`state.c`, `hwstate.c`; GL 1.1 3.4.2, 3.5.2, 4.1.9) | `LINE_STIPPLE` = pattern << 8 \| (factor - 1); `POLYGON_STIPPLE_PATTERN` with the rows byte-swapped and hardware row i taking GL's row (h - 1 - i) mod 32, sent again with `glPolygonStipple`, a pop of the pattern's group and a new drawable (`GL_D_STIPPLE`); `glPolygonStipple`/`glGetPolygonStipple` unpack and pack the 32 x 32 `GL_BITMAP` with the pixel store; `LOGIC_OP_ENABLE` and `LOGIC_OP` with GL's numbers, blending off while it is on (`docs/hw/3d.md` "Stipples, logic operations, edge flags, wide and smooth primitives") |
 | Edge flags (`glEdgeFlag`, the edge-flag array; 2.6.2) | a primitive keeps a flag a vertex from its first `GL_FALSE` flag on; separate triangles, quadrilaterals and polygons under a polygon mode other than `GL_FILL` are sent as `VB_ELEMENT_U32` index runs with `EDGEFLAG` between them inside one begin/end (Mesa's former `nv50_push.c`), from immediate mode, `glDrawArrays`/`glDrawElements` (the array or the current flag) and the expanded draws; `glArrayElement` sets the current flag (2.8) |
@@ -416,6 +416,18 @@ lists and `glGet`. Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` 
   border colour blended in at the edge, `G3D_WRAP_CLAMP_GL`) under the
   switch `GlClampSpec` = 1 (`gl_os.options` bit `GL_OPT_CLAMP_SPEC`,
   `gl/gl_os.h`). The hardware's address modes are in `docs/hw/3d.md`.
+- GL 1.3's `GL_CLAMP_TO_BORDER` (3.8.4, 3.8.5, 3.8.7; also through
+  `GL_ARB_texture_border_clamp`'s row, `gl_has_border_clamp`): a wrap of
+  s, t and r on 1D, 2D, 3D textures and cube maps, kept and answered;
+  the sampler's BORDER on s, t and a 3D texture's r (a 1D texture's one
+  row stays at the edge in t). The TSC's border colour is
+  `GL_TEXTURE_BORDER_COLOR` as the base format makes it (`border_hw`,
+  tables 3.15 and 3.21: alpha (0, 0, 0, A), luminance (R, R, R, 1),
+  intensity (R, R, R, R), luminance-alpha (R, R, R, A), RGB (R, G, B, 1);
+  Mesa's state tracker sends nv50 the same), also for `GL_CLAMP` under
+  `GlClampSpec`; the card gives the same picture for the colour as given
+  (`docs/hw/3d.md` "Border colour"). A storage change of level 0 makes
+  the TSC entry again.
 - `GL_TEXTURE_MAX_ANISOTROPY_EXT` goes into the TSC's anisotropy (16 at
   most) on a linear minification only; the driver tab's forced level
   comes through `gl_os.aniso`, asked once a batch, and raises a linear
@@ -879,7 +891,11 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   `glListBase` applied when the list runs; `glArrayElement`,
   `glDrawArrays`, `glDrawElements` and `glDrawRangeElements` compiled to
   a begin, per element the enabled arrays' values (`gl_arr_element`), an
-  end (2.8). Replay is a switch calling `gli_<Name>` with the node's
+  end (2.8); GL 1.3's compressed images as `imageSize` bytes. A proxy
+  (`glTexImage1D/2D/3D` of a `GL_PROXY_TEXTURE_*` target) is executed
+  at once only with its own command (1D, 2D or cube map, 3D; 5.4); any
+  other pairing is compiled and raises `GL_INVALID_ENUM` when the list
+  runs. Replay is a switch calling `gli_<Name>` with the node's
   values, so a list behaves as the same calls made again: state is read
   when it runs, textures are bound by name, errors are raised by the
   commands as they run.
@@ -932,7 +948,9 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   colour it tracked, one that is on after the pop gives the tracked
   material the current colour (2.13.3). The client stack keeps both
   pixel stores (`GL_CLIENT_PIXEL_STORE_BIT`) and the arrays, the client
-  unit and the lock range (`GL_CLIENT_VERTEX_ARRAY_BIT`); its pop drops
+  unit and the lock range (`GL_CLIENT_VERTEX_ARRAY_BIT`); GL 1.3's
+  `GL_MULTISAMPLE_BIT` keeps the four multisample enables and the sample
+  coverage. The client stack's pop drops
   the locked copies as a `gl*Pointer` call does. `gl_drv_copy(src, dst,
   mask)` is a push on src and a pop on dst through the same functions,
   texture bindings as names in dst's namespace; it answers 0 for src ==
@@ -956,11 +974,11 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   blocks. Each new pixel program's stages are logged, which shows a
   game's texture environments.
 - **Strings**: `GL_VENDOR` "nv50-legacy", `GL_RENDERER` "nv50-legacy
-  GeForce GTS 250 (NV92)", `GL_VERSION` "1.2.1" followed by the release
+  GeForce GTS 250 (NV92)", `GL_VERSION` "1.3.0" followed by the release
   (`nv50core/version.h`; the version reported, section 9). None of the
   target games' renderer-name checks matches it, which is their generic
   path, and none of them compares the version (`docs/compat.md`). The
-  extension string stays below 512 bytes (430 now): the Quake
+  extension string stays below 512 bytes (482 now): the Quake
   III-engine games copy it into 1024-byte buffers.
 
 ## 8. Faults, logging and switches
@@ -987,7 +1005,9 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
 - `GL_OPT_EXT_TEST` (`gl_os.options`, not a registry switch): the rows of
   `caps.c` that are implemented but not reported yet work as if
   reported, except in `GL_EXTENSIONS`; gl-gpu and the host tests set it
-  (section 9).
+  (section 9). `GL_OPT_CORE_ONLY` (test only) turns every extension row
+  off (`GL_EXTENSIONS` empty, no row's entries or enums), so a scene can
+  show that a version's features are taken by the version alone.
 
 ## 9. What is reported (rule 1)
 
@@ -998,15 +1018,20 @@ passes on the card (`gl-gpu`, `make hw-test`) and in the guest
 (`gltest`). The tables live in one file, `gl/caps.c`, as the Direct3D
 caps live in `hal32/d3d/init.c`; each row names its scene
 (`group/name` of the scenes, section 10). **GL's core is a cap by
-version**: `GL_VERSION` names `GL_CORE_REPORTED` (`caps.c`; 12, "1.2.1",
-since its criteria passed: every 1.2 feature built or an exception, the
-whole `gl-gpu` run, `gltest` whole at 32 and 16 bpp, `make hw-test`,
-`gates.sh` and the application runs, 2026-11-22), and a version whose
-features are built but not reported yet (`GL_CORE_BUILT`, 12; a build may
-set it, `-DGL_CORE_BUILT=13` in a build directory of its own) is in force
+version**: `GL_VERSION` names `GL_CORE_REPORTED` (`caps.c`; 13, "1.3.0",
+since its criteria passed: every feature of the version built or an
+exception, the whole `gl-gpu` run, `gltest` whole at 32 and 16 bpp,
+`make hw-test`, `gates.sh` and the application runs; "1.2.1" on
+2026-11-22, "1.3.0" on 2026-11-23), and a version whose features are
+built but not reported yet (`GL_CORE_BUILT`, 13; a build may set it,
+`-DGL_CORE_BUILT=N` in a build directory of its own) is in force
 under `GL_OPT_EXT_TEST` only, as a pending row is (`gl_caps_core`). Each
 step of `GL_CORE_REPORTED` is a commit of `caps.c` alone. A later
-version's limits answer only while it is in force (`limit_core`), its
+version's limits answer only while it is in force (`limit_core`), and an
+extension's limits while its row or the version that took it is
+(`limit_taken`: `GL_MAX_TEXTURE_UNITS` by multitexture,
+`GL_MAX_CUBE_MAP_TEXTURE_SIZE` by cube maps, the anisotropy and LOD bias
+maxima by their rows), its
 enums and caps likewise (`gl_cap_index` maps `GL_TEXTURE_3D` at 1.2,
 the multisample enables at 1.3); an entry not built is a stub that logs
 (section 7).
@@ -1234,8 +1259,40 @@ Deliberate, each logged once where a program can run into it:
   detail takes t into account, so a t that varies across a primitive
   changes the mip level; `glTexCoord1` and coordinates with s only are
   not affected.
-- The cube-map proxy (`GL_PROXY_TEXTURE_CUBE_MAP_ARB`) is
-  `GL_INVALID_OPERATION`, logged once. The internal formats 1 to 4 in
+- **Specific compressed formats** (exception X3 of
+  `docs/plans/gl13-plan.md`): there are none, as GL 1.3 allows, so the
+  compressed API holds to the letter with an empty format table
+  (`texcomp.c`): `GL_NUM_COMPRESSED_TEXTURE_FORMATS` 0 and
+  `GL_COMPRESSED_TEXTURE_FORMATS` without a value; the six generic
+  compressed internal formats are replaced by their base formats in
+  `glTexImage*`, `glCopyTexImage*` and proxies (stored uncompressed,
+  `GL_TEXTURE_INTERNAL_FORMAT` the base format, `GL_TEXTURE_COMPRESSED`
+  false); `glCompressedTex*Image*` check the target, then the level,
+  sizes, border and `imageSize` (`GL_INVALID_VALUE`), then the format
+  (`GL_INVALID_ENUM` for every one); `glGetCompressedTexImage` and
+  `GL_TEXTURE_COMPRESSED_IMAGE_SIZE` are `GL_INVALID_OPERATION`;
+  `GL_TEXTURE_COMPRESSION_HINT` is kept. The table is laid out for an
+  S3TC row (GL format, base format, `G3D_TF_*` storage, block size and
+  bytes, the dimensionalities it takes).
+- A cube map's `GL_REPEAT` and `GL_CLAMP` sample at the face's edge
+  (as `GL_CLAMP_TO_EDGE`; GL 1.3 3.8.6 runs a face's s and t through
+  3.8.7's wraps), and its `GL_CLAMP` does not follow `GlClampSpec`;
+  `GL_CLAMP_TO_BORDER` is GL's on each face.
+- **A border under `GL_CLAMP_TO_BORDER`** (exception X5): the constant
+  `GL_TEXTURE_BORDER_COLOR` is sampled, not border texels (they are
+  dropped, E4).
+- **Multisample buffers** (exception X4): no pixel format has one, so
+  `GL_SAMPLE_BUFFERS` and `GL_SAMPLES` are 0 and, as GL 1.3 says then,
+  `GL_MULTISAMPLE` (initially on), the three sample enables and
+  `glSampleCoverage` (the value clamped to [0, 1], the invert kept) are
+  kept, answered and pushed and have no effect: nothing reaches the card.
+  The driver tab's forced FSAA stays invisible to GL: under it
+  `GL_SAMPLE_BUFFERS` is still 0 and `glDisable(GL_MULTISAMPLE)` does not
+  turn it off (`test_gl_fsaa`). No `GL_ARB_multisample`,
+  `WGL_ARB_multisample` or `WGL_ARB_pixel_format`.
+- The cube-map proxy (`GL_PROXY_TEXTURE_CUBE_MAP`) records a square level
+  up to `GL_CUBE_MAX` and zeroes any other without an error (GL 1.3
+  3.8.1, as Mesa). The internal formats 1 to 4 in
   `glCopyTexImage` are `GL_INVALID_VALUE` (Mesa: `GL_INVALID_ENUM`).
   `glGetTexLevelParameter`'s internal format of a level not defined is 1
   (Mesa: `GL_RGBA`).
