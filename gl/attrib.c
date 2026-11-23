@@ -214,6 +214,9 @@ static u32 dirty_of(u32 mask)
     if (mask & GL_TEXTURE_BIT) d |= GL_D_TEX | GL_D_PROG | GL_D_VSCONST | GL_D_PSCONST;
     if (mask & GL_ENABLE_BIT)
         d |= GL_D_ZSA | GL_D_BLEND | GL_D_SCISSOR | GL_D_PROG | GL_D_VSCONST | GL_D_PSCONST | GL_D_TEX | GL_D_RAST;
+    /* the multisample enables and glSampleCoverage's values (hwstate.c's
+     * GL_D_MS; GL_MULTISAMPLE decides the smoothing too) */
+    if (mask & (GL_MULTISAMPLE_BIT | GL_ENABLE_BIT)) d |= GL_D_MS | GL_D_RAST;
     return d;
 }
 

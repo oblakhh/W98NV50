@@ -33,8 +33,11 @@ struct gl_drawable_desc {
     u32 depth_bits;                 /* what the pixel format says (0, 16, 24); the buffer is Z32_FLOAT */
     u32 stencil_bits;               /* 0 or 8 */
     /* the samples a pixel the pixel format names (docs/plans/msaa-plan.md
-     * 3.5, P-D3): 0, none: the driver tab's forced FSAA decides, invisible
-     * to GL, as before. Until the plan's WP2 gl/ takes 0 whatever is given */
+     * 3.5, P-D3): 2, 4, 8: the drawable's buffers at that level (one level
+     * lower at a time when they do not fit, P-D10), the tab's forced FSAA
+     * not asked, GL sees them (GL_SAMPLE_BUFFERS, GL_MULTISAMPLE; WP2);
+     * 0 (or 1), none: the driver tab's forced FSAA decides, invisible to
+     * GL, as before */
     u32 samples;
 };
 
@@ -63,11 +66,14 @@ struct gl_drawable *gl_drv_drawable_create(const struct gl_drawable_desc *d);
  * contents undefined; 0, or non-zero (the old buffers stay) */
 int  gl_drv_drawable_resize(struct gl_drawable *dr, u32 width, u32 height);
 void gl_drv_drawable_destroy(struct gl_drawable *dr);   /* not while a current context draws into it */
-/* the samples a pixel the drawable's buffers hold: 1, or the driver's
- * forced FSAA level they were made at (2, 4, 8; G11: gl_os.fsaa, perhaps
- * lowered to what fits). The application sees one sample a pixel: the
- * copies out (the swap, glReadPixels) resolve */
+/* the samples a pixel the drawable's buffers hold: 1, or the level they
+ * were made at (2, 4, 8): its pixel format's (desc.samples) or the
+ * driver's forced FSAA (G11: gl_os.fsaa), perhaps lowered to what fits.
+ * The copies out (the swap, glReadPixels) resolve */
 u32  gl_drv_drawable_samples(const struct gl_drawable *dr);
+/* 1: those samples are the pixel format's and GL sees them
+ * (GL_SAMPLE_BUFFERS 1); 0: one sample, or the forced FSAA below GL */
+int  gl_drv_drawable_app_ms(const struct gl_drawable *dr);
 
 /* c draws into dr from now on (both NULL: no current context). A context
  * made current for the first time gets its viewport and scissor box set to

@@ -54,6 +54,17 @@
  * 8192 elements, or BO_ALLOC refuses them; a changed setting applies to
  * the next drawable or size.
  *
+ * A pixel format's samples (docs/plans/msaa-plan.md WP2; desc.samples 2,
+ * 4, 8): the same buffers at the format's level, made by the same code
+ * and falling back the same way, one level at a time, logged (P-D10, P1);
+ * the tab's level is not asked (P-D3: the application's format wins).
+ * GL sees them (dr->app_ms: GL_SAMPLE_BUFFERS 1, GL_SAMPLES the level the
+ * buffers got; a fall back to one sample is a single-sampled drawable,
+ * GL_SAMPLE_BUFFERS 0) and decides multisample rasterization and the
+ * multisample fragment operations with GL_MULTISAMPLE and the sample
+ * enables (hwstate.c's GL_D_MS group). Resolves, reads and pixel writes
+ * are forced FSAA's (P-D11).
+ *
  * The front buffer (4.5): there is none; glDrawBuffer(GL_FRONT) draws into
  * the back buffer and glFlush/glFinish hand the drawable to the shell
  * (gl_os.front), which copies it to the window as a swap does, without the
@@ -155,11 +166,15 @@ int gl_fb_alloc(struct gl_drawable *dr, u32 w, u32 h)
     struct fb_set s;
     u32 bpp = dr->d.color == GL_DRV_COLOR_B5G6R5 ? 2 : 4, want = 1, ms;
     u64 avail = ~0ull;
+    /* a pixel format's samples (P-D3), or the tab's forced level */
+    int app = dr->d.samples > 1;
+    const char *who = app ? "msaa" : "fsaa";
     if (w == 0 || h == 0 || w > GL_MAX_DIM || h > GL_MAX_DIM) {
         gl_log("drawable %ux%u: out of range", w, h);
         return 1;
     }
-    if (gl_scr.os.fsaa) want = nv50_ms_level(gl_scr.os.fsaa(gl_scr.os.ctx));
+    if (app) want = nv50_ms_level(dr->d.samples);
+    else if (gl_scr.os.fsaa) want = nv50_ms_level(gl_scr.os.fsaa(gl_scr.os.ctx));
     if (want > 1 && gl_scr.os.vram_free) {
         avail = gl_scr.os.vram_free(gl_scr.os.ctx);
         if (avail != ~0ull) avail += dr->bytes;     /* a resize: the old buffers go */
@@ -168,19 +183,20 @@ int gl_fb_alloc(struct gl_drawable *dr, u32 w, u32 h)
         if (ms > 1) {
             u64 need = set_bytes(w, h, bpp, ms);
             if ((w << nv50_ms_shift_x(ms)) > ELEM_MAX || (h << nv50_ms_shift_y(ms)) > ELEM_MAX) {
-                gl_log("fsaa %ux for drawable %ux%u: %ux%u elements, more than the engines' %u: %ux", ms, w, h,
+                gl_log("%s %ux for drawable %ux%u: %ux%u elements, more than the engines' %u: %ux", who, ms, w, h,
                        w << nv50_ms_shift_x(ms), h << nv50_ms_shift_y(ms), ELEM_MAX, ms >> 1);
                 continue;
             }
             if (avail != ~0ull && need + GL_FSAA_RESERVE > avail) {
-                gl_log("fsaa %ux for drawable %ux%ux%u does not fit: %u MB with %u MB kept for textures, %u MB free: %ux",
-                       ms, w, h, bpp * 8, (u32)(need >> 20), (u32)(GL_FSAA_RESERVE >> 20), (u32)(avail >> 20), ms >> 1);
+                gl_log("%s %ux for drawable %ux%ux%u does not fit: %u MB with %u MB kept for textures, %u MB free: %ux",
+                       who, ms, w, h, bpp * 8, (u32)(need >> 20), (u32)(GL_FSAA_RESERVE >> 20), (u32)(avail >> 20),
+                       ms >> 1);
                 continue;
             }
         }
         if (!set_alloc(&s, w, h, bpp, ms)) break;
         if (ms == 1) return 1;          /* logged */
-        gl_log("fsaa %ux for drawable %ux%u: the buffers were refused: %ux", ms, w, h, ms >> 1);
+        gl_log("%s %ux for drawable %ux%u: the buffers were refused: %ux", who, ms, w, h, ms >> 1);
     }
     if (dr->color.handle) {             /* a resize: the old buffers go once the GPU is done with them */
         if (gl_scr.fb == dr) gl_kick(); /* its draws not yet kicked (gl_kick sets last_seq) */
@@ -194,6 +210,7 @@ int gl_fb_alloc(struct gl_drawable *dr, u32 w, u32 h)
     dr->ms = ms;
     dr->ms_x = nv50_ms_shift_x(ms);
     dr->ms_y = nv50_ms_shift_y(ms);
+    dr->app_ms = app && ms > 1;
     dr->bytes = s.bytes;
     dr->d.width = w;
     dr->d.height = h;
@@ -201,13 +218,18 @@ int gl_fb_alloc(struct gl_drawable *dr, u32 w, u32 h)
     dr->format = bpp == 2 ? NV_G80_SURFACE_FORMAT_B5G6R5_UNORM : NV_G80_SURFACE_FORMAT_BGRA8_UNORM;
     dr->fresh = 1;
     dr->ms_dirty = 1;
-    if (ms > 1)
+    if (ms > 1 && app)
+        gl_log("drawable %ux%ux%u: msaa %ux of its pixel format (%ux asked%s): colour kind %x, depth kind %x%s, "
+               "%u KB in all", w, h, bpp * 8, ms, want, ms < want ? ", fewer fit" : "",
+               nv50_ms_kind(KIND_COLOR, bpp * 8, ms), nv50_ms_kind(KIND_ZETA, 64, ms),
+               ms >= 4 ? (bpp == 4 ? ", both compressed" : ", depth compressed") : "", (u32)(s.bytes >> 10));
+    else if (ms > 1)
         gl_log("drawable %ux%ux%u: fsaa %ux forced by the driver's setting (%ux asked): colour kind %x, depth kind %x%s, "
                "%u KB in all", w, h, bpp * 8, ms, want, nv50_ms_kind(KIND_COLOR, bpp * 8, ms), nv50_ms_kind(KIND_ZETA, 64, ms),
                ms >= 4 ? (bpp == 4 ? ", both compressed" : ", depth compressed") : "", (u32)(s.bytes >> 10));
     else if (want > 1)
-        gl_log("drawable %ux%ux%u: fsaa %ux asked by the driver's setting, no level fits: single-sampled", w, h, bpp * 8,
-               want);
+        gl_log("drawable %ux%ux%u: %s %ux asked by %s, no level fits: single-sampled", w, h, bpp * 8, who, want,
+               app ? "its pixel format" : "the driver's setting");
     return 0;
 }
 
@@ -229,6 +251,11 @@ void gl_fb_free(struct gl_drawable *dr)
 u32 gl_drv_drawable_samples(const struct gl_drawable *dr)
 {
     return dr && dr->ms ? dr->ms : 1;
+}
+
+int gl_drv_drawable_app_ms(const struct gl_drawable *dr)
+{
+    return dr && dr->app_ms;
 }
 
 /* new buffers' first contents (above): every channel, depth and stencil
@@ -257,13 +284,16 @@ static void fb_init(struct gl_drawable *dr)
 /* nv50_validate_fb (state_validate.c:20-147) through g3d.c: one target,
  * the zeta buffer; g3d_zeta turns the depth test on (ALWAYS, writes), so
  * the caller marks the context's depth state dirty. A drawable's new
- * buffers are cleared here, once (fb_init). Forced FSAA: the multisampled
- * colour buffer is the target, RT and ZETA sizes in elements, the
- * scissors and the viewport in pixels (g3d_targets), MULTISAMPLE_MODE
- * after them as nv50_validate_fb has it, multisample rasterization on
- * (the HAL's D3DRS_MULTISAMPLEANTIALIAS default; GL 1.1 has no switch for
- * it); the sample mask stays g3d_init's every sample, for draws and
- * clears alike */
+ * buffers are cleared here, once (fb_init). Multisampled buffers (forced
+ * FSAA, a pixel format's samples): the multisampled colour buffer is the
+ * target, RT and ZETA sizes in elements, the scissors and the viewport in
+ * pixels (g3d_targets), MULTISAMPLE_MODE after them as nv50_validate_fb
+ * has it. Multisample rasterization, MULTISAMPLE_CTRL, the sample mask
+ * and the point rule are the context's (hwstate.c's GL_D_MS group, which
+ * gl_validate sends after a bind: under forced FSAA always on, the HAL's
+ * D3DRS_MULTISAMPLEANTIALIAS default); the sample mask is every sample
+ * here, for fb_init's clear (the mask the last drawable's context left
+ * must not reach it) */
 void gl_fb_bind(struct gl_drawable *dr)
 {
     struct g3d_rt rt;
@@ -277,20 +307,12 @@ void gl_fb_bind(struct gl_drawable *dr)
     g3d_targets(gl_scr.pb, 1, &rt, dr->d.width, dr->d.height, dr->ms_x, dr->ms_y);
     g3d_zeta(gl_scr.pb, dr->zeta.gpu, NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT, dr->d.width, dr->d.height, dr->ms_x, dr->ms_y);
     g3d_ms_mode(gl_scr.pb, nv50_ms_mode(dr->ms));
-    g3d_ms_enable(gl_scr.pb, dr->ms > 1);
-    /* points on a multisampled target: GL 1.3's multisample rule, the
-     * samples inside a square of the point's size centred on it, is the
-     * D3D raster rule; the OGL rule (Mesa's, kept at 1x) covers an uneven
-     * cross of samples over the pixel and its four neighbours there
-     * (docs/hw/3d.md "Multisampling") */
-    pb_space(gl_scr.pb, 2);
-    pb_method1(gl_scr.pb, S3D, NV50_3D_POINT_RASTER_RULES,
-               dr->ms > 1 ? NV50_3D_POINT_RASTER_RULES_D3D : NV50_3D_POINT_RASTER_RULES_OGL);
+    g3d_sample_mask(gl_scr.pb, 0xffffu);
     if (dr->fresh) fb_init(dr);
     gl_scr.fb = dr;
 }
 
-/* ------------------------------------------------------------ the resolve (forced FSAA) */
+/* ------------------------------------------------------------ the resolve (multisampled buffers) */
 
 static void ms_blit(struct pb *p, gpu_addr dst, gpu_addr src, u32 format, const struct nv50_ms_blit *b)
 {

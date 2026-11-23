@@ -156,8 +156,7 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         return 1;
     /* GL 1.3 (while it is in force): the transposed matrices (6.1.2; the
      * colour matrix's is the imaging subset's, X1), the multisample state
-     * (3.2.1, 4.1.3; X4: no pixel format has a multisample buffer, the
-     * driver's forced FSAA included), the compression hint (5.6) */
+     * (3.2.1, 4.1.3), the compression hint (5.6) */
     case GL_TRANSPOSE_MODELVIEW_MATRIX:
     case GL_TRANSPOSE_PROJECTION_MATRIX:
     case GL_TRANSPOSE_TEXTURE_MATRIX:
@@ -175,8 +174,12 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         gl_set1(r, GL_K_ENUM, s->sample_invert);
         return 1;
     case GL_SAMPLE_BUFFERS: case GL_SAMPLES:
+        /* the drawable's sample buffers as its pixel format has them
+         * (docs/plans/msaa-plan.md WP2): 1 and its samples (P-D10: what the
+         * buffers got); 0 and 0 without, the tab's forced FSAA included (P4) */
         if (!gl_caps_core(13)) break;
-        gl_set1(r, GL_K_INT, 0);
+        if (c->dr && c->dr->app_ms) gl_set1(r, GL_K_INT, pname == GL_SAMPLE_BUFFERS ? 1.0 : (GLdouble)c->dr->ms);
+        else gl_set1(r, GL_K_INT, 0);
         return 1;
     case GL_TEXTURE_COMPRESSION_HINT:
         if (!gl_caps_core(13)) break;

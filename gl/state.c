@@ -126,6 +126,11 @@ static u32 cap_dirty(int cap)
     case GLC_POLYGON_SMOOTH:
         return GL_D_RAST;
     case GLC_COLOR_LOGIC_OP: return GL_D_BLEND;    /* the logic operation replaces blending (4.1.9) */
+    /* GL 1.3's multisample enables (hwstate.c's GL_D_MS group;
+     * docs/plans/msaa-plan.md WP2): GL_MULTISAMPLE also decides the
+     * smoothing enables (3.3.2, 3.4.4, 3.5.6) */
+    case GLC_MULTISAMPLE: return GL_D_MS | GL_D_RAST;
+    case GLC_SAMPLE_ALPHA_TO_COVERAGE: case GLC_SAMPLE_ALPHA_TO_ONE: case GLC_SAMPLE_COVERAGE: return GL_D_MS;
     case GLC_LIGHTING: case GLC_NORMALIZE: case GLC_COLOR_MATERIAL: case GLC_RESCALE_NORMAL:
         return GL_D_PROG | GL_D_VSCONST;   /* ffmap.c: the lights, the material sources, their constants */
     case GLC_TEXTURE_GEN_S: case GLC_TEXTURE_GEN_T: case GLC_TEXTURE_GEN_R: case GLC_TEXTURE_GEN_Q:
@@ -550,18 +555,20 @@ void gli_Fogiv(struct gl_context *c, GLenum pname, const GLint *params)
 
 /* ------------------------------------------------------------ hints, buffers */
 
-/* glSampleCoverage (GL 1.3 4.1.3; docs/history/plans/gl13-plan.md X4): the value
- * clamped to [0, 1] and the invert flag kept and answered (GL_MULTISAMPLE_BIT).
- * No pixel format has a multisample buffer (GL_SAMPLE_BUFFERS 0), so 4.1.3
- * makes no change to a fragment's alpha or coverage, whatever the four
- * enables and these values say: nothing is sent. The driver's forced FSAA
- * is below GL (fb.c, hwstate.c's MULTISAMPLE_ENABLE) and follows none of
- * them. glext.in hands the entry out while GL 1.3 is in force. */
+/* glSampleCoverage (GL 1.3 4.1.3; GL_ARB_multisample's glSampleCoverageARB
+ * is the same entry, glext.in): the value clamped to [0, 1] and the invert
+ * flag kept and answered (GL_MULTISAMPLE_BIT). On a drawable with a pixel
+ * format's sample buffers, while GL_MULTISAMPLE and GL_SAMPLE_COVERAGE are
+ * on, they make hwstate.c's sample mask (docs/plans/msaa-plan.md P-D8: the
+ * lowest floor(value x samples) samples, the others under invert); without
+ * sample buffers 4.1.3 makes no change and MSAA_MASK stays every sample.
+ * The driver's forced FSAA is below GL and follows none of them (P4). */
 void gli_SampleCoverage(struct gl_context *c, GLclampf value, GLboolean invert)
 {
     GL_OUTSIDE(c);
     c->st.sample_coverage = gl_clampf(value);
     c->st.sample_invert = (GLboolean)(invert ? GL_TRUE : GL_FALSE);
+    c->dirty |= GL_D_MS;
 }
 
 /* 5.6: every GL 1.1 target is kept and answered by glGet; none changes

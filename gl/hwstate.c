@@ -122,19 +122,87 @@ static GLfloat clamp_limit(GLenum range, GLfloat v)
     return v < l->v[0] ? l->v[0] : v > l->v[1] ? l->v[1] : v;
 }
 
+/* Multisample rasterization on the targets: the tab's forced FSAA always
+ * (below GL), a pixel format's samples while GL_MULTISAMPLE is on (GL 1.3
+ * 3.2.1; Mesa's _mesa_is_multisample_enabled) */
+static int ms_raster(const struct gl_context *c)
+{
+    const struct gl_drawable *dr = c->dr;
+    return dr->ms > 1 && (!dr->app_ms || gl_on(c, GLC_MULTISAMPLE));
+}
+
+/* GL 1.3 4.1.3's multisample fragment operations take effect: a pixel
+ * format's samples and GL_MULTISAMPLE on; never under forced FSAA (P4) */
+static int ms_ops(const struct gl_context *c)
+{
+    return c->dr && c->dr->ms > 1 && c->dr->app_ms && gl_on(c, GLC_MULTISAMPLE);
+}
+
+u32 gl_ms_coverage_mask(u32 samples, GLfloat value, GLboolean invert)
+{
+    u32 all = samples >= 16 ? 0xffffu : (1u << samples) - 1u, k;
+    if (!(value > 0.0f)) value = 0.0f;
+    if (value > 1.0f) value = 1.0f;
+    k = (u32)(value * (GLfloat)samples);    /* st_atom_msaa.c: nr_bits = (unsigned)(coverage * samples) */
+    if (k > samples) k = samples;
+    k = k >= 16 ? 0xffffu : (1u << k) - 1u;
+    return (invert ? ~k : k) & all;
+}
+
+u32 gl_hw_sample_mask(const struct gl_context *c)
+{
+    if (!ms_ops(c) || !gl_on(c, GLC_SAMPLE_COVERAGE)) return 0xffffu;
+    return gl_ms_coverage_mask(c->dr->ms, c->st.sample_coverage, c->st.sample_invert);
+}
+
+/* The GL_D_MS group (docs/plans/msaa-plan.md WP2): Mesa's
+ * nv50_rasterizer_state_create MULTISAMPLE_ENABLE (state.c:259),
+ * nv50_blend_state_create MULTISAMPLE_CTRL (state.c:196-201) and
+ * nv50_validate_sample_mask (state_validate.c:412) with
+ * st_atom_msaa.c's coverage:
+ *   - MULTISAMPLE_ENABLE while the targets are rasterized by samples
+ *     (ms_raster); 0 draws whole pixels by the centre rule, every sample
+ *     of a pixel alike (docs/hw/3d.md "Multisampling");
+ *   - MULTISAMPLE_CTRL's alpha to coverage and alpha to one while the
+ *     multisample operations are in effect (ms_ops) and enabled, else 0
+ *     (msprobe, card B, 2026-11-23: alpha to coverage covers nested
+ *     masks dithered over 2x2 pixels, none at 0, all at 1, ANDed with
+ *     MSAA_MASK; alpha to one writes alpha 1, and blending and the alpha
+ *     test see 1: GL 1.3 4.1.3's order);
+ *   - MSAA_MASK glSampleCoverage's mask (gl_hw_sample_mask), every sample
+ *     otherwise (the mask applies also with MULTISAMPLE_ENABLE 0, so it
+ *     is 0xffff whenever 4.1.3 makes no change);
+ *   - POINT_RASTER_RULES D3D while rasterizing by samples (the samples
+ *     inside the point's square, measured; GL 1.3 3.3.2 says a circle,
+ *     which neither rule gives, POINT_SMOOTH_ENABLE or not: msprobe),
+ *     OGL otherwise (Mesa's, the centre rule; with MULTISAMPLE_ENABLE 0
+ *     whole pixels, GL's aligned squares) */
+static void ms(struct pb *p, const struct gl_context *c)
+{
+    int on = ms_ops(c), r = ms_raster(c);
+    g3d_ms_enable(p, (u32)r);
+    g3d_ms_ctrl(p, (u32)(on && gl_on(c, GLC_SAMPLE_ALPHA_TO_COVERAGE)), (u32)(on && gl_on(c, GLC_SAMPLE_ALPHA_TO_ONE)));
+    g3d_sample_mask(p, gl_hw_sample_mask(c));
+    pb_space(p, 2);
+    m1(p, NV50_3D_POINT_RASTER_RULES, r ? NV50_3D_POINT_RASTER_RULES_D3D : NV50_3D_POINT_RASTER_RULES_OGL);
+}
+
 /* nv50_rasterizer_state_create (state.c:225-345). The smoothing enables
  * (points, lines, polygons: wide/smooth-*, card B, 2026-11-21)
- * as Mesa's state tracker sends them (st_atom_rasterizer.c: no point and
- * line smoothing on a multisampled drawable, where GL 1.3 3.3.3 and 3.4.4
- * rasterize by samples; here forced FSAA, which the application does not
- * see). The line stipple as nv50_state.c:262 (LINE_STIPPLE = pattern << 8
- * | factor - 1, the state tracker's factor - 1; off for an all-ones
- * pattern, which stipples nothing). */
+ * as Mesa's state tracker sends them (st_atom_rasterizer.c: no point,
+ * line and polygon smoothing while multisampling is in effect, where GL
+ * 1.3 3.3.2, 3.4.4 and 3.5.6 rasterize by samples whatever the smoothing
+ * enables say; under the tab's forced FSAA, which the application does
+ * not see, never). With GL_MULTISAMPLE off on a pixel format's samples
+ * the smoothing is GL's single-sample one (MULTISAMPLE_ENABLE 0). The
+ * line stipple as nv50_state.c:262 (LINE_STIPPLE = pattern << 8 | factor
+ * - 1, the state tracker's factor - 1; off for an all-ones pattern, which
+ * stipples nothing). */
 static void raster(struct pb *p, const struct gl_context *c)
 {
     const struct gl_state *s = &c->st;
     int ofs_p = gl_on(c, GLC_POLYGON_OFFSET_POINT), ofs_l = gl_on(c, GLC_POLYGON_OFFSET_LINE);
-    int ofs_f = gl_on(c, GLC_POLYGON_OFFSET_FILL), ss = c->dr->ms <= 1;
+    int ofs_f = gl_on(c, GLC_POLYGON_OFFSET_FILL), ss = !ms_raster(c);
     int stip = gl_on(c, GLC_LINE_STIPPLE) && s->line_stipple != 0xffff;
     pb_space(p, 48);
     m1(p, NV50_3D_SHADE_MODEL, s->shade_model == GL_FLAT ? NV50_3D_SHADE_MODEL_FLAT : NV50_3D_SHADE_MODEL_SMOOTH);
@@ -267,4 +335,5 @@ void gl_hw_emit(struct gl_context *c, u32 dirty)
     if (dirty & GL_D_STIPPLE) stipple(p, c);
     if (dirty & GL_D_ZSA) zsa(p, c);
     if (dirty & GL_D_BLEND) blend(p, c);
+    if (dirty & GL_D_MS) ms(p, c);
 }
