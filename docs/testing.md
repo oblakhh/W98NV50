@@ -201,7 +201,10 @@ in this order:
      buffers, MULTISAMPLE_MODE, scissored clears read back after the
      resolve, the resolve against each pixel's mean within 1, depth as
      the mean and stencil as the centremost sample, the fallback to a
-     lower level), `test_gl_swap` (the front-buffer present at glFlush
+     lower level; a pixel format's samples at 2, 4, 8 beside the tab,
+     `GL_SAMPLE_BUFFERS`/`GL_SAMPLES`, the methods each multisample
+     state sends, the coverage masks, the clears' masks, the pops, a
+     list, the fall back, forced FSAA invisible to GL), `test_gl_swap` (the front-buffer present at glFlush
      and glFinish, the swap interval), `test_gl_stat` (the statistics a
      context's last log lines give), `test_gl_swtnl` (the CPU vertex
      pipeline against the generated vertex program in the interpreter
@@ -214,7 +217,7 @@ in this order:
      in force on a new context, a scan of every enum value for answers
      outside the table or of a later version, colour index and the
      accumulation buffer: `gl/design.md` 10 and 12; 255 names at 1.2, 275 at 1.3),
-     `test_gl_select` (selection and feedback: hits, records, the name
+     `test_gl_pf` (the pixel formats' WGL attributes at both colours with and without the formats with samples and `GlMsFormats` 0, every criterion and the order of `wglChoosePixelFormatARB`, empty and NULL lists, NaN and out-of-range floats, the errors, the requests of NeHe 46, Soldier of Fortune II and the Serious Engine; 10512 checks with every format reported), `test_gl_select` (selection and feedback: hits, records, the name
      stack, every primitive type through clipping and culling, the
      feedback formats and tokens, polygon modes with edge flags, flat and
      back colours, the pixel tokens, overflow, errors), `test_gl_list`
@@ -318,9 +321,9 @@ On record (reference setup): the first gate run of the shader suites
 program runs / 1103 linked chains, nv50 3027 runs plus 24 linked draws,
 0 failures. Right after a VM session every suite passes (2026-11-08,
 2026-11-10; fixtures 175 of 179 match, 4 skipped for fragment 1/w != 1).
-The whole run with gl-gpu's 16388 checks (the probes `g3d3d` and
+The whole run with gl-gpu's 29110 checks (the probes `g3d3d` and
 `gdxt` first): 0 failures (card B, 2026-11-23, `GL_VERSION` 1.3.0 with
-the S3TC rows).
+the S3TC and multisample rows and the twelve pixel formats).
 
 ### 2.3 nv50tool
 
@@ -536,10 +539,17 @@ aniso forced 16", whose `gl_os.aniso` answers 16 and whose models take
 it (`gls.aniso_force`; `s3tc` there is anisotropy on the S3TC storages),
 then every group in six forced-FSAA
 configurations, "64x48 bgra8 d24s8 fsaa forced Nx" and "67x53 b5g6r5 d16
-fsaa forced Nx" for N = 2, 4, 8, `gl_os.fsaa` answering N. Named groups
+fsaa forced Nx" for N = 2, 4, 8, `gl_os.fsaa` answering N, then every
+group in seven configurations of a pixel format's samples, "64x48 bgra8
+d24s8 msaa Nx" and "67x53 b5g6r5 d16 msaa Nx" for N = 2, 4, 8 and "64x48
+bgra8 d24s8 msaa 2x, forced 8x" (the format's samples beside the tab's
+level), with `gls.app_ms` from `gl_drv_drawable_app_ms`. Named groups
 run the same way, the extra configurations only when `tex`, `aniso`,
-`s3tc` or `fsaa` is among them; `build/gl-gpu fsaa:N [group ...]` runs one FSAA
-level only. Under a forced FSAA the models cover each sample at
+`s3tc`, `fsaa` or `msaa` is among them; `build/gl-gpu fsaa:N [group
+...]` runs one FSAA level only, `msaa:N [group ...]` one format level,
+and `msprobe [N] [part]` only the multisample probe (`a2c`, `a2one`,
+`mask`, `batch`, `smooth`, `points`, `time`: `docs/hw/3d.md` "In
+OpenGL"). Under a forced FSAA the models cover each sample at
 core/msaa.h's positions (`gls.ms`: triangles, rectangles, lines as GL
 1.3's multisample rectangles, clip planes, the fog floor; varyings at the
 pixel's centre; a textured triangle's pixels whose samples reach past an
@@ -803,6 +813,17 @@ within the resolve's rounding.
   map: the unit off), `max-size` (a 2048 cube map's corners and middles),
   `wrap-r` (`GL_TEXTURE_WRAP_R` set, answered, a non-wrap value refused,
   the picture unchanged).
+- `msaa` (GL 1.3 3.2.1, 3.3.2, 3.4.4, 3.5.6, 4.1.3, 4.2.3): `buffers`,
+  `enable`, `toggle`, `coverage`, `coverage-invert`, `coverage-off`,
+  `alpha-coverage`, `alpha-one`, `alpha-off`, `smooth`, `points`,
+  `lines`, `clear`, `read`, `copypix`, `copytex`, `drawpix`, `attrib`,
+  `list`, `wins`, each judged by what GL says for the drawable: sample
+  buffers GL sees (`gls.app_ms`: `GL_MULTISAMPLE` decides and 4.1.3
+  applies), the tab's forced FSAA (by samples, no 4.1.3) or one sample;
+  the per-sample models at `gls.pos`, the coverage by the lowest-samples
+  rule, alpha to coverage by region means (none at 0, all at 1,
+  monotone, within 1/N). Not judged: `glDrawPixels` under a fractional
+  zoom and the point's circle (`gl/design.md` 12).
 - `fsaa`: `edges` (a flat triangle on the 1/16 grid and a rectangle on
   pixel edges against `nv50_ms_tri_cover`, the Direct3D scenes' model:
   every pixel the samples cover in part must be blended under a forced
@@ -833,7 +854,7 @@ texel's edge.
 `gl-gpu: FAIL ...` with the first three wrong pixels (`x,y=got/want`
 RGBA) and a map of the lowest rows, `gl-gpu: info ...`, gl/'s own `gl:
 ...` log; the last line `gl-gpu: done: N failure(s) of M checks`. On
-record (reference setup, card B): the whole run 16388 checks, 0
+record (reference setup, card B): the whole run 29110 checks, 0
 failures (`make hw-test`, 2026-11-23); one forced FSAA level of every group
 takes about 6 s and 652 checks (2026-11-16).
 
@@ -848,12 +869,23 @@ never). It checks the scenes' models against an independent GL: a scene
 that fails here and passes on the card has a model that follows the card
 or a case GL leaves open; one that fails on the card and passes here
 points at gl/. Mesa takes `GL_CLAMP` to the letter (the run uses
-`clamp_spec`). Checks about gl/ or the G92 rather than GL (gl/'s limits
+`clamp_spec`). Two further configurations, "64x48 rgba8 d24s8 llvmpipe
+msaa 4x" and "8x", bind a framebuffer object of that many samples for
+the scenes (`gls.app_ms` 1, `gls.pos` from `glGetMultisamplefv`: Mesa's
+positions, the card's numbers mirrored at 8x, so the per-sample models
+are checked at other positions than the card's); gl-ref's
+`glReadPixels`, `glCopyPixels` and `glCopyTex*` resolve the object by
+`glBlitFramebuffer` and read there, and its `known_ms[]` holds what
+differs only there: depth through the blit as one sample (`read/depth`,
+`fsaa/depth`; gl/ reads the mean), `glDrawPixels` under a fractional
+zoom, Mesa's `glDrawPixels` writing every sample under
+`glSampleCoverage` (GL 1.3 4.1.3 applies to pixel rectangles too), and
+llvmpipe's aliased smooth points and polygons in the `msaa` group. Checks about gl/ or the G92 rather than GL (gl/'s limits
 and strings, its 8-bit storage of RGBA4/RGB5_A1/RGB5, its completeness
 rule, the card's 1/256 filter weights, GL 2.0's sizes that are not powers
 of two) print `gl-ref: known ...` with the reason and are not counted.
 Without libEGL it prints `gl-ref: skipped`. On record (reference host,
-Mesa 26.0.8, 2026-11-23): 3452 checks, 0 failures, 170 known.
+Mesa 26.0.8, 2026-11-23): 7036 checks, 0 failures, 352 known.
 
 Known differences on Mesa 26.0, each with its reason:
 
@@ -975,8 +1007,8 @@ unless said otherwise).
 | `xmmtest` | SSE state across task switches: CPUID, CR4.OSFXSR, 4 threads each with its own XMM and MXCSR pattern over thousands of switches, an SSE2 integer instruction | none; exit code 0 = all good | ok with `-cpu pentium3,+sse2` (2026-11-09) |
 | `inputtest` | what DirectInput 5 and the window messages receive of injected input | `[seconds] [/kbd ex\|nonex\|off] [/mouse ex\|nonex\|off] [/log FILE]` (default 30 s, `C:\INPUTTEST.LOG`) | nvinput.vxd's keys and mouse reach DirectInput, keybd_event's do not (2026-11-13) |
 | `dispprobe` | where the display start lives in the VBE modes and how vertical blank looks (registers diffed around VBE 4F07, the line counter, port 3DA) | none; `write`, `enc`, `enc8`, `enc16`, `show`. The screen jumps by 64 and 128 lines for a moment | answered for the VM's VBIOS (2026-11-02); in the kit for a PC's |
-| `gldemo` | a visible GL program for the swap, modes, swap interval and gamma; checks four marks of its own picture on the screen once a second | `[WxH] [full[=WxHxBPP]] [interval=N] [gamma=G] [secs=N] [front] [at=X,Y] [always] [nap=N] [modes[=SECS]] [cycle=N]` | lines `gldemo: ok`/`FAIL`/`info`, `gldemo: done: N failure(s)`; through `tools/vm/glrun.sh gldemo ...` |
-| `gltest` | the OpenGL ICD through the system's `OPENGL32.DLL` and GDI: the scene groups of `gl/tests/scenes*.c` (2.6) that `gl-gpu` runs on the card from Linux, each on three windows (64x48 and 67x53 on pixel format 1, depth 24 with stencil 8; 67x53 on format 3, depth 16; the desktop's colour format), read back with `glReadPixels` and compared with the scenes' own model; extension entries come from `wglGetProcAddress`, which gives only reported ones, so a pending caps row is run on a build that carries it; the aniso and fsaa models take the tab's settings as `SETTINGS_GET` finds them; `basic/fresh` first on each window. `pf`: the formats as GDI lists them (the driver's three first, neither generic flag; the 24 generic ones after), `ChoosePixelFormat`'s picks for the games' requests, a context on each format whose bits are the descriptor's, the raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists` reach; `swap`: four coloured quarters, `SwapBuffers`, the window's pixels on the screen read through GDI (also `swap:NAME`: first, covered, move, resize, front, interval, mode, gamma, dropped); `share`: `wglShareLists` of a fresh context, each context calling the other's display lists and drawing its textures, a deletion in one seen in the other, a context with texture names or lists of its own refused and given neither; `copy`: `wglCopyContext` of attribute groups; `font`: `wglUseFontBitmapsA` and `wglUseFontOutlinesA` (polygons, lines, extruded) drawn by the ICD and by the system's software renderer ("GDI Generic", format 6) in the same process, compared pixel for pixel (lines on exact pixel edges within a one-pixel neighbourhood: the two rasterisers put them one pixel apart), and Arial's bitmaps against GDI's glyph bitmaps; `getproc`: `wglGetProcAddress` by the version `GL_VERSION` names, every core-named entry of GL 1.2 and 1.3 given while its version is reported and NULL before; the `ARB` names of 1.3's entries given only while their extension is named in `GL_EXTENSIONS`, whatever the version (`glDrawRangeElements` also while `GL_EXT_draw_range_elements` is), the `EXT` 3D entries by `GL_EXT_texture3D`, the imaging subset's NULL without `GL_ARB_imaging`, a GL 1.1 name NULL or `OPENGL32.DLL`'s own export; `dxtspeed` (only when named): the S3TC encoder's speed in the guest, `glTexImage2D` of 256 x 256 images and whole chains into each S3TC format and `GL_RGBA8`, timed to `glFinish`; `crash`: two children that kill themselves inside a frame, the VxD's buffer objects and channels (`BO_STATS`) back to before; `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp); `aniso:forced`: the tab's anisotropy set to 16, the `aniso` group judged with it, the settings put back; `fsaa:forced` (or `fsaa:N`): the tab's FSAA set to 2, 4 and 8 in turn, the named groups (none: every group) on the three windows judged per sample, the settings put back | none: every scene group, `pf`, `swap`, `share`, `copy`, `font`, `getproc`; a group or `group/name`; `pf`, `swap`, `share`, `copy`, `font`, `getproc`, `dxtspeed`, `crash`, `generic`, `aniso:forced`, `fsaa:forced`, `fsaa:N`; `bpp=N` first: the desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does) | none 5471 checks, `bpp=16` 5469, `fsaa:forced` 15652, each group as many as gl-gpu's base configurations, `getproc` among them, 0 failures (the reference VM, card B, 2026-11-23, `GL_VERSION` 1.3.0 with the three S3TC rows); `share` 14, `copy` 17, `font` 29 (2026-11-21); `dxtspeed`: 27.3 MB of RGBA a second into RGB DXT1, 51.6 RGBA DXT1, 43.5 DXT3, 41.1 DXT5; a 256 x 256 image 9.4, 5.0, 5.9, 6.4 ms against 0.13 into `GL_RGBA8` (2026-11-23); `swap` with the tab at 4x 167; `aniso:forced` 31; `crash` 4 checks; `generic` with `GlOff` = 1 and with `bpp=8` 0 failures; all 0 failures, the settings put back (card B, 2026-11-16) |
+| `gldemo` | a visible GL program for the swap, modes, swap interval and gamma; checks four marks of its own picture on the screen once a second | `[WxH] [full[=WxHxBPP]] [interval=N] [gamma=G] [secs=N] [front] [at=X,Y] [always] [nap=N] [modes[=SECS]] [cycle=N] [ms=N]` (`ms=N`: the window's format through `wglChoosePixelFormatARB` with N samples, the pointer taken under a dummy window's deleted context; the format, `GL_SAMPLE_BUFFERS` and `GL_SAMPLES` logged) | lines `gldemo: ok`/`FAIL`/`info`, `gldemo: done: N failure(s)`; through `tools/vm/glrun.sh gldemo ...` |
+| `gltest` | the OpenGL ICD through the system's `OPENGL32.DLL` and GDI: the scene groups of `gl/tests/scenes*.c` (2.6) that `gl-gpu` runs on the card from Linux, each on three windows (64x48 and 67x53 on pixel format 1, depth 24 with stencil 8; 67x53 on format 3, depth 16; the desktop's colour format), read back with `glReadPixels` and compared with the scenes' own model; extension entries come from `wglGetProcAddress`, which gives only reported ones, so a pending caps row is run on a build that carries it; the aniso and fsaa models take the tab's settings as `SETTINGS_GET` finds them; `basic/fresh` first on each window. `pf`: the formats as GDI lists them (the driver's three first, neither generic flag; the 24 generic ones after), `ChoosePixelFormat`'s picks for the games' requests, a context on each format whose bits are the descriptor's, the raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists` reach; `swap`: four coloured quarters, `SwapBuffers`, the window's pixels on the screen read through GDI (also `swap:NAME`: first, covered, move, resize, front, interval, mode, gamma, dropped); `wgl` (or `wgl:NAME`; the pointers taken under a dummy window's context, deleted before the calls): `strings` (both functions, the string's form, NULL for no DC, with a context, with none, after the last one went, `GL_EXTENSIONS` with `WGL_EXT_swap_control` alone among the WGL names), `attribs` (every attribute of every format against its descriptor, the count also for format 0, the errors by `GetLastError`), `choose` (each answer by the extension's rules and Mesa's order; NeHe 46's, the Serious Engine's and Soldier of Fortune II's requests), `flow` (a format chosen with no context, set on a second window, a frame on the screen), `set` (every format on a fresh window, `GL_SAMPLE_BUFFERS` and `GL_SAMPLES` as its attributes say, also beside the tab's 8x); `share`: `wglShareLists` of a fresh context, each context calling the other's display lists and drawing its textures, a deletion in one seen in the other, a context with texture names or lists of its own refused and given neither; `copy`: `wglCopyContext` of attribute groups; `font`: `wglUseFontBitmapsA` and `wglUseFontOutlinesA` (polygons, lines, extruded) drawn by the ICD and by the system's software renderer ("GDI Generic", format 6) in the same process, compared pixel for pixel (lines on exact pixel edges within a one-pixel neighbourhood: the two rasterisers put them one pixel apart), and Arial's bitmaps against GDI's glyph bitmaps; `getproc`: `wglGetProcAddress` by the version `GL_VERSION` names, every core-named entry of GL 1.2 and 1.3 given while its version is reported and NULL before; the `ARB` names of 1.3's entries given only while their extension is named in `GL_EXTENSIONS`, whatever the version (`glDrawRangeElements` also while `GL_EXT_draw_range_elements` is), the `EXT` 3D entries by `GL_EXT_texture3D`, the imaging subset's NULL without `GL_ARB_imaging`, a GL 1.1 name NULL or `OPENGL32.DLL`'s own export; `msaa:N` (N 2, 4, 8): the named groups (none: every group) on the three windows of gl-gpu's configurations on the twins of formats 1, 1 and 3 with N samples, each window's sample buffers taken from GL; `dxtspeed` (only when named): the S3TC encoder's speed in the guest, `glTexImage2D` of 256 x 256 images and whole chains into each S3TC format and `GL_RGBA8`, timed to `glFinish`; `crash`: two children that kill themselves inside a frame, the VxD's buffer objects and channels (`BO_STATS`) back to before; `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp); `aniso:forced`: the tab's anisotropy set to 16, the `aniso` group judged with it, the settings put back; `fsaa:forced` (or `fsaa:N`): the tab's FSAA set to 2, 4 and 8 in turn, the named groups (none: every group) on the three windows judged per sample, the settings put back | none: every scene group, `pf`, `wgl`, `swap`, `share`, `copy`, `font`, `getproc`; a group or `group/name`; `msaa:N`, `pf`, `wgl`, `wgl:NAME`, `swap`, `share`, `copy`, `font`, `getproc`, `dxtspeed`, `crash`, `generic`, `aniso:forced`, `fsaa:forced`, `fsaa:N`; `bpp=N` first: the desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does) | none 5756 checks, `bpp=16` 5754, `msaa:2`, `msaa:4`, `msaa:8` 5321 each (5319 at 16 bpp), `fsaa:forced` 15991 (15983), `wgl` 163 (164), `pf` 32 (33), `getproc` 13 (14), each group as many as gl-gpu's base configurations, 0 failures (the reference VM, card B, 2026-11-23, `GL_VERSION` 1.3.0 with the S3TC and multisample rows and the twelve formats); `share` 14, `copy` 17, `font` 29 (2026-11-21); `dxtspeed`: 27.3 MB of RGBA a second into RGB DXT1, 51.6 RGBA DXT1, 43.5 DXT3, 41.1 DXT5; a 256 x 256 image 9.4, 5.0, 5.9, 6.4 ms against 0.13 into `GL_RGBA8` (2026-11-23); `swap` with the tab at 4x 167; `aniso:forced` 31; `crash` 4 checks; `generic` with `GlOff` = 1 and with `bpp=8` 0 failures; all 0 failures, the settings put back (card B, 2026-11-16) |
 | `glprobe` | what Windows 98's `OPENGL32.DLL` and GDI offer an OpenGL ICD, changes nothing: `OPENGL32.DLL`'s and `GDI32.DLL`'s version resources and where the ICD loader's strings (`OpenGLdrivers`, the `Drv*` names, `wgl*PixelFormat`) sit in their bytes; `QUERYESCSUPPORT` for 0x1100-0x1102 with two of nv50.drv's escapes as controls; the `OpenGLdrivers` keys and SYSTEM.INI/WIN.INI sections; every pixel format GDI describes on a `CS_OWNDC` window and `ChoosePixelFormat` for two game requests; a context on the generic format with the four `glGetString` strings and `wglGetProcAddress` of extension entry points; `GetRandomRgn(SYSRGN)` with the window, client and DC origin beside it, half covered, a quarter covered, uncovered; the time of `GetClientRect`+`ClientToScreen`, `GetRandomRgn`+`GetRegionData` and `GET_INFO`. Lines also in `C:\GLPROBE.TXT`; `done: N failure(s)` counts calls that failed (`FAIL` lines), not answers such as "absent" | none | run in the VM and on the test PC (2026-11-15, docs/ddi/runtime.md) |
 | `nvinfo` | loads nv50core.vxd from its own directory, GET_INFO, a few REG_PEEKs, unloads; output on the console and `NVINFO.TXT` | `/hold` keeps it loaded 60 s | for a guest without the installed driver: with the driver installed it loads a second copy |
 | `vbetest` | `drv16/vbe.c`'s mode list from a Win16 app through DPMI; sets no mode | none; built only with `make -C tools/win98 vbetest` | 27 LFB modes, VBE 3.00 (2026-11-01) |

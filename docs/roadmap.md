@@ -90,7 +90,19 @@ complete** on branch `gl-s3tc` (from `gl13`; 2026-11-23):
 raw and encoded by the driver's own encoder, decoded as the card does
 (`gl/design.md` section 5); the generic RGB and RGBA formats compress;
 1D, 3D and bordered images stay uncompressed. Every OpenGL program the
-VM has runs with it (`docs/compat.md` "S3TC in the OpenGL programs").
+VM has runs with it (`docs/compat.md` "S3TC in the OpenGL programs"). **Multisample pixel formats are
+complete** on branch `gl-msaa` (from `gl-s3tc`; 2026-11-23): nine
+formats with 2, 4 and 8 samples after the plain three, found through
+`wglChoosePixelFormatARB` (`WGL_ARB_extensions_string`,
+`WGL_EXT_extensions_string`, `WGL_ARB_pixel_format`,
+`WGL_ARB_multisample`), and `GL_ARB_multisample`'s state with effect on
+them (`gl/design.md` sections 6 and 9); the tab's forced FSAA stays as
+it was on the plain formats. No program gets samples it did not ask
+for; NeHe lesson 46 and Soldier of Fortune II draw antialiased
+(`docs/compat.md` "Multisample pixel formats in the OpenGL programs").
+What remains of item 2: OpenGL 1.4 only if a game needs it, and the
+owner's question on an accumulation buffer (`docs/open-points.md`,
+"Owner").
 
 **Extensions.** Not offered for any game, and accepted as such: paletted
 textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,

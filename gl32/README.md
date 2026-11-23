@@ -28,7 +28,8 @@ renderer, as on any Windows 98 system.
 
 | File | What |
 | --- | --- |
-| `icd.c` | the eighteen `Drv*` exports, the three pixel formats, windows and their drawables, the swap (the rule, the blank, the visible region, `SCREEN_GET`, the copy), the front present, the registry switches, the export log and fault frame |
+| `icd.c` | the eighteen `Drv*` exports, the pixel formats (`gl/caps.c`'s rows through `gl/pf.c`), windows and their drawables, the swap (the rule, the blank, the visible region, `SCREEN_GET`, the copy), the front present, the registry switches, the export log and fault frame |
+| `wgl.c` | the five WGL functions `DrvGetProcAddress` hands out (`wglGetExtensionsStringARB`/`EXT`, `wglGetPixelFormatAttribivARB`/`fvARB`, `wglChoosePixelFormatARB`): `__stdcall`, inside the exports' frame, with no context needed, errors by `SetLastError` |
 | `vxd.c` | `gl_os` over nv50core.vxd: the handle, `CHAN_CREATE` + `CHAN_OWN`, `BO_ALLOC` + `BO_OWN`, fences on the control page then `FENCE_WAIT`, `SCREEN_GET`, `SCANOUT_STATUS`, `SETTINGS_GET` (at most every 250 ms), the log, time |
 | `gl32.h` | the ICD interface's types and the functions between `icd.c` and `vxd.c` |
 | `nv50gl.def` | the exports by name, as `OPENGL32.DLL` asks for them |
@@ -54,12 +55,14 @@ printer), `pushbuf/`, `core/msaa.c` and `core/settings.c`.
 - Installed with the driver: the INF copies nv50gl.dll to
   `WINDOWS\SYSTEM` and writes the `OpenGLDrivers` value
   (`install/README.md`).
-- Pixel formats on 16- and 32-bpp desktops only (formats 1-3: depth 24 +
-  stencil 8, depth 24, depth 16); at 8 bpp, without the VxD or with
-  `GlOff` the system's software renderer serves.
+- Pixel formats on 16- and 32-bpp desktops only: 1-3 depth 24 + stencil
+  8, depth 24, depth 16, then their twins with 2, 4 and 8 samples (4-12;
+  `gl/design.md` section 9); at 8 bpp, without the VxD or with `GlOff`
+  the system's software renderer serves.
 - Switches under `HKLM\Software\nvlegacy\nv50`, read when the DLL loads:
-  `GlOff`, `GlLog`, `GlClampSpec` (each = 1; what they do:
-  `gl/design.md` section 8).
+  `GlOff`, `GlLog`, `GlClampSpec` (each = 1), `GlMsFormats` (default 1;
+  0 offers the three plain formats only); what they do: `gl/design.md`
+  section 8.
 - The driver tab's vsync, frame limit, forced anisotropy and forced FSAA
   apply to OpenGL as to Direct3D.
 - Log lines start `gl: ` (`NVLOG.TXT`, or a VM's debug console); a
@@ -70,11 +73,13 @@ printer), `pushbuf/`, `core/msaa.c` and `core/settings.c`.
 
 `tools/win98/gltest` runs gl/'s scenes through `OPENGL32.DLL` and this
 DLL in a window, plus the WGL cases (pixel formats and
-`ChoosePixelFormat`'s picks, share lists with display lists and
+`ChoosePixelFormat`'s picks, the WGL extension functions with and
+without a context, every format's attributes and drawable, share lists with display lists and
 textures, `wglCopyContext`, `wglUseFontBitmaps` and `wglUseFontOutlines`
 against the system's software renderer, the core entries of GL 1.2 and
 1.3 through `wglGetProcAddress` by the version reported, the swap's covered, moved,
 resized and front cases, swap intervals, mode changes, gamma, dropped
 frames, `GlOff`, a child that crashes inside a frame); `gldemo` draws a
-visible picture in a window and full screen; `glprobe` reports what
+visible picture in a window and full screen (`ms=N`: a format with N
+samples through `wglChoosePixelFormatARB`); `glprobe` reports what
 `OPENGL32.DLL` and GDI offer. How to run them is `docs/testing.md`.

@@ -2,9 +2,10 @@
 
 `gl/` is nv50-legacy's OpenGL: a native OpenGL 1.3 fixed-function
 implementation, complete with the exceptions of `design.md` section 12,
-with S3TC texture compression (on branch `gl-s3tc`, from `gl13`; GL 1.1
-was completed on `gl11`, 1.2.1 and 1.3 on `gl13`), with the extensions Quake 2, the Quake III-engine games
-and the Unreal-engine renderers use. It is portable C behind a narrow
+with S3TC texture compression and multisample pixel formats (on branch
+`gl-msaa`, from `gl-s3tc`, from `gl13`; GL 1.1 was completed on `gl11`,
+1.2.1 and 1.3 on `gl13`, S3TC on `gl-s3tc`), with the extensions Quake
+2, the Quake III-engine games and the Unreal-engine renderers use. It is portable C behind a narrow
 interface (`gl_drv.h`); the Windows shell `gl32/` makes it the
 installable client driver `nv50gl.dll` that Windows 98's `OPENGL32.DLL`
 loads, and `tools/linux/gl-gpu` runs it on the card from Linux. Every
@@ -19,9 +20,17 @@ generators. How it is built and why is `design.md`; the shell is
   combine features by version, `GL_DOT3_RGB`/`GL_DOT3_RGBA`,
   `GL_CLAMP_TO_BORDER`, the transpose matrices, the compressed-texture
   API (with S3TC's formats while its row is reported, below), the
-  multisample state (with no multisample buffer, X4), the cube-map
-  proxy. The 46 core entries of 1.3 are reached through
+  multisample state (with effect on a pixel format with samples,
+  below), the cube-map proxy. The 46 core entries of 1.3 are reached through
   `wglGetProcAddress`.
+- **Multisample pixel formats**: twelve pixel formats, the plain three
+  and their twins with 2, 4 and 8 samples, found through
+  `wglChoosePixelFormatARB` (`WGL_ARB_pixel_format`,
+  `WGL_ARB_multisample`, `wglGetExtensionsStringARB`/`EXT`); on a format
+  with samples `GL_SAMPLE_BUFFERS` 1, `GL_MULTISAMPLE`, alpha to
+  coverage and to one and `glSampleCoverage` take effect
+  (`GL_ARB_multisample`). The driver tab's forced FSAA stays below GL on
+  the plain formats.
 - **S3TC**: the four formats of `GL_EXT_texture_compression_s3tc` and
   `GL_S3_s3tc`'s four names on 2D textures and cube maps, by
   `glCompressedTexImage2D` and its sub-image call (raw blocks) and by
@@ -88,6 +97,12 @@ generators. How it is built and why is `design.md`; the shell is
   | `GL_ARB_texture_compression` | `s3tc/arb-names` |
   | `GL_EXT_texture_compression_s3tc` | `s3tc/formats` |
   | `GL_S3_s3tc` | `s3tc/s3-names` |
+  | `WGL_ARB_extensions_string`, `WGL_EXT_extensions_string` (the WGL string only) | `wgl:strings` |
+  | `WGL_ARB_pixel_format` (the WGL string only) | `wgl:attribs` |
+  | `WGL_ARB_multisample` (the WGL string only) | `msaa/buffers` |
+  | `GL_ARB_multisample` | `msaa/buffers` |
+
+  The pixel formats are rows with their tests as well (`design.md` 9).
 
 - **Limits**: `GL_MAX_MODELVIEW_STACK_DEPTH` 32, projection and texture
   stacks 2 (`xform/stacks`); `GL_MAX_VIEWPORT_DIMS` 8192
@@ -117,8 +132,9 @@ generators. How it is built and why is `design.md`; the shell is
   are written by the CPU without a colour fragment (D2). A texture
   border is accepted and its texels dropped (E4; X2 for 3D textures),
   and `GL_CLAMP_TO_BORDER` samples the border colour, not border texels
-  (X5). GL 1.2's imaging subset is not offered (X1); no pixel format
-  has a multisample buffer (X4); S3TC is 2D only (1D, 3D and bordered
+  (X5). GL 1.2's imaging subset is not offered (X1); the plain pixel
+  formats have no multisample buffer, also under the tab's forced FSAA
+  (X4 for them); S3TC is 2D only (1D, 3D and bordered
   images of an S3TC format are stored uncompressed).
 - **Not implemented**: none of the 336 GL 1.1 entries and none of the
   core entries of 1.2 and 1.3; what departs from GL's letter is an
@@ -168,6 +184,8 @@ is in `docs/open-points.md`, "OpenGL".
 | `select.c` | selection and feedback: `glRenderMode`, `glSelectBuffer`, `glFeedbackBuffer`, the name stack, `glPassThrough`, the draws, the raster position and the pixel commands in these modes (`design.md` 5) |
 | `index.c` | colour index as an RGBA context keeps it (`design.md` 12): `glIndex` (every form derives from `glIndexf`), `glClearIndex`, `glIndexMask`, their `glGet` values |
 | `accum.c` | the accumulation buffer as a context without one has it (`design.md` 12): `glAccum`, `glClearAccum`, `GL_ACCUM_*` |
+| `pf.c`, `pf.h` | the pixel formats by their WGL attributes: count, descriptor, every `WGL_ARB_pixel_format` and `WGL_ARB_multisample` attribute, `wglChoosePixelFormatARB`'s matching and order (Mesa's) |
+| `wgl.h` | `WGL_ARB_pixel_format`'s and `WGL_ARB_multisample`'s values (checked against Mesa's `wglext.h`) |
 | `dxtc.c`, `dxtc.h` | the S3TC codec: the card's decode of DXT1/3/5 blocks and an integer-only encoder tuned to it (`design.md` 5) |
 | `util.c` | log formatting, memory, errors, float maths (no C runtime) |
 | `gen/` | `gl11.in` (the 336 entries in `GLDISPATCHTABLE` order), `gl_impl.in` (the entries with a `gli_` function, by file), `gl_list.in` (what each of them does in a display list), `glext.in` (extension entries and the core entries of 1.2 and 1.3, each with the extensions or versions it belongs to) and the generated `gl_entries.[ch]` and `gl_list.[ch]` (the generated savers and their replay) |
@@ -195,12 +213,12 @@ is in `docs/open-points.md`, "OpenGL".
 | `make hw-test` | the card | `build/gl-gpu`: every scene group in three buffer configurations, under forced FSAA 2x/4x/8x, `GlClampSpec` and forced anisotropy |
 | `gltest` | the guest | the scenes through `OPENGL32.DLL` and the ICD, plus the WGL cases (`tools/win98/gltest`, `docs/testing.md`) |
 
-The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 382 scenes in 59
+The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 402 scenes in 60
 groups: `basic`, `xform`, `raster`, `read`, `tex`, `arrays`, `cva`,
 `mtex`, `envadd`, `clip`, `stencil`, `bgra`, `lists`, `compat`, `fog`,
 `fogdist`, `aniso`, `combine`, `combine4`, `lodbias`, `texlod`, `edge`,
 `light`, `material`, `texgen`, `texmat`, `cube`, `swap`, `fsaa`,
-`index`, `accum`, `eval`, `attrib`, `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`, `stipple`, `logicop`, `edgeflag`, `wide`, `select`, `feedback`, `packed`, `tex3d`, `spec`, `core12`, `core13`, `tex13`, `s3tc`) draw
+`index`, `accum`, `eval`, `attrib`, `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`, `stipple`, `logicop`, `edgeflag`, `wide`, `select`, `feedback`, `packed`, `tex3d`, `spec`, `core12`, `core13`, `tex13`, `s3tc`, `msaa`) draw
 through the GL API only and judge their read-back against pictures they
 compute from GL's rules.
 

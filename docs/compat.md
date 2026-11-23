@@ -37,8 +37,9 @@ Contents:
   (what each game asks for, the runs in the VM and on the test PC, the
   comparison with Direct3D, defects, forced FSAA,
   [the programs at GL 1.2.1](#the-opengl-programs-at-gl-121),
-  [at GL 1.3.0](#the-opengl-programs-at-gl-130) and
-  [with S3TC](#s3tc-in-the-opengl-programs))
+  [at GL 1.3.0](#the-opengl-programs-at-gl-130),
+  [with S3TC](#s3tc-in-the-opengl-programs) and
+  [with multisample pixel formats](#multisample-pixel-formats-in-the-opengl-programs))
 - DOS: [Duke Nukem 3D in a full-screen DOS box](#duke-nukem-3d-in-a-full-screen-dos-box),
   [Doom and Doom II in a full-screen DOS box](#doom-and-doom-ii-in-a-full-screen-dos-box)
 - [Other programs](#other-programs)
@@ -106,14 +107,14 @@ Contents:
 | UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
 | Duke Nukem 3D (Atomic) | DOS, VBE 2.0 800x600 | runs in a full-screen DOS box on both screens; no wrong frames since the display start is written as one through the CRTC's mirror (the test PC, 2026-11-19); 82 % of the frames at 60 a second with the VBE framebuffer write-combined (`LfbWC`, PAT), 65 % before | [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box) |
 | Doom and Doom II | DOS | run in a full-screen DOS box; no defects seen (played by hand on the test PC, 2026-11) | [Doom and Doom II](#doom-and-doom-ii-in-a-full-screen-dos-box) |
-| Quake 2 3.14 (and the 3.20 executable), Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM and on the test PC; gates 8.1-8.3 passed; the same at GL 1.2.1 and 1.3.0, Quake III also with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs)) | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm), [the test PC](#the-bare-metal-runs-on-the-test-pc) |
-| Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM and on the test PC: intro, levels, saved games, a multiplayer map; gate 8.4 passed; the multiplayer `checkpoint` timedemo needs the multiplayer patch; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs)) | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm) |
-| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs)) | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
-| The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs)) | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
-| The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's runs in the VM at GL 1.3.0: the logo, a saved game on Liberty Island; with S3TC the logo and intro map | [OpenGL in the games directory](#opengl-in-the-games-directory), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs) |
-| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM with no stub called (retest with the GL 1.1 completion, 2026-11-21); the GL errors left are the games' own; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Quake 2 3.14 (and the 3.20 executable), Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM and on the test PC; gates 8.1-8.3 passed; the same at GL 1.2.1 and 1.3.0, Quake III also with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm), [the test PC](#the-bare-metal-runs-on-the-test-pc) |
+| Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM and on the test PC: intro, levels, saved games, a multiplayer map; gate 8.4 passed; the multiplayer `checkpoint` timedemo needs the multiplayer patch; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm) |
+| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
+| The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
+| The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's runs in the VM at GL 1.3.0: the logo, a saved game on Liberty Island; with S3TC the logo and intro map; the logo with multisample formats | [OpenGL in the games directory](#opengl-in-the-games-directory), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs) |
+| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM with no stub called (retest with the GL 1.1 completion, 2026-11-21); the GL errors left are the games' own; Soldier of Fortune II with `r_ext_multisample 4` draws antialiased through a 4x pixel format; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Unreal (1998): the Sound Blaster Live! "Special Edition" demo | none | no OpenGL renderer (Glide, PowerVR SGL, software only); not run | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
-| NeHe OpenGL lessons 1-48 (VC++ builds) | OpenGL | 46 open a window and draw, none calls a stub, lesson 32's picking hits (2026-11-21); 41 quits (no `GL_EXT_fog_coord`), 47 needs `cgGL.dll`; the same at GL 1.2.1 and 1.3.0, where lesson 46's `glEnable(GL_MULTISAMPLE_ARB)` is taken without an error; the same with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| NeHe OpenGL lessons 1-48 (VC++ builds) | OpenGL | 46 open a window and draw, none calls a stub, lesson 32's picking hits (2026-11-21); 41 quits (no `GL_EXT_fog_coord`), 47 needs `cgGL.dll`; the same at GL 1.2.1 and 1.3.0, where lesson 46's `glEnable(GL_MULTISAMPLE_ARB)` is taken without an error; lesson 46 draws antialiased through a 4x pixel format, its key toggling it; the same with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
 | DX7.0a SDK Direct3D samples and tutorials | DX7 (3) | all run; two programs' own bugs | [DX7 Direct3D samples](#directx-70a-sdk-direct3d-samples-and-tutorials) |
 | DX8.1 SDK Direct3D samples | DX8.1 (4) | all on the HAL but VolumeTexture and RTPatch | [DX8.1 SDK](#directx-81-sdk-direct3d-samples) |
@@ -1947,8 +1948,8 @@ application's after. The host ran a capture viewer (about 45 % of a
 core) throughout, load average 1.5 to 2.5; runs back to back.
 
 **What a game sees and does**: nothing; it asks for no multisampling
-(none of these games can: no pixel format with samples is offered) and
-needs no setting. The ICD logs its window's buffers once:
+(none of these games asks for a pixel format with samples, [below](#multisample-pixel-formats-in-the-opengl-programs))
+and needs no setting. The ICD logs its window's buffers once:
 `drawable 1024x768x32: fsaa 4x forced by the driver's setting (4x
 asked): colour kind 78, depth kind 62, both compressed, 39936 KB in
 all` (2x 21504 KB, 8x 82944 KB). No stub called, no `FAULT`, no fence
@@ -2424,6 +2425,101 @@ cvars set (`gltest dxtspeed` in the VM: a 256x256 image in 9.4 ms as RGB
 DXT1, 5.0 ms RGBA DXT1, 5.9 ms DXT3, 6.4 ms DXT5, against 0.13 ms
 uncompressed). No load measured here doubles (the plan's T6). Quake 2
 3.14 was not run (it asks for nothing of S3TC).
+
+### Multisample pixel formats in the OpenGL programs
+
+**State: with the nine pixel formats with 2, 4 and 8 samples offered
+(formats 4 to 12, after the plain 1 to 3) and `WGL_ARB_extensions_string`,
+`WGL_EXT_extensions_string`, `WGL_ARB_pixel_format`,
+`WGL_ARB_multisample` and `GL_ARB_multisample` reported, every OpenGL
+program the VM has sets the pixel format it set before; no program gets
+a format with samples it did not ask for. NeHe lesson 46 and Soldier of
+Fortune II with `r_ext_multisample 4` ask through
+`wglChoosePixelFormatARB`, get a 4x format and draw antialiased edges;
+lesson 46's key turns `GL_MULTISAMPLE` off and on. Frame rates equal
+the build's without the rows, run back to back.** The MV step of
+`docs/plans/msaa-plan.md` (section 5): each program run in the reference
+VM with card B on the build that reports the five rows and the nine
+formats (2026-11-23). Logs, scripts and pictures are not in the
+repository.
+
+**Who asks for multisampling** (the plan's WP0 reading: the binaries'
+strings and disassembly, NeHe 46's and the Serious Engine 1.10's
+sources; 2026-11-23):
+
+- **NeHe lesson 46** looks for `WGL_ARB_multisample` in
+  `wglGetExtensionsStringARB`'s string and asks
+  `wglChoosePixelFormatARB` for colour 24, alpha 8, depth 16, no
+  stencil and 4 samples (then 2), one format, with a context current; it
+  takes the answer unchecked. On a 16-bpp desktop no format has 24
+  colour bits and alpha, and it keeps its plain format.
+- **Soldier of Fortune II** opens a window "Multisample Check" with a
+  context at every start, looks for `GL_ARB_multisample` in its
+  `GL_EXTENSIONS`, then for `WGL_ARB_pixel_format` and
+  `WGL_ARB_multisample` in the WGL string, and asks
+  `wglChoosePixelFormatARB` with no context current, for
+  `r_ext_multisample` samples (the cvar, latched and archived, installed
+  "0": "Checking for ARB multisample ... ignoring").
+- **The Serious Engine** (both demos) multisamples only through the 3dfx
+  T-buffer (`GL_3DFX_multisample`, which no driver here offers); The
+  Second Encounter asks for `wglGetExtensionsStringARB` at start and gets
+  it now. No setting reaches the ARB formats.
+- **No other program** names `wglChoosePixelFormatARB` or the
+  multisample extensions. Quake 2 and the Serious Engine look for
+  `WGL_EXT_swap_control` in `GL_EXTENSIONS`, which keeps it beside the
+  WGL string; the Quake III-engine games ask for `wglSwapIntervalEXT` by
+  address.
+
+**What the programs see**: `OPENGL32.DLL` lists 36 formats, 12 of them
+the ICD's (formats 4 to 12 describe as their plain twins: a descriptor
+has no field for samples), and `ChoosePixelFormat` picks 1 and 3 as
+before (`gltest pf` at 32 and 16 bpp). The Quake III-engine games print
+"...35 PFDs found" (26 before) and select the same format.
+`GL_EXTENSIONS` is 571 bytes (Soldier of Fortune II prints it whole);
+the WGL string is "WGL_ARB_extensions_string WGL_ARB_multisample
+WGL_ARB_pixel_format WGL_EXT_extensions_string WGL_EXT_swap_control".
+The ICD logs each window's format ("window 7d8: drawable 640x480,
+format 1 (R5G6B5, depth 24, stencil 8)"), a format's samples ("drawable
+640x480x32: msaa 4x of its pixel format (4x asked): colour kind 78,
+depth kind 62, both compressed, 15600 KB in all") and each
+`wglChoosePixelFormatARB` with its request and answer.
+
+**The runs** (each started from nvagent as in
+[tests/games.md](../tests/games.md); the ICD's `DrvSetPixelFormat` lines
+between start and end, the game's console log; pictures by GDI
+screenshot and the capture device; frame rates with `GlLog` off, against
+the same build without the rows, put in as `nv50gl.dll` in turn on a
+quiet host):
+
+| Program | Run | Format set | Result |
+| --- | --- | --- | --- |
+| Quake III Arena 1.11 | `demo001` timedemo from `C:\` with `+set fs_cdpath F:\Quake3` and the CD in the drive, 1024x768x32, three runs a build in turn | 1 ("35 PFDs found", "PIXELFORMAT 1 selected") | **316.6, 320.9, 320.0 fps against 320.4, 321.1, 320.6** without the rows (S3TC's: 321.7, 322.2) |
+| Quake III Arena 1.32 | `demo four` timedemo at the installed configuration, three runs a build in turn; then two with the tab's FSAA at 4x (`nvset fsaa 4`, put back) | 1 | **322.8, 323.4, 324.9 against 323.5, 321.3, 324.6** (S3TC's: 324.6, 323.7); at the tab's 4x the window's buffers "fsaa 4x forced by the driver's setting" as before, 163.1 and 163.0 against 162.8 |
+| Quake 2 3.14 | `+set timedemo 1 +map demo1.dm2`, 1024x768 full screen, the CD in the drive | 1 ("GL PFD: color(32-bits) Z(24-bit)") | **382.4, 383.4, 382.4, 383.2 fps against 381.5, 382.4** (1.3.0's: 382.1) |
+| GLQuake 0.97 | `timedemo demo1` in its console, two runs a build | 1 (R5G6B5) | **714.8, 720.3 fps against 719.0, 715.4** (S3TC's: 718.1) |
+| UT2003 demo, OpenGL | the fly-by Antalus, two runs a build in turn | 1 | **212.9, 213.2 fps against 213.6, 213.4** (S3TC's: 213.7, 213.7) |
+| Wolfenstein 1.0 (single player) | Esc past the intro, `spmap escape1`, the briefing, the opening in the cell | 1 ("35 PFDs found") | looks right; `CL_InitCGame` 3.44 s (the first load of the boot, cold) |
+| Jedi Knight II demo | `+map demo`: the crawl | 3 (its 16-bit mode, `GLW_ChoosePFD( 16, 16, 0 )`) | as before; 12600 K texels into S3TC blocks in 1520 ms |
+| Elite Force (single player) | `+map borg1`: the briefing text | 1 | as before; the two array-lock errors |
+| Elite Force Holomatch | `+map hm_borg2`, the arena | 1 | as before |
+| Soldier of Fortune II demo | `+map demo_col3` at the installed configuration | 1 for the "Multisample Check" window and for the game's | "Checking for ARB multisample ... ignoring"; the jungle as before; the two array-lock errors |
+| Soldier of Fortune II demo | `+set r_ext_multisample 4 +map demo_col3` (`myconfig.cfg` put back) | 1 for the check window, **7** for the game's (`wglChoosePixelFormatARB` for 4 samples, depth 24, stencil 8, no context current: "7 10") | "Checking for ARB multisample ... found!", "...using multisample pixelformat 7", "MULTISAMPLE PIXELFORMAT: color(32-bits) Z(24-bit) stencil(8-bits) samples(4)"; the ICD's "msaa 4x of its pixel format" (640x480, 15600 KB); **the rifle's sight and the rails along its top have blended edges where the installed run's stair-step** (the same place, zoomed six times) |
+| Medal of Honor demo | `+map m3l3`: the briefing, the trench | 1 (800x600) | as before; `glOrtho` and the array-lock errors |
+| Alice demo | `+map d_gvillage`: the first level | 1 | as before |
+| Unreal Tournament 436, OpenGLDrv | `DM-Turbine` botmatch, 1024x768x32 (the `INI=` copy) | 1 ("Using pixel format 1") | as before |
+| Deus Ex 1.112fm, OpenGLDrv | the logo (the `INI=` copy) | 1 | as before |
+| Serious Sam TFE demo | the intro and the menu | 1 | `SeriousSam.log` the same as with S3TC but for the memory figures |
+| Serious Sam TSE demo | the intro and the menu | 1 | the same; `wglGetExtensionsStringARB` asked and given |
+| Half-Life: Uplink | `hldemo.exe -gl -console +map hldemo1`: the opening | 1 (R5G6B5) | as before |
+| NeHe lessons 1-48 | each windowed, a GDI screenshot after 6 s | the same format as with S3TC, lesson by lesson (3; 1 for 26, 27 and 29; 47 does not start) | the same stubs, errors and quits; 46 below |
+| NeHe lesson 46 | windowed (N to "Start FullScreen?"), M to stop the squares turning, Space to toggle | 3 for its first window, then **9** (`wglChoosePixelFormatARB`: "9"; "msaa 4x of its pixel format", 640x480) | **edges antialiased**: along the top edges of two tilted squares, 60 of 170 and 56 of 175 columns end in a partly covered pixel; after a toggle 0 of 170: six short presses of Space gave off, on, off, off, on, on (the lesson reads the key once a frame: a press shorter than a frame does nothing, a longer one toggles every frame); the capture device's frames show the same steps |
+| `gldemo ms=4` | windowed 640x480 and full screen 1024x768, 12 s each; `ms=0` | 7 (`wglChoosePixelFormatARB` with no context current: "7 8 10 11"); 1 for `ms=0` | `GL_SAMPLE_BUFFERS` 1, `GL_SAMPLES` 4; its corner marks right every second, 0 failures; `ms=0`: format 1, `GL_SAMPLES` 0 |
+
+The frame rates are the day's (host load average below 1, the capture
+service running); every pair is within a percent, as the rows predict:
+a game that sets a plain format runs the same code as before. Quake 2's
+timedemo ends in its open console: `quit` is typed without the console
+key.
 
 ## Duke Nukem 3D in a full-screen DOS box
 

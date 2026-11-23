@@ -867,6 +867,31 @@ Unlike Direct3D's forcing (flip chains only) it covers windowed
 programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
 1024x768 at 2x, 4x and 8x (`docs/hw/3d.md` "Multisampling", 2026-11-16).
 
+**A pixel format's samples** (formats 4-12, section 9): the drawable's
+buffers are made at that level through the same code, the tab's level
+not asked (the application's format wins, Direct3D's rule); a level that
+does not fit falls back one at a time, logged once a drawable
+("msaa Nx of its pixel format", "fewer fit"). GL sees these samples:
+`GL_SAMPLE_BUFFERS` 1 and `GL_SAMPLES` the level got (0 and 0 at one
+sample and under the tab's forced FSAA: forced FSAA stays invisible to
+GL). Resolves, reads and pixel writes are forced FSAA's (box-mean
+colour, mean depth, centremost stencil, every sample written; GL 1.3 4.3
+leaves the combination to the implementation). The multisample state
+is `hwstate.c`'s group `GL_D_MS` (as Mesa's nv50 and `st_atom_msaa.c`):
+`MULTISAMPLE_ENABLE` while drawing by samples (forced, or a format's
+samples with `GL_MULTISAMPLE` on); `MULTISAMPLE_CTRL`'s alpha to
+coverage and alpha to one (`g3d_ms_ctrl`) while 4.1.3's operations are in
+effect; `MSAA_MASK` the lowest floor(v N) samples of
+`glSampleCoverage`'s value, inverted on request (the same samples at
+every pixel); `POINT_RASTER_RULES` D3D while drawing by samples, OGL
+otherwise; no point, line or polygon smoothing while drawing by samples
+(GL's with `GL_MULTISAMPLE` off). The group is marked by the four
+enables, `glSampleCoverage`, a pop of `GL_MULTISAMPLE_BIT` or
+`GL_ENABLE_BIT` and a bind. `glClear` writes every sample (4.2.3: the
+mask 0xffff around `CLEAR_BUFFERS`; the masked stencil clear's quad
+without the coverage). The card's answers are `docs/hw/3d.md` "In
+OpenGL".
+
 ## 7. Contexts, threads and entry points
 
 - `OPENGL32.DLL` calls `DrvCreateLayerContext(dc, 0)` for
@@ -918,7 +943,22 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   `GL_EXT_copy_texture`, not in `GL_EXT_texture3D`.
   `gl_drv_get_proc` hands out an entry while any name of its column is in
   force (`gl_caps_has_ext`: a reported extension, a version reported);
-  `DrvGetProcAddress` reaches it for GL 1.1 names too. `gl_stub_hit`
+  `DrvGetProcAddress` reaches it for GL 1.1 names too, and it answers
+  the five WGL functions of `gl32/wgl.c` first (`wglGetExtensionsStringARB`
+  and `EXT`, `wglGetPixelFormatAttribivARB`/`fvARB`,
+  `wglChoosePixelFormatARB`) while their rows are in force
+  (`gl_drv_has_ext`), also with gl/ down. Since `OPENGL32.DLL`'s
+  `wglGetProcAddress` reaches the ICD only with a context current
+  (`docs/ddi/runtime.md` 15a), a program takes the pointers under a
+  context and calls them after it is gone: they need no context and use
+  only static tables and the VxD (the desktop's colour from
+  `SCREEN_GET`; another device's DC has no formats); errors go by
+  `SetLastError` (`ERROR_DC_NOT_FOUND`, `ERROR_INVALID_PIXEL_FORMAT`,
+  `ERROR_INVALID_DATA`). The WGL string (`gl_caps_wgl_string`) is the
+  reported rows whose string is `X_WGL` or `X_BOTH`, in byte order, one
+  space between names (Mesa's form), whatever the DC; `GL_EXTENSIONS`
+  has only `WGL_EXT_swap_control` of them (`X_BOTH`: Quake 2 and the
+  Serious Engine look for it there). `gl_stub_hit`
   logs an extension entry not built under the name called, as it does a
   GL 1.1 one.
 - **Every one of the 336 entries exists and is implemented.** An entry
@@ -1045,7 +1085,7 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   (`nv50core/version.h`; the version reported, section 9). None of the
   target games' renderer-name checks matches it, which is their generic
   path, and none of them compares the version (`docs/compat.md`). The
-  extension string stays below 1024 bytes (`ext_string[1024]`; 552
+  extension string stays below 1024 bytes (`ext_string[1024]`; 571
   now): the smallest copy a target game makes is 1024 bytes (Quake III
   1.11 and Wolfenstein's multiplayer; the others' in `docs/compat.md`
   "S3TC in the OpenGL programs"), and new names are appended, so a game
@@ -1073,7 +1113,8 @@ programs too. On card B the resolve takes 0.45, 0.71 and 1.86 ms at
   DLL loads: `GlOff` (offer no pixel formats: the system's software
   renderer takes over; the A/B for "is it our driver"), `GlLog` (every
   export call logged), `GlClampSpec` (`GL_CLAMP` by GL 1.1's letter,
-  `gl_os.options`).
+  `gl_os.options`), `GlMsFormats` (default 1; 0 offers the three plain
+  pixel formats only).
 - `GL_OPT_EXT_TEST` (`gl_os.options`, not a registry switch): the rows of
   `caps.c` that are implemented but not reported yet work as if
   reported, except in `GL_EXTENSIONS`; gl-gpu and the host tests set it
@@ -1120,23 +1161,42 @@ its row is reported (`gl_caps_has_ext`, also under `GL_OPT_EXT_TEST`);
 before that they are the errors plain GL 1.1 gives (`GL_CLAMP_TO_EDGE`
 is `GL_INVALID_ENUM` without `GL_EXT_texture_edge_clamp`).
 
-**Pixel formats.** Offered only on 16- and 32-bpp desktops (at 8 bpp,
-with `GlOff`, without the VxD or a VxD without `SCREEN_GET` the ICD
-offers none and `OPENGL32.DLL` serves the DC with its 24 generic
-formats). All are `PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL |
-PFD_DOUBLEBUFFER`, RGBA, no generic flag, the desktop's colour bits; the
-buffers underneath are the same (Z32_FLOAT with stencil), the descriptors
-differ so that GDI's `ChoosePixelFormat` and Quake III's own scoring find
-an exact match:
+**Pixel formats** are rows of `caps.c` too (`pfs[]`, `pending_pfs[]`,
+`gl_caps_pf_count`, `gl_caps_pf`; `struct gl_pf` in `gl_drv.h`), each with
+its test, a pending one counted only under `GL_OPT_EXT_TEST`. Offered
+only on 16- and 32-bpp desktops (at 8 bpp, with `GlOff`, without the VxD
+or a VxD without `SCREEN_GET` the ICD offers none and `OPENGL32.DLL`
+serves the DC with its 24 generic formats). All are
+`PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER`, RGBA, no
+generic flag, the desktop's colour bits; the buffers underneath are the
+same (Z32_FLOAT with stencil), the descriptors differ so that GDI's
+`ChoosePixelFormat` and Quake III's own scoring find an exact match.
+The formats with samples come after the plain ones, each with its
+twin's descriptor (a descriptor has no field for samples), so that
+every request finds a plain format first; `GlMsFormats` = 0 offers the
+plain three only:
 
-| # | Alpha | Depth | Stencil | Test |
-| --- | --- | --- | --- | --- |
-| 1 | 8 at 32 bpp, 0 at 16 | 24 | 8 | `gltest pf`: depth test, stencil counting, destination alpha blending |
-| 2 | as 1 | 24 | 0 | `gltest pf` |
-| 3 | as 1 | 16 | 0 | `gltest pf` |
+| # | Alpha | Depth | Stencil | Samples | Test |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 8 at 32 bpp, 0 at 16 | 24 | 8 | 1 | `gltest pf`: depth test, stencil counting, destination alpha blending |
+| 2 | as 1 | 24 | 0 | 1 | `gltest pf` |
+| 3 | as 1 | 16 | 0 | 1 | `gltest pf` |
+| 4, 5, 6 | as 1, 2, 3 | | | 2 | `msaa`, `gltest msaa:2` |
+| 7, 8, 9 | as 1, 2, 3 | | | 4 | `msaa`, `gltest msaa:4` |
+| 10, 11, 12 | as 1, 2, 3 | | | 8 | `msaa`, `gltest msaa:8` |
 
-`OPENGL32.DLL` appends its 24 generic formats after these three
-(formats 4-27). What `ChoosePixelFormat` picks for the games' requests
+`OPENGL32.DLL` appends its 24 generic formats after the ICD's
+(formats 13-36). `gl/pf.c` answers a format by its WGL attributes for
+`WGL_ARB_pixel_format` and `WGL_ARB_multisample`: no more than the
+descriptor says (acceleration full, swap method undefined, GDI,
+bitmaps, palettes, stereo, layers, transparency and accumulation none,
+the shares true on the main plane as the extension says),
+`WGL_NUMBER_PIXEL_FORMATS_ARB` the ICD's count (checked before the
+format number); `wglChoosePixelFormatARB` matches by Mesa's criteria
+and weights (`stw_ext_pixelformat.c`: an exact attribute that differs
+drops a format, a minimum not met drops it, the excess a penalty, ties
+by number), booleans as booleans, unknown and 3dfx attributes skipped,
+the float list rounded, a NaN 0. What `ChoosePixelFormat` picks for the games' requests
 is in `docs/ddi/runtime.md` 15a: a request without stencil still gets
 the stencil format, and format 2 is reached only by a program that
 scores the formats itself, as Quake III does.
@@ -1362,15 +1422,23 @@ Deliberate, each logged once where a program can run into it:
 - **A border under `GL_CLAMP_TO_BORDER`** (exception X5): the constant
   `GL_TEXTURE_BORDER_COLOR` is sampled, not border texels (they are
   dropped, E4).
-- **Multisample buffers** (exception X4): no pixel format has one, so
+- **Multisampling** (section 6): on a drawable of a plain format
   `GL_SAMPLE_BUFFERS` and `GL_SAMPLES` are 0 and, as GL 1.3 says then,
-  `GL_MULTISAMPLE` (initially on), the three sample enables and
-  `glSampleCoverage` (the value clamped to [0, 1], the invert kept) are
-  kept, answered and pushed and have no effect: nothing reaches the card.
-  The driver tab's forced FSAA stays invisible to GL: under it
-  `GL_SAMPLE_BUFFERS` is still 0 and `glDisable(GL_MULTISAMPLE)` does not
-  turn it off (`test_gl_fsaa`). No `GL_ARB_multisample`,
-  `WGL_ARB_multisample` or `WGL_ARB_pixel_format`.
+  `GL_MULTISAMPLE`, the three sample enables and `glSampleCoverage` (the
+  value clamped to [0, 1], the invert kept) are kept, answered and
+  pushed and have no effect; the tab's forced FSAA stays invisible to GL
+  there (`glDisable(GL_MULTISAMPLE)` does not turn it off; P4 of
+  `docs/plans/msaa-plan.md`). On a format with samples: fewer samples
+  than the format names when the buffers do not fit, logged (P1);
+  `WGL_NUMBER_PIXEL_FORMATS_ARB` counts the ICD's formats only (P2); the
+  coverage mask takes the same samples at every pixel, no dither (P3);
+  points drawn by samples are squares, not 3.3.2's circle, whatever
+  `GL_POINT_SMOOTH` says (the card draws no circle; llvmpipe neither);
+  under a fractional `glPixelZoom` each pixel takes the group at its
+  centre for all its samples (3.6.6 decides per sample); depth and
+  stencil pixel rectangles are written by the CPU into every sample,
+  without the coverage mask; whether `MSAA_MASK` affects `CLEAR_BUFFERS`
+  is not measured (gl/ clears with every sample's mask).
 - The cube-map proxy (`GL_PROXY_TEXTURE_CUBE_MAP`) records a square level
   up to `GL_CUBE_MAX` and zeroes any other without an error (GL 1.3
   3.8.1, as Mesa). The internal formats 1 to 4 in

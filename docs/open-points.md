@@ -32,24 +32,23 @@ runtime · Applications · Tools, tests and environment
 
 ### Decisions
 
-- **OpenGL 1.2.1 and 1.3 on branch `gl13`** wait for the owner's review:
-  the exceptions and the decisions taken without the owner
-  (`docs/history.md` "Decision log" 2026-11-22 "OpenGL 1.2.1, with
-  exceptions X1 and X2" and 2026-11-23 "OpenGL 1.3.0, exceptions
-  X1-X5"), and whether `gl13` is merged together with `gl11` or after
-  its own review (S3TC and multisample pixel formats are decided: yes,
-  on the stacked branches `gl-s3tc` and `gl-msaa`; S3TC's own decisions,
-  `docs/history.md` "Decision log" 2026-11-23 "S3TC built", wait for the
-  same review). Closes when: decided.
-  Evidence: `docs/history/plans/gl13-plan.md` 10; `docs/roadmap.md` item 2.
-- **The OpenGL 1.1 completion on branch `gl11`** waits for the owner's
-  review and merge: the exceptions and the decisions taken without the
-  owner (`docs/history.md` "Decision log" 2026-11-21 "OpenGL 1.1
-  complete, with exceptions"); whether an accumulation buffer with its
-  pixel formats is wanted; whether gates 8.6 and 8.8 are recorded from
-  the runs on the branch or repeated with the owner at the screen.
-  Closes when: decided, the branch merged or changed. Evidence:
-  `docs/history/plans/gl11-plan.md` 9; `docs/roadmap.md` item 2.
+- **The OpenGL branches wait for the owner's review**, stacked:
+  `gl11` (GL 1.1 complete) -> `gl13` (1.2.1 and 1.3) -> `gl-s3tc`
+  (S3TC) -> `gl-msaa` (multisample pixel formats), none merged into
+  `main`; the review is meant to run on the test PC. Each carries
+  decisions taken without the owner (`docs/history.md` "Decision log"
+  2026-11-21 "OpenGL 1.1 complete, with exceptions", 2026-11-22 "OpenGL
+  1.2.1, with exceptions X1 and X2", 2026-11-23 "OpenGL 1.3.0,
+  exceptions X1-X5", "S3TC built", "Multisample pixel formats built").
+  Still open besides: whether an accumulation buffer with its pixel
+  formats is wanted (E2; none was added with the multisample formats),
+  and whether gates 8.6 and 8.8 are recorded from the runs on the
+  branches or repeated with the owner at the screen. Closes when:
+  decided, the branches merged or changed. Evidence:
+  `docs/history/plans/gl11-plan.md` 9,
+  `docs/history/plans/gl13-plan.md` 10,
+  `docs/history/plans/s3tc-plan.md` 10, `docs/plans/msaa-plan.md` 10;
+  `docs/roadmap.md` item 2.
 - **Rule 6 and the shadow framebuffer's copy.** The shadow framebuffer
   (roadmap item 4) copies a DOS program's dirty pages into VRAM from
   offset 0, where the VBIOS's VBE modes scan out: only bytes the program
@@ -845,6 +844,16 @@ known of each is there and in `docs/ddi/runtime.md`.
   run. Closes when: Unreal Tournament's S3TC textures (or another
   program's RGB DXT1 data) run with `UseS3TC=True` and the picture is in
   `docs/compat.md` "S3TC in the OpenGL programs".
+- **Multisample pixel formats in the programs, not run**: NeHe lesson
+  46 full screen (it sets the mode twice) and on a 16-bpp desktop (no
+  format has its colour 24 and alpha 8: its plain format is expected),
+  Soldier of Fortune II at `r_ext_multisample` 2 and 8, at 16 bpp and
+  beside the tab's FSAA (the format's samples should win, P-D3 of
+  `docs/plans/msaa-plan.md`), a game's frame rate with a format's
+  samples, the test PC (the VM's runs and gltest's `wgl` and `msaa:N`
+  cases at 32 and 16 bpp have run). Closes when: run once and recorded
+  in `docs/compat.md` "Multisample pixel formats in the OpenGL
+  programs".
 - **Quake 2 in a window on a 16-bpp desktop, and its window dragged by
   hand**, have not run (full screen at 16 bpp and gltest's window cases
   at 16 bpp have). Closes when: run once. Evidence: `docs/compat.md`

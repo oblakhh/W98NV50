@@ -1457,8 +1457,10 @@ The table is used from its start to near its end (`glBegin` is entry 7,
   the swap). The ICD may block, wait for the GPU and call USER
   (`WindowFromDC`, `GetClientRect`, `ClientToScreen`) inside an export.
 - **Pixel formats**: the ICD's formats are numbered first, the 24
-  generic ones follow (27 with nv50gl.dll's three, at 32 and at 16
-  bpp). An ICD that answers 0 formats (nv50gl.dll
+  generic ones follow (36 with nv50gl.dll's twelve, at 32 and at 16
+  bpp; 27 with three). `SetPixelFormat` of each of the ICD's numbers
+  reaches `DrvSetPixelFormat` with that number (`gltest pf`, `wgl:set`,
+  2026-11-23). An ICD that answers 0 formats (nv50gl.dll
   with `GlOff` = 1, or on an 8-bpp desktop) is skipped: the list is the
   24 generic ones and a context is "GDI Generic".
 - **`ChoosePixelFormat`** on a 32-bpp desktop picks format 1 (depth 24,
@@ -1467,7 +1469,16 @@ The table is used from its start to near its end (`glBegin` is entry 7,
   format 3 (depth 16) for
   (16, 16, 0). A request without stencil does not prefer the format
   without stencil: format 2 is reached only by its number. The same
-  picks at 16 bpp.
+  picks at 16 bpp, also with the nine formats with samples after the
+  three (2026-11-23).
+- **`wglGetProcAddress` with no context current** returns NULL (last
+  error 6) and never reaches the ICD. A program that wants
+  `wglChoosePixelFormatARB` before it has its real window's format (the
+  usual flow: a dummy window's context, the pointer, the context
+  deleted, the choice on the real window) gets the pointer under a
+  context and calls it after that context is gone; the ICD's WGL
+  functions therefore use only static tables and the VxD
+  (`gl32/wgl.c`; `gltest wgl:flow`, 2026-11-23).
 - **The DLL is not unloaded** when the last context goes, nor before
   the process exits: `DLL_PROCESS_DETACH` arrives with the process's
   end only. A process killed with `TerminateProcess` gives no detach;

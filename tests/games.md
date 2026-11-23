@@ -35,12 +35,12 @@ copied to `C:\GAMES` ([docs/testing.md](../docs/testing.md) 4.2).
 | Serious Sam: The First Encounter demo, The Second Encounter demo | OpenGL | `glGetTexLevelParameteriv` | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Star Wars Jedi Knight II: Jedi Outcast demo | OpenGL | as Quake III; a gamma ramp | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Star Trek Voyager: Elite Force demo (single player and Holomatch) | OpenGL | as Quake III | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
-| Soldier of Fortune II demo | OpenGL | as Quake III; `GL_ARB_multisample` (optional) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Soldier of Fortune II demo | OpenGL | as Quake III; `GL_ARB_multisample`, `WGL_ARB_pixel_format` and `WGL_ARB_multisample` with `r_ext_multisample` (optional) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Medal of Honor: Allied Assault demo | OpenGL | as Quake III; `glDrawPixels`, `glPixelZoom` | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | American McGee's Alice demo | OpenGL | GL 1.1, 16 bpp pixel format | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | GLQuake 0.97 (Quake shareware 1.06) | OpenGL | GL 1.1; `glColorTableEXT` (optional) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Half-Life: Uplink (demo) | OpenGL (or software, Direct3D) | GL 1.1 | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
-| NeHe OpenGL lessons 1-48 | OpenGL | display lists, attribute stack, raster position, 1D textures, selection, `glCopyTexImage2D`, `glPixelTransferf` | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| NeHe OpenGL lessons 1-48 | OpenGL | display lists, attribute stack, raster position, 1D textures, selection, `glCopyTexImage2D`, `glPixelTransferf`; `WGL_ARB_multisample` (lesson 46) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Duke Nukem 3D Atomic | DOS, VBE 2.0, 800x600 | a full-screen DOS box | [compat.md](../docs/compat.md#duke-nukem-3d-in-a-full-screen-dos-box) |
 | Doom and Doom II | DOS | a full-screen DOS box | [compat.md](../docs/compat.md#doom-and-doom-ii-in-a-full-screen-dos-box) |
 
@@ -119,6 +119,21 @@ and the evidence, is in its section of `docs/compat.md`.
   renderer's section of the `INI=` copy, the Serious Sams
   `tex_iNormalQuality` 33 in `Scripts\PersistentSymbols.ini`; the UT2003
   demo compresses whenever the driver offers it.
+- **Multisample pixel formats in a run**: the ICD logs each window's
+  format ("window N: drawable WxH, format F (...)"), a format's samples
+  ("drawable WxHxB: msaa 4x of its pixel format") and every
+  `wglChoosePixelFormatARB` with its request and answer, with `GlLog`
+  off; a format above 3 that a program did not ask for through
+  `wglChoosePixelFormatARB` is a regression. Soldier of Fortune II asks
+  only with `+set r_ext_multisample N` (latched and archived: put
+  `myconfig.cfg` back); NeHe lesson 46 always asks, M stops its
+  squares for a still picture, and Space toggles `GL_MULTISAMPLE` once
+  a frame while held (one `nvremote keys space` toggles it or not:
+  judge each picture). Quake 2's timedemo ends in its open console:
+  type `quit` without the console key. Medal of Honor's trench opens
+  with a help picture: Esc before the console; it writes an autosave
+  `save\unnamedsoldier\m3l3000N` each run (delete it afterwards).
+  Alice's `+set logfile 2` creates `demo\qconsole.log`.
 - **Duke Nukem 3D** needs a PIF with a fixed DPMI memory size (16384 KB
   or more instead of "Auto").
 - **The OpenGL demos** live on the reference VM's C:, installed from a
