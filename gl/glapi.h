@@ -855,4 +855,18 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_DOT3_RGBA                      0x86AF
 #define GL_CLAMP_TO_BORDER                0x812D
 
+/* S3TC (docs/plans/s3tc-plan.md 2): GL_EXT_texture_compression_s3tc's four
+ * formats, and GL_S3_s3tc's four names of RGB DXT1 (GL_RGB_S3TC,
+ * GL_RGB4_S3TC) and DXT3 (GL_RGBA_S3TC, GL_RGBA4_S3TC) as Mesa takes them
+ * (texcompress.c; the registry's GL_RGBA_DXT5_S3TC 0x83A4 and
+ * GL_RGBA4_DXT5_S3TC 0x83A5 are not taken) */
+#define GL_COMPRESSED_RGB_S3TC_DXT1_EXT   0x83F0
+#define GL_COMPRESSED_RGBA_S3TC_DXT1_EXT  0x83F1
+#define GL_COMPRESSED_RGBA_S3TC_DXT3_EXT  0x83F2
+#define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT  0x83F3
+#define GL_RGB_S3TC                       0x83A0
+#define GL_RGB4_S3TC                      0x83A1
+#define GL_RGBA_S3TC                      0x83A2
+#define GL_RGBA4_S3TC                     0x83A3
+
 #endif /* NV50_GLAPI_H */
