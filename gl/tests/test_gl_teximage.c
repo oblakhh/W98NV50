@@ -1299,6 +1299,11 @@ static void s3tc_encode(void)
     setup_opts = 0;
     G(BindTexture)(GL_TEXTURE_2D, 21);
     t = C->bound[0];
+    /* the review's L3: Deus Ex's w * h / 2 for a 2 x 2 DXT1 level stays GL_INVALID_VALUE, its line names the size */
+    ((gl_pfn_CompressedTexImage2D)gl_ext_table[GL_X_CompressedTexImage2D])(GL_TEXTURE_2D, 1,
+                                                                           GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 2, 2, 0, 2, cl);
+    CHECKF(err() == GL_INVALID_VALUE && strstr(F.last_line, "imageSize 2") && strstr(F.last_line, "takes 8 bytes"),
+           "logged: %s", F.last_line);
     kt = C->stat.tc_kt;
     tt = C->stat.tc_t;
     /* each format from RGBA bytes: a 16 x 8 chain to 1 x 1 */
