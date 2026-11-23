@@ -518,13 +518,14 @@ arguments starts with `g3d3d`, the 3D texture storage probe
 with depth 16), then `present` (the copy out to a pitch-linear surface),
 then `tex/wrap` once more with the GL opened under `GL_OPT_CLAMP_SPEC`
 (gl32's `GlClampSpec`: the border colour blended in at GL_CLAMP's
-edges), then `aniso` in a fourth configuration, "64x48 bgra8 d24s8
+edges), then `aniso` and `s3tc` in a fourth configuration, "64x48 bgra8 d24s8
 aniso forced 16", whose `gl_os.aniso` answers 16 and whose models take
-it (`gls.aniso_force`), then every group in six forced-FSAA
+it (`gls.aniso_force`; `s3tc` there is anisotropy on the S3TC storages),
+then every group in six forced-FSAA
 configurations, "64x48 bgra8 d24s8 fsaa forced Nx" and "67x53 b5g6r5 d16
 fsaa forced Nx" for N = 2, 4, 8, `gl_os.fsaa` answering N. Named groups
-run the same way, the extra configurations only when `tex`, `aniso` or
-`fsaa` is among them; `build/gl-gpu fsaa:N [group ...]` runs one FSAA
+run the same way, the extra configurations only when `tex`, `aniso`,
+`s3tc` or `fsaa` is among them; `build/gl-gpu fsaa:N [group ...]` runs one FSAA
 level only. Under a forced FSAA the models cover each sample at
 core/msaa.h's positions (`gls.ms`: triangles, rectangles, lines as GL
 1.3's multisample rectangles, clip planes, the fog floor; varyings at the

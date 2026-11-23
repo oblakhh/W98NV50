@@ -20,7 +20,8 @@
  *                                         with s3tc its border;
  *                                         with aniso (G10), the aniso group
  *                                         once more with the driver's
- *                                         anisotropy forced to 16 (gl_os.aniso);
+ *                                         anisotropy forced to 16 (gl_os.aniso),
+ *                                         with s3tc that group so too;
  *                                         G11: every group once more under the
  *                                         driver's forced FSAA at 2x, 4x and
  *                                         8x (gl_os.fsaa), in 64x48 bgra8 and
@@ -451,13 +452,29 @@ int main(int argc, char **argv)
             else run_config(&clamp_config, spec, n);
         }
     }
-    /* the driver's forced anisotropy (the tab's aniso 16): the aniso group once more */
-    for (i = 1; !gl_drv_lost() && (argc < 2 || i < (unsigned)argc); i++) {
-        static const char *const an[1] = { "aniso" };
-        if (argc >= 2 && strncmp(argv[i], "aniso", 5)) continue;
-        if (argc >= 2) run_config(&aniso_config, (const char *const *)&argv[i], 1);
-        else run_config(&aniso_config, an, 1);
-        break;
+    /* the driver's forced anisotropy (the tab's aniso 16): the aniso group
+     * once more, and s3tc (anisotropy on the S3TC storages,
+     * docs/plans/s3tc-plan.md T7); each when named or a group of it named */
+    {
+        static const char *const all[2] = { "aniso", "s3tc" };
+        const char *an[8];
+        unsigned n = 0, a;
+        for (a = 1; a < (unsigned)argc && n < 8; a++)
+            for (i = 0; i < 2; i++)
+                if (!strncmp(argv[a], all[i], strlen(all[i])) &&
+                    (argv[a][strlen(all[i])] == 0 || argv[a][strlen(all[i])] == '/'))
+                    an[n++] = argv[a];
+        if (argc < 2)
+            for (i = 0; i < 2; i++) an[n++] = all[i];
+        if (n && !gl_drv_lost() && (os.options & GL_OPT_CLAMP_SPEC)) {
+            gl_drv_close();             /* GL_CLAMP as before for s3tc/border's model */
+            os.options = GL_OPT_EXT_TEST;
+            if (gl_drv_open(&os)) {
+                say(0, "gl_drv_open without GL_OPT_CLAMP_SPEC");
+                n = 0;
+            }
+        }
+        if (n && !gl_drv_lost()) run_config(&aniso_config, an, n);
     }
     if (gl_drv_lost()) say(0, "the channel hung (the hang dump is above)");
     gl_drv_close();
