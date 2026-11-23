@@ -497,6 +497,11 @@ struct gls {
      * version built runs before it is reported); 0: gls_run takes it from
      * the GL_VERSION it reads (gl-ref, gltest), at most 13 */
     int core;
+    /* the DXT decode the s3tc scenes' models take (docs/plans/s3tc-plan.md
+     * 3.7; gl/tests/dxtref.h): 1 the card's (gl-gpu, gltest, test_gl_scenes
+     * over the fake), 0 the extension's appendix with a tolerance of 1
+     * (gl-ref: Mesa truncates its thirds) */
+    int dxt_card;
 };
 
 /* the entry points by name ("glBegin"); 0, or the number not found */

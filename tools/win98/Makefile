@@ -248,9 +248,10 @@ $(OUT)/glprobe/glprobe.exe: glprobe/glprobe.c ../../core/include/nv50core/api.h 
 # results where the driver logs (TLOG). SSE2 like gl-gpu's host build, so
 # the scenes' model computes what it computes there; hal32/crt.c for the
 # memset and memcpy GCC emits.
-# The scenes are scenes.c and the packages' scenes_*.c (docs/history/plans/gl11-plan.md 3.4).
-GLTEST_SCENES = $(wildcard ../../gl/tests/scenes*.c)
-GLTEST_DEPS = gltest/gltest.c $(GLTEST_SCENES) $(wildcard ../../gl/tests/scenes*.h) ../../gl/glapi.h ../../gl/gen/gl_entries.h \
+# The scenes are scenes.c and the packages' scenes_*.c (docs/history/plans/gl11-plan.md 3.4), with
+# dxtref.c, the tests' S3TC reference decoder (docs/plans/s3tc-plan.md 3.8).
+GLTEST_SCENES = $(wildcard ../../gl/tests/scenes*.c) ../../gl/tests/dxtref.c
+GLTEST_DEPS = gltest/gltest.c $(GLTEST_SCENES) $(wildcard ../../gl/tests/scenes*.h) ../../gl/tests/dxtref.h ../../gl/glapi.h ../../gl/gen/gl_entries.h \
               ../../hal32/crt.c ../../core/msaa.c ../../core/msaa.h
 gltest: $(OUT)/gltest/gltest.exe
 $(OUT)/gltest/gltest.exe: $(GLTEST_DEPS) $(TLOG)

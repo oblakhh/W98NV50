@@ -9883,6 +9883,8 @@ static const struct {
     { gls_scenes_core12, gls_reset_core12 },
     { gls_scenes_core13, gls_reset_core13 },
     { gls_scenes_tex13, gls_reset_tex13 },
+    /* S3TC (docs/plans/s3tc-plan.md 3.7, 5) */
+    { gls_scenes_s3tc, gls_reset_s3tc },
 };
 
 static void pkg_resets(struct gls *e)

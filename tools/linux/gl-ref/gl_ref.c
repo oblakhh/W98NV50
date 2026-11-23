@@ -291,6 +291,7 @@ int main(int argc, char **argv)
         e.config = k->name;
         e.print = print;
         e.clamp_spec = 1;               /* Mesa: GL_CLAMP to the letter */
+        e.dxt_card = 0;                 /* Mesa: the appendix's arithmetic, its thirds truncated */
         gls_run(&e, (const char *const *)(argv + 1), (unsigned)(argc - 1));
         checks += e.checks;
         fails += e.fails;

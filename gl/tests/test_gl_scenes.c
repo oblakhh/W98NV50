@@ -82,6 +82,7 @@ int main(void)
             CHECK(gls_bind(&e, proc, NULL) == 0);
             CHECK(gls_bind_ext(&e, xproc, NULL) == 0);
             e.core = gl_drv_core();     /* the version built (GL_OPT_EXT_TEST), as gl-gpu runs it */
+            e.dxt_card = 1;             /* the fake samples DXT as the card (dxtref.c) */
             e.w = (int)sizes[s][0];
             e.h = (int)sizes[s][1];
             e.config = "host";

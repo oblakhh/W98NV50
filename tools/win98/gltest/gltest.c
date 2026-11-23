@@ -278,6 +278,7 @@ static int open_window(struct win *x, int w, int h, int pf, const char *what)
     x->e.print = print;
     x->e.aniso_force = scene_aniso;
     x->e.ms = scene_fsaa;
+    x->e.dxt_card = 1;                  /* the s3tc models decode as the card */
     if (p_wglGetProcAddress) {          /* WGL_EXT_swap_control, when the driver hands it out (swap/interval) */
         x->e.SwapIntervalEXT = (void *)p_wglGetProcAddress("wglSwapIntervalEXT");
         x->e.GetSwapIntervalEXT = (void *)p_wglGetProcAddress("wglGetSwapIntervalEXT");
