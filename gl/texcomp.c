@@ -247,12 +247,18 @@ static const char *tc_name(u32 th)
     }
 }
 
-/* a row of blocks from up to four RGBA rows the caller's function makes */
+/* a row of blocks from up to four RGBA rows the caller's function makes,
+ * encoded into memory of the process and then copied into the vertex
+ * ring whole: the encoder reads back what it writes (DXT3's alpha nibbles
+ * are or-ed in), and the ring is write-combined VRAM, which a read of the
+ * CPU crosses the bus for (in the guest DXT3 took ten times DXT5's time,
+ * 65 against 6.4 ms a 256x256 image, gltest dxtspeed, 2026-11-23) */
 struct tc_enc {
     gl_tex_row_fn src;
     void *ctx;
-    u32 th, w, h;
+    u32 th, w, h, bytes;
     u8 *rgba;                       /* four rows of w RGBA texels */
+    u8 *blocks;                     /* the row of blocks, `bytes` */
 };
 
 static void tc_enc_row(void *ctx, u32 br, u8 *dst)
@@ -260,7 +266,8 @@ static void tc_enc_row(void *ctx, u32 br, u8 *dst)
     const struct tc_enc *k = (const struct tc_enc *)ctx;
     u32 j, n = k->h - 4u * br < 4u ? k->h - 4u * br : 4u;
     for (j = 0; j < n; j++) k->src(k->ctx, 4u * br + j, k->rgba + j * k->w * 4u);
-    gl_dxt_encode_row(k->th, k->rgba, k->w * 4u, k->w, n, dst);
+    gl_dxt_encode_row(k->th, k->rgba, k->w * 4u, k->w, n, k->blocks);
+    memcpy(dst, k->blocks, k->bytes);
 }
 
 int gl_tc_put_rgba(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 w, u32 h,
@@ -277,10 +284,12 @@ int gl_tc_put_rgba(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32
     k.th = im->hw;
     k.w = w;
     k.h = h;
-    if (!(k.rgba = (u8 *)gl_alloc(w * 16u))) {
+    k.bytes = (w + 3u) / 4u * gl_th_bytes(k.th);
+    if (!(k.rgba = (u8 *)gl_alloc(w * 16u + k.bytes))) {
         gl_error(c, GL_OUT_OF_MEMORY);
         return 1;
     }
+    k.blocks = k.rgba + w * 16u;
     if (gl_scr.os.time_us) t0 = gl_scr.os.time_us(gl_scr.os.ctx);
     r = gl_tex_put_blocks(t, fc, l, x / 4u, y / 4u, (w + 3u) / 4u, (h + 3u) / 4u, tc_enc_row, &k);
     if (gl_scr.os.time_us) us = gl_scr.os.time_us(gl_scr.os.ctx) - t0;
