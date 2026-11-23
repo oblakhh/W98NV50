@@ -236,6 +236,13 @@ void g3d_ms_enable(struct pb *p, u32 enable)
     m1(p, NV50_3D_MULTISAMPLE_ENABLE, enable ? 1 : 0);
 }
 
+void g3d_ms_ctrl(struct pb *p, u32 alpha_to_coverage, u32 alpha_to_one)
+{
+    pb_space(p, 2);
+    m1(p, NV50_3D_MULTISAMPLE_CTRL, (alpha_to_coverage ? NV50_3D_MULTISAMPLE_CTRL_ALPHA_TO_COVERAGE : 0u) |
+                                    (alpha_to_one ? NV50_3D_MULTISAMPLE_CTRL_ALPHA_TO_ONE : 0u));
+}
+
 void g3d_sample_mask(struct pb *p, u32 mask)
 {
     u32 i;

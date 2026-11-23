@@ -111,6 +111,11 @@ void g3d_ms_enable(struct pb *p, u32 enable);
  * nv50_validate_sample_mask: the 16-bit mask into all four MSAA_MASK
  * words; g3d_init leaves 0xffff (every sample) */
 void g3d_sample_mask(struct pb *p, u32 mask);
+/* MULTISAMPLE_CTRL (docs/plans/msaa-plan.md 3.5): alpha to coverage (bit 0)
+ * and alpha to one (bit 4), from the blend CSO as nv50_blend_state_create
+ * does (nv50_state.c:196-201); g3d_init leaves 0. What the card does with
+ * them is not measured yet (the plan's A1, A2) */
+void g3d_ms_ctrl(struct pb *p, u32 alpha_to_coverage, u32 alpha_to_one);
 
 /* nv50_clear (surface.c:457-562): all four components of targets 0..n-1 */
 void g3d_clear_color(struct pb *p, u32 n, const float rgba[4]);
