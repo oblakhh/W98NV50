@@ -332,6 +332,13 @@ static const struct gl_ext exts[] = {
      * s3tc scenes; docs/plans/s3tc-plan.md; VS: card B, the VM at 32 and
      * 16 bpp) */
     { "GL_ARB_texture_compression", "s3tc/arb-names", NULL },
+    /* the four formats (RGB and RGBA DXT1, DXT3, DXT5) as raw blocks and
+     * encoded from images by glTexImage2D, glCopyTexImage2D and the
+     * sub-image calls, decoded by the card's rule for glGetTexImage; the
+     * generic GL_COMPRESSED_RGB and _RGBA as RGB DXT1 and DXT5;
+     * GL_NUM_COMPRESSED_TEXTURE_FORMATS 3 (s3tc; VS: card B, the VM at 32
+     * and 16 bpp) */
+    { "GL_EXT_texture_compression_s3tc", "s3tc/formats", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
@@ -348,7 +355,6 @@ static const struct gl_ext exts[] = {
  * names), each moved into exts[] in a commit of its own in the plan's VS
  * step (gl_int.h gl_has_tc_arb, gl_has_s3tc, gl_has_s3names) */
 static const struct gl_ext pending[] = {
-    { "GL_EXT_texture_compression_s3tc", "s3tc/formats", NULL },
     { "GL_S3_s3tc", "s3tc/s3-names", NULL },
     { NULL, NULL, NULL },
 };

@@ -309,8 +309,9 @@ static void levels(void)
 
 /* GL 1.3's compressed textures (3.8.1, 3.8.3, 6.1.3, 6.1.4;
  * docs/history/plans/gl13-plan.md WP6) with no specific format in force:
- * the S3TC rows pending and GL_OPT_EXT_TEST off, as the guest runs before
- * the rows are reported (s3tc() below has them). While 1.3 is in
+ * every extension row off (GL_OPT_CORE_ONLY), so the S3TC rows, reported
+ * since docs/plans/s3tc-plan.md's VS step, are not in force: GL 1.3 by its
+ * version alone (s3tc() below has the rows). While 1.3 is in
  * force the six generic formats are internal formats of glTexImage1D/2D/3D
  * and glCopyTexImage1D/2D (and proxies): stored as their base formats
  * (the storage, the component sizes), GL_TEXTURE_INTERNAL_FORMAT the
@@ -342,8 +343,9 @@ static void compressed(void)
     GLint v[4] = { -7, -7, -7, -7 };
     u32 i;
     int core13;
-    setup_opts = 0;
+    setup_opts = GL_OPT_CORE_ONLY;
     CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    setup_opts = 0;
     CHECK(!gl_has_s3tc() && !gl_has_s3names());
     core13 = gl_caps_core(13);
     for (i = 0; i < sizeof img; i++) img[i] = (u8)(i * 13u + 5u);
