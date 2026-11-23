@@ -32,7 +32,14 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      "core13/compressed GL_", "core13/compressed gl", "core13/compressed the generic formats drawn",
                                      "core13/cube-proxy ",
                                      /* WP7's state scenes */
-                                     "tex13/dot3-errors ", "tex13/border-state " };
+                                     "tex13/dot3-errors ", "tex13/border-state ",
+                                     /* S3TC's (docs/plans/s3tc-plan.md WP2): bytes and decodes through the fake's
+                                      * copies, the level parameters, proxies, errors (the pictures not) */
+                                     "s3tc/texlevel ", "s3tc/getteximage ", "s3tc/proxy ", "s3tc/errors ",
+                                     "s3tc/getcompressed RGB", "s3tc/getcompressed DXT", "s3tc/getcompressed glCompressed",
+                                     "s3tc/subimage a", "s3tc/subimage beyond", "s3tc/subimage DXT3",
+                                     "s3tc/subimage glCompressed", "s3tc/subimage the 2x2", "s3tc/list compiled",
+                                     "s3tc/arb-names gl" };
 
 static void print(void *ctx, const char *line)
 {
