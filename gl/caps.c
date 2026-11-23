@@ -377,6 +377,11 @@ static const struct gl_ext exts[] = {
      * Serious Engine (wgl:choose), the dummy window's flow (wgl:flow; MV,
      * 2026-11-23: the VM at 32 and 16 bpp) */
     { "WGL_ARB_pixel_format", "wgl:attribs", NULL, X_WGL },
+    /* WGL_SAMPLE_BUFFERS_ARB and WGL_SAMPLES_ARB of the nine formats with
+     * samples (pfs[]): the queries on each format's drawable (msaa/buffers;
+     * MV, 2026-11-23: card B, gl-gpu's seven multisample configurations;
+     * the VM at 32 and 16 bpp, gltest msaa:2/4/8 and wgl:set) */
+    { "WGL_ARB_multisample", "msaa/buffers", NULL, X_WGL },
     { NULL, NULL, NULL, X_GL },         /* ends with a NULL name */
 };
 
@@ -398,9 +403,6 @@ static const struct gl_ext pending[] = {
      * no procs here: gl32 answers their functions itself in
      * DrvGetProcAddress while a row is in force (the plan's WP1, gl32/wgl.c;
      * the format table below and WP1's gl/pf.c are gl/'s) */
-    /* WGL_SAMPLE_BUFFERS_ARB and WGL_SAMPLES_ARB with the nine formats of
-     * pending_pfs[] (msaa/buffers: the queries on each format's drawable) */
-    { "WGL_ARB_multisample", "msaa/buffers", NULL, X_WGL },
     /* glSampleCoverageARB (glext.in, derived from GL 1.3's glSampleCoverage;
      * the extension's enums are GL 1.3's values) and the multisample state
      * with an effect on a drawable with sample buffers (the msaa group) */
