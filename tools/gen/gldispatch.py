@@ -19,7 +19,8 @@ Input (committed, gl/gen/):
                is implemented (named in gl_impl.in) or derived from one that is
                (the MultiTexCoord*ARB forms, DrawRangeElementsEXT; GL 1.3's core
                multitexture names to the ARB functions, the EXT 3D names to the
-               core ones, the d transposes to the f ones). gl/caps.c hands one
+               core ones, the d transposes to the f ones, GL_ARB_texture_compression's
+               ARB names to the core compressed ones). gl/caps.c hands one
                out (DrvGetProcAddress) only while it reports the entry's
                extension (rule 1); the column GL_VERSION_1_2 or GL_VERSION_1_3
                names a core entry, handed out while that version is in force
@@ -298,6 +299,11 @@ def derive_ext(name, params, impl):
     m = re.match(r"^(Load|Mult)TransposeMatrixd$", name)
     if m and m.group(1) + "TransposeMatrixf" in impl:
         return m.group(1) + "TransposeMatrixf", None     # converted through a float copy
+    # GL_ARB_texture_compression (docs/plans/s3tc-plan.md 3.3): the ARB names of
+    # the compressed commands are the core ones
+    m = re.match(r"^((?:Get)?Compressed\w+)ARB$", name)
+    if m and m.group(1) in impl:
+        return m.group(1), [nm for _, nm in split_params(params)]
     return None
 
 

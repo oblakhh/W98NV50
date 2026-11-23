@@ -428,6 +428,16 @@ struct gls_gl {
     gl_pfn_CompressedTexSubImage2D CompressedTexSubImage2D;
     gl_pfn_CompressedTexSubImage1D CompressedTexSubImage1D;
     gl_pfn_GetCompressedTexImage GetCompressedTexImage;
+    /* GL_ARB_texture_compression's names of the seven (docs/plans/s3tc-plan.md
+     * 3.7), bound the same way: NULL while the driver does not give its
+     * row; s3tc/arb-names asks them */
+    gl_pfn_CompressedTexImage3DARB CompressedTexImage3DARB;
+    gl_pfn_CompressedTexImage2DARB CompressedTexImage2DARB;
+    gl_pfn_CompressedTexImage1DARB CompressedTexImage1DARB;
+    gl_pfn_CompressedTexSubImage3DARB CompressedTexSubImage3DARB;
+    gl_pfn_CompressedTexSubImage2DARB CompressedTexSubImage2DARB;
+    gl_pfn_CompressedTexSubImage1DARB CompressedTexSubImage1DARB;
+    gl_pfn_GetCompressedTexImageARB GetCompressedTexImageARB;
 };
 
 /* Extension entries, from wglGetProcAddress / gl_drv_get_proc: NULL while

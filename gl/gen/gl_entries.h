@@ -980,7 +980,14 @@ enum gl_xentry {
     GL_X_CompressedTexSubImage2D = 86,
     GL_X_CompressedTexSubImage1D = 87,
     GL_X_GetCompressedTexImage = 88,
-    GL_X_COUNT = 89
+    GL_X_CompressedTexImage3DARB = 89,
+    GL_X_CompressedTexImage2DARB = 90,
+    GL_X_CompressedTexImage1DARB = 91,
+    GL_X_CompressedTexSubImage3DARB = 92,
+    GL_X_CompressedTexSubImage2DARB = 93,
+    GL_X_CompressedTexSubImage1DARB = 94,
+    GL_X_GetCompressedTexImageARB = 95,
+    GL_X_COUNT = 96
 };
 extern const gl_proc gl_ext_table[GL_X_COUNT + 1];
 extern const char *const gl_ext_names[GL_X_COUNT + 1];   /* "glActiveTextureARB", ..., NULL */
@@ -1075,6 +1082,13 @@ typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage3D)(GLenum target, GLint l
 typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage2D)(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data);
 typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage1D)(GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data);
 typedef void (GLAPIENTRY *gl_pfn_GetCompressedTexImage)(GLenum target, GLint lod, GLvoid *img);
+typedef void (GLAPIENTRY *gl_pfn_CompressedTexImage3DARB)(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLsizei imageSize, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_CompressedTexImage2DARB)(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_CompressedTexImage1DARB)(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLint border, GLsizei imageSize, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage3DARB)(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLsizei imageSize, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage2DARB)(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage1DARB)(GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_GetCompressedTexImageARB)(GLenum target, GLint level, GLvoid *img);
 
 void gli_ActiveTextureARB(struct gl_context *c, GLenum texture);
 void gli_ClientActiveTextureARB(struct gl_context *c, GLenum texture);

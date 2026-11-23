@@ -224,6 +224,10 @@ static const struct { const char *name; unsigned off; } vnames[] = {
     B(MultTransposeMatrixf), B(MultTransposeMatrixd), B(SampleCoverage), B(CompressedTexImage3D),
     B(CompressedTexImage2D), B(CompressedTexImage1D), B(CompressedTexSubImage3D), B(CompressedTexSubImage2D),
     B(CompressedTexSubImage1D), B(GetCompressedTexImage),
+    /* GL_ARB_texture_compression's names (docs/plans/s3tc-plan.md 3.7): NULL while its row is not given */
+    B(CompressedTexImage3DARB), B(CompressedTexImage2DARB), B(CompressedTexImage1DARB),
+    B(CompressedTexSubImage3DARB), B(CompressedTexSubImage2DARB), B(CompressedTexSubImage1DARB),
+    B(GetCompressedTexImageARB),
 };
 #undef B
 

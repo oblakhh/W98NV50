@@ -1373,7 +1373,10 @@ static void getproc(void)
                                             "glMultiTexCoord4fvARB" };
     static const char *const arb_transpose[] = { "glLoadTransposeMatrixfARB", "glMultTransposeMatrixdARB" };
     static const char *const arb_ms[] = { "glSampleCoverageARB" };
-    static const char *const arb_comp[] = { "glCompressedTexImage2DARB", "glGetCompressedTexImageARB" };
+    static const char *const arb_comp[] = { "glCompressedTexImage3DARB", "glCompressedTexImage2DARB",
+                                            "glCompressedTexImage1DARB", "glCompressedTexSubImage3DARB",
+                                            "glCompressedTexSubImage2DARB", "glCompressedTexSubImage1DARB",
+                                            "glGetCompressedTexImageARB" };
     static const char *const v11[] = { "glBegin", "glTexImage2D", "glBindTexture", "glDrawElements" };
     struct win x;
     const char *ver, *ext;
@@ -1403,7 +1406,8 @@ static void getproc(void)
                   "GL_ARB_multitexture");
     getproc_names(arb_transpose, 2, has_word(ext, "GL_ARB_transpose_matrix"), "GL_ARB_transpose_matrix");
     getproc_names(arb_ms, 1, has_word(ext, "GL_ARB_multisample"), "GL_ARB_multisample");
-    getproc_names(arb_comp, 2, has_word(ext, "GL_ARB_texture_compression"), "GL_ARB_texture_compression");
+    getproc_names(arb_comp, sizeof arb_comp / sizeof arb_comp[0], has_word(ext, "GL_ARB_texture_compression"),
+                  "GL_ARB_texture_compression");
     for (i = 0; i < (int)(sizeof v11 / sizeof v11[0]); i++) {
         PROC f = p_wglGetProcAddress(v11[i]), d = GetProcAddress(ogl, v11[i]);
         check(f == NULL || f == d, "getproc: %s: %08lx (NULL or OPENGL32.DLL's %08lx)", v11[i], (DWORD)f, (DWORD)d);

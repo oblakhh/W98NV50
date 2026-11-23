@@ -4600,6 +4600,55 @@ static void GLAPIENTRY x_GetCompressedTexImage(GLenum target, GLint lod, GLvoid 
     if (c) gli_GetCompressedTexImage(c, target, lod, img);
 }
 
+static void GLAPIENTRY x_CompressedTexImage3DARB(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLsizei imageSize, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CompressedTexImage3DARB;
+    if (c) l_CompressedTexImage3D(c, target, level, internalformat, width, height, depth, border, imageSize, data);
+}
+
+static void GLAPIENTRY x_CompressedTexImage2DARB(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CompressedTexImage2DARB;
+    if (c) l_CompressedTexImage2D(c, target, level, internalformat, width, height, border, imageSize, data);
+}
+
+static void GLAPIENTRY x_CompressedTexImage1DARB(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLint border, GLsizei imageSize, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CompressedTexImage1DARB;
+    if (c) l_CompressedTexImage1D(c, target, level, internalformat, width, border, imageSize, data);
+}
+
+static void GLAPIENTRY x_CompressedTexSubImage3DARB(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLsizei imageSize, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CompressedTexSubImage3DARB;
+    if (c) l_CompressedTexSubImage3D(c, target, level, xoffset, yoffset, zoffset, width, height, depth, format, imageSize, data);
+}
+
+static void GLAPIENTRY x_CompressedTexSubImage2DARB(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CompressedTexSubImage2DARB;
+    if (c) l_CompressedTexSubImage2D(c, target, level, xoffset, yoffset, width, height, format, imageSize, data);
+}
+
+static void GLAPIENTRY x_CompressedTexSubImage1DARB(GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_CompressedTexSubImage1DARB;
+    if (c) l_CompressedTexSubImage1D(c, target, level, xoffset, width, format, imageSize, data);
+}
+
+static void GLAPIENTRY x_GetCompressedTexImageARB(GLenum target, GLint level, GLvoid *img)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_GetCompressedTexImageARB;
+    if (c) gli_GetCompressedTexImage(c, target, level, img);
+}
+
 const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
     (gl_proc)x_ActiveTextureARB,
     (gl_proc)x_ClientActiveTextureARB,
@@ -4690,6 +4739,13 @@ const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
     (gl_proc)x_CompressedTexSubImage2D,
     (gl_proc)x_CompressedTexSubImage1D,
     (gl_proc)x_GetCompressedTexImage,
+    (gl_proc)x_CompressedTexImage3DARB,
+    (gl_proc)x_CompressedTexImage2DARB,
+    (gl_proc)x_CompressedTexImage1DARB,
+    (gl_proc)x_CompressedTexSubImage3DARB,
+    (gl_proc)x_CompressedTexSubImage2DARB,
+    (gl_proc)x_CompressedTexSubImage1DARB,
+    (gl_proc)x_GetCompressedTexImageARB,
     NULL
 };
 
@@ -4783,6 +4839,13 @@ const char *const gl_ext_names[GL_X_COUNT + 1] = {
     "glCompressedTexSubImage2D",
     "glCompressedTexSubImage1D",
     "glGetCompressedTexImage",
+    "glCompressedTexImage3DARB",
+    "glCompressedTexImage2DARB",
+    "glCompressedTexImage1DARB",
+    "glCompressedTexSubImage3DARB",
+    "glCompressedTexSubImage2DARB",
+    "glCompressedTexSubImage1DARB",
+    "glGetCompressedTexImageARB",
     NULL
 };
 
@@ -4876,5 +4939,12 @@ const char *const gl_ext_exts[GL_X_COUNT + 1] = {
     "GL_VERSION_1_3",
     "GL_VERSION_1_3",
     "GL_VERSION_1_3",
+    "GL_ARB_texture_compression",
+    "GL_ARB_texture_compression",
+    "GL_ARB_texture_compression",
+    "GL_ARB_texture_compression",
+    "GL_ARB_texture_compression",
+    "GL_ARB_texture_compression",
+    "GL_ARB_texture_compression",
     NULL
 };

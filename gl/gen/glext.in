@@ -101,3 +101,12 @@ CompressedTexSubImage3D	void	GLenum target, GLint level, GLint xoffset, GLint yo
 CompressedTexSubImage2D	void	GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data	GL_VERSION_1_3
 CompressedTexSubImage1D	void	GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data	GL_VERSION_1_3
 GetCompressedTexImage	void	GLenum target, GLint lod, GLvoid *img	GL_VERSION_1_3
+# GL_ARB_texture_compression (docs/plans/s3tc-plan.md 3.3): the ARB names of the seven compressed
+# commands, derived from the core ones (compiled into lists as they are)
+CompressedTexImage3DARB	void	GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLsizei imageSize, const GLvoid *data	GL_ARB_texture_compression
+CompressedTexImage2DARB	void	GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data	GL_ARB_texture_compression
+CompressedTexImage1DARB	void	GLenum target, GLint level, GLenum internalformat, GLsizei width, GLint border, GLsizei imageSize, const GLvoid *data	GL_ARB_texture_compression
+CompressedTexSubImage3DARB	void	GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLsizei imageSize, const GLvoid *data	GL_ARB_texture_compression
+CompressedTexSubImage2DARB	void	GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data	GL_ARB_texture_compression
+CompressedTexSubImage1DARB	void	GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data	GL_ARB_texture_compression
+GetCompressedTexImageARB	void	GLenum target, GLint level, GLvoid *img	GL_ARB_texture_compression

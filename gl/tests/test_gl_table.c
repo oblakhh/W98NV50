@@ -146,7 +146,7 @@ int main(void)
     /* the extension entries of glext.in: all there, handed out exactly
      * while their extension is reported (pending: test_gl_arrays, under
      * GL_OPT_EXT_TEST) */
-    CHECK(GL_X_COUNT == 89 && gl_ext_names[GL_X_COUNT] == NULL);  /* 38, then GL 1.2 and 1.3's 51 */
+    CHECK(GL_X_COUNT == 96 && gl_ext_names[GL_X_COUNT] == NULL);  /* 38, GL 1.2 and 1.3's 51, GL_ARB_texture_compression's 7 */
     for (i = 0; i < GL_X_COUNT; i++) {
         CHECKF(gl_ext_table[i] != NULL && !strncmp(gl_ext_names[i], "gl", 2), "extension entry %u", i);
         CHECKF((gl_drv_get_proc(gl_ext_names[i]) == gl_ext_table[i]) == (gl_caps_has_ext(gl_ext_exts[i]) != 0) &&
