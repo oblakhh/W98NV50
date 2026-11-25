@@ -329,6 +329,19 @@ void gli_PointSize(struct gl_context *c, GLfloat s)
     c->dirty |= GL_D_RAST;
 }
 
+/* glPointParameterf, glPointParameterfv (GL 1.4 3.3; the i forms and the
+ * ARB and EXT names derive from them, glext.in; docs/plans/gl14-plan.md
+ * WP4): the stub's behaviour until WP4 builds them */
+void gli_PointParameterf(struct gl_context *c, GLenum pname, GLfloat param)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
+void gli_PointParameterfv(struct gl_context *c, GLenum pname, const GLfloat *params)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
 /* ------------------------------------------------------------ fragment tests */
 
 static int is_func(GLenum f)
@@ -381,6 +394,25 @@ void gli_BlendFunc(struct gl_context *c, GLenum s, GLenum d)
     c->st.blend_src = s;
     c->st.blend_dst = d;
     c->dirty |= GL_D_BLEND;
+}
+
+/* glBlendColor, glBlendEquation, glBlendFuncSeparate (GL 1.4 4.1.7; the
+ * EXT names derive from them, glext.in; docs/plans/gl14-plan.md WP1): the
+ * stub's behaviour until WP1 builds them */
+void gli_BlendColor(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
+void gli_BlendEquation(struct gl_context *c, GLenum mode)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
+void gli_BlendFuncSeparate(struct gl_context *c, GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha,
+                           GLenum dfactorAlpha)
+{
+    gl_stub_hit(gl_entry_cur);
 }
 
 void gli_DepthFunc(struct gl_context *c, GLenum func)

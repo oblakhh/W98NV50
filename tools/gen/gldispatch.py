@@ -21,10 +21,14 @@ Input (committed, gl/gen/):
                multitexture names to the ARB functions, the EXT 3D names to the
                core ones, the d transposes to the f ones, GL_ARB_texture_compression's
                ARB names to the core compressed ones, glSampleCoverageARB to
-               glSampleCoverage). gl/caps.c hands one
+               glSampleCoverage; GL 1.4's secondary colour forms to
+               glSecondaryColor3f, its fog coordinate forms to glFogCoordf,
+               its window position forms to glWindowPos3f, glPointParameteri(v)
+               to the f forms, the other EXT and ARB names of 1.4 to their
+               core functions). gl/caps.c hands one
                out (DrvGetProcAddress) only while it reports the entry's
-               extension (rule 1); the column GL_VERSION_1_2 or GL_VERSION_1_3
-               names a core entry, handed out while that version is in force
+               extension (rule 1); the column GL_VERSION_1_2, GL_VERSION_1_3
+               or GL_VERSION_1_4 names a core entry, handed out while that version is in force
                (gl_caps_core); names joined by | hand it out while any of
                them is (DrawRangeElements: the EXT row or GL 1.2). `check-ref` compares every signature with
                ref/mesa's GL/gl.h and GL/glext.h.
@@ -310,7 +314,39 @@ def derive_ext(name, params, impl):
     # glSampleCoverage (compiled into lists as it is)
     if name == "SampleCoverageARB" and "SampleCoverage" in impl:
         return "SampleCoverage", [nm for _, nm in split_params(params)]
+    # GL 1.4 (docs/plans/gl14-plan.md 3.3): the secondary colour forms, core and EXT, are
+    # glSecondaryColor3f (the integer ones by table 2.6's conversion, as glColor3*); the fog
+    # coordinate forms glFogCoordf; the window position forms, core and ARB, glWindowPos3f
+    # (the 2-forms with z 0; integers are no colours: not normalised); glPointParameteri
+    # glPointParameterf and glPointParameteriv glPointParameterfv through a float copy of
+    # the values pname has (one, three for the attenuation); the other EXT and ARB names
+    # their core functions
+    m = re.match(r"^SecondaryColor3(b|s|i|f|d|ub|us|ui)(v?)(EXT)?$", name)
+    if m and "SecondaryColor3f" in impl and name != "SecondaryColor3f":
+        return "SecondaryColor3f", ["%s(%s)" % (NORM[m.group(1)], x) for x in comps(params, 3)]
+    m = re.match(r"^FogCoord(f|d)(v?)(EXT)?$", name)
+    if m and "FogCoordf" in impl and name != "FogCoordf":
+        return "FogCoordf", ["(GLfloat)" + comps(params, 1)[0]]
+    m = re.match(r"^WindowPos([23])(s|i|f|d)(v?)(ARB)?$", name)
+    if m and "WindowPos3f" in impl and name != "WindowPos3f":
+        n = int(m.group(1))
+        return "WindowPos3f", ["(GLfloat)" + x for x in comps(params, n)] + ["0.0f"] * (3 - n)
+    if name == "PointParameteri" and "PointParameterf" in impl:
+        return "PointParameterf", ["pname", "(GLfloat)param"]
+    if name == "PointParameteriv" and "PointParameterfv" in impl:
+        return "PointParameterfv", POINT_IV
+    m = re.match(r"^(PointParameterfv?)(ARB|EXT)$", name)
+    if m and m.group(1) in impl:
+        return m.group(1), [nm for _, nm in split_params(params)]
+    m = re.match(r"^(BlendColor|BlendEquation|BlendFuncSeparate|MultiDrawArrays|MultiDrawElements|FogCoordPointer|"
+                 r"SecondaryColorPointer)EXT$", name)
+    if m and m.group(1) in impl:
+        return m.group(1), [nm for _, nm in split_params(params)]
     return None
+
+
+# derive_ext's mark for glPointParameteriv: its values converted into a float copy
+POINT_IV = "pointiv"
 
 
 # ------------------------------------------------------------------ display lists
@@ -744,6 +780,8 @@ def gen(ents, impl, outdir, xents=(), lst=None, lorder=()):
         if d and d[1] is None:          # (Load|Mult)TransposeMatrixd: through a float copy
             c.append("    GLfloat f[16];")
             c.append("    int k;")
+        if d and d[1] == POINT_IV:      # glPointParameteriv: the values pname has, as floats
+            c.append("    GLfloat f[3] = { 0.0f, 0.0f, 0.0f };")
         c.append("    gl_entry_cur = GL_E_COUNT + GL_X_%s;" % n)
         if not d:
             if r == "void":
@@ -754,6 +792,18 @@ def gen(ents, impl, outdir, xents=(), lst=None, lorder=()):
             c.append("    if (!c) return;")
             c.append("    for (k = 0; k < 16; k++) f[k] = (GLfloat)%s[k];" % ps[0][1])
             c.append("    %s(c, f);" % target(d[0]))
+        elif d[1] == POINT_IV:
+            # 1.4 3.3: GL_POINT_DISTANCE_ATTENUATION has three values, the other names one
+            # (Mesa's _mesa_PointParameteriv); a NULL array goes on as NULL
+            c.append("    if (!c) return;")
+            c.append("    if (params) {")
+            c.append("        f[0] = (GLfloat)params[0];")
+            c.append("        if (pname == GL_POINT_DISTANCE_ATTENUATION) {")
+            c.append("            f[1] = (GLfloat)params[1];")
+            c.append("            f[2] = (GLfloat)params[2];")
+            c.append("        }")
+            c.append("    }")
+            c.append("    %s(c, pname, params ? f : NULL);" % target(d[0]))
         else:
             c.append("    if (c) %s(c, %s);" % (target(d[0]), ", ".join(d[1])))
         c.append("}")

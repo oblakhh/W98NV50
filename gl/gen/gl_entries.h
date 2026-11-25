@@ -988,7 +988,101 @@ enum gl_xentry {
     GL_X_CompressedTexSubImage1DARB = 94,
     GL_X_GetCompressedTexImageARB = 95,
     GL_X_SampleCoverageARB = 96,
-    GL_X_COUNT = 97
+    GL_X_BlendFuncSeparate = 97,
+    GL_X_MultiDrawArrays = 98,
+    GL_X_MultiDrawElements = 99,
+    GL_X_PointParameterf = 100,
+    GL_X_PointParameterfv = 101,
+    GL_X_PointParameteri = 102,
+    GL_X_PointParameteriv = 103,
+    GL_X_FogCoordf = 104,
+    GL_X_FogCoordfv = 105,
+    GL_X_FogCoordd = 106,
+    GL_X_FogCoorddv = 107,
+    GL_X_FogCoordPointer = 108,
+    GL_X_SecondaryColor3b = 109,
+    GL_X_SecondaryColor3bv = 110,
+    GL_X_SecondaryColor3d = 111,
+    GL_X_SecondaryColor3dv = 112,
+    GL_X_SecondaryColor3f = 113,
+    GL_X_SecondaryColor3fv = 114,
+    GL_X_SecondaryColor3i = 115,
+    GL_X_SecondaryColor3iv = 116,
+    GL_X_SecondaryColor3s = 117,
+    GL_X_SecondaryColor3sv = 118,
+    GL_X_SecondaryColor3ub = 119,
+    GL_X_SecondaryColor3ubv = 120,
+    GL_X_SecondaryColor3ui = 121,
+    GL_X_SecondaryColor3uiv = 122,
+    GL_X_SecondaryColor3us = 123,
+    GL_X_SecondaryColor3usv = 124,
+    GL_X_SecondaryColorPointer = 125,
+    GL_X_WindowPos2d = 126,
+    GL_X_WindowPos2dv = 127,
+    GL_X_WindowPos2f = 128,
+    GL_X_WindowPos2fv = 129,
+    GL_X_WindowPos2i = 130,
+    GL_X_WindowPos2iv = 131,
+    GL_X_WindowPos2s = 132,
+    GL_X_WindowPos2sv = 133,
+    GL_X_WindowPos3d = 134,
+    GL_X_WindowPos3dv = 135,
+    GL_X_WindowPos3f = 136,
+    GL_X_WindowPos3fv = 137,
+    GL_X_WindowPos3i = 138,
+    GL_X_WindowPos3iv = 139,
+    GL_X_WindowPos3s = 140,
+    GL_X_WindowPos3sv = 141,
+    GL_X_BlendColor = 142,
+    GL_X_BlendEquation = 143,
+    GL_X_BlendColorEXT = 144,
+    GL_X_BlendEquationEXT = 145,
+    GL_X_BlendFuncSeparateEXT = 146,
+    GL_X_FogCoordfEXT = 147,
+    GL_X_FogCoordfvEXT = 148,
+    GL_X_FogCoorddEXT = 149,
+    GL_X_FogCoorddvEXT = 150,
+    GL_X_FogCoordPointerEXT = 151,
+    GL_X_MultiDrawArraysEXT = 152,
+    GL_X_MultiDrawElementsEXT = 153,
+    GL_X_PointParameterfARB = 154,
+    GL_X_PointParameterfvARB = 155,
+    GL_X_PointParameterfEXT = 156,
+    GL_X_PointParameterfvEXT = 157,
+    GL_X_SecondaryColor3bEXT = 158,
+    GL_X_SecondaryColor3bvEXT = 159,
+    GL_X_SecondaryColor3dEXT = 160,
+    GL_X_SecondaryColor3dvEXT = 161,
+    GL_X_SecondaryColor3fEXT = 162,
+    GL_X_SecondaryColor3fvEXT = 163,
+    GL_X_SecondaryColor3iEXT = 164,
+    GL_X_SecondaryColor3ivEXT = 165,
+    GL_X_SecondaryColor3sEXT = 166,
+    GL_X_SecondaryColor3svEXT = 167,
+    GL_X_SecondaryColor3ubEXT = 168,
+    GL_X_SecondaryColor3ubvEXT = 169,
+    GL_X_SecondaryColor3uiEXT = 170,
+    GL_X_SecondaryColor3uivEXT = 171,
+    GL_X_SecondaryColor3usEXT = 172,
+    GL_X_SecondaryColor3usvEXT = 173,
+    GL_X_SecondaryColorPointerEXT = 174,
+    GL_X_WindowPos2dARB = 175,
+    GL_X_WindowPos2dvARB = 176,
+    GL_X_WindowPos2fARB = 177,
+    GL_X_WindowPos2fvARB = 178,
+    GL_X_WindowPos2iARB = 179,
+    GL_X_WindowPos2ivARB = 180,
+    GL_X_WindowPos2sARB = 181,
+    GL_X_WindowPos2svARB = 182,
+    GL_X_WindowPos3dARB = 183,
+    GL_X_WindowPos3dvARB = 184,
+    GL_X_WindowPos3fARB = 185,
+    GL_X_WindowPos3fvARB = 186,
+    GL_X_WindowPos3iARB = 187,
+    GL_X_WindowPos3ivARB = 188,
+    GL_X_WindowPos3sARB = 189,
+    GL_X_WindowPos3svARB = 190,
+    GL_X_COUNT = 191
 };
 extern const gl_proc gl_ext_table[GL_X_COUNT + 1];
 extern const char *const gl_ext_names[GL_X_COUNT + 1];   /* "glActiveTextureARB", ..., NULL */
@@ -1091,6 +1185,100 @@ typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage2DARB)(GLenum target, GLin
 typedef void (GLAPIENTRY *gl_pfn_CompressedTexSubImage1DARB)(GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data);
 typedef void (GLAPIENTRY *gl_pfn_GetCompressedTexImageARB)(GLenum target, GLint level, GLvoid *img);
 typedef void (GLAPIENTRY *gl_pfn_SampleCoverageARB)(GLfloat value, GLboolean invert);
+typedef void (GLAPIENTRY *gl_pfn_BlendFuncSeparate)(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha);
+typedef void (GLAPIENTRY *gl_pfn_MultiDrawArrays)(GLenum mode, const GLint *first, const GLsizei *count, GLsizei drawcount);
+typedef void (GLAPIENTRY *gl_pfn_MultiDrawElements)(GLenum mode, const GLsizei *count, GLenum type, const GLvoid *const *indices, GLsizei drawcount);
+typedef void (GLAPIENTRY *gl_pfn_PointParameterf)(GLenum pname, GLfloat param);
+typedef void (GLAPIENTRY *gl_pfn_PointParameterfv)(GLenum pname, const GLfloat *params);
+typedef void (GLAPIENTRY *gl_pfn_PointParameteri)(GLenum pname, GLint param);
+typedef void (GLAPIENTRY *gl_pfn_PointParameteriv)(GLenum pname, const GLint *params);
+typedef void (GLAPIENTRY *gl_pfn_FogCoordf)(GLfloat coord);
+typedef void (GLAPIENTRY *gl_pfn_FogCoordfv)(const GLfloat *coord);
+typedef void (GLAPIENTRY *gl_pfn_FogCoordd)(GLdouble coord);
+typedef void (GLAPIENTRY *gl_pfn_FogCoorddv)(const GLdouble *coord);
+typedef void (GLAPIENTRY *gl_pfn_FogCoordPointer)(GLenum type, GLsizei stride, const GLvoid *pointer);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3b)(GLbyte red, GLbyte green, GLbyte blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3bv)(const GLbyte *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3d)(GLdouble red, GLdouble green, GLdouble blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3dv)(const GLdouble *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3f)(GLfloat red, GLfloat green, GLfloat blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3fv)(const GLfloat *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3i)(GLint red, GLint green, GLint blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3iv)(const GLint *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3s)(GLshort red, GLshort green, GLshort blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3sv)(const GLshort *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3ub)(GLubyte red, GLubyte green, GLubyte blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3ubv)(const GLubyte *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3ui)(GLuint red, GLuint green, GLuint blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3uiv)(const GLuint *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3us)(GLushort red, GLushort green, GLushort blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3usv)(const GLushort *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColorPointer)(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2d)(GLdouble x, GLdouble y);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2dv)(const GLdouble *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2f)(GLfloat x, GLfloat y);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2fv)(const GLfloat *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2i)(GLint x, GLint y);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2iv)(const GLint *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2s)(GLshort x, GLshort y);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2sv)(const GLshort *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3d)(GLdouble x, GLdouble y, GLdouble z);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3dv)(const GLdouble *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3f)(GLfloat x, GLfloat y, GLfloat z);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3fv)(const GLfloat *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3i)(GLint x, GLint y, GLint z);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3iv)(const GLint *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3s)(GLshort x, GLshort y, GLshort z);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3sv)(const GLshort *v);
+typedef void (GLAPIENTRY *gl_pfn_BlendColor)(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha);
+typedef void (GLAPIENTRY *gl_pfn_BlendEquation)(GLenum mode);
+typedef void (GLAPIENTRY *gl_pfn_BlendColorEXT)(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha);
+typedef void (GLAPIENTRY *gl_pfn_BlendEquationEXT)(GLenum mode);
+typedef void (GLAPIENTRY *gl_pfn_BlendFuncSeparateEXT)(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha);
+typedef void (GLAPIENTRY *gl_pfn_FogCoordfEXT)(GLfloat coord);
+typedef void (GLAPIENTRY *gl_pfn_FogCoordfvEXT)(const GLfloat *coord);
+typedef void (GLAPIENTRY *gl_pfn_FogCoorddEXT)(GLdouble coord);
+typedef void (GLAPIENTRY *gl_pfn_FogCoorddvEXT)(const GLdouble *coord);
+typedef void (GLAPIENTRY *gl_pfn_FogCoordPointerEXT)(GLenum type, GLsizei stride, const GLvoid *pointer);
+typedef void (GLAPIENTRY *gl_pfn_MultiDrawArraysEXT)(GLenum mode, const GLint *first, const GLsizei *count, GLsizei primcount);
+typedef void (GLAPIENTRY *gl_pfn_MultiDrawElementsEXT)(GLenum mode, const GLsizei *count, GLenum type, const GLvoid *const *indices, GLsizei primcount);
+typedef void (GLAPIENTRY *gl_pfn_PointParameterfARB)(GLenum pname, GLfloat param);
+typedef void (GLAPIENTRY *gl_pfn_PointParameterfvARB)(GLenum pname, const GLfloat *params);
+typedef void (GLAPIENTRY *gl_pfn_PointParameterfEXT)(GLenum pname, GLfloat param);
+typedef void (GLAPIENTRY *gl_pfn_PointParameterfvEXT)(GLenum pname, const GLfloat *params);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3bEXT)(GLbyte red, GLbyte green, GLbyte blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3bvEXT)(const GLbyte *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3dEXT)(GLdouble red, GLdouble green, GLdouble blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3dvEXT)(const GLdouble *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3fEXT)(GLfloat red, GLfloat green, GLfloat blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3fvEXT)(const GLfloat *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3iEXT)(GLint red, GLint green, GLint blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3ivEXT)(const GLint *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3sEXT)(GLshort red, GLshort green, GLshort blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3svEXT)(const GLshort *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3ubEXT)(GLubyte red, GLubyte green, GLubyte blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3ubvEXT)(const GLubyte *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3uiEXT)(GLuint red, GLuint green, GLuint blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3uivEXT)(const GLuint *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3usEXT)(GLushort red, GLushort green, GLushort blue);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColor3usvEXT)(const GLushort *v);
+typedef void (GLAPIENTRY *gl_pfn_SecondaryColorPointerEXT)(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2dARB)(GLdouble x, GLdouble y);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2dvARB)(const GLdouble *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2fARB)(GLfloat x, GLfloat y);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2fvARB)(const GLfloat *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2iARB)(GLint x, GLint y);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2ivARB)(const GLint *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2sARB)(GLshort x, GLshort y);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos2svARB)(const GLshort *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3dARB)(GLdouble x, GLdouble y, GLdouble z);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3dvARB)(const GLdouble *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3fARB)(GLfloat x, GLfloat y, GLfloat z);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3fvARB)(const GLfloat *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3iARB)(GLint x, GLint y, GLint z);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3ivARB)(const GLint *v);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3sARB)(GLshort x, GLshort y, GLshort z);
+typedef void (GLAPIENTRY *gl_pfn_WindowPos3svARB)(const GLshort *v);
 
 void gli_ActiveTextureARB(struct gl_context *c, GLenum texture);
 void gli_ClientActiveTextureARB(struct gl_context *c, GLenum texture);
@@ -1111,5 +1299,17 @@ void gli_CompressedTexSubImage3D(struct gl_context *c, GLenum target, GLint leve
 void gli_CompressedTexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data);
 void gli_CompressedTexSubImage1D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data);
 void gli_GetCompressedTexImage(struct gl_context *c, GLenum target, GLint lod, GLvoid *img);
+void gli_BlendFuncSeparate(struct gl_context *c, GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha);
+void gli_MultiDrawArrays(struct gl_context *c, GLenum mode, const GLint *first, const GLsizei *count, GLsizei drawcount);
+void gli_MultiDrawElements(struct gl_context *c, GLenum mode, const GLsizei *count, GLenum type, const GLvoid *const *indices, GLsizei drawcount);
+void gli_PointParameterf(struct gl_context *c, GLenum pname, GLfloat param);
+void gli_PointParameterfv(struct gl_context *c, GLenum pname, const GLfloat *params);
+void gli_FogCoordf(struct gl_context *c, GLfloat coord);
+void gli_FogCoordPointer(struct gl_context *c, GLenum type, GLsizei stride, const GLvoid *pointer);
+void gli_SecondaryColor3f(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue);
+void gli_SecondaryColorPointer(struct gl_context *c, GLint size, GLenum type, GLsizei stride, const GLvoid *pointer);
+void gli_WindowPos3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z);
+void gli_BlendColor(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha);
+void gli_BlendEquation(struct gl_context *c, GLenum mode);
 
 #endif

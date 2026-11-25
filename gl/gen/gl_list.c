@@ -1378,6 +1378,91 @@ int gl_ls_SampleCoverage(struct gl_context *c, GLclampf value, GLboolean invert)
     return GL_LS_DONE(c);
 }
 
+int gl_ls_BlendColor(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)
+{
+    u32 *l_p;
+    if (!(l_p = gl_list_node(c, GL_LO_BlendColor, 4u))) return GL_LS_DONE(c);
+    l_p[0] = gl_fui(red);
+    l_p[1] = gl_fui(green);
+    l_p[2] = gl_fui(blue);
+    l_p[3] = gl_fui(alpha);
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_BlendEquation(struct gl_context *c, GLenum mode)
+{
+    u32 *l_p;
+    if (!(l_p = gl_list_node(c, GL_LO_BlendEquation, 1u))) return GL_LS_DONE(c);
+    l_p[0] = (u32)mode;
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_BlendFuncSeparate(struct gl_context *c, GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha)
+{
+    u32 *l_p;
+    if (!(l_p = gl_list_node(c, GL_LO_BlendFuncSeparate, 4u))) return GL_LS_DONE(c);
+    l_p[0] = (u32)sfactorRGB;
+    l_p[1] = (u32)dfactorRGB;
+    l_p[2] = (u32)sfactorAlpha;
+    l_p[3] = (u32)dfactorAlpha;
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_PointParameterf(struct gl_context *c, GLenum pname, GLfloat param)
+{
+    u32 *l_p;
+    if (!(l_p = gl_list_node(c, GL_LO_PointParameterf, 2u))) return GL_LS_DONE(c);
+    l_p[0] = (u32)pname;
+    l_p[1] = gl_fui(param);
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_PointParameterfv(struct gl_context *c, GLenum pname, const GLfloat *params)
+{
+    u32 *l_p;
+    u32 *l_q;
+    u32 l_n0 = (u32)(gl_ln_point(pname));
+    if (!params) return GL_LS_DONE(c);
+    if (l_n0 > GL_LS_NMAX) {
+        gl_list_node(c, GL_LO_PointParameterfv, ~0u);
+        return GL_LS_DONE(c);
+    }
+    if (!(l_p = gl_list_node(c, GL_LO_PointParameterfv, 1u + 1u + (l_n0 * (u32)sizeof(GLfloat) + 3u) / 4u))) return GL_LS_DONE(c);
+    l_p[0] = (u32)pname;
+    l_q = l_p + 1;
+    l_q[0] = l_n0;
+    memcpy(l_q + 1, params, l_n0 * sizeof(GLfloat));
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_WindowPos3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z)
+{
+    u32 *l_p;
+    if (!(l_p = gl_list_node(c, GL_LO_WindowPos3f, 3u))) return GL_LS_DONE(c);
+    l_p[0] = gl_fui(x);
+    l_p[1] = gl_fui(y);
+    l_p[2] = gl_fui(z);
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_SecondaryColor3f(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue)
+{
+    u32 *l_p;
+    if (!(l_p = gl_list_node(c, GL_LO_SecondaryColor3f, 3u))) return GL_LS_DONE(c);
+    l_p[0] = gl_fui(red);
+    l_p[1] = gl_fui(green);
+    l_p[2] = gl_fui(blue);
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_FogCoordf(struct gl_context *c, GLfloat coord)
+{
+    u32 *l_p;
+    if (!(l_p = gl_list_node(c, GL_LO_FogCoordf, 1u))) return GL_LS_DONE(c);
+    l_p[0] = gl_fui(coord);
+    return GL_LS_DONE(c);
+}
+
 int gl_list_replay_fixed(struct gl_context *c, u32 op, const u32 *a)
 {
     switch (op) {
@@ -1648,6 +1733,18 @@ int gl_list_replay_fixed(struct gl_context *c, u32 op, const u32 *a)
         return 1;
     }
     case GL_LO_SampleCoverage: gli_SampleCoverage(c, gl_lf(a[0]), (GLboolean)a[1]); return 1;
+    case GL_LO_BlendColor: gli_BlendColor(c, gl_lf(a[0]), gl_lf(a[1]), gl_lf(a[2]), gl_lf(a[3])); return 1;
+    case GL_LO_BlendEquation: gli_BlendEquation(c, (GLenum)a[0]); return 1;
+    case GL_LO_BlendFuncSeparate: gli_BlendFuncSeparate(c, (GLenum)a[0], (GLenum)a[1], (GLenum)a[2], (GLenum)a[3]); return 1;
+    case GL_LO_PointParameterf: gli_PointParameterf(c, (GLenum)a[0], gl_lf(a[1])); return 1;
+    case GL_LO_PointParameterfv: {
+        const u32 *q0 = a + 1;
+        gli_PointParameterfv(c, (GLenum)a[0], (const GLfloat *)(const void *)(q0 + 1));
+        return 1;
+    }
+    case GL_LO_WindowPos3f: gli_WindowPos3f(c, gl_lf(a[0]), gl_lf(a[1]), gl_lf(a[2])); return 1;
+    case GL_LO_SecondaryColor3f: gli_SecondaryColor3f(c, gl_lf(a[0]), gl_lf(a[1]), gl_lf(a[2])); return 1;
+    case GL_LO_FogCoordf: gli_FogCoordf(c, gl_lf(a[0])); return 1;
     }
     return 0;
 }
@@ -1803,6 +1900,16 @@ const char *const gl_lo_names[GL_LO_COUNT] = {
     "glCompressedTexSubImage3D",
     "glCompressedTexSubImage2D",
     "glCompressedTexSubImage1D",
+    "glBlendColor",
+    "glBlendEquation",
+    "glBlendFuncSeparate",
+    "glPointParameterf",
+    "glPointParameterfv",
+    "glWindowPos3f",
+    "glMultiDrawArrays",
+    "glMultiDrawElements",
+    "glSecondaryColor3f",
+    "glFogCoordf",
 };
 
 const unsigned short gl_lo_entry[GL_LO_COUNT] = {
@@ -1956,6 +2063,16 @@ const unsigned short gl_lo_entry[GL_LO_COUNT] = {
     GL_E_COUNT + GL_X_CompressedTexSubImage3D,
     GL_E_COUNT + GL_X_CompressedTexSubImage2D,
     GL_E_COUNT + GL_X_CompressedTexSubImage1D,
+    GL_E_COUNT + GL_X_BlendColor,
+    GL_E_COUNT + GL_X_BlendEquation,
+    GL_E_COUNT + GL_X_BlendFuncSeparate,
+    GL_E_COUNT + GL_X_PointParameterf,
+    GL_E_COUNT + GL_X_PointParameterfv,
+    GL_E_COUNT + GL_X_WindowPos3f,
+    GL_E_COUNT + GL_X_MultiDrawArrays,
+    GL_E_COUNT + GL_X_MultiDrawElements,
+    GL_E_COUNT + GL_X_SecondaryColor3f,
+    GL_E_COUNT + GL_X_FogCoordf,
 };
 
 const unsigned char gl_lo_fixed[GL_LO_COUNT] = {
@@ -1963,5 +2080,5 @@ const unsigned char gl_lo_fixed[GL_LO_COUNT] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1,
     1, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1,
 };

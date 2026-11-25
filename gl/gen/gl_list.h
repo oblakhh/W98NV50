@@ -161,7 +161,17 @@ enum gl_lop {
     GL_LO_CompressedTexSubImage3D = 147,    /* custom */
     GL_LO_CompressedTexSubImage2D = 148,    /* custom */
     GL_LO_CompressedTexSubImage1D = 149,    /* custom */
-    GL_LO_COUNT = 150
+    GL_LO_BlendColor = 150,
+    GL_LO_BlendEquation = 151,
+    GL_LO_BlendFuncSeparate = 152,
+    GL_LO_PointParameterf = 153,
+    GL_LO_PointParameterfv = 154,
+    GL_LO_WindowPos3f = 155,
+    GL_LO_MultiDrawArrays = 156,    /* custom */
+    GL_LO_MultiDrawElements = 157,    /* custom */
+    GL_LO_SecondaryColor3f = 158,
+    GL_LO_FogCoordf = 159,
+    GL_LO_COUNT = 160
 };
 
 extern const char *const gl_lo_names[GL_LO_COUNT];       /* "glBegin", ... */
@@ -334,6 +344,16 @@ int gl_ls_CompressedTexImage1D(struct gl_context *c, GLenum target, GLint level,
 int gl_ls_CompressedTexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint zoffset, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLsizei imageSize, const GLvoid *data);
 int gl_ls_CompressedTexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const GLvoid *data);
 int gl_ls_CompressedTexSubImage1D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLsizei imageSize, const GLvoid *data);
+int gl_ls_BlendColor(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha);
+int gl_ls_BlendEquation(struct gl_context *c, GLenum mode);
+int gl_ls_BlendFuncSeparate(struct gl_context *c, GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha);
+int gl_ls_PointParameterf(struct gl_context *c, GLenum pname, GLfloat param);
+int gl_ls_PointParameterfv(struct gl_context *c, GLenum pname, const GLfloat *params);
+int gl_ls_WindowPos3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z);
+int gl_ls_MultiDrawArrays(struct gl_context *c, GLenum mode, const GLint *first, const GLsizei *count, GLsizei drawcount);
+int gl_ls_MultiDrawElements(struct gl_context *c, GLenum mode, const GLsizei *count, GLenum type, const GLvoid *const *indices, GLsizei drawcount);
+int gl_ls_SecondaryColor3f(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue);
+int gl_ls_FogCoordf(struct gl_context *c, GLfloat coord);
 
 /* gl/list.c: the values a v form copies for pname: what the command itself reads of its
  * array (a name it does not know is refused by the command when the list runs) */
@@ -341,6 +361,7 @@ u32 gl_ln_fog(GLenum pname);
 u32 gl_ln_light(GLenum pname);
 u32 gl_ln_lightmodel(GLenum pname);
 u32 gl_ln_material(GLenum pname);
+u32 gl_ln_point(GLenum pname);
 u32 gl_ln_texenv(GLenum pname);
 u32 gl_ln_texgen(GLenum pname);
 u32 gl_ln_texparam(GLenum pname);

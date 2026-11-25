@@ -49,6 +49,14 @@ void gli_RasterPos4f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z, GLfl
     gl_select_rpos(c);
 }
 
+/* glWindowPos3f (GL 1.4 2.12; the other 31 forms, core and ARB, derive
+ * from it, glext.in; docs/plans/gl14-plan.md WP1): the stub's behaviour
+ * until WP1 builds it */
+void gli_WindowPos3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
 int gl_rpos_get(struct gl_context *c, GLenum pname, struct gl_val *r)
 {
     const struct gl_rpos *p = &c->rpos;

@@ -361,13 +361,30 @@ static void t_names(void)
     G(PassThrough)(1.5f);               /* ignored here; its effect: test_gl_select */
 }
 
+/* GL 1.4's fixed commands of glext.in (docs/plans/gl14-plan.md 3.3), through
+ * their table entries: skeletons until their packages (WP1, WP4, WP5) build
+ * them, each the stub's GL_INVALID_OPERATION called and compiled alike;
+ * glPointParameterfv with the attenuation's three values */
+static void t_gl14(void)
+{
+    static const GLfloat att[3] = { 1.0f, 0.5f, 0.25f };
+    X(BlendColor)(0.25f, 0.5f, 0.75f, 1.0f);
+    X(BlendEquation)(GL_FUNC_ADD);
+    X(BlendFuncSeparate)(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
+    X(PointParameterf)(GL_POINT_SIZE_MIN, 2.0f);
+    X(PointParameterfv)(GL_POINT_DISTANCE_ATTENUATION, att);
+    X(WindowPos3f)(1.0f, 2.0f, 0.5f);
+    X(SecondaryColor3f)(0.25f, 0.5f, 0.75f);
+    X(FogCoordf)(3.0f);
+}
+
 static const struct { const char *name; void (*fn)(void); } cases[] = {
     { "begin", t_begin }, { "vertex", t_vertex }, { "current", t_current }, { "rect", t_rect },
     { "matrix", t_matrix }, { "enable", t_enable }, { "clear", t_clear }, { "viewport", t_viewport },
     { "raster", t_raster }, { "tests", t_tests }, { "fog", t_fog }, { "fogiv", t_fogiv }, { "tex", t_tex },
     { "copytex", t_copytex }, { "light", t_light }, { "material", t_material }, { "texgen", t_texgen },
     { "lists", t_lists }, { "attrib", t_attrib }, { "pixel", t_pixel }, { "eval", t_eval }, { "names", t_names },
-    { "gl13", t_gl13 },
+    { "gl13", t_gl13 }, { "gl14", t_gl14 },
 };
 
 static int su(void) { return setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8); }
@@ -450,7 +467,7 @@ int main(void)
             else CHECKF(!strcmp(gl_lo_names[i], gl_ext_names[gl_lo_entry[i] - GL_E_COUNT]), "op %u", i);
             fixed += gl_lo_fixed[i];
         }
-        CHECK(GL_LO_COUNT == 150 && fixed == 123);     /* GL 1.1's 138 and 119, then GL 1.2 and 1.3's */
+        CHECK(GL_LO_COUNT == 160 && fixed == 131);     /* GL 1.1's 138 and 119, then GL 1.2 and 1.3's, 1.4's */
         CHECK(gl_lo_fixed[GL_LO_Begin] && !gl_lo_fixed[GL_LO_TexImage2D] && !gl_lo_fixed[GL_LO_CallLists]);
     }
 

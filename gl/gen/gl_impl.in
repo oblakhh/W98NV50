@@ -246,3 +246,22 @@ CompressedTexSubImage3D
 CompressedTexSubImage2D
 CompressedTexSubImage1D
 GetCompressedTexImage
+# ---- GL 1.4 (glext.in's GL_VERSION_1_4 entries; docs/plans/gl14-plan.md 3.3): skeletons
+# calling gl_stub_hit until their package builds them; every other 1.4 entry, core or EXT/ARB,
+# derives from one of these
+# state.c (WP1: blending; WP4: point parameters)
+BlendColor
+BlendEquation
+BlendFuncSeparate
+PointParameterf
+PointParameterfv
+# rpos.c (WP1)
+WindowPos3f
+# arrays.c (WP1: the multiple draws; WP5: the two arrays)
+MultiDrawArrays
+MultiDrawElements
+SecondaryColorPointer
+FogCoordPointer
+# imm.c (WP5)
+SecondaryColor3f
+FogCoordf

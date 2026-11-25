@@ -788,6 +788,8 @@ u32 gl_ln_texparam(GLenum pname) { return pname == GL_TEXTURE_BORDER_COLOR ? 4u 
 u32 gl_ln_texenv(GLenum pname) { return pname == GL_TEXTURE_ENV_COLOR ? 4u : 1u; }
 u32 gl_ln_lightmodel(GLenum pname) { return pname == GL_LIGHT_MODEL_AMBIENT ? 4u : 1u; }
 u32 gl_ln_texgen(GLenum pname) { return pname == GL_TEXTURE_GEN_MODE ? 1u : 4u; }
+/* glPointParameterfv (GL 1.4 3.3): the attenuation's three, one otherwise */
+u32 gl_ln_point(GLenum pname) { return pname == GL_POINT_DISTANCE_ATTENUATION ? 3u : 1u; }
 
 u32 gl_ln_light(GLenum pname)
 {
@@ -1169,6 +1171,30 @@ int gl_ls_CompressedTexSubImage1D(struct gl_context *c, GLenum target, GLint lev
     return GL_LS_DONE(c);
 }
 
+/* ------------------------------------------------------------ GL 1.4's multiple draws (skeletons) */
+
+/* glMultiDrawArrays, glMultiDrawElements (gl_list.in; docs/plans/gl14-plan.md
+ * 3.3): until WP1 writes the savers (the draws they make, their arrays
+ * read now as ls_draw reads glDrawArrays'), a node without arguments
+ * whose replay is the stub's behaviour, as the command's is */
+static int ls_skeleton(struct gl_context *c, u32 op)
+{
+    gl_list_node(c, op, 0);
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_MultiDrawArrays(struct gl_context *c, GLenum mode, const GLint *first, const GLsizei *count,
+                          GLsizei drawcount)
+{
+    return ls_skeleton(c, GL_LO_MultiDrawArrays);
+}
+
+int gl_ls_MultiDrawElements(struct gl_context *c, GLenum mode, const GLsizei *count, GLenum type,
+                            const GLvoid *const *indices, GLsizei drawcount)
+{
+    return ls_skeleton(c, GL_LO_MultiDrawElements);
+}
+
 /* ------------------------------------------------------------ replay */
 
 /* the hand-written commands' nodes (a: the argument words) */
@@ -1267,6 +1293,9 @@ static void ls_replay_custom(struct gl_context *c, u32 op, const u32 *a)
     case GL_LO_CompressedTexSubImage1D:
         gli_CompressedTexSubImage1D(c, a[0], (GLint)a[1], (GLint)a[2], (GLsizei)a[3], a[4], (GLsizei)a[5],
                                     cimage_of(a, 6));
+        break;
+    case GL_LO_MultiDrawArrays: case GL_LO_MultiDrawElements:  /* the skeletons (gl_entry_cur: the command) */
+        gl_stub_hit(gl_entry_cur);
         break;
     }
 }

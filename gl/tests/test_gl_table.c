@@ -148,8 +148,9 @@ int main(void)
     /* the extension entries of glext.in: all there, handed out exactly
      * while their extension is reported (pending: test_gl_arrays, under
      * GL_OPT_EXT_TEST) */
-    /* 38, GL 1.2 and 1.3's 51, GL_ARB_texture_compression's 7, GL_ARB_multisample's 1 */
-    CHECK(GL_X_COUNT == 97 && gl_ext_names[GL_X_COUNT] == NULL);
+    /* 38, GL 1.2 and 1.3's 51, GL_ARB_texture_compression's 7, GL_ARB_multisample's 1, GL 1.4's 47
+     * core entries and their extensions' 47 names */
+    CHECK(GL_X_COUNT == 191 && gl_ext_names[GL_X_COUNT] == NULL);
     for (i = 0; i < GL_X_COUNT; i++) {
         CHECKF(gl_ext_table[i] != NULL && !strncmp(gl_ext_names[i], "gl", 2), "extension entry %u", i);
         CHECKF((gl_drv_get_proc(gl_ext_names[i]) == gl_ext_table[i]) == (gl_caps_has_ext(gl_ext_exts[i]) != 0) &&
@@ -261,13 +262,16 @@ int main(void)
         CHECK(gl_caps_has_ext("GL_VERSION_1_2") == gl_caps_core(12) && gl_caps_has_ext("GL_VERSION_1_3") == gl_caps_core(13) &&
               gl_caps_has_ext("GL_VERSION_1_4") == gl_caps_core(14));
         CHECK((gl_drv_get_proc("glTexImage3D") != NULL) == (rep >= 12) &&
-              (gl_drv_get_proc("glActiveTexture") != NULL) == (rep >= 13));
+              (gl_drv_get_proc("glActiveTexture") != NULL) == (rep >= 13) &&
+              (gl_drv_get_proc("glBlendColor") != NULL) == (rep >= 14) &&
+              (gl_drv_get_proc("glWindowPos2iv") != NULL) == (rep >= 14));
         CHECK(strstr((const char *)G(GetString)(GL_EXTENSIONS), "GL_VERSION") == NULL);
         gl_scr.options |= GL_OPT_EXT_TEST;
         built = gl_drv_core();
         CHECK(built >= rep && gl_caps_core((u32)built) && !gl_caps_core((u32)built + 1));
         CHECK((gl_drv_get_proc("glTexImage3D") != NULL) == (built >= 12) &&
-              (gl_drv_get_proc("glMultiTexCoord2f") != NULL) == (built >= 13));
+              (gl_drv_get_proc("glMultiTexCoord2f") != NULL) == (built >= 13) &&
+              (gl_drv_get_proc("glSecondaryColor3ub") != NULL) == (built >= 14));
         CHECK(!strcmp((const char *)G(GetString)(GL_VERSION), v));
         gl_scr.options &= ~GL_OPT_EXT_TEST;
         printf("test_gl_table: GL %d.%d reported, %d.%d built\n", rep / 10, rep % 10, built / 10, built % 10);
@@ -288,6 +292,32 @@ int main(void)
         /* the entry itself: derived from the f form, no error, nothing logged */
         ((gl_pfn_LoadTransposeMatrixd)gl_ext_table[GL_X_LoadTransposeMatrixd])(m);
         CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines + 1);
+    }
+    /* GL 1.4's skeletons (docs/plans/gl14-plan.md 3.3, until their packages
+     * build them): the stub's error and the name the program called, once;
+     * a derived entry (glSecondaryColor3ubvEXT, glPointParameteriv through
+     * its float copy) under its own name */
+    {
+        static const GLubyte ub[3] = { 1, 2, 3 };
+        static const GLint iv[3] = { 1, 0, 0 };
+        static const struct { u32 x; const char *line; } sk[] = {
+            { GL_X_BlendColor, "gl: glBlendColor not implemented" },
+            { GL_X_SecondaryColor3ubvEXT, "gl: glSecondaryColor3ubvEXT not implemented" },
+            { GL_X_PointParameteriv, "gl: glPointParameteriv not implemented" },
+        };
+        u32 k, lines;
+        for (k = 0; k < 3; k++) {
+            lines = F.lines;
+            if (k == 0) ((gl_pfn_BlendColor)gl_ext_table[sk[k].x])(1.0f, 0.5f, 0.25f, 0.0f);
+            else if (k == 1) ((gl_pfn_SecondaryColor3ubvEXT)gl_ext_table[sk[k].x])(ub);
+            else ((gl_pfn_PointParameteriv)gl_ext_table[sk[k].x])(GL_POINT_DISTANCE_ATTENUATION, iv);
+            CHECKF(G(GetError)() == GL_INVALID_OPERATION && F.lines == lines + 1 && strstr(F.last_line, sk[k].line),
+                   "%s", sk[k].line);
+            if (k == 0) ((gl_pfn_BlendColor)gl_ext_table[sk[k].x])(1.0f, 0.5f, 0.25f, 0.0f);
+            else if (k == 1) ((gl_pfn_SecondaryColor3ubvEXT)gl_ext_table[sk[k].x])(ub);
+            else ((gl_pfn_PointParameteriv)gl_ext_table[sk[k].x])(GL_POINT_DISTANCE_ATTENUATION, iv);
+            CHECKF(G(GetError)() == GL_INVALID_OPERATION && F.lines == lines + 1, "%s once", sk[k].line);
+        }
     }
     CHECK(!strcmp((const char *)G(GetString)(GL_VENDOR), "nv50-legacy"));
     CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "nv50-legacy GeForce GTS 250 (NV92)"));

@@ -4,10 +4,12 @@
 # reports its extension (rule 1). The implemented ones are named in gl_impl.in; the other
 # MultiTexCoord forms derive from MultiTexCoord4fARB, DrawRangeElementsEXT from
 # DrawRangeElements (GL 1.2 name of the same entry, asked by name by Unreal Tournament 2003).
-# The column GL_VERSION_1_2 or GL_VERSION_1_3 names a core entry beyond GL 1.1's table, handed
-# out while that version is in force (gl/caps.c gl_caps_core; docs/history/plans/gl13-plan.md 3.3).
+# The column GL_VERSION_1_2, GL_VERSION_1_3 or GL_VERSION_1_4 names a core entry beyond GL 1.1's
+# table, handed out while that version is in force (gl/caps.c gl_caps_core;
+# docs/history/plans/gl13-plan.md 3.3, docs/plans/gl14-plan.md 3.3).
 # Names joined by | hand the entry out while any of them is: glDrawRangeElements is GL 1.2's
-# core name and GL_EXT_draw_range_elements' (whose own name is DrawRangeElementsEXT).
+# core name and GL_EXT_draw_range_elements' (whose own name is DrawRangeElementsEXT);
+# glBlendEquationEXT is GL_EXT_blend_minmax's and GL_EXT_blend_subtract's.
 # Every signature is checked against ref/mesa GL/gl.h and GL/glext.h by check-ref (make gen-check).
 ActiveTextureARB	void	GLenum texture	GL_ARB_multitexture
 ClientActiveTextureARB	void	GLenum texture	GL_ARB_multitexture
@@ -113,3 +115,103 @@ GetCompressedTexImageARB	void	GLenum target, GLint level, GLvoid *img	GL_ARB_tex
 # GL_ARB_multisample (docs/history/plans/msaa-plan.md 3.4): the ARB name of GL 1.3's glSampleCoverage, derived
 # from it (compiled into lists as it is); the extension's enums are GL 1.3's values
 SampleCoverageARB	void	GLfloat value, GLboolean invert	GL_ARB_multisample
+# GL 1.4 (docs/plans/gl14-plan.md 1, 3.3): its 47 core entries, handed out while 1.4 is in force;
+# the separate blend functions, multiple draws, point parameters (4.1.7, 2.8, 3.3)
+BlendFuncSeparate	void	GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha	GL_VERSION_1_4
+MultiDrawArrays	void	GLenum mode, const GLint *first, const GLsizei *count, GLsizei drawcount	GL_VERSION_1_4
+MultiDrawElements	void	GLenum mode, const GLsizei *count, GLenum type, const GLvoid *const *indices, GLsizei drawcount	GL_VERSION_1_4
+PointParameterf	void	GLenum pname, GLfloat param	GL_VERSION_1_4
+PointParameterfv	void	GLenum pname, const GLfloat *params	GL_VERSION_1_4
+PointParameteri	void	GLenum pname, GLint param	GL_VERSION_1_4
+PointParameteriv	void	GLenum pname, const GLint *params	GL_VERSION_1_4
+# the fog coordinate and the secondary colour (2.7, 2.8)
+FogCoordf	void	GLfloat coord	GL_VERSION_1_4
+FogCoordfv	void	const GLfloat *coord	GL_VERSION_1_4
+FogCoordd	void	GLdouble coord	GL_VERSION_1_4
+FogCoorddv	void	const GLdouble *coord	GL_VERSION_1_4
+FogCoordPointer	void	GLenum type, GLsizei stride, const GLvoid *pointer	GL_VERSION_1_4
+SecondaryColor3b	void	GLbyte red, GLbyte green, GLbyte blue	GL_VERSION_1_4
+SecondaryColor3bv	void	const GLbyte *v	GL_VERSION_1_4
+SecondaryColor3d	void	GLdouble red, GLdouble green, GLdouble blue	GL_VERSION_1_4
+SecondaryColor3dv	void	const GLdouble *v	GL_VERSION_1_4
+SecondaryColor3f	void	GLfloat red, GLfloat green, GLfloat blue	GL_VERSION_1_4
+SecondaryColor3fv	void	const GLfloat *v	GL_VERSION_1_4
+SecondaryColor3i	void	GLint red, GLint green, GLint blue	GL_VERSION_1_4
+SecondaryColor3iv	void	const GLint *v	GL_VERSION_1_4
+SecondaryColor3s	void	GLshort red, GLshort green, GLshort blue	GL_VERSION_1_4
+SecondaryColor3sv	void	const GLshort *v	GL_VERSION_1_4
+SecondaryColor3ub	void	GLubyte red, GLubyte green, GLubyte blue	GL_VERSION_1_4
+SecondaryColor3ubv	void	const GLubyte *v	GL_VERSION_1_4
+SecondaryColor3ui	void	GLuint red, GLuint green, GLuint blue	GL_VERSION_1_4
+SecondaryColor3uiv	void	const GLuint *v	GL_VERSION_1_4
+SecondaryColor3us	void	GLushort red, GLushort green, GLushort blue	GL_VERSION_1_4
+SecondaryColor3usv	void	const GLushort *v	GL_VERSION_1_4
+SecondaryColorPointer	void	GLint size, GLenum type, GLsizei stride, const GLvoid *pointer	GL_VERSION_1_4
+# the window position (2.12), the blend colour and equation (4.1.7)
+WindowPos2d	void	GLdouble x, GLdouble y	GL_VERSION_1_4
+WindowPos2dv	void	const GLdouble *v	GL_VERSION_1_4
+WindowPos2f	void	GLfloat x, GLfloat y	GL_VERSION_1_4
+WindowPos2fv	void	const GLfloat *v	GL_VERSION_1_4
+WindowPos2i	void	GLint x, GLint y	GL_VERSION_1_4
+WindowPos2iv	void	const GLint *v	GL_VERSION_1_4
+WindowPos2s	void	GLshort x, GLshort y	GL_VERSION_1_4
+WindowPos2sv	void	const GLshort *v	GL_VERSION_1_4
+WindowPos3d	void	GLdouble x, GLdouble y, GLdouble z	GL_VERSION_1_4
+WindowPos3dv	void	const GLdouble *v	GL_VERSION_1_4
+WindowPos3f	void	GLfloat x, GLfloat y, GLfloat z	GL_VERSION_1_4
+WindowPos3fv	void	const GLfloat *v	GL_VERSION_1_4
+WindowPos3i	void	GLint x, GLint y, GLint z	GL_VERSION_1_4
+WindowPos3iv	void	const GLint *v	GL_VERSION_1_4
+WindowPos3s	void	GLshort x, GLshort y, GLshort z	GL_VERSION_1_4
+WindowPos3sv	void	const GLshort *v	GL_VERSION_1_4
+BlendColor	void	GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha	GL_VERSION_1_4
+BlendEquation	void	GLenum mode	GL_VERSION_1_4
+# GL 1.4's extension names (docs/plans/gl14-plan.md 2): each derived from its core entry, handed out
+# while its row is in force; glBlendEquationEXT is both blend equation extensions'
+BlendColorEXT	void	GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha	GL_EXT_blend_color
+BlendEquationEXT	void	GLenum mode	GL_EXT_blend_minmax|GL_EXT_blend_subtract
+BlendFuncSeparateEXT	void	GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha	GL_EXT_blend_func_separate
+FogCoordfEXT	void	GLfloat coord	GL_EXT_fog_coord
+FogCoordfvEXT	void	const GLfloat *coord	GL_EXT_fog_coord
+FogCoorddEXT	void	GLdouble coord	GL_EXT_fog_coord
+FogCoorddvEXT	void	const GLdouble *coord	GL_EXT_fog_coord
+FogCoordPointerEXT	void	GLenum type, GLsizei stride, const GLvoid *pointer	GL_EXT_fog_coord
+MultiDrawArraysEXT	void	GLenum mode, const GLint *first, const GLsizei *count, GLsizei primcount	GL_EXT_multi_draw_arrays
+MultiDrawElementsEXT	void	GLenum mode, const GLsizei *count, GLenum type, const GLvoid *const *indices, GLsizei primcount	GL_EXT_multi_draw_arrays
+PointParameterfARB	void	GLenum pname, GLfloat param	GL_ARB_point_parameters
+PointParameterfvARB	void	GLenum pname, const GLfloat *params	GL_ARB_point_parameters
+PointParameterfEXT	void	GLenum pname, GLfloat param	GL_EXT_point_parameters
+PointParameterfvEXT	void	GLenum pname, const GLfloat *params	GL_EXT_point_parameters
+SecondaryColor3bEXT	void	GLbyte red, GLbyte green, GLbyte blue	GL_EXT_secondary_color
+SecondaryColor3bvEXT	void	const GLbyte *v	GL_EXT_secondary_color
+SecondaryColor3dEXT	void	GLdouble red, GLdouble green, GLdouble blue	GL_EXT_secondary_color
+SecondaryColor3dvEXT	void	const GLdouble *v	GL_EXT_secondary_color
+SecondaryColor3fEXT	void	GLfloat red, GLfloat green, GLfloat blue	GL_EXT_secondary_color
+SecondaryColor3fvEXT	void	const GLfloat *v	GL_EXT_secondary_color
+SecondaryColor3iEXT	void	GLint red, GLint green, GLint blue	GL_EXT_secondary_color
+SecondaryColor3ivEXT	void	const GLint *v	GL_EXT_secondary_color
+SecondaryColor3sEXT	void	GLshort red, GLshort green, GLshort blue	GL_EXT_secondary_color
+SecondaryColor3svEXT	void	const GLshort *v	GL_EXT_secondary_color
+SecondaryColor3ubEXT	void	GLubyte red, GLubyte green, GLubyte blue	GL_EXT_secondary_color
+SecondaryColor3ubvEXT	void	const GLubyte *v	GL_EXT_secondary_color
+SecondaryColor3uiEXT	void	GLuint red, GLuint green, GLuint blue	GL_EXT_secondary_color
+SecondaryColor3uivEXT	void	const GLuint *v	GL_EXT_secondary_color
+SecondaryColor3usEXT	void	GLushort red, GLushort green, GLushort blue	GL_EXT_secondary_color
+SecondaryColor3usvEXT	void	const GLushort *v	GL_EXT_secondary_color
+SecondaryColorPointerEXT	void	GLint size, GLenum type, GLsizei stride, const GLvoid *pointer	GL_EXT_secondary_color
+WindowPos2dARB	void	GLdouble x, GLdouble y	GL_ARB_window_pos
+WindowPos2dvARB	void	const GLdouble *v	GL_ARB_window_pos
+WindowPos2fARB	void	GLfloat x, GLfloat y	GL_ARB_window_pos
+WindowPos2fvARB	void	const GLfloat *v	GL_ARB_window_pos
+WindowPos2iARB	void	GLint x, GLint y	GL_ARB_window_pos
+WindowPos2ivARB	void	const GLint *v	GL_ARB_window_pos
+WindowPos2sARB	void	GLshort x, GLshort y	GL_ARB_window_pos
+WindowPos2svARB	void	const GLshort *v	GL_ARB_window_pos
+WindowPos3dARB	void	GLdouble x, GLdouble y, GLdouble z	GL_ARB_window_pos
+WindowPos3dvARB	void	const GLdouble *v	GL_ARB_window_pos
+WindowPos3fARB	void	GLfloat x, GLfloat y, GLfloat z	GL_ARB_window_pos
+WindowPos3fvARB	void	const GLfloat *v	GL_ARB_window_pos
+WindowPos3iARB	void	GLint x, GLint y, GLint z	GL_ARB_window_pos
+WindowPos3ivARB	void	const GLint *v	GL_ARB_window_pos
+WindowPos3sARB	void	GLshort x, GLshort y, GLshort z	GL_ARB_window_pos
+WindowPos3svARB	void	const GLshort *v	GL_ARB_window_pos

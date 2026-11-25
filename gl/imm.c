@@ -220,6 +220,19 @@ void gli_Normal3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z)
     c->normal[2] = z;
 }
 
+/* glSecondaryColor3f, glFogCoordf (GL 1.4 2.7; the other forms, core and
+ * EXT, derive from them, glext.in; docs/plans/gl14-plan.md WP5): the
+ * stub's behaviour until WP5 builds them */
+void gli_SecondaryColor3f(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
+void gli_FogCoordf(struct gl_context *c, GLfloat coord)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
 void gli_Begin(struct gl_context *c, GLenum mode)
 {
     if (c->in_begin) {

@@ -189,6 +189,20 @@ void gli_EdgeFlagPointer(struct gl_context *c, GLsizei stride, const GLvoid *ptr
     set_array(c, GL_ARR_EDGE, 1, GL_UNSIGNED_BYTE, stride, ptr);
 }
 
+/* glSecondaryColorPointer, glFogCoordPointer (GL 1.4 2.8; the EXT names
+ * derive from them, glext.in; docs/plans/gl14-plan.md WP5): the stub's
+ * behaviour until WP5 builds them (their arrays, GL_ARR_SCOLOR and
+ * GL_ARR_FOG, stay off) */
+void gli_SecondaryColorPointer(struct gl_context *c, GLint size, GLenum type, GLsizei stride, const GLvoid *pointer)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
+void gli_FogCoordPointer(struct gl_context *c, GLenum type, GLsizei stride, const GLvoid *pointer)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
 /* the client array of glEnableClientState's name; -1: none */
 static int array_of(const struct gl_context *c, GLenum a)
 {
@@ -1073,4 +1087,18 @@ void gli_DrawRangeElements(struct gl_context *c, GLenum mode, GLuint start, GLui
         return;
     }
     if (count && indices) draw(c, mode, (u32)count, type, indices, 0, 1, start, end);
+}
+
+/* glMultiDrawArrays, glMultiDrawElements (GL 1.4 2.8; the EXT names derive
+ * from them, glext.in; docs/plans/gl14-plan.md WP1): the stub's behaviour
+ * until WP1 builds them */
+void gli_MultiDrawArrays(struct gl_context *c, GLenum mode, const GLint *first, const GLsizei *count, GLsizei drawcount)
+{
+    gl_stub_hit(gl_entry_cur);
+}
+
+void gli_MultiDrawElements(struct gl_context *c, GLenum mode, const GLsizei *count, GLenum type,
+                           const GLvoid *const *indices, GLsizei drawcount)
+{
+    gl_stub_hit(gl_entry_cur);
 }

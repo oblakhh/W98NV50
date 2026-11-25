@@ -261,3 +261,23 @@ CompressedTexSubImage3D	custom
 CompressedTexSubImage2D	custom
 CompressedTexSubImage1D	custom
 GetCompressedTexImage	now
+# ---- GL 1.4 (docs/plans/gl14-plan.md 3.3; 1.4's 5.4 lets every one of them into a list but the
+# two pointers, client state). The multiple draws are compiled as the draws they make, their
+# arrays read at compile time as glDrawArrays' are (list.c's savers: skeletons until WP1);
+# glPointParameterfv copies the values pname has (gl_ln_point: three for the attenuation)
+# state.c (WP1, WP4)
+BlendColor	fixed
+BlendEquation	fixed
+BlendFuncSeparate	fixed
+PointParameterf	fixed
+PointParameterfv	fixed	params:gl_ln_point(pname)
+# rpos.c (WP1)
+WindowPos3f	fixed
+# arrays.c (WP1, WP5)
+MultiDrawArrays	custom
+MultiDrawElements	custom
+SecondaryColorPointer	now
+FogCoordPointer	now
+# imm.c (WP5)
+SecondaryColor3f	fixed
+FogCoordf	fixed

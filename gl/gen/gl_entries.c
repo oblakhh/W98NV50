@@ -913,6 +913,66 @@ static __inline void l_CompressedTexSubImage1D(struct gl_context *c, GLenum targ
     gli_CompressedTexSubImage1D(c, target, level, xoffset, width, format, imageSize, data);
 }
 
+static __inline void l_BlendColor(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)
+{
+    if (c->list.compiling && gl_ls_BlendColor(c, red, green, blue, alpha)) return;
+    gli_BlendColor(c, red, green, blue, alpha);
+}
+
+static __inline void l_BlendEquation(struct gl_context *c, GLenum mode)
+{
+    if (c->list.compiling && gl_ls_BlendEquation(c, mode)) return;
+    gli_BlendEquation(c, mode);
+}
+
+static __inline void l_BlendFuncSeparate(struct gl_context *c, GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha)
+{
+    if (c->list.compiling && gl_ls_BlendFuncSeparate(c, sfactorRGB, dfactorRGB, sfactorAlpha, dfactorAlpha)) return;
+    gli_BlendFuncSeparate(c, sfactorRGB, dfactorRGB, sfactorAlpha, dfactorAlpha);
+}
+
+static __inline void l_PointParameterf(struct gl_context *c, GLenum pname, GLfloat param)
+{
+    if (c->list.compiling && gl_ls_PointParameterf(c, pname, param)) return;
+    gli_PointParameterf(c, pname, param);
+}
+
+static __inline void l_PointParameterfv(struct gl_context *c, GLenum pname, const GLfloat *params)
+{
+    if (c->list.compiling && gl_ls_PointParameterfv(c, pname, params)) return;
+    gli_PointParameterfv(c, pname, params);
+}
+
+static __inline void l_WindowPos3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z)
+{
+    if (c->list.compiling && gl_ls_WindowPos3f(c, x, y, z)) return;
+    gli_WindowPos3f(c, x, y, z);
+}
+
+static __inline void l_MultiDrawArrays(struct gl_context *c, GLenum mode, const GLint *first, const GLsizei *count, GLsizei drawcount)
+{
+    if (c->list.compiling && gl_ls_MultiDrawArrays(c, mode, first, count, drawcount)) return;
+    gli_MultiDrawArrays(c, mode, first, count, drawcount);
+}
+
+static __inline void l_MultiDrawElements(struct gl_context *c, GLenum mode, const GLsizei *count, GLenum type, const GLvoid *const *indices, GLsizei drawcount)
+{
+    if (c->list.compiling && gl_ls_MultiDrawElements(c, mode, count, type, indices, drawcount)) return;
+    gli_MultiDrawElements(c, mode, count, type, indices, drawcount);
+}
+
+static __inline void l_SecondaryColor3f(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue)
+{
+    if (c->list.compiling && gl_ls_SecondaryColor3f(c, red, green, blue)) return;
+    gli_SecondaryColor3f(c, red, green, blue);
+}
+
+static __inline void l_FogCoordf(struct gl_context *c, GLfloat coord)
+{
+    if (c->list.compiling && gl_ls_FogCoordf(c, coord)) return;
+    gli_FogCoordf(c, coord);
+}
+
 /* ---- the entries */
 
 static void GLAPIENTRY e_NewList(GLuint list, GLenum mode)
@@ -4656,6 +4716,673 @@ static void GLAPIENTRY x_SampleCoverageARB(GLfloat value, GLboolean invert)
     if (c) l_SampleCoverage(c, value, invert);
 }
 
+static void GLAPIENTRY x_BlendFuncSeparate(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_BlendFuncSeparate;
+    if (c) l_BlendFuncSeparate(c, sfactorRGB, dfactorRGB, sfactorAlpha, dfactorAlpha);
+}
+
+static void GLAPIENTRY x_MultiDrawArrays(GLenum mode, const GLint *first, const GLsizei *count, GLsizei drawcount)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiDrawArrays;
+    if (c) l_MultiDrawArrays(c, mode, first, count, drawcount);
+}
+
+static void GLAPIENTRY x_MultiDrawElements(GLenum mode, const GLsizei *count, GLenum type, const GLvoid *const *indices, GLsizei drawcount)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiDrawElements;
+    if (c) l_MultiDrawElements(c, mode, count, type, indices, drawcount);
+}
+
+static void GLAPIENTRY x_PointParameterf(GLenum pname, GLfloat param)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_PointParameterf;
+    if (c) l_PointParameterf(c, pname, param);
+}
+
+static void GLAPIENTRY x_PointParameterfv(GLenum pname, const GLfloat *params)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_PointParameterfv;
+    if (c) l_PointParameterfv(c, pname, params);
+}
+
+static void GLAPIENTRY x_PointParameteri(GLenum pname, GLint param)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_PointParameteri;
+    if (c) l_PointParameterf(c, pname, (GLfloat)param);
+}
+
+static void GLAPIENTRY x_PointParameteriv(GLenum pname, const GLint *params)
+{
+    struct gl_context *c = gl_cur;
+    GLfloat f[3] = { 0.0f, 0.0f, 0.0f };
+    gl_entry_cur = GL_E_COUNT + GL_X_PointParameteriv;
+    if (!c) return;
+    if (params) {
+        f[0] = (GLfloat)params[0];
+        if (pname == GL_POINT_DISTANCE_ATTENUATION) {
+            f[1] = (GLfloat)params[1];
+            f[2] = (GLfloat)params[2];
+        }
+    }
+    l_PointParameterfv(c, pname, params ? f : NULL);
+}
+
+static void GLAPIENTRY x_FogCoordf(GLfloat coord)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_FogCoordf;
+    if (c) l_FogCoordf(c, coord);
+}
+
+static void GLAPIENTRY x_FogCoordfv(const GLfloat *coord)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_FogCoordfv;
+    if (c) l_FogCoordf(c, (GLfloat)coord[0]);
+}
+
+static void GLAPIENTRY x_FogCoordd(GLdouble coord)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_FogCoordd;
+    if (c) l_FogCoordf(c, (GLfloat)coord);
+}
+
+static void GLAPIENTRY x_FogCoorddv(const GLdouble *coord)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_FogCoorddv;
+    if (c) l_FogCoordf(c, (GLfloat)coord[0]);
+}
+
+static void GLAPIENTRY x_FogCoordPointer(GLenum type, GLsizei stride, const GLvoid *pointer)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_FogCoordPointer;
+    if (c) gli_FogCoordPointer(c, type, stride, pointer);
+}
+
+static void GLAPIENTRY x_SecondaryColor3b(GLbyte red, GLbyte green, GLbyte blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3b;
+    if (c) l_SecondaryColor3f(c, GL_NB(red), GL_NB(green), GL_NB(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3bv(const GLbyte *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3bv;
+    if (c) l_SecondaryColor3f(c, GL_NB(v[0]), GL_NB(v[1]), GL_NB(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3d(GLdouble red, GLdouble green, GLdouble blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3d;
+    if (c) l_SecondaryColor3f(c, (GLfloat)(red), (GLfloat)(green), (GLfloat)(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3dv(const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3dv;
+    if (c) l_SecondaryColor3f(c, (GLfloat)(v[0]), (GLfloat)(v[1]), (GLfloat)(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3f(GLfloat red, GLfloat green, GLfloat blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3f;
+    if (c) l_SecondaryColor3f(c, red, green, blue);
+}
+
+static void GLAPIENTRY x_SecondaryColor3fv(const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3fv;
+    if (c) l_SecondaryColor3f(c, (GLfloat)(v[0]), (GLfloat)(v[1]), (GLfloat)(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3i(GLint red, GLint green, GLint blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3i;
+    if (c) l_SecondaryColor3f(c, GL_NI(red), GL_NI(green), GL_NI(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3iv(const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3iv;
+    if (c) l_SecondaryColor3f(c, GL_NI(v[0]), GL_NI(v[1]), GL_NI(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3s(GLshort red, GLshort green, GLshort blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3s;
+    if (c) l_SecondaryColor3f(c, GL_NS(red), GL_NS(green), GL_NS(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3sv(const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3sv;
+    if (c) l_SecondaryColor3f(c, GL_NS(v[0]), GL_NS(v[1]), GL_NS(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3ub(GLubyte red, GLubyte green, GLubyte blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3ub;
+    if (c) l_SecondaryColor3f(c, GL_NUB(red), GL_NUB(green), GL_NUB(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3ubv(const GLubyte *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3ubv;
+    if (c) l_SecondaryColor3f(c, GL_NUB(v[0]), GL_NUB(v[1]), GL_NUB(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3ui(GLuint red, GLuint green, GLuint blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3ui;
+    if (c) l_SecondaryColor3f(c, GL_NUI(red), GL_NUI(green), GL_NUI(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3uiv(const GLuint *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3uiv;
+    if (c) l_SecondaryColor3f(c, GL_NUI(v[0]), GL_NUI(v[1]), GL_NUI(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3us(GLushort red, GLushort green, GLushort blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3us;
+    if (c) l_SecondaryColor3f(c, GL_NUS(red), GL_NUS(green), GL_NUS(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3usv(const GLushort *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3usv;
+    if (c) l_SecondaryColor3f(c, GL_NUS(v[0]), GL_NUS(v[1]), GL_NUS(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColorPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColorPointer;
+    if (c) gli_SecondaryColorPointer(c, size, type, stride, pointer);
+}
+
+static void GLAPIENTRY x_WindowPos2d(GLdouble x, GLdouble y)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2d;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2dv(const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2dv;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2f(GLfloat x, GLfloat y)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2f;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2fv(const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2fv;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2i(GLint x, GLint y)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2i;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2iv(const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2iv;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2s(GLshort x, GLshort y)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2s;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2sv(const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2sv;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos3d(GLdouble x, GLdouble y, GLdouble z)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3d;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z);
+}
+
+static void GLAPIENTRY x_WindowPos3dv(const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3dv;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2]);
+}
+
+static void GLAPIENTRY x_WindowPos3f(GLfloat x, GLfloat y, GLfloat z)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3f;
+    if (c) l_WindowPos3f(c, x, y, z);
+}
+
+static void GLAPIENTRY x_WindowPos3fv(const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3fv;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2]);
+}
+
+static void GLAPIENTRY x_WindowPos3i(GLint x, GLint y, GLint z)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3i;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z);
+}
+
+static void GLAPIENTRY x_WindowPos3iv(const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3iv;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2]);
+}
+
+static void GLAPIENTRY x_WindowPos3s(GLshort x, GLshort y, GLshort z)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3s;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z);
+}
+
+static void GLAPIENTRY x_WindowPos3sv(const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3sv;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2]);
+}
+
+static void GLAPIENTRY x_BlendColor(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_BlendColor;
+    if (c) l_BlendColor(c, red, green, blue, alpha);
+}
+
+static void GLAPIENTRY x_BlendEquation(GLenum mode)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_BlendEquation;
+    if (c) l_BlendEquation(c, mode);
+}
+
+static void GLAPIENTRY x_BlendColorEXT(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_BlendColorEXT;
+    if (c) l_BlendColor(c, red, green, blue, alpha);
+}
+
+static void GLAPIENTRY x_BlendEquationEXT(GLenum mode)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_BlendEquationEXT;
+    if (c) l_BlendEquation(c, mode);
+}
+
+static void GLAPIENTRY x_BlendFuncSeparateEXT(GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_BlendFuncSeparateEXT;
+    if (c) l_BlendFuncSeparate(c, sfactorRGB, dfactorRGB, sfactorAlpha, dfactorAlpha);
+}
+
+static void GLAPIENTRY x_FogCoordfEXT(GLfloat coord)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_FogCoordfEXT;
+    if (c) l_FogCoordf(c, (GLfloat)coord);
+}
+
+static void GLAPIENTRY x_FogCoordfvEXT(const GLfloat *coord)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_FogCoordfvEXT;
+    if (c) l_FogCoordf(c, (GLfloat)coord[0]);
+}
+
+static void GLAPIENTRY x_FogCoorddEXT(GLdouble coord)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_FogCoorddEXT;
+    if (c) l_FogCoordf(c, (GLfloat)coord);
+}
+
+static void GLAPIENTRY x_FogCoorddvEXT(const GLdouble *coord)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_FogCoorddvEXT;
+    if (c) l_FogCoordf(c, (GLfloat)coord[0]);
+}
+
+static void GLAPIENTRY x_FogCoordPointerEXT(GLenum type, GLsizei stride, const GLvoid *pointer)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_FogCoordPointerEXT;
+    if (c) gli_FogCoordPointer(c, type, stride, pointer);
+}
+
+static void GLAPIENTRY x_MultiDrawArraysEXT(GLenum mode, const GLint *first, const GLsizei *count, GLsizei primcount)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiDrawArraysEXT;
+    if (c) l_MultiDrawArrays(c, mode, first, count, primcount);
+}
+
+static void GLAPIENTRY x_MultiDrawElementsEXT(GLenum mode, const GLsizei *count, GLenum type, const GLvoid *const *indices, GLsizei primcount)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiDrawElementsEXT;
+    if (c) l_MultiDrawElements(c, mode, count, type, indices, primcount);
+}
+
+static void GLAPIENTRY x_PointParameterfARB(GLenum pname, GLfloat param)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_PointParameterfARB;
+    if (c) l_PointParameterf(c, pname, param);
+}
+
+static void GLAPIENTRY x_PointParameterfvARB(GLenum pname, const GLfloat *params)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_PointParameterfvARB;
+    if (c) l_PointParameterfv(c, pname, params);
+}
+
+static void GLAPIENTRY x_PointParameterfEXT(GLenum pname, GLfloat param)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_PointParameterfEXT;
+    if (c) l_PointParameterf(c, pname, param);
+}
+
+static void GLAPIENTRY x_PointParameterfvEXT(GLenum pname, const GLfloat *params)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_PointParameterfvEXT;
+    if (c) l_PointParameterfv(c, pname, params);
+}
+
+static void GLAPIENTRY x_SecondaryColor3bEXT(GLbyte red, GLbyte green, GLbyte blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3bEXT;
+    if (c) l_SecondaryColor3f(c, GL_NB(red), GL_NB(green), GL_NB(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3bvEXT(const GLbyte *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3bvEXT;
+    if (c) l_SecondaryColor3f(c, GL_NB(v[0]), GL_NB(v[1]), GL_NB(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3dEXT(GLdouble red, GLdouble green, GLdouble blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3dEXT;
+    if (c) l_SecondaryColor3f(c, (GLfloat)(red), (GLfloat)(green), (GLfloat)(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3dvEXT(const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3dvEXT;
+    if (c) l_SecondaryColor3f(c, (GLfloat)(v[0]), (GLfloat)(v[1]), (GLfloat)(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3fEXT(GLfloat red, GLfloat green, GLfloat blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3fEXT;
+    if (c) l_SecondaryColor3f(c, (GLfloat)(red), (GLfloat)(green), (GLfloat)(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3fvEXT(const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3fvEXT;
+    if (c) l_SecondaryColor3f(c, (GLfloat)(v[0]), (GLfloat)(v[1]), (GLfloat)(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3iEXT(GLint red, GLint green, GLint blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3iEXT;
+    if (c) l_SecondaryColor3f(c, GL_NI(red), GL_NI(green), GL_NI(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3ivEXT(const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3ivEXT;
+    if (c) l_SecondaryColor3f(c, GL_NI(v[0]), GL_NI(v[1]), GL_NI(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3sEXT(GLshort red, GLshort green, GLshort blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3sEXT;
+    if (c) l_SecondaryColor3f(c, GL_NS(red), GL_NS(green), GL_NS(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3svEXT(const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3svEXT;
+    if (c) l_SecondaryColor3f(c, GL_NS(v[0]), GL_NS(v[1]), GL_NS(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3ubEXT(GLubyte red, GLubyte green, GLubyte blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3ubEXT;
+    if (c) l_SecondaryColor3f(c, GL_NUB(red), GL_NUB(green), GL_NUB(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3ubvEXT(const GLubyte *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3ubvEXT;
+    if (c) l_SecondaryColor3f(c, GL_NUB(v[0]), GL_NUB(v[1]), GL_NUB(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3uiEXT(GLuint red, GLuint green, GLuint blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3uiEXT;
+    if (c) l_SecondaryColor3f(c, GL_NUI(red), GL_NUI(green), GL_NUI(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3uivEXT(const GLuint *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3uivEXT;
+    if (c) l_SecondaryColor3f(c, GL_NUI(v[0]), GL_NUI(v[1]), GL_NUI(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColor3usEXT(GLushort red, GLushort green, GLushort blue)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3usEXT;
+    if (c) l_SecondaryColor3f(c, GL_NUS(red), GL_NUS(green), GL_NUS(blue));
+}
+
+static void GLAPIENTRY x_SecondaryColor3usvEXT(const GLushort *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColor3usvEXT;
+    if (c) l_SecondaryColor3f(c, GL_NUS(v[0]), GL_NUS(v[1]), GL_NUS(v[2]));
+}
+
+static void GLAPIENTRY x_SecondaryColorPointerEXT(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_SecondaryColorPointerEXT;
+    if (c) gli_SecondaryColorPointer(c, size, type, stride, pointer);
+}
+
+static void GLAPIENTRY x_WindowPos2dARB(GLdouble x, GLdouble y)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2dARB;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2dvARB(const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2dvARB;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2fARB(GLfloat x, GLfloat y)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2fARB;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2fvARB(const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2fvARB;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2iARB(GLint x, GLint y)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2iARB;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2ivARB(const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2ivARB;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2sARB(GLshort x, GLshort y)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2sARB;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos2svARB(const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos2svARB;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f);
+}
+
+static void GLAPIENTRY x_WindowPos3dARB(GLdouble x, GLdouble y, GLdouble z)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3dARB;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z);
+}
+
+static void GLAPIENTRY x_WindowPos3dvARB(const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3dvARB;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2]);
+}
+
+static void GLAPIENTRY x_WindowPos3fARB(GLfloat x, GLfloat y, GLfloat z)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3fARB;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z);
+}
+
+static void GLAPIENTRY x_WindowPos3fvARB(const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3fvARB;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2]);
+}
+
+static void GLAPIENTRY x_WindowPos3iARB(GLint x, GLint y, GLint z)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3iARB;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z);
+}
+
+static void GLAPIENTRY x_WindowPos3ivARB(const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3ivARB;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2]);
+}
+
+static void GLAPIENTRY x_WindowPos3sARB(GLshort x, GLshort y, GLshort z)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3sARB;
+    if (c) l_WindowPos3f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z);
+}
+
+static void GLAPIENTRY x_WindowPos3svARB(const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_WindowPos3svARB;
+    if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2]);
+}
+
 const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
     (gl_proc)x_ActiveTextureARB,
     (gl_proc)x_ClientActiveTextureARB,
@@ -4754,6 +5481,100 @@ const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
     (gl_proc)x_CompressedTexSubImage1DARB,
     (gl_proc)x_GetCompressedTexImageARB,
     (gl_proc)x_SampleCoverageARB,
+    (gl_proc)x_BlendFuncSeparate,
+    (gl_proc)x_MultiDrawArrays,
+    (gl_proc)x_MultiDrawElements,
+    (gl_proc)x_PointParameterf,
+    (gl_proc)x_PointParameterfv,
+    (gl_proc)x_PointParameteri,
+    (gl_proc)x_PointParameteriv,
+    (gl_proc)x_FogCoordf,
+    (gl_proc)x_FogCoordfv,
+    (gl_proc)x_FogCoordd,
+    (gl_proc)x_FogCoorddv,
+    (gl_proc)x_FogCoordPointer,
+    (gl_proc)x_SecondaryColor3b,
+    (gl_proc)x_SecondaryColor3bv,
+    (gl_proc)x_SecondaryColor3d,
+    (gl_proc)x_SecondaryColor3dv,
+    (gl_proc)x_SecondaryColor3f,
+    (gl_proc)x_SecondaryColor3fv,
+    (gl_proc)x_SecondaryColor3i,
+    (gl_proc)x_SecondaryColor3iv,
+    (gl_proc)x_SecondaryColor3s,
+    (gl_proc)x_SecondaryColor3sv,
+    (gl_proc)x_SecondaryColor3ub,
+    (gl_proc)x_SecondaryColor3ubv,
+    (gl_proc)x_SecondaryColor3ui,
+    (gl_proc)x_SecondaryColor3uiv,
+    (gl_proc)x_SecondaryColor3us,
+    (gl_proc)x_SecondaryColor3usv,
+    (gl_proc)x_SecondaryColorPointer,
+    (gl_proc)x_WindowPos2d,
+    (gl_proc)x_WindowPos2dv,
+    (gl_proc)x_WindowPos2f,
+    (gl_proc)x_WindowPos2fv,
+    (gl_proc)x_WindowPos2i,
+    (gl_proc)x_WindowPos2iv,
+    (gl_proc)x_WindowPos2s,
+    (gl_proc)x_WindowPos2sv,
+    (gl_proc)x_WindowPos3d,
+    (gl_proc)x_WindowPos3dv,
+    (gl_proc)x_WindowPos3f,
+    (gl_proc)x_WindowPos3fv,
+    (gl_proc)x_WindowPos3i,
+    (gl_proc)x_WindowPos3iv,
+    (gl_proc)x_WindowPos3s,
+    (gl_proc)x_WindowPos3sv,
+    (gl_proc)x_BlendColor,
+    (gl_proc)x_BlendEquation,
+    (gl_proc)x_BlendColorEXT,
+    (gl_proc)x_BlendEquationEXT,
+    (gl_proc)x_BlendFuncSeparateEXT,
+    (gl_proc)x_FogCoordfEXT,
+    (gl_proc)x_FogCoordfvEXT,
+    (gl_proc)x_FogCoorddEXT,
+    (gl_proc)x_FogCoorddvEXT,
+    (gl_proc)x_FogCoordPointerEXT,
+    (gl_proc)x_MultiDrawArraysEXT,
+    (gl_proc)x_MultiDrawElementsEXT,
+    (gl_proc)x_PointParameterfARB,
+    (gl_proc)x_PointParameterfvARB,
+    (gl_proc)x_PointParameterfEXT,
+    (gl_proc)x_PointParameterfvEXT,
+    (gl_proc)x_SecondaryColor3bEXT,
+    (gl_proc)x_SecondaryColor3bvEXT,
+    (gl_proc)x_SecondaryColor3dEXT,
+    (gl_proc)x_SecondaryColor3dvEXT,
+    (gl_proc)x_SecondaryColor3fEXT,
+    (gl_proc)x_SecondaryColor3fvEXT,
+    (gl_proc)x_SecondaryColor3iEXT,
+    (gl_proc)x_SecondaryColor3ivEXT,
+    (gl_proc)x_SecondaryColor3sEXT,
+    (gl_proc)x_SecondaryColor3svEXT,
+    (gl_proc)x_SecondaryColor3ubEXT,
+    (gl_proc)x_SecondaryColor3ubvEXT,
+    (gl_proc)x_SecondaryColor3uiEXT,
+    (gl_proc)x_SecondaryColor3uivEXT,
+    (gl_proc)x_SecondaryColor3usEXT,
+    (gl_proc)x_SecondaryColor3usvEXT,
+    (gl_proc)x_SecondaryColorPointerEXT,
+    (gl_proc)x_WindowPos2dARB,
+    (gl_proc)x_WindowPos2dvARB,
+    (gl_proc)x_WindowPos2fARB,
+    (gl_proc)x_WindowPos2fvARB,
+    (gl_proc)x_WindowPos2iARB,
+    (gl_proc)x_WindowPos2ivARB,
+    (gl_proc)x_WindowPos2sARB,
+    (gl_proc)x_WindowPos2svARB,
+    (gl_proc)x_WindowPos3dARB,
+    (gl_proc)x_WindowPos3dvARB,
+    (gl_proc)x_WindowPos3fARB,
+    (gl_proc)x_WindowPos3fvARB,
+    (gl_proc)x_WindowPos3iARB,
+    (gl_proc)x_WindowPos3ivARB,
+    (gl_proc)x_WindowPos3sARB,
+    (gl_proc)x_WindowPos3svARB,
     NULL
 };
 
@@ -4855,6 +5676,100 @@ const char *const gl_ext_names[GL_X_COUNT + 1] = {
     "glCompressedTexSubImage1DARB",
     "glGetCompressedTexImageARB",
     "glSampleCoverageARB",
+    "glBlendFuncSeparate",
+    "glMultiDrawArrays",
+    "glMultiDrawElements",
+    "glPointParameterf",
+    "glPointParameterfv",
+    "glPointParameteri",
+    "glPointParameteriv",
+    "glFogCoordf",
+    "glFogCoordfv",
+    "glFogCoordd",
+    "glFogCoorddv",
+    "glFogCoordPointer",
+    "glSecondaryColor3b",
+    "glSecondaryColor3bv",
+    "glSecondaryColor3d",
+    "glSecondaryColor3dv",
+    "glSecondaryColor3f",
+    "glSecondaryColor3fv",
+    "glSecondaryColor3i",
+    "glSecondaryColor3iv",
+    "glSecondaryColor3s",
+    "glSecondaryColor3sv",
+    "glSecondaryColor3ub",
+    "glSecondaryColor3ubv",
+    "glSecondaryColor3ui",
+    "glSecondaryColor3uiv",
+    "glSecondaryColor3us",
+    "glSecondaryColor3usv",
+    "glSecondaryColorPointer",
+    "glWindowPos2d",
+    "glWindowPos2dv",
+    "glWindowPos2f",
+    "glWindowPos2fv",
+    "glWindowPos2i",
+    "glWindowPos2iv",
+    "glWindowPos2s",
+    "glWindowPos2sv",
+    "glWindowPos3d",
+    "glWindowPos3dv",
+    "glWindowPos3f",
+    "glWindowPos3fv",
+    "glWindowPos3i",
+    "glWindowPos3iv",
+    "glWindowPos3s",
+    "glWindowPos3sv",
+    "glBlendColor",
+    "glBlendEquation",
+    "glBlendColorEXT",
+    "glBlendEquationEXT",
+    "glBlendFuncSeparateEXT",
+    "glFogCoordfEXT",
+    "glFogCoordfvEXT",
+    "glFogCoorddEXT",
+    "glFogCoorddvEXT",
+    "glFogCoordPointerEXT",
+    "glMultiDrawArraysEXT",
+    "glMultiDrawElementsEXT",
+    "glPointParameterfARB",
+    "glPointParameterfvARB",
+    "glPointParameterfEXT",
+    "glPointParameterfvEXT",
+    "glSecondaryColor3bEXT",
+    "glSecondaryColor3bvEXT",
+    "glSecondaryColor3dEXT",
+    "glSecondaryColor3dvEXT",
+    "glSecondaryColor3fEXT",
+    "glSecondaryColor3fvEXT",
+    "glSecondaryColor3iEXT",
+    "glSecondaryColor3ivEXT",
+    "glSecondaryColor3sEXT",
+    "glSecondaryColor3svEXT",
+    "glSecondaryColor3ubEXT",
+    "glSecondaryColor3ubvEXT",
+    "glSecondaryColor3uiEXT",
+    "glSecondaryColor3uivEXT",
+    "glSecondaryColor3usEXT",
+    "glSecondaryColor3usvEXT",
+    "glSecondaryColorPointerEXT",
+    "glWindowPos2dARB",
+    "glWindowPos2dvARB",
+    "glWindowPos2fARB",
+    "glWindowPos2fvARB",
+    "glWindowPos2iARB",
+    "glWindowPos2ivARB",
+    "glWindowPos2sARB",
+    "glWindowPos2svARB",
+    "glWindowPos3dARB",
+    "glWindowPos3dvARB",
+    "glWindowPos3fARB",
+    "glWindowPos3fvARB",
+    "glWindowPos3iARB",
+    "glWindowPos3ivARB",
+    "glWindowPos3sARB",
+    "glWindowPos3svARB",
     NULL
 };
 
@@ -4956,5 +5871,99 @@ const char *const gl_ext_exts[GL_X_COUNT + 1] = {
     "GL_ARB_texture_compression",
     "GL_ARB_texture_compression",
     "GL_ARB_multisample",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_VERSION_1_4",
+    "GL_EXT_blend_color",
+    "GL_EXT_blend_minmax|GL_EXT_blend_subtract",
+    "GL_EXT_blend_func_separate",
+    "GL_EXT_fog_coord",
+    "GL_EXT_fog_coord",
+    "GL_EXT_fog_coord",
+    "GL_EXT_fog_coord",
+    "GL_EXT_fog_coord",
+    "GL_EXT_multi_draw_arrays",
+    "GL_EXT_multi_draw_arrays",
+    "GL_ARB_point_parameters",
+    "GL_ARB_point_parameters",
+    "GL_EXT_point_parameters",
+    "GL_EXT_point_parameters",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_EXT_secondary_color",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
+    "GL_ARB_window_pos",
     NULL
 };
