@@ -84,6 +84,22 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
     case GL_ALPHA_TEST_REF: gl_set1(r, GL_K_COLOR, s->alpha_ref); return 1;
     case GL_BLEND_SRC: gl_set1(r, GL_K_ENUM, s->blend_src); return 1;
     case GL_BLEND_DST: gl_set1(r, GL_K_ENUM, s->blend_dst); return 1;
+    /* GL 1.4's blending (4.1.7, table 6.21) while its feature is in force:
+     * the constant colour, the equation (either equation row), the factor
+     * pairs apart (GL_BLEND_SRC and _DST are the colour pair) */
+    case GL_BLEND_COLOR:
+        if (!gl_has_blend_color()) break;
+        gl_set4(r, GL_K_COLOR, s->blend_color[0], s->blend_color[1], s->blend_color[2], s->blend_color[3]);
+        return 1;
+    case GL_BLEND_EQUATION:
+        if (!gl_has_blend_minmax() && !gl_has_blend_subtract()) break;
+        gl_set1(r, GL_K_ENUM, s->blend_eq);
+        return 1;
+    case GL_BLEND_SRC_RGB: case GL_BLEND_DST_RGB: case GL_BLEND_SRC_ALPHA: case GL_BLEND_DST_ALPHA:
+        if (!gl_has_blend_fsep()) break;
+        gl_set1(r, GL_K_ENUM, pname == GL_BLEND_SRC_RGB ? s->blend_src : pname == GL_BLEND_DST_RGB ? s->blend_dst :
+                              pname == GL_BLEND_SRC_ALPHA ? s->blend_src_a : s->blend_dst_a);
+        return 1;
     case GL_DEPTH_FUNC: gl_set1(r, GL_K_ENUM, s->depth_func); return 1;
     case GL_DEPTH_WRITEMASK: gl_set1(r, GL_K_ENUM, s->depth_mask); return 1;
     case GL_COLOR_WRITEMASK:

@@ -445,6 +445,20 @@ static const struct gt_row gt_rows[] = {
 #define GT_ROWEXT "GL_EXT_secondary_color"
     /* 1.4 table 6.9: the colour sum (3.9; the enable WP0 made, GL_FOG_BIT; WP5 draws it) */
     GT_ENABLE(GL_COLOR_SUM, GO_GET, 0),
+    /* 1.4 table 6.21: blending (4.1.7; WP1): the constant colour, the
+     * equation (either equation row brings it), the factor pairs apart */
+#undef GT_ROWEXT
+#define GT_ROWEXT "GL_EXT_blend_color"
+    GT_FOUR(GL_BLEND_COLOR, GT_C, GO_GET, 0, 0, 0, 0, 0),
+#undef GT_ROWEXT
+#define GT_ROWEXT "GL_EXT_blend_minmax|GL_EXT_blend_subtract"
+    GT_ONE(GL_BLEND_EQUATION, GT_E, GO_GET, 0, GL_FUNC_ADD),
+#undef GT_ROWEXT
+#define GT_ROWEXT "GL_EXT_blend_func_separate"
+    GT_ONE(GL_BLEND_SRC_RGB, GT_E, GO_GET, 0, GL_ONE),
+    GT_ONE(GL_BLEND_DST_RGB, GT_E, GO_GET, 0, GL_ZERO),
+    GT_ONE(GL_BLEND_SRC_ALPHA, GT_E, GO_GET, 0, GL_ONE),
+    GT_ONE(GL_BLEND_DST_ALPHA, GT_E, GO_GET, 0, GL_ZERO),
 #undef GT_ROWEXT
 #define GT_ROWEXT NULL
 };

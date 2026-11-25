@@ -354,29 +354,35 @@ int main(void)
     }
     /* GL 1.4's skeletons (docs/plans/gl14-plan.md 3.3, until their packages
      * build them): the stub's error and the name the program called, once;
-     * a derived entry (glSecondaryColor3ubvEXT, glPointParameteriv through
-     * its float copy) under its own name */
+     * a derived entry (glFogCoordfEXT, glSecondaryColor3ubvEXT,
+     * glPointParameteriv through its float copy) under its own name. WP1's
+     * entries are built: glBlendColor keeps its clamped colour, no error,
+     * nothing logged */
     {
         static const GLubyte ub[3] = { 1, 2, 3 };
         static const GLint iv[3] = { 1, 0, 0 };
         static const struct { u32 x; const char *line; } sk[] = {
-            { GL_X_BlendColor, "gl: glBlendColor not implemented" },
+            { GL_X_FogCoordfEXT, "gl: glFogCoordfEXT not implemented" },
             { GL_X_SecondaryColor3ubvEXT, "gl: glSecondaryColor3ubvEXT not implemented" },
             { GL_X_PointParameteriv, "gl: glPointParameteriv not implemented" },
         };
         u32 k, lines;
         for (k = 0; k < 3; k++) {
             lines = F.lines;
-            if (k == 0) ((gl_pfn_BlendColor)gl_ext_table[sk[k].x])(1.0f, 0.5f, 0.25f, 0.0f);
+            if (k == 0) ((gl_pfn_FogCoordfEXT)gl_ext_table[sk[k].x])(3.0f);
             else if (k == 1) ((gl_pfn_SecondaryColor3ubvEXT)gl_ext_table[sk[k].x])(ub);
             else ((gl_pfn_PointParameteriv)gl_ext_table[sk[k].x])(GL_POINT_DISTANCE_ATTENUATION, iv);
             CHECKF(G(GetError)() == GL_INVALID_OPERATION && F.lines == lines + 1 && strstr(F.last_line, sk[k].line),
                    "%s", sk[k].line);
-            if (k == 0) ((gl_pfn_BlendColor)gl_ext_table[sk[k].x])(1.0f, 0.5f, 0.25f, 0.0f);
+            if (k == 0) ((gl_pfn_FogCoordfEXT)gl_ext_table[sk[k].x])(3.0f);
             else if (k == 1) ((gl_pfn_SecondaryColor3ubvEXT)gl_ext_table[sk[k].x])(ub);
             else ((gl_pfn_PointParameteriv)gl_ext_table[sk[k].x])(GL_POINT_DISTANCE_ATTENUATION, iv);
             CHECKF(G(GetError)() == GL_INVALID_OPERATION && F.lines == lines + 1, "%s once", sk[k].line);
         }
+        lines = F.lines;
+        ((gl_pfn_BlendColor)gl_ext_table[GL_X_BlendColor])(2.0f, 0.5f, 0.25f, -1.0f);
+        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines && C->st.blend_color[0] == 1.0f &&
+              C->st.blend_color[1] == 0.5f && C->st.blend_color[2] == 0.25f && C->st.blend_color[3] == 0.0f);
     }
     CHECK(!strcmp((const char *)G(GetString)(GL_VENDOR), "nv50-legacy"));
     CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "nv50-legacy GeForce GTS 250 (NV92)"));

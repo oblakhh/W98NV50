@@ -3,8 +3,9 @@
  * arrays.c - vertex arrays (GL 1.1 2.8; docs/history/plans/opengl-plan.md 4.5,
  * step G8): the client arrays and their state, glArrayElement,
  * glDrawArrays, glDrawElements, glDrawRangeElements (GL 1.2's name, which
- * GL_EXT_draw_range_elements gives with an EXT suffix), glInterleavedArrays,
- * and GL_EXT_compiled_vertex_array's locked arrays.
+ * GL_EXT_draw_range_elements gives with an EXT suffix), GL 1.4's
+ * glMultiDrawArrays and glMultiDrawElements (GL_EXT_multi_draw_arrays),
+ * glInterleavedArrays, and GL_EXT_compiled_vertex_array's locked arrays.
  *
  * A draw copies what it uses into the vertex ring and lets the hardware
  * fetch it there, one vertex array per input of the fixed-function vertex
@@ -1096,15 +1097,45 @@ void gli_DrawRangeElements(struct gl_context *c, GLenum mode, GLuint start, GLui
 }
 
 /* glMultiDrawArrays, glMultiDrawElements (GL 1.4 2.8; the EXT names derive
- * from them, glext.in; docs/plans/gl14-plan.md WP1): the stub's behaviour
- * until WP1 builds them */
+ * from them, glext.in): "the same effect as" glDrawArrays(mode, first[i],
+ * count[i]) and glDrawElements(mode, count[i], type, indices[i]) for each
+ * i below primcount whose count is above 0, each through draw() as those
+ * commands go (locked arrays, selection and feedback as theirs). A negative
+ * primcount is GL_INVALID_VALUE (Mesa's _mesa_validate_MultiDraw*); a
+ * count of 0 or below draws nothing and is no error (1.4's loop skips it;
+ * Mesa's GL 4.5 rule refuses a negative one); a negative first is
+ * glDrawArrays' GL_INVALID_VALUE for that range alone, as the loop makes
+ * it. Compiled into lists as the draws they make (list.c). */
+static int multi_ok(struct gl_context *c, GLenum mode, GLsizei primcount)
+{
+    if (primcount < 0) {
+        gl_error(c, GL_INVALID_VALUE);
+        return 0;
+    }
+    return mode_ok(c, mode);
+}
+
 void gli_MultiDrawArrays(struct gl_context *c, GLenum mode, const GLint *first, const GLsizei *count, GLsizei drawcount)
 {
-    gl_stub_hit(gl_entry_cur);
+    GLsizei i;
+    GL_OUTSIDE(c);
+    if (!multi_ok(c, mode, drawcount) || !first || !count) return;
+    for (i = 0; i < drawcount; i++) {
+        if (count[i] <= 0) continue;
+        if (first[i] < 0) {
+            gl_error(c, GL_INVALID_VALUE);
+            continue;
+        }
+        draw(c, mode, (u32)count[i], 0, NULL, (u32)first[i], 0, 0, 0);
+    }
 }
 
 void gli_MultiDrawElements(struct gl_context *c, GLenum mode, const GLsizei *count, GLenum type,
                            const GLvoid *const *indices, GLsizei drawcount)
 {
-    gl_stub_hit(gl_entry_cur);
+    GLsizei i;
+    GL_OUTSIDE(c);
+    if (!multi_ok(c, mode, drawcount) || !itype_ok(c, type) || !count || !indices) return;
+    for (i = 0; i < drawcount; i++)
+        if (count[i] > 0 && indices[i]) draw(c, mode, (u32)count[i], type, indices[i], 0, 0, 0, 0);
 }

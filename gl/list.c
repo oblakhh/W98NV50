@@ -1171,28 +1171,46 @@ int gl_ls_CompressedTexSubImage1D(struct gl_context *c, GLenum target, GLint lev
     return GL_LS_DONE(c);
 }
 
-/* ------------------------------------------------------------ GL 1.4's multiple draws (skeletons) */
+/* ------------------------------------------------------------ GL 1.4's multiple draws */
 
-/* glMultiDrawArrays, glMultiDrawElements (gl_list.in; docs/plans/gl14-plan.md
- * 3.3): until WP1 writes the savers (the draws they make, their arrays
- * read now as ls_draw reads glDrawArrays'), a node without arguments
- * whose replay is the stub's behaviour, as the command's is */
-static int ls_skeleton(struct gl_context *c, u32 op)
+/* glMultiDrawArrays, glMultiDrawElements (GL 1.4 2.8; arrays.c): the draws
+ * they make, each range whose count is above 0 compiled as glDrawArrays'
+ * or glDrawElements' (ls_draw: glBegin, the elements' values of this
+ * moment, glEnd); a negative primcount, a mode or a type the command
+ * refuses is one error node, raised when the list runs, as the command
+ * raises it (nothing drawn then) */
+static int ls_multi_ok(struct gl_context *c, GLenum mode, GLenum itype, GLsizei primcount)
 {
-    gl_list_node(c, op, 0);
-    return GL_LS_DONE(c);
+    if (primcount < 0) {
+        ls_error(c, GL_INVALID_VALUE);
+        return 0;
+    }
+    if (mode > GL_POLYGON || (itype && itype != GL_UNSIGNED_BYTE && itype != GL_UNSIGNED_SHORT &&
+                              itype != GL_UNSIGNED_INT)) {
+        ls_error(c, GL_INVALID_ENUM);
+        return 0;
+    }
+    return 1;
 }
 
 int gl_ls_MultiDrawArrays(struct gl_context *c, GLenum mode, const GLint *first, const GLsizei *count,
                           GLsizei drawcount)
 {
-    return ls_skeleton(c, GL_LO_MultiDrawArrays);
+    GLsizei i;
+    if (ls_multi_ok(c, mode, 0, drawcount) && first && count)
+        for (i = 0; i < drawcount && !c->list.build->oom; i++)
+            if (count[i] > 0) ls_draw(c, mode, count[i], 0, NULL, first[i], 0);
+    return GL_LS_DONE(c);
 }
 
 int gl_ls_MultiDrawElements(struct gl_context *c, GLenum mode, const GLsizei *count, GLenum type,
                             const GLvoid *const *indices, GLsizei drawcount)
 {
-    return ls_skeleton(c, GL_LO_MultiDrawElements);
+    GLsizei i;
+    if (ls_multi_ok(c, mode, type ? type : 1u, drawcount) && count && indices)
+        for (i = 0; i < drawcount && !c->list.build->oom; i++)
+            if (count[i] > 0 && indices[i]) ls_draw(c, mode, count[i], type, indices[i], 0, 0);
+    return GL_LS_DONE(c);
 }
 
 /* ------------------------------------------------------------ replay */
@@ -1293,9 +1311,6 @@ static void ls_replay_custom(struct gl_context *c, u32 op, const u32 *a)
     case GL_LO_CompressedTexSubImage1D:
         gli_CompressedTexSubImage1D(c, a[0], (GLint)a[1], (GLint)a[2], (GLsizei)a[3], a[4], (GLsizei)a[5],
                                     cimage_of(a, 6));
-        break;
-    case GL_LO_MultiDrawArrays: case GL_LO_MultiDrawElements:  /* the skeletons (gl_entry_cur: the command) */
-        gl_stub_hit(gl_entry_cur);
         break;
     }
 }

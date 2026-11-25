@@ -19,8 +19,11 @@
  * other values as they are (GL: undefined); glBitmap, glDrawPixels and
  * glCopyPixels then draw nothing (drawpix.c).
  *
+ * GL 1.4's glWindowPos sets the position in window coordinates directly
+ * (2.12; gli_WindowPos3f below).
+ *
  * Selection (5.2) counts a valid raster position as a hit: glRasterPos
- * tells select.c (gl_select_rpos). Feedback writes the position with the
+ * and glWindowPos tell select.c (gl_select_rpos). Feedback writes the position with the
  * pixel commands' tokens (gl_select_pixels).
  */
 #include "gl_int.h"
@@ -50,11 +53,37 @@ void gli_RasterPos4f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z, GLfl
 }
 
 /* glWindowPos3f (GL 1.4 2.12; the other 31 forms, core and ARB, derive
- * from it, glext.in; docs/plans/gl14-plan.md WP1): the stub's behaviour
- * until WP1 builds it */
+ * from it with z 0 for the 2-forms, glext.in): the raster position set in
+ * window coordinates, without the transformations, lighting, texture
+ * coordinate generation, the texture matrices or clipping: (x, y, the
+ * depth range's n + clamp(z, 0, 1) (f - n), w 1), always valid; the raster
+ * colour and secondary colour the current ones clamped to [0, 1], the
+ * raster index the current index, each unit's raster texture coordinates
+ * its current ones; the raster distance the current fog coordinate while
+ * the fog source is GL_FOG_COORDINATE (1.4 3.10), else 0. As Mesa's
+ * rastpos.c window_pos3f: in GL_SELECT mode a hit at the window z (5.2:
+ * the raster position commands are hits, gl_select_rpos), in GL_FEEDBACK
+ * mode nothing (5.3 writes only the pixel commands' tokens). Compiled into
+ * lists as itself (gl_list.in fixed). */
 void gli_WindowPos3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z)
 {
-    gl_stub_hit(gl_entry_cur);
+    struct gl_rpos *r = &c->rpos;
+    GLfloat n = c->st.depth_near, f = c->st.depth_far, zc = gl_clampf(z);
+    u32 k, u;
+    GL_OUTSIDE(c);
+    r->win[0] = x;
+    r->win[1] = y;
+    r->win[2] = zc <= 0.0f ? n : zc >= 1.0f ? f : n + zc * (f - n);
+    r->win[3] = 1.0f;
+    r->dist = c->st.fog_src == GL_FOG_COORDINATE ? c->fogcoord : 0.0f;
+    for (k = 0; k < 4; k++) {
+        r->color[k] = gl_clampf(c->color[k]);
+        r->scolor[k] = gl_clampf(c->scolor[k]);
+    }
+    r->index = c->index;
+    for (u = 0; u < GL_TEX_UNITS; u++) memcpy(r->tc[u], c->tc[u], sizeof r->tc[u]);
+    r->valid = GL_TRUE;
+    gl_select_rpos(c);
 }
 
 int gl_rpos_get(struct gl_context *c, GLenum pname, struct gl_val *r)

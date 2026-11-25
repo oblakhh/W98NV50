@@ -288,21 +288,33 @@ static void zsa(struct pb *p, const struct gl_context *c)
     pb_push(p, s->alpha_func);
 }
 
-/* nv50_blend_state_create (state.c:91-200) for one target: GL 1.1 has one
- * factor pair for colour and alpha and FUNC_ADD (G80_BLEND_FACTOR = 0x4000
- * | GL's factor, nv50_blend_fac); the colour mask a nibble a channel. The
- * logic operation (state.c:177: LOGIC_OP_ENABLE, then GL's operation)
- * takes blending's place while GL_COLOR_LOGIC_OP is on (4.1.9) */
+/* nv50_blend_state_create (state.c:91-200) for one target, with GL 1.4's
+ * blending (4.1.7): one equation for colour and alpha (GL's numbers,
+ * nvgl_blend_eqn: FUNC_ADD 0x8006, MIN, MAX, FUNC_SUBTRACT,
+ * FUNC_REVERSE_SUBTRACT), the colour and the alpha factor pairs apart
+ * (G80_BLEND_FACTOR = 0x4000 | GL's factor, nv50_blend_fac, also for the
+ * constant ones and GL_SRC_ALPHA_SATURATE) into BLEND_EQUATION_RGB ..
+ * BLEND_FUNC_DST_ALPHA (BLEND_SEPARATE_ALPHA 1 since g3d_init, as
+ * nv50_screen.c sets it), and the constant colour into BLEND_COLOR(0..3)
+ * (nv50_validate_blend_colour: the four floats). Under GL_MIN and GL_MAX
+ * the factors play no part (4.1.7); the state tracker sends ONE, ONE
+ * there (st_atom_blend.c "Min/max are special") and so does this: H1
+ * (gl14-plan section 8) measured on the card whether it ignores them
+ * itself. The colour mask a nibble a channel. The logic operation
+ * (state.c:177: LOGIC_OP_ENABLE, then GL's operation) takes blending's
+ * place while GL_COLOR_LOGIC_OP is on (4.1.9) */
 static void blend(struct pb *p, const struct gl_context *c)
 {
     const struct gl_state *s = &c->st;
-    u32 src = 0x4000u | s->blend_src, dst = 0x4000u | s->blend_dst, mask = 0;
+    int mm = s->blend_eq == GL_MIN || s->blend_eq == GL_MAX;
+    u32 src = 0x4000u | (mm ? GL_ONE : s->blend_src), dst = 0x4000u | (mm ? GL_ONE : s->blend_dst);
+    u32 src_a = 0x4000u | (mm ? GL_ONE : s->blend_src_a), dst_a = 0x4000u | (mm ? GL_ONE : s->blend_dst_a), mask = 0;
     int lop = gl_on(c, GLC_COLOR_LOGIC_OP);
     if (s->draw_buffer != GL_NONE) {
         mask = (s->color_mask[0] ? 0x0001u : 0) | (s->color_mask[1] ? 0x0010u : 0) |
                (s->color_mask[2] ? 0x0100u : 0) | (s->color_mask[3] ? 0x1000u : 0);
     }
-    pb_space(p, 20);
+    pb_space(p, 26);
     m1(p, NV50_3D_BLEND_ENABLE(0), gl_on(c, GLC_BLEND) && !lop);
     if (lop) {
         pb_begin(p, S3D, NV50_3D_LOGIC_OP_ENABLE, 2);
@@ -312,12 +324,17 @@ static void blend(struct pb *p, const struct gl_context *c)
         m1(p, NV50_3D_LOGIC_OP_ENABLE, 0);
     }
     pb_begin(p, S3D, NV50_3D_BLEND_EQUATION_RGB, 5);
-    pb_push(p, 0x8006);                  /* GL_FUNC_ADD */
+    pb_push(p, s->blend_eq);             /* GL_FUNC_ADD .. = NV50_3D_BLEND_EQUATION_RGB_* */
     pb_push(p, src);
     pb_push(p, dst);
-    pb_push(p, 0x8006);
-    pb_push(p, src);
-    m1(p, NV50_3D_BLEND_FUNC_DST_ALPHA, dst);
+    pb_push(p, s->blend_eq);             /* BLEND_EQUATION_ALPHA */
+    pb_push(p, src_a);                   /* BLEND_FUNC_SRC_ALPHA */
+    m1(p, NV50_3D_BLEND_FUNC_DST_ALPHA, dst_a);
+    pb_begin(p, S3D, NV50_3D_BLEND_COLOR(0), 4);
+    pb_push(p, gl_fui(s->blend_color[0]));
+    pb_push(p, gl_fui(s->blend_color[1]));
+    pb_push(p, gl_fui(s->blend_color[2]));
+    pb_push(p, gl_fui(s->blend_color[3]));
     m1(p, NV50_3D_COLOR_MASK(0), mask);
 }
 

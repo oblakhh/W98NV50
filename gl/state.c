@@ -373,58 +373,94 @@ void gli_AlphaFunc(struct gl_context *c, GLenum func, GLclampf ref)
     c->dirty |= GL_D_ZSA;
 }
 
-/* GL 1.1 tables 4.1 and 4.2: SRC_COLOR and its complement are destination
- * factors only, DST_COLOR and its complement and SRC_ALPHA_SATURATE source
- * factors only */
-static int blend_src_ok(GLenum f)
+/* GL 1.4 4.1.7, table 4.1: every factor on both sides but
+ * GL_SRC_ALPHA_SATURATE (source only); GL_SRC_COLOR and its complement as a
+ * source and GL_DST_COLOR and its complement as a destination (blend
+ * squaring, G.2) while gl_has_blend_square, the four constant factors
+ * while gl_has_blend_color. Without them GL 1.1's tables 4.1 and 4.2:
+ * SRC_COLOR and its complement destination factors only, DST_COLOR and
+ * its complement source factors only. */
+static int blend_factor_ok(GLenum f, int src)
 {
     switch (f) {
-    case GL_ZERO: case GL_ONE: case GL_DST_COLOR: case GL_ONE_MINUS_DST_COLOR: case GL_SRC_ALPHA:
-    case GL_ONE_MINUS_SRC_ALPHA: case GL_DST_ALPHA: case GL_ONE_MINUS_DST_ALPHA: case GL_SRC_ALPHA_SATURATE:
+    case GL_ZERO: case GL_ONE: case GL_SRC_ALPHA: case GL_ONE_MINUS_SRC_ALPHA: case GL_DST_ALPHA:
+    case GL_ONE_MINUS_DST_ALPHA:
         return 1;
+    case GL_SRC_COLOR: case GL_ONE_MINUS_SRC_COLOR: return !src || gl_has_blend_square();
+    case GL_DST_COLOR: case GL_ONE_MINUS_DST_COLOR: return src || gl_has_blend_square();
+    case GL_SRC_ALPHA_SATURATE: return src;
+    case GL_CONSTANT_COLOR: case GL_ONE_MINUS_CONSTANT_COLOR: case GL_CONSTANT_ALPHA: case GL_ONE_MINUS_CONSTANT_ALPHA:
+        return gl_has_blend_color();
     }
     return 0;
 }
 
-static int blend_dst_ok(GLenum f)
+/* glBlendFuncSeparate (GL 1.4 4.1.7; glBlendFuncSeparateEXT derives from
+ * it, glext.in): the colour and the alpha factor pairs apart; glBlendFunc
+ * sets both pairs (GL_BLEND_SRC and GL_BLEND_DST are the colour pair's
+ * names, GL_BLEND_SRC_RGB and _DST_RGB) */
+void gli_BlendFuncSeparate(struct gl_context *c, GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha,
+                           GLenum dfactorAlpha)
 {
-    switch (f) {
-    case GL_ZERO: case GL_ONE: case GL_SRC_COLOR: case GL_ONE_MINUS_SRC_COLOR: case GL_SRC_ALPHA:
-    case GL_ONE_MINUS_SRC_ALPHA: case GL_DST_ALPHA: case GL_ONE_MINUS_DST_ALPHA:
-        return 1;
+    GL_OUTSIDE(c);
+    if (!blend_factor_ok(sfactorRGB, 1) || !blend_factor_ok(dfactorRGB, 0) || !blend_factor_ok(sfactorAlpha, 1) ||
+        !blend_factor_ok(dfactorAlpha, 0)) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
     }
-    return 0;
+    c->st.blend_src = sfactorRGB;
+    c->st.blend_dst = dfactorRGB;
+    c->st.blend_src_a = sfactorAlpha;
+    c->st.blend_dst_a = dfactorAlpha;
+    c->dirty |= GL_D_BLEND;
 }
 
 void gli_BlendFunc(struct gl_context *c, GLenum s, GLenum d)
 {
     GL_OUTSIDE(c);
-    if (!blend_src_ok(s) || !blend_dst_ok(d)) {
+    if (!blend_factor_ok(s, 1) || !blend_factor_ok(d, 0)) {
         gl_error(c, GL_INVALID_ENUM);
         return;
     }
-    c->st.blend_src = s;
-    c->st.blend_dst = d;
+    c->st.blend_src = c->st.blend_src_a = s;
+    c->st.blend_dst = c->st.blend_dst_a = d;
     c->dirty |= GL_D_BLEND;
 }
 
-/* glBlendColor, glBlendEquation, glBlendFuncSeparate (GL 1.4 4.1.7; the
- * EXT names derive from them, glext.in; docs/plans/gl14-plan.md WP1): the
- * stub's behaviour until WP1 builds them */
+/* glBlendColor (GL 1.4 4.1.7; glBlendColorEXT derives from it): the
+ * constant colour, each component clamped to [0, 1] as it is kept
+ * (GL_COLOR_BUFFER_BIT) */
 void gli_BlendColor(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)
 {
-    gl_stub_hit(gl_entry_cur);
+    GL_OUTSIDE(c);
+    c->st.blend_color[0] = gl_clampf(red);
+    c->st.blend_color[1] = gl_clampf(green);
+    c->st.blend_color[2] = gl_clampf(blue);
+    c->st.blend_color[3] = gl_clampf(alpha);
+    c->dirty |= GL_D_BLEND;
 }
 
+/* glBlendEquation (GL 1.4 4.1.7; glBlendEquationEXT derives from it,
+ * given by either blend equation row): GL_FUNC_ADD always, GL_MIN and
+ * GL_MAX while gl_has_blend_minmax, the two subtractions while
+ * gl_has_blend_subtract; one equation for colour and alpha (1.4 has no
+ * separate one). The 3D class takes GL's numbers (hwstate.c blend). */
 void gli_BlendEquation(struct gl_context *c, GLenum mode)
 {
-    gl_stub_hit(gl_entry_cur);
-}
-
-void gli_BlendFuncSeparate(struct gl_context *c, GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha,
-                           GLenum dfactorAlpha)
-{
-    gl_stub_hit(gl_entry_cur);
+    int ok;
+    GL_OUTSIDE(c);
+    switch (mode) {
+    case GL_FUNC_ADD: ok = 1; break;
+    case GL_MIN: case GL_MAX: ok = gl_has_blend_minmax(); break;
+    case GL_FUNC_SUBTRACT: case GL_FUNC_REVERSE_SUBTRACT: ok = gl_has_blend_subtract(); break;
+    default: ok = 0; break;
+    }
+    if (!ok) {
+        gl_error_enum(c, mode, 0);
+        return;
+    }
+    c->st.blend_eq = mode;
+    c->dirty |= GL_D_BLEND;
 }
 
 void gli_DepthFunc(struct gl_context *c, GLenum func)
@@ -468,8 +504,13 @@ void gli_StencilFunc(struct gl_context *c, GLenum func, GLint ref, GLuint mask)
     c->dirty |= GL_D_ZSA;
 }
 
+/* GL 1.4 4.1.5: GL 1.1's six operations, and GL_INCR_WRAP and GL_DECR_WRAP
+ * (incrementing and decrementing without saturation) while
+ * gl_has_stencil_wrap; the 3D class takes GL's numbers (hwstate.c zsa:
+ * NV50_3D_STENCIL_FRONT_OP_*_INCR_WRAP 0x8507, _DECR_WRAP 0x8508) */
 static int is_stencil_op(GLenum op)
 {
+    if (op == GL_INCR_WRAP || op == GL_DECR_WRAP) return gl_has_stencil_wrap();
     return op == GL_KEEP || op == GL_ZERO || op == GL_REPLACE || op == GL_INCR || op == GL_DECR || op == GL_INVERT;
 }
 

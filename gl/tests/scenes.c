@@ -9987,17 +9987,24 @@ static int version_of(const GLubyte *s)
 
 /* is `name` a word of GL_EXTENSIONS (compared as it is walked: gltest has
  * no strlen) */
+/* names joined by '|' (gettab.h's GT_ROWEXT of a name either of two rows
+ * brings, as glext.in's column): any of them */
 int gls_has_ext(struct gls *e, const char *name)
 {
-    const char *s = (const char *)e->gl.GetString(GL_EXTENSIONS);
+    const char *s = (const char *)e->gl.GetString(GL_EXTENSIONS), *n;
     unsigned i;
     if (!s || !name) return 0;
-    while (*s) {
-        while (*s == ' ') s++;
-        for (i = 0; s[i] && s[i] != ' ' && s[i] == name[i]; i++) {
+    for (n = name; *n; ) {
+        const char *w = s;
+        while (*w) {
+            while (*w == ' ') w++;
+            for (i = 0; w[i] && w[i] != ' ' && n[i] && n[i] != '|' && w[i] == n[i]; i++) {
+            }
+            if ((!w[i] || w[i] == ' ') && (!n[i] || n[i] == '|') && i) return 1;
+            while (*w && *w != ' ') w++;
         }
-        if ((!s[i] || s[i] == ' ') && !name[i] && i) return 1;
-        while (*s && *s != ' ') s++;
+        while (*n && *n != '|') n++;
+        if (*n == '|') n++;
     }
     return 0;
 }
