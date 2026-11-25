@@ -40,7 +40,8 @@ Contents:
   [at GL 1.3.0](#the-opengl-programs-at-gl-130),
   [with S3TC](#s3tc-in-the-opengl-programs),
   [with multisample pixel formats](#multisample-pixel-formats-in-the-opengl-programs),
-  [the Serious Sam demos' flash and dips](#the-serious-sam-demos-the-revolvers-flash-and-the-dips))
+  [the Serious Sam demos' flash and dips](#the-serious-sam-demos-the-revolvers-flash-and-the-dips),
+  [the GL 1.4 test programs](#the-gl-14-test-programs-at-gl-130))
 - DOS: [Duke Nukem 3D in a full-screen DOS box](#duke-nukem-3d-in-a-full-screen-dos-box),
   [Doom and Doom II in a full-screen DOS box](#doom-and-doom-ii-in-a-full-screen-dos-box)
 - [Other programs](#other-programs)
@@ -114,6 +115,7 @@ Contents:
 | The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
 | The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's runs in the VM at GL 1.3.0: the logo, a saved game on Liberty Island; with S3TC the logo and intro map; the logo with multisample formats | [OpenGL in the games directory](#opengl-in-the-games-directory), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs) |
 | Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM with no stub called (retest with the GL 1.1 completion, 2026-11-21); the GL errors left are the games' own; Soldier of Fortune II with `r_ext_multisample 4` draws antialiased through a 4x pixel format; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)); The First Encounter's revolver flash lasts one frame by the engine's design (seen with vsync), The Second Encounter's dips with vsync were the swap's poll ([flash and dips](#the-serious-sam-demos-the-revolvers-flash-and-the-dips)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| The GL 1.4 test programs: Tribes 2, the ThinkTanks and Marble Blast demos, the IL-2 Sturmovik demo, FlightGear 0.9.8a, the UT2004 demo's OpenGL renderer, utglr 3.4 for Unreal Tournament 436, nine tech demos | OpenGL | at GL 1.3.0 (before the 1.4 rows): the games and utglr 3.4 start and reach play with no stub called and no GL error; each looks for its 1.4 name and goes without it; utglr 3.7 does not load on Windows 98; of the tech demos four run without their feature, three stop on a missing 1.4 name, two need runtime DLLs the machine lacks | [GL 1.4 test programs](#the-gl-14-test-programs-at-gl-130) |
 | Unreal (1998): the Sound Blaster Live! "Special Edition" demo | none | no OpenGL renderer (Glide, PowerVR SGL, software only); not run | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | NeHe OpenGL lessons 1-48 (VC++ builds) | OpenGL | 46 open a window and draw, none calls a stub, lesson 32's picking hits (2026-11-21); 41 quits (no `GL_EXT_fog_coord`), 47 needs `cgGL.dll`; the same at GL 1.2.1 and 1.3.0, where lesson 46's `glEnable(GL_MULTISAMPLE_ARB)` is taken without an error; lesson 46 draws antialiased through a 4x pixel format, its key toggling it; the same with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
@@ -2622,6 +2624,67 @@ blank. The frames shown for more than one refresh:
   in 2755 ms, almost all at the level's start (its slow frames 5.6 s in
   all against 2.8 s), and play keeps the same counts (6 polls, 5
   program frames, 16485 frames).
+
+### The GL 1.4 test programs at GL 1.3.0
+
+**State: every game of the set and utglr 3.4 start and reach play at
+`GL_VERSION` "1.3.0 nv50-legacy 0.9.0" with no stub called, no GL
+error, no `FAULT`, `[E]` or fence timeout; each looks for its 1.4
+extension name, does not find it and takes its older path. utglr 3.7
+does not load on Windows 98. Of the nine tech demos, four run (without
+the feature they would show), three stop on a missing 1.4 name and two
+do not start for runtime DLLs the machine lacks.** These are the
+programs `docs/plans/gl14-plan.md` section 5 runs once 1.4's rows are
+in force; this is their first run,
+on the build of 953439c (GL 1.3.0 with S3TC and multisample formats; the
+1.4 rows not in the string), card B in the reference VM, the driver's
+vsync at "application", 2026-11-25. Each was installed, started once
+with `GlLog` = 1 (every `DrvGetProcAddress` logged), driven to a level or
+scene for a minute and ended; the ICD's debugcon lines and COM1 between
+start and end, the program's own log, a read of its binaries for the
+1.4 names (`strings`, ASCII and UTF-16), the pictures from the capture
+device or GDI. The downloads, logs and pictures are not in the
+repository; installing and driving each: [tests/games.md](../tests/games.md).
+
+| Program | What ran | Renderer, pixel format | The 1.4 names it looks for (where seen) | Entries asked (`GlLog` = 1); GL errors |
+| --- | --- | --- | --- | --- |
+| Tribes 2 (build 25034) | the first training mission's fly-in over fogged hills | OpenGL (`$pref::Video::displayDevice`), 800x600x32 full screen; format 1 (its first window R5G6B5, the second A8R8G8B8) | `GL_EXT_fog_coord`, `glFogCoordfEXT`, `glFogCoordPointerEXT` (`Tribes2.exe`); its prefs leave the fog-coordinate path on (`TexturedFog` 0, `disableEXTFogCoord` 0) | the multitexture entries (`glActiveTextureARB`, `glClientActiveTextureARB`, `glMultiTexCoord2fARB`, `2fvARB`, `3fvARB`), `glLockArraysEXT`, `glUnlockArraysEXT`, the seven `glCompressedTex*ARB`, `wglSwapIntervalEXT`; no error |
+| ThinkTanks demo | the trial screen, a new player, target practice | 800x600x32 full screen, format 1 | `console.log` "OpenGL Init: Disabled Extensions": `EXT_paletted_texture`, `NV_vertex_array_range`, `EXT_packed_pixels`, **`EXT_fog_coord`**, `3DFX_texture_compression_FXT1`, "NPatch tessellation"; `glFogCoordfEXT`, `glFogCoordPointerEXT` (`ThinkTanks.exe`) | as Tribes 2 without `3fvARB`; no error |
+| Marble Blast demo 1.3 | the menu, the first level, the marble rolled | 800x600x32 full screen, format 1 | the same "Disabled Extensions" list, `EXT_fog_coord` in it (its executable is UPX-packed, not read) | as ThinkTanks; no error |
+| IL-2 Sturmovik demo 1.0 | the menus, View Objects: an I-16 in 3D | OpenGL (its setup's default), 1024x768x32 full screen, format 1 | `GL_EXT_secondary_color`, `glSecondaryColorPointerEXT`, `glSecondaryColor3ubvEXT` (`il2_core.dll`); `conf.ini` has `TexFlags.SecondaryColorExt=1`, `Specular=2` | `glActiveTextureARB`, `glMultiTexCoord2fARB`, `glLockArraysEXT`, `glUnlockArraysEXT`; no error |
+| FlightGear 0.9.8a | San Francisco's runway at dusk with `--enable-distance-attenuation`: the runway lights as dots | GLUT window, drawable 1024x753, format 1 | `GL_EXT_point_parameters`, `GL_ARB_point_parameters`, `glPointParameterfEXT`/`ARB`, `glPointParameterfvEXT`/`ARB` (`fgfs.exe`, whose extension table names most other 1.4 names too) | none; no error |
+| UT2004 demo 3334, OpenGLDrv | `DM-Rankin` with four bots, joined | 800x600x32 full screen, format 1 | `GL_ARB_texture_env_crossbar` (`OpenGLDrv.dll`'s `SUPPORTS_GL_ARB_texture_env_crossbar`); `UT2004.log` "Device supports" `GL`, `GL_EXT_bgra`, `GL_ARB_texture_compression`, `GL_EXT_texture_compression_s3tc`, `GL_ARB_texture_cube_map`, `GL_ARB_texture_env_combine`, `GL_NV_texture_env_combine4`, `GL_EXT_texture_lod_bias`, `GL_ARB_multitexture`, `GL_ARB_multisample`, `GL_EXT_texture_filter_anisotropic`, `WGL_EXT_swap_control` | `glActiveTextureARB`, `glClientActiveTextureARB`, the eight `glMultiTexCoord{1,2,3,4}f[v]ARB`, `glCompressedTexImage2DARB`, `glCompressedTexSubImage2DARB`, `glDrawRangeElements`, `glSampleCoverageARB`, `wglGetSwapIntervalEXT`, `wglSwapIntervalEXT`; no error |
+| Unreal Tournament 436, utglr 3.4 | `DM-Turbine` botmatch | 1024x768x32 full screen, format 1; "2 Texture Mapping Units found" | `GL_EXT_multi_draw_arrays`, `GL_EXT_secondary_color`, `glMultiDrawArraysEXT`, `glMultiDrawElementsEXT`, `glSecondaryColorPointerEXT`, `UseMultiDrawArrays` (`OpenGLDrv.dll`); the log prints `GL_EXTENSIONS` whole; "Device supports" `GL_EXT_bgra`, `GL_ARB_texture_compression`, `GL_EXT_texture_compression_s3tc`, `GL_EXT_texture_env_combine`, `GL_ARB_texture_env_combine`, `GL_EXT_texture_filter_anisotropic`, `GL_NV_texture_env_combine4`, `GL_EXT_texture_lod_bias`, `GL_EXT_compiled_vertex_array`, `GL_ARB_multitexture` | the stock renderer's twelve and the two compressed `ARB` entries; no error |
+| Unreal Tournament 436, utglr 3.7 | nothing: "Failed to load 'OpenGLDrv': Can't find file for package 'OpenGLDrv'", the game falls back to `SoftDrv` | - | - | the ICD is not loaded |
+
+**utglr 3.7 and Windows 98.** utglr 3.7's `OpenGLDrv.dll` (2010) says
+subsystem 5.0 in its PE header (3.3 and 3.4 say 4.0); Windows 98 does
+not load it, and Unreal Tournament reports the package missing. 3.4
+(2007, the C runtime linked in) loads and draws; 3.3 imports
+`MSVCP60.dll`. Both name the same multi-draw and secondary-colour
+switches.
+
+**The tech demos** (`C:\GL14DEMO`, each windowed unless marked):
+
+| Demo | The 1.4 feature | At 1.3.0 |
+| --- | --- | --- |
+| Delphi3D TestExt | `GL_EXT_point_parameters` (required) | stops: "Your OpenGL implementation does not support GL_EXT_point_parameters!" |
+| CodeSampler Texture Addressing | `GL_MIRRORED_REPEAT_ARB` (not checked) | runs; F1/F2 step through the wrap modes; mirrored repeat gives `glTexParameteri: GL error 500 (GL_INVALID_ENUM) for 2802, 8370` and the quad keeps the mode before it; border clamp draws |
+| Paul's Projects, shadow-map tutorial | `GL_ARB_depth_texture`, `GL_ARB_shadow` (required) | stops: "I require ARB_depth_texture and ARB_shadow extensions" on its console; its GLee asks for the 1.2 imaging entries (NULL) and every 1.3 core and `ARB` entry |
+| Paul's Projects, shadow-map demo | `GL_SGIX_depth_texture`, `GL_SGIX_shadow`, `GL_EXT_blend_minmax` (its hardware path) | runs its 8-bit path (multitexture and combine); `Error Log.txt`: "Hardware Shadow Mapping (SGIX_depth_texture and SGIX_shadow) Unsupported or EXT_blend_minmax unsupported" |
+| Delphi3D shadowmap | `GL_ARB_depth_texture`, `GL_ARB_shadow` (required) | stops: "This demo requires GL_ARB_depth_texture!"; one `glCopyTexSubImage2D` GL_INVALID_OPERATION before, from its paint before its setup |
+| Delphi3D stencil shadows | `GL_EXT_stencil_wrap` (its "Stencil wrapping" box, ticked only when the name is there); crossbar or `GL_NV_texture_env_combine4` | runs at 60 fps on combine4 with the box unticked; its `glLightf(GL_LIGHT0, GL_SHININESS, 0)` gives GL_INVALID_ENUM (`Renderer.pas`: a material parameter given to a light) |
+| Humus StencilShadows (full screen) | crossbar or `GL_NV_texture_env_combine4` | runs at 60 fps on combine4, bump-mapped and shadowed; its framework names `GL_EXT_stencil_wrap`, the blend names and `GL_SGIS_generate_mipmap` too |
+| NVIDIA SDK 9.5 infinite_shadow_volumes | `GL_SGIS_generate_mipmap` (not checked) | does not start: `MSVCP71.DLL` and `MSVCR71.DLL` are not on the machine |
+| Humus Volumetric Fogging (2004 build) | `GL_EXT_blend_subtract` | does not start: `OpenAL32.dll` and `vorbisfile.dll` are not in its zip; with others' copies beside it it faults in KERNEL32 before any GL call |
+
+**What the logs show beside the names.** The Torque games list
+`EXT_packed_pixels` among their disabled extensions: the name is left
+out of the string by decision ([history.md](history.md), 2026-11-23),
+and they take no other path for it. IL-2 does not end on WM_CLOSE (quit
+through its menus). The pictures look right by eye (the
+capture frames of each game in play, the GDI screenshots of the
+windowed demos).
 
 ## Duke Nukem 3D in a full-screen DOS box
 

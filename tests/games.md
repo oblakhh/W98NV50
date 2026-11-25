@@ -41,6 +41,13 @@ copied to `C:\GAMES` ([docs/testing.md](../docs/testing.md) 4.2).
 | GLQuake 0.97 (Quake shareware 1.06) | OpenGL | GL 1.1; `glColorTableEXT` (optional) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Half-Life: Uplink (demo) | OpenGL (or software, Direct3D) | GL 1.1 | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | NeHe OpenGL lessons 1-48 | OpenGL | display lists, attribute stack, raster position, 1D textures, selection, `glCopyTexImage2D`, `glPixelTransferf`; `WGL_ARB_multisample` (lesson 46) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Tribes 2 (build 25034, the free release) | OpenGL | GL 1.1, multitexture, CVA; `GL_EXT_fog_coord` for its fogged interiors (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
+| ThinkTanks demo, Marble Blast demo 1.3 (Torque engine) | OpenGL | as Tribes 2; `GL_EXT_fog_coord` (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
+| IL-2 Sturmovik demo 1.0 | OpenGL | multitexture, CVA; `GL_EXT_secondary_color` for its specular (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
+| FlightGear 0.9.8a | OpenGL (GLUT) | GL 1.1; `GL_EXT_point_parameters` or `GL_ARB_point_parameters` for its light points (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
+| Unreal Tournament 2004 demo (3334) with its OpenGL renderer | OpenGL | as the UT2003 demo's; probes `GL_ARB_texture_env_crossbar` | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
+| Unreal Tournament 436 with utglr 3.4 | OpenGL | as the stock renderer; `GL_EXT_multi_draw_arrays`, `GL_EXT_secondary_color` (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
+| GL 1.4 tech demos (Paul's Projects, Delphi3D, CodeSampler, Humus, NVIDIA SDK 9.5) | OpenGL | each one feature of 1.4: depth textures and shadows, stencil wrap, mirrored repeat, point parameters, crossbar, mipmap generation | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
 | Duke Nukem 3D Atomic | DOS, VBE 2.0, 800x600 | a full-screen DOS box | [compat.md](../docs/compat.md#duke-nukem-3d-in-a-full-screen-dos-box) |
 | Doom and Doom II | DOS | a full-screen DOS box | [compat.md](../docs/compat.md#doom-and-doom-ii-in-a-full-screen-dos-box) |
 
@@ -209,3 +216,101 @@ and the evidence, is in its section of `docs/compat.md`.
   it). Lesson 32's moving targets are hit with clicks aimed from capd's
   `latest.jpg` (a GDI screenshot takes too long). Lesson 47 needs
   NVIDIA's `cgGL.dll`, which is not installed.
+- **The GL 1.4 test programs** (the downloads of `tmp/dl/`, with their
+  sources and checksums, not in the repository) are installed on the
+  reference VM's C: from a CD image of the installers
+  (`genisoimage -J -joliet-long -R` over a folder of hard links to the
+  downloads, then `hmp change ide1-cd1`; the image is deleted after the
+  install) by running each installer from nvagent; the tech demos are
+  copied with `nvremote put -r`. Each installer keeps its default
+  folder. Arguments with a space are split by nvagent's `run`: give
+  paths in their 8.3 form (`C:\PROGRA~1\FLIGHT~1`, `E:\UNREAL~1`).
+  Games on full screen are seen with `capshot.py`: a GDI screenshot
+  can keep an older picture (ThinkTanks in play). What each one does on the way:
+  - **Tribes 2**: `tribes2_gsi.exe` (a Wise installer that unpacks to
+    `C:\WINDOWS\TEMP\tempinstall`, then installs to
+    `C:\Dynamix\Tribes2`; untick DirectX 8a, the registration, the
+    readme and the launch; delete `tempinstall` afterwards). Start
+    `GameData\Tribes2.exe -nologin` with `GameData` as working
+    directory; the in-game licence wants ACCEPT, a new warrior a name
+    (click the field, type with `vmctl.py type`, DONE), then TRAINING,
+    Charybdis, START: the first mission's fly-in shows the fogged
+    hills. The renderer and the fog path are in
+    `GameData\base\prefs\ClientPrefs.cs` (`$pref::Video::displayDevice
+    = "OpenGL"`, `$pref::Interior::TexturedFog = "0"`,
+    `$pref::OpenGL::disableEXTFogCoord = "0"`, the defaults). It writes
+    no console log (`setLogMode(2)` in an `autoexec.cs` beside the
+    executable or in `base` does nothing). It ends on nvremote `kill`
+    (WM_CLOSE, exit code 0).
+  - **ThinkTanks demo** (`C:\Program Files\Think Tanks`, a 60-minute
+    trial build) and **Marble Blast demo 1.3** (`C:\Program
+    Files\Marble Blast Demo`): start `ThinkTanks.exe -log 2` and
+    `MarbleBlastDemo.exe -log 2` from their folders; `console.log`
+    there lists the extensions the engine takes and leaves ("OpenGL
+    Init: Enabled Extensions", "Disabled Extensions"). ThinkTanks opens
+    on its trial screen (BUY LATER), then a player name (NEW PLAYER,
+    type, Enter, ACCEPT, the tutorial YES, TARGET PRACTICE); in play
+    it takes mouse and keys only through nvinput.vxd (`click --vxd`,
+    `keys --vxd`). Marble Blast's Play starts the first level;
+    `keydown --vxd w` rolls the marble. Both end on nvremote `kill`
+    (exit code 0) with the desktop's mode back.
+  - **IL-2 Sturmovik demo**: `IL2.rar` is unpacked in the guest with
+    7-Zip (`7zG.exe x F:\IL2\IL2.rar -oC:\IL2RAR`), its `SETUP.EXE`
+    installs to `C:\Program Files\Ubi Soft\IL2 Demo` and runs
+    `il2setup.exe` (Provider OpenGL, full screen 1024x768x32, the
+    profile "NVidia GeForce 2 GTS/MX/256", which writes
+    `TexFlags.SecondaryColorExt=1`, `Specular=2` into `conf.ini`
+    `[Render_OpenGL]`). Start `il2.exe` from its folder. Its menus
+    take only QEMU's PS/2 mouse (`mouse_set 2`, `mouse_move` at about
+    one pixel a mickey, `mouse_button 1` then `0`); View Objects,
+    Aircraft, View Object shows an aircraft turning. WM_CLOSE does not
+    end it: quit through its menus (nvremote `kill` terminates it after
+    the grace).
+  - **FlightGear 0.9.8a** (`C:\Program Files\FlightGear`): start
+    `bin\win32\fgfs.exe` with `bin\win32` as working directory and
+    `--fg-root=C:\PROGRA~1\FLIGHT~1\data
+    --fg-scenery=C:\PROGRA~1\FLIGHT~1\data\Scenery --timeofday=dusk
+    --enable-distance-attenuation --enable-enhanced-lighting
+    --geometry=1024x768`: the aircraft at San Francisco's runway with
+    its lights on, about a minute after the start. It is a console
+    program: its console window stays after nvremote `kill` (WM_CLOSE,
+    exit code 0) and asks to be terminated (Yes).
+  - **Unreal Tournament 2004 demo** (`C:\UT2004Demo`, a WinZip
+    self-extractor that starts the setup): the OpenGL renderer through
+    `System\GL.ini`, a copy of `UT2004.ini` with
+    `RenderDevice=OpenGLDrv.OpenGLRenderDevice` in `[Engine.Engine]`:
+    `UT2004.exe DM-Rankin?game=XGame.xDeathMatch?NumBots=4 -ini=GL.ini`
+    from `System`; fire (`down --vxd left`, `up --vxd left`) joins, the
+    console key is `grave_accent`, `exit` ends it.
+    `System\UT2004.log` has the "Device supports" lines.
+  - **Unreal Tournament 436 with utglr**: the games disk stays as it
+    is. `C:\UTGLR` holds a copy of the game's `System` (`D:\BENCH\WCOPY.EXE
+    E:\UNREAL~1\SYSTEM C:\UTGLR\System`), its `Help` (the splash
+    bitmap: without it "Assertion failed: Bitmap.LoadFile") and
+    `Textures\Palettes.utx` (without it "Cd Required At Startup");
+    utglr 3.4's `OpenGLDrv.dll` replaces the copy's, and
+    `System\UTGLR.ini` is a copy of the games disk's
+    `UNREALTOURNAMENT.ini` with the OpenGL renderer, the `Paths` of
+    maps, textures, sounds and music pointing to `E:\Unreal
+    Tournament\...`, 1024x768 and `UseMultiDrawArrays=True`,
+    `UseVertexSpecular=True`, `UseMultiTexture=True` in
+    `[OpenGLDrv.OpenGLRenderDevice]`. Start
+    `C:\UTGLR\System\UnrealTournament.exe
+    DM-Turbine?game=Botpack.DeathMatchPlus INI=UTGLR.ini`; fire, console
+    and `exit` as for the UT2003 demo. A start that ended badly brings
+    its Recovery Mode window (Run Unreal Tournament). utglr 3.7 does
+    not load on Windows 98 (the game falls back to its software
+    renderer).
+  - **The tech demos** are in `C:\GL14DEMO\<name>`, each started with
+    its own folder as working directory: `PPSMT\Shadow Mapping.exe`
+    and `PPSHMAP\Shadow Mapping.exe` (Paul's Projects' shadow-map
+    tutorial and demo), `D3DSHMAP\ShadowMap.exe`,
+    `D3DSTENC\ShadowVolumes.exe` and `D3DEXT\TestExt.exe` (Delphi3D),
+    `CSTEXADR\ogl_texture_addressing.exe` (CodeSampler; F1 and F2 step
+    through the S and T wrap modes), `HUMUSSTN\bin\StencilShadows.exe`
+    (Humus, full screen), `HUMUSFOG\VolumetricFogging\VolumetricFogging.exe`
+    (Humus) and `NVISV\DEMOS\OpenGL\bin\release\infinite_shadow_volumes.exe`
+    (NVIDIA). Paul's two and Delphi3D's shadow-map and stencil demos
+    need `glut32.dll` beside them: the copy from NVIDIA's zip is there. Paul's shadow-map demo writes
+    `Error Log.txt` with the paths it takes. Esc or nvremote `kill`
+    ends each.
