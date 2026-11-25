@@ -752,13 +752,16 @@ static int chain_alloc(struct gl_context *c, struct gl_texobj *t, u32 w, u32 h, 
     struct gl_bo bo;
     for (fc = 0; fc < nf; fc++)
         for (l = fc ? 0 : 1; l < GL_TEX_LEVELS; l++) keep += image(t, fc, l)->in_bo;
-    if (t->bo.handle && keep && !(t->logged & 1)) {
-        t->logged |= 1;
+    /* once a context: a program that makes and deletes many textures (the
+     * Serious Engine's shadow maps) would log it for each, and a line costs
+     * about 2 ms in a VM, written a byte at a time to the debug port */
+    if (t->bo.handle && keep && !(c->logged & GL_LOG_LEVEL0)) {
+        c->logged |= GL_LOG_LEVEL0;
         if (is3d)
-            gl_log("texture %u: level 0 now %ux%ux%u: the other levels must be given again (each texture logs this "
+            gl_log("texture %u: level 0 now %ux%ux%u: the other levels must be given again (each context logs this "
                    "once)", t->name, w, h, d);
         else
-            gl_log("texture %u: level 0 now %ux%u: the other levels must be given again (each texture logs this once)",
+            gl_log("texture %u: level 0 now %ux%u: the other levels must be given again (each context logs this once)",
                    t->name, w, h);
     }
     obj_drop_chain(t);

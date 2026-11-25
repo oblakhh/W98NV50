@@ -1112,6 +1112,13 @@ OpenGL".
 
 - Log lines start `gl: ` and go where the other parts write theirs
   (`LOG_WRITE`'s targets: port 0xE9 in a VM, the VxD's ring on a PC).
+  In the VM a line costs the program about 2 ms (a line of 105
+  characters inside `glTexImage2D`, the Serious Sam TSE demo, a
+  profiling build, 2026-11-25), so a line a game can cause again and
+  again is said once a context: the one of a texture's level 0 given at
+  another size (section 12) was said once a texture, and the Serious
+  Engine, which deletes and makes its shadow maps' textures as it goes,
+  had it 27 times in four minutes of play.
 - Every export logs its arguments, its answer, the thread and the Win16
   lock's count (`_ConfirmWin16Lock`): its first four calls, then at powers of
   two; all with `GlLog` = 1. The swap logs every change of the rule
@@ -1392,7 +1399,8 @@ Deliberate, each logged once where a program can run into it:
   say).
 - Texture levels: a level that does not follow level 0's chain is
   recorded but not stored; level 0 re-specified at another size drops
-  the other levels (GL keeps them, incomplete); with
+  the other levels (GL keeps them, incomplete; logged once a context);
+  with
   `GL_TEXTURE_BASE_LEVEL` above 0 the base level must have the storage
   the chain was made for.
 - **Texture borders** (exception E4): border 1 is accepted, the interior

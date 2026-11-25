@@ -642,7 +642,8 @@ struct gl_context {
 #define GL_LOG_NESTING  0x400000u   /* a glCallList beyond GL_MAX_LIST_NESTING, ignored (WP1) */
 #define GL_LOG_LISTMEM  0x800000u   /* a list that ran out of memory (WP1) */
 #define GL_LOG_COPYCTX  0x1000000u  /* DrvCopyContext's one-time line (WP2, WP8) */
-/* 0x2000000u .. 0x80000000u are free; the lead hands them out */
+#define GL_LOG_LEVEL0   0x2000000u  /* level 0 given at another size drops the other levels (tex.c chain_alloc) */
+/* 0x4000000u .. 0x80000000u are free; the lead hands them out */
 
 struct gl_drawable {
     struct gl_drawable_desc d;
