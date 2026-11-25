@@ -246,6 +246,13 @@ static const struct { const char *scene, *why; } known[] = {
     { "msaa/smooth point ", "llvmpipe draws GL_POINT_SMOOTH points aliased where it smooths at all (as "
                             "wide/smooth-points)" },
     { "msaa/smooth polygon ", "llvmpipe draws GL_POLYGON_SMOOTH polygons aliased (as wide/smooth-polygons)" },
+    /* docs/plans/gl14-plan.md WP1, 2026-11-25, Mesa 26.0.8 */
+    { "blend14/errors glBlendFunc: GL_SRC_ALPHA_SATURATE as a destination", "Mesa takes GL_SRC_ALPHA_SATURATE as a "
+      "destination factor (GL 3.3 and later); 1.4's table 4.1 has it for the source only" },
+    { "blend14/errors glBlendFuncSeparate: GL_SRC_ALPHA_SATURATE as the alpha destination", "as glBlendFunc's: "
+      "Mesa takes it as a destination factor" },
+    { "mdraw/zero-counts a first count of 0", "llvmpipe draws nothing of a glMultiDrawArrays or "
+      "glMultiDrawElements whose first range has a count of 0; 1.4 2.8 draws every range whose count is above 0" },
 };
 
 /* the same in the multisample objects only (configurations named "msaa";

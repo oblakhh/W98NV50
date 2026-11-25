@@ -362,15 +362,17 @@ static void t_names(void)
 }
 
 /* GL 1.4's fixed commands of glext.in (docs/plans/gl14-plan.md 3.3), through
- * their table entries: skeletons until their packages (WP1, WP4, WP5) build
- * them, each the stub's GL_INVALID_OPERATION called and compiled alike;
- * glPointParameterfv with the attenuation's three values */
+ * their table entries, under GL_OPT_EXT_TEST (the pending rows in force):
+ * WP1's built (the blend state, the window position), the others skeletons
+ * until their packages (WP4, WP5) build them, each the stub's
+ * GL_INVALID_OPERATION called and compiled alike; glPointParameterfv with
+ * the attenuation's three values */
 static void t_gl14(void)
 {
     static const GLfloat att[3] = { 1.0f, 0.5f, 0.25f };
     X(BlendColor)(0.25f, 0.5f, 0.75f, 1.0f);
-    X(BlendEquation)(GL_FUNC_ADD);
-    X(BlendFuncSeparate)(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
+    X(BlendEquation)(GL_MAX);
+    X(BlendFuncSeparate)(GL_CONSTANT_COLOR, GL_SRC_COLOR, GL_ONE_MINUS_CONSTANT_ALPHA, GL_DST_COLOR);
     X(PointParameterf)(GL_POINT_SIZE_MIN, 2.0f);
     X(PointParameterfv)(GL_POINT_DISTANCE_ATTENUATION, att);
     X(WindowPos3f)(1.0f, 2.0f, 0.5f);
@@ -394,7 +396,8 @@ static int su_case(const char *name)
 {
     static GLuint selbuf[16];
     int r;
-    setup_opts = !strcmp(name, "gl13") ? GL_OPT_EXT_TEST : 0;     /* GL 1.2's 3D textures before their version */
+    /* GL 1.2's 3D textures before their version; GL 1.4's pending rows */
+    setup_opts = !strcmp(name, "gl13") || !strcmp(name, "gl14") ? GL_OPT_EXT_TEST : 0;
     r = su();
     setup_opts = 0;
     if (!r && !strcmp(name, "names")) {
@@ -1127,6 +1130,45 @@ int main(void)
         G(EndList)();
         G(Flush)();
         CHECK(F.draw.draws == k + 1 && F.draw.n == 3 && ops_of(5, NULL) == 2 + 3);
+        /* GL 1.4's multiple draws: compiled as the draws they make (each
+         * range above 0 as glDrawArrays' or glDrawElements'), the errors
+         * raised when the list runs (docs/plans/gl14-plan.md WP1) */
+        {
+            static const GLint first[3] = { 1, 0, 0 };
+            static const GLsizei count[3] = { 3, 0, -1 }, ecount[2] = { 6, 3 };
+            const GLvoid *pi[2];
+            pi[0] = idx;
+            pi[1] = NULL;
+            verts[0][0] = -0.5f;            /* the values the direct draw had */
+            G(EnableClientState)(GL_COLOR_ARRAY);
+            G(NewList)(6, GL_COMPILE);
+            X(MultiDrawArrays)(GL_TRIANGLE_FAN, first, count, 3);
+            X(MultiDrawElementsEXT)(GL_TRIANGLES, ecount, GL_UNSIGNED_SHORT, pi, 2);
+            G(EndList)();
+            CHECKF(G(GetError)() == GL_NO_ERROR && ops_of(6, NULL) == 2 + 6 + 2 + 12 && F.draw.draws == k + 1,
+                   "%u nodes", ops_of(6, NULL));
+            verts[0][0] = 9.0f;             /* the list has the old values */
+            G(DisableClientState)(GL_VERTEX_ARRAY);
+            G(DisableClientState)(GL_COLOR_ARRAY);
+            G(CallList)(6);
+            G(Flush)();
+            CHECK(G(GetError)() == GL_NO_ERROR && F.draw.draws == k + 3 && F.draw.n == 6 &&
+                  F.draw.prim == GL_TRIANGLES && !memcmp(direct, F.draw.attr, sizeof direct));
+            G(NewList)(7, GL_COMPILE);
+            X(MultiDrawArrays)(GL_TRIANGLES, first, count, -1);
+            X(MultiDrawArraysEXT)(GL_POLYGON + 1, first, count, 1);
+            X(MultiDrawElements)(GL_TRIANGLES, ecount, GL_FLOAT, pi, 1);
+            G(EndList)();
+            CHECK(G(GetError)() == GL_NO_ERROR && ops_of(7, NULL) == 3);
+            G(CallList)(7);
+            CHECK(G(GetError)() == GL_INVALID_VALUE && G(GetError)() == GL_NO_ERROR);
+            G(EnableClientState)(GL_VERTEX_ARRAY);
+            G(NewList)(8, GL_COMPILE_AND_EXECUTE);
+            X(MultiDrawArrays)(GL_TRIANGLE_FAN, first, count, 3);
+            G(EndList)();
+            G(Flush)();
+            CHECK(F.draw.draws == k + 4 && F.draw.n == 3 && ops_of(8, NULL) == 2 + 3);
+        }
     }
     teardown();
 

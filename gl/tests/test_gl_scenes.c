@@ -9,7 +9,8 @@
  * groups are: their results are the buffers, computed on the CPU; and
  * spec/state, state, the raster colour and feedback; core12/ranges and
  * core12/version, state; core13's state checks, cube-proxy and version;
- * tex13's dot3-errors and border-state). core12/version and
+ * tex13's dot3-errors and border-state; GL 1.4's blend14, swrap, wpos and
+ * mdraw state, errors, selection and feedback). core12/version and
  * core13/version run once more with every extension row off
  * (GL_OPT_CORE_ONLY: the versions' features taken by the version alone).
  * G8's scenes run with the
@@ -48,7 +49,13 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      "s3tc/copytex RGB", "s3tc/copytex DXT", "s3tc/copytex glCopyTex",
                                      "s3tc/generic GL_COMPRESSED_RGB ", "s3tc/generic GL_COMPRESSED_RGBA ",
                                      "s3tc/generic GL_COMPRESSED_TEXTURE_FORMATS", "s3tc/generic the generic formats ",
-                                     "s3tc/s3-names GL_RGB", "s3tc/replaced " };
+                                     "s3tc/s3-names GL_RGB", "s3tc/replaced ",
+                                     /* GL 1.4's WP1 (docs/plans/gl14-plan.md): the state, the queries, the
+                                      * errors, selection and feedback (the pictures not) */
+                                     "blend14/state ", "blend14/errors ", "blend14/attrib GL_", "blend14/list GL_",
+                                     "blend14/list the list called", "swrap/state ", "wpos/xyz gl", "wpos/xyz the 16",
+                                     "wpos/colors GL_", "wpos/texcoords GL_", "wpos/distance GL_", "wpos/bitmap gl",
+                                     "wpos/select ", "wpos/list GL_", "wpos/list the list", "mdraw/errors glMulti" };
 
 static void print(void *ctx, const char *line)
 {

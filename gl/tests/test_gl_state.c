@@ -3,7 +3,8 @@
  * through glGet, and what the emitters send for each state (decoded from
  * the fake channel): the viewport transform with the y flip and GL's clip
  * z, the scissor rows, faces, depth, stencil, blending, masks, clears, and
- * a context switch re-sending everything. */
+ * a context switch re-sending everything; GL 1.4's blending and stencil
+ * wrap (wp1). */
 #include "gltest.h"
 #include "ir/ir.h"
 
@@ -318,6 +319,133 @@ static void wp5(void)
     setup_fsaa = 0;
     setup_opts = 0;
 }
+
+/* docs/plans/gl14-plan.md WP1: GL 1.4's blending and stencil wrap, under
+ * GL_OPT_EXT_TEST (the pending rows in force, as gl-gpu runs them) and at
+ * GL 1.3 without them: the factors of table 4.1 on each side, the
+ * equations, the queries, and what hwstate.c sends (Mesa's
+ * nv50_blend_state_create, nv50_validate_blend_colour; ONE, ONE under MIN
+ * and MAX as st_atom_blend.c) */
+#define X(name) ((gl_pfn_##name)gl_ext_table[GL_X_##name])
+static void wp1(void)
+{
+    static const GLenum fac[15] = { GL_ZERO, GL_ONE, GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_DST_COLOR,
+                                    GL_ONE_MINUS_DST_COLOR, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_DST_ALPHA,
+                                    GL_ONE_MINUS_DST_ALPHA, GL_CONSTANT_COLOR, GL_ONE_MINUS_CONSTANT_COLOR,
+                                    GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA, GL_SRC_ALPHA_SATURATE };
+    static const GLenum eqs[5] = { GL_FUNC_ADD, GL_MIN, GL_MAX, GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT };
+    GLint iv[6];
+    GLfloat fv[4];
+    u32 i, k;
+    setup_opts = GL_OPT_EXT_TEST;
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    /* every factor as each of the four, alone (the others the initial ones) */
+    for (i = 0; i < 15; i++)
+        for (k = 0; k < 4; k++) {
+            GLenum f[4] = { GL_ONE, GL_ZERO, GL_ONE, GL_ZERO };
+            int ok = !(fac[i] == GL_SRC_ALPHA_SATURATE && (k & 1));
+            f[k] = fac[i];
+            X(BlendFuncSeparate)(f[0], f[1], f[2], f[3]);
+            CHECKF(G(GetError)() == (ok ? GL_NO_ERROR : GL_INVALID_ENUM), "factor 0x%x as %u", fac[i], k);
+            if (k < 2) {
+                G(BlendFunc)(k ? GL_ONE : fac[i], k ? fac[i] : GL_ZERO);
+                CHECKF(G(GetError)() == (ok ? GL_NO_ERROR : GL_INVALID_ENUM), "glBlendFunc 0x%x as %u", fac[i], k);
+            }
+        }
+    X(BlendFuncSeparate)(GL_ONE, GL_ZERO, 0x1234, GL_ZERO);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    for (i = 0; i < 5; i++) {
+        X(BlendEquation)(eqs[i]);
+        G(GetIntegerv)(GL_BLEND_EQUATION, iv);
+        CHECK(G(GetError)() == GL_NO_ERROR && iv[0] == (GLint)eqs[i]);
+    }
+    X(BlendEquationEXT)(GL_BLEND_EQUATION);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    X(BlendEquationEXT)(GL_LOGIC_OP);   /* GL_EXT_blend_logic_op's: not offered */
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    G(GetIntegerv)(GL_BLEND_EQUATION, iv);
+    CHECK(iv[0] == GL_FUNC_REVERSE_SUBTRACT);
+    /* the state and the methods */
+    G(Enable)(GL_BLEND);
+    X(BlendFuncSeparateEXT)(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO);
+    X(BlendColorEXT)(0.25f, 0.5f, 2.0f, -1.0f);
+    G(GetIntegerv)(GL_BLEND_SRC, iv);
+    G(GetIntegerv)(GL_BLEND_DST, iv + 1);
+    G(GetIntegerv)(GL_BLEND_SRC_RGB, iv + 2);
+    G(GetIntegerv)(GL_BLEND_DST_RGB, iv + 3);
+    G(GetIntegerv)(GL_BLEND_SRC_ALPHA, iv + 4);
+    G(GetIntegerv)(GL_BLEND_DST_ALPHA, iv + 5);
+    CHECK(iv[0] == GL_SRC_ALPHA && iv[1] == GL_ONE_MINUS_SRC_ALPHA && iv[2] == GL_SRC_ALPHA &&
+          iv[3] == GL_ONE_MINUS_SRC_ALPHA && iv[4] == GL_ONE && iv[5] == GL_ZERO);
+    G(GetFloatv)(GL_BLEND_COLOR, fv);
+    CHECK(G(GetError)() == GL_NO_ERROR && fv[0] == 0.25f && fv[1] == 0.5f && fv[2] == 1.0f && fv[3] == 0.0f);
+    draw();
+    CHECK(m3(NV50_3D_BLEND_ENABLE(0)) == 1 && m3(NV50_3D_BLEND_EQUATION_RGB) == 0x800b &&
+          m3(NV50_3D_BLEND_EQUATION_ALPHA) == 0x800b);
+    CHECK(m3(NV50_3D_BLEND_FUNC_SRC_RGB) == 0x4302 && m3(NV50_3D_BLEND_FUNC_DST_RGB) == 0x4303 &&
+          m3(NV50_3D_BLEND_FUNC_SRC_ALPHA) == 0x4001 && m3(NV50_3D_BLEND_FUNC_DST_ALPHA) == 0x4000);
+    CHECK(f3(NV50_3D_BLEND_COLOR(0)) == 0.25f && f3(NV50_3D_BLEND_COLOR(1)) == 0.5f &&
+          f3(NV50_3D_BLEND_COLOR(2)) == 1.0f && f3(NV50_3D_BLEND_COLOR(3)) == 0.0f);
+    /* the constant factors and squaring: 0x4000 | GL's number */
+    X(BlendFuncSeparate)(GL_CONSTANT_COLOR, GL_ONE_MINUS_CONSTANT_ALPHA, GL_SRC_COLOR, GL_DST_COLOR);
+    X(BlendEquation)(GL_FUNC_ADD);
+    draw();
+    CHECK(m3(NV50_3D_BLEND_EQUATION_RGB) == 0x8006 && m3(NV50_3D_BLEND_FUNC_SRC_RGB) == 0xc001 &&
+          m3(NV50_3D_BLEND_FUNC_DST_RGB) == 0xc004 && m3(NV50_3D_BLEND_FUNC_SRC_ALPHA) == 0x4300 &&
+          m3(NV50_3D_BLEND_FUNC_DST_ALPHA) == 0x4306);
+    /* MIN and MAX: ONE, ONE whatever the factors */
+    X(BlendEquation)(GL_MAX);
+    draw();
+    CHECK(m3(NV50_3D_BLEND_EQUATION_RGB) == 0x8008 && m3(NV50_3D_BLEND_EQUATION_ALPHA) == 0x8008 &&
+          m3(NV50_3D_BLEND_FUNC_SRC_RGB) == 0x4001 && m3(NV50_3D_BLEND_FUNC_DST_RGB) == 0x4001 &&
+          m3(NV50_3D_BLEND_FUNC_SRC_ALPHA) == 0x4001 && m3(NV50_3D_BLEND_FUNC_DST_ALPHA) == 0x4001);
+    /* glBlendFunc sets both pairs */
+    X(BlendEquation)(GL_FUNC_ADD);
+    G(BlendFunc)(GL_DST_ALPHA, GL_ONE);
+    G(GetIntegerv)(GL_BLEND_SRC_ALPHA, iv);
+    G(GetIntegerv)(GL_BLEND_DST_ALPHA, iv + 1);
+    CHECK(iv[0] == GL_DST_ALPHA && iv[1] == GL_ONE);
+    draw();
+    CHECK(m3(NV50_3D_BLEND_FUNC_SRC_ALPHA) == 0x4304 && m3(NV50_3D_BLEND_FUNC_DST_ALPHA) == 0x4001);
+    G(Disable)(GL_BLEND);
+    /* stencil wrap: GL's numbers through */
+    G(Enable)(GL_STENCIL_TEST);
+    G(StencilOp)(GL_INCR_WRAP, GL_DECR_WRAP, GL_INCR_WRAP);
+    CHECK(G(GetError)() == GL_NO_ERROR);
+    draw();
+    CHECK(m3(NV50_3D_STENCIL_FRONT_OP_FAIL) == 0x8507 && m3(NV50_3D_STENCIL_FRONT_OP_ZFAIL) == 0x8508 &&
+          m3(NV50_3D_STENCIL_FRONT_OP_ZPASS) == 0x8507);
+    G(StencilOp)(GL_KEEP, GL_DECR_WRAP + 1, GL_KEEP);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    G(GetIntegerv)(GL_STENCIL_PASS_DEPTH_FAIL, iv);
+    CHECK(iv[0] == GL_DECR_WRAP);
+    G(Disable)(GL_STENCIL_TEST);
+    CHECK(F.bad_headers == 0);
+    teardown();
+    /* at 1.3 without the rows: GL 1.1's tables, glBlendFunc's alone; the
+     * entries refuse what their rows bring (called through the table, as
+     * a list compiled under the rows would) */
+    setup_opts = 0;
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    if (!gl_has_blend_color() && !gl_has_blend_minmax() && !gl_has_stencil_wrap()) {
+        CHECK(gl_drv_get_proc("glBlendColorEXT") == NULL && gl_drv_get_proc("glBlendEquation") == NULL &&
+              gl_drv_get_proc("glBlendFuncSeparateEXT") == NULL);
+        G(BlendFunc)(GL_CONSTANT_COLOR, GL_ZERO);
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+        X(BlendEquation)(GL_MIN);
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+        X(BlendEquation)(GL_FUNC_ADD);
+        CHECK(G(GetError)() == GL_NO_ERROR);
+        G(GetIntegerv)(GL_BLEND_EQUATION, iv);
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+        G(GetFloatv)(GL_BLEND_COLOR, fv);
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+        G(GetIntegerv)(GL_BLEND_SRC_RGB, iv);
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+    }
+    teardown();
+}
+#undef X
 
 int main(void)
 {
@@ -745,5 +873,6 @@ int main(void)
     }
     teardown();
     wp5();
+    wp1();
     return done("test_gl_state");
 }

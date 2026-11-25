@@ -10,7 +10,8 @@
  * errors, GL_EXT_compiled_vertex_array's locked copies (made once, reused,
  * made again when the pointer changes, the ring goes round or an index
  * leaves the range; the arrays enabled after the lock copied every draw),
- * and draws too large for the ring drawn in pieces. */
+ * draws too large for the ring drawn in pieces, and GL 1.4's multiple
+ * draws. */
 #include "gltest.h"
 #include "ir/ir.h"
 #include <math.h>
@@ -799,6 +800,107 @@ static void big(void)
     CHECK(err() == GL_NO_ERROR);
 }
 
+/* GL 1.4's multiple draws (2.8; docs/plans/gl14-plan.md WP1): one draw a
+ * range whose count is above 0, in order, each as glDrawArrays' or
+ * glDrawElements' own; a count of 0 or below and a NULL index list skipped
+ * without an error (1.4's loop); a negative first that range's
+ * GL_INVALID_VALUE; a negative primcount GL_INVALID_VALUE and a bad mode or
+ * type GL_INVALID_ENUM with nothing drawn; inside glBegin/glEnd
+ * GL_INVALID_OPERATION; locked arrays reused */
+static u32 md_n, md_cnt[8], md_prim[8];
+static float md_x0[8];
+static s32 md_pos;
+
+static void md_draw(struct fake *f)
+{
+    if (md_n < 8) {
+        md_cnt[md_n] = f->draw.n;
+        md_prim[md_n] = f->draw.prim;
+        md_x0[md_n] = f->draw.n ? f->draw.attr[0][md_pos][0] : -1.0f;
+    }
+    md_n++;
+}
+
+static void multidraw(void)
+{
+    static float v[16][2];
+    static const GLint first[4] = { 0, 4, 8, 12 }, bad_first[2] = { -1, 4 };
+    static const GLsizei count[4] = { 4, 0, -2, 3 }, two[2] = { 3, 3 };
+    static const GLubyte ub[3] = { 9, 10, 11 };
+    static const GLushort us[3] = { 5, 6, 7 };
+    static const GLuint ui[3] = { 13, 14, 15 };
+    static const GLsizei ecount[3] = { 3, 3, 0 };
+    const GLvoid *pi[3];
+    GLenum types[3] = { GL_UNSIGNED_BYTE, GL_UNSIGNED_SHORT, GL_UNSIGNED_INT };
+    u32 i, t, reuse;
+    for (i = 0; i < 16; i++) {
+        v[i][0] = (float)i;
+        v[i][1] = (float)(i * 2);
+    }
+    G(DisableClientState)(GL_COLOR_ARRAY);
+    G(DisableClientState)(GL_TEXTURE_COORD_ARRAY);
+    G(VertexPointer)(2, GL_FLOAT, 0, v);
+    G(EnableClientState)(GL_VERTEX_ARRAY);
+    G(DrawArrays)(GL_POINTS, 0, 1);
+    G(Flush)();
+    md_pos = hw_of(IR_SEM_POSITION, 0);
+    CHECK(md_pos >= 0);
+    F.on_draw = md_draw;
+    md_n = 0;
+    X(MultiDrawArrays)(GL_TRIANGLE_STRIP, first, count, 4);
+    G(Flush)();
+    CHECK(err() == GL_NO_ERROR && md_n == 2 && md_cnt[0] == 4 && md_x0[0] == 0.0f && md_cnt[1] == 3 &&
+          md_x0[1] == 12.0f && md_prim[0] == GL_TRIANGLE_STRIP && md_prim[1] == GL_TRIANGLE_STRIP);
+    md_n = 0;
+    X(MultiDrawArraysEXT)(GL_LINES, bad_first, two, 2);
+    G(Flush)();
+    CHECK(err() == GL_INVALID_VALUE && md_n == 1 && md_cnt[0] == 2 && md_x0[0] == 4.0f);   /* GL_LINES: whole lines */
+    md_n = 0;
+    X(MultiDrawArrays)(GL_TRIANGLE_STRIP, first, count, 0);
+    X(MultiDrawArrays)(GL_TRIANGLE_STRIP, NULL, NULL, 3);
+    G(Flush)();
+    CHECK(err() == GL_NO_ERROR && md_n == 0);
+    X(MultiDrawArrays)(GL_TRIANGLE_STRIP, first, count, -1);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(MultiDrawArrays)(0x1234, first, count, 4);
+    CHECK(err() == GL_INVALID_ENUM);
+    for (t = 0; t < 3; t++) {
+        pi[0] = t == 0 ? (const GLvoid *)ub : t == 1 ? (const GLvoid *)us : (const GLvoid *)ui;
+        pi[1] = NULL;
+        pi[2] = pi[0];
+        md_n = 0;
+        X(MultiDrawElements)(GL_TRIANGLES, ecount, types[t], pi, 3);
+        G(Flush)();
+        CHECKF(err() == GL_NO_ERROR && md_n == 1 && md_cnt[0] == 3 && md_x0[0] == (t == 0 ? 9.0f : t == 1 ? 5.0f : 13.0f),
+               "type 0x%x: %u draws", types[t], md_n);
+    }
+    pi[0] = ub;
+    pi[1] = us;
+    md_n = 0;
+    X(MultiDrawElementsEXT)(GL_TRIANGLES, ecount, GL_FLOAT, pi, 2);
+    CHECK(err() == GL_INVALID_ENUM);
+    X(MultiDrawElements)(GL_TRIANGLES, ecount, GL_UNSIGNED_BYTE, pi, -1);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(MultiDrawElements)(GL_POLYGON + 1, ecount, GL_UNSIGNED_BYTE, pi, 1);
+    CHECK(err() == GL_INVALID_ENUM);
+    G(Begin)(GL_POINTS);
+    X(MultiDrawArrays)(GL_POINTS, first, count, 1);
+    X(MultiDrawElements)(GL_POINTS, ecount, GL_UNSIGNED_BYTE, pi, 1);
+    G(End)();
+    G(Flush)();
+    CHECK(err() == GL_INVALID_OPERATION && md_n == 0);
+    /* locked: the ranges inside the lock draw from its copy (made once) */
+    X(LockArraysEXT)(0, 16);
+    reuse = C->stat.lock_reuse;
+    md_n = 0;
+    X(MultiDrawArrays)(GL_TRIANGLE_STRIP, first, count, 4);
+    G(Flush)();
+    CHECK(err() == GL_NO_ERROR && md_n == 2 && md_x0[1] == 12.0f && C->stat.lock_reuse == reuse + 1);
+    X(UnlockArraysEXT)();
+    F.on_draw = NULL;
+    G(DisableClientState)(GL_VERTEX_ARRAY);
+}
+
 int main(void)
 {
     setup_opts = GL_OPT_EXT_TEST;       /* units, ranges and locks before their caps rows */
@@ -813,6 +915,7 @@ int main(void)
     kicked();
     copied_at_kick();
     big();
+    multidraw();
     CHECK(F.bad_headers == 0);
     teardown();
     /* without the option the extension entries and enums are there only

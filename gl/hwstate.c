@@ -298,9 +298,11 @@ static void zsa(struct pb *p, const struct gl_context *c)
  * nv50_screen.c sets it), and the constant colour into BLEND_COLOR(0..3)
  * (nv50_validate_blend_colour: the four floats). Under GL_MIN and GL_MAX
  * the factors play no part (4.1.7); the state tracker sends ONE, ONE
- * there (st_atom_blend.c "Min/max are special") and so does this: H1
- * (gl14-plan section 8) measured on the card whether it ignores them
- * itself. The colour mask a nibble a channel. The logic operation
+ * there (st_atom_blend.c "Min/max are special") and so does this, though
+ * the card ignores them itself (docs/plans/gl14-plan.md H1: gl-gpu
+ * blend14/minmax with the factors sent as given, ZERO/ZERO among them, 0
+ * failures at 32 and 16 bpp, forced FSAA 4x, a format's 4x and 8x; card
+ * B, 2026-11-25). The colour mask a nibble a channel. The logic operation
  * (state.c:177: LOGIC_OP_ENABLE, then GL's operation) takes blending's
  * place while GL_COLOR_LOGIC_OP is on (4.1.9) */
 static void blend(struct pb *p, const struct gl_context *c)
