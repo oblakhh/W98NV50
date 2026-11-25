@@ -145,6 +145,65 @@ int main(void)
         for (k = 0, i = 0; k < len; k++) i += x[k] == ' ';
         CHECKF(i == named, "%u names, %u of them known here", i, named);
     }
+    /* GL 1.4's twenty rows (docs/plans/gl14-plan.md 2, WP0): pending, in
+     * force under GL_OPT_EXT_TEST and never in GL_EXTENSIONS before their
+     * commit; the string with every one of them reported (in caps.c's
+     * order, after the rows of today) stays below 1024 bytes (the plan's
+     * 1015); the gates of 1.4's features follow the rows and the version */
+    {
+        static const char *const r14[20] = {
+            "GL_EXT_blend_color", "GL_EXT_blend_minmax", "GL_EXT_blend_subtract", "GL_EXT_blend_func_separate",
+            "GL_NV_blend_square", "GL_EXT_stencil_wrap", "GL_ARB_window_pos", "GL_EXT_multi_draw_arrays",
+            "GL_ARB_texture_mirrored_repeat", "GL_IBM_texture_mirrored_repeat", "GL_ARB_texture_env_crossbar",
+            "GL_ARB_point_parameters", "GL_EXT_point_parameters", "GL_EXT_secondary_color", "GL_EXT_fog_coord",
+            "GL_SGIS_generate_mipmap", "GL_ARB_depth_texture", "GL_ARB_shadow", "GL_SGIX_depth_texture",
+            "GL_SGIX_shadow" };
+        const char *x = (const char *)G(GetString)(GL_EXTENSIONS);
+        u32 k, opt, len = (u32)strlen(x), more = 0, reported = 0;
+        for (k = 0; k < 20; k++) {
+            char word[64];
+            sprintf(word, "%s ", r14[k]);
+            if (strstr(x, word)) reported++;
+            else more += (u32)strlen(word);
+        }
+        printf("test_gl_table: GL_EXTENSIONS %u bytes, %u with GL 1.4's rows (%u of 20 reported)\n", len, len + more,
+               reported);
+        CHECKF(len + more < 1024, "GL_EXTENSIONS with GL 1.4's rows: %u bytes", len + more);
+        CHECK(reported == 20 || len + more == 1015);
+        for (opt = 0; opt < 2; opt++) {
+            int on;
+            if (opt) gl_scr.options |= GL_OPT_EXT_TEST;
+            for (k = 0; k < 20; k++) {
+                char word[64];
+                sprintf(word, "%s ", r14[k]);
+                CHECKF(gl_caps_has_ext(r14[k]) == (opt || strstr(x, word) != NULL), "%s in force (option %u)", r14[k],
+                       opt);
+            }
+            CHECK(!strcmp((const char *)G(GetString)(GL_EXTENSIONS), x));
+            /* each gate: its rows or version 14 (D15); GL_SGIX_shadow's by its row */
+#define R(n) gl_caps_has_ext(r14[n])
+            on = gl_caps_core(14);
+            CHECKF(gl_has_blend_color() == (R(0) || on) && gl_has_blend_minmax() == (R(1) || on) &&
+                   gl_has_blend_subtract() == (R(2) || on) && gl_has_blend_fsep() == (R(3) || on) &&
+                   gl_has_blend_square() == (R(4) || on) && gl_has_stencil_wrap() == (R(5) || on) &&
+                   gl_has_window_pos() == (R(6) || on) && gl_has_multidraw() == (R(7) || on) &&
+                   gl_has_mirror() == (R(8) || R(9) || on) && gl_has_crossbar() == (R(10) || on) &&
+                   gl_has_point_param() == (R(11) || R(12) || on) && gl_has_scolor() == (R(13) || on) &&
+                   gl_has_fogcoord() == (R(14) || on) && gl_has_genmip() == (R(15) || on) &&
+                   gl_has_depth_tex() == (R(16) || R(18) || on) && gl_has_shadow() == (R(17) || on) &&
+                   gl_has_sgix_shadow() == R(19), "GL 1.4's gates (option %u)", opt);
+            CHECK((gl_drv_get_proc("glBlendColorEXT") != NULL) == R(0) &&
+                  (gl_drv_get_proc("glWindowPos2iARB") != NULL) == R(6) &&
+                  (gl_drv_get_proc("glBlendEquationEXT") != NULL) == (R(1) || R(2)) &&
+                  (gl_drv_get_proc("glBlendColor") != NULL) == on);
+            /* no row reported and 1.3 in force: none of 1.4 without the option */
+            if (!opt && !reported && !on) CHECK(!gl_has_blend_color() && !gl_has_scolor() && !gl_has_depth_tex());
+            if (opt) CHECK(gl_has_blend_color() && gl_has_scolor() && gl_has_depth_tex() && gl_has_sgix_shadow());
+#undef R
+        }
+        gl_scr.options &= ~GL_OPT_EXT_TEST;
+        CHECK(gl_has_lod_bias());       /* GL_EXT_texture_lod_bias, reported */
+    }
     /* the extension entries of glext.in: all there, handed out exactly
      * while their extension is reported (pending: test_gl_arrays, under
      * GL_OPT_EXT_TEST) */

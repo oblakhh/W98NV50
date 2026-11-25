@@ -413,8 +413,45 @@ static const struct gl_ext exts[] = {
  * WGL_ARB_pixel_format (their functions gl32's, answered by
  * DrvGetProcAddress while a row is in force), WGL_ARB_multisample and
  * GL_ARB_multisample, each moved into exts[] in a commit of its own in
- * the plan's MV step, the nine formats with samples into pfs[] in one */
+ * the plan's MV step, the nine formats with samples into pfs[] in one.
+ * Since docs/plans/gl14-plan.md WP0 the twenty names of GL 1.4's features
+ * (its section 2), ahead of their code: each the same code as its core
+ * feature (gl_int.h's gl_has_* gates: its rows or version 14), its entries
+ * glext.in's EXT/ARB names; each row moves into exts[] in a commit of its
+ * own once its scene passes on the card and in the guest, whatever the
+ * version, in this order (GL_EXTENSIONS grows from 571 to 1015 bytes, 978
+ * without the SGIX pair; the SGIX pair last, so that a program that cuts
+ * the string loses only them) */
 static const struct gl_ext pending[] = {
+    /* WP1: blending (4.1.7), stencil wrap (4.1.5), the window position
+     * (2.12), multiple draws (2.8) */
+    { "GL_EXT_blend_color", "blend14/color", NULL, X_GL },
+    { "GL_EXT_blend_minmax", "blend14/minmax", NULL, X_GL },
+    { "GL_EXT_blend_subtract", "blend14/subtract", NULL, X_GL },
+    { "GL_EXT_blend_func_separate", "blend14/separate", NULL, X_GL },
+    { "GL_NV_blend_square", "blend14/square", NULL, X_GL },
+    { "GL_EXT_stencil_wrap", "swrap", NULL, X_GL },
+    { "GL_ARB_window_pos", "wpos", NULL, X_GL },
+    { "GL_EXT_multi_draw_arrays", "mdraw", NULL, X_GL },
+    /* WP2: mirrored repeat (3.8.7; the IBM name first to give way if a
+     * later name would cross the 1024-byte bound), the crossbar (3.8.13) */
+    { "GL_ARB_texture_mirrored_repeat", "tex14/mirror", NULL, X_GL },
+    { "GL_IBM_texture_mirrored_repeat", "tex14/mirror", NULL, X_GL },
+    { "GL_ARB_texture_env_crossbar", "tex14/crossbar", NULL, X_GL },
+    /* WP4: point parameters (3.3) */
+    { "GL_ARB_point_parameters", "point14/atten", NULL, X_GL },
+    { "GL_EXT_point_parameters", "point14/atten", NULL, X_GL },
+    /* WP5: the secondary colour (2.7, 2.8, 3.9), the fog coordinate (3.10) */
+    { "GL_EXT_secondary_color", "scolor/sum", NULL, X_GL },
+    { "GL_EXT_fog_coord", "fogcoord/coord", NULL, X_GL },
+    /* WP6: mipmap generation (3.8.8) */
+    { "GL_SGIS_generate_mipmap", "genmip/2d", NULL, X_GL },
+    /* WP7: depth textures (3.8.1) and shadows (3.8.14; GL_ARB_shadow only
+     * together with GL_ARB_depth_texture), the SGIX names of both */
+    { "GL_ARB_depth_texture", "depthtex/sample", NULL, X_GL },
+    { "GL_ARB_shadow", "shadow/compare", NULL, X_GL },
+    { "GL_SGIX_depth_texture", "shadow/sgix", NULL, X_GL },
+    { "GL_SGIX_shadow", "shadow/sgix", NULL, X_GL },
     { NULL, NULL, NULL, X_GL },
 };
 
