@@ -103,6 +103,7 @@ struct icd_win {
     struct nv50_flip_rule rule;         /* the last swap's, logged when it changes */
     DWORD swaps, copied, dropped, hidden, fronts, late;
     DWORD vs_waits, vs_slow, vs_missed; /* vsync: waits; the program later than its blank; the poll missed the blank */
+    DWORD vs_after;                     /* vsync: copies just after a blank the poll stepped over (win_blank) */
     DWORD user_ms;                      /* the longest a swap spent in USER and GDI since the last screen report */
     DWORD copy_tick;                    /* GetTickCount at the last copy (the generation line: what was written how late) */
 };
@@ -266,9 +267,9 @@ static void win_stats(const struct icd_win *w)
 {
     if (w->swaps || w->fronts)
         glv_log("window %lx: %lu swaps and %lu front presents: %lu copied, %lu dropped, %lu with nothing visible; "
-                "vsync: %lu waits, %lu with the program later than its blank, %lu blanks missed by the poll, %lu that saw "
-                "no blank", (DWORD)w->hwnd, w->swaps, w->fronts, w->copied, w->dropped, w->hidden, w->vs_waits, w->vs_slow,
-                w->vs_missed, w->late);
+                "vsync: %lu waits, %lu with the program later than its blank, %lu blanks missed by the poll, %lu copies "
+                "just after a blank the poll stepped over, %lu that saw no blank", (DWORD)w->hwnd, w->swaps, w->fronts,
+                w->copied, w->dropped, w->hidden, w->vs_waits, w->vs_slow, w->vs_missed, w->vs_after, w->late);
 }
 
 static void win_drop(struct icd_win *w)
@@ -686,13 +687,23 @@ static u32 win_region(struct icd_win *w, HDC hdc, POINT *origin, struct gl_rect 
  * Polls with Sleep(0) while more than half a frame is left, without it
  * from there and for the blank itself. A
  * display that shows no blank within the frames asked for and two more is
- * said once a window and counted (rule 7 in small). */
+ * said once a window and counted (rule 7 in small).
+ *
+ * The blank is short (natively 35 of 1235 lines, 0.47 ms, with 1024x768
+ * scaled to 1600x1200) and a poll can lose the processor for longer
+ * inside a game (0.5 to 2.7 ms on the way back from the VxD, the Serious
+ * Sam demos in the reference VM, gl/design.md section 6): a poll that
+ * steps over the blank it was due for, or comes just after it, and finds
+ * the raster within the first sixteenth of the frame's lines past the
+ * blank copies at once (the copy, 45 times faster than the raster, can
+ * only tear the picture's top sixteenth for that one refresh) instead of
+ * holding the frame for a whole refresh more. */
 static void win_blank(struct icd_win *w, const struct nv50_screen *s, const struct nv50_scanout_status_out *first, u32 takes)
 {
     struct nv50_scanout_status_out st = *first;
     u64 frame = first->frame_us, t0 = glv_time_us(), now = t0, target, limit = t0 + (u64)(takes + 2) * frame + 50000u;
-    u64 now0;
-    u32 start, end, since;
+    u64 now0, t_prev = 0;
+    u32 start, end, since, prev = 0, polls = 0;
     target = w->t_blank ? w->t_blank + (u64)takes * frame - frame / 8 : 0;
     while (now < target && now < limit) {
         /* a yield can cost a time slice when another thread is ready (a
@@ -724,6 +735,21 @@ static void win_blank(struct icd_win *w, const struct nv50_screen *s, const stru
             }
             return;
         }
+        /* just past the blank: stepped over it since the last poll (the
+         * raster went back up within a refresh), or the first poll came
+         * just after the blank it was due for (from its start through the
+         * window) */
+        if (st.line - end < st.total / 16 &&
+            (polls ? st.line < prev && now - t_prev < frame
+                   : target && now0 <= target + frame / 8 + (u64)(st.total - start + end + st.total / 16) * frame / st.total)) {
+            since = st.line + st.total - start;
+            w->t_blank = now - (u64)since * st.frame_us / st.total;
+            w->vs_after++;
+            return;
+        }
+        prev = st.line;
+        t_prev = now;
+        polls++;
         if (now >= limit) break;
     }
     if (!w->late++)

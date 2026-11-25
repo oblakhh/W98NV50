@@ -781,7 +781,22 @@ channels is needed. Windowed and full screen are one path. Per swap
    blanks are counted by time from the last one's start and taken again
    from the line counter at every copy; the poll yields (`Sleep(0)`) only
    while half a frame is left. A 1024x768 copy is short against the
-   blank (0.37 ms on card B, `docs/hw/3d.md`).
+   blank (0.37 ms on card B, `docs/hw/3d.md`). A poll that steps over
+   the blank it was due for (the raster back up within a refresh between
+   two reads) or comes just after it, and finds the raster within the
+   first sixteenth of the frame's lines past the blank, copies at once:
+   the copy, about 45 times faster than the raster, can tear only that
+   top sixteenth of the picture for one refresh, where waiting would show
+   the old frame a whole refresh more. Inside a game a read of the line
+   counter can lose the processor for longer than the blank: in the
+   Serious Sam TSE demo at 1024x768 with vsync, gaps of 0.06 to 2.7 ms
+   between two reads on the way back from the VxD made 67 of 14293 swaps
+   (0.47 %) step over their blank and show their frame for two refreshes;
+   with the late copy 6 of 16565 did, and 54 copied 0 to 57 lines
+   (median 8) after the blank; `gldemo` alone misses none in 3599 (card
+   B, the reference VM, a profiling build, 2026-11-25; `docs/compat.md`
+   "The Serious Sam demos: the revolver's flash and the dips"). The
+   window's count line gives these copies beside the missed blanks.
 3. **The visible region**: `GetRandomRgn(hdc, rgn, SYSRGN)` and
    `GetRegionData`, which Windows 98 answers in the DC's coordinates
    (`docs/ddi/runtime.md` 15a), moved by `GetDCOrgEx` to the drawable's;
@@ -1101,7 +1116,8 @@ OpenGL".
   lock's count (`_ConfirmWin16Lock`): its first four calls, then at powers of
   two; all with `GlLog` = 1. The swap logs every change of the rule
   and of the screen's generation and, when a window or the GL goes, its
-  counts (swaps, copies, dropped frames, blanks missed).
+  counts (swaps, copies, dropped frames, blanks missed, copies just after
+  a blank the poll stepped over).
 - Each export runs inside a small frame at `fs:[0]` whose handler logs
   `gl: FAULT in DrvX: code, address, nv50gl+offset, registers` and passes
   the fault on to the application: nothing is answered or unwound (it is

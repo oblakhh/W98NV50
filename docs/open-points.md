@@ -634,12 +634,18 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   anisotropy bits is not measured. Closes when: measured on the card and
   recorded in `docs/hw/3d.md`. Evidence: `gl/design.md` 12.
 - **To verify: the swap's vsync wait on the test PC.** The ICD polls the
-  line counter for the blank (35 of 1235 lines natively, 0.47 ms); in
-  the VM under host load one Quake 2 run made 40.5 fps instead of 60
-  (279 of 883 blanks missed). Closes when: a run on the test PC shows no
-  missed blanks, or, if it does, the copy also starts in the picture's
-  first lines or the VxD gets a vertical-blank interrupt. Evidence:
-  `gl/design.md` 6.
+  line counter for the blank (35 of 1235 lines natively, 0.47 ms), and a
+  poll that steps over it copies within the first sixteenth of the frame
+  past it (a tear in the picture's top sixteenth at most). In the VM one
+  Quake 2 run under host load made 40.5 fps instead of 60 (279 of 883
+  blanks missed, before the late copy); the Serious Sam TSE demo with
+  vsync held 0.04 % of its frames a refresh more with the late copy
+  against 0.47 % without, and 54 of 16565 copies went after the blank.
+  Closes when: a run on the test PC shows no missed blanks and no late
+  copies, or the copy waits for the blank on the GPU (a vertical-blank
+  interrupt in the VxD releasing a semaphore the channel acquires: no
+  poll, no tear). Evidence: `gl/design.md` 6; `docs/compat.md` "The
+  Serious Sam demos: the revolver's flash and the dips".
 - **Forced FSAA, not done or not judged**: a resolve straight into the
   window (one pass less; the copy is 0.37 ms a frame at 1024x768x32 on
   card B, about 5 % of Quake III's frame at 4x); point and line
