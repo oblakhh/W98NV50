@@ -242,7 +242,9 @@ static void s_get_all(struct gls *e)
     matrix_noted = 0;
     for (i = 0; i < GT_ROWS; i++) {
         int r;
-        if (gt_rows[i].ver > e->core) continue;     /* a later version's name (gls.core) */
+        /* a later version's name (gls.core), unless the extension row
+         * that also brings it is named (gettab.h GT_ROWEXT) */
+        if (gt_rows[i].ver > e->core && !(gt_rows[i].ext && gls_has_ext(e, gt_rows[i].ext))) continue;
         r = one(e, &gt_rows[i], open, &limits);
         if (r > 0) right++;
         else if (r == 0) wrong++;

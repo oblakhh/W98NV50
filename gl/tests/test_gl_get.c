@@ -141,6 +141,13 @@ static void set_cap(GLenum p, int on)
     }
 }
 
+/* a row's name is in force: its version, or the extension row that also
+ * brings it (gettab.h GT_ROWEXT) */
+static int row_in_force(const struct gt_row *r)
+{
+    return gl_caps_core(r->ver) || (r->ext && gl_caps_has_ext(r->ext));
+}
+
 /* the names of gettab.h on a new context */
 static void walk(void)
 {
@@ -150,7 +157,7 @@ static void walk(void)
         struct gt_row cf;
         GLdouble d[20];
         double x[16];
-        if (!gl_caps_core(r->ver)) {    /* a later version's name: scan() expects no answer */
+        if (!row_in_force(r)) {         /* a later version's name: scan() expects no answer */
             later++;
             continue;
         }
@@ -209,7 +216,7 @@ static int in_table(GLenum p)
     u32 i;
     if (p == GL_LOGIC_OP) return 1;     /* GL_INDEX_LOGIC_OP's value */
     for (i = 0; i < GT_ROWS; i++)
-        if (gt_rows[i].pname == p && gl_caps_core(gt_rows[i].ver)) return 1;
+        if (gt_rows[i].pname == p && row_in_force(&gt_rows[i])) return 1;
     return 0;
 }
 

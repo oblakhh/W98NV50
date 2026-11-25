@@ -15,10 +15,13 @@
  * glGetPointerv, glGetString) are not here: those commands have their
  * own tests. Extension names are not GL 1.1's.
  *
- * Each row has the version that names it (11, 12, 13; docs/history/plans/gl13-plan.md
+ * Each row has the version that names it (11, 12, 13, 14; docs/history/plans/gl13-plan.md
  * 3.7): the walks judge the rows up to the version in force and count a
  * later row's name as one no answer may come for. The rows of GL 1.2 and
- * 1.3 follow GL 1.1's under their own GT_ROWVER (WP5, WP6).
+ * 1.3 follow GL 1.1's under their own GT_ROWVER (WP5, WP6), GL 1.4's under
+ * 14 with the extension row that also brings each (GT_ROWEXT;
+ * docs/plans/gl14-plan.md 3.7): such a row is judged while the version or
+ * the row is in force.
  *
  * Plain data: no GL calls, no C runtime (gltest links none).
  */
@@ -80,18 +83,22 @@ struct gt_row {
     GLenum pname;
     const char *name;
     unsigned char n, type, owner, flags;
-    unsigned char ver;      /* the version that names it: 11, 12, 13 */
+    unsigned char ver;      /* the version that names it: 11, 12, 13, 14 */
+    const char *ext;        /* an extension row that brings the name before its version (GL_EXTENSIONS's
+                             * name; gl_caps_has_ext), or NULL */
     double v[4];
 };
 
-/* the rows take the version GT_ROWVER stands for where they are written */
+/* the rows take the version GT_ROWVER and the extension row GT_ROWEXT stand
+ * for where they are written (GT_ROWEXT: NULL but in GL 1.4's rows below) */
 #define GT_ROWVER 11
-#define GT_ONE(p, t, o, f, a)            { p, #p, 1, t, o, f, GT_ROWVER, { a, 0, 0, 0 } }
-#define GT_TWO(p, t, o, f, a, b)         { p, #p, 2, t, o, f, GT_ROWVER, { a, b, 0, 0 } }
-#define GT_THREE(p, t, o, f, a, b, c)    { p, #p, 3, t, o, f, GT_ROWVER, { a, b, c, 0 } }
-#define GT_FOUR(p, t, o, f, a, b, c, d)  { p, #p, 4, t, o, f, GT_ROWVER, { a, b, c, d } }
-#define GT_ENABLE(p, o, on)              { p, #p, 1, GT_B, o, GT_CAP, GT_ROWVER, { on, 0, 0, 0 } }
-#define GT_MATRIX(p, f)                  { p, #p, 16, GT_X, GO_GET, f, GT_ROWVER, { 0, 0, 0, 0 } }
+#define GT_ROWEXT NULL
+#define GT_ONE(p, t, o, f, a)            { p, #p, 1, t, o, f, GT_ROWVER, GT_ROWEXT, { a, 0, 0, 0 } }
+#define GT_TWO(p, t, o, f, a, b)         { p, #p, 2, t, o, f, GT_ROWVER, GT_ROWEXT, { a, b, 0, 0 } }
+#define GT_THREE(p, t, o, f, a, b, c)    { p, #p, 3, t, o, f, GT_ROWVER, GT_ROWEXT, { a, b, c, 0 } }
+#define GT_FOUR(p, t, o, f, a, b, c, d)  { p, #p, 4, t, o, f, GT_ROWVER, GT_ROWEXT, { a, b, c, d } }
+#define GT_ENABLE(p, o, on)              { p, #p, 1, GT_B, o, GT_CAP, GT_ROWVER, GT_ROWEXT, { on, 0, 0, 0 } }
+#define GT_MATRIX(p, f)                  { p, #p, 16, GT_X, GO_GET, f, GT_ROWVER, GT_ROWEXT, { 0, 0, 0, 0 } }
 
 static const struct gt_row gt_rows[] = {
     /* table 6.5: current values and associated data */
@@ -215,7 +222,7 @@ static const struct gt_row gt_rows[] = {
     GT_ENABLE(GL_BLEND, GO_GET, 0),
     GT_ONE(GL_BLEND_SRC, GT_E, GO_GET, 0, GL_ONE),
     GT_ONE(GL_BLEND_DST, GT_E, GO_GET, 0, GL_ZERO),
-    { GL_DITHER, "GL_DITHER", 1, GT_B, GO_GET, GT_CAP | GT_VAR, GT_ROWVER, { 1, 0, 0, 0 } },
+    { GL_DITHER, "GL_DITHER", 1, GT_B, GO_GET, GT_CAP | GT_VAR, GT_ROWVER, GT_ROWEXT, { 1, 0, 0, 0 } },
     GT_ENABLE(GL_INDEX_LOGIC_OP, GO_GET, 0),    /* also GL_LOGIC_OP, the same value */
     GT_ENABLE(GL_COLOR_LOGIC_OP, GO_GET, 0),
     GT_ONE(GL_LOGIC_OP_MODE, GT_E, GO_RASTER, 0, GL_COPY),
@@ -421,9 +428,25 @@ static const struct gt_row gt_rows[] = {
     GT_ONE(GL_MAX_TEXTURE_UNITS, GT_I, GO_CAPS, GT_MIN, 2),
     GT_ONE(GL_MAX_CUBE_MAP_TEXTURE_SIZE, GT_I, GO_CAPS, GT_MIN, 16),
     GT_ONE(GL_NUM_COMPRESSED_TEXTURE_FORMATS, GT_I, GO_GET, GT_MIN, 0),
-    { GL_COMPRESSED_TEXTURE_FORMATS, "GL_COMPRESSED_TEXTURE_FORMATS", 0, GT_E, GO_GET, 0, GT_ROWVER, { 0, 0, 0, 0 } },
+    { GL_COMPRESSED_TEXTURE_FORMATS, "GL_COMPRESSED_TEXTURE_FORMATS", 0, GT_E, GO_GET, 0, GT_ROWVER, GT_ROWEXT, { 0, 0, 0, 0 } },
     GT_ONE(GL_SAMPLE_BUFFERS, GT_I, GO_GET, GT_DRAW, 0),
     GT_ONE(GL_SAMPLES, GT_I, GO_GET, GT_DRAW, 0),
+    /* GL 1.4's names (docs/plans/gl14-plan.md 3.7): every glGet and
+     * glIsEnabled name of 1.4's tables 6.5-6.33 that 1.3's lack, each under
+     * the extension row that also brings it (the walks judge it while the
+     * version or the row is in force), added by the package that answers
+     * it and by WP8's audit. Not rows: the texture objects' new values
+     * (glGetTexParameter's), GL_TEXTURE_DEPTH_SIZE (glGetTexLevelParameter's),
+     * the arrays' pointers (glGetPointerv's), the imaging subset's other
+     * names (D1) */
+#undef GT_ROWVER
+#define GT_ROWVER 14
+#undef GT_ROWEXT
+#define GT_ROWEXT "GL_EXT_secondary_color"
+    /* 1.4 table 6.9: the colour sum (3.9; the enable WP0 made, GL_FOG_BIT; WP5 draws it) */
+    GT_ENABLE(GL_COLOR_SUM, GO_GET, 0),
+#undef GT_ROWEXT
+#define GT_ROWEXT NULL
 };
 #define GT_ROWS (sizeof gt_rows / sizeof gt_rows[0])
 

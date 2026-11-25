@@ -231,6 +231,26 @@ static const struct { const char *name; unsigned off; } vnames[] = {
     B(GetCompressedTexImageARB),
     /* GL_ARB_multisample's name (docs/history/plans/msaa-plan.md 3.4): NULL while its row is not given */
     B(SampleCoverageARB),
+    /* GL 1.4's core entries, then its extensions' names (docs/plans/gl14-plan.md 3.7) */
+    B(BlendFuncSeparate), B(MultiDrawArrays), B(MultiDrawElements), B(PointParameterf), B(PointParameterfv),
+    B(PointParameteri), B(PointParameteriv), B(FogCoordf), B(FogCoordfv), B(FogCoordd), B(FogCoorddv),
+    B(FogCoordPointer), B(SecondaryColor3b), B(SecondaryColor3bv), B(SecondaryColor3d), B(SecondaryColor3dv),
+    B(SecondaryColor3f), B(SecondaryColor3fv), B(SecondaryColor3i), B(SecondaryColor3iv), B(SecondaryColor3s),
+    B(SecondaryColor3sv), B(SecondaryColor3ub), B(SecondaryColor3ubv), B(SecondaryColor3ui), B(SecondaryColor3uiv),
+    B(SecondaryColor3us), B(SecondaryColor3usv), B(SecondaryColorPointer), B(WindowPos2d), B(WindowPos2dv),
+    B(WindowPos2f), B(WindowPos2fv), B(WindowPos2i), B(WindowPos2iv), B(WindowPos2s), B(WindowPos2sv), B(WindowPos3d),
+    B(WindowPos3dv), B(WindowPos3f), B(WindowPos3fv), B(WindowPos3i), B(WindowPos3iv), B(WindowPos3s), B(WindowPos3sv),
+    B(BlendColor), B(BlendEquation), B(BlendColorEXT), B(BlendEquationEXT), B(BlendFuncSeparateEXT), B(FogCoordfEXT),
+    B(FogCoordfvEXT), B(FogCoorddEXT), B(FogCoorddvEXT), B(FogCoordPointerEXT), B(MultiDrawArraysEXT),
+    B(MultiDrawElementsEXT), B(PointParameterfARB), B(PointParameterfvARB), B(PointParameterfEXT),
+    B(PointParameterfvEXT), B(SecondaryColor3bEXT), B(SecondaryColor3bvEXT), B(SecondaryColor3dEXT),
+    B(SecondaryColor3dvEXT), B(SecondaryColor3fEXT), B(SecondaryColor3fvEXT), B(SecondaryColor3iEXT),
+    B(SecondaryColor3ivEXT), B(SecondaryColor3sEXT), B(SecondaryColor3svEXT), B(SecondaryColor3ubEXT),
+    B(SecondaryColor3ubvEXT), B(SecondaryColor3uiEXT), B(SecondaryColor3uivEXT), B(SecondaryColor3usEXT),
+    B(SecondaryColor3usvEXT), B(SecondaryColorPointerEXT), B(WindowPos2dARB), B(WindowPos2dvARB), B(WindowPos2fARB),
+    B(WindowPos2fvARB), B(WindowPos2iARB), B(WindowPos2ivARB), B(WindowPos2sARB), B(WindowPos2svARB), B(WindowPos3dARB),
+    B(WindowPos3dvARB), B(WindowPos3fARB), B(WindowPos3fvARB), B(WindowPos3iARB), B(WindowPos3ivARB), B(WindowPos3sARB),
+    B(WindowPos3svARB),
 };
 #undef B
 
@@ -9912,6 +9932,19 @@ static const struct {
     { gls_scenes_s3tc, gls_reset_s3tc },
     /* multisample pixel formats (docs/history/plans/msaa-plan.md 3.6, 5) */
     { gls_scenes_msaa, gls_reset_msaa },
+    /* GL 1.4 (docs/plans/gl14-plan.md 3.7, 5) */
+    { gls_scenes_blend14, gls_reset_blend14 },
+    { gls_scenes_swrap, gls_reset_swrap },
+    { gls_scenes_wpos, gls_reset_wpos },
+    { gls_scenes_mdraw, gls_reset_mdraw },
+    { gls_scenes_tex14, gls_reset_tex14 },
+    { gls_scenes_point14, gls_reset_point14 },
+    { gls_scenes_scolor, gls_reset_scolor },
+    { gls_scenes_fogcoord, gls_reset_fogcoord },
+    { gls_scenes_genmip, gls_reset_genmip },
+    { gls_scenes_depthtex, gls_reset_depthtex },
+    { gls_scenes_shadow, gls_reset_shadow },
+    { gls_scenes_core14, gls_reset_core14 },
 };
 
 static void pkg_resets(struct gls *e)
@@ -9950,6 +9983,23 @@ static int version_of(const GLubyte *s)
     minor = s[2] - '0';
     if (major > 1 || minor >= 4) return 14;
     return minor == 3 ? 13 : minor == 2 ? 12 : 11;
+}
+
+/* is `name` a word of GL_EXTENSIONS (compared as it is walked: gltest has
+ * no strlen) */
+int gls_has_ext(struct gls *e, const char *name)
+{
+    const char *s = (const char *)e->gl.GetString(GL_EXTENSIONS);
+    unsigned i;
+    if (!s || !name) return 0;
+    while (*s) {
+        while (*s == ' ') s++;
+        for (i = 0; s[i] && s[i] != ' ' && s[i] == name[i]; i++) {
+        }
+        if ((!s[i] || s[i] == ' ') && !name[i] && i) return 1;
+        while (*s && *s != ' ') s++;
+    }
+    return 0;
 }
 
 int gls_core(struct gls *e, int v)

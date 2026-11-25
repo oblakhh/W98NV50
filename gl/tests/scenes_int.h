@@ -51,6 +51,19 @@ extern const struct gls_scene gls_scenes_tex13[];       /* WP7: tex13 */
 extern const struct gls_scene gls_scenes_s3tc[];        /* WP2, WP3: s3tc */
 /* multisample pixel formats (docs/history/plans/msaa-plan.md 3.6, 5): empty until its WP2 fills it */
 extern const struct gls_scene gls_scenes_msaa[];        /* WP2: msaa */
+/* GL 1.4 (docs/plans/gl14-plan.md 3.7, 5): empty until their packages fill them */
+extern const struct gls_scene gls_scenes_blend14[];     /* WP1: blend14 */
+extern const struct gls_scene gls_scenes_swrap[];       /* WP1: swrap */
+extern const struct gls_scene gls_scenes_wpos[];        /* WP1: wpos */
+extern const struct gls_scene gls_scenes_mdraw[];       /* WP1: mdraw */
+extern const struct gls_scene gls_scenes_tex14[];       /* WP2: tex14 */
+extern const struct gls_scene gls_scenes_point14[];     /* WP4: point14 */
+extern const struct gls_scene gls_scenes_scolor[];      /* WP5: scolor */
+extern const struct gls_scene gls_scenes_fogcoord[];    /* WP5: fogcoord */
+extern const struct gls_scene gls_scenes_genmip[];      /* WP6: genmip */
+extern const struct gls_scene gls_scenes_depthtex[];    /* WP7: depthtex */
+extern const struct gls_scene gls_scenes_shadow[];      /* WP7: shadow */
+extern const struct gls_scene gls_scenes_core14[];      /* WP8: core14 */
 void gls_reset_list(struct gls *e);
 void gls_reset_attrib(struct gls *e);
 void gls_reset_pixel(struct gls *e);
@@ -68,12 +81,29 @@ void gls_reset_core13(struct gls *e);
 void gls_reset_tex13(struct gls *e);
 void gls_reset_s3tc(struct gls *e);
 void gls_reset_msaa(struct gls *e);
+void gls_reset_blend14(struct gls *e);
+void gls_reset_swrap(struct gls *e);
+void gls_reset_wpos(struct gls *e);
+void gls_reset_mdraw(struct gls *e);
+void gls_reset_tex14(struct gls *e);
+void gls_reset_point14(struct gls *e);
+void gls_reset_scolor(struct gls *e);
+void gls_reset_fogcoord(struct gls *e);
+void gls_reset_genmip(struct gls *e);
+void gls_reset_depthtex(struct gls *e);
+void gls_reset_shadow(struct gls *e);
+void gls_reset_core14(struct gls *e);
 
-/* may a scene use GL version v (12, 13): v <= e->core (gls.core); if not,
+/* may a scene use GL version v (12, 13, 14): v <= e->core (gls.core); if not,
  * one "info ... not offered" line and 0, and the scene returns without a
  * check. The extension rows' scenes ask their row's entries instead (NULL
  * from gls_bind_ext: the row is not given) */
 int gls_core(struct gls *e, int v);
+/* is `name` a word of the GL_EXTENSIONS the GL gives (a reported row; a
+ * pending one is in force under GL_OPT_EXT_TEST without being named: a
+ * scene of a row probes its feature, as scenes_s3tc.c's do, and fails only
+ * where the name is given and the feature refused) */
+int gls_has_ext(struct gls *e, const char *name);
 
 /* ------------------------------------------------------------ judging */
 

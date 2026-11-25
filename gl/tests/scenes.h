@@ -441,6 +441,104 @@ struct gls_gl {
     /* GL_ARB_multisample's name of glSampleCoverage (docs/history/plans/msaa-plan.md
      * 3.4), bound the same way: NULL while its row is not given */
     gl_pfn_SampleCoverageARB SampleCoverageARB;
+    /* GL 1.4's 47 core entries (docs/plans/gl14-plan.md 3.7), bound the
+     * same way: NULL while 1.4 is not in force; then its extensions' 47
+     * names, NULL while the row is not given (glBlendEquationEXT: either
+     * blend equation row) */
+    gl_pfn_BlendFuncSeparate BlendFuncSeparate;
+    gl_pfn_MultiDrawArrays MultiDrawArrays;
+    gl_pfn_MultiDrawElements MultiDrawElements;
+    gl_pfn_PointParameterf PointParameterf;
+    gl_pfn_PointParameterfv PointParameterfv;
+    gl_pfn_PointParameteri PointParameteri;
+    gl_pfn_PointParameteriv PointParameteriv;
+    gl_pfn_FogCoordf FogCoordf;
+    gl_pfn_FogCoordfv FogCoordfv;
+    gl_pfn_FogCoordd FogCoordd;
+    gl_pfn_FogCoorddv FogCoorddv;
+    gl_pfn_FogCoordPointer FogCoordPointer;
+    gl_pfn_SecondaryColor3b SecondaryColor3b;
+    gl_pfn_SecondaryColor3bv SecondaryColor3bv;
+    gl_pfn_SecondaryColor3d SecondaryColor3d;
+    gl_pfn_SecondaryColor3dv SecondaryColor3dv;
+    gl_pfn_SecondaryColor3f SecondaryColor3f;
+    gl_pfn_SecondaryColor3fv SecondaryColor3fv;
+    gl_pfn_SecondaryColor3i SecondaryColor3i;
+    gl_pfn_SecondaryColor3iv SecondaryColor3iv;
+    gl_pfn_SecondaryColor3s SecondaryColor3s;
+    gl_pfn_SecondaryColor3sv SecondaryColor3sv;
+    gl_pfn_SecondaryColor3ub SecondaryColor3ub;
+    gl_pfn_SecondaryColor3ubv SecondaryColor3ubv;
+    gl_pfn_SecondaryColor3ui SecondaryColor3ui;
+    gl_pfn_SecondaryColor3uiv SecondaryColor3uiv;
+    gl_pfn_SecondaryColor3us SecondaryColor3us;
+    gl_pfn_SecondaryColor3usv SecondaryColor3usv;
+    gl_pfn_SecondaryColorPointer SecondaryColorPointer;
+    gl_pfn_WindowPos2d WindowPos2d;
+    gl_pfn_WindowPos2dv WindowPos2dv;
+    gl_pfn_WindowPos2f WindowPos2f;
+    gl_pfn_WindowPos2fv WindowPos2fv;
+    gl_pfn_WindowPos2i WindowPos2i;
+    gl_pfn_WindowPos2iv WindowPos2iv;
+    gl_pfn_WindowPos2s WindowPos2s;
+    gl_pfn_WindowPos2sv WindowPos2sv;
+    gl_pfn_WindowPos3d WindowPos3d;
+    gl_pfn_WindowPos3dv WindowPos3dv;
+    gl_pfn_WindowPos3f WindowPos3f;
+    gl_pfn_WindowPos3fv WindowPos3fv;
+    gl_pfn_WindowPos3i WindowPos3i;
+    gl_pfn_WindowPos3iv WindowPos3iv;
+    gl_pfn_WindowPos3s WindowPos3s;
+    gl_pfn_WindowPos3sv WindowPos3sv;
+    gl_pfn_BlendColor BlendColor;
+    gl_pfn_BlendEquation BlendEquation;
+    gl_pfn_BlendColorEXT BlendColorEXT;
+    gl_pfn_BlendEquationEXT BlendEquationEXT;
+    gl_pfn_BlendFuncSeparateEXT BlendFuncSeparateEXT;
+    gl_pfn_FogCoordfEXT FogCoordfEXT;
+    gl_pfn_FogCoordfvEXT FogCoordfvEXT;
+    gl_pfn_FogCoorddEXT FogCoorddEXT;
+    gl_pfn_FogCoorddvEXT FogCoorddvEXT;
+    gl_pfn_FogCoordPointerEXT FogCoordPointerEXT;
+    gl_pfn_MultiDrawArraysEXT MultiDrawArraysEXT;
+    gl_pfn_MultiDrawElementsEXT MultiDrawElementsEXT;
+    gl_pfn_PointParameterfARB PointParameterfARB;
+    gl_pfn_PointParameterfvARB PointParameterfvARB;
+    gl_pfn_PointParameterfEXT PointParameterfEXT;
+    gl_pfn_PointParameterfvEXT PointParameterfvEXT;
+    gl_pfn_SecondaryColor3bEXT SecondaryColor3bEXT;
+    gl_pfn_SecondaryColor3bvEXT SecondaryColor3bvEXT;
+    gl_pfn_SecondaryColor3dEXT SecondaryColor3dEXT;
+    gl_pfn_SecondaryColor3dvEXT SecondaryColor3dvEXT;
+    gl_pfn_SecondaryColor3fEXT SecondaryColor3fEXT;
+    gl_pfn_SecondaryColor3fvEXT SecondaryColor3fvEXT;
+    gl_pfn_SecondaryColor3iEXT SecondaryColor3iEXT;
+    gl_pfn_SecondaryColor3ivEXT SecondaryColor3ivEXT;
+    gl_pfn_SecondaryColor3sEXT SecondaryColor3sEXT;
+    gl_pfn_SecondaryColor3svEXT SecondaryColor3svEXT;
+    gl_pfn_SecondaryColor3ubEXT SecondaryColor3ubEXT;
+    gl_pfn_SecondaryColor3ubvEXT SecondaryColor3ubvEXT;
+    gl_pfn_SecondaryColor3uiEXT SecondaryColor3uiEXT;
+    gl_pfn_SecondaryColor3uivEXT SecondaryColor3uivEXT;
+    gl_pfn_SecondaryColor3usEXT SecondaryColor3usEXT;
+    gl_pfn_SecondaryColor3usvEXT SecondaryColor3usvEXT;
+    gl_pfn_SecondaryColorPointerEXT SecondaryColorPointerEXT;
+    gl_pfn_WindowPos2dARB WindowPos2dARB;
+    gl_pfn_WindowPos2dvARB WindowPos2dvARB;
+    gl_pfn_WindowPos2fARB WindowPos2fARB;
+    gl_pfn_WindowPos2fvARB WindowPos2fvARB;
+    gl_pfn_WindowPos2iARB WindowPos2iARB;
+    gl_pfn_WindowPos2ivARB WindowPos2ivARB;
+    gl_pfn_WindowPos2sARB WindowPos2sARB;
+    gl_pfn_WindowPos2svARB WindowPos2svARB;
+    gl_pfn_WindowPos3dARB WindowPos3dARB;
+    gl_pfn_WindowPos3dvARB WindowPos3dvARB;
+    gl_pfn_WindowPos3fARB WindowPos3fARB;
+    gl_pfn_WindowPos3fvARB WindowPos3fvARB;
+    gl_pfn_WindowPos3iARB WindowPos3iARB;
+    gl_pfn_WindowPos3ivARB WindowPos3ivARB;
+    gl_pfn_WindowPos3sARB WindowPos3sARB;
+    gl_pfn_WindowPos3svARB WindowPos3svARB;
 };
 
 /* Extension entries, from wglGetProcAddress / gl_drv_get_proc: NULL while
@@ -507,10 +605,10 @@ struct gls {
     /* scenes gls_run has run on this gls (its drawable) so far: basic/fresh
      * judges only as the first (G10) */
     unsigned ran;
-    /* the GL version the scenes may use (11, 12, 13; docs/history/plans/gl13-plan.md
+    /* the GL version the scenes may use (11, 12, 13, 14; docs/history/plans/gl13-plan.md
      * 3.7): gl-gpu and test_gl_scenes set it from gl/'s gl_caps_core (a
      * version built runs before it is reported); 0: gls_run takes it from
-     * the GL_VERSION it reads (gl-ref, gltest), at most 13 */
+     * the GL_VERSION it reads (gl-ref, gltest), at most 14 */
     int core;
     /* the DXT decode the s3tc scenes' models take (docs/history/plans/s3tc-plan.md
      * 3.7; gl/tests/dxtref.h): 1 the card's (gl-gpu, gltest, test_gl_scenes
@@ -523,8 +621,8 @@ struct gls {
 int gls_bind(struct gls *e, gl_proc (*proc)(void *ctx, const char *name), void *ctx);
 /* the extension entries by name (the context must be current: wgl's
  * GetProcAddress); the number not found, which is no failure by itself.
- * It binds GL 1.2 and 1.3's entries of struct gls_gl the same way, which
- * it does not count */
+ * It binds GL 1.2, 1.3 and 1.4's entries of struct gls_gl the same way,
+ * which it does not count */
 int gls_bind_ext(struct gls *e, gl_proc (*proc)(void *ctx, const char *name), void *ctx);
 
 struct gls_scene {
