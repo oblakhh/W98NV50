@@ -436,6 +436,12 @@ static struct gl_texobj *obj_new(GLuint name)
     t->max_level = 1000;                        /* GL_SGIS_texture_lod: every level, no clamp */
     t->min_lod = -1000.0f;
     t->max_lod = 1000.0f;
+    /* GL 1.4 (table 6.16; docs/plans/gl14-plan.md 3.5): TEXTURE_LOD_BIAS 0,
+     * GENERATE_MIPMAP false (zeroed), DEPTH_TEXTURE_MODE luminance,
+     * TEXTURE_COMPARE_MODE none, TEXTURE_COMPARE_FUNC lequal */
+    t->depth_mode = GL_LUMINANCE;
+    t->compare_mode = GL_NONE;
+    t->compare_func = GL_LEQUAL;
     t->tic = -1;
     t->version = 1;
     gl_scr.ntex++;

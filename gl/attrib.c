@@ -22,8 +22,9 @@
  *   test_gl_attrib.c fails on a field of struct gl_state without a row.
  * - GL_CURRENT_BIT: the colour (as given and in bytes), the texture
  *   coordinates of every unit (with what the compact layout and the q mask
- *   keep of them), the normal, the index, the edge flag, the raster
- *   position with its valid bit.
+ *   keep of them), the normal, the index, the edge flag, GL 1.4's
+ *   secondary colour and fog coordinate, the raster position with its
+ *   valid bit (and its secondary colour).
  * - GL_TRANSFORM_BIT: the matrix mode (the matrices are not attribute
  *   state); the clip planes are kept in eye coordinates and come back as
  *   they were, not through the modelview of the pop.
@@ -144,6 +145,17 @@ const struct gl_attrib_field gl_attrib_fields[] = {
     SF(hint_tex_compression, GL_HINT_BIT),
     SF(sample_coverage, GL_MULTISAMPLE_BIT),
     SF(sample_invert, GL_MULTISAMPLE_BIT),
+    /* GL 1.4 (docs/plans/gl14-plan.md 3.5; 1.4 tables 6.9, 6.12, 6.20, 6.24) */
+    SF(blend_color, GL_COLOR_BUFFER_BIT),
+    SF(blend_eq, GL_COLOR_BUFFER_BIT),
+    SF(blend_src_a, GL_COLOR_BUFFER_BIT),
+    SF(blend_dst_a, GL_COLOR_BUFFER_BIT),
+    SF(point_min, GL_POINT_BIT),
+    SF(point_max, GL_POINT_BIT),
+    SF(point_fade, GL_POINT_BIT),
+    SF(point_atten, GL_POINT_BIT),
+    SF(fog_src, GL_FOG_BIT),
+    SF(hint_genmip, GL_HINT_BIT),
 };
 const u32 gl_attrib_nfields = sizeof gl_attrib_fields / sizeof gl_attrib_fields[0];
 
@@ -172,7 +184,7 @@ u32 gl_attrib_cap_group(int cap)
     case GLC_TEXTURE_1D: case GLC_TEXTURE_2D: case GLC_TEXTURE_CUBE_MAP: case GLC_TEXTURE_3D:
     case GLC_TEXTURE_GEN_S: case GLC_TEXTURE_GEN_T: case GLC_TEXTURE_GEN_R: case GLC_TEXTURE_GEN_Q:
         return GL_TEXTURE_BIT;
-    case GLC_FOG: return GL_FOG_BIT;
+    case GLC_FOG: case GLC_COLOR_SUM: return GL_FOG_BIT;   /* 1.4 table 6.9: GL_COLOR_SUM "fog/enable" */
     case GLC_LIGHTING: case GLC_COLOR_MATERIAL: return GL_LIGHTING_BIT;
     case GLC_NORMALIZE: case GLC_RESCALE_NORMAL: return GL_TRANSFORM_BIT;   /* GL_EXT_rescale_normal: "transform/enable" */
     case GLC_AUTO_NORMAL: return GL_EVAL_BIT;
@@ -235,6 +247,10 @@ struct gl_texparams {
     GLfloat priority, max_aniso;
     GLint base_level, max_level;
     GLfloat min_lod, max_lod;
+    /* GL 1.4 (docs/plans/gl14-plan.md 3.5) */
+    GLfloat lod_bias;
+    GLboolean gen_mipmap;
+    GLenum depth_mode, compare_mode, compare_func;
 };
 
 struct gl_attrib_entry {
@@ -248,6 +264,7 @@ struct gl_attrib_entry {
     GLfloat normal[3];
     GLfloat index;
     GLboolean edge;
+    GLfloat scolor[4], fogcoord;        /* GL 1.4 */
     struct gl_rpos rpos;
     /* GL_TRANSFORM_BIT */
     GLenum matrix_mode;
@@ -292,6 +309,11 @@ static void save_params(struct gl_texparams *p, const struct gl_texobj *o)
     p->max_level = o->max_level;
     p->min_lod = o->min_lod;
     p->max_lod = o->max_lod;
+    p->lod_bias = o->lod_bias;
+    p->gen_mipmap = o->gen_mipmap;
+    p->depth_mode = o->depth_mode;
+    p->compare_mode = o->compare_mode;
+    p->compare_func = o->compare_func;
 }
 
 /* what a push of `mask` keeps (everything a group can restore: the pop
@@ -309,6 +331,8 @@ static void save(const struct gl_context *c, struct gl_attrib_entry *e, GLbitfie
     memcpy(e->normal, c->normal, sizeof e->normal);
     e->index = c->index;
     e->edge = c->edge;
+    memcpy(e->scolor, c->scolor, sizeof e->scolor);
+    e->fogcoord = c->fogcoord;
     e->rpos = c->rpos;
     e->matrix_mode = c->matrix_mode;
     e->active_unit = c->active_unit;
@@ -349,6 +373,8 @@ static void pop_current(struct gl_context *c, const struct gl_attrib_entry *e)
     memcpy(c->normal, e->normal, sizeof c->normal);
     c->index = e->index;
     c->edge = e->edge;
+    memcpy(c->scolor, e->scolor, sizeof c->scolor);
+    c->fogcoord = e->fogcoord;
     c->rpos = e->rpos;                  /* with its valid bit */
 }
 
@@ -376,6 +402,13 @@ static void pop_params(struct gl_context *c, GLenum target, const struct gl_texo
     PE(max_level, GL_TEXTURE_MAX_LEVEL);
     PF(min_lod, GL_TEXTURE_MIN_LOD);
     PF(max_lod, GL_TEXTURE_MAX_LOD);
+    /* GL 1.4's (table 6.16): none differs before its package makes it
+     * settable (WP2, WP6, WP7), so no glTexParameter runs for them before */
+    PF(lod_bias, GL_TEXTURE_LOD_BIAS);
+    PE(gen_mipmap, GL_GENERATE_MIPMAP);
+    PE(depth_mode, GL_DEPTH_TEXTURE_MODE);
+    PE(compare_mode, GL_TEXTURE_COMPARE_MODE);
+    PE(compare_func, GL_TEXTURE_COMPARE_FUNC);
 #undef PE
 #undef PF
 }

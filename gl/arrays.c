@@ -116,6 +116,10 @@ void gl_arrays_init(struct gl_context *c)
     c->arr[GL_ARR_EDGE].size = 1;
     c->arr[GL_ARR_EDGE].type = GL_UNSIGNED_BYTE;   /* GLboolean */
     c->arr[GL_ARR_EDGE].step = 1;
+    c->arr[GL_ARR_SCOLOR].size = 3;            /* GL 1.4 table 6.6: 3, GL_FLOAT; the fog coordinate GL_FLOAT */
+    c->arr[GL_ARR_SCOLOR].step = 12;
+    c->arr[GL_ARR_FOG].size = 1;
+    c->arr[GL_ARR_FOG].step = 4;
     c->locked = 0;
     c->lock_first = c->lock_count = c->lock_mask = 0;
     c->client_unit = 0;
@@ -335,6 +339,8 @@ void gli_InterleavedArrays(struct gl_context *c, GLenum format, GLsizei stride, 
     if (!stride) stride = t[i].s;
     c->arr[GL_ARR_EDGE].on = 0;
     c->arr[GL_ARR_INDEX].on = 0;
+    c->arr[GL_ARR_SCOLOR].on = 0;           /* GL 1.4 2.8: the secondary colour and fog coordinate arrays too */
+    c->arr[GL_ARR_FOG].on = 0;
     c->arr[GL_ARR_TEX0 + c->client_unit].on = t[i].st != 0;
     if (t[i].st) set_array(c, GL_ARR_TEX0 + c->client_unit, t[i].st, GL_FLOAT, stride, p);
     c->arr[GL_ARR_COLOR].on = t[i].sc != 0;

@@ -137,7 +137,11 @@ enum gl_cap {
      * GLC_MULTISAMPLE initially on; drawn on a pixel format's sample
      * buffers (hwstate.c's GL_D_MS; docs/history/plans/msaa-plan.md WP2) */
     GLC_TEXTURE_3D, GLC_MULTISAMPLE, GLC_SAMPLE_ALPHA_TO_COVERAGE, GLC_SAMPLE_ALPHA_TO_ONE, GLC_SAMPLE_COVERAGE,
-    GLC_COUNT,                      /* the enables of gl_state.en and unit_en (u64 words: at most 64) */
+    /* GL 1.4 (docs/plans/gl14-plan.md 3.5): GL_COLOR_SUM (GL_FOG_BIT and
+     * GL_ENABLE_BIT, 1.4 table 6.9), mapped by gl_has_scolor; WP5 adds it to
+     * GLC_DRAWN_MASK */
+    GLC_COLOR_SUM,
+    GLC_COUNT,                     /* the enables of gl_state.en and unit_en (u64 words: at most 64) */
     /* the evaluator map enables (5.1; GL_ENABLE_BIT, GL_EVAL_BIT): bits of
      * gl_state.eval_en (GLC_EVAL_BIT), in the order of their GL values
      * (GL_MAP1_COLOR_4 .. GL_MAP1_VERTEX_4, GL_MAP2_COLOR_4 ..
@@ -276,6 +280,19 @@ struct gl_state {
     GLenum hint_tex_compression;    /* GL_TEXTURE_COMPRESSION_HINT: GL_DONT_CARE (GL_HINT_BIT; 1.3 5.6, WP6) */
     GLfloat sample_coverage;        /* GL_SAMPLE_COVERAGE_VALUE: 1 (GL_MULTISAMPLE_BIT; 1.3 4.1.3, WP6) */
     GLboolean sample_invert;        /* GL_SAMPLE_COVERAGE_INVERT: GL_FALSE (GL_MULTISAMPLE_BIT) */
+    /* ---- GL 1.4 (docs/plans/gl14-plan.md 3.5), each with its attribute
+     * group (1.4 tables 6.5-6.33) and its initial value (state.c
+     * gl_state_init); GL_COLOR_SUM is enum gl_cap's */
+    GLfloat blend_color[4];         /* GL_BLEND_COLOR: 0, 0, 0, 0, clamped (GL_COLOR_BUFFER_BIT; 4.1.7, WP1) */
+    GLenum blend_eq;                /* GL_BLEND_EQUATION: GL_FUNC_ADD (GL_COLOR_BUFFER_BIT; WP1) */
+    GLenum blend_src_a, blend_dst_a;/* GL_BLEND_SRC_ALPHA, _DST_ALPHA: GL_ONE, GL_ZERO; blend_src and blend_dst
+                                     * are the RGB ones (GL_COLOR_BUFFER_BIT; WP1) */
+    GLfloat point_min, point_max;   /* GL_POINT_SIZE_MIN: 0, GL_POINT_SIZE_MAX: 64 (GL_POINT_SIZE_TOP) (GL_POINT_BIT;
+                                     * 3.3, WP4) */
+    GLfloat point_fade;             /* GL_POINT_FADE_THRESHOLD_SIZE: 1 (GL_POINT_BIT; D2) */
+    GLfloat point_atten[3];         /* GL_POINT_DISTANCE_ATTENUATION: 1, 0, 0 (GL_POINT_BIT) */
+    GLenum fog_src;                 /* GL_FOG_COORDINATE_SOURCE: GL_FRAGMENT_DEPTH (GL_FOG_BIT; 3.10, WP5) */
+    GLenum hint_genmip;             /* GL_GENERATE_MIPMAP_HINT: GL_DONT_CARE (GL_HINT_BIT; 5.6, WP6, D12) */
 };
 
 /* the current raster position (2.12, table 6.5, GL_CURRENT_BIT; WP3
@@ -288,6 +305,8 @@ struct gl_rpos {
     GLfloat index;                  /* GL_CURRENT_RASTER_INDEX: 1 */
     GLfloat tc[GL_TEX_UNITS][4];    /* GL_CURRENT_RASTER_TEXTURE_COORDS of each unit: (0, 0, 0, 1) */
     GLboolean valid;                /* GL_CURRENT_RASTER_POSITION_VALID: GL_TRUE */
+    GLfloat scolor[4];              /* the raster secondary colour (GL 1.4 2.12; no 1.4 query): (0, 0, 0, 1)
+                                     * (docs/plans/gl14-plan.md WP5) */
 };
 
 /* the pixel maps (3.6.3, table 6.17; WP3): map k is GL_PIXEL_MAP_I_TO_I +
@@ -358,9 +377,13 @@ struct gl_cattrib_entry;
 
 /* ------------------------------------------------------------ vertex arrays (arrays.c) */
 
-/* the client arrays (GL 1.1 2.8): one texture coordinate array a unit */
-enum gl_arr { GL_ARR_VERTEX = 0, GL_ARR_NORMAL, GL_ARR_COLOR, GL_ARR_INDEX, GL_ARR_EDGE, GL_ARR_TEX0,
-              GL_ARR_COUNT = GL_ARR_TEX0 + GL_TEX_UNITS };
+/* the client arrays (GL 1.1 2.8): one texture coordinate array a unit, the
+ * last ones (a >= GL_ARR_TEX0 is a texture coordinate array). GL 1.4's
+ * secondary colour and fog coordinate arrays (2.8; docs/plans/gl14-plan.md
+ * 3.5, WP5: GL_CLIENT_VERTEX_ARRAY_BIT, glInterleavedArrays turns them
+ * off) stay off until WP5 takes their pointers and enables */
+enum gl_arr { GL_ARR_VERTEX = 0, GL_ARR_NORMAL, GL_ARR_COLOR, GL_ARR_INDEX, GL_ARR_EDGE, GL_ARR_SCOLOR, GL_ARR_FOG,
+              GL_ARR_TEX0, GL_ARR_COUNT = GL_ARR_TEX0 + GL_TEX_UNITS };
 struct gl_array {
     const GLubyte *ptr;
     GLint size;
@@ -455,6 +478,13 @@ struct gl_texobj {
      * (relative to base_level) is clamped to min_lod .. max_lod */
     GLint base_level, max_level;    /* 0, 1000 */
     GLfloat min_lod, max_lod;       /* -1000, 1000 */
+    /* GL 1.4 (docs/plans/gl14-plan.md 3.5; table 6.16, GL_TEXTURE_BIT as
+     * the bound objects' parameters, attrib.c): set by tex.c's packages */
+    GLfloat lod_bias;               /* GL_TEXTURE_LOD_BIAS: 0 (3.8.8, version 14 only; WP2) */
+    GLboolean gen_mipmap;           /* GL_GENERATE_MIPMAP: GL_FALSE (3.8.8; WP6) */
+    GLenum depth_mode;              /* GL_DEPTH_TEXTURE_MODE: GL_LUMINANCE (3.8.5; WP7) */
+    GLenum compare_mode;            /* GL_TEXTURE_COMPARE_MODE: GL_NONE (3.8.14; WP7) */
+    GLenum compare_func;            /* GL_TEXTURE_COMPARE_FUNC: GL_LEQUAL (3.8.14, D8; WP7) */
     struct gl_tex_image img[GL_TEX_LEVELS];
     struct gl_tex_image *faces;     /* a cube map's faces 1..5 (-X, +Y, -Y, +Z, -Z), GL_TEX_LEVELS each */
     struct gl_bo bo;                /* the chain; handle 0: none */
@@ -585,6 +615,11 @@ struct gl_context {
     /* current values (table 6.5, GL_CURRENT_BIT) */
     GLfloat index;                  /* GL_CURRENT_INDEX: 1 (WP9, E1) */
     GLboolean edge;                 /* GL_EDGE_FLAG: GL_TRUE (WP5) */
+    /* GL 1.4's current values (2.7, table 6.5, GL_CURRENT_BIT;
+     * docs/plans/gl14-plan.md 3.5, WP5; the raster secondary colour is
+     * rpos.scolor) */
+    GLfloat scolor[4];              /* GL_CURRENT_SECONDARY_COLOR: (0, 0, 0, 1) */
+    GLfloat fogcoord;               /* GL_CURRENT_FOG_COORDINATE: 0 */
     /* the edge flags of the primitive being assembled (imm.c, WP5): kept
      * a byte a vertex in ebuf (room for ecap) from its first vertex whose
      * flag is FALSE on (imm_edge), else every flag is TRUE */
