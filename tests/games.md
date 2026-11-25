@@ -153,9 +153,18 @@ and the evidence, is in its section of `docs/compat.md`.
   nvagent with its folder as working directory: `Bin\SeriousSam.exe`
   (both Serious Sams; their menus take QEMU's `sendkey` and nvremote's
   `click`, movement wants
-  held keys through nvinput.vxd, `nvremote keydown --vxd w`; quit through
+  held keys through nvinput.vxd, `nvremote keydown --vxd w`, fire the
+  mouse button through it, `nvremote down --vxd left` and `up --vxd
+  left`; `+level Levels\KarnakDemo.wld` starts The First Encounter's
+  level at once, Esc closes NETRICSA; The Second Encounter's `+script`
+  runs before its intro, which replaces a demo the script starts, and
+  its menu plays the auto demos after a while, "Sierra de Chiapas"
+  first; quit through
   the menu: Quit, Yes, Esc past the credits, then close the AfterSam
-  window The First Encounter opens); the Quake III engine games with
+  window The First Encounter opens; nvremote `kill` closes either too,
+  and its AfterSam `DEMO32.EXE` after it); what lasts one frame (The
+  First Encounter's muzzle flash) is seen with the tab's `NVSET fps 20`
+  (`NVSET fps none` afterwards); the Quake III engine games with
   `+set logfile 2` (`GameData\jk2sp.exe`, `stvoy.exe`/`stvoyHM.exe`,
   `SoF2.exe`, `MOHAADemo.exe`; the console log lands in `demo\`, `DemoEf\`,
   `demo\`, `main\`), console with Shift+grave (Jedi Knight II, Elite

@@ -30,10 +30,10 @@ multi-monitor beyond clone mode, TV-out, video decode, power management
 the Windows 98 era can use, not only the subset the target games call,
 and the two OpenGL gates still open pass.
 
-**State: OpenGL 1.1 is complete** on branch `gl11`, with the
-exceptions below, and waits for the owner's review (the plan, executed:
-`docs/history/plans/gl11-plan.md`; the decision: `docs/history.md`
-2026-11-21). Every one of the 336 GL 1.1 entries is implemented:
+**State: OpenGL 1.1 is complete**, with the exceptions below, and in
+`main` (the plan, executed: `docs/history/plans/gl11-plan.md`; the
+decisions: `docs/history.md` 2026-11-21 and the owner's sign-off of
+2026-11-25). Every one of the 336 GL 1.1 entries is implemented:
 display lists and the attribute stacks (`gl/design.md` section 7); the
 pixel paths with the raster position, the texture entries with 1D
 textures, stipples, logic operations, edge flags, wide and smooth
@@ -59,13 +59,12 @@ from it. None of the programs tried asks for more than GL 1.1 and the
 extensions already reported; the only wishes seen are
 `GL_EXT_fog_coord` (NeHe lesson 41) and `GL_ARB_multisample` (lesson
 46).
-The owner approved OpenGL 1.2.1 and then 1.3 under that rule; the plan
-is `docs/history/plans/gl13-plan.md` (branch `gl13`); 1.4 is decided later, only
-if a game needs it.
+The owner approved OpenGL 1.2.1 and then 1.3 under that rule (the plan,
+executed: `docs/history/plans/gl13-plan.md`), and OpenGL 1.4 on
+2026-11-25: the plan is `docs/plans/gl14-plan.md` (branch `gl14`).
 
-**State of 1.2 and 1.3** (branch `gl13`, not merged): **OpenGL 1.3 is
-complete** and `GL_VERSION` says "1.3.0" (2026-11-23; "1.2.1" from
-2026-11-22). GL 1.2.1: 3D textures, the packed pixel types and image
+**State of 1.2 and 1.3**: **OpenGL 1.3 is complete** and in `main`, and
+`GL_VERSION` says "1.3.0" (2026-11-23; "1.2.1" from 2026-11-22). GL 1.2.1: 3D textures, the packed pixel types and image
 fields, the separate specular colour, `glDrawRangeElements` with its
 limits, the aliased ranges. GL 1.3: the multitexture, cube-map, `GL_ADD`
 and combine features by version, dot3, `GL_CLAMP_TO_BORDER`, the
@@ -78,20 +77,20 @@ specific compressed format (S3TC stays parked); X4, no multisample
 buffer (the tab's forced FSAA stays below GL); X5, `GL_CLAMP_TO_BORDER`
 samples the border colour, not border texels. No program tried reads the
 version number or asks for a 1.3 core entry, and each runs at 1.3.0 as
-at 1.1.0 (`docs/compat.md` "The OpenGL programs at GL 1.3.0"). **OpenGL
-1.4** is taken up only if a game needs it. Of the owner's questions on
-`gl13` (`docs/open-points.md`, "Owner"), two were decided on 2026-11-23:
-S3TC comes back, and then multisample pixel formats through
-`WGL_ARB_pixel_format` beside the tab's forced FSAA (plan
-`docs/history/plans/msaa-plan.md`, branch `gl-msaa` from `gl-s3tc`). **S3TC is
-complete** on branch `gl-s3tc` (from `gl13`; 2026-11-23):
+at 1.1.0 (`docs/compat.md` "The OpenGL programs at GL 1.3.0"). Two of
+the owner's questions on 1.3 were decided on 2026-11-23: S3TC comes
+back, and multisample pixel formats through `WGL_ARB_pixel_format`
+beside the tab's forced FSAA (the plans, executed:
+`docs/history/plans/s3tc-plan.md`, `docs/history/plans/msaa-plan.md`).
+**S3TC is complete** and in `main` (2026-11-23):
 `GL_ARB_texture_compression`, `GL_EXT_texture_compression_s3tc` and
 `GL_S3_s3tc` reported, the four formats on 2D textures and cube maps,
 raw and encoded by the driver's own encoder, decoded as the card does
 (`gl/design.md` section 5); the generic RGB and RGBA formats compress;
 1D, 3D and bordered images stay uncompressed. Every OpenGL program the
-VM has runs with it (`docs/compat.md` "S3TC in the OpenGL programs"). **Multisample pixel formats are
-complete** on branch `gl-msaa` (from `gl-s3tc`; 2026-11-23): nine
+VM has runs with it (`docs/compat.md` "S3TC in the OpenGL programs").
+**Multisample pixel formats are complete** and in `main` (2026-11-23):
+nine
 formats with 2, 4 and 8 samples after the plain three, found through
 `wglChoosePixelFormatARB` (`WGL_ARB_extensions_string`,
 `WGL_EXT_extensions_string`, `WGL_ARB_pixel_format`,
@@ -100,19 +99,20 @@ them (`gl/design.md` sections 6 and 9); the tab's forced FSAA stays as
 it was on the plain formats. No program gets samples it did not ask
 for; NeHe lesson 46 and Soldier of Fortune II draw antialiased
 (`docs/compat.md` "Multisample pixel formats in the OpenGL programs").
-What remains of item 2: OpenGL 1.4 only if a game needs it, and the
-owner's question on an accumulation buffer (`docs/open-points.md`,
-"Owner").
+What remains of item 2: **OpenGL 1.4**, in progress on branch `gl14`
+(`docs/plans/gl14-plan.md`), and the owner's question on an
+accumulation buffer (`docs/open-points.md`, "Owner").
 
 **Extensions.** Not offered for any game, and accepted as such: paletted
 textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,
 `GL_SGI_cull_vertex`, FXT1 and `GL_EXT_clip_volume_hint` (a hint; it may
 be added empty if a binary insists). Not planned unless a game needs them:
-`GL_ATI_texture_env_combine3`, `GL_ARB_texture_env_crossbar`,
-`GL_EXT_secondary_color`, `GL_EXT_fog_coord`, texture units 3 and 4,
+`GL_ATI_texture_env_combine3`, texture units 3 and 4,
 vendor vertex-buffer extensions and `GL_NV_vertex_array_range`. Not
 offered with S3TC: DXT2 and DXT4, sRGB, 3D and other compressed
-formats (FXT1, LATC, RGTC), `GL_SGIS_generate_mipmap`.
+formats (FXT1, LATC, RGTC). `GL_ARB_texture_env_crossbar`,
+`GL_EXT_secondary_color`, `GL_EXT_fog_coord` and
+`GL_SGIS_generate_mipmap` come with OpenGL 1.4 (its plan, section 2).
 
 **Gates.** 8.6 (the Quake III-engine games: Jedi Knight II, Elite Force,
 Soldier of Fortune II, Alice, Allied Assault) and 8.8 (Serious Sam: The

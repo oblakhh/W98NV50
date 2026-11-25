@@ -2,11 +2,9 @@
 
 `gl/` is nv50-legacy's OpenGL: a native OpenGL 1.3 fixed-function
 implementation, complete with the exceptions of `design.md` section 12,
-with S3TC texture compression and multisample pixel formats (on branch
-`gl-msaa`, from `gl-s3tc`, from `gl13`; GL 1.1 was completed on `gl11`,
-1.2.1 and 1.3 on `gl13`, S3TC on `gl-s3tc`), with the extensions Quake
-2, the Quake III-engine games and the Unreal-engine renderers use. It is portable C behind a narrow
-interface (`gl_drv.h`); the Windows shell `gl32/` makes it the
+with S3TC texture compression and multisample pixel formats, with the
+extensions Quake 2, the Quake III-engine games and the Unreal-engine
+renderers use. It is portable C behind a narrow interface (`gl_drv.h`); the Windows shell `gl32/` makes it the
 installable client driver `nv50gl.dll` that Windows 98's `OPENGL32.DLL`
 loads, and `tools/linux/gl-gpu` runs it on the card from Linux. Every
 draw runs a program pair from the shader compiler's fixed-function

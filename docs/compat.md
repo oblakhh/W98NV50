@@ -38,8 +38,9 @@ Contents:
   comparison with Direct3D, defects, forced FSAA,
   [the programs at GL 1.2.1](#the-opengl-programs-at-gl-121),
   [at GL 1.3.0](#the-opengl-programs-at-gl-130),
-  [with S3TC](#s3tc-in-the-opengl-programs) and
-  [with multisample pixel formats](#multisample-pixel-formats-in-the-opengl-programs))
+  [with S3TC](#s3tc-in-the-opengl-programs),
+  [with multisample pixel formats](#multisample-pixel-formats-in-the-opengl-programs),
+  [the Serious Sam demos' flash and dips](#the-serious-sam-demos-the-revolvers-flash-and-the-dips))
 - DOS: [Duke Nukem 3D in a full-screen DOS box](#duke-nukem-3d-in-a-full-screen-dos-box),
   [Doom and Doom II in a full-screen DOS box](#doom-and-doom-ii-in-a-full-screen-dos-box)
 - [Other programs](#other-programs)
@@ -112,7 +113,7 @@ Contents:
 | Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
 | The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
 | The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's runs in the VM at GL 1.3.0: the logo, a saved game on Liberty Island; with S3TC the logo and intro map; the logo with multisample formats | [OpenGL in the games directory](#opengl-in-the-games-directory), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs) |
-| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM with no stub called (retest with the GL 1.1 completion, 2026-11-21); the GL errors left are the games' own; Soldier of Fortune II with `r_ext_multisample 4` draws antialiased through a 4x pixel format; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM with no stub called (retest with the GL 1.1 completion, 2026-11-21); the GL errors left are the games' own; Soldier of Fortune II with `r_ext_multisample 4` draws antialiased through a 4x pixel format; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)); The First Encounter's revolver flash lasts one frame by the engine's design (seen with vsync), The Second Encounter's dips with vsync were the swap's poll ([flash and dips](#the-serious-sam-demos-the-revolvers-flash-and-the-dips)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Unreal (1998): the Sound Blaster Live! "Special Edition" demo | none | no OpenGL renderer (Glide, PowerVR SGL, software only); not run | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | NeHe OpenGL lessons 1-48 (VC++ builds) | OpenGL | 46 open a window and draw, none calls a stub, lesson 32's picking hits (2026-11-21); 41 quits (no `GL_EXT_fog_coord`), 47 needs `cgGL.dll`; the same at GL 1.2.1 and 1.3.0, where lesson 46's `glEnable(GL_MULTISAMPLE_ARB)` is taken without an error; lesson 46 draws antialiased through a 4x pixel format, its key toggling it; the same with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
@@ -2520,6 +2521,107 @@ service running); every pair is within a percent, as the rows predict:
 a game that sets a plain format runs the same code as before. Quake 2's
 timedemo ends in its open console: `quit` is typed without the console
 key.
+
+### The Serious Sam demos: the revolver's flash and the dips
+
+**State: neither is a drawing defect. The flash of The First Encounter's
+revolver is drawn, and drawn right, in exactly one frame a shot, as the
+engine does it on any driver; at the 315 frames a second the game runs
+without vsync that frame lasts about 3 ms, a fifth of a refresh, and the
+copy without vsync puts at most a band of it on the screen, often none.
+The dips of The Second Encounter at 1024x768 with vsync were mostly the
+swap's poll stepping over the 0.47 ms blank (up to 0.44 % of the frames
+shown for two refreshes, one every four seconds); the swap now copies
+just after a blank it stepped over (0.02 to 0.04 %). A one-time log line that the
+engine's shadow maps made the ICD say again and again cost 2 ms each
+time in the VM; it is said once a context now. The S3TC encoder plays no
+part at the settings played with, and at texture quality 33 it lengthens
+the level's start, not play.** The owner's report after playing both
+demos (2026-11-25), investigated the same day in the reference VM with
+card B: the build of a670602 and the builds of d17c17f (GL 1.1),
+abe2649 (GL 1.3.0) and cdea96b (S3TC), each `nv50gl.dll` put in in
+turn; host load average 1.5 to 2.4 with a capture window open (the
+owner's conditions). Logs, captures, scripts and the profiling build are
+not in the repository.
+
+**The settings played with** (each demo's `Scripts\PersistentSymbols.ini`
+against the installed one): The First Encounter at 1024x768, its custom
+video setup with texture quality 22 (32 bits, nothing compressed),
+fine effect textures and sharper filtering, vsync left off
+(`ogl_iVSyncsToWait` 0); The Second Encounter at 1024x768x32, its
+"quality" preset then custom: texture quality 00 (the engine's
+"optimal": no compressed format), anisotropy 4, LOD bias -0.5,
+`gap_iSwapInterval` 1 (vsync), fine shadows and a larger shadow cache.
+
+**The flash** (the Serious Engine 1.10's source, `PlayerWeapons.es`
+`ControlFlareAttachment`; The First Encounter 1.00c measures the same):
+a shot marks the flare to be added; the next rendered frame stretches the
+flare model at the muzzle to its size, with a random roll, and marks it
+for removal, and the frame after that stretches it to nothing. The flash
+is in one rendered frame whatever the frame rate. The First Encounter
+calls `wglSwapIntervalEXT(0)` (the ICD's "swap rule: no wait ...
+interval 0") and draws Karnak's first hall at 312 to 318 fps (swap
+counts over 26 and 51 s). Fire clicked twelve times a run through
+nvinput.vxd, every frame of the capture device (30 a second) counted for
+near-white pixels around the muzzle:
+
+| Run | Flashes on the captured frames |
+| --- | --- |
+| as played: no vsync, about 315 fps | 0 to 4 of 12 shots a run, each a horizontal band of the flash with the next frame's picture below it (the copy tears) |
+| the tab's frame limit at 20 fps (`NVSET fps 20`) | the whole flash, a yellow star around the muzzle, on two captured frames (50 ms) |
+| the tab's vsync on | 4 of 12 whole (one refresh; the capture sees every other refresh) |
+| `ogl_iVSyncsToWait 1` in the game's `PersistentSymbols.ini` | swap interval 1 (the ICD's "swap rule: vsync"), 2 of 12 whole |
+| the builds of d17c17f, abe2649, cdea96b, a670602, no vsync | the same in each: 308 to 318 fps, 1, 1, 4 and 2 bands |
+
+The ICD draws the flash with the game's blend and the weapon's depth
+range as GL says; what is seen of it is how long its one frame stays on
+the screen. It shows as on the cards of 2001, at 60 to 100 fps, with
+vsync: `ogl_iVSyncsToWait 1` in The First Encounter's console,
+`gap_iSwapInterval 1` in The Second's, or the tab's vsync on; or with a
+frame limit. Texture compression does not enter (quality 22 compresses
+nothing); forced FSAA was not run (it lowers the frame rate, the flash
+stays one frame). Nothing changed in the driver.
+
+**The dips** (The Second Encounter at the settings above, its auto demo
+"Sierra de Chiapas" playing from the menu, about four minutes a run, a
+profiling build of `nv50gl.dll` that logged every frame over 20 ms with
+what the program did in it): a frame takes the program 4 to 6 ms (CPU
+and GPU; it calls `glFinish` twice a frame), and the swap waits for the
+blank. The frames shown for more than one refresh:
+
+- **the swap's poll stepped over the blank: 26 and 62** in two runs of
+  10280 and 14179 frames (0.25 and 0.44 %; one every 3.8 s in the
+  second), the program 4 to 6 ms in each. The poll reads the line
+  counter every 12 us; across the blank one read took 0.06 to 2.7 ms
+  (median 0.86): the thread lost the processor on the way back from the
+  VxD. `gldemo` with vsync alone misses none in 3599 frames. With the
+  late copy (`gl/design.md` 6): 3, 6, 4 and 7 in four runs of about
+  16500 frames (0.02 to 0.04 %), and 54 to 76 copies a run went just
+  after the blank (0 to 57 lines, median 8: within the picture's top
+  5 %). The window's count line, without the profiling: 53 of 10211
+  swaps missed their blank on the build of a670602; 3 of 16402 on the
+  build with both changes (710474a), with 64 copies just after it.
+- **the program over a refresh: 4 to 9 a run** (0.03 to 0.05 %; the
+  profiling build's own lines add to the later runs),
+  frames that make textures: 70 small textures with 70 `BO_ALLOC`s
+  (4.1 of 11.4 ms), 233 images with 59 allocations (3.8 and 2.2 ms); and
+  frames in which the engine gives its 1x1 shadow maps again
+  (`glTexImage2D` of `GL_RGB8`, 1x1, into a texture it deleted and made
+  anew), each call 1 to 2.5 ms: up to 1.6 ms in a `BO_ALLOC` while the
+  GPU is busy, and about 1.8 ms in the ICD's one-time line "level 0 now
+  1x1: the other levels must be given again", said once a texture and
+  so for every new texture object (27 times in four minutes), written to
+  the VM's debug port. That line is now said once a context
+  (`gl/design.md` 8).
+- **the level's start: about 25 frames of 50 to 140 ms**, in which the
+  engine uploads its textures (100 to 450 images and up to 8 MB of
+  buffers a frame, "All textures reloaded"), before play.
+- **no S3TC**: quality 00 picks no compressed format, and no "encoded"
+  line is logged. At quality 33 (`GL_COMPRESSED_RGBA_ARB` for every
+  texture, its alternate compression) the context encodes 23413 K texels
+  in 2755 ms, almost all at the level's start (its slow frames 5.6 s in
+  all against 2.8 s), and play keeps the same counts (6 polls, 5
+  program frames, 16485 frames).
 
 ## Duke Nukem 3D in a full-screen DOS box
 

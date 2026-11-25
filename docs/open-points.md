@@ -32,22 +32,12 @@ runtime · Applications · Tools, tests and environment
 
 ### Decisions
 
-- **The OpenGL branches wait for the owner's review**, stacked:
-  `gl11` (GL 1.1 complete) -> `gl13` (1.2.1 and 1.3) -> `gl-s3tc`
-  (S3TC) -> `gl-msaa` (multisample pixel formats), none merged into
-  `main`; the review is meant to run on the test PC. Each carries
-  decisions taken without the owner (`docs/history.md` "Decision log"
-  2026-11-21 "OpenGL 1.1 complete, with exceptions", 2026-11-22 "OpenGL
-  1.2.1, with exceptions X1 and X2", 2026-11-23 "OpenGL 1.3.0,
-  exceptions X1-X5", "S3TC built", "Multisample pixel formats built").
-  Still open besides: whether an accumulation buffer with its pixel
-  formats is wanted (E2; none was added with the multisample formats),
-  and whether gates 8.6 and 8.8 are recorded from the runs on the
+- **Accumulation buffer and gates 8.6/8.8.** The OpenGL branches up to
+  `gl-msaa` are signed off and in `main` (2026-11-25, decision log). Still
+  open: whether an accumulation buffer with its pixel formats is wanted
+  (E2), and whether gates 8.6 and 8.8 are recorded from the runs on the
   branches or repeated with the owner at the screen. Closes when:
-  decided, the branches merged or changed. Evidence:
-  `docs/history/plans/gl11-plan.md` 9,
-  `docs/history/plans/gl13-plan.md` 10,
-  `docs/history/plans/s3tc-plan.md` 10, `docs/history/plans/msaa-plan.md` 10;
+  decided. Evidence: `docs/history/plans/gl11-plan.md` 9;
   `docs/roadmap.md` item 2.
 - **Rule 6 and the shadow framebuffer's copy.** The shadow framebuffer
   (roadmap item 4) copies a DOS program's dirty pages into VRAM from
@@ -660,6 +650,16 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   single-sampled picture and Z; no forced-FSAA run on the test PC.
   Closes per item. Evidence: `gl/design.md` 6, 12;
   `docs/compat.md` "Forced FSAA in the OpenGL games".
+- **A buffer object for every texture, also 1x1**: the Serious Sam TSE
+  demo deletes and makes small textures as it plays (its shadow maps);
+  each new chain is a `BO_ALLOC` (35 us to 1.6 ms, the long ones while
+  the GPU is busy; a free unmaps, and the core's TLB flush waits for
+  PGRAPH to go idle), so a frame that makes 70 of them spends 4 ms there.
+  Closes when: small chains come from a shared buffer (or freed chains
+  are reused by size) and the demo's frames that make textures stay
+  under a refresh, or a game shows it does not matter. Evidence:
+  `docs/compat.md` "The Serious Sam demos: the revolver's flash and the
+  dips"; `core/gr.c` `nv50_gr_tlb_flush`.
 - **Two optional Quake 2 extensions are not built**:
   `GL_SGIS_multitexture` and `GL_EXT_point_parameters` (Quake 2 uses
   them when offered). Closes when: each is built with its scene and
