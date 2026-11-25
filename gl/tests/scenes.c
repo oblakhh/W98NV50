@@ -9940,16 +9940,16 @@ static int selected(const struct gls_scene *s, const char *const *only, unsigned
     return 0;
 }
 
-/* the version a GL_VERSION string names, as gls.core takes it: 11, 12 or
- * 13 (a later one is 13: the scenes know no more) */
+/* the version a GL_VERSION string names, as gls.core takes it: 11, 12, 13
+ * or 14 (a later one is 14: the scenes know no more) */
 static int version_of(const GLubyte *s)
 {
     int major, minor;
     if (!s || s[0] < '0' || s[0] > '9' || s[1] != '.' || s[2] < '0' || s[2] > '9') return 11;
     major = s[0] - '0';
     minor = s[2] - '0';
-    if (major > 1 || minor >= 3) return 13;
-    return minor == 2 ? 12 : 11;
+    if (major > 1 || minor >= 4) return 14;
+    return minor == 3 ? 13 : minor == 2 ? 12 : 11;
 }
 
 int gls_core(struct gls *e, int v)

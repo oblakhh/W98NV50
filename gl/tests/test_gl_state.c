@@ -270,7 +270,7 @@ static void wp5(void)
     G(LineWidth)(20.0f);
     G(PointSize)(100.0f);
     draw();
-    CHECK(f3(NV50_3D_LINE_WIDTH) == GL_LINE_WIDTH_MAX && f3(NV50_3D_POINT_SIZE) == GL_POINT_SIZE_MAX);
+    CHECK(f3(NV50_3D_LINE_WIDTH) == GL_LINE_WIDTH_MAX && f3(NV50_3D_POINT_SIZE) == GL_POINT_SIZE_TOP);
     G(LineWidth)(1.0f);
     G(PointSize)(1.0f);
     /* the stencil clear under a partial write mask: a quad with GL_REPLACE
@@ -572,7 +572,7 @@ int main(void)
     draw();
     CHECK(m3(NV50_3D_POLYGON_OFFSET_FILL_ENABLE) == 1 && m3(NV50_3D_POLYGON_OFFSET_LINE_ENABLE) == 0);
     CHECK(f3(NV50_3D_POLYGON_OFFSET_FACTOR) == -1.0f && f3(NV50_3D_POLYGON_OFFSET_UNITS) == -2.0f);
-    CHECK(f3(NV50_3D_POINT_SIZE) == GL_POINT_SIZE_MAX && f3(NV50_3D_LINE_WIDTH) == GL_LINE_WIDTH_MAX);
+    CHECK(f3(NV50_3D_POINT_SIZE) == GL_POINT_SIZE_TOP && f3(NV50_3D_LINE_WIDTH) == GL_LINE_WIDTH_MAX);
     G(Disable)(GL_POLYGON_OFFSET_FILL);
     G(PointSize)(1.0f);
     G(LineWidth)(1.0f);

@@ -482,7 +482,7 @@ gl_proc gl_drv_get_proc(const char *name)
 
 int gl_drv_core(void)
 {
-    return gl_caps_core(13) ? 13 : gl_caps_core(12) ? 12 : 11;
+    return gl_caps_core(14) ? 14 : gl_caps_core(13) ? 13 : gl_caps_core(12) ? 12 : 11;
 }
 
 /* ------------------------------------------------------------ entries */

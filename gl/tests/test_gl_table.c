@@ -253,11 +253,13 @@ int main(void)
      * GL_VERSION_1_2/1_3 column) are handed out exactly then */
     {
         const char *v = (const char *)G(GetString)(GL_VERSION);
-        int rep = !strncmp(v, "1.3.0 ", 6) ? 13 : !strncmp(v, "1.2.1 ", 6) ? 12 : !strncmp(v, "1.1.0 ", 6) ? 11 : 0;
+        int rep = !strncmp(v, "1.4.0 ", 6) ? 14 : !strncmp(v, "1.3.0 ", 6) ? 13 : !strncmp(v, "1.2.1 ", 6) ? 12 :
+                  !strncmp(v, "1.1.0 ", 6) ? 11 : 0;
         int built;
         CHECKF(rep != 0, "GL_VERSION \"%s\"", v);
         CHECK(gl_drv_core() == rep && gl_caps_core(11) && !gl_caps_core((u32)rep + 1));
-        CHECK(gl_caps_has_ext("GL_VERSION_1_2") == gl_caps_core(12) && gl_caps_has_ext("GL_VERSION_1_3") == gl_caps_core(13));
+        CHECK(gl_caps_has_ext("GL_VERSION_1_2") == gl_caps_core(12) && gl_caps_has_ext("GL_VERSION_1_3") == gl_caps_core(13) &&
+              gl_caps_has_ext("GL_VERSION_1_4") == gl_caps_core(14));
         CHECK((gl_drv_get_proc("glTexImage3D") != NULL) == (rep >= 12) &&
               (gl_drv_get_proc("glActiveTexture") != NULL) == (rep >= 13));
         CHECK(strstr((const char *)G(GetString)(GL_EXTENSIONS), "GL_VERSION") == NULL);

@@ -1616,7 +1616,7 @@ static void tex_env(struct gl_context *c, GLenum target, GLenum pname, const GLf
     GL_OUTSIDE(c);
     /* GL_EXT_texture_lod_bias: the unit's bias, added to the level of
      * detail of whatever texture the unit samples (the TSC entry, tsc_of) */
-    if (target == GL_TEXTURE_FILTER_CONTROL_EXT && gl_caps_has_ext("GL_EXT_texture_lod_bias")) {
+    if (target == GL_TEXTURE_FILTER_CONTROL_EXT && gl_has_lod_bias()) {
         if (pname != GL_TEXTURE_LOD_BIAS_EXT) {
             gl_error(c, GL_INVALID_ENUM);
             return;
@@ -1686,7 +1686,7 @@ static int tex_env_get(struct gl_context *c, GLenum target, GLenum pname, GLfloa
     }
     *n = 1;
     *is_enum = 1;
-    if (target == GL_TEXTURE_FILTER_CONTROL_EXT && gl_caps_has_ext("GL_EXT_texture_lod_bias")) {
+    if (target == GL_TEXTURE_FILTER_CONTROL_EXT && gl_has_lod_bias()) {
         if (pname == GL_TEXTURE_LOD_BIAS_EXT) {
             v[0] = c->lod_bias[u];
             *is_enum = 0;

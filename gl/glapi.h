@@ -855,6 +855,131 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_DOT3_RGBA                      0x86AF
 #define GL_CLAMP_TO_BORDER                0x812D
 
+/* 1.4 (docs/plans/gl14-plan.md 1, 3.4; the extensions' names of the same
+ * values follow each group). The imaging subset's blending part is 1.4's
+ * core (D1); its other names stay out (X1) */
+/* 1.4: blend colour, equation and separate functions (4.1.7) */
+#define GL_CONSTANT_COLOR                 0x8001
+#define GL_ONE_MINUS_CONSTANT_COLOR       0x8002
+#define GL_CONSTANT_ALPHA                 0x8003
+#define GL_ONE_MINUS_CONSTANT_ALPHA       0x8004
+#define GL_BLEND_COLOR                    0x8005
+#define GL_FUNC_ADD                       0x8006
+#define GL_MIN                            0x8007
+#define GL_MAX                            0x8008
+#define GL_BLEND_EQUATION                 0x8009
+#define GL_FUNC_SUBTRACT                  0x800A
+#define GL_FUNC_REVERSE_SUBTRACT          0x800B
+#define GL_BLEND_DST_RGB                  0x80C8
+#define GL_BLEND_SRC_RGB                  0x80C9
+#define GL_BLEND_DST_ALPHA                0x80CA
+#define GL_BLEND_SRC_ALPHA                0x80CB
+#define GL_CONSTANT_COLOR_EXT             0x8001   /* GL_EXT_blend_color */
+#define GL_ONE_MINUS_CONSTANT_COLOR_EXT   0x8002
+#define GL_CONSTANT_ALPHA_EXT             0x8003
+#define GL_ONE_MINUS_CONSTANT_ALPHA_EXT   0x8004
+#define GL_BLEND_COLOR_EXT                0x8005
+#define GL_FUNC_ADD_EXT                   0x8006   /* GL_EXT_blend_minmax */
+#define GL_MIN_EXT                        0x8007
+#define GL_MAX_EXT                        0x8008
+#define GL_BLEND_EQUATION_EXT             0x8009
+#define GL_FUNC_SUBTRACT_EXT              0x800A   /* GL_EXT_blend_subtract */
+#define GL_FUNC_REVERSE_SUBTRACT_EXT      0x800B
+#define GL_BLEND_DST_RGB_EXT              0x80C8   /* GL_EXT_blend_func_separate */
+#define GL_BLEND_SRC_RGB_EXT              0x80C9
+#define GL_BLEND_DST_ALPHA_EXT            0x80CA
+#define GL_BLEND_SRC_ALPHA_EXT            0x80CB
+/* 1.4: stencil wrap (4.1.5) */
+#define GL_INCR_WRAP                      0x8507
+#define GL_DECR_WRAP                      0x8508
+#define GL_INCR_WRAP_EXT                  0x8507   /* GL_EXT_stencil_wrap */
+#define GL_DECR_WRAP_EXT                  0x8508
+/* 1.4: mirrored repeat (3.8.7) */
+#define GL_MIRRORED_REPEAT                0x8370
+#define GL_MIRRORED_REPEAT_ARB            0x8370   /* GL_ARB_texture_mirrored_repeat */
+#define GL_MIRRORED_REPEAT_IBM            0x8370   /* GL_IBM_texture_mirrored_repeat */
+/* 1.4: the LOD bias (3.8.8; the unit's names are GL_EXT_texture_lod_bias's above) */
+#define GL_MAX_TEXTURE_LOD_BIAS           0x84FD
+#define GL_TEXTURE_FILTER_CONTROL         0x8500
+#define GL_TEXTURE_LOD_BIAS               0x8501
+/* 1.4: point parameters (3.3) */
+#define GL_POINT_SIZE_MIN                 0x8126
+#define GL_POINT_SIZE_MAX                 0x8127
+#define GL_POINT_FADE_THRESHOLD_SIZE      0x8128
+#define GL_POINT_DISTANCE_ATTENUATION     0x8129
+#define GL_POINT_SIZE_MIN_ARB             0x8126   /* GL_ARB_point_parameters */
+#define GL_POINT_SIZE_MAX_ARB             0x8127
+#define GL_POINT_FADE_THRESHOLD_SIZE_ARB  0x8128
+#define GL_POINT_DISTANCE_ATTENUATION_ARB 0x8129
+#define GL_POINT_SIZE_MIN_EXT             0x8126   /* GL_EXT_point_parameters */
+#define GL_POINT_SIZE_MAX_EXT             0x8127
+#define GL_POINT_FADE_THRESHOLD_SIZE_EXT  0x8128
+#define GL_DISTANCE_ATTENUATION_EXT       0x8129
+/* 1.4: the fog coordinate (2.7, 2.8, 3.10) */
+#define GL_FOG_COORDINATE_SOURCE          0x8450
+#define GL_FOG_COORDINATE                 0x8451
+#define GL_FRAGMENT_DEPTH                 0x8452
+#define GL_CURRENT_FOG_COORDINATE         0x8453
+#define GL_FOG_COORDINATE_ARRAY_TYPE      0x8454
+#define GL_FOG_COORDINATE_ARRAY_STRIDE    0x8455
+#define GL_FOG_COORDINATE_ARRAY_POINTER   0x8456
+#define GL_FOG_COORDINATE_ARRAY           0x8457
+#define GL_FOG_COORDINATE_SOURCE_EXT      0x8450   /* GL_EXT_fog_coord */
+#define GL_FOG_COORDINATE_EXT             0x8451
+#define GL_FRAGMENT_DEPTH_EXT             0x8452
+#define GL_CURRENT_FOG_COORDINATE_EXT     0x8453
+#define GL_FOG_COORDINATE_ARRAY_TYPE_EXT  0x8454
+#define GL_FOG_COORDINATE_ARRAY_STRIDE_EXT 0x8455
+#define GL_FOG_COORDINATE_ARRAY_POINTER_EXT 0x8456
+#define GL_FOG_COORDINATE_ARRAY_EXT       0x8457
+/* 1.4: the secondary colour (2.7, 2.8, 3.9) */
+#define GL_COLOR_SUM                      0x8458
+#define GL_CURRENT_SECONDARY_COLOR        0x8459
+#define GL_SECONDARY_COLOR_ARRAY_SIZE     0x845A
+#define GL_SECONDARY_COLOR_ARRAY_TYPE     0x845B
+#define GL_SECONDARY_COLOR_ARRAY_STRIDE   0x845C
+#define GL_SECONDARY_COLOR_ARRAY_POINTER  0x845D
+#define GL_SECONDARY_COLOR_ARRAY          0x845E
+#define GL_COLOR_SUM_EXT                  0x8458   /* GL_EXT_secondary_color */
+#define GL_CURRENT_SECONDARY_COLOR_EXT    0x8459
+#define GL_SECONDARY_COLOR_ARRAY_SIZE_EXT 0x845A
+#define GL_SECONDARY_COLOR_ARRAY_TYPE_EXT 0x845B
+#define GL_SECONDARY_COLOR_ARRAY_STRIDE_EXT 0x845C
+#define GL_SECONDARY_COLOR_ARRAY_POINTER_EXT 0x845D
+#define GL_SECONDARY_COLOR_ARRAY_EXT      0x845E
+/* 1.4: automatic mipmap generation (3.8.8, 5.6) */
+#define GL_GENERATE_MIPMAP                0x8191
+#define GL_GENERATE_MIPMAP_HINT           0x8192
+#define GL_GENERATE_MIPMAP_SGIS           0x8191   /* GL_SGIS_generate_mipmap */
+#define GL_GENERATE_MIPMAP_HINT_SGIS      0x8192
+/* 1.4: depth textures (3.8.1, 3.8.13; GL_DEPTH_COMPONENT is GL 1.1's) */
+#define GL_DEPTH_COMPONENT16              0x81A5
+#define GL_DEPTH_COMPONENT24              0x81A6
+#define GL_DEPTH_COMPONENT32              0x81A7
+#define GL_TEXTURE_DEPTH_SIZE             0x884A
+#define GL_DEPTH_TEXTURE_MODE             0x884B
+#define GL_DEPTH_COMPONENT16_ARB          0x81A5   /* GL_ARB_depth_texture */
+#define GL_DEPTH_COMPONENT24_ARB          0x81A6
+#define GL_DEPTH_COMPONENT32_ARB          0x81A7
+#define GL_TEXTURE_DEPTH_SIZE_ARB         0x884A
+#define GL_DEPTH_TEXTURE_MODE_ARB         0x884B
+#define GL_DEPTH_COMPONENT16_SGIX         0x81A5   /* GL_SGIX_depth_texture */
+#define GL_DEPTH_COMPONENT24_SGIX         0x81A6
+#define GL_DEPTH_COMPONENT32_SGIX         0x81A7
+/* 1.4: shadows (3.8.14) */
+#define GL_TEXTURE_COMPARE_MODE           0x884C
+#define GL_TEXTURE_COMPARE_FUNC           0x884D
+#define GL_COMPARE_R_TO_TEXTURE           0x884E
+#define GL_TEXTURE_COMPARE_MODE_ARB       0x884C   /* GL_ARB_shadow */
+#define GL_TEXTURE_COMPARE_FUNC_ARB       0x884D
+#define GL_COMPARE_R_TO_TEXTURE_ARB       0x884E
+/* GL_SGIX_shadow (WP7): a boolean and an operator, other names of the
+ * compare mode and function (docs/plans/gl14-plan.md 2) */
+#define GL_TEXTURE_COMPARE_SGIX           0x819A
+#define GL_TEXTURE_COMPARE_OPERATOR_SGIX  0x819B
+#define GL_TEXTURE_LEQUAL_R_SGIX          0x819C
+#define GL_TEXTURE_GEQUAL_R_SGIX          0x819D
+
 /* S3TC (docs/history/plans/s3tc-plan.md 2): GL_EXT_texture_compression_s3tc's four
  * formats, and GL_S3_s3tc's four names of RGB DXT1 (GL_RGB_S3TC,
  * GL_RGB4_S3TC) and DXT3 (GL_RGBA_S3TC, GL_RGBA4_S3TC) as Mesa takes them

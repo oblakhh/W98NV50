@@ -94,7 +94,7 @@ gl_proc gl_drv_get_proc(const char *name);
  * DrvGetProcAddress only while it is (docs/history/plans/msaa-plan.md WP1; gl/pf.c).
  * Usable before gl_drv_open and after gl_drv_close */
 int gl_drv_has_ext(const char *name);
-/* the GL version in force: 11, 12 or 13 (gl/caps.c gl_caps_core; under
+/* the GL version in force: 11, 12, 13 or 14 (gl/caps.c gl_caps_core; under
  * GL_OPT_EXT_TEST the version built, else the one GL_VERSION names) */
 int gl_drv_core(void);
 

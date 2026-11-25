@@ -63,13 +63,14 @@
 
 /* GL's core as a cap (gl_int.h gl_caps_core; docs/history/plans/gl13-plan.md 3.1):
  * GL_CORE_REPORTED is the version GL_VERSION names, raised to 12 and to
- * 13 by a commit of this file alone after the plan's section 9 (V12, V13);
+ * 13 by a commit of this file alone after that plan's section 9 (V12, V13),
+ * to 14 the same way after docs/plans/gl14-plan.md's section 9 (V14);
  * GL_CORE_BUILT the version whose features are built, raised by the merges
- * of WP5 and WP8 */
+ * of the 1.3 plan's WP5 and WP8 and of the 1.4 plan's WP8 */
 #define GL_CORE_REPORTED 13
-/* a package's checks before its version is built (WP1-WP4, WP6, WP7) can
- * build gl/ with -DGL_CORE_BUILT=12 (13) in a build directory of their
- * own: under GL_OPT_EXT_TEST the version is then in force */
+/* a package's checks before its version is built (the 1.4 plan's WP1-WP7)
+ * can build gl/ with -DGL_CORE_BUILT=14 in a build directory of their own:
+ * under GL_OPT_EXT_TEST the version is then in force */
 #ifndef GL_CORE_BUILT
 #define GL_CORE_BUILT    13
 #endif
@@ -77,7 +78,9 @@ typedef char gl_core_check[GL_CORE_REPORTED <= GL_CORE_BUILT ? 1 : -1];
 
 /* GL_VERSION's number: the version reported (1.2.1 rather than 1.2.0, as
  * the plan names it: the specification with its corrections) */
-#if GL_CORE_REPORTED >= 13
+#if GL_CORE_REPORTED >= 14
+#define GL_CORE_STR "1.4.0"
+#elif GL_CORE_REPORTED >= 13
 #define GL_CORE_STR "1.3.0"
 #elif GL_CORE_REPORTED >= 12
 #define GL_CORE_STR "1.2.1"
@@ -93,11 +96,11 @@ static const struct gl_limit limits[] = {
     /* a 4096 x 4096 RGBA8 texture made, its corners and middle sampled;
      * 8192 refused (tex.c GL_TEX_MAX, the 13 levels of g3d_tex) */
     { GL_MAX_TEXTURE_SIZE, 1, { 4096.0f, 0.0f }, "tex/max-size" },
-    /* wide and smooth points and lines (M5): sizes to GL_POINT_SIZE_MAX in
+    /* wide and smooth points and lines (M5): sizes to GL_POINT_SIZE_TOP in
      * the card's sixteenths, widths to GL_LINE_WIDTH_MAX in its eighths
      * (wide/points, wide/lines; basic/points and basic/lines clamp to them;
      * the GL 1.1 completion: card B, the VM at 32 and 16 bpp) */
-    { GL_POINT_SIZE_RANGE, 2, { 1.0f, GL_POINT_SIZE_MAX }, "wide/points" },
+    { GL_POINT_SIZE_RANGE, 2, { 1.0f, GL_POINT_SIZE_TOP }, "wide/points" },
     { GL_POINT_SIZE_GRANULARITY, 1, { 0.0625f, 0.0f }, "wide/points" },
     { GL_LINE_WIDTH_RANGE, 2, { 1.0f, GL_LINE_WIDTH_MAX }, "wide/lines" },
     { GL_LINE_WIDTH_GRANULARITY, 1, { 0.125f, 0.0f }, "wide/lines" },
@@ -152,7 +155,7 @@ static const struct gl_limit limits[] = {
     { GL_MAX_3D_TEXTURE_SIZE, 1, { (GLfloat)GL_3D_MAX, 0.0f }, "tex3d/max-size" },
     { GL_MAX_ELEMENTS_VERTICES, 1, { (GLfloat)GL_ELEMENTS_VMAX, 0.0f }, "core12/range-max" },
     { GL_MAX_ELEMENTS_INDICES, 1, { (GLfloat)GL_ELEMENTS_IMAX, 0.0f }, "core12/range-max" },
-    { GL_ALIASED_POINT_SIZE_RANGE, 2, { 1.0f, GL_POINT_SIZE_MAX }, "wide/points" },
+    { GL_ALIASED_POINT_SIZE_RANGE, 2, { 1.0f, GL_POINT_SIZE_TOP }, "wide/points" },
     { GL_ALIASED_LINE_WIDTH_RANGE, 2, { 1.0f, GL_LINE_WIDTH_MAX }, "wide/lines" },
 };
 
@@ -200,7 +203,7 @@ static int limit_taken(GLenum pname)
     case GL_MAX_TEXTURE_UNITS: return gl_has_mtex();           /* GL_ARB_multitexture's, 1.3's */
     case GL_MAX_CUBE_MAP_TEXTURE_SIZE: return gl_has_cube();   /* GL_ARB_texture_cube_map's, 1.3's */
     case GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT: return gl_caps_has_ext("GL_EXT_texture_filter_anisotropic");
-    case GL_MAX_TEXTURE_LOD_BIAS_EXT: return gl_caps_has_ext("GL_EXT_texture_lod_bias");
+    case GL_MAX_TEXTURE_LOD_BIAS_EXT: return gl_has_lod_bias();     /* GL_EXT_texture_lod_bias's, 1.4's */
     }
     return gl_caps_core(limit_core(pname));
 }
@@ -551,6 +554,7 @@ int gl_caps_has_ext(const char *name)
     /* glext.in's column for the core entries (gl_caps_get_proc) */
     if (same(name, "GL_VERSION_1_2")) return gl_caps_core(12);
     if (same(name, "GL_VERSION_1_3")) return gl_caps_core(13);
+    if (same(name, "GL_VERSION_1_4")) return gl_caps_core(14);
     if (core_only()) return 0;
     for (i = 0; exts[i].name; i++)
         if (same(exts[i].name, name)) return 1;

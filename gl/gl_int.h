@@ -42,7 +42,8 @@
 #define GL_EVAL_ORDER      30       /* GL_MAX_EVAL_ORDER (WP6, eval/order-max) */
 #define GL_NAME_DEPTH      64       /* GL_MAX_NAME_STACK_DEPTH (WP7, select/names) */
 #define GL_LINE_WIDTH_MAX  10.0f    /* the top of GL_LINE_WIDTH_RANGE if M5 allows (WP5, wide/lines; Mesa nv50's) */
-#define GL_POINT_SIZE_MAX  64.0f    /* the top of GL_POINT_SIZE_RANGE if M5 allows (WP5, wide/points) */
+#define GL_POINT_SIZE_TOP  64.0f    /* the top of GL_POINT_SIZE_RANGE if M5 allows (WP5, wide/points; not
+                                     * GL_POINT_SIZE_MAX, 1.4's point parameter) */
 /* the limits of GL 1.2 and 1.3 (docs/history/plans/gl13-plan.md 3.6, 4): caps.c
  * reports each only after its scene passed and while its version is in
  * force (pending_limits[], gl_caps_core) */
@@ -880,13 +881,13 @@ const GLubyte *gl_caps_string(GLenum name);
 gl_proc gl_caps_get_proc(const char *name);
 /* is the extension reported (an entry that takes its enums asks); under
  * GL_OPT_EXT_TEST also the implemented ones not reported yet (caps.c).
- * "GL_VERSION_1_2" and "GL_VERSION_1_3" (glext.in's column of the core
- * entries) answer gl_caps_core(12) and gl_caps_core(13); names joined by
+ * "GL_VERSION_1_2", "GL_VERSION_1_3" and "GL_VERSION_1_4" (glext.in's
+ * column of the core entries) answer gl_caps_core(12), (13) and (14); names joined by
  * '|' (that column for an entry of both) answer whether any of them is */
 int gl_caps_has_ext(const char *name);
 
 /* GL's core is a cap by version (docs/history/plans/gl13-plan.md 3.1): version v
- * (11, 12, 13) is in force when v <= caps.c's GL_CORE_REPORTED, the one
+ * (11, 12, 13, 14) is in force when v <= caps.c's GL_CORE_REPORTED, the one
  * GL_VERSION names, or under GL_OPT_EXT_TEST when v <= GL_CORE_BUILT, the
  * one whose features are built (gl-gpu and the host tests run it before
  * it is reported: the rule of caps.c's pending[]). gl_drv_core (gl_drv.h)
@@ -966,6 +967,88 @@ static __inline int gl_has_s3names(void)
 static __inline int gl_has_tc_arb(void)
 {
     return gl_caps_has_ext("GL_ARB_texture_compression");
+}
+/* The features GL 1.4 makes core (docs/plans/gl14-plan.md 2, D15): each is
+ * in force while one of its extension rows is reported (a pending one under
+ * GL_OPT_EXT_TEST) or version 14 is; GL_SGIX_shadow's names by its row
+ * alone, the texture object's LOD bias (3.8.8, no extension) by version
+ * only (gl_caps_core(14)). None of the rows is reported before its package
+ * built it and its scene passed: nothing changes at 1.3 */
+static __inline int gl_has_blend_color(void)    /* glBlendColor, the four constant factors (1.4 4.1.7) */
+{
+    return gl_caps_has_ext("GL_EXT_blend_color") || gl_caps_core(14);
+}
+static __inline int gl_has_blend_minmax(void)   /* glBlendEquation's GL_MIN, GL_MAX (1.4 4.1.7) */
+{
+    return gl_caps_has_ext("GL_EXT_blend_minmax") || gl_caps_core(14);
+}
+static __inline int gl_has_blend_subtract(void) /* GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT (1.4 4.1.7) */
+{
+    return gl_caps_has_ext("GL_EXT_blend_subtract") || gl_caps_core(14);
+}
+static __inline int gl_has_blend_fsep(void)     /* glBlendFuncSeparate (1.4 4.1.7) */
+{
+    return gl_caps_has_ext("GL_EXT_blend_func_separate") || gl_caps_core(14);
+}
+static __inline int gl_has_blend_square(void)   /* the colour factors on their own side (1.4 4.1.7, table 4.1) */
+{
+    return gl_caps_has_ext("GL_NV_blend_square") || gl_caps_core(14);
+}
+static __inline int gl_has_stencil_wrap(void)   /* GL_INCR_WRAP, GL_DECR_WRAP (1.4 4.1.5) */
+{
+    return gl_caps_has_ext("GL_EXT_stencil_wrap") || gl_caps_core(14);
+}
+static __inline int gl_has_mirror(void)         /* GL_MIRRORED_REPEAT (1.4 3.8.7) */
+{
+    return gl_caps_has_ext("GL_ARB_texture_mirrored_repeat") || gl_caps_has_ext("GL_IBM_texture_mirrored_repeat") ||
+           gl_caps_core(14);
+}
+static __inline int gl_has_crossbar(void)       /* GL_TEXTUREn as a source under GL_COMBINE (1.4 3.8.13) */
+{
+    return gl_caps_has_ext("GL_ARB_texture_env_crossbar") || gl_caps_core(14);
+}
+static __inline int gl_has_window_pos(void)     /* glWindowPos (1.4 2.12) */
+{
+    return gl_caps_has_ext("GL_ARB_window_pos") || gl_caps_core(14);
+}
+static __inline int gl_has_multidraw(void)      /* glMultiDrawArrays, glMultiDrawElements (1.4 2.8) */
+{
+    return gl_caps_has_ext("GL_EXT_multi_draw_arrays") || gl_caps_core(14);
+}
+static __inline int gl_has_point_param(void)    /* glPointParameter (1.4 3.3) */
+{
+    return gl_caps_has_ext("GL_ARB_point_parameters") || gl_caps_has_ext("GL_EXT_point_parameters") ||
+           gl_caps_core(14);
+}
+static __inline int gl_has_scolor(void)         /* the secondary colour, GL_COLOR_SUM (1.4 2.7, 2.8, 3.9) */
+{
+    return gl_caps_has_ext("GL_EXT_secondary_color") || gl_caps_core(14);
+}
+static __inline int gl_has_fogcoord(void)       /* the fog coordinate (1.4 2.7, 2.8, 3.10) */
+{
+    return gl_caps_has_ext("GL_EXT_fog_coord") || gl_caps_core(14);
+}
+static __inline int gl_has_genmip(void)         /* GL_GENERATE_MIPMAP and its hint (1.4 3.8.8, 5.6) */
+{
+    return gl_caps_has_ext("GL_SGIS_generate_mipmap") || gl_caps_core(14);
+}
+static __inline int gl_has_depth_tex(void)      /* the depth formats, GL_DEPTH_TEXTURE_MODE (1.4 3.8.1, 3.8.13) */
+{
+    return gl_caps_has_ext("GL_ARB_depth_texture") || gl_caps_has_ext("GL_SGIX_depth_texture") || gl_caps_core(14);
+}
+static __inline int gl_has_shadow(void)         /* GL_TEXTURE_COMPARE_MODE, _FUNC (1.4 3.8.14) */
+{
+    return gl_caps_has_ext("GL_ARB_shadow") || gl_caps_core(14);
+}
+static __inline int gl_has_sgix_shadow(void)    /* GL_TEXTURE_COMPARE_SGIX, _OPERATOR_SGIX (WP7): its row alone */
+{
+    return gl_caps_has_ext("GL_SGIX_shadow");
+}
+/* the texture unit's LOD bias (1.4 3.8.8, GL_TEXTURE_FILTER_CONTROL), a
+ * feature of 1.4 whose row is reported since G18 */
+static __inline int gl_has_lod_bias(void)
+{
+    return gl_caps_has_ext("GL_EXT_texture_lod_bias") || gl_caps_core(14);
 }
 
 /* a glGet value (get.c and the getters below): n values and how integer
