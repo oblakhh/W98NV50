@@ -14,7 +14,7 @@ cd "$(dirname "$0")/../.."
 . tools/vm/vm.conf
 V="python3 tools/vm/vmctl.py"
 
-pgrep -f '^qemu-system' >/dev/null || { echo "vm-input: the VM is not running" >&2; exit 1; }
+pgrep -f "qemu-system.*file=$DISK" >/dev/null || { echo "vm-input: the VM is not running" >&2; exit 1; }
 
 case "${1:-attach}" in
 attach)

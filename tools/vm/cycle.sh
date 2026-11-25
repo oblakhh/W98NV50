@@ -24,17 +24,17 @@
 cd "$REPO" || exit 1
 V="python3 tools/vm/vmctl.py"
 mkdir -p "$OUT"
-if pgrep -f '^qemu-system-x86_64' >/dev/null; then
+if pgrep -f "qemu-system.*file=$DISK" >/dev/null; then
   $V keys ctrl-esc u alt-s ret; $V wait-quit 120; sleep 8
 fi
-pgrep -f '^qemu-system-x86_64' >/dev/null && { echo "cycle.sh: the VM is still running"; exit 1; }
+pgrep -f "qemu-system.*file=$DISK" >/dev/null && { echo "cycle.sh: the VM is still running"; exit 1; }
 timeout 30 sh -c "while fuser /dev/vfio/2 >/dev/null 2>&1; do sleep 1; done"
 tools/vm/deploy.sh 2>&1 | tail -1
 for try in 1 2 3 4 5; do
   VM_AGENT_PORT=$AGENT_PORT VM_CD=${VM_CD:-$VM_DIR/dx81samples.iso} \
     setsid tools/vm/run-win98.sh > "$OUT/vm.out" 2>&1 < /dev/null &
   sleep 4
-  pgrep -f '^qemu-system-x86_64' >/dev/null && break
+  pgrep -f "qemu-system.*file=$DISK" >/dev/null && break
   grep -q 'Device or resource busy' "$OUT/vm.out" && { echo "cycle.sh: vfio busy, retry $try"; sleep 3; continue; }
   echo "cycle.sh: QEMU did not start:"; tail -3 "$OUT/vm.out"; exit 1
 done

@@ -57,9 +57,9 @@ TEMP_BAR0 = 0xfc000000
 
 def conf():
     """vm.conf's variables, as the shell scripts see them."""
-    out = subprocess.run(["sh", "-c", '. "%s/vm.conf"; echo "$MON|$SERIAL|$DEBUGCON|$AGENT_PORT|$REPO|$VM_DIR|$GPU_BDF"' % HERE],
+    out = subprocess.run(["sh", "-c", '. "%s/vm.conf"; echo "$MON|$SERIAL|$DEBUGCON|$AGENT_PORT|$REPO|$VM_DIR|$GPU_BDF|$DISK"' % HERE],
                          capture_output=True, text=True, cwd=HERE).stdout.strip().split("|")
-    return dict(zip(("mon", "serial", "debugcon", "port", "repo", "vmdir", "bdf"), out))
+    return dict(zip(("mon", "serial", "debugcon", "port", "repo", "vmdir", "bdf", "disk"), out))
 
 
 class Vm:
@@ -188,7 +188,7 @@ def main(argv):
         return 2
     c = conf()
     os.makedirs(out, exist_ok=True)
-    if subprocess.run(["pgrep", "-f", "^qemu-system-x86_64"], capture_output=True).returncode == 0:
+    if subprocess.run(["pgrep", "-f", "qemu-system.*file=" + c["disk"]], capture_output=True).returncode == 0:
         print("poststate: a VM is running; shut it down first")
         return 2
     hold = os.path.join(out, "hold.flag")
@@ -333,7 +333,7 @@ def main(argv):
             vm.hmp("sendkey " + k)
             time.sleep(0.5)
         t0 = time.time()
-        while os.path.exists(c["mon"]) and subprocess.run(["pgrep", "-f", "^qemu-system-x86_64"],
+        while os.path.exists(c["mon"]) and subprocess.run(["pgrep", "-f", "qemu-system.*file=" + c["disk"]],
                                                          capture_output=True).returncode == 0:
             if time.time() - t0 > 150:
                 print("poststate: Windows did not shut down in 150 s; the VM is left running")
