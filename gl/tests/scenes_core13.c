@@ -1104,8 +1104,10 @@ static void s_version13(struct gls *e)
         gls_say(e, err_of(e) == GL_NO_ERROR && !bad && sc[0] == 4.0f && sc[1] == 2.0f, "GL_COMBINE",
                 "the eight RGB and six alpha functions (GL_SUBTRACT, GL_DOT3_RGB, GL_DOT3_RGBA), the four sources, the "
                 "four operands, GL_RGB_SCALE 4, GL_ALPHA_SCALE 2: %u wrong", bad);
-        /* a texture unit as a source is GL 1.4's (GL_ARB_texture_env_crossbar) or GL_NV_texture_env_combine4's */
-        if (v <= 13 && !ext13(e, "GL_ARB_texture_env_crossbar") && !ext13(e, "GL_NV_texture_env_combine4")) {
+        /* a texture unit as a source is GL 1.4's (GL_ARB_texture_env_crossbar) or GL_NV_texture_env_combine4's;
+         * the version in force (e->core: 14 where it is built under GL_OPT_EXT_TEST, the string still 1.3) */
+        if (v <= 13 && e->core <= 13 && !ext13(e, "GL_ARB_texture_env_crossbar") &&
+            !ext13(e, "GL_NV_texture_env_combine4")) {
             g->TexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_RGB, GL_TEXTURE0);
             gls_expect_error(e, GL_INVALID_ENUM, "GL_TEXTURE0 as a source (not GL 1.3's)");
         }

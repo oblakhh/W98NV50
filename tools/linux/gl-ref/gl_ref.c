@@ -253,6 +253,9 @@ static const struct { const char *scene, *why; } known[] = {
       "Mesa takes it as a destination factor" },
     { "mdraw/zero-counts a first count of 0", "llvmpipe draws nothing of a glMultiDrawArrays or "
       "glMultiDrawElements whose first range has a count of 0; 1.4 2.8 draws every range whose count is above 0" },
+    /* docs/plans/gl14-plan.md WP2, 2026-11-25, Mesa 26.0.8 */
+    { "tex14/crossbar a unit that is off as the source", "1.4 3.8.13 leaves a disabled unit as a source undefined; "
+      "Mesa reads (0, 0, 0, 0) (ff_fragment_shader.c load_texture), gl/ (0, 0, 0, 1) (the plan's D14)" },
 };
 
 /* the same in the multisample objects only (configurations named "msaa";

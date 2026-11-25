@@ -3234,10 +3234,17 @@ static double ffloor(double v)
     return f > v ? f - 1 : f;
 }
 
-/* one texel index of a coordinate u (in texels) on an axis of n texels */
+/* one texel index of a coordinate u (in texels) on an axis of n texels;
+ * GL 1.4's GL_MIRRORED_REPEAT (3.8.7: mirror(f), then clamped to the
+ * edge) as the index mirrored in each second period, which is the same
+ * texel under NEAREST and the same pair and weights under LINEAR */
 static int wrap_i(const struct gls *e, GLenum wrap, int i, int n)
 {
     if (wrap == GL_REPEAT) return imod(i, n);
+    if (wrap == GL_MIRRORED_REPEAT) {
+        int m = imod(i, 2 * n);
+        return m < n ? m : 2 * n - 1 - m;
+    }
     if (wrap == GL_CLAMP && e->clamp_spec) return i;    /* outside: the border (mt_texel) */
     if (wrap == GL_CLAMP_TO_BORDER) return i;           /* GL 1.3 3.8.5: likewise */
     return i < 0 ? 0 : i >= n ? n - 1 : i;              /* clamp-to-edge (D3) */
@@ -3254,8 +3261,10 @@ static void mt_level(const struct gls *e, const struct mt *t, int l, double s, d
     if (f == GL_NEAREST) {
         int i = (int)ffloor(s * w), j = (int)ffloor(tt * h);
         /* s = 1 takes the last texel (3.17); beyond 1 GL_CLAMP_TO_BORDER's border */
-        if (t->ws != GL_REPEAT && i >= w && (t->ws != GL_CLAMP_TO_BORDER || s <= 1)) i = w - 1;
-        if (t->wt != GL_REPEAT && j >= h && (t->wt != GL_CLAMP_TO_BORDER || tt <= 1)) j = h - 1;
+        if (t->ws != GL_REPEAT && t->ws != GL_MIRRORED_REPEAT && i >= w && (t->ws != GL_CLAMP_TO_BORDER || s <= 1))
+            i = w - 1;
+        if (t->wt != GL_REPEAT && t->wt != GL_MIRRORED_REPEAT && j >= h && (t->wt != GL_CLAMP_TO_BORDER || tt <= 1))
+            j = h - 1;
         mt_texel(t, l, wrap_i(e, t->ws, i, w), wrap_i(e, t->wt, j, h), o);
     } else {
         double u = s * w - 0.5, v = tt * h - 0.5, c00[4], c10[4], c01[4], c11[4];

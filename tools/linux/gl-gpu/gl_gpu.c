@@ -17,7 +17,8 @@
  *                                         GL_OPT_CLAMP_SPEC (gl32's
  *                                         GlClampSpec: GL_CLAMP to the letter),
  *                                         with tex13 its border-clampspec,
- *                                         with s3tc its border;
+ *                                         with s3tc its border, with tex14
+ *                                         its mirror;
  *                                         with aniso (G10), the aniso group
  *                                         once more with the driver's
  *                                         anisotropy forced to 16 (gl_os.aniso),
@@ -487,13 +488,14 @@ int main(int argc, char **argv)
             run_config(&msaa_configs[i], (const char *const *)(argv + 1), (unsigned)(argc - 1));
     }
     /* GL_CLAMP to GL 1.1's letter: the GL opened again with the option, for
-     * tex/wrap, tex13/border-clampspec (the border colour by base format)
-     * and s3tc/border (GL_CLAMP on the S3TC storages) */
+     * tex/wrap, tex13/border-clampspec (the border colour by base format),
+     * s3tc/border (GL_CLAMP on the S3TC storages) and tex14/mirror
+     * (GL_CLAMP beside GL_MIRRORED_REPEAT) */
     {
-        static const char *const all[3] = { "tex/wrap", "tex13/border-clampspec", "s3tc/border" };
-        const char *spec[3];
+        static const char *const all[4] = { "tex/wrap", "tex13/border-clampspec", "s3tc/border", "tex14/mirror" };
+        const char *spec[4];
         unsigned n = 0;
-        for (i = 0; i < 3; i++) {
+        for (i = 0; i < 4; i++) {
             unsigned a, gl = (unsigned)strcspn(all[i], "/");
             int named = argc < 2;
             for (a = 1; a < (unsigned)argc; a++)
