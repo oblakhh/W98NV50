@@ -19,6 +19,11 @@
  *     neither is in force; their stage operations (FF_TOP_GL_DOT3RGB,
  *     DOTPRODUCT3 with the alpha at GL_ALPHA_SCALE); among the random
  *     environments against 1.3's table 3.24 in doubles;
+ *   - GL 1.4's crossbar (3.8.13, GL_ARB_texture_env_crossbar's row):
+ *     GL_TEXTUREn as GL_COMBINE's sources, mapped as combine4's (the
+ *     generators' FF_TA_GL_TEX0 + n, the unit read sampling for it), among
+ *     the random environments; a unit that is off read as (0, 0, 0, 1)
+ *     (docs/plans/gl14-plan.md D14; 1.4 leaves it undefined);
  *   - GL_EXT_texture_lod_bias: each unit's bias, its queries, and the
  *     bias field of the TSC entry a draw binds for the unit. */
 #include "gltest.h"
@@ -311,6 +316,32 @@ static void mapping(void)
           pk.st[0].carg3 == (FF_TA_GL_ZERO | FF_D3DTA_COMPLEMENT));
     CHECK(pk.st[0].tex == IR_TEX_2D && pk.st[1].tex == IR_TEX_2D && pk.st[1].cop == FF_D3DTOP_SELECTARG1 &&
           vk.tc_out_mask == 3);
+    /* GL 1.4's crossbar (3.8.13): the same under GL_COMBINE, unit 1 reading
+     * unit 0's texture as an alpha source while unit 0 reads none of its
+     * own (unit 0 samples for unit 1, at its own coordinates) */
+    CHECK(gl_has_crossbar());
+    set_func(GL_COMBINE, GL_REPLACE, GL_REPLACE, 0, 0);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_SOURCE0_RGB, GL_TEXTURE1_ARB);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_SOURCE0_ALPHA, GL_PRIMARY_COLOR);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_OPERAND0_ALPHA, GL_SRC_ALPHA);
+    X(ActiveTextureARB)(GL_TEXTURE1_ARB);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_MODULATE);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_SOURCE0_RGB, GL_PREVIOUS);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_SOURCE1_RGB, GL_PREVIOUS);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_SOURCE0_ALPHA, GL_TEXTURE0_ARB);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_OPERAND0_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    X(ActiveTextureARB)(GL_TEXTURE0_ARB);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECKF(pk.nstages == 2 && pk.st[0].cop == FF_D3DTOP_SELECTARG1 && pk.st[0].carg1 == FF_TA_GL_TEX0 + 1 &&
+          pk.st[0].aarg1 == FF_D3DTA_DIFFUSE && pk.st[1].aop == FF_D3DTOP_SELECTARG1 &&
+          pk.st[1].aarg1 == (FF_TA_GL_TEX0 | FF_D3DTA_COMPLEMENT),
+           "crossbar under GL_COMBINE: %u stages, stage 0 %u %x alpha %u %x, stage 1 alpha %u %x", pk.nstages,
+           pk.st[0].cop, pk.st[0].carg1, pk.st[0].aop, pk.st[0].aarg1, pk.st[1].aop, pk.st[1].aarg1);
+    CHECK(pk.st[0].tex == IR_TEX_2D && pk.st[1].tex == IR_TEX_2D && vk.tc_out_mask == 3);
+    /* unit 1 off (D14): nothing samples for unit 0's GL_TEXTURE1 source, one stage */
+    C->unit_on[1] = 0;
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(pk.nstages == 1 && pk.st[0].carg1 == FF_TA_GL_TEX0 + 1 && pk.st[0].tex == 0 && vk.tc_out_mask == 0);
     CHECK(err() == GL_NO_ERROR);
 }
 
@@ -403,9 +434,15 @@ static void ref_unit(const struct runit *un, const struct runit *all, const doub
 
 static GLenum pick(const GLenum *list, u32 n) { return list[(u32)rand() % n]; }
 
-/* sets unit u's environment through the entries and records it in r */
-static void random_unit(u32 u, struct runit *r, int allow4)
+/* sets unit u's environment through the entries and records it in r:
+ * allow 0 GL_COMBINE's own sources, 1 combine4 (its mode, GL_ZERO and the
+ * units' textures), 2 GL 1.4's crossbar (GL_COMBINE with the units'
+ * textures, no GL_ZERO) */
+static void random_unit(u32 u, struct runit *r, int allow)
 {
+    static const GLenum xsrcs[6] = { GL_TEXTURE, GL_CONSTANT, GL_PRIMARY_COLOR, GL_PREVIOUS, GL_TEXTURE0_ARB,
+                                     GL_TEXTURE1_ARB };
+    int allow4 = allow == 1;
     /* the RGB function's list has GL 1.3's two dot3 ones at its end */
     static const GLenum funcs[8] = { GL_REPLACE, GL_MODULATE, GL_ADD, GL_ADD_SIGNED, GL_INTERPOLATE, GL_SUBTRACT,
                                      GL_DOT3_RGB, GL_DOT3_RGBA };
@@ -422,7 +459,7 @@ static void random_unit(u32 u, struct runit *r, int allow4)
         G(TexEnvi)(GL_TEXTURE_ENV, al ? GL_COMBINE_ALPHA : GL_COMBINE_RGB, (GLint)r->func[al]);
         G(TexEnvi)(GL_TEXTURE_ENV, al ? GL_ALPHA_SCALE : GL_RGB_SCALE, (GLint)r->scale[al]);
         for (n = 0; n < 4; n++) {
-            r->src[al][n] = pick(srcs, allow4 ? 7 : 4);
+            r->src[al][n] = allow == 2 ? pick(xsrcs, 6) : pick(srcs, allow4 ? 7 : 4);
             r->op[al][n] = pick(ops, al ? 2 : 4);
             G(TexEnvi)(GL_TEXTURE_ENV, (al ? GL_SOURCE0_ALPHA : GL_SOURCE0_RGB) + n, (GLint)r->src[al][n]);
             G(TexEnvi)(GL_TEXTURE_ENV, (al ? GL_OPERAND0_ALPHA : GL_OPERAND0_RGB) + n, (GLint)r->op[al][n]);
@@ -488,7 +525,7 @@ static void describe(const struct runit *r, char *o, size_t n)
 
 static void results(void)
 {
-    u32 trial, runs = 0, units2 = 0, with4 = 0, shifted = 0, dot3 = 0;
+    u32 trial, runs = 0, units2 = 0, with4 = 0, shifted = 0, dot3 = 0, xbar = 0, d14 = 0;
     srand(18);
     for (trial = 0; trial < 30000; trial++) {
         struct runit r[2];
@@ -496,7 +533,7 @@ static void results(void)
         float hw[2][4], frag[4], out[4];
         double fr[4], mid[4], want[4];
         u8 bytes[4];
-        u32 i, u, two = trial % 3 != 0, allow4 = trial % 2;
+        u32 i, u, al, n, two = trial % 3 != 0, allow = trial % 2 ? 1u : (trial / 2) % 2 ? 2u : 0u;
         char what[2][320];
         memset(r, 0, sizeof r);
         for (u = 0; u < 2; u++) {
@@ -516,19 +553,22 @@ static void results(void)
         }
         C->unit_on[0] = 1;
         C->unit_on[1] = (u8)two;
-        random_unit(0, &r[0], (int)allow4);
-        random_unit(1, &r[1], (int)allow4);
+        random_unit(0, &r[0], (int)allow);
+        random_unit(1, &r[1], (int)allow);
         if (!two) {
             /* a unit that is off: its texture as a GL_TEXTUREn_ARB source is
-             * undefined (not sampled); the reference does not go there */
-            u32 al, n;
-            int skip = 0;
-            for (al = 0; al < 2; al++)
-                for (n = 0; n < 4; n++)
-                    if (r[0].src[al][n] == GL_TEXTURE1_ARB) skip = 1;
-            if (skip) continue;
+             * undefined (1.4 3.8.13); gl/ reads (0, 0, 0, 1), not sampled
+             * (docs/plans/gl14-plan.md D14) */
+            r[1].tex[0] = r[1].tex[1] = r[1].tex[2] = 0;
+            r[1].tex[3] = 1;
         }
         if (run(frag, hw, out, &pk)) continue;
+        for (al = 0; al < 2; al++)
+            for (n = 0; n < 4; n++) {
+                d14 += !two && r[0].mode != GL_MODULATE && r[0].src[al][n] == GL_TEXTURE1_ARB;
+                xbar += allow == 2 && ((r[0].mode == GL_COMBINE && r[0].src[al][n] >= GL_TEXTURE0_ARB) ||
+                                       (two && r[1].mode == GL_COMBINE && r[1].src[al][n] >= GL_TEXTURE0_ARB));
+            }
         ref_unit(&r[0], r, fr, fr, mid);
         if (two) ref_unit(&r[1], r, fr, mid, want);
         else memcpy(want, mid, sizeof want);
@@ -546,8 +586,9 @@ static void results(void)
                 (two && r[1].mode != GL_MODULATE && (r[1].func[0] == GL_DOT3_RGB || r[1].func[0] == GL_DOT3_RGBA));
     }
     printf("test_gl_combine: %u combine programs run (%u on two units, %u with combine4, %u with a shifted stage, "
-           "%u with dot3)\n", runs, units2, with4, shifted, dot3);
-    CHECK(runs > 25000 && with4 > 3000 && shifted > 5000 && dot3 > 5000);
+           "%u with dot3; %u crossbar sources under GL_COMBINE, %u of a unit that is off)\n", runs, units2, with4,
+           shifted, dot3, xbar, d14);
+    CHECK(runs > 25000 && with4 > 3000 && shifted > 5000 && dot3 > 5000 && xbar > 5000 && d14 > 1000);
     /* Unreal Tournament's three environments (docs/compat.md): the
      * lightmap unit's modulate at twice, the "memorized" interpolation by
      * the previous alpha, and combine4's fog map (previous times one minus

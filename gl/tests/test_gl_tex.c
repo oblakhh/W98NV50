@@ -21,6 +21,10 @@
  *     texture's r, not on a cube map's; the border colour in the entry as
  *     each storage is to sample it (tex.c border_hw), also GL_CLAMP's under
  *     GL_OPT_CLAMP_SPEC, made again when the storage changes;
+ *   - GL 1.4's GL_MIRRORED_REPEAT (the rows pending: GL_OPT_EXT_TEST) as
+ *     the TSC's MIRROR on s, t and a 3D texture's r, a cube map's faces at
+ *     the edge, and the object's GL_TEXTURE_LOD_BIAS (version 14 only)
+ *     summed with the unit's into the TSC's bias field, clamped to 15;
  *   - gl_drv_share;
  *   - 3D chains (pushbuf/g3d_tex.h, GL 1.2's storage): the fake's layout
  *     of a 3D level, written from Mesa's formulas, against g3d_tex.c's for
@@ -780,6 +784,199 @@ static void entries(void)
     teardown();
 }
 
+/* ------------------------------------------------------------ GL 1.4's texture state */
+
+static u32 tsc_bound(void);
+static u32 tsc_wrap(u32 tsc, u32 shift);
+
+/* the LOD bias field of TSC entry i (13 bits at bit 12 of word 1, two's
+ * complement in 1/256) */
+static s32 tsc_bias_of(u32 i)
+{
+    u32 f = (tsc_words(i)[1] >> 12) & 0x1fffu;
+    return f & 0x1000u ? (s32)f - 0x2000 : (s32)f;
+}
+
+/* GL 1.4 (docs/plans/gl14-plan.md WP2): GL_MIRRORED_REPEAT (3.8.7)
+ * refused while neither its rows nor 1.4 are in force, then the TSC's
+ * MIRROR on s and t, on a 1D texture's s (t at the edge), on a 3D
+ * texture's r, and a cube map's faces at the edge; the object's
+ * GL_TEXTURE_LOD_BIAS (3.8.8) refused below version 14, at 14 kept as
+ * given, answered, and summed with the unit's into the TSC entry's field,
+ * the sum clamped to GL_MAX_TEXTURE_LOD_BIAS (15) */
+static void tex14(void)
+{
+    static u8 px[4 * 4 * 4 * 4];
+    gl_pfn_ActiveTextureARB active = (gl_pfn_ActiveTextureARB)gl_ext_table[GL_X_ActiveTextureARB];
+    GLfloat f = -1.0f;
+    GLint iv = -1;
+    u32 tsc, i;
+    setup_opts = 0;
+    CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    G(BindTexture)(GL_TEXTURE_2D, 5);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+    if (!gl_has_mirror()) CHECK(err() == GL_INVALID_ENUM && C->bound[0]->wrap_s == GL_REPEAT);
+    G(TexParameterf)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, 1.0f);
+    if (!gl_caps_core(14)) CHECK(err() == GL_INVALID_ENUM && C->bound[0]->lod_bias == 0.0f);
+    G(GetTexParameterfv)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, &f);
+    if (!gl_caps_core(14)) CHECK(err() == GL_INVALID_ENUM && f == -1.0f);
+    teardown();
+    setup_opts = GL_OPT_EXT_TEST;
+    CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECK(gl_has_mirror() && err() == GL_NO_ERROR);
+    /* 2D: s, t, both */
+    G(Enable)(GL_TEXTURE_2D);
+    G(BindTexture)(GL_TEXTURE_2D, 5);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+    fake_log_reset(&F);
+    draw_point();
+    tsc = tsc_bound();
+    CHECK(err() == GL_NO_ERROR && C->bound[0]->wrap_s == GL_MIRRORED_REPEAT &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_MIRROR &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_V__SHIFT) == G3D_WRAP_REPEAT);
+    G(TexParameterf)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLfloat)GL_MIRRORED_REPEAT);
+    G(GetTexParameteriv)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &iv);
+    fake_log_reset(&F);
+    draw_point();
+    tsc = tsc_bound();
+    CHECK(err() == GL_NO_ERROR && iv == GL_MIRRORED_REPEAT && tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_MIRROR &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_V__SHIFT) == G3D_WRAP_MIRROR);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    fake_log_reset(&F);
+    draw_point();
+    tsc = tsc_bound();
+    CHECK(tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_EDGE &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_V__SHIFT) == G3D_WRAP_MIRROR);
+    /* not a filter; the next enum no wrap */
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_MIRRORED_REPEAT); CHECK(err() == GL_INVALID_ENUM);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT + 1); CHECK(err() == GL_INVALID_ENUM);
+    CHECK(C->bound[0]->wrap_s == GL_CLAMP_TO_EDGE);
+    G(Disable)(GL_TEXTURE_2D);
+    /* 1D: s mirrored, its one row at the edge whatever t says */
+    G(Enable)(GL_TEXTURE_1D);
+    G(BindTexture)(GL_TEXTURE_1D, 6);
+    G(TexParameteri)(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    G(TexParameteri)(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+    G(TexParameteri)(GL_TEXTURE_1D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+    G(TexImage1D)(GL_TEXTURE_1D, 0, GL_RGBA, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    fake_log_reset(&F);
+    draw_point();
+    tsc = tsc_bound();
+    CHECK(err() == GL_NO_ERROR && tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_MIRROR &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_V__SHIFT) == G3D_WRAP_EDGE);
+    G(Disable)(GL_TEXTURE_1D);
+    /* 3D: r mirrored */
+    if (gl_has_tex3d()) {
+        gl_pfn_TexImage3D ti3 = (gl_pfn_TexImage3D)gl_ext_table[GL_X_TexImage3D];
+        G(Enable)(GL_TEXTURE_3D);
+        G(BindTexture)(GL_TEXTURE_3D, 7);
+        G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_MIRRORED_REPEAT);
+        ti3(GL_TEXTURE_3D, 0, GL_RGBA, 4, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        fake_log_reset(&F);
+        draw_point();
+        tsc = tsc_bound();
+        CHECK(err() == GL_NO_ERROR && C->bound_3d[0]->wrap_r == GL_MIRRORED_REPEAT &&
+              tsc_wrap(tsc, NV_TSC_0_ADDRESS_P__SHIFT) == G3D_WRAP_MIRROR &&
+              tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_REPEAT);
+        G(Disable)(GL_TEXTURE_3D);
+    }
+    /* a cube map: taken and answered on s, t and r; the faces at the edge
+     * (the face's s and t stay in [0, 1], where mirroring is the edge) */
+    G(Enable)(GL_TEXTURE_CUBE_MAP);
+    G(BindTexture)(GL_TEXTURE_CUBE_MAP, 8);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_MIRRORED_REPEAT);
+    for (i = 0; i < 6; i++)
+        G(TexImage2D)(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    fake_log_reset(&F);
+    draw_point();
+    tsc = tsc_bound();
+    CHECK(err() == GL_NO_ERROR && C->bound_cube[0]->wrap_s == GL_MIRRORED_REPEAT &&
+          C->bound_cube[0]->wrap_r == GL_MIRRORED_REPEAT && tsc_wrap(tsc, NV_TSC_0_ADDRESS_U__SHIFT) == G3D_WRAP_EDGE &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_V__SHIFT) == G3D_WRAP_EDGE &&
+          tsc_wrap(tsc, NV_TSC_0_ADDRESS_P__SHIFT) == G3D_WRAP_EDGE);
+    G(Disable)(GL_TEXTURE_CUBE_MAP);
+    /* the object's LOD bias, version 14 only (no row has it) */
+    G(Enable)(GL_TEXTURE_2D);
+    G(BindTexture)(GL_TEXTURE_2D, 5);
+    G(TexParameterf)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, 2.5f);
+    if (!gl_caps_core(14)) {
+        CHECK(err() == GL_INVALID_ENUM && C->bound[0]->lod_bias == 0.0f);
+        printf("test_gl_tex: GL_TEXTURE_LOD_BIAS of an object refused (version 14 not built)\n");
+    } else {
+        /* sums of the object's and the unit's: in range, clamped at +-15
+         * (GL_MAX_TEXTURE_LOD_BIAS) whatever each is, not a number none */
+        static const struct { GLfloat obj, unit; s32 field; } v[9] = {
+            { 2.5f, 0.0f, 640 }, { 2.5f, -1.0f, 384 }, { -0.25f, 0.5f, 64 }, { 10.0f, 10.0f, 3840 },
+            { -10.0f, -7.0f, -3840 }, { 100.0f, -90.0f, 2560 }, { -3.0f, 20.0f, 3840 }, { 1e30f, -1e30f, 0 },
+            { 0.0f, 0.0f, 0 } };
+        CHECK(err() == GL_NO_ERROR && C->bound[0]->lod_bias == 2.5f);
+        G(GetTexParameterfv)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, &f);
+        G(GetTexParameteriv)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, &iv);
+        CHECK(err() == GL_NO_ERROR && f == 2.5f && iv == 3);
+        for (i = 0; i < 9; i++) {
+            G(TexParameterf)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, v[i].obj);
+            G(TexEnvf)(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_LOD_BIAS_EXT, v[i].unit);
+            G(GetTexParameterfv)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, &f);
+            fake_log_reset(&F);
+            draw_point();
+            tsc = C->bound[0]->tsc;             /* bound again only where it changed */
+            CHECKF(err() == GL_NO_ERROR && f == v[i].obj && tsc_bias_of(tsc) == v[i].field,
+                   "object %g unit %g: kept %g, TSC field %d, want %d", v[i].obj, v[i].unit, f, tsc_bias_of(tsc),
+                   v[i].field);
+        }
+        /* the integer forms */
+        iv = -2;
+        G(TexParameteriv)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, &iv);
+        CHECK(C->bound[0]->lod_bias == -2.0f);
+        G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, 3);
+        G(GetTexParameteriv)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, &iv);
+        CHECK(err() == GL_NO_ERROR && iv == 3 && C->bound[0]->lod_bias == 3.0f);
+        /* the same texture on both units, each with its own bias: two entries */
+        G(TexParameterf)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, 1.0f);
+        G(TexEnvf)(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_LOD_BIAS_EXT, 0.5f);
+        active(GL_TEXTURE1_ARB);
+        G(Enable)(GL_TEXTURE_2D);
+        G(BindTexture)(GL_TEXTURE_2D, 5);
+        G(TexEnvf)(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_LOD_BIAS_EXT, -3.0f);
+        fake_log_reset(&F);
+        draw_point();
+        CHECKF(fake_count(&F, S3, NV50_3D_BIND_TSC(2)) == 2 &&
+               tsc_bias_of(fake_nth(&F, S3, NV50_3D_BIND_TSC(2), 0) >> 12) == 384 &&
+               tsc_bias_of(fake_nth(&F, S3, NV50_3D_BIND_TSC(2), 1) >> 12) == -512 &&
+               ((fake_nth(&F, S3, NV50_3D_BIND_TSC(2), 1) >> 4) & 0xf) == 1,
+               "two units, one texture: %u bindings", fake_count(&F, S3, NV50_3D_BIND_TSC(2)));
+        G(TexEnvf)(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_LOD_BIAS_EXT, 0.0f);
+        G(Disable)(GL_TEXTURE_2D);
+        active(GL_TEXTURE0_ARB);
+        G(TexEnvf)(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_LOD_BIAS_EXT, 0.0f);
+        /* a change of the object's bias alone makes the entry again; the same value nothing */
+        fake_log_reset(&F);
+        draw_point();
+        G(TexParameterf)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, 1.0f);
+        fake_log_reset(&F);
+        draw_point();
+        CHECK(fake_count(&F, S3, NV50_3D_BIND_TSC(2)) == 0);
+        G(TexParameterf)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, -1.0f);
+        fake_log_reset(&F);
+        draw_point();
+        CHECK(fake_count(&F, S3, NV50_3D_BIND_TSC(2)) == 1 && tsc_bias_of(tsc_bound()) == -256);
+        G(TexParameterf)(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, 0.0f);
+        /* not a name of GL_TEXTURE_ENV */
+        G(TexEnvf)(GL_TEXTURE_ENV, GL_TEXTURE_LOD_BIAS, 1.0f); CHECK(err() == GL_INVALID_ENUM);
+        CHECK(err() == GL_NO_ERROR);
+    }
+    G(Disable)(GL_TEXTURE_2D);
+    CHECK(err() == GL_NO_ERROR);
+    teardown();
+    setup_opts = 0;
+}
+
 /* ------------------------------------------------------------ GL_CLAMP_TO_BORDER */
 
 static u32 tsc_bound(void)
@@ -1326,6 +1523,7 @@ int main(void)
     environment();
     entries();
     border_clamp();
+    tex14();
     caches();
     sharing();
     chains3d();

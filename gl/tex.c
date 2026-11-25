@@ -108,6 +108,17 @@
  * GL_ARB_texture_env_dot3's row: gl_has_dot3): GL_DOT3_RGB and
  * GL_DOT3_RGBA as GL_COMBINE_RGB's functions (gl_tex_combine_stage).
  *
+ * GL 1.4's texture state (docs/plans/gl14-plan.md WP2): GL_MIRRORED_REPEAT
+ * (3.8.7; the ARB and IBM rows: gl_has_mirror) on s, t and r as the
+ * sampler's MIRROR, a cube map's faces to their edge as for every wrap but
+ * the border; GL_TEXTUREn as a source under GL_COMBINE (3.8.13;
+ * GL_ARB_texture_env_crossbar: gl_has_crossbar), as combine4 has it: unit
+ * n's texture at unit n's coordinates (the generators' FF_TA_GL_TEX0 + n),
+ * a unit that is off or incomplete read as (0, 0, 0, 1) (the plan's D14;
+ * 3.8.13 leaves it undefined); the object's GL_TEXTURE_LOD_BIAS (3.8.8,
+ * version 14 only: no extension has it) added to the unit's and the sum
+ * clamped to GL_MAX_TEXTURE_LOD_BIAS in the sampler (tsc_of).
+ *
  * glTexImage1D, glTexSubImage1D, glCopyTex*, glGetTexImage,
  * glGetTexLevelParameter, glTexImage3D, glTexSubImage3D and
  * glCopyTexSubImage3D are teximage.c's, over tex_int.h.
@@ -1350,10 +1361,13 @@ void gli_TexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint x
 
 /* ------------------------------------------------------------ entries: parameters */
 
+/* the wraps of table 3.19: GL 1.1's two, GL 1.2's clamp to edge, GL 1.3's
+ * clamp to border, GL 1.4's mirrored repeat (3.8.7; the ARB and IBM rows:
+ * gl_has_mirror), each on s, t and r */
 static int wrap_ok(GLenum v)
 {
     return v == GL_REPEAT || v == GL_CLAMP || (v == GL_CLAMP_TO_EDGE && gl_has_edge_clamp()) ||
-           (v == GL_CLAMP_TO_BORDER && gl_has_border_clamp());
+           (v == GL_CLAMP_TO_BORDER && gl_has_border_clamp()) || (v == GL_MIRRORED_REPEAT && gl_has_mirror());
 }
 
 static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const GLfloat *v)
@@ -1427,6 +1441,15 @@ static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const G
         if (!gl_has_texlod()) break;
         if (pname == GL_TEXTURE_MIN_LOD) t->min_lod = v[0];
         else t->max_lod = v[0];
+        goto changed;
+    case GL_TEXTURE_LOD_BIAS:
+        /* GL 1.4 3.8.4, 3.8.8: the object's bias, any value, kept as
+         * given; added to the unit's and clamped where the sampler is
+         * made (tsc_of). 1.4's alone: GL_EXT_texture_lod_bias has the
+         * unit's only (the same enum, GL_TEXTURE_FILTER_CONTROL's) */
+        if (!gl_caps_core(14)) break;
+        if (gl_fui(t->lod_bias) == gl_fui(v[0])) return;
+        t->lod_bias = v[0];
         goto changed;
     }
     gl_error_enum(c, pname, e);
@@ -1533,6 +1556,11 @@ static int tex_param_get(struct gl_context *c, GLenum target, GLenum pname, GLfl
              : pname == GL_TEXTURE_MIN_LOD ? t->min_lod : t->max_lod;
         *is_enum = 0;
         return 1;
+    case GL_TEXTURE_LOD_BIAS:           /* GL 1.4 (table 6.16): as given */
+        if (!gl_caps_core(14)) break;
+        v[0] = t->lod_bias;
+        *is_enum = 0;
+        return 1;
     }
     gl_error(c, GL_INVALID_ENUM);
     return 0;
@@ -1607,8 +1635,12 @@ static int combine_value_ok(GLenum pname, int kind, GLenum e)
                (e == GL_SUBTRACT && (gl_caps_has_ext("GL_ARB_texture_env_combine") || gl_caps_core(13))) ||
                ((e == GL_DOT3_RGB || e == GL_DOT3_RGBA) && pname == GL_COMBINE_RGB && gl_has_dot3());
     case 1:
+        /* a unit's texture GL_TEXTUREn (n below GL_MAX_TEXTURE_UNITS) by
+         * combine4 or GL 1.4's crossbar (3.8.13; GL_ARB_texture_env_crossbar:
+         * gl_has_crossbar), GL_ZERO by combine4 alone */
         return e == GL_TEXTURE || e == GL_CONSTANT || e == GL_PRIMARY_COLOR || e == GL_PREVIOUS ||
-               (has_combine4() && (e == GL_ZERO || (e >= GL_TEXTURE0_ARB && e < GL_TEXTURE0_ARB + GL_TEX_UNITS)));
+               (has_combine4() && e == GL_ZERO) ||
+               ((has_combine4() || gl_has_crossbar()) && e >= GL_TEXTURE0_ARB && e < GL_TEXTURE0_ARB + GL_TEX_UNITS);
     case 2:
         return e == GL_SRC_COLOR || e == GL_ONE_MINUS_SRC_COLOR || e == GL_SRC_ALPHA || e == GL_ONE_MINUS_SRC_ALPHA;
     default:
@@ -2026,6 +2058,10 @@ static void tic_write(u32 k, const struct gl_texobj *t)
 static u32 wrap_hw(GLenum w)
 {
     if (w == GL_REPEAT) return G3D_WRAP_REPEAT;
+    /* GL 1.4 3.8.7: mirror(f), then clamped as GL_CLAMP_TO_EDGE: the
+     * sampler's MIRROR (Mesa nv50_tsc_wrap_mode: PIPE_TEX_WRAP_MIRROR_REPEAT;
+     * the HAL's D3DTADDRESS_MIRROR, docs/hw/3d.md "Coordinates") */
+    if (w == GL_MIRRORED_REPEAT) return G3D_WRAP_MIRROR;
     if (w == GL_CLAMP && (gl_scr.options & GL_OPT_CLAMP_SPEC)) return G3D_WRAP_CLAMP_GL;
     if (w == GL_CLAMP_TO_BORDER) return G3D_WRAP_BORDER;   /* GL 1.3 3.8.5: the border colour outside */
     return G3D_WRAP_EDGE;               /* GL_CLAMP by the plan's D3, GL_CLAMP_TO_EDGE */
@@ -2081,13 +2117,18 @@ static u32 aniso_of(const struct gl_texobj *t)
     return a;
 }
 
-/* the sampler of t's parameters as an entry of the TSC cache */
+/* the sampler of t's parameters with the bias of the unit that samples
+ * it (`bias`) as an entry of the TSC cache */
 static u32 tsc_of(struct gl_texobj *t, GLfloat bias)
 {
     struct g3d_sampler s;
     u32 k[8], i, *w;
-    /* GL_EXT_texture_lod_bias: the unit's bias, clamped to the reported
-     * range (not a number: none) */
+    /* GL 1.4 3.8.8: the object's bias (GL_TEXTURE_LOD_BIAS, 0 below 1.4)
+     * plus the unit's (GL_EXT_texture_lod_bias), the sum clamped to
+     * [-GL_MAX_TEXTURE_LOD_BIAS, GL_MAX_TEXTURE_LOD_BIAS] (not a number:
+     * none); g3d_tsc_entry's [-16, 15] then holds it. Mesa's state tracker
+     * sums the two the same way (st_atom_sampler.c st_convert_sampler) */
+    bias = t->lod_bias + bias;
     if (!(bias == bias)) bias = 0.0f;
     bias = bias < -GL_LOD_BIAS_MAX ? -GL_LOD_BIAS_MAX : bias > GL_LOD_BIAS_MAX ? GL_LOD_BIAS_MAX : bias;
     if (t->tsc_gen == gl_scr.tsc_gen && t->tsc_pver == t->pver && t->tsc_force == gl_scr.aniso_force &&
@@ -2100,7 +2141,9 @@ static u32 tsc_of(struct gl_texobj *t, GLfloat bias)
     s.wrap_p = t->target == GL_TEXTURE_3D ? wrap_hw(t->wrap_r) : G3D_WRAP_REPEAT;     /* r: a 3D texture's only */
     /* a cube map's faces filter each within itself (docs/hw/3d.md "Cube
      * maps"): s and t to the face's edge (GL_REPEAT and GL_CLAMP too, as
-     * G3D_SAMPLER_CUBE makes them for the HAL), GL_CLAMP_TO_BORDER to the
+     * G3D_SAMPLER_CUBE makes them for the HAL; GL_MIRRORED_REPEAT is the
+     * edge exactly, the face's s and t never leaving [0, 1], 3.8.6),
+     * GL_CLAMP_TO_BORDER to the
      * border (1.3 3.8.6: the face's s and t through 3.8.7's wraps; the card
      * takes BORDER per face, tex13/border-cube); r unused */
     if (t->target == GL_TEXTURE_CUBE_MAP_ARB) {

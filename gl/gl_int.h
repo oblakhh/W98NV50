@@ -500,7 +500,7 @@ struct gl_texobj {
     s32 tic;                        /* its TIC entry, -1: none (gl_tic_slot) */
     u32 tsc, tsc_gen, tsc_pver;     /* its TSC entry while tsc_gen, tsc_pver and tsc_force hold */
     u32 tsc_force;                  /* gl_scr.aniso_force when the entry was made */
-    u32 tsc_bias;                   /* the unit's LOD bias it was made with (the float's bits) */
+    u32 tsc_bias;                   /* the bias it was made with: object's + unit's, clamped (the float's bits) */
     u32 batch;                      /* the last batch (gl_scr.batch) a draw or an upload used it in */
 };
 
