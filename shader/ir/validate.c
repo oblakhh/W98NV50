@@ -161,9 +161,17 @@ int ir_validate(const struct sh_ir_module *m, struct sh_diag *diag)
                 FAIL("ir %u (%s): bad sampler/target", i, info->name);
             if (!(m->sampler_mask & (1u << in->sampler)) || m->sampler_target[in->sampler] != in->tex_target)
                 FAIL("ir %u (%s): sampler %u not declared with this target", i, info->name, in->sampler);
-            if (in->op != IR_OP_TEX && (in->flags & (IR_INSTF_TEX_PROJ | IR_INSTF_TEX_BIAS)))
-                FAIL("ir %u (%s): proj/bias only on tex", i, info->name);
-        } else if (in->flags & (IR_INSTF_TEX_PROJ | IR_INSTF_TEX_BIAS)) {
+            if (in->op != IR_OP_TEX && (in->flags & (IR_INSTF_TEX_PROJ | IR_INSTF_TEX_BIAS | IR_INSTF_TEX_SHADOW)))
+                FAIL("ir %u (%s): proj/bias/shadow only on tex", i, info->name);
+            if (in->flags & IR_INSTF_TEX_SHADOW) {
+                /* the reference is s0.z of a 1D or 2D lookup; the front end
+                 * divides and clamps it itself (design.md 6) */
+                if (in->tex_target != IR_TEX_1D && in->tex_target != IR_TEX_2D)
+                    FAIL("ir %u (tex): shadow compare on a %s target", i, in->tex_target == IR_TEX_CUBE ? "cube" : "3d");
+                if (in->flags & (IR_INSTF_TEX_PROJ | IR_INSTF_TEX_BIAS))
+                    FAIL("ir %u (tex): shadow compare with proj or bias", i);
+            }
+        } else if (in->flags & (IR_INSTF_TEX_PROJ | IR_INSTF_TEX_BIAS | IR_INSTF_TEX_SHADOW)) {
             FAIL("ir %u (%s): texture flags on a non-texture op", i, info->name);
         }
         if (in->op == IR_OP_MOVA && in->round > IR_ROUND_NEAREST) FAIL("ir %u (mova): bad rounding", i);

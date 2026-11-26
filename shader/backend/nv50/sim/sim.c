@@ -319,7 +319,7 @@ static int no_cdst(struct nv50_sim *s, ull insn, u32 pc)
     return 0;
 }
 
-static void sample(const struct sh_texture *t, const float *crd, u32 n, u32 weight_bits, float res[4])
+static void sample(const struct sh_texture *t, const float *crd, u32 n, const float *ref, u32 weight_bits, float res[4])
 {
     float c[3];
     struct sh_texture tw;
@@ -329,7 +329,7 @@ static void sample(const struct sh_texture *t, const float *crd, u32 n, u32 weig
         tw.weight_bits = weight_bits;
         t = &tw;
     }
-    sh_tex_sample(t, c, res);
+    sh_tex_sample_ref(t, c, ref, res);
 }
 
 int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
@@ -702,7 +702,7 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
              * {0x11,5}; LTSRC count { 0x16,2 } + 1 from the same base;
              * cube = word 0 bit 27; texbias / texlod: word 1 bits 29-31 = 1 / 2 */
             u32 base = BF(2, 7), mask = BF(0x19, 2) | (BF(0x2e, 2) << 2), unit = BF(9, 8);
-            u32 argc = BF(0x16, 2) + 1, kind = BF(0x3d, 3), cube = BF(27, 1), ncoord, k, j;
+            u32 argc = BF(0x16, 2) + 1, kind = BF(0x3d, 3), cube = BF(27, 1), ncoord, k, j, dref;
             float crd[4], res[4];
             const struct sh_texture *t;
             if (s->ptype != NV50_SIM_FP) return fail(s, pc, "implicit-LOD texture outside a fragment program%s", NULL);
@@ -723,7 +723,16 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
             t = s->tex[unit];
             ncoord = !t ? (cube ? 3u : 2u) : (t->target == IR_TEX_CUBE || t->target == IR_TEX_3D) ? 3u : 2u;
             if (t && ((t->target == IR_TEX_CUBE) != (cube != 0))) return fail(s, pc, "cube flag does not match the bound texture%s", NULL);
-            if (argc != ncoord + (kind == 1 || kind == 2 ? 1u : 0u)) return fail(s, pc, "texture argument count does not match the target%s", NULL);
+            /* a depth compare's reference follows the coordinates (before a
+             * bias or LOD: Mesa handleTEX "dref comes before bias/lod"): the
+             * TSC's compare (sh_texture.compare) wants it; an extra argument
+             * with no compare is a reference the card ignores (docs/hw/3d.md
+             * "Depth compare") */
+            dref = argc == ncoord + 1u + (kind == 1 || kind == 2 ? 1u : 0u);
+            if (t && t->depth_mode && t->compare && !dref)
+                return fail(s, pc, "depth compare without a reference argument%s", NULL);
+            if (!dref && argc != ncoord + (kind == 1 || kind == 2 ? 1u : 0u)) return fail(s, pc, "texture argument count does not match the target%s", NULL);
+            if (dref && (cube || ncoord != 2)) return fail(s, pc, "depth compare reference on a cube or 3D lookup%s", NULL);
             for (k = 0; k < argc; k++) crd[k] = f_of(rd(s, base + k));
             if (getenv("NV50_SIM_TRACE"))
                 printf("sim: tex unit %u argc %u coords %g %g %g %g\n", (unsigned)unit, (unsigned)argc,
@@ -738,7 +747,7 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
                 float m = fmaxf(fabsf(crd[0]), fmaxf(fabsf(crd[1]), fabsf(crd[2])));
                 if (isfinite(m) && m != 0.0f && fabsf(m - 1.0f) > 1e-5f) return fail(s, pc, "cube coordinates not normalised to the major axis%s", NULL);
             }
-            sample(t, crd, ncoord, s->tex_weight_bits, res);
+            sample(t, crd, ncoord, dref ? &crd[ncoord] : NULL, s->tex_weight_bits, res);
             s->in_tex_write = 1;
             for (k = 0, j = 0; k < 4; k++)
                 if (mask & (1u << k)) {

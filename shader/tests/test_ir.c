@@ -114,6 +114,10 @@ static void test_positions(void)
     CHECK(ir_src_positions(in, 0) == 3, "2D tex reads xy");
     in->flags = IR_INSTF_TEX_PROJ;
     CHECK(ir_src_positions(in, 0) == 0xB, "projected 2D tex reads xyw");
+    in->flags = IR_INSTF_TEX_SHADOW;
+    CHECK(ir_src_positions(in, 0) == 7, "2D shadow tex reads xy and the reference z");
+    in->tex_target = IR_TEX_1D;
+    CHECK(ir_src_positions(in, 0) == 5, "1D shadow tex reads x and the reference z");
     in = I(&m, IR_OP_KIL, NOD(), R(1), NOS(), NOS());
     CHECK(ir_src_positions(in, 0) == 15, "kil reads all");
     in = I(&m, IR_OP_DP2ADD, DR(0, 1), R(1), R(2), R(3));
@@ -161,6 +165,28 @@ static void test_validate(void)
     BAD((in = I(&m, IR_OP_TEX, DR(0, 15), R(1), NOS(), NOS()), in->sampler = 1, in->tex_target = IR_TEX_2D), "not declared");
     BAD((in = I(&m, IR_OP_TEX, DR(0, 15), R(1), NOS(), NOS()), in->sampler = 0, in->tex_target = IR_TEX_CUBE), "not declared");
     BAD((in = I(&m, IR_OP_TEX, DR(0, 15), R(1), NOS(), NOS()), in->tex_target = IR_TEX_NONE), "sampler/target");
+    BAD((in = I(&m, IR_OP_MOV, DR(0, 15), R(1), NOS(), NOS()), in->flags = IR_INSTF_TEX_SHADOW), "texture flags");
+    BAD((in = I(&m, IR_OP_TEX, DR(0, 15), R(1), NOS(), NOS()), in->tex_target = IR_TEX_2D,
+         in->flags = IR_INSTF_TEX_SHADOW | IR_INSTF_TEX_PROJ), "shadow compare with proj");
+    BAD((in = I(&m, IR_OP_TEX, DR(0, 15), R(1), NOS(), NOS()), in->tex_target = IR_TEX_2D,
+         in->flags = IR_INSTF_TEX_SHADOW | IR_INSTF_TEX_BIAS), "shadow compare with proj or bias");
+    BAD((m.sampler_target[0] = IR_TEX_CUBE, in = I(&m, IR_OP_TEX, DR(0, 15), R(1), NOS(), NOS()),
+         in->tex_target = IR_TEX_CUBE, in->flags = IR_INSTF_TEX_SHADOW), "shadow compare on a cube target");
+    BAD((m.sampler_target[0] = IR_TEX_3D, in = I(&m, IR_OP_TEX, DR(0, 15), R(1), NOS(), NOS()),
+         in->tex_target = IR_TEX_3D, in->flags = IR_INSTF_TEX_SHADOW), "shadow compare on a 3d target");
+    BAD((in = I(&m, IR_OP_TXL, DR(0, 15), R(1), NOS(), NOS()), in->tex_target = IR_TEX_2D,
+         in->flags = IR_INSTF_TEX_SHADOW), "shadow only on tex");
+    {
+        base(&m, 1);
+        m.sampler_mask = 3;
+        m.sampler_target[1] = IR_TEX_1D;
+        in = I(&m, IR_OP_TEX, DR(0, 15), R(1), NOS(), NOS());
+        in->tex_target = IR_TEX_2D; in->flags = IR_INSTF_TEX_SHADOW;
+        in = I(&m, IR_OP_TEX, DR(1, 15), R(1), NOS(), NOS());
+        in->sampler = 1; in->tex_target = IR_TEX_1D; in->flags = IR_INSTF_TEX_SHADOW;
+        CHECK(validates(&m, NULL), "shadow lookups on 2D and 1D targets");
+        ir_module_fini(&m);
+    }
     BAD(I(&m, IR_OP_IF, NOD(), R(1), NOS(), NOS()), "condition must be");
     BAD(I(&m, IR_OP_IF, NOD(), ir_src_reg(IR_FILE_CONST_BOOL, 0), NOS(), NOS()), "unterminated");
     BAD(I(&m, IR_OP_ENDIF, NOD(), NOS(), NOS(), NOS()), "endif without if");
@@ -287,6 +313,17 @@ static void test_print(void)
     ir_print(&m, cat, &s);
     CHECK(strcmp(s.b, expect) == 0, "printed form differs:\n--- got\n%s--- expected\n%s", s.b, expect);
     ir_module_fini(&m);
+
+    /* the depth compare's lookup */
+    {
+        char line[200];
+        base(&m, 1);
+        in = I(&m, IR_OP_TEX, DR(1, 15), ir_src_reg(IR_FILE_INPUT, 0), NOS(), NOS());
+        in->tex_target = IR_TEX_2D; in->flags = IR_INSTF_TEX_SHADOW;
+        ir_print_inst(&m, in, line, sizeof line);
+        CHECK(strcmp(line, "tex r1, in0, s0 2d shadow") == 0, "shadow tex printed as '%s'", line);
+        ir_module_fini(&m);
+    }
 }
 
 int main(void)

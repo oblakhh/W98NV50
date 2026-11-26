@@ -193,7 +193,8 @@ enum ir_op {
     /* address register load */
     IR_OP_MOVA,            /* dst(ADDR).c = round(s0.c), rounding per inst.round */
     /* texture: sampler = inst.sampler, target = inst.tex_target, coordinates = s0 */
-    IR_OP_TEX,             /* sample; IR_INSTF_TEX_PROJ divides by s0.w, IR_INSTF_TEX_BIAS biases LOD by s0.w */
+    IR_OP_TEX,             /* sample; IR_INSTF_TEX_PROJ divides by s0.w, IR_INSTF_TEX_BIAS biases LOD by s0.w,
+                            * IR_INSTF_TEX_SHADOW compares with the reference s0.z */
     IR_OP_TXL,             /* sample at explicit LOD s0.w */
     IR_OP_TXD,             /* sample with gradients s1 (d/dx) and s2 (d/dy) */
     IR_OP_KIL,             /* discard the pixel if any component of s0 < 0 */
@@ -247,6 +248,12 @@ enum ir_round {
 #define IR_INSTF_COISSUE    0x0004u  /* informational: second half of a ps1 co-issued pair.
                                       * Already sequentialised by the front end; no backend action. */
 #define IR_INSTF_GENERATED  0x0008u  /* informational: helper instruction made by lowering */
+#define IR_INSTF_TEX_SHADOW 0x0010u  /* TEX on a 1D or 2D target: s0.z is the reference of a depth
+                                      * compare (OpenGL 1.4's ARB_shadow, 3.8.14). The function is the
+                                      * sampler's (the TSC's; sh_texture.compare): each depth texel is
+                                      * replaced by 1 or 0 before the filter weights. Not with PROJ or
+                                      * BIAS (the front end divides and clamps the reference itself);
+                                      * a sampler without a compare ignores the reference (design.md 6) */
 
 struct ir_inst {
     u16 op;                /* enum ir_op */

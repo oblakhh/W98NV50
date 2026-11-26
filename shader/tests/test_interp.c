@@ -449,6 +449,141 @@ static void test_sampler(void)
     }
 }
 
+/* The depth compare (OpenGL 1.4 3.8.14; IR_INSTF_TEX_SHADOW): a written
+ * model of a 2D depth texture's lookup, each texel compared with the
+ * reference before the bilinear weights (the card's, docs/hw/3d.md "Depth
+ * compare"), then the depth mode; against sh_tex_sample_ref and the TEX
+ * through the interpreter. */
+static float model_cmp(u32 cmp, float r, float d)
+{
+    switch (cmp) {
+    case IR_CMP_LE: return r <= d ? 1.0f : 0.0f;
+    case IR_CMP_GE: return r >= d ? 1.0f : 0.0f;
+    case IR_CMP_LT: return r < d ? 1.0f : 0.0f;
+    case IR_CMP_GT: return r > d ? 1.0f : 0.0f;
+    case IR_CMP_EQ: return r == d ? 1.0f : 0.0f;
+    case IR_CMP_NE: return r != d && r == r && d == d ? 1.0f : 0.0f;
+    default: return d;
+    }
+}
+
+/* w x h depths dep[], clamped to the edge, at (u, v); bits: 0 exact weights, 8 the card's */
+static float model_shadow(const float *dep, u32 w, u32 h, u32 cmp, int linear, u32 bits, float u, float v, float r)
+{
+    int x0, y0, x1, y1;
+    float fu, fv, a, b, w00, w10, w01, w11;
+    if (!linear) {
+        x0 = (int)floorf(u * (float)w); y0 = (int)floorf(v * (float)h);
+        x0 = x0 < 0 ? 0 : x0 >= (int)w ? (int)w - 1 : x0;
+        y0 = y0 < 0 ? 0 : y0 >= (int)h ? (int)h - 1 : y0;
+        return model_cmp(cmp, r, dep[y0 * (int)w + x0]);
+    }
+    fu = u * (float)w - 0.5f; fv = v * (float)h - 0.5f;
+    x0 = (int)floorf(fu); y0 = (int)floorf(fv);
+    a = fu - (float)x0; b = fv - (float)y0;
+    x1 = x0 + 1; y1 = y0 + 1;
+#define CL(x, n) ((x) < 0 ? 0 : (x) >= (int)(n) ? (int)(n) - 1 : (x))
+    x0 = CL(x0, w); x1 = CL(x1, w); y0 = CL(y0, h); y1 = CL(y1, h);
+#undef CL
+    if (bits) {
+        float s = (float)(1u << bits), A = floorf(a * s + 0.5f), B = floorf(b * s + 0.5f), W = floorf(A * B / s + 0.5f);
+        w11 = W / s; w10 = (A - W) / s; w01 = (B - W) / s; w00 = (s - A - B + W) / s;
+    } else {
+        w00 = (1 - a) * (1 - b); w10 = a * (1 - b); w01 = (1 - a) * b; w11 = a * b;
+    }
+    return model_cmp(cmp, r, dep[y0 * (int)w + x0]) * w00 + model_cmp(cmp, r, dep[y0 * (int)w + x1]) * w10 +
+           model_cmp(cmp, r, dep[y1 * (int)w + x0]) * w01 + model_cmp(cmp, r, dep[y1 * (int)w + x1]) * w11;
+}
+
+static void test_shadow(void)
+{
+    static const u32 cmps[6] = { IR_CMP_LE, IR_CMP_GE, IR_CMP_LT, IR_CMP_GT, IR_CMP_EQ, IR_CMP_NE };
+    float dep[4 * 4], tx[4 * 4 * 4], c[3], o[4], r;
+    struct sh_texture t;
+    u32 i, n = 0, seed = 7;
+    for (i = 0; i < 16; i++) {
+        dep[i] = (float)((i * 7u) % 16u) / 15.0f;
+        tx[4 * i] = dep[i];
+        tx[4 * i + 1] = 0.25f;          /* not read: a depth texture's depth is x */
+        tx[4 * i + 2] = 0.5f;
+        tx[4 * i + 3] = 0.75f;
+    }
+    memset(&t, 0, sizeof t);
+    t.target = IR_TEX_2D; t.width = 4; t.height = 4; t.texels = tx;
+    t.address[0] = t.address[1] = SH_ADDR_CLAMP;
+    t.depth_mode = SH_DEPTH_LUMINANCE;
+
+    /* hand-computed: texel (1, 2) holds dep[9] = 63 % 16 / 15 = 15/15 = 1 */
+    t.compare = IR_CMP_LE;
+    c[0] = 1.5f / 4; c[1] = 2.5f / 4; c[2] = 0;
+    r = 1.0f;  sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 1 && o[1] == 1 && o[2] == 1 && o[3] == 1, "LEQUAL 1 <= 1");
+    r = nextafterf(1.0f, 2.0f); sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 0 && o[3] == 1, "LEQUAL above 1: 0, alpha 1");
+    t.compare = IR_CMP_GE;
+    r = 1.0f;  sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 1, "GEQUAL 1 >= 1");
+    r = 0.99f; sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 0, "GEQUAL 0.99 >= 1 is false");
+    /* no reference, or no compare: the depth itself */
+    sh_tex_sample(&t, c, o); CHECK(o[0] == 1 && o[1] == 1 && o[2] == 1 && o[3] == 1, "no reference: the depth (luminance)");
+    t.compare = IR_CMP_NONE;
+    r = 5.0f;  sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 1, "no compare: the reference ignored");
+    /* the modes */
+    c[0] = 0.5f / 4; c[1] = 0.5f / 4;              /* texel (0, 0): 0 */
+    t.compare = IR_CMP_GE; r = 0.0f;
+    t.depth_mode = SH_DEPTH_INTENSITY; sh_tex_sample_ref(&t, c, &r, o);
+    CHECK(o[0] == 1 && o[1] == 1 && o[2] == 1 && o[3] == 1, "intensity: (r, r, r, r)");
+    t.depth_mode = SH_DEPTH_ALPHA; sh_tex_sample_ref(&t, c, &r, o);
+    CHECK(o[0] == 0 && o[1] == 0 && o[2] == 0 && o[3] == 1, "alpha: (0, 0, 0, r)");
+    t.depth_mode = SH_DEPTH_LUMINANCE;
+    /* linear: halfway between texels 0 (depth 0) and 1 (7/15) of row 0 at
+     * v = 0 (clamped): LEQUAL r = 0.25: 0.25 <= 0 no, <= 7/15 yes: 1/2 */
+    t.filter = SH_FILTER_LINEAR; t.compare = IR_CMP_LE;
+    c[0] = 1.0f / 4; c[1] = 0.0f; r = 0.25f;
+    sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 0.5f && o[3] == 1, "linear: half the texels pass, got %g", (double)o[0]);
+    /* the border depth is the border colour's x */
+    t.address[0] = t.address[1] = SH_ADDR_BORDER; t.border[0] = 0.5f; t.border[1] = 9; t.filter = SH_FILTER_POINT;
+    c[0] = -0.5f; c[1] = 0.5f; r = 0.5f;
+    sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 1, "border depth 0.5: 0.5 <= 0.5");
+    r = 0.75f; sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 0, "border depth 0.5: 0.75 <= 0.5 is false");
+    t.address[0] = t.address[1] = SH_ADDR_CLAMP;
+
+    /* the written model against the sampler, random lookups */
+    for (i = 0; i < 20000; i++) {
+        u32 cmp = cmps[i % 6], lin = (i / 6) & 1, bits = ((i / 12) & 1) ? 8 : 0;
+        float u = -0.2f + 1.4f * (float)((seed = seed * 1103515245u + 12345u) >> 8 & 0xffff) / 65535.0f;
+        float v = -0.2f + 1.4f * (float)((seed = seed * 1103515245u + 12345u) >> 8 & 0xffff) / 65535.0f, want;
+        r = (float)((seed = seed * 1103515245u + 12345u) >> 8 & 0xff) / 240.0f - 0.03f;
+        if ((i & 7) == 0) r = dep[(seed >> 4) & 15];
+        t.filter = lin ? SH_FILTER_LINEAR : SH_FILTER_POINT;
+        t.weight_bits = bits;
+        t.compare = cmp;
+        c[0] = u; c[1] = v; c[2] = 0.0f;
+        sh_tex_sample_ref(&t, c, &r, o);
+        want = model_shadow(dep, 4, 4, cmp, (int)lin, bits, u, v, r);
+        if (!(fabsf(o[0] - want) <= 1e-6f) || o[1] != o[0] || o[2] != o[0] || o[3] != 1.0f) {
+            if (n++ < 5) CHECK(0, "lookup %u: cmp %u linear %u bits %u (%g, %g) r %g: %g, the model %g", i, cmp, lin, bits,
+                               (double)u, (double)v, (double)r, (double)o[0], (double)want);
+        }
+    }
+    CHECK(n == 0, "%u of 20000 lookups differ from the written model", n);
+
+    /* TEX with IR_INSTF_TEX_SHADOW: the reference is s0.z, a 1D target's s0.x and s0.z */
+    begin(1);
+    t.filter = SH_FILTER_POINT; t.weight_bits = 0; t.compare = IR_CMP_LE;
+    M.sampler_mask = 3; M.sampler_target[0] = IR_TEX_2D; M.sampler_target[1] = IR_TEX_1D;
+    IO.tex[0] = &t; IO.tex[1] = &t;
+    {
+        struct ir_inst *in = I(IR_OP_TEX, DR(0, 15), L(1.5f / 4, 2.5f / 4, 1.0f, 7.0f), NOS(), NOS());
+        in->sampler = 0; in->tex_target = IR_TEX_2D; in->flags = IR_INSTF_TEX_SHADOW;
+        /* 1D: s = texel 1 of row 0 (7/15), y ignored */
+        in = I(IR_OP_TEX, DR(1, 15), L(1.5f / 4, 0.9f, 0.5f, 7.0f), NOS(), NOS());
+        in->sampler = 1; in->tex_target = IR_TEX_1D; in->flags = IR_INSTF_TEX_SHADOW;
+        I(IR_OP_MOV, OUT(1), RX(0, 0), NOS(), NOS());
+        I(IR_OP_MOV, OUT(2), RX(1, 0), NOS(), NOS());
+        I(IR_OP_MOV, OUT(4), RX(0, 3), NOS(), NOS());
+        I(IR_OP_MOV, OUT(8), RX(1, 3), NOS(), NOS());
+        CHECK(run() == 0 && out_is(1, 0, 1, 1), "TEX shadow: 1 <= dep (1, 2) = 1; 1D 0.5 <= 7/15 is false");
+    }
+}
+
 int main(void)
 {
     ir_module_init(&M, 0);
@@ -457,6 +592,7 @@ int main(void)
     test_numerics();
     test_kil();
     test_sampler();
+    test_shadow();
     ir_module_fini(&M);
     if (fails) { printf("%d failures\n", fails); return 1; }
     printf("ok\n");

@@ -17,6 +17,10 @@ struct sh_diag;
 
 enum sh_tex_filter { SH_FILTER_POINT = 0, SH_FILTER_LINEAR = 1 };
 enum sh_tex_address { SH_ADDR_WRAP = 0, SH_ADDR_CLAMP = 1, SH_ADDR_MIRROR = 2, SH_ADDR_BORDER = 3 };
+/* a depth texture (OpenGL 1.4 3.8.14, DEPTH_TEXTURE_MODE): what a sample of
+ * the filtered depth d is; the card's ZF32 TIC with the swizzle R R R ONE,
+ * R R R R, ZERO ZERO ZERO R */
+enum sh_tex_depth { SH_DEPTH_NONE = 0, SH_DEPTH_LUMINANCE = 1, SH_DEPTH_INTENSITY = 2, SH_DEPTH_ALPHA = 3 };
 
 /*
  * A small float texture, single mip level. texels are RGBA floats, x
@@ -32,6 +36,15 @@ struct sh_texture {
     float border[4];
     u32 weight_bits;           /* linear filter weights: 0 = exact (the D3D reference), n = rounded
                                 * half up to 1/2^n (the G92 texture unit: 8, measured; sampler.c) */
+    u32 depth_mode;            /* enum sh_tex_depth; NONE: the texels as they are. Else a 2D (or 1D)
+                                * depth texture: a texel's x is its depth (the border colour's x the
+                                * border's), the other components are not read, and a sample is
+                                * (d, d, d, 1), (d, d, d, d) or (0, 0, 0, d) of the filtered depth d */
+    u32 compare;               /* enum ir_cmp, on a depth texture: a lookup with IR_INSTF_TEX_SHADOW
+                                * replaces each depth texel t by (ref <cmp> t) ? 1 : 0 before the
+                                * filter weights (GL's LEQUAL: IR_CMP_LE, GEQUAL: IR_CMP_GE; the
+                                * card's TSC compare, docs/hw/3d.md "Depth compare"). IR_CMP_NONE:
+                                * the reference is ignored */
 };
 
 struct sh_interp_io {
@@ -61,6 +74,9 @@ int sh_interp_run(const struct sh_ir_module *m, struct sh_interp_io *io, struct 
 /* The software sampler on its own. coord has 3 components (u, v, w or a
  * cube direction); out is RGBA. A NULL texture returns (0, 0, 0, 1). */
 void sh_tex_sample(const struct sh_texture *t, const float coord[3], float out[4]);
+/* The same with the reference of a depth compare (NULL: none): what a TEX
+ * with IR_INSTF_TEX_SHADOW samples (t->compare, t->depth_mode). */
+void sh_tex_sample_ref(const struct sh_texture *t, const float coord[3], const float *ref, float out[4]);
 
 /* Float comparison used by the tests: equal within abs/rel tolerance,
  * NaN == NaN, and +-inf equal to +-FLT_MAX of the same sign (README:

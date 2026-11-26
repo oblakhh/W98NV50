@@ -87,7 +87,10 @@ void gpu3d_constants(struct gpu3d *g, int fragment, u32 space, const float (*v)[
 /* Texture `unit` for the fragment program from an interpreter texture
  * (RGBA32F texels): TIC and TSC entry `unit`, bound to unit `unit` (our
  * compiler's TIC = TSC = sampler index). 2D: pitch-linear; cube maps:
- * block-linear, faces up to 4x4. 0 = bound, 1 = not supported (why). */
+ * block-linear, faces up to 4x4; a depth texture (sh_texture.depth_mode,
+ * 2D): its depths (texel x) pitch-linear as R32_FLOAT with the mode's
+ * swizzle and the TSC's compare of sh_texture.compare. 0 = bound, 1 = not
+ * supported (why). */
 int  gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *why, size_t whylen);
 
 /* Immediate-mode draw: prim is NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_*; each

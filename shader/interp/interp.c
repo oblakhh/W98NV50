@@ -217,6 +217,11 @@ static void do_tex(const struct ctx *c, const struct ir_inst *in, const float s0
         if (in->tex_target == IR_TEX_2D || in->tex_target == IR_TEX_1D) coord[2] = 0.0f;
     }
     /* single mip level: LOD bias / explicit LOD / gradients do not change the result */
+    if (in->op == IR_OP_TEX && (in->flags & IR_INSTF_TEX_SHADOW)) {
+        float ref = s0[2];              /* the reference of the depth compare (ir/design.md 6) */
+        sh_tex_sample_ref(t, coord, &ref, res);
+        return;
+    }
     sh_tex_sample(t, coord, res);
 }
 

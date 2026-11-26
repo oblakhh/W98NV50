@@ -332,6 +332,12 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
         faces = t->target == IR_TEX_CUBE ? 6 : t->depth;
         pitch = 64;
         size = t->target == IR_TEX_CUBE ? 6 * 256 : 4 * 256;
+    } else if (t->depth_mode) {
+        /* a depth texture: its depths (texel x) as R32_FLOAT, which the TSC's
+         * compare takes (gl-gpu gdepth, docs/hw/3d.md "Depth compare") */
+        if (t->target != IR_TEX_2D && t->target != IR_TEX_1D) { snprintf(why, whylen, "a depth cube map or volume"); return 1; }
+        pitch = (t->width * 4 + 63) & ~63u;
+        size = pitch * t->height;
     } else {
         pitch = (t->width * 16 + 63) & ~63u;
         size = pitch * t->height;
@@ -340,21 +346,35 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
     /* block-linear needs a tiled kind: on memtype 0 the texture unit traps
      * TRAP_TEXTURE LINEAR_MISMATCH (seen 2026-11-03); Mesa's kind for
      * 128-bit colour is 0x74 (miptree.c nv50_mt_choose_storage_type) */
-    if (!(g->tex[unit] = bo_kind(g->core, size < 4096 ? 4096 : size, t->target != IR_TEX_2D ? 0x74 : 0, 0, "texture"))) {
+    if (!(g->tex[unit] = bo_kind(g->core, size < 4096 ? 4096 : size,
+                                 t->target == IR_TEX_CUBE || t->target == IR_TEX_3D ? 0x74 : 0, 0, "texture"))) {
         snprintf(why, whylen, "texture allocation");
         return 1;
     }
     dst = (u8 *)g->tex[unit]->cpu;
     for (f = 0; f < faces; f++)
         for (y = 0; y < t->height; y++)
-            for (x = 0; x < t->width; x++)
-                memcpy(dst + f * 256 + y * pitch + x * 16, t->texels + 4u * ((f * t->height + y) * t->width + x), 16);
+            for (x = 0; x < t->width; x++) {
+                const float *s = t->texels + 4u * ((f * t->height + y) * t->width + x);
+                if (t->depth_mode) memcpy(dst + y * pitch + x * 4, s, 4);
+                else memcpy(dst + f * 256 + y * pitch + x * 16, s, 16);
+            }
 
     tic[0] = (NV_TIC_0_COMPONENTS_SIZES_R32_G32_B32_A32 << NV_TIC_0_COMPONENTS_SIZES__SHIFT) |
              (NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_R_DATA_TYPE__SHIFT) | (NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_G_DATA_TYPE__SHIFT) |
              (NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_B_DATA_TYPE__SHIFT) | (NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_A_DATA_TYPE__SHIFT) |
              (NV_G80_TIC_SOURCE_R << NV_TIC_0_X_SOURCE__SHIFT) | (NV_G80_TIC_SOURCE_G << NV_TIC_0_Y_SOURCE__SHIFT) |
              (NV_G80_TIC_SOURCE_B << NV_TIC_0_Z_SOURCE__SHIFT) | (NV_G80_TIC_SOURCE_A << NV_TIC_0_W_SOURCE__SHIFT);
+    if (t->depth_mode) {
+        /* Mesa's L32_FLOAT, I32_FLOAT, A32_FLOAT rows: the depth modes */
+        u32 r = NV_G80_TIC_SOURCE_R, z = NV_G80_TIC_SOURCE_ZERO, a = t->depth_mode == SH_DEPTH_ALPHA;
+        u32 w = t->depth_mode == SH_DEPTH_LUMINANCE ? NV_G80_TIC_SOURCE_ONE_FLOAT : r;
+        tic[0] = (NV_TIC_0_COMPONENTS_SIZES_R32 << NV_TIC_0_COMPONENTS_SIZES__SHIFT) |
+                 (NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_R_DATA_TYPE__SHIFT) | (NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_G_DATA_TYPE__SHIFT) |
+                 (NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_B_DATA_TYPE__SHIFT) | (NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_A_DATA_TYPE__SHIFT) |
+                 ((a ? z : r) << NV_TIC_0_X_SOURCE__SHIFT) | ((a ? z : r) << NV_TIC_0_Y_SOURCE__SHIFT) |
+                 ((a ? z : r) << NV_TIC_0_Z_SOURCE__SHIFT) | (w << NV_TIC_0_W_SOURCE__SHIFT);
+    }
     tic[1] = (u32)g->tex[unit]->gpu;
     tic[2] = 0x00001000u | NV_TIC_2_BORDER_SOURCE_COLOR | NV_TIC_2_NORMALIZED_COORDS | (u32)(g->tex[unit]->gpu >> 32);
     if (t->target == IR_TEX_CUBE) {
@@ -392,6 +412,16 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
              NV_TSC_1_MIP_FILTER_NONE;
     tsc[2] = tsc[3] = 0;
     for (i = 0; i < 4; i++) tsc[4 + i] = fui(t->border[i]);
+    if (t->depth_mode) {
+        /* the compare (enum ir_cmp as the TSC's function, GL's number & 7:
+         * NEVER 0, LESS 1, EQUAL 2, LEQUAL 3, GREATER 4, NOTEQUAL 5, GEQUAL
+         * 6); the border depth in every component, since the swizzle picks
+         * the border's component by its output channel */
+        static const u32 func[IR_CMP_COUNT] = { 0, 4, 2, 6, 1, 5, 3 };    /* NONE GT EQ GE LT NE LE */
+        if (t->compare != IR_CMP_NONE && t->compare < IR_CMP_COUNT)
+            tsc[0] |= NV_TSC_0_DEPTH_COMPARE | func[t->compare] << NV_TSC_0_DEPTH_COMPARE_FUNC__SHIFT;
+        for (i = 0; i < 4; i++) tsc[4 + i] = fui(t->border[0]);
+    }
     memcpy((u8 *)g->txc->cpu + 32 * unit, tic, 32);
     memcpy((u8 *)g->txc->cpu + GPU3D_TSC_OFF + 32 * unit, tsc, 32);
     land(dst, size);

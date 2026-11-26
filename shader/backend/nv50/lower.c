@@ -616,6 +616,11 @@ static void lower_tex(struct lw *w, const struct ir_inst *in)
         for (k = 0; k < 3; k++) co[k] = V(op2(w, LOP_MUL, co[k], V(mx)));
     }
     argc = n;
+    /* the depth compare's reference: one more argument after the
+     * coordinates (a 1D lookup's (s, 0, ref)), before a bias or LOD (Mesa
+     * NV50LoweringPreSSA::handleTEX "dref comes before bias/lod", emitTEX
+     * argc + 1); the function is the TSC's (docs/hw/3d.md "Depth compare") */
+    if (in->op == IR_OP_TEX && (in->flags & IR_INSTF_TEX_SHADOW)) co[argc++] = src(w, in, 0, 2);
     if (in->op == IR_OP_TXL) { co[argc++] = src(w, in, 0, 3); kind = NV50_TEXK_LOD; }
     else if (in->flags & IR_INSTF_TEX_BIAS) { co[argc++] = src(w, in, 0, 3); kind = NV50_TEXK_BIAS; }
     else if (w->L->debug & SH_DEBUG_TEX_LOD0) {

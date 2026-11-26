@@ -13,6 +13,13 @@
  * open, go as on the G92: z before y before x; a zero direction samples
  * the +Z face's centre (the card with the backend's normalisation,
  * 0 * rcp(0) = 0 under MUL_ZERO_WINS).
+ *
+ * Depth textures (sh_texture.depth_mode, 2D and 1D): a texel's x is its
+ * depth; a lookup with a reference and a compare function replaces each
+ * texel fetched, the border's too, by the comparison's 1 or 0, and the
+ * filter weighs those (OpenGL 1.4 3.8.14's "comparing more than one depth
+ * texture value"; the card's TSC compare: docs/hw/3d.md "Depth compare");
+ * the filtered value then becomes the sample by the depth mode.
  */
 #include "interp/interp.h"
 #include <math.h>
@@ -39,7 +46,23 @@ static int addr(int i, int size, u32 mode, int *border)
     }
 }
 
-static void fetch(const struct sh_texture *t, int x, int y, int z, float out[4])
+/* ref <cmp> d (enum ir_cmp); a NaN on either side compares false */
+static int depth_cmp(u32 cmp, float ref, float d)
+{
+    switch (cmp) {
+    case IR_CMP_GT: return ref > d;
+    case IR_CMP_EQ: return ref == d;
+    case IR_CMP_GE: return ref >= d;
+    case IR_CMP_LT: return ref < d;
+    case IR_CMP_NE: return ref < d || ref > d;
+    case IR_CMP_LE: return ref <= d;
+    default: return 0;
+    }
+}
+
+/* texel (x, y, z); on a depth texture its depth in all four components,
+ * or with a reference (ref not NULL) and a compare the comparison's 1 or 0 */
+static void fetch(const struct sh_texture *t, int x, int y, int z, const float *ref, float out[4])
 {
     int bx, by, bz = 0;
     u32 w = t->width, h = t->height;
@@ -49,9 +72,27 @@ static void fetch(const struct sh_texture *t, int x, int y, int z, float out[4])
     int iz = 0;
     if (t->target == IR_TEX_3D) iz = addr(z, (int)t->depth, t->address[2], &bz);
     else if (t->target == IR_TEX_CUBE) iz = z;      /* face, already resolved */
-    if (bx || by || bz) { memcpy(out, t->border, 4 * sizeof(float)); return; }
-    p = t->texels + 4u * (((u32)iz * h + (u32)iy) * w + (u32)ix);
-    out[0] = p[0]; out[1] = p[1]; out[2] = p[2]; out[3] = p[3];
+    if (bx || by || bz) {
+        memcpy(out, t->border, 4 * sizeof(float));
+    } else {
+        p = t->texels + 4u * (((u32)iz * h + (u32)iy) * w + (u32)ix);
+        out[0] = p[0]; out[1] = p[1]; out[2] = p[2]; out[3] = p[3];
+    }
+    if (t->depth_mode != SH_DEPTH_NONE) {
+        float d = out[0];
+        if (ref && t->compare != IR_CMP_NONE) d = depth_cmp(t->compare, *ref, d) ? 1.0f : 0.0f;
+        out[1] = out[2] = out[3] = out[0] = d;
+    }
+}
+
+/* a depth texture's sample from its filtered depth (all four components) */
+static void depth_out(const struct sh_texture *t, float out[4])
+{
+    switch (t->depth_mode) {
+    case SH_DEPTH_LUMINANCE: out[3] = 1.0f; break;
+    case SH_DEPTH_ALPHA: out[0] = out[1] = out[2] = 0.0f; break;
+    default: break;
+    }
 }
 
 /* Linear filter weights as the texture unit uses them (weight_bits n):
@@ -84,7 +125,7 @@ static float safe_floor(float v)
     return floorf(v);
 }
 
-static void sample_2d(const struct sh_texture *t, float u, float v, int layer, float out[4])
+static void sample_2d(const struct sh_texture *t, float u, float v, int layer, const float *ref, float out[4])
 {
     u = coord(u, t->address[0]);
     v = coord(v, t->address[1]);
@@ -93,8 +134,8 @@ static void sample_2d(const struct sh_texture *t, float u, float v, int layer, f
         float x0 = safe_floor(fu), y0 = safe_floor(fv);
         float a = fu - x0, b = fv - y0, c00[4], c10[4], c01[4], c11[4];
         int ix = (int)x0, iy = (int)y0, k;
-        fetch(t, ix, iy, layer, c00); fetch(t, ix + 1, iy, layer, c10);
-        fetch(t, ix, iy + 1, layer, c01); fetch(t, ix + 1, iy + 1, layer, c11);
+        fetch(t, ix, iy, layer, ref, c00); fetch(t, ix + 1, iy, layer, ref, c10);
+        fetch(t, ix, iy + 1, layer, ref, c01); fetch(t, ix + 1, iy + 1, layer, ref, c11);
         if (!(a >= 0.0f && a <= 1.0f)) a = 0.0f;
         if (!(b >= 0.0f && b <= 1.0f)) b = 0.0f;
         if (t->weight_bits) {
@@ -112,7 +153,7 @@ static void sample_2d(const struct sh_texture *t, float u, float v, int layer, f
                 out[k] = (c00[k] * (1 - a) + c10[k] * a) * (1 - b) + (c01[k] * (1 - a) + c11[k] * a) * b;
         }
     } else {
-        fetch(t, (int)safe_floor(u * (float)t->width), (int)safe_floor(v * (float)t->height), layer, out);
+        fetch(t, (int)safe_floor(u * (float)t->width), (int)safe_floor(v * (float)t->height), layer, ref, out);
     }
 }
 
@@ -157,8 +198,8 @@ static void sample_3d(const struct sh_texture *t, const float cin[3], float out[
             }
             for (layer = 0; layer < 2; layer++) {
                 float c00[4], c10[4], c01[4], c11[4];
-                fetch(t, ix, iy, iz + layer, c00); fetch(t, ix + 1, iy, iz + layer, c10);
-                fetch(t, ix, iy + 1, iz + layer, c01); fetch(t, ix + 1, iy + 1, iz + layer, c11);
+                fetch(t, ix, iy, iz + layer, NULL, c00); fetch(t, ix + 1, iy, iz + layer, NULL, c10);
+                fetch(t, ix, iy + 1, iz + layer, NULL, c01); fetch(t, ix + 1, iy + 1, iz + layer, NULL, c11);
                 for (k = 0; k < 4; k++) {
                     float v = c00[k] * w[layer * 4] + c10[k] * w[layer * 4 + 1] + c01[k] * w[layer * 4 + 2] +
                               c11[k] * w[layer * 4 + 3];
@@ -170,15 +211,15 @@ static void sample_3d(const struct sh_texture *t, const float cin[3], float out[
         }
         for (layer = 0; layer < 2; layer++) {
             float c00[4], c10[4], c01[4], c11[4], *dst = layer ? hi : lo;
-            fetch(t, ix, iy, iz + layer, c00); fetch(t, ix + 1, iy, iz + layer, c10);
-            fetch(t, ix, iy + 1, iz + layer, c01); fetch(t, ix + 1, iy + 1, iz + layer, c11);
+            fetch(t, ix, iy, iz + layer, NULL, c00); fetch(t, ix + 1, iy, iz + layer, NULL, c10);
+            fetch(t, ix, iy + 1, iz + layer, NULL, c01); fetch(t, ix + 1, iy + 1, iz + layer, NULL, c11);
             for (k = 0; k < 4; k++)
                 dst[k] = (c00[k] * (1 - a) + c10[k] * a) * (1 - b) + (c01[k] * (1 - a) + c11[k] * a) * b;
         }
         for (k = 0; k < 4; k++) out[k] = lo[k] * (1 - g) + hi[k] * g;
     } else {
         fetch(t, (int)safe_floor(c[0] * (float)t->width), (int)safe_floor(c[1] * (float)t->height),
-              (int)safe_floor(c[2] * (float)t->depth), out);
+              (int)safe_floor(c[2] * (float)t->depth), NULL, out);
     }
 }
 
@@ -205,10 +246,15 @@ static void sample_cube(const struct sh_texture *t, const float c[3], float out[
     }
     if (!(ma > 0.0f)) { out[0] = out[1] = out[2] = 0.0f; out[3] = 1.0f; return; }
     ft.address[0] = ft.address[1] = SH_ADDR_CLAMP;   /* no seamless filtering across faces */
-    sample_2d(&ft, (sc / ma + 1.0f) * 0.5f, (tc / ma + 1.0f) * 0.5f, face, out);
+    sample_2d(&ft, (sc / ma + 1.0f) * 0.5f, (tc / ma + 1.0f) * 0.5f, face, NULL, out);
 }
 
 void sh_tex_sample(const struct sh_texture *t, const float coord[3], float out[4])
+{
+    sh_tex_sample_ref(t, coord, NULL, out);
+}
+
+void sh_tex_sample_ref(const struct sh_texture *t, const float coord[3], const float *ref, float out[4])
 {
     if (!t || !t->texels || !t->width || !t->height) {
         out[0] = out[1] = out[2] = 0.0f; out[3] = 1.0f;
@@ -220,6 +266,7 @@ void sh_tex_sample(const struct sh_texture *t, const float coord[3], float out[4
         if (!t->depth) { out[0] = out[1] = out[2] = 0.0f; out[3] = 1.0f; return; }
         sample_3d(t, coord, out);
         break;
-    default: sample_2d(t, coord[0], t->target == IR_TEX_1D ? 0.0f : coord[1], 0, out); break;
+    default: sample_2d(t, coord[0], t->target == IR_TEX_1D ? 0.0f : coord[1], 0, ref, out); break;
     }
+    depth_out(t, out);
 }

@@ -178,8 +178,9 @@ struct env {
     float consts[256][4];
     float inputs[IR_MAX_IO][4];
     float bumpenv[IR_MAX_AUX][4];
-    struct sh_texture tex[4];
-    float texels[4][6 * 4 * 4 * 4];
+#define ENV_NTEX 7
+    struct sh_texture tex[ENV_NTEX];
+    float texels[ENV_NTEX][6 * 4 * 4 * 4];
 };
 
 static void env_textures(struct env *e, u32 *seed);
@@ -204,18 +205,26 @@ static void env_init(struct env *e, u32 seed)
 /* s0: 2D 4x4 wrap, s1: cube 2x2 clamp, s2: 3D 2x2x2 wrap, s3: 1D = 2D
  * 4x1 clamp; all bilinear, so that the backend's rcp-and-multiply
  * projection (1 ulp from the interpreter's division) cannot jump a texel
- * (point sampling is covered by the fixtures) */
+ * (point sampling is covered by the fixtures). The depth textures of the
+ * shadow lookups (IR_INSTF_TEX_SHADOW): s4 2D 4x4 luminance with GL_LEQUAL,
+ * bilinear; s5 1D = 2D 4x1 alpha with GL_GEQUAL, point; s6 2D 4x4
+ * intensity with no compare (the reference ignored), point; all clamped */
 static void env_textures(struct env *e, u32 *seed)
 {
     u32 k, n;
-    static const u32 tgt[4] = { IR_TEX_2D, IR_TEX_CUBE, IR_TEX_3D, IR_TEX_2D };
-    static const u32 dims[4][3] = { { 4, 4, 1 }, { 2, 2, 1 }, { 2, 2, 2 }, { 4, 1, 1 } };
-    for (k = 0; k < 4; k++) {
+    static const u32 tgt[ENV_NTEX] = { IR_TEX_2D, IR_TEX_CUBE, IR_TEX_3D, IR_TEX_2D, IR_TEX_2D, IR_TEX_2D, IR_TEX_2D };
+    static const u32 dims[ENV_NTEX][3] = { { 4, 4, 1 }, { 2, 2, 1 }, { 2, 2, 2 }, { 4, 1, 1 }, { 4, 4, 1 }, { 4, 1, 1 },
+                                           { 4, 4, 1 } };
+    static const u32 mode[ENV_NTEX] = { 0, 0, 0, 0, SH_DEPTH_LUMINANCE, SH_DEPTH_ALPHA, SH_DEPTH_INTENSITY };
+    static const u32 cmp[ENV_NTEX] = { 0, 0, 0, 0, IR_CMP_LE, IR_CMP_GE, IR_CMP_NONE };
+    for (k = 0; k < ENV_NTEX; k++) {
         struct sh_texture *t = &e->tex[k];
         t->target = tgt[k];
         t->width = dims[k][0]; t->height = dims[k][1]; t->depth = dims[k][2];
-        t->filter = SH_FILTER_LINEAR;
-        t->address[0] = t->address[1] = t->address[2] = (k == 1 || k == 3) ? SH_ADDR_CLAMP : SH_ADDR_WRAP;
+        t->filter = k == 5 || k == 6 ? SH_FILTER_POINT : SH_FILTER_LINEAR;
+        t->address[0] = t->address[1] = t->address[2] = (k == 0 || k == 2) ? SH_ADDR_WRAP : SH_ADDR_CLAMP;
+        t->depth_mode = mode[k];
+        t->compare = cmp[k];
         n = t->width * t->height * t->depth * (k == 1 ? 6 : 1) * 4;
         while (n--) e->texels[k][n] = frand(seed, 0.0f, 1.0f);
         t->texels = e->texels[k];
@@ -253,14 +262,14 @@ static int compare_run(const char *what, const struct sh_ir_module *m, const str
     io.nfconst = 256;
     memcpy(io.inputs, e->inputs, sizeof io.inputs);
     memcpy(io.bumpenv, e->bumpenv, sizeof io.bumpenv);
-    for (k = 0; k < 4; k++) io.tex[k] = &e->tex[k];
+    for (k = 0; k < ENV_NTEX; k++) io.tex[k] = &e->tex[k];
     if (sh_interp_run(m, &io, &d)) { if (!quiet) printf("FAIL %s: interpreter: %s\n", what, d.msg); return -1; }
     memset(&sio, 0, sizeof sio);
     memcpy(sio.inputs, e->inputs, sizeof sio.inputs);
     sio.consts = (const float (*)[4])e->consts;
     sio.nconst = 256;
     memcpy(sio.bumpenv, e->bumpenv, sizeof sio.bumpenv);
-    for (k = 0; k < 4; k++) sio.tex[k] = &e->tex[k];
+    for (k = 0; k < ENV_NTEX; k++) sio.tex[k] = &e->tex[k];
     nv50_modes_io(&sio, mode);                    /* mode 0 = the HAL's ISA_FLAGS.MUL_ZERO_WINS etc. */
     if (nv50_sim_run_program(p, &sio, err, sizeof err)) { if (!quiet) printf("FAIL %s: simulator: %s\n", what, err); return -1; }
     if (sio.discarded != io.discarded) {
@@ -414,6 +423,46 @@ static void tex_program(const char *name, u32 sampler, u32 target, u32 op, u32 f
     finish_and_check(name, &m, seed);
 }
 
+/* A depth compare's lookup (IR_INSTF_TEX_SHADOW) on sampler s4, s5 or s6
+ * (env_textures): the input mapped into [0.2, 0.8] for the coordinates and
+ * the reference, so that the comparisons go both ways; the reference in
+ * s0.z (a 1D lookup's s0.x and s0.z); `sat` saturates it first (OpenGL's
+ * clamp of r, docs/plans/gl14-plan.md D11) */
+static struct sh_ir_module *shadow_module(struct sh_ir_module *m, u32 sampler, u32 target, int sat)
+{
+    struct ir_inst *in;
+    s32 t, c, o, i0;
+    ir_module_init(m, SH_STAGE_PIXEL);
+    m->sampler_target[sampler] = (u8)target;
+    m->sampler_mask = 1u << sampler;
+    t = ir_new_temp(m);
+    c = ir_new_temp(m);
+    i0 = ir_input_slot(m, IR_SEM_TEXCOORD, 0);
+    o = ir_output_slot(m, IR_SEM_COLOR, 0);
+    in = ir_emit(m, IR_OP_MAD);
+    in->dst = ir_dst_reg(IR_FILE_TEMP, c, 15);
+    in->src[0] = S(IR_FILE_INPUT, i0);
+    in->src[1] = ir_src_imm(0.15f, 0.15f, sat ? 0.4f : 0.15f, 0.0f);
+    in->src[2] = ir_src_imm(0.5f, 0.5f, 0.5f, 0.0f);
+    if (sat) in->dst.sat = 1;
+    in = ir_emit(m, IR_OP_TEX);
+    in->dst = ir_dst_reg(IR_FILE_TEMP, t, 15);
+    in->src[0] = S(IR_FILE_TEMP, c);
+    in->sampler = (u8)sampler;
+    in->tex_target = (u8)target;
+    in->flags = IR_INSTF_TEX_SHADOW;
+    in = ir_emit(m, IR_OP_MOV);
+    in->dst = ir_dst_reg(IR_FILE_OUTPUT, o, 15);
+    in->src[0] = S(IR_FILE_TEMP, t);
+    return m;
+}
+
+static void shadow_program(const char *name, u32 sampler, u32 target, int sat, u32 seed)
+{
+    struct sh_ir_module m;
+    finish_and_check(name, shadow_module(&m, sampler, target, sat), seed);
+}
+
 static void flat_program(u32 seed)
 {
     struct sh_ir_module m;
@@ -460,6 +509,18 @@ static void test_ops(void)
     tex_program("tex 3d", 2, IR_TEX_3D, IR_OP_TEX, 0, s++);
     tex_program("tex 1d", 3, IR_TEX_1D, IR_OP_TEX, 0, s++);
     tex_program("tex 1d projected", 3, IR_TEX_1D, IR_OP_TEX, IR_INSTF_TEX_PROJ, s++);
+    {
+        u32 k;
+        char nm[64];
+        for (k = 0; k < 8; k++) {
+            snprintf(nm, sizeof nm, "tex 2d shadow lequal linear #%u", k);
+            shadow_program(nm, 4, IR_TEX_2D, (int)(k & 1), s++);
+            snprintf(nm, sizeof nm, "tex 1d shadow gequal alpha #%u", k);
+            shadow_program(nm, 5, IR_TEX_1D, (int)(k & 1), s++);
+            snprintf(nm, sizeof nm, "tex 2d shadow, no compare #%u", k);
+            shadow_program(nm, 6, IR_TEX_2D, 0, s++);
+        }
+    }
     flat_program(s++);
 }
 
@@ -1008,6 +1069,58 @@ static void test_exit_nop(void)
     ir_module_fini(&m);
 }
 
+/* The depth compare's TEX (lower.c lower_tex): the reference one more
+ * argument after the coordinates, argc - 1 = 2 in word 0 bits 22-23 (Mesa
+ * emitTEX "if (i->tex.target.isShadow()) argc += 1"), a 1D lookup's
+ * arguments (s, 0, ref); the words against the reviewed listing, and the
+ * program on the simulator against the interpreter */
+static void test_tex_shadow(void)
+{
+    struct sh_ir_module m;
+    struct sh_program p;
+    struct sh_diag d;
+    u32 k, ntex = 0, seed;
+    int r;
+    shadow_module(&m, 4, IR_TEX_2D, 1);
+    ir_compute_usage(&m);
+    r = ir_validate(&m, &d) || sh_nv50_compile(&m, &p, &d);
+    CHECK(r == 0, "shadow lookup: %s", d.msg);
+    if (!r) {
+        for (k = 0; k + 1 < p.code_words; k += 2)
+            if ((p.code[k] & 0xf0000003u) == 0xf0000001u && (p.code[k + 1] & 0xe0000000u) == 0 && (p.code[k] & 0x08000000u) == 0) {
+                ntex++;
+                CHECK(((p.code[k] >> 22) & 3u) == 2, "shadow tex %08x %08x: %u arguments, not 3", (unsigned)p.code[k],
+                      (unsigned)p.code[k + 1], (unsigned)(((p.code[k] >> 22) & 3u) + 1));
+                CHECK(((p.code[k] >> 9) & 0xffu) == 4 && ((p.code[k] >> 17) & 0x1fu) == 4, "shadow tex: TIC and TSC 4");
+            }
+        CHECK(ntex == 1, "one texture fetch, %u found", (unsigned)ntex);
+        check_listing("fp_tex_shadow", "a depth compare's lookup: the saturated reference as a third tex argument", &p);
+        for (seed = 1; seed <= 32; seed++) {
+            struct env *e = (struct env *)malloc(sizeof *e);
+            env_init(e, 900 + seed);
+            CHECK(classify("shadow lookup", &m, &p, e, 0) == 0, "shadow lookup, input set %u", (unsigned)seed);
+            free(e);
+        }
+        sh_program_free(&p);
+    }
+    ir_module_fini(&m);
+    shadow_module(&m, 5, IR_TEX_1D, 0);
+    ir_compute_usage(&m);
+    r = ir_validate(&m, &d) || sh_nv50_compile(&m, &p, &d);
+    CHECK(r == 0, "1D shadow lookup: %s", d.msg);
+    if (!r) {
+        for (k = 0, ntex = 0; k + 1 < p.code_words; k += 2)
+            if ((p.code[k] & 0xf0000003u) == 0xf0000001u && (p.code[k + 1] & 0xe0000000u) == 0) {
+                ntex++;
+                CHECK(((p.code[k] >> 22) & 3u) == 2, "1D shadow tex: %u arguments, not 3 (s, 0, ref)",
+                      (unsigned)(((p.code[k] >> 22) & 3u) + 1));
+            }
+        CHECK(ntex == 1, "1D: one texture fetch, %u found", (unsigned)ntex);
+        sh_program_free(&p);
+    }
+    ir_module_fini(&m);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1 && !strcmp(argv[1], "-v");
@@ -1022,6 +1135,7 @@ int main(int argc, char **argv)
     }
     test_keys();
     test_exit_nop();
+    test_tex_shadow();
     test_ops();
     test_random(1, 3000);
     test_linkage();

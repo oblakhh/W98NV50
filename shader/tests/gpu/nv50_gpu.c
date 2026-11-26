@@ -156,7 +156,7 @@ static void card_check(const char *what, const struct sh_ir_module *m, const str
     io.nfconst = 256;
     memcpy(io.inputs, e->inputs, sizeof io.inputs);
     memcpy(io.bumpenv, e->bumpenv, sizeof io.bumpenv);
-    for (k = 0; k < 4; k++) io.tex[k] = &e->tex[k];
+    for (k = 0; k < ENV_NTEX; k++) io.tex[k] = &e->tex[k];
     if (sh_interp_run(m, &io, &d)) return;          /* test_nv50 reports it */
     if (getenv("NV50_GPU_POISON") && m->stage == SH_STAGE_PIXEL) {
         float pv = (float)atof(getenv("NV50_GPU_POISON"));

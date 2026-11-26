@@ -277,6 +277,7 @@ u32 ir_src_positions(const struct ir_inst *in, u32 s)
         u32 m = (1u << n) - 1u;
         if (in->op == IR_OP_TXD && s > 0) return m;
         if (in->op == IR_OP_TXL || (in->flags & (IR_INSTF_TEX_PROJ | IR_INSTF_TEX_BIAS))) m |= 8u;
+        if (in->op == IR_OP_TEX && (in->flags & IR_INSTF_TEX_SHADOW)) m |= 4u;     /* the reference */
         return m;
     }
     case IR_OP_KIL:

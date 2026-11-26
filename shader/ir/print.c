@@ -160,6 +160,7 @@ u32 ir_print_inst(const struct sh_ir_module *m, const struct ir_inst *in, char *
         put(&b, in->tex_target < IR_TEX_COUNT ? target_names[in->tex_target] : "?");
         if (in->flags & IR_INSTF_TEX_PROJ) put(&b, " proj");
         if (in->flags & IR_INSTF_TEX_BIAS) put(&b, " bias");
+        if (in->flags & IR_INSTF_TEX_SHADOW) put(&b, " shadow");
     }
     if (in->origin != IR_ORIGIN_NONE) puti(&b, "  ; @%lu", (long)in->origin);
     return b.len;
