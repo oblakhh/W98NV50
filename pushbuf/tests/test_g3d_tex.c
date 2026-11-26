@@ -101,6 +101,12 @@ static void test_formats(void)
     /* ZX(A, Z32_FLOAT, Z32_FLOAT, R, R, R, xx, FLOAT, ZF32): the depth
      * type in R, UINT in the others, alpha ONE_FLOAT */
     CHECK(G3D_TIC0_Z32F == sf(Z(ZF32), T(FLOAT), T(UINT), T(UINT), T(UINT), S(R), S(R), S(R), S(ONE_FLOAT)), "Z32F");
+    /* F3(A, L32_FLOAT, R32_FLOAT, R, R, R, xx, FLOAT, R32): GL's depth
+     * textures (the ZF32 TIC wants a Z kind, docs/hw/3d.md) */
+    CHECK(g3d_tex_fmts[G3D_TF_Z32F].tic0 == sf(Z(R32), T(FLOAT), T(FLOAT), T(FLOAT), T(FLOAT), S(R), S(R), S(R),
+                                               S(ONE_FLOAT)) &&
+          g3d_tex_fmts[G3D_TF_Z32F].bw == 1 && g3d_tex_fmts[G3D_TF_Z32F].bpb == 4,
+          "G3D_TF_Z32F: L32_FLOAT's TIC, one texel of four bytes");
     /* every entry: a raw copy moves whole blocks in whole pixels */
     for (i = 0; i < G3D_TF_COUNT; i++) {
         const struct g3d_tex_fmt *f = &g3d_tex_fmts[i];
@@ -455,8 +461,13 @@ static u32 fui(float f)
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }    /* Mesa's CLAMP */
 
-/* nv50_sampler_state_create, G80 class, no compare; pipe's wrap modes are
- * the G3D_WRAP_* through nv50_tsc_wrap_mode. Without the sRGB border
+/* nouveau_gldefs.h nvgl_comparison_op: PIPE_FUNC_NEVER .. ALWAYS (0..7) as GL's numbers */
+static unsigned nvgl_comparison_op(unsigned op) { return op <= 7 ? 0x0200 + op : 0x0207; }
+
+/* nv50_sampler_state_create, G80 class; pipe's wrap modes are the
+ * G3D_WRAP_* through nv50_tsc_wrap_mode, its compare function the
+ * PIPE_FUNC_* that GL's number (s->compare) is 0x200 above
+ * (st_atom_sampler.c st_compare_func_to_pipe). Without the sRGB border
  * bytes Mesa adds (util_format_linear_float_to_srgb_8unorm of the border
  * into word 2 bits 24-31 and word 3): no sRGB textures here. */
 static void mesa_tsc(u32 *tsc, const struct g3d_sampler *s)
@@ -464,6 +475,11 @@ static void mesa_tsc(u32 *tsc, const struct g3d_sampler *s)
     float f[2];
     unsigned max_anisotropy = s->max_aniso;
     tsc[0] = (0x00026000 | (s->wrap_u << 0) | (s->wrap_v << 3) | (s->wrap_p << 6));
+    if (s->compare) {                   /* PIPE_TEX_COMPARE_R_TO_TEXTURE */
+        /* NOTE: must be deactivated for non-shadow textures */
+        tsc[0] |= (1 << 9);
+        tsc[0] |= (nvgl_comparison_op(s->compare - 0x200) & 0x7) << 10;
+    }
     tsc[1] = s->mag == G3D_FILTER_LINEAR ? NV_TSC_1_MAG_FILTER_LINEAR : NV_TSC_1_MAG_FILTER_NEAREST;
     tsc[1] |= s->min == G3D_FILTER_LINEAR ? NV_TSC_1_MIN_FILTER_LINEAR : NV_TSC_1_MIN_FILTER_NEAREST;
     tsc[1] |= s->mip == G3D_MIP_LINEAR ? NV_TSC_1_MIP_FILTER_LINEAR
@@ -567,6 +583,35 @@ static void test_tsc(void)
         s.wrap_u = s.wrap_v = G3D_WRAP_BORDER;
         memcpy(s.border, borders[i], sizeof s.border);
         tsc_check(&s);
+    }
+    /* the depth compare: GL_NEVER .. GL_ALWAYS (GL 1.4's GL_LEQUAL 0x203,
+     * GL_GEQUAL 0x206) under both filters and a border depth */
+    for (i = 0x200; i <= 0x207; i++)
+        for (a = 0; a < 2; a++) {
+            u32 k[8];
+            sampler_default(&s);
+            s.mag = s.min = a;
+            s.mip = G3D_MIP_NONE;
+            s.wrap_u = s.wrap_v = G3D_WRAP_BORDER;
+            s.border[0] = 0.5f;
+            s.compare = i;
+            tsc_check(&s);
+            g3d_tsc_entry(k, &s);
+            CHECK((k[0] & (NV_TSC_0_DEPTH_COMPARE | NV_TSC_0_DEPTH_COMPARE_FUNC__MASK)) ==
+                  (NV_TSC_0_DEPTH_COMPARE | (i & 7u) << NV_TSC_0_DEPTH_COMPARE_FUNC__SHIFT), "compare %03x: word 0 %08x", i,
+                  k[0]);
+        }
+    {
+        u32 k[8];
+        sampler_default(&s);
+        g3d_tsc_entry(k, &s);
+        CHECK(!(k[0] & (NV_TSC_0_DEPTH_COMPARE | NV_TSC_0_DEPTH_COMPARE_FUNC__MASK)), "no compare: word 0 %08x", k[0]);
+        s.compare = 0x203;
+        g3d_tsc_entry(k, &s);
+        CHECK((k[0] & 0x1e00u) == 0x0e00u, "GL_LEQUAL: word 0 %08x, Mesa's 0x200 | 3 << 10", k[0]);
+        s.compare = 0x206;
+        g3d_tsc_entry(k, &s);
+        CHECK((k[0] & 0x1e00u) == 0x1a00u, "GL_GEQUAL: word 0 %08x, Mesa's 0x200 | 6 << 10", k[0]);
     }
     /* NaN: no LOD (Mesa's CLAMP keeps a NaN, whose int conversion C
      * leaves undefined) */

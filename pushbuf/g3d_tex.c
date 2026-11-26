@@ -41,6 +41,7 @@ const struct g3d_tex_fmt g3d_tex_fmts[G3D_TF_COUNT] = {
     [G3D_TF_RGBA8]       = { G3D_TIC0(A8B8G8R8, UNORM, UNORM, UNORM, UNORM, R, G, B, A), 1, 4, RAW32 },
     [G3D_TF_RGBX8]       = { G3D_TIC0(A8B8G8R8, UNORM, UNORM, UNORM, UNORM, R, G, B, ONE_FLOAT), 1, 4, RAW32 },
     [G3D_TF_DXT1_RGB]    = { G3D_TIC0(DXT1, UNORM, UNORM, UNORM, UNORM, R, G, B, ONE_FLOAT), 4, 8, RAW32 },
+    [G3D_TF_Z32F]        = { G3D_TIC0(R32, FLOAT, FLOAT, FLOAT, FLOAT, R, R, R, ONE_FLOAT), 1, 4, RAW32 },
 };
 
 /* ------------------------------------------------------------ layout */
@@ -228,6 +229,10 @@ void g3d_tsc_entry(u32 *k, const struct g3d_sampler *s)
     if (s->flags & G3D_SAMPLER_CUBE) wu = wv = wp = G3D_WRAP_EDGE;
     k[0] = 0x00026000u | (wu & 7u) << NV_TSC_0_ADDRESS_U__SHIFT | (wv & 7u) << NV_TSC_0_ADDRESS_V__SHIFT |
            (wp & 7u) << NV_TSC_0_ADDRESS_P__SHIFT;
+    /* state.c:561-565: COMPARE_R_TO_TEXTURE sets bit 9, the function
+     * nvgl_comparison_op (GL's number) & 7 in bits 10-12 */
+    if (s->compare)
+        k[0] |= NV_TSC_0_DEPTH_COMPARE | (s->compare & 7u) << NV_TSC_0_DEPTH_COMPARE_FUNC__SHIFT;
     k[1] = (s->mag == G3D_FILTER_NEAREST ? NV_TSC_1_MAG_FILTER_NEAREST : NV_TSC_1_MAG_FILTER_LINEAR) |
            (s->min == G3D_FILTER_NEAREST ? NV_TSC_1_MIN_FILTER_NEAREST : NV_TSC_1_MIN_FILTER_LINEAR) |
            (s->mip == G3D_MIP_NEAREST ? NV_TSC_1_MIP_FILTER_NEAREST

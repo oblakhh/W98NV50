@@ -144,6 +144,7 @@ static __inline void texmap_sampler(struct g3d_sampler *g, const struct texmap_t
     g->wrap_v = clamp ? G3D_WRAP_EDGE : texmap_wrap(s->address_v);
     g->wrap_p = clamp ? G3D_WRAP_EDGE : texmap_wrap(s->address_w);
     g->flags = cube ? G3D_SAMPLER_CUBE : 0;
+    g->compare = 0;                     /* Direct3D 7/8 has no depth textures */
     g->mag = mag == TM_TFG_POINT ? G3D_FILTER_NEAREST : G3D_FILTER_LINEAR;
     g->min = min == TM_TFN_POINT ? G3D_FILTER_NEAREST : G3D_FILTER_LINEAR;
     g->mip = mip == TM_TFP_POINT ? G3D_MIP_NEAREST : mip == TM_TFP_LINEAR ? G3D_MIP_LINEAR : G3D_MIP_NONE;

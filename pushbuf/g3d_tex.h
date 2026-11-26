@@ -76,7 +76,15 @@ struct g3d_tex_fmt {
 #define G3D_TF_RGBX8        15  /* R8G8B8X8_UNORM: GL's RGB, alpha read as one (gl/tex.c; the same) */
 #define G3D_TF_DXT1_RGB     16  /* DXT1_RGB: GL's COMPRESSED_RGB_S3TC_DXT1_EXT, alpha read as one (gl/tex.c;
                                  * docs/history/plans/s3tc-plan.md 3.4, its T1 on the card) */
-#define G3D_TF_COUNT        17
+#define G3D_TF_Z32F         17  /* a depth texture of 32-bit floats (GL 1.4's, docs/plans/gl14-plan.md D7) in
+                                 * kind 0x70: TIC R32 FLOAT with R R R ONE_FLOAT, Mesa's L32_FLOAT row (GL's
+                                 * luminance mode; the client composes the intensity and alpha modes,
+                                 * R R R R and ZERO ZERO ZERO R, Mesa's I32_FLOAT and A32_FLOAT, as for L8, I8,
+                                 * A8), four bytes a texel copied raw; the TSC's compare (g3d_sampler.compare)
+                                 * works on it. Not COMPONENTS ZF32: that TIC wants a Z kind (0x40) and on
+                                 * kind 0x70 or pitch-linear memory traps TRAP_TEXTURE STORAGE_TYPE_MISMATCH
+                                 * and samples 0 (gl-gpu gdepth, card B, 2026-11-26) */
+#define G3D_TF_COUNT        18
 extern const struct g3d_tex_fmt g3d_tex_fmts[G3D_TF_COUNT];
 
 /* ------------------------------------------------------------ layout */
@@ -228,12 +236,20 @@ struct g3d_sampler {
     float lod_bias;                 /* added to the LOD: clamped to [-16, 15], NaN as 0 */
     float min_lod, max_lod;         /* the LOD range: each clamped to [0, 15], NaN as 0. D3D's MAXMIPLEVEL
                                      * is min_lod; GL 1.1 has 0 and 15 (GL_TEXTURE_MIN/MAX_LOD are 1.2) */
-    float border[4];                /* R, G, B, A in [0, 1] (for G3D_WRAP_BORDER, CLAMP_GL) */
+    float border[4];                /* R, G, B, A in [0, 1] (for G3D_WRAP_BORDER, CLAMP_GL); on a depth
+                                     * texture R is the border's depth */
     u32 flags;                      /* G3D_SAMPLER_* */
+    u32 compare;                    /* 0: none. Else the depth compare's function as GL numbers it,
+                                     * GL_NEVER (0x200) .. GL_ALWAYS (0x207), GL 1.4's GL_LEQUAL and
+                                     * GL_GEQUAL among them: the reference (one more TEX argument,
+                                     * shader/ir/ir.h IR_INSTF_TEX_SHADOW) against each depth texel.
+                                     * Only on a depth texture (G3D_TF_Z32F); Mesa: "must be
+                                     * deactivated for non-shadow textures" */
 };
 /* The eight words of the sampler's TSC entry into k[0] .. k[7]: Mesa's
- * nv50_sampler_state_create for G80-class hardware, no depth compare, the
- * sRGB border bytes 0 (no sRGB textures). */
+ * nv50_sampler_state_create for G80-class hardware, its depth compare
+ * (word 0 bit 9 and the function in bits 10-12, nvgl_comparison_op's GL
+ * number & 7), the sRGB border bytes 0 (no sRGB textures). */
 void g3d_tsc_entry(u32 *k, const struct g3d_sampler *s);
 
 #endif
