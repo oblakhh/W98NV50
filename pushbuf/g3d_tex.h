@@ -39,7 +39,9 @@
      NV_G80_TIC_SOURCE_##w << NV_TIC_0_W_SOURCE__SHIFT)
 /* a Z32_FLOAT depth buffer sampled as its depth in x, y and z (Mesa's
  * ZX(A, Z32_FLOAT, Z32_FLOAT, R, R, R, xx, FLOAT, ZF32) row): the HAL's
- * Z lock pass (hal32/d3d/zpass.c), with G3D_TEX_RECT */
+ * Z lock pass (hal32/d3d/zpass.c), with G3D_TEX_RECT. The ZF32 TIC is for
+ * memory of a Z kind (0x40); gl/'s depth textures in kind 0x70 are
+ * G3D_TF_Z32F's R32_FLOAT */
 #define G3D_TIC0_Z32F G3D_TIC0(ZF32, FLOAT, UINT, UINT, UINT, R, R, R, ONE_FLOAT)
 
 /* A format as the 3D engine samples it and the 2D engine copies its rows
@@ -236,8 +238,11 @@ struct g3d_sampler {
     float lod_bias;                 /* added to the LOD: clamped to [-16, 15], NaN as 0 */
     float min_lod, max_lod;         /* the LOD range: each clamped to [0, 15], NaN as 0. D3D's MAXMIPLEVEL
                                      * is min_lod; GL 1.1 has 0 and 15 (GL_TEXTURE_MIN/MAX_LOD are 1.2) */
-    float border[4];                /* R, G, B, A in [0, 1] (for G3D_WRAP_BORDER, CLAMP_GL); on a depth
-                                     * texture R is the border's depth */
+    float border[4];                /* R, G, B, A in [0, 1] (for G3D_WRAP_BORDER, CLAMP_GL). On a depth
+                                     * texture put the border depth (GL's border R) in all four: the
+                                     * card takes the component at the first output channel that reads
+                                     * R, x under luminance and intensity, w under alpha
+                                     * (docs/hw/3d.md "Depth compare") */
     u32 flags;                      /* G3D_SAMPLER_* */
     u32 compare;                    /* 0: none. Else the depth compare's function as GL numbers it,
                                      * GL_NEVER (0x200) .. GL_ALWAYS (0x207), GL 1.4's GL_LEQUAL and

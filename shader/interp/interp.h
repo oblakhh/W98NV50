@@ -43,7 +43,8 @@ struct sh_texture {
     u32 compare;               /* enum ir_cmp, on a depth texture: a lookup with IR_INSTF_TEX_SHADOW
                                 * replaces each depth texel t by (ref <cmp> t) ? 1 : 0 before the
                                 * filter weights (GL's LEQUAL: IR_CMP_LE, GEQUAL: IR_CMP_GE; the
-                                * card's TSC compare, docs/hw/3d.md "Depth compare"). IR_CMP_NONE:
+                                * card's TSC compare, docs/hw/3d.md "Depth compare"), a denormal
+                                * texel or reference compared as 0 as the card does. IR_CMP_NONE:
                                 * the reference is ignored */
 };
 

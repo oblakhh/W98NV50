@@ -322,6 +322,10 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
     u32 tic[8], tsc[8], x, y, f, pitch, faces = 1, size, i;
     u8 *dst;
     if (unit >= GPU3D_MAX_TEX) { snprintf(why, whylen, "texture unit %u", unit); return 1; }
+    if (t->depth_mode && t->target != IR_TEX_2D && t->target != IR_TEX_1D) {
+        snprintf(why, whylen, "a depth cube map or volume");
+        return 1;
+    }
     if (t->target == IR_TEX_CUBE || t->target == IR_TEX_3D) {
         if (t->width > 4 || t->height > 4) { snprintf(why, whylen, "cube faces / volume slices above 4x4"); return 1; }
         if (t->target == IR_TEX_3D && (t->depth < 1 || t->depth > 4)) { snprintf(why, whylen, "volume depth above 4"); return 1; }
@@ -335,7 +339,6 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
     } else if (t->depth_mode) {
         /* a depth texture: its depths (texel x) as R32_FLOAT, which the TSC's
          * compare takes (gl-gpu gdepth, docs/hw/3d.md "Depth compare") */
-        if (t->target != IR_TEX_2D && t->target != IR_TEX_1D) { snprintf(why, whylen, "a depth cube map or volume"); return 1; }
         pitch = (t->width * 4 + 63) & ~63u;
         size = pitch * t->height;
     } else {

@@ -410,7 +410,7 @@ static u32 digest_prog(u32 h, int r, const struct sh_program *p)
 
 static void test_d3d_digest(void)
 {
-    u32 it, i, h = 2166136261u, nvs = 0, nps = 0, n = 0;
+    u32 it, i, h = 2166136261u, nvs = 0, nps = 0, n = 0, bad_gl = 0;
     for (it = 0; it < 4000 + 2 * 5 * 5 * 2 * 2; it++) {
         struct ff_d3d_state s;
         struct ffvs_key vk;
@@ -460,7 +460,12 @@ static void test_d3d_digest(void)
             s.vs_writes_fog = (k / 50) & 1;
             s.vs_writes_specular = (k >> 1) & 1;
         }
+        /* ff_tss.shadow is OpenGL's: on a Direct3D stage (gl 0) it changes
+         * nothing, the key's shadow and pad stay 0 and the digest holds */
+        for (i = 0; i < FF_MAX_STAGES; i++) s.tss[i].shadow = 1;
         ff_build_keys(&s, &vk, &pk, NULL);
+        for (i = 0; i < FF_MAX_STAGES; i++)
+            if (pk.st[i].shadow || pk.st[i].spad[0] || pk.st[i].spad[1] || pk.st[i].spad[2]) bad_gl++;
         if (s.vs_is_ff) {
             r = sh_compile_ffvs(&vk, &vp, &d);
             h = digest_prog(h, r, &vp);
@@ -477,6 +482,7 @@ static void test_d3d_digest(void)
            nvs, nps, h, D3D_DIGEST);
     CHECK(h == D3D_DIGEST, "the generators changed what Direct3D's states compile to: digest %08x, recorded %08x", h,
           D3D_DIGEST);
+    CHECK(bad_gl == 0, "%u Direct3D pixel keys with ffps_stage.shadow or spad set", bad_gl);
 }
 
 /* malformed keys are rejected, not crashed on */

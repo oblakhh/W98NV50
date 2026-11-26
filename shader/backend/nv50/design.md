@@ -193,7 +193,7 @@ their sources are in `isa.h`.
 | sfu | `rcp`, `rsqrt`, `lg2`, `ex2`, `sin`, `cos` |
 | convert | `cvt f32 f32` (abs / neg / sat), `cvt rmi f32 f32` (floor), `cvt rmi s32 f32` (mova), `cvt rn f32 u32` (logp) |
 | integer | `and/or b32`, `shr u32 imm`, `shl $a $r imm` |
-| texture | `texauto [cube]`, `texbias`, `texlod`, all four results |
+| texture | `texauto [cube]`, `texbias`, `texlod`, all four results; the arguments the coordinates (a 1D lookup's (s, 0)), then a depth compare's reference (`IR_INSTF_TEX_SHADOW`'s s0.z), then a bias or LOD |
 | control | `(lg $c0) discard`, predicated `mov` (selects), exit flag / `exit nop` |
 
 Macro expansions: `slt/sge` = set + `and 1.0f`; `cmp/cnd` = set to `$c0` +
@@ -243,6 +243,14 @@ against real NV50-family chips) checks it bit for bit.
 - **Cube coordinates divided by the major axis** before `texauto cube`
   (Mesa `nv50_ir_lowering_nv50.cpp` `handleTEX` ~782-795): needed on
   the card (`docs/hw/3d.md` "Cube maps").
+- **A depth compare's reference is one more TEX argument after the
+  coordinates** and before a bias or LOD (Mesa
+  `NV50LoweringPreSSA::handleTEX` "dref comes before bias/lod", `emitTEX`
+  argc + 1 for a shadow target): a 2D lookup's (s, t, ref) and a 1D
+  one's (s, 0, ref) both have argc 3 in word 0 bits 22-23; the function
+  is the TSC's. On the card the compare takes that argument
+  (`docs/hw/3d.md` "Depth compare"); the key listing
+  `fp_tex_shadow` holds the words.
 - **`ld c[]` at or beyond the bound size returns 0** (`docs/hw/3d.md`
   "Constant buffers"). The 16-bit address wrap at indices beyond +-4096
   is taken from isa.rst, not measured.
@@ -299,7 +307,10 @@ ties and the coordinate rules (WRAP before scaling, NaN) are in
 interpreter keeps exact weights (the D3D reference);
 `sh_texture.weight_bits = 8` gives the card's rule in the sampler, and
 `tex_weight_bits` in the simulator, which the card runner sets. A NaN
-coordinate becomes 0 in the sampler too (`sampler.c coord()`).
+coordinate becomes 0 in the sampler too (`sampler.c coord()`). A depth
+compare's lookup weighs the compared 0s and 1s with the same weights,
+and compares a denormal texel or reference as 0, in the sampler as on
+the card (`docs/hw/3d.md` "Depth compare").
 
 **Texture results.** A fetch's results arrive asynchronously, and a
 read waits for them only through the aligned group of four registers

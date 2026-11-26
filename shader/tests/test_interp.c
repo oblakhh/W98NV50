@@ -544,6 +544,20 @@ static void test_shadow(void)
     sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 1, "border depth 0.5: 0.5 <= 0.5");
     r = 0.75f; sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 0, "border depth 0.5: 0.75 <= 0.5 is false");
     t.address[0] = t.address[1] = SH_ADDR_CLAMP;
+    /* denormals compare as 0, texel and reference (the card's rule) */
+    {
+        union { float f; u32 u; } dn, ndn;
+        float save = tx[0];
+        dn.u = 0x00000001u; ndn.u = 0x80000001u;
+        c[0] = 0.5f / 4; c[1] = 0.5f / 4;
+        tx[0] = ndn.f; t.compare = IR_CMP_LE; r = 0.0f;
+        sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 1, "LEQUAL 0 <= a negative denormal texel (0): 1");
+        tx[0] = dn.f; t.compare = IR_CMP_GE;
+        sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 1, "GEQUAL 0 >= a denormal texel (0): 1");
+        tx[0] = 0.0f; r = dn.f; t.compare = IR_CMP_LE;
+        sh_tex_sample_ref(&t, c, &r, o); CHECK(o[0] == 1, "LEQUAL a denormal reference (0) <= 0: 1");
+        tx[0] = save;
+    }
 
     /* the written model against the sampler, random lookups */
     for (i = 0; i < 20000; i++) {

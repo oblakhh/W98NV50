@@ -160,6 +160,7 @@ Constant-only state never enters a key.
 | `st[i].tex` | texture bound to stage i (2D/cube/volume) | only if the stage samples (explicit TEXTURE arg, implicit BLENDTEXTUREALPHA(PM)/bump, or the previous stage is PREMODULATE) |
 | `st[i].proj` | `D3DTTFF_PROJECTED` | only for 2D/volume |
 | `st[i].bump` | previous stage BUMPENVMAP(LUMINANCE) | only if this stage samples |
+| `st[i].shadow` | OpenGL only: `ff_tss.shadow` (gl/ffmap.c: `GL_COMPARE_R_TO_TEXTURE` on a depth texture, GL 1.4 3.8.14) | 0 for Direct3D; only on an OpenGL stage (`ff_tss.gl`) that samples a 2D texture (gl/'s 1D textures are 2D) and is not bumped; `spad` after it is 0 |
 | `specular_add` | `D3DRS_SPECULARENABLE` | OpenGL: 0 with `FFVS_GLL_SUMSPEC` (`ff_gl_vertex`: the vertex program summed the specular term into `COLOR0`); 1 under GL 1.2's separate specular colour where a face has a term (gl/ffmap.c sets it also for a back face's term alone) |
 | `fog`, `fog_pos` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, VS kind and outputs (`ff_fog_mode`) | table modes win (depth from `FOG0` with the FF VS; `fog_pos` = depth from the fragment position behind an application VS); else FACTOR (FF VS, VS writing oFog, or a VS writing neither oFog nor oD1: `FOG0` reads 0 = fully fogged, W: Wine d3d8 `fog_with_shader_test`) or SPECALPHA (VS writing oD1 but not oFog, Wine's rule) |
 | `fog_abs` | OpenGL only: `ff_fog_distance` with `EYE_PLANE_ABSOLUTE` (GL's default) | 0 for Direct3D; only with a table mode from `FOG0` (not `fog_pos`) |
@@ -344,6 +345,14 @@ projected), luminance multiplies that sample by
 `sat(tex_s.z * LSCALE + LOFFSET)` (W: `fixed_function_bumpmap_test`,
 including the clamp). Projected 2D/volume lookups divide by w; cube
 lookups never project. Specular add: `rgb = sat(rgb + specular.rgb)`.
+**OpenGL's depth compare** (GL 1.4 3.8.14, the key's `shadow`): the
+stage's lookup carries `IR_INSTF_TEX_SHADOW` with the coordinates
+(s / q, t / q, sat(r / q)) where the stage projects (the program divides:
+`rcp` and `mul`, no `IR_INSTF_TEX_PROJ`) and (s, t, sat(r)) where it does
+not: R is r clamped to [0, 1], which the card does not do itself
+(`docs/hw/3d.md` "Depth compare"). The compare function is the
+sampler's and the depth mode the texture's swizzle, so the stage takes
+the sample as any texture's; Direct3D's programs do not change.
 
 **Dither** (`dither`, last, after fog; `dither.c`): the ideal ordered
 dither writes q = floor(v n + (M + 0.5)/16), n = 2^bits - 1 (31 / 63 for
@@ -502,7 +511,10 @@ MinGW's `d3d9types.h`; `ff_fog_distance` (OpenGL's keys change only
 with table fog from the fixed-function vertex program); and the digest
 of what 4200 Direct3D states compile to (NV50 code and metadata,
 digest 1db68e48), recorded before the OpenGL-only key fields were added,
-which keep it (also with `FF_KEY_VERSION` 11, GL 1.3's dot3).
+which keep it (also with `FF_KEY_VERSION` 11, GL 1.3's dot3, and 12, GL
+1.4's depth compare: every state there sets `ff_tss.shadow` on its
+Direct3D stages, and every key keeps `shadow` and `spad` 0); the depth
+compare's rules, refusals and lookup (`test_shadow`).
 
 `tests/test_ff.c`: `ref_vs`/`ref_ps`, an independent plain-C model of
 section 5 working on the raw D3D state, versus the generated programs in
@@ -513,7 +525,10 @@ transform count x projection, points, 700 op x argument x modifier cases,
 stage rules, OpenGL's fog (three modes by three fog distances at eye
 positions in front of, behind and beside the eye under a GL frustum and
 an orthographic projection, and fragments interpolated between a vertex
-behind the eye plane and one in front of it), the 16-bpp dither (every pixel of 8x8 at both centre
+behind the eye plane and one in front of it), OpenGL's depth compare
+(432 cases: each depth mode with `GL_LEQUAL`, `GL_GEQUAL` and none,
+nearest and linear, projected or not, on unit 0 and behind a colour
+texture on unit 1), the 16-bpp dither (every pixel of 8x8 at both centre
 conventions, and a 256-value gradient as the ROP rounds it), the colour
 key (every 5/6-bit value of R5G6B5 and every 8-bit value of a channel of
 A8R8G8B8 against the key and its neighbours, with and without alpha in
@@ -546,7 +561,8 @@ default; `FF_RANDOM=n` sets the count for both tests (test_ff: 10000).
 compiled, drawn and read back (`make hw-test`;
 `shader/tests/gpu/README.md`): 8110 checks, 0 failures when it first
 passed (2026-11-03), 72289 checks with the OpenGL combine cases
-(2026-11-16).
+(2026-11-16), 82184 with OpenGL 1.4's depth compare cases (card B,
+2026-11-26).
 
 Provenance: D3D state numbers from MinGW-w64 `d3d9types.h`/`d3d8types.h`/
 `d3dtypes.h`; the Windows results are measured values from Wine's

@@ -20,7 +20,7 @@ submission work on the card is in `docs/architecture.md` section 2.4 and
 | `pb_nv50.h`, `pb_nv50.c` | the per-channel object setup (`pb_nv50_hwctx`: the 2D, M2MF and 3D objects on their subchannels), 2D surfaces (pitch-linear, block-linear, a slice of a block-linear 3D level), fills, blits (also scaled and with a colour key), ROP3 and patterns, M2MF rectangle and row copies |
 | `nv50_classes.h` | object classes, RAMHT handles and the composite method values the shared code emits; subchannels are api.h's `NV50_SUBCH_*` |
 | `g3d.h`, `g3d.c` | NV84_3D (class 0x8297) sequences shared by the Direct3D HAL, the OpenGL driver and the shader runner: init and constant buffers (`g3d_cb_update` sends only what changed), render targets and Z with their multisample modes, clears, shader programs, `g3d_ms_ctrl` (`MULTISAMPLE_CTRL`'s alpha to coverage and alpha to one), texture binding |
-| `g3d_tex.h`, `g3d_tex.c` | textures: the block-linear layout of a 2D, cube or 3D mip chain (a 3D level's slices: `g3d_tex_level3d`, `g3d_tex_zslice`), the texture formats (`G3D_TF_*`; the block formats DXT1, DXT1_RGB, DXT3, DXT5 among them, `G3D_TF_DXT1_RGB` OpenGL's RGB DXT1 with alpha one, Mesa's row), TIC entries (texture headers) and TSC entries (samplers), from descriptions that name no API |
+| `g3d_tex.h`, `g3d_tex.c` | textures: the block-linear layout of a 2D, cube or 3D mip chain (a 3D level's slices: `g3d_tex_level3d`, `g3d_tex_zslice`), the texture formats (`G3D_TF_*`; the block formats DXT1, DXT1_RGB, DXT3, DXT5 among them, `G3D_TF_DXT1_RGB` OpenGL's RGB DXT1 with alpha one, Mesa's row; `G3D_TF_Z32F` OpenGL 1.4's depth textures, 32-bit floats in kind 0x70 through Mesa's L32_FLOAT TIC, not the ZF32 TIC that `G3D_TIC0_Z32F` gives a Z buffer), TIC entries (texture headers) and TSC entries (samplers; `g3d_sampler.compare`, GL's function number, is the depth compare), from descriptions that name no API |
 | `tests/` | unit tests (below) |
 
 ## Rules
@@ -40,7 +40,8 @@ submission work on the card is in `docs/architecture.md` section 2.4 and
 - The sequences were proven on the card where they first lived
   (nv50tool's fill test and the 1 h stress run for `pb_nv50.c`, the shader
   runner for `g3d.c`, the HAL's texture tests for `g3d_tex.c`, `gl-gpu
-  g3d3d` for the 3D chains); a change
+  g3d3d` for the 3D chains, `gl-gpu gdepth` for the depth textures and
+  the compare); a change
   here changes what every client sends.
 - Rule 2 of CLAUDE.md holds here as in `core/`: `check_portable.py` covers
   this folder, and `make watcom-check` compiles `pb.h` in nv50.drv's
@@ -55,4 +56,4 @@ submission work on the card is in `docs/architecture.md` section 2.4 and
 | `test_pb.c` | method header encoding and the IB entry layout against a fake channel |
 | `test_pb_nv50.c` | the 2D emitters' word counts and method order, the block-linear surfaces' words (one layer, a 3D level's slice); the M2MF band copy's offsets |
 | `test_g3d_cb.c`, `test_g3d_cb_update.c` | the constant-buffer sequences: buffers defined and bound once, an upload is CB_ADDR plus one non-incrementing CB_DATA; the difference upload against a model of the four buffers over random sequences |
-| `test_g3d_tex.c` | the texture layouts (2D and cube chains; 3D chains with their slice offsets), TIC and TSC entries against Mesa's nv50 driver restated in its own structure |
+| `test_g3d_tex.c` | the texture layouts (2D and cube chains; 3D chains with their slice offsets), TIC and TSC entries (the depth compare's eight functions among them) against Mesa's nv50 driver restated in its own structure |

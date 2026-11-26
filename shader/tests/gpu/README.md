@@ -40,7 +40,7 @@ passed once (`tools/linux/hw-test.sh`).
 | `smoke` | a vs_1_1 / ps_1_1 pair compiled by the backend draws a triangle; read back at BGRA8 and RGBA32F | yes |
 | `fixtures [substring]` | every fixture program: pixel programs with their inputs from a generated vertex program (w = 1, so interpolation keeps them exact; a fragment position input at the fixture's z, w = 1 only), vertex programs on one point whose outputs a generated pass-through pixel program writes out (clip distances read back as words), textures 2D, cube and volume, depth outputs into a Z32_FLOAT zeta buffer | yes |
 | `ff` | the fixed-function suite: every program compiled, run, and the VP -> FP chains drawn as points | yes |
-| `nv50 [-v] [first count]` | `test_nv50`'s programs, random ones included, and its linked vs_1_1 -> ps_1_4 pair at w = 1, 2 and 0.5 | yes |
+| `nv50 [-v] [first count]` | `test_nv50`'s programs, random ones included (the depth compare's lookups on depth textures, which `gpu3d_texture` binds as pitch-linear R32_FLOAT with the TSC's compare), and its linked vs_1_1 -> ps_1_4 pair at w = 1, 2 and 0.5 | yes |
 | `msaa [2\|4\|8]` | multisampling: targets, sample positions, the resolve | yes |
 | `comp [4\|8] [render\|write2d\|exhaust\|stale\|zeta [single\|double] [z32\|z32s8]]` | colour and depth compression: compressed targets against uncompressed ones, read back only through the GPU | `render write2d exhaust stale`, `zeta single` |
 | `zconv [check\|time]` | the 16-bit Z lock's conversion: a 1600x1200 Z32_FLOAT depth with every whole step, every rounding edge and the specials, sampled into an R16 target and compared pixel by pixel; `time` prints the pass and M2MF timings | `check` |

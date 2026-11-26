@@ -7,7 +7,7 @@
 
 /* runs the probe on an initialised core (no GL open); argv: part=<name>
  * runs one part (coords, nearest, swizzle, funcs, linear, border, clamp,
- * off, 1d, storage, copy). Adds to *checks and *fails. */
+ * off, 1d, level, copy). Adds to *checks and *fails. */
 int gdepth_run(struct nv50_core *c, int argc, char **argv, unsigned *checks, unsigned *fails);
 
 #endif

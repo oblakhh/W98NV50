@@ -60,8 +60,19 @@ static int depth_cmp(u32 cmp, float ref, float d)
     }
 }
 
+/* a denormal as 0 of its sign: how the G92's compare takes a depth texel
+ * and the reference (gl-gpu gdepth, docs/hw/3d.md "Depth compare") */
+static float ftz(float f)
+{
+    union { float f; u32 u; } x;
+    x.f = f;
+    if ((x.u & 0x7f800000u) == 0) x.u &= 0x80000000u;
+    return x.f;
+}
+
 /* texel (x, y, z); on a depth texture its depth in all four components,
- * or with a reference (ref not NULL) and a compare the comparison's 1 or 0 */
+ * or with a reference (ref not NULL) and a compare the comparison's 1 or 0
+ * (denormals compared as 0) */
 static void fetch(const struct sh_texture *t, int x, int y, int z, const float *ref, float out[4])
 {
     int bx, by, bz = 0;
@@ -80,7 +91,7 @@ static void fetch(const struct sh_texture *t, int x, int y, int z, const float *
     }
     if (t->depth_mode != SH_DEPTH_NONE) {
         float d = out[0];
-        if (ref && t->compare != IR_CMP_NONE) d = depth_cmp(t->compare, *ref, d) ? 1.0f : 0.0f;
+        if (ref && t->compare != IR_CMP_NONE) d = depth_cmp(t->compare, ftz(*ref), ftz(d)) ? 1.0f : 0.0f;
         out[1] = out[2] = out[3] = out[0] = d;
     }
 }

@@ -181,7 +181,7 @@ Positions are the source swizzle positions an op reads (`ir_src_positions`);
 | `SINCOS` (macro) | 1 | x | `x = cos`, `y = sin`; mask ⊆ .xy |
 | `CRS` (macro) | 2 | xyz | cross product; mask ⊆ .xyz |
 | `MOVA` | 1 | = mask | `a0.c = round(s0.c)`, `inst.round`: `FLOOR` (vs_1_x) or `NEAREST` = `floor(x + 0.5)` (sm2+) |
-| `TEX` | 1 | coords of the target (+w with `PROJ`/`BIAS`) | sample `inst.sampler` with target `inst.tex_target`; `IR_INSTF_TEX_PROJ`: coords / s0.w; `IR_INSTF_TEX_BIAS`: LOD bias s0.w |
+| `TEX` | 1 | coords of the target (+w with `PROJ`/`BIAS`, +z with `SHADOW`) | sample `inst.sampler` with target `inst.tex_target`; `IR_INSTF_TEX_PROJ`: coords / s0.w; `IR_INSTF_TEX_BIAS`: LOD bias s0.w; `IR_INSTF_TEX_SHADOW`: depth compare with the reference s0.z (below) |
 | `TXL`, `TXD` | 1 / 3 | + w / gradients | explicit LOD / gradients (sm3) |
 | `KIL` | 1 | xyzw | discard if **any** of the four components < 0 (the front end puts the components it wants tested in the swizzle) |
 | `DSX`, `DSY` | 1 | = mask | screen-space derivatives (pixel stage) |
@@ -189,6 +189,18 @@ Positions are the source swizzle positions an op reads (`ir_src_positions`);
 
 Targets read `x` (1D, sampled as 2D at v = 0), `xy` (2D), `xyz` (cube
 direction, 3D). Ops with no destination have `dst.file == NONE`.
+
+**Depth compare** (`IR_INSTF_TEX_SHADOW`, OpenGL 1.4 3.8.14): a `TEX` of
+a 1D or 2D target whose s0.z is the reference (a 1D lookup reads x and
+z). The sampler holds the function (`sh_texture.compare`, the card's
+TSC): each depth texel t of the lookup, the border's too, becomes
+`(ref <cmp> t) ? 1 : 0` before the filter weights, a denormal texel or
+reference compared as 0, and the filtered value becomes the sample by
+the texture's depth mode (`sh_texture.depth_mode`: (d, d, d, 1),
+(d, d, d, d) or (0, 0, 0, d)). A sampler without a compare ignores the
+reference. Not with `PROJ` or `BIAS` (validated): the front end divides
+by q and clamps the reference itself; the backend sends the reference as
+one more TEX argument (`backend/nv50/design.md` section 3).
 
 ### Control flow
 
@@ -311,7 +323,7 @@ harness must know (`sh_float_close` treats ±inf and ±FLT_MAX as equal):
 ```
 
 Instruction: `[+][(!p0.swz) ]op[_cmp][_floor|_nearest][_x2.._d8][_sat][_clampN][_pp] dst, src, ...`,
-then `, sN target [proj] [bias]` for texture ops and `; @token` when the
+then `, sN target [proj] [bias] [shadow]` for texture ops and `; @token` when the
 instruction came from a D3D instruction at that token offset. Source:
 `[-|!][|]reg[|][_bias|_bx2|_comp|_x2][.swizzle]` (identity swizzle and full
 masks are omitted). Control-flow bodies are indented. The golden prints in

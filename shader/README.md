@@ -31,8 +31,10 @@ with every modifier, co-issue and texture-addressing op; the whole
 Direct3D fixed-function pipeline of DX5 to DX8 (lighting, blending and
 tweening, fog, texture coordinate generation and transforms, eight
 texture stages with bump mapping, point size, user clip planes, colour
-keying, the 16-bpp dither) and OpenGL 1.1's differences from it
-(OpenGL-only key fields set by `ff_fog_distance` and `ff_gl_vertex`);
+keying, the 16-bpp dither) and OpenGL's differences from it
+(OpenGL-only key fields set by `ff_fog_distance`, `ff_gl_vertex` and the
+OpenGL stages, GL 1.4's depth compare among them: the IR's shadow
+lookup, `ir/design.md` section 6);
 D3D's fixed-function stages behind an application shader. The IR can
 express shader models 2 and 3; the front end decodes them and stops with
 `SH_ERR_UNSUPPORTED`, and the backend translates only what the driver

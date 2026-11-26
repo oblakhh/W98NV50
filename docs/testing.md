@@ -323,7 +323,13 @@ program runs / 1103 linked chains, nv50 3027 runs plus 24 linked draws,
 2026-11-10; fixtures 175 of 179 match, 4 skipped for fragment 1/w != 1).
 The whole run with gl-gpu's 29110 checks (the probes `g3d3d` and
 `gdxt` first): 0 failures (card B, 2026-11-23, `GL_VERSION` 1.3.0 with
-the S3TC and multisample rows and the twelve pixel formats).
+the S3TC and multisample rows and the twelve pixel formats). With GL
+1.4's depth compare in the generators: `shader-gpu ff` 82184 checks
+(4750 vertex and 27043 pixel program runs, 4033 linked chains), `nv50`
+3051 program runs plus 24 linked draws, and `gl-gpu` without arguments
+(`g3d3d`, `gdxt`, `gdepth` with its deliberate traps, then every group
+in every configuration) 31282 checks, each 0 failures (card B,
+2026-11-26, `GL_VERSION` 1.3.0 on branch gl14).
 
 ### 2.3 nv50tool
 
@@ -527,7 +533,14 @@ arguments starts with `g3d3d`, the 3D texture storage probe
 (`tools/linux/README.md`; `build/gl-gpu g3d3d [fmt=F] [path=P] [size=N]
 [deep] [srclayer]` alone; its facts are in `docs/hw/3d.md`), then
 `gdxt`, the S3TC storage probe (`build/gl-gpu gdxt [fmt=F] [path=P]
-[size=N] [tables] [dump=DIR]` alone; `docs/hw/3d.md` "Formats").
+[size=N] [tables] [dump=DIR]` alone; `docs/hw/3d.md` "Formats"), then
+`gdepth`, the depth texture and compare probe (`build/gl-gpu gdepth
+[part=P]` alone, the parts `coords`, `nearest`, `swizzle`, `funcs`,
+`linear`, `border`, `clamp`, `off`, `1d`, `level`, `copy`; 54 checks;
+its `nearest` part samples through the ZF32 TIC on colour kinds on
+purpose, so the core logs TRAP_TEXTURE STORAGE_TYPE_MISMATCH lines there
+and the probe counts them; `docs/hw/3d.md` "Depth compare",
+`docs/hw/2d.md` "Formats and conversions").
 
 **Configurations.** No argument runs every group in three configurations
 (64x48 and 67x53 BGRA8 with depth 24 / stencil 8 asked, 67x53 B5G6R5

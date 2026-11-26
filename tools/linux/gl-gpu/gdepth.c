@@ -23,10 +23,11 @@
  *   coords    the coordinates arrive exactly (a program writing them)
  *   nearest   NEAREST, GL_LEQUAL and GL_GEQUAL, every texel at its centre
  *             against the reference d, the floats beside d, 0, 1 and a
- *             random one, on the four storages: ZF32 in kind 0x70 (gl/'s
- *             textures), ZF32 in kind 0x40 (a Z buffer's), R32_FLOAT in
- *             kind 0x70, ZF32 pitch-linear (the shader runner's); the
- *             R32_FLOAT TIC's answers are reported, not judged
+ *             random one, on the storages: R32_FLOAT in kind 0x70
+ *             (G3D_TF_Z32F, gl/'s textures), ZF32 in kind 0x40 (a Z
+ *             buffer's), R32_FLOAT pitch-linear (the shader runner's), all
+ *             judged; ZF32 in kind 0x70 and pitch-linear, which trap and
+ *             sample 0, reported with the traps counted
  *   swizzle   the depth modes as TIC swizzles (R R R ONE_FLOAT luminance,
  *             R R R R intensity, ZERO ZERO ZERO R alpha) with and without
  *             the compare
@@ -35,11 +36,15 @@
  *             above the four depths: the card's weighting against the
  *             interpreter's (each texel compared, then the 8-bit weights);
  *             the counts of two other models are printed
- *   border    GL_CLAMP_TO_BORDER: the border colour's R as the border
- *             depth, NEAREST and LINEAR, the luminance and alpha modes
- *   clamp     references outside [0, 1] with a program that passes them
- *             as they are (which of four clamp models the card follows is
- *             printed), and with the program's saturate (D11), judged
+ *   border    GL_CLAMP_TO_BORDER, NEAREST and LINEAR, each depth mode: the
+ *             border colour's component at the first output channel that
+ *             reads R is the border depth (x under luminance and
+ *             intensity, w under alpha)
+ *   clamp     references outside [0, 1], and texels outside it, with a
+ *             program that passes r as it is and with the program's
+ *             saturate (D11): judged against the interpreter (no clamp,
+ *             denormals as 0), where r arrives as a number under the
+ *             saturate; the counts of four clamp models are printed
  *   off       a reference argument with no compare in the TSC
  *   1d        a 64 x 1 level as gl/ stores a 1D texture, the 1D lookup's
  *             (s, 0, ref)
@@ -866,7 +871,8 @@ static void part_border(void)
             sp.filter = fl ? G3D_FILTER_LINEAR : G3D_FILTER_NEAREST;
             sp.wrap = G3D_WRAP_BORDER;
             sp.compare = GL_LEQUAL;
-            sp.border[0] = 0.5f;            /* the border depth; the rest must not matter */
+            /* four different components: which one is the border depth shows (model_of) */
+            sp.border[0] = 0.5f;
             sp.border[1] = 0.9f;
             sp.border[2] = 0.1f;
             sp.border[3] = 0.3f;
@@ -877,8 +883,8 @@ static void part_border(void)
             bind(&tex[S_R70], &sp);
             model_of(&m, &tex[S_R70], &sp);
             if (run(FP_SHADOW, &m)) { say(0, "gdepth border: no fence"); return; }
-            snprintf(what, sizeof what, "border %s %s: GL_CLAMP_TO_BORDER, the border colour's R the border depth",
-                     sw_name[sp.sw], fl ? "linear" : "nearest");
+            snprintf(what, sizeof what, "border %s %s: GL_CLAMP_TO_BORDER, the border depth the border colour's %s",
+                     sw_name[sp.sw], fl ? "linear" : "nearest", sp.sw == SW_A ? "w (the alpha swizzle reads R into w)" : "x");
             report(what, 0.0f);
         }
 }
@@ -954,22 +960,6 @@ static void part_clamp(void)
                 snprintf(what, sizeof what, "clamp %s %s %s", img ? "texels outside [0, 1]" : "texels in [0, 1]",
                          prog ? "the program saturates r" : "r as it is", func_name(funcs[f]));
                 clamp_models(&m, what, prog);
-                if (img) {
-                    /* the texels outside [0, 1]: what the card does where the
-                     * interpreter (the IEEE compare, unclamped) differs */
-                    u32 i, shown = 0, bad = 0;
-                    for (i = 0; i < ncs; i++) {
-                        u32 tx = (u32)(cs[i].c[0] * TW), ty = (u32)(cs[i].c[1] * TH);
-                        if (same(cs[i].got, cs[i].want, 0.0f)) continue;
-                        bad++;
-                        if (shown++ < 6)
-                            printf("gl-gpu: info gdepth %s: texel %08x, reference %08x: %g, the interpreter %g\n", what,
-                                   (unsigned)ubits(t->d[0][ty * TW + tx]), (unsigned)ubits(cs[i].c[2]),
-                                   (double)cs[i].got[0], (double)cs[i].want[0]);
-                    }
-                    printf("gl-gpu: info gdepth %s: %u of %u cases differ from the interpreter\n", what, bad, ncs);
-                    continue;
-                }
                 if (prog) {
                     /* saturated by the program: judged where r arrives as a
                      * number (a NaN, and an infinity that arrives as one, stay
@@ -981,6 +971,18 @@ static void part_clamp(void)
                     printf("gl-gpu: info gdepth %s: %u cases with a reference that arrives as NaN left out\n", what,
                            ncs - kept);
                     ncs = kept;
+                }
+                if (img) {
+                    /* the texels outside [0, 1], the cases the interpreter
+                     * (unclamped, denormals as 0) does not explain */
+                    u32 i, shown = 0;
+                    for (i = 0; i < ncs; i++) {
+                        u32 tx = (u32)(cs[i].c[0] * TW), ty = (u32)(cs[i].c[1] * TH);
+                        if (!same(cs[i].got, cs[i].want, 0.0f) && shown++ < 6)
+                            printf("gl-gpu: info gdepth %s: texel %08x, reference %08x: %g, the interpreter %g\n", what,
+                                   (unsigned)ubits(t->d[0][ty * TW + tx]), (unsigned)ubits(cs[i].c[2]),
+                                   (double)cs[i].got[0], (double)cs[i].want[0]);
+                    }
                 }
                 report(what, 0.0f);
             }
@@ -1310,11 +1312,13 @@ int gdepth_run(struct nv50_core *c, int argc, char **argv, unsigned *nchecks, un
         if (!strncmp(argv[i], "part=", 5)) part = argv[i] + 5;
     memset(fpm, 0, sizeof fpm);
     memset(tex, 0, sizeof tex);
+    cs = NULL;
+    stage = NULL;
     if (programs()) { say(0, "gdepth: the programs"); goto progs; }
     if (gpu3d_open(&g, core)) { say(0, "gdepth: a channel and the 3D state"); goto progs; }
     if (!(cs = (struct cs *)malloc(MAXC * sizeof *cs)) || !(stage = nv50_bo_new_kernel(core, STAGE_SIZE, 0)) || !stage->cpu) {
         say(0, "gdepth: memory");
-        goto close;
+        goto done;            /* frees what was allocated */
     }
     if (gpu3d_targets(&g, 1, RT_W, RT_H, NV_G80_SURFACE_FORMAT_RGBA32_FLOAT, 16, 0)) {
         say(0, "gdepth: the target");
@@ -1350,7 +1354,6 @@ done:
     stage = NULL;
     free(cs);
     cs = NULL;
-close:
     gpu3d_close(&g);
 progs:
     for (k = 0; k < FP_COUNT; k++) {
