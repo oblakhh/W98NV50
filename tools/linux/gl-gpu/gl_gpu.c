@@ -57,6 +57,13 @@
  *                                         (gdxt.c: pushbuf/'s DXT chains and
  *                                         gl/'s decoder, no GL), which a run
  *                                         without arguments runs second
+ *   build/gl-gpu gdepth [part=P]          only the depth texture and compare
+ *                                         probe (gdepth.c: G3D_TF_Z32F, the
+ *                                         TSC's compare, the IR's shadow
+ *                                         lookup against the interpreter, the
+ *                                         2D engine's copy of a depth buffer;
+ *                                         no GL), which a run without
+ *                                         arguments runs third
  *
  * The GL is opened with GL_OPT_EXT_TEST (gl/gl_os.h): the extensions
  * caps.c has implemented but does not report yet give their entries and
@@ -80,6 +87,7 @@
 #include "bringup.h"
 #include "g3d3d.h"
 #include "gdxt.h"
+#include "gdepth.h"
 #include "msprobe.h"
 #include "nv50core/core.h"
 #include "os/os.h"
@@ -417,6 +425,15 @@ int main(int argc, char **argv)
     /* the S3TC storage probe (gdxt.c, docs/history/plans/s3tc-plan.md T1-T5): likewise */
     if (argc < 2 || !strcmp(argv[1], "gdxt")) {
         gdxt_run(&core, argc > 2 ? argc - 2 : 0, argv + 2, &checks, &fails);
+        if (argc >= 2) {
+            nv50_core_close(&core);
+            printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);
+            return fails ? 1 : 0;
+        }
+    }
+    /* the depth texture and compare probe (gdepth.c, docs/plans/gl14-plan.md H4, H5): likewise */
+    if (argc < 2 || !strcmp(argv[1], "gdepth")) {
+        gdepth_run(&core, argc > 2 ? argc - 2 : 0, argv + 2, &checks, &fails);
         if (argc >= 2) {
             nv50_core_close(&core);
             printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);
