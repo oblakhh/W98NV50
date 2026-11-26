@@ -190,10 +190,28 @@ static void sample(struct psctx *p, u32 i)
         ffg_mov(g, ffg_dt(c, IR_MASK_Z | IR_MASK_W), coord);
         coord = ffg_t(c);
     }
+    if (st->shadow) {
+        /* OpenGL 1.4 3.8.14: the reference R is r clamped to [0, 1]; the
+         * division by q is the program's, since the lookup has the reference
+         * where a projected one has q (ir/design.md 6; the card compares the
+         * reference as it is: docs/hw/3d.md "Depth compare") */
+        s32 c = ffg_temp(g);
+        if (st->proj) {
+            s32 q = ffg_temp(g);
+            ffg_op1(g, IR_OP_RCP, ffg_dt(q, IR_MASK_X), ffg_rep(coord, FFG_W));
+            ffg_op2(g, IR_OP_MUL, ffg_dt(c, IR_MASK_X | IR_MASK_Y), coord, ffg_rep(ffg_t(q), FFG_X));
+            ffg_op2(g, IR_OP_MUL, ffg_dt(c, IR_MASK_Z), coord, ffg_rep(ffg_t(q), FFG_X))->dst.sat = 1;
+        } else {
+            ffg_mov(g, ffg_dt(c, IR_MASK_X | IR_MASK_Y), coord);
+            ffg_sat(g, ffg_dt(c, IR_MASK_Z), coord);
+        }
+        coord = ffg_t(c);
+    }
     in = ffg_op1(g, IR_OP_TEX, ffg_dt(t, IR_MASK_XYZW), coord);
     in->sampler = (u8)i;
     in->tex_target = st->tex;
-    if (st->proj) in->flags |= IR_INSTF_TEX_PROJ;
+    if (st->shadow) in->flags |= IR_INSTF_TEX_SHADOW;
+    else if (st->proj) in->flags |= IR_INSTF_TEX_PROJ;
     g->m->sampler_target[i] = st->tex;
     g->m->sampler_mask |= 1u << i;
     if (st->bump == FFPS_BUMP_LUM && i > 0) {
@@ -230,7 +248,7 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
         const struct ffps_stage *st = &k->st[i];
         if (st->cop < FF_D3DTOP_SELECTARG1 || st->cop > FF_TOP_LAST || st->aop > FF_TOP_LAST ||
             st->tex >= IR_TEX_COUNT || st->tex == IR_TEX_1D || st->bump > FFPS_BUMP_LUM || st->cshift > 2 ||
-            st->ashift > 2) {
+            st->ashift > 2 || st->shadow > 1 || (st->shadow && (st->tex != IR_TEX_2D || st->bump))) {
             ir_module_fini(m);
             return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffps: stage %u key fields out of range", i);
         }

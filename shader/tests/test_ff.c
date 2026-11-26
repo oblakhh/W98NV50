@@ -582,6 +582,15 @@ static void ref_sample(struct pstate *p, int i, int bump_prev)
         co[0] += d[0] * m[0] + d[1] * m[2];
         co[1] += d[0] * m[1] + d[1] * m[3];
     }
+    if (sc->s.tss[i].gl && sc->s.tss[i].shadow && tgt == IR_TEX_2D && !bump_prev) {
+        /* OpenGL 1.4 3.8.14: R = r (divided by q where the stage projects)
+         * clamped to [0, 1], compared with each depth texel by the
+         * texture's function (keys.h ffps_stage.shadow) */
+        float r = sat(co[2]);
+        sh_tex_sample_ref(&sc->texture[i], co, &r, p->tex[i]);
+        p->sampled[i] = 1;
+        return;
+    }
     sh_tex_sample(&sc->texture[i], co, p->tex[i]);
     if (bump_prev == 2) {
         float f = sat(p->tex[i - 1][2] * sc->lscale[i - 1] + sc->loffset[i - 1]);
@@ -2635,6 +2644,103 @@ static void test_gl_dot3(void)
     printf("  %u OpenGL dot3 cases against the reference\n", n);
 }
 
+/* GL 1.4's depth compare on an OpenGL stage (keys.h ffps_stage.shadow,
+ * 3.8.14): a 4 x 4 depth texture of each mode with GL_LEQUAL, GL_GEQUAL or
+ * no compare, nearest and linear, the coordinates (s, t, r, q) projected
+ * or not, on stage 0 or on stage 1 behind a colour texture, modulated by
+ * the diffuse colour; against ref_sample's model (r / q clamped to [0, 1],
+ * each texel compared before the weights) */
+static float DEPTHS[4 * 4 * 4];
+
+static void depth_tex(struct scene *sc, int i, u32 mode, u32 cmp, u32 filter)
+{
+    struct sh_texture *t = &sc->texture[i];
+    u32 k;
+    for (k = 0; k < 16; k++) {
+        DEPTHS[4 * k] = frnd(0, 1);
+        DEPTHS[4 * k + 1] = DEPTHS[4 * k + 2] = DEPTHS[4 * k + 3] = 0.5f;
+    }
+    memset(t, 0, sizeof *t);
+    t->target = IR_TEX_2D;
+    t->width = t->height = 4;
+    t->texels = DEPTHS;
+    t->filter = filter;
+    t->address[0] = t->address[1] = SH_ADDR_CLAMP;
+    t->depth_mode = mode;
+    t->compare = cmp;
+    sc->s.tex_target[i] = IR_TEX_2D;
+}
+
+static void test_gl_shadow(void)
+{
+    static const u32 modes[3] = { SH_DEPTH_LUMINANCE, SH_DEPTH_INTENSITY, SH_DEPTH_ALPHA };
+    static const u32 cmps[3] = { IR_CMP_LE, IR_CMP_GE, IR_CMP_NONE };
+    u32 mo, cm, fl, pr, unit, k, n = 0;
+    for (mo = 0; mo < 3; mo++)
+        for (cm = 0; cm < 3; cm++)
+            for (fl = 0; fl < 2; fl++)
+                for (pr = 0; pr < 2; pr++)
+                    for (unit = 0; unit < 2; unit++)
+                        for (k = 0; k < 6; k++) {
+                            struct scene sc;
+                            struct vin v;
+                            struct ff_tss *t;
+                            char what[120];
+                            float q = pr ? 0.6f + frnd(0, 1.5f) : 1.0f, r = frnd(-0.3f, 1.3f);
+                            basic_scene(&sc); basic_vertex(&v);
+                            sc.s.lighting = 0;
+                            sc.s.decl_tc_dims[0] = 4;
+                            sc.s.decl_tc_dims[1] = 4;
+                            if (unit) {
+                                make_tex(&sc, 0, IR_TEX_2D, 0);
+                                sc.s.tss[0].colorop = FF_D3DTOP_MODULATE;
+                                sc.s.tss[0].colorarg1 = FF_D3DTA_TEXTURE; sc.s.tss[0].colorarg2 = FF_D3DTA_DIFFUSE;
+                                sc.s.tss[0].alphaop = FF_D3DTOP_SELECTARG2;
+                                sc.s.tss[0].alphaarg2 = FF_D3DTA_DIFFUSE;
+                            }
+                            depth_tex(&sc, (int)unit, modes[mo], cmps[cm], fl ? SH_FILTER_LINEAR : SH_FILTER_POINT);
+                            t = &sc.s.tss[unit];
+                            t->gl = 1;
+                            t->shadow = 1;
+                            t->colorop = FF_D3DTOP_MODULATE;
+                            t->colorarg1 = FF_D3DTA_TEXTURE; t->colorarg2 = unit ? FF_D3DTA_CURRENT : FF_D3DTA_DIFFUSE;
+                            t->alphaop = FF_D3DTOP_MODULATE;
+                            t->alphaarg1 = FF_D3DTA_TEXTURE; t->alphaarg2 = unit ? FF_D3DTA_CURRENT : FF_D3DTA_DIFFUSE;
+                            t->texcoordindex = unit;
+                            if (pr) t->ttff = FF_D3DTTFF_PROJECTED;
+                            sc.s.tss[unit + 1].colorop = FF_D3DTOP_DISABLE;
+                            set4(v.tc[unit], frnd(0, 1) * q, frnd(0, 1) * q, r * q, q);
+                            snprintf(what, sizeof what, "OpenGL shadow mode %u cmp %u %s%s unit %u #%u", modes[mo], cmps[cm],
+                                     fl ? "linear" : "nearest", pr ? " projected" : "", unit, k);
+                            compare(what, &sc, &v, 2e-5f);
+                            n++;
+                        }
+    {
+        /* the key's rules: an OpenGL stage that samples a 2D texture only */
+        struct scene sc;
+        struct progs p;
+        basic_scene(&sc);
+        make_tex(&sc, 0, IR_TEX_2D, 0);
+        sc.s.tss[0].shadow = 1;
+        ff_build_keys(&sc.s, &p.vk, &p.pk, NULL);
+        CHECK(!p.pk.st[0].shadow, "shadow on a Direct3D stage: not in the key");
+        sc.s.tss[0].gl = 1;
+        ff_build_keys(&sc.s, &p.vk, &p.pk, NULL);
+        CHECK(p.pk.st[0].shadow == 1, "shadow on an OpenGL stage sampling a 2D texture");
+        make_tex(&sc, 0, IR_TEX_CUBE, 0);
+        ff_build_keys(&sc.s, &p.vk, &p.pk, NULL);
+        CHECK(!p.pk.st[0].shadow, "shadow on a cube map: not in the key");
+        make_tex(&sc, 0, IR_TEX_2D, 0);
+        sc.s.tss[0].colorop = FF_D3DTOP_SELECTARG2;
+        sc.s.tss[0].colorarg2 = FF_D3DTA_DIFFUSE;
+        sc.s.tss[0].alphaop = FF_D3DTOP_SELECTARG2;
+        sc.s.tss[0].alphaarg2 = FF_D3DTA_DIFFUSE;
+        ff_build_keys(&sc.s, &p.vk, &p.pk, NULL);
+        CHECK(!p.pk.st[0].tex && !p.pk.st[0].shadow, "shadow on a stage that does not sample: not in the key");
+    }
+    printf("  %u OpenGL depth-compare cases against the reference\n", n);
+}
+
 /* the cascade ends at the first disabled stage; RESULTARG temp; bump; projected and 3D/cube lookups */
 static void test_stage_rules(void)
 {
@@ -3364,6 +3470,7 @@ static int ff_run_all(const char *name)
     test_gl_scale();
     test_gl_ops();
     test_gl_dot3();
+    test_gl_shadow();
     test_stage_rules();
     test_games();
     ff_windows_data = 1;

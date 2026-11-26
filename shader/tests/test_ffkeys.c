@@ -53,7 +53,8 @@ static void test_layout(void)
         FIELD(ffps_stage, cop), FIELD(ffps_stage, carg0), FIELD(ffps_stage, carg1), FIELD(ffps_stage, carg2),
         FIELD(ffps_stage, aop), FIELD(ffps_stage, aarg0), FIELD(ffps_stage, aarg1), FIELD(ffps_stage, aarg2),
         FIELD(ffps_stage, result_temp), FIELD(ffps_stage, tex), FIELD(ffps_stage, proj), FIELD(ffps_stage, bump),
-        FIELD(ffps_stage, cshift), FIELD(ffps_stage, ashift), FIELD(ffps_stage, carg3), FIELD(ffps_stage, aarg3)
+        FIELD(ffps_stage, cshift), FIELD(ffps_stage, ashift), FIELD(ffps_stage, carg3), FIELD(ffps_stage, aarg3),
+        FIELD(ffps_stage, shadow), FIELD(ffps_stage, spad)
     };
     static const struct field ps[] = {
         FIELD(ffps_key, version), FIELD(ffps_key, nstages), FIELD(ffps_key, specular_add), FIELD(ffps_key, fog),
@@ -510,6 +511,18 @@ static void test_bad_keys(void)
     CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "fog_abs behind an application vertex shader accepted");
     pk.fog_pos = 0; pk.fog_abs = 2;
     CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "bad fog_abs accepted");
+    /* the depth compare: a 2D lookup that is not bumped only */
+    pk.fog_abs = 0; pk.fog = 0; pk.st[0].tex = IR_TEX_2D; pk.st[0].shadow = 2;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "bad shadow accepted");
+    pk.st[0].shadow = 1; pk.st[0].tex = IR_TEX_CUBE;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "shadow on a cube map accepted");
+    pk.st[0].tex = 0;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "shadow on a stage that does not sample accepted");
+    pk.st[0].tex = IR_TEX_2D;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_OK, "shadow on a 2D lookup refused");
+    ir_module_fini(&m);
+    pk.nstages = 2; pk.st[1] = pk.st[0]; pk.st[1].bump = FFPS_BUMP_ENV; pk.st[0].shadow = 0;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "shadow on a bumped stage accepted");
     memset(&vk, 0, sizeof vk);
     vk.version = FF_KEY_VERSION; vk.fog = FFVS_FOG_LINEAR; vk.fog_eye = FFVS_FOGEYE_Z;
     CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "fog_eye with vertex fog accepted");
@@ -1237,12 +1250,73 @@ static void test_compile_api(void)
     CHECK(sh_compile_ffps(&pk, NULL, &d) == SH_ERR_ARG, "NULL output accepted");
 }
 
+/* GL 1.4's depth compare (ffps_stage.shadow from ff_tss.shadow): in the
+ * key only for an OpenGL stage that samples a 2D texture and is not
+ * bumped; the program's lookup carries IR_INSTF_TEX_SHADOW with the
+ * reference saturated in .z, divided by q itself where the stage projects
+ * (no IR_INSTF_TEX_PROJ) */
+static void test_shadow(void)
+{
+    struct ff_d3d_state s, b;
+    struct ffps_key pk, p0;
+    struct sh_ir_module m;
+    struct sh_diag d;
+    u32 pr, i;
+    base(&s);
+    s.tss[0].colorop = FF_D3DTOP_MODULATE;
+    s.tss[0].colorarg1 = FF_D3DTA_TEXTURE;
+    s.tss[0].colorarg2 = FF_D3DTA_DIFFUSE;
+    s.tss[0].gl = 1;
+    ff_build_keys(&s, NULL, &p0, NULL);
+    CHECK(p0.st[0].tex == IR_TEX_2D && !p0.st[0].shadow, "no shadow by default");
+    b = s; b.tss[0].shadow = 1;
+    ff_build_keys(&b, NULL, &pk, NULL);
+    CHECK(pk.st[0].shadow == 1, "shadow on an OpenGL stage sampling a 2D texture");
+    pk.st[0].shadow = 0;
+    CHECK(!memcmp(&pk, &p0, sizeof pk), "the shadow changed more than ffps_stage.shadow");
+    b.tss[0].gl = 0;
+    ff_build_keys(&b, NULL, &pk, NULL);
+    CHECK(!pk.st[0].shadow, "shadow on a Direct3D stage");
+    b.tss[0].gl = 1; b.tex_target[0] = IR_TEX_3D;
+    ff_build_keys(&b, NULL, &pk, NULL);
+    CHECK(pk.st[0].tex == IR_TEX_3D && !pk.st[0].shadow, "shadow on a 3D texture");
+    b.tex_target[0] = IR_TEX_2D; b.tss[0].colorarg1 = FF_D3DTA_TFACTOR; b.tss[0].alphaarg1 = FF_D3DTA_DIFFUSE;
+    ff_build_keys(&b, NULL, &pk, NULL);
+    CHECK(!pk.st[0].tex && !pk.st[0].shadow, "shadow on a stage that does not sample");
+    b = s;                              /* stage 0 bumps stage 1 */
+    b.tss[0].colorop = FF_D3DTOP_BUMPENVMAP; b.tss[0].gl = 0;
+    b.tss[1] = s.tss[0]; b.tss[1].shadow = 1; b.tex_target[1] = IR_TEX_2D;
+    ff_build_keys(&b, NULL, &pk, NULL);
+    CHECK(pk.st[1].bump == FFPS_BUMP_ENV && !pk.st[1].shadow, "shadow on a bumped stage");
+    for (pr = 0; pr < 2; pr++) {
+        u32 tex = 0, sat = 0, rcp = 0;
+        b = s; b.tss[0].shadow = 1;
+        if (pr) b.tss[0].ttff = FF_D3DTTFF_PROJECTED;
+        ff_build_keys(&b, NULL, &pk, NULL);
+        CHECK(pk.st[0].proj == pr, "proj %u", pr);
+        if (sh_build_ffps(&pk, &m, &d) != SH_OK) { CHECK(0, "shadow program: %s", d.msg); continue; }
+        for (i = 0; i < m.ninst; i++) {
+            const struct ir_inst *in = &m.insts[i];
+            if (in->op == IR_OP_TEX) {
+                tex++;
+                CHECK((in->flags & IR_INSTF_TEX_SHADOW) && !(in->flags & IR_INSTF_TEX_PROJ),
+                      "the lookup's flags %#x", (unsigned)in->flags);
+            }
+            if (in->dst.sat && in->dst.mask == IR_MASK_Z) sat++;
+            if (in->op == IR_OP_RCP) rcp++;
+        }
+        CHECK(tex == 1 && sat == 1 && rcp == pr, "proj %u: %u lookups, %u saturates of .z, %u rcp", pr, tex, sat, rcp);
+        ir_module_fini(&m);
+    }
+}
+
 int main(void)
 {
     test_layout();
     test_canonical();
     test_setters();
     test_bad_keys();
+    test_shadow();
     test_fog_distance();
     test_gl_vertex_light();
     test_gl_vertex_twoside();

@@ -34,14 +34,15 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 11          /* bump on any change of key layout or meaning (3: ffps_key.dither,
+#define FF_KEY_VERSION 12          /* bump on any change of key layout or meaning (3: ffps_key.dither,
                                     * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs,
                                     * 6: ffps_stage.cshift, ashift, carg3 and aarg3, the operations
                                     * FF_TOP_GL_* and the selectors FF_TA_GL_*; 6 and 7 on the
                                     * other side of a merge: ffvs_key.gl_light and tc_glgen;
                                     * 8: both together; 9: ffps_key.flat; 10: FFVS_GLL_TWOSIDE,
                                     * ffvs_key.gl_back and gl_pos_w; 11: FF_TOP_GL_DOT3RGB, and an
-                                    * OpenGL stage's DOTPRODUCT3 takes the alpha's shift) */
+                                    * OpenGL stage's DOTPRODUCT3 takes the alpha's shift; 12:
+                                    * ffps_stage.shadow, GL 1.4's depth compare) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -367,6 +368,14 @@ struct ffps_stage {
                                     * ADDSIGNED2X); DOTPRODUCT3's alpha the colour's on a Direct3D
                                     * stage, ff_tss.alphashift on an OpenGL one (GL_DOT3_RGBA) */
     u8 carg3, aarg3;               /* the fourth argument of FF_TOP_GL_ADD4(SIGNED); else 0 */
+    u8 shadow;                     /* OpenGL 1.4's depth compare (3.8.14, ff_tss.shadow): the stage's lookup
+                                    * compares its r with each depth texel (IR_INSTF_TEX_SHADOW), the
+                                    * coordinates (s / q, t / q, sat(r / q)) where the stage projects, else
+                                    * (s, t, sat(r)); the function is the sampler's (the TSC's compare) and
+                                    * the depth mode the texture's swizzle. Only on an OpenGL stage that
+                                    * samples a 2D texture (gl/'s 1D ones are 2D) and is not bumped; 0 for
+                                    * Direct3D */
+    u8 spad[3];                    /* zero */
 };
 
 struct ffps_key {
@@ -424,9 +433,14 @@ struct ff_tss {                /* one texture stage, raw DWORD values */
      * gl: the stage's operations and arguments are OpenGL's: FF_TOP_GL_*
      * with colorarg3/alphaarg3 and the selectors FF_TA_GL_ZERO and
      * FF_TA_GL_TEX0 + n are taken
-     * (without it they are what they are to Direct3D: not valid, CURRENT) */
+     * (without it they are what they are to Direct3D: not valid, CURRENT)
+     * shadow: on an OpenGL stage, the depth texture bound compares
+     * (GL_TEXTURE_COMPARE_MODE GL_COMPARE_R_TO_TEXTURE on a depth texture,
+     * GL 1.4 3.8.14): ffps_stage.shadow where the stage samples a 2D
+     * texture; gl/ sets the sampler's compare and the texture's mode */
     u32 colorshift, alphashift;
     u32 gl, colorarg3, alphaarg3;
+    u32 shadow;
 };
 
 /*

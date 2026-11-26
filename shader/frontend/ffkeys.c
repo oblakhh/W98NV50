@@ -262,6 +262,9 @@ static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
             if (pop == FF_D3DTOP_BUMPENVMAPLUMINANCE) st->bump = FFPS_BUMP_LUM;
         }
         st->proj = st->tex && st->tex != IR_TEX_CUBE && (s->tss[i].ttff & FF_D3DTTFF_PROJECTED) ? 1 : 0;
+        /* OpenGL's depth compare (keys.h): an OpenGL stage that samples a
+         * 2D texture (its 1D ones are 2D) and is not bumped */
+        st->shadow = s->tss[i].gl && s->tss[i].shadow && st->tex == IR_TEX_2D && !st->bump ? 1 : 0;
     }
     k->specular_add = s->specular_enable ? 1 : 0;
     k->fog = (u8)ff_fog_mode(s);
