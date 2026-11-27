@@ -410,13 +410,12 @@ static const struct gl_ext exts[] = {
      * failures of 29110 checks; the VM at 32 and 16 bpp, gltest msaa:2/4/8
      * 5321 and 5319 checks each, fsaa:forced 15991 and 15983) */
     { "GL_ARB_multisample", "msaa/buffers", NULL, X_GL },
-    /* GL 1.4's twenty names (docs/plans/gl14-plan.md section 2), each the
-     * same code as its core feature (gl_int.h's gl_has_* gates), its
-     * entries glext.in's EXT/ARB names, in this order (GL_EXTENSIONS 1015
-     * bytes; the SGIX pair last, so that a program that cuts the string
-     * loses only them; GL_IBM_texture_mirrored_repeat and then the SGIX
-     * pair give way first if a later name would cross the 1024-byte
-     * bound). WP1 (V14: card B, the VM at 32 and 16 bpp, msaa:2/4/8,
+    /* GL 1.4's names (docs/plans/gl14-plan.md section 2) but
+     * GL_IBM_texture_mirrored_repeat (pending[], below), each the same code
+     * as its core feature (gl_int.h's gl_has_* gates), its entries
+     * glext.in's EXT/ARB names, in this order (GL_EXTENSIONS 984 bytes; the
+     * SGIX pair last, so that a program that cuts the string loses only
+     * them, and the next to give way). WP1 (V14: card B, the VM at 32 and 16 bpp, msaa:2/4/8,
      * fsaa:forced): glBlendColorEXT and the four constant factors as
      * source and destination (blend14/color); GL_MIN and GL_MAX, the
      * factors ignored (blend14/minmax); the two subtractions clamped at 0
@@ -442,7 +441,6 @@ static const struct gl_ext exts[] = {
     /* GL_MIRRORED_REPEAT on s, t, both and r, 1D, nearest and linear
      * across the seams, under GlClampSpec (tex14/mirror; WP2; V14) */
     { "GL_ARB_texture_mirrored_repeat", "tex14/mirror", NULL, X_GL },
-    { "GL_IBM_texture_mirrored_repeat", "tex14/mirror", NULL, X_GL },
     /* GL_TEXTUREn as combine sources: a unit reading another's texture,
      * both swapped, alpha sources, a disabled source unit (tex14/crossbar,
      * also at two units; WP2; V14) */
@@ -502,10 +500,18 @@ static const struct gl_ext exts[] = {
  * (its section 2), ahead of their code: each the same code as its core
  * feature (gl_int.h's gl_has_* gates: its rows or version 14), its entries
  * glext.in's EXT/ARB names; they moved into exts[] in that plan's V14
- * step, in their order (GL_EXTENSIONS grew from 571 to 1015 bytes). A
- * pending row works only under GL_OPT_EXT_TEST and is not named in
- * GL_EXTENSIONS */
+ * step, in their order, but GL_IBM_texture_mirrored_repeat (GL_EXTENSIONS
+ * grew from 571 to 984 bytes). A pending row works only under
+ * GL_OPT_EXT_TEST and is not named in GL_EXTENSIONS */
 static const struct gl_ext pending[] = {
+    /* the same code as GL_ARB_texture_mirrored_repeat's row (tex14/mirror),
+     * not named: with it GL_EXTENSIONS is 1015 bytes, and Unreal
+     * Tournament 436's and Deus Ex 1.112fm's OpenGLDrv fault in their
+     * start-up once they have logged "GL_EXTENSIONS : " and the string
+     * (the reference VM, 2026-11-27: 1015 bytes fault, 984 and 978 run;
+     * docs/compat.md "The OpenGL programs at GL 1.4.0"); no program here
+     * asks for the IBM name */
+    { "GL_IBM_texture_mirrored_repeat", "tex14/mirror", NULL, X_GL },
     { NULL, NULL, NULL, X_GL },
 };
 
