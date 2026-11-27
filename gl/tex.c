@@ -117,7 +117,11 @@
  * a unit that is off or incomplete read as (0, 0, 0, 1) (the plan's D14;
  * 3.8.13 leaves it undefined); the object's GL_TEXTURE_LOD_BIAS (3.8.8,
  * version 14 only: no extension has it) added to the unit's and the sum
- * clamped to GL_MAX_TEXTURE_LOD_BIAS in the sampler (tsc_of).
+ * clamped to GL_MAX_TEXTURE_LOD_BIAS in the sampler (tsc_of). The
+ * object's GL_GENERATE_MIPMAP (3.8.4; GL_SGIS_generate_mipmap's row:
+ * gl_has_genmip): after an image of its base level (gl_tex_image, with the
+ * client's image for the CPU's path) and a sub-image (gl_tex_subimage)
+ * genmip.c generates the levels below it (docs/plans/gl14-plan.md WP6).
  *
  * glTexImage1D, glTexSubImage1D, glCopyTex*, glGetTexImage,
  * glGetTexLevelParameter, glTexImage3D, glTexSubImage3D and
@@ -901,6 +905,51 @@ static void client_row(void *ctx, u32 r, u8 *dst)
     convert_row(k->th, GL_RGBA, GL_UNSIGNED_BYTE, k->rgba, dst, k->w);
 }
 
+/* the rows of a client image of iw x ih groups (x d images when `three`:
+ * 1.2.1 3.8.1) at pixels, from its group (sx, sy) of image sz on (a border
+ * or a sub-image's part on the border skipped), w texels a row of storage
+ * th (RGBA bytes for a storage of blocks: the encoder's); 0, or 1 with
+ * GL_OUT_OF_MEMORY (k->rgba freed by the caller) */
+static int client_init(struct gl_context *c, struct client_rows *k, u32 th, u32 w, GLenum format, GLenum type,
+                       const GLvoid *pixels, u32 iw, u32 ih, u32 sx, u32 sy, u32 sz, u32 three)
+{
+    k->c = c;
+    k->ps = c->unpack;
+    k->ps.skip_pixels += (GLint)sx;
+    k->ps.skip_rows += (GLint)sy;
+    if (!k->ps.row_length) k->ps.row_length = (GLint)iw;   /* the skipped groups keep the rows' length */
+    k->three = three;
+    k->img = 0;
+    if (three) {                        /* the skipped rows keep the images' height */
+        k->ps.skip_images += (GLint)sz;
+        if (k->ps.image_height <= 0) k->ps.image_height = (GLint)ih;
+    }
+    k->th = gl_th_block(th) != 1 ? GL_TH_RGBA8 : th;
+    k->w = w;
+    k->iw = iw;
+    k->ih = ih;
+    k->format = format;
+    k->type = type;
+    k->pixels = (const u8 *)pixels;
+    k->fast = type == GL_UNSIGNED_BYTE && format != GL_COLOR_INDEX && gl_px_color_identity(c);
+    k->rgba = NULL;
+    if (!k->fast && !(k->rgba = (GLubyte *)gl_alloc(w * 4u))) {
+        gl_error(c, GL_OUT_OF_MEMORY);
+        return 1;
+    }
+    return 0;
+}
+
+/* GL 1.4's mipmap generation from the client's image (genmip.c): slice z
+ * of the base level, its rows `pitch` bytes apart */
+static void client_fill(void *ctx, u32 z, u32 h, u8 *dst, u32 pitch)
+{
+    struct client_rows *k = (struct client_rows *)ctx;
+    u32 r;
+    k->img = z;
+    for (r = 0; r < h; r++) client_row(k, r, dst + (u64)r * pitch);
+}
+
 /* rows y .. y + h - 1, columns x .. x + w - 1 of level l of face fc's
  * chain (slices z .. z + d - 1 of a 3D level) from the client image of iw
  * x ih groups (x d images when `three`: 1.2.1 3.8.1) at pixels, from its
@@ -912,32 +961,8 @@ static int upload(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 
 {
     struct client_rows k;
     int r = 0;
-    u32 i, tc;
-    k.c = c;
-    k.ps = c->unpack;
-    k.ps.skip_pixels += (GLint)sx;
-    k.ps.skip_rows += (GLint)sy;
-    if (!k.ps.row_length) k.ps.row_length = (GLint)iw;     /* the skipped groups keep the rows' length */
-    k.three = three;
-    if (three) {                        /* the skipped rows keep the images' height */
-        k.ps.skip_images += (GLint)sz;
-        if (k.ps.image_height <= 0) k.ps.image_height = (GLint)ih;
-    }
-    k.th = image(t, fc, l)->hw;
-    tc = gl_th_block(k.th) != 1;        /* an S3TC level: the rows as RGBA bytes for the encoder (texcomp.c) */
-    if (tc) k.th = GL_TH_RGBA8;
-    k.w = w;
-    k.iw = iw;
-    k.ih = ih;
-    k.format = format;
-    k.type = type;
-    k.pixels = (const u8 *)pixels;
-    k.fast = type == GL_UNSIGNED_BYTE && format != GL_COLOR_INDEX && gl_px_color_identity(c);
-    k.rgba = NULL;
-    if (!k.fast && !(k.rgba = (GLubyte *)gl_alloc(w * 4u))) {
-        gl_error(c, GL_OUT_OF_MEMORY);
-        return 1;
-    }
+    u32 i, tc = gl_th_block(image(t, fc, l)->hw) != 1;  /* an S3TC level: RGBA rows for the encoder (texcomp.c) */
+    if (client_init(c, &k, image(t, fc, l)->hw, w, format, type, pixels, iw, ih, sx, sy, sz, three)) return 1;
     for (i = 0; i < d && !r; i++) {
         k.img = i;
         r = tc ? gl_tc_put_rgba(c, t, fc, l, x, y, w, h, client_row, &k)
@@ -1281,9 +1306,28 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
     im->hw = (u8)th;
     im->in_bo = (u8)ok;
     im->border = (u8)border;
-    if (ok && pixels)
+    if (ok && pixels &&
         upload(c, t, face, (u32)level, 0, 0, 0, (u32)iw, (u32)ih, (u32)id, format, type, pixels, (u32)w, (u32)h,
-               (u32)border, dims == 1 ? 0u : (u32)border, three ? (u32)border : 0u, three);
+               (u32)border, dims == 1 ? 0u : (u32)border, three ? (u32)border : 0u, three))
+        pixels = NULL;                  /* nothing uploaded: the levels below are only defined */
+    if (ok && gl_tex_genmip_on(t, (u32)level)) {
+        /* GL 1.4's automatic mipmap generation (3.8.8, genmip.c): without
+         * pixels the levels are defined, their texels undefined; on the
+         * CPU's path from the client's image again (no read-back) */
+        if (!pixels || !gl_tex_genmip_cpu(t, th)) {
+            gl_tex_genmip(c, t, face, (u32)level, NULL, pixels != NULL);
+        } else {
+            struct client_rows k;
+            struct gl_genmip_src src;
+            if (!client_init(c, &k, th, (u32)iw, format, type, pixels, (u32)w, (u32)h, (u32)border,
+                             dims == 1 ? 0u : (u32)border, three ? (u32)border : 0u, three)) {
+                src.fill = client_fill;
+                src.ctx = &k;
+                gl_tex_genmip(c, t, face, (u32)level, &src, 1);
+            }
+            gl_free(k.rgba);
+        }
+    }
     return ok ? im : NULL;
 }
 
@@ -1348,8 +1392,10 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
     z1 = (s64)z + d > id ? id : (s64)z + d;
     if (x1 <= x0 || y1 <= y0 || z1 <= z0) return;
     t->version++;
-    upload(c, t, tt.face, (u32)level, (u32)x0, (u32)y0, (u32)z0, (u32)(x1 - x0), (u32)(y1 - y0), (u32)(z1 - z0),
-           format, type, pixels, (u32)w, (u32)h, (u32)(x0 - x), (u32)(y0 - y), (u32)(z0 - z), three);
+    if (!upload(c, t, tt.face, (u32)level, (u32)x0, (u32)y0, (u32)z0, (u32)(x1 - x0), (u32)(y1 - y0),
+                (u32)(z1 - z0), format, type, pixels, (u32)w, (u32)h, (u32)(x0 - x), (u32)(y0 - y), (u32)(z0 - z),
+                three))
+        gl_tex_genmip(c, t, tt.face, (u32)level, NULL, 1);     /* GL 1.4 3.8.8: the base level changed */
 }
 
 void gli_TexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h,
@@ -1451,6 +1497,15 @@ static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const G
         if (gl_fui(t->lod_bias) == gl_fui(v[0])) return;
         t->lod_bias = v[0];
         goto changed;
+    case GL_GENERATE_MIPMAP:
+        /* GL 1.4 3.8.4, 3.8.8 (GL_SGIS_generate_mipmap's row:
+         * gl_has_genmip): a boolean, any value that rounds to an integer
+         * other than 0 GL_TRUE (Mesa's texparam.c); the next change of the
+         * base level generates the levels below it (genmip.c). Nothing a
+         * draw reads changes */
+        if (!gl_has_genmip()) break;
+        t->gen_mipmap = (GLboolean)(v[0] >= 0.5f || v[0] <= -0.5f ? GL_TRUE : GL_FALSE);
+        return;
     }
     gl_error_enum(c, pname, e);
     return;
@@ -1560,6 +1615,10 @@ static int tex_param_get(struct gl_context *c, GLenum target, GLenum pname, GLfl
         if (!gl_caps_core(14)) break;
         v[0] = t->lod_bias;
         *is_enum = 0;
+        return 1;
+    case GL_GENERATE_MIPMAP:            /* GL 1.4 (table 6.16): a boolean */
+        if (!gl_has_genmip()) break;
+        v[0] = t->gen_mipmap ? 1.0f : 0.0f;
         return 1;
     }
     gl_error(c, GL_INVALID_ENUM);

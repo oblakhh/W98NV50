@@ -244,7 +244,7 @@ static void do_m2mf(struct fake *f)
 /* one channel of a texel as a value of `bits` bits, and back */
 static u32 chan_get(const u8 *p, u32 bpp, u32 k, u32 *bits)
 {
-    if (bpp == 4) {
+    if (bpp == 4 || bpp == 1) {         /* bytes: RGBA8, RGBX8, BGRA8; R8 */
         *bits = 8;
         return p[k];
     } else {
@@ -256,7 +256,7 @@ static u32 chan_get(const u8 *p, u32 bpp, u32 k, u32 *bits)
 
 static void chan_put(u8 *p, u32 bpp, u32 k, u32 q)
 {
-    if (bpp == 4) {
+    if (bpp == 4 || bpp == 1) {
         p[k] = (u8)q;
     } else {
         u32 v = (u32)p[0] | (u32)p[1] << 8;
@@ -268,14 +268,28 @@ static void chan_put(u8 *p, u32 bpp, u32 k, u32 q)
     }
 }
 
+/* an 8-bit channel whose weights are quarters: the mean s4 / 4 as the
+ * card rounds it (docs/hw/2d.md "Stretched blits", gl-gpu ggenmip's
+ * MD_CARD: to the nearest, a half down but where the value below it is
+ * 16 m + 15 under 127) */
+static u32 card_round(u32 s4)
+{
+    u32 k = s4 >> 2;
+    if ((s4 & 3u) == 2u) return (k & 15u) == 15u && k < 127u ? k + 1u : k;
+    return (s4 + 1u) >> 2;
+}
+
 /* The bilinear blit (FILTER_BILINEAR, ORIGIN_CORNER): destination
  * element (dx + i, dy + j) samples the source at (SRC_X + i DU, SRC_Y +
  * j DV) in elements from the source's corner (core/msaa.h: the resolve
- * puts it at the centre of each pixel's block); the four texels whose
- * centres surround it, weighted, clamped at the surface's edges, each
- * channel rounded to its bits. Enough for the resolve's exact box means. */
+ * puts it at the centre of each pixel's block; gl/genmip.c's 2:1
+ * reduction half a step in); the four texels whose centres surround it,
+ * weighted, clamped at the surface's edges. An 8-bit channel at weights
+ * of quarters (the resolve's and the reduction's) by the card's rounding
+ * (card_round), any other channel rounded to its bits. RGBX8_UNORM writes
+ * its X byte 0 (H8). */
 static void do_blit_bilinear(struct fake *f, u8 *d, int dlin, u32 dpitch, u32 dth, const u8 *s, int slin, u32 spitch,
-                             u32 sth, u32 bpp)
+                             u32 sth, u32 bpp, u32 fmt)
 {
     const u32 *m = f->last[NV50_SUBCH_2D];
     u32 dx = m[NV50_2D_BLIT_DST_X / 4], dy = m[NV50_2D_BLIT_DST_Y / 4];
@@ -296,16 +310,20 @@ static void do_blit_bilinear(struct fake *f, u8 *d, int dlin, u32 dpitch, u32 dt
                 xs[a] = x0 + a < 0 ? 0 : x0 + a >= (int)sw ? (int)sw - 1 : x0 + a;
                 ys[a] = y0 + a < 0 ? 0 : y0 + a >= (int)shh ? (int)shh - 1 : y0 + a;
             }
-            for (k = 0; k < (bpp == 4 ? 4u : 3u); k++) {
+            for (k = 0; k < (bpp == 4 ? 4u : bpp == 1 ? 1u : 3u); k++) {
                 double acc = 0.0;
-                u32 bits = 8;
+                u32 bits = 8, s4 = 0;
+                int quarters = (fu == 0.0 || fu == 0.5) && (fv == 0.0 || fv == 0.5);
                 for (b = 0; b < 2; b++)
                     for (a = 0; a < 2; a++) {
                         const u8 *t = s + surf_off(!slin, spitch, bpp, (u32)xs[a], (u32)ys[b], sth);
                         double wgt = (a ? fu : 1.0 - fu) * (b ? fv : 1.0 - fv);
-                        acc += wgt * chan_get(t, bpp, k, &bits);
+                        u32 v = chan_get(t, bpp, k, &bits);
+                        acc += wgt * v;
+                        s4 += (u32)(wgt * 4.0) * v;
                     }
-                chan_put(o, bpp, k, (u32)(acc + 0.5));
+                if (k == 3 && fmt == NV_G80_SURFACE_FORMAT_RGBX8_UNORM) chan_put(o, bpp, k, 0);
+                else chan_put(o, bpp, k, quarters && bits == 8 ? card_round(s4) : (u32)(acc + 0.5));
             }
         }
     f->bilinear++;
@@ -386,7 +404,11 @@ static void do_blit(struct fake *f)
             f->bad_blits++;                 /* a resolve into or out of a 3D level: not modelled */
             return;
         }
-        do_blit_bilinear(f, d, dlin, dpitch, dth, s, slin, spitch, sth, bpp);
+        if (m[NV50_2D_DST_FORMAT / 4] == NV_G80_SURFACE_FORMAT_RG8_UNORM) {
+            f->bad_blits++;                 /* the card refuses it: DATA_ERROR INVALID_ENUM (H8) */
+            return;
+        }
+        do_blit_bilinear(f, d, dlin, dpitch, dth, s, slin, spitch, sth, bpp, m[NV50_2D_DST_FORMAT / 4]);
         f->blits++;
         return;
     }

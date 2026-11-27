@@ -483,6 +483,10 @@ static const struct gt_row gt_rows[] = {
     GT_ONE(GL_POINT_SIZE_MAX, GT_F, GO_GET, GT_MIN, 64),  /* the larger range's top: gl/'s 64 (point14/state) */
     GT_ONE(GL_POINT_FADE_THRESHOLD_SIZE, GT_F, GO_GET, 0, 1),
     GT_THREE(GL_POINT_DISTANCE_ATTENUATION, GT_F, GO_GET, 0, 1, 0, 0),
+    /* 1.4 table 6.29: the mipmap generation hint (5.6; WP6) */
+#undef GT_ROWEXT
+#define GT_ROWEXT "GL_SGIS_generate_mipmap"
+    GT_ONE(GL_GENERATE_MIPMAP_HINT, GT_E, GO_GET, 0, GL_DONT_CARE),
 #undef GT_ROWEXT
 #define GT_ROWEXT NULL
 };

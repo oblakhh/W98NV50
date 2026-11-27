@@ -178,6 +178,7 @@ is in `docs/open-points.md`, "OpenGL".
 | `meta.c` | drawing quads in window coordinates through the context's own pipeline, for `drawpix.c` and `clear.c` |
 | `teximage.c` | `glTexImage1D`, `glTexSubImage1D`, `glTexImage3D`, `glTexSubImage3D`, `glCopyTexImage1D/2D`, `glCopyTexSubImage1D/2D` (read-back and blit paths), `glCopyTexSubImage3D`, `glGetTexImage`, `glGetTexLevelParameter*` |
 | `texcomp.c` | compressed textures: GL 1.3's entries, the generic formats, the format table (S3TC's eight rows, each in force with its `caps.c` row), the raw path and the encoding of images (`design.md` 5) |
+| `genmip.c` | GL 1.4's automatic mipmap generation (`GL_GENERATE_MIPMAP`): the levels below the base level after every image command that changed it, by the 2D engine's bilinear blit or on the CPU (3D, luminance-alpha, S3TC) (`design.md` 5) |
 | `eval.c` | evaluators on the CPU: `glMap*`, `glMapGrid*`, `glEvalCoord*`, `glEvalPoint*`, `glEvalMesh*`, `glGetMap*`, `GL_AUTO_NORMAL`, the grid values (`design.md` 5) |
 | `select.c` | selection and feedback: `glRenderMode`, `glSelectBuffer`, `glFeedbackBuffer`, the name stack, `glPassThrough`, the draws, the raster position and the pixel commands in these modes (`design.md` 5) |
 | `index.c` | colour index as an RGBA context keeps it (`design.md` 12): `glIndex` (every form derives from `glIndexf`), `glClearIndex`, `glIndexMask`, their `glGet` values |

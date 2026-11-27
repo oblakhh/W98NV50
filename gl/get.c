@@ -225,6 +225,10 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         if (!gl_caps_core(13)) break;
         gl_set1(r, GL_K_ENUM, s->hint_tex_compression);
         return 1;
+    case GL_GENERATE_MIPMAP_HINT:       /* GL 1.4 (table 6.29; GL_SGIS_generate_mipmap) */
+        if (!gl_has_genmip()) break;
+        gl_set1(r, GL_K_ENUM, s->hint_genmip);
+        return 1;
     case GL_VERTEX_ARRAY: case GL_NORMAL_ARRAY: case GL_COLOR_ARRAY: case GL_INDEX_ARRAY:
     case GL_TEXTURE_COORD_ARRAY: case GL_EDGE_FLAG_ARRAY:
     case GL_SECONDARY_COLOR_ARRAY: case GL_FOG_COORDINATE_ARRAY: {   /* GL 1.4's while in force (arrays.c) */

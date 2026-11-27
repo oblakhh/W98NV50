@@ -27,7 +27,9 @@
  * Into a level of S3TC blocks (docs/history/plans/s3tc-plan.md WP3) the rectangle
  * goes by the read-back path in bands of whole rows of blocks, encoded
  * (copy_blocks): every block it touches is written whole, its pixels
- * outside the drawable as (0, 0, 0, 0).
+ * outside the drawable as (0, 0, 0, 0). A copy into the base level of a
+ * texture with GL 1.4's GL_GENERATE_MIPMAP on generates the levels below
+ * it (genmip.c, from the level as the copy left it).
  *
  * glGetTexImage (6.1.4): the level copied raw by the 2D engine from its
  * chain into the staging buffer in bands (tex.c gl_tex_get_rows; a 3D
@@ -309,6 +311,7 @@ static void copy_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, 
         gl_fb_resolve(dr);
         t->version++;
         copy_blocks(c, dr, t, fc, l, (u32)tx, (u32)ty, x, y, (u32)w, (u32)h);
+        gl_tex_genmip(c, t, fc, l, NULL, 1);   /* GL 1.4 3.8.8: the base level changed (genmip.c) */
         return;
     }
     /* the texels inside the interior */
@@ -326,6 +329,7 @@ static void copy_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, 
     t->version++;
     if (blit_ok(c, t, im)) copy_blit(dr, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
     else copy_readback(c, dr, t, fc, l, (u32)tx, (u32)ty, (u32)tz, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
+    gl_tex_genmip(c, t, fc, l, NULL, 1);       /* GL 1.4 3.8.8: the base level changed (genmip.c) */
 }
 
 /* 3.8.2: the internal formats of glTexImage but 1, 2, 3 and 4 */

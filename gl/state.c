@@ -716,7 +716,9 @@ void gli_SampleCoverage(struct gl_context *c, GLclampf value, GLboolean invert)
  * smoothing. A mode gl/ does not follow is logged once a target and
  * process (GL_DONT_CARE never is). GL 1.3's GL_TEXTURE_COMPRESSION_HINT
  * (while 1.3 is in force) is kept and answered and never logs: no image
- * is compressed (texcomp.c, X3), so no mode has anything to follow. */
+ * is compressed (texcomp.c, X3), so no mode has anything to follow. GL
+ * 1.4's GL_GENERATE_MIPMAP_HINT (while gl_has_genmip) likewise: both of
+ * genmip.c's paths are 2 x 2 box filters whatever it says (D12). */
 void gli_Hint(struct gl_context *c, GLenum target, GLenum mode)
 {
     static const char *const what[5] = {
@@ -735,6 +737,13 @@ void gli_Hint(struct gl_context *c, GLenum target, GLenum mode)
             i = 5;
             break;
         }
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    case GL_GENERATE_MIPMAP_HINT:
+        if (gl_has_genmip()) {
+            i = 6;
+            break;
+        }
         /* fall through */
     default: gl_error(c, GL_INVALID_ENUM); return;
     }
@@ -744,6 +753,10 @@ void gli_Hint(struct gl_context *c, GLenum target, GLenum mode)
     }
     if (i == 5) {
         c->st.hint_tex_compression = mode;
+        return;
+    }
+    if (i == 6) {                       /* GL 1.4 (5.6): kept, chooses nothing (genmip.c, D12) */
+        c->st.hint_genmip = mode;
         return;
     }
     c->st.hint[i] = mode;

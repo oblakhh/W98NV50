@@ -74,6 +74,11 @@
  *   general use (3.8.1): RGB DXT1, DXT3, DXT5; RGBA DXT1's one bit of
  *   alpha is not (Mesa's reading), nor are the S3 names (aliases).
  *
+ * GL 1.4's GL_GENERATE_MIPMAP (genmip.c): glCompressedTexImage2D of the
+ * base level generates the levels below it from the client's blocks
+ * (decoded by the card's rule: no read-back), glCompressedTexSubImage2D
+ * from the level read back.
+ *
  * Display lists: the six image commands are compiled as themselves with
  * imageSize bytes of the data (list.c), so their errors come at the run,
  * and so does a proxy target's (GL 1.3 5.4 executes only glTexImage* of a
@@ -356,6 +361,24 @@ static void tc_put(struct gl_texobj *t, u32 fc, u32 l, u32 bx, u32 by, u32 w, u3
     gl_tex_put_blocks(t, fc, l, bx, by, nbx, nby, tc_in_row, &k);
 }
 
+/* GL 1.4's mipmap generation from glCompressedTexImage2D's blocks (genmip.c):
+ * the level's texels decoded by the card's rule, RGBA rows `pitch` bytes
+ * apart (D6: what the card samples) */
+struct tc_dec {
+    const u8 *data;
+    u32 th, w, bytes;               /* the storage, the width, the bytes of a row of blocks */
+};
+
+static void tc_dec_fill(void *ctx, u32 z, u32 h, u8 *dst, u32 pitch)
+{
+    const struct tc_dec *k = (const struct tc_dec *)ctx;
+    u32 r;
+    (void)z;
+    for (r = 0; 4u * r < h; r++)
+        gl_dxt_decode_row(k->th, k->data + (u64)r * k->bytes, k->w, h - 4u * r < 4u ? h - 4u * r : 4u,
+                          dst + (u64)4u * r * pitch, pitch);
+}
+
 /* rows of blocks into the client's memory, tightly packed (6.1.4) */
 struct tc_out {
     u8 *img;
@@ -426,7 +449,20 @@ void gli_CompressedTexImage2D(struct gl_context *c, GLenum target, GLint level, 
     }
     /* the level as glTexImage2D defines it: sizes, square faces, the chain, a proxy recorded or zeroed */
     im = gl_tex_image(c, 2, target, level, (GLint)internalformat, width, height, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    if (im && data) tc_put(tt.obj, tt.face, (u32)level, 0, 0, im->w, im->h, data);
+    if (im && data) {
+        tc_put(tt.obj, tt.face, (u32)level, 0, 0, im->w, im->h, data);
+        if (gl_tex_genmip_on(tt.obj, (u32)level)) {    /* GL 1.4 3.8.8 (genmip.c): from the client's blocks */
+            struct tc_dec k;
+            struct gl_genmip_src src;
+            k.data = (const u8 *)data;
+            k.th = im->hw;
+            k.w = im->w;
+            k.bytes = ((im->w + 3u) / 4u) * gl_th_bytes(im->hw);
+            src.fill = tc_dec_fill;
+            src.ctx = &k;
+            gl_tex_genmip(c, tt.obj, tt.face, (u32)level, &src, 1);
+        }
+    }
 }
 
 void gli_CompressedTexImage1D(struct gl_context *c, GLenum target, GLint level, GLenum internalformat, GLsizei width,
@@ -487,6 +523,7 @@ void gli_CompressedTexSubImage2D(struct gl_context *c, GLenum target, GLint leve
     }
     tt.obj->version++;
     tc_put(tt.obj, tt.face, (u32)level, (u32)xoffset / 4u, (u32)yoffset / 4u, (u32)width, (u32)height, data);
+    gl_tex_genmip(c, tt.obj, tt.face, (u32)level, NULL, 1);    /* GL 1.4 3.8.8: the base level changed (genmip.c) */
 }
 
 void gli_CompressedTexSubImage1D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLsizei width,

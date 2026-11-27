@@ -137,4 +137,36 @@ int gl_tc_put_rgba(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32
  * read-back always (host tests compare the two) */
 extern u32 gl_tex_copy_path;
 
+/* GL 1.4's automatic mipmap generation (genmip.c; 3.8.8,
+ * docs/plans/gl14-plan.md WP6, D12). gl_tex_genmip_on: an image command
+ * that changed level `level` of t must generate (GL_GENERATE_MIPMAP on,
+ * the level the base level, below the maximum level; never a proxy's, which
+ * has no object). gl_tex_genmip_cpu: levels of storage th of t are
+ * computed on the CPU (3D textures, luminance-alpha, the S3TC storages;
+ * the 2D engine's bilinear blit for the others: docs/hw/2d.md
+ * "Stretched blits", H8). gl_tex_genmip: after such a command, levels
+ * base + 1 .. q of face fc (q the last of the chain the base level implies,
+ * at most GL_TEXTURE_MAX_LEVEL) defined as glTexImage* would define them
+ * with the base level's internal format, border and storage; with
+ * `texels` 0 nothing more (the command gave no texels: theirs are
+ * undefined), else computed from the base level: by the 2D engine level by
+ * level in order on the channel, or on the CPU from `src` (the client's
+ * image, which the command still has) or else from the base level read
+ * back (gl_tex_get_rows; an S3TC level decoded by the card's rule), each
+ * texel the rounded mean of its 2 x 2 (2 x 2 x 2) texels, uploaded (S3TC
+ * levels encoded again, gl_tc_put_rgba). */
+struct gl_genmip_src {
+    /* the base level's slice z: h rows `pitch` bytes apart, each its w
+     * texels of the storage (RGBA bytes for a storage of blocks) */
+    void (*fill)(void *ctx, u32 z, u32 h, u8 *dst, u32 pitch);
+    void *ctx;
+};
+int gl_tex_genmip_on(const struct gl_texobj *t, u32 level);
+int gl_tex_genmip_cpu(const struct gl_texobj *t, u32 th);
+void gl_tex_genmip(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 level, const struct gl_genmip_src *src,
+                   u32 texels);
+/* the generation's path (genmip.c): 0 the 2D engine where it applies, 1
+ * the CPU always (host tests compare the two) */
+extern u32 gl_genmip_path;
+
 #endif /* NV50_GL_TEX_INT_H */

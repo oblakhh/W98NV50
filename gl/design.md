@@ -595,6 +595,48 @@ lists and `glGet`. Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` 
   counts what it encoded (`c->stat.tc_*`) and logs it at its end; the
   first large image a texture encodes is logged with its time.
 
+**Mipmap generation** (GL 1.4 3.8.4, 3.8.8, 5.6; `GL_SGIS_generate_mipmap`'s
+row, `gl_has_genmip`; `genmip.c`, docs/plans/gl14-plan.md WP6, D12):
+
+- `GL_GENERATE_MIPMAP` per object (a boolean: a value that rounds to an
+  integer other than 0 is `GL_TRUE`, Mesa's reading), answered by
+  `glGetTexParameter`, in `GL_TEXTURE_BIT`; `GL_GENERATE_MIPMAP_HINT`
+  kept, answered, in `GL_HINT_BIT`, and chooses nothing (both paths are
+  2 x 2 box filters, 3.8.8's recommendation).
+- *When*: after `glTexImage1D/2D/3D`, `glTexSubImage1D/2D/3D`,
+  `glCopyTexImage1D/2D`, `glCopyTexSubImage1D/2D/3D`,
+  `glCompressedTexImage2D` and `glCompressedTexSubImage2D` of the base
+  level (`GL_TEXTURE_BASE_LEVEL`) while it is below the maximum level
+  (Mesa's `check_gen_mipmap`); a cube map's changed face only; never for
+  a proxy. *What*: levels base + 1 to min(p, `GL_TEXTURE_MAX_LEVEL`), p
+  the base level plus log2 of its largest size, defined with the base
+  level's internal format, border and storage in the chain. An image
+  without pixels defines them only (their texels are undefined); a base
+  level that has no place in the chain generates nothing (logged once a
+  texture).
+- *The 2D engine* for RGBA8, RGBX8 and the one-byte storages of 1D, 2D
+  and cube textures: level l + 1 from level l by one bilinear blit
+  (`ORIGIN_CORNER`, DU = DV = 2, 1 along a dimension already 1, the
+  origin half a step in) on the levels' block-linear surfaces as
+  `RGBA8_UNORM`, `RGBX8_UNORM` (its X byte written 0; the TIC reads alpha
+  one) and `R8_UNORM`, after `GRAPH_SERIALIZE`, in order on the channel:
+  no wait. Each texel within half a step of the box mean (H8,
+  `docs/hw/2d.md` "Stretched blits"); the fake reduces by the card's
+  measured rounding (`gl/tests/fake.c`).
+- *The CPU* for 3D textures (2 x 2 x 2), luminance-alpha (the engine
+  refuses `RG8_UNORM`) and the S3TC storages: the base level from the
+  command's client image (`glTexImage*`, as the upload made it;
+  `glCompressedTexImage2D`'s blocks decoded by the card's rule) or else
+  read back (`gl_tex_get_rows`, a GPU wait), each level the rounded box
+  mean of the one before in process memory, uploaded as an image's rows
+  (S3TC levels encoded again by `gl_tc_put_rgba`). `gl_genmip_path` 1
+  takes the CPU always (host tests).
+- A context counts its chains on each path, the CPU's time and the
+  read-backs, and logs them at its end; the first CPU chain of a base
+  level of 64 K texels or more is logged with its time. The 2D engine
+  reduces a 2048 x 2048 RGBA8 chain in 1.4 ms of GPU time (`gl-gpu
+  ggenmip time`, card B, 2026-11-27).
+
 **The program cache, constants, bindings** (`draw.c`): fixed-function
 keys hashed, looked up linearly by hash in a table of 128 programs
 (`GL_MAX_PROGS`), compiled by the shader compiler, each program at a fresh

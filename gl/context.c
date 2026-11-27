@@ -385,6 +385,10 @@ void gl_drv_context_destroy(struct gl_context *c)
     if (c->stat.tc_kt || c->stat.tc_t)  /* images given uncompressed into S3TC levels (texcomp.c) */
         gl_log("context encoded %u K texels into S3TC blocks in %u ms (with their upload)", c->stat.tc_kt,
                (u32)(c->stat.tc_us / 1000u));
+    if (c->stat.gm_gpu || c->stat.gm_cpu)   /* GL 1.4's mipmap generation (genmip.c) */
+        gl_log("context generated %u mipmap chains: %u by the 2D engine, %u on the CPU in %u ms (%u after a "
+               "read-back)", c->stat.gm_gpu + c->stat.gm_cpu, c->stat.gm_gpu, c->stat.gm_cpu,
+               (u32)(c->stat.gm_cpu_us / 1000u), c->stat.gm_rb);
     gl_eval_context_fini(c);            /* the packages' own, before the textures go */
     gl_attrib_context_fini(c);
     gl_pixel_context_fini(c);

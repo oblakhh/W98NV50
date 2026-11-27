@@ -13,7 +13,13 @@
  * GL_TEXTURE_BIT. GL 1.3's compressed commands with no format in force,
  * then S3TC's storage and raw path (docs/history/plans/s3tc-plan.md WP2): the
  * blocks in the fake's layout, sub-images, both read-backs, the level
- * parameters, proxies, cube faces, lists, the ARB names, every error. */
+ * parameters, proxies, cube faces, lists, the ARB names, every error.
+ * GL 1.4's mipmap generation (docs/plans/gl14-plan.md WP6): every storage
+ * on the 2D engine's path (the fake's bilinear blit by the card's
+ * rounding) and the CPU's (the rounded box mean), each stored level
+ * against the model's chain; what triggers it, what does not, the levels
+ * defined, the read-backs, 3D, cube faces, S3TC from the client's blocks,
+ * the hint. */
 #include "gltest.h"
 #include "tex_int.h"
 #include "dxtref.h"
@@ -1511,6 +1517,228 @@ static void s3tc_encode(void)
     }
 }
 
+/* ------------------------------------------------------------ GL 1.4's mipmap generation (WP6) */
+
+/* the card's rounding of a mean of quarters (docs/hw/2d.md "Stretched
+ * blits"), as the fake models it */
+static u32 gm_card(u32 s4)
+{
+    u32 k = s4 >> 2;
+    if ((s4 & 3u) == 2u) return (k & 15u) == 15u && k < 127u ? k + 1u : k;
+    return (s4 + 1u) >> 2;
+}
+
+/* level l + 1 of a model chain of b bytes a texel from level l (w x h), by
+ * the CPU's rounding (gl/genmip.c reduce) or the 2D engine's (card); the
+ * X byte of RGBX8 0 on the engine */
+static void gm_reduce(const u8 *s, u32 w, u32 h, u8 *o, u32 b, int card, int rgbx)
+{
+    u32 dw = w > 1 ? w / 2 : 1, dh = h > 1 ? h / 2 : 1, fx = w / dw, fy = h / dh, x, y, k, i, j;
+    for (y = 0; y < dh; y++)
+        for (x = 0; x < dw; x++)
+            for (k = 0; k < b; k++) {
+                u32 sum = 0, n = fx * fy;
+                for (j = 0; j < fy; j++)
+                    for (i = 0; i < fx; i++) sum += s[((y * fy + j) * w + x * fx + i) * b + k];
+                if (card && rgbx && k == 3) o[(y * dw + x) * b + k] = 0;
+                else if (card) o[(y * dw + x) * b + k] = (u8)gm_card(sum * (4u / n));
+                else o[(y * dw + x) * b + k] = (u8)((sum + n / 2u) / n);
+            }
+}
+
+/* every stored texel of levels 1 .. of t (w x h at level 0, b bytes) equal to the model's chain from m0 */
+static u32 gm_chain_is(struct gl_texobj *t, const u8 *m0, u32 w, u32 h, u32 b, int card, int rgbx)
+{
+    static u8 ma[64 * 64 * 4], mb[64 * 64 * 4];
+    u8 *s = ma, *o = mb, *tmp;
+    u32 l, x, y, bad = 0, lw = w, lh = h;
+    memcpy(ma, m0, w * h * b);
+    for (l = 1; lw > 1 || lh > 1; l++) {
+        gm_reduce(s, lw, lh, o, b, card, rgbx);
+        lw = lw > 1 ? lw / 2 : 1;
+        lh = lh > 1 ? lh / 2 : 1;
+        if (t->img[l].w != lw || t->img[l].h != lh || !t->img[l].in_bo || t->img[l].hw != t->img[0].hw) bad++;
+        else
+            for (y = 0; y < lh; y++)
+                for (x = 0; x < lw; x++) {
+                    const u8 *p = stored(t, l, x, y);
+                    if (!p || memcmp(p, o + (y * lw + x) * b, b)) bad++;
+                }
+        tmp = s;
+        s = o;
+        o = tmp;
+    }
+    return bad;
+}
+
+static void genmip(void)
+{
+    static const struct { GLint internal; GLenum fmt; u32 th, nc, b; int gpu; } fm[6] = {
+        { GL_RGBA8, GL_RGBA, GL_TH_RGBA8, 4, 4, 1 }, { GL_RGB8, GL_RGB, GL_TH_RGBX8, 3, 4, 1 },
+        { GL_LUMINANCE8, GL_LUMINANCE, GL_TH_L8, 1, 1, 1 }, { GL_ALPHA8, GL_ALPHA, GL_TH_A8, 1, 1, 1 },
+        { GL_INTENSITY8, GL_LUMINANCE, GL_TH_I8, 1, 1, 1 }, { GL_LUMINANCE8_ALPHA8, GL_LUMINANCE_ALPHA, GL_TH_LA8, 2, 2, 0 },
+    };
+    static u8 src[32 * 32 * 4], m0[32 * 32 * 4];
+    struct gl_texobj *t;
+    u32 i, f, path, n0, b0, r0, c0, x;
+    setup_opts = GL_OPT_EXT_TEST;       /* GL_SGIS_generate_mipmap's row is pending */
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECK(gl_has_genmip());
+    G(PixelStorei)(GL_UNPACK_ALIGNMENT, 1);
+    G(BindTexture)(GL_TEXTURE_2D, 40);
+    t = C->bound[0];
+    /* each storage on both paths: the levels the model's chain from the
+     * stored level 0, by the engine's rounding or the CPU's */
+    for (f = 0; f < 6; f++)
+        for (path = 0; path < 2; path++) {
+            u32 rgbx = fm[f].th == GL_TH_RGBX8;
+            for (i = 0; i < 32 * 32 * fm[f].nc; i++) src[i] = (u8)(i * 2654435761u >> 24);
+            gl_genmip_path = path;
+            G(TexParameteri)(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+            n0 = F.bilinear;
+            c0 = C->stat.gm_cpu;
+            r0 = C->stat.gm_rb;
+            G(TexImage2D)(GL_TEXTURE_2D, 0, fm[f].internal, 32, 32, 0, fm[f].fmt, GL_UNSIGNED_BYTE, src);
+            G(Finish)();
+            CHECKF(err() == GL_NO_ERROR && t->img[0].hw == fm[f].th, "%x", fm[f].internal);
+            for (i = 0; i < 32 * 32; i++) memcpy(m0 + i * fm[f].b, stored(t, 0, i % 32, i / 32), fm[f].b);
+            CHECKF(!gm_chain_is(t, m0, 32, 32, fm[f].b, fm[f].gpu && !path, (int)rgbx), "%x path %u", fm[f].internal,
+                   path);
+            /* the engine's 5 blits, or one CPU chain from the client's image (no read-back) */
+            CHECKF(F.bilinear - n0 == (fm[f].gpu && !path ? 5u : 0u) &&
+                       C->stat.gm_cpu - c0 == (fm[f].gpu && !path ? 0u : 1u) && C->stat.gm_rb == r0,
+                   "%x path %u: %u blits, %u CPU chains", fm[f].internal, path, F.bilinear - n0, C->stat.gm_cpu - c0);
+            /* a sub-image of the base level: the chain again (the CPU's after a read-back) */
+            for (i = 0; i < 8 * 4 * fm[f].nc; i++) src[i] = (u8)(i * 40503u >> 7);
+            n0 = F.bilinear;
+            G(TexSubImage2D)(GL_TEXTURE_2D, 0, 6, 9, 8, 4, fm[f].fmt, GL_UNSIGNED_BYTE, src);
+            G(Finish)();
+            for (i = 0; i < 32 * 32; i++) memcpy(m0 + i * fm[f].b, stored(t, 0, i % 32, i / 32), fm[f].b);
+            CHECKF(!gm_chain_is(t, m0, 32, 32, fm[f].b, fm[f].gpu && !path, (int)rgbx), "%x path %u: the sub-image",
+                   fm[f].internal, path);
+            CHECKF(F.bilinear - n0 == (fm[f].gpu && !path ? 5u : 0u) &&
+                       C->stat.gm_rb - r0 == (fm[f].gpu && !path ? 0u : 1u),
+                   "%x path %u: the sub-image's blits and read-back", fm[f].internal, path);
+        }
+    gl_genmip_path = 0;
+    CHECK(F.bad_blits == 0);
+    /* the triggers: a sub-image of level 1 generates nothing; the flag off
+     * nothing; an image without pixels defines the levels only */
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA8, 32, 32, 0, GL_RGBA, GL_UNSIGNED_BYTE, src);
+    G(Finish)();
+    n0 = F.bilinear;
+    G(TexSubImage2D)(GL_TEXTURE_2D, 1, 0, 0, 4, 4, GL_RGBA, GL_UNSIGNED_BYTE, src);
+    G(Finish)();
+    CHECK(F.bilinear == n0 && err() == GL_NO_ERROR);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_FALSE);
+    G(TexSubImage2D)(GL_TEXTURE_2D, 0, 0, 0, 4, 4, GL_RGBA, GL_UNSIGNED_BYTE, src);
+    G(Finish)();
+    CHECK(F.bilinear == n0);
+    G(BindTexture)(GL_TEXTURE_2D, 41);
+    t = C->bound[0];
+    G(TexParameteri)(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+    b0 = C->stat.gm_gpu + C->stat.gm_cpu;
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGB8, 16, 8, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+    G(Finish)();
+    CHECK(F.bilinear == n0 && C->stat.gm_gpu + C->stat.gm_cpu == b0 && t->img[4].w == 1 && t->img[4].h == 1 &&
+          t->img[4].in_bo && t->img[4].internal == GL_RGB8 && t->img[3].w == 2 && t->img[5].w == 0 && gl_tex_complete(t));
+    /* the copies: glCopyTexSubImage2D and glCopyTexImage2D of the base level */
+    paint();
+    G(CopyTexSubImage2D)(GL_TEXTURE_2D, 0, 2, 1, 3, 4, 10, 6);
+    G(Finish)();
+    CHECK(F.bilinear - n0 == 4u && err() == GL_NO_ERROR);
+    for (i = 0; i < 16 * 8; i++) memcpy(m0 + i * 4, stored(t, 0, i % 16, i / 16), 4);
+    CHECK(!gm_chain_is(t, m0, 16, 8, 4, 1, 1));
+    G(CopyTexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA8, 0, 0, 32, 32, 0);
+    G(Finish)();
+    CHECK(F.bilinear - n0 == 9u && err() == GL_NO_ERROR);
+    for (i = 0; i < 32 * 32; i++) memcpy(m0 + i * 4, stored(t, 0, i % 32, i / 32), 4);
+    CHECK(!gm_chain_is(t, m0, 32, 32, 4, 1, 0));
+    /* base and maximum level: levels 2 and 3 from level 1 */
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 1);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
+    n0 = F.bilinear;
+    G(TexImage2D)(GL_TEXTURE_2D, 1, GL_RGBA8, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, src);
+    G(Finish)();
+    CHECK(F.bilinear - n0 == 2u && err() == GL_NO_ERROR);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1);
+    G(TexSubImage2D)(GL_TEXTURE_2D, 1, 0, 0, 4, 4, GL_RGBA, GL_UNSIGNED_BYTE, src);
+    G(Finish)();
+    CHECK(F.bilinear - n0 == 2u);
+    /* a proxy: nothing */
+    G(TexImage2D)(GL_PROXY_TEXTURE_2D, 0, GL_RGBA8, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    CHECK(C->proxy[1][0].w == 64 && C->proxy[1][1].w == 0 && F.bilinear - n0 == 2u);
+    /* a cube map's face: its own chain (+Y) */
+    G(BindTexture)(GL_TEXTURE_CUBE_MAP, 42);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_GENERATE_MIPMAP, GL_TRUE);
+    G(TexImage2D)(GL_TEXTURE_CUBE_MAP_POSITIVE_Y, 0, GL_RGBA8, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, src);
+    G(Finish)();
+    t = C->bound_cube[0];
+    CHECK(gl_tex_image_of(t, 2, 4)->w == 1 && gl_tex_image_of(t, 2, 4)->in_bo && gl_tex_image_of(t, 0, 1)->w == 0 &&
+          gl_tex_image_of(t, 3, 1)->w == 0 && F.bilinear - n0 == 6u);
+    /* 3D: on the CPU, 2 x 2 x 2, from the client's image */
+    c0 = C->stat.gm_cpu;
+    r0 = C->stat.gm_rb;
+    G(BindTexture)(GL_TEXTURE_3D, 43);
+    G(TexParameteri)(GL_TEXTURE_3D, GL_GENERATE_MIPMAP, GL_TRUE);
+    for (i = 0; i < 4 * 4 * 2 * 4; i++) src[i] = (u8)(i * 7);
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA8, 4, 4, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, src);
+    G(Finish)();
+    t = C->bound_3d[0];
+    CHECK(C->stat.gm_cpu - c0 == 1u && C->stat.gm_rb == r0 && t->img[1].w == 2 && t->img[1].d == 1 && t->img[2].w == 1 &&
+          gl_tex_complete(t) && err() == GL_NO_ERROR);
+    {
+        /* level 1 texel (1, 0): the mean of x 2..3, y 0..1, z 0..1 */
+        u32 k, sum[4] = { 0, 0, 0, 0 }, xx, yy, zz;
+        GLubyte got[2 * 2 * 4];
+        G(GetTexImage)(GL_TEXTURE_3D, 1, GL_RGBA, GL_UNSIGNED_BYTE, got);
+        for (zz = 0; zz < 2; zz++)
+            for (yy = 0; yy < 2; yy++)
+                for (xx = 2; xx < 4; xx++)
+                    for (k = 0; k < 4; k++) sum[k] += src[((zz * 4 + yy) * 4 + xx) * 4 + k];
+        for (k = 0, x = 0; k < 4; k++) x += got[4 + k] != (sum[k] + 4) / 8;
+        CHECK(x == 0);
+    }
+    /* S3TC from the client's blocks: no read-back; a block replaced: a read-back */
+    {
+        static u8 blocks[8 * 8 * 8];
+        for (i = 0; i < sizeof blocks; i++) blocks[i] = (u8)(i * 13 + 5);
+        G(BindTexture)(GL_TEXTURE_2D, 44);
+        t = C->bound[0];
+        G(TexParameteri)(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+        c0 = C->stat.gm_cpu;
+        r0 = C->stat.gm_rb;
+        X(CompressedTexImage2D)(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 32, 32, 0, 512, blocks);
+        G(Finish)();
+        CHECK(C->stat.gm_cpu - c0 == 1u && C->stat.gm_rb == r0 && t->img[5].w == 1 && t->img[5].hw == GL_TH_DXT1_RGB &&
+              t->img[5].internal == GL_COMPRESSED_RGB_S3TC_DXT1_EXT && gl_tex_complete(t) && err() == GL_NO_ERROR);
+        X(CompressedTexSubImage2D)(GL_TEXTURE_2D, 0, 4, 4, 4, 4, GL_COMPRESSED_RGB_S3TC_DXT1_EXT, 8, blocks);
+        G(Finish)();
+        CHECK(C->stat.gm_cpu - c0 == 2u && C->stat.gm_rb - r0 == 1u && err() == GL_NO_ERROR);
+    }
+    /* the hint: kept, answered, in GL_HINT_BIT */
+    {
+        GLint h = 0;
+        G(Hint)(GL_GENERATE_MIPMAP_HINT, GL_NICEST);
+        G(GetIntegerv)(GL_GENERATE_MIPMAP_HINT, &h);
+        CHECK(h == GL_NICEST && C->st.hint_genmip == GL_NICEST && err() == GL_NO_ERROR);
+        G(Hint)(GL_GENERATE_MIPMAP_HINT, GL_ZERO);
+        CHECK(err() == GL_INVALID_ENUM && C->st.hint_genmip == GL_NICEST);
+    }
+    CHECK(F.bad_blits == 0);
+    teardown();
+    setup_opts = 0;
+    /* without the row and below 1.4: neither the parameter nor the hint */
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    if (!gl_has_genmip()) {
+        G(TexParameteri)(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+        CHECK(err() == GL_INVALID_ENUM && C->bound[0]->gen_mipmap == GL_FALSE);
+        G(Hint)(GL_GENERATE_MIPMAP_HINT, GL_NICEST);
+        CHECK(err() == GL_INVALID_ENUM);
+    }
+    teardown();
+}
+
 int main(void)
 {
     gl_tex_copy_path = 1;               /* the read-back path */
@@ -1527,5 +1755,6 @@ int main(void)
     compressed();
     s3tc();
     s3tc_encode();
+    genmip();
     return done("test_gl_teximage");
 }

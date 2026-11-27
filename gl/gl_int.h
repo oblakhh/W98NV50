@@ -615,6 +615,11 @@ struct gl_context {
          * took (gl_os time_us) */
         u32 tc_kt, tc_t;
         u64 tc_us;
+        /* GL 1.4's mipmap chains generated (genmip.c): by the 2D engine,
+         * on the CPU (the time it took, gl_os time_us) and of those with a
+         * read-back of the base level */
+        u32 gm_gpu, gm_cpu, gm_rb;
+        u64 gm_cpu_us;
     } stat;
     u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */
     u8 unit_3d[GL_TEX_UNITS];       /* it samples its 3D texture (GL 1.2: before 2D, after the cube map) */
@@ -690,7 +695,8 @@ struct gl_context {
 #define GL_LOG_LISTMEM  0x800000u   /* a list that ran out of memory (WP1) */
 #define GL_LOG_COPYCTX  0x1000000u  /* DrvCopyContext's one-time line (WP2, WP8) */
 #define GL_LOG_LEVEL0   0x2000000u  /* level 0 given at another size drops the other levels (tex.c chain_alloc) */
-/* 0x4000000u .. 0x80000000u are free; the lead hands them out */
+#define GL_LOG_GENMIP   0x4000000u  /* the first CPU mipmap chain of a base level of 64 K texels or more (genmip.c) */
+/* 0x8000000u .. 0x80000000u are free; the lead hands them out */
 
 struct gl_drawable {
     struct gl_drawable_desc d;
