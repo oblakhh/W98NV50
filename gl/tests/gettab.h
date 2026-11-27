@@ -443,8 +443,24 @@ static const struct gt_row gt_rows[] = {
 #define GT_ROWVER 14
 #undef GT_ROWEXT
 #define GT_ROWEXT "GL_EXT_secondary_color"
-    /* 1.4 table 6.9: the colour sum (3.9; the enable WP0 made, GL_FOG_BIT; WP5 draws it) */
+    /* 1.4 table 6.9: the colour sum (3.9; GL_FOG_BIT and GL_ENABLE_BIT; WP5) */
     GT_ENABLE(GL_COLOR_SUM, GO_GET, 0),
+    /* 1.4 tables 6.5 and 6.6: the current secondary colour (2.7, alpha 1:
+     * imm.c) and its array (2.8; WP5) */
+    GT_FOUR(GL_CURRENT_SECONDARY_COLOR, GT_C, GO_GET, 0, 0, 0, 0, 1),
+    GT_ENABLE(GL_SECONDARY_COLOR_ARRAY, GO_GET, 0),
+    GT_ONE(GL_SECONDARY_COLOR_ARRAY_SIZE, GT_I, GO_GET, GT_VAR, 3),
+    GT_ONE(GL_SECONDARY_COLOR_ARRAY_TYPE, GT_E, GO_GET, GT_VAR, GL_FLOAT),
+    GT_ONE(GL_SECONDARY_COLOR_ARRAY_STRIDE, GT_I, GO_GET, GT_VAR, 0),
+    /* 1.4 tables 6.5, 6.6 and 6.8: the current fog coordinate, its array,
+     * the fog source (2.7, 2.8, 3.10; WP5) */
+#undef GT_ROWEXT
+#define GT_ROWEXT "GL_EXT_fog_coord"
+    GT_ONE(GL_CURRENT_FOG_COORDINATE, GT_F, GO_GET, 0, 0),
+    GT_ENABLE(GL_FOG_COORDINATE_ARRAY, GO_GET, 0),
+    GT_ONE(GL_FOG_COORDINATE_ARRAY_TYPE, GT_E, GO_GET, GT_VAR, GL_FLOAT),
+    GT_ONE(GL_FOG_COORDINATE_ARRAY_STRIDE, GT_I, GO_GET, GT_VAR, 0),
+    GT_ONE(GL_FOG_COORDINATE_SOURCE, GT_E, GO_GET, 0, GL_FRAGMENT_DEPTH),
     /* 1.4 table 6.21: blending (4.1.7; WP1): the constant colour, the
      * equation (either equation row brings it), the factor pairs apart */
 #undef GT_ROWEXT

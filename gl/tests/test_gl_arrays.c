@@ -11,7 +11,12 @@
  * made again when the pointer changes, the ring goes round or an index
  * leaves the range; the arrays enabled after the lock copied every draw),
  * draws too large for the ring drawn in pieces, and GL 1.4's multiple
- * draws. */
+ * draws; GL 1.4's secondary colour and fog coordinate arrays
+ * (docs/plans/gl14-plan.md WP5, H7): every type and stride of table 2.4,
+ * three unsigned bytes and floats fetched as they are (8_8_8 UNORM, 32
+ * FLOAT) where aligned, the rest converted, the current values where an
+ * array is off, glArrayElement, glInterleavedArrays turning them off, the
+ * queries and refusals. */
 #include "gltest.h"
 #include "ir/ir.h"
 #include <math.h>
@@ -901,6 +906,230 @@ static void multidraw(void)
     G(DisableClientState)(GL_VERTEX_ARRAY);
 }
 
+/* ------------------------------------------------------------ GL 1.4: the secondary colour and fog coordinate */
+
+#define FMT_OF(a) ((a) & (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT__MASK | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE__MASK))
+#define FMT_UB3 (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM)
+#define FMT_UB4 (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM)
+#define FMT_F1  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
+
+/* element e's fog coordinate: exact in floats, negative ones among them */
+static double fog_raw(u32 e) { return (double)((e * 13 + 5) % 37) * 0.5 - 7.0; }
+
+static u8 sb[64 * 1024], fb[64 * 1024];
+
+/* the colour sum without lighting and fog from the fog coordinate: the
+ * vertex program reads COLOR1 and FOG0 (ffmap.c) */
+static void sum_fog_on(int on)
+{
+    if (on) {
+        G(Enable)(GL_COLOR_SUM);
+        G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FOG_COORDINATE);
+        G(Enable)(GL_FOG);
+    } else {
+        G(Disable)(GL_COLOR_SUM);
+        G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FRAGMENT_DEPTH);
+        G(Disable)(GL_FOG);
+    }
+}
+
+/* one draw of positions (3 floats) with the secondary colour array cs (at
+ * offset `soff` into sb, its stride the spec's) and the fog coordinate
+ * array fs (at `foff` into fb) or the current values, through glDrawArrays
+ * and glDrawElements: each vertex's COLOR1 and FOG0 as GL says, and the
+ * formats the fetch used; 0 or the failures */
+static u32 sf_draws(const struct spec *cs, u32 soff, int s_on, const struct spec *fs, u32 foff, int f_on, u32 want_sfmt,
+                    u32 want_sstride, u32 want_ffmt, u32 want_fstride)
+{
+    static const GLushort ix[6] = { 9, 2, 5, 11, 0, 7 };
+    struct spec vs = { 3, GL_FLOAT, 0 };
+    u32 bad = 0, way, i, e, k, sstride = (u32)cs->size * tsize(cs->type) + cs->pad,
+        fstride = tsize(fs->type) + fs->pad;
+    s32 hs, hf;
+    fill(vb, &vs, 16, 0);
+    for (e = 0; e < 16; e++) {
+        for (k = 0; k < 3; k++) put(sb + soff + e * sstride + k * tsize(cs->type), cs->type, col_raw(cs->type, e, k));
+        put(fb + foff + e * fstride, fs->type, fog_raw(e));
+    }
+    G(VertexPointer)(3, GL_FLOAT, 0, vb);
+    X(SecondaryColorPointer)(3, cs->type, stride_of(cs), sb + soff);
+    X(FogCoordPointer)(fs->type, fs->pad ? (GLsizei)fstride : 0, fb + foff);
+    G(EnableClientState)(GL_VERTEX_ARRAY);
+    if (s_on) G(EnableClientState)(GL_SECONDARY_COLOR_ARRAY);
+    else G(DisableClientState)(GL_SECONDARY_COLOR_ARRAY);
+    if (f_on) G(EnableClientState)(GL_FOG_COORDINATE_ARRAY);
+    else G(DisableClientState)(GL_FOG_COORDINATE_ARRAY);
+    X(SecondaryColor3ub)(10, 200, 77);
+    X(FogCoordf)(-4.25f);
+    for (way = 0; way < 2; way++) {
+        u32 n = 6, before = F.draw.draws;
+        if (way == 0) G(DrawArrays)(GL_TRIANGLES, 4, 6);
+        else G(DrawElements)(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, ix);
+        G(Flush)();
+        hs = hw_of(IR_SEM_COLOR, 1);
+        hf = hw_of(IR_SEM_FOG, 0);
+        if (err() != GL_NO_ERROR || F.draw.draws != before + 1 || F.draw.n != n || F.draw.oob || F.draw.off ||
+            F.draw.badfmt || hs < 0 || hf < 0) {
+            CHECKF(0, "way %u: scolor %x/%u, fog %x/%u: %u draws, %u vertices, oob %u off %u fmt %u, inputs %d %d", way,
+                   cs->type, cs->pad, fs->type, fs->pad, F.draw.draws - before, F.draw.n, F.draw.oob, F.draw.off,
+                   F.draw.badfmt, hs, hf);
+            bad++;
+            continue;
+        }
+        for (i = 0; i < n; i++) {
+            const float *a = F.draw.attr[i][hs], *f = F.draw.attr[i][hf];
+            u32 el = way == 0 ? 4 + i : ix[i];
+            for (k = 0; k < 3; k++) {
+                u32 want = s_on ? col_byte(cs->type, el, k) : k == 0 ? 10 : k == 1 ? 200 : 77;
+                u32 got = (u32)(a[k] * 255.0f + 0.5f);
+                if (got != want) {
+                    CHECKF(0, "way %u: scolor %x/%u element %u component %u: %u, want %u", way, cs->type, cs->pad, el, k,
+                           got, want);
+                    bad++;
+                    break;
+                }
+            }
+            if (f[0] != (float)(f_on ? fog_raw(el) : -4.25)) {
+                CHECKF(0, "way %u: fog %x/%u element %u: %f, want %f", way, fs->type, fs->pad, el, f[0],
+                       f_on ? fog_raw(el) : -4.25);
+                bad++;
+            }
+        }
+        /* how they were fetched (H7): as given at the client's stride, or converted */
+        if (s_on) {
+            u32 at = F.last[S3][NV50_3D_VERTEX_ARRAY_ATTRIB(hs) / 4], fe = F.last[S3][NV50_3D_VERTEX_ARRAY_FETCH(hs) / 4];
+            CHECKF(FMT_OF(at) == want_sfmt && (fe & 0xfff) == want_sstride, "scolor %x/%u: format %x stride %u",
+                   cs->type, cs->pad, FMT_OF(at), fe & 0xfff);
+        } else {
+            CHECK(F.last[S3][NV50_3D_VERTEX_ARRAY_ATTRIB(hs) / 4] & NV50_3D_VERTEX_ARRAY_ATTRIB_CONST);
+        }
+        if (f_on) {
+            u32 at = F.last[S3][NV50_3D_VERTEX_ARRAY_ATTRIB(hf) / 4], fe = F.last[S3][NV50_3D_VERTEX_ARRAY_FETCH(hf) / 4];
+            CHECKF(FMT_OF(at) == want_ffmt && (fe & 0xfff) == want_fstride, "fog %x/%u: format %x stride %u", fs->type,
+                   fs->pad, FMT_OF(at), fe & 0xfff);
+        } else {
+            CHECK(F.last[S3][NV50_3D_VERTEX_ARRAY_ATTRIB(hf) / 4] & NV50_3D_VERTEX_ARRAY_ATTRIB_CONST);
+        }
+        checks++;
+    }
+    return bad;
+}
+
+static void scolor_fog(void)
+{
+    u32 t, pad, bad = 0, n = 0;
+    struct spec cs, fs = { 1, GL_FLOAT, 0 };
+    GLint v[4];
+    GLvoid *ptr;
+    /* the arrays are no input of a program that does not read them */
+    G(Disable)(GL_LIGHTING);
+    sum_fog_on(0);
+    {
+        struct spec vs = { 3, GL_FLOAT, 0 }, c4 = { 4, GL_UNSIGNED_BYTE, 0 }, ts = { 2, GL_FLOAT, 0 };
+        draws(&vs, &c4, &ts, 1, 0);
+        CHECK(hw_of(IR_SEM_COLOR, 1) < 0 && hw_of(IR_SEM_FOG, 0) < 0);
+    }
+    sum_fog_on(1);
+    /* each type of the secondary colour packed and padded, a float fog
+     * coordinate packed: unsigned bytes 4-byte aligned at a 4-byte stride
+     * as they are (8_8_8), packed ones (a stride of 3) converted */
+    for (pad = 0; pad < 2; pad++)
+        for (t = 0; t < 8; t++) {
+            u32 es = 3 * tsize(ctypes[t]);
+            int raw = ctypes[t] == GL_UNSIGNED_BYTE && pad;
+            cs.size = 3; cs.type = ctypes[t]; cs.pad = pad ? (4 - es % 4) % 4 + 4 : 0;
+            bad += sf_draws(&cs, 0, 1, &fs, 0, 1, raw ? FMT_UB3 : FMT_UB4, raw ? es + cs.pad : 4, FMT_F1, 4);
+            n++;
+        }
+    /* the games' shapes (tmp/gl14/wp0's reading): Unreal Tournament's
+     * colour and secondary colour interleaved in 8-byte records (the
+     * secondary at 4), Deus Ex's at a stride of 36; the fog coordinate in
+     * doubles (converted), floats padded (as they are), floats at an odd
+     * address (converted) */
+    cs.size = 3; cs.type = GL_UNSIGNED_BYTE; cs.pad = 5;
+    bad += sf_draws(&cs, 4, 1, &fs, 0, 1, FMT_UB3, 8, FMT_F1, 4);
+    cs.pad = 33;
+    fs.type = GL_DOUBLE; fs.pad = 0;
+    bad += sf_draws(&cs, 0, 1, &fs, 0, 1, FMT_UB3, 36, FMT_F1, 4);
+    fs.type = GL_FLOAT; fs.pad = 8;
+    bad += sf_draws(&cs, 0, 1, &fs, 0, 1, FMT_UB3, 36, FMT_F1, 12);
+    fs.pad = 0;
+    bad += sf_draws(&cs, 1, 1, &fs, 1, 1, FMT_UB4, 4, FMT_F1, 4);  /* both at odd addresses: converted */
+    fs.type = GL_DOUBLE; fs.pad = 8;
+    bad += sf_draws(&cs, 0, 1, &fs, 0, 1, FMT_UB3, 36, FMT_F1, 4);
+    /* the arrays off: the current values as constants */
+    fs.type = GL_FLOAT; fs.pad = 0;
+    bad += sf_draws(&cs, 0, 0, &fs, 0, 1, 0, 0, FMT_F1, 4);
+    bad += sf_draws(&cs, 0, 1, &fs, 0, 0, FMT_UB3, 36, 0, 0);
+    bad += sf_draws(&cs, 0, 0, &fs, 0, 0, 0, 0, 0, 0);
+    n += 8;
+    printf("test_gl_arrays: GL 1.4: %u secondary colour and fog coordinate array combinations drawn two ways, %u failed\n",
+           n, bad);
+    /* glArrayElement: the current values (2.8), the secondary colour by table 2.6 */
+    cs.type = GL_SHORT; cs.pad = 0;
+    fs.type = GL_DOUBLE; fs.pad = 0;
+    sf_draws(&cs, 0, 1, &fs, 0, 1, FMT_UB4, 4, FMT_F1, 4);
+    G(Begin)(GL_POINTS);
+    G(ArrayElement)(5);
+    G(End)();
+    {
+        GLfloat c[4], fc = 0;
+        G(GetFloatv)(GL_CURRENT_SECONDARY_COLOR, c);
+        G(GetFloatv)(GL_CURRENT_FOG_COORDINATE, &fc);
+        CHECK(err() == GL_NO_ERROR && fabs(c[0] - (2 * col_raw(GL_SHORT, 5, 0) + 1) / 65535.0) < 1e-6 &&
+              fabs(c[2] - (2 * col_raw(GL_SHORT, 5, 2) + 1) / 65535.0) < 1e-6 && c[3] == 1.0f &&
+              fc == (float)fog_raw(5));
+    }
+    /* the state of table 6.6 */
+    G(GetIntegerv)(GL_SECONDARY_COLOR_ARRAY_SIZE, v);
+    G(GetIntegerv)(GL_SECONDARY_COLOR_ARRAY_TYPE, v + 1);
+    G(GetIntegerv)(GL_FOG_COORDINATE_ARRAY_TYPE, v + 2);
+    G(GetIntegerv)(GL_FOG_COORDINATE_ARRAY_STRIDE, v + 3);
+    CHECK(err() == GL_NO_ERROR && v[0] == 3 && v[1] == GL_SHORT && v[2] == GL_DOUBLE && v[3] == 0);
+    G(GetPointerv)(GL_SECONDARY_COLOR_ARRAY_POINTER, &ptr);
+    CHECK(ptr == (GLvoid *)sb);
+    G(GetPointerv)(GL_FOG_COORDINATE_ARRAY_POINTER, &ptr);
+    CHECK(ptr == (GLvoid *)fb && err() == GL_NO_ERROR);
+    CHECK(G(IsEnabled)(GL_SECONDARY_COLOR_ARRAY) && G(IsEnabled)(GL_FOG_COORDINATE_ARRAY));
+    /* the refusals (2.8): a size other than 3, a negative stride, a type outside table 2.4 */
+    X(SecondaryColorPointer)(4, GL_FLOAT, 0, sb);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(SecondaryColorPointer)(3, GL_FLOAT, -4, sb);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(SecondaryColorPointer)(3, GL_BITMAP, 0, sb);
+    CHECK(err() == GL_INVALID_ENUM);
+    X(FogCoordPointer)(GL_SHORT, 0, fb);
+    CHECK(err() == GL_INVALID_ENUM);
+    X(FogCoordPointer)(GL_FLOAT, -1, fb);
+    CHECK(err() == GL_INVALID_VALUE);
+    G(GetIntegerv)(GL_SECONDARY_COLOR_ARRAY_TYPE, v);
+    G(GetIntegerv)(GL_FOG_COORDINATE_ARRAY_TYPE, v + 1);
+    CHECK(v[0] == GL_SHORT && v[1] == GL_DOUBLE);       /* unchanged */
+    /* glInterleavedArrays turns both off (2.8) */
+    {
+        static GLfloat block[4 * 3];
+        G(InterleavedArrays)(GL_V3F, 0, block);
+        CHECK(!G(IsEnabled)(GL_SECONDARY_COLOR_ARRAY) && !G(IsEnabled)(GL_FOG_COORDINATE_ARRAY) && err() == GL_NO_ERROR);
+    }
+    /* the client attribute stack (GL_CLIENT_VERTEX_ARRAY_BIT) */
+    X(SecondaryColorPointer)(3, GL_UNSIGNED_INT, 12, sb);
+    G(EnableClientState)(GL_SECONDARY_COLOR_ARRAY);
+    G(PushClientAttrib)(GL_CLIENT_VERTEX_ARRAY_BIT);
+    X(SecondaryColorPointer)(3, GL_FLOAT, 0, fb);
+    G(DisableClientState)(GL_SECONDARY_COLOR_ARRAY);
+    G(PopClientAttrib)();
+    G(GetIntegerv)(GL_SECONDARY_COLOR_ARRAY_TYPE, v);
+    G(GetIntegerv)(GL_SECONDARY_COLOR_ARRAY_STRIDE, v + 1);
+    G(GetPointerv)(GL_SECONDARY_COLOR_ARRAY_POINTER, &ptr);
+    CHECK(err() == GL_NO_ERROR && v[0] == GL_UNSIGNED_INT && v[1] == 12 && ptr == (GLvoid *)sb &&
+          G(IsEnabled)(GL_SECONDARY_COLOR_ARRAY));
+    G(DisableClientState)(GL_SECONDARY_COLOR_ARRAY);
+    G(DisableClientState)(GL_FOG_COORDINATE_ARRAY);
+    G(DisableClientState)(GL_VERTEX_ARRAY);
+    sum_fog_on(0);
+    CHECK(err() == GL_NO_ERROR);
+}
+
 int main(void)
 {
     setup_opts = GL_OPT_EXT_TEST;       /* units, ranges and locks before their caps rows */
@@ -916,6 +1145,7 @@ int main(void)
     copied_at_kick();
     big();
     multidraw();
+    scolor_fog();
     CHECK(F.bad_headers == 0);
     teardown();
     /* without the option the extension entries and enums are there only

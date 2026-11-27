@@ -127,7 +127,8 @@ static void judge(const struct gt_row *r, const double *x, const char *when)
 static int client_cap(GLenum p)
 {
     return p == GL_VERTEX_ARRAY || p == GL_NORMAL_ARRAY || p == GL_COLOR_ARRAY || p == GL_INDEX_ARRAY ||
-           p == GL_TEXTURE_COORD_ARRAY || p == GL_EDGE_FLAG_ARRAY;
+           p == GL_TEXTURE_COORD_ARRAY || p == GL_EDGE_FLAG_ARRAY || p == GL_SECONDARY_COLOR_ARRAY ||
+           p == GL_FOG_COORDINATE_ARRAY;
 }
 
 static void set_cap(GLenum p, int on)

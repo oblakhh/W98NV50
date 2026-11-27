@@ -18,6 +18,12 @@
  * decided at glBegin from the state, which cannot change before glEnd; a
  * q other than 1 takes a primitive into it at its vertex, and the draw
  * divides those units' coordinates by q per fragment (gl_ffmap_src).
+ *
+ * GL 1.4's secondary colour and fog coordinate (2.7; docs/plans/gl14-plan.md
+ * WP5, D6): current values like the colour, allowed between glBegin and
+ * glEnd, carried by the wide layout only (gl_vtxw.scol, .fog): a program
+ * that reads either (gl_ffmap_needs: GL_COLOR_SUM without lighting, fog
+ * from the fog coordinate) takes the wide layout at glBegin.
  */
 #include "gl_int.h"
 
@@ -51,10 +57,23 @@ int gl_vbuf_reserve(struct gl_context *c, u32 n)
     return cap < n;
 }
 
+/* the current secondary colour as the wide layout carries it: clamped
+ * and in bytes as the colour (2.13: clamped after lighting, which is off
+ * where the program reads it) */
+static void scol_bytes(const struct gl_context *c, GLubyte *b)
+{
+    b[0] = gl_ubyte(c->scolor[0]);
+    b[1] = gl_ubyte(c->scolor[1]);
+    b[2] = gl_ubyte(c->scolor[2]);
+    b[3] = gl_ubyte(c->scolor[3]);
+}
+
 /* the primitive so far from the compact layout into the wide one: the
  * vertices are rewritten in place from the last (vbuf has room for the
- * wide); their normal is the current one (the program did not read it)
- * and their r and q are 0 and 1 (the compact layout only had q = 1) */
+ * wide); their normal, secondary colour and fog coordinate are the
+ * current ones (the program did not read them: it would have taken the
+ * wide layout at glBegin) and their r and q are 0 and 1 (the compact
+ * layout only had q = 1) */
 static void imm_widen(struct gl_context *c)
 {
     u32 i = c->nv, u;
@@ -65,6 +84,8 @@ static void imm_widen(struct gl_context *c)
         memcpy(w->pos, v.pos, sizeof w->pos);
         memcpy(w->col, v.col, sizeof w->col);
         memcpy(w->nrm, c->normal, sizeof w->nrm);
+        scol_bytes(c, w->scol);
+        w->fog = c->fogcoord;
         for (u = 0; u < GL_TEX_UNITS; u++) {
             w->tc[u][0] = u ? v.tc1[0] : v.tc0[0];
             w->tc[u][1] = u ? v.tc1[1] : v.tc0[1];
@@ -115,6 +136,8 @@ static __inline void vertex(struct gl_context *c, GLfloat x, GLfloat y, GLfloat 
         memcpy(v->col, c->color_ub, 4);
         memcpy(v->nrm, c->normal, sizeof v->nrm);
         for (u = 0; u < GL_TEX_UNITS; u++) memcpy(v->tc[u], c->tc[u], sizeof v->tc[u]);
+        scol_bytes(c, v->scol);
+        v->fog = c->fogcoord;
         c->imm_q |= c->tc_qmask;
     } else {
         struct gl_vtx *v = (struct gl_vtx *)c->vbuf + c->nv++;
@@ -220,17 +243,25 @@ void gli_Normal3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z)
     c->normal[2] = z;
 }
 
-/* glSecondaryColor3f, glFogCoordf (GL 1.4 2.7; the other forms, core and
- * EXT, derive from them, glext.in; docs/plans/gl14-plan.md WP5): the
- * stub's behaviour until WP5 builds them */
+/* glSecondaryColor3f, glFogCoordf (GL 1.4 2.7; the other 15 secondary
+ * colour forms and 3 fog coordinate forms, core and EXT, derive from them
+ * with table 2.6's conversions, glext.in): the current values, kept as
+ * given (not clamped: 2.7), between glBegin and glEnd too. The secondary
+ * colour's alpha is 1, as its initial value's (table 6.5) and Mesa's
+ * (vbo_attrib_tmp.h ATTR3F); 2.7's "Secondary A is always set to 0.0"
+ * contradicts the table, and 3.9 never reads it. Compiled into lists as
+ * themselves (gl_list.in fixed). */
 void gli_SecondaryColor3f(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue)
 {
-    gl_stub_hit(gl_entry_cur);
+    c->scolor[0] = red;
+    c->scolor[1] = green;
+    c->scolor[2] = blue;
+    c->scolor[3] = 1.0f;
 }
 
 void gli_FogCoordf(struct gl_context *c, GLfloat coord)
 {
-    gl_stub_hit(gl_entry_cur);
+    c->fogcoord = coord;
 }
 
 void gli_Begin(struct gl_context *c, GLenum mode)

@@ -463,6 +463,7 @@ static void fetch_attr(struct fake *f, u32 a, u32 idx, float o[4])
     case NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32: ncomp = 2; csize = 4; break;
     case NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32: ncomp = 1; csize = 4; break;
     case NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8: ncomp = 4; csize = 1; break;
+    case NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8: ncomp = 3; csize = 1; break;     /* GL 1.4's secondary colour (H7) */
     default: f->draw.badfmt++; return;
     }
     if ((csize == 4 && type != NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT) ||

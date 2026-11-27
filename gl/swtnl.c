@@ -34,7 +34,13 @@
  *     planes and the fog distance take the eye coordinates as they are,
  *     as GL says;
  *   - a specular power is kept finite (POW_MAX): one that overflows on a
- *     face turned from the light is GL's 0, not an infinity times 0.
+ *     face turned from the light is GL's 0, not an infinity times 0;
+ *   - GL 1.4 (docs/plans/gl14-plan.md WP5): without lighting the
+ *     secondary colour is the vertex's own, clamped (2.13.1; the
+ *     program's COLOR1 under GL_COLOR_SUM, alpha too); the fog distance
+ *     under GL_FOG_COORDINATE_SOURCE GL_FOG_COORDINATE is the vertex's
+ *     fog coordinate as it is (3.10; the program's FOG0), which glRasterPos
+ *     keeps as the raster distance (2.12).
  * Where it is GL's and not the draw path's:
  *   - the colour is taken as given: a tracked material (GL_COLOR_MATERIAL)
  *     is the float colour, where an immediate draw has it in bytes;
@@ -490,16 +496,20 @@ void gl_tnl_vertex(struct gl_context *c, const struct gl_tnl_in *in, struct gl_t
             memcpy(out->spec[1], out->spec[0], sizeof out->spec[1]);
         }
     } else {
-        /* the current colour is the primary one, the secondary one 0 (2.13.1) */
+        /* the current colour is the primary one, the current secondary
+         * colour the secondary one (GL 1.4 2.13.1), both clamped */
         for (k = 0; k < 4; k++) {
             out->color[0][k] = out->color[1][k] = sat(in->color[k]);
-            out->spec[0][k] = out->spec[1][k] = 0.0f;
+            out->spec[0][k] = out->spec[1][k] = sat(in->scolor[k]);
         }
     }
     for (u = 0; u < GL_TEX_UNITS; u++) texcoords(c, &s, u, in, out, V, N, out->tc[u]);
     /* the fog distance (3.10; GL_NV_fog_distance): what the vertex program
-     * gives the pixel program, with EYE_PLANE_ABSOLUTE's absolute value */
-    if (c->st.fog_dist == GL_EYE_RADIAL_NV) {
+     * gives the pixel program, with EYE_PLANE_ABSOLUTE's absolute value;
+     * GL 1.4's fog coordinate as it is */
+    if (c->st.fog_src == GL_FOG_COORDINATE) {
+        out->dist = in->fog;
+    } else if (c->st.fog_dist == GL_EYE_RADIAL_NV) {
         GLfloat d2 = dp3(out->eye, out->eye);
         out->dist = d2 * rsq(d2);
     } else if (c->st.fog_dist == GL_EYE_PLANE) {
@@ -518,6 +528,8 @@ void gl_tnl_in_current(const struct gl_context *c, struct gl_tnl_in *in)
     memcpy(in->color, c->color, sizeof in->color);
     memcpy(in->normal, c->normal, sizeof in->normal);
     memcpy(in->tc, c->tc, sizeof in->tc);
+    memcpy(in->scolor, c->scolor, sizeof in->scolor);
+    in->fog = c->fogcoord;
 }
 
 void gl_tnl_in_elem(const struct gl_context *c, const struct gl_arr_elem *e, struct gl_tnl_in *in)
@@ -529,6 +541,8 @@ void gl_tnl_in_elem(const struct gl_context *c, const struct gl_arr_elem *e, str
     if (e->has & (1u << GL_ARR_NORMAL)) memcpy(in->normal, e->normal, sizeof in->normal);
     for (u = 0; u < GL_TEX_UNITS; u++)
         if (e->has & (1u << (GL_ARR_TEX0 + u))) memcpy(in->tc[u], e->tc[u], sizeof in->tc[u]);
+    if (e->has & (1u << GL_ARR_SCOLOR)) memcpy(in->scolor, e->scolor, sizeof in->scolor);
+    if (e->has & (1u << GL_ARR_FOG)) in->fog = e->fog;
 }
 
 void gl_tnl_in_imm(const struct gl_context *c, const void *v, int wide, struct gl_tnl_in *in)
@@ -540,6 +554,8 @@ void gl_tnl_in_imm(const struct gl_context *c, const void *v, int wide, struct g
         for (k = 0; k < 4; k++) in->color[k] = GL_NUB(w->col[k]);
         memcpy(in->normal, w->nrm, sizeof in->normal);
         memcpy(in->tc, w->tc, sizeof in->tc);
+        for (k = 0; k < 4; k++) in->scolor[k] = GL_NUB(w->scol[k]);
+        in->fog = w->fog;
     } else {
         const struct gl_vtx *x = (const struct gl_vtx *)v;
         memcpy(in->pos, x->pos, sizeof in->pos);
@@ -551,6 +567,8 @@ void gl_tnl_in_imm(const struct gl_context *c, const void *v, int wide, struct g
         in->tc[1][1] = x->tc1[1];
         in->tc[0][2] = in->tc[1][2] = 0.0f;
         in->tc[0][3] = in->tc[1][3] = 1.0f;
+        memcpy(in->scolor, c->scolor, sizeof in->scolor);   /* not in the compact layout: the current ones */
+        in->fog = c->fogcoord;
     }
 }
 

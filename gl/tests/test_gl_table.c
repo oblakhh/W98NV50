@@ -352,31 +352,24 @@ int main(void)
         ((gl_pfn_LoadTransposeMatrixd)gl_ext_table[GL_X_LoadTransposeMatrixd])(m);
         CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines + 1);
     }
-    /* GL 1.4's skeletons (docs/plans/gl14-plan.md 3.3, until their packages
-     * build them): the stub's error and the name the program called, once;
-     * a derived entry (glFogCoordfEXT, glSecondaryColor3ubvEXT) under its
-     * own name. WP1's entries are built: glBlendColor keeps its clamped
-     * colour, no error, nothing logged; WP4's: glPointParameteriv through
-     * its float copy takes the attenuation while the point parameters are
-     * in force (GL_INVALID_ENUM otherwise), nothing logged */
+    /* GL 1.4's entries of the packages (docs/plans/gl14-plan.md 3.3), built:
+     * WP5's derived ones (glFogCoordfEXT, glSecondaryColor3ubvEXT) set the
+     * current values through glFogCoordf and glSecondaryColor3f (table 2.6:
+     * c / 255, alpha 1), no error, nothing logged; WP1's glBlendColor keeps
+     * its clamped colour; WP4's glPointParameteriv through its float copy
+     * takes the attenuation while the point parameters are in force
+     * (GL_INVALID_ENUM otherwise), nothing logged */
     {
-        static const GLubyte ub[3] = { 1, 2, 3 };
+        static const GLubyte ub[3] = { 1, 2, 255 };
         static const GLint iv[3] = { 2, 0, 1 };
-        static const struct { u32 x; const char *line; } sk[] = {
-            { GL_X_FogCoordfEXT, "gl: glFogCoordfEXT not implemented" },
-            { GL_X_SecondaryColor3ubvEXT, "gl: glSecondaryColor3ubvEXT not implemented" },
-        };
-        u32 k, lines;
-        for (k = 0; k < 2; k++) {
-            lines = F.lines;
-            if (k == 0) ((gl_pfn_FogCoordfEXT)gl_ext_table[sk[k].x])(3.0f);
-            else ((gl_pfn_SecondaryColor3ubvEXT)gl_ext_table[sk[k].x])(ub);
-            CHECKF(G(GetError)() == GL_INVALID_OPERATION && F.lines == lines + 1 && strstr(F.last_line, sk[k].line),
-                   "%s", sk[k].line);
-            if (k == 0) ((gl_pfn_FogCoordfEXT)gl_ext_table[sk[k].x])(3.0f);
-            else ((gl_pfn_SecondaryColor3ubvEXT)gl_ext_table[sk[k].x])(ub);
-            CHECKF(G(GetError)() == GL_INVALID_OPERATION && F.lines == lines + 1, "%s once", sk[k].line);
-        }
+        u32 lines = F.lines;
+        ((gl_pfn_FogCoordfEXT)gl_ext_table[GL_X_FogCoordfEXT])(3.0f);
+        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines && C->fogcoord == 3.0f);
+        ((gl_pfn_SecondaryColor3ubvEXT)gl_ext_table[GL_X_SecondaryColor3ubvEXT])(ub);
+        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines && C->scolor[0] == 1.0f / 255.0f &&
+              C->scolor[1] == 2.0f / 255.0f && C->scolor[2] == 1.0f && C->scolor[3] == 1.0f);
+        ((gl_pfn_FogCoordfEXT)gl_ext_table[GL_X_FogCoordfEXT])(0.0f);
+        ((gl_pfn_SecondaryColor3fEXT)gl_ext_table[GL_X_SecondaryColor3fEXT])(0.0f, 0.0f, 0.0f);
         lines = F.lines;
         ((gl_pfn_PointParameteriv)gl_ext_table[GL_X_PointParameteriv])(GL_POINT_DISTANCE_ATTENUATION, iv);
         if (gl_has_point_param())

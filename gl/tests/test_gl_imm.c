@@ -3,12 +3,160 @@
  * sent (GL's number to VERTEX_BEGIN_GL, the whole primitives' vertex
  * count), the vertices in the ring in the layout of gl_int.h with the
  * current colour, the glBegin/glEnd errors, glRect, and the ffmap keys of
- * untextured drawing with the pixel program passing the colour through. */
+ * untextured drawing with the pixel program passing the colour through;
+ * GL 1.4's secondary colour and fog coordinate (docs/plans/gl14-plan.md
+ * WP5, D6): the 72-byte wide layout taken where the program reads either
+ * (the colour sum without lighting, fog from the fog coordinate), each
+ * vertex's own values inside glBegin, the arrays bound at 64 and 68, the
+ * compact layout otherwise, the values' forms and the keys. */
 #include "gltest.h"
 #include "interp/interp.h"
 #include "ir/ir.h"
+#include <math.h>
+#include <stddef.h>
 
 #define S3 NV50_SUBCH_3D
+#define X(name) ((gl_pfn_##name)gl_ext_table[GL_X_##name])
+
+/* the format and offset of the array bound for attribute a of the wide layout drawn last (its stride 72) */
+static int wide_attr(u32 a, u32 fmt, u32 off, u64 base)
+{
+    u32 at = F.last[S3][NV50_3D_VERTEX_ARRAY_ATTRIB(a) / 4], fe = F.last[S3][NV50_3D_VERTEX_ARRAY_FETCH(a) / 4];
+    u64 start = (u64)F.last[S3][NV50_3D_VERTEX_ARRAY_START_HIGH(a) / 4] << 32 | F.last[S3][NV50_3D_VERTEX_ARRAY_START_LOW(a) / 4];
+    return (at & 0x7fffffe0u) == fmt && (at & 15u) == a && (fe & NV50_3D_VERTEX_ARRAY_FETCH_ENABLE) &&
+           (fe & 0xfff) == GL_VTXW_BYTES && start == base + off;
+}
+
+static s32 input_of(u32 sem, u32 idx)
+{
+    u32 k;
+    for (k = 0; gl_scr.vp && k < gl_scr.vp->info.ninput; k++)
+        if (gl_scr.vp->info.in[k].sem == sem && gl_scr.vp->info.in[k].sem_index == idx) return (s32)gl_scr.vp->info.in[k].hw;
+    return -1;
+}
+
+/* GL 1.4's two attributes through immediate mode */
+static void gl14_attrs(void)
+{
+    u32 pass;
+    CHECK(sizeof(struct gl_vtxw) == 72 && offsetof(struct gl_vtxw, scol) == GL_VTXW_SCOL &&
+          offsetof(struct gl_vtxw, fog) == GL_VTXW_FOG);
+    /* the current values: initially (0, 0, 0, 1) and 0; as given, not
+     * clamped; alpha 1; the integer forms by table 2.6 */
+    {
+        GLfloat c[4], f = 9;
+        G(GetFloatv)(GL_CURRENT_SECONDARY_COLOR, c);
+        G(GetFloatv)(GL_CURRENT_FOG_COORDINATE, &f);
+        CHECK(G(GetError)() == GL_NO_ERROR && c[0] == 0 && c[1] == 0 && c[2] == 0 && c[3] == 1 && f == 0);
+        X(SecondaryColor3f)(1.5f, -0.25f, 0.5f);
+        X(FogCoordd)(-12.5);
+        G(GetFloatv)(GL_CURRENT_SECONDARY_COLOR, c);
+        G(GetFloatv)(GL_CURRENT_FOG_COORDINATE, &f);
+        CHECK(c[0] == 1.5f && c[1] == -0.25f && c[2] == 0.5f && c[3] == 1 && f == -12.5f);
+        X(SecondaryColor3b)(127, -128, 0);
+        G(GetFloatv)(GL_CURRENT_SECONDARY_COLOR, c);
+        CHECK(c[0] == 1.0f && c[1] == -1.0f && c[2] == 1.0f / 255.0f);
+        X(SecondaryColor3us)(65535, 0, 32768);
+        G(GetFloatv)(GL_CURRENT_SECONDARY_COLOR, c);
+        CHECK(c[0] == 1.0f && c[1] == 0.0f && fabs(c[2] - 32768.0 / 65535.0) < 1e-7);
+    }
+    for (pass = 0; pass < 4; pass++) {
+        /* 0: the colour sum (COLOR1); 1: fog from the coordinate (FOG0);
+         * 2: both; 3: neither: the compact layout, no such input */
+        u32 k, first;
+        const struct gl_vtxw *w;
+        s32 hs, hf;
+        if (pass == 0 || pass == 2) G(Enable)(GL_COLOR_SUM);
+        if (pass >= 1 && pass <= 2) {
+            X(FogCoordf)(0);
+            G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FOG_COORDINATE);
+            G(Enable)(GL_FOG);
+        }
+        CHECK(G(GetError)() == GL_NO_ERROR);
+        CHECKF((gl_ffmap_needs(C) & (GL_NEED_SCOLOR | GL_NEED_FOG)) ==
+               ((pass == 0 || pass == 2 ? GL_NEED_SCOLOR : 0u) | (pass == 1 || pass == 2 ? GL_NEED_FOG : 0u)),
+               "pass %u: needs %x", pass, gl_ffmap_needs(C));
+        fake_log_reset(&F);
+        G(Begin)(GL_TRIANGLES);
+        for (k = 0; k < 3; k++) {
+            G(Color4ub)(255, (GLubyte)(k * 50), 0, 255);
+            X(SecondaryColor3ub)((GLubyte)(k * 60 + 1), 128, (GLubyte)(255 - k));   /* each vertex its own */
+            X(FogCoordf)((GLfloat)k * 2.5f - 3.0f);
+            G(Vertex2f)((GLfloat)k, 1.0f);
+        }
+        G(End)();
+        G(Flush)();
+        CHECK(G(GetError)() == GL_NO_ERROR && fake_count(&F, S3, NV50_3D_VERTEX_BEGIN_GL) == 1);
+        hs = input_of(IR_SEM_COLOR, 1);
+        hf = input_of(IR_SEM_FOG, 0);
+        first = fake_nth(&F, S3, NV50_3D_VERTEX_BUFFER_FIRST, 0);
+        if (pass == 3) {
+            CHECK(hs < 0 && hf < 0 && first != 0);      /* the compact layout in the ring */
+            continue;
+        }
+        CHECKF((hs >= 0) == (pass != 1) && (hf >= 0) == (pass != 0), "pass %u: inputs %d %d", pass, hs, hf);
+        CHECK(first == 0);                  /* the wide layout: the draw's own address */
+        {
+            u32 a, base_a = 99;
+            u64 base = 0;
+            for (a = 0; a < 16; a++) {      /* the position's array gives the vertices' address */
+                u32 at = F.last[S3][NV50_3D_VERTEX_ARRAY_ATTRIB(a) / 4];
+                if ((s32)a == input_of(IR_SEM_POSITION, 0) && !(at & NV50_3D_VERTEX_ARRAY_ATTRIB_CONST)) {
+                    base = (u64)F.last[S3][NV50_3D_VERTEX_ARRAY_START_HIGH(a) / 4] << 32 |
+                           F.last[S3][NV50_3D_VERTEX_ARRAY_START_LOW(a) / 4];
+                    base_a = a;
+                }
+            }
+            CHECK(base_a != 99 && wide_attr(base_a, NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32_32_32 |
+                                                     NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT, GL_VTXW_POS, base));
+            if (hs >= 0)
+                CHECK(wide_attr((u32)hs, NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM,
+                                GL_VTXW_SCOL, base));
+            if (hf >= 0)
+                CHECK(wide_attr((u32)hf, NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT,
+                                GL_VTXW_FOG, base));
+            w = (const struct gl_vtxw *)fake_cpu(&F, base);
+            CHECK(w != NULL);
+            for (k = 0; w && k < 3; k++) {
+                CHECKF(w[k].scol[0] == k * 60 + 1 && w[k].scol[1] == 128 && w[k].scol[2] == 255 - k && w[k].scol[3] == 255 &&
+                       w[k].fog == (GLfloat)k * 2.5f - 3.0f && w[k].col[1] == k * 50 && w[k].pos[0] == (GLfloat)k,
+                       "pass %u vertex %u", pass, k);
+                /* and the fake's fetch delivers them */
+                if (hs >= 0) CHECK(F.draw.attr[k][hs][0] == (float)(k * 60 + 1) / 255.0f && F.draw.attr[k][hs][1] == 128.0f / 255.0f);
+                if (hf >= 0) CHECK(F.draw.attr[k][hf][0] == (GLfloat)k * 2.5f - 3.0f);
+            }
+        }
+        G(Disable)(GL_COLOR_SUM);
+        G(Disable)(GL_FOG);
+        G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FRAGMENT_DEPTH);
+    }
+    /* under lighting the colour sum's secondary colour is the lit one: the
+     * vertex's own is not read (the normal makes it wide all the same) */
+    G(Enable)(GL_COLOR_SUM);
+    G(Enable)(GL_LIGHTING);
+    CHECK(!(gl_ffmap_needs(C) & GL_NEED_SCOLOR));
+    {
+        struct ffvs_key vk;
+        struct ffps_key pk;
+        gl_ffmap_keys(C, &vk, &pk);
+        CHECK(!vk.has_specular && !pk.specular_add);    /* GL_SINGLE_COLOR: no secondary colour at all */
+        G(Disable)(GL_LIGHTING);
+        gl_ffmap_keys(C, &vk, &pk);
+        CHECK(vk.has_specular && pk.specular_add && !vk.lighting);
+        G(Disable)(GL_COLOR_SUM);
+        gl_ffmap_keys(C, &vk, &pk);
+        CHECK(!vk.has_specular && !pk.specular_add);
+        G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FOG_COORDINATE);
+        G(Enable)(GL_FOG);
+        gl_ffmap_keys(C, &vk, &pk);
+        CHECK(vk.fog == FFVS_FOG_DEPTH && vk.fog_eye == FFVS_FOGEYE_COORD && pk.fog_abs == 0);
+        G(Disable)(GL_FOG);
+        G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FRAGMENT_DEPTH);
+    }
+    X(SecondaryColor3f)(0, 0, 0);
+    X(FogCoordf)(0);
+    CHECK(G(GetError)() == GL_NO_ERROR);
+}
 
 static u32 whole(GLenum p, u32 n)
 {
@@ -26,6 +174,7 @@ static u32 whole(GLenum p, u32 n)
 int main(void)
 {
     u32 p, n;
+    setup_opts = GL_OPT_EXT_TEST;       /* GL 1.4's rows pending: their entries and enums */
     CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     /* every type with 1..9 vertices */
     for (p = GL_POINTS; p <= GL_POLYGON; p++)
@@ -122,6 +271,7 @@ int main(void)
         CHECK(v[0].pos[0] == 1 && v[0].pos[1] == 2 && v[1].pos[0] == 3 && v[1].pos[1] == 2 && v[2].pos[0] == 3 &&
               v[2].pos[1] == 4 && v[3].pos[0] == 1 && v[3].pos[1] == 4);
     }
+    gl14_attrs();
     /* errors */
     G(Begin)(GL_POLYGON + 1);
     CHECK(G(GetError)() == GL_INVALID_ENUM);

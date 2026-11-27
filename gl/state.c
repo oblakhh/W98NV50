@@ -583,7 +583,11 @@ void gli_StencilMask(struct gl_context *c, GLuint mask)
  * caps.c has the extension). The colour is clamped to [0, 1] as it is
  * kept; a negative density is GL_INVALID_VALUE; GL_FOG_INDEX is kept for
  * colour-index mode, which no pixel format has. The fog itself is the
- * generators' table fog on GL's eye distance (ffmap.c). */
+ * generators' table fog on GL's eye distance (ffmap.c). GL 1.4's
+ * GL_FOG_COORDINATE_SOURCE (3.10, while gl_has_fogcoord: GL_EXT_fog_coord's
+ * row or version 14): GL_FOG_COORDINATE or GL_FRAGMENT_DEPTH, any other
+ * value GL_INVALID_ENUM (Mesa's fog.c); the program's fog input and the
+ * immediate layout follow it (ffmap.c). */
 static void fog(struct gl_context *c, GLenum pname, const GLfloat *v)
 {
     struct gl_state *s = &c->st;
@@ -625,6 +629,12 @@ static void fog(struct gl_context *c, GLenum pname, const GLfloat *v)
         if (!gl_caps_has_ext("GL_NV_fog_distance")) break;
         if (e != GL_EYE_RADIAL_NV && e != GL_EYE_PLANE && e != GL_EYE_PLANE_ABSOLUTE_NV) break;
         s->fog_dist = e;
+        c->dirty |= GL_D_PROG;
+        return;
+    case GL_FOG_COORDINATE_SOURCE:
+        if (!gl_has_fogcoord()) break;
+        if (e != GL_FOG_COORDINATE && e != GL_FRAGMENT_DEPTH) break;
+        s->fog_src = e;
         c->dirty |= GL_D_PROG;
         return;
     }

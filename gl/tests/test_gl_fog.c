@@ -16,7 +16,13 @@
  *   - what a draw sends: the programs' keys with fog and without;
  *   - GL_NV_fog_distance (pending, GL_OPT_EXT_TEST): its state, its
  *     errors, the factor per pixel in each of its three modes, and its
- *     enums refused while caps.c does not report it. */
+ *     enums refused while caps.c does not report it;
+ *   - GL 1.4's fog coordinate (3.10; GL_EXT_fog_coord pending under
+ *     GL_OPT_EXT_TEST): GL_FOG_COORDINATE_SOURCE's state, forms, errors and
+ *     its refusal while not in force; the keys; the factor per pixel from
+ *     the vertices' fog coordinates interpolated as they are (negative
+ *     ones, one crossing 0), whatever GL_NV_fog_distance's mode, under a
+ *     frustum (perspective-correct) and an orthographic projection. */
 #include "gltest.h"
 #include "interp/interp.h"
 #include "frontend/ffconst.h"
@@ -184,6 +190,8 @@ static void pp_free(struct pp *p)
 /* a vertex's outputs: clip position, colour, fog, the two coordinates */
 struct vo { float pos[4], col[4], fog, tc[2][4]; };
 
+static float vs_fogcoord;               /* the vertex's fog coordinate run_vs gives the program (GL 1.4) */
+
 static int run_vs(struct pp *p, const double o[3], const float col[4], struct vo *out)
 {
     struct sh_interp_io io;
@@ -201,6 +209,9 @@ static int run_vs(struct pp *p, const double o[3], const float col[4], struct vo
             memcpy(io.inputs[i], col, 16);
         } else if (s->usage == IR_SEM_TEXCOORD) {
             io.inputs[i][0] = io.inputs[i][1] = 0.5f;
+            io.inputs[i][3] = 1.0f;
+        } else if (s->usage == IR_SEM_FOG) {
+            io.inputs[i][0] = vs_fogcoord;
             io.inputs[i][3] = 1.0f;
         }
     }
@@ -491,6 +502,149 @@ static void fog_dist(void)
     CHECK(err() == GL_NO_ERROR);
 }
 
+/* ------------------------------------------------------------ GL 1.4's fog coordinate */
+
+/* triangle ov with fog coordinates fcv under the current matrices: the
+ * pixel program on the fragments' interpolated inputs against GL's fog of
+ * the interpolated coordinate as it is (3.10) */
+static void tri_fogcoord(const char *what, const double (*ov)[3], const double *fcv, GLenum mode, double s, double e,
+                         double dens)
+{
+    static const float col[4] = { 0.9f, 0.3f, 0.6f, 0.75f };
+    struct pp p;
+    struct vo v[3];
+    u32 i, a, b, bad = 0, n = 0;
+    if (pp_build(&p)) return;
+    CHECKF(p.vk.fog == FFVS_FOG_DEPTH && p.vk.fog_eye == FFVS_FOGEYE_COORD && p.pk.fog_abs == 0 &&
+           ir_find_input(&p.vs, IR_SEM_FOG, 0) >= 0, "%s: the keys", what);
+    for (i = 0; i < 3; i++) {
+        vs_fogcoord = (float)fcv[i];
+        if (run_vs(&p, ov[i], col, &v[i])) { pp_free(&p); return; }
+        CHECKF(v[i].fog == (float)fcv[i], "%s: FOG0 of vertex %u: %f", what, i, v[i].fog);
+    }
+    vs_fogcoord = 0;
+    for (a = 0; a <= 8; a++)
+        for (b = 0; a + b <= 8; b++) {
+            double l[3], w[3], sw = 0, c = 0, fr, want[4];
+            struct vo in;
+            float got[4];
+            u32 k;
+            l[0] = a / 8.0; l[1] = b / 8.0; l[2] = 1 - l[0] - l[1];
+            for (k = 0; k < 3; k++) { w[k] = l[k] / v[k].pos[3]; sw += w[k]; }
+            for (k = 0; k < 3; k++) w[k] /= sw;
+            memset(&in, 0, sizeof in);
+            for (k = 0; k < 3; k++) {
+                in.fog += (float)(w[k] * v[k].fog);
+                c += w[k] * fcv[k];
+            }
+            memcpy(in.col, v[0].col, sizeof in.col);
+            if (run_ps(&p, &in, NULL, NULL, got)) { pp_free(&p); return; }
+            fr = ref_f(mode, c, s, e, dens);
+            for (k = 0; k < 3; k++) want[k] = fr * in.col[k] + (1 - fr) * C->st.fog_color[k];
+            want[3] = in.col[3];
+            for (k = 0; k < 4; k++)
+                if (fabs(got[k] - want[k]) > 2e-4) {
+                    if (bad++ < 3)
+                        fprintf(stderr, "  %s: mode %x at (%u, %u)/8: c %.4f f %.4f, component %u is %.5f, GL says %.5f\n",
+                                what, mode, a, b, c, fr, k, got[k], want[k]);
+                }
+            n++;
+        }
+    CHECKF(bad == 0, "%s: mode %x: %u of %u fragments off", what, mode, bad, n);
+    nfrag += n;
+    pp_free(&p);
+}
+
+static void fog_coord(void)
+{
+    static const GLenum modes[3] = { GL_LINEAR, GL_EXP, GL_EXP2 };
+    static const double tri[3][3] = { { -6, -2, -1.5 }, { 6, -2, -1.5 }, { 6, -2, -40 } };
+    static const double fc[4][3] = { { 1.0, 12.0, 30.0 }, { -8.0, 2.5, 6.0 }, { -3.0, -0.5, -9.0 }, { 40.0, 0.0, 4.0 } };
+    static const GLfloat fcol[4] = { 0.25f, 0.5f, 0.75f, 0.0f };
+    GLint iv[2];
+    GLfloat fv[2];
+    u32 i, j;
+    /* the state (1.4 table 6.8): GL_FRAGMENT_DEPTH at first, the four forms, glGet */
+    G(GetIntegerv)(GL_FOG_COORDINATE_SOURCE, iv);
+    CHECK(err() == GL_NO_ERROR && iv[0] == GL_FRAGMENT_DEPTH);
+    G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FOG_COORDINATE);
+    G(GetIntegerv)(GL_FOG_COORDINATE_SOURCE, iv);
+    CHECK(iv[0] == GL_FOG_COORDINATE);
+    G(Fogf)(GL_FOG_COORDINATE_SOURCE, (GLfloat)GL_FRAGMENT_DEPTH);
+    G(GetIntegerv)(GL_FOG_COORDINATE_SOURCE, iv);
+    CHECK(iv[0] == GL_FRAGMENT_DEPTH);
+    iv[0] = GL_FOG_COORDINATE;
+    G(Fogiv)(GL_FOG_COORDINATE_SOURCE, iv);
+    G(GetFloatv)(GL_FOG_COORDINATE_SOURCE, fv);
+    CHECK(fv[0] == (GLfloat)GL_FOG_COORDINATE);
+    fv[0] = (GLfloat)GL_FRAGMENT_DEPTH;
+    G(Fogfv)(GL_FOG_COORDINATE_SOURCE, fv);
+    G(GetIntegerv)(GL_FOG_COORDINATE_SOURCE, iv);
+    CHECK(err() == GL_NO_ERROR && iv[0] == GL_FRAGMENT_DEPTH);
+    /* other values, inside glBegin: refused, the state kept */
+    G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_EYE_PLANE);
+    CHECK(err() == GL_INVALID_ENUM);
+    G(Fogi)(GL_FOG_COORDINATE_SOURCE, 0);
+    CHECK(err() == GL_INVALID_ENUM);
+    G(Begin)(GL_POINTS);
+    G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FOG_COORDINATE);
+    G(End)();
+    CHECK(err() == GL_INVALID_OPERATION);
+    G(GetIntegerv)(GL_FOG_COORDINATE_SOURCE, iv);
+    CHECK(iv[0] == GL_FRAGMENT_DEPTH);
+    /* the factor per pixel: a floor's fog coordinates, increasing, negative
+     * ones, crossing 0, beyond the end; a frustum, the source set */
+    G(Disable)(GL_DITHER);
+    G(MatrixMode)(GL_PROJECTION);
+    G(LoadIdentity)();
+    G(Frustum)(-1.0, 1.0, -0.75, 0.75, 1.0, 60.0);
+    G(MatrixMode)(GL_MODELVIEW);
+    G(LoadIdentity)();
+    G(Enable)(GL_FOG);
+    G(Fogfv)(GL_FOG_COLOR, fcol);
+    G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FOG_COORDINATE);
+    for (i = 0; i < 3; i++) {
+        G(Fogi)(GL_FOG_MODE, (GLint)modes[i]);
+        G(Fogf)(GL_FOG_START, i == 0 ? -10.0f : 2.0f);    /* LINEAR from -10: negative coordinates fog less */
+        G(Fogf)(GL_FOG_END, 30.0f);
+        G(Fogf)(GL_FOG_DENSITY, modes[i] == GL_EXP ? 0.12f : 0.06f);
+        for (j = 0; j < 4; j++)
+            tri_fogcoord("the fog coordinate", tri, fc[j], modes[i], i == 0 ? -10.0 : 2.0, 30.0,
+                         modes[i] == GL_EXP ? 0.12 : 0.06);
+    }
+    /* GL_NV_fog_distance's mode plays no part (the fragment depth's) */
+    C->st.fog_dist = GL_EYE_RADIAL_NV;
+    C->dirty |= GL_D_PROG;
+    tri_fogcoord("the fog coordinate, radial distance mode", tri, fc[1], GL_EXP2, 2.0, 30.0, 0.06);
+    C->st.fog_dist = GL_EYE_PLANE;
+    tri_fogcoord("the fog coordinate, plane distance mode", tri, fc[2], GL_EXP2, 2.0, 30.0, 0.06);
+    C->st.fog_dist = GL_EYE_PLANE_ABSOLUTE_NV;
+    /* orthographic: the same */
+    G(MatrixMode)(GL_PROJECTION);
+    G(LoadIdentity)();
+    G(Ortho)(-8.0, 8.0, -6.0, 6.0, -50.0, 50.0);
+    G(MatrixMode)(GL_MODELVIEW);
+    G(Fogi)(GL_FOG_MODE, GL_LINEAR);
+    G(Fogf)(GL_FOG_START, -10.0f);
+    tri_fogcoord("the fog coordinate, orthographic", tri, fc[1], GL_LINEAR, -10.0, 30.0, 0.06);
+    {
+        struct ffvs_key vk;
+        struct ffps_key pk;
+        G(Disable)(GL_FOG);
+        gl_ffmap_keys(C, &vk, &pk);
+        CHECK(vk.fog == FFVS_FOG_NONE && vk.fog_eye == 0 && pk.fog == FFPS_FOG_NONE);   /* fog off: nothing */
+    }
+    G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FRAGMENT_DEPTH);
+    G(Fogi)(GL_FOG_MODE, GL_EXP);
+    G(Fogf)(GL_FOG_DENSITY, 1.0f);
+    G(Fogf)(GL_FOG_START, 0.0f);
+    G(Fogf)(GL_FOG_END, 1.0f);
+    G(MatrixMode)(GL_PROJECTION);
+    G(LoadIdentity)();
+    G(MatrixMode)(GL_MODELVIEW);
+    CHECK(err() == GL_NO_ERROR);
+}
+
 /* ------------------------------------------------------------ a draw */
 
 static void fog_draw(void)
@@ -531,6 +685,18 @@ int main(void)
     fog_keys();
     fog_pixels();
     fog_draw();
+    /* GL 1.4's fog source only while its row or version is in force (none at 1.3: refused) */
+    {
+        int fcd = gl_has_fogcoord();
+        iv[0] = 9;
+        G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FOG_COORDINATE);
+        CHECK(err() == (fcd ? GL_NO_ERROR : GL_INVALID_ENUM));
+        G(GetIntegerv)(GL_FOG_COORDINATE_SOURCE, iv);
+        CHECK(fcd ? err() == GL_NO_ERROR && iv[0] == GL_FOG_COORDINATE : err() == GL_INVALID_ENUM && iv[0] == 9);
+        G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FRAGMENT_DEPTH);
+        (void)err();
+        iv[0] = 9;
+    }
     /* GL_NV_fog_distance's enums only while caps.c reports it (rule 1) */
     {
         int nv = gl_caps_has_ext("GL_NV_fog_distance");
@@ -545,8 +711,9 @@ int main(void)
     setup_opts = GL_OPT_EXT_TEST;
     CHECK(setup(32, 32, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     fog_dist();
+    fog_coord();
     CHECK(F.bad_headers == 0);
     teardown();
-    printf("test_gl_fog: %u fragments against GL 1.1's fog and GL_NV_fog_distance's\n", nfrag);
+    printf("test_gl_fog: %u fragments against GL 1.1's fog, GL_NV_fog_distance's and GL 1.4's fog coordinate\n", nfrag);
     return done("test_gl_fog");
 }

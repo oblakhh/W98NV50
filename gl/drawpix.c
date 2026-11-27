@@ -14,9 +14,12 @@
  * glBitmap (3.7): no texture. The bitmap is unpacked under the unpack
  * state (no transfer operations), its lower left corner is at
  * (floor(x_rp - x_orig), floor(y_rp - y_orig)), and each run of set bits
- * of a row is one quad of the raster colour, textured by the program's
- * units at the constant raster texture coordinates. Then the position
- * moves by (xmove, ymove).
+ * of a row is one quad of the raster colour (and, GL 1.4, the raster
+ * secondary colour, which the colour sum adds as for any fragment),
+ * textured by the program's units at the constant raster texture
+ * coordinates. Then the position moves by (xmove, ymove). Pixel
+ * rectangles have no secondary colour (3.6.4: the group's colour); both
+ * take the raster distance as their fog coordinate (meta.c).
  *
  * glDrawPixels of colours and colour indices (3.6.4): the rows are
  * unpacked and transferred by the CPU (pixel.c) into the context's
@@ -530,6 +533,11 @@ void gli_Bitmap(struct gl_context *c, GLsizei width, GLsizei height, GLfloat xor
         if (gl_vbuf_reserve(c, QUADS * 4)) return;
         v = (struct gl_vtxw *)c->vbuf;
         gl_meta_begin(c, &m, 0, NULL, rp->win[2], rp->dist);
+        /* GL 1.4 3.7: the fragments have the raster position's data, its
+         * secondary colour too (gl_meta_begin: under lighting the colour
+         * sum adds it); before 1.4 the raster position has none */
+        if (gl_has_scolor())
+            for (k = 0; k < 4; k++) m.scol[k] = gl_ubyte(rp->scolor[k]);
         for (j = y0 < 0 ? -y0 : 0; j < height && y0 + j < H; j++) {
             u32 bit;
             const u8 *row = gl_px_row(&c->unpack, (u32)width, (u32)height, GL_COLOR_INDEX, GL_BITMAP, bitmap, (u32)j, &bit);

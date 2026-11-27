@@ -79,18 +79,25 @@ struct gl_vtx {
 /* The wide immediate layout (G21), for the primitives whose vertex program
  * reads more than the compact one has (ffmap.c gl_ffmap_needs: a normal
  * for lighting): the colour as above, the current normal, and the four
- * texture coordinates (s, t, r, q) of each unit as given */
+ * texture coordinates (s, t, r, q) of each unit as given; GL 1.4's
+ * secondary colour as the colour is (unsigned bytes, clamped, its alpha
+ * kept and unused: 3.9) and fog coordinate as given (2.7;
+ * docs/plans/gl14-plan.md D6: 72 bytes) */
 struct gl_vtxw {
     GLfloat pos[4];
     GLubyte col[4];
     GLfloat nrm[3];
     GLfloat tc[2][4];               /* GL_TEX_UNITS */
+    GLubyte scol[4];
+    GLfloat fog;
 };
-#define GL_VTXW_BYTES 64u
+#define GL_VTXW_BYTES 72u
 #define GL_VTXW_POS    0u
 #define GL_VTXW_COL   16u
 #define GL_VTXW_NRM   20u
 #define GL_VTXW_TC(u) (32u + 16u * (u))
+#define GL_VTXW_SCOL  64u
+#define GL_VTXW_FOG   68u
 /* most vertices of a wide primitive: one ring segment less the alignment */
 #define GL_VTXW_MAX  ((GL_RING_SIZE / GL_RING_SEGS - 256u) / GL_VTXW_BYTES)
 typedef char gl_vtxw_size_check[sizeof(struct gl_vtxw) == GL_VTXW_BYTES ? 1 : -1];
@@ -138,8 +145,8 @@ enum gl_cap {
      * buffers (hwstate.c's GL_D_MS; docs/history/plans/msaa-plan.md WP2) */
     GLC_TEXTURE_3D, GLC_MULTISAMPLE, GLC_SAMPLE_ALPHA_TO_COVERAGE, GLC_SAMPLE_ALPHA_TO_ONE, GLC_SAMPLE_COVERAGE,
     /* GL 1.4 (docs/plans/gl14-plan.md 3.5): GL_COLOR_SUM (GL_FOG_BIT and
-     * GL_ENABLE_BIT, 1.4 table 6.9), mapped by gl_has_scolor; WP5 adds it to
-     * GLC_DRAWN_MASK */
+     * GL_ENABLE_BIT, 1.4 table 6.9), mapped by gl_has_scolor; drawn (WP5:
+     * ffmap.c, the generators' specular add) */
     GLC_COLOR_SUM,
     GLC_COUNT,                     /* the enables of gl_state.en and unit_en (u64 words: at most 64) */
     /* the evaluator map enables (5.1; GL_ENABLE_BIT, GL_EVAL_BIT): bits of
@@ -157,11 +164,12 @@ enum gl_cap {
  * GL 1.2's WP3: GL_TEXTURE_3D (tex.c); GL 1.3's WP6: the four multisample
  * enables, which have no effect without a multisample buffer (1.3 3.2.1,
  * 4.1.3) and have one on a pixel format's sample buffers
- * (docs/history/plans/msaa-plan.md WP2, hwstate.c): nothing to log */
+ * (docs/history/plans/msaa-plan.md WP2, hwstate.c): nothing to log;
+ * GL 1.4's WP5: GL_COLOR_SUM (ffmap.c) */
 #define GLC_DRAWN_MASK ((1ull << GLC_AUTO_NORMAL) | (1ull << GLC_LINE_STIPPLE) | (1ull << GLC_POLYGON_STIPPLE) | \
                         (1ull << GLC_POLYGON_SMOOTH) | (1ull << GLC_COLOR_LOGIC_OP) | (1ull << GLC_TEXTURE_3D) | \
                         (1ull << GLC_MULTISAMPLE) | (1ull << GLC_SAMPLE_ALPHA_TO_COVERAGE) | \
-                        (1ull << GLC_SAMPLE_ALPHA_TO_ONE) | (1ull << GLC_SAMPLE_COVERAGE))
+                        (1ull << GLC_SAMPLE_ALPHA_TO_ONE) | (1ull << GLC_SAMPLE_COVERAGE) | (1ull << GLC_COLOR_SUM))
 #define GLC_UNDRAWN(i) ((i) >= GLC_FIRST_UNIMPL && (i) < GLC_COUNT && !((GLC_DRAWN_MASK >> (i)) & 1))
 #define GLC_EVAL_BIT(cap) (1u << ((cap) - GLC_MAP1_COLOR_4))
 /* en, unit_en and gl_scr.cap_logged have a bit for each cap below GLC_COUNT,
@@ -380,8 +388,7 @@ struct gl_cattrib_entry;
 /* the client arrays (GL 1.1 2.8): one texture coordinate array a unit, the
  * last ones (a >= GL_ARR_TEX0 is a texture coordinate array). GL 1.4's
  * secondary colour and fog coordinate arrays (2.8; docs/plans/gl14-plan.md
- * 3.5, WP5: GL_CLIENT_VERTEX_ARRAY_BIT, glInterleavedArrays turns them
- * off) stay off until WP5 takes their pointers and enables */
+ * WP5: GL_CLIENT_VERTEX_ARRAY_BIT, glInterleavedArrays turns them off) */
 enum gl_arr { GL_ARR_VERTEX = 0, GL_ARR_NORMAL, GL_ARR_COLOR, GL_ARR_INDEX, GL_ARR_EDGE, GL_ARR_SCOLOR, GL_ARR_FOG,
               GL_ARR_TEX0, GL_ARR_COUNT = GL_ARR_TEX0 + GL_TEX_UNITS };
 struct gl_array {
@@ -1180,6 +1187,9 @@ struct gl_arr_elem {
     GLfloat index;
     GLboolean edge;
     GLfloat tc[GL_TEX_UNITS][4];    /* (s, t, r, q), (s, 0, 0, 1) for one component */
+    GLfloat scolor[4];              /* GL 1.4: the secondary colour normalised as glSecondaryColor does, not
+                                     * clamped, alpha 1 */
+    GLfloat fog;                    /* GL 1.4: the fog coordinate as given */
 };
 void gl_arr_element(const struct gl_context *c, u32 i, struct gl_arr_elem *out);
 
@@ -1193,18 +1203,22 @@ struct gl_tnl_in {
     GLfloat color[4];               /* as given (the lit colour is clamped, 2.13.6) */
     GLfloat normal[3];
     GLfloat tc[GL_TEX_UNITS][4];
+    GLfloat scolor[4];              /* GL 1.4's secondary colour as given (2.7) */
+    GLfloat fog;                    /* GL 1.4's fog coordinate (2.7) */
 };
 struct gl_tnl_out {
     GLfloat eye[4], clip[4];        /* eye and clip coordinates */
     GLfloat color[2][4];            /* the front and the back (primary) colour, clamped; without two-sided
                                      * lighting the back one is the front one. Under
                                      * GL_SEPARATE_SPECULAR_COLOR without the specular term (1.2 2.13.1) */
-    GLfloat spec[2][4];             /* the front and the back secondary colour, clamped: the specular term
-                                     * under lighting with GL_SEPARATE_SPECULAR_COLOR, else 0; alpha 0 */
+    GLfloat spec[2][4];             /* the front and the back secondary colour, clamped: under lighting the
+                                     * specular term with GL_SEPARATE_SPECULAR_COLOR, else 0, alpha 0;
+                                     * without lighting the input's (GL 1.4 2.13.1), alpha too */
     GLfloat tc[GL_TEX_UNITS][4];    /* after generation and the texture matrix, of every unit (also one
                                      * that samples nothing: 2.12's raster coordinates) */
     GLfloat dist;                   /* the fog distance by GL_FOG_DISTANCE_MODE_NV, GL 1.1's |z_eye| by
-                                     * default (fog, GL_CURRENT_RASTER_DISTANCE) */
+                                     * default; the input's fog coordinate under GL 1.4's
+                                     * GL_FOG_COORDINATE source (3.10, 2.12) (fog, GL_CURRENT_RASTER_DISTANCE) */
     GLfloat win[4];                 /* window x, y (GL's: the origin lower left), z in the depth range, and
                                      * the clip w; 0 while the vertex is outside the view volume */
     u32 clipmask;                   /* GL_TNL_CLIP_*: the planes the vertex is outside of; 0: inside */
@@ -1342,10 +1356,13 @@ struct gl_meta {
     GLfloat lod_bias0;
     u32 flags;
     GLfloat dist;
+    GLubyte scol[4];                /* the quads' secondary colour (GL 1.4 3.9): gl_meta_begin's 0, glBitmap's
+                                     * the raster secondary colour (3.7) */
 };
 #define GL_META_TEX 1u              /* unit 0 samples `tex` with GL_REPLACE, the other units are off */
 /* From here to gl_meta_end a vertex (x, y) is window position (x, y) at
- * window depth z and eye distance dist (fog), whatever the program's
+ * window depth z and eye distance dist (fog; also its fog coordinate, GL
+ * 1.4's 3.6.4 and 3.7: the raster distance), whatever the program's
  * matrices, viewport and depth range are; lighting, coordinate
  * generation, texture matrices, clip planes, culling, polygon modes,
  * offset, stipple and smoothing are off; the tests, blending, masks, fog
@@ -1356,7 +1373,8 @@ struct gl_meta {
 void gl_meta_begin(struct gl_context *c, struct gl_meta *m, u32 flags, struct gl_texobj *tex, GLfloat z, GLfloat dist);
 void gl_meta_end(struct gl_context *c, struct gl_meta *m);
 /* a vertex of the wide layout at window (x, y) with colour col (RGBA
- * bytes) and each unit's coordinates tc[unit] (NULL: (0, 0, 0, 1)) */
+ * bytes), each unit's coordinates tc[unit] (NULL: (0, 0, 0, 1)), the
+ * secondary colour m->scol and the fog coordinate dist */
 void gl_meta_vertex(const struct gl_meta *m, struct gl_vtxw *v, GLfloat x, GLfloat y, const GLubyte *col,
                     const GLfloat (*tc)[4]);
 /* draws n vertices (4 a quad); qmask: the units whose q is not 1 */
@@ -1487,6 +1505,8 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s);
 /* what the vertex program reads beyond the compact immediate layout, from
  * the state alone: the immediate mode takes the wide layout for it */
 #define GL_NEED_NORMAL   0x01u
+#define GL_NEED_SCOLOR   0x02u              /* GL 1.4's secondary colour: GL_COLOR_SUM without lighting (3.9) */
+#define GL_NEED_FOG      0x04u              /* GL 1.4's fog coordinate: fog from GL_FOG_COORDINATE (3.10) */
 #define GL_NEED_TC4(u)   (0x10u << (u))     /* unit u's r and q: generation, its texture matrix */
 u32  gl_ffmap_needs(const struct gl_context *c);
 /* the draw's units whose coordinates may have a q other than 1 (imm.c,

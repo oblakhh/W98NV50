@@ -226,6 +226,7 @@ static void constants(struct gl_context *c, u32 dirty)
 #define FMT_F2  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
 #define FMT_F3  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
 #define FMT_UB4 (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM)   /* R, G, B, A */
+#define FMT_F1  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
 #define FMT_CONST 0x7e080010u           /* FLOAT 32_32_32_32 CONST: the latest VTX_ATTR value (g3d_init) */
 
 /* where the immediate layout has a program input: its offset and format */
@@ -245,17 +246,23 @@ static int layout_w(u32 sem, u32 idx, u32 *off, u32 *fmt)
     if (sem == IR_SEM_COLOR && idx == 0) { *off = GL_VTXW_COL; *fmt = FMT_UB4; return 1; }
     if (sem == IR_SEM_NORMAL && idx == 0) { *off = GL_VTXW_NRM; *fmt = FMT_F3; return 1; }
     if (sem == IR_SEM_TEXCOORD && idx < GL_TEX_UNITS) { *off = GL_VTXW_TC(idx); *fmt = FMT_F4; return 1; }
+    if (sem == IR_SEM_COLOR && idx == 1) { *off = GL_VTXW_SCOL; *fmt = FMT_UB4; return 1; }   /* GL 1.4 */
+    if (sem == IR_SEM_FOG && idx == 0) { *off = GL_VTXW_FOG; *fmt = FMT_F1; return 1; }
     return 0;
 }
 
 /* The program's inputs from a layout at `base` with `stride` (the compact
  * one over the whole ring, the wide one over a draw's n vertices: `end`
  * its last byte). An input the layout lacks is a constant: the current
- * normal for a normal, else (0, 0, 0, 1) */
+ * normal for a normal, the current secondary colour (in bytes, as the
+ * wide layout has it) and fog coordinate for GL 1.4's two (which a
+ * program reads only from the wide layout: imm.c, gl_ffmap_needs), else
+ * (0, 0, 0, 1) */
 static void bind_arrays(const struct gl_context *c, const struct gl_prog *vp, int wide, gpu_addr base, u64 end)
 {
     struct pb *p = gl_scr.pb;
-    u32 attrib[16], aoff[16], on = 0, input = 0, normal = 0, a, k;
+    u32 attrib[16], aoff[16], on = 0, input = 0, a, k;
+    GLfloat kv[16][4];
     u32 stride = wide ? GL_VTXW_BYTES : GL_VTX_BYTES;
     for (a = 0; a < 16; a++) attrib[a] = FMT_CONST;
     for (k = 0; k < vp->info.ninput; k++) {
@@ -267,8 +274,17 @@ static void bind_arrays(const struct gl_context *c, const struct gl_prog *vp, in
             attrib[a] = fmt | a;        /* array a, offset 0 */
             aoff[a] = off;
             on |= 1u << a;
-        } else if (sem == IR_SEM_NORMAL) {
-            normal |= 1u << a;
+            continue;
+        }
+        kv[a][0] = kv[a][1] = kv[a][2] = 0.0f;
+        kv[a][3] = 1.0f;
+        if (sem == IR_SEM_NORMAL) {
+            memcpy(kv[a], c->normal, sizeof c->normal);
+        } else if (sem == IR_SEM_COLOR && idx == 1) {
+            u32 q;
+            for (q = 0; q < 4; q++) kv[a][q] = GL_NUB(gl_ubyte(c->scolor[q]));
+        } else if (sem == IR_SEM_FOG) {
+            kv[a][0] = c->fogcoord;
         }
     }
     pb_space(p, 20 + 16 * 8);
@@ -278,12 +294,11 @@ static void bind_arrays(const struct gl_context *c, const struct gl_prog *vp, in
         if (!(on & (1u << a))) {
             pb_method1(p, S3D, NV50_3D_VERTEX_ARRAY_FETCH(a), 0);
             if (input & (1u << a)) {    /* an input the layout lacks */
-                int n = (normal >> a) & 1;
                 pb_begin(p, S3D, NV50_3D_VTX_ATTR_4F_X(a), 4);
-                pb_push(p, n ? gl_fui(c->normal[0]) : 0);
-                pb_push(p, n ? gl_fui(c->normal[1]) : 0);
-                pb_push(p, n ? gl_fui(c->normal[2]) : 0);
-                pb_push(p, gl_fui(1.0f));
+                pb_push(p, gl_fui(kv[a][0]));
+                pb_push(p, gl_fui(kv[a][1]));
+                pb_push(p, gl_fui(kv[a][2]));
+                pb_push(p, gl_fui(kv[a][3]));
             }
             continue;
         }

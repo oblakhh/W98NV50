@@ -23,7 +23,15 @@
  *     polygon modes, polygon offset, the polygon stipple and polygon
  *     smoothing off: none of them applies to these fragments;
  *   - with GL_META_TEX: unit 0 sampling `tex` with GL_REPLACE and the
- *     other units off (a pixel rectangle's image, D1).
+ *     other units off (a pixel rectangle's image, D1);
+ *   - GL 1.4's secondary colour and fog coordinate (3.6.4, 3.7, 3.9,
+ *     3.10): every vertex has the secondary colour m->scol (0; glBitmap
+ *     sets the raster secondary colour) and the fog coordinate dist (the
+ *     raster distance, which fog reads under GL_FOG_COORDINATE as under
+ *     the fragment depth); where lighting was on with the separate
+ *     specular colour, GL_COLOR_SUM is on instead (3.9: the colour sum is
+ *     applied under lighting whatever the enable says), so the quads'
+ *     secondary colour is added as GL adds a lit one.
  * Everything else is the program's: the tests, blending, masks, fog, the
  * logic operation, and without GL_META_TEX its texture units, which
  * sample at the coordinates the vertices carry. Between gl_meta_begin and
@@ -47,6 +55,7 @@ void gl_meta_begin(struct gl_context *c, struct gl_meta *m, u32 flags, struct gl
     m->lod_bias0 = c->lod_bias[0];
     m->flags = flags;
     m->dist = dist;
+    m->scol[0] = m->scol[1] = m->scol[2] = m->scol[3] = 0;
 
     gl_mat_identity(&c->mv[c->mv_n - 1]);
     for (u = 0; u < GL_TEX_UNITS; u++) gl_mat_identity(&c->tex[u][c->tex_n[u] - 1]);
@@ -62,6 +71,8 @@ void gl_meta_begin(struct gl_context *c, struct gl_meta *m, u32 flags, struct gl
     s->vp_x = s->vp_y = 0;
     s->depth_near = s->depth_far = z;
     s->fog_dist = GL_EYE_PLANE_ABSOLUTE_NV;
+    if (((s->en >> GLC_LIGHTING) & 1) && s->light_color_control == GL_SEPARATE_SPECULAR_COLOR && gl_has_scolor())
+        s->en |= 1ull << GLC_COLOR_SUM;     /* (under GL_SINGLE_COLOR the lit secondary colour is 0) */
     s->en &= ~((1ull << GLC_LIGHTING) | (63ull << GLC_CLIP_PLANE0) | (1ull << GLC_CULL_FACE) |
                (1ull << GLC_POLYGON_OFFSET_FILL) | (1ull << GLC_POLYGON_OFFSET_LINE) |
                (1ull << GLC_POLYGON_OFFSET_POINT) | (1ull << GLC_POLYGON_STIPPLE) | (1ull << GLC_POLYGON_SMOOTH));
@@ -103,6 +114,8 @@ void gl_meta_vertex(const struct gl_meta *m, struct gl_vtxw *v, GLfloat x, GLflo
     memcpy(v->col, col, 4);
     v->nrm[0] = v->nrm[1] = 0.0f;
     v->nrm[2] = 1.0f;
+    memcpy(v->scol, m->scol, 4);
+    v->fog = m->dist;
     for (u = 0; u < GL_TEX_UNITS; u++) {
         if (tc) {
             memcpy(v->tc[u], tc[u], sizeof v->tc[u]);

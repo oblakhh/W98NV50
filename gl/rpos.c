@@ -12,7 +12,11 @@
  * term; 1.2.1 keeps one raster colour, table 6.12, and glBitmap's
  * fragments have no secondary colour, as Mesa's), the texture
  * coordinates after generation and the texture matrices, and the eye
- * distance, its clip mask and its window coordinates. The position is
+ * distance (GL 1.4: the current fog coordinate under
+ * GL_FOG_COORDINATE_SOURCE GL_FOG_COORDINATE), its clip mask and its window
+ * coordinates, and GL 1.4's raster secondary colour (the lit one, or the
+ * current one clamped: 2.12, 2.13.1; glBitmap's fragments take it, 3.7;
+ * no query reads it). The position is
  * valid when the point lies in the view volume (-w <= x, y, z <= w) and
  * on the kept side of every enabled clip plane (2.11): no bit of the clip
  * mask; then the window coordinates are kept with the clip w. An invalid position leaves the
@@ -46,6 +50,7 @@ void gli_RasterPos4f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z, GLfl
     memcpy(r->win, o.win, sizeof r->win);
     r->dist = o.dist;
     memcpy(r->color, o.color[0], sizeof r->color);
+    memcpy(r->scolor, o.spec[0], sizeof r->scolor);     /* GL 1.4: the lit or the current one, clamped */
     r->index = c->index;
     for (u = 0; u < GL_TEX_UNITS; u++) memcpy(r->tc[u], o.tc[u], sizeof r->tc[u]);
     r->valid = GL_TRUE;

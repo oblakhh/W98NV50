@@ -25,10 +25,21 @@
  * clamp of 2.13.9), a normal to 3 floats (table 2.6), texture coordinates
  * to s, t, r, q (G21: an array of four is divided by q per fragment,
  * ffmap.c). Only the formats the card fetches for gl/ or the HAL are
- * used: 32-bit floats of 2 to 4 components and 8_8_8_8 UNORM. An input whose array is off takes
+ * used: 32-bit floats of 1 to 4 components, 8_8_8_8 UNORM and GL 1.4's
+ * 8_8_8 UNORM (below). An input whose array is off takes
  * the current value as a constant attribute (VTX_ATTR, the HAL's way for a
  * missing diffuse colour); without the vertex array nothing is drawn
  * (2.8).
+ *
+ * GL 1.4's secondary colour and fog coordinate arrays (2.8;
+ * docs/plans/gl14-plan.md WP5, H7): a secondary colour of three unsigned
+ * bytes is fetched as it is (8_8_8 UNORM: the fetch fills alpha with 1,
+ * which nothing reads, 3.9), any other type converted to four bytes as
+ * glSecondaryColor rounds it; a fog coordinate of floats is fetched as it
+ * is (32 FLOAT, the HAL's one-float texture coordinates' format), doubles
+ * converted to floats; both under the same alignment and stride rules as
+ * the others. The vertex program reads them only where they matter
+ * (ffmap.c: GL_COLOR_SUM without lighting, fog from the fog coordinate).
  *
  * Locked arrays (GL_EXT_compiled_vertex_array): the arrays enabled at
  * glLockArraysEXT are copied for the locked range at the first draw that
@@ -78,6 +89,8 @@
 #define FMT_F3  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
 #define FMT_F4  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32_32_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
 #define FMT_UB4 (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM)   /* R, G, B, A */
+#define FMT_UB3 (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM)     /* R, G, B (H7) */
+#define FMT_F1  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
 #define FMT_CONST 0x7e080010u           /* FLOAT 32_32_32_32 CONST: the latest VTX_ATTR value (g3d_init) */
 
 #define DRAW_MAX (3u << 20)             /* the ring bytes one draw may copy (below a segment's 4 MiB) */
@@ -194,21 +207,26 @@ void gli_EdgeFlagPointer(struct gl_context *c, GLsizei stride, const GLvoid *ptr
     set_array(c, GL_ARR_EDGE, 1, GL_UNSIGNED_BYTE, stride, ptr);
 }
 
-/* glSecondaryColorPointer, glFogCoordPointer (GL 1.4 2.8; the EXT names
- * derive from them, glext.in; docs/plans/gl14-plan.md WP5): the stub's
- * behaviour until WP5 builds them (their arrays, GL_ARR_SCOLOR and
- * GL_ARR_FOG, stay off) */
+/* glSecondaryColorPointer, glFogCoordPointer (GL 1.4 2.8, table 2.4; the
+ * EXT names derive from them, glext.in): a secondary colour of size 3 of
+ * any of the colour's types, a fog coordinate of floats or doubles; a
+ * size other than 3 or a negative stride GL_INVALID_VALUE, another type
+ * GL_INVALID_ENUM (Mesa's varray.c, whose size check comes first too).
+ * Client state, executed at once inside a list (5.4) */
 void gli_SecondaryColorPointer(struct gl_context *c, GLint size, GLenum type, GLsizei stride, const GLvoid *pointer)
 {
-    gl_stub_hit(gl_entry_cur);
+    if (check(c, size, 3, 3, stride, type_size(type) != 0))
+        set_array(c, GL_ARR_SCOLOR, size, type, stride, pointer);
 }
 
 void gli_FogCoordPointer(struct gl_context *c, GLenum type, GLsizei stride, const GLvoid *pointer)
 {
-    gl_stub_hit(gl_entry_cur);
+    if (check(c, 1, 1, 1, stride, type == GL_FLOAT || type == GL_DOUBLE))
+        set_array(c, GL_ARR_FOG, 1, type, stride, pointer);
 }
 
-/* the client array of glEnableClientState's name; -1: none */
+/* the client array of glEnableClientState's name; -1: none (GL 1.4's two
+ * while their feature is in force) */
 static int array_of(const struct gl_context *c, GLenum a)
 {
     switch (a) {
@@ -218,6 +236,8 @@ static int array_of(const struct gl_context *c, GLenum a)
     case GL_INDEX_ARRAY: return GL_ARR_INDEX;
     case GL_EDGE_FLAG_ARRAY: return GL_ARR_EDGE;
     case GL_TEXTURE_COORD_ARRAY: return (int)(GL_ARR_TEX0 + c->client_unit);
+    case GL_SECONDARY_COLOR_ARRAY: return gl_has_scolor() ? GL_ARR_SCOLOR : -1;
+    case GL_FOG_COORDINATE_ARRAY: return gl_has_fogcoord() ? GL_ARR_FOG : -1;
     }
     return -1;
 }
@@ -263,6 +283,16 @@ int gl_array_query(const struct gl_context *c, GLenum pname, GLint *v)
     case GL_TEXTURE_COORD_ARRAY_TYPE: *v = (GLint)t->type; return 1;
     case GL_TEXTURE_COORD_ARRAY_STRIDE: *v = t->stride; return 1;
     case GL_EDGE_FLAG_ARRAY_STRIDE: *v = c->arr[GL_ARR_EDGE].stride; return 1;
+    /* GL 1.4 table 6.6 while the features are in force */
+    case GL_SECONDARY_COLOR_ARRAY_SIZE: case GL_SECONDARY_COLOR_ARRAY_TYPE: case GL_SECONDARY_COLOR_ARRAY_STRIDE:
+        if (!gl_has_scolor()) return 0;
+        *v = pname == GL_SECONDARY_COLOR_ARRAY_SIZE ? c->arr[GL_ARR_SCOLOR].size
+           : pname == GL_SECONDARY_COLOR_ARRAY_TYPE ? (GLint)c->arr[GL_ARR_SCOLOR].type : c->arr[GL_ARR_SCOLOR].stride;
+        return 1;
+    case GL_FOG_COORDINATE_ARRAY_TYPE: case GL_FOG_COORDINATE_ARRAY_STRIDE:
+        if (!gl_has_fogcoord()) return 0;
+        *v = pname == GL_FOG_COORDINATE_ARRAY_TYPE ? (GLint)c->arr[GL_ARR_FOG].type : c->arr[GL_ARR_FOG].stride;
+        return 1;
     case GL_ARRAY_ELEMENT_LOCK_FIRST_EXT:
         if (!gl_caps_has_ext("GL_EXT_compiled_vertex_array")) return 0;
         *v = (GLint)c->lock_first;
@@ -286,10 +316,13 @@ void gli_GetPointerv(struct gl_context *c, GLenum pname, GLvoid **params)
     case GL_INDEX_ARRAY_POINTER: i = GL_ARR_INDEX; break;
     case GL_TEXTURE_COORD_ARRAY_POINTER: i = (int)(GL_ARR_TEX0 + c->client_unit); break;
     case GL_EDGE_FLAG_ARRAY_POINTER: i = GL_ARR_EDGE; break;
+    case GL_SECONDARY_COLOR_ARRAY_POINTER: if (gl_has_scolor()) i = GL_ARR_SCOLOR; break;
+    case GL_FOG_COORDINATE_ARRAY_POINTER: if (gl_has_fogcoord()) i = GL_ARR_FOG; break;
     case GL_FEEDBACK_BUFFER_POINTER: case GL_SELECTION_BUFFER_POINTER:   /* select.c's */
         if (params) *params = gl_select_pointer(c, pname);
         return;
-    default:
+    }
+    if (i < 0) {
         gl_error(c, GL_INVALID_ENUM);
         return;
     }
@@ -449,7 +482,8 @@ static u8 edge_at(const struct gl_context *c, u32 i)
     return c->arr[GL_ARR_EDGE].ptr[(u64)i * c->arr[GL_ARR_EDGE].step] ? 1 : 0;
 }
 
-/* 2.8: as EdgeFlag, TexCoord, Color, Normal, Index and Vertex of element i */
+/* 2.8: as EdgeFlag, TexCoord, Color, SecondaryColor, Index, Normal,
+ * FogCoord and Vertex of element i */
 void gli_ArrayElement(struct gl_context *c, GLint i)
 {
     u32 u, e = (u32)i;
@@ -476,9 +510,17 @@ void gli_ArrayElement(struct gl_context *c, GLint i)
             gli_Color4f(c, f[0], f[1], f[2], f[3]);
         }
     }
+    if (c->arr[GL_ARR_SCOLOR].on) {
+        fetch(&c->arr[GL_ARR_SCOLOR], e, 1, f);
+        gli_SecondaryColor3f(c, f[0], f[1], f[2]);
+    }
     if (c->arr[GL_ARR_NORMAL].on) {
         fetch(&c->arr[GL_ARR_NORMAL], e, 1, f);
         gli_Normal3f(c, f[0], f[1], f[2]);
+    }
+    if (c->arr[GL_ARR_FOG].on) {
+        fetch(&c->arr[GL_ARR_FOG], e, 0, f);
+        gli_FogCoordf(c, f[0]);
     }
     if (c->arr[GL_ARR_VERTEX].on) {
         fetch(&c->arr[GL_ARR_VERTEX], e, 0, f);
@@ -516,6 +558,11 @@ void gl_arr_element(const struct gl_context *c, u32 i, struct gl_arr_elem *out)
         out->index = f[0];
     }
     if (c->arr[GL_ARR_EDGE].on) out->edge = edge_at(c, i) ? GL_TRUE : GL_FALSE;
+    if (c->arr[GL_ARR_SCOLOR].on) fetch(&c->arr[GL_ARR_SCOLOR], i, 1, out->scolor);  /* size 3: alpha 1 */
+    if (c->arr[GL_ARR_FOG].on) {
+        fetch(&c->arr[GL_ARR_FOG], i, 0, f);
+        out->fog = f[0];
+    }
     if (c->arr[GL_ARR_VERTEX].on) fetch(&c->arr[GL_ARR_VERTEX], i, 0, out->pos);
 }
 
@@ -540,6 +587,8 @@ static s32 arr_of(u32 sem, u32 idx)
     if (sem == IR_SEM_COLOR && idx == 0) return GL_ARR_COLOR;
     if (sem == IR_SEM_NORMAL && idx == 0) return GL_ARR_NORMAL;
     if (sem == IR_SEM_TEXCOORD && idx < GL_TEX_UNITS) return (s32)(GL_ARR_TEX0 + idx);
+    if (sem == IR_SEM_COLOR && idx == 1) return GL_ARR_SCOLOR;     /* GL 1.4 (ffmap.c: the colour sum) */
+    if (sem == IR_SEM_FOG && idx == 0) return GL_ARR_FOG;          /* GL 1.4 (ffmap.c: the fog coordinate) */
     return -1;
 }
 
@@ -560,6 +609,14 @@ static u32 raw_fmt(s32 a, const struct gl_array *r, u32 *esize)
         *esize = 12;
         return FMT_F3;
     }
+    if (a == GL_ARR_SCOLOR && r->type == GL_UNSIGNED_BYTE && r->size == 3) {  /* GL 1.4; H7 */
+        *esize = 3;
+        return FMT_UB3;
+    }
+    if (a == GL_ARR_FOG && r->type == GL_FLOAT) {
+        *esize = 4;
+        return FMT_F1;
+    }
     if (a >= GL_ARR_TEX0 && r->type == GL_FLOAT && r->size >= 2) {
         /* every component given: the fetch fills the rest with (0, 0, 0, 1),
          * GL's own (G21: r for cube maps and the texture matrix, q projected) */
@@ -573,7 +630,8 @@ static u32 raw_fmt(s32 a, const struct gl_array *r, u32 *esize)
 static u32 conv_fmt(s32 a, u32 *esize)
 {
     if (a == GL_ARR_VERTEX || a == GL_ARR_NORMAL) { *esize = 12; return FMT_F3; }
-    if (a == GL_ARR_COLOR) { *esize = 4; return FMT_UB4; }
+    if (a == GL_ARR_COLOR || a == GL_ARR_SCOLOR) { *esize = 4; return FMT_UB4; }   /* the secondary: alpha 255 */
+    if (a == GL_ARR_FOG) { *esize = 4; return FMT_F1; }
     *esize = 16;                        /* texture coordinates: s, t, r, q as floats */
     return FMT_F4;
 }
@@ -600,8 +658,12 @@ static int convert(struct gl_context *c, s32 a, u32 sub, u32 n, struct src *s)
             GLfloat v[4];
             fetch(r, sub + i, 1, v);    /* table 2.6's signed conversion of integer normals */
             memcpy(dst, v, 12);
-        } else if (a == GL_ARR_COLOR) {
-            fetch_color(r, sub + i, dst);
+        } else if (a == GL_ARR_COLOR || a == GL_ARR_SCOLOR) {
+            fetch_color(r, sub + i, dst);   /* a secondary colour has size 3: its alpha byte 255 */
+        } else if (a == GL_ARR_FOG) {
+            GLfloat v[4];
+            fetch(r, sub + i, 0, v);        /* a double to a float */
+            memcpy(dst, v, 4);
         } else {
             GLfloat v[4];
             fetch(r, sub + i, 0, v);    /* (s, t, r, q) with GL's (0, 0, 0, 1) where the array has none */
@@ -740,6 +802,19 @@ static void expand_vtx(struct gl_context *c, u32 slot, GLenum itype, const void 
         for (u = 0; u < GL_TEX_UNITS; u++) {      /* all four, as imm.c's wide vertices */
             if (c->arr[GL_ARR_TEX0 + u].on) fetch(&c->arr[GL_ARR_TEX0 + u], e, 0, v->tc[u]);
             else memcpy(v->tc[u], c->tc[u], sizeof v->tc[u]);
+        }
+        /* GL 1.4: the secondary colour as bytes, the fog coordinate (imm.c's) */
+        if (c->arr[GL_ARR_SCOLOR].on) {
+            fetch_color(&c->arr[GL_ARR_SCOLOR], e, v->scol);
+        } else {
+            for (u = 0; u < 4; u++) v->scol[u] = gl_ubyte(c->scolor[u]);
+        }
+        if (c->arr[GL_ARR_FOG].on) {
+            GLfloat f[4];
+            fetch(&c->arr[GL_ARR_FOG], e, 0, f);
+            v->fog = f[0];
+        } else {
+            v->fog = c->fogcoord;
         }
     } else {
         struct gl_vtx *v = (struct gl_vtx *)c->vbuf + slot;
@@ -994,6 +1069,11 @@ static void draw(struct gl_context *c, GLenum mode, u32 count, GLenum itype, con
                 for (q = 0; q < 4; q++) s->k[q] = GL_NUB(c->color_ub[q]);
             } else if (a == GL_ARR_NORMAL) {
                 memcpy(s->k, c->normal, sizeof c->normal);
+            } else if (a == GL_ARR_SCOLOR) {    /* as the immediate layout carries it: in bytes */
+                u32 q;
+                for (q = 0; q < 4; q++) s->k[q] = GL_NUB(gl_ubyte(c->scolor[q]));
+            } else if (a == GL_ARR_FOG) {
+                s->k[0] = c->fogcoord;
             } else if (a >= GL_ARR_TEX0) {
                 memcpy(s->k, c->tc[a - GL_ARR_TEX0], sizeof s->k);   /* all four: projected where q is not 1 */
             }

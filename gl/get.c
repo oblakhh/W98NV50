@@ -74,6 +74,15 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
                 c->tc[c->active_unit][3]);
         return 1;
     case GL_CURRENT_NORMAL: gl_set4(r, GL_K_COLOR, c->normal[0], c->normal[1], c->normal[2], 0); r->n = 3; return 1;
+    /* GL 1.4's current values (2.7, table 6.5) while their features are in force */
+    case GL_CURRENT_SECONDARY_COLOR:
+        if (!gl_has_scolor()) break;
+        gl_set4(r, GL_K_COLOR, c->scolor[0], c->scolor[1], c->scolor[2], c->scolor[3]);
+        return 1;
+    case GL_CURRENT_FOG_COORDINATE:
+        if (!gl_has_fogcoord()) break;
+        gl_set1(r, GL_K_INT, c->fogcoord);
+        return 1;
     case GL_SHADE_MODEL: gl_set1(r, GL_K_ENUM, s->shade_model); return 1;
     case GL_FRONT_FACE: gl_set1(r, GL_K_ENUM, s->front_face); return 1;
     case GL_CULL_FACE_MODE: gl_set1(r, GL_K_ENUM, s->cull_mode); return 1;
@@ -167,6 +176,10 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         if (!gl_caps_has_ext("GL_NV_fog_distance")) break;
         gl_set1(r, GL_K_ENUM, s->fog_dist);
         return 1;
+    case GL_FOG_COORDINATE_SOURCE:      /* GL 1.4 table 6.8 */
+        if (!gl_has_fogcoord()) break;
+        gl_set1(r, GL_K_ENUM, s->fog_src);
+        return 1;
     case GL_DOUBLEBUFFER: case GL_RGBA_MODE: gl_set1(r, GL_K_ENUM, 1); return 1;
     /* table 6.19: no pixel format has auxiliary buffers or is stereo */
     case GL_AUX_BUFFERS: gl_set1(r, GL_K_INT, 0); return 1;
@@ -213,9 +226,10 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         gl_set1(r, GL_K_ENUM, s->hint_tex_compression);
         return 1;
     case GL_VERTEX_ARRAY: case GL_NORMAL_ARRAY: case GL_COLOR_ARRAY: case GL_INDEX_ARRAY:
-    case GL_TEXTURE_COORD_ARRAY: case GL_EDGE_FLAG_ARRAY: {
+    case GL_TEXTURE_COORD_ARRAY: case GL_EDGE_FLAG_ARRAY:
+    case GL_SECONDARY_COLOR_ARRAY: case GL_FOG_COORDINATE_ARRAY: {   /* GL 1.4's while in force (arrays.c) */
         GLboolean on = GL_FALSE;
-        gl_client_enabled(c, pname, &on);
+        if (!gl_client_enabled(c, pname, &on)) break;
         gl_set1(r, GL_K_ENUM, on);
         return 1;
     }

@@ -61,6 +61,18 @@
  * (gl_point_range) in the program; the program's PSIZE output is then the
  * hardware's size (the linkage's SEMANTIC_PTSZ) and the POINT_SIZE method
  * plays no part. Otherwise the CPU's clamped size is POINT_SIZE (hwstate.c).
+ * GL 1.4's secondary colour (2.13.1, 3.9; docs/plans/gl14-plan.md D4) is
+ * Direct3D's specular colour to the generators: without lighting the
+ * current secondary colour or its array is the declaration's COLOR1
+ * (FF_DECL_SPECULAR) and the pixel program adds its RGB after the stages
+ * and before fog (specular_add) while GL_COLOR_SUM is on; with lighting
+ * the colour sum is always applied (3.9) and the secondary colour is the
+ * lit one (1.2's separate specular colour above, 0 under GL_SINGLE_COLOR),
+ * the vertex's own not read. GL 1.4's fog coordinate (3.10, D5): under
+ * GL_FOG_COORDINATE_SOURCE GL_FOG_COORDINATE the vertex program passes
+ * the vertex's fog coordinate (ff_fog_distance FF_FOGDIST_COORD: the
+ * input FOG0, the array or the current value) and the pixel program fogs
+ * by it as it is; GL_NV_fog_distance's mode plays no part then.
  *
  * Matrices: the generators compute v'.j = dp4(v, c[base + j]) and store
  * a Direct3D (row-vector) matrix by its columns; for GL's column-vector
@@ -194,10 +206,26 @@ static int unit_maybe(const struct gl_context *c, u32 u)
            gl_unit_on(c, u, GLC_TEXTURE_1D) || gl_unit_on(c, u, GLC_TEXTURE_3D);
 }
 
+/* GL 1.4 3.9: the vertex's secondary colour reaches the colour sum without
+ * lighting while GL_COLOR_SUM is on (with lighting the sum is the lit
+ * colour's, whatever the enable says) */
+static int scolor_read(const struct gl_context *c)
+{
+    return gl_on(c, GLC_COLOR_SUM) && !gl_on(c, GLC_LIGHTING);
+}
+
+/* GL 1.4 3.10: fog by the fog coordinate */
+static int fogcoord_read(const struct gl_context *c)
+{
+    return gl_on(c, GLC_FOG) && c->st.fog_src == GL_FOG_COORDINATE;
+}
+
 u32 gl_ffmap_needs(const struct gl_context *c)
 {
     u32 need = 0, u, k;
     if (gl_on(c, GLC_LIGHTING) && ((c->st.en >> GLC_LIGHT0) & ((1u << GL_LIGHTS) - 1u))) need |= GL_NEED_NORMAL;
+    if (scolor_read(c)) need |= GL_NEED_SCOLOR;
+    if (fogcoord_read(c)) need |= GL_NEED_FOG;
     for (u = 0; u < GL_TEX_UNITS; u++) {
         u32 gen;
         if (!unit_maybe(c, u)) continue;
@@ -345,6 +373,13 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
      * layout or the current value); the keys read the normal only where
      * lights or a coordinate generation need it */
     s->decl = FF_DECL_DIFFUSE | FF_DECL_NORMAL;
+    /* GL 1.4's colour sum without lighting (3.9, D4): the secondary colour
+     * is the declaration's COLOR1 and the pixel program adds it (with
+     * lighting the lit secondary colour above, never the vertex's) */
+    if (scolor_read(c)) {
+        s->decl |= FF_DECL_SPECULAR;
+        s->specular_enable = 1;
+    }
     s->decl_tc_dims[0] = 2;
     s->decl_tc_dims[1] = 2;
     texcoords(c, s);
@@ -355,9 +390,12 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
     s->ps_is_ff = 1;
 }
 
-/* GL_FOG_DISTANCE_MODE_NV -> keys.h FF_FOGDIST_* */
-static u32 fog_distance(GLenum m)
+/* GL_FOG_COORDINATE_SOURCE and GL_FOG_DISTANCE_MODE_NV -> keys.h
+ * FF_FOGDIST_*: the fog coordinate whatever the distance mode (GL 1.4
+ * 3.10; the extension's mode is the fragment depth's) */
+static u32 fog_distance(GLenum src, GLenum m)
 {
+    if (src == GL_FOG_COORDINATE) return FF_FOGDIST_COORD;
     if (m == GL_EYE_RADIAL_NV) return FF_FOGDIST_EYE_RADIAL;
     if (m == GL_EYE_PLANE) return FF_FOGDIST_EYE_PLANE;
     return FF_FOGDIST_EYE_PLANE_ABS;
@@ -369,7 +407,7 @@ void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_
     struct ff_gl_vertex g;
     gl_ffmap_state(c, &s);
     ff_build_keys(&s, vk, pk, NULL);
-    ff_fog_distance(vk, pk, fog_distance(c->st.fog_dist));
+    ff_fog_distance(vk, pk, fog_distance(c->st.fog_src, c->st.fog_dist));
     /* OpenGL's lighting rules, GL 1.1's single colour unless GL 1.2's
      * separate specular colour is chosen, both faces under
      * GL_LIGHT_MODEL_TWO_SIDE, the position's w, the generated components
@@ -397,8 +435,9 @@ void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_
      * program adds it after the texture stages, before fog (ffps.c
      * specular_add, RGB only: the secondary alpha is 0). ff_build_keys
      * asks for the sum where the front face has a specular term; a back
-     * face's term alone asks for it too. Without lighting there is no
-     * secondary colour (s.specular_enable 0) */
+     * face's term alone asks for it too. Without lighting the secondary
+     * colour is the vertex's, added under GL 1.4's GL_COLOR_SUM
+     * (gl_ffmap_state) */
     if (pk && s.lighting && !(g.light & FFVS_GLL_SUMSPEC) && (g.light & FFVS_GLL_TWOSIDE) && (g.back & FFVS_GLB_SPEC))
         pk->specular_add = 1;
 }

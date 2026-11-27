@@ -12,7 +12,10 @@
  *     the back colour (the program's BCOLOR0 under two-sided lighting),
  *     GL 1.2's separate specular colour (the secondary colours against
  *     the program's COLOR1 and BCOLOR1, the primary ones without the
- *     term), with positions of any w;
+ *     term), GL 1.4's secondary colour without lighting (the program's
+ *     COLOR1 under GL_COLOR_SUM) and fog coordinate (the program's FOG0
+ *     under GL_FOG_COORDINATE_SOURCE GL_FOG_COORDINATE), with positions of
+ *     any w;
  *   - GL's letter: a w other than 1, the window coordinates, lighting
  *     cases worked by hand, the inputs from the current values, an array
  *     element and the immediate layouts;
@@ -151,6 +154,7 @@ static void rand_material(GLenum face, double shininess)
 
 struct st_info {
     int lighting, two, cm, fog_dist, sep;
+    int sum, fogcoord;                  /* GL 1.4: GL_COLOR_SUM on, the fog coordinate as the fog source */
 };
 
 static void rand_state(struct st_info *si)
@@ -247,6 +251,12 @@ static void rand_state(struct st_info *si)
     G(Enable)(GL_FOG);
     si->fog_dist = (int)fdm[rnu() % 3];
     G(Fogi)(GL_FOG_DISTANCE_MODE_NV, si->fog_dist);
+    /* GL 1.4 (the pending rows under GL_OPT_EXT_TEST): the colour sum, the fog source */
+    si->sum = chance(0.5);
+    if (si->sum) G(Enable)(GL_COLOR_SUM);
+    else G(Disable)(GL_COLOR_SUM);
+    si->fogcoord = chance(0.3);
+    G(Fogi)(GL_FOG_COORDINATE_SOURCE, si->fogcoord ? GL_FOG_COORDINATE : GL_FRAGMENT_DEPTH);
 }
 
 /* ------------------------------------------------------------ the differential test */
@@ -260,7 +270,7 @@ static void rand_state(struct st_info *si)
 #define SWTNL_TOL 1e-4
 #endif
 
-static u32 nstate, nvert, ncmp, nmis, nback, nnormfix, nwne1, nwdiv, nsec, nbsec;
+static u32 nstate, nvert, ncmp, nmis, nback, nnormfix, nwne1, nwdiv, nsec, nbsec, nunlit, nfogc;
 
 struct prog {
     struct ffvs_key vk;
@@ -298,7 +308,10 @@ static int prog_run(struct prog *p, const struct gl_tnl_in *in, struct sh_interp
         switch (p->vs.inputs[i].usage) {
         case IR_SEM_POSITION: for (k = 0; k < 4; k++) x[k] = in->pos[k]; break;
         case IR_SEM_NORMAL: for (k = 0; k < 3; k++) x[k] = in->normal[k]; break;
-        case IR_SEM_COLOR: for (k = 0; k < 4; k++) x[k] = in->color[k]; break;
+        case IR_SEM_COLOR:
+            for (k = 0; k < 4; k++) x[k] = p->vs.inputs[i].usage_index ? in->scolor[k] : in->color[k];
+            break;
+        case IR_SEM_FOG: x[0] = in->fog; break;
         case IR_SEM_TEXCOORD: for (k = 0; k < 4; k++) x[k] = in->tc[p->vs.inputs[i].usage_index][k]; break;
         default: break;
         }
@@ -359,6 +372,8 @@ static void differential(u32 states, u32 verts)
                 if (l > 0) for (k = 0; k < 3; k++) in.normal[k] = (GLfloat)(in.normal[k] / l);
             }
             for (k = 0; k < 4; k++) in.color[k] = (GLfloat)rnd(-0.2, 1.2);
+            for (k = 0; k < 4; k++) in.scolor[k] = (GLfloat)rnd(-0.2, 1.2);
+            in.fog = (GLfloat)rnd(-20, 20);
             for (u = 0; u < 2; u++)
                 for (k = 0; k < 4; k++) in.tc[u][k] = (GLfloat)rnd(-2, 2);
             memset(&out, 0xa5, sizeof out);
@@ -379,9 +394,16 @@ static void differential(u32 states, u32 verts)
                 for (k = 0; k < 4; k++) cmp(u ? "tc1" : "tc0", s, v, k, out.tc[u][k], io.outputs[o][k], SWTNL_TOL);
             }
             o = ir_find_output(&P.vs, IR_SEM_FOG, 0);
-            if (o < 0) CHECKF(0, "state %u: no FOG0", s);
-            else cmp("dist", s, v, 0, out.dist, si.fog_dist == GL_EYE_PLANE_ABSOLUTE_NV ? fabs(io.outputs[o][0])
-                                                                                           : io.outputs[o][0], 1e-5);
+            if (o < 0) {
+                CHECKF(0, "state %u: no FOG0", s);
+            } else if (si.fogcoord) {           /* GL 1.4: the fog coordinate as it is, exactly */
+                cmp("fog coordinate", s, v, 0, out.dist, io.outputs[o][0], 0);
+                CHECK(out.dist == in.fog);
+                nfogc++;
+            } else {
+                cmp("dist", s, v, 0, out.dist, si.fog_dist == GL_EYE_PLANE_ABSOLUTE_NV ? fabs(io.outputs[o][0])
+                                                                                       : io.outputs[o][0], 1e-5);
+            }
             /* the clip planes: the program's distances' signs */
             for (k = 0; k < GL_CLIP_PLANES; k++) {
                 int on = G(IsEnabled)(GL_CLIP_PLANE0 + k);
@@ -424,15 +446,26 @@ static void differential(u32 states, u32 verts)
             CHECK(out.edge == 1);
             /* the secondary colour: the program's COLOR1 under GL 1.2's
              * separate specular colour (its alpha, which nothing reads, is
-             * the material's; GL's is 0), else 0 as GL 1.1's one colour */
+             * the material's; GL's is 0), else 0 as GL 1.1's one colour;
+             * GL 1.4 without lighting the current one, clamped, alpha too:
+             * the program's COLOR1 under GL_COLOR_SUM (else the program
+             * writes 0, the colour sum not reading it) */
             o = ir_find_output(&P.vs, IR_SEM_COLOR, 1);
             if (o < 0) {
                 CHECKF(0, "state %u: no COLOR1", s);
+            } else if (!si.lighting) {
+                for (k = 0; k < 4; k++) {
+                    double w = in.scolor[k] < 0 ? 0 : in.scolor[k] > 1 ? 1 : in.scolor[k];
+                    CHECK(out.spec[0][k] == (GLfloat)w && out.spec[1][k] == (GLfloat)w);
+                    if (si.sum) cmp("secondary (unlit)", s, v, k, out.spec[0][k], io.outputs[o][k], 0);
+                    else CHECK(io.outputs[o][k] == 0.0f);
+                }
+                if (si.sum) nunlit++;
             } else {
                 for (k = 0; k < 3; k++) cmp("secondary", s, v, k, out.spec[0][k], io.outputs[o][k], SWTNL_TOL);
                 CHECK(out.spec[0][3] == 0.0f);
-                if (!(si.lighting && si.sep)) CHECK(out.spec[0][0] == 0 && out.spec[0][1] == 0 && out.spec[0][2] == 0);
-                if (si.lighting && si.sep && (out.spec[0][0] > 0 || out.spec[0][1] > 0 || out.spec[0][2] > 0)) nsec++;
+                if (!si.sep) CHECK(out.spec[0][0] == 0 && out.spec[0][1] == 0 && out.spec[0][2] == 0);
+                if (si.sep && (out.spec[0][0] > 0 || out.spec[0][1] > 0 || out.spec[0][2] > 0)) nsec++;
             }
             /* the back colours: the program's own (its BCOLOR1 0 under GL 1.1's one colour) */
             o = ir_find_output(&P.vs, IR_SEM_BCOLOR, 0);
@@ -493,6 +526,10 @@ static void reset(void)
     G(Disable)(GL_RESCALE_NORMAL_EXT);
     G(Disable)(GL_FOG);
     G(Fogi)(GL_FOG_DISTANCE_MODE_NV, GL_EYE_PLANE_ABSOLUTE_NV);
+    G(Disable)(GL_COLOR_SUM);
+    G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FRAGMENT_DEPTH);
+    X(SecondaryColor3f)(0, 0, 0);
+    X(FogCoordf)(0);
     for (i = 0; i < 8; i++) G(Disable)(GL_LIGHT0 + i);
     for (i = 0; i < GL_CLIP_PLANES; i++) G(Disable)(GL_CLIP_PLANE0 + i);
     G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 0);
@@ -687,12 +724,20 @@ static void letter(void)
     G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SINGLE_COLOR);
     gl_tnl_vertex(C, &in, &o);
     CHECK(near4(o.color[1], 0.5, 0.25, 0.1875, 0.25, 1e-6) && near4(o.spec[1], 0, 0, 0, 0, 0));
-    /* without lighting there is no secondary colour (2.13.1) */
+    /* without lighting the secondary colour is the current one, clamped
+     * (GL 1.4 2.13.1; 1.2's had none), whatever the colour control */
     G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SEPARATE_SPECULAR_COLOR);
     G(Disable)(GL_LIGHTING);
+    in.scolor[0] = 1.5f; in.scolor[1] = -0.5f; in.scolor[2] = 0.25f; in.scolor[3] = 0.75f;
     gl_tnl_vertex(C, &in, &o);
-    CHECK(near4(o.spec[0], 0, 0, 0, 0, 0) && near4(o.spec[1], 0, 0, 0, 0, 0));
+    CHECK(near4(o.spec[0], 1, 0, 0.25, 0.75, 0) && near4(o.spec[1], 1, 0, 0.25, 0.75, 0));
+    in.scolor[0] = in.scolor[1] = in.scolor[2] = 0; in.scolor[3] = 1;
     G(Enable)(GL_LIGHTING);
+    /* under lighting the vertex's own is not read (2.13.1) */
+    in.scolor[1] = 0.5f;
+    gl_tnl_vertex(C, &in, &o);
+    CHECK(near4(o.spec[0], 0, 0, 0, 0, 0));
+    in.scolor[1] = 0;
     G(LightModeli)(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SINGLE_COLOR);
     f[0] = f[1] = f[2] = 0; f[3] = 1; G(Materialfv)(GL_BACK, GL_SPECULAR, f);
     G(Materialf)(GL_BACK, GL_SHININESS, 0.0f);
@@ -748,12 +793,16 @@ static void letter(void)
     reset();
 }
 
-/* the inputs from an array element and the immediate layouts */
+/* the inputs from an array element and the immediate layouts (GL 1.4's
+ * secondary colour and fog coordinate: the arrays', the wide layout's, the
+ * current ones elsewhere) */
 static void inputs(void)
 {
     static const GLfloat pos[2][3] = { { 1, 2, 3 }, { 4, 5, 6 } };
     static const GLubyte col[2][4] = { { 255, 0, 51, 255 }, { 0, 102, 255, 153 } };
     static const GLfloat tc1[2][2] = { { 0.5f, 0.25f }, { 0.75f, 1 } };
+    static const GLubyte sc[2][3] = { { 51, 102, 153 }, { 204, 0, 255 } };
+    static const GLdouble fc[2] = { -2.5, 7.25 };
     struct gl_arr_elem e;
     struct gl_tnl_in in;
     struct gl_vtx cv;
@@ -773,11 +822,24 @@ static void inputs(void)
     G(EnableClientState)(GL_TEXTURE_COORD_ARRAY);
     X(ClientActiveTextureARB)(GL_TEXTURE0_ARB);
     CHECK(err() == GL_NO_ERROR);
+    X(SecondaryColor3f)(0.25f, 0.5f, 0.75f);
+    X(FogCoordf)(3.5f);
     gl_arr_element(C, 1, &e);
     gl_tnl_in_elem(C, &e, &in);
     /* the arrays that are on, the current values for the rest */
     CHECK(near4(in.pos, 4, 5, 6, 1, 0) && near4(in.color, 0, 0.4, 1, 0.6, 1e-6) && in.normal[1] == 1.0f &&
           near4(in.tc[0], 1, 2, 3, 4, 0) && near4(in.tc[1], 0.75, 1, 0, 1, 0));
+    CHECK(near4(in.scolor, 0.25, 0.5, 0.75, 1, 0) && in.fog == 3.5f);
+    X(SecondaryColorPointer)(3, GL_UNSIGNED_BYTE, 0, sc);
+    X(FogCoordPointer)(GL_DOUBLE, 0, fc);
+    G(EnableClientState)(GL_SECONDARY_COLOR_ARRAY);
+    G(EnableClientState)(GL_FOG_COORDINATE_ARRAY);
+    CHECK(err() == GL_NO_ERROR);
+    gl_arr_element(C, 1, &e);
+    gl_tnl_in_elem(C, &e, &in);
+    CHECK(near4(in.scolor, 0.8, 0, 1, 1, 1e-6) && in.fog == 7.25f && near4(in.color, 0, 0.4, 1, 0.6, 1e-6));
+    G(DisableClientState)(GL_SECONDARY_COLOR_ARRAY);
+    G(DisableClientState)(GL_FOG_COORDINATE_ARRAY);
     G(DisableClientState)(GL_VERTEX_ARRAY);
     G(DisableClientState)(GL_COLOR_ARRAY);
     X(ClientActiveTextureARB)(GL_TEXTURE1_ARB);
@@ -791,14 +853,18 @@ static void inputs(void)
     gl_tnl_in_imm(C, &cv, 0, &in);
     CHECK(near4(in.pos, 1, 2, 3, 1, 0) && near4(in.color, 1, 0.2, 0, 0.4, 1e-6) && in.normal[1] == 1.0f &&
           near4(in.tc[0], 0.5, 0.25, 0, 1, 0) && near4(in.tc[1], 2, 3, 0, 1, 0));
+    CHECK(near4(in.scolor, 0.25, 0.5, 0.75, 1, 0) && in.fog == 3.5f);  /* the compact layout has neither */
     memset(&wv, 0, sizeof wv);
     wv.pos[0] = -1; wv.pos[3] = 2;
     wv.col[2] = 255;
     wv.nrm[0] = 1;
     wv.tc[0][0] = 1; wv.tc[0][3] = 2; wv.tc[1][1] = 3; wv.tc[1][2] = 4; wv.tc[1][3] = 5;
+    wv.scol[0] = 255; wv.scol[1] = 51; wv.scol[3] = 255;
+    wv.fog = -9.5f;
     gl_tnl_in_imm(C, &wv, 1, &in);
     CHECK(near4(in.pos, -1, 0, 0, 2, 0) && near4(in.color, 0, 0, 1, 0, 0) && in.normal[0] == 1.0f && in.normal[1] == 0.0f &&
           near4(in.tc[0], 1, 0, 0, 2, 0) && near4(in.tc[1], 0, 3, 4, 5, 0));
+    CHECK(near4(in.scolor, 1, 0.2, 0, 1, 1e-6) && in.fog == -9.5f);
     reset();
 }
 
@@ -1244,11 +1310,13 @@ int main(int argc, char **argv)
     CHECK(F.bad_headers == 0);
     teardown();
     printf("test_gl_swtnl: %u states, %u vertices (%u back colours from BCOLOR0; %u front and %u back secondary "
-           "colours not 0 from COLOR1 and BCOLOR1; %u with a w other than 1, %u with an "
+           "colours not 0 from COLOR1 and BCOLOR1; %u unlit secondary colours, %u fog coordinates (GL 1.4); %u with a "
+           "w other than 1, %u with an "
            "eye w other than 1), %u values against the vertex program, %u differ, %u programs without GL_NORMALIZE's "
            "normalisation; %u lines (%u left, %u cut), %u polygons (%u left, %u cut), %u sampled points\n",
-           nstate, nvert, nback, nsec, nbsec, nwne1, nwdiv, ncmp, nmis, nnormfix, nline, nline_in, nline_cut, npoly,
-           npoly_in, npoly_cut, nsample);
+           nstate, nvert, nback, nsec, nbsec, nunlit, nfogc, nwne1, nwdiv, ncmp, nmis, nnormfix, nline, nline_in,
+           nline_cut, npoly, npoly_in, npoly_cut, nsample);
     CHECKF(nsec > 0 && nbsec > 0, "the differential test drew no secondary colour");
+    CHECKF(nunlit > 0 && nfogc > 0, "the differential test drew no unlit secondary colour or fog coordinate");
     return done("test_gl_swtnl");
 }

@@ -816,8 +816,9 @@ u32 gl_ln_material(GLenum pname)
 /* ------------------------------------------------------------ vertex arrays */
 
 /* 2.8: glArrayElement(i) is the edge flag, texture coordinates, colour,
- * index, normal and vertex of element i of the enabled arrays; in a list
- * it is those commands with the values the arrays have now */
+ * secondary colour, index, normal, fog coordinate and vertex of element i
+ * of the enabled arrays; in a list it is those commands with the values
+ * the arrays have now */
 static void ls_element(struct gl_context *c, u32 i)
 {
     struct gl_arr_elem e;
@@ -830,8 +831,10 @@ static void ls_element(struct gl_context *c, u32 i)
             else gl_ls_TexCoord4f(c, e.tc[0][0], e.tc[0][1], e.tc[0][2], e.tc[0][3]);
         }
     if (e.has & (1u << GL_ARR_COLOR)) gl_ls_Color4f(c, e.color[0], e.color[1], e.color[2], e.color[3]);
+    if (e.has & (1u << GL_ARR_SCOLOR)) gl_ls_SecondaryColor3f(c, e.scolor[0], e.scolor[1], e.scolor[2]);
     if (e.has & (1u << GL_ARR_INDEX)) gl_ls_Indexf(c, e.index);
     if (e.has & (1u << GL_ARR_NORMAL)) gl_ls_Normal3f(c, e.normal[0], e.normal[1], e.normal[2]);
+    if (e.has & (1u << GL_ARR_FOG)) gl_ls_FogCoordf(c, e.fog);
     if (e.has & (1u << GL_ARR_VERTEX)) gl_ls_Vertex4f(c, e.pos[0], e.pos[1], e.pos[2], e.pos[3]);
 }
 
