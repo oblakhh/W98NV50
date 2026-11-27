@@ -251,7 +251,8 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         }
     }
     if ((l = gl_caps_limit(pname)) != NULL) {
-        gl_set4(r, GL_K_INT, l->v[0], l->v[1], 0, 0);
+        /* GL_MAX_TEXTURE_UNITS: its row bounded by the shell's switch (gl_units) */
+        gl_set4(r, GL_K_INT, pname == GL_MAX_TEXTURE_UNITS ? (GLfloat)gl_units() : l->v[0], l->v[1], 0, 0);
         r->n = l->n;
         return 1;
     }

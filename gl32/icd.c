@@ -87,6 +87,7 @@ static HINSTANCE self;
 static CRITICAL_SECTION cs;
 static DWORD sw_off, sw_log, sw_clamp; /* HKLM\Software\nvlegacy\nv50: GlOff, GlLog, GlClampSpec */
 static DWORD sw_ms = 1;                /* GlMsFormats: 0 offers the formats without samples only (docs/history/plans/msaa-plan.md P-D1) */
+static DWORD sw_units;                  /* GlTexUnits: 2 to 4 bounds the texture units (gl_os.tex_units; docs/plans/gl14-plan.md WP9) */
 static DWORD show_tick;                 /* GetTickCount when the swap or front present under way was entered */
 static int rgn_dc_relative;             /* Windows 9x: GetRandomRgn(SYSRGN) answers in the DC's coordinates */
 
@@ -349,6 +350,7 @@ static int gl_start(void)
     if (sw_off || glv_open()) return 1;
     glv_os(&os);
     os.options = sw_clamp ? GL_OPT_CLAMP_SPEC : 0;
+    os.tex_units = sw_units;
     os.front = icd_front;
     glv_settings(1);
     if (gl_drv_open(&os)) return 1;
@@ -983,7 +985,7 @@ BOOL APIENTRY DrvRealizeLayerPalette(HDC hdc, INT layer, BOOL realize)
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
 {
     if (reason == DLL_PROCESS_ATTACH) {
-        char exe[MAX_PATH];
+        char exe[MAX_PATH], units[64];
         const char *base;
         int i;
         self = inst;
@@ -994,14 +996,17 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         sw_log = reg_dword("GlLog");
         sw_clamp = reg_dword("GlClampSpec");
         sw_ms = reg_dword_or("GlMsFormats", 1);
+        sw_units = reg_dword("GlTexUnits");
         exe[0] = 0;
         GetModuleFileNameA(NULL, exe, sizeof exe);
         for (base = exe, i = 0; exe[i]; i++)
             if (exe[i] == '\\') base = exe + i + 1;
-        glv_log("nv50gl.dll " NVLEGACY_VERSION_STR " loaded at %08lx into %s (pid %lx)%s%s%s%s", (DWORD)inst, base,
+        units[0] = 0;
+        if (sw_units >= 2) wsprintfA(units, "; GlTexUnits: at most %lu texture units", sw_units);
+        glv_log("nv50gl.dll " NVLEGACY_VERSION_STR " loaded at %08lx into %s (pid %lx)%s%s%s%s%s", (DWORD)inst, base,
                 GetCurrentProcessId(), sw_off ? "; GlOff: no pixel formats" : "", sw_log ? "; GlLog" : "",
                 sw_clamp ? "; GlClampSpec: GL_CLAMP to GL 1.1's letter" : "",
-                sw_ms ? "" : "; GlMsFormats 0: the formats without samples only");
+                sw_ms ? "" : "; GlMsFormats 0: the formats without samples only", units);
     } else if (reason == DLL_PROCESS_DETACH) {
         /* FreeLibrary: everything is given back here. A process that
          * exits is cleaned up by the VxD (CHAN_OWN, BO_OWN): its other

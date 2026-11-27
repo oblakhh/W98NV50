@@ -97,7 +97,8 @@ static void unit_state(void)
     X(ClientActiveTextureARB)(GL_TEXTURE0_ARB + GL_TEX_UNITS); CHECK(err() == GL_INVALID_ENUM);
     X(MultiTexCoord2fARB)(GL_TEXTURE0_ARB + GL_TEX_UNITS, 0, 0); CHECK(err() == GL_INVALID_ENUM);
     /* Quake III's r_primitives 3 gives the unit's number as the target:
-     * taken as the unit's enum, logged once; 2 and up stay errors */
+     * taken as the unit's enum, logged once; GL_TEX_UNITS and up stay
+     * errors (test_gl_tex4: units 2 and 3) */
     F.lines = 0;
     X(MultiTexCoord2fARB)(1, 5.0f, 6.0f);
     X(MultiTexCoord2fARB)(0, 8.0f, 9.0f);
@@ -110,7 +111,8 @@ static void unit_state(void)
     X(MultiTexCoord2fARB)(GL_TEXTURE1_ARB, 1, 1);      /* allowed inside */
     G(End)();
     CHECK(err() == GL_INVALID_OPERATION && C->active_unit == 0);
-    G(GetIntegerv)(GL_MAX_TEXTURE_UNITS_ARB, &v); CHECK(v == 2 && err() == GL_NO_ERROR);
+    /* caps.c's pending row under GL_OPT_EXT_TEST (docs/plans/gl14-plan.md WP9) */
+    G(GetIntegerv)(GL_MAX_TEXTURE_UNITS_ARB, &v); CHECK(v == GL_TEX_UNITS && err() == GL_NO_ERROR);
     /* the client unit: each unit's coordinate array */
     X(ClientActiveTextureARB)(GL_TEXTURE1_ARB);
     G(GetIntegerv)(GL_CLIENT_ACTIVE_TEXTURE_ARB, &v); CHECK(v == GL_TEXTURE1_ARB);

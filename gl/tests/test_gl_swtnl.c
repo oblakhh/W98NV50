@@ -207,8 +207,8 @@ static void rand_state(struct st_info *si)
     G(Disable)(GL_RESCALE_NORMAL_EXT);
     if (nz == 1) G(Enable)(GL_NORMALIZE);
     else if (nz == 2) G(Enable)(GL_RESCALE_NORMAL_EXT);
-    /* coordinate generation and the texture matrices */
-    for (u = 0; u < 2; u++) {
+    /* coordinate generation and the texture matrices of every unit */
+    for (u = 0; u < GL_TEX_UNITS; u++) {
         X(ActiveTextureARB)(GL_TEXTURE0_ARB + u);
         for (k = 0; k < 4; k++) {
             GLenum m = GL_EYE_LINEAR;
@@ -350,7 +350,7 @@ static void differential(u32 states, u32 verts)
             K.unit_cube[u] = 0;
             K.unit_base[u] = GL_BASE_RGBA;
         }
-        K.src_q = 3;
+        K.src_q = (1u << GL_TEX_UNITS) - 1u;
         prog_build(&P, &K);
         if (!P.ok) continue;
         /* the back colours are the program's under two-sided lighting, and only then */
@@ -374,7 +374,7 @@ static void differential(u32 states, u32 verts)
             for (k = 0; k < 4; k++) in.color[k] = (GLfloat)rnd(-0.2, 1.2);
             for (k = 0; k < 4; k++) in.scolor[k] = (GLfloat)rnd(-0.2, 1.2);
             in.fog = (GLfloat)rnd(-20, 20);
-            for (u = 0; u < 2; u++)
+            for (u = 0; u < GL_TEX_UNITS; u++)
                 for (k = 0; k < 4; k++) in.tc[u][k] = (GLfloat)rnd(-2, 2);
             memset(&out, 0xa5, sizeof out);
             gl_tnl_vertex(C, &in, &out);
@@ -388,10 +388,11 @@ static void differential(u32 states, u32 verts)
              * modelview's): both light and reflect at eye / w (2.13.1, 2.10.4) */
             if (out.eye[3] != 1.0f) nwdiv++;
             for (k = 0; k < 4; k++) cmp("colour", s, v, k, out.color[0][k], io.outputs[o][k], SWTNL_TOL);
-            for (u = 0; u < 2; u++) {
+            for (u = 0; u < GL_TEX_UNITS; u++) {
+                static const char *const tcn[4] = { "tc0", "tc1", "tc2", "tc3" };
                 o = ir_find_output(&P.vs, IR_SEM_TEXCOORD, u);
                 if (o < 0) { CHECKF(0, "state %u: no TEXCOORD%u", s, u); continue; }
-                for (k = 0; k < 4; k++) cmp(u ? "tc1" : "tc0", s, v, k, out.tc[u][k], io.outputs[o][k], SWTNL_TOL);
+                for (k = 0; k < 4; k++) cmp(tcn[u & 3], s, v, k, out.tc[u][k], io.outputs[o][k], SWTNL_TOL);
             }
             o = ir_find_output(&P.vs, IR_SEM_FOG, 0);
             if (o < 0) {
@@ -506,7 +507,7 @@ static void reset(void)
     u32 i, u, k;
     G(MatrixMode)(GL_PROJECTION);
     G(LoadIdentity)();
-    for (u = 0; u < 2; u++) {
+    for (u = 0; u < GL_TEX_UNITS; u++) {
         X(ActiveTextureARB)(GL_TEXTURE0_ARB + u);
         G(MatrixMode)(GL_TEXTURE);
         G(LoadIdentity)();

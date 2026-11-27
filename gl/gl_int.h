@@ -32,6 +32,11 @@
 #define GL_PROJ_DEPTH       2       /* GL_MAX_PROJECTION_STACK_DEPTH */
 #define GL_TEX_DEPTH        2       /* GL_MAX_TEXTURE_STACK_DEPTH (applied since G21: ffmap.c) */
 #define GL_MAX_DIM       8192       /* drawable and viewport size (RT_HORIZ; caps.c) */
+/* texture units (GL_ARB_multitexture, GL 1.3 2.7; docs/plans/gl14-plan.md
+ * WP9): every per-unit structure has four; how many GL takes and
+ * GL_MAX_TEXTURE_UNITS reports is gl_units() (caps.c: its limit row, the
+ * shell's gl_os.tex_units) */
+#define GL_TEX_UNITS        4
 /* the limits of the GL 1.1 completion (docs/history/plans/gl11-plan.md 5): the
  * sizes the packages build to; caps.c reports each only after its scene
  * passed (pending_limits[], rule 1) */
@@ -76,31 +81,45 @@ struct gl_vtx {
 /* most vertices one glBegin/glEnd may carry: one ring segment */
 #define GL_VTX_MAX  (GL_RING_SIZE / GL_RING_SEGS / GL_VTX_BYTES)
 
-/* The wide immediate layout (G21), for the primitives whose vertex program
- * reads more than the compact one has (ffmap.c gl_ffmap_needs: a normal
- * for lighting): the colour as above, the current normal, and the four
- * texture coordinates (s, t, r, q) of each unit as given; GL 1.4's
+/* The wide immediate layouts (G21), for the primitives whose vertex
+ * program reads more than the compact one has (ffmap.c gl_ffmap_needs: a
+ * normal for lighting): the colour as above, the current normal, GL 1.4's
  * secondary colour as the colour is (unsigned bytes, clamped, its alpha
  * kept and unused: 3.9) and fog coordinate as given (2.7;
- * docs/plans/gl14-plan.md D6: 72 bytes) */
+ * docs/plans/gl14-plan.md D6), then the four texture coordinates (s, t,
+ * r, q) of each unit as given. A wide vertex is assembled whole (vbuf,
+ * meta.c, drawpix.c: GL_VTXW_BYTES, every unit's coordinates); the ring
+ * takes the layout's part of it (docs/plans/gl14-plan.md WP9): the wide
+ * layout its first 72 bytes, units 0 and 1 (draws that sample on no unit
+ * beyond them), the wide4 layout all 104, units 0 to 3 (a draw whose units
+ * 2 or 3 may sample: gl_ffmap_needs GL_NEED_UNITS4) */
 struct gl_vtxw {
     GLfloat pos[4];
     GLubyte col[4];
     GLfloat nrm[3];
-    GLfloat tc[2][4];               /* GL_TEX_UNITS */
     GLubyte scol[4];
     GLfloat fog;
+    GLfloat tc[GL_TEX_UNITS][4];
 };
-#define GL_VTXW_BYTES 72u
+#define GL_VTXW_BYTES 104u          /* struct gl_vtxw: a wide vertex as gl/ assembles it, and the wide4 layout */
 #define GL_VTXW_POS    0u
 #define GL_VTXW_COL   16u
 #define GL_VTXW_NRM   20u
-#define GL_VTXW_TC(u) (32u + 16u * (u))
-#define GL_VTXW_SCOL  64u
-#define GL_VTXW_FOG   68u
+#define GL_VTXW_SCOL  32u
+#define GL_VTXW_FOG   36u
+#define GL_VTXW_TC(u) (40u + 16u * (u))
+/* the immediate layouts (gl_context.imm_wide; the `layout` of
+ * gl_draw_vertices) */
+#define GL_LAYOUT_COMPACT 0u        /* struct gl_vtx, GL_VTX_BYTES */
+#define GL_LAYOUT_WIDE    1u        /* struct gl_vtxw's first GL_VTXW_TC(2) = 72 bytes: units 0 and 1 */
+#define GL_LAYOUT_WIDE4   2u        /* all of struct gl_vtxw: units 0 to 3 */
+#define GL_VTXW_UNITS(l)  ((l) == GL_LAYOUT_WIDE4 ? GL_TEX_UNITS : 2u)  /* the units a wide layout carries */
+#define GL_VTXW_STRIDE(l) GL_VTXW_TC(GL_VTXW_UNITS(l))                      /* its bytes a vertex in the ring */
 /* most vertices of a wide primitive: one ring segment less the alignment */
-#define GL_VTXW_MAX  ((GL_RING_SIZE / GL_RING_SEGS - 256u) / GL_VTXW_BYTES)
-typedef char gl_vtxw_size_check[sizeof(struct gl_vtxw) == GL_VTXW_BYTES ? 1 : -1];
+#define GL_VTXW_MAX  ((GL_RING_SIZE / GL_RING_SEGS - 256u) / GL_VTXW_TC(2))
+#define GL_VTXW4_MAX ((GL_RING_SIZE / GL_RING_SEGS - 256u) / GL_VTXW_BYTES)
+typedef char gl_vtxw_size_check[sizeof(struct gl_vtxw) == GL_VTXW_BYTES && GL_VTXW_TC(2) == 72u &&
+                                GL_VTXW_STRIDE(GL_LAYOUT_WIDE4) == GL_VTXW_BYTES ? 1 : -1];
 
 /* ------------------------------------------------------------ state */
 
@@ -181,7 +200,6 @@ typedef char gl_cap_count_check[GLC_COUNT <= 64 && GLC_END - GLC_COUNT <= 32 ? 1
                        (1ull << GLC_TEXTURE_GEN_T) | (1ull << GLC_TEXTURE_GEN_R) | (1ull << GLC_TEXTURE_GEN_Q) | \
                        (1ull << GLC_TEXTURE_CUBE_MAP) | (1ull << GLC_TEXTURE_3D))
 
-#define GL_TEX_UNITS      2         /* texture units: GL_ARB_multitexture's two (caps.c GL_MAX_TEXTURE_UNITS_ARB) */
 #define GL_CLIP_PLANES    6         /* GL_MAX_CLIP_PLANES, GL 1.1's minimum (caps.c) */
 #define GL_LIGHTS         8         /* GL_MAX_LIGHTS, GL 1.1's minimum (caps.c: light/eight) */
 
@@ -557,13 +575,13 @@ struct gl_context {
     struct gl_mat mv[GL_MV_DEPTH], proj[GL_PROJ_DEPTH], tex[GL_TEX_UNITS][GL_TEX_DEPTH];
     u32 mv_n, proj_n, tex_n[GL_TEX_UNITS];
     /* immediate mode: vbuf holds nv vertices of the compact layout (struct
-     * gl_vtx) or, while imm_wide, of the wide one (struct gl_vtxw); room
-     * for vcap of the wide */
+     * gl_vtx) or, while imm_wide, whole wide vertices (struct gl_vtxw) of
+     * the wide or the wide4 layout; room for vcap wide vertices */
     u32 in_begin;
     GLenum prim;
     void *vbuf;
     u32 nv, vcap;
-    u8 imm_wide;
+    u8 imm_wide;                    /* GL_LAYOUT_* of the primitive being assembled */
     u8 imm_q;                       /* the units a vertex of this primitive had a q other than 1 for */
     u8 tc_qmask;                    /* the units whose current q is not 1 */
     u8 src_q;                       /* the draw being validated: the units whose coordinates may have a q
@@ -798,6 +816,9 @@ struct gl_screen {
     int tex_flush;                  /* TIC/TSC entries or texels written since the last g3d_tex_flush */
     u32 aniso_force;                /* the driver's forced anisotropy (gl_os.aniso): 0, 2, 4, 8, 16 */
     u32 aniso_batch;                /* the batch it was last asked in */
+    /* the texture units GL takes (gl_units: caps.c gl_caps_units, for the
+     * options it was found for, units_for = options | GL_UNITS_FOUND) */
+    u32 units, units_for;
     struct gl_dfree *dfree;
     u32 ndfree, capdfree;
     u32 ntex;                       /* texture objects alive */
@@ -950,6 +971,26 @@ int gl_caps_has_ext(const char *name);
  * it is reported: the rule of caps.c's pending[]). gl_drv_core (gl_drv.h)
  * is the highest version in force */
 int gl_caps_core(u32 v);
+
+/* the texture units GL takes and GL_MAX_TEXTURE_UNITS reports (2 to
+ * GL_TEX_UNITS; docs/plans/gl14-plan.md WP9): caps.c's limit row (pending
+ * under GL_OPT_EXT_TEST until its scene passes, rule 1), at most the
+ * shell's gl_os.tex_units (gl32's GlTexUnits; 0: no bound). GL_TEXTUREi
+ * from i = gl_units() on is GL_INVALID_ENUM (glActiveTexture,
+ * glClientActiveTexture, glMultiTexCoord, the crossbar's sources); the
+ * state of every unit is kept, units at and beyond it stay as initialised
+ * (nothing reaches them). Found once for the options in force (the host
+ * tests change them under a context) */
+#define GL_UNITS_FOUND 0x80000000u
+u32 gl_caps_units(void);
+static __inline u32 gl_units(void)
+{
+    if (gl_scr.units_for != (gl_scr.options | GL_UNITS_FOUND)) {
+        gl_scr.units = gl_caps_units();
+        gl_scr.units_for = gl_scr.options | GL_UNITS_FOUND;
+    }
+    return gl_scr.units;
+}
 
 /* The features GL 1.2 and 1.3 make core, which an extension row reaches
  * already: an entry takes their enums while the row is reported or the
@@ -1181,7 +1222,7 @@ u32  gl_list_count(const struct gl_context *c);
  * glDrawPixels and glCopyPixels (drawpix.c) pass their token
  * (GL_BITMAP_TOKEN, GL_DRAW_PIXEL_TOKEN, GL_COPY_PIXEL_TOKEN) and the
  * current raster position. */
-void gl_select_draw(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide);
+void gl_select_draw(struct gl_context *c, GLenum prim, const void *v, u32 n, u32 layout);
 void gl_select_arrays(struct gl_context *c, GLenum mode, u32 count, GLenum itype, const void *idx, u32 first);
 void gl_select_pixels(struct gl_context *c, GLenum token);
 /* glRasterPos (rpos.c), after it set c->rpos: a valid position is a hit in selection (5.2) */
@@ -1247,10 +1288,12 @@ struct gl_tnl_out {
 /* in: a vertex at the origin with the current colour, normal and
  * coordinates; the same with the attributes of an element of the enabled
  * arrays (gl_arr_element); a vertex of the immediate layouts (struct
- * gl_vtx with the current normal, or struct gl_vtxw) */
+ * gl_vtx with the current normal, secondary colour, fog coordinate and
+ * the current coordinates of the units beyond its two; or a whole struct
+ * gl_vtxw for either wide layout) */
 void gl_tnl_in_current(const struct gl_context *c, struct gl_tnl_in *in);
 void gl_tnl_in_elem(const struct gl_context *c, const struct gl_arr_elem *e, struct gl_tnl_in *in);
-void gl_tnl_in_imm(const struct gl_context *c, const void *v, int wide, struct gl_tnl_in *in);
+void gl_tnl_in_imm(const struct gl_context *c, const void *v, u32 layout, struct gl_tnl_in *in);
 /* the whole vertex; and its position alone (eye, clip, clipmask, win; the
  * other fields zero, edge 1), which is all selection reads */
 void gl_tnl_vertex(struct gl_context *c, const struct gl_tnl_in *in, struct gl_tnl_out *out);
@@ -1390,7 +1433,8 @@ void gl_meta_end(struct gl_context *c, struct gl_meta *m);
  * secondary colour m->scol and the fog coordinate dist */
 void gl_meta_vertex(const struct gl_meta *m, struct gl_vtxw *v, GLfloat x, GLfloat y, const GLubyte *col,
                     const GLfloat (*tc)[4]);
-/* draws n vertices (4 a quad); qmask: the units whose q is not 1 */
+/* draws n vertices (4 a quad) in the wide or the wide4 layout, as the
+ * state reads (gl_wide_layout); qmask: the units whose q is not 1 */
 void gl_meta_quads(struct gl_context *c, const struct gl_vtxw *v, u32 n, u32 qmask);
 /* one quad over the window rectangle [x0, x1) x [y0, y1) in colour col */
 void gl_meta_rect(struct gl_context *c, const struct gl_meta *m, GLfloat x0, GLfloat y0, GLfloat x1, GLfloat y1,
@@ -1432,12 +1476,13 @@ int GLAPIENTRY gl_wglGetSwapIntervalEXT(void);
 /* everything a draw needs on the channel; 0: nothing to draw into */
 int  gl_validate(struct gl_context *c);
 /* the vertices of one primitive of type prim (GL_POINTS..GL_POLYGON): n
- * of the compact layout (struct gl_vtx), or of the wide one (struct
- * gl_vtxw) when `wide` */
-void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide);
+ * of the compact layout (struct gl_vtx), or whole wide vertices (struct
+ * gl_vtxw) of which the ring takes the layout's part (GL_LAYOUT_WIDE:
+ * units 0 and 1, GL_LAYOUT_WIDE4: all) */
+void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, u32 layout);
 /* ... with an edge flag a vertex (edge[i] 0 or 1; NULL: all TRUE), drawn
  * when gl_edges_drawn says they matter (WP5) */
-void gl_draw_vertices_ef(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide, const u8 *edge);
+void gl_draw_vertices_ef(struct gl_context *c, GLenum prim, const void *v, u32 n, u32 layout, const u8 *edge);
 /* edge flags change what primitive type prim draws: GL_TRIANGLES,
  * GL_QUADS, GL_POLYGON with a polygon mode that is not GL_FILL (2.6.2,
  * 3.5.4) */
@@ -1454,8 +1499,12 @@ u32  gl_whole(GLenum prim, u32 n);
 /* ------------------------------------------------------------ imm.c, arrays.c */
 
 /* room for n vertices in c->vbuf; 0, or non-zero (logged: more than one
- * ring segment, or no memory) */
+ * ring segment of the layout c->imm_wide, or no memory) */
 int  gl_vbuf_reserve(struct gl_context *c, u32 n);
+/* the wide layout a draw of whole wide vertices takes (meta.c, drawpix.c):
+ * GL_LAYOUT_WIDE4 where a unit beyond the first two may sample, else
+ * GL_LAYOUT_WIDE */
+u32  gl_wide_layout(const struct gl_context *c);
 void gl_arrays_init(struct gl_context *c);
 /* glIsEnabled of a client array (GL_VERTEX_ARRAY, ...): 0 if `a` is none */
 int  gl_client_enabled(const struct gl_context *c, GLenum a, GLboolean *on);
@@ -1526,9 +1575,19 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s);
 #define GL_NEED_NORMAL   0x01u
 #define GL_NEED_SCOLOR   0x02u              /* GL 1.4's secondary colour: GL_COLOR_SUM without lighting (3.9) */
 #define GL_NEED_FOG      0x04u              /* GL 1.4's fog coordinate: fog from GL_FOG_COORDINATE (3.10) */
+#define GL_NEED_UNITS4   0x08u              /* a unit beyond the first two may sample: the wide4 layout (WP9) */
 #define GL_NEED_TC4(u)   (0x10u << (u))     /* unit u's r and q: generation, its texture matrix, a cube map, a
                                              * 3D texture, a depth compare (GL 1.4 3.8.14: r is the reference) */
 u32  gl_ffmap_needs(const struct gl_context *c);
+/* the immediate layout a draw takes (GL_LAYOUT_*) by what its program
+ * reads (gl_ffmap_needs) and the units whose q may not be 1 (qmask: units
+ * 0 and 1 need the wide layout for it; units 2 and 3 sample only from the
+ * wide4 one, which has their q) */
+static __inline u32 gl_layout_of(u32 need, u32 qmask)
+{
+    if (need & GL_NEED_UNITS4) return GL_LAYOUT_WIDE4;
+    return need || (qmask & 3u) ? GL_LAYOUT_WIDE : GL_LAYOUT_COMPACT;
+}
 /* the draw's units whose coordinates may have a q other than 1 (imm.c,
  * arrays.c), before gl_validate: the keys project them */
 void gl_ffmap_src(struct gl_context *c, u32 qmask);

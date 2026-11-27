@@ -254,7 +254,7 @@ static void draw_image(struct gl_context *c, u32 i0, u32 j0, u32 w, u32 h, px_ro
             py[0] = py[1] = (GLfloat)y0;
             py[2] = py[3] = (GLfloat)y1;
             memset(tc, 0, sizeof tc);
-            tc[0][3] = tc[1][3] = 1.0f;
+            for (k = 0; k < GL_TEX_UNITS; k++) tc[k][3] = 1.0f;
             gl_meta_begin(c, &m, GL_META_TEX, t, rp->win[2], rp->dist);
             for (k = 0; k < 4; k++) {
                 /* the image position at the corner, in the tile's texels */
@@ -529,7 +529,7 @@ void gli_Bitmap(struct gl_context *c, GLsizei width, GLsizei height, GLfloat xor
             if (tc[u][3] != 1.0f) qmask |= 1u << u;
         }
         c->nv = 0;
-        c->imm_wide = 1;
+        c->imm_wide = GL_LAYOUT_WIDE4;  /* whole wide vertices (gl_meta_quads takes the layout's part) */
         if (gl_vbuf_reserve(c, QUADS * 4)) return;
         v = (struct gl_vtxw *)c->vbuf;
         gl_meta_begin(c, &m, 0, NULL, rp->win[2], rp->dist);

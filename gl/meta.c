@@ -130,7 +130,7 @@ void gl_meta_quads(struct gl_context *c, const struct gl_vtxw *v, u32 n, u32 qma
 {
     if (!n) return;
     gl_ffmap_src(c, qmask);
-    gl_draw_vertices(c, GL_QUADS, v, n, 1);
+    gl_draw_vertices(c, GL_QUADS, v, n, gl_wide_layout(c));
 }
 
 void gl_meta_rect(struct gl_context *c, const struct gl_meta *m, GLfloat x0, GLfloat y0, GLfloat x1, GLfloat y1,

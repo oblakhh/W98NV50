@@ -426,10 +426,10 @@ static void primitives(struct gl_context *c, GLenum prim, const struct gl_tnl_ou
 
 /* ------------------------------------------------------------ hooks (gl_int.h) */
 
-void gl_select_draw(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide)
+void gl_select_draw(struct gl_context *c, GLenum prim, const void *v, u32 n, u32 layout)
 {
     const u8 *p = (const u8 *)v, *edge = c->imm_edge ? c->ebuf : NULL;  /* imm.c's flags of this primitive */
-    u32 stride = wide ? GL_VTXW_BYTES : GL_VTX_BYTES, i;
+    u32 stride = layout ? GL_VTXW_BYTES : GL_VTX_BYTES, i;              /* whole wide vertices (gl_int.h) */
     struct gl_tnl_out *o;
     if (!n) return;
     if (!(o = (struct gl_tnl_out *)gl_alloc(n * (u32)sizeof *o))) {
@@ -441,7 +441,7 @@ void gl_select_draw(struct gl_context *c, GLenum prim, const void *v, u32 n, int
             gl_tnl_position(c, (const GLfloat *)p, &o[i]);     /* both layouts begin with the position */
         } else {
             struct gl_tnl_in in;
-            gl_tnl_in_imm(c, p, wide, &in);
+            gl_tnl_in_imm(c, p, layout, &in);
             gl_tnl_vertex(c, &in, &o[i]);
         }
         o[i].edge = (u8)(edge ? edge[i] != 0 : 1);

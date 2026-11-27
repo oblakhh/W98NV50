@@ -417,11 +417,13 @@ static void pop_params(struct gl_context *c, GLenum target, const struct gl_texo
 #undef PF
 }
 
+/* every unit's (GL 1.4 6.1.14: pushed from TEXTURE0 up, popped from the
+ * last unit down to TEXTURE0) */
 static void pop_texture(struct gl_context *c, const struct gl_attrib_entry *e)
 {
     GLenum err = c->error;              /* a pop raises no error of its own (a binding that fails is logged) */
     u32 u, t;
-    for (u = 0; u < GL_TEX_UNITS; u++) {
+    for (u = GL_TEX_UNITS; u-- > 0;) {
         c->active_unit = u;             /* what glBindTexture and glTexParameter act on */
         for (t = 0; t < TT_N; t++) {
             const struct gl_texparams *p = &e->tex[u][t];

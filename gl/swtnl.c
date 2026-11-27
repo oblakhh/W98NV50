@@ -545,10 +545,10 @@ void gl_tnl_in_elem(const struct gl_context *c, const struct gl_arr_elem *e, str
     if (e->has & (1u << GL_ARR_FOG)) in->fog = e->fog;
 }
 
-void gl_tnl_in_imm(const struct gl_context *c, const void *v, int wide, struct gl_tnl_in *in)
+void gl_tnl_in_imm(const struct gl_context *c, const void *v, u32 layout, struct gl_tnl_in *in)
 {
     u32 k;
-    if (wide) {
+    if (layout) {                       /* a whole wide vertex: every unit's coordinates */
         const struct gl_vtxw *w = (const struct gl_vtxw *)v;
         memcpy(in->pos, w->pos, sizeof in->pos);
         for (k = 0; k < 4; k++) in->color[k] = GL_NUB(w->col[k]);
@@ -567,6 +567,7 @@ void gl_tnl_in_imm(const struct gl_context *c, const void *v, int wide, struct g
         in->tc[1][1] = x->tc1[1];
         in->tc[0][2] = in->tc[1][2] = 0.0f;
         in->tc[0][3] = in->tc[1][3] = 1.0f;
+        for (k = 2; k < GL_TEX_UNITS; k++) memcpy(in->tc[k], c->tc[k], sizeof in->tc[k]);
         memcpy(in->scolor, c->scolor, sizeof in->scolor);   /* not in the compact layout: the current ones */
         in->fog = c->fogcoord;
     }

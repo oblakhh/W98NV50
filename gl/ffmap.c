@@ -84,6 +84,15 @@
  * map). The function is the sampler's (tex.c tsc_of) and the depth mode
  * the TIC's swizzle; the environment takes the texture as one of the
  * mode's base format (unit_base).
+ * Four texture units (docs/plans/gl14-plan.md WP9): units 2 and 3 are
+ * stages 2 and 3 as units 0 and 1 are stages 0 and 1; the generators have
+ * Direct3D's eight stages, so the keys, the texture matrices and planes
+ * (FFVS_C_TEXMAT(u), FFVS_C_TEXGEN(u)) and the environment colours
+ * (FFPS_C_TSSCONST(u)) take them as they are (no key change: a draw on
+ * units 0 and 1 has the keys it had). Their coordinates reach the program
+ * from an array, the current value or the wide4 immediate layout only
+ * (gl_ffmap_needs GL_NEED_UNITS4: the compact and wide layouts carry
+ * units 0 and 1).
  *
  * Matrices: the generators compute v'.j = dp4(v, c[base + j]) and store
  * a Direct3D (row-vector) matrix by its columns; for GL's column-vector
@@ -240,6 +249,7 @@ u32 gl_ffmap_needs(const struct gl_context *c)
     for (u = 0; u < GL_TEX_UNITS; u++) {
         u32 gen;
         if (!unit_maybe(c, u)) continue;
+        if (u >= 2) need |= GL_NEED_UNITS4;    /* the wide4 layout carries its coordinates (WP9) */
         gen = gen_mask(c, u);
         /* a cube map's direction, a 3D texture's r and a depth compare's
          * reference (GL 1.4 3.8.14: r) need all four */
@@ -402,8 +412,7 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
         s->decl |= FF_DECL_SPECULAR;
         s->specular_enable = 1;
     }
-    s->decl_tc_dims[0] = 2;
-    s->decl_tc_dims[1] = 2;
+    for (u = 0; u < GL_TEX_UNITS; u++) s->decl_tc_dims[u] = 2;
     texcoords(c, s);
     /* GL 1.4's attenuated points (3.3, D3): the generators' size with scale */
     s->draw_points = c->src_points ? 1u : 0u;

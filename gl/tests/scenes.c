@@ -5035,8 +5035,12 @@ static void s_compat_unit_numbers(struct gls *e)
     e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
     g->Disable(GL_TEXTURE_2D);
     check(e, "unit numbers as targets draw as GL_TEXTURE0_ARB/GL_TEXTURE1_ARB");
-    mt2(2, 0.0f, 0.0f);
-    expect_error(e, GL_INVALID_ENUM, "glMultiTexCoord2fARB(2, ...): no third unit");
+    {
+        GLint n = 2;                    /* a number beyond the units: refused (docs/plans/gl14-plan.md WP9: 4) */
+        g->GetIntegerv(GL_MAX_TEXTURE_UNITS_ARB, &n);
+        mt2((GLenum)n, 0.0f, 0.0f);
+        expect_error(e, GL_INVALID_ENUM, "glMultiTexCoord2fARB(GL_MAX_TEXTURE_UNITS, ...): no such unit");
+    }
     {
         GLuint t[2] = { 830, 831 };
         g->DeleteTextures(2, t);

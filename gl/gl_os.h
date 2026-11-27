@@ -100,6 +100,10 @@ struct gl_os {
      * level's buffers are made. May be NULL: unknown (G11) */
     u64   (*vram_free)(void *ctx);
     u32   options;              /* GL_OPT_*, read at gl_drv_open */
+    /* the most texture units GL takes and GL_MAX_TEXTURE_UNITS reports (gl32:
+     * GlTexUnits, 2 to 4, for an A/B run of a program on fewer units;
+     * gl_int.h gl_units): 0 or 1, every unit the limit row gives */
+    u32   tex_units;
 };
 
 #endif /* NV50_GL_OS_H */

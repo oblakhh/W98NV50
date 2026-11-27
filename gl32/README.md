@@ -61,8 +61,9 @@ printer), `pushbuf/`, `core/msaa.c` and `core/settings.c`.
   the system's software renderer serves.
 - Switches under `HKLM\Software\nvlegacy\nv50`, read when the DLL loads:
   `GlOff`, `GlLog`, `GlClampSpec` (each = 1), `GlMsFormats` (default 1;
-  0 offers the three plain formats only); what they do: `gl/design.md`
-  section 8.
+  0 offers the three plain formats only), `GlTexUnits` (2, 3 or 4: at
+  most that many texture units, for an A/B run); what they do:
+  `gl/design.md` section 8.
 - The driver tab's vsync, frame limit, forced anisotropy and forced FSAA
   apply to OpenGL as to Direct3D.
 - Log lines start `gl: ` (`NVLOG.TXT`, or a VM's debug console); a

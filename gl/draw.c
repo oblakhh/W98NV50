@@ -239,38 +239,40 @@ static int layout_of(u32 sem, u32 idx, u32 *off, u32 *fmt)
     return 0;
 }
 
-/* where the wide layout has a program input */
-static int layout_w(u32 sem, u32 idx, u32 *off, u32 *fmt)
+/* where a wide layout has a program input (the wide one units 0 and 1,
+ * the wide4 one all four) */
+static int layout_w(u32 layout, u32 sem, u32 idx, u32 *off, u32 *fmt)
 {
     if (sem == IR_SEM_POSITION && idx == 0) { *off = GL_VTXW_POS; *fmt = FMT_F4; return 1; }
     if (sem == IR_SEM_COLOR && idx == 0) { *off = GL_VTXW_COL; *fmt = FMT_UB4; return 1; }
     if (sem == IR_SEM_NORMAL && idx == 0) { *off = GL_VTXW_NRM; *fmt = FMT_F3; return 1; }
-    if (sem == IR_SEM_TEXCOORD && idx < GL_TEX_UNITS) { *off = GL_VTXW_TC(idx); *fmt = FMT_F4; return 1; }
+    if (sem == IR_SEM_TEXCOORD && idx < GL_VTXW_UNITS(layout)) { *off = GL_VTXW_TC(idx); *fmt = FMT_F4; return 1; }
     if (sem == IR_SEM_COLOR && idx == 1) { *off = GL_VTXW_SCOL; *fmt = FMT_UB4; return 1; }   /* GL 1.4 */
     if (sem == IR_SEM_FOG && idx == 0) { *off = GL_VTXW_FOG; *fmt = FMT_F1; return 1; }
     return 0;
 }
 
-/* The program's inputs from a layout at `base` with `stride` (the compact
- * one over the whole ring, the wide one over a draw's n vertices: `end`
- * its last byte). An input the layout lacks is a constant: the current
- * normal for a normal, the current secondary colour (in bytes, as the
- * wide layout has it) and fog coordinate for GL 1.4's two (which a
- * program reads only from the wide layout: imm.c, gl_ffmap_needs), else
- * (0, 0, 0, 1) */
-static void bind_arrays(const struct gl_context *c, const struct gl_prog *vp, int wide, gpu_addr base, u64 end)
+/* The program's inputs from a layout at `base` (the compact one over the
+ * whole ring, a wide one over a draw's n vertices: `end` its last byte).
+ * An input the layout lacks is a constant: the current normal for a
+ * normal, the current secondary colour (in bytes, as the wide layouts
+ * have it) and fog coordinate for GL 1.4's two (which a program reads
+ * only from a wide layout: imm.c, gl_ffmap_needs), a unit's current
+ * coordinates for its TEXCOORD (a unit beyond the layout's samples only
+ * under the wide4 one: gl_ffmap_needs), else (0, 0, 0, 1) */
+static void bind_arrays(const struct gl_context *c, const struct gl_prog *vp, u32 layout, gpu_addr base, u64 end)
 {
     struct pb *p = gl_scr.pb;
     u32 attrib[16], aoff[16], on = 0, input = 0, a, k;
     GLfloat kv[16][4];
-    u32 stride = wide ? GL_VTXW_BYTES : GL_VTX_BYTES;
+    u32 stride = layout ? GL_VTXW_STRIDE(layout) : GL_VTX_BYTES;
     for (a = 0; a < 16; a++) attrib[a] = FMT_CONST;
     for (k = 0; k < vp->info.ninput; k++) {
         u32 off, fmt, sem = vp->info.in[k].sem, idx = vp->info.in[k].sem_index;
         a = vp->info.in[k].hw;
         if (a >= 16) continue;
         input |= 1u << a;
-        if (wide ? layout_w(sem, idx, &off, &fmt) : layout_of(sem, idx, &off, &fmt)) {
+        if (layout ? layout_w(layout, sem, idx, &off, &fmt) : layout_of(sem, idx, &off, &fmt)) {
             attrib[a] = fmt | a;        /* array a, offset 0 */
             aoff[a] = off;
             on |= 1u << a;
@@ -285,6 +287,8 @@ static void bind_arrays(const struct gl_context *c, const struct gl_prog *vp, in
             for (q = 0; q < 4; q++) kv[a][q] = GL_NUB(c->scolor_ub[q]);
         } else if (sem == IR_SEM_FOG) {
             kv[a][0] = c->fogcoord;
+        } else if (sem == IR_SEM_TEXCOORD && idx < GL_TEX_UNITS) {
+            memcpy(kv[a], c->tc[idx], sizeof kv[a]);
         }
     }
     pb_space(p, 20 + 16 * 8);
@@ -386,37 +390,43 @@ void gl_emit_edge_runs(u32 base, const u32 *idx, const u8 *edge, u32 n)
     }
 }
 
-void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide)
+void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, u32 layout)
 {
-    gl_draw_vertices_ef(c, prim, v, n, wide, NULL);
+    gl_draw_vertices_ef(c, prim, v, n, layout, NULL);
 }
 
-void gl_draw_vertices_ef(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide, const u8 *edge)
+void gl_draw_vertices_ef(struct gl_context *c, GLenum prim, const void *v, u32 n, u32 layout, const u8 *edge)
 {
     struct pb *p;
     void *cpu;
     u32 first;
     if (c->render_mode != GL_RENDER) {  /* selection, feedback: nothing reaches the channel (select.c) */
-        gl_select_draw(c, prim, v, n, wide);
+        gl_select_draw(c, prim, v, n, layout);
         return;
     }
     gl_ffmap_prim(c, prim);             /* points under GL 1.4's attenuation: the program's size */
     if (!gl_validate(c)) return;
     c->stat.imm++;
     GL_STAT_ADD(c->stat.imm_kv, c->stat.imm_v, n);
-    if (wide) {
-        /* the wide layout: the draw's vertices at an address of their own,
-         * bound for this draw (an array draw's way, arrays.c) */
+    if (layout) {
+        /* a wide layout: the draw's vertices at an address of their own,
+         * bound for this draw (an array draw's way, arrays.c); of each
+         * whole vertex the layout's part (the wide one units 0 and 1) */
         gpu_addr gpu;
-        if (!(cpu = gl_ring_bytes(n * GL_VTXW_BYTES, &gpu))) {
+        u32 stride = GL_VTXW_STRIDE(layout), i;
+        if (!(cpu = gl_ring_bytes(n * stride, &gpu))) {
             if (!gl_scr.lost) gl_error(c, GL_OUT_OF_MEMORY);
             return;
         }
-        memcpy(cpu, v, n * GL_VTXW_BYTES);     /* no read-back: the kick's pb_flush_writes (arrays.c) */
-        GL_STAT_ADD(c->stat.imm_kb, c->stat.imm_b, n * GL_VTXW_BYTES);
+        if (stride == GL_VTXW_BYTES) {          /* no read-back: the kick's pb_flush_writes (arrays.c) */
+            memcpy(cpu, v, n * GL_VTXW_BYTES);
+        } else {
+            for (i = 0; i < n; i++) memcpy((u8 *)cpu + i * stride, (const u8 *)v + i * GL_VTXW_BYTES, stride);
+        }
+        GL_STAT_ADD(c->stat.imm_kb, c->stat.imm_b, n * stride);
         gl_ring_use(gl_ring_seg(gpu));
         gl_tex_touch(c);
-        bind_arrays(c, gl_scr.vp, 1, gpu, gpu + (u64)n * GL_VTXW_BYTES - 1);
+        bind_arrays(c, gl_scr.vp, layout, gpu, gpu + (u64)n * stride - 1);
         gl_scr.vb_imm = 0;
         first = 0;
     } else {
@@ -431,7 +441,7 @@ void gl_draw_vertices_ef(struct gl_context *c, GLenum prim, const void *v, u32 n
         gl_ring_use(gl_ring_seg(gl_scr.ring.gpu + (u64)first * GL_VTX_BYTES));
         gl_tex_touch(c);
         if (!gl_scr.vb_imm) {           /* an array draw bound its own, or the program changed */
-            bind_arrays(c, gl_scr.vp, 0, gl_scr.ring.gpu, gl_scr.ring.gpu + GL_RING_SIZE - 1);
+            bind_arrays(c, gl_scr.vp, GL_LAYOUT_COMPACT, gl_scr.ring.gpu, gl_scr.ring.gpu + GL_RING_SIZE - 1);
             gl_scr.vb_imm = 1;
         }
     }

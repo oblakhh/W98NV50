@@ -334,9 +334,10 @@ void gli_GetPointerv(struct gl_context *c, GLenum pname, GLvoid **params)
     if (params) *params = (GLvoid *)c->arr[i].ptr;
 }
 
+/* GL_TEXTUREi below GL_MAX_TEXTURE_UNITS (gl_units) */
 void gli_ClientActiveTextureARB(struct gl_context *c, GLenum texture)
 {
-    if (texture < GL_TEXTURE0_ARB || texture >= GL_TEXTURE0_ARB + GL_TEX_UNITS) {
+    if (texture < GL_TEXTURE0_ARB || texture >= GL_TEXTURE0_ARB + gl_units()) {
         gl_error(c, GL_INVALID_ENUM);
         return;
     }
@@ -790,7 +791,8 @@ static u32 index_at(GLenum itype, const void *idx, u32 first, u32 n)
 }
 
 /* vertex k of the draw into slot `slot` of the immediate layout
- * (c->imm_wide: the wide one) */
+ * (c->imm_wide: a whole wide vertex, every unit's coordinates, of which
+ * the draw copies the layout's part) */
 static void expand_vtx(struct gl_context *c, u32 slot, GLenum itype, const void *idx, u32 first, u32 k)
 {
     u32 e = index_at(itype, idx, first, k), u;
@@ -852,8 +854,8 @@ static void expand(struct gl_context *c, GLenum mode, u32 count, GLenum itype, c
 {
     u32 max, unit = 1, overlap = 0, start = 0, n, i;
     GLenum prim = mode;
-    c->imm_wide = gl_ffmap_needs(c) != 0 || c->src_q;  /* the layout glBegin would take (imm.c) */
-    max = (c->imm_wide ? GL_VTXW_MAX : GL_VTX_MAX) & ~3u;
+    c->imm_wide = (u8)gl_layout_of(gl_ffmap_needs(c), c->src_q);    /* the layout glBegin would take (imm.c) */
+    max = (c->imm_wide == GL_LAYOUT_WIDE4 ? GL_VTXW4_MAX : c->imm_wide ? GL_VTXW_MAX : GL_VTX_MAX) & ~3u;
     if (!(c->logged & GL_LOG_ARRBIG)) {
         c->logged |= GL_LOG_ARRBIG;
         gl_log("an array draw of %u vertices copies more than %u KiB: drawn vertex by vertex", count, DRAW_MAX >> 10);

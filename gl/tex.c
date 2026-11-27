@@ -1875,7 +1875,7 @@ static int combine_value_ok(GLenum pname, int kind, GLenum e)
          * gl_has_crossbar), GL_ZERO by combine4 alone */
         return e == GL_TEXTURE || e == GL_CONSTANT || e == GL_PRIMARY_COLOR || e == GL_PREVIOUS ||
                (has_combine4() && e == GL_ZERO) ||
-               ((has_combine4() || gl_has_crossbar()) && e >= GL_TEXTURE0_ARB && e < GL_TEXTURE0_ARB + GL_TEX_UNITS);
+               ((has_combine4() || gl_has_crossbar()) && e >= GL_TEXTURE0_ARB && e < GL_TEXTURE0_ARB + gl_units());
     case 2:
         return e == GL_SRC_COLOR || e == GL_ONE_MINUS_SRC_COLOR || e == GL_SRC_ALPHA || e == GL_ONE_MINUS_SRC_ALPHA;
     default:
@@ -2566,11 +2566,12 @@ int gl_tex_unit_compares(const struct gl_context *c, u32 u)
     return b->w && b->base == GL_BASE_DEPTH;
 }
 
-/* GL_ARB_multitexture: the unit the texture state calls act on */
+/* GL_ARB_multitexture: the unit the texture state calls act on, below
+ * GL_MAX_TEXTURE_UNITS (gl_units) */
 void gli_ActiveTextureARB(struct gl_context *c, GLenum texture)
 {
     GL_OUTSIDE(c);
-    if (texture < GL_TEXTURE0_ARB || texture >= GL_TEXTURE0_ARB + GL_TEX_UNITS) {
+    if (texture < GL_TEXTURE0_ARB || texture >= GL_TEXTURE0_ARB + gl_units()) {
         gl_error(c, GL_INVALID_ENUM);
         return;
     }

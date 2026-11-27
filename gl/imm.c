@@ -8,7 +8,7 @@
  * The other Vertex/Color/TexCoord/Normal/Rect forms are generated
  * conversions to the entries here (tools/gen/gldispatch.py derive()), and
  * so are the MultiTexCoord*ARB forms of GL_ARB_multitexture (glext.in):
- * the layout carries the coordinates of both texture units.
+ * the compact layout carries the s and t of units 0 and 1.
  *
  * G21: a primitive whose vertex program reads more than the compact
  * layout has (ffmap.c gl_ffmap_needs: the normal for lighting or a
@@ -18,6 +18,12 @@
  * decided at glBegin from the state, which cannot change before glEnd; a
  * q other than 1 takes a primitive into it at its vertex, and the draw
  * divides those units' coordinates by q per fragment (gl_ffmap_src).
+ * docs/plans/gl14-plan.md WP9: a primitive whose units 2 or 3 may sample
+ * takes the wide4 layout at glBegin (gl_ffmap_needs GL_NEED_UNITS4: the
+ * wide layout with those units' four coordinates); the compact and wide
+ * layouts stay what they were for draws on units 0 and 1. A wide vertex
+ * is assembled whole in vbuf (every unit's coordinates) and the draw
+ * copies the layout's part into the ring (draw.c).
  *
  * GL 1.4's secondary colour and fog coordinate (2.7; docs/plans/gl14-plan.md
  * WP5, D6): current values like the colour, allowed between glBegin and
@@ -27,18 +33,24 @@
  */
 #include "gl_int.h"
 
-/* the most vertices of the layout `wide` one primitive may have */
-static u32 vmax(int wide)
+/* the most vertices of the layout one primitive may have */
+static u32 vmax(u32 layout)
 {
-    return wide ? GL_VTXW_MAX : GL_VTX_MAX;
+    return layout == GL_LAYOUT_WIDE4 ? GL_VTXW4_MAX : layout ? GL_VTXW_MAX : GL_VTX_MAX;
 }
 
-/* vbuf holds room for vcap vertices of the wide layout, whichever one the
- * primitive takes. Beyond the layout's most (vmax: one ring segment) a
- * vertex is refused, logged once, also where vbuf has room for it: vcap
- * may have grown under the compact layout, whose most is twice the wide
- * one's (a wide primitive beyond GL_VTXW_MAX would not fit the ring at its
- * draw and lose every vertex, not only the rest) */
+u32 gl_wide_layout(const struct gl_context *c)
+{
+    return (gl_ffmap_needs(c) & GL_NEED_UNITS4) ? GL_LAYOUT_WIDE4 : GL_LAYOUT_WIDE;
+}
+
+/* vbuf holds room for vcap whole wide vertices (struct gl_vtxw),
+ * whichever layout the primitive takes. Beyond the layout's most (vmax:
+ * one ring segment) a vertex is refused, logged once, also where vbuf has
+ * room for it: vcap may have grown under the compact layout, whose most
+ * is twice the wide one's and nearly three times the wide4 one's (a wide
+ * primitive beyond its most would not fit the ring at its draw and lose
+ * every vertex, not only the rest) */
 int gl_vbuf_reserve(struct gl_context *c, u32 n)
 {
     u32 cap = c->vcap, max = vmax(c->imm_wide);
@@ -65,8 +77,10 @@ int gl_vbuf_reserve(struct gl_context *c, u32 n)
  * vertices are rewritten in place from the last (vbuf has room for the
  * wide); their normal, secondary colour and fog coordinate are the
  * current ones (the program did not read them: it would have taken the
- * wide layout at glBegin) and their r and q are 0 and 1 (the compact
- * layout only had q = 1) */
+ * wide layout at glBegin), the r and q of units 0 and 1 are 0 and 1 (the
+ * compact layout only had q = 1) and the other units' coordinates the
+ * current ones (none of them samples: the primitive would have taken the
+ * wide4 layout) */
 static void imm_widen(struct gl_context *c)
 {
     u32 i = c->nv, u;
@@ -79,14 +93,17 @@ static void imm_widen(struct gl_context *c)
         memcpy(w->nrm, c->normal, sizeof w->nrm);
         memcpy(w->scol, c->scolor_ub, 4);
         w->fog = c->fogcoord;
-        for (u = 0; u < GL_TEX_UNITS; u++) {
-            w->tc[u][0] = u ? v.tc1[0] : v.tc0[0];
-            w->tc[u][1] = u ? v.tc1[1] : v.tc0[1];
+        w->tc[0][0] = v.tc0[0];
+        w->tc[0][1] = v.tc0[1];
+        w->tc[1][0] = v.tc1[0];
+        w->tc[1][1] = v.tc1[1];
+        for (u = 0; u < 2; u++) {
             w->tc[u][2] = 0.0f;
             w->tc[u][3] = 1.0f;
         }
+        for (u = 2; u < GL_TEX_UNITS; u++) memcpy(w->tc[u], c->tc[u], sizeof w->tc[u]);
     }
-    c->imm_wide = 1;
+    c->imm_wide = GL_LAYOUT_WIDE;
 }
 
 /* 2.6.2: the flag of vertex nv. The primitive keeps a byte a vertex only
@@ -116,7 +133,7 @@ static void edge_vertex(struct gl_context *c)
 static __inline void vertex(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z, GLfloat w)
 {
     if (!c->in_begin) return;           /* outside glBegin/glEnd: undefined (2.6.3), ignored */
-    if (c->tc_qmask && !c->imm_wide) imm_widen(c);
+    if ((c->tc_qmask & 3u) && !c->imm_wide) imm_widen(c);
     if ((c->nv >= c->vcap || c->nv >= vmax(c->imm_wide)) && gl_vbuf_reserve(c, c->nv + 1)) return;
     if (!c->edge || c->imm_edge) edge_vertex(c);
     if (c->imm_wide) {
@@ -128,9 +145,9 @@ static __inline void vertex(struct gl_context *c, GLfloat x, GLfloat y, GLfloat 
         v->pos[3] = w;
         memcpy(v->col, c->color_ub, 4);
         memcpy(v->nrm, c->normal, sizeof v->nrm);
-        for (u = 0; u < GL_TEX_UNITS; u++) memcpy(v->tc[u], c->tc[u], sizeof v->tc[u]);
         memcpy(v->scol, c->scolor_ub, 4);
         v->fog = c->fogcoord;
+        for (u = 0; u < GL_TEX_UNITS; u++) memcpy(v->tc[u], c->tc[u], sizeof v->tc[u]);   /* whole (draw.c) */
         c->imm_q |= c->tc_qmask;
     } else {
         struct gl_vtx *v = (struct gl_vtx *)c->vbuf + c->nv++;
@@ -205,16 +222,19 @@ void gli_TexCoord4f(struct gl_context *c, GLfloat s, GLfloat t, GLfloat r, GLflo
     gl_set_texcoord(c, 0, s, t, r, q);
 }
 
-/* The target is GL_TEXTUREi_ARB; a unit's number (0, 1) is taken as its
- * enum, logged once a context: Quake III's immediate path (r_primitives 3,
- * code/renderer/tr_shade.c R_ArrayElementDiscrete) passes 0 and 1, and
- * GL_INVALID_ENUM left both units' coordinates stale (multitextured
- * surfaces dark or wrongly textured, docs/compat.md). Mesa's immediate
- * mode takes any target's low three bits without an error
- * (vbo_attrib_tmp.h); gl/ only the unit numbers it has. */
+/* The target is GL_TEXTUREi_ARB below GL_MAX_TEXTURE_UNITS (gl_units;
+ * GL 1.4 2.7 leaves any other undefined: GL_INVALID_ENUM); a unit's number
+ * (0 .. gl_units() - 1) is taken as its enum, logged once a context: Quake
+ * III's immediate path (r_primitives 3, code/renderer/tr_shade.c
+ * R_ArrayElementDiscrete) passes 0 and 1, and GL_INVALID_ENUM left both
+ * units' coordinates stale (multitextured surfaces dark or wrongly
+ * textured, docs/compat.md). Mesa's immediate mode takes any target's low
+ * three bits without an error (vbo_attrib_tmp.h); gl/ only the unit
+ * numbers it has. */
 void gli_MultiTexCoord4fARB(struct gl_context *c, GLenum target, GLfloat s, GLfloat t, GLfloat r, GLfloat q)
 {
-    if (target < GL_TEX_UNITS) {
+    u32 n = gl_units();
+    if (target < n) {
         if (!(c->logged & GL_LOG_UNITNUM)) {
             c->logged |= GL_LOG_UNITNUM;
             gl_log("glMultiTexCoordARB with target %u: taken as GL_TEXTURE%u_ARB (Quake III's r_primitives 3)", target,
@@ -222,7 +242,7 @@ void gli_MultiTexCoord4fARB(struct gl_context *c, GLenum target, GLfloat s, GLfl
         }
         target += GL_TEXTURE0_ARB;
     }
-    if (target < GL_TEXTURE0_ARB || target >= GL_TEXTURE0_ARB + GL_TEX_UNITS) {
+    if (target < GL_TEXTURE0_ARB || target >= GL_TEXTURE0_ARB + n) {
         gl_error(c, GL_INVALID_ENUM);
         return;
     }
@@ -274,8 +294,10 @@ void gli_Begin(struct gl_context *c, GLenum mode)
     c->in_begin = 1;
     c->prim = mode;
     c->nv = 0;
-    /* selection and feedback take every attribute (select.c) */
-    c->imm_wide = gl_ffmap_needs(c) != 0 || c->tc_qmask || c->render_mode != GL_RENDER;
+    /* selection and feedback take every attribute (select.c; feedback
+     * returns unit 0's coordinates, 5.3: the wide layout has them) */
+    c->imm_wide = (u8)gl_layout_of(gl_ffmap_needs(c), c->tc_qmask);
+    if (!c->imm_wide && c->render_mode != GL_RENDER) c->imm_wide = GL_LAYOUT_WIDE;
     c->imm_q = 0;
     c->imm_edge = 0;
 }

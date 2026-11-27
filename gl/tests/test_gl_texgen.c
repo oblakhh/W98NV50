@@ -81,7 +81,7 @@ static void texgen_state(void)
     GLdouble d[4];
     GLint iv[4];
     u32 u, k;
-    for (u = 0; u < 2; u++) {
+    for (u = 0; u < GL_TEX_UNITS; u++) {     /* table 6.14 on every unit */
         X(ActiveTextureARB)(GL_TEXTURE0_ARB + u);
         for (k = 0; k < 4; k++) {
             G(GetTexGeniv)(coords[k], GL_TEXTURE_GEN_MODE, iv); CHECK(iv[0] == GL_EYE_LINEAR);
@@ -230,10 +230,11 @@ static void texgen_keys(void)
 
 /* ------------------------------------------------------------ the reference (2.10.4, 2.10.2) */
 
+/* every unit's (docs/plans/gl14-plan.md WP9: units 2 and 3 as 0 and 1) */
 struct rgen {
-    GLenum mode[2][4];                  /* 0: not generated */
-    double obj[2][4][4], eye[2][4][4];  /* eye planes as given under the identity modelview */
-    double texm[2][16];
+    GLenum mode[GL_TEX_UNITS][4];       /* 0: not generated */
+    double obj[GL_TEX_UNITS][4][4], eye[GL_TEX_UNITS][4][4];  /* eye planes as given under the identity modelview */
+    double texm[GL_TEX_UNITS][16];
     double mv[16];
 };
 
@@ -283,7 +284,7 @@ static void rgen_apply(const struct rgen *g)
     u32 u, k;
     G(MatrixMode)(GL_MODELVIEW);
     G(LoadIdentity)();
-    for (u = 0; u < 2; u++) {
+    for (u = 0; u < GL_TEX_UNITS; u++) {
         X(ActiveTextureARB)(GL_TEXTURE0_ARB + u);
         for (k = 0; k < 4; k++) {
             GLdouble d[4];
@@ -336,11 +337,11 @@ static void run_case(const char *what, const struct rgen *g, u32 src_q)
     gl_ffmap_vs_constants(C, vc, 256);
     for (v = 0; v < 16; v++) {
         struct sh_interp_io io;
-        double p[3], n[3], tc[2][4], want[4];
+        double p[3], n[3], tc[GL_TEX_UNITS][4], want[4];
         p[0] = rnd(-3, 3); p[1] = rnd(-3, 3); p[2] = rnd(-8, -1);
         n[0] = rnd(-1, 1); n[1] = rnd(-1, 1); n[2] = rnd(0.2, 1);
         unit3(n);
-        for (u = 0; u < 2; u++) {
+        for (u = 0; u < GL_TEX_UNITS; u++) {
             for (i = 0; i < 4; i++) tc[u][i] = rnd(-2, 2);
             if (!((src_q >> u) & 1)) tc[u][2] = 0, tc[u][3] = 1;   /* a compact source: (s, t, 0, 1) */
             else tc[u][3] = rnd(0.5, 2);
@@ -365,7 +366,7 @@ static void run_case(const char *what, const struct rgen *g, u32 src_q)
             CHECKF(0, "%s: vs run: %s", what, d.msg);
             break;
         }
-        for (u = 0; u < 2; u++) {
+        for (u = 0; u < GL_TEX_UNITS; u++) {
             s32 o = ir_find_output(&vs, IR_SEM_TEXCOORD, u);
             if (!(vk.tc_out_mask & (1u << u))) continue;
             ref_tc(g, u, p, n, tc[u], want);
@@ -391,7 +392,7 @@ static void rgen_init(struct rgen *g)
 {
     u32 u, k;
     memset(g, 0, sizeof *g);
-    for (u = 0; u < 2; u++) {
+    for (u = 0; u < GL_TEX_UNITS; u++) {
         for (k = 0; k < 4; k++) {
             g->obj[u][k][0] = rnd(-1, 1); g->obj[u][k][1] = rnd(-1, 1); g->obj[u][k][2] = rnd(-1, 1);
             g->obj[u][k][3] = rnd(-1, 1);
@@ -411,13 +412,18 @@ static void texgen_vertices(void)
     u32 m, k, x;
     tex_on(0, 1);
     tex_on(1, 1);
-    /* every mode on every component it may have, alone */
+    tex_on(2, 1);
+    tex_on(3, 1);
+    /* every mode on every component it may have, alone (units 2 and 3 the
+     * other way round) */
     for (m = 0; m < 3; m++)
         for (k = 0; k < 4; k++) {
             if (modes[m] == GL_SPHERE_MAP && k > 1) continue;
             rgen_init(&g);
             g.mode[0][k] = modes[m];
             g.mode[1][3 - k] = modes[m] == GL_SPHERE_MAP ? GL_EYE_LINEAR : modes[m];
+            g.mode[2][modes[m] == GL_SPHERE_MAP ? 1 - k : (k + 1) & 3] = modes[m];
+            g.mode[3][(k + 2) & 3] = modes[m] == GL_SPHERE_MAP ? GL_OBJECT_LINEAR : modes[m];
             snprintf(what, sizeof what, "mode 0x%x on component %u", modes[m], k);
             run_case(what, &g, 0);
         }
@@ -428,27 +434,33 @@ static void texgen_vertices(void)
             rgen_init(&g);
             g.mode[0][0] = GL_SPHERE_MAP; g.mode[0][1] = GL_OBJECT_LINEAR; g.mode[0][3] = GL_EYE_LINEAR;
             g.mode[1][0] = GL_EYE_LINEAR; g.mode[1][2] = GL_OBJECT_LINEAR;
+            g.mode[2][1] = GL_SPHERE_MAP; g.mode[2][2] = GL_EYE_LINEAR;
+            g.mode[3][0] = GL_OBJECT_LINEAR; g.mode[3][1] = GL_EYE_LINEAR; g.mode[3][3] = GL_OBJECT_LINEAR;
             g.mv[0] = 0.8; g.mv[1] = 0.6; g.mv[4] = -0.6; g.mv[5] = 0.8;    /* a rotation about z */
             g.mv[12] = 0.5; g.mv[13] = -1; g.mv[14] = -2;
             if (x) {
                 u32 u;
-                for (u = 0; u < 2; u++) {
+                for (u = 0; u < GL_TEX_UNITS; u++) {
                     g.texm[u][0] = 0.8; g.texm[u][1] = 0.2; g.texm[u][4] = -0.3; g.texm[u][5] = 1.1;
                     g.texm[u][9] = 0.4; g.texm[u][12] = 0.25; g.texm[u][13] = -0.5;
                     if (x == 2) { g.texm[u][3] = 0.3; g.texm[u][7] = -0.2; g.texm[u][15] = 1.5; }
                 }
             }
             snprintf(what, sizeof what, "mixed modes, texture matrix %u, q in the source %u", x, k);
-            run_case(what, &g, k ? 3u : 0u);
+            run_case(what, &g, k ? 15u : 0u);
         }
     /* only the texture matrix */
     rgen_init(&g);
     g.texm[0][0] = 2; g.texm[0][13] = 0.5; g.texm[1][2] = 1; g.texm[1][8] = 0;
+    g.texm[2][1] = -1; g.texm[2][12] = 0.75; g.texm[3][7] = 0.5; g.texm[3][15] = 2;
     run_case("texture matrices without generation", &g, 0);
-    run_case("texture matrices, q in the source", &g, 3);
+    run_case("texture matrices, q in the source", &g, 15);
+    run_case("texture matrices, q in units 1 and 3's source", &g, 10);
     /* back */
     rgen_init(&g);
     rgen_apply(&g);
+    tex_on(3, 0);
+    tex_on(2, 0);
     tex_on(1, 0);
     tex_on(0, 0);
     CHECK(err() == GL_NO_ERROR);

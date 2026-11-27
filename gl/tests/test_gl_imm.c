@@ -19,13 +19,26 @@
 #define S3 NV50_SUBCH_3D
 #define X(name) ((gl_pfn_##name)gl_ext_table[GL_X_##name])
 
-/* the format and offset of the array bound for attribute a of the wide layout drawn last (its stride 72) */
-static int wide_attr(u32 a, u32 fmt, u32 off, u64 base)
+/* the format and offset of the array bound for attribute a of the wide
+ * layout drawn last at its stride (72 the wide one, 104 the wide4 one) */
+static int wide_attr_s(u32 a, u32 fmt, u32 off, u64 base, u32 stride)
 {
     u32 at = F.last[S3][NV50_3D_VERTEX_ARRAY_ATTRIB(a) / 4], fe = F.last[S3][NV50_3D_VERTEX_ARRAY_FETCH(a) / 4];
     u64 start = (u64)F.last[S3][NV50_3D_VERTEX_ARRAY_START_HIGH(a) / 4] << 32 | F.last[S3][NV50_3D_VERTEX_ARRAY_START_LOW(a) / 4];
     return (at & 0x7fffffe0u) == fmt && (at & 15u) == a && (fe & NV50_3D_VERTEX_ARRAY_FETCH_ENABLE) &&
-           (fe & 0xfff) == GL_VTXW_BYTES && start == base + off;
+           (fe & 0xfff) == stride && start == base + off;
+}
+
+static int wide_attr(u32 a, u32 fmt, u32 off, u64 base)
+{
+    return wide_attr_s(a, fmt, off, base, GL_VTXW_STRIDE(GL_LAYOUT_WIDE));
+}
+
+/* vertex k of a wide layout in the ring at base (its fields up to the stride) */
+static const struct gl_vtxw *ring_w(u64 base, u32 k, u32 stride)
+{
+    const u8 *p = (const u8 *)fake_cpu(&F, base);
+    return p ? (const struct gl_vtxw *)(p + (u64)k * stride) : NULL;
 }
 
 static s32 input_of(u32 sem, u32 idx)
@@ -40,8 +53,10 @@ static s32 input_of(u32 sem, u32 idx)
 static void gl14_attrs(void)
 {
     u32 pass;
-    CHECK(sizeof(struct gl_vtxw) == 72 && offsetof(struct gl_vtxw, scol) == GL_VTXW_SCOL &&
-          offsetof(struct gl_vtxw, fog) == GL_VTXW_FOG);
+    CHECK(sizeof(struct gl_vtxw) == GL_VTXW_BYTES && GL_VTXW_BYTES == 104 && offsetof(struct gl_vtxw, scol) == GL_VTXW_SCOL &&
+          offsetof(struct gl_vtxw, fog) == GL_VTXW_FOG && offsetof(struct gl_vtxw, nrm) == GL_VTXW_NRM &&
+          offsetof(struct gl_vtxw, tc[1]) == GL_VTXW_TC(1) && offsetof(struct gl_vtxw, tc[3]) == GL_VTXW_TC(3) &&
+          GL_VTXW_STRIDE(GL_LAYOUT_WIDE) == 72 && GL_VTXW_STRIDE(GL_LAYOUT_WIDE4) == 104);
     /* the current values: initially (0, 0, 0, 1) and 0; as given, not
      * clamped; alpha 1; the integer forms by table 2.6 */
     {
@@ -65,7 +80,6 @@ static void gl14_attrs(void)
         /* 0: the colour sum (COLOR1); 1: fog from the coordinate (FOG0);
          * 2: both; 3: neither: the compact layout, no such input */
         u32 k, first;
-        const struct gl_vtxw *w;
         s32 hs, hf;
         if (pass == 0 || pass == 2) G(Enable)(GL_COLOR_SUM);
         if (pass >= 1 && pass <= 2) {
@@ -116,11 +130,11 @@ static void gl14_attrs(void)
             if (hf >= 0)
                 CHECK(wide_attr((u32)hf, NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT,
                                 GL_VTXW_FOG, base));
-            w = (const struct gl_vtxw *)fake_cpu(&F, base);
-            CHECK(w != NULL);
-            for (k = 0; w && k < 3; k++) {
-                CHECKF(w[k].scol[0] == k * 60 + 1 && w[k].scol[1] == 128 && w[k].scol[2] == 255 - k && w[k].scol[3] == 255 &&
-                       w[k].fog == (GLfloat)k * 2.5f - 3.0f && w[k].col[1] == k * 50 && w[k].pos[0] == (GLfloat)k,
+            CHECK(ring_w(base, 0, 72) != NULL);
+            for (k = 0; ring_w(base, k, 72) && k < 3; k++) {
+                const struct gl_vtxw *w = ring_w(base, k, 72);
+                CHECKF(w->scol[0] == k * 60 + 1 && w->scol[1] == 128 && w->scol[2] == 255 - k && w->scol[3] == 255 &&
+                       w->fog == (GLfloat)k * 2.5f - 3.0f && w->col[1] == k * 50 && w->pos[0] == (GLfloat)k,
                        "pass %u vertex %u", pass, k);
                 /* and the fake's fetch delivers them */
                 if (hs >= 0) CHECK(F.draw.attr[k][hs][0] == (float)(k * 60 + 1) / 255.0f && F.draw.attr[k][hs][1] == 128.0f / 255.0f);

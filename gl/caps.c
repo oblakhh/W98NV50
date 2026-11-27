@@ -166,6 +166,12 @@ static const struct gl_limit limits[] = {
  * limits[]' row of the same name (gl_caps_limit looks here first), and a
  * row whose scene shows less is changed first. */
 static const struct gl_limit pending_limits[] = {
+    /* four texture units (docs/plans/gl14-plan.md WP9, the owner's
+     * decision of 2026-11-25): units 2 and 3 each with their own texture,
+     * environment, combine and crossbar sources, coordinates by every path,
+     * generation, matrix and attribute group (tex4; gl_units bounds it by
+     * the shell's GlTexUnits); moves into limits[] at V14 */
+    { GL_MAX_TEXTURE_UNITS_ARB, 1, { (GLfloat)GL_TEX_UNITS, 0.0f }, "tex4/units" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
 
@@ -206,6 +212,19 @@ static int limit_taken(GLenum pname)
     case GL_MAX_TEXTURE_LOD_BIAS_EXT: return gl_has_lod_bias();     /* GL_EXT_texture_lod_bias's, 1.4's */
     }
     return gl_caps_core(limit_core(pname));
+}
+
+/* gl_int.h gl_units: GL_MAX_TEXTURE_UNITS's row (the pending one under
+ * GL_OPT_EXT_TEST), at most the shell's gl_os.tex_units where it is 2 or
+ * more (GlTexUnits, for the A/B runs of docs/plans/gl14-plan.md section
+ * 8), at most GL_TEX_UNITS; 2 where multitexture is not in force (no
+ * entry names a unit then) */
+u32 gl_caps_units(void)
+{
+    const struct gl_limit *l = gl_caps_limit(GL_MAX_TEXTURE_UNITS);
+    u32 n = l ? (u32)l->v[0] : 2u, m = gl_scr.os.tex_units;
+    if (m >= 2 && m < n) n = m;
+    return n > GL_TEX_UNITS ? GL_TEX_UNITS : n;
 }
 
 const struct gl_limit *gl_caps_limit(GLenum pname)
