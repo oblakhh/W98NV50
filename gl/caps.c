@@ -67,7 +67,7 @@
  * to 14 the same way after docs/plans/gl14-plan.md's section 9 (V14);
  * GL_CORE_BUILT the version whose features are built, raised by the merges
  * of the 1.3 plan's WP5 and WP8 and of the 1.4 plan's WP8 */
-#define GL_CORE_REPORTED 13
+#define GL_CORE_REPORTED 14
 /* a package's checks before its version is built (the 1.4 plan's WP1-WP7)
  * built gl/ with -DGL_CORE_BUILT=14 in a build directory of their own;
  * since WP8 1.4 is built: under GL_OPT_EXT_TEST it is in force */
