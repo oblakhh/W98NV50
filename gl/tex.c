@@ -189,11 +189,14 @@ static const struct g3d_tex_fmt own_fmts[4] = {
  * GL_ALPHA (3.8.5): G3D_TF_Z32F's R32 FLOAT with Mesa's I32_FLOAT (R R R R)
  * and A32_FLOAT (ZERO ZERO ZERO R) swizzles; GL_LUMINANCE is G3D_TF_Z32F's
  * own R R R ONE_FLOAT (L32_FLOAT). The layout and the raw copy are
- * G3D_TF_Z32F's (gl_tex_fmt) */
+ * G3D_TF_Z32F's (gl_tex_fmt; RAW32 as pushbuf/g3d_tex.c names its four
+ * bytes a texel copied as one BGRA8 pixel) */
+#define RAW32 NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4
 static const struct g3d_tex_fmt depth_fmts[2] = {
-    { G3D_TIC0(R32, FLOAT, FLOAT, FLOAT, FLOAT, R, R, R, R), 1, 4, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4 },
-    { G3D_TIC0(R32, FLOAT, FLOAT, FLOAT, FLOAT, ZERO, ZERO, ZERO, R), 1, 4, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4 },
+    { G3D_TIC0(R32, FLOAT, FLOAT, FLOAT, FLOAT, R, R, R, R), 1, 4, RAW32 },
+    { G3D_TIC0(R32, FLOAT, FLOAT, FLOAT, FLOAT, ZERO, ZERO, ZERO, R), 1, 4, RAW32 },
 };
+#undef RAW32
 
 const struct g3d_tex_fmt *gl_tex_fmt(u32 th)
 {
@@ -410,7 +413,8 @@ void gl_tex_stored_to_rgba(u32 th, u32 base, const u8 *src, u8 *o, u32 w)
         case GL_TH_RGBX8: o[0] = src[0]; o[1] = src[1]; o[2] = src[2]; o[3] = 255; src += 4; break;
         case GL_TH_A8: o[0] = o[1] = o[2] = 0; o[3] = *src++; break;
         case GL_TH_L8: case GL_TH_I8: o[0] = *src++; o[1] = o[2] = 0; o[3] = 255; break;
-        case GL_TH_Z32F: {              /* (not reached: glGetTexImage refuses colour formats on depth, D9) */
+        case GL_TH_Z32F: {              /* (not reached: a colour format of a depth level is GL_INVALID_OPERATION,
+                                         * GL_DEPTH_COMPONENT reads the floats: teximage.c, D9) */
             GLfloat z;
             memcpy(&z, src, 4);
             o[0] = gl_ubyte(z);
@@ -860,13 +864,16 @@ static int chain_alloc(struct gl_context *c, struct gl_texobj *t, u32 w, u32 h, 
      * Serious Engine's shadow maps) would log it for each, and a line costs
      * about 2 ms in a VM, written a byte at a time to the debug port */
     if (t->bo.handle && keep && !(c->logged & GL_LOG_LEVEL0)) {
+        /* (with GL 1.4's GL_GENERATE_MIPMAP on, the image of the base
+         * level that follows generates them, genmip.c) */
+        const char *again = gl_tex_genmip_on(t, 0) ? "are generated again (GL_GENERATE_MIPMAP)" : "must be given again";
         c->logged |= GL_LOG_LEVEL0;
         if (is3d)
-            gl_log("texture %u: level 0 now %ux%ux%u: the other levels must be given again (each context logs this "
-                   "once)", t->name, w, h, d);
+            gl_log("texture %u: level 0 now %ux%ux%u: the other levels %s (each context logs this once)", t->name, w,
+                   h, d, again);
         else
-            gl_log("texture %u: level 0 now %ux%u: the other levels must be given again (each context logs this once)",
-                   t->name, w, h);
+            gl_log("texture %u: level 0 now %ux%u: the other levels %s (each context logs this once)", t->name, w, h,
+                   again);
     }
     obj_drop_chain(t);
     memset(&bo, 0, sizeof bo);

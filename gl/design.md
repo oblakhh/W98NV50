@@ -393,8 +393,8 @@ lists and `glGet`. Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` 
 - `glGetTexImage` (6.1.4): the level copied raw by the 2D engine into the
   staging buffer in bands, made RGBA by table 6.1 (a luminance is the
   group's R, as Mesa reads 6.1.4) and packed under the pack state,
-  without pixel transfer (6.1.4 applies none); a depth level is not read
-  (below). `glGetTexLevelParameter`
+  without pixel transfer (6.1.4 applies none); a depth level is read as
+  depths (below). `glGetTexLevelParameter`
   (6.1.3, table 6.18): width and height with the border, the internal
   format as given (1 for a level not defined), the border, 8 bits for
   each component the base format has (a depth level: none, and GL 1.4's
@@ -616,8 +616,8 @@ row, `gl_has_genmip`; `genmip.c`, docs/plans/gl14-plan.md WP6, D12):
   the base level plus log2 of its largest size, defined with the base
   level's internal format, border and storage in the chain. An image
   without pixels defines them only (their texels are undefined); a base
-  level that has no place in the chain generates nothing (logged once a
-  texture).
+  level that has no place in the chain generates nothing (`tex.c` logs
+  such a level once a texture).
 - *The 2D engine* for RGBA8, RGBX8, the one-byte storages of 1D, 2D
   and cube textures and the depth storage: level l + 1 from level l by
   one bilinear blit (`ORIGIN_CORNER`, DU = DV = 2, 1 along a dimension
@@ -678,10 +678,16 @@ row, `gl_has_genmip`; `genmip.c`, docs/plans/gl14-plan.md WP6, D12):
   a format's samples, a depth transfer) the read-back: the rows as
   `glReadPixels` reads them (the mean of a pixel's samples), scaled,
   biased, clamped and uploaded (`gl_tex_copy_path` 1 takes it always).
-- *Queries*: `glGetTexImage` follows 1.4's 6.1.4 (D9):
-  `GL_DEPTH_COMPONENT` is no format of it, `GL_INVALID_ENUM`, and a
-  colour format of a depth level is `GL_INVALID_OPERATION`, nothing
-  written (`GL_ARB_depth_texture`'s and Mesa's rule).
+- *Queries*: `glGetTexImage` follows `GL_ARB_depth_texture`'s 6.1.4
+  (D9, at 1.3 and 1.4 alike): `GL_DEPTH_COMPONENT` reads a depth level's
+  floats raw (`gl_tex_get_rows`) and packs them under the pack state
+  without transfer (the pixel core's depth pack, every type);
+  `GL_DEPTH_COMPONENT` of a colour level and a colour format of a depth
+  level are `GL_INVALID_OPERATION`; colour and stencil indices stay
+  `GL_INVALID_ENUM`. 1.4's own 6.1.4 still calls `GL_DEPTH_COMPONENT` an
+  error, 1.3's sentence carried over unamended when the extension was
+  promoted; Mesa (`texgetimage.c`) and the later versions follow the
+  extension.
 - *Parameters*: `GL_DEPTH_TEXTURE_MODE` (`GL_LUMINANCE`, `GL_INTENSITY`,
   `GL_ALPHA`), `GL_TEXTURE_COMPARE_MODE` (`GL_NONE`,
   `GL_COMPARE_R_TO_TEXTURE`) and `GL_TEXTURE_COMPARE_FUNC` (`GL_LEQUAL`,
@@ -1549,9 +1555,9 @@ Deliberate, each logged once where a program can run into it:
   storages differ; 3.8.10 "the same internal format").
 - **Depth textures** (GL 1.4, section 5): 32-bit floats whatever
   resolution the internal format asks (D7; 3.8.1 lets the GL choose,
-  `GL_TEXTURE_DEPTH_SIZE` 32); `glGetTexImage` reads none (D9, 1.4's
-  6.1.4: `GL_DEPTH_COMPONENT` `GL_INVALID_ENUM`; `GL_ARB_depth_texture`
-  and GL 1.5 take it and return the depths); `GL_TEXTURE_COMPARE_FUNC`
+  `GL_TEXTURE_DEPTH_SIZE` 32); `glGetTexImage` reads them with
+  `GL_DEPTH_COMPONENT` as `GL_ARB_depth_texture` and GL 1.5 do, where 1.4's
+  6.1.4 calls that format an error (D9, section 5); `GL_TEXTURE_COMPARE_FUNC`
   takes 1.4's `GL_LEQUAL` and `GL_GEQUAL` only (D8; `GL_EXT_shadow_funcs`
   is not offered); under `GL_LINEAR` the compare's result is the card's
   weighting of four compares by its 8-bit weights (D10).

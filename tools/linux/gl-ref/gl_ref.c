@@ -308,11 +308,13 @@ static const struct { const char *scene, *why; } known[] = {
       "takes depth cube maps (GL 3.0)" },
     { "depthtex/errors glCopyTexImage2D(GL_TEXTURE_CUBE_MAP_NEGATIVE_Z", "as depthtex/proxy: Mesa takes depth cube "
       "maps (GL 3.0)" },
-    { "depthtex/getteximage glGetTexImage(GL_DEPTH_COMPONENT)", "Mesa reads depth textures through "
-      "glGetTexImage(GL_DEPTH_COMPONENT) (GL_ARB_depth_texture's 6.1.4, GL 1.5 on); 1.4's 6.1.4 names "
-      "GL_DEPTH_COMPONENT a GL_INVALID_ENUM (the plan's D9)" },
-    { "depthtex/getteximage glGetTexImage ", "as depthtex/getteximage glGetTexImage(GL_DEPTH_COMPONENT): Mesa "
-      "writes the depths" },
+    /* docs/plans/gl14-plan.md D9 after the WP7 review, 2026-11-27, Mesa 26.0.8 */
+    { "depthtex/getteximage glGetTexImage(GL_DEPTH_COMPONENT, GL_FLOAT) bits", "as depthtex/copy the texels' bits: "
+      "llvmpipe's integer depth textures give back the floats rounded to their bits" },
+    { "depthtex/getteximage glGetTexImage of a copy", "as depthtex/copy the texels' bits: llvmpipe's integer depths" },
+    { "depthtex/getteximage glGetTexImage under GL_DEPTH_SCALE", "Mesa's glGetTexImage applies GL_DEPTH_SCALE and "
+      "GL_DEPTH_BIAS (texgetimage.c get_tex_depth through pack.c _mesa_pack_depth_span); 6.1.4: \"No pixel transfer "
+      "operations are performed on this image\"" },
     { "shadow/state GL_TEXTURE_COMPARE_FUNC ", "Mesa takes all eight functions (GL_EXT_shadow_funcs, GL 1.5); 1.4's "
       "table 3.19 has GL_LEQUAL and GL_GEQUAL (the plan's D8)" },
 };

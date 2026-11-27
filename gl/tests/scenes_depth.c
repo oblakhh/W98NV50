@@ -22,8 +22,10 @@
  * r = d and fails at the float above it, GL_GEQUAL passes at d and fails
  * at the float below, which pins the texel to d; d is what glReadPixels
  * reads of the depth buffer (GL_FLOAT), so a copy is judged against the
- * buffer it came from, whatever its resolution. glGetTexImage cannot read
- * a depth texture in 1.4 (6.1.4; the plan's D9).
+ * buffer it came from, whatever its resolution. glGetTexImage reads a
+ * depth texture with GL_DEPTH_COMPONENT as GL_ARB_depth_texture's 6.1.4
+ * has it (the plan's D9 after the WP7 review; 1.4's own 6.1.4 calls the
+ * format an error), so depthtex/getteximage reads the depths back.
  *
  * - depthtex/state: GL_DEPTH_TEXTURE_MODE on every target (luminance, the
  *   three modes through the four calls and both queries, others refused),
@@ -43,8 +45,11 @@
  *   sizes, the internal format as given), the four internal formats.
  * - depthtex/proxy: the 1D and 2D proxies take depth formats; the cube
  *   map and 3D proxies refuse them.
- * - depthtex/getteximage: GL_DEPTH_COMPONENT GL_INVALID_ENUM (1.4's
- *   letter), a colour format of a depth level GL_INVALID_OPERATION (D9).
+ * - depthtex/getteximage: GL_DEPTH_COMPONENT reads a depth level (as
+ *   given, within its resolution and bit for bit; a copy as glReadPixels
+ *   reads the buffer) under the pack state without transfer; a colour
+ *   format of a depth level and GL_DEPTH_COMPONENT of a colour level
+ *   GL_INVALID_OPERATION (D9).
  * - depthtex/errors: the targets, the pairing of format and base format
  *   both ways (glTexImage, glTexSubImage), GL_BITMAP, packed types, a copy
  *   into a cube face, a copy without a depth buffer.
@@ -875,19 +880,84 @@ static void s_proxy(struct gls *e)
 static void s_getteximage(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;
+    static GLfloat zo[20 * 10];
+    static unsigned short us[16 * 8];
     GLuint name = 1812;
-    int i, kept = 1;
+    int i, x, y, kept = 1, bad = 0, off = 0;
     if (!dt_given(e)) return;
-    for (i = 0; i < 8 * 4; i++) zt[i] = 0.25f;
-    dtex(e, name, 8, 4, zt);
+    touched = 1;
+    for (i = 0; i < 16 * 8; i++) zt[i] = zpat(i % 16, i / 16, 4);
+    dtex(e, name, 16, 8, zt);
+    /* GL_ARB_depth_texture's 6.1.4: the depths under the pack state (a row
+     * length, skips, alignment 1) */
+    g->PixelStorei(GL_PACK_ALIGNMENT, 1);
+    g->PixelStorei(GL_PACK_ROW_LENGTH, 20);
+    g->PixelStorei(GL_PACK_SKIP_PIXELS, 2);
+    g->PixelStorei(GL_PACK_SKIP_ROWS, 1);
+    for (i = 0; i < 20 * 10; i++) zo[i] = -9.0f;
+    g->GetTexImage(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_FLOAT, zo);
+    g->PixelStorei(GL_PACK_ROW_LENGTH, 0);
+    g->PixelStorei(GL_PACK_SKIP_PIXELS, 0);
+    g->PixelStorei(GL_PACK_SKIP_ROWS, 0);
+    gls_expect_error(e, GL_NO_ERROR, "glGetTexImage(GL_DEPTH_COMPONENT, GL_FLOAT) of a depth level");
+    for (y = 0; y < 10; y++)
+        for (x = 0; x < 20; x++) {
+            int in = x >= 2 && x < 18 && y >= 1 && y < 9;
+            double want = in ? zt[(y - 1) * 16 + x - 2] : -9.0, got = zo[y * 20 + x];
+            if (!in && got != want) off++;
+            if (in && (got < want - 1.0 / 32768 || got > want + 1.0 / 32768)) bad++;
+        }
+    gls_say(e, bad == 0 && off == 0, "glGetTexImage(GL_DEPTH_COMPONENT, GL_FLOAT)", "the depths given, within 2^-15 "
+            "(the stored resolution), at the pack state's row length and skips: %d wrong, %d written outside", bad,
+            off);
+    for (y = 0, bad = 0; y < 8; y++)
+        for (x = 0; x < 16; x++) bad += ubits(zo[(y + 1) * 20 + x + 2]) != ubits(zt[y * 16 + x]);
+    gls_say(e, bad == 0, "glGetTexImage(GL_DEPTH_COMPONENT, GL_FLOAT) bits", "the floats given, bit for bit (32-bit "
+            "float storage, the plan's D7): %d differ", bad);
+    g->GetTexImage(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT, us);
+    gls_expect_error(e, GL_NO_ERROR, "glGetTexImage(GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT)");
+    for (i = 0, bad = 0; i < 16 * 8; i++) {
+        double want = zt[i] * 65535.0;
+        if (us[i] < want - 1.5 || us[i] > want + 1.5) bad++;
+    }
+    gls_say(e, bad == 0, "glGetTexImage(GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT)", "each depth d as d (2^16 - 1) "
+            "(table 4.7), within one: %d wrong", bad);
+    /* no pixel transfer (6.1.4): GL_DEPTH_SCALE and _BIAS change nothing */
+    g->PixelTransferf(GL_DEPTH_SCALE, 0.5f);
+    g->PixelTransferf(GL_DEPTH_BIAS, 0.25f);
+    g->GetTexImage(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT, us);
+    g->PixelTransferf(GL_DEPTH_SCALE, 1.0f);
+    g->PixelTransferf(GL_DEPTH_BIAS, 0.0f);
+    for (i = 0, bad = 0; i < 16 * 8; i++) {
+        double want = zt[i] * 65535.0;
+        if (us[i] < want - 1.5 || us[i] > want + 1.5) bad++;
+    }
+    gls_say(e, bad == 0 && err(e) == GL_NO_ERROR, "glGetTexImage under GL_DEPTH_SCALE 0.5, GL_DEPTH_BIAS 0.25",
+            "no pixel transfer (6.1.4): the depths as without: %d wrong", bad);
+    g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+    /* a copy read back: glReadPixels' depths */
+    if (e->dbits) {
+        paint_z(e, 2);
+        read_z(e, 21, 13, 16, 8, zr);
+        g->CopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 21, 13, 16, 8);
+        for (i = 0; i < 16 * 8; i++) zo[i] = -9.0f;
+        g->GetTexImage(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_FLOAT, zo);
+        gls_expect_error(e, GL_NO_ERROR, "glCopyTexSubImage2D, then glGetTexImage(GL_DEPTH_COMPONENT)");
+        for (i = 0, bad = 0; i < 16 * 8; i++) bad += ubits(zo[i]) != ubits(zr[i]);
+        gls_say(e, bad == 0, "glGetTexImage of a copy", "the copied depths read back are glReadPixels' floats, bit for "
+                "bit: %d differ", bad);
+    }
+    /* the refusals: nothing written */
     memset(ub, 0x5a, 8 * 4 * 4);
-    g->GetTexImage(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_FLOAT, ub);
-    gls_expect_error(e, GL_INVALID_ENUM, "glGetTexImage(GL_DEPTH_COMPONENT): not a format of glGetTexImage (1.4 6.1.4)");
-    for (i = 0; i < 8 * 4 * 4; i++) kept &= ub[i] == 0x5a;
     g->GetTexImage(GL_TEXTURE_2D, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, ub);
-    gls_expect_error(e, GL_INVALID_OPERATION, "glGetTexImage(GL_LUMINANCE) of a depth level (D9)");
+    gls_expect_error(e, GL_INVALID_OPERATION, "glGetTexImage(GL_LUMINANCE) of a depth level");
     g->GetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_FLOAT, ub);
-    gls_expect_error(e, GL_INVALID_OPERATION, "glGetTexImage(GL_RGBA) of a depth level (D9)");
+    gls_expect_error(e, GL_INVALID_OPERATION, "glGetTexImage(GL_RGBA) of a depth level");
+    /* (GL_STENCIL_INDEX and GL_COLOR_INDEX, GL_INVALID_ENUM, are
+     * test_gl_teximage's: on a depth texture they crash llvmpipe, gl-ref) */
+    g->TexImage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 8, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, ub + 256);
+    g->GetTexImage(GL_TEXTURE_2D, 1, GL_DEPTH_COMPONENT, GL_FLOAT, ub);
+    gls_expect_error(e, GL_INVALID_OPERATION, "glGetTexImage(GL_DEPTH_COMPONENT) of a colour level");
     for (i = 0; i < 8 * 4 * 4; i++) kept &= ub[i] == 0x5a;
     gls_say(e, kept, "glGetTexImage", "nothing written by the refused calls");
     g->BindTexture(GL_TEXTURE_2D, 0);
@@ -1679,7 +1749,8 @@ const struct gls_scene gls_scenes_depthtex[] = {
 };
 
 /* before every scene: the state these scenes change back to GL's initial
- * values (the depth transfer, the unpack store; errors are cleared after) */
+ * values (the depth transfer, the unpack and pack stores; errors are
+ * cleared after) */
 void gls_reset_depthtex(struct gls *e)
 {
     if (!touched) return;
@@ -1689,6 +1760,9 @@ void gls_reset_depthtex(struct gls *e)
     e->gl.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     e->gl.PixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
     e->gl.PixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    e->gl.PixelStorei(GL_PACK_ROW_LENGTH, 0);
+    e->gl.PixelStorei(GL_PACK_SKIP_PIXELS, 0);
+    e->gl.PixelStorei(GL_PACK_SKIP_ROWS, 0);
 }
 
 const struct gls_scene gls_scenes_shadow[] = {

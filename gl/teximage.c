@@ -46,10 +46,15 @@
  * gl_fb_read_zs: under forced FSAA or a pixel format's samples the mean of
  * a pixel's samples), scaled, biased, clamped and uploaded.
  *
- * glGetTexImage (6.1.4; of a depth level GL 1.4's letter, the plan's D9:
- * GL_DEPTH_COMPONENT is no format of it, GL_INVALID_ENUM, and a colour
- * format of a depth level is GL_INVALID_OPERATION, Mesa's and
- * GL_ARB_depth_texture's rule): the level copied raw by the 2D engine from its
+ * glGetTexImage (6.1.4; of a depth level GL_ARB_depth_texture's 6.1.4, the
+ * plan's D9 as changed after the WP7 review: GL_DEPTH_COMPONENT reads a
+ * depth level's floats, packed by the pixel core's depth pack under the
+ * pack state without transfer; GL_DEPTH_COMPONENT of a colour level and a
+ * colour format of a depth level are GL_INVALID_OPERATION; colour and
+ * stencil indices stay GL_INVALID_ENUM. 1.4's own 6.1.4 calls
+ * GL_DEPTH_COMPONENT an error, 1.3's sentence carried over unamended when
+ * the extension was promoted; Mesa, texgetimage.c, and the later versions
+ * follow the extension): the level copied raw by the 2D engine from its
  * chain into the staging buffer in bands (tex.c gl_tex_get_rows; a 3D
  * level slice by slice, each the source at its offset: a source layer
  * other than 0 is a DATA_ERROR on the card, pushbuf/g3d_tex.h), its
@@ -575,6 +580,7 @@ struct get_rows {
     GLenum format, type;
     GLvoid *pixels;
     u32 three, z, lum, bytes;
+    u32 depth;                          /* GL_DEPTH_COMPONENT of a depth level: its floats as they are */
     u8 *line, *rgba;                    /* a staging row copied out; RGBA texel rows (four for blocks) */
 };
 
@@ -597,6 +603,12 @@ static void get_row(void *ctx, u32 r, const u8 *src)
     const struct gl_tex_image *im = k->im;
     u32 j, n;
     memcpy(k->line, src, k->bytes);     /* one pass over BAR1 */
+    if (k->depth) {                     /* GL_ARB_depth_texture's 6.1.4: each depth, no transfer */
+        u32 bit;
+        u8 *dst = (u8 *)gl_px_row(&k->c->pack, im->w, im->h, GL_DEPTH_COMPONENT, k->type, k->pixels, r, &bit);
+        gl_px_pack_depth(k->c, &k->c->pack, k->type, (const GLfloat *)(const void *)k->line, im->w, dst, 0);
+        return;
+    }
     if (gl_th_block(im->hw) == 1) {
         gl_tex_stored_to_rgba(im->hw, im->base, k->line, k->rgba, im->w);
         get_pack(k, r, k->rgba);
@@ -615,7 +627,7 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
     struct gl_texobj *t;
     struct gl_tex_image *im;
     struct get_rows k;
-    u32 nc, e, z, nz, bw;
+    u32 nc, e, z, nz, bw, depth;
     GL_OUTSIDE(c);
     if (!gl_tex_target_of(c, target, GL_TT_ANY, 0, &tt)) return;
     if (!gl_tex_level_ok(&tt, level)) {
@@ -624,7 +636,8 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
     }
     nc = get_ncomp(format);
     e = get_esize(type);
-    if (!nc || !e) {                    /* GL_COLOR_INDEX, depth, stencil and GL_BITMAP among them */
+    depth = format == GL_DEPTH_COMPONENT && gl_has_depth_tex();     /* GL_ARB_depth_texture's 6.1.4 (D9) */
+    if ((!nc && !depth) || !e) {        /* GL_COLOR_INDEX, stencil, depth before 1.4 and GL_BITMAP among them */
         gl_error(c, GL_INVALID_ENUM);
         return;
     }
@@ -632,8 +645,11 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
     t = tt.obj;
     im = gl_tex_image_of(t, tt.face, (u32)level);
     if (!im->w) return;                 /* no image: nothing is written */
-    if (im->base == GL_BASE_DEPTH) {    /* GL 1.4 (D9): a colour format of a depth level */
-        gl_error_why(c, GL_INVALID_OPERATION, "glGetTexImage of a depth texture in format %x", format);
+    /* GL_ARB_depth_texture's 6.1.4 (D9): depth from a depth level alone, a
+     * colour format from a colour level alone */
+    if ((im->base == GL_BASE_DEPTH) != (depth != 0)) {
+        gl_error_why(c, GL_INVALID_OPERATION, "glGetTexImage in format %x of a %s level", format,
+                     im->base == GL_BASE_DEPTH ? "depth" : "colour");
         return;
     }
     if (!pixels || gl_scr.lost || !gl_scr.pb) return;
@@ -652,6 +668,7 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
     k.type = type;
     k.pixels = pixels;
     k.three = tt.dims == 3;
+    k.depth = depth;
     k.lum = format == GL_LUMINANCE || format == GL_LUMINANCE_ALPHA;
     k.bytes = (im->w + bw - 1u) / bw * gl_tex_fmt(im->hw)->bpb;
     nz = tt.dims == 3 ? im->d : 1;

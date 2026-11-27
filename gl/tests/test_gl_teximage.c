@@ -21,10 +21,11 @@
  * defined, the read-backs, 3D, cube faces, S3TC from the client's blocks,
  * the hint. GL 1.4's depth textures (WP7): the client's depths of every
  * type, the transfer and the clamp as the stored floats, the pairing and
- * target errors, proxies, the level parameters, glGetTexImage's refusals,
- * the copies from the fake's depth buffer on both paths (the 2D engine's
- * RG32_FLOAT into R32_FLOAT, the read-back with a transfer and under
- * forced FSAA's means), no depth buffer, the TIC swizzles of the modes,
+ * target errors, proxies, the level parameters, glGetTexImage of depth
+ * and its refusals, the copies from the fake's depth buffer on both paths
+ * (the 2D engine's RG32_FLOAT into R32_FLOAT, the read-back with a
+ * transfer and under forced FSAA's means), no depth buffer, the TIC
+ * swizzles of the modes,
  * the TSC's compare and border depth, the program's shadow stage and r,
  * the compare bypassed on a colour texture, mipmaps on both paths, the
  * SGIX names, GL_TEXTURE_BIT. */
@@ -1754,7 +1755,8 @@ static void genmip(void)
  * GL_OPT_EXT_TEST: the client's depths of every type through table 2.6,
  * GL_DEPTH_SCALE and _BIAS and the clamp into the level's floats, the
  * sub-image, the pairing and target errors, proxies, the level parameters,
- * glGetTexImage's refusals (D9), the copies from the fake's depth buffer
+ * glGetTexImage of depth (D9: GL_ARB_depth_texture's 6.1.4) and its
+ * refusals, the copies from the fake's depth buffer
  * by the 2D engine (H5's RG32_FLOAT into R32_FLOAT, the rows reversed) and
  * by the read-back (transfer, forced FSAA), no depth buffer, the TIC
  * swizzles of the three modes, the TSC's compare and border depth, the
@@ -1913,12 +1915,57 @@ static void depth(void)
           lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_RED_SIZE) == 0 && lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_INTENSITY_SIZE) == 0 &&
           lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT) == GL_DEPTH_COMPONENT &&
           lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED) == GL_FALSE && lvp(GL_TEXTURE_2D, 1, GL_TEXTURE_DEPTH_SIZE) == 0);
-    /* glGetTexImage (D9): GL_DEPTH_COMPONENT GL_INVALID_ENUM, a colour format GL_INVALID_OPERATION, nothing written */
+    /* glGetTexImage (D9, GL_ARB_depth_texture's 6.1.4): GL_DEPTH_COMPONENT
+     * the stored floats under the pack state, no transfer; a colour format
+     * of a depth level, GL_DEPTH_COMPONENT of a colour level
+     * GL_INVALID_OPERATION; colour and stencil indices GL_INVALID_ENUM;
+     * nothing written by a refused call */
+    {
+        static GLfloat zo[20 * 10];
+        static GLushort us[16 * 8];
+        u32 x, y;
+        G(PixelTransferf)(GL_DEPTH_SCALE, 0.5f);           /* not applied (6.1.4) */
+        G(PixelStorei)(GL_PACK_ALIGNMENT, 1);
+        G(PixelStorei)(GL_PACK_ROW_LENGTH, 20);
+        G(PixelStorei)(GL_PACK_SKIP_PIXELS, 2);
+        G(PixelStorei)(GL_PACK_SKIP_ROWS, 1);
+        for (i = 0; i < 20 * 10; i++) zo[i] = -9.0f;
+        G(GetTexImage)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_FLOAT, zo);
+        CHECK(err() == GL_NO_ERROR);
+        for (y = 0, bad = 0; y < 10; y++)
+            for (x = 0; x < 20; x++) {
+                int in = x >= 2 && x < 18 && y >= 1 && y < 9;
+                GLfloat want = in ? zf(stored(t, 0, x - 2, y - 1)) : -9.0f;
+                if (gl_fui(zo[y * 20 + x]) != gl_fui(want)) bad++;
+            }
+        CHECKF(bad == 0, "glGetTexImage(GL_DEPTH_COMPONENT, GL_FLOAT) under a row length and skips: %d wrong", bad);
+        G(PixelStorei)(GL_PACK_ROW_LENGTH, 0);
+        G(PixelStorei)(GL_PACK_SKIP_PIXELS, 0);
+        G(PixelStorei)(GL_PACK_SKIP_ROWS, 0);
+        G(GetTexImage)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT, us);
+        CHECK(err() == GL_NO_ERROR);
+        for (i = 0, bad = 0; i < 16 * 8; i++) {
+            double want = (double)zf(stored(t, 0, i % 16, i / 16)) * 65535.0;
+            if ((double)us[i] < want - 1.0 || (double)us[i] > want + 1.0) bad++;
+        }
+        CHECKF(bad == 0, "glGetTexImage(GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT): %d wrong", bad);
+        G(PixelTransferf)(GL_DEPTH_SCALE, 1.0f);
+        G(PixelStorei)(GL_PACK_ALIGNMENT, 4);
+    }
     memset(rgba, 0x5a, sizeof rgba);
-    G(GetTexImage)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_FLOAT, rgba);
-    CHECK(err() == GL_INVALID_ENUM);
     G(GetTexImage)(GL_TEXTURE_2D, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, rgba);
     CHECK(err() == GL_INVALID_OPERATION && rgba[0] == 0x5a && rgba[sizeof rgba - 1] == 0x5a);
+    G(GetTexImage)(GL_TEXTURE_2D, 0, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, rgba);
+    CHECK(err() == GL_INVALID_ENUM);
+    G(GetTexImage)(GL_TEXTURE_2D, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, rgba);
+    CHECK(err() == GL_INVALID_ENUM);
+    G(GetTexImage)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT_5_6_5, rgba);
+    CHECK(err() == GL_INVALID_OPERATION);
+    G(BindTexture)(GL_TEXTURE_2D, 59);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, src);
+    G(GetTexImage)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_FLOAT, rgba);
+    CHECK(err() == GL_INVALID_OPERATION && rgba[0] == 0x5a && rgba[sizeof rgba - 1] == 0x5a);
+    G(BindTexture)(GL_TEXTURE_2D, 60);
     /* the copies from the depth buffer (3.8.2), both paths: whole, a
      * sub-image at odd offsets, a part outside the drawable */
     G(Clear)(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);

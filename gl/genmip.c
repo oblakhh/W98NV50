@@ -19,7 +19,7 @@
  * of level 0 implies, tex.c). A cube map's face changed is the only face
  * generated. A proxy target has no object and never generates. A level
  * the chain does not hold (a base level that does not fit level 0's
- * chain) generates nothing (logged once a texture).
+ * chain) generates nothing (tex.c logs such a level once a texture).
  *
  * How (D12):
  * - the 2D engine (gpu_chain): level l + 1 from level l by one bilinear
@@ -283,14 +283,10 @@ void gl_tex_genmip(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 level,
     u32 three, n, m, q, l, fmt;
     if (!gl_tex_genmip_on(t, level) || gl_scr.lost || !gl_scr.pb) return;
     b = gl_tex_image_of(t, fc, level);
-    if (!b->w) return;
-    if (!b->in_bo) {
-        if (!(t->logged & 16)) {
-            t->logged |= 16;
-            gl_log("texture %u: base level %u has no place in the chain: no mipmaps generated", t->name, level);
-        }
-        return;
-    }
+    /* every caller has stored the base level's texels, so it lies in the
+     * chain (tex.c gl_tex_image, gl_tex_subimage; teximage.c copy_rect;
+     * texcomp.c); one that did not would have nothing to reduce */
+    if (!b->w || !b->in_bo) return;
     three = t->target == GL_TEXTURE_3D;
     /* p = base + log2 of the largest size (3.8.8); q = min(p, the maximum level) */
     m = b->w > b->h ? b->w : b->h;
