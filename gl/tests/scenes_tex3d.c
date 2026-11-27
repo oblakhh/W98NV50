@@ -1297,8 +1297,22 @@ static void s_errors(struct gls *e)
     gls_expect_error(e, GL_INVALID_VALUE, "border 2");
     ti3(e, GL_TEXTURE_3D, 0, 7, 2, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
     gls_expect_error(e, GL_INVALID_VALUE, "internal format 7");
-    ti3(e, GL_TEXTURE_3D, 0, GL_RGBA, 2, 2, 2, 0, GL_DEPTH_COMPONENT, GL_FLOAT, px);
-    gls_expect_error(e, GL_INVALID_ENUM, "format GL_DEPTH_COMPONENT");
+    {
+        /* 1.2.1 3.8.1 knows no GL_DEPTH_COMPONENT image: GL_INVALID_ENUM;
+         * with GL 1.4's depth textures (a 2D one taken) a format, which a
+         * colour texture refuses: GL_INVALID_OPERATION (1.4 3.8.1) */
+        GLfloat z = 0.5f;
+        GLuint name = 3099;
+        GLenum depth_tex;
+        g->BindTexture(GL_TEXTURE_2D, name);
+        g->TexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 1, 1, 0, GL_DEPTH_COMPONENT, GL_FLOAT, &z);
+        depth_tex = g->GetError() == GL_NO_ERROR;
+        while (g->GetError() != GL_NO_ERROR) { }
+        g->BindTexture(GL_TEXTURE_2D, 0);
+        g->DeleteTextures(1, &name);
+        ti3(e, GL_TEXTURE_3D, 0, GL_RGBA, 2, 2, 2, 0, GL_DEPTH_COMPONENT, GL_FLOAT, px);
+        gls_expect_error(e, depth_tex ? GL_INVALID_OPERATION : GL_INVALID_ENUM, "format GL_DEPTH_COMPONENT");
+    }
     ti3(e, GL_TEXTURE_3D, 0, GL_RGBA, 2, 2, 2, 0, GL_RGBA, GL_BITMAP, px);
     gls_expect_error(e, GL_INVALID_ENUM, "type GL_BITMAP");
     ti3(e, GL_TEXTURE_3D, 0, GL_RGBA, 2, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);

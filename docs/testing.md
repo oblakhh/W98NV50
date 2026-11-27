@@ -331,6 +331,9 @@ the S3TC and multisample rows and the twelve pixel formats). With GL
 arguments (`g3d3d`, `gdxt`, `gdepth` with its deliberate traps, `ggenmip`
 with its refused RG8 chain, then every group in every configuration, GL
 1.4's mipmap generation among them) 35403 checks, 0 failures (card B,
+2026-11-27, `GL_VERSION` 1.3.0 on branch gl14); with GL 1.4's depth
+textures and the compare (the groups `depthtex` and `shadow`, and
+`genmip/depth`) 37035 checks, 0 failures, in 4 minutes (card B,
 2026-11-27, `GL_VERSION` 1.3.0 on branch gl14).
 
 ### 2.3 nv50tool

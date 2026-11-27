@@ -38,6 +38,11 @@
  *   levels 2 and 3 from level 1, levels 0, 4, 5 as given; an image of
  *   level 0 generates nothing; the maximum level at the base level neither.
  * - genmip/npot-chain: 64 x 4, 4 x 64, 1 x 16 and 16 x 1 down to 1 x 1.
+ * - genmip/depth: a depth texture's levels (GL 1.4's depth textures, while
+ *   given): from glTexImage2D of floats and from glCopyTexSubImage2D of the
+ *   depth buffer, judged by sampling each level as luminance (glGetTexImage
+ *   cannot read depth, 6.1.4) against the model's chain of 2 x 2 means,
+ *   their size, internal format and depth size.
  * - genmip/s3tc: each S3TC format (while GL_EXT_texture_compression_s3tc
  *   is given): an image glTexImage2D encodes, its blocks given again
  *   through glCompressedTexImage2D, a block replaced by
@@ -479,6 +484,121 @@ static void s_cube(struct gls *e)
     err(e);
 }
 
+/* ------------------------------------------------------------ genmip/depth */
+
+static GLfloat zl[5][16 * 16];
+
+/* the model's levels 1 .. 4 of zl[0] (16 x 16): each the mean of its 2 x 2 */
+static void zchain(void)
+{
+    int l, i, j;
+    for (l = 1; l < 5; l++) {
+        int n = 16 >> l, p = n * 2;
+        for (j = 0; j < n; j++)
+            for (i = 0; i < n; i++)
+                zl[l][j * n + i] = (GLfloat)(((double)zl[l - 1][2 * j * p + 2 * i] + zl[l - 1][2 * j * p + 2 * i + 1] +
+                                               zl[l - 1][(2 * j + 1) * p + 2 * i] + zl[l - 1][(2 * j + 1) * p + 2 * i + 1]) / 4.0);
+    }
+}
+
+/* every level of the bound 16 x 16 depth texture drawn as luminance, one
+ * pixel a texel (level l: 16 >> l pixels over the texture, lambda l), the
+ * model zl; the levels' parameters */
+static void zjudge(struct gls *e, const char *what)
+{
+    const struct gls_gl *g = &e->gl;
+    int l, i, j, x = 1, bad = 0;
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    g->TexParameteri(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, GL_LUMINANCE);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    g->Enable(GL_TEXTURE_2D);
+    gls_clear_to(e, 0, 0, 0, 0);
+    for (l = 0; l < 5; l++) {
+        int n = 16 >> l;
+        g->Begin(GL_QUADS);
+        g->TexCoord2f(0, 0); g->Vertex2f((GLfloat)x, 1);
+        g->TexCoord2f(1, 0); g->Vertex2f((GLfloat)(x + n), 1);
+        g->TexCoord2f(1, 1); g->Vertex2f((GLfloat)(x + n), (GLfloat)(1 + n));
+        g->TexCoord2f(0, 1); g->Vertex2f((GLfloat)x, (GLfloat)(1 + n));
+        g->End();
+        for (j = 0; j < n; j++)
+            for (i = 0; i < n; i++) {
+                double v = zl[l][j * n + i], c[4];
+                c[0] = c[1] = c[2] = v;
+                c[3] = 1;
+                gls_m_set(e, x + i, 1 + j, c, 2);
+            }
+        x += n + 1;
+        if (lvparam(e, GL_TEXTURE_2D, l, GL_TEXTURE_WIDTH) != n || lvparam(e, GL_TEXTURE_2D, l, GL_TEXTURE_HEIGHT) != n ||
+            lvparam(e, GL_TEXTURE_2D, l, GL_TEXTURE_INTERNAL_FORMAT) != GL_DEPTH_COMPONENT ||
+            lvparam(e, GL_TEXTURE_2D, l, GL_TEXTURE_DEPTH_SIZE) <= 0)
+            bad++;
+    }
+    g->Disable(GL_TEXTURE_2D);
+    gls_say(e, bad == 0 && err(e) == GL_NO_ERROR, what, "levels 1 to 4 defined as the base level (size, "
+            "GL_DEPTH_COMPONENT, a depth size): %d wrong", bad);
+    gls_check(e, what);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+}
+
+static void s_depth(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    GLuint name = 1714;
+    GLenum r;
+    int i;
+    if (!given(e)) return;
+    g->BindTexture(GL_TEXTURE_2D, name);
+    flag(e, GL_TEXTURE_2D, 1);
+    rng = 99;
+    for (i = 0; i < 16 * 16; i++) zl[0][i] = (GLfloat)rnd8() / 255.0f * 0.75f + (GLfloat)rnd8() / 65280.0f;
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 16, 16, 0, GL_DEPTH_COMPONENT, GL_FLOAT, zl[0]);
+    r = err(e);
+    if (r != GL_NO_ERROR) {
+        if (e->core >= 14 || gls_has_ext(e, "GL_ARB_depth_texture"))
+            gls_say(e, 0, "glTexImage2D(GL_DEPTH_COMPONENT)", "refused (%x) while depth textures are in force", r);
+        else
+            gls_note(e, "not offered: depth textures (GL_ARB_depth_texture)");
+        g->BindTexture(GL_TEXTURE_2D, 0);
+        g->DeleteTextures(1, &name);
+        return;
+    }
+    zchain();
+    zjudge(e, "glTexImage2D of 16 x 16 depths: levels 1 to 4 the 2 x 2 means, sampled as luminance");
+    if (e->dbits) {
+        /* the base level from the depth buffer: a sloped quad over a clear */
+        g->MatrixMode(GL_PROJECTION);
+        g->LoadIdentity();
+        g->Ortho(0.0, e->w, 0.0, e->h, 1.0, -1.0);
+        g->MatrixMode(GL_MODELVIEW);
+        g->ClearDepth(0.25);
+        g->Clear(GL_DEPTH_BUFFER_BIT);
+        g->ClearDepth(1.0);
+        g->Enable(GL_DEPTH_TEST);
+        g->DepthFunc(GL_ALWAYS);
+        g->Begin(GL_QUADS);
+        g->Vertex3f(3, 2, -0.8f); g->Vertex3f(17, 2, 0.6f); g->Vertex3f(17, 13, 0.6f); g->Vertex3f(3, 13, -0.8f);
+        g->End();
+        g->Disable(GL_DEPTH_TEST);
+        g->DepthFunc(GL_LESS);
+        g->MatrixMode(GL_PROJECTION);
+        g->LoadIdentity();
+        g->Ortho(0.0, e->w, 0.0, e->h, -1.0, 1.0);
+        g->MatrixMode(GL_MODELVIEW);
+        g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+        g->ReadPixels(2, 1, 16, 16, GL_DEPTH_COMPONENT, GL_FLOAT, zl[0]);
+        g->CopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 1, 16, 16);
+        gls_expect_error(e, GL_NO_ERROR, "glCopyTexSubImage2D of the depth buffer into the base level");
+        zchain();
+        zjudge(e, "glCopyTexSubImage2D of the depth buffer into the base level: the levels generated again");
+    }
+    g->BindTexture(GL_TEXTURE_2D, 0);
+    g->DeleteTextures(1, &name);
+    gls_clear_to(e, 0, 0, 0, 0);
+    err(e);
+}
+
 /* ------------------------------------------------------------ genmip/subimage */
 
 static void s_subimage(struct gls *e)
@@ -915,6 +1035,7 @@ const struct gls_scene gls_scenes_genmip[] = {
     { "genmip", "base-level", s_base_level },
     { "genmip", "npot-chain", s_npot },
     { "genmip", "s3tc", s_s3tc },
+    { "genmip", "depth", s_depth },
     { "genmip", "proxy", s_proxy },
     { "genmip", "flag-off", s_flag_off },
     { "genmip", "attrib", s_attrib },

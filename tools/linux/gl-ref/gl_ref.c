@@ -193,8 +193,6 @@ static const struct { const char *scene, *why; } known[] = {
                            "takes the 3D texture, the first enabled one (3.8.15), and an incomplete one leaves the unit "
                            "off" },
     { "tex3d/errors depth 3", "GL 2.0 and later take sizes that are not powers of two" },
-    { "tex3d/errors format GL_DEPTH_COMPONENT", "Mesa raises GL_INVALID_OPERATION (later versions' depth textures); "
-                                                "1.2.1 3.8.1 knows no such format: GL_INVALID_ENUM" },
     /* docs/history/plans/gl13-plan.md WP4, 2026-11-22, Mesa 26.0.8 */
     { "spec/fog fog after the colour sum: the highlight", "Mesa's colour sum is not clamped before fog "
                                                           "(ff_fragment_shader.c: an fadd, then st_nir_lower_fog); "
@@ -289,6 +287,34 @@ static const struct { const char *scene, *why; } known[] = {
       "as it was set after the push (a texture bound and not drawn with); 1.4 table 6.16: texture" },
     { "genmip/attrib GL_HINT_BIT", "Mesa's pop of GL_HINT_BIT does not restore GL_GENERATE_MIPMAP_HINT (attrib.c "
       "lists the other hints); 1.4 table 6.29: hint" },
+    /* docs/plans/gl14-plan.md WP7, 2026-11-27, Mesa 26.0.8 */
+    { "depthtex/copy the texels' bits", "llvmpipe keeps depth textures and its depth buffer in 16 or 24 bits: a texel "
+      "and glReadPixels' float of the same depth differ in their last bits, so the compare against the floats beside "
+      "it goes the other way; gl/ keeps both as 32-bit floats (the plan's D7) and copies the bits" },
+    { "depthtex/copy GL_DEPTH_COMPONENT16 from", "as depthtex/copy the texels' bits: llvmpipe's integer depths" },
+    { "depthtex/copy GL_DEPTH_COMPONENT24 from", "as depthtex/copy the texels' bits: llvmpipe's integer depths" },
+    { "depthtex/copy GL_DEPTH_COMPONENT32 from", "as depthtex/copy the texels' bits: llvmpipe's integer depths" },
+    { "depthtex/copysub the texels' bits", "as depthtex/copy the texels' bits: llvmpipe's integer depths" },
+    { "shadow/compare the exact boundary", "llvmpipe stores the floats of a depth image in 24 bits: the compare at "
+      "the float beside a texel's depth goes the other way (as depthtex/copy the texels' bits)" },
+    { "shadow/fsaa the copy's texels", "as depthtex/copy the texels' bits: llvmpipe's integer depths" },
+    { "shadow/fsaa the texels at", "as depthtex/copy the texels' bits: llvmpipe's integer depths" },
+    { "depthtex/1d a 1D depth texture as intensity", "Mesa samples a 1D depth texture that glCopyTexImage1D "
+      "specified under GL_INTENSITY with alpha 1 (its glTexImage1D one with alpha It); 1.4 3.8.5 and table 3.22: the "
+      "intensity in all four" },
+    { "depthtex/proxy GL_PROXY_TEXTURE_CUBE_MAP of GL_DEPTH_COMPONENT", "Mesa takes depth cube maps (GL 3.0); 1.4 "
+      "3.8.1: GL_DEPTH_COMPONENT on the 1D and 2D targets and their proxies only, GL_INVALID_OPERATION otherwise" },
+    { "depthtex/errors glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X, GL_DEPTH_COMPONENT)", "as depthtex/proxy: Mesa "
+      "takes depth cube maps (GL 3.0)" },
+    { "depthtex/errors glCopyTexImage2D(GL_TEXTURE_CUBE_MAP_NEGATIVE_Z", "as depthtex/proxy: Mesa takes depth cube "
+      "maps (GL 3.0)" },
+    { "depthtex/getteximage glGetTexImage(GL_DEPTH_COMPONENT)", "Mesa reads depth textures through "
+      "glGetTexImage(GL_DEPTH_COMPONENT) (GL_ARB_depth_texture's 6.1.4, GL 1.5 on); 1.4's 6.1.4 names "
+      "GL_DEPTH_COMPONENT a GL_INVALID_ENUM (the plan's D9)" },
+    { "depthtex/getteximage glGetTexImage ", "as depthtex/getteximage glGetTexImage(GL_DEPTH_COMPONENT): Mesa "
+      "writes the depths" },
+    { "shadow/state GL_TEXTURE_COMPARE_FUNC ", "Mesa takes all eight functions (GL_EXT_shadow_funcs, GL 1.5); 1.4's "
+      "table 3.19 has GL_LEQUAL and GL_GEQUAL (the plan's D8)" },
 };
 
 /* the same in the multisample objects only (configurations named "msaa";
@@ -309,6 +335,11 @@ static const struct { const char *scene, *why; } known_ms[] = {
     { "msaa/drawpix under glSampleCoverage(0.5)", "Mesa's glDrawPixels writes every sample whatever "
       "glSampleCoverage says; 1.3 4.1.3 applies to a pixel rectangle's fragments as to any other's (gl/ draws them "
       "through the pipeline, the coverage mask included)" },
+    /* docs/plans/gl14-plan.md WP7, 2026-11-27, Mesa 26.0.8 */
+    { "depthtex/list glCopyTexSubImage2D from a list", "a copy compiled into a list runs on gl-ref's multisampled "
+      "object itself (its wrappers do nothing of their own inside a list), which Mesa refuses (GL_INVALID_OPERATION)" },
+    { "depthtex/list a depth image compiled into a list, and a copy", "as depthtex/list glCopyTexSubImage2D from a "
+      "list: the copy refused on the multisampled object" },
 };
 static unsigned nknown;
 

@@ -12,7 +12,9 @@
  * tex13's dot3-errors and border-state; GL 1.4's blend14, swrap, wpos and
  * mdraw state, errors, selection and feedback; point14's state, errors,
  * groups and lists; scolor's and fogcoord's state, groups, lists, the
- * raster distance, glArrayElement's and glInterleavedArrays' state). core12/version and
+ * raster distance, glArrayElement's and glInterleavedArrays' state;
+ * depthtex's and shadow's state, level parameters, proxies, refusals,
+ * groups and lists). core12/version and
  * core13/version run once more with every extension row off
  * (GL_OPT_CORE_ONLY: the versions' features taken by the version alone).
  * G8's scenes run with the
@@ -72,7 +74,12 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      "genmip/state ", "genmip/2d GL_", "genmip/2d glTexImage2D", "genmip/1d ",
                                      "genmip/3d ", "genmip/cube ", "genmip/subimage ", "genmip/copy ",
                                      "genmip/base-level ", "genmip/npot-chain ", "genmip/s3tc ", "genmip/proxy ",
-                                     "genmip/flag-off GL_", "genmip/flag-off glTex", "genmip/attrib ", "genmip/list " };
+                                     "genmip/flag-off GL_", "genmip/flag-off glTex", "genmip/attrib ", "genmip/list ",
+                                     /* WP7's: the depth textures' and the compare's state, level parameters,
+                                      * proxies, refusals, groups and lists (the pictures not) */
+                                     "depthtex/state ", "depthtex/level ", "depthtex/proxy ", "depthtex/getteximage ",
+                                     "depthtex/errors ", "depthtex/attrib ", "depthtex/list glNewList",
+                                     "depthtex/list glCallList", "shadow/state ", "shadow/sgix GL_TEXTURE_" };
 
 static void print(void *ctx, const char *line)
 {
