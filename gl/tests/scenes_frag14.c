@@ -1247,9 +1247,9 @@ static void s_wp_distance(struct gls *e)
     g->Bitmap(8, 8, 0.0f, 0.0f, 0.0f, 0.0f, wp_ones);
     c[0] = 0.5; c[1] = 0.5; c[2] = 0.5; c[3] = 1;
     wp_m_bits(e, 10, 12, wp_ones, c, 2);
-    /* the fog coordinate as the source (GL 1.4 3.10; WP5 builds it): the
-     * raster distance is the current coordinate (the picture of a bitmap
-     * fogged by it is fogcoord/bitmap's) */
+    /* the fog coordinate as the source (GL 1.4 3.10, where it is offered):
+     * the raster distance is the current coordinate (the picture of a
+     * bitmap fogged by it is fogcoord/bitmap's) */
     err(e);
     g->Fogi(GL_FOG_COORDINATE_SOURCE, GL_FOG_COORDINATE);
     if (err(e) == GL_NO_ERROR && (g->FogCoordf || g->FogCoordfEXT)) {
@@ -1451,7 +1451,8 @@ void gls_reset_wpos(struct gls *e)
     e->gl.MatrixMode(GL_TEXTURE);
     e->gl.LoadIdentity();
     e->gl.MatrixMode(GL_MODELVIEW);
-    e->gl.Fogi(GL_FOG_COORDINATE_SOURCE, GL_FRAGMENT_DEPTH);  /* an error before WP5: cleared */
+    e->gl.Fogi(GL_FOG_COORDINATE_SOURCE, GL_FRAGMENT_DEPTH);  /* an error where the fog coordinate is not offered:
+                                                                * cleared */
 }
 
 /* ------------------------------------------------------------ mdraw */

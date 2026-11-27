@@ -11,7 +11,8 @@
  * core12/version, state; core13's state checks, cube-proxy and version;
  * tex13's dot3-errors and border-state; GL 1.4's blend14, swrap, wpos and
  * mdraw state, errors, selection and feedback; point14's state, errors,
- * groups and lists). core12/version and
+ * groups and lists; scolor's and fogcoord's state, groups, lists, the
+ * raster distance, glArrayElement's and glInterleavedArrays' state). core12/version and
  * core13/version run once more with every extension row off
  * (GL_OPT_CORE_ONLY: the versions' features taken by the version alone).
  * G8's scenes run with the
@@ -59,7 +60,13 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      "wpos/select ", "wpos/list GL_", "wpos/list the list", "mdraw/errors glMulti",
                                      /* WP4's: the point parameters' state, queries, groups, lists and errors */
                                      "point14/state ", "point14/errors ", "point14/attrib GL_", "point14/list GL_",
-                                     "point14/list the list called" };
+                                     "point14/list the list called",
+                                     /* WP5's: the secondary colour's and the fog coordinate's state, groups,
+                                      * lists, the raster distance (the pictures not) */
+                                     "scolor/state ", "scolor/attrib ", "scolor/list compiled", "scolor/list glCallList",
+                                     "scolor/list glSecondaryColorPointer", "scolor/immediate glArrayElement",
+                                     "scolor/interleaved glInterleavedArrays", "fogcoord/state ", "fogcoord/attrib ",
+                                     "fogcoord/list compiled", "fogcoord/list glCallList", "fogcoord/rasterpos " };
 
 static void print(void *ctx, const char *line)
 {

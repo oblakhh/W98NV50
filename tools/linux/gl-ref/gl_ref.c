@@ -266,6 +266,25 @@ static const struct { const char *scene, *why; } known[] = {
     { "point14/smooth a smooth point", "llvmpipe draws GL_POINT_SMOOTH points aliased (as wide/smooth-points)" },
     { "point14/errors glPointParameterf(GL_POINT_DISTANCE_ATTENUATION)", "Mesa takes the scalar form as (param, 0, "
       "0) (points.c _mesa_PointParameterf); 1.4 3.3 gives the coefficients through params, the v forms" },
+    /* docs/plans/gl14-plan.md WP5, 2026-11-27, Mesa 26.0.8 */
+    { "scolor/state glSecondaryColorPointer of size 4", "Mesa takes a size of 4 (varray.c _mesa_SecondaryColorPointer: "
+      "BGRA_OR_4, later versions' rule); 1.4's table 2.4: 3 only" },
+    { "scolor/attrib GL_ENABLE_BIT: GL_COLOR_SUM back", "Mesa's pop_enable_group does not restore GL_COLOR_SUM "
+      "(attrib.c); 1.4 table 6.9: fog/enable" },
+    { "scolor/attrib GL_FOG_BIT: GL_COLOR_SUM back", "Mesa's pop of GL_FOG_BIT restores the fog enable and "
+      "parameters only, not GL_COLOR_SUM (attrib.c); 1.4 table 6.9: fog/enable" },
+    { "fogcoord/attrib GL_FOG_BIT: the source back", "Mesa's pop of GL_FOG_BIT does not restore "
+      "GL_FOG_COORDINATE_SOURCE (attrib.c); 1.4 table 6.8: fog" },
+    { "scolor/interleaved ", "Mesa's glInterleavedArrays leaves the secondary colour array on (varray.c: \"XXX also "
+      "disable secondary color\"); 1.4 2.8's command sequence disables it" },
+    { "scolor/bitmap a bitmap's colour sum", "Mesa's glBitmap draws its fragments without a secondary colour "
+      "(st_cb_bitmap.c); 1.4 3.7: the raster position's data, its secondary colour among them (2.12)" },
+    { "scolor/rasterpos the raster secondary colour", "Mesa's glBitmap draws its fragments without the raster "
+      "secondary colour (as scolor/bitmap)" },
+    { "scolor/fog-order fog after the colour sum: the sum clamped first", "Mesa's colour sum is not clamped before fog "
+      "(as spec/fog fog after the colour sum: the highlight)" },
+    { "fogcoord/bitmap ", "Mesa does not fog a bitmap's fragments at the raster distance (as bitmap/fog); 1.4 3.7 "
+      "and 3.6.4: the fog coordinate is the raster distance" },
 };
 
 /* the same in the multisample objects only (configurations named "msaa";
