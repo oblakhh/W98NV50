@@ -321,6 +321,11 @@ lists and `glGet`. Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` 
 | Stipples, logic operation (`state.c`, `hwstate.c`; GL 1.1 3.4.2, 3.5.2, 4.1.9) | `LINE_STIPPLE` = pattern << 8 \| (factor - 1); `POLYGON_STIPPLE_PATTERN` with the rows byte-swapped and hardware row i taking GL's row (h - 1 - i) mod 32, sent again with `glPolygonStipple`, a pop of the pattern's group and a new drawable (`GL_D_STIPPLE`); `glPolygonStipple`/`glGetPolygonStipple` unpack and pack the 32 x 32 `GL_BITMAP` with the pixel store; `LOGIC_OP_ENABLE` and `LOGIC_OP` with GL's numbers, blending off while it is on (`docs/hw/3d.md` "Stipples, logic operations, edge flags, wide and smooth primitives") |
 | Edge flags (`glEdgeFlag`, the edge-flag array; 2.6.2) | a primitive keeps a flag a vertex from its first `GL_FALSE` flag on; separate triangles, quadrilaterals and polygons under a polygon mode other than `GL_FILL` are sent as `VB_ELEMENT_U32` index runs with `EDGEFLAG` between them inside one begin/end (Mesa's former `nv50_push.c`), from immediate mode, `glDrawArrays`/`glDrawElements` (the array or the current flag) and the expanded draws; `glArrayElement` sets the current flag (2.8) |
 | Wide and smooth points and lines, `GL_POLYGON_SMOOTH` | `LINE_WIDTH` and `POINT_SIZE` up to 10 and 64, the smooth enables; under forced FSAA point and line smoothing are off (as Mesa's state tracker does with multisampling) |
+| GL 1.4's blending (4.1.7, table 4.1; the `GL_EXT_blend_*` and `GL_NV_blend_square` rows) | `glBlendColor` (clamped), `glBlendEquation` (`GL_FUNC_ADD`; `GL_MIN`, `GL_MAX`, the two subtractions by their rows or the version), `glBlendFuncSeparate` and `glBlendFunc` over table 4.1 (the constant factors, the squaring factors, `GL_SRC_ALPHA_SATURATE` as a source only); `hwstate.c` sends the equation, the four factors and `BLEND_COLOR` as Mesa's `nv50_blend_state_create`, ONE/ONE under MIN/MAX as Mesa's state tracker does (the card ignores them there: `docs/hw/3d.md` "ROP: writing colour"). The imaging subset's other parts stay out (`GL_ARB_imaging` not reported) |
+| GL 1.4's stencil wrap (`GL_EXT_stencil_wrap`) | `GL_INCR_WRAP`, `GL_DECR_WRAP` passed as GL's numbers (`docs/hw/3d.md` "Depth and stencil") |
+| GL 1.4's window position (2.12; `GL_ARB_window_pos`) | `glWindowPos3f` and the forms derived from it: window x, y and z by the depth range, w 1, valid, the current colours clamped, the index, the texture coordinates, the raster distance by the fog source; a hit in selection |
+| GL 1.4's multiple draws (2.8; `GL_EXT_multi_draw_arrays`) | `glMultiDrawArrays` and `glMultiDrawElements` as loops over the single draws (a negative count `GL_INVALID_VALUE`), compiled into lists as those |
+| GL 1.4's point parameters (3.3; `GL_ARB_point_parameters`, `GL_EXT_point_parameters`) | `glPointParameterf(v)` and the i, ARB and EXT forms: `GL_POINT_SIZE_MIN`, `_MAX` (each clamped to the point range), `GL_POINT_FADE_THRESHOLD_SIZE` (kept, checked, answered and without effect: the plan's D2), `GL_POINT_DISTANCE_ATTENUATION` from the v forms only. A draw that makes points (`GL_POINTS`, polygon mode `GL_POINT`) while the attenuation is not (1, 0, 0) takes the generators' point size with scale (Direct3D's formula with a viewport-height constant 1, at the eye point / w, clamped to [min, max]; the program's PSIZE reaches the card through `SEMANTIC_PTSZ`); otherwise the CPU sends the clamped size as `POINT_SIZE`. The card rounds a per-vertex size as `POINT_SIZE`'s (`docs/hw/3d.md` "Point sprites"), so the program does not round |
 | `glClear` under a partial stencil write mask | `CLEAR_BUFFERS` writes every stencil bit, so the stencil part is a quad through `meta.c` with `GL_REPLACE` under the mask (`clear.c`); the colour and depth parts stay the hardware's clear |
 | `glShadeModel(GL_FLAT)` | a bit of the pixel key (`ffps_key.flat`): the colours are flat inputs of the pixel program, from the provoking vertex by `PROVOKING_VERTEX_LAST`. The hardware's `SHADE_MODEL` FLAT alone holds the colour at the provoking vertex's c / w, wrong under perspective (`docs/hw/3d.md`; scene `basic/flat-clip`, 2026-11-17) |
 | `GL_DITHER` (on by default) | at 16 bpp the generators' ordered dither, as Direct3D's `DITHERENABLE`; nothing at 32 bpp |
@@ -422,6 +427,17 @@ lists and `glGet`. Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` 
   border colour blended in at the edge, `G3D_WRAP_CLAMP_GL`) under the
   switch `GlClampSpec` = 1 (`gl_os.options` bit `GL_OPT_CLAMP_SPEC`,
   `gl/gl_os.h`). The hardware's address modes are in `docs/hw/3d.md`.
+- GL 1.4's `GL_MIRRORED_REPEAT` on s, t and r (`GL_ARB_texture_mirrored_repeat`,
+  `gl_has_mirror`): the sampler's MIRROR (Mesa's `nv50_tsc_wrap_mode`;
+  `docs/hw/3d.md` "Coordinates"), a cube map's faces at the edge as for
+  every wrap but the border, a 1D texture's t at the edge. The object's
+  `GL_TEXTURE_LOD_BIAS` (GL 1.4, by version only) is summed with the
+  unit's and the sum clamped to 15 before the TSC's field, as Mesa's
+  state tracker sums them. GL 1.4's crossbar (`GL_ARB_texture_env_crossbar`):
+  `GL_TEXTUREn` as `GL_COMBINE`'s sources by combine4's mapping
+  (`FF_TA_GL_TEX0 + n`), the unit read sampling at its own coordinates,
+  a unit that is off read as (0, 0, 0, 1) (the plan's D14; Mesa reads
+  (0, 0, 0, 0)).
 - GL 1.3's `GL_CLAMP_TO_BORDER` (3.8.4, 3.8.5, 3.8.7; also through
   `GL_ARB_texture_border_clamp`'s row, `gl_has_border_clamp`): a wrap of
   s, t and r on 1D, 2D, 3D textures and cube maps, kept and answered;
@@ -1231,15 +1247,20 @@ OpenGL".
   blocks. Each new pixel program's stages are logged, which shows a
   game's texture environments.
 - **Strings**: `GL_VENDOR` "nv50-legacy", `GL_RENDERER` "nv50-legacy
-  GeForce GTS 250 (NV92)", `GL_VERSION` "1.3.0" followed by the release
+  GeForce GTS 250 (NV92)", `GL_VERSION` "1.4.0" followed by the release
   (`nv50core/version.h`; the version reported, section 9). None of the
   target games' renderer-name checks matches it, which is their generic
   path, and none of them compares the version (`docs/compat.md`). The
-  extension string stays below 1024 bytes (`ext_string[1024]`; 571
-  now): the smallest copy a target game makes is 1024 bytes (Quake III
-  1.11 and Wolfenstein's multiplayer; the others' in `docs/compat.md`
-  "S3TC in the OpenGL programs"), and new names are appended, so a game
-  that cut the string would lose only them. `GL_ARB_texture_compression`'s
+  extension string stays below 1024 bytes (`ext_string[1024]`; 984 bytes
+  and 43 names now): the smallest copy a target game makes is 1024 bytes
+  (Quake III 1.11 and Wolfenstein's multiplayer; the others' in
+  `docs/compat.md` "S3TC in the OpenGL programs"), and new names are
+  appended, so a game that cut the string would lose only them. Unreal
+  Tournament 436's and Deus Ex's OpenGLDrv fault at start-up with the
+  1015-byte string of all of GL 1.4's twenty names and run with 984 and
+  978 bytes, so `GL_IBM_texture_mirrored_repeat` (the ARB name's code)
+  stays pending; where between 984 and 1015 their bound lies is not
+  measured. `GL_ARB_texture_compression`'s
   seven `ARB` entry names derive from the core compressed commands and
   are handed out by that row.
 
@@ -1292,12 +1313,13 @@ passes on the card (`gl-gpu`, `make hw-test`) and in the guest
 (`gltest`). The tables live in one file, `gl/caps.c`, as the Direct3D
 caps live in `hal32/d3d/init.c`; each row names its scene
 (`group/name` of the scenes, section 10). **GL's core is a cap by
-version**: `GL_VERSION` names `GL_CORE_REPORTED` (`caps.c`; 13, "1.3.0",
+version**: `GL_VERSION` names `GL_CORE_REPORTED` (`caps.c`; 14, "1.4.0",
 since its criteria passed: every feature of the version built or an
 exception, the whole `gl-gpu` run, `gltest` whole at 32 and 16 bpp,
 `make hw-test`, `gates.sh` and the application runs; "1.2.1" on
-2026-11-22, "1.3.0" on 2026-11-23), and a version whose features are
-built but not reported yet (`GL_CORE_BUILT`, 14; a build may set it,
+2026-11-22, "1.3.0" on 2026-11-23, "1.4.0" on 2026-11-27), and a
+version whose features are built but not reported yet (`GL_CORE_BUILT`,
+14; a build may set it,
 `-DGL_CORE_BUILT=N` in a build directory of its own) is in force
 under `GL_OPT_EXT_TEST` only, as a pending row is (`gl_caps_core`). Each
 step of `GL_CORE_REPORTED` is a commit of `caps.c` alone. A later
@@ -1392,11 +1414,16 @@ then the others in that order; a group may span tables. Before every
 scene `scenes.c`'s reset puts back GL's initial state as far as its
 scenes change it, then every file's reset puts back what its own scenes
 change, then the errors are cleared. `struct gls_gl` has every one of
-the 336 entries (the guest's `OPENGL32.DLL` exports them all) and the 49
-core entries of 1.2 and 1.3, bound from the driver's lookup and NULL
+the 336 entries (the guest's `OPENGL32.DLL` exports them all), the 49
+core entries of 1.2 and 1.3 and the 47 of 1.4 (with their 47 extension
+names), bound from the driver's lookup and NULL
 while their version is not in force. The files of GL 1.2 and 1.3
-(`pix12`, `tex3d`, `spec`, `core12`, `core13`, `tex13`) are walked after
-`get`. `gls.core` is the version in force (gl-gpu and `test_gl_scenes`
+(`pix12`, `tex3d`, `spec`, `core12`, `core13`, `tex13`), then S3TC's
+(`s3tc`), the multisample one (`msaa`) and GL 1.4's (`blend14`, `swrap`,
+`wpos`, `mdraw` in `scenes_frag14.c`; `tex14`, `point14`, `scolor` and
+`fogcoord` in `scenes_scolor.c`, `genmip`, `depthtex` and `shadow` in
+`scenes_depth.c`, `core14`, `tex4`) are walked after `get`, in that
+order. `gls.core` is the version in force (gl-gpu and `test_gl_scenes`
 from `gl_drv_core`, gl-ref and gltest from the `GL_VERSION` read; Mesa's
 "4.5" counts as 14); `gls_core(e, v)` lets a scene of a later version
 print "not offered" and return without a check. `basic/get-all` and
@@ -1494,7 +1521,12 @@ Deliberate, each logged once where a program can run into it:
   `GL_EXTENSIONS` has no `GL_ARB_imaging`, its entries are NULL from
   `wglGetProcAddress` and its enums are `GL_INVALID_ENUM`; `gettab.h` has
   no rows for its names and `test_gl_get`'s scan finds no answer for
-  them.
+  them. GL 1.4 makes the blend colour and equations core, and they are
+  built (section 5); the colour tables, convolution, histogram, minmax
+  and colour matrix stay out (the plan's D1 for 1.4).
+- `glSecondaryColorPointer` takes a size of 4 beside table 2.4's 3 (its
+  RGB used; Mesa's and the later versions' rule), so a program passing 4
+  keeps a valid pointer; the secondary colour's alpha is 1 and unused.
 - **Colour index** (exception E1 of `docs/history/plans/gl11-plan.md`): no pixel
   format is colour-index (an 8-bpp desktop gets the system's renderer,
   section 9), and every context keeps the index state as GL 1.1 says for

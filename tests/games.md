@@ -26,28 +26,28 @@ copied to `C:\GAMES` ([docs/testing.md](../docs/testing.md) 4.2).
 | Max Payne 2 (v1.01) | DX8-level device | vs 1.1, ps 1.1 when offered | [compat.md](../docs/compat.md#max-payne-2-v101) |
 | Motorhead (patch p3.1) | DX5 | fixed function; reads its Z buffer back every frame | [compat.md](../docs/compat.md#motorhead) |
 | Sega Bass Fishing | DX6 | fixed function, hardware T&L, flat shading | [compat.md](../docs/compat.md#sega-bass-fishing) |
-| Quake 2 (3.14; the 3.20 executable on the test PC) | OpenGL | GL 1.1, `WGL_EXT_swap_control` (optional) | [compat.md](../docs/compat.md#quake-2-the-retail-cd-and-quake-iii-arena-111) |
+| Quake 2 (3.14; the 3.20 executable on the test PC) | OpenGL | GL 1.1, `WGL_EXT_swap_control`, `GL_EXT_point_parameters` for its particles (optional) | [compat.md](../docs/compat.md#quake-2-the-retail-cd-and-quake-iii-arena-111) |
 | Quake III Arena (1.11 and 1.32) | OpenGL | GL 1.1, `GL_ARB_multitexture`, `GL_EXT_compiled_vertex_array`, `GL_EXT_texture_env_add` (all optional) | [compat.md](../docs/compat.md#quake-iii-arena-111-and-132-in-the-vm) |
 | Return to Castle Wolfenstein 1.0 | OpenGL | as Quake III; `GL_NV_fog_distance` with its cvar on | [compat.md](../docs/compat.md#return-to-castle-wolfenstein-10-in-the-vm) |
-| Unreal Tournament 436 with its OpenGL renderer | OpenGL | GL 1.1; uses `GL_SGIS_texture_lod` and the edge clamp without asking | [compat.md](../docs/compat.md#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
-| Unreal Tournament 2003 demo with its OpenGL renderer | OpenGL | `GL_EXT_bgra` and `glDrawRangeElements` required | [compat.md](../docs/compat.md#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
-| Deus Ex with its OpenGL renderer | OpenGL | as Unreal Tournament's, plus `GL_EXT_fog_coord` (optional) | [compat.md](../docs/compat.md#the-opengl-programs-at-gl-130) |
+| Unreal Tournament 436 with its OpenGL renderer | OpenGL | GL 1.1; uses `GL_SGIS_texture_lod` and the edge clamp without asking; `GL_EXT_secondary_color` (optional); faults on a `GL_EXTENSIONS` of 1015 bytes | [compat.md](../docs/compat.md#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
+| Unreal Tournament 2003 demo with its OpenGL renderer | OpenGL | `GL_EXT_bgra` and `glDrawRangeElements` required; up to eight texture units; probes `GL_ARB_texture_env_crossbar` | [compat.md](../docs/compat.md#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
+| Deus Ex with its OpenGL renderer | OpenGL | as Unreal Tournament's, plus `GL_EXT_fog_coord` (optional, never used) | [compat.md](../docs/compat.md#the-opengl-programs-at-gl-140) |
 | Serious Sam: The First Encounter demo, The Second Encounter demo | OpenGL | `glGetTexLevelParameteriv` | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
-| Star Wars Jedi Knight II: Jedi Outcast demo | OpenGL | as Quake III; a gamma ramp | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Star Wars Jedi Knight II: Jedi Outcast demo | OpenGL | as Quake III; a gamma ramp; `GL_EXT_point_parameters` (optional, its entries required when named) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Star Trek Voyager: Elite Force demo (single player and Holomatch) | OpenGL | as Quake III | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
-| Soldier of Fortune II demo | OpenGL | as Quake III; `GL_ARB_multisample`, `WGL_ARB_pixel_format` and `WGL_ARB_multisample` with `r_ext_multisample` (optional) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Soldier of Fortune II demo | OpenGL | as Quake III; `GL_EXT_point_parameters` and `GL_EXT_secondary_color` (optional); `GL_ARB_multisample`, `WGL_ARB_pixel_format` and `WGL_ARB_multisample` with `r_ext_multisample` (optional) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Medal of Honor: Allied Assault demo | OpenGL | as Quake III; `glDrawPixels`, `glPixelZoom` | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | American McGee's Alice demo | OpenGL | GL 1.1, 16 bpp pixel format | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | GLQuake 0.97 (Quake shareware 1.06) | OpenGL | GL 1.1; `glColorTableEXT` (optional) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Half-Life: Uplink (demo) | OpenGL (or software, Direct3D) | GL 1.1 | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
-| NeHe OpenGL lessons 1-48 | OpenGL | display lists, attribute stack, raster position, 1D textures, selection, `glCopyTexImage2D`, `glPixelTransferf`; `WGL_ARB_multisample` (lesson 46) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
-| Tribes 2 (build 25034, the free release) | OpenGL | GL 1.1, multitexture, CVA; `GL_EXT_fog_coord` for its fogged interiors (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
-| ThinkTanks demo, Marble Blast demo 1.3 (Torque engine) | OpenGL | as Tribes 2; `GL_EXT_fog_coord` (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
-| IL-2 Sturmovik demo 1.0 | OpenGL | multitexture, CVA; `GL_EXT_secondary_color` for its specular (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
-| FlightGear 0.9.8a | OpenGL (GLUT) | GL 1.1; `GL_EXT_point_parameters` or `GL_ARB_point_parameters` for its light points (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
-| Unreal Tournament 2004 demo (3334) with its OpenGL renderer | OpenGL | as the UT2003 demo's; probes `GL_ARB_texture_env_crossbar` | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
-| Unreal Tournament 436 with utglr 3.4 | OpenGL | as the stock renderer; `GL_EXT_multi_draw_arrays`, `GL_EXT_secondary_color` (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
-| GL 1.4 tech demos (Paul's Projects, Delphi3D, CodeSampler, Humus, NVIDIA SDK 9.5) | OpenGL | each one feature of 1.4: depth textures and shadows, stencil wrap, mirrored repeat, point parameters, crossbar, mipmap generation | [compat.md](../docs/compat.md#the-gl-14-test-programs-at-gl-130) |
+| NeHe OpenGL lessons 1-48 | OpenGL | display lists, attribute stack, raster position, 1D textures, selection, `glCopyTexImage2D`, `glPixelTransferf`; `GL_EXT_fog_coord` (lesson 41); `WGL_ARB_multisample` (lesson 46) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| Tribes 2 (build 25034, the free release) | OpenGL | GL 1.1, multitexture, CVA; `GL_EXT_fog_coord` for its fogged interiors (optional) | [compat.md](../docs/compat.md#the-opengl-programs-at-gl-140) |
+| ThinkTanks demo, Marble Blast demo 1.3 (Torque engine) | OpenGL | as Tribes 2; `GL_EXT_fog_coord` (optional) | [compat.md](../docs/compat.md#the-opengl-programs-at-gl-140) |
+| IL-2 Sturmovik demo 1.0 | OpenGL | multitexture, CVA; `GL_EXT_secondary_color` for its specular (optional) | [compat.md](../docs/compat.md#the-opengl-programs-at-gl-140) |
+| FlightGear 0.9.8a | OpenGL (GLUT) | GL 1.1; `GL_EXT_point_parameters` or `GL_ARB_point_parameters` for its light points (optional) | [compat.md](../docs/compat.md#the-opengl-programs-at-gl-140) |
+| Unreal Tournament 2004 demo (3334) with its OpenGL renderer | OpenGL | as the UT2003 demo's; probes `GL_ARB_texture_env_crossbar` | [compat.md](../docs/compat.md#the-opengl-programs-at-gl-140) |
+| Unreal Tournament 436 with utglr 3.4 | OpenGL | as the stock renderer; `GL_EXT_multi_draw_arrays`, `GL_EXT_secondary_color` (optional) | [compat.md](../docs/compat.md#the-opengl-programs-at-gl-140) |
+| GL 1.4 tech demos (Paul's Projects, Delphi3D, CodeSampler, Humus, NVIDIA SDK 9.5) | OpenGL | each one feature of 1.4: depth textures and shadows, stencil wrap, mirrored repeat, point parameters, crossbar, mipmap generation | [compat.md](../docs/compat.md#the-opengl-programs-at-gl-140) |
 | Duke Nukem 3D Atomic | DOS, VBE 2.0, 800x600 | a full-screen DOS box | [compat.md](../docs/compat.md#duke-nukem-3d-in-a-full-screen-dos-box) |
 | Doom and Doom II | DOS | a full-screen DOS box | [compat.md](../docs/compat.md#doom-and-doom-ii-in-a-full-screen-dos-box) |
 
@@ -72,7 +72,13 @@ and the evidence, is in its section of `docs/compat.md`.
   Wolfenstein writes on E: back around each run. Console commands in a
   game need their slash.
 - **Quake 2 3.14 and Quake III 1.11 want their CD in the drive**; the
-  3.20 executable and Quake III 1.32 do not. `E:\Quake III Arena` is
+  3.20 executable and Quake III 1.32 do not. Quake 2's installed
+  configuration has `gl_swapinterval 1` (vsync, 59.9 fps): a timedemo
+  takes `+set gl_swapinterval 0`; `+set gl_ext_pointparameters 0` or
+  `1` switches its point particles for an A/B run (both archived: put
+  `config.cfg` back). Its data-track ISO is made from the image's raw
+  sectors (2048 bytes after each 16-byte header of the 2352, the first
+  track's 190284 sectors). `E:\Quake III Arena` is
   1.32; 1.11 runs from its `quake3.exe` alone in a folder on C: with
   `+set fs_cdpath F:\Quake3` and its CD image in the drive (the data
   from the CD; `q3config.cfg` and the console log land in the folder's
@@ -87,13 +93,21 @@ and the evidence, is in its section of `docs/compat.md`.
   with NULL vm". Esc past the intro, then `spmap MAP` in the console.
   Its console log's `CL_InitCGame: N seconds` is the level's load time;
   the first load after a boot is cold (3.6 s against 1.5 s for escape1).
+  Its list of extension names is Options, System, Driver info, reached
+  with QEMU's PS/2 mouse (`mouse_set 2`; about 1.3 pixels a mickey at
+  1024x768; a button highlights only after a small extra move, then
+  `mouse_button 1` and `0`).
 - **Unreal Tournament and the UT2003 demo**: choose the renderer in a
   copy of the `.ini` given with `INI=` (Unreal Tournament 436; with a
   map, `DM-Turbine?game=Botpack.DeathMatchPlus`, fire starts the match,
   `exit` in the console ends it) or `-ini=`/`-userini=` (the UT2003
   demo). The UT2003 demo's benchmark batch files return at once: wait
   for `Benchmark\Results\avgfps-*.log`; the fly-by's 2310 frames take
-  about 11 s at 200 fps. **Deus Ex** takes the renderer the same way
+  about 11 s at 200 fps. An A/B run of the OpenGL fly-by at two texture
+  units sets `GlTexUnits` 2 (`tools/vm/nvreg.sh GlTexUnits 2`, deleted
+  afterwards; the ICD's load line says "GlTexUnits: at most 2 texture
+  units"). After a start that faulted, Unreal Tournament and Deus Ex
+  open a Recovery Mode window: its first button runs the game. **Deus Ex** takes the renderer the same way
   (`DeusEx.exe INI=COPY.ini` from `System`, the copy with
   `GameRenderDevice=OpenGLDrv.OpenGLRenderDevice`); its menus take
   QEMU's PS/2 mouse (`mouse_set 2`, then `mouse_move` in small steps
@@ -192,7 +206,11 @@ and the evidence, is in its section of `docs/compat.md`.
   beside it, renamed to `opengl32.3dfx`: it would replace ours; started
   with `+timedemo demo1` its window stays minimised and draws nothing:
   start it plain, `nvremote focus` its window, type `scr_conspeed 99999`
-  and `timedemo demo1` in its console; `quit` asks for Y);
+  and `timedemo demo1` in its console, which opens again by itself when
+  the timedemo ends (read the fps line there; the console key would
+  close it); it sets no swap interval, so a timedemo wants the tab's
+  vsync off, `nvset vsync off` and `nvset vsync app` afterwards (59.5
+  fps at "application"); `quit` asks for Y);
   `hldemo.exe` with the renderer chosen in its Video modes page, or
   `hldemo.exe -gl -console +map hldemo1` (the level at once; `quit` in
   its console) (the
@@ -312,5 +330,8 @@ and the evidence, is in its section of `docs/compat.md`.
     (Humus) and `NVISV\DEMOS\OpenGL\bin\release\infinite_shadow_volumes.exe`
     (NVIDIA). Paul's two and Delphi3D's shadow-map and stencil demos
     need `glut32.dll` beside them: the copy from NVIDIA's zip is there. Paul's shadow-map demo writes
-    `Error Log.txt` with the paths it takes. Esc or nvremote `kill`
+    `Error Log.txt` with the paths it takes; its keys 1, 2 and 3 choose
+    the 8-bit, the 16-bit (register combiners) and the 24-bit hardware
+    path (`GL_SGIX_depth_texture`, `GL_SGIX_shadow`), up and down arrows
+    the map's size. Esc or nvremote `kill`
     ends each.

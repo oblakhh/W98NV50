@@ -41,7 +41,8 @@ Contents:
   [with S3TC](#s3tc-in-the-opengl-programs),
   [with multisample pixel formats](#multisample-pixel-formats-in-the-opengl-programs),
   [the Serious Sam demos' flash and dips](#the-serious-sam-demos-the-revolvers-flash-and-the-dips),
-  [the GL 1.4 test programs](#the-gl-14-test-programs-at-gl-130))
+  [the GL 1.4 test programs](#the-gl-14-test-programs-at-gl-130),
+  [the programs at GL 1.4.0](#the-opengl-programs-at-gl-140))
 - DOS: [Duke Nukem 3D in a full-screen DOS box](#duke-nukem-3d-in-a-full-screen-dos-box),
   [Doom and Doom II in a full-screen DOS box](#doom-and-doom-ii-in-a-full-screen-dos-box)
 - [Other programs](#other-programs)
@@ -109,15 +110,15 @@ Contents:
 | UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
 | Duke Nukem 3D (Atomic) | DOS, VBE 2.0 800x600 | runs in a full-screen DOS box on both screens; no wrong frames since the display start is written as one through the CRTC's mirror (the test PC, 2026-11-19); 82 % of the frames at 60 a second with the VBE framebuffer write-combined (`LfbWC`, PAT), 65 % before | [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box) |
 | Doom and Doom II | DOS | run in a full-screen DOS box; no defects seen (played by hand on the test PC, 2026-11) | [Doom and Doom II](#doom-and-doom-ii-in-a-full-screen-dos-box) |
-| Quake 2 3.14 (and the 3.20 executable), Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM and on the test PC; gates 8.1-8.3 passed; the same at GL 1.2.1 and 1.3.0, Quake III also with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm), [the test PC](#the-bare-metal-runs-on-the-test-pc) |
-| Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM and on the test PC: intro, levels, saved games, a multiplayer map; gate 8.4 passed; the multiplayer `checkpoint` timedemo needs the multiplayer patch; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm) |
-| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
-| The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
-| The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's runs in the VM at GL 1.3.0: the logo, a saved game on Liberty Island; with S3TC the logo and intro map; the logo with multisample formats | [OpenGL in the games directory](#opengl-in-the-games-directory), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs) |
-| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM with no stub called (retest with the GL 1.1 completion, 2026-11-21); the GL errors left are the games' own; Soldier of Fortune II with `r_ext_multisample 4` draws antialiased through a 4x pixel format; the same at GL 1.2.1 and 1.3.0 and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)); The First Encounter's revolver flash lasts one frame by the engine's design (seen with vsync), The Second Encounter's dips with vsync were the swap's poll ([flash and dips](#the-serious-sam-demos-the-revolvers-flash-and-the-dips)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
-| The GL 1.4 test programs: Tribes 2, the ThinkTanks and Marble Blast demos, the IL-2 Sturmovik demo, FlightGear 0.9.8a, the UT2004 demo's OpenGL renderer, utglr 3.4 for Unreal Tournament 436, nine tech demos | OpenGL | at GL 1.3.0 (before the 1.4 rows): the games and utglr 3.4 start and reach play with no stub called and no GL error; each looks for its 1.4 name and goes without it; utglr 3.7 does not load on Windows 98; of the tech demos four run without their feature, three stop on a missing 1.4 name, two need runtime DLLs the machine lacks | [GL 1.4 test programs](#the-gl-14-test-programs-at-gl-130) |
+| Quake 2 3.14 (and the 3.20 executable), Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM and on the test PC; gates 8.1-8.3 passed; the same at GL 1.2.1, 1.3.0 and 1.4.0, Quake III also with S3TC; at 1.4.0 Quake 2 draws its particles as attenuated points ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140)) | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm), [the test PC](#the-bare-metal-runs-on-the-test-pc) |
+| Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM and on the test PC: intro, levels, saved games, a multiplayer map; gate 8.4 passed; the multiplayer `checkpoint` timedemo needs the multiplayer patch; the same at GL 1.2.1, 1.3.0 and 1.4.0 (its Driver info lists the 44 names) and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140)) | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm) |
+| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker; the same at GL 1.2.1 and 1.3.0 and with S3TC; at 1.4.0 it takes `GL_EXT_secondary_color`, and faults at start-up when `GL_EXTENSIONS` is 1015 bytes (984 run) ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140)) | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
+| The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed; the same at GL 1.2.1, 1.3.0 and 1.4.0 and with S3TC; at 1.4.0 the fly-by 1.5 % faster at four texture units than at two ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140)) | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
+| The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's runs in the VM at GL 1.3.0: the logo, a saved game on Liberty Island; with S3TC the logo and intro map; the logo with multisample formats and at 1.4.0 (with the same fault as Unreal Tournament at 1015 bytes) | [OpenGL in the games directory](#opengl-in-the-games-directory), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140) |
+| Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM with no stub called (retest with the GL 1.1 completion, 2026-11-21); the GL errors left are the games' own; Soldier of Fortune II with `r_ext_multisample 4` draws antialiased through a 4x pixel format; the same at GL 1.2.1, 1.3.0 and 1.4.0 and with S3TC, Jedi Knight II and Soldier of Fortune II taking the point parameters at 1.4.0 ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140)); The First Encounter's revolver flash lasts one frame by the engine's design (seen with vsync), The Second Encounter's dips with vsync were the swap's poll ([flash and dips](#the-serious-sam-demos-the-revolvers-flash-and-the-dips)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| The GL 1.4 test programs: Tribes 2, the ThinkTanks and Marble Blast demos, the IL-2 Sturmovik demo, FlightGear 0.9.8a, the UT2004 demo's OpenGL renderer, utglr 3.4 for Unreal Tournament 436, nine tech demos | OpenGL | at GL 1.3.0 (before the 1.4 rows): the games and utglr 3.4 start and reach play with no stub called and no GL error; each looks for its 1.4 name and goes without it; utglr 3.7 does not load on Windows 98; of the tech demos four run without their feature, three stop on a missing 1.4 name, two need runtime DLLs the machine lacks; at 1.4.0 each game takes its 1.4 name (fog coordinate, secondary colour, point parameters, crossbar; utglr four units and multiple draws) and six tech demos show their feature | [GL 1.4 test programs](#the-gl-14-test-programs-at-gl-130), [1.4.0](#the-opengl-programs-at-gl-140) |
 | Unreal (1998): the Sound Blaster Live! "Special Edition" demo | none | no OpenGL renderer (Glide, PowerVR SGL, software only); not run | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
-| NeHe OpenGL lessons 1-48 (VC++ builds) | OpenGL | 46 open a window and draw, none calls a stub, lesson 32's picking hits (2026-11-21); 41 quits (no `GL_EXT_fog_coord`), 47 needs `cgGL.dll`; the same at GL 1.2.1 and 1.3.0, where lesson 46's `glEnable(GL_MULTISAMPLE_ARB)` is taken without an error; lesson 46 draws antialiased through a 4x pixel format, its key toggling it; the same with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
+| NeHe OpenGL lessons 1-48 (VC++ builds) | OpenGL | 46 open a window and draw, none calls a stub, lesson 32's picking hits (2026-11-21); 41 quits at 1.3.0 (no `GL_EXT_fog_coord`) and draws its fog at 1.4.0, 47 needs `cgGL.dll`; the same at GL 1.2.1 and 1.3.0, where lesson 46's `glEnable(GL_MULTISAMPLE_ARB)` is taken without an error; lesson 46 draws antialiased through a 4x pixel format, its key toggling it; the same with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
 | DX7.0a SDK Direct3D samples and tutorials | DX7 (3) | all run; two programs' own bugs | [DX7 Direct3D samples](#directx-70a-sdk-direct3d-samples-and-tutorials) |
 | DX8.1 SDK Direct3D samples | DX8.1 (4) | all on the HAL but VolumeTexture and RTPatch | [DX8.1 SDK](#directx-81-sdk-direct3d-samples) |
@@ -2686,6 +2687,110 @@ through its menus). The pictures look right by eye (the
 capture frames of each game in play, the GDI screenshots of the
 windowed demos).
 
+### The OpenGL programs at GL 1.4.0
+
+**State: every OpenGL program the VM has starts and reaches play at
+`GL_VERSION` "1.4.0 nv50-legacy 0.9.0" with four texture units and 43
+names in `GL_EXTENSIONS` (984 bytes): no stub called, no `FAULT`, `[E]`
+or fence timeout, no GL error that was not there at 1.3.0. These
+programs now take a 1.4 path: Quake 2's particles are attenuated round
+points, Jedi Knight II and Soldier of Fortune II use the point
+parameters, Soldier of Fortune II and the IL-2 Sturmovik demo the
+secondary colour, Unreal Tournament, Deus Ex and utglr report
+`GL_EXT_secondary_color` (utglr also multiple draws, mipmap generation
+and four units), the UT2003 and UT2004 demos the crossbar, Tribes 2, the
+ThinkTanks and Marble Blast demos the fog coordinate, FlightGear the
+point parameters, NeHe lesson 41 runs (volumetric fog), and six tech
+demos show their feature: shadow maps through the ARB and the SGIX
+names, stencil wrap, mirrored repeat, attenuated points. The UT2003
+fly-by runs 1.5 % faster at four units than at two. With all twenty
+names (1015 bytes) Unreal Tournament 436 and Deus Ex fault at
+start-up; `GL_IBM_texture_mirrored_repeat` is therefore not named.**
+The version step of `docs/plans/gl14-plan.md` (sections 5 and 9, V14):
+each program run in the reference VM with card B (2026-11-27), the
+driver tab's vsync at "application" unless a row says otherwise; the
+programs down to Half-Life on the build with the twenty names (1015
+bytes), the others on the final build with 43. Logs, scripts and
+pictures are not in the repository; the procedures are in
+[tests/games.md](../tests/games.md).
+
+**`GL_EXTENSIONS` and the Unreal engine.** With the twenty 1.4 names
+the string is 1015 bytes, inside the 1024-byte bound of the Quake III
+engine's copies (Quake III 1.11 and 1.32 print it whole, 1030
+characters with "GL_EXTENSIONS: "). Unreal Tournament 436's and Deus Ex
+1.112fm's `OpenGLDrv.dll` log it (only when it is shorter than 1024
+bytes) and then fault: "invalid page fault in module KERNEL32.DLL",
+ESP 0x0052ffe0 and 0x0052fef0, just below the page the frame was in;
+their logs end inside the "GL_EXTENSIONS : " line, before any
+`wglGetProcAddress` (none logged with `GlLog` = 1). The same with
+`GlLog` off and on a build with the rows and `GL_VERSION` 1.3.0; the
+1.3.0 build without the rows ran Unreal Tournament in the same session,
+and builds without the SGIX pair (978 bytes) and without the IBM name
+(984 bytes) run both. Where the engine's limit lies between 984 and
+1015 bytes is not measured ([open-points.md](open-points.md)). The IBM
+name is the same code as `GL_ARB_texture_mirrored_repeat` and no
+program here asks for it; it waits in `caps.c`'s `pending[]`.
+
+**What the programs take** (each program's own log and the ICD's
+`DrvGetProcAddress` lines; `GlLog` = 1 for IL-2, the Serious Sams and
+Tribes 2, otherwise the ICD's first four calls and powers of two):
+
+| Program | What ran at 1.4.0 | The 1.4 names it takes | Against 1.3.0 |
+| --- | --- | --- | --- |
+| Quake 2 3.14 | `demo1.dm2` at normal speed (frames every 0.6 s), and `+set timedemo 1 +map demo1.dm2` at 1024x768 with `+set gl_swapinterval 0` (the installed configuration has 1: 59.9 fps), `gl_ext_pointparameters` 1 and 0 in turn, the CD in the drive | "...using GL_EXT_point_parameters"; `glPointParameterfEXT`, `glPointParameterfvEXT` | **the particles (blood in the frames taken) are round, smoothed points whose size falls with distance; with `gl_ext_pointparameters 0` textured triangles as before**; timedemo 378.8, 380.0, 379.0 fps with the points, 377.5, 378.2, 377.3 without (1.3.0: 382.1) |
+| Quake III Arena 1.32 | `demo four` timedemo, 1024x768x32 | none | 320.3, 319.9 fps (1.3.0: 321.1); the 1015-byte string printed whole |
+| Quake III Arena 1.11 | `demo001` timedemo from `C:\Q3A111` with its CD | none | 314.2, 317.5 fps (with the multisample formats: 316.6 to 320.9); the string printed whole |
+| Wolfenstein 1.0 (single player) | Options, System, Driver info; `spmap escape1`, the briefing, the opening in the cell | none | **the Driver info page lists all 44 names in three columns**, the last `GL_SGIX_shadow` (the UI's array of 64 lines holds them); `CL_InitCGame` 3.42 s; as before |
+| GLQuake 0.97 | `timedemo demo1` three times in its console, the tab's vsync off (`nvset vsync off`; at "application" the ICD's default interval 1 gives 59.5 fps) | none (`glColorTableEXT` NULL as before) | 704.7, 708.7, 704.0 fps; the 1.3.0 build back to back 708.0 and 709.3 |
+| Jedi Knight II demo | `+map demo`: the crawl | "...using GL_EXT_point_parameters" (the map has no snow) | as before; no "bad getprocaddress"; no GL error this run (the two array-lock errors come and go with the run) |
+| Elite Force (single player), Holomatch | `+map borg1`, `+map hm_borg2` | none | as before; the two array-lock errors |
+| Soldier of Fortune II demo | `+map demo_col3`: the jungle; `r_we snow init 1000 outside` in the console | "...using GL_EXT_secondary_color", "...using GL_EXT_point_parameters", "Secondary color: enabled", "Point parameters :enabled"; `glSecondaryColor*EXT` asked | as before; the weather command draws no snow on this map; the two array-lock errors |
+| Medal of Honor demo | `+map m3l3`: the briefing, the trench's help picture | none | starts: its info text has 44 "GL_EXTENSIONS:" lines (about 2.2 KB through its 4096-byte `vsprintf`); `glOrtho` and the array-lock errors as before |
+| Alice demo | `+map d_gvillage`: the first level | none | as before; 44 extension lines in its info text |
+| Half-Life: Uplink | `-gl -console +map hldemo1`: the first corridor | none | as before |
+| Unreal Tournament 436, OpenGLDrv | `DM-Turbine` botmatch, 1024x768x32 (an `INI=` copy) | "Device supports: GL_EXT_secondary_color" (by the 1.4 plan's reading its fogged meshes now take the colour sum; not looked at) | with 1015 bytes a fault at start-up (above); with 984 the match plays, the rest as before |
+| Deus Ex 1.112fm, OpenGLDrv | the logo (an `INI=` copy) | "Device supports: GL_EXT_fog_coord", "GL_EXT_secondary_color" | the same fault with 1015 bytes; with 984 as before |
+| Unreal Tournament 436, utglr 3.4 | `DM-Turbine` botmatch | "Device supports" `GL_EXT_secondary_color`, `GL_SGIS_generate_mipmap`, `GL_EXT_multi_draw_arrays`; "4 Texture Mapping Units found" (2 before); `glMultiDrawArraysEXT` asked | plays; no error |
+| UT2003 demo, OpenGL | the fly-by Antalus, `GlTexUnits` 2 and four units in turn (below) | "Device supports: GL_ARB_texture_env_crossbar" | no GL error |
+| UT2004 demo 3334, OpenGL | `DM-Rankin` with four bots, joined | "Device supports: GL_ARB_texture_env_crossbar" | plays; the rest as before |
+| Serious Sam TFE and TSE demos | the menus' level demos (Karnak, the jungle) | none: the same six and seven names with `GlLog` = 1 (the engine takes its EXT entries from `OPENGL32.DLL` by `GetProcAddress`) | as before |
+| Tribes 2 | Training, Charybdis: the fly-in over the fogged hills | `glFogCoordfEXT`, `glFogCoordPointerEXT` (17 names with `GlLog` = 1) | the distance fog over the hills looks as a fog should; no building was in view |
+| ThinkTanks demo, Marble Blast demo | the trial screen; Marble Blast's level demo | `console.log` "Enabled Extensions": `EXT_fog_coord` (in "Disabled" before), "ARB_multitexture (Max Texture Units: 4)"; `glFogCoordPointerEXT` asked | no error |
+| IL-2 Sturmovik demo | View Objects: the I-16 turning | `glSecondaryColor3ubvEXT`, `glSecondaryColorPointerEXT` (`GlLog` = 1) | no error; quit by `nvremote kill` |
+| FlightGear 0.9.8a | San Francisco at dusk with distance attenuation | `glPointParameterfEXT`, `glPointParameterfvEXT` | the runway lights look as at 1.3.0 by eye (its attenuation keeps them about 3 pixels at these distances) |
+| NeHe lessons 1-48 | each windowed, a GDI screenshot after 6 s | 41: `glFogCoordfEXT` | lesson by lesson as with the multisample formats (the same stubs, errors and quits, formats 3 and 9 for 46); **41 now opens and draws its tunnel with orange fog at the far end** (it quit at once before); 24 lists the 43 names |
+| `gldemo` | windowed and full screen, 12 s each | - | 0 failures of 12 checks each |
+
+**The UT2003 fly-by at two and four units** (`GlTexUnits` = 2 in
+`HKLM\Software\nvlegacy\nv50`, the load line "GlTexUnits: at most 2
+texture units" in the ICD's log, then deleted; runs alternated back to
+back on a quiet host, load average about 1, the tab's vsync off): four
+units **216.97, 214.22, 213.90, 213.73, 214.00 fps** (mean 214.6), two
+units **211.41, 211.42, 211.46, 211.61, 211.31** (mean 211.4). Four
+units are 1.5 % faster; the renderer asks for up to eight
+(`MaxTextureUnits=8`). No GL error in either.
+
+**The tech demos** (`C:\GL14DEMO`; at 1.3.0 see the section above):
+
+| Demo | At 1.4.0 |
+| --- | --- |
+| Delphi3D TestExt | runs: red points whose size falls with their distance |
+| CodeSampler Texture Addressing | `GL_MIRRORED_REPEAT_ARB` on s draws the "5" mirrored every other copy; no GL error |
+| Paul's Projects, shadow-map tutorial | runs: the torus and the spheres cast their shadows on the floor and the torus on itself, 661 fps (512 x 512 window) |
+| Paul's Projects, shadow-map demo | `Error Log.txt`: "SGIX_depth_texture supported!", "SGIX_shadow supported!", "EXT_blend_minmax supported!", "Hardware Shadow Mapping Supported"; key 3 (24-bit hardware shadow mapping) draws the shadows at 570 fps, 559 at a 512 map; its default 8-bit path draws them at 9 fps, as at 1.3.0 (8.6) |
+| Delphi3D shadowmap | runs: the teapot and the torus cast their shadows in the spotlight, 158 fps; no GL error |
+| Delphi3D stencil shadows | "Stencil wrapping" ticked; shadow volumes drawn, 260 fps; its `glLightf` GL_INVALID_ENUM as before |
+| Humus StencilShadows (full screen) | bump-mapped and shadowed as before, 285 fps |
+| NVIDIA SDK 9.5 infinite_shadow_volumes, Humus Volumetric Fogging | not run again: the runtime DLLs they lack are still missing |
+
+**On the way.** The first gates run under host load (the stage builds
+of `make test`, load average 4 to 5) had `ddtest`'s frame limit by time
+at 112.1 flips a second against 120 and one `gammatest` info line
+missing; on a quiet host all six passed with their usual counts
+([testing.md](testing.md)). The Alice demo takes no `quit` from its
+console and `nvremote wait` on it did not return (the nvagent item in
+[open-points.md](open-points.md)); it ends on `nvremote kill`.
+
 ## Duke Nukem 3D in a full-screen DOS box
 
 **State: runs on the test PC on both screens with no wrong pictures; 82
@@ -3014,3 +3119,8 @@ What the project's tools do that is not the driver, so nobody chases it:
   water mesh is open at the far edge; a Radeon X800 Pro shows them too).
 - **Deus Ex**: its log is never flushed (cut at 4096 bytes), so it says
   nothing about a hang.
+- **Unreal Tournament 436 and Deus Ex 1.112fm, OpenGLDrv**: fault in
+  KERNEL32 at start-up, right after logging `GL_EXTENSIONS`, when the
+  string is 1015 bytes (it logs only strings under 1024); 984 bytes run.
+  The driver names 43 names for them
+  ([at GL 1.4.0](#the-opengl-programs-at-gl-140)).

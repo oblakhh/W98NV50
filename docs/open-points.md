@@ -32,12 +32,16 @@ runtime · Applications · Tools, tests and environment
 
 ### Decisions
 
-- **Accumulation buffer and gates 8.6/8.8.** The OpenGL branches up to
-  `gl-msaa` are signed off and in `main` (2026-11-25, decision log). Still
+- **OpenGL 1.4 on branch `gl14`, the accumulation buffer, gates
+  8.6/8.8.** The OpenGL branches up to `gl-msaa` are signed off and in
+  `main` (2026-11-25, decision log); `gl14` waits for the owner's review
+  and merge, with the decisions taken without the owner
+  (`docs/history.md` "Decision log" 2026-11-27 "OpenGL 1.4.0"). Still
   open: whether an accumulation buffer with its pixel formats is wanted
   (E2), and whether gates 8.6 and 8.8 are recorded from the runs on the
   branches or repeated with the owner at the screen. Closes when:
-  decided. Evidence: `docs/history/plans/gl11-plan.md` 9;
+  decided, `gl14` merged or changed. Evidence:
+  `docs/history/plans/gl11-plan.md` 9; `docs/plans/gl14-plan.md` 10;
   `docs/roadmap.md` item 2.
 - **Rule 6 and the shadow framebuffer's copy.** The shadow framebuffer
   (roadmap item 4) copies a DOS program's dirty pages into VRAM from
@@ -563,8 +567,7 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   path writes the slice. Evidence: `gl/design.md` 5; `docs/hw/3d.md` "3D
   textures".
 - **The limits left until a program needs them**: what is refused and
-  the limits left by demand (two texture units and no
-  `GL_EXT_secondary_color`, combine's operand limits, the lighting
+  the limits left by demand (combine's operand limits, the lighting
   limits, read-backs, one GL thread at a time, no application
   multisampling, the WGL extension strings) are each described in
   `gl/design.md` section 12. Closes per item: implemented with its
@@ -660,10 +663,29 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   under a refresh, or a game shows it does not matter. Evidence:
   `docs/compat.md` "The Serious Sam demos: the revolver's flash and the
   dips"; `core/gr.c` `nv50_gr_tlb_flush`.
-- **Two optional Quake 2 extensions are not built**:
-  `GL_SGIS_multitexture` and `GL_EXT_point_parameters` (Quake 2 uses
-  them when offered). Closes when: each is built with its scene and
-  `caps.c` row, or recorded as not planned. Evidence: `gl/design.md` 13.
+- **An optional Quake 2 extension is not built**:
+  `GL_SGIS_multitexture` (Quake 2 uses it when offered;
+  `GL_EXT_point_parameters` is GL 1.4's row and draws its particles).
+  Closes when: it is built with its scene and `caps.c` row, or recorded
+  as not planned. Evidence: `gl/design.md` 13; `docs/compat.md` "The
+  OpenGL programs at GL 1.4.0".
+- **The Unreal engine's bound on `GL_EXTENSIONS`**: Unreal Tournament
+  436's and Deus Ex 1.112fm's OpenGLDrv fault at start-up after logging a
+  1015-byte string and run with 984 and 978 bytes; where between the
+  limit lies, and what in the engine overflows (the logged line is 1037
+  characters), is not measured, so `GL_IBM_texture_mirrored_repeat`
+  waits in `caps.c`'s `pending[]` and any new name must keep the string
+  at 984 bytes or less until then. Closes when: the limit is measured
+  (a build padding the string byte by byte, or a read of Core.dll's
+  log path) and recorded in `docs/compat.md`, and the IBM name is
+  reported or dropped by it. Evidence: `docs/compat.md` "The OpenGL
+  programs at GL 1.4.0".
+- **Paul's Projects' shadow-map demo on its 8-bit path draws 9 frames
+  a second** (570 on its 24-bit hardware path, 8.6 at GL 1.3.0 too):
+  which call of that path takes the time is not known. Closes when: a
+  profile (`tools/vm/eipsample.py`) names it and it either takes the GPU
+  or is recorded as a CPU path. Evidence: `docs/compat.md`
+  "The OpenGL programs at GL 1.4.0".
 - **To verify: two 3D contexts under load at once.** A GL program and a
   Direct3D program drawing at the same time (two channels, two PGRAPH
   contexts switching) are on record only with test loads (four channels
@@ -806,6 +828,16 @@ known of each is there and in `docs/ddi/runtime.md`.
 
 ## Applications
 
+- **GL 1.4 paths no picture has shown**: Jedi Knight II's and Soldier
+  of Fortune II's snow (point parameters; `r_we snow init 1000 outside`
+  draws nothing on `demo_col3`, and the Jedi Knight II demo's map has
+  none), Unreal Tournament's and Deus Ex's fogged meshes through the
+  colour sum, Tribes 2's fogged buildings through the fog coordinate
+  (its fly-in shows only terrain), IL-2's specular through the secondary
+  colour. Each program takes the path (its log or the entries it asks
+  for). Closes when: a map or scene with the feature is captured and
+  judged in `docs/compat.md`. Evidence: `docs/compat.md` "The OpenGL
+  programs at GL 1.4.0".
 - **3DMark2000**: its CPU test reports that it cannot run (the message
   not read; the guest CPU has SSE); the two Image Quality tests and runs
   at 32 bpp or another resolution are not run. Closes when: one run
@@ -934,6 +966,14 @@ known of each is there and in `docs/ddi/runtime.md`.
   or reads and acks them (as nouveau's bus/nv50.c:68). Closes when: the
   set is in `docs/hw/card.md` "MMIO quirks" and the dump does one or the
   other.
+- **`ddtest`'s frame limit by time fails under host load**: with the
+  host at a load average of 4 to 5 (builds beside the VM) it counted
+  112.1 flips a second against the 120 asked and reported a failure,
+  and `gammatest` lost one info line ("the child left with 3"); on a
+  quiet host both pass (2026-11-27). Closes when: the check allows for
+  a guest that loses its time slices, or `docs/testing.md` says the
+  gates want a quiet host. Evidence: `docs/compat.md` "The OpenGL
+  programs at GL 1.4.0".
 - **`ddtest flipat` counts an emulated chain as failures**: when the HAL
   refuses a chain (on the VBE path, as the cap intends) DirectDraw
   builds it in system memory and its flips never move the display

@@ -64,8 +64,8 @@ executed: `docs/history/plans/gl13-plan.md`), and OpenGL 1.4 on
 2026-11-25: the plan is `docs/plans/gl14-plan.md` (branch `gl14`).
 
 **State of 1.2 and 1.3**: **OpenGL 1.3 is complete** and in `main`, and
-`GL_VERSION` says "1.3.0" (2026-11-23; "1.2.1" from 2026-11-22). GL 1.2.1: 3D textures, the packed pixel types and image
-fields, the separate specular colour, `glDrawRangeElements` with its
+`GL_VERSION` said "1.3.0" (2026-11-23; "1.2.1" from 2026-11-22). GL
+1.2.1: 3D textures, the packed pixel types and image fields, the separate specular colour, `glDrawRangeElements` with its
 limits, the aliased ranges. GL 1.3: the multitexture, cube-map, `GL_ADD`
 and combine features by version, dot3, `GL_CLAMP_TO_BORDER`, the
 transposes, the compressed-texture API, the multisample state, the
@@ -99,20 +99,31 @@ them (`gl/design.md` sections 6 and 9); the tab's forced FSAA stays as
 it was on the plain formats. No program gets samples it did not ask
 for; NeHe lesson 46 and Soldier of Fortune II draw antialiased
 (`docs/compat.md` "Multisample pixel formats in the OpenGL programs").
-What remains of item 2: **OpenGL 1.4**, in progress on branch `gl14`
-(`docs/plans/gl14-plan.md`), and the owner's question on an
-accumulation buffer (`docs/open-points.md`, "Owner").
+**OpenGL 1.4 is complete** on branch `gl14` (2026-11-27), and
+`GL_VERSION` says "1.4.0": automatic mipmap generation, depth textures
+and the shadow compare, the blend colour, equations and separate
+factors, the stencil wrap, the window position, multiple draws, point
+parameters, the secondary colour and the fog coordinate, mirrored
+repeat, the crossbar, the object's LOD bias (`gl/design.md` section 5),
+and four texture units. Nineteen of the plan's twenty names are
+reported (`GL_EXTENSIONS` 984 bytes); `GL_IBM_texture_mirrored_repeat`
+stays pending because Unreal Tournament 436's and Deus Ex's renderers
+fault with the 1015-byte string. Every OpenGL program the VM has runs at
+1.4.0; Quake 2 takes the point parameters, utglr four units, and NeHe
+lesson 41 runs (`docs/compat.md` "The OpenGL programs at GL 1.4.0").
+What remains of item 2: the owner's review of `gl14`, and the question
+on an accumulation buffer (`docs/open-points.md`, "Owner").
 
 **Extensions.** Not offered for any game, and accepted as such: paletted
 textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,
 `GL_SGI_cull_vertex`, FXT1 and `GL_EXT_clip_volume_hint` (a hint; it may
 be added empty if a binary insists). Not planned unless a game needs them:
-`GL_ATI_texture_env_combine3`, texture units 3 and 4,
-vendor vertex-buffer extensions and `GL_NV_vertex_array_range`. Not
+`GL_ATI_texture_env_combine3`, vendor vertex-buffer extensions and `GL_NV_vertex_array_range`. Not
 offered with S3TC: DXT2 and DXT4, sRGB, 3D and other compressed
-formats (FXT1, LATC, RGTC). `GL_ARB_texture_env_crossbar`,
-`GL_EXT_secondary_color`, `GL_EXT_fog_coord` and
-`GL_SGIS_generate_mipmap` come with OpenGL 1.4 (its plan, section 2).
+formats (FXT1, LATC, RGTC). Not reported with GL 1.4:
+`GL_ARB_shadow_ambient`, `GL_EXT_shadow_funcs`, `GL_MESA_window_pos`,
+`GL_ARB_imaging`, the point-sprite extensions,
+`GL_EXT_texture_mirror_clamp`.
 
 **Gates.** 8.6 (the Quake III-engine games: Jedi Knight II, Elite Force,
 Soldier of Fortune II, Alice, Allied Assault) and 8.8 (Serious Sam: The

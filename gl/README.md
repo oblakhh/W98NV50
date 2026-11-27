@@ -1,7 +1,8 @@
 # gl/: the OpenGL implementation
 
-`gl/` is nv50-legacy's OpenGL: a native OpenGL 1.3 fixed-function
-implementation, complete with the exceptions of `design.md` section 12,
+`gl/` is nv50-legacy's OpenGL: a native OpenGL 1.4 fixed-function
+implementation, complete with the exceptions of `design.md` section 12
+(on branch `gl14`),
 with S3TC texture compression and multisample pixel formats, with the
 extensions Quake 2, the Quake III-engine games and the Unreal-engine
 renderers use. It is portable C behind a narrow interface (`gl_drv.h`); the Windows shell `gl32/` makes it the
@@ -13,7 +14,15 @@ generators. How it is built and why is `design.md`; the shell is
 
 ## What it implements
 
-- **GL 1.3** with `GL_VERSION` "1.3.0 nv50-legacy <release>": what 1.3
+- **GL 1.4** with `GL_VERSION` "1.4.0 nv50-legacy <release>": what 1.4
+  adds to the lists below: automatic mipmap generation, depth textures
+  and the shadow compare, the blend colour, equations and separate
+  factors, the squaring factors, the stencil wrap, the window position,
+  multiple draws, point parameters, the secondary colour and the fog
+  coordinate, mirrored repeat, the crossbar and the object's LOD bias;
+  and four texture units. The 47 core entries of 1.4 are reached through
+  `wglGetProcAddress`.
+- **GL 1.3**: what 1.3
   adds to the lists below: the multitexture, cube-map, `GL_ADD` and
   combine features by version, `GL_DOT3_RGB`/`GL_DOT3_RGBA`,
   `GL_CLAMP_TO_BORDER`, the transpose matrices, the compressed-texture
@@ -99,6 +108,24 @@ generators. How it is built and why is `design.md`; the shell is
   | `WGL_ARB_pixel_format` (the WGL string only) | `wgl:attribs` |
   | `WGL_ARB_multisample` (the WGL string only) | `msaa/buffers` |
   | `GL_ARB_multisample` | `msaa/buffers` |
+  | `GL_EXT_blend_color`, `GL_EXT_blend_minmax`, `GL_EXT_blend_subtract`, `GL_EXT_blend_func_separate`, `GL_NV_blend_square` | `blend14/color`, `/minmax`, `/subtract`, `/separate`, `/square` |
+  | `GL_EXT_stencil_wrap` | `swrap` |
+  | `GL_ARB_window_pos` | `wpos` |
+  | `GL_EXT_multi_draw_arrays` | `mdraw` |
+  | `GL_ARB_texture_mirrored_repeat` | `tex14/mirror` |
+  | `GL_ARB_texture_env_crossbar` | `tex14/crossbar` |
+  | `GL_ARB_point_parameters`, `GL_EXT_point_parameters` | `point14/atten` |
+  | `GL_EXT_secondary_color` | `scolor/sum` |
+  | `GL_EXT_fog_coord` | `fogcoord/coord` |
+  | `GL_SGIS_generate_mipmap` | `genmip/2d` |
+  | `GL_ARB_depth_texture` | `depthtex/sample` |
+  | `GL_ARB_shadow` | `shadow/compare` |
+  | `GL_SGIX_depth_texture`, `GL_SGIX_shadow` | `shadow/sgix` |
+
+  `GL_IBM_texture_mirrored_repeat` (the same code as the ARB name) waits
+  in `pending[]`: with it `GL_EXTENSIONS` is 1015 bytes, and Unreal
+  Tournament 436's and Deus Ex's renderers fault at start-up
+  (`docs/compat.md` "The OpenGL programs at GL 1.4.0").
 
   The pixel formats are rows with their tests as well (`design.md` 9).
 
@@ -107,10 +134,8 @@ generators. How it is built and why is `design.md`; the shell is
   (`xform/viewport-max`); `GL_MAX_TEXTURE_SIZE` 4096 (`tex/max-size`);
   `GL_POINT_SIZE_RANGE` 1 to 64, granularity 0.0625 (`wide/points`);
   `GL_LINE_WIDTH_RANGE` 1 to 10, granularity 0.125 (`wide/lines`);
-  `GL_SUBPIXEL_BITS` 4 (`basic/centres`); `GL_MAX_TEXTURE_UNITS_ARB` 2
-  (`mtex/units`; four units are built, their 4 waits in `caps.c`'s
-  `pending_limits[]` for `tex4/units`, and gl32's `GlTexUnits` bounds
-  the count); `GL_MAX_CLIP_PLANES` 6 (`clip/six`);
+  `GL_SUBPIXEL_BITS` 4 (`basic/centres`); `GL_MAX_TEXTURE_UNITS` 4
+  (`tex4/units`; gl32's `GlTexUnits` can lower the count); `GL_MAX_CLIP_PLANES` 6 (`clip/six`);
   `GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT` 16 (`aniso/max`);
   `GL_MAX_TEXTURE_LOD_BIAS_EXT` 15 (`lodbias/max`); `GL_MAX_LIGHTS` 8
   (`light/eight`); `GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB` 2048
@@ -132,7 +157,8 @@ generators. How it is built and why is `design.md`; the shell is
   are written by the CPU without a colour fragment (D2). A texture
   border is accepted and its texels dropped (E4; X2 for 3D textures),
   and `GL_CLAMP_TO_BORDER` samples the border colour, not border texels
-  (X5). GL 1.2's imaging subset is not offered (X1); the plain pixel
+  (X5). GL 1.2's imaging subset is not offered but for GL 1.4's blend
+  colour and equations (X1); the plain pixel
   formats have no multisample buffer, also under the tab's forced FSAA
   (X4 for them); S3TC is 2D only (1D, 3D and bordered
   images of an S3TC format are stored uncompressed).
