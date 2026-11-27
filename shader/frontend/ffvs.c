@@ -451,6 +451,13 @@ static void gen_fog(struct vsctx *v)
         ffg_mov(g, ffg_do(of, IR_MASK_X), ffg_rep(ffg_t(v->ec), FFG_Z));
         return;
     }
+    if (k->fog == FFVS_FOG_DEPTH && k->fog_eye == FFVS_FOGEYE_COORD) {
+        /* OpenGL 1.4's fog coordinate (3.10): the vertex's own, the input
+         * FOG0.x (the array's or the current value), as it is; the pixel
+         * program fogs by its interpolation without an absolute value */
+        ffg_mov(g, ffg_do(of, IR_MASK_X), ffg_rep(ffg_i(ffg_in(g, IR_SEM_FOG, 0)), FFG_X));
+        return;
+    }
     if (k->fog == FFVS_FOG_DEPTH && k->fog_eye == FFVS_FOGEYE_RADIAL) {
         /* OpenGL's EYE_RADIAL_NV: |eye xyz| per vertex, interpolated (the
          * extension allows it) */
@@ -703,7 +710,7 @@ int sh_build_ffvs(const struct ffvs_key *k, struct sh_ir_module *m, struct sh_di
         return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffvs: key version %u, expected %u", k->version, FF_KEY_VERSION);
     }
     if (k->blend_weights > 3 || k->fog > FFVS_FOG_DEPTH || k->blend_indexed > FFVS_BLENDIDX_COLOR ||
-        k->fog_eye > FFVS_FOGEYE_RADIAL || (k->fog_eye && (k->fog != FFVS_FOG_DEPTH || k->xyzrhw)) ||
+        k->fog_eye > FFVS_FOGEYE_COORD || (k->fog_eye && (k->fog != FFVS_FOG_DEPTH || k->xyzrhw)) ||
         k->gl_light > FFVS_GLL_ALL || (k->gl_light && (!k->lighting || k->xyzrhw)) ||
         ((k->gl_light & FFVS_GLL_TWOSIDE) && !(k->gl_light & FFVS_GLL_MODEL)) ||
         k->gl_back > FFVS_GLB_ALL || (k->gl_back && !(k->gl_light & FFVS_GLL_TWOSIDE)) ||

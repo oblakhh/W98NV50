@@ -174,6 +174,7 @@ struct scene {
 struct vin {
     float pos[4], pos1[3], normal[3], normal1[3], weights[4], indices[4];
     float diffuse[4], specular[4], psize, tc[8][4];
+    float fog;                  /* OpenGL 1.4's fog coordinate (FOG0 input, FF_FOGDIST_COORD) */
 };
 
 struct vout {
@@ -448,7 +449,8 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
              * fog distance, the radial one per vertex (the extension allows
              * it), the planar one signed (EYE_PLANE; EYE_PLANE_ABSOLUTE's
              * absolute value is the fragment's, ref_ps) */
-            o->fog = sc->fog_distance == FF_FOGDIST_EYE_RADIAL ? len3(E) : E[2];
+            o->fog = sc->fog_distance == FF_FOGDIST_EYE_RADIAL ? len3(E)
+                   : sc->fog_distance == FF_FOGDIST_COORD ? v->fog : E[2];  /* GL 1.4 3.10: as given */
         } else if (s->fog_table_mode >= 1 && s->fog_table_mode <= 3) {
             o->fog = fabsf(proj_affine(&sc->proj) ? o->pos[2] : o->pos[3]);
         } else if (s->fog_vertex_mode >= 1 && s->fog_vertex_mode <= 3) {
@@ -875,6 +877,7 @@ static void vs_inputs(const struct scene *sc, const struct sh_ir_module *m, cons
         case IR_SEM_BLENDINDICES: memcpy(x, v->indices, 16); break;
         case IR_SEM_COLOR: memcpy(x, s->usage_index ? v->specular : v->diffuse, 16); break;
         case IR_SEM_PSIZE: x[0] = v->psize; break;
+        case IR_SEM_FOG: x[0] = v->fog; break;          /* OpenGL 1.4's fog coordinate: (c, 0, 0, 1) */
         case IR_SEM_TEXCOORD: {
             /* components beyond the declared ones come from fetch as (0, 0, 0, 1) */
             u32 dims = s->usage_index < 8 ? sc->s.decl_tc_dims[s->usage_index] : 0, k;
@@ -1659,15 +1662,18 @@ static void test_fog_modes(void)
     }
 }
 
-/* OpenGL's fog (GL 1.1 section 3.10, GL_NV_fog_distance; keys.h
- * ff_fog_distance) on Direct3D's table-fog formulas: the three modes by the
- * three distance modes at eye positions in front of the eye, behind it, to
- * the side, under a GL-style frustum (w_clip = -z_eye) and an orthographic
- * projection; then the fragments between a vertex behind the eye plane and
- * one in front of it (a floor the eye stands on, clipped by the near
- * plane: the clipper's new vertex and every fragment take the attributes
- * interpolated), against the distance of the interpolated eye position:
- * |z| taken per fragment, not interpolated from per-vertex |z|. */
+/* OpenGL's fog (GL 1.1 section 3.10, GL_NV_fog_distance, GL 1.4's fog
+ * coordinate; keys.h ff_fog_distance) on Direct3D's table-fog formulas: the
+ * three modes by the three distance modes and the fog coordinate at eye
+ * positions in front of the eye, behind it, to the side, under a GL-style
+ * frustum (w_clip = -z_eye) and an orthographic projection (the fog
+ * coordinate negative, 0 and beyond the end among them); then the
+ * fragments between a vertex behind the eye plane and one in front of it
+ * (a floor the eye stands on, clipped by the near plane: the clipper's new
+ * vertex and every fragment take the attributes interpolated), against the
+ * distance of the interpolated eye position: |z| taken per fragment, not
+ * interpolated from per-vertex |z|; the fog coordinate interpolated as it
+ * is, through 0 (no absolute value). */
 static void gl_fog_scene(struct scene *sc, u32 tm, u32 dist, int ortho)
 {
     basic_scene(sc);
@@ -1689,12 +1695,14 @@ static void gl_fog_scene(struct scene *sc, u32 tm, u32 dist, int ortho)
 static void test_gl_fog(void)
 {
     static const u32 tms[3] = { FF_D3DFOG_LINEAR, FF_D3DFOG_EXP, FF_D3DFOG_EXP2 };
-    static const u32 dists[3] = { FF_FOGDIST_EYE_PLANE_ABS, FF_FOGDIST_EYE_PLANE, FF_FOGDIST_EYE_RADIAL };
+    static const u32 dists[4] = { FF_FOGDIST_EYE_PLANE_ABS, FF_FOGDIST_EYE_PLANE, FF_FOGDIST_EYE_RADIAL,
+                                  FF_FOGDIST_COORD };
     static const float eye[6][3] = { { 0.3f, -0.2f, -4.0f }, { 2.5f, 1.5f, -7.5f }, { -6.0f, 0.5f, -2.0f },
                                      { 0.1f, 0.2f, 3.0f }, { 0.0f, 0.0f, -0.5f }, { 1.0f, -3.0f, -20.0f } };
+    static const float coord[6] = { 3.25f, -2.0f, 0.0f, 12.5f, 1.5f, -0.75f };
     u32 i, j, k, ortho, n = 0, nf = 0;
     for (i = 0; i < 3; i++)
-        for (j = 0; j < 3; j++)
+        for (j = 0; j < 4; j++)
             for (ortho = 0; ortho < 2; ortho++)
                 for (k = 0; k < 6; k++) {
                     struct scene sc;
@@ -1706,6 +1714,7 @@ static void test_gl_fog(void)
                     sc.view = ident();
                     basic_vertex(&v);
                     set4(v.pos, eye[k][0], eye[k][1], eye[k][2], 1);
+                    v.fog = coord[k];
                     snprintf(what, sizeof what, "GL fog: table %u, distance %u, %s, eye (%g %g %g)", tms[i], dists[j],
                              ortho ? "ortho" : "frustum", (double)eye[k][0], (double)eye[k][1], (double)eye[k][2]);
                     compare(what, &sc, &v, 2e-4f);
@@ -1716,7 +1725,7 @@ static void test_gl_fog(void)
      * clipper and the rasteriser do (z_eye is affine in eye space, so the
      * interpolated value is the fragment's) */
     for (i = 0; i < 3; i++)
-        for (j = 0; j < 3; j++) {
+        for (j = 0; j < 4; j++) {
             struct scene sc;
             struct progs p;
             struct vin a, b;
@@ -1729,9 +1738,12 @@ static void test_gl_fog(void)
             basic_vertex(&b);
             set4(a.pos, 1.0f, -1.5f, 2.0f, 1);
             set4(b.pos, -0.5f, -1.5f, -6.0f, 1);
+            a.fog = -3.0f;              /* the fog coordinate through 0: as it is per fragment */
+            b.fog = 7.0f;
             if (build(&sc, &p)) { CHECK(0, "GL fog across the eye plane: build"); unbuild(&p); continue; }
-            CHECK(p.vk.fog == FFVS_FOG_DEPTH && p.vk.fog_eye == (dists[j] == FF_FOGDIST_EYE_RADIAL ? FFVS_FOGEYE_RADIAL
-                                                                                                 : FFVS_FOGEYE_Z) &&
+            CHECK(p.vk.fog == FFVS_FOG_DEPTH &&
+                  p.vk.fog_eye == (dists[j] == FF_FOGDIST_EYE_RADIAL ? FFVS_FOGEYE_RADIAL
+                                   : dists[j] == FF_FOGDIST_COORD ? FFVS_FOGEYE_COORD : FFVS_FOGEYE_Z) &&
                   p.pk.fog_abs == (dists[j] == FF_FOGDIST_EYE_PLANE_ABS),
                   "GL fog keys: table %u distance %u: vs fog %u eye %u, ps abs %u", tms[i], dists[j], p.vk.fog,
                   p.vk.fog_eye, p.pk.fog_abs);
@@ -1753,6 +1765,7 @@ static void test_gl_fog(void)
                 ref_vs(&sc, &a, &ro);
                 ref_vs(&sc, &b, &rb);
                 if (dists[j] == FF_FOGDIST_EYE_RADIAL) d = (1 - t) * ro.fog + t * rb.fog;   /* per vertex, interpolated */
+                else if (dists[j] == FF_FOGDIST_COORD) d = (1 - t) * a.fog + t * b.fog;     /* GL 1.4: as it is */
                 else d = dists[j] == FF_FOGDIST_EYE_PLANE_ABS ? fabsf(ze) : ze;
                 {
                     float f = tms[i] == FF_D3DFOG_LINEAR ? (sc.fog_end - d) / (sc.fog_end - sc.fog_start)
@@ -1772,7 +1785,7 @@ static void test_gl_fog(void)
             }
             unbuild(&p);
         }
-    printf("  GL fog: %u vertices (3 modes x 3 distances x frustum/ortho), %u fragments across the eye plane\n", n, nf);
+    printf("  GL fog: %u vertices (3 modes x 4 sources x frustum/ortho), %u fragments across the eye plane\n", n, nf);
 }
 
 /* OpenGL's lighting (GL 1.1 section 2.13.1; keys.h ff_gl_vertex, the

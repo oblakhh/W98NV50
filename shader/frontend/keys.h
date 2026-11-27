@@ -34,7 +34,7 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 13          /* bump on any change of key layout or meaning (3: ffps_key.dither,
+#define FF_KEY_VERSION 14          /* bump on any change of key layout or meaning (3: ffps_key.dither,
                                     * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs,
                                     * 6: ffps_stage.cshift, ashift, carg3 and aarg3, the operations
                                     * FF_TOP_GL_* and the selectors FF_TA_GL_*; 6 and 7 on the
@@ -43,7 +43,8 @@
                                     * ffvs_key.gl_back and gl_pos_w; 11: FF_TOP_GL_DOT3RGB, and an
                                     * OpenGL stage's DOTPRODUCT3 takes the alpha's shift; 12:
                                     * ffps_stage.shadow, GL 1.4's depth compare; 13: gl_pos_w's point
-                                    * scale takes the eye point's distance, GL 1.4's attenuation) */
+                                    * scale takes the eye point's distance, GL 1.4's attenuation; 14:
+                                    * FFVS_FOGEYE_COORD, GL 1.4's fog coordinate) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -222,7 +223,9 @@ enum ffvs_fogeye {
     FFVS_FOGEYE_CLIP = 0,      /* |zsel * z + wsel * w| of the clip position (Direct3D's table fog) */
     FFVS_FOGEYE_Z,             /* the eye-space z as it is, signed: EYE_PLANE, and EYE_PLANE_ABSOLUTE with
                                 * the pixel program's absolute value (ffps_key.fog_abs) */
-    FFVS_FOGEYE_RADIAL         /* |eye xyz|, per vertex and interpolated (EYE_RADIAL_NV) */
+    FFVS_FOGEYE_RADIAL,        /* |eye xyz|, per vertex and interpolated (EYE_RADIAL_NV) */
+    FFVS_FOGEYE_COORD          /* the vertex's fog coordinate as it is, the input FOG0.x (GL 1.4 3.10:
+                                * GL_FOG_COORDINATE_SOURCE GL_FOG_COORDINATE; no absolute value) */
 };
 
 /* ffvs_key.tc_gen[i]: D3DTSS_TCI_* >> 16 */
@@ -540,6 +543,8 @@ u32 ff_dither_mode(const struct ff_d3d_state *s);
 #define FF_FOGDIST_EYE_PLANE_ABS 1u     /* |z_eye|, taken per fragment: GL's default (GL_EYE_PLANE_ABSOLUTE_NV) */
 #define FF_FOGDIST_EYE_PLANE     2u     /* z_eye, signed (GL_EYE_PLANE) */
 #define FF_FOGDIST_EYE_RADIAL    3u     /* |eye xyz| (GL_EYE_RADIAL_NV) */
+#define FF_FOGDIST_COORD         4u     /* the vertex's fog coordinate, interpolated, as it is (GL 1.4's
+                                         * GL_FOG_COORDINATE source): FFVS_FOGEYE_COORD, fog_abs 0 */
 void ff_fog_distance(struct ffvs_key *vk, struct ffps_key *pk, u32 mode);
 
 /* OpenGL's vertex processing where it is not Direct3D's (gl/ffmap.c; GL

@@ -137,7 +137,7 @@ Constant-only state never enters a key.
 | `*_src` | `D3DRS_*MATERIALSOURCE` with `D3DRS_COLORVERTEX` | MATERIAL when COLORVERTEX is off or the colour is missing in the decl; specular source only with specular |
 | `has_diffuse`, `has_specular` | `COLOR0` / `COLOR1` in the decl | only when the program reads them |
 | `fog`, `fog_range` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, `FOGVERTEXMODE`, `RANGEFOGENABLE` | table mode wins (DEPTH); XYZRHW or vertex mode NONE -> SPECALPHA |
-| `fog_eye` | OpenGL only: `ff_fog_distance` after `ff_build_keys` (gl/ffmap.c; `GL_FOG_DISTANCE_MODE_NV`) | 0 (CLIP) for Direct3D; Z or RADIAL only with DEPTH and without XYZRHW |
+| `fog_eye` | OpenGL only: `ff_fog_distance` after `ff_build_keys` (gl/ffmap.c; `GL_FOG_DISTANCE_MODE_NV`, GL 1.4's `GL_FOG_COORDINATE_SOURCE`) | 0 (CLIP) for Direct3D; Z, RADIAL or COORD only with DEPTH and without XYZRHW |
 | `point_size`, `point_per_vertex`, `point_scale` | point-list draw, `PSIZE` in decl, `D3DRS_POINTSCALEENABLE` | only for point lists; no scale for XYZRHW |
 | `clip_planes` | `D3DRS_CLIPPLANEENABLE` | 0 for XYZRHW (section 8); each bit a clip-distance output (section 5) |
 | `tc_out_mask` | FF PS: stages that sample; app PS: stages with texgen or a present coordinate set | |
@@ -276,7 +276,14 @@ crosses the eye plane, such as a floor the eye stands on, by an
 interpolation of `|z|` where the near plane cuts it (Mesa
 `ffvertex_prog.c` `build_fog`, `st_nir_lower_fog`, issue 15407); with
 `EYE_RADIAL_NV` it passes `|E.xyz|` per vertex, interpolated (the
-extension allows it). Direct3D's table fog takes the absolute value per
+extension allows it). GL 1.4's fog coordinate (3.10,
+`GL_FOG_COORDINATE_SOURCE` `GL_FOG_COORDINATE`; `FF_FOGDIST_COORD`,
+`fog_eye` COORD, `FF_KEY_VERSION` 14): the vertex program passes its
+input FOG0's x (the vertex's fog coordinate, which gl/ binds to the
+array or the current value) and the pixel program fogs by the
+interpolated value as it is, no absolute value (`fog_abs` 0; 3.10: "c is
+the interpolated value of the fog coordinate"; Mesa `build_fog`
+`FDM_FROM_ARRAY`). Direct3D's table fog takes the absolute value per
 vertex (above, W: `fog_special_test`), and keeps it.
 
 **Texture coordinates.** Sources: passthru set (its declared components),
@@ -523,8 +530,11 @@ of what 4200 Direct3D states compile to (NV50 code and metadata,
 digest 1db68e48), recorded before the OpenGL-only key fields were added,
 which keep it (also with `FF_KEY_VERSION` 11, GL 1.3's dot3, 12, GL
 1.4's depth compare: every state there sets `ff_tss.shadow` on its
-Direct3D stages, and every key keeps `shadow` and `spad` 0, and 13, the
-point distance of `gl_pos_w`); the depth compare's rules, refusals and
+Direct3D stages, and every key keeps `shadow` and `spad` 0, 13, the
+point distance of `gl_pos_w`, and 14, the fog coordinate's `fog_eye`);
+`ff_fog_distance`'s fog coordinate (the program reads the FOG0 input's x
+alone and passes it to FOG0, both signs, through the interpreter); the
+depth compare's rules, refusals and
 lookup (`test_shadow`); OpenGL's attenuated points (`test_gl_point`: the
 keys of a point draw with the scale and `gl_pos_w`, the program's PSIZE
 against 3.3's formula at eye points with w 1 and 2 through the
@@ -536,10 +546,11 @@ the interpreter with constants filled per `ffconst.h`; every light type x
 material source x specular/local viewer, blending/indexed (UBYTE4 and
 D3DCOLOR)/tweening, every fog mode x RHW x projection, every texgen x
 transform count x projection, points, 700 op x argument x modifier cases,
-stage rules, OpenGL's fog (three modes by three fog distances at eye
-positions in front of, behind and beside the eye under a GL frustum and
-an orthographic projection, and fragments interpolated between a vertex
-behind the eye plane and one in front of it), OpenGL's depth compare
+stage rules, OpenGL's fog (three modes by three fog distances and GL
+1.4's fog coordinate at eye positions in front of, behind and beside the
+eye under a GL frustum and an orthographic projection, and fragments
+interpolated between a vertex behind the eye plane and one in front of
+it, the fog coordinate through 0), OpenGL's depth compare
 (432 cases: each depth mode with `GL_LEQUAL`, `GL_GEQUAL` and none,
 nearest and linear, projected or not, on unit 0 and behind a colour
 texture on unit 1), the 16-bpp dither (every pixel of 8x8 at both centre

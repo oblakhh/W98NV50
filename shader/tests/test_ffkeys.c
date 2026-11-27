@@ -537,13 +537,16 @@ static void test_bad_keys(void)
     CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "fog_eye with vertex fog accepted");
     vk.fog = FFVS_FOG_DEPTH; vk.xyzrhw = 1;
     CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "fog_eye for pre-transformed vertices accepted");
-    vk.xyzrhw = 0; vk.fog_eye = FFVS_FOGEYE_RADIAL + 1;
+    vk.xyzrhw = 0; vk.fog_eye = FFVS_FOGEYE_COORD + 1;
     CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "bad fog_eye accepted");
+    vk.fog = FFVS_FOG_LINEAR; vk.fog_eye = FFVS_FOGEYE_COORD;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "the fog coordinate with vertex fog accepted");
 }
 
-/* ff_fog_distance (OpenGL's eye-space fog distance): only table fog with
- * the fixed-function vertex program changes; Direct3D's mode changes
- * nothing; the keys compile */
+/* ff_fog_distance (OpenGL's eye-space fog distance and GL 1.4's fog
+ * coordinate): only table fog with the fixed-function vertex program
+ * changes; Direct3D's mode changes nothing; the keys compile; the fog
+ * coordinate's program reads the FOG0 input and passes its x to FOG0 */
 static void test_fog_distance(void)
 {
     static const u32 tm[3] = { FF_D3DFOG_LINEAR, FF_D3DFOG_EXP, FF_D3DFOG_EXP2 };
@@ -554,7 +557,7 @@ static void test_fog_distance(void)
     struct sh_diag d;
     u32 i, mode;
     for (i = 0; i < 3; i++)
-        for (mode = FF_FOGDIST_D3D; mode <= FF_FOGDIST_EYE_RADIAL + 1; mode++) {
+        for (mode = FF_FOGDIST_D3D; mode <= FF_FOGDIST_COORD + 1; mode++) {
             base(&s);
             s.lighting = 0;
             s.fog_enable = 1;
@@ -562,11 +565,13 @@ static void test_fog_distance(void)
             keys(&s, &vk0, &pk0);
             keys(&s, &vk, &pk);
             ff_fog_distance(&vk, &pk, mode);
-            if (mode == FF_FOGDIST_D3D || mode > FF_FOGDIST_EYE_RADIAL) {
+            if (mode == FF_FOGDIST_D3D || mode > FF_FOGDIST_COORD) {
                 CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "fog distance %u changed the keys", mode);
                 continue;
             }
-            CHECK(vk.fog == FFVS_FOG_DEPTH && vk.fog_eye == (mode == FF_FOGDIST_EYE_RADIAL ? FFVS_FOGEYE_RADIAL : FFVS_FOGEYE_Z),
+            CHECK(vk.fog == FFVS_FOG_DEPTH &&
+                  vk.fog_eye == (mode == FF_FOGDIST_EYE_RADIAL ? FFVS_FOGEYE_RADIAL
+                                 : mode == FF_FOGDIST_COORD ? FFVS_FOGEYE_COORD : FFVS_FOGEYE_Z),
                   "table fog %u, distance %u: vertex key fog %u eye %u", tm[i], mode, vk.fog, vk.fog_eye);
             CHECK(pk.fog == pk0.fog && pk.fog_abs == (mode == FF_FOGDIST_EYE_PLANE_ABS),
                   "table fog %u, distance %u: pixel key fog %u abs %u", tm[i], mode, pk.fog, pk.fog_abs);
@@ -574,6 +579,34 @@ static void test_fog_distance(void)
             pk0.fog_abs = pk.fog_abs;
             CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "distance %u: other fields changed", mode);
             CHECK(sh_build_ffvs(&vk, &m, &d) == SH_OK, "distance %u: ffvs: %s", mode, d.msg);
+            /* the fog coordinate: an input FOG0 read for its x alone, which
+             * FOG0 is (the interpreter, both signs); the other distances
+             * read no FOG0 input */
+            {
+                s32 fi = ir_find_input(&m, IR_SEM_FOG, 0), fo = ir_find_output(&m, IR_SEM_FOG, 0);
+                CHECK((fi >= 0) == (mode == FF_FOGDIST_COORD) && fo >= 0, "distance %u: FOG0 input %d output %d", mode,
+                      fi, fo);
+                if (fi >= 0 && fo >= 0) {
+                    static const float cv[3] = { 0.375f, -2.5f, 1e6f };
+                    u32 j, q;
+                    CHECK(m.inputs[fi].mask == 1, "the fog coordinate input's mask %x", m.inputs[fi].mask);
+                    for (j = 0; j < 3; j++) {
+                        struct sh_interp_io io;
+                        static float cb[256][4];
+                        sh_interp_io_init(&io);
+                        io.fconst = (const float (*)[4])cb;
+                        io.nfconst = 256;
+                        for (q = 0; q < m.ninput; q++) {
+                            io.inputs[q][0] = io.inputs[q][1] = io.inputs[q][2] = 0.5f;
+                            io.inputs[q][3] = 1.0f;
+                        }
+                        io.inputs[fi][0] = cv[j];
+                        io.inputs[fi][1] = 7.0f;    /* not read */
+                        CHECK(sh_interp_run(&m, &io, &d) == SH_OK && io.outputs[fo][0] == cv[j],
+                              "the fog coordinate %g: FOG0 %g", (double)cv[j], (double)io.outputs[fo][0]);
+                    }
+                }
+            }
             ir_module_fini(&m);
             CHECK(sh_build_ffps(&pk, &m, &d) == SH_OK, "distance %u: ffps: %s", mode, d.msg);
             ir_module_fini(&m);
