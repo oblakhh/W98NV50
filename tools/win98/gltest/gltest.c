@@ -103,15 +103,19 @@
  *            info lines of MB of RGBA a second; "not offered" without
  *            GL_EXT_texture_compression_s3tc's formats
  *   getproc  wglGetProcAddress (DrvGetProcAddress) by the version
- *            GL_VERSION names (docs/history/plans/gl13-plan.md section 5): every
- *            core-named entry of GL 1.2 and 1.3 is given while its version
+ *            GL_VERSION names (docs/history/plans/gl13-plan.md section 5,
+ *            docs/plans/gl14-plan.md section 5): every core-named entry of
+ *            GL 1.2, 1.3 and 1.4 (the 47 of 1.4) is given while its version
  *            is reported and NULL before (glDrawRangeElements also while
  *            GL_EXT_draw_range_elements is), the EXT 3D entries by
  *            GL_EXT_texture3D, the imaging subset's never without
- *            GL_ARB_imaging (X1), the ARB names of 1.3's entries
- *            (multitexture, transpose, multisample, compression) only by
- *            their extension's name, a GL 1.1 name NULL or OPENGL32.DLL's
- *            own export
+ *            GL_ARB_imaging (X1; glBlendColor and glBlendEquation are 1.4's,
+ *            D1), the ARB names of 1.3's entries (multitexture, transpose,
+ *            multisample, compression) and the EXT and ARB names of 1.4's
+ *            (blend colour, equation, separate, fog coordinate, multiple
+ *            draws, point parameters, secondary colour, window position)
+ *            only by their extension's name, a GL 1.1 name NULL or
+ *            OPENGL32.DLL's own export
  *   crash    process death (step G4's check of CHAN_OWN and BO_OWN on the
  *            real path): a child process makes a context, draws and
  *            kills itself inside the frame (TerminateProcess: no DLL
@@ -1432,12 +1436,47 @@ static void getproc(void)
         "glCompressedTexImage3D", "glCompressedTexImage2D", "glCompressedTexImage1D", "glCompressedTexSubImage3D",
         "glCompressedTexSubImage2D", "glCompressedTexSubImage1D", "glGetCompressedTexImage",
     };
-    /* the imaging subset's (1.2.1 3.6.2, 4.1.6): not offered (docs/history/plans/gl13-plan.md X1) */
+    /* GL 1.4's 47 (docs/plans/gl14-plan.md section 1; Mesa's glext.h GL_VERSION_1_4) */
+    static const char *const v14[] = {
+        "glBlendFuncSeparate", "glMultiDrawArrays", "glMultiDrawElements", "glPointParameterf", "glPointParameterfv",
+        "glPointParameteri", "glPointParameteriv", "glFogCoordf", "glFogCoordfv", "glFogCoordd", "glFogCoorddv",
+        "glFogCoordPointer", "glSecondaryColor3b", "glSecondaryColor3bv", "glSecondaryColor3d", "glSecondaryColor3dv",
+        "glSecondaryColor3f", "glSecondaryColor3fv", "glSecondaryColor3i", "glSecondaryColor3iv", "glSecondaryColor3s",
+        "glSecondaryColor3sv", "glSecondaryColor3ub", "glSecondaryColor3ubv", "glSecondaryColor3ui",
+        "glSecondaryColor3uiv", "glSecondaryColor3us", "glSecondaryColor3usv", "glSecondaryColorPointer",
+        "glWindowPos2d", "glWindowPos2dv", "glWindowPos2f", "glWindowPos2fv", "glWindowPos2i", "glWindowPos2iv",
+        "glWindowPos2s", "glWindowPos2sv", "glWindowPos3d", "glWindowPos3dv", "glWindowPos3f", "glWindowPos3fv",
+        "glWindowPos3i", "glWindowPos3iv", "glWindowPos3s", "glWindowPos3sv", "glBlendColor", "glBlendEquation",
+    };
+    /* the imaging subset's other entries (1.2.1 3.6.2): not offered (docs/history/plans/gl13-plan.md X1, narrowed
+     * by docs/plans/gl14-plan.md D1: glBlendColor and glBlendEquation are 1.4's, above) */
     static const char *const imaging[] = {
-        "glBlendColor", "glBlendEquation", "glColorTable", "glColorSubTable", "glCopyColorTable", "glColorTableParameterfv",
+        "glColorTable", "glColorSubTable", "glCopyColorTable", "glColorTableParameterfv",
         "glGetColorTable", "glConvolutionFilter1D", "glConvolutionFilter2D", "glSeparableFilter2D",
         "glCopyConvolutionFilter1D", "glGetConvolutionFilter", "glHistogram", "glResetHistogram", "glGetHistogram",
         "glMinmax", "glResetMinmax", "glGetMinmax",
+    };
+    /* the EXT and ARB names of 1.4's entries (47): given by their extension rows only, whatever the version */
+    static const char *const ext_bcolor[] = { "glBlendColorEXT" };
+    static const char *const ext_beq[] = { "glBlendEquationEXT" };
+    static const char *const ext_bsep[] = { "glBlendFuncSeparateEXT" };
+    static const char *const ext_fog[] = { "glFogCoordfEXT", "glFogCoordfvEXT", "glFogCoorddEXT", "glFogCoorddvEXT",
+                                           "glFogCoordPointerEXT" };
+    static const char *const ext_mdraw[] = { "glMultiDrawArraysEXT", "glMultiDrawElementsEXT" };
+    static const char *const arb_point[] = { "glPointParameterfARB", "glPointParameterfvARB" };
+    static const char *const ext_point[] = { "glPointParameterfEXT", "glPointParameterfvEXT" };
+    static const char *const ext_scolor[] = {
+        "glSecondaryColor3bEXT", "glSecondaryColor3bvEXT", "glSecondaryColor3dEXT", "glSecondaryColor3dvEXT",
+        "glSecondaryColor3fEXT", "glSecondaryColor3fvEXT", "glSecondaryColor3iEXT", "glSecondaryColor3ivEXT",
+        "glSecondaryColor3sEXT", "glSecondaryColor3svEXT", "glSecondaryColor3ubEXT", "glSecondaryColor3ubvEXT",
+        "glSecondaryColor3uiEXT", "glSecondaryColor3uivEXT", "glSecondaryColor3usEXT", "glSecondaryColor3usvEXT",
+        "glSecondaryColorPointerEXT",
+    };
+    static const char *const arb_wpos[] = {
+        "glWindowPos2dARB", "glWindowPos2dvARB", "glWindowPos2fARB", "glWindowPos2fvARB", "glWindowPos2iARB",
+        "glWindowPos2ivARB", "glWindowPos2sARB", "glWindowPos2svARB", "glWindowPos3dARB", "glWindowPos3dvARB",
+        "glWindowPos3fARB", "glWindowPos3fvARB", "glWindowPos3iARB", "glWindowPos3ivARB", "glWindowPos3sARB",
+        "glWindowPos3svARB",
     };
     /* the ARB names of 1.3's entries: given by their extension rows only, whatever the version */
     static const char *const arb_mtex[] = { "glActiveTextureARB", "glClientActiveTextureARB", "glMultiTexCoord2fARB",
@@ -1464,14 +1503,16 @@ static void getproc(void)
         close_window(&x);
         return;
     }
-    /* as gls_run reads it: 11, 12, 13 (also above 1.3) */
-    v = ver[0] > '1' || (ver[0] == '1' && ver[1] == '.' && ver[2] >= '3') ? 13 : ver[0] == '1' && ver[2] == '2' ? 12 : 11;
+    /* as gls_run reads it: 11, 12, 13, 14 (also above 1.4) */
+    v = ver[0] > '1' || (ver[0] == '1' && ver[1] == '.' && ver[2] >= '4') ? 14 :
+        ver[0] == '1' && ver[2] == '3' ? 13 : ver[0] == '1' && ver[2] == '2' ? 12 : 11;
     out("info getproc: GL_VERSION \"%s\": GL %d.%d's entries", ver, v / 10, v % 10);
     getproc_names(v12, sizeof v12 / sizeof v12[0], v >= 12, v >= 12 ? "GL 1.2 reported" : "GL 1.2 not reported");
     getproc_names(range, 1, v >= 12 || has_word(ext, "GL_EXT_draw_range_elements"),
                   "GL 1.2 or GL_EXT_draw_range_elements");
     getproc_names(ext3d, 2, has_word(ext, "GL_EXT_texture3D"), "GL_EXT_texture3D");
     getproc_names(v13, sizeof v13 / sizeof v13[0], v >= 13, v >= 13 ? "GL 1.3 reported" : "GL 1.3 not reported");
+    getproc_names(v14, sizeof v14 / sizeof v14[0], v >= 14, v >= 14 ? "GL 1.4 reported" : "GL 1.4 not reported");
     getproc_names(imaging, sizeof imaging / sizeof imaging[0], has_word(ext, "GL_ARB_imaging"), "the imaging subset");
     getproc_names(arb_mtex, sizeof arb_mtex / sizeof arb_mtex[0], has_word(ext, "GL_ARB_multitexture"),
                   "GL_ARB_multitexture");
@@ -1479,6 +1520,18 @@ static void getproc(void)
     getproc_names(arb_ms, 1, has_word(ext, "GL_ARB_multisample"), "GL_ARB_multisample");
     getproc_names(arb_comp, sizeof arb_comp / sizeof arb_comp[0], has_word(ext, "GL_ARB_texture_compression"),
                   "GL_ARB_texture_compression");
+    getproc_names(ext_bcolor, 1, has_word(ext, "GL_EXT_blend_color"), "GL_EXT_blend_color");
+    getproc_names(ext_beq, 1, has_word(ext, "GL_EXT_blend_minmax") || has_word(ext, "GL_EXT_blend_subtract"),
+                  "GL_EXT_blend_minmax or GL_EXT_blend_subtract");
+    getproc_names(ext_bsep, 1, has_word(ext, "GL_EXT_blend_func_separate"), "GL_EXT_blend_func_separate");
+    getproc_names(ext_fog, sizeof ext_fog / sizeof ext_fog[0], has_word(ext, "GL_EXT_fog_coord"), "GL_EXT_fog_coord");
+    getproc_names(ext_mdraw, 2, has_word(ext, "GL_EXT_multi_draw_arrays"), "GL_EXT_multi_draw_arrays");
+    getproc_names(arb_point, 2, has_word(ext, "GL_ARB_point_parameters"), "GL_ARB_point_parameters");
+    getproc_names(ext_point, 2, has_word(ext, "GL_EXT_point_parameters"), "GL_EXT_point_parameters");
+    getproc_names(ext_scolor, sizeof ext_scolor / sizeof ext_scolor[0], has_word(ext, "GL_EXT_secondary_color"),
+                  "GL_EXT_secondary_color");
+    getproc_names(arb_wpos, sizeof arb_wpos / sizeof arb_wpos[0], has_word(ext, "GL_ARB_window_pos"),
+                  "GL_ARB_window_pos");
     for (i = 0; i < (int)(sizeof v11 / sizeof v11[0]); i++) {
         PROC f = p_wglGetProcAddress(v11[i]), d = GetProcAddress(ogl, v11[i]);
         check(f == NULL || f == d, "getproc: %s: %08lx (NULL or OPENGL32.DLL's %08lx)", v11[i], (DWORD)f, (DWORD)d);
