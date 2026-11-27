@@ -228,7 +228,9 @@ static void get_image(void)
     G(GetTexImage)(GL_TEXTURE_2D, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, out);
     CHECK(err() == GL_INVALID_ENUM);
     G(GetTexImage)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_FLOAT, out);
-    CHECK(err() == GL_INVALID_ENUM);
+    /* GL 1.1's error; of a colour level GL_ARB_depth_texture's 6.1.4 while
+     * depth textures are in force (the 1.4 plan's D9) */
+    CHECK(err() == (gl_has_depth_tex() ? GL_INVALID_OPERATION : GL_INVALID_ENUM));
     G(GetTexImage)(GL_TEXTURE_2D, 13, GL_RGBA, GL_UNSIGNED_BYTE, out);
     CHECK(err() == GL_INVALID_VALUE);
     G(GetTexImage)(GL_TEXTURE_1D, 0, GL_RGBA, GL_UNSIGNED_BYTE, out);     /* undefined: nothing, no error */

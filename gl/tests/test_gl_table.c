@@ -132,7 +132,16 @@ int main(void)
                                               "GL_EXT_texture3D", "GL_EXT_separate_specular_color",
                                               "GL_ARB_texture_env_dot3", "GL_ARB_texture_border_clamp",
                                               "GL_ARB_texture_compression", "GL_EXT_texture_compression_s3tc",
-                                              "GL_S3_s3tc", "GL_ARB_multisample" };
+                                              "GL_S3_s3tc", "GL_ARB_multisample",
+                                              /* GL 1.4's twenty (docs/plans/gl14-plan.md 2) */
+                                              "GL_EXT_blend_color", "GL_EXT_blend_minmax", "GL_EXT_blend_subtract",
+                                              "GL_EXT_blend_func_separate", "GL_NV_blend_square", "GL_EXT_stencil_wrap",
+                                              "GL_ARB_window_pos", "GL_EXT_multi_draw_arrays",
+                                              "GL_ARB_texture_mirrored_repeat", "GL_IBM_texture_mirrored_repeat",
+                                              "GL_ARB_texture_env_crossbar", "GL_ARB_point_parameters",
+                                              "GL_EXT_point_parameters", "GL_EXT_secondary_color", "GL_EXT_fog_coord",
+                                              "GL_SGIS_generate_mipmap", "GL_ARB_depth_texture", "GL_ARB_shadow",
+                                              "GL_SGIX_depth_texture", "GL_SGIX_shadow" };
         const char *x = (const char *)G(GetString)(GL_EXTENSIONS);
         u32 k, len = (u32)strlen(x), named = 0;
         CHECK(len < 1024 && (len == 0 || x[len - 1] == ' '));

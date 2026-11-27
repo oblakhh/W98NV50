@@ -1725,7 +1725,8 @@ static void s_errors(struct gls *e)
     g->Viewport(0, 0, e->w, e->h);
     s = g->GetString(GL_VERSION);
     /* a version this driver may name (caps.c GL_CORE_STR; its form: core12/version) */
-    say(e, same_prefix(s, "1.1.0 ") || same_prefix(s, "1.2.1 ") || same_prefix(s, "1.3.0 "), "GL_VERSION", "%s",
+    say(e, same_prefix(s, "1.1.0 ") || same_prefix(s, "1.2.1 ") || same_prefix(s, "1.3.0 ") ||
+            same_prefix(s, "1.4.0 "), "GL_VERSION", "%s",
         s ? (const char *)s : "(null)");
     s = g->GetString(GL_EXTENSIONS);
     {   /* what caps.c reports (rule 1): names "GL_..." or "WGL_..." one

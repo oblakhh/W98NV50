@@ -648,12 +648,17 @@ int main(void)
     CHECK(G(GetError)() == GL_INVALID_ENUM);
     G(GetIntegerv)(GL_DEPTH_FUNC, iv);
     CHECK(iv[0] == GL_LESS);
+    /* GL 1.1's errors while neither GL_NV_blend_square, GL_EXT_stencil_wrap,
+     * GL_SGIS_generate_mipmap nor 1.4 is reported; taken (and put back)
+     * while they are (docs/plans/gl14-plan.md V14) */
     G(BlendFunc)(GL_SRC_COLOR, GL_ZERO);   /* not a source factor in GL 1.1 */
-    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    CHECK(G(GetError)() == (gl_has_blend_square() ? GL_NO_ERROR : GL_INVALID_ENUM));
     G(BlendFunc)(GL_ONE, GL_DST_COLOR);    /* not a destination factor */
-    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    CHECK(G(GetError)() == (gl_has_blend_square() ? GL_NO_ERROR : GL_INVALID_ENUM));
+    G(BlendFunc)(GL_ONE, GL_ZERO);
     G(StencilOp)(GL_KEEP, 0x8507, GL_KEEP); /* INCR_WRAP is not GL 1.1 */
-    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    CHECK(G(GetError)() == (gl_has_stencil_wrap() ? GL_NO_ERROR : GL_INVALID_ENUM));
+    G(StencilOp)(GL_KEEP, GL_KEEP, GL_KEEP);
     G(LineWidth)(0.0f);
     CHECK(G(GetError)() == GL_INVALID_VALUE);
     G(PixelStorei)(GL_PACK_ALIGNMENT, 3);
@@ -663,7 +668,8 @@ int main(void)
     G(Hint)(GL_FOG_HINT, GL_ZERO);
     CHECK(G(GetError)() == GL_INVALID_ENUM);
     G(Hint)(0x8192, GL_NICEST);         /* GL_GENERATE_MIPMAP_HINT_SGIS: no GL 1.1 target */
-    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    CHECK(G(GetError)() == (gl_has_genmip() ? GL_NO_ERROR : GL_INVALID_ENUM));
+    if (gl_has_genmip()) G(Hint)(0x8192, GL_DONT_CARE);
     /* every GL 1.1 target is kept; a mode gl/ does not follow is logged
      * once a target (GL_NICEST is what it does for perspective and fog) */
     {
