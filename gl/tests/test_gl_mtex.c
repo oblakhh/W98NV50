@@ -557,7 +557,7 @@ int main(void)
         CHECK(mt ? err() == GL_NO_ERROR && v == GL_TEXTURE0_ARB : err() == GL_INVALID_ENUM && v == 9);
         v = 9;
         G(GetIntegerv)(GL_MAX_TEXTURE_UNITS_ARB, &v);
-        CHECK(mt ? err() == GL_NO_ERROR && v == 2 : err() == GL_INVALID_ENUM && v == 9);
+        CHECK(mt ? err() == GL_NO_ERROR && v >= 2 && v == (GLint)gl_units() : err() == GL_INVALID_ENUM && v == 9);
         v = 9;
         G(GetIntegerv)(GL_MAX_CLIP_PLANES, &v);
         CHECK(planes ? err() == GL_NO_ERROR && v == 6 : err() == GL_INVALID_ENUM && v == 9);

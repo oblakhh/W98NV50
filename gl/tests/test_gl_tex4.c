@@ -187,10 +187,16 @@ static void bounds(void)
         G(TexEnvi)(GL_TEXTURE_ENV, GL_SOURCE0_RGB, (GLint)(GL_TEXTURE0 + n - 1));
         CHECK(err() == GL_NO_ERROR);
         /* the options changed under the context (the host tests do): the
-         * reported row's two, then the pending row's again */
+         * reported row's count under the same bound (2 until V14), then the
+         * pending row's again */
         gl_scr.options &= ~GL_OPT_EXT_TEST;
-        G(GetIntegerv)(GL_MAX_TEXTURE_UNITS, &v);
-        CHECK(v == 2 && gl_units() == 2);
+        {
+            const struct gl_limit *l = gl_caps_limit(GL_MAX_TEXTURE_UNITS);
+            u32 r = l ? (u32)l->v[0] : 0;
+            if (r > n) r = n;
+            G(GetIntegerv)(GL_MAX_TEXTURE_UNITS, &v);
+            CHECKF(r >= 2 && v == (GLint)r && gl_units() == r, "reported under GlTexUnits %u: %d units", cases[i][0], v);
+        }
         gl_scr.options |= GL_OPT_EXT_TEST;
         G(GetIntegerv)(GL_MAX_TEXTURE_UNITS, &v);
         CHECK(v == (GLint)n);
