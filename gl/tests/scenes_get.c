@@ -2,8 +2,10 @@
 /*
  * scenes_get.c - the scenes of queries and the exceptions
  * (docs/history/plans/gl11-plan.md 5, WP9): `basic/get-all` (every glGet and
- * glIsEnabled name of GL 1.1, and of 1.2 and 1.3 while they are in force,
- * gettab.h), `index` (E1: colour index in an
+ * glIsEnabled name of GL 1.1, and of 1.2, 1.3 and 1.4 while they or the
+ * extension rows that also bring them are in force, gettab.h),
+ * `core14/get-all` (docs/plans/gl14-plan.md WP8: every name 1.4's tables
+ * add, answered by the version alone), `index` (E1: colour index in an
  * RGBA context) and `accum` (E2: no accumulation buffer). Written against
  * the GL API and judged against GL's rules (scenes_int.h).
  */
@@ -235,16 +237,22 @@ static int one(struct gls *e, const struct gt_row *r, unsigned *open, unsigned *
  * initial state behind (scenes.c's reset and the packages' resets), but
  * for what GL gives no way back to (GT_VAR): those are judged by their
  * conversions only. */
-static void s_get_all(struct gls *e)
+/* the rows walked: every row of the version in force or of a named
+ * extension row (ver 0), or the rows of version ver alone, in force by
+ * the version (core14/get-all); the wrong ones returned */
+static unsigned walk(struct gls *e, int ver, unsigned *n_right, unsigned *n_none)
 {
     unsigned open[GO_COUNT], limits = 0, i, right = 0, wrong = 0, none = 0;
     for (i = 0; i < GO_COUNT; i++) open[i] = 0;
     matrix_noted = 0;
     for (i = 0; i < GT_ROWS; i++) {
         int r;
-        /* a later version's name (gls.core), unless the extension row
-         * that also brings it is named (gettab.h GT_ROWEXT) */
-        if (gt_rows[i].ver > e->core && !(gt_rows[i].ext && gls_has_ext(e, gt_rows[i].ext))) continue;
+        if (ver) {
+            if (gt_rows[i].ver != ver) continue;
+        } else if (gt_rows[i].ver > e->core && !(gt_rows[i].ext && gls_has_ext(e, gt_rows[i].ext))) {
+            continue;   /* a later version's name (gls.core), unless the extension row that also brings it is
+                         * named (gettab.h GT_ROWEXT) */
+        }
         r = one(e, &gt_rows[i], open, &limits);
         if (r > 0) right++;
         else if (r == 0) wrong++;
@@ -254,8 +262,31 @@ static void s_get_all(struct gls *e)
     for (i = 0; i < GO_COUNT; i++)
         if (open[i]) gls_note(e, "%u names not answered yet: %s", open[i], gt_owner_name[i]);
     if (limits) gls_note(e, "%u limits not reported (caps.c pending_limits[], rule 1)", limits);
+    *n_right = right;
+    *n_none = none;
+    return wrong;
+}
+
+static void s_get_all(struct gls *e)
+{
+    unsigned right, none, wrong = walk(e, 0, &right, &none);
     gls_say(e, wrong == 0, e->core > 11 ? "every name of the version in force" : "every GL 1.1 name",
             "%u names: %u right, %u wrong, %u not answered", right + wrong + none, right, wrong, none);
+}
+
+/* core14/get-all (docs/plans/gl14-plan.md WP8): every glGet and
+ * glIsEnabled name 1.4's tables add (gettab.h's rows of version 14),
+ * answered by the version whether or not the extension rows that also
+ * bring them are named (test_gl_scenes runs it with none,
+ * GL_OPT_CORE_ONLY), each in every form at its initial value */
+static void s_get14(struct gls *e)
+{
+    unsigned right, none, wrong, i, rows = 0;
+    if (!gls_core(e, 14)) return;
+    for (i = 0; i < GT_ROWS; i++) rows += gt_rows[i].ver == 14;
+    wrong = walk(e, 14, &right, &none);
+    gls_say(e, wrong == 0 && none == 0 && right == rows && rows > 0, "every name of GL 1.4's tables",
+            "%u names: %u right, %u wrong, %u not answered", rows, right, wrong, none);
 }
 
 /* ------------------------------------------------------------ index (E1) */
@@ -419,6 +450,7 @@ static void s_accum_clear(struct gls *e)
 
 const struct gls_scene gls_scenes_get[] = {
     { "basic", "get-all", s_get_all },
+    { "core14", "get-all", s_get14 },  /* GL 1.4's group, here beside the walk it shares (scenes_core14.c) */
     { "index", "state", s_index_state },
     { "index", "draw", s_index_draw },
     { "accum", "none", s_accum_none },

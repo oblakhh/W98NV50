@@ -14,9 +14,10 @@
  * groups and lists; scolor's and fogcoord's state, groups, lists, the
  * raster distance, glArrayElement's and glInterleavedArrays' state;
  * depthtex's and shadow's state, level parameters, proxies, refusals,
- * groups and lists). core12/version and
- * core13/version run once more with every extension row off
- * (GL_OPT_CORE_ONLY: the versions' features taken by the version alone).
+ * groups and lists; core14's version and get-all). core12/version,
+ * core13/version, core14/version and core14/get-all run once more with
+ * every extension row off (GL_OPT_CORE_ONLY: the versions' features and
+ * names taken by the version alone).
  * G8's scenes run with the
  * pending extensions' entries (GL_OPT_EXT_TEST), as gl-gpu runs them; the
  * scenes' models are checked on the host's Mesa by build/gl-ref. */
@@ -79,7 +80,9 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                       * proxies, refusals, groups and lists (the pictures not) */
                                      "depthtex/state ", "depthtex/level ", "depthtex/proxy ", "depthtex/getteximage ",
                                      "depthtex/errors ", "depthtex/attrib ", "depthtex/list glNewList",
-                                     "depthtex/list glCallList", "shadow/state ", "shadow/sgix GL_TEXTURE_" };
+                                     "depthtex/list glCallList", "shadow/state ", "shadow/sgix GL_TEXTURE_",
+                                     /* WP8's: GL 1.4's state by its core names, its names answered */
+                                     "core14/version ", "core14/get-all " };
 
 static void print(void *ctx, const char *line)
 {
@@ -142,11 +145,12 @@ int main(void)
             teardown();
         }
     /* the versions' features by the version alone (docs/history/plans/gl13-plan.md
-     * WP8): every extension row off (GL_OPT_CORE_ONLY), GL_EXTENSIONS
-     * empty, no extension entry given; core12/version and core13/version
+     * WP8; docs/plans/gl14-plan.md WP8): every extension row off
+     * (GL_OPT_CORE_ONLY), GL_EXTENSIONS empty, no extension entry given;
+     * core12/version, core13/version, core14/version and core14/get-all
      * still pass (a version not built says "not offered") */
     {
-        static const char *const only[2] = { "core12/version", "core13/version" };
+        static const char *const only[4] = { "core12/version", "core13/version", "core14/version", "core14/get-all" };
         struct gls e;
         const GLubyte *x;
         memset(&e, 0, sizeof e);
@@ -156,6 +160,10 @@ int main(void)
         CHECK(x && !x[0]);
         CHECK(!gl_drv_get_proc("glActiveTextureARB") && !gl_drv_get_proc("wglSwapIntervalEXT"));
         CHECK(!gl_drv_get_proc("glActiveTexture") == (gl_drv_core() < 13));
+        CHECK(!gl_drv_get_proc("glBlendColorEXT") && !gl_drv_get_proc("glWindowPos2fARB") &&
+              !gl_drv_get_proc("glPointParameterfEXT") && !gl_drv_get_proc("glSecondaryColor3fEXT"));
+        CHECK(!gl_drv_get_proc("glBlendColor") == (gl_drv_core() < 14));
+        CHECK(!gl_drv_get_proc("glWindowPos3sv") == (gl_drv_core() < 14));
         CHECK(gls_bind(&e, proc, NULL) == 0);
         (void)gls_bind_ext(&e, xproc, NULL);    /* the extensions' entries are missing by design */
         e.core = gl_drv_core();
@@ -163,8 +171,8 @@ int main(void)
         e.h = 48;
         e.config = "host, every extension row off";
         e.print = print;
-        CHECK(gls_run(&e, only, 2) == 0);
-        CHECK(e.checks >= (gl_drv_core() >= 13 ? 20u : 10u));
+        CHECK(gls_run(&e, only, 4) == 0);
+        CHECK(e.checks >= (gl_drv_core() >= 14 ? 45u : gl_drv_core() >= 13 ? 20u : 10u));
         teardown();
         setup_opts = 0;
     }

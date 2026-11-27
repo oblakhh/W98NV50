@@ -1391,9 +1391,16 @@ while their version is not in force. The files of GL 1.2 and 1.3
 (`pix12`, `tex3d`, `spec`, `core12`, `core13`, `tex13`) are walked after
 `get`. `gls.core` is the version in force (gl-gpu and `test_gl_scenes`
 from `gl_drv_core`, gl-ref and gltest from the `GL_VERSION` read; Mesa's
-"4.5" counts as 13); `gls_core(e, v)` lets a scene of a later version
+"4.5" counts as 14); `gls_core(e, v)` lets a scene of a later version
 print "not offered" and return without a check. `basic/get-all` and
-`test_gl_get` walk `gettab.h`'s rows up to the version in force.
+`test_gl_get` walk `gettab.h`'s rows up to the version in force, and
+1.4's also while the extension row that brings each is (`GT_ROWEXT`);
+`core14/get-all` (in `get`'s table, beside the walk it shares) walks
+1.4's rows by the version alone, and `test_gl_get` walks and scans once
+more without `GL_OPT_EXT_TEST`, as the guest has it. `core12/version`,
+`core13/version` and `core14/version` take each version's additions by
+their core names; `test_gl_scenes` runs them and `core14/get-all` once
+more under `GL_OPT_CORE_ONLY`.
 
 Windows 98 receives only code that passed on the card. The host tests
 (`gl/tests/test_gl_*.c`) check each part against a reference written
