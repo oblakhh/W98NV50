@@ -10,7 +10,8 @@
  * spec/state, state, the raster colour and feedback; core12/ranges and
  * core12/version, state; core13's state checks, cube-proxy and version;
  * tex13's dot3-errors and border-state; GL 1.4's blend14, swrap, wpos and
- * mdraw state, errors, selection and feedback). core12/version and
+ * mdraw state, errors, selection and feedback; point14's state, errors,
+ * groups and lists). core12/version and
  * core13/version run once more with every extension row off
  * (GL_OPT_CORE_ONLY: the versions' features taken by the version alone).
  * G8's scenes run with the
@@ -55,7 +56,10 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      "blend14/state ", "blend14/errors ", "blend14/attrib GL_", "blend14/list GL_",
                                      "blend14/list the list called", "swrap/state ", "wpos/xyz gl", "wpos/xyz the 16",
                                      "wpos/colors GL_", "wpos/texcoords GL_", "wpos/distance GL_", "wpos/bitmap gl",
-                                     "wpos/select ", "wpos/list GL_", "wpos/list the list", "mdraw/errors glMulti" };
+                                     "wpos/select ", "wpos/list GL_", "wpos/list the list", "mdraw/errors glMulti",
+                                     /* WP4's: the point parameters' state, queries, groups, lists and errors */
+                                     "point14/state ", "point14/errors ", "point14/attrib GL_", "point14/list GL_",
+                                     "point14/list the list called" };
 
 static void print(void *ctx, const char *line)
 {

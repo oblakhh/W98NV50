@@ -256,6 +256,16 @@ static const struct { const char *scene, *why; } known[] = {
     /* docs/plans/gl14-plan.md WP2, 2026-11-25, Mesa 26.0.8 */
     { "tex14/crossbar a unit that is off as the source", "1.4 3.8.13 leaves a disabled unit as a source undefined; "
       "Mesa reads (0, 0, 0, 0) (ff_fragment_shader.c load_texture), gl/ (0, 0, 0, 1) (the plan's D14)" },
+    /* docs/plans/gl14-plan.md WP4, 2026-11-26, Mesa 26.0.8 */
+    { "point14/atten off the axis", "Mesa attenuates by |z_eye| (ffvertex_prog.c build_atten_pointsize); 1.4 3.3: "
+      "the eye-coordinate distance from the eye to the vertex, which gl/ takes (ffvs.c gen_point)" },
+    { "point14/atten w 2", "Mesa takes the eye z undivided by w (as point14/atten off the axis); gl/ the distance of "
+      "the eye point x / w, as its other point computations (gl_pos_w)" },
+    { "point14/clamp size 100", "Mesa's points go to 256 (gl/: 1..64, the card's; as wide/points)" },
+    { "point14/clamp size 3, min 80", "Mesa's points go to 256 (as point14/clamp size 100)" },
+    { "point14/smooth a smooth point", "llvmpipe draws GL_POINT_SMOOTH points aliased (as wide/smooth-points)" },
+    { "point14/errors glPointParameterf(GL_POINT_DISTANCE_ATTENUATION)", "Mesa takes the scalar form as (param, 0, "
+      "0) (points.c _mesa_PointParameterf); 1.4 3.3 gives the coefficients through params, the v forms" },
 };
 
 /* the same in the multisample objects only (configurations named "msaa";
