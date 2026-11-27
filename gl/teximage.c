@@ -744,7 +744,7 @@ static int level_param(struct gl_context *c, GLenum target, GLint level, GLenum 
     case GL_TEXTURE_LUMINANCE_SIZE: case GL_TEXTURE_INTENSITY_SIZE:
         *v = im->w ? comp_size(im->hw, im->base, pname) : 0;
         return 1;
-    case GL_TEXTURE_DEPTH_SIZE:         /* GL 1.4 (table 6.18): the depth's resolution, 32 bits (D7) */
+    case GL_TEXTURE_DEPTH_SIZE:         /* GL 1.4 (table 6.16): the depth's resolution, 32 bits (D7) */
         if (!gl_has_depth_tex()) break;
         *v = im->w && im->base == GL_BASE_DEPTH ? 32 : 0;
         return 1;

@@ -431,19 +431,24 @@ static const struct gt_row gt_rows[] = {
     { GL_COMPRESSED_TEXTURE_FORMATS, "GL_COMPRESSED_TEXTURE_FORMATS", 0, GT_E, GO_GET, 0, GT_ROWVER, GT_ROWEXT, { 0, 0, 0, 0 } },
     GT_ONE(GL_SAMPLE_BUFFERS, GT_I, GO_GET, GT_DRAW, 0),
     GT_ONE(GL_SAMPLES, GT_I, GO_GET, GT_DRAW, 0),
-    /* GL 1.4's names (docs/plans/gl14-plan.md 3.7): every glGet and
-     * glIsEnabled name of 1.4's tables 6.5-6.33 that 1.3's lack, each under
-     * the extension row that also brings it (the walks judge it while the
-     * version or the row is in force), added by the package that answers
-     * it and by WP8's audit. Not rows: the texture objects' new values
-     * (glGetTexParameter's), GL_TEXTURE_DEPTH_SIZE (glGetTexLevelParameter's),
-     * the arrays' pointers (glGetPointerv's), the imaging subset's other
-     * names (D1) */
+    /* GL 1.4's names (docs/plans/gl14-plan.md 3.7, WP8's audit): every
+     * glGet and glIsEnabled name of 1.4's tables 6.5-6.31 that 1.3's lack
+     * (23), each under the extension row that also brings it (the walks
+     * judge it while the version or the row is in force). Not rows: the
+     * texture objects' new values (table 6.15: GL_TEXTURE_LOD_BIAS,
+     * GL_DEPTH_TEXTURE_MODE, GL_TEXTURE_COMPARE_MODE and _FUNC,
+     * GL_GENERATE_MIPMAP; glGetTexParameter's), GL_TEXTURE_DEPTH_SIZE (table
+     * 6.16, glGetTexLevelParameter's), the unit's GL_TEXTURE_LOD_BIAS
+     * (table 6.17, glGetTexEnv's), the two arrays' pointers (glGetPointerv's),
+     * the imaging subset's other names (D1). Table 6.18 lists
+     * GL_BLEND_SRC_RGB and _DST_RGB "(v1.3: BLEND_SRC)", "(v1.3: BLEND_DST)":
+     * numbers of their own (GL_EXT_blend_func_separate's), so 1.3's rows
+     * above stay and answer the same pair */
 #undef GT_ROWVER
 #define GT_ROWVER 14
 #undef GT_ROWEXT
 #define GT_ROWEXT "GL_EXT_secondary_color"
-    /* 1.4 table 6.9: the colour sum (3.9; GL_FOG_BIT and GL_ENABLE_BIT; WP5) */
+    /* 1.4 table 6.9: the colour sum (3.9; "fog/enable": GL_FOG_BIT and GL_ENABLE_BIT; WP5) */
     GT_ENABLE(GL_COLOR_SUM, GO_GET, 0),
     /* 1.4 tables 6.5 and 6.6: the current secondary colour (2.7, alpha 1:
      * imm.c) and its array (2.8; WP5) */
@@ -452,7 +457,7 @@ static const struct gt_row gt_rows[] = {
     GT_ONE(GL_SECONDARY_COLOR_ARRAY_SIZE, GT_I, GO_GET, GT_VAR, 3),
     GT_ONE(GL_SECONDARY_COLOR_ARRAY_TYPE, GT_E, GO_GET, GT_VAR, GL_FLOAT),
     GT_ONE(GL_SECONDARY_COLOR_ARRAY_STRIDE, GT_I, GO_GET, GT_VAR, 0),
-    /* 1.4 tables 6.5, 6.6 and 6.8: the current fog coordinate, its array,
+    /* 1.4 tables 6.5, 6.6 and 6.9: the current fog coordinate, its array,
      * the fog source (2.7, 2.8, 3.10; WP5) */
 #undef GT_ROWEXT
 #define GT_ROWEXT "GL_EXT_fog_coord"
@@ -461,7 +466,7 @@ static const struct gt_row gt_rows[] = {
     GT_ONE(GL_FOG_COORDINATE_ARRAY_TYPE, GT_E, GO_GET, GT_VAR, GL_FLOAT),
     GT_ONE(GL_FOG_COORDINATE_ARRAY_STRIDE, GT_I, GO_GET, GT_VAR, 0),
     GT_ONE(GL_FOG_COORDINATE_SOURCE, GT_E, GO_GET, 0, GL_FRAGMENT_DEPTH),
-    /* 1.4 table 6.21: blending (4.1.7; WP1): the constant colour, the
+    /* 1.4 table 6.18: blending (4.1.7; WP1): the constant colour, the
      * equation (either equation row brings it), the factor pairs apart */
 #undef GT_ROWEXT
 #define GT_ROWEXT "GL_EXT_blend_color"
@@ -483,10 +488,15 @@ static const struct gt_row gt_rows[] = {
     GT_ONE(GL_POINT_SIZE_MAX, GT_F, GO_GET, GT_MIN, 64),  /* the larger range's top: gl/'s 64 (point14/state) */
     GT_ONE(GL_POINT_FADE_THRESHOLD_SIZE, GT_F, GO_GET, 0, 1),
     GT_THREE(GL_POINT_DISTANCE_ATTENUATION, GT_F, GO_GET, 0, 1, 0, 0),
-    /* 1.4 table 6.29: the mipmap generation hint (5.6; WP6) */
+    /* 1.4 table 6.26: the mipmap generation hint (5.6; WP6) */
 #undef GT_ROWEXT
 #define GT_ROWEXT "GL_SGIS_generate_mipmap"
     GT_ONE(GL_GENERATE_MIPMAP_HINT, GT_E, GO_GET, 0, GL_DONT_CARE),
+    /* 1.4 table 6.27: the bias's bound (3.8.8; 1.4's minimum 2; gl/'s 15,
+     * caps.c lodbias/max), GL_EXT_texture_lod_bias's number */
+#undef GT_ROWEXT
+#define GT_ROWEXT "GL_EXT_texture_lod_bias"
+    GT_ONE(GL_MAX_TEXTURE_LOD_BIAS, GT_F, GO_CAPS, GT_MIN, 2),
 #undef GT_ROWEXT
 #define GT_ROWEXT NULL
 };

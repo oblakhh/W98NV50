@@ -212,11 +212,15 @@ in this order:
      compare with, the clipping judged by sampling; `gl/design.md` 5 has
      what it compares and the record; the number of states is its
      argument, `build/gl/tests/test_gl_swtnl 60000`, 1500 by default),
-     `test_gl_get` (every `glGet` and `glIsEnabled` name of GL 1.1's
-     and 1.2.1's state tables from `gl/tests/gettab.h` up to the version
-     in force on a new context, a scan of every enum value for answers
-     outside the table or of a later version, colour index and the
-     accumulation buffer: `gl/design.md` 10 and 12; 255 names at 1.2, 275 at 1.3),
+     `test_gl_get` (every `glGet` and `glIsEnabled` name of the state
+     tables of GL 1.1 to 1.4 from `gl/tests/gettab.h` up to the version
+     in force, and 1.4's also by the extension rows that bring them, on a
+     new context, a scan of every enum value for answers outside the
+     table or of a later version, both under `GL_OPT_EXT_TEST` and as the
+     guest has it, colour index and the accumulation buffer:
+     `gl/design.md` 10 and 12; 255 names at 1.2, 275 at 1.3 (276 with
+     `GL_MAX_TEXTURE_LOD_BIAS`, which `GL_EXT_texture_lod_bias` brings),
+     298 at 1.4),
      `test_gl_pf` (the pixel formats' WGL attributes at both colours with and without the formats with samples and `GlMsFormats` 0, every criterion and the order of `wglChoosePixelFormatARB`, empty and NULL lists, NaN and out-of-range floats, the errors, the requests of NeHe 46, Soldier of Fortune II and the Serious Engine; 10512 checks with every format reported), `test_gl_select` (selection and feedback: hits, records, the name
      stack, every primitive type through clipping and culling, the
      feedback formats and tokens, polygon modes with edge flags, flat and

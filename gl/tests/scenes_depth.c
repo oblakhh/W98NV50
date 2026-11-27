@@ -339,7 +339,7 @@ static void s_state(struct gls *e)
         int b0 = bad;
         g->BindTexture(t, names[i]);
         v = -7;
-        g->GetTexParameteriv(t, GL_DEPTH_TEXTURE_MODE, &v);              /* table 6.16: GL_LUMINANCE */
+        g->GetTexParameteriv(t, GL_DEPTH_TEXTURE_MODE, &v);              /* table 6.15: GL_LUMINANCE */
         bad += v != GL_LUMINANCE;
         g->TexParameteri(t, GL_DEPTH_TEXTURE_MODE, GL_INTENSITY);
         g->GetTexParameteriv(t, GL_DEPTH_TEXTURE_MODE, &v);
@@ -1138,7 +1138,7 @@ static void s_sh_state(struct gls *e)
         GLenum t = targets[i];
         GLfloat f = -1.0f;
         g->BindTexture(t, names[i]);
-        bad += tparam(e, t, GL_TEXTURE_COMPARE_MODE) != GL_NONE;                      /* table 6.16 */
+        bad += tparam(e, t, GL_TEXTURE_COMPARE_MODE) != GL_NONE;                      /* table 6.15 */
         bad += tparam(e, t, GL_TEXTURE_COMPARE_FUNC) != GL_LEQUAL;
         g->TexParameteri(t, GL_TEXTURE_COMPARE_MODE_ARB, GL_COMPARE_R_TO_TEXTURE_ARB);
         bad += tparam(e, t, GL_TEXTURE_COMPARE_MODE) != GL_COMPARE_R_TO_TEXTURE;

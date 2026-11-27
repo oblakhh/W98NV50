@@ -254,7 +254,7 @@ static void s_state(struct gls *e)
         GLfloat one = 1.0f, quarter = 0.25f;
         int b0 = bad;
         g->BindTexture(t, 0);
-        bad += tparam(e, t, GL_GENERATE_MIPMAP) != GL_FALSE;                  /* table 6.16 */
+        bad += tparam(e, t, GL_GENERATE_MIPMAP) != GL_FALSE;                  /* table 6.15 */
         g->TexParameteri(t, GL_GENERATE_MIPMAP, GL_TRUE);
         bad += tparam(e, t, GL_GENERATE_MIPMAP) != GL_TRUE;
         g->TexParameterf(t, GL_GENERATE_MIPMAP, 0.0f);
@@ -273,7 +273,7 @@ static void s_state(struct gls *e)
     }
     gls_say(e, bad == 0, "GL_GENERATE_MIPMAP", "FALSE on every target, set and answered through the four calls and both "
             "queries: %d wrong", bad);
-    /* the hint (5.6, table 6.29) */
+    /* the hint (5.6, table 6.26) */
     bad = 0;
     v = -7;
     g->GetIntegerv(GL_GENERATE_MIPMAP_HINT, &v);

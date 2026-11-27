@@ -564,7 +564,7 @@ static void fog_coord(void)
     GLint iv[2];
     GLfloat fv[2];
     u32 i, j;
-    /* the state (1.4 table 6.8): GL_FRAGMENT_DEPTH at first, the four forms, glGet */
+    /* the state (1.4 table 6.9): GL_FRAGMENT_DEPTH at first, the four forms, glGet */
     G(GetIntegerv)(GL_FOG_COORDINATE_SOURCE, iv);
     CHECK(err() == GL_NO_ERROR && iv[0] == GL_FRAGMENT_DEPTH);
     G(Fogi)(GL_FOG_COORDINATE_SOURCE, GL_FOG_COORDINATE);

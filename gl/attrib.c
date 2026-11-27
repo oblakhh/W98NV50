@@ -406,7 +406,7 @@ static void pop_params(struct gl_context *c, GLenum target, const struct gl_texo
     PE(max_level, GL_TEXTURE_MAX_LEVEL);
     PF(min_lod, GL_TEXTURE_MIN_LOD);
     PF(max_lod, GL_TEXTURE_MAX_LOD);
-    /* GL 1.4's (table 6.16): none differs before its package makes it
+    /* GL 1.4's (table 6.15): none differs before its package makes it
      * settable (WP2, WP6, WP7), so no glTexParameter runs for them before */
     PF(lod_bias, GL_TEXTURE_LOD_BIAS);
     PE(gen_mipmap, GL_GENERATE_MIPMAP);

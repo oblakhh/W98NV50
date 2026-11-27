@@ -651,7 +651,7 @@ static void s_lodbias_object(struct gls *e)
     if (!gls_core(e, 14) || !mtex_given(e)) return;
     mt2 = e->ext.MultiTexCoord2fARB;
     g->GetFloatv(GL_MAX_TEXTURE_LOD_BIAS, &maxb);
-    gls_say(e, err(e) == GL_NO_ERROR && maxb >= 2, "GL_MAX_TEXTURE_LOD_BIAS", "%d (at least 2, table 6.25)", (int)maxb);
+    gls_say(e, err(e) == GL_NO_ERROR && maxb >= 2, "GL_MAX_TEXTURE_LOD_BIAS", "%d (at least 2, table 6.27)", (int)maxb);
     gls_clear_to(e, 0, 0, 0, 255);
     g->BindTexture(GL_TEXTURE_2D, name);
     for (l = 0; l < 7; l++) {

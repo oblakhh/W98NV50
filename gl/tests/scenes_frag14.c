@@ -453,7 +453,7 @@ static void s_b_state(struct gls *e)
 }
 
 /* GL_COLOR_BUFFER_BIT keeps the constant colour, the equation and both
- * pairs (1.4 table 6.21: color-buffer); GL_ENABLE_BIT does not */
+ * pairs (1.4 table 6.18: color-buffer); GL_ENABLE_BIT does not */
 static void s_b_attrib(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;

@@ -488,7 +488,7 @@ struct gl_texobj {
      * (relative to base_level) is clamped to min_lod .. max_lod */
     GLint base_level, max_level;    /* 0, 1000 */
     GLfloat min_lod, max_lod;       /* -1000, 1000 */
-    /* GL 1.4 (docs/plans/gl14-plan.md 3.5; table 6.16, GL_TEXTURE_BIT as
+    /* GL 1.4 (docs/plans/gl14-plan.md 3.5; table 6.15, GL_TEXTURE_BIT as
      * the bound objects' parameters, attrib.c): set by tex.c's packages */
     GLfloat lod_bias;               /* GL_TEXTURE_LOD_BIAS: 0 (3.8.8, version 14 only; WP2) */
     GLboolean gen_mipmap;           /* GL_GENERATE_MIPMAP: GL_FALSE (3.8.8; WP6) */

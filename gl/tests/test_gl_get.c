@@ -6,8 +6,11 @@
  * glGetBooleanv (its count exactly, its initial value, the conversions of
  * 6.1.2), every enable also through glIsEnabled, glEnable and glDisable;
  * a scan of every enum value for names gl/ answers beyond the table; then
- * the exceptions' behaviour: colour index (E1) and the accumulation buffer
- * (E2).
+ * the walk and the scan once more as the guest has it (no
+ * GL_OPT_EXT_TEST: a later version's or a pending row's name unanswered);
+ * then the exceptions' behaviour: colour index (E1) and the accumulation
+ * buffer (E2). The rows are GL 1.1's and those of 1.2, 1.3 and 1.4 by
+ * their versions and extension rows (gettab.h).
  *
  * The names of the packages not merged yet (gettab.h GT_OPEN_OWNERS) may
  * be unanswered: counted and printed as handed over to their package.
@@ -226,7 +229,7 @@ static void scan(void)
     static const GLenum ext[] = {
         GL_ACTIVE_TEXTURE_ARB, GL_CLIENT_ACTIVE_TEXTURE_ARB, GL_MAX_TEXTURE_UNITS_ARB, GL_FOG_DISTANCE_MODE_NV,
         GL_ARRAY_ELEMENT_LOCK_FIRST_EXT, GL_ARRAY_ELEMENT_LOCK_COUNT_EXT, GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT,
-        GL_MAX_TEXTURE_LOD_BIAS_EXT, GL_TEXTURE_BINDING_CUBE_MAP_ARB, GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB,
+        GL_TEXTURE_BINDING_CUBE_MAP_ARB, GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB,
         GL_TEXTURE_CUBE_MAP_ARB, GL_RESCALE_NORMAL_EXT,
     };
     /* GL_EXT_texture3D's names are GL 1.2's (its row, pending or reported) */
@@ -483,6 +486,16 @@ int main(void)
     errors();
     conversions();
     accumulation();
+    scan();
+    teardown();
+    /* as the guest has it (docs/plans/gl14-plan.md WP8): without
+     * GL_OPT_EXT_TEST only the reported version and rows are in force, and
+     * a name of a later version or of a pending row has no answer (walk
+     * counts it, scan flags any answer outside the rows in force) */
+    setup_opts = 0;
+    CHECK(setup(W, H, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    printf("test_gl_get: as reported (GL_VERSION \"%s\"):\n", (const char *)G(GetString)(GL_VERSION));
+    walk();
     scan();
     teardown();
     /* without GL_OPT_EXT_TEST (the guest) the reported limits answer (no

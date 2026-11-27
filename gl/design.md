@@ -1298,8 +1298,8 @@ step of `GL_CORE_REPORTED` is a commit of `caps.c` alone. A later
 version's limits answer only while it is in force (`limit_core`), and an
 extension's limits while its row or the version that took it is
 (`limit_taken`: `GL_MAX_TEXTURE_UNITS` by multitexture,
-`GL_MAX_CUBE_MAP_TEXTURE_SIZE` by cube maps, the anisotropy and LOD bias
-maxima by their rows), its
+`GL_MAX_CUBE_MAP_TEXTURE_SIZE` by cube maps, the anisotropy maximum by
+its row, `GL_MAX_TEXTURE_LOD_BIAS` by its row or 1.4), its
 enums and caps likewise (`gl_cap_index` maps `GL_TEXTURE_3D` at 1.2,
 the multisample enables at 1.3); an entry not built is a stub that logs
 (section 7).

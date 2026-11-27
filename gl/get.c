@@ -7,8 +7,9 @@
  * name nothing answers is GL_INVALID_ENUM and one log line.
  *
  * gl/tests/gettab.h lists every glGet and glIsEnabled name of GL 1.1's
- * state tables (6.5-6.21), then GL 1.2's and 1.3's (each row with its
- * version), with its count, conversion and initial value;
+ * state tables (6.5-6.21), then GL 1.2's, 1.3's and 1.4's (each row with
+ * its version and, for 1.4's, the extension row that also brings it),
+ * with its count, conversion and initial value;
  * test_gl_get.c and the scene basic/get-all walk it
  * (docs/history/plans/gl11-plan.md WP9).
  */
@@ -93,7 +94,7 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
     case GL_ALPHA_TEST_REF: gl_set1(r, GL_K_COLOR, s->alpha_ref); return 1;
     case GL_BLEND_SRC: gl_set1(r, GL_K_ENUM, s->blend_src); return 1;
     case GL_BLEND_DST: gl_set1(r, GL_K_ENUM, s->blend_dst); return 1;
-    /* GL 1.4's blending (4.1.7, table 6.21) while its feature is in force:
+    /* GL 1.4's blending (4.1.7, table 6.18) while its feature is in force:
      * the constant colour, the equation (either equation row), the factor
      * pairs apart (GL_BLEND_SRC and _DST are the colour pair) */
     case GL_BLEND_COLOR:
@@ -176,7 +177,7 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         if (!gl_caps_has_ext("GL_NV_fog_distance")) break;
         gl_set1(r, GL_K_ENUM, s->fog_dist);
         return 1;
-    case GL_FOG_COORDINATE_SOURCE:      /* GL 1.4 table 6.8 */
+    case GL_FOG_COORDINATE_SOURCE:      /* GL 1.4 table 6.9 */
         if (!gl_has_fogcoord()) break;
         gl_set1(r, GL_K_ENUM, s->fog_src);
         return 1;
@@ -225,7 +226,7 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
         if (!gl_caps_core(13)) break;
         gl_set1(r, GL_K_ENUM, s->hint_tex_compression);
         return 1;
-    case GL_GENERATE_MIPMAP_HINT:       /* GL 1.4 (table 6.29; GL_SGIS_generate_mipmap) */
+    case GL_GENERATE_MIPMAP_HINT:       /* GL 1.4 (table 6.26; GL_SGIS_generate_mipmap) */
         if (!gl_has_genmip()) break;
         gl_set1(r, GL_K_ENUM, s->hint_genmip);
         return 1;

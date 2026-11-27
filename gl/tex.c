@@ -538,7 +538,7 @@ static struct gl_texobj *obj_new(GLuint name)
     t->max_level = 1000;                        /* GL_SGIS_texture_lod: every level, no clamp */
     t->min_lod = -1000.0f;
     t->max_lod = 1000.0f;
-    /* GL 1.4 (table 6.16; docs/plans/gl14-plan.md 3.5): TEXTURE_LOD_BIAS 0,
+    /* GL 1.4 (table 6.15; docs/plans/gl14-plan.md 3.5): TEXTURE_LOD_BIAS 0,
      * GENERATE_MIPMAP false (zeroed), DEPTH_TEXTURE_MODE luminance,
      * TEXTURE_COMPARE_MODE none, TEXTURE_COMPARE_FUNC lequal */
     t->depth_mode = GL_LUMINANCE;
@@ -1772,16 +1772,16 @@ static int tex_param_get(struct gl_context *c, GLenum target, GLenum pname, GLfl
              : pname == GL_TEXTURE_MIN_LOD ? t->min_lod : t->max_lod;
         *is_enum = 0;
         return 1;
-    case GL_TEXTURE_LOD_BIAS:           /* GL 1.4 (table 6.16): as given */
+    case GL_TEXTURE_LOD_BIAS:           /* GL 1.4 (table 6.15): as given */
         if (!gl_caps_core(14)) break;
         v[0] = t->lod_bias;
         *is_enum = 0;
         return 1;
-    case GL_GENERATE_MIPMAP:            /* GL 1.4 (table 6.16): a boolean */
+    case GL_GENERATE_MIPMAP:            /* GL 1.4 (table 6.15): a boolean */
         if (!gl_has_genmip()) break;
         v[0] = t->gen_mipmap ? 1.0f : 0.0f;
         return 1;
-    case GL_DEPTH_TEXTURE_MODE:         /* GL 1.4 (table 6.16): enums */
+    case GL_DEPTH_TEXTURE_MODE:         /* GL 1.4 (table 6.15): enums */
         if (!gl_has_depth_tex()) break;
         v[0] = (GLfloat)t->depth_mode;
         return 1;
