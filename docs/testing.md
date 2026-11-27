@@ -540,7 +540,11 @@ arguments starts with `g3d3d`, the 3D texture storage probe
 its `nearest` part samples through the ZF32 TIC on colour kinds on
 purpose, so the core logs TRAP_TEXTURE STORAGE_TYPE_MISMATCH lines there
 and the probe counts them; `docs/hw/3d.md` "Depth compare",
-`docs/hw/2d.md` "Formats and conversions").
+`docs/hw/2d.md` "Formats and conversions"), then `ggenmip`, the 2D
+engine's 2:1 reduction probe of mipmap generation (`build/gl-gpu
+ggenmip [fmt=F] [mode=M] [time]` alone; 74 checks; its RG8 chain is
+refused by the engine on purpose, so the core logs two DATA_ERROR
+INVALID_ENUM lines there; `docs/hw/2d.md` "Stretched blits").
 
 **Configurations.** No argument runs every group in three configurations
 (64x48 and 67x53 BGRA8 with depth 24 / stencil 8 asked, 67x53 B5G6R5
