@@ -326,10 +326,12 @@ The whole run with gl-gpu's 29110 checks (the probes `g3d3d` and
 the S3TC and multisample rows and the twelve pixel formats). With GL
 1.4's depth compare in the generators: `shader-gpu ff` 82184 checks
 (4750 vertex and 27043 pixel program runs, 4033 linked chains), `nv50`
-3051 program runs plus 24 linked draws, and `gl-gpu` without arguments
-(`g3d3d`, `gdxt`, `gdepth` with its deliberate traps, then every group
-in every configuration) 31282 checks, each 0 failures (card B,
-2026-11-26, `GL_VERSION` 1.3.0 on branch gl14).
+3051 program runs plus 24 linked draws, each 0 failures (card B,
+2026-11-26, `GL_VERSION` 1.3.0 on branch gl14); `gl-gpu` without
+arguments (`g3d3d`, `gdxt`, `gdepth` with its deliberate traps, `ggenmip`
+with its refused RG8 chain, then every group in every configuration, GL
+1.4's mipmap generation among them) 35403 checks, 0 failures (card B,
+2026-11-27, `GL_VERSION` 1.3.0 on branch gl14).
 
 ### 2.3 nv50tool
 
@@ -566,7 +568,10 @@ run the same way, the extra configurations only when `tex`, `aniso`,
 ...]` runs one FSAA level only, `msaa:N [group ...]` one format level,
 and `msprobe [N] [part]` only the multisample probe (`a2c`, `a2one`,
 `mask`, `batch`, `smooth`, `points`, `time`: `docs/hw/3d.md` "In
-OpenGL"). Under a forced FSAA the models cover each sample at
+OpenGL"); `gmtime` times GL 1.4's mipmap generation through gl/ (images
+and 16 x 16 sub-images of 256, 512 and 1024 a side in RGBA8, LA8, DXT5
+and RGB DXT1, with and without `GL_GENERATE_MIPMAP`, to `glFinish`; info
+lines only). Under a forced FSAA the models cover each sample at
 core/msaa.h's positions (`gls.ms`: triangles, rectangles, lines as GL
 1.3's multisample rectangles, clip planes, the fog floor; varyings at the
 pixel's centre; a textured triangle's pixels whose samples reach past an

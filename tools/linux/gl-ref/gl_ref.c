@@ -283,6 +283,12 @@ static const struct { const char *scene, *why; } known[] = {
       "(as spec/fog fog after the colour sum: the highlight)" },
     { "fogcoord/bitmap ", "Mesa does not fog a bitmap's fragments at the raster distance (as bitmap/fog); 1.4 3.7 "
       "and 3.6.4: the fog coordinate is the raster distance" },
+    { "genmip/3d glTex", "Mesa's 3D mipmap reduction lies up to 11/8 of a step off the 2 x 2 x 2 box mean (a "
+      "level's texels as llvmpipe filters them, rounded per stage); gl/ rounds the mean, within half a step" },
+    { "genmip/attrib GL_TEXTURE_BIT", "Mesa's glPopAttrib(GL_TEXTURE_BIT) leaves the bound object's GL_GENERATE_MIPMAP "
+      "as it was set after the push (a texture bound and not drawn with); 1.4 table 6.16: texture" },
+    { "genmip/attrib GL_HINT_BIT", "Mesa's pop of GL_HINT_BIT does not restore GL_GENERATE_MIPMAP_HINT (attrib.c "
+      "lists the other hints); 1.4 table 6.29: hint" },
 };
 
 /* the same in the multisample objects only (configurations named "msaa";

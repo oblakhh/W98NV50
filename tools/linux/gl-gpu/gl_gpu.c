@@ -70,6 +70,11 @@
  *                                         gl/'s mipmap generation; no GL),
  *                                         which a run without arguments
  *                                         runs fourth
+ *   build/gl-gpu gmtime                   only the timing of GL 1.4's
+ *                                         mipmap generation through gl/
+ *                                         (images and sub-images with and
+ *                                         without GL_GENERATE_MIPMAP; info
+ *                                         lines)
  *
  * The GL is opened with GL_OPT_EXT_TEST (gl/gl_os.h): the extensions
  * caps.c has implemented but does not report yet give their entries and
@@ -326,6 +331,73 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
  * surface at an offset, three rectangles, one clipped by the destination.
  * The reference is the same picture read back with glReadPixels (which
  * the read scenes check against the model). */
+/* `gmtime`: what GL 1.4's mipmap generation costs through gl/ (genmip.c;
+ * docs/plans/gl14-plan.md WP6): glTexImage2D of each size and storage, and
+ * a 16 x 16 glTexSubImage2D into its base level, without and with
+ * GL_GENERATE_MIPMAP, each timed to glFinish (the least of three); info
+ * lines, nothing judged */
+static void genmip_time(void)
+{
+    static const struct { GLint internal; GLenum fmt; u32 nc; const char *name; } fm[4] = {
+        { GL_RGBA8, GL_RGBA, 4, "RGBA8 (2D engine)" },
+        { GL_LUMINANCE8_ALPHA8, GL_LUMINANCE_ALPHA, 2, "LA8 (CPU)" },
+        { GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_RGBA, 4, "DXT5 (CPU, encoded)" },
+        { GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_RGB, 3, "RGB DXT1 (CPU, encoded)" },
+    };
+    static const u32 sides[3] = { 256, 512, 1024 };
+    gl_pfn_TexImage2D TexImage2D = (gl_pfn_TexImage2D)gl_entry_table[GL_E_TexImage2D];
+    gl_pfn_TexSubImage2D TexSubImage2D = (gl_pfn_TexSubImage2D)gl_entry_table[GL_E_TexSubImage2D];
+    gl_pfn_TexParameteri TexParameteri = (gl_pfn_TexParameteri)gl_entry_table[GL_E_TexParameteri];
+    gl_pfn_BindTexture BindTexture = (gl_pfn_BindTexture)gl_entry_table[GL_E_BindTexture];
+    gl_pfn_Finish Finish = (gl_pfn_Finish)gl_entry_table[GL_E_Finish];
+    gl_pfn_PixelStorei PixelStorei = (gl_pfn_PixelStorei)gl_entry_table[GL_E_PixelStorei];
+    struct gl_drawable_desc d;
+    struct gl_context *c;
+    struct gl_drawable *dr;
+    u8 *img;
+    u32 f, s, i, on, r;
+    memset(&d, 0, sizeof d);
+    d.width = 64;
+    d.height = 48;
+    d.color = GL_DRV_COLOR_BGRA8;
+    d.depth_bits = 24;
+    d.stencil_bits = 8;
+    if (!(c = gl_drv_context_create()) || !(dr = gl_drv_drawable_create(&d)) || gl_drv_make_current(c, dr) ||
+        !(img = (u8 *)malloc(1024u * 1024u * 4u))) {
+        say(0, "gmtime: a context, a drawable, an image");
+        return;
+    }
+    for (i = 0; i < 1024u * 1024u * 4u; i++) img[i] = (u8)((i * 2654435761u) >> 24 ^ (i >> 12));
+    PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    for (f = 0; f < 4; f++)
+        for (s = 0; s < 3; s++) {
+            u64 best[2][2] = { { ~0ull, ~0ull }, { ~0ull, ~0ull } };
+            for (on = 0; on < 2; on++)
+                for (r = 0; r < 3 && !gl_drv_lost(); r++) {
+                    u64 t0;
+                    BindTexture(GL_TEXTURE_2D, 900 + f * 8 + s * 2 + on);
+                    TexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, on ? GL_TRUE : GL_FALSE);
+                    Finish();
+                    t0 = os_time_us();
+                    TexImage2D(GL_TEXTURE_2D, 0, fm[f].internal, (GLsizei)sides[s], (GLsizei)sides[s], 0, fm[f].fmt,
+                               GL_UNSIGNED_BYTE, img);
+                    Finish();
+                    if (os_time_us() - t0 < best[on][0]) best[on][0] = os_time_us() - t0;
+                    t0 = os_time_us();
+                    TexSubImage2D(GL_TEXTURE_2D, 0, 16, 16, 16, 16, fm[f].fmt, GL_UNSIGNED_BYTE, img);
+                    Finish();
+                    if (os_time_us() - t0 < best[on][1]) best[on][1] = os_time_us() - t0;
+                }
+            printf("gl-gpu: info gmtime %s %ux%u: glTexImage2D %u us, with GL_GENERATE_MIPMAP %u us; a 16x16 "
+                   "glTexSubImage2D %u us, with it %u us (to glFinish, the least of three)\n", fm[f].name, sides[s],
+                   sides[s], (u32)best[0][0], (u32)best[1][0], (u32)best[0][1], (u32)best[1][1]);
+        }
+    free(img);
+    gl_drv_make_current(NULL, NULL);
+    gl_drv_drawable_destroy(dr);
+    gl_drv_context_destroy(c);
+}
+
 static void present(void)
 {
     static GLubyte rd[64 * 48 * 4];
@@ -480,6 +552,14 @@ int main(int argc, char **argv)
     if (argc >= 2 && !strcmp(argv[1], "msprobe")) {
         msprobe_run(argc - 2, argv + 2, &checks, &fails, &forced_fsaa);
         if (gl_drv_lost()) say(0, "the channel hung (the hang dump is above)");
+        gl_drv_close();
+        nv50_core_close(&core);
+        printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);
+        return fails ? 1 : 0;
+    }
+    /* gmtime: the mipmap generation's cost (genmip_time) */
+    if (argc >= 2 && !strcmp(argv[1], "gmtime")) {
+        genmip_time();
         gl_drv_close();
         nv50_core_close(&core);
         printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);

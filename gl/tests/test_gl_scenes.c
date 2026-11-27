@@ -66,7 +66,13 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      "scolor/state ", "scolor/attrib ", "scolor/list compiled", "scolor/list glCallList",
                                      "scolor/list glSecondaryColorPointer", "scolor/immediate glArrayElement",
                                      "scolor/interleaved glInterleavedArrays", "fogcoord/state ", "fogcoord/attrib ",
-                                     "fogcoord/list compiled", "fogcoord/list glCallList", "fogcoord/rasterpos " };
+                                     "fogcoord/list compiled", "fogcoord/list glCallList", "fogcoord/rasterpos ",
+                                     /* WP6's: every level read back through the fake's 2D engine (its bilinear
+                                      * reduction by the card's rule) and the CPU's (the pictures not) */
+                                     "genmip/state ", "genmip/2d GL_", "genmip/2d glTexImage2D", "genmip/1d ",
+                                     "genmip/3d ", "genmip/cube ", "genmip/subimage ", "genmip/copy ",
+                                     "genmip/base-level ", "genmip/npot-chain ", "genmip/s3tc ", "genmip/proxy ",
+                                     "genmip/flag-off GL_", "genmip/flag-off glTex", "genmip/attrib ", "genmip/list " };
 
 static void print(void *ctx, const char *line)
 {
