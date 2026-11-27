@@ -26,10 +26,11 @@
  *   blit, FILTER_BILINEAR | ORIGIN_CORNER, DU and DV 2 (1 along a
  *   dimension already 1), the source origin half a step in, on the
  *   level's own block-linear surface (RGBA8_UNORM, RGBX8_UNORM, R8_UNORM
- *   for luminance, alpha and intensity), after GRAPH_SERIALIZE (the draws
- *   queued before read the old levels), in order with everything else on
- *   the channel: no wait. Each texel is within half a step of the 2 x 2
- *   (2 x 1) box mean (H8: docs/hw/2d.md "Stretched blits"; gl-gpu
+ *   for luminance, alpha and intensity, R32_FLOAT for GL 1.4's depth
+ *   textures), after GRAPH_SERIALIZE (the draws queued before read the old
+ *   levels), in order with everything else on the channel: no wait. Each
+ *   texel is within half a step of the 2 x 2 (2 x 1) box mean, a depth
+ *   within 2.98e-8 of it (H8: docs/hw/2d.md "Stretched blits"; gl-gpu
  *   ggenmip, card B, 2026-11-27);
  * - the CPU (cpu_chain) for 3D textures (2 x 2 x 2), luminance-alpha (the
  *   2D engine refuses RG8_UNORM, H8) and the S3TC storages: the base
@@ -37,9 +38,10 @@
  *   (gl_tex_get_rows: a GPU wait), the S3TC blocks decoded by the card's
  *   rule (dxtc.c; glCompressedTexImage2D's blocks from the client's
  *   memory), each level the rounded box mean of the one before in
- *   process memory (a byte of a texel at a time: every storage's
- *   components are bytes), uploaded as the image commands upload (S3TC
- *   levels encoded again, texcomp.c gl_tc_put_rgba).
+ *   process memory (a byte of a texel at a time: every colour storage's
+ *   components are bytes; a depth texel's float the mean in doubles
+ *   rounded to a float, under gl_genmip_path 1), uploaded as the image
+ *   commands upload (S3TC levels encoded again, texcomp.c gl_tc_put_rgba).
  * GL_GENERATE_MIPMAP_HINT is kept and answered (state.c, get.c) and chooses
  * nothing (D12): both paths are 2 x 2 box filters, 3.8.8's recommendation.
  *
@@ -75,6 +77,7 @@ static u32 gpu_format(const struct gl_texobj *t, u32 th)
     case GL_TH_RGBA8: return NV_G80_SURFACE_FORMAT_RGBA8_UNORM;
     case GL_TH_RGBX8: return NV_G80_SURFACE_FORMAT_RGBX8_UNORM;    /* its X byte written 0, never read (TIC alpha ONE) */
     case GL_TH_L8: case GL_TH_A8: case GL_TH_I8: return NV_G80_SURFACE_FORMAT_R8_UNORM;
+    case GL_TH_Z32F: return NV_G80_SURFACE_FORMAT_R32_FLOAT;      /* GL 1.4's depth textures (H8) */
     }
     return 0;                           /* LA8 (RG8_UNORM refused), the S3TC storages */
 }
@@ -151,6 +154,26 @@ static void reduce(const u8 *s, u32 sw, u32 sh, u32 sd, u8 *o, u32 w, u32 h, u32
                 }
 }
 
+/* the same for a level of 32-bit floats (GL 1.4's depth textures): each
+ * the mean of its 2 x 2 x 2 (fewer along a dimension already 1) in
+ * doubles, rounded to a float */
+static void reduce_f(const u8 *s, u32 sw, u32 sh, u32 sd, u8 *o, u32 w, u32 h, u32 d)
+{
+    u32 fx = sw / w, fy = sh / h, fz = sd / d, n = fx * fy * fz, x, y, z, i, j, m;
+    const float *sf = (const float *)(const void *)s;
+    float *of = (float *)(void *)o;
+    for (z = 0; z < d; z++)
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++) {
+                double sum = 0.0;
+                for (m = 0; m < fz; m++)
+                    for (j = 0; j < fy; j++)
+                        for (i = 0; i < fx; i++)
+                            sum += sf[((u64)(z * fz + m) * sh + y * fy + j) * sw + x * fx + i];
+                *of++ = (float)(sum / (double)n);
+            }
+}
+
 /* rows of a level in memory to the upload (w texels of the storage, or of
  * RGBA for the encoder, `pitch` bytes a row) */
 struct mem_rows {
@@ -176,6 +199,7 @@ static const char *th_name(u32 th)
     case GL_TH_DXT1_RGB: return "RGB DXT1";
     case GL_TH_DXT1: return "RGBA DXT1";
     case GL_TH_DXT3: return "DXT3";
+    case GL_TH_Z32F: return "depth";
     default: return "DXT5";
     }
 }
@@ -227,7 +251,8 @@ static void cpu_chain(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 bas
         u32 k = l - base, sw = mini(w, k - 1), sh = mini(h, k - 1), sd = three ? mini(d, k - 1) : 1u;
         u32 lw = mini(w, k), lh = mini(h, k), ld = three ? mini(d, k) : 1u;
         struct mem_rows m;
-        reduce(s, sw, sh, sd, o, lw, lh, ld, b);
+        if (hw == GL_TH_Z32F) reduce_f(s, sw, sh, sd, o, lw, lh, ld);
+        else reduce(s, sw, sh, sd, o, lw, lh, ld, b);
         m.pitch = lw * b;
         for (z = 0; z < ld && ok; z++) {
             m.img = o + (u64)z * lw * lh * b;

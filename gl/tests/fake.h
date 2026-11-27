@@ -19,11 +19,13 @@
  * MSAA_MASK(0) has (docs/history/plans/msaa-plan.md WP2: not measured on the card,
  * where gl/ and the HAL clear under every sample), and the 2D
  * engine's bilinear blit (the multisample resolve, and GL 1.4's 2:1
- * mipmap reduction of RGBA8, RGBX8 and R8 levels: 32.32 steps and origin,
- * corner origin, the four nearest texel centres weighted, clamped at the
- * edges, an 8-bit channel at weights of quarters by the card's rounding,
- * docs/hw/2d.md "Stretched blits"; RG8 refused as the card refuses it) is
- * carried out. Nothing else is drawn; but every draw's vertex fetch is
+ * mipmap reduction of RGBA8, RGBX8, R8 and R32_FLOAT levels: 32.32 steps
+ * and origin, corner origin, the four nearest texel centres weighted,
+ * clamped at the edges, an 8-bit channel at weights of quarters by the
+ * card's rounding, a float the mean rounded to a float, docs/hw/2d.md
+ * "Stretched blits"; RG8 refused as the card refuses it) is carried out,
+ * and GL 1.4's depth copy (a Z32_S8_X24 element as RG32_FLOAT into an
+ * R32_FLOAT level: its depth float, H5). Nothing else is drawn; but every draw's vertex fetch is
  * carried out (fake_draw): what each of the 16 attributes delivers for
  * each vertex the draw takes, from the arrays and constants the methods
  * bound, as docs/hw/3d.md and Mesa's nv50_vbo.c describe the fetch.

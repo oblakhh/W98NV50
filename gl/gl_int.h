@@ -424,17 +424,20 @@ struct gl_arr_copy {
 #define GL_TIC_N       2048         /* TIC entries (g3d.h G3D_TXC_SIZE: 2048 of each) */
 #define GL_TSC_N       2048
 
-/* GL's base internal formats (GL 1.1 table 3.15) */
+/* GL's base internal formats (GL 1.1 table 3.15; GL 1.4's DEPTH_COMPONENT,
+ * 3.8.1, while gl_has_depth_tex) */
 enum gl_base { GL_BASE_NONE = 0, GL_BASE_ALPHA, GL_BASE_LUMINANCE, GL_BASE_LUMINANCE_ALPHA, GL_BASE_INTENSITY,
-               GL_BASE_RGB, GL_BASE_RGBA, GL_BASE_COUNT };
+               GL_BASE_RGB, GL_BASE_RGBA, GL_BASE_DEPTH, GL_BASE_COUNT };
 /* what a texel is stored as (tex.c gl_tex_fmt): RGBA and RGB bytes (RGB with
  * alpha read as one), and one or two bytes for the luminance, alpha and
  * intensity formats, sampled through the TIC's swizzles; then the S3TC
  * block storages (docs/history/plans/s3tc-plan.md 3.4: RGB DXT1 with alpha read as
- * one, RGBA DXT1, DXT3, DXT5), 4x4 texels a block, which no level takes
- * before the plan's WP2 */
+ * one, RGBA DXT1, DXT3, DXT5), 4x4 texels a block; then GL 1.4's depth
+ * textures as 32-bit floats whatever resolution is asked
+ * (docs/plans/gl14-plan.md D7: G3D_TF_Z32F, R32_FLOAT in kind 0x70, the
+ * depth mode a TIC swizzle) */
 enum gl_th { GL_TH_RGBA8 = 0, GL_TH_RGBX8, GL_TH_L8, GL_TH_A8, GL_TH_I8, GL_TH_LA8,
-             GL_TH_DXT1_RGB, GL_TH_DXT1, GL_TH_DXT3, GL_TH_DXT5, GL_TH_COUNT };
+             GL_TH_DXT1_RGB, GL_TH_DXT1, GL_TH_DXT3, GL_TH_DXT5, GL_TH_Z32F, GL_TH_COUNT };
 /* a storage's block: 4 (texels a side) for the DXT storages, 1 for the others */
 static __inline u32 gl_th_block(u32 th)
 {
@@ -623,6 +626,8 @@ struct gl_context {
     } stat;
     u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */
     u8 unit_3d[GL_TEX_UNITS];       /* it samples its 3D texture (GL 1.2: before 2D, after the cube map) */
+    u8 unit_shadow[GL_TEX_UNITS];   /* it compares (GL 1.4 3.8.14: a depth texture under GL_COMPARE_R_TO_TEXTURE):
+                                     * the key's ff_tss.shadow and the TSC's compare, in step */
     struct gl_texobj *unit_obj[GL_TEX_UNITS];    /* the texture it samples (gl_tex_touch), NULL: none */
     /* ---- the GL 1.1 completion's state (docs/history/plans/gl11-plan.md 3.2),
      * each with its attribute group and initial value (context.c) */
@@ -1488,9 +1493,15 @@ void gl_tex_defer_free(struct gl_bo *bo, u32 batch);
 int  gl_tex_context_init(struct gl_context *c, struct gl_texns *ns);
 void gl_tex_context_fini(struct gl_context *c);
 /* the units' TIC/TSC entries before a draw; GL_D_PROG in c->dirty when
- * what a unit samples changes (unit_on, unit_base). 0: nothing can be
- * drawn (lost) */
+ * what a unit samples changes (unit_on, unit_base: a depth texture's is
+ * its GL_DEPTH_TEXTURE_MODE's, unit_shadow). 0: nothing can be drawn
+ * (lost) */
 int  gl_tex_validate(struct gl_context *c);
+/* GL 1.4 3.8.14, before gl_validate (gl_ffmap_needs): may unit u compare,
+ * i.e. does the texture its enables name have a depth base level and
+ * GL_TEXTURE_COMPARE_MODE GL_COMPARE_R_TO_TEXTURE (its completeness aside):
+ * its r then reaches the program */
+int  gl_tex_unit_compares(const struct gl_context *c, u32 u);
 /* the units' TIC entries are read by the batch being written (again: a kick
  * between gl_tex_validate and the draw starts a new batch) */
 void gl_tex_touch(struct gl_context *c);
@@ -1515,7 +1526,8 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s);
 #define GL_NEED_NORMAL   0x01u
 #define GL_NEED_SCOLOR   0x02u              /* GL 1.4's secondary colour: GL_COLOR_SUM without lighting (3.9) */
 #define GL_NEED_FOG      0x04u              /* GL 1.4's fog coordinate: fog from GL_FOG_COORDINATE (3.10) */
-#define GL_NEED_TC4(u)   (0x10u << (u))     /* unit u's r and q: generation, its texture matrix */
+#define GL_NEED_TC4(u)   (0x10u << (u))     /* unit u's r and q: generation, its texture matrix, a cube map, a
+                                             * 3D texture, a depth compare (GL 1.4 3.8.14: r is the reference) */
 u32  gl_ffmap_needs(const struct gl_context *c);
 /* the draw's units whose coordinates may have a q other than 1 (imm.c,
  * arrays.c), before gl_validate: the keys project them */

@@ -31,7 +31,25 @@
  * texture with GL 1.4's GL_GENERATE_MIPMAP on generates the levels below
  * it (genmip.c, from the level as the copy left it).
  *
- * glGetTexImage (6.1.4): the level copied raw by the 2D engine from its
+ * GL 1.4's depth textures (3.8.2; docs/plans/gl14-plan.md WP7): a copy
+ * into a depth level (glCopyTexImage1D/2D of a depth internal format,
+ * glCopyTexSubImage1D/2D into a depth level; GL_INVALID_OPERATION while
+ * the pixel format has no depth buffer) takes the depth buffer as
+ * glCopyPixels(GL_DEPTH) would read it: GL_DEPTH_SCALE and _BIAS, then
+ * clamped to [0, 1]. Two paths: the 2D engine's copy of the Z32_S8_X24
+ * buffer (kind 0x60, tile mode 0) taken as RG32_FLOAT into the level as
+ * R32_FLOAT, the rows reversed as the colour blit's (H5: the depth floats
+ * bit for bit, docs/hw/2d.md "Formats and conversions"), for a
+ * single-sampled drawable under the identity transfer (the depths the
+ * buffer holds lie in [0, 1]: the clamp changes nothing); else the
+ * read-back: the rows by M2MF as glReadPixels reads them (fb.c
+ * gl_fb_read_zs: under forced FSAA or a pixel format's samples the mean of
+ * a pixel's samples), scaled, biased, clamped and uploaded.
+ *
+ * glGetTexImage (6.1.4; of a depth level GL 1.4's letter, the plan's D9:
+ * GL_DEPTH_COMPONENT is no format of it, GL_INVALID_ENUM, and a colour
+ * format of a depth level is GL_INVALID_OPERATION, Mesa's and
+ * GL_ARB_depth_texture's rule): the level copied raw by the 2D engine from its
  * chain into the staging buffer in bands (tex.c gl_tex_get_rows; a 3D
  * level slice by slice, each the source at its offset: a source layer
  * other than 0 is a DATA_ERROR on the card, pushbuf/g3d_tex.h), its
@@ -48,7 +66,9 @@
  * defined), the internal format as given (1 for a level not defined),
  * the border, and the component sizes of the storage gl/ keeps the base
  * format in (8 bits for every component it has; 4 for an S3TC level, as
- * Mesa answers for its S3TC formats); GL 1.3's GL_TEXTURE_COMPRESSED (true
+ * Mesa answers for its S3TC formats; GL 1.4's GL_TEXTURE_DEPTH_SIZE 32 for
+ * a depth level, D7, else 0, and a depth level's colour sizes 0); GL 1.3's
+ * GL_TEXTURE_COMPRESSED (true
  * for a level of S3TC blocks, texcomp.c) and GL_TEXTURE_COMPRESSED_IMAGE_SIZE
  * (its blocks' bytes; GL_INVALID_OPERATION on a proxy and on an
  * uncompressed level).
@@ -276,6 +296,99 @@ static void copy_blit(struct gl_drawable *dr, struct gl_texobj *t, u32 fc, u32 l
     gl_scr.tex_flush = 1;
 }
 
+/* ------------------------------------------------------------ copies from the depth buffer (GL 1.4) */
+
+/* a band of depths read back (fb.c gl_fb_read_zs: n rows of w, the lowest
+ * first) as the level's floats, after GL_DEPTH_SCALE and _BIAS and the
+ * clamp to [0, 1] (3.8.2: glCopyPixels' transfer, then 3.8.1's clamp; a
+ * NaN 0) */
+struct z_rows {
+    const GLfloat *z;
+    u32 w, xfer;
+    GLfloat scale, bias;
+};
+
+static void z_row(void *ctx, u32 r, u8 *dst)
+{
+    const struct z_rows *k = (const struct z_rows *)ctx;
+    const GLfloat *s = k->z + (u64)r * k->w;
+    GLfloat *o = (GLfloat *)(void *)dst;
+    u32 i;
+    for (i = 0; i < k->w; i++) {
+        GLfloat v = s[i];
+        if (k->xfer) v = v * k->scale + k->bias;
+        o[i] = v > 0.0f ? (v < 1.0f ? v : 1.0f) : 0.0f;
+    }
+}
+
+#define Z_BAND_BYTES (256u << 10)           /* depths a read-back band carries */
+
+/* the read-back path: window rows [g0, g1) x columns [x0, x0 + w) of the
+ * depth buffer to texels (tx, ty) .. of level l of face fc */
+static void zcopy_readback(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 tx, u32 ty, u32 x0, u32 g0,
+                           u32 g1, u32 w)
+{
+    struct z_rows k;
+    u32 band = Z_BAND_BYTES / (w * 4u), g, n;
+    GLfloat *buf;
+    if (!band) band = 1;
+    if (band > g1 - g0) band = g1 - g0;
+    if (!(buf = (GLfloat *)gl_alloc(w * band * 4u))) {
+        gl_error(c, GL_OUT_OF_MEMORY);
+        return;
+    }
+    k.z = buf;
+    k.w = w;
+    k.scale = c->st.xfer.depth_scale;
+    k.bias = c->st.xfer.depth_bias;
+    k.xfer = k.scale != 1.0f || k.bias != 0.0f;
+    for (g = g0; g < g1; g += n) {
+        n = g1 - g < band ? g1 - g : band;
+        if (gl_fb_read_zs(c, (GLint)x0, (GLint)g, w, n, buf, NULL)) break;     /* lost */
+        if (gl_tex_put_rows(t, fc, l, 0, tx, ty + (g - g0), w, n, z_row, &k)) break;
+    }
+    gl_free(buf);
+}
+
+/* The 2D engine's path (H5, docs/hw/2d.md "Formats and conversions"): the
+ * Z32_S8_X24_FLOAT buffer (kind 0x60, tile mode 0) as an RG32_FLOAT
+ * source, the depth level as an R32_FLOAT destination: the R of each
+ * element, the depth float, bit for bit; the rows reversed as copy_blit
+ * reverses them (DV_DY -1 from the rectangle's top row, ORIGIN_CENTER),
+ * in order on the channel after GRAPH_SERIALIZE, no wait */
+static void zcopy_blit(struct gl_drawable *dr, struct gl_texobj *t, u32 fc, u32 l, u32 tx, u32 ty, u32 x0, u32 g0,
+                       u32 g1, u32 w)
+{
+    struct g3d_tex_level lv;
+    struct pb *p = gl_scr.pb;
+    u32 off = gl_tex_level_of(t, fc, l, &lv), top = dr->d.height - g1;
+    pb_space(p, 2 + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_CTL_WORDS);
+    pb_method1(p, S3D, NV50_3D_GRAPH_SERIALIZE, 0);    /* the draws before have written the depths */
+    pb_nv50_2d_surface_tiled(p, 0, t->bo.gpu + off, lv.tile_mode, lv.bx, lv.by, NV_G80_SURFACE_FORMAT_R32_FLOAT);
+    pb_nv50_2d_surface_tiled(p, 1, dr->zeta.gpu, 0, dr->d.width, dr->d.height, NV_G80_SURFACE_FORMAT_RG32_FLOAT);
+    pb_nv50_2d_blit_ctl(p, NV50_2D_BLIT_CONTROL_FILTER_POINT_SAMPLE | NV50_2D_BLIT_CONTROL_ORIGIN_CENTER, tx, ty, w,
+                        g1 - g0, 1, 0, 0xffffffffu, 0, (s32)x0, 0, (s32)(top + (g1 - g0) - 1), 0);
+    t->batch = gl_scr.batch;
+    gl_scr.tex_flush = 1;
+}
+
+/* the 2D engine takes a depth copy: one sample a pixel (forced FSAA and a
+ * pixel format's samples read the samples' mean, as glReadPixels), the
+ * identity transfer */
+static int zblit_ok(const struct gl_context *c)
+{
+    return gl_tex_copy_path != 1 && c->dr->ms <= 1 && c->st.xfer.depth_scale == 1.0f && c->st.xfer.depth_bias == 0.0f;
+}
+
+/* GL 1.4 3.8.2: a copy into a depth level needs a depth buffer, as the
+ * pixel format says (the buffer underneath always has one, fb.c) */
+static int zbuffer_ok(struct gl_context *c)
+{
+    if (!c->dr || c->dr->d.depth_bits) return 1;
+    gl_error_why(c, GL_INVALID_OPERATION, "a copy into a depth texture without a depth buffer");
+    return 0;
+}
+
 /* the blit path takes the copy: RGB or RGBA storage of a 1D or 2D level,
  * no pixel transfer (a 3D slice takes the read-back path: the plan's
  * choice, no second measurement) */
@@ -325,8 +438,14 @@ static void copy_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, 
     if (x1 > (s64)dr->d.width) x1 = dr->d.width;
     if (y1 > (s64)dr->d.height) y1 = dr->d.height;
     if (x1 <= x0 || y1 <= y0) return;
-    gl_fb_resolve(dr);                  /* forced FSAA: the samples into the picture read, once */
     t->version++;
+    if (im->hw == GL_TH_Z32F) {         /* GL 1.4: from the depth buffer (above) */
+        if (zblit_ok(c)) zcopy_blit(dr, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
+        else zcopy_readback(c, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
+        gl_tex_genmip(c, t, fc, l, NULL, 1);   /* GL 1.4 3.8.8 */
+        return;
+    }
+    gl_fb_resolve(dr);                  /* forced FSAA: the samples into the picture read, once */
     if (blit_ok(c, t, im)) copy_blit(dr, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
     else copy_readback(c, dr, t, fc, l, (u32)tx, (u32)ty, (u32)tz, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
     gl_tex_genmip(c, t, fc, l, NULL, 1);       /* GL 1.4 3.8.8: the base level changed (genmip.c) */
@@ -346,11 +465,17 @@ static void copy_image(struct gl_context *c, u32 dims, GLenum target, GLint leve
                        GLsizei w, GLsizei h, GLint border)
 {
     struct gl_tex_target tt;
+    int depth;
     GL_OUTSIDE(c);
     if (!gl_tex_target_of(c, target, dims == 1 ? GL_TT_1D : GL_TT_2D, 0, &tt)) return;
     if (!copy_internal_ok(c, (GLint)internal)) return;
+    /* GL 1.4 3.8.2: a depth format takes the depth buffer (which must be
+     * there), as depth data (3.8.1's pairing and targets: gl_tex_image) */
+    depth = gl_tex_base_of((GLint)internal) == GL_BASE_DEPTH;
+    if (depth && !zbuffer_ok(c)) return;
     /* the level defined as glTexImage defines it, then its texels copied */
-    if (!gl_tex_image(c, dims, target, level, (GLint)internal, w, h, 1, border, GL_RGBA, GL_UNSIGNED_BYTE, NULL))
+    if (!gl_tex_image(c, dims, target, level, (GLint)internal, w, h, 1, border, depth ? GL_DEPTH_COMPONENT : GL_RGBA,
+                      depth ? GL_FLOAT : GL_UNSIGNED_BYTE, NULL))
         return;
     if (border) {                       /* E4: the interior is (x + 1, y + 1) on; a 1D image has no border in t */
         x += 1;
@@ -380,6 +505,7 @@ static void copy_subimage(struct gl_context *c, u32 dims, GLenum target, GLint l
         gl_error(c, GL_INVALID_OPERATION);
         return;
     }
+    if (im->base == GL_BASE_DEPTH && !zbuffer_ok(c)) return;     /* GL 1.4 3.8.2 */
     b = im->border;
     bh = dims == 1 ? 0 : b;
     bd = dims == 3 ? b : 0;
@@ -505,7 +631,12 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
     if (!gl_px_type_ok(c, format, type)) return;   /* GL 1.2's packed types (6.1.4, 3.6.4 table 3.8) */
     t = tt.obj;
     im = gl_tex_image_of(t, tt.face, (u32)level);
-    if (!im->w || !pixels || gl_scr.lost || !gl_scr.pb) return;    /* no image: nothing is written */
+    if (!im->w) return;                 /* no image: nothing is written */
+    if (im->base == GL_BASE_DEPTH) {    /* GL 1.4 (D9): a colour format of a depth level */
+        gl_error_why(c, GL_INVALID_OPERATION, "glGetTexImage of a depth texture in format %x", format);
+        return;
+    }
+    if (!pixels || gl_scr.lost || !gl_scr.pb) return;
     if (!im->in_bo) {
         if (!(t->logged & 8)) {
             t->logged |= 8;
@@ -595,6 +726,10 @@ static int level_param(struct gl_context *c, GLenum target, GLint level, GLenum 
     case GL_TEXTURE_RED_SIZE: case GL_TEXTURE_GREEN_SIZE: case GL_TEXTURE_BLUE_SIZE: case GL_TEXTURE_ALPHA_SIZE:
     case GL_TEXTURE_LUMINANCE_SIZE: case GL_TEXTURE_INTENSITY_SIZE:
         *v = im->w ? comp_size(im->hw, im->base, pname) : 0;
+        return 1;
+    case GL_TEXTURE_DEPTH_SIZE:         /* GL 1.4 (table 6.18): the depth's resolution, 32 bits (D7) */
+        if (!gl_has_depth_tex()) break;
+        *v = im->w && im->base == GL_BASE_DEPTH ? 32 : 0;
         return 1;
     case GL_TEXTURE_COMPRESSED:         /* GL 1.3 (table 6.19; texcomp.c: a level of S3TC blocks) */
         if (!gl_caps_core(13)) break;

@@ -41,6 +41,7 @@ void *fake_cpu(struct fake *f, gpu_addr a)
 
 static u32 bpp_of(u32 fmt)
 {
+    if (fmt == NV_G80_SURFACE_FORMAT_RG32_FLOAT) return 8;  /* GL 1.4's depth copies: a Z32_S8_X24 element (H5) */
     return fmt == NV_G80_SURFACE_FORMAT_B5G6R5_UNORM ? 2 : fmt == NV_G80_SURFACE_FORMAT_R8_UNORM ? 1 : 4;
 }
 
@@ -310,6 +311,22 @@ static void do_blit_bilinear(struct fake *f, u8 *d, int dlin, u32 dpitch, u32 dt
                 xs[a] = x0 + a < 0 ? 0 : x0 + a >= (int)sw ? (int)sw - 1 : x0 + a;
                 ys[a] = y0 + a < 0 ? 0 : y0 + a >= (int)shh ? (int)shh - 1 : y0 + a;
             }
+            if (fmt == NV_G80_SURFACE_FORMAT_R32_FLOAT) {
+                /* a depth level's floats (GL 1.4's mipmaps of depth
+                 * textures): the weighted mean rounded to a float (H8:
+                 * within 2.98e-8 on the card, mostly that) */
+                double acc = 0.0;
+                float r;
+                for (b = 0; b < 2; b++)
+                    for (a = 0; a < 2; a++) {
+                        float v;
+                        memcpy(&v, s + surf_off(!slin, spitch, bpp, (u32)xs[a], (u32)ys[b], sth), 4);
+                        acc += (a ? fu : 1.0 - fu) * (b ? fv : 1.0 - fv) * v;
+                    }
+                r = (float)acc;
+                memcpy(o, &r, 4);
+                continue;
+            }
             for (k = 0; k < (bpp == 4 ? 4u : bpp == 1 ? 1u : 3u); k++) {
                 double acc = 0.0;
                 u32 bits = 8, s4 = 0;
@@ -336,6 +353,13 @@ static void do_blit_bilinear(struct fake *f, u8 *d, int dlin, u32 dpitch, u32 dt
  * alpha 1 from B5G6R5. 0: not such a pair */
 static int convert_px(u32 sf, u32 df, const u8 *s, u8 *d)
 {
+    /* GL 1.4's depth copy (teximage.c zcopy_blit, H5): a Z32_S8_X24
+     * element taken as RG32_FLOAT into an R32_FLOAT level, its first float
+     * (the depth) bit for bit */
+    if (sf == NV_G80_SURFACE_FORMAT_RG32_FLOAT && df == NV_G80_SURFACE_FORMAT_R32_FLOAT) {
+        memcpy(d, s, 4);
+        return 1;
+    }
     if (df != NV_G80_SURFACE_FORMAT_RGBA8_UNORM && df != NV_G80_SURFACE_FORMAT_RGBX8_UNORM) return 0;
     if (sf == NV_G80_SURFACE_FORMAT_BGRA8_UNORM) {
         d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; d[3] = s[3];

@@ -350,7 +350,8 @@ lists and `glGet`. Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` 
   the transfer operations; `GL_COLOR_INDEX` images of every type and
   `GL_BITMAP` become colours through the I_TO_R/G/B/A maps; unsigned
   bytes under an identity transfer take a direct conversion. A border
-  and a sub-image's part on it are skipped like the unpack skips.
+  and a sub-image's part on it are skipped like the unpack skips. GL
+  1.4's depth textures are 32-bit floats (below).
 - 1D textures: a binding a unit and a default object for
   `GL_TEXTURE_1D`, stored as a 2D chain of height 1 and sampled as 2D
   with t clamped to the edge; `glTexImage1D` and `glTexSubImage1D` are
@@ -387,14 +388,17 @@ lists and `glGet`. Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` 
   texels (`docs/hw/3d.md` "OpenGL's conventions"). From B5G6R5 the engine
   expands components by bit replication, not by 4.3.2's rounding, so
   16-bpp drawables take the read-back path. Pixels outside the drawable
-  leave their texels as they were.
+  leave their texels as they were. A depth level copies the depth buffer
+  (below).
 - `glGetTexImage` (6.1.4): the level copied raw by the 2D engine into the
   staging buffer in bands, made RGBA by table 6.1 (a luminance is the
   group's R, as Mesa reads 6.1.4) and packed under the pack state,
-  without pixel transfer (6.1.4 applies none). `glGetTexLevelParameter`
+  without pixel transfer (6.1.4 applies none); a depth level is not read
+  (below). `glGetTexLevelParameter`
   (6.1.3, table 6.18): width and height with the border, the internal
   format as given (1 for a level not defined), the border, 8 bits for
-  each component the base format has.
+  each component the base format has (a depth level: none, and GL 1.4's
+  `GL_TEXTURE_DEPTH_SIZE` 32).
 - Proxies (`GL_PROXY_TEXTURE_1D`/`2D`) record a level the chain could
   hold or zero it; `glPrioritizeTextures` keeps the values and
   `glAreTexturesResident` answers `GL_TRUE` (VRAM only).
@@ -614,15 +618,16 @@ row, `gl_has_genmip`; `genmip.c`, docs/plans/gl14-plan.md WP6, D12):
   without pixels defines them only (their texels are undefined); a base
   level that has no place in the chain generates nothing (logged once a
   texture).
-- *The 2D engine* for RGBA8, RGBX8 and the one-byte storages of 1D, 2D
-  and cube textures: level l + 1 from level l by one bilinear blit
-  (`ORIGIN_CORNER`, DU = DV = 2, 1 along a dimension already 1, the
-  origin half a step in) on the levels' block-linear surfaces as
-  `RGBA8_UNORM`, `RGBX8_UNORM` (its X byte written 0; the TIC reads alpha
-  one) and `R8_UNORM`, after `GRAPH_SERIALIZE`, in order on the channel:
-  no wait. Each texel within half a step of the box mean (H8,
-  `docs/hw/2d.md` "Stretched blits"); the fake reduces by the card's
-  measured rounding (`gl/tests/fake.c`).
+- *The 2D engine* for RGBA8, RGBX8, the one-byte storages of 1D, 2D
+  and cube textures and the depth storage: level l + 1 from level l by
+  one bilinear blit (`ORIGIN_CORNER`, DU = DV = 2, 1 along a dimension
+  already 1, the origin half a step in) on the levels' block-linear
+  surfaces as `RGBA8_UNORM`, `RGBX8_UNORM` (its X byte written 0; the TIC
+  reads alpha one), `R8_UNORM` and `R32_FLOAT`, after `GRAPH_SERIALIZE`,
+  in order on the channel: no wait. Each texel within half a step of the
+  box mean, a depth within 2.98e-8 of it (H8, `docs/hw/2d.md` "Stretched
+  blits"); the fake reduces by the card's measured rounding, a float to
+  the mean rounded (`gl/tests/fake.c`).
 - *The CPU* for 3D textures (2 x 2 x 2), luminance-alpha (the engine
   refuses `RG8_UNORM`) and the S3TC storages: the base level from the
   command's client image (`glTexImage*`, as the upload made it;
@@ -630,12 +635,89 @@ row, `gl_has_genmip`; `genmip.c`, docs/plans/gl14-plan.md WP6, D12):
   read back (`gl_tex_get_rows`, a GPU wait), each level the rounded box
   mean of the one before in process memory, uploaded as an image's rows
   (S3TC levels encoded again by `gl_tc_put_rgba`). `gl_genmip_path` 1
-  takes the CPU always (host tests).
+  takes the CPU always (host tests; a depth level's floats the mean in
+  doubles rounded to a float).
 - A context counts its chains on each path, the CPU's time and the
   read-backs, and logs them at its end; the first CPU chain of a base
   level of 64 K texels or more is logged with its time. The 2D engine
   reduces a 2048 x 2048 RGBA8 chain in 1.4 ms of GPU time (`gl-gpu
   ggenmip time`, card B, 2026-11-27).
+
+**Depth textures and the compare** (GL 1.4 3.8.1, 3.8.2, 3.8.5, 3.8.7,
+3.8.13, 3.8.14, 6.1.3, 6.1.4; `GL_ARB_depth_texture` and
+`GL_SGIX_depth_texture`'s rows, `gl_has_depth_tex`; `GL_ARB_shadow`'s,
+`gl_has_shadow`; `GL_SGIX_shadow`'s, `gl_has_sgix_shadow`; `tex.c`,
+`teximage.c`, `ffmap.c`, docs/plans/gl14-plan.md WP7, D7-D11):
+
+- *Formats and targets*: `GL_DEPTH_COMPONENT` and its 16, 24 and 32 (the
+  SGIX names are the same values) are the base format
+  `GL_DEPTH_COMPONENT` on 1D and 2D textures and their proxies; on a
+  cube map face, a 3D texture or their proxies `GL_INVALID_OPERATION`
+  (3.8.1). A depth texture takes `GL_DEPTH_COMPONENT` data and the other
+  base formats colour data, `GL_INVALID_OPERATION` both ways, in
+  `glTexImage` and `glTexSubImage` alike (`GL_BITMAP` is
+  `GL_INVALID_ENUM`, a packed type `GL_INVALID_OPERATION`). Never
+  compressed.
+- *Storage* (D7): 32-bit floats whatever resolution is asked
+  (`GL_TH_Z32F`: pushbuf's `G3D_TF_Z32F`, an R32_FLOAT TIC in kind 0x70,
+  four bytes a texel copied raw; the ZF32 TIC traps on that kind,
+  `docs/hw/3d.md` "Depth compare"); `GL_TEXTURE_DEPTH_SIZE` 32, the
+  colour sizes 0. A depth image goes through the pixel core's depth
+  unpack: table 2.6's conversion of each type, `GL_DEPTH_SCALE` and
+  `GL_DEPTH_BIAS`, clamped to [0, 1] (3.8.1 "processed exactly as for
+  DrawPixels"), the unpack store as for any image.
+- *Copies* (3.8.2): `glCopyTexImage1D/2D` of a depth format and
+  `glCopyTexSubImage1D/2D` into a depth level take the depth buffer as
+  `glCopyPixels(GL_DEPTH)` reads it, `GL_INVALID_OPERATION` while the
+  pixel format has no depth buffer. On a single-sampled drawable under
+  the identity depth transfer one 2D-engine blit copies the Z32_S8_X24
+  buffer (kind 0x60, tile mode 0) taken as RG32_FLOAT into the level as
+  R32_FLOAT, the rows reversed as the colour blit's (DV_DY -1 from the
+  top row, `ORIGIN_CENTER`): the floats bit for bit, no wait (H5,
+  `docs/hw/2d.md` "Formats and conversions"). Otherwise (forced FSAA or
+  a format's samples, a depth transfer) the read-back: the rows as
+  `glReadPixels` reads them (the mean of a pixel's samples), scaled,
+  biased, clamped and uploaded (`gl_tex_copy_path` 1 takes it always).
+- *Queries*: `glGetTexImage` follows 1.4's 6.1.4 (D9):
+  `GL_DEPTH_COMPONENT` is no format of it, `GL_INVALID_ENUM`, and a
+  colour format of a depth level is `GL_INVALID_OPERATION`, nothing
+  written (`GL_ARB_depth_texture`'s and Mesa's rule).
+- *Parameters*: `GL_DEPTH_TEXTURE_MODE` (`GL_LUMINANCE`, `GL_INTENSITY`,
+  `GL_ALPHA`), `GL_TEXTURE_COMPARE_MODE` (`GL_NONE`,
+  `GL_COMPARE_R_TO_TEXTURE`) and `GL_TEXTURE_COMPARE_FUNC` (`GL_LEQUAL`,
+  `GL_GEQUAL` only, D8: the other six are `GL_INVALID_ENUM`) on every
+  target, kept, answered, in `GL_TEXTURE_BIT` and lists; they take effect
+  on a depth texture alone. `GL_SGIX_shadow`'s `GL_TEXTURE_COMPARE_SGIX`
+  (a boolean: the compare mode) and `GL_TEXTURE_COMPARE_OPERATOR_SGIX`
+  (`GL_TEXTURE_LEQUAL_R_SGIX` is `GL_LEQUAL`, "r <= texture" as
+  `GL_ARB_shadow`'s issue 2 reads the hardware; `_GEQUAL_R_SGIX`
+  `GL_GEQUAL`; another value `GL_INVALID_OPERATION`, the extension's
+  Errors) set and answer the same two fields.
+- *Sampling*: the depth mode is the TIC's swizzle (Mesa's L32_FLOAT,
+  I32_FLOAT, A32_FLOAT: R R R ONE, R R R R, ZERO ZERO ZERO R; a change
+  writes the entry again), and the environment takes the texture as one
+  of the mode's base format (`unit_base`, tables 3.22 and 3.23), the
+  depth or the compare's result alike (3.8.14); `GL_LINEAR` filters the
+  floats. `GL_TEXTURE_BORDER_COLOR`'s R is the border depth (3.8.7), in
+  all four components of the TSC's border (the card takes the component
+  at the first channel that reads R).
+- *The compare* (3.8.14, D10, D11): a unit whose complete depth texture
+  is under `GL_COMPARE_R_TO_TEXTURE` compares (`unit_shadow`): the TSC
+  has the function (`g3d_sampler.compare`) and the stage is an OpenGL
+  one with `ff_tss.shadow`, so its lookup carries the reference
+  (`ffps_stage.shadow`: (s / q, t / q, sat(r / q)) where it projects,
+  else (s, t, sat(r)): the program clamps R, the card does not), both
+  from the same predicate (a reference without a compare, or a compare
+  without one, is undefined: pushbuf/g3d_tex.h). The unit's coordinates
+  have four components so r reaches the program (`gl_ffmap_needs` asks
+  the wide immediate layout for them before the draw,
+  `gl_tex_unit_compares`). Under `GL_NEAREST` the compare is exact;
+  under `GL_LINEAR` the card compares each of the four texels and weighs
+  the 0s and 1s with its 8-bit bilinear weights, 3.8.14's "more than one
+  depth texture value" (`docs/hw/3d.md` "Depth compare"). On any other
+  texture the compare is bypassed.
+- *Mipmaps*: given level by level as any chain, or generated (above, on
+  the 2D engine as R32_FLOAT).
 
 **The program cache, constants, bindings** (`draw.c`): fixed-function
 keys hashed, looked up linearly by hash in a table of 128 programs
@@ -1465,6 +1547,14 @@ Deliberate, each logged once where a program can run into it:
   false, the internal format the base one; 3.8.1, D7). Mixing RGB DXT1
   and RGBA DXT1 levels in one chain makes the texture incomplete (the
   storages differ; 3.8.10 "the same internal format").
+- **Depth textures** (GL 1.4, section 5): 32-bit floats whatever
+  resolution the internal format asks (D7; 3.8.1 lets the GL choose,
+  `GL_TEXTURE_DEPTH_SIZE` 32); `glGetTexImage` reads none (D9, 1.4's
+  6.1.4: `GL_DEPTH_COMPONENT` `GL_INVALID_ENUM`; `GL_ARB_depth_texture`
+  and GL 1.5 take it and return the depths); `GL_TEXTURE_COMPARE_FUNC`
+  takes 1.4's `GL_LEQUAL` and `GL_GEQUAL` only (D8; `GL_EXT_shadow_funcs`
+  is not offered); under `GL_LINEAR` the compare's result is the card's
+  weighting of four compares by its 8-bit weights (D10).
 - 1D textures sample a 2D texture of one row: the hardware's level of
   detail takes t into account, so a t that varies across a primitive
   changes the mip level; `glTexCoord1` and coordinates with s only are

@@ -19,7 +19,15 @@
  * rounding) and the CPU's (the rounded box mean), each stored level
  * against the model's chain; what triggers it, what does not, the levels
  * defined, the read-backs, 3D, cube faces, S3TC from the client's blocks,
- * the hint. */
+ * the hint. GL 1.4's depth textures (WP7): the client's depths of every
+ * type, the transfer and the clamp as the stored floats, the pairing and
+ * target errors, proxies, the level parameters, glGetTexImage's refusals,
+ * the copies from the fake's depth buffer on both paths (the 2D engine's
+ * RG32_FLOAT into R32_FLOAT, the read-back with a transfer and under
+ * forced FSAA's means), no depth buffer, the TIC swizzles of the modes,
+ * the TSC's compare and border depth, the program's shadow stage and r,
+ * the compare bypassed on a colour texture, mipmaps on both paths, the
+ * SGIX names, GL_TEXTURE_BIT. */
 #include "gltest.h"
 #include "tex_int.h"
 #include "dxtref.h"
@@ -754,7 +762,9 @@ static void tex3d_images(void)
     X(TexImage3D)(GL_TEXTURE_3D, 0, 5, 2, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
     CHECK(err() == GL_INVALID_VALUE);
     X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA, 2, 2, 2, 0, GL_DEPTH_COMPONENT, GL_FLOAT, img);
-    CHECK(err() == GL_INVALID_ENUM);
+    /* no format of a colour texture; while GL 1.4's depth textures are
+     * in force a format, which a colour texture does not take (3.8.1) */
+    CHECK(err() == (gl_has_depth_tex() ? GL_INVALID_OPERATION : GL_INVALID_ENUM));
     X(TexSubImage3D)(GL_TEXTURE_3D, 0, 0, 0, 0, 1, 1, -1, GL_RGBA, GL_UNSIGNED_BYTE, img);
     CHECK(err() == GL_INVALID_VALUE);
     X(TexSubImage3D)(GL_TEXTURE_3D, 4, 0, 0, 0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
@@ -1739,6 +1749,428 @@ static void genmip(void)
     teardown();
 }
 
+/* GL 1.4's depth textures (docs/plans/gl14-plan.md WP7; 3.8.1, 3.8.2,
+ * 3.8.5, 3.8.14, 6.1.3, 6.1.4) with the four rows pending under
+ * GL_OPT_EXT_TEST: the client's depths of every type through table 2.6,
+ * GL_DEPTH_SCALE and _BIAS and the clamp into the level's floats, the
+ * sub-image, the pairing and target errors, proxies, the level parameters,
+ * glGetTexImage's refusals (D9), the copies from the fake's depth buffer
+ * by the 2D engine (H5's RG32_FLOAT into R32_FLOAT, the rows reversed) and
+ * by the read-back (transfer, forced FSAA), no depth buffer, the TIC
+ * swizzles of the three modes, the TSC's compare and border depth, the
+ * program's shadow stage and r, the compare bypassed on a colour texture,
+ * mipmap generation on both paths, the SGIX names, GL_TEXTURE_BIT */
+static GLfloat zf(const u8 *p)
+{
+    GLfloat v;
+    memcpy(&v, p, 4);
+    return v;
+}
+
+static GLfloat clamp01(GLfloat v)
+{
+    return v > 0.0f ? (v < 1.0f ? v : 1.0f) : 0.0f;
+}
+
+/* the fake's depth buffer: window pixel (x, y)'s depth (row y is drawable row h - 1 - y) */
+static u8 *zeta_at(u32 x, u32 y)
+{
+    u32 pitch = (D->d.width * 8u + 63u) & ~63u;
+    return (u8 *)fake_cpu(&F, D->zeta.gpu) + fake_surf_off(pitch, 8, 0, x, D->d.height - 1 - y);
+}
+
+static GLfloat zpat(u32 x, u32 y)
+{
+    return (GLfloat)((x * 37u + y * 101u) % 1000u) / 999.0f;
+}
+
+static void zpaint(void)
+{
+    u32 x, y;
+    for (y = 0; y < D->d.height; y++)
+        for (x = 0; x < D->d.width; x++) {
+            GLfloat v = zpat(x, y);
+            memcpy(zeta_at(x, y), &v, 4);
+            zeta_at(x, y)[4] = (u8)(x + y);
+        }
+    D->fresh = 0;
+}
+
+/* texels (tx, ty) .. of level l against window (x, y) .. of the pattern
+ * (scale, bias, clamped): the wrong ones */
+static int zcompare(struct gl_texobj *t, u32 l, u32 tx, u32 ty, u32 x, u32 y, u32 w, u32 h, GLfloat scale,
+                    GLfloat bias)
+{
+    u32 i, j;
+    int bad = 0;
+    G(Finish)();
+    for (j = 0; j < h; j++)
+        for (i = 0; i < w; i++) {
+            GLfloat want = zpat(x + i, y + j), got = zf(stored(t, l, tx + i, ty + j));
+            if (scale != 1.0f || bias != 0.0f) want = clamp01(want * scale + bias);
+            if (gl_fui(got) != gl_fui(want)) {
+                if (!bad && getenv("GL_TEST_ECHO"))
+                    fprintf(stderr, "depth texel %u,%u: %.9g want %.9g\n", tx + i, ty + j, (double)got, (double)want);
+                bad++;
+            }
+        }
+    return bad;
+}
+
+static void depth(void)
+{
+    static const GLenum types[7] = { GL_UNSIGNED_BYTE, GL_BYTE, GL_UNSIGNED_SHORT, GL_SHORT, GL_UNSIGNED_INT, GL_INT,
+                                     GL_FLOAT };
+    static u8 src[16 * 8 * 4], rgba[16 * 8 * 4];
+    struct gl_texobj *t;
+    u32 i, k, n0, m0;
+    int bad, path;
+    GLint v;
+    GLfloat f;
+    setup_opts = GL_OPT_EXT_TEST;       /* the four rows are pending */
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECK(gl_has_depth_tex() && gl_has_shadow() && gl_has_sgix_shadow());
+    G(PixelStorei)(GL_UNPACK_ALIGNMENT, 1);
+    G(BindTexture)(GL_TEXTURE_2D, 60);
+    t = C->bound[0];
+    /* every type of table 2.6, then scale and bias, each clamped */
+    for (k = 0; k < 7; k++) {
+        u32 es = types[k] == GL_UNSIGNED_BYTE || types[k] == GL_BYTE ? 1u : types[k] == GL_UNSIGNED_SHORT ||
+                 types[k] == GL_SHORT ? 2u : 4u;
+        for (i = 0; i < 16 * 8 * es; i++) src[i] = (u8)(i * 2654435761u >> 23);
+        if (types[k] == GL_FLOAT)
+            for (i = 0; i < 16 * 8; i++) {
+                GLfloat x = (GLfloat)((int)(i * 37u % 61u) - 10) / 40.0f;     /* -0.25 .. 1.25 */
+                memcpy(src + i * 4, &x, 4);
+            }
+        for (path = 0; path < 2; path++) {
+            GLfloat sc = path ? 1.5f : 1.0f, bi = path ? -0.25f : 0.0f;
+            G(PixelTransferf)(GL_DEPTH_SCALE, sc);
+            G(PixelTransferf)(GL_DEPTH_BIAS, bi);
+            G(TexImage2D)(GL_TEXTURE_2D, 0, k & 1 ? GL_DEPTH_COMPONENT24 : GL_DEPTH_COMPONENT, 16, 8, 0,
+                          GL_DEPTH_COMPONENT, types[k], src);
+            G(Finish)();
+            CHECKF(err() == GL_NO_ERROR && t->img[0].base == GL_BASE_DEPTH && t->img[0].hw == GL_TH_Z32F &&
+                       t->chain_hw == GL_TH_Z32F,
+                   "type %x", types[k]);
+            for (i = 0, bad = 0; i < 16 * 8; i++) {
+                const u8 *p = src + i * es;
+                GLfloat want;
+                switch (types[k]) {
+                case GL_UNSIGNED_BYTE: want = GL_NUB(*p); break;
+                case GL_BYTE: want = GL_NB(*(const GLbyte *)p); break;
+                case GL_UNSIGNED_SHORT: { GLushort q; memcpy(&q, p, 2); want = GL_NUS(q); break; }
+                case GL_SHORT: { GLshort q; memcpy(&q, p, 2); want = GL_NS(q); break; }
+                case GL_UNSIGNED_INT: { GLuint q; memcpy(&q, p, 4); want = GL_NUI(q); break; }
+                case GL_INT: { GLint q; memcpy(&q, p, 4); want = GL_NI(q); break; }
+                default: memcpy(&want, p, 4); break;
+                }
+                if (path) want = want * sc + bi;
+                want = clamp01(want);
+                if (gl_fui(zf(stored(t, 0, i % 16, i / 16))) != gl_fui(want)) bad++;
+            }
+            CHECKF(bad == 0, "type %x, scale %g bias %g: %d texels wrong", types[k], (double)sc, (double)bi, bad);
+        }
+    }
+    G(PixelTransferf)(GL_DEPTH_SCALE, 1.0f);
+    G(PixelTransferf)(GL_DEPTH_BIAS, 0.0f);
+    /* a sub-image: depth data into a depth level */
+    f = 0.375f;
+    for (i = 0; i < 6; i++) memcpy(src + i * 4, &f, 4);
+    G(TexSubImage2D)(GL_TEXTURE_2D, 0, 5, 2, 3, 2, GL_DEPTH_COMPONENT, GL_FLOAT, src);
+    G(Finish)();
+    CHECK(err() == GL_NO_ERROR && zf(stored(t, 0, 5, 2)) == 0.375f && zf(stored(t, 0, 7, 3)) == 0.375f);
+    /* the pairing (3.8.1, 3.8.2): GL_INVALID_OPERATION both ways, the level untouched */
+    G(TexSubImage2D)(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_LUMINANCE, GL_FLOAT, src);
+    CHECK(err() == GL_INVALID_OPERATION);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, src);
+    CHECK(err() == GL_INVALID_OPERATION && t->img[0].w == 16);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 4, 4, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, src);
+    CHECK(err() == GL_INVALID_OPERATION && t->img[0].w == 16);
+    G(TexImage2D)(GL_TEXTURE_2D, 1, GL_RGBA8, 8, 4, 0, GL_DEPTH_COMPONENT, GL_FLOAT, src);
+    CHECK(err() == GL_INVALID_OPERATION && t->img[1].w == 0);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 4, 4, 0, GL_DEPTH_COMPONENT, GL_BITMAP, src);
+    CHECK(err() == GL_INVALID_ENUM);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 4, 4, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT_5_6_5, src);
+    CHECK(err() == GL_INVALID_OPERATION);
+    /* the targets (3.8.1): 1D, 2D and their proxies; cube faces, 3D and their proxies GL_INVALID_OPERATION */
+    G(TexImage2D)(GL_TEXTURE_CUBE_MAP_POSITIVE_X, 0, GL_DEPTH_COMPONENT, 4, 4, 0, GL_DEPTH_COMPONENT, GL_FLOAT, src);
+    CHECK(err() == GL_INVALID_OPERATION && C->bound_cube[0]->img[0].w == 0);
+    G(TexImage2D)(GL_PROXY_TEXTURE_CUBE_MAP, 0, GL_DEPTH_COMPONENT, 4, 4, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+    CHECK(err() == GL_INVALID_OPERATION);
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_DEPTH_COMPONENT16, 2, 2, 2, 0, GL_DEPTH_COMPONENT, GL_FLOAT, src);
+    CHECK(err() == GL_INVALID_OPERATION && C->bound_3d[0]->img[0].w == 0);
+    X(TexImage3D)(GL_PROXY_TEXTURE_3D, 0, GL_DEPTH_COMPONENT16, 2, 2, 2, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+    CHECK(err() == GL_INVALID_OPERATION);
+    G(TexImage2D)(GL_PROXY_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32, 64, 32, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_WIDTH) == 64 &&
+          lvp(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_DEPTH_SIZE) == 32 &&
+          lvp(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT) == GL_DEPTH_COMPONENT32);
+    G(TexImage1D)(GL_PROXY_TEXTURE_1D, 0, GL_DEPTH_COMPONENT16, 8192, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+    CHECK(err() == GL_NO_ERROR && lvp(GL_PROXY_TEXTURE_1D, 0, GL_TEXTURE_WIDTH) == 0);
+    /* the level parameters (6.1.3): 32 bits of depth, no colour */
+    CHECK(lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_DEPTH_SIZE) == 32 && lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_LUMINANCE_SIZE) == 0 &&
+          lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_RED_SIZE) == 0 && lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_INTENSITY_SIZE) == 0 &&
+          lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT) == GL_DEPTH_COMPONENT &&
+          lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED) == GL_FALSE && lvp(GL_TEXTURE_2D, 1, GL_TEXTURE_DEPTH_SIZE) == 0);
+    /* glGetTexImage (D9): GL_DEPTH_COMPONENT GL_INVALID_ENUM, a colour format GL_INVALID_OPERATION, nothing written */
+    memset(rgba, 0x5a, sizeof rgba);
+    G(GetTexImage)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_FLOAT, rgba);
+    CHECK(err() == GL_INVALID_ENUM);
+    G(GetTexImage)(GL_TEXTURE_2D, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, rgba);
+    CHECK(err() == GL_INVALID_OPERATION && rgba[0] == 0x5a && rgba[sizeof rgba - 1] == 0x5a);
+    /* the copies from the depth buffer (3.8.2), both paths: whole, a
+     * sub-image at odd offsets, a part outside the drawable */
+    G(Clear)(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    G(Finish)();
+    for (path = 0; path < 2; path++) {
+        gl_tex_copy_path = (u32)path;
+        zpaint();
+        n0 = F.blits;
+        m0 = F.m2mf;
+        G(CopyTexImage2D)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 3, 5, 32, 16, 0);
+        bad = zcompare(t, 0, 0, 0, 3, 5, 32, 16, 1.0f, 0.0f);
+        CHECKF(err() == GL_NO_ERROR && bad == 0 && t->img[0].base == GL_BASE_DEPTH && t->img[0].w == 32,
+               "path %d: glCopyTexImage2D: %d texels wrong", path, bad);
+        CHECKF(path ? F.m2mf > m0 : F.blits == n0 + 1 && F.m2mf == m0, "path %d: %u blits, %u M2MF copies", path,
+               F.blits - n0, F.m2mf - m0);
+        G(CopyTexSubImage2D)(GL_TEXTURE_2D, 0, 7, 3, 41, 29, 13, 9);
+        bad = zcompare(t, 0, 7, 3, 41, 29, 13, 9, 1.0f, 0.0f) + zcompare(t, 0, 0, 0, 3, 5, 7, 3, 1.0f, 0.0f);
+        CHECKF(err() == GL_NO_ERROR && bad == 0, "path %d: glCopyTexSubImage2D at (7, 3): %d texels wrong", path, bad);
+        /* from (60, 44): 4 x 4 inside the drawable, the rest of the texels kept */
+        G(CopyTexSubImage2D)(GL_TEXTURE_2D, 0, 20, 8, 60, 44, 8, 8);
+        bad = zcompare(t, 0, 20, 8, 60, 44, 4, 4, 1.0f, 0.0f) + zcompare(t, 0, 24, 12, 27, 17, 4, 4, 1.0f, 0.0f);
+        CHECKF(err() == GL_NO_ERROR && bad == 0, "path %d: a rectangle partly outside: %d texels wrong", path, bad);
+        G(BindTexture)(GL_TEXTURE_1D, 61);
+        G(CopyTexImage1D)(GL_TEXTURE_1D, 0, GL_DEPTH_COMPONENT16, 9, 30, 16, 0);
+        bad = zcompare(C->bound_1d[0], 0, 0, 0, 9, 30, 16, 1, 1.0f, 0.0f);
+        CHECKF(err() == GL_NO_ERROR && bad == 0, "path %d: glCopyTexImage1D: %d texels wrong", path, bad);
+    }
+    gl_tex_copy_path = 0;
+    /* with a transfer: the read-back, scaled, biased, clamped */
+    G(PixelTransferf)(GL_DEPTH_SCALE, 2.0f);
+    G(PixelTransferf)(GL_DEPTH_BIAS, -0.5f);
+    m0 = F.m2mf;
+    G(CopyTexSubImage2D)(GL_TEXTURE_2D, 0, 0, 0, 10, 10, 16, 8);
+    bad = zcompare(t, 0, 0, 0, 10, 10, 16, 8, 2.0f, -0.5f);
+    CHECKF(err() == GL_NO_ERROR && bad == 0 && F.m2mf > m0, "scale 2, bias -0.5: %d texels wrong", bad);
+    G(PixelTransferf)(GL_DEPTH_SCALE, 1.0f);
+    G(PixelTransferf)(GL_DEPTH_BIAS, 0.0f);
+    /* into a cube face: GL_INVALID_OPERATION (3.8.1's targets) */
+    G(CopyTexImage2D)(GL_TEXTURE_CUBE_MAP_POSITIVE_Z, 0, GL_DEPTH_COMPONENT, 0, 0, 8, 8, 0);
+    CHECK(err() == GL_INVALID_OPERATION && C->bound_cube[0]->faces[3 * GL_TEX_LEVELS].w == 0);
+    /* the TIC of each depth mode, the TSC's compare and border depth, the program */
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    G(Enable)(GL_TEXTURE_2D);
+    {
+        static const GLenum modes[3] = { GL_LUMINANCE, GL_INTENSITY, GL_ALPHA };
+        static const u32 bases[3] = { GL_BASE_LUMINANCE, GL_BASE_INTENSITY, GL_BASE_ALPHA };
+        static const u32 tic0[3] = { G3D_TIC0(R32, FLOAT, FLOAT, FLOAT, FLOAT, R, R, R, ONE_FLOAT),
+                                     G3D_TIC0(R32, FLOAT, FLOAT, FLOAT, FLOAT, R, R, R, R),
+                                     G3D_TIC0(R32, FLOAT, FLOAT, FLOAT, FLOAT, ZERO, ZERO, ZERO, R) };
+        static const GLfloat border[4] = { 0.625f, 0.25f, 0.5f, 0.75f };
+        u32 m, cmp, bind, tsc;
+        G(TexParameterfv)(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, border);
+        for (cmp = 0; cmp < 3; cmp++)
+            for (m = 0; m < 3; m++) {
+                const struct ffps_key *pk;
+                const struct ffvs_key *vk;
+                struct g3d_sampler s;
+                u32 kw[8];
+                G(TexParameteri)(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, (GLint)modes[m]);
+                G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, cmp ? GL_COMPARE_R_TO_TEXTURE : GL_NONE);
+                G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, cmp == 2 ? GL_GEQUAL : GL_LEQUAL);
+                CHECK(err() == GL_NO_ERROR);
+                CHECK(((gl_ffmap_needs(C) & GL_NEED_TC4(0)) != 0) == (cmp != 0));
+                fake_log_reset(&F);
+                draw_tri();
+                CHECKF(C->unit_on[0] && C->unit_base[0] == bases[m] && C->unit_shadow[0] == (cmp != 0),
+                       "mode %x compare %u", modes[m], cmp);
+                bind = fake_nth(&F, S3, NV50_3D_BIND_TIC(2), 0);
+                CHECKF(bind != ~0u && tic_words(bind >> 9)[0] == tic0[m], "mode %x: TIC word 0 %x", modes[m],
+                       bind != ~0u ? tic_words(bind >> 9)[0] : 0u);
+                memset(&s, 0, sizeof s);
+                s.wrap_u = s.wrap_v = G3D_WRAP_REPEAT;
+                s.wrap_p = G3D_WRAP_REPEAT;
+                s.mag = G3D_FILTER_LINEAR;
+                s.min = G3D_FILTER_NEAREST;
+                s.mip = G3D_MIP_NONE;
+                s.max_lod = 15.0f;
+                s.border[0] = s.border[1] = s.border[2] = s.border[3] = 0.625f;     /* the border depth: R in all four */
+                s.compare = cmp == 0 ? 0u : cmp == 1 ? (u32)GL_LEQUAL : (u32)GL_GEQUAL;
+                g3d_tsc_entry(kw, &s);
+                tsc = fake_nth(&F, S3, NV50_3D_BIND_TSC(2), 0) >> 12;
+                CHECKF(tsc != (~0u >> 12) && !memcmp(tsc_words(tsc), kw, 32), "compare %u: the TSC entry", cmp);
+                pk = (const struct ffps_key *)gl_scr.fp->key;
+                vk = (const struct ffvs_key *)gl_scr.vp->key;
+                CHECKF(pk->st[0].tex == IR_TEX_2D && pk->st[0].shadow == (cmp != 0) &&
+                           (cmp == 0 || vk->tc_dims[0] == 4),
+                       "compare %u: shadow %u, tc_dims %u", cmp, pk->st[0].shadow, vk->tc_dims[0]);
+            }
+        /* the compare bypassed on a colour texture (3.8.14): no reference, no TSC compare */
+        G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);
+        for (i = 0; i < 4 * 4 * 4; i++) src[i] = (u8)i;
+        G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, src);
+        CHECK((gl_ffmap_needs(C) & GL_NEED_TC4(0)) == 0);
+        fake_log_reset(&F);
+        draw_tri();
+        tsc = fake_nth(&F, S3, NV50_3D_BIND_TSC(2), 0) >> 12;
+        CHECK(C->unit_on[0] && !C->unit_shadow[0] && C->unit_base[0] == GL_BASE_RGBA &&
+              !((const struct ffps_key *)gl_scr.fp->key)->st[0].shadow && tsc != (~0u >> 12) &&
+              !(tsc_words(tsc)[0] & (1u << 9)));
+        /* the depth texture on unit 1 behind a colour one on unit 0 */
+        X(ActiveTextureARB)(GL_TEXTURE1_ARB);
+        G(BindTexture)(GL_TEXTURE_2D, 62);
+        G(TexImage2D)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 4, 4, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_BYTE, src);
+        G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);
+        G(Enable)(GL_TEXTURE_2D);
+        CHECK((gl_ffmap_needs(C) & (GL_NEED_TC4(0) | GL_NEED_TC4(1))) == GL_NEED_TC4(1));
+        draw_tri();
+        CHECK(C->unit_shadow[1] && !C->unit_shadow[0] && ((const struct ffps_key *)gl_scr.fp->key)->st[1].shadow &&
+              !((const struct ffps_key *)gl_scr.fp->key)->st[0].shadow);
+        /* incomplete: the unit off, nothing compares */
+        G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        draw_tri();
+        CHECK(!C->unit_on[1] && !C->unit_shadow[1]);
+        G(Disable)(GL_TEXTURE_2D);
+        X(ActiveTextureARB)(GL_TEXTURE0_ARB);
+    }
+    G(Disable)(GL_TEXTURE_2D);
+    /* the parameters (3.8.4, 3.8.5, 3.8.14; D8) and the SGIX names */
+    G(BindTexture)(GL_TEXTURE_2D, 63);
+    t = C->bound[0];
+    G(GetTexParameteriv)(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, &v);
+    CHECK(v == GL_LUMINANCE && t->compare_mode == GL_NONE && t->compare_func == GL_LEQUAL);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, GL_RGBA);
+    CHECK(err() == GL_INVALID_ENUM && t->depth_mode == GL_LUMINANCE);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LESS);
+    CHECK(err() == GL_INVALID_ENUM && t->compare_func == GL_LEQUAL);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_LEQUAL);
+    CHECK(err() == GL_INVALID_ENUM && t->compare_mode == GL_NONE);
+    G(TexParameterf)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_SGIX, 1.0f);
+    G(GetTexParameteriv)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, &v);
+    CHECK(err() == GL_NO_ERROR && v == GL_COMPARE_R_TO_TEXTURE);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_OPERATOR_SGIX, GL_TEXTURE_GEQUAL_R_SGIX);
+    G(GetTexParameteriv)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, &v);
+    CHECK(err() == GL_NO_ERROR && v == GL_GEQUAL);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_OPERATOR_SGIX, GL_LEQUAL);
+    CHECK(err() == GL_INVALID_OPERATION && t->compare_func == GL_GEQUAL);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+    G(GetTexParameteriv)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_OPERATOR_SGIX, &v);
+    CHECK(v == GL_TEXTURE_LEQUAL_R_SGIX);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_SGIX, GL_FALSE);
+    G(GetTexParameterfv)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_SGIX, &f);
+    CHECK(err() == GL_NO_ERROR && f == 0.0f && t->compare_mode == GL_NONE);
+    /* on every target, kept */
+    G(BindTexture)(GL_TEXTURE_CUBE_MAP, 64);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_DEPTH_TEXTURE_MODE, GL_ALPHA);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);
+    X(TexImage3D)(GL_TEXTURE_3D, 0, GL_RGBA8, 2, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, src);
+    G(TexParameteri)(GL_TEXTURE_3D, GL_TEXTURE_COMPARE_FUNC, GL_GEQUAL);
+    CHECK(err() == GL_NO_ERROR && C->bound_cube[0]->depth_mode == GL_ALPHA &&
+          C->bound_cube[0]->compare_mode == GL_COMPARE_R_TO_TEXTURE && C->bound_3d[0]->compare_func == GL_GEQUAL);
+    /* GL_TEXTURE_BIT */
+    G(TexParameteri)(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, GL_INTENSITY);
+    G(PushAttrib)(GL_TEXTURE_BIT);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, GL_ALPHA);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_GEQUAL);
+    G(PopAttrib)();
+    CHECK(err() == GL_NO_ERROR && t->depth_mode == GL_INTENSITY && t->compare_mode == GL_NONE &&
+          t->compare_func == GL_LEQUAL);
+    /* mipmap generation of a depth texture, both paths: each level's float the 2 x 2 mean */
+    {
+        static GLfloat zi[16 * 16], m[8 * 8];
+        u32 l, x, y, w;
+        for (i = 0; i < 16 * 16; i++) zi[i] = (GLfloat)(i * 2654435761u >> 8) / 16777216.0f;
+        for (path = 0; path < 2; path++) {
+            gl_genmip_path = (u32)path;
+            G(TexParameteri)(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+            n0 = F.bilinear;
+            G(TexImage2D)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 16, 16, 0, GL_DEPTH_COMPONENT, GL_FLOAT, zi);
+            G(Finish)();
+            CHECKF(err() == GL_NO_ERROR && F.bilinear - n0 == (path ? 0u : 4u) && t->img[4].w == 1 &&
+                       t->img[4].base == GL_BASE_DEPTH && gl_tex_complete(t),
+                   "path %d: %u blits", path, F.bilinear - n0);
+            for (l = 1, bad = 0; l <= 4; l++) {
+                w = 16u >> l;
+                for (y = 0; y < w; y++)
+                    for (x = 0; x < w; x++) {
+                        double s = (double)zf(stored(t, l - 1, 2 * x, 2 * y)) + zf(stored(t, l - 1, 2 * x + 1, 2 * y)) +
+                                   zf(stored(t, l - 1, 2 * x, 2 * y + 1)) + zf(stored(t, l - 1, 2 * x + 1, 2 * y + 1));
+                        m[y * w + x] = (GLfloat)(s / 4.0);
+                        if (gl_fui(zf(stored(t, l, x, y))) != gl_fui(m[y * w + x])) bad++;
+                    }
+            }
+            CHECKF(bad == 0, "path %d: %d depth texels off the 2 x 2 mean", path, bad);
+        }
+        gl_genmip_path = 0;
+        G(TexParameteri)(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_FALSE);
+    }
+    CHECK(F.bad_blits == 0 && err() == GL_NO_ERROR);
+    teardown();
+    /* forced FSAA: the read-back, the mean of a pixel's samples */
+    setup_fsaa = 4;
+    CHECK(setup(32, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECK(D->ms == 4);
+    G(Clear)(GL_DEPTH_BUFFER_BIT);
+    G(Finish)();
+    G(BindTexture)(GL_TEXTURE_2D, 1);
+    {
+        /* each sample its own depth: (2 x 2 elements a pixel, drawable rows top-down) */
+        u32 pitch = ((D->d.width << 1) * 8u + 63u) & ~63u, ex, ey, x, y;
+        u8 *zb = (u8 *)fake_cpu(&F, D->zeta.gpu);
+        for (ey = 0; ey < D->d.height * 2u; ey++)
+            for (ex = 0; ex < D->d.width * 2u; ex++) {
+                GLfloat z = (GLfloat)((ex * 3u + ey * 7u) % 16u) / 16.0f;
+                memcpy(zb + fake_surf_off(pitch, 8, 0, ex, ey), &z, 4);
+            }
+        D->fresh = 0;
+        m0 = F.m2mf;
+        G(CopyTexImage2D)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 5, 3, 8, 4, 0);
+        G(Finish)();
+        CHECK(err() == GL_NO_ERROR && F.m2mf > m0);
+        for (y = 0, bad = 0; y < 4; y++)
+            for (x = 0; x < 8; x++) {
+                u32 px = x + 5, row = D->d.height - 1 - (y + 3);
+                double sum = 0.0;
+                for (ey = 0; ey < 2; ey++)
+                    for (ex = 0; ex < 2; ex++) sum += (double)(((px * 2 + ex) * 3u + (row * 2 + ey) * 7u) % 16u) / 16.0;
+                if (zf(stored(C->bound[0], 0, x, y)) != (GLfloat)(sum / 4.0)) bad++;
+            }
+        CHECKF(bad == 0, "forced FSAA 4x: %d texels not the mean of their pixel's samples", bad);
+    }
+    teardown();
+    setup_fsaa = 0;
+    /* no depth buffer: the copies GL_INVALID_OPERATION */
+    CHECK(setup(32, 16, GL_DRV_COLOR_BGRA8, 0, 0) == 0);
+    G(BindTexture)(GL_TEXTURE_2D, 1);
+    G(CopyTexImage2D)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 0, 0, 8, 4, 0);
+    CHECK(err() == GL_INVALID_OPERATION && C->bound[0]->img[0].w == 0);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 8, 4, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+    G(CopyTexSubImage2D)(GL_TEXTURE_2D, 0, 0, 0, 0, 0, 8, 4);
+    CHECK(err() == GL_INVALID_OPERATION);
+    teardown();
+    setup_opts = 0;
+    /* without the rows and below 1.4: no depth format, no parameter */
+    CHECK(setup(32, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    if (!gl_has_depth_tex()) {
+        G(TexImage2D)(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, 4, 4, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+        CHECK(err() == GL_INVALID_VALUE);
+        G(TexImage2D)(GL_TEXTURE_2D, 0, GL_LUMINANCE, 4, 4, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+        CHECK(err() == GL_INVALID_ENUM);
+        G(TexParameteri)(GL_TEXTURE_2D, GL_DEPTH_TEXTURE_MODE, GL_LUMINANCE);
+        CHECK(err() == GL_INVALID_ENUM);
+        G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+        CHECK(err() == GL_INVALID_ENUM);
+        G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_SGIX, GL_FALSE);
+        CHECK(err() == GL_INVALID_ENUM);
+        CHECK(lvp(GL_TEXTURE_2D, 0, GL_TEXTURE_DEPTH_SIZE) == -7 && err() == GL_INVALID_ENUM);
+    }
+    teardown();
+}
+
 int main(void)
 {
     gl_tex_copy_path = 1;               /* the read-back path */
@@ -1756,5 +2188,6 @@ int main(void)
     s3tc();
     s3tc_encode();
     genmip();
+    depth();
     return done("test_gl_teximage");
 }

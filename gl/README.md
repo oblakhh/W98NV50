@@ -164,7 +164,7 @@ is in `docs/open-points.md`, "OpenGL".
 | `draw.c` | the program cache, constants, the draw, the batch kick, edge-flag runs |
 | `ffmap.c` | GL state into the fixed-function generators' state block and constants |
 | `hwstate.c` | GL state into 3D-class methods (stipples, logic operation, smoothing among them) |
-| `tex.c`, `tex_int.h` | texture objects, images, parameters, environments (combine), uploads through the pixel core, TIC/TSC entries, cube maps, 1D and 3D textures, proxies, borders (E4, X2), priorities and residency |
+| `tex.c`, `tex_int.h` | texture objects, images, parameters, environments (combine), uploads through the pixel core, TIC/TSC entries, cube maps, 1D and 3D textures, proxies, borders (E4, X2), priorities and residency; GL 1.4's depth textures, their modes and the compare (`design.md` 5) |
 | `light.c` | lighting state |
 | `texgen.c` | texture coordinate generation state |
 | `fb.c` | a drawable's buffers, forced FSAA, `glReadPixels`, rectangles read for `drawpix.c`, depth and stencil rectangles written by read-modify-write, the copy out |
@@ -176,7 +176,7 @@ is in `docs/open-points.md`, "OpenGL".
 | `rpos.c` | the raster position: `glRasterPos` (every form derives from `glRasterPos4f`) through the CPU vertex pipeline, `GL_CURRENT_RASTER_*` |
 | `drawpix.c` | `glBitmap`, `glDrawPixels`, `glCopyPixels`, `glPixelZoom` |
 | `meta.c` | drawing quads in window coordinates through the context's own pipeline, for `drawpix.c` and `clear.c` |
-| `teximage.c` | `glTexImage1D`, `glTexSubImage1D`, `glTexImage3D`, `glTexSubImage3D`, `glCopyTexImage1D/2D`, `glCopyTexSubImage1D/2D` (read-back and blit paths), `glCopyTexSubImage3D`, `glGetTexImage`, `glGetTexLevelParameter*` |
+| `teximage.c` | `glTexImage1D`, `glTexSubImage1D`, `glTexImage3D`, `glTexSubImage3D`, `glCopyTexImage1D/2D`, `glCopyTexSubImage1D/2D` (read-back and blit paths; a depth level from the depth buffer), `glCopyTexSubImage3D`, `glGetTexImage`, `glGetTexLevelParameter*` |
 | `texcomp.c` | compressed textures: GL 1.3's entries, the generic formats, the format table (S3TC's eight rows, each in force with its `caps.c` row), the raw path and the encoding of images (`design.md` 5) |
 | `genmip.c` | GL 1.4's automatic mipmap generation (`GL_GENERATE_MIPMAP`): the levels below the base level after every image command that changed it, by the 2D engine's bilinear blit or on the CPU (3D, luminance-alpha, S3TC) (`design.md` 5) |
 | `eval.c` | evaluators on the CPU: `glMap*`, `glMapGrid*`, `glEvalCoord*`, `glEvalPoint*`, `glEvalMesh*`, `glGetMap*`, `GL_AUTO_NORMAL`, the grid values (`design.md` 5) |

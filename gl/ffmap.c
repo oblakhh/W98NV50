@@ -73,6 +73,17 @@
  * the vertex's fog coordinate (ff_fog_distance FF_FOGDIST_COORD: the
  * input FOG0, the array or the current value) and the pixel program fogs
  * by it as it is; GL_NV_fog_distance's mode plays no part then.
+ * GL 1.4's depth compare (3.8.14; docs/plans/gl14-plan.md WP7, D10, D11):
+ * a unit that compares (tex.c unit_shadow: a complete depth texture under
+ * GL_COMPARE_R_TO_TEXTURE) is an OpenGL stage (ff_tss.gl) with
+ * ff_tss.shadow, which ff_build_keys turns into the stage's
+ * ffps_stage.shadow (its 2D lookup carries the reference: (s / q, t / q,
+ * sat(r / q)) where it projects, else (s, t, sat(r)), the generator's own
+ * division and clamp); its coordinates have four components, so r reaches
+ * TEXCOORDu (gl_ffmap_needs asks the wide layout for them as for a cube
+ * map). The function is the sampler's (tex.c tsc_of) and the depth mode
+ * the TIC's swizzle; the environment takes the texture as one of the
+ * mode's base format (unit_base).
  *
  * Matrices: the generators compute v'.j = dp4(v, c[base + j]) and store
  * a Direct3D (row-vector) matrix by its columns; for GL's column-vector
@@ -230,8 +241,10 @@ u32 gl_ffmap_needs(const struct gl_context *c)
         u32 gen;
         if (!unit_maybe(c, u)) continue;
         gen = gen_mask(c, u);
-        /* a cube map's direction and a 3D texture's r need all four */
-        if (gen || gl_texmat_on(c, u) || gl_unit_on(c, u, GLC_TEXTURE_CUBE_MAP) || gl_unit_on(c, u, GLC_TEXTURE_3D))
+        /* a cube map's direction, a 3D texture's r and a depth compare's
+         * reference (GL 1.4 3.8.14: r) need all four */
+        if (gen || gl_texmat_on(c, u) || gl_unit_on(c, u, GLC_TEXTURE_CUBE_MAP) || gl_unit_on(c, u, GLC_TEXTURE_3D) ||
+            gl_tex_unit_compares(c, u))
             need |= GL_NEED_TC4(u);
         for (k = 0; k < 4; k++)
             if (((gen >> k) & 1) && glgen_of(c->st.gen_mode[u][k]) >= FFVS_GLGEN_SPHERE) need |= GL_NEED_NORMAL;
@@ -297,7 +310,8 @@ void gl_ffmap_src(struct gl_context *c, u32 qmask)
  * cube map's direction is not divided: the stage samples by (s, t, r)).
  * A unit sampling its cube map samples a cube (GL_ARB_texture_cube_map),
  * one sampling its 3D texture a THREE_D texture by (s, t, r) (divided by
- * q where projected) */
+ * q where projected); one that compares (GL 1.4 3.8.14) reads r as the
+ * reference */
 static void texcoords(const struct gl_context *c, struct ff_d3d_state *s)
 {
     u32 u;
@@ -309,7 +323,7 @@ static void texcoords(const struct gl_context *c, struct ff_d3d_state *s)
         gen = gen_mask(c, u);
         mat = (u32)gl_texmat_on(c, u);
         proj = ((c->src_q >> u) & 1) || (gen & 8u) || (mat && gl_texmat_projective(c, u));
-        if (gen || mat || proj || c->unit_cube[u] || c->unit_3d[u]) s->decl_tc_dims[u] = 4;
+        if (gen || mat || proj || c->unit_cube[u] || c->unit_3d[u] || c->unit_shadow[u]) s->decl_tc_dims[u] = 4;
         s->tss[u].ttff = (mat ? FF_D3DTTFF_COUNT4 : FF_D3DTTFF_DISABLE) | (proj ? FF_D3DTTFF_PROJECTED : 0u);
     }
 }
@@ -357,6 +371,14 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
                 gl_tex_combine_stage(c->env_mode[u], &c->comb[u], u, t);
             else
                 gl_tex_env_stage(c->env_mode[u], c->unit_base[u], t);
+            /* GL 1.4's depth compare: the lookup carries the reference
+             * (keys.h ff_tss.shadow, taken from an OpenGL stage only; the
+             * environment's operations are Direct3D's, which gl changes
+             * nothing of) */
+            if (c->unit_shadow[u]) {
+                t->gl = 1;
+                t->shadow = 1;
+            }
         } else {
             t->colorop = t->alphaop = FF_D3DTOP_SELECTARG2;
             t->colorarg2 = t->alphaarg2 = FF_D3DTA_CURRENT;

@@ -123,6 +123,40 @@
  * client's image for the CPU's path) and a sub-image (gl_tex_subimage)
  * genmip.c generates the levels below it (docs/plans/gl14-plan.md WP6).
  *
+ * GL 1.4's depth textures (3.8.1, 3.8.5, 3.8.14; GL_ARB_depth_texture's
+ * and GL_SGIX_depth_texture's rows: gl_has_depth_tex; GL_ARB_shadow's:
+ * gl_has_shadow; docs/plans/gl14-plan.md WP7): GL_DEPTH_COMPONENT and its
+ * 16, 24 and 32 (the SGIX names are the same values) as the base format
+ * GL_DEPTH_COMPONENT on 1D and 2D targets and their proxies only (any other
+ * target GL_INVALID_OPERATION, 3.8.1), from GL_DEPTH_COMPONENT data only
+ * and the other bases from colour data only (GL_INVALID_OPERATION both
+ * ways); stored as 32-bit floats whatever resolution is asked (D7:
+ * GL_TH_Z32F, pushbuf's G3D_TF_Z32F, R32_FLOAT in kind 0x70, four bytes a
+ * texel copied raw), the client's depths through the pixel core's depth
+ * unpack (table 2.6's conversion, GL_DEPTH_SCALE and _BIAS, clamped to [0,
+ * 1]: 3.8.1's "processed exactly as for DrawPixels"). GL_DEPTH_TEXTURE_MODE
+ * (3.8.5: luminance, intensity, alpha) is the TIC's swizzle (Mesa's
+ * L32_FLOAT, I32_FLOAT and A32_FLOAT rows: R R R ONE, R R R R, ZERO ZERO
+ * ZERO R; docs/hw/3d.md "Depth compare": the swizzle applies to the
+ * compare's result too), and the texture environment takes the texture as
+ * a texture of that base format (unit_base; table 3.22's rows). The border
+ * colour's R is the border depth, in all four components of the TSC's
+ * border (pushbuf/g3d_tex.h: the card takes the component at the first
+ * output channel that reads R). GL_TEXTURE_COMPARE_MODE and
+ * GL_TEXTURE_COMPARE_FUNC (3.8.14; D8: GL_LEQUAL and GL_GEQUAL only), and
+ * GL_SGIX_shadow's GL_TEXTURE_COMPARE_SGIX and
+ * GL_TEXTURE_COMPARE_OPERATOR_SGIX as other names of the same two fields
+ * (gl_has_sgix_shadow: GL_TEXTURE_LEQUAL_R_SGIX is GL_LEQUAL, "R <=
+ * texture" as GL_ARB_shadow's issue 2 reads the hardware), are kept on
+ * every target and take effect on a depth texture alone: its unit
+ * compares (unit_shadow) where the texture is complete, the compare is
+ * the sampler's (tsc_of: the TSC's compare with the function; D10) and
+ * the stage's lookup carries the reference (ffmap.c: ff_tss.shadow, r in
+ * the vertex program's output; the generator saturates r, D11), the two
+ * always together, from the same predicate. On any other texture
+ * comparison is bypassed (3.8.14: "the texture unit operates in the normal
+ * manner").
+ *
  * glTexImage1D, glTexSubImage1D, glCopyTex*, glGetTexImage,
  * glGetTexLevelParameter, glTexImage3D, glTexSubImage3D and
  * glCopyTexSubImage3D are teximage.c's, over tex_int.h.
@@ -151,6 +185,16 @@ static const struct g3d_tex_fmt own_fmts[4] = {
     { G3D_TIC0(G8R8, UNORM, UNORM, UNORM, UNORM, R, R, R, G), 1, 2, NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, 2 },
 };
 
+/* GL 1.4's depth texture under GL_DEPTH_TEXTURE_MODE GL_INTENSITY and
+ * GL_ALPHA (3.8.5): G3D_TF_Z32F's R32 FLOAT with Mesa's I32_FLOAT (R R R R)
+ * and A32_FLOAT (ZERO ZERO ZERO R) swizzles; GL_LUMINANCE is G3D_TF_Z32F's
+ * own R R R ONE_FLOAT (L32_FLOAT). The layout and the raw copy are
+ * G3D_TF_Z32F's (gl_tex_fmt) */
+static const struct g3d_tex_fmt depth_fmts[2] = {
+    { G3D_TIC0(R32, FLOAT, FLOAT, FLOAT, FLOAT, R, R, R, R), 1, 4, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4 },
+    { G3D_TIC0(R32, FLOAT, FLOAT, FLOAT, FLOAT, ZERO, ZERO, ZERO, R), 1, 4, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4 },
+};
+
 const struct g3d_tex_fmt *gl_tex_fmt(u32 th)
 {
     switch (th) {
@@ -163,8 +207,20 @@ const struct g3d_tex_fmt *gl_tex_fmt(u32 th)
     case GL_TH_DXT1: return &g3d_tex_fmts[G3D_TF_DXT1];
     case GL_TH_DXT3: return &g3d_tex_fmts[G3D_TF_DXT3];
     case GL_TH_DXT5: return &g3d_tex_fmts[G3D_TF_DXT5];
+    case GL_TH_Z32F: return &g3d_tex_fmts[G3D_TF_Z32F];
     default: return &own_fmts[3];
     }
+}
+
+/* the format t's TIC entry names: its chain's, a depth texture's by its
+ * GL_DEPTH_TEXTURE_MODE (3.8.5) */
+static const struct g3d_tex_fmt *tic_fmt(const struct gl_texobj *t)
+{
+    if (t->chain_hw == GL_TH_Z32F) {
+        if (t->depth_mode == GL_INTENSITY) return &depth_fmts[0];
+        if (t->depth_mode == GL_ALPHA) return &depth_fmts[1];
+    }
+    return gl_tex_fmt(t->chain_hw);
 }
 
 static u32 th_of(u32 base)
@@ -175,16 +231,21 @@ static u32 th_of(u32 base)
     case GL_BASE_LUMINANCE_ALPHA: return GL_TH_LA8;
     case GL_BASE_INTENSITY: return GL_TH_I8;
     case GL_BASE_RGB: return GL_TH_RGBX8;
+    case GL_BASE_DEPTH: return GL_TH_Z32F;
     default: return GL_TH_RGBA8;
     }
 }
 
 /* table 3.16: the base format of an internal format, 0 if it is none
  * (and, while GL 1.3 is in force, table 3.18's six generic compressed
- * formats and the specific ones in force: their base formats) */
+ * formats and the specific ones in force: their base formats; while GL
+ * 1.4's depth textures are, GL_DEPTH_COMPONENT and its three sized
+ * formats, table 3.16's D rows, the SGIX names the same values) */
 u32 gl_tex_base_of(GLint f)
 {
     switch (f) {
+    case GL_DEPTH_COMPONENT: case GL_DEPTH_COMPONENT16: case GL_DEPTH_COMPONENT24: case GL_DEPTH_COMPONENT32:
+        return gl_has_depth_tex() ? GL_BASE_DEPTH : GL_BASE_NONE;
     case GL_ALPHA: case GL_ALPHA4: case GL_ALPHA8: case GL_ALPHA12: case GL_ALPHA16:
         return GL_BASE_ALPHA;
     case 1: case GL_LUMINANCE: case GL_LUMINANCE4: case GL_LUMINANCE8: case GL_LUMINANCE12: case GL_LUMINANCE16:
@@ -229,17 +290,30 @@ static u32 esize(GLenum type)
 
 /* format and type of a texture image (3.8.1: the colour formats and
  * GL_COLOR_INDEX, whose indices become RGBA through the I_TO_R/G/B/A maps,
- * 3.6.3; GL_BITMAP only with GL_COLOR_INDEX; GL 1.2's packed types with
+ * 3.6.3; GL 1.4's GL_DEPTH_COMPONENT while its depth textures are in
+ * force; GL_BITMAP only with GL_COLOR_INDEX; GL 1.2's packed types with
  * the formats of their fields, 1.2.1 3.6.4 table 3.8): GL_NO_ERROR, or
  * the error */
 static GLenum check_format(struct gl_context *c, GLenum format, GLenum type)
 {
     (void)c;
-    if (format != GL_COLOR_INDEX && !ncomp(format)) return GL_INVALID_ENUM;
+    if (format != GL_COLOR_INDEX && !ncomp(format) && !(format == GL_DEPTH_COMPONENT && gl_has_depth_tex()))
+        return GL_INVALID_ENUM;
     if ((format == GL_BGR_EXT || format == GL_BGRA_EXT) && !gl_has_bgra()) return GL_INVALID_ENUM;
     if (type == GL_BITMAP) return format == GL_COLOR_INDEX ? GL_NO_ERROR : GL_INVALID_ENUM;
     if (!esize(type) && !gl_px_packed(type)) return GL_INVALID_ENUM;
     return gl_px_type_error(format, type);
+}
+
+/* GL 1.4 3.8.1: a depth texture takes GL_DEPTH_COMPONENT data and every
+ * other base format colour data (GL_COLOR_INDEX among them);
+ * GL_INVALID_OPERATION both ways, also for glTexSubImage (3.8.2) */
+static int pairing_ok(struct gl_context *c, u32 base, GLenum format)
+{
+    if ((base == GL_BASE_DEPTH) == (format == GL_DEPTH_COMPONENT)) return 1;
+    gl_error_why(c, GL_INVALID_OPERATION, "texture image: format %x with %s internal format", format,
+                 base == GL_BASE_DEPTH ? "a depth" : "a colour");
+    return 0;
 }
 
 /* ------------------------------------------------------------ texel conversion */
@@ -336,6 +410,15 @@ void gl_tex_stored_to_rgba(u32 th, u32 base, const u8 *src, u8 *o, u32 w)
         case GL_TH_RGBX8: o[0] = src[0]; o[1] = src[1]; o[2] = src[2]; o[3] = 255; src += 4; break;
         case GL_TH_A8: o[0] = o[1] = o[2] = 0; o[3] = *src++; break;
         case GL_TH_L8: case GL_TH_I8: o[0] = *src++; o[1] = o[2] = 0; o[3] = 255; break;
+        case GL_TH_Z32F: {              /* (not reached: glGetTexImage refuses colour formats on depth, D9) */
+            GLfloat z;
+            memcpy(&z, src, 4);
+            o[0] = gl_ubyte(z);
+            o[1] = o[2] = 0;
+            o[3] = 255;
+            src += 4;
+            break;
+        }
         default: o[0] = src[0]; o[1] = o[2] = 0; o[3] = src[1]; src += 2; break;     /* LA8 */
         }
     }
@@ -880,11 +963,14 @@ int gl_tex_get_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, gl_tex_get_fn row
  * columns taken), unpacked by the pixel core with the transfer operations
  * (3.6.3: glTexImage's pixels go through them), or by convert_row when
  * they are unsigned bytes of a colour format and the transfer changes
- * nothing */
+ * nothing; GL 1.4's depths (`depth`: GL_DEPTH_COMPONENT data into a depth
+ * level) by the pixel core's depth unpack straight into the level's
+ * floats (table 2.6, GL_DEPTH_SCALE and _BIAS, clamped to [0, 1]: 3.8.1
+ * as for glDrawPixels, 3.6.5) */
 struct client_rows {
     const struct gl_context *c;
     struct gl_pixelstore ps;
-    u32 th, w, iw, ih, fast;
+    u32 th, w, iw, ih, fast, depth;
     u32 three, img;                 /* a 3D image (read by gl_px_row3), and the image the slice's rows are from */
     GLenum format, type;
     const u8 *pixels;
@@ -897,6 +983,10 @@ static void client_row(void *ctx, u32 r, u8 *dst)
     u32 bit;
     const u8 *src = k->three ? gl_px_row3(&k->ps, k->iw, k->ih, k->format, k->type, k->pixels, k->img, r, &bit)
                              : gl_px_row(&k->ps, k->iw, k->ih, k->format, k->type, k->pixels, r, &bit);
+    if (k->depth) {
+        gl_px_unpack_depth(k->c, &k->ps, k->type, src, k->w, (GLfloat *)(void *)dst, GL_PX_XFER);
+        return;
+    }
     if (k->fast) {
         convert_row(k->th, k->format, k->type, src, dst, k->w);
         return;
@@ -931,9 +1021,10 @@ static int client_init(struct gl_context *c, struct client_rows *k, u32 th, u32 
     k->format = format;
     k->type = type;
     k->pixels = (const u8 *)pixels;
-    k->fast = type == GL_UNSIGNED_BYTE && format != GL_COLOR_INDEX && gl_px_color_identity(c);
+    k->depth = th == GL_TH_Z32F;
+    k->fast = !k->depth && type == GL_UNSIGNED_BYTE && format != GL_COLOR_INDEX && gl_px_color_identity(c);
     k->rgba = NULL;
-    if (!k->fast && !(k->rgba = (GLubyte *)gl_alloc(w * 4u))) {
+    if (!k->fast && !k->depth && !(k->rgba = (GLubyte *)gl_alloc(w * 4u))) {
         gl_error(c, GL_OUT_OF_MEMORY);
         return 1;
     }
@@ -1225,6 +1316,13 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
         gl_error(c, e);
         return NULL;
     }
+    /* GL 1.4 3.8.1: depth data for a depth texture alone, and a depth
+     * texture on the 1D and 2D targets and their proxies alone */
+    if (!pairing_ok(c, base, format)) return NULL;
+    if (base == GL_BASE_DEPTH && (tt.cube || tt.dims == 3)) {
+        gl_error_why(c, GL_INVALID_OPERATION, "a depth texture on a %s target", tt.cube ? "cube map" : "3D");
+        return NULL;
+    }
     if ((th = gl_tc_storage(internal)) == GL_TH_COUNT) th = th_of(base);    /* an S3TC format: its blocks */
     /* a size beyond the level's largest is an error, but a proxy the level
      * could not hold is zeroed (3.8.1); a 3D proxy also when the chain its
@@ -1374,6 +1472,7 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
         gl_error(c, GL_INVALID_VALUE);
         return;
     }
+    if (!pairing_ok(c, im->base, format)) return;   /* GL 1.4 3.8.2: depth data into a depth level alone */
     if (!gl_tc_sub_ok(c, im, x, y, w, h)) return;     /* an S3TC level: the extension's block rule */
     if (!w || !h || !d || !pixels || gl_scr.lost) return;
     if (!im->in_bo) {
@@ -1506,6 +1605,61 @@ static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const G
         if (!gl_has_genmip()) break;
         t->gen_mipmap = (GLboolean)(v[0] >= 0.5f || v[0] <= -0.5f ? GL_TRUE : GL_FALSE);
         return;
+    case GL_DEPTH_TEXTURE_MODE:
+        /* GL 1.4 3.8.5 (GL_ARB_depth_texture, GL_SGIX_depth_texture:
+         * gl_has_depth_tex): kept on every target, the swizzle of a depth
+         * texture's TIC entry (tic_fmt) and its base format to the
+         * environment (gl_tex_validate's unit_base) */
+        if (!gl_has_depth_tex()) break;
+        if (e != GL_LUMINANCE && e != GL_INTENSITY && e != GL_ALPHA) break;
+        if (t->depth_mode == e) return;
+        t->depth_mode = e;
+        if (t->tic >= 0 && t->chain_hw == GL_TH_Z32F) {     /* the entry names the old swizzle */
+            gl_scr.tic[t->tic].obj = NULL;
+            t->tic = -1;
+        }
+        goto changed;
+    case GL_TEXTURE_COMPARE_MODE:
+        /* GL 1.4 3.8.14 (GL_ARB_shadow: gl_has_shadow): kept on every
+         * target, in effect on a depth texture (tsc_of, gl_tex_validate) */
+        if (!gl_has_shadow()) break;
+        if (e != GL_NONE && e != GL_COMPARE_R_TO_TEXTURE) break;
+        if (t->compare_mode == e) return;
+        t->compare_mode = e;
+        goto changed;
+    case GL_TEXTURE_COMPARE_FUNC:
+        /* 1.4's two functions (the plan's D8; table 3.19: GL_LEQUAL,
+         * GL_GEQUAL): the other six are GL_EXT_shadow_funcs' and 1.5's */
+        if (!gl_has_shadow()) break;
+        if (e != GL_LEQUAL && e != GL_GEQUAL) break;
+        if (t->compare_func == e) return;
+        t->compare_func = e;
+        goto changed;
+    case GL_TEXTURE_COMPARE_SGIX:
+        /* GL_SGIX_shadow (gl_has_sgix_shadow): a boolean, the compare mode
+         * under another name (true: GL_COMPARE_R_TO_TEXTURE), any value
+         * that rounds to an integer other than 0 true, as
+         * GL_GENERATE_MIPMAP */
+        if (!gl_has_sgix_shadow()) break;
+        e = v[0] >= 0.5f || v[0] <= -0.5f ? GL_COMPARE_R_TO_TEXTURE : GL_NONE;
+        if (t->compare_mode == e) return;
+        t->compare_mode = e;
+        goto changed;
+    case GL_TEXTURE_COMPARE_OPERATOR_SGIX:
+        /* the compare function under another name: GL_TEXTURE_LEQUAL_R_SGIX
+         * is "R <= texture", GL_LEQUAL (GL_ARB_shadow's issue 2: the name
+         * reads the other way round, the hardware compared so), _GEQUAL_R
+         * GL_GEQUAL; another value GL_INVALID_OPERATION (the extension's
+         * Errors) */
+        if (!gl_has_sgix_shadow()) break;
+        if (e != GL_TEXTURE_LEQUAL_R_SGIX && e != GL_TEXTURE_GEQUAL_R_SGIX) {
+            gl_error_why(c, GL_INVALID_OPERATION, "GL_TEXTURE_COMPARE_OPERATOR_SGIX %x", e);
+            return;
+        }
+        e = e == GL_TEXTURE_LEQUAL_R_SGIX ? GL_LEQUAL : GL_GEQUAL;
+        if (t->compare_func == e) return;
+        t->compare_func = e;
+        goto changed;
     }
     gl_error_enum(c, pname, e);
     return;
@@ -1619,6 +1773,21 @@ static int tex_param_get(struct gl_context *c, GLenum target, GLenum pname, GLfl
     case GL_GENERATE_MIPMAP:            /* GL 1.4 (table 6.16): a boolean */
         if (!gl_has_genmip()) break;
         v[0] = t->gen_mipmap ? 1.0f : 0.0f;
+        return 1;
+    case GL_DEPTH_TEXTURE_MODE:         /* GL 1.4 (table 6.16): enums */
+        if (!gl_has_depth_tex()) break;
+        v[0] = (GLfloat)t->depth_mode;
+        return 1;
+    case GL_TEXTURE_COMPARE_MODE:
+    case GL_TEXTURE_COMPARE_FUNC:
+        if (!gl_has_shadow()) break;
+        v[0] = (GLfloat)(pname == GL_TEXTURE_COMPARE_MODE ? t->compare_mode : t->compare_func);
+        return 1;
+    case GL_TEXTURE_COMPARE_SGIX:       /* GL_SGIX_shadow: the same two fields, a boolean and an operator */
+    case GL_TEXTURE_COMPARE_OPERATOR_SGIX:
+        if (!gl_has_sgix_shadow()) break;
+        if (pname == GL_TEXTURE_COMPARE_SGIX) v[0] = t->compare_mode == GL_COMPARE_R_TO_TEXTURE ? 1.0f : 0.0f;
+        else v[0] = (GLfloat)(t->compare_func == GL_GEQUAL ? GL_TEXTURE_GEQUAL_R_SGIX : GL_TEXTURE_LEQUAL_R_SGIX);
         return 1;
     }
     gl_error(c, GL_INVALID_ENUM);
@@ -2092,7 +2261,7 @@ static s32 tic_take(struct gl_texobj *t)
 
 static void tic_write(u32 k, const struct gl_texobj *t)
 {
-    const struct g3d_tex_fmt *f = gl_tex_fmt(t->chain_hw);
+    const struct g3d_tex_fmt *f = tic_fmt(t);
     u32 *e = (u32 *)((u8 *)gl_scr.txc.cpu + k * 32);
     struct g3d_tex_level l0;
     struct g3d_tic d;
@@ -2139,10 +2308,15 @@ static u32 wrap_hw(GLenum w)
  * card takes each component a TIC swizzle reads from the border colour at
  * the first channel that reads it, so the colour as given would sample
  * the same through the one- and two-byte storages' swizzles
- * (docs/hw/3d.md "Border colour", M5); this form does not depend on it */
+ * (docs/hw/3d.md "Border colour", M5); this form does not depend on it.
+ * A depth texture's border depth is the colour's R (GL 1.4 3.8.7), in all
+ * four components: the card takes it at the first output channel that
+ * reads R, x under the luminance and intensity swizzles, w under alpha
+ * (docs/hw/3d.md "Depth compare"), and compares it as a texel */
 static void border_hw(u32 th, const GLfloat *b, float *o)
 {
     switch (th) {
+    case GL_TH_Z32F: o[0] = o[1] = o[2] = o[3] = b[0]; break;
     case GL_TH_A8: o[0] = o[1] = o[2] = 0.0f; o[3] = b[3]; break;
     case GL_TH_L8: o[0] = o[1] = o[2] = b[0]; o[3] = 1.0f; break;
     case GL_TH_I8: o[0] = o[1] = o[2] = o[3] = b[0]; break;
@@ -2174,6 +2348,17 @@ static u32 aniso_of(const struct gl_texobj *t)
     a = t->max_aniso >= (GLfloat)GL_ANISO_MAX ? GL_ANISO_MAX : t->max_aniso >= 1.0f ? (u32)t->max_aniso : 1;
     if (gl_scr.aniso_force >= 2 && a < gl_scr.aniso_force) a = gl_scr.aniso_force;
     return a;
+}
+
+/* GL 1.4 3.8.14: does t compare, a depth texture (its chain's storage,
+ * which a complete texture's base level has) under
+ * GL_COMPARE_R_TO_TEXTURE. The TSC's compare (tsc_of) and the unit's
+ * unit_shadow (gl_tex_validate, the key's ff_tss.shadow) both follow it, so
+ * a lookup carries a reference exactly where the sampler compares (one
+ * without the other is undefined: pushbuf/g3d_tex.h) */
+static int compares(const struct gl_texobj *t)
+{
+    return t->chain_hw == GL_TH_Z32F && t->compare_mode == GL_COMPARE_R_TO_TEXTURE;
 }
 
 /* the sampler of t's parameters with the bias of the unit that samples
@@ -2224,6 +2409,11 @@ static u32 tsc_of(struct gl_texobj *t, GLfloat bias)
     if (s.max_lod < s.min_lod) s.max_lod = s.min_lod;
     s.lod_bias = bias;
     border_hw(t->chain_hw, t->border, s.border);
+    /* GL 1.4's depth compare (3.8.14): the sampler's, GL_LEQUAL or GL_GEQUAL
+     * (D8, D10; under LINEAR each of the four texels compared and the 0s
+     * and 1s weighed, 3.8.14's "more than one depth texture value":
+     * docs/hw/3d.md "Depth compare"); none on any other texture */
+    s.compare = compares(t) ? (u32)t->compare_func : 0u;
     g3d_tsc_entry(k, &s);
     if (!gl_scr.tsc_gen) gl_scr.tsc_gen = 1;
     for (i = 0; i < gl_scr.ntsc; i++)
@@ -2303,13 +2493,21 @@ int gl_tex_validate(struct gl_context *c)
             int tex2d = gl_unit_on(c, u, GLC_TEXTURE_2D);
             struct gl_texobj *t = cube ? c->bound_cube[u] : d3 ? c->bound_3d[u] : tex2d ? c->bound[u] : c->bound_1d[u];
             u8 on = (u8)((cube || d3 || tex2d || gl_unit_on(c, u, GLC_TEXTURE_1D)) && gl_tex_complete(t));
-            u8 base = on ? t->img[t->base_level].base : 0;
+            u8 base = on ? t->img[t->base_level].base : 0, shadow = (u8)(on && compares(t));
             if (!on) cube = d3 = 0;
-            if (on != c->unit_on[u] || base != c->unit_base[u] || cube != c->unit_cube[u] || d3 != c->unit_3d[u]) {
+            /* a depth texture is a texture of its GL_DEPTH_TEXTURE_MODE's
+             * base format to the environment (GL 1.4 3.8.5, 3.8.13), the
+             * compare's result or the depth alike (3.8.14) */
+            if (base == GL_BASE_DEPTH)
+                base = t->depth_mode == GL_INTENSITY ? GL_BASE_INTENSITY : t->depth_mode == GL_ALPHA ? GL_BASE_ALPHA
+                     : GL_BASE_LUMINANCE;
+            if (on != c->unit_on[u] || base != c->unit_base[u] || cube != c->unit_cube[u] || d3 != c->unit_3d[u] ||
+                shadow != c->unit_shadow[u]) {
                 c->unit_on[u] = on;
                 c->unit_base[u] = base;
                 c->unit_cube[u] = cube;
                 c->unit_3d[u] = d3;
+                c->unit_shadow[u] = shadow;
                 c->dirty |= GL_D_PROG;
             }
             use[u] = on ? t : NULL;
@@ -2344,6 +2542,21 @@ int gl_tex_validate(struct gl_context *c)
         tic_mark(t);                    /* tsc_of may have waited: a new batch */
     }
     return !gl_scr.lost;
+}
+
+int gl_tex_unit_compares(const struct gl_context *c, u32 u)
+{
+    const struct gl_texobj *t;
+    const struct gl_tex_image *b;
+    /* the target the enables name, as gl_tex_validate takes it: a cube map
+     * or a 3D texture never has a depth base level (3.8.1) */
+    if (gl_unit_on(c, u, GLC_TEXTURE_CUBE_MAP) || gl_unit_on(c, u, GLC_TEXTURE_3D)) return 0;
+    if (gl_unit_on(c, u, GLC_TEXTURE_2D)) t = c->bound[u];
+    else if (gl_unit_on(c, u, GLC_TEXTURE_1D)) t = c->bound_1d[u];
+    else return 0;
+    if (!t || t->compare_mode != GL_COMPARE_R_TO_TEXTURE || (u32)t->base_level >= GL_TEX_LEVELS) return 0;
+    b = &t->img[t->base_level];
+    return b->w && b->base == GL_BASE_DEPTH;
 }
 
 /* GL_ARB_multitexture: the unit the texture state calls act on */
