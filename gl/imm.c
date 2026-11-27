@@ -148,7 +148,7 @@ static __inline void vertex(struct gl_context *c, GLfloat x, GLfloat y, GLfloat 
         memcpy(v->scol, c->scolor_ub, 4);
         v->fog = c->fogcoord;
         for (u = 0; u < GL_TEX_UNITS; u++) memcpy(v->tc[u], c->tc[u], sizeof v->tc[u]);   /* whole (draw.c) */
-        c->imm_q |= c->tc_qmask;
+        c->imm_q |= c->tc_qmask & ((1u << GL_VTXW_UNITS(c->imm_wide)) - 1u);  /* the units the layout carries */
     } else {
         struct gl_vtx *v = (struct gl_vtx *)c->vbuf + c->nv++;
         v->pos[0] = x;
