@@ -69,10 +69,10 @@
  * of the 1.3 plan's WP5 and WP8 and of the 1.4 plan's WP8 */
 #define GL_CORE_REPORTED 13
 /* a package's checks before its version is built (the 1.4 plan's WP1-WP7)
- * can build gl/ with -DGL_CORE_BUILT=14 in a build directory of their own:
- * under GL_OPT_EXT_TEST the version is then in force */
+ * built gl/ with -DGL_CORE_BUILT=14 in a build directory of their own;
+ * since WP8 1.4 is built: under GL_OPT_EXT_TEST it is in force */
 #ifndef GL_CORE_BUILT
-#define GL_CORE_BUILT    13
+#define GL_CORE_BUILT    14
 #endif
 typedef char gl_core_check[GL_CORE_REPORTED <= GL_CORE_BUILT ? 1 : -1];
 

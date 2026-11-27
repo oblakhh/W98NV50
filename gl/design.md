@@ -1291,7 +1291,7 @@ since its criteria passed: every feature of the version built or an
 exception, the whole `gl-gpu` run, `gltest` whole at 32 and 16 bpp,
 `make hw-test`, `gates.sh` and the application runs; "1.2.1" on
 2026-11-22, "1.3.0" on 2026-11-23), and a version whose features are
-built but not reported yet (`GL_CORE_BUILT`, 13; a build may set it,
+built but not reported yet (`GL_CORE_BUILT`, 14; a build may set it,
 `-DGL_CORE_BUILT=N` in a build directory of its own) is in force
 under `GL_OPT_EXT_TEST` only, as a pending row is (`gl_caps_core`). Each
 step of `GL_CORE_REPORTED` is a commit of `caps.c` alone. A later
