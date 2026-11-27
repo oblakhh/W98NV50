@@ -145,7 +145,7 @@ Constant-only state never enters a key.
 | `tc_xform[i]`, `tc_proj[i]` | `D3DTSS_TEXTURETRANSFORMFLAGS` | count 2-4 only (COUNT1 and invalid counts = no transform, Windows behaviour); proj dropped for COUNT4 and XYZRHW |
 | `gl_light` | OpenGL only: `ff_gl_vertex` after `ff_build_keys` (gl/ffmap.c): `FFVS_GLL_MODEL` (GL 1.1's viewer, spot and specular rules), `FFVS_GLL_SUMSPEC` (GL 1.1's single colour, and GL 1.2's `GL_SINGLE_COLOR`; without it, GL 1.2's `GL_SEPARATE_SPECULAR_COLOR`: the specular term in `COLOR1`/`BCOLOR1`), `FFVS_GLL_TWOSIDE` (`GL_LIGHT_MODEL_TWO_SIDE`: the back colours) | 0 for Direct3D; only with lighting (not XYZRHW, not behind an application vertex shader); `FFVS_GLL_TWOSIDE` only with `FFVS_GLL_MODEL` |
 | `gl_back` | OpenGL only, with `FFVS_GLL_TWOSIDE`: `FFVS_GLB_*`, the back face's components that are the vertex colour (`GL_COLOR_MATERIAL` by its face) and whether it has a specular term (`FFVS_GLB_SPEC`) | 0 otherwise; a tracked component only where the declaration has the colour, `FFVS_GLB_SPECULAR` only with `FFVS_GLB_SPEC` |
-| `gl_pos_w` | OpenGL only: the position input's w is taken, and the lights, the local viewer and the reflection vector use the eye position divided by its w | 0 for Direct3D; not with XYZRHW |
+| `gl_pos_w` | OpenGL only: the position input's w is taken, and the lights, the local viewer, the reflection vector and a scaled point's distance use the eye position divided by its w | 0 for Direct3D; not with XYZRHW |
 | `gl_pad` | - | 0 |
 | `tc_glgen[i][c]` | OpenGL only: `ff_gl_vertex` (`GL_TEXTURE_GEN_*`, `GL_TEXTURE_GEN_MODE`), per component s, t, r, q | 0 for Direct3D; only on written passthru stages of transformed vertices; SPHERE on s, t, REFLECTION and NORMAL on s, t, r; a mode reading the normal sets `normal`/`normalize` |
 
@@ -314,7 +314,17 @@ Checked on the card by the `10_epilogue.txt` fixtures (`make hw-test`,
 
 **Points.** `size = PSIZE or POINTSIZE`; scaled:
 `Vh * size * sqrt(1/(A + B*d + C*d^2))`, `d = |E|`; clamped to
-`[POINTSIZE_MIN, POINTSIZE_MAX]`.
+`[POINTSIZE_MIN, POINTSIZE_MAX]` (the larger of the size and the
+minimum, then the smaller of that and the maximum: a maximum below the
+minimum wins). **OpenGL** (GL 1.4 3.3's distance attenuation,
+`gl/ffmap.c`): the same program with `Vh` 1 in the constant, `A, B, C`
+GL's coefficients, the bounds `GL_POINT_SIZE_MIN` and `_MAX` clamped to
+the point range, and with `gl_pos_w` `d` the length of the eye point
+`E.xyz / E.w` (3.3: the eye-coordinate distance to the vertex). The
+size reaches the rasterizer as the PSIZE output (the linkage's
+`SEMANTIC_PTSZ`), which the card rounds for aliased points as it rounds
+`POINT_SIZE` (`docs/hw/3d.md` "Point sprites"), so the program does not
+round.
 
 **Texture stages.** `current = diffuse`, `temp = 0`. Arguments:
 `COMPLEMENT` = `1 - x`, `ALPHAREPLICATE` = `x.aaaa`; the alpha op uses
@@ -511,10 +521,14 @@ MinGW's `d3d9types.h`; `ff_fog_distance` (OpenGL's keys change only
 with table fog from the fixed-function vertex program); and the digest
 of what 4200 Direct3D states compile to (NV50 code and metadata,
 digest 1db68e48), recorded before the OpenGL-only key fields were added,
-which keep it (also with `FF_KEY_VERSION` 11, GL 1.3's dot3, and 12, GL
+which keep it (also with `FF_KEY_VERSION` 11, GL 1.3's dot3, 12, GL
 1.4's depth compare: every state there sets `ff_tss.shadow` on its
-Direct3D stages, and every key keeps `shadow` and `spad` 0); the depth
-compare's rules, refusals and lookup (`test_shadow`).
+Direct3D stages, and every key keeps `shadow` and `spad` 0, and 13, the
+point distance of `gl_pos_w`); the depth compare's rules, refusals and
+lookup (`test_shadow`); OpenGL's attenuated points (`test_gl_point`: the
+keys of a point draw with the scale and `gl_pos_w`, the program's PSIZE
+against 3.3's formula at eye points with w 1 and 2 through the
+interpreter, the clamp's order, nothing for other primitives).
 
 `tests/test_ff.c`: `ref_vs`/`ref_ps`, an independent plain-C model of
 section 5 working on the raw D3D state, versus the generated programs in

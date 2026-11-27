@@ -14,7 +14,7 @@ compiler as a whole is `shader/README.md`.
 | --- | --- |
 | `d3dsm.c` | `sh_parse_tokens`: the D3D9 token decoder for every version, then the translation of shader model 1 into IR; sm2 and sm3 decode and stop with `SH_ERR_UNSUPPORTED` |
 | `d3dtok.h` | D3D9 token encodings, value for value from MinGW's `d3d9types.h` (checked by `tests/test_d3dtok.c` against the real header) |
-| `keys.h` | `struct ffvs_key`, `struct ffps_key`, the state block `struct ff_d3d_state`, D3D state numbers, `FF_KEY_VERSION` (12: GL 1.4's depth compare, `ffps_stage.shadow` from `ff_tss.shadow`) |
+| `keys.h` | `struct ffvs_key`, `struct ffps_key`, the state block `struct ff_d3d_state`, D3D state numbers, `FF_KEY_VERSION` (12: GL 1.4's depth compare, `ffps_stage.shadow` from `ff_tss.shadow`; 13: `gl_pos_w`'s point distance, GL 1.4's attenuation) |
 | `ffkeys.c` | `ff_state_init`, `ff_state_set_rs/tss` (DP2 tokens), `ff_build_keys`, `ff_key_hash`, and the OpenGL-only key steps `ff_fog_distance` and `ff_gl_vertex` |
 | `ffconst.h` | the constant layout (`c[]` indices) the HAL and gl/ fill |
 | `ffvs.c`, `ffps.c` | `sh_build_ffvs`, `sh_build_ffps`: the vertex and pixel programs for a key (`ffps.c` with OpenGL's depth compare: the stage's lookup with the reference r / q saturated, design.md section 5) |

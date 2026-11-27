@@ -210,7 +210,7 @@ static void raster(struct pb *p, const struct gl_context *c)
     m1(p, NV50_3D_LINE_SMOOTH_ENABLE, ss && gl_on(c, GLC_LINE_SMOOTH));
     m1(p, NV50_3D_LINE_STIPPLE_ENABLE, stip);
     if (stip) m1(p, NV50_3D_LINE_STIPPLE, (u32)s->line_stipple << 8 | (u32)(s->line_repeat - 1));
-    m1(p, NV50_3D_POINT_SIZE, gl_fui(clamp_limit(GL_POINT_SIZE_RANGE, s->point_size)));
+    m1(p, NV50_3D_POINT_SIZE, gl_fui(gl_point_derived(c)));   /* GL 1.4 3.3: [min, max], then the range */
     m1(p, NV50_3D_POINT_SMOOTH_ENABLE, ss && gl_on(c, GLC_POINT_SMOOTH));
     m1(p, NV50_3D_POLYGON_STIPPLE_ENABLE, gl_on(c, GLC_POLYGON_STIPPLE));
     pb_begin(p, S3D, NV50_3D_POLYGON_MODE_FRONT, 3);

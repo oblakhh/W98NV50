@@ -515,8 +515,16 @@ static void gen_point(struct vsctx *v)
     if (k->point_per_vertex) ffg_mov(g, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_i(ffg_in(g, IR_SEM_PSIZE, 0)), FFG_X));
     else ffg_mov(g, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_c(FFVS_C_POINT), FFG_X));
     if (k->point_scale && !k->xyzrhw) {
-        /* size = Vh * size * sqrt(1 / (A + B*d + C*d^2)), d = |view position| */
-        s32 d = dist_eye(v);
+        /* size = Vh * size * sqrt(1 / (A + B*d + C*d^2)), d = |view position|;
+         * OpenGL (gl_pos_w; GL 1.4 3.3): the distance of the eye point, the
+         * eye coordinates divided by their w (eye_point), Vh the constant 1 */
+        s32 d;
+        if (k->gl_pos_w) {
+            d = ffg_temp(g);
+            length3(g, d, eye_point(v));
+        } else {
+            d = dist_eye(v);
+        }
         ffg_op(g, IR_OP_MAD, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_c(FFVS_C_POINTSCALE), FFG_Z), ffg_rep(ffg_t(d), FFG_X),
                ffg_rep(ffg_c(FFVS_C_POINTSCALE), FFG_Y));
         ffg_op(g, IR_OP_MAD, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(d), FFG_X), ffg_rep(ffg_c(FFVS_C_POINTSCALE), FFG_X));

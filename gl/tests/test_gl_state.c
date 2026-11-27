@@ -4,9 +4,10 @@
  * the fake channel): the viewport transform with the y flip and GL's clip
  * z, the scissor rows, faces, depth, stencil, blending, masks, clears, and
  * a context switch re-sending everything; GL 1.4's blending and stencil
- * wrap (wp1). */
+ * wrap (wp1), its point parameters (wp4). */
 #include "gltest.h"
 #include "ir/ir.h"
+#include "frontend/ffconst.h"
 
 #define S3 NV50_SUBCH_3D
 static u32 m3(u32 mthd) { return F.last[S3][mthd / 4]; }
@@ -445,6 +446,149 @@ static void wp1(void)
     }
     teardown();
 }
+
+/* docs/plans/gl14-plan.md WP4: GL 1.4's point parameters (3.3) under
+ * GL_OPT_EXT_TEST and at 1.3 without their rows: the values and their
+ * refusals, POINT_SIZE as the size clamped to [min, max] and the range
+ * (hwstate.c), and the attenuation's program (ffmap.c, D3): a PSIZE output
+ * for a draw that makes points (GL_POINTS, polygon mode GL_POINT), none
+ * for lines or filled polygons; the point constants */
+static void wp4(void)
+{
+    static const GLfloat att[3] = { 0.5f, 0.25f, 0.125f }, one[3] = { 1.0f, 0.0f, 0.0f };
+    static GLfloat k[256][4];
+    GLfloat fv[4];
+    GLint iv[3];
+    setup_opts = GL_OPT_EXT_TEST;
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECK(gl_has_point_param());
+    G(GetFloatv)(GL_POINT_SIZE_MIN, fv);
+    G(GetFloatv)(GL_POINT_SIZE_MAX, fv + 1);
+    G(GetFloatv)(GL_POINT_FADE_THRESHOLD_SIZE, fv + 2);
+    CHECK(G(GetError)() == GL_NO_ERROR && fv[0] == 0.0f && fv[1] == GL_POINT_SIZE_TOP && fv[2] == 1.0f);
+    G(GetIntegerv)(GL_POINT_DISTANCE_ATTENUATION, iv);
+    CHECK(iv[0] == 1 && iv[1] == 0 && iv[2] == 0);
+    /* the refusals change nothing */
+    X(PointParameterf)(GL_POINT_SIZE_MIN, -1.0f);
+    CHECK(G(GetError)() == GL_INVALID_VALUE);
+    fv[0] = -1e-30f;
+    X(PointParameterfv)(GL_POINT_FADE_THRESHOLD_SIZE, fv);
+    CHECK(G(GetError)() == GL_INVALID_VALUE);
+    X(PointParameterf)(GL_POINT_DISTANCE_ATTENUATION, 2.0f);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    X(PointParameteri)(GL_POINT_DISTANCE_ATTENUATION, 2);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    X(PointParameterfEXT)(GL_POINT_SIZE, 2.0f);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    X(PointParameterfv)(GL_POINT_SIZE_MIN, NULL);
+    CHECK(G(GetError)() == GL_NO_ERROR);
+    CHECK(C->st.point_min == 0.0f && C->st.point_fade == 1.0f && C->st.point_atten[0] == 1.0f);
+    /* the i forms through a float copy */
+    iv[0] = 3; iv[1] = 2; iv[2] = 1;
+    X(PointParameteriv)(GL_POINT_DISTANCE_ATTENUATION, iv);
+    X(PointParameteri)(GL_POINT_SIZE_MAX, 9);
+    CHECK(G(GetError)() == GL_NO_ERROR && C->st.point_atten[0] == 3.0f && C->st.point_atten[1] == 2.0f &&
+          C->st.point_atten[2] == 1.0f && C->st.point_max == 9.0f);
+    X(PointParameterfvARB)(GL_POINT_DISTANCE_ATTENUATION_ARB, one);
+    X(PointParameterfARB)(GL_POINT_SIZE_MAX_ARB, GL_POINT_SIZE_TOP);
+    /* attenuation (1, 0, 0): POINT_SIZE is the size within [min, max] and the range; no program size */
+    G(PointSize)(12.0f);
+    X(PointParameterf)(GL_POINT_SIZE_MIN, 2.5f);
+    X(PointParameterf)(GL_POINT_SIZE_MAX, 7.0f);
+    draw();
+    CHECK(f3(NV50_3D_POINT_SIZE) == 7.0f && C->src_points == 0 && gl_scr.vp->info.vp_psize_slot == SH_NV50_SLOT_NONE);
+    G(PointSize)(1.0f);
+    draw();
+    CHECK(f3(NV50_3D_POINT_SIZE) == 2.5f);
+    X(PointParameterf)(GL_POINT_SIZE_MIN, 80.0f);
+    X(PointParameterf)(GL_POINT_SIZE_MAX, 100.0f);
+    draw();
+    CHECK(f3(NV50_3D_POINT_SIZE) == GL_POINT_SIZE_TOP);
+    X(PointParameterf)(GL_POINT_SIZE_MIN, 0.0f);
+    X(PointParameterf)(GL_POINT_SIZE_MAX, 0.25f);
+    G(PointSize)(5.0f);
+    draw();
+    CHECK(f3(NV50_3D_POINT_SIZE) == 1.0f);
+    X(PointParameterf)(GL_POINT_SIZE_MAX, GL_POINT_SIZE_TOP);
+    /* attenuation: points take the program's size, its constants (size, lo, hi), (a, b, c, 1) */
+    X(PointParameterfv)(GL_POINT_DISTANCE_ATTENUATION, att);
+    X(PointParameterf)(GL_POINT_SIZE_MIN, 3.0f);
+    draw();
+    CHECK(C->src_points == 1 && gl_scr.vp->info.vp_psize_slot != SH_NV50_SLOT_NONE);
+    gl_ffmap_vs_constants(C, k, 256);
+    CHECK(k[FFVS_C_POINT][0] == 5.0f && k[FFVS_C_POINT][1] == 3.0f && k[FFVS_C_POINT][2] == GL_POINT_SIZE_TOP);
+    CHECK(k[FFVS_C_POINTSCALE][0] == 0.5f && k[FFVS_C_POINTSCALE][1] == 0.25f && k[FFVS_C_POINTSCALE][2] == 0.125f &&
+          k[FFVS_C_POINTSCALE][3] == 1.0f);
+    /* a line has no program size; a triangle in polygon mode GL_POINT has */
+    G(Begin)(GL_LINES);
+    G(Vertex2f)(0.0f, 0.0f);
+    G(Vertex2f)(1.0f, 1.0f);
+    G(End)();
+    G(Flush)();
+    CHECK(C->src_points == 0 && gl_scr.vp->info.vp_psize_slot == SH_NV50_SLOT_NONE);
+    G(PolygonMode)(GL_BACK, GL_POINT);
+    G(Begin)(GL_TRIANGLES);
+    G(Vertex2f)(0.0f, 0.0f);
+    G(Vertex2f)(1.0f, 0.0f);
+    G(Vertex2f)(0.0f, 1.0f);
+    G(End)();
+    G(Flush)();
+    CHECK(C->src_points == 1 && gl_scr.vp->info.vp_psize_slot != SH_NV50_SLOT_NONE);
+    G(PolygonMode)(GL_FRONT_AND_BACK, GL_FILL);
+    G(Begin)(GL_TRIANGLES);
+    G(Vertex2f)(0.0f, 0.0f);
+    G(Vertex2f)(1.0f, 0.0f);
+    G(Vertex2f)(0.0f, 1.0f);
+    G(End)();
+    G(Flush)();
+    CHECK(C->src_points == 0 && gl_scr.vp->info.vp_psize_slot == SH_NV50_SLOT_NONE);
+    /* arrays */
+    {
+        static const GLfloat v[6] = { 0, 0, 1, 0, 0, 1 };
+        G(VertexPointer)(2, GL_FLOAT, 0, v);
+        G(EnableClientState)(GL_VERTEX_ARRAY);
+        G(DrawArrays)(GL_POINTS, 0, 3);
+        G(Flush)();
+        CHECK(C->src_points == 1 && gl_scr.vp->info.vp_psize_slot != SH_NV50_SLOT_NONE);
+        G(DrawArrays)(GL_TRIANGLES, 0, 3);
+        G(Flush)();
+        CHECK(C->src_points == 0);
+        G(DisableClientState)(GL_VERTEX_ARRAY);
+    }
+    /* GL_POINT_BIT brings the four back, the program's constants with them */
+    G(PushAttrib)(GL_POINT_BIT);
+    X(PointParameterfv)(GL_POINT_DISTANCE_ATTENUATION, one);
+    X(PointParameterf)(GL_POINT_SIZE_MIN, 0.0f);
+    X(PointParameterf)(GL_POINT_FADE_THRESHOLD_SIZE, 4.0f);
+    draw();
+    CHECK(C->src_points == 0);
+    G(PopAttrib)();
+    CHECK(C->st.point_min == 3.0f && C->st.point_fade == 1.0f && C->st.point_atten[2] == 0.125f &&
+          (C->dirty & GL_D_VSCONST));
+    draw();
+    CHECK(C->src_points == 1);
+    X(PointParameterfv)(GL_POINT_DISTANCE_ATTENUATION, one);
+    X(PointParameterf)(GL_POINT_SIZE_MIN, 0.0f);
+    G(PointSize)(1.0f);
+    CHECK(G(GetError)() == GL_NO_ERROR && F.bad_headers == 0);
+    teardown();
+    /* at 1.3 without the rows: refused, not answered */
+    setup_opts = 0;
+    CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    if (!gl_has_point_param()) {
+        CHECK(gl_drv_get_proc("glPointParameterfEXT") == NULL && gl_drv_get_proc("glPointParameterfARB") == NULL &&
+              gl_drv_get_proc("glPointParameterf") == NULL);
+        X(PointParameterf)(GL_POINT_SIZE_MIN, 2.0f);
+        CHECK(G(GetError)() == GL_INVALID_ENUM && C->st.point_min == 0.0f);
+        X(PointParameterfv)(GL_POINT_DISTANCE_ATTENUATION, att);
+        CHECK(G(GetError)() == GL_INVALID_ENUM && C->st.point_atten[0] == 1.0f);
+        G(GetFloatv)(GL_POINT_SIZE_MAX, fv);
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+        G(GetFloatv)(GL_POINT_DISTANCE_ATTENUATION, fv);
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+    }
+    teardown();
+}
 #undef X
 
 int main(void)
@@ -874,5 +1018,6 @@ int main(void)
     teardown();
     wp5();
     wp1();
+    wp4();
     return done("test_gl_state");
 }

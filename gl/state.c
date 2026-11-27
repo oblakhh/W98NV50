@@ -339,19 +339,62 @@ void gli_PointSize(struct gl_context *c, GLfloat s)
     }
     c->st.point_size = s;
     c->dirty |= GL_D_RAST;
+    if (gl_point_atten(c)) c->dirty |= GL_D_VSCONST;   /* the attenuating program's size (ffmap.c) */
 }
 
 /* glPointParameterf, glPointParameterfv (GL 1.4 3.3; the i forms and the
  * ARB and EXT names derive from them, glext.in; docs/plans/gl14-plan.md
- * WP4): the stub's behaviour until WP4 builds them */
+ * WP4) while gl_has_point_param: GL_POINT_SIZE_MIN, GL_POINT_SIZE_MAX and
+ * GL_POINT_FADE_THRESHOLD_SIZE take one value, below 0 GL_INVALID_VALUE
+ * (NaN too); GL_POINT_DISTANCE_ATTENUATION takes three, from the v forms
+ * only (3.3 gives "params" for it; GL_INVALID_ENUM from the scalar forms).
+ * The fade threshold is kept and changes nothing (D2). The sizes reach the
+ * POINT_SIZE method (hwstate.c) and the vertex program's constants where
+ * it attenuates (ffmap.c gl_point_atten) */
+static void point_param(struct gl_context *c, GLenum pname, const GLfloat *v, int vec)
+{
+    struct gl_state *s = &c->st;
+    GL_OUTSIDE(c);
+    if (!gl_has_point_param()) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    switch (pname) {
+    case GL_POINT_SIZE_MIN: case GL_POINT_SIZE_MAX: case GL_POINT_FADE_THRESHOLD_SIZE:
+        if (!v) return;
+        if (!(v[0] >= 0.0f)) {
+            gl_error(c, GL_INVALID_VALUE);
+            return;
+        }
+        if (pname == GL_POINT_SIZE_MIN) s->point_min = v[0];
+        else if (pname == GL_POINT_SIZE_MAX) s->point_max = v[0];
+        else s->point_fade = v[0];
+        break;
+    case GL_POINT_DISTANCE_ATTENUATION:
+        if (!vec) {
+            gl_error(c, GL_INVALID_ENUM);
+            return;
+        }
+        if (!v) return;
+        s->point_atten[0] = v[0];
+        s->point_atten[1] = v[1];
+        s->point_atten[2] = v[2];
+        break;
+    default:
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    c->dirty |= GL_D_RAST | GL_D_VSCONST;   /* POINT_SIZE; the program's constants (an attenuating one's keys: ffmap.c gl_ffmap_prim) */
+}
+
 void gli_PointParameterf(struct gl_context *c, GLenum pname, GLfloat param)
 {
-    gl_stub_hit(gl_entry_cur);
+    point_param(c, pname, &param, 0);
 }
 
 void gli_PointParameterfv(struct gl_context *c, GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(gl_entry_cur);
+    point_param(c, pname, params, 1);
 }
 
 /* ------------------------------------------------------------ fragment tests */

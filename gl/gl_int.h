@@ -558,6 +558,8 @@ struct gl_context {
     u8 tc_qmask;                    /* the units whose current q is not 1 */
     u8 src_q;                       /* the draw being validated: the units whose coordinates may have a q
                                      * other than 1 (ffmap.c: projected per fragment) */
+    u8 src_points;                  /* the draw being validated makes points while the attenuation is on
+                                     * (ffmap.c gl_ffmap_prim: the program's point size) */
     GLfloat color[4];               /* the current colour as given */
     GLubyte color_ub[4];            /* ... clamped and in bytes, what vertices take */
     GLfloat tc[GL_TEX_UNITS][4];    /* the current texture coordinates of each unit */
@@ -1490,6 +1492,16 @@ u32  gl_ffmap_needs(const struct gl_context *c);
 /* the draw's units whose coordinates may have a q other than 1 (imm.c,
  * arrays.c), before gl_validate: the keys project them */
 void gl_ffmap_src(struct gl_context *c, u32 qmask);
+/* GL 1.4's points (3.3): is the distance attenuation other than (1, 0, 0);
+ * GL_POINT_SIZE_MIN and _MAX clamped to GL_POINT_SIZE_RANGE; the size
+ * clamped to those (the derived size of an unattenuated point, POINT_SIZE);
+ * and, before gl_validate, the draw's primitive: one that makes points
+ * (GL_POINTS, a polygon mode GL_POINT) under the attenuation takes the
+ * program's size (imm.c, arrays.c, draw.c) */
+int  gl_point_atten(const struct gl_context *c);
+void gl_point_range(const struct gl_context *c, GLfloat *lo, GLfloat *hi);
+GLfloat gl_point_derived(const struct gl_context *c);
+void gl_ffmap_prim(struct gl_context *c, GLenum prim);
 /* ... and the program keys of a draw: the state block's keys with GL's
  * fog distance (keys.h ff_fog_distance) */
 void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_key *pk);

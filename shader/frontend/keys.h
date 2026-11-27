@@ -34,7 +34,7 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 12          /* bump on any change of key layout or meaning (3: ffps_key.dither,
+#define FF_KEY_VERSION 13          /* bump on any change of key layout or meaning (3: ffps_key.dither,
                                     * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs,
                                     * 6: ffps_stage.cshift, ashift, carg3 and aarg3, the operations
                                     * FF_TOP_GL_* and the selectors FF_TA_GL_*; 6 and 7 on the
@@ -42,7 +42,8 @@
                                     * 8: both together; 9: ffps_key.flat; 10: FFVS_GLL_TWOSIDE,
                                     * ffvs_key.gl_back and gl_pos_w; 11: FF_TOP_GL_DOT3RGB, and an
                                     * OpenGL stage's DOTPRODUCT3 takes the alpha's shift; 12:
-                                    * ffps_stage.shadow, GL 1.4's depth compare) */
+                                    * ffps_stage.shadow, GL 1.4's depth compare; 13: gl_pos_w's point
+                                    * scale takes the eye point's distance, GL 1.4's attenuation) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -321,9 +322,10 @@ struct ffvs_key {
     u8 gl_pos_w;               /* OpenGL (ff_gl_vertex): the position input's w is taken (Direct3D: the
                                 * object position is (x, y, z, 1)), and what GL computes at a point in
                                 * eye coordinates (the lights' vectors, the local viewer, the reflection
-                                * vector of SPHERE_MAP and REFLECTION_MAP: 2.13.1, 2.10.4) takes the eye
-                                * position divided by its w where that is not 0; EYE_LINEAR, the clip
-                                * planes and the fog distance take the eye coordinates as they are.
+                                * vector of SPHERE_MAP and REFLECTION_MAP: 2.13.1, 2.10.4; with
+                                * point_scale the point's distance, GL 1.4 3.3) takes the eye position
+                                * divided by its w where that is not 0; EYE_LINEAR, the clip planes and
+                                * the fog distance take the eye coordinates as they are.
                                 * Not for XYZRHW; 0 for Direct3D */
     u8 gl_pad;                 /* 0 */
     u8 tc_glgen[FF_MAX_STAGES][4]; /* enum ffvs_glgen of s, t, r, q: OpenGL's coordinate generation

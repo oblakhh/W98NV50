@@ -459,6 +459,14 @@ static const struct gt_row gt_rows[] = {
     GT_ONE(GL_BLEND_DST_RGB, GT_E, GO_GET, 0, GL_ZERO),
     GT_ONE(GL_BLEND_SRC_ALPHA, GT_E, GO_GET, 0, GL_ONE),
     GT_ONE(GL_BLEND_DST_ALPHA, GT_E, GO_GET, 0, GL_ZERO),
+    /* 1.4 table 6.12: the point parameters (3.3; WP4): min, max (the larger
+     * range's top), the fade threshold, the attenuation */
+#undef GT_ROWEXT
+#define GT_ROWEXT "GL_ARB_point_parameters|GL_EXT_point_parameters"
+    GT_ONE(GL_POINT_SIZE_MIN, GT_F, GO_GET, 0, 0),
+    GT_ONE(GL_POINT_SIZE_MAX, GT_F, GO_GET, GT_MIN, 64),  /* the larger range's top: gl/'s 64 (point14/state) */
+    GT_ONE(GL_POINT_FADE_THRESHOLD_SIZE, GT_F, GO_GET, 0, 1),
+    GT_THREE(GL_POINT_DISTANCE_ATTENUATION, GT_F, GO_GET, 0, 1, 0, 0),
 #undef GT_ROWEXT
 #define GT_ROWEXT NULL
 };

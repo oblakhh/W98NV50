@@ -4,12 +4,15 @@
  * canonicalisation (equivalent D3D states give identical keys, different
  * code gives different keys), the DP2 token setters, the hash, and the
  * D3D constant values in keys.h against MinGW-w64's d3d9types.h /
- * d3d8types.h when those headers are installed.
+ * d3d8types.h when those headers are installed; OpenGL's attenuated points
+ * (gl/ffmap.c: GL 1.4 3.3 through the generators' point scale).
  */
 #include "shader.h"
 #include "ir/ir.h"
 #include "frontend/keys.h"
 #include "frontend/ffconst.h"
+#include "interp/interp.h"
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1316,6 +1319,126 @@ static void test_shadow(void)
     }
 }
 
+/* OpenGL's attenuated points (GL 1.4 3.3; gl/ffmap.c, docs/plans/gl14-plan.md
+ * D3): a point draw with the point scale and gl_pos_w has the size, the
+ * scale and the position's w in its key, nothing else changes; the
+ * program's PSIZE through the interpreter is clamp(size * sqrt(1 / (a + b
+ * d + c d^2))) with d the length of the eye point (eye coordinates / w)
+ * and the viewport-height constant 1; a maximum below the minimum wins
+ * (the larger of size and min, then the smaller of that and max); no PSIZE
+ * for a draw that is not points */
+static float gl_point_size(const struct sh_ir_module *m, const float *pos, float size, float lo, float hi,
+                           const float *abc)
+{
+    static float k[FFVS_C_WV0 + 8][4];
+    struct sh_interp_io io;
+    struct sh_diag d;
+    u32 i, j;
+    memset(k, 0, sizeof k);
+    for (j = 0; j < 4; j++) {           /* identity projection and world-view */
+        k[FFVS_C_PROJ + j][j] = 1.0f;
+        k[FFVS_C_WV0 + j][j] = 1.0f;
+    }
+    k[FFVS_C_POINT][0] = size;
+    k[FFVS_C_POINT][1] = lo;
+    k[FFVS_C_POINT][2] = hi;
+    k[FFVS_C_POINTSCALE][0] = abc[0];
+    k[FFVS_C_POINTSCALE][1] = abc[1];
+    k[FFVS_C_POINTSCALE][2] = abc[2];
+    k[FFVS_C_POINTSCALE][3] = 1.0f;
+    sh_interp_io_init(&io);
+    io.fconst = (const float (*)[4])k;
+    io.nfconst = FFVS_C_WV0 + 8;
+    for (i = 0; i < m->ninput; i++) {
+        io.inputs[i][3] = 1.0f;
+        if (m->inputs[i].usage == IR_SEM_POSITION) memcpy(io.inputs[i], pos, 16);
+    }
+    if (sh_interp_run(m, &io, &d) != SH_OK) {
+        CHECK(0, "gl point: interp: %s", d.msg);
+        return -1.0f;
+    }
+    for (i = 0; i < m->noutput; i++)
+        if (m->outputs[i].usage == IR_SEM_PSIZE) return io.outputs[i][0];
+    return -2.0f;
+}
+
+static void test_gl_point(void)
+{
+    static const float abc[3][3] = { { 0.0f, 0.25f, 0.0f }, { 1.0f, 0.0f, 0.01f }, { 0.5f, 0.1f, 0.02f } };
+    static const float eye[4][3] = { { 0, 0, -4 }, { 3, -4, -12 }, { 0.5f, 0.25f, -30 }, { -20, 10, -5 } };
+    struct ff_d3d_state s;
+    struct ffvs_key vk, vk0;
+    struct ffps_key pk, pk0;
+    struct ff_gl_vertex g;
+    struct sh_ir_module m;
+    struct sh_diag d;
+    u32 a, p, w, i, psize;
+    memset(&g, 0, sizeof g);
+    g.pos_w = 1;
+    base(&s);
+    s.lighting = 0;
+    keys(&s, &vk0, &pk0);
+    ff_gl_vertex(&s, &g, &vk0, &pk0);
+    s.draw_points = 1;
+    s.point_scale_enable = 1;
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(vk.point_size == 1 && vk.point_scale == 1 && !vk.point_per_vertex && vk.gl_pos_w == 1,
+          "gl point key: size %u scale %u per-vertex %u pos_w %u", vk.point_size, vk.point_scale, vk.point_per_vertex,
+          vk.gl_pos_w);
+    vk0.point_size = vk.point_size;
+    vk0.point_scale = vk.point_scale;
+    CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "gl point: other fields changed");
+    if (sh_build_ffvs(&vk, &m, &d) != SH_OK) {
+        CHECK(0, "gl point: ffvs: %s", d.msg);
+        return;
+    }
+    for (i = 0, psize = 0; i < m.noutput; i++)
+        if (m.outputs[i].usage == IR_SEM_PSIZE) psize++;
+    CHECK(psize == 1, "gl point: %u PSIZE outputs", psize);
+    for (a = 0; a < 3; a++)
+        for (p = 0; p < 4; p++)
+            for (w = 1; w <= 2; w++) {
+                float pos[4], got, want, dd;
+                double q;
+                pos[0] = eye[p][0] * (float)w;
+                pos[1] = eye[p][1] * (float)w;
+                pos[2] = eye[p][2] * (float)w;
+                pos[3] = (float)w;
+                dd = sqrtf(eye[p][0] * eye[p][0] + eye[p][1] * eye[p][1] + eye[p][2] * eye[p][2]);
+                q = abc[a][0] + abc[a][1] * dd + abc[a][2] * dd * dd;
+                want = (float)(12.0 * sqrt(1.0 / q));
+                if (want < 1.0f) want = 1.0f;
+                if (want > 64.0f) want = 64.0f;
+                got = gl_point_size(&m, pos, 12.0f, 1.0f, 64.0f, abc[a]);
+                CHECK(fabsf(got - want) <= want * 2e-6f + 1e-6f, "gl point: attenuation %u, eye point %u, w %u: %.7g, "
+                      "3.3's %.7g", a, p, w, (double)got, (double)want);
+            }
+    {   /* the bounds: within [5, 9]; a maximum below the minimum wins */
+        static const float pos1[4] = { 0, 0, -4, 1 }, pos2[4] = { 0, 0, -400, 1 };
+        CHECK(gl_point_size(&m, pos1, 12.0f, 5.0f, 9.0f, abc[0]) == 9.0f, "gl point: max 9");
+        CHECK(gl_point_size(&m, pos2, 12.0f, 5.0f, 9.0f, abc[0]) == 5.0f, "gl point: min 5");
+        CHECK(gl_point_size(&m, pos1, 12.0f, 9.0f, 5.0f, abc[0]) == 5.0f, "gl point: min 9 above max 5");
+    }
+    ir_module_fini(&m);
+    /* Direct3D's (no gl_pos_w): the view position's length, w 1 (as before) */
+    vk.gl_pos_w = 0;
+    if (sh_build_ffvs(&vk, &m, &d) == SH_OK) {
+        static const float pos[4] = { 3, -4, -12, 1 };
+        float got = gl_point_size(&m, pos, 13.0f, 1.0f, 64.0f, abc[1]);
+        CHECK(fabsf(got - 13.0f / sqrtf(1.0f + 0.01f * 169.0f)) < 1e-5f, "d3d point scale: %.7g", (double)got);
+        ir_module_fini(&m);
+    } else {
+        CHECK(0, "d3d point: ffvs: %s", d.msg);
+    }
+    /* not points: no size */
+    s.draw_points = 0;
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(!vk.point_size && !vk.point_scale, "gl point scale without a point draw: size %u scale %u", vk.point_size,
+          vk.point_scale);
+}
+
 int main(void)
 {
     test_layout();
@@ -1327,6 +1450,7 @@ int main(void)
     test_gl_vertex_light();
     test_gl_vertex_twoside();
     test_gl_vertex_texgen();
+    test_gl_point();
     test_dither();
     test_flat();
     test_colorkey();

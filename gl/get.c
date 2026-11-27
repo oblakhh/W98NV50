@@ -114,6 +114,17 @@ static int query(struct gl_context *c, GLenum pname, struct gl_val *r)
     case GL_STENCIL_PASS_DEPTH_PASS: gl_set1(r, GL_K_ENUM, s->stencil_zpass); return 1;
     case GL_LINE_WIDTH: gl_set1(r, GL_K_INT, s->line_width); return 1;
     case GL_POINT_SIZE: gl_set1(r, GL_K_INT, s->point_size); return 1;
+    /* GL 1.4's point parameters (3.3, table 6.12) while they are in force */
+    case GL_POINT_SIZE_MIN: case GL_POINT_SIZE_MAX: case GL_POINT_FADE_THRESHOLD_SIZE:
+        if (!gl_has_point_param()) break;
+        gl_set1(r, GL_K_INT, pname == GL_POINT_SIZE_MIN ? s->point_min : pname == GL_POINT_SIZE_MAX ? s->point_max :
+                              s->point_fade);
+        return 1;
+    case GL_POINT_DISTANCE_ATTENUATION:
+        if (!gl_has_point_param()) break;
+        gl_set4(r, GL_K_INT, s->point_atten[0], s->point_atten[1], s->point_atten[2], 0);
+        r->n = 3;
+        return 1;
     case GL_PACK_ALIGNMENT: gl_set1(r, GL_K_INT, c->pack.alignment); return 1;
     case GL_PACK_ROW_LENGTH: gl_set1(r, GL_K_INT, c->pack.row_length); return 1;
     case GL_PACK_SKIP_ROWS: gl_set1(r, GL_K_INT, c->pack.skip_rows); return 1;

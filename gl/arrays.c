@@ -957,6 +957,7 @@ static void draw(struct gl_context *c, GLenum mode, u32 count, GLenum itype, con
         }
         gl_ffmap_src(c, q);
     }
+    gl_ffmap_prim(c, mode);             /* points under GL 1.4's attenuation: the program's size */
     if (!gl_validate(c)) return;
     vp = gl_scr.vp;
     /* edge flags where they are drawn: the array's, or the current flag

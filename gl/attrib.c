@@ -214,6 +214,7 @@ static u32 dirty_of(u32 mask)
     u32 d = 0;
     if (mask & GL_CURRENT_BIT) d |= GL_D_PROG | GL_D_VSCONST;  /* q masks; the tracked material */
     if (mask & (GL_POINT_BIT | GL_LINE_BIT | GL_POLYGON_BIT | GL_POLYGON_STIPPLE_BIT)) d |= GL_D_RAST | GL_D_PROG;
+    if (mask & GL_POINT_BIT) d |= GL_D_VSCONST;   /* an attenuating program's point constants (ffmap.c) */
     if (mask & GL_POLYGON_STIPPLE_BIT) d |= GL_D_STIPPLE;  /* the pattern's own group (hwstate.c stipple) */
     if (mask & GL_LIGHTING_BIT) d |= GL_D_PROG | GL_D_VSCONST | GL_D_RAST;
     if (mask & GL_FOG_BIT) d |= GL_D_PROG | GL_D_PSCONST;

@@ -385,6 +385,7 @@ void gl_draw_vertices_ef(struct gl_context *c, GLenum prim, const void *v, u32 n
         gl_select_draw(c, prim, v, n, wide);
         return;
     }
+    gl_ffmap_prim(c, prim);             /* points under GL 1.4's attenuation: the program's size */
     if (!gl_validate(c)) return;
     c->stat.imm++;
     GL_STAT_ADD(c->stat.imm_kv, c->stat.imm_v, n);

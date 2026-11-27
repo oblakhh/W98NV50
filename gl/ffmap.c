@@ -9,7 +9,7 @@
  *   - the vertex: position and the primary colour of the immediate layout
  *     (gl_int.h struct gl_vtx; FF_DECL_DIFFUSE), no lighting, no fog, no
  *     clip planes, no point size output (GL's point size is the
- *     POINT_SIZE method, hwstate.c);
+ *     POINT_SIZE method, hwstate.c; but see GL 1.4's attenuation below);
  *   - the pixel: no texture stage (stage 0 DISABLE: the colour is the
  *     interpolated primary colour, ffps.c), GL_DITHER as D3D's
  *     DITHERENABLE into a 16-bpp target (4.5).
@@ -51,7 +51,16 @@
  * back colours selected by the hardware (draw.c VERTEX_TWO_SIDE_ENABLE).
  * The position keeps its w (gl_pos_w): the program divides the eye
  * coordinates by their w where GL takes a point (the lights, the local
- * viewer, the reflection vector).
+ * viewer, the reflection vector, a point's distance).
+ * GL 1.4's point parameters (3.3; docs/plans/gl14-plan.md D3): a draw that
+ * makes points (gl_ffmap_prim) while the distance attenuation is not
+ * (1, 0, 0) asks for the generators' point size with Direct3D's scale
+ * (draw_points, point_scale_enable; ffvs.c gen_point): size * sqrt(1 / (a
+ * + b d + c d^2)) with the viewport-height constant 1, d the distance of
+ * the eye point (eye coordinates / w), clamped to the point range
+ * (gl_point_range) in the program; the program's PSIZE output is then the
+ * hardware's size (the linkage's SEMANTIC_PTSZ) and the POINT_SIZE method
+ * plays no part. Otherwise the CPU's clamped size is POINT_SIZE (hwstate.c).
  *
  * Matrices: the generators compute v'.j = dp4(v, c[base + j]) and store
  * a Direct3D (row-vector) matrix by its columns; for GL's column-vector
@@ -202,6 +211,47 @@ u32 gl_ffmap_needs(const struct gl_context *c)
     return need;
 }
 
+/* ------------------------------------------------------------ points (GL 1.4 3.3) */
+
+int gl_point_atten(const struct gl_context *c)
+{
+    const GLfloat *a = c->st.point_atten;
+    return a[0] != 1.0f || a[1] != 0.0f || a[2] != 0.0f;
+}
+
+/* GL_POINT_SIZE_MIN and _MAX each clamped to the implementation's range
+ * (GL_POINT_SIZE_RANGE, caps.c: aliased and smooth alike): clamping a size
+ * to [min, max] and then to the range is clamping it to these where min <=
+ * max (3.3 leaves min > max undefined: max wins, as in the program, which
+ * takes the larger of the size and lo, then the smaller of that and hi) */
+void gl_point_range(const struct gl_context *c, GLfloat *lo, GLfloat *hi)
+{
+    const struct gl_limit *l = gl_caps_limit(GL_POINT_SIZE_RANGE);
+    GLfloat r0 = l ? l->v[0] : 1.0f, r1 = l ? l->v[1] : 1.0f, a = c->st.point_min, b = c->st.point_max;
+    *lo = a < r0 ? r0 : a > r1 ? r1 : a;
+    *hi = b < r0 ? r0 : b > r1 ? r1 : b;
+}
+
+GLfloat gl_point_derived(const struct gl_context *c)
+{
+    GLfloat lo, hi, v = c->st.point_size;
+    gl_point_range(c, &lo, &hi);
+    if (v < lo) v = lo;
+    if (v > hi) v = hi;
+    return v;
+}
+
+void gl_ffmap_prim(struct gl_context *c, GLenum prim)
+{
+    u8 pts = 0;
+    if (gl_point_atten(c))
+        pts = prim == GL_POINTS ||
+              (prim >= GL_TRIANGLES && (c->st.poly_front == GL_POINT || c->st.poly_back == GL_POINT));
+    if (c->src_points == pts) return;
+    c->src_points = pts;
+    c->dirty |= GL_D_PROG;
+}
+
 void gl_ffmap_src(struct gl_context *c, u32 qmask)
 {
     if (c->src_q == (u8)qmask) return;
@@ -298,7 +348,9 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
     s->decl_tc_dims[0] = 2;
     s->decl_tc_dims[1] = 2;
     texcoords(c, s);
-    s->draw_points = 0;
+    /* GL 1.4's attenuated points (3.3, D3): the generators' size with scale */
+    s->draw_points = c->src_points ? 1u : 0u;
+    s->point_scale_enable = c->src_points ? 1u : 0u;
     s->vs_is_ff = 1;
     s->ps_is_ff = 1;
 }
@@ -506,7 +558,14 @@ void gl_ffmap_vs_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec
             }
         }
     }
-    /* the point constants come with the feature that reads them */
+    /* the points' (ffconst.h; read by an attenuating program only, D3):
+     * (size, lo, hi), the attenuation with the viewport-height constant 1 */
+    {
+        GLfloat lo, hi;
+        gl_point_range(c, &lo, &hi);
+        put4(k, nvec, FFVS_C_POINT, c->st.point_size, lo, hi, 0.0f);
+        put4(k, nvec, FFVS_C_POINTSCALE, c->st.point_atten[0], c->st.point_atten[1], c->st.point_atten[2], 1.0f);
+    }
 }
 
 void gl_ffmap_ps_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec)
