@@ -33,6 +33,8 @@
  *   packed and padded, Unreal Tournament's 8-byte records and Deus Ex's
  *   36-byte ones (unsigned bytes fetched as they are, H7), the array off
  *   (the current value), GL_COLOR_SUM off with the array on, glDrawElements;
+ *   unsigned bytes at a stride of 4, and arrays of four components (gl/
+ *   takes them beyond 1.4's table 2.4, as Mesa does: their RGB);
  * - scolor/lit: lighting on: the vertex's secondary colour (current and
  *   array) not read, GL_COLOR_SUM off changes nothing, the specular term
  *   added under the separate colour, nothing under the single one, the
@@ -421,13 +423,15 @@ static GLfloat apos[16][2];
 static GLushort aidx[64];
 
 /* cell k's quad as arrays: positions (2 floats), the secondary colour
- * array of type t at stride `stride` (0: packed) from abuf + off with
- * the cell's colour v at its four vertices; glDrawArrays, or
+ * array of n components of type t at stride `stride` (0: packed) from
+ * abuf + off with the cell's colour v at its four vertices (a fourth
+ * component 0.5, which the colour sum does not read); glDrawArrays, or
  * glDrawElements (idx) */
-static void cell_arrays(struct gls *e, int k, GLenum t, unsigned stride, unsigned off, const GLubyte *v, int idx)
+static void cell_arrays_n(struct gls *e, int k, int n, GLenum t, unsigned stride, unsigned off, const GLubyte *v,
+                          int idx)
 {
     const struct gls_gl *g = &e->gl;
-    unsigned es = 3 * tsize(t), st = stride ? stride : es, i, c;
+    unsigned es = (unsigned)n * tsize(t), st = stride ? stride : es, i, c;
     int x0, y0;
     cell_at(k, &x0, &y0);
     apos[0][0] = (GLfloat)x0; apos[0][1] = (GLfloat)y0;
@@ -436,10 +440,10 @@ static void cell_arrays(struct gls *e, int k, GLenum t, unsigned stride, unsigne
     apos[3][0] = (GLfloat)x0; apos[3][1] = (GLfloat)(y0 + CELL);
     for (i = 0; i < 8 * st + off && i < sizeof abuf; i++) abuf[i] = 0xcd;
     for (i = 0; i < 4; i++)
-        for (c = 0; c < 3; c++) put(abuf + off + i * st + c * tsize(t), t, raw_of(t, v[c]));
+        for (c = 0; c < (unsigned)n; c++) put(abuf + off + i * st + c * tsize(t), t, raw_of(t, c < 3 ? v[c] : 127));
     g->VertexPointer(2, GL_FLOAT, 0, apos);
     g->EnableClientState(GL_VERTEX_ARRAY);
-    SC(e, Pointer)(3, t, (GLsizei)stride, abuf + off);
+    SC(e, Pointer)(n, t, (GLsizei)stride, abuf + off);
     g->EnableClientState(GL_SECONDARY_COLOR_ARRAY);
     if (idx) {
         aidx[0] = 0; aidx[1] = 1; aidx[2] = 2; aidx[3] = 3;
@@ -451,16 +455,43 @@ static void cell_arrays(struct gls *e, int k, GLenum t, unsigned stride, unsigne
     g->DisableClientState(GL_VERTEX_ARRAY);
 }
 
+static void cell_arrays(struct gls *e, int k, GLenum t, unsigned stride, unsigned off, const GLubyte *v, int idx)
+{
+    cell_arrays_n(e, k, 3, t, stride, off, v, idx);
+}
+
 static const GLenum ctypes[8] = { GL_BYTE, GL_UNSIGNED_BYTE, GL_SHORT, GL_UNSIGNED_SHORT, GL_INT, GL_UNSIGNED_INT,
                                   GL_FLOAT, GL_DOUBLE };
 
 /* the array (2.8): each type packed (one picture), padded (another), the
- * games' records, the array off, GL_COLOR_SUM off with the array on */
+ * games' records, the array off, GL_COLOR_SUM off with the array on; then
+ * unsigned bytes at a stride of 4 and arrays of four components (a third
+ * picture) */
 static void s_array(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;
     int pass, k;
     if (!sc_offered(e, "glSecondaryColorPointer")) return;
+    gls_clear_to(e, 0, 0, 0, 255);
+    g->Enable(GL_COLOR_SUM);
+    for (k = 0; k < 8; k++) {
+        static const GLenum t4[8] = { GL_UNSIGNED_BYTE, GL_UNSIGNED_BYTE, GL_UNSIGNED_BYTE, GL_UNSIGNED_BYTE,
+                                      GL_UNSIGNED_BYTE, GL_FLOAT, GL_SHORT, GL_DOUBLE };
+        static const int n4[8] = { 3, 3, 4, 4, 4, 4, 4, 4 };
+        static const unsigned st4[8] = { 4, 4, 0, 8, 4, 0, 12, 0 }, off4[8] = { 0, 8, 0, 4, 4, 0, 0, 0 };
+        double p[4], s[4], o[4];
+        GLubyte pb[4];
+        int x0, y0;
+        pri_of(k, p, pb);
+        g->Color4ub(pb[0], pb[1], pb[2], pb[3]);
+        ub4(s, sec_b[k][0], sec_b[k][1], sec_b[k][2], 255);
+        cell_arrays_n(e, k, n4[k], t4[k], st4[k], off4[k], sec_b[k], k & 1);
+        cell_at(k, &x0, &y0);
+        m_sum(p, s, o);
+        m_box(e, x0, y0, x0 + CELL, y0 + CELL, o, 2);
+    }
+    g->Disable(GL_COLOR_SUM);
+    gls_check(e, "unsigned bytes at a stride of 4; four components, their RGB");
     for (pass = 0; pass < 2; pass++) {
         gls_clear_to(e, 0, 0, 0, 255);
         g->Enable(GL_COLOR_SUM);
@@ -1243,8 +1274,14 @@ static void s_state(struct gls *e)
     g->GetIntegerv(GL_SECONDARY_COLOR_ARRAY_TYPE, iv + 1);
     gls_say(e, iv[0] == 3 && iv[1] == GL_FLOAT, "the refused pointers changed nothing", "size %d type 0x%x", iv[0],
             (unsigned)iv[1]);
-    SC(e, Pointer)(4, GL_UNSIGNED_BYTE, 0, abuf);      /* 1.4's table 2.4: 3 only (later versions take 4) */
-    gls_expect_error(e, GL_INVALID_VALUE, "glSecondaryColorPointer of size 4");
+    SC(e, Pointer)(5, GL_UNSIGNED_BYTE, 0, abuf);
+    gls_expect_error(e, GL_INVALID_VALUE, "glSecondaryColorPointer of size 5");
+    /* size 4: 1.4's table 2.4 has 3 only; gl/ takes 4 as Mesa and the
+     * later versions do (arrays.c) */
+    SC(e, Pointer)(4, GL_UNSIGNED_BYTE, 0, abuf);
+    g->GetIntegerv(GL_SECONDARY_COLOR_ARRAY_SIZE, iv);
+    gls_say(e, err(e) == GL_NO_ERROR && iv[0] == 4, "glSecondaryColorPointer of size 4 taken", "size %d", iv[0]);
+    SC(e, Pointer)(3, GL_FLOAT, 0, NULL);
     g->Begin(GL_POINTS);
     g->Enable(GL_COLOR_SUM);
     g->End();

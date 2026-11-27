@@ -34,38 +34,31 @@ static u32 vmax(int wide)
 }
 
 /* vbuf holds room for vcap vertices of the wide layout, whichever one the
- * primitive takes */
+ * primitive takes. Beyond the layout's most (vmax: one ring segment) a
+ * vertex is refused, logged once, also where vbuf has room for it: vcap
+ * may have grown under the compact layout, whose most is twice the wide
+ * one's (a wide primitive beyond GL_VTXW_MAX would not fit the ring at its
+ * draw and lose every vertex, not only the rest) */
 int gl_vbuf_reserve(struct gl_context *c, u32 n)
 {
     u32 cap = c->vcap, max = vmax(c->imm_wide);
     void *v;
-    if (n <= c->vcap) return 0;
-    while (cap < n && cap < max) cap *= 2;
-    if (cap > max) cap = max;
-    if (cap <= c->vcap || cap < n) {
+    if (n > max) {
         if (!(c->logged & GL_LOG_BIG)) {
             c->logged |= GL_LOG_BIG;
             gl_log("a primitive of more than %u vertices: the rest is dropped", max);
         }
-        if (cap <= c->vcap) return 1;
+        return 1;
     }
+    if (n <= c->vcap) return 0;
+    while (cap < n && cap < max) cap *= 2;
+    if (cap > max) cap = max;
     if (!(v = gl_alloc(cap * GL_VTXW_BYTES))) return 1;
     memcpy(v, c->vbuf, c->nv * (c->imm_wide ? GL_VTXW_BYTES : GL_VTX_BYTES));
     gl_free(c->vbuf);
     c->vbuf = v;
     c->vcap = cap;
-    return cap < n;
-}
-
-/* the current secondary colour as the wide layout carries it: clamped
- * and in bytes as the colour (2.13: clamped after lighting, which is off
- * where the program reads it) */
-static void scol_bytes(const struct gl_context *c, GLubyte *b)
-{
-    b[0] = gl_ubyte(c->scolor[0]);
-    b[1] = gl_ubyte(c->scolor[1]);
-    b[2] = gl_ubyte(c->scolor[2]);
-    b[3] = gl_ubyte(c->scolor[3]);
+    return 0;
 }
 
 /* the primitive so far from the compact layout into the wide one: the
@@ -84,7 +77,7 @@ static void imm_widen(struct gl_context *c)
         memcpy(w->pos, v.pos, sizeof w->pos);
         memcpy(w->col, v.col, sizeof w->col);
         memcpy(w->nrm, c->normal, sizeof w->nrm);
-        scol_bytes(c, w->scol);
+        memcpy(w->scol, c->scolor_ub, 4);
         w->fog = c->fogcoord;
         for (u = 0; u < GL_TEX_UNITS; u++) {
             w->tc[u][0] = u ? v.tc1[0] : v.tc0[0];
@@ -124,7 +117,7 @@ static __inline void vertex(struct gl_context *c, GLfloat x, GLfloat y, GLfloat 
 {
     if (!c->in_begin) return;           /* outside glBegin/glEnd: undefined (2.6.3), ignored */
     if (c->tc_qmask && !c->imm_wide) imm_widen(c);
-    if (c->nv == c->vcap && gl_vbuf_reserve(c, c->nv + 1)) return;
+    if ((c->nv >= c->vcap || c->nv >= vmax(c->imm_wide)) && gl_vbuf_reserve(c, c->nv + 1)) return;
     if (!c->edge || c->imm_edge) edge_vertex(c);
     if (c->imm_wide) {
         struct gl_vtxw *v = (struct gl_vtxw *)c->vbuf + c->nv++;
@@ -136,7 +129,7 @@ static __inline void vertex(struct gl_context *c, GLfloat x, GLfloat y, GLfloat 
         memcpy(v->col, c->color_ub, 4);
         memcpy(v->nrm, c->normal, sizeof v->nrm);
         for (u = 0; u < GL_TEX_UNITS; u++) memcpy(v->tc[u], c->tc[u], sizeof v->tc[u]);
-        scol_bytes(c, v->scol);
+        memcpy(v->scol, c->scolor_ub, 4);
         v->fog = c->fogcoord;
         c->imm_q |= c->tc_qmask;
     } else {
@@ -257,6 +250,10 @@ void gli_SecondaryColor3f(struct gl_context *c, GLfloat red, GLfloat green, GLfl
     c->scolor[1] = green;
     c->scolor[2] = blue;
     c->scolor[3] = 1.0f;
+    c->scolor_ub[0] = gl_ubyte(red);    /* clamped and in bytes, what the wide layout takes */
+    c->scolor_ub[1] = gl_ubyte(green);
+    c->scolor_ub[2] = gl_ubyte(blue);
+    c->scolor_ub[3] = 255;
 }
 
 void gli_FogCoordf(struct gl_context *c, GLfloat coord)

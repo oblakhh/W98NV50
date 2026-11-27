@@ -282,7 +282,7 @@ static void bind_arrays(const struct gl_context *c, const struct gl_prog *vp, in
             memcpy(kv[a], c->normal, sizeof c->normal);
         } else if (sem == IR_SEM_COLOR && idx == 1) {
             u32 q;
-            for (q = 0; q < 4; q++) kv[a][q] = GL_NUB(gl_ubyte(c->scolor[q]));
+            for (q = 0; q < 4; q++) kv[a][q] = GL_NUB(c->scolor_ub[q]);
         } else if (sem == IR_SEM_FOG) {
             kv[a][0] = c->fogcoord;
         }

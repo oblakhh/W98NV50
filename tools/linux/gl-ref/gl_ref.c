@@ -267,8 +267,6 @@ static const struct { const char *scene, *why; } known[] = {
     { "point14/errors glPointParameterf(GL_POINT_DISTANCE_ATTENUATION)", "Mesa takes the scalar form as (param, 0, "
       "0) (points.c _mesa_PointParameterf); 1.4 3.3 gives the coefficients through params, the v forms" },
     /* docs/plans/gl14-plan.md WP5, 2026-11-27, Mesa 26.0.8 */
-    { "scolor/state glSecondaryColorPointer of size 4", "Mesa takes a size of 4 (varray.c _mesa_SecondaryColorPointer: "
-      "BGRA_OR_4, later versions' rule); 1.4's table 2.4: 3 only" },
     { "scolor/attrib GL_ENABLE_BIT: GL_COLOR_SUM back", "Mesa's pop_enable_group does not restore GL_COLOR_SUM "
       "(attrib.c); 1.4 table 6.9: fog/enable" },
     { "scolor/attrib GL_FOG_BIT: GL_COLOR_SUM back", "Mesa's pop of GL_FOG_BIT restores the fog enable and "

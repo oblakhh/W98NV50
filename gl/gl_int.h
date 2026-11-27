@@ -628,6 +628,8 @@ struct gl_context {
      * docs/plans/gl14-plan.md 3.5, WP5; the raster secondary colour is
      * rpos.scolor) */
     GLfloat scolor[4];              /* GL_CURRENT_SECONDARY_COLOR: (0, 0, 0, 1) */
+    GLubyte scolor_ub[4];           /* ... clamped and in bytes, what vertices take (the wide layout, the
+                                     * constant of an array that is off) */
     GLfloat fogcoord;               /* GL_CURRENT_FOG_COORDINATE: 0 */
     /* the edge flags of the primitive being assembled (imm.c, WP5): kept
      * a byte a vertex in ebuf (room for ecap) from its first vertex whose

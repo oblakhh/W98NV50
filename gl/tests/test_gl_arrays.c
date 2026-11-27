@@ -943,16 +943,17 @@ static u32 sf_draws(const struct spec *cs, u32 soff, int s_on, const struct spec
 {
     static const GLushort ix[6] = { 9, 2, 5, 11, 0, 7 };
     struct spec vs = { 3, GL_FLOAT, 0 };
-    u32 bad = 0, way, i, e, k, sstride = (u32)cs->size * tsize(cs->type) + cs->pad,
+    u32 bad = 0, way, i, e, k, sstride = (u32)cs->size * tsize(cs->type) + cs->pad, ncomp = (u32)cs->size,
         fstride = tsize(fs->type) + fs->pad;
     s32 hs, hf;
     fill(vb, &vs, 16, 0);
     for (e = 0; e < 16; e++) {
-        for (k = 0; k < 3; k++) put(sb + soff + e * sstride + k * tsize(cs->type), cs->type, col_raw(cs->type, e, k));
+        for (k = 0; k < ncomp; k++)
+            put(sb + soff + e * sstride + k * tsize(cs->type), cs->type, col_raw(cs->type, e, k));
         put(fb + foff + e * fstride, fs->type, fog_raw(e));
     }
     G(VertexPointer)(3, GL_FLOAT, 0, vb);
-    X(SecondaryColorPointer)(3, cs->type, stride_of(cs), sb + soff);
+    X(SecondaryColorPointer)(cs->size, cs->type, stride_of(cs), sb + soff);
     X(FogCoordPointer)(fs->type, fs->pad ? (GLsizei)fstride : 0, fb + foff);
     G(EnableClientState)(GL_VERTEX_ARRAY);
     if (s_on) G(EnableClientState)(GL_SECONDARY_COLOR_ARRAY);
@@ -1057,6 +1058,23 @@ static void scolor_fog(void)
     bad += sf_draws(&cs, 1, 1, &fs, 1, 1, FMT_UB4, 4, FMT_F1, 4);  /* both at odd addresses: converted */
     fs.type = GL_DOUBLE; fs.pad = 8;
     bad += sf_draws(&cs, 0, 1, &fs, 0, 1, FMT_UB3, 36, FMT_F1, 4);
+    /* 8_8_8 at a stride of 4 (one byte between the elements); four
+     * components (taken beyond table 2.4: Mesa's and the later versions'
+     * rule), unsigned bytes as 8_8_8_8, the other types converted */
+    cs.size = 3; cs.type = GL_UNSIGNED_BYTE; cs.pad = 1;
+    fs.type = GL_FLOAT; fs.pad = 0;
+    bad += sf_draws(&cs, 0, 1, &fs, 0, 1, FMT_UB3, 4, FMT_F1, 4);
+    bad += sf_draws(&cs, 8, 1, &fs, 0, 1, FMT_UB3, 4, FMT_F1, 4);
+    cs.size = 4; cs.pad = 0;
+    bad += sf_draws(&cs, 0, 1, &fs, 0, 1, FMT_UB4, 4, FMT_F1, 4);
+    cs.pad = 4;
+    bad += sf_draws(&cs, 4, 1, &fs, 0, 1, FMT_UB4, 8, FMT_F1, 4);
+    cs.type = GL_FLOAT; cs.pad = 0;
+    bad += sf_draws(&cs, 0, 1, &fs, 0, 1, FMT_UB4, 4, FMT_F1, 4);
+    cs.type = GL_SHORT;
+    bad += sf_draws(&cs, 0, 1, &fs, 0, 1, FMT_UB4, 4, FMT_F1, 4);
+    n += 6;
+    cs.size = 3; cs.type = GL_UNSIGNED_BYTE; cs.pad = 33;
     /* the arrays off: the current values as constants */
     fs.type = GL_FLOAT; fs.pad = 0;
     bad += sf_draws(&cs, 0, 0, &fs, 0, 1, 0, 0, FMT_F1, 4);
@@ -1072,6 +1090,7 @@ static void scolor_fog(void)
     G(Begin)(GL_POINTS);
     G(ArrayElement)(5);
     G(End)();
+    G(Flush)();
     {
         GLfloat c[4], fc = 0;
         G(GetFloatv)(GL_CURRENT_SECONDARY_COLOR, c);
@@ -1091,8 +1110,29 @@ static void scolor_fog(void)
     G(GetPointerv)(GL_FOG_COORDINATE_ARRAY_POINTER, &ptr);
     CHECK(ptr == (GLvoid *)fb && err() == GL_NO_ERROR);
     CHECK(G(IsEnabled)(GL_SECONDARY_COLOR_ARRAY) && G(IsEnabled)(GL_FOG_COORDINATE_ARRAY));
-    /* the refusals (2.8): a size other than 3, a negative stride, a type outside table 2.4 */
-    X(SecondaryColorPointer)(4, GL_FLOAT, 0, sb);
+    /* glArrayElement of an array of four: alpha 1 as glSecondaryColor3 makes it */
+    cs.size = 4; cs.type = GL_UNSIGNED_BYTE; cs.pad = 0;
+    sf_draws(&cs, 0, 1, &fs, 0, 1, FMT_UB4, 4, FMT_F1, 4);
+    G(Begin)(GL_POINTS);
+    G(ArrayElement)(3);
+    G(End)();
+    G(Flush)();
+    {
+        GLfloat c[4];
+        struct gl_arr_elem el;
+        G(GetFloatv)(GL_CURRENT_SECONDARY_COLOR, c);
+        gl_arr_element(C, 3, &el);
+        CHECK(err() == GL_NO_ERROR && c[0] == col_byte(GL_UNSIGNED_BYTE, 3, 0) / 255.0f && c[3] == 1.0f &&
+              el.scolor[3] == 1.0f && el.scolor[1] == col_byte(GL_UNSIGNED_BYTE, 3, 1) / 255.0f);
+        G(GetIntegerv)(GL_SECONDARY_COLOR_ARRAY_SIZE, v);
+        CHECK(v[0] == 4);
+    }
+    cs.size = 3; cs.type = GL_SHORT;
+    sf_draws(&cs, 0, 1, &fs, 0, 1, FMT_UB4, 4, FMT_F1, 4);
+    /* the refusals (2.8): a size outside 3 and 4, a negative stride, a type outside table 2.4 */
+    X(SecondaryColorPointer)(2, GL_FLOAT, 0, sb);
+    CHECK(err() == GL_INVALID_VALUE);
+    X(SecondaryColorPointer)(5, GL_FLOAT, 0, sb);
     CHECK(err() == GL_INVALID_VALUE);
     X(SecondaryColorPointer)(3, GL_FLOAT, -4, sb);
     CHECK(err() == GL_INVALID_VALUE);

@@ -338,6 +338,7 @@ struct gl_context *gl_drv_context_create(void)
     /* GL 1.4 (gl_int.h; table 6.5): the current secondary colour (0, 0, 0, 1)
      * and fog coordinate 0, the raster secondary colour (0, 0, 0, 1) */
     c->scolor[3] = 1.0f;
+    c->scolor_ub[3] = 255;
     c->rpos.scolor[3] = 1.0f;
     c->pack.alignment = c->unpack.alignment = 4;
     c->render_mode = GL_RENDER;

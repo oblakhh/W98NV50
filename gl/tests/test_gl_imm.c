@@ -14,6 +14,7 @@
 #include "ir/ir.h"
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
 
 #define S3 NV50_SUBCH_3D
 #define X(name) ((gl_pfn_##name)gl_ext_table[GL_X_##name])
@@ -156,6 +157,41 @@ static void gl14_attrs(void)
     X(SecondaryColor3f)(0, 0, 0);
     X(FogCoordf)(0);
     CHECK(G(GetError)() == GL_NO_ERROR);
+    /* the wide layout's most vertices a primitive (GL_VTXW_MAX, one ring
+     * segment) although vbuf grew larger under the compact layout: the
+     * rest is dropped and logged once, what fits is drawn (not the whole
+     * primitive lost to GL_OUT_OF_MEMORY) */
+    {
+        u32 k, lines0;
+        G(Begin)(GL_POINTS);
+        for (k = 0; k < 40000; k++) G(Vertex2f)((GLfloat)k, 0.0f);
+        G(End)();
+        G(Flush)();
+        CHECK(G(GetError)() == GL_NO_ERROR && C->vcap > GL_VTXW_MAX && C->vcap <= GL_VTX_MAX);
+        C->logged &= ~GL_LOG_BIG;
+        lines0 = F.lines;
+        G(Enable)(GL_COLOR_SUM);        /* the wide layout */
+        fake_log_reset(&F);
+        G(Begin)(GL_POINTS);
+        for (k = 0; k < GL_VTXW_MAX + 100; k++) G(Vertex2f)((GLfloat)k, 1.0f);
+        G(End)();
+        G(Flush)();
+        CHECKF(G(GetError)() == GL_NO_ERROR && fake_count(&F, S3, NV50_3D_VERTEX_BEGIN_GL) == 1 &&
+               fake_nth(&F, S3, NV50_3D_VERTEX_BUFFER_COUNT, 0) == GL_VTXW_MAX && F.draw.n == GL_VTXW_MAX &&
+               !F.draw.oob,
+               "a wide primitive of %u vertices: %u drawn (most %u)", GL_VTXW_MAX + 100,
+               fake_nth(&F, S3, NV50_3D_VERTEX_BUFFER_COUNT, 0), GL_VTXW_MAX);
+        CHECKF(F.lines == lines0 + 1 && strstr(F.last_line, "the rest is dropped"), "logged once: %s", F.last_line);
+        /* again: no second line, the same draw */
+        fake_log_reset(&F);
+        G(Begin)(GL_POINTS);
+        for (k = 0; k < GL_VTXW_MAX + 5; k++) G(Vertex2f)((GLfloat)k, 2.0f);
+        G(End)();
+        G(Flush)();
+        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines0 + 1 &&
+              fake_nth(&F, S3, NV50_3D_VERTEX_BUFFER_COUNT, 0) == GL_VTXW_MAX);
+        G(Disable)(GL_COLOR_SUM);
+    }
 }
 
 static u32 whole(GLenum p, u32 n)

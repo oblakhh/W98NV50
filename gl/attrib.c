@@ -266,6 +266,7 @@ struct gl_attrib_entry {
     GLfloat index;
     GLboolean edge;
     GLfloat scolor[4], fogcoord;        /* GL 1.4 */
+    GLubyte scolor_ub[4];
     struct gl_rpos rpos;
     /* GL_TRANSFORM_BIT */
     GLenum matrix_mode;
@@ -333,6 +334,7 @@ static void save(const struct gl_context *c, struct gl_attrib_entry *e, GLbitfie
     e->index = c->index;
     e->edge = c->edge;
     memcpy(e->scolor, c->scolor, sizeof e->scolor);
+    memcpy(e->scolor_ub, c->scolor_ub, sizeof e->scolor_ub);
     e->fogcoord = c->fogcoord;
     e->rpos = c->rpos;
     e->matrix_mode = c->matrix_mode;
@@ -375,6 +377,7 @@ static void pop_current(struct gl_context *c, const struct gl_attrib_entry *e)
     c->index = e->index;
     c->edge = e->edge;
     memcpy(c->scolor, e->scolor, sizeof c->scolor);
+    memcpy(c->scolor_ub, e->scolor_ub, sizeof c->scolor_ub);
     c->fogcoord = e->fogcoord;
     c->rpos = e->rpos;                  /* with its valid bit */
 }
