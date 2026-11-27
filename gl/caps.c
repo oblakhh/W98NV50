@@ -107,10 +107,13 @@ static const struct gl_limit limits[] = {
     /* vertices 1/100 of a pixel on either side of a pixel centre land as
      * GL's rule says; GL 1.1's minimum is 4 bits */
     { GL_SUBPIXEL_BITS, 1, { 4.0f, 0.0f }, "basic/centres" },
-    /* units 0 and 1 each sample their own texture through their own
-     * environment, every pair of modes
-     * (G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
-    { GL_MAX_TEXTURE_UNITS_ARB, 1, { 2.0f, 0.0f }, "mtex/units" },
+    /* four texture units (docs/plans/gl14-plan.md WP9, the owner's
+     * decision of 2026-11-25): units 2 and 3 each with their own texture,
+     * environment, combine and crossbar sources, coordinates by every path,
+     * generation, matrix and attribute group (tex4; gl_units bounds it by
+     * the shell's GlTexUnits; units 0 and 1 since G8, mtex/units;
+     * V14: card B, the VM at 32 and 16 bpp) */
+    { GL_MAX_TEXTURE_UNITS_ARB, 1, { (GLfloat)GL_TEX_UNITS, 0.0f }, "tex4/units" },
     /* six planes at once, each in eye coordinates
      * (G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
     { GL_MAX_CLIP_PLANES, 1, { 6.0f, 0.0f }, "clip/six" },
@@ -162,16 +165,11 @@ static const struct gl_limit limits[] = {
 /* implemented, not reported yet (above): a row waits here with the scene
  * that allows it and moves into limits[] once the scene passes on the
  * card and in the guest (the GL 1.1 completion's limits waited here from
- * its WP0 until its guest run). Under GL_OPT_EXT_TEST a row here replaces
+ * its WP0 until its guest run, the four texture units from the 1.4 plan's
+ * WP9 until its V14). Under GL_OPT_EXT_TEST a row here replaces
  * limits[]' row of the same name (gl_caps_limit looks here first), and a
  * row whose scene shows less is changed first. */
 static const struct gl_limit pending_limits[] = {
-    /* four texture units (docs/plans/gl14-plan.md WP9, the owner's
-     * decision of 2026-11-25): units 2 and 3 each with their own texture,
-     * environment, combine and crossbar sources, coordinates by every path,
-     * generation, matrix and attribute group (tex4; gl_units bounds it by
-     * the shell's GlTexUnits); moves into limits[] at V14 */
-    { GL_MAX_TEXTURE_UNITS_ARB, 1, { (GLfloat)GL_TEX_UNITS, 0.0f }, "tex4/units" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
 
