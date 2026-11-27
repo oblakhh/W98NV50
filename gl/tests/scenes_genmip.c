@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_genmip.c - the scenes of GL 1.4's automatic mipmap generation
- * (docs/plans/gl14-plan.md WP6, section 5; GL 1.4 3.8.4, 3.8.8, 5.6,
+ * (docs/history/plans/gl14-plan.md WP6, section 5; GL 1.4 3.8.4, 3.8.8, 5.6,
  * appendix G.1): `genmip` (GL_SGIS_generate_mipmap).
  * Written against the GL API and judged against GL's rules (scenes_int.h).
  * A scene runs while the feature is given: version 14, or its row named in

@@ -23,7 +23,7 @@
  *     GL_TEXTUREn as GL_COMBINE's sources, mapped as combine4's (the
  *     generators' FF_TA_GL_TEX0 + n, the unit read sampling for it), among
  *     the random environments; a unit that is off read as (0, 0, 0, 1)
- *     (docs/plans/gl14-plan.md D14; 1.4 leaves it undefined);
+ *     (docs/history/plans/gl14-plan.md D14; 1.4 leaves it undefined);
  *   - GL_EXT_texture_lod_bias: each unit's bias, its queries, and the
  *     bias field of the TSC entry a draw binds for the unit. */
 #include "gltest.h"
@@ -558,7 +558,7 @@ static void results(void)
         if (!two) {
             /* a unit that is off: its texture as a GL_TEXTUREn_ARB source is
              * undefined (1.4 3.8.13); gl/ reads (0, 0, 0, 1), not sampled
-             * (docs/plans/gl14-plan.md D14) */
+             * (docs/history/plans/gl14-plan.md D14) */
             r[1].tex[0] = r[1].tex[1] = r[1].tex[2] = 0;
             r[1].tex[3] = 1;
         }

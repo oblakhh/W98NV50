@@ -4,7 +4,7 @@
  * count), the vertices in the ring in the layout of gl_int.h with the
  * current colour, the glBegin/glEnd errors, glRect, and the ffmap keys of
  * untextured drawing with the pixel program passing the colour through;
- * GL 1.4's secondary colour and fog coordinate (docs/plans/gl14-plan.md
+ * GL 1.4's secondary colour and fog coordinate (docs/history/plans/gl14-plan.md
  * WP5, D6): the 72-byte wide layout taken where the program reads either
  * (the colour sum without lighting, fog from the fog coordinate), each
  * vertex's own values inside glBegin, the arrays bound at 64 and 68, the

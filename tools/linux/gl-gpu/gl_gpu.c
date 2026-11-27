@@ -26,7 +26,7 @@
  *                                         with tex4, mtex and tex14 (their
  *                                         crossbar) once more at two units
  *                                         (gl_os.tex_units 2, gl32's
- *                                         GlTexUnits; docs/plans/gl14-plan.md
+ *                                         GlTexUnits; docs/history/plans/gl14-plan.md
  *                                         WP9);
  *                                         G11: every group once more under the
  *                                         driver's forced FSAA at 2x, 4x and
@@ -338,7 +338,7 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
  * The reference is the same picture read back with glReadPixels (which
  * the read scenes check against the model). */
 /* `gmtime`: what GL 1.4's mipmap generation costs through gl/ (genmip.c;
- * docs/plans/gl14-plan.md WP6): glTexImage2D of each size and storage, and
+ * docs/history/plans/gl14-plan.md WP6): glTexImage2D of each size and storage, and
  * a 16 x 16 glTexSubImage2D into its base level, without and with
  * GL_GENERATE_MIPMAP, each timed to glFinish (the least of three); info
  * lines, nothing judged */
@@ -516,7 +516,7 @@ int main(int argc, char **argv)
             return fails ? 1 : 0;
         }
     }
-    /* the depth texture and compare probe (gdepth.c, docs/plans/gl14-plan.md H4, H5): likewise */
+    /* the depth texture and compare probe (gdepth.c, docs/history/plans/gl14-plan.md H4, H5): likewise */
     if (argc < 2 || !strcmp(argv[1], "gdepth")) {
         gdepth_run(&core, argc > 2 ? argc - 2 : 0, argv + 2, &checks, &fails);
         if (argc >= 2) {
@@ -525,7 +525,7 @@ int main(int argc, char **argv)
             return fails ? 1 : 0;
         }
     }
-    /* the 2D engine's 2:1 reduction probe (ggenmip.c, docs/plans/gl14-plan.md H8): likewise */
+    /* the 2D engine's 2:1 reduction probe (ggenmip.c, docs/history/plans/gl14-plan.md H8): likewise */
     if (argc < 2 || !strcmp(argv[1], "ggenmip")) {
         ggenmip_run(&core, argc > 2 ? argc - 2 : 0, argv + 2, &checks, &fails);
         if (argc >= 2) {
@@ -653,7 +653,7 @@ int main(int argc, char **argv)
         if (n && !gl_drv_lost()) run_config(&aniso_config, an, n);
     }
     /* two texture units (gl_os.tex_units 2: gl32's GlTexUnits, the A/B
-     * runs of docs/plans/gl14-plan.md WP9): tex4 (its refusals at two
+     * runs of docs/history/plans/gl14-plan.md WP9): tex4 (its refusals at two
      * units, the four-unit scenes not offered), mtex and the crossbar
      * once more; each when named or a group of it named */
     {

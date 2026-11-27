@@ -1352,7 +1352,7 @@ static void test_shadow(void)
     }
 }
 
-/* OpenGL's attenuated points (GL 1.4 3.3; gl/ffmap.c, docs/plans/gl14-plan.md
+/* OpenGL's attenuated points (GL 1.4 3.3; gl/ffmap.c, docs/history/plans/gl14-plan.md
  * D3): a point draw with the point scale and gl_pos_w has the size, the
  * scale and the position's w in its key, nothing else changes; the
  * program's PSIZE through the interpreter is clamp(size * sqrt(1 / (a + b

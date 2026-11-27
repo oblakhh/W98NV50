@@ -104,7 +104,7 @@
  *            GL_EXT_texture_compression_s3tc's formats
  *   getproc  wglGetProcAddress (DrvGetProcAddress) by the version
  *            GL_VERSION names (docs/history/plans/gl13-plan.md section 5,
- *            docs/plans/gl14-plan.md section 5): every core-named entry of
+ *            docs/history/plans/gl14-plan.md section 5): every core-named entry of
  *            GL 1.2, 1.3 and 1.4 (the 47 of 1.4) is given while its version
  *            is reported and NULL before (glDrawRangeElements also while
  *            GL_EXT_draw_range_elements is), the EXT 3D entries by
@@ -1436,7 +1436,7 @@ static void getproc(void)
         "glCompressedTexImage3D", "glCompressedTexImage2D", "glCompressedTexImage1D", "glCompressedTexSubImage3D",
         "glCompressedTexSubImage2D", "glCompressedTexSubImage1D", "glGetCompressedTexImage",
     };
-    /* GL 1.4's 47 (docs/plans/gl14-plan.md section 1; Mesa's glext.h GL_VERSION_1_4) */
+    /* GL 1.4's 47 (docs/history/plans/gl14-plan.md section 1; Mesa's glext.h GL_VERSION_1_4) */
     static const char *const v14[] = {
         "glBlendFuncSeparate", "glMultiDrawArrays", "glMultiDrawElements", "glPointParameterf", "glPointParameterfv",
         "glPointParameteri", "glPointParameteriv", "glFogCoordf", "glFogCoordfv", "glFogCoordd", "glFogCoorddv",
@@ -1449,7 +1449,7 @@ static void getproc(void)
         "glWindowPos3i", "glWindowPos3iv", "glWindowPos3s", "glWindowPos3sv", "glBlendColor", "glBlendEquation",
     };
     /* the imaging subset's other entries (1.2.1 3.6.2): not offered (docs/history/plans/gl13-plan.md X1, narrowed
-     * by docs/plans/gl14-plan.md D1: glBlendColor and glBlendEquation are 1.4's, above) */
+     * by docs/history/plans/gl14-plan.md D1: glBlendColor and glBlendEquation are 1.4's, above) */
     static const char *const imaging[] = {
         "glColorTable", "glColorSubTable", "glCopyColorTable", "glColorTableParameterfv",
         "glGetColorTable", "glConvolutionFilter1D", "glConvolutionFilter2D", "glSeparableFilter2D",

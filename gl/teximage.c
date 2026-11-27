@@ -31,7 +31,7 @@
  * texture with GL 1.4's GL_GENERATE_MIPMAP on generates the levels below
  * it (genmip.c, from the level as the copy left it).
  *
- * GL 1.4's depth textures (3.8.2; docs/plans/gl14-plan.md WP7): a copy
+ * GL 1.4's depth textures (3.8.2; docs/history/plans/gl14-plan.md WP7): a copy
  * into a depth level (glCopyTexImage1D/2D of a depth internal format,
  * glCopyTexSubImage1D/2D into a depth level; GL_INVALID_OPERATION while
  * the pixel format has no depth buffer) takes the depth buffer as

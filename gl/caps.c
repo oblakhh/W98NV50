@@ -64,7 +64,7 @@
 /* GL's core as a cap (gl_int.h gl_caps_core; docs/history/plans/gl13-plan.md 3.1):
  * GL_CORE_REPORTED is the version GL_VERSION names, raised to 12 and to
  * 13 by a commit of this file alone after that plan's section 9 (V12, V13),
- * to 14 the same way after docs/plans/gl14-plan.md's section 9 (V14);
+ * to 14 the same way after docs/history/plans/gl14-plan.md's section 9 (V14);
  * GL_CORE_BUILT the version whose features are built, raised by the merges
  * of the 1.3 plan's WP5 and WP8 and of the 1.4 plan's WP8 */
 #define GL_CORE_REPORTED 14
@@ -107,7 +107,7 @@ static const struct gl_limit limits[] = {
     /* vertices 1/100 of a pixel on either side of a pixel centre land as
      * GL's rule says; GL 1.1's minimum is 4 bits */
     { GL_SUBPIXEL_BITS, 1, { 4.0f, 0.0f }, "basic/centres" },
-    /* four texture units (docs/plans/gl14-plan.md WP9, the owner's
+    /* four texture units (docs/history/plans/gl14-plan.md WP9, the owner's
      * decision of 2026-11-25): units 2 and 3 each with their own texture,
      * environment, combine and crossbar sources, coordinates by every path,
      * generation, matrix and attribute group (tex4; gl_units bounds it by
@@ -214,7 +214,7 @@ static int limit_taken(GLenum pname)
 
 /* gl_int.h gl_units: GL_MAX_TEXTURE_UNITS's row (the pending one under
  * GL_OPT_EXT_TEST), at most the shell's gl_os.tex_units where it is 2 or
- * more (GlTexUnits, for the A/B runs of docs/plans/gl14-plan.md section
+ * more (GlTexUnits, for the A/B runs of docs/history/plans/gl14-plan.md section
  * 8), at most GL_TEX_UNITS; 2 where multitexture is not in force (no
  * entry names a unit then) */
 u32 gl_caps_units(void)
@@ -410,7 +410,7 @@ static const struct gl_ext exts[] = {
      * failures of 29110 checks; the VM at 32 and 16 bpp, gltest msaa:2/4/8
      * 5321 and 5319 checks each, fsaa:forced 15991 and 15983) */
     { "GL_ARB_multisample", "msaa/buffers", NULL, X_GL },
-    /* GL 1.4's names (docs/plans/gl14-plan.md section 2) but
+    /* GL 1.4's names (docs/history/plans/gl14-plan.md section 2) but
      * GL_IBM_texture_mirrored_repeat (pending[], below), each the same code
      * as its core feature (gl_int.h's gl_has_* gates), its entries
      * glext.in's EXT/ARB names, in this order (GL_EXTENSIONS 984 bytes; the
@@ -496,7 +496,7 @@ static const struct gl_ext exts[] = {
  * DrvGetProcAddress while a row is in force), WGL_ARB_multisample and
  * GL_ARB_multisample, each moved into exts[] in a commit of its own in
  * the plan's MV step, the nine formats with samples into pfs[] in one.
- * Since docs/plans/gl14-plan.md WP0 the twenty names of GL 1.4's features
+ * Since docs/history/plans/gl14-plan.md WP0 the twenty names of GL 1.4's features
  * (its section 2), ahead of their code: each the same code as its core
  * feature (gl_int.h's gl_has_* gates: its rows or version 14), its entries
  * glext.in's EXT/ARB names; they moved into exts[] in that plan's V14

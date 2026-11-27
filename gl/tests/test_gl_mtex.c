@@ -111,7 +111,7 @@ static void unit_state(void)
     X(MultiTexCoord2fARB)(GL_TEXTURE1_ARB, 1, 1);      /* allowed inside */
     G(End)();
     CHECK(err() == GL_INVALID_OPERATION && C->active_unit == 0);
-    /* caps.c's pending row under GL_OPT_EXT_TEST (docs/plans/gl14-plan.md WP9) */
+    /* caps.c's pending row under GL_OPT_EXT_TEST (docs/history/plans/gl14-plan.md WP9) */
     G(GetIntegerv)(GL_MAX_TEXTURE_UNITS_ARB, &v); CHECK(v == GL_TEX_UNITS && err() == GL_NO_ERROR);
     /* the client unit: each unit's coordinate array */
     X(ClientActiveTextureARB)(GL_TEXTURE1_ARB);

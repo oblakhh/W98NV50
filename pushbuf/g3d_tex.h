@@ -78,7 +78,7 @@ struct g3d_tex_fmt {
 #define G3D_TF_RGBX8        15  /* R8G8B8X8_UNORM: GL's RGB, alpha read as one (gl/tex.c; the same) */
 #define G3D_TF_DXT1_RGB     16  /* DXT1_RGB: GL's COMPRESSED_RGB_S3TC_DXT1_EXT, alpha read as one (gl/tex.c;
                                  * docs/history/plans/s3tc-plan.md 3.4, its T1 on the card) */
-#define G3D_TF_Z32F         17  /* a depth texture of 32-bit floats (GL 1.4's, docs/plans/gl14-plan.md D7) in
+#define G3D_TF_Z32F         17  /* a depth texture of 32-bit floats (GL 1.4's, docs/history/plans/gl14-plan.md D7) in
                                  * kind 0x70: TIC R32 FLOAT with R R R ONE_FLOAT, Mesa's L32_FLOAT row (GL's
                                  * luminance mode; the client composes the intensity and alpha modes,
                                  * R R R R and ZERO ZERO ZERO R, Mesa's I32_FLOAT and A32_FLOAT, as for L8, I8,

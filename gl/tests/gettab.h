@@ -20,7 +20,7 @@
  * later row's name as one no answer may come for. The rows of GL 1.2 and
  * 1.3 follow GL 1.1's under their own GT_ROWVER (WP5, WP6), GL 1.4's under
  * 14 with the extension row that also brings each (GT_ROWEXT;
- * docs/plans/gl14-plan.md 3.7): such a row is judged while the version or
+ * docs/history/plans/gl14-plan.md 3.7): such a row is judged while the version or
  * the row is in force.
  *
  * Plain data: no GL calls, no C runtime (gltest links none).
@@ -431,7 +431,7 @@ static const struct gt_row gt_rows[] = {
     { GL_COMPRESSED_TEXTURE_FORMATS, "GL_COMPRESSED_TEXTURE_FORMATS", 0, GT_E, GO_GET, 0, GT_ROWVER, GT_ROWEXT, { 0, 0, 0, 0 } },
     GT_ONE(GL_SAMPLE_BUFFERS, GT_I, GO_GET, GT_DRAW, 0),
     GT_ONE(GL_SAMPLES, GT_I, GO_GET, GT_DRAW, 0),
-    /* GL 1.4's names (docs/plans/gl14-plan.md 3.7, WP8's audit): every
+    /* GL 1.4's names (docs/history/plans/gl14-plan.md 3.7, WP8's audit): every
      * glGet and glIsEnabled name of 1.4's tables 6.5-6.31 that 1.3's lack
      * (23), each under the extension row that also brings it (the walks
      * judge it while the version or the row is in force). Not rows: the

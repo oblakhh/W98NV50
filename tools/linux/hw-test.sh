@@ -19,6 +19,6 @@ if [ -n "${2:-}" ]; then
   # `$2 bw` (C0/C3) and `$2 zconv time` stay out: numbers that move with host load, nothing judged
 fi
 if [ -n "${3:-}" ]; then
-  echo "== gl-gpu (the storage probes g3d3d, gdxt, gdepth (the depth compare of docs/plans/gl14-plan.md H4 and H5 with deliberate ZF32 traps) and ggenmip (H8, the 2D engine's mipmap reduction, with a deliberate RG8 refusal); phase 8 G1, G5, G8, G9, G10, G11, G18, G21: the GL scenes basic, xform, raster, read, tex, arrays, cva, mtex, envadd, clip, stencil, bgra, lists, compat, fog, fogdist, aniso, combine, combine4, lodbias, texlod, edge, light, material, texgen, texmat, cube, fsaa, the copy out, aniso under a forced 16, every group under a forced FSAA of 2x, 4x and 8x, docs/history/plans/opengl-plan.md)"; $3
+  echo "== gl-gpu (the storage probes g3d3d, gdxt, gdepth (the depth compare of docs/history/plans/gl14-plan.md H4 and H5 with deliberate ZF32 traps) and ggenmip (H8, the 2D engine's mipmap reduction, with a deliberate RG8 refusal); phase 8 G1, G5, G8, G9, G10, G11, G18, G21: the GL scenes basic, xform, raster, read, tex, arrays, cva, mtex, envadd, clip, stencil, bgra, lists, compat, fog, fogdist, aniso, combine, combine4, lodbias, texlod, edge, light, material, texgen, texmat, cube, fsaa, the copy out, aniso under a forced 16, every group under a forced FSAA of 2x, 4x and 8x, docs/history/plans/opengl-plan.md)"; $3
 fi
 echo "hw tests passed"

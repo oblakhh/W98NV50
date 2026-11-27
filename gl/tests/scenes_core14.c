@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * scenes_core14.c - the scenes of GL 1.4's version (docs/plans/gl14-plan.md
+ * scenes_core14.c - the scenes of GL 1.4's version (docs/history/plans/gl14-plan.md
  * WP8, section 5; GL 1.4 6.1.11, 6.2, appendix G): `core14/version`
  * (GL_VERSION's form and the version in force, then every addition of
  * appendix G by its core names, with no extension name consulted).

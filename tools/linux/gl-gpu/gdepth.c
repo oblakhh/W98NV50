@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * gdepth.c - gl-gpu gdepth: depth textures and the depth compare on the
- * card, before gl/ uses them (docs/plans/gl14-plan.md WP3, measurements
+ * card, before gl/ uses them (docs/history/plans/gl14-plan.md WP3, measurements
  * H4 and H5). No GL here: the probe drives pushbuf/ (g3d_tex.h's
  * G3D_TF_Z32F level, its TIC and the TSC's compare, pb_nv50.h's 2D
  * surfaces and M2MF) on the shader runner's small 3D driver

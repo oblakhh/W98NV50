@@ -51,7 +51,7 @@ extern const struct gls_scene gls_scenes_tex13[];       /* WP7: tex13 */
 extern const struct gls_scene gls_scenes_s3tc[];        /* WP2, WP3: s3tc */
 /* multisample pixel formats (docs/history/plans/msaa-plan.md 3.6, 5): empty until its WP2 fills it */
 extern const struct gls_scene gls_scenes_msaa[];        /* WP2: msaa */
-/* GL 1.4 (docs/plans/gl14-plan.md 3.7, 5): empty until their packages fill them */
+/* GL 1.4 (docs/history/plans/gl14-plan.md 3.7, 5): empty until their packages fill them */
 extern const struct gls_scene gls_scenes_blend14[];     /* WP1: blend14 */
 extern const struct gls_scene gls_scenes_swrap[];       /* WP1: swrap */
 extern const struct gls_scene gls_scenes_wpos[];        /* WP1: wpos */

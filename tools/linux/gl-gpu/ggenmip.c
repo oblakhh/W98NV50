@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * ggenmip.c - gl-gpu ggenmip: the 2D engine's bilinear 2:1 reduction on
- * the card, before gl/ generates mipmaps with it (docs/plans/gl14-plan.md
+ * the card, before gl/ generates mipmaps with it (docs/history/plans/gl14-plan.md
  * WP6, measurement H8). No GL here: the probe drives pushbuf/ (g3d_tex.h's
  * chain layout, pb_nv50.h's 2D surfaces and pb_nv50_2d_blit_ctl) on the
  * shader runner's channel (shader/tests/gpu/gpu3d.c) and judges every

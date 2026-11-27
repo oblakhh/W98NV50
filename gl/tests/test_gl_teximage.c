@@ -14,7 +14,7 @@
  * then S3TC's storage and raw path (docs/history/plans/s3tc-plan.md WP2): the
  * blocks in the fake's layout, sub-images, both read-backs, the level
  * parameters, proxies, cube faces, lists, the ARB names, every error.
- * GL 1.4's mipmap generation (docs/plans/gl14-plan.md WP6): every storage
+ * GL 1.4's mipmap generation (docs/history/plans/gl14-plan.md WP6): every storage
  * on the 2D engine's path (the fake's bilinear blit by the card's
  * rounding) and the CPU's (the rounded box mean), each stored level
  * against the model's chain; what triggers it, what does not, the levels
@@ -1752,7 +1752,7 @@ static void genmip(void)
     teardown();
 }
 
-/* GL 1.4's depth textures (docs/plans/gl14-plan.md WP7; 3.8.1, 3.8.2,
+/* GL 1.4's depth textures (docs/history/plans/gl14-plan.md WP7; 3.8.1, 3.8.2,
  * 3.8.5, 3.8.14, 6.1.3, 6.1.4) with the four rows pending under
  * GL_OPT_EXT_TEST: the client's depths of every type through table 2.6,
  * GL_DEPTH_SCALE and _BIAS and the clamp into the level's floats, the

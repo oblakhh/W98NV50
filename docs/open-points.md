@@ -41,7 +41,7 @@ runtime · Applications · Tools, tests and environment
   (E2), and whether gates 8.6 and 8.8 are recorded from the runs on the
   branches or repeated with the owner at the screen. Closes when:
   decided, `gl14` merged or changed. Evidence:
-  `docs/history/plans/gl11-plan.md` 9; `docs/plans/gl14-plan.md` 10;
+  `docs/history/plans/gl11-plan.md` 9; `docs/history/plans/gl14-plan.md` 10;
   `docs/roadmap.md` item 2.
 - **Rule 6 and the shadow framebuffer's copy.** The shadow framebuffer
   (roadmap item 4) copies a DOS program's dirty pages into VRAM from

@@ -56,7 +56,7 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      "s3tc/generic GL_COMPRESSED_RGB ", "s3tc/generic GL_COMPRESSED_RGBA ",
                                      "s3tc/generic GL_COMPRESSED_TEXTURE_FORMATS", "s3tc/generic the generic formats ",
                                      "s3tc/s3-names GL_RGB", "s3tc/replaced ",
-                                     /* GL 1.4's WP1 (docs/plans/gl14-plan.md): the state, the queries, the
+                                     /* GL 1.4's WP1 (docs/history/plans/gl14-plan.md): the state, the queries, the
                                       * errors, selection and feedback (the pictures not) */
                                      "blend14/state ", "blend14/errors ", "blend14/attrib GL_", "blend14/list GL_",
                                      "blend14/list the list called", "swrap/state ", "wpos/xyz gl", "wpos/xyz the 16",
@@ -150,7 +150,7 @@ int main(void)
             teardown();
         }
     /* the versions' features by the version alone (docs/history/plans/gl13-plan.md
-     * WP8; docs/plans/gl14-plan.md WP8): every extension row off
+     * WP8; docs/history/plans/gl14-plan.md WP8): every extension row off
      * (GL_OPT_CORE_ONLY), GL_EXTENSIONS empty, no extension entry given;
      * core12/version, core13/version, core14/version and core14/get-all
      * still pass (a version not built says "not offered") */

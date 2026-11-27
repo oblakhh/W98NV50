@@ -361,7 +361,7 @@ static void t_names(void)
     G(PassThrough)(1.5f);               /* ignored here; its effect: test_gl_select */
 }
 
-/* GL 1.4's fixed commands of glext.in (docs/plans/gl14-plan.md 3.3), through
+/* GL 1.4's fixed commands of glext.in (docs/history/plans/gl14-plan.md 3.3), through
  * their table entries, under GL_OPT_EXT_TEST (the pending rows in force):
  * WP1's built (the blend state, the window position), the others skeletons
  * until their packages (WP4, WP5) build them, each the stub's
@@ -1132,7 +1132,7 @@ int main(void)
         CHECK(F.draw.draws == k + 1 && F.draw.n == 3 && ops_of(5, NULL) == 2 + 3);
         /* GL 1.4's multiple draws: compiled as the draws they make (each
          * range above 0 as glDrawArrays' or glDrawElements'), the errors
-         * raised when the list runs (docs/plans/gl14-plan.md WP1) */
+         * raised when the list runs (docs/history/plans/gl14-plan.md WP1) */
         {
             static const GLint first[3] = { 1, 0, 0 };
             static const GLsizei count[3] = { 3, 0, -1 }, ecount[2] = { 6, 3 };

@@ -2635,7 +2635,7 @@ extension name, does not find it and takes its older path. utglr 3.7
 does not load on Windows 98. Of the nine tech demos, four run (without
 the feature they would show), three stop on a missing 1.4 name and two
 do not start for runtime DLLs the machine lacks.** These are the
-programs `docs/plans/gl14-plan.md` section 5 runs once 1.4's rows are
+programs `docs/history/plans/gl14-plan.md` section 5 runs once 1.4's rows are
 in force; this is their first run,
 on the build of 953439c (GL 1.3.0 with S3TC and multisample formats; the
 1.4 rows not in the string), card B in the reference VM, the driver's
@@ -2706,7 +2706,7 @@ names, stencil wrap, mirrored repeat, attenuated points. The UT2003
 fly-by runs 1.5 % faster at four units than at two. With all twenty
 names (1015 bytes) Unreal Tournament 436 and Deus Ex fault at
 start-up; `GL_IBM_texture_mirrored_repeat` is therefore not named.**
-The version step of `docs/plans/gl14-plan.md` (sections 5 and 9, V14):
+The version step of `docs/history/plans/gl14-plan.md` (sections 5 and 9, V14):
 each program run in the reference VM with card B (2026-11-27), the
 driver tab's vsync at "application" unless a row says otherwise; the
 programs down to Half-Life on the build with the twenty names (1015

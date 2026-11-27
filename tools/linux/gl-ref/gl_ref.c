@@ -245,23 +245,23 @@ static const struct { const char *scene, *why; } known[] = {
     { "msaa/smooth point ", "llvmpipe draws GL_POINT_SMOOTH points aliased where it smooths at all (as "
                             "wide/smooth-points)" },
     { "msaa/smooth polygon ", "llvmpipe draws GL_POLYGON_SMOOTH polygons aliased (as wide/smooth-polygons)" },
-    /* docs/plans/gl14-plan.md WP1, 2026-11-25, Mesa 26.0.8 */
+    /* docs/history/plans/gl14-plan.md WP1, 2026-11-25, Mesa 26.0.8 */
     { "blend14/errors glBlendFunc: GL_SRC_ALPHA_SATURATE as a destination", "Mesa takes GL_SRC_ALPHA_SATURATE as a "
       "destination factor (GL 3.3 and later); 1.4's table 4.1 has it for the source only" },
     { "blend14/errors glBlendFuncSeparate: GL_SRC_ALPHA_SATURATE as the alpha destination", "as glBlendFunc's: "
       "Mesa takes it as a destination factor" },
     { "mdraw/zero-counts a first count of 0", "llvmpipe draws nothing of a glMultiDrawArrays or "
       "glMultiDrawElements whose first range has a count of 0; 1.4 2.8 draws every range whose count is above 0" },
-    /* docs/plans/gl14-plan.md WP2, 2026-11-25, Mesa 26.0.8 */
+    /* docs/history/plans/gl14-plan.md WP2, 2026-11-25, Mesa 26.0.8 */
     { "tex14/crossbar a unit that is off as the source", "1.4 3.8.13 leaves a disabled unit as a source undefined; "
       "Mesa reads (0, 0, 0, 0) (ff_fragment_shader.c load_texture), gl/ (0, 0, 0, 1) (the plan's D14)" },
-    /* docs/plans/gl14-plan.md WP9, 2026-11-27, Mesa 26.0.8 */
+    /* docs/history/plans/gl14-plan.md WP9, 2026-11-27, Mesa 26.0.8 */
     { "tex4/units glActiveTexture(GL_TEXTURE0 + GL_MAX_TEXTURE_UNITS)", "as core13/names glActiveTexture of no unit: "
       "Mesa's glActiveTexture takes units up to its combined image units (texstate.c _mesa_max_tex_unit), beyond its "
       "8 coordinate units; 1.4 2.7: below GL_MAX_TEXTURE_UNITS" },
     { "tex4/units GL_ACTIVE_TEXTURE", "as tex4/units glActiveTexture(GL_TEXTURE0 + GL_MAX_TEXTURE_UNITS): Mesa took "
       "the unit" },
-    /* docs/plans/gl14-plan.md WP4, 2026-11-26, Mesa 26.0.8 */
+    /* docs/history/plans/gl14-plan.md WP4, 2026-11-26, Mesa 26.0.8 */
     { "point14/atten off the axis", "Mesa attenuates by |z_eye| (ffvertex_prog.c build_atten_pointsize); 1.4 3.3: "
       "the eye-coordinate distance from the eye to the vertex, which gl/ takes (ffvs.c gen_point)" },
     { "point14/atten w 2", "Mesa takes the eye z undivided by w (as point14/atten off the axis); gl/ the distance of "
@@ -271,7 +271,7 @@ static const struct { const char *scene, *why; } known[] = {
     { "point14/smooth a smooth point", "llvmpipe draws GL_POINT_SMOOTH points aliased (as wide/smooth-points)" },
     { "point14/errors glPointParameterf(GL_POINT_DISTANCE_ATTENUATION)", "Mesa takes the scalar form as (param, 0, "
       "0) (points.c _mesa_PointParameterf); 1.4 3.3 gives the coefficients through params, the v forms" },
-    /* docs/plans/gl14-plan.md WP5, 2026-11-27, Mesa 26.0.8 */
+    /* docs/history/plans/gl14-plan.md WP5, 2026-11-27, Mesa 26.0.8 */
     { "scolor/attrib GL_ENABLE_BIT: GL_COLOR_SUM back", "Mesa's pop_enable_group does not restore GL_COLOR_SUM "
       "(attrib.c); 1.4 table 6.9: fog/enable" },
     { "scolor/attrib GL_FOG_BIT: GL_COLOR_SUM back", "Mesa's pop of GL_FOG_BIT restores the fog enable and "
@@ -294,7 +294,7 @@ static const struct { const char *scene, *why; } known[] = {
       "as it was set after the push (a texture bound and not drawn with); 1.4 table 6.16: texture" },
     { "genmip/attrib GL_HINT_BIT", "Mesa's pop of GL_HINT_BIT does not restore GL_GENERATE_MIPMAP_HINT (attrib.c "
       "lists the other hints); 1.4 table 6.29: hint" },
-    /* docs/plans/gl14-plan.md WP7, 2026-11-27, Mesa 26.0.8 */
+    /* docs/history/plans/gl14-plan.md WP7, 2026-11-27, Mesa 26.0.8 */
     { "depthtex/copy the texels' bits", "llvmpipe keeps depth textures and its depth buffer in 16 or 24 bits: a texel "
       "and glReadPixels' float of the same depth differ in their last bits, so the compare against the floats beside "
       "it goes the other way; gl/ keeps both as 32-bit floats (the plan's D7) and copies the bits" },
@@ -315,7 +315,7 @@ static const struct { const char *scene, *why; } known[] = {
       "takes depth cube maps (GL 3.0)" },
     { "depthtex/errors glCopyTexImage2D(GL_TEXTURE_CUBE_MAP_NEGATIVE_Z", "as depthtex/proxy: Mesa takes depth cube "
       "maps (GL 3.0)" },
-    /* docs/plans/gl14-plan.md D9 after the WP7 review, 2026-11-27, Mesa 26.0.8 */
+    /* docs/history/plans/gl14-plan.md D9 after the WP7 review, 2026-11-27, Mesa 26.0.8 */
     { "depthtex/getteximage glGetTexImage(GL_DEPTH_COMPONENT, GL_FLOAT) bits", "as depthtex/copy the texels' bits: "
       "llvmpipe's integer depth textures give back the floats rounded to their bits" },
     { "depthtex/getteximage glGetTexImage of a copy", "as depthtex/copy the texels' bits: llvmpipe's integer depths" },
@@ -344,7 +344,7 @@ static const struct { const char *scene, *why; } known_ms[] = {
     { "msaa/drawpix under glSampleCoverage(0.5)", "Mesa's glDrawPixels writes every sample whatever "
       "glSampleCoverage says; 1.3 4.1.3 applies to a pixel rectangle's fragments as to any other's (gl/ draws them "
       "through the pipeline, the coverage mask included)" },
-    /* docs/plans/gl14-plan.md WP7, 2026-11-27, Mesa 26.0.8 */
+    /* docs/history/plans/gl14-plan.md WP7, 2026-11-27, Mesa 26.0.8 */
     { "depthtex/list glCopyTexSubImage2D from a list", "a copy compiled into a list runs on gl-ref's multisampled "
       "object itself (its wrappers do nothing of their own inside a list), which Mesa refuses (GL_INVALID_OPERATION)" },
     { "depthtex/list a depth image compiled into a list, and a copy", "as depthtex/list glCopyTexSubImage2D from a "

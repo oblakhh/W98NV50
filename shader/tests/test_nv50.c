@@ -427,7 +427,7 @@ static void tex_program(const char *name, u32 sampler, u32 target, u32 op, u32 f
  * (env_textures): the input mapped into [0.2, 0.8] for the coordinates and
  * the reference, so that the comparisons go both ways; the reference in
  * s0.z (a 1D lookup's s0.x and s0.z); `sat` saturates it first (OpenGL's
- * clamp of r, docs/plans/gl14-plan.md D11) */
+ * clamp of r, docs/history/plans/gl14-plan.md D11) */
 static struct sh_ir_module *shadow_module(struct sh_ir_module *m, u32 sampler, u32 target, int sat)
 {
     struct ir_inst *in;

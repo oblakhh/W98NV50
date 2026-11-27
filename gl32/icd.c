@@ -87,7 +87,7 @@ static HINSTANCE self;
 static CRITICAL_SECTION cs;
 static DWORD sw_off, sw_log, sw_clamp; /* HKLM\Software\nvlegacy\nv50: GlOff, GlLog, GlClampSpec */
 static DWORD sw_ms = 1;                /* GlMsFormats: 0 offers the formats without samples only (docs/history/plans/msaa-plan.md P-D1) */
-static DWORD sw_units;                  /* GlTexUnits: 2 to 4 bounds the texture units (gl_os.tex_units; docs/plans/gl14-plan.md WP9) */
+static DWORD sw_units;                  /* GlTexUnits: 2 to 4 bounds the texture units (gl_os.tex_units; docs/history/plans/gl14-plan.md WP9) */
 static DWORD show_tick;                 /* GetTickCount when the swap or front present under way was entered */
 static int rgn_dc_relative;             /* Windows 9x: GetRandomRgn(SYSRGN) answers in the DC's coordinates */
 

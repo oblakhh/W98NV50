@@ -61,7 +61,7 @@ extensions already reported; the only wishes seen are
 46).
 The owner approved OpenGL 1.2.1 and then 1.3 under that rule (the plan,
 executed: `docs/history/plans/gl13-plan.md`), and OpenGL 1.4 on
-2026-11-25: the plan is `docs/plans/gl14-plan.md` (branch `gl14`).
+2026-11-25: the plan is `docs/history/plans/gl14-plan.md` (branch `gl14`).
 
 **State of 1.2 and 1.3**: **OpenGL 1.3 is complete** and in `main`, and
 `GL_VERSION` said "1.3.0" (2026-11-23; "1.2.1" from 2026-11-22). GL

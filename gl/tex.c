@@ -108,7 +108,7 @@
  * GL_ARB_texture_env_dot3's row: gl_has_dot3): GL_DOT3_RGB and
  * GL_DOT3_RGBA as GL_COMBINE_RGB's functions (gl_tex_combine_stage).
  *
- * GL 1.4's texture state (docs/plans/gl14-plan.md WP2): GL_MIRRORED_REPEAT
+ * GL 1.4's texture state (docs/history/plans/gl14-plan.md WP2): GL_MIRRORED_REPEAT
  * (3.8.7; the ARB and IBM rows: gl_has_mirror) on s, t and r as the
  * sampler's MIRROR, a cube map's faces to their edge as for every wrap but
  * the border; GL_TEXTUREn as a source under GL_COMBINE (3.8.13;
@@ -121,11 +121,11 @@
  * object's GL_GENERATE_MIPMAP (3.8.4; GL_SGIS_generate_mipmap's row:
  * gl_has_genmip): after an image of its base level (gl_tex_image, with the
  * client's image for the CPU's path) and a sub-image (gl_tex_subimage)
- * genmip.c generates the levels below it (docs/plans/gl14-plan.md WP6).
+ * genmip.c generates the levels below it (docs/history/plans/gl14-plan.md WP6).
  *
  * GL 1.4's depth textures (3.8.1, 3.8.5, 3.8.14; GL_ARB_depth_texture's
  * and GL_SGIX_depth_texture's rows: gl_has_depth_tex; GL_ARB_shadow's:
- * gl_has_shadow; docs/plans/gl14-plan.md WP7): GL_DEPTH_COMPONENT and its
+ * gl_has_shadow; docs/history/plans/gl14-plan.md WP7): GL_DEPTH_COMPONENT and its
  * 16, 24 and 32 (the SGIX names are the same values) as the base format
  * GL_DEPTH_COMPONENT on 1D and 2D targets and their proxies only (any other
  * target GL_INVALID_OPERATION, 3.8.1), from GL_DEPTH_COMPONENT data only
@@ -538,7 +538,7 @@ static struct gl_texobj *obj_new(GLuint name)
     t->max_level = 1000;                        /* GL_SGIS_texture_lod: every level, no clamp */
     t->min_lod = -1000.0f;
     t->max_lod = 1000.0f;
-    /* GL 1.4 (table 6.15; docs/plans/gl14-plan.md 3.5): TEXTURE_LOD_BIAS 0,
+    /* GL 1.4 (table 6.15; docs/history/plans/gl14-plan.md 3.5): TEXTURE_LOD_BIAS 0,
      * GENERATE_MIPMAP false (zeroed), DEPTH_TEXTURE_MODE luminance,
      * TEXTURE_COMPARE_MODE none, TEXTURE_COMPARE_FUNC lequal */
     t->depth_mode = GL_LUMINANCE;

@@ -138,7 +138,7 @@ int gl_tc_put_rgba(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32
 extern u32 gl_tex_copy_path;
 
 /* GL 1.4's automatic mipmap generation (genmip.c; 3.8.8,
- * docs/plans/gl14-plan.md WP6, D12). gl_tex_genmip_on: an image command
+ * docs/history/plans/gl14-plan.md WP6, D12). gl_tex_genmip_on: an image command
  * that changed level `level` of t must generate (GL_GENERATE_MIPMAP on,
  * the level the base level, below the maximum level; never a proxy's, which
  * has no object). gl_tex_genmip_cpu: levels of storage th of t are

@@ -6,7 +6,7 @@
 # DrawRangeElements (GL 1.2 name of the same entry, asked by name by Unreal Tournament 2003).
 # The column GL_VERSION_1_2, GL_VERSION_1_3 or GL_VERSION_1_4 names a core entry beyond GL 1.1's
 # table, handed out while that version is in force (gl/caps.c gl_caps_core;
-# docs/history/plans/gl13-plan.md 3.3, docs/plans/gl14-plan.md 3.3).
+# docs/history/plans/gl13-plan.md 3.3, docs/history/plans/gl14-plan.md 3.3).
 # Names joined by | hand the entry out while any of them is: glDrawRangeElements is GL 1.2's
 # core name and GL_EXT_draw_range_elements' (whose own name is DrawRangeElementsEXT);
 # glBlendEquationEXT is GL_EXT_blend_minmax's and GL_EXT_blend_subtract's.
@@ -115,7 +115,7 @@ GetCompressedTexImageARB	void	GLenum target, GLint level, GLvoid *img	GL_ARB_tex
 # GL_ARB_multisample (docs/history/plans/msaa-plan.md 3.4): the ARB name of GL 1.3's glSampleCoverage, derived
 # from it (compiled into lists as it is); the extension's enums are GL 1.3's values
 SampleCoverageARB	void	GLfloat value, GLboolean invert	GL_ARB_multisample
-# GL 1.4 (docs/plans/gl14-plan.md 1, 3.3): its 47 core entries, handed out while 1.4 is in force;
+# GL 1.4 (docs/history/plans/gl14-plan.md 1, 3.3): its 47 core entries, handed out while 1.4 is in force;
 # the separate blend functions, multiple draws, point parameters (4.1.7, 2.8, 3.3)
 BlendFuncSeparate	void	GLenum sfactorRGB, GLenum dfactorRGB, GLenum sfactorAlpha, GLenum dfactorAlpha	GL_VERSION_1_4
 MultiDrawArrays	void	GLenum mode, const GLint *first, const GLsizei *count, GLsizei drawcount	GL_VERSION_1_4
@@ -166,7 +166,7 @@ WindowPos3s	void	GLshort x, GLshort y, GLshort z	GL_VERSION_1_4
 WindowPos3sv	void	const GLshort *v	GL_VERSION_1_4
 BlendColor	void	GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha	GL_VERSION_1_4
 BlendEquation	void	GLenum mode	GL_VERSION_1_4
-# GL 1.4's extension names (docs/plans/gl14-plan.md 2): each derived from its core entry, handed out
+# GL 1.4's extension names (docs/history/plans/gl14-plan.md 2): each derived from its core entry, handed out
 # while its row is in force; glBlendEquationEXT is both blend equation extensions'
 BlendColorEXT	void	GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha	GL_EXT_blend_color
 BlendEquationEXT	void	GLenum mode	GL_EXT_blend_minmax|GL_EXT_blend_subtract

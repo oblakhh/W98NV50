@@ -111,7 +111,7 @@ int gl_cap_index(GLenum cap)
     case GL_SAMPLE_ALPHA_TO_COVERAGE: return gl_caps_core(13) ? GLC_SAMPLE_ALPHA_TO_COVERAGE : -1;
     case GL_SAMPLE_ALPHA_TO_ONE: return gl_caps_core(13) ? GLC_SAMPLE_ALPHA_TO_ONE : -1;
     case GL_SAMPLE_COVERAGE: return gl_caps_core(13) ? GLC_SAMPLE_COVERAGE : -1;
-    /* GL 1.4's (docs/plans/gl14-plan.md 3.5): by its row or version */
+    /* GL 1.4's (docs/history/plans/gl14-plan.md 3.5): by its row or version */
     case GL_COLOR_SUM: return gl_has_scolor() ? GLC_COLOR_SUM : -1;
     default:
         if (cap >= GL_CLIP_PLANE0 && cap <= GL_CLIP_PLANE5) return GLC_CLIP_PLANE0 + (int)(cap - GL_CLIP_PLANE0);
@@ -343,7 +343,7 @@ void gli_PointSize(struct gl_context *c, GLfloat s)
 }
 
 /* glPointParameterf, glPointParameterfv (GL 1.4 3.3; the i forms and the
- * ARB and EXT names derive from them, glext.in; docs/plans/gl14-plan.md
+ * ARB and EXT names derive from them, glext.in; docs/history/plans/gl14-plan.md
  * WP4) while gl_has_point_param: GL_POINT_SIZE_MIN, GL_POINT_SIZE_MAX and
  * GL_POINT_FADE_THRESHOLD_SIZE take one value, below 0 GL_INVALID_VALUE
  * (NaN too); GL_POINT_DISTANCE_ATTENUATION takes three, from the v forms

@@ -52,7 +52,7 @@
  * The position keeps its w (gl_pos_w): the program divides the eye
  * coordinates by their w where GL takes a point (the lights, the local
  * viewer, the reflection vector, a point's distance).
- * GL 1.4's point parameters (3.3; docs/plans/gl14-plan.md D3): a draw that
+ * GL 1.4's point parameters (3.3; docs/history/plans/gl14-plan.md D3): a draw that
  * makes points (gl_ffmap_prim) while the distance attenuation is not
  * (1, 0, 0) asks for the generators' point size with Direct3D's scale
  * (draw_points, point_scale_enable; ffvs.c gen_point): size * sqrt(1 / (a
@@ -61,7 +61,7 @@
  * (gl_point_range) in the program; the program's PSIZE output is then the
  * hardware's size (the linkage's SEMANTIC_PTSZ) and the POINT_SIZE method
  * plays no part. Otherwise the CPU's clamped size is POINT_SIZE (hwstate.c).
- * GL 1.4's secondary colour (2.13.1, 3.9; docs/plans/gl14-plan.md D4) is
+ * GL 1.4's secondary colour (2.13.1, 3.9; docs/history/plans/gl14-plan.md D4) is
  * Direct3D's specular colour to the generators: without lighting the
  * current secondary colour or its array is the declaration's COLOR1
  * (FF_DECL_SPECULAR) and the pixel program adds its RGB after the stages
@@ -73,7 +73,7 @@
  * the vertex's fog coordinate (ff_fog_distance FF_FOGDIST_COORD: the
  * input FOG0, the array or the current value) and the pixel program fogs
  * by it as it is; GL_NV_fog_distance's mode plays no part then.
- * GL 1.4's depth compare (3.8.14; docs/plans/gl14-plan.md WP7, D10, D11):
+ * GL 1.4's depth compare (3.8.14; docs/history/plans/gl14-plan.md WP7, D10, D11):
  * a unit that compares (tex.c unit_shadow: a complete depth texture under
  * GL_COMPARE_R_TO_TEXTURE) is an OpenGL stage (ff_tss.gl) with
  * ff_tss.shadow, which ff_build_keys turns into the stage's
@@ -84,7 +84,7 @@
  * map). The function is the sampler's (tex.c tsc_of) and the depth mode
  * the TIC's swizzle; the environment takes the texture as one of the
  * mode's base format (unit_base).
- * Four texture units (docs/plans/gl14-plan.md WP9): units 2 and 3 are
+ * Four texture units (docs/history/plans/gl14-plan.md WP9): units 2 and 3 are
  * stages 2 and 3 as units 0 and 1 are stages 0 and 1; the generators have
  * Direct3D's eight stages, so the keys, the texture matrices and planes
  * (FFVS_C_TEXMAT(u), FFVS_C_TEXGEN(u)) and the environment colours

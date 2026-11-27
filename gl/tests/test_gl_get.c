@@ -488,7 +488,7 @@ int main(void)
     accumulation();
     scan();
     teardown();
-    /* as the guest has it (docs/plans/gl14-plan.md WP8): without
+    /* as the guest has it (docs/history/plans/gl14-plan.md WP8): without
      * GL_OPT_EXT_TEST only the reported version and rows are in force, and
      * a name of a later version or of a pending row has no answer (walk
      * counts it, scan flags any answer outside the rows in force) */

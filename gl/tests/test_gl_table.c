@@ -133,7 +133,7 @@ int main(void)
                                               "GL_ARB_texture_env_dot3", "GL_ARB_texture_border_clamp",
                                               "GL_ARB_texture_compression", "GL_EXT_texture_compression_s3tc",
                                               "GL_S3_s3tc", "GL_ARB_multisample",
-                                              /* GL 1.4's twenty (docs/plans/gl14-plan.md 2) */
+                                              /* GL 1.4's twenty (docs/history/plans/gl14-plan.md 2) */
                                               "GL_EXT_blend_color", "GL_EXT_blend_minmax", "GL_EXT_blend_subtract",
                                               "GL_EXT_blend_func_separate", "GL_NV_blend_square", "GL_EXT_stencil_wrap",
                                               "GL_ARB_window_pos", "GL_EXT_multi_draw_arrays",
@@ -154,7 +154,7 @@ int main(void)
         for (k = 0, i = 0; k < len; k++) i += x[k] == ' ';
         CHECKF(i == named, "%u names, %u of them known here", i, named);
     }
-    /* GL 1.4's twenty rows (docs/plans/gl14-plan.md 2, WP0): pending, in
+    /* GL 1.4's twenty rows (docs/history/plans/gl14-plan.md 2, WP0): pending, in
      * force under GL_OPT_EXT_TEST and never in GL_EXTENSIONS before their
      * commit; the string with every one of them reported (in caps.c's
      * order, after the rows of today) stays below 1024 bytes (the plan's
@@ -361,7 +361,7 @@ int main(void)
         ((gl_pfn_LoadTransposeMatrixd)gl_ext_table[GL_X_LoadTransposeMatrixd])(m);
         CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines + 1);
     }
-    /* GL 1.4's entries of the packages (docs/plans/gl14-plan.md 3.3), built:
+    /* GL 1.4's entries of the packages (docs/history/plans/gl14-plan.md 3.3), built:
      * WP5's derived ones (glFogCoordfEXT, glSecondaryColor3ubvEXT) set the
      * current values through glFogCoordf and glSecondaryColor3f (table 2.6:
      * c / 255, alpha 1), no error, nothing logged; WP1's glBlendColor keeps

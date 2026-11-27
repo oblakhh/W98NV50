@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* test_gl_tex4.c - four texture units (docs/plans/gl14-plan.md WP9) on the
+/* test_gl_tex4.c - four texture units (docs/history/plans/gl14-plan.md WP9) on the
  * host:
  *   - how many: GL_MAX_TEXTURE_UNITS 4 under GL_OPT_EXT_TEST (caps.c's
  *     pending row), 2 without it (the reported row, rule 1), at most

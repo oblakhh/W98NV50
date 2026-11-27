@@ -314,7 +314,7 @@ def derive_ext(name, params, impl):
     # glSampleCoverage (compiled into lists as it is)
     if name == "SampleCoverageARB" and "SampleCoverage" in impl:
         return "SampleCoverage", [nm for _, nm in split_params(params)]
-    # GL 1.4 (docs/plans/gl14-plan.md 3.3): the secondary colour forms, core and EXT, are
+    # GL 1.4 (docs/history/plans/gl14-plan.md 3.3): the secondary colour forms, core and EXT, are
     # glSecondaryColor3f (the integer ones by table 2.6's conversion, as glColor3*); the fog
     # coordinate forms glFogCoordf; the window position forms, core and ARB, glWindowPos3f
     # (the 2-forms with z 0; integers are no colours: not normalised); glPointParameteri

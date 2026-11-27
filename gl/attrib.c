@@ -145,7 +145,7 @@ const struct gl_attrib_field gl_attrib_fields[] = {
     SF(hint_tex_compression, GL_HINT_BIT),
     SF(sample_coverage, GL_MULTISAMPLE_BIT),
     SF(sample_invert, GL_MULTISAMPLE_BIT),
-    /* GL 1.4 (docs/plans/gl14-plan.md 3.5; 1.4 tables 6.9, 6.12, 6.20, 6.24) */
+    /* GL 1.4 (docs/history/plans/gl14-plan.md 3.5; 1.4 tables 6.9, 6.12, 6.20, 6.24) */
     SF(blend_color, GL_COLOR_BUFFER_BIT),
     SF(blend_eq, GL_COLOR_BUFFER_BIT),
     SF(blend_src_a, GL_COLOR_BUFFER_BIT),
@@ -248,7 +248,7 @@ struct gl_texparams {
     GLfloat priority, max_aniso;
     GLint base_level, max_level;
     GLfloat min_lod, max_lod;
-    /* GL 1.4 (docs/plans/gl14-plan.md 3.5) */
+    /* GL 1.4 (docs/history/plans/gl14-plan.md 3.5) */
     GLfloat lod_bias;
     GLboolean gen_mipmap;
     GLenum depth_mode, compare_mode, compare_func;

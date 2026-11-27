@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_depth.c - the scenes of GL 1.4's depth textures and shadows
- * (docs/plans/gl14-plan.md WP7, section 5; GL 1.4 3.8.1, 3.8.2, 3.8.5,
+ * (docs/history/plans/gl14-plan.md WP7, section 5; GL 1.4 3.8.1, 3.8.2, 3.8.5,
  * 3.8.13, 3.8.14, 6.1.3, 6.1.4, appendix G.4): `depthtex`
  * (GL_ARB_depth_texture), `shadow` (GL_ARB_shadow; shadow/sgix:
  * GL_SGIX_depth_texture and GL_SGIX_shadow, "not offered" on gl-ref, whose

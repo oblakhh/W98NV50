@@ -231,7 +231,7 @@ static const struct { const char *name; unsigned off; } vnames[] = {
     B(GetCompressedTexImageARB),
     /* GL_ARB_multisample's name (docs/history/plans/msaa-plan.md 3.4): NULL while its row is not given */
     B(SampleCoverageARB),
-    /* GL 1.4's core entries, then its extensions' names (docs/plans/gl14-plan.md 3.7) */
+    /* GL 1.4's core entries, then its extensions' names (docs/history/plans/gl14-plan.md 3.7) */
     B(BlendFuncSeparate), B(MultiDrawArrays), B(MultiDrawElements), B(PointParameterf), B(PointParameterfv),
     B(PointParameteri), B(PointParameteriv), B(FogCoordf), B(FogCoordfv), B(FogCoordd), B(FogCoorddv),
     B(FogCoordPointer), B(SecondaryColor3b), B(SecondaryColor3bv), B(SecondaryColor3d), B(SecondaryColor3dv),
@@ -5037,7 +5037,7 @@ static void s_compat_unit_numbers(struct gls *e)
     g->Disable(GL_TEXTURE_2D);
     check(e, "unit numbers as targets draw as GL_TEXTURE0_ARB/GL_TEXTURE1_ARB");
     {
-        GLint n = 2;                    /* a number beyond the units: refused (docs/plans/gl14-plan.md WP9: 4) */
+        GLint n = 2;                    /* a number beyond the units: refused (docs/history/plans/gl14-plan.md WP9: 4) */
         g->GetIntegerv(GL_MAX_TEXTURE_UNITS_ARB, &n);
         mt2((GLenum)n, 0.0f, 0.0f);
         expect_error(e, GL_INVALID_ENUM, "glMultiTexCoord2fARB(GL_MAX_TEXTURE_UNITS, ...): no such unit");
@@ -9946,7 +9946,7 @@ static const struct {
     { gls_scenes_s3tc, gls_reset_s3tc },
     /* multisample pixel formats (docs/history/plans/msaa-plan.md 3.6, 5) */
     { gls_scenes_msaa, gls_reset_msaa },
-    /* GL 1.4 (docs/plans/gl14-plan.md 3.7, 5) */
+    /* GL 1.4 (docs/history/plans/gl14-plan.md 3.7, 5) */
     { gls_scenes_blend14, gls_reset_blend14 },
     { gls_scenes_swrap, gls_reset_swrap },
     { gls_scenes_wpos, gls_reset_wpos },

@@ -32,7 +32,7 @@
  * (2.8).
  *
  * GL 1.4's secondary colour and fog coordinate arrays (2.8;
- * docs/plans/gl14-plan.md WP5, H7): a secondary colour of three unsigned
+ * docs/history/plans/gl14-plan.md WP5, H7): a secondary colour of three unsigned
  * bytes is fetched as it is (8_8_8 UNORM: the fetch fills alpha with 1,
  * which nothing reads, 3.9), of four (taken beyond table 2.4, below) as
  * 8_8_8_8 UNORM, any other type converted to four bytes as

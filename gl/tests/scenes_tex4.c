@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * scenes_tex4.c - the scenes of four texture units (docs/plans/gl14-plan.md
+ * scenes_tex4.c - the scenes of four texture units (docs/history/plans/gl14-plan.md
  * WP9, the owner's decision of 2026-11-25; GL 1.4 2.7, 2.8, 2.10.2,
  * 2.10.4, 2.12, 3.8.10, 3.8.13, 5.3, 6.1.14): `tex4`. caps.c's pending
  * row of GL_MAX_TEXTURE_UNITS 4 names tex4/units. Written against the GL

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_scolor.c - the scenes of GL 1.4's secondary colour and fog
- * coordinate (docs/plans/gl14-plan.md WP5, section 5; GL 1.4 2.7, 2.8,
+ * coordinate (docs/history/plans/gl14-plan.md WP5, section 5; GL 1.4 2.7, 2.8,
  * 2.12, 2.13.1, 3.6.4, 3.7, 3.9, 3.10, appendix G.5, G.8): `scolor`
  * (GL_EXT_secondary_color), `fogcoord` (GL_EXT_fog_coord).
  * Written against the GL API and judged against GL's rules (scenes_int.h).

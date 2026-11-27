@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_frag14.c - the scenes of GL 1.4's blending, stencil wrap, window
- * position and multiple draws (docs/plans/gl14-plan.md WP1, section 5; GL
+ * position and multiple draws (docs/history/plans/gl14-plan.md WP1, section 5; GL
  * 1.4 4.1.7, 4.1.5, 2.12, 2.8, appendix G.2, G.3, G.6, G.9, G.10, G.14):
  * `blend14` (GL_EXT_blend_color, GL_EXT_blend_minmax, GL_EXT_blend_subtract,
  * GL_EXT_blend_func_separate, GL_NV_blend_square), `swrap`

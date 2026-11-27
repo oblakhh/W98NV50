@@ -441,7 +441,7 @@ struct gls_gl {
     /* GL_ARB_multisample's name of glSampleCoverage (docs/history/plans/msaa-plan.md
      * 3.4), bound the same way: NULL while its row is not given */
     gl_pfn_SampleCoverageARB SampleCoverageARB;
-    /* GL 1.4's 47 core entries (docs/plans/gl14-plan.md 3.7), bound the
+    /* GL 1.4's 47 core entries (docs/history/plans/gl14-plan.md 3.7), bound the
      * same way: NULL while 1.4 is not in force; then its extensions' 47
      * names, NULL while the row is not given (glBlendEquationEXT: either
      * blend equation row) */

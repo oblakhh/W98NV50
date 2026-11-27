@@ -230,7 +230,7 @@ static void texgen_keys(void)
 
 /* ------------------------------------------------------------ the reference (2.10.4, 2.10.2) */
 
-/* every unit's (docs/plans/gl14-plan.md WP9: units 2 and 3 as 0 and 1) */
+/* every unit's (docs/history/plans/gl14-plan.md WP9: units 2 and 3 as 0 and 1) */
 struct rgen {
     GLenum mode[GL_TEX_UNITS][4];       /* 0: not generated */
     double obj[GL_TEX_UNITS][4][4], eye[GL_TEX_UNITS][4][4];  /* eye planes as given under the identity modelview */

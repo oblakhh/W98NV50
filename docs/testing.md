@@ -805,7 +805,7 @@ within the resolve's rounding.
   `clip` (six planes, planes under rotations, a plane through depth),
   `stencil` (Quake III's shadow volumes, clears, masks), `bgra` (texels
   and read-back).
-- `tex4` (four texture units, `docs/plans/gl14-plan.md` WP9; units 2 and
+- `tex4` (four texture units, `docs/history/plans/gl14-plan.md` WP9; units 2 and
   3's scenes run while `GL_MAX_TEXTURE_UNITS` is 4 or more, else "not
   offered"): `units` (the count, each unit's selectors, `GL_TEXTURE0` +
   the count refused; `caps.c`'s pending row of 4 names it), `env` (GL

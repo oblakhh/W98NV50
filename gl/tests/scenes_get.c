@@ -4,7 +4,7 @@
  * (docs/history/plans/gl11-plan.md 5, WP9): `basic/get-all` (every glGet and
  * glIsEnabled name of GL 1.1, and of 1.2, 1.3 and 1.4 while they or the
  * extension rows that also bring them are in force, gettab.h),
- * `core14/get-all` (docs/plans/gl14-plan.md WP8: every name 1.4's tables
+ * `core14/get-all` (docs/history/plans/gl14-plan.md WP8: every name 1.4's tables
  * add, answered by the version alone), `index` (E1: colour index in an
  * RGBA context) and `accum` (E2: no accumulation buffer). Written against
  * the GL API and judged against GL's rules (scenes_int.h).
@@ -274,7 +274,7 @@ static void s_get_all(struct gls *e)
             "%u names: %u right, %u wrong, %u not answered", right + wrong + none, right, wrong, none);
 }
 
-/* core14/get-all (docs/plans/gl14-plan.md WP8): every glGet and
+/* core14/get-all (docs/history/plans/gl14-plan.md WP8): every glGet and
  * glIsEnabled name 1.4's tables add (gettab.h's rows of version 14),
  * answered by the version whether or not the extension rows that also
  * bring them are named (test_gl_scenes runs it with none,

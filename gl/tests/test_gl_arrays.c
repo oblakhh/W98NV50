@@ -12,7 +12,7 @@
  * leaves the range; the arrays enabled after the lock copied every draw),
  * draws too large for the ring drawn in pieces, and GL 1.4's multiple
  * draws; GL 1.4's secondary colour and fog coordinate arrays
- * (docs/plans/gl14-plan.md WP5, H7): every type and stride of table 2.4,
+ * (docs/history/plans/gl14-plan.md WP5, H7): every type and stride of table 2.4,
  * three unsigned bytes and floats fetched as they are (8_8_8 UNORM, 32
  * FLOAT) where aligned, the rest converted, the current values where an
  * array is off, glArrayElement, glInterleavedArrays turning them off, the
@@ -805,7 +805,7 @@ static void big(void)
     CHECK(err() == GL_NO_ERROR);
 }
 
-/* GL 1.4's multiple draws (2.8; docs/plans/gl14-plan.md WP1): one draw a
+/* GL 1.4's multiple draws (2.8; docs/history/plans/gl14-plan.md WP1): one draw a
  * range whose count is above 0, in order, each as glDrawArrays' or
  * glDrawElements' own; a count of 0 or below and a NULL index list skipped
  * without an error (1.4's loop); a negative first that range's

@@ -35,7 +35,7 @@
  *     as GL says;
  *   - a specular power is kept finite (POW_MAX): one that overflows on a
  *     face turned from the light is GL's 0, not an infinity times 0;
- *   - GL 1.4 (docs/plans/gl14-plan.md WP5): without lighting the
+ *   - GL 1.4 (docs/history/plans/gl14-plan.md WP5): without lighting the
  *     secondary colour is the vertex's own, clamped (2.13.1; the
  *     program's COLOR1 under GL_COLOR_SUM, alpha too); the fog distance
  *     under GL_FOG_COORDINATE_SOURCE GL_FOG_COORDINATE is the vertex's

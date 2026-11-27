@@ -32,7 +32,7 @@
 #define GL_PROJ_DEPTH       2       /* GL_MAX_PROJECTION_STACK_DEPTH */
 #define GL_TEX_DEPTH        2       /* GL_MAX_TEXTURE_STACK_DEPTH (applied since G21: ffmap.c) */
 #define GL_MAX_DIM       8192       /* drawable and viewport size (RT_HORIZ; caps.c) */
-/* texture units (GL_ARB_multitexture, GL 1.3 2.7; docs/plans/gl14-plan.md
+/* texture units (GL_ARB_multitexture, GL 1.3 2.7; docs/history/plans/gl14-plan.md
  * WP9): every per-unit structure has four; how many GL takes and
  * GL_MAX_TEXTURE_UNITS reports is gl_units() (caps.c: its limit row, the
  * shell's gl_os.tex_units) */
@@ -86,10 +86,10 @@ struct gl_vtx {
  * normal for lighting): the colour as above, the current normal, GL 1.4's
  * secondary colour as the colour is (unsigned bytes, clamped, its alpha
  * kept and unused: 3.9) and fog coordinate as given (2.7;
- * docs/plans/gl14-plan.md D6), then the four texture coordinates (s, t,
+ * docs/history/plans/gl14-plan.md D6), then the four texture coordinates (s, t,
  * r, q) of each unit as given. A wide vertex is assembled whole (vbuf,
  * meta.c, drawpix.c: GL_VTXW_BYTES, every unit's coordinates); the ring
- * takes the layout's part of it (docs/plans/gl14-plan.md WP9): the wide
+ * takes the layout's part of it (docs/history/plans/gl14-plan.md WP9): the wide
  * layout its first 72 bytes, units 0 and 1 (draws that sample on no unit
  * beyond them), the wide4 layout all 104, units 0 to 3 (a draw whose units
  * 2 or 3 may sample: gl_ffmap_needs GL_NEED_UNITS4) */
@@ -163,7 +163,7 @@ enum gl_cap {
      * GLC_MULTISAMPLE initially on; drawn on a pixel format's sample
      * buffers (hwstate.c's GL_D_MS; docs/history/plans/msaa-plan.md WP2) */
     GLC_TEXTURE_3D, GLC_MULTISAMPLE, GLC_SAMPLE_ALPHA_TO_COVERAGE, GLC_SAMPLE_ALPHA_TO_ONE, GLC_SAMPLE_COVERAGE,
-    /* GL 1.4 (docs/plans/gl14-plan.md 3.5): GL_COLOR_SUM (GL_FOG_BIT and
+    /* GL 1.4 (docs/history/plans/gl14-plan.md 3.5): GL_COLOR_SUM (GL_FOG_BIT and
      * GL_ENABLE_BIT, 1.4 table 6.9), mapped by gl_has_scolor; drawn (WP5:
      * ffmap.c, the generators' specular add) */
     GLC_COLOR_SUM,
@@ -306,7 +306,7 @@ struct gl_state {
     GLenum hint_tex_compression;    /* GL_TEXTURE_COMPRESSION_HINT: GL_DONT_CARE (GL_HINT_BIT; 1.3 5.6, WP6) */
     GLfloat sample_coverage;        /* GL_SAMPLE_COVERAGE_VALUE: 1 (GL_MULTISAMPLE_BIT; 1.3 4.1.3, WP6) */
     GLboolean sample_invert;        /* GL_SAMPLE_COVERAGE_INVERT: GL_FALSE (GL_MULTISAMPLE_BIT) */
-    /* ---- GL 1.4 (docs/plans/gl14-plan.md 3.5), each with its attribute
+    /* ---- GL 1.4 (docs/history/plans/gl14-plan.md 3.5), each with its attribute
      * group (1.4 tables 6.5-6.33) and its initial value (state.c
      * gl_state_init); GL_COLOR_SUM is enum gl_cap's */
     GLfloat blend_color[4];         /* GL_BLEND_COLOR: 0, 0, 0, 0, clamped (GL_COLOR_BUFFER_BIT; 4.1.7, WP1) */
@@ -332,7 +332,7 @@ struct gl_rpos {
     GLfloat tc[GL_TEX_UNITS][4];    /* GL_CURRENT_RASTER_TEXTURE_COORDS of each unit: (0, 0, 0, 1) */
     GLboolean valid;                /* GL_CURRENT_RASTER_POSITION_VALID: GL_TRUE */
     GLfloat scolor[4];              /* the raster secondary colour (GL 1.4 2.12; no 1.4 query): (0, 0, 0, 1)
-                                     * (docs/plans/gl14-plan.md WP5) */
+                                     * (docs/history/plans/gl14-plan.md WP5) */
 };
 
 /* the pixel maps (3.6.3, table 6.17; WP3): map k is GL_PIXEL_MAP_I_TO_I +
@@ -405,7 +405,7 @@ struct gl_cattrib_entry;
 
 /* the client arrays (GL 1.1 2.8): one texture coordinate array a unit, the
  * last ones (a >= GL_ARR_TEX0 is a texture coordinate array). GL 1.4's
- * secondary colour and fog coordinate arrays (2.8; docs/plans/gl14-plan.md
+ * secondary colour and fog coordinate arrays (2.8; docs/history/plans/gl14-plan.md
  * WP5: GL_CLIENT_VERTEX_ARRAY_BIT, glInterleavedArrays turns them off) */
 enum gl_arr { GL_ARR_VERTEX = 0, GL_ARR_NORMAL, GL_ARR_COLOR, GL_ARR_INDEX, GL_ARR_EDGE, GL_ARR_SCOLOR, GL_ARR_FOG,
               GL_ARR_TEX0, GL_ARR_COUNT = GL_ARR_TEX0 + GL_TEX_UNITS };
@@ -452,7 +452,7 @@ enum gl_base { GL_BASE_NONE = 0, GL_BASE_ALPHA, GL_BASE_LUMINANCE, GL_BASE_LUMIN
  * block storages (docs/history/plans/s3tc-plan.md 3.4: RGB DXT1 with alpha read as
  * one, RGBA DXT1, DXT3, DXT5), 4x4 texels a block; then GL 1.4's depth
  * textures as 32-bit floats whatever resolution is asked
- * (docs/plans/gl14-plan.md D7: G3D_TF_Z32F, R32_FLOAT in kind 0x70, the
+ * (docs/history/plans/gl14-plan.md D7: G3D_TF_Z32F, R32_FLOAT in kind 0x70, the
  * depth mode a TIC swizzle) */
 enum gl_th { GL_TH_RGBA8 = 0, GL_TH_RGBX8, GL_TH_L8, GL_TH_A8, GL_TH_I8, GL_TH_LA8,
              GL_TH_DXT1_RGB, GL_TH_DXT1, GL_TH_DXT3, GL_TH_DXT5, GL_TH_Z32F, GL_TH_COUNT };
@@ -506,7 +506,7 @@ struct gl_texobj {
      * (relative to base_level) is clamped to min_lod .. max_lod */
     GLint base_level, max_level;    /* 0, 1000 */
     GLfloat min_lod, max_lod;       /* -1000, 1000 */
-    /* GL 1.4 (docs/plans/gl14-plan.md 3.5; table 6.15, GL_TEXTURE_BIT as
+    /* GL 1.4 (docs/history/plans/gl14-plan.md 3.5; table 6.15, GL_TEXTURE_BIT as
      * the bound objects' parameters, attrib.c): set by tex.c's packages */
     GLfloat lod_bias;               /* GL_TEXTURE_LOD_BIAS: 0 (3.8.8, version 14 only; WP2) */
     GLboolean gen_mipmap;           /* GL_GENERATE_MIPMAP: GL_FALSE (3.8.8; WP6) */
@@ -653,7 +653,7 @@ struct gl_context {
     GLfloat index;                  /* GL_CURRENT_INDEX: 1 (WP9, E1) */
     GLboolean edge;                 /* GL_EDGE_FLAG: GL_TRUE (WP5) */
     /* GL 1.4's current values (2.7, table 6.5, GL_CURRENT_BIT;
-     * docs/plans/gl14-plan.md 3.5, WP5; the raster secondary colour is
+     * docs/history/plans/gl14-plan.md 3.5, WP5; the raster secondary colour is
      * rpos.scolor) */
     GLfloat scolor[4];              /* GL_CURRENT_SECONDARY_COLOR: (0, 0, 0, 1) */
     GLubyte scolor_ub[4];           /* ... clamped and in bytes, what vertices take (the wide layout, the
@@ -973,7 +973,7 @@ int gl_caps_has_ext(const char *name);
 int gl_caps_core(u32 v);
 
 /* the texture units GL takes and GL_MAX_TEXTURE_UNITS reports (2 to
- * GL_TEX_UNITS; docs/plans/gl14-plan.md WP9): caps.c's limit row (pending
+ * GL_TEX_UNITS; docs/history/plans/gl14-plan.md WP9): caps.c's limit row (pending
  * under GL_OPT_EXT_TEST until its scene passes, rule 1), at most the
  * shell's gl_os.tex_units (gl32's GlTexUnits; 0: no bound). GL_TEXTUREi
  * from i = gl_units() on is GL_INVALID_ENUM (glActiveTexture,
@@ -1066,7 +1066,7 @@ static __inline int gl_has_tc_arb(void)
 {
     return gl_caps_has_ext("GL_ARB_texture_compression");
 }
-/* The features GL 1.4 makes core (docs/plans/gl14-plan.md 2, D15): each is
+/* The features GL 1.4 makes core (docs/history/plans/gl14-plan.md 2, D15): each is
  * in force while one of its extension rows is reported (a pending one under
  * GL_OPT_EXT_TEST) or version 14 is; GL_SGIX_shadow's names by its row
  * alone, the texture object's LOD bias (3.8.8, no extension) by version

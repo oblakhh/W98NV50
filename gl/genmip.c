@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * genmip.c - GL 1.4's automatic mipmap generation (3.8.4, 3.8.8, 5.6,
- * appendix G.1; GL_SGIS_generate_mipmap; docs/plans/gl14-plan.md WP6,
+ * appendix G.1; GL_SGIS_generate_mipmap; docs/history/plans/gl14-plan.md WP6,
  * D12): the levels below the base level of a texture whose
  * GL_GENERATE_MIPMAP is on, after every image command that changed the
  * base level (tex.c gl_tex_image and gl_tex_subimage: glTexImage1D/2D/3D,

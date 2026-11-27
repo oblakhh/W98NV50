@@ -321,7 +321,7 @@ static void wp5(void)
     setup_opts = 0;
 }
 
-/* docs/plans/gl14-plan.md WP1: GL 1.4's blending and stencil wrap, under
+/* docs/history/plans/gl14-plan.md WP1: GL 1.4's blending and stencil wrap, under
  * GL_OPT_EXT_TEST (the pending rows in force, as gl-gpu runs them) and at
  * GL 1.3 without them: the factors of table 4.1 on each side, the
  * equations, the queries, and what hwstate.c sends (Mesa's
@@ -447,7 +447,7 @@ static void wp1(void)
     teardown();
 }
 
-/* docs/plans/gl14-plan.md WP4: GL 1.4's point parameters (3.3) under
+/* docs/history/plans/gl14-plan.md WP4: GL 1.4's point parameters (3.3) under
  * GL_OPT_EXT_TEST and at 1.3 without their rows: the values and their
  * refusals, POINT_SIZE as the size clamped to [min, max] and the range
  * (hwstate.c), and the attenuation's program (ffmap.c, D3): a PSIZE output
@@ -650,7 +650,7 @@ int main(void)
     CHECK(iv[0] == GL_LESS);
     /* GL 1.1's errors while neither GL_NV_blend_square, GL_EXT_stencil_wrap,
      * GL_SGIS_generate_mipmap nor 1.4 is reported; taken (and put back)
-     * while they are (docs/plans/gl14-plan.md V14) */
+     * while they are (docs/history/plans/gl14-plan.md V14) */
     G(BlendFunc)(GL_SRC_COLOR, GL_ZERO);   /* not a source factor in GL 1.1 */
     CHECK(G(GetError)() == (gl_has_blend_square() ? GL_NO_ERROR : GL_INVALID_ENUM));
     G(BlendFunc)(GL_ONE, GL_DST_COLOR);    /* not a destination factor */

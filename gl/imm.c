@@ -18,14 +18,14 @@
  * decided at glBegin from the state, which cannot change before glEnd; a
  * q other than 1 takes a primitive into it at its vertex, and the draw
  * divides those units' coordinates by q per fragment (gl_ffmap_src).
- * docs/plans/gl14-plan.md WP9: a primitive whose units 2 or 3 may sample
+ * docs/history/plans/gl14-plan.md WP9: a primitive whose units 2 or 3 may sample
  * takes the wide4 layout at glBegin (gl_ffmap_needs GL_NEED_UNITS4: the
  * wide layout with those units' four coordinates); the compact and wide
  * layouts stay what they were for draws on units 0 and 1. A wide vertex
  * is assembled whole in vbuf (every unit's coordinates) and the draw
  * copies the layout's part into the ring (draw.c).
  *
- * GL 1.4's secondary colour and fog coordinate (2.7; docs/plans/gl14-plan.md
+ * GL 1.4's secondary colour and fog coordinate (2.7; docs/history/plans/gl14-plan.md
  * WP5, D6): current values like the colour, allowed between glBegin and
  * glEnd, carried by the wide layout only (gl_vtxw.scol, .fog): a program
  * that reads either (gl_ffmap_needs: GL_COLOR_SUM without lighting, fog

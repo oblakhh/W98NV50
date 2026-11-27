@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_point14.c - the scenes of GL 1.4's point parameters
- * (docs/plans/gl14-plan.md WP4, section 5; GL 1.4 3.3, appendix G.7):
+ * (docs/history/plans/gl14-plan.md WP4, section 5; GL 1.4 3.3, appendix G.7):
  * `point14` (GL_ARB_point_parameters, GL_EXT_point_parameters).
  * Written against the GL API and judged against GL's rules (scenes_int.h).
  * A scene runs while its entries are given: the core ones while version 14

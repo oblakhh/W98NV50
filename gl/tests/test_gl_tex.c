@@ -797,7 +797,7 @@ static s32 tsc_bias_of(u32 i)
     return f & 0x1000u ? (s32)f - 0x2000 : (s32)f;
 }
 
-/* GL 1.4 (docs/plans/gl14-plan.md WP2): GL_MIRRORED_REPEAT (3.8.7)
+/* GL 1.4 (docs/history/plans/gl14-plan.md WP2): GL_MIRRORED_REPEAT (3.8.7)
  * refused while neither its rows nor 1.4 are in force, then the TSC's
  * MIRROR on s and t, on a 1D texture's s (t at the edge), on a 3D
  * texture's r, and a cube map's faces at the edge; the object's

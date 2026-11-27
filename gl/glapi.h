@@ -855,7 +855,7 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_DOT3_RGBA                      0x86AF
 #define GL_CLAMP_TO_BORDER                0x812D
 
-/* 1.4 (docs/plans/gl14-plan.md 1, 3.4; the extensions' names of the same
+/* 1.4 (docs/history/plans/gl14-plan.md 1, 3.4; the extensions' names of the same
  * values follow each group). The imaging subset's blending part is 1.4's
  * core (D1); its other names stay out (X1) */
 /* 1.4: blend colour, equation and separate functions (4.1.7) */
@@ -974,7 +974,7 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_TEXTURE_COMPARE_FUNC_ARB       0x884D
 #define GL_COMPARE_R_TO_TEXTURE_ARB       0x884E
 /* GL_SGIX_shadow (WP7): a boolean and an operator, other names of the
- * compare mode and function (docs/plans/gl14-plan.md 2) */
+ * compare mode and function (docs/history/plans/gl14-plan.md 2) */
 #define GL_TEXTURE_COMPARE_SGIX           0x819A
 #define GL_TEXTURE_COMPARE_OPERATOR_SGIX  0x819B
 #define GL_TEXTURE_LEQUAL_R_SGIX          0x819C
