@@ -14,7 +14,8 @@
  * groups and lists; scolor's and fogcoord's state, groups, lists, the
  * raster distance, glArrayElement's and glInterleavedArrays' state;
  * depthtex's and shadow's state, level parameters, proxies, refusals,
- * groups and lists; core14's version and get-all). core12/version,
+ * groups and lists; core14's version and get-all; tex4's units, state,
+ * feedback and the stacks' queries). core12/version,
  * core13/version, core14/version and core14/get-all run once more with
  * every extension row off (GL_OPT_CORE_ONLY: the versions' features and
  * names taken by the version alone).
@@ -82,7 +83,11 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      "depthtex/errors ", "depthtex/attrib ", "depthtex/list glNewList",
                                      "depthtex/list glCallList", "shadow/state ", "shadow/sgix GL_TEXTURE_",
                                      /* WP8's: GL 1.4's state by its core names, its names answered */
-                                     "core14/version ", "core14/get-all " };
+                                     "core14/version ", "core14/get-all ",
+                                     /* WP9's: the units, their state, feedback, the stacks (the pictures not) */
+                                     "tex4/units ", "tex4/state ", "tex4/feedback ", "tex4/attrib glPop",
+                                     "tex4/texmat GL_", "tex4/list the list compiled",
+                                     "tex4/immediate glMultiTexCoord" };
 
 static void print(void *ctx, const char *line)
 {

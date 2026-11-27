@@ -120,7 +120,8 @@ static const struct { const char *scene, *why; } known[] = {
     { "tex/mipmap ", "llvmpipe's level of detail and weights are not the G92's (the model's 1/256)" },
     { "tex/names ", "GL 2.0 and later take sizes that are not powers of two" },
     { "tex/incomplete ", "Mesa wants the same internal format on every level (gl/: the same storage)" },
-    { "compat/unit-numbers ", "Mesa takes any glMultiTexCoordARB target's low 3 bits and has 8 units (gl/: 2, unit numbers 0 and 1 only)" },
+    { "compat/unit-numbers ", "Mesa takes any glMultiTexCoordARB target's low 3 bits and has 8 units (gl/: the unit numbers below "
+                              "GL_MAX_TEXTURE_UNITS only)" },
     /* G10, 2026-11-16, Mesa 26.0.8 */
     { "basic/fresh ", "GL leaves a new drawable's contents undefined; gl/ clears them to colour 0, depth 1, stencil 0 "
                       "(gl/fb.c)" },
@@ -254,6 +255,12 @@ static const struct { const char *scene, *why; } known[] = {
     /* docs/plans/gl14-plan.md WP2, 2026-11-25, Mesa 26.0.8 */
     { "tex14/crossbar a unit that is off as the source", "1.4 3.8.13 leaves a disabled unit as a source undefined; "
       "Mesa reads (0, 0, 0, 0) (ff_fragment_shader.c load_texture), gl/ (0, 0, 0, 1) (the plan's D14)" },
+    /* docs/plans/gl14-plan.md WP9, 2026-11-27, Mesa 26.0.8 */
+    { "tex4/units glActiveTexture(GL_TEXTURE0 + GL_MAX_TEXTURE_UNITS)", "as core13/names glActiveTexture of no unit: "
+      "Mesa's glActiveTexture takes units up to its combined image units (texstate.c _mesa_max_tex_unit), beyond its "
+      "8 coordinate units; 1.4 2.7: below GL_MAX_TEXTURE_UNITS" },
+    { "tex4/units GL_ACTIVE_TEXTURE", "as tex4/units glActiveTexture(GL_TEXTURE0 + GL_MAX_TEXTURE_UNITS): Mesa took "
+      "the unit" },
     /* docs/plans/gl14-plan.md WP4, 2026-11-26, Mesa 26.0.8 */
     { "point14/atten off the axis", "Mesa attenuates by |z_eye| (ffvertex_prog.c build_atten_pointsize); 1.4 3.3: "
       "the eye-coordinate distance from the eye to the vertex, which gl/ takes (ffvs.c gen_point)" },

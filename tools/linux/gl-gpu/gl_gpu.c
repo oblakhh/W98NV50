@@ -23,6 +23,11 @@
  *                                         once more with the driver's
  *                                         anisotropy forced to 16 (gl_os.aniso),
  *                                         with s3tc that group so too;
+ *                                         with tex4, mtex and tex14 (their
+ *                                         crossbar) once more at two units
+ *                                         (gl_os.tex_units 2, gl32's
+ *                                         GlTexUnits; docs/plans/gl14-plan.md
+ *                                         WP9);
  *                                         G11: every group once more under the
  *                                         driver's forced FSAA at 2x, 4x and
  *                                         8x (gl_os.fsaa), in 64x48 bgra8 and
@@ -254,6 +259,7 @@ static const struct config configs[] = {
 };
 static const struct config clamp_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 GlClampSpec", 1, 0, 0, 0 };
 static const struct config aniso_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 aniso forced 16", 0, 16, 0, 0 };
+static const struct config units_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 GlTexUnits 2", 0, 0, 0, 0 };
 /* G11: the driver's forced FSAA */
 static const struct config fsaa_configs[6] = {
     { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 2x", 0, 0, 2, 0 },
@@ -645,6 +651,29 @@ int main(int argc, char **argv)
             }
         }
         if (n && !gl_drv_lost()) run_config(&aniso_config, an, n);
+    }
+    /* two texture units (gl_os.tex_units 2: gl32's GlTexUnits, the A/B
+     * runs of docs/plans/gl14-plan.md WP9): tex4 (its refusals at two
+     * units, the four-unit scenes not offered), mtex and the crossbar
+     * once more; each when named or a group of it named */
+    {
+        static const char *const all[3] = { "tex4", "mtex", "tex14/crossbar" };
+        const char *un[8];
+        unsigned n = 0, a;
+        for (a = 1; a < (unsigned)argc && n < 8; a++)
+            if (!strcmp(argv[a], "tex14") || !strcmp(argv[a], all[2])) un[n++] = all[2];
+            else if (!strncmp(argv[a], "tex4", 4) && (argv[a][4] == 0 || argv[a][4] == '/')) un[n++] = argv[a];
+            else if (!strncmp(argv[a], "mtex", 4) && (argv[a][4] == 0 || argv[a][4] == '/')) un[n++] = argv[a];
+        if (argc < 2)
+            for (i = 0; i < 3; i++) un[n++] = all[i];
+        if (n && !gl_drv_lost()) {
+            gl_drv_close();
+            os.options = GL_OPT_EXT_TEST;
+            os.tex_units = 2;
+            if (gl_drv_open(&os)) say(0, "gl_drv_open with two texture units");
+            else run_config(&units_config, un, n);
+            os.tex_units = 0;
+        }
     }
     if (gl_drv_lost()) say(0, "the channel hung (the hang dump is above)");
     gl_drv_close();

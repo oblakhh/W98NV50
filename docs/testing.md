@@ -563,6 +563,10 @@ then `tex/wrap` once more with the GL opened under `GL_OPT_CLAMP_SPEC`
 edges), then `aniso` and `s3tc` in a fourth configuration, "64x48 bgra8 d24s8
 aniso forced 16", whose `gl_os.aniso` answers 16 and whose models take
 it (`gls.aniso_force`; `s3tc` there is anisotropy on the S3TC storages),
+then `tex4`, `mtex` and `tex14/crossbar` once more with the GL opened at
+two texture units ("64x48 bgra8 d24s8 GlTexUnits 2", `gl_os.tex_units`
+2 as gl32's `GlTexUnits`: `tex4/units` judges the refusals at two
+units, the four-unit scenes say "not offered"),
 then every group in six forced-FSAA
 configurations, "64x48 bgra8 d24s8 fsaa forced Nx" and "67x53 b5g6r5 d16
 fsaa forced Nx" for N = 2, 4, 8, `gl_os.fsaa` answering N, then every
@@ -571,7 +575,7 @@ d24s8 msaa Nx" and "67x53 b5g6r5 d16 msaa Nx" for N = 2, 4, 8 and "64x48
 bgra8 d24s8 msaa 2x, forced 8x" (the format's samples beside the tab's
 level), with `gls.app_ms` from `gl_drv_drawable_app_ms`. Named groups
 run the same way, the extra configurations only when `tex`, `aniso`,
-`s3tc`, `fsaa` or `msaa` is among them; `build/gl-gpu fsaa:N [group
+`s3tc`, `tex4`, `mtex`, `tex14`, `fsaa` or `msaa` is among them; `build/gl-gpu fsaa:N [group
 ...]` runs one FSAA level only, `msaa:N [group ...]` one format level,
 and `msprobe [N] [part]` only the multisample probe (`a2c`, `a2one`,
 `mask`, `batch`, `smooth`, `points`, `time`: `docs/hw/3d.md` "In
@@ -767,6 +771,22 @@ within the resolve's rounding.
   `clip` (six planes, planes under rotations, a plane through depth),
   `stencil` (Quake III's shadow volumes, clears, masks), `bgra` (texels
   and read-back).
+- `tex4` (four texture units, `docs/plans/gl14-plan.md` WP9; units 2 and
+  3's scenes run while `GL_MAX_TEXTURE_UNITS` is 4 or more, else "not
+  offered"): `units` (the count, each unit's selectors, `GL_TEXTURE0` +
+  the count refused; `caps.c`'s pending row of 4 names it), `env` (GL
+  1.1's environments and `GL_ADD` on three and four units, a unit off
+  between, two sets of base formats), `combine` (`GL_COMBINE` on units 2
+  and 3; the crossbar's `GL_TEXTURE0` .. `GL_TEXTURE3` while given),
+  `texgen` (object and eye planes on all four, a generated q on unit 3),
+  `texmat` (units 2 and 3's matrices, a projective one, unit 2's stack),
+  `arrays` (a coordinate array each of 2, 3 and 4 components, indexed,
+  element by element, locked, one off, interleaved on unit 3),
+  `immediate` (four units with lighting, a q on unit 1 from a vertex on,
+  unit numbers as targets, `glRect`, GL 1.4's colour sum and fog
+  coordinate beside them), `targets` (1D, cube and 3D textures on units 1
+  to 3), `attrib`, `list`, `state` (every unit's queries and raster
+  coordinates), `feedback` (unit 0's coordinates only, 5.3).
 - `lists`: `undefined` (`glCallList`, `glCallLists`, `glIsList`,
   `glDeleteLists` of lists that are not defined, inside `glBegin`/`glEnd`
   too, errors), `compile` (nothing executed under `GL_COMPILE`),
@@ -924,8 +944,8 @@ Known differences on Mesa 26.0, each with its reason:
   both fog and anisotropy extensions, anisotropy up to 16.
 - `basic/fresh`'s depth: Mesa's new pbuffer reads depth 0; GL leaves it
   undefined.
-- `compat/unit-numbers`' target 2: Mesa masks the target and has eight
-  units.
+- `compat/unit-numbers`' target `GL_MAX_TEXTURE_UNITS`: Mesa masks the
+  target and has eight units.
 - `basic/get-all` accepts two of Mesa's answers and prints them as
   notes: `glGetIntegerv` of a matrix converts its entries like colours
   (Mesa's `get.c` `TYPE_MATRIX`, `FLOAT_TO_INT`; GL 1.1 6.1.2 rounds
@@ -961,7 +981,8 @@ Known differences on Mesa 26.0, each with its reason:
   nearest).
 - `tex13/border-cube`: llvmpipe clamps a cube map's s and t to the edge
   whatever the wrap.
-- `core13`: Mesa's `glActiveTexture` accepts units beyond 32, it takes
+- `core13`, `tex4/units`: Mesa's `glActiveTexture` accepts units beyond
+  its coordinate units (beyond 32 too), it takes
   `GL_SAMPLE_COVERAGE_INVERT` as an enable, and it compiles a cube-map
   proxy into a list (5.4 executes it).
 - `spec/fog`: Mesa does not clamp the colour sum before fog.

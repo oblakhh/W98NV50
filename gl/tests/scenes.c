@@ -9958,6 +9958,7 @@ static const struct {
     { gls_scenes_depthtex, gls_reset_depthtex },
     { gls_scenes_shadow, gls_reset_shadow },
     { gls_scenes_core14, gls_reset_core14 },
+    { gls_scenes_tex4, gls_reset_tex4 },    /* WP9: four texture units */
 };
 
 static void pkg_resets(struct gls *e)
