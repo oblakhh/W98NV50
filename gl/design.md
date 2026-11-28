@@ -1255,12 +1255,16 @@ OpenGL".
   and 43 names now): the smallest copy a target game makes is 1024 bytes
   (Quake III 1.11 and Wolfenstein's multiplayer; the others' in
   `docs/compat.md` "S3TC in the OpenGL programs"), and new names are
-  appended, so a game that cut the string would lose only them. Unreal
-  Tournament 436's and Deus Ex's OpenGLDrv fault at start-up with the
-  1015-byte string of all of GL 1.4's twenty names and run with 984 and
-  978 bytes, so `GL_IBM_texture_mirrored_repeat` (the ARB name's code)
-  stays pending; where between 984 and 1015 their bound lies is not
-  measured. `GL_ARB_texture_compression`'s
+  appended, so a game that cut the string would lose only them. The
+  bound in force is 999 bytes: Unreal Tournament 436 and Deus Ex
+  1.112fm fault at start-up on a string of 1000 to 1023 bytes (their
+  renderer logs a string under 1024 bytes, and their launcher's log
+  device overruns its 1024-character line buffer on "Init:
+  GL_EXTENSIONS : " with the string and CR LF; measured at 999 and
+  1000, `docs/compat.md` "The OpenGL programs at GL 1.4.0"). Every name
+  added must keep the string at 999 bytes or less: 15 bytes are left,
+  and `GL_IBM_texture_mirrored_repeat` (the ARB name's code, 31 bytes
+  with its space) stays pending. `GL_ARB_texture_compression`'s
   seven `ARB` entry names derive from the core compressed commands and
   are handed out by that row.
 

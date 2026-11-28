@@ -112,9 +112,9 @@ Contents:
 | Doom and Doom II | DOS | run in a full-screen DOS box; no defects seen (played by hand on the test PC, 2026-11) | [Doom and Doom II](#doom-and-doom-ii-in-a-full-screen-dos-box) |
 | Quake 2 3.14 (and the 3.20 executable), Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM and on the test PC; gates 8.1-8.3 passed; the same at GL 1.2.1, 1.3.0 and 1.4.0, Quake III also with S3TC; at 1.4.0 Quake 2 draws its particles as attenuated points ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140)) | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm), [the test PC](#the-bare-metal-runs-on-the-test-pc) |
 | Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM and on the test PC: intro, levels, saved games, a multiplayer map; gate 8.4 passed; the multiplayer `checkpoint` timedemo needs the multiplayer patch; the same at GL 1.2.1, 1.3.0 and 1.4.0 (its Driver info lists the 44 names) and with S3TC ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140)) | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm) |
-| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker; the same at GL 1.2.1 and 1.3.0 and with S3TC; at 1.4.0 it takes `GL_EXT_secondary_color`, and faults at start-up when `GL_EXTENSIONS` is 1015 bytes (984 run) ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140)) | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
+| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs: the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; gate 8.7 passed with the game's own flicker; the same at GL 1.2.1 and 1.3.0 and with S3TC; at 1.4.0 it takes `GL_EXT_secondary_color`, and faults at start-up when `GL_EXTENSIONS` is 1000 to 1023 bytes (999 run; the driver's is 984) ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140)) | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
 | The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks and a ten-minute match in the VM and on the test PC; gate 8.9 passed; the same at GL 1.2.1, 1.3.0 and 1.4.0 and with S3TC; at 1.4.0 the fly-by 1.5 % faster at four texture units than at two ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140)) | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
-| The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's runs in the VM at GL 1.3.0: the logo, a saved game on Liberty Island; with S3TC the logo and intro map; the logo with multisample formats and at 1.4.0 (with the same fault as Unreal Tournament at 1015 bytes) | [OpenGL in the games directory](#opengl-in-the-games-directory), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140) |
+| The OpenGL renderers of Deus Ex and the other games | OpenGL | read on the host; Deus Ex's runs in the VM at GL 1.3.0: the logo, a saved game on Liberty Island; with S3TC the logo and intro map; the logo with multisample formats and at 1.4.0 (with the same fault as Unreal Tournament at 1000 to 1023 bytes) | [OpenGL in the games directory](#opengl-in-the-games-directory), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140) |
 | Demos: Serious Sam TFE and TSE, Jedi Knight II, Elite Force (single player and Holomatch), Soldier of Fortune II, Medal of Honor: Allied Assault, Alice, GLQuake 0.97 (Quake shareware 1.06), Half-Life: Uplink | OpenGL | all start and reach play in the VM with no stub called (retest with the GL 1.1 completion, 2026-11-21); the GL errors left are the games' own; Soldier of Fortune II with `r_ext_multisample 4` draws antialiased through a 4x pixel format; the same at GL 1.2.1, 1.3.0 and 1.4.0 and with S3TC, Jedi Knight II and Soldier of Fortune II taking the point parameters at 1.4.0 ([1.2.1](#the-opengl-programs-at-gl-121), [1.3.0](#the-opengl-programs-at-gl-130), [S3TC](#s3tc-in-the-opengl-programs), [multisample formats](#multisample-pixel-formats-in-the-opengl-programs), [1.4.0](#the-opengl-programs-at-gl-140)); The First Encounter's revolver flash lasts one frame by the engine's design (seen with vsync), The Second Encounter's dips with vsync were the swap's poll ([flash and dips](#the-serious-sam-demos-the-revolvers-flash-and-the-dips)) | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | The GL 1.4 test programs: Tribes 2, the ThinkTanks and Marble Blast demos, the IL-2 Sturmovik demo, FlightGear 0.9.8a, the UT2004 demo's OpenGL renderer, utglr 3.4 for Unreal Tournament 436, nine tech demos | OpenGL | at GL 1.3.0 (before the 1.4 rows): the games and utglr 3.4 start and reach play with no stub called and no GL error; each looks for its 1.4 name and goes without it; utglr 3.7 does not load on Windows 98; of the tech demos four run without their feature, three stop on a missing 1.4 name, two need runtime DLLs the machine lacks; at 1.4.0 each game takes its 1.4 name (fog coordinate, secondary colour, point parameters, crossbar; utglr four units and multiple draws) and six tech demos show their feature | [GL 1.4 test programs](#the-gl-14-test-programs-at-gl-130), [1.4.0](#the-opengl-programs-at-gl-140) |
 | Unreal (1998): the Sound Blaster Live! "Special Edition" demo | none | no OpenGL renderer (Glide, PowerVR SGL, software only); not run | [Demos and NeHe lessons](#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
@@ -2703,9 +2703,14 @@ ThinkTanks and Marble Blast demos the fog coordinate, FlightGear the
 point parameters, NeHe lesson 41 runs (volumetric fog), and six tech
 demos show their feature: shadow maps through the ARB and the SGIX
 names, stencil wrap, mirrored repeat, attenuated points. The UT2003
-fly-by runs 1.5 % faster at four units than at two. With all twenty
-names (1015 bytes) Unreal Tournament 436 and Deus Ex fault at
-start-up; `GL_IBM_texture_mirrored_repeat` is therefore not named.**
+fly-by runs 1.5 % faster at four units than at two. Unreal Tournament
+436 and Deus Ex fault at start-up on a string of 1000 to 1023 bytes
+(their launchers' log line overflows); with all twenty names it is 1015
+bytes, so `GL_IBM_texture_mirrored_repeat` is not named and 15 bytes
+are left. The 1.4 paths look right in the pictures taken: Jedi Knight
+II's snow as attenuated points, Soldier of Fortune II's snow, Tribes 2's
+fogged buildings, IL-2's and Unreal Tournament's colour sum, FlightGear's
+runway lights at night.**
 The version step of `docs/history/plans/gl14-plan.md` (sections 5 and 9, V14):
 each program run in the reference VM with card B (2026-11-27), the
 driver tab's vsync at "application" unless a row says otherwise; the
@@ -2714,22 +2719,46 @@ bytes), the others on the final build with 43. Logs, scripts and
 pictures are not in the repository; the procedures are in
 [tests/games.md](../tests/games.md).
 
-**`GL_EXTENSIONS` and the Unreal engine.** With the twenty 1.4 names
-the string is 1015 bytes, inside the 1024-byte bound of the Quake III
-engine's copies (Quake III 1.11 and 1.32 print it whole, 1030
-characters with "GL_EXTENSIONS: "). Unreal Tournament 436's and Deus Ex
-1.112fm's `OpenGLDrv.dll` log it (only when it is shorter than 1024
-bytes) and then fault: "invalid page fault in module KERNEL32.DLL",
-ESP 0x0052ffe0 and 0x0052fef0, just below the page the frame was in;
-their logs end inside the "GL_EXTENSIONS : " line, before any
-`wglGetProcAddress` (none logged with `GlLog` = 1). The same with
-`GlLog` off and on a build with the rows and `GL_VERSION` 1.3.0; the
-1.3.0 build without the rows ran Unreal Tournament in the same session,
-and builds without the SGIX pair (978 bytes) and without the IBM name
-(984 bytes) run both. Where the engine's limit lies between 984 and
-1015 bytes is not measured ([open-points.md](open-points.md)). The IBM
-name is the same code as `GL_ARB_texture_mirrored_repeat` and no
-program here asks for it; it waits in `caps.c`'s `pending[]`.
+**`GL_EXTENSIONS` and the Unreal engine: at most 999 bytes.** With the
+twenty 1.4 names the string is 1015 bytes, inside the 1024-byte bound
+of the Quake III engine's copies (Quake III 1.11 and 1.32 print it
+whole, 1030 characters with "GL_EXTENSIONS: "). Unreal Tournament 436
+and Deus Ex 1.112fm fault at start-up on it: "invalid page fault in
+module KERNEL32.DLL", ESP 0x0052ffe0 and 0x0052fef0; the same with
+`GlLog` off and on and at `GL_VERSION` 1.3.0. The bound is 999 bytes:
+builds whose string a dummy last name padded to 999 and 1000 bytes
+(test builds, not committed; the reference VM, card B, 2026-11-28) ran
+Unreal Tournament's `DM-Turbine` botmatch to its `exit` and Deus Ex's
+logo at 999, and both faulted at 1000 with the same dialog; 978 and
+984 bytes ran before. The cause is in the games' launchers
+(`UnrealTournament.exe` and `DeusEx.exe`, the same code in both; read
+with `objdump` on the installed copies, which match the games disk's):
+
+- `OpenGLDrv.dll` logs the string only when it is shorter than 1024
+  bytes (`strlen` against 0x400, then `debugf(NAME_Init, "GL_EXTENSIONS
+  : %s", appFromAnsi(...))`); its `FindExt` looks for names in
+  `appFromAnsi`'s copy, which keeps the first 1023 bytes.
+- The launcher's log file device (`FOutputDeviceFile::Serialize`)
+  builds each line in `TCHAR Ch[1024]` with `appSprintf(Ch, "%s: %s%s",
+  "Init", line, "\r\n")`, which Core.dll implements as
+  `_vsnwprintf(Ch, 1024, ...)`: a line of 1024 characters or more gets
+  no terminator. The copy into `ANSICHAR ACh[1024]` right above it on
+  the stack (`for (i = 0; Ch[i]; i++) ACh[i] = Ch[i] < 256 ? Ch[i] :
+  0x7f;`) then runs on past `Ch`, reads its own bytes back as wide
+  characters (each one 0x7f) and writes 0x7f up the stack over the
+  frame's saved registers, its exception-handler record and its return
+  address; the process faults in KERNEL32 after it.
+- The line is "Init: " (6) + "GL_EXTENSIONS : " (16) + the string + CR
+  LF (2): it fits with its terminator up to a string of 999 bytes. The
+  log of a 1000-byte run holds that line cut at 1024 characters (its
+  CR LF the last two) followed by 0x7f bytes; at 999 the line is whole.
+
+A string of 1024 bytes or more is not logged and would pass, but Quake
+III 1.11 keeps only 1023 ([gl/design.md](../gl/design.md) 7). With 43
+names the string is 984 bytes, 15 under the bound; the IBM name needs
+31 (its name and a space). It is the same code as
+`GL_ARB_texture_mirrored_repeat`, no program here asks for it, and it
+stays in `caps.c`'s `pending[]`.
 
 **What the programs take** (each program's own log and the ICD's
 `DrvGetProcAddress` lines; `GlLog` = 1 for IL-2, the Serious Sams and
@@ -2742,24 +2771,76 @@ Tribes 2, otherwise the ICD's first four calls and powers of two):
 | Quake III Arena 1.11 | `demo001` timedemo from `C:\Q3A111` with its CD | none | 314.2, 317.5 fps (with the multisample formats: 316.6 to 320.9); the string printed whole |
 | Wolfenstein 1.0 (single player) | Options, System, Driver info; `spmap escape1`, the briefing, the opening in the cell | none | **the Driver info page lists all 44 names in three columns**, the last `GL_SGIX_shadow` (the UI's array of 64 lines holds them); `CL_InitCGame` 3.42 s; as before |
 | GLQuake 0.97 | `timedemo demo1` three times in its console, the tab's vsync off (`nvset vsync off`; at "application" the ICD's default interval 1 gives 59.5 fps) | none (`glColorTableEXT` NULL as before) | 704.7, 708.7, 704.0 fps; the 1.3.0 build back to back 708.0 and 709.3 |
-| Jedi Knight II demo | `+map demo`: the crawl | "...using GL_EXT_point_parameters" (the map has no snow) | as before; no "bad getprocaddress"; no GL error this run (the two array-lock errors come and go with the run) |
+| Jedi Knight II demo | `+map demo`: the crawl, the landing bay | "...using GL_EXT_point_parameters" | as before; no "bad getprocaddress"; no GL error this run (the two array-lock errors come and go with the run); the snow below |
 | Elite Force (single player), Holomatch | `+map borg1`, `+map hm_borg2` | none | as before; the two array-lock errors |
-| Soldier of Fortune II demo | `+map demo_col3`: the jungle; `r_we snow init 1000 outside` in the console | "...using GL_EXT_secondary_color", "...using GL_EXT_point_parameters", "Secondary color: enabled", "Point parameters :enabled"; `glSecondaryColor*EXT` asked | as before; the weather command draws no snow on this map; the two array-lock errors |
+| Soldier of Fortune II demo | `+map demo_col3`: the jungle; `+map demo_liner1`: the ship's deck in the rain | "...using GL_EXT_secondary_color", "...using GL_EXT_point_parameters", "Secondary color: enabled", "Point parameters :enabled"; `glSecondaryColor*EXT` asked | as before; the two array-lock errors; the snow below (`demo_col3` has no `_outside` brushes: `r_we snow init 1000` draws nothing there) |
 | Medal of Honor demo | `+map m3l3`: the briefing, the trench's help picture | none | starts: its info text has 44 "GL_EXTENSIONS:" lines (about 2.2 KB through its 4096-byte `vsprintf`); `glOrtho` and the array-lock errors as before |
 | Alice demo | `+map d_gvillage`: the first level | none | as before; 44 extension lines in its info text |
 | Half-Life: Uplink | `-gl -console +map hldemo1`: the first corridor | none | as before |
-| Unreal Tournament 436, OpenGLDrv | `DM-Turbine` botmatch, 1024x768x32 (an `INI=` copy) | "Device supports: GL_EXT_secondary_color" (by the 1.4 plan's reading its fogged meshes now take the colour sum; not looked at) | with 1015 bytes a fault at start-up (above); with 984 the match plays, the rest as before |
-| Deus Ex 1.112fm, OpenGLDrv | the logo (an `INI=` copy) | "Device supports: GL_EXT_fog_coord", "GL_EXT_secondary_color" | the same fault with 1015 bytes; with 984 as before |
+| Unreal Tournament 436, OpenGLDrv | `DM-Turbine` botmatch, 1024x768x32 (an `INI=` copy); `DM-Fetid`'s fogged corridors | "Device supports: GL_EXT_secondary_color"; with `UseVertexSpecular` on, a pixel program with the colour sum ("specular add 1") | with 1000 to 1023 bytes a fault at start-up (above); with 984 the match plays, the rest as before; the colour sum below |
+| Deus Ex 1.112fm, OpenGLDrv | the logo (an `INI=` copy) | "Device supports: GL_EXT_fog_coord", "GL_EXT_secondary_color"; the logo makes a pixel program with the colour sum | the same fault with 1000 to 1023 bytes; with 984 as before; the colour sum below |
 | Unreal Tournament 436, utglr 3.4 | `DM-Turbine` botmatch | "Device supports" `GL_EXT_secondary_color`, `GL_SGIS_generate_mipmap`, `GL_EXT_multi_draw_arrays`; "4 Texture Mapping Units found" (2 before); `glMultiDrawArraysEXT` asked | plays; no error |
 | UT2003 demo, OpenGL | the fly-by Antalus, `GlTexUnits` 2 and four units in turn (below) | "Device supports: GL_ARB_texture_env_crossbar" | no GL error |
 | UT2004 demo 3334, OpenGL | `DM-Rankin` with four bots, joined | "Device supports: GL_ARB_texture_env_crossbar" | plays; the rest as before |
 | Serious Sam TFE and TSE demos | the menus' level demos (Karnak, the jungle) | none: the same six and seven names with `GlLog` = 1 (the engine takes its EXT entries from `OPENGL32.DLL` by `GetProcAddress`) | as before |
-| Tribes 2 | Training, Charybdis: the fly-in over the fogged hills | `glFogCoordfEXT`, `glFogCoordPointerEXT` (17 names with `GlLog` = 1) | the distance fog over the hills looks as a fog should; no building was in view |
+| Tribes 2 | Training, Charybdis: the fly-in over the fogged hills; Shi-Draconis Alpha: a tower in red fog | `glFogCoordfEXT`, `glFogCoordPointerEXT` (17 names with `GlLog` = 1) | the distance fog over the hills looks as a fog should; the fogged tower below |
 | ThinkTanks demo, Marble Blast demo | the trial screen; Marble Blast's level demo | `console.log` "Enabled Extensions": `EXT_fog_coord` (in "Disabled" before), "ARB_multitexture (Max Texture Units: 4)"; `glFogCoordPointerEXT` asked | no error |
-| IL-2 Sturmovik demo | View Objects: the I-16 turning | `glSecondaryColor3ubvEXT`, `glSecondaryColorPointerEXT` (`GlLog` = 1) | no error; quit by `nvremote kill` |
-| FlightGear 0.9.8a | San Francisco at dusk with distance attenuation | `glPointParameterfEXT`, `glPointParameterfvEXT` | the runway lights look as at 1.3.0 by eye (its attenuation keeps them about 3 pixels at these distances) |
+| IL-2 Sturmovik demo | View Objects: the I-16 turning; the P-39N zoomed in | `glSecondaryColor3ubvEXT`, `glSecondaryColorPointerEXT` (`GlLog` = 1); two of its six pixel programs with the colour sum | no error; quit by `nvremote kill` or its menu; the colour sum below |
+| FlightGear 0.9.8a | San Francisco at dusk and at midnight with distance attenuation | `glPointParameterfEXT`, `glPointParameterfvEXT` | the runway lights look as at 1.3.0 by eye (its attenuation keeps them about 3 pixels at these distances); at midnight below |
 | NeHe lessons 1-48 | each windowed, a GDI screenshot after 6 s | 41: `glFogCoordfEXT` | lesson by lesson as with the multisample formats (the same stubs, errors and quits, formats 3 and 9 for 46); **41 now opens and draws its tunnel with orange fog at the far end** (it quit at once before); 24 lists the 43 names |
 | `gldemo` | windowed and full screen, 12 s each | - | 0 failures of 12 checks each |
+
+**The 1.4 paths in pictures** (frames of the capture device,
+`capshot.py --raw`; each A/B against a test build of the same source
+without the extension's rows in `caps.c`, so that the program takes its
+older path, not committed; the reference VM, card B, 2026-11-28; the
+ICD's log without `FAULT`, `[E]`, fence timeout or GL error but the
+array-lock errors known above):
+
+- **Jedi Knight II, snow (point parameters).** The demo's map has three
+  `fx_snow` entities of 2000 flakes; snow falls in the landing bay at
+  the start (Esc past the crawl and the cutscene). With the driver the
+  flakes are points whose size falls with distance, from one
+  pixel far off to three or four close by; without the point-parameter
+  rows ("...GL_EXT_point_parameters not found") every flake is a square
+  of one size.
+- **Soldier of Fortune II, snow (point parameters).** `demo_liner1` is
+  the ship's deck in its own rain (a `worldeffect_command` "rain init
+  3000", drawn as streaks); `r_we snow init 1000` in the console adds
+  snow, and `r_we rain remove` then `r_we snow init 5000` more: small
+  light points against the sky and the deck. Without the
+  point-parameter rows the flakes look alike at these distances. On that
+  build `r_we snow init 5000` ended the game twice with an invalid page
+  fault in `SOF2.EXE` at 0167:100b599b (a write in its weather code's
+  grid of cells, the ICD's log clean); with the driver it ran (one run).
+- **Tribes 2, fogged buildings (fog coordinate).** Shi-Draconis Alpha
+  (red fog from 250 to 550 units) with the free camera placed 200 and
+  300 units north of the tower `dtowr1.dif`, looking at it: the tower
+  and its platform fade into the fog with distance as the terrain does.
+  Without `GL_EXT_fog_coord` (the engine's other fog path) the frames
+  match: the tower's mean colour 56.4/3.6/2.1 against 56.5/3.6/2.1 (of
+  255) at 200 units.
+- **IL-2 Sturmovik, specular (secondary colour).** View Objects, the
+  P-39N-1 zoomed in under its sky: with the driver two of its six pixel
+  programs add the colour sum ("specular add 1"), without
+  `GL_EXT_secondary_color` none; the aircraft looks alike, its
+  brightest 1 % of pixels 168/189/181 against 167/189/182: this view
+  has no highlight the sum would show.
+- **Unreal Tournament 436, the colour sum.** `DM-Fetid` (fog zones)
+  with `VolumetricLighting=True` and `UseVertexSpecular=True` in the
+  `INI=` copy (the ICD makes a pixel program with the colour sum), then
+  `UseVertexSpecular` set False and True again in the console: the
+  rocket launcher pickup in the green fog of the first corridor looks
+  alike, the crop's mean colour 34.5/53.0/36.2 against 34.1/52.9/36.0.
+- **Deus Ex, the colour sum.** Its logo (the turning mark) makes a pixel
+  program with the colour sum; without `GL_EXT_secondary_color` there is
+  none, and six frames of each look alike. A fogged level is not
+  captured.
+- **FlightGear, runway lights at night (point parameters).**
+  `--timeofday=midnight` with distance attenuation at San Francisco's
+  runway: the lights are round dots of about three pixels, as without
+  the point-parameter rows (below the horizon 21 and 19 dots of 20 to
+  27 capture pixels each).
 
 **The UT2003 fly-by at two and four units** (`GlTexUnits` = 2 in
 `HKLM\Software\nvlegacy\nv50`, the load line "GlTexUnits: at most 2
@@ -3120,7 +3201,8 @@ What the project's tools do that is not the driver, so nobody chases it:
 - **Deus Ex**: its log is never flushed (cut at 4096 bytes), so it says
   nothing about a hang.
 - **Unreal Tournament 436 and Deus Ex 1.112fm, OpenGLDrv**: fault in
-  KERNEL32 at start-up, right after logging `GL_EXTENSIONS`, when the
-  string is 1015 bytes (it logs only strings under 1024); 984 bytes run.
-  The driver names 43 names for them
+  KERNEL32 at start-up on a `GL_EXTENSIONS` of 1000 to 1023 bytes: the
+  renderer logs strings under 1024 bytes, and the launcher's log device
+  overruns its 1024-character line buffer on the line it makes of one
+  of 1000 or more; 999 bytes run. The driver keeps the string at 984
   ([at GL 1.4.0](#the-opengl-programs-at-gl-140)).

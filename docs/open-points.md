@@ -663,23 +663,24 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   under a refresh, or a game shows it does not matter. Evidence:
   `docs/compat.md` "The Serious Sam demos: the revolver's flash and the
   dips"; `core/gr.c` `nv50_gr_tlb_flush`.
+- **`GL_GENERATE_MIPMAP` after a sub-image on the CPU's path redoes the
+  whole chain**: a `glTexSubImage2D` into the base level of a
+  luminance-alpha, 3D or S3TC texture whose mipmaps are generated reads
+  the base level back through the staging buffer (uncached reads) and
+  makes every level again from all of it (S3TC levels encoded again): a
+  16 x 16 sub-image into a 1024 x 1024 base level took 247 ms in LA8 and
+  190 ms in DXT5, against 17 and 54 us without the generation (`gl-gpu
+  gmtime`, reference host, card B, 2026-11-28); the guest reads BAR1 at
+  about 3 MB/s (`docs/hw/card.md` "MMIO quirks"). Closes when: only the
+  sub-image's footprint is read back and made again in each level, or a
+  program shows it does not matter. Evidence: `gl/design.md` 5
+  "Mipmap generation"; `gl/genmip.c`.
 - **An optional Quake 2 extension is not built**:
   `GL_SGIS_multitexture` (Quake 2 uses it when offered;
   `GL_EXT_point_parameters` is GL 1.4's row and draws its particles).
   Closes when: it is built with its scene and `caps.c` row, or recorded
   as not planned. Evidence: `gl/design.md` 13; `docs/compat.md` "The
   OpenGL programs at GL 1.4.0".
-- **The Unreal engine's bound on `GL_EXTENSIONS`**: Unreal Tournament
-  436's and Deus Ex 1.112fm's OpenGLDrv fault at start-up after logging a
-  1015-byte string and run with 984 and 978 bytes; where between the
-  limit lies, and what in the engine overflows (the logged line is 1037
-  characters), is not measured, so `GL_IBM_texture_mirrored_repeat`
-  waits in `caps.c`'s `pending[]` and any new name must keep the string
-  at 984 bytes or less until then. Closes when: the limit is measured
-  (a build padding the string byte by byte, or a read of Core.dll's
-  log path) and recorded in `docs/compat.md`, and the IBM name is
-  reported or dropped by it. Evidence: `docs/compat.md` "The OpenGL
-  programs at GL 1.4.0".
 - **Paul's Projects' shadow-map demo on its 8-bit path draws 9 frames
   a second** (570 on its 24-bit hardware path, 8.6 at GL 1.3.0 too):
   which call of that path takes the time is not known. Closes when: a
@@ -828,16 +829,13 @@ known of each is there and in `docs/ddi/runtime.md`.
 
 ## Applications
 
-- **GL 1.4 paths no picture has shown**: Jedi Knight II's and Soldier
-  of Fortune II's snow (point parameters; `r_we snow init 1000 outside`
-  draws nothing on `demo_col3`, and the Jedi Knight II demo's map has
-  none), Unreal Tournament's and Deus Ex's fogged meshes through the
-  colour sum, Tribes 2's fogged buildings through the fog coordinate
-  (its fly-in shows only terrain), IL-2's specular through the secondary
-  colour. Each program takes the path (its log or the entries it asks
-  for). Closes when: a map or scene with the feature is captured and
-  judged in `docs/compat.md`. Evidence: `docs/compat.md` "The OpenGL
-  programs at GL 1.4.0".
+- **Deus Ex's colour sum in a fogged level**: its logo makes a pixel
+  program with the colour sum and looks alike with and without
+  `GL_EXT_secondary_color`, but no fogged level has been captured with
+  the OpenGL renderer at GL 1.4.0. Closes when: a fogged area (a saved
+  game) is captured with and without the name and judged in
+  `docs/compat.md`. Evidence: `docs/compat.md` "The OpenGL programs at
+  GL 1.4.0".
 - **3DMark2000**: its CPU test reports that it cannot run (the message
   not read; the guest CPU has SSE); the two Image Quality tests and runs
   at 32 bpp or another resolution are not run. Closes when: one run

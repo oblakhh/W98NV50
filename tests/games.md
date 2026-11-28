@@ -29,9 +29,9 @@ copied to `C:\GAMES` ([docs/testing.md](../docs/testing.md) 4.2).
 | Quake 2 (3.14; the 3.20 executable on the test PC) | OpenGL | GL 1.1, `WGL_EXT_swap_control`, `GL_EXT_point_parameters` for its particles (optional) | [compat.md](../docs/compat.md#quake-2-the-retail-cd-and-quake-iii-arena-111) |
 | Quake III Arena (1.11 and 1.32) | OpenGL | GL 1.1, `GL_ARB_multitexture`, `GL_EXT_compiled_vertex_array`, `GL_EXT_texture_env_add` (all optional) | [compat.md](../docs/compat.md#quake-iii-arena-111-and-132-in-the-vm) |
 | Return to Castle Wolfenstein 1.0 | OpenGL | as Quake III; `GL_NV_fog_distance` with its cvar on | [compat.md](../docs/compat.md#return-to-castle-wolfenstein-10-in-the-vm) |
-| Unreal Tournament 436 with its OpenGL renderer | OpenGL | GL 1.1; uses `GL_SGIS_texture_lod` and the edge clamp without asking; `GL_EXT_secondary_color` (optional); faults on a `GL_EXTENSIONS` of 1015 bytes | [compat.md](../docs/compat.md#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
+| Unreal Tournament 436 with its OpenGL renderer | OpenGL | GL 1.1; uses `GL_SGIS_texture_lod` and the edge clamp without asking; `GL_EXT_secondary_color` (optional); faults on a `GL_EXTENSIONS` of 1000 to 1023 bytes | [compat.md](../docs/compat.md#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
 | Unreal Tournament 2003 demo with its OpenGL renderer | OpenGL | `GL_EXT_bgra` and `glDrawRangeElements` required; up to eight texture units; probes `GL_ARB_texture_env_crossbar` | [compat.md](../docs/compat.md#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
-| Deus Ex with its OpenGL renderer | OpenGL | as Unreal Tournament's, plus `GL_EXT_fog_coord` (optional, never used) | [compat.md](../docs/compat.md#the-opengl-programs-at-gl-140) |
+| Deus Ex with its OpenGL renderer | OpenGL | as Unreal Tournament's (the same bound on `GL_EXTENSIONS`), plus `GL_EXT_fog_coord` (optional, never used) | [compat.md](../docs/compat.md#the-opengl-programs-at-gl-140) |
 | Serious Sam: The First Encounter demo, The Second Encounter demo | OpenGL | `glGetTexLevelParameteriv` | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Star Wars Jedi Knight II: Jedi Outcast demo | OpenGL | as Quake III; a gamma ramp; `GL_EXT_point_parameters` (optional, its entries required when named) | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
 | Star Trek Voyager: Elite Force demo (single player and Holomatch) | OpenGL | as Quake III | [compat.md](../docs/compat.md#demos-and-the-nehe-lessons-in-the-vm-first-runs) |
@@ -155,6 +155,32 @@ and the evidence, is in its section of `docs/compat.md`.
   with a help picture: Esc before the console; it writes an autosave
   `save\unnamedsoldier\m3l3000N` each run (delete it afterwards).
   Alice's `+set logfile 2` creates `demo\qconsole.log`.
+- **The 1.4 paths in pictures**: an A/B of one extension runs the
+  program on the driver and on a local build of the same source without
+  that name's rows in `gl/caps.c`'s `exts[]` (not committed; `nvremote
+  put` of the build's `nv50gl.dll` into `C:\WINDOWS\SYSTEM` between
+  runs, the installed one put back afterwards); the ICD's pixel-program
+  lines say "specular add 1" where the colour sum is drawn. Where each
+  feature shows: Jedi Knight II's snow in `+map demo`'s landing bay
+  right after the crawl and the cutscene (Esc twice); Soldier of Fortune
+  II's on `+map demo_liner1` (the deck in its own rain) after `r_we snow
+  init 1000` in the console (`r_we rain remove` stops the rain;
+  `demo_col3` has no `_outside` brushes and shows no weather); Tribes 2's
+  fogged buildings in Training, Shi-Draconis Alpha, from the free
+  camera (`LocalClientConnection.camera.setTransform("107 186 200 0 0 1
+  3.14159"); LocalClientConnection.setControlObject(LocalClientConnection.camera);`
+  in its console: 200 units north of a tower, looking at it); IL-2's
+  colour sum in View Objects, Aircraft, an aircraft zoomed in with the
+  right button held (QEMU's `mouse_button 2` and `mouse_move`); Unreal
+  Tournament's on `DM-Fetid` with `VolumetricLighting=True` and
+  `UseVertexSpecular=True` in the renderer's section of the `INI=`
+  copy (`set OpenGLDrv.OpenGLRenderDevice UseVertexSpecular False` in
+  its console switches it); FlightGear's runway lights with
+  `--timeofday=midnight`. Tribes 2 writes `ServerPrefs.cs` and
+  `banlist.cs` in `base\prefs` and changes `ClientPrefs.cs`'s
+  `lastBackground` (put `ClientPrefs.cs` back); IL-2 rewrites `conf.ini`
+  (`StencilBits`, `SamplingRate`: put it back); Soldier of Fortune II
+  saves `save\auto_<map>.sof2` at each level's start (delete a new one).
 - **Duke Nukem 3D** needs a PIF with a fixed DPMI memory size (16384 KB
   or more instead of "Auto").
 - **The OpenGL demos** live on the reference VM's C:, installed from a
