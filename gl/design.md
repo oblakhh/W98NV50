@@ -1423,8 +1423,11 @@ while their version is not in force. The files of GL 1.2 and 1.3
 `wpos`, `mdraw` in `scenes_frag14.c`; `tex14`, `point14`, `scolor` and
 `fogcoord` in `scenes_scolor.c`, `genmip`, `depthtex` and `shadow` in
 `scenes_depth.c`, `core14`, `tex4`) are walked after `get`, in that
-order. `gls.core` is the version in force (gl-gpu and `test_gl_scenes`
-from `gl_drv_core`, gl-ref and gltest from the `GL_VERSION` read; Mesa's
+order. `scenes_texspeed.c` holds no scene: its `gls_texspeed` times
+texture uploads through the GL API for `gl-gpu texspeed` and `gltest
+texspeed`, the same code on the card from Linux and in the guest
+(section 11), and `gls_run` does not run it. `gls.core` is the version
+in force (gl-gpu and `test_gl_scenes` from `gl_drv_core`, gl-ref and gltest from the `GL_VERSION` read; Mesa's
 "4.5" counts as 14); `gls_core(e, v)` lets a scene of a later version
 print "not offered" and return without a check. `basic/get-all` and
 `test_gl_get` walk `gettab.h`'s rows up to the version in force, and
@@ -1510,6 +1513,18 @@ fetch". What they settled in the design:
   Tournament 2003 and Quake III call it every frame, and the GPU idles
   at each frame's start until the next first kick. A `glFinish` before
   a swap is not treated as a flush: that would not be GL.
+- **Texture uploads cost what their bytes cost**, at every size: the
+  rows go through the vertex ring in bands of up to 1 MiB with no wait
+  but a ring segment's, and the 2D engine's copies are a small part.
+  `gltest texspeed` (`gl/tests/scenes_texspeed.c`; reference VM, card B,
+  2026-11-28), each to `glFinish`: `GL_RGBA8` 256 to 2048 a side at 1.9
+  to 2.2 GB/s of the client's bytes (1024 x 1024 in 1.96 ms, 2048 x 2048
+  in 7.7 ms; a 724 x 724 sub-image 0.97 ms), `GL_RGB8` and
+  `GL_LUMINANCE8` 1.2 to 1.7 GB/s, raw DXT5 blocks 1.4 to 2.1 GB/s, RGB
+  DXT1 encoded by the driver 18.4 MB/s (the encoder's time); a new
+  texture costs what an image into the old one does (the chain's
+  `BO_ALLOC` is not seen at these sizes); 128 new 256 x 256 `GL_RGBA8`
+  textures with their nine levels in 28.8 ms (224 us a texture).
 
 ## 12. Deviations from GL 1.1 and known limits
 

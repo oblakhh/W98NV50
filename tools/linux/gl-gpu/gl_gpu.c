@@ -80,6 +80,10 @@
  *                                         (images and sub-images with and
  *                                         without GL_GENERATE_MIPMAP; info
  *                                         lines)
+ *   build/gl-gpu texspeed                 only the speed of texture
+ *                                         uploads (gl/tests/scenes_texspeed.c,
+ *                                         as gltest texspeed runs it in the
+ *                                         guest; info lines)
  *
  * The GL is opened with GL_OPT_EXT_TEST (gl/gl_os.h): the extensions
  * caps.c has implemented but does not report yet give their entries and
@@ -404,6 +408,45 @@ static void genmip_time(void)
     gl_drv_context_destroy(c);
 }
 
+/* `texspeed`: the speed of texture uploads (gl/tests/scenes_texspeed.c,
+ * the code gltest's texspeed runs in the guest); info lines, nothing
+ * judged */
+static unsigned long long ts_us(void *ctx) { (void)ctx; return os_time_us(); }
+
+static void texspeed(void)
+{
+    struct gl_drawable_desc d;
+    struct gl_context *c;
+    struct gl_drawable *dr;
+    struct gls e;
+    unsigned char *img;
+    u32 i;
+    memset(&d, 0, sizeof d);
+    d.width = 64;
+    d.height = 48;
+    d.color = GL_DRV_COLOR_BGRA8;
+    d.depth_bits = 24;
+    d.stencil_bits = 8;
+    if (!(c = gl_drv_context_create()) || !(dr = gl_drv_drawable_create(&d)) || gl_drv_make_current(c, dr) ||
+        !(img = (unsigned char *)malloc(2048u * 2048u * 4u))) {
+        say(0, "texspeed: a context, a drawable, an image");
+        return;
+    }
+    for (i = 0; i < 2048u * 2048u * 4u; i++) img[i] = (u8)((i * 2654435761u) >> 24 ^ (i >> 12));
+    memset(&e, 0, sizeof e);
+    if (gls_bind(&e, proc, NULL)) say(0, "every entry the scenes call");
+    gls_bind_ext(&e, xproc, NULL);
+    e.w = 64;
+    e.h = 48;
+    e.config = "64x48 bgra8 d24s8";
+    e.print = print;
+    gls_texspeed(&e, img, ts_us, NULL);
+    free(img);
+    gl_drv_make_current(NULL, NULL);
+    gl_drv_drawable_destroy(dr);
+    gl_drv_context_destroy(c);
+}
+
 static void present(void)
 {
     static GLubyte rd[64 * 48 * 4];
@@ -566,6 +609,14 @@ int main(int argc, char **argv)
     /* gmtime: the mipmap generation's cost (genmip_time) */
     if (argc >= 2 && !strcmp(argv[1], "gmtime")) {
         genmip_time();
+        gl_drv_close();
+        nv50_core_close(&core);
+        printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);
+        return fails ? 1 : 0;
+    }
+    /* texspeed: the texture uploads' speed (texspeed) */
+    if (argc >= 2 && !strcmp(argv[1], "texspeed")) {
+        texspeed();
         gl_drv_close();
         nv50_core_close(&core);
         printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);

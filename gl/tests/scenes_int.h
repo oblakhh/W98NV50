@@ -113,6 +113,8 @@ int gls_has_ext(struct gls *e, const char *name);
 void gls_say(struct gls *e, int ok, const char *what, const char *fmt, ...);
 /* "info group/name: message" */
 void gls_note(struct gls *e, const char *fmt, ...);
+/* "info name: message", outside a scene (scenes_texspeed.c) */
+void gls_info(struct gls *e, const char *name, const char *fmt, ...);
 /* read back the whole drawable (gls_got) and compare it with the model; 1: right */
 int gls_check(struct gls *e, const char *what);
 /* the GL error must be `wanted` (and every error is cleared) */

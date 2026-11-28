@@ -9669,6 +9669,22 @@ void gls_note(struct gls *e, const char *fmt, ...)
     va_end(ap);
 }
 
+void gls_info(struct gls *e, const char *name, const char *fmt, ...)
+{
+    char line[400];
+    unsigned n = 0;
+    const char *pre = "info ";
+    va_list ap;
+    while (*pre) put(line, sizeof line, &n, *pre++);
+    while (*name) put(line, sizeof line, &n, *name++);
+    put(line, sizeof line, &n, ':');
+    put(line, sizeof line, &n, ' ');
+    va_start(ap, fmt);
+    vfmt(line + n, sizeof line - n, fmt, ap);
+    va_end(ap);
+    e->print(e->ctx, line);
+}
+
 int gls_check(struct gls *e, const char *what)
 {
     return check(e, what);

@@ -643,4 +643,10 @@ extern const struct gls_scene gls_scenes[];
  * far as the scenes use it. Returns the failures of this run. */
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);
 
+/* the speed of texture uploads (scenes_texspeed.c; not a scene, gls_run
+ * does not run it): "info texspeed: ..." lines through e->print, nothing
+ * judged. img: 2048 x 2048 x 4 bytes of the caller's (any contents); us: a
+ * clock in microseconds. The context must be current, e bound */
+void gls_texspeed(struct gls *e, const unsigned char *img, unsigned long long (*us)(void *ctx), void *ctx);
+
 #endif /* NV50_GL_SCENES_H */

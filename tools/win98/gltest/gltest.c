@@ -6,7 +6,7 @@
  * the real path of an application: GDI's pixel-format functions, the system's
  * OPENGL32.DLL, and whatever driver it loads (nv50gl.dll, the ICD).
  *
- *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | getproc | wgl | wgl:NAME | dxtspeed |
+ *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | getproc | wgl | wgl:NAME | dxtspeed | texspeed |
  *           crash | generic | aniso:forced | fsaa:forced | fsaa:N | msaa:N] ...
  *
  *   basic, xform, raster, read, tex, swap, G8's arrays, cva, mtex,
@@ -102,6 +102,12 @@
  *            Quake III-engine games give theirs, each timed to glFinish;
  *            info lines of MB of RGBA a second; "not offered" without
  *            GL_EXT_texture_compression_s3tc's formats
+ *   texspeed the speed of texture uploads in this guest (only when
+ *            named): gl/tests/scenes_texspeed.c, the code build/gl-gpu
+ *            texspeed runs on the card from Linux: glTexImage2D of 256 to
+ *            2048 a side into RGBA8, RGB8, L8, RGB DXT1 (encoded) and DXT5
+ *            (raw blocks), new and again, a 724 x 724 sub-image, and 128
+ *            new 256 x 256 RGBA8 textures with their levels; info lines
  *   getproc  wglGetProcAddress (DrvGetProcAddress) by the version
  *            GL_VERSION names (docs/history/plans/gl13-plan.md section 5,
  *            docs/history/plans/gl14-plan.md section 5): every core-named entry of
@@ -2338,6 +2344,34 @@ static void dxtspeed(void)
     close_window(&x);
 }
 
+/* ------------------------------------------------------------ texspeed */
+
+static unsigned long long ts_us(void *ctx)
+{
+    (void)ctx;
+    return (unsigned long long)now_us();
+}
+
+/* the speed of texture uploads (gl/tests/scenes_texspeed.c, the code
+ * build/gl-gpu texspeed runs on the card from Linux) */
+static void texspeed(void)
+{
+    struct win x;
+    unsigned char *img;
+    DWORD i;
+    if (open_window(&x, 64, 48, 1, "texspeed")) return;
+    if (!(img = (unsigned char *)HeapAlloc(GetProcessHeap(), 0, 2048 * 2048 * 4))) {
+        check(0, "texspeed: memory");
+        close_window(&x);
+        return;
+    }
+    for (i = 0; i < 2048u * 2048u * 4u; i++) img[i] = (unsigned char)((i * 2654435761u) >> 24 ^ (i >> 12));
+    gls_texspeed(&x.e, img, ts_us, NULL);
+    check(x.e.gl.GetError() == GL_NO_ERROR, "texspeed: no GL error");
+    HeapFree(GetProcessHeap(), 0, img);
+    close_window(&x);
+}
+
 static void copy(void)
 {
     struct win a, b;
@@ -2849,7 +2883,7 @@ void WINAPI _start(void)
     const char *swap_only = NULL, *wgl_only = NULL;
     unsigned argc = 0, nscenes = 0, i;
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
-    int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0, want_wgl = 0;
+    int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0, want_texspeed = 0, want_wgl = 0;
     int want_aniso_forced = 0, want_fsaa_forced = 0;
     DWORD fsaa_level = 0, msaa_level = 0;
     char *p;
@@ -2883,6 +2917,7 @@ void WINAPI _start(void)
         else if (is(argv[i], "font")) want_font = 1;
         else if (is(argv[i], "getproc")) want_getproc = 1;
         else if (is(argv[i], "dxtspeed")) want_dxtspeed = 1;
+        else if (is(argv[i], "texspeed")) want_texspeed = 1;
         else if (is(argv[i], "generic")) want_generic = 1;
         else if (is(argv[i], "crash")) want_crash = 1;
         else if (is(argv[i], "crash-child")) child = 1;
@@ -2945,6 +2980,7 @@ void WINAPI _start(void)
     if (all || want_getproc) getproc();
     if (all || want_wgl) wgl(wgl_only);
     if (want_dxtspeed) dxtspeed();
+    if (want_texspeed) texspeed();
     if (want_crash) crash();
     if (want_aniso_forced) aniso_forced();
     if (want_fsaa_forced) fsaa_forced(fsaa_level, scenes, nscenes);
