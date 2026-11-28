@@ -1620,8 +1620,9 @@ ini copies (the installed `UT2003.ini` with D3DDrv or OpenGLDrv, its
 `User.ini`) as `-ini=`/`-userini=`; `CPU Speed=3066 MHz` in every log;
 OpenGL is 85 % of Direct3D in the fly-by and 95 % in the botmatch on the
 test PC (79 % and 86 % in the VM); the CPU-bound botmatch is lower than
-the VM's on both renderers (the test PC's CPU is slower than the
-reference host's). The renderer picks pixel format 1 and logs the same "Device
+the VM's on both renderers (the test PC's CPU, then its previous
+board's Core i3 540, is slower than the reference host's;
+[reference-setup.md](reference-setup.md) 4). The renderer picks pixel format 1 and logs the same "Device
 supports" lines as in the VM; no "OpenGL Error" line.
 
 **Thirty minutes each** (the driver's log ring cleared before, read

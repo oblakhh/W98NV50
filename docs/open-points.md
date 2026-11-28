@@ -136,17 +136,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   test sees either. `gldemo` draws a bar crossing the picture once a
   second for eyes or the webcam. Closes when: looked at once with vsync
   on and off, noted in `gl/design.md` 6.
-- **3DMark2001 SE on the test PC with EIST and C1E as before.** With
-  the BIOS at its defaults the score was 19981 against 20395; the
-  driver's share (about 0.4 %) is fixed in d256cc8. A run with EIST and
-  C1E set as on 2026-11-15 settles the PC's share. Closes when: the
-  score is in `docs/compat.md` "3DMark2001 SE". Evidence:
-  `docs/reference-setup.md` 4 "CPU power saving".
-- **HPET on the test PC.** PCI cards hung Windows 98 until HPET was
-  enabled and the phantom COM ports were removed in the same session
-  (2026-11-15); which change mattered is not established. Closes when:
-  HPET off with the COM ports gone is tried, or dropped as not worth a
-  test. Evidence: `docs/reference-setup.md` 4.
 - **The kit guide's unchecked points (question 34).** On the test PC:
   whether nv50core.vxd loads and logs while Windows runs vga.drv after
   `VGAMODE.REG`; whether `VGAMODE.BAT`'s real-mode REGEDIT import works
@@ -156,8 +145,9 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   when: each is checked and `install/BAREMETAL.md` sections 2 and 8 say
   it without "(not sure)". Evidence: `docs/ddi/questions-settled.md` 34.
 - **The null-modem log.** `LOGCOM1.REG` (`LogTo` 7) sends the log to
-  COM1 at 115200 8N1; the test PC needs a COM header bracket, the host a
-  USB-to-serial adapter and a null-modem cable. Untried. Closes when: a
+  COM1 at 115200 8N1; the test PC needs a serial port (whether its
+  board has a COM header is not recorded), the host a USB-to-serial
+  adapter and a null-modem cable. Untried. Closes when: a
   boot's log arrives on the host. Evidence: `install/BAREMETAL.md`
   section 7; `docs/environment.md` 6.
 - **The VM after a power-off of the reference host.** With "Init
@@ -841,6 +831,16 @@ known of each is there and in `docs/ddi/runtime.md`.
   at 32 bpp or another resolution are not run. Closes when: one run
   reads the CPU test's message and runs the IQ tests, in
   `docs/compat.md` "3DMark2000 v1.1".
+- **The UT2003 demo stops at start-up on the test PC's new board**
+  (2026-11-28): after the Direct3D device is made, DirectInput's mouse
+  answers `SetCooperativeLevel` with `E_NOTIMPL` and the game ends with
+  "Couldn't set cooperative level". The mouse is a USB HID device on a
+  third-party USB stack, with no PS/2 mouse in Windows. Not known
+  whether every DirectInput mouse fails there (another DirectInput game,
+  a PS/2 mouse, `dxdiag`'s input page would tell). Closes when: the
+  cause is found and the demo starts, recorded in `docs/compat.md`
+  "Unreal Tournament 2003 demo (v2206)". Evidence:
+  `docs/reference-setup.md` 4.
 - **The UT2003 demo's drops in play** (Direct3D) were seen by hand
   (2026-11-07), not measured; the benchmarks run smoothly. Needs hands
   on the keyboard. Closes when: a played match with the HAL's flip

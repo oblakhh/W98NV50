@@ -120,26 +120,69 @@ is ever needed. (The shutdown finding is written up in `issues/`.)
 
 ## 4. The test PC
 
+The test PC got a new board and CPU in 2026-11 (the Windows 98 install,
+its SSD and card A stayed); what was found on the previous board is kept
+below with its dates, under its own heading. Facts marked 2026-11-28
+were read through nvagent (the registry, the driver's log ring through
+`NVLOG`, the UT2003 demo's log) with the driver of 2026-11-19 installed.
+
 | Part | What |
 | --- | --- |
-| Board | Gigabyte GA-H55M-UD2H, Award BIOS F11 |
-| CPU | Intel Core i3 540 (Clarkdale, 2 cores, 3.06 GHz; its own graphics off) |
-| RAM | 4 GB |
-| Disk | Windows 98 SE (QuickInstall) on its own SSD, DirectX 9.0a; a resident DOS program and other device drivers added after 2026-11-15 |
-| The card | card A (VBIOS 62.92.89.00.07) since 2026-11-14, in the long PCIEX16 slot; the driver runs there since 2026-11-15 |
+| Board | ASUS P8Q77 (Intel Q77 chipset: PCI 8086:1e47, subsystem 1043:84ca; 2026-11-28); BIOS version and settings not recorded |
+| CPU | Intel Core i5-3470 (Ivy Bridge, 4 cores, 3.2 GHz; Windows' registry "Intel(R) Core(TM) i5-3470 CPU @ 3.20GHz", the VxD's TSC 3199 MHz, 2026-11-28). Its own graphics (HD 2500) is not enumerated by Windows: off, or hidden with the card as the primary (not checked in the BIOS) |
+| RAM | not recorded; programs see 2 GB (the UT2003 demo's log: `Phys=2097148K`, 2026-11-28) |
+| Disk | Windows 98 SE (QuickInstall) on its own SSD, DirectX 9.0a; a resident DOS program and other device drivers added after 2026-11-15; the SATA controller in IDE mode (Windows' "Standard Bus Master PCI ATA Controller"); the device entries of the previous board are still in the registry (2026-11-28) |
+| USB and network | a third-party USB stack ("WINUSB" host controllers, USB 1.1 to 3.x); keyboard and mouse are Logitech wireless receivers as USB HID devices, no PS/2 mouse in Windows; the onboard Intel 82579LM gigabit LAN (an `e1000e` port for Windows 98). nvremote's `put` moves about 20 MB/s (2.0 GiB in 104 s, 2026-11-28) |
+| The card | card A (VBIOS 62.92.89.00.07) since 2026-11-14; on this board on IRQ 11 (2026-11-28) |
 | Remote control | nvagent in `C:\NVAGENT`, started at boot, `/allow` the reference host, its own token file on the reference host (`~/.config/nvlegacy/nvagent-i3.key`, passed as `nvremote.py --host <the test PC's address> --key ~/.config/nvlegacy/nvagent-i3.key`) |
-| Input before Windows | a PS/2 or USB keyboard, or the reference host's external USB keyboard and mouse |
-| Picture | the capture device on card A's port 1; the desktop at 1024x768x32, centred in the capture device's 1920x1080 at 60 Hz. With two screens (2026-11-19): the monitor on port 2 over DVI-D at 1920x1200, the capture device on port 1 at 1920x1080, both digital |
+| Input before Windows | a USB keyboard, or the reference host's external USB keyboard and mouse |
+| Picture | on 2026-11-28 a digital EIZO EV2436W on port 1 at 1920x1200, the desktop at 1024x768x32 scaled to 1600x1200 (aspect kept), nothing on port 2. Before (the previous board): the capture device on port 1, the desktop centred in its 1920x1080 at 60 Hz; with two screens (2026-11-19) the monitor on port 2 over DVI-D at 1920x1200, the capture device on port 1 at 1920x1080, both digital |
 
-**BIOS settings as found and used** (Award BIOS, Delete at power-on;
-install/BAREMETAL.md section 2 has the generic advice for users):
+**BIOS settings**: not recorded for this board (Init Display First, the
+onboard graphics, HPET, CPU power saving, the serial port and USB
+legacy support are unknown). The board's clock read 2009-01-01 on
+2026-11-28 (file times and the logs' dates on the PC follow it).
+install/BAREMETAL.md section 2 has the generic advice for users.
+
+**Quirks that matter to the driver**, found on this board:
+
+- **MTRR.VXD refuses write-combining** for the VBE modes' linear
+  framebuffer, BAR3's upper half (status c0000001), while it accepts
+  BAR1: the firmware's MTRRs set f0000000-ffffffff uncached (a
+  write-back range and an uncached one over it), over that range. The
+  VxD falls back to the PAT (`LfbWC`, testing.md 2.3; `docs/hw/card.md`
+  "BAR1 write-combining"). The same on the previous board (2026-11-19)
+  and in the VM; on this board 2026-11-28 (10 variable MTRRs).
+- **nv50.drv's DGROUP moves** between DriverInit and Enable, from
+  `9078f900` to `907d26e0` (2026-11-28; the previous board: `9077c640`
+  to `907bf480`, 2026-11-15; docs/ddi/runtime.md section 11).
+- **A hidden console program holds up a restart**: an `NVLOG /follow`
+  started hidden through nvremote stopped a restart until someone
+  answered WINOLDAP's question at the screen (the previous board,
+  2026-11-15; Windows' behaviour, environment.md 5.9).
+- **Restarts**: on the previous board restarts hung and needed a reset
+  by hand (2026-11-18 and later); a restart on this board through
+  nvagent or `tools/remote/winupdate.sh` has not been tried yet
+  (2026-11-28).
+- **The UT2003 demo stops at start-up on this board** (2026-11-28,
+  before any restart into a newer driver): its `System\UT2003.log`
+  ends with the Direct3D device made ("will use hardware vertex
+  processing"), then `E_NOTIMPL`, "Couldn't set cooperative level",
+  "Critical: UWindowsViewport::OpenWindow". The failing call is
+  WinDrv.dll's DirectInput mouse (`GUID_SysMouse`)
+  `SetCooperativeLevel(DISCL_NONEXCLUSIVE | DISCL_FOREGROUND)` (read
+  with `objdump` in the demo's WinDrv.dll): DirectInput's mouse, not
+  the display driver; the mouse is a USB HID device on the third-party
+  USB stack above (docs/open-points.md, "Applications").
+
+**The previous board** (Gigabyte GA-H55M-UD2H, Award BIOS F11, an Intel
+Core i3 540 (Clarkdale, 2 cores, 3.06 GHz; its own graphics off), 4 GB;
+card A in its long PCIEX16 slot from 2026-11-14). Its BIOS settings as found and used (Delete at power-on):
 Advanced BIOS Features > Init Display First: PEG; the onboard graphics
 off; SATA mode as Windows 98 was installed (IDE); Integrated Peripherals
 > USB Legacy Function enabled (seen 2026-11-15); Onboard Serial Port 1
 disabled; HPET enabled; EIST and C1E at the BIOS's defaults (on, most
-likely).
-
-**Quirks that matter to the driver**, each found on this board:
+likely). Found on it:
 
 - **PCI cards hung Windows 98** until HPET was enabled in the BIOS and
   the phantom COM1/COM2 entries (`ROOT\*PNP0500`, the BIOS's serial port
@@ -150,42 +193,31 @@ likely).
   fresh Windows 98 install hung at "Setting up Hardware" even without a
   card; after HPET was enabled the BIOS gave PCI cards proper addresses
   and, the COM entries removed, a card in the PCI slot was detected
-  without a hang (2026-11-15; which of the two changes mattered is not
-  established, and HPET has not been taken back to check).
-  `tools/dos/pcidump` found it.
+  without a hang (2026-11-15; which of the two changes mattered was not
+  established, and HPET was not taken back to check before the board
+  left). `tools/dos/pcidump` found it.
 - **The BIOS's `$PIR` routing table is faulty** (wrong checksum, extra
   entries): Windows switches IRQ steering off ("IRQ Table has some
   errors") and uses the BIOS's assignments, which are consistent. The
-  GeForce shares IRQ 10 with other devices.
-- **MTRR.VXD refuses write-combining** for the VBE modes' linear
-  framebuffer, BAR3's upper half (status c0000001, 2026-11-19), as it
-  does in the VM, while it accepts BAR1: the firmware's MTRRs set
-  f0000000-ffffffff uncached, over that range. The VxD falls back to the
-  PAT (`LfbWC`, testing.md 2.3; `docs/hw/card.md` "BAR1
-  write-combining").
-- **nv50.drv's DGROUP moves** between DriverInit and Enable, from
-  `9077c640` to `907bf480` (2026-11-15; docs/ddi/runtime.md section
-  11).
-- **A hidden console program holds up a restart**: an `NVLOG /follow`
-  started hidden through nvremote stopped a restart until someone
-  answered WINOLDAP's question at the screen (2026-11-15; environment.md
-  5.9).
+  GeForce shared IRQ 10 with other devices.
 - **CPU power saving**: with the BIOS at its defaults (EIST, C1E most
   likely on) the 3DMark2001 SE score was 2 % lower than in earlier runs
   (19981 against 20395, 2026-11-18), mostly in the high-detail game
   tests; the driver's own share of that is about 0.4 % (`docs/compat.md`
-  "3DMark2001 SE").
+  "3DMark2001 SE"). A run with the settings of 2026-11-15 was not made
+  before the board left.
 - **DOS/4GW programs** need a fixed DPMI memory size in their PIF on
-  this 4 GB PC (`docs/compat.md` "Duke Nukem 3D in a full-screen DOS
+  that 4 GB PC (`docs/compat.md` "Duke Nukem 3D in a full-screen DOS
   box").
 
 **On the capture device** the test PC's 640x480 desktop sits at x
 132-1788, y 78-1002 of the 1920x1080 frame; the driver's 1024x768
 desktop, centred, maps 1:1 at offset 448,156 (2026-11-15).
 
-**Serial log**: the board has a COM header; a bracket, a USB-to-serial
-adapter on the reference host and a null-modem cable would carry the
-`LOGCOM1.REG` log. Not set up (docs/open-points.md).
+**Serial log**: whether this board has a COM header is not recorded (the
+previous one had); a bracket, a USB-to-serial adapter on the reference
+host and a null-modem cable would carry the `LOGCOM1.REG` log. Not set
+up (docs/open-points.md).
 
 ## 5. Screens, capture and cameras
 
