@@ -978,10 +978,6 @@ known of each is there and in `docs/ddi/runtime.md`.
   start; `flipat` reports 3 failures where it should say "emulated".
   Closes when: the test says so. Evidence: `docs/hw/display.md`
   "Framebuffer placement".
-- **`winupdate.sh` leaves `nv50gl.dll` out**: it stages four of the five
-  driver files on a PC; the ICD goes by hand. Closes when:
-  `gl32/nv50gl.dll` is in its FILES list and the check after the
-  restart covers it. Evidence: `tools/remote/winupdate.sh`.
 - **The kit's `BENCH\DISPPROBE.EXE` is not an 8.3 name**, which
   `install/baremetal.sh` promises (a FAT copy gets `DISPPR~1.EXE`).
   Closes when: the kit names it in 8.3 form (and `install/BAREMETAL.md`

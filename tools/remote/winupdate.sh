@@ -6,7 +6,7 @@
 # files from another build directory (default build/win98), e.g. an older commit's
 # worktree for an A/B comparison.
 #
-# The four files in C:\WINDOWS\SYSTEM are in use while Windows runs, so each one
+# The five files in C:\WINDOWS\SYSTEM (the OpenGL ICD NV50GL.DLL among them) may be in use while Windows runs, so each one
 # that differs from build/win98 goes to C:\NVUPD\ and into C:\WINDOWS\WININIT.INI's
 # [rename] section, which Windows' WININIT.EXE carries out at the next boot before
 # anything loads them. The same files go into C:\NVLEGACY\ (the kit's folder, not in
@@ -22,7 +22,7 @@ R="python3 tools/remote/nvremote.py --host $1 --key $2 --timeout 30"
 B=${BUILD:-build/win98}
 T=tmp/winupdate
 mkdir -p $T
-FILES="drv16/nv50.drv:NV50.DRV vxd/nv50core.vxd:NV50CORE.VXD hal32/nv50hal.dll:NV50HAL.DLL tab32/nv50cpl.dll:NV50CPL.DLL"
+FILES="drv16/nv50.drv:NV50.DRV vxd/nv50core.vxd:NV50CORE.VXD hal32/nv50hal.dll:NV50HAL.DLL tab32/nv50cpl.dll:NV50CPL.DLL gl32/nv50gl.dll:NV50GL.DLL"
 
 $R ping >/dev/null || { echo "winupdate: the agent does not answer"; exit 1; }
 if $R ps | grep -q -i 'NVLOG'; then
@@ -34,7 +34,7 @@ ini=$T/WININIT.INI
 rm -f $T/WININIT.CUR
 $R get 'C:\WINDOWS\WININIT.INI' $T/WININIT.CUR >/dev/null 2>&1 || true
 if [ -s $T/WININIT.CUR ]; then
-  tr -d '\r' < $T/WININIT.CUR | grep -v -i -E '^C:\\WINDOWS\\SYSTEM\\NV50(\.DRV|CORE\.VXD|HAL\.DLL|CPL\.DLL)=' |
+  tr -d '\r' < $T/WININIT.CUR | grep -v -i -E '^C:\\WINDOWS\\SYSTEM\\NV50(\.DRV|CORE\.VXD|HAL\.DLL|CPL\.DLL|GL\.DLL)=' |
     sed 's/$/\r/' > $ini
   grep -q -i '^\[rename\]' $ini || printf '[rename]\r\n' >> $ini
   echo "winupdate: WININIT.INI already holds staged lines; ours are added"
