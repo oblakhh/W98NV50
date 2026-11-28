@@ -113,9 +113,11 @@
 #include "nv50core/core.h"
 #include "os/os.h"
 #include "hw/nv50_defs.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static struct nv50_core core;
 static struct bringup_chan bc;
@@ -527,11 +529,38 @@ static void present(void)
     gl_drv_context_destroy(c);
 }
 
+/* vfio-pci maps BAR1 uncached, and on uncached memory `rep movsb` and
+ * `rep stosb` move a byte at a time (docs/hw/card.md "BAR1
+ * write-combining"). glibc's memcpy and memset take them above a size
+ * (2048 bytes on the reference host's CPU), so gl/'s copies into the
+ * vertex ring of more than that (texture rows wider than 512 RGBA8
+ * texels, vertex ranges) ran at 25 MB/s against about 400 MB/s for the
+ * vector loop's 16-byte stores, and reads out of the staging buffer
+ * likewise: a 1024 x 1024 RGBA8 glTexImage2D took 165 ms, 10 ms without.
+ * gl-gpu runs itself again, once, with glibc's thresholds for them out of
+ * reach (GLIBC_TUNABLES; a value the caller gave is kept). The guest has
+ * no such step: nv50gl.dll's memcpy is hal32/crt.c's loop of 32-bit words
+ * into a write-combined BAR1 */
+static void uncached_copies(char **argv)
+{
+    static const char want[] = "glibc.cpu.x86_rep_movsb_threshold=1073741824:"
+                               "glibc.cpu.x86_rep_stosb_threshold=1073741824";
+    static char tun[1024];
+    const char *t = getenv("GLIBC_TUNABLES");
+    if (t && strstr(t, "x86_rep_movsb_threshold")) return;     /* run again already, or the caller's choice */
+    snprintf(tun, sizeof tun, "%s%s%s", t ? t : "", t && *t ? ":" : "", want);
+    if (setenv("GLIBC_TUNABLES", tun, 1)) return;
+    execv("/proc/self/exe", argv);
+    fprintf(stderr, "gl-gpu: not run again with GLIBC_TUNABLES (%s): copies through BAR1 keep the C library's "
+            "rep movsb\n", strerror(errno));
+}
+
 int main(int argc, char **argv)
 {
     struct gl_os os;
     unsigned i;
     int r;
+    uncached_copies(argv);
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
     if ((r = nv50_core_open(&core)) != NV50_OK) {
         fprintf(stderr, "gl-gpu: core open failed (%d)\n", r);

@@ -1524,7 +1524,10 @@ fetch". What they settled in the design:
   DXT1 encoded by the driver 18.4 MB/s (the encoder's time); a new
   texture costs what an image into the old one does (the chain's
   `BO_ALLOC` is not seen at these sizes); 128 new 256 x 256 `GL_RGBA8`
-  textures with their nine levels in 28.8 ms (224 us a texture).
+  textures with their nine levels in 28.8 ms (224 us a texture). On
+  the Linux host the same code is bound by the uncached BAR1 (about 400
+  MB/s, RGB8's byte stores 19 MB/s; `docs/hw/card.md` "BAR1
+  write-combining"): `build/gl-gpu`'s times say nothing of the guest's.
 
 ## 12. Deviations from GL 1.1 and known limits
 

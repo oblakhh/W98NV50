@@ -391,6 +391,21 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   into VRAM rise from about 100 MB/s to about 2.9 GB/s (a 512x512 fill
   10.3 ms -> 360 us, 726 Mpix/s); reads stay uncached (about 3 MB/s)
   (2026-11-02). Details per operation: `docs/hw/2d.md`.
+- **On the Linux host BAR1 stays uncached**: vfio-pci maps a BAR
+  uncached, so every CPU store is a bus write of its own, about 40 ns
+  whatever its width: 16-byte stores (glibc's memcpy loop) about 400
+  MB/s, byte stores about 25 MB/s, and `rep movsb`, which moves a byte at
+  a time on uncached memory, 25 MB/s (`build/gl-gpu texspeed`'s uploads
+  through the vertex ring, reference host, card B, 2026-11-28). glibc's
+  memcpy takes `rep movsb` above 2048 bytes up to 1.125 MiB on the
+  reference host's CPU, memset `rep stosb` above 2048 bytes (`ld.so
+  --list-diagnostics`: `rep_movsb_threshold` 0x800,
+  `rep_movsb_stop_threshold` 0x120000, `rep_stosb_threshold` 0x800;
+  glibc 2.43), so `build/gl-gpu` runs itself with both thresholds out of
+  reach (`tools/linux/gl-gpu/gl_gpu.c` `uncached_copies`). The guest's
+  write-combined BAR1 takes the same `GL_RGBA8` uploads at 1.9 to 2.2
+  GB/s (`gltest texspeed`, reference VM, card B, 2026-11-28;
+  `gl/design.md` 11).
 - **The VBE modes' linear framebuffer is not in BAR1** but at BAR3 +
   16 MiB (`docs/hw/display.md` "Framebuffer address"), which a DOS
   program maps itself. The VxD asks MTRR.VXD for

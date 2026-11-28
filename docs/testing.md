@@ -340,7 +340,9 @@ textures and the compare (the groups `depthtex` and `shadow`, and
 `genmip/depth`) 37035 checks, 0 failures, in 4 minutes (card B,
 2026-11-27, `GL_VERSION` 1.3.0 on branch gl14); at `GL_VERSION` 1.4.0 with
 four texture units (gl-gpu's two-unit configuration among the others)
-38191 checks, 0 failures (card B, 2026-11-27).
+38191 checks, 0 failures (card B, 2026-11-27); in 204 s with gl-gpu's
+copies kept off glibc's `rep movsb` (2.6), 244 s with it, back to back
+(card B, 2026-11-28).
 
 ### 2.3 nv50tool
 
@@ -588,9 +590,13 @@ lines only); `texspeed` times texture uploads (`gl/tests/scenes_texspeed.c`,
 the code `gltest texspeed` runs in the guest: images of 256 to 2048 a
 side into RGBA8, RGB8, L8, RGB DXT1 and raw DXT5 blocks, new and again,
 a 724 x 724 sub-image, 128 new 256 x 256 textures with their levels; info
-lines only). Its times are the uncached BAR1's (`docs/hw/card.md`
-"BAR1 write-combining"), not the guest's. Under a forced FSAA the
-models cover each sample at core/msaa.h's positions (`gls.ms`: triangles, rectangles, lines as GL
+lines only). gl-gpu runs itself once more at its start with glibc's
+`rep movsb` and `rep stosb` thresholds out of reach (`GLIBC_TUNABLES`):
+on the uncached BAR1 of vfio-pci they move a byte at a time, sixteen
+times slower than glibc's vector loop for copies above 2048 bytes
+(`docs/hw/card.md` "BAR1 write-combining"). Its times are the uncached BAR1's (about 400 MB/s),
+not the guest's. Under a forced FSAA the models cover each sample at
+core/msaa.h's positions (`gls.ms`: triangles, rectangles, lines as GL
 1.3's multisample rectangles, clip planes, the fog floor; varyings at the
 pixel's centre; a textured triangle's pixels whose samples reach past an
 edge not judged) and compare each pixel with the mean of its samples
