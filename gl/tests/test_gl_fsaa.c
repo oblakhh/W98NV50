@@ -488,7 +488,9 @@ static void fallback(void)
     setup_fail_kind = NV_G80_STORAGE_TYPE_BLOCKLINEAR_32_MS8;
     CHECK(setup(w, h, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     CHECKF(gl_drv_drawable_samples(D) == 4, "refused: %u samples", gl_drv_drawable_samples(D));
-    CHECKF(fake_live_bos() == 7 + 3, "refused: %u buffers live (the 8x attempt's freed)", fake_live_bos());
+    /* the screen's eight (code, TLS, stack, TIC/TSC, constants, ring,
+     * staging, read-back) and the drawable's */
+    CHECKF(fake_live_bos() == 8 + 3, "refused: %u buffers live (the 8x attempt's freed)", fake_live_bos());
     teardown();
     setup_fail_kind = 0;
     /* more than 8192 elements across at 8x: 4x */
@@ -508,7 +510,7 @@ static void fallback(void)
     CHECK(gl_drv_drawable_resize(D, 41, 30) == 0);
     CHECKF(gl_drv_drawable_samples(D) == 1 && D->msc.handle == 0, "resize to the application's: %u samples",
            gl_drv_drawable_samples(D));
-    CHECKF(fake_live_bos() == 7 + 2, "%u buffers live after the resizes", fake_live_bos());
+    CHECKF(fake_live_bos() == 8 + 2, "%u buffers live after the resizes", fake_live_bos());
     teardown();
     setup_fsaa = 0;
 }

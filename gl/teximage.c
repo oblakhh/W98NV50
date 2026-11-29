@@ -151,7 +151,7 @@ static void fb_row(void *ctx, u32 r, u8 *dst)
 {
     struct fb_rows *k = (struct fb_rows *)ctx;
     /* texel row r of the band is GL row g0 + r: drawable row top + n - 1 - r */
-    memcpy(k->line, k->staging + (u64)(k->n - 1 - r) * k->spitch, k->w * k->bpp);   /* one pass over BAR1 */
+    memcpy(k->line, k->staging + (u64)(k->n - 1 - r) * k->spitch, k->w * k->bpp);   /* one pass (BAR1 without a read-back buffer) */
     fb_row_rgba(k->bpp, k->line, k->rgba, k->w);
     /* the transfer operations, as glCopyPixels takes them (3.8.2) */
     if (k->xfer) gl_px_unpack_rgba8(k->c, &k->ps, GL_RGBA, GL_UNSIGNED_BYTE, k->rgba, 0, k->w, k->rgba, GL_PX_XFER);
@@ -173,7 +173,6 @@ static void copy_readback(struct gl_context *c, struct gl_drawable *dr, struct g
     k.w = w;
     k.bpp = dr->bpp;
     k.th = gl_tex_image_of(t, fc, l)->hw;
-    k.staging = (const u8 *)gl_scr.staging.cpu;
     k.line = (u8 *)gl_alloc(w * 8u);
     if (!k.line) {
         gl_error(c, GL_OUT_OF_MEMORY);
@@ -190,7 +189,7 @@ static void copy_readback(struct gl_context *c, struct gl_drawable *dr, struct g
         pb_nv50_2d_surface(p, 0, gl_scr.staging.gpu, k.spitch, w, k.n, dr->format);
         pb_nv50_2d_surface_tiled(p, 1, dr->color.gpu, 0, dr->d.width, dr->d.height, dr->format);
         pb_nv50_2d_blit(p, 0, 0, w, k.n, x0, top);
-        if (gl_idle()) break;
+        if (!(k.staging = gl_staging_fetch(k.n * k.spitch))) break;
         if (gl_tex_put_rows(t, fc, l, tz, tx, ty + (g - g0), w, k.n, fb_row, &k)) break;
     }
     gl_free(k.line);
@@ -216,7 +215,7 @@ static void blk_row(void *ctx, u32 r, u8 *dst)
     s64 g = k->gr0 + (s64)r;
     memset(dst, 0, k->w * 4u);
     if (g < k->ga || g >= k->gb || !k->cn) return;
-    memcpy(k->line, k->staging + (u64)(k->gb - 1 - g) * k->spitch, k->cn * k->bpp);   /* one pass over BAR1 */
+    memcpy(k->line, k->staging + (u64)(k->gb - 1 - g) * k->spitch, k->cn * k->bpp);   /* one pass (BAR1 without a read-back buffer) */
     fb_row_rgba(k->bpp, k->line, dst + k->cx0 * 4u, k->cn);
     if (k->xfer)
         gl_px_unpack_rgba8(k->c, &k->ps, GL_RGBA, GL_UNSIGNED_BYTE, dst + k->cx0 * 4u, 0, k->cn, dst + k->cx0 * 4u,
@@ -247,7 +246,7 @@ static void copy_blocks(struct gl_context *c, struct gl_drawable *dr, struct gl_
     k.cx0 = cx1 > cx0 ? (u32)cx0 : 0;
     k.cn = cx1 > cx0 ? (u32)(cx1 - cx0) : 0;
     k.spitch = pitch_of(k.cn ? k.cn : 1u, dr->bpp);
-    k.staging = (const u8 *)gl_scr.staging.cpu;
+    k.staging = NULL;
     k.line = (u8 *)gl_alloc(k.cn * 4u + 4u);
     if (!k.line) {
         gl_error(c, GL_OUT_OF_MEMORY);
@@ -266,7 +265,7 @@ static void copy_blocks(struct gl_context *c, struct gl_drawable *dr, struct gl_
             pb_nv50_2d_surface(p, 0, gl_scr.staging.gpu, k.spitch, k.cn, rows, dr->format);
             pb_nv50_2d_surface_tiled(p, 1, dr->color.gpu, 0, dr->d.width, dr->d.height, dr->format);
             pb_nv50_2d_blit(p, 0, 0, k.cn, rows, (u32)((s64)x + k.cx0), top);
-            if (gl_idle()) break;
+            if (!(k.staging = gl_staging_fetch(rows * k.spitch))) break;
         }
         if (gl_tc_put_rgba(c, t, fc, l, tx, ty + r0, w, n, blk_row, &k)) break;
     }
@@ -602,7 +601,7 @@ static void get_row(void *ctx, u32 r, const u8 *src)
     struct get_rows *k = (struct get_rows *)ctx;
     const struct gl_tex_image *im = k->im;
     u32 j, n;
-    memcpy(k->line, src, k->bytes);     /* one pass over BAR1 */
+    memcpy(k->line, src, k->bytes);     /* one pass (BAR1 without a read-back buffer) */
     if (k->depth) {                     /* GL_ARB_depth_texture's 6.1.4: each depth, no transfer */
         u32 bit;
         u8 *dst = (u8 *)gl_px_row(&k->c->pack, im->w, im->h, GL_DEPTH_COMPONENT, k->type, k->pixels, r, &bit);

@@ -31,6 +31,9 @@ struct gl_bo {
 #define GL_BO_CPU   1u          /* map for the CPU (write-combined VRAM through BAR1) */
 #define GL_BO_COMPRESS 2u       /* compressed (api.h NV50_BO_FLAG_COMPRESS: tag cells, never CPU-mapped; the
                                  * VxD maps it uncompressed when it has no cells left) */
+#define GL_BO_SYSMEM 4u         /* system memory (api.h NV50_BO_DOMAIN_SYSMEM: pinned, physically contiguous,
+                                 * snooped by the GPU), with GL_BO_CPU the CPU's cached mapping; memtype 0.
+                                 * Fails where the core maps no system memory (NV50_COREF_SYSMEM) */
 
 /* gl_os.options: the shell's switches (gl32: HKLM\Software\nvlegacy\nv50) */
 #define GL_OPT_CLAMP_SPEC 1u    /* GlClampSpec = 1: GL_CLAMP to GL 1.1's letter, the border colour blended in
@@ -54,9 +57,10 @@ struct gl_os {
      * text is formatted by gl/ itself (gl_int.h gl_log), so the shell needs
      * no printf. */
     void  (*log)(void *ctx, const char *line);
-    /* VRAM, `size` bytes, PTE kind `memtype` (0: pitch-linear; a block-linear
-     * kind, core/msaa.h nv50_ms_kind) with GL_BO_* flags; the BO belongs to
-     * the process (the VxD: BO_OWN). 0, or non-zero with out cleared. */
+    /* VRAM (system memory with GL_BO_SYSMEM), `size` bytes, PTE kind
+     * `memtype` (0: pitch-linear; a block-linear kind, core/msaa.h
+     * nv50_ms_kind) with GL_BO_* flags; the BO belongs to the process (the
+     * VxD: BO_OWN). 0, or non-zero with out cleared. */
     int   (*bo_alloc)(void *ctx, u64 size, u32 memtype, u32 flags, struct gl_bo *out);
     /* only after the GPU is done with it: gl/ waits for the fence of its
      * last use first */

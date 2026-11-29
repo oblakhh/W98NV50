@@ -10,8 +10,9 @@
  * buffer object is handed over with BO_OWN the same way. The pushbuffer,
  * the IB ring and the control page are the linear addresses CHAN_CREATE
  * returns, written from ring 3 (no ioctl per submission); VRAM buffers
- * the CPU writes (the vertex ring, program code, the read-back staging)
- * are BAR1 addresses from BO_ALLOC.
+ * the CPU writes (the vertex ring, program code, the staging buffer)
+ * are BAR1 addresses from BO_ALLOC, the read-back buffer (GL_BO_SYSMEM)
+ * the linear address of the pinned system memory the core allocated.
  *
  * Fences are the channel's reference counter (pb_ref, as nv50hal.dll):
  * polled on the control page; after 2 s a FENCE_WAIT that cannot succeed
@@ -215,12 +216,14 @@ static int os_bo_alloc(void *ctx, u64 size, u32 memtype, u32 flags, struct gl_bo
     ZeroMemory(&o, sizeof o);
     in.size = size;
     in.align = 4096;
-    in.domain = NV50_BO_DOMAIN_VRAM;
+    in.domain = (flags & GL_BO_SYSMEM) ? NV50_BO_DOMAIN_SYSMEM : NV50_BO_DOMAIN_VRAM;
     in.memtype = memtype;
     in.layout = memtype ? NV50_BO_LAYOUT_BLOCK : NV50_BO_LAYOUT_PITCH;
-    in.flags = ((flags & GL_BO_CPU) ? NV50_BO_FLAG_CPU_MAP : 0) | ((flags & GL_BO_COMPRESS) ? NV50_BO_FLAG_COMPRESS : 0);
+    in.flags = ((flags & GL_BO_CPU) ? NV50_BO_FLAG_CPU_MAP : 0) | ((flags & GL_BO_COMPRESS) ? NV50_BO_FLAG_COMPRESS : 0) |
+               ((flags & GL_BO_SYSMEM) ? NV50_BO_FLAG_CONTIG : 0);   /* the core maps only contiguous pages */
     if ((e = ioctl(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &o, sizeof o)) != 0 || !o.handle) {
-        glv_log("BO_ALLOC %lu KB, kind %02lx%s: error %lu", (DWORD)(size >> 10), (DWORD)memtype,
+        glv_log("BO_ALLOC %lu KB%s, kind %02lx%s: error %lu", (DWORD)(size >> 10),
+                (flags & GL_BO_SYSMEM) ? " of system memory" : "", (DWORD)memtype,
                 (flags & GL_BO_COMPRESS) ? " compressed" : "", e);
         return 1;
     }

@@ -74,6 +74,8 @@ struct fake {
     u64 vram_free;                  /* what gl_os.vram_free answers; 0: ~0 (unknown) */
     u32 vram_asked;                 /* how often gl_os.vram_free was asked */
     u32 fail_kind;                  /* bo_alloc of this PTE kind fails (0: none) */
+    u32 fail_flags;                 /* bo_alloc with any of these GL_BO_* flags fails (GL_BO_SYSMEM: no
+                                     * read-back buffer; 0: none) */
     u32 bilinear;                   /* bilinear 2D blits carried out (G11's resolves) */
     int in_draw;
     /* GP0: the words the channel was given (the IB entries' lengths); a GPU

@@ -137,7 +137,8 @@ in this order:
      layout, ffmap's keys), `test_gl_read` (glReadPixels in every colour
      format and type under the whole pack state and the transfer
      operations at BGRA8 and B5G6R5, depth and stencil, stencil as
-     GL_BITMAP, the copy out), `test_gl_pixel` (the pixel core against a
+     GL_BITMAP, the copy out; with the read-back buffer in system memory
+     and without one), `test_gl_pixel` (the pixel core against a
      reference written from 3.6 and 4.3.2: the layout, every format and
      type both ways, the transfer operations and maps; the raster
      position, glBitmap, glDrawPixels, glCopyPixels and the depth and

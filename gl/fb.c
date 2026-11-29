@@ -428,7 +428,8 @@ static void centre_sample(u32 ms, u32 *ex, u32 *ey)
 /* Columns [x0, x1) of GL rows [g0, g1) of the colour buffer, inside the
  * drawable, as RGBA bytes a row at a time from the lowest: the 2D engine
  * copies bands into the staging buffer (after the resolve under forced
- * FSAA), the CPU converts. 0, or non-zero (lost, no memory) */
+ * FSAA), M2MF into the read-back buffer, the CPU converts. 0, or non-zero
+ * (lost, no memory) */
 static int color_rows(struct gl_context *c, u32 x0, u32 x1, u32 g0, u32 g1,
                       void (*fn)(void *ctx, u32 g, const GLubyte *rgba), void *ctx)
 {
@@ -446,10 +447,11 @@ static int color_rows(struct gl_context *c, u32 x0, u32 x1, u32 g0, u32 g1,
         /* GL rows [g0, g0 + n) are drawable rows [H - g0 - n, H - g0) */
         u32 n = g1 - g0 < band ? g1 - g0 : band, r, k;
         u32 top = dr->d.height - g0 - n;
+        const u8 *base;
         copy_out(dr, gl_scr.staging.gpu, spitch, w, n, 0, 0, x0, top, w, n);
-        if (gl_idle()) break;
+        if (!(base = gl_staging_fetch(n * spitch))) break;
         for (r = 0; r < n; r++) {       /* GL row g0 + r is drawable row top + n - 1 - r */
-            const u8 *src = (const u8 *)gl_scr.staging.cpu + (u64)(n - 1 - r) * spitch;
+            const u8 *src = base + (u64)(n - 1 - r) * spitch;
             for (k = 0; k < w; k++) fetch(dr, src + k * dr->bpp, px + k * 4);
             fn(ctx, g0 + r, px);
         }
@@ -459,21 +461,21 @@ static int color_rows(struct gl_context *c, u32 x0, u32 x1, u32 g0, u32 g1,
     return g0 < g1;
 }
 
-/* a band of the depth/stencil buffer out into the staging buffer: GL rows
- * [g0, g0 + n) of columns [x0, x1), every sample's element (rows of
- * (w << ms_x) elements, 1 << ms_y of them a pixel row), after the 3D
- * writes have landed */
+/* a band of the depth/stencil buffer out into the read-back buffer
+ * (gl_rb_gpu): GL rows [g0, g0 + n) of columns [x0, x1), every sample's
+ * element (rows of (w << ms_x) elements, 1 << ms_y of them a pixel row),
+ * after the 3D writes have landed */
 static void zs_out(struct gl_drawable *dr, u32 x0, u32 x1, u32 g0, u32 n, u32 spitch)
 {
     struct pb *p = gl_scr.pb;
     u32 sx = dr->ms_x, sy = dr->ms_y, top = dr->d.height - g0 - n;
     pb_space(p, 2 + PB_NV50_M2MF_OUT_WORDS);
     pb_method1(p, S3D, NV50_3D_GRAPH_SERIALIZE, 0);
-    pb_nv50_m2mf_out(p, gl_scr.staging.gpu, spitch, dr->zeta.gpu, 0, dr->d.width << sx, dr->d.height << sy, x0 << sx,
+    pb_nv50_m2mf_out(p, gl_rb_gpu(), spitch, dr->zeta.gpu, 0, dr->d.width << sx, dr->d.height << sy, x0 << sx,
                      top << sy, (x1 - x0) << sx, n << sy, ZS_BYTES);
 }
 
-/* the rows a band of the depth/stencil buffer may have: the staging
+/* the rows a band of the depth/stencil buffer may have: the read-back
  * buffer's, and one M2MF line count */
 static u32 zs_band(const struct gl_drawable *dr, u32 spitch)
 {
@@ -484,9 +486,10 @@ static u32 zs_band(const struct gl_drawable *dr, u32 spitch)
 
 /* Columns [x0, x1) of GL rows [g0, g1) of the depth/stencil buffer, a row
  * at a time: the rows are copied out by M2MF (the 2D engine has no format
- * for the buffer; Mesa reads zeta buffers with M2MF too) into the staging
- * buffer. Quake III reads one depth at a time for its flares and the
- * whole stencil buffer under r_measureOverdraw. Under forced FSAA the
+ * for the buffer; Mesa reads zeta buffers with M2MF too) into the
+ * read-back buffer. Quake III reads one depth at a time for its flares
+ * and the whole stencil buffer under r_measureOverdraw; Paul's Projects'
+ * shadow-map demo 256 x 256 depths a frame on its 8-bit path. Under forced FSAA the
  * depth is the mean of the block's samples, the stencil index the
  * centremost sample's (above). 0, or non-zero (lost, no memory) */
 static int zs_rows(struct gl_context *c, u32 x0, u32 x1, u32 g0, u32 g1,
@@ -509,10 +512,11 @@ static int zs_rows(struct gl_context *c, u32 x0, u32 x1, u32 g0, u32 g1,
     centre_sample(dr->ms, &cx, &cy);
     while (g0 < g1) {
         u32 n = g1 - g0 < band ? g1 - g0 : band, r, k;
+        const u8 *base;
         zs_out(dr, x0, x1, g0, n, spitch);
-        if (gl_idle()) break;
+        if (!(base = gl_rb_wait((n << sy) * spitch))) break;
         for (r = 0; r < n; r++) {
-            const u8 *row = (const u8 *)gl_scr.staging.cpu + ((u64)(n - 1 - r) << sy) * spitch;
+            const u8 *row = base + ((u64)(n - 1 - r) << sy) * spitch;
             for (k = 0; k < w; k++) {
                 const u8 *blk = row + ((u64)k << sx) * ZS_BYTES;   /* the pixel's element (0, 0) */
                 GLfloat z;
@@ -725,7 +729,7 @@ int gl_fb_read_zs(struct gl_context *c, GLint x, GLint y, u32 w, u32 h, GLfloat 
     return zs_rows(c, r.x0, x1, g0, g1, rect_zs_row, &r);
 }
 
-/* a band of the staging buffer into the depth/stencil buffer at columns
+/* a band of the read-back buffer into the depth/stencil buffer at columns
  * [x0, x1), GL rows [g0, g0 + n): zs_out's copy the other way (Mesa
  * nv50_transfer.c nv50_m2mf_transfer_rect with a block-linear
  * destination: TILING_POSITION_OUT takes x in bytes) */
@@ -745,7 +749,7 @@ static void zs_in(struct gl_drawable *dr, u32 x0, u32 x1, u32 g0, u32 n, u32 spi
     pb_push(p, 0);
     while (done < rows) {
         u32 k = rows - done > 2047u ? 2047u : rows - done;
-        gpu_addr s = gl_scr.staging.gpu + (gpu_addr)done * spitch;
+        gpu_addr s = gl_rb_gpu() + (gpu_addr)done * spitch;
         pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN_HIGH, 2);
         pb_push(p, (u32)(s >> 32));
         pb_push(p, (u32)(dr->zeta.gpu >> 32));
@@ -830,9 +834,9 @@ void gl_fb_write_zs(struct gl_context *c, GLint bx0, GLint by0, GLint bx1, GLint
     band = zs_band(dr, spitch);
     while (g0 < g1) {
         u32 n = g1 - g0 < band ? g1 - g0 : band, r, k, ex, ey;
-        u8 *base = (u8 *)gl_scr.staging.cpu;
+        u8 *base;
         zs_out(dr, x0, x1, g0, n, spitch);
-        if (gl_idle()) break;
+        if (!(base = gl_rb_wait((n << sy) * spitch))) break;
         for (r = 0; r < n; r++) {
             u8 *rp = base + ((u64)(n - 1 - r) << sy) * spitch;
             memset(have, 0, w);
@@ -854,7 +858,7 @@ void gl_fb_write_zs(struct gl_context *c, GLint bx0, GLint by0, GLint bx1, GLint
         }
         (void)*(volatile u8 *)(base + ((u64)n << sy) * spitch - 1);     /* the rows land before the kick's write */
         zs_in(dr, x0, x1, g0, n, spitch);
-        if (gl_idle()) break;           /* the staging buffer is free for the next band */
+        if (gl_idle()) break;           /* the read-back buffer is free for the next band */
         g0 += n;
     }
 out:

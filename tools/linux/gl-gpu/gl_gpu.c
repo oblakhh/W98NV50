@@ -94,7 +94,8 @@
  * enums, so their scenes run here before their rows are added (rule 1).
  *
  * The struct gl_os here is the in-process core's: buffer objects from
- * nv50_bo_alloc (VRAM; block-linear kinds for the drawables), the channel
+ * nv50_bo_alloc (VRAM, block-linear kinds for the drawables; pinned host
+ * memory mapped through VFIO for GL_BO_SYSMEM, the read-back buffer), the channel
  * from tools/linux/bringup.c (pb_nv50_hwctx done, its ring-space wait
  * times out loudly) with every submission behind a BAR flush, fences
  * from the 3D class's query (pb_fence) waited for with nv50_fence_wait,
@@ -143,10 +144,10 @@ static int bo_alloc(void *ctx, u64 size, u32 memtype, u32 flags, struct gl_bo *o
     memset(&in, 0, sizeof in);
     in.size = size;
     in.align = 4096;
-    in.domain = NV50_BO_DOMAIN_VRAM;
+    in.domain = (flags & GL_BO_SYSMEM) ? NV50_BO_DOMAIN_SYSMEM : NV50_BO_DOMAIN_VRAM;
     in.memtype = memtype;
     in.layout = memtype ? NV50_BO_LAYOUT_BLOCK : NV50_BO_LAYOUT_PITCH;
-    in.flags = (flags & GL_BO_CPU) ? NV50_BO_FLAG_CPU_MAP : 0;
+    in.flags = ((flags & GL_BO_CPU) ? NV50_BO_FLAG_CPU_MAP : 0) | ((flags & GL_BO_SYSMEM) ? NV50_BO_FLAG_CONTIG : 0);
     if (nv50_bo_alloc(&core, &in, 0, &o) != NV50_OK || !(b = nv50_bo_lookup(&core, o.handle))) return 1;
     if ((flags & GL_BO_CPU) && !b->cpu) {
         nv50_bo_free(&core, o.handle, 0, 0);

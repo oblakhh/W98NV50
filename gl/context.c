@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * context.c - the process's screen, contexts, drawables, the current
- * context, kicks and fences, the vertex ring
- * (docs/history/plans/opengl-plan.md 4.3, 4.7).
+ * context, kicks and fences, the vertex ring, the read-back buffer
+ * (docs/history/plans/opengl-plan.md 4.3, 4.7; gl/design.md 3).
  *
  * The fixed buffers are sized and initialised as the HAL does
  * (hal32/d3d/hw.c d3dhw_ready: pushbuf/g3d.h sizes, g3d_init with the four
@@ -12,6 +12,9 @@
  */
 #include "gl_int.h"
 #include "dxtc.h"
+#include "pb_nv50.h"
+#include "hw/nv50_3d.h"
+#include "nv50_classes.h"
 
 struct gl_screen gl_scr;
 struct gl_context *gl_cur;
@@ -44,6 +47,7 @@ static void screen_free(void)
     bo_drop(&gl_scr.cb);
     bo_drop(&gl_scr.ring);
     bo_drop(&gl_scr.staging);
+    bo_drop(&gl_scr.rback);
     gl_free(gl_scr.progs);
     gl_scr.progs = NULL;
     gl_tex_close();                     /* every buffer still waiting for its fence (the GPU is idle or lost) */
@@ -77,6 +81,18 @@ int gl_drv_open(const struct gl_os *os)
         !(gl_scr.progs = (struct gl_prog *)gl_alloc(GL_MAX_PROGS * sizeof(struct gl_prog)))) {
         screen_free();
         return 1;
+    }
+    /* the read-back buffer: the CPU reads VRAM through BAR1 at about 3 MB/s
+     * in the guest (docs/hw/card.md "MMIO quirks"), system memory at the
+     * memory's speed; M2MF writes it at 2.9 GB/s (docs/hw/3d.md
+     * "Bandwidth"). Without one (no contiguous pages, an old core) the
+     * read-backs read the staging buffer */
+    if (gl_scr.os.bo_alloc(gl_scr.os.ctx, GL_STAGING_SIZE, 0, GL_BO_CPU | GL_BO_SYSMEM, &gl_scr.rback) ||
+        !gl_scr.rback.cpu) {
+        if (gl_scr.rback.handle) gl_scr.os.bo_free(gl_scr.os.ctx, &gl_scr.rback);
+        memset(&gl_scr.rback, 0, sizeof gl_scr.rback);
+        gl_log("read-back buffer (%u KiB of system memory): none; read-backs read VRAM through BAR1",
+               GL_STAGING_SIZE >> 10);
     }
     b.code = gl_scr.code.gpu;
     b.tls = gl_scr.tls.gpu;
@@ -227,6 +243,42 @@ int gl_idle(void)
     u32 seq = gl_kick();
     if (!seq) return 1;
     return gl_wait(seq);
+}
+
+/* ------------------------------------------------------------ read-backs */
+
+gpu_addr gl_rb_gpu(void)
+{
+    return gl_scr.rback.handle ? gl_scr.rback.gpu : gl_scr.staging.gpu;
+}
+
+u8 *gl_rb_cpu(void)
+{
+    return (u8 *)(gl_scr.rback.handle ? gl_scr.rback.cpu : gl_scr.staging.cpu);
+}
+
+u8 *gl_rb_wait(u32 bytes)
+{
+    u64 t0 = gl_scr.os.time_us(gl_scr.os.ctx);
+    int r = gl_idle();
+    gl_scr.st_rb++;
+    GL_STAT_ADD(gl_scr.st_rb_kb, gl_scr.st_rb_b, bytes);
+    gl_scr.st_rb_us += gl_scr.os.time_us(gl_scr.os.ctx) - t0;
+    return r ? NULL : gl_rb_cpu();
+}
+
+const u8 *gl_staging_fetch(u32 bytes)
+{
+    struct pb *p = gl_scr.pb;
+    if (gl_scr.rback.handle && bytes) {
+        /* a linear copy of whole 4 KiB lines (the two buffers are the same
+         * size); the 2D engine's writes land first */
+        u32 lines = (bytes + 4095u) >> 12;
+        pb_space(p, 2 + PB_NV50_M2MF_RECT_WORDS);
+        pb_method1(p, NV50_SUBCH_3D, NV50_3D_GRAPH_SERIALIZE, 0);
+        pb_nv50_m2mf_rect(p, gl_scr.rback.gpu, 4096u, 0, gl_scr.staging.gpu, 4096u, 0, 4096u, lines, 1);
+    }
+    return gl_rb_wait(bytes);
 }
 
 /* ------------------------------------------------------------ the vertex ring */
@@ -381,6 +433,10 @@ void gl_drv_context_destroy(struct gl_context *c)
                (u32)(us[GL_WS_FINISH] / 1000u), gl_scr.st_wait[GL_WS_OTHER], (u32)(us[GL_WS_OTHER] / 1000u));
         gl_log("glFinish found %u K words not kicked yet, and %u kicked batches of %u K words not done", gl_scr.st_fin_unk_k,
                gl_scr.st_fin_busy, gl_scr.st_fin_busy_k);
+        if (gl_scr.st_rb)
+            gl_log("read back so far: %u bands of %u KiB %s, %u ms from their waits to their data", gl_scr.st_rb,
+                   gl_scr.st_rb_kb, gl_scr.rback.handle ? "into system memory" : "read through BAR1",
+                   (u32)(gl_scr.st_rb_us / 1000u));
     }
     if (c->stat.tc_kt || c->stat.tc_t)  /* images given uncompressed into S3TC levels (texcomp.c) */
         gl_log("context encoded %u K texels into S3TC blocks in %u ms (with their upload)", c->stat.tc_kt,

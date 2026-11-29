@@ -125,7 +125,7 @@ static void rb_row(void *ctx, u32 r, const u8 *src)
 {
     struct rb_rows *k = (struct rb_rows *)ctx;
     u32 n;
-    memcpy(k->line, src, k->bytes);     /* one pass over BAR1 */
+    memcpy(k->line, src, k->bytes);     /* one pass (BAR1 without a read-back buffer) */
     if (gl_th_block(k->hw) == 1) {
         memcpy(k->img + (u64)r * k->pitch, k->line, k->w * gl_th_bytes(k->hw));
         return;

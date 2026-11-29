@@ -61,7 +61,7 @@
  * fence of its last use (hal32/d3d/hw.c's scheme) */
 #define GL_RING_SIZE   (16u << 20)
 #define GL_RING_SEGS        4u
-#define GL_STAGING_SIZE (2u << 20)  /* glReadPixels in bands of this */
+#define GL_STAGING_SIZE (2u << 20)  /* glReadPixels in bands of this (the read-back buffer's size too) */
 
 /* ------------------------------------------------------------ vertices */
 
@@ -767,6 +767,11 @@ struct gl_screen {
     int open, lost;
     struct pb *pb;
     struct gl_bo code, tls, stack, txc, cb, ring, staging;
+    /* the read-back buffer: GL_STAGING_SIZE of system memory, cached for
+     * the CPU, that M2MF writes what the CPU reads back (and reads what the
+     * CPU merged, gl_fb_write_zs); handle 0 when the shell gave none (the
+     * CPU then reads the VRAM staging buffer through BAR1). gl_rb_* */
+    struct gl_bo rback;
     u32 last_seq;                   /* the last kick's fence */
     struct gl_context *owner;       /* the context whose state the channel has */
     struct gl_drawable *fb;         /* the drawable whose buffers are bound */
@@ -789,6 +794,8 @@ struct gl_screen {
                                      * alignment to 256 bytes) */
     u32 st_fin_unk_k, st_fin_unk;   /* at glFinish: words not kicked yet */
     u32 st_fin_busy, st_fin_busy_k, st_fin_busy_w;   /* ... kicked batches whose fence had not passed, and their words */
+    u32 st_rb, st_rb_kb, st_rb_b;   /* read-backs (gl_rb_wait: bands the CPU read) and their bytes */
+    u64 st_rb_us;                   /* ... the time from each band's wait to its data */
     u32 kick_cur, kick_ib;          /* the pushbuffer's cur and ib_put after the last kick (or the open) */
     struct { u32 seq, words; } kh[GL_KH_N];          /* the last kicks: fence and command words (glFinish's look) */
     u32 kh_next;                    /* kicks recorded */
@@ -911,6 +918,21 @@ u32  gl_kick(void);
 /* wait for fence seq; a timeout marks the screen lost (rule 7) */
 int  gl_wait(u32 seq);
 int  gl_idle(void);                 /* kick and wait */
+/* Read-backs (design.md 3): where M2MF writes the CPU's copy of a band
+ * (and reads it back from, gl_fb_write_zs): the read-back buffer in
+ * system memory, else the VRAM staging buffer */
+gpu_addr gl_rb_gpu(void);
+/* the CPU's view of it once gl_rb_wait returned */
+u8  *gl_rb_cpu(void);
+/* after an M2MF copy of `bytes` into gl_rb_gpu was queued: kick, wait, the
+ * statistics; gl_rb_cpu, or NULL when the channel is lost */
+u8  *gl_rb_wait(u32 bytes);
+/* after a 2D-engine copy of `bytes` into the VRAM staging buffer was
+ * queued (the 2D engine writes system memory at 60 MB/s, docs/hw/2d.md
+ * "Bandwidth"): GRAPH_SERIALIZE and an M2MF copy of them into the
+ * read-back buffer, then gl_rb_wait; the staging buffer's bytes at the
+ * returned address, NULL when the channel is lost */
+const u8 *gl_staging_fetch(u32 bytes);
 /* n vertices of the ring for the CPU to write: the first vertex's index,
  * *cpu its address; ~0u if the ring cannot give them (lost) */
 u32  gl_ring_alloc(u32 n, void **cpu);

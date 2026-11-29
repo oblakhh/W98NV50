@@ -656,6 +656,7 @@ static int bo_alloc(void *ctx, u64 size, u32 memtype, u32 flags, struct gl_bo *o
     memset(out, 0, sizeof *out);
     if ((f->fail_bo && f->nbo_calls >= (u32)f->fail_bo) || nbos == sizeof bos / sizeof bos[0]) return 1;
     if (f->fail_kind && memtype == f->fail_kind) return 1;
+    if (flags & f->fail_flags) return 1;
     b = &bos[nbos++];
     b->cpu = (u8 *)calloc(1, (size_t)size);
     if (!b->cpu) return 1;

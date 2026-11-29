@@ -182,7 +182,7 @@ is in `docs/open-points.md`, "OpenGL".
 | `gl_os.h` | what gl/ needs from its host: memory, log, buffer objects, the channel and fences, time, the front present, the tab's forced anisotropy and FSAA, free VRAM, options |
 | `gl_int.h` | internal structures: the screen, contexts, drawables, state (each field with its attribute group), texture objects, the vertex layouts, sizes and limits, the files' hooks (`design.md` 2) |
 | `glapi.h` | GL 1.1 types and every GL 1.1 enum value (checked against Mesa's `GL/gl.h` by `make gen-check`) |
-| `context.c` | the process's screen, contexts, drawables, the current context, kicks and fences, the vertex ring; the files' context init and fini, `gl_drv_share` |
+| `context.c` | the process's screen, contexts, drawables, the current context, kicks and fences, the vertex ring, the read-back buffer; the files' context init and fini, `gl_drv_share` |
 | `state.c` | the state tracker: GL 1.1's per-fragment and rasterisation state with its initial values, the dirty groups; the stipples, `glLogicOp`, `glEdgeFlag` and their `glGet` values |
 | `get.c` | `glGet*`: its own state, `caps.c`'s limits, then the files' getters |
 | `caps.c` | what is reported, each row with its scene; the strings |

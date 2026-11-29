@@ -223,8 +223,21 @@ reclaims its channel and buffers (section 4).
   fence of its last use; taking a segment that the batch not yet kicked
   uses kicks first (the HAL's scheme). It is also the staging area of
   texture uploads (bands of up to 1 MiB).
-- **The read-back staging buffer**: 2 MiB of VRAM, read through BAR1 by
-  `glReadPixels` in bands.
+- **The staging buffer**: 2 MiB of VRAM, the 2D engine's pitch-linear
+  destination when a read-back copies the colour buffer or a texture
+  level out in bands (and the CPU's source through BAR1 when there is no
+  read-back buffer).
+- **The read-back buffer**: 2 MiB of system memory (`GL_BO_SYSMEM`:
+  pinned, physically contiguous, snooped), cached for the CPU, where
+  M2MF writes every band the CPU reads back: the depth/stencil rows
+  straight from the buffer, a colour or texel band from the staging
+  buffer after `GRAPH_SERIALIZE` (`gl_staging_fetch`; the 2D engine
+  writes system memory at only 60 MB/s, M2MF at 2.9 GB/s,
+  `docs/hw/3d.md` "Bandwidth"); `gl_fb_write_zs` merges its rows there
+  and M2MF copies them back. The CPU reads VRAM through BAR1 one bus
+  read at a time (`docs/hw/card.md` "MMIO quirks"), system memory at
+  the memory's speed (section 11). Without one (no contiguous pages:
+  the open logs it) the CPU reads the staging buffer as before.
 - **Per drawable** (a window with a pixel format): a block-linear colour
   buffer (kind 0x70) in the desktop's format (`BGRA8_UNORM` at 32 bpp,
   `B5G6R5_UNORM` at 16 bpp) and a Z32_FLOAT depth buffer with 8 bits of
@@ -330,7 +343,7 @@ lists and `glGet`. Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` 
 | `glShadeModel(GL_FLAT)` | a bit of the pixel key (`ffps_key.flat`): the colours are flat inputs of the pixel program, from the provoking vertex by `PROVOKING_VERTEX_LAST`. The hardware's `SHADE_MODEL` FLAT alone holds the colour at the provoking vertex's c / w, wrong under perspective (`docs/hw/3d.md`; scene `basic/flat-clip`, 2026-11-17) |
 | `GL_DITHER` (on by default) | at 16 bpp the generators' ordered dither, as Direct3D's `DITHERENABLE`; nothing at 32 bpp |
 | `glDrawBuffer(GL_FRONT)` (and `FRONT_LEFT`, `LEFT`, `FRONT_AND_BACK`) | drawing goes to the back buffer and `glFlush`/`glFinish` present it through `gl_os.front` when something was sent since the last time; `GL_BACK_LEFT`/`GL_BACK_RIGHT` are the back buffer (no stereo formats) |
-| `glReadPixels` | colour: kick, a 2D-engine copy of the rectangle into the staging buffer, wait, the CPU converts, applies the transfer operations and packs it by the pack state (the pixel core, below). Depth and stencil: rows of the Z32_S8_X24 buffer copied out by M2MF after `GRAPH_SERIALIZE` (the 2D engine has no format for it; on the card the depth float is in bytes 0-3 and the stencil in byte 4), depths scaled, biased, clamped and converted by table 4.7, stencil indices shifted, offset, mapped and masked, also packed as `GL_BITMAP` |
+| `glReadPixels` | colour: kick, a 2D-engine copy of the rectangle into the staging buffer and M2MF's into the read-back buffer (section 3), wait, the CPU converts, applies the transfer operations and packs it by the pack state (the pixel core, below). Depth and stencil: rows of the Z32_S8_X24 buffer copied out by M2MF into the read-back buffer after `GRAPH_SERIALIZE` (the 2D engine has no format for it; on the card the depth float is in bytes 0-3 and the stencil in byte 4), depths scaled, biased, clamped and converted by table 4.7, stencil indices shifted, offset, mapped and masked, also packed as `GL_BITMAP` |
 | Display lists (`glNewList` ... `glCallList`) | no hardware form: a list records the commands and replays them through the same `gli_` functions (section 7) |
 | `glHint` | the five GL 1.1 targets are kept and none is followed (fog per pixel, perspective-correct interpolation); a mode not followed is logged once a target |
 
@@ -384,8 +397,9 @@ lists and `glGet`. Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` 
 - `glCopyTexImage1D/2D`, `glCopyTexSubImage1D/2D` (3.8.2): after the
   forced-FSAA resolve and `GRAPH_SERIALIZE`. The read-back path, for any
   base format and with the transfer operations: the rectangle copied by
-  the 2D engine into the staging buffer in bands, made RGBA as
-  `glReadPixels` does, written into the level as an upload's rows. The
+  the 2D engine into the staging buffer in bands and by M2MF into the
+  read-back buffer, made RGBA as `glReadPixels` does, written into the
+  level as an upload's rows. The
   blit path, for RGB and RGBA storage under an identity transfer from a
   32-bpp drawable: one 2D blit from the colour buffer into the level with
   `DV_DY` -1 from the top row, `ORIGIN_CENTER`, the destination
@@ -396,7 +410,7 @@ lists and `glGet`. Under `GL_LIGHT_MODEL_TWO_SIDE` the key's `FFVS_GLL_TWOSIDE` 
   leave their texels as they were. A depth level copies the depth buffer
   (below).
 - `glGetTexImage` (6.1.4): the level copied raw by the 2D engine into the
-  staging buffer in bands, made RGBA by table 6.1 (a luminance is the
+  staging buffer in bands (and by M2MF into the read-back buffer), made RGBA by table 6.1 (a luminance is the
   group's R, as Mesa reads 6.1.4) and packed under the pack state,
   without pixel transfer (6.1.4 applies none); a depth level is read as
   depths (below). `glGetTexLevelParameter`
@@ -1456,8 +1470,8 @@ against GL 1.1 2.13.1 in doubles, the two-sided keys and
 vertex pipeline against the generated vertex program (section 5), the
 pixel core against a reference written from 3.6 and 4.3.2
 (`test_gl_pixel`, 559 checks, also the raster position and the pixel
-commands over the fake channel) and `glReadPixels` (`test_gl_read`, 724
-checks), the texture image commands (`test_gl_teximage`, 150 checks:
+commands over the fake channel) and `glReadPixels` (`test_gl_read`, 1448
+checks: with the read-back buffer and again without one), the texture image commands (`test_gl_teximage`, 150 checks:
 `glCopyTex*` into the six storages at 32 and 16 bpp by both paths,
 `glGetTexImage`, `glGetTexLevelParameter`, proxies, priorities,
 residency, the 1D enable; `test_gl_tex` 6832 checks), the

@@ -30,6 +30,7 @@ static u32 setup_opts;              /* gl_os.options of the next setup (GL_OPT_*
 static u32 setup_fsaa;              /* gl_os.fsaa's answer for the next setup (G11) */
 static u64 setup_vram;              /* gl_os.vram_free's answer for the next setup; 0: unknown */
 static u32 setup_fail_kind;         /* bo_alloc of this kind fails in the next setup (fake.h fail_kind) */
+static u32 setup_fail_flags;        /* bo_alloc with these GL_BO_* flags fails in the next setup (fake.h fail_flags) */
 static u32 setup_samples;           /* the drawable's desc.samples (a pixel format's; docs/history/plans/msaa-plan.md WP2) */
 static u32 setup_units;             /* gl_os.tex_units of the next setup (gl32's GlTexUnits; 0: none) */
 
@@ -42,6 +43,7 @@ static __inline int setup(u32 w, u32 h, u32 color, u32 depth, u32 stencil)
     F.fsaa = setup_fsaa;
     F.vram_free = setup_vram;
     F.fail_kind = setup_fail_kind;
+    F.fail_flags = setup_fail_flags;
     if (getenv("GL_TEST_ECHO")) F.echo = 1;
     if (gl_drv_open(&F.os)) return 1;
     d.width = w;

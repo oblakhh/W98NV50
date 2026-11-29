@@ -2,10 +2,12 @@
 /* test_gl_read.c - glReadPixels and the copy out on the host: the fake
  * channel carries out the 3D clears, the 2D blits and M2MF's copies
  * (fake.h), so a picture made of scissored clears comes back through the
- * block-linear buffer, the staging copy, the y flip and the pack
- * conversion of every colour format and both types under every alignment;
- * depths and stencil indices (G9) through the Z32_S8_X24 buffer in every
- * type; gl_drv_present copies rectangles to a pitch-linear surface. */
+ * block-linear buffer, the staging copy, the read-back buffer, the y flip
+ * and the pack conversion of every colour format and both types under
+ * every alignment; depths and stencil indices (G9) through the
+ * Z32_S8_X24 buffer in every type; gl_drv_present copies rectangles to a
+ * pitch-linear surface. Run with the read-back buffer in system memory
+ * and again without one (the staging buffer read as before). */
 #include "gltest.h"
 
 static const GLubyte pal[6] = { 0, 32, 64, 96, 128, 255 };
@@ -26,6 +28,22 @@ static int stored(int v, int bits)
     if (!bits) return 255;
     if (bits == 8) return v;
     return (q * 255 * 2 + max) / (2 * max);
+}
+
+/* the read-back buffer: in system memory with GL_BO_SYSMEM, or none when
+ * the shell gives none (gl_rb_gpu then the VRAM staging buffer) */
+static void rback_ok(void)
+{
+    u32 kind = 0, fl = 0;
+    u64 sz = 0;
+    if (setup_fail_flags & GL_BO_SYSMEM) {
+        CHECK(!gl_scr.rback.handle && gl_rb_gpu() == gl_scr.staging.gpu);
+        CHECK(strstr(F.last_line, "read-back") != NULL || F.lines > 0);
+    } else {
+        CHECK(gl_scr.rback.handle && gl_rb_gpu() == gl_scr.rback.gpu && gl_rb_cpu() == (u8 *)gl_scr.rback.cpu);
+        CHECK(fake_bo_info(gl_scr.rback.gpu, &kind, &fl, &sz) == 0 && (fl & GL_BO_SYSMEM) && (fl & GL_BO_CPU) && !kind &&
+              sz == GL_STAGING_SIZE);
+    }
 }
 
 static void paint(int w, int h)
@@ -60,6 +78,7 @@ static void run(u32 color)
     setup_opts = GL_OPT_EXT_TEST;
     CHECK(setup((u32)w, (u32)h, color, 24, 8) == 0);
     setup_opts = 0;
+    rback_ok();
     bits[0] = bits[2] = color == GL_DRV_COLOR_B5G6R5 ? 5 : 8;
     bits[1] = color == GL_DRV_COLOR_B5G6R5 ? 6 : 8;
     bits[3] = color == GL_DRV_COLOR_B5G6R5 ? 0 : 8;
@@ -292,6 +311,7 @@ static void run_zs(u32 color)
     int w = 37, h = 23, x, y;
     u32 t, a, fmt, m2mf;
     CHECK(setup((u32)w, (u32)h, color, 24, 8) == 0);
+    rback_ok();
     paint_zs(w, h);
     /* Quake III's two: one depth as a float (flares), every stencil index as
      * bytes (r_measureOverdraw) */
@@ -497,5 +517,11 @@ int main(void)
     run_zs(GL_DRV_COLOR_B5G6R5);
     run_fresh(GL_DRV_COLOR_BGRA8);
     run_fresh(GL_DRV_COLOR_B5G6R5);
+    setup_fail_flags = GL_BO_SYSMEM;    /* no read-back buffer: the staging buffer read as before */
+    run(GL_DRV_COLOR_BGRA8);
+    run(GL_DRV_COLOR_B5G6R5);
+    run_zs(GL_DRV_COLOR_BGRA8);
+    run_zs(GL_DRV_COLOR_B5G6R5);
+    setup_fail_flags = 0;
     return done("test_gl_read");
 }

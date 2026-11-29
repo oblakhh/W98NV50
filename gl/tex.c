@@ -947,6 +947,7 @@ int gl_tex_get_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, gl_tex_get_fn row
     struct pb *p = gl_scr.pb;
     struct g3d_tex_level lv;
     u32 off = gl_tex_level_of(t, fc, l, &lv), ppb = f->bpb / f->cpb, spitch, band, y0, n, r;
+    const u8 *base;
     spitch = (lv.bx * f->bpb + 63u) & ~63u;
     band = GL_STAGING_SIZE / spitch;
     /* a slice of a 3D level is the source at its offset, layer 0 (a source
@@ -959,8 +960,8 @@ int gl_tex_get_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, gl_tex_get_fn row
         pb_nv50_2d_surface(p, 0, gl_scr.staging.gpu, spitch, lv.bx * ppb, n, f->copy);
         pb_nv50_2d_surface_tiled3d(p, 1, t->bo.gpu + off, lv.tile_mode, lv.depth, 0, lv.bx * ppb, lv.by, f->copy);
         pb_nv50_2d_blit(p, 0, 0, lv.bx * ppb, n, 0, y0);
-        if (gl_idle()) return 1;
-        for (r = 0; r < n; r++) row(ctx, y0 + r, (const u8 *)gl_scr.staging.cpu + (u64)r * spitch);
+        if (!(base = gl_staging_fetch(n * spitch))) return 1;
+        for (r = 0; r < n; r++) row(ctx, y0 + r, base + (u64)r * spitch);
     }
     return 0;
 }

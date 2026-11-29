@@ -256,7 +256,8 @@ companions.
 **System memory** (`NV50_BO_DOMAIN_SYSMEM`). `os_pinned_alloc` asks
 `_PageAllocate(PG_SYS, PAGEFIXED | PAGECONTIG)`; the core maps only
 physically contiguous system memory, at aperture 2 in the GPU VM. The HAL
-uses it for the 16-bit Z buffer's staging buffer and twin.
+uses it for the 16-bit Z buffer's staging buffer and twin, the OpenGL ICD
+for its read-back buffer (`gl/design.md` section 3).
 
 **How ring 3 gets pointers.** On Win9x, what a VxD maps with
 `_MapPhysToLinear` or allocates with `_PageAllocate(PG_SYS)` lies in the
