@@ -251,7 +251,7 @@ only; 7 = everything also on COM1.)
 
 For test sessions in which a developer's machine drives the PC over the
 LAN (starting programs, copying files, typing, screenshots), a separate
-tool exists, nvagent, in its own repository; it is not part of the
+tool exists, RCAGENT, in its own repository; it is not part of the
 driver and not in this kit. It sends everything in clear text: use it
 only on your own network, and only when a developer asks for it.
 

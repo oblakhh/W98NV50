@@ -12,7 +12,7 @@
 # the VxD from its own folder), the VM test tools (they log to port 0xE9,
 # which nothing reads on a PC), nv50cpl.reg (its Class\Display\0002 is
 # the VM's key; the INF registers the tab on any machine), and the
-# remote-control tools (the nvagent repository; inputtest, their check).
+# remote-control tools (the rcagent repository; inputtest, their check).
 set -e
 cd "$(dirname "$0")/.."
 B=build/win98
