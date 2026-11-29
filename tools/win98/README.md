@@ -48,7 +48,7 @@ only.
 | `glprobe/` | what Windows 98's `OPENGL32.DLL` and GDI offer an OpenGL ICD, read-only; lines also in `C:\GLPROBE.TXT` | yes |
 | `xmmtest/` | SSE state across task switches (exit code 0 = all good) | yes |
 | `dispprobe/` | where the VBE display start lives and how vertical blank looks (registers around VBE 4F07, the line counter, port 3DA); answered for the VM's VBIOS, in the kit for a PC's | yes |
-| `inputtest/` | what DirectInput 5 and the window messages receive: a window plus a DirectInput keyboard and mouse (exclusive foreground by default, `/kbd` and `/mouse ex\|nonex\|off`), every key (DIK = scan code), mouse delta and button, the window's messages and the cursor position for N seconds (default 30), to the log and `C:\INPUTTEST.LOG`; DINPUT.DLL bound at run time. The check of nvagent's input VxD | as `INPTEST.EXE` in `out/bench` only |
+| `inputtest/` | what DirectInput 5 and the window messages receive: a window plus a DirectInput keyboard and mouse (exclusive foreground by default, `/kbd` and `/mouse ex\|nonex\|off`), every key (DIK = scan code), mouse delta and button, the window's messages and the cursor position for N seconds (default 30), to the log and `C:\INPUTTEST.LOG`; DINPUT.DLL bound at run time. The check of rcagent's input VxD rcinput.vxd | as `INPTEST.EXE` in `out/bench` only |
 | `nvlog/` | the VxD's log ring into a file (below) | yes |
 | `nvset/` | the driver's settings from the command line (below) | yes |
 | `iniset/` | one key of an INI file (SYSTEM.INI `[display]` for a test boot) | |
@@ -62,9 +62,9 @@ only.
 | `exports/win98se/*.txt` | the Win98 SE export lists (KERNEL32, USER32, GDI32, ADVAPI32, MSVCRT, DDRAW; 5825 names), the import audit's authority (docs/toolchain.md "Import audit tool") | |
 | `common/` | `tlog.h`, `tlog16.h` (above) | |
 
-The remote-control agent `nvagent` and its input VxD `nvinput.vxd` are in
+The remote-control agent `rcagent` and its input VxD `rcinput.vxd` are in
 their own repository (docs/tools.md "Remote control");
-`tools/remote/nvremote.py` runs its host client.
+`tools/remote/rcremote.py` runs its host client.
 
 ## Notes on single programs
 

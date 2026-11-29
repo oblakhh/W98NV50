@@ -31,7 +31,7 @@
  *                         HAL reads LockOff, LockHoldMs, LockTest at the
  *                         next DriverInit or ContextCreate)
  *   haltest role ROLE ... one child (below), also to start from outside:
- *                         `role kill` for nvagent's kill
+ *                         `role kill` for rcagent's kill
  *
  * The parent starts children of itself (CreateProcessA), synchronises
  * them with named events and sums their exit codes (each child's failure

@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * inputtest.exe - what a DirectInput game sees of injected input
- * (the nvagent repository's host/README.md "Input through nvinput.vxd";
- * nvagent and nvinput.vxd moved there on 2026-11-18).
+ * (the rcagent repository's docs/design.md "rcinput.vxd", its input VxD).
  *
  *   inputtest [seconds] [/kbd ex|nonex|off] [/mouse ex|nonex|off] [/log FILE]
  *
@@ -20,12 +19,12 @@
  * acquired only while the window is in the foreground (DISCL_FOREGROUND);
  * the log says when. The last line counts what arrived. Lines go where
  * the test tools' go (common/tlog.h: port 0xE9 in the VM, nv50core.vxd's
- * ring on a PC) and to FILE (default C:\INPUTTEST.LOG, for `nvremote get`),
+ * ring on a PC) and to FILE (default C:\INPUTTEST.LOG, for `rcremote get`),
  * with milliseconds since the start.
  *
  * The question it answers: does DirectInput see keybd_event's keys (no,
- * expected on Win9x) and nvinput.vxd's (yes, expected)? Run it, bring it
- * to the front (nvremote focus inputtest), send keys both ways, read the
+ * expected on Win9x) and rcinput.vxd's (yes, expected)? Run it, bring it
+ * to the front (rcremote focus inputtest), send keys both ways, read the
  * log.
  *
  * CRT-free like the other tools; DINPUT.DLL is bound at run time
@@ -124,7 +123,7 @@ static void acquire(LPDIRECTINPUTDEVICEA d, int *state, const char *name)
         *state = 1;
     } else if (*state != (int)hr) {
         say("dinput %s: Acquire failed, hr %08lx%s", name, hr,
-            GetForegroundWindow() == win ? "" : " (not the foreground window: nvremote focus inputtest)");
+            GetForegroundWindow() == win ? "" : " (not the foreground window: rcremote focus inputtest)");
         *state = (int)hr;
     }
 }

@@ -4,7 +4,7 @@
  * program: for copies inside the guest (a CD to a hard disk) without
  * XCOPY, which on Windows 98 is a DOS stub (XCOPY32.EXE too) and opens a
  * DOS box, and in the VM a DOS box can hit its video BIOS fault
- * (docs/open-points.md). nvagent's PUT reopens the file for every chunk,
+ * (docs/open-points.md). rcagent's PUT reopens the file for every chunk,
  * which on FAT32 slows down with the file's size; this copies in one go.
  *
  *   WCOPY SRC DST     SRC a file: copied to DST (a file name, or an

@@ -114,10 +114,10 @@ static void put_line(HANDLE f, const char *fmt, ...)
  * WM_ENDSESSION while a console program runs, its console being a
  * WINOLDAP window like a DOS box's, which asks the user (an answer
  * nobody sees when the console is hidden). So a /follow started hidden
- * (nvagent's run --hidden, a shortcut's SW_HIDE) gives its console up at
+ * (rcagent's run --hidden, a shortcut's SW_HIDE) gives its console up at
  * once, and one with a console gives it up when Windows first asks to end
  * the session. An invisible window says yes to WM_QUERYENDSESSION and
- * stops at WM_ENDSESSION (and WM_CLOSE, nvagent's kill), and the
+ * stops at WM_ENDSESSION (and WM_CLOSE, rcagent's kill), and the
  * console's events (Ctrl+C, Ctrl+Break, close, logoff, shutdown) stop it
  * too: the lines up to then, a last line with the reason, the file
  * closed, the process gone. The console handler runs on a thread of its

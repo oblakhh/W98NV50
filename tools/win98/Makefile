@@ -67,8 +67,8 @@ $(OUT)/xmmtest/xmmtest.exe: xmmtest/xmmtest.c $(TLOG)
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# What DirectInput sees (the nvagent repository's host/README.md, its input
-# VxD's checks): a DirectInput keyboard and mouse in exclusive foreground mode, and the window messages, logged
+# What DirectInput sees (the rcagent repository's docs/design.md, its input
+# VxD rcinput.vxd): a DirectInput keyboard and mouse in exclusive foreground mode, and the window messages, logged
 # for N seconds (TLOG and a file). DINPUT.DLL is bound at run time (no
 # Win98 SE export list for it); libdinput.a gives only the data formats.
 inputtest: $(OUT)/inputtest/inputtest.exe
