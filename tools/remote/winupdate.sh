@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # winupdate.sh HOST KEYFILE - put the current build's driver files on a PC that runs
-# nvagent (the nvagent repository, through the shim tools/remote/nvremote.py)
+# rcagent (the rcagent repository, through the shim tools/remote/rcremote.py)
 # and restart it into them. BUILD=DIR takes the
 # files from another build directory (default build/win98), e.g. an older commit's
 # worktree for an A/B comparison.
@@ -10,7 +10,7 @@
 # that differs from build/win98 goes to C:\NVUPD\ and into C:\WINDOWS\WININIT.INI's
 # [rename] section, which Windows' WININIT.EXE carries out at the next boot before
 # anything loads them. The same files go into C:\NVLEGACY\ (the kit's folder, not in
-# use). Then `nvremote reboot`, a wait for the agent (up to 5 minutes), and a check
+# use). Then `rcremote reboot`, a wait for the agent (up to 5 minutes), and a check
 # that the PC now has the build's files.
 #
 # Refuses while an NVLOG.EXE runs: a console program holds up Windows' shutdown for
@@ -18,7 +18,7 @@
 # since 2026-11-15, older copies do not). Exit 0 when the PC came back with the files.
 cd "$(dirname "$0")/../.." || exit 1
 [ $# -eq 2 ] || { echo "usage: $0 HOST KEYFILE" >&2; exit 2; }
-R="python3 tools/remote/nvremote.py --host $1 --key $2 --timeout 30"
+R="python3 tools/remote/rcremote.py --host $1 --key $2 --timeout 30"
 B=${BUILD:-build/win98}
 T=tmp/winupdate
 mkdir -p $T
@@ -26,7 +26,7 @@ FILES="drv16/nv50.drv:NV50.DRV vxd/nv50core.vxd:NV50CORE.VXD hal32/nv50hal.dll:N
 
 $R ping >/dev/null || { echo "winupdate: the agent does not answer"; exit 1; }
 if $R ps | grep -q -i 'NVLOG'; then
-  echo "winupdate: NVLOG.EXE runs on the PC: stop it first (nvremote kill PID)"; exit 1
+  echo "winupdate: NVLOG.EXE runs on the PC: stop it first (rcremote kill PID)"; exit 1
 fi
 ini=$T/WININIT.INI
 # Another update may already be staged for the next boot (e.g. a sound driver's

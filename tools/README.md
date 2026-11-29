@@ -15,18 +15,18 @@ the families are used together is in
 | [`gen/`](gen/README.md) | generators of committed files, the toolchain checks (Open Watcom subset, api.h layout, PE and NE audits, post-link fixes, the version), the cross-checks against `ref/` | Linux | Open Watcom, MinGW for their checks; `ref/` for the cross-checks |
 | [`simgpu/`](simgpu/README.md) | a software model of the G92 the core's integration tests run against | Linux | nothing |
 | [`linux/`](linux/README.md) | `nv50tool`, `gl-gpu` and the hardware test sequence over VFIO; nouveau reference dumps and traces; `gl-ref` on the host's Mesa; `glstrings.py` | Linux | the card on vfio-pci (or nouveau for the references); `gl-ref` and `glstrings.py` need no card |
-| [`vm/`](vm/README.md) | host setup, card switching, the Windows 98 VM: start, drive, deploy, test loop, screen capture | Linux | the card, the VM; optional: a capture device, a webcam, nvagent |
+| [`vm/`](vm/README.md) | host setup, card switching, the Windows 98 VM: start, drive, deploy, test loop, screen capture | Linux | the card, the VM; optional: a capture device, a webcam, rcagent |
 | [`capture/`](capture/README.md) | judging capture frames: glitch watching, image diff | Linux | optional: a capture device and capd |
 | [`win98/`](win98/README.md) | the guest test programs, `nvlog`, `nvset`, probes and helpers | Windows 98 (the VM or a PC) | `make win98` |
 | [`dos/`](dos/README.md) | DOS programs: the PCI bus, VGA and VBE modes, a DOS game's timing and flips | DOS, a DOS box | Open Watcom to build; a PC or the VM to run |
-| [`remote/`](remote/README.md) | the shim for nvagent's client, `winupdate.sh` | Linux | the nvagent repository; a PC or VM running the agent |
+| [`remote/`](remote/README.md) | the shim for rcagent's client, `winupdate.sh` | Linux | the rcagent repository; a PC or VM running the agent |
 
 **Optional parts.** The tools that need hardware beyond the card are
 optional for a new setup: the capture tools (`tools/vm/capd.py`,
 `capview.sh`, `capshot.py`, `tools/capture/`) need a capture device on
 the card's digital output, `camshot.sh` a webcam, `dosbox-rt.sh`'s
 picture check a capture device (`DOSBOX_PICTURE=0` without), the remote
-tools the nvagent repository and a guest or PC running it,
+tools the rcagent repository and a guest or PC running it,
 `winupdate.sh` a bare-metal PC. Everything else needs only the host,
 the card and the VM (docs/environment.md section 1).
 
