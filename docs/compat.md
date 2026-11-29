@@ -64,8 +64,8 @@ Contents:
   computed pictures.
 - **Input**: DirectInput games do not see `keybd_event`/`mouse_event`
   (runtime.md §14). They are driven with QEMU's `sendkey` (held keys:
-  `sendkey KEY 200`) or nvagent's `--vxd` path through
-  nvinput.vxd (the nvagent repository). QEMU's PS/2 mouse needs `mouse_set 2` once per VM
+  `sendkey KEY 200`) or rcagent's `--vxd` path through
+  rcinput.vxd (the rcagent repository). QEMU's PS/2 mouse needs `mouse_set 2` once per VM
   start, or clicks land at the USB tablet's position (top left): seen in
   Dink Smallwood's menu (2026-11-02), UT2003's menus and 3DMark2000's
   resolution list (2026-11-07), not the driver.
@@ -516,7 +516,7 @@ CarShading option (Reflection in the installed file).
 **Quit through its menus** (Esc, Quit to menu, Esc, Yes). A killed game
 leaves GDI at its mode and the next start hangs without a window
 (runtime.md §2). Its menus read DirectInput: `keybd_event` keys do nothing
-there, QEMU's `sendkey` and nvinput.vxd's keys work (the VxD's Down moves
+there, QEMU's `sendkey` and rcinput.vxd's keys work (the VxD's Down moves
 the selection, 2026-11-13); the menus swallow a key during their
 transition animations.
 
@@ -2786,7 +2786,7 @@ Tribes 2, otherwise the ICD's first four calls and powers of two):
 | Serious Sam TFE and TSE demos | the menus' level demos (Karnak, the jungle) | none: the same six and seven names with `GlLog` = 1 (the engine takes its EXT entries from `OPENGL32.DLL` by `GetProcAddress`) | as before |
 | Tribes 2 | Training, Charybdis: the fly-in over the fogged hills; Shi-Draconis Alpha: a tower in red fog | `glFogCoordfEXT`, `glFogCoordPointerEXT` (17 names with `GlLog` = 1) | the distance fog over the hills looks as a fog should; the fogged tower below |
 | ThinkTanks demo, Marble Blast demo | the trial screen; Marble Blast's level demo | `console.log` "Enabled Extensions": `EXT_fog_coord` (in "Disabled" before), "ARB_multitexture (Max Texture Units: 4)"; `glFogCoordPointerEXT` asked | no error |
-| IL-2 Sturmovik demo | View Objects: the I-16 turning; the P-39N zoomed in | `glSecondaryColor3ubvEXT`, `glSecondaryColorPointerEXT` (`GlLog` = 1); two of its six pixel programs with the colour sum | no error; quit by `nvremote kill` or its menu; the colour sum below |
+| IL-2 Sturmovik demo | View Objects: the I-16 turning; the P-39N zoomed in | `glSecondaryColor3ubvEXT`, `glSecondaryColorPointerEXT` (`GlLog` = 1); two of its six pixel programs with the colour sum | no error; quit by `rcremote kill` or its menu; the colour sum below |
 | FlightGear 0.9.8a | San Francisco at dusk and at midnight with distance attenuation | `glPointParameterfEXT`, `glPointParameterfvEXT` | the runway lights look as at 1.3.0 by eye (its attenuation keeps them about 3 pixels at these distances); at midnight below |
 | NeHe lessons 1-48 | each windowed, a GDI screenshot after 6 s | 41: `glFogCoordfEXT` | lesson by lesson as with the multisample formats (the same stubs, errors and quits, formats 3 and 9 for 46); **41 now opens and draws its tunnel with orange fog at the far end** (it quit at once before); 24 lists the 43 names |
 | `gldemo` | windowed and full screen, 12 s each | - | 0 failures of 12 checks each |
@@ -2870,8 +2870,9 @@ of `make test`, load average 4 to 5) had `ddtest`'s frame limit by time
 at 112.1 flips a second against 120 and one `gammatest` info line
 missing; on a quiet host all six passed with their usual counts
 ([testing.md](testing.md)). The Alice demo takes no `quit` from its
-console and `nvremote wait` on it did not return (the nvagent item in
-[open-points.md](open-points.md)); it ends on `nvremote kill`.
+console and `nvremote wait` on it did not return, as the old agent's
+`wait` on Jedi Knight II and Elite Force did (2026-11-23); not traced,
+and the hang is not taken to be the agent's; it ends on `rcremote kill`.
 
 ## Duke Nukem 3D in a full-screen DOS box
 

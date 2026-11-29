@@ -245,7 +245,7 @@ in this order:
    byte).
 7. `tools/gen/tests/test_gen_tools.py` (the checkers' own tests),
    `check_version.py` (the release version, build.md "The version"),
-   `tools/remote/test_shim.py` (the shim that runs the nvagent
+   `tools/remote/test_shim.py` (the shim that runs the rcagent
    repository's client: arguments, exit code, the missing-client message;
    the client's own protocol test is that repository's `make test`) and
    `tools/linux/tests/test_glstrings.py` (glstrings.py on PE32 and PE32+
@@ -402,7 +402,7 @@ left running at exit, so the picture stays).
 
 **The same switches in the VM and on a PC** are DWORDs under
 `HKLM\Software\nvlegacy\nv50` (in the VM `tools/vm/nvreg.sh NAME
-VALUE|del` sets them through nvagent; the kit has `.REG` files for the
+VALUE|del` sets them through rcagent; the kit has `.REG` files for the
 ones a user may need). Every DWORD the VxD reads is listed in
 `vxd/design.md` section 7 "Registry switches"; the test-related ones:
 
@@ -1102,7 +1102,7 @@ unless said otherwise).
 | `sehtest` | the HAL's structured-exception frame (`hal32/seh.h`) in an ordinary process: kinds 1-5 caught and answered (read and write of 0x10, a call of 0xFF0, integer division by zero, `ud2`); EBX/ESI/EDI/EBP/ESP and fs:[0] after a fault as before; 100 000 faults in a loop (the time per fault); a second thread; a guard inside a guard; KERNEL32's own frames (`IsBadReadPtr`, `lstrlenA`); the unwind of a frame below ours and through ours from a frame above; the x87 state after a fault; a fault inside the log, answer and resume stages; the first bytes of KERNEL32's RtlUnwind | none: RtlUnwind and a jump (the HAL's way); `ctx`: the changed CONTEXT | both variants 0 failures: a fault 1.5 us (jump) / 1.0 us (context), a guarded call without one 6.7 ns; the access-violation record's two parameters are 0 and ffffffff whatever the access (2026-11-14, docs/ddi/runtime.md section 10) |
 | `gdibench` | nv50.drv's 2D path through GDI | none: timings with GPU drawing on, off, on; `check`: 27 cases drawn by the GPU and by the DIB engine, compared pixel for pixel (lines `gdicheck:`); `matrix`: the check in every mode of 8 bpp and up, switched live; `soak N`: N minutes of random drawing with the cursor visible, a check every minute, a mode switch every ten; `stats`; `trap`: a PGRAPH trap and its recovery time | `matrix` 15 modes, 0 pixels different; `soak 60` 2.9 million operations, 59 checks, 5 mode switches (2026-11-02) |
 | `xmmtest` | SSE state across task switches: CPUID, CR4.OSFXSR, 4 threads each with its own XMM and MXCSR pattern over thousands of switches, an SSE2 integer instruction | none; exit code 0 = all good | ok with `-cpu pentium3,+sse2` (2026-11-09) |
-| `inputtest` | what DirectInput 5 and the window messages receive of injected input | `[seconds] [/kbd ex\|nonex\|off] [/mouse ex\|nonex\|off] [/log FILE]` (default 30 s, `C:\INPUTTEST.LOG`) | nvinput.vxd's keys and mouse reach DirectInput, keybd_event's do not (2026-11-13) |
+| `inputtest` | what DirectInput 5 and the window messages receive of injected input | `[seconds] [/kbd ex\|nonex\|off] [/mouse ex\|nonex\|off] [/log FILE]` (default 30 s, `C:\INPUTTEST.LOG`) | rcinput.vxd's keys and mouse reach DirectInput, keybd_event's do not (2026-11-13) |
 | `dispprobe` | where the display start lives in the VBE modes and how vertical blank looks (registers diffed around VBE 4F07, the line counter, port 3DA) | none; `write`, `enc`, `enc8`, `enc16`, `show`. The screen jumps by 64 and 128 lines for a moment | answered for the VM's VBIOS (2026-11-02); in the kit for a PC's |
 | `gldemo` | a visible GL program for the swap, modes, swap interval and gamma; checks four marks of its own picture on the screen once a second | `[WxH] [full[=WxHxBPP]] [interval=N] [gamma=G] [secs=N] [front] [at=X,Y] [always] [nap=N] [modes[=SECS]] [cycle=N] [ms=N]` (`ms=N`: the window's format through `wglChoosePixelFormatARB` with N samples, the pointer taken under a dummy window's deleted context; the format, `GL_SAMPLE_BUFFERS` and `GL_SAMPLES` logged) | lines `gldemo: ok`/`FAIL`/`info`, `gldemo: done: N failure(s)`; through `tools/vm/glrun.sh gldemo ...` |
 | `gltest` | the OpenGL ICD through the system's `OPENGL32.DLL` and GDI: the scene groups of `gl/tests/scenes*.c` (2.6) that `gl-gpu` runs on the card from Linux, each on three windows (64x48 and 67x53 on pixel format 1, depth 24 with stencil 8; 67x53 on format 3, depth 16; the desktop's colour format), read back with `glReadPixels` and compared with the scenes' own model; extension entries come from `wglGetProcAddress`, which gives only reported ones, so a pending caps row is run on a build that carries it; the aniso and fsaa models take the tab's settings as `SETTINGS_GET` finds them; `basic/fresh` first on each window. `pf`: the formats as GDI lists them (the driver's three first, neither generic flag; the 24 generic ones after), `ChoosePixelFormat`'s picks for the games' requests, a context on each format whose bits are the descriptor's, the raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists` reach; `swap`: four coloured quarters, `SwapBuffers`, the window's pixels on the screen read through GDI (also `swap:NAME`: first, covered, move, resize, front, interval, mode, gamma, dropped); `wgl` (or `wgl:NAME`; the pointers taken under a dummy window's context, deleted before the calls): `strings` (both functions, the string's form, NULL for no DC, with a context, with none, after the last one went, `GL_EXTENSIONS` with `WGL_EXT_swap_control` alone among the WGL names), `attribs` (every attribute of every format against its descriptor, the count also for format 0, the errors by `GetLastError`), `choose` (each answer by the extension's rules and Mesa's order; NeHe 46's, the Serious Engine's and Soldier of Fortune II's requests), `flow` (a format chosen with no context, set on a second window, a frame on the screen), `set` (every format on a fresh window, `GL_SAMPLE_BUFFERS` and `GL_SAMPLES` as its attributes say, also beside the tab's 8x); `share`: `wglShareLists` of a fresh context, each context calling the other's display lists and drawing its textures, a deletion in one seen in the other, a context with texture names or lists of its own refused and given neither; `copy`: `wglCopyContext` of attribute groups; `font`: `wglUseFontBitmapsA` and `wglUseFontOutlinesA` (polygons, lines, extruded) drawn by the ICD and by the system's software renderer ("GDI Generic", format 6) in the same process, compared pixel for pixel (lines on exact pixel edges within a one-pixel neighbourhood: the two rasterisers put them one pixel apart), and Arial's bitmaps against GDI's glyph bitmaps; `getproc`: `wglGetProcAddress` by the version `GL_VERSION` names, every core-named entry of GL 1.2, 1.3 and 1.4 (the 47 of 1.4) given while its version is reported and NULL before; the `ARB` names of 1.3's entries and the 47 `EXT` and `ARB` names of 1.4's given only while their extension is named in `GL_EXTENSIONS`, whatever the version (`glBlendEquationEXT` by `GL_EXT_blend_minmax` or `GL_EXT_blend_subtract`; `glDrawRangeElements` also while `GL_EXT_draw_range_elements` is), the `EXT` 3D entries by `GL_EXT_texture3D`, the imaging subset's other entries NULL without `GL_ARB_imaging` (`glBlendColor` and `glBlendEquation` are 1.4's), a GL 1.1 name NULL or `OPENGL32.DLL`'s own export; `msaa:N` (N 2, 4, 8): the named groups (none: every group) on the three windows of gl-gpu's configurations on the twins of formats 1, 1 and 3 with N samples, each window's sample buffers taken from GL; `dxtspeed` (only when named): the S3TC encoder's speed in the guest, `glTexImage2D` of 256 x 256 images and whole chains into each S3TC format and `GL_RGBA8`, timed to `glFinish`; `texspeed` (only when named): the upload timing of `gl/tests/scenes_texspeed.c` (2.6's `gl-gpu texspeed`) in the guest, info lines; `crash`: two children that kill themselves inside a frame, the VxD's buffer objects and channels (`BO_STATS`) back to before; `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp); `aniso:forced`: the tab's anisotropy set to 16, the `aniso` group judged with it, the settings put back; `fsaa:forced` (or `fsaa:N`): the tab's FSAA set to 2, 4 and 8 in turn, the named groups (none: every group) on the three windows judged per sample, the settings put back | none: every scene group, `pf`, `wgl`, `swap`, `share`, `copy`, `font`, `getproc`; a group or `group/name`; `msaa:N`, `pf`, `wgl`, `wgl:NAME`, `swap`, `share`, `copy`, `font`, `getproc`, `dxtspeed`, `texspeed`, `crash`, `generic`, `aniso:forced`, `fsaa:forced`, `fsaa:N`; `bpp=N` first: the desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does) | none 7437 checks, `bpp=16` 7435, `msaa:2`, `msaa:4`, `msaa:8` 7001 each, `fsaa:forced` 20995, `getproc` 23 (24 at 16 bpp), `wgl` 163, `tex4` 90 (91), `core14/version` 78, each group as many as gl-gpu's base configurations, 0 failures (the reference VM, card B, 2026-11-27, `GL_VERSION` 1.4.0 with four texture units); `pf` 32 (33) (2026-11-23); `share` 14, `copy` 17, `font` 29 (2026-11-21); `dxtspeed`: 27.3 MB of RGBA a second into RGB DXT1, 51.6 RGBA DXT1, 43.5 DXT3, 41.1 DXT5; a 256 x 256 image 9.4, 5.0, 5.9, 6.4 ms against 0.13 into `GL_RGBA8` (2026-11-23); `texspeed`: `GL_RGBA8` at 1.9 to 2.2 GB/s from 256 to 2048 a side, 1024 x 1024 in 1.96 ms (`gl/design.md` 11; 2026-11-28); `swap` with the tab at 4x 167; `aniso:forced` 31; `crash` 4 checks; `generic` with `GlOff` = 1 and with `bpp=8` 0 failures; all 0 failures, the settings put back (card B, 2026-11-16) |
@@ -1114,8 +1114,8 @@ unless said otherwise).
 
 Tools that are not tests: `nvlog` (the log ring into a file), `nvset` (the
 driver's settings), `iniset` (one SYSTEM.INI key for a test boot),
-`regpeek`, `modlist`, `wcopy` (tools.md); the remote agent `nvagent` and
-its input VxD `nvinput.vxd` are in their own repository (tools.md
+`regpeek`, `modlist`, `wcopy` (tools.md); the remote agent `rcagent` and
+its input VxD `rcinput.vxd` are in their own repository (tools.md
 "Remote control").
 
 **Test conditions.** The gate runs use a 1024x768x32 desktop. On a 16-bit
@@ -1148,12 +1148,12 @@ By hand:
 2. Start the program: Start > Run (`vmctl.py keys ctrl-esc r`, `vmctl.py
    type 'F:\DDTEST.EXE\n'`; send `delete` before Enter when the Run box
    may complete from its history), or through the agent:
-   `tools/remote/nvremote.py --host 127.0.0.1 --port 9898 run --wait
+   `tools/remote/rcremote.py --host 127.0.0.1 --port 9898 run --wait
    --timeout 600 'D:\BENCH\D3DTEST.EXE'` with the VM started with
-   `VM_AGENT_PORT=9898` (environment.md 5.17). `nvremote.py` and the
-   scripts that call it (`glrun.sh`) run the client of the nvagent
+   `VM_AGENT_PORT=9898` (environment.md 5.17). `rcremote.py` and the
+   scripts that call it (`glrun.sh`) run the client of the rcagent
    checkout next to the repository; from a worktree or another place
-   set `NVAGENT_DIR` to that checkout.
+   set `RCAGENT_DIR` to that checkout.
 3. Read the result: `grep '^d3dtest:' "$DEBUGCON" | tail -1` for the count,
    `grep FAIL` for the failures. The HAL's and the driver's own lines
    (`nv50hal:`, `nv50drv:`) are interleaved there; the VxD's are in
@@ -1165,23 +1165,25 @@ By hand:
 Keys for full-screen DirectInput programs go through QEMU's `sendkey`
 (`vmctl.py keys`), an external USB keyboard and mouse on the guest's USB
 bus (`VM_NETHID`, environment.md 5.13; verified with DirectInput
-2026-11-14), or nvagent with `--vxd` (nvinput.vxd); the agent's default
+2026-11-14), or rcagent with `--vxd` (rcinput.vxd); the agent's default
 `keybd_event` path does not reach DirectInput. Killing a full-screen
-DirectDraw program leaves the display on its last frame (`nvremote kill`
+DirectDraw program leaves the display on its last frame (`rcremote kill`
 posts WM_CLOSE first and restores the desktop mode; a plain terminate
 does not, and the next start of the game may hang); quitting through the
-program's own menu is the clean way, `nvremote poweroff` the way to cycle
+program's own menu is the clean way, `rcremote poweroff` the way to cycle
 the VM then (2026-11-12).
 
-The remote agent's own VM test plan (eight steps, nvinput.vxd's
-conventions) is in the nvagent repository's `host/README.md`; it passed
-in the VM (2026-11-13, its `nvinput/SOURCES.md`).
+How the agent's input VxD works and how its interface facts were
+verified (in the VM, 2026-11-13, under its earlier name nvinput.vxd) is
+in the rcagent repository's `docs/design.md` and `rcinput/SOURCES.md`.
+Its mouse needs VMOUSE: on the test PC, whose mouse VxD is the plain VMD,
+`--vxd` gives keys only (reference-setup.md section 4).
 
 ### 3.4 Fresh install: the kit on a clean guest
 
 What a user does with the release kit, on a copy of the VM's disk, with
 nothing of the dev loop (no DEVCOPY line, no transfer disk files, no
-nvagent until the driver is in). The main image is not touched: the VM
+rcagent until the driver is in). The main image is not touched: the VM
 must be off while the copy is made, and the copy runs in its own
 `VM_DIR` (vm.conf), so its monitor socket, logs and disks are its own.
 
@@ -1192,10 +1194,10 @@ must be off while the copy is made, and the copy runs in its own
    no COM1 change, no boot menu; environment.md 5.5).
 2. The kit onto C: as on a PC with the disk mounted on Linux: `mcopy -i
    c.raw@@1M -s -Q install/out/baremetal/NVLEGACY ::/`, the agent's
-   key as `C:\NVAGENT.KEY` (inert until the agent is started) and,
-   since the kit does not carry the agent, the nvagent repository's
-   `build/nvagent/nvagent.exe` and `build/nvinput/nvinput.vxd` into
-   `C:\NVA\`; then `qemu-img convert -O qcow2 c.raw
+   key as `C:\RCAGENT.KEY` (inert until the agent is started) and,
+   since the kit does not carry the agent, the rcagent repository's
+   `build/rcagent/rcagent.exe` and `build/rcinput/rcinput.vxd` into
+   `C:\RCA\`; then `qemu-img convert -O qcow2 c.raw
    tmp/freshvm/win98.qcow2`. An empty 64 MB `transfer.img`
    (run-win98.sh attaches one; unpartitioned, Windows ignores it) and a
    link to the ROM file complete the directory.
@@ -1208,8 +1210,8 @@ must be off while the copy is made, and the copy runs in its own
    Clicks with `vmctl.py click` after `hmp "mouse_set 2"`; long moves
    sometimes stop short, so check each with a dump.
 5. install/BAREMETAL.md section 4 word for word. Then the agent: Start >
-   Run `C:\NVA\NVAGENT.EXE /install /allow 10.0.2.2`.
-6. `nvremote run --wait` of `C:\NVLEGACY\BENCH\DDTEST.EXE`,
+   Run `C:\RCA\RCAGENT.EXE /install /allow 10.0.2.2`.
+6. `rcremote run --wait` of `C:\NVLEGACY\BENCH\DDTEST.EXE`,
    `D3DTEST.EXE`, `D3D8TEST.EXE`, `GLTEST.EXE basic tex pf` (results in
    the copy's `debugcon.log`: LogTo is automatic and the VM's port 0xE9
    reads back), a mode change in Display Properties, the GeForce tab,
@@ -1437,10 +1439,10 @@ reference for 3DMark2001 (2026-11-09).
 | Source | What is in it |
 | --- | --- |
 | `$SERIAL` (COM1) | nv50core.vxd's log: `[E]`, `[W]`, `[I]`, `[D]` lines; fence timeouts with the PFIFO/PGRAPH dump (rule 7); interrupts; mode sets; the fan (`therm:`) |
-| `$DEBUGCON` (port 0xE9) | `nv50drv:` (nv50.drv's debug build), `nv50hal:` (the HAL), `gl:` (the ICD), the test tools' lines, nvinput.vxd's pre-call lines; QEMU truncates it at each start |
+| `$DEBUGCON` (port 0xE9) | `nv50drv:` (nv50.drv's debug build), `nv50hal:` (the HAL), `gl:` (the ICD), the test tools' lines, rcinput.vxd's pre-call lines; QEMU truncates it at each start |
 | `C:\NVLOG.TXT` (`nvlog`) | the VxD's ring: its own lines with seconds since load, plus the others' when `LogTo` sends them there; the log on a PC |
 | `C:\BOOTLOG.TXT` | every VxD and 16-bit driver load of a boot; `LoadFail` lines for a refused driver (environment.md 5.9) |
-| `C:\NVAGENT.LOG` | the agent's requests and nvinput.vxd's post-call lines |
+| `C:\RCAGENT.LOG` | the agent's requests and rcinput.vxd's post-call lines |
 | capshot / camshot / fbdump PNGs | the picture: scaled and compressed (capture device), photographed (webcam), or exact from VRAM (fbdump) |
 | the QEMU monitor | registers, guest memory, BAR0 of a running guest (environment.md 5.15) |
 
@@ -1468,7 +1470,7 @@ the DOS tools `PCIDUMP`, `VGATEST`, `LFBTEST`, `VBEPACE` in `BENCH\`; on
 a PC their lines go into the VxD's ring and `NVLOG` collects them with
 the driver's. A run on a PC: `NVLOG /clear`, the program, `NVLOG /q`,
 then fetch `C:\NVLOG.TXT`. Driving the PC from the host goes through
-`nvagent`/`nvremote` over the LAN (environment.md section 6; shots see
+`rcagent`/`rcremote` over the LAN (environment.md section 6; shots see
 only what GDI sees, so full-screen tests need the capture device or a
 camera); new driver files go in through `tools/remote/winupdate.sh`.
 What is most likely to differ on real hardware is listed in

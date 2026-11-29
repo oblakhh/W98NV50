@@ -60,7 +60,12 @@ and the evidence, is in its section of `docs/compat.md`.
   ([docs/testing.md](../docs/testing.md) 4.3); `tools/vm/run3dm.sh` runs
   3DMark2001 SE with the driver's vsync off and no frame limit.
 - **DirectInput games** (Motorhead, Sega Bass Fishing) ignore
-  `keybd_event`; drive them with QEMU's `sendkey` or nvinput.vxd's keys.
+  `keybd_event`; drive them with QEMU's `sendkey` or rcinput.vxd's keys.
+  The VxD's mouse (`click --vxd`, `down --vxd`, ...) needs VMOUSE: in the
+  VM it works; the test PC's mouse VxD is the plain VMD 3.0 with 3
+  services, so there `--vxd` mouse input falls back to `mouse_event`
+  (which DirectInput does not see) while `--vxd` keys work
+  (`docs/reference-setup.md` section 4).
   QEMU's PS/2 mouse needs `mouse_set 2` once per VM start
   (`docs/compat.md` "How applications are run and judged").
 - **Motorhead**: quit through its menus (Esc, Quit to menu, Esc, Yes),
@@ -84,7 +89,7 @@ and the evidence, is in its section of `docs/compat.md`.
   from the CD; `q3config.cfg` and the console log land in the folder's
   `baseq3`: delete the folder afterwards). A CD change opens the
   disc's autorun program or an Explorer window: close an Explorer window
-  by its window (focus, Alt+F4), never with nvremote's `kill` of its
+  by its window (focus, Alt+F4), never with rcremote's `kill` of its
   process, which is Explorer itself (the shell closes; `run
   C:\WINDOWS\EXPLORER.EXE` brings it back).
 - **Wolfenstein 1.0's single player** starts without a map on its
@@ -113,7 +118,7 @@ and the evidence, is in its section of `docs/compat.md`.
   QEMU's PS/2 mouse (`mouse_set 2`, then `mouse_move` in small steps
   from where the pointer is, about one mickey a pixel at 1024x768), its
   Load Game list the arrow keys; loading a save copies it into
-  `Save\Current` (empty it afterwards); it ends on nvremote `kill`
+  `Save\Current` (empty it afterwards); it ends on rcremote `kill`
   (WM_CLOSE, exit code 0); a map named on its command line is not taken
   (the intro map starts).
 - **Which entries an OpenGL program asks for**: the ICD logs every
@@ -149,7 +154,7 @@ and the evidence, is in its section of `docs/compat.md`.
   only with `+set r_ext_multisample N` (latched and archived: put
   `myconfig.cfg` back); NeHe lesson 46 always asks, M stops its
   squares for a still picture, and Space toggles `GL_MULTISAMPLE` once
-  a frame while held (one `nvremote keys space` toggles it or not:
+  a frame while held (one `rcremote keys space` toggles it or not:
   judge each picture). Quake 2's timedemo ends in its open console:
   type `quit` without the console key. Medal of Honor's trench opens
   with a help picture: Esc before the console; it writes an autosave
@@ -157,7 +162,7 @@ and the evidence, is in its section of `docs/compat.md`.
   Alice's `+set logfile 2` creates `demo\qconsole.log`.
 - **The 1.4 paths in pictures**: an A/B of one extension runs the
   program on the driver and on a local build of the same source without
-  that name's rows in `gl/caps.c`'s `exts[]` (not committed; `nvremote
+  that name's rows in `gl/caps.c`'s `exts[]` (not committed; `rcremote
   put` of the build's `nv50gl.dll` into `C:\WINDOWS\SYSTEM` between
   runs, the installed one put back afterwards); the ICD's pixel-program
   lines say "specular add 1" where the colour sum is drawn. Where each
@@ -197,18 +202,18 @@ and the evidence, is in its section of `docs/compat.md`.
   `RESOURCE.EXE` in a DOS box, then GLQuake's setup), Half-Life: Uplink
   in `C:\HLUPL\Half-LifeUplink` (a 2025 repack from archive.org, a RAR
   inside a zip, unpacked with the guest's 7-Zip 9.20). Start each from
-  nvagent with its folder as working directory: `Bin\SeriousSam.exe`
-  (both Serious Sams; their menus take QEMU's `sendkey` and nvremote's
+  rcagent with its folder as working directory: `Bin\SeriousSam.exe`
+  (both Serious Sams; their menus take QEMU's `sendkey` and rcremote's
   `click`, movement wants
-  held keys through nvinput.vxd, `nvremote keydown --vxd w`, fire the
-  mouse button through it, `nvremote down --vxd left` and `up --vxd
+  held keys through rcinput.vxd, `rcremote keydown --vxd w`, fire the
+  mouse button through it, `rcremote down --vxd left` and `up --vxd
   left`; `+level Levels\KarnakDemo.wld` starts The First Encounter's
   level at once, Esc closes NETRICSA; The Second Encounter's `+script`
   runs before its intro, which replaces a demo the script starts, and
   its menu plays the auto demos after a while, "Sierra de Chiapas"
   first; quit through
   the menu: Quit, Yes, Esc past the credits, then close the AfterSam
-  window The First Encounter opens; nvremote `kill` closes either too,
+  window The First Encounter opens; rcremote `kill` closes either too,
   and its AfterSam `DEMO32.EXE` after it); what lasts one frame (The
   First Encounter's muzzle flash) is seen with the tab's `NVSET fps 20`
   (`NVSET fps none` afterwards); the Quake III engine games with
@@ -225,13 +230,13 @@ and the evidence, is in its section of `docs/compat.md`.
   II's `gfxinfo` gives the overbright bits in use;
   `alice.exe` (its menus take QEMU's PS/2 mouse, `vmctl.py click`: New
   Game, Easy starts the intro in the engine; `+map d_gvillage` the first
-  level at once; it ends on nvremote `kill`,
+  level at once; it ends on rcremote `kill`,
   WM_CLOSE, exit code 0); Soldier of Fortune II with `+map demo_col3`
   starts the demo's level without its menus;
   `glquake.exe` (3dfx's `opengl32.dll`, which GLQuake's setup copies
   beside it, renamed to `opengl32.3dfx`: it would replace ours; started
   with `+timedemo demo1` its window stays minimised and draws nothing:
-  start it plain, `nvremote focus` its window, type `scr_conspeed 99999`
+  start it plain, `rcremote focus` its window, type `scr_conspeed 99999`
   and `timedemo demo1` in its console, which opens again by itself when
   the timedemo ends (read the fps line there; the console key would
   close it); it sets no swap interval, so a timedemo wants the tab's
@@ -240,14 +245,14 @@ and the evidence, is in its section of `docs/compat.md`.
   `hldemo.exe` with the renderer chosen in its Video modes page, or
   `hldemo.exe -gl -console +map hldemo1` (the level at once; `quit` in
   its console) (the
-  repack's splash window wants a click, which nvremote gives as `move`
+  repack's splash window wants a click, which rcremote gives as `move`
   then `down` and `up` (its `click` is ignored there); Esc in the game
   returns to the launcher, whose Quit asks for Ok). Take captures of dark-blue frames
   (Jedi Knight II's menu) and of Quake 2's dark levels with
   `capshot.py --raw`: its plane swap misfires on them (a purple
   picture). Menus that ignore the tablet (Medal of Honor,
   Soldier of Fortune II) take QEMU's PS/2 mouse (`mouse_set 2`, `mouse_move`, `mouse_button`) or
-  nvremote's relative `rmove` and `down`/`up`. They write their
+  rcremote's relative `rmove` and `down`/`up`. They write their
   configuration on C: (`jk2config.cfg`, `efconfig.cfg`, `hmconfig.cfg`,
   `myconfig.cfg`, Medal of Honor's `newconfig.cfg` and
   `configs\unnamedsoldier.cfg`, Alice's `config.cfg`, the Serious Sams'
@@ -265,9 +270,9 @@ and the evidence, is in its section of `docs/compat.md`.
   reference VM's C: from a CD image of the installers
   (`genisoimage -J -joliet-long -R` over a folder of hard links to the
   downloads, then `hmp change ide1-cd1`; the image is deleted after the
-  install) by running each installer from nvagent; the tech demos are
-  copied with `nvremote put -r`. Each installer keeps its default
-  folder. Arguments with a space are split by nvagent's `run`: give
+  install) by running each installer from rcagent; the tech demos are
+  copied with `rcremote put -r`. Each installer keeps its default
+  folder. Arguments with a space are split by rcagent's `run`: give
   paths in their 8.3 form (`C:\PROGRA~1\FLIGHT~1`, `E:\UNREAL~1`).
   Games on full screen are seen with `capshot.py`: a GDI screenshot
   can keep an older picture (ThinkTanks in play). What each one does on the way:
@@ -284,7 +289,7 @@ and the evidence, is in its section of `docs/compat.md`.
     = "OpenGL"`, `$pref::Interior::TexturedFog = "0"`,
     `$pref::OpenGL::disableEXTFogCoord = "0"`, the defaults). It writes
     no console log (`setLogMode(2)` in an `autoexec.cs` beside the
-    executable or in `base` does nothing). It ends on nvremote `kill`
+    executable or in `base` does nothing). It ends on rcremote `kill`
     (WM_CLOSE, exit code 0).
   - **ThinkTanks demo** (`C:\Program Files\Think Tanks`, a 60-minute
     trial build) and **Marble Blast demo 1.3** (`C:\Program
@@ -294,9 +299,9 @@ and the evidence, is in its section of `docs/compat.md`.
     Init: Enabled Extensions", "Disabled Extensions"). ThinkTanks opens
     on its trial screen (BUY LATER), then a player name (NEW PLAYER,
     type, Enter, ACCEPT, the tutorial YES, TARGET PRACTICE); in play
-    it takes mouse and keys only through nvinput.vxd (`click --vxd`,
-    `keys --vxd`). Marble Blast's Play starts the first level;
-    `keydown --vxd w` rolls the marble. Both end on nvremote `kill`
+    it takes mouse and keys only through rcinput.vxd (`click --vxd`,
+    `keys --vxd`; the mouse only in the VM, see DirectInput games above). Marble Blast's Play starts the first level;
+    `keydown --vxd w` rolls the marble. Both end on rcremote `kill`
     (exit code 0) with the desktop's mode back.
   - **IL-2 Sturmovik demo**: `IL2.rar` is unpacked in the guest with
     7-Zip (`7zG.exe x F:\IL2\IL2.rar -oC:\IL2RAR`), its `SETUP.EXE`
@@ -308,7 +313,7 @@ and the evidence, is in its section of `docs/compat.md`.
     take only QEMU's PS/2 mouse (`mouse_set 2`, `mouse_move` at about
     one pixel a mickey, `mouse_button 1` then `0`); View Objects,
     Aircraft, View Object shows an aircraft turning. WM_CLOSE does not
-    end it: quit through its menus (nvremote `kill` terminates it after
+    end it: quit through its menus (rcremote `kill` terminates it after
     the grace).
   - **FlightGear 0.9.8a** (`C:\Program Files\FlightGear`): start
     `bin\win32\fgfs.exe` with `bin\win32` as working directory and
@@ -317,7 +322,7 @@ and the evidence, is in its section of `docs/compat.md`.
     --enable-distance-attenuation --enable-enhanced-lighting
     --geometry=1024x768`: the aircraft at San Francisco's runway with
     its lights on, about a minute after the start. It is a console
-    program: its console window stays after nvremote `kill` (WM_CLOSE,
+    program: its console window stays after rcremote `kill` (WM_CLOSE,
     exit code 0) and asks to be terminated (Yes).
   - **Unreal Tournament 2004 demo** (`C:\UT2004Demo`, a WinZip
     self-extractor that starts the setup): the OpenGL renderer through
@@ -359,5 +364,5 @@ and the evidence, is in its section of `docs/compat.md`.
     `Error Log.txt` with the paths it takes; its keys 1, 2 and 3 choose
     the 8-bit, the 16-bit (register combiners) and the 24-bit hardware
     path (`GL_SGIX_depth_texture`, `GL_SGIX_shadow`), up and down arrows
-    the map's size. Esc or nvremote `kill`
+    the map's size. Esc or rcremote `kill`
     ends each.

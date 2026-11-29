@@ -11,7 +11,7 @@ is in [build.md](build.md), the test procedures and expected results in
 
 Contents: Host-side VM scripts; Linux card tools; Generators and checks;
 Guest-side test programs; DOS programs; The screen; Remote control:
-nvagent, nvremote, nvinput.vxd.
+rcagent, rcremote, rcinput.vxd.
 
 ## Host-side VM scripts
 
@@ -21,15 +21,15 @@ without it `capview.sh`) so the card sees the capture device's EDID,
 `run-win98.sh` (it switches the iGPU's VGA decode off and back on,
 starts `romguard.py`, refuses a second VM), then the guest is driven
 through `vmctl.py` (keys, text, clicks, any HMP command), through
-nvagent (`VM_AGENT_PORT`), or by a person at the host with the host's
+rcagent (`VM_AGENT_PORT`), or by a person at the host with the host's
 own keyboard and mouse (`VM_INPUT=evdev` or `vm-input.sh attach`, both
 Shift keys to switch).
 
 Files go in through the transfer disk (`make deploy` with the VM off,
 the dev loop's `DEVCOPY.BAT` at the next boot), a CD image (`vmctl.py
-hmp "change ide1-cd1 x.iso"`, no reboot) or nvagent's `put`, and come
+hmp "change ide1-cd1 x.iso"`, no reboot) or rcagent's `put`, and come
 out through `vmget.sh` (C:, VM off for fresh files), the transfer disk
-(D:) or nvagent's `get`. The logs are `$SERIAL` (the VxD) and
+(D:) or rcagent's `get`. The logs are `$SERIAL` (the VxD) and
 `$DEBUGCON` (everything else), the VxD's ring through `nvlog`
 (environment.md 5.9).
 
@@ -41,7 +41,7 @@ apply, `run3dm.sh` (3DMark2001 SE), `dosbox-rt.sh` (DOS box round
 trips) and `gl-dosbox.sh` (an OpenGL window across DOS box switches).
 Their logs and captures go to `$OUT` (`tmp/vm` in the repository,
 gitignored). For the OpenGL ICD alone, `glrun.sh` swaps nv50gl.dll in
-through nvagent and runs a GL program without a restart. Two builds are
+through rcagent and runs a GL program without a restart. Two builds are
 compared by building each in its own git worktree and deploying it with
 `DEPLOY_OUT=<worktree>/install/out` in turn (testing.md 4.3).
 
@@ -137,42 +137,45 @@ Four views, each with its use (environment.md 5.14): the capture device
 (`capd.py` holds the stream, `capshot.py` grabs a frame, `capview.sh` a
 window, `tools/capture/capwatch.py` watches for one-frame glitches): the
 digital output as a person sees it, scaled and compressed; `fbdump.py`:
-exact pixels from VRAM, the evidence for pixel tests; nvagent's `shot`:
+exact pixels from VRAM, the evidence for pixel tests; rcagent's `shot`:
 what GDI sees, for the VM when the capture device is elsewhere;
 `camshot.sh`: a webcam's photo of an analog monitor, and timing videos.
 
-## Remote control: nvagent, nvremote, nvinput.vxd
+## Remote control: rcagent, rcremote, rcinput.vxd
 
 The host drives a Windows 98 machine over TCP the way `vmctl.py` drives
-the VM: `nvagent.exe` on the guest, `nvremote.py` on the host. It works
+the VM: `rcagent.exe` on the guest, `rcremote.py` on the host. It works
 on a bare-metal PC and in the VM (through `VM_AGENT_PORT`, environment.md
-5.17). The agent, its input VxD `nvinput.vxd` and the host client are
+5.17). The agent, its input VxD `rcinput.vxd` and the host client are
 not part of the driver and not in its kit: they live in their own
-repository, **nvagent**, whose `README.md` and `host/README.md` hold
-everything about them (building, installing the agent, the key file,
-every verb and exit code, the protocol, security, limits, the input
-VxD's conventions and its test plan). The graphics driver contains no
+repository, **rcagent** (RCAGENT; called nvagent, with nvinput.vxd and
+nvremote.py, until 2026-11-29), whose `README.md`, `docs/usage.md`,
+`docs/protocol.md` and `docs/design.md` hold everything about them
+(building, installing the agent, the key file, every verb and exit
+code, the protocol, security, limits, how the input VxD works). The graphics driver contains no
 networking or remote-control code; nv50core.vxd and `api.h` know nothing
 of the agent.
 
 What this repository's scripts need:
 
-- **The checkout**: `$NVAGENT_DIR`, default `../nvagent` next to this
+- **The checkout**: `$RCAGENT_DIR`, default `../rcagent` next to this
   repository (a relative path counts from this repository's root), with
-  `make` run there for `build/nvagent/nvagent.exe` and
-  `build/nvinput/nvinput.vxd`.
-- **The client is reached through `tools/remote/nvremote.py`**, a shim
-  that runs `$NVAGENT_DIR/host/nvremote.py` with the same arguments, so
-  `python3 tools/remote/nvremote.py ...` works in every script
-  (`tools/remote/README.md`). It takes vmctl.py's syntax for `keys`,
+  `make` run there for `build/rcagent/rcagent.exe` and
+  `build/rcinput/rcinput.vxd`.
+- **The client is reached through `tools/remote/rcremote.py`**, a shim
+  that runs `$RCAGENT_DIR/host/rcremote.py` with the same arguments, so
+  `python3 tools/remote/rcremote.py ...` works in every script
+  (`tools/remote/README.md`; `tools/remote/nvremote.py`, the old name,
+  stays for old scripts). Its token comes from `--key` or
+  `RCAGENT_KEY_FILE`, default `~/.config/rcagent/rcagent.key`. It takes vmctl.py's syntax for `keys`,
   `type` and `click`, so a test script switches between the VM and the
   PC by swapping the command.
-- **Into the VM**: `tools/vm/package.sh` takes `nvagent.exe`, its `.reg`
-  files and `nvinput.vxd` from `$NVAGENT_DIR/build/` into `out/bench`
+- **Into the VM**: `tools/vm/package.sh` takes `rcagent.exe`, its `.reg`
+  files and `rcinput.vxd` from `$RCAGENT_DIR/build/` into `out/bench`
   and so onto the VM's `D:\BENCH` (without a build the guest keeps the
   copies it has); installing it in the guest is environment.md 5.17.
 - **What a test PC needs**: the agent installed with `/install /allow
-  <host IP>`, the token in `C:\NVAGENT.KEY`, `NVINPUT.VXD` next to the
+  <host IP>`, the token in `C:\RCAGENT.KEY`, `RCINPUT.VXD` next to the
   agent for DirectInput games, on a private LAN only (environment.md
   section 6). `tools/remote/winupdate.sh HOST KEYFILE` then stages the
   changed driver files through WININIT.INI and restarts the PC into them
@@ -180,7 +183,8 @@ What this repository's scripts need:
 - **Its limits that shape the test procedures**: it works only while
   Windows runs; its screenshot sees what GDI sees, so full-screen
   DirectX programs need the capture device; its injected `keybd_event`
-  input does not reach DirectInput (nvinput.vxd's path does); a console
+  input does not reach DirectInput (rcinput.vxd's path does, its mouse
+  only where the mouse VxD is VMOUSE: reference-setup.md section 4); a console
   program it starts hidden can hold up Windows' shutdown (environment.md
   5.9). The hardware answer to the DirectInput gap and to the screens
   before Windows is a host-driven external USB keyboard and mouse

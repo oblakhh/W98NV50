@@ -127,8 +127,8 @@ so header changes rebuild what uses them. Python scripts always run with
 | `tools/win98/` | `build/win98/<tool>/<tool>.exe` | MinGW for the 32-bit tools (CRT-free, own entry points), Open Watcom `wcl` for the Win16 ones | `check_imports.py` per 32-bit binary, `check_ne.py` per Win16 one |
 
 `tools/win98`'s `all` builds the guest programs of
-`tools/win98/README.md` (the remote-control agent nvagent and its input
-VxD nvinput.vxd are in their own repository: tools.md "Remote
+`tools/win98/README.md` (the remote-control agent rcagent and its input
+VxD rcinput.vxd are in their own repository: tools.md "Remote
 control"). Built only on request:
 `hellodll` (the toolchain probe `make mingw-check` builds), `hello-test`
 (the loader and the three probe DLL variants) and `vbetest`
@@ -168,7 +168,7 @@ on every run):
 | Path | Contents |
 | --- | --- |
 | `install/out/` | `nv50.inf` (from `drv16/`), `nv50.drv`, `nv50core.vxd`, `nv50hal.dll`, `nv50cpl.dll`, `nv50cpl.reg`, `nv50cpl-remove.reg` (from `tab32/`), `nv50gl.dll`, `nv50gl.reg`, `nv50gl-remove.reg` (from `gl32/`: the `OpenGLDrivers` value for a system installed before the INF wrote it), `install.bat`, `devcopy.bat` |
-| `install/out/bench/` | every `build/win98/*/*.exe`; from the nvagent repository's build, when there is one (`$NVAGENT_DIR/build/`, default `../nvagent` next to this repository): `nvagent.exe`, its `.reg` files and `nvinput.vxd` (the agent's input VxD, never with the driver). Without that build `package.sh` says so and the VM's `D:\BENCH` keeps the copies it has |
+| `install/out/bench/` | every `build/win98/*/*.exe`; from the rcagent repository's build, when there is one (`$RCAGENT_DIR/build/`, default `../rcagent` next to this repository): `rcagent.exe`, its `.reg` files and `rcinput.vxd` (the agent's input VxD, never with the driver). Without that build `package.sh` says so and the VM's `D:\BENCH` keeps the copies it has |
 
 `package.sh` stops with "missing: ... (not built yet)" when one of the
 five driver binaries is absent.
@@ -268,8 +268,8 @@ guide):
 Left out on purpose: `nvinfo` (it loads a second copy of the VxD from its
 own folder), the VM-only test tools, `nv50cpl.reg` (its
 `Class\Display\0002` is the VM's key; the INF registers the tab on any
-machine), and the remote-control agent `NVAGENT.EXE`, its input VxD
-`NVINPUT.VXD` and their check `INPTEST.EXE` (inputtest): the agent is
+machine), and the remote-control agent `RCAGENT.EXE`, its input VxD
+`RCINPUT.VXD` and their check `INPTEST.EXE` (inputtest): the agent is
 not part of the driver and lives in its own repository.
 
 ## `make clean`
@@ -348,7 +348,7 @@ were last run against. Existing clones are never touched.
 | `softgpu` (JHRobotics) | be7a6421068a1d1f475b8939a24237921490c2b8 | packaging reference |
 | `patcher9x` (JHRobotics) | b6e30d4b5a396dcd453b6c8e6733fd5b5cbce59e | reference |
 | `windows-rs` (Microsoft) | tag 0.58.0 (db06b51c2ebb743efb544d40e3064efa49f28d38), sparse: four binding files and the licences | `make ddi-check` |
-| `rbil` | `inter61b.zip`, SHA-256 713e9e21...b76b88a7 (checked by the script) | `vxd/SOURCES.md` (and the nvagent repository's `nvinput/SOURCES.md`) |
+| `rbil` | `inter61b.zip`, SHA-256 713e9e21...b76b88a7 (checked by the script) | `vxd/SOURCES.md` (and the rcagent repository's `rcinput/SOURCES.md`) |
 
 When GitLab does not serve a commit by hash, the script clones the tip and
 `--status` then shows the clone as MOVED; the pinned Mesa and Wine

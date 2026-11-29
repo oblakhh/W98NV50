@@ -59,7 +59,9 @@ Python 3.14.4, Open Watcom 2 snapshot "Oct 31 2026", MinGW-w64
 in [toolchain.md](toolchain.md) "Versions"). driverctl 0.115-2build1
 with the misplaced boot hook environment.md 4.1 describes. The host has
 `host-setup.sh` installed, the mutter rule, the capture service (section
-5) and nvagent's repository next to this one.
+5) and rcagent's repository next to this one (`../rcagent`), with the
+agent's tokens in `~/.config/rcagent/`: `rcagent.key` for the reference
+VM (the client's default), `rcagent-i3.key` for the test PC.
 
 **Wiring.** Card B's ports: the analog monitor (EIZO, native 1920x1200)
 is on it since the card swap (the fresh-install run of 2026-11-18 set
@@ -67,7 +69,7 @@ its native mode). Before the swap, card A in this host had the capture
 device on port 1 and the analog monitor on port 2 (since 2026-11-08;
 the two were swapped before that, `docs/hw/history.md` 2026-11-06,
 2026-11-07). Since 2026-11-14 the capture device sits on the test PC's
-card, so the reference VM's picture is read with nvagent's screenshot
+card, so the reference VM's picture is read with rcagent's screenshot
 and `fbdump.py` (environment.md 5.14). An external USB keyboard and
 mouse that the host drives over the network (USB 1209:0001) is used for
 the test PC's BIOS and DOS screens.
@@ -88,8 +90,12 @@ disk (a copy of the games directory on the host).
   `OpenGLDrivers` value was written with `regedit /s gl32/nv50gl.reg`
   (2026-11-15).
 - **IDE disks in DMA mode** since 2026-11-18 (PIO before).
-- **nvagent** installed in `C:\NVAGENT` (RunServices), reached through
-  `VM_AGENT_PORT=9898`.
+- **rcagent 1.1.0** installed in `C:\RCAGENT` (RunServices, `/allow
+  10.0.2.2`, the token in `C:\RCAGENT.KEY`), reached through
+  `VM_AGENT_PORT=9898`; it replaced nvagent on 2026-11-29 (no nvagent
+  files or start entries left), so the snapshots below still hold
+  nvagent. The mouse VxD is VMOUSE (Get_Version 9.0, 12 services), so
+  rcinput.vxd's mouse works (`rcremote input status`, 2026-11-29).
 - **Benchmarks** on C: (3DMark2000 v1.1 and 3DMark2001 SE from
   QuickInstall's extras), games on C: and E:.
 - **The option ROM file** `$ROM` is card B's dump since the card swap of
@@ -132,9 +138,9 @@ were read through nvagent (the registry, the driver's log ring through
 | CPU | Intel Core i5-3470 (Ivy Bridge, 4 cores, 3.2 GHz; Windows' registry "Intel(R) Core(TM) i5-3470 CPU @ 3.20GHz", the VxD's TSC 3199 MHz, 2026-11-28). Its own graphics (HD 2500) is not enumerated by Windows: off, or hidden with the card as the primary (not checked in the BIOS) |
 | RAM | not recorded; programs see 2 GB (the UT2003 demo's log: `Phys=2097148K`, 2026-11-28) |
 | Disk | Windows 98 SE (QuickInstall) on its own SSD, DirectX 9.0a; a resident DOS program and other device drivers added after 2026-11-15; the SATA controller in IDE mode (Windows' "Standard Bus Master PCI ATA Controller"); the device entries of the previous board are still in the registry (2026-11-28) |
-| USB and network | a third-party USB stack ("WINUSB" host controllers, USB 1.1 to 3.x); keyboard and mouse are Logitech wireless receivers as USB HID devices, no PS/2 mouse in Windows; the onboard Intel 82579LM gigabit LAN (an `e1000e` port for Windows 98). nvremote's `put` moves about 20 MB/s (2.0 GiB in 104 s, 2026-11-28) |
+| USB and network | a third-party USB stack ("WINUSB" host controllers, USB 1.1 to 3.x); keyboard and mouse are Logitech wireless receivers as USB HID devices, no PS/2 mouse in Windows; the onboard Intel 82579LM gigabit LAN (an `e1000e` port for Windows 98). The agent's `put` moves about 20 MB/s (nvagent's, 2.0 GiB in 104 s, 2026-11-28) |
 | The card | card A (VBIOS 62.92.89.00.07) since 2026-11-14; on this board on IRQ 11 (2026-11-28) |
-| Remote control | nvagent in `C:\NVAGENT`, started at boot, `/allow` the reference host, its own token file on the reference host (`~/.config/nvlegacy/nvagent-i3.key`, passed as `nvremote.py --host <the test PC's address> --key ~/.config/nvlegacy/nvagent-i3.key`) |
+| Remote control | rcagent 1.1.0 in `C:\RCAGENT`, started at boot, `/allow` the reference host, its own token file on the reference host (`~/.config/rcagent/rcagent-i3.key`, passed as `rcremote.py --host <the test PC's address> --key ~/.config/rcagent/rcagent-i3.key`); nvagent replaced on 2026-11-29. The mouse VxD is the plain VMD 3.0 with 3 services, not VMOUSE: rcinput.vxd's mouse requests are refused and the agent falls back to `mouse_event` (which DirectInput does not see), while `--vxd` keys work through VKD 3.0 (`rcremote input status`: "keys yes, mouse relative no, absolute no", 2026-11-29; the rcagent repository's `rcinput/SOURCES.md`) |
 | Input before Windows | a USB keyboard, or the reference host's external USB keyboard and mouse |
 | Picture | on 2026-11-28 a digital EIZO EV2436W on port 1 at 1920x1200, the desktop at 1024x768x32 scaled to 1600x1200 (aspect kept), nothing on port 2. Before (the previous board): the capture device on port 1, the desktop centred in its 1920x1080 at 60 Hz; with two screens (2026-11-19) the monitor on port 2 over DVI-D at 1920x1200, the capture device on port 1 at 1920x1080, both digital |
 

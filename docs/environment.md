@@ -41,7 +41,7 @@ In order; each line names the section with the procedure.
 | Offline snapshots | `qemu-img snapshot -l "$DISK"` lists them; one restores a clean install | 5.5 |
 | The dev loop | `make win98 && tools/vm/cycle.sh` brings the guest up on the new build | 5.10 |
 | Optional: a capture device | `tools/vm/capshot.py out.png` grabs a frame of the card's output | 5.14 |
-| Optional: nvagent in the guest | `tools/remote/nvremote.py --host 127.0.0.1 --port 9898 ping` answers | 5.17 |
+| Optional: rcagent in the guest | `tools/remote/rcremote.py --host 127.0.0.1 --port 9898 ping` answers | 5.17 |
 | Optional: a bare-metal PC | the kit installs and `NVLOG` writes a log there | 6 |
 | Optional: reference dumps under nouveau | `tools/linux/nouveau-dump.sh` writes a dump that diffs against `nv50tool dump` | 4.6 |
 
@@ -57,7 +57,7 @@ In order; each line names the section with the procedure.
 | Optional: an analog monitor | through a DVI-I-to-VGA adapter | the DAC path; with a webcam aimed at it, photos and timing videos |
 | Optional: an external USB keyboard and mouse the host drives | USB id 1209:0001 (pid.codes' test id), a device outside this repository | input that enters the guest where hardware input does (5.13) |
 | Optional: a bare-metal test PC | PCIe x16, a CPU with SSE2, Windows 98 SE on its own disk | the driver on real hardware (section 6) |
-| Optional: nvagent | its own repository, checked out next to this one | remote control of the guest or the PC (5.17) |
+| Optional: rcagent | its own repository, checked out next to this one | remote control of the guest or the PC (5.17) |
 
 **Ports.** The GTS 250 has two DVI-I connectors. Port 1 is connector 0
 (DCB entries 0/1, I2C 0), port 2 connector 1 (DCB entries 2/3, I2C 1)
@@ -473,7 +473,7 @@ easier to change. One vCPU, 512 MB.
 | `MEM` | 512 | MB; Windows 98 is happiest at or below 512 MB |
 | `DEPLOY` | `tools/vm/deploy/` in the repository | exported as `\\10.0.2.4\qemu` |
 | `OUT` | `tmp/vm` in the repository (`VM_OUT` overrides) | logs and captures of the test scripts (gitignored) |
-| `AGENT_PORT` | 9898 (`VM_AGENT_PORT` overrides) | the host port forwarded to the guest's nvagent |
+| `AGENT_PORT` | 9898 (`VM_AGENT_PORT` overrides) | the host port forwarded to the guest's rcagent |
 | `VM_KBD`, `VM_MOUSE` | stable `/dev/input/by-path` / `by-id` paths of the host's keyboard and mouse (the keyboard: the PS/2 one if there is one, else the first USB keyboard; the mouse: set it for your host) | for `VM_INPUT=evdev` |
 | `VM_GRAB_TOGGLE` | `shift-shift` | keys that switch evdev input between host and guest |
 | `VM_SOUND` | `sb16` | `sb16` or `none` |
@@ -614,7 +614,7 @@ The chain the install of 5.3 makes; testing.md 3.4 starts from
 
 Take a named snapshot of the working guest after a clean Start > Shut
 Down whenever it has gained something worth keeping (the driver through
-the dev loop, benchmarks, games, nvagent). The reference VM's snapshots
+the dev loop, benchmarks, games, rcagent). The reference VM's snapshots
 are listed in [reference-setup.md](reference-setup.md).
 
 ### 5.6 Starting the VM: run-win98.sh
@@ -632,7 +632,7 @@ are listed in [reference-setup.md](reference-setup.md).
 | `VM_SOUND` | `sb16` (vm.conf default), `none` | Sound Blaster 16 and AdLib (5.12) |
 | `VM_GRAB_TOGGLE` | `shift-shift` (default), `ctrl-ctrl`, `alt-alt`, `meta-meta`, `scrolllock`, `ctrl-scrolllock` | the evdev switch keys |
 | `VM_CPU` | `pentium3,+sse2` (vm.conf default) | `-cpu` |
-| `VM_AGENT_PORT` | a host port | forwards `127.0.0.1:<port>` to the guest's nvagent (TCP 9898) |
+| `VM_AGENT_PORT` | a host port | forwards `127.0.0.1:<port>` to the guest's rcagent (TCP 9898) |
 | `VM_KBD`, `VM_MOUSE` | device paths | evdev devices |
 | `VM_IGPU_VGAMEM` | `1` (default), `0` | the iGPU's VGA memory decode switched off before the guest starts (5.7) |
 | `VM_ROMGUARD` | `1` (default), `0` | `romguard.py` started with the passed-through card (5.7) |
@@ -789,8 +789,8 @@ let QEMU read the ROM BAR itself.
 | Channel | Who writes | On the host |
 | --- | --- | --- |
 | COM1 (`-serial file:$SERIAL`) | nv50core.vxd (its `os_log` lines, `[E]`/`[W]`/`[I]`/`[D]`), written to the UART's ports directly | `$SERIAL` |
-| Port 0xE9 (`-debugcon file:$DEBUGCON`, QEMU's debugcon) | nv50.drv's debug build (`nv50drv:`), nv50hal.dll (`nv50hal:`), the test tools (`ddtest: ...`), nvinput.vxd's pre-call lines; from DOS boxes too (`DEBUG.EXE`'s `o e9 41`) | `$DEBUGCON` |
-| The VxD's log ring (4 MiB of locked memory) | the VxD's own lines always; nv50.drv's, the HAL's and the test tools' when `LogTo` says so | `nvlog` writes it to `C:\NVLOG.TXT`; then `vmget.sh` or nvremote |
+| Port 0xE9 (`-debugcon file:$DEBUGCON`, QEMU's debugcon) | nv50.drv's debug build (`nv50drv:`), nv50hal.dll (`nv50hal:`), the test tools (`ddtest: ...`), rcinput.vxd's pre-call lines; from DOS boxes too (`DEBUG.EXE`'s `o e9 41`) | `$DEBUGCON` |
+| The VxD's log ring (4 MiB of locked memory) | the VxD's own lines always; nv50.drv's, the HAL's and the test tools' when `LogTo` says so | `nvlog` writes it to `C:\NVLOG.TXT`; then `vmget.sh` or rcremote |
 
 QEMU truncates both files when it starts. COM1 is disabled in the guest's
 Device Manager (snapshot `p2-base`) so Windows' serial driver does not
@@ -830,12 +830,12 @@ program's console is a WINOLDAP window like a DOS box's, and at the end
 of a session WINOLDAP asks "Windows cannot shut down this program
 automatically ... Do you wish to terminate this program now?" (Yes/No,
 No the default) before any WM_ENDSESSION reaches anything. For a console
-started hidden (nvagent's `run --hidden`) the question is invisible and
+started hidden (rcagent's `run --hidden`) the question is invisible and
 the shutdown waits for good: an `NVLOG /follow` left running that way
 stopped a restart of the test PC through nvremote (ping and NetBIOS
 answered, the agent gone, the screen dark until someone answered it by
 hand), and the VM did the same (no new boot after 150 s) (2026-11-15). A
-WM_CLOSE from `nvremote kill` to such a console window brings up the
+WM_CLOSE from `rcremote kill` to such a console window brings up the
 same question (it stays on the screen; the process is terminated after
 the grace time anyway). nvlog's `/follow` therefore gives its console up
 at once when started hidden and, with a visible console, when Windows
@@ -875,7 +875,7 @@ line ends: with bare LF, COMMAND.COM runs nothing of DEVCOPY.BAT and the
 boot copy stops without a message (2026-11-14: two boots in a row ran
 the old driver); `deploy.sh` refuses `install/*.bat` without them. After
 every deploy, check the installed files' size and date in
-`C:\WINDOWS\SYSTEM` (`nvremote ls 'C:\WINDOWS\SYSTEM\NV50HAL.DLL'`):
+`C:\WINDOWS\SYSTEM` (`rcremote ls 'C:\WINDOWS\SYSTEM\NV50HAL.DLL'`):
 they show the copy happened. One
 iteration:
 
@@ -942,7 +942,7 @@ the udev rule of `host-setup.sh` step 5 gives the device node to group
 (2026-11-14): typing, key combinations, DirectInput keys and mouse, exact
 positioning (with Windows' mouse acceleration off), and the Win98
 startup menu in BIOS boot protocol: its input enters where a hardware
-keyboard's and mouse's does. nvinput.vxd stays as the software fallback.
+keyboard's and mouse's does. rcinput.vxd stays as the software fallback.
 
 evdev needs read and write access to the two event devices, once per host
 boot (and after re-plugging): `sudo setfacl -m u:$USER:rw "$VM_KBD"
@@ -970,11 +970,11 @@ moves 1.5 pixels per PS/2 mickey from the corner, and `click` overshoots
 **Keys and DirectInput.** QEMU's `sendkey` is a key at the emulated
 keyboard controller, so DirectInput games see it; `vmctl.py hmp "sendkey
 down 200"` holds a key for 200 ms. Game menus swallow keys during their
-transition animations. nvagent's `keybd_event` keys do not reach
-DirectInput (the nvagent repository's host/README.md); its VxD path does.
+transition animations. rcagent's `keybd_event` keys do not reach
+DirectInput (the rcagent repository's docs/design.md); its VxD path does.
 
 **Ctrl+Alt+Del** opens Windows' Close Program dialog; while it is up
-Windows 98 freezes ring 3, nvagent included, so only input from outside
+Windows 98 freezes ring 3, rcagent included, so only input from outside
 (QEMU's keyboard) can close it (2026-11-13).
 
 ### 5.14 Seeing the screen
@@ -982,7 +982,7 @@ Windows 98 freezes ring 3, nvagent included, so only input from outside
 With the card passed through, the picture is on the card's own outputs;
 `vmctl.py shot` sees only QEMU's emulated VGA (`std` mode). The ways to
 see it: a capture device on the card's digital output, `fbdump.py`
-(exact pixels from VRAM), nvagent's screenshot (what GDI sees), and a
+(exact pixels from VRAM), rcagent's screenshot (what GDI sees), and a
 monitor (with a webcam for photos).
 
 **A capture device** (a USB capture dongle on a DVI-I port through a
@@ -1077,7 +1077,7 @@ device, `docs/reference-setup.md` 5):
 
 **When the capture device sits on another machine's card** (a bare-metal
 PC's), `capshot.py` and capd show that machine's picture, not the VM's:
-for the VM use nvagent's screenshot (`nvremote.py shot out.png`: GDI's
+for the VM use rcagent's screenshot (`rcremote.py shot out.png`: GDI's
 BitBlt of the desktop, which holds what the OpenGL ICD copied into it
 too; served only between the agent's other commands, so not while a
 `run --wait` is under way) or `fbdump.py`. `dosbox-rt.sh`'s picture
@@ -1098,7 +1098,7 @@ guest linear 0x80038000 = VRAM 0 in the VM, so a flip-chain buffer or a
 render target at its logged `fpVidMem` comes out as it is in VRAM
 (2026-11-03). The native desktop starts at VRAM 1 MiB, so the screen is
 at the window's base plus 0x100000. `--phys` reads guest physical memory
-(`pmemsave`), e.g. a VBE desktop in the card's BAR1 before nvagent runs.
+(`pmemsave`), e.g. a VBE desktop in the card's BAR1 before rcagent runs.
 For frames of a running benchmark that belong together, pause the VM per
 sample: `hmp stop`, `memsave`, `hmp cont` (2026-11-08).
 
@@ -1173,23 +1173,30 @@ The guest has a PCnet card on QEMU's user network (slirp; Windows 98's
 built-in AMD PCnet driver). The host is 10.0.2.2 as the guest sees it;
 the host cannot reach the guest except through a `hostfwd`.
 
-- **nvagent in the VM** (its own repository, found at `$NVAGENT_DIR`,
-  default `../nvagent` next to this one; tools.md "Remote control"):
+- **rcagent in the VM** (its own repository, found at `$RCAGENT_DIR`,
+  default `../rcagent` next to this one; tools.md "Remote control"):
   `VM_AGENT_PORT=9898 tools/vm/run-win98.sh` forwards `127.0.0.1:9898` to
   the guest's TCP 9898. Install it once in the guest: `make win98` puts
-  the nvagent repository's build on `D:\BENCH` when there is one, then
-  `D:\BENCH\NVAGENT.EXE /install /allow 10.0.2.2` (it registers under
-  RunServices in `C:\NVAGENT`). Then `tools/remote/nvremote.py --host
-  127.0.0.1 --port 9898 ping`. Verified in the VM (2026-11-10): ping,
+  the rcagent repository's build on `D:\BENCH` when there is one, the
+  token goes to `C:\RCAGENT.KEY` (the host's copy is
+  `~/.config/rcagent/rcagent.key`, the client's default), then
+  `D:\BENCH\RCAGENT.EXE /install /allow 10.0.2.2` (it copies itself and
+  `RCINPUT.VXD` to `C:\RCAGENT` and registers under RunServices). Then
+  `tools/remote/rcremote.py --host 127.0.0.1 --port 9898 ping`. Verified
+  in the VM with the agent's earlier name, nvagent (2026-11-10): ping,
   screensize, ls, put, get (141 KB), run with `--wait` and the exit
   code, typing into Notepad, clicks landing on the pixel, GDI
   screenshots, `/install` and a reboot (the agent answered again 20 s
-  after it). Protocol, security and the input VxD: the nvagent
-  repository's host/README.md and tools.md.
+  after it); the reference VM moved to rcagent 1.1.0 on 2026-11-29
+  (reference-setup.md section 3). `run --capture` goes through
+  `COMMAND.COM`, a DOS box: in the VM it can meet the VBIOS crash of
+  docs/open-points.md, so the VM's scripts start programs directly.
+  Protocol, security and the input VxD: the rcagent repository's
+  docs/usage.md, docs/protocol.md, docs/design.md, and tools.md.
 - **The SMB share** (`\\10.0.2.4\qemu`, the `$DEPLOY` directory):
   `run-win98.sh` adds `smb=` when Samba is installed, but the guest side
   (network client, mapping the share) is not set up; the transfer disk,
-  CD images and nvagent are the paths in use. Windows 98 needs SMB1 with
+  CD images and rcagent are the paths in use. Windows 98 needs SMB1 with
   LANMAN/NTLM authentication, which current Samba disables (`server min
   protocol = NT1`, `lanman auth = yes`, `ntlm auth = yes`, `client min
   protocol = NT1`), and QEMU's built-in `smb=` cannot enable it; the way
@@ -1315,17 +1322,20 @@ section 2.
   a COM port (or header bracket) on the PC, a USB-to-serial adapter on
   the host and a null-modem cable. The null-modem link is untried
   (docs/open-points.md).
-- **Remote control over the LAN**: nvagent, from its own repository, not
-  in the kit: `NVAGENT.EXE /install /allow <host IP>` with the token in
-  `C:\NVAGENT.KEY` and `NVINPUT.VXD` next to it for DirectInput games;
-  `tools/remote/nvremote.py --host <PC> --key <token file>` (the shim)
-  from the host (the nvagent repository's host/README.md). LAN only,
+- **Remote control over the LAN**: rcagent, from its own repository, not
+  in the kit: `RCAGENT.EXE /install /allow <host IP>` with the token in
+  `C:\RCAGENT.KEY` and `RCINPUT.VXD` next to it for DirectInput games;
+  `tools/remote/rcremote.py --host <PC> --key <token file>` (the shim)
+  from the host (the rcagent repository's docs/usage.md). Where the
+  PC's mouse VxD is the plain VMD rather than VMOUSE (the test PC,
+  reference-setup.md section 4), only the VxD's keys work and its mouse
+  input falls back to `mouse_event`. LAN only,
   clear text. The BIOS, the F8 menu and DOS need hands, or a USB
   keyboard the host drives (5.13). New driver files go in through
   `tools/remote/winupdate.sh` (WININIT.INI's `[rename]` and a restart;
   tools.md).
 - **Seeing its screen**: the capture device on the PC's card (5.14),
-  `nvremote shot` for what GDI sees; full-screen programs need the
+  `rcremote shot` for what GDI sees; full-screen programs need the
   capture device or a camera.
 - **What differs from the VM**: install/BAREMETAL.md section 10 lists
   the places where trouble on another PC is most likely: the card

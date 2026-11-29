@@ -35,8 +35,9 @@ Linux builds need gcc, make, python3. Win98 builds need `WATCOM` set
 `docs/testing.md`. `make hw-test` runs only on a card nothing has used
 since the host booted, or after the recovery `docs/environment.md`
 describes; never while the VM runs. The remote-control agent for test
-PCs (nvagent, nvinput, the nvremote client) lives in its own repository
-next to this one (`../nvagent`; `tools/remote/nvremote.py` is a shim).
+PCs (rcagent, rcinput, the rcremote client; formerly nvagent) lives in
+its own repository next to this one (`../rcagent`;
+`tools/remote/rcremote.py` is a shim).
 
 On the reference host (`docs/reference-setup.md`) the capture device is
 read only by the `nvlegacy-capd` user service (`tools/vm/capd.py`),

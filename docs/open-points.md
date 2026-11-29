@@ -939,13 +939,6 @@ known of each is there and in `docs/ddi/runtime.md`.
   the UT2003 renderer's binding of glDrawRangeElements with
   `GL_EXT_bgra`). Closes when: the switches exist and a census run per
   game is in `docs/compat.md`. Evidence: `gl/design.md` 8.
-- **nvagent's `wait` hangs while a full-screen game runs**: `nvremote
-  --timeout 60 wait PID --timeout 40` on Jedi Knight II and Elite Force
-  returned neither after 40 nor after 60 s (killed after eight minutes),
-  and the agent answered no `ping` meanwhile; QEMU's keys still reached
-  the game (2026-11-23). Closes when: traced in the nvagent repository,
-  or `wait` returns at its timeout with the agent answering other
-  commands. Evidence: `tests/games.md` (the OpenGL demos' `quit`).
 - **No tool sets the desktop mode.** Unreal Tournament's OpenGL
   renderer sets no depth and the game puts the registry's mode back at
   start, so its 16-bpp runs needed a one-off (ChangeDisplaySettings with
@@ -1005,8 +998,12 @@ known of each is there and in `docs/ddi/runtime.md`.
   returns to text mode in its window, its INT 10h AH=0Fh dies on an
   invalid instruction at C000:E570 (bytes that are data), and once a
   windowed `COMMAND.COM /C NVSET.EXE` after 12 full-screen round trips
-  ended in "fatal exception 0D at C000:0000FFFF" (2026-11-15); the test
-  PC finishes the same program. The ROM shadow is the suspect; tools in
+  ended in "fatal exception 0D at C000:0000FFFF" (2026-11-15), and so
+  did the fourth of four `rcremote run --capture 'dir ... /s /b'` in a
+  row (a full-screen `COMMAND.COM` each; romguard logged four restores),
+  the guest stuck at the blue screen until a reset, and after the reset
+  QEMU's `sendkey` reached nothing until the next clean boot
+  (2026-11-29); the test PC finishes the same program. The ROM shadow is the suspect; tools in
   the VM avoid `COMMAND.COM`. Closes when: traced to the shadow (and
   gone with the item above), or reproduced on a PC. Evidence:
   `docs/environment.md` 5.7.
@@ -1027,7 +1024,7 @@ known of each is there and in `docs/ddi/runtime.md`.
   cannot enable; the way is an smbd of our own (`server min protocol =
   NT1`, guest access) through `-netdev user,guestfwd=...`, plus the
   guest's network client. The gain is modest (the transfer disk, CD
-  images and nvagent do the job). Closes when: the guest maps the share
+  images and rcagent do the job). Closes when: the guest maps the share
   and sees a file `make deploy` put there, or the share is dropped from
   `run-win98.sh` and `deploy.sh`. Evidence: `docs/environment.md` 5.17.
 - **The root helpers fix the reference host's addresses.**

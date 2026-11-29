@@ -1063,7 +1063,7 @@ nvlegacy/
     │                                   capshot.py, fbdump.py, host-setup.sh, switch-gpu.sh, vbe-iso/
     ├── dos/                            DOS tools: vbepace, vgatest, lfbtest, pcidump
     ├── capture/                        compare.py (image diff)
-    └── remote/                         nvremote.py (a shim: the nvagent repository's host client), winupdate.sh
+    └── remote/                         rcremote.py (a shim: the rcagent repository's host client), winupdate.sh
 ```
 
 Directory toolchains are in the table of section 1. Build commands and
@@ -1108,9 +1108,9 @@ dependencies: `docs/build.md`; the host and VM setup:
 - **256 MiB Windows-facing VRAM**: what Windows and DirectDraw see is
   capped; the GPU uses all of its memory.
 - **No networking or remote control in the driver.** Remote control of a
-  test PC is `nvagent.exe` (a test tool) and the input injection it needs
-  is `nvinput.vxd`, a separate dynamic VxD loaded on demand; both live in
-  their own repository, nvagent (not in the driver's kit); nv50core.vxd
+  test PC is `rcagent.exe` (a test tool) and the input injection it needs
+  is `rcinput.vxd`, a separate dynamic VxD loaded on demand; both live in
+  their own repository, rcagent (not in the driver's kit); nv50core.vxd
   and api.h have no part in it.
 - **Legacy down to DX5** without cost to newer paths: the DX5/DX6 states,
   colour keying, 16-bpp dither and L6V5U5 run only when an application

@@ -116,6 +116,6 @@ vmdisp9x keeps its notices (`drv16/FORKED.md`, `core/hw/nv50_defs.h`).
 Headers that describe Microsoft interfaces are written from interface facts
 and checked mechanically against open references; no DDK text is copied
 (`hal32/ddi/SOURCES.md`, `drv16/ddi16/SOURCES.md`, `vxd/SOURCES.md`;
-nvinput.vxd's `nvinput/SOURCES.md` went with it to the nvagent
-repository). Keep it that way: no NVIDIA firmware,
+the input VxD's `rcinput/SOURCES.md` is in the rcagent repository, where
+the remote-control tools live). Keep it that way: no NVIDIA firmware,
 no DDK headers, no Microsoft sample code in the repository.

@@ -100,7 +100,7 @@ pushbuffers and start the GPU themselves, so a frame needs no ioctl. The
 VxD is also the display's mini-VDD, which is how it sees full-screen DOS
 boxes. The graphics driver contains no networking or remote-control code;
 the remote-control test tools and their input-injection VxD live in a
-separate repository (nvagent).
+separate repository (rcagent).
 
 ## Shared GPU core (nv50core.vxd)
 

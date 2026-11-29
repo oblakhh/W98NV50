@@ -448,7 +448,7 @@ What the software emulation does, as ddtest measured it against the HAL
     DestroyDDLocal; Sega Bass Fishing's own exit gives one with 0
     contexts after its ContextDestroy. A process that releases
     everything (`d3dtest entries`) gets none. A D3D8 process terminated
-    with a device alive (`haltest role d3d8`, `nvremote kill --hard`)
+    with a device alive (`haltest role d3d8`, `rcremote kill --hard`)
     gets DDHELP's ContextDestroy of its context instead.
 - **The D3D8 runtime hands a state block over whole**: STATESET BEGIN,
   the recorded states and END arrive in one DrawPrimitives2 batch at
@@ -1309,12 +1309,18 @@ arrived (questions-settled.md 10).
   `VMD_Post_Absolute_Pointer_Message` (service 000Bh, 0..65535 on both
   axes) lands exactly on the pixel: 100,100, the four corners and 512,384
   at 1024x768 (KB Q139292's Win95 problem is not there).
+- **Not every machine's mouse VxD is VMOUSE.** The VM's is VMOUSE
+  (Get_Version 9.0, 12 services); the test PC's Windows 98 SE loads the
+  plain VMD 3.0 with 3 services, so services 0003h and 000Bh do not
+  exist there and a VxD cannot post mouse packets; VKD (3.0, 25
+  services) is the same (`rcremote input status`, 2026-11-29).
 - **A VxD that has posted mouse packets stays loaded until reboot**:
   VMOUSE may keep the MOUSE_INSTANCE pointer it was handed (by design of
-  nvinput; an updated nvinput.vxd needs a reboot).
+  rcinput; an updated rcinput.vxd needs a reboot).
 - **Screenshots through GDI** (BitBlt from the screen DC) do not see an
   exclusive full-screen DirectDraw/Direct3D application's flips, the
-  hardware cursor or overlays (the nvagent repository's host/README.md).
+  hardware cursor or overlays (the rcagent repository's docs/design.md
+  "Limits").
 - **Focus**: Win98 refuses `SetForegroundWindow` to a process not in the
   foreground and flashes its taskbar button; a program started while a
   full-screen game runs can take the game's focus (regedit did,
@@ -1553,7 +1559,7 @@ nv50gl.dll in the VM (2026-11-15 and 2026-11-16):
   them until the depth is back.
 - **Alt+Tab needs a second task and a real key**: with only the game
   and the shell there is nothing to switch to, and `keybd_event`'s
-  Alt+Tab (nvagent's default input) does not switch; QEMU's `sendkey
+  Alt+Tab (rcagent's default input) does not switch; QEMU's `sendkey
   alt-tab` with Notepad open does. The game gets `WM_ACTIVATEAPP` 0 and
   1. Quake 2 3.14 minimises its full-screen window and leaves the mode
   as it is (no mode set at either Alt+Tab; 8207 swaps with nothing
