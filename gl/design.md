@@ -1547,6 +1547,23 @@ fetch". What they settled in the design:
   the Linux host the same code is bound by the uncached BAR1 (about 400
   MB/s, RGB8's byte stores 19 MB/s; `docs/hw/card.md` "BAR1
   write-combining"): `build/gl-gpu`'s times say nothing of the guest's.
+- **Read-backs go through system memory** (section 3): the CPU reads
+  each band from the read-back buffer, not from VRAM through BAR1 one
+  bus read at a time (about 0.8 us a read, byte or dword). `gltest
+  readspeed` (`gl/tests/scenes_readspeed.c`; reference VM, card B,
+  2026-11-30), without the buffer and with it: `glReadPixels` of 256 x
+  256 depths as bytes 108.2 -> 0.71 ms, as floats 108.1 -> 0.92 ms, of
+  RGBA bytes 215.1 -> 0.32 ms, of stencil indices 107.4 -> 0.54 ms (512
+  x 512 four times as long both ways); `glCopyTexSubImage2D` of 256 x
+  256 into `GL_ALPHA8` or `GL_LUMINANCE8` (the read-back path) 54.9 ->
+  1.11 ms, into `GL_RGBA8` (the blit path) 39 us both; `glGetTexImage`
+  of a 256 x 256 RGBA8 level 53.9 -> 0.33 ms; Paul's Projects'
+  shadow-map demo's step (a depth clear, 256 x 256 depths as bytes, a
+  `GL_ALPHA8` sub-image) 108.2 -> 0.82 ms, the demo 9 -> 384 fps
+  (`docs/compat.md` "The OpenGL programs at GL 1.4.0"). What a depth
+  read costs now is mostly the CPU's conversion. `build/gl-gpu
+  readspeed` on the reference host gives the same picture (the step
+  106.8 -> 0.78 ms).
 
 ## 12. Deviations from GL 1.1 and known limits
 

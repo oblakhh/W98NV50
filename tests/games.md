@@ -364,5 +364,7 @@ and the evidence, is in its section of `docs/compat.md`.
     `Error Log.txt` with the paths it takes; its keys 1, 2 and 3 choose
     the 8-bit, the 16-bit (register combiners) and the 24-bit hardware
     path (`GL_SGIX_depth_texture`, `GL_SGIX_shadow`), up and down arrows
-    the map's size. Esc or rcremote `kill`
-    ends each.
+    the map's size; its FPS line (top left) stops at the refresh rate
+    under the application's vsync, so its uncapped rate is taken with
+    `D:\BENCH\NVSET.EXE vsync off` (and `vsync app` afterwards). Esc
+    or rcremote `kill` ends each.

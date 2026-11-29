@@ -82,10 +82,10 @@ int gl_drv_open(const struct gl_os *os)
         screen_free();
         return 1;
     }
-    /* the read-back buffer: the CPU reads VRAM through BAR1 at about 3 MB/s
-     * in the guest (docs/hw/card.md "MMIO quirks"), system memory at the
-     * memory's speed; M2MF writes it at 2.9 GB/s (docs/hw/3d.md
-     * "Bandwidth"). Without one (no contiguous pages, an old core) the
+    /* the read-back buffer: the CPU reads VRAM through BAR1 one bus read
+     * at a time, about 0.8 us each (docs/hw/card.md "MMIO quirks"),
+     * system memory at the memory's speed; M2MF writes it at 2.9 GB/s
+     * (docs/hw/3d.md "Bandwidth"). Without one (no contiguous pages) the
      * read-backs read the staging buffer */
     if (gl_scr.os.bo_alloc(gl_scr.os.ctx, GL_STAGING_SIZE, 0, GL_BO_CPU | GL_BO_SYSMEM, &gl_scr.rback) ||
         !gl_scr.rback.cpu) {

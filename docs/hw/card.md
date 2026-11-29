@@ -368,13 +368,15 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   the full set.
 - A register read through the VxD (REG_PEEK) costs 1.35 us in the VM
   (2026-11-02). A CPU read of VRAM through BAR1 costs about 1.3 us per
-  32-bit read under VFIO, i.e. about 3 MB/s (gdibench, 2026-11-02). On
-  the Linux host one costs about 0.81 us, byte and dword reads alike
-  (`build/gl-gpu readspeed` without gl/'s read-back buffer: 131072 reads
-  of 256 x 256 depths in 107 ms, 262144 byte reads of 256 x 256 colours
-  in 214 ms; reference host, card B, 2026-11-29). Whatever the CPU reads
-  back goes through system memory instead (`gl/design.md` section 3,
-  `docs/hw/3d.md` "Bandwidth").
+  32-bit read under VFIO, i.e. about 3 MB/s (gdibench, 2026-11-02).
+  gl/'s read-backs without its read-back buffer measure about 0.82 us a
+  read, byte and dword reads alike, in the VM and on the Linux host:
+  131072 reads of 256 x 256 depths in 108 ms and 262144 byte reads of
+  256 x 256 colours in 215 ms (`gltest readspeed`, reference VM), 107
+  and 214 ms (`build/gl-gpu readspeed`, reference host; card B,
+  2026-11-29 and 2026-11-30). Whatever the CPU reads back goes through
+  system memory instead (`gl/design.md` section 3, `docs/hw/3d.md`
+  "Bandwidth").
 - The display engine's VGA CRTC mirror (0x619400 + index) takes byte
   writes only as part of a dword, clobbering the dword's other three
   registers: `docs/hw/display.md`.

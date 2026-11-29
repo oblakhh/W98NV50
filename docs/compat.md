@@ -1014,8 +1014,10 @@ read on an earlier build whose depth read was a logging stub.
 `r_measureOverdraw 1` (typed in the console under `devmap`; given on
 the command line it is reset as a cheat): the whole 1024x768 stencil
 buffer a frame, Quake III's overdraw "dc" 2.18 to 3.22 on q3dm0, at about
-2 frames a second (the read goes through the staging buffer in VRAM by
-BAR1, uncached: [open-points.md](open-points.md)).
+2 frames a second while the read went through the staging buffer in VRAM
+by BAR1, uncached; it goes through system memory since (`gl/design.md`
+sections 3 and 11: 512 x 512 stencil indices in 2.1 ms instead of 432
+ms), not measured in the game since.
 
 **What looked wrong, and the fix.** `r_primitives 3` drew the
 multitextured world dark or with the wrong texels (q3dm0: floors black,
@@ -2859,11 +2861,30 @@ units are 1.5 % faster; the renderer asks for up to eight
 | Delphi3D TestExt | runs: red points whose size falls with their distance |
 | CodeSampler Texture Addressing | `GL_MIRRORED_REPEAT_ARB` on s draws the "5" mirrored every other copy; no GL error |
 | Paul's Projects, shadow-map tutorial | runs: the torus and the spheres cast their shadows on the floor and the torus on itself, 661 fps (512 x 512 window) |
-| Paul's Projects, shadow-map demo | `Error Log.txt`: "SGIX_depth_texture supported!", "SGIX_shadow supported!", "EXT_blend_minmax supported!", "Hardware Shadow Mapping Supported"; key 3 (24-bit hardware shadow mapping) draws the shadows at 570 fps, 559 at a 512 map; its default 8-bit path draws them at 9 fps, as at 1.3.0 (8.6) |
+| Paul's Projects, shadow-map demo | `Error Log.txt`: "SGIX_depth_texture supported!", "SGIX_shadow supported!", "EXT_blend_minmax supported!", "Hardware Shadow Mapping Supported"; key 3 (24-bit hardware shadow mapping) draws the shadows at 570 fps, 559 at a 512 map; its default 8-bit path draws them at 384 to 387 fps, 213 at a 512 map (553 on key 3 in the same run; the tab's vsync off with `nvset vsync off`, at the application's vsync both paths 60; 2026-11-30). Before the read-back buffer (below) the 8-bit path drew 9 fps |
 | Delphi3D shadowmap | runs: the teapot and the torus cast their shadows in the spotlight, 158 fps; no GL error |
 | Delphi3D stencil shadows | "Stencil wrapping" ticked; shadow volumes drawn, 260 fps; its `glLightf` GL_INVALID_ENUM as before |
 | Humus StencilShadows (full screen) | bump-mapped and shadowed as before, 285 fps |
 | NVIDIA SDK 9.5 infinite_shadow_volumes, Humus Volumetric Fogging | not run again: the runtime DLLs they lack are still missing |
+
+**Paul's Projects' shadow-map demo, its 8-bit path.** Each frame the
+demo draws the scene's depth from the light into a 256 x 256 corner of
+the window (colour writes off), reads it back with
+`glReadPixels(GL_DEPTH_COMPONENT, GL_UNSIGNED_BYTE)` into its own
+memory and gives it to a `GL_ALPHA8` texture with `glTexSubImage2D`
+(its `Main.cpp`, `RenderFrame`); the compare is the combiners' and the
+alpha test's. Before the ICD had its read-back buffer (`gl/design.md`
+section 3) the CPU read the depths from the VRAM staging buffer through
+BAR1, two bus reads a pixel at about 0.8 us each: 93 % of 300 CPU
+samples of the running demo fell in `zs_rows`, that loop
+(`tools/vm/eipsample.py`, 12 s), and `gltest readspeed` timed the
+demo's step at 108.2 ms, 9 frames a second (8.57 at the application's
+vsync, 9.03 with it off). Through system memory the step takes 0.82 ms
+and the demo draws 384 to 387 frames a second; its CPU time is then
+mostly its own immediate-mode and display-list drawing (`zs_rows` and
+the depth packing 17 % of the samples). The reference VM, card B, the
+same boot, the two `nv50gl.dll` builds swapped back to back on a quiet
+host (load average about 1), 2026-11-30.
 
 **On the way.** The first gates run under host load (the stage builds
 of `make test`, load average 4 to 5) had `ddtest`'s frame limit by time

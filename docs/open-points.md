@@ -656,12 +656,13 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 - **`GL_GENERATE_MIPMAP` after a sub-image on the CPU's path redoes the
   whole chain**: a `glTexSubImage2D` into the base level of a
   luminance-alpha, 3D or S3TC texture whose mipmaps are generated reads
-  the base level back through the staging buffer (uncached reads) and
-  makes every level again from all of it (S3TC levels encoded again): a
-  16 x 16 sub-image into a 1024 x 1024 base level took 247 ms in LA8 and
-  190 ms in DXT5, against 17 and 54 us without the generation (`gl-gpu
-  gmtime`, reference host, card B, 2026-11-28); the guest reads BAR1 at
-  about 3 MB/s (`docs/hw/card.md` "MMIO quirks"). Closes when: only the
+  the whole base level back (through the read-back buffer in system
+  memory, `gl/design.md` section 3) and makes every level again from all
+  of it (S3TC levels encoded again): a 16 x 16 sub-image into a 1024 x
+  1024 base level takes 10.7 ms in LA8 and 73.5 ms in DXT5 (the
+  encoder's), against 16 and 55 us without the generation (`gl-gpu
+  gmtime`, reference host, card B, 2026-11-30; 247 and 190 ms while the
+  CPU read the base level through BAR1). Closes when: only the
   sub-image's footprint is read back and made again in each level, or a
   program shows it does not matter. Evidence: `gl/design.md` 5
   "Mipmap generation"; `gl/genmip.c`.
@@ -671,12 +672,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   Closes when: it is built with its scene and `caps.c` row, or recorded
   as not planned. Evidence: `gl/design.md` 13; `docs/compat.md` "The
   OpenGL programs at GL 1.4.0".
-- **Paul's Projects' shadow-map demo on its 8-bit path draws 9 frames
-  a second** (570 on its 24-bit hardware path, 8.6 at GL 1.3.0 too):
-  which call of that path takes the time is not known. Closes when: a
-  profile (`tools/vm/eipsample.py`) names it and it either takes the GPU
-  or is recorded as a CPU path. Evidence: `docs/compat.md`
-  "The OpenGL programs at GL 1.4.0".
 - **To verify: two 3D contexts under load at once.** A GL program and a
   Direct3D program drawing at the same time (two channels, two PGRAPH
   contexts switching) are on record only with test loads (four channels
