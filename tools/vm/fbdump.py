@@ -18,7 +18,7 @@ photo of the monitor could only show as a washed-out blend).
 the passed-through card's BAR1 (`hmp "info pci"`, the 256 MB prefetchable
 BAR): VBEMP's desktop is at its base (1024x768x32: `--phys E0000000 1024
 768 4096 32`), nv50's native desktop 1 MiB in. That shows a guest's
-screen before nvagent runs there, e.g. while the driver is installed on a
+screen before rcagent runs there, e.g. while the driver is installed on a
 fresh guest (testing.md "Fresh install"). Windows' own VGA driver's
 16-colour mode is planar and does not come out this way.
 

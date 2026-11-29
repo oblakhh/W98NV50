@@ -7,7 +7,7 @@
 # Copies build/win98/gl32/nv50gl.dll to C:\WINDOWS\SYSTEM (possible while no
 # process has it loaded: OPENGL32.DLL loads it per process and frees it at
 # the process's end) and build/win98/NAME/NAME.exe to C:\GLT, starts it
-# through nvagent (not through COMMAND.COM) and waits for it (GLRUN_TIMEOUT
+# through rcagent (not through COMMAND.COM) and waits for it (GLRUN_TIMEOUT
 # seconds, default 300), then saves every debugcon line since the start to
 # $OUT/NAME[-ARGS].log and prints runtest.sh's line:
 #   NAME ARGS: <n> lines, <f> failure(s), <x> FAULT line(s): <the done line>
@@ -17,7 +17,7 @@
 . "$(dirname "$0")/vm.conf"
 cd "$REPO" || exit 2
 [ $# -ge 1 ] || { echo "usage: $0 NAME [ARGS...]" >&2; exit 2; }
-R="python3 tools/remote/nvremote.py --host 127.0.0.1 --port $AGENT_PORT --timeout 30"
+R="python3 tools/remote/rcremote.py --host 127.0.0.1 --port $AGENT_PORT --timeout 30"
 N=$1; shift
 TAG=$N; [ $# -gt 0 ] && TAG=$N-$(echo "$*" | tr ' /\\:' '____')
 mkdir -p "$OUT"

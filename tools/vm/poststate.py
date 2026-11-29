@@ -288,7 +288,7 @@ def main(argv):
     tup = time.time() - t0
     agent = False
     if up:
-        ping = ["python3", os.path.join(c["repo"], "tools/remote/nvremote.py"), "--host", "127.0.0.1", "--port", c["port"],
+        ping = ["python3", os.path.join(c["repo"], "tools/remote/rcremote.py"), "--host", "127.0.0.1", "--port", c["port"],
                 "--timeout", "5", "ping"]
         while time.time() - t0 < tup + 120:
             irq.write("%6.1f %s\n" % (time.time() - t0, irq_line(c["bdf"])))

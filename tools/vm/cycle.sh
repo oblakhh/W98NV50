@@ -12,13 +12,13 @@
 #    docs/environment.md).
 # 2. tools/vm/deploy.sh (install/out -> the transfer disk; refuses while a VM
 #    runs).
-# 3. run-win98.sh in the background with the nvagent port forwarded
+# 3. run-win98.sh in the background with the rcagent port forwarded
 #    (AGENT_PORT, vm.conf) and VM_CD (default $VM_DIR/dx81samples.iso); a
 #    "vfio busy" start (the device not yet released) is retried.
 # 4. Steers the startup menu to "1. Normal" and waits up to 200 s for
 #    nv50.drv's "PhysicalEnable: continue" in the debugcon log.
 # Afterwards check the installed files (docs/testing.md):
-#   tools/remote/nvremote.py --host 127.0.0.1 --port 9898 ls 'C:\WINDOWS\SYSTEM'
+#   tools/remote/rcremote.py --host 127.0.0.1 --port 9898 ls 'C:\WINDOWS\SYSTEM'
 # QEMU's output goes to $OUT/vm.out.
 . "$(dirname "$0")/vm.conf"
 cd "$REPO" || exit 1

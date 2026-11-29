@@ -9,7 +9,7 @@ that file for another machine. How a session goes is in
 [docs/environment.md](../../docs/environment.md).
 
 "Needs" says what a script needs beyond the host and the card: the VM
-(a running guest), the agent (nvagent in the guest), a capture device,
+(a running guest), the agent (rcagent in the guest), a capture device,
 root (through the sudoers rules of `host-setup.sh`).
 
 ## Setup and the card
@@ -39,22 +39,22 @@ root (through the sudoers rules of `host-setup.sh`).
 | `install-display.sh 'd:\nv50'` | installs a display driver from an INF by driving Display Properties blind (Have Disk, restart); its key sequence was proven on the VBEMP snapshot `p2-base` before the driver tab existed: recheck before use | VM |
 | `poststate.py OUTDIR [--stay] [--wait S]` | what of the card's state survives a VM start, and whether Windows boots from it: starts the VM held before its first instruction (`VM_HOLD`), dumps PMC, PBUS, PFIFO, PFB's fault registers and PDISPLAY through the monitor there (BAR0 assigned for the moment through the guest's configuration ports), again when SeaBIOS has locked the ROM shadow and on the desktop, samples the card's line of `/proc/interrupts` every second, waits for the driver and the agent, prints the VxD's error, storm-guard and attempt lines, shuts Windows down; dumps in `nv50tool dump`'s format | agent |
 | `eipsample.py [--seconds S] [--hz N] [--module NAME=BASE[:SIZE][,NMFILE]]... [--out FILE]` | a sampling profile of the guest through the monitor: EIP and CS from `info registers` 25 to 40 times a second (each sample a short connection, so `romguard.py` keeps polling), the shares by ring, by module and, with an `nm -n` listing of the module's unstripped image, by function (for nv50gl.dll an unstripped copy linked with the Makefile's recipe without `-s` has the same addresses); the host's `perf` may not sample the guest (`kernel.perf_event_paranoid` 4) | VM |
-| `fbdump.py ADDR W H PITCH BPP out.png` | reads a surface out of the guest's memory through QEMU's `memsave`, exactly, as PNG; `--phys` reads guest physical memory (`pmemsave`), e.g. a VBE desktop in the card's BAR1 before nvagent runs; `--sock` for another VM's monitor | VM |
+| `fbdump.py ADDR W H PITCH BPP out.png` | reads a surface out of the guest's memory through QEMU's `memsave`, exactly, as PNG; `--phys` reads guest physical memory (`pmemsave`), e.g. a VBE desktop in the card's BAR1 before rcagent runs; `--sock` for another VM's monitor | VM |
 
 ## Builds into the guest, and the test loop
 
 | Script | What | Needs |
 | --- | --- | --- |
-| `package.sh` | gathers the driver and the guest tools into `install/out/` (and nvagent's build from `$NVAGENT_DIR` into `out/bench`); the last step of `make win98` | |
+| `package.sh` | gathers the driver and the guest tools into `install/out/` (and rcagent's build from `$RCAGENT_DIR`, default `../rcagent`, into `out/bench`: `RCAGENT.EXE`, its `.reg` files, `RCINPUT.VXD`); the last step of `make win98` | |
 | `deploy.sh` | copies `install/out/` (or `DEPLOY_OUT`, e.g. another worktree's build for an A/B) to the share directory and, with the VM off, onto the transfer disk (`D:\NV50`, `D:\BENCH`, `D:\DEVCOPY.BAT`); refuses `install/*.bat` without CRLF; `make deploy` | |
-| `cycle.sh` | restarts the VM with the current build: graceful shutdown, `deploy.sh`, boot with the nvagent port forwarded, steers the startup menu, waits for the display driver | agent |
+| `cycle.sh` | restarts the VM with the current build: graceful shutdown, `deploy.sh`, boot with the rcagent port forwarded, steers the startup menu, waits for the display driver | agent |
 | `runtest.sh NAME ARGS` | runs `D:\BENCH\NAME.EXE ARGS` through Start > Run, waits for its `NAME: done` line, saves its log to `$OUT`, prints lines, failures and HAL FAULT lines; exit code for scripts | VM |
 | `gates.sh [--hal]` | the six VM gates through `runtest.sh` (ddtest, d3dtest, d3dtest legacy, d3d8test, d3d8test fsaa, gammatest; `--hal`: haltest too), summary in `$OUT/gates.txt` | VM |
 | `run3dm.sh NAME` | 3DMark2001 SE's default benchmark from the desktop shortcut, score and details captured to `$OUT` | VM, a quiet host |
 | `dosbox-rt.sh N` | opens an MS-DOS Prompt, N Alt+Enter round trips, `exit`; checks a picture after every switch (`DOSBOX_PICTURE=0`: not, for a card without a screen), every mode set's result, `[E]` lines and the mini-VDD's release | VM, agent, capture device for the picture check |
 | `gl-dosbox.sh N` | `gldemo always` in a window, an MS-DOS Prompt switched N times between full screen and window; checks nv50gl.dll's log (the display seen going each time, frames dropped, the copies back, gldemo's picture right at the end, no failed mode set, no FAULT or `[E]` line); summary `$OUT/gl-dosbox.txt`; needs `romguard.py` running | VM, agent |
-| `glrun.sh NAME ARGS` | copies the built nv50gl.dll into the guest's SYSTEM directory and `NAME.exe` to `C:\GLT` through nvagent, runs it and prints runtest.sh's line; no restart (the DLL can be replaced while no process has it loaded); `GLRUN_NOWAIT=1` starts it and returns | agent |
-| `nvreg.sh NAME VALUE\|del ...` | sets or deletes DWORDs under the guest's `HKLM\Software\nvlegacy\nv50` through nvagent (a .reg file merged by `regedit /s`): the switches that are not settings (docs/testing.md 2.3) | agent |
+| `glrun.sh NAME ARGS` | copies the built nv50gl.dll into the guest's SYSTEM directory and `NAME.exe` to `C:\GLT` through rcagent, runs it and prints runtest.sh's line; no restart (the DLL can be replaced while no process has it loaded); `GLRUN_NOWAIT=1` starts it and returns | agent |
+| `nvreg.sh NAME VALUE\|del ...` | sets or deletes DWORDs under the guest's `HKLM\Software\nvlegacy\nv50` through rcagent (a .reg file merged by `regedit /s`): the switches that are not settings (docs/testing.md 2.3) | agent |
 
 Logs and captures of these scripts go to `$OUT` (`tmp/vm` in the
 repository, gitignored).

@@ -10,7 +10,7 @@
 # then closes 3DMark. Read the score from NAME-sum.png.
 #
 # Before a run: desktop 1024x768. The script sets vsync off and no frame
-# limit itself (NVSET.EXE through nvagent, not through COMMAND.COM: a DOS box
+# limit itself (NVSET.EXE through rcagent, not through COMMAND.COM: a DOS box
 # can hit the VM's video BIOS fault) and prints the VxD's settings line;
 # check FSAA and anisotropy there (application). A test killed in the middle
 # of a settings sweep leaves its case's settings in the registry (2026-11-15:
@@ -53,9 +53,9 @@ fi
 shot() { $SHOTCMD "$1"; }
 V="python3 tools/vm/vmctl.py"; N=$1; S=$OUT
 mkdir -p "$S"
-R="python3 tools/remote/nvremote.py --host 127.0.0.1 --port ${NVAGENT_PORT:-9898}"
+R="python3 tools/remote/rcremote.py --host 127.0.0.1 --port $AGENT_PORT"
 $R run --wait --timeout 30 'D:\BENCH\NVSET.EXE vsync off' >/dev/null && $R run --wait --timeout 30 'D:\BENCH\NVSET.EXE fps none' >/dev/null \
-    || { echo "run3dm.sh: NVSET through nvagent failed" >&2; exit 1; }
+    || { echo "run3dm.sh: NVSET through rcagent failed" >&2; exit 1; }
 sleep 1; grep -a 'settings: SET gen' "$SERIAL" | tail -1
 $V hmp "mouse_set 2" >/dev/null
 $V keys ctrl-esc; sleep 2; $V keys r; sleep 3; $V type '"C:\\WINDOWS\\DESKTOP\\3DMark2001 SE.lnk"'; $V keys ret; sleep 40

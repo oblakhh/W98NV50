@@ -14,14 +14,14 @@
 #     mode set, no [E] line.
 # One line a switch, the summary in $OUT/gl-dosbox.txt, the debugcon and
 # serial lines of the run in $OUT/gl-dosbox.debugcon / .serial. Exit 1 on
-# a failed check. Keys go through nvinput.vxd as in dosbox-rt.sh; the
-# prompt is started through nvagent (the VM's video BIOS fault,
+# a failed check. Keys go through rcinput.vxd as in dosbox-rt.sh; the
+# prompt is started through rcagent (the VM's video BIOS fault,
 # docs/environment.md 5.7: romguard.py must be running, which
 # run-win98.sh sees to; nothing here holds the monitor socket).
 . "$(dirname "$0")/vm.conf"
 cd "$REPO" || exit 1
 N=${1:-3}
-R="python3 tools/remote/nvremote.py --host 127.0.0.1 --port $AGENT_PORT --timeout 20"
+R="python3 tools/remote/rcremote.py --host 127.0.0.1 --port $AGENT_PORT --timeout 20"
 mkdir -p "$OUT"
 T=$OUT/gl-dosbox.txt
 : > "$T"
@@ -39,7 +39,7 @@ state() {   # state LABEL DEBUGCON-LINE-BEFORE: what the driver logged since
   echo "$1: not Windows' $lost, Windows' again $back${drop:+, $drop frames dropped so far}" | tee -a "$T"
 }
 D=$(wc -l < "$DEBUGCON")
-$R run command.com >/dev/null || { echo "gl-dosbox.sh: nvagent did not start command.com"; exit 1; }
+$R run command.com >/dev/null || { echo "gl-dosbox.sh: rcagent did not start command.com"; exit 1; }
 sleep 8
 $R type --vxd 'echo start\n' >/dev/null 2>&1; sleep 1
 state open "$D"
