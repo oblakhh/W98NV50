@@ -84,6 +84,10 @@
  *                                         uploads (gl/tests/scenes_texspeed.c,
  *                                         as gltest texspeed runs it in the
  *                                         guest; info lines)
+ *   build/gl-gpu readspeed                only the speed of read-backs
+ *                                         (gl/tests/scenes_readspeed.c, as
+ *                                         gltest readspeed runs it in the
+ *                                         guest; info lines)
  *
  * The GL is opened with GL_OPT_EXT_TEST (gl/gl_os.h): the extensions
  * caps.c has implemented but does not report yet give their entries and
@@ -449,6 +453,41 @@ static void texspeed(void)
     gl_drv_context_destroy(c);
 }
 
+/* `readspeed`: the speed of read-backs (gl/tests/scenes_readspeed.c, the
+ * code gltest's readspeed runs in the guest) from a 512 x 512 drawable;
+ * info lines, nothing judged */
+static void readspeed(void)
+{
+    struct gl_drawable_desc d;
+    struct gl_context *c;
+    struct gl_drawable *dr;
+    struct gls e;
+    unsigned char *buf;
+    memset(&d, 0, sizeof d);
+    d.width = 512;
+    d.height = 512;
+    d.color = GL_DRV_COLOR_BGRA8;
+    d.depth_bits = 24;
+    d.stencil_bits = 8;
+    if (!(c = gl_drv_context_create()) || !(dr = gl_drv_drawable_create(&d)) || gl_drv_make_current(c, dr) ||
+        !(buf = (unsigned char *)malloc(512u * 512u * 4u))) {
+        say(0, "readspeed: a context, a drawable, a buffer");
+        return;
+    }
+    memset(&e, 0, sizeof e);
+    if (gls_bind(&e, proc, NULL)) say(0, "every entry the scenes call");
+    gls_bind_ext(&e, xproc, NULL);
+    e.w = 512;
+    e.h = 512;
+    e.config = "512x512 bgra8 d24s8";
+    e.print = print;
+    gls_readspeed(&e, buf, ts_us, NULL);
+    free(buf);
+    gl_drv_make_current(NULL, NULL);
+    gl_drv_drawable_destroy(dr);
+    gl_drv_context_destroy(c);
+}
+
 static void present(void)
 {
     static GLubyte rd[64 * 48 * 4];
@@ -646,6 +685,14 @@ int main(int argc, char **argv)
     /* texspeed: the texture uploads' speed (texspeed) */
     if (argc >= 2 && !strcmp(argv[1], "texspeed")) {
         texspeed();
+        gl_drv_close();
+        nv50_core_close(&core);
+        printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);
+        return fails ? 1 : 0;
+    }
+    /* readspeed: the read-backs' speed (readspeed) */
+    if (argc >= 2 && !strcmp(argv[1], "readspeed")) {
+        readspeed();
         gl_drv_close();
         nv50_core_close(&core);
         printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);

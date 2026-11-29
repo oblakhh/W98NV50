@@ -1427,10 +1427,11 @@ while their version is not in force. The files of GL 1.2 and 1.3
 `wpos`, `mdraw` in `scenes_frag14.c`; `tex14`, `point14`, `scolor` and
 `fogcoord` in `scenes_scolor.c`, `genmip`, `depthtex` and `shadow` in
 `scenes_depth.c`, `core14`, `tex4`) are walked after `get`, in that
-order. `scenes_texspeed.c` holds no scene: its `gls_texspeed` times
-texture uploads through the GL API for `gl-gpu texspeed` and `gltest
-texspeed`, the same code on the card from Linux and in the guest
-(section 11), and `gls_run` does not run it. `gls.core` is the version
+order. `scenes_texspeed.c` and `scenes_readspeed.c` hold no scene: their
+`gls_texspeed` and `gls_readspeed` time texture uploads and read-backs
+through the GL API for `gl-gpu texspeed`, `gl-gpu readspeed`, `gltest
+texspeed` and `gltest readspeed`, the same code on the card from Linux
+and in the guest (section 11), and `gls_run` does not run them. `gls.core` is the version
 in force (gl-gpu and `test_gl_scenes` from `gl_drv_core`, gl-ref and gltest from the `GL_VERSION` read; Mesa's
 "4.5" counts as 14); `gls_core(e, v)` lets a scene of a later version
 print "not offered" and return without a check. `basic/get-all` and

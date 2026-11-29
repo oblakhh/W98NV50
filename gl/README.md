@@ -216,7 +216,7 @@ is in `docs/open-points.md`, "OpenGL".
 | `dxtc.c`, `dxtc.h` | the S3TC codec: the card's decode of DXT1/3/5 blocks and an integer-only encoder tuned to it (`design.md` 5) |
 | `util.c` | log formatting, memory, errors, float maths (no C runtime) |
 | `gen/` | `gl11.in` (the 336 entries in `GLDISPATCHTABLE` order), `gl_impl.in` (the entries with a `gli_` function, by file), `gl_list.in` (what each of them does in a display list), `glext.in` (extension entries and the core entries of 1.2 and 1.3, each with the extensions or versions it belongs to) and the generated `gl_entries.[ch]` and `gl_list.[ch]` (the generated savers and their replay) |
-| `tests/` | host tests (`test_gl_*.c`), the table of GL 1.1's `glGet` names (`gettab.h`), the tests' S3TC reference decoder (`dxtref.[ch]`: the appendix's arithmetic and the card's measured decode), the fake channel (`fake.c`), the scenes: `scenes.c` with the model and judging helpers (`scenes_int.h`), and the files `scenes_<part>.c` of the GL 1.1 completion's parts (`design.md` 10); `scenes_texspeed.c`, no scene: the upload timing `gl-gpu texspeed` and `gltest texspeed` run (`design.md` 11) |
+| `tests/` | host tests (`test_gl_*.c`), the table of GL 1.1's `glGet` names (`gettab.h`), the tests' S3TC reference decoder (`dxtref.[ch]`: the appendix's arithmetic and the card's measured decode), the fake channel (`fake.c`), the scenes: `scenes.c` with the model and judging helpers (`scenes_int.h`), and the files `scenes_<part>.c` of the GL 1.1 completion's parts (`design.md` 10); `scenes_texspeed.c` and `scenes_readspeed.c`, no scenes: the upload and read-back timings `gl-gpu texspeed`/`readspeed` and `gltest texspeed`/`readspeed` run (`design.md` 11) |
 
 ## Build
 

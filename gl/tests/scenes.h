@@ -649,4 +649,12 @@ unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);
  * clock in microseconds. The context must be current, e bound */
 void gls_texspeed(struct gls *e, const unsigned char *img, unsigned long long (*us)(void *ctx), void *ctx);
 
+/* the speed of read-backs (scenes_readspeed.c; not a scene): glReadPixels
+ * of depths, colours and stencil indices, glCopyTexSubImage2D, glGetTexImage
+ * and the shadow-map demo's 8-bit step; "info readspeed: ..." lines,
+ * nothing judged. buf: 512 x 512 x 4 bytes of the caller's; the drawable at
+ * least 512 x 512 (e->w, e->h) with depth and stencil. The context must be
+ * current, e bound */
+void gls_readspeed(struct gls *e, unsigned char *buf, unsigned long long (*us)(void *ctx), void *ctx);
+
 #endif /* NV50_GL_SCENES_H */

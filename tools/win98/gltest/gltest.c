@@ -7,7 +7,7 @@
  * OPENGL32.DLL, and whatever driver it loads (nv50gl.dll, the ICD).
  *
  *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | getproc | wgl | wgl:NAME | dxtspeed | texspeed |
- *           crash | generic | aniso:forced | fsaa:forced | fsaa:N | msaa:N] ...
+ *           readspeed | crash | generic | aniso:forced | fsaa:forced | fsaa:N | msaa:N] ...
  *
  *   basic, xform, raster, read, tex, swap, G8's arrays, cva, mtex,
  *   envadd, clip, stencil, bgra, G9's lists and compat (and read/depth,
@@ -108,6 +108,12 @@
  *            2048 a side into RGBA8, RGB8, L8, RGB DXT1 (encoded) and DXT5
  *            (raw blocks), new and again, a 724 x 724 sub-image, and 128
  *            new 256 x 256 RGBA8 textures with their levels; info lines
+ *   readspeed the speed of read-backs in this guest (only when named):
+ *            gl/tests/scenes_readspeed.c, the code build/gl-gpu readspeed
+ *            runs on the card from Linux, in a 512 x 512 window:
+ *            glReadPixels of depths, colours and stencil indices,
+ *            glCopyTexSubImage2D into RGBA8, ALPHA8 and LUMINANCE8,
+ *            glGetTexImage, the shadow-map demo's 8-bit step; info lines
  *   getproc  wglGetProcAddress (DrvGetProcAddress) by the version
  *            GL_VERSION names (docs/history/plans/gl13-plan.md section 5,
  *            docs/history/plans/gl14-plan.md section 5): every core-named entry of
@@ -2372,6 +2378,24 @@ static void texspeed(void)
     close_window(&x);
 }
 
+/* the speed of read-backs (gl/tests/scenes_readspeed.c, the code
+ * build/gl-gpu readspeed runs on the card from Linux) */
+static void readspeed(void)
+{
+    struct win x;
+    unsigned char *buf;
+    if (open_window(&x, 512, 512, 1, "readspeed")) return;
+    if (!(buf = (unsigned char *)HeapAlloc(GetProcessHeap(), 0, 512 * 512 * 4))) {
+        check(0, "readspeed: memory");
+        close_window(&x);
+        return;
+    }
+    gls_readspeed(&x.e, buf, ts_us, NULL);
+    check(x.e.gl.GetError() == GL_NO_ERROR, "readspeed: no GL error");
+    HeapFree(GetProcessHeap(), 0, buf);
+    close_window(&x);
+}
+
 static void copy(void)
 {
     struct win a, b;
@@ -2883,7 +2907,7 @@ void WINAPI _start(void)
     const char *swap_only = NULL, *wgl_only = NULL;
     unsigned argc = 0, nscenes = 0, i;
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
-    int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0, want_texspeed = 0, want_wgl = 0;
+    int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0, want_texspeed = 0, want_readspeed = 0, want_wgl = 0;
     int want_aniso_forced = 0, want_fsaa_forced = 0;
     DWORD fsaa_level = 0, msaa_level = 0;
     char *p;
@@ -2918,6 +2942,7 @@ void WINAPI _start(void)
         else if (is(argv[i], "getproc")) want_getproc = 1;
         else if (is(argv[i], "dxtspeed")) want_dxtspeed = 1;
         else if (is(argv[i], "texspeed")) want_texspeed = 1;
+        else if (is(argv[i], "readspeed")) want_readspeed = 1;
         else if (is(argv[i], "generic")) want_generic = 1;
         else if (is(argv[i], "crash")) want_crash = 1;
         else if (is(argv[i], "crash-child")) child = 1;
@@ -2981,6 +3006,7 @@ void WINAPI _start(void)
     if (all || want_wgl) wgl(wgl_only);
     if (want_dxtspeed) dxtspeed();
     if (want_texspeed) texspeed();
+    if (want_readspeed) readspeed();
     if (want_crash) crash();
     if (want_aniso_forced) aniso_forced();
     if (want_fsaa_forced) fsaa_forced(fsaa_level, scenes, nscenes);
