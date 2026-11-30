@@ -1954,7 +1954,7 @@ static void genmip_fp(void)
         { GM_OFF, { 0 }, 0 },
         { GM_REDEF, { 0 }, 0 },                     /* another storage, no texels, no generation */
         { GM_ON, { 0 }, 0 },
-        { GM_SUB, { 16, 16, 0, 8, 8, 1 }, 3 },      /* the record is of another storage (3: unless the same) */
+        { GM_SUB, { 16, 16, 0, 8, 8, 1 }, 0 },      /* the base level was defined again: no record */
         { GM_SUB, { 20, 4, 0, 3, 3, 1 }, 1 },
         { GM_BASE, { 1 }, 0 },
         { GM_SUB1, { 1, 1, 0, 3, 2, 1 }, 0 },       /* into the base level 1 */
@@ -2013,7 +2013,7 @@ static void genmip_fp(void)
                            (u32)m->internal, W, H, D, m->border ? " bordered" : "", m->cube ? " cube" : "", keeps[ki],
                            st, gm_levels_differ(ta, tb));
                     fp_total += fpa;
-                    want = sc[st].fp == 1 || (sc[st].fp == 2 && !m->tc) || (sc[st].fp == 3 && m->alt == m->internal);
+                    want = sc[st].fp == 1 || (sc[st].fp == 2 && !m->tc);
                     if (ki == 3 && si == 0)
                         CHECKF(fpa == want, "%x%s%s keep %u step %u: %u footprints", (u32)m->internal,
                                m->border ? " bordered" : "", m->cube ? " cube" : "", keeps[ki], st, fpa);

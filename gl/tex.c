@@ -1422,6 +1422,11 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
     im->hw = (u8)th;
     im->in_bo = (u8)ok;
     im->border = (u8)border;
+    /* an image of the base level redefines what the face's record
+     * describes (a NULL image with another storage writes nothing the hook
+     * would see); a generation below makes a new one. A lower level's
+     * image without pixels leaves the kept levels right */
+    if (level == t->base_level) gl_tex_genmip_drop(t, face);
     if (ok && pixels &&
         upload(c, t, face, (u32)level, 0, 0, 0, (u32)iw, (u32)ih, (u32)id, format, type, pixels, (u32)w, (u32)h,
                (u32)border, dims == 1 ? 0u : (u32)border, three ? (u32)border : 0u, three))

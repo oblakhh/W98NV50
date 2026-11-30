@@ -693,8 +693,9 @@ row, `gl_has_genmip`; `genmip.c`, docs/history/plans/gl14-plan.md WP6, D12):
   cube levels; `gl-gpu genmip/footprint` judges such chains on the card). The
   whole chain runs instead when R[0] is more than half of the base level,
   the record is for another chain (another base or last level, storage or
-  size: an image without pixels while the flag is off writes nothing and
-  changes the storage), or anything fails. Every write into a
+  size), or anything fails. Every image of the base level drops the
+  record (one without pixels while the flag is off writes nothing a hook
+  would see), and every write into a
   level of the face but the base level's of a command that generates after
   it drops the record (`gl_tex_genmip_wrote`: `gl_tex_put_rows` and the
   copies' blits), and so do a chain on the 2D engine, a base level
