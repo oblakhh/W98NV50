@@ -495,12 +495,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   (`shader/tests/gpu/gpu_stage.c`). Closes when: the runner draws those
   fixtures at their w and position and they match the interpreter.
   Evidence: `shader/backend/nv50/design.md` 2.
-- **`shader-gpu ff` logs render-target faults**: 567 times in one
-  `make hw-test` run (2026-11-15) `gr: TRAP_PROP ... RT_FAULT` and `fb:
-  trapped write ... [PAGE_NOT_PRESENT]` at a 4 KiB buffer of the test;
-  the verdicts are unchanged (63834 checks, 0 fail). Which draw of
-  `ff_gpu.c` renders into an unmapped target is not looked at. Closes
-  when: the draw is found and the log is clean.
 - **Backend encodings and paths without a measurement or a test**: the
   16-bit address wrap of relative constant reads beyond +-4096 (from
   isa.rst), Mesa's `exit` with predicate 0 (not emitted), `interp cent`

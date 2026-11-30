@@ -165,6 +165,10 @@ int gpu3d_targets_ms(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, 
     struct pb *p = &g->bc.pb;
     u32 i, rows = 8, zpitch, ew, eh;
     if (n == 0 || n > GPU3D_MAX_RT) return 1;
+    /* a run that stopped between its clear and its draw (a skipped
+     * fixture) left the clear queued: done before its targets go, or it
+     * writes freed pages (gr TRAP_PROP RT_FAULT, fb PAGE_NOT_PRESENT) */
+    if ((g->rt[0] || g->zeta) && gpu3d_finish(g, 2000)) return 1;
     samples = nv50_ms_level(samples);
     if (samples > 1) flags |= GPU3D_TILED;      /* a multisampled pitch target raises RT_PITCH_WITH_MSAA */
     for (i = 0; i < GPU3D_MAX_RT; i++)

@@ -21,7 +21,7 @@ passed once (`tools/linux/hw-test.sh`).
 
 | File | What |
 | --- | --- |
-| `gpu3d.c`, `gpu3d.h` | a small 3D-engine driver over the core on Linux (nv50tool's VFIO path, `tools/linux/bringup.c`'s channel helpers): buffers for code, constants, render targets, textures; program and linkage state from `sh_nv50_info` / `sh_nv50_link`; immediate-mode draws; a fence the 3D engine releases after rendering; read-back through BAR1. The method sequences follow Mesa's nv50 driver (`nv50_screen_init_hwctx`, the state validators, the 3D blitter), cited per step |
+| `gpu3d.c`, `gpu3d.h` | a small 3D-engine driver over the core on Linux (nv50tool's VFIO path, `tools/linux/bringup.c`'s channel helpers): buffers for code, constants, render targets, textures; program and linkage state from `sh_nv50_info` / `sh_nv50_link`; immediate-mode draws; a fence the 3D engine releases after rendering; read-back through BAR1; new targets only after the GPU is done with the old ones (a skipped fixture leaves its clear queued, which otherwise writes freed pages: 613 `gr: TRAP_PROP ... RT_FAULT` lines in one `shader-gpu ff` run, none since, 2026-11-30). The method sequences follow Mesa's nv50 driver (`nv50_screen_init_hwctx`, the state validators, the 3D blitter), cited per step |
 | `gpu_stage.c`, `gpu_stage.h` | one program run on the card (shared by the suites) |
 | `fixtures_gpu.c` | the fixture harness (`test_fixtures.c`) with a GPU hook, as `test_nv50_fixtures.c` has for the simulator |
 | `ff_gpu.c` | the fixed-function suite (`test_ff.c`, `test_ff_nv50.c`) on the card |
