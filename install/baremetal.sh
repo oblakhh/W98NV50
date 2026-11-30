@@ -44,6 +44,7 @@ bin $B/nvset/nvset.exe      NVSET.EXE
 mkdir -p "$K/BENCH"
 for t in ddtest d3dtest d3d8test gltest gdibench dispprobe xmmtest glprobe regpeek; do
   T=$(echo $t | tr a-z A-Z)
+  [ $t = dispprobe ] && T=DISPROBE    # 8.3 names only (dispprobe has nine letters)
   bin $B/$t/$t.exe BENCH/$T.EXE
 done
 # the BIOS's PCI state from DOS (tools/dos/pcidump; GUIDE.TXT section 2)

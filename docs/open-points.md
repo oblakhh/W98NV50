@@ -952,24 +952,6 @@ known of each is there and in `docs/ddi/runtime.md`.
   or reads and acks them (as nouveau's bus/nv50.c:68). Closes when: the
   set is in `docs/hw/card.md` "MMIO quirks" and the dump does one or the
   other.
-- **`ddtest`'s frame limit by time fails under host load**: with the
-  host at a load average of 4 to 5 (builds beside the VM) it counted
-  112.1 flips a second against the 120 asked and reported a failure,
-  and `gammatest` lost one info line ("the child left with 3"); on a
-  quiet host both pass (2026-11-27). Closes when: the check allows for
-  a guest that loses its time slices, or `docs/testing.md` says the
-  gates want a quiet host. Evidence: `docs/compat.md` "The OpenGL
-  programs at GL 1.4.0".
-- **`ddtest flipat` counts an emulated chain as failures**: when the HAL
-  refuses a chain (on the VBE path, as the cap intends) DirectDraw
-  builds it in system memory and its flips never move the display
-  start; `flipat` reports 3 failures where it should say "emulated".
-  Closes when: the test says so. Evidence: `docs/hw/display.md`
-  "Framebuffer placement".
-- **The kit's `BENCH\DISPPROBE.EXE` is not an 8.3 name**, which
-  `install/baremetal.sh` promises (a FAT copy gets `DISPPR~1.EXE`).
-  Closes when: the kit names it in 8.3 form (and `install/BAREMETAL.md`
-  follows). Evidence: `install/baremetal.sh`.
 - **The kit's fresh install, cases not run**: starting from Windows'
   "Standard PCI Graphics Adapter (VGA)" instead of VBEMP, a second
   install over a removed one (Windows then offers the copy in

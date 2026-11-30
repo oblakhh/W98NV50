@@ -768,7 +768,8 @@ border makes the edges exact), 2026-11-08:
   `1024 768 32 2` pass; `1600 1200 32 2` (22 MB) is refused by the HAL as
   the cap intends, and DirectDraw then builds the chain itself in system
   memory (the front at 7ffc5000), whose flips never move the display
-  start (test PC, 2026-11-15).
+  start (test PC, 2026-11-15); `ddtest` then says "emulated" and skips
+  that chain's display-start checks.
 
 ### Flips on the native path
 

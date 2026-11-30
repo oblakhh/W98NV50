@@ -1558,6 +1558,17 @@ static void test_flip(LPDIRECTDRAW dd, DWORD bpp, DWORD backs)
         check(FALSE, "flip: back buffer", hr);
         goto out;
     }
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    IDirectDrawSurface_GetSurfaceDesc(front, &sd);
+    if (sd.ddsCaps.dwCaps & DDSCAPS_SYSTEMMEMORY) {
+        /* the HAL refused the chain (the VBE path's 16 MiB, docs/hw/display.md
+         * "Framebuffer placement") and DirectDraw emulates it in system
+         * memory: its flips never move the display start, nothing to judge */
+        say("flip %lu bpp, %lu back: emulated: the chain is in system memory (front at %lx), the display start "
+            "checks skipped", bpp, backs, surf_ptr(front));
+        goto out;
+    }
     /* each flip: the display's start is what DirectDraw now calls the front */
     for (i = 0; i < 6; i++) {
         ZeroMemory(&fx, sizeof fx);
@@ -2504,7 +2515,10 @@ static void vsync_case(LPDIRECTDRAW dd, HWND wnd, const struct vcase *c, DWORD f
     } else if (fps) {
         DWORD want = (DWORD)((__int64)us * fps / 1000000);                  /* held by time */
         want10 = fps * 10;
-        ok = flips + 2 + want / 25 >= want && flips <= want + 2 + want / 25;
+        /* never above the limit; below it by up to a tenth: a guest that
+         * loses time slices to a loaded host misses its slots (112 of 120
+         * at a host load of 4 to 5), which the limit cannot make up */
+        ok = flips + 2 + want / 10 >= want && flips <= want + 2 + want / 25;
         wsprintfA(what, "vsync %s: %lu.%lu flips a second, want %lu.0 (the frame limit by time); %lu WASSTILLDRAWING",
                   c->what, rate10 / 10, rate10 % 10, fps, still);
     } else {
