@@ -57,7 +57,7 @@ Open an issue on the project's tracker. Include the driver log (run
 `C:\NVLEGACY\NVLOG.EXE`, it writes `C:\NVLOG.TXT`), the line in the kit's
 `VERSION.TXT`, your hardware and what you saw.
 
-## Licence
+## License
 
 MIT (see `LICENSE`). Code carried over from nouveau, Mesa, envytools and
 vmdisp9x keeps its original notices; where every interface header comes

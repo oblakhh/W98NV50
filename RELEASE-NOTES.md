@@ -10,7 +10,7 @@ end).
 
 Contents: What is in 0.9.0; DOS games; Requirements; Installing,
 updating and removing; Known limits; Known issues; Tested on; Reporting
-a problem; Licence.
+a problem; License.
 
 ## What is in 0.9.0
 
@@ -253,7 +253,7 @@ Use the project's issue tracker. What to send (the driver's log first
 of all) is in the kit's `README.TXT` under "Reporting a problem"
 (`install/README.md` in the repository).
 
-## Licence
+## License
 
 MIT (`LICENSE.TXT` in the kit, `LICENSE` in the repository). Parts
 carried over from other projects keep their own notices: the 16-bit

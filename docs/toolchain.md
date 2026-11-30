@@ -99,7 +99,7 @@ What it needs, precisely:
   continuations, `$(%WATCOM)`, inline `<<` link files).
 - **No Microsoft DDK.** The DDK-style headers ship with vmdisp9x (MIT at
   repository level, but some, e.g. `ddk/ddrawi.h`, contain Microsoft DDK
-  text the MIT grant cannot cover: hal32/ddi/SOURCES.md "Licence
+  text the MIT grant cannot cover: hal32/ddi/SOURCES.md "License
   finding"): `ddk/` (configmg.h, ddrawi.h, dibeng.h, dmemmgr.h,
   gdidefs.h, minivdd.h, tvout.h, valmode.h) and `vmm.h`, `vpicd.h`,
   `vxd.h`, `minidrv.h` at the top. The DIBENG import library is built from

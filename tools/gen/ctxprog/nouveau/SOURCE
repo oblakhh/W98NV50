@@ -5,7 +5,7 @@ repository  https://github.com/torvalds/linux
 commit      5b0764a53235d3c77e1ed674e836e1b3fe1a4b1f  (2026-10-23, merge of drm-next-2026-10-21)
             The reference clone is shallow, so this is the tree the files
             were copied from, not necessarily the last commit touching them.
-licence     MIT (headers inside the files)
+license     MIT (headers inside the files)
 
 sha256  path in this directory  <- path in the linux tree
 c991ac7edb54f342d59915a72b8bd6e0cb0ea623e08ea39e21c22c7198ec74d1  ctxnv50.c  <- drivers/gpu/drm/nouveau/nvkm/engine/gr/ctxnv50.c

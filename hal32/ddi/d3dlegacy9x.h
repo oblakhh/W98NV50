@@ -4,7 +4,7 @@
  * (<d3d9types.h>/<d3d9caps.h>), because <d3dtypes.h>/<d3dcaps.h> and
  * <d3d8types.h> cannot be included together with <d3d9types.h>.
  *
- * Part of nvlegacy (MIT licence). Names and values are the public DirectX
+ * Part of nvlegacy (MIT license). Names and values are the public DirectX
  * interface; they were written down independently and are checked
  * value-by-value against MinGW's <d3dtypes.h>, <d3dcaps.h> and
  * <d3d8types.h> by `make ddi-check` (each reference in its own translation

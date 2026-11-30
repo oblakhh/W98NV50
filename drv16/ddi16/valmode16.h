@@ -3,7 +3,7 @@
  * Windows 9x display control panel asks whether a mode can be set before
  * it offers or tries it.
  *
- * Part of nvlegacy (MIT licence). Written for this project; provenance and
+ * Part of nvlegacy (MIT license). Written for this project; provenance and
  * the layout check: drv16/ddi16/SOURCES.md (make drv16-check). Names are
  * the DDK's.
  *

@@ -4,7 +4,7 @@ docs/design.md "Display driver": nv50.drv is forked from vmdisp9x's display
 driver (JHRobotics/vmdisp9x @ 767761d, which builds on Michal Necasek's
 boxv9x). These files started as copies of the upstream files and are
 modified for nvlegacy; the upstream copyright notices stay in them, and
-`LICENSE.vmdisp9x` is the repository licence that covers the files
+`LICENSE.vmdisp9x` is the repository license that covers the files
 without their own notice. Everything else in drv16/ (vbe.c, the
 nv50core.vxd glue, `ddi16/`) is ours.
 

@@ -31,7 +31,7 @@ small and large model and at any `-zp` (`make watcom-check`).
 
 ## Reference
 
-| Tag | What | Revision | Licence | How it is used |
+| Tag | What | Revision | License | How it is used |
 | --- | --- | --- | --- | --- |
 | `vmd` | `ref/vmdisp9x/ddk/gdidefs.h`, `dibeng.h`, `valmode.h`, `minivdd.h`, `dibeng.def`, compiled after vmdisp9x's `winhack.h` prelude (`NOGDI` `<windows.h>`) | JHRobotics/vmdisp9x 767761d | repository MIT (Michal Necasek, JHRobotics); these files carry no Microsoft notice | layout/value reference only, compiled by the check; nothing copied |
 | DDK knowledge | Windows 3.1/95/98 DDK documentation of GDIINFO, DIBENGINE, DISPVALMODE, the VDD API and DISPLAYINFO, the .FNT format | — | — | semantics in comments, packing decision |

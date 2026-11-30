@@ -347,7 +347,7 @@ were last run against. Existing clones are never touched.
 | `vmhal9x` (JHRobotics) | 8bc480e4d7a93bbf208526aa3b9c64079092487b | `make ddi-check`; the HAL template |
 | `softgpu` (JHRobotics) | be7a6421068a1d1f475b8939a24237921490c2b8 | packaging reference |
 | `patcher9x` (JHRobotics) | b6e30d4b5a396dcd453b6c8e6733fd5b5cbce59e | reference |
-| `windows-rs` (Microsoft) | tag 0.58.0 (db06b51c2ebb743efb544d40e3064efa49f28d38), sparse: four binding files and the licences | `make ddi-check` |
+| `windows-rs` (Microsoft) | tag 0.58.0 (db06b51c2ebb743efb544d40e3064efa49f28d38), sparse: four binding files and the licenses | `make ddi-check` |
 | `rbil` | `inter61b.zip`, SHA-256 713e9e21...b76b88a7 (checked by the script) | `vxd/SOURCES.md` (and the rcagent repository's `rcinput/SOURCES.md`) |
 
 When GitLab does not serve a commit by hash, the script clones the tip and

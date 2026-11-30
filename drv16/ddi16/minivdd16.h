@@ -3,7 +3,7 @@
  * it: function numbers for the VDD's protected-mode entry point and the
  * DISPLAYINFO block VDD_GET_DISPLAY_CONFIG fills in.
  *
- * Part of nvlegacy (MIT licence). Written for this project; provenance and
+ * Part of nvlegacy (MIT license). Written for this project; provenance and
  * the layout check: drv16/ddi16/SOURCES.md (make drv16-check). Names are
  * the DDK's.
  *

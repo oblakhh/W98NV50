@@ -54,7 +54,7 @@ bin build/dos/pcidump/PCIDUMP.EXE BENCH/PCIDUMP.EXE
 tools/dos/vgatest/build.sh >/dev/null
 bin build/dos/vgatest/VGATEST.EXE BENCH/VGATEST.EXE
 # a DOS program in a VBE linear-framebuffer mode (tools/dos/lfbtest), 32-bit:
-# DOS/32A bound in, its licence next to it
+# DOS/32A bound in, its license next to it
 tools/dos/lfbtest/build.sh >/dev/null
 bin build/dos/lfbtest/LFBTEST.EXE BENCH/LFBTEST.EXE
 txt build/dos/lfbtest/DOS32A.TXT BENCH/DOS32A.TXT

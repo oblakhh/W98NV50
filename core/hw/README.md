@@ -19,7 +19,7 @@ regenerate it.
 | `nv50_regs_extra.h` | the few MMIO facts the generated headers do not carry (the PROM window and others), each with its source; cross-checked against rnndb by `make gen-check` | hand-written |
 | `gen/gen_regs.py` | the generator: a self-contained re-implementation of the parts of envytools' `rnn.c` and `headergen.c` these files need, one variant per header | |
 | `gen/test_gen_regs.py` | the generator's unit tests | |
-| `gen/rnndb/` | the input: verbatim copies of the rnndb files the headers need (the closure of the root files' imports), `SNAPSHOT` with the upstream commit and each file's sha256, rnndb's licence | |
+| `gen/rnndb/` | the input: verbatim copies of the rnndb files the headers need (the closure of the root files' imports), `SNAPSHOT` with the upstream commit and each file's sha256, rnndb's license | |
 
 The naming scheme (`<P>_<rnndb full name>`, `__ESIZE`/`__LEN` for
 arrays, `__MASK`/`__SHIFT` for fields) is explained at the top of each

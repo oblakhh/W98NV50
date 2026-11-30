@@ -110,7 +110,7 @@ are short (8.3).
 | `LFBWC0.REG`, `LFBWC1.REG` | the fast video memory for DOS programs in VESA linear-framebuffer modes off / on again; restart |
 | `REMOVE.REG` | after going back to the standard VGA driver: takes out the OpenGL entry, the GeForce page's registration and the driver's settings (section 8) |
 | `BENCH\` | test programs you may be asked to run (`DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`, ...) and the DOS tools of sections 2 and 6 |
-| `README.TXT`, `GUIDE.TXT`, `RELNOTES.TXT`, `LICENSE.TXT` | the short way in, this guide, the release notes, the licence (MIT) |
+| `README.TXT`, `GUIDE.TXT`, `RELNOTES.TXT`, `LICENSE.TXT` | the short way in, this guide, the release notes, the license (MIT) |
 | `VERSION.TXT` | which version and build this is |
 
 ## 4. Install
@@ -225,7 +225,7 @@ that jumps to the top is a frame from a wrong position). `LFBTEST 10`
 (or `LFBTEST 10 101` for 8 bits per pixel) draws colour bars in a VESA
 linear-framebuffer mode. Both are 32-bit programs with their DOS
 extender built in: this product uses DOS/32 Advanced DOS Extender
-technology; its licence and copyright notice are `BENCH\DOS32A.TXT`.
+technology; its license and copyright notice are `BENCH\DOS32A.TXT`.
 
 ## 7. The log on a serial cable
 

@@ -31,7 +31,7 @@ envytools rnndb files the outputs need (the `<import>` closure of
 `ROOT_FILES` in the generator), envytools' build-generated `nvchipsets.xml`,
 and envytools' `COPYING`. `core/hw/gen/rnndb/SNAPSHOT` names the commit
 (f102b82381f3f11cee113d16374c87091db039d9) and the sha256 of every file. The
-rnndb licence and author list (`copyright.xml`, MIT) is repeated in every
+rnndb license and author list (`copyright.xml`, MIT) is repeated in every
 generated header.
 
 Variant selection: chipset `G92` everywhere; for the class headers also

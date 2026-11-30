@@ -4,7 +4,7 @@
  * HAL callback tables, DrawPrimitives2 with every token through DX9, and
  * the DX8/DX9 GetDriverInfo2 queries.
  *
- * Part of nvlegacy (MIT licence). Independently written; the references
+ * Part of nvlegacy (MIT license). Independently written; the references
  * for each group are in hal32/ddi/SOURCES.md (every declaration here is
  * matched by at least one of them; `make ddi-check` diffs them all).
  */

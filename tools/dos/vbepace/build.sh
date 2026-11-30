@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: MIT
 # build.sh - VBEPACE.EXE (32-bit DOS, Open Watcom) into build/dos/vbepace/, with
 # the DOS/32 Advanced DOS Extender bound into the program (wlink's dos32a
-# system: the extender is the stub, no second file to ship), and its licence
+# system: the extender is the stub, no second file to ship), and its license
 # next to it as DOS32A.TXT.
 #
 # Not DOS/4GW: it would need DOS4GW.EXE next to the program, and in a
 # Windows 98 DOS box on a PC with a lot of RAM a fixed DPMI memory size in
 # the PIF (with "Auto" DOS/4GW 1.97 stops with "DOS/16M error: [6] not enough
-# memory to load program"); DOS/32A runs with the defaults. Its licence (/opt/watcom/binw/license.d32,
+# memory to load program"); DOS/32A runs with the defaults. Its license (/opt/watcom/binw/license.d32,
 # BSD-like) allows binaries with the copyright notice and the disclaimer in
 # the documentation and the acknowledgment "This product uses DOS/32
 # Advanced DOS Extender technology." (install/BAREMETAL.md carries it).

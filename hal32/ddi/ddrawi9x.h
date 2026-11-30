@@ -3,7 +3,7 @@
  * the DDK's ddrawi.h and the 9x parts of dmemmgr.h that a 32-bit HAL DLL
  * needs), at the level of the DirectX 9.0c runtime for Windows 9x.
  *
- * Part of nvlegacy (MIT licence). Independently written from the documented
+ * Part of nvlegacy (MIT license). Independently written from the documented
  * interface; every group is listed with the reference(s) it was checked
  * against in hal32/ddi/SOURCES.md, and its layout is asserted in
  * hal32/ddi/tests/layout.c and diffed against the references by

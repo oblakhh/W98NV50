@@ -12,8 +12,8 @@
 # that output at the commit below (re-running the script reproduces it
 # byte for byte).
 #
-# COPYING is envytools' top-level licence (MIT); the rnndb's own copyright
-# and licence notice is copyright.xml, which every generated header repeats.
+# COPYING is envytools' top-level license (MIT); the rnndb's own copyright
+# and license notice is copyright.xml, which every generated header repeats.
 #
 # To refresh: copy the same paths from a newer envytools checkout, update
 # the commit and hashes (sha256sum), run 'make gen' and 'make gen-check'.

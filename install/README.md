@@ -9,7 +9,7 @@ is `README.TXT`, the short way in. The other text files:
   dark, the way back to the VGA driver, the files of the kit).
 - `RELNOTES.TXT`: what this version does, the requirements in full, the
   known limits and issues, the tested games.
-- `VERSION.TXT`: which build this is. `LICENSE.TXT`: the licence (MIT).
+- `VERSION.TXT`: which build this is. `LICENSE.TXT`: the license (MIT).
 
 ## What you need
 

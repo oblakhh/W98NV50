@@ -281,7 +281,7 @@ and the evidence, is in its section of `docs/compat.md`.
     `C:\Dynamix\Tribes2`; untick DirectX 8a, the registration, the
     readme and the launch; delete `tempinstall` afterwards). Start
     `GameData\Tribes2.exe -nologin` with `GameData` as working
-    directory; the in-game licence wants ACCEPT, a new warrior a name
+    directory; the in-game license wants ACCEPT, a new warrior a name
     (click the field, type with `vmctl.py type`, DONE), then TRAINING,
     Charybdis, START: the first mission's fly-in shows the fogged
     hills. The renderer and the fog path are in

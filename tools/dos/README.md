@@ -20,7 +20,7 @@ at `/opt/watcom` or `$WATCOM`); `make baremetal` runs them.
 
 **The 32-bit programs bind the DOS/32 Advanced DOS Extender** into the
 executable (`wcl386 -bt=dos -l=dos32a`: the extender is the stub, no
-second file to ship), with its licence next to them as `DOS32A.TXT` (its
+second file to ship), with its license next to them as `DOS32A.TXT` (its
 acknowledgment is in install/BAREMETAL.md). With DOS/4GW a separate
 `DOS4GW.EXE` would have to ship next to each program, and its DOS box
 would need a fixed DPMI memory size on a PC with a lot of RAM

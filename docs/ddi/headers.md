@@ -159,7 +159,7 @@ behaviour that is settled is in [runtime.md](runtime.md).
   (`d3dhal_ddk.h`, `ddrawi_ddk.h`), which also redefine `D3DFORMAT` and
   friends because the DX7 and DX9 public headers cannot be combined.
 - vmhal9x/vmdisp9x DDK headers carry Microsoft copyright; their repository
-  MIT licence does not cover them. Used as references only.
+  MIT license does not cover them. Used as references only.
 - vmdisp9x's 16-bit `DDRAWI_DIRECTDRAW_LCL/GBL` do not match the DX7+
   runtime layout (two pointers removed, wrong `cDriverName` size). drv16
   must not take those structures from vmdisp9x.
