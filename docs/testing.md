@@ -161,7 +161,9 @@ in this order:
      1D/3D/bordered images stored as their base format, a list, the ARB
      names, the encoder's path and every error; GL 1.4's generated
      mipmaps after a sub-image over its footprint byte for byte the
-     whole chain's in LA8, 3D and every S3TC storage), `test_gl_scenes`
+     whole chain's in LA8, 3D, every S3TC storage, bordered images and
+     cube faces, after every command that drops or outdates a face's
+     record: 29221 checks), `test_gl_scenes`
      (every card scene through gl/ without a GL error; `core12/version`,
      `core13/version`, `core14/version` and `core14/get-all` also with
      every extension row off, `GL_OPT_CORE_ONLY`), `test_gl_tex` (texture names, every
@@ -727,9 +729,11 @@ within the resolve's rounding.
   `fogcoord` (`coord`, `negative`, `array`, `source`, `rasterpos`,
   `bitmap`, `fog-distance-mode`, `list`, `attrib`, `state`), `genmip`
   (`state`, `2d`, `1d`, `3d`, `cube`, `subimage`, `copy`, `base-level`,
-  `npot-chain`, `s3tc`, `depth`, `proxy`, `flag-off`, `attrib`, `list`:
-  every level against the box mean of the level before, within one
-  step), `depthtex` (`state`, `sample`, `upload`, `copy`, `copysub`,
+  `npot-chain`, `s3tc`, `footprint`, `depth`, `proxy`, `flag-off`,
+  `attrib`, `list`: every level against the box mean of the level
+  before, within one step; `footprint`'s base levels of 16384 texels or
+  more, which gl/ makes again over a sub-image's footprint only: 339
+  checks in the group, 0 failures, card B, 2026-11-30), `depthtex` (`state`, `sample`, `upload`, `copy`, `copysub`,
   `1d`, `mipmap`, `level`, `proxy`, `getteximage`, `errors`, `attrib`,
   `list`) and `shadow` (`state`, `compare`, `linear`, `projected`,
   `clamp-r`, `border`, `non-depth`, `unit1`, `fsaa`, `sgix`), judged

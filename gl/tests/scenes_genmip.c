@@ -48,6 +48,11 @@
  *   through glCompressedTexImage2D, a block replaced by
  *   glCompressedTexSubImage2D: compressed levels of the format, decoded
  *   within the encoder's bounds of the box mean.
+ * - genmip/footprint: base levels of 16384 texels or more, where gl/
+ *   makes only a sub-image's footprint again: a 128 x 128 luminance-alpha
+ *   and a 128 x 128 DXT5 level (sub-images at odd offsets, at the far
+ *   corner, 2 x 2 at the origin), a 32 x 32 x 16 RGBA8 3D level, every
+ *   chain judged after each sub-image.
  * - genmip/proxy: a proxy's levels are never generated (3.8.8), the bound
  *   texture untouched; a proxy has no parameters.
  * - genmip/flag-off: no generation without the flag; setting it computes
@@ -62,7 +67,7 @@
 #include "scenes_int.h"
 #include <string.h>                     /* memcpy, memset, memcmp: hal32/crt.c in gltest */
 
-#define MAXT (64 * 64 * 4)              /* the largest image here: 64 x 64 RGBA, 16 x 16 x 16 RGBA */
+#define MAXT (128 * 128 * 4)            /* the largest image here: 128 x 128 RGBA, 32 x 32 x 16 RGBA */
 
 static unsigned char img_a[MAXT], img_b[MAXT], img_c[MAXT], lv_p[MAXT], lv_q[MAXT];
 static int touched;                     /* a scene changed the default textures' flags or the hint */
@@ -875,6 +880,105 @@ static void s_s3tc(struct gls *e)
     err(e);
 }
 
+/* ------------------------------------------------------------ genmip/footprint */
+
+/* an S3TC chain of `levels` levels judged as say_s3 judges one */
+static void say_s3n(struct gls *e, const struct chain_res *r, int levels, const char *what, const char *how)
+{
+    double mse = r->n ? r->sq / r->n : 0, bound = e->dxt_card ? 30.0 : 60.0;
+    gls_say(e, !r->bad_size && !r->bad_texel && r->levels == levels && mse <= bound, what,
+            "%s: %d levels, %d of a wrong size, format or not compressed, %d components beyond 32 steps (the worst "
+            "%d/8), the mean squared distance %d/100 (bound %d)", how, r->levels, r->bad_size, r->bad_texel, r->worst,
+            (int)(mse * 100), (int)bound);
+}
+
+/* n texels of one RGBA colour */
+static void solid(unsigned char *p, int n, int r, int g, int b, int a)
+{
+    int i;
+    for (i = 0; i < n; i++, p += 4) {
+        p[0] = (unsigned char)r;
+        p[1] = (unsigned char)g;
+        p[2] = (unsigned char)b;
+        p[3] = (unsigned char)a;
+    }
+}
+
+/* Base levels of 16384 texels or more, where gl/ makes a sub-image's
+ * footprint again only (gl/genmip.c cpu_rect: the base level read back
+ * over a box at an offset, as blocks, slice by slice; the small levels
+ * from memory), each chain judged whole after every sub-image */
+static void s_footprint(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    GLuint names[3] = { 1716, 1717, 1718 };
+    struct chain_res r;
+    int x, y;
+    if (!given(e)) return;
+    /* luminance-alpha, 128 x 128 */
+    g->BindTexture(GL_TEXTURE_2D, names[0]);
+    flag(e, GL_TEXTURE_2D, 1);
+    fill(img_a, 128 * 128 * 2, 90, 0);
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE8_ALPHA8, 128, 128, 0, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, img_a);
+    fill(img_b, 16 * 16 * 2, 91, 1);
+    g->TexSubImage2D(GL_TEXTURE_2D, 0, 37, 21, 16, 16, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, img_b);
+    gls_expect_error(e, GL_NO_ERROR, "glTexSubImage2D into a 128x128 GL_LUMINANCE8_ALPHA8 base level");
+    judge_chain(e, GL_TEXTURE_2D, 2, 0, 7, 128, 128, 1, GL_LUMINANCE8_ALPHA8, 8, 0, &r);
+    say_chain(e, &r, "glTexSubImage2D", "GL_LUMINANCE8_ALPHA8 16x16 at (37, 21) of a 128x128 base level");
+    fill(img_b, 9 * 5 * 2, 92, 1);
+    g->TexSubImage2D(GL_TEXTURE_2D, 0, 119, 123, 9, 5, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, img_b);
+    judge_chain(e, GL_TEXTURE_2D, 2, 0, 7, 128, 128, 1, GL_LUMINANCE8_ALPHA8, 8, 0, &r);
+    say_chain(e, &r, "glTexSubImage2D", "GL_LUMINANCE8_ALPHA8 9x5 at (119, 123), the far corner");
+    /* DXT5, 128 x 128, greys of a small range (every block's colours on
+     * one line, within the encoder's bounds): the first sub-image after the image makes the
+     * whole chain, the next ones their footprint */
+    if (s3_given(e)) {
+        unsigned char *p = img_a;
+        g->BindTexture(GL_TEXTURE_2D, names[1]);
+        flag(e, GL_TEXTURE_2D, 1);
+        for (y = 0; y < 128; y++)
+            for (x = 0; x < 128; x++, p += 4) {
+                p[0] = p[1] = p[2] = (unsigned char)(64 + (x + y) / 4);
+                p[3] = (unsigned char)(255 - x / 2);
+            }
+        g->TexImage2D(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 128, 128, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                      img_a);
+        solid(img_b, 16 * 8, 200, 200, 200, 255);
+        g->TexSubImage2D(GL_TEXTURE_2D, 0, 40, 24, 16, 8, GL_RGBA, GL_UNSIGNED_BYTE, img_b);
+        gls_expect_error(e, GL_NO_ERROR, "glTexSubImage2D into a 128x128 DXT5 base level");
+        judge_chain(e, GL_TEXTURE_2D, 2, 0, 7, 128, 128, 1, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 8 * 32, 1, &r);
+        say_s3n(e, &r, 7, "glTexSubImage2D", "DXT5 16x8 light grey at (40, 24) of a 128x128 base level");
+        solid(img_b, 8 * 8, 24, 24, 24, 64);
+        g->TexSubImage2D(GL_TEXTURE_2D, 0, 96, 64, 8, 8, GL_RGBA, GL_UNSIGNED_BYTE, img_b);
+        judge_chain(e, GL_TEXTURE_2D, 2, 0, 7, 128, 128, 1, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 8 * 32, 1, &r);
+        say_s3n(e, &r, 7, "glTexSubImage2D", "DXT5 8x8 dark grey, alpha 64, at (96, 64)");
+        solid(img_b, 2 * 2, 160, 160, 160, 160);
+        g->TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, img_b);
+        judge_chain(e, GL_TEXTURE_2D, 2, 0, 7, 128, 128, 1, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, 8 * 32, 1, &r);
+        say_s3n(e, &r, 7, "glTexSubImage2D", "DXT5 2x2 grey at the origin (its whole block grey)");
+    }
+    /* 3D, 32 x 32 x 16 RGBA8 */
+    if (has_3d(e)) {
+        g->BindTexture(GL_TEXTURE_3D, names[2]);
+        flag(e, GL_TEXTURE_3D, 1);
+        fill(img_a, 32 * 32 * 16 * 4, 93, 0);
+        g->TexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, 32, 32, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, img_a);
+        fill(img_b, 5 * 7 * 3 * 4, 94, 1);
+        g->TexSubImage3D(GL_TEXTURE_3D, 0, 10, 3, 2, 5, 7, 3, GL_RGBA, GL_UNSIGNED_BYTE, img_b);
+        gls_expect_error(e, GL_NO_ERROR, "glTexSubImage3D into a 32x32x16 base level");
+        judge_chain(e, GL_TEXTURE_3D, 3, 0, 5, 32, 32, 16, GL_RGBA8, 8, 0, &r);
+        say_chain(e, &r, "glTexSubImage3D", "5x7x3 at (10, 3, 2) of a 32x32x16 base level");
+        fill(img_b, 4 * 4 * 2 * 4, 95, 1);
+        g->TexSubImage3D(GL_TEXTURE_3D, 0, 28, 28, 14, 4, 4, 2, GL_RGBA, GL_UNSIGNED_BYTE, img_b);
+        judge_chain(e, GL_TEXTURE_3D, 3, 0, 5, 32, 32, 16, GL_RGBA8, 8, 0, &r);
+        say_chain(e, &r, "glTexSubImage3D", "4x4x2 at (28, 28, 14), the far corner");
+        g->BindTexture(GL_TEXTURE_3D, 0);
+    }
+    g->BindTexture(GL_TEXTURE_2D, 0);
+    g->DeleteTextures(3, names);
+    err(e);
+}
+
 /* ------------------------------------------------------------ genmip/proxy */
 
 static void s_proxy(struct gls *e)
@@ -1035,6 +1139,7 @@ const struct gls_scene gls_scenes_genmip[] = {
     { "genmip", "base-level", s_base_level },
     { "genmip", "npot-chain", s_npot },
     { "genmip", "s3tc", s_s3tc },
+    { "genmip", "footprint", s_footprint },
     { "genmip", "depth", s_depth },
     { "genmip", "proxy", s_proxy },
     { "genmip", "flag-off", s_flag_off },

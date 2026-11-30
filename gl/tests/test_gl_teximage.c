@@ -1755,87 +1755,126 @@ static void genmip(void)
 /* GL 1.4's mipmap generation over a sub-image's footprint (gl/genmip.c
  * cpu_rect): the same commands into two textures, A keeping what its
  * chains on the CPU made (gl_genmip_fp_min 0) and B making the whole chain
- * always (~0); after each command every level of A byte for byte B's.
- * LA8, RGBA8 on the CPU's path, 3D RGBA8 and LA8, and each S3TC storage
- * (sub-images encoded, and given as blocks), and copies; odd offsets and sizes,
- * edges, single texels, non-square, 1 x N and N x 1 levels, 1 x 1 x N 3D;
- * each with no level kept, the 1-texel ones, those of 16 texels or fewer,
- * of 1024 or fewer; the footprint taken where it is small, the whole
- * chain where it is not and after the writes that drop what a face keeps
- * (a sub-image and an image of a level below, the flag off, the
- * maximum level). */
-enum { GM_IMAGE, GM_SUB, GM_BLOCKS, GM_SUB1, GM_IMAGE1, GM_OFF, GM_ON, GM_MAX, GM_COPY };
+ * always (~0); after each command every level of every face of A byte for
+ * byte B's. LA8, RGBA8 on the CPU's path, 3D RGBA8 and LA8, each S3TC
+ * storage, bordered images, cube faces; sub-images (S3TC ones encoded, at
+ * the origin of any size, and given as blocks), copies, a base level
+ * from glCompressedTexImage2D; odd offsets and sizes, edges, single
+ * texels, non-square, 1 x N and N x 1 levels, 1 x 1 x N 3D; each with no
+ * level kept, the 1-texel ones, those of 16 texels or fewer, of 1024 or
+ * fewer; the footprint taken where it is small, the whole chain where it
+ * is not and after what drops or outdates a face's record (a sub-image and
+ * an image of a level below, the flag off, another storage given without
+ * pixels while the flag is off, the base and maximum levels). */
+enum { GM_IMAGE, GM_SUB, GM_SUB0, GM_BLOCKS, GM_CIMG, GM_SUB1, GM_IMAGE1, GM_REDEF, GM_OFF, GM_ON, GM_MAX, GM_BASE,
+       GM_COPY };
 
 struct gm_case {
-    GLint internal;
+    GLint internal, alt;            /* the format, and the one GM_REDEF gives */
     GLenum fmt;
-    u32 three, tc, cpu;
+    u32 three, tc, cpu, border, cube;
 };
 
-/* every texel (block) of every level of a and b the same */
+/* texel (block) (x, y, z) of level l of face fc of t, as stored */
+static const u8 *gm_at(struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 z)
+{
+    const struct g3d_tex_fmt *f = gl_tex_fmt(gl_tex_image_of(t, fc, l)->hw);
+    struct g3d_tex_level lv;
+    u8 *base = (u8 *)fake_cpu(&F, t->bo.gpu);
+    u32 off;
+    if (!base) return NULL;
+    if (t->target == GL_TEXTURE_3D) return stored3d(t, l, x, y, z);
+    off = g3d_tex_level(f, t->w0, t->h0, l, &lv) + fc * t->face_stride;
+    return base + off + fake_surf_off(lv.pitch, f->bpb, lv.tile_mode, x, y);
+}
+
+/* every texel (block) of every level of every face of a and b the same */
 static u32 gm_levels_differ(struct gl_texobj *a, struct gl_texobj *b)
 {
-    u32 l, x, y, z, bad = 0;
-    for (l = 0; l < a->nlvl && l < GL_TEX_LEVELS; l++) {
-        const struct gl_tex_image *ia = &a->img[l], *ib = &b->img[l];
-        u32 tc, n, w, h, d;
-        if (ia->w != ib->w || ia->h != ib->h || ia->d != ib->d || ia->in_bo != ib->in_bo || ia->hw != ib->hw) {
-            bad++;
-            continue;
+    u32 nf = a->target == GL_TEXTURE_CUBE_MAP_ARB ? 6u : 1u, fc, l, x, y, z, bad = 0;
+    for (fc = 0; fc < nf; fc++)
+        for (l = 0; l < a->nlvl && l < GL_TEX_LEVELS; l++) {
+            const struct gl_tex_image *ia = gl_tex_image_of(a, fc, l), *ib = gl_tex_image_of(b, fc, l);
+            u32 tc, n, w, h, d;
+            if (ia->w != ib->w || ia->h != ib->h || ia->d != ib->d || ia->in_bo != ib->in_bo || ia->hw != ib->hw) {
+                bad++;
+                continue;
+            }
+            if (!ia->w || !ia->in_bo) continue;
+            tc = gl_th_block(ia->hw) != 1;
+            n = gl_th_bytes(ia->hw);
+            w = tc ? (ia->w + 3) / 4 : ia->w;
+            h = tc ? (ia->h + 3) / 4 : ia->h;
+            d = a->target == GL_TEXTURE_3D ? ia->d : 1;
+            for (z = 0; z < d; z++)
+                for (y = 0; y < h; y++)
+                    for (x = 0; x < w; x++) {
+                        const u8 *pa = gm_at(a, fc, l, x, y, z), *pb = gm_at(b, fc, l, x, y, z);
+                        if (!pa || !pb || memcmp(pa, pb, n)) bad++;
+                    }
         }
-        if (!ia->w || !ia->in_bo) continue;
-        tc = gl_th_block(ia->hw) != 1;
-        n = gl_th_bytes(ia->hw);
-        w = tc ? (ia->w + 3) / 4 : ia->w;
-        h = tc ? (ia->h + 3) / 4 : ia->h;
-        d = a->target == GL_TEXTURE_3D ? ia->d : 1;
-        for (z = 0; z < d; z++)
-            for (y = 0; y < h; y++)
-                for (x = 0; x < w; x++) {
-                    const u8 *pa = tc ? s3_stored(a, 0, l, x, y)
-                                      : d > 1 || a->target == GL_TEXTURE_3D ? stored3d(a, l, x, y, z) : stored(a, l, x, y);
-                    const u8 *pb = tc ? s3_stored(b, 0, l, x, y)
-                                      : d > 1 || b->target == GL_TEXTURE_3D ? stored3d(b, l, x, y, z) : stored(b, l, x, y);
-                    if (!pa || !pb || memcmp(pa, pb, n)) bad++;
-                }
-    }
     return bad;
 }
 
-/* one command of the script on the bound texture: r is x, y, z, w, h, d
- * (clamped into the level, whole blocks or to its edge in S3TC) */
-static void gm_cmd(const struct gm_case *m, u32 kind, const u32 *r, u32 W, u32 H, u32 D, u32 seed)
+static u32 gm_dxt_bytes(GLint f)
 {
-    static u8 buf[64 * 64 * 4];
-    GLenum target = m->three ? GL_TEXTURE_3D : GL_TEXTURE_2D;
-    u32 v[6], ext[3], i, k;
+    return f == GL_COMPRESSED_RGB_S3TC_DXT1_EXT || f == GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ? 8u : 16u;
+}
+
+/* one command of the script on the bound texture, its images into face
+ * `face`; `internal` the format in force; r is x, y, z, w, h, d, clamped
+ * into the level (in S3TC whole blocks or to the edge, except at the
+ * origin, where any size goes) */
+static void gm_cmd(const struct gm_case *m, GLint internal, u32 face, u32 kind, const u32 *r, u32 W, u32 H, u32 D,
+                   u32 seed)
+{
+    static u8 buf[72 * 72 * 4];
+    GLenum bind = m->cube ? GL_TEXTURE_CUBE_MAP_ARB : m->three ? GL_TEXTURE_3D : GL_TEXTURE_2D;
+    GLenum target = m->cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB + face : bind;
+    GLint bd = (GLint)m->border;
+    u32 v[6], ext[3], i, k, at0 = r[0] == 0 && r[1] == 0;
+    s32 sx, sy;
     for (i = 0; i < sizeof buf; i++) buf[i] = (u8)((i + seed * 977u) * 2654435761u >> 24);
-    if (kind == GM_OFF || kind == GM_ON) {
-        G(TexParameteri)(target, GL_GENERATE_MIPMAP, kind == GM_ON ? GL_TRUE : GL_FALSE);
+    switch (kind) {
+    case GM_OFF:
+    case GM_ON:
+        G(TexParameteri)(bind, GL_GENERATE_MIPMAP, kind == GM_ON ? GL_TRUE : GL_FALSE);
+        return;
+    case GM_MAX:
+        G(TexParameteri)(bind, GL_TEXTURE_MAX_LEVEL, (GLint)r[0]);
+        return;
+    case GM_BASE:
+        G(TexParameteri)(bind, GL_TEXTURE_BASE_LEVEL, (GLint)r[0]);
+        return;
+    case GM_IMAGE:
+    case GM_IMAGE1:
+    case GM_REDEF: {                    /* the base level, level 1 (no generation), another storage without pixels */
+        GLint l = kind == GM_IMAGE1, f = kind == GM_REDEF ? m->alt : internal;
+        GLsizei w = (GLsizei)(W >> l ? W >> l : 1) + 2 * bd, h = (GLsizei)(H >> l ? H >> l : 1) + 2 * bd;
+        GLsizei d = (GLsizei)(D >> l ? D >> l : 1);
+        const GLvoid *px = kind == GM_REDEF ? NULL : buf;
+        u32 nf = kind == GM_IMAGE && m->cube ? 6u : 1u;
+        for (i = 0; i < nf; i++) {      /* a cube map's image: every face */
+            GLenum tg = nf > 1 ? GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB + i : target;
+            if (m->three) X(TexImage3D)(tg, l, f, w, h, d, 0, m->fmt, GL_UNSIGNED_BYTE, px);
+            else G(TexImage2D)(tg, l, f, w, h, bd, m->fmt, GL_UNSIGNED_BYTE, px);
+        }
         return;
     }
-    if (kind == GM_MAX) {
-        G(TexParameteri)(target, GL_TEXTURE_MAX_LEVEL, (GLint)r[0]);
-        return;
-    }
-    if (kind == GM_IMAGE || kind == GM_IMAGE1) {   /* the base level, or level 1 (no generation follows) */
-        GLint l = kind == GM_IMAGE1;
-        GLsizei w = (GLsizei)(W >> l ? W >> l : 1), h = (GLsizei)(H >> l ? H >> l : 1), d = (GLsizei)(D >> l ? D >> l : 1);
-        if (m->three) X(TexImage3D)(target, l, m->internal, w, h, d, 0, m->fmt, GL_UNSIGNED_BYTE, buf);
-        else G(TexImage2D)(target, l, m->internal, w, h, 0, m->fmt, GL_UNSIGNED_BYTE, buf);
+    case GM_CIMG:                       /* the base level as blocks (decoded for the levels: a record) */
+        X(CompressedTexImage2D)(target, 0, (GLenum)internal, (GLsizei)W, (GLsizei)H, 0,
+                                (GLsizei)((W + 3) / 4 * ((H + 3) / 4) * gm_dxt_bytes(internal)), buf);
         return;
     }
     ext[0] = W;
     ext[1] = H;
     ext[2] = m->three ? D : 1;
-    if (kind == GM_SUB1) {              /* level 1, from its corner */
+    if (kind == GM_SUB1)                /* level 1, from its corner */
         for (k = 0; k < 3; k++) ext[k] = ext[k] > 1 ? ext[k] / 2 : 1;
-        if (!m->three) ext[2] = 1;
-    }
     for (k = 0; k < 3; k++) {
         u32 x = r[k], w = r[k + 3];
         if (x > ext[k] - 1) x = ext[k] - 1;
-        if (m->tc && k < 2) {
+        if (m->tc && k < 2 && !at0) {
             x &= ~3u;
             w = (w + 3u) & ~3u;
         }
@@ -1847,126 +1886,142 @@ static void gm_cmd(const struct gm_case *m, u32 kind, const u32 *r, u32 W, u32 H
         v[2] = 0;
         v[5] = 1;
     }
+    sx = (s32)v[0];
+    sy = (s32)v[1];
+    if (kind == GM_SUB0 && bd) {        /* into the border too: its part there dropped */
+        sx = sy = -1;
+        v[3]++;
+        v[4]++;
+    }
     if (kind == GM_BLOCKS) {
-        X(CompressedTexSubImage2D)(target, 0, (GLint)v[0], (GLint)v[1], (GLsizei)v[3], (GLsizei)v[4], (GLenum)m->internal,
-                                   (GLsizei)((v[3] + 3) / 4 * ((v[4] + 3) / 4) * (m->internal == GL_COMPRESSED_RGB_S3TC_DXT1_EXT ||
-                                   m->internal == GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ? 8u : 16u)), buf);
+        X(CompressedTexSubImage2D)(target, 0, sx, sy, (GLsizei)v[3], (GLsizei)v[4], (GLenum)internal,
+                                   (GLsizei)((v[3] + 3) / 4 * ((v[4] + 3) / 4) * gm_dxt_bytes(internal)), buf);
         return;
     }
     if (kind == GM_COPY) {              /* from the painted colour buffer (paint) */
-        if (m->three)
-            X(CopyTexSubImage3D)(target, 0, (GLint)v[0], (GLint)v[1], (GLint)v[2], 3, 2, (GLsizei)v[3], (GLsizei)v[4]);
-        else
-            G(CopyTexSubImage2D)(target, 0, (GLint)v[0], (GLint)v[1], 3, 2, (GLsizei)v[3], (GLsizei)v[4]);
+        if (m->three) X(CopyTexSubImage3D)(target, 0, sx, sy, (GLint)v[2], 3, 2, (GLsizei)v[3], (GLsizei)v[4]);
+        else G(CopyTexSubImage2D)(target, 0, sx, sy, 3, 2, (GLsizei)v[3], (GLsizei)v[4]);
         return;
     }
     if (m->three)
-        X(TexSubImage3D)(target, kind == GM_SUB1 ? 1 : 0, (GLint)v[0], (GLint)v[1], (GLint)v[2], (GLsizei)v[3],
-                         (GLsizei)v[4], (GLsizei)v[5], m->fmt, GL_UNSIGNED_BYTE, buf);
+        X(TexSubImage3D)(target, kind == GM_SUB1 ? 1 : 0, sx, sy, (GLint)v[2], (GLsizei)v[3], (GLsizei)v[4],
+                         (GLsizei)v[5], m->fmt, GL_UNSIGNED_BYTE, buf);
     else
-        G(TexSubImage2D)(target, kind == GM_SUB1 ? 1 : 0, (GLint)v[0], (GLint)v[1], (GLsizei)v[3], (GLsizei)v[4], m->fmt,
+        G(TexSubImage2D)(target, kind == GM_SUB1 ? 1 : 0, sx, sy, (GLsizei)v[3], (GLsizei)v[4], m->fmt,
                          GL_UNSIGNED_BYTE, buf);
 }
 
 static void genmip_fp(void)
 {
-    static const struct gm_case cs[9] = {
-        { GL_LUMINANCE8_ALPHA8, GL_LUMINANCE_ALPHA, 0, 0, 0 },
-        { GL_RGBA8, GL_RGBA, 0, 0, 1 },
-        { GL_RGBA8, GL_RGBA, 1, 0, 0 },
-        { GL_LUMINANCE8_ALPHA8, GL_LUMINANCE_ALPHA, 1, 0, 0 },
-        { GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_RGBA, 0, 1, 0 },
-        { GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, GL_RGBA, 0, 1, 0 },
-        { GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, GL_RGBA, 0, 1, 0 },
-        { GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_RGBA, 0, 1, 0 },
-        { GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_RGBA, 0, 1, 1 },  /* the same with the 2D engine's path asked */
+    static const struct gm_case cs[13] = {
+        { GL_LUMINANCE8_ALPHA8, GL_LUMINANCE8_ALPHA8, GL_LUMINANCE_ALPHA, 0, 0, 0, 0, 0 },
+        { GL_RGBA8, GL_RGB8, GL_RGBA, 0, 0, 1, 0, 0 },
+        { GL_RGBA8, GL_RGB8, GL_RGBA, 1, 0, 0, 0, 0 },
+        { GL_LUMINANCE8_ALPHA8, GL_LUMINANCE8, GL_LUMINANCE_ALPHA, 1, 0, 0, 0, 0 },
+        { GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, GL_RGBA, 0, 1, 0, 0, 0 },
+        { GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_RGBA, 0, 1, 0, 0, 0 },
+        { GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_RGBA, 0, 1, 0, 0, 0 },
+        { GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, GL_RGBA, 0, 1, 0, 0, 0 },
+        { GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, GL_RGBA, 0, 1, 1, 0, 0 },
+        { GL_LUMINANCE8_ALPHA8, GL_LUMINANCE8_ALPHA8, GL_LUMINANCE_ALPHA, 0, 0, 0, 1, 0 },
+        { GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_RGB8, GL_RGBA, 0, 0, 1, 1, 0 },   /* bordered: RGBA8 (D7) */
+        { GL_LUMINANCE8_ALPHA8, GL_LUMINANCE8_ALPHA8, GL_LUMINANCE_ALPHA, 0, 0, 0, 0, 1 },
+        { GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, GL_RGBA, 0, 1, 0, 0, 1 },
     };
     static const u32 sz2[5][2] = { { 64, 64 }, { 32, 8 }, { 8, 32 }, { 1, 64 }, { 64, 1 } };
+    static const u32 szc[2] = { 64, 16 };
     static const u32 sz3[3][3] = { { 16, 8, 8 }, { 1, 1, 16 }, { 8, 4, 1 } };
     static const u32 keeps[4] = { 0, 1, 16, 1024 };
-    /* the script: a command, its box (x, y, z, w, h, d) */
-    static const struct { u32 kind, r[6]; } sc[22] = {
-        { GM_IMAGE, { 0 } },
-        { GM_SUB, { 5, 3, 1, 7, 9, 3 } },           /* odd offsets and sizes */
-        { GM_SUB, { 63, 59, 15, 3, 5, 2 } },        /* at the far edges */
-        { GM_SUB, { 63, 0, 0, 1, 1, 1 } },          /* one texel (one block) */
-        { GM_BLOCKS, { 4, 8, 0, 8, 4, 1 } },
-        { GM_SUB, { 0, 0, 0, 64, 64, 16 } },        /* the whole level: the whole chain */
-        { GM_SUB, { 2, 6, 1, 5, 4, 1 } },
-        { GM_SUB1, { 0, 0, 0, 2, 2, 1 } },          /* a level below: what A keeps goes */
-        { GM_SUB, { 9, 2, 2, 3, 3, 1 } },
-        { GM_SUB, { 1, 1, 0, 2, 2, 1 } },
-        { GM_IMAGE1, { 0 } },                       /* level 1 again: what A keeps goes */
-        { GM_SUB, { 6, 5, 1, 3, 3, 1 } },
-        { GM_SUB, { 11, 3, 0, 2, 5, 1 } },
-        { GM_OFF, { 0 } },
-        { GM_SUB, { 12, 20, 3, 6, 6, 2 } },         /* the flag off: nothing generated, what A keeps goes */
-        { GM_ON, { 0 } },
-        { GM_SUB, { 30, 1, 5, 2, 3, 1 } },
-        { GM_SUB, { 7, 17, 0, 1, 2, 4 } },
-        { GM_MAX, { 2 } },                          /* another last level */
-        { GM_SUB, { 21, 13, 1, 9, 2, 2 } },
-        { GM_SUB, { 3, 40, 6, 4, 4, 1 } },
-        { GM_COPY, { 5, 9, 2, 6, 5, 1 } },          /* glCopyTexSubImage2D/3D */
+    /* the script: a command, its box (x, y, z, w, h, d), whether a 64 x 64
+     * (16 x 8 x 8) base level keeping its levels of 1024 texels takes the
+     * footprint (1; 2: but in S3TC, whose glTexImage2D keeps no record) */
+    static const struct { u32 kind, r[6], fp; } sc[32] = {
+        { GM_IMAGE, { 0 }, 0 },
+        { GM_SUB, { 5, 3, 1, 7, 9, 3 }, 2 },        /* odd offsets and sizes */
+        { GM_SUB, { 63, 59, 15, 3, 5, 2 }, 1 },     /* at the far edges */
+        { GM_SUB, { 63, 0, 0, 1, 1, 1 }, 1 },       /* one texel (one block) */
+        { GM_BLOCKS, { 4, 8, 0, 8, 4, 1 }, 1 },
+        { GM_SUB, { 0, 0, 0, 64, 64, 16 }, 0 },     /* the whole level: the whole chain */
+        { GM_SUB, { 2, 6, 1, 5, 4, 1 }, 1 },
+        { GM_SUB1, { 0, 0, 0, 2, 2, 1 }, 0 },       /* a level below: the record goes */
+        { GM_SUB, { 9, 2, 2, 3, 3, 1 }, 0 },
+        { GM_SUB, { 1, 1, 0, 2, 2, 1 }, 1 },
+        { GM_IMAGE1, { 0 }, 0 },                    /* level 1 again: the record goes */
+        { GM_SUB, { 6, 5, 1, 3, 3, 1 }, 0 },
+        { GM_SUB, { 11, 3, 0, 2, 5, 1 }, 1 },
+        { GM_SUB0, { 0, 0, 0, 2, 2, 1 }, 1 },       /* 2 x 2 at the origin: a whole block in S3TC */
+        { GM_COPY, { 0, 0, 0, 3, 2, 1 }, 1 },       /* the same by a copy */
+        { GM_OFF, { 0 }, 0 },
+        { GM_REDEF, { 0 }, 0 },                     /* another storage, no texels, no generation */
+        { GM_ON, { 0 }, 0 },
+        { GM_SUB, { 16, 16, 0, 8, 8, 1 }, 3 },      /* the record is of another storage (3: unless the same) */
+        { GM_SUB, { 20, 4, 0, 3, 3, 1 }, 1 },
+        { GM_BASE, { 1 }, 0 },
+        { GM_SUB1, { 1, 1, 0, 3, 2, 1 }, 0 },       /* into the base level 1 */
+        { GM_SUB1, { 5, 0, 0, 2, 3, 1 }, 1 },
+        { GM_BASE, { 0 }, 0 },
+        { GM_SUB, { 9, 9, 1, 2, 2, 1 }, 0 },        /* level 0, not the record's base level */
+        { GM_SUB, { 3, 12, 0, 4, 1, 1 }, 1 },
+        { GM_CIMG, { 0 }, 0 },                      /* blocks: a record (S3TC only) */
+        { GM_SUB, { 8, 4, 0, 4, 4, 1 }, 1 },
+        { GM_MAX, { 2 }, 0 },                       /* another last level */
+        { GM_SUB, { 21, 13, 1, 9, 2, 2 }, 0 },
+        { GM_SUB, { 3, 40, 6, 4, 4, 1 }, 1 },
+        { GM_COPY, { 5, 9, 2, 6, 5, 1 }, 1 },       /* glCopyTexSubImage2D/3D */
     };
     static const GLuint names[2] = { 80, 81 };
     struct gl_texobj *ta, *tb;
-    u32 ci, si, ki, st, nsz, W, H, D, fp_total = 0;
+    u32 ci, si, ki, st, nsz, W, H, D, fp_total = 0, face;
     setup_opts = GL_OPT_EXT_TEST;       /* GL_SGIS_generate_mipmap's and S3TC's rows pending */
     CHECK(setup(64, 48, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     G(PixelStorei)(GL_UNPACK_ALIGNMENT, 1);
     paint();
     for (ki = 0; ki < 4; ki++)
-        for (ci = 0; ci < 9; ci++) {
+        for (ci = 0; ci < 13; ci++) {
             const struct gm_case *m = &cs[ci];
-            GLenum target = m->three ? GL_TEXTURE_3D : GL_TEXTURE_2D;
-            nsz = m->three ? 3 : 5;
+            GLenum bind = m->cube ? GL_TEXTURE_CUBE_MAP_ARB : m->three ? GL_TEXTURE_3D : GL_TEXTURE_2D;
+            nsz = m->cube ? 2 : m->three ? 3 : 5;
+            face = m->cube ? 1 : 0;     /* a cube map's commands into -X, its other faces kept */
             for (si = 0; si < nsz; si++) {
-                W = m->three ? sz3[si][0] : sz2[si][0];
-                H = m->three ? sz3[si][1] : sz2[si][1];
+                GLint internal = m->internal;
+                W = m->cube ? szc[si] : m->three ? sz3[si][0] : sz2[si][0];
+                H = m->cube ? szc[si] : m->three ? sz3[si][1] : sz2[si][1];
                 D = m->three ? sz3[si][2] : 1;
                 gl_genmip_keep_max = keeps[ki];
                 gl_genmip_path = m->cpu;
-                for (st = 0; st < 22; st++) {
-                    u32 fp0, fpa, kind = sc[st].kind;
-                    if (kind == GM_BLOCKS && !m->tc) continue;
-                    G(BindTexture)(target, 80);
-                    ta = m->three ? C->bound_3d[0] : C->bound[0];
-                    if (st == 0) {
-                        G(TexParameteri)(target, GL_GENERATE_MIPMAP, GL_TRUE);
-                        G(TexParameteri)(target, GL_TEXTURE_MAX_LEVEL, 1000);
-                    }
+                for (st = 0; st < 32; st++) {
+                    u32 fp0, fpa, kind = sc[st].kind, want;
+                    if ((kind == GM_BLOCKS || kind == GM_CIMG) && !m->tc) continue;
+                    G(BindTexture)(bind, names[0]);
+                    ta = m->cube ? C->bound_cube[0] : m->three ? C->bound_3d[0] : C->bound[0];
+                    if (st == 0) G(TexParameteri)(bind, GL_GENERATE_MIPMAP, GL_TRUE);
                     gl_genmip_fp_min = 0;
                     fp0 = C->stat.gm_fp;
-                    gm_cmd(m, kind, sc[st].r, W, H, D, st * 31u + si * 7u + ci);
+                    gm_cmd(m, internal, face, kind, sc[st].r, W, H, D, st * 31u + si * 7u + ci);
                     fpa = C->stat.gm_fp - fp0;
-                    G(BindTexture)(target, 81);
-                    tb = m->three ? C->bound_3d[0] : C->bound[0];
-                    if (st == 0) {
-                        G(TexParameteri)(target, GL_GENERATE_MIPMAP, GL_TRUE);
-                        G(TexParameteri)(target, GL_TEXTURE_MAX_LEVEL, 1000);
-                    }
+                    G(BindTexture)(bind, names[1]);
+                    tb = m->cube ? C->bound_cube[0] : m->three ? C->bound_3d[0] : C->bound[0];
+                    if (st == 0) G(TexParameteri)(bind, GL_GENERATE_MIPMAP, GL_TRUE);
                     gl_genmip_fp_min = ~0u;
                     fp0 = C->stat.gm_fp;
-                    gm_cmd(m, kind, sc[st].r, W, H, D, st * 31u + si * 7u + ci);
+                    gm_cmd(m, internal, face, kind, sc[st].r, W, H, D, st * 31u + si * 7u + ci);
                     G(Finish)();
+                    if (kind == GM_REDEF) internal = m->alt;
                     CHECKF(err() == GL_NO_ERROR && C->stat.gm_fp == fp0, "%x %ux%ux%u keep %u step %u",
                            (u32)m->internal, W, H, D, keeps[ki], st);
-                    CHECKF(!gm_levels_differ(ta, tb), "%x %ux%ux%u keep %u step %u: %u texels differ", (u32)m->internal,
-                           W, H, D, keeps[ki], st, gm_levels_differ(ta, tb));
+                    CHECKF(!gm_levels_differ(ta, tb), "%x %ux%ux%u%s%s keep %u step %u: %u texels differ",
+                           (u32)m->internal, W, H, D, m->border ? " bordered" : "", m->cube ? " cube" : "", keeps[ki],
+                           st, gm_levels_differ(ta, tb));
                     fp_total += fpa;
-                    /* where it is taken: a small box once A keeps a chain
-                     * (an S3TC glTexImage2D's chain from the client's RGBA
-                     * keeps nothing: from the second sub-image on) */
+                    want = sc[st].fp == 1 || (sc[st].fp == 2 && !m->tc) || (sc[st].fp == 3 && m->alt == m->internal);
                     if (ki == 3 && si == 0)
-                        CHECKF(fpa == (st == 2 || st == 3 || st == 4 || (st == 1 && !m->tc) || st == 6 || st == 9 ||
-                                               st == 12 || st == 17 || st == 20 || st == 21 ? 1u : 0u),
-                               "%x keep %u step %u: %u footprints", (u32)m->internal, keeps[ki], st, fpa);
+                        CHECKF(fpa == want, "%x%s%s keep %u step %u: %u footprints", (u32)m->internal,
+                               m->border ? " bordered" : "", m->cube ? " cube" : "", keeps[ki], st, fpa);
                 }
                 G(DeleteTextures)(2, names);
             }
         }
-    CHECK(fp_total > 200u);
+    CHECK(fp_total > 400u);
     gl_genmip_fp_min = 16384u;
     gl_genmip_keep_max = 1024u;
     gl_genmip_path = 0;
