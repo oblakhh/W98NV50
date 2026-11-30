@@ -1494,14 +1494,13 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--flip-test") && i + 1 < argc) disp_flips = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--identify") && i + 1 < argc) identify_s = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--then-primary") && i + 1 < argc) then_primary = (u32)strtoul(argv[++i], NULL, 0);
+        /* disp-set's head 1, or native-set's policy (parsed below, once the command is known) */
         else if (!strcmp(argv[i], "--scale2") && i + 1 < argc) disp_scale2 = argv[++i];
         else if (!strcmp(argv[i], "--load-detect")) disp_load_detect = 1;
         else if (!strcmp(argv[i], "--primary") && i + 1 < argc) pol_primary = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--secondary") && i + 1 < argc) { i++; pol_secondary = !strcmp(argv[i], "on") || !strcmp(argv[i], "1"); }
-        else if ((!strcmp(argv[i], "--scale1") || !strcmp(argv[i], "--scale2")) && i + 1 < argc) {
-            u32 v;
-            if (parse_scale_api(argv[i + 1], &v)) { fprintf(stderr, "%s takes centre, full or aspect\n", argv[i]); return 2; }
-            if (argv[i][7] == '1') pol_scale1 = v; else pol_scale2 = v;
+        else if (!strcmp(argv[i], "--scale1") && i + 1 < argc) {
+            if (parse_scale_api(argv[i + 1], &pol_scale1)) { fprintf(stderr, "--scale1 takes centre, full or aspect\n"); return 2; }
             i++;
         }
         else if (!strcmp(argv[i], "--refresh") && i + 1 < argc) { i++; pol_refresh = !strcmp(argv[i], "optimal") ? NV50_REFRESH_OPTIMAL : (u32)strtoul(argv[i], NULL, 0); }
@@ -1527,6 +1526,10 @@ int main(int argc, char **argv)
         else argv[j++] = argv[i];
     }
     argc = j;
+    if (argc >= 2 && !strcmp(argv[1], "native-set") && disp_scale2 && parse_scale_api(disp_scale2, &pol_scale2)) {
+        fprintf(stderr, "--scale2 takes centre, full or aspect\n");
+        return 2;
+    }
     if (argc < 2) {
         fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
         return 2;

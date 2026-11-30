@@ -933,12 +933,6 @@ known of each is there and in `docs/ddi/runtime.md`.
   start, so its 16-bpp runs needed a one-off (ChangeDisplaySettings with
   CDS_UPDATEREGISTRY). Closes when: `nvset` or a small `tools/win98`
   tool sets and restores it.
-- **`nv50tool native-set --scale2` is never read**: the argument parser
-  matches `--scale2` first for `disp-set` (`disp_scale2`), so the later
-  `--scale1`/`--scale2` branch never sets `pol_scale2` and `native-set
-  --scale2 m` keeps the default (`tools/linux/nv50tool.c`). Closes when:
-  `--scale2` is handled per command and `native-set --scale2 full` shows
-  in the MODE_SET log line.
 - **PBUS MMIO read faults in nv50tool's dump ranges** (0x1100 bit 3):
   only a rate-limited sample under nouveau is known, all in PFB
   0x100000-0x100fff. Over VFIO nobody acks, so reading 0x9084 after
