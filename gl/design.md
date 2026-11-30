@@ -689,13 +689,16 @@ row, `gl_has_genmip`; `genmip.c`, docs/history/plans/gl14-plan.md WP6, D12):
   R[j - 1]. R[0] is read back from the base level (`gl_tex_get_rect`, one
   GPU wait). Each texel comes out of the same `reduce` from the same
   texels as in the whole chain, so every level is the same bytes (host
-  tests compare both on every storage, 1 x N, N x 1 and 3D levels). The
+  tests compare both on every storage, 1 x N, N x 1, 3D, bordered and
+  cube levels; `gl-gpu genmip/footprint` judges such chains on the card). The
   whole chain runs instead when R[0] is more than half of the base level,
-  the record is for another chain, or anything fails. Every write into a
+  the record is for another chain (another base or last level, storage or
+  size: an image without pixels while the flag is off writes nothing and
+  changes the storage), or anything fails. Every write into a
   level of the face but the base level's of a command that generates after
   it drops the record (`gl_tex_genmip_wrote`: `gl_tex_put_rows` and the
   copies' blits), and so do a chain on the 2D engine, a base level
-  without texels, a failed sub-image and the chain's end
+  without texels, a failed image or sub-image and the chain's end
   (`obj_drop_chain`). The first sub-image after an S3TC `glTexImage2D`
   therefore makes the whole chain, the next ones their footprint. A 16 x
   16 sub-image into a 1024 x 1024 base level takes 117 us in LA8 (9.9 ms
@@ -1509,7 +1512,7 @@ vertex pipeline against the generated vertex program (section 5), the
 pixel core against a reference written from 3.6 and 4.3.2
 (`test_gl_pixel`, 559 checks, also the raster position and the pixel
 commands over the fake channel) and `glReadPixels` (`test_gl_read`, 1448
-checks: with the read-back buffer and again without one), the texture image commands (`test_gl_teximage`, 15717 checks:
+checks: with the read-back buffer and again without one), the texture image commands (`test_gl_teximage`, 29221 checks:
 `glCopyTex*` into the six storages at 32 and 16 bpp by both paths,
 `glGetTexImage`, `glGetTexLevelParameter`, proxies, priorities,
 residency, the 1D enable, the generated mipmaps after a sub-image over

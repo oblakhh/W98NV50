@@ -1441,6 +1441,8 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
                 src.ctx = &k;
                 src.stored = gl_th_block(th) == 1;
                 gl_tex_genmip(c, t, face, (u32)level, &src, 1);
+            } else {
+                gl_tex_genmip_drop(t, face);    /* the base level changed, no generation follows (genmip.c) */
             }
             gl_free(k.rgba);
         }

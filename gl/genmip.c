@@ -563,7 +563,6 @@ static int cpu_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 base,
     gl_free(prev.p);
     gl_free(cur.p);
     k->busy = 0;
-    c->stat.gm_rb++;
     return r;
 }
 
@@ -630,6 +629,7 @@ static void genmip(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 level,
         r = cpu_rect(c, t, fc, level, q, k, fp);
         if (!r) {
             c->stat.gm_cpu++;
+            c->stat.gm_rb++;
             c->stat.gm_fp++;
             if (gl_scr.os.time_us) c->stat.gm_cpu_us += gl_scr.os.time_us(gl_scr.os.ctx) - t0;
             return;
