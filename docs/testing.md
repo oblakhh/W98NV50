@@ -585,9 +585,11 @@ run the same way, the extra configurations only when `tex`, `aniso`,
 and `msprobe [N] [part]` only the multisample probe (`a2c`, `a2one`,
 `mask`, `batch`, `smooth`, `points`, `time`: `docs/hw/3d.md` "In
 OpenGL"); `gmtime` times GL 1.4's mipmap generation through gl/ (images
-and 16 x 16 sub-images of 256, 512 and 1024 a side in RGBA8, LA8, DXT5
-and RGB DXT1, with and without `GL_GENERATE_MIPMAP`, to `glFinish`; info
-lines only); `texspeed` times texture uploads (`gl/tests/scenes_texspeed.c`,
+and two 16 x 16 sub-images of 256, 512 and 1024 a side in RGBA8, LA8,
+DXT5 and RGB DXT1, with and without `GL_GENERATE_MIPMAP`, to `glFinish`:
+the first sub-image after an S3TC image makes the whole chain, the
+second its footprint, `gl/design.md` 5 "Mipmap generation"; info lines
+only); `texspeed` times texture uploads (`gl/tests/scenes_texspeed.c`,
 the code `gltest texspeed` runs in the guest: images of 256 to 2048 a
 side into RGBA8, RGB8, L8, RGB DXT1 and raw DXT5 blocks, new and again,
 a 724 x 724 sub-image, 128 new 256 x 256 textures with their levels; info

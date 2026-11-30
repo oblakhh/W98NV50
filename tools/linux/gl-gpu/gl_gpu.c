@@ -350,9 +350,10 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
  * the read scenes check against the model). */
 /* `gmtime`: what GL 1.4's mipmap generation costs through gl/ (genmip.c;
  * docs/history/plans/gl14-plan.md WP6): glTexImage2D of each size and storage, and
- * a 16 x 16 glTexSubImage2D into its base level, without and with
- * GL_GENERATE_MIPMAP, each timed to glFinish (the least of three); info
- * lines, nothing judged */
+ * two 16 x 16 glTexSubImage2D into its base level, without and with
+ * GL_GENERATE_MIPMAP, each timed to glFinish (the least of three; the
+ * first sub-image after an S3TC glTexImage2D makes the whole chain, the
+ * second only its footprint); info lines, nothing judged */
 static void genmip_time(void)
 {
     static const struct { GLint internal; GLenum fmt; u32 nc; const char *name; } fm[4] = {
@@ -388,7 +389,7 @@ static void genmip_time(void)
     PixelStorei(GL_UNPACK_ALIGNMENT, 1);
     for (f = 0; f < 4; f++)
         for (s = 0; s < 3; s++) {
-            u64 best[2][2] = { { ~0ull, ~0ull }, { ~0ull, ~0ull } };
+            u64 best[2][3] = { { ~0ull, ~0ull, ~0ull }, { ~0ull, ~0ull, ~0ull } };
             for (on = 0; on < 2; on++)
                 for (r = 0; r < 3 && !gl_drv_lost(); r++) {
                     u64 t0;
@@ -404,10 +405,15 @@ static void genmip_time(void)
                     TexSubImage2D(GL_TEXTURE_2D, 0, 16, 16, 16, 16, fm[f].fmt, GL_UNSIGNED_BYTE, img);
                     Finish();
                     if (os_time_us() - t0 < best[on][1]) best[on][1] = os_time_us() - t0;
+                    t0 = os_time_us();
+                    TexSubImage2D(GL_TEXTURE_2D, 0, 48, 32, 16, 16, fm[f].fmt, GL_UNSIGNED_BYTE, img + 4096);
+                    Finish();
+                    if (os_time_us() - t0 < best[on][2]) best[on][2] = os_time_us() - t0;
                 }
             printf("gl-gpu: info gmtime %s %ux%u: glTexImage2D %u us, with GL_GENERATE_MIPMAP %u us; a 16x16 "
-                   "glTexSubImage2D %u us, with it %u us (to glFinish, the least of three)\n", fm[f].name, sides[s],
-                   sides[s], (u32)best[0][0], (u32)best[1][0], (u32)best[0][1], (u32)best[1][1]);
+                   "glTexSubImage2D %u us, with it %u us; a second %u us, with it %u us (to glFinish, the least of "
+                   "three)\n", fm[f].name, sides[s], sides[s], (u32)best[0][0], (u32)best[1][0], (u32)best[0][1],
+                   (u32)best[1][1], (u32)best[0][2], (u32)best[1][2]);
         }
     free(img);
     gl_drv_make_current(NULL, NULL);
