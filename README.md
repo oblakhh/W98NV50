@@ -48,7 +48,7 @@ standard VGA driver: the kit's `README.TXT` and `GUIDE.TXT`
 3DMark2000, 3DMark2001 SE, Quake 2, Quake III Arena, Return to Castle
 Wolfenstein, Unreal Tournament, the Unreal Tournament 2003 demo, Max
 Payne 1 and 2, Deus Ex, Doom I and II, Duke Nukem 3D and others, on 
-a real PC (Core i3 on H55 Board) and in a virtual machine. 
+a real PC (Core i5-3470 on Q77 Board) and in a virtual machine. 
 Results and known problems: [release notes](RELEASE-NOTES.md).
 
 ## Reporting a problem

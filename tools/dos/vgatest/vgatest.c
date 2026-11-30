@@ -77,7 +77,7 @@ static int bar_colour(int x, int width)
  * (wcl -ox, Open Watcom 2) to an lds whose segment word was never
  * stored: the first build wrote the bars through whatever DS held and
  * trashed the DOS box's low memory (fatal exception 06 at 051E:007B on
- * the i3, a hung VM, 2026-11-15). The disassembly is checked for 0A000h. */
+ * the test PC, a hung VM, 2026-11-15). The disassembly is checked for 0A000h. */
 static void draw13(void)
 {
     unsigned x, y;

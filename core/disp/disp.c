@@ -634,7 +634,7 @@ void nv50_disp_watch(struct nv50_core *c)
     ctrl = nv_rd32(c, 0x610200);
     intr1 = nv_rd32(c, NV_PDISPLAY_INTR_1);
     /* the VBIOS has taken EVO for an INT 10h (a full-screen DOS box: its
-     * mode set comes before our release, i3 2026-11-15): its channel and
+     * mode set comes before our release, the test PC 2026-11-15): its channel and
      * its requests are not ours to ack */
     if ((nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER) & 0x00000002) || (d->intr1_unknown & 0x00000100) || (intr1 & 0x00000100))
         ctrl = 0;
@@ -748,7 +748,7 @@ void nv50_disp_log_isr(struct nv50_core *c)
     if (n != d->intr_logged_n) {
         /* INTR_1 bit 8 alone is the VBIOS taking EVO for an INT 10h mode
          * set: expected at every switch to a full-screen DOS box, where it
-         * comes about 100 ms before MODE_RELEASE (i3, 2026-11-15); the
+         * comes about 100 ms before MODE_RELEASE (the test PC, 2026-11-15); the
          * release and the next init handle it. Anything else is ours to
          * look at. */
         if (d->intr1_unknown == 0x00000100 && !d->intr0_unknown)

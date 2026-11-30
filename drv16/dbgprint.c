@@ -90,7 +90,7 @@ static int is_transmit_empty()
  * this buffer in DGROUP, at its linear address (GetSelectorBase plus the
  * offset) taken at every send: DGROUP's selector stays, its linear address
  * does not. Taken once, at the first line, it went stale right after
- * DriverInit on the i3 PC (2026-11-15): every later line was 16-bit code
+ * DriverInit on the test PC (2026-11-15): every later line was 16-bit code
  * that had come to lie there. A move is noted in the ring (ring_moved).
  * A line that ends while nv50.drv is inside
  * a VxD call (nested: the INT 2Fh hook) stays in the buffer for the next

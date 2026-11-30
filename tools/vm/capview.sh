@@ -33,7 +33,7 @@
 # for $DEV to come back and starts both again, so the card answers DDC again
 # without anyone restarting capview. Before 2026-11-15 the window stayed
 # open on its last frame with no reader behind it: the stream was closed,
-# the dongle stopped answering DDC and the i3 booted with port 1 empty.
+# the dongle stopped answering DDC and the test PC booted with port 1 empty.
 DEV=/dev/video0
 WINDOW=1
 VF=null

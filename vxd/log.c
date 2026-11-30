@@ -36,7 +36,7 @@
 #include "vxdlog.h"
 
 /* 4 MiB: on a PC the HAL's detail lines come here, and one d3dtest run
- * writes 1 MiB of them (2500 surfaces, 230 contexts: the i3, 2026-11-15),
+ * writes 1 MiB of them (2500 surfaces, 230 contexts: the test PC, 2026-11-15),
  * which a 1 MiB ring lost the start of even under nvlog /follow */
 #define LOG_PAGES   1024u
 #define CHUNK       256u

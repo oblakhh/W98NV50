@@ -109,7 +109,7 @@ static void put_line(HANDLE f, const char *fmt, ...)
 }
 
 /* /follow and the end of a session: a /follow left running (hidden,
- * started through nvagent) held up a restart of the i3 PC for good on
+ * started through nvagent) held up a restart of the test PC for good on
  * 2026-11-15, and the same in the VM: the shutdown stops before any
  * WM_ENDSESSION while a console program runs, its console being a
  * WINOLDAP window like a DOS box's, which asks the user (an answer
