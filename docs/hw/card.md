@@ -367,16 +367,16 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   acks the interrupt, so reading 0x9084 after each register would give
   the full set.
 - A register read through the VxD (REG_PEEK) costs 1.35 us in the VM
-  (2026-11-02). A CPU read of VRAM through BAR1 costs about 1.3 us per
-  32-bit read under VFIO, i.e. about 3 MB/s (gdibench, 2026-11-02).
-  gl/'s read-backs without its read-back buffer measure about 0.82 us a
-  read, byte and dword reads alike, in the VM and on the Linux host:
-  131072 reads of 256 x 256 depths in 108 ms and 262144 byte reads of
-  256 x 256 colours in 215 ms (`gltest readspeed`, reference VM), 107
-  and 214 ms (`build/gl-gpu readspeed`, reference host; card B,
-  2026-11-29 and 2026-11-30). Whatever the CPU reads back goes through
-  system memory instead (`gl/design.md` section 3, `docs/hw/3d.md`
-  "Bandwidth").
+  (2026-11-02). A CPU read of VRAM through BAR1 is one uncached bus
+  read, whatever its width: about 1.3 us per 32-bit read under VFIO in
+  gdibench, about 3 MB/s (VM, 2026-11-02), and about 0.82 us a read,
+  byte and dword alike, in gl/'s read-backs without its read-back
+  buffer, in the VM and on the Linux host (131072 reads of 256 x 256
+  depths in 108 ms, 262144 byte reads of 256 x 256 colours in 215 ms;
+  `gltest readspeed` and `build/gl-gpu readspeed`, card B, 2026-11-29
+  and 2026-11-30; the timings in `gl/design.md` section 11). gl/ reads
+  back through system memory for that reason (`gl/design.md` section
+  3, `docs/hw/3d.md` "Bandwidth").
 - The display engine's VGA CRTC mirror (0x619400 + index) takes byte
   writes only as part of a dword, clobbering the dword's other three
   registers: `docs/hw/display.md`.
@@ -411,9 +411,8 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   `rep_movsb_stop_threshold` 0x120000, `rep_stosb_threshold` 0x800;
   glibc 2.43), so `build/gl-gpu` runs itself with both thresholds out of
   reach (`tools/linux/gl-gpu/gl_gpu.c` `uncached_copies`). The guest's
-  write-combined BAR1 takes the same `GL_RGBA8` uploads at 1.9 to 2.2
-  GB/s (`gltest texspeed`, reference VM, card B, 2026-11-28;
-  `gl/design.md` 11).
+  write-combined BAR1 takes the same uploads at several times that
+  speed (`gltest texspeed`, `gl/design.md` 11).
 - **The VBE modes' linear framebuffer is not in BAR1** but at BAR3 +
   16 MiB (`docs/hw/display.md` "Framebuffer address"), which a DOS
   program maps itself. The VxD asks MTRR.VXD for

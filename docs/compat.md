@@ -1015,9 +1015,8 @@ read on an earlier build whose depth read was a logging stub.
 the command line it is reset as a cheat): the whole 1024x768 stencil
 buffer a frame, Quake III's overdraw "dc" 2.18 to 3.22 on q3dm0, at about
 2 frames a second while the read went through the staging buffer in VRAM
-by BAR1, uncached; it goes through system memory since (`gl/design.md`
-sections 3 and 11: 512 x 512 stencil indices in 2.1 ms instead of 432
-ms), not measured in the game since.
+by BAR1, uncached. The ICD reads back through system memory
+(`gl/design.md` sections 3 and 11); the game is not measured with it.
 
 **What looked wrong, and the fix.** `r_primitives 3` drew the
 multitextured world dark or with the wrong texels (q3dm0: floors black,
@@ -2874,25 +2873,26 @@ memory and gives it to a `GL_ALPHA8` texture with `glTexSubImage2D`
 (its `Main.cpp`, `RenderFrame`); the compare is the combiners' and the
 alpha test's. Before the ICD had its read-back buffer (`gl/design.md`
 section 3) the CPU read the depths from the VRAM staging buffer through
-BAR1, two bus reads a pixel at about 0.8 us each: 93 % of 300 CPU
-samples of the running demo fell in `zs_rows`, that loop
-(`tools/vm/eipsample.py`, 12 s), and `gltest readspeed` timed the
-demo's step at 108.2 ms, 9 frames a second (8.57 at the application's
-vsync, 9.03 with it off). Through system memory the step takes 0.82 ms
-and the demo draws 384 to 387 frames a second; its CPU time is then
+BAR1, two bus reads a pixel ([hw/card.md](hw/card.md) "MMIO quirks"):
+93 % of 300 CPU samples of the running demo fell in `zs_rows`, that
+loop (`tools/vm/eipsample.py`, 12 s), and the demo drew 9 frames a
+second (8.57 at the application's vsync, 9.03 with it off). Through
+system memory it draws 384 to 387 frames a second (the step's own
+timings before and after: `gl/design.md` section 11); its CPU time is
 mostly its own immediate-mode and display-list drawing (`zs_rows` and
 the depth packing 17 % of the samples). The reference VM, card B, the
 same boot, the two `nv50gl.dll` builds swapped back to back on a quiet
 host (load average about 1), 2026-11-30.
 
-**On the way.** The first gates run under host load (the stage builds
-of `make test`, load average 4 to 5) had `ddtest`'s frame limit by time
-at 112.1 flips a second against 120 and one `gammatest` info line
-missing; on a quiet host all six passed with their usual counts
-([testing.md](testing.md)). The Alice demo takes no `quit` from its
-console and `nvremote wait` on it did not return, as the old agent's
-`wait` on Jedi Knight II and Elite Force did (2026-11-23); not traced,
-and the hang is not taken to be the agent's; it ends on `rcremote kill`.
+**Host load and quitting.** Under host load (the stage builds of `make
+test`, load average 4 to 5) the guest misses frame slots: `ddtest`'s
+frame limit by time falls short, within the tenth its check allows
+([testing.md](testing.md) `ddtest`), and `gammatest` lost one info
+line; on a quiet host all six gates pass with
+their usual counts. The Alice demo takes no `quit` from its console,
+and the agent's `wait` on it did not return, as on Jedi Knight II and
+Elite Force (2026-11-23, not traced: `docs/history.md` "Decision log"
+2026-11-29); it ends on `rcremote kill`.
 
 ## Duke Nukem 3D in a full-screen DOS box
 

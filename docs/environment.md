@@ -1053,9 +1053,10 @@ device, `docs/reference-setup.md` 5):
   than a tenth of its samples convert to RGB outside 0..255 (swapped
   planes do: black as Y, Cb, Cr = 0, 0, 0 gives R = -179). Mid greys fit
   both readings and give the same colours. `--raw` keeps ffmpeg's own
-  conversion. The earlier chroma tests misfired on colour bars and on
-  dark-blue pictures (Jedi Knight II's menu); a 0x000060 frame now
-  reads the same with and without `--raw` (2026-11-30).
+  conversion. Synthetic frames (black, dark blue, teal, colour bars,
+  white) read right real and swapped, and a 0x000060 border from the
+  card reads the same both ways (`docs/hw/display.md` "The capture
+  device").
 - **Limits of the picture**: the dongle's chroma processing smears
   single-pixel columns (the I-beam's 2-pixel stem reads grey 6c instead
   of 61), so thin features cannot be checked pixel-exact with it

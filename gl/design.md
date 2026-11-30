@@ -238,7 +238,7 @@ reclaims its channel and buffers (section 4).
   and M2MF copies them back. The CPU reads VRAM through BAR1 one bus
   read at a time (`docs/hw/card.md` "MMIO quirks"), system memory at
   the memory's speed (section 11). Without one (no contiguous pages:
-  the open logs it) the CPU reads the staging buffer as before. A
+  the open logs it) the CPU reads the staging buffer through BAR1. A
   context closed after the channel is lost keeps the buffer: the VxD
   frees it with the process once the GPU is idle.
 - **Per drawable** (a window with a pixel format): a block-linear colour
@@ -1308,16 +1308,14 @@ OpenGL".
   target games' renderer-name checks matches it, which is their generic
   path, and none of them compares the version (`docs/compat.md`). The
   extension string stays below 1024 bytes (`ext_string[1024]`; 984 bytes
-  and 43 names now): the smallest copy a target game makes is 1024 bytes
+  and 43 names): the smallest copy a target game makes is 1024 bytes
   (Quake III 1.11 and Wolfenstein's multiplayer; the others' in
   `docs/compat.md` "S3TC in the OpenGL programs"), and new names are
   appended, so a game that cut the string would lose only them. The
   bound in force is 999 bytes: Unreal Tournament 436 and Deus Ex
   1.112fm fault at start-up on a string of 1000 to 1023 bytes (their
-  renderer logs a string under 1024 bytes, and their launcher's log
-  device overruns its 1024-character line buffer on "Init:
-  GL_EXTENSIONS : " with the string and CR LF; measured at 999 and
-  1000, `docs/compat.md` "The OpenGL programs at GL 1.4.0"). Every name
+  launcher's log line overflows: `docs/compat.md` "The OpenGL programs
+  at GL 1.4.0"). Every name
   added must keep the string at 999 bytes or less: 15 bytes are left,
   and `GL_IBM_texture_mirrored_repeat` (the ARB name's code, 31 bytes
   with its space) stays pending. `GL_ARB_texture_compression`'s
@@ -1506,31 +1504,31 @@ from the specification and independent of gl/: the environment and
 combine modes through the generated pixel programs in the interpreter
 against GL 1.1's table 3.11 and the extensions' text, fog, lighting and
 coordinate generation against the specification's formulas
-(`test_gl_light`: 413 checks, 948 lit vertices and 396 back colours
+(`test_gl_light`: 586 checks, 1680 lit vertices and 792 back colours
 against GL 1.1 2.13.1 in doubles, the two-sided keys and
 `VERTEX_TWO_SIDE_ENABLE`), the CPU
 vertex pipeline against the generated vertex program (section 5), the
 pixel core against a reference written from 3.6 and 4.3.2
-(`test_gl_pixel`, 559 checks, also the raster position and the pixel
+(`test_gl_pixel`, 897 checks, also the raster position and the pixel
 commands over the fake channel) and `glReadPixels` (`test_gl_read`, 1448
 checks: with the read-back buffer and again without one), the texture image commands (`test_gl_teximage`, 29221 checks:
 `glCopyTex*` into the six storages at 32 and 16 bpp by both paths,
 `glGetTexImage`, `glGetTexLevelParameter`, proxies, priorities,
 residency, the 1D enable, the generated mipmaps after a sub-image over
-its footprint against the whole chain; `test_gl_tex` 6832 checks), the
+its footprint against the whole chain; `test_gl_tex` 10542 checks), the
 rasterisation methods (`test_gl_state`: the stipple, logic operation,
 edge-flag and smoothing methods' values), the attribute stacks
-(`test_gl_attrib`, 763 checks: the field
+(`test_gl_attrib`, 861 checks: the field
 table covers `struct gl_state` as laid out, every field and enable
-comes back from its group's pop and from no other), selection and feedback (`test_gl_select`, 409 checks), display lists
+comes back from its group's pop and from no other), selection and feedback (`test_gl_select`, 421 checks), display lists
 (`test_gl_list`: the encoding, every generated saver's
-round trip, names, nesting, images, arrays, sharing, memory; 810
+round trip, names, nesting, images, arrays, sharing, memory; 931
 checks), every
 `glGet` and `glIsEnabled` name of `gettab.h` on a new context
 (`test_gl_get`: the four queries, the exact count, the initial values,
 the conversions, `glEnable`/`glDisable`, a scan of every enum value
-0-0xffff for answers outside the table; 9564 checks, host test,
-2026-11-21; the scene `basic/get-all` walks the same table through the
+0-0xffff for answers outside the table; 25663 checks, host test,
+2026-11-30; the scene `basic/get-all` walks the same table through the
 GL API), texel
 storage against `g3d_tex`'s layout through the fake's block-linear model,
 vertex fetch, read-back, swap bookkeeping, statistics and the generated
@@ -1592,7 +1590,7 @@ fetch". What they settled in the design:
   write-combining"): `build/gl-gpu`'s times say nothing of the guest's.
 - **Read-backs go through system memory** (section 3): the CPU reads
   each band from the read-back buffer, not from VRAM through BAR1 one
-  bus read at a time (about 0.8 us a read, byte or dword). `gltest
+  bus read at a time (`docs/hw/card.md` "MMIO quirks"). `gltest
   readspeed` (`gl/tests/scenes_readspeed.c`; reference VM, card B,
   2026-11-30), without the buffer and with it: `glReadPixels` of 256 x
   256 depths as bytes 108.2 -> 0.71 ms, as floats 108.1 -> 0.92 ms, of
@@ -1602,9 +1600,9 @@ fetch". What they settled in the design:
   1.11 ms, into `GL_RGBA8` (the blit path) 39 us both; `glGetTexImage`
   of a 256 x 256 RGBA8 level 53.9 -> 0.33 ms; Paul's Projects'
   shadow-map demo's step (a depth clear, 256 x 256 depths as bytes, a
-  `GL_ALPHA8` sub-image) 108.2 -> 0.82 ms, the demo 9 -> 384 fps
-  (`docs/compat.md` "The OpenGL programs at GL 1.4.0"). What a depth
-  read costs now is mostly the CPU's conversion. `build/gl-gpu
+  `GL_ALPHA8` sub-image) 108.2 -> 0.82 ms (the demo's frame rates:
+  `docs/compat.md` "The OpenGL programs at GL 1.4.0"). What a depth
+  read costs is mostly the CPU's conversion. `build/gl-gpu
   readspeed` on the reference host gives the same picture (the step
   106.8 -> 0.78 ms).
 

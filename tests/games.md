@@ -61,11 +61,11 @@ and the evidence, is in its section of `docs/compat.md`.
   3DMark2001 SE with the driver's vsync off and no frame limit.
 - **DirectInput games** (Motorhead, Sega Bass Fishing) ignore
   `keybd_event`; drive them with QEMU's `sendkey` or rcinput.vxd's keys.
-  The VxD's mouse (`click --vxd`, `down --vxd`, ...) needs VMOUSE: in the
-  VM it works; the test PC's mouse VxD is the plain VMD 3.0 with 3
-  services, so there `--vxd` mouse input falls back to `mouse_event`
-  (which DirectInput does not see) while `--vxd` keys work
-  (`docs/reference-setup.md` section 4).
+  The VxD's mouse (`click --vxd`, `down --vxd`, ...) needs VMOUSE, which
+  the VM has and the test PC has not (`docs/ddi/runtime.md` section 14,
+  `docs/reference-setup.md` section 4): there `--vxd` mouse input falls
+  back to `mouse_event`, which DirectInput does not see, and `--vxd`
+  keys work.
   QEMU's PS/2 mouse needs `mouse_set 2` once per VM start
   (`docs/compat.md` "How applications are run and judged").
 - **Motorhead**: quit through its menus (Esc, Quit to menu, Esc, Yes),

@@ -107,12 +107,17 @@ parameters, the secondary colour and the fog coordinate, mirrored
 repeat, the crossbar, the object's LOD bias (`gl/design.md` section 5),
 and four texture units. Nineteen of the plan's twenty names are
 reported (`GL_EXTENSIONS` 984 bytes); `GL_IBM_texture_mirrored_repeat`
-stays pending because Unreal Tournament 436's and Deus Ex's renderers
-fault with the 1015-byte string. Every OpenGL program the VM has runs at
+stays pending because Unreal Tournament 436 and Deus Ex fault at
+start-up on a string over 999 bytes (`gl/design.md` section 7). Every
+OpenGL program the VM has runs at
 1.4.0; Quake 2 takes the point parameters, utglr four units, and NeHe
 lesson 41 runs (`docs/compat.md` "The OpenGL programs at GL 1.4.0").
-What remains of item 2: the owner's review of `gl14`, and the question
-on an accumulation buffer (`docs/open-points.md`, "Owner").
+Branch `polish`, built on `gl14`, adds read-backs through system
+memory and mipmap generation over a sub-image's footprint
+(`gl/design.md` sections 3, 5 and 11), with tool fixes. Neither branch
+is merged into `main` or pushed. What remains of item 2: the owner's
+review of `gl14` and `polish`, and the question on an accumulation
+buffer (`docs/open-points.md`, "Owner").
 
 **Extensions.** Not offered for any game, and accepted as such: paletted
 textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,

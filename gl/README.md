@@ -123,9 +123,8 @@ generators. How it is built and why is `design.md`; the shell is
   | `GL_SGIX_depth_texture`, `GL_SGIX_shadow` | `shadow/sgix` |
 
   `GL_IBM_texture_mirrored_repeat` (the same code as the ARB name) waits
-  in `pending[]`: with it `GL_EXTENSIONS` is 1015 bytes, and Unreal
-  Tournament 436's and Deus Ex's renderers fault at start-up
-  (`docs/compat.md` "The OpenGL programs at GL 1.4.0").
+  in `pending[]`: with it `GL_EXTENSIONS` would be 1015 bytes, over the
+  999 bytes Unreal Tournament 436 and Deus Ex start with (`design.md` 7).
 
   The pixel formats are rows with their tests as well (`design.md` 9).
 

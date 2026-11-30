@@ -34,13 +34,15 @@ runtime · Applications · Tools, tests and environment
 
 - **OpenGL 1.4 on branch `gl14`, the accumulation buffer, gates
   8.6/8.8.** The OpenGL branches up to `gl-msaa` are signed off and in
-  `main` (2026-11-25, decision log); `gl14` waits for the owner's review
-  and merge, with the decisions taken without the owner
-  (`docs/history.md` "Decision log" 2026-11-27 "OpenGL 1.4.0"). Still
+  `main` (2026-11-25, decision log); `gl14` and `polish` (built on
+  `gl14`: the read-back buffer in system memory, the mipmap footprint,
+  tool fixes) wait for the owner's review and merge, neither pushed,
+  with the decisions taken without the owner (`docs/history.md`
+  "Decision log" 2026-11-27 "OpenGL 1.4.0", 2026-11-30). Still
   open: whether an accumulation buffer with its pixel formats is wanted
   (E2), and whether gates 8.6 and 8.8 are recorded from the runs on the
   branches or repeated with the owner at the screen. Closes when:
-  decided, `gl14` merged or changed. Evidence:
+  decided, `gl14` and `polish` merged or changed. Evidence:
   `docs/history/plans/gl11-plan.md` 9; `docs/history/plans/gl14-plan.md` 10;
   `docs/roadmap.md` item 2.
 - **Rule 6 and the shadow framebuffer's copy.** The shadow framebuffer
@@ -552,7 +554,7 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   textures".
 - **The limits left until a program needs them**: what is refused and
   the limits left by demand (combine's operand limits, the lighting
-  limits, read-backs, one GL thread at a time, no application
+  limits, one GL thread at a time, no application
   multisampling, the WGL extension strings) are each described in
   `gl/design.md` section 12. Closes per item: implemented with its
   `gl-gpu` scene and `gltest` case, or recorded as an accepted

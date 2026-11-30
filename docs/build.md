@@ -251,7 +251,7 @@ guide):
 - `install/out/baremetal/NVLEGACY/`, a folder with 8.3 names: `NV50.DRV`,
   `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL`, `NV50GL.DLL`, `NVLOG.EXE`,
   `NVSET.EXE`; `BENCH\` with `DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`,
-  `GDIBENCH`, `DISPPROBE`, `XMMTEST`, `GLPROBE`, `REGPEEK` (`.EXE`) and
+  `GDIBENCH`, `DISPROBE` (dispprobe in 8.3), `XMMTEST`, `GLPROBE`, `REGPEEK` (`.EXE`) and
   the DOS tools `PCIDUMP`, `VGATEST`, `LFBTEST`, `VBEPACE` (`.EXE`, with
   `DOS32A.TXT`; `tools/dos/README.md`); the text files
   `NV50.INF`, `INSTALL.BAT`, `VGAMODE.REG`/`.BAT`, `NV50MODE.REG`/`.BAT`,

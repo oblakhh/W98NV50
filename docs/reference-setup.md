@@ -167,9 +167,8 @@ install/BAREMETAL.md section 2 has the generic advice for users.
   answered WINOLDAP's question at the screen (the previous board,
   2026-11-15; Windows' behaviour, environment.md 5.9).
 - **Restarts**: on the previous board restarts hung and needed a reset
-  by hand (2026-11-18 and later); a restart on this board through
-  nvagent or `tools/remote/winupdate.sh` has not been tried yet
-  (2026-11-28).
+  by hand (2026-11-18 and later); a restart on this board through the
+  agent or `tools/remote/winupdate.sh` is not tried (2026-11-28).
 - **The UT2003 demo stops at start-up on this board** (2026-11-28,
   before any restart into a newer driver): its `System\UT2003.log`
   ends with the Direct3D device made ("will use hardware vertex
