@@ -36,6 +36,15 @@
  *                              game (or device reset), GL window or window
  *                              size on; or the application's choice
  *   NVSET reset                every setting back to its default
+ *   NVSET mode                 the desktop's mode now (width, height, bits
+ *                              a pixel, refresh)
+ *   NVSET mode WxH[xBPP][@HZ]  the desktop's mode set and stored in the
+ *                              registry (ChangeDisplaySettings with
+ *                              CDS_UPDATEREGISTRY: a game that puts the
+ *                              registry's mode back at start, as Unreal
+ *                              Tournament's OpenGL renderer, keeps it);
+ *                              the mode it was is printed first, to put
+ *                              it back with the same command
  *   NVSET rescan               look at the ports again (DISP_RESCAN: a
  *                              screen plugged in or pulled while Windows
  *                              runs; not the primary's port), print what
@@ -163,6 +172,46 @@ static int number(const char *w)
     return v;
 }
 
+/* "WxH[xBPP][@HZ]" -> dm's fields; FALSE if the word is not one */
+static BOOL parse_mode(const char *w, DEVMODEA *dm)
+{
+    DWORD v[4] = { 0, 0, 0, 0 };
+    int k = 0, digits = 0;
+    for (; *w; w++) {
+        if (*w >= '0' && *w <= '9') {
+            if (v[k] > 100000) return FALSE;
+            v[k] = v[k] * 10 + (DWORD)(*w - '0');
+            digits++;
+        } else if (((*w == 'x' || *w == 'X') && k < 2) || (*w == '@' && k >= 1 && k < 3)) {
+            if (!digits) return FALSE;
+            if (*w == '@') k = 3;
+            else k++;
+            digits = 0;
+        } else {
+            return FALSE;
+        }
+    }
+    if (!digits || k < 1 || !v[0] || !v[1]) return FALSE;
+    dm->dmPelsWidth = v[0];
+    dm->dmPelsHeight = v[1];
+    dm->dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+    if (v[2]) { dm->dmBitsPerPel = v[2]; dm->dmFields |= DM_BITSPERPEL; }
+    if (v[3]) { dm->dmDisplayFrequency = v[3]; dm->dmFields |= DM_DISPLAYFREQUENCY; }
+    return TRUE;
+}
+
+/* the desktop's mode now: one line */
+static void show_mode(const char *what)
+{
+    DEVMODEA dm;
+    ZeroMemory(&dm, sizeof dm);
+    dm.dmSize = sizeof dm;
+    if (EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &dm))
+        say("mode %s: %lux%lux%lu@%lu", what, dm.dmPelsWidth, dm.dmPelsHeight, dm.dmBitsPerPel, dm.dmDisplayFrequency);
+    else
+        say("mode %s: EnumDisplaySettings failed (error %lu)", what, GetLastError());
+}
+
 /* THERM_GET: one line */
 static void show_fan(HANDLE h)
 {
@@ -206,7 +255,7 @@ static void usage(void)
     say("usage: NVSET [show | reset | rescan | vsync app|on|off | fps none|15..200 |");
     say("              scale1 centre|full|aspect | scale2 ... |");
     say("              primary 1|2 | secondary on|off | fan [auto|fixed N|vbios] | aniso app|2|4|8|16 |");
-    say("              fsaa app|2|4|8] ...");
+    say("              fsaa app|2|4|8 | mode [WxH[xBPP][@HZ]]] ...");
 }
 
 /* "centre", "center", "none", "full", "aspect" (or 1..3) -> NV50_SCALE_*, -1 */
@@ -225,7 +274,8 @@ void __stdcall start(void)
     HANDLE h;
     DWORD n = 0;
     int argc, i, v;
-    BOOL set = FALSE, rescan = FALSE, escape = FALSE;
+    BOOL set = FALSE, rescan = FALSE, escape = FALSE, mode_show = FALSE, mode_set = FALSE;
+    DEVMODEA dm;
     UINT rc = 0;
 
     lstrcpynA(line, GetCommandLineA(), sizeof line);
@@ -260,6 +310,20 @@ void __stdcall start(void)
         }
         if (lstrcmpiA(k, "rescan") == 0) {
             rescan = TRUE;
+            continue;
+        }
+        if (lstrcmpiA(k, "mode") == 0) {
+            ZeroMemory(&dm, sizeof dm);
+            dm.dmSize = sizeof dm;
+            if (*val && parse_mode(val, &dm)) {
+                mode_set = TRUE;
+                i++;
+            } else if (*val && val[0] >= '0' && val[0] <= '9') {
+                say("not understood: mode %s (WxH, WxHxBPP or WxHxBPP@HZ)", val);
+                rc = 2;
+                break;
+            }
+            mode_show = TRUE;
             continue;
         }
         if (lstrcmpiA(k, "reset") == 0) {
@@ -326,6 +390,23 @@ void __stdcall start(void)
                     po.secondary == (DWORD)i + 1 ? ", the second screen (head 1)" : "");
         escape = rs.stale && cur.secondary;
         if (rs.stale && !cur.secondary) say("the second screen is off (NVSET secondary on shows the desktop on it)");
+    }
+    if (mode_show) {
+        show_mode(mode_set ? "was" : "now");
+        if (mode_set) {
+            LONG r = ChangeDisplaySettingsA(&dm, CDS_UPDATEREGISTRY);
+            if (r != DISP_CHANGE_SUCCESSFUL) {
+                say("mode: ChangeDisplaySettings %ld (%s)", r, r == DISP_CHANGE_BADMODE ? "no such mode" :
+                    r == DISP_CHANGE_RESTART ? "the change needs a restart" : r == DISP_CHANGE_NOTUPDATED ?
+                    "set, but the registry was not written" : "failed");
+                if (r != DISP_CHANGE_NOTUPDATED) rc = 1;
+            }
+            show_mode("now");
+        }
+        if (!set && !rescan) {
+            CloseHandle(h);
+            ExitProcess(rc);
+        }
     }
     if (!set && !escape) {
         if (!rescan) {

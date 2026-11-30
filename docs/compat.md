@@ -1296,9 +1296,8 @@ viewports would; `gltest share` covers the driver's side).
 (pixel format 3), and it changes the resolution, not the depth (800x600:
 the drawable stays A8R8G8B8). Starting the game also puts the desktop
 back to the registry's mode. A 16-bpp run therefore needs the desktop's
-registry mode at 16 bpp (set with `ChangeDisplaySettings(...,
-CDS_UPDATEREGISTRY)` from a one-off tool and put back to 1024x768x32
-afterwards): the drawable is then R5G6B5 with depth 16 and the programs
+registry mode at 16 bpp (`NVSET mode 1024x768x16`, which stores it
+with `CDS_UPDATEREGISTRY`, and `NVSET mode 1024x768x32` afterwards): the drawable is then R5G6B5 with depth 16 and the programs
 dither.
 
 **Measured**: the game's `timedemo 1` writes a line into its log at the

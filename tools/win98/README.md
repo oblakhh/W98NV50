@@ -87,7 +87,10 @@ their own repository (docs/tools.md "Remote control");
   alone: THERM_GET), `aniso app|2|4|8|16`, `fsaa app|2|4|8`, `reset`,
   `rescan` (DISP_RESCAN: a screen plugged in or pulled; when the second
   screen is on and the screens changed, the settings escape to nv50.drv,
-  as the tab does). Several pairs in one call make one SETTINGS_SET; the
+  as the tab does), `mode [WxH[xBPP][@HZ]]` (the desktop's mode shown,
+  or set and stored in the registry with ChangeDisplaySettings and
+  CDS_UPDATEREGISTRY, the old one printed first: for a game that puts the
+  registry's mode back at start). Several pairs in one call make one SETTINGS_SET; the
   VxD clamps, stores the settings in `HKLM\Software\nvlegacy\nv50` and
   answers what it stored, which is what is printed (to the console and
   the log). vsync and fps apply at the next flip chain or within 250 ms;

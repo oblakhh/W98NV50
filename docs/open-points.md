@@ -928,11 +928,6 @@ known of each is there and in `docs/ddi/runtime.md`.
   the UT2003 renderer's binding of glDrawRangeElements with
   `GL_EXT_bgra`). Closes when: the switches exist and a census run per
   game is in `docs/compat.md`. Evidence: `gl/design.md` 8.
-- **No tool sets the desktop mode.** Unreal Tournament's OpenGL
-  renderer sets no depth and the game puts the registry's mode back at
-  start, so its 16-bpp runs needed a one-off (ChangeDisplaySettings with
-  CDS_UPDATEREGISTRY). Closes when: `nvset` or a small `tools/win98`
-  tool sets and restores it.
 - **PBUS MMIO read faults in nv50tool's dump ranges** (0x1100 bit 3):
   only a rate-limited sample under nouveau is known, all in PFB
   0x100000-0x100fff. Over VFIO nobody acks, so reading 0x9084 after
