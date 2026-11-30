@@ -93,6 +93,11 @@ static __inline int gl_tex_put_blocks(struct gl_texobj *t, u32 fc, u32 l, u32 bx
  * channel is lost; rows not handed over). */
 typedef void (*gl_tex_get_fn)(void *ctx, u32 r, const u8 *src);
 int gl_tex_get_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, gl_tex_get_fn row, void *ctx);
+/* the same for rows y .. y + h - 1, columns x .. x + w - 1 of the slice
+ * (texels, or blocks for a storage of blocks), row r of them handed over
+ * as r from 0 (genmip.c's footprint) */
+int gl_tex_get_rect(struct gl_texobj *t, u32 fc, u32 l, u32 z, u32 x, u32 y, u32 w, u32 h, gl_tex_get_fn row,
+                    void *ctx);
 
 /* a row of w RGBA bytes (R, G, B, A) into w texels of storage th (table
  * 3.15: L and I from R, A from A) */
@@ -160,13 +165,45 @@ struct gl_genmip_src {
      * texels of the storage (RGBA bytes for a storage of blocks) */
     void (*fill)(void *ctx, u32 z, u32 h, u8 *dst, u32 pitch);
     void *ctx;
+    /* 1: the texels as stored (glCompressedTexImage2D's blocks decoded);
+     * 0: RGBA before the encoding of an S3TC level (glTexImage2D's), which
+     * the levels a face keeps (below) must not come from */
+    u32 stored;
 };
 int gl_tex_genmip_on(const struct gl_texobj *t, u32 level);
 int gl_tex_genmip_cpu(const struct gl_texobj *t, u32 th);
 void gl_tex_genmip(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 level, const struct gl_genmip_src *src,
                    u32 texels);
+/* The same after a sub-image command that changed only the w x h x d
+ * texels at (x, y, z) of the base level (d 1 and z 0 but in 3D; inside
+ * the level): on the CPU's path, when the face keeps what its last chain
+ * made (below), only the texels of each level whose box of the level
+ * before touches what changed are made again and uploaded (the base level
+ * read back over the footprint, S3TC blocks encoded again whole), the
+ * same bytes as the whole chain; else gl_tex_genmip. */
+void gl_tex_genmip_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 level, u32 x, u32 y, u32 z, u32 w,
+                        u32 h, u32 d);
+/* What a face keeps (genmip.c): after a whole chain on the CPU from a base
+ * level of gl_genmip_fp_min texels or more, the base level, the last
+ * level and the storage it was made for, and in process memory the
+ * levels of gl_genmip_keep_max texels or fewer as made before any
+ * encoding. Every write into a level of the face but the base level's of
+ * a command that generates after it drops it (gl_tex_genmip_wrote: tex.c
+ * gl_tex_put_rows, teximage.c's blits), so do a chain on another path, a
+ * generation that fails and the chain's end (gl_tex_genmip_drop, fc
+ * GL_GM_FACES every face's). */
+struct gl_genmip_keep;
+#define GL_GM_FACES 0xffffffffu
+void gl_tex_genmip_drop(struct gl_texobj *t, u32 fc);
+void gl_tex_genmip_wrote_(struct gl_texobj *t, u32 fc, u32 l);
+static __inline void gl_tex_genmip_wrote(struct gl_texobj *t, u32 fc, u32 l)
+{
+    if (t->gm) gl_tex_genmip_wrote_(t, fc, l);
+}
 /* the generation's path (genmip.c): 0 the 2D engine where it applies, 1
- * the CPU always (host tests compare the two) */
-extern u32 gl_genmip_path;
+ * the CPU always (host tests compare the two); the base level's texels
+ * from which a face keeps its chain (16384; ~0 never, host tests compare)
+ * and the largest level it keeps (1024 texels) */
+extern u32 gl_genmip_path, gl_genmip_fp_min, gl_genmip_keep_max;
 
 #endif /* NV50_GL_TEX_INT_H */

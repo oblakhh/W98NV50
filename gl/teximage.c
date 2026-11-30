@@ -290,6 +290,7 @@ static void copy_blit(struct gl_drawable *dr, struct gl_texobj *t, u32 fc, u32 l
     u32 off = gl_tex_level_of(t, fc, l, &lv);
     u32 fmt = im->hw == GL_TH_RGBA8 ? NV_G80_SURFACE_FORMAT_RGBA8_UNORM : NV_G80_SURFACE_FORMAT_RGBX8_UNORM;
     u32 top = dr->d.height - g1;        /* the drawable row of GL row g1 - 1, the texture's last */
+    gl_tex_genmip_wrote(t, fc, l);      /* as gl_tex_put_rows (genmip.c) */
     pb_space(p, 2 + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_CTL_WORDS);
     pb_method1(p, S3D, NV50_3D_GRAPH_SERIALIZE, 0);    /* the draws before have written it, queued ones read the old */
     pb_nv50_2d_surface_tiled(p, 0, t->bo.gpu + off, lv.tile_mode, lv.bx, lv.by, fmt);
@@ -366,6 +367,7 @@ static void zcopy_blit(struct gl_drawable *dr, struct gl_texobj *t, u32 fc, u32 
     struct g3d_tex_level lv;
     struct pb *p = gl_scr.pb;
     u32 off = gl_tex_level_of(t, fc, l, &lv), top = dr->d.height - g1;
+    gl_tex_genmip_wrote(t, fc, l);      /* as gl_tex_put_rows (genmip.c) */
     pb_space(p, 2 + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_CTL_WORDS);
     pb_method1(p, S3D, NV50_3D_GRAPH_SERIALIZE, 0);    /* the draws before have written the depths */
     pb_nv50_2d_surface_tiled(p, 0, t->bo.gpu + off, lv.tile_mode, lv.bx, lv.by, NV_G80_SURFACE_FORMAT_R32_FLOAT);
@@ -428,7 +430,7 @@ static void copy_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, 
         gl_fb_resolve(dr);
         t->version++;
         copy_blocks(c, dr, t, fc, l, (u32)tx, (u32)ty, x, y, (u32)w, (u32)h);
-        gl_tex_genmip(c, t, fc, l, NULL, 1);   /* GL 1.4 3.8.8: the base level changed (genmip.c) */
+        gl_tex_genmip_rect(c, t, fc, l, (u32)tx, (u32)ty, 0, (u32)w, (u32)h, 1);   /* GL 1.4 3.8.8 (genmip.c) */
         return;
     }
     /* the texels inside the interior */
@@ -446,13 +448,15 @@ static void copy_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, 
     if (im->hw == GL_TH_Z32F) {         /* GL 1.4: from the depth buffer (above) */
         if (zblit_ok(c)) zcopy_blit(dr, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
         else zcopy_readback(c, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
-        gl_tex_genmip(c, t, fc, l, NULL, 1);   /* GL 1.4 3.8.8 */
+        gl_tex_genmip_rect(c, t, fc, l, (u32)tx, (u32)ty, 0, (u32)(x1 - x0), (u32)(y1 - y0), 1);  /* GL 1.4 3.8.8 */
         return;
     }
     gl_fb_resolve(dr);                  /* forced FSAA: the samples into the picture read, once */
     if (blit_ok(c, t, im)) copy_blit(dr, t, fc, l, (u32)tx, (u32)ty, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
     else copy_readback(c, dr, t, fc, l, (u32)tx, (u32)ty, (u32)tz, (u32)x0, (u32)y0, (u32)y1, (u32)(x1 - x0));
-    gl_tex_genmip(c, t, fc, l, NULL, 1);       /* GL 1.4 3.8.8: the base level changed (genmip.c) */
+    /* GL 1.4 3.8.8: the base level changed over the rectangle (genmip.c) */
+    gl_tex_genmip_rect(c, t, fc, l, (u32)tx, (u32)ty, t->target == GL_TEXTURE_3D ? (u32)tz : 0u, (u32)(x1 - x0),
+                       (u32)(y1 - y0), 1);
 }
 
 /* 3.8.2: the internal formats of glTexImage but 1, 2, 3 and 4 */

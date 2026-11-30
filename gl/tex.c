@@ -588,6 +588,7 @@ static void obj_drop_chain(struct gl_texobj *t)
         t->tic = -1;
     }
     gl_tex_defer_free(&t->bo, t->batch);
+    gl_tex_genmip_drop(t, GL_GM_FACES); /* what the chains on the CPU kept describes texels gone */
     t->w0 = t->h0 = t->d0 = t->nlvl = t->face_stride = 0;
     for (f = 0; f < nfaces(t); f++)
         for (l = 0; l < GL_TEX_LEVELS; l++) image(t, f, l)->in_bo = 0;
@@ -916,6 +917,7 @@ int gl_tex_put_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, u32 x, u32 y, u32
     u32 off = gl_tex_level_of(t, fc, l, &lv), spitch = (w * f->bpb + 63u) & ~63u;
     u32 band, y0, n, r, ppb = f->bpb / f->cpb;   /* the raw copy's pixels a texel or block (a DXT block: 2 or 4) */
     if (!w || !h) return 0;
+    gl_tex_genmip_wrote(t, fc, l);      /* what a CPU chain kept goes unless the generation follows (genmip.c) */
     /* slice z of a 3D level: the 2D engine's destination at the slice's
      * offset with the level's tile mode and depth (pushbuf/g3d_tex.h); a
      * 2D level is its slice 0 of depth 1 */
@@ -941,29 +943,37 @@ int gl_tex_put_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, u32 x, u32 y, u32
     return 0;
 }
 
-int gl_tex_get_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, gl_tex_get_fn row, void *ctx)
+int gl_tex_get_rect(struct gl_texobj *t, u32 fc, u32 l, u32 z, u32 x, u32 y, u32 w, u32 h, gl_tex_get_fn row,
+                    void *ctx)
 {
     const struct g3d_tex_fmt *f = gl_tex_fmt(image(t, fc, l)->hw);
     struct pb *p = gl_scr.pb;
     struct g3d_tex_level lv;
     u32 off = gl_tex_level_of(t, fc, l, &lv), ppb = f->bpb / f->cpb, spitch, band, y0, n, r;
     const u8 *base;
-    spitch = (lv.bx * f->bpb + 63u) & ~63u;
+    spitch = (w * f->bpb + 63u) & ~63u;
     band = GL_STAGING_SIZE / spitch;
     /* a slice of a 3D level is the source at its offset, layer 0 (a source
      * layer other than 0 is a DATA_ERROR on the card, pushbuf/g3d_tex.h) */
     off += g3d_tex_zslice(&lv, z);
-    for (y0 = 0; y0 < lv.by; y0 += n) {
-        n = lv.by - y0 < band ? lv.by - y0 : band;
+    for (y0 = 0; y0 < h; y0 += n) {
+        n = h - y0 < band ? h - y0 : band;
         pb_space(p, 2 + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_WORDS);
         m1(p, NV50_3D_GRAPH_SERIALIZE, 0);      /* the uploads and copies queued before have landed */
-        pb_nv50_2d_surface(p, 0, gl_scr.staging.gpu, spitch, lv.bx * ppb, n, f->copy);
+        pb_nv50_2d_surface(p, 0, gl_scr.staging.gpu, spitch, w * ppb, n, f->copy);
         pb_nv50_2d_surface_tiled3d(p, 1, t->bo.gpu + off, lv.tile_mode, lv.depth, 0, lv.bx * ppb, lv.by, f->copy);
-        pb_nv50_2d_blit(p, 0, 0, lv.bx * ppb, n, 0, y0);
+        pb_nv50_2d_blit(p, 0, 0, w * ppb, n, x * ppb, y + y0);
         if (!(base = gl_staging_fetch(n * spitch))) return 1;
         for (r = 0; r < n; r++) row(ctx, y0 + r, base + (u64)r * spitch);
     }
     return 0;
+}
+
+int gl_tex_get_rows(struct gl_texobj *t, u32 fc, u32 l, u32 z, gl_tex_get_fn row, void *ctx)
+{
+    struct g3d_tex_level lv;
+    gl_tex_level_of(t, fc, l, &lv);
+    return gl_tex_get_rect(t, fc, l, z, 0, 0, lv.bx, lv.by, row, ctx);
 }
 
 /* rows of a client image converted into the storage: the image is iw x
@@ -1429,6 +1439,7 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
                              dims == 1 ? 0u : (u32)border, three ? (u32)border : 0u, three)) {
                 src.fill = client_fill;
                 src.ctx = &k;
+                src.stored = gl_th_block(th) == 1;
                 gl_tex_genmip(c, t, face, (u32)level, &src, 1);
             }
             gl_free(k.rgba);
@@ -1502,7 +1513,11 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
     if (!upload(c, t, tt.face, (u32)level, (u32)x0, (u32)y0, (u32)z0, (u32)(x1 - x0), (u32)(y1 - y0),
                 (u32)(z1 - z0), format, type, pixels, (u32)w, (u32)h, (u32)(x0 - x), (u32)(y0 - y), (u32)(z0 - z),
                 three))
-        gl_tex_genmip(c, t, tt.face, (u32)level, NULL, 1);     /* GL 1.4 3.8.8: the base level changed */
+        /* GL 1.4 3.8.8: the base level changed, over the rectangle */
+        gl_tex_genmip_rect(c, t, tt.face, (u32)level, (u32)x0, (u32)y0, (u32)z0, (u32)(x1 - x0), (u32)(y1 - y0),
+                           (u32)(z1 - z0));
+    else
+        gl_tex_genmip_drop(t, tt.face); /* a part may have landed: the levels below no longer follow */
 }
 
 void gli_TexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h,

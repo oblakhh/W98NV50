@@ -530,6 +530,7 @@ struct gl_texobj {
     u32 tsc_force;                  /* gl_scr.aniso_force when the entry was made */
     u32 tsc_bias;                   /* the bias it was made with: object's + unit's, clamped (the float's bits) */
     u32 batch;                      /* the last batch (gl_scr.batch) a draw or an upload used it in */
+    struct gl_genmip_keep *gm;      /* what its faces' last mipmap chains on the CPU left (genmip.c), NULL: none */
 };
 
 /* the texture names of one context or of contexts sharing them
@@ -638,8 +639,9 @@ struct gl_context {
         u64 tc_us;
         /* GL 1.4's mipmap chains generated (genmip.c): by the 2D engine,
          * on the CPU (the time it took, gl_os time_us) and of those with a
-         * read-back of the base level */
-        u32 gm_gpu, gm_cpu, gm_rb;
+         * read-back of the base level, and of those the ones made only
+         * over a sub-image's footprint */
+        u32 gm_gpu, gm_cpu, gm_rb, gm_fp;
         u64 gm_cpu_us;
     } stat;
     u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */

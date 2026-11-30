@@ -460,6 +460,7 @@ void gli_CompressedTexImage2D(struct gl_context *c, GLenum target, GLint level, 
             k.bytes = ((im->w + 3u) / 4u) * gl_th_bytes(im->hw);
             src.fill = tc_dec_fill;
             src.ctx = &k;
+            src.stored = 1;
             gl_tex_genmip(c, tt.obj, tt.face, (u32)level, &src, 1);
         }
     }
@@ -523,7 +524,8 @@ void gli_CompressedTexSubImage2D(struct gl_context *c, GLenum target, GLint leve
     }
     tt.obj->version++;
     tc_put(tt.obj, tt.face, (u32)level, (u32)xoffset / 4u, (u32)yoffset / 4u, (u32)width, (u32)height, data);
-    gl_tex_genmip(c, tt.obj, tt.face, (u32)level, NULL, 1);    /* GL 1.4 3.8.8: the base level changed (genmip.c) */
+    /* GL 1.4 3.8.8: the base level changed over the blocks (genmip.c) */
+    gl_tex_genmip_rect(c, tt.obj, tt.face, (u32)level, (u32)xoffset, (u32)yoffset, 0, (u32)width, (u32)height, 1);
 }
 
 void gli_CompressedTexSubImage1D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLsizei width,

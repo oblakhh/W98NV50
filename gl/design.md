@@ -670,9 +670,44 @@ row, `gl_has_genmip`; `genmip.c`, docs/history/plans/gl14-plan.md WP6, D12):
   (S3TC levels encoded again by `gl_tc_put_rgba`). `gl_genmip_path` 1
   takes the CPU always (host tests; a depth level's floats the mean in
   doubles rounded to a float).
-- A context counts its chains on each path, the CPU's time and the
-  read-backs, and logs them at its end; the first CPU chain of a base
-  level of 64 K texels or more is logged with its time. The 2D engine
+- *The footprint* (`cpu_rect`): a face keeps a record of its last whole
+  CPU chain from a base level of 16384 texels or more
+  (`gl_genmip_fp_min`): the base and last levels, the storage, the base
+  level's size, and in process memory its levels of 1024 texels or fewer
+  (`gl_genmip_keep_max`) as made before any encoding (at most 8 KiB a
+  face, 5.5 KiB for a square level). A chain from an S3TC `glTexImage2D`'s RGBA (not the
+  decoded blocks a read-back gives) keeps no record. After a sub-image
+  (`glTexSubImage1D/2D/3D`, `glCopyTexSubImage*`,
+  `glCompressedTexSubImage2D`, `gl_tex_genmip_rect`) into the base level
+  of a face with a record of the same chain, only the texels that change
+  are made again: D[0] the sub-image's box (out to whole 4 x 4 blocks in
+  S3TC), D[j] the texels of level j whose box in level j - 1 meets
+  D[j - 1], B[j] D[j] out to whole blocks in S3TC (each such block
+  encoded again whole, the encoder deterministic). A kept level is made
+  over D[j] in its image, which holds the rest. A larger level is made in
+  a box R[j] holding B[j] and every texel the level below reads, from
+  R[j - 1]. R[0] is read back from the base level (`gl_tex_get_rect`, one
+  GPU wait). Each texel comes out of the same `reduce` from the same
+  texels as in the whole chain, so every level is the same bytes (host
+  tests compare both on every storage, 1 x N, N x 1 and 3D levels). The
+  whole chain runs instead when R[0] is more than half of the base level,
+  the record is for another chain, or anything fails. Every write into a
+  level of the face but the base level's of a command that generates after
+  it drops the record (`gl_tex_genmip_wrote`: `gl_tex_put_rows` and the
+  copies' blits), and so do a chain on the 2D engine, a base level
+  without texels, a failed sub-image and the chain's end
+  (`obj_drop_chain`). The first sub-image after an S3TC `glTexImage2D`
+  therefore makes the whole chain, the next ones their footprint. A 16 x
+  16 sub-image into a 1024 x 1024 base level takes 117 us in LA8 (9.9 ms
+  with the whole chain), 241 us in DXT5 and 233 us in RGB DXT1 (70.3 and
+  60.5 ms for the first after the `glTexImage2D`, the whole chain),
+  against 16, 52 and 49 us without the generation (`gl-gpu gmtime`,
+  reference host, card B, 2026-11-30). The 2D engine's RGBA8 chain after
+  the same sub-image takes 389 us.
+- A context counts its chains on each path, the CPU's time, the
+  read-backs and the footprints, and logs them at its end; the first
+  whole CPU chain of a base level of 64 K texels or more is logged with
+  its time. The 2D engine
   reduces a 2048 x 2048 RGBA8 chain in 1.4 ms of GPU time (`gl-gpu
   ggenmip time`, card B, 2026-11-27).
 
@@ -1474,10 +1509,11 @@ vertex pipeline against the generated vertex program (section 5), the
 pixel core against a reference written from 3.6 and 4.3.2
 (`test_gl_pixel`, 559 checks, also the raster position and the pixel
 commands over the fake channel) and `glReadPixels` (`test_gl_read`, 1448
-checks: with the read-back buffer and again without one), the texture image commands (`test_gl_teximage`, 150 checks:
+checks: with the read-back buffer and again without one), the texture image commands (`test_gl_teximage`, 15717 checks:
 `glCopyTex*` into the six storages at 32 and 16 bpp by both paths,
 `glGetTexImage`, `glGetTexLevelParameter`, proxies, priorities,
-residency, the 1D enable; `test_gl_tex` 6832 checks), the
+residency, the 1D enable, the generated mipmaps after a sub-image over
+its footprint against the whole chain; `test_gl_tex` 6832 checks), the
 rasterisation methods (`test_gl_state`: the stipple, logic operation,
 edge-flag and smoothing methods' values), the attribute stacks
 (`test_gl_attrib`, 763 checks: the field

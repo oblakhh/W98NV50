@@ -647,19 +647,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   under a refresh, or a game shows it does not matter. Evidence:
   `docs/compat.md` "The Serious Sam demos: the revolver's flash and the
   dips"; `core/gr.c` `nv50_gr_tlb_flush`.
-- **`GL_GENERATE_MIPMAP` after a sub-image on the CPU's path redoes the
-  whole chain**: a `glTexSubImage2D` into the base level of a
-  luminance-alpha, 3D or S3TC texture whose mipmaps are generated reads
-  the whole base level back (through the read-back buffer in system
-  memory, `gl/design.md` section 3) and makes every level again from all
-  of it (S3TC levels encoded again): a 16 x 16 sub-image into a 1024 x
-  1024 base level takes 10.7 ms in LA8 and 73.5 ms in DXT5 (the
-  encoder's), against 16 and 55 us without the generation (`gl-gpu
-  gmtime`, reference host, card B, 2026-11-30; 247 and 190 ms while the
-  CPU read the base level through BAR1). Closes when: only the
-  sub-image's footprint is read back and made again in each level, or a
-  program shows it does not matter. Evidence: `gl/design.md` 5
-  "Mipmap generation"; `gl/genmip.c`.
 - **An optional Quake 2 extension is not built**:
   `GL_SGIS_multitexture` (Quake 2 uses it when offered;
   `GL_EXT_point_parameters` is GL 1.4's row and draws its particles).

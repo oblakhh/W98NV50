@@ -159,7 +159,9 @@ in this order:
      fake's layout to 1x1, sub-images, both read-backs against
      `dxtref`, the level parameters, proxies, cube faces, the S3 names,
      1D/3D/bordered images stored as their base format, a list, the ARB
-     names, the encoder's path and every error), `test_gl_scenes`
+     names, the encoder's path and every error; GL 1.4's generated
+     mipmaps after a sub-image over its footprint byte for byte the
+     whole chain's in LA8, 3D and every S3TC storage), `test_gl_scenes`
      (every card scene through gl/ without a GL error; `core12/version`,
      `core13/version`, `core14/version` and `core14/get-all` also with
      every extension row off, `GL_OPT_CORE_ONLY`), `test_gl_tex` (texture names, every
