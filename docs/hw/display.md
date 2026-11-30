@@ -157,15 +157,13 @@ reference sink:
   exact through it (2026-11-08).
 - **It drops the picture for a pure black border of certain widths** on
   the native path ("Scaling").
-- A white-on-dark-blue (0x000060) full frame came out in false colours
-  (border 0x010101 as 80/00/80, white as 80/ff/80, the blue as 78/00/c2)
-  for as long as it was shown; white on 0x303030 was right
-  (2c2c2c/ffffff), a flat grey frame too (`capshot.py`, 2026-11-08).
-  This may be `capshot.py`'s plane-swap check misfiring rather than the
-  device: the device's own frame of Jedi Knight II's dark-blue menu
-  (capd's `latest.jpg`, `capshot.py --raw`) is right where `capshot.py`
-  gave the same false colours (the reference VM, 2026-11-21; open:
-  `docs/open-points.md`, "Tools, tests and environment").
+- It delivers dark blue right: a 0x000060 border around black arrives
+  as (0, 0, 117) through `capshot.py` and as (0, 0, 116) with `--raw`
+  (`nv50tool disp-set --overscan 000060`, reference host, 2026-11-30).
+  The false colours once seen on such frames (border 0x010101 as
+  80/00/80, white as 80/ff/80, 2026-11-08; Jedi Knight II's menu,
+  2026-11-21) were `capshot.py`'s plane-swap test, not the device
+  (`docs/environment.md` 5.14).
 - **It does not always lock on the VBIOS's DOS-box raster** (800x525,
   25.18 MHz, at TMDS's 25 MHz minimum): 12 of 67 switches to a
   full-screen DOS box on the test PC stayed "no signal" for 30 s, with

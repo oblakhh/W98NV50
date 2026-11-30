@@ -2104,10 +2104,10 @@ on one boot, [testing.md](testing.md) 4.3).
 delivers the main menu in the right colours: its frame as capd keeps
 it (`latest.jpg`) and `capshot.py --raw` have a mean colour of 38, 47,
 137 over the picture, where the GDI screenshot has 22, 27, 71. The green
-title and magenta background of the first runs come from `capshot.py`'s
-plane swap, which takes this dark-blue frame for a swapped one (115, 52,
-179, the border 128, 0, 128); the heuristic's misfires are
-[environment.md](environment.md) 5.14. The capture is brighter than the
+title and magenta background of the first runs came from `capshot.py`'s
+plane swap, which took this dark-blue frame for a swapped one (115, 52,
+179, the border 128, 0, 128); its test is a gamut check since
+([environment.md](environment.md) 5.14). The capture is brighter than the
 screenshot because of the engine's overbright ramp: the game sets a
 ramp that reaches full at 128 (COM1: `gamma set: a ramp (R 0000 ffff
 ffff ... at 0/128/255)`) and draws the frame at half, so the screen

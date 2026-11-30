@@ -20,9 +20,10 @@ grey 7, purple after the plane swap) even when the GTS 250 is sending;
 no-signal picture is reported and exits 3. The frame is 1920x1080, the card's scaled picture of whatever mode
 the GTS 250 sends. Needs ffmpeg; no Python dependencies.
 
-The plane swap is applied only when the frame looks swapped (chroma near
-0 over large areas): with the dongle's EDID seen at POST (stream open
-while the VM starts) the colours arrive right (2026-11-08).
+The plane swap is applied only when the frame is not real YCbCr (over a
+tenth of its samples out of the RGB gamut, looks_ycbcr): with the
+dongle's EDID seen at POST (stream open while the VM starts) the colours
+arrive right (2026-11-08).
 
 While tools/vm/capview.sh holds the device (a person watching), the frame
 comes from its latest.jpg instead: the first one written after the call
@@ -63,6 +64,29 @@ def viewer_frame():
     with open(f, "rb") as a, open(copy, "wb") as b:   # the viewer renames a new one in; this one stays whole
         b.write(a.read())
     return copy
+
+
+def looks_ycbcr(y, cb, cr):
+    """Are these samples real (full-range, JFIF) YCbCr, or the planes G, B, R?
+
+    Real YCbCr from the device converts to RGB inside 0..255 (give or take
+    the JPEG's ringing at edges); the swapped planes mostly do not: black
+    as (Y, Cb, Cr) = (0, 0, 0) gives R = -179, Windows' teal and white fall
+    out as well. Chroma alone fooled the earlier tests: saturated colour
+    bars have real chroma near 0 (2026-11-08), and a dark-blue picture's
+    near-black samples have a real Cb far from 128 (Jedi Knight II's menu,
+    2026-11-29). Mid greys fit both readings and give the same colours
+    either way."""
+    out = 0
+    for yy, b, r in zip(y, cb, cr):
+        b -= 128
+        r -= 128
+        rr = yy + 1.402 * r
+        gg = yy - 0.344136 * b - 0.714136 * r
+        bb = yy + 1.772 * b
+        if min(rr, gg, bb) < -40 or max(rr, gg, bb) > 295:
+            out += 1
+    return out * 10 < len(y)    # under a tenth out of gamut: real YCbCr
 
 
 def main(argv):
@@ -115,17 +139,7 @@ def main(argv):
     # swapped planes have it wherever blue or red is low: black, green,
     # Windows' teal (2026-11-08).
     if not raw and not nosignal:
-        # near-black samples decide when there are enough: their chroma is
-        # about 128 in real YCbCr and about 0 when the planes are G, B, R
-        # (saturated colour bars have real chroma near 0, which fooled the
-        # first test, 2026-11-08)
-        dark = [(b, r) for yy, b, r in zip(y, cb, cr) if yy < 24]
-        if len(dark) >= 20:
-            neutral = sum(1 for b, r in dark if abs(b - 128) <= 24 and abs(r - 128) <= 24)
-            proper = neutral * 2 > len(dark)
-        else:
-            low = sum(1 for v in cb + cr if v < 20)
-            proper = low * 20 < len(cb) + len(cr)  # under 5 %: proper YCbCr
+        proper = looks_ycbcr(y, cb, cr)
         if proper:
             raw = True
             r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuvj444p",

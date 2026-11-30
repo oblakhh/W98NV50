@@ -909,16 +909,6 @@ known of each is there and in `docs/ddi/runtime.md`.
 
 ## Tools, tests and environment
 
-- **capshot.py's plane swap misfires on dark-blue frames**: Jedi Knight
-  II's menu comes out green and magenta (border 128, 0, 128) while the
-  device's own frame (capd's `latest.jpg`, `--raw`) is right; the
-  dark-blue false colours of `docs/hw/display.md` "The capture device"
-  (2026-11-08) may be the same misfire. Closes when: the swap is decided
-  by something a dark-blue picture cannot fool (or dropped, if the
-  colours always arrive right since the EDID is seen at POST) and the
-  0x000060 test frame is taken again with `--raw`. Evidence:
-  `docs/compat.md` "Demos and the NeHe lessons in the VM: first runs";
-  `docs/environment.md` 5.14.
 - **The ICD's census and test switches are not built**: `GlCensus` (log
   every name asked of DrvGetProcAddress, every entry at its first call,
   unknown enums, the pixel format, call counts), `GlExtOff` (hide named

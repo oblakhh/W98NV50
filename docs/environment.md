@@ -1049,16 +1049,17 @@ device, `docs/reference-setup.md` 5):
   original channels, Y = G, Cb = B, Cr = R (R and B at half horizontal
   resolution, 4:2:2); the dongle has no colour-space control (v4l2 offers
   brightness, contrast, saturation, hue only) (2026-11-06). capshot.py
-  puts the planes back only when the frame looks swapped (chroma near 0
-  over large areas); `--raw` keeps ffmpeg's own conversion. That
-  heuristic misfires on test patterns with large flat saturated areas
-  (white comes out as (128, 255, 128)): use `--raw` for the native
-  path's test patterns (2026-11-08).
+  puts the planes back only when the frame is not real YCbCr: when more
+  than a tenth of its samples convert to RGB outside 0..255 (swapped
+  planes do: black as Y, Cb, Cr = 0, 0, 0 gives R = -179). Mid greys fit
+  both readings and give the same colours. `--raw` keeps ffmpeg's own
+  conversion. The earlier chroma tests misfired on colour bars and on
+  dark-blue pictures (Jedi Knight II's menu); a 0x000060 frame now
+  reads the same with and without `--raw` (2026-11-30).
 - **Limits of the picture**: the dongle's chroma processing smears
   single-pixel columns (the I-beam's 2-pixel stem reads grey 6c instead
   of 61), so thin features cannot be checked pixel-exact with it
-  (2026-11-08); white on dark blue (0x000060) made it deliver the whole
-  frame in false colours, white on 0x303030 is right; and a pure black
+  (2026-11-08); and a pure black
   border region of certain widths around a scaled picture makes it show
   "no signal" (the driver's border colour is 0x010101 for that reason;
   `docs/hw/display.md`). Frames are scaled to 1080 lines and
