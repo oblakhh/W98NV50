@@ -228,7 +228,8 @@ reclaims its channel and buffers (section 4).
   level out in bands (and the CPU's source through BAR1 when there is no
   read-back buffer).
 - **The read-back buffer**: 2 MiB of system memory (`GL_BO_SYSMEM`:
-  pinned, physically contiguous, snooped), cached for the CPU, where
+  pinned, contiguous for the GPU: physically in the guest, in IOVA
+  space on the VFIO host; snooped), cached for the CPU, where
   M2MF writes every band the CPU reads back: the depth/stencil rows
   straight from the buffer, a colour or texel band from the staging
   buffer after `GRAPH_SERIALIZE` (`gl_staging_fetch`; the 2D engine
@@ -237,7 +238,9 @@ reclaims its channel and buffers (section 4).
   and M2MF copies them back. The CPU reads VRAM through BAR1 one bus
   read at a time (`docs/hw/card.md` "MMIO quirks"), system memory at
   the memory's speed (section 11). Without one (no contiguous pages:
-  the open logs it) the CPU reads the staging buffer as before.
+  the open logs it) the CPU reads the staging buffer as before. A
+  context closed after the channel is lost keeps the buffer: the VxD
+  frees it with the process once the GPU is idle.
 - **Per drawable** (a window with a pixel format): a block-linear colour
   buffer (kind 0x70) in the desktop's format (`BGRA8_UNORM` at 32 bpp,
   `B5G6R5_UNORM` at 16 bpp) and a Z32_FLOAT depth buffer with 8 bits of

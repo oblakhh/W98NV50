@@ -1181,5 +1181,9 @@ int main(void)
     teardown();
     test_drawing(0);
     test_drawing(4);
+    setup_fail_flags = GL_BO_SYSMEM;    /* no read-back buffer: the depth and stencil merges through BAR1 */
+    test_drawing(0);
+    test_drawing(4);
+    setup_fail_flags = 0;
     return done("test_gl_pixel");
 }

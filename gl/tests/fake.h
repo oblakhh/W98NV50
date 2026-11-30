@@ -63,6 +63,7 @@ struct fake {
     u32 bad_headers;                /* method headers the decoder did not understand */
     u32 lines;                      /* gl's log lines */
     char last_line[256];
+    u32 rback_lines;                /* those naming the read-back buffer */
     int echo;                       /* print gl's log lines */
     int fail_bo;                    /* bo_alloc fails from this call on (0: never) */
     u32 nbo_calls;

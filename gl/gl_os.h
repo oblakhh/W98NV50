@@ -31,8 +31,8 @@ struct gl_bo {
 #define GL_BO_CPU   1u          /* map for the CPU (write-combined VRAM through BAR1) */
 #define GL_BO_COMPRESS 2u       /* compressed (api.h NV50_BO_FLAG_COMPRESS: tag cells, never CPU-mapped; the
                                  * VxD maps it uncompressed when it has no cells left) */
-#define GL_BO_SYSMEM 4u         /* system memory (api.h NV50_BO_DOMAIN_SYSMEM: pinned, physically contiguous,
-                                 * snooped by the GPU), with GL_BO_CPU the CPU's cached mapping; memtype 0.
+#define GL_BO_SYSMEM 4u         /* system memory (api.h NV50_BO_DOMAIN_SYSMEM: pinned, contiguous for the GPU
+                                 * (physically in the guest, in IOVA space on the VFIO host), snooped by the GPU), with GL_BO_CPU the CPU's cached mapping; memtype 0.
                                  * Fails where the core maps no system memory (NV50_COREF_SYSMEM) */
 
 /* gl_os.options: the shell's switches (gl32: HKLM\Software\nvlegacy\nv50) */

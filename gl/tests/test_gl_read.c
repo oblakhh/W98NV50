@@ -38,7 +38,7 @@ static void rback_ok(void)
     u64 sz = 0;
     if (setup_fail_flags & GL_BO_SYSMEM) {
         CHECK(!gl_scr.rback.handle && gl_rb_gpu() == gl_scr.staging.gpu);
-        CHECK(strstr(F.last_line, "read-back") != NULL || F.lines > 0);
+        CHECK(F.rback_lines == 1);       /* the open says it reads through BAR1 */
     } else {
         CHECK(gl_scr.rback.handle && gl_rb_gpu() == gl_scr.rback.gpu && gl_rb_cpu() == (u8 *)gl_scr.rback.cpu);
         CHECK(fake_bo_info(gl_scr.rback.gpu, &kind, &fl, &sz) == 0 && (fl & GL_BO_SYSMEM) && (fl & GL_BO_CPU) && !kind &&

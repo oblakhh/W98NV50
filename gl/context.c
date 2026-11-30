@@ -47,6 +47,13 @@ static void screen_free(void)
     bo_drop(&gl_scr.cb);
     bo_drop(&gl_scr.ring);
     bo_drop(&gl_scr.staging);
+    if (gl_scr.lost && gl_scr.rback.handle) {
+        /* a hung copy may still be queued on it, and Windows hands freed
+         * pages out again: the VxD frees it with the process, once the GPU
+         * is idle (vxd/process.c) */
+        gl_log("read-back buffer kept: the channel is lost");
+        memset(&gl_scr.rback, 0, sizeof gl_scr.rback);
+    }
     bo_drop(&gl_scr.rback);
     gl_free(gl_scr.progs);
     gl_scr.progs = NULL;
@@ -259,11 +266,11 @@ u8 *gl_rb_cpu(void)
 
 u8 *gl_rb_wait(u32 bytes)
 {
-    u64 t0 = gl_scr.os.time_us(gl_scr.os.ctx);
+    u64 t0 = gl_scr.os.time_us ? gl_scr.os.time_us(gl_scr.os.ctx) : 0;
     int r = gl_idle();
     gl_scr.st_rb++;
     GL_STAT_ADD(gl_scr.st_rb_kb, gl_scr.st_rb_b, bytes);
-    gl_scr.st_rb_us += gl_scr.os.time_us(gl_scr.os.ctx) - t0;
+    if (gl_scr.os.time_us) gl_scr.st_rb_us += gl_scr.os.time_us(gl_scr.os.ctx) - t0;
     return r ? NULL : gl_rb_cpu();
 }
 

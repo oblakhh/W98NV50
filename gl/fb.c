@@ -856,7 +856,7 @@ void gl_fb_write_zs(struct gl_context *c, GLint bx0, GLint by0, GLint bx1, GLint
                     }
             }
         }
-        (void)*(volatile u8 *)(base + ((u64)n << sy) * spitch - 1);     /* the rows land before the kick's write */
+        (void)*(volatile u8 *)(base + ((u64)n << sy) * spitch - 1);     /* through BAR1 (no read-back buffer): the write-combined rows land before the kick's write */
         zs_in(dr, x0, x1, g0, n, spitch);
         if (gl_idle()) break;           /* the read-back buffer is free for the next band */
         g0 += n;

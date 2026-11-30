@@ -2238,5 +2238,14 @@ int main(void)
     s3tc_encode();
     genmip();
     depth();
+    setup_fail_flags = GL_BO_SYSMEM;    /* no read-back buffer: the copies, glGetTexImage, the mipmaps through BAR1 */
+    gl_tex_copy_path = 1;
+    copies(GL_DRV_COLOR_BGRA8);
+    copies(GL_DRV_COLOR_B5G6R5);
+    gl_tex_copy_path = 0;
+    get_image();
+    genmip();
+    depth();
+    setup_fail_flags = 0;
     return done("test_gl_teximage");
 }

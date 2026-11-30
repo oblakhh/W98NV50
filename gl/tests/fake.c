@@ -643,6 +643,7 @@ static void log_line(void *ctx, const char *line)
 {
     struct fake *f = (struct fake *)ctx;
     f->lines++;
+    if (strstr(line, "read-back buffer")) f->rback_lines++;
     strncpy(f->last_line, line, sizeof f->last_line - 1);
     f->last_line[sizeof f->last_line - 1] = 0;
     if (f->echo) printf("  [%s]\n", line);
