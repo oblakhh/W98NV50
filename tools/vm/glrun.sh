@@ -4,7 +4,9 @@
 # in the running VM without a restart (the dev loop of phase 8's present
 # path; cycle.sh + runtest.sh stay the way a gate is run).
 #
-# Copies build/win98/gl32/nv50gl.dll to C:\WINDOWS\SYSTEM (possible while no
+# Waits up to 90 s for rcagent to answer (it starts a little after the
+# display driver, so right after cycle.sh too), copies
+# build/win98/gl32/nv50gl.dll to C:\WINDOWS\SYSTEM (possible while no
 # process has it loaded: OPENGL32.DLL loads it per process and frees it at
 # the process's end) and build/win98/NAME/NAME.exe to C:\GLT, starts it
 # through rcagent (not through COMMAND.COM) and waits for it (GLRUN_TIMEOUT
@@ -22,6 +24,8 @@ N=$1; shift
 TAG=$N; [ $# -gt 0 ] && TAG=$N-$(echo "$*" | tr ' /\\:' '____')
 mkdir -p "$OUT"
 L=$OUT/$TAG.log
+# the agent starts a little after the display driver (right after cycle.sh)
+i=0; until $R ping >/dev/null 2>&1; do i=$((i+1)); [ $i -ge 30 ] && { echo "glrun.sh: no rcagent on port $AGENT_PORT"; exit 2; }; sleep 3; done
 $R mkdir 'C:\GLT' >/dev/null 2>&1
 $R put build/win98/gl32/nv50gl.dll 'C:\WINDOWS\SYSTEM\nv50gl.dll' >/dev/null || { echo "glrun.sh: nv50gl.dll not copied (loaded by a running program?)"; exit 2; }
 $R put "build/win98/$N/$N.exe" "C:\\GLT\\$N.exe" >/dev/null || { echo "glrun.sh: $N.exe not copied"; exit 2; }
