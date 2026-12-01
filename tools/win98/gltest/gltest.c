@@ -108,6 +108,10 @@
  *            2048 a side into RGBA8, RGB8, L8, RGB DXT1 (encoded) and DXT5
  *            (raw blocks), new and again, a 724 x 724 sub-image, and 128
  *            new 256 x 256 RGBA8 textures with their levels; info lines
+ *   scenes   every scene group and nothing else: no swap, pf, wgl or
+ *            other part that reads the screen through GDI or changes the
+ *            driver's settings, so that another program can draw beside
+ *            it (docs/testing.md 3.1, two 3D programs at once)
  *   readspeed the speed of read-backs in this guest (only when named):
  *            gl/tests/scenes_readspeed.c, the code build/gl-gpu readspeed
  *            runs on the card from Linux, in a 512 x 512 window:
@@ -2907,7 +2911,7 @@ void WINAPI _start(void)
     const char *swap_only = NULL, *wgl_only = NULL;
     unsigned argc = 0, nscenes = 0, i;
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
-    int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0, want_texspeed = 0, want_readspeed = 0, want_wgl = 0;
+    int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0, want_texspeed = 0, want_readspeed = 0, want_wgl = 0, want_scenes = 0;
     int want_aniso_forced = 0, want_fsaa_forced = 0;
     DWORD fsaa_level = 0, msaa_level = 0;
     char *p;
@@ -2943,6 +2947,7 @@ void WINAPI _start(void)
         else if (is(argv[i], "dxtspeed")) want_dxtspeed = 1;
         else if (is(argv[i], "texspeed")) want_texspeed = 1;
         else if (is(argv[i], "readspeed")) want_readspeed = 1;
+        else if (is(argv[i], "scenes")) want_scenes = 1;
         else if (is(argv[i], "generic")) want_generic = 1;
         else if (is(argv[i], "crash")) want_crash = 1;
         else if (is(argv[i], "crash-child")) child = 1;
@@ -2991,7 +2996,7 @@ void WINAPI _start(void)
         if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &st, sizeof st)) scene_fsaa = (int)st.fsaa;
         if (scene_fsaa) out("info the driver forces FSAA %dx (the tab): the models cover each sample", scene_fsaa);
     }
-    if (all || nscenes) {
+    if (all || nscenes || want_scenes) {
         /* gl-gpu's three configurations; the colour format is the desktop's */
         run_scenes(64, 48, 1, scenes, nscenes);
         run_scenes(67, 53, 1, scenes, nscenes);

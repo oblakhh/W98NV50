@@ -4886,6 +4886,15 @@ void WINAPI start(void)
         say("done: %d failure(s), %d known failure(s)", fails, fails_known);
         ExitProcess(fails != 0);
     }
+    if (lstrlenA(cl) >= 4 && lstrcmpiA(cl + lstrlenA(cl) - 4, "draw") == 0) {
+        /* the drawing tests only: no Present pacing (it changes the
+         * driver's vsync settings) and no full-screen device, so that
+         * another program can draw beside it */
+        say("start: draw (D7 and phase 6 without T3's pacing and the full-screen exit)");
+        tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
     if (lstrlenA(cl) >= 7 && lstrcmpiA(cl + lstrlenA(cl) - 7, "present") == 0) {
         say("start: present (T3: Present's rate per interval and vsync setting)");
         present_tests();
