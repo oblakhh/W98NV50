@@ -10,7 +10,7 @@
 #include <windows.h>
 #include "nv50cpl.h"
 
-IDD_PAGE DIALOG 0, 0, 256, 300
+IDD_PAGE DIALOG 0, 0, 256, 312
 STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "GeForce"
 FONT 8, "MS Sans Serif"
@@ -29,7 +29,7 @@ BEGIN
     PUSHBUTTON      "&Identify ports", IDC_IDENTIFY, 176, 52, 68, 14, WS_TABSTOP | WS_GROUP
     LTEXT           "", IDC_DISP_NOTE, 12, 80, 232, 18, SS_NOPREFIX | WS_GROUP
 
-    GROUPBOX        "Direct3D and DirectDraw (full screen)", IDC_GRP_D3D, 6, 108, 244, 96
+    GROUPBOX        "Direct3D and DirectDraw (full screen)", IDC_GRP_D3D, 6, 108, 244, 108
     LTEXT           "V-sync:", IDC_VSYNC_LBL, 12, 121, 42, 8
     AUTORADIOBUTTON "Appl&ication", IDC_VSYNC_APP, 56, 120, 60, 10, WS_GROUP | WS_TABSTOP
     AUTORADIOBUTTON "Always &on", IDC_VSYNC_ON, 120, 120, 56, 10, NOT WS_TABSTOP
@@ -41,20 +41,21 @@ BEGIN
     COMBOBOX        IDC_ANISO, 86, 148, 158, 64, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
     LTEXT           "Antialiasin&g (FSAA):", IDC_FSAA_LBL, 12, 164, 72, 8
     COMBOBOX        IDC_FSAA, 86, 162, 158, 64, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
-    LTEXT           "", IDC_FSAA_NOTE, 12, 178, 232, 20, SS_NOPREFIX | WS_GROUP
+    AUTOCHECKBOX    "&Transparency antialiasing", IDC_TAA, 86, 177, 158, 10, WS_TABSTOP | WS_GROUP
+    LTEXT           "", IDC_FSAA_NOTE, 12, 190, 232, 20, SS_NOPREFIX | WS_GROUP
 
     /* the edit after the three radio buttons in the template (tab order),
      * so they stay one group; placed beside "Fixed" */
-    GROUPBOX        "Fan", IDC_GRP_FAN, 6, 208, 244, 48
-    AUTORADIOBUTTON "A&utomatic (by temperature)", IDC_FAN_AUTO, 12, 219, 112, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "Fi&xed:", IDC_FAN_FIXED, 12, 230, 36, 10, NOT WS_TABSTOP
-    AUTORADIOBUTTON "Do &not control (card default)", IDC_FAN_VBIOS, 12, 241, 140, 10, NOT WS_TABSTOP
-    EDITTEXT        IDC_FAN_PCT, 50, 229, 20, 12, ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP | WS_GROUP
-    LTEXT           "%", IDC_FAN_PCT_LBL, 73, 231, 10, 8, NOT WS_GROUP
-    LTEXT           "", IDC_FAN_NOTE, 136, 219, 108, 20, SS_NOPREFIX | WS_GROUP
+    GROUPBOX        "Fan", IDC_GRP_FAN, 6, 220, 244, 48
+    AUTORADIOBUTTON "A&utomatic (by temperature)", IDC_FAN_AUTO, 12, 231, 112, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "Fi&xed:", IDC_FAN_FIXED, 12, 242, 36, 10, NOT WS_TABSTOP
+    AUTORADIOBUTTON "Do &not control (card default)", IDC_FAN_VBIOS, 12, 253, 140, 10, NOT WS_TABSTOP
+    EDITTEXT        IDC_FAN_PCT, 50, 241, 20, 12, ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP | WS_GROUP
+    LTEXT           "%", IDC_FAN_PCT_LBL, 73, 243, 10, 8, NOT WS_GROUP
+    LTEXT           "", IDC_FAN_NOTE, 136, 231, 108, 20, SS_NOPREFIX | WS_GROUP
 
-    GROUPBOX        "About", IDC_GRP_ABOUT, 6, 260, 244, 36
-    LTEXT           "", IDC_ABOUT, 12, 270, 232, 24, SS_NOPREFIX | WS_GROUP
+    GROUPBOX        "About", IDC_GRP_ABOUT, 6, 272, 244, 36
+    LTEXT           "", IDC_ABOUT, 12, 282, 232, 24, SS_NOPREFIX | WS_GROUP
 END
 
 /* the version resource (hal32/version.rc; the numbers from nv50core/version.h) */

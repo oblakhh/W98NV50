@@ -15,7 +15,7 @@ Windows 98 is in `docs/ddi/runtime.md` section 12.
 | --- | --- |
 | `nv50cpl.c` | the COM server (class factory, `IShellExtInit`, `IShellPropSheetExt`, vtables in C), the page's dialog procedure, Apply |
 | `nv50cpl.h` | control ids and the CLSID |
-| `nv50cpl.rc` | the page's dialog (`IDD_PAGE`, 256x300 dialog units) and the version block |
+| `nv50cpl.rc` | the page's dialog (`IDD_PAGE`, 256x312 dialog units) and the version block |
 | `nv50cpl.def` | the exports (`DllGetClassObject`, `DllCanUnloadNow`) |
 | `nv50cpl.reg`, `nv50cpl-remove.reg` | the registration for the development loop (the INF does it on an install) |
 | `Makefile` | MinGW i686, called by `make win98` |
@@ -25,13 +25,15 @@ Windows 98 is in `docs/ddi/runtime.md` section 12.
 | Group | Controls | How it applies |
 | --- | --- | --- |
 | Display | the primary screen (port 1 / port 2, each with the screen DISP_PORTS found: its EDID name and signal type; greyed with one screen), the second screen (same picture / off, with the reason when it stays off), the scaling of each port (centred / full / keep aspect; a port with a digital screen only), "Identify ports" (a large port number on each screen for 3 s, DISP_IDENTIFY) | SETTINGS_SET, then `ExtEscape(NV50_ESC_SETTINGS)` on the display DC so nv50.drv sets the mode again (`drv16/design.md` "The settings escape") |
-| Direct3D and DirectDraw (full screen) | vsync (application / always on / always off), the frame limit (a trackbar: none, 15 to 200 fps in steps of 5, with "2x of 60 Hz" or "every 2nd refresh" beside it when the refresh SCANOUT_STATUS reports divides), anisotropic filtering (the application's choice, or 2x to 16x forced), antialiasing (FSAA: the application's choice, or 2x/4x/8x forced, with the video memory the level costs at the desktop mode and the level the driver falls back to when it does not fit, from `core/msaa.c`) | SETTINGS_SET; nv50hal.dll takes the values at the next flip chain or context and within 250 ms while running; FSAA from the next game on |
+| Direct3D and DirectDraw (full screen) | vsync (application / always on / always off), the frame limit (a trackbar: none, 15 to 200 fps in steps of 5, with "2x of 60 Hz" or "every 2nd refresh" beside it when the refresh SCANOUT_STATUS reports divides), anisotropic filtering (the application's choice, or 2x to 16x forced), antialiasing (FSAA: the application's choice, or 2x/4x/8x forced, with the video memory the level costs at the desktop mode and the level the driver falls back to when it does not fit, from `core/msaa.c`), transparency antialiasing (a checkbox under the FSAA combo: alpha to coverage on alpha-tested draws into a target with samples, Direct3D and OpenGL, `docs/plans/transparency-aa-plan.md`) | SETTINGS_SET; nv50hal.dll takes the values at the next flip chain or context and within 250 ms while running; FSAA from the next game on; transparency antialiasing within 250 ms (nv50hal.dll, nv50gl.dll) |
 | Fan | automatic (the VBIOS's curve), fixed N % (a floor under the curve, at least the VBIOS's minimum), do not control (the card's power-on duty, named from THERM_GET's `vbios_duty`); the temperature, duty and target read every second while the page is shown | SETTINGS_SET (the VxD applies a fan change at once), THERM_GET |
 | About | nv50core.vxd's API, the GPU, VRAM, the display path and mode | GET_INFO |
 
 - **Apply** (and OK) sends only the controls the user changed, over the
   VxD's current copy read at Apply (what nvset changed meanwhile is not
-  undone); the escape follows only when a display setting changed.
+  undone; of `flags` only the transparency antialiasing bit, and only
+  when its checkbox changed); the escape follows only when a display
+  setting changed.
   Cancel has nothing to undo: nothing is applied before Apply.
 - **When the display setting cannot apply now**: a primary screen that
   cannot take the desktop mode applies at the next start (the escape's

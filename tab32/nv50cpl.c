@@ -34,7 +34,12 @@
  *               2x / 4x / 8x forced on the full-screen flip chains
  *               Direct3D draws into, from the next game on), with the
  *               video memory the level costs at the desktop mode and the
- *               level the driver falls back to when it does not fit
+ *               level the driver falls back to when it does not fit; and
+ *               transparency antialiasing (a checkbox: alpha to coverage
+ *               on alpha-tested draws into a target with samples, the
+ *               forced level's or the application's own, Direct3D and
+ *               OpenGL; within 250 ms in a running game;
+ *               docs/plans/transparency-aa-plan.md)
  *   Fan         (T4) automatic (by temperature: the VBIOS's curve), fixed
  *               N % (a floor under the curve, at least the VBIOS's minimum),
  *               do not control (the card's power-on duty, from THERM_GET's
@@ -386,6 +391,7 @@ static void show(HWND h, struct page *p)
     SendDlgItemMessageA(h, IDC_ANISO, CB_SETCURSEL, (WPARAM)aniso_index(s->aniso), 0);
     SendDlgItemMessageA(h, IDC_FSAA, CB_SETCURSEL, (WPARAM)fsaa_index(s->fsaa), 0);
     fsaa_note(h, p, s->fsaa);
+    CheckDlgButton(h, IDC_TAA, (s->flags & NV50_FLAG_TAA) ? BST_CHECKED : BST_UNCHECKED);
 
     enable(h, IDC_GRP_DISP, disp);
     enable(h, IDC_PRIM_LBL, two);
@@ -454,6 +460,9 @@ static void read_controls(HWND h, const struct page *p, struct nv50_settings *s)
     if (sel >= 0 && sel < 5 && aniso_levels[sel] != p->cur.aniso) s->aniso = aniso_levels[sel];
     sel = SendDlgItemMessageA(h, IDC_FSAA, CB_GETCURSEL, 0, 0);
     if (sel >= 0 && sel < 4 && fsaa_levels[sel] != p->cur.fsaa) s->fsaa = fsaa_levels[sel];
+    /* the switch's bit alone, the other bits as the VxD has them */
+    v = IsDlgButtonChecked(h, IDC_TAA) == BST_CHECKED;
+    if (v != ((p->cur.flags & NV50_FLAG_TAA) != 0)) s->flags = v ? s->flags | NV50_FLAG_TAA : s->flags & ~NV50_FLAG_TAA;
     if ((v = checked(h, IDC_FAN_AUTO, 3)) >= 0 && (u32)v != p->cur.fan_mode) s->fan_mode = (u32)v;
     if (IsWindowEnabled(GetDlgItem(h, IDC_FAN_PCT))) {
         BOOL ok = FALSE;
@@ -706,9 +715,10 @@ static BOOL apply(HWND h, struct page *p)
         return FALSE;
     }
     plog("apply: SETTINGS_SET gen %lu -> %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps %lu (0 none), fan mode %lu "
-         "at %lu %%, anisotropy %lu, fsaa %lu", (DWORD)now.gen, (DWORD)got.gen, (DWORD)got.primary, (DWORD)got.secondary,
-         name_of(scale_names, 4, got.scale1), name_of(scale_names, 4, got.scale2), name_of(vsync_names, 3, got.vsync),
-         (DWORD)got.fps_max, (DWORD)got.fan_mode, (DWORD)got.fan_fixed, (DWORD)got.aniso, (DWORD)got.fsaa);
+         "at %lu %%, anisotropy %lu, fsaa %lu, taa %s", (DWORD)now.gen, (DWORD)got.gen, (DWORD)got.primary,
+         (DWORD)got.secondary, name_of(scale_names, 4, got.scale1), name_of(scale_names, 4, got.scale2),
+         name_of(vsync_names, 3, got.vsync), (DWORD)got.fps_max, (DWORD)got.fan_mode, (DWORD)got.fan_fixed,
+         (DWORD)got.aniso, (DWORD)got.fsaa, got.flags & NV50_FLAG_TAA ? "on" : "off");
     p->cur = got;
     p->dirty = 0;
     fan_refresh(h, p);
@@ -790,7 +800,7 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             fsaa_note(h, p, sel >= 0 && sel < 4 ? fsaa_levels[sel] : 0);
         }
         if ((code == BN_CLICKED && ((id >= IDC_PRIM_1 && id <= IDC_SEC_OFF) || (id >= IDC_VSYNC_APP && id <= IDC_VSYNC_OFF) ||
-                                    (id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS))) ||
+                                    (id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS) || id == IDC_TAA)) ||
             (code == CBN_SELCHANGE && (id == IDC_SCALE1 || id == IDC_SCALE2 || id == IDC_ANISO || id == IDC_FSAA)) ||
             (code == EN_CHANGE && id == IDC_FAN_PCT)) {
             p->dirty = 1;
