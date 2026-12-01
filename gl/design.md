@@ -1134,7 +1134,7 @@ methods never disagree. `meta.c`'s quads (`glBitmap`, `glDrawPixels`,
 the application's state (`glIsEnabled`, `glGet`, the extension string
 unchanged). Each context logs its first decision and each new
 combination of function, reference, blending and samples, at most 16
-lines (`gl: taa: alpha test GEQUAL 0.501961, blend off, 4x: alpha to
+lines (`gl: taa: alpha test GEQUAL 0.500, blend off, 4x: alpha to
 coverage, the test replaced`).
 
 ## 7. Contexts, threads and entry points

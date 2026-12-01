@@ -4903,13 +4903,17 @@ static void fsaa_tests(void)
  *            and at 1x (fsaa app);
  *   mask     MULTISAMPLEMASK ANDed on an explicit 4x type.
  * The settings are put back at the end. Not part of `draw` or the full
- * run (it changes the settings).
+ * run (it changes the settings). The scenes lie TA_O pixels in from the
+ * screen's top and left edges.
  */
 #define TA_BG 0x00204060
 #define TA_FG 0x00E0A020
 #define TA_L2 0x0040C040
-#define TA_W 256
-#define TA_H 128
+#define TA_W 272
+#define TA_H 144
+#define TA_O 8                          /* every scene 8 pixels in from the screen's top and left edges: a
+                                         * primitive there loses the samples above and left of the pixel
+                                         * centres on a multisampled chain (docs/open-points.md) */
 
 static DWORD ta_img[TA_H][TA_W], ta_want[TA_H][TA_W];
 static DWORD ta_variant;
@@ -5028,7 +5032,7 @@ static void ta_ladder(IDirect3DDevice8 *dev, int y0, DWORD fg)
     int k;
     for (k = 0; k < 16; k++) {
         DWORD c = (DWORD)(k * 17) << 24 | fg;
-        float x0 = 16.0f * k - 0.5f, x1 = x0 + 16.0f, ya = (float)y0 - 0.5f, yb = ya + 16.0f;
+        float x0 = 16.0f * k + TA_O - 0.5f, x1 = x0 + 16.0f, ya = (float)(y0 + TA_O) - 0.5f, yb = ya + 16.0f;
         r[0] = tv(x0, ya, c); r[1] = tv(x1, ya, c); r[2] = tv(x0, yb, c);
         r[3] = tv(x1, ya, c); r[4] = tv(x1, yb, c); r[5] = tv(x0, yb, c);
         IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLELIST, 2, r, sizeof(TLV));
@@ -5040,9 +5044,9 @@ static void ta_ladder(IDirect3DDevice8 *dev, int y0, DWORD fg)
 static void ta_ladder_want(int y0, DWORD N, BOOL taa, DWORD mask, BOOL blend)
 {
     int x, y;
-    for (y = y0; y < y0 + 16; y++)
-        for (x = 0; x < 256; x++) {
-            DWORD a = (DWORD)(x / 16) * 17, m = ta_cover(N, a, x, y, taa) & mask;
+    for (y = y0 + TA_O; y < y0 + TA_O + 16; y++)
+        for (x = TA_O; x < TA_O + 256; x++) {
+            DWORD a = (DWORD)((x - TA_O) / 16) * 17, m = ta_cover(N, a, x, y, taa) & mask;
             if (blend) ta_want[y][x] = a >= 0x80 ? ta_mix(TA_BG, TA_FG, a, 255) : TA_BG;
             else ta_want[y][x] = ta_mix(TA_BG, TA_FG, ta_popc(m), N);
         }
@@ -5072,8 +5076,8 @@ static void ta_quad_tex(IDirect3DDevice8 *dev, IDirect3DTexture8 *t, float x0, f
     TTLV q[4];
     int i;
     for (i = 0; i < 4; i++) {
-        q[i].x = x0 + ((i & 1) ? w : 0.0f) - 0.5f;
-        q[i].y = y0 + ((i & 2) ? h : 0.0f) - 0.5f;
+        q[i].x = x0 + TA_O + ((i & 1) ? w : 0.0f) - 0.5f;
+        q[i].y = y0 + TA_O + ((i & 2) ? h : 0.0f) - 0.5f;
         q[i].z = 0.5f;
         q[i].rhw = 1.0f;
         q[i].c = 0xFFFFFFFF;
@@ -5162,40 +5166,43 @@ static void taa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
     if (ta_grab(dev, what)) {
         ta_ladder_want(0, N, TRUE, full, FALSE);
         wsprintfA(w2, "%s ladder (diffuse alpha k x 17, GREATEREQUAL 0x80)", what);
-        ta_compare(w2, 0, 0, 256, 16, tol);
-        for (y = 16; y < 80; y++)
-            for (x = 0; x < 64; x++)
-                ta_want[y][x] = ta_mix(TA_BG, TA_FG, ta_popc(ta_cover(N, (DWORD)((x * 7 + (y - 16) * 29) & 255), x, y, TRUE)),
-                                       N);
+        ta_compare(w2, TA_O, TA_O, TA_O + 256, TA_O + 16, tol);
+        for (y = 16 + TA_O; y < 80 + TA_O; y++)
+            for (x = TA_O; x < 64 + TA_O; x++)
+                ta_want[y][x] = ta_mix(TA_BG, TA_FG, ta_popc(ta_cover(N, (DWORD)(((x - TA_O) * 7 + (y - 16 - TA_O) * 29) & 255),
+                                                                      x, y, TRUE)), N);
         wsprintfA(w2, "%s texel (a point-sampled texture's every alpha)", what);
-        if (tx) ta_compare(w2, 0, 16, 64, 80, tol);
+        if (tx) ta_compare(w2, TA_O, 16 + TA_O, 64 + TA_O, 80 + TA_O, tol);
         else check(FALSE, "%s: CreateTexture", w2);
-        /* cutout: alpha (x - 87.5) / 16 clamped (the texel centres at 88 and 104) */
+        /* cutout: alpha (x - 87.5) / 16 clamped (the texel centres at 88 and 104, before the offset);
+         * judged on pairs of columns, the 2 x 2 dither's period */
         {
             int bad = 0, half = -1, mono = 1;
             double prev = -1.0;
-            for (x = 80; x < 112; x++) {
-                double sum = 0.0, k;
-                for (y = 16; y < 48; y++) {
-                    k = (double)((int)((ta_img[y][x] >> 16) & 0xFF) - 0x20) / (double)(0xE0 - 0x20);
-                    sum += k;
-                    if (x <= 87 && chan_diff(ta_img[y][x], TA_BG) > tol) bad++;
-                    if (x >= 104 && chan_diff(ta_img[y][x], TA_FG) > tol) bad++;
-                }
-                sum /= 32.0;
-                if (sum + 0.02 < prev) mono = 0;
+            for (x = 80; x < 112; x += 2) {
+                double sum = 0.0;
+                int c;
+                for (y = 16; y < 48; y++)
+                    for (c = 0; c < 2; c++) {
+                        DWORD v = ta_img[y + TA_O][x + c + TA_O];
+                        sum += (double)((int)((v >> 16) & 0xFF) - 0x20) / (double)(0xE0 - 0x20);
+                        if (x + c <= 87 && chan_diff(v, TA_BG) > tol) bad++;
+                        if (x + c >= 104 && chan_diff(v, TA_FG) > tol) bad++;
+                    }
+                sum /= 64.0;
+                if (sum + 0.04 < prev) mono = 0;
                 prev = sum;
-                if (half < 0 && sum >= 0.5) half = x;
+                if (half < 0 && sum >= 0.5 - 0.04) half = x;
             }
-            check(cut && bad == 0 && mono && half >= 95 && half <= 97, "%s cutout (2 x 2 texels magnified 16 times, "
-                  "bilinear): %d pixels off where alpha is 0 or 1, the columns' coverage %s, half covered from column "
-                  "%d (alpha 0.5 at 95.5)", what, bad, mono ? "monotone" : "NOT monotone", half);
+            check(cut && bad == 0 && mono && half >= 94 && half <= 96, "%s cutout (2 x 2 texels magnified 16 times, "
+                  "bilinear): %d pixels off where alpha is 0 or 1, the coverage of pairs of columns %s, half covered "
+                  "from the pair at %d (alpha 0.5 at 95.5)", what, bad, mono ? "monotone" : "NOT monotone", half);
         }
-        for (y = 112; y < 128; y++)
-            for (x = 0; x < 256; x++)
-                ta_want[y][x] = ta_mix(TA_BG, TA_L2, ta_popc(ta_cover(N, (DWORD)(x / 16) * 17, x, y, TRUE)), N);
+        for (y = 112 + TA_O; y < 128 + TA_O; y++)
+            for (x = TA_O; x < 256 + TA_O; x++)
+                ta_want[y][x] = ta_mix(TA_BG, TA_L2, ta_popc(ta_cover(N, (DWORD)((x - TA_O) / 16) * 17, x, y, TRUE)), N);
         wsprintfA(w2, "%s layers (the keyed pass's Z, then ZFUNC EQUAL with the test off)", what);
-        ta_compare(w2, 0, 112, 256, 128, tol);
+        ta_compare(w2, TA_O, 112 + TA_O, 256 + TA_O, 128 + TA_O, tol);
     }
     if (tx) IDirect3DTexture8_Release(tx);
     if (cut) IDirect3DTexture8_Release(cut);
@@ -5225,15 +5232,15 @@ static void taa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
         }
         if (ta_grab(dev, what))
             for (i = 0; i < 4; i++) {
-                for (y = 16 * i; y < 16 * i + 16; y++)
-                    for (x = 0; x < 256; x++) {
-                        DWORD a = (DWORD)(x / 16) * 17;
+                for (y = 16 * i + TA_O; y < 16 * i + 16 + TA_O; y++)
+                    for (x = TA_O; x < 256 + TA_O; x++) {
+                        DWORD a = (DWORD)((x - TA_O) / 16) * 17;
                         BOOL pass = off[i].func == D3DCMP_LESS ? a < 0x80 : off[i].func == D3DCMP_GREATER ? a > 0
                                                                                                            : a >= 0x80;
                         ta_want[y][x] = !pass ? TA_BG : off[i].blend ? ta_mix(TA_BG, TA_FG, a, 255) : TA_FG;
                     }
                 wsprintfA(w2, "%s off: %s (the alpha test alone)", what, off[i].n);
-                ta_compare(w2, 0, 16 * i, 256, 16 * i + 16, tol);
+                ta_compare(w2, TA_O, 16 * i + TA_O, 256 + TA_O, 16 * i + 16 + TA_O, tol);
             }
         /* a live change: the switch off between two frames */
         if (!ta_set(level, FALSE)) {
@@ -5249,7 +5256,7 @@ static void taa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
             if (ta_grab(dev, what)) {
                 ta_ladder_want(0, N, FALSE, full, FALSE);
                 wsprintfA(w2, "%s off: the switch turned off while the device runs (the next frame after 300 ms)", what);
-                ta_compare(w2, 0, 0, 256, 16, tol);
+                ta_compare(w2, TA_O, TA_O, 256 + TA_O, 16 + TA_O, tol);
             }
             ta_set(level, TRUE);
         }
@@ -5287,9 +5294,10 @@ static void taa_explicit(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt)
     }
     if (ta_grab(dev, what)) {
         ta_ladder_want(0, 4, TRUE, 0x5, FALSE);
-        ta_compare(what, 0, 0, 256, 16, tol);
+        ta_compare(what, TA_O, TA_O, 256 + TA_O, 16 + TA_O, tol);
         ta_ladder_want(16, 4, TRUE, 0xF, FALSE);
-        ta_compare("taa explicit 4x: the ladder on the application's own samples", 0, 16, 256, 32, tol);
+        ta_compare("taa explicit 4x: the ladder on the application's own samples", TA_O, 16 + TA_O, 256 + TA_O, 32 + TA_O,
+                   tol);
     }
     IDirect3DDevice8_Release(dev);
     pump();

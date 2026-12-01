@@ -10,7 +10,9 @@ called "transparency multisampling", an add-on the owner asked for on
 2026-12-01, switched in the GeForce tab and with `nvset`. It is written
 for the owner, who settled its open questions on 2026-12-01 (section 9),
 and for the agent who builds it, one step at a time on a work branch
-`taa`. Nothing is built yet.
+`taa`. TA0 to TA4 are built (2026-12-01): the probe's answers are in
+`docs/hw/3d.md` "In OpenGL", the tests' counts in `docs/testing.md`;
+TA5 waits for the owner.
 Transparency supersampling (shading per sample) is not possible on the
 G92 and not planned (section 8).
 

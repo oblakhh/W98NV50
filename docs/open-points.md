@@ -401,6 +401,19 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   alpha-to-coverage (`MULTISAMPLE_CTRL` bit 0) as a tab option; a
   setting change applies at the next chain. CSAA is out of scope.
   Closes per item when done or dropped. Evidence: `hal32/design.md` 15.
+- **Samples lost at the screen's top row and left column on a
+  multisampled chain.** A Direct3D primitive whose edge lies on the
+  screen's top or left boundary (pre-transformed vertices at -0.5) covers
+  only the samples below and right of the pixel centres in row 0 and
+  column 0: a fully passing rectangle there resolves to half its colour
+  at 2x and 4x (`d3d8test taa`'s first layout, forced 2x/4x/8x and
+  explicit 4x, X8R8G8B8 and R5G6B5, card B, 2026-12-01; the scenes now
+  lie 8 pixels in). Most likely the clip at the viewport's edge in
+  Direct3D's pixel-centre convention (0 rather than -0.5); a game whose
+  geometry crosses the edge would show a faint line along the top and
+  left edges under forced FSAA. Closes when: the clip or the viewport
+  offset is fixed and a `d3d8test fsaa` scene at the edges passes, or
+  the cause is shown elsewhere. Evidence: `hal32/design.md` 15.
 - **Fault answers no fault has exercised.** Clear, Clear2 and
   SetRenderTarget are never called by the runtime (every interface
   sends clears and targets as tokens), so their frames are untested;
