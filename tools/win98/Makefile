@@ -150,7 +150,7 @@ $(OUT)/d3dtest/d3dtest.exe: d3dtest/d3dtest.c $(TLOG) ../../core/include/nv50cor
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
 	    -I../../core/include -I../../core d3dtest/d3dtest.c ../../core/msaa.c \
 	    -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
-	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgcc -o $@
+	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -ladvapi32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # Phase 5 D7: the DX8 path (DX8 HAL device), results where the driver logs (TLOG).
@@ -174,7 +174,7 @@ $(OUT)/d3d8test/d3d8test.exe: d3d8test/d3d8test.c $(TLOG) $(OUT)/d3d8test/shader
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
 	    -I$(OUT)/d3d8test -I../../core/include -I../../core d3d8test/d3d8test.c ../../core/msaa.c \
 	    -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
-	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgcc -o $@
+	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -ladvapi32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 ddtest: $(OUT)/ddtest/ddtest.exe
@@ -259,7 +259,7 @@ $(OUT)/gltest/gltest.exe: $(GLTEST_DEPS) $(TLOG)
 	$(CC) -O2 -march=pentium4 -msse2 -mfpmath=sse -mtune=generic -fno-asynchronous-unwind-tables -Wall -Wextra \
 	    -D__USE_MINGW_ANSI_STDIO=0 -I../../core/include -I../../core -I../../gl -I../../gl/tests \
 	    gltest/gltest.c $(GLTEST_SCENES) ../../core/msaa.c ../../hal32/crt.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 \
-	    -Wl,--subsystem,windows -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lgcc -o $@
+	    -Wl,--subsystem,windows -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -ladvapi32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # Phase 8 G6/G7: a small visible GL program doing what a game does with

@@ -15,6 +15,7 @@
 #include "d3d/hidx.h"
 #include "d3d/hown.h"
 #include "shader.h"
+#include "msaa.h"
 #include "seh.h"                        /* seh_ctx_fault (no hooks: the dispatcher is not used here) */
 
 #define MAX_CTX 32
@@ -86,6 +87,18 @@ void d3d_read_ps_debug(void)
                 (v & D3D_PSDBG_POINT) ? ", point sampling" : "", (v & D3D_PSDBG_CLAMP) ? ", clamp" : "",
                 (v & D3D_PSDBG_PTRULES) ? ", D3D point raster rules" : "");
     d3d_ps_debug = v;
+}
+
+DWORD d3d_taa_variant;
+
+void d3d_read_taa_variant(void)
+{
+    DWORD v = hal_reg_dword("TaaVariant"), k = v & NV50_TAA_VARIANT_MASK;
+    if (v != d3d_taa_variant)
+        hal_log("TaaVariant %lx (was %lx): transparency antialiasing %s the alpha test%s%s", v, d3d_taa_variant,
+                (k ? k : NV50_TAA_DEFAULT) == NV50_TAA_VARIANT_KEEP ? "keeps" : "replaces", k ? "" : " (the default)",
+                (v & NV50_TAA_VARIANT_BLEND) ? ", also under blending that does not read the source alpha" : "");
+    d3d_taa_variant = v;
 }
 
 D3DCTX *ctx_of_any(ULONG_PTR id)
@@ -215,6 +228,7 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
     d3d_ctx_init(&ctxs[i]);
     hal_settings(TRUE);                 /* the driver's settings as they are now (logged when new) */
     d3d_read_ps_debug();
+    d3d_read_taa_variant();
     hal_lock_settings();                /* LockHoldMs and the other lock switches (vxd.c) */
     prof_enable(hal_reg_dword("Profile"));  /* the HAL's profile (prof.h), read like PsDebug */
     prof_context(ctxs[i].id, TRUE);

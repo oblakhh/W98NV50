@@ -48,7 +48,10 @@
  * before each chain: the conformance triangle's edge pixels against the
  * sample table of core/msaa.c at 2x, 4x, 8x (binary at the
  * application's choice), and a Lock of the back buffer between two draws
- * (a game's HUD) keeping both the written pixels and the edges.
+ * (a game's HUD) keeping both the written pixels and the edges; at 4x
+ * transparency antialiasing's ladder (the driver's switch on, alpha to
+ * coverage against nv50_ms_a2c_mask, docs/plans/transparency-aa-plan.md),
+ * and 4x once more at 16 bpp.
  *
  * ZBIAS (zbias_tests, and L3/L2 in the legacy scenes): coplanar
  * rectangles with ZBIAS 0/1/16 and the offset of one bias against
@@ -4745,6 +4748,87 @@ static BOOL fs_compare(LPDIRECTDRAWSURFACE7 prim, DWORD bpp, int w, int h, DWORD
     return bad == 0;
 }
 
+/* Transparency antialiasing on the DX7 chain (docs/plans/transparency-aa-plan.md
+ * TA2): the switch on (NV50_FLAG_TAA) at the forced level, a ladder of 16
+ * cells of flat diffuse alpha k x 17 under GREATEREQUAL 0x80, blending
+ * off, each pixel the mix of the samples nv50_ms_a2c_mask covers (the
+ * test replaced, or kept as TaaVariant says), the switch put back */
+static DWORD fs_taa_variant(void)
+{
+    HKEY k;
+    DWORD v = 0, type = 0, n = sizeof v;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\nvlegacy\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) return 0;
+    if (RegQueryValueExA(k, "TaaVariant", NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD) v = 0;
+    RegCloseKey(k);
+    return v;
+}
+
+static void fs_taa(LPDIRECTDRAWSURFACE7 prim, LPDIRECT3DDEVICE7 dev, DWORD bpp, DWORD N, const char *what)
+{
+    struct nv50_settings s, got, was;
+    DDSURFACEDESC2 sd;
+    TLV r[4];
+    int k, x, y, bad = 0, bx = 0, by = 0, tol = (bpp == 16 ? 8 : 2) + (N == 8 ? 1 : 0);
+    DWORD v = fs_taa_variant(), got0 = 0, want0 = 0;
+    BOOL keep = (v & NV50_TAA_VARIANT_MASK) == NV50_TAA_VARIANT_KEEP;
+    if (!fs_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &was, sizeof was)) {
+        check(FALSE, "%s, transparency antialiasing: SETTINGS_GET", what);
+        return;
+    }
+    s = was;
+    s.flags |= NV50_FLAG_TAA;
+    if (!fs_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got) || !(got.flags & NV50_FLAG_TAA)) {
+        check(FALSE, "%s, transparency antialiasing: SETTINGS_SET with the switch on", what);
+        return;
+    }
+    Sleep(300);                         /* the HAL reads the settings at most every 250 ms */
+    IDirect3DDevice7_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, FS_BG, 1.0f, 0);
+    if (SUCCEEDED(IDirect3DDevice7_BeginScene(dev))) {
+        base_state(dev);
+        IDirect3DDevice7_SetRenderState(dev, D3DRENDERSTATE_SHADEMODE, D3DSHADE_FLAT);
+        IDirect3DDevice7_SetRenderState(dev, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+        IDirect3DDevice7_SetRenderState(dev, D3DRENDERSTATE_ALPHATESTENABLE, TRUE);
+        IDirect3DDevice7_SetRenderState(dev, D3DRENDERSTATE_ALPHAFUNC, D3DCMP_GREATEREQUAL);
+        IDirect3DDevice7_SetRenderState(dev, D3DRENDERSTATE_ALPHAREF, 0x80);
+        for (k = 0; k < 16; k++) {
+            DWORD c = (DWORD)(k * 17) << 24 | FS_FG;
+            float x0 = 16.0f * k - 0.5f;
+            r[0] = fs_v(x0, 199.5f, c); r[1] = fs_v(x0 + 16.0f, 199.5f, c);
+            r[2] = fs_v(x0, 215.5f, c); r[3] = fs_v(x0 + 16.0f, 215.5f, c);
+            IDirect3DDevice7_DrawPrimitive(dev, D3DPT_TRIANGLESTRIP, TLV_FVF, r, 4, 0);
+        }
+        IDirect3DDevice7_SetRenderState(dev, D3DRENDERSTATE_ALPHATESTENABLE, FALSE);
+        IDirect3DDevice7_EndScene(dev);
+    }
+    IDirectDrawSurface7_Flip(prim, NULL, DDFLIP_WAIT);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface7_Lock(prim, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        check(FALSE, "%s, transparency antialiasing: Lock of the primary", what);
+    } else {
+        for (y = 200; y < 216; y++)
+            for (x = 0; x < 256; x++) {
+                DWORD a = (DWORD)(x / 16) * 17, m = keep && a < 0x80 ? 0 : nv50_ms_a2c_mask(N, a, (u32)x, (u32)y), n = 0, c,
+                      want = 0, got1 = fs_widen(pixel(&sd, bpp, (DWORD)x, (DWORD)y), bpp);
+                while (m) { n += m & 1; m >>= 1; }
+                for (c = 0; c < 24; c += 8) {
+                    DWORD b = (FS_BG >> c) & 0xFF, f = (FS_FG >> c) & 0xFF;
+                    want |= ((b * (N - n) + f * n + N / 2) / N) << c;
+                }
+                if (fs_diff(got1, want) > tol) {
+                    if (!bad) { bx = x; by = y; got0 = got1; want0 = want; }
+                    bad++;
+                }
+            }
+        IDirectDrawSurface7_Unlock(prim, NULL);
+        check(bad == 0, "%s, transparency antialiasing (the switch on, TaaVariant %lx: the test %s): a ladder of diffuse "
+              "alpha k x 17 under GREATEREQUAL 0x80: %d of 4096 pixels off (first %d,%d: %06lx, want %06lx)", what, v,
+              keep ? "kept" : "replaced", bad, bx, by, got0, want0);
+    }
+    if (!fs_io(NV50_IOCTL_SETTINGS_SET, &was, sizeof was, &got, sizeof got))
+        check(FALSE, "%s, transparency antialiasing: the switch put back", what);
+}
+
 static void fs_level(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, DWORD bpp, DWORD level)
 {
     DDSURFACEDESC2 sd;
@@ -4810,6 +4894,7 @@ static void fs_level(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, DWORD bpp, DWORD level)
                 fs_compare(prim, bpp, 128, 128, N, FALSE, TRUE, w2);
             }
         }
+        if (level == 4) fs_taa(prim, dev, bpp, N, what);
         IDirect3DDevice7_Release(dev);
     }
     if (z) IDirectDrawSurface7_Release(z);
@@ -4842,6 +4927,12 @@ static void fsaa_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     check(SUCCEEDED(hr), "fsaa: SetDisplayMode 640x480x%lu (%08lx)", bpp, hr);
     if (SUCCEEDED(hr))
         for (i = 0; i < 4; i++) fs_level(dd, d3d, bpp, lv[i]);
+    /* 4x once more at 16 bpp (transparency antialiasing's ladder on R5G6B5) */
+    if (bpp == 32) {
+        hr = IDirectDraw7_SetDisplayMode(dd, 640, 480, 16, 0, 0);
+        check(SUCCEEDED(hr), "fsaa: SetDisplayMode 640x480x16 (%08lx)", hr);
+        if (SUCCEEDED(hr)) fs_level(dd, d3d, 16, 4);
+    }
     if (fs_io(NV50_IOCTL_SETTINGS_SET, &saved, sizeof saved, &got, sizeof got))
         say("fsaa: settings put back: fsaa %lu", (DWORD)got.fsaa);
     else

@@ -117,6 +117,11 @@ typedef struct {
                                          * whose vertices the runtime transforms learns of it */
     float ckey[2][4];                   /* stage 0's colour key range in the pixel constants (draw.c prepare) */
     DWORD dirty;                        /* D3DDIRTY_* */
+    /* transparency antialiasing (docs/plans/transparency-aa-plan.md; draw.c
+     * emit_rs): the setting's switch as emit_rs last took it, and the
+     * decisions logged (TD10: a key each, at most 16 a context) */
+    DWORD taa_on;
+    DWORD taa_seen[16], taa_nseen;
     /* item 12 (guard.c): faults caught in this context's entries; at
      * SEH_CTX_MAX (16) it is dead: ctx_of does not find it, so its
      * entries answer D3DHAL_CONTEXT_BAD without running, until
@@ -129,6 +134,12 @@ typedef struct {
 #define D3DDIRTY_VSCONST   0x4u         /* vertex program constants */
 #define D3DDIRTY_PSCONST   0x8u         /* pixel program constants */
 #define D3DDIRTY_ALL       0xfu
+
+/* TaaVariant (HKLM\Software\nvlegacy\nv50, docs/plans/transparency-aa-plan.md
+ * TD11): core/msaa.h NV50_TAA_VARIANT_*, read at every ContextCreate as
+ * PsDebug is (context.c) */
+extern DWORD d3d_taa_variant;
+void d3d_read_taa_variant(void);
 
 D3DCTX *ctx_of(ULONG_PTR id);          /* a live context (not a dead one) */
 D3DCTX *ctx_of_any(ULONG_PTR id);      /* dead ones too (ContextDestroy) */

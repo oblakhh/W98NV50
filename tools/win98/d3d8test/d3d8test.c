@@ -64,6 +64,11 @@
  * indices +-8192 (MaxTextureRepeat), and GetAvailableTextureMem against
  * the video memory a texture and a render target take (memory_tests).
  *
+ * Transparency antialiasing (taa_tests, `d3d8test taa` only): alpha to
+ * coverage on alpha-tested draws with the driver's switch on, against
+ * nv50_ms_a2c_mask (docs/plans/transparency-aa-plan.md TA2; its comment
+ * below lists the scenes).
+ *
  * Points (point_tests): D3DRS_POINTSIZE, PSIZE per vertex, the MIN/MAX
  * clamps, POINTSPRITEENABLE (the sprite coordinate's orientation),
  * POINTSCALEENABLE at three distances, and a vs 1.1 writing oPts; each
@@ -4868,12 +4873,486 @@ static void fsaa_tests(void)
     }
 }
 
+/* ------------------------------------------------------------ transparency antialiasing */
+
+/*
+ * `d3d8test taa` (docs/plans/transparency-aa-plan.md TA2): with the
+ * driver's switch on (NV50_FLAG_TAA) an alpha-tested draw into a target
+ * with samples gets alpha to coverage (core/msaa.h nv50_taa). On a
+ * full-screen 640x480 device at a forced 2x, 4x and 8x, X8R8G8B8 and
+ * R5G6B5, read back with GetFrontBuffer after Present, each pixel
+ * against the model: the mix of the samples nv50_ms_a2c_mask covers
+ * (the card's masks, docs/hw/3d.md "In OpenGL"; the HAL's rows are the
+ * window's, top-down), the alpha test replaced or kept as TaaVariant
+ * says (HKLM\Software\nvlegacy\nv50, read here as the HAL reads it):
+ *   ladder   16 cells of flat diffuse alpha k x 17 under GREATEREQUAL 0x80,
+ *            blending off;
+ *   texel    a point-sampled A8R8G8B8 texture one texel a pixel, every
+ *            alpha (the HAL's anchor);
+ *   cutout   a 2 x 2 alpha texture (0 and 1) magnified 16 times with
+ *            bilinear filtering: nothing where alpha is 0, everything
+ *            where it is 1, the columns' coverage monotone, the half
+ *            point within a pixel of alpha 0.5;
+ *   layers   the Serious Engine's way: the keyed pass with Z writes,
+ *            then ZFUNC EQUAL, the test off, another colour: the same
+ *            samples change;
+ *   off      the alpha test's binary result where the decision leaves it
+ *            alone: ALPHABLENDENABLE with SRCALPHA, ALPHAFUNC LESS,
+ *            ALPHAREF 0 (GREATER), MULTISAMPLEANTIALIAS FALSE, the switch
+ *            off (a live change: SETTINGS_SET, 300 ms, the next frame),
+ *            and at 1x (fsaa app);
+ *   mask     MULTISAMPLEMASK ANDed on an explicit 4x type.
+ * The settings are put back at the end. Not part of `draw` or the full
+ * run (it changes the settings).
+ */
+#define TA_BG 0x00204060
+#define TA_FG 0x00E0A020
+#define TA_L2 0x0040C040
+#define TA_W 256
+#define TA_H 128
+
+static DWORD ta_img[TA_H][TA_W], ta_want[TA_H][TA_W];
+static DWORD ta_variant;
+
+static DWORD ta_reg_variant(void)
+{
+    HKEY k;
+    DWORD v = 0, type = 0, n = sizeof v;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\nvlegacy\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) return 0;
+    if (RegQueryValueExA(k, "TaaVariant", NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD) v = 0;
+    RegCloseKey(k);
+    return v;
+}
+
+static BOOL ta_set(DWORD level, BOOL on)
+{
+    struct nv50_settings s, got;
+    if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &s, sizeof s)) return FALSE;
+    s.fsaa = level;
+    s.flags = on ? s.flags | NV50_FLAG_TAA : s.flags & ~NV50_FLAG_TAA;
+    return vxd_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got) && got.fsaa == level &&
+           (got.flags & NV50_FLAG_TAA) == (on ? NV50_FLAG_TAA : 0u);
+}
+
+static DWORD ta_mix(DWORD bg, DWORD fg, DWORD k, DWORD N)
+{
+    DWORD c, out = 0;
+    for (c = 0; c < 24; c += 8) {
+        DWORD b = (bg >> c) & 0xFF, f = (fg >> c) & 0xFF;
+        out |= ((b * (N - k) + f * k + N / 2) / N) << c;
+    }
+    return out;
+}
+
+static DWORD ta_popc(DWORD v)
+{
+    DWORD n = 0;
+    while (v) { n += v & 1; v >>= 1; }
+    return n;
+}
+
+/* the samples of window pixel (x, y) an alpha-tested draw of alpha a
+ * (GREATEREQUAL 0x80) covers: taa 0 the plain test, else alpha to
+ * coverage with the test replaced or kept as the variant says */
+static DWORD ta_cover(DWORD N, DWORD a, int x, int y, BOOL taa)
+{
+    DWORD full = (1u << N) - 1u;
+    if (!taa || N < 2) return a >= 0x80 ? full : 0;
+    if ((ta_variant & NV50_TAA_VARIANT_MASK) == NV50_TAA_VARIANT_KEEP && a < 0x80) return 0;
+    return nv50_ms_a2c_mask(N, a, (u32)x, (u32)y);
+}
+
+/* the front buffer's TA_W x TA_H top-left pixels into ta_img */
+static BOOL ta_grab(IDirect3DDevice8 *dev, const char *what)
+{
+    IDirect3DSurface8 *img = NULL;
+    D3DLOCKED_RECT lr;
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), x, y;
+    BOOL ok = FALSE;
+    IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+    pump();
+    if (FAILED(IDirect3DDevice8_CreateImageSurface(dev, sw, sh, D3DFMT_A8R8G8B8, &img)) || !img) {
+        check(FALSE, "%s: CreateImageSurface", what);
+        return FALSE;
+    }
+    if (SUCCEEDED(IDirect3DDevice8_GetFrontBuffer(dev, img)) &&
+        SUCCEEDED(IDirect3DSurface8_LockRect(img, &lr, NULL, D3DLOCK_READONLY))) {
+        for (y = 0; y < TA_H; y++)
+            for (x = 0; x < TA_W; x++) ta_img[y][x] = *(const DWORD *)((const BYTE *)lr.pBits + y * lr.Pitch + x * 4) & 0xFFFFFF;
+        IDirect3DSurface8_UnlockRect(img);
+        ok = TRUE;
+    } else {
+        check(FALSE, "%s: GetFrontBuffer", what);
+    }
+    IDirect3DSurface8_Release(img);
+    return ok;
+}
+
+/* ta_img against ta_want over [x0, x1) x [y0, y1) */
+static void ta_compare(const char *what, int x0, int y0, int x1, int y1, int tol)
+{
+    int x, y, bad = 0, bx = 0, by = 0;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++)
+            if (chan_diff(ta_img[y][x], ta_want[y][x]) > tol) {
+                if (!bad) { bx = x; by = y; }
+                if (bad < 4) say("     %s: %d,%d is %06lx, want %06lx", what, x, y, ta_img[y][x], ta_want[y][x]);
+                bad++;
+            }
+    check(bad == 0, "%s: %d of %d pixels off (first %d,%d)", what, bad, (x1 - x0) * (y1 - y0), bx, by);
+}
+
+static void ta_state(IDirect3DDevice8 *dev)
+{
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, FALSE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_LIGHTING, FALSE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_SHADEMODE, D3DSHADE_FLAT);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHABLENDENABLE, FALSE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHATESTENABLE, TRUE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHAREF, 0x80);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice8_SetTextureStageState(dev, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    IDirect3DDevice8_SetTexture(dev, 0, NULL);
+    IDirect3DDevice8_SetVertexShader(dev, TLV_FVF);
+}
+
+/* the ladder: 16 cells of 16 x 16 at (16 k, y0), alpha k x 17 in fg */
+static void ta_ladder(IDirect3DDevice8 *dev, int y0, DWORD fg)
+{
+    TLV r[6];
+    int k;
+    for (k = 0; k < 16; k++) {
+        DWORD c = (DWORD)(k * 17) << 24 | fg;
+        float x0 = 16.0f * k - 0.5f, x1 = x0 + 16.0f, ya = (float)y0 - 0.5f, yb = ya + 16.0f;
+        r[0] = tv(x0, ya, c); r[1] = tv(x1, ya, c); r[2] = tv(x0, yb, c);
+        r[3] = tv(x1, ya, c); r[4] = tv(x1, yb, c); r[5] = tv(x0, yb, c);
+        IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLELIST, 2, r, sizeof(TLV));
+    }
+}
+
+/* the expected ladder at y0 for the sample count, the decision and the
+ * mask: the mix of the covered samples (blend: SRCALPHA, the test alone) */
+static void ta_ladder_want(int y0, DWORD N, BOOL taa, DWORD mask, BOOL blend)
+{
+    int x, y;
+    for (y = y0; y < y0 + 16; y++)
+        for (x = 0; x < 256; x++) {
+            DWORD a = (DWORD)(x / 16) * 17, m = ta_cover(N, a, x, y, taa) & mask;
+            if (blend) ta_want[y][x] = a >= 0x80 ? ta_mix(TA_BG, TA_FG, a, 255) : TA_BG;
+            else ta_want[y][x] = ta_mix(TA_BG, TA_FG, ta_popc(m), N);
+        }
+}
+
+static IDirect3DTexture8 *ta_texture(IDirect3DDevice8 *dev, int w, int h, int kind)
+{
+    IDirect3DTexture8 *t = NULL;
+    D3DLOCKED_RECT lr;
+    int x, y;
+    if (FAILED(IDirect3DDevice8_CreateTexture(dev, w, h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &t)) || !t) return NULL;
+    if (FAILED(IDirect3DTexture8_LockRect(t, 0, &lr, NULL, 0))) {
+        IDirect3DTexture8_Release(t);
+        return NULL;
+    }
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            DWORD a = kind ? (x ? 255u : 0u) : (DWORD)((x * 7 + y * 29) & 255);
+            *(DWORD *)((BYTE *)lr.pBits + y * lr.Pitch + x * 4) = a << 24 | TA_FG;
+        }
+    IDirect3DTexture8_UnlockRect(t, 0);
+    return t;
+}
+
+static void ta_quad_tex(IDirect3DDevice8 *dev, IDirect3DTexture8 *t, float x0, float y0, float w, float h, BOOL linear)
+{
+    TTLV q[4];
+    int i;
+    for (i = 0; i < 4; i++) {
+        q[i].x = x0 + ((i & 1) ? w : 0.0f) - 0.5f;
+        q[i].y = y0 + ((i & 2) ? h : 0.0f) - 0.5f;
+        q[i].z = 0.5f;
+        q[i].rhw = 1.0f;
+        q[i].c = 0xFFFFFFFF;
+        q[i].u = (i & 1) ? 1.0f : 0.0f;
+        q[i].v = (i & 2) ? 1.0f : 0.0f;
+    }
+    IDirect3DDevice8_SetTexture(dev, 0, (IDirect3DBaseTexture8 *)t);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_MINFILTER, linear ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_MAGFILTER, linear ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+    IDirect3DDevice8_SetVertexShader(dev, TTLV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLESTRIP, 2, q, sizeof(TTLV));
+    IDirect3DDevice8_SetTexture(dev, 0, NULL);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice8_SetVertexShader(dev, TLV_FVF);
+}
+
+static IDirect3DDevice8 *ta_device(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD type, const char *what)
+{
+    IDirect3DDevice8 *dev = NULL;
+    D3DPRESENT_PARAMETERS pp;
+    HRESULT hr;
+    ZeroMemory(&pp, sizeof pp);
+    pp.Windowed = FALSE;
+    pp.BackBufferWidth = FS_W;
+    pp.BackBufferHeight = FS_H;
+    pp.BackBufferFormat = fmt;
+    pp.BackBufferCount = 1;
+    pp.SwapEffect = type ? D3DSWAPEFFECT_DISCARD : D3DSWAPEFFECT_FLIP;
+    pp.MultiSampleType = (D3DMULTISAMPLE_TYPE)type;
+    pp.hDeviceWindow = hwnd;
+    pp.EnableAutoDepthStencil = TRUE;
+    pp.AutoDepthStencilFormat = D3DFMT_D16;
+    pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_ONE;
+    hr = IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
+                                 &dev);
+    check(SUCCEEDED(hr), "%s: full-screen device %dx%d, D16 (%08lx)", what, FS_W, FS_H, hr);
+    if (FAILED(hr)) return NULL;
+    pump();
+    return dev;
+}
+
+/* one forced level with the switch on: every scene */
+static void taa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
+{
+    IDirect3DDevice8 *dev;
+    IDirect3DTexture8 *tx, *cut;
+    char what[80], w2[120];
+    int tol = (fmt == D3DFMT_R5G6B5 ? 8 : 2) + (level == 8 ? 1 : 0), x, y;
+    DWORD N = level ? level : 1, full = (1u << N) - 1u;
+    wsprintfA(what, "taa %s %s", level ? (level == 2 ? "2x" : level == 4 ? "4x" : "8x") : "1x (fsaa app)",
+              fmt == D3DFMT_R5G6B5 ? "R5G6B5" : "X8R8G8B8");
+    if (!ta_set(level, TRUE)) {
+        check(FALSE, "%s: SETTINGS_SET fsaa %lu with the switch on", what, level);
+        return;
+    }
+    Sleep(300);
+    if (!(dev = ta_device(d3d, hwnd, fmt, 0, what))) return;
+    /* ladder (y 0), texel (y 16), cutout (y 80), layers (y 112) */
+    tx = ta_texture(dev, 64, 64, 0);
+    cut = ta_texture(dev, 2, 2, 1);
+    IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, TA_BG, 1.0f, 0);
+    if (SUCCEEDED(IDirect3DDevice8_BeginScene(dev))) {
+        ta_state(dev);
+        ta_ladder(dev, 0, TA_FG);
+        if (tx) ta_quad_tex(dev, tx, 0.0f, 16.0f, 64.0f, 64.0f, FALSE);
+        if (cut) ta_quad_tex(dev, cut, 80.0f, 16.0f, 32.0f, 32.0f, TRUE);
+        /* layers: the keyed pass writes Z, the second pass draws where Z is equal */
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, TRUE);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ZWRITEENABLE, TRUE);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+        ta_ladder(dev, 112, TA_FG);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ZFUNC, D3DCMP_EQUAL);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHATESTENABLE, FALSE);
+        ta_ladder(dev, 112, TA_L2);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, FALSE);
+        IDirect3DDevice8_EndScene(dev);
+    }
+    if (ta_grab(dev, what)) {
+        ta_ladder_want(0, N, TRUE, full, FALSE);
+        wsprintfA(w2, "%s ladder (diffuse alpha k x 17, GREATEREQUAL 0x80)", what);
+        ta_compare(w2, 0, 0, 256, 16, tol);
+        for (y = 16; y < 80; y++)
+            for (x = 0; x < 64; x++)
+                ta_want[y][x] = ta_mix(TA_BG, TA_FG, ta_popc(ta_cover(N, (DWORD)((x * 7 + (y - 16) * 29) & 255), x, y, TRUE)),
+                                       N);
+        wsprintfA(w2, "%s texel (a point-sampled texture's every alpha)", what);
+        if (tx) ta_compare(w2, 0, 16, 64, 80, tol);
+        else check(FALSE, "%s: CreateTexture", w2);
+        /* cutout: alpha (x - 87.5) / 16 clamped (the texel centres at 88 and 104) */
+        {
+            int bad = 0, half = -1, mono = 1;
+            double prev = -1.0;
+            for (x = 80; x < 112; x++) {
+                double sum = 0.0, k;
+                for (y = 16; y < 48; y++) {
+                    k = (double)((int)((ta_img[y][x] >> 16) & 0xFF) - 0x20) / (double)(0xE0 - 0x20);
+                    sum += k;
+                    if (x <= 87 && chan_diff(ta_img[y][x], TA_BG) > tol) bad++;
+                    if (x >= 104 && chan_diff(ta_img[y][x], TA_FG) > tol) bad++;
+                }
+                sum /= 32.0;
+                if (sum + 0.02 < prev) mono = 0;
+                prev = sum;
+                if (half < 0 && sum >= 0.5) half = x;
+            }
+            check(cut && bad == 0 && mono && half >= 95 && half <= 97, "%s cutout (2 x 2 texels magnified 16 times, "
+                  "bilinear): %d pixels off where alpha is 0 or 1, the columns' coverage %s, half covered from column "
+                  "%d (alpha 0.5 at 95.5)", what, bad, mono ? "monotone" : "NOT monotone", half);
+        }
+        for (y = 112; y < 128; y++)
+            for (x = 0; x < 256; x++)
+                ta_want[y][x] = ta_mix(TA_BG, TA_L2, ta_popc(ta_cover(N, (DWORD)(x / 16) * 17, x, y, TRUE)), N);
+        wsprintfA(w2, "%s layers (the keyed pass's Z, then ZFUNC EQUAL with the test off)", what);
+        ta_compare(w2, 0, 112, 256, 128, tol);
+    }
+    if (tx) IDirect3DTexture8_Release(tx);
+    if (cut) IDirect3DTexture8_Release(cut);
+    if (level) {
+        /* the cases the decision leaves alone: the plain test, on one ladder each */
+        static const struct { const char *n; int blend, func, ref, msaa; } off[4] = {
+            { "ALPHABLENDENABLE SRCALPHA/INVSRCALPHA", 1, D3DCMP_GREATEREQUAL, 0x80, 1 },
+            { "ALPHAFUNC LESS", 0, D3DCMP_LESS, 0x80, 1 },
+            { "ALPHAREF 0, GREATER", 0, D3DCMP_GREATER, 0, 1 },
+            { "MULTISAMPLEANTIALIAS FALSE", 0, D3DCMP_GREATEREQUAL, 0x80, 0 } };
+        int i;
+        IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, TA_BG, 1.0f, 0);
+        if (SUCCEEDED(IDirect3DDevice8_BeginScene(dev))) {
+            ta_state(dev);
+            for (i = 0; i < 4; i++) {
+                IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHABLENDENABLE, off[i].blend);
+                IDirect3DDevice8_SetRenderState(dev, D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+                IDirect3DDevice8_SetRenderState(dev, D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+                IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHAFUNC, off[i].func);
+                IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHAREF, off[i].ref);
+                IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEANTIALIAS, off[i].msaa);
+                ta_ladder(dev, 16 * i, TA_FG);
+            }
+            IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHABLENDENABLE, FALSE);
+            IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEANTIALIAS, TRUE);
+            IDirect3DDevice8_EndScene(dev);
+        }
+        if (ta_grab(dev, what))
+            for (i = 0; i < 4; i++) {
+                for (y = 16 * i; y < 16 * i + 16; y++)
+                    for (x = 0; x < 256; x++) {
+                        DWORD a = (DWORD)(x / 16) * 17;
+                        BOOL pass = off[i].func == D3DCMP_LESS ? a < 0x80 : off[i].func == D3DCMP_GREATER ? a > 0
+                                                                                                           : a >= 0x80;
+                        ta_want[y][x] = !pass ? TA_BG : off[i].blend ? ta_mix(TA_BG, TA_FG, a, 255) : TA_FG;
+                    }
+                wsprintfA(w2, "%s off: %s (the alpha test alone)", what, off[i].n);
+                ta_compare(w2, 0, 16 * i, 256, 16 * i + 16, tol);
+            }
+        /* a live change: the switch off between two frames */
+        if (!ta_set(level, FALSE)) {
+            check(FALSE, "%s: SETTINGS_SET with the switch off", what);
+        } else {
+            Sleep(300);
+            IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, TA_BG, 1.0f, 0);
+            if (SUCCEEDED(IDirect3DDevice8_BeginScene(dev))) {
+                ta_state(dev);
+                ta_ladder(dev, 0, TA_FG);
+                IDirect3DDevice8_EndScene(dev);
+            }
+            if (ta_grab(dev, what)) {
+                ta_ladder_want(0, N, FALSE, full, FALSE);
+                wsprintfA(w2, "%s off: the switch turned off while the device runs (the next frame after 300 ms)", what);
+                ta_compare(w2, 0, 0, 256, 16, tol);
+            }
+            ta_set(level, TRUE);
+        }
+    }
+    IDirect3DDevice8_Release(dev);
+    pump();
+}
+
+/* MULTISAMPLEMASK on the application's own 4x type: ANDed with the coverage */
+static void taa_explicit(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt)
+{
+    IDirect3DDevice8 *dev;
+    char what[80];
+    int tol = fmt == D3DFMT_R5G6B5 ? 8 : 2;
+    wsprintfA(what, "taa explicit 4x %s, MULTISAMPLEMASK 05", fmt == D3DFMT_R5G6B5 ? "R5G6B5" : "X8R8G8B8");
+    if (FAILED(IDirect3D8_CheckDeviceMultiSampleType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, fmt, FALSE,
+                                                     D3DMULTISAMPLE_4_SAMPLES))) {
+        say("SKIP %s: 4x not offered", what);
+        return;
+    }
+    if (!ta_set(0, TRUE)) {
+        check(FALSE, "%s: SETTINGS_SET fsaa app with the switch on", what);
+        return;
+    }
+    Sleep(300);
+    if (!(dev = ta_device(d3d, hwnd, fmt, 4, what))) return;
+    IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, TA_BG, 1.0f, 0);
+    if (SUCCEEDED(IDirect3DDevice8_BeginScene(dev))) {
+        ta_state(dev);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEMASK, 0x5);
+        ta_ladder(dev, 0, TA_FG);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEMASK, 0xFFFFFFFF);
+        ta_ladder(dev, 16, TA_FG);
+        IDirect3DDevice8_EndScene(dev);
+    }
+    if (ta_grab(dev, what)) {
+        ta_ladder_want(0, 4, TRUE, 0x5, FALSE);
+        ta_compare(what, 0, 0, 256, 16, tol);
+        ta_ladder_want(16, 4, TRUE, 0xF, FALSE);
+        ta_compare("taa explicit 4x: the ladder on the application's own samples", 0, 16, 256, 32, tol);
+    }
+    IDirect3DDevice8_Release(dev);
+    pump();
+}
+
+static void taa_tests(void)
+{
+    HMODULE lib = LoadLibraryA("d3d8.dll");
+    CREATE8 create = lib ? (CREATE8)(void *)GetProcAddress(lib, "Direct3DCreate8") : NULL;
+    IDirect3D8 *d3d;
+    WNDCLASSA wc;
+    HWND hwnd;
+    struct nv50_settings saved, got;
+    static const DWORD lv[4] = { 2, 4, 8, 0 };
+    D3DFORMAT fm[2];
+    int i, f;
+    if (!create || !(d3d = create(D3D_SDK_VERSION))) {
+        check(FALSE, "taa: Direct3DCreate8");
+        return;
+    }
+    if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &saved, sizeof saved)) {
+        check(FALSE, "taa: SETTINGS_GET through nv50core.vxd (error %lu)", GetLastError());
+        IDirect3D8_Release(d3d);
+        return;
+    }
+    ta_variant = ta_reg_variant();
+    say("taa: settings found: fsaa %lu, taa %s; TaaVariant %lx (the model: the test %s); put back at the end",
+        (DWORD)saved.fsaa, saved.flags & NV50_FLAG_TAA ? "on" : "off", ta_variant,
+        (ta_variant & NV50_TAA_VARIANT_MASK) == NV50_TAA_VARIANT_KEEP ? "kept" : "replaced");
+    fm[0] = SUCCEEDED(IDirect3D8_CheckDeviceType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, D3DFMT_X8R8G8B8,
+                                                  FALSE)) ? D3DFMT_X8R8G8B8 : D3DFMT_R5G6B5;
+    fm[1] = D3DFMT_R5G6B5;
+    ZeroMemory(&wc, sizeof wc);
+    wc.lpfnWndProc = wndproc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "d3d8taa";
+    RegisterClassA(&wc);
+    hwnd = CreateWindowExA(WS_EX_TOPMOST, "d3d8taa", "d3d8test taa", WS_POPUP | WS_VISIBLE, 0, 0,
+                           GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL, wc.hInstance, NULL);
+    for (f = 0; f < 2; f++) {
+        for (i = 0; i < 4; i++) taa_forced(d3d, hwnd, fm[f], lv[i]);
+        taa_explicit(d3d, hwnd, fm[f]);
+    }
+    DestroyWindow(hwnd);
+    IDirect3D8_Release(d3d);
+    if (vxd_io(NV50_IOCTL_SETTINGS_SET, &saved, sizeof saved, &got, sizeof got))
+        say("taa: settings put back: fsaa %lu, taa %s", (DWORD)got.fsaa, got.flags & NV50_FLAG_TAA ? "on" : "off");
+    else
+        check(FALSE, "taa: putting the settings back (SETTINGS_SET)");
+}
+
 void WINAPI start(void)
 {
     const char *cl = GetCommandLineA();
     if (lstrlenA(cl) >= 4 && lstrcmpiA(cl + lstrlenA(cl) - 4, "fsaa") == 0) {
         say("start: fsaa (T10: multisampling, forced and explicit)");
         fsaa_tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
+    if (lstrlenA(cl) >= 4 && lstrcmpiA(cl + lstrlenA(cl) - 4, " taa") == 0) {
+        say("start: taa (transparency antialiasing: alpha to coverage on alpha-tested draws)");
+        taa_tests();
         say("done: %d failure(s), %d known failure(s)", fails, fails_known);
         ExitProcess(fails != 0);
     }

@@ -47,7 +47,7 @@ is in `docs/architecture.md` (sections 5 to 7).
 | `nv50hal.def`, `k32ord.def` | exports; KERNEL32's ordinal 96 import |
 | `nv50hal.rc`, `version.rc` | the version resource (numbers from `core/include/nv50core/version.h`) |
 | `d3d/init.c` | Direct3D in DDHALINFO and GetDriverInfo, the DX7 and DX8 caps, the format lists |
-| `d3d/context.c` | ContextCreate/Destroy, CreateSurfaceEx and the surface handle table, PsDebug and Profile switches |
+| `d3d/context.c` | ContextCreate/Destroy, CreateSurfaceEx and the surface handle table, PsDebug, TaaVariant and Profile switches |
 | `d3d/dp2.c` | DrawPrimitives2's token walk, state blocks, vertex declarations, the other per-context calls |
 | `d3d/draw.c` | the draw path: keys, the program cache, constants, render states, viewport, streams, indices, points |
 | `d3d/tnl.c` | transforms, lights, material, clip planes into the fixed-function constants |
@@ -100,13 +100,15 @@ of a `FAULT` line into a function.
 ## Registry switches
 
 All are DWORD values under `HKLM\Software\nvlegacy\nv50`, absent = 0. The
-user-facing settings (vsync, frame limit, anisotropy, FSAA) are not
+user-facing settings (vsync, frame limit, anisotropy, FSAA, transparency
+antialiasing) are not
 here: they come from the driver tab or `nvset` through the VxD.
 
 | Value | Effect | Read | More |
 | --- | --- | --- | --- |
 | `Profile` | the CPU-time profile: 1 = on, 500 or more = on with that interval in ms | every ContextCreate | `design.md` "Profile" |
 | `PsDebug` | bisecting aids for ps 1.4 programs, samplers and point rules | every ContextCreate | `design.md` "PsDebug" |
+| `TaaVariant` | transparency antialiasing's variant for the A/B of the plan's TA5: 0 the default (the alpha test replaced), 1 the test kept, 2 replaced; + 16: also under blending whose factors do not read the source alpha | every ContextCreate | `design.md` section 15 |
 | `LogTo` | where the log goes; the VxD's switch, which the HAL's log follows | by the VxD at load | `vxd/design.md` section 7 |
 | `LockOff` | 1: no HAL lock (the detector of before it) | DriverInit, ContextCreate | `design.md` section 3 |
 | `LockHoldMs` | each outermost CreateSurfaceEx stays inside n ms | DriverInit, ContextCreate | `design.md` section 3 |

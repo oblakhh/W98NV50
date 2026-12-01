@@ -172,6 +172,7 @@ BOOL zpass_convert(SURFREC *z, u64 dst)
     m1(NV50_3D_BLEND_ENABLE(0), 0);
     m1(NV50_3D_COLOR_MASK(0), 0x0001);                 /* R */
     m1(NV50_3D_ALPHA_TEST_ENABLE, 0);
+    m1(NV50_3D_MULTISAMPLE_CTRL, 0);                   /* no alpha to coverage (transparency antialiasing) */
     m1(NV50_3D_STENCIL_ENABLE, 0);
     m1(NV50_3D_CULL_FACE_ENABLE, 0);
     pb_begin(p, S3D, NV50_3D_POLYGON_MODE_FRONT, 2);

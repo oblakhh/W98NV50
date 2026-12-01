@@ -19,6 +19,7 @@
 #include "d3d/idx.h"
 #include "d3d/vtx.h"
 #include "g3d.h"
+#include "msaa.h"
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
 #include "frontend/ffconst.h"
@@ -880,6 +881,51 @@ static DWORD gl_stencil_op(DWORD op)
     return 0x1e00;                      /* KEEP */
 }
 
+/* Transparency antialiasing (docs/plans/transparency-aa-plan.md, core/msaa.h
+ * nv50_taa): the alpha test and MULTISAMPLE_CTRL from one decision, so
+ * that every write of the one is a write of the other (TR7). src and dst
+ * are the blend factors with DX6's BOTH forms resolved; ms_on is
+ * MULTISAMPLE_ENABLE as emit_rs sends it. Each context logs its first
+ * decision and each new combination of function, reference, blending
+ * and samples (TD10), at most 16 lines; with the switch off one line. */
+static BOOL reads_src_alpha(DWORD b)
+{
+    return b == D3DBLEND_SRCALPHA || b == D3DBLEND_INVSRCALPHA || b == D3DBLEND_SRCALPHASAT;
+}
+
+static DWORD taa_decide(D3DCTX *c, DWORD src, DWORD dst, DWORD ms_on)
+{
+    struct nv50_taa_in t;
+    DWORD r, blend = c->rs[D3DRS_ALPHABLENDENABLE] != 0, b, key, i;
+    t.on = c->taa_on;
+    t.variant = d3d_taa_variant;
+    t.samples = d3dhw_bound_ms();
+    t.ms_enable = ms_on;
+    t.alpha_test = c->rs[D3DRS_ALPHATESTENABLE] != 0;
+    t.func = gl_cmp(c->rs[D3DRS_ALPHAFUNC]);
+    t.ref16 = (c->rs[D3DRS_ALPHAREF] & 0xFF) * 257u;
+    t.blend_plain = !blend || (src == D3DBLEND_ONE && dst == D3DBLEND_ZERO &&
+                               (c->rs[D3DRS_BLENDOP] == D3DBLENDOP_ADD || c->rs[D3DRS_BLENDOP] == 0));
+    t.blend_reads_src_alpha = blend && (reads_src_alpha(src) || reads_src_alpha(dst));
+    t.app_ms_ops = 0;                   /* DX8 has no alpha to coverage of its own */
+    t.driver_pass = 0;                  /* zpass.c sets MULTISAMPLE_CTRL 0 itself */
+    r = nv50_taa(&t);
+    if (!t.alpha_test) return r;
+    b = !blend ? 0 : t.blend_plain ? 1 : t.blend_reads_src_alpha ? 3 : 2;
+    key = t.on ? 1u | (t.func & 7u) << 1 | (c->rs[D3DRS_ALPHAREF] & 0xFFu) << 4 | b << 12 | t.samples << 14 | ms_on << 18
+               : 0x80000000u;
+    for (i = 0; i < c->taa_nseen && c->taa_seen[i] != key; i++) ;
+    if (i == c->taa_nseen && c->taa_nseen < 16) {
+        static const char *const bn[4] = { "blend off", "blend ONE, ZERO", "blend on", "blend on, reading the source alpha" };
+        DWORD ref = c->rs[D3DRS_ALPHAREF] & 0xFF;
+        c->taa_seen[c->taa_nseen++] = key;
+        hal_log("taa: context %lu: alpha test %s %lu.%03lu, %s, %lux%s: %s", c->id, nv50_taa_func_name(t.func),
+                ref / 255, (ref % 255 * 1000 + 127) / 255, bn[b], t.samples, ms_on ? "" : " (multisampling off)",
+                nv50_taa_why(&t));
+    }
+    return r;
+}
+
 static void emit_rs(D3DCTX *c)
 {
     struct pb *p = chan_pb();
@@ -928,11 +974,16 @@ static void emit_rs(D3DCTX *c)
     pb_push(p, gl_blendop(c->rs[D3DRS_BLENDOP]));
     pb_push(p, gl_blend(src, TRUE));
     m1(NV50_3D_BLEND_FUNC_DST_ALPHA, gl_blend(dst, TRUE));
-    m1(NV50_3D_ALPHA_TEST_ENABLE, c->rs[D3DRS_ALPHATESTENABLE] != 0);
     /* T10: coverage per sample on a multisampled target unless the
      * application turned it off (DX8 D3DRS_MULTISAMPLEANTIALIAS, default
-     * TRUE); on a single-sampled one the method stays 0 as g3d_init left it */
-    m1(NV50_3D_MULTISAMPLE_ENABLE, d3dhw_bound_ms() > 1 && c->rs[D3DRS_MULTISAMPLEANTIALIAS] != 0);
+     * TRUE); on a single-sampled one the method stays 0 as g3d_init left
+     * it. The alpha test and alpha to coverage from taa_decide */
+    {
+        DWORD ms_on = d3dhw_bound_ms() > 1 && c->rs[D3DRS_MULTISAMPLEANTIALIAS] != 0, r = taa_decide(c, src, dst, ms_on);
+        m1(NV50_3D_ALPHA_TEST_ENABLE, (r & NV50_TAA_TEST) != 0);
+        m1(NV50_3D_MULTISAMPLE_ENABLE, ms_on);
+        g3d_ms_ctrl(p, (r & NV50_TAA_A2C) != 0, 0);
+    }
     /* D3DRS_MULTISAMPLEMASK: bit n writes sample n, on a target the
      * application made multisampled (MultiSampleType); "no effect when
      * rendering to a single sample buffer", which is what a forced level's
@@ -1423,6 +1474,15 @@ again:
         if (fp->info.sampler_mask & (1u << i))
             d3dtex_bind(c, i, fp->ps14 ? d3d_ps_debug & (D3D_PSDBG_POINT | D3D_PSDBG_CLAMP) : 0);
     PROF_PUSH(PC_RS);
+    {
+        /* transparency antialiasing's switch, live (TD7: the settings are
+         * read at most every 250 ms) */
+        DWORD on = (hal_settings(FALSE)->flags & NV50_FLAG_TAA) != 0;
+        if (on != c->taa_on) {
+            c->taa_on = on;
+            c->dirty |= D3DDIRTY_RS;
+        }
+    }
     if (c->dirty & D3DDIRTY_RS) { emit_rs(c); PROF_COUNT(PK_RS, 1); }
     if (c->dirty & D3DDIRTY_VIEWPORT) { emit_viewport(c, rt); c->dirty |= D3DDIRTY_VSCONST; PROF_COUNT(PK_VP, 1); }
     PROF_POP(PC_RS);

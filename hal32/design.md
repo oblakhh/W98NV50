@@ -941,6 +941,26 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   buffer) and for clears (measured at 2x/4x/8x, 2026-11-13). A Clear of a
   multisampled target emits `MULTISAMPLE_ENABLE` 1 first (D3D clears
   before any draw).
+- **Transparency antialiasing** (the `flags` switch `NV50_FLAG_TAA`, the
+  tab's checkbox, `nvset taa on|off`; `docs/plans/transparency-aa-plan.md`).
+  `emit_rs` writes `ALPHA_TEST_ENABLE` and `MULTISAMPLE_CTRL` together
+  from one decision, `core/msaa.h` `nv50_taa` (`taa_decide`): with the
+  switch on, D3DRS_ALPHATESTENABLE, ALPHAFUNC GREATER or GREATEREQUAL,
+  ALPHAREF 64 to 191, blending off or ONE, ZERO with ADD, and a target
+  rasterized by samples (`MULTISAMPLE_ENABLE` 1, the forced level or the
+  application's type), the draw gets alpha to coverage, and the alpha
+  test is replaced (the default until the owner picks) or kept
+  (`TaaVariant`, README "Registry switches"). Every other draw gets the
+  application's alpha test and `MULTISAMPLE_CTRL` 0. `prepare()` reads
+  the switch with `hal_settings(FALSE)` (at most every 250 ms) and marks
+  the render states dirty when it changed, so a running game follows the
+  tab. `zpass.c` sets `MULTISAMPLE_CTRL` 0 with its other resets. Each
+  context logs its first decision and each new combination of function,
+  reference, blending and samples, at most 16 lines (`taa: context N:
+  alpha test GEQUAL 0.502, blend off, 4x: alpha to coverage, the test
+  replaced`); with the switch off one line. The masks it gives are
+  `docs/hw/3d.md` "In OpenGL" ("Alpha to coverage's masks"). DX8 has no
+  alpha to coverage of its own, so no cap changes.
 - **Caps.** The DX8 format list offers types 2, 4 and 8 (bit n - 1 for n
   samples, measured, `docs/ddi/runtime.md` section 3) on X8R8G8B8, A8R8G8B8,
   R5G6B5, D16, D24X8 and D24S8 (`wFlipMSTypes` and `wBltMSTypes`), the
