@@ -354,6 +354,55 @@ static void taa_base(struct nv50_taa_in *in)
     in->driver_pass = 0;
 }
 
+/* nv50_ms_a2c_mask against card B's measurement (gl-gpu msprobe taa,
+ * 2026-12-01): a few of its "step" lines, the orders, and the properties
+ * the probe checks (none at 0, all at 255, nested, the 2 x 2 mean within
+ * one sample of alpha x N, period 2 x 2) */
+static void test_a2c_mask(void)
+{
+    /* alpha, then the masks at (0,0) (1,0) (0,1) (1,1), x then the stored row */
+    static const u32 m4[6][5] = { { 7, 0, 0, 0, 0 }, { 8, 0x08, 0, 0, 0 }, { 24, 0x08, 0, 0, 0x08 },
+                                  { 136, 0x0b, 0x09, 0x09, 0x09 }, { 232, 0x0f, 0x0f, 0x0b, 0x0f },
+                                  { 248, 0x0f, 0x0f, 0x0f, 0x0f } };
+    static const u32 m2[4][5] = { { 16, 0x02, 0, 0, 0 }, { 80, 0x02, 0x01, 0, 0x02 }, { 144, 0x03, 0x01, 0x01, 0x02 },
+                                  { 240, 0x03, 0x03, 0x03, 0x03 } };
+    static const u32 m8[5][5] = { { 4, 0x40, 0, 0, 0 }, { 68, 0x64, 0x22, 0x44, 0x22 },
+                                  { 156, 0x6e, 0x76, 0x6e, 0x76 }, { 220, 0xfe, 0xf7, 0xef, 0x7f },
+                                  { 252, 0xff, 0xff, 0xff, 0xff } };
+    static const u32 lv[3] = { 2, 4, 8 };
+    u32 i, l, a, x, y;
+    for (i = 0; i < 6; i++)
+        for (x = 0; x < 4; x++) CHECK_EQ(nv50_ms_a2c_mask(4, m4[i][0], x & 1, x >> 1), m4[i][1 + x]);
+    for (i = 0; i < 4; i++)
+        for (x = 0; x < 4; x++) CHECK_EQ(nv50_ms_a2c_mask(2, m2[i][0], x & 1, x >> 1), m2[i][1 + x]);
+    for (i = 0; i < 5; i++)
+        for (x = 0; x < 4; x++) CHECK_EQ(nv50_ms_a2c_mask(8, m8[i][0], x & 1, x >> 1), m8[i][1 + x]);
+    for (l = 0; l < 3; l++) {
+        u32 n = lv[l], full = (1u << n) - 1u;
+        for (a = 0; a < 256; a++) {
+            u32 sum = 0;
+            for (y = 0; y < 4; y++)
+                for (x = 0; x < 4; x++) {
+                    u32 m = nv50_ms_a2c_mask(n, a, x, y);
+                    CHECK_EQ(m & ~full, 0);
+                    CHECK_EQ(m, nv50_ms_a2c_mask(n, a, x & 1, y & 1));
+                    if (a) CHECK_EQ(nv50_ms_a2c_mask(n, a - 1, x, y) & ~m, 0);
+                    if (x < 2 && y < 2) {
+                        u32 b = m;
+                        while (b) { sum += b & 1u; b >>= 1; }
+                    }
+                }
+            /* the quad's mean within one sample of alpha x N: |sum / 4 - a N / 255| <= 1 */
+            CHECK(sum * 255u <= a * n * 4u + 4u * 255u && sum * 255u + 4u * 255u >= a * n * 4u);
+        }
+        CHECK_EQ(nv50_ms_a2c_mask(n, 0, 0, 0) | nv50_ms_a2c_mask(n, 0, 1, 1), 0);
+        CHECK_EQ(nv50_ms_a2c_mask(n, 255, 0, 1), full);
+        CHECK_EQ(nv50_ms_a2c_mask(n, 999, 1, 0), full);
+    }
+    CHECK_EQ(nv50_ms_a2c_mask(1, 127, 0, 0), 0);
+    CHECK_EQ(nv50_ms_a2c_mask(1, 128, 0, 0), 1);
+}
+
 static void test_taa(void)
 {
     static const u32 lv[4] = { 1, 2, 4, 8 };
@@ -478,6 +527,7 @@ int main(void)
     test_resolve();
     test_upload();
     test_cost();
+    test_a2c_mask();
     test_taa();
     if (fails) {
         fprintf(stderr, "test_msaa: %d failure(s)\n", fails);

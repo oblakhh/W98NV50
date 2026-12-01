@@ -135,6 +135,19 @@ u32 nv50_fsaa_cost(u32 w, u32 h, u32 bpp, u32 samples, u32 stencil, u32 buffers)
  * (down to 1, which always fits) */
 u32 nv50_fsaa_fit(u32 w, u32 h, u32 bpp, u32 samples, u32 stencil, u32 buffers, u32 budget);
 
+/* The samples alpha to coverage (MULTISAMPLE_CTRL bit 0) covers for an
+ * alpha of alpha8/255 at window pixel (x, y), y counted from the top of
+ * the stored picture (the card's window coordinates; gl/'s rows are
+ * height - 1 - GL's y): bit s for nv50_ms_sample_pos's sample s.
+ * Measured on card B (gl-gpu msprobe taa, every alpha at 2x, 4x and 8x,
+ * 2026-12-01; docs/hw/3d.md "In OpenGL"): the 2 x 2 pixels of a quad
+ * together take k = (alpha8 x 4N + 128) / 256 of their 4N samples, the
+ * levels dealt in turn to the pixels (0,0), (1,1), (1,0), (0,1) of the
+ * quad, each pixel adding its samples in a fixed order (4x: 3, 0, 1, 2).
+ * A float alpha covers what its 8-bit value rounded to nearest covers.
+ * At one sample (never used, TD6) it answers 1 for alpha8 >= 128. */
+u32 nv50_ms_a2c_mask(u32 samples, u32 alpha8, u32 x, u32 y);
+
 /* Transparency antialiasing (docs/plans/transparency-aa-plan.md TD1-TD12):
  * while the switch (api.h NV50_FLAG_TAA) is on, an alpha-tested draw into
  * a target rasterized by samples gets the 3D engine's alpha to coverage

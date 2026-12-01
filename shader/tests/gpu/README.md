@@ -27,7 +27,7 @@ passed once (`tools/linux/hw-test.sh`).
 | `ff_gpu.c` | the fixed-function suite (`test_ff.c`, `test_ff_nv50.c`) on the card |
 | `nv50_gpu.c` | `test_nv50.c`'s programs on the card |
 | `assume_gpu.c` | the micro-tests of the simulator's model where the references are silent |
-| `msaa_gpu.c` | multisampled targets, sample positions, the resolve |
+| `msaa_gpu.c` | multisampled targets, sample positions, the resolve, alpha to coverage where no API reaches it |
 | `bw_gpu.c` | bus and engine baselines (numbers only, nothing judged) |
 | `comp_gpu.c` | compressed colour and depth targets against uncompressed ones; its header comment says what each output line means |
 | `zconv_gpu.c` | the HAL's 16-bit Z lock (`hal32/d3d/zpass.c`, `SH_INT_ZCONV16_FP`) against `hal32/d3d/zconv.h` |
@@ -41,7 +41,7 @@ passed once (`tools/linux/hw-test.sh`).
 | `fixtures [substring]` | every fixture program: pixel programs with their inputs from a generated vertex program (w = 1, so interpolation keeps them exact; a fragment position input at the fixture's z, w = 1 only), vertex programs on one point whose outputs a generated pass-through pixel program writes out (clip distances read back as words), textures 2D, cube and volume, depth outputs into a Z32_FLOAT zeta buffer | yes |
 | `ff` | the fixed-function suite: every program compiled, run, and the VP -> FP chains drawn as points | yes |
 | `nv50 [-v] [first count]` | `test_nv50`'s programs, random ones included (the depth compare's lookups on depth textures, which `gpu3d_texture` binds as pitch-linear R32_FLOAT with the TSC's compare), and its linked vs_1_1 -> ps_1_4 pair at w = 1, 2 and 0.5 | yes |
-| `msaa [2\|4\|8]` | multisampling: targets, sample positions, the resolve | yes |
+| `msaa [2\|4\|8] [a2c] [lut]` | multisampling: targets, sample positions, the resolve; alpha to coverage with a pixel program's alpha outside [0, 1], with MULTISAMPLE_ENABLE 0 and at 1x (`a2c` alone; `lut` also writes COVERAGE_LUT) | yes (without `lut`) |
 | `comp [4\|8] [render\|write2d\|exhaust\|stale\|zeta [single\|double] [z32\|z32s8]]` | colour and depth compression: compressed targets against uncompressed ones, read back only through the GPU | `render write2d exhaust stale`, `zeta single` |
 | `zconv [check\|time]` | the 16-bit Z lock's conversion: a 1600x1200 Z32_FLOAT depth with every whole step, every rounding edge and the specials, sampled into an R16 target and compared pixel by pixel; `time` prints the pass and M2MF timings | `check` |
 | `bw [z]` | clocks, 2D fill and copy rates, full-screen quads at 1x to 8x | no (numbers that move with host load) |

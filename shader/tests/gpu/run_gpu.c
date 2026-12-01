@@ -6,8 +6,11 @@
  *   build/shader-gpu fixtures [name]   S1..: the shader fixtures on the card
  *   build/shader-gpu ff                S4: the fixed-function suite on the card
  *   build/shader-gpu filter            S4: the texture unit's linear filter weights
- *   build/shader-gpu msaa [2|4|8]      T10 F1: multisampled targets, the sample pattern,
- *                                      the 2D engine's resolve and upload (msaa_gpu.c)
+ *   build/shader-gpu msaa [2|4|8] [a2c] [lut]
+ *                                      T10 F1: multisampled targets, the sample pattern,
+ *                                      the 2D engine's resolve and upload (msaa_gpu.c);
+ *                                      alpha to coverage where no API reaches it (a2c:
+ *                                      that part alone; lut: COVERAGE_LUT too)
  *   build/shader-gpu bw                fsaa-compression-plan C0: the bus baseline, 2D and 3D
  *   build/shader-gpu bw z              C4: only the depth quads (uncompressed and compressed Z)
  *                                      bytes a second at the clocks the card runs (bw_gpu.c)
@@ -815,7 +818,7 @@ int main(int argc, char **argv)
 {
     int r;
     if (argc < 2) {
-        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring] | ff | nv50 | assume | msaa [2|4|8] | bw [z] | comp [4|8] [render|write2d|exhaust|stale|zeta [single|double] [z32|z32s8]] | zconv [check|time]\n");
+        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring] | ff | nv50 | assume | msaa [2|4|8] [a2c] [lut] | bw [z] | comp [4|8] [render|write2d|exhaust|stale|zeta [single|double] [z32|z32s8]] | zconv [check|time]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);

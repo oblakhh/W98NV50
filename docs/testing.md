@@ -313,15 +313,18 @@ Builds `build/nv50tool`, `build/shader-gpu` and `build/gl-gpu` and runs
 | shader fixtures | `shader-gpu fixtures` | every shader fixture on the 3D engine against the interpreter and the simulator |
 | fixed function | `shader-gpu ff` | the fixed-function suite and its linked VP -> FP chains |
 | back end | `shader-gpu nv50` | test_nv50's direct-IR and 3000 random programs, the linked vs_1_1 -> ps_1_4 pair |
-| multisampling | `shader-gpu msaa` | multisampling and the 2D resolve against the sample-table model |
+| multisampling | `shader-gpu msaa` | multisampling and the 2D resolve against the sample-table model; alpha to coverage with a pixel program's alpha outside [0, 1] |
 | colour compression | `shader-gpu comp render write2d exhaust stale` | colour compression tags |
 | Z compression | `shader-gpu comp zeta single` | compressed Z32 / Z32_S8_X24 at 4x/8x in the mode the HAL uses (DOUBLE on Z32_S8_X24 traps: not run) |
 | Z lock | `shader-gpu zconv check` | the HAL's 16-bit Z conversion on the card, pixel for pixel |
 | OpenGL | `gl-gpu` | gl/ on the card: every scene group in every configuration (2.6) |
+| multisample probe | `gl-gpu msprobe a2c a2one mask batch smooth points taa` | a pixel format's samples per sample, alpha to coverage's masks against `nv50_ms_a2c_mask` (2.6) |
 
 It ends with **`hw tests passed`** (about 2 min with gl-gpu, reference
-setup, 2026-11-15). `shader-gpu bw` and `zconv time` stay out: they print
-numbers that move with host load and judge nothing. A new card test joins
+setup, 2026-11-15). `shader-gpu bw`, `zconv time` and `gl-gpu msprobe
+time` and `taatime` stay out: they print numbers that move with host
+load (`time` judges a ratio).
+The multisample probe's run: 96 checks, 0 failures (card B, 2026-12-01). A new card test joins
 `hw-test.sh` only after its first card run was clean.
 
 On record (reference setup): the first gate run of the shader suites
@@ -582,8 +585,8 @@ run the same way, the extra configurations only when `tex`, `aniso`,
 `s3tc`, `tex4`, `mtex`, `tex14`, `fsaa` or `msaa` is among them; `build/gl-gpu fsaa:N [group
 ...]` runs one FSAA level only, `msaa:N [group ...]` one format level,
 and `msprobe [N] [part]` only the multisample probe (`a2c`, `a2one`,
-`mask`, `batch`, `smooth`, `points`, `time`: `docs/hw/3d.md` "In
-OpenGL"); `gmtime` times GL 1.4's mipmap generation through gl/ (images
+`mask`, `batch`, `smooth`, `points`, `time`, `taa`, and `taatime` only
+when named: `docs/hw/3d.md` "In OpenGL"); `gmtime` times GL 1.4's mipmap generation through gl/ (images
 and two 16 x 16 sub-images of 256, 512 and 1024 a side in RGBA8, LA8,
 DXT5 and RGB DXT1, with and without `GL_GENERATE_MIPMAP`, to `glFinish`:
 the first sub-image after an S3TC image makes the whole chain, the

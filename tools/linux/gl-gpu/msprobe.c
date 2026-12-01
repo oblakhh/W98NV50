@@ -29,6 +29,15 @@
  *           pixels, GL's aliased squares
  *   time    A7: the resolve and the swap's copy at 1024x768 for a pixel
  *           format's samples and for forced FSAA's, 200 of each
+ *   taa     docs/plans/transparency-aa-plan.md TQ1-TQ4, TQ7-TQ9: alpha to
+ *           coverage's masks for every a/255 (the table, its period, its
+ *           anchor in the stored rows, the order the samples are taken,
+ *           nested, the mean), a float alpha against the 8-bit masks, the
+ *           alpha test beside it, depth and stencil under it, a texture's
+ *           alpha, a B5G6R5 drawable, the alpha written; against
+ *           nv50_ms_a2c_mask (core/msaa.h)
+ *   taatime TQ10: the cost of the alpha test alone, keep and replace at
+ *           1024x768 (info lines; not in make hw-test)
  */
 #include "msprobe.h"
 #include "gl_int.h"
@@ -78,14 +87,14 @@ static void info(const char *fmt, ...)
 static struct gl_context *cx;
 static struct gl_drawable *dw;
 
-static int open_ms(u32 samples, u32 w, u32 h)
+static int open_ms_fmt(u32 samples, u32 w, u32 h, u32 color)
 {
     struct gl_drawable_desc d;
     d.width = w;
     d.height = h;
-    d.color = GL_DRV_COLOR_BGRA8;
-    d.depth_bits = 24;
-    d.stencil_bits = 8;
+    d.color = color;
+    d.depth_bits = color == GL_DRV_COLOR_B5G6R5 ? 16 : 24;
+    d.stencil_bits = color == GL_DRV_COLOR_B5G6R5 ? 0 : 8;
     d.samples = samples;
     if (!(cx = gl_drv_context_create()) || !(dw = gl_drv_drawable_create(&d)) || gl_drv_make_current(cx, dw)) return 1;
     G_(MatrixMode)(GL_PROJECTION);
@@ -95,6 +104,11 @@ static int open_ms(u32 samples, u32 w, u32 h)
     G_(LoadIdentity)();
     G_(Disable)(GL_DITHER);
     return 0;
+}
+
+static int open_ms(u32 samples, u32 w, u32 h)
+{
+    return open_ms_fmt(samples, w, h, GL_DRV_COLOR_BGRA8);
 }
 
 static void close_ms(void)
@@ -112,35 +126,40 @@ static void clear_black(void)
     G_(Clear)(GL_COLOR_BUFFER_BIT);
 }
 
-static u32 dump_pitch;
+static u32 dump_pitch, dump_cpp;
 
 /* the multisampled colour buffer raw into the staging buffer */
 static void dump(void)
 {
     struct gl_drawable *dr = dw;
     u32 W = dr->d.width << dr->ms_x, H = dr->d.height << dr->ms_y;
-    dump_pitch = (W * 4 + 63) & ~63u;
+    dump_cpp = dr->d.color == GL_DRV_COLOR_B5G6R5 ? 2 : 4;
+    dump_pitch = (W * dump_cpp + 63) & ~63u;
     gl_validate(cx);                    /* the queued draws (a bound drawable) */
     pb_space(gl_scr.pb, 4 + PB_NV50_M2MF_OUT_WORDS);
     pb_method1(gl_scr.pb, NV50_SUBCH_3D, NV50_3D_GRAPH_SERIALIZE, 0);
-    pb_nv50_m2mf_out(gl_scr.pb, gl_scr.staging.gpu, dump_pitch, dr->msc.gpu, 0, W, H, 0, 0, W, H, 4);
+    pb_nv50_m2mf_out(gl_scr.pb, gl_scr.staging.gpu, dump_pitch, dr->msc.gpu, 0, W, H, 0, 0, W, H, dump_cpp);
     gl_idle();
 }
 
-/* sample s of GL pixel (x, y) (y up) as stored: B, G, R, A */
+/* sample s of GL pixel (x, y) (y up) as stored: B, G, R, A (BGRA8), the
+ * 16-bit word's bytes (B5G6R5) */
 static const u8 *smp(u32 x, u32 y, u32 s)
 {
     u32 ex = 0, ey = 0, row = dw->d.height - 1 - y;
     nv50_ms_sample_pos(dw->ms, s, NULL, NULL, &ex, &ey);
-    return (const u8 *)gl_scr.staging.cpu + ((u64)(row << dw->ms_y) + ey) * dump_pitch + (((x << dw->ms_x) + ex) * 4);
+    return (const u8 *)gl_scr.staging.cpu + ((u64)(row << dw->ms_y) + ey) * dump_pitch +
+           (((x << dw->ms_x) + ex) * dump_cpp);
 }
 
 /* the samples of pixel (x, y) whose red is above half */
 static u32 cov(u32 x, u32 y)
 {
     u32 s, m = 0;
-    for (s = 0; s < dw->ms; s++)
-        if (smp(x, y, s)[2] > 127) m |= 1u << s;
+    for (s = 0; s < dw->ms; s++) {
+        const u8 *e = smp(x, y, s);
+        if (dump_cpp == 2 ? (e[1] >> 3) > 15 : e[2] > 127) m |= 1u << s;
+    }
     return m;
 }
 
@@ -605,6 +624,468 @@ static void part_time(u32 *forced)
         rf / 1000.0, sa / 1000.0, sf / 1000.0);
 }
 
+/* ------------------------------------------------------------ transparency antialiasing (TQ1-TQ4, TQ7-TQ10) */
+
+/* docs/plans/transparency-aa-plan.md 2.3: what alpha to coverage
+ * (GL_SAMPLE_ALPHA_TO_COVERAGE on a pixel format's samples, MULTISAMPLE_CTRL
+ * bit 0) covers, as a table the scenes can model. The masks are keyed by
+ * the pixel's place in the stored picture, the card's window coordinates:
+ * x, and the row counted from the top (gl/ stores top-down: row = height
+ * - 1 - GL's y), each modulo 8. */
+static u8 a2c_tab[3][256][64];          /* [2x, 4x, 8x][alpha a/255][(row & 7) * 8 + (x & 7)] */
+
+static u32 li_of(u32 n) { return n == 2 ? 0u : n == 4 ? 1u : 2u; }
+static u32 pos_of(u32 x, u32 y) { return ((dw->d.height - 1 - y) & 7u) * 8u + (x & 7u); }
+static u32 tab_mask(u32 a, u32 x, u32 y) { return a2c_tab[li_of(dw->ms)][a][pos_of(x, y)]; }
+
+/* TQ1 and TQ9: 8 x 8 pixels of every alpha a/255 (Color4ub), white over
+ * a black clear, blending off: the table, then its properties */
+static void taa_table(void)
+{
+    u32 n = dw->ms, li = li_of(n), q, i, x, y, a, p, s, full = (1u << n) - 1u;
+    u32 bad_a = 0, bad_bg = 0, ends = 1, nested = 1, near = 1, per2 = 1, per4 = 1, first2 = 0;
+    double worst = 0.0;
+    char line[400];
+    for (q = 0; q < 8; q++) {
+        clear_black();
+        G_(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        for (i = 0; i < 32; i++) {
+            G_(Color4ub)(255, 255, 255, (GLubyte)(32 * q + i));
+            rect(8.0 * (i % 8), 8.0 * (i / 8), 8.0 * (i % 8) + 8.0, 8.0 * (i / 8) + 8.0);
+        }
+        G_(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        dump();
+        for (i = 0; i < 32; i++) {
+            a = 32 * q + i;
+            for (y = 8 * (i / 8); y < 8 * (i / 8) + 8; y++)
+                for (x = 8 * (i % 8); x < 8 * (i % 8) + 8; x++) {
+                    u32 m = cov(x, y);
+                    a2c_tab[li][a][pos_of(x, y)] = (u8)m;
+                    for (s = 0; s < n; s++) {
+                        const u8 *e = smp(x, y, s);
+                        if ((m >> s) & 1u) {
+                            if (e[3] != a || e[0] != 255 || e[1] != 255 || e[2] != 255) bad_a++;
+                        } else if (e[0] || e[1] || e[2] || e[3]) {
+                            bad_bg++;
+                        }
+                    }
+                }
+        }
+    }
+    for (a = 0; a < 256; a++) {
+        double mean = 0.0, want = n * (double)a / 255.0;
+        for (p = 0; p < 64; p++) {
+            u32 m = a2c_tab[li][a][p];
+            mean += popc(m);
+            if ((a == 0 && m) || (a == 255 && m != full)) ends = 0;
+            if (a && (a2c_tab[li][a - 1][p] & ~m)) nested = 0;
+            if (m != a2c_tab[li][a][(p / 8 % 2) * 8 + p % 2]) {
+                if (per2) first2 = a;
+                per2 = 0;
+            }
+            if (m != a2c_tab[li][a][(p / 8 % 4) * 8 + p % 4]) per4 = 0;
+        }
+        mean /= 64.0;
+        if (mean - want > worst) worst = mean - want;
+        if (want - mean > worst) worst = want - mean;
+        if (mean > want + 1.0 + 1e-9 || mean < want - 1.0 - 1e-9) near = 0;
+    }
+    say(ends, "taa table: alpha 0 covers no sample, alpha 255/255 every sample");
+    say(nested, "taa table: nested masks: at every pixel a larger alpha covers the samples of a smaller one and more");
+    say(near, "taa table: the mean of 8 x 8 pixels within one sample of alpha x %u at every a/255 (worst %.3f)", n, worst);
+    say(bad_a == 0, "taa table: TQ9: covered samples written with the fragment's colour and its alpha a (%u samples off)",
+        bad_a);
+    say(bad_bg == 0, "taa table: uncovered samples keep the clear (%u samples off)", bad_bg);
+    if (per2) info("taa table: the masks repeat every 2 x 2 pixels at every alpha");
+    else info("taa table: the masks do not repeat every 2 x 2 pixels (first alpha %u); %s", first2,
+              per4 ? "they repeat every 4 x 4" : "nor every 4 x 4");
+    /* the order in which each place of the 2 x 2 period gains its samples */
+    for (p = 0; p < 4; p++) {
+        u32 at = (p / 2) * 8 + p % 2, prev = 0, o = 0;
+        o += (unsigned)snprintf(line + o, sizeof line - o, "taa order at x %% 2 = %u, row %% 2 = %u:", p % 2, p / 2);
+        for (a = 0; a < 256; a++) {
+            u32 m = a2c_tab[li][a][at], add = m & ~prev;
+            if (add && o < sizeof line - 40) {
+                o += (unsigned)snprintf(line + o, sizeof line - o, " %u:+", a);
+                for (s = 0; s < n; s++)
+                    if ((add >> s) & 1u) o += (unsigned)snprintf(line + o, sizeof line - o, "%u", s);
+            }
+            prev = m;
+        }
+        info("%s", line);
+    }
+    /* each alpha where a mask of the 2 x 2 places changes: the four masks */
+    for (a = 1; a < 256; a++) {
+        static const u32 at[4] = { 0, 1, 8, 9 };
+        u32 ch = 0;
+        for (p = 0; p < 4; p++)
+            if (a2c_tab[li][a][at[p]] != a2c_tab[li][a - 1][at[p]]) ch = 1;
+        if (ch)
+            info("taa step alpha %3u: (0,0) %02x (1,0) %02x (0,1) %02x (1,1) %02x", a, a2c_tab[li][a][0],
+                 a2c_tab[li][a][1], a2c_tab[li][a][8], a2c_tab[li][a][9]);
+    }
+    {
+        u32 bad = 0, ba = 0, bp = 0;
+        for (a = 0; a < 256; a++)
+            for (p = 0; p < 64; p++)
+                if (a2c_tab[li][a][p] != nv50_ms_a2c_mask(n, a, p % 8, p / 8)) {
+                    if (!bad) { ba = a; bp = p; }
+                    bad++;
+                }
+        say(bad == 0, "taa table: nv50_ms_a2c_mask gives every mask (%u off; first alpha %u at x %u row %u: %02x, model "
+            "%02x)", bad, ba, bp % 8, bp / 8, a2c_tab[li][ba][bp], nv50_ms_a2c_mask(n, ba, bp % 8, bp / 8));
+    }
+}
+
+/* the masks of GL pixels [x0, x1) x [y0, y1) against the table at alpha a:
+ * the pixels off, the first one in *first */
+static u32 vs_tab(u32 x0, u32 y0, u32 x1, u32 y1, u32 a, u32 *fx, u32 *fy, u32 *got)
+{
+    u32 x, y, bad = 0;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++)
+            if (cov(x, y) != tab_mask(a, x, y)) {
+                if (!bad && fx) { *fx = x; *fy = y; *got = cov(x, y); }
+                bad++;
+            }
+    return bad;
+}
+
+/* TQ1's anchor on the table's drawable: 7 x 7 rectangles starting one pixel
+ * into each 8 x 8 cell (another place modulo the period) */
+static void taa_anchor(void)
+{
+    u32 i, bad = 0, fx = 0, fy = 0, got = 0;
+    clear_black();
+    G_(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    for (i = 0; i < 32; i++) {
+        G_(Color4ub)(255, 255, 255, (GLubyte)(8 * i + 5));
+        rect(8.0 * (i % 8) + 1.0, 8.0 * (i / 8) + 1.0, 8.0 * (i % 8) + 8.0, 8.0 * (i / 8) + 8.0);
+    }
+    G_(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    dump();
+    for (i = 0; i < 32; i++)
+        bad += vs_tab(8 * (i % 8) + 1, 8 * (i / 8) + 1, 8 * (i % 8) + 8, 8 * (i / 8) + 8, 8 * i + 5, bad ? NULL : &fx,
+                      &fy, &got);
+    say(bad == 0, "taa anchor: rectangles moved by a pixel keep the masks of their pixels' places (%u pixels off; first "
+        "%u,%u: %02x)", bad, fx, fy, got);
+}
+
+/* TQ1's anchor on a drawable of odd height (opened by the caller): the
+ * table by the stored row (top-down) or by GL's y (bottom-up) */
+static void taa_anchor_odd(void)
+{
+    u32 i, x, y, by_row = 0, by_gl = 0, li = li_of(dw->ms), h = dw->d.height;
+    clear_black();
+    G_(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    for (i = 0; i < 32; i++) {
+        G_(Color4ub)(255, 255, 255, (GLubyte)(8 * i + 3));
+        rect(8.0 * (i % 8), 8.0 * (i / 8), 8.0 * (i % 8) + 8.0, 8.0 * (i / 8) + 8.0);
+    }
+    G_(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    dump();
+    for (i = 0; i < 32; i++)
+        for (y = 8 * (i / 8); y < 8 * (i / 8) + 8; y++)
+            for (x = 8 * (i % 8); x < 8 * (i % 8) + 8; x++) {
+                u32 m = cov(x, y), a = 8 * i + 3;
+                if (m != a2c_tab[li][a][((h - 1 - y) & 7u) * 8u + (x & 7u)]) by_row++;
+                if (m != a2c_tab[li][a][((31u - y) & 7u) * 8u + (x & 7u)]) by_gl++;
+            }
+    say(by_row == 0, "taa anchor: on a drawable %u rows high the masks follow the stored rows (top-down) (%u pixels off; "
+        "%u off when counted from GL's bottom row)", h, by_row, by_gl);
+}
+
+/* TQ2: alpha k/4096 (Color4f) in 2 x 2 blocks; is the mask that of an
+ * 8-bit alpha, rounded or cut? The thresholds at the 2 x 2 places */
+static void taa_precision(void)
+{
+    u32 n = dw->ms, li = li_of(n), k0, k, i, x, y, bad_r = 0, bad_t = 0, p;
+    static u8 mk[4097][4];
+    char line[600];
+    for (k0 = 0; k0 <= 4096; k0 += 512) {
+        clear_black();
+        G_(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        for (k = k0; k < k0 + 512 && k <= 4096; k++) {
+            i = k - k0;
+            G_(Color4f)(1.0f, 1.0f, 1.0f, (GLfloat)k / 4096.0f);
+            rect(2.0 * (i % 32), 2.0 * (i / 32), 2.0 * (i % 32) + 2.0, 2.0 * (i / 32) + 2.0);
+        }
+        G_(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        dump();
+        for (k = k0; k < k0 + 512 && k <= 4096; k++) {
+            u32 r8 = (k * 255 + 2048) / 4096, t8 = k * 255 / 4096;
+            i = k - k0;
+            for (y = 2 * (i / 32); y < 2 * (i / 32) + 2; y++)
+                for (x = 2 * (i % 32); x < 2 * (i % 32) + 2; x++) {
+                    u32 m = cov(x, y), pp = pos_of(x, y);
+                    if (m != a2c_tab[li][r8][pp]) bad_r++;
+                    if (m != a2c_tab[li][t8][pp]) bad_t++;
+                    mk[k][(pp / 8 % 2) * 2 + pp % 2] = (u8)m;
+                }
+        }
+    }
+    info("taa precision: alpha k/4096 against the table's 8-bit masks: %u of %u pixels differ from round(k x 255 / 4096), "
+         "%u from floor", bad_r, 4097u * 4u, bad_t);
+    for (p = 0; p < 4; p++) {
+        u32 o = 0;
+        o += (unsigned)snprintf(line + o, sizeof line - o, "taa precision: thresholds at place %u (k/4096, x 255):", p);
+        for (k = 1; k <= 4096 && o < sizeof line - 24; k++)
+            if (mk[k][p] != mk[k - 1][p]) o += (unsigned)snprintf(line + o, sizeof line - o, " %u (%.2f)", k, k * 255.0 / 4096.0);
+        info("%s", line);
+    }
+    say(bad_r == 0 || bad_t == 0, "taa precision: a float alpha covers what its 8-bit value covers (%s)",
+        bad_r == 0 ? "rounded to nearest" : bad_t == 0 ? "cut" : "neither: finer than 8 bits or another rounding");
+}
+
+/* TQ3: the alpha test beside alpha to coverage; MULTISAMPLE_CTRL changed
+ * between two draws of one batch */
+static void taa_alphatest(void)
+{
+    static const GLenum fn[8] = { GL_NEVER, GL_LESS, GL_EQUAL, GL_LEQUAL, GL_GREATER, GL_NOTEQUAL, GL_GEQUAL, GL_ALWAYS };
+    static const u32 al[2] = { 77, 153 };          /* 0.302 and 0.6 against a reference of 0.5 */
+    u32 f, j, bad_ge = 0, bad_other = 0, bad_b = 0, x, y, full = (1u << dw->ms) - 1u;
+    clear_black();
+    G_(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    G_(Enable)(GL_ALPHA_TEST);
+    for (f = 0; f < 8; f++) {
+        G_(AlphaFunc)(fn[f], 0.5f);
+        for (j = 0; j < 2; j++) {
+            G_(Color4ub)(255, 255, 255, (GLubyte)al[j]);
+            rect(8.0 * f, 8.0 * j, 8.0 * f + 8.0, 8.0 * j + 8.0);
+        }
+    }
+    G_(Disable)(GL_ALPHA_TEST);
+    G_(AlphaFunc)(GL_ALWAYS, 0.0f);
+    /* one batch: alpha to coverage on, off, on (alpha 1/2) */
+    G_(Color4ub)(255, 255, 255, 128);
+    rect(0, 16, 8, 24);
+    G_(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    rect(8, 16, 16, 24);
+    G_(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    rect(16, 16, 24, 24);
+    G_(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    dump();
+    for (f = 0; f < 8; f++)
+        for (j = 0; j < 2; j++) {
+            double av = al[j] / 255.0;
+            int pass = fn[f] == GL_ALWAYS || (fn[f] == GL_LESS && av < 0.5) || (fn[f] == GL_LEQUAL && av <= 0.5) ||
+                       (fn[f] == GL_GREATER && av > 0.5) || (fn[f] == GL_GEQUAL && av >= 0.5) ||
+                       (fn[f] == GL_NOTEQUAL && av != 0.5) || (fn[f] == GL_EQUAL && av == 0.5);
+            for (y = 8 * j; y < 8 * j + 8; y++)
+                for (x = 8 * f; x < 8 * f + 8; x++) {
+                    u32 want = pass ? tab_mask(al[j], x, y) : 0;
+                    if (cov(x, y) != want) {
+                        if (fn[f] == GL_GEQUAL) bad_ge++;
+                        else bad_other++;
+                    }
+                }
+        }
+    for (y = 16; y < 24; y++)
+        for (x = 0; x < 24; x++)
+            if (cov(x, y) != (x >= 8 && x < 16 ? full : tab_mask(128, x, y))) bad_b++;
+    say(bad_ge == 0, "taa test: under GL_GEQUAL 0.5 alpha 77/255 covers nothing, 153/255 its alpha-to-coverage mask (%u "
+        "pixels off)", bad_ge);
+    say(bad_other == 0, "taa test: the other seven functions: the alpha's mask where the test passes, nothing where it "
+        "fails (%u pixels off)", bad_other);
+    say(bad_b == 0, "taa test: alpha to coverage on, off, on within one batch: mask, every sample, mask (%u pixels off)",
+        bad_b);
+}
+
+/* TQ4: depth and stencil written only to the covered samples: a second
+ * pass with depth GL_EQUAL (the Serious Engine's later layers), and one
+ * with the stencil test EQUAL 1, change exactly those samples */
+static void taa_depth(void)
+{
+    u32 i, x, y, s, bad_z = 0, bad_s = 0;
+    G_(ClearColor)(0.0f, 0.0f, 0.0f, 0.0f);
+    G_(ClearDepth)(1.0);
+    G_(ClearStencil)(0);
+    G_(Clear)(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    G_(Enable)(GL_DEPTH_TEST);
+    G_(DepthFunc)(GL_LESS);
+    G_(Enable)(GL_STENCIL_TEST);
+    G_(StencilFunc)(GL_ALWAYS, 1, 0xff);
+    G_(StencilOp)(GL_KEEP, GL_KEEP, GL_REPLACE);
+    G_(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    for (i = 0; i < 8; i++) {
+        G_(Color4ub)(255, 255, 255, (GLubyte)(32 * i + 16));
+        rect(8.0 * i, 0, 8.0 * i + 8.0, 16);
+    }
+    G_(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    G_(Disable)(GL_STENCIL_TEST);
+    G_(DepthFunc)(GL_EQUAL);
+    G_(DepthMask)(GL_FALSE);
+    G_(Color4ub)(0, 255, 0, 255);
+    rect(0, 0, 64, 8);
+    G_(Disable)(GL_DEPTH_TEST);
+    G_(Enable)(GL_STENCIL_TEST);
+    G_(StencilFunc)(GL_EQUAL, 1, 0xff);
+    G_(StencilOp)(GL_KEEP, GL_KEEP, GL_KEEP);
+    G_(Color4ub)(0, 0, 255, 255);
+    rect(0, 8, 64, 16);
+    G_(Disable)(GL_STENCIL_TEST);
+    G_(StencilFunc)(GL_ALWAYS, 0, 0xff);
+    G_(DepthFunc)(GL_LESS);
+    G_(DepthMask)(GL_TRUE);
+    dump();
+    for (y = 0; y < 16; y++)
+        for (x = 0; x < 64; x++) {
+            u32 m = tab_mask(32 * (x / 8) + 16, x, y);
+            for (s = 0; s < dw->ms; s++) {
+                const u8 *e = smp(x, y, s);
+                int in = (m >> s) & 1u, hit = y < 8 ? e[1] > 127 && e[0] < 128 : e[0] > 127 && e[1] < 128;
+                if (hit != in || e[2] > 127) {
+                    if (y < 8) bad_z++;
+                    else bad_s++;
+                }
+            }
+        }
+    say(bad_z == 0, "taa depth: a second pass with depth GL_EQUAL changes exactly the samples alpha to coverage covered "
+        "(%u samples off)", bad_z);
+    say(bad_s == 0, "taa depth: the stencil value written only to the covered samples (a pass with stencil EQUAL 1: %u "
+        "samples off)", bad_s);
+}
+
+/* TQ7: a texture's alpha (RGBA8, point-sampled, one texel a pixel) covers
+ * what the same alpha as a flat colour covers */
+static void taa_texel(void)
+{
+    static u8 tex[32][64][4];
+    GLuint t = 0;
+    u32 x, y, bad = 0, fx = 0, fy = 0, got = 0;
+    for (y = 0; y < 32; y++)
+        for (x = 0; x < 64; x++) {
+            tex[y][x][0] = tex[y][x][1] = tex[y][x][2] = 255;
+            tex[y][x][3] = (u8)((x + 64 * y) * 7);
+        }
+    G_(GenTextures)(1, &t);
+    G_(BindTexture)(GL_TEXTURE_2D, t);
+    G_(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    G_(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    G_(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA8, 64, 32, 0, GL_RGBA, GL_UNSIGNED_BYTE, tex);
+    G_(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    G_(Enable)(GL_TEXTURE_2D);
+    clear_black();
+    G_(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    G_(Begin)(GL_QUADS);
+    G_(TexCoord2f)(0.0f, 0.0f); G_(Vertex2f)(0.0f, 0.0f);
+    G_(TexCoord2f)(1.0f, 0.0f); G_(Vertex2f)(64.0f, 0.0f);
+    G_(TexCoord2f)(1.0f, 1.0f); G_(Vertex2f)(64.0f, 32.0f);
+    G_(TexCoord2f)(0.0f, 1.0f); G_(Vertex2f)(0.0f, 32.0f);
+    G_(End)();
+    G_(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    G_(Disable)(GL_TEXTURE_2D);
+    G_(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    G_(BindTexture)(GL_TEXTURE_2D, 0);
+    G_(DeleteTextures)(1, &t);
+    dump();
+    for (y = 0; y < 32; y++)
+        for (x = 0; x < 64; x++)
+            if (cov(x, y) != tab_mask(tex[y][x][3], x, y)) {
+                if (!bad) { fx = x; fy = y; got = cov(x, y); }
+                bad++;
+            }
+    say(bad == 0, "taa texel: a point-sampled texture's alpha covers what the flat alpha does (%u of 2048 pixels off; "
+        "first %u,%u: %02x, alpha %u)", bad, fx, fy, got, bad ? tex[fy][fx][3] : 0u);
+}
+
+/* TQ8: a B5G6R5 drawable (opened by the caller): the same masks */
+static void taa_565(void)
+{
+    u32 q, i, x, y, bad = 0, fa = 0;
+    for (q = 0; q < 8; q++) {
+        clear_black();
+        G_(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        for (i = 0; i < 32; i++) {
+            G_(Color4ub)(255, 255, 255, (GLubyte)(32 * q + i));
+            rect(8.0 * (i % 8), 8.0 * (i / 8), 8.0 * (i % 8) + 8.0, 8.0 * (i / 8) + 8.0);
+        }
+        G_(Disable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+        dump();
+        for (i = 0; i < 32; i++)
+            for (y = 8 * (i / 8); y < 8 * (i / 8) + 8; y++)
+                for (x = 8 * (i % 8); x < 8 * (i % 8) + 8; x++)
+                    if (cov(x, y) != tab_mask(32 * q + i, x, y)) {
+                        if (!bad) fa = 32 * q + i;
+                        bad++;
+                    }
+    }
+    say(bad == 0, "taa b5g6r5: the masks of every a/255 on a B5G6R5 drawable are the BGRA8 table's (%u pixels off; first "
+        "alpha %u)", bad, fa);
+}
+
+/* TQ10: what it costs: a clear and 16 full-screen quads of a bilinear
+ * cutout texture (alpha 0 or 1 a texel, 256 x 256 repeated, magnified
+ * about 2x) on a 1024x768 drawable of the level's samples (compressed
+ * colour), the alpha test alone (GL_GEQUAL 0.5), keep (the test and alpha
+ * to coverage) and replace (alpha to coverage alone). Each mode on a
+ * drawable of its own and for about half a second of GPU time: two runs
+ * of about 2 s each on one drawable fault its render target in the
+ * second (docs/open-points.md, "OpenGL") */
+static int taa_time_one(u32 md, u32 frames, double *ms)
+{
+    static u8 tex[256][256][4];
+    GLuint t = 0;
+    u32 x, y, q, seed = 12345;
+    u64 t0, t1;
+    if (open_ms(lv, 1024, 768) || dw->ms != lv) {
+        close_ms();
+        return 1;
+    }
+    for (y = 0; y < 256; y++)
+        for (x = 0; x < 256; x++) {
+            seed = seed * 1103515245u + 12345u;
+            tex[y][x][0] = tex[y][x][1] = tex[y][x][2] = (u8)(seed >> 24);
+            tex[y][x][3] = (seed >> 16) & 1u ? 255 : 0;
+        }
+    G_(GenTextures)(1, &t);
+    G_(BindTexture)(GL_TEXTURE_2D, t);
+    G_(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    G_(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    G_(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, tex);
+    G_(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    G_(Enable)(GL_TEXTURE_2D);
+    G_(AlphaFunc)(GL_GEQUAL, 0.5f);
+    if (md != 2) G_(Enable)(GL_ALPHA_TEST);
+    if (md != 0) G_(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    G_(Clear)(GL_COLOR_BUFFER_BIT);
+    gl_validate(cx);
+    gl_idle();
+    t0 = os_time_us();
+    for (q = 0; q < frames * 16; q++) {
+        GLfloat o = (GLfloat)(q % 16) / 16.0f;
+        if (!(q % 16)) G_(Clear)(GL_COLOR_BUFFER_BIT);
+        G_(Begin)(GL_QUADS);
+        G_(TexCoord2f)(o, o); G_(Vertex2f)(0.0f, 0.0f);
+        G_(TexCoord2f)(o + 2.0f, o); G_(Vertex2f)(1024.0f, 0.0f);
+        G_(TexCoord2f)(o + 2.0f, o + 1.5f); G_(Vertex2f)(1024.0f, 768.0f);
+        G_(TexCoord2f)(o, o + 1.5f); G_(Vertex2f)(0.0f, 768.0f);
+        G_(End)();
+    }
+    gl_validate(cx);
+    gl_idle();
+    t1 = os_time_us();
+    *ms = per_us(t0, t1, frames) / 1000.0;
+    G_(DeleteTextures)(1, &t);
+    close_ms();
+    return gl_drv_lost();
+}
+
+static void taa_time(void)
+{
+    static const char *const mode[3] = { "the alpha test alone", "keep", "replace" };
+    u32 md, frames = lv >= 8 ? 50 : 100;
+    double ms[3];
+    for (md = 0; md < 3; md++)
+        if (taa_time_one(md, frames, &ms[md])) {
+            say(0, "taa time: a 1024x768 drawable of %u samples, %s", lv, mode[md]);
+            return;
+        }
+    for (md = 0; md < 3; md++)
+        info("taa time: 1024x768x32 at %ux, a clear and 16 full-screen quads of a bilinear cutout texture, %s: %.3f ms a "
+             "frame (%u frames)", lv, mode[md], ms[md], frames);
+}
+
 /* ------------------------------------------------------------ the run */
 
 static int named(int argc, char **argv, const char *what)
@@ -616,6 +1097,15 @@ static int named(int argc, char **argv, const char *what)
         if (!strcmp(argv[i], what)) return 1;
     }
     return !any;
+}
+
+/* named explicitly (a part a run without parts leaves out) */
+static int asked(int argc, char **argv, const char *what)
+{
+    int i;
+    for (i = 0; i < argc; i++)
+        if (!strcmp(argv[i], what)) return 1;
+    return 0;
 }
 
 static int level_named(int argc, char **argv, u32 l)
@@ -660,6 +1150,31 @@ int msprobe_run(int argc, char **argv, unsigned *checks, unsigned *fails, u32 *f
             close_ms();
         }
         if (named(argc, argv, "time")) part_time(forced);
+        if (named(argc, argv, "taa")) {
+            if (open_ms(lv, PW, PH) || dw->ms != lv || !dw->app_ms) {
+                say(0, "taa: a %ux drawable of a pixel format", lv);
+                close_ms();
+                continue;
+            }
+            taa_table();
+            taa_anchor();
+            taa_precision();
+            taa_alphatest();
+            taa_depth();
+            taa_texel();
+            close_ms();
+            if (open_ms(lv, PW, PH + 1) || dw->ms != lv) say(0, "taa: a %ux drawable %ux%u", lv, PW, PH + 1);
+            else taa_anchor_odd();
+            close_ms();
+            if (open_ms_fmt(lv, PW, PH, GL_DRV_COLOR_B5G6R5) || dw->ms != lv) say(0, "taa: a %ux B5G6R5 drawable", lv);
+            else taa_565();
+            {
+                GLenum e = G_(GetError)();
+                say(e == GL_NO_ERROR, "taa: no GL error (%x)", e);
+            }
+            close_ms();
+        }
+        if (asked(argc, argv, "taatime")) taa_time();
     }
     return 0;
 }

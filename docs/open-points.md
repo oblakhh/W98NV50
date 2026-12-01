@@ -196,9 +196,10 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   PFIFO's TLB on a channel switch (`docs/hw/bringup.md`); IB entry bit
   63 (`docs/hw/registers.md`); CB_DATA's order against the draw before
   it, the ROP's float-to-8-bit rounding, what the ROP stores for X24,
-  the compression enables and kinds 0x78 at MS1/MS2, and the untried
-  CSAA, alpha-to-coverage, ZCULL and RT_PITCH_WITH_MSAA
-  (`docs/hw/3d.md`), each with the probe that would settle it.
+  the compression enables and kinds 0x78 at MS1/MS2, COVERAGE_LUT, the
+  render-target fault after about 2 s of uninterrupted work on Linux,
+  and the untried CSAA, ZCULL and RT_PITCH_WITH_MSAA (`docs/hw/3d.md`),
+  each with the probe that would settle it.
 
 ## Display
 

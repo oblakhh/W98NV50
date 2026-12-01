@@ -22,7 +22,13 @@
  *      computed on the CPU: the phase with the smallest error is what
  *      nv50_ms_resolve_blit must use; B5G6R5 at 4x; 8x as two passes;
  *   6. the replication upload (linear -> every element) with both rules
- *      of nv50_ms_upload_blit.
+ *      of nv50_ms_upload_blit;
+ *   7. alpha to coverage (MULTISAMPLE_CTRL bit 0) where no API reaches it
+ *      (docs/plans/transparency-aa-plan.md TQ5, TQ6, TQ11): a pixel
+ *      program's alpha of -0.5 and 1.5 (ps 1.x leaves r0 unclamped),
+ *      MULTISAMPLE_ENABLE 0 on the multisampled target, a 1x target; with
+ *      the argument `lut` also COVERAGE_LUT (0x1670) written, each write
+ *      followed by a draw and a look at PGRAPH's interrupt status.
  *
  * Every line is a finding for docs/hw/STATUS.md; "FAIL" marks a check the
  * model does not survive (the table, a phase, a rule), which then changes
@@ -429,6 +435,160 @@ static int resolve_checks(struct ms *m, u32 N, u32 fmt, u32 bpp)
     return 0;
 }
 
+/* --------------------------------------------------------- 7: alpha to coverage */
+
+/* the target's elements: none (0), all (2) or some (1) of each pixel's
+ * samples hold `col` in colour (the alpha left out); counts per kind in
+ * n[3] */
+static void a2c_count(struct gpu3d *g, u32 N, u32 col, u32 n[3])
+{
+    u32 mx = nv50_ms_shift_x(N), my = nv50_ms_shift_y(N), px, py, ex, ey;
+    n[0] = n[1] = n[2] = 0;
+    for (py = 0; py < TH; py++)
+        for (px = 0; px < TW; px++) {
+            u32 k = 0;
+            for (ey = 0; ey < 1u << my; ey++)
+                for (ex = 0; ex < 1u << mx; ex++)
+                    if (((elem(g, (px << mx) + ex, (py << my) + ey) ^ col) & 0xffffffu) == 0) k++;
+            n[k == 0 ? 0 : k == N ? 2 : 1]++;
+        }
+}
+
+/* each pixel's mask of the samples holding `col` (the alpha left out) */
+static void a2c_masks(struct gpu3d *g, u32 N, u32 col, u8 (*m)[TW])
+{
+    u32 px, py, s, ex = 0, ey = 0;
+    for (py = 0; py < TH; py++)
+        for (px = 0; px < TW; px++) {
+            m[py][px] = 0;
+            for (s = 0; s < N; s++) {
+                nv50_ms_sample_pos(N, s, NULL, NULL, &ex, &ey);
+                if (((elem(g, (px << nv50_ms_shift_x(N)) + ex, (py << nv50_ms_shift_y(N)) + ey) ^ col) & 0xffffffu) == 0)
+                    m[py][px] |= (u8)(1u << s);
+            }
+        }
+}
+
+/* the whole target, two triangles of the vertex colour rgba */
+static void a2c_quad(struct ms *m, const float rgba[4])
+{
+    static const s32 q[2][3][2] = { { { 0, 0 }, { TW * 16, 0 }, { 0, TH * 16 } },
+                                    { { TW * 16, 0 }, { TW * 16, TH * 16 }, { 0, TH * 16 } } };
+    float c[3][4];
+    u32 i;
+    for (i = 0; i < 3; i++) memcpy(c[i], rgba, 16);
+    draw_tri(m, q[0], 0.5f, (const float (*)[4])c);
+    draw_tri(m, q[1], 0.5f, (const float (*)[4])c);
+}
+
+static int a2c_checks(struct ms *m, u32 N, int lut)
+{
+    /* ps 1.x: r0 is the colour output as it is, not saturated
+     * (shader/frontend/d3dsm.c); the vertex colour (clamped to [0, 1] by
+     * the vertex stage) doubled, and biased and doubled */
+    static const char ps_hi[] = "ps_1_1\n add r0, v0, v0\n";       /* (0.5, 0.5, 0.5, 0.75) -> alpha 1.5 */
+    static const char ps_lo[] = "ps_1_1\n mov r0, v0_bx2\n";       /* (1, 1, 1, 0.25) -> alpha -0.5 */
+    static const float half[4] = { 1, 1, 1, 0.5f }, hi[4] = { 0.5f, 0.5f, 0.5f, 0.75f }, lo[4] = { 1, 1, 1, 0.25f };
+    struct gpu3d *g = m->g;
+    struct pb *p = &g->bc.pb;
+    struct sh_program fhi, flo;
+    struct sh_nv50_linkage lhi, llo;
+    struct sh_diag d;
+    u32 n[3], white = 0xffffffffu, i;
+    int r = 0;
+    memset(&fhi, 0, sizeof fhi);
+    memset(&flo, 0, sizeof flo);
+    if (compile(ps_hi, &fhi) || compile(ps_lo, &flo)) return 1;
+    if (sh_nv50_link(&m->vp, &fhi, &lhi, &d) || sh_nv50_link(&m->vp, &flo, &llo, &d)) {
+        printf("msaa: link: %s\n", d.msg);
+        r = 1;
+        goto out;
+    }
+    if (gpu3d_targets_ms(g, 1, TW, TH, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4, N, GPU3D_ZETA)) { r = 1; goto out; }
+    gpu3d_multisample(g, 1);
+    /* TQ5: alpha outside [0, 1] from the pixel program */
+    for (i = 0; i < 2; i++) {
+        gpu3d_clear(g, blue4);
+        if (gpu3d_programs(g, &m->vp, i ? &flo : &fhi, i ? &llo : &lhi)) { r = 1; goto out; }
+        g3d_ms_ctrl(p, 1, 0);
+        a2c_quad(m, i ? lo : hi);
+        g3d_ms_ctrl(p, 0, 0);
+        if (gpu3d_finish(g, 2000)) { printf("msaa: no fence after the alpha-to-coverage draw\n"); r = 1; goto out; }
+        a2c_count(g, N, white, n);
+        check(m, i ? n[1] == 0 && n[2] == 0 : n[2] == TW * TH,
+              "%ux alpha to coverage: a pixel program's alpha %s covers %s (pixels: %u none, %u some, %u every sample)",
+              N, i ? "-0.5" : "1.5", i ? "no sample" : "every sample", n[0], n[1], n[2]);
+    }
+    if (gpu3d_programs(g, &m->vp, &m->fp, &m->lk)) { r = 1; goto out; }
+    /* TQ6: MULTISAMPLE_ENABLE 0 on the multisampled target, alpha 1/2 */
+    for (i = 0; i < 2; i++) {
+        gpu3d_clear(g, blue4);
+        gpu3d_multisample(g, i);
+        g3d_ms_ctrl(p, 1, 0);
+        a2c_quad(m, half);
+        g3d_ms_ctrl(p, 0, 0);
+        if (gpu3d_finish(g, 2000)) { printf("msaa: no fence after the alpha-to-coverage draw\n"); r = 1; goto out; }
+        a2c_count(g, N, white, n);
+        printf("msaa: info %ux alpha to coverage, alpha 1/2, MULTISAMPLE_ENABLE %u: %u pixels with no sample written, "
+               "%u with some, %u with every one (of %u)\n", N, i, n[0], n[1], n[2], TW * TH);
+    }
+    gpu3d_multisample(g, 1);
+    /* TQ11: COVERAGE_LUT (no description in the rnndb, written by nobody) */
+    if (lut) {
+        static const u32 v[4] = { 0x00000000u, 0xffffffffu, 0x03020100u, 0x0f0f0f0fu };
+        static u8 m0[TH][TW], m1[TH][TW];
+        u32 k, base[3], intr, x, y, diff;
+        gpu3d_clear(g, blue4);
+        g3d_ms_ctrl(p, 1, 0);
+        a2c_quad(m, half);
+        if (gpu3d_finish(g, 2000)) { r = 1; goto out; }
+        a2c_count(g, N, white, base);
+        a2c_masks(g, N, white, m0);
+        for (k = 0; k < 4; k++) {
+            pb_space(p, 8);
+            pb_begin(p, NV50_SUBCH_3D, NV50_3D_COVERAGE_LUT(0), 4);
+            for (i = 0; i < 4; i++) pb_push(p, v[k]);
+            gpu3d_clear(g, blue4);
+            a2c_quad(m, half);
+            if (gpu3d_finish(g, 2000)) { printf("msaa: no fence after COVERAGE_LUT %08x\n", v[k]); r = 1; goto out; }
+            intr = nv_rd32(g->core, 0x400100);
+            a2c_count(g, N, white, n);
+            a2c_masks(g, N, white, m1);
+            for (diff = 0, y = 0; y < TH; y++)
+                for (x = 0; x < TW; x++)
+                    if (m0[y][x] != m1[y][x]) diff++;
+            printf("msaa: info %ux COVERAGE_LUT[0..3] = %08x: PGRAPH_INTR %08x; alpha 1/2 under alpha to coverage: "
+                   "%u/%u/%u pixels none/some/every sample (without the write %u/%u/%u), %u pixels' masks changed "
+                   "(mask at 0,0 %02x, at 1,1 %02x)\n", N, v[k], intr, n[0], n[1], n[2], base[0], base[1], base[2], diff,
+                   m1[0][0], m1[1][1]);
+            if (intr) { printf("msaa: PGRAPH reports an interrupt: COVERAGE_LUT not tried further\n"); break; }
+        }
+        g3d_ms_ctrl(p, 0, 0);
+    }
+    /* TQ6 at 1x: a single-sampled target */
+    if (gpu3d_targets(g, 1, TW, TH, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4, GPU3D_ZETA)) { r = 1; goto out; }
+    for (i = 0; i < 2; i++) {
+        u32 x, y, w = 0;
+        gpu3d_clear(g, blue4);
+        gpu3d_multisample(g, i);
+        g3d_ms_ctrl(p, 1, 0);
+        a2c_quad(m, half);
+        g3d_ms_ctrl(p, 0, 0);
+        if (gpu3d_finish(g, 2000)) { r = 1; goto out; }
+        for (y = 0; y < TH; y++)
+            for (x = 0; x < TW; x++)
+                if (((elem(g, x, y) ^ white) & 0xffffffu) == 0) w++;
+        printf("msaa: info 1x alpha to coverage, alpha 1/2, MULTISAMPLE_ENABLE %u: %u of %u pixels written\n", i, w,
+               TW * TH);
+    }
+    gpu3d_multisample(g, 0);
+out:
+    g3d_ms_ctrl(p, 0, 0);
+    sh_program_free(&fhi);
+    sh_program_free(&flo);
+    return r;
+}
+
 /* --------------------------------------------------------- 6: the upload */
 
 static int upload_checks(struct ms *m, u32 N)
@@ -484,8 +644,13 @@ int gpu_msaa(struct gpu3d *g, int argc, char **argv)
     static const char ps[] = "ps_1_1\n mov r0, v0\n";
     struct ms m;
     struct sh_diag d;
-    u32 only = argc > 1 ? (u32)strtoul(argv[1], NULL, 0) : 0, levels[3] = { 2, 4, 8 }, k;
-    int r = 0;
+    u32 only = 0, levels[3] = { 2, 4, 8 }, k;
+    int r = 0, a2c_only = 0, lut = 0, i;
+    for (i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "a2c")) a2c_only = 1;
+        else if (!strcmp(argv[i], "lut")) a2c_only = lut = 1;
+        else only = (u32)strtoul(argv[i], NULL, 0);
+    }
     memset(&m, 0, sizeof m);
     m.g = g;
     if (compile(vs, &m.vp) || compile(ps, &m.fp)) return 1;
@@ -497,10 +662,13 @@ int gpu_msaa(struct gpu3d *g, int argc, char **argv)
     for (k = 0; k < 3 && !r; k++) {
         u32 N = levels[k];
         if (only && only != N) continue;
-        r = render_checks(&m, N);
-        if (!r) r = resolve_checks(&m, N, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4);
-        if (!r && N == 4) r = resolve_checks(&m, N, NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, 2);
-        if (!r) r = upload_checks(&m, N);
+        if (!a2c_only) {
+            r = render_checks(&m, N);
+            if (!r) r = resolve_checks(&m, N, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4);
+            if (!r && N == 4) r = resolve_checks(&m, N, NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, 2);
+            if (!r) r = upload_checks(&m, N);
+        }
+        if (!r) r = a2c_checks(&m, N, lut);
     }
     gpu3d_multisample(g, 0);
     printf("msaa: %s (%d check(s) failed%s)\n", r || m.fails ? "FAILED" : "ok", m.fails, r ? ", and a run aborted" : "");

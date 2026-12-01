@@ -226,6 +226,25 @@ u32 nv50_fsaa_fit(u32 w, u32 h, u32 bpp, u32 samples, u32 stencil, u32 buffers, 
 
 /* ------------------------------------------------- transparency antialiasing */
 
+/* msaa.h nv50_ms_a2c_mask: the place of pixel (x, y) in its quad, p = (x
+ * & 1) + 2 (y & 1), takes the quad's levels rank[p], rank[p] + 4, ...;
+ * the order its samples come in (gl-gpu msprobe taa's "order" lines) */
+u32 nv50_ms_a2c_mask(u32 samples, u32 alpha8, u32 x, u32 y)
+{
+    static const u8 rank[4] = { 0, 2, 3, 1 };
+    static const u8 ord2[4][2] = { { 1, 0 }, { 0, 1 }, { 0, 1 }, { 1, 0 } };
+    static const u8 ord4[4] = { 3, 0, 1, 2 };
+    static const u8 ord8[4][8] = { { 6, 2, 5, 1, 3, 7, 4, 0 }, { 5, 1, 6, 2, 4, 0, 7, 3 },
+                                   { 2, 6, 1, 5, 3, 7, 0, 4 }, { 1, 5, 2, 6, 4, 0, 3, 7 } };
+    u32 n = nv50_ms_level(samples), p = (x & 1u) + 2u * (y & 1u), k, c, i, m = 0;
+    if (alpha8 > 255) alpha8 = 255;
+    if (n < 2) return alpha8 >= 128 ? 1u : 0u;
+    k = (alpha8 * 4u * n + 128u) / 256u;
+    c = (k + 3u - rank[p]) / 4u;
+    for (i = 0; i < c; i++) m |= 1u << (n == 2 ? ord2[p][i] : n == 4 ? ord4[i] : ord8[p][i]);
+    return m;
+}
+
 /* the decision and its reason (msaa.h nv50_taa) */
 static u32 taa_eval(const struct nv50_taa_in *in, const char **why)
 {
