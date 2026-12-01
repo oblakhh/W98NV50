@@ -30,6 +30,11 @@
  * steep angle, measured as the stripes' contrast in bands of rows, and
  * the level the driver's settings force (`d3d8test aniso` runs only it).
  *
+ * `d3d8test draw`: D7, T9 and phase 6 without the parts that change the
+ * driver's settings (T3's Present pacing, T9's forced level) and without
+ * the full-screen exit, so that another 3D program can draw beside it
+ * (docs/testing.md 3.3).
+ *
  * Phase 6 (shader_tests): vertex shaders 1.1 (m4x4, a0.x, declaration
  * types and D3DVSD_CONST, oD0 saturation, oT0 into fixed-function
  * texturing, handle reuse, oFog, user clip planes in clip space), pixel
@@ -3647,6 +3652,7 @@ typedef IDirect3D8 *(WINAPI *CREATE8)(UINT);
 static void aniso_tests(void);
 static BOOL g_only_aniso;               /* "d3d8test aniso": the device, then aniso_tests() only */
 static BOOL g_only_limits;              /* "d3d8test limits": the device, then limit_tests() only */
+static BOOL g_no_settings;              /* "d3d8test draw": the driver's settings are not changed */
 
 static void tests(void)
 {
@@ -4336,7 +4342,12 @@ static void aniso_tests(void)
 
     /* forced by the driver's settings (nvset aniso, the tab): linear
      * minification becomes 16x, point minification stays; the HAL reads
-     * the settings at most every 250 ms */
+     * the settings at most every 250 ms; not in `d3d8test draw`, where
+     * another program's driver may draw under the same settings */
+    if (g_no_settings) {
+        say("info: aniso: the forced level not run (draw: the driver's settings stay)");
+        goto out;
+    }
     if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &saved, sizeof saved)) {
         say("SKIP aniso: forced level: nv50core.vxd's settings not reachable");
         goto out;
@@ -4888,9 +4899,11 @@ void WINAPI start(void)
     }
     if (lstrlenA(cl) >= 4 && lstrcmpiA(cl + lstrlenA(cl) - 4, "draw") == 0) {
         /* the drawing tests only: no Present pacing (it changes the
-         * driver's vsync settings) and no full-screen device, so that
+         * driver's vsync settings), no forced anisotropy (T9's second
+         * half sets the tab's level) and no full-screen device, so that
          * another program can draw beside it */
-        say("start: draw (D7 and phase 6 without T3's pacing and the full-screen exit)");
+        say("start: draw (D7 and phase 6 without T3's pacing, T9's forced level and the full-screen exit)");
+        g_no_settings = TRUE;
         tests();
         say("done: %d failure(s), %d known failure(s)", fails, fails_known);
         ExitProcess(fails != 0);
