@@ -168,6 +168,14 @@ included.
   channels with PGRAPH contexts switching for 2 minutes, no trap other
   than the injected ones; 1138 channel re-creates in the 1 h stress run
   (2026-11-01).
+- **Two 3D programs draw at the same time without a fault.** `gltest
+  scenes` (the OpenGL ICD on channel 3) three times in a row beside 21
+  runs of `d3d8test draw` (the Direct3D HAL on channel 2), next to GDI's
+  channel 1: 3 x 7040 and 21 x 280 checks, 0 failures, no FAULT line,
+  no warning or error in the VxD's log, no fence timeout. Each program
+  alone gives the same counts, and their log lines interleave, so the
+  two drew at once (the reference VM, card B, 2026-12-01, `docs/testing.md`
+  3.3).
 - **A PGRAPH trap stalls PGRAPH until it is acknowledged.** Without an
   interrupt handler a 2D DATA_ERROR (0x38, `docs/hw/2d.md`) stalls
   everything until nv50.drv's 2 s wait runs out; the core's FENCE_WAIT

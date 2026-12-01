@@ -655,11 +655,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   Closes when: it is built with its scene and `caps.c` row, or recorded
   as not planned. Evidence: `gl/design.md` 13; `docs/compat.md` "The
   OpenGL programs at GL 1.4.0".
-- **To verify: two 3D contexts under load at once.** A GL program and a
-  Direct3D program drawing at the same time (two channels, two PGRAPH
-  contexts switching) are on record only with test loads (four channels
-  for two minutes). Closes when: `gltest` beside `d3d8test`, or a game
-  beside 3DMark, runs clean. Evidence: `docs/hw/bringup.md`.
 
 ## Driver tab
 
@@ -809,16 +804,6 @@ known of each is there and in `docs/ddi/runtime.md`.
   at 32 bpp or another resolution are not run. Closes when: one run
   reads the CPU test's message and runs the IQ tests, in
   `docs/compat.md` "3DMark2000 v1.1".
-- **The UT2003 demo stops at start-up on the test PC's new board**
-  (2026-11-28): after the Direct3D device is made, DirectInput's mouse
-  answers `SetCooperativeLevel` with `E_NOTIMPL` and the game ends with
-  "Couldn't set cooperative level". The mouse is a USB HID device on a
-  third-party USB stack, with no PS/2 mouse in Windows. Not known
-  whether every DirectInput mouse fails there (another DirectInput game,
-  a PS/2 mouse, `dxdiag`'s input page would tell). Closes when: the
-  cause is found and the demo starts, recorded in `docs/compat.md`
-  "Unreal Tournament 2003 demo (v2206)". Evidence:
-  `docs/reference-setup.md` 4.
 - **The UT2003 demo's drops in play** (Direct3D) were seen by hand
   (2026-11-07), not measured; the benchmarks run smoothly. Needs hands
   on the keyboard. Closes when: a played match with the HAL's flip

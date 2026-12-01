@@ -167,18 +167,19 @@ install/BAREMETAL.md section 2 has the generic advice for users.
   answered WINOLDAP's question at the screen (the previous board,
   2026-11-15; Windows' behaviour, environment.md 5.9).
 - **Restarts**: on the previous board restarts hung and needed a reset
-  by hand (2026-11-18 and later); a restart on this board through the
-  agent or `tools/remote/winupdate.sh` is not tried (2026-11-28).
-- **The UT2003 demo stops at start-up on this board** (2026-11-28,
-  before any restart into a newer driver): its `System\UT2003.log`
+  by hand (2026-11-18 and later). On this board a restart through
+  `tools/remote/winupdate.sh` comes back clean (2026-11-29).
+- **The UT2003 demo stopped at start-up with the first mouse on this
+  board** (2026-11-28): its `System\UT2003.log`
   ends with the Direct3D device made ("will use hardware vertex
   processing"), then `E_NOTIMPL`, "Couldn't set cooperative level",
   "Critical: UWindowsViewport::OpenWindow". The failing call is
   WinDrv.dll's DirectInput mouse (`GUID_SysMouse`)
   `SetCooperativeLevel(DISCL_NONEXCLUSIVE | DISCL_FOREGROUND)` (read
   with `objdump` in the demo's WinDrv.dll): DirectInput's mouse, not
-  the display driver; the mouse is a USB HID device on the third-party
-  USB stack above (docs/open-points.md, "Applications").
+  the display driver. The cause was that mouse's USB driver: with
+  another mouse the demo starts and rcagent drives the mouse again
+  (the owner, 2026-11-30).
 
 **The previous board** (Gigabyte GA-H55M-UD2H, Award BIOS F11, an Intel
 Core i3 540 (Clarkdale, 2 cores, 3.06 GHz; its own graphics off), 4 GB;
