@@ -177,8 +177,8 @@ const struct nv50_settings *glv_settings(int now)
     nv50_settings_clamp(&s);
     if (state != 1 || s.gen != cur.gen)
         glv_log("settings gen %lu: vsync %lu (0 application, 1 on, 2 off), frame limit %lu fps (0 none), anisotropy %lu "
-                "(0 application), fsaa %lu (0 application)", (DWORD)s.gen, (DWORD)s.vsync, (DWORD)s.fps_max, (DWORD)s.aniso,
-                (DWORD)s.fsaa);
+                "(0 application), fsaa %lu (0 application), taa %s", (DWORD)s.gen, (DWORD)s.vsync, (DWORD)s.fps_max,
+                (DWORD)s.aniso, (DWORD)s.fsaa, s.flags & NV50_FLAG_TAA ? "on" : "off");
     cur = s;
     state = 1;
     return &cur;

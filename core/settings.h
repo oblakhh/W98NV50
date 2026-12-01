@@ -27,12 +27,13 @@
 #define NV50_SETTING_FAN_MODE   (1u << 3)
 #define NV50_SETTING_FAN_FIXED  (1u << 4)
 #define NV50_SETTING_PRIMARY    (1u << 5)   /* API 9: was OUTPUT */
-#define NV50_SETTING_RESERVED   (1u << 6)   /* gamma[] or flags */
+#define NV50_SETTING_RESERVED   (1u << 6)   /* gamma[] (flags until 2026-12-01) */
 #define NV50_SETTING_SECONDARY  (1u << 7)   /* API 9 */
 #define NV50_SETTING_SCALE2     (1u << 8)   /* API 9 */
 #define NV50_SETTING_ANISO      (1u << 9)   /* T9 */
 #define NV50_SETTING_FSAA       (1u << 10)  /* T10 */
 #define NV50_SETTING_FPS_MAX    (1u << 11)  /* T3, 2026-11-10 */
+#define NV50_SETTING_FLAGS      (1u << 12)  /* the NV50_FLAG_* switches (docs/plans/transparency-aa-plan.md TD9) */
 #define NV50_SETTING_DISPLAY    (NV50_SETTING_SCALE1 | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2)
 
 /* Every field at its default, gen 0. */
@@ -46,7 +47,8 @@ void nv50_settings_defaults(struct nv50_settings *s);
  * (1 is the application's choice, 0; 6 -> 4, 99 -> 16), fsaa likewise
  * inside 2..8 (1 -> 0, 3 -> 2, 99 -> 8), fps_max 0 (none) or inside
  * 15..200 down to a step of 5 (1 -> 15, 33 -> 30, 999 -> 200), the retired
- * fps_div to 1, the reserved fields to 0. gen is left alone. Returns
+ * fps_div to 1, the flags it does not know (outside NV50_FLAGS_KNOWN)
+ * cleared, the reserved fields (gamma[]) to 0. gen is left alone. Returns
  * the NV50_SETTING_* bits of the fields it changed. */
 u32 nv50_settings_clamp(struct nv50_settings *s);
 
@@ -60,14 +62,14 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
 /* The registry form (docs/history/plans/drivertab-plan.md T2):
  * HKLM\NV50_SETTINGS_KEY holds one DWORD value per stored field, named like
  * the field ("scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary",
- * "secondary", "scale2", "aniso", "fsaa", "fps_max"; API 9: the "scale" and "output" values of API 8
+ * "secondary", "scale2", "aniso", "fsaa", "fps_max", "flags"; API 9: the "scale" and "output" values of API 8
  * are no longer read, so the display starts from the policy's defaults).
  * nv50core.vxd reads them at load (a value that is absent or not a number
  * keeps its default; then the whole set is clamped) and writes all of them
- * after every SETTINGS_SET that changed a value. gen, gamma[] and flags are
- * not stored. */
+ * after every SETTINGS_SET that changed a value. gen and gamma[] are not
+ * stored. */
 #define NV50_SETTINGS_KEY   "Software\\nvlegacy\\nv50"
-#define NV50_SETTINGS_NREG  11u
+#define NV50_SETTINGS_NREG  12u
 
 /* The i-th stored value (0 .. NV50_SETTINGS_NREG - 1): its name, and its
  * NV50_SETTING_* bit in *bit (may be NULL); NULL past the end. */

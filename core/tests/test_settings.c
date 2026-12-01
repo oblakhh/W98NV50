@@ -5,7 +5,8 @@
  * flags, and the take-point counting nv50hal.dll's Flip uses; plus the
  * API 8/9 layouts (API 9: the display policy's primary, secondary and
  * per-port scaling in output's and two reserved slots; aniso, fsaa and
- * fps_max in the reserved slots since). No hardware, no fake card. */
+ * fps_max in the reserved slots since, flags a bit set of switches since
+ * 2026-12-01). No hardware, no fake card. */
 #include "testcore.h"
 #include "settings.h"
 
@@ -115,9 +116,26 @@ static void test_clamp(void)
     CHECK_EQ(s.vsync, NV50_VSYNC_APP);
     /* the reserved fields go to 0 */
     s = d;
-    s.gamma[1] = 140; s.flags = 1;
+    s.gamma[1] = 140;
     CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_RESERVED);
     CHECK_EQ(s.gamma[1], 0);
+    /* flags (docs/plans/transparency-aa-plan.md TD9): the known switches
+     * stay, the others are cleared */
+    CHECK_EQ(NV50_FLAG_TAA, 1);
+    CHECK_EQ(NV50_FLAGS_KNOWN, NV50_FLAG_TAA);
+    CHECK_EQ(NV50_SETTING_FLAGS, 1u << 12);
+    s = d;
+    s.flags = NV50_FLAG_TAA;
+    CHECK_EQ(nv50_settings_clamp(&s), 0);
+    CHECK_EQ(s.flags, NV50_FLAG_TAA);
+    s.flags = 0xfffffffeu;
+    CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FLAGS);
+    CHECK_EQ(s.flags, 0);
+    s.flags = 0x80000001u;
+    CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FLAGS);
+    CHECK_EQ(s.flags, NV50_FLAG_TAA);
+    s.flags = 2; s.gamma[0] = 1;
+    CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FLAGS | NV50_SETTING_RESERVED);
     CHECK_EQ(s.flags, 0);
     /* the frame limit (T3, 2026-11-10): 0 (none) or 15..200 fps in steps
      * of 5; below 15 to 15, above 200 to 200, else down to the step */
@@ -188,16 +206,17 @@ static void test_store(void)
     CHECK_EQ(nv50_settings_store(&cur, &in, NULL), 0);
     CHECK_EQ(cur.gen, 1);
     /* out of range: clamped, reported, stored clamped */
-    in.fps_max = 999; in.fan_fixed = 400; in.flags = 3;
+    in.fps_max = 999; in.fan_fixed = 400; in.flags = 3; in.gamma[2] = 9;
     m = nv50_settings_store(&cur, &in, &c);
-    CHECK_EQ(m, NV50_SETTING_FPS_MAX | NV50_SETTING_FAN_FIXED);
-    CHECK_EQ(c, NV50_SETTING_FPS_MAX | NV50_SETTING_FAN_FIXED | NV50_SETTING_RESERVED);
+    CHECK_EQ(m, NV50_SETTING_FPS_MAX | NV50_SETTING_FAN_FIXED | NV50_SETTING_FLAGS);
+    CHECK_EQ(c, NV50_SETTING_FPS_MAX | NV50_SETTING_FAN_FIXED | NV50_SETTING_FLAGS | NV50_SETTING_RESERVED);
     CHECK_EQ(cur.fps_max, 200);
     CHECK_EQ(cur.fan_fixed, 100);
-    CHECK_EQ(cur.flags, 0);
+    CHECK_EQ(cur.flags, NV50_FLAG_TAA);
+    CHECK_EQ(cur.gamma[2], 0);
     CHECK_EQ(cur.gen, 2);
     /* a value clamped to what is stored already changes nothing */
-    in.fps_max = 200; in.fan_fixed = 100; in.flags = 0;
+    in.fps_max = 200; in.fan_fixed = 100; in.flags = NV50_FLAG_TAA; in.gamma[2] = 0;
     in.primary = 7;                     /* unknown port -> 1, which it is */
     m = nv50_settings_store(&cur, &in, &c);
     CHECK_EQ(m, 0);
@@ -237,6 +256,17 @@ static void test_store(void)
     CHECK_EQ(m, NV50_SETTING_FPS_MAX);
     CHECK_EQ(cur.fps_max, 0);
     CHECK_EQ(cur.gen, 4);
+    /* the switch alone: off, then on again */
+    in.flags = 0;
+    m = nv50_settings_store(&cur, &in, &c);
+    CHECK_EQ(m, NV50_SETTING_FLAGS);
+    CHECK_EQ(c, NV50_SETTING_FPS_DIV);  /* in.fps_div is still 3 */
+    CHECK_EQ(cur.flags, 0);
+    CHECK_EQ(cur.gen, 5);
+    in.flags = NV50_FLAG_TAA;
+    CHECK_EQ(nv50_settings_store(&cur, &in, NULL), NV50_SETTING_FLAGS);
+    CHECK_EQ(cur.flags, NV50_FLAG_TAA);
+    CHECK_EQ(cur.gen, 6);
     /* gen wraps past 0 */
     cur.gen = 0xffffffffu;
     in.fan_fixed = 41;
@@ -248,12 +278,12 @@ static void test_store(void)
  * once, and a load as the VxD does it (defaults, the values found, clamp). */
 static void test_reg_map(void)
 {
-    static const char *const names[11] = { "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary",
-                                           "scale2", "aniso", "fsaa", "fps_max" };
+    static const char *const names[12] = { "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary",
+                                           "scale2", "aniso", "fsaa", "fps_max", "flags" };
     struct nv50_settings s, d;
-    u32 i, bit, all = 0, bits[11];
+    u32 i, bit, all = 0, bits[12];
     u32 *f;
-    CHECK_EQ(NV50_SETTINGS_NREG, 11);
+    CHECK_EQ(NV50_SETTINGS_NREG, 12);
     CHECK(strcmp(NV50_SETTINGS_KEY, "Software\\nvlegacy\\nv50") == 0);
     nv50_settings_defaults(&s);
     for (i = 0; i < NV50_SETTINGS_NREG; i++) {
@@ -266,14 +296,14 @@ static void test_reg_map(void)
         bits[i] = bit;
         f = nv50_settings_reg_field(&s, i);
         CHECK(f != NULL);
-        /* the field sits inside the struct, past gen, not in gamma[] or flags */
+        /* the field sits inside the struct, past gen, not in gamma[] */
         CHECK((u8 *)f >= (u8 *)&s.scale1 && (u8 *)f <= (u8 *)&s.fps_max);
-        CHECK(!((u8 *)f >= (u8 *)&s.gamma[0] && (u8 *)f <= (u8 *)&s.flags));
+        CHECK(!((u8 *)f >= (u8 *)&s.gamma[0] && (u8 *)f <= (u8 *)&s.gamma[2]));
         CHECK(nv50_settings_reg_name(i, NULL) == n);
     }
     CHECK_EQ(all, NV50_SETTING_SCALE1 | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
                       NV50_SETTING_FAN_FIXED | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2 |
-                      NV50_SETTING_ANISO | NV50_SETTING_FSAA | NV50_SETTING_FPS_MAX);
+                      NV50_SETTING_ANISO | NV50_SETTING_FSAA | NV50_SETTING_FPS_MAX | NV50_SETTING_FLAGS);
     CHECK(nv50_settings_reg_name(NV50_SETTINGS_NREG, &bit) == NULL);
     CHECK(nv50_settings_reg_field(&s, NV50_SETTINGS_NREG) == NULL);
     /* each name names its field: a distinct value per field comes back by name */
@@ -288,6 +318,7 @@ static void test_reg_map(void)
     CHECK(nv50_settings_reg_field(&s, 8) == &s.aniso && bits[8] == NV50_SETTING_ANISO);
     CHECK(nv50_settings_reg_field(&s, 9) == &s.fsaa && bits[9] == NV50_SETTING_FSAA);
     CHECK(nv50_settings_reg_field(&s, 10) == &s.fps_max && bits[10] == NV50_SETTING_FPS_MAX);
+    CHECK(nv50_settings_reg_field(&s, 11) == &s.flags && bits[11] == NV50_SETTING_FLAGS);
     /* a load: four values found (one out of range), four absent */
     nv50_settings_defaults(&d);
     nv50_settings_defaults(&s);
@@ -295,7 +326,9 @@ static void test_reg_map(void)
     *nv50_settings_reg_field(&s, 2) = 9;
     *nv50_settings_reg_field(&s, 5) = 2;
     *nv50_settings_reg_field(&s, 6) = NV50_SECONDARY_ON;
-    CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FPS_DIV);
+    *nv50_settings_reg_field(&s, 11) = 0x11;   /* the switch and an unknown bit */
+    CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FPS_DIV | NV50_SETTING_FLAGS);
+    CHECK_EQ(s.flags, NV50_FLAG_TAA);
     CHECK_EQ(s.scale1, NV50_SCALE_FULL);
     CHECK_EQ(s.fps_div, 1);
     CHECK_EQ(s.primary, 2);

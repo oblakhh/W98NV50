@@ -52,8 +52,8 @@ header is the documentation of each call's arguments, and its version
 history lists every compatible addition within 9 (new calls such as
 BO_OWN and BO_STATS, which an older VxD answers with
 ERROR_NOT_SUPPORTED; new flags such as `NV50_BO_FLAG_COMPRESS`; the
-settings `aniso`, `fsaa` (clamped to 0, 2, 4 or 8) and `fps_max` in
-what were reserved words of
+settings `aniso`, `fsaa` (clamped to 0, 2, 4 or 8), `fps_max` and the
+switches of `flags` (`NV50_FLAG_TAA`) in what were reserved words of
 `struct nv50_settings`).
 `docs/architecture.md` section 3 explains the call families. `make
 watcom-check` compiles every api.h structure with GCC, Open Watcom (32-

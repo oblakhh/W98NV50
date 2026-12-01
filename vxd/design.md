@@ -150,7 +150,8 @@ The user settings are `struct nv50_settings` (api.h, 64 bytes; model in
 
 - At load it reads one DWORD per field, named like the field (`scale1`,
   `vsync`, `fps_div`, `fan_mode`, `fan_fixed`, `primary`, `secondary`,
-  `scale2`, `aniso`, `fsaa`, `fps_max`; a decimal string is taken too)
+  `scale2`, `aniso`, `fsaa`, `fps_max`, `flags`; a decimal string is
+  taken too)
   through VMM's `_RegOpenKey`/`_RegQueryValueEx`, takes the defaults of
   `core/settings.c` for what is absent and clamps; one `settings: <name>
   <value> (registry | default | ...)` line each. No INF writes defaults:
@@ -162,9 +163,10 @@ The user settings are `struct nv50_settings` (api.h, 64 bytes; model in
   (a fan floor below the VBIOS's minimum is raised to it).
 - Readers: nv50.drv (the display policy, at DriverInit, before every
   native set and on its settings escape), nv50hal.dll (vsync, frame
-  limit, anisotropy, FSAA, at every flip chain and context and at most
-  every 250 ms while running), nv50gl.dll (the same four, per context), the VxD itself (the
-  fan).
+  limit, anisotropy, FSAA, the transparency antialiasing switch of
+  `flags`, at every flip chain and context and at most every 250 ms
+  while running), nv50gl.dll (the same five, per context), the VxD
+  itself (the fan).
 - **MODES**: after a successful MODE_LIST the VxD writes the primary
   screen's refresh rates into the display class key's `MODES\bpp\w,h`
   values, which Display Properties' refresh box shows

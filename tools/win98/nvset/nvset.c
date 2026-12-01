@@ -35,6 +35,12 @@
  *                              samples a pixel, from the next full-screen
  *                              game (or device reset), GL window or window
  *                              size on; or the application's choice
+ *   NVSET taa on|off           transparency antialiasing: alpha-tested
+ *                              draws into a target with samples (forced
+ *                              fsaa, a DX8 multisample type, a GL pixel
+ *                              format's samples) get alpha to coverage,
+ *                              within 250 ms in a running game; off by
+ *                              default (docs/plans/transparency-aa-plan.md)
  *   NVSET reset                every setting back to its default
  *   NVSET mode                 the desktop's mode now (width, height, bits
  *                              a pixel, refresh)
@@ -238,6 +244,7 @@ static void show_fan(HANDLE h)
 static void show(const char *what, const struct nv50_settings *s)
 {
     char an[16], fs[16], fp[16];
+    const char *taa = s->flags & NV50_FLAG_TAA ? "on" : "off";
     if (s->fps_max) wsprintfA(fp, "%lu", (DWORD)s->fps_max);
     else lstrcpyA(fp, "none");
     if (s->aniso) wsprintfA(an, "%lux", (DWORD)s->aniso);
@@ -245,9 +252,9 @@ static void show(const char *what, const struct nv50_settings *s)
     if (s->fsaa) wsprintfA(fs, "%lux", (DWORD)s->fsaa);
     else lstrcpyA(fs, "app");
     say("%s gen %lu: primary port %lu, secondary %s, scaling port 1 %s port 2 %s, vsync %s, fps %s, fan %s (fixed %lu %%), "
-        "aniso %s, fsaa %s", what, (DWORD)s->gen, (DWORD)s->primary, name_of(onoff_names, 2, s->secondary),
+        "aniso %s, fsaa %s, taa %s", what, (DWORD)s->gen, (DWORD)s->primary, name_of(onoff_names, 2, s->secondary),
         name_of(scale_names, 4, s->scale1), name_of(scale_names, 4, s->scale2), name_of(vsync_names, 3, s->vsync),
-        fp, name_of(fan_names, 3, s->fan_mode), (DWORD)s->fan_fixed, an, fs);
+        fp, name_of(fan_names, 3, s->fan_mode), (DWORD)s->fan_fixed, an, fs, taa);
 }
 
 static void usage(void)
@@ -255,7 +262,7 @@ static void usage(void)
     say("usage: NVSET [show | reset | rescan | vsync app|on|off | fps none|15..200 |");
     say("              scale1 centre|full|aspect | scale2 ... |");
     say("              primary 1|2 | secondary on|off | fan [auto|fixed N|vbios] | aniso app|2|4|8|16 |");
-    say("              fsaa app|2|4|8 | mode [WxH[xBPP][@HZ]]] ...");
+    say("              fsaa app|2|4|8 | taa on|off | mode [WxH[xBPP][@HZ]]] ...");
 }
 
 /* "centre", "center", "none", "full", "aspect" (or 1..3) -> NV50_SCALE_*, -1 */
@@ -354,6 +361,8 @@ void __stdcall start(void)
             want.fsaa = NV50_FSAA_APP;
         } else if (lstrcmpiA(k, "fsaa") == 0 && ((v = number(val)) == 2 || v == 4 || v == 8)) {
             want.fsaa = (u32)v;
+        } else if (lstrcmpiA(k, "taa") == 0 && (v = choice(val, onoff_names, 2)) >= 0) {
+            want.flags = v ? want.flags | NV50_FLAG_TAA : want.flags & ~NV50_FLAG_TAA;
         } else if (lstrcmpiA(k, "fan") == 0 && (v = choice(val, fan_names, 3)) >= 0) {
             want.fan_mode = (u32)v;
             if (v == (int)NV50_FAN_FIXED && i + 2 < argc && number(argv[i + 2]) >= 0) {

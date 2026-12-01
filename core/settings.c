@@ -63,7 +63,7 @@ u32 nv50_settings_clamp(struct nv50_settings *s)
     if (fsaa_level(s->fsaa) != s->fsaa) { s->fsaa = fsaa_level(s->fsaa); m |= NV50_SETTING_FSAA; }
     for (i = 0; i < 3; i++)
         if (s->gamma[i]) { s->gamma[i] = 0; m |= NV50_SETTING_RESERVED; }
-    if (s->flags) { s->flags = 0; m |= NV50_SETTING_RESERVED; }
+    if (s->flags & ~NV50_FLAGS_KNOWN) { s->flags &= NV50_FLAGS_KNOWN; m |= NV50_SETTING_FLAGS; }
     return m;
 }
 
@@ -87,6 +87,7 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
     if (cur->aniso != old.aniso) m |= NV50_SETTING_ANISO;
     if (cur->fsaa != old.fsaa) m |= NV50_SETTING_FSAA;
     if (cur->fps_max != old.fps_max) m |= NV50_SETTING_FPS_MAX;
+    if (cur->flags != old.flags) m |= NV50_SETTING_FLAGS;
     /* the reserved fields are 0 on both sides after a clamp */
     cur->gen = old.gen;
     if (m) {
@@ -98,12 +99,13 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
 
 /* in the order the VxD logs them */
 static const char *const reg_names[NV50_SETTINGS_NREG] = {
-    "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary", "scale2", "aniso", "fsaa", "fps_max"
+    "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary", "scale2", "aniso", "fsaa", "fps_max",
+    "flags"
 };
 static const u32 reg_bits[NV50_SETTINGS_NREG] = {
     NV50_SETTING_SCALE1, NV50_SETTING_VSYNC, NV50_SETTING_FPS_DIV, NV50_SETTING_FAN_MODE, NV50_SETTING_FAN_FIXED,
     NV50_SETTING_PRIMARY, NV50_SETTING_SECONDARY, NV50_SETTING_SCALE2, NV50_SETTING_ANISO, NV50_SETTING_FSAA,
-    NV50_SETTING_FPS_MAX
+    NV50_SETTING_FPS_MAX, NV50_SETTING_FLAGS
 };
 
 const char *nv50_settings_reg_name(u32 i, u32 *bit)
@@ -127,6 +129,7 @@ u32 *nv50_settings_reg_field(struct nv50_settings *s, u32 i)
     case 8: return &s->aniso;
     case 9: return &s->fsaa;
     case 10: return &s->fps_max;
+    case 11: return &s->flags;
     default: return NULL;
     }
 }

@@ -135,4 +135,65 @@ u32 nv50_fsaa_cost(u32 w, u32 h, u32 bpp, u32 samples, u32 stencil, u32 buffers)
  * (down to 1, which always fits) */
 u32 nv50_fsaa_fit(u32 w, u32 h, u32 bpp, u32 samples, u32 stencil, u32 buffers, u32 budget);
 
+/* Transparency antialiasing (docs/plans/transparency-aa-plan.md TD1-TD12):
+ * while the switch (api.h NV50_FLAG_TAA) is on, an alpha-tested draw into
+ * a target rasterized by samples gets the 3D engine's alpha to coverage
+ * (MULTISAMPLE_CTRL bit 0), so that a cutout's edge covers samples by its
+ * alpha. One rule for nv50hal.dll (hal32/d3d/draw.c emit_rs) and
+ * nv50gl.dll (gl/hwstate.c), in GL's numbers: the comparison is
+ * NV50_3D_ALPHA_TEST_FUNC_* (GL_NEVER 0x200 .. GL_ALWAYS 0x207, the HAL's
+ * gl_cmp makes them), the reference a 16-bit fraction (Direct3D's
+ * ALPHAREF x 257, GL's clamped float x 65535 rounded). It applies when
+ *   - the switch is on and the application's alpha test is on,
+ *   - the draw is the application's primitive (not gl/'s meta quads, not
+ *     the HAL's z pass),
+ *   - the target has more than one sample and MULTISAMPLE_ENABLE is 1
+ *     (never at 1x, TD5 and TD6),
+ *   - the application's own alpha to coverage and alpha to one are off
+ *     (GL 1.3 4.1.3's operations),
+ *   - the function is GREATER or GEQUAL (TD4) and the reference inside
+ *     NV50_TAA_REF_LO..NV50_TAA_REF_HI inclusive (TD3: 1/4 to 3/4),
+ *   - blending is off or ONE, ZERO with ADD (TD1), or, with the variant's
+ *     NV50_TAA_VARIANT_BLEND, any blending whose factors do not read the
+ *     source alpha (TR3).
+ * Callers fill the structure field by field (CLAUDE.md rule 2). */
+#define NV50_TAA_A2C    1u      /* MULTISAMPLE_CTRL ALPHA_TO_COVERAGE */
+#define NV50_TAA_TEST   2u      /* ALPHA_TEST_ENABLE 1 */
+#define NV50_TAA_REF_LO 0x4000u /* TD3: 1/4 of 0xffff (ALPHAREF 64 = 0x4040, GL 0.25 = 0x4000) */
+#define NV50_TAA_REF_HI 0xc000u /* 3/4 (ALPHAREF 191 = 0xbfbf, GL 0.75 = 0xbfff) */
+
+/* TD11: the registry DWORD TaaVariant, for the A/B of TA5 */
+#define NV50_TAA_VARIANT_DEFAULT 0u     /* the default of TD2 */
+#define NV50_TAA_VARIANT_KEEP    1u     /* the alpha test stays on beside alpha to coverage */
+#define NV50_TAA_VARIANT_REPLACE 2u     /* alpha to coverage instead of the alpha test */
+#define NV50_TAA_VARIANT_MASK    0xfu
+#define NV50_TAA_VARIANT_BLEND   0x10u  /* also under blending whose factors do not read the source alpha */
+#define NV50_TAA_DEFAULT         NV50_TAA_VARIANT_REPLACE   /* TD2: until the owner picks (TA5) */
+
+struct nv50_taa_in {
+    u32 on;                     /* the setting's NV50_FLAG_TAA */
+    u32 variant;                /* NV50_TAA_VARIANT_* (TaaVariant) */
+    u32 samples;                /* the bound target's samples a pixel (1, 2, 4, 8) */
+    u32 ms_enable;              /* MULTISAMPLE_ENABLE as the caller emits it */
+    u32 alpha_test;             /* the application's alpha test enable */
+    u32 func;                   /* NV50_3D_ALPHA_TEST_FUNC_* */
+    u32 ref16;                  /* the reference, 0..0xffff */
+    u32 blend_plain;            /* blending off, or ONE, ZERO with ADD on both colour and alpha */
+    u32 blend_reads_src_alpha;  /* a factor reads the source alpha (SRC_ALPHA, ONE_MINUS_SRC_ALPHA,
+                                 * SRC_ALPHA_SATURATE on either side) */
+    u32 app_ms_ops;             /* GL: the application's alpha to coverage or alpha to one in effect */
+    u32 driver_pass;            /* a pass of the driver's own (gl/ meta, the HAL's z pass) */
+};
+
+/* What to emit: NV50_TAA_TEST alone (the application's test as it is),
+ * NV50_TAA_A2C | NV50_TAA_TEST (the "keep" variant), NV50_TAA_A2C (the
+ * "replace" variant), or 0 (no alpha test, nothing to do). */
+u32 nv50_taa(const struct nv50_taa_in *in);
+/* The same decision in words for the log lines of TD10: "alpha to
+ * coverage, the test kept", "... replaced", or "not taken (<why>)"; "no
+ * alpha test" when there is none. A static string. */
+const char *nv50_taa_why(const struct nv50_taa_in *in);
+/* "NEVER" .. "ALWAYS" for an NV50_3D_ALPHA_TEST_FUNC_* value, "?" else */
+const char *nv50_taa_func_name(u32 func);
+
 #endif

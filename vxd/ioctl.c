@@ -465,9 +465,9 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
         changed = nv50_settings_store(&v->settings, &in, &clamped);
         clamped |= fan;
         os_info("settings: SET gen %u: primary port %u, secondary %s, scaling %u/%u, vsync %u, frame limit %u fps "
-                "(0 none), fan mode %u at %u %%, anisotropy %u, fsaa %u (changed %x, clamped %x)", s->gen, s->primary,
-                s->secondary ? "on" : "off", s->scale1, s->scale2, s->vsync, s->fps_max, s->fan_mode, s->fan_fixed,
-                s->aniso, s->fsaa, changed, clamped);
+                "(0 none), fan mode %u at %u %%, anisotropy %u, fsaa %u, taa %s (changed %x, clamped %x)", s->gen,
+                s->primary, s->secondary ? "on" : "off", s->scale1, s->scale2, s->vsync, s->fps_max, s->fan_mode,
+                s->fan_fixed, s->aniso, s->fsaa, s->flags & NV50_FLAG_TAA ? "on" : "off", changed, clamped);
         if (changed) vxd_settings_save(v);
         if (v->open && (changed & (NV50_SETTING_FAN_MODE | NV50_SETTING_FAN_FIXED)))
             nv50_therm_set_mode(c, s->fan_mode, s->fan_fixed);

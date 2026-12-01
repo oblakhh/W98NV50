@@ -4,8 +4,9 @@
  * modes, the PTE kinds, surface sizes, the sample positions, the triangle
  * coverage the conformance scenes expect, the 2D blit parameters of the
  * resolve (nv50_blit_eng2d's formulas, the two-pass 8x decomposition) and
- * of the replication upload, and the video memory cost table. No
- * hardware, no fake card. */
+ * of the replication upload, the video memory cost table, and the
+ * transparency antialiasing decision (docs/plans/transparency-aa-plan.md
+ * TD1-TD12). No hardware, no fake card. */
 #include "testcore.h"
 #include "msaa.h"
 #include "hw/nv50_2d.h"
@@ -336,6 +337,137 @@ static void test_cost(void)
     CHECK(nv50_fsaa_cost(4096, 4096, 64, 8, 1, 8) == 0xffffffffu);
 }
 
+/* nv50_taa (docs/plans/transparency-aa-plan.md TD1-TD6, TD11): a draw that
+ * takes it, then every condition that stops it, one at a time */
+static void taa_base(struct nv50_taa_in *in)
+{
+    in->on = 1;
+    in->variant = NV50_TAA_VARIANT_DEFAULT;
+    in->samples = 4;
+    in->ms_enable = 1;
+    in->alpha_test = 1;
+    in->func = NV50_3D_ALPHA_TEST_FUNC_GEQUAL;
+    in->ref16 = 128u * 257u;
+    in->blend_plain = 1;
+    in->blend_reads_src_alpha = 0;
+    in->app_ms_ops = 0;
+    in->driver_pass = 0;
+}
+
+static void test_taa(void)
+{
+    static const u32 lv[4] = { 1, 2, 4, 8 };
+    /* Direct3D's ALPHAREF (x 257) and GL's floats (x 65535 rounded): the
+     * band is 1/4..3/4 inclusive (TD3) */
+    static const u32 ref8[7] = { 0, 63, 64, 128, 191, 192, 255 };
+    static const u32 ref8_in[7] = { 0, 0, 1, 1, 1, 0, 0 };
+    struct nv50_taa_in in;
+    u32 i, f;
+    CHECK_EQ(NV50_TAA_DEFAULT, NV50_TAA_VARIANT_REPLACE);       /* TD2 until TA5 */
+    taa_base(&in);
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
+    CHECK(strcmp(nv50_taa_why(&in), "alpha to coverage, the test replaced") == 0);
+    in.variant = NV50_TAA_VARIANT_REPLACE;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
+    in.variant = NV50_TAA_VARIANT_KEEP;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_TEST);
+    CHECK(strcmp(nv50_taa_why(&in), "alpha to coverage, the test kept") == 0);
+    in.variant = NV50_TAA_VARIANT_KEEP | NV50_TAA_VARIANT_BLEND;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_TEST);
+    /* no alpha test: nothing, whatever else */
+    taa_base(&in);
+    in.alpha_test = 0;
+    CHECK_EQ(nv50_taa(&in), 0);
+    CHECK(strcmp(nv50_taa_why(&in), "no alpha test") == 0);
+    in.on = 0;
+    CHECK_EQ(nv50_taa(&in), 0);
+    /* the switch off (TD8) */
+    taa_base(&in);
+    in.on = 0;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
+    CHECK(strcmp(nv50_taa_why(&in), "not taken (the switch is off)") == 0);
+    /* the sample counts: never at 1x (TD6) */
+    for (i = 0; i < 4; i++) {
+        taa_base(&in);
+        in.samples = lv[i];
+        CHECK_EQ(nv50_taa(&in), lv[i] > 1 ? NV50_TAA_A2C : NV50_TAA_TEST);
+        in.ms_enable = 0;               /* TD5 */
+        CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
+    }
+    taa_base(&in);
+    in.samples = 1;
+    CHECK(strcmp(nv50_taa_why(&in), "not taken (one sample)") == 0);
+    in.samples = 4;
+    in.ms_enable = 0;
+    CHECK(strcmp(nv50_taa_why(&in), "not taken (multisampling off)") == 0);
+    /* the eight functions: GREATER and GEQUAL only (TD4) */
+    for (f = NV50_3D_ALPHA_TEST_FUNC_NEVER; f <= NV50_3D_ALPHA_TEST_FUNC_ALWAYS; f++) {
+        taa_base(&in);
+        in.func = f;
+        CHECK_EQ(nv50_taa(&in), f == NV50_3D_ALPHA_TEST_FUNC_GREATER || f == NV50_3D_ALPHA_TEST_FUNC_GEQUAL
+                                    ? NV50_TAA_A2C : NV50_TAA_TEST);
+    }
+    CHECK(strcmp(nv50_taa_func_name(NV50_3D_ALPHA_TEST_FUNC_GEQUAL), "GEQUAL") == 0);
+    CHECK(strcmp(nv50_taa_func_name(NV50_3D_ALPHA_TEST_FUNC_NEVER), "NEVER") == 0);
+    CHECK(strcmp(nv50_taa_func_name(NV50_3D_ALPHA_TEST_FUNC_ALWAYS), "ALWAYS") == 0);
+    CHECK(strcmp(nv50_taa_func_name(0x1ff), "?") == 0);
+    CHECK(strcmp(nv50_taa_func_name(0x208), "?") == 0);
+    taa_base(&in);
+    in.func = NV50_3D_ALPHA_TEST_FUNC_LESS;
+    CHECK(strcmp(nv50_taa_why(&in), "not taken (the function is not GREATER or GEQUAL)") == 0);
+    /* the reference band (TD3) */
+    for (i = 0; i < 7; i++) {
+        taa_base(&in);
+        in.ref16 = ref8[i] * 257u;
+        CHECK_EQ(nv50_taa(&in), ref8_in[i] ? NV50_TAA_A2C : NV50_TAA_TEST);
+        in.func = NV50_3D_ALPHA_TEST_FUNC_GREATER;
+        CHECK_EQ(nv50_taa(&in), ref8_in[i] ? NV50_TAA_A2C : NV50_TAA_TEST);
+    }
+    taa_base(&in);
+    in.ref16 = (u32)(0.25 * 65535.0 + 0.5);     /* GL 0.25: in */
+    CHECK_EQ(in.ref16, 0x4000);
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
+    in.ref16 = (u32)(0.75 * 65535.0 + 0.5);     /* GL 0.75: in */
+    CHECK_EQ(in.ref16, 0xbfff);
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
+    in.ref16 = NV50_TAA_REF_LO - 1;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
+    CHECK(strcmp(nv50_taa_why(&in), "not taken (reference outside 0.25..0.75)") == 0);
+    in.ref16 = NV50_TAA_REF_HI;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
+    in.ref16 = NV50_TAA_REF_HI + 1;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
+    /* blending (TD1): off or ONE/ZERO/ADD takes it; SRCALPHA never; other
+     * blending only with the variant's bit 4 (TR3) */
+    taa_base(&in);
+    in.blend_plain = 0;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
+    CHECK(strcmp(nv50_taa_why(&in), "not taken (blending)") == 0);
+    in.variant = NV50_TAA_VARIANT_BLEND;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
+    in.variant = NV50_TAA_VARIANT_KEEP | NV50_TAA_VARIANT_BLEND;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_TEST);
+    in.blend_reads_src_alpha = 1;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
+    CHECK(strcmp(nv50_taa_why(&in), "not taken (blending reads the source alpha)") == 0);
+    in.variant = NV50_TAA_VARIANT_DEFAULT;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
+    /* the application's own multisample operations (GL) */
+    taa_base(&in);
+    in.app_ms_ops = 1;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
+    CHECK(strcmp(nv50_taa_why(&in), "not taken (the application's alpha to coverage or alpha to one)") == 0);
+    /* a driver pass */
+    taa_base(&in);
+    in.driver_pass = 1;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
+    CHECK(strcmp(nv50_taa_why(&in), "not taken (a driver pass)") == 0);
+    /* an unknown variant number is the default's replace */
+    taa_base(&in);
+    in.variant = 7;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
+}
+
 int main(void)
 {
     test_levels();
@@ -346,6 +478,7 @@ int main(void)
     test_resolve();
     test_upload();
     test_cost();
+    test_taa();
     if (fails) {
         fprintf(stderr, "test_msaa: %d failure(s)\n", fails);
         return 1;

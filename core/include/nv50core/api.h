@@ -103,7 +103,14 @@
  *    as nv50.drv reports it and whether the display is Windows'. A VxD from
  *    before answers ERROR_NOT_SUPPORTED for the calls and 0 for the word:
  *    nv50.drv then reports nothing, and nv50gl.dll offers no pixel format (the
- *    system's software OpenGL takes over). */
+ *    system's software OpenGL takes over).
+ *    Later in 9, no bump (a reserved word given a meaning in which 0 is the
+ *    default, like aniso, fsaa and fps_max): nv50_settings.flags, a bit set
+ *    of switches, NV50_FLAG_TAA its first
+ *    (docs/plans/transparency-aa-plan.md TD9). A VxD from before clamps the
+ *    word to 0, so a client reads the switch back off and nothing changes;
+ *    a client from before sends back the flags it read (nvset and the tab
+ *    change only their own fields of the copy SETTINGS_GET gave them). */
 #define NV50CORE_API_VERSION   9u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
@@ -817,12 +824,14 @@ struct nv50_screen {
  * that changes them, T4), nv50hal.dll aniso (at every Direct3D context,
  * and at most every 250 ms while drawing, T9; nv50gl.dll the same since
  * phase 8 G10, on GL's linear minification) and fsaa (at every full-screen
- * flip chain whose back buffers Direct3D draws into, T10). Fields marked reserved are
- * stored
- * as 0; a later API gives them a meaning in which 0 is the default (the
- * application's choice), so the layout need not change for them (the
- * last reserved slot went to fps_max, 2026-11-10: gamma[] and flags are
- * what is left). */
+ * flip chain whose back buffers Direct3D draws into, T10), flags
+ * (NV50_FLAG_TAA: nv50hal.dll at most every 250 ms while drawing,
+ * nv50gl.dll once a batch; docs/plans/transparency-aa-plan.md TD7).
+ * Fields marked reserved are stored as 0; a later API gives them a
+ * meaning in which 0 is the default (the application's choice), so the
+ * layout need not change for them (the last reserved slot went to
+ * fps_max, 2026-11-10, and flags became a bit set of switches,
+ * 2026-12-01: gamma[] is what is left). */
 struct nv50_settings {
     u32 gen;                /* the VxD's generation of the copy: +1 at every SETTINGS_SET that
                              * changed a value; 0 at load */
@@ -840,7 +849,9 @@ struct nv50_settings {
     u32 primary;            /* API 9 (was output): the primary port with two screens, 1 or 2;
                              * default 1 */
     u32 gamma[3];           /* reserved (T7, per channel): 0 */
-    u32 flags;              /* reserved: 0 */
+    u32 flags;              /* NV50_FLAG_* (was reserved, same layout, 2026-12-01): switches, each
+                             * 0 by default; the clamp clears the bits it does not know
+                             * (NV50_FLAGS_KNOWN), so an older core reads every switch back off */
     u32 secondary;          /* API 9 (was reserved[0]): NV50_SECONDARY_*; default off */
     u32 scale2;             /* API 9 (was reserved[1]): NV50_SCALE_* of port 2; default CENTRE */
     u32 aniso;              /* T9 (was reserved[0], same layout): anisotropic filtering forced on
@@ -862,6 +873,12 @@ struct nv50_settings {
                              * nv50_flip_rule. Above the refresh it caps how many frames a game
                              * renders with vsync off; with a wait it changes nothing there */
 };
+
+#define NV50_FLAG_TAA       (1u << 0)   /* settings.flags: transparency antialiasing: alpha to coverage on
+                                         * alpha-tested draws into a target with samples (forced FSAA, a
+                                         * DX8 multisample type, a GL pixel format's samples; core/msaa.h
+                                         * nv50_taa); off by default */
+#define NV50_FLAGS_KNOWN    NV50_FLAG_TAA
 
 #define NV50_FSAA_APP       0u  /* settings.fsaa: nothing forced */
 #define NV50_FSAA_MAX       8u  /* the largest level (docs/history/plans/fsaa-plan.md: MULTISAMPLE_MODE 4X2) */
@@ -923,7 +940,9 @@ struct nv50_therm_info_out {
 struct nv50_therm_set_in {
     u32 mode;               /* NV50_FAN_* */
     u32 fixed;              /* percent for NV50_FAN_FIXED */
-    u32 flags;              /* reserved: 0 */
+    u32 flags;              /* NV50_FLAG_* (was reserved, same layout, 2026-12-01): switches, each
+                             * 0 by default; the clamp clears the bits it does not know
+                             * (NV50_FLAGS_KNOWN), so an older core reads every switch back off */
     u32 reserved;
 };
 

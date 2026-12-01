@@ -223,3 +223,53 @@ u32 nv50_fsaa_fit(u32 w, u32 h, u32 bpp, u32 samples, u32 stencil, u32 buffers, 
     while (l > 1 && nv50_fsaa_cost(w, h, bpp, l, stencil, buffers) > budget) l >>= 1;
     return l;
 }
+
+/* ------------------------------------------------- transparency antialiasing */
+
+/* the decision and its reason (msaa.h nv50_taa) */
+static u32 taa_eval(const struct nv50_taa_in *in, const char **why)
+{
+    u32 v = in->variant & NV50_TAA_VARIANT_MASK;
+    if (!in->alpha_test) { *why = "no alpha test"; return 0; }
+    if (!in->on) { *why = "not taken (the switch is off)"; return NV50_TAA_TEST; }
+    if (in->driver_pass) { *why = "not taken (a driver pass)"; return NV50_TAA_TEST; }
+    if (in->samples < 2) { *why = "not taken (one sample)"; return NV50_TAA_TEST; }
+    if (!in->ms_enable) { *why = "not taken (multisampling off)"; return NV50_TAA_TEST; }
+    if (in->app_ms_ops) { *why = "not taken (the application's alpha to coverage or alpha to one)"; return NV50_TAA_TEST; }
+    if (in->func != NV50_3D_ALPHA_TEST_FUNC_GREATER && in->func != NV50_3D_ALPHA_TEST_FUNC_GEQUAL) {
+        *why = "not taken (the function is not GREATER or GEQUAL)";
+        return NV50_TAA_TEST;
+    }
+    if (in->ref16 < NV50_TAA_REF_LO || in->ref16 > NV50_TAA_REF_HI) {
+        *why = "not taken (reference outside 0.25..0.75)";
+        return NV50_TAA_TEST;
+    }
+    if (!in->blend_plain && !((in->variant & NV50_TAA_VARIANT_BLEND) && !in->blend_reads_src_alpha)) {
+        *why = in->variant & NV50_TAA_VARIANT_BLEND ? "not taken (blending reads the source alpha)" : "not taken (blending)";
+        return NV50_TAA_TEST;
+    }
+    if (v == NV50_TAA_VARIANT_DEFAULT) v = NV50_TAA_DEFAULT;
+    if (v == NV50_TAA_VARIANT_KEEP) { *why = "alpha to coverage, the test kept"; return NV50_TAA_A2C | NV50_TAA_TEST; }
+    *why = "alpha to coverage, the test replaced";
+    return NV50_TAA_A2C;
+}
+
+u32 nv50_taa(const struct nv50_taa_in *in)
+{
+    const char *why;
+    return taa_eval(in, &why);
+}
+
+const char *nv50_taa_why(const struct nv50_taa_in *in)
+{
+    const char *why;
+    taa_eval(in, &why);
+    return why;
+}
+
+const char *nv50_taa_func_name(u32 func)
+{
+    static const char *const n[8] = { "NEVER", "LESS", "EQUAL", "LEQUAL", "GREATER", "NOTEQUAL", "GEQUAL", "ALWAYS" };
+    if (func < NV50_3D_ALPHA_TEST_FUNC_NEVER || func > NV50_3D_ALPHA_TEST_FUNC_ALWAYS) return "?";
+    return n[func - NV50_3D_ALPHA_TEST_FUNC_NEVER];
+}

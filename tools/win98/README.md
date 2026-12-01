@@ -84,7 +84,8 @@ their own repository (docs/tools.md "Remote control");
   prints them; `vsync app|on|off`, `fps N|none` (15..200 in steps of
   5), `scale1|scale2 centre|full|aspect` (docs/display-policy.md),
   `primary 1|2`, `secondary on|off`, `fan auto|fixed N|vbios` (and `fan`
-  alone: THERM_GET), `aniso app|2|4|8|16`, `fsaa app|2|4|8`, `reset`,
+  alone: THERM_GET), `aniso app|2|4|8|16`, `fsaa app|2|4|8`, `taa
+  on|off` (transparency antialiasing, off by default), `reset`,
   `rescan` (DISP_RESCAN: a screen plugged in or pulled; when the second
   screen is on and the screens changed, the settings escape to nv50.drv,
   as the tab does), `mode [WxH[xBPP][@HZ]]` (the desktop's mode shown,
