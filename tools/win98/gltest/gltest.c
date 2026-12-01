@@ -7,7 +7,7 @@
  * OPENGL32.DLL, and whatever driver it loads (nv50gl.dll, the ICD).
  *
  *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | getproc | wgl | wgl:NAME | dxtspeed | texspeed |
- *           readspeed | crash | generic | aniso:forced | fsaa:forced | fsaa:N | msaa:N] ...
+ *           readspeed | crash | generic | aniso:forced | fsaa:forced | fsaa:N | msaa:N | taa:forced] ...
  *
  *   basic, xform, raster, read, tex, swap, G8's arrays, cva, mtex,
  *   envadd, clip, stencil, bgra, G9's lists and compat (and read/depth,
@@ -150,6 +150,13 @@
  *            sample at that level, the settings put back; `fsaa:N` one
  *            level. The other runs take the setting as found (the models
  *            too)
+ *   taa:forced  transparency antialiasing (docs/plans/transparency-aa-plan.md
+ *            TA3): the tab's switch on (SETTINGS_SET flags) with fsaa 2, 4
+ *            and 8 in turn, the named groups (none: taa, basic, attrib,
+ *            pixel, depth) on the three windows judged per sample with the
+ *            models taking the switch and TaaVariant; then the same on the
+ *            msaa:4 windows with fsaa app; the settings put back. The other
+ *            runs take the switch as found (the models too)
  *   msaa:N   a pixel format's N samples (docs/history/plans/msaa-plan.md WP2; N 2,
  *            4, 8): the named scene groups (none: every group, the msaa
  *            group among them) on the three windows on the twins of
@@ -180,6 +187,7 @@ static HMODULE ogl;
 static HINSTANCE inst;
 static int scene_aniso;                 /* the tab's forced anisotropy the scenes' models take (gls.aniso_force) */
 static int scene_fsaa;                  /* the tab's forced FSAA the scenes' models take (gls.ms; G11) */
+static int scene_taa, scene_taa_variant;  /* the tab's transparency antialiasing and TaaVariant (gls.taa, taa_variant) */
 
 static HGLRC (WINAPI *p_wglCreateContext)(HDC);
 static BOOL (WINAPI *p_wglMakeCurrent)(HDC, HGLRC);
@@ -344,6 +352,8 @@ static int open_window(struct win *x, int w, int h, int pf, const char *what)
     x->e.print = print;
     x->e.aniso_force = scene_aniso;
     x->e.ms = scene_fsaa;
+    x->e.taa = scene_taa;
+    x->e.taa_variant = scene_taa_variant;
     /* a pixel format's sample buffers (docs/history/plans/msaa-plan.md WP2): as GL
      * says them; such a format's drawable is not forced by the tab (P-D3),
      * so a fall back to one sample leaves one */
@@ -2241,6 +2251,65 @@ static void wgl_set(void)
     }
 }
 
+/* TaaVariant (HKLM\Software\nvlegacy\nv50) as nv50gl.dll reads it at load */
+static int taa_variant_reg(void)
+{
+    HKEY k;
+    DWORD v = 0, type = 0, n = sizeof v;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\nvlegacy\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) return 0;
+    if (RegQueryValueExA(k, "TaaVariant", NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD) v = 0;
+    RegCloseKey(k);
+    return (int)v;
+}
+
+static void msaa_formats(DWORD n, const char *const *only, unsigned nonly);
+
+/* transparency antialiasing (docs/plans/transparency-aa-plan.md TA3): the
+ * tab's switch on at each forced level, then on the msaa:4 windows with
+ * nothing forced; the models take it; put back */
+static void taa_forced(const char *const *only, unsigned nonly)
+{
+    static const DWORD levels[3] = { 2, 4, 8 };
+    static const char *const tg[5] = { "taa", "basic", "attrib", "pixel", "depth" };
+    struct nv50_settings saved, s, got;
+    DWORD e, i;
+    if (!nonly) {
+        only = tg;
+        nonly = 5;
+    }
+    if ((e = vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &saved, sizeof saved)) != 0) {
+        check(0, "taa:forced: SETTINGS_GET (error %lu)", e);
+        return;
+    }
+    scene_taa_variant = taa_variant_reg();
+    for (i = 0; i < 4; i++) {
+        s = saved;
+        s.fsaa = i < 3 ? levels[i] : 0;
+        s.flags |= NV50_FLAG_TAA;
+        if ((e = vxd_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got)) != 0 || got.fsaa != s.fsaa ||
+            !(got.flags & NV50_FLAG_TAA)) {
+            check(0, "taa:forced: SETTINGS_SET fsaa %lu with the switch on (error %lu)", (DWORD)s.fsaa, e);
+            continue;
+        }
+        Sleep(300);                     /* the ICD reads the settings at most every 250 ms */
+        scene_fsaa = (int)s.fsaa;
+        scene_taa = 1;
+        out("info taa:forced: the tab's switch on, fsaa %lu, TaaVariant %d", (DWORD)s.fsaa, scene_taa_variant);
+        if (i < 3) {
+            run_scenes(64, 48, 1, only, nonly);
+            run_scenes(67, 53, 1, only, nonly);
+            run_scenes(67, 53, 3, only, nonly);
+        } else {
+            msaa_formats(4, only, nonly);
+        }
+    }
+    scene_fsaa = (int)saved.fsaa;
+    scene_taa = (saved.flags & NV50_FLAG_TAA) != 0;
+    e = vxd_io(NV50_IOCTL_SETTINGS_SET, &saved, sizeof saved, &got, sizeof got);
+    check(e == 0 && got.fsaa == saved.fsaa && got.flags == saved.flags, "taa:forced: the settings are back (fsaa %lu, flags "
+          "%lx; error %lu)", (DWORD)got.fsaa, (DWORD)got.flags, e);
+}
+
 /* ------------------------------------------------------------ msaa:N */
 
 /* the scene groups on the three windows of gl-gpu's configurations, on the
@@ -2912,7 +2981,7 @@ void WINAPI _start(void)
     unsigned argc = 0, nscenes = 0, i;
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
     int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0, want_texspeed = 0, want_readspeed = 0, want_wgl = 0, want_scenes = 0;
-    int want_aniso_forced = 0, want_fsaa_forced = 0;
+    int want_aniso_forced = 0, want_fsaa_forced = 0, want_taa_forced = 0;
     DWORD fsaa_level = 0, msaa_level = 0;
     char *p;
     inst = GetModuleHandleA(NULL);
@@ -2954,6 +3023,7 @@ void WINAPI _start(void)
         else if (is(argv[i], "crash-child-begin")) child = 2;
         else if (is(argv[i], "aniso:forced")) want_aniso_forced = 1;
         else if (is(argv[i], "fsaa:forced")) want_fsaa_forced = 1;
+        else if (is(argv[i], "taa:forced")) want_taa_forced = 1;
         else if (argv[i][0] == 'f' && argv[i][1] == 's' && argv[i][2] == 'a' && argv[i][3] == 'a' && argv[i][4] == ':') {
             want_fsaa_forced = 1;
             fsaa_level = number(argv[i] + 5);
@@ -2995,6 +3065,10 @@ void WINAPI _start(void)
         if (scene_aniso) out("info the driver forces anisotropy %d (the tab): the aniso scenes take it", scene_aniso);
         if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &st, sizeof st)) scene_fsaa = (int)st.fsaa;
         if (scene_fsaa) out("info the driver forces FSAA %dx (the tab): the models cover each sample", scene_fsaa);
+        if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &st, sizeof st)) scene_taa = (st.flags & NV50_FLAG_TAA) != 0;
+        scene_taa_variant = taa_variant_reg();
+        if (scene_taa) out("info the driver's transparency antialiasing is on (the tab; TaaVariant %d): the models take it",
+                           scene_taa_variant);
     }
     if (all || nscenes || want_scenes) {
         /* gl-gpu's three configurations; the colour format is the desktop's */
@@ -3016,6 +3090,7 @@ void WINAPI _start(void)
     if (want_aniso_forced) aniso_forced();
     if (want_fsaa_forced) fsaa_forced(fsaa_level, scenes, nscenes);
     if (msaa_level) msaa_formats(msaa_level, scenes, nscenes);
+    if (want_taa_forced) taa_forced(scenes, nscenes);
 done:
     if (mode) {
         ChangeDisplaySettingsA(NULL, 0);

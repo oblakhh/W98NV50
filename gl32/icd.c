@@ -86,6 +86,8 @@
 static HINSTANCE self;
 static CRITICAL_SECTION cs;
 static DWORD sw_off, sw_log, sw_clamp; /* HKLM\Software\nvlegacy\nv50: GlOff, GlLog, GlClampSpec */
+static DWORD sw_taa;                    /* TaaVariant: transparency antialiasing's variant (gl_os.taa_variant;
+                                         * docs/plans/transparency-aa-plan.md TD11) */
 static DWORD sw_ms = 1;                /* GlMsFormats: 0 offers the formats without samples only (docs/history/plans/msaa-plan.md P-D1) */
 static DWORD sw_units;                  /* GlTexUnits: 2 to 4 bounds the texture units (gl_os.tex_units; docs/history/plans/gl14-plan.md WP9) */
 static DWORD show_tick;                 /* GetTickCount when the swap or front present under way was entered */
@@ -351,6 +353,7 @@ static int gl_start(void)
     glv_os(&os);
     os.options = sw_clamp ? GL_OPT_CLAMP_SPEC : 0;
     os.tex_units = sw_units;
+    os.taa_variant = sw_taa;
     os.front = icd_front;
     glv_settings(1);
     if (gl_drv_open(&os)) return 1;
@@ -985,7 +988,7 @@ BOOL APIENTRY DrvRealizeLayerPalette(HDC hdc, INT layer, BOOL realize)
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
 {
     if (reason == DLL_PROCESS_ATTACH) {
-        char exe[MAX_PATH], units[64];
+        char exe[MAX_PATH], units[96];
         const char *base;
         int i;
         self = inst;
@@ -997,12 +1000,14 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         sw_clamp = reg_dword("GlClampSpec");
         sw_ms = reg_dword_or("GlMsFormats", 1);
         sw_units = reg_dword("GlTexUnits");
+        sw_taa = reg_dword("TaaVariant");
         exe[0] = 0;
         GetModuleFileNameA(NULL, exe, sizeof exe);
         for (base = exe, i = 0; exe[i]; i++)
             if (exe[i] == '\\') base = exe + i + 1;
         units[0] = 0;
         if (sw_units >= 2) wsprintfA(units, "; GlTexUnits: at most %lu texture units", sw_units);
+        if (sw_taa) wsprintfA(units + lstrlenA(units), "; TaaVariant %lx", sw_taa);
         glv_log("nv50gl.dll " NVLEGACY_VERSION_STR " loaded at %08lx into %s (pid %lx)%s%s%s%s%s", (DWORD)inst, base,
                 GetCurrentProcessId(), sw_off ? "; GlOff: no pixel formats" : "", sw_log ? "; GlLog" : "",
                 sw_clamp ? "; GlClampSpec: GL_CLAMP to GL 1.1's letter" : "",

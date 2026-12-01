@@ -56,6 +56,7 @@ void gl_meta_begin(struct gl_context *c, struct gl_meta *m, u32 flags, struct gl
     m->flags = flags;
     m->dist = dist;
     m->scol[0] = m->scol[1] = m->scol[2] = m->scol[3] = 0;
+    c->meta = 1;                        /* no transparency antialiasing on these quads (hwstate.c) */
 
     gl_mat_identity(&c->mv[c->mv_n - 1]);
     for (u = 0; u < GL_TEX_UNITS; u++) gl_mat_identity(&c->tex[u][c->tex_n[u] - 1]);
@@ -100,6 +101,7 @@ void gl_meta_end(struct gl_context *c, struct gl_meta *m)
     c->bound[0] = m->bound0;
     c->env_mode[0] = m->env_mode0;
     c->lod_bias[0] = m->lod_bias0;
+    c->meta = 0;
     c->dirty |= GL_D_ALL & ~GL_D_FB;
 }
 

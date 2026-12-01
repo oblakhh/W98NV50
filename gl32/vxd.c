@@ -395,6 +395,15 @@ static u32 os_aniso(void *ctx)
     return glv_settings(0)->aniso;
 }
 
+/* the tab's transparency antialiasing (api.h nv50_settings.flags
+ * NV50_FLAG_TAA), as nv50hal.dll takes it (hal32/d3d/draw.c prepare):
+ * gl/ asks once a batch, the settings are read again at most every 250 ms */
+static u32 os_taa(void *ctx)
+{
+    (void)ctx;
+    return (glv_settings(0)->flags & NV50_FLAG_TAA) != 0;
+}
+
 /* the tab's forced FSAA (api.h nv50_settings.fsaa), read afresh when gl/
  * makes a drawable's buffers (a rare event; G11) */
 static u32 os_fsaa(void *ctx)
@@ -451,5 +460,6 @@ void glv_os(struct gl_os *os)
     os->time_us = os_time_us;
     os->aniso = os_aniso;
     os->fsaa = os_fsaa;
+    os->taa = os_taa;
     os->vram_free = os_vram_free;
 }

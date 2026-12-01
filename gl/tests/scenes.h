@@ -597,6 +597,13 @@ struct gls {
      * A scene that asserts GL 1.3 4.1.3's "no effect without a multisample
      * buffer" (core13/multisample-state) judges by it */
     int app_ms;
+    /* the driver's transparency antialiasing (docs/plans/transparency-aa-plan.md;
+     * gl32 through SETTINGS_GET, gl-gpu's taa configurations): an
+     * alpha-tested draw that the decision takes covers the samples
+     * core/msaa.h nv50_ms_a2c_mask gives; taa_variant is TaaVariant (1:
+     * the test kept beside it, else replaced). 0: the plain alpha test.
+     * The taa group and basic/alpha's model take it */
+    int taa, taa_variant;
     /* sample s's position in its pixel for the per-sample models, in GL
      * window coordinates (x right, y up, 0..1; the pixel's centre 0.5,
      * 0.5), for s below ms: the implementation's (gl-ref: Mesa's, from
@@ -637,8 +644,9 @@ extern const struct gls_scene gls_scenes[];
  * beyond GL: Quake III's unit numbers as glMultiTexCoordARB targets),
  * G10's "fog", "fogdist", "aniso", G18's "combine", "combine4",
  * "lodbias", "texlod", "edge", G21's "light", "material", "texgen",
- * "texmat", "cube", and G11's "fsaa" (forced multisampling: edges,
- * depth and stencil read-backs);
+ * "texmat", "cube", G11's "fsaa" (forced multisampling: edges,
+ * depth and stencil read-backs), and "taa" (transparency antialiasing,
+ * scenes_taa.c);
  * a "group/name" runs one scene; none: all), each from GL's initial state as
  * far as the scenes use it. Returns the failures of this run. */
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);

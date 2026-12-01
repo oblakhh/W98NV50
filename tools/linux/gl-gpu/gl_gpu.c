@@ -45,6 +45,16 @@
  *                                         sample (gls.app_ms); with arguments
  *                                         the named groups so when `msaa` is
  *                                         among them
+ *                                         transparency antialiasing
+ *                                         (docs/plans/transparency-aa-plan.md
+ *                                         TA3): the taa, basic, attrib,
+ *                                         pixel and depth groups once more
+ *                                         with gl_os.taa answering 1 at
+ *                                         forced 2x, 4x, 8x, 4x B5G6R5, a
+ *                                         format's 4x, 4x with the test kept
+ *                                         (gl_os.taa_variant 1) and 1x; with
+ *                                         arguments the named groups so when
+ *                                         `taa` is among them
  *   build/gl-gpu fsaa:N [group ...]     the named groups (none: all) at
  *                                         forced N (2, 4, 8) only
  *   build/gl-gpu msaa:N [group ...]     the named groups (none: all) on a
@@ -107,6 +117,7 @@
  * the Win98 VM off (make hw-test).
  */
 #include "gl_drv.h"
+#include "gl_int.h"                     /* gl_scr: the taa variant and its batch */
 #include "gen/gl_entries.h"
 #include "scenes.h"
 #include "bringup.h"
@@ -254,6 +265,11 @@ static u32 aniso(void *ctx) { (void)ctx; return forced_aniso; }
 static u32 forced_fsaa;
 static u32 fsaa(void *ctx) { (void)ctx; return forced_fsaa; }
 
+/* the driver's transparency antialiasing (gl_os.taa; gl32: the tab's switch)
+ * and its variant (gl_os.taa_variant; gl32: TaaVariant), per configuration */
+static u32 forced_taa, forced_taa_variant;
+static u32 taa(void *ctx) { (void)ctx; return forced_taa; }
+
 static void say(int ok, const char *what)
 {
     checks++;
@@ -293,6 +309,20 @@ static const struct config msaa_configs[N_MSAA] = {
     { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 msaa 2x, forced 8x", 0, 0, 8, 2 },
 };
 
+/* transparency antialiasing (docs/plans/transparency-aa-plan.md TA3):
+ * gl_os.taa answering 1 at forced 2x, 4x and 8x, at 4x on B5G6R5, on a
+ * pixel format's 4x, with the test kept (TaaVariant 1), and at 1x */
+#define N_TAA 7
+static const struct { struct config k; u32 variant; } taa_configs[N_TAA] = {
+    { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 2x taa", 0, 0, 2, 0 }, 0 },
+    { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 4x taa", 0, 0, 4, 0 }, 0 },
+    { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 8x taa", 0, 0, 8, 0 }, 0 },
+    { { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 4x taa", 0, 0, 4, 0 }, 0 },
+    { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 msaa 4x taa", 0, 0, 0, 4 }, 0 },
+    { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 4x taa keep", 0, 0, 4, 0 }, 1 },
+    { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 taa (1x)", 0, 0, 0, 0 }, 0 },
+};
+
 static int run_config(const struct config *k, const char *const *only, unsigned nonly)
 {
     struct gl_drawable_desc d;
@@ -328,6 +358,10 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
     forced_aniso = k->aniso;
     e.ms = (int)gl_drv_drawable_samples(dr);
     e.app_ms = gl_drv_drawable_app_ms(dr);
+    e.taa = (int)forced_taa;
+    e.taa_variant = (int)forced_taa_variant;
+    gl_scr.os.taa_variant = forced_taa_variant;
+    gl_scr.taa_batch = 0;               /* gl_os.taa asked again at the next draw */
     if (k->samples) {
         if ((u32)e.ms != k->samples || !e.app_ms) say(0, "the drawable at its pixel format's samples (the tab not asked)");
     } else if (k->fsaa && ((u32)e.ms != k->fsaa || e.app_ms)) {
@@ -666,6 +700,7 @@ int main(int argc, char **argv)
     os.time_us = time_us;
     os.aniso = aniso;
     os.fsaa = fsaa;
+    os.taa = taa;
     os.options = GL_OPT_EXT_TEST;       /* the pending extensions' scenes (caps.c) */
     if (gl_drv_open(&os)) {
         printf("gl-gpu: FAIL gl_drv_open\n");
@@ -739,6 +774,23 @@ int main(int argc, char **argv)
             if (!strcmp(argv[i], "msaa") || !strncmp(argv[i], "msaa/", 5)) named = 1;
         for (i = 0; i < N_MSAA && !gl_drv_lost() && (argc < 2 || named); i++)
             run_config(&msaa_configs[i], (const char *const *)(argv + 1), (unsigned)(argc - 1));
+    }
+    /* transparency antialiasing (docs/plans/transparency-aa-plan.md TA3): the
+     * taa group and the groups whose scenes use the alpha test, or the
+     * named groups if taa is among them, in the taa configurations */
+    {
+        static const char *const tg[5] = { "taa", "basic", "attrib", "pixel", "depth" };
+        int named = 0;
+        for (i = 1; i < (unsigned)argc; i++)
+            if (!strcmp(argv[i], "taa") || !strncmp(argv[i], "taa/", 4)) named = 1;
+        for (i = 0; i < N_TAA && !gl_drv_lost() && (argc < 2 || named); i++) {
+            forced_taa = 1;
+            forced_taa_variant = taa_configs[i].variant;
+            run_config(&taa_configs[i].k, argc < 2 ? tg : (const char *const *)(argv + 1), argc < 2 ? 5u : (unsigned)(argc - 1));
+            forced_taa = 0;
+            forced_taa_variant = 0;
+            gl_scr.os.taa_variant = 0;
+        }
     }
     /* GL_CLAMP to GL 1.1's letter: the GL opened again with the option, for
      * tex/wrap, tex13/border-clampspec (the border colour by base format),

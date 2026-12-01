@@ -580,9 +580,15 @@ fsaa forced Nx" for N = 2, 4, 8, `gl_os.fsaa` answering N, then every
 group in seven configurations of a pixel format's samples, "64x48 bgra8
 d24s8 msaa Nx" and "67x53 b5g6r5 d16 msaa Nx" for N = 2, 4, 8 and "64x48
 bgra8 d24s8 msaa 2x, forced 8x" (the format's samples beside the tab's
-level), with `gls.app_ms` from `gl_drv_drawable_app_ms`. Named groups
+level), with `gls.app_ms` from `gl_drv_drawable_app_ms`, then the groups
+`taa`, `basic`, `attrib`, `pixel` and `depth` in seven configurations of
+transparency antialiasing (`gl_os.taa` answering 1, `gls.taa` 1): forced
+2x, 4x and 8x and 4x B5G6R5, a pixel format's 4x, forced 4x with the
+test kept (`gl_os.taa_variant` 1), and 1x (2990 checks with the base
+configurations' runs of the same groups, 0 failures, card B,
+2026-12-01). Named groups
 run the same way, the extra configurations only when `tex`, `aniso`,
-`s3tc`, `tex4`, `mtex`, `tex14`, `fsaa` or `msaa` is among them; `build/gl-gpu fsaa:N [group
+`s3tc`, `tex4`, `mtex`, `tex14`, `fsaa`, `msaa` or `taa` is among them; `build/gl-gpu fsaa:N [group
 ...]` runs one FSAA level only, `msaa:N [group ...]` one format level,
 and `msprobe [N] [part]` only the multisample probe (`a2c`, `a2one`,
 `mask`, `batch`, `smooth`, `points`, `time`, `taa`, and `taatime` only

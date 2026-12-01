@@ -22,6 +22,7 @@
  * U9, docs/hw/3d.md).
  */
 #include "gl_int.h"
+#include "msaa.h"
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
 #include "nv50_classes.h"
@@ -155,6 +156,88 @@ u32 gl_hw_sample_mask(const struct gl_context *c)
     return gl_ms_coverage_mask(c->dr->ms, c->st.sample_coverage, c->st.sample_invert);
 }
 
+/* Transparency antialiasing (docs/plans/transparency-aa-plan.md 4.3;
+ * core/msaa.h nv50_taa, the rule the Direct3D HAL takes too): while the
+ * driver's switch is on (gl_os.taa), an alpha-tested draw of the
+ * application's (not a meta quad) into a drawable rasterized by samples
+ * (ms_raster: forced FSAA, or a pixel format's samples with
+ * GL_MULTISAMPLE) with GL_GREATER or GL_GEQUAL, a reference in
+ * 0.25..0.75, blending off or GL_ONE, GL_ZERO with GL_FUNC_ADD on both
+ * colour and alpha, and none of GL 1.3 4.1.3's own operations, gets
+ * alpha to coverage, and the alpha test replaced or kept by the variant.
+ * zsa() takes the alpha test's enable from it and ms() the alpha to
+ * coverage, so the two are written from one decision (gl_hw_emit adds
+ * either group to the other while the switch is on). What GL reports
+ * (glIsEnabled, glGet) stays the application's state. */
+static int reads_src_alpha(GLenum f)
+{
+    return f == GL_SRC_ALPHA || f == GL_ONE_MINUS_SRC_ALPHA || f == GL_SRC_ALPHA_SATURATE;
+}
+
+static void taa_in(const struct gl_context *c, struct nv50_taa_in *t)
+{
+    const struct gl_state *s = &c->st;
+    GLfloat ref = s->alpha_ref < 0.0f ? 0.0f : s->alpha_ref > 1.0f ? 1.0f : s->alpha_ref;
+    int blend = gl_on(c, GLC_BLEND);
+    t->on = gl_scr.taa_on;
+    t->variant = gl_scr.os.taa_variant;
+    t->samples = c->dr ? c->dr->ms : 1u;
+    t->ms_enable = c->dr ? (u32)ms_raster(c) : 0u;
+    t->alpha_test = (u32)gl_on(c, GLC_ALPHA_TEST);
+    t->func = s->alpha_func;
+    t->ref16 = (u32)(ref * 65535.0f + 0.5f);
+    t->blend_plain = !blend || (s->blend_eq == GL_FUNC_ADD && s->blend_src == GL_ONE && s->blend_dst == GL_ZERO &&
+                                s->blend_src_a == GL_ONE && s->blend_dst_a == GL_ZERO);
+    t->blend_reads_src_alpha = blend && (reads_src_alpha(s->blend_src) || reads_src_alpha(s->blend_dst) ||
+                                         reads_src_alpha(s->blend_src_a) || reads_src_alpha(s->blend_dst_a));
+    t->app_ms_ops = c->dr && ms_ops(c) &&
+                    (gl_on(c, GLC_SAMPLE_ALPHA_TO_COVERAGE) || gl_on(c, GLC_SAMPLE_ALPHA_TO_ONE));
+    t->driver_pass = c->meta;
+}
+
+u32 gl_hw_taa(const struct gl_context *c)
+{
+    struct nv50_taa_in t;
+    taa_in(c, &t);
+    return nv50_taa(&t);
+}
+
+/* TD10: each context logs its first decision and each new combination of
+ * function, reference, blending and samples, at most 16 lines; with the
+ * switch off one line */
+static void taa_log(struct gl_context *c)
+{
+    struct nv50_taa_in t;
+    u32 key, i, b, ref8;
+    taa_in(c, &t);
+    if (!t.alpha_test || t.driver_pass) return;
+    ref8 = (t.ref16 * 255u + 32767u) / 65535u;
+    b = t.blend_plain ? (gl_on(c, GLC_BLEND) ? 1u : 0u) : t.blend_reads_src_alpha ? 3u : 2u;
+    key = t.on ? 1u | (t.func & 7u) << 1 | ref8 << 4 | b << 12 | t.samples << 14 | t.ms_enable << 18 |
+                     (t.app_ms_ops ? 1u : 0u) << 19
+               : 0x80000000u;
+    for (i = 0; i < c->taa_nseen && c->taa_seen[i] != key; i++) ;
+    if (i < c->taa_nseen || c->taa_nseen >= 16) return;
+    c->taa_seen[c->taa_nseen++] = key;
+    {
+        static const char *const bn[4] = { "blend off", "blend ONE, ZERO", "blend on", "blend on, reading the source alpha" };
+        gl_log("taa: alpha test %s %f, %s, %ux%s: %s", nv50_taa_func_name(t.func), (double)t.ref16 / 65535.0, bn[b],
+               t.samples, t.ms_enable ? "" : " (multisampling off)", nv50_taa_why(&t));
+    }
+}
+
+void gl_hw_taa_poll(struct gl_context *c)
+{
+    u32 on;
+    if (!gl_scr.os.taa || gl_scr.taa_batch == gl_scr.batch) return;
+    gl_scr.taa_batch = gl_scr.batch;
+    on = gl_scr.os.taa(gl_scr.os.ctx) ? 1u : 0u;
+    if (on == gl_scr.taa_on) return;
+    gl_log("transparency antialiasing %s by the driver's settings (variant %x)", on ? "on" : "off", gl_scr.os.taa_variant);
+    gl_scr.taa_on = on;
+    c->dirty |= GL_D_ZSA | GL_D_MS;     /* the other contexts emit everything when they draw next (gl_validate) */
+}
+
 /* The GL_D_MS group (docs/history/plans/msaa-plan.md WP2): Mesa's
  * nv50_rasterizer_state_create MULTISAMPLE_ENABLE (state.c:259),
  * nv50_blend_state_create MULTISAMPLE_CTRL (state.c:196-201) and
@@ -176,12 +259,15 @@ u32 gl_hw_sample_mask(const struct gl_context *c)
  *     inside the point's square, measured; GL 1.3 3.3.2 says a circle,
  *     which neither rule gives, POINT_SMOOTH_ENABLE or not: msprobe),
  *     OGL otherwise (Mesa's, the centre rule; with MULTISAMPLE_ENABLE 0
- *     whole pixels, GL's aligned squares) */
+ *     whole pixels, GL's aligned squares);
+ *   - MULTISAMPLE_CTRL's alpha to coverage also where transparency
+ *     antialiasing takes the draw (gl_hw_taa) */
 static void ms(struct pb *p, const struct gl_context *c)
 {
     int on = ms_ops(c), r = ms_raster(c);
+    u32 taa = gl_hw_taa(c) & NV50_TAA_A2C;
     g3d_ms_enable(p, (u32)r);
-    g3d_ms_ctrl(p, (u32)(on && gl_on(c, GLC_SAMPLE_ALPHA_TO_COVERAGE)), (u32)(on && gl_on(c, GLC_SAMPLE_ALPHA_TO_ONE)));
+    g3d_ms_ctrl(p, (u32)((on && gl_on(c, GLC_SAMPLE_ALPHA_TO_COVERAGE)) || taa), (u32)(on && gl_on(c, GLC_SAMPLE_ALPHA_TO_ONE)));
     g3d_sample_mask(p, gl_hw_sample_mask(c));
     pb_space(p, 2);
     m1(p, NV50_3D_POINT_RASTER_RULES, r ? NV50_3D_POINT_RASTER_RULES_D3D : NV50_3D_POINT_RASTER_RULES_OGL);
@@ -282,7 +368,8 @@ static void zsa(struct pb *p, const struct gl_context *c)
         m1(p, NV50_3D_STENCIL_ENABLE, 0);
     }
     m1(p, NV50_3D_STENCIL_TWO_SIDE_ENABLE, 0);
-    m1(p, NV50_3D_ALPHA_TEST_ENABLE, gl_on(c, GLC_ALPHA_TEST));
+    m1(p, NV50_3D_ALPHA_TEST_ENABLE, (gl_hw_taa(c) & NV50_TAA_TEST) != 0);   /* the alpha test, or transparency
+                                                                             * antialiasing's decision */
     pb_begin(p, S3D, NV50_3D_ALPHA_TEST_REF, 2);
     pb_push(p, gl_fui(s->alpha_ref));
     pb_push(p, s->alpha_func);
@@ -348,6 +435,10 @@ void gl_hw_emit(struct gl_context *c, u32 dirty)
         return;
     }
     if (!c->dr) return;
+    /* transparency antialiasing: the alpha test and MULTISAMPLE_CTRL from
+     * one decision, whose inputs are in these groups */
+    if (gl_scr.taa_on && (dirty & (GL_D_ZSA | GL_D_BLEND | GL_D_FB | GL_D_MS))) dirty |= GL_D_ZSA | GL_D_MS;
+    if (dirty & (GL_D_ZSA | GL_D_MS)) taa_log(c);
     if (dirty & GL_D_VIEWPORT) viewport(p, c);
     if (dirty & GL_D_SCISSOR) scissor(p, c);
     if (dirty & GL_D_RAST) raster(p, c);

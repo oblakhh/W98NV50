@@ -65,6 +65,7 @@ extern const struct gls_scene gls_scenes_depthtex[];    /* WP7: depthtex */
 extern const struct gls_scene gls_scenes_shadow[];      /* WP7: shadow */
 extern const struct gls_scene gls_scenes_core14[];      /* WP8: core14 */
 extern const struct gls_scene gls_scenes_tex4[];        /* WP9: tex4 (four texture units) */
+extern const struct gls_scene gls_scenes_taa[];         /* transparency antialiasing (docs/plans/transparency-aa-plan.md) */
 void gls_reset_list(struct gls *e);
 void gls_reset_attrib(struct gls *e);
 void gls_reset_pixel(struct gls *e);
@@ -95,6 +96,7 @@ void gls_reset_depthtex(struct gls *e);
 void gls_reset_shadow(struct gls *e);
 void gls_reset_core14(struct gls *e);
 void gls_reset_tex4(struct gls *e);
+void gls_reset_taa(struct gls *e);
 
 /* may a scene use GL version v (12, 13, 14): v <= e->core (gls.core); if not,
  * one "info ... not offered" line and 0, and the scene returns without a

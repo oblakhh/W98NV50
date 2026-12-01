@@ -473,6 +473,7 @@ int gl_drv_make_current(struct gl_context *c, struct gl_drawable *dr)
     if (!dr) return 1;
     if (c->dr != dr) c->dirty = GL_D_ALL;
     c->dr = dr;
+    gl_scr.taa_batch = 0;               /* transparency antialiasing's switch asked again at the next draw (hwstate.c) */
     if (!c->was_current) {
         /* GL 1.1 2.10.1, 4.1.2: the viewport and scissor box start as the
          * window's size the first time the context is made current */

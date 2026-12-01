@@ -595,6 +595,9 @@ struct gl_context {
     GLfloat tcv[GL_TEX_UNITS][2];   /* ... s and t, what the compact layout takes (q is 1 there) */
     GLfloat normal[3];
     u32 logged;                     /* one-time log lines of this context (GL_LOG_*) */
+    u8 meta;                        /* between gl_meta_begin and gl_meta_end: a pass of the driver's own,
+                                     * which transparency antialiasing leaves alone */
+    u32 taa_seen[16], taa_nseen;    /* transparency antialiasing's decisions logged (hwstate.c) */
     /* GL_ARB_multitexture: the unit glBindTexture, glTexEnv, glEnable(GL_TEXTURE_2D)
      * and the texture matrix act on, and the one glTexCoordPointer sets */
     u32 active_unit, client_unit;
@@ -825,6 +828,8 @@ struct gl_screen {
     int tex_flush;                  /* TIC/TSC entries or texels written since the last g3d_tex_flush */
     u32 aniso_force;                /* the driver's forced anisotropy (gl_os.aniso): 0, 2, 4, 8, 16 */
     u32 aniso_batch;                /* the batch it was last asked in */
+    u32 taa_on;                     /* the driver's transparency antialiasing (gl_os.taa): 0 or 1 */
+    u32 taa_batch;                  /* the batch it was last asked in */
     /* the texture units GL takes (gl_units: caps.c gl_caps_units, for the
      * options it was found for, units_for = options | GL_UNITS_FOUND) */
     u32 units, units_for;
@@ -1540,6 +1545,13 @@ void gl_set_texcoord(struct gl_context *c, u32 u, GLfloat s, GLfloat t, GLfloat 
 /* ------------------------------------------------------------ hwstate.c */
 
 void gl_hw_emit(struct gl_context *c, u32 dirty);
+/* transparency antialiasing (docs/plans/transparency-aa-plan.md, core/msaa.h
+ * nv50_taa) for the context's state now: NV50_TAA_TEST (the alpha test
+ * as the application set it), NV50_TAA_A2C with or without it, or 0 */
+u32  gl_hw_taa(const struct gl_context *c);
+/* gl_os.taa asked once a batch; a change marks the context's GL_D_ZSA
+ * and GL_D_MS (gl_validate) */
+void gl_hw_taa_poll(struct gl_context *c);
 /* the MSAA_MASK the context's state gives (hwstate.c's GL_D_MS group):
  * glSampleCoverage's mask while multisampling is in effect with
  * GL_SAMPLE_COVERAGE on, else every sample (0xffff) */

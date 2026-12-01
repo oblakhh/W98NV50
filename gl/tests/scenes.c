@@ -2170,7 +2170,11 @@ static int compare(GLenum f, double a, double b)  /* a FUNC b */
 }
 
 /* the alpha test (4.1.3): the fragment's alpha FUNC the reference; alphas
- * and references chosen so that the comparison never rests on rounding */
+ * and references chosen so that the comparison never rests on rounding.
+ * With the driver's transparency antialiasing (gls.taa) on a drawable
+ * rasterized by samples, GL_GREATER and GL_GEQUAL at reference 0.5 cover
+ * the samples nv50_ms_a2c_mask gives (the test replaced, or kept by
+ * gls.taa_variant; docs/plans/transparency-aa-plan.md) */
 static void s_alpha(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;
@@ -2178,6 +2182,7 @@ static void s_alpha(struct gls *e)
     static const GLfloat refs[3] = { 0.0f, 0.5f, 1.0f };
     unsigned f, r, a;
     double c[4];
+    int taa = e->taa && ms_n > 1, keep = (e->taa_variant & 15) == 1;
     g->ShadeModel(GL_FLAT);             /* the provoking vertex's alpha, not interpolated */
     for (r = 0; r < 3; r++) {
         clear_to(e, 0, 0, 0, 255);
@@ -2188,8 +2193,18 @@ static void s_alpha(struct gls *e)
                 double x = 1 + f * 7.0, y = 1 + a * 7.0;
                 g->Color4ub(255, 128, (GLubyte)(a * 32), (GLubyte)alphas[a]);
                 g->Rectf((GLfloat)x, (GLfloat)y, (GLfloat)(x + 6), (GLfloat)(y + 6));
-                if (compare(funcs[f], alphas[a] / 255.0, refs[r])) {
-                    c[0] = 1; c[1] = 128 / 255.0; c[2] = a * 32 / 255.0; c[3] = alphas[a] / 255.0;
+                c[0] = 1; c[1] = 128 / 255.0; c[2] = a * 32 / 255.0; c[3] = alphas[a] / 255.0;
+                if (taa && r == 1 && (funcs[f] == GL_GREATER || funcs[f] == GL_GEQUAL)) {
+                    int i, j, s;
+                    for (j = (int)y; j < (int)y + 6; j++)
+                        for (i = (int)x; i < (int)x + 6; i++) {
+                            u32 m = keep && alphas[a] < 128 ? 0u
+                                    : nv50_ms_a2c_mask((u32)ms_n, (u32)alphas[a], (u32)i, (u32)(e->h - 1 - j));
+                            double d[NV50_MS_MAX];
+                            for (s = 0; s < (int)NV50_MS_MAX; s++) d[s] = (m >> s) & 1u ? 1.0 : -1.0;
+                            m_cover(e, i, j, d, c, 1);
+                        }
+                } else if (compare(funcs[f], alphas[a] / 255.0, refs[r])) {
                     m_rect(e, x, y, x + 6, y + 6, c);
                 }
             }
@@ -9976,6 +9991,7 @@ static const struct {
     { gls_scenes_shadow, gls_reset_shadow },
     { gls_scenes_core14, gls_reset_core14 },
     { gls_scenes_tex4, gls_reset_tex4 },    /* WP9: four texture units */
+    { gls_scenes_taa, gls_reset_taa },      /* transparency antialiasing */
 };
 
 static void pkg_resets(struct gls *e)

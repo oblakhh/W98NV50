@@ -726,6 +726,7 @@ static int passed(void *ctx, u32 seq)
 static u64 time_us(void *ctx) { return ((struct fake *)ctx)->now_us; }
 static u32 aniso(void *ctx) { return ((struct fake *)ctx)->aniso; }
 static u32 fsaa(void *ctx) { return ((struct fake *)ctx)->fsaa; }
+static u32 taa(void *ctx) { return ((struct fake *)ctx)->taa; }
 
 static u64 vram_free(void *ctx)
 {
@@ -753,6 +754,7 @@ void fake_init(struct fake *f)
     f->os.time_us = time_us;
     f->os.aniso = aniso;
     f->os.fsaa = fsaa;
+    f->os.taa = taa;
     f->os.vram_free = vram_free;
 }
 

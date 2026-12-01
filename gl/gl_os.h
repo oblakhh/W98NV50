@@ -98,6 +98,11 @@ struct gl_os {
      * resized): the shell reads the settings afresh. May be NULL: nothing
      * is forced (G11, fb.c) */
     u32   (*fsaa)(void *ctx);
+    /* the driver's transparency antialiasing (the tab's switch, api.h
+     * nv50_settings.flags NV50_FLAG_TAA: non-zero on), asked once a batch
+     * as aniso is: the shell keeps it fresh (SETTINGS_GET at most every
+     * 250 ms). May be NULL: off (docs/plans/transparency-aa-plan.md TD7) */
+    u32   (*taa)(void *ctx);
     /* the VRAM a drawable's multisampled buffers may still take, in bytes
      * (gl32: the VxD's heap less every buffer object that exists now and
      * a margin), or ~0 when the shell cannot tell; asked before a forced
@@ -108,6 +113,9 @@ struct gl_os {
      * GlTexUnits, 2 to 4, for an A/B run of a program on fewer units;
      * gl_int.h gl_units): 0 or 1, every unit the limit row gives */
     u32   tex_units;
+    /* transparency antialiasing's variant (gl32: TaaVariant, read at load;
+     * core/msaa.h NV50_TAA_VARIANT_*): 0 the default */
+    u32   taa_variant;
 };
 
 #endif /* NV50_GL_OS_H */

@@ -72,6 +72,7 @@ struct fake {
     struct fake_draw draw;          /* the last draw's vertex fetch */
     u32 aniso;                      /* what gl_os.aniso answers: the driver's forced anisotropy */
     u32 fsaa;                       /* what gl_os.fsaa answers: the driver's forced FSAA (G11) */
+    u32 taa;                        /* what gl_os.taa answers: the driver's transparency antialiasing */
     u64 vram_free;                  /* what gl_os.vram_free answers; 0: ~0 (unknown) */
     u32 vram_asked;                 /* how often gl_os.vram_free was asked */
     u32 fail_kind;                  /* bo_alloc of this PTE kind fails (0: none) */

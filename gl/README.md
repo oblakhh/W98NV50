@@ -234,17 +234,17 @@ is in `docs/open-points.md`, "OpenGL".
 
 | Check | Where | What |
 | --- | --- | --- |
-| `make test` | host | `tests/test_gl_*`: matrices, state and emitters, immediate mode, arrays and the vertex fetch, four texture units (`test_gl_tex4`), textures and their storage, environments and combine against references from the specifications, fog, lighting, coordinate generation, cube maps, LOD, anisotropy, read-back, forced FSAA, the swap's bookkeeping, statistics, the generated table and the strings, the float maths, the CPU vertex pipeline against the generated vertex program in the interpreter, every `glGet`/`glIsEnabled` name of GL 1.1's state tables (`tests/gettab.h`), the pixel core against a reference from 3.6 and 4.3.2, the attribute stacks (every state field in exactly one group), the texture image commands by both copy paths, the rasterisation methods, selection and feedback, display lists (the encoding, every generated saver's round trip, names, nesting, images, arrays, sharing, memory), evaluators against de Casteljau; `test_gl_scenes` runs every scene over the fake channel without a GL error |
+| `make test` | host | `tests/test_gl_*`: matrices, state and emitters, immediate mode, arrays and the vertex fetch, four texture units (`test_gl_tex4`), textures and their storage, environments and combine against references from the specifications, fog, lighting, coordinate generation, cube maps, LOD, anisotropy, read-back, forced FSAA, transparency antialiasing's methods (`test_gl_taa`), the swap's bookkeeping, statistics, the generated table and the strings, the float maths, the CPU vertex pipeline against the generated vertex program in the interpreter, every `glGet`/`glIsEnabled` name of GL 1.1's state tables (`tests/gettab.h`), the pixel core against a reference from 3.6 and 4.3.2, the attribute stacks (every state field in exactly one group), the texture image commands by both copy paths, the rasterisation methods, selection and feedback, display lists (the encoding, every generated saver's round trip, names, nesting, images, arrays, sharing, memory), evaluators against de Casteljau; `test_gl_scenes` runs every scene over the fake channel without a GL error |
 | `make gl-ref-check` | host | the scenes on the host's Mesa (llvmpipe), a check of the scenes' own models |
-| `make hw-test` | the card | `build/gl-gpu`: every scene group in three buffer configurations, under forced FSAA 2x/4x/8x, on the multisample pixel formats, `GlClampSpec`, forced anisotropy and two texture units (`GlTexUnits` 2) |
+| `make hw-test` | the card | `build/gl-gpu`: every scene group in three buffer configurations, under forced FSAA 2x/4x/8x, on the multisample pixel formats, `GlClampSpec`, forced anisotropy, two texture units (`GlTexUnits` 2), and the alpha-test groups under transparency antialiasing |
 | `gltest` | the guest | the scenes through `OPENGL32.DLL` and the ICD, plus the WGL cases (`tools/win98/gltest`, `docs/testing.md`) |
 
-The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 521 scenes in 73
+The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 528 scenes in 74
 groups, among them `basic`, `xform`, `raster`, `read`, `tex`, `arrays`, `cva`,
 `mtex`, `envadd`, `clip`, `stencil`, `bgra`, `lists`, `compat`, `fog`,
 `fogdist`, `aniso`, `combine`, `combine4`, `lodbias`, `texlod`, `edge`,
 `light`, `material`, `texgen`, `texmat`, `cube`, `swap`, `fsaa`,
-`index`, `accum`, `eval`, `attrib`, `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`, `stipple`, `logicop`, `edgeflag`, `wide`, `select`, `feedback`, `packed`, `tex3d`, `spec`, `core12`, `core13`, `tex13`, `s3tc`, `msaa`, `tex4` (four texture units)) draw
+`index`, `accum`, `eval`, `attrib`, `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`, `stipple`, `logicop`, `edgeflag`, `wide`, `select`, `feedback`, `packed`, `tex3d`, `spec`, `core12`, `core13`, `tex13`, `s3tc`, `msaa`, `tex4` (four texture units), `taa` (transparency antialiasing)) draw
 through the GL API only and judge their read-back against pictures they
 compute from GL's rules.
 

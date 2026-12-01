@@ -1113,6 +1113,30 @@ mask 0xffff around `CLEAR_BUFFERS`; the masked stencil clear's quad
 without the coverage). The card's answers are `docs/hw/3d.md` "In
 OpenGL".
 
+**Transparency antialiasing** (the driver tab's switch, `flags`
+`NV50_FLAG_TAA`; `docs/plans/transparency-aa-plan.md`): `gl_os.taa` is
+asked once a batch and again after every `gl_drv_make_current`; a change
+marks the context's `GL_D_ZSA` and `GL_D_MS`. `gl_hw_taa` makes the
+decision with `core/msaa.h` `nv50_taa`, the rule the Direct3D HAL takes:
+with the switch on, an alpha-tested draw with `GL_GREATER` or
+`GL_GEQUAL`, a reference in 0.25..0.75, blending off (or `GL_ONE`,
+`GL_ZERO` with `GL_FUNC_ADD` on colour and alpha), none of 4.1.3's
+operations of the application's, into a drawable rasterized by samples
+(forced FSAA, or a format's samples with `GL_MULTISAMPLE`) gets alpha
+to coverage, and the alpha test is replaced or kept (`gl_os.taa_variant`,
+gl32's `TaaVariant`, section 8). `zsa()` takes `ALPHA_TEST_ENABLE` from the
+decision and `ms()` adds its alpha to coverage to the application's, and
+while the switch is on `gl_hw_emit` emits both groups whenever one of
+`GL_D_ZSA`, `GL_D_BLEND`, `GL_D_FB` or `GL_D_MS` is marked, so the two
+methods never disagree. `meta.c`'s quads (`glBitmap`, `glDrawPixels`,
+`glCopyPixels`, the stencil clear) are passes of the driver's own
+(`c->meta`): the application's test, no alpha to coverage. GL reports
+the application's state (`glIsEnabled`, `glGet`, the extension string
+unchanged). Each context logs its first decision and each new
+combination of function, reference, blending and samples, at most 16
+lines (`gl: taa: alpha test GEQUAL 0.501961, blend off, 4x: alpha to
+coverage, the test replaced`).
+
 ## 7. Contexts, threads and entry points
 
 - `OPENGL32.DLL` calls `DrvCreateLayerContext(dc, 0)` for
@@ -1354,7 +1378,10 @@ OpenGL".
   pixel formats only), `GlTexUnits` (2, 3 or 4: at most that many
   texture units, `GL_MAX_TEXTURE_UNITS` too; `gl_os.tex_units`, for an
   A/B run of a program on fewer units, docs/history/plans/gl14-plan.md WP9; 0 or
-  absent: the limit row's).
+  absent: the limit row's), `TaaVariant` (transparency antialiasing's
+  variant, `gl_os.taa_variant`, read as nv50hal.dll reads it: 0 the
+  default, 1 the alpha test kept, 2 replaced, + 16 also under blending
+  that reads no source alpha; section 6).
 - `GL_OPT_EXT_TEST` (`gl_os.options`, not a registry switch): the rows of
   `caps.c` that are implemented but not reported yet work as if
   reported, except in `GL_EXTENSIONS`; gl-gpu and the host tests set it

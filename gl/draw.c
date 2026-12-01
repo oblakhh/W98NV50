@@ -335,6 +335,7 @@ int gl_validate(struct gl_context *c)
         !gl_tex_validate(c))
         return 0;
     if ((c->dirty & GL_D_PROG) && !programs(c)) return 0;
+    gl_hw_taa_poll(c);
     dirty = c->dirty;
     gl_hw_emit(c, dirty);
     if (dirty & (GL_D_VSCONST | GL_D_PSCONST)) constants(c, dirty);
