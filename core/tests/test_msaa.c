@@ -412,7 +412,7 @@ static void test_taa(void)
     static const u32 ref8_in[7] = { 0, 0, 1, 1, 1, 0, 0 };
     struct nv50_taa_in in;
     u32 i, f;
-    CHECK_EQ(NV50_TAA_DEFAULT, NV50_TAA_VARIANT_REPLACE);       /* TD2 until TA5 */
+    CHECK_EQ(NV50_TAA_DEFAULT, NV50_TAA_VARIANT_REPLACE);       /* TD2: replace preferred (2026-12-02) */
     taa_base(&in);
     CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
     CHECK(strcmp(nv50_taa_why(&in), "alpha to coverage, the test replaced") == 0);
@@ -439,13 +439,15 @@ static void test_taa(void)
     for (i = 0; i < 4; i++) {
         taa_base(&in);
         in.samples = lv[i];
-        CHECK_EQ(nv50_taa(&in), lv[i] > 1 ? NV50_TAA_A2C : NV50_TAA_TEST);
+        CHECK_EQ(nv50_taa(&in), lv[i] >= 4 ? NV50_TAA_A2C : NV50_TAA_TEST);   /* 4x and 8x only */
         in.ms_enable = 0;               /* TD5 */
         CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
     }
     taa_base(&in);
     in.samples = 1;
     CHECK(strcmp(nv50_taa_why(&in), "not taken (one sample)") == 0);
+    in.samples = 2;
+    CHECK(strcmp(nv50_taa_why(&in), "not taken (2x: 4x and 8x only)") == 0);
     in.samples = 4;
     in.ms_enable = 0;
     CHECK(strcmp(nv50_taa_why(&in), "not taken (multisampling off)") == 0);
@@ -515,6 +517,74 @@ static void test_taa(void)
     taa_base(&in);
     in.variant = 7;
     CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
+    /* TaaVariant 3: replace of the sharpened alpha (TA5b), whatever its width */
+    taa_base(&in);
+    in.variant = NV50_TAA_VARIANT_SHARPEN;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_SHARPEN);
+    CHECK(strcmp(nv50_taa_why(&in), "alpha to coverage of the sharpened alpha, the test replaced") == 0);
+    in.variant = NV50_TAA_VARIANT_SHARPEN | 8u << 8 | NV50_TAA_VARIANT_BLEND;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_SHARPEN);
+    in.samples = 2;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
+    in.samples = 8;
+    in.blend_plain = 0;
+    in.blend_reads_src_alpha = 1;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
+    CHECK_EQ(nv50_taa_sharp_width(NV50_TAA_VARIANT_SHARPEN), NV50_TAA_SHARP_DEFAULT);
+    CHECK_EQ(nv50_taa_sharp_width(NV50_TAA_VARIANT_SHARPEN | 4u << 8), 4);
+    CHECK_EQ(nv50_taa_sharp_width(NV50_TAA_VARIANT_SHARPEN | 0xffu << 8), NV50_TAA_SHARP_DERIV);
+    /* the smallest 8-bit alpha the test passes: Direct3D's ALPHAREF r
+     * gives r under GEQUAL, r + 1 under GREATER; GL's floats by 257 a
+     * against ref16 */
+    for (i = 0; i < 255; i++) {
+        CHECK_EQ(nv50_taa_pass8(NV50_3D_ALPHA_TEST_FUNC_GEQUAL, i * 257u), i);
+        CHECK_EQ(nv50_taa_pass8(NV50_3D_ALPHA_TEST_FUNC_GREATER, i * 257u), i + 1);
+    }
+    CHECK_EQ(nv50_taa_pass8(NV50_3D_ALPHA_TEST_FUNC_GEQUAL, 32768), 128);     /* GL 0.5: 127/255 < 0.5 <= 128/255 */
+    CHECK_EQ(nv50_taa_pass8(NV50_3D_ALPHA_TEST_FUNC_GREATER, 32768), 128);
+    CHECK_EQ(nv50_taa_pass8(NV50_3D_ALPHA_TEST_FUNC_GEQUAL, 0x4000), 64);     /* GL 0.25: 63.75 */
+    CHECK_EQ(nv50_taa_pass8(NV50_3D_ALPHA_TEST_FUNC_GREATER, 0x4000), 64);
+    CHECK_EQ(nv50_taa_pass8(NV50_3D_ALPHA_TEST_FUNC_GEQUAL, 0xbfff), 192);    /* GL 0.75: 191.25 */
+}
+
+/* the sharpened alpha's model (msaa.h nv50_taa_sharp_alpha8) against the
+ * formula in doubles: sat((a - c) k + 128/255), c = (4 P - 1) / 1020 */
+static void test_taa_sharp(void)
+{
+    static const u32 width[4] = { 4, 8, 3, NV50_TAA_SHARP_DERIV };
+    static const u32 fws[5] = { 0, 1, 17, 36, 255 };
+    u32 w, a, p, f, lo, hi, amb = 0, n = 0;
+    for (w = 0; w < 4; w++)
+        for (f = 0; f < (width[w] == NV50_TAA_SHARP_DERIV ? 5u : 1u); f++)
+            for (p = 64; p < 194; p += 7)
+                for (a = 0; a < 256; a++) {
+                    double c = (4.0 * p - 1.0) / 1020.0, k, v;
+                    k = width[w] != NV50_TAA_SHARP_DERIV ? (double)width[w]
+                      : fws[f] ? 255.0 / fws[f] : (double)NV50_TAA_SHARP_EPS;
+                    v = ((a / 255.0 - c) * k + 128.0 / 255.0) * 255.0;
+                    v = v < 0.0 ? 0.0 : v > 255.0 ? 255.0 : v;
+                    lo = nv50_taa_sharp_alpha8(a, p, width[w], fws[f], &hi);
+                    n++;
+                    if (lo != hi) {
+                        amb++;
+                        CHECK(hi == lo + 1 && v > lo + 0.48 && v < lo + 0.52);
+                    } else {
+                        CHECK(lo == (u32)(v + 0.5));
+                    }
+                }
+    /* an even width never lands half-way; P covers more than half, P - 1
+     * less; fwidth 0 is the test's step */
+    for (p = 64; p < 193; p++) {
+        CHECK_EQ(nv50_taa_sharp_alpha8(p, p, 4, 0, &hi), 129);
+        CHECK_EQ(hi, 129);
+        CHECK_EQ(nv50_taa_sharp_alpha8(p - 1, p, 4, 0, NULL), 125);
+        CHECK_EQ(nv50_taa_sharp_alpha8(p, p, 8, 0, NULL), 130);
+        CHECK_EQ(nv50_taa_sharp_alpha8(p, p, NV50_TAA_SHARP_DERIV, 0, NULL), 255);
+        CHECK_EQ(nv50_taa_sharp_alpha8(p - 1, p, NV50_TAA_SHARP_DERIV, 0, NULL), 0);
+    }
+    CHECK_EQ(nv50_taa_sharp_alpha8(0, 128, 4, 0, NULL), 0);
+    CHECK_EQ(nv50_taa_sharp_alpha8(255, 128, 4, 0, NULL), 255);
+    CHECK(amb < n / 64);                /* the quarter step keeps nearly every value off half-way */
 }
 
 int main(void)
@@ -529,6 +599,7 @@ int main(void)
     test_cost();
     test_a2c_mask();
     test_taa();
+    test_taa_sharp();
     if (fails) {
         fprintf(stderr, "test_msaa: %d failure(s)\n", fails);
         return 1;

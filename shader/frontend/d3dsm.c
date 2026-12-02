@@ -1381,6 +1381,23 @@ static int epilogue_dither(struct fe *f)
     return SH_OK;
 }
 
+/* Transparency antialiasing's sharpened alpha behind a ps 1.x shader
+ * (sh_parse_opts.ps_a2c, a2c.c): r0.a remapped around the alpha test's
+ * reference, after the fog stage and the dither */
+static int epilogue_a2c(struct fe *f)
+{
+    struct ffg g;
+    u32 first = f->m->ninst;
+    if (f->o->ps_a2c_ref > 255)
+        return ERR(SH_ERR_ARG, "ps_a2c reference %lu out of range", (unsigned long)f->o->ps_a2c_ref);
+    memset(&g, 0, sizeof g);
+    g.m = f->m;
+    ffg_a2c(&g, f->o->ps_a2c > SH_PS_A2C_DERIV ? SH_PS_A2C_DERIV : f->o->ps_a2c, f->o->ps_a2c_ref, 0);
+    if (g.err) { f->oom = g.err == 1 ? 1 : 2; return oom_err(f); }
+    mark_generated(f, first);
+    return SH_OK;
+}
+
 /* User clip planes behind a vs 1.x shader (sh_parse_opts.vs_clip_mask):
  * oPos was accumulated in pos_tmp; store it and write CLIPDIST k =
  * dp4(oPos, plane k) for every enabled plane. The planes are in clip
@@ -1564,6 +1581,10 @@ static int translate(struct fe *f)
         }
         if (f->o->ps_dither != SH_PS_DITHER_NONE) {
             r = epilogue_dither(f);
+            if (r) return r;
+        }
+        if (f->o->ps_a2c != SH_PS_A2C_NONE) {
+            r = epilogue_a2c(f);
             if (r) return r;
         }
         /* D3DRS_SHADEMODE FLAT (sh_parse_opts.ps_flat): v0 and v1 (and the

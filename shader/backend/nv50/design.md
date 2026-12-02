@@ -195,6 +195,7 @@ their sources are in `isa.h`.
 | integer | `and/or b32`, `shr u32 imm`, `shl $a $r imm` |
 | texture | `texauto [cube]`, `texbias`, `texlod`, all four results; the arguments the coordinates (a 1D lookup's (s, 0)), then a depth compare's reference (`IR_INSTF_TEX_SHADOW`'s s0.z), then a bias or LOD |
 | control | `(lg $c0) discard`, predicated `mov` (selects), exit flag / `exit nop` |
+| quad | `quadop f32` with the lanes `dx` and `dy` (FP: `DSX` and `DSY`, one quadop a component) |
 
 Macro expansions: `slt/sge` = set + `and 1.0f`; `cmp/cnd` = set to `$c0` +
 two predicated movs; `frc` = x - floor(x); `lrp` = mad(s0, s1 - s2, s2);
@@ -256,6 +257,19 @@ against real NV50-family chips) checks it bit for bit.
   is taken from isa.rst, not measured.
 - **`interp cent`** (centroid, word 1 bit 16): encoded per g80.c, never
   emitted by the sm1 front end.
+- **Derivatives are `quadop`** (g80.c line 1417; envytools
+  `tesla/cuda/misc.rst` "quadop"): SRC1 is read from another lane of the
+  pixel's quad (`dx` this lane ^ 1, `dy` this lane ^ 2), then each lane
+  applies its own operation (add, subr, sub, mov2) to it and SRC2. Mesa's
+  `OP_DFDX` and `OP_DFDY` (`emitQUADOP` lane 4 with 0x99 and lane 5 with
+  0xa5, SRC1 and SRC2 the same register) give every lane the difference
+  across x or y of its own row or column. The backend emits exactly
+  that, never with the exit flag. The simulator runs one thread as lane
+  0 of a quad whose lanes hold the same values, so a derivative is 0
+  there, as in the interpreter. Only transparency antialiasing's
+  sharpened alpha emits them (`frontend/a2c.c`); the card's derivatives
+  are judged through it by `gl-gpu`'s taa configurations with the
+  derivatives' width (`docs/hw/3d.md` "In OpenGL").
 
 ## 5. Precision and documented differences from the interpreter
 
@@ -374,7 +388,6 @@ else in the IR (design.md of the IR, its sm2/sm3 parts) fails with
 | --- | --- |
 | control flow (`IF`, `REP`, `LOOP`, `CALL`, ...) | `lower.c` |
 | predicates (`SETP`, predicated instructions) | `lower.c` |
-| derivatives (`DSX`, `DSY`) | `lower.c` |
 | gradients (`TXD`), vertex texture fetch | `lower.c` |
 | relative temp, input or output addressing; constants relative to `aL` | `lower.c` |
 | VPOS, VFACE and other fragment inputs beyond the position | `link.c` |

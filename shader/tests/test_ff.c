@@ -169,6 +169,7 @@ struct scene {
     float gl_plane[8][4][4];    /* OpenGL's texgen planes (FFVS_C_TEXGEN; with glv.texgen, npal 1) */
     struct sh_texture texture[8];
     u32 npal;
+    float a2c_dx, a2c_dy;       /* the derivatives of the alpha the a2c test patches DSX and DSY to (else 0) */
 };
 
 struct vin {
@@ -804,6 +805,15 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
         n[1] = s->rt_dither == FFPS_DITHER_565 ? 63.0f : n[0];
         for (k = 0; k < 3; k++) sh[k] = 256.0f / (n[k] + 1.0f);
         for (k = 0; k < 3; k++) out[k] = sat((sh[k] * floorf(out[k] * n[k] + m) + (sh[k] - 1.0f) * 0.5f) / 255.0f);
+    }
+    if (s->a2c_width) {
+        /* transparency antialiasing's sharpened alpha (frontend/a2c.c, core/msaa.h
+         * nv50_taa_sharp_*): sat((a - c) k + 128/255), c = (4 P - 1) / 1020,
+         * k the width or 1 / max(|dx| + |dy|, 1/1024) */
+        double c = (4.0 * s->a2c_ref - 1.0) / 1020.0, k, fw;
+        fw = fabs((double)sc->a2c_dx) + fabs((double)sc->a2c_dy);
+        k = s->a2c_width != SH_PS_A2C_DERIV ? (double)s->a2c_width : 1.0 / (fw > 1.0 / 1024.0 ? fw : 1.0 / 1024.0);
+        out[3] = sat((float)(((double)out[3] - c) * k + 128.0 / 255.0));
     }
 }
 
@@ -2084,6 +2094,99 @@ static void test_dither(void)
                 }
             unbuild(&p);
         }
+}
+
+/* Transparency antialiasing's sharpened alpha (frontend/a2c.c, core/msaa.h
+ * nv50_taa_sharp_*; docs/plans/transparency-aa-plan.md TA5b): the key's
+ * a2c fields from the state, then every 8-bit alpha of the diffuse colour
+ * through the program against ref_ps, for the constant widths 4, 8 and 3
+ * and the derivatives' width, the smallest passing alphas 64, 128, 129 and
+ * 192, one case behind the 16-bpp dither. The interpreter and the
+ * simulator see one pixel (derivative 0, k = 1024); the derivatives' cases
+ * also run with DSX and DSY patched to given values (the card's quads:
+ * gl-gpu's taa scenes). Width 0 leaves the code as it was. */
+static void a2c_patch(struct sh_ir_module *m, float dx, float dy)
+{
+    u32 i;
+    for (i = 0; i < m->ninst; i++) {
+        struct ir_inst *in = &m->insts[i];
+        if (in->op != IR_OP_DSX && in->op != IR_OP_DSY) continue;
+        in->src[0] = ir_src_imm(in->op == IR_OP_DSX ? dx : dy, in->op == IR_OP_DSX ? dx : dy,
+                                in->op == IR_OP_DSX ? dx : dy, in->op == IR_OP_DSX ? dx : dy);
+        in->op = IR_OP_MOV;
+    }
+}
+
+static void test_a2c(void)
+{
+    static const u32 widths[4] = { 4, 8, 3, SH_PS_A2C_DERIV };
+    static const u32 refs[4] = { 64, 128, 129, 192 };
+    static const float der[4][2] = { { 0, 0 }, { 1.0f / 255.0f, 16.0f / 255.0f }, { -0.03f, 0.01f }, { 0.5f, 0 } };
+    u32 w, r, d, a, dith, nder;
+    for (w = 0; w < 4; w++)
+        for (r = 0; r < 4; r++)
+                for (dith = 0; dith < (w == 0 && r == 1 ? 2u : 1u); dith++) {
+                    nder = widths[w] == SH_PS_A2C_DERIV ? 4u : 1u;
+                    for (d = 0; d < nder; d++) {
+                        struct scene sc;
+                        struct progs p;
+                        struct sh_diag dg;
+                        u8 order[8];
+                        char what[96];
+                        u32 ndsx = 0, i;
+                        basic_scene(&sc);
+                        sc.s.lighting = 0;
+                        sc.s.a2c_width = widths[w];
+                        sc.s.a2c_ref = refs[r];
+                        if (dith) { sc.s.dither_enable = 1; sc.s.rt_dither = FFPS_DITHER_565; }
+                        sc.a2c_dx = der[d][0];
+                        sc.a2c_dy = der[d][1];
+                        snprintf(what, sizeof what, "a2c width %u, passing from %u%s, d (%g, %g)", (unsigned)widths[w],
+                                 (unsigned)refs[r], dith ? ", dither 565" : "",
+                                 (double)der[d][0], (double)der[d][1]);
+                        memset(&p, 0, sizeof p);
+                        ff_build_keys(&sc.s, NULL, &p.pk, order);
+                        fill_consts(&sc, order, 0);
+                        CHECK(p.pk.a2c == widths[w] && p.pk.a2c_ref == refs[r] && !p.pk.pad, "%s: key %u %u", what,
+                              p.pk.a2c, p.pk.a2c_ref);
+                        if (sh_build_ffps(&p.pk, &p.ps, &dg)) { CHECK(0, "%s: ffps: %s", what, dg.msg); continue; }
+                        p.have_ps = 1;
+                        for (i = 0; i < p.ps.ninst; i++) ndsx += p.ps.insts[i].op == IR_OP_DSX || p.ps.insts[i].op == IR_OP_DSY;
+                        CHECK(ndsx == (widths[w] == SH_PS_A2C_DERIV ? 2u : 0u), "%s: %u derivative instructions", what,
+                              (unsigned)ndsx);
+                        if (d) a2c_patch(&p.ps, der[d][0], der[d][1]);
+                        for (a = 0; a < 256; a++) {
+                            struct pin in;
+                            float c[4], rf[4];
+                            memset(&in, 0, sizeof in);
+                            set4(in.diffuse, 0.25f, 0.5f, 0.75f, (float)a / 255.0f);
+                            set4(in.pos, 0.5f, 0.5f, 0.5f, 1.0f);
+                            if (run_ps(&sc, &p, &in, c)) { CHECK(0, "%s: ps run", what); continue; }
+                            ref_ps(&sc, &in, rf);
+                            checks++;
+                            if (!close4(c, rf, 2e-5f)) {
+                                fails++;
+                                printf("FAIL %s, alpha %u/255: ref " V4 " got " V4 "\n", what, (unsigned)a, A4(rf), A4(c));
+                            }
+                        }
+                        unbuild(&p);
+                    }
+                }
+    /* width 0: the key and the code as without it */
+    {
+        struct scene sc;
+        struct ffps_key k0, k1;
+        u8 order[8];
+        basic_scene(&sc);
+        ff_build_keys(&sc.s, NULL, &k0, order);
+        sc.s.a2c_ref = 128;                 /* read only with a width */
+        ff_build_keys(&sc.s, NULL, &k1, order);
+        checks++;
+        if (memcmp(&k0, &k1, sizeof k0) || k0.a2c || k0.a2c_ref || k0.pad) {
+            fails++;
+            printf("FAIL a2c width 0: the key changed\n");
+        }
+    }
 }
 
 /* D3DRENDERSTATE_COLORKEYENABLE with a keyed stage-0 texture
@@ -3476,6 +3579,7 @@ static int ff_run_all(const char *name)
     test_gl_texgen();
     test_fog_behind_vs();
     test_dither();
+    test_a2c();
     test_colorkey();
     test_texgen_xform();
     test_points();

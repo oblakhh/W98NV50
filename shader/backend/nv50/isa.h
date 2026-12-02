@@ -167,6 +167,29 @@ enum nv50_cc {
 #define NV50_FMUL_W0          0xc0000001u
 #define NV50_FMUL_W1          0x00000000u
 
+/* quadop f32 <op0> <op1> <op2> <op3> $r, <lane> $r, $r: [g80] tabl
+ * { 0x80000000c0000000, 0xe0000000f0000000, quadop, f32, qop0..qop3,
+ * MCDST, LLDST, qs1, LSRC, LSRC3 } (line 1417). The intra-quad
+ * exchange ([envytools] tesla/cuda misc.rst "quadop"): SRC1 is taken
+ * from lane qs1 of the quad (word 0 bits 16-18: l0..l3, or in a pixel
+ * program dx = this lane ^ 1, dy = this lane ^ 2), then op<this lane> on
+ * it and SRC2 (add, subr = SRC2 - SRC1, sub = SRC1 - SRC2, mov2 = SRC2):
+ * op0 word 1 bits 26-27, op1 bits 24-25, op2 bits 22-23, op3 word 0
+ * bits 20-21. [mesa] emitQUADOP: code[0] = 0xc0000000 | lane << 16 |
+ * (quOp & 3) << 20, code[1] = 0x80000000 | (quOp & 0xfc) << 20, then
+ * emitForm_ADD (SRC1 and SRC2 the same register for a derivative);
+ * OP_DFDX lane 4 (dx), quOp 0x99, OP_DFDY lane 5 (dy), quOp 0xa5: every
+ * lane gets v(lane 1) - v(lane 0) or v(lane 3) - v(lane 2) across x, and
+ * v(lane 2 or 3) - v(lane 0 or 1) across y. */
+#define NV50_QUADOP_W0        0xc0000001u
+#define NV50_QUADOP_W1        0x80000000u
+#define NV50_QUAD_DX          4u           /* qs1: this lane ^ 1 */
+#define NV50_QUAD_DY          5u           /* qs1: this lane ^ 2 */
+#define NV50_QUADOP_DFDX      0x99u        /* sub, subr, sub, subr */
+#define NV50_QUADOP_DFDY      0xa5u        /* sub, sub, subr, subr */
+#define NV50_QUADOP_W0_OPS(q) (((u32)(q) & 3u) << 20)
+#define NV50_QUADOP_W1_OPS(q) (((u32)(q) & 0xfcu) << 20)
+
 /* mad: add [sat] f32 $r, [-](mul $r, $r), [-]$r: [g80] tabl
  * { 0x00000000e0000000, 0xc0000000f0000000, add, o0sat, f32, MCDST,
  * LLDST, m1neg, (mul lsw lc2w), m2neg, lc3w }; [mesa] emitFMAD: neg_mul

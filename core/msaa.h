@@ -160,8 +160,9 @@ u32 nv50_ms_a2c_mask(u32 samples, u32 alpha8, u32 x, u32 y);
  *   - the switch is on and the application's alpha test is on,
  *   - the draw is the application's primitive (not gl/'s meta quads, not
  *     the HAL's z pass),
- *   - the target has more than one sample and MULTISAMPLE_ENABLE is 1
- *     (never at 1x, TD5 and TD6),
+ *   - the target has 4 or 8 samples and MULTISAMPLE_ENABLE is 1 (never
+ *     at 1x, TD5 and TD6; not at 2x, whose three levels dithered over
+ *     2 x 2 pixels are too coarse, the owner 2026-12-02),
  *   - the application's own alpha to coverage and alpha to one are off
  *     (GL 1.3 4.1.3's operations),
  *   - the function is GREATER or GEQUAL (TD4) and the reference inside
@@ -172,16 +173,21 @@ u32 nv50_ms_a2c_mask(u32 samples, u32 alpha8, u32 x, u32 y);
  * Callers fill the structure field by field (CLAUDE.md rule 2). */
 #define NV50_TAA_A2C    1u      /* MULTISAMPLE_CTRL ALPHA_TO_COVERAGE */
 #define NV50_TAA_TEST   2u      /* ALPHA_TEST_ENABLE 1 */
+#define NV50_TAA_SHARPEN 4u     /* the pixel program sharpens its alpha first (nv50_taa_sharp_*) */
 #define NV50_TAA_REF_LO 0x4000u /* TD3: 1/4 of 0xffff (ALPHAREF 64 = 0x4040, GL 0.25 = 0x4000) */
 #define NV50_TAA_REF_HI 0xc000u /* 3/4 (ALPHAREF 191 = 0xbfbf, GL 0.75 = 0xbfff) */
+#define NV50_TAA_MIN_SAMPLES 4u /* 4x and 8x only (the owner, 2026-12-02) */
 
-/* TD11: the registry DWORD TaaVariant, for the A/B of TA5 */
+/* TD11: the registry DWORD TaaVariant, for the A/B of TA5 and TA5b */
 #define NV50_TAA_VARIANT_DEFAULT 0u     /* the default of TD2 */
 #define NV50_TAA_VARIANT_KEEP    1u     /* the alpha test stays on beside alpha to coverage */
 #define NV50_TAA_VARIANT_REPLACE 2u     /* alpha to coverage instead of the alpha test */
+#define NV50_TAA_VARIANT_SHARPEN 3u     /* replace, of the sharpened alpha (TA5b) */
 #define NV50_TAA_VARIANT_MASK    0xfu
 #define NV50_TAA_VARIANT_BLEND   0x10u  /* also under blending whose factors do not read the source alpha */
-#define NV50_TAA_DEFAULT         NV50_TAA_VARIANT_REPLACE   /* TD2: until the owner picks (TA5) */
+#define NV50_TAA_VARIANT_WIDTH(v) (((v) >> 8) & 0xffu)  /* SHARPEN's width: 0 the default, 1..254 the constant
+                                                         * k, NV50_TAA_SHARP_DERIV from the derivatives */
+#define NV50_TAA_DEFAULT         NV50_TAA_VARIANT_REPLACE   /* TD2: replace preferred (the owner, 2026-12-02) */
 
 struct nv50_taa_in {
     u32 on;                     /* the setting's NV50_FLAG_TAA */
@@ -200,8 +206,45 @@ struct nv50_taa_in {
 
 /* What to emit: NV50_TAA_TEST alone (the application's test as it is),
  * NV50_TAA_A2C | NV50_TAA_TEST (the "keep" variant), NV50_TAA_A2C (the
- * "replace" variant), or 0 (no alpha test, nothing to do). */
+ * "replace" variant), NV50_TAA_A2C | NV50_TAA_SHARPEN (replace of the
+ * sharpened alpha), or 0 (no alpha test, nothing to do). */
 u32 nv50_taa(const struct nv50_taa_in *in);
+
+/* The sharpened alpha (TaaVariant 3, docs/plans/transparency-aa-plan.md
+ * TA5b): the pixel program remaps its alpha steeply around the alpha
+ * test's reference before the coverage, so that a texel's inside stays
+ * solid and only a narrow band at the edge covers part of the samples:
+ *
+ *     alpha' = sat((alpha - c) k + 128/255),   c = (4 P - 1) / 1020
+ *
+ * 128/255 is the alpha whose coverage is half the samples (a quad's 2N
+ * of 4N, nv50_ms_a2c_mask). P is the smallest 8-bit alpha the test
+ * passes (nv50_taa_pass8), c a quarter of an 8-bit step below it: an
+ * 8-bit alpha at P covers more than half, one at P - 1 less, as the test
+ * decides, and no 8-bit alpha lands half-way between two levels for an
+ * even k. k is a constant (the width 1..254) or 1 / max(fwidth(alpha),
+ * 1/1024) with fwidth = |d alpha/dx| + |d alpha/dy| of the pixel's quad
+ * (NV50_TAA_SHARP_DERIV): the band is then about a pixel wide whatever
+ * the magnification. The programs take the width and P in their keys
+ * (shader/frontend/a2c.c). */
+#define NV50_TAA_SHARP_DERIV   0xffu
+#define NV50_TAA_SHARP_DEFAULT NV50_TAA_SHARP_DERIV  /* the width of TaaVariant 3 without one */
+#define NV50_TAA_SHARP_EPS     1024u                 /* fwidth's floor is 1 / this */
+/* the width TaaVariant `variant` asks for: k 1..254 or NV50_TAA_SHARP_DERIV */
+u32 nv50_taa_sharp_width(u32 variant);
+/* P: the smallest 8-bit alpha a/255 that passes the test `func` (GEQUAL
+ * or GREATER) against ref16 / 65535 (Direct3D's ALPHAREF r: r under
+ * GEQUAL, r + 1 under GREATER; GL 0.5: 128 for both) */
+u32 nv50_taa_pass8(u32 func, u32 ref16);
+/* The model (for the conformance scenes): 255 alpha' of an 8-bit alpha
+ * a8, rounded to the 8-bit value the coverage takes (docs/hw/3d.md: a
+ * float alpha covers what its 8-bit value rounded to nearest covers).
+ * fw8 is fwidth in 8-bit steps (|dx| + |dy| of the quad's 8-bit alphas),
+ * read only for NV50_TAA_SHARP_DERIV. Returns the lower of the two
+ * candidates and *hi the higher (may be NULL): they differ when the
+ * exact value lies within 1/64 of half-way, where the card's float
+ * arithmetic decides. */
+u32 nv50_taa_sharp_alpha8(u32 a8, u32 pass8, u32 width, u32 fw8, u32 *hi);
 /* The same decision in words for the log lines of TD10: "alpha to
  * coverage, the test kept", "... replaced", or "not taken (<why>)"; "no
  * alpha test" when there is none. A static string. */

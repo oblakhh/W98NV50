@@ -109,6 +109,16 @@ struct sh_parse_opts {
      */
     u32   ps_flat;
     /*
+     * ps_a2c: transparency antialiasing's sharpened alpha (core/msaa.h
+     * nv50_taa_sharp_*, frontend/a2c.c): after the fog stage and the
+     * dither, r0.a = sat((r0.a - c) k + 128/255) with c = (4 ps_a2c_ref -
+     * 1) / 1020, ps_a2c_ref the smallest 8-bit alpha the alpha test
+     * passes (1..255); k = ps_a2c (1..254), or from the derivatives of
+     * r0.a (SH_PS_A2C_DERIV). SH_PS_A2C_NONE adds nothing.
+     */
+    u32   ps_a2c;
+    u32   ps_a2c_ref;
+    /*
      * debug: bisecting aids (SH_DEBUG_*), 0 in normal use; part of the
      * cache key like the rest. The HAL sets it from the PsDebug registry
      * value for ps 1.4 programs only (hal32/design.md "PsDebug").
@@ -152,6 +162,9 @@ enum sh_ps_fog {              /* same numbering as keys.h enum ffps_fog */
     SH_PS_FOG_EXP,
     SH_PS_FOG_EXP2
 };
+
+#define SH_PS_A2C_NONE  0u     /* sh_parse_opts.ps_a2c, ffps_key.a2c: no remap */
+#define SH_PS_A2C_DERIV 255u   /* the width from the alpha's derivatives (= core/msaa.h NV50_TAA_SHARP_DERIV) */
 
 enum sh_ps_dither {           /* same numbering as keys.h enum ffps_dither: the target's channel bits */
     SH_PS_DITHER_NONE = 0,

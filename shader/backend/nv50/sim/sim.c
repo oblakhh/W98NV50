@@ -27,7 +27,7 @@ typedef unsigned long long ull;
 enum h {
     H_UNSUP = 0, H_STO, H_ARL, H_MOV, H_LDC, H_SHR, H_INTERP, H_SFU, H_CVT_F2F, H_CVT_F2F_INT,
     H_CVT_F2I, H_CVT_I2F, H_FADD, H_FSET, H_FMAX, H_FMIN, H_PRE, H_FMUL, H_LOGOP, H_FMAD,
-    H_TEX, H_NOP
+    H_TEX, H_NOP, H_QUADOP
 };
 
 struct ent { ull val, mask; u8 h; u8 ptype; const char *name; };
@@ -131,7 +131,7 @@ static const struct ent tabl[] = {
     /* c */
     { 0x00000000c0000000ull, 0xe0000000f0000000ull, H_FMUL, 0, "mul f32" },              /* 1413 */
     { 0x40000000c0000000ull, 0xc0000000f0000000ull, H_UNSUP, 0, "slct" },                /* 1415 */
-    { 0x80000000c0000000ull, 0xe0000000f0000000ull, H_UNSUP, 0, "quadop" },              /* 1417 */
+    { 0x80000000c0000000ull, 0xe0000000f0000000ull, H_QUADOP, 0, "quadop" },             /* 1417 */
     /* d */
     { 0x00000000d0000000ull, 0xe4000000f0000000ull, H_UNSUP, 0, "logop b16" },           /* 1421 */
     { 0x04000000d0000000ull, 0xe4000000f0000000ull, H_LOGOP, 0, "logop b32" },           /* 1422 */
@@ -610,6 +610,30 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
             if (BF(0x3b, 1)) y ^= 0x80000000u;
             r = fp32_add(x, y, FP_RN | FP_FTZ);
             if (BF(0x3d, 1)) r = fsat(s, r);
+            if (dst_lldst(s, insn, pc, r)) return -1;
+            break;
+        }
+        case H_QUADOP: {
+            /* quadop f32 qop0..qop3 MCDST LLDST qs1 LSRC LSRC3 (g80.c
+             * 1417; envytools tesla/cuda misc.rst "quadop"): SRC1 from
+             * lane qs1 of the quad, then op<this lane>(SRC1, SRC2): add,
+             * subr SRC2 - SRC1, sub SRC1 - SRC2, mov2 SRC2. One thread is
+             * simulated: it is lane 0 of a quad whose four lanes hold the
+             * same values, so SRC1 is its own register and a derivative
+             * (dx, dy) is 0, the interpreter's (interp.c "one invocation").
+             * dx and dy outside a pixel program give 0 (misc.rst). */
+            u32 x, y, r, lane = BF(16, 3);
+            if (no_cdst(s, insn, pc)) return -1;
+            x = rd(s, BF(9, 7));
+            y = rd(s, BF(0x2e, 7));
+            if ((lane & 4u) && s->ptype != NV50_SIM_FP) {
+                r = 0;
+            } else switch (BF(0x3a, 2)) {
+            case 0: r = fp32_add(x, y, FP_RN | FP_FTZ); break;
+            case 1: r = fp32_add(y, x ^ 0x80000000u, FP_RN | FP_FTZ); break;
+            case 2: r = fp32_add(x, y ^ 0x80000000u, FP_RN | FP_FTZ); break;
+            default: r = y; break;
+            }
             if (dst_lldst(s, insn, pc, r)) return -1;
             break;
         }

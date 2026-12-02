@@ -4,7 +4,7 @@ The G92 has no fixed-function hardware, so every draw without an
 application shader runs programs generated from the current render state
 (docs/design.md, "Shader pipeline"). This document is the contract
 between the generators (`ffkeys.c`, `ffvs.c`, `ffps.c`, `fog.c`,
-`dither.c`), their two users (the Direct3D HAL, `hal32/d3d/`, and the
+`dither.c`, `a2c.c`), their two users (the Direct3D HAL, `hal32/d3d/`, and the
 OpenGL driver, `gl/ffmap.c`) and the backend: the keys, the I/O
 semantics, the constant layout, every formula with its source, and the
 choices made where the references disagree. The file table of the
@@ -388,6 +388,22 @@ dithers its source colour). Cost: 51 NV50 instructions more for the
 default stage-0 program (16 -> 67), only in programs with the key set;
 the programs of 32-bpp targets are byte for byte the ones without it
 (3000 random keys compared).
+
+**Sharpened alpha** (`a2c`, `a2c_ref`, last, after the dither; `a2c.c`;
+the epilogue behind a ps 1.x shader `sh_parse_opts.ps_a2c`, `ps_a2c_ref`):
+transparency antialiasing's TaaVariant 3 (`core/msaa.h`
+`nv50_taa_sharp_*`, `docs/plans/transparency-aa-plan.md` TA5b). The
+caller sets `ff_d3d_state.a2c_width` and `a2c_ref` only for a draw its
+decision takes with `NV50_TAA_SHARPEN`; the alpha becomes `sat((a - c) k
++ 128/255)` with `c = (4 P - 1) / 1020`, P the smallest 8-bit alpha the
+alpha test passes, so that alpha to coverage (which the G92 dithers over
+2 x 2 pixels, with no switch for it: `docs/hw/3d.md` "In OpenGL") covers
+a texel's inside fully and only a narrow band at the edge partly. A
+width of 1..254 is the constant k (one mad), 255 takes k = 1 /
+max(|dx| + |dy|, 1/1024) from the alpha's derivatives (`DSX`, `DSY`: the
+backend's `quadop`), 7 IR instructions. The colour is untouched; the
+alpha written is the sharpened one. Without a width the key is the one
+before (`test_ff` "a2c width 0"): no program changes.
 
 **Colour keying** (`ckey`, before the cascade): stage 0's sample t
 discards the pixel when `lo < t < hi` in all four channels (c[12], c[13]:

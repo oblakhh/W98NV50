@@ -140,7 +140,7 @@ void nv50_count_uses(struct nv50_lir *L)
 static const char *const lop_names[LOP_COUNT] = {
     "nop", "mov", "movi", "ldc", "lda", "interp", "sto", "add", "mul", "mad", "min", "max",
     "set", "and", "or", "shr", "cvt", "rcp", "rsq", "lg2", "ex2", "sin", "cos", "preex2",
-    "presin", "sel", "kill", "arl", "tex"
+    "presin", "sel", "kill", "arl", "tex", "quadop"
 };
 
 u32 nv50_lir_print_inst(const struct nv50_lir *L, const struct nv50_inst *in, char *buf, u32 size)

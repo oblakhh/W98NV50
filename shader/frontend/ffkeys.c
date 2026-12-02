@@ -21,6 +21,7 @@
  *     on Windows in Wine d3d9 visual.c test_fog / fog_test.
  * Portable C99 subset (CLAUDE.md rule 2).
  */
+#include "shader.h"
 #include "frontend/keys.h"
 #include "ir/ir.h"
 #include <string.h>
@@ -271,6 +272,11 @@ static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
     k->fog_pos = (u8)(k->fog >= FFPS_FOG_LINEAR && !s->vs_is_ff);
     k->dither = (u8)ff_dither_mode(s);
     k->flat = (u8)ff_flat_mode(s);
+    /* transparency antialiasing's sharpened alpha (a2c.c), as the caller decided */
+    if (s->a2c_width) {
+        k->a2c = (u8)(s->a2c_width > SH_PS_A2C_DERIV ? SH_PS_A2C_DERIV : s->a2c_width);
+        k->a2c_ref = (u8)(s->a2c_ref > 255 ? 255 : s->a2c_ref);
+    }
 }
 
 u32 ff_flat_mode(const struct ff_d3d_state *s)

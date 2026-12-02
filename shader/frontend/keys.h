@@ -34,7 +34,7 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 14          /* bump on any change of key layout or meaning (3: ffps_key.dither,
+#define FF_KEY_VERSION 15          /* bump on any change of key layout or meaning (3: ffps_key.dither,
                                     * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs,
                                     * 6: ffps_stage.cshift, ashift, carg3 and aarg3, the operations
                                     * FF_TOP_GL_* and the selectors FF_TA_GL_*; 6 and 7 on the
@@ -44,7 +44,8 @@
                                     * OpenGL stage's DOTPRODUCT3 takes the alpha's shift; 12:
                                     * ffps_stage.shadow, GL 1.4's depth compare; 13: gl_pos_w's point
                                     * scale takes the eye point's distance, GL 1.4's attenuation; 14:
-                                    * FFVS_FOGEYE_COORD, GL 1.4's fog coordinate) */
+                                    * FFVS_FOGEYE_COORD, GL 1.4's fog coordinate; 15: ffps_key.a2c and
+                                    * a2c_ref, transparency antialiasing's sharpened alpha) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -407,7 +408,12 @@ struct ffps_key {
                                     * colour interpolant at the provoking vertex's c / w, which the
                                     * program's perspective multiply by the pixel's w turns into
                                     * c w_pixel / w_vertex (docs/hw/3d.md, 2026-11-17) */
-    u8 pad[3];                     /* zero */
+    u8 a2c;                        /* transparency antialiasing's sharpened alpha (frontend/a2c.c): 0 none,
+                                    * 1..254 the constant width k, SH_PS_A2C_DERIV from the derivatives;
+                                    * a2c_ref the smallest 8-bit alpha the alpha test passes (1..255); both
+                                    * 0 without it */
+    u8 a2c_ref;
+    u8 pad;                        /* zero */
     struct ffps_stage st[FF_MAX_STAGES];
 };
 
@@ -486,6 +492,11 @@ struct ff_d3d_state {
                                             * (FFPS_DITHER_NONE for 32 bpp: dithering is ignored there) */
     u32 tex_ckey;                          /* draw-time: the texture on stage 0 has a source colour key
                                             * (DDCKEY_SRCBLT; its range in c[FFPS_C_CKEY_LO/HI]) */
+    u32 a2c_width, a2c_ref;                /* draw-time: transparency antialiasing's sharpened alpha (core/msaa.h
+                                            * nv50_taa with NV50_TAA_SHARPEN; ffps_key.a2c): its width (0
+                                            * none) and the smallest 8-bit alpha the alpha test passes
+                                            * (nv50_taa_pass8). The HAL and gl/ set them per draw; also
+                                            * behind an application pixel shader (sh_parse_opts.ps_a2c) */
 };
 
 void ff_state_init(struct ff_d3d_state *s);

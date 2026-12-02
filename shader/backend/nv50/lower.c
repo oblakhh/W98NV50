@@ -484,6 +484,24 @@ static s32 power(struct lw *w, struct val x, struct val y)
     return ex2(w, V(op2(w, LOP_MUL, V(l), y)));
 }
 
+/* DSX / DSY: per component one quadop of the quad's values (isa.h,
+ * Mesa's OP_DFDX / OP_DFDY): this pixel's neighbour across x (y) minus
+ * the one before it, the same for both pixels of the pair. The source's
+ * modifiers are applied first (quadop has none). */
+static void lower_deriv(struct lw *w, const struct ir_inst *in)
+{
+    s32 res[4];
+    u32 c;
+    for (c = 0; c < 4 && !w->err; c++)
+        if (in->dst.mask & (1u << c)) {
+            struct val a = src(w, in, 0, c);
+            res[c] = build(w, LOP_QUADOP, 1, &a, NV50_CC_ALWAYS, in->op == IR_OP_DSX ? NV50_QUAD_DX : NV50_QUAD_DY);
+            if (!w->err) w->L->insts[w->L->ninst - 1].imm = in->op == IR_OP_DSX ? NV50_QUADOP_DFDX : NV50_QUADOP_DFDY;
+        }
+    for (c = 0; c < 4 && !w->err; c++)
+        if (in->dst.mask & (1u << c)) put(w, in, c, res[c]);
+}
+
 static void lower_macro(struct lw *w, const struct ir_inst *in)
 {
     u32 mask = in->dst.mask, c;
@@ -731,7 +749,8 @@ static void lower_inst(struct lw *w, const struct ir_inst *in)
         lower_tex(w, in);
         return;
     case IR_OP_DSX: case IR_OP_DSY:
-        fail(w, SH_ERR_UNSUPPORTED, "derivatives (quadop) not translated yet");
+        if (w->m->stage != SH_STAGE_PIXEL) { fail(w, SH_ERR_IR, "derivative in a vertex program"); return; }
+        lower_deriv(w, in);
         return;
     case IR_OP_SETP:
         fail(w, SH_ERR_UNSUPPORTED, "predicates not translated yet");

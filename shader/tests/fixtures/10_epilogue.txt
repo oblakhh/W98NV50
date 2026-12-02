@@ -30,6 +30,14 @@
 # | 3 11 1 9 | 15 7 13 5 (the standard recursive Bayer matrix). Alpha is
 # untouched. Pixel centres at x + 0.5 (NV50) and at x give the same pixel.
 #
+# Transparency antialiasing's sharpened alpha behind a ps 1.x shader (opt
+# a2c <width> <P>; frontend/a2c.c, core/msaa.h nv50_taa_sharp_*): after
+# the fog stage and the dither, alpha' = sat((a - c) k + 128/255), c = (4
+# P - 1) / 1020 with P the smallest 8-bit alpha the alpha test passes
+# (ALPHAREF r: r under GEQUAL, r + 1 under GREATER); k the width, or with
+# deriv 1 / max(|dx| + |dy|, 1/1024) of r0.a. A fixture's inputs are the same at every pixel, so the
+# derivatives are 0 here and on the card: k = 1024. The colour is untouched.
+#
 # The point size clamp behind a vs 1.x shader (opt psize): oPts = min(max(
 # oPts, aux 8.x), aux 8.y), aux 8 = (POINTSIZE_MIN, the smaller of
 # POINTSIZE_MAX and MaxPointSize): D3D clamps the size a vertex shader
@@ -425,3 +433,96 @@ fog = 0.25
 aux 16 = 0 1 0 1
 pos = 2.5 0.5 0.5 1
 expect oC0 = 103/510 427/510 23/510 0.6 ; fog first (0.2 0.85 0.05), then M = 2, 2.5/16: q = floor(6.35625) = 6, floor(53.70625) = 53, floor(1.70625) = 1 -> 51.5/255, 213.5/255, 11.5/255
+
+=== a2c epilogue: width 4 at the reference, GEQUAL 128
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt a2c 4 128
+v0 = 0.25 0.5 0.75 0.5
+expect oC0 = 0.25 0.5 0.75 127/255      ; c = 511/1020: (510 - 511) 4 / 1020 + 512/1020 = 508/1020; the colour stays
+
+=== a2c epilogue: width 4, an 8-bit alpha at the reference passes GEQUAL
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt a2c 4 128
+v0 = 0 0 0 128/255
+expect oC0 = 0 0 0 129/255              ; (512 - 511) 4 / 1020 + 512/1020 = 516/1020
+
+=== a2c epilogue: width 4 under GREATER 128: P = 129
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt a2c 4 129
+v0 = 0 0 0 128/255
+expect oC0 = 0 0 0 125/255              ; c = 515/1020: (512 - 515) 4 / 1020 + 512/1020 = 500/1020
+
+=== a2c epilogue: width 8 saturates above
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt a2c 8 128
+v0 = 1 1 1 0.6
+expect oC0 = 1 1 1 1                    ; (612 - 511) 8 / 1020 + 512/1020 = 1320/1020, saturated
+
+=== a2c epilogue: width 8 inside the band
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt a2c 8 128
+v0 = 1 1 1 0.52
+expect oC0 = 1 1 1 0.6541176            ; (530.4 - 511) 8 / 1020 + 512/1020 = 667.2/1020
+
+
+=== a2c epilogue: width 8 saturates below, reference 64
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt a2c 8 64
+v0 = 1 1 1 0.1
+expect oC0 = 1 1 1 0                    ; c = 255/1020 = 0.25: (102 - 255) 8 / 1020 + 512/1020 < 0
+
+=== a2c epilogue: derivatives, the reference's own value passes GEQUAL
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt a2c deriv 128
+v0 = 0 0 0 128/255
+expect oC0 = 0 0 0 1                    ; fwidth 0: k = 1024, (512 - 511) 1024 / 1020 + 512/1020 > 1
+
+=== a2c epilogue: derivatives, an 8-bit step below fails
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt a2c deriv 128
+v0 = 0 0 0 127/255
+expect oC0 = 0 0 0 0                    ; (508 - 511) 1024 / 1020 + 512/1020 < 0
+
+=== a2c epilogue: derivatives under GREATER 128 (P = 129), the reference's own value fails
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt a2c deriv 129
+v0 = 0 0 0 128/255
+expect oC0 = 0 0 0 0                    ; c = 515/1020: (512 - 515) 1024 / 1020 + 512/1020 < 0
+
+=== a2c epilogue: after the 16-bpp dither, alpha remapped, colour dithered
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt dither 565
+opt a2c 4 128
+v0 = 0.5 0.5 0.5 0.5
+pos = 0.5 0.5 0.5 1
+expect oC0 = 247/510 251/510 247/510 127/255 ; the dither case at M = 0, then the width-4 alpha of 0.5

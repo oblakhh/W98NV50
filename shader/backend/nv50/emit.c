@@ -17,7 +17,8 @@
  *
  * The program ends with the exit flag on its last long normal
  * instruction (Mesa replaceExitWithModifier) or, if that one cannot carry
- * it (immediate form, control instruction, predicated), an "exit nop".
+ * it (immediate form, control instruction, predicated, a quadop, whose
+ * exit flag nothing has tried), an "exit nop".
  */
 #include "backend/nv50/nv50.h"
 #include "backend/nv50/isa.h"
@@ -196,6 +197,10 @@ static void emit_inst(struct em *e, const struct nv50_inst *in)
         out2(e, w0, w1);
         break;
     }
+    case LOP_QUADOP:
+        out2(e, NV50_QUADOP_W0 | NV50_DST(d) | NV50_SRC1(a) | ((u32)(in->sub & 7u) << 16) | NV50_QUADOP_W0_OPS(in->imm),
+             NV50_QUADOP_W1 | NV50_QUADOP_W1_OPS(in->imm) | NV50_W1_SRC3(a) | al);
+        break;
     default:
         break;
     }
@@ -260,7 +265,8 @@ int nv50_emit(const struct nv50_lir *L, u32 **code, u32 *nwords, struct sh_diag 
     /* exit */
     if (e.n >= 2) {
         u32 w0 = e.w[e.n - 2], w1 = e.w[e.n - 1];
-        if ((w0 & 3u) == 1u && (w1 & 3u) == 0u && ((w1 >> 7) & 0x1fu) == NV50_CC_ALWAYS)
+        int quad = (w0 & 0xf0000003u) == NV50_QUADOP_W0 && (w1 & 0xe0000000u) == NV50_QUADOP_W1;
+        if ((w0 & 3u) == 1u && (w1 & 3u) == 0u && ((w1 >> 7) & 0x1fu) == NV50_CC_ALWAYS && !quad)
             e.w[e.n - 1] |= NV50_W1_EXIT;
         else
             out2(&e, NV50_NOP_W0, NV50_NOP_W1 | NV50_W1_PRED_ALWAYS | NV50_W1_EXIT);

@@ -58,6 +58,8 @@ enum nv50_lop {
     LOP_KILL,       /* discard if (src0 <cc> src1); emitted as set $c0 + predicated discard */
     LOP_ARL,        /* $a<aux> = src0 << imm  (src0 is an s32) */
     LOP_TEX,        /* group: coordinates in members 0..imm-1, results in members 0..3 */
+    LOP_QUADOP,     /* FP: dst = op<lane>(src0 of the quad's lane `sub`, src0); sub = NV50_QUAD_DX / _DY,
+                     * imm = the four lanes' operations (isa.h NV50_QUADOP_DFDX / _DFDY): derivatives */
     LOP_COUNT
 };
 

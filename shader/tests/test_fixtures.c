@@ -420,6 +420,17 @@ static int run_file(const char *path, const char *filter)
                 for (i = 0; i < 4; i++) if (!strcmp(val, modes[i])) { t->opts.ps_dither = i; found = 1; }
                 if (!found) { printf("FAIL %s:%d: unknown dither mode %s\n", path, line, val); n_fail++; }
             }
+            else if (!strcmp(key, "a2c")) {
+                /* opt a2c <width 1..254 | deriv> <the smallest 8-bit alpha the test passes> */
+                char ref[16];
+                if (sscanf(s + 4, "%*s %*s %15s", ref) != 1) {
+                    printf("FAIL %s:%d: opt a2c <width|deriv> <pass8>\n", path, line);
+                    n_fail++;
+                } else {
+                    t->opts.ps_a2c = !strcmp(val, "deriv") ? SH_PS_A2C_DERIV : (u32)atoi(val);
+                    t->opts.ps_a2c_ref = (u32)atoi(ref);
+                }
+            }
             else if (!strcmp(key, "textype")) {
                 char kind[16];
                 if (sscanf(s + 4, "%*s %u %15s", &a, kind) == 2 && a < 8)

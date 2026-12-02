@@ -111,4 +111,10 @@ void ffg_fog(struct ffg *g, u32 mode, const struct ffg_fog *c, s32 rgb);
  * emits nothing */
 void ffg_dither(struct ffg *g, u32 mode, s32 rgb);
 
+/* a2c.c: transparency antialiasing's sharpened alpha on temp cur.w:
+ * width SH_PS_A2C_NONE emits nothing, 1..254 is the constant k,
+ * SH_PS_A2C_DERIV takes k from the derivatives; pass8 is the smallest
+ * 8-bit alpha the alpha test passes */
+void ffg_a2c(struct ffg *g, u32 width, u32 pass8, s32 cur);
+
 #endif /* NV50_SH_FFGEN_H */

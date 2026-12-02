@@ -5,7 +5,8 @@ compiler's vec4 IR: D3D shader bytecode (`vs_1_0`, `vs_1_1`, `ps_1_0` to
 `ps_1_4`), the fixed-function state of Direct3D and OpenGL (as keys), and
 the few programs the HAL draws for itself. They also append D3D's
 fixed-function stages behind an application shader (fog, user clip
-planes, point size clamp, 16-bpp dither). What the D3D front end lowers
+planes, point size clamp, 16-bpp dither) and transparency antialiasing's
+sharpened alpha. What the D3D front end lowers
 is section 8 of `shader/ir/design.md`; the fixed-function generators'
 contract (keys, constants, formulas, decisions) is `design.md` here; the
 compiler as a whole is `shader/README.md`.
@@ -14,13 +15,14 @@ compiler as a whole is `shader/README.md`.
 | --- | --- |
 | `d3dsm.c` | `sh_parse_tokens`: the D3D9 token decoder for every version, then the translation of shader model 1 into IR; sm2 and sm3 decode and stop with `SH_ERR_UNSUPPORTED` |
 | `d3dtok.h` | D3D9 token encodings, value for value from MinGW's `d3d9types.h` (checked by `tests/test_d3dtok.c` against the real header) |
-| `keys.h` | `struct ffvs_key`, `struct ffps_key`, the state block `struct ff_d3d_state`, D3D state numbers, `FF_KEY_VERSION` (12: GL 1.4's depth compare, `ffps_stage.shadow` from `ff_tss.shadow`; 13: `gl_pos_w`'s point distance, GL 1.4's attenuation; 14: `FFVS_FOGEYE_COORD`, GL 1.4's fog coordinate) |
+| `keys.h` | `struct ffvs_key`, `struct ffps_key`, the state block `struct ff_d3d_state`, D3D state numbers, `FF_KEY_VERSION` (12: GL 1.4's depth compare, `ffps_stage.shadow` from `ff_tss.shadow`; 13: `gl_pos_w`'s point distance, GL 1.4's attenuation; 14: `FFVS_FOGEYE_COORD`, GL 1.4's fog coordinate; 15: `ffps_key.a2c` and `a2c_ref`, the sharpened alpha) |
 | `ffkeys.c` | `ff_state_init`, `ff_state_set_rs/tss` (DP2 tokens), `ff_build_keys`, `ff_key_hash`, and the OpenGL-only key steps `ff_fog_distance` and `ff_gl_vertex` |
 | `ffconst.h` | the constant layout (`c[]` indices) the HAL and gl/ fill |
 | `ffvs.c`, `ffps.c` | `sh_build_ffvs`, `sh_build_ffps`: the vertex and pixel programs for a key (`ffps.c` with OpenGL's depth compare: the stage's lookup with the reference r / q saturated, design.md section 5) |
 | `ffgen.h` | IR emission helpers shared by the generators (internal) |
 | `fog.c` | the fog stage: in the fixed-function pixel program and behind a ps 1.x shader (`sh_parse_opts.ps_fog`) |
 | `dither.c` | the 4x4 ordered dither into 16-bpp targets (key `dither`, `sh_parse_opts.ps_dither`) |
+| `a2c.c` | transparency antialiasing's sharpened alpha before alpha to coverage (key `a2c`, `sh_parse_opts.ps_a2c`; a constant width or the derivatives') |
 | `internal.c` | `sh_build_internal`: `SH_INT_POS_VP` (a pass-through position program) and `SH_INT_ZCONV16_FP` (the 16-bit Z lock's conversion) |
 
 ## Build and test

@@ -21,7 +21,7 @@ NV50 backend on the ISA simulator (`test_nv50_fixtures`) and on the card
 | `07_errors.txt` | token-level and version errors the parser must report |
 | `08_real.txt` | shaders in the style of DX8-era games and the DX8.1 SDK samples |
 | `09_ir.txt` | the golden printed IR for representative shaders |
-| `10_epilogue.txt` | the stages appended behind a shader: fog, clip planes, point size, dither |
+| `10_epilogue.txt` | the stages appended behind a shader: fog, clip planes, point size, dither, sharpened alpha |
 
 The format:
 
@@ -41,6 +41,7 @@ opt vsconst 96                ; vs float constants available
 opt fog linear                ; ps 1.x fog epilogue: none, factor, specalpha, linear, exp, exp2 (sh_parse_opts.ps_fog)
 opt clip 0x5                  ; vs 1.x clip-plane epilogue: D3DRS_CLIPPLANEENABLE bits (sh_parse_opts.vs_clip_mask)
 opt dither 565                ; ps 1.x 16-bpp dither epilogue: none, 565, 555, 444 (sh_parse_opts.ps_dither)
+opt a2c 4 128                 ; ps 1.x sharpened alpha epilogue: width (1..254, deriv), the smallest 8-bit alpha the test passes (sh_parse_opts.ps_a2c)
 opt psize 1                   ; vs 1.x point size clamp epilogue (sh_parse_opts.vs_psize_clamp; range in aux 8)
 c0 = 0.5 0.5 0.5 1            ; float constant (fewer values repeat the last)
 v0 = 1 0 0 1                  ; vs: v# input; ps: colour input

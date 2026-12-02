@@ -253,6 +253,7 @@ static u32 taa_eval(const struct nv50_taa_in *in, const char **why)
     if (!in->on) { *why = "not taken (the switch is off)"; return NV50_TAA_TEST; }
     if (in->driver_pass) { *why = "not taken (a driver pass)"; return NV50_TAA_TEST; }
     if (in->samples < 2) { *why = "not taken (one sample)"; return NV50_TAA_TEST; }
+    if (in->samples < NV50_TAA_MIN_SAMPLES) { *why = "not taken (2x: 4x and 8x only)"; return NV50_TAA_TEST; }
     if (!in->ms_enable) { *why = "not taken (multisampling off)"; return NV50_TAA_TEST; }
     if (in->app_ms_ops) { *why = "not taken (the application's alpha to coverage or alpha to one)"; return NV50_TAA_TEST; }
     if (in->func != NV50_3D_ALPHA_TEST_FUNC_GREATER && in->func != NV50_3D_ALPHA_TEST_FUNC_GEQUAL) {
@@ -269,8 +270,54 @@ static u32 taa_eval(const struct nv50_taa_in *in, const char **why)
     }
     if (v == NV50_TAA_VARIANT_DEFAULT) v = NV50_TAA_DEFAULT;
     if (v == NV50_TAA_VARIANT_KEEP) { *why = "alpha to coverage, the test kept"; return NV50_TAA_A2C | NV50_TAA_TEST; }
+    if (v == NV50_TAA_VARIANT_SHARPEN) {
+        *why = "alpha to coverage of the sharpened alpha, the test replaced";
+        return NV50_TAA_A2C | NV50_TAA_SHARPEN;
+    }
     *why = "alpha to coverage, the test replaced";
     return NV50_TAA_A2C;
+}
+
+u32 nv50_taa_sharp_width(u32 variant)
+{
+    u32 w = NV50_TAA_VARIANT_WIDTH(variant);
+    return w ? w : NV50_TAA_SHARP_DEFAULT;
+}
+
+u32 nv50_taa_pass8(u32 func, u32 ref16)
+{
+    if (ref16 > 0xffffu) ref16 = 0xffffu;
+    /* a/255 >= ref16/65535 <=> 257 a >= ref16; > <=> 257 a > ref16 */
+    return func == NV50_3D_ALPHA_TEST_FUNC_GREATER ? ref16 / 257u + 1u : (ref16 + 256u) / 257u;
+}
+
+/* msaa.h nv50_taa_sharp_alpha8: 255 alpha' = V / D exactly, with
+ * d = 4 a8 - (4 P - 1):
+ *   constant k        V = k d + 512,             D = 4
+ *   fwidth fw8 > 0    V = 255 d + 512 fw8,       D = 4 fw8   (k = 255 / fw8)
+ *   fwidth 0          V = 256 d + 128,           D = 1       (k = 1024)
+ * then rounded to nearest and clamped to 0..255 */
+static u32 clamp8(s32 v)
+{
+    return v < 0 ? 0u : v > 255 ? 255u : (u32)v;
+}
+
+u32 nv50_taa_sharp_alpha8(u32 a8, u32 pass8, u32 width, u32 fw8, u32 *hi)
+{
+    s32 d = 4 * (s32)(a8 > 255 ? 255 : a8) - (4 * (s32)(pass8 > 256 ? 256 : pass8) - 1), V, D, q, r;
+    u32 lo, up;
+    if (width != NV50_TAA_SHARP_DERIV) { V = (s32)width * d + 512; D = 4; }
+    else if (fw8) { V = 255 * d + 512 * (s32)fw8; D = 4 * (s32)fw8; }
+    else { V = 256 * d + 128; D = 1; }
+    q = V >= 0 ? V / D : -((-V + D - 1) / D);            /* floor */
+    r = V - q * D;                                      /* 0 <= r < D */
+    lo = up = clamp8(2 * r < D ? q : q + 1);
+    if (64 * r - 32 * D < D && 32 * D - 64 * r < D) {   /* within 1/64 of half-way */
+        lo = clamp8(q);
+        up = clamp8(q + 1);
+    }
+    if (hi) *hi = up;
+    return lo;
 }
 
 u32 nv50_taa(const struct nv50_taa_in *in)
