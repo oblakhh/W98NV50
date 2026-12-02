@@ -136,11 +136,12 @@ int gls_ms_n(void);                     /* the samples a pixel the model covers 
 /* transparency antialiasing's model (scenes_taa.c): the samples a draw of
  * alpha a/255 under an alpha test passing from the 8-bit alpha pass8
  * covers at window pixel (x, y) (GL's) when `taa` (the decision took it;
- * else the plain test), by gls.taa_variant (keep, replace, or sharpened
- * with fw8 the quad's fwidth in 8-bit steps); *alt (may be NULL) the
+ * else the plain test), by gls.taa_variant (the alpha sharpened, with
+ * fw8 the quad's fwidth in 8-bit steps, or plain with TaaVariant 2);
+ * *alt (may be NULL) the
  * other candidate where a sharpened alpha lies at half-way */
 u32 gls_taa_cover(const struct gls *e, int a, int pass8, int x, int y, int fw8, int taa, u32 *alt);
-/* the alpha such a draw writes: a/255, or the sharpened alpha (TaaVariant 3) */
+/* the alpha such a draw writes: the sharpened alpha, or a/255 (TaaVariant 2, or not taken) */
 double gls_taa_alpha(const struct gls *e, int a, int pass8, int fw8, int taa);
 /* gls.taa_variant sharpens by the derivatives */
 int gls_taa_deriv(const struct gls *e);

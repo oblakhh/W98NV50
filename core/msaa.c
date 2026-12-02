@@ -248,7 +248,6 @@ u32 nv50_ms_a2c_mask(u32 samples, u32 alpha8, u32 x, u32 y)
 /* the decision and its reason (msaa.h nv50_taa) */
 static u32 taa_eval(const struct nv50_taa_in *in, const char **why)
 {
-    u32 v = in->variant & NV50_TAA_VARIANT_MASK;
     if (!in->alpha_test) { *why = "no alpha test"; return 0; }
     if (!in->on) { *why = "not taken (the switch is off)"; return NV50_TAA_TEST; }
     if (in->driver_pass) { *why = "not taken (a driver pass)"; return NV50_TAA_TEST; }
@@ -264,24 +263,16 @@ static u32 taa_eval(const struct nv50_taa_in *in, const char **why)
         *why = "not taken (reference outside 0.25..0.75)";
         return NV50_TAA_TEST;
     }
-    if (!in->blend_plain && !((in->variant & NV50_TAA_VARIANT_BLEND) && !in->blend_reads_src_alpha)) {
-        *why = in->variant & NV50_TAA_VARIANT_BLEND ? "not taken (blending reads the source alpha)" : "not taken (blending)";
-        return NV50_TAA_TEST;
-    }
-    if (v == NV50_TAA_VARIANT_DEFAULT) v = NV50_TAA_DEFAULT;
-    if (v == NV50_TAA_VARIANT_KEEP) { *why = "alpha to coverage, the test kept"; return NV50_TAA_A2C | NV50_TAA_TEST; }
-    if (v == NV50_TAA_VARIANT_SHARPEN) {
-        *why = "alpha to coverage of the sharpened alpha, the test replaced";
-        return NV50_TAA_A2C | NV50_TAA_SHARPEN;
-    }
-    *why = "alpha to coverage, the test replaced";
-    return NV50_TAA_A2C;
+    if (!in->blend_plain) { *why = "not taken (blending)"; return NV50_TAA_TEST; }
+    if (NV50_TAA_VARIANT_IS_REPLACE(in->variant)) { *why = "alpha to coverage, the test replaced"; return NV50_TAA_A2C; }
+    *why = "alpha to coverage of the sharpened alpha, the test replaced";
+    return NV50_TAA_A2C | NV50_TAA_SHARPEN;
 }
 
 u32 nv50_taa_sharp_width(u32 variant)
 {
     u32 w = NV50_TAA_VARIANT_WIDTH(variant);
-    return w ? w : NV50_TAA_SHARP_DEFAULT;
+    return NV50_TAA_VARIANT_KIND(variant) == NV50_TAA_VARIANT_SHARPEN && w ? w : NV50_TAA_SHARP_DERIV;
 }
 
 u32 nv50_taa_pass8(u32 func, u32 ref16)

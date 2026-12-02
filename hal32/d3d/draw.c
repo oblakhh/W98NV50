@@ -922,12 +922,11 @@ static void taa_in(const D3DCTX *c, DWORD src, DWORD dst, DWORD ms_on, struct nv
     t->ref16 = (c->rs[D3DRS_ALPHAREF] & 0xFF) * 257u;
     t->blend_plain = !blend || (src == D3DBLEND_ONE && dst == D3DBLEND_ZERO &&
                                 (c->rs[D3DRS_BLENDOP] == D3DBLENDOP_ADD || c->rs[D3DRS_BLENDOP] == 0));
-    t->blend_reads_src_alpha = blend && (reads_src_alpha(src) || reads_src_alpha(dst));
     t->app_ms_ops = 0;                  /* DX8 has no alpha to coverage of its own */
     t->driver_pass = 0;                 /* zpass.c sets MULTISAMPLE_CTRL 0 itself */
 }
 
-/* TaaVariant 3 (TA5b, core/msaa.h nv50_taa_sharp_*): the pixel programs
+/* The sharpened alpha (core/msaa.h nv50_taa_sharp_*): the pixel programs
  * sharpen the alpha of a draw the decision takes with NV50_TAA_SHARPEN.
  * prepare() asks before it picks the programs: the fixed-function pixel
  * key's a2c fields and an application pixel shader's ps_a2c option (both
@@ -952,7 +951,7 @@ static DWORD taa_decide(D3DCTX *c, DWORD src, DWORD dst, DWORD ms_on)
     taa_in(c, src, dst, ms_on, &t);
     r = nv50_taa(&t);
     if (!t.alpha_test) return r;
-    b = !blend ? 0 : t.blend_plain ? 1 : t.blend_reads_src_alpha ? 3 : 2;
+    b = !blend ? 0 : t.blend_plain ? 1 : reads_src_alpha(src) || reads_src_alpha(dst) ? 3 : 2;
     key = t.on ? 1u | (t.func & 7u) << 1 | (c->rs[D3DRS_ALPHAREF] & 0xFFu) << 4 | b << 12 | t.samples << 14 | ms_on << 18
                : 0x80000000u;
     for (i = 0; i < c->taa_nseen && c->taa_seen[i] != key; i++) ;

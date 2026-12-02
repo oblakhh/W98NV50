@@ -335,7 +335,7 @@ int gl_validate(struct gl_context *c)
         !gl_tex_validate(c))
         return 0;
     /* transparency antialiasing's switch, and the sharpened alpha its
-     * decision asks of the pixel program (TaaVariant 3) */
+     * decision asks of the pixel program */
     gl_hw_taa_poll(c);
     {
         u32 sharp = gl_hw_taa_sharp(c);

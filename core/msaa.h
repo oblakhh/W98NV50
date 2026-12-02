@@ -151,12 +151,14 @@ u32 nv50_ms_a2c_mask(u32 samples, u32 alpha8, u32 x, u32 y);
 /* Transparency antialiasing (docs/plans/transparency-aa-plan.md TD1-TD12):
  * while the switch (api.h NV50_FLAG_TAA) is on, an alpha-tested draw into
  * a target rasterized by samples gets the 3D engine's alpha to coverage
- * (MULTISAMPLE_CTRL bit 0), so that a cutout's edge covers samples by its
- * alpha. One rule for nv50hal.dll (hal32/d3d/draw.c emit_rs) and
- * nv50gl.dll (gl/hwstate.c), in GL's numbers: the comparison is
- * NV50_3D_ALPHA_TEST_FUNC_* (GL_NEVER 0x200 .. GL_ALWAYS 0x207, the HAL's
- * gl_cmp makes them), the reference a 16-bit fraction (Direct3D's
- * ALPHAREF x 257, GL's clamped float x 65535 rounded). It applies when
+ * (MULTISAMPLE_CTRL bit 0) instead of the alpha test, of an alpha the
+ * pixel program sharpens first (nv50_taa_sharp_*), so that a cutout's
+ * edge covers samples by its alpha. One rule for nv50hal.dll
+ * (hal32/d3d/draw.c emit_rs) and nv50gl.dll (gl/hwstate.c), in GL's
+ * numbers: the comparison is NV50_3D_ALPHA_TEST_FUNC_* (GL_NEVER 0x200 ..
+ * GL_ALWAYS 0x207, the HAL's gl_cmp makes them), the reference a 16-bit
+ * fraction (Direct3D's ALPHAREF x 257, GL's clamped float x 65535
+ * rounded). It applies when
  *   - the switch is on and the application's alpha test is on,
  *   - the draw is the application's primitive (not gl/'s meta quads, not
  *     the HAL's z pass),
@@ -167,9 +169,7 @@ u32 nv50_ms_a2c_mask(u32 samples, u32 alpha8, u32 x, u32 y);
  *     (GL 1.3 4.1.3's operations),
  *   - the function is GREATER or GEQUAL (TD4) and the reference inside
  *     NV50_TAA_REF_LO..NV50_TAA_REF_HI inclusive (TD3: 1/4 to 3/4),
- *   - blending is off or ONE, ZERO with ADD (TD1), or, with the variant's
- *     NV50_TAA_VARIANT_BLEND, any blending whose factors do not read the
- *     source alpha (TR3).
+ *   - blending is off or ONE, ZERO with ADD (TD1).
  * Callers fill the structure field by field (CLAUDE.md rule 2). */
 #define NV50_TAA_A2C    1u      /* MULTISAMPLE_CTRL ALPHA_TO_COVERAGE */
 #define NV50_TAA_TEST   2u      /* ALPHA_TEST_ENABLE 1 */
@@ -178,40 +178,41 @@ u32 nv50_ms_a2c_mask(u32 samples, u32 alpha8, u32 x, u32 y);
 #define NV50_TAA_REF_HI 0xc000u /* 3/4 (ALPHAREF 191 = 0xbfbf, GL 0.75 = 0xbfff) */
 #define NV50_TAA_MIN_SAMPLES 4u /* 4x and 8x only (the owner, 2026-12-02) */
 
-/* TD11: the registry DWORD TaaVariant, for the A/B of TA5 and TA5b */
-#define NV50_TAA_VARIANT_DEFAULT 0u     /* the default of TD2 */
-#define NV50_TAA_VARIANT_KEEP    1u     /* the alpha test stays on beside alpha to coverage */
-#define NV50_TAA_VARIANT_REPLACE 2u     /* alpha to coverage instead of the alpha test */
-#define NV50_TAA_VARIANT_SHARPEN 3u     /* replace, of the sharpened alpha (TA5b) */
-#define NV50_TAA_VARIANT_MASK    0xfu
-#define NV50_TAA_VARIANT_BLEND   0x10u  /* also under blending whose factors do not read the source alpha */
-#define NV50_TAA_VARIANT_WIDTH(v) (((v) >> 8) & 0xffu)  /* SHARPEN's width: 0 the default, 1..254 the constant
-                                                         * k, NV50_TAA_SHARP_DERIV from the derivatives */
-#define NV50_TAA_DEFAULT         NV50_TAA_VARIANT_REPLACE   /* TD2: replace preferred (the owner, 2026-12-02) */
+/* The registry DWORD TaaVariant (HKLM\Software\nvlegacy\nv50), a switch
+ * for comparison and debugging with no place in the tab: absent, 0 and
+ * every value not named here are the default, the alpha sharpened with
+ * its width from the derivatives (the owner, 2026-12-02). Its low byte
+ * names the variant, bits 8-15 the sharpened alpha's width. */
+#define NV50_TAA_VARIANT_DEFAULT 0u     /* the default: NV50_TAA_VARIANT_SHARPEN by the derivatives */
+#define NV50_TAA_VARIANT_REPLACE 2u     /* plain alpha to coverage instead of the alpha test (for comparison) */
+#define NV50_TAA_VARIANT_SHARPEN 3u     /* the sharpened alpha at the width of bits 8-15 (for debugging) */
+#define NV50_TAA_VARIANT_KIND(v) ((v) & 0xffu)
+#define NV50_TAA_VARIANT_WIDTH(v) (((v) >> 8) & 0xffu)  /* SHARPEN's width: 0 and 255 the derivatives', 1..254 the
+                                                         * constant k */
+/* TaaVariant asks for plain alpha to coverage (else the sharpened alpha) */
+#define NV50_TAA_VARIANT_IS_REPLACE(v) (NV50_TAA_VARIANT_KIND(v) == NV50_TAA_VARIANT_REPLACE)
 
 struct nv50_taa_in {
     u32 on;                     /* the setting's NV50_FLAG_TAA */
-    u32 variant;                /* NV50_TAA_VARIANT_* (TaaVariant) */
+    u32 variant;                /* TaaVariant (NV50_TAA_VARIANT_*) */
     u32 samples;                /* the bound target's samples a pixel (1, 2, 4, 8) */
     u32 ms_enable;              /* MULTISAMPLE_ENABLE as the caller emits it */
     u32 alpha_test;             /* the application's alpha test enable */
     u32 func;                   /* NV50_3D_ALPHA_TEST_FUNC_* */
     u32 ref16;                  /* the reference, 0..0xffff */
     u32 blend_plain;            /* blending off, or ONE, ZERO with ADD on both colour and alpha */
-    u32 blend_reads_src_alpha;  /* a factor reads the source alpha (SRC_ALPHA, ONE_MINUS_SRC_ALPHA,
-                                 * SRC_ALPHA_SATURATE on either side) */
     u32 app_ms_ops;             /* GL: the application's alpha to coverage or alpha to one in effect */
     u32 driver_pass;            /* a pass of the driver's own (gl/ meta, the HAL's z pass) */
 };
 
 /* What to emit: NV50_TAA_TEST alone (the application's test as it is),
- * NV50_TAA_A2C | NV50_TAA_TEST (the "keep" variant), NV50_TAA_A2C (the
- * "replace" variant), NV50_TAA_A2C | NV50_TAA_SHARPEN (replace of the
- * sharpened alpha), or 0 (no alpha test, nothing to do). */
+ * NV50_TAA_A2C | NV50_TAA_SHARPEN (the default: alpha to coverage of the
+ * sharpened alpha instead of the test), NV50_TAA_A2C (TaaVariant 2: of
+ * the plain alpha), or 0 (no alpha test, nothing to do). */
 u32 nv50_taa(const struct nv50_taa_in *in);
 
-/* The sharpened alpha (TaaVariant 3, docs/plans/transparency-aa-plan.md
- * TA5b): the pixel program remaps its alpha steeply around the alpha
+/* The sharpened alpha (docs/plans/transparency-aa-plan.md TA5b): the
+ * pixel program remaps its alpha steeply around the alpha
  * test's reference before the coverage, so that a texel's inside stays
  * solid and only a narrow band at the edge covers part of the samples:
  *
@@ -228,9 +229,9 @@ u32 nv50_taa(const struct nv50_taa_in *in);
  * the magnification. The programs take the width and P in their keys
  * (shader/frontend/a2c.c). */
 #define NV50_TAA_SHARP_DERIV   0xffu
-#define NV50_TAA_SHARP_DEFAULT NV50_TAA_SHARP_DERIV  /* the width of TaaVariant 3 without one */
 #define NV50_TAA_SHARP_EPS     1024u                 /* fwidth's floor is 1 / this */
-/* the width TaaVariant `variant` asks for: k 1..254 or NV50_TAA_SHARP_DERIV */
+/* the width TaaVariant `variant` asks for: k 1..254 (TaaVariant 3 with a
+ * width), else NV50_TAA_SHARP_DERIV */
 u32 nv50_taa_sharp_width(u32 variant);
 /* P: the smallest 8-bit alpha a/255 that passes the test `func` (GEQUAL
  * or GREATER) against ref16 / 65535 (Direct3D's ALPHAREF r: r under
@@ -246,8 +247,9 @@ u32 nv50_taa_pass8(u32 func, u32 ref16);
  * arithmetic decides. */
 u32 nv50_taa_sharp_alpha8(u32 a8, u32 pass8, u32 width, u32 fw8, u32 *hi);
 /* The same decision in words for the log lines of TD10: "alpha to
- * coverage, the test kept", "... replaced", or "not taken (<why>)"; "no
- * alpha test" when there is none. A static string. */
+ * coverage of the sharpened alpha, the test replaced", "alpha to
+ * coverage, the test replaced", or "not taken (<why>)"; "no alpha test"
+ * when there is none. A static string. */
 const char *nv50_taa_why(const struct nv50_taa_in *in);
 /* "NEVER" .. "ALWAYS" for an NV50_3D_ALPHA_TEST_FUNC_* value, "?" else */
 const char *nv50_taa_func_name(u32 func);

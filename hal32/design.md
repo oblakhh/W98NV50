@@ -948,10 +948,12 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   switch on, D3DRS_ALPHATESTENABLE, ALPHAFUNC GREATER or GREATEREQUAL,
   ALPHAREF 64 to 191, blending off or ONE, ZERO with ADD, and a target
   rasterized by 4 or 8 samples (`MULTISAMPLE_ENABLE` 1, the forced level
-  or the application's type; not 2x), the draw gets alpha to coverage,
-  and the alpha test is replaced (the default, the owner's preference),
-  kept, or replaced with the alpha sharpened first (`TaaVariant`, README
-  "Registry switches"). For the sharpened alpha `prepare()` asks the same
+  or the application's type; not 2x), the draw gets alpha to coverage
+  instead of the alpha test, of an alpha the pixel program sharpens
+  first with its width from the alpha's derivatives (the owner's choice,
+  `docs/history.md`). `TaaVariant` (README "Registry switches") gives the
+  plain alpha or a constant width for comparison and debugging. For the
+  sharpened alpha `prepare()` asks the same
   decision before it picks the programs (`taa_sharp`): its width and the
   smallest 8-bit alpha the test passes (`nv50_taa_sharp_width`,
   `nv50_taa_pass8`) go into `ff.a2c_*`, which the fixed-function pixel
@@ -964,8 +966,8 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   tab. `zpass.c` sets `MULTISAMPLE_CTRL` 0 with its other resets. Each
   context logs its first decision and each new combination of function,
   reference, blending and samples, at most 16 lines (`taa: context N:
-  alpha test GEQUAL 0.502, blend off, 4x: alpha to coverage, the test
-  replaced`); with the switch off one line. The masks it gives are
+  alpha test GEQUAL 0.502, blend off, 4x: alpha to coverage of the
+  sharpened alpha, the test replaced`); with the switch off one line. The masks it gives are
   `docs/hw/3d.md` "In OpenGL" ("Alpha to coverage's masks"), which also
   says why the 2 x 2 dither stays (no method of this class turns it off).
   DX8 has no alpha to coverage of its own, so no cap changes.

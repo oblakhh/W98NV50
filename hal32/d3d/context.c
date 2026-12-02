@@ -93,17 +93,15 @@ DWORD d3d_taa_variant;
 
 void d3d_read_taa_variant(void)
 {
-    DWORD v = hal_reg_dword("TaaVariant"), k = v & NV50_TAA_VARIANT_MASK, w = nv50_taa_sharp_width(v);
-    if (!k) k = NV50_TAA_DEFAULT;
+    DWORD v = hal_reg_dword("TaaVariant"), w = nv50_taa_sharp_width(v);
     if (v != d3d_taa_variant) {
-        if (k == NV50_TAA_VARIANT_SHARPEN)
+        if (NV50_TAA_VARIANT_IS_REPLACE(v))
+            hal_log("TaaVariant %lx (was %lx): transparency antialiasing replaces the alpha test, the alpha plain", v,
+                    d3d_taa_variant);
+        else
             hal_log("TaaVariant %lx (was %lx): transparency antialiasing replaces the alpha test, the alpha sharpened, "
                     "width %lu%s%s", v, d3d_taa_variant, w, w == NV50_TAA_SHARP_DERIV ? " (from its derivatives)" : "",
-                    (v & NV50_TAA_VARIANT_BLEND) ? ", also under blending that does not read the source alpha" : "");
-        else
-            hal_log("TaaVariant %lx (was %lx): transparency antialiasing %s the alpha test%s%s", v, d3d_taa_variant,
-                    k == NV50_TAA_VARIANT_KEEP ? "keeps" : "replaces", (v & NV50_TAA_VARIANT_MASK) ? "" : " (the default)",
-                    (v & NV50_TAA_VARIANT_BLEND) ? ", also under blending that does not read the source alpha" : "");
+                    NV50_TAA_VARIANT_KIND(v) == NV50_TAA_VARIANT_SHARPEN ? "" : " (the default)");
     }
     d3d_taa_variant = v;
 }

@@ -164,15 +164,22 @@ u32 gl_hw_sample_mask(const struct gl_context *c)
  * GL_MULTISAMPLE) with GL_GREATER or GL_GEQUAL, a reference in
  * 0.25..0.75, blending off or GL_ONE, GL_ZERO with GL_FUNC_ADD on both
  * colour and alpha, and none of GL 1.3 4.1.3's own operations, gets
- * alpha to coverage, and the alpha test replaced or kept by the variant
- * (TaaVariant 3: replaced, the pixel program sharpening the alpha first,
- * gl_hw_taa_sharp). zsa() takes the alpha test's enable from it and ms() the alpha to
+ * alpha to coverage instead of the alpha test, the pixel program
+ * sharpening the alpha first (gl_hw_taa_sharp; TaaVariant 2: the plain
+ * alpha). zsa() takes the alpha test's enable from it and ms() the alpha to
  * coverage, so the two are written from one decision (gl_hw_emit adds
  * either group to the other while the switch is on). What GL reports
  * (glIsEnabled, glGet) stays the application's state. */
 static int reads_src_alpha(GLenum f)
 {
     return f == GL_SRC_ALPHA || f == GL_ONE_MINUS_SRC_ALPHA || f == GL_SRC_ALPHA_SATURATE;
+}
+
+/* blending that reads the source alpha (for the log's census) */
+static int blend_reads_src_alpha(const struct gl_state *s)
+{
+    return reads_src_alpha(s->blend_src) || reads_src_alpha(s->blend_dst) || reads_src_alpha(s->blend_src_a) ||
+           reads_src_alpha(s->blend_dst_a);
 }
 
 static void taa_in(const struct gl_context *c, struct nv50_taa_in *t)
@@ -189,8 +196,6 @@ static void taa_in(const struct gl_context *c, struct nv50_taa_in *t)
     t->ref16 = (u32)(ref * 65535.0f + 0.5f);
     t->blend_plain = !blend || (s->blend_eq == GL_FUNC_ADD && s->blend_src == GL_ONE && s->blend_dst == GL_ZERO &&
                                 s->blend_src_a == GL_ONE && s->blend_dst_a == GL_ZERO);
-    t->blend_reads_src_alpha = blend && (reads_src_alpha(s->blend_src) || reads_src_alpha(s->blend_dst) ||
-                                         reads_src_alpha(s->blend_src_a) || reads_src_alpha(s->blend_dst_a));
     t->app_ms_ops = c->dr && ms_ops(c) &&
                     (gl_on(c, GLC_SAMPLE_ALPHA_TO_COVERAGE) || gl_on(c, GLC_SAMPLE_ALPHA_TO_ONE));
     t->driver_pass = c->meta;
@@ -222,7 +227,7 @@ static void taa_log(struct gl_context *c)
     taa_in(c, &t);
     if (!t.alpha_test || t.driver_pass) return;
     ref8 = (t.ref16 * 255u + 32767u) / 65535u;
-    b = t.blend_plain ? (gl_on(c, GLC_BLEND) ? 1u : 0u) : t.blend_reads_src_alpha ? 3u : 2u;
+    b = t.blend_plain ? (gl_on(c, GLC_BLEND) ? 1u : 0u) : blend_reads_src_alpha(&c->st) ? 3u : 2u;
     key = t.on ? 1u | (t.func & 7u) << 1 | ref8 << 4 | b << 12 | t.samples << 14 | t.ms_enable << 18 |
                      (t.app_ms_ops ? 1u : 0u) << 19
                : 0x80000000u;

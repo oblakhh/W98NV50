@@ -600,8 +600,9 @@ struct gls {
     /* the driver's transparency antialiasing (docs/plans/transparency-aa-plan.md;
      * gl32 through SETTINGS_GET, gl-gpu's taa configurations): an
      * alpha-tested draw that the decision takes covers the samples
-     * core/msaa.h nv50_ms_a2c_mask gives; taa_variant is TaaVariant (1:
-     * the test kept beside it, else replaced). 0: the plain alpha test.
+     * core/msaa.h nv50_ms_a2c_mask gives of its sharpened alpha;
+     * taa_variant is TaaVariant (core/msaa.h NV50_TAA_VARIANT_*: 0 the
+     * default, 2 the plain alpha). 0: the plain alpha test.
      * The taa group and basic/alpha's model take it */
     int taa, taa_variant;
     /* sample s's position in its pixel for the per-sample models, in GL

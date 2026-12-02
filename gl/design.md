@@ -1123,9 +1123,10 @@ with the switch on, an alpha-tested draw with `GL_GREATER` or
 `GL_ZERO` with `GL_FUNC_ADD` on colour and alpha), none of 4.1.3's
 operations of the application's, into a drawable rasterized by samples
 (forced FSAA, or a format's samples with `GL_MULTISAMPLE`) gets alpha
-to coverage at 4x and 8x (not 2x), and the alpha test is replaced, kept,
-or replaced with the alpha sharpened first (`gl_os.taa_variant`, gl32's
-`TaaVariant`, section 8). For the sharpened alpha `gl_validate` asks
+to coverage at 4x and 8x (not 2x) instead of the alpha test, of an alpha
+the pixel program sharpens first with its width from the alpha's
+derivatives (`gl_os.taa_variant`, gl32's `TaaVariant`, section 8, gives
+the plain alpha or a constant width for comparison). For the sharpened alpha `gl_validate` asks
 `gl_hw_taa_sharp` before it picks the programs: its width and the
 smallest 8-bit alpha the test passes, kept in `c->taa_sharp`, a change
 marking `GL_D_PROG`, go through `gl_ffmap_state` into the pixel key's
@@ -1140,7 +1141,7 @@ the application's state (`glIsEnabled`, `glGet`, the extension string
 unchanged). Each context logs its first decision and each new
 combination of function, reference, blending and samples, at most 16
 lines (`gl: taa: alpha test GEQUAL 0.500, blend off, 4x: alpha to
-coverage, the test replaced`).
+coverage of the sharpened alpha, the test replaced`).
 
 ## 7. Contexts, threads and entry points
 
@@ -1384,10 +1385,10 @@ coverage, the test replaced`).
   texture units, `GL_MAX_TEXTURE_UNITS` too; `gl_os.tex_units`, for an
   A/B run of a program on fewer units, docs/history/plans/gl14-plan.md WP9; 0 or
   absent: the limit row's), `TaaVariant` (transparency antialiasing's
-  variant, `gl_os.taa_variant`, read as nv50hal.dll reads it: 0 the
-  default, 1 the alpha test kept, 2 replaced, 3 replaced with the alpha
-  sharpened, its width in bits 8-15 (hal32/README.md), + 16 also under
-  blending that reads no source alpha; section 6).
+  variant, `gl_os.taa_variant`, read as nv50hal.dll reads it: absent and
+  every value not named the default, the alpha sharpened by its
+  derivatives; 2 the plain alpha; 3 the sharpened alpha with its width
+  in bits 8-15 (hal32/README.md "Registry switches"; section 6).
 - `GL_OPT_EXT_TEST` (`gl_os.options`, not a registry switch): the rows of
   `caps.c` that are implemented but not reported yet work as if
   reported, except in `GL_EXTENSIONS`; gl-gpu and the host tests set it

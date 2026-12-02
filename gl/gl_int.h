@@ -1548,9 +1548,10 @@ void gl_set_texcoord(struct gl_context *c, u32 u, GLfloat s, GLfloat t, GLfloat 
 void gl_hw_emit(struct gl_context *c, u32 dirty);
 /* transparency antialiasing (docs/plans/transparency-aa-plan.md, core/msaa.h
  * nv50_taa) for the context's state now: NV50_TAA_TEST (the alpha test
- * as the application set it), NV50_TAA_A2C with or without it, or 0 */
+ * as the application set it), NV50_TAA_A2C with or without
+ * NV50_TAA_SHARPEN, or 0 */
 u32  gl_hw_taa(const struct gl_context *c);
-/* TaaVariant 3 (core/msaa.h nv50_taa_sharp_*): when the decision takes
+/* The sharpened alpha (core/msaa.h nv50_taa_sharp_*): when the decision takes
  * the draw with NV50_TAA_SHARPEN, the width | the smallest 8-bit alpha
  * the test passes (nv50_taa_pass8) << 8 the pixel program sharpens its
  * alpha with (ffmap.c into

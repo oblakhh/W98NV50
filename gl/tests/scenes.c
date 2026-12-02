@@ -2173,8 +2173,8 @@ static int compare(GLenum f, double a, double b)  /* a FUNC b */
  * and references chosen so that the comparison never rests on rounding.
  * With the driver's transparency antialiasing (gls.taa) on a drawable
  * rasterized by 4 or 8 samples, GL_GREATER and GL_GEQUAL at reference
- * 0.5 cover the samples gls_taa_cover gives (the test replaced, kept or
- * replaced of the sharpened alpha by gls.taa_variant;
+ * 0.5 cover the samples gls_taa_cover gives (the test replaced, of the
+ * sharpened alpha or the plain one by gls.taa_variant;
  * docs/plans/transparency-aa-plan.md); both pass from 128/255 */
 static void s_alpha(struct gls *e)
 {
@@ -2197,7 +2197,7 @@ static void s_alpha(struct gls *e)
                 c[0] = 1; c[1] = 128 / 255.0; c[2] = a * 32 / 255.0; c[3] = alphas[a] / 255.0;
                 if (taa && r == 1 && (funcs[f] == GL_GREATER || funcs[f] == GL_GEQUAL)) {
                     int i, j, s;
-                    c[3] = gls_taa_alpha(e, alphas[a], 128, 0, 1);  /* the alpha written: sharpened (TaaVariant 3) */
+                    c[3] = gls_taa_alpha(e, alphas[a], 128, 0, 1);  /* the alpha written: sharpened (not with TaaVariant 2) */
                     for (j = (int)y; j < (int)y + 6; j++)
                         for (i = (int)x; i < (int)x + 6; i++) {
                             u32 alt, m = gls_taa_cover(e, alphas[a], 128, i, j, 0, 1, &alt);

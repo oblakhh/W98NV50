@@ -7,10 +7,10 @@
  * with GL_GREATER or GL_GEQUAL, a reference in 0.25..0.75 and blending off
  * gets alpha to coverage at 4x and 8x: it covers the samples core/msaa.h
  * nv50_ms_a2c_mask gives for its alpha and the pixel's place (the card's
- * masks, docs/hw/3d.md "In OpenGL"), with the alpha test replaced, or kept
- * as gls.taa_variant says, or replaced with the alpha sharpened first
- * (TaaVariant 3, core/msaa.h nv50_taa_sharp_alpha8: a constant width, or
- * the derivatives' width from the quad's alphas; where the sharpened
+ * masks, docs/hw/3d.md "In OpenGL"), with the alpha test replaced and the
+ * alpha sharpened first (core/msaa.h nv50_taa_sharp_alpha8: the
+ * derivatives' width from the quad's alphas by default, or TaaVariant 3's
+ * constant width), or plain with TaaVariant 2 (gls.taa_variant; where the sharpened
  * alpha lies at half-way between two 8-bit values the pixel is not
  * judged). Otherwise, at 1x, at 2x and with the switch off, each scene is
  * the plain alpha test. The models cover each sample:
@@ -59,10 +59,9 @@ static int takes(const struct gls *e)
 u32 gls_taa_cover(const struct gls *e, int a, int pass8, int x, int y, int fw8, int taa, u32 *alt)
 {
     int n = gls_ms_n();
-    u32 full = (1u << n) - 1u, v = (u32)e->taa_variant & NV50_TAA_VARIANT_MASK, row = (u32)(e->h - 1 - y), m, lo, hi;
+    u32 full = (1u << n) - 1u, row = (u32)(e->h - 1 - y), m, lo, hi;
     if (!taa || n < 2) m = a >= pass8 ? full : 0u;
-    else if (v == NV50_TAA_VARIANT_KEEP && a < pass8) m = 0;
-    else if (v == NV50_TAA_VARIANT_SHARPEN) {
+    else if (!NV50_TAA_VARIANT_IS_REPLACE((u32)e->taa_variant)) {
         lo = nv50_taa_sharp_alpha8((u32)a, (u32)pass8, nv50_taa_sharp_width((u32)e->taa_variant), (u32)fw8, &hi);
         m = nv50_ms_a2c_mask((u32)n, lo, (u32)x, row);
         if (alt) *alt = nv50_ms_a2c_mask((u32)n, hi, (u32)x, row);
@@ -77,7 +76,7 @@ double gls_taa_alpha(const struct gls *e, int a, int pass8, int fw8, int taa)
     double c, k, v;
     u32 w;
     if (!taa || gls_ms_n() < (int)NV50_TAA_MIN_SAMPLES ||
-        ((u32)e->taa_variant & NV50_TAA_VARIANT_MASK) != NV50_TAA_VARIANT_SHARPEN)
+        NV50_TAA_VARIANT_IS_REPLACE((u32)e->taa_variant))
         return a / 255.0;
     w = nv50_taa_sharp_width((u32)e->taa_variant);
     c = (4.0 * pass8 - 1.0) / 1020.0;
@@ -88,7 +87,7 @@ double gls_taa_alpha(const struct gls *e, int a, int pass8, int fw8, int taa)
 
 int gls_taa_deriv(const struct gls *e)
 {
-    return e->taa && ((u32)e->taa_variant & NV50_TAA_VARIANT_MASK) == NV50_TAA_VARIANT_SHARPEN &&
+    return e->taa && !NV50_TAA_VARIANT_IS_REPLACE((u32)e->taa_variant) &&
            nv50_taa_sharp_width((u32)e->taa_variant) == NV50_TAA_SHARP_DERIV;
 }
 
@@ -144,7 +143,7 @@ static void m_ladder(struct gls *e, int y0, int y1, int taa)
             int a = (x / 4) * 17;
             u32 m, alt;
             fg(a, c);
-            c[3] = gls_taa_alpha(e, a, 128, 0, taa);   /* the alpha written: sharpened (TaaVariant 3) */
+            c[3] = gls_taa_alpha(e, a, 128, 0, taa);   /* the alpha written: sharpened (not with TaaVariant 2) */
             m = cover2(e, a, x, y, taa, &alt);
             m_mask2(e, x, y, m, alt, c);
         }
@@ -204,7 +203,7 @@ static void s_texel(struct gls *e)
             int a = i + 16 * j, x = 2 + i, y = 22 + j, fw = 0;
             u32 m, alt;
             fg(a, c);
-            if ((a == 127 || a == 128) && (!taa || (e->taa_variant & 15) == 1)) {
+            if ((a == 127 || a == 128) && !taa) {
                 gls_m_dc(e, x, y);
                 continue;
             }

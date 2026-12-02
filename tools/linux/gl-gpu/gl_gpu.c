@@ -51,11 +51,12 @@
  *                                         pixel and depth groups once more
  *                                         with gl_os.taa answering 1 at
  *                                         forced 2x, 4x, 8x, 4x B5G6R5, a
- *                                         format's 4x, 4x with the test kept
- *                                         (gl_os.taa_variant 1), 1x, and the
- *                                         sharpened alpha (TaaVariant 3:
- *                                         widths 4 and 8, the derivatives at
- *                                         4x, 8x and 4x B5G6R5); with
+ *                                         format's 4x and 1x (the default:
+ *                                         the alpha sharpened by its
+ *                                         derivatives), the plain alpha
+ *                                         (gl_os.taa_variant 2) at 4x, 8x and
+ *                                         4x B5G6R5, and TaaVariant 3's
+ *                                         widths 4 and 8; with
  *                                         arguments the named groups so when
  *                                         `taa` is among them
  *   build/gl-gpu fsaa:N [group ...]     the named groups (none: all) at
@@ -313,24 +314,24 @@ static const struct config msaa_configs[N_MSAA] = {
 };
 
 /* transparency antialiasing (docs/plans/transparency-aa-plan.md TA3,
- * TA5b): gl_os.taa answering 1 at forced 2x (not taken), 4x and 8x, at 4x
- * on B5G6R5, on a pixel format's 4x, with the test kept (TaaVariant 1),
- * at 1x, and with the alpha sharpened (TaaVariant 3) to the widths 4 and
- * 8 and by its derivatives at 4x, 8x and on B5G6R5 */
-#define N_TAA 12
+ * TA5b): gl_os.taa answering 1 with the default variant (the alpha
+ * sharpened by its derivatives) at forced 2x (not taken), 4x and 8x, at
+ * 4x on B5G6R5, on a pixel format's 4x and at 1x; the plain alpha
+ * (TaaVariant 2) at 4x, 8x and 4x on B5G6R5; TaaVariant 3's constant
+ * widths 4 and 8 */
+#define N_TAA 11
 static const struct { struct config k; u32 variant; } taa_configs[N_TAA] = {
     { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 2x taa", 0, 0, 2, 0 }, 0 },
     { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 4x taa", 0, 0, 4, 0 }, 0 },
     { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 8x taa", 0, 0, 8, 0 }, 0 },
     { { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 4x taa", 0, 0, 4, 0 }, 0 },
     { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 msaa 4x taa", 0, 0, 0, 4 }, 0 },
-    { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 4x taa keep", 0, 0, 4, 0 }, 1 },
     { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 taa (1x)", 0, 0, 0, 0 }, 0 },
+    { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 4x taa plain", 0, 0, 4, 0 }, 2 },
+    { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 8x taa plain", 0, 0, 8, 0 }, 2 },
+    { { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 4x taa plain", 0, 0, 4, 0 }, 2 },
     { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 4x taa sharp 4", 0, 0, 4, 0 }, 0x403 },
     { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 8x taa sharp 8", 0, 0, 8, 0 }, 0x803 },
-    { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 4x taa sharp deriv", 0, 0, 4, 0 }, 0xff03 },
-    { { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 8x taa sharp deriv", 0, 0, 8, 0 }, 0xff03 },
-    { { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 4x taa sharp deriv", 0, 0, 4, 0 }, 0xff03 },
 };
 
 static int run_config(const struct config *k, const char *const *only, unsigned nonly)

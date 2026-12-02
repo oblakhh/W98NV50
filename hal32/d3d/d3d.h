@@ -135,9 +135,9 @@ typedef struct {
 #define D3DDIRTY_PSCONST   0x8u         /* pixel program constants */
 #define D3DDIRTY_ALL       0xfu
 
-/* TaaVariant (HKLM\Software\nvlegacy\nv50, docs/plans/transparency-aa-plan.md
- * TD11): core/msaa.h NV50_TAA_VARIANT_*, read at every ContextCreate as
- * PsDebug is (context.c) */
+/* TaaVariant (HKLM\Software\nvlegacy\nv50, core/msaa.h NV50_TAA_VARIANT_*:
+ * absent the default), read at every ContextCreate as PsDebug is
+ * (context.c) */
 extern DWORD d3d_taa_variant;
 void d3d_read_taa_variant(void);
 

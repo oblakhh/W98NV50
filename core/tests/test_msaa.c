@@ -349,7 +349,6 @@ static void taa_base(struct nv50_taa_in *in)
     in->func = NV50_3D_ALPHA_TEST_FUNC_GEQUAL;
     in->ref16 = 128u * 257u;
     in->blend_plain = 1;
-    in->blend_reads_src_alpha = 0;
     in->app_ms_ops = 0;
     in->driver_pass = 0;
 }
@@ -412,17 +411,15 @@ static void test_taa(void)
     static const u32 ref8_in[7] = { 0, 0, 1, 1, 1, 0, 0 };
     struct nv50_taa_in in;
     u32 i, f;
-    CHECK_EQ(NV50_TAA_DEFAULT, NV50_TAA_VARIANT_REPLACE);       /* TD2: replace preferred (2026-12-02) */
+    /* the default: the sharpened alpha by its derivatives (the owner,
+     * 2026-12-02); TaaVariant 2 plain alpha to coverage */
     taa_base(&in);
-    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
-    CHECK(strcmp(nv50_taa_why(&in), "alpha to coverage, the test replaced") == 0);
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_SHARPEN);
+    CHECK(strcmp(nv50_taa_why(&in), "alpha to coverage of the sharpened alpha, the test replaced") == 0);
+    CHECK_EQ(nv50_taa_sharp_width(in.variant), NV50_TAA_SHARP_DERIV);
     in.variant = NV50_TAA_VARIANT_REPLACE;
     CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
-    in.variant = NV50_TAA_VARIANT_KEEP;
-    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_TEST);
-    CHECK(strcmp(nv50_taa_why(&in), "alpha to coverage, the test kept") == 0);
-    in.variant = NV50_TAA_VARIANT_KEEP | NV50_TAA_VARIANT_BLEND;
-    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_TEST);
+    CHECK(strcmp(nv50_taa_why(&in), "alpha to coverage, the test replaced") == 0);
     /* no alpha test: nothing, whatever else */
     taa_base(&in);
     in.alpha_test = 0;
@@ -439,7 +436,7 @@ static void test_taa(void)
     for (i = 0; i < 4; i++) {
         taa_base(&in);
         in.samples = lv[i];
-        CHECK_EQ(nv50_taa(&in), lv[i] >= 4 ? NV50_TAA_A2C : NV50_TAA_TEST);   /* 4x and 8x only */
+        CHECK_EQ(nv50_taa(&in), lv[i] >= 4 ? NV50_TAA_A2C | NV50_TAA_SHARPEN : NV50_TAA_TEST);   /* 4x and 8x only */
         in.ms_enable = 0;               /* TD5 */
         CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
     }
@@ -456,7 +453,7 @@ static void test_taa(void)
         taa_base(&in);
         in.func = f;
         CHECK_EQ(nv50_taa(&in), f == NV50_3D_ALPHA_TEST_FUNC_GREATER || f == NV50_3D_ALPHA_TEST_FUNC_GEQUAL
-                                    ? NV50_TAA_A2C : NV50_TAA_TEST);
+                                    ? NV50_TAA_A2C | NV50_TAA_SHARPEN : NV50_TAA_TEST);
     }
     CHECK(strcmp(nv50_taa_func_name(NV50_3D_ALPHA_TEST_FUNC_GEQUAL), "GEQUAL") == 0);
     CHECK(strcmp(nv50_taa_func_name(NV50_3D_ALPHA_TEST_FUNC_NEVER), "NEVER") == 0);
@@ -470,11 +467,12 @@ static void test_taa(void)
     for (i = 0; i < 7; i++) {
         taa_base(&in);
         in.ref16 = ref8[i] * 257u;
-        CHECK_EQ(nv50_taa(&in), ref8_in[i] ? NV50_TAA_A2C : NV50_TAA_TEST);
+        CHECK_EQ(nv50_taa(&in), ref8_in[i] ? NV50_TAA_A2C | NV50_TAA_SHARPEN : NV50_TAA_TEST);
         in.func = NV50_3D_ALPHA_TEST_FUNC_GREATER;
-        CHECK_EQ(nv50_taa(&in), ref8_in[i] ? NV50_TAA_A2C : NV50_TAA_TEST);
+        CHECK_EQ(nv50_taa(&in), ref8_in[i] ? NV50_TAA_A2C | NV50_TAA_SHARPEN : NV50_TAA_TEST);
     }
     taa_base(&in);
+    in.variant = NV50_TAA_VARIANT_REPLACE;      /* the band's ends, also for plain alpha to coverage */
     in.ref16 = (u32)(0.25 * 65535.0 + 0.5);     /* GL 0.25: in */
     CHECK_EQ(in.ref16, 0x4000);
     CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
@@ -488,20 +486,12 @@ static void test_taa(void)
     CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
     in.ref16 = NV50_TAA_REF_HI + 1;
     CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
-    /* blending (TD1): off or ONE/ZERO/ADD takes it; SRCALPHA never; other
-     * blending only with the variant's bit 4 (TR3) */
+    /* blending (TD1): off or ONE/ZERO/ADD takes it (taa_base), any other never */
     taa_base(&in);
     in.blend_plain = 0;
     CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
     CHECK(strcmp(nv50_taa_why(&in), "not taken (blending)") == 0);
-    in.variant = NV50_TAA_VARIANT_BLEND;
-    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
-    in.variant = NV50_TAA_VARIANT_KEEP | NV50_TAA_VARIANT_BLEND;
-    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_TEST);
-    in.blend_reads_src_alpha = 1;
-    CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
-    CHECK(strcmp(nv50_taa_why(&in), "not taken (blending reads the source alpha)") == 0);
-    in.variant = NV50_TAA_VARIANT_DEFAULT;
+    in.variant = NV50_TAA_VARIANT_REPLACE;
     CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
     /* the application's own multisample operations (GL) */
     taa_base(&in);
@@ -513,26 +503,32 @@ static void test_taa(void)
     in.driver_pass = 1;
     CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
     CHECK(strcmp(nv50_taa_why(&in), "not taken (a driver pass)") == 0);
-    /* an unknown variant number is the default's replace */
-    taa_base(&in);
-    in.variant = 7;
-    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
-    /* TaaVariant 3: replace of the sharpened alpha (TA5b), whatever its width */
+    /* TaaVariant 3 with its width; every value not named (1, the old
+     * keep, 0x12, 7) is the default */
     taa_base(&in);
     in.variant = NV50_TAA_VARIANT_SHARPEN;
     CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_SHARPEN);
-    CHECK(strcmp(nv50_taa_why(&in), "alpha to coverage of the sharpened alpha, the test replaced") == 0);
-    in.variant = NV50_TAA_VARIANT_SHARPEN | 8u << 8 | NV50_TAA_VARIANT_BLEND;
+    in.variant = NV50_TAA_VARIANT_SHARPEN | 8u << 8;
     CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_SHARPEN);
     in.samples = 2;
     CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
     in.samples = 8;
     in.blend_plain = 0;
-    in.blend_reads_src_alpha = 1;
     CHECK_EQ(nv50_taa(&in), NV50_TAA_TEST);
-    CHECK_EQ(nv50_taa_sharp_width(NV50_TAA_VARIANT_SHARPEN), NV50_TAA_SHARP_DEFAULT);
+    taa_base(&in);
+    in.variant = 1;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_SHARPEN);
+    in.variant = 0x12;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_SHARPEN);
+    in.variant = 7;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C | NV50_TAA_SHARPEN);
+    in.variant = NV50_TAA_VARIANT_REPLACE | 4u << 8;
+    CHECK_EQ(nv50_taa(&in), NV50_TAA_A2C);
+    CHECK_EQ(nv50_taa_sharp_width(NV50_TAA_VARIANT_DEFAULT), NV50_TAA_SHARP_DERIV);
+    CHECK_EQ(nv50_taa_sharp_width(NV50_TAA_VARIANT_SHARPEN), NV50_TAA_SHARP_DERIV);
     CHECK_EQ(nv50_taa_sharp_width(NV50_TAA_VARIANT_SHARPEN | 4u << 8), 4);
     CHECK_EQ(nv50_taa_sharp_width(NV50_TAA_VARIANT_SHARPEN | 0xffu << 8), NV50_TAA_SHARP_DERIV);
+    CHECK_EQ(nv50_taa_sharp_width(7u | 4u << 8), NV50_TAA_SHARP_DERIV);     /* a width only with 3 */
     /* the smallest 8-bit alpha the test passes: Direct3D's ALPHAREF r
      * gives r under GEQUAL, r + 1 under GREATER; GL's floats by 257 a
      * against ref16 */

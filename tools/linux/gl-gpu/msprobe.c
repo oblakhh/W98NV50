@@ -36,7 +36,9 @@
  *           alpha test beside it, depth and stencil under it, a texture's
  *           alpha, a B5G6R5 drawable, the alpha written; against
  *           nv50_ms_a2c_mask (core/msaa.h)
- *   taatime TQ10: the cost of the alpha test alone, keep and replace at
+ *   taatime TQ10: the cost of the alpha test alone, of alpha to coverage
+ *           instead of it, and of the driver's default (alpha to
+ *           coverage of the alpha sharpened by its derivatives) at
  *           1024x768 (info lines; not in make hw-test)
  */
 #include "msprobe.h"
@@ -1017,13 +1019,22 @@ static void taa_565(void)
 /* TQ10: what it costs: a clear and 16 full-screen quads of a bilinear
  * cutout texture (alpha 0 or 1 a texel, 256 x 256 repeated, magnified
  * about 2x) on a 1024x768 drawable of the level's samples (compressed
- * colour), the alpha test alone (GL_GEQUAL 0.5), keep (the test and alpha
- * to coverage) and replace (alpha to coverage alone). Each mode on a
- * drawable of its own and for about half a second of GPU time: two runs
- * of about 2 s each on one drawable fault its render target in the
- * second (docs/open-points.md, "OpenGL") */
+ * colour), the alpha test alone (GL_GEQUAL 0.5), alpha to coverage alone
+ * (GL's own, the plain alpha), and the driver's transparency
+ * antialiasing with its default variant (gl_os.taa answering 1: alpha to
+ * coverage of the alpha the pixel program sharpens by its derivatives).
+ * Each mode on a drawable of its own and for about half a second of GPU
+ * time: two runs of about 2 s each on one drawable fault its render
+ * target in the second (docs/open-points.md, "OpenGL") */
+static u32 taa_on(void *ctx)
+{
+    (void)ctx;
+    return 1;
+}
+
 static int taa_time_one(u32 md, u32 frames, double *ms)
 {
+    u32 (*was)(void *) = gl_scr.os.taa, variant = gl_scr.os.taa_variant;
     static u8 tex[256][256][4];
     GLuint t = 0;
     u32 x, y, q, seed = 12345;
@@ -1046,8 +1057,13 @@ static int taa_time_one(u32 md, u32 frames, double *ms)
     G_(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
     G_(Enable)(GL_TEXTURE_2D);
     G_(AlphaFunc)(GL_GEQUAL, 0.5f);
-    if (md != 2) G_(Enable)(GL_ALPHA_TEST);
-    if (md != 0) G_(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    if (md != 1) G_(Enable)(GL_ALPHA_TEST);
+    if (md == 1) G_(Enable)(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    if (md == 2) {
+        gl_scr.os.taa = taa_on;
+        gl_scr.os.taa_variant = NV50_TAA_VARIANT_DEFAULT;
+        gl_scr.taa_batch = 0;           /* asked at the next draw */
+    }
     G_(Clear)(GL_COLOR_BUFFER_BIT);
     gl_validate(cx);
     gl_idle();
@@ -1066,14 +1082,20 @@ static int taa_time_one(u32 md, u32 frames, double *ms)
     gl_idle();
     t1 = os_time_us();
     *ms = per_us(t0, t1, frames) / 1000.0;
+    if (md == 2 && !(gl_hw_taa(cx) & NV50_TAA_SHARPEN)) *ms = -1.0;    /* the decision did not take the draws */
     G_(DeleteTextures)(1, &t);
     close_ms();
+    gl_scr.os.taa = was;
+    gl_scr.os.taa_variant = variant;
+    gl_scr.taa_batch = 0;
+    gl_scr.taa_on = 0;
     return gl_drv_lost();
 }
 
 static void taa_time(void)
 {
-    static const char *const mode[3] = { "the alpha test alone", "keep", "replace" };
+    static const char *const mode[3] = { "the alpha test alone", "alpha to coverage instead of it",
+                                         "the driver's default (alpha to coverage of the sharpened alpha)" };
     u32 md, frames = lv >= 8 ? 50 : 100;
     double ms[3];
     for (md = 0; md < 3; md++)
@@ -1081,6 +1103,7 @@ static void taa_time(void)
             say(0, "taa time: a 1024x768 drawable of %u samples, %s", lv, mode[md]);
             return;
         }
+    if (ms[2] < 0.0) say(0, "taa time: the driver's decision took the draws (gl_os.taa answering 1)");
     for (md = 0; md < 3; md++)
         info("taa time: 1024x768x32 at %ux, a clear and 16 full-screen quads of a bilinear cutout texture, %s: %.3f ms a "
              "frame (%u frames)", lv, mode[md], ms[md], frames);

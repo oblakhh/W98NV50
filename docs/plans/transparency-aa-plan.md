@@ -14,9 +14,11 @@ builds it, one step at a time on a work branch `taa`. TA0 to TA4 are
 built (2026-12-01): the probe's answers are in `docs/hw/3d.md` "In
 OpenGL", the tests' counts in `docs/testing.md`. TA5's pairs were shown
 to the owner: he prefers replace, drops 2x, and asked for the sharpened
-alpha of TA5b. TA5b is built and tested (2026-12-02); its capture pairs
-(replace against the sharpened alpha at the widths 4, 8 and the
-derivatives', `tmp/taa/ta5b/`) wait for his choice.
+alpha of TA5b. TA5b is built and tested (2026-12-02). After its capture
+pairs (`tmp/taa/ta5b/`) the owner chose the sharpened alpha with its
+width from the derivatives as what the tab's switch turns on, and
+nothing else (2026-12-02, section 9): keep is removed, `TaaVariant`
+stays as a registry-only diagnostic switch.
 Transparency supersampling (shading per sample) is not possible on the
 G92 and not planned (section 8).
 
@@ -193,7 +195,7 @@ Taken here, with the owner's answers of 2026-12-01 folded in (section 9).
 | # | Decision | Why |
 | --- | --- | --- |
 | TD1 | **When transparency antialiasing applies** to a draw: the setting is on, the target is rasterized by samples (4 or 8 samples, not 2: the owner, 2026-12-02, TR4; and `MULTISAMPLE_ENABLE` 1: Direct3D's `D3DRS_MULTISAMPLEANTIALIAS` true, OpenGL's forced FSAA always or `GL_MULTISAMPLE` on a format's samples), the alpha test is on with the function `GREATER` or `GEQUAL` and the reference inside the band of TD3, blending is off (or `ONE`, `ZERO` with `ADD`), the application's own alpha to coverage and alpha to one are off (OpenGL), and the draw is the application's primitive, not a driver pass (gl/'s meta quads, the HAL's `zpass.c`) | NVIDIA's rule as reported (alpha test on, blending off) and the case cutouts use: the Serious Engine's keyed layers, 3DMark2001's sprites. With blending, a fragment would be made transparent twice. Particles (blended, often alpha-tested at reference 0) stay as they are |
-| TD2 | **Keep or replace** (2.2): both are built behind the switch of TD11. **The owner picks the default from TA5's capture pairs** (2026-12-01), his choice recorded. **Replace is preferred over keep** (the owner, 2026-12-02) and stays the default. Replace of the sharpened alpha (TaaVariant 3, TA5b) is tried against it, and the owner picks between the two from TA5b's pairs | replace uses every coverage level, keep never draws where the application's test did not and its band is half as wide. The owner's eye decides |
+| TD2 | **Keep or replace** (2.2): both are built behind the switch of TD11. **The owner picks the default from TA5's capture pairs** (2026-12-01), his choice recorded. **Replace is preferred over keep** (the owner, 2026-12-02). Replace of the sharpened alpha (TaaVariant 3, TA5b) is tried against it, and the owner picks between the two from TA5b's pairs. **The default is replace of the alpha sharpened with its width from the derivatives** (the owner, 2026-12-02: "Sharpened by slope looks best to me in all cases"), **and the tab's switch chooses between off and it, nothing else** (the owner's confirmation, 2026-12-02). Keep is removed with its code path and its tests (2026-12-02) | replace uses every coverage level, keep never draws where the application's test did not and its band is half as wide. The owner's eye decides |
 | TD3 | **The reference band**: 1/4 to 3/4 inclusive (Direct3D `ALPHAREF` 64 to 191, OpenGL 0.25 to 0.75), adjusted in TA5 from the census of TD10. Outside it the alpha test stays alone | a reference near 0 means "discard empty texels", often with the alpha used for something else (gloss, a light factor): alpha to coverage would make such opaque surfaces see-through. Near 1 it would move the edge far |
 | TD4 | No transparency antialiasing for `LESS`, `LEQUAL`, `EQUAL`, `NOTEQUAL`, `NEVER`, `ALWAYS` | more alpha covers more samples, the inverse of an inverted cutout. Such cutouts are rare |
 | TD5 | With `MULTISAMPLE_ENABLE` 0 (`D3DRS_MULTISAMPLEANTIALIAS` FALSE, `GL_MULTISAMPLE` off on a format's samples) none | the application turned multisampling off |
@@ -202,7 +204,7 @@ Taken here, with the owner's answers of 2026-12-01 folded in (section 9).
 | TD8 | **Off by default**, switched by a checkbox of its own and `nvset taa on\|off` (the owner, 2026-12-01) | it changes how every alpha-tested draw looks. An add-on is opted into, as NVIDIA's was |
 | TD9 | **The setting is bit 0 of `flags`** in `struct nv50_settings` (`NV50_FLAG_TAA`): `flags` becomes a bit set whose unknown bits the clamp clears, stored in the registry as the value `"flags"` (entry 11, `NV50_SETTINGS_NREG` 12), `NV50_SETTING_FLAGS (1u << 12)`. **No API version bump** | the same layout with 0 as the default is the rule `api.h` gives its reserved fields, and the precedent of `aniso`, `fsaa` and `fps_max`. An older core clamps the field to 0, so a newer tab reads the switch back as off. A bit set keeps 31 bits for later switches, and `gamma[]` stays reserved for the gamma track (T7) |
 | TD10 | **The log**: each context logs its first decision and each new combination of function, reference, blending and sample count, at most 16 lines a context: "taa: alpha test GEQUAL 0.502, blend off, 4x: alpha to coverage, the test replaced" or "taa: alpha test GREATER 0.000, blend off, 4x: not taken (reference outside 0.25..0.75)" | the census of what games do (TD3), and a user's log says why it did or did not act |
-| TD11 | **A switch for the A/B**: the registry DWORD `TaaVariant` under `HKLM\Software\nvlegacy\nv50`, read by nv50hal.dll at every ContextCreate (as `PsDebug`) and by nv50gl.dll at load (as `GlTexUnits`): 0 the default of TD2, 1 keep, 2 replace, 3 replace of the sharpened alpha (TA5b) with its width in bits 8-15 (0 the default, 1..254 a constant k, 255 from the derivatives), bit 4 also with blending whose factors do not read the source alpha (TR3). **It stays until the owner has chosen between replace and the sharpened alpha** (2026-12-02); then removed at close-out unless a game needs a variant other than the default, then documented as a compatibility switch | the fsaa plan's `FsaaProbe` did the same for one measurement |
+| TD11 | **A switch for the A/B**: the registry DWORD `TaaVariant` under `HKLM\Software\nvlegacy\nv50`, read by nv50hal.dll at every ContextCreate (as `PsDebug`) and by nv50gl.dll at load (as `GlTexUnits`): 0 the default of TD2, 1 keep, 2 replace, 3 replace of the sharpened alpha (TA5b) with its width in bits 8-15 (0 the default, 1..254 a constant k, 255 from the derivatives), bit 4 also with blending whose factors do not read the source alpha (TR3). **It stays until the owner has chosen between replace and the sharpened alpha** (2026-12-02); then removed at close-out unless a game needs a variant other than the default, then documented as a compatibility switch. **After the owner's choice it stays as a registry-only diagnostic switch, with no control in the tab, as long as it costs no maintenance** (the lead, 2026-12-02, with the owner's confirmation): absent, 0 and every value not named are the default (the sharpened alpha by the derivatives), 2 the plain alpha (replace, for comparison), 3 the sharpened alpha with its width in bits 8-15 (debugging). 1 (keep) and bit 4 are removed. It is documented with the other registry switches (`hal32/README.md` "Registry switches", `gl/design.md` section 8) | the fsaa plan's `FsaaProbe` did the same for one measurement |
 | TD12 | **One decision function** `nv50_taa()` in `core/msaa.{h,c}` (rule 2, host-tested), called by the HAL and gl/ with their state in GL's comparison numbers (the HAL's `gl_cmp` already makes them) and the reference as a 16-bit fraction (`ALPHAREF` x 257, GL's clamped float x 65535 rounded) | one rule for both APIs, tested on Linux. `core/msaa.c` is already linked by the HAL, gl/, the tab and the tests |
 | TD13 | **The tab**: a checkbox of its own labelled "Transparency antialiasing" (the owner, 2026-12-01) under the FSAA combo, always enabled | it acts on the application's own samples too, not only on forced FSAA |
 | TD14 | Colour-keyed cutouts (DX5-7 `COLORKEYENABLE`) are not covered | they are discarded in the pixel program, not alpha-tested (section 8) |
@@ -331,7 +333,7 @@ the alpha and the position modulo the period.
 | --- | --- | --- |
 | TR1 | A surface whose alpha is not opacity (gloss, a light factor), alpha-tested at a middle reference, turns partly see-through | the band (TD3), off by default, the census log (TD10), the A/B in TA5 |
 | TR2 | An object faded by its vertex alpha under the alpha test without blending: it vanished at once under the test and now dissolves in a dither (replace) or thins out (keep) | a different look, not a defect. Seen in TA5 if a game of the list does it |
-| TR3 | **Multi-pass cutouts** whose later passes blend with depth `LEQUAL` (not `EQUAL`) and keep the alpha test: they reach samples the first pass left uncovered, a faint fringe of the later pass on the background at the edge | the Serious Engine uses `EQUAL` (TQ4 proves the samples match). If a game shows the fringe, `TaaVariant` bit 4 gives the later passes alpha to coverage too, and since the masks depend only on alpha and position (TQ1) every pass covers the same samples |
+| TR3 | **Multi-pass cutouts** whose later passes blend with depth `LEQUAL` (not `EQUAL`) and keep the alpha test: they reach samples the first pass left uncovered, a faint fringe of the later pass on the background at the edge | the Serious Engine uses `EQUAL` (TQ4 proves the samples match). If a game shows the fringe, `TaaVariant` bit 4 gives the later passes alpha to coverage too, and since the masks depend only on alpha and position (TQ1) every pass covers the same samples. No game of TA5 showed it, and bit 4 went with keep (2026-12-02, TD11) |
 | TR4 | **2x**: three coverage levels a pixel, the 2 x 2 dither visible as a static pattern along foliage | it acted at 2x too (the owner, 2026-12-01); dropped after TA5's 2x captures: 4x and 8x only (the owner, 2026-12-02, TD6) |
 | TR5 | **Magnified cutouts**: a dithered band a texel wide (2.2), and partly transparent texels inside a cutout dithered all over (TA5) | the sharpened alpha of TA5b |
 | TR6 | Text or a HUD drawn alpha-tested into the multisampled back buffer: glyphs point-sampled one texel a pixel have alpha 0 or 1 and look the same, scaled filtered glyphs get soft dithered edges | a game HUD in TA5 |
@@ -611,3 +613,23 @@ After TA5's capture pairs (`tmp/taa/ta5/`), on 2026-12-02:
    sat((alpha - ref) k + 0.5) before the coverage, so that a texel's
    inside stays solid and only a narrow band at the edge covers part of
    the samples (TA5b). `TaaVariant` stays until he has chosen (TD11).
+
+After TA5b's capture pairs (`tmp/taa/ta5b/`: replace against the
+sharpened alpha at the widths 4, 8 and the derivatives', 4x and 8x), on
+2026-12-02:
+
+8. **The sharpened alpha with its width from the derivatives is the
+   default**: "Sharpened by slope looks best to me in all cases." With
+   the switch on, an alpha-tested draw the decision takes gets alpha to
+   coverage instead of the test, of the alpha the pixel program sharpens
+   with k = 1 / max(fwidth(alpha), 1/1024), at 4x and 8x (TD2).
+9. **The tab's checkbox chooses between off and the sharpened alpha by
+   slope, nothing else** (the owner's confirmation). `TaaVariant` may
+   stay only if it costs no maintenance, so keep (1) is removed with its
+   code path and its test cases (the host tests, the gl-gpu
+   configuration, the models of `d3d8test`, `d3dtest` and `gltest`), and
+   with it bit 4 (TR3). The switch keeps 2 (the plain alpha, for
+   comparison) and 3 with its width bits (debugging); absent or any
+   other value is the default. It has no control in the tab and is
+   documented where the registry switches are (the lead's decision on
+   the switch, 2026-12-02, TD11).

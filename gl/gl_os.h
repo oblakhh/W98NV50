@@ -114,7 +114,7 @@ struct gl_os {
      * gl_int.h gl_units): 0 or 1, every unit the limit row gives */
     u32   tex_units;
     /* transparency antialiasing's variant (gl32: TaaVariant, read at load;
-     * core/msaa.h NV50_TAA_VARIANT_*): 0 the default */
+     * core/msaa.h NV50_TAA_VARIANT_*): 0 the default, the sharpened alpha */
     u32   taa_variant;
 };
 
