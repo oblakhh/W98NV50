@@ -14,7 +14,9 @@ builds it, one step at a time on a work branch `taa`. TA0 to TA4 are
 built (2026-12-01): the probe's answers are in `docs/hw/3d.md` "In
 OpenGL", the tests' counts in `docs/testing.md`. TA5's pairs were shown
 to the owner: he prefers replace, drops 2x, and asked for the sharpened
-alpha of TA5b, whose pairs he compares next.
+alpha of TA5b. TA5b is built and tested (2026-12-02); its capture pairs
+(replace against the sharpened alpha at the widths 4, 8 and the
+derivatives', `tmp/taa/ta5b/`) wait for his choice.
 Transparency supersampling (shading per sample) is not possible on the
 G92 and not planned (section 8).
 
