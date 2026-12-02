@@ -1,8 +1,7 @@
 # gl/: the OpenGL implementation
 
 `gl/` is nv50-legacy's OpenGL: a native OpenGL 1.4 fixed-function
-implementation, complete with the exceptions of `design.md` section 12
-(on branch `gl14`),
+implementation, complete with the exceptions of `design.md` section 12,
 with S3TC texture compression and multisample pixel formats, with the
 extensions Quake 2, the Quake III-engine games and the Unreal-engine
 renderers use. It is portable C behind a narrow interface (`gl_drv.h`); the Windows shell `gl32/` makes it the

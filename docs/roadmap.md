@@ -61,9 +61,9 @@ extensions already reported; the only wishes seen are
 46).
 The owner approved OpenGL 1.2.1 and then 1.3 under that rule (the plan,
 executed: `docs/history/plans/gl13-plan.md`), and OpenGL 1.4 on
-2026-11-25: the plan is `docs/history/plans/gl14-plan.md` (branch `gl14`).
+2026-11-25: the plan is `docs/history/plans/gl14-plan.md`.
 
-**State of 1.2 and 1.3**: **OpenGL 1.3 is complete** and in `main`, and
+**State of 1.2 and 1.3**: **OpenGL 1.3 is complete**, and
 `GL_VERSION` said "1.3.0" (2026-11-23; "1.2.1" from 2026-11-22). GL
 1.2.1: 3D textures, the packed pixel types and image fields, the separate specular colour, `glDrawRangeElements` with its
 limits, the aliased ranges. GL 1.3: the multitexture, cube-map, `GL_ADD`
@@ -82,14 +82,14 @@ the owner's questions on 1.3 were decided on 2026-11-23: S3TC comes
 back, and multisample pixel formats through `WGL_ARB_pixel_format`
 beside the tab's forced FSAA (the plans, executed:
 `docs/history/plans/s3tc-plan.md`, `docs/history/plans/msaa-plan.md`).
-**S3TC is complete** and in `main` (2026-11-23):
+**S3TC is complete** (2026-11-23):
 `GL_ARB_texture_compression`, `GL_EXT_texture_compression_s3tc` and
 `GL_S3_s3tc` reported, the four formats on 2D textures and cube maps,
 raw and encoded by the driver's own encoder, decoded as the card does
 (`gl/design.md` section 5); the generic RGB and RGBA formats compress;
 1D, 3D and bordered images stay uncompressed. Every OpenGL program the
 VM has runs with it (`docs/compat.md` "S3TC in the OpenGL programs").
-**Multisample pixel formats are complete** and in `main` (2026-11-23):
+**Multisample pixel formats are complete** (2026-11-23):
 nine
 formats with 2, 4 and 8 samples after the plain three, found through
 `wglChoosePixelFormatARB` (`WGL_ARB_extensions_string`,
@@ -99,7 +99,7 @@ them (`gl/design.md` sections 6 and 9); the tab's forced FSAA stays as
 it was on the plain formats. No program gets samples it did not ask
 for; NeHe lesson 46 and Soldier of Fortune II draw antialiased
 (`docs/compat.md` "Multisample pixel formats in the OpenGL programs").
-**OpenGL 1.4 is complete** on branch `gl14` (2026-11-27), and
+**OpenGL 1.4 is complete** (2026-11-27), and
 `GL_VERSION` says "1.4.0": automatic mipmap generation, depth textures
 and the shadow compare, the blend colour, equations and separate
 factors, the stencil wrap, the window position, multiple draws, point
@@ -112,12 +112,11 @@ start-up on a string over 999 bytes (`gl/design.md` section 7). Every
 OpenGL program the VM has runs at
 1.4.0; Quake 2 takes the point parameters, utglr four units, and NeHe
 lesson 41 runs (`docs/compat.md` "The OpenGL programs at GL 1.4.0").
-Branch `polish`, built on `gl14`, adds read-backs through system
-memory and mipmap generation over a sub-image's footprint
-(`gl/design.md` sections 3, 5 and 11), with tool fixes. Neither branch
-is merged into `main` or pushed. What remains of item 2: the owner's
-review of `gl14` and `polish`, and the question on an accumulation
-buffer (`docs/open-points.md`, "Owner").
+Read-backs go through system memory and mipmap generation after a
+sub-image remakes only its footprint (`gl/design.md` sections 3, 5 and
+11), and transparency antialiasing antialiases alpha-tested cutouts
+(`docs/compat.md` "Transparency antialiasing"). What remains of item 2: the question on an accumulation buffer and the
+recording of gates 8.6 and 8.8 (`docs/open-points.md`, "Owner").
 
 **Extensions.** Not offered for any game, and accepted as such: paletted
 textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,

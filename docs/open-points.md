@@ -32,19 +32,10 @@ runtime · Applications · Tools, tests and environment
 
 ### Decisions
 
-- **OpenGL 1.4 on branch `gl14`, the accumulation buffer, gates
-  8.6/8.8.** The OpenGL branches up to `gl-msaa` are signed off and in
-  `main` (2026-11-25, decision log); `gl14` and `polish` (built on
-  `gl14`: the read-back buffer in system memory, the mipmap footprint,
-  tool fixes) and `taa` (built on `polish`: transparency antialiasing
-  as the owner chose it, decision log 2026-12-02) wait for the owner's
-  review and merge, none pushed,
-  with the decisions taken without the owner (`docs/history.md`
-  "Decision log" 2026-11-27 "OpenGL 1.4.0", 2026-11-30). Still
-  open: whether an accumulation buffer with its pixel formats is wanted
-  (E2), and whether gates 8.6 and 8.8 are recorded from the runs on the
-  branches or repeated with the owner at the screen. Closes when:
-  decided, `gl14`, `polish` and `taa` merged or changed. Evidence:
+- **The accumulation buffer, gates 8.6/8.8.** Still open: whether an accumulation
+  buffer with its pixel formats is wanted (E2), and whether gates 8.6
+  and 8.8 are recorded from the runs in the VM or repeated with the
+  owner at the screen. Closes when: decided. Evidence:
   `docs/history/plans/gl11-plan.md` 9; `docs/history/plans/gl14-plan.md` 10;
   `docs/roadmap.md` item 2.
 - **Rule 6 and the shadow framebuffer's copy.** The shadow framebuffer

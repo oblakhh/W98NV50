@@ -10,9 +10,11 @@ says otherwise. The repository is the source of truth for every document.
 
 Version 0.9.0, the first public release: desktop and native modesetting,
 DirectDraw and Direct3D up to the DirectX 8.1 level, an OpenGL 1.1 subset
-ICD, full-screen DOS boxes with the mini-VDD, the GeForce tab. Passed
+ICD, full-screen DOS boxes with the mini-VDD, the GeForce tab. Since
+then: OpenGL 1.4.0 with S3TC and multisample pixel formats,
+transparency antialiasing. Passed
 gates: `docs/gates.md`. Next: `docs/roadmap.md` (stabilisation and
-compatibility, full OpenGL 1.1, the GeForce 8800 GT, the shadow
+compatibility, the rest of the OpenGL item, the GeForce 8800 GT, the shadow
 framebuffer for DOS games); the work list is `docs/open-points.md`.
 Larger work starts from a plan in `docs/plans/` with exit criteria; do not
 start an item's implementation before its plan is agreed.

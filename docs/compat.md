@@ -1689,7 +1689,7 @@ icons, labels and the taskbar.
 nvagent.
 
 **On the new board** (ASUS P8Q77, Core i5-3470,
-[reference-setup.md](reference-setup.md) 4) with the `polish` build of
+[reference-setup.md](reference-setup.md) 4) with the driver of
 2026-11-29: the Unreal Tournament 2003 demo, the Unreal Tournament 2004
 demo, Serious Sam: The Second Encounter and Soldier of Fortune II ran
 without a fault, played by hand (the owner, 2026-11-30).

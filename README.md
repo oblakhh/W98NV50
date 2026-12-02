@@ -74,7 +74,7 @@ Files, folders and registry keys use the internal name `nvlegacy`
 | `nv50core.vxd` | ring-0 GPU core: memory, channels, fences, interrupts, modesetting, fan, settings, log ring | Open Watcom |
 | `nv50.drv` | 16-bit display driver for GDI, accelerated through the core | Open Watcom |
 | `nv50hal.dll` | 32-bit DirectDraw and Direct3D HAL with its own shader compiler | MinGW |
-| `nv50gl.dll` | the OpenGL installable client driver: a native GL 1.1 subset on the same core and shader compiler | MinGW |
+| `nv50gl.dll` | the OpenGL installable client driver: a native OpenGL 1.4 on the same core and shader compiler | MinGW |
 | `nv50cpl.dll` | the "GeForce" page in Display Properties | MinGW |
 
 The GPU core also builds as a Linux user-space tool (`nv50tool`) over
@@ -90,13 +90,11 @@ with native modesetting, DirectDraw and Direct3D up to DirectX 8.1,
 the driver tab, the stabilisation work (the HAL lock, crash protection,
 the display recovery ladder, DOS boxes with the mini-VDD) and the OpenGL
 ICD. It runs in the reference VM and on the test PC
-([docs/reference-setup.md](docs/reference-setup.md)). OpenGL 1.4.0 is
-complete on branch `gl14`, and branch `polish`, built on it, adds faster
-read-backs and mipmap generation and tool fixes. Branch `taa`, built on
-`polish`, adds transparency antialiasing: with 4x or 8x FSAA the edges
-of alpha-tested cutouts (foliage, fences) are antialiased too, switched
-by a checkbox on the GeForce page. None is merged into
-`main` or pushed yet ([docs/roadmap.md](docs/roadmap.md) item 2). What comes next:
+([docs/reference-setup.md](docs/reference-setup.md)). The OpenGL ICD
+implements OpenGL 1.4.0 with S3TC and multisample pixel formats, and
+transparency antialiasing antialiases the edges of alpha-tested cutouts
+(foliage, fences) under 4x or 8x FSAA, switched by a checkbox on the
+GeForce page. What comes next:
 [docs/roadmap.md](docs/roadmap.md); open items:
 [docs/open-points.md](docs/open-points.md).
 
