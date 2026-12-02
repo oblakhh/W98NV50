@@ -893,22 +893,63 @@ static BOOL reads_src_alpha(DWORD b)
     return b == D3DBLEND_SRCALPHA || b == D3DBLEND_INVSRCALPHA || b == D3DBLEND_SRCALPHASAT;
 }
 
+/* DX6 BOTHSRCALPHA / BOTHINVSRCALPHA: source and destination together */
+static void blend_factors(const D3DCTX *c, DWORD *src, DWORD *dst)
+{
+    *src = c->rs[D3DRS_SRCBLEND];
+    *dst = c->rs[D3DRS_DESTBLEND];
+    if (*src == D3DBLEND_BOTHSRCALPHA) { *src = D3DBLEND_SRCALPHA; *dst = D3DBLEND_INVSRCALPHA; }
+    else if (*src == D3DBLEND_BOTHINVSRCALPHA) { *src = D3DBLEND_INVSRCALPHA; *dst = D3DBLEND_SRCALPHA; }
+}
+
+/* MULTISAMPLE_ENABLE as emit_rs sends it (T10): a multisampled target
+ * unless the application turned it off (DX8 D3DRS_MULTISAMPLEANTIALIAS) */
+static DWORD ms_enable(const D3DCTX *c)
+{
+    return d3dhw_bound_ms() > 1 && c->rs[D3DRS_MULTISAMPLEANTIALIAS] != 0;
+}
+
+/* the decision's input for the context's state now */
+static void taa_in(const D3DCTX *c, DWORD src, DWORD dst, DWORD ms_on, struct nv50_taa_in *t)
+{
+    DWORD blend = c->rs[D3DRS_ALPHABLENDENABLE] != 0;
+    t->on = c->taa_on;
+    t->variant = d3d_taa_variant;
+    t->samples = d3dhw_bound_ms();
+    t->ms_enable = ms_on;
+    t->alpha_test = c->rs[D3DRS_ALPHATESTENABLE] != 0;
+    t->func = gl_cmp(c->rs[D3DRS_ALPHAFUNC]);
+    t->ref16 = (c->rs[D3DRS_ALPHAREF] & 0xFF) * 257u;
+    t->blend_plain = !blend || (src == D3DBLEND_ONE && dst == D3DBLEND_ZERO &&
+                                (c->rs[D3DRS_BLENDOP] == D3DBLENDOP_ADD || c->rs[D3DRS_BLENDOP] == 0));
+    t->blend_reads_src_alpha = blend && (reads_src_alpha(src) || reads_src_alpha(dst));
+    t->app_ms_ops = 0;                  /* DX8 has no alpha to coverage of its own */
+    t->driver_pass = 0;                 /* zpass.c sets MULTISAMPLE_CTRL 0 itself */
+}
+
+/* TaaVariant 3 (TA5b, core/msaa.h nv50_taa_sharp_*): the pixel programs
+ * sharpen the alpha of a draw the decision takes with NV50_TAA_SHARPEN.
+ * prepare() asks before it picks the programs: the fixed-function pixel
+ * key's a2c fields and an application pixel shader's ps_a2c option (both
+ * part of their cache keys) come from c->ff.a2c_*. */
+static void taa_sharp(D3DCTX *c)
+{
+    struct nv50_taa_in t;
+    DWORD src, dst;
+    c->ff.a2c_width = c->ff.a2c_ref = 0;
+    if (!c->taa_on || !c->rs[D3DRS_ALPHATESTENABLE]) return;
+    blend_factors(c, &src, &dst);
+    taa_in(c, src, dst, ms_enable(c), &t);
+    if (!(nv50_taa(&t) & NV50_TAA_SHARPEN)) return;
+    c->ff.a2c_width = nv50_taa_sharp_width(t.variant);
+    c->ff.a2c_ref = nv50_taa_pass8(t.func, t.ref16);
+}
+
 static DWORD taa_decide(D3DCTX *c, DWORD src, DWORD dst, DWORD ms_on)
 {
     struct nv50_taa_in t;
     DWORD r, blend = c->rs[D3DRS_ALPHABLENDENABLE] != 0, b, key, i;
-    t.on = c->taa_on;
-    t.variant = d3d_taa_variant;
-    t.samples = d3dhw_bound_ms();
-    t.ms_enable = ms_on;
-    t.alpha_test = c->rs[D3DRS_ALPHATESTENABLE] != 0;
-    t.func = gl_cmp(c->rs[D3DRS_ALPHAFUNC]);
-    t.ref16 = (c->rs[D3DRS_ALPHAREF] & 0xFF) * 257u;
-    t.blend_plain = !blend || (src == D3DBLEND_ONE && dst == D3DBLEND_ZERO &&
-                               (c->rs[D3DRS_BLENDOP] == D3DBLENDOP_ADD || c->rs[D3DRS_BLENDOP] == 0));
-    t.blend_reads_src_alpha = blend && (reads_src_alpha(src) || reads_src_alpha(dst));
-    t.app_ms_ops = 0;                   /* DX8 has no alpha to coverage of its own */
-    t.driver_pass = 0;                  /* zpass.c sets MULTISAMPLE_CTRL 0 itself */
+    taa_in(c, src, dst, ms_on, &t);
     r = nv50_taa(&t);
     if (!t.alpha_test) return r;
     b = !blend ? 0 : t.blend_plain ? 1 : t.blend_reads_src_alpha ? 3 : 2;
@@ -930,10 +971,8 @@ static void emit_rs(D3DCTX *c)
 {
     struct pb *p = chan_pb();
     BOOL z = d3dhw_bound_z() != NULL;
-    DWORD src = c->rs[D3DRS_SRCBLEND], dst = c->rs[D3DRS_DESTBLEND], cull = c->rs[D3DRS_CULLMODE], fill, cw;
-    /* DX6 BOTHSRCALPHA / BOTHINVSRCALPHA: source and destination together */
-    if (src == D3DBLEND_BOTHSRCALPHA) { src = D3DBLEND_SRCALPHA; dst = D3DBLEND_INVSRCALPHA; }
-    else if (src == D3DBLEND_BOTHINVSRCALPHA) { src = D3DBLEND_INVSRCALPHA; dst = D3DBLEND_SRCALPHA; }
+    DWORD src, dst, cull = c->rs[D3DRS_CULLMODE], fill, cw;
+    blend_factors(c, &src, &dst);
     pb_space(p, 100);
     m1(NV50_3D_DEPTH_TEST_ENABLE, z && c->rs[D3DRS_ZENABLE] != 0);
     m1(NV50_3D_DEPTH_WRITE_ENABLE, z && c->rs[D3DRS_ZENABLE] != 0 && c->rs[D3DRS_ZWRITEENABLE] != 0);
@@ -979,7 +1018,7 @@ static void emit_rs(D3DCTX *c)
      * TRUE); on a single-sampled one the method stays 0 as g3d_init left
      * it. The alpha test and alpha to coverage from taa_decide */
     {
-        DWORD ms_on = d3dhw_bound_ms() > 1 && c->rs[D3DRS_MULTISAMPLEANTIALIAS] != 0, r = taa_decide(c, src, dst, ms_on);
+        DWORD ms_on = ms_enable(c), r = taa_decide(c, src, dst, ms_on);
         m1(NV50_3D_ALPHA_TEST_ENABLE, (r & NV50_TAA_TEST) != 0);
         m1(NV50_3D_MULTISAMPLE_ENABLE, ms_on);
         g3d_ms_ctrl(p, (r & NV50_TAA_A2C) != 0, 0);
@@ -1249,6 +1288,10 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
         /* D3DRS_SHADEMODE FLAT: v0 and v1 as flat inputs, as the
          * fixed-function pixel key's `flat` (keys.h) */
         k.o.ps_flat = ff_flat_mode(&c->ff);
+        /* transparency antialiasing's sharpened alpha last (prepare()
+         * sets ff.a2c_* from the decision, taa_sharp) */
+        k.o.ps_a2c = c->ff.a2c_width;
+        k.o.ps_a2c_ref = c->ff.a2c_ref;
     } else {
         /* user clip planes with a vertex shader: CLIPDIST k = dp4(oPos,
          * plane k), the planes in clip space as set (vs_constants) */
@@ -1263,9 +1306,10 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
     if (!p) *d3dsh_bad(*idx) = 1;       /* logged once by get_prog; its draws are skipped */
     else if (stage && n_compiled != n_ps_seen && n_pslog++ < 48) {  /* compiled just now: the state it was for */
         n_ps_seen = n_compiled;
-        hal_log("3D: pixel shader serial %lu for targets %u %u %u %u, projected %lx, fog %lu, dither %lu; ttff %lx %lx %lx %lx, "
-                "tci %lx %lx %lx %lx", serial, k.o.ps1_tex_target[0], k.o.ps1_tex_target[1], k.o.ps1_tex_target[2],
-                k.o.ps1_tex_target[3], k.o.ps1_projected, k.o.ps_fog, k.o.ps_dither, c->ts[0][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[1][D3DTSS_TEXTURETRANSFORMFLAGS],
+        hal_log("3D: pixel shader serial %lu for targets %u %u %u %u, projected %lx, fog %lu, dither %lu, a2c %lu %lu; "
+                "ttff %lx %lx %lx %lx, tci %lx %lx %lx %lx", serial, k.o.ps1_tex_target[0], k.o.ps1_tex_target[1],
+                k.o.ps1_tex_target[2], k.o.ps1_tex_target[3], k.o.ps1_projected, k.o.ps_fog, k.o.ps_dither, k.o.ps_a2c,
+                k.o.ps_a2c_ref, c->ts[0][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[1][D3DTSS_TEXTURETRANSFORMFLAGS],
                 c->ts[2][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[3][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[0][D3DTSS_TEXCOORDINDEX],
                 c->ts[1][D3DTSS_TEXCOORDINDEX], c->ts[2][D3DTSS_TEXCOORDINDEX], c->ts[3][D3DTSS_TEXCOORDINDEX]);
     }
@@ -1376,6 +1420,17 @@ static BOOL prepare(D3DCTX *c, BOOL points)
         d3dhw_fb_changed = FALSE;
     }
     if ((!call.lay.pos.present && !call.lay.vreg_mask) || !call.count) return FALSE;
+    {
+        /* transparency antialiasing's switch, live (TD7: the settings are
+         * read at most every 250 ms); before the programs, which take
+         * the sharpened alpha from its decision (taa_sharp) */
+        DWORD on = (hal_settings(FALSE)->flags & NV50_FLAG_TAA) != 0;
+        if (on != c->taa_on) {
+            c->taa_on = on;
+            c->dirty |= D3DDIRTY_RS;
+        }
+    }
+    taa_sharp(c);
     c->ff.rt_dither = rt_dither(rt);    /* the key's dither: with DITHERENABLE (ff_dither_mode) */
     if (c->ff.rt_dither && c->ff.dither_enable && !n_dither_log++)
         hal_log("3D: DITHERENABLE into a %lu-bpp target: the pixel programs dither (4x4 ordered, mode %lu)", rt->bpp,
@@ -1474,15 +1529,6 @@ again:
         if (fp->info.sampler_mask & (1u << i))
             d3dtex_bind(c, i, fp->ps14 ? d3d_ps_debug & (D3D_PSDBG_POINT | D3D_PSDBG_CLAMP) : 0);
     PROF_PUSH(PC_RS);
-    {
-        /* transparency antialiasing's switch, live (TD7: the settings are
-         * read at most every 250 ms) */
-        DWORD on = (hal_settings(FALSE)->flags & NV50_FLAG_TAA) != 0;
-        if (on != c->taa_on) {
-            c->taa_on = on;
-            c->dirty |= D3DDIRTY_RS;
-        }
-    }
     if (c->dirty & D3DDIRTY_RS) { emit_rs(c); PROF_COUNT(PK_RS, 1); }
     if (c->dirty & D3DDIRTY_VIEWPORT) { emit_viewport(c, rt); c->dirty |= D3DDIRTY_VSCONST; PROF_COUNT(PK_VP, 1); }
     PROF_POP(PC_RS);

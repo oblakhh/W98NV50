@@ -366,6 +366,9 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
     /* GL_FLAT: the pixel program takes its colours as flat inputs (keys.h ffps_key.flat) */
     s->shade_mode = c->st.shade_model == GL_FLAT ? FF_D3DSHADE_FLAT : FF_D3DSHADE_GOURAUD;
     s->rt_dither = c->dr && c->dr->d.color == GL_DRV_COLOR_B5G6R5 ? FFPS_DITHER_565 : FFPS_DITHER_NONE;
+    /* transparency antialiasing's sharpened alpha (TaaVariant 3; hwstate.c gl_hw_taa_sharp) */
+    s->a2c_width = c->taa_sharp & 0xffu;
+    s->a2c_ref = (c->taa_sharp >> 8) & 0xffu;
     /* the texture units are the stages, unit u stage u with TEXCOORDu and
      * sampler u (3.8.10: each unit takes the previous one's result, the
      * first the fragment's colour, CURRENT in both cases). A unit that is

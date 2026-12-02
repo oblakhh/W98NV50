@@ -598,6 +598,7 @@ struct gl_context {
     u8 meta;                        /* between gl_meta_begin and gl_meta_end: a pass of the driver's own,
                                      * which transparency antialiasing leaves alone */
     u32 taa_seen[16], taa_nseen;    /* transparency antialiasing's decisions logged (hwstate.c) */
+    u32 taa_sharp;                  /* the programs' sharpened alpha (gl_hw_taa_sharp), as they were built */
     /* GL_ARB_multitexture: the unit glBindTexture, glTexEnv, glEnable(GL_TEXTURE_2D)
      * and the texture matrix act on, and the one glTexCoordPointer sets */
     u32 active_unit, client_unit;
@@ -1549,6 +1550,13 @@ void gl_hw_emit(struct gl_context *c, u32 dirty);
  * nv50_taa) for the context's state now: NV50_TAA_TEST (the alpha test
  * as the application set it), NV50_TAA_A2C with or without it, or 0 */
 u32  gl_hw_taa(const struct gl_context *c);
+/* TaaVariant 3 (core/msaa.h nv50_taa_sharp_*): when the decision takes
+ * the draw with NV50_TAA_SHARPEN, the width | the smallest 8-bit alpha
+ * the test passes (nv50_taa_pass8) << 8 the pixel program sharpens its
+ * alpha with (ffmap.c into
+ * the key's a2c fields), else 0. gl_validate compares it with
+ * c->taa_sharp before it picks the programs */
+u32  gl_hw_taa_sharp(const struct gl_context *c);
 /* gl_os.taa asked once a batch; a change marks the context's GL_D_ZSA
  * and GL_D_MS (gl_validate) */
 void gl_hw_taa_poll(struct gl_context *c);

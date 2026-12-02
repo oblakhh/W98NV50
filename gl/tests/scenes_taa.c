@@ -5,11 +5,15 @@
  * is on (gls.taa) and the drawable is rasterized by samples (forced FSAA,
  * or a pixel format's samples with GL_MULTISAMPLE), an alpha-tested draw
  * with GL_GREATER or GL_GEQUAL, a reference in 0.25..0.75 and blending off
- * gets alpha to coverage: it covers the samples core/msaa.h
+ * gets alpha to coverage at 4x and 8x: it covers the samples core/msaa.h
  * nv50_ms_a2c_mask gives for its alpha and the pixel's place (the card's
  * masks, docs/hw/3d.md "In OpenGL"), with the alpha test replaced, or kept
- * as gls.taa_variant says. Otherwise, at 1x and with the switch off, each
- * scene is the plain alpha test. The models cover each sample:
+ * as gls.taa_variant says, or replaced with the alpha sharpened first
+ * (TaaVariant 3, core/msaa.h nv50_taa_sharp_alpha8: a constant width, or
+ * the derivatives' width from the quad's alphas; where the sharpened
+ * alpha lies at half-way between two 8-bit values the pixel is not
+ * judged). Otherwise, at 1x, at 2x and with the switch off, each scene is
+ * the plain alpha test. The models cover each sample:
  *   ladder  16 rectangles of flat alpha k x 17 under GL_GEQUAL 0.5;
  *   texel   a GL_ALPHA8 texture point-sampled one texel a pixel, every
  *           alpha 0..255 (where the plain test decides, 127 and 128 are
@@ -45,22 +49,61 @@ static void fg(int a, double c[4])
 }
 
 /* the decision takes an alpha-tested draw (GL_GEQUAL 0.5, blending off, no
- * multisample operation of the application's) now */
+ * multisample operation of the application's) now: the switch on, 4x or
+ * 8x (not 2x, the owner 2026-12-02) */
 static int takes(const struct gls *e)
 {
-    return e->taa && gls_ms_n() > 1;
+    return e->taa && gls_ms_n() >= (int)NV50_TAA_MIN_SAMPLES;
 }
 
-/* the samples a draw of alpha a/255 covers at window pixel (x, y) under
- * GL_GEQUAL 0.5: by alpha to coverage when `taa` (the decision took it),
- * else by the plain test */
-static u32 cover(const struct gls *e, int a, int x, int y, int taa)
+u32 gls_taa_cover(const struct gls *e, int a, int pass8, int x, int y, int fw8, int taa, u32 *alt)
 {
     int n = gls_ms_n();
-    u32 full = (1u << n) - 1u;
-    if (!taa || n < 2) return a >= 128 ? full : 0u;
-    if ((e->taa_variant & (int)NV50_TAA_VARIANT_MASK) == (int)NV50_TAA_VARIANT_KEEP && a < 128) return 0;
-    return nv50_ms_a2c_mask((u32)n, (u32)a, (u32)x, (u32)(e->h - 1 - y));
+    u32 full = (1u << n) - 1u, v = (u32)e->taa_variant & NV50_TAA_VARIANT_MASK, row = (u32)(e->h - 1 - y), m, lo, hi;
+    if (!taa || n < 2) m = a >= pass8 ? full : 0u;
+    else if (v == NV50_TAA_VARIANT_KEEP && a < pass8) m = 0;
+    else if (v == NV50_TAA_VARIANT_SHARPEN) {
+        lo = nv50_taa_sharp_alpha8((u32)a, (u32)pass8, nv50_taa_sharp_width((u32)e->taa_variant), (u32)fw8, &hi);
+        m = nv50_ms_a2c_mask((u32)n, lo, (u32)x, row);
+        if (alt) *alt = nv50_ms_a2c_mask((u32)n, hi, (u32)x, row);
+        return m;
+    } else m = nv50_ms_a2c_mask((u32)n, (u32)a, (u32)x, row);
+    if (alt) *alt = m;
+    return m;
+}
+
+double gls_taa_alpha(const struct gls *e, int a, int pass8, int fw8, int taa)
+{
+    double c, k, v;
+    u32 w;
+    if (!taa || gls_ms_n() < (int)NV50_TAA_MIN_SAMPLES ||
+        ((u32)e->taa_variant & NV50_TAA_VARIANT_MASK) != NV50_TAA_VARIANT_SHARPEN)
+        return a / 255.0;
+    w = nv50_taa_sharp_width((u32)e->taa_variant);
+    c = (4.0 * pass8 - 1.0) / 1020.0;
+    k = w != NV50_TAA_SHARP_DERIV ? (double)w : fw8 ? 255.0 / fw8 : (double)NV50_TAA_SHARP_EPS;
+    v = (a / 255.0 - c) * k + 128.0 / 255.0;
+    return v < 0.0 ? 0.0 : v > 1.0 ? 1.0 : v;
+}
+
+int gls_taa_deriv(const struct gls *e)
+{
+    return e->taa && ((u32)e->taa_variant & NV50_TAA_VARIANT_MASK) == NV50_TAA_VARIANT_SHARPEN &&
+           nv50_taa_sharp_width((u32)e->taa_variant) == NV50_TAA_SHARP_DERIV;
+}
+
+/* the samples a draw of alpha a/255 under GL_GEQUAL 0.5 covers at window
+ * pixel (x, y) (GL's coordinates), its alpha flat over the pixel's quad:
+ * by alpha to coverage when `taa` (the decision took it), else by the
+ * plain test; *alt the other candidate of a sharpened alpha at half-way */
+static u32 cover2(const struct gls *e, int a, int x, int y, int taa, u32 *alt)
+{
+    return gls_taa_cover(e, a, 128, x, y, 0, taa, alt);
+}
+
+static u32 cover(const struct gls *e, int a, int x, int y, int taa)
+{
+    return gls_taa_cover(e, a, 128, x, y, 0, taa, NULL);
 }
 
 /* pixel (x, y)'s samples in `mask` take c */
@@ -70,6 +113,13 @@ static void m_mask(struct gls *e, int x, int y, u32 mask, const double c[4])
     int s;
     for (s = 0; s < (int)NV50_MS_MAX; s++) d[s] = (mask >> s) & 1u ? 1.0 : -1.0;
     gls_m_cover(e, x, y, d, c, 1);
+}
+
+/* the same, not judged where the two candidates differ */
+static void m_mask2(struct gls *e, int x, int y, u32 mask, u32 alt, const double c[4])
+{
+    if (mask != alt) gls_m_dc(e, x, y);
+    else m_mask(e, x, y, mask, c);
 }
 
 /* the ladder at rows [y0, y1): 16 rectangles 4 pixels wide of alpha k x 17 */
@@ -92,8 +142,11 @@ static void m_ladder(struct gls *e, int y0, int y1, int taa)
     for (y = y0; y < y1; y++)
         for (x = 0; x < 64; x++) {
             int a = (x / 4) * 17;
+            u32 m, alt;
             fg(a, c);
-            m_mask(e, x, y, cover(e, a, x, y, taa), c);
+            c[3] = gls_taa_alpha(e, a, 128, 0, taa);   /* the alpha written: sharpened (TaaVariant 3) */
+            m = cover2(e, a, x, y, taa, &alt);
+            m_mask2(e, x, y, m, alt, c);
         }
 }
 
@@ -148,10 +201,27 @@ static void s_texel(struct gls *e)
     g->DeleteTextures(1, &t);
     for (j = 0; j < 16; j++)
         for (i = 0; i < 16; i++) {
-            int a = i + 16 * j;
+            int a = i + 16 * j, x = 2 + i, y = 22 + j, fw = 0;
+            u32 m, alt;
             fg(a, c);
-            if ((a == 127 || a == 128) && (!taa || (e->taa_variant & 15) == 1)) gls_m_dc(e, 2 + i, 22 + j);
-            else m_mask(e, 2 + i, 22 + j, cover(e, a, 2 + i, 22 + j, taa), c);
+            if ((a == 127 || a == 128) && (!taa || (e->taa_variant & 15) == 1)) {
+                gls_m_dc(e, x, y);
+                continue;
+            }
+            if (taa && gls_taa_deriv(e)) {
+                /* fwidth from the pixel's quad (the card's rows: row = h - 1 - y, the
+                 * quad at the even x and row): 1 across x, 16 across y; a quad that
+                 * leaves the texture (its helper pixels sample beyond it) not judged */
+                int x0 = x & ~1, r0 = (e->h - 1 - y) & ~1, ya = e->h - 1 - r0, yb = ya - 1;
+                if (x0 < 2 || x0 + 1 > 17 || yb < 22 || ya > 37) {
+                    gls_m_dc(e, x, y);
+                    continue;
+                }
+                fw = 1 + 16;
+            }
+            m = gls_taa_cover(e, a, 128, x, y, fw, taa, &alt);
+            c[3] = gls_taa_alpha(e, a, 128, fw, taa);
+            m_mask2(e, x, y, m, alt, c);
         }
     gls_check(e, taa ? "a point-sampled alpha texture's every alpha: alpha to coverage" : "a point-sampled alpha texture");
 }

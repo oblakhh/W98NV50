@@ -334,8 +334,17 @@ int gl_validate(struct gl_context *c)
          gl_any_unit_on(c, GLC_TEXTURE_1D) || gl_any_unit_on(c, GLC_TEXTURE_3D)) &&
         !gl_tex_validate(c))
         return 0;
-    if ((c->dirty & GL_D_PROG) && !programs(c)) return 0;
+    /* transparency antialiasing's switch, and the sharpened alpha its
+     * decision asks of the pixel program (TaaVariant 3) */
     gl_hw_taa_poll(c);
+    {
+        u32 sharp = gl_hw_taa_sharp(c);
+        if (sharp != c->taa_sharp) {
+            c->taa_sharp = sharp;
+            c->dirty |= GL_D_PROG;
+        }
+    }
+    if ((c->dirty & GL_D_PROG) && !programs(c)) return 0;
     dirty = c->dirty;
     gl_hw_emit(c, dirty);
     if (dirty & (GL_D_VSCONST | GL_D_PSCONST)) constants(c, dirty);

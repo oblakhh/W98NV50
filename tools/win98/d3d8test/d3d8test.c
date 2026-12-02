@@ -4879,12 +4879,16 @@ static void fsaa_tests(void)
  * `d3d8test taa` (docs/plans/transparency-aa-plan.md TA2): with the
  * driver's switch on (NV50_FLAG_TAA) an alpha-tested draw into a target
  * with samples gets alpha to coverage (core/msaa.h nv50_taa). On a
- * full-screen 640x480 device at a forced 2x, 4x and 8x, X8R8G8B8 and
- * R5G6B5, read back with GetFrontBuffer after Present, each pixel
- * against the model: the mix of the samples nv50_ms_a2c_mask covers
- * (the card's masks, docs/hw/3d.md "In OpenGL"; the HAL's rows are the
- * window's, top-down), the alpha test replaced or kept as TaaVariant
- * says (HKLM\Software\nvlegacy\nv50, read here as the HAL reads it):
+ * full-screen 640x480 device at a forced 2x (not taken: the plain test),
+ * 4x and 8x, X8R8G8B8 and R5G6B5, read back with GetFrontBuffer after
+ * Present, each pixel against the model: the mix of the samples
+ * nv50_ms_a2c_mask covers (the card's masks, docs/hw/3d.md "In OpenGL";
+ * the HAL's rows are the window's, top-down), the alpha test replaced or
+ * kept, or replaced with the alpha sharpened first (nv50_taa_sharp_alpha8,
+ * a constant width or the derivatives' from the quad's alphas; a pixel
+ * whose sharpened alpha lies at half-way may take either level), as
+ * TaaVariant says (HKLM\Software\nvlegacy\nv50, read here as the HAL
+ * reads it):
  *   ladder   16 cells of flat diffuse alpha k x 17 under GREATEREQUAL 0x80,
  *            blending off;
  *   texel    a point-sampled A8R8G8B8 texture one texel a pixel, every
@@ -4916,6 +4920,9 @@ static void fsaa_tests(void)
                                          * centres on a multisampled chain (docs/open-points.md) */
 
 static DWORD ta_img[TA_H][TA_W], ta_want[TA_H][TA_W];
+static DWORD ta_alt[TA_H][TA_W];        /* TA_ALT | another colour the pixel may take (a sharpened alpha at
+                                         * half-way between two 8-bit values); ta_compare clears it */
+#define TA_ALT 0x01000000u
 static DWORD ta_variant;
 
 static DWORD ta_reg_variant(void)
@@ -4956,14 +4963,44 @@ static DWORD ta_popc(DWORD v)
 }
 
 /* the samples of window pixel (x, y) an alpha-tested draw of alpha a
- * (GREATEREQUAL 0x80) covers: taa 0 the plain test, else alpha to
- * coverage with the test replaced or kept as the variant says */
-static DWORD ta_cover(DWORD N, DWORD a, int x, int y, BOOL taa)
+ * (GREATEREQUAL 0x80) covers: taa 0 the plain test, else (at 4x and 8x)
+ * alpha to coverage with the test replaced, kept, or replaced of the
+ * sharpened alpha (TaaVariant 3; fw8 the quad's fwidth in 8-bit steps
+ * for the derivatives' width) as the variant says; *alt (may be NULL)
+ * the other candidate where the sharpened alpha lies at half-way */
+static DWORD ta_cover2(DWORD N, DWORD a, int x, int y, BOOL taa, DWORD fw8, DWORD *alt)
 {
-    DWORD full = (1u << N) - 1u;
-    if (!taa || N < 2) return a >= 0x80 ? full : 0;
-    if ((ta_variant & NV50_TAA_VARIANT_MASK) == NV50_TAA_VARIANT_KEEP && a < 0x80) return 0;
-    return nv50_ms_a2c_mask(N, a, (u32)x, (u32)y);
+    DWORD full = (1u << N) - 1u, v = ta_variant & NV50_TAA_VARIANT_MASK, m, lo;
+    u32 hi;
+    if (!taa || N < NV50_TAA_MIN_SAMPLES) m = a >= 0x80 ? full : 0;
+    else if (v == NV50_TAA_VARIANT_KEEP && a < 0x80) m = 0;
+    else if (v == NV50_TAA_VARIANT_SHARPEN) {
+        lo = nv50_taa_sharp_alpha8(a, 0x80, nv50_taa_sharp_width(ta_variant), fw8, &hi);
+        if (alt) *alt = nv50_ms_a2c_mask(N, hi, (u32)x, (u32)y);
+        return nv50_ms_a2c_mask(N, lo, (u32)x, (u32)y);
+    } else m = nv50_ms_a2c_mask(N, a, (u32)x, (u32)y);
+    if (alt) *alt = m;
+    return m;
+}
+
+/* ta_want (and ta_alt) at (x, y): the mix of the samples covered of fg over the background */
+static void ta_want_cover(int x, int y, DWORD N, DWORD a, BOOL taa, DWORD fw8, DWORD mask, DWORD fg)
+{
+    DWORD alt, m = ta_cover2(N, a, x, y, taa, fw8, &alt) & mask;
+    ta_want[y][x] = ta_mix(TA_BG, fg, ta_popc(m), N);
+    alt &= mask;
+    if (alt != m) ta_alt[y][x] = TA_ALT | ta_mix(TA_BG, fg, ta_popc(alt), N);
+}
+
+/* the texel scene's alpha at window pixel (x, y) */
+static DWORD ta_texel(int x, int y)
+{
+    return (DWORD)(((x - TA_O) * 7 + (y - 16 - TA_O) * 29) & 255);
+}
+
+static int ta_absdiff(DWORD a, DWORD b)
+{
+    return a > b ? (int)(a - b) : (int)(b - a);
 }
 
 /* the front buffer's TA_W x TA_H top-left pixels into ta_img */
@@ -4997,12 +5034,15 @@ static void ta_compare(const char *what, int x0, int y0, int x1, int y1, int tol
 {
     int x, y, bad = 0, bx = 0, by = 0;
     for (y = y0; y < y1; y++)
-        for (x = x0; x < x1; x++)
-            if (chan_diff(ta_img[y][x], ta_want[y][x]) > tol) {
+        for (x = x0; x < x1; x++) {
+            if (chan_diff(ta_img[y][x], ta_want[y][x]) > tol &&
+                (!(ta_alt[y][x] & TA_ALT) || chan_diff(ta_img[y][x], ta_alt[y][x] & 0xFFFFFF) > tol)) {
                 if (!bad) { bx = x; by = y; }
                 if (bad < 4) say("     %s: %d,%d is %06lx, want %06lx", what, x, y, ta_img[y][x], ta_want[y][x]);
                 bad++;
             }
+            ta_alt[y][x] = 0;
+        }
     check(bad == 0, "%s: %d of %d pixels off (first %d,%d)", what, bad, (x1 - x0) * (y1 - y0), bx, by);
 }
 
@@ -5046,9 +5086,9 @@ static void ta_ladder_want(int y0, DWORD N, BOOL taa, DWORD mask, BOOL blend)
     int x, y;
     for (y = y0 + TA_O; y < y0 + TA_O + 16; y++)
         for (x = TA_O; x < TA_O + 256; x++) {
-            DWORD a = (DWORD)((x - TA_O) / 16) * 17, m = ta_cover(N, a, x, y, taa) & mask;
+            DWORD a = (DWORD)((x - TA_O) / 16) * 17;
             if (blend) ta_want[y][x] = a >= 0x80 ? ta_mix(TA_BG, TA_FG, a, 255) : TA_BG;
-            else ta_want[y][x] = ta_mix(TA_BG, TA_FG, ta_popc(m), N);
+            else ta_want_cover(x, y, N, a, taa, 0, mask, TA_FG);
         }
 }
 
@@ -5167,10 +5207,14 @@ static void taa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
         ta_ladder_want(0, N, TRUE, full, FALSE);
         wsprintfA(w2, "%s ladder (diffuse alpha k x 17, GREATEREQUAL 0x80)", what);
         ta_compare(w2, TA_O, TA_O, TA_O + 256, TA_O + 16, tol);
+        /* the derivatives' width: fwidth from the pixel's quad (even x and
+         * row; the texture lies on whole quads) */
         for (y = 16 + TA_O; y < 80 + TA_O; y++)
-            for (x = TA_O; x < 64 + TA_O; x++)
-                ta_want[y][x] = ta_mix(TA_BG, TA_FG, ta_popc(ta_cover(N, (DWORD)(((x - TA_O) * 7 + (y - 16 - TA_O) * 29) & 255),
-                                                                      x, y, TRUE)), N);
+            for (x = TA_O; x < 64 + TA_O; x++) {
+                int x0 = x & ~1, y0 = y & ~1;
+                DWORD fw = (DWORD)(ta_absdiff(ta_texel(x0 + 1, y), ta_texel(x0, y)) + ta_absdiff(ta_texel(x, y0 + 1), ta_texel(x, y0)));
+                ta_want_cover(x, y, N, ta_texel(x, y), TRUE, fw, 0xFF, TA_FG);
+            }
         wsprintfA(w2, "%s texel (a point-sampled texture's every alpha)", what);
         if (tx) ta_compare(w2, TA_O, 16 + TA_O, 64 + TA_O, 80 + TA_O, tol);
         else check(FALSE, "%s: CreateTexture", w2);
@@ -5199,8 +5243,7 @@ static void taa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
                   "from the pair at %d (alpha 0.5 at 95.5)", what, bad, mono ? "monotone" : "NOT monotone", half);
         }
         for (y = 112 + TA_O; y < 128 + TA_O; y++)
-            for (x = TA_O; x < 256 + TA_O; x++)
-                ta_want[y][x] = ta_mix(TA_BG, TA_L2, ta_popc(ta_cover(N, (DWORD)((x - TA_O) / 16) * 17, x, y, TRUE)), N);
+            for (x = TA_O; x < 256 + TA_O; x++) ta_want_cover(x, y, N, (DWORD)((x - TA_O) / 16) * 17, TRUE, 0, 0xFF, TA_L2);
         wsprintfA(w2, "%s layers (the keyed pass's Z, then ZFUNC EQUAL with the test off)", what);
         ta_compare(w2, TA_O, 112 + TA_O, 256 + TA_O, 128 + TA_O, tol);
     }
@@ -5324,9 +5367,10 @@ static void taa_tests(void)
         return;
     }
     ta_variant = ta_reg_variant();
-    say("taa: settings found: fsaa %lu, taa %s; TaaVariant %lx (the model: the test %s); put back at the end",
-        (DWORD)saved.fsaa, saved.flags & NV50_FLAG_TAA ? "on" : "off", ta_variant,
-        (ta_variant & NV50_TAA_VARIANT_MASK) == NV50_TAA_VARIANT_KEEP ? "kept" : "replaced");
+    say("taa: settings found: fsaa %lu, taa %s; TaaVariant %lx (the model: the test %s, at 4x and 8x); put back at the "
+        "end", (DWORD)saved.fsaa, saved.flags & NV50_FLAG_TAA ? "on" : "off", ta_variant,
+        (ta_variant & NV50_TAA_VARIANT_MASK) == NV50_TAA_VARIANT_KEEP ? "kept"
+        : (ta_variant & NV50_TAA_VARIANT_MASK) == NV50_TAA_VARIANT_SHARPEN ? "replaced, the alpha sharpened" : "replaced");
     fm[0] = SUCCEEDED(IDirect3D8_CheckDeviceType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, D3DFMT_X8R8G8B8,
                                                   FALSE)) ? D3DFMT_X8R8G8B8 : D3DFMT_R5G6B5;
     fm[1] = D3DFMT_R5G6B5;

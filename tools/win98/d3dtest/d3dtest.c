@@ -4752,7 +4752,8 @@ static BOOL fs_compare(LPDIRECTDRAWSURFACE7 prim, DWORD bpp, int w, int h, DWORD
  * TA2): the switch on (NV50_FLAG_TAA) at the forced level, a ladder of 16
  * cells of flat diffuse alpha k x 17 under GREATEREQUAL 0x80, blending
  * off, each pixel the mix of the samples nv50_ms_a2c_mask covers (the
- * test replaced, or kept as TaaVariant says), the switch put back */
+ * test replaced, kept, or replaced of the alpha nv50_taa_sharp_alpha8
+ * gives, as TaaVariant says), the switch put back */
 static DWORD fs_taa_variant(void)
 {
     HKEY k;
@@ -4771,6 +4772,7 @@ static void fs_taa(LPDIRECTDRAWSURFACE7 prim, LPDIRECT3DDEVICE7 dev, DWORD bpp, 
     int k, x, y, bad = 0, bx = 0, by = 0, tol = (bpp == 16 ? 8 : 2) + (N == 8 ? 1 : 0);
     DWORD v = fs_taa_variant(), got0 = 0, want0 = 0;
     BOOL keep = (v & NV50_TAA_VARIANT_MASK) == NV50_TAA_VARIANT_KEEP;
+    BOOL sharp = (v & NV50_TAA_VARIANT_MASK) == NV50_TAA_VARIANT_SHARPEN;
     if (!fs_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &was, sizeof was)) {
         check(FALSE, "%s, transparency antialiasing: SETTINGS_GET", what);
         return;
@@ -4808,8 +4810,10 @@ static void fs_taa(LPDIRECTDRAWSURFACE7 prim, LPDIRECT3DDEVICE7 dev, DWORD bpp, 
     } else {
         for (y = 200; y < 216; y++)
             for (x = 0; x < 256; x++) {
-                DWORD a = (DWORD)(x / 16) * 17, m = keep && a < 0x80 ? 0 : nv50_ms_a2c_mask(N, a, (u32)x, (u32)y), n = 0, c,
-                      want = 0, got1 = fs_widen(pixel(&sd, bpp, (DWORD)x, (DWORD)y), bpp);
+                DWORD a = (DWORD)(x / 16) * 17, n = 0, c, want = 0, got1 = fs_widen(pixel(&sd, bpp, (DWORD)x, (DWORD)y), bpp), m;
+                /* a flat alpha: fwidth 0, and no sharpened alpha at half-way */
+                if (sharp) a = nv50_taa_sharp_alpha8(a, 0x80, nv50_taa_sharp_width(v), 0, NULL);
+                m = keep && a < 0x80 ? 0 : nv50_ms_a2c_mask(N, a, (u32)x, (u32)y);
                 while (m) { n += m & 1; m >>= 1; }
                 for (c = 0; c < 24; c += 8) {
                     DWORD b = (FS_BG >> c) & 0xFF, f = (FS_FG >> c) & 0xFF;
@@ -4823,7 +4827,7 @@ static void fs_taa(LPDIRECTDRAWSURFACE7 prim, LPDIRECT3DDEVICE7 dev, DWORD bpp, 
         IDirectDrawSurface7_Unlock(prim, NULL);
         check(bad == 0, "%s, transparency antialiasing (the switch on, TaaVariant %lx: the test %s): a ladder of diffuse "
               "alpha k x 17 under GREATEREQUAL 0x80: %d of 4096 pixels off (first %d,%d: %06lx, want %06lx)", what, v,
-              keep ? "kept" : "replaced", bad, bx, by, got0, want0);
+              keep ? "kept" : sharp ? "replaced, the alpha sharpened" : "replaced", bad, bx, by, got0, want0);
     }
     if (!fs_io(NV50_IOCTL_SETTINGS_SET, &was, sizeof was, &got, sizeof got))
         check(FALSE, "%s, transparency antialiasing: the switch put back", what);

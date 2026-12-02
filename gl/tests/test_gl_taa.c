@@ -8,8 +8,9 @@
  * at 1x, a pixel format's samples with GL_MULTISAMPLE off and on, the
  * application's own alpha to coverage, glBitmap and glDrawPixels (meta
  * quads: the test as set, no alpha to coverage), a later draw without the
- * test (MULTISAMPLE_CTRL 0), gl_os.taa changing between batches, and what
- * glIsEnabled and glGet answer (the application's state). */
+ * test (MULTISAMPLE_CTRL 0), gl_os.taa changing between batches, what
+ * glIsEnabled and glGet answer (the application's state), TaaVariant 3's
+ * sharpened alpha in the pixel key (TA5b), and forced 2x (not taken). */
 #include "gltest.h"
 #include "msaa.h"
 
@@ -139,6 +140,75 @@ static void forced(void)
     teardown();
 }
 
+/* TaaVariant 3 (TA5b): replace, the pixel program sharpening the alpha
+ * (gl_hw_taa_sharp into the key's a2c fields); and 2x not taken */
+static void sharpened(void)
+{
+    const char *what = "forced 4x, TaaVariant 3";
+    struct ffvs_key vk;
+    struct ffps_key pk;
+    setup_fsaa = 4;
+    CHECK(setup(37, 23, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    setup_fsaa = 0;
+    F.taa = 1;
+    gl_scr.os.taa_variant = NV50_TAA_VARIANT_SHARPEN | 4u << 8;
+    G(Enable)(GL_ALPHA_TEST);
+    G(AlphaFunc)(GL_GEQUAL, 0.5f);
+    WANT(0, 1, "%s, width 4: alpha to coverage instead of the test", what);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECKF(C->taa_sharp == (4u | 128u << 8) && pk.a2c == 4 && pk.a2c_ref == 128, "%s, width 4, GL_GEQUAL 0.5: "
+           "sharpened %x, key %u %u", what, C->taa_sharp, pk.a2c, pk.a2c_ref);
+    G(AlphaFunc)(GL_GREATER, 0.6f);
+    WANT(0, 1, "%s, GL_GREATER 0.6", what);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECKF(pk.a2c == 4 && pk.a2c_ref == 154, "%s, GL_GREATER 0.6: passing from 154 (key %u %u)", what, pk.a2c,
+           pk.a2c_ref);
+    gl_scr.os.taa_variant = NV50_TAA_VARIANT_SHARPEN;
+    G(AlphaFunc)(GL_GEQUAL, 0.5f);
+    WANT(0, 1, "%s, no width: alpha to coverage", what);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECKF(pk.a2c == NV50_TAA_SHARP_DEFAULT && pk.a2c_ref == 128, "%s, no width: the default's (key %u %u)", what, pk.a2c,
+           pk.a2c_ref);
+    G(Disable)(GL_ALPHA_TEST);
+    WANT(0, 0, "%s: the test off", what);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECKF(C->taa_sharp == 0 && pk.a2c == 0 && pk.a2c_ref == 0, "%s, the test off: no sharpening (key %u %u)", what,
+           pk.a2c, pk.a2c_ref);
+    G(Enable)(GL_ALPHA_TEST);
+    G(Enable)(GL_BLEND);
+    G(BlendFunc)(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    WANT(1, 0, "%s, blending SRC_ALPHA: the test alone", what);
+    CHECKF(C->taa_sharp == 0, "%s, blending SRC_ALPHA: no sharpening (%x)", what, C->taa_sharp);
+    G(Disable)(GL_BLEND);
+    G(BlendFunc)(GL_ONE, GL_ZERO);
+    {
+        static const GLubyte bits[8] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+        G(RasterPos2f)(0.0f, 0.0f);
+        G(Bitmap)(8, 8, 0.0f, 0.0f, 0.0f, 0.0f, bits);
+        G(Flush)();
+        CHECKF(C->taa_sharp == 0, "%s: glBitmap's meta quad: no sharpening (%x)", what, C->taa_sharp);
+    }
+    WANT(0, 1, "%s: the application's draw after the meta quad", what);
+    CHECKF(C->taa_sharp != 0, "%s: sharpened again after the meta quad", what);
+    F.taa = 0;
+    WANT(1, 0, "%s: the switch off", what);
+    CHECKF(C->taa_sharp == 0, "%s, the switch off: no sharpening (%x)", what, C->taa_sharp);
+    G(Disable)(GL_ALPHA_TEST);
+    gl_scr.os.taa_variant = 0;
+    teardown();
+    /* 2x: never (the owner, 2026-12-02) */
+    setup_fsaa = 2;
+    CHECK(setup(37, 23, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    setup_fsaa = 0;
+    CHECK(gl_drv_drawable_samples(D) == 2);
+    F.taa = 1;
+    G(Enable)(GL_ALPHA_TEST);
+    G(AlphaFunc)(GL_GEQUAL, 0.5f);
+    WANT(1, 0, "forced 2x: the alpha test alone");
+    G(Disable)(GL_ALPHA_TEST);
+    teardown();
+}
+
 static void one_sample(void)
 {
     CHECK(setup(37, 23, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
@@ -179,6 +249,7 @@ static void format_samples(void)
 int main(void)
 {
     forced();
+    sharpened();
     one_sample();
     format_samples();
     return done("test_gl_taa");

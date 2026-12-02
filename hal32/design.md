@@ -947,10 +947,17 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   from one decision, `core/msaa.h` `nv50_taa` (`taa_decide`): with the
   switch on, D3DRS_ALPHATESTENABLE, ALPHAFUNC GREATER or GREATEREQUAL,
   ALPHAREF 64 to 191, blending off or ONE, ZERO with ADD, and a target
-  rasterized by samples (`MULTISAMPLE_ENABLE` 1, the forced level or the
-  application's type), the draw gets alpha to coverage, and the alpha
-  test is replaced (the default until the owner picks) or kept
-  (`TaaVariant`, README "Registry switches"). Every other draw gets the
+  rasterized by 4 or 8 samples (`MULTISAMPLE_ENABLE` 1, the forced level
+  or the application's type; not 2x), the draw gets alpha to coverage,
+  and the alpha test is replaced (the default, the owner's preference),
+  kept, or replaced with the alpha sharpened first (`TaaVariant`, README
+  "Registry switches"). For the sharpened alpha `prepare()` asks the same
+  decision before it picks the programs (`taa_sharp`): its width and the
+  smallest 8-bit alpha the test passes (`nv50_taa_sharp_width`,
+  `nv50_taa_pass8`) go into `ff.a2c_*`, which the fixed-function pixel
+  key (`a2c`, `a2c_ref`) and an application pixel shader's `ps_a2c`
+  option take (`shader/frontend/a2c.c`), so each is a program of its
+  own in the cache. Every other draw gets the
   application's alpha test and `MULTISAMPLE_CTRL` 0. `prepare()` reads
   the switch with `hal_settings(FALSE)` (at most every 250 ms) and marks
   the render states dirty when it changed, so a running game follows the
@@ -959,8 +966,9 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   reference, blending and samples, at most 16 lines (`taa: context N:
   alpha test GEQUAL 0.502, blend off, 4x: alpha to coverage, the test
   replaced`); with the switch off one line. The masks it gives are
-  `docs/hw/3d.md` "In OpenGL" ("Alpha to coverage's masks"). DX8 has no
-  alpha to coverage of its own, so no cap changes.
+  `docs/hw/3d.md` "In OpenGL" ("Alpha to coverage's masks"), which also
+  says why the 2 x 2 dither stays (no method of this class turns it off).
+  DX8 has no alpha to coverage of its own, so no cap changes.
 - **Caps.** The DX8 format list offers types 2, 4 and 8 (bit n - 1 for n
   samples, measured, `docs/ddi/runtime.md` section 3) on X8R8G8B8, A8R8G8B8,
   R5G6B5, D16, D24X8 and D24S8 (`wFlipMSTypes` and `wBltMSTypes`), the

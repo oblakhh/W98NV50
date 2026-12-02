@@ -108,7 +108,7 @@ here: they come from the driver tab or `nvset` through the VxD.
 | --- | --- | --- | --- |
 | `Profile` | the CPU-time profile: 1 = on, 500 or more = on with that interval in ms | every ContextCreate | `design.md` "Profile" |
 | `PsDebug` | bisecting aids for ps 1.4 programs, samplers and point rules | every ContextCreate | `design.md` "PsDebug" |
-| `TaaVariant` | transparency antialiasing's variant for the A/B of the plan's TA5: 0 the default (the alpha test replaced), 1 the test kept, 2 replaced; + 16: also under blending whose factors do not read the source alpha | every ContextCreate | `design.md` section 15 |
+| `TaaVariant` | transparency antialiasing's variant for the A/B of the plan's TA5 and TA5b: 0 the default (the alpha test replaced), 1 the test kept, 2 replaced, 3 replaced with the alpha sharpened in the pixel program, its width in bits 8-15 (0 the default, the derivatives; 1..254 a constant k; 255 the derivatives); + 16: also under blending whose factors do not read the source alpha | every ContextCreate | `design.md` section 15 |
 | `LogTo` | where the log goes; the VxD's switch, which the HAL's log follows | by the VxD at load | `vxd/design.md` section 7 |
 | `LockOff` | 1: no HAL lock (the detector of before it) | DriverInit, ContextCreate | `design.md` section 3 |
 | `LockHoldMs` | each outermost CreateSurfaceEx stays inside n ms | DriverInit, ContextCreate | `design.md` section 3 |

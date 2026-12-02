@@ -25,6 +25,7 @@
 #define NV50_GL_SCENES_INT_H
 
 #include "scenes.h"
+#include "nv50core/types.h"
 #include <stdarg.h>
 #include <stddef.h>
 
@@ -132,6 +133,17 @@ extern unsigned char *const gls_care;   /* GLS_MAX_W * GLS_MAX_H; cleared before
 extern double (*const gls_ms_off)[2];   /* sample s's position in its pixel (x right, y up) */
 extern const unsigned char *const gls_pal;  /* the palette: 0, 32, 64, 96, 128, 255 (exact at 5 and 6 bits) */
 int gls_ms_n(void);                     /* the samples a pixel the model covers (1 without forced FSAA) */
+/* transparency antialiasing's model (scenes_taa.c): the samples a draw of
+ * alpha a/255 under an alpha test passing from the 8-bit alpha pass8
+ * covers at window pixel (x, y) (GL's) when `taa` (the decision took it;
+ * else the plain test), by gls.taa_variant (keep, replace, or sharpened
+ * with fw8 the quad's fwidth in 8-bit steps); *alt (may be NULL) the
+ * other candidate where a sharpened alpha lies at half-way */
+u32 gls_taa_cover(const struct gls *e, int a, int pass8, int x, int y, int fw8, int taa, u32 *alt);
+/* the alpha such a draw writes: a/255, or the sharpened alpha (TaaVariant 3) */
+double gls_taa_alpha(const struct gls *e, int a, int pass8, int fw8, int taa);
+/* gls.taa_variant sharpens by the derivatives */
+int gls_taa_deriv(const struct gls *e);
 
 /* ------------------------------------------------------------ the model */
 

@@ -164,8 +164,9 @@ u32 gl_hw_sample_mask(const struct gl_context *c)
  * GL_MULTISAMPLE) with GL_GREATER or GL_GEQUAL, a reference in
  * 0.25..0.75, blending off or GL_ONE, GL_ZERO with GL_FUNC_ADD on both
  * colour and alpha, and none of GL 1.3 4.1.3's own operations, gets
- * alpha to coverage, and the alpha test replaced or kept by the variant.
- * zsa() takes the alpha test's enable from it and ms() the alpha to
+ * alpha to coverage, and the alpha test replaced or kept by the variant
+ * (TaaVariant 3: replaced, the pixel program sharpening the alpha first,
+ * gl_hw_taa_sharp). zsa() takes the alpha test's enable from it and ms() the alpha to
  * coverage, so the two are written from one decision (gl_hw_emit adds
  * either group to the other while the switch is on). What GL reports
  * (glIsEnabled, glGet) stays the application's state. */
@@ -200,6 +201,15 @@ u32 gl_hw_taa(const struct gl_context *c)
     struct nv50_taa_in t;
     taa_in(c, &t);
     return nv50_taa(&t);
+}
+
+u32 gl_hw_taa_sharp(const struct gl_context *c)
+{
+    struct nv50_taa_in t;
+    if (!gl_scr.taa_on || !gl_on(c, GLC_ALPHA_TEST)) return 0;
+    taa_in(c, &t);
+    if (!(nv50_taa(&t) & NV50_TAA_SHARPEN)) return 0;
+    return nv50_taa_sharp_width(t.variant) | nv50_taa_pass8(t.func, t.ref16) << 8;
 }
 
 /* TD10: each context logs its first decision and each new combination of
