@@ -96,7 +96,7 @@ their own repository (docs/tools.md "Remote control");
   answers what it stored, which is what is printed (to the console and
   the log). vsync and fps apply at the next flip chain or within 250 ms;
   the display policy at once (nv50.drv sets the mode again); the fan at
-  once; aniso within 250 ms; fsaa at the next full-screen flip chain and
+  once; aniso and taa within 250 ms; fsaa at the next full-screen flip chain and
   the next GL window buffers. The header of `nvset/nvset.c` has every
   detail.
 - **gdibench**: uses nv50.drv's private escapes 0x4E35..0x4E38

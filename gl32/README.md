@@ -62,8 +62,9 @@ printer), `pushbuf/`, `core/msaa.c` and `core/settings.c`.
 - Switches under `HKLM\Software\nvlegacy\nv50`, read when the DLL loads:
   `GlOff`, `GlLog`, `GlClampSpec` (each = 1), `GlMsFormats` (default 1;
   0 offers the three plain formats only), `GlTexUnits` (2, 3 or 4: at
-  most that many texture units, for an A/B run), `TaaVariant` (the
-  transparency antialiasing variant, shared with nv50hal.dll); what
+  most that many texture units, for an A/B run), `TaaVariant` (transparency
+  antialiasing's variant for comparison and debugging, shared with
+  nv50hal.dll: `hal32/README.md` "Registry switches"); what
   they do: `gl/design.md` section 8.
 - The driver tab's vsync, frame limit, forced anisotropy, forced FSAA
   and transparency antialiasing apply to OpenGL as to Direct3D.

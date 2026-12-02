@@ -229,6 +229,7 @@ Default benchmark, 1024x768x32, D3D hardware T&L, unless noted.
 | 2026-11-15 | **bare metal**, the same PC and settings; the build of eaede39 (4 MiB log ring, the HAL's fault-answer fixes); Pro edition with all 21 tests (Game 7, Theoretical 6, DX8 Feature 4, Pro 4) | **20395** | the run the VM's are compared with (the Pro tests carry no score: -0.1 % against 20414); the driver log (9157 lines) has no error, no warning, no FAULT line, nothing lost. Car Chase 309.0/123.7, Dragothic 287.5/153.2, Lobby 310.7/157.0, Nature 132.3 fps; fill 2960/13544 MTexels/s; high polygon 139.1/81.3 MTriangles/s; EMBM 527.1, DOT3 272.2, VS 293.9, PS 651.6, APS 274.5 fps; sprites 36.9 MSprites/s |
 | 2026-11-18 | **bare metal**, the same PC and settings (all 21 tests), the build of 35bbb3b (since eaede39: the OpenGL texture layout through pushbuf/g3d_tex, the flat-shading fix e33b71f, the GPU-copy budget and BAR3 changes, the OpenGL ICD installed beside the HAL); the test PC's Windows changed since 2026-11-15 (other device drivers and a resident DOS program not related to this driver); gate 8.5 | **19981, 19981** | two runs back to back, -2.0 % against 20395: outside the 0.5 % spread of the VM. The GPU-bound tests are the same or higher (fill 2993/13595 and 2972/13532, EMBM 531.3/533.6, DOT3 273.6/275.5, PS 652.6/650.0, APS 276.5/277.2, sprites 37.3/37.3); the CPU-bound game tests are lower (run 1 / run 2: Car Chase 306.6/118.9 and 302.0/116.3, Dragothic 282.1/147.6 and 285.2/149.1, Lobby 306.7/152.2 and 307.8/153.6, Nature 132.8/132.7 fps; high detail -2 to -6 %); high polygon 138.1/81.3 and 136.5/81.2 MTriangles/s, VS 291.2/286.9 fps. Whether the driver or the PC moved is not told apart: the PC changed since 2026-11-15 and the old build cannot be put back without a restart, and none was made during the runs; a back-to-back run of eaede39 and 35bbb3b in the VM would settle the driver's share. The driver logs (10656 and 8929 lines) have no error, warning, FAULT, timeout or GL error line |
 | 2026-11-18 | the test PC's -2 % told apart in the VM: card B, quiet host, SHOT=fb, one boot a run, builds from worktrees; eaede39 (old) and 77b565a (new, the test PC's build plus docs) alternating, then the bisection points d514300 and 3cad39c, then d256cc8 (new plus the program-lookup memo) around one more new | old **23280, 23279, 23291** (mean 23283); new **23221, 23192, 23147, 23177** (mean 23184, -0.4 %); d514300 **23315, 23304**; 3cad39c **23235, 23285**; d256cc8 **23381, 23370** (mean 23376) | Car Chase / Dragothic / Lobby high, old 157.6-158.2 / 187.8-188.3 / 186.8-187.6, new 155.5-157.0 / 184.9-186.4 / 184.2-186.1 fps (-1.1, -1.4, -1.0 %, no overlap), d256cc8 157.5-158.1 / 188.7-188.8 / 187.3-187.9; low detail, Nature and every GPU-bound test unchanged (low detail +0.5 % new). The driver's share of the test PC's -2 % is therefore about 0.4 % (1-1.4 % in the high-detail tests); the rest is the PC (the BIOS at its defaults, EIST/C1E possibly on: install/BAREMETAL.md). Cause, from the HAL's profile (Profile 1, d514300 against 77b565a, per frame): `prog` +15 to +30 % and `prep` +10 to +16 % in every test, `const` +3 %, the same draws and program binds; Car Chase high prep 140.2 -> 154.8, prog 133.6 -> 160.7, const 445.2 -> 462.3 us. The fixed-function keys grew with OpenGL's fields (ffvs_key 68 -> 104 bytes, ffps_key 104 -> 140), which get_prog hashed byte by byte and looked up in its 160-entry table at every draw. d256cc8 compares the key with the program found last first: Car Chase high prog 106.4 us. The HAL lock and the fault frame are older than eaede39 and not in the difference. Scripts and screenshots not in the repository |
+| 2026-12-02 | build e390dfb (transparency antialiasing's default the sharpened alpha), card B, quiet host, SHOT=fb, forced 4x and 8x with transparency antialiasing off and on alternating | 4x off **12466, 12450**, on **12431, 12449**; 8x off **8589, 8576**, on **8580, 8578** | the per-test figures in [Transparency antialiasing](#transparency-antialiasing) |
 
 The bisection runs (vsync off, 1024x768x32, a digital monitor as the
 primary at 60 Hz, second screen off, builds from separate worktrees), per test (Car Chase,
@@ -436,6 +437,9 @@ Forced 4x through the driver's `fsaa` setting (2026-11-10), per test
   smooth; capture scaled and JPEG, the pixel tests are the evidence).
 - No typed VRAM heap is kept for it, and Z stays Z32_FLOAT (decided
   2026-11-10, [history.md](history.md)).
+- With transparency antialiasing on, 4x and 8x score within the spread
+  of the runs without it (12440 against 12458 at 4x, 2026-12-02):
+  [Transparency antialiasing](#transparency-antialiasing).
 
 ## DX9 titles
 
@@ -2997,6 +3001,81 @@ length in a full-screen DOS box on the test PC and judged by eye; nothing
 is measured (no pacing figures, no frame captures), and the versions and
 sound settings are not recorded. The DOS box is the VBIOS's, as for
 [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box).
+
+## Transparency antialiasing
+
+**State: with the GeForce page's "Transparency antialiasing" on and a
+forced 4x or 8x, the alpha-tested cutouts of the Serious Sam TFE demo,
+Quake III Arena 1.32 and 3DMark2001 SE's Car Chase and Advanced Pixel
+Shader tests get antialiased edges. The cutouts the programs blend are
+left alone, and the cost in 3DMark2001 SE's score is within the spread
+between runs** (the reference VM, card B, 2026-12-01 to 2026-12-02).
+What the driver does: [hal32/design.md](../hal32/design.md) section 15
+and [gl/design.md](../gl/design.md) section 6. The card's masks and the
+probe's cost: [hw/3d.md](hw/3d.md) "In OpenGL".
+
+**What the programs draw** (the drivers' census lines, `taa: ...` in
+the log, one for each new combination of function, reference, blending
+and samples, with the switch on):
+
+| Program | Alpha-tested draws | Taken |
+| --- | --- | --- |
+| Serious Sam TFE demo (OpenGL) | `GL_GEQUAL` 0.5, blending off: the palms' fronds, keyed brushes, models | yes |
+| Quake III Arena 1.32, `demo four` | `GL_GEQUAL` 0.5 with blending off, and with blending that reads the source alpha | the first |
+| 3DMark2001 SE, Car Chase (low and high detail) | GREATEREQUAL 128, blending off | yes |
+| 3DMark2001 SE, Advanced Pixel Shader | GREATEREQUAL 107 and 128, blending off, into the back buffer (the vegetation sprites, the reeds), the same and 71, 72 and 74 into its single-sampled render targets, GREATER 0 with blending | the first |
+| 3DMark2001 SE, Nature | GREATEREQUAL 127 with blending that reads the source alpha (the foliage) | no |
+| UT2003 demo, OpenGL renderer, the Antalus fly-by | `GL_GREATER` 0 or 0.224, with blending | no |
+| DX7 SDK Billboard | GREATEREQUAL 8, blending that reads the source alpha | no |
+
+**What it looks like** (exact frames with `tools/vm/fbdump.py`, the
+same view each run: Serious Sam's KarnakDemo at marker 3 with the world
+frozen at tick 300, 3DMark2001's Advanced Pixel Shader stopped 17.0 s
+after its first flip, UT2003's fly-by at frame 1200, 2026-12-01 and
+2026-12-02, not in the repository). Plain alpha to coverage turns the
+fronds' partly transparent texels into a see-through stipple of the 2 x
+2 dither and makes the reeds fainter. With the alpha sharpened by its
+derivatives the fronds and reeds stay solid and only a band about a
+pixel wide at their edges takes partial coverage. At 2x the three
+coverage levels dithered over 2 x 2 pixels are too coarse, so 2x is not
+taken. The owner judged the capture pairs: "Sharpened by slope looks
+best to me in all cases" (2026-12-02).
+
+**What it costs** (the reference VM, card B, 2026-12-02, the build of
+e390dfb, forced FSAA set with `nvset`, vsync off, no frame limit, runs
+back to back on a quiet host, load average 0.5 to 1.2 with the VM
+busy). 3DMark2001 SE's default benchmark at 1024x768x32
+(`tools/vm/run3dm.sh`, two runs each, off and on alternating):
+
+| | 4x off | 4x on | 8x off | 8x on |
+| --- | --- | --- | --- | --- |
+| 3DMarks | 12466, 12450 | 12431, 12449 | 8589, 8576 | 8580, 8578 |
+| Car Chase low / high (fps) | 172.9 / 104.2, 172.7 / 103.9 | 172.3 / 103.8, 172.3 / 103.8 | 116.2 / 77.2, 116.4 / 76.9 | 115.8 / 77.0, 116.1 / 76.9 |
+| Nature | 63.5, 63.4 | 63.4, 63.4 | 43.6, 43.6 | 43.6, 43.6 |
+| Advanced Pixel Shader | 175.6, 175.7 | 174.2, 174.1 | 116.9, 116.5 | 116.1, 116.1 |
+
+The score moves by -0.1 % at 4x and -0.05 % at 8x, inside the spread
+between runs. The Advanced Pixel Shader test loses 0.9 % and 0.5 %, Car
+Chase 0.2 to 0.3 %, and every other test stays within its spread.
+
+| Program (its own frame counter) | 4x off | 4x on | 8x off | 8x on |
+| --- | --- | --- | --- | --- |
+| Serious Sam's frozen view, 640x480 (as installed), two frames 3 s apart | 266, 265 | 248, 247 (-7 %) | 230, 230 | 215, 217 (-6 %) |
+| the same at 1024x768 (TA5's), two rounds | 173 to 177 | 165, 166 (-6 %) | 127, 128 | 123 (-4 %) |
+| Quake III 1.32, `demo four`, 1024x768 | 162.7 | 163.3 | 112.9 | 112.9 |
+
+The sharpened alpha costs its pixel program's remap (seven instructions
+with the derivatives) in every draw the decision takes, which in Serious
+Sam is most of the scene. Plain alpha to coverage would cost the partial
+coverage of every fragment the test discarded instead: in the probe's
+worst case +58 % and +63 % against +13 % and +9 % for the sharpened
+alpha ([hw/3d.md](hw/3d.md) "In OpenGL").
+
+**With the switch off nothing changes**: `tools/vm/gates.sh` (ddtest
+273 lines, d3dtest 299, d3dtest legacy 111, d3d8test 354, d3d8test
+fsaa 144, gammatest 176) and `gltest` (7488 checks, 7486 at 16 bpp)
+keep their counts with 0 failures, and the decision answers the
+application's alpha test for every draw (2026-12-02).
 
 ## Other programs
 

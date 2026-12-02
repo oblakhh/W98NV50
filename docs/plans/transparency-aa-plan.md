@@ -18,7 +18,11 @@ alpha of TA5b. TA5b is built and tested (2026-12-02). After its capture
 pairs (`tmp/taa/ta5b/`) the owner chose the sharpened alpha with its
 width from the derivatives as what the tab's switch turns on, and
 nothing else (2026-12-02, section 9): keep is removed, `TaaVariant`
-stays as a registry-only diagnostic switch.
+stays as a registry-only diagnostic switch. TA6 and TA7 are done
+(2026-12-02): the cost and the regression runs are in `docs/compat.md`
+"Transparency antialiasing" and `docs/hw/3d.md` "In OpenGL", the
+surviving facts in `hal32/design.md` 15 and `gl/design.md` 6, and the
+plan is archived.
 Transparency supersampling (shading per sample) is not possible on the
 G92 and not planned (section 8).
 
@@ -629,7 +633,7 @@ sharpened alpha at the widths 4, 8 and the derivatives', 4x and 8x), on
    code path and its test cases (the host tests, the gl-gpu
    configuration, the models of `d3d8test`, `d3dtest` and `gltest`), and
    with it bit 4 (TR3). The switch keeps 2 (the plain alpha, for
-   comparison) and 3 with its width bits (debugging); absent or any
+   comparison) and 3 with its width bits (debugging). Absent or any
    other value is the default. It has no control in the tab and is
    documented where the registry switches are (the lead's decision on
    the switch, 2026-12-02, TD11).

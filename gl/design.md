@@ -1387,8 +1387,8 @@ coverage of the sharpened alpha, the test replaced`).
   absent: the limit row's), `TaaVariant` (transparency antialiasing's
   variant, `gl_os.taa_variant`, read as nv50hal.dll reads it: absent and
   every value not named the default, the alpha sharpened by its
-  derivatives; 2 the plain alpha; 3 the sharpened alpha with its width
-  in bits 8-15 (hal32/README.md "Registry switches"; section 6).
+  derivatives, 2 the plain alpha, 3 the sharpened alpha with its width
+  in bits 8-15, hal32/README.md "Registry switches" and section 6).
 - `GL_OPT_EXT_TEST` (`gl_os.options`, not a registry switch): the rows of
   `caps.c` that are implemented but not reported yet work as if
   reported, except in `GL_EXTENSIONS`; gl-gpu and the host tests set it

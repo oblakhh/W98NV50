@@ -108,7 +108,7 @@ here: they come from the driver tab or `nvset` through the VxD.
 | --- | --- | --- | --- |
 | `Profile` | the CPU-time profile: 1 = on, 500 or more = on with that interval in ms | every ContextCreate | `design.md` "Profile" |
 | `PsDebug` | bisecting aids for ps 1.4 programs, samplers and point rules | every ContextCreate | `design.md` "PsDebug" |
-| `TaaVariant` | transparency antialiasing's variant, for comparison and debugging (the tab has no control for it): absent, 0 and every value not named here the default (alpha to coverage of the alpha sharpened with its width from the derivatives); 2 alpha to coverage of the plain alpha; 3 the sharpened alpha with its width in bits 8-15 (1..254 a constant k, 0 and 255 the derivatives). nv50gl.dll reads the same value | every ContextCreate | `design.md` section 15 |
+| `TaaVariant` | transparency antialiasing's variant, for comparison and debugging (the tab has no control for it): absent, 0 and every value not named here the default (alpha to coverage of the alpha sharpened with its width from the derivatives), 2 alpha to coverage of the plain alpha, 3 the sharpened alpha with its width in bits 8-15 (1..254 a constant k, 0 and 255 the derivatives). nv50gl.dll reads the same value | every ContextCreate | `design.md` section 15 |
 | `LogTo` | where the log goes; the VxD's switch, which the HAL's log follows | by the VxD at load | `vxd/design.md` section 7 |
 | `LockOff` | 1: no HAL lock (the detector of before it) | DriverInit, ContextCreate | `design.md` section 3 |
 | `LockHoldMs` | each outermost CreateSurfaceEx stays inside n ms | DriverInit, ContextCreate | `design.md` section 3 |
