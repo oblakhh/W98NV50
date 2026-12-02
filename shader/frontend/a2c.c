@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * a2c.c - transparency antialiasing's sharpened alpha (core/msaa.h
- * nv50_taa_sharp_*; docs/plans/transparency-aa-plan.md TA5b). Alpha to
+ * nv50_taa_sharp_*; docs/history/plans/transparency-aa-plan.md TA5b). Alpha to
  * coverage turns a fragment's alpha into a sample mask the G92 dithers
  * over 2 x 2 pixels (docs/hw/3d.md "In OpenGL"), and the 3D class has no
  * switch for the dither (docs/hw/3d.md, 2026-12-02). A cutout texel

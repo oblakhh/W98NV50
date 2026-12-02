@@ -402,6 +402,29 @@ freeing the pid's contexts (35bbb3b).
   GDI check of a shadow of GDI's screen (64991c6), after the UT2003 demo's
   exit left its last draws on the desktop on the test PC.
 
+## Transparency antialiasing (2026-12-01 to 2026-12-02)
+
+Planned in `docs/history/plans/transparency-aa-plan.md` at the owner's
+request: alpha to coverage on alpha-tested draws into a target with
+samples, NVIDIA's "transparency multisampling" of the GeForce 7 era. TA0
+put the switch into the settings' `flags` (bit 0, no API bump) and the
+one decision `nv50_taa` into `core/msaa.c`, TA1 measured alpha to
+coverage's masks on the card (`nv50_ms_a2c_mask`), and TA2 wrote the
+decision into `emit_rs` beside the alpha test (2026-12-01). Two variants
+were built behind the registry switch `TaaVariant`: keep (the alpha test
+beside alpha to coverage) and replace (alpha to coverage instead of it).
+From TA5's capture pairs the owner preferred replace and dropped 2x
+(three coverage levels dithered over 2 x 2 pixels), and found the
+dither inside partly transparent texels unwanted. TA5b added the
+sharpened alpha, a remap in the pixel program before the coverage (a
+constant width or one from the alpha's derivatives, the derivatives as
+`quadop` in the backend). From TA5b's pairs the owner chose the
+sharpened alpha with its width from the derivatives ("Sharpened by
+slope looks best to me in all cases", 2026-12-02) as the only behaviour
+of the tab's checkbox. Keep and the blending bit were removed, and
+`TaaVariant` stays a registry-only switch for comparison and debugging.
+TA6 measured the cost (`docs/compat.md` "Transparency antialiasing").
+
 ## Decisions
 
 | Date | Decision | Reason |
@@ -425,6 +448,8 @@ freeing the pid's contexts (35bbb3b).
 | 2026-11-14 | Fault answers HANDLED with an error, never NOTHANDLED; the process never terminated | NOTHANDLED sends Blt and Lock to the emulation; TerminateProcess wedges DDRAW.DLL |
 | 2026-11-14 | DDERR_GENERIC stays the answer for a faulted DrawPrimitives2 | a D3D8 device goes on after it |
 | 2026-11-14 | The frame stays on (SehOff 0) by default | -0.2 % in 3DMark2001 SE, inside the spread between runs |
+| 2026-12-01 | Transparency antialiasing decided per draw from the render states in `emit_rs`, the alpha test and `MULTISAMPLE_CTRL` written together | one write path, no state left on for a later draw (the plan's TR7) |
+| 2026-12-02 | Transparency antialiasing replaces the alpha test with alpha to coverage of the alpha sharpened by its derivatives, at 4x and 8x only, with `TaaVariant` 2 and 3 kept for comparison and debugging | the owner's choice from the capture pairs; keep's code went with it |
 
 ## Overturned
 
@@ -461,3 +486,7 @@ freeing the pid's contexts (35bbb3b).
   2026-11-10 for `fps_max`).
 - **SHADE_MODEL FLAT for flat shading** (until 2026-11-17).
 - **MULTISAMPLEMASK ignored** (2026-11-10 to 2026-11-13).
+- **Transparency antialiasing's "keep"** (the alpha test beside alpha to
+  coverage) and `TaaVariant`'s bit 4 (also under blending that reads no
+  source alpha), 2026-12-01 to 2026-12-02: the owner chose replace of
+  the sharpened alpha.

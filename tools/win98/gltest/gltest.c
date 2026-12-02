@@ -150,7 +150,7 @@
  *            sample at that level, the settings put back; `fsaa:N` one
  *            level. The other runs take the setting as found (the models
  *            too)
- *   taa:forced  transparency antialiasing (docs/plans/transparency-aa-plan.md
+ *   taa:forced  transparency antialiasing (docs/history/plans/transparency-aa-plan.md
  *            TA3): the tab's switch on (SETTINGS_SET flags) with fsaa 2, 4
  *            and 8 in turn, the named groups (none: taa, basic, attrib,
  *            pixel, depth) on the three windows judged per sample with the
@@ -2264,7 +2264,7 @@ static int taa_variant_reg(void)
 
 static void msaa_formats(DWORD n, const char *const *only, unsigned nonly);
 
-/* transparency antialiasing (docs/plans/transparency-aa-plan.md TA3): the
+/* transparency antialiasing (docs/history/plans/transparency-aa-plan.md TA3): the
  * tab's switch on at each forced level, then on the msaa:4 windows with
  * nothing forced; the models take it; put back */
 static void taa_forced(const char *const *only, unsigned nonly)

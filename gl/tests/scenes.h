@@ -597,7 +597,7 @@ struct gls {
      * A scene that asserts GL 1.3 4.1.3's "no effect without a multisample
      * buffer" (core13/multisample-state) judges by it */
     int app_ms;
-    /* the driver's transparency antialiasing (docs/plans/transparency-aa-plan.md;
+    /* the driver's transparency antialiasing (docs/history/plans/transparency-aa-plan.md;
      * gl32 through SETTINGS_GET, gl-gpu's taa configurations): an
      * alpha-tested draw that the decision takes covers the samples
      * core/msaa.h nv50_ms_a2c_mask gives of its sharpened alpha;

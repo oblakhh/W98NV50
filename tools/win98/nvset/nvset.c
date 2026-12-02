@@ -40,7 +40,7 @@
  *                              fsaa, a DX8 multisample type, a GL pixel
  *                              format's samples) get alpha to coverage,
  *                              within 250 ms in a running game; off by
- *                              default (docs/plans/transparency-aa-plan.md)
+ *                              default (docs/history/plans/transparency-aa-plan.md)
  *   NVSET reset                every setting back to its default
  *   NVSET mode                 the desktop's mode now (width, height, bits
  *                              a pixel, refresh)

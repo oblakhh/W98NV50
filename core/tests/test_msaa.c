@@ -5,7 +5,7 @@
  * coverage the conformance scenes expect, the 2D blit parameters of the
  * resolve (nv50_blit_eng2d's formulas, the two-pass 8x decomposition) and
  * of the replication upload, the video memory cost table, and the
- * transparency antialiasing decision (docs/plans/transparency-aa-plan.md
+ * transparency antialiasing decision (docs/history/plans/transparency-aa-plan.md
  * TD1-TD12). No hardware, no fake card. */
 #include "testcore.h"
 #include "msaa.h"
@@ -337,7 +337,7 @@ static void test_cost(void)
     CHECK(nv50_fsaa_cost(4096, 4096, 64, 8, 1, 8) == 0xffffffffu);
 }
 
-/* nv50_taa (docs/plans/transparency-aa-plan.md TD1-TD6, TD11): a draw that
+/* nv50_taa (docs/history/plans/transparency-aa-plan.md TD1-TD6, TD11): a draw that
  * takes it, then every condition that stops it, one at a time */
 static void taa_base(struct nv50_taa_in *in)
 {

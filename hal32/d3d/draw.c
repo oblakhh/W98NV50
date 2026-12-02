@@ -881,7 +881,7 @@ static DWORD gl_stencil_op(DWORD op)
     return 0x1e00;                      /* KEEP */
 }
 
-/* Transparency antialiasing (docs/plans/transparency-aa-plan.md, core/msaa.h
+/* Transparency antialiasing (docs/history/plans/transparency-aa-plan.md, core/msaa.h
  * nv50_taa): the alpha test and MULTISAMPLE_CTRL from one decision, so
  * that every write of the one is a write of the other (TR7). src and dst
  * are the blend factors with DX6's BOTH forms resolved; ms_on is

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * scenes_taa.c - transparency antialiasing (docs/plans/transparency-aa-plan.md
+ * scenes_taa.c - transparency antialiasing (docs/history/plans/transparency-aa-plan.md
  * TA3; gl/hwstate.c gl_hw_taa): the group "taa". While the driver's switch
  * is on (gls.taa) and the drawable is rasterized by samples (forced FSAA,
  * or a pixel format's samples with GL_MULTISAMPLE), an alpha-tested draw

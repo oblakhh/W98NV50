@@ -33,7 +33,7 @@
 #define NV50_SETTING_ANISO      (1u << 9)   /* T9 */
 #define NV50_SETTING_FSAA       (1u << 10)  /* T10 */
 #define NV50_SETTING_FPS_MAX    (1u << 11)  /* T3, 2026-11-10 */
-#define NV50_SETTING_FLAGS      (1u << 12)  /* the NV50_FLAG_* switches (docs/plans/transparency-aa-plan.md TD9) */
+#define NV50_SETTING_FLAGS      (1u << 12)  /* the NV50_FLAG_* switches (docs/history/plans/transparency-aa-plan.md TD9) */
 #define NV50_SETTING_DISPLAY    (NV50_SETTING_SCALE1 | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2)
 
 /* Every field at its default, gen 0. */

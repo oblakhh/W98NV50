@@ -2175,7 +2175,7 @@ static int compare(GLenum f, double a, double b)  /* a FUNC b */
  * rasterized by 4 or 8 samples, GL_GREATER and GL_GEQUAL at reference
  * 0.5 cover the samples gls_taa_cover gives (the test replaced, of the
  * sharpened alpha or the plain one by gls.taa_variant;
- * docs/plans/transparency-aa-plan.md); both pass from 128/255 */
+ * docs/history/plans/transparency-aa-plan.md); both pass from 128/255 */
 static void s_alpha(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;

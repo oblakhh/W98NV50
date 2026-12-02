@@ -119,7 +119,7 @@ static void test_clamp(void)
     s.gamma[1] = 140;
     CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_RESERVED);
     CHECK_EQ(s.gamma[1], 0);
-    /* flags (docs/plans/transparency-aa-plan.md TD9): the known switches
+    /* flags (docs/history/plans/transparency-aa-plan.md TD9): the known switches
      * stay, the others are cleared */
     CHECK_EQ(NV50_FLAG_TAA, 1);
     CHECK_EQ(NV50_FLAGS_KNOWN, NV50_FLAG_TAA);

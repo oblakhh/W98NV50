@@ -1546,7 +1546,7 @@ void gl_set_texcoord(struct gl_context *c, u32 u, GLfloat s, GLfloat t, GLfloat 
 /* ------------------------------------------------------------ hwstate.c */
 
 void gl_hw_emit(struct gl_context *c, u32 dirty);
-/* transparency antialiasing (docs/plans/transparency-aa-plan.md, core/msaa.h
+/* transparency antialiasing (docs/history/plans/transparency-aa-plan.md, core/msaa.h
  * nv50_taa) for the context's state now: NV50_TAA_TEST (the alpha test
  * as the application set it), NV50_TAA_A2C with or without
  * NV50_TAA_SHARPEN, or 0 */

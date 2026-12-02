@@ -148,7 +148,7 @@ u32 nv50_fsaa_fit(u32 w, u32 h, u32 bpp, u32 samples, u32 stencil, u32 buffers, 
  * At one sample (never used, TD6) it answers 1 for alpha8 >= 128. */
 u32 nv50_ms_a2c_mask(u32 samples, u32 alpha8, u32 x, u32 y);
 
-/* Transparency antialiasing (docs/plans/transparency-aa-plan.md TD1-TD12):
+/* Transparency antialiasing (docs/history/plans/transparency-aa-plan.md TD1-TD12):
  * while the switch (api.h NV50_FLAG_TAA) is on, an alpha-tested draw into
  * a target rasterized by samples gets the 3D engine's alpha to coverage
  * (MULTISAMPLE_CTRL bit 0) instead of the alpha test, of an alpha the
@@ -211,7 +211,7 @@ struct nv50_taa_in {
  * the plain alpha), or 0 (no alpha test, nothing to do). */
 u32 nv50_taa(const struct nv50_taa_in *in);
 
-/* The sharpened alpha (docs/plans/transparency-aa-plan.md TA5b): the
+/* The sharpened alpha (docs/history/plans/transparency-aa-plan.md TA5b): the
  * pixel program remaps its alpha steeply around the alpha
  * test's reference before the coverage, so that a texel's inside stays
  * solid and only a narrow band at the edge covers part of the samples:

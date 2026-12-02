@@ -24,7 +24,7 @@
  *   6. the replication upload (linear -> every element) with both rules
  *      of nv50_ms_upload_blit;
  *   7. alpha to coverage (MULTISAMPLE_CTRL bit 0) where no API reaches it
- *      (docs/plans/transparency-aa-plan.md TQ5, TQ6, TQ11): a pixel
+ *      (docs/history/plans/transparency-aa-plan.md TQ5, TQ6, TQ11): a pixel
  *      program's alpha of -0.5 and 1.5 (ps 1.x leaves r0 unclamped),
  *      MULTISAMPLE_ENABLE 0 on the multisampled target, a 1x target; with
  *      the argument `lut` also COVERAGE_LUT (0x1670) written, each write

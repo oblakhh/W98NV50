@@ -2097,7 +2097,7 @@ static void test_dither(void)
 }
 
 /* Transparency antialiasing's sharpened alpha (frontend/a2c.c, core/msaa.h
- * nv50_taa_sharp_*; docs/plans/transparency-aa-plan.md TA5b): the key's
+ * nv50_taa_sharp_*; docs/history/plans/transparency-aa-plan.md TA5b): the key's
  * a2c fields from the state, then every 8-bit alpha of the diffuse colour
  * through the program against ref_ps, for the constant widths 4, 8 and 3
  * and the derivatives' width, the smallest passing alphas 64, 128, 129 and

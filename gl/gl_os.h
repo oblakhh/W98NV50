@@ -101,7 +101,7 @@ struct gl_os {
     /* the driver's transparency antialiasing (the tab's switch, api.h
      * nv50_settings.flags NV50_FLAG_TAA: non-zero on), asked once a batch
      * as aniso is: the shell keeps it fresh (SETTINGS_GET at most every
-     * 250 ms). May be NULL: off (docs/plans/transparency-aa-plan.md TD7) */
+     * 250 ms). May be NULL: off (docs/history/plans/transparency-aa-plan.md TD7) */
     u32   (*taa)(void *ctx);
     /* the VRAM a drawable's multisampled buffers may still take, in bytes
      * (gl32: the VxD's heap less every buffer object that exists now and

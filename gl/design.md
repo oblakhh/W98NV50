@@ -1114,7 +1114,7 @@ without the coverage). The card's answers are `docs/hw/3d.md` "In
 OpenGL".
 
 **Transparency antialiasing** (the driver tab's switch, `flags`
-`NV50_FLAG_TAA`; `docs/plans/transparency-aa-plan.md`): `gl_os.taa` is
+`NV50_FLAG_TAA`; `docs/history/plans/transparency-aa-plan.md`): `gl_os.taa` is
 asked once a batch and again after every `gl_drv_make_current`; a change
 marks the context's `GL_D_ZSA` and `GL_D_MS`. `gl_hw_taa` makes the
 decision with `core/msaa.h` `nv50_taa`, the rule the Direct3D HAL takes:

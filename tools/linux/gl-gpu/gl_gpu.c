@@ -46,7 +46,7 @@
  *                                         the named groups so when `msaa` is
  *                                         among them
  *                                         transparency antialiasing
- *                                         (docs/plans/transparency-aa-plan.md
+ *                                         (docs/history/plans/transparency-aa-plan.md
  *                                         TA3): the taa, basic, attrib,
  *                                         pixel and depth groups once more
  *                                         with gl_os.taa answering 1 at
@@ -313,7 +313,7 @@ static const struct config msaa_configs[N_MSAA] = {
     { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 msaa 2x, forced 8x", 0, 0, 8, 2 },
 };
 
-/* transparency antialiasing (docs/plans/transparency-aa-plan.md TA3,
+/* transparency antialiasing (docs/history/plans/transparency-aa-plan.md TA3,
  * TA5b): gl_os.taa answering 1 with the default variant (the alpha
  * sharpened by its derivatives) at forced 2x (not taken), 4x and 8x, at
  * 4x on B5G6R5, on a pixel format's 4x and at 1x; the plain alpha
@@ -786,7 +786,7 @@ int main(int argc, char **argv)
         for (i = 0; i < N_MSAA && !gl_drv_lost() && (argc < 2 || named); i++)
             run_config(&msaa_configs[i], (const char *const *)(argv + 1), (unsigned)(argc - 1));
     }
-    /* transparency antialiasing (docs/plans/transparency-aa-plan.md TA3): the
+    /* transparency antialiasing (docs/history/plans/transparency-aa-plan.md TA3): the
      * taa group and the groups whose scenes use the alpha test, or the
      * named groups if taa is among them, in the taa configurations */
     {

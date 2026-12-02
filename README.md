@@ -92,7 +92,10 @@ the display recovery ladder, DOS boxes with the mini-VDD) and the OpenGL
 ICD. It runs in the reference VM and on the test PC
 ([docs/reference-setup.md](docs/reference-setup.md)). OpenGL 1.4.0 is
 complete on branch `gl14`, and branch `polish`, built on it, adds faster
-read-backs and mipmap generation and tool fixes. Neither is merged into
+read-backs and mipmap generation and tool fixes. Branch `taa`, built on
+`polish`, adds transparency antialiasing: with 4x or 8x FSAA the edges
+of alpha-tested cutouts (foliage, fences) are antialiased too, switched
+by a checkbox on the GeForce page. None is merged into
 `main` or pushed yet ([docs/roadmap.md](docs/roadmap.md) item 2). What comes next:
 [docs/roadmap.md](docs/roadmap.md); open items:
 [docs/open-points.md](docs/open-points.md).

@@ -50,7 +50,7 @@
  * application's choice), and a Lock of the back buffer between two draws
  * (a game's HUD) keeping both the written pixels and the edges; at 4x
  * transparency antialiasing's ladder (the driver's switch on, alpha to
- * coverage against nv50_ms_a2c_mask, docs/plans/transparency-aa-plan.md),
+ * coverage against nv50_ms_a2c_mask, docs/history/plans/transparency-aa-plan.md),
  * and 4x once more at 16 bpp.
  *
  * ZBIAS (zbias_tests, and L3/L2 in the legacy scenes): coplanar
@@ -4748,7 +4748,7 @@ static BOOL fs_compare(LPDIRECTDRAWSURFACE7 prim, DWORD bpp, int w, int h, DWORD
     return bad == 0;
 }
 
-/* Transparency antialiasing on the DX7 chain (docs/plans/transparency-aa-plan.md
+/* Transparency antialiasing on the DX7 chain (docs/history/plans/transparency-aa-plan.md
  * TA2): the switch on (NV50_FLAG_TAA) at the forced level, a ladder of 16
  * cells of flat diffuse alpha k x 17 under GREATEREQUAL 0x80, blending
  * off, each pixel the mix of the samples nv50_ms_a2c_mask covers (the

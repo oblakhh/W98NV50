@@ -392,7 +392,7 @@ the programs of 32-bpp targets are byte for byte the ones without it
 **Sharpened alpha** (`a2c`, `a2c_ref`, last, after the dither; `a2c.c`;
 the epilogue behind a ps 1.x shader `sh_parse_opts.ps_a2c`, `ps_a2c_ref`):
 transparency antialiasing's sharpened alpha, its default (`core/msaa.h`
-`nv50_taa_sharp_*`, `docs/plans/transparency-aa-plan.md` TA5b). The
+`nv50_taa_sharp_*`, `docs/history/plans/transparency-aa-plan.md` TA5b). The
 caller sets `ff_d3d_state.a2c_width` and `a2c_ref` only for a draw its
 decision takes with `NV50_TAA_SHARPEN`; the alpha becomes `sat((a - c) k
 + 128/255)` with `c = (4 P - 1) / 1020`, P the smallest 8-bit alpha the

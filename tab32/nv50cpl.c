@@ -39,7 +39,7 @@
  *               on alpha-tested draws into a target with samples, the
  *               forced level's or the application's own, Direct3D and
  *               OpenGL; within 250 ms in a running game;
- *               docs/plans/transparency-aa-plan.md)
+ *               docs/history/plans/transparency-aa-plan.md)
  *   Fan         (T4) automatic (by temperature: the VBIOS's curve), fixed
  *               N % (a floor under the curve, at least the VBIOS's minimum),
  *               do not control (the card's power-on duty, from THERM_GET's

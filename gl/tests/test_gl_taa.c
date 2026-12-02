@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* test_gl_taa.c - transparency antialiasing in gl/ (docs/plans/transparency-aa-plan.md
+/* test_gl_taa.c - transparency antialiasing in gl/ (docs/history/plans/transparency-aa-plan.md
  * TA3, hwstate.c gl_hw_taa) over the fake channel: the methods each state
  * sends, ALPHA_TEST_ENABLE and MULTISAMPLE_CTRL written from one decision:
  * the switch off (gl_os.taa answering 0), forced 4x with GL_GEQUAL 0.5 and

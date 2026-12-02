@@ -942,7 +942,7 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   multisampled target emits `MULTISAMPLE_ENABLE` 1 first (D3D clears
   before any draw).
 - **Transparency antialiasing** (the `flags` switch `NV50_FLAG_TAA`, the
-  tab's checkbox, `nvset taa on|off`; `docs/plans/transparency-aa-plan.md`).
+  tab's checkbox, `nvset taa on|off`; `docs/history/plans/transparency-aa-plan.md`).
   `emit_rs` writes `ALPHA_TEST_ENABLE` and `MULTISAMPLE_CTRL` together
   from one decision, `core/msaa.h` `nv50_taa` (`taa_decide`): with the
   switch on, D3DRS_ALPHATESTENABLE, ALPHAFUNC GREATER or GREATEREQUAL,

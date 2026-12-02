@@ -29,7 +29,7 @@
  *           pixels, GL's aliased squares
  *   time    A7: the resolve and the swap's copy at 1024x768 for a pixel
  *           format's samples and for forced FSAA's, 200 of each
- *   taa     docs/plans/transparency-aa-plan.md TQ1-TQ4, TQ7-TQ9: alpha to
+ *   taa     docs/history/plans/transparency-aa-plan.md TQ1-TQ4, TQ7-TQ9: alpha to
  *           coverage's masks for every a/255 (the table, its period, its
  *           anchor in the stored rows, the order the samples are taken,
  *           nested, the mean), a float alpha against the 8-bit masks, the
@@ -628,7 +628,7 @@ static void part_time(u32 *forced)
 
 /* ------------------------------------------------------------ transparency antialiasing (TQ1-TQ4, TQ7-TQ10) */
 
-/* docs/plans/transparency-aa-plan.md 2.3: what alpha to coverage
+/* docs/history/plans/transparency-aa-plan.md 2.3: what alpha to coverage
  * (GL_SAMPLE_ALPHA_TO_COVERAGE on a pixel format's samples, MULTISAMPLE_CTRL
  * bit 0) covers, as a table the scenes can model. The masks are keyed by
  * the pixel's place in the stored picture, the card's window coordinates:

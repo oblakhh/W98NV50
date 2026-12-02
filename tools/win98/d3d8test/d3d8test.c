@@ -66,7 +66,7 @@
  *
  * Transparency antialiasing (taa_tests, `d3d8test taa` only): alpha to
  * coverage on alpha-tested draws with the driver's switch on, against
- * nv50_ms_a2c_mask (docs/plans/transparency-aa-plan.md TA2; its comment
+ * nv50_ms_a2c_mask (docs/history/plans/transparency-aa-plan.md TA2; its comment
  * below lists the scenes).
  *
  * Points (point_tests): D3DRS_POINTSIZE, PSIZE per vertex, the MIN/MAX
@@ -4876,7 +4876,7 @@ static void fsaa_tests(void)
 /* ------------------------------------------------------------ transparency antialiasing */
 
 /*
- * `d3d8test taa` (docs/plans/transparency-aa-plan.md TA2): with the
+ * `d3d8test taa` (docs/history/plans/transparency-aa-plan.md TA2): with the
  * driver's switch on (NV50_FLAG_TAA) an alpha-tested draw into a target
  * with samples gets alpha to coverage (core/msaa.h nv50_taa). On a
  * full-screen 640x480 device at a forced 2x (not taken: the plain test),

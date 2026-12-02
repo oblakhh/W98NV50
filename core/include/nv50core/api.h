@@ -107,7 +107,7 @@
  *    Later in 9, no bump (a reserved word given a meaning in which 0 is the
  *    default, like aniso, fsaa and fps_max): nv50_settings.flags, a bit set
  *    of switches, NV50_FLAG_TAA its first
- *    (docs/plans/transparency-aa-plan.md TD9). A VxD from before clamps the
+ *    (docs/history/plans/transparency-aa-plan.md TD9). A VxD from before clamps the
  *    word to 0, so a client reads the switch back off and nothing changes;
  *    a client from before sends back the flags it read (nvset and the tab
  *    change only their own fields of the copy SETTINGS_GET gave them). */
@@ -826,7 +826,7 @@ struct nv50_screen {
  * phase 8 G10, on GL's linear minification) and fsaa (at every full-screen
  * flip chain whose back buffers Direct3D draws into, T10), flags
  * (NV50_FLAG_TAA: nv50hal.dll at most every 250 ms while drawing,
- * nv50gl.dll once a batch; docs/plans/transparency-aa-plan.md TD7).
+ * nv50gl.dll once a batch; docs/history/plans/transparency-aa-plan.md TD7).
  * Fields marked reserved are stored as 0; a later API gives them a
  * meaning in which 0 is the default (the application's choice), so the
  * layout need not change for them (the last reserved slot went to

@@ -156,7 +156,7 @@ u32 gl_hw_sample_mask(const struct gl_context *c)
     return gl_ms_coverage_mask(c->dr->ms, c->st.sample_coverage, c->st.sample_invert);
 }
 
-/* Transparency antialiasing (docs/plans/transparency-aa-plan.md 4.3;
+/* Transparency antialiasing (docs/history/plans/transparency-aa-plan.md 4.3;
  * core/msaa.h nv50_taa, the rule the Direct3D HAL takes too): while the
  * driver's switch is on (gl_os.taa), an alpha-tested draw of the
  * application's (not a meta quad) into a drawable rasterized by samples

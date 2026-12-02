@@ -117,7 +117,7 @@ typedef struct {
                                          * whose vertices the runtime transforms learns of it */
     float ckey[2][4];                   /* stage 0's colour key range in the pixel constants (draw.c prepare) */
     DWORD dirty;                        /* D3DDIRTY_* */
-    /* transparency antialiasing (docs/plans/transparency-aa-plan.md; draw.c
+    /* transparency antialiasing (docs/history/plans/transparency-aa-plan.md; draw.c
      * emit_rs): the setting's switch as emit_rs last took it, and the
      * decisions logged (TD10: a key each, at most 16 a context) */
     DWORD taa_on;
