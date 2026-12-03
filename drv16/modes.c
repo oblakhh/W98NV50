@@ -394,12 +394,16 @@ static void ClearVisibleScreen( void )
  * the VBE path after a failed native set, MODE_SET is asked first
  * (native_retry); SDM_VBEUP with it: the VBE mode is up and stays when
  * the core refuses without touching the engine (the settings escape).
+ * SDM_PARTIAL: a VBE set the VBIOS refuses falls back to the largest
+ * mode it still offers inside the desktop (vbe_partial; a DOS box's
+ * return).
  */
 #define SDM_FULL        1
 #define SDM_KEEP        2
 #define SDM_NOFALLBACK  4
 #define SDM_RETRY       8
 #define SDM_VBEUP       16
+#define SDM_PARTIAL     32
 
 /* SDM_RETRY: whether the native path may be asked again for this desktop.
  * The native table's pitch must be the one GDI draws with: after a
@@ -420,6 +424,42 @@ static BOOL native_retry( WORD wXRes, WORD wYRes )
         return FALSE;
     }
     return TRUE;
+}
+
+/* SDM_PARTIAL (D5, docs/hw/display.md "Mode sets"): the VBIOS refused
+ * the desktop's mode (4F02h 014F) or no longer lists it, as it does in
+ * the VM for everything above 800x600 after its second mode set since
+ * the boot. Its list is read again and logged, and the largest mode it
+ * still offers inside the desktop at GDI's depth is set; the caller's
+ * 4F06h then gives it GDI's pitch, so the display shows the desktop's
+ * top-left part instead of nothing until a restart. NULL when none fits
+ * or that set fails too. The list is read into its own copy: `vbe` and
+ * the pointers into it stay as they are. */
+static struct vbe_state vbe_now;
+static struct vbe_mode partial_mode, desk_mode;
+static const struct vbe_mode *vbe_partial( WORD wXRes, WORD wYRes, WORD refused, WORD st )
+{
+    const struct vbe_mode *best = NULL;
+    WORD i, st2;
+    if( vbe_init( &vbe_now ) ) {
+        dbg_printf( "SetDisplayMode: the VBIOS's list cannot be read again: no partial desktop\n" );
+        return NULL;
+    }
+    for( i = 0; i < vbe_now.count; i++ ) {
+        const struct vbe_mode *v = &vbe_now.modes[i];
+        if( v->bpp != wBpp || v->width > wXRes || v->height > wYRes ) continue;
+        if( v->width == wXRes && v->height == wYRes ) continue;      /* the one refused */
+        if( !best || (DWORD)v->width * v->height > (DWORD)best->width * best->height ) best = v;
+    }
+    dbg_printf( "SetDisplayMode: the VBIOS's list now: %u LFB modes, the largest at %u bpp inside %ux%u %ux%u\n",
+                vbe_now.count, wBpp, wXRes, wYRes, best ? best->width : 0, best ? best->height : 0 );
+    if( !best ) return NULL;
+    partial_mode = *best;
+    st2 = vbe_set_mode( partial_mode.number, TRUE );
+    dbg_printf( "SetDisplayMode: PARTIAL DESKTOP: the VBIOS refuses %ux%ux%u (mode %x -> %x): mode %x %ux%ux%u -> %x, the "
+                "desktop's top-left part shows; a restart brings the whole desktop back\n", wXRes, wYRes, wBpp, refused, st,
+                partial_mode.number, partial_mode.width, partial_mode.height, partial_mode.bpp, st2 );
+    return st2 == 0x004F ? &partial_mode : NULL;
 }
 
 static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
@@ -483,7 +523,7 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
             native_failed = TRUE;
             modelist = &vbe;
         }
-        if( !vbe_find( &vbe, wXRes, wYRes, wBpp ) ) {
+        if( !vbe_find( &vbe, wXRes, wYRes, wBpp ) && !(flags & SDM_PARTIAL) ) {
             dbg_printf( "SetDisplayMode: %ux%ux%u is not a VBE mode either\n", wXRes, wYRes, wBpp );
             return( 0 );
         }
@@ -491,19 +531,31 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
 
     {
         const struct vbe_mode *m = vbe_find( &vbe, wXRes, wYRes, wBpp );
-        WORD st;
-        if( !m )
+        WORD st = 0xFFFF;
+        if( !m && !(flags & SDM_PARTIAL) )
             return( 0 );
         /* Keep memory (VBE bit 15): the BIOS clears through the banked
          * 64 KB VGA window, which under passthrough is trapped write by
          * write (1600x1200x32 took about a minute, 2026-11-01); GDI
          * repaints the whole screen after a mode set anyway. */
-        st = vbe_set_mode( m->number, TRUE );
-        dbg_printf( "SetDisplayMode: VBE mode %x -> %x, pitch %u\n", m->number, st, m->pitch );
+        if( m ) {
+            st = vbe_set_mode( m->number, TRUE );
+            dbg_printf( "SetDisplayMode: VBE mode %x -> %x, pitch %u\n", m->number, st, m->pitch );
+        }
+        if( st != 0x004F && (flags & SDM_PARTIAL) && (m = vbe_partial( wXRes, wYRes, m ? m->number : 0, st )) != NULL )
+            st = 0x004F;
         if( st != 0x004F )
             return( 0 );
         cur_mode = m;
         cur_pitch = m->pitch;
+        if( m == &partial_mode ) {
+            /* the desktop is GDI's size: the screen report (G4) and the
+             * pitch below follow it, the display shows its top-left part */
+            desk_mode = *m;
+            desk_mode.width = wXRes;
+            desk_mode.height = wYRes;
+            cur_mode = &desk_mode;
+        }
         /* The GPU's 2D engine wants a pitch that is a multiple of 64
          * bytes (Mesa aligns linear surfaces so); the VBIOS gives 800x600x8
          * a pitch of 800, where the 2D self-test failed (2026-11-02). Ask
@@ -711,7 +763,7 @@ void __far RestoreDesktopMode( void )
     /* Set the current desktop mode again (native: MODE_SET initialises
      * the engine again after the release; on failure the VBE path; after
      * a fallback the native path is asked again first). */
-    if( !SetDisplayMode( wScreenX, wScreenY, SDM_RETRY ) )
+    if( !SetDisplayMode( wScreenX, wScreenY, SDM_RETRY | SDM_PARTIAL ) )
         dbg_printf( "RestoreDesktopMode: SET FAILED: the desktop may be dark\n" );
 
     /* Reprogram the DAC if relevant. */

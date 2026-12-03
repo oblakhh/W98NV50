@@ -196,18 +196,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   the colour depth back itself is not looked at. Closes when: looked at
   and fixed, or recorded as Windows' behaviour in `docs/ddi/runtime.md`
   section 12.
-- **The VBE path's way back from a full-screen DOS box can fail.** In
-  the reference VM with `NativeDisplay=0` `RestoreDesktopMode`'s 4F02h
-  answers 014F at every return for a desktop above 800x600, and the
-  desktop stays dark (0118h five of five, 2026-12-03). From its second
-  mode set after the boot on (a live mode change, a DOS box's text mode
-  set) the VBIOS's list holds nothing above 800x600 (18 modes, 30
-  before). The DDC answers the screen's EDID throughout and no register
-  read of the refused call differs from a working one, so the cause is
-  in the VBIOS's own data; an 800x600 desktop comes back. The test PC is
-  untried, and `RestoreDesktopMode` does not try a smaller mode. Closes
-  when: the return falls back to a mode the VBIOS takes. Evidence:
-  `docs/hw/display.md` "Mode sets".
 - **After the PDISPLAY reset only the VBIOS's POST brings the picture
   back** (card B, 2026-11-18: the reset frees a channel busy for good,
   the next set errors at UPDATE, the whole POST recovers it). Not
@@ -245,12 +233,15 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 
 - **OpenGL across a DOS-box switch on the VBE path.** On the native path
   `tools/vm/gl-dosbox.sh` and `gltest swap` pass with the mini-VDD's
-  report, and on the VBE path (`NativeDisplay=0`) the report is seen,
-  but there the return's 4F02h answers 014F and the desktop stays dark
-  (the item "The VBE path's way back from a full-screen DOS box can
-  fail", section Display), so nothing after the switch can pass. Closes
-  when: that item is closed and both pass in the reference VM with
-  `NativeDisplay=0`. Evidence: `docs/ddi/runtime.md` 15a.
+  report. On the VBE path (`NativeDisplay=0`) the return now shows the
+  desktop's top-left part (`drv16/design.md` 4), and gldemo passes its
+  19 checks across three switches, but the run logs `CACHE_ERROR - ch
+  127` lines when a GL channel starts (`gltest swap:mode` at boot logs
+  them too, without a DOS box), and after those runs a new GL channel's
+  first fence never passed, so `wglCreateContext` failed in seven of
+  `gltest swap`'s cases (the reference VM, card B, 2026-12-03). Closes
+  when: both pass in the reference VM with `NativeDisplay=0`. Evidence:
+  `docs/ddi/runtime.md` 15a.
 - **To verify: a DOS box started full screen by a PIF.** Graphics-mode
   DOS programs and Alt+Enter work; a PIF set to full screen is untried.
   Closes when: one run in the reference VM or on the test PC is in

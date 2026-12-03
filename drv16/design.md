@@ -115,6 +115,22 @@ gamma. `FallbackMode` takes the largest offered mode inside the requested
 one when the VBIOS's list shrank (it depends on what is plugged in at
 POST).
 
+**A refused return** (`SDM_PARTIAL`, `vbe_partial`): when the VBIOS
+answers 014F to the desktop's mode at a DOS box's return, or no longer
+lists it, nv50.drv reads its list again into a copy of its own (the
+driver's list and the pointers into it stay), logs it, and sets the
+largest mode the VBIOS still offers inside the desktop at GDI's depth.
+4F06 then gives it the pitch GDI draws with, so the display shows the
+desktop's top-left part: "PARTIAL DESKTOP" in the log names both modes
+and says that a restart brings the whole desktop back. The screen report
+keeps the desktop's size and pitch. In the VM the VBIOS lists nothing
+above 800x600 from its second mode set after the boot on
+(`docs/hw/display.md` "Mode sets"), so a 1024x768 desktop shows its
+top-left 800x600 after a DOS box. A live mode change the VBIOS refuses
+is not caught: Enable fails and Windows sets the old mode again
+(`docs/ddi/runtime.md` 12). The same fallback follows a native give-up
+at a DOS box's return, after the retry of section 5.
+
 ## 5. Native modes
 
 When nv50core.vxd's display engine has modes to offer
@@ -192,8 +208,9 @@ return.
   core channel by then and nothing is pushed.
 - **SwitchToFgnd** runs `RestoreDesktopMode`: the desktop mode set again
   (a native MODE_SET re-initialises the engine, and after a fallback the
-  native path is asked again first, section 5), the palette reloaded at
-  8 bpp, the GDI channel's self-test run again.
+  native path is asked again first, section 5. A VBE set the VBIOS
+  refuses falls back to the desktop's top-left part, section 4), the
+  palette reloaded at 8 bpp, the GDI channel's self-test run again.
 - **PhysicalDisable** (text mode at exit, shutdown, a driver change)
   releases the engine first.
 - **Screen reports** (SCREEN_SET, for the OpenGL driver's swaps): not

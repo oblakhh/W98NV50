@@ -286,6 +286,13 @@ reference sink:
 - **A live mode change the VBIOS refuses** (`NVSET mode 1024x768x32`
   after 800x600x32 on the VBE path): what Windows does then is in
   `docs/ddi/runtime.md` 12 (the old mode back, `DISP_CHANGE_FAILED`).
+- **The return to a mode the VBIOS still offers works** (nv50.drv's
+  partial desktop of `drv16/design.md` 4, the reference VM, card B,
+  `NativeDisplay=0`, a 1024x768x32 desktop, 2026-12-03). At each of the
+  five returns of `dosbox-rt.sh 5` 4F02h 0118h answered 014F, the list
+  read again held 18 modes, 0115h (800x600x32) with GDI's pitch of 4096
+  bytes answered 004F, and the capture device showed the desktop's
+  top-left 800x600: five of five.
 
 ### Framebuffer address
 
@@ -1403,7 +1410,12 @@ E4 and E5 differ only by what one ack does; E5 is known only after it.
   device, and the native set at the return after it came up at the first
   attempt, as did every set after it. The text mode set's accesses (the
   trace of "Mode sets") were the same on that engine as on one with a
-  mode up, apart from a polled counter.
+  mode up, apart from a polled counter. With three sets failing
+  (`DispTest` 0x0103: rung 0, rung 1 and the safe set) the same give-up B
+  was followed by 0118h's 014F and then by 0115h, which the shrunk list
+  held: it answered 004F and the desktop's top-left part showed. So in
+  the VM the VBIOS sets a mode it still lists on the engine give-up B
+  leaves.
 - **The safe set brings the desktop up where two sets failed** (the
   reference VM, card B, the capture device on port 1, 2026-12-03,
   `DispTest` 0x0102: rung 0 and rung 1 fail before they push). At a DOS
