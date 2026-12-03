@@ -52,4 +52,9 @@ WORD vbe_display_start(WORD bl, WORD FAR *x, WORD FAR *y);   /* 4F07; returns AX
  * 6-bit DAC format unless the DAC was switched to 8 bits. VBE status. */
 WORD vbe_set_palette(WORD first, WORD count, const RGBQUAD FAR *entries);
 
+#ifdef VBE_DDC
+/* 4F15h: BL=0 capabilities (BX), BL=1 EDID block (128 bytes); returns AX */
+WORD vbe_ddc(WORD bl, WORD block, WORD FAR *caps, BYTE FAR *out);
+#endif
+
 #endif

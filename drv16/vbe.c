@@ -191,6 +191,22 @@ void vbe_text_mode(void)
     simulate_int(0x10);
 }
 
+#ifdef VBE_DDC
+/* 4F15h (VBE/DDC 1.0): BL=0 the capabilities (BX into *caps), BL=1 EDID
+ * block `block` of controller 0 into out (128 bytes). Returns AX. Only
+ * the test tools build it (vbetest). */
+WORD vbe_ddc(WORD bl, WORD block, WORD FAR *caps, BYTE FAR *out)
+{
+    BYTE FAR *buf = dos_buf();
+    if (!dos_sel) return 0;
+    _fmemset(buf, 0, 128);
+    vbe_call(0x4F15, bl, 0, block, 0);
+    if (caps) *caps = (WORD)rm.ebx;
+    if (out && bl == 1) _fmemcpy(out, buf, 128);
+    return (WORD)rm.eax;
+}
+#endif
+
 WORD vbe_set_palette(WORD first, WORD count, const RGBQUAD FAR *entries)
 {
     BYTE FAR *buf = dos_buf();

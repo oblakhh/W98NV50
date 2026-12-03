@@ -56,7 +56,7 @@ only.
 | `modlist/` | `MODLIST [NAME]`: the 32-bit modules (base, end, size, path) of each running process whose path holds NAME, through Toolhelp32, to the log and `C:\MODLIST.TXT`; no window, so it runs beside a full-screen game without taking the focus; 16-bit modules are not listed. For profiles with `tools/vm/eipsample.py` | |
 | `wcopy/` | `WCOPY SRC DST`: a file or a tree copied with CopyFileA, same-size files skipped, one line per file to the console and `C:\WCOPY.TXT`; a Win32 copy inside the guest (Windows 98's XCOPY and XCOPY32 are DOS stubs that open a DOS box) | |
 | `nvinfo/` | loads nv50core.vxd from its own directory, GET_INFO, a few REG_PEEKs, unloads; the first probe on a guest without the installed driver (with the driver installed it loads a second copy, so it is not in the kit) | |
-| `vbetest/` | `drv16/vbe.c`'s VBE mode list from a Win16 app through DPMI; for the VBE fallback path (`NativeDisplay=0`) | |
+| `vbetest/` | `drv16/vbe.c`'s VBE mode list from a Win16 app through DPMI, then the VBIOS's VBE/DDC read (4F15h: its capabilities, EDID block 0's header, maker, checksum, descriptors); `list` or `ddc` for one of them; for the VBE fallback path (`NativeDisplay=0`) | |
 | `hellodll/` | the toolchain probe DLL with the HAL's link recipe; `make mingw-check` builds and audits it | |
 | `hello/loader.c` | runs the probe DLL variants on Windows 98 (`make -C tools/win98 hello-test`, writes `D:\HELLO.TXT`): the way to confirm that a changed MinGW still makes DLLs Windows 98 loads | |
 | `exports/win98se/*.txt` | the Win98 SE export lists (KERNEL32, USER32, GDI32, ADVAPI32, MSVCRT, DDRAW; 5825 names), the import audit's authority (docs/toolchain.md "Import audit tool") | |

@@ -274,12 +274,13 @@ $(OUT)/gldemo/gldemo.exe: gldemo/gldemo.c ../../gl/glapi.h ../../gl/gen/gl_entri
 	    -Wl,--subsystem,windows -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# drv16/vbe.c from a Win16 app: VBE mode list through DPMI, sets no mode.
+# drv16/vbe.c from a Win16 app: VBE mode list and the VBE/DDC EDID read
+# (4F15h, VBE_DDC) through DPMI, sets no mode.
 vbetest: $(OUT)/vbetest/vbetest.exe
 $(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c $(TLOG16) ../../drv16/vbe.c ../../drv16/vbe.h
 	@mkdir -p $(OUT)/vbetest
 	WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h:$(WATCOM)/h/win \
-	    wcl -q -bt=windows -l=windows -3 -I../../drv16 -I../../core/include -fo=$(OUT)/vbetest/ -fe=$@ vbetest/vbetest.c ../../drv16/vbe.c
+	    wcl -q -bt=windows -l=windows -3 -DVBE_DDC -I../../drv16 -I../../core/include -fo=$(OUT)/vbetest/ -fe=$@ vbetest/vbetest.c ../../drv16/vbe.c
 	python3 -I ../gen/check_ne.py check $@
 
 clean:
