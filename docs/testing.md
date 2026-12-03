@@ -318,13 +318,13 @@ Builds `build/nv50tool`, `build/shader-gpu` and `build/gl-gpu` and runs
 | Z compression | `shader-gpu comp zeta single` | compressed Z32 / Z32_S8_X24 at 4x/8x in the mode the HAL uses (DOUBLE on Z32_S8_X24 traps: not run) |
 | Z lock | `shader-gpu zconv check` | the HAL's 16-bit Z conversion on the card, pixel for pixel |
 | OpenGL | `gl-gpu` | gl/ on the card: every scene group in every configuration (2.6) |
-| multisample probe | `gl-gpu msprobe a2c a2one mask batch smooth points taa` | a pixel format's samples per sample, alpha to coverage's masks against `nv50_ms_a2c_mask` (2.6) |
+| multisample probe | `gl-gpu msprobe a2c a2one mask batch smooth points taa edge` | a pixel format's samples per sample, alpha to coverage's masks against `nv50_ms_a2c_mask`, the drawable's edges (2.6) |
 
 It ends with **`hw tests passed`** (about 2 min with gl-gpu, reference
 setup, 2026-11-15). `shader-gpu bw`, `zconv time` and `gl-gpu msprobe
 time` and `taatime` stay out: they print numbers that move with host
 load (`time` judges a ratio).
-The multisample probe's run: 96 checks, 0 failures (card B, 2026-12-01). A new card test joins
+The multisample probe's run: 120 checks, `edge`'s 24 among them, 0 failures (card B, 2026-12-03). A new card test joins
 `hw-test.sh` only after its first card run was clean.
 
 On record (reference setup): the first gate run of the shader suites
@@ -600,7 +600,7 @@ run the same way, the extra configurations only when `tex`, `aniso`,
 `s3tc`, `tex4`, `mtex`, `tex14`, `fsaa`, `msaa` or `taa` is among them; `build/gl-gpu fsaa:N [group
 ...]` runs one FSAA level only, `msaa:N [group ...]` one format level,
 and `msprobe [N] [part]` only the multisample probe (`a2c`, `a2one`,
-`mask`, `batch`, `smooth`, `points`, `time`, `taa`, and `taatime` only
+`mask`, `batch`, `smooth`, `points`, `time`, `taa`, `edge`, and `taatime` only
 when named: `docs/hw/3d.md` "In OpenGL"); `gmtime` times GL 1.4's mipmap generation through gl/ (images
 and two 16 x 16 sub-images of 256, 512 and 1024 a side in RGBA8, LA8,
 DXT5 and RGB DXT1, with and without `GL_GENERATE_MIPMAP`, to `glFinish`:

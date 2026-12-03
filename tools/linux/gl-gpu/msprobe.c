@@ -27,6 +27,9 @@
  *           a point rasterized by samples (info)
  *   points  A6: points by the OGL rule with MULTISAMPLE_ENABLE 0: whole
  *           pixels, GL's aliased squares
+ *   edge    rectangles over the drawable's top row and left column (and
+ *           across every edge): every sample of the pixels inside
+ *           written, for a pixel format's samples and forced FSAA's
  *   time    A7: the resolve and the swap's copy at 1024x768 for a pixel
  *           format's samples and for forced FSAA's, 200 of each
  *   taa     docs/history/plans/transparency-aa-plan.md TQ1-TQ4, TQ7-TQ9: alpha to
@@ -1109,6 +1112,59 @@ static void taa_time(void)
              "frame (%u frames)", lv, mode[md], ms[md], frames);
 }
 
+/* ------------------------------------------------------------ the drawable's edges */
+
+/* Rectangles over the drawable's edges, white on black, through
+ * glRectf under glOrtho(0, PW, 0, PH) (GL's y up: GL's rows PH - 8 to
+ * PH - 1 are the stored top rows): one on the top-left corner, one from 8
+ * beyond the left and top edges, one 8 beyond every edge, one from 1e4
+ * pixels left of the drawable; every sample of the pixels each covers is
+ * written, none outside (the Direct3D HAL lost the first row's and
+ * column's samples there, hal32/design.md 15; gl/'s viewport edges are
+ * pixel edges, docs/hw/3d.md "Rasterisation and interpolation"). For a
+ * pixel format's samples and for forced FSAA's. */
+static void edge_one(const char *kind)
+{
+    static const double r[4][4] = { { 0, PH - 8, 16, PH }, { -8, PH - 16, 24, PH + 8 }, { -8, -8, PW + 8, PH + 8 },
+                                    { -1e4, 0, 16, 8 } };
+    static const char *const rn[4] = { "on the top-left corner", "across the left and top edges",
+                                       "across every edge", "from 1e4 pixels left" };
+    u32 i, x, y, full = (1u << dw->ms) - 1u;
+    for (i = 0; i < 4; i++) {
+        u32 lost = 0, extra = 0, row = 0, col = 0;
+        char first[80] = "";
+        clear_black();
+        G_(Color4f)(1.0f, 1.0f, 1.0f, 1.0f);
+        rect(r[i][0], r[i][1], r[i][2], r[i][3]);
+        dump();
+        for (y = 0; y < PH; y++)
+            for (x = 0; x < PW; x++) {
+                int in = (double)x >= r[i][0] && (double)x < r[i][2] && (double)y >= r[i][1] && (double)y < r[i][3];
+                u32 m = cov(x, y), want = in ? full : 0u;
+                if (m == want) continue;
+                if (!lost && !extra) snprintf(first, sizeof first, "; first %u,%u: %02x", x, y, m);
+                if (in) lost += popc(full & ~m);
+                else extra += popc(m);
+                if (y == PH - 1) row++;
+                if (x == 0) col++;
+            }
+        say(lost == 0 && extra == 0, "edge: %s, a rectangle %s: %u samples lost (%u pixels in the top row, %u in the "
+            "left column), %u written outside%s", kind, rn[i], lost, row, col, extra, first);
+    }
+}
+
+static void part_edge(u32 *forced)
+{
+    if (open_ms(lv, PW, PH) || dw->ms != lv || !dw->app_ms) say(0, "edge: a %ux drawable of a pixel format", lv);
+    else edge_one("a pixel format's samples");
+    close_ms();
+    *forced = lv;
+    if (open_ms(0, PW, PH) || dw->ms != lv || dw->app_ms) say(0, "edge: a drawable at a forced %ux", lv);
+    else edge_one("forced FSAA");
+    *forced = 0;
+    close_ms();
+}
+
 /* ------------------------------------------------------------ the run */
 
 static int named(int argc, char **argv, const char *what)
@@ -1172,6 +1228,7 @@ int msprobe_run(int argc, char **argv, unsigned *checks, unsigned *fails, u32 *f
             }
             close_ms();
         }
+        if (named(argc, argv, "edge")) part_edge(forced);
         if (named(argc, argv, "time")) part_time(forced);
         if (named(argc, argv, "taa")) {
             if (open_ms(lv, PW, PH) || dw->ms != lv || !dw->app_ms) {
