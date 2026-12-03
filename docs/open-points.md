@@ -250,12 +250,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   although the engine reads idle (`nv50tool native-set --fail-init 3`,
   card B, 2026-11-15; `core/disp/native.c` `GIVE_UP_C`). Closes when:
   the label names the path taken and a unit test checks the line.
-- **To verify: the ladder's rung 2 and give-up C in the reference VM**
-  (`DispTest` 0x0401 as a session's last test: a dropped stage-1
-  request). Under Linux the stage-2/3 drops are measured, and the early
-  take does not kill a set there, so rung 1 after it is measured in the
-  VM only. Closes when: one run is recorded in `docs/hw/display.md`
-  "Recovering a wedged engine".
 - **To verify: an analog screen on port 1.** Our EDID read and load test
   with an analog screen are measured on port 2 only; under nouveau port
   1's analog DDC answered without an EDID. Closes when: `disp-probe`

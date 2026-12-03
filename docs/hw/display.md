@@ -1365,6 +1365,22 @@ E4 and E5 differ only by what one ack does; E5 is known only after it.
   the hooks: `disp-init`, `native-set` with `--release leave`, `fini` and
   `full`, `disp-set --cycles 20` (20 sets of three stages, fini 32-33 ms
   each): no error line, no retry.
+- **A dropped stage-1 request in the VM is E4, and rung 2 recovers it**
+  (`DispTest` 0x0401 as a session's last test, the mode set to
+  1024x768x16 for `gltest bpp=16 getproc`, the reference VM, card B,
+  2026-12-03, judged by the log and the capture device). The set's first
+  supervisor request was dropped. The wait timed out after 4000 ms with
+  0x610200 `8f0d001b`, 0x610030 `20`, INTR_1 `4`, nothing recorded, and
+  its ack without a stage left 0x610030 at `30`. Rung 0 failed (E4),
+  rung 2's drain ran the two stages still to come and left the channel
+  idle (`2d0b001b`), and rung 1's fini and init (the channel idle, busy
+  once more, then `490a001b` after 526 us) set the mode: up at the third
+  attempt, MODE_SET answered 0, gltest's 24 checks passed, and the set
+  back to 1024x768x32 at its end came up at the first try. Give-up C was not reached. Under Linux the same drop
+  (`disp-set --skip-super 1`) leaves E5 for good (the table above), so
+  give-up C has run on the fake card only (`core/tests/test_native.c`).
+  With `DispTest` deleted the next VM start came up with no `[E]` or
+  `[W]` line.
 
 ### What survives the VM's POST
 
