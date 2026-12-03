@@ -31,7 +31,7 @@ root (through the sudoers rules of `host-setup.sh`).
 | Script | What | Needs |
 | --- | --- | --- |
 | `run-win98.sh [std\|install ISO [KERNEL]]` | starts the VM: the card passed through, QEMU's standard VGA, or an installer (QuickInstall's `-kernel` path included); `VM_*` variables (docs/environment.md 5.6); switches the iGPU's decode off and back, starts `romguard.py` | |
-| `romguard.py` | keeps the guest's video ROM shadow (0xC0000-0xCFFFF) as the POST left it: polls it through the monitor, writes it back through the gdb stub after the VDD's blank fill; started by `run-win98.sh`; needed until QEMU honours the read-only PAM range under KVM | VM |
+| `romguard.py` | keeps the guest's video ROM shadow (0xC0000-0xCFFFF) as the POST left it: polls it through the monitor, writes it back through the gdb stub after the VDD's blank fill, its log times in ms; started by `run-win98.sh`; needed until QEMU honours the read-only PAM range under KVM | VM |
 | `vmctl.py` | the VM's HMP monitor: `shot`, `keys`, `type`, `hmp`, `wait-quit`, `click` | VM |
 | `vm-input.sh attach\|detach` | attaches or detaches the host's keyboard and mouse to a running VM (evdev) and sets `mouse_set 2` | VM, `setfacl` once per boot |
 | `vmget.sh FILE...` | copies files off C: from a raw copy of the qcow2 (stale for files written in the current boot) | |
@@ -52,7 +52,7 @@ root (through the sudoers rules of `host-setup.sh`).
 | `gates.sh [--hal]` | the six VM gates through `runtest.sh` (ddtest, d3dtest, d3dtest legacy, d3d8test, d3d8test fsaa, gammatest; `--hal`: haltest too), summary in `$OUT/gates.txt` | VM |
 | `run3dm.sh NAME` | 3DMark2001 SE's default benchmark from the desktop shortcut, score and details captured to `$OUT` | VM, a quiet host |
 | `dosbox-rt.sh N` | opens an MS-DOS Prompt, N Alt+Enter round trips, `exit`; checks a picture after every switch (`DOSBOX_PICTURE=0`: not, for a card without a screen), every mode set's result, `[E]` lines and the mini-VDD's release | VM, agent, capture device for the picture check |
-| `gl-dosbox.sh N` | `gldemo always` in a window, an MS-DOS Prompt switched N times between full screen and window; checks nv50gl.dll's log (the display seen going each time, frames dropped, the copies back, gldemo's picture right at the end, no failed mode set, no FAULT or `[E]` line); summary `$OUT/gl-dosbox.txt`; needs `romguard.py` running | VM, agent |
+| `gl-dosbox.sh N` | `gldemo always` in a window, an MS-DOS Prompt switched N times between full screen and window; checks nv50gl.dll's log (the display seen going each time, frames dropped, the copies back, gldemo's picture right at the end, no failed mode set, no FAULT or `[E]` line); summary `$OUT/gl-dosbox.txt`; needs `romguard.py` running; `GLDOSBOX_PICTURE=1` keeps a capture of each step (`$OUT/gl-dosbox-LABEL.png`) | VM, agent (capture device for the pictures) |
 | `glrun.sh NAME ARGS` | waits up to 90 s for rcagent (it answers a little after the display driver is up), copies the built nv50gl.dll into the guest's SYSTEM directory and `NAME.exe` to `C:\GLT` through rcagent, runs it and prints runtest.sh's line; no restart (the DLL can be replaced while no process has it loaded); `GLRUN_NOWAIT=1` starts it and returns | agent |
 | `nvreg.sh NAME VALUE\|del ...` | sets or deletes DWORDs under the guest's `HKLM\Software\nvlegacy\nv50` through rcagent (a .reg file merged by `regedit /s`): the switches that are not settings (docs/testing.md 2.3) | agent |
 

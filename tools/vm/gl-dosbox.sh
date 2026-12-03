@@ -18,6 +18,10 @@
 # prompt is started through rcagent (the VM's video BIOS fault,
 # docs/environment.md 5.7: romguard.py must be running, which
 # run-win98.sh sees to; nothing here holds the monitor socket).
+# GLDOSBOX_PICTURE=1: a capture of the card's output (capshot.py, through
+# capd) at each step into $OUT/gl-dosbox-LABEL.png: gl (gldemo before the
+# prompt), open, each switch, after (gldemo in front again); a capture
+# without a picture is reported, not judged.
 . "$(dirname "$0")/vm.conf"
 cd "$REPO" || exit 1
 N=${1:-3}
@@ -26,10 +30,21 @@ mkdir -p "$OUT"
 T=$OUT/gl-dosbox.txt
 : > "$T"
 rc=0
+PIC=${GLDOSBOX_PICTURE:-0}
+shot() {    # shot LABEL: a capture with a picture, retried for 20 s
+  [ "$PIC" = 1 ] || return 0
+  i=0
+  while [ $i -lt 10 ]; do
+    python3 tools/vm/capshot.py "$OUT/gl-dosbox-$1.png" >/dev/null 2>&1 && return 0
+    sleep 2; i=$((i+1))
+  done
+  echo "$1: capture: no signal" | tee -a "$T"
+}
 pgrep -f romguard.py >/dev/null || echo "gl-dosbox.sh: romguard.py is not running: the second Alt+Enter may fault (docs/environment.md 4.5)" | tee -a "$T"
 D0=$(wc -l < "$DEBUGCON"); S0=$(wc -l < "$SERIAL")
-GLRUN_NOWAIT=1 tools/vm/glrun.sh gldemo always interval=0 400x300 at=560,400 secs=$((40 + N * 24)) >/dev/null || { echo "gl-dosbox.sh: gldemo did not start"; exit 1; }
+GLRUN_NOWAIT=1 tools/vm/glrun.sh gldemo always interval=0 400x300 at=560,400 secs=$((40 + N * 24 + PIC * (8 + N * 4))) >/dev/null || { echo "gl-dosbox.sh: gldemo did not start"; exit 1; }
 sleep 4
+shot gl
 count() { tail -n +$(($1+1)) "$DEBUGCON" | grep -a -c "$2"; }
 state() {   # state LABEL DEBUGCON-LINE-BEFORE: what the driver logged since
   lost=$(count "$2" "gl: window .*: screen generation .*: not Windows'")
@@ -43,6 +58,7 @@ $R run command.com >/dev/null || { echo "gl-dosbox.sh: rcagent did not start com
 sleep 8
 $R type --vxd 'echo start\n' >/dev/null 2>&1; sleep 1
 state open "$D"
+shot open
 full=$(count "$D" "^SwitchToBgnd")       # 1: the prompt opened full screen (Windows remembers)
 dropped=0
 for k in $(seq 1 "$N"); do
@@ -52,6 +68,7 @@ for k in $(seq 1 "$N"); do
     sleep 9
     $R type --vxd "echo switch $k$half\n" >/dev/null 2>&1; sleep 1
     state "$k$half" "$D"
+    shot "$k$half"
     if [ "$full" = 0 ]; then    # this switch went to full screen
       [ "$lost" -ge 1 ] || { echo "  FAILED: the driver did not see the display go" | tee -a "$T"; rc=1; }
       full=1
@@ -66,6 +83,7 @@ D=$(wc -l < "$DEBUGCON")
 $R type --vxd 'exit\n' >/dev/null 2>&1; sleep 10
 $R focus gldemo >/dev/null 2>&1; sleep 5
 ok=$(count "$D" "^gldemo: ok")
+shot after
 $R keys esc >/dev/null 2>&1; sleep 3
 tail -n +$((D0+1)) "$DEBUGCON" > "$OUT/gl-dosbox.debugcon"
 tail -n +$((S0+1)) "$SERIAL" > "$OUT/gl-dosbox.serial"

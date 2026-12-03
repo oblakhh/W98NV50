@@ -43,7 +43,8 @@ SETTLE = 2              # polls without a change before a restore
 
 
 def log(msg):
-    sys.stderr.write("romguard: %s %s\n" % (time.strftime("%H:%M:%S"), msg))
+    t = time.time()
+    sys.stderr.write("romguard: %s.%03d %s\n" % (time.strftime("%H:%M:%S", time.localtime(t)), int(t * 1000) % 1000, msg))
     sys.stderr.flush()
 
 
