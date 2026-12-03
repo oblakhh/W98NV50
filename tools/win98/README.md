@@ -49,7 +49,7 @@ only.
 | `xmmtest/` | SSE state across task switches (exit code 0 = all good) | yes |
 | `dispprobe/` | where the VBE display start lives and how vertical blank looks (registers around VBE 4F07, the line counter, port 3DA); answered for the VM's VBIOS, in the kit for a PC's | yes |
 | `inputtest/` | what DirectInput 5 and the window messages receive: a window plus a DirectInput keyboard and mouse (exclusive foreground by default, `/kbd` and `/mouse ex\|nonex\|off`), every key (DIK = scan code), mouse delta and button, the window's messages and the cursor position for N seconds (default 30), to the log and `C:\INPUTTEST.LOG`; DINPUT.DLL bound at run time. The check of rcagent's input VxD rcinput.vxd | as `INPTEST.EXE` in `out/bench` only |
-| `nvlog/` | the VxD's log ring into a file (below) | yes |
+| `nvlog/` | the VxD's log ring into a file, after the driver's record of the last start (below) | yes |
 | `nvset/` | the driver's settings from the command line (below) | yes |
 | `iniset/` | one key of an INI file (SYSTEM.INI `[display]` for a test boot) | |
 | `regpeek/` | `REGPEEK ADDR[xN] ...`: card registers through the installed nv50core.vxd's read-only REG_PEEK, each once or N times 1 ms apart, to the console and appended to `C:\REGPEEK.TXT`; for the display engine while a full-screen DOS box or a game owns the screen | yes |
@@ -78,7 +78,13 @@ their own repository (docs/tools.md "Remote control");
   (it gives a hidden console up at once so Windows' shutdown is not held
   up, docs/environment.md 5.9); `nvlog /clear` empties the ring. In the
   VM it shows the VxD's own lines (COM1's, with time stamps); nv50.drv's
-  and nv50hal.dll's join them with `LogTo` 3.
+  and nv50hal.dll's join them with `LogTo` 3. The file starts with the
+  driver's record of the last start, read from the registry (the last
+  report, the last failed one, the failures in a row, the last good
+  start's mode, the repair: `vxd/design.md` 6), so after a failed start
+  the next boot's nvlog has its reason. Where the VxD does not run (a
+  boot on vga.drv without the driver's VxD) the file holds that record
+  alone.
 - **nvset**: the driver's settings through nv50core.vxd (SETTINGS_GET /
   SETTINGS_SET, api.h), what the GeForce tab's Apply does: `nvset`
   prints them; `vsync app|on|off`, `fps N|none` (15..200 in steps of

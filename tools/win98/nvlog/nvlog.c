@@ -24,9 +24,15 @@
  * the VxD loaded. Lines in [E] [W] [I] [D] are the VxD's own, "nv50drv:"
  * nv50.drv's, "nv50hal:" nv50hal.dll's.
  *
+ * The file starts with the driver's record of the last start, read from the
+ * registry (StartLast, StartFail, StartFails, StartGood, StartRepair:
+ * vxd/design.md 6), also in a
+ * boot without the VxD (after a failed start), where it is all the file
+ * holds.
+ *
  * Exit code 0 when the ring was read, 1 when the VxD could not be reached
- * or has no ring, 2 for a usage error. CRT-free like nvset: kernel32 and
- * user32 only.
+ * or has no ring, 2 for a usage error. CRT-free like nvset: kernel32,
+ * user32 and advapi32 (the registry) only.
  */
 #include <windows.h>
 #include "nv50core/api.h"
@@ -319,6 +325,56 @@ static BOOL write_read(HANDLE f, const struct nv50_log_read_out *o, BOOL echo)
     return put(f, obuf, n);
 }
 
+/* The driver's record of the last start (HKLM\Software\nvlegacy\nv50,
+ * written by nv50core.vxd from nv50.drv's start report; vxd/design.md 6),
+ * read through the registry: it is there whether or not the VxD runs in
+ * this boot (after a failed start Windows may run vga.drv). CR LF lines
+ * into buf. */
+static void start_record(char *buf, DWORD max)
+{
+    char val[256], line[400];
+    HKEY k;
+    DWORD type, n, d = 0, r = 0;
+
+    buf[0] = 0;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\nvlegacy\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) {
+        lstrcpynA(buf, "nvlog: no HKLM\\Software\\nvlegacy\\nv50 in the registry: no start recorded\r\n", max);
+        return;
+    }
+    n = sizeof val - 1;
+    if (RegQueryValueExA(k, "StartLast", NULL, &type, (BYTE *)val, &n) == ERROR_SUCCESS && type == REG_SZ) {
+        val[n] = 0;
+        wsprintfA(line, "nvlog: the last start (registry, nv50.drv's report): %s\r\n", val);
+    } else {
+        lstrcpyA(line, "nvlog: the last start: none recorded (no start since this driver was installed)\r\n");
+    }
+    lstrcatA(buf, line);
+    n = sizeof d;
+    if (RegQueryValueExA(k, "StartFails", NULL, &type, (BYTE *)&d, &n) == ERROR_SUCCESS && type == REG_DWORD) {
+        wsprintfA(line, "nvlog: StartFails %lu (starts that failed in a row; 0: the last start was good)\r\n", d);
+        if ((DWORD)lstrlenA(buf) + (DWORD)lstrlenA(line) < max) lstrcatA(buf, line);
+    }
+    n = sizeof val - 1;
+    if (RegQueryValueExA(k, "StartFail", NULL, &type, (BYTE *)val, &n) == ERROR_SUCCESS && type == REG_SZ) {
+        val[n] = 0;
+        wsprintfA(line, "nvlog: the last failed start%s: %s\r\n", d ? "" : " (a good one came after it)", val);
+        if ((DWORD)lstrlenA(buf) + (DWORD)lstrlenA(line) < max) lstrcatA(buf, line);
+    }
+    n = sizeof val - 1;
+    if (RegQueryValueExA(k, "StartGood", NULL, &type, (BYTE *)val, &n) == ERROR_SUCCESS && type == REG_SZ) {
+        val[n] = 0;
+        wsprintfA(line, "nvlog: StartGood %s (width, height, bits: the desktop of the last good start)\r\n", val);
+        if ((DWORD)lstrlenA(buf) + (DWORD)lstrlenA(line) < max) lstrcatA(buf, line);
+    }
+    n = sizeof r;
+    if (RegQueryValueExA(k, "StartRepair", NULL, &type, (BYTE *)&r, &n) == ERROR_SUCCESS && type == REG_DWORD && r) {
+        wsprintfA(line, "nvlog: StartRepair %lu (the driver put Windows' display settings back once for these failed "
+                  "starts; not again before a good start)\r\n", r);
+        if ((DWORD)lstrlenA(buf) + (DWORD)lstrlenA(line) < max) lstrcatA(buf, line);
+    }
+    RegCloseKey(k);
+}
+
 /* the file name with the extension .N */
 static void gen_name(const char *path, int n, char *out)
 {
@@ -356,6 +412,7 @@ void __stdcall start(void)
 {
     static char line[1024];
     static char msg[1024 + MAX_PATH];
+    static char rec[1400];
     char *argv[8], old[MAX_PATH], tbuf[64];
     const char *path = "C:\\NVLOG.TXT";
     struct nv50_info info;
@@ -380,12 +437,30 @@ void __stdcall start(void)
     }
 
     if (follow) follow_prepare();
+    start_record(rec, sizeof rec);
+    GetLocalTime(&st);
     h = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) {
+        e = GetLastError();
         say("nvlog: cannot open %s (error %lu): nv50core.vxd is not loaded (is the nvlegacy driver installed and "
-            "this the boot it was installed for?)", NV50CORE_DEVICE_NAME, GetLastError());
-        if (!quiet && !follow && !clear)
-            MessageBoxA(NULL, "nv50core.vxd is not loaded: no driver log to read.", "nvlog", MB_OK | MB_ICONSTOP);
+            "this the boot it was installed for?)", NV50CORE_DEVICE_NAME, e);
+        out_console(rec, (DWORD)lstrlenA(rec));
+        if (clear) ExitProcess(1);
+        /* the file all the same: the start record is what is left of a
+         * boot whose start failed */
+        rotate(path, old);
+        f = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (f != INVALID_HANDLE_VALUE) {
+            put_line(f, "nvlog: " NVLEGACY_NAME_STR " driver log, read %04u-%02u-%02u %02u:%02u:%02u by nvlog "
+                     NVLEGACY_VERSION_STR, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+            put(f, rec, (DWORD)lstrlenA(rec));
+            put_line(f, "nvlog: nv50core.vxd is not loaded in this boot (error %lu): this boot has no driver log", e);
+            CloseHandle(f);
+        }
+        if (!quiet && !follow) {
+            wsprintfA(msg, "nv50core.vxd is not loaded: no driver log of this boot.\n\n%s\nWritten to %s.", rec, path);
+            MessageBoxA(NULL, msg, "nvlog", MB_OK | MB_ICONSTOP);
+        }
         ExitProcess(1);
     }
     ZeroMemory(&info, sizeof info);
@@ -422,7 +497,6 @@ void __stdcall start(void)
         if (!quiet && !follow) MessageBoxA(NULL, "Cannot create the log file (see the console).", "nvlog", MB_OK | MB_ICONSTOP);
         ExitProcess(1);
     }
-    GetLocalTime(&st);
     put_line(f, "nvlog: " NVLEGACY_NAME_STR " driver log, read %04u-%02u-%02u %02u:%02u:%02u%s by nvlog " NVLEGACY_VERSION_STR, st.wYear, st.wMonth, st.wDay,
              st.wHour, st.wMinute, st.wSecond, follow ? " (following)" : "");
     put_line(f, "nvlog: nv50core.vxd API %lu, chipset %lx, VRAM %lu MB; ring %lu KB, %lu lines since the VxD loaded, "
@@ -432,6 +506,7 @@ void __stdcall start(void)
              "debugcon", (DWORD)o->logto, o->logto ? "registry" : "automatic",
              targets_text(o->targets & (NV50_LOGT_PORT | NV50_LOGT_RING | NV50_LOGT_COM1), tbuf),
              (o->targets & NV50_LOGT_VXD_COM1) ? " and COM1" : "", (o->targets & NV50_LOGT_DEBUGCON) ? "is" : "is not");
+    put(f, rec, (DWORD)lstrlenA(rec));
     put_line(f, "nvlog: time stamps are seconds since the VxD loaded; [E] [W] [I] [D] lines are the VxD's");
     if (follow) say("nvlog: writing %s; new lines follow here. Ctrl+C, closing the window or Windows' shutdown stops.", path);
 
