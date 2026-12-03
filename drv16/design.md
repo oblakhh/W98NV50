@@ -302,6 +302,10 @@ lines).
   pointer. The build runs `tools/gen/check_ne.py check --min-expver 4.0`
   on nv50.drv after `w9xfix.py expver`; `make watcom-check` keeps the
   toolchain fact under test (`docs/toolchain.md` "16-bit NE fixups").
+- **A version string of an even length ends in an explicit `"\0"`**
+  (`res/display.rcv`, `res/nv50.rc`): wrc drops the NUL of such a string
+  and Windows then finds no version in nv50.drv; check_ne fails the build
+  on it (`docs/toolchain.md` "16-bit version resources").
 - **`pb.h` in the 16-bit small model has near pointers**: the GDI
   pushbuffer is written through far pointers (`PB_FAR`), each region one
   64 KiB selector (`docs/toolchain.md` "The 16-bit headers").

@@ -18,7 +18,7 @@ The targets that run them and what each proves are in
 | `check_portable.py` | the Watcom subset by regex, plus the core-only rules (no C library, no floating point); no Watcom needed | `make test` | |
 | `check_version.py` | the release version: `core/include/nv50core/version.h` against itself, the INF's `DriverVer` and `Provider`, the version resources' product names and the top of the four user documents (docs/build.md "The version") | `make test` | |
 | `check_imports.py` | PE import audit against the Win98 SE export lists (`tools/win98/exports/win98se/`); `exports` makes the lists | every MinGW binary's build, `make mingw-check` | |
-| `check_ne.py check\|dump` | NE audit: dangling segment fixups, module indexes, fixup chains, entry table, the expected Windows version | `nv50.drv`, the Win16 tools | |
+| `check_ne.py check\|dump` | NE audit: dangling segment fixups, module indexes, fixup chains, entry table, the version resource's lengths, the expected Windows version | `nv50.drv`, the Win16 tools | |
 | `w9xfix.py vxd\|check-vxd\|expver\|shared\|check-shared` | post-link fixes that replace vmdisp9x's fixlink: LE objects executable with relocation base 0, the NE expected version, PE sections shared | the VxD, nv50.drv, the HAL | |
 | `check_headers.py` | `make gen-check`: seven checks of the generated register headers against Mesa's rnndb headers, nouveau constants, envytools' librnn and lookup | `make gen-check` | `ref/`, the envytools build |
 | `rnnwalk.c` | an independent oracle over envytools' librnn (full-set equality with the generated headers) | gen-check step 4 | the envytools build |

@@ -19,6 +19,8 @@ Subcommands:
                      - a fixup chain that leaves its segment or loops
                      - an entry-table entry for a segment that does not exist
                      - segment data or fixup records outside the file
+                     - a version resource whose block lengths do not match
+                       its data (Explorer then shows no Version tab)
                    --min-expver M.N also fails a lower expected Windows
                    version (vmdisp9x sets 4.0 with fixlink -40).
 
@@ -50,8 +52,8 @@ class NE:
             raise NEError("no NE header")
         h = struct.unpack_from("<BBHHIHHHHIIHHHHHHHHIHHHBBHHHH", d, self.ne + 2)
         (self.linkver, _rev, self.enttab, self.entlen, _crc, self.flags, self.autodata, self.heap,
-         self.stack, self.csip, self.sssp, self.nseg, self.nmod, _nrnamsz, self.segtab, _rsrctab,
-         _resntab, self.modtab, self.imptab, _nrestab, _nmovent, self.align, _nres, self.os,
+         self.stack, self.csip, self.sssp, self.nseg, self.nmod, _nrnamsz, self.segtab, self.rsrctab,
+         self.resntab, self.modtab, self.imptab, _nrestab, _nmovent, self.align, _nres, self.os,
          self.flags2, _gangoff, _ganglen, _swaparea, self.expver) = h
         if self.align == 0:
             self.align = 9
@@ -108,8 +110,71 @@ class NE:
             return kind, "%s!name@%#x" % (self.mods[a - 1] if 0 < a <= self.nmod else "?mod%d" % a, b)
         return kind, "os%d" % a
 
-    def problems(self, min_expver=None):
+    def resource(self, rtype, rid):
+        """(file offset, length) of resource rtype/rid (numeric, high bit set), or None."""
+        d, p = self.d, self.ne + self.rsrctab
+        if self.rsrctab == self.resntab:
+            return None
+        shift, = struct.unpack_from("<H", d, p)
+        p += 2
+        while p + 8 <= len(d):
+            t, n = struct.unpack_from("<HH", d, p)
+            if t == 0:
+                break
+            p += 8
+            for k in range(n):
+                off, ln, _fl, i = struct.unpack_from("<HHHH", d, p + 12 * k)
+                if t == rtype and i == rid:
+                    return off << shift, ln << shift
+            p += 12 * n
+        return None
+
+    def version_problems(self):
+        """The Win16 VERSIONINFO (RT_VERSION 1): every block inside its parent,
+        the children filling it, every string value ending in its NUL. Open
+        Watcom's wrc writes a string value rounded down to an even byte count
+        while its wValueLength counts the NUL, so a string of an even number
+        of characters loses its NUL and every block after it sits where the
+        lengths do not say: VERSION.DLL then finds nothing and Explorer shows
+        no Version tab (drv16/res/display.rcv)."""
+        r = self.resource(0x8010, 0x8001)
+        if r is None:
+            return []
+        d, base, size = self.d, r[0], r[1]
         out = []
+
+        def walk(o, end, path, depth):
+            while o < end:
+                if o + 4 > end:
+                    out.append(f"version resource: {path}: {end - o} stray bytes")
+                    return
+                ln, vl = struct.unpack_from("<HH", d, o)
+                z = d.find(b"\0", o + 4, o + ln if ln else end)
+                if ln < 5 or o + ln > end or z < 0:
+                    out.append(f"version resource: {path}: a block at +{o - base} of length {ln} "
+                               f"does not fit in {end - o} bytes")
+                    return
+                key = d[o + 4:z].decode("latin-1")
+                v = base + ((z + 1 - base + 3) & ~3)
+                if depth == 0:
+                    walk(base + ((v + vl - base + 3) & ~3), o + ln, key, 1)
+                elif key in ("StringFileInfo", "VarFileInfo") or (depth == 2 and path == "StringFileInfo"):
+                    walk(v, o + ln, path + "\\" + key if depth > 1 else key, depth + 1)
+                elif path.startswith("StringFileInfo") and (vl == 0 or v + vl > o + ln or d[v + vl - 1] != 0):
+                    out.append(f"version resource: {path}\\{key}: the value's {vl} bytes do not end in its NUL "
+                               "(wrc: a string of an even length needs an explicit \"\\0\")")
+                o += (ln + 3) & ~3
+                if depth == 0:
+                    return
+
+        root, = struct.unpack_from("<H", d, base)
+        if root > size:
+            out.append(f"version resource: VS_VERSION_INFO says {root} bytes, the resource has {size}")
+        walk(base, min(base + root, len(d)), "", 0)
+        return out
+
+    def problems(self, min_expver=None):
+        out = self.version_problems()
         for s in self.segs:
             if s["file"] and s["file"] + s["len"] > len(self.d):
                 out.append(f"segment {s['num']}: data {s['file']:#x}+{s['len']:#x} beyond end of file")

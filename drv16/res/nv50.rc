@@ -7,7 +7,7 @@
 
 #include "windows.h"
 
-#define VER_ORIGINALFILENAME_STR "nv50.drv"
+#define VER_ORIGINALFILENAME_STR "nv50.drv\0"   /* even length: see display.rcv */
 
 #include "display.rcv"
 

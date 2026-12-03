@@ -15,8 +15,8 @@ Contents: Versions; vmdisp9x builds unchanged; vmhal9x (the HAL
 template) builds with MinGW; Open Watcom: the portable subset, with
 evidence (Warnings are errors for core/ and pushbuf/); api.h ABI: one
 layout under four compilers; The 16-bit headers; nv50core.vxd: build
-recipe that loads; 16-bit inline assembly; 16-bit NE fixups; 16-bit code
-that talks to the GPU; 16-bit driver logging; MinGW DLL recipe and import
+recipe that loads; 16-bit inline assembly; 16-bit NE fixups; 16-bit
+version resources; 16-bit code that talks to the GPU; 16-bit driver logging; MinGW DLL recipe and import
 findings (Import audit tool); Structured-exception frames without
 `__try`; Settled questions; SSE2.
 
@@ -381,6 +381,27 @@ Rules for drv16:
   `__segname` one and pass the far-function one. If a Watcom update stops
   emitting the dangling fixup, that step fails and this section needs
   revising.
+
+## 16-bit version resources
+
+**Open Watcom's wrc writes a string value of a 16-bit VERSIONINFO
+rounded down to an even number of bytes, while the value's length counts
+the NUL** (`wrc -bt=windows`, the snapshot of "Versions"). A string of
+an even number of characters therefore loses its NUL, the block's length
+says 4 bytes more than its data, and every block after it sits where
+the lengths do not say. Windows 98's VERSION.DLL then finds no version:
+Explorer shows no Version tab for the file and dxdiag's "Driver Version"
+is empty (nv50.drv 0.9.0 with "nv50.drv" as OriginalFilename and an
+explicit `"\0"` after "nv50-legacy", the reference VM, 2026-12-03).
+Windows' own FRAMEBUF.DRV, built with Microsoft's rc, shows its tab.
+
+Rules for drv16: a string of an even number of characters gets an
+explicit `"\0"`, one of an odd number none (`drv16/res/display.rcv`).
+`tools/gen/check_ne.py check` walks the version resource of every .drv
+the build makes and fails when a string value does not end in its NUL.
+With the rule kept, Explorer shows the Version tab and dxdiag shows
+"0.09.0000.0000" for 0.9.0.0 (its own format) (the reference VM,
+2026-12-03).
 
 ## 16-bit code that talks to the GPU (nv50.drv)
 

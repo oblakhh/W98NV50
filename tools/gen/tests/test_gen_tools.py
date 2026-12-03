@@ -41,10 +41,38 @@ def quiet_check(args):
         return check_imports.check(args)
 
 
-def make_ne(fixups=((2, 0, 2, 2, 0),), chain=0xFFFF, entry_seg=1, expver=0x400, **_):
+def vs_block(key, value=b"", kids=b"", vlen=None):
+    """A Win16 VERSIONINFO block: wLength, wValueLength, the key, the value
+    and the children, each 4-byte aligned from the block's start; `vlen`
+    other than len(value) makes wrc's defect (the length counts a NUL the
+    data lacks)."""
+    import struct
+    vl = len(value) if vlen is None else vlen
+    body = key + b"\0"
+    body += bytes(-(4 + len(body)) % 4) + value
+    size = 4 + len(body) + (vl - len(value))
+    if kids:
+        body += bytes(-(4 + len(body)) % 4) + kids
+        size = 4 + len(body)
+    blk = struct.pack("<HH", size, vl) + body
+    return blk + bytes(-len(blk) % 4)
+
+
+def version_resource(bad=False):
+    """A VERSIONINFO of two strings; bad: the first one's NUL missing as wrc
+    leaves a string of an even length."""
+    strs = (vs_block(b"OriginalFilename", b"nv50.drv", vlen=9) if bad else vs_block(b"OriginalFilename", b"nv50.drv\0")) \
+        + vs_block(b"ProductVersion", b"0.9.0\0")
+    sfi = vs_block(b"StringFileInfo", kids=vs_block(b"040904E4", kids=strs))
+    vfi = vs_block(b"VarFileInfo", kids=vs_block(b"Translation", b"\x09\x04\xe4\x04"))
+    return vs_block(b"VS_VERSION_INFO", bytes(52), sfi + vfi)
+
+
+def make_ne(fixups=((2, 0, 2, 2, 0),), chain=0xFFFF, entry_seg=1, expver=0x400, version=None, **_):
     """A two-segment NE module importing KERNEL: segment 1 (16 bytes of code,
     its fixups, the word at offset 2 = `chain`), segment 2 (16 bytes of data),
-    one movable entry point into `entry_seg`."""
+    one movable entry point into `entry_seg`; with `version` (bytes) a
+    resource table with that RT_VERSION resource after the segments."""
     import struct
     mods = [b"KERNEL"]
     segtab, modtab = 0x40, 0x40 + 16
@@ -57,8 +85,12 @@ def make_ne(fixups=((2, 0, 2, 2, 0),), chain=0xFFFF, entry_seg=1, expver=0x400, 
     rel = struct.pack("<H", len(fixups)) + b"".join(struct.pack("<BBHHH", *f) for f in fixups)
     pos1 = (0x40 + enttab + len(ent) + 15) & ~15
     pos2 = (pos1 + len(code) + len(rel) + 15) & ~15
+    pos3 = pos2 + 16
+    rsrctab = enttab
+    if version is not None:
+        rsrctab = pos3 + len(version) - 0x40
     hdr = b"NE" + struct.pack("<BBHHIHHHHIIHHHHHHHHIHHHBBHHHH", 5, 10, enttab, len(ent), 0, 0x8301, 2, 0x400, 0,
-                              0x00010000, 0, 2, len(mods), 0, segtab, enttab, enttab, modtab, imptab, 0, 1, 4,
+                              0x00010000, 0, 2, len(mods), 0, segtab, rsrctab, enttab, modtab, imptab, 0, 1, 4,
                               0, 2, 8, 0, 0, 0, expver)
     segs = struct.pack("<HHHH", pos1 >> 4, 16, 0x0170, 16) + struct.pack("<HHHH", pos2 >> 4, 16, 0x0071, 16)
     mz = bytearray(0x40)
@@ -67,6 +99,9 @@ def make_ne(fixups=((2, 0, 2, 2, 0),), chain=0xFFFF, entry_seg=1, expver=0x400, 
     out = bytearray(mz + hdr + segs + struct.pack("<H", 1) + imp + ent)
     out += bytes(pos1 - len(out)) + code + rel
     out += bytes(pos2 - len(out)) + bytes(16)
+    if version is not None:     # alignment shift 2; type 0x8010 id 0x8001; then the end of the table
+        out += version + struct.pack("<HHHI", 2, 0x8010, 1, 0) \
+            + struct.pack("<HHHHI", pos3 >> 2, (len(version) + 3) >> 2, 0x30, 0x8001, 0) + struct.pack("<H", 0)
     return bytes(out)
 
 
@@ -255,6 +290,11 @@ with tempfile.TemporaryDirectory() as td:
     expect(probs == [], f"additive fixup followed as a chain: {probs}")
     probs = ne_problems("entry", entry_seg=5)
     expect(len(probs) == 1 and "entry @1: segment 5" in probs[0], f"entry into missing segment: {probs}")
+    probs = ne_problems("version", version=version_resource())
+    expect(probs == [], f"a sound version resource reported: {probs}")
+    probs = ne_problems("badversion", version=version_resource(bad=True))
+    expect(len(probs) >= 1 and "OriginalFilename: the value's 9 bytes do not end in its NUL" in probs[0],
+           f"wrc's missing NUL: {probs}")
     probs = ne_problems("expver", expver=0x30A)
     expect(len(probs) == 1 and "expected Windows version 3.10" in probs[0], f"expver: {probs}")
     with contextlib.redirect_stdout(io.StringIO()):
