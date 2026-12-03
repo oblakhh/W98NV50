@@ -233,6 +233,7 @@ BOOL  d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4]);
 void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg);
 void d3dtex_forget(SURFREC *r);
 void d3dtex_reset(void);
+void d3ddraw_vp_cleared(void);          /* draw.c: a Clear set VIEWPORT_HORIZ (hw.c d3dhw_clear) */
 void d3ddraw_cb_reset(void);            /* draw.c: the constant buffers are new memory (d3dhw_ready) */
 void d3dtex_unbind(void);
 void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b);

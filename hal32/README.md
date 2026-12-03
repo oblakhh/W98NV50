@@ -54,7 +54,7 @@ is in `docs/architecture.md` (sections 5 to 7).
 | `d3d/texture.c`, `d3d/texmap.h` | texture copies, uploads, TIC slots, the TSC cache, bindings; the formats and sampler states as `pushbuf/g3d_tex` descriptions |
 | `d3d/shadow.c` | render-target shadows, multisampled shadows and their resolve, Z companions, the 16-bit Z buffer's twin |
 | `d3d/zpass.c` | the 16-bit Z lock's conversion pass on the card |
-| `d3d/hw.c` | the 3D context's buffers and the framebuffer binding |
+| `d3d/hw.c` | the 3D context's buffers, the framebuffer binding, clears |
 | `d3d/shader.c` | DX8 vertex and pixel shader tokens |
 | `d3d/legacy.c`, `d3d/legacy.h` | DX5/DX6 texture render states mapped to stage 0 |
 | `d3d/d3d.h` | the Direct3D part's internals, PsDebug's bits |

@@ -246,6 +246,7 @@ static struct {
     u64 b_gpu[D3D_MAX_STREAMS];
     BOOL d2_init;
     BOOL vp_rhw;                        /* the viewport as emitted is for XYZRHW vertices */
+    BOOL vp_cleared;                    /* a Clear wrote VIEWPORT_HORIZ (d3ddraw_vp_cleared) */
     DWORD pcmap[8];                     /* the bound programs' POINT_COORD_REPLACE_MAP (sh_nv50_linkage) */
     POINTST pt;                         /* the point state as emitted (point_state) */
     BOOL pt_known;                      /* pt is what the channel has (not since g3d_init) */
@@ -623,6 +624,13 @@ static BOOL cb_known[4];                /* cb_shadow[buf] is the whole bound buf
 static const DWORD cb_size[4] = { G3D_CB_VS_USER_SIZE / 4, G3D_CB_FS_USER_SIZE / 4, G3D_CB_AUX_SIZE / 4,
                                   G3D_CB_AUX_SIZE / 4 };
 SASSERT(G3D_CB_VS_USER == 0 && G3D_CB_FS_USER == 1 && G3D_CB_FS_AUX == 2 && G3D_CB_VS_AUX == 3, cb_order);
+
+/* d3dhw_clear wrote VIEWPORT_HORIZ with its context's viewport: the next
+ * draw emits its own again */
+void d3ddraw_vp_cleared(void)
+{
+    st.vp_cleared = TRUE;
+}
 
 void d3ddraw_cb_reset(void)
 {
@@ -1421,6 +1429,10 @@ static BOOL prepare(D3DCTX *c, BOOL points)
         st.vp = st.fp = NULL;
         st.vtx_gen = 0;
         d3dhw_fb_changed = FALSE;
+    }
+    if (st.vp_cleared) {                /* VIEWPORT_HORIZ may be another context's viewport */
+        c->dirty |= D3DDIRTY_VIEWPORT;
+        st.vp_cleared = FALSE;
     }
     if ((!call.lay.pos.present && !call.lay.vreg_mask) || !call.count) return FALSE;
     {

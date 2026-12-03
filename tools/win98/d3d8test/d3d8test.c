@@ -427,6 +427,40 @@ static void scene_points_lines(void)
     want_rect(10, 60, 70, 61, 0x00FFFFFF);
 }
 
+/* Clears in two viewports, each after drawing in the other, as the DX8.1
+ * SDK's Cull draws its two views: left half (clear, a rectangle), right
+ * half (clear, a rectangle), left half again. The HAL's clear rectangle is
+ * also bounded by VIEWPORT_HORIZ(0) (hal32/design.md 16, "Clears"): with
+ * the last draw's viewport there, the right half kept the scene's grey and
+ * the left half the first clear's red */
+static void scene_vp_clear(void)
+{
+    D3DVIEWPORT8 vp;
+    TLV l[6];
+    IDirect3DDevice8_SetVertexShader(g_dev, TLV_FVF);
+    vp.X = 0; vp.Y = 0; vp.Width = W / 2; vp.Height = H; vp.MinZ = 0.0f; vp.MaxZ = 1.0f;
+    IDirect3DDevice8_SetViewport(g_dev, &vp);
+    IDirect3DDevice8_Clear(g_dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0x00800000, 1.0f, 0);
+    rect_list(l, 8, 8, 40, 30, 0x00FF0000);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, l, sizeof(TLV));
+    vp.X = W / 2;
+    IDirect3DDevice8_SetViewport(g_dev, &vp);
+    IDirect3DDevice8_Clear(g_dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0x00008000, 1.0f, 0);
+    rect_list(l, 72, 70, 120, 100, 0x000000FF);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, l, sizeof(TLV));
+    vp.X = 0;
+    IDirect3DDevice8_SetViewport(g_dev, &vp);
+    IDirect3DDevice8_Clear(g_dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0x00404040, 1.0f, 0);
+    rect_list(l, 8, 40, 50, 60, 0x00FFFF00);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, l, sizeof(TLV));
+    vp.Width = W;                       /* the whole target again for the next scene */
+    IDirect3DDevice8_SetViewport(g_dev, &vp);
+    want_fill(0x00404040);
+    want_rect(W / 2, 0, W, H, 0x00008000);
+    want_rect(72, 70, 120, 100, 0x000000FF);
+    want_rect(8, 40, 50, 60, 0x00FFFF00);
+}
+
 /* the depth test on the D16 buffer: far red, near blue over its right
  * half, then green between them over both: green shows over red only */
 static void scene_depth(void)
@@ -3745,6 +3779,7 @@ static void tests(void)
         0);
     run(scene_points_lines, "points, lines, a line strip", 0);
     run(scene_depth, "depth test LESS on D16", 0);
+    run(scene_vp_clear, "Clear in each half's viewport after drawing in the other half (Cull's two views)", 0);
     {
         D3DCAPS8 zc;
         HRESULT hz = IDirect3DDevice8_CreateDepthStencilSurface(g_dev, W, H, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, &g_z24);

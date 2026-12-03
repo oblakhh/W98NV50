@@ -495,3 +495,7 @@ TA6 measured the cost (`docs/compat.md` "Transparency antialiasing").
   until 2026-12-03: its x and y cut at the viewport's edges ran through
   the first row's and column's pixel centres under D3D's half pixel
   (design.md 15, "The screen's edges").
+- **Clears bounded by the last draw's viewport** (`VIEWPORT_HORIZ(0)`
+  left as `emit_viewport` wrote it), until 2026-12-03: a Clear in one
+  viewport after draws in another cleared nothing (design.md 16,
+  "Clears").

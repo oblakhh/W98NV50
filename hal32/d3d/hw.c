@@ -13,6 +13,7 @@
 #include "d3d/d3d.h"
 #include "g3d.h"
 #include "msaa.h"
+#include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
 
 #define NBUF 6                          /* code, tls, stack, txc, cb, vertex ring */
@@ -267,6 +268,23 @@ void d3dhw_clear(D3DCTX *c, DWORD flags, DWORD color, float z, DWORD stencil, co
          * mask is the draws'; d3d8test's mask scenes clear between masks) */
         g3d_sample_mask(chan_pb(), 0xFFFF);
         c->dirty |= D3DDIRTY_RS;
+    }
+    {
+        /* the clear rectangle is also bounded by VIEWPORT_HORIZ(0)
+         * (CLEAR_RECT_VIEWPORT, g3d.h), which holds the viewport the last
+         * draw emitted: this context's viewport now instead, as draw.c
+         * emit_viewport computes it. A Clear in one viewport after draws in
+         * another (the DX8.1 SDK's Cull: left half, right half) otherwise
+         * clears nothing (hal32/design.md 16, "Clears") */
+        struct pb *p = chan_pb();
+        DWORD x = c->vx, y = c->vy, w = c->vw ? c->vw : rt->width, h = c->vh ? c->vh : rt->height;
+        if (x + w > rt->width) w = rt->width > x ? rt->width - x : 0;
+        if (y + h > rt->height) h = rt->height > y ? rt->height - y : 0;
+        pb_space(p, 4);
+        pb_begin(p, NV50_SUBCH_3D, NV50_3D_VIEWPORT_HORIZ(0), 2);
+        pb_push(p, x | w << 16);
+        pb_push(p, y | h << 16);
+        d3ddraw_vp_cleared();
     }
     rgba[0] = (float)((color >> 16) & 0xFF) / 255.0f;
     rgba[1] = (float)((color >> 8) & 0xFF) / 255.0f;

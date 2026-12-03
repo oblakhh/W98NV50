@@ -1018,6 +1018,18 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   not offered. The runtimes send clears and render-target changes of every
   interface as tokens; the Clear, Clear2 and SetRenderTarget callbacks are
   registered but never called (`d3dtest entries`, 2026-11-17).
+- **Clears** (`d3d/hw.c d3dhw_clear`, `pushbuf/g3d.c g3d_clear`): each
+  rectangle through `SCREEN_SCISSOR`. The hardware also bounds the clear
+  by viewport 0 (`CLEAR_FLAGS` `CLEAR_RECT_VIEWPORT`, `g3d_init`), and
+  `VIEWPORT_HORIZ(0)` is the viewport the last draw emitted, so a Clear
+  first writes the clearing context's own viewport there (as
+  `emit_viewport` computes it) and the next draw emits its viewport again
+  (`d3ddraw_vp_cleared`). Without that a Clear in one viewport after
+  draws in another cleared nothing: the DX8.1 SDK's Cull, whose two
+  views are the target's halves, showed stale memory in its right view
+  and never cleared its left one, and `d3d8test`'s scene of a Clear in
+  each half after drawing in the other failed on 14104 pixels (the
+  reference VM, card B, 2026-12-03; 0 since).
 - **Per draw** (`d3d/draw.c`): bind the framebuffer (`d3dhw_bind`: the
   shadow and the Z buffer or its companion, the linear side copied in if
   newer); bring the textures up to date; pick the programs (fixed-function
