@@ -258,14 +258,20 @@ only on your own network, and only when a developer asks for it.
 ## 8. When the display does not come up, and going back to VGA
 
 **Windows comes up in 640x480 with 16 colours.** When the driver fails
-to start once, Windows switches to its own 16-colour VGA driver
-(`vga.drv`, which the INF names for 16-colour mode) and **stays there at
-every later start**, even when the cause is gone. The driver is still
-installed. In that state:
+to start, Windows says "There is a problem with your display settings"
+and runs its own 16-colour VGA driver (`vga.drv`) for that start. The
+next start tries the driver again. If you answered the message with OK,
+then OK and Yes in Display Properties, Windows switched to 16 colours
+for good. The driver notices that at the next start and puts back the
+colours and resolution it last started with, once: that start runs the
+driver again. If the driver fails again right after that, Windows stays
+in 16 colours. The driver is still installed. In that state:
 
-1. First run `C:\NVLEGACY\NVLOG`: if the failure happened in this boot,
-   the log has it. (If nvlog says the VxD is not loaded, that boot's log
-   is gone.)
+1. First run `C:\NVLEGACY\NVLOG`: the top of its file says why the last
+   start failed (the driver keeps that in the registry, so it is there
+   in the next boot too). If the failure happened in this boot, the log
+   below has the details. (If nvlog says the VxD is not loaded, that
+   boot's log is gone.)
 2. Bring the driver back: Display Properties > Settings > Colors: **High
    Color (16 bit)** (True Color is not offered while VGA runs) > OK, and
    let Windows restart. Then pick True Color and the resolution you
@@ -278,9 +284,11 @@ installed. In that state:
    mode**. Safe mode always uses the plain VGA driver.
 2. In Safe mode, double-click `C:\NVLEGACY\VGAMODE.REG` and restart
    normally: Windows starts in 16-colour VGA, with nv50-legacy still
-   installed, so you can look around, run nvlog (the VxD should still
-   load and log at boot in this mode **(not sure)**) and come back with
-   Display Properties as above.
+   installed, so you can look around, run nvlog (the VxD still loads
+   and logs at boot in this mode: checked in a virtual machine, **not
+   sure** on a real PC) and come back with Display Properties as above.
+   If the driver's last start had failed, it puts its own mode back once
+   at that start (see above): then use `VGAMODE.REG` once more.
    - Without Safe mode: F8 > **"Command prompt only"**, then
      `cd \NVLEGACY` and `VGAMODE` (it imports `VGAMODE.REG` with the DOS
      registry editor; `NV50MODE` is the way back). **(not sure:** the DOS

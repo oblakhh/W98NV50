@@ -26,7 +26,7 @@ written and checked.
 | `dibcall.c`, `dibthunk.asm` | the DIB engine entry points the driver wraps (BitBlt, ExtTextOut, the cursor calls) |
 | `scrsw.c`, `sswhook.asm` | the screen switches of full-screen DOS boxes |
 | `nvvxd.c`, `nvvxd.h` | the call into nv50core.vxd's protected-mode API |
-| `dbgprint.c` | the log: port 0xE9 or the VxD's ring; the start report the VxD keeps in the registry |
+| `dbgprint.c` | the log (port 0xE9 or the VxD's ring) and the start report the VxD keeps in the registry |
 | `nv50drv.h` | state and functions shared by the sources; the private escapes |
 | `nv50.def` | the export ordinals GDI and USER call (vmdisp9x's list, `ValidateMode` 700 and `DDIGammaRamp` 32 included) |
 | `nv50.inf` | the installation: nv50.drv, nv50core.vxd as the display's mini-VDD, nv50hal.dll, nv50cpl.dll and its page registration, nv50gl.dll, the MODES list |
@@ -55,7 +55,7 @@ switch:
 - `DisplayRelease=1..3` is the release policy before the VBIOS gets the
   display (1 full, 2 leave, 3 fini; default 2);
 - `StartTest=1..3` makes every start fail on purpose (1 DriverInit, 2
-  Enable, 3 the API check; `docs/testing.md` 2.3).
+  Enable, 3 the API check, `docs/testing.md` 2.3).
 
 Every other setting (the display policy, vsync, frame limit, fan,
 anisotropy, FSAA) lives in nv50core.vxd's registry key and is changed with

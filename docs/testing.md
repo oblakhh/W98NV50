@@ -449,6 +449,12 @@ before the shell: QEMU's keys (`vmctl.py keys`) reach neither it nor a
 Start menu in that boot, rcagent's do (`rcremote keys ret` answers it),
 and `rcremote shutdown` ends the boot. `tools/vm/regsnap.sh` takes the
 registry and the INI files before and after each boot (the VM off).
+What to look for: nv50.drv's `start: FAILED ...` line, the VxD's
+`start: nv50.drv's start FAILED: ... (recorded: StartFails N)`, at the
+next boot the VxD's record at load and `nvlog`'s first lines (`the last
+failed start: ...`), and after the 16-colour answers the VxD's `start:
+REPAIR:` (the first failure) or `STAYS ON vga.drv` (the second in a
+row, `vxd/design.md` 6).
 
 **What to look for in the VxD's log in a DOS box test**: `minivdd: VDD
 400: dispatch table at ..., 62 entries; 12 function(s) registered` at
@@ -1523,7 +1529,7 @@ reference for 3DMark2001 (2026-11-09).
 | --- | --- |
 | `$SERIAL` (COM1) | nv50core.vxd's log: `[E]`, `[W]`, `[I]`, `[D]` lines; fence timeouts with the PFIFO/PGRAPH dump (rule 7); interrupts; mode sets; the fan (`therm:`) |
 | `$DEBUGCON` (port 0xE9) | `nv50drv:` (nv50.drv's debug build), `nv50hal:` (the HAL), `gl:` (the ICD), the test tools' lines, rcinput.vxd's pre-call lines; QEMU truncates it at each start |
-| `C:\NVLOG.TXT` (`nvlog`) | the VxD's ring: its own lines with seconds since load, plus the others' when `LogTo` sends them there; the log on a PC |
+| `C:\NVLOG.TXT` (`nvlog`) | the driver's record of the last start (from the registry, also without the VxD) then the VxD's ring: its own lines with seconds since load, plus the others' when `LogTo` sends them there; the log on a PC |
 | `C:\BOOTLOG.TXT` | every VxD and 16-bit driver load of a boot; `LoadFail` lines for a refused driver (environment.md 5.9) |
 | `C:\RCAGENT.LOG` | the agent's requests and rcinput.vxd's post-call lines |
 | capshot / camshot / fbdump PNGs | the picture: scaled and compressed (capture device), photographed (webcam), or exact from VRAM (fbdump) |

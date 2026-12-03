@@ -189,16 +189,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   on a driven DAC tells the rescan the screen is gone, or it is recorded
   as an accepted limit. Evidence: `core/disp/design.md` 14;
   `docs/hw/display.md` "Outputs and connectors".
-- **One failed start leaves Windows on vga.drv.** A failed start runs
-  vga.drv for that boot only, and Windows switches to 16 colours for
-  good when the user answers its message with OK, OK and Yes
-  (`docs/ddi/runtime.md` section 12, which also has that nv50core.vxd
-  loads under vga.drv). The way back is the user's
-  (`install/BAREMETAL.md` section 8), and the failed start's reason is
-  gone at the next boot. Closes when: the driver tries every mode set
-  of the desktop before Enable fails, keeps the reason for the next boot
-  and puts Windows' display settings back once per failure
-  (`docs/plans/robustness-plan.md` section 2.6).
 - **After the PDISPLAY reset only the VBIOS's POST brings the picture
   back** (card B, 2026-11-18: the reset frees a channel busy for good,
   the next set errors at UPDATE, the whole POST recovers it). Not

@@ -186,11 +186,12 @@ Things this version does not do, by design or not yet:
 
 ## Known issues
 
-- **One failed start leaves Windows in 16 colours.** If the driver fails
-  to start once, Windows switches to its own 640x480 16-colour VGA driver
-  and stays there at every later start, even when the cause is gone.
-  The way back is in `GUIDE.TXT` section 8. Please send the log when it
-  happens.
+- **A failed start shows Windows' 16-colour VGA driver for that start.**
+  If you answer Windows' message with OK, OK and Yes, Windows switches to
+  16 colours for good. The driver puts its last good mode back once at
+  the next start, and if it fails again right after that, Windows stays
+  in 16 colours. The way back is in `GUIDE.TXT` section 8, and `NVLOG`
+  says why the last start failed. Please send that log when it happens.
 - **Ending a hung DirectX 7 game** with Ctrl+Alt+Del > End Task may leave
   DirectDraw stuck for other DirectDraw and DirectX 7 programs until the
   next restart (seen when a test program was killed repeatedly; not seen

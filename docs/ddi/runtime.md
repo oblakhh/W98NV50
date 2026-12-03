@@ -1100,8 +1100,10 @@ arrived (questions-settled.md 10).
   `BitsPerPixel` "4", `Resolution` "640,480" and `AttachToDesktop` "0"
   (and `RefreshRate` "0" in another display class key's `DEFAULT`), then
   offers a restart. From then on every boot runs vga.drv, since the INF's
-  `MODES\4\640,480` entry names it, whatever caused the failure. The way
-  back: High Color in Display Properties and a restart, or
+  `MODES\4\640,480` entry names it, whatever caused the failure, until
+  something writes the settings back: nv50core.vxd does once after a
+  failed start of nv50.drv (`vxd/design.md` 6). By hand: High Color in
+  Display Properties and a restart, or
   `install/nv50mode.reg` (BitsPerPixel 32 at 640x480) and a restart
   (install/BAREMETAL.md §8). Safe mode always uses the plain VGA driver.
 - **nv50core.vxd loads while vga.drv runs** (the boot after that switch,

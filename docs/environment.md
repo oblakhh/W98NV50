@@ -1163,9 +1163,11 @@ the current `BitsPerPixel` and `Resolution`. In 16 colours Windows uses
 and Display Properties then offers only the depths vga.drv allows (16,
 256, High Color; True Color only under nv50.drv).
 
-**A failed display start leaves Windows on vga.drv** at every later boot,
-even when the cause is gone (2026-11-06): choose High Color in Display
-Properties and restart, or merge `install/nv50mode.reg`. Mode lists newer
+**Windows on vga.drv after a failed display start**: when Windows stays
+there and how the driver puts its mode back once are in
+`docs/ddi/runtime.md` section 12 and `vxd/design.md`
+section 6. By hand: choose High Color in Display Properties and restart,
+or merge `install/nv50mode.reg`. Mode lists newer
 than the installed INF can be added to the `Class\Display\NNNN\MODES` key with
 regedit (1920x1080 and 1920x1200, 2026-11-08).
 
