@@ -115,6 +115,12 @@ static char  ring_moved[] = "nv50drv: (DGROUP moved in linear memory: was 000000
 #define RING_MOVED_WAS  45
 #define RING_MOVED_NOW  59
 
+/* The start report's copy (dbg_start_report): its characters as they are
+ * printed, behind the prefix the ring's lines carry */
+static char  cap_buf[256];
+static WORD  cap_len;
+static BYTE  cap_on;
+
 static void ring_hex8( char *p, DWORD v )
 {
     int i;
@@ -218,6 +224,8 @@ static void prt_ch( char c )
 		outp(INFO_PORT, c);
 	if( !log_known || (log_targets & NV50_LOGT_RING) )
 		ring_ch(c);
+	if( cap_on && cap_len < sizeof cap_buf )
+		cap_buf[cap_len++] = c;
 #endif
 }
 
@@ -305,7 +313,7 @@ static void prt_str( const char __far *s )
         prt_ch( *s++ );
 }
 
-void dbg_printf( const char *s, ... )
+static void dbg_vprintf( const char *s, va_list args )
 {
     char        type_len;
     char        conv;
@@ -313,9 +321,6 @@ void dbg_printf( const char *s, ... )
     int         width;
     uint16_t    word;
     uint32_t    dword;
-    va_list     args;
-
-    va_start( args, s );
 
     /* Go until end of format string. */
     while( *s ) {
@@ -429,5 +434,43 @@ void dbg_printf( const char *s, ... )
             prt_ch( *s++ );
         }
     }
+}
+
+void dbg_printf( const char *s, ... )
+{
+    va_list     args;
+
+    va_start( args, s );
+    dbg_vprintf( s, args );
     va_end( args );
 }
+
+#ifndef VXD32
+/* nvlegacy: nv50.drv's start report (drv16/design.md 13): one line
+ * "start: OK ..." or "start: FAILED ...", logged like every line, which
+ * nv50core.vxd keeps in the registry for the next boot (vxd/design.md 6):
+ * it takes every LOG_WRITE whose text begins with "nv50drv: start: ". Where
+ * the lines go to the ring the line itself gets there; else (the port,
+ * the VM) a copy is sent with LOG_WRITE. Without the VxD only the log has
+ * it. Not from the INT 2Fh hook or interrupt time. */
+void dbg_start_report( const char *s, ... )
+{
+    va_list     args;
+    WORD        i;
+
+    for( i = 0; ring_prefix[i]; i++ )
+        cap_buf[i] = ring_prefix[i];
+    cap_len = i;
+    cap_on = 1;
+    dbg_printf( "start: " );
+    va_start( args, s );
+    dbg_vprintf( s, args );
+    va_end( args );
+    dbg_printf( "\n" );
+    cap_on = 0;
+    if( cap_len == sizeof cap_buf )
+        cap_buf[cap_len - 1] = '\n';  /* cut: the line still ends */
+    if( log_known && !(log_targets & NV50_LOGT_RING) && nvvxd_connect() )
+        ring_send( GetSelectorBase( FP_SEG( (char __far *)cap_buf ) ) + FP_OFF( (char __far *)cap_buf ), cap_len );
+}
+#endif

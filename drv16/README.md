@@ -26,7 +26,7 @@ written and checked.
 | `dibcall.c`, `dibthunk.asm` | the DIB engine entry points the driver wraps (BitBlt, ExtTextOut, the cursor calls) |
 | `scrsw.c`, `sswhook.asm` | the screen switches of full-screen DOS boxes |
 | `nvvxd.c`, `nvvxd.h` | the call into nv50core.vxd's protected-mode API |
-| `dbgprint.c` | the log: port 0xE9 or the VxD's ring |
+| `dbgprint.c` | the log: port 0xE9 or the VxD's ring; the start report the VxD keeps in the registry |
 | `nv50drv.h` | state and functions shared by the sources; the private escapes |
 | `nv50.def` | the export ordinals GDI and USER call (vmdisp9x's list, `ValidateMode` 700 and `DDIGammaRamp` 32 included) |
 | `nv50.inf` | the installation: nv50.drv, nv50core.vxd as the display's mini-VDD, nv50hal.dll, nv50cpl.dll and its page registration, nv50gl.dll, the MODES list |

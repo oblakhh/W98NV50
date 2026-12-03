@@ -160,6 +160,13 @@ When nv50core.vxd's display engine has modes to offer
   the native path back after a forced give-up in the reference VM: the
   DOS box's next return, and `NVSET scale1 full` with the desktop on the
   VBE path (`DispTest` 0x0102, card B, 2026-12-03).
+- **At the start** (and at every Enable) a SetDisplayMode that fails is
+  not yet the end: when the core gave the native path up with give-up B
+  (`native_failed`, not `native_final`) PhysicalEnable asks MODE_SET once
+  more (`SDM_RETRY`, the core's retry, without the pitch check, since a
+  full set gives GDI the pitch of the mode it sets) before Enable fails. Every set of the desktop's size and depth is tried
+  then: the native set with the core's ladder and its safe set, the VBE
+  set, the native set once more.
 - **The settings** (the display policy, `docs/display-policy.md`): the
   primary port, the second screen and each port's scaling come from the
   VxD (SETTINGS_GET, `init.c` `settings_get`, at DriverInit and before
@@ -327,6 +334,20 @@ DGROUP moves after DriverInit (`docs/ddi/runtime.md` section 11). The VxD's own 
 to the ring and, in the VM, to COM1. Every mode-set step logs (`native_set:
 ...`, `settings: ...`, `hwcur: ...`, the first `DDIGammaRamp: ...`
 lines).
+
+**The start report** (`dbg_start_report`, `init.c`, `modes.c`): nv50.drv
+logs one line about its start, `start: OK WxHxB on the native path` (or
+`VBE path`) after the first PhysicalEnable that worked, or `start:
+FAILED <where>: <why>` before DriverInit returns 0 (the VxD missing, its
+API version another, no modes, no framebuffer selector) and before Enable
+fails (the mode, the native set's state and MODE_SET's answer, the VBE
+mode tried and the VBIOS's answer). The line goes where every line goes,
+and nv50core.vxd keeps it in the registry for the next boot
+(`vxd/design.md` 6): the VxD takes every LOG_WRITE whose text begins
+with `nv50drv: start: `, so where the lines go to the port (the VM) a
+copy is sent with LOG_WRITE. A failure before the VxD answers stays in
+the log only. A failed live mode change (ReEnable) is not reported: Windows
+sets the old mode again (`docs/ddi/runtime.md` 12).
 
 ## 14. Toolchain rules
 

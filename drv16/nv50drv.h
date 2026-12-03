@@ -189,8 +189,10 @@ void UnhookInt2Fh(void);
 /* dbgprint.c (port 0xE9) */
 #ifdef DBGPRINT
 void dbg_printf(const char *s, ...);
+void dbg_start_report(const char *s, ...);      /* "start: ...", kept by the VxD in the registry (drv16/design.md 13) */
 #else
 #define dbg_printf(...)
+#define dbg_start_report(...)
 #endif
 
 extern LPDIBENGINE lpDriverPDevice;     /* the DIB engine PDevice we hand GDI */

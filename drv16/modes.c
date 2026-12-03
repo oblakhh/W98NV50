@@ -408,8 +408,9 @@ static void ClearVisibleScreen( void )
 /* SDM_RETRY: whether the native path may be asked again for this desktop.
  * The native table's pitch must be the one GDI draws with: after a
  * fallback mid-session it is (the VBE set asked 4F06 for it), after one at
- * the start it is the VBIOS's (800x600x32: 3200 against 3328). */
-static BOOL native_retry( WORD wXRes, WORD wYRes )
+ * the start it is the VBIOS's (800x600x32: 3200 against 3328). A full set
+ * (SDM_FULL: PhysicalEnable) gives GDI the pitch of the mode it sets. */
+static BOOL native_retry( WORD wXRes, WORD wYRes, int flags )
 {
     const struct vbe_mode *m;
     if( native_active || !native_failed || native_final ) return FALSE;
@@ -418,7 +419,7 @@ static BOOL native_retry( WORD wXRes, WORD wYRes )
         dbg_printf( "SetDisplayMode: %ux%ux%u is not a native mode: the VBE path stays\n", wXRes, wYRes, wBpp );
         return FALSE;
     }
-    if( m->pitch != wScreenPitchBytes ) {
+    if( !(flags & SDM_FULL) && m->pitch != wScreenPitchBytes ) {
         dbg_printf( "SetDisplayMode: the native pitch of %ux%ux%u is %u, GDI draws with %u: the VBE path stays\n", wXRes,
                     wYRes, wBpp, m->pitch, wScreenPitchBytes );
         return FALSE;
@@ -462,6 +463,11 @@ static const struct vbe_mode *vbe_partial( WORD wXRes, WORD wYRes, WORD refused,
     return st2 == 0x004F ? &partial_mode : NULL;
 }
 
+/* the last SetDisplayMode's VBE set, for the start report: the mode
+ * (0: none tried, the desktop is not a VBE mode or the native set came up)
+ * and the VBIOS's answer */
+static WORD vbe_mode_tried, vbe_answer;
+
 static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
 {
     BOOL retry = FALSE;
@@ -474,7 +480,9 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
     accel_sync();                       /* no GPU work in flight across the BIOS call */
     accel_ssb_discard();                /* off-screen VRAM is not ours across a mode set */
     accel_mode_changing();
-    if( (flags & SDM_RETRY) && native_retry( wXRes, wYRes ) ) {
+    vbe_mode_tried = 0;
+    vbe_answer = 0;
+    if( (flags & SDM_RETRY) && native_retry( wXRes, wYRes, flags ) ) {
         native_retries++;
         dbg_printf( "SetDisplayMode: the VBE path since a failed native set: MODE_SET is asked again (retry %u)\n",
                     native_retries );
@@ -540,6 +548,8 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
          * repaints the whole screen after a mode set anyway. */
         if( m ) {
             st = vbe_set_mode( m->number, TRUE );
+            vbe_mode_tried = m->number;
+            vbe_answer = st;
             dbg_printf( "SetDisplayMode: VBE mode %x -> %x, pitch %u\n", m->number, st, m->pitch );
         }
         if( st != 0x004F && (flags & SDM_PARTIAL) && (m = vbe_partial( wXRes, wYRes, m ? m->number : 0, st )) != NULL )
@@ -673,6 +683,21 @@ void FallbackMode( void )
 /* Forward declaration. */
 void __far RestoreDesktopMode( void );
 
+/* The start (the first PhysicalEnable that succeeds) is reported once:
+ * "start: OK" with the mode, or "start: FAILED" with the reason for every
+ * failed attempt before it (dbg_start_report: nv50core.vxd keeps the line
+ * and the good start's mode in the registry, vxd/design.md 6). A live mode
+ * change that fails (ReEnable) is Windows' to undo, not reported. */
+static BOOL started;
+
+static void start_failed( const char *why )
+{
+    if( started ) return;
+    dbg_start_report( "FAILED Enable: %ux%ux%u: %s; the native set: %s (MODE_SET %lu); the VBE set: mode %x -> %x%s",
+                      wScrX, wScrY, wBpp, why, native_failed ? "failed" : native_active ? "not reached" : "not used",
+                      native_set_err, vbe_mode_tried, vbe_answer, vbe_mode_tried ? "" : " (none tried)" );
+}
+
 int PhysicalEnable( void )
 {
     DWORD   dwRegRet;
@@ -680,18 +705,37 @@ int PhysicalEnable( void )
     dbg_printf("PhysicalEnable: continue with %ux%u\n", wScrX, wScrY);
     if( wStartTest == 2 ) {
         dbg_printf( "PhysicalEnable: StartTest 2: Enable fails (TEST SWITCH)\n" );
+        start_failed( "StartTest 2 (a test switch)" );
         return( 0 );
     }
     if( !IsModeOK( wScrX, wScrY, wBpp ) ) {
         /* Can't find mode, oopsie (FallbackMode found none either). */
         dbg_printf( "PhysicalEnable: Mode not valid! wScrX=%u wScrY=%u wBpp=%u\n", wScrX, wScrY, wBpp );
+        start_failed( "not a mode of the list in use, nothing to fall back to" );
         return( 0 );
     }
 
     if( !SetDisplayMode( wScrX, wScrY, SDM_FULL ) ) {
-        /* This is not good. */
-        dbg_printf( "PhysicalEnable: SetDisplayMode failed! wScrX=%u wScrY=%u wBpp=%u\n", wScrX, wScrY, wBpp );
-        return( 0 );
+        /* Every set of this size and depth before Enable fails
+         * (drv16/design.md 5): SetDisplayMode tried the native set (the
+         * core's ladder with its safe set) and the VBE set; after a give-up
+         * B the core takes one more MODE_SET (its retry, SDM_RETRY,
+         * core/disp/design.md 16). */
+        if( !native_failed || native_final ) {
+            dbg_printf( "PhysicalEnable: SetDisplayMode failed! wScrX=%u wScrY=%u wBpp=%u\n", wScrX, wScrY, wBpp );
+            start_failed( "no mode set worked" );
+            return( 0 );
+        }
+        dbg_printf( "PhysicalEnable: SetDisplayMode failed for %ux%ux%u: the native set once more\n", wScrX, wScrY, wBpp );
+        if( !SetDisplayMode( wScrX, wScrY, SDM_FULL | SDM_RETRY ) ) {
+            dbg_printf( "PhysicalEnable: SetDisplayMode failed! wScrX=%u wScrY=%u wBpp=%u\n", wScrX, wScrY, wBpp );
+            start_failed( "no mode set worked" );
+            return( 0 );
+        }
+    }
+    if( !started ) {
+        started = TRUE;
+        dbg_start_report( "OK %ux%ux%u on the %s path", wScreenX, wScreenY, wBpp, native_active ? "native" : "VBE" );
     }
     
     dbg_printf( "PhysicalEnable: RestoreDesktopMode is at %WP\n", RestoreDesktopMode );

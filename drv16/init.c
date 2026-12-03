@@ -369,6 +369,7 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
     /* nv50core.vxd: loaded at boot as our minivdd (nv50.inf) */
     if( !nvvxd_connect() ) {
         dbg_printf( "DriverInit: nv50core.vxd not loaded (no API entry for id 4E35)\n" );
+        dbg_start_report( "FAILED DriverInit: nv50core.vxd is not loaded" );
         return 0;
     }
     e = nvvxd_call( NV50_IOCTL_GET_INFO, NULL, &nvinfo );
@@ -376,6 +377,14 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
         dbg_printf( "DriverInit: GET_INFO %lu: api %lu (nv50.drv %u%s) chipset %lx bar1 %lx\n", e, nvinfo.api_version,
                     NV50CORE_API_VERSION, wStartTest == 3 ? ", StartTest 3: taken as another" : "", nvinfo.chipset,
                     nvinfo.bar1_lin );
+        if( !e && nvinfo.api_version != NV50CORE_API_VERSION )
+            dbg_start_report( "FAILED DriverInit: nv50core.vxd answers API %lu, nv50.drv is API %u: files of different builds",
+                              nvinfo.api_version, NV50CORE_API_VERSION );
+        else if( !e && wStartTest == 3 )
+            dbg_start_report( "FAILED DriverInit: the API check (StartTest 3, a test switch: API %lu taken as another)",
+                              nvinfo.api_version );
+        else
+            dbg_start_report( "FAILED DriverInit: GET_INFO %lu, chipset %lx, BAR1 at %lx", e, nvinfo.chipset, nvinfo.bar1_lin );
         return 0;
     }
     dbg_printf( "DriverInit: NV%lx, VRAM %lu MB, BAR1 %lu MB at %lx\n", nvinfo.chipset,
@@ -398,6 +407,7 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
     }
     if( !modelist->count ) {
         dbg_printf( "DriverInit: no modes at all (no VBE list, no native path)\n" );
+        dbg_start_report( "FAILED DriverInit: no modes at all (no VBE list, no native path)" );
         return 0;
     }
     for( i = 0; i < modelist->count; i++ ) {
@@ -413,10 +423,14 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
     dwFbLimit = fb_bytes;
     dbg_printf( "DriverInit: %s list, %u modes, framebuffer selector %x (%lu KB window, base moves with the mode)\n",
                 native_active ? "native" : "VBE", modelist->count, ScreenSelector, fb_bytes >> 10 );
-    if( !ScreenSelector ) return 0;
+    if( !ScreenSelector ) {
+        dbg_start_report( "FAILED DriverInit: no selector for the framebuffer (%lu KB)", fb_bytes >> 10 );
+        return 0;
+    }
     FallbackMode();     /* before Enable tells GDI the screen size */
     if( wStartTest == 1 ) {
         dbg_printf( "DriverInit: StartTest 1: DriverInit fails at its end (TEST SWITCH)\n" );
+        dbg_start_report( "FAILED DriverInit: StartTest 1 (a test switch)" );
         return 0;
     }
     return( 1 );    /* Success. */
