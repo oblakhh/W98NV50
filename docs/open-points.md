@@ -905,13 +905,11 @@ known of each is there and in `docs/ddi/runtime.md`.
   `INF\OTHER`), a colour depth change, and the first start at 640x480
   (the copy kept VBEMP's 1024x768). Closes when: each has run once in a
   VM copy. Evidence: `docs/testing.md` 3.4.
-- **To verify: the 0.9.0 strings in a guest.** The tab's About box, the
-  Version tab of the five driver files, dxdiag's driver version, the
-  first log lines of each driver file, `GL_VERSION` in a game's
-  console, the model name in the driver wizard, the INF copy's name in
-  `INF\OTHER`, and the downgrade prompt of an INF install over the
-  current build. Closes when: run in the VM or on the test PC and noted
-  in `docs/testing.md`. Evidence: `RELEASE-NOTES.md`.
+- **nv50core.vxd carries no version resource**, so Explorer shows it
+  no Version tab (the other four driver files have one, `docs/testing.md`
+  3.4). A VxD keeps its version as a 16-bit resource inside the LE file
+  (the Windows 98 DDK's adrc2vxd adds it), and the Watcom build makes
+  none. Closes when: the build adds one and Explorer shows the tab.
 - **The video ROM shadow under KVM.** QEMU 10.2.1 stores the guest's
   writes into the read-only PAM range 0xC0000-0xCDFFF, so the VDD's
   blank fill destroys the VBIOS and `romguard.py` restores it. The QEMU

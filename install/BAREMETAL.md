@@ -308,8 +308,8 @@ What Windows leaves behind, none of it in use any more:
 - the files `NV50*.*` in `C:\WINDOWS\SYSTEM` (delete them after the
   restart if you like);
 - the INF in `C:\WINDOWS\INF\OTHER\`, named after the provider:
-  `nv50-legacyNV50.INF` **(not sure** of the exact name**)**: delete it
-  if Windows should stop offering the driver;
+  `nv50-legacyNV50.INF`: delete it if Windows should stop offering the
+  driver;
 - the OpenGL entry, the GeForce page's registration and the driver's
   settings (`HKEY_LOCAL_MACHINE\Software\nvlegacy`): double-click
   `C:\NVLEGACY\REMOVE.REG` (Yes, OK). Harmless if left: Windows' own

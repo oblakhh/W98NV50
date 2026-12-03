@@ -1279,6 +1279,25 @@ VGA mode, the VxD not loaded; left behind the five files in SYSTEM,
 `INF\OTHER\nvlegacyNV50.INF` and the three registry entries `REMOVE.REG`
 deletes (checked with `regedit /e`).
 
+**The release's version strings in a guest** (0.9.0, the reference VM
+and a throwaway copy of its disk for the INF install, card B,
+2026-12-03; screens through rcagent's `shot`):
+
+| Where | What it shows |
+| --- | --- |
+| The GeForce tab's About box | "nv50-legacy 0.9.0: nv50core.vxd API 9, this page API 9." |
+| Explorer's Version tab | nv50hal.dll, nv50gl.dll, nv50cpl.dll and nv50.drv: file and product version 0.9.0, company nv50-legacy. nv50core.vxd has no Version tab: it carries no version resource |
+| dxdiag's Display page | "Driver Version: 0.09.0000.0000 (English)" for nv50.drv (dxdiag's own format of 0.9.0.0) |
+| The first log line of each file | `nv50core.vxd 0.9.0: dynamic, api 9`, `DriverInit: nv50.drv 0.9.0`, `DLL attach (nv50hal.dll 0.9.0, ...)`, `nv50gl.dll 0.9.0 loaded at ...`, `nv50cpl.dll 0.9.0 loaded in ...` |
+| `GL_VERSION` as a program reads it | "1.4.0 nv50-legacy 0.9.0" (`glprobe`, through `OPENGL32.DLL`); `GL_VENDOR` "nv50-legacy", `GL_RENDERER` "nv50-legacy GeForce GTS 250 (NV92)" |
+| The driver wizard (Have Disk, `C:\NVLEGACY`) | the model "NVIDIA GeForce GTS 250 (nv50-legacy)"; afterwards the Adapter page and dxdiag name the manufacturer "nv50-legacy" |
+| The INF's copy | `C:\WINDOWS\INF\OTHER\nv50-legacyNV50.INF` (an install of an earlier INF keeps its own copy beside it) |
+| An INF install over the current build | no question at all: the same version, so no prompt about an older or newer file; the desktop comes back at its mode after the restart |
+
+The Adapter page's "Software version" reads 4.0: the INF's `Ver` value,
+the display driver interface's version Windows asks for, not the
+release.
+
 ### 3.5 Hands-on display tests on a PC
 
 Tests that need a person at the screens: cables pulled and plugged, a
