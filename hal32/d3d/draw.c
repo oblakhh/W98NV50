@@ -627,6 +627,7 @@ SASSERT(G3D_CB_VS_USER == 0 && G3D_CB_FS_USER == 1 && G3D_CB_FS_AUX == 2 && G3D_
 void d3ddraw_cb_reset(void)
 {
     st.pt_known = FALSE;                /* g3d_init put the point state back to its defaults */
+    st.d2_init = FALSE;                 /* and the viewport transform off */
     cb_words[G3D_CB_VS_USER] = G3D_CB_VS_USER_SIZE / 4;   /* new memory: zero all of it once */
     cb_words[G3D_CB_FS_USER] = G3D_CB_FS_USER_SIZE / 4;
     cb_words[G3D_CB_FS_AUX] = cb_words[G3D_CB_VS_AUX] = G3D_CB_AUX_SIZE / 4;
@@ -1081,9 +1082,12 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
     if (x + w > rt->width) w = rt->width > x ? rt->width - x : 0;
     if (y + h > rt->height) h = rt->height > y ? rt->height - y : 0;
     pb_space(p, 30);
-    if (!st.d2_init) {                  /* Mesa's settings for a viewport transform (screen.c:596-607) */
+    if (!st.d2_init) {                  /* the viewport transform on (screen.c:596-607) */
         m1(NV50_3D_VIEWPORT_TRANSFORM_EN, 1);
-        m1(NV50_3D_VIEW_VOLUME_CLIP_CTRL, NV50_3D_VIEW_VOLUME_CLIP_CTRL_UNK7 | 0x1000);
+        /* x and y bounded by the scissor below, not cut at the viewport's
+         * edges, which lie on the first row's and column's pixel centres
+         * (g3d.h, hal32/design.md 15 "The screen's edges") */
+        m1(NV50_3D_VIEW_VOLUME_CLIP_CTRL, G3D_CLIP_SCISSOR);
         st.d2_init = TRUE;
     }
     /* window = ndc * scale + translate: D3D's screen coordinates plus half

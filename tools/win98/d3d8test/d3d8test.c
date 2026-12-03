@@ -53,7 +53,8 @@
  * pixels against the sample table of core/msaa.c, MULTISAMPLEANTIALIAS FALSE,
  * a Lock between draws, what CheckDeviceMultiSampleType answers,
  * D3DRS_MULTISAMPLEMASK (each bit one sample on the application's targets, no
- * effect on a forced level).
+ * effect on a forced level), rectangles over the screen's top row and left
+ * column in the full colour.
  *
  * ZBIAS (scene_zbias): coplanar rectangles at three depths, the offset
  * swept in eighths of a Z step on D16 and D24S8 ("info: ZBIAS ..."), a
@@ -4534,6 +4535,110 @@ static BOOL fsaa_compare(IDirect3DDevice8 *dev, int ox, int oy, int w, int h, DW
     return bad == 0;
 }
 
+/* The screen's edges (hal32/design.md 15): four rectangles in FS_FG on
+ * FS_BG, each over the screen's top row or left column, every sample of
+ * every pixel they cover in, so the pixels come out in the full colour:
+ *   corner   pre-transformed, from (-0.5, -0.5): pixels [0, 48) x [0, 24);
+ *   left     untransformed (identity transforms), from x -1.5 in clip
+ *            space, across the left edge: [0, 48) x [32, 56);
+ *   top      untransformed, from y 1.5, across the top edge: [64, 112) x
+ *            [0, 24);
+ *   far      pre-transformed, from x = -10000: [0, 48) x [64, 88).
+ * The 128 x 128 pixels at the top-left corner are judged, the rest
+ * FS_BG; the counts of pixels off in row 0 and column 0 are printed. */
+#define FE_N 128
+static DWORD fe_img[FE_N][FE_N];
+
+static float fe_cx(int px, int w) { return 2.0f * ((float)px - 0.5f) / (float)w - 1.0f; }
+static float fe_cy(int py, int h) { return 1.0f - 2.0f * ((float)py - 0.5f) / (float)h; }
+
+static void fe_rect_tl(IDirect3DDevice8 *dev, float x0, float y0, float x1, float y1)
+{
+    TLV r[6];
+    r[0] = tv(x0, y0, FS_FG); r[1] = tv(x1, y0, FS_FG); r[2] = tv(x0, y1, FS_FG);
+    r[3] = tv(x1, y0, FS_FG); r[4] = tv(x1, y1, FS_FG); r[5] = tv(x0, y1, FS_FG);
+    IDirect3DDevice8_SetVertexShader(dev, TLV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLELIST, 2, r, sizeof(TLV));
+}
+
+static void fe_rect_l(IDirect3DDevice8 *dev, float x0, float y0, float x1, float y1)
+{
+    LV r[6];
+    r[0] = lv(x0, y0, FS_FG); r[1] = lv(x1, y0, FS_FG); r[2] = lv(x0, y1, FS_FG);
+    r[3] = lv(x1, y0, FS_FG); r[4] = lv(x1, y1, FS_FG); r[5] = lv(x0, y1, FS_FG);
+    IDirect3DDevice8_SetVertexShader(dev, LV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLELIST, 2, r, sizeof(LV));
+}
+
+static int fe_in(int x, int y)
+{
+    return (x < 48 && y < 24) || (x < 48 && y >= 32 && y < 56) || (x >= 64 && x < 112 && y < 24) ||
+           (x < 48 && y >= 64 && y < 88);
+}
+
+static void fsaa_edges(IDirect3DDevice8 *dev, const char *what, int w, int h, int tol, BOOL judge)
+{
+    IDirect3DSurface8 *img = NULL;
+    D3DLOCKED_RECT lr;
+    D3DMATRIX id;
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), x, y, bad = 0, row = 0, col = 0;
+    int bx = 0, by = 0;
+    DWORD got0 = 0;
+    ident(&id);
+    IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, FS_BG, 1.0f, 0);
+    if (SUCCEEDED(IDirect3DDevice8_BeginScene(dev))) {
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, FALSE);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_LIGHTING, FALSE);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+        IDirect3DDevice8_SetTextureStageState(dev, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+        IDirect3DDevice8_SetTexture(dev, 0, NULL);
+        IDirect3DDevice8_SetTransform(dev, D3DTS_WORLD, &id);
+        IDirect3DDevice8_SetTransform(dev, D3DTS_VIEW, &id);
+        IDirect3DDevice8_SetTransform(dev, D3DTS_PROJECTION, &id);
+        fe_rect_tl(dev, -0.5f, -0.5f, 47.5f, 23.5f);
+        fe_rect_l(dev, -1.5f, fe_cy(32, h), fe_cx(48, w), fe_cy(56, h));
+        fe_rect_l(dev, fe_cx(64, w), 1.5f, fe_cx(112, w), fe_cy(24, h));
+        fe_rect_tl(dev, -10000.0f, 63.5f, 47.5f, 87.5f);
+        IDirect3DDevice8_SetVertexShader(dev, TLV_FVF);    /* what the other scenes draw with */
+        IDirect3DDevice8_EndScene(dev);
+    }
+    IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+    pump();
+    if (FAILED(IDirect3DDevice8_CreateImageSurface(dev, sw, sh, D3DFMT_A8R8G8B8, &img)) || !img) {
+        check(FALSE, "%s, the screen's edges: CreateImageSurface", what);
+        return;
+    }
+    if (FAILED(IDirect3DDevice8_GetFrontBuffer(dev, img)) ||
+        FAILED(IDirect3DSurface8_LockRect(img, &lr, NULL, D3DLOCK_READONLY))) {
+        check(FALSE, "%s, the screen's edges: GetFrontBuffer", what);
+        IDirect3DSurface8_Release(img);
+        return;
+    }
+    for (y = 0; y < FE_N; y++)
+        for (x = 0; x < FE_N; x++) fe_img[y][x] = *(const DWORD *)((const BYTE *)lr.pBits + y * lr.Pitch + x * 4) & 0xFFFFFF;
+    IDirect3DSurface8_UnlockRect(img);
+    IDirect3DSurface8_Release(img);
+    for (y = 0; y < FE_N; y++)
+        for (x = 0; x < FE_N; x++)
+            if (chan_diff(fe_img[y][x], fe_in(x, y) ? FS_FG : FS_BG) > tol) {
+                if (!bad) { bx = x; by = y; got0 = fe_img[y][x]; }
+                if (bad < 4) say("     %s, the screen's edges: %d,%d is %06lx, want %06lx", what, x, y, fe_img[y][x],
+                                 fe_in(x, y) ? (DWORD)FS_FG : (DWORD)FS_BG);
+                bad++;
+                if (y == 0) row++;
+                if (x == 0) col++;
+            }
+    if (judge)
+        check(bad == 0, "%s, the screen's edges (rectangles over the top row and left column, pre-transformed and "
+              "untransformed, one from x = -10000): %d of %d pixels off (row 0: %d, column 0: %d; first %d,%d: %06lx)",
+              what, bad, FE_N * FE_N, row, col, bx, by, got0);
+    else
+        say("info: %s, the screen's edges: %d of %d pixels off (row 0: %d, column 0: %d; first %d,%d: %06lx)", what, bad,
+            FE_N * FE_N, row, col, bx, by, got0);
+}
+
 /* D3DRS_MULTISAMPLEMASK: a rectangle in FS_FG over FS_BG drawn with the
  * mask, read at its centre from the front buffer after Present: on an
  * N-sample target of the application's (MultiSampleType) the pixel
@@ -4631,6 +4736,38 @@ static BOOL fsaa_set(DWORD level)
     return vxd_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got) && got.fsaa == level;
 }
 
+/* The edges' scene on a device with software vertex processing at a
+ * forced level: the runtime transforms and clips the untransformed
+ * rectangles itself (the HAL offers no guard band), printed only */
+static void fsaa_edges_swvp(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
+{
+    IDirect3DDevice8 *dev = NULL;
+    D3DPRESENT_PARAMETERS pp;
+    char what[80];
+    if (!fsaa_set(level)) return;
+    ZeroMemory(&pp, sizeof pp);
+    pp.Windowed = FALSE;
+    pp.BackBufferWidth = FS_W;
+    pp.BackBufferHeight = FS_H;
+    pp.BackBufferFormat = fmt;
+    pp.BackBufferCount = 1;
+    pp.SwapEffect = D3DSWAPEFFECT_FLIP;
+    pp.hDeviceWindow = hwnd;
+    pp.EnableAutoDepthStencil = TRUE;
+    pp.AutoDepthStencilFormat = D3DFMT_D16;
+    pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_ONE;
+    wsprintfA(what, "fsaa forced %lux, software vertex processing", level);
+    if (FAILED(IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_SOFTWARE_VERTEXPROCESSING,
+                                       &pp, &dev)) || !dev) {
+        say("info: %s: no device", what);
+        return;
+    }
+    pump();
+    fsaa_edges(dev, what, FS_W, FS_H, fmt == D3DFMT_R5G6B5 ? 8 : 2, FALSE);
+    IDirect3DDevice8_Release(dev);
+    pump();
+}
+
 static void fsaa_caps(IDirect3D8 *d3d, D3DFORMAT display)
 {
     static const struct { D3DFORMAT f; const char *n; } fm[6] = {
@@ -4688,6 +4825,7 @@ static void fsaa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
     IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
     pump();
     fsaa_compare(dev, 0, 0, 128, 128, N, tol, level == 0, what);
+    fsaa_edges(dev, what, FS_W, FS_H, tol, TRUE);
     if (level) {
         char w2[80];
         /* the application turns multisample rasterization off: whole pixels */
@@ -4799,6 +4937,7 @@ static void fsaa_explicit(IDirect3D8 *d3d, HWND hwnd, BOOL windowed, D3DFORMAT f
     IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
     pump();
     fsaa_compare(dev, 0, 0, 128, 128, type, tol, FALSE, what);
+    fsaa_edges(dev, what, windowed ? 128 : FS_W, windowed ? 128 : FS_H, tol, TRUE);
     IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEANTIALIAS, FALSE);
     fsaa_scene(dev, 0, 0, FS_FG);
     IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
@@ -4846,6 +4985,7 @@ static void fsaa_tests(void)
     hwnd = CreateWindowExA(WS_EX_TOPMOST, "d3d8fsaa", "d3d8test fsaa", WS_POPUP | WS_VISIBLE, 0, 0,
                            GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL, wc.hInstance, NULL);
     for (i = 0; i < 4; i++) fsaa_forced(d3d, hwnd, fmt, lv[i]);
+    fsaa_edges_swvp(d3d, hwnd, fmt, 4);
     /* part (a), with nothing forced: full screen on X8R8G8B8 / D24S8,
      * R5G6B5 / D16 and X8R8G8B8 / D24X8, then windowed on the desktop's format with D16 and
      * D24S8 */
@@ -4907,17 +5047,14 @@ static void fsaa_tests(void)
  *            and at 1x (fsaa app);
  *   mask     MULTISAMPLEMASK ANDed on an explicit 4x type.
  * The settings are put back at the end. Not part of `draw` or the full
- * run (it changes the settings). The scenes lie TA_O pixels in from the
- * screen's top and left edges.
+ * run (it changes the settings). The scenes start at the screen's
+ * top-left corner, so their first row and column are the screen's.
  */
 #define TA_BG 0x00204060
 #define TA_FG 0x00E0A020
 #define TA_L2 0x0040C040
-#define TA_W 272
-#define TA_H 144
-#define TA_O 8                          /* every scene 8 pixels in from the screen's top and left edges: a
-                                         * primitive there loses the samples above and left of the pixel
-                                         * centres on a multisampled chain (docs/open-points.md) */
+#define TA_W 256
+#define TA_H 128
 
 static DWORD ta_img[TA_H][TA_W], ta_want[TA_H][TA_W];
 static DWORD ta_alt[TA_H][TA_W];        /* TA_ALT | another colour the pixel may take (a sharpened alpha at
@@ -4994,7 +5131,7 @@ static void ta_want_cover(int x, int y, DWORD N, DWORD a, BOOL taa, DWORD fw8, D
 /* the texel scene's alpha at window pixel (x, y) */
 static DWORD ta_texel(int x, int y)
 {
-    return (DWORD)(((x - TA_O) * 7 + (y - 16 - TA_O) * 29) & 255);
+    return (DWORD)((x * 7 + (y - 16) * 29) & 255);
 }
 
 static int ta_absdiff(DWORD a, DWORD b)
@@ -5071,7 +5208,7 @@ static void ta_ladder(IDirect3DDevice8 *dev, int y0, DWORD fg)
     int k;
     for (k = 0; k < 16; k++) {
         DWORD c = (DWORD)(k * 17) << 24 | fg;
-        float x0 = 16.0f * k + TA_O - 0.5f, x1 = x0 + 16.0f, ya = (float)(y0 + TA_O) - 0.5f, yb = ya + 16.0f;
+        float x0 = 16.0f * k - 0.5f, x1 = x0 + 16.0f, ya = (float)y0 - 0.5f, yb = ya + 16.0f;
         r[0] = tv(x0, ya, c); r[1] = tv(x1, ya, c); r[2] = tv(x0, yb, c);
         r[3] = tv(x1, ya, c); r[4] = tv(x1, yb, c); r[5] = tv(x0, yb, c);
         IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLELIST, 2, r, sizeof(TLV));
@@ -5083,9 +5220,9 @@ static void ta_ladder(IDirect3DDevice8 *dev, int y0, DWORD fg)
 static void ta_ladder_want(int y0, DWORD N, BOOL taa, DWORD mask, BOOL blend)
 {
     int x, y;
-    for (y = y0 + TA_O; y < y0 + TA_O + 16; y++)
-        for (x = TA_O; x < TA_O + 256; x++) {
-            DWORD a = (DWORD)((x - TA_O) / 16) * 17;
+    for (y = y0; y < y0 + 16; y++)
+        for (x = 0; x < 256; x++) {
+            DWORD a = (DWORD)(x / 16) * 17;
             if (blend) ta_want[y][x] = a >= 0x80 ? ta_mix(TA_BG, TA_FG, a, 255) : TA_BG;
             else ta_want_cover(x, y, N, a, taa, 0, mask, TA_FG);
         }
@@ -5115,8 +5252,8 @@ static void ta_quad_tex(IDirect3DDevice8 *dev, IDirect3DTexture8 *t, float x0, f
     TTLV q[4];
     int i;
     for (i = 0; i < 4; i++) {
-        q[i].x = x0 + TA_O + ((i & 1) ? w : 0.0f) - 0.5f;
-        q[i].y = y0 + TA_O + ((i & 2) ? h : 0.0f) - 0.5f;
+        q[i].x = x0 + ((i & 1) ? w : 0.0f) - 0.5f;
+        q[i].y = y0 + ((i & 2) ? h : 0.0f) - 0.5f;
         q[i].z = 0.5f;
         q[i].rhw = 1.0f;
         q[i].c = 0xFFFFFFFF;
@@ -5205,19 +5342,19 @@ static void taa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
     if (ta_grab(dev, what)) {
         ta_ladder_want(0, N, TRUE, full, FALSE);
         wsprintfA(w2, "%s ladder (diffuse alpha k x 17, GREATEREQUAL 0x80)", what);
-        ta_compare(w2, TA_O, TA_O, TA_O + 256, TA_O + 16, tol);
+        ta_compare(w2, 0, 0, 256, 16, tol);
         /* the derivatives' width: fwidth from the pixel's quad (even x and
          * row; the texture lies on whole quads) */
-        for (y = 16 + TA_O; y < 80 + TA_O; y++)
-            for (x = TA_O; x < 64 + TA_O; x++) {
+        for (y = 16; y < 80; y++)
+            for (x = 0; x < 64; x++) {
                 int x0 = x & ~1, y0 = y & ~1;
                 DWORD fw = (DWORD)(ta_absdiff(ta_texel(x0 + 1, y), ta_texel(x0, y)) + ta_absdiff(ta_texel(x, y0 + 1), ta_texel(x, y0)));
                 ta_want_cover(x, y, N, ta_texel(x, y), TRUE, fw, 0xFF, TA_FG);
             }
         wsprintfA(w2, "%s texel (a point-sampled texture's every alpha)", what);
-        if (tx) ta_compare(w2, TA_O, 16 + TA_O, 64 + TA_O, 80 + TA_O, tol);
+        if (tx) ta_compare(w2, 0, 16, 64, 80, tol);
         else check(FALSE, "%s: CreateTexture", w2);
-        /* cutout: alpha (x - 87.5) / 16 clamped (the texel centres at 88 and 104, before the offset);
+        /* cutout: alpha (x - 87.5) / 16 clamped (the texel centres at 88 and 104);
          * judged on pairs of columns, the 2 x 2 dither's period */
         {
             int bad = 0, half = -1, mono = 1;
@@ -5227,7 +5364,7 @@ static void taa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
                 int c;
                 for (y = 16; y < 48; y++)
                     for (c = 0; c < 2; c++) {
-                        DWORD v = ta_img[y + TA_O][x + c + TA_O];
+                        DWORD v = ta_img[y][x + c];
                         sum += (double)((int)((v >> 16) & 0xFF) - 0x20) / (double)(0xE0 - 0x20);
                         if (x + c <= 87 && chan_diff(v, TA_BG) > tol) bad++;
                         if (x + c >= 104 && chan_diff(v, TA_FG) > tol) bad++;
@@ -5241,10 +5378,10 @@ static void taa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
                   "bilinear): %d pixels off where alpha is 0 or 1, the coverage of pairs of columns %s, half covered "
                   "from the pair at %d (alpha 0.5 at 95.5)", what, bad, mono ? "monotone" : "NOT monotone", half);
         }
-        for (y = 112 + TA_O; y < 128 + TA_O; y++)
-            for (x = TA_O; x < 256 + TA_O; x++) ta_want_cover(x, y, N, (DWORD)((x - TA_O) / 16) * 17, TRUE, 0, 0xFF, TA_L2);
+        for (y = 112; y < 128; y++)
+            for (x = 0; x < 256; x++) ta_want_cover(x, y, N, (DWORD)(x / 16) * 17, TRUE, 0, 0xFF, TA_L2);
         wsprintfA(w2, "%s layers (the keyed pass's Z, then ZFUNC EQUAL with the test off)", what);
-        ta_compare(w2, TA_O, 112 + TA_O, 256 + TA_O, 128 + TA_O, tol);
+        ta_compare(w2, 0, 112, 256, 128, tol);
     }
     if (tx) IDirect3DTexture8_Release(tx);
     if (cut) IDirect3DTexture8_Release(cut);
@@ -5274,15 +5411,15 @@ static void taa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
         }
         if (ta_grab(dev, what))
             for (i = 0; i < 4; i++) {
-                for (y = 16 * i + TA_O; y < 16 * i + 16 + TA_O; y++)
-                    for (x = TA_O; x < 256 + TA_O; x++) {
-                        DWORD a = (DWORD)((x - TA_O) / 16) * 17;
+                for (y = 16 * i; y < 16 * i + 16; y++)
+                    for (x = 0; x < 256; x++) {
+                        DWORD a = (DWORD)(x / 16) * 17;
                         BOOL pass = off[i].func == D3DCMP_LESS ? a < 0x80 : off[i].func == D3DCMP_GREATER ? a > 0
                                                                                                            : a >= 0x80;
                         ta_want[y][x] = !pass ? TA_BG : off[i].blend ? ta_mix(TA_BG, TA_FG, a, 255) : TA_FG;
                     }
                 wsprintfA(w2, "%s off: %s (the alpha test alone)", what, off[i].n);
-                ta_compare(w2, TA_O, 16 * i + TA_O, 256 + TA_O, 16 * i + 16 + TA_O, tol);
+                ta_compare(w2, 0, 16 * i, 256, 16 * i + 16, tol);
             }
         /* a live change: the switch off between two frames */
         if (!ta_set(level, FALSE)) {
@@ -5298,7 +5435,7 @@ static void taa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
             if (ta_grab(dev, what)) {
                 ta_ladder_want(0, N, FALSE, full, FALSE);
                 wsprintfA(w2, "%s off: the switch turned off while the device runs (the next frame after 300 ms)", what);
-                ta_compare(w2, TA_O, TA_O, 256 + TA_O, 16 + TA_O, tol);
+                ta_compare(w2, 0, 0, 256, 16, tol);
             }
             ta_set(level, TRUE);
         }
@@ -5336,10 +5473,9 @@ static void taa_explicit(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt)
     }
     if (ta_grab(dev, what)) {
         ta_ladder_want(0, 4, TRUE, 0x5, FALSE);
-        ta_compare(what, TA_O, TA_O, 256 + TA_O, 16 + TA_O, tol);
+        ta_compare(what, 0, 0, 256, 16, tol);
         ta_ladder_want(16, 4, TRUE, 0xF, FALSE);
-        ta_compare("taa explicit 4x: the ladder on the application's own samples", TA_O, 16 + TA_O, 256 + TA_O, 32 + TA_O,
-                   tol);
+        ta_compare("taa explicit 4x: the ladder on the application's own samples", 0, 16, 256, 32, tol);
     }
     IDirect3DDevice8_Release(dev);
     pump();

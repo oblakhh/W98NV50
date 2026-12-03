@@ -71,6 +71,18 @@ struct g3d_bufs {
  * [0, 1], MUL_ZERO_WINS, the viewport transform off (positions in window
  * pixels), immediate-mode attributes. Clients override what they need. */
 void g3d_init(struct pb *p, const struct g3d_bufs *b);
+/* VIEW_VOLUME_CLIP_CTRL with the viewport transform on (docs/hw/3d.md
+ * "Rasterisation and interpolation", VIEW_VOLUME_CLIP_CTRL; measured by
+ * `shader-gpu msaa edge`). Depth and w clip alike under both. G3D_CLIP_FRUSTUM (UNK7 |
+ * UNK12_UNK1, Mesa's value without NV50_SCISSORS_CLIPPING, state.c:327-331)
+ * also cuts x and y at the viewport's edges: right for gl/, whose viewport
+ * edges are pixel edges. G3D_CLIP_SCISSOR (UNK7 alone) leaves x and y of
+ * triangles and lines to the scissor and still drops a point whose centre
+ * lies outside the viewport: the Direct3D HAL's, whose viewport carries
+ * D3D's half pixel, so the frustum's edges run through the centres of the
+ * viewport's first row and column. */
+#define G3D_CLIP_FRUSTUM 0x1080u
+#define G3D_CLIP_SCISSOR 0x0080u
 /* ZETA_COMP_ENABLE and RT_COMP_ENABLE(0..7): g3d_init sets them to 1 as
  * Mesa does (nv50_screen.c:464-469); 0 only for the card test that asks
  * whether they matter (shader-gpu comp). */

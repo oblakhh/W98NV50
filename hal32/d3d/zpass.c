@@ -178,11 +178,12 @@ BOOL zpass_convert(SURFREC *z, u64 dst)
     pb_begin(p, S3D, NV50_3D_POLYGON_MODE_FRONT, 2);
     pb_push(p, NV50_3D_POLYGON_MODE_FRONT_FILL);
     pb_push(p, NV50_3D_POLYGON_MODE_BACK_FILL);
-    /* the viewport transform as the HAL's draws have it (draw.c
-     * emit_viewport), [-1, 1] onto the buffer: the quad's corners on the
-     * buffer's edges, every pixel centre inside */
+    /* the viewport transform and its clip as the HAL's draws have them
+     * (draw.c emit_viewport, which does not emit them again), [-1, 1] onto
+     * the buffer: the quad's corners on the buffer's edges, every pixel
+     * centre inside */
     m1(NV50_3D_VIEWPORT_TRANSFORM_EN, 1);
-    m1(NV50_3D_VIEW_VOLUME_CLIP_CTRL, NV50_3D_VIEW_VOLUME_CLIP_CTRL_UNK7 | 0x1000);
+    m1(NV50_3D_VIEW_VOLUME_CLIP_CTRL, G3D_CLIP_SCISSOR);
     pb_begin(p, S3D, NV50_3D_VIEWPORT_SCALE_X(0), 3);
     pb_push(p, fui(w * 0.5f));
     pb_push(p, fui(h * 0.5f));

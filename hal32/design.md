@@ -941,6 +941,31 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   buffer) and for clears (measured at 2x/4x/8x, 2026-11-13). A Clear of a
   multisampled target emits `MULTISAMPLE_ENABLE` 1 first (D3D clears
   before any draw).
+- **The screen's edges.** The viewport carries D3D's half pixel (section
+  16, "Pixel centres"), so the clip volume's x and y planes run through
+  the centres of the viewport's first row and column.
+  `VIEW_VOLUME_CLIP_CTRL` is `G3D_CLIP_SCISSOR` (UNK7 alone,
+  `pushbuf/g3d.h`): triangles and lines are not cut at those planes, the
+  scissor (the viewport in pixels) bounds them at pixel edges, and a point
+  whose centre lies outside the viewport is still dropped. Under Mesa's
+  other value, 0x1080 (UNK7 | UNK12_UNK1), a primitive over the screen's
+  top row or left column keeps only the samples below and right of the
+  pixel centres there: a rectangle covering them resolves to half its
+  colour at 2x, 4x and 8x and to a quarter in the corner pixel at 4x and
+  8x, and a triangle whose vertices lie 1e4 pixels out loses the first
+  row even at 1x (`shader-gpu msaa edge`, card B, 2026-12-03). The
+  register's measured behaviour is in `docs/hw/3d.md` "Rasterisation and
+  interpolation". `d3d8test fsaa` judges four rectangles over the top
+  row and left column (pre-transformed from -0.5, untransformed across
+  the edges, one from x = -10000) at the full colour on every forced level
+  and explicit type: with 0x1080 167 of 16384 pixels are off at every
+  level from 2x to 8x, with `G3D_CLIP_SCISSOR` none (VM, card B,
+  2026-12-03). `d3d8test taa`'s scenes start at the screen's corner. A
+  device with software vertex processing still loses those samples (167
+  pixels at a forced 4x, the scene's info line): the HAL offers no guard
+  band (`d3d/init.c` `extcaps`), so the runtime itself clips every
+  primitive, pre-transformed ones included, at the clip volume before the
+  HAL sees it.
 - **Transparency antialiasing** (the `flags` switch `NV50_FLAG_TAA`, the
   tab's checkbox, `nvset taa on|off`; `docs/history/plans/transparency-aa-plan.md`).
   `emit_rs` writes `ALPHA_TEST_ENABLE` and `MULTISAMPLE_CTRL` together
@@ -1010,7 +1035,9 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   plus half a pixel, so D3D's integer pixel centres land on the
   hardware's; XYZRHW z is the depth itself. For untransformed vertices
   clip z [0, 1] maps to the viewport's MinZ..MaxZ (ZRANGE). The viewport
-  is emitted again when a draw switches between the two kinds.
+  is emitted again when a draw switches between the two kinds. The clip
+  leaves x and y to the scissor, the viewport in pixels (section 15, "The
+  screen's edges").
   `PIXEL_CENTER_INTEGER` only changes the fragment position input, not
   where pixels are sampled.
 - **Faces.** With `SCREEN_Y_CONTROL` 0 window y is D3D's y, and

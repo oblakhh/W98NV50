@@ -56,15 +56,17 @@ void gl_box_to_rows(const struct gl_drawable *dr, GLint x, GLint y, GLint w, GLi
  * (state.c:331 DEPTH_CLIP_NEGATIVE_Z = clip_halfz, false for GL), flat
  * shading from the last vertex (state.c:246 PROVOKING_VERTEX_LAST =
  * !flatshade_first, GL_LAST_VERTEX_CONVENTION), pixel centres at half
- * integers (state.c:338, half_pixel_center), the view volume clipped
- * exactly as the Direct3D HAL has it (hal32/d3d/draw.c emit_viewport:
- * UNK7 | UNK12_UNK1, Mesa's setting without NV50_SCISSORS_CLIPPING,
- * state.c:325) so GL's scissor is GL's alone */
+ * integers (state.c:338, half_pixel_center), x and y clipped at the
+ * viewport's edges, which are pixel edges here (g3d.h G3D_CLIP_FRUSTUM,
+ * Mesa's setting without NV50_SCISSORS_CLIPPING, state.c:327-331; the
+ * Direct3D HAL, whose edges are pixel centres, takes G3D_CLIP_SCISSOR) so
+ * GL's scissor is GL's alone and a point whose centre lies outside the
+ * viewport is dropped (2.11) */
 static void init(struct pb *p)
 {
     pb_space(p, 20);
     m1(p, NV50_3D_VIEWPORT_TRANSFORM_EN, 1);
-    m1(p, NV50_3D_VIEW_VOLUME_CLIP_CTRL, NV50_3D_VIEW_VOLUME_CLIP_CTRL_UNK7 | NV50_3D_VIEW_VOLUME_CLIP_CTRL_UNK12_UNK1);
+    m1(p, NV50_3D_VIEW_VOLUME_CLIP_CTRL, G3D_CLIP_FRUSTUM);
     m1(p, NV50_3D_DEPTH_CLIP_NEGATIVE_Z, 0);
     m1(p, NV50_3D_PROVOKING_VERTEX_LAST, 1);
     m1(p, NV50_3D_PIXEL_CENTER_INTEGER, 0);

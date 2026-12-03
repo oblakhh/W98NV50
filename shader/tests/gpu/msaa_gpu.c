@@ -28,7 +28,13 @@
  *      program's alpha of -0.5 and 1.5 (ps 1.x leaves r0 unclamped),
  *      MULTISAMPLE_ENABLE 0 on the multisampled target, a 1x target; with
  *      the argument `lut` also COVERAGE_LUT (0x1670) written, each write
- *      followed by a draw and a look at PGRAPH's interrupt status.
+ *      followed by a draw and a look at PGRAPH's interrupt status;
+ *   8. the viewport's edges (`edge` alone): the HAL's viewport (D3D's
+ *      pixel centres as half a pixel in VIEWPORT_TRANSLATE) and gl/'s under
+ *      VIEW_VOLUME_CLIP_CTRL's settings, the scissor on the viewport: the
+ *      samples of the viewport's first row and column a rectangle on its
+ *      corner, one across its edges and a triangle 1e6 pixels out cover,
+ *      per sample; depth and w clipping alike under both settings.
  *
  * Every line is a finding for docs/hw/STATUS.md; "FAIL" marks a check the
  * model does not survive (the table, a phase, a rule), which then changes
@@ -638,6 +644,320 @@ static int upload_checks(struct ms *m, u32 N)
     return 0;
 }
 
+/* ------------------------------------------------- 8: the viewport's edges */
+
+#define EDGE_CLIP_MESA 0x0000u         /* Mesa's (nv50_stateobj.h defines NV50_SCISSORS_CLIPPING; screen.c:607-612) */
+
+/* A clip-space vertex for window position (wx, wy) (pixel (x, y) spans
+ * [x, x + 1)) under the viewport edge_viewport set, at depth z, scaled by
+ * w (the same point after the divide) */
+struct edge_vp { float sx, sy, tx, ty; };
+
+static void edge_viewport(struct gpu3d *g, struct edge_vp *v, u32 clip, int d3d, u32 vx, u32 vy, u32 vw, u32 vh)
+{
+    struct pb *p = &g->bc.pb;
+    float half = d3d ? 0.5f : 0.0f;
+    union { float f; u32 u; } c[6];
+    u32 i;
+    v->sx = (float)vw * 0.5f;
+    v->sy = -(float)vh * 0.5f;
+    v->tx = (float)vx + (float)vw * 0.5f + half;
+    v->ty = (float)vy + (float)vh * 0.5f + half;
+    c[0].f = v->sx; c[1].f = v->sy; c[2].f = 1.0f;
+    c[3].f = v->tx; c[4].f = v->ty; c[5].f = 0.0f;
+    pb_space(p, 20);
+    pb_method1(p, NV50_SUBCH_3D, NV50_3D_VIEWPORT_TRANSFORM_EN, 1);
+    pb_method1(p, NV50_SUBCH_3D, NV50_3D_VIEW_VOLUME_CLIP_CTRL, clip);
+    pb_begin(p, NV50_SUBCH_3D, NV50_3D_VIEWPORT_SCALE_X(0), 3);
+    for (i = 0; i < 3; i++) pb_push(p, c[i].u);
+    pb_begin(p, NV50_SUBCH_3D, NV50_3D_VIEWPORT_TRANSLATE_X(0), 3);
+    for (i = 3; i < 6; i++) pb_push(p, c[i].u);
+    pb_begin(p, NV50_SUBCH_3D, NV50_3D_SCISSOR_HORIZ(0), 2);   /* the viewport, as the HAL and gl/ keep it */
+    pb_push(p, vx | (vx + vw) << 16);
+    pb_push(p, vy | (vy + vh) << 16);
+}
+
+static void edge_restore(struct gpu3d *g)
+{
+    struct pb *p = &g->bc.pb;
+    pb_space(p, 8);
+    pb_method1(p, NV50_SUBCH_3D, NV50_3D_VIEWPORT_TRANSFORM_EN, 0);   /* g3d_init's */
+    pb_method1(p, NV50_SUBCH_3D, NV50_3D_VIEW_VOLUME_CLIP_CTRL, 0x1);
+    pb_begin(p, NV50_SUBCH_3D, NV50_3D_SCISSOR_HORIZ(0), 2);
+    pb_push(p, g->w << 16);
+    pb_push(p, g->h << 16);
+}
+
+static void edge_vtx(const struct ms *m, struct gpu3d_vertex *o, const struct edge_vp *v, double wx, double wy, float z,
+                     float w)
+{
+    o->a[m->apos][0] = (float)((wx - v->tx) / v->sx) * w;
+    o->a[m->apos][1] = (float)((wy - v->ty) / v->sy) * w;
+    o->a[m->apos][2] = z * w;
+    o->a[m->apos][3] = w;
+    memcpy(o->a[m->acol], red3[0], 16);
+}
+
+/* the window rectangle [x0, x1) x [y0, y1) as two triangles, at w */
+static void edge_rect(struct ms *m, const struct edge_vp *v, double x0, double y0, double x1, double y1, float w)
+{
+    struct gpu3d_vertex q[6];
+    memset(q, 0, sizeof q);
+    edge_vtx(m, &q[0], v, x0, y0, 0.5f, w);
+    edge_vtx(m, &q[1], v, x1, y0, 0.5f, w);
+    edge_vtx(m, &q[2], v, x0, y1, 0.5f, w);
+    q[3] = q[1];
+    edge_vtx(m, &q[4], v, x1, y1, 0.5f, w);
+    q[5] = q[2];
+    gpu3d_draw(m->g, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLES, q, 6, m->nattr);
+}
+
+/* the samples' tally of one scene against the window rectangle [ax0, ax1)
+ * x [ay0, ay1) clipped to the viewport (vx, vy, vw, vh): every sample in
+ * it red, none outside. Returns the samples lost plus those drawn outside;
+ * the masks of the sample indices lost in the viewport's first row and
+ * first column (the corner apart) and in its corner pixel. */
+struct edge_tally { u32 lost, extra, lost_row, lost_col, lost_other, row_mask, col_mask, corner_mask; };
+
+static void edge_count(const struct gpu3d *g, u32 N, int ax0, int ay0, int ax1, int ay1, u32 vx, u32 vy, u32 vw, u32 vh,
+                       struct edge_tally *t)
+{
+    u32 px, py, s, ex, ey;
+    memset(t, 0, sizeof *t);
+    for (py = 0; py < g->h; py++)
+        for (px = 0; px < g->w; px++)
+            for (s = 0; s < N; s++) {
+                int want = (int)px >= ax0 && (int)px < ax1 && (int)py >= ay0 && (int)py < ay1 && px >= vx &&
+                           px < vx + vw && py >= vy && py < vy + vh;
+                int got;
+                nv50_ms_sample_pos(N, s, NULL, NULL, &ex, &ey);
+                got = elem(g, (px << g->ms_x) + ex, (py << g->ms_y) + ey) == RED;
+                if (got && !want) t->extra++;
+                if (!want || got) continue;
+                t->lost++;
+                if (px == vx && py == vy) t->corner_mask |= 1u << s;
+                else if (py == vy) { t->lost_row++; t->row_mask |= 1u << s; }
+                else if (px == vx) { t->lost_col++; t->col_mask |= 1u << s; }
+                else t->lost_other++;
+            }
+}
+
+static void edge_mask_str(char *b, size_t n, u32 mask)
+{
+    u32 s;
+    b[0] = 0;
+    if (!mask) { snprintf(b, n, "none"); return; }
+    for (s = 0; s < 8; s++)
+        if (mask & 1u << s) snprintf(b + strlen(b), n - strlen(b), "%s%u", b[0] ? "," : "", s);
+}
+
+/* One clip setting and convention: the scenes on two viewports, judged
+ * where bit n of `judge` is set for scene n (else an info line). 1 when
+ * the run could not go on. */
+static int edge_case(struct ms *m, u32 N, u32 clip, int d3d, const char *name, u32 judge)
+{
+    static const u32 vps[2][4] = { { 0, 0, TW, TH }, { 8, 4, 40, 48 } };
+    struct gpu3d *g = m->g;
+    struct edge_vp v;
+    struct edge_tally t;
+    u32 k, sc;
+    for (k = 0; k < 2; k++) {
+        u32 vx = vps[k][0], vy = vps[k][1], vw = vps[k][2], vh = vps[k][3];
+        for (sc = 0; sc < 5; sc++) {
+            static const char *const scn[5] = { "16x16 rectangle on the corner", "rectangle 1 viewport beyond each edge",
+                                                "triangle with vertices 1e6 pixels out",
+                                                "triangle with vertices 1e4 pixels out",
+                                                "triangle with vertices 1e5 pixels out" };
+            static const double far_[5] = { 0, 0, 1e6, 1e4, 1e5 };
+            char rm[24], cm[24], km[24];
+            int ax0 = (int)vx, ay0 = (int)vy, ax1 = (int)vx + 16, ay1 = (int)vy + 16;
+            gpu3d_clear(g, blue4);
+            gpu3d_clear_depth(g, 1.0f);
+            if (gpu3d_programs(g, &m->vp, &m->fp, &m->lk)) return 1;
+            edge_viewport(g, &v, clip, d3d, vx, vy, vw, vh);
+            if (sc == 0) edge_rect(m, &v, vx, vy, vx + 16, vy + 16, 1.0f);
+            else if (sc == 1) {
+                edge_rect(m, &v, (double)vx - vw, (double)vy - vh, (double)vx + 2.0 * vw, (double)vy + 2.0 * vh, 1.0f);
+                ax0 = ay0 = -1000; ax1 = ay1 = 1000;
+            } else {
+                struct gpu3d_vertex q[3];
+                memset(q, 0, sizeof q);
+                edge_vtx(m, &q[0], &v, -far_[sc], -far_[sc], 0.5f, 1.0f);
+                edge_vtx(m, &q[1], &v, 3.0 * far_[sc], -far_[sc], 0.5f, 1.0f);
+                edge_vtx(m, &q[2], &v, -far_[sc], 3.0 * far_[sc], 0.5f, 1.0f);
+                gpu3d_draw(g, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLES, q, 3, m->nattr);
+                ax0 = ay0 = -1000; ax1 = ay1 = 1000;
+            }
+            edge_restore(g);
+            if (gpu3d_finish(g, 2000)) { printf("msaa: no fence after an edge scene\n"); return 1; }
+            edge_count(g, N, ax0, ay0, ax1, ay1, vx, vy, vw, vh, &t);
+            edge_mask_str(km, sizeof km, t.corner_mask);
+            edge_mask_str(rm, sizeof rm, t.row_mask);
+            edge_mask_str(cm, sizeof cm, t.col_mask);
+            if (judge & 1u << sc)
+                check(m, t.lost == 0 && t.extra == 0, "%ux edge: %s, clip ctrl %04x, viewport %u,%u %ux%u, %s: %u samples "
+                      "lost (corner pixel: samples %s; first row: samples %s, %u lost; first column: samples %s, %u lost; "
+                      "elsewhere: %u), %u drawn outside", N, name, clip, vx, vy, vw, vh, scn[sc], t.lost, km, rm, t.lost_row, cm, t.lost_col,
+                      t.lost_other, t.extra);
+            else
+                printf("msaa: info %ux edge: %s, clip ctrl %04x, viewport %u,%u %ux%u, %s: %u samples lost (corner pixel: "
+                       "samples %s; first row: samples %s, %u lost; first column: samples %s, %u lost; elsewhere: %u), %u "
+                       "drawn outside\n", N, name,
+                       clip, vx, vy, vw, vh, scn[sc], t.lost, km, rm, t.lost_row, cm, t.lost_col, t.lost_other, t.extra);
+        }
+    }
+    return 0;
+}
+
+/* Depth and w clipping under two clip settings: a quad whose depth runs
+ * from -0.5 to 1.5 across the viewport and a triangle with a vertex
+ * behind the eye (w < 0), each drawn under `a` and `b`; the elements
+ * away from the viewport's first row and column must match. */
+static int edge_zw(struct ms *m, u32 N, u32 a, u32 b, int judge)
+{
+    struct gpu3d *g = m->g;
+    u32 *img[2], sc, k, ex, ey, n = (TW << g->ms_x) * (TH << g->ms_y);
+    struct edge_vp v;
+    for (k = 0; k < 2; k++)
+        if (!(img[k] = malloc(n * sizeof(u32)))) return 1;
+    for (sc = 0; sc < 2; sc++) {
+        u32 diff = 0, drawn = 0, xmin = 0xffffffffu, xmax = 0;
+        for (k = 0; k < 2; k++) {
+            struct gpu3d_vertex q[6];
+            gpu3d_clear(g, blue4);
+            gpu3d_clear_depth(g, 1.0f);
+            if (gpu3d_programs(g, &m->vp, &m->fp, &m->lk)) { free(img[0]); free(img[1]); return 1; }
+            edge_viewport(g, &v, k ? b : a, 1, 0, 0, TW, TH);
+            memset(q, 0, sizeof q);
+            if (sc == 0) {
+                edge_vtx(m, &q[0], &v, -8.0, -8.0, -0.5f - 16.0f / TW, 1.0f);
+                edge_vtx(m, &q[1], &v, TW + 8.0, -8.0, 1.5f + 16.0f / TW, 1.0f);
+                edge_vtx(m, &q[2], &v, -8.0, TH + 8.0, -0.5f - 16.0f / TW, 1.0f);
+                q[3] = q[1];
+                edge_vtx(m, &q[4], &v, TW + 8.0, TH + 8.0, 1.5f + 16.0f / TW, 1.0f);
+                q[5] = q[2];
+                gpu3d_draw(g, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLES, q, 6, m->nattr);
+            } else {
+                edge_vtx(m, &q[0], &v, 8.0, 8.0, 0.25f, 1.0f);
+                edge_vtx(m, &q[1], &v, 56.0, 8.0, 0.25f, 1.0f);
+                edge_vtx(m, &q[2], &v, 32.0, 120.0, 0.75f, 1.0f);
+                q[2].a[m->apos][3] = -0.5f;     /* behind the eye: clipped where w and z cross */
+                q[2].a[m->apos][2] = -0.75f;
+                gpu3d_draw(g, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLES, q, 3, m->nattr);
+            }
+            edge_restore(g);
+            if (gpu3d_finish(g, 2000)) { printf("msaa: no fence after a depth scene\n"); free(img[0]); free(img[1]); return 1; }
+            for (ey = 0; ey < TH << g->ms_y; ey++)
+                for (ex = 0; ex < TW << g->ms_x; ex++) img[k][ey * (TW << g->ms_x) + ex] = elem(g, ex, ey);
+        }
+        for (ey = 1u << g->ms_y; ey < TH << g->ms_y; ey++)
+            for (ex = 1u << g->ms_x; ex < TW << g->ms_x; ex++) {
+                u32 i = ey * (TW << g->ms_x) + ex;
+                if (img[0][i] != img[1][i]) diff++;
+                if (img[1][i] == RED) {
+                    drawn++;
+                    if ((ex >> g->ms_x) < xmin) xmin = ex >> g->ms_x;
+                    if ((ex >> g->ms_x) > xmax) xmax = ex >> g->ms_x;
+                }
+            }
+        if (judge)
+            check(m, diff == 0 && drawn > 0, "%ux edge: %s under clip ctrl %04x as under %04x: %u elements differ (the "
+                  "viewport's first row and column apart), %u drawn, columns %d to %d", N,
+                  sc ? "a triangle with a vertex behind the eye (w -0.5)" : "a quad of depth -0.5 to 1.5 (D3D's [0, 1] kept)",
+                  b, a, diff, drawn, drawn ? (int)xmin : -1, drawn ? (int)xmax : -1);
+        else
+            printf("msaa: info %ux edge: %s under clip ctrl %04x as under %04x: %u elements differ (the viewport's first "
+                   "row and column apart), %u drawn, columns %d to %d\n", N,
+                   sc ? "a triangle with a vertex behind the eye (w -0.5)" : "a quad of depth -0.5 to 1.5 (D3D's [0, 1] kept)",
+                   b, a, diff, drawn, drawn ? (int)xmin : -1, drawn ? (int)xmax : -1);
+    }
+    free(img[0]);
+    free(img[1]);
+    return 0;
+}
+
+/* Points and lines across the viewport's edges: an 8-pixel sprite
+ * (POINT_SPRITE_ENABLE, the HAL's points of a size) centred 2 pixels
+ * outside the left, the top and the right edge of the inner viewport and
+ * one 2 pixels inside the left edge; a one-pixel line from 6 pixels
+ * outside the left edge to 16 inside, and one from 8 above the top edge
+ * to 16 below it: the samples each draws under each setting (info
+ * lines). */
+static int edge_points(struct ms *m, u32 N)
+{
+    static const u32 clips[4] = { G3D_CLIP_FRUSTUM, G3D_CLIP_SCISSOR, 0x1000u, EDGE_CLIP_MESA };
+    static const double ctr[6][4] = { { 6.0, 24.0, 0, 0 }, { 24.0, 2.0, 0, 0 }, { 50.0, 24.0, 0, 0 },
+                                      { 10.0, 24.0, 0, 0 }, { 2.0, 24.5, 24.0, 24.5 }, { 20.5, -4.0, 20.5, 20.0 } };
+    static const char *const cn[6] = { "point 2 out left", "2 out top", "2 out right", "2 in left", "line across the left",
+                                       "across the top" };
+    struct gpu3d *g = m->g;
+    struct pb *p = &g->bc.pb;
+    struct edge_vp v;
+    u32 c, d3d, i, px, py, s, ex, ey;
+    for (d3d = 0; d3d < 2; d3d++)
+        for (c = 0; c < 4; c++) {
+            char line[300];
+            line[0] = 0;
+            for (i = 0; i < 6; i++) {
+                struct gpu3d_vertex q[2];
+                double o = d3d ? 0.5 : 0.0;
+                u32 n = 0;
+                gpu3d_clear(g, blue4);
+                gpu3d_clear_depth(g, 1.0f);
+                if (gpu3d_programs(g, &m->vp, &m->fp, &m->lk)) return 1;
+                edge_viewport(g, &v, clips[c], (int)d3d, 8, 4, 40, 48);
+                memset(q, 0, sizeof q);
+                edge_vtx(m, &q[0], &v, ctr[i][0] + o, ctr[i][1] + o, 0.5f, 1.0f);
+                if (i < 4) {
+                    pb_space(p, 4);
+                    pb_method1(p, NV50_SUBCH_3D, NV50_3D_POINT_SPRITE_ENABLE, 1);
+                    gpu3d_point_size(g, 8.0f);
+                    gpu3d_draw(g, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_POINTS, q, 1, m->nattr);
+                    pb_space(p, 2);
+                    pb_method1(p, NV50_SUBCH_3D, NV50_3D_POINT_SPRITE_ENABLE, 0);
+                    gpu3d_point_size(g, 1.0f);
+                } else {
+                    edge_vtx(m, &q[1], &v, ctr[i][2] + o, ctr[i][3] + o, 0.5f, 1.0f);
+                    gpu3d_draw(g, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_LINES, q, 2, m->nattr);
+                }
+                edge_restore(g);
+                if (gpu3d_finish(g, 2000)) { printf("msaa: no fence after a point or line\n"); return 1; }
+                for (py = 0; py < TH; py++)
+                    for (px = 0; px < TW; px++)
+                        for (s = 0; s < N; s++) {
+                            nv50_ms_sample_pos(N, s, NULL, NULL, &ex, &ey);
+                            if (elem(g, (px << g->ms_x) + ex, (py << g->ms_y) + ey) == RED) n++;
+                        }
+                snprintf(line + strlen(line), sizeof line - strlen(line), "%s%s: %u", i ? ", " : "", cn[i], n);
+            }
+            printf("msaa: info %ux edge: %s, clip ctrl %04x, viewport 8,4 40x48, samples drawn (an 8-pixel sprite: 64 x "
+                   "%u): %s\n", N, d3d ? "D3D's half pixel" : "GL's viewport", clips[c], N, line);
+        }
+    return 0;
+}
+
+/* The HAL's viewport (hal32/d3d/draw.c emit_viewport: D3D's pixel centres
+ * as half a pixel in VIEWPORT_TRANSLATE) and gl/'s (gl/hwstate.c: none)
+ * under VIEW_VOLUME_CLIP_CTRL's settings: which samples of the viewport's
+ * first row and column a primitive on or across its edges covers (judged
+ * for the HAL's setting, G3D_CLIP_SCISSOR, and gl/'s, G3D_CLIP_FRUSTUM;
+ * the others printed), points and lines across the edges, depth and w. */
+static int edge_checks(struct ms *m, u32 N)
+{
+    if (gpu3d_targets_ms(m->g, 1, TW, TH, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4, N, GPU3D_ZETA)) return 1;
+    gpu3d_multisample(m->g, 1);
+    if (edge_case(m, N, G3D_CLIP_FRUSTUM, 1, "D3D's half pixel", 0) || edge_case(m, N, 0x1000u, 1, "D3D's half pixel", 0) ||
+        edge_case(m, N, EDGE_CLIP_MESA, 1, "D3D's half pixel", 0) ||
+        edge_case(m, N, G3D_CLIP_SCISSOR, 1, "D3D's half pixel (the HAL's)", 0x1f))
+        return 1;
+    /* gl/: the frustum's edges on pixel edges; the 1e6 triangle only printed
+     * (the clipper's precision, docs/hw/3d.md "Rasterisation and interpolation") */
+    if (edge_case(m, N, G3D_CLIP_FRUSTUM, 0, "GL's viewport (gl/'s)", 0x1b)) return 1;
+    if (edge_points(m, N)) return 1;
+    if (edge_zw(m, N, G3D_CLIP_FRUSTUM, 0x1000u, 0) || edge_zw(m, N, G3D_CLIP_FRUSTUM, EDGE_CLIP_MESA, 0)) return 1;
+    return edge_zw(m, N, G3D_CLIP_FRUSTUM, G3D_CLIP_SCISSOR, 1);
+}
+
 int gpu_msaa(struct gpu3d *g, int argc, char **argv)
 {
     static const char vs[] = "vs_1_1\n dcl_position v0\n dcl_color v1\n mov oPos, v0\n mov oD0, v1\n";
@@ -645,10 +965,11 @@ int gpu_msaa(struct gpu3d *g, int argc, char **argv)
     struct ms m;
     struct sh_diag d;
     u32 only = 0, levels[3] = { 2, 4, 8 }, k;
-    int r = 0, a2c_only = 0, lut = 0, i;
+    int r = 0, a2c_only = 0, lut = 0, edge_only = 0, i;
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "a2c")) a2c_only = 1;
         else if (!strcmp(argv[i], "lut")) a2c_only = lut = 1;
+        else if (!strcmp(argv[i], "edge")) edge_only = 1;
         else only = (u32)strtoul(argv[i], NULL, 0);
     }
     memset(&m, 0, sizeof m);
@@ -659,11 +980,17 @@ int gpu_msaa(struct gpu3d *g, int argc, char **argv)
     m.acol = attr_of(&m.vp, IR_SEM_COLOR);
     if (m.apos < 0 || m.acol < 0) { printf("msaa: no position/colour input\n"); return 1; }
     m.nattr = (u32)(m.apos > m.acol ? m.apos : m.acol) + 1;
+    if (edge_only && only == 1) r = edge_checks(&m, 1);    /* 1x: the same scenes, one sample at the centre */
     for (k = 0; k < 3 && !r; k++) {
         u32 N = levels[k];
         if (only && only != N) continue;
+        if (edge_only) {
+            r = edge_checks(&m, N);
+            continue;
+        }
         if (!a2c_only) {
             r = render_checks(&m, N);
+            if (!r) r = edge_checks(&m, N);
             if (!r) r = resolve_checks(&m, N, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4);
             if (!r && N == 4) r = resolve_checks(&m, N, NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, 2);
             if (!r) r = upload_checks(&m, N);

@@ -490,3 +490,8 @@ TA6 measured the cost (`docs/compat.md` "Transparency antialiasing").
   coverage) and `TaaVariant`'s bit 4 (also under blending that reads no
   source alpha), 2026-12-01 to 2026-12-02: the owner chose replace of
   the sharpened alpha.
+- **VIEW_VOLUME_CLIP_CTRL 0x1080** (UNK7 | UNK12_UNK1, Mesa's value
+  without NV50_SCISSORS_CLIPPING) for the draws and the Z lock's pass,
+  until 2026-12-03: its x and y cut at the viewport's edges ran through
+  the first row's and column's pixel centres under D3D's half pixel
+  (design.md 15, "The screen's edges").
