@@ -1150,7 +1150,11 @@ but a running guest's write cache is not on disk, so a file written in
 this boot (a BOOTLOG.TXT after its first few KB) is garbage: shut the
 guest down first. `w9xreg.py` prints the keys of a Windows 9x registry
 file (CREG format, verified against the VM's SYSTEM.DAT, 2026-11-01)
-whose path contains the substring. For display drivers:
+whose path contains the substring, and with `--diff OLD NEW` what changed
+between two such files, key by key. `regsnap.sh take DIR` (the VM off)
+copies SYSTEM.DAT, USER.DAT, SYSTEM.INI, WIN.INI and the boot logs off
+C: into a directory, and `regsnap.sh diff A B` shows what changed
+between two takes: what Windows writes around a boot. For display drivers:
 `Enum\PCI\VEN_10DE&DEV_0615...\Driver` names the `Class\Display\NNNN` key
 (`0002` in the reference VM), whose `DEFAULT\drv` and `minivdd` are the
 16-bit driver and the mini-VDD, and `Config\0001\Display\Settings` holds

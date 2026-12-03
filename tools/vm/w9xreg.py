@@ -3,9 +3,14 @@
 """w9xreg.py - read a Windows 9x registry file (SYSTEM.DAT / USER.DAT) on the host.
 
     w9xreg.py FILE [SUBSTRING]
+    w9xreg.py --diff OLD NEW [SUBSTRING]
 
 prints every key whose path contains SUBSTRING (case-insensitive; all keys
-when omitted) with its values, regedit-style. Get the file out of the VM
+when omitted) with its values, regedit-style. --diff compares two such
+files (the same guest before and after a boot, tools/vm/regsnap.sh): every
+key added or removed with its values, and per key every value added (+),
+removed (-) or changed (old, then new); exit code 1 when they differ.
+Get the file out of the VM
 with tools/vm/vmget.sh WINDOWS/SYSTEM.DAT (docs/environment.md "Looking inside
 the guest"). Keys a display driver install touches:
 
@@ -84,8 +89,55 @@ def walk(d, kn, root, recs, want):
         stack.append((child, p))
 
 
+def keys(d, kn, root, recs):
+    """{path: {value name: (type, data)}} of every key, in walk's order"""
+    none, out = 0xFFFFFFFF, {}
+    seen, stack = set(), [(root, "")]
+    while stack:
+        o, path = stack.pop()
+        if o == none or o in seen:
+            continue
+        seen.add(o)
+        _inuse, _hash, _free, _parent, child, sib, kid, blk = struct.unpack_from("<IIIIIIHH", d, kn + o)
+        name, vals = recs.get((blk, kid), ("", []))
+        p = f"{path}\\{name}" if path else name
+        out[p] = {vn: (vt, vd) for vt, vn, vd in vals}
+        stack.append((sib, path))
+        stack.append((child, p))
+    return out
+
+
+def diff(old, new, want):
+    a, b, n = keys(*load(old)), keys(*load(new)), 0
+    def show(sign, vn, v):
+        print(f"{sign} {'@' if not vn else chr(34) + vn + chr(34)}={fmt(*v)}")
+    for p in list(a) + [k for k in b if k not in a]:
+        if want is not None and want not in p.lower():
+            continue
+        if p not in b or p not in a:
+            n += 1
+            print(f"{'-' if p not in b else '+'}[{p}]")
+            for vn, v in (a if p not in b else b)[p].items():
+                show("-" if p not in b else "+", vn, v)
+            continue
+        va, vb = a[p], b[p]
+        lines = [("-", vn, va[vn]) for vn in va if vn not in vb]
+        lines += [("+", vn, vb[vn]) for vn in vb if vn not in va]
+        for vn in va:
+            if vn in vb and va[vn] != vb[vn]:
+                lines += [("<", vn, va[vn]), (">", vn, vb[vn])]
+        if lines:
+            n += 1
+            print(f" [{p}]")
+            for sign, vn, v in lines:
+                show(sign, vn, v)
+    return 1 if n else 0
+
+
 def main(argv):
-    if not 1 <= len(argv) <= 2:
+    if argv and argv[0] == "--diff" and 3 <= len(argv) <= 4:
+        return diff(argv[1], argv[2], argv[3].lower() if len(argv) == 4 else None)
+    if not 1 <= len(argv) <= 2 or argv[0].startswith("--"):
         print(__doc__, file=sys.stderr)
         return 2
     walk(*load(argv[0]), argv[1].lower() if len(argv) == 2 else None)
