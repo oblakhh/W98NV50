@@ -843,27 +843,18 @@ known of each is there and in `docs/ddi/runtime.md`.
   run. Closes when: Unreal Tournament's S3TC textures (or another
   program's RGB DXT1 data) run with `UseS3TC=True` and the picture is in
   `docs/compat.md` "S3TC in the OpenGL programs".
-- **Multisample pixel formats in the programs, not run**: NeHe lesson
-  46 full screen (it sets the mode twice) and on a 16-bpp desktop (no
-  format has its colour 24 and alpha 8: its plain format is expected),
-  Soldier of Fortune II at `r_ext_multisample` 2 and 8, at 16 bpp and
-  beside the tab's FSAA (the format's samples should win, P-D3 of
-  `docs/history/plans/msaa-plan.md`), a game's frame rate with a format's
-  samples, the test PC (the VM's runs and gltest's `wgl` and `msaa:N`
-  cases at 32 and 16 bpp have run). Closes when: run once and recorded
-  in `docs/compat.md` "Multisample pixel formats in the OpenGL
-  programs".
-- **Quake 2 in a window on a 16-bpp desktop, and its window dragged by
-  hand**, have not run (full screen at 16 bpp and gltest's window cases
-  at 16 bpp have). Closes when: run once. Evidence: `docs/compat.md`
-  "Quake 2 (the retail CD) and Quake III Arena 1.11".
-- **SDK samples not judged in full**: MFCTex's preset texture-stage
-  effects (combo box), BumpEarth's device rebuild now that L6V5U5 is
-  offered (Alt-Enter once; the sample's own bug otherwise), VolumeFog
-  against a reference, Cull's second view, MFCPixelShader's shaders 1-5.
-  Closes when: each is driven once and judged. Evidence:
-  `docs/compat.md` "DirectX 7.0a SDK: Direct3D samples and tutorials",
-  "DirectX 8.1 SDK: Direct3D samples".
+- **Multisample pixel formats on the test PC, not run**: NeHe lesson 46
+  and Soldier of Fortune II with `r_ext_multisample` on card A (every
+  case has run in the VM, full screen, at 16 bpp, at 2x to 8x and beside
+  the tab's FSAA). Closes when: run once on the test PC and recorded in
+  `docs/compat.md` "Multisample pixel formats in the OpenGL programs".
+- **The DX8.1 SDK's VolumeFog against a reference**: it draws a white
+  fog volume among green pillars on the HAL, but the guest's runtime has
+  only the reduced reference device, which renders nothing, so there is
+  no picture to compare with. Closes when: a reference picture (the
+  SDK's full reference rasterizer installed in a guest, or Windows XP
+  with NVIDIA's driver) is compared in `docs/compat.md` "DirectX 8.1
+  SDK: Direct3D samples", or dropped.
 - **Motorhead after a kill.** A killed game (End Task, a terminate)
   leaves the desktop at the game's mode, and the next start of the game
   hangs; quitting through its menus is clean. Whether the hang is the
@@ -872,10 +863,6 @@ known of each is there and in `docs/ddi/runtime.md`.
   when: the hang is traced (the log of the second start) and fixed or
   recorded as the runtime's. Evidence: `docs/compat.md` "Motorhead";
   `RELEASE-NOTES.md` "Known issues".
-- **The DX8.1 SDK's `DxTex.exe` and `Moire.scr` are not recorded as
-  run** (the two files of the SDK's `bin` directory beside the 34
-  samples). Closes when: each is run once and recorded in
-  `tests/sdk/README.md`, or dropped.
 - **DOS games on the games disk**: Duke Nukem 3D is measured, Doom and
   Doom II are played by hand (`docs/compat.md`). Closes
   when: the others are tried in a full-screen DOS box and recorded in

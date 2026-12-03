@@ -81,7 +81,11 @@ and the evidence, is in its section of `docs/compat.md`.
   configuration has `gl_swapinterval 1` (vsync, 59.9 fps): a timedemo
   takes `+set gl_swapinterval 0`; `+set gl_ext_pointparameters 0` or
   `1` switches its point particles for an A/B run (both archived: put
-  `config.cfg` back). Its data-track ISO is made from the image's raw
+  `config.cfg` back). Its window is dragged by the title bar with QEMU's
+  PS/2 mouse (`vmctl.py click X Y move`, `hmp "mouse_button 1"`,
+  `mouse_move` in small steps, `mouse_button 0`) after `in_mouse 0` in its
+  console (archived as well); rcremote's `down`, `move` and `up`
+  (`mouse_event`) do not start a title-bar drag. Its data-track ISO is made from the image's raw
   sectors (2048 bytes after each 16-byte header of the 2352, the first
   track's 190284 sectors). `E:\Quake III Arena` is
   1.32; 1.11 runs from its `quake3.exe` alone in a folder on C: with

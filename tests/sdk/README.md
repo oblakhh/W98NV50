@@ -64,7 +64,7 @@ buffers read out of the guest (2026-11-03; details in
 | Bend | full screen | right |
 | Billboard | full screen | right |
 | Boids | full screen; two windowed at once | right (two processes at once) |
-| BumpEarth | windowed | right. Alt-Enter or maximising: the sample's own "Generic application error" on any device rebuild ([docs/compat.md](../../docs/compat.md)) |
+| BumpEarth | windowed; Alt-Enter to 640x480x16 and back | right. A device rebuild takes L6V5U5 since it is offered (2026-12-03); with V8U8 alone it was the sample's own "Generic application error" ([docs/compat.md](../../docs/compat.md)) |
 | BumpWaves | full screen | right (managed V8U8 bump map) |
 | ClipMirror | full screen | right (user clip planes) |
 | Compress | full screen | right (DXT1) |
@@ -76,7 +76,7 @@ buffers read out of the guest (2026-11-03; details in
 | Lightmap | full screen | right |
 | Lights | full screen | right |
 | MFCFog | windowed (MFC) | right |
-| MFCTex | windowed (MFC) | "Device validated OK", draws; the preset combo was not driven |
+| MFCTex | windowed (MFC) | "Device validated OK", draws; each of the 15 preset texture-stage effects validates and draws what its stages say (2026-12-03) |
 | Mipmap | full screen | right |
 | MTexture | full screen | right |
 | ShadowVol | full screen | right (stencil) |
@@ -105,25 +105,30 @@ chose software or mixed vertex processing itself.
 
 | Sample | Result |
 | --- | --- |
-| BillBoard, BumpEarth, BumpLens, ClipMirror, DotProduct3, Emboss, FishEye, Lighting, MFCFog, MFCTex, Pick, ProgressiveMesh, StencilDepth (D24S8), StencilMirror, Text3D | right |
+| BillBoard, BumpEarth, BumpLens, ClipMirror, DotProduct3, Emboss, FishEye, Lighting, MFCFog, MFCTex, Pick, ProgressiveMesh, StencilDepth (D24S8), StencilMirror, Text3D | right (BumpEarth also after Alt-Enter to 640x480x16 and back; MFCTex's 15 preset effects each validated and judged, 2026-12-03) |
 | BumpUnderWater, OptimizedMesh, ShadowVolume, Water | right (they need state blocks: CD3DFont's alpha test and blending stay set without them) |
 | CubeMap | right (FVF 0x112 over 24-byte vertices: short strides are legal) |
 | BumpWaves | right (needs `D3DPTEXTURECAPS_PROJECTED`) |
 | EnhancedMesh | draws the mesh; N-patches are not advertised, so no tessellation |
-| Cull | draws; its second (debug) view not judged |
+| Cull | right since 2026-12-03: both views, the left (debug) one with the frustum's planes. Before, a Clear in one view after draws in the other cleared nothing (ours, [docs/compat.md](../../docs/compat.md)) |
 | PointSprites | right on "HAL (hw vp)": 422 fps, the sparks as textured point sprites with their reflection (2026-11-15) |
 | SphereMap, VertexBlend, SkinnedMesh (mixed vp) | right through the runtime's vertex processing |
-| BumpSelfShadow, MFCPixelShader | on the HAL with pixel shaders: BumpSelfShadow's Earth bump-mapped, MFCPixelShader's shader 0 (the other five not switched to) |
-| VolumeFog | on the HAL (A8R8G8B8 render targets): a fog volume among green pillars, not judged against a reference |
+| BumpSelfShadow, MFCPixelShader | on the HAL with pixel shaders: BumpSelfShadow's Earth bump-mapped; MFCPixelShader's shaders 0-5 each compile and draw what their instructions say (2026-12-03) |
+| VolumeFog | on the HAL (A8R8G8B8 render targets): a white fog volume among green pillars, not judged against a reference (the guest has only the reduced reference device, which renders nothing) |
 | VertexShader, DolphinVS | hardware vertex processing, right |
 | VolumeTexture | volume textures not advertised: reference rasterizer |
 | RTPatch | patches not advertised: reference rasterizer |
 
 The table names all 34 samples. The SDK's `Direct3D/bin` directory holds
 36 files: these 34, `DxTex.exe` (the texture tool) and `Moire.scr` (a
-screen saver), neither recorded as run; the gate log's "36" is that
-directory's count (listing of the unpacked `dx81sdk_full.exe`,
-2026-11-20).
+screen saver); the gate log's "36" is that directory's count (listing of
+the unpacked `dx81sdk_full.exe`, 2026-11-20). Both run once in the
+reference VM with card B (2026-12-03):
+
+| Program | Result |
+| --- | --- |
+| DxTex.exe | creates only a reference device, never the HAL: at start it says the computer has a reduced-functionality reference device and textures will not be visible; it opens `banana.bmp` (256x256 R8G8B8) with a black preview. The driver is not involved |
+| Moire.scr | `Moire.scr /s`: full screen 1024x768x32 on "HAL (hw vp)", its moiré layers and colour cycling right, 35-40 fps by its own counter; a key ends it and the desktop is back |
 
 ## DX9 SDK samples
 

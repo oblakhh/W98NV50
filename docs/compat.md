@@ -902,7 +902,16 @@ III's `Quake3/quake3.exe` and `Quake3/baseq3` copied off the ISO to
   full-screen MS-DOS Prompt beside its window: it goes on drawing, the
   frames are dropped, the picture is back with the desktop. The picture
   (console, world with lightmaps, models, the status bar) is right in
-  the screenshots and by eye (gates 8.1 and 8.2, 2026-11-17). `logfile
+  the screenshots and by eye (gates 8.1 and 8.2, 2026-11-17). On a
+  16-bpp desktop (`NVSET mode 1024x768x16`) in a 640x480 window (`+set
+  vid_fullscreen 0 +set gl_mode 3 +map demo1.dm2`): "GL PFD: color(16-bits)
+  Z(24-bit)", format 1 (R5G6B5, depth 24, stencil 8), the picture right.
+  Its window dragged by the title bar (`in_mouse 0` in its console first,
+  else it holds the pointer) follows the pointer with the game drawing
+  all the way (the guest's full-window drag), draws on at the new place
+  and leaves the desktop repainted behind it, no `[E]` or `FAULT` line
+  (captures before, during and after, the reference VM, card B,
+  2026-12-03). `logfile
   2` writes `baseq2/qconsole.log`, which is how the frame rates were
   read. **With the array extensions reported** (2026-11-16,
   `GL_ARB_multitexture`,
@@ -2536,6 +2545,28 @@ a game that sets a plain format runs the same code as before. Quake 2's
 timedemo ends in its open console: `quit` is typed without the console
 key.
 
+**Full screen, 16 bpp, other sample counts, the tab's FSAA** (the
+reference VM, card B, 2026-12-03; the ICD's lines, the games' console
+logs, GDI screenshots and captures; Soldier of Fortune II with `+set
+logfile 2 +map demo_col3`, its files put back afterwards):
+
+| Program | Run | Format set | Result |
+| --- | --- | --- | --- |
+| NeHe lesson 46 | full screen (Yes to "Start FullScreen?"): 640x480x32, the desktop's mode again, 640x480x32 again | 3 for its first window, **9** for the second ("msaa 4x of its pixel format", 640x480) | drawn right; the squares stopped with short presses of M, 538 of 750 edge columns end in a partly covered pixel with `GL_MULTISAMPLE` on, 0 of 756 after Space |
+| NeHe lesson 46 | windowed on the 1024x768x16 desktop (`NVSET mode 1024x768x16`, put back) | 3 (R5G6B5, depth 16): both `wglChoosePixelFormatARB` calls (colour 24, alpha 8, 4 then 2 samples) answer no format | drawn right with its plain format, 0 of 994 edge columns partly covered |
+| Soldier of Fortune II demo | `r_ext_multisample 4` on the 16-bpp desktop (its 640x480 full screen at 16 bpp) | 1 for the check window, **9** for the game's (asked colour 16, depth 16, 4 samples: "9 8") | "MULTISAMPLE PIXELFORMAT: color(16-bits) Z(16-bit) stencil(0-bits) samples(4)", "msaa 4x" (12600 KB); the jungle right |
+| Soldier of Fortune II demo | `r_ext_multisample 2`, then `8`, 32 bpp | **4** ("msaa 2x", 8400 KB), **10** ("msaa 8x", 32400 KB) | the rifle's sight with blended edges at 2x and 8x, stair steps at 0 (zoomed six times) |
+| Soldier of Fortune II demo | `r_ext_multisample 2` beside the tab's FSAA at 4x (`nvset fsaa 4`, put back) | the check window's format 1 "fsaa 4x forced by the driver's setting", the game's format 4 "msaa 2x of its pixel format" | **the format's samples win** (P-D3 of `docs/history/plans/msaa-plan.md`) |
+| Soldier of Fortune II demo | `r_ext_multisample 0` beside the tab's 4x | 1, forced 4x | as the tab's 4x before |
+
+Soldier of Fortune II's frame rate with a format's samples, at the start
+of `demo_col3` standing still, `cg_drawFPS 1`, `r_swapInterval 0`,
+`com_maxfps 0`, its counter read three times two seconds apart: 333,
+333, 333 fps at no samples; 285, 285, 266 at 2x (the same beside the
+tab's 4x); 200, 222, 210 at 4x; 173, 173, 173 at 8x; 222, 210, 200 with
+the tab's forced 4x on its plain format. Its counter has whole
+milliseconds a frame, so the steps are coarse.
+
 ### The Serious Sam demos: the revolver's flash and the dips
 
 **State: neither is a drawing defect. The flash of The First Encounter's
@@ -3143,9 +3174,13 @@ not six.)
   InitDeviceObjects again, which takes `GetMenuState(IDM_U8V8) ==
   MF_ENABLED` to mean V8U8 is there; by then the item is checked
   (`MF_CHECKED`), and the other two formats it accepts are L6V5U5 and a
-  24-bit U8V8L8 nobody has: "Generic application error". L6V5U5 is
-  offered (2026-11-10); whether the rebuild then picks it is not run
-  ([open-points.md](open-points.md)).
+  24-bit U8V8L8 nobody has: "Generic application error" while V8U8 was
+  the only bump format offered. With L6V5U5 offered (2026-11-10) the
+  rebuild takes it: Alt-Enter from the window gives the bump-mapped Earth
+  at 640x480x16 with an L6V5U5 bump map (the HAL's texture line), Alt-Enter
+  back gives it in the window again on V8U8 (its Options menu: U8V8
+  checked, U5V5L6 offered, U6V8L8 grey), no error (the reference VM, card
+  B, capture, 2026-12-03).
 - **BumpWaves**: white water until the managed bump map worked; while the
   runtime could not load the map it announced the handle again with
   CreateSurfaceEx every frame (278 times in one run).
@@ -3157,9 +3192,17 @@ not six.)
   ignored (not advertised).
 - **ClipMirror**: the reflection was not clipped until user clip planes
   (2026-11-03); right since.
-- **MFCTex**: "Device validated OK", draws; its preset texture-stage
-  effects were not driven (the combo box). Started while MFCFog was open it
-  hung Windows before the msvcrt fix (as did EnvCube next to the Enumerate
+- **MFCTex**: "Device validated OK", draws. Each of the 15 preset
+  texture-stage effects of its combo box (Modulate to Detail Add) validates
+  and draws what its stages say with env2.bmp, spotlite.bmp and the blue
+  diffuse colour: the walls blue for Modulate, brighter for Add, the plain
+  wall for Decal Alpha and Single Channel Light Map (the BMPs carry no
+  alpha), the spotlight alone for the two linear blends (texture and
+  diffuse alpha 1), spots added for Modulate and Late Add and Add with
+  smooth saturation, inverted for Multitexture Subtract (the reference VM,
+  card B, GDI screenshots, 2026-12-03). The DX8.1 SDK's MFCTex has the
+  same 15 presets and draws the same pictures. Started while MFCFog was
+  open, the DX7 MFCTex hung Windows before the msvcrt fix (as did EnvCube next to the Enumerate
   tutorial).
 - **Compress** (DXT1), **Bend**, **Dolphin**, **Filter**, **Fireworks**,
   **Flare**, **Lightmap**, **Lights**, **MFCFog**, **Mipmap**,
@@ -3183,8 +3226,8 @@ not six.)
 which offer the reference rasterizer** (features not advertised). There
 are 34 samples; the gate log's "36" (2026-11-07: "35 of 36 on the HAL")
 counts the files of the SDK's `bin` directory, which also holds
-`DxTex.exe` (the texture tool) and `Moire.scr` (a screen saver), neither
-recorded as run (listing of the unpacked SDK, 2026-11-20). Binaries from
+`DxTex.exe` (the texture tool) and `Moire.scr` (a screen saver), run once
+on 2026-12-03 (listing of the unpacked SDK, 2026-11-20; tests/sdk/README.md). Binaries from
 archive.org's `dx81sdk_full.exe` (md5 28533018267fa278bb1c603a67d86d2f,
 `DXSDK/samples/Multimedia/Direct3D/bin`), media through the `DX81SDK
 Samples Path` registry value; the samples' default windowed 400x300x32
@@ -3209,17 +3252,38 @@ repository). Table: tests/sdk/README.md.
 - **CubeMap**: its teapot uses FVF 0x112 (32 bytes) over a 24-byte vertex
   buffer, refused until short strides were accepted (legal in DX8).
 - **EnhancedMesh**: draws the mesh; N-patches are not advertised, so no
-  tessellation. **Cull**: draws; its second (debug) view not judged.
+  tessellation.
+- **Cull** draws the scene into the two halves of its target, each with
+  its own viewport and Clear. Its left (debug) view stayed uncleared and
+  its right view showed stale memory until a Clear was bounded by its own
+  viewport instead of the last draw's (hal32/design.md 16, "Clears"; ours,
+  fixed 2026-12-03). Since then the left view shows the frustum's
+  translucent planes and teapots in red and green, the right view only
+  green ones, as its readme says; N snaps the left camera to the right one
+  (the reference VM, card B, capture, 2026-12-03).
 - **PointSprites, SphereMap, VertexBlend, SkinnedMesh**: right through the
   runtime's vertex processing (SkinnedMesh chooses mixed).
 - **BumpSelfShadow, MFCPixelShader**: on the HAL with pixel shaders
-  offered (2026-11-07; BumpSelfShadow's Earth bump-mapped; MFCPixelShader's shader 0, the other
-  five not switched to). **VertexShader, DolphinVS**: hardware vertex
+  offered (2026-11-07; BumpSelfShadow's Earth bump-mapped). MFCPixelShader's
+  six shaders each compile ("Success") and draw what their instructions
+  say on its turning square: the diffuse gradient (0), the DirectX logo
+  (1), the logo modulated by the gradient (2), a blend of the logo and the
+  second texture by the gradient (3), the logo scaled by the gradient plus
+  the second texture (4), and the sum of both textures and both colours,
+  saturated near white (5) (the reference VM, card B, GDI screenshots,
+  2026-12-03). Its Change Device offers REF, which renders nothing here
+  (below), so no reference picture. **VertexShader, DolphinVS**: hardware vertex
   processing with vertex shaders offered (2026-11-07), right.
 - **VolumeFog**: fell back to the reference rasterizer ("Device does not
   support this Usage/ResType") until A8R8G8B8 became a render-target
-  format; since then a fog volume among green pillars on the HAL, not
-  judged against a reference.
+  format; since then a white fog volume among green pillars on the HAL,
+  the floor in grey bands, 445 fps windowed (2026-12-03), not judged
+  against a reference: the guest's runtime has only the reduced reference
+  device, which renders nothing ("Warning: Nothing will be rendered", the
+  sample framework's message when REF is chosen), and no Windows XP
+  picture was taken ([open-points.md](open-points.md)).
+- **BumpEarth** (DX8.1): Alt-Enter to 640x480x16 and back, bump-mapped
+  both ways (2026-12-03).
 - **VolumeTexture**: volume textures not advertised. **RTPatch**: patches
   not advertised. Both offer the reference rasterizer.
 - Right from the first run: BillBoard, BumpEarth, BumpLens, ClipMirror,
