@@ -32,6 +32,9 @@ struct vxd_state {
      * (registry.c vxd_modes_refresh), by a hash of MODE_LIST's verdicts */
     nv_bool modes_written;
     u32 modes_sum;
+    /* nv50.drv's start failed this boot and StartFails counted it
+     * (registry.c vxd_start_report: one count per boot) */
+    nv_bool start_failed;
 };
 
 /* registry.c: v->settings from HKLM\Software\nvlegacy\nv50 (defaults for
@@ -42,6 +45,12 @@ void vxd_settings_save(struct vxd_state *v);
  * class key's MODES\bpp\w,h default values, for Display Properties
  * (API 9, the display policy); only when they changed since the last write */
 void vxd_modes_refresh(struct vxd_state *v, const struct nv50_mode_list_out *list);
+/* registry.c: nv50.drv's start report (its text after "nv50drv: start: ")
+ * into StartLast, StartFails and StartGood (vxd/design.md 6) */
+void vxd_start_report(struct vxd_state *v, const char *line);
+/* registry.c, at load: the record into the log, and Windows' display
+ * settings put back once after a failed start that sent it to 16 colours */
+void vxd_start_check(struct vxd_state *v);
 
 /* ioctl.c: one W32_DEVICEIOCONTROL request; returns 0 or a Win32 error
  * code (the caller's GetLastError). */

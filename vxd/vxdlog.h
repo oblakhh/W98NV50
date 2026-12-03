@@ -25,6 +25,9 @@ nv_bool vxd_log_com1(void);
 /* the ioctls (api.h); 0 or a Win32 error */
 u32 vxd_log_write(struct dioc_params *p);
 u32 vxd_log_read(struct dioc_params *p);
+/* the start report the last LOG_WRITE carried (its text after
+ * "nv50drv: start: ", NUL-terminated in out), and forgets it; 0 none */
+u32 vxd_log_take_start(char *out, u32 max);
 
 /* win9x_vxd.c */
 void vxd_log_epoch(void);                   /* time 0 of the stamps: now */

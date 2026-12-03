@@ -230,3 +230,186 @@ void vxd_modes_refresh(struct vxd_state *v, const struct nv50_mode_list_out *lis
     v->modes_written = NV_TRUE;
     v->modes_sum = sum;
 }
+
+/* ---------------------------------------------------------------- the start record
+ * nv50.drv reports its start once (drv16/design.md 13): "OK WxHxB on the
+ * ... path" after the first mode set that worked, "FAILED <where>: <why>"
+ * for each attempt before it (a LOG_WRITE whose text begins with
+ * "nv50drv: start: ", log.c). The VxD keeps it under NV50_SETTINGS_KEY, so
+ * that the next boot knows how the last start went whatever runs then
+ * (nvlog, the VxD itself; vxd/design.md 6):
+ *   StartLast    REG_SZ  the last report, as nv50.drv wrote it
+ *   StartFail    REG_SZ  the last FAILED report (a good start keeps it)
+ *   StartFails   DWORD   boots in a row whose start failed; 0 after a good one
+ *   StartGood    REG_SZ  "W,H,B": the desktop of the last good start
+ *   StartRepair  DWORD   1: Windows' display settings were put back for
+ *                        the failures in a row (vxd_start_check); 0 after a
+ *                        good start
+ * A failed start counts once per boot (one boot may report more than one
+ * attempt). */
+
+static u32 set_sz(u32 key, const char *name, const char *s)
+{
+    u32 n = 0;
+    while (s[n]) n++;
+    return vmm_reg_set_value_ex(key, name, 0, NV50_REG_SZ, s, n + 1);
+}
+
+static u32 set_dw(u32 key, const char *name, u32 d)
+{
+    return vmm_reg_set_value_ex(key, name, 0, VMM_REG_DWORD, &d, sizeof d);
+}
+
+/* one string value under an open key into str (NUL-terminated, up to 255
+ * characters); NV_FALSE when absent, longer or not a string */
+static char str[256];
+static nv_bool get_sz(u32 key, const char *name)
+{
+    u32 type = 0, size = sizeof str - 1;
+    os_memset(str, 0, sizeof str);
+    return vmm_reg_query_value_ex(key, name, NULL, &type, str, &size) == 0 && type == NV50_REG_SZ;
+}
+
+/* "WxH" (sep 'x') or "W,H" (sep ',') and so on: count numbers at s into
+ * out; NV_FALSE when they are not there */
+static nv_bool parse_nums(const char *s, char sep, u32 count, u32 *out)
+{
+    u32 i;
+    for (i = 0; i < count; i++) {
+        u32 v = 0, digits = 0;
+        while (*s >= '0' && *s <= '9' && digits < 6) { v = v * 10u + (u32)(*s++ - '0'); digits++; }
+        if (!digits) return NV_FALSE;
+        out[i] = v;
+        if (i + 1 < count && *s++ != sep) return NV_FALSE;
+    }
+    return NV_TRUE;
+}
+
+void vxd_start_report(struct vxd_state *v, const char *line)
+{
+    static char good[40];
+    u32 key = 0, e, fails = 0, m[3], n;
+    nv_bool ok = line[0] == 'O' && line[1] == 'K' && line[2] == ' ';
+    e = vmm_reg_create_key(VMM_HKEY_LOCAL_MACHINE, NV50_SETTINGS_KEY, &key);
+    if (e) {
+        os_err("start: nv50.drv reports \"%s\": NOT recorded, HKLM\\%s cannot be created (error %u)", line,
+               NV50_SETTINGS_KEY, e);
+        return;
+    }
+    set_sz(key, "StartLast", line);
+    if (ok) {
+        if (parse_nums(line + 3, 'x', 3, m)) {
+            n = num_put(good, 0, sizeof good, m[0], 0);
+            n = str_put(good, n, sizeof good, ",");
+            n = num_put(good, n, sizeof good, m[1], 0);
+            n = str_put(good, n, sizeof good, ",");
+            num_put(good, n, sizeof good, m[2], 0);
+            set_sz(key, "StartGood", good);
+        }
+        set_dw(key, "StartFails", 0);
+        set_dw(key, "StartRepair", 0);
+        os_info("start: nv50.drv started: %s (recorded: StartGood %s, StartFails 0)", line, good);
+    } else {
+        set_sz(key, "StartFail", line);
+        if (vxd_reg_number("StartFails", &fails)) fails = 0;
+        if (!v->start_failed) {
+            v->start_failed = NV_TRUE;  /* one count per boot */
+            set_dw(key, "StartFails", ++fails);
+        }
+        os_err("start: nv50.drv's start FAILED: %s (recorded: StartFails %u)", line, fails);
+    }
+    vmm_reg_flush_key(key);
+    vmm_reg_close_key(key);
+}
+
+/* At load (Device_Init / Sys_Dynamic_Device_Init of the boot load): the
+ * record of the last start into the log, and the repair (the owner's
+ * decision of 2026-12-03, docs/plans/robustness-plan.md 2.6 c). After a
+ * failed start Windows goes to 16 colours for good when the user answers
+ * its message with OK, OK and Yes: BitsPerPixel "4" and Resolution
+ * "640,480" under Config\<current config>\Display\Settings, and then runs
+ * vga.drv at every boot (docs/ddi/runtime.md 12). The VxD loads under
+ * vga.drv too, as the class key's mini-VDD. When it finds those 4 bits,
+ * this VxD installed as the display's mini-VDD (vxd_modes_refresh's class
+ * key), a failed start recorded (StartFails) and no repair made for it
+ * yet, it writes the last good start's BitsPerPixel and Resolution back
+ * (StartGood) and sets StartRepair. The VxD loads (as the mini-VDD) before
+ * Windows reads its display settings for the display driver, so the same
+ * boot runs nv50.drv again (the reference VM, 2026-12-04).
+ * When the start after a repair fails too, Windows stays on vga.drv, said
+ * once here; the way back is the user's (install/BAREMETAL.md 8). A good
+ * start clears StartFails and StartRepair (vxd_start_report). */
+void vxd_start_check(struct vxd_state *v)
+{
+    static char path[96], good[40], cfg[16], res[24];
+    u32 key = 0, fails = 0, repair = 0, m[3], n, e;
+    (void)v;
+    if (vxd_reg_number("StartFails", &fails)) fails = 0;
+    if (vxd_reg_number("StartRepair", &repair)) repair = 0;
+    good[0] = 0;
+    if (vmm_reg_open_key(VMM_HKEY_LOCAL_MACHINE, NV50_SETTINGS_KEY, &key) == 0) {
+        if (get_sz(key, "StartLast")) os_info("start: the last start (registry): %s", str);
+        else os_info("start: no start recorded in the registry");
+        if (fails && get_sz(key, "StartFail")) os_info("start: the last failed start: %s", str);
+        if (get_sz(key, "StartGood")) str_put(good, 0, sizeof good, str);
+        vmm_reg_close_key(key);
+    }
+    os_info("start: StartFails %u, StartGood %s, StartRepair %u", fails, good[0] ? good : "none", repair);
+
+    /* Windows' display settings: Config\<CurrentConfig>\Display\Settings */
+    if (vmm_reg_open_key(VMM_HKEY_LOCAL_MACHINE, "System\\CurrentControlSet\\Control\\IDConfigDB", &key)) return;
+    e = get_sz(key, "CurrentConfig") ? 0 : 1;
+    vmm_reg_close_key(key);
+    if (e || !str[0]) return;
+    str_put(cfg, 0, sizeof cfg, str);
+    n = str_put(path, 0, sizeof path, "Config\\");
+    n = str_put(path, n, sizeof path, cfg);
+    str_put(path, n, sizeof path, "\\Display\\Settings");
+    if (vmm_reg_open_key(VMM_HKEY_LOCAL_MACHINE, path, &key)) return;
+    if (!get_sz(key, "BitsPerPixel") || str[0] != '4' || str[1]) {
+        vmm_reg_close_key(key);
+        return;                         /* not 16 colours: nothing to do */
+    }
+    {
+        static char cls[160];
+        if (!class_key(cls, sizeof cls)) {
+            os_info("start: Windows runs 16 colours and no display class key names nv50core.vxd: left as it is");
+            vmm_reg_close_key(key);
+            return;
+        }
+    }
+    if (!fails) {
+        os_info("start: Windows runs 16 colours (vga.drv) and no failed start of nv50.drv is recorded: left as it is "
+                "(the user's choice)");
+    } else if (repair) {
+        os_err("start: Windows runs 16 colours (vga.drv) after %u failed starts in a row; its display settings were put "
+               "back once already for them: Windows STAYS ON vga.drv. The way back: Display Properties, or "
+               "NV50MODE.REG and a restart (GUIDE.TXT section 8); NVLOG has the reason", fails);
+    } else if (!good[0] || !parse_nums(good, ',', 3, m) || (m[2] != 8 && m[2] != 16 && m[2] != 32)) {
+        os_err("start: Windows runs 16 colours (vga.drv) after a failed start, and no good start is recorded: nothing "
+               "to put back, Windows stays on vga.drv");
+    } else {
+        n = num_put(res, 0, sizeof res, m[0], 0);
+        n = str_put(res, n, sizeof res, ",");
+        num_put(res, n, sizeof res, m[1], 0);
+        num_put(good, 0, sizeof good, m[2], 0);
+        e = set_sz(key, "BitsPerPixel", good);
+        if (!e) e = set_sz(key, "Resolution", res);
+        vmm_reg_flush_key(key);
+        if (e) {
+            os_err("start: REPAIR FAILED: HKLM\\%s cannot be written (error %u): Windows stays on vga.drv", path, e);
+        } else {
+            u32 k2 = 0;
+            if (vmm_reg_open_key(VMM_HKEY_LOCAL_MACHINE, NV50_SETTINGS_KEY, &k2) == 0) {
+                set_dw(k2, "StartRepair", 1);
+                vmm_reg_flush_key(k2);
+                vmm_reg_close_key(k2);
+            }
+            os_err("start: REPAIR: Windows went to 16 colours (vga.drv) after a failed start of nv50.drv (StartFails %u): "
+                   "its display settings put back to %s at %s bits (HKLM\\%s), the last good start's, before Windows "
+                   "reads them: nv50.drv starts again. Once: if it fails again, Windows stays on vga.drv", fails, res,
+                   good, path);
+        }
+    }
+    vmm_reg_close_key(key);
+}

@@ -27,7 +27,8 @@ screen reports · 11. The mini-VDD · 12. Write-combining · 13. Limits
   `tools/win98/nvinfo`) and it unloads when the last such handle closes.
   It registers nothing with the VDD then.
 - **At load**: the log (section 8), the registry settings (one `settings:`
-  line each), `nv50_core_open` (finds the card by PCI configuration
+  line each), the start record and the repair after a failed start
+  (section 6), `nv50_core_open` (finds the card by PCI configuration
   mechanism 1, maps BAR0/1/3, unarms a PMC interrupt enable a previous
   owner left armed), the fan with the stored mode (section 9), the
   write-combining of BAR1 and of the VBE framebuffer (section 12). The
@@ -171,6 +172,35 @@ The user settings are `struct nv50_settings` (api.h, 64 bytes; model in
   screen's refresh rates into the display class key's `MODES\bpp\w,h`
   values, which Display Properties' refresh box shows
   (`vxd_modes_refresh`; `docs/ddi/runtime.md` section 12).
+- **The start record** (`vxd_start_report`): nv50.drv's start report
+  (`drv16/design.md` 13), a LOG_WRITE whose text begins with `nv50drv:
+  start: `, goes into the same key: `StartLast` (the last report),
+  `StartFail` (the last failed one, kept after a good start),
+  `StartFails` (boots in a row whose start failed, one count per boot, 0
+  after a good start), `StartGood` (`W,H,B`, the desktop of the last good
+  start) and `StartRepair` (below). One `start:` line each, an `[E]` line
+  for a failure. `nvlog` prints them at the top of its file, through the
+  registry, so also in a boot where the VxD does not run.
+- **The repair after a failed start** (`vxd_start_check`, at load): a
+  failed start runs vga.drv for that boot only, and Windows goes to 16
+  colours for good when the user answers its message with OK, OK and Yes
+  (`docs/ddi/runtime.md` 12). The VxD loads under vga.drv too. At load
+  it logs the record and, when Windows' `BitsPerPixel` under
+  `Config\<IDConfigDB CurrentConfig>\Display\Settings` is "4", a
+  display class key names nv50core.vxd as its mini-VDD, `StartFails` is
+  not 0 and `StartRepair` is 0, it writes `StartGood`'s `BitsPerPixel` and
+  `Resolution` back and sets `StartRepair` 1, with a `start: REPAIR:`
+  line. The VDD loads the VxD before Windows reads its display settings
+  for the display driver, so the same boot runs nv50.drv again: the boot
+  after the user's 16-colour answers came up on nv50.drv with the
+  repaired settings (StartTest 2, the reference VM, 2026-12-04). The mode
+  put back is the last good start's, which may differ from a desktop
+  chosen later in that session. A good start clears `StartFails` and
+  `StartRepair`. When the start after a repair fails too and the user
+  answers the same way, Windows stays on vga.drv with a `STAYS ON
+  vga.drv` line, and the way back is the user's (`install/BAREMETAL.md`
+  8). 16 colours without a failed start on record (`VGAMODE.REG`, the
+  user's own choice) are left as they are.
 
 ## 7. Registry switches
 

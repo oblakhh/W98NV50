@@ -137,6 +137,32 @@ void vxd_log_put(const char *line, u32 n)
     nv50_logring_end(&ring, &bol);
 }
 
+/* nv50.drv's start report (drv16/design.md 13): a LOG_WRITE whose text
+ * begins with START_PREFIX is also kept here, up to START_MAX - 1
+ * characters, until ioctl.c takes it (vxd_log_take_start) for the
+ * registry (registry.c vxd_start_report). */
+#define START_PREFIX "nv50drv: start: "
+#define START_MAX   256u
+static char start_line[START_MAX];
+static u32 start_len;
+
+static nv_bool is_start(const char *b)
+{
+    u32 i;
+    for (i = 0; i < sizeof START_PREFIX - 1; i++)
+        if (b[i] != START_PREFIX[i]) return NV_FALSE;
+    return NV_TRUE;
+}
+
+u32 vxd_log_take_start(char *out, u32 max)
+{
+    u32 n = start_len < max - 1 ? start_len : max - 1;
+    os_memcpy(out, start_line, n);
+    out[n] = 0;
+    start_len = 0;
+    return n;
+}
+
 /* One piece of a LOG_WRITE into the ring (and COM1), interrupts off. */
 static void commit(u32 ms, const char *s, u32 n, u32 *bol, nv_bool last)
 {
@@ -167,9 +193,15 @@ u32 vxd_log_write(struct dioc_params *p)
     if (in.len > NV50_LOG_WRITE_MAX || (in.len && (!in.text_lin || in.text_lin + in.len < in.text_lin)))
         return ERROR_INVALID_PARAMETER;
     ms = vxd_log_ms();
+    start_len = 0;
     while (done < in.len) {
         n = in.len - done < CHUNK ? in.len - done : CHUNK;
         os_memcpy(buf + have, (const void *)(in.text_lin + done), n);   /* interrupts on: may page in */
+        if (!done && n >= sizeof START_PREFIX - 1 && is_start(buf)) {
+            /* the line, without the prefix and the line end */
+            for (i = sizeof START_PREFIX - 1; i < n && buf[i] != '\n' && buf[i] != '\r' && start_len < START_MAX - 1; i++)
+                start_line[start_len++] = buf[i];
+        }
         done += n;
         have += n;
         if (done == in.len) break;

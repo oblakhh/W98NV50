@@ -515,8 +515,12 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
 
     /* The log ring (api.h "log", vxd/log.c): with or without the card,
      * and never logged per call (the HAL may send a line per frame). */
-    case NV50_IOCTL_LOG_WRITE:
-        return vxd_log_write(p);
+    case NV50_IOCTL_LOG_WRITE: {
+        static char line[256];
+        e = vxd_log_write(p);
+        if (!e && vxd_log_take_start(line, sizeof line)) vxd_start_report(v, line);
+        return e;
+    }
 
     case NV50_IOCTL_LOG_READ:
         return vxd_log_read(p);

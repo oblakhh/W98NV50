@@ -224,6 +224,7 @@ static u32 vxd_init(u32 msg)
     os_info("nv50core.vxd " NVLEGACY_VERSION_STR ": %s, api %u, sys VM %08x",
             msg == DEVICE_INIT ? "static" : "dynamic", NV50CORE_API_VERSION, vmm_get_sys_vm_handle());
     vxd_settings_load(&vxd);            /* the registry, before any client can ask */
+    vxd_start_check(&vxd);              /* the last start's record; the repair after a failed one (registry.c) */
     r = nv50_core_open(&vxd.core);
     vxd.open = r == NV50_OK;
     if (!vxd.open) os_err("nv50_core_open failed (%d); staying loaded for GET_INFO", r);
