@@ -128,8 +128,22 @@ When nv50core.vxd's display engine has modes to offer
   display policy and the refresh Display Properties chose (DISPLAYINFO),
   and takes the pitch (a multiple of 256 bytes) and the framebuffer's
   VRAM offset the VxD answers. If the VxD refuses or the set fails, the
-  driver logs `NATIVE SET FAILED` and runs the VBE 4F02 path for the rest
-  of the session.
+  driver logs `NATIVE SET FAILED` and runs the VBE 4F02 path.
+- **After a fallback** a DOS box's return (`RestoreDesktopMode`) and a
+  settings change (the settings escape, section 11) ask MODE_SET again
+  first (`SDM_RETRY`, `native_retry`), when the native table's pitch for
+  the desktop mode is the one GDI draws with: after a fallback mid-session
+  it is (the VBE set asked 4F06 for it), after one at the start the
+  VBIOS's may differ (800x600x32: 3200 against 3328), and the VBE path
+  stays, logged. A set that comes up moves the desktop back to the native
+  base through the same tail as every set (`fb_rebase`, `dd_fb_changed`,
+  the cursor, the screen report). `ERROR_NOT_SUPPORTED` (a final give-up,
+  or the core's two retries after give-up B used, `core/disp/design.md`
+  16) ends the asking until Windows restarts, and at a settings change
+  the VBE mode up stays untouched then (`SDM_VBEUP`). Both ways brought
+  the native path back after a forced give-up in the reference VM: the
+  DOS box's next return, and `NVSET scale1 full` with the desktop on the
+  VBE path (`DispTest` 0x0102, card B, 2026-12-03).
 - **The settings** (the display policy, `docs/display-policy.md`): the
   primary port, the second screen and each port's scaling come from the
   VxD (SETTINGS_GET, `init.c` `settings_get`, at DriverInit and before
@@ -177,7 +191,8 @@ return.
   (`vxd/design.md` "The mini-VDD"); without it the VBIOS has taken the
   core channel by then and nothing is pushed.
 - **SwitchToFgnd** runs `RestoreDesktopMode`: the desktop mode set again
-  (a native MODE_SET re-initialises the engine), the palette reloaded at
+  (a native MODE_SET re-initialises the engine, and after a fallback the
+  native path is asked again first, section 5), the palette reloaded at
   8 bpp, the GDI channel's self-test run again.
 - **PhysicalDisable** (text mode at exit, shutdown, a driver change)
   releases the engine first.
@@ -246,9 +261,13 @@ settings (`modes.c` `native_settings`):
 - On failure the old values are stored in the VxD again (SETTINGS_SET, so
   the next boot does not take the failing ones) and set again: -1
   natively (SETTINGS_GET failed, or the core refused the new values
-  before touching the engine), -2 on the VBE path until a restart (the
-  set failed in the display engine, which the core then refuses for the
-  session).
+  before touching the engine), -2 on the VBE path (the set failed in the
+  display engine and the core gave the path up: GET_INFO's `disp_state`
+  FAILED, so the old values go straight to the VBE path instead of a
+  retry).
+- On the VBE path after a failed native set the escape asks for the
+  native path again with the stored policy (section 5) and repaints: RESET
+  when it came back, else NOTNATIVE.
 
 The other private escapes (0x4E35-0x4E39: ACCEL, COUNT, LOG, TRAP,
 DISPSTART) serve the test tools (`gdibench`, `dispprobe`); OPENGL_GETINFO

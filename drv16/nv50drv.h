@@ -156,9 +156,10 @@ BOOL accel_trap_test(void);
  * log says why):
  *   -1  SETTINGS_GET failed; or the set with the new values failed and the
  *       mode is up again natively with the old ones
- *   -2  the set failed in the display engine, which the core then refuses
- *       for the rest of the session: the desktop is on the VBE path until
- *       Windows restarts
+ *   -2  the set failed in the display engine and the core gave the path
+ *       up: the desktop is on the VBE path until a DOS box's return or a
+ *       settings change brings the native path back (the core's retries
+ *       after give-up B, core/disp/design.md 16) or Windows restarts
  * After a failed set nv50.drv also stores the old values in the VxD again
  * (SETTINGS_SET), so the failing ones are not what the next boot or the
  * next mode set takes. One exception (NV50_ESCS_NEXTBOOT): the new

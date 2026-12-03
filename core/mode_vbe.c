@@ -24,8 +24,10 @@ int nv50_mode_list(struct nv50_core *c, const struct nv50_mode_list_in *in, stru
 
 int nv50_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct nv50_mode_set_out *out)
 {
-    if (!nv50_native_avail(c)) {
+    if (!nv50_native_settable(c)) {
         os_memset(out, 0, sizeof *out);
+        /* a path given up: the native code logs why it stays off */
+        if (c->native && c->native->state == NV50_DISPS_FAILED) return nv50_native_mode_set(c, in, out);
         return NV50_ERR_UNSUPP;
     }
     nv50_screen_lost(c, "a native mode set");  /* SCREEN_GET: until nv50.drv reports the mode (screen.c) */

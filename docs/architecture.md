@@ -547,9 +547,11 @@ to.
   mode set come from the VxD's display engine (`MODE_LIST`, `MODE_SET`
   with the settings' display policy; the framebuffer at VRAM 1 MiB); if
   the VxD has no native path, refuses or fails, the driver sets VBE
-  modes itself through INT 10h for the rest of the session (the VxD has
-  no INT 10h). `ValidateMode` accepts what the primary screen can take;
-  `NativeDisplay=0` in `SYSTEM.INI` forces the VBE path.
+  modes itself through INT 10h (the VxD has no INT 10h). After a give-up
+  that leaves the engine alive, a DOS box's return or a settings change
+  tries the native path again, twice a session at most. `ValidateMode`
+  accepts what the primary screen can take; `NativeDisplay=0` in
+  `SYSTEM.INI` forces the VBE path.
 - **Palettes** (section 7): one `PALETTE_SET` per `SetRAMDAC` instead of
   768 trapped port writes.
 - **DOS boxes and Disable** (section 8). Before the VBIOS gets the
@@ -821,7 +823,9 @@ what the hardware showed.
 - **Recovery** (sections 15 and 16). Every wait has a timeout and logs
   the PDISPLAY state first. A failed set goes through the recovery
   ladder and then gives the display up in a defined state; the native
-  path is then FAILED for the session and nv50.drv's VBE fallback runs.
+  path is then FAILED and nv50.drv's VBE fallback runs. After give-up B
+  (the engine alive) a later mode set runs the ladder again, twice a
+  session at most. Give-ups A and C are final for the session.
 - **Cursor, gamma, flips** (sections 9-11): the hardware cursor composed
   as GDI's AND/XOR model, the double-buffered LUT (the identity ramp
   back at every mode set and release), `SCANOUT_BASE` taken at the

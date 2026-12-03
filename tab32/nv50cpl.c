@@ -115,7 +115,8 @@ void *memcpy(void *d, const void *s, size_t n)
 /* drv16/nv50drv.h: nv50.drv's private escape for the settings (no data;
  * returns 1 + NV50_ESCS_* bits; -1 the new values failed and the old ones
  * are up again natively; -2 it failed in the engine and the desktop is on
- * the VBE path until Windows restarts; nv50.drv stores the old values
+ * the VBE path until a DOS box's return or the next settings change brings
+ * the native path back, or Windows restarts; nv50.drv stores the old values
  * again itself in both cases) */
 #define NV50_ESC_SETTINGS   0x4E3A
 #define NV50_ESCS_RESET     0x01
@@ -752,7 +753,8 @@ static BOOL apply(HWND h, struct page *p)
             fill_about(h, p);
             show(h, p);
             complain(h, r == -2 ? "The display engine failed with the new display settings. The previous ones are "
-                                  "stored again; until Windows restarts the desktop runs on the VBE path. "
+                                  "stored again; the desktop runs on the VBE path until the next DOS box or "
+                                  "settings change brings the native path back, or Windows restarts. "
                                   "debugcon.log and serial.log have the reasons."
                         : r == -1 ? "The display could not be set with the new display settings; the previous ones "
                                     "are back. debugcon.log has nv50.drv's reasons."

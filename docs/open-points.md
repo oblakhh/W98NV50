@@ -211,7 +211,10 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   give-up the VBIOS's 4F02h answers 014F whatever the release leaves (an
   engine re-initialised without a mode and left running, left as it
   was, or released FULL: all three `DispFallback` values on the test
-  PC, 2026-11-15); Windows runs on and a restart works. Next: a trace of
+  PC, 2026-11-15, and the first in the reference VM, 2026-12-03); Windows
+  runs on, a restart works, and after give-up B the next DOS box's return
+  or settings change sets the native mode again (`core/disp/design.md`
+  16). Next: a trace of
   0x610200, 0x6194e8, 0x610024 and 0x610030 during the failing 4F02h, or
   a fallback that does not depend on the VBIOS (a native set of a safe
   mode). Closes when: one of them gives a desktop. Evidence:
@@ -227,16 +230,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   with the owner at the screen. Closes when: measured and recorded.
   Evidence: `docs/hw/display.md` "Recovering a wedged engine";
   `docs/testing.md` 2.3 `disp-reset`.
-- **After a give-up the native path stays off until Windows restarts.**
-  The core marks the path FAILED and nv50.drv keeps the VBE path,
-  although after give-up B the engine would take a set again. Closes
-  when: a later native set is tried (at a DOS-box return or a settings
-  change), or this is decided final. Evidence: `core/disp/design.md` 16.
-- **Give-up C's log line names the wrong state.** When give-up B's init
-  fails the ladder ends in give-up C, whose label says "busy for good"
-  although the engine reads idle (`nv50tool native-set --fail-init 3`,
-  card B, 2026-11-15; `core/disp/native.c` `GIVE_UP_C`). Closes when:
-  the label names the path taken and a unit test checks the line.
 - **To verify: an analog screen on port 1.** Our EDID read and load test
   with an analog screen are measured on port 2 only; under nouveau port
   1's analog DDC answered without an EDID. Closes when: `disp-probe`

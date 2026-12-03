@@ -43,8 +43,12 @@ static WORD cur_pitch;                  /* its pitch, possibly lengthened throug
 static struct vbe_state native_modes;
 const struct vbe_state *modelist = &vbe;
 BOOL native_active = FALSE;
-static BOOL native_failed;              /* a native set failed: the VBE path from then on (logged) */
-static WORD native_sets, native_releases;
+/* A native set failed and the VBE path took over: a DOS box's return and a
+ * settings change ask the core again first (SDM_RETRY), until it answers
+ * ERROR_NOT_SUPPORTED (native_final: a final give-up, or its retries
+ * used; core/disp/design.md 16). */
+static BOOL native_failed, native_final;
+static WORD native_sets, native_releases, native_retries;
 
 WORD wScreenX       = 0;
 WORD wScreenY       = 0;
@@ -386,13 +390,41 @@ static void ClearVisibleScreen( void )
  * NB: BPP won't change at runtime.
  * nvlegacy: a native set takes the driver's settings first (settings_get:
  * scaling, outputs) unless SDM_KEEP; SDM_NOFALLBACK returns 0 when the
- * native set fails instead of going on with the VBE path.
+ * native set fails instead of going on with the VBE path. SDM_RETRY: on
+ * the VBE path after a failed native set, MODE_SET is asked first
+ * (native_retry); SDM_VBEUP with it: the VBE mode is up and stays when
+ * the core refuses without touching the engine (the settings escape).
  */
 #define SDM_FULL        1
 #define SDM_KEEP        2
 #define SDM_NOFALLBACK  4
+#define SDM_RETRY       8
+#define SDM_VBEUP       16
+
+/* SDM_RETRY: whether the native path may be asked again for this desktop.
+ * The native table's pitch must be the one GDI draws with: after a
+ * fallback mid-session it is (the VBE set asked 4F06 for it), after one at
+ * the start it is the VBIOS's (800x600x32: 3200 against 3328). */
+static BOOL native_retry( WORD wXRes, WORD wYRes )
+{
+    const struct vbe_mode *m;
+    if( native_active || !native_failed || native_final ) return FALSE;
+    m = vbe_find( &native_modes, wXRes, wYRes, wBpp );
+    if( !m ) {
+        dbg_printf( "SetDisplayMode: %ux%ux%u is not a native mode: the VBE path stays\n", wXRes, wYRes, wBpp );
+        return FALSE;
+    }
+    if( m->pitch != wScreenPitchBytes ) {
+        dbg_printf( "SetDisplayMode: the native pitch of %ux%ux%u is %u, GDI draws with %u: the VBE path stays\n", wXRes,
+                    wYRes, wBpp, m->pitch, wScreenPitchBytes );
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
 {
+    BOOL retry = FALSE;
     dbg_printf( "SetDisplayMode: wXRes=%u wYRes=%u flags %x\n", wXRes, wYRes, flags );
     screen_report( FALSE );             /* nothing writes the desktop without GDI until the mode is up (G4) */
 
@@ -402,6 +434,14 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
     accel_sync();                       /* no GPU work in flight across the BIOS call */
     accel_ssb_discard();                /* off-screen VRAM is not ours across a mode set */
     accel_mode_changing();
+    if( (flags & SDM_RETRY) && native_retry( wXRes, wYRes ) ) {
+        native_retries++;
+        dbg_printf( "SetDisplayMode: the VBE path since a failed native set: MODE_SET is asked again (retry %u)\n",
+                    native_retries );
+        native_active = TRUE;
+        modelist = &native_modes;
+        retry = TRUE;
+    }
     log_bar_regs( native_active ? "before MODE_SET" : "before VBE" );
 
     if( native_active ) {
@@ -410,22 +450,39 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
             settings_get();             /* the display policy (T2, API 9) */
         if( m && native_set( m ) ) {
             log_bar_regs( "after MODE_SET" );
+            if( retry ) {
+                native_failed = FALSE;
+                dbg_printf( "SetDisplayMode: the native path is back for %ux%ux%u (retry %u)\n", wXRes, wYRes, wBpp,
+                            native_retries );
+            }
             goto mode_is_set;
         }
-        if( m && (flags & SDM_NOFALLBACK) ) {
+        if( retry && native_set_err == NV50_WIN32_NOT_SUPPORTED ) {
+            /* the core refused before touching the engine: a final give-up
+             * or its retries used; nv50.drv stops asking */
+            native_final = TRUE;
+            native_active = FALSE;
+            modelist = &vbe;
+            dbg_printf( "SetDisplayMode: the core keeps the native path off (MODE_SET %lu): the VBE path until Windows "
+                        "restarts\n", native_set_err );
+            if( flags & SDM_VBEUP )
+                goto mode_is_set;       /* the VBE mode up is untouched */
+        }
+        if( native_active && m && (flags & SDM_NOFALLBACK) ) {
             dbg_printf( "SetDisplayMode: native set failed for %ux%ux%u; no fallback asked\n", wXRes, wYRes, wBpp );
             return( 0 );
         }
         /* The VxD refused or failed (and released the engine for us, with
-         * the state it found handed back): the VBE path from now on,
-         * loudly. Whether the VBIOS's 4F02 still works after our takeover
-         * is the open hardware question of M7; the debugcon log and the
-         * VxD's COM1 log show what happened. */
-        dbg_printf( "SetDisplayMode: NATIVE SET FAILED for %ux%ux%u (%s); falling back to the VBE path\n", wXRes, wYRes,
-                    wBpp, m ? "MODE_SET error" : "not in the native list" );
-        native_active = FALSE;
-        native_failed = TRUE;
-        modelist = &vbe;
+         * the state it found handed back): the VBE path, loudly, until a
+         * retry brings the native path back (SDM_RETRY). The debugcon log
+         * and the VxD's COM1 log show what happened. */
+        if( native_active ) {
+            dbg_printf( "SetDisplayMode: NATIVE SET FAILED for %ux%ux%u (%s); falling back to the VBE path\n", wXRes,
+                        wYRes, wBpp, m ? "MODE_SET error" : "not in the native list" );
+            native_active = FALSE;
+            native_failed = TRUE;
+            modelist = &vbe;
+        }
         if( !vbe_find( &vbe, wXRes, wYRes, wBpp ) ) {
             dbg_printf( "SetDisplayMode: %ux%ux%u is not a VBE mode either\n", wXRes, wYRes, wBpp );
             return( 0 );
@@ -652,8 +709,9 @@ void __far RestoreDesktopMode( void )
     dbg_printf( "RestoreDesktopMode: %ux%u, wBpp=%u, %s\n", wScreenX, wScreenY, wBpp, native_active ? "native" : "VBE" );
 
     /* Set the current desktop mode again (native: MODE_SET initialises
-     * the engine again after the release; on failure the VBE path). */
-    if( !SetDisplayMode( wScreenX, wScreenY, 0 ) )
+     * the engine again after the release; on failure the VBE path; after
+     * a fallback the native path is asked again first). */
+    if( !SetDisplayMode( wScreenX, wScreenY, SDM_RETRY ) )
         dbg_printf( "RestoreDesktopMode: SET FAILED: the desktop may be dark\n" );
 
     /* Reprogram the DAC if relevant. */
@@ -698,8 +756,9 @@ void __far RestoreDesktopMode( void )
  * if it must). If the set fails otherwise, the old values go back, into
  * the VxD too, and the mode is set with them: natively again when the
  * core refused the new values before touching the engine, else through
- * the VBE path (the core refuses a native set after an engine failure
- * until Windows restarts), repainted. Not while the display is not ours
+ * the VBE path (the core gave the path up), repainted. On the VBE path
+ * after such a failure the native path is asked again first (SDM_RETRY,
+ * the core's retries after give-up B). Not while the display is not ours
  * (a full-screen DOS box, Disable): the next set takes the new values
  * anyway. With the policy unchanged the screens are looked at again
  * (DISP_RESCAN) and the mode is set again all the same when they changed
@@ -711,6 +770,27 @@ LONG native_settings( void )
     DWORD raw_prim = nvsettings.primary, raw_sec = nvsettings.secondary, raw_s1 = nvsettings.scale1, raw_s2 = nvsettings.scale2, e;
     LONG bits = 0;
     if( !settings_get() ) return -1;
+    if( !native_active && native_failed && !native_final && wEnabled && cur_mode ) {
+        /* the VBE path since a failed native set: the native path is asked
+         * again with the policy (SDM_RETRY); the core's refusal leaves the
+         * VBE mode up untouched (SDM_VBEUP). The base moves: repainted. */
+        dbg_printf( "settings: the VBE path since a failed native set: MODE_SET is asked again for %ux%ux%u\n", wScreenX,
+                    wScreenY, wBpp );
+        if( !SetDisplayMode( wScreenX, wScreenY, SDM_KEEP | SDM_RETRY | SDM_VBEUP ) )
+            dbg_printf( "settings: SET FAILED: the desktop may be dark\n" );
+        CallVDD( VDD_POST_MODE_CHANGE );
+        CallVDD( VDD_SAVE_DRIVER_STATE );
+        if( wBpp == 8 && lpColorTable )
+            SetRAMDAC_far( 0, 256, lpColorTable );
+        accel_selftest();
+        RepaintScreen();
+        if( native_active ) {
+            native_verdicts();
+            policy_deferred = FALSE;
+            dbg_printf( "settings: live on the native path again: primary port %u, second screen %u\n", wPrimary, wSecondary );
+            return 1 + (bits | NV50_ESCS_RESET);
+        }
+    }
     if( !native_active ) {
         dbg_printf( "settings: the VBE path: the display policy does not apply\n" );
         return 1 + (bits | NV50_ESCS_NOTNATIVE);
@@ -775,6 +855,14 @@ LONG native_settings( void )
         wSecondary = old_sec;
         wScale1 = old_s1;
         wScale2 = old_s2;
+        /* the core gave the path up (GET_INFO: FAILED): the VBE path at
+         * once, since it would take another set now as a retry */
+        if( !nvvxd_call( NV50_IOCTL_GET_INFO, NULL, &nvinfo ) && nvinfo.disp_state == NV50_DISPS_FAILED ) {
+            dbg_printf( "settings: the core gave the native path up: the VBE path\n" );
+            native_active = FALSE;
+            native_failed = TRUE;
+            modelist = &vbe;
+        }
         if( !SetDisplayMode( wScreenX, wScreenY, SDM_KEEP ) )
             dbg_printf( "settings: SET FAILED again: the desktop may be dark\n" );
         CallVDD( VDD_POST_MODE_CHANGE );
@@ -784,7 +872,8 @@ LONG native_settings( void )
     /* the VBE fallback: another scanout base (VRAM 0) whose contents are
      * stale, its own DAC, the GPU's 2D on another surface; the pointer
      * comes back with USER's next SetCursor (the DIB engine has none) */
-    dbg_printf( "settings: the desktop is on the VBE path until Windows restarts\n" );
+    dbg_printf( "settings: the desktop is on the VBE path until %s\n", native_final ? "Windows restarts" :
+                "a DOS box's return or a settings change brings the native path back" );
     if( wBpp == 8 && lpColorTable )
         SetRAMDAC_far( 0, 256, lpColorTable );
     accel_selftest();

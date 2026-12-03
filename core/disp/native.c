@@ -67,7 +67,9 @@
  *    rung 2 drain, each once, every rung with its own time budget) and gives
  *    up by what it reached: A never taken, B alive (re-initialised without a
  *    mode, released LEAVE: never deactivated on the way to the VBIOS), C
- *    busy for good (nothing more written). The path is FAILED then.
+ *    busy for good (nothing more written). The path is FAILED then; after
+ *    give-up B a later MODE_SET runs the ladder again, twice a session
+ *    (nv50_native_settable, core/disp/design.md 16).
  *  - SCANOUT_BASE is HEAD_SET_OFFSET on every head up + one UPDATE,
  *    SCANOUT_STATUS reads head 0's raster (the primary's timing: vsync,
  *    GetScanLine and the frame limit follow the primary) and names the
@@ -1028,6 +1030,7 @@ static void log_release_state(struct nv50_core *c, const char *when)
 #define GIVE_UP_A       10u     /* the handover never answered (E8): the VBIOS's state untouched */
 #define GIVE_UP_B       11u     /* alive, the sets fail: init without a set, released LEAVE (DispFallback) */
 #define GIVE_UP_C       12u     /* busy for good (E5): nothing more written but the enables */
+#define GIVE_UP_C_INIT  13u     /* give-up B's re-init failed: as C, nothing more written (the engine need not be busy) */
 #define STEP_NONE       0u      /* not the engine (no memory for the LUT): no ladder */
 #define STEP_INIT       1u
 #define STEP_ENTRY      2u      /* the channel found stalled, errored, or busy after a busy release */
@@ -1041,8 +1044,20 @@ static const char *rung_name(u32 rung)
     case RUNG_DRAIN: return "rung 2 (drain)";
     case GIVE_UP_A: return "give-up A (never taken)";
     case GIVE_UP_B: return "give-up B (alive)";
+    case GIVE_UP_C_INIT: return "give-up C (B's re-init failed)";
     default: return "give-up C (busy for good)";
     }
+}
+
+/* After give-up B the engine takes a set again (docs/hw/display.md
+ * "Recovering a wedged engine"), so a later MODE_SET runs the ladder once
+ * more, at most NV50_NATIVE_RETRIES times a session; give-up A and C are
+ * final (core/disp/design.md 16) */
+nv_bool nv50_native_settable(const struct nv50_core *c)
+{
+    const struct nv50_native *n = c->native;
+    if (nv50_native_avail(c)) return NV_TRUE;
+    return n && n->state == NV50_DISPS_FAILED && n->gave_up == GIVE_UP_B && n->path_retries < NV50_NATIVE_RETRIES;
 }
 
 static const char *step_name(u32 step)
@@ -1124,8 +1139,10 @@ static void native_give_up(struct nv50_core *c, struct nv50_native *n, u32 id, u
             r = nv50_disp_init(c, n->bios_ok ? &n->bios : NULL);
             n->inits++;
             if (r != NV50_OK) {
-                os_err("native: mode set %u: give-up B's init FAILED (%d): give-up C, nothing more is written", id, r);
-                how = GIVE_UP_C;
+                u32 ctrl = nv_rd32(c, 0x610200);
+                os_err("native: mode set %u: give-up B's init FAILED (%d), the core channel %s (0x610200 %08x): %s, nothing "
+                       "more is written", id, r, (ctrl & NV50_DISP_CHAN_BUSY) ? "BUSY" : "idle", ctrl, rung_name(GIVE_UP_C_INIT));
+                how = GIVE_UP_C_INIT;
             }
         } else {
             os_err("native: mode set %u: give-up B with DispFallback 2: released LEAVE as it is (no re-init)", id);
@@ -1151,8 +1168,14 @@ static void native_give_up(struct nv50_core *c, struct nv50_native *n, u32 id, u
     n->cur.id = ~0u;
     c->fb_offset = 0;
     n->state = NV50_DISPS_FAILED;
+    n->gave_up = how;
     log_release_state(c, "after the give-up");
-    os_err("native: mode set %u: %s: the native path is off until the next boot", id, rung_name(how));
+    if (how == GIVE_UP_B && n->path_retries < NV50_NATIVE_RETRIES)
+        os_err("native: mode set %u: %s: the native path is off; a later mode set tries it again (%u of %u retries a session "
+               "used)", id, rung_name(how), n->path_retries, NV50_NATIVE_RETRIES);
+    else
+        os_err("native: mode set %u: %s: the native path is off until the next boot%s", id, rung_name(how),
+               how == GIVE_UP_B ? " (its retries are used)" : "");
 }
 
 /* the DCB entries a port's screen needs: TMDS for a digital screen, the
@@ -1210,13 +1233,17 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     u32 prim, hz, why, scale, outps, sec_why, shz = 0, i, attempt, rung, step, used;
     u64 size;
     int r;
+    nv_bool retry;
     char whys[160];
 
     os_memset(out, 0, sizeof *out);
-    if (!nv50_native_avail(c)) {
-        os_err("native: mode set while the native path is %s", n ? state_name(n->state) : "not probed");
+    if (!nv50_native_settable(c)) {
+        os_err("native: mode set while the native path is %s%s", n ? state_name(n->state) : "not probed",
+               !n || n->state != NV50_DISPS_FAILED || !n->gave_up ? "" :
+               n->gave_up != GIVE_UP_B ? " after a final give-up" : " after give-up B with its retries used");
         return NV50_ERR_UNSUPP;
     }
+    retry = !nv50_native_avail(c);     /* FAILED by give-up B: the ladder once more (D3) */
     if (in->id >= NV50_NATIVE_MODES || in->flags || in->primary > 2 || in->secondary > NV50_SECONDARY_ON ||
         in->scale1 > NV50_SCALE_ASPECT || in->scale2 > NV50_SCALE_ASPECT) {
         os_err("native: mode set: bad request (id %u, flags %x, primary %u, secondary %u, scale %u/%u)", in->id, in->flags,
@@ -1293,6 +1320,11 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
         os_info("native: mode set %u: secondary port %u (%s, \"%s\", dcb mask %02x) on head 1: %ux%u @ %u Hz (%u kHz), scale %u",
                 in->id, sp->id, screen_name(sp->screen), sp->name, cfg[1].outps, cfg[1].t.hdisplay, cfg[1].t.vdisplay,
                 nv50_timing_hz(&cfg[1].t), cfg[1].t.clock, cfg[1].scale);
+    if (retry) {
+        n->path_retries++;
+        os_err("native: mode set %u: retry %u of %u of the native path after give-up B: the ladder runs once more", in->id,
+               n->path_retries, NV50_NATIVE_RETRIES);
+    }
 
     /* The ladder (plan section 8.2): rung 0 is the path as it always was;
      * a failure goes to rung 1 (the channel idle: fini, init, set; the
@@ -1460,6 +1492,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     c->fb_height = fb.height;
     c->fb_bpp = fb.bpp;
     n->state = NV50_DISPS_UP;
+    n->gave_up = 0;
     n->sets++;
     if (n->hwcur.enable && n->curs_pos_known) curs_points(c, n);
 
@@ -1489,6 +1522,9 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     if (attempt > 1)
         os_err("native: mode set %u needed %u attempts (%u retried set(s) since the load): the first one's state is in the log above",
                in->id, attempt, n->set_retries);
+    if (retry)
+        os_err("native: mode set %u: the native path is back after give-up B (retry %u of %u)", in->id, n->path_retries,
+               NV50_NATIVE_RETRIES);
     if (n->head[1].on)
         os_info("native: head 1: port %u, picture %ux%u on %ux%u @ %u Hz", sp->id, n->head[1].view.ow, n->head[1].view.oh,
                 n->head[1].t.hdisplay, n->head[1].t.vdisplay, out->sec_refresh);
@@ -1578,7 +1614,7 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
     if (n) {
         gamma_forget(n, "release");     /* the VBIOS's modes know no LUT; the next mode set starts from the identity */
         n->fb.lut_mode = NV50_DISP_LUT_OFF;
-        n->state = NV50_DISPS_RELEASED;
+        if (n->state != NV50_DISPS_FAILED) n->state = NV50_DISPS_RELEASED;     /* a release never lifts a give-up */
         n->cur.id = ~0u;
         os_memset(n->head, 0, sizeof n->head);
         n->releases++;

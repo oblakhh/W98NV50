@@ -1353,6 +1353,16 @@ E4 and E5 differ only by what one ack does; E5 is known only after it.
   up (every DOS box). In the VM 4F02 answered 014F after the FULL release
   too, and the shutdown after it did not power the VM off (2026-11-08,
   and 2026-11-14 with an intact VBIOS image).
+- **On the engine give-up B leaves the VBIOS's text mode set works and a
+  native set comes up again** (the reference VM, card B, the capture
+  device on port 1, 2026-12-03, `DispTest` 0x0102 armed before
+  `dosbox-rt.sh 3`). At the first return both sets failed (E7 twice) and
+  give-up B left 0x610200 `490a001b`, 0x6194e8 0, SOR 0 and head 0 at the
+  placeholder `00050008`. nv50.drv's 4F02h 0118h answered 014F and the
+  capture device had no signal. At the next switch to full screen the
+  VBIOS's text mode set put the prompt on the capture device, and the
+  native set at the return after it came up at the first attempt, as did
+  every set after it.
 - **The recovery on the card under Linux** (card B, the monitor on DVI-D,
   2026-11-15, `nv50tool native-set` 1024x768x32 on 1920x1200; judged by
   the log and the registers). Each run ends with the mode up (three

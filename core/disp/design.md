@@ -530,9 +530,8 @@ the table of `docs/hw/display.md` "Recovering a wedged engine" (also
   release that left it busy (`released_busy`), goes to the ladder before
   anything is pushed.
 
-**Giving up**, by what was reached; in every case the path is FAILED for
-the session (nv50.drv also marks it failed and does not try the native
-path again until Windows restarts), `fb_offset` is 0 and the error
+**Giving up**, by what was reached; in every case the path is FAILED
+(GET_INFO's `disp_state`, the tab), `fb_offset` is 0 and the error
 returns, so nv50.drv's VBE fallback runs:
 
 - **A, never taken** (E8): 0x6194e8 bit 0 set again (the one write the
@@ -541,12 +540,33 @@ returns, so nv50.drv's VBE fallback runs:
   on the fake card only.
 - **B, alive** (C idle, the sets fail): fini, init without a mode, cursor
   channels down, released LEAVE: the engine is never deactivated on the
-  way to the VBIOS. If that init fails: C. `DispFallback`
-  (`nv50_disp_hooks.fallback`) chooses B's form: 0 as above, 1 the FULL
-  release, 2 LEAVE as it is.
+  way to the VBIOS. If that init fails: C after B's re-init (below).
+  `DispFallback` (`nv50_disp_hooks.fallback`) chooses B's form: 0 as
+  above, 1 the FULL release, 2 LEAVE as it is.
 - **C, busy for good** (E5): only the interrupt enables are written. Its
-  last log line says the engine is busy for good and needs a power cycle
-  (also printed when B's re-init failed on an idle engine).
+  last log line says the engine is busy for good and needs a power cycle.
+- **C after B's re-init** (`GIVE_UP_C_INIT`, the init without a mode
+  failed): nothing more is written either. Both its lines name it
+  "give-up C (B's re-init failed)", the first with 0x610200 read idle or
+  BUSY (every init failing, `nv50tool native-set --fail-init 3`: idle,
+  card B, 2026-11-15).
+
+**After a give-up.** A and both forms of C are final for the session:
+every later MODE_SET answers `NV50_ERR_UNSUPP` before anything is
+touched, with one line that says why. After B the engine takes a set
+again (B's own init works, and fini, init and set recovered E6 and E7
+eight times of eight, `docs/hw/display.md` "Recovering a wedged
+engine"), so a later MODE_SET runs the ladder once more
+(`nv50_native_settable`), at most `NV50_NATIVE_RETRIES` (2) times a
+session (the owner's decision, 2026-12-03). Each retry is logged as an
+error with its count ("retry N of 2"). A retry that gives up again
+counts, and one that brings a mode up sets the state UP again ("the
+native path is back"). Until then the state stays FAILED, so DISP_RESCAN
+and the tab behave as after any give-up. A release never lifts a give-up.
+nv50.drv asks again at a DOS box's return and at a settings change
+(`drv16/design.md` 5). In the reference VM the retry at the return after
+a forced give-up B came up at the first attempt (`DispTest` 0x0102, card
+B, 2026-12-03, `docs/hw/display.md` "Recovering a wedged engine").
 
 On the test PC none of B's three forms let the VBIOS set a VBE mode
 afterwards (4F02h answers 014F; a restart recovers): the VBIOS takes over

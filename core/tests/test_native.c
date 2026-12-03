@@ -1226,7 +1226,7 @@ static void test_native_rom(void)
     CHECK_EQ(fake_reg(0x610200), 0x01000013);            /* running: the give-up's init */
     CHECK_EQ(fake_reg(0x61002c), 0);
     CHECK(!nv50_native_avail(&core));
-    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_UNSUPP);
+    CHECK(nv50_native_settable(&core));                  /* give-up B: a later set tries again (test_ladder) */
     nv50_core_get_info(&core, &info);
     CHECK_EQ(info.core_flags & NV50_COREF_NATIVE_DISP, 0);
     CHECK_EQ(info.disp_state, NV50_DISPS_FAILED);
@@ -1433,6 +1433,119 @@ static void test_ladder(void)
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
     CHECK_EQ(fake_log_count("latched stalled: nothing pushed"), 1);
     CHECK_EQ(n->set_retries, 1);
+    ladder_done();
+
+    /* give-up C's two causes kept apart (core/disp/design.md 16): every
+     * init fails (nv50tool native-set --fail-init 3), so rung 0, rung 1
+     * and give-up B's re-init fail on an idle engine: both lines name B's
+     * failed re-init, none says busy for good; the path stays off */
+    if (!(n = ladder_fresh(&in, NV_FALSE))) return;
+    nv50_disp_hooks.fail_init = 3;
+    fake_armed_1080p();
+    CHECK(nv50_mode_set(&core, &in, &out) != NV50_OK);
+    CHECK(core.disp == NULL);
+    CHECK_EQ(n->inits, 3);
+    CHECK_EQ(n->state, NV50_DISPS_FAILED);
+    CHECK_EQ(fake_log_count("give-up B's init FAILED"), 1);
+    CHECK_EQ(fake_log_count("the core channel idle (0x610200"), 1);
+    CHECK_EQ(fake_log_count("give-up C (B's re-init failed)"), 2);
+    CHECK_EQ(fake_log_count("give-up C (B's re-init failed): the native path is off until the next boot"), 1);
+    CHECK_EQ(fake_log_count("busy for good"), 0);
+    nv50_disp_hooks.fail_init = 0;
+    CHECK(!nv50_native_settable(&core));
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_UNSUPP);
+    CHECK_EQ(fake_log_count("after a final give-up"), 1);
+    CHECK_EQ(n->inits, 3);                               /* nothing touched */
+    ladder_done();
+    /* and E5 keeps its text (test 9's give-up C), and no retry */
+    if (!(n = ladder_fresh(&in, NV_TRUE))) return;
+    fake_set_reg(0x610200, fake_reg(0x610200) | 0x80000000u);
+    fake_reg_sticky(0x610200, 0x80000000u);
+    fake_set_reg(0x610030, 0x2a0);
+    nv50_disp_hooks.fail_set = 1;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);
+    CHECK_EQ(fake_log_count("give-up C (busy for good): the native path is off until the next boot"), 1);
+    CHECK_EQ(fake_log_count("B's re-init failed"), 0);
+    CHECK(!nv50_native_settable(&core));
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_UNSUPP);
+    CHECK_EQ(fake_log_count("retry"), 0);
+    ladder_done();
+
+    /* the native path after give-up B (robustness D3): the state stays
+     * FAILED (GET_INFO, the tab as before), a later MODE_SET runs the
+     * ladder once more and a set the engine takes brings the path back */
+    if (!(n = ladder_fresh(&in, NV_TRUE))) return;
+    nv50_disp_hooks.fail_set = 2;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);
+    CHECK_EQ(n->state, NV50_DISPS_FAILED);
+    CHECK_EQ(n->gave_up, 11u);                           /* GIVE_UP_B */
+    CHECK(!nv50_native_avail(&core));
+    CHECK(nv50_native_settable(&core));
+    CHECK_EQ(fake_log_count("a later mode set tries it again (0 of 2 retries a session used)"), 1);
+    {
+        struct nv50_info info;
+        nv50_core_get_info(&core, &info);
+        CHECK_EQ(info.core_flags & NV50_COREF_NATIVE_DISP, 0);
+        CHECK_EQ(info.disp_state, NV50_DISPS_FAILED);
+    }
+    inits = n->inits;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(n->state, NV50_DISPS_UP);
+    CHECK_EQ(n->gave_up, 0);
+    CHECK_EQ(n->path_retries, 1);
+    CHECK_EQ(n->inits, inits + 1);                       /* rung 0's re-take of the released engine */
+    CHECK_EQ(out.fb_offset, NV50_NATIVE_FB_OFFSET);
+    CHECK_EQ(core.fb_offset, NV50_NATIVE_FB_OFFSET);
+    CHECK(core.disp != NULL && !core.disp->released);
+    CHECK_EQ(fake_log_count("retry 1 of 2 of the native path after give-up B"), 1);
+    CHECK_EQ(fake_log_count("the native path is back after give-up B (retry 1 of 2)"), 1);
+    CHECK(nv50_native_avail(&core));
+    ladder_done();
+
+    /* two failed retries, then the path is off for the session: the
+     * third MODE_SET is refused before anything is touched */
+    if (!(n = ladder_fresh(&in, NV_TRUE))) return;
+    nv50_disp_hooks.fail_set = 2;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);
+    nv50_disp_hooks.fail_set = 2;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);    /* retry 1 */
+    CHECK_EQ(n->path_retries, 1);
+    CHECK(nv50_native_settable(&core));
+    CHECK_EQ(fake_log_count("a later mode set tries it again (1 of 2 retries a session used)"), 1);
+    nv50_disp_hooks.fail_set = 2;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);    /* retry 2 */
+    CHECK_EQ(n->path_retries, 2);
+    CHECK_EQ(fake_log_count("retry 2 of 2 of the native path"), 1);
+    CHECK_EQ(fake_log_count("give-up B (alive): the native path is off until the next boot (its retries are used)"), 1);
+    CHECK(!nv50_native_settable(&core));
+    inits = n->inits;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_UNSUPP);
+    CHECK_EQ(n->inits, inits);
+    CHECK_EQ(n->state, NV50_DISPS_FAILED);
+    CHECK_EQ(fake_log_count("after give-up B with its retries used"), 1);
+    /* a release does not lift the give-up */
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_LEAVE), NV50_OK);
+    CHECK_EQ(n->state, NV50_DISPS_FAILED);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_UNSUPP);
+    ladder_done();
+
+    /* give-up A is final too (test 6), at once */
+    if (!(n = ladder_fresh(&in, NV_FALSE))) return;
+    fake_set_reg(0x6194e8, 0x00000803);
+    fake_reg_sticky(0x6194e8, 0x00000002);
+    fake_set_reg(0x610024, 0x00000100);
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_BUSY);
+    CHECK(!nv50_native_settable(&core));
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_UNSUPP);
+    CHECK_EQ(n->inits, 1);
+    CHECK_EQ(fake_log_count("retry"), 0);
     ladder_done();
 }
 

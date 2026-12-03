@@ -75,7 +75,9 @@ policy's settings (`primary`, `secondary`, `scale1`, `scale2`),
   scanout window, the LUT, the three release policies, the re-take, a
   failed set); the recovery ladder (E8 and give-up A, a failed init and
   rung 1, rung 2 then rung 1, busy for good and give-up C, give-up B, the
-  three `DispFallback` forms, a stall found on entry); the second screen
+  three `DispFallback` forms, a stall found on entry, give-up C after B's
+  failed re-init with its own label, the native retry after give-up B
+  and its cap of two, A and C final); the second screen
   in a DOS box (`test_dos_prepare`: the fold, the dark setting, the
   release that does it itself, a release that finds the display
   released, the VBIOS there first).

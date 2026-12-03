@@ -742,6 +742,10 @@ int  nv50_native_cursor_move(struct nv50_core *c, s32 x, s32 y);
 u32  nv50_native_curs_lin(const struct nv50_core *c);
 nv_bool nv50_native_up(const struct nv50_core *c);       /* a native mode is up: the scanout calls go native */
 nv_bool nv50_native_avail(const struct nv50_core *c);    /* the probe succeeded: MODE_SET goes native */
+/* MODE_SET is served: the path is available, or FAILED by give-up B with
+ * a retry left (the state stays FAILED until a retry brings a mode up) */
+nv_bool nv50_native_settable(const struct nv50_core *c);
+#define NV50_NATIVE_RETRIES 2       /* retries of the native path after give-up B, a session (the owner, 2026-12-03) */
 void nv50_native_get_info(const struct nv50_core *c, struct nv50_info *out);   /* core_flags and the disp_* words */
 void nv50_native_fini(struct nv50_core *c);              /* core close: the ROM and the state freed (the engine first) */
 
@@ -870,6 +874,11 @@ struct nv50_native {
     u32 sets, releases, inits;      /* statistics for the log */
     u32 set_retries;                /* mode sets that failed once and were tried again (nv50_native_mode_set's rung 1) */
     nv_bool released_busy;          /* the last release found the core channel still busy (the next mode set checks first) */
+    /* the last give-up (native.c GIVE_UP_*, 0 none) and the session's
+     * retries of the native path after one: a MODE_SET after give-up B
+     * runs the ladder again, NV50_NATIVE_RETRIES times a session */
+    u32 gave_up;
+    u32 path_retries;
     /* M8: the hardware cursor. The image BO holds two 16 KiB images (a
      * shape change writes the other one and switches: the engine may still
      * read the old one until the vertical blank); `hwcur` is what the
