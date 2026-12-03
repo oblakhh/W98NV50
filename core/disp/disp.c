@@ -1048,6 +1048,7 @@ static int init_body(struct nv50_core *c, const struct nv50_bios *bios)
     /* the cursor PIO channel (M8): not fatal, the engine runs without a
      * hardware cursor (CURSOR_SET then answers SOFT) */
     if (nv50_disp_hooks.no_curs) os_warn("disp: TEST HOOK: no cursor channel");
+    else if (c->disp_no_curs) os_info("disp: no cursor channel (the safe set)");
     else if (nv50_curs_chan_init(c) != NV50_OK) os_err("disp: no hardware cursor this session (the cursor channel did not come up)");
     d->init_done = NV_TRUE;
     return NV50_OK;

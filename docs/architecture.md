@@ -822,7 +822,8 @@ what the hardware showed.
   mode changes.
 - **Recovery** (sections 15 and 16). Every wait has a timeout and logs
   the PDISPLAY state first. A failed set goes through the recovery
-  ladder and then gives the display up in a defined state; the native
+  ladder (with the safe set, head 0 alone without the cursor channels,
+  as its last rung) and then gives the display up in a defined state; the native
   path is then FAILED and nv50.drv's VBE fallback runs. After give-up B
   (the engine alive) a later mode set runs the ladder again, twice a
   session at most. Give-ups A and C are final for the session.

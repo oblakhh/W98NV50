@@ -208,20 +208,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   untried, and `RestoreDesktopMode` does not try a smaller mode. Closes
   when: the return falls back to a mode the VBIOS takes. Evidence:
   `docs/hw/display.md` "Mode sets".
-- **A native mode set that fails twice ends dark.** After the ladder's
-  give-up the VBIOS's 4F02h answers 014F whatever the release leaves (an
-  engine re-initialised without a mode and left running, left as it
-  was, or released FULL: all three `DispFallback` values on the test
-  PC, 2026-11-15, and the first in the reference VM, 2026-12-03); Windows
-  runs on, a restart works, and after give-up B the next DOS box's return
-  or settings change sets the native mode again (`core/disp/design.md`
-  16). The trace of the refused 4F02h shows nothing the driver could put
-  back, and in the VM the DOS box before had shrunk the VBIOS's list
-  (`docs/hw/display.md` "Mode sets"). Next: a fallback that does not
-  depend on the VBIOS (a native set of a safe configuration). Closes
-  when: it gives a desktop. Evidence:
-  `core/disp/design.md` 16; `docs/hw/display.md` "Recovering a wedged
-  engine".
 - **After the PDISPLAY reset only the VBIOS's POST brings the picture
   back** (card B, 2026-11-18: the reset frees a channel busy for good,
   the next set errors at UPDATE, the whole POST recovers it). Not

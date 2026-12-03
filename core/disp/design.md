@@ -526,11 +526,27 @@ the table of `docs/hw/display.md` "Recovering a wedged engine" (also
 - **Rung 2, drain**, when C is busy: `nv50_evo_core_drain` (the stages
   run for up to 2 s), then one `nv50_disp_super_recover` (E4). Idle
   afterwards: rung 1. Still busy: E5. Once.
+- **The safe set** (`RUNG_SAFE`), when rung 1 has run and the channel is
+  idle but the sets still fail: the LUT freed, `nv50_disp_fini`, an init
+  without cursor channels (`c->disp_no_curs`), and the desktop's mode on
+  head 0 alone: no second screen (head 1 off, `sec_why`
+  `NV50_SEC_FAILED`), no cursor, the identity ramp (the LUT off at 16 and
+  32 bpp, the palette alone at 8). Once, and only while the ladder has
+  spent less than 16 s (`NV50_NATIVE_SAFE_BEFORE_MS`), so its attempt
+  ends inside the 30 s. A set it brings up is logged as an error ("up
+  through the safe set"), and the software cursor stays until the engine
+  is initialised again (a DOS box's return, a restart). It is the
+  fallback that does not depend on the VBIOS: the trace of a refused
+  4F02h shows no engine state the VBIOS checks that a give-up could leave
+  (`docs/hw/display.md` "Mode sets"), and it is the only way to a picture
+  for a desktop the VBIOS does not list. Not "rung 3": that names the
+  PDISPLAY reset below.
 - A channel found latched stalled or errored, or still busy after a
   release that left it busy (`released_busy`), goes to the ladder before
   anything is pushed.
 
-**Giving up**, by what was reached; in every case the path is FAILED
+**Giving up**, by what was reached (B after the safe set failed or was
+left out); in every case the path is FAILED
 (GET_INFO's `disp_state`, the tab), `fb_offset` is 0 and the error
 returns, so nv50.drv's VBE fallback runs:
 

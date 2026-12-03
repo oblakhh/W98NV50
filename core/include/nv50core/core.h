@@ -298,6 +298,9 @@ struct nv50_core {
     /* disp/disp.c: the native display engine, NULL until nv50_disp_init
      * and again after nv50_disp_fini; while up it points at disp_mem */
     struct nv50_disp *disp;
+    /* disp/native.c's safe set (core/disp/design.md 16): the next
+     * nv50_disp_init brings up no cursor channel */
+    nv_bool disp_no_curs;
     /* the engine's state block with its instance memory, RAMHT, push
      * buffer and notifier (struct nv50_disp_mem): allocated by the first
      * nv50_disp_init, kept until nv50_disp_mem_free at the core's fini (a

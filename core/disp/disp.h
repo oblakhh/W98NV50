@@ -880,6 +880,8 @@ struct nv50_native {
      * runs the ladder again, NV50_NATIVE_RETRIES times a session */
     u32 gave_up;
     u32 path_retries;
+    u64 ladder_t0;                  /* os_time_us at the ladder's start (the safe set's time limit) */
+    u32 safe_sets;                  /* mode sets that went to the safe set (statistics) */
     /* M8: the hardware cursor. The image BO holds two 16 KiB images (a
      * shape change writes the other one and switches: the engine may still
      * read the old one until the vertical blank); `hwcur` is what the

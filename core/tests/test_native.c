@@ -1376,13 +1376,13 @@ static void test_ladder(void)
     CHECK_EQ(fake_log_count("give-up C: the core channel is busy for good"), 1);
     ladder_done();
 
-    /* 10. two sets fail on a healthy engine (fail_set 2): rung 1, then
-     * give-up B: the channel initialised again (0x01000013, the last write
-     * to it), the cursor channels down, released: enables 0, 0x6194e8 bit
-     * 0 clear */
+    /* 10. three sets fail on a healthy engine (fail_set 3): rung 1, the
+     * safe set, then give-up B: the channel initialised again (0x01000013,
+     * the last write to it), the cursor channels down, released: enables
+     * 0, 0x6194e8 bit 0 clear */
     if (!(n = ladder_fresh(&in, NV_TRUE))) return;
     inits = n->inits;
-    nv50_disp_hooks.fail_set = 2;
+    nv50_disp_hooks.fail_set = 3;
     fake_armed_1080p();
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);
     d = core.disp;
@@ -1394,7 +1394,10 @@ static void test_ladder(void)
     CHECK_EQ(fake_reg(0x610028), 0);
     CHECK_EQ(fake_reg(0x6194e8) & 1, 0);
     CHECK(!d->curs.init);
-    CHECK_EQ(n->inits, inits + 2);                       /* rung 1's and the give-up's */
+    CHECK_EQ(n->inits, inits + 3);                       /* rung 1's, the safe set's and the give-up's */
+    CHECK_EQ(n->safe_sets, 1);
+    CHECK_EQ(fake_log_count("-> the safe set"), 1);
+    CHECK_EQ(fake_log_count("the safe set failed at the mode set"), 1);
     CHECK_EQ(n->state, NV50_DISPS_FAILED);
     CHECK(!nv50_native_avail(&core));
     CHECK_EQ(fake_log_count("give-up B: the engine initialised again without a mode"), 1);
@@ -1417,11 +1420,11 @@ static void test_ladder(void)
     if (!(n = ladder_fresh(&in, NV_TRUE))) return;
     inits = n->inits;
     nv50_disp_hooks.fallback = 2;
-    nv50_disp_hooks.fail_set = 2;
+    nv50_disp_hooks.fail_set = 3;
     fake_armed_1080p();
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);
     CHECK(core.disp != NULL && core.disp->released);
-    CHECK_EQ(n->inits, inits + 1);                       /* rung 1's only */
+    CHECK_EQ(n->inits, inits + 2);                       /* rung 1's and the safe set's only */
     CHECK_EQ(fake_reg(0x6194e8) & 1, 0);
     CHECK_EQ(n->state, NV50_DISPS_FAILED);
     ladder_done();
@@ -1444,7 +1447,7 @@ static void test_ladder(void)
     fake_armed_1080p();
     CHECK(nv50_mode_set(&core, &in, &out) != NV50_OK);
     CHECK(core.disp == NULL);
-    CHECK_EQ(n->inits, 3);
+    CHECK_EQ(n->inits, 4);                               /* rung 0, rung 1, the safe set, give-up B */
     CHECK_EQ(n->state, NV50_DISPS_FAILED);
     CHECK_EQ(fake_log_count("give-up B's init FAILED"), 1);
     CHECK_EQ(fake_log_count("the core channel idle (0x610200"), 1);
@@ -1455,7 +1458,7 @@ static void test_ladder(void)
     CHECK(!nv50_native_settable(&core));
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_UNSUPP);
     CHECK_EQ(fake_log_count("after a final give-up"), 1);
-    CHECK_EQ(n->inits, 3);                               /* nothing touched */
+    CHECK_EQ(n->inits, 4);                               /* nothing touched */
     ladder_done();
     /* and E5 keeps its text (test 9's give-up C), and no retry */
     if (!(n = ladder_fresh(&in, NV_TRUE))) return;
@@ -1476,7 +1479,7 @@ static void test_ladder(void)
      * FAILED (GET_INFO, the tab as before), a later MODE_SET runs the
      * ladder once more and a set the engine takes brings the path back */
     if (!(n = ladder_fresh(&in, NV_TRUE))) return;
-    nv50_disp_hooks.fail_set = 2;
+    nv50_disp_hooks.fail_set = 3;
     fake_armed_1080p();
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);
     CHECK_EQ(n->state, NV50_DISPS_FAILED);
@@ -1508,16 +1511,16 @@ static void test_ladder(void)
     /* two failed retries, then the path is off for the session: the
      * third MODE_SET is refused before anything is touched */
     if (!(n = ladder_fresh(&in, NV_TRUE))) return;
-    nv50_disp_hooks.fail_set = 2;
+    nv50_disp_hooks.fail_set = 3;
     fake_armed_1080p();
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);
-    nv50_disp_hooks.fail_set = 2;
+    nv50_disp_hooks.fail_set = 3;
     fake_armed_1080p();
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);    /* retry 1 */
     CHECK_EQ(n->path_retries, 1);
     CHECK(nv50_native_settable(&core));
     CHECK_EQ(fake_log_count("a later mode set tries it again (1 of 2 retries a session used)"), 1);
-    nv50_disp_hooks.fail_set = 2;
+    nv50_disp_hooks.fail_set = 3;
     fake_armed_1080p();
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);    /* retry 2 */
     CHECK_EQ(n->path_retries, 2);
@@ -1646,6 +1649,57 @@ static void dos_two_screens(struct nv50_mode_set_in *in)
     fake_set_reg(0x61103c, 806u << 16 | 1344);
     CHECK_EQ(nv50_mode_set(&core, in, &out), NV50_OK);
     CHECK_EQ(out.primary, 1); CHECK_EQ(out.secondary, 2); CHECK_EQ(out.sec_why, NV50_SEC_UP);
+}
+
+/* The safe set before give-up B (core/disp/design.md 16) */
+static void test_safe_set(void)
+{
+    struct nv50_mode_set_in in;
+    struct nv50_mode_set_out out;
+    struct nv50_native *n;
+    u32 inits;
+
+    /* the safe set (robustness D2): two sets fail on a healthy engine with
+     * the second screen up: the third, head 0 alone without cursor
+     * channels and without the second screen, brings the mode up; the
+     * next release and set bring both back */
+    dos_two_screens(&in);
+    if (!(n = core.native)) return;
+    CHECK(n->head[1].on);
+    CHECK(core.disp->curs.init);
+    inits = n->inits;
+    nv50_disp_hooks.fail_set = 2;
+    fake_log_clear();
+    fake_armed_1080p();
+    fake_set_reg(0x610b6c, 0);                           /* the armed state the safe set's UPDATE leaves: DAC2 off head 1 */
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(n->state, NV50_DISPS_UP);
+    CHECK_EQ(n->safe_sets, 1);
+    CHECK_EQ(n->inits, inits + 2);                       /* rung 1's and the safe set's */
+    CHECK(core.disp != NULL && !core.disp->curs.init && !core.disp->curs1.init);
+    CHECK(!core.disp_no_curs);
+    CHECK(!n->head[1].on);
+    CHECK_EQ(out.secondary, 0);
+    CHECK_EQ(out.sec_why, NV50_SEC_FAILED);
+    CHECK_EQ(out.fb_offset, NV50_NATIVE_FB_OFFSET);
+    CHECK_EQ(out.width, 1024);
+    CHECK_EQ(nv50_native_curs_lin(&core), 0);
+    CHECK_EQ(fake_log_count("rung 1 (re-init) failed at the mode set"), 1);
+    CHECK_EQ(fake_log_count("-> the safe set"), 1);
+    CHECK_EQ(fake_log_count("the safe set: the engine finished and initialised again without cursor channels"), 1);
+    CHECK_EQ(fake_log_count("disp: no cursor channel (the safe set)"), 1);
+    CHECK_EQ(fake_log_count("up through the safe set"), 1);
+    CHECK_EQ(fake_log_count("give-up"), 0);
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_LEAVE), NV50_OK);
+    fake_armed_1080p();
+    fake_set_reg(0x610b6c, 0x00000002);                  /* DAC2 armed to head 1 again */
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK(core.disp->curs.init);
+    CHECK(n->head[1].on);
+    nv50_core_close(&core);
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+    memset(&nv50_native_hooks, 0, sizeof nv50_native_hooks);
+
 }
 
 static void test_dos_prepare(void)
@@ -2095,7 +2149,7 @@ int main(void)
         FILE *f;
         if (!path) path = test_vm_file(buf, sizeof buf, "gts250.rom");
         f = fopen(path, "rb");
-        if (f) { fclose(f); test_native_rom(); test_blind(); test_rescan(); test_dos_prepare(); test_ladder(); }
+        if (f) { fclose(f); test_native_rom(); test_blind(); test_rescan(); test_dos_prepare(); test_ladder(); test_safe_set(); }
         else fprintf(stderr, "test_native: no ROM image (NV50_TEST_ROM or $VM_DIR/gts250.rom): native sequence skipped\n");
     }
     if (fails) { fprintf(stderr, "test_native: %d failure(s)\n", fails); return 1; }

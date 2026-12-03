@@ -508,9 +508,11 @@ rest of the system, so the driver protects itself.
   mode-set attempt has one time budget; an interrupt source that never
   drops is switched off by a storm guard. A native mode set that fails
   goes through a ladder: rung 0 the set, rung 1 a re-init of an idle core
-  channel, rung 2 a drain of a busy one, each once; then a give-up that
-  leaves the engine in the state the VBIOS takes over, so nv50.drv's VBE
-  fallback still gets a desktop. **Rung 3, a PDISPLAY reset, is off:** it
+  channel, rung 2 a drain of a busy one, each once, then the safe set
+  (head 0 alone, no cursor channel, no second screen); then a give-up
+  in a defined state. After a give-up the VBIOS's VBE fallback may refuse
+  the mode, and the next DOS box's return or settings change tries the
+  native path again. **Rung 3, a PDISPLAY reset, is off:** it
   frees a channel busy for good, but a native set after it shows no
   picture until a POST (`docs/hw/display.md` "Recovering a wedged
   engine"). `core/disp/design.md` has the ladder.

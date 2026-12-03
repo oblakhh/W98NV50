@@ -1404,6 +1404,22 @@ E4 and E5 differ only by what one ack does; E5 is known only after it.
   attempt, as did every set after it. The text mode set's accesses (the
   trace of "Mode sets") were the same on that engine as on one with a
   mode up, apart from a polled counter.
+- **The safe set brings the desktop up where two sets failed** (the
+  reference VM, card B, the capture device on port 1, 2026-12-03,
+  `DispTest` 0x0102: rung 0 and rung 1 fail before they push). At a DOS
+  box's return with a 1024x768x32 and with a 1920x1080x32 desktop, and
+  at the start (the value written before a restart), the safe set (head
+  0 alone, no cursor channels, no second screen) came up at its first
+  attempt, MODE_SET answered 0 and the capture device showed the
+  desktop, at the start with Windows on nv50.drv. The software cursor
+  served until the next DOS box's return, whose re-init brought the
+  cursor channels and the hardware cursor back. After the start's safe
+  set `dosbox-rt.sh 5` set every return's mode at the first attempt with
+  a picture, and `gates.sh` passed. Two of the three DOS boxes that
+  followed a safe set (and the first DOS box of two sessions without
+  one) stayed "no signal" on the capture device for 30 s while the
+  VBIOS's text raster ran on SOR0 as always: the device's known miss of
+  that raster ("The capture device").
 - **The recovery on the card under Linux** (card B, the monitor on DVI-D,
   2026-11-15, `nv50tool native-set` 1024x768x32 on 1920x1200; judged by
   the log and the registers). Each run ends with the mode up (three

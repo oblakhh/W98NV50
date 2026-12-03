@@ -395,8 +395,8 @@ header comment of `tools/linux/nv50tool.c` and its usage line.
 the registers, 3 the core channel), `--skip-super N` (the next N
 supervisor requests dropped: a lost interrupt; at stage 1 it makes the
 engine busy for good, so only as a session's last test), `--fail-set N`
-(the next N mode sets fail before they push: the ladder's rungs and
-give-up B on a healthy engine), `--early-take` (the next core init takes
+(the next N mode sets fail before they push: on a healthy engine 2
+ends in the safe set, 3 in give-up B), `--early-take` (the next core init takes
 its first idle read as up, nouveau's wait: after a DOS box's re-take
 about every second set dies), `--stick-intr` (the next supervisor
 request left unacked: the storm guard trips, the rest is polled),
