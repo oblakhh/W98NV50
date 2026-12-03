@@ -603,11 +603,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   primitive (`swtnl.c` has `setup()` and `struct tnl_setup` for that
   split). Closes when: selection and feedback call a split setup, or
   their timing shows it is not needed. Evidence: `gl/design.md` 5.
-- **A mipmapped cube map is not judged on the card or in the guest**:
-  the `cube` scenes sample level 0; the levels of each face and
-  `GL_TEXTURE_BASE_LEVEL`/`MAX_LEVEL` on cube maps have host tests
-  only. Closes when: a `cube` scene samples a mip level on the card and
-  in `gltest`. Evidence: `docs/hw/3d.md` "Cube maps".
 - **To verify: an incomplete cube map before an enabled complete 2D
   texture leaves the unit off** (GL 1.3 3.8.15/3.8.10; Mesa takes the
   next complete target). What NVIDIA's drivers of 2003 did is not

@@ -238,7 +238,7 @@ is in `docs/open-points.md`, "OpenGL".
 | `make hw-test` | the card | `build/gl-gpu`: every scene group in three buffer configurations, under forced FSAA 2x/4x/8x, on the multisample pixel formats, `GlClampSpec`, forced anisotropy, two texture units (`GlTexUnits` 2), and the alpha-test groups under transparency antialiasing |
 | `gltest` | the guest | the scenes through `OPENGL32.DLL` and the ICD, plus the WGL cases (`tools/win98/gltest`, `docs/testing.md`) |
 
-The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 528 scenes in 74
+The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 530 scenes in 74
 groups, among them `basic`, `xform`, `raster`, `read`, `tex`, `arrays`, `cva`,
 `mtex`, `envadd`, `clip`, `stencil`, `bgra`, `lists`, `compat`, `fog`,
 `fogdist`, `aniso`, `combine`, `combine4`, `lodbias`, `texlod`, `edge`,

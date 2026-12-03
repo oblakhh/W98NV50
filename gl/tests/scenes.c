@@ -9252,6 +9252,97 @@ static void s_cube_max(struct gls *e)
     }
 }
 
+/* the colour of every texel of face f's level l in cube/mip-levels */
+static void cube_mip_colour(int f, int l, double *c)
+{
+    c[0] = pal[f] / 255.0;
+    c[1] = (l * 32) / 255.0;
+    c[2] = (255 - l * 32) / 255.0;
+    c[3] = 1.0;
+}
+
+/* A mipmapped cube map (faces of 128 x 128, all eight levels, each level
+ * of each face one colour: cube_mip_colour) under
+ * GL_NEAREST_MIPMAP_NEAREST, sampled on each face by a cell whose
+ * direction moves by r of level 0's texels a pixel both ways (the major
+ * axis at 1, so the face's s and t move linearly; GL 1.2 3.8.8 with
+ * ARB_texture_cube_map 3.8.6: the level of detail log2(r) counts from the
+ * base level and stops at the maximum level). Rows: r 2 and 4 (levels 1
+ * and 2), a base level of 2 at r 8 (level 3), a maximum level of 1 at r 8
+ * (level 1), base and maximum level 4 with one direction for the whole
+ * cell (magnified: level 4) */
+static void s_cube_mip(struct gls *e)
+{
+    static const struct { double r; int base, max; } row[5] = { { 2, 0, 1000 }, { 4, 0, 1000 }, { 8, 2, 1000 },
+        { 8, 0, 1 }, { 0, 4, 4 } };
+    static GLubyte px[128 * 128 * 4];
+    const struct gls_gl *g = &e->gl;
+    int f, l, k, i, cw = (e->w - 2) / 6, ch = (e->h - 2) / 5;
+    if (!cube_given(e) || !texlod_given(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    g->BindTexture(GL_TEXTURE_CUBE_MAP_ARB, 931);
+    for (f = 0; f < 6; f++)
+        for (l = 0; l < 8; l++) {
+            int n = 128 >> l;
+            double c[4];
+            cube_mip_colour(f, l, c);
+            for (i = 0; i < n * n; i++)
+                for (k = 0; k < 4; k++) px[i * 4 + k] = (GLubyte)(c[k] * 255.0 + 0.5);
+            g->TexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB + (GLenum)f, l, GL_RGBA, n, n, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                          px);
+        }
+    g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    g->Enable(GL_TEXTURE_CUBE_MAP_ARB);
+    expect_error(e, GL_NO_ERROR, "a cube map of six 128 x 128 chains");
+    for (k = 0; k < 5; k++) {
+        double lambda;
+        int d;
+        g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_BASE_LEVEL, row[k].base);
+        g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MAX_LEVEL, row[k].max);
+        /* the level GL_NEAREST_MIPMAP_NEAREST takes (c 0: lambda <= 0 magnifies the base level) */
+        if (row[k].r > 0) {
+            lambda = m_log2(row[k].r) - row[k].base;
+            d = row[k].base + (lambda <= 0.5 ? 0 : (int)ffloor(lambda + 0.5));
+        } else {
+            d = row[k].base;
+        }
+        if (d > row[k].max) d = row[k].max;
+        if (d > 7) d = 7;
+        for (f = 0; f < 6; f++) {
+            /* corners x0 .. x1, y0 .. y1; sc and tc of a corner its distance from the
+             * cell's middle times r / 64 (128 texels over sc's 2) */
+            double x0 = 1 + f * cw, y0 = 1 + k * ch, x1 = x0 + cw - 1, y1 = y0 + ch - 1, c[4];
+            double mx = (x0 + x1) / 2, my = (y0 + y1) / 2, step = row[k].r / 64.0;
+            static const int cx[4] = { 0, 1, 1, 0 }, cy[4] = { 0, 0, 1, 1 };
+            g->Begin(GL_QUADS);
+            for (i = 0; i < 4; i++) {
+                double x = cx[i] ? x1 : x0, y = cy[i] ? y1 : y0, sc = (x - mx) * step, tc = (y - my) * step, r[3];
+                switch (f) {
+                case 0: r[0] = 1; r[2] = -sc; r[1] = -tc; break;
+                case 1: r[0] = -1; r[2] = sc; r[1] = -tc; break;
+                case 2: r[1] = 1; r[0] = sc; r[2] = tc; break;
+                case 3: r[1] = -1; r[0] = sc; r[2] = -tc; break;
+                case 4: r[2] = 1; r[0] = sc; r[1] = -tc; break;
+                default: r[2] = -1; r[0] = -sc; r[1] = -tc; break;
+                }
+                g->TexCoord3f((GLfloat)r[0], (GLfloat)r[1], (GLfloat)r[2]);
+                g->Vertex2f((GLfloat)x, (GLfloat)y);
+            }
+            g->End();
+            cube_mip_colour(f, d, c);
+            m_rect(e, x0, y0, x1, y1, c);
+        }
+    }
+    g->Disable(GL_TEXTURE_CUBE_MAP_ARB);
+    check(e, "a mipmapped cube map: levels 1 and 2 by the footprint, a base level, a maximum level, base = maximum");
+    {
+        GLuint name = 931;
+        g->DeleteTextures(1, &name);
+    }
+}
+
 /* ------------------------------------------------------------ G11: forced FSAA */
 
 /* Forced multisampling (docs/history/plans/opengl-plan.md G11; the driver
@@ -9649,6 +9740,7 @@ const struct gls_scene gls_scenes[] = {
     { "cube", "incomplete", s_cube_incomplete },
     { "cube", "incomplete-2d", s_cube_incomplete_2d },
     { "cube", "max-size", s_cube_max },
+    { "cube", "mip-levels", s_cube_mip },
     { "swap", "interval", s_swap_interval },
     { "fsaa", "edges", s_fsaa_edges },
     { "fsaa", "blend", s_fsaa_blend },
