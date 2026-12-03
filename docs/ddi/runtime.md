@@ -1098,6 +1098,13 @@ arrived (questions-settled.md 10).
   monitor under an earlier INF (2026-11-01).
 - **Live mode switches** go through the DRV's ReEnable without a restart
   (`ChangeDisplaySettings`, gdibench matrix through 15 modes, 2026-11-02).
+- **A live switch the driver cannot set**: when Enable fails inside
+  ReEnable, GDI calls Enable once more for the same mode, then ReEnable
+  with the mode before, which the driver sets again.
+  `ChangeDisplaySettings` answers `DISP_CHANGE_FAILED` (-1) and the
+  desktop stays at its old mode (nv50.drv on the VBE path, the VBIOS
+  refusing 1024x768x32 after 800x600x32 with 014F twice, `NVSET mode`,
+  the reference VM, 2026-12-03).
 
 ## 13. VMM, VxDs and the DOS box
 

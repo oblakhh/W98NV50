@@ -198,15 +198,16 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   section 12.
 - **The VBE path's way back from a full-screen DOS box can fail.** In
   the reference VM with `NativeDisplay=0` `RestoreDesktopMode`'s 4F02h
-  0118h answers 014F at every return and the desktop stays dark (five
-  of five, 2026-12-03). The same answer met `gltest swap:mode`'s third
-  mode set. After the VBIOS's own text mode set its mode list has
-  nothing above 800x600 (18 modes, 30 before), with the ROM image
-  intact. Why its list shrinks is not known (its view of the display:
-  the capture device's DDC?), the test PC is untried, and
-  `RestoreDesktopMode` does not try `FallbackMode`. Closes when: the
-  cause is known, or the return falls back to a mode the VBIOS takes.
-  Evidence: `docs/hw/display.md` "Mode sets".
+  answers 014F at every return for a desktop above 800x600, and the
+  desktop stays dark (0118h five of five, 2026-12-03). From its second
+  mode set after the boot on (a live mode change, a DOS box's text mode
+  set) the VBIOS's list holds nothing above 800x600 (18 modes, 30
+  before). The DDC answers the screen's EDID throughout and no register
+  read of the refused call differs from a working one, so the cause is
+  in the VBIOS's own data; an 800x600 desktop comes back. The test PC is
+  untried, and `RestoreDesktopMode` does not try a smaller mode. Closes
+  when: the return falls back to a mode the VBIOS takes. Evidence:
+  `docs/hw/display.md` "Mode sets".
 - **A native mode set that fails twice ends dark.** After the ladder's
   give-up the VBIOS's 4F02h answers 014F whatever the release leaves (an
   engine re-initialised without a mode and left running, left as it
@@ -214,10 +215,11 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   PC, 2026-11-15, and the first in the reference VM, 2026-12-03); Windows
   runs on, a restart works, and after give-up B the next DOS box's return
   or settings change sets the native mode again (`core/disp/design.md`
-  16). Next: a trace of
-  0x610200, 0x6194e8, 0x610024 and 0x610030 during the failing 4F02h, or
-  a fallback that does not depend on the VBIOS (a native set of a safe
-  mode). Closes when: one of them gives a desktop. Evidence:
+  16). The trace of the refused 4F02h shows nothing the driver could put
+  back, and in the VM the DOS box before had shrunk the VBIOS's list
+  (`docs/hw/display.md` "Mode sets"). Next: a fallback that does not
+  depend on the VBIOS (a native set of a safe configuration). Closes
+  when: it gives a desktop. Evidence:
   `core/disp/design.md` 16; `docs/hw/display.md` "Recovering a wedged
   engine".
 - **After the PDISPLAY reset only the VBIOS's POST brings the picture

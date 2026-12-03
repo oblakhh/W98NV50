@@ -208,6 +208,7 @@ reference sink:
   | the capture device attached at boot, its DDC unreliable | 18; 1024x768, 1280x1024 and 1600x1200 gone, 800x600 the largest | 1920 KB | 2026-11-04 (list not logged) |
   | the capture device streaming at POST (TMDS lit) | 28 | 5120 KB | 2026-11-06, 2026-11-08 |
   | the capture device not streaming (DAC only) | 27 | 7552 KB | 2026-11-06, 2026-11-07 |
+  | the capture device on card B's port 1 | 30 LFB, 1280x720x32, 1280x800 and 1440x900 among them | 14336 KiB | `vbetest`, VM, 2026-12-03 |
 
   After a 3DMark2000 run the VBIOS refused 4F02 for 1024x768 (0117,
   0118: AX 014F) while 800x600 (0114) still set; a fresh POST set
@@ -248,7 +249,43 @@ reference sink:
   blank fill came after that (host-stamped logs, 2026-12-03). The same
   answer met the third mode set of a session (0112h after the boot's
   0118h worked, 0117h and 0118h after it did not; `gltest swap:mode`).
-  Why the VBIOS's list shrinks is not known ("Not understood").
+- **The list shrinks at the VBIOS's second mode set after the boot, and
+  the DDC lines are not why** (the reference VM, card B, the capture
+  device on port 1, 2026-12-03, `vbetest` and the core's EDID read
+  `EdidTest` around each step). On the VBE path the boot's 4F02h left
+  30 LFB modes whichever mode it set (0118h for a 1024x768x32 desktop,
+  0115h for 800x600x32), and every VBIOS mode set after it left 18,
+  none above 800x600: a live 4F02h (0115h after 0118h, 0112h after
+  0115h) or a DOS box's text mode set. On the native path nv50.drv sets
+  no VBE mode and the list held 30 until the first DOS box, 18 after it.
+  The DDC answered the capture device's whole EDID before and after
+  each step (the VBIOS's 4F15h and the core's own read alike), and
+  TotalMemory stayed 14336 KiB. So a desktop of 800x600 or less keeps
+  working on the VBE path: at 800x600x32 a DOS box came back (the
+  return's 0115h worked) and `gltest swap:mode` changed to 0112h, 0114h
+  and back to 0115h with 15 checks passed, while at 1024x768x32 the
+  live change back to 0118h after 0115h answered 014F.
+- **What the refused 4F02h touches** (QEMU's trace of the card's
+  trapped accesses, `tools/vm/vbetrace.py`, VM, 2026-12-03). Under
+  Windows the VBIOS runs in V86 mode and reaches the card only through
+  the I/O window (BAR5) and the VGA ranges, so the trace holds all its
+  accesses. Every INT 10h mode call starts the same way: CR3F unlocked
+  (57), BAR5's window enabled, 0x61940c read, then the VGA stack
+  (envytools' "VGA stack": its CONFIG 0x619e48, SP 0x619e4c, VAL as
+  CRA2) loaded with 70 bytes twice with CR80, CR82 (the mode: 0x12 for
+  the text mode, 0x15 for 0115h, 0x1c for 0118h), CR83 and a serial
+  pattern of 64 writes to CRA0. The refused 0118h then writes CR80 0,
+  the stack's SP 0 and CR3F 0 and returns 014F 16 ms after the call. The
+  working 0115h on the same engine went through the same writes and
+  reads (nothing it read differed) and then on for 1.07 s, as the text
+  mode set does, programming heads, SORs and VPLLs through the window.
+  No 4F02h and no text mode set read the DDC lines (the VBIOS's own DDC
+  goes through CR94, CRCA, CRCB and CRA8, seen in its 4F15h only). So
+  the refusal is decided from the VBIOS's own data and the mode asked,
+  not from a register the driver could put back.
+- **A live mode change the VBIOS refuses** (`NVSET mode 1024x768x32`
+  after 800x600x32 on the VBE path): what Windows does then is in
+  `docs/ddi/runtime.md` 12 (the old mode back, `DISP_CHANGE_FAILED`).
 
 ### Framebuffer address
 
@@ -1359,10 +1396,14 @@ E4 and E5 differ only by what one ack does; E5 is known only after it.
   `dosbox-rt.sh 3`). At the first return both sets failed (E7 twice) and
   give-up B left 0x610200 `490a001b`, 0x6194e8 0, SOR 0 and head 0 at the
   placeholder `00050008`. nv50.drv's 4F02h 0118h answered 014F and the
-  capture device had no signal. At the next switch to full screen the
-  VBIOS's text mode set put the prompt on the capture device, and the
-  native set at the return after it came up at the first attempt, as did
-  every set after it.
+  capture device had no signal. The DOS box before had shrunk the
+  VBIOS's list to 18 modes without 0118h ("Mode sets"), so in the VM
+  this refusal is not told apart from the list's. At the next switch to
+  full screen the VBIOS's text mode set put the prompt on the capture
+  device, and the native set at the return after it came up at the first
+  attempt, as did every set after it. The text mode set's accesses (the
+  trace of "Mode sets") were the same on that engine as on one with a
+  mode up, apart from a polled counter.
 - **The recovery on the card under Linux** (card B, the monitor on DVI-D,
   2026-11-15, `nv50tool native-set` 1024x768x32 on 1920x1200; judged by
   the log and the registers). Each run ends with the mode up (three
@@ -1564,12 +1605,15 @@ settle them, where any, are in `docs/open-points.md` (section Display).
   VBIOS's mode set ("Release and DOS boxes"); and what the engine does
   between the unstick and idle (0x610030 `0x2b0`, no interrupt; "The core
   channel").
-- **What the VBIOS's 4F02h checks** before it answers 014F on an engine
-  without a mode ("Release and DOS boxes", "Recovering a wedged
-  engine"); no trace of a failing call exists. Also why the VBIOS's
-  mode list loses every mode above 800x600 after its own text mode set
-  on the VBE path, so that the return from a DOS box answers 014F in the
-  VM ("Mode sets").
+- **What the VBIOS's 4F02h checks** before it answers 014F, and why its
+  mode list loses every mode above 800x600 at its second mode set after
+  the boot in the VM, so that the return from a DOS box answers 014F
+  for a larger desktop ("Mode sets"). The trace of a refused call shows no register read that
+  differs from a working call and no DDC read: the decision rests on the
+  VBIOS's own data, which the trace does not show. On the test PC the
+  list did not shrink in a DOS box ("The DOS box's raster"), and there a
+  4F02h after give-up B was refused for a mode the list held
+  ("Recovering a wedged engine").
 - **Which part of the VBIOS's scripts restores the engine** after the
   PDISPLAY reset (the display scripts alone, without the memory and clock
   init, would be usable under a running Windows). The PDISPLAY reset
