@@ -53,6 +53,12 @@
 #   (default 1): tools/vm/romguard.py keeps the guest's video ROM shadow
 #   intact (log: $VM_DIR/romguard.log). Both only with the GTS 250 passed
 #   through; docs/environment.md 5.7.
+# VM_TRACE=<file>: QEMU's trace log goes to <file>, every line time-stamped
+#   (-trace file=, -msg timestamp=on), with no event enabled: vbetrace.py
+#   on|off switches the card's trapped accesses and the guest's log ports
+#   on and off through the monitor, and vbetrace.py cut reads the file
+#   (docs/environment.md 5.22). VM_TRACE_NOMMAP=1 adds x-no-mmap to the
+#   card: every BAR access traps and is traced, the framebuffer's too (slow).
 # VM_AGENT_PORT=<host port> forwards 127.0.0.1:<port> on the host to the
 # guest's rcagent (TCP 9898, the rcagent repository's docs/usage.md):
 #   tools/remote/rcremote.py --host 127.0.0.1 --port <port> ping
@@ -111,7 +117,12 @@ else
   DISKS="$DISKS -drive if=ide,index=3,media=cdrom"
 fi
 
-COMMON="-machine pc,accel=kvm -cpu ${VM_CPU:-pentium3} -m $MEM -rtc base=localtime
+TRACE=""
+[ -n "${VM_TRACE:-}" ] && TRACE="-trace file=$VM_TRACE -msg timestamp=on"
+NOMMAP=""
+[ "${VM_TRACE_NOMMAP:-0}" = 1 ] && NOMMAP=",x-no-mmap=on"
+
+COMMON="-machine pc,accel=kvm -cpu ${VM_CPU:-pentium3} -m $MEM -rtc base=localtime $TRACE
   -drive file=$DISK,if=ide,index=0
   -drive file=$TRANSFER,format=raw,if=ide,index=1 $DISKS
   -device pcnet,netdev=n0 -netdev user,id=n0$SMB$AGENTFWD
@@ -143,7 +154,7 @@ case "$1" in
     # docs/environment.md 5.7), then the guest runs. VM_IGPU_VGAMEM=0: not.
     rm -f "$MON"
     qemu-system-x86_64 $COMMON -vga none -S \
-      -device vfio-pci,host=${GPU_BDF#0000:},x-vga=on$ROMOPT &
+      -device vfio-pci,host=${GPU_BDF#0000:},x-vga=on$ROMOPT$NOMMAP &
     QPID=$!
     i=0; while [ ! -S "$MON" ] && kill -0 $QPID 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
     if [ -S "$MON" ]; then

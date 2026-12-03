@@ -637,6 +637,8 @@ are listed in [reference-setup.md](reference-setup.md).
 | `VM_IGPU_VGAMEM` | `1` (default), `0` | the iGPU's VGA memory decode switched off before the guest starts (5.7) |
 | `VM_ROMGUARD` | `1` (default), `0` | `romguard.py` started with the passed-through card (5.7) |
 | `VM_HOLD` | a file name | the guest stays stopped before its first instruction while the file exists (`poststate.py`) |
+| `VM_TRACE` | a file name | QEMU's trace log goes to that file with time stamps, no event on until `vbetrace.py on` (5.22) |
+| `VM_TRACE_NOMMAP` | `0` (default), `1` | the card started with `x-no-mmap`: every BAR access traps and is traced (5.22) |
 | `INSTALL_APPEND` | kernel arguments | for `install <iso> <kernel>` |
 
 What every mode passes: `-machine pc,accel=kvm`, `-cpu $VM_CPU`, `-m
@@ -1298,6 +1300,39 @@ APIs Windows 98 lacks, mostly Unicode variants. Build them with `UNICODE`
 off and stub what remains; if that is not enough, run them under KernelEx
 in a second, clearly labelled VM image, never in the driver-test image,
 since KernelEx patches system DLLs. Not done yet (docs/open-points.md).
+
+### 5.22 Tracing the card's trapped accesses
+
+QEMU traces every access of the guest to the parts of the card it does
+not map into the guest: the 128-byte I/O window (BAR5: +0 and +4 enable
+it, the MMIO address is written at +8, the data read or written at
++0xC), the legacy VGA ports (0x3B0-0x3DF) and the VGA memory window
+(0xA0000-0xBFFFF). The VBIOS's INT 10h code runs in V86 mode under
+Windows and reaches the card only through the I/O window and the VGA
+ranges, so all its accesses during a mode set are in the trace (VM,
+2026-12-03). BAR0 and the framebuffers are mapped and not traced, unless
+the card is started with `x-no-mmap`, which makes every access trap (the
+framebuffer's too: Windows slows down accordingly).
+
+- `VM_TRACE=<file>` (run-win98.sh) starts QEMU with `-trace file=<file>
+  -msg timestamp=on`: the log backend writes to the file, each line with
+  its time, and no event is on yet. `VM_TRACE_NOMMAP=1` adds `x-no-mmap`.
+- `tools/vm/vbetrace.py on` switches the events on through the monitor:
+  `vfio_region_read`/`_write` (the BARs that trap), `vfio_vga_read`/
+  `_write` (the VGA ports and memory), and `memory_region_ops_write`
+  (every write to an emulated device). The last one brings the guest's
+  own log into the trace, character by character, in order with the
+  card's accesses: port 0xE9 (`isa-debugcon`: nv50.drv, the HAL, the test
+  programs) and COM1 (the VxD). `vbetrace.py off` switches them off.
+  Every emulated write is traced while they are on, so they are switched
+  on just before the part to trace.
+- `vbetrace.py marks <file>` lists the log lines found in the trace,
+  `vbetrace.py cut <file> FROM TO` decodes what lies between the first
+  line matching FROM and the next matching TO: the I/O window as register
+  reads and writes with their values and counts, the VGA registers by
+  index (CRxx, SRxx, GRxx), and each I2C port's register (0xe138,
+  0xe150, ...: SCL bit 0, SDA bit 1) as transactions (START, the bytes
+  with ACK or NAK, STOP). `--all` lists every access in order.
 
 ## 6. A bare-metal test PC
 

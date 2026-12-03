@@ -47,6 +47,8 @@ compared by building each in its own git worktree and deploying it with
 
 **Looking into a running or hung guest**: the QEMU monitor
 (environment.md 5.15), `fbdump.py` (a surface from VRAM, exactly),
+`vbetrace.py` (QEMU's trace of the card's trapped accesses with the
+guest's log lines in it, environment.md 5.22),
 `eipsample.py` (a sampling profile of the guest's EIP by module and,
 with an unstripped link, by function), `poststate.py` (what of the
 card's state survives a VM start, and whether Windows boots from it),
