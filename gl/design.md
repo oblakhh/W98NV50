@@ -1053,7 +1053,10 @@ This keeps rule 6 on the VBE
 path, where the desktop sits at VRAM offset 0. The 3D work into the
 ICD's own buffers goes on. `tools/vm/gl-dosbox.sh` ran gldemo through
 two and three round trips of a full-screen DOS box (50000 to 60000
-frames dropped each, the copies back each time; in the reference VM, 2026-11-16).
+frames dropped each, the copies back each time; in the reference VM, 2026-11-16),
+and with the mini-VDD's report through two more on the native path
+(2026-12-03). On the VBE path the return's mode set fails in the VM
+(`docs/hw/display.md` "Mode sets").
 
 **Mode changes and gamma.** `ChangeDisplaySettings` is nv50.drv's
 ordinary mode set; the swap takes the screen's geometry at every copy,
@@ -1854,8 +1857,7 @@ What is open about any of these is in `docs/open-points.md`, "OpenGL".
 
 Phase 8's gates 8.0 to 8.9, their exit criteria and their states are in
 `docs/design.md` "Phases and gates" (the OpenGL gates); the dates and
-evidence of the passed ones in `docs/gates.md`; what the two open ones
-wait for in `docs/open-points.md`, "OpenGL".
+evidence in `docs/gates.md`.
 
 Optional steps beside the gates, each with its own small check: forced
 FSAA from the driver tab (built, `gltest fsaa:forced`), and for Quake 2

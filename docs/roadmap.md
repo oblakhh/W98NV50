@@ -28,7 +28,7 @@ multi-monitor beyond clone mode, TV-out, video decode, power management
 
 **Goal.** The ICD implements all of OpenGL 1.1 that games and tools of
 the Windows 98 era can use, not only the subset the target games call,
-and the two OpenGL gates still open pass.
+and the OpenGL gates pass.
 
 **State: OpenGL 1.1 is complete**, with the exceptions below, and in
 `main` (the plan, executed: `docs/history/plans/gl11-plan.md`; the
@@ -115,8 +115,7 @@ lesson 41 runs (`docs/compat.md` "The OpenGL programs at GL 1.4.0").
 Read-backs go through system memory and mipmap generation after a
 sub-image remakes only its footprint (`gl/design.md` sections 3, 5 and
 11), and transparency antialiasing antialiases alpha-tested cutouts
-(`docs/compat.md` "Transparency antialiasing"). What remains of item 2: the question on an accumulation buffer and the
-recording of gates 8.6 and 8.8 (`docs/open-points.md`, "Owner").
+(`docs/compat.md` "Transparency antialiasing").
 
 **Extensions.** Not offered for any game, and accepted as such: paletted
 textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,
@@ -131,15 +130,23 @@ formats (FXT1, LATC, RGTC). Not reported with GL 1.4:
 
 **Gates.** 8.6 (the Quake III-engine games: Jedi Knight II, Elite Force,
 Soldier of Fortune II, Alice, Allied Assault) and 8.8 (Serious Sam: The
-First Encounter and The Second Encounter) belong here (`docs/design.md`
-"Phases and gates"); their demos run in the reference VM (`docs/compat.md`),
-and how the gates are recorded is the owner's decision (`docs/open-points.md`). Gate 8.7 passed with Unreal
-Tournament; Unreal's own fly-by waits for the game too.
+First Encounter and The Second Encounter) passed on the games' demos
+(2026-12-03, `docs/gates.md`), by the owner's decision: a robust,
+standards-compliant driver is the baseline, and game-related problems
+are fixed when someone reports them (`docs/history.md` "Decision log"
+2026-12-03). Gate 8.7 passed with Unreal Tournament alone (Unreal is not
+supplied).
+
+**State of item 2: done.** Every GL 1.1 entry point is implemented or is
+one of the listed exceptions, the accumulation buffer among them by the
+owner's decision (2026-12-03). GL 1.4.0, S3TC and the multisample
+formats go beyond it, and every OpenGL gate is passed. Nothing of the item
+waits on the owner. What is open about the ICD is in
+`docs/open-points.md`, "OpenGL".
 
 **Done means.** Every GL 1.1 entry point is implemented or is one of the
 listed exceptions; each new feature has its `gl-gpu` scene and `gltest`
-case (rule 1); gates 8.6 and 8.8 recorded in `docs/gates.md` once the
-games are there.
+case (rule 1); gates 8.6 and 8.8 recorded in `docs/gates.md`.
 
 **Not planned.** OpenGL 1.2 to 1.5 as a version except under the rule
 above; OpenGL 2.0 and later, GLSL, vertex and fragment program

@@ -14,7 +14,7 @@ ICD, full-screen DOS boxes with the mini-VDD, the GeForce tab. Since
 then: OpenGL 1.4.0 with S3TC and multisample pixel formats,
 transparency antialiasing. Passed
 gates: `docs/gates.md`. Next: `docs/roadmap.md` (stabilisation and
-compatibility, the rest of the OpenGL item, the GeForce 8800 GT, the shadow
+compatibility, the GeForce 8800 GT, the shadow
 framebuffer for DOS games); the work list is `docs/open-points.md`.
 Larger work starts from a plan in `docs/plans/` with exit criteria; do not
 start an item's implementation before its plan is agreed.

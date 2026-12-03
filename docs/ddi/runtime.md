@@ -1577,11 +1577,17 @@ nv50gl.dll in the VM (2026-11-15 and 2026-11-16):
   program's last copy 274 ms before that first write (register trace
   through QEMU's monitor beside the logs, one switch); on the native
   path 0.41 s (one switch). USER and GDI calls of the swap waited up to
-  373 ms at other moments (the Win16 lock). On the native path the
-  mini-VDD's PRE_HIRES_TO_VGA reports the screen lost before the VBIOS's
-  mode set (2026-11-19, `screen: ... not Windows' (PRE_HIRES_TO_VGA)`);
-  on the VBE path (`NativeDisplay=0`) the code makes the same report,
-  not run there.
+  373 ms at other moments (the Win16 lock). The mini-VDD's
+  PRE_HIRES_TO_VGA reports the screen lost before the VBIOS's mode set
+  on both paths (`screen: gen N: not Windows' (PRE_HIRES_TO_VGA)`, on the
+  VBE path 0.2 s before nv50.drv's `SwitchToBgnd` report). On the native
+  path a program drawing across the switch gets its copies back:
+  `tools/vm/gl-dosbox.sh 1` ran gldemo through two returns (50057 and
+  68289 frames dropped, 0 failures of 18 checks) and `gltest swap` after
+  it had 0 failures of 167 checks (reference VM, 2026-12-03). On the VBE
+  path (`NativeDisplay=0`) the return's 4F02h answers 014F and the
+  desktop stays dark (`docs/hw/display.md` "Mode sets"), so nothing
+  after the switch can pass there (three sessions, 2026-12-03).
 - **An MS-DOS Prompt opens the way the last one was closed**: full
   screen at once when the last was closed full screen.
 - **nv50gl.dll can be replaced while no process has it loaded**: a copy

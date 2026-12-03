@@ -13,11 +13,12 @@ eye on a monitor or the capture device.
 The tracks beside the phases (native modesetting and clone, the driver
 tab, stabilisation, the mini-VDD) have no gate rows; their steps and
 evidence are in `docs/history.md` and the archived plans under
-`docs/history/plans/`. Gates 8.6 (the other Quake III-engine games) and
-8.8 (Serious Sam) wait for their games (`docs/roadmap.md`).
+`docs/history/plans/`.
 
 | Date | Gate | Evidence (summary) | Signed off |
 | --- | --- | --- | --- |
+| 2026-12-03 | 8.6 Quake III-engine games | On the demos, by the owner's decision (`docs/history.md` "Decision log" 2026-12-03): the five demos (Elite Force with Holomatch) reach play in the reference VM at GL 1.1 to 1.4.0 with no stub, `FAULT` or fence timeout, Soldier of Fortune II also on the test PC (`docs/compat.md` "Overview", the demos' row). `gltest` with every scene group 7494 checks, 0 failures. Not run: ten minutes of play, timedemos, each extension off | the owner |
+| 2026-12-03 | 8.8 Serious Sam | On the demos, as 8.6: The First and The Second Encounter reach play in the reference VM at GL 1.1 to 1.4.0, the owner played both (`docs/compat.md` "The Serious Sam demos: the revolver's flash and the dips"), The Second Encounter also on the test PC. `gltest` as 8.6. Not run: the benchmark reports in the "normal" and "quality" presets, a check of the lens flares' occlusion | the owner |
 | 2026-11-18 | 8.5 Bare metal and soak | The test PC, card A, build 35bbb3b: Quake III 1.32 `demo four` 298.1-299.7 fps, Quake 2 `demo1`/`demo2` 381.7-383.7, Wolfenstein 190-571 fps; 30 minutes of each game with 0 swaps dropped and a clean log; 3DMark2001 SE 19981 against 20395, of which 0.4 % the driver's (fixed in d256cc8), the rest the PC's | the owner |
 | 2026-11-18 | 8.9 Unreal Tournament 2003 | VM, card B: the demo's fly-by 196.5-198.9 fps on OpenGL against 249.3-250.4 on Direct3D, botmatch 115.3-115.5 against 130.7-136.5, a 610 s botmatch; the test PC: fly-by 197.4 OpenGL / 232.7-233.1 Direct3D, a ten-minute botmatch with 0 frames dropped; `gltest light texgen cube material texmat combine combine4` 207 checks, 0 failures (`gltest mtex4` does not exist: two units are reported). The Direct3D exit defect fixed in 64991c6 (`d3d8test exit` 0 failures on the test PC) | the owner |
 | 2026-11-17 | 8.1 Quake 2 in a window | VM, card B: `demo1` timedemos in windows at 640x480 and 1024x768, `gltest` 589 checks 0 failures (G6); the owner played `map mine1` in an 800x600 window on build e33b71f after the flat-shading fix (*looks excellent*) | the owner |

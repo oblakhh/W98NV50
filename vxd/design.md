@@ -297,7 +297,8 @@ driver is being served, the call:
 
 nv50.drv's release from `SwitchToBgnd` (0.1 to 0.4 s later) then answers
 "released already"; when the mini-VDD is off or its call did not come it
-does what it always did. When a VBE program comes back from the
+does what it always did. On the VBE path the call only reports the
+screen lost (seen in the reference VM, 2026-12-03). When a VBE program comes back from the
 background, `SwitchToBgnd` comes before PRE_HIRES_TO_VGA, and its release
 prepares the second screen itself. The way back needs nothing here:
 PRE_VGA_TO_HIRES, nv50.drv's `RestoreDesktopMode` (the re-take with both

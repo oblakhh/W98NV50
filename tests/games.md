@@ -5,9 +5,9 @@ OpenGL interface each uses and what it needs of the driver, one line
 each, followed by how to handle each title in a test run. This file is
 the test-run list; every title's state, measurements and defects are in
 [docs/compat.md](../docs/compat.md) (its "Overview" table has the state
-of each, the linked section the detail). Open items (the titles still to
-choose, the OpenGL games to supply) are in
-[docs/open-points.md](../docs/open-points.md), section "Applications".
+of each, the linked section the detail). The titles still to choose are
+an open item in [docs/open-points.md](../docs/open-points.md), section
+"Owner".
 
 In the reference VM the games live on the games disk (E:), CD images go
 in through the QEMU monitor (data tracks only); on the test PC they are

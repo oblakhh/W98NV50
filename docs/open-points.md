@@ -32,12 +32,6 @@ runtime · Applications · Tools, tests and environment
 
 ### Decisions
 
-- **The accumulation buffer, gates 8.6/8.8.** Still open: whether an accumulation
-  buffer with its pixel formats is wanted (E2), and whether gates 8.6
-  and 8.8 are recorded from the runs in the VM or repeated with the
-  owner at the screen. Closes when: decided. Evidence:
-  `docs/history/plans/gl11-plan.md` 9; `docs/history/plans/gl14-plan.md` 10;
-  `docs/roadmap.md` item 2.
 - **Rule 6 and the shadow framebuffer's copy.** The shadow framebuffer
   (roadmap item 4) copies a DOS program's dirty pages into VRAM from
   offset 0, where the VBIOS's VBE modes scan out: only bytes the program
@@ -85,16 +79,6 @@ runtime · Applications · Tools, tests and environment
   are not chosen; users' reports after 0.9.0 may choose them. Closes
   when: the titles are named in `tests/games.md` and on the games disk.
   Evidence: `tests/games.md`; `docs/compat.md` "Overview".
-- **Games for OpenGL gates 8.6 and 8.8.** Missing: Jedi Knight II, Star
-  Trek: Elite Force, Medal of Honor: Allied Assault, Soldier of Fortune
-  II, American McGee's Alice (8.6); Serious Sam: The First Encounter
-  and The Second Encounter (8.8); also Unreal (gate 8.7 passed on Unreal
-  Tournament alone) and the full Unreal Tournament 2003. The owner may
-  supply Serious Sam and Soldier of Fortune II. What they need beyond
-  today is in `gl/design.md` 13 and roadmap item 2. Closes when: each
-  gate's games are on the games disk, or the gate is dropped. Evidence:
-  `docs/design.md` "Phases and gates" (gates 8.6, 8.8); `docs/compat.md`
-  "OpenGL in the games directory".
 
 A second card, the GeForce 8800 GT, is roadmap item 3 with its plan in
 `docs/plans/8800gt.md`, not an open point here.
@@ -213,13 +197,16 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   and fixed, or recorded as Windows' behaviour in `docs/ddi/runtime.md`
   section 12.
 - **The VBE path's way back from a full-screen DOS box can fail.** In
-  the reference VM with `NativeDisplay=0` (2026-11-16)
-  `RestoreDesktopMode`'s 4F02h 0118h answers 014F and the desktop stays
-  dark; the same answer met `gltest swap:mode`'s third mode set. The
-  VBIOS's mode list changes with the displays; why it refuses is not
-  known, and `RestoreDesktopMode` does not try `FallbackMode`. Closes
-  when: the cause is known, or the return falls back to a mode the
-  VBIOS takes. Evidence: `docs/hw/display.md` "Mode sets".
+  the reference VM with `NativeDisplay=0` `RestoreDesktopMode`'s 4F02h
+  0118h answers 014F at every return and the desktop stays dark (five
+  of five, 2026-12-03). The same answer met `gltest swap:mode`'s third
+  mode set. After the VBIOS's own text mode set its mode list has
+  nothing above 800x600 (18 modes, 30 before), with the ROM image
+  intact. Why its list shrinks is not known (its view of the display:
+  the capture device's DDC?), the test PC is untried, and
+  `RestoreDesktopMode` does not try `FallbackMode`. Closes when: the
+  cause is known, or the return falls back to a mode the VBIOS takes.
+  Evidence: `docs/hw/display.md` "Mode sets".
 - **A native mode set that fails twice ends dark.** After the ladder's
   give-up the VBIOS's 4F02h answers 014F whatever the release leaves (an
   engine re-initialised without a mode and left running, left as it
@@ -275,13 +262,14 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 
 ## VxD and DOS boxes
 
-- **OpenGL across a DOS-box switch with the mini-VDD.** The mini-VDD
-  reports the screen lost in PRE_HIRES_TO_VGA, before the VBIOS's mode
-  set; `gltest swap:` has not run since (2026-11-19), and on the VBE
-  path (`NativeDisplay=0`) the report is right by the code only. Closes
-  when: `gltest swap:` passes in the reference VM on both paths
-  (`tools/vm/gl-dosbox.sh`). Evidence: `vxd/design.md` 11;
-  `docs/ddi/runtime.md` 15a.
+- **OpenGL across a DOS-box switch on the VBE path.** On the native path
+  `tools/vm/gl-dosbox.sh` and `gltest swap` pass with the mini-VDD's
+  report, and on the VBE path (`NativeDisplay=0`) the report is seen,
+  but there the return's 4F02h answers 014F and the desktop stays dark
+  (the item "The VBE path's way back from a full-screen DOS box can
+  fail", section Display), so nothing after the switch can pass. Closes
+  when: that item is closed and both pass in the reference VM with
+  `NativeDisplay=0`. Evidence: `docs/ddi/runtime.md` 15a.
 - **To verify: a DOS box started full screen by a PIF.** Graphics-mode
   DOS programs and Alt+Enter work; a PIF set to full screen is untried.
   Closes when: one run in the reference VM or on the test PC is in
@@ -388,6 +376,8 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   setting change applies at the next chain. CSAA is out of scope.
   Closes per item when done or dropped. Evidence: `hal32/design.md` 15.
 - **No guard band: the runtime clips at the screen's pixel centres.**
+  A known limitation, not planned now (the owner, 2026-12-03); it goes
+  into the next release's known limits.
   With software vertex processing the runtime clips every primitive,
   pre-transformed ones included, at D3D's clip volume, whose x and y
   planes run through the centres of the screen's first row and column,

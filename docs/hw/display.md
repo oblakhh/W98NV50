@@ -234,13 +234,21 @@ reference sink:
   vmdisp9x-style driver: vmdisp9x's VBE driver ran 640x480x32 (VBE
   0x112, pitch 2560) and 1024x768x32 (0x118, pitch 4096) without a
   restart (VM, 2026-11-01).
-- On the VBE path the way back from a full-screen DOS box can fail in the
+- On the VBE path the way back from a full-screen DOS box fails in the
   VM: the return's 4F02h 0118h answers 014F ("RestoreDesktopMode: SET
-  FAILED"), with the VM's ROM guard running and no OpenGL program (VM,
-  2026-11-16); the same answer met the third mode set of a session (0112h
-  after the boot's 0118h worked, 0117h and 0118h after it did not;
-  `gltest swap:mode`). Why the VBIOS refuses is not known ("Not
-  understood").
+  FAILED") and the desktop stays dark, with the VM's ROM guard running,
+  with and without an OpenGL program (VM, 2026-11-16, and all five
+  returns of three sessions on 2026-12-03). After the VBIOS's own text
+  mode set its VBE list holds 18 LFB modes, none above 800x600, where it
+  held 30 before the DOS box (`vbetest` before and after one return, the
+  second with the ROM image restored, VM, 2026-12-03): the same 18 as
+  with the capture device's DDC unreliable at boot ("Mode list"). The
+  ROM image is intact at the call: polled every 0.25 s by `romguard.py`
+  it still matched the POST's image 0.7 s after the 014F, and the VDD's
+  blank fill came after that (host-stamped logs, 2026-12-03). The same
+  answer met the third mode set of a session (0112h after the boot's
+  0118h worked, 0117h and 0118h after it did not; `gltest swap:mode`).
+  Why the VBIOS's list shrinks is not known ("Not understood").
 
 ### Framebuffer address
 
@@ -1548,8 +1556,10 @@ settle them, where any, are in `docs/open-points.md` (section Display).
   channel").
 - **What the VBIOS's 4F02h checks** before it answers 014F on an engine
   without a mode ("Release and DOS boxes", "Recovering a wedged
-  engine"); no trace of a failing call exists. Also why the VBE path's
-  return from a DOS box answers 014F in the VM ("Mode sets").
+  engine"); no trace of a failing call exists. Also why the VBIOS's
+  mode list loses every mode above 800x600 after its own text mode set
+  on the VBE path, so that the return from a DOS box answers 014F in the
+  VM ("Mode sets").
 - **Which part of the VBIOS's scripts restores the engine** after the
   PDISPLAY reset (the display scripts alone, without the memory and clock
   init, would be usable under a running Windows). The PDISPLAY reset

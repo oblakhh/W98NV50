@@ -84,8 +84,8 @@ Linux too, with a CPU interpreter as their test oracle.
 
 ### Status
 
-All phases and gates of the design are passed except gates 8.6 and 8.8,
-which wait for their games ([docs/gates.md](docs/gates.md)): the desktop
+All phases and gates of the design are passed
+([docs/gates.md](docs/gates.md)): the desktop
 with native modesetting, DirectDraw and Direct3D up to DirectX 8.1,
 the driver tab, the stabilisation work (the HAL lock, crash protection,
 the display recovery ladder, DOS boxes with the mini-VDD) and the OpenGL
