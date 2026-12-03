@@ -601,6 +601,29 @@ int nv50_native_rescan(struct nv50_core *c, struct nv50_disp_rescan_out *out)
     return NV50_OK;
 }
 
+/* The VxD's EdidTest (a probe's test read, docs/testing.md 2.3): every
+ * port's EDID read once more through the core's DDC code and logged, the
+ * primary's too (the rescan skips it); nothing is kept */
+void nv50_native_edid_test(struct nv50_core *c)
+{
+    struct nv50_native *n = c->native;
+    struct nv50_port *t;
+    u32 i;
+    if (!n || !n->bios_ok) {
+        os_warn("native: TEST HOOK: EdidTest: the ports are not probed: nothing read");
+        return;
+    }
+    t = (struct nv50_port *)os_malloc(sizeof *t);
+    if (!t) return;
+    for (i = 0; i < NV50_NATIVE_PORTS; i++) {
+        if (n->port[i].i2c == ~0u) continue;
+        *t = n->port[i];
+        os_warn("native: TEST HOOK: EdidTest: port %u's DDC lines read once more (state %s)", t->id, state_name(n->state));
+        probe_edid(c, n, t);
+    }
+    os_free(t);
+}
+
 int nv50_native_mode_list(struct nv50_core *c, const struct nv50_mode_list_in *in, struct nv50_mode_list_out *out)
 {
     struct nv50_native *n;

@@ -748,6 +748,7 @@ nv_bool nv50_native_settable(const struct nv50_core *c);
 #define NV50_NATIVE_RETRIES 2       /* retries of the native path after give-up B, a session (the owner, 2026-12-03) */
 void nv50_native_get_info(const struct nv50_core *c, struct nv50_info *out);   /* core_flags and the disp_* words */
 void nv50_native_fini(struct nv50_core *c);              /* core close: the ROM and the state freed (the engine first) */
+void nv50_native_edid_test(struct nv50_core *c);         /* every port's EDID read again and logged (the VxD's EdidTest) */
 
 /* Test hooks (core/tests): the EDID each port's DDC lines answer with
  * (the fake card's I2C answers nothing), and the DAC load detect's result

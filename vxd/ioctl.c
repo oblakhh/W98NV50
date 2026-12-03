@@ -285,6 +285,14 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
             os_warn("native: RescanTest %u: TEST HOOK: port 2's load test answers %u from now on", t, t);
             nv50_native_hooks.load[1] = t;
         }
+        /* EdidTest (read at every rescan): 1 reads every port's EDID once
+         * more and logs it, the primary's too, probing the ports first when
+         * nothing has (the VBE path): a probe's look at the DDC lines */
+        t = 0;
+        if (!vxd_reg_number("EdidTest", &t) && t == 1) {
+            nv50_native_probe(c);
+            nv50_native_edid_test(c);
+        }
         r = nv50_disp_rescan(c, &out);
         if (r != NV50_OK) return win32_error(r);
         return reply(p, &out, sizeof out);

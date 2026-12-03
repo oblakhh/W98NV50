@@ -1745,6 +1745,22 @@ static void test_rescan(void)
     CHECK_EQ(NV50_IOCTL_DISP_RESCAN, 0x4f);
     CHECK_EQ(sizeof(struct nv50_disp_rescan_out), 16);
 
+    /* the EdidTest read (the VxD's probe hook): every port's EDID read and
+     * logged once more, the primary's too, nothing kept */
+    rescan_fresh(edid_ms2130, 256, NULL, 0);
+    n = core.native;
+    fake_log_clear();
+    nv50_native_hooks.edid[0] = edid_ev2436w; nv50_native_hooks.edid_len[0] = 128;
+    nv50_native_edid_test(&core);
+    CHECK_EQ(fake_log_count("EdidTest: port 1's DDC lines read once more"), 1);
+    CHECK_EQ(fake_log_count("EdidTest: port 2's DDC lines read once more"), 1);
+    CHECK_EQ(fake_log_count("native: port 1 (i2c"), 1);
+    CHECK_EQ(fake_log_count("EV2436W"), 1);
+    CHECK_EQ(fake_log_count("native: port 2 (i2c"), 1);                  /* "no EDID" */
+    CHECK_EQ(n->port[0].screen, NV50_SCREEN_DIGITAL);                    /* the capture card's, kept */
+    CHECK(!n->port[1].caps.valid);
+    nv50_core_close(&core);
+
     /* 1: the capture card on port 1 at boot, the second screen wanted;
      * the EIZO plugged into port 2 later, pulled again */
     rescan_fresh(edid_ms2130, 256, NULL, 0);

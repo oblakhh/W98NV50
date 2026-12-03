@@ -189,6 +189,7 @@ default. The kit's `.REG` files and `tools/vm/nvreg.sh` set them.
 | `DispTest` | every MODE_SET, armed once per value | test hook, `kind << 8 \| count`: 1 the next count sets fail before they push (`fail_set`), 2 the next count inits take the first idle read (`early_take`), 3 the next init fails at step count 1-3 (`fail_init`), 4 the next count supervisor requests dropped (`skip_super`; at stage 1 it wedges the engine: a session's last test), 5 the next count requests left unacked (`stick_intr`: the storm guard trips, interrupts are polled for the rest of the boot), 6 the storm guard allows count x 1000 passes |
 | `DosFlipTest` | with the mini-VDD's switches | test hook: starts written inside a moving window of lines are split 40 us apart, to find the line on which the display takes the start (`docs/testing.md`) |
 | `RescanTest` | every DISP_RESCAN | test hook: port 2's DAC load test answers this value (1: a screen without EDID; 0 the DAC's own answer), so a VM without a second screen can plug one in |
+| `EdidTest` | every DISP_RESCAN | test hook: 1 reads every port's EDID once more through the core's DDC code and logs it, the primary's too (the rescan skips it), after probing the ports when nothing has (the VBE path); nothing is kept (`nv50_native_edid_test`) |
 
 `docs/testing.md` has the procedures that use the test hooks. nv50hal.dll
 reads `PsDebug` and `Profile` from the same key (`hal32/`).
