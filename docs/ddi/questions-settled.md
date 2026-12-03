@@ -216,9 +216,11 @@ refreshes shader constants (runtime.md section 6).
     (`docs/hw/display.md` "Release and DOS boxes"). The mini-VDD's calls
     as they arrive are in runtime.md section 13.
 34. **Windows on a real PC** (install/BAREMETAL.md sections 8 and 10).
-    Open: whether the VxD loads and logs while vga.drv runs; whether the
-    real-mode REGEDIT import of `vgamode.reg` works; port 0xE9 reading
-    0xFF where nothing decodes it.
+    Narrowed (2026-12-03): the VxD loads and logs while vga.drv runs in
+    the reference VM, after Windows was switched to 16 colours (runtime.md
+    section 12). Open: the same on a PC; whether the real-mode REGEDIT
+    import of `vgamode.reg` works; port 0xE9 reading 0xFF where nothing
+    decodes it.
 35. **NVIDIA's own driver as the reference for fog.** Open: whether it
     interpolates the fog z linearly on the screen or perspective-correctly
     under varying rhw (nv50-legacy does the latter;

@@ -434,6 +434,22 @@ ones a user may need). Every DWORD the VxD reads is listed in
 A DOS box round trip applies a change of the three `Dos*` values; one
 `minivdd: DosSecond ..., DosFlip ..., DosRetrace ...` line says so.
 
+**A failed start on purpose** (`docs/ddi/runtime.md` 12). nv50.drv
+reads `StartTest` under `[display]` in SYSTEM.INI at DriverInit: 1
+DriverInit fails at its end, 2 Enable fails before its mode set, 3
+GET_INFO's API version counts as another (the start of a kit whose
+files do not match). Every start fails while the key is there: set it
+with `iniset` (`INISET C:\WINDOWS\SYSTEM.INI display StartTest 2`, then
+a restart) and delete it in the failed boot (`... StartTest -`), where
+Windows runs vga.drv and rcagent answers. A native set that fails at
+the start is `DispTest` 0x0103 (rung 0, rung 1 and the safe set fail,
+give-up B) with a desktop the VBIOS does not list (1920x1080), which
+leaves the VBE fallback nothing to set. Windows' message box comes up
+before the shell: QEMU's keys (`vmctl.py keys`) reach neither it nor a
+Start menu in that boot, rcagent's do (`rcremote keys ret` answers it),
+and `rcremote shutdown` ends the boot. `tools/vm/regsnap.sh` takes the
+registry and the INI files before and after each boot (the VM off).
+
 **What to look for in the VxD's log in a DOS box test**: `minivdd: VDD
 400: dispatch table at ..., 62 entries; 12 function(s) registered` at
 the start; at every switch to full screen `minivdd: PRE_HIRES_TO_VGA:

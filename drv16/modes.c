@@ -678,6 +678,10 @@ int PhysicalEnable( void )
     DWORD   dwRegRet;
     
     dbg_printf("PhysicalEnable: continue with %ux%u\n", wScrX, wScrY);
+    if( wStartTest == 2 ) {
+        dbg_printf( "PhysicalEnable: StartTest 2: Enable fails (TEST SWITCH)\n" );
+        return( 0 );
+    }
     if( !IsModeOK( wScrX, wScrY, wBpp ) ) {
         /* Can't find mode, oopsie (FallbackMode found none either). */
         dbg_printf( "PhysicalEnable: Mode not valid! wScrX=%u wScrY=%u wBpp=%u\n", wScrX, wScrY, wBpp );

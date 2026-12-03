@@ -117,7 +117,8 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   on and off, noted in `gl/design.md` 6.
 - **The kit guide's unchecked points (question 34).** On the test PC:
   whether nv50core.vxd loads and logs while Windows runs vga.drv after
-  `VGAMODE.REG`; whether `VGAMODE.BAT`'s real-mode REGEDIT import works
+  `VGAMODE.REG` (it does in the reference VM, `docs/ddi/runtime.md`
+  section 12); whether `VGAMODE.BAT`'s real-mode REGEDIT import works
   from "Command prompt only"; that port 0xE9 reads 0xFF where nothing
   decodes it; the INF copy's name in `C:\WINDOWS\INF\OTHER\` with the
   0.9.0 Provider; the onboard graphics' state with PEG first. Closes
@@ -188,14 +189,16 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   on a driven DAC tells the rescan the screen is gone, or it is recorded
   as an accepted limit. Evidence: `core/disp/design.md` 14;
   `docs/hw/display.md` "Outputs and connectors".
-- **One failed start leaves Windows on vga.drv.** When the driver fails
-  to start once, Windows switches to its 16-colour VGA driver and stays
-  there at every later start (`RELEASE-NOTES.md` "Known issues"; the way
-  back is `install/BAREMETAL.md` section 8). Whether the driver can
-  avoid the switch (failing DriverInit in a way Windows retries) or put
-  the colour depth back itself is not looked at. Closes when: looked at
-  and fixed, or recorded as Windows' behaviour in `docs/ddi/runtime.md`
-  section 12.
+- **One failed start leaves Windows on vga.drv.** A failed start runs
+  vga.drv for that boot only, and Windows switches to 16 colours for
+  good when the user answers its message with OK, OK and Yes
+  (`docs/ddi/runtime.md` section 12, which also has that nv50core.vxd
+  loads under vga.drv). The way back is the user's
+  (`install/BAREMETAL.md` section 8), and the failed start's reason is
+  gone at the next boot. Closes when: the driver tries every mode set
+  of the desktop before Enable fails, keeps the reason for the next boot
+  and puts Windows' display settings back once per failure
+  (`docs/plans/robustness-plan.md` section 2.6).
 - **After the PDISPLAY reset only the VBIOS's POST brings the picture
   back** (card B, 2026-11-18: the reset frees a channel busy for good,
   the next set errors at UPDATE, the whole POST recovers it). Not

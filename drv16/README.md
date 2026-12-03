@@ -47,12 +47,15 @@ the layouts of `ddi16/` against vmdisp9x's DDK headers.
 ## Using it
 
 The kit's INF installs it (`install/`, `docs/testing.md`). SYSTEM.INI
-`[display]` holds two switches, editable from Safe mode:
+`[display]` holds two switches, editable from Safe mode, and a test
+switch:
 
 - `NativeDisplay=0` forces the VBE path (the way back when the desktop
   stays dark on the native path);
 - `DisplayRelease=1..3` is the release policy before the VBIOS gets the
-  display (1 full, 2 leave, 3 fini; default 2).
+  display (1 full, 2 leave, 3 fini; default 2);
+- `StartTest=1..3` makes every start fail on purpose (1 DriverInit, 2
+  Enable, 3 the API check; `docs/testing.md` 2.3).
 
 Every other setting (the display policy, vsync, frame limit, fan,
 anisotropy, FSAA) lives in nv50core.vxd's registry key and is changed with

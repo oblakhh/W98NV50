@@ -48,6 +48,7 @@ WORD    wFreqMin    = 0;    /* Frame refresh rate (Hz) */
 WORD    wFreqMax    = 0;
 WORD    wNativeDisplay = 1; /* SYSTEM.INI [display] NativeDisplay: 0 forces the VBE path (M7) */
 WORD    wReleasePolicy = NV50_PARK_LEAVE;       /* DisplayRelease: 1 full, 2 leave (default: the VBIOS takes the running channel itself, STATUS.md 2026-11-08), 3 fini */
+WORD    wStartTest     = 0; /* SYSTEM.INI [display] StartTest, a test switch: 1 DriverInit fails, 2 Enable fails, 3 GET_INFO's API version counts as another */
 /* The display policy the native sets apply (API 9, docs/display-policy.md;
  * settings_get): the primary port with two screens, the second screen
  * on/off, each port's scaling (digital screens) */
@@ -357,6 +358,13 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
 
     /* Read the display configuration before doing anything else. */
     ReadDisplayConfig();
+    /* a failed start on purpose (docs/testing.md 2.3): every DriverInit or
+     * Enable of the boot fails while the key is there; the test deletes it */
+    wStartTest = GetPrivateProfileInt( "display", "StartTest", 0, "system.ini" );
+    if( wStartTest )
+        dbg_printf( "DriverInit: StartTest=%u in SYSTEM.INI: %s fails (TEST SWITCH)\n", wStartTest,
+                    wStartTest == 1 ? "DriverInit" : wStartTest == 2 ? "Enable" :
+                    wStartTest == 3 ? "GET_INFO's API version check" : "nothing (an unknown value)" );
 
     /* nv50core.vxd: loaded at boot as our minivdd (nv50.inf) */
     if( !nvvxd_connect() ) {
@@ -364,9 +372,10 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
         return 0;
     }
     e = nvvxd_call( NV50_IOCTL_GET_INFO, NULL, &nvinfo );
-    if( e || nvinfo.api_version != NV50CORE_API_VERSION || !nvinfo.chipset || !nvinfo.bar1_lin ) {
-        dbg_printf( "DriverInit: GET_INFO %lu: api %lu chipset %lx bar1 %lx\n", e, nvinfo.api_version,
-                    nvinfo.chipset, nvinfo.bar1_lin );
+    if( e || nvinfo.api_version != NV50CORE_API_VERSION || wStartTest == 3 || !nvinfo.chipset || !nvinfo.bar1_lin ) {
+        dbg_printf( "DriverInit: GET_INFO %lu: api %lu (nv50.drv %u%s) chipset %lx bar1 %lx\n", e, nvinfo.api_version,
+                    NV50CORE_API_VERSION, wStartTest == 3 ? ", StartTest 3: taken as another" : "", nvinfo.chipset,
+                    nvinfo.bar1_lin );
         return 0;
     }
     dbg_printf( "DriverInit: NV%lx, VRAM %lu MB, BAR1 %lu MB at %lx\n", nvinfo.chipset,
@@ -406,5 +415,9 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
                 native_active ? "native" : "VBE", modelist->count, ScreenSelector, fb_bytes >> 10 );
     if( !ScreenSelector ) return 0;
     FallbackMode();     /* before Enable tells GDI the screen size */
+    if( wStartTest == 1 ) {
+        dbg_printf( "DriverInit: StartTest 1: DriverInit fails at its end (TEST SWITCH)\n" );
+        return 0;
+    }
     return( 1 );    /* Success. */
 }

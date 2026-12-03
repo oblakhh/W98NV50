@@ -63,6 +63,7 @@ void native_release(WORD reason);       /* before the VBIOS gets the display (DO
 void screen_report(BOOL windows);       /* SCREEN_SET: the desktop, and whether the display shows it (opengl-plan G4) */
 extern BOOL native_active;              /* the native path sets the modes now */
 extern WORD wNativeDisplay, wReleasePolicy;     /* SYSTEM.INI keys (init.c) */
+extern WORD wStartTest;                 /* SYSTEM.INI StartTest, a test switch (init.c): 1 DriverInit fails, 2 Enable, 3 the API check */
 extern WORD wPrimary, wSecondary;       /* the display policy the next native set applies (settings_get, API 9) */
 extern WORD wScale1, wScale2;           /* each port's scaling (digital screens) */
 extern DWORD dwRefresh;                 /* the refresh Display Properties chose (0, Hz, NV50_REFRESH_OPTIMAL) */

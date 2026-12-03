@@ -1072,13 +1072,43 @@ arrived (questions-settled.md 10).
   a problem with your display settings. The adapter type is incorrect,
   or the current settings do not work with your hardware." (vmdisp9x's
   vesamini, 2026-11-01).
-- **A failed display start sends Windows to vga.drv for good**: after one
-  failed start Windows set 16 colours and ran vga.drv at every later boot
-  (debugcon empty), even with the cause gone. Choosing High Color and
-  restarting brings the driver back; so does setting
-  `Config\0001\Display\Settings` (`install/nv50mode.reg`). `FallbackMode`
-  did not trigger (640x480x16 was offered) (2026-11-06;
-  install/BAREMETAL.md §8). Safe mode always uses the plain VGA driver.
+- **A failed display start** (`StartTest` 1, 2 and 3 and a native set
+  that fails at the start with a 1920x1080 desktop the VBIOS does not
+  list, `docs/testing.md` 2.3, each once in the reference VM, the
+  registry and the INI files taken around every boot with
+  `tools/vm/regsnap.sh`, 2026-12-03): whether DriverInit returns 0
+  (BOOTLOG.TXT: `LoadFail = nv50.drv Failure code is 0000`, then
+  `LoadFail = DISPLAY.drv Failure code is 0002`) or Enable fails (nv50.drv
+  and DISPLAY.drv load, GDI calls Enable once and not again), Windows
+  loads vga.drv in the same boot at 640x480 with 16 colours and, before
+  the shell starts, shows "There is a problem with your display
+  settings. The adapter type is incorrect, or the current settings do
+  not work with your hardware." with an OK button. A DriverInit failure
+  and an Enable failure behave alike. Windows itself writes nothing:
+  `Config\0001\Display\Settings` keeps its BitsPerPixel and Resolution,
+  SYSTEM.INI keeps `[boot] *DisplayFallback=0`, and the next boot loads
+  nv50.drv again.
+- **What switches Windows to vga.drv for good is the answer to that
+  message** (StartTest 2, answered through rcagent's keys, the reference
+  VM, 2026-12-03): OK opens Display Properties with only its Settings
+  page, at 16 colours and 640x480. OK there asks "At this time, display
+  properties settings are limited to trouble shooting changes only. The
+  next time you restart your system the display will be set to
+  640x480x16 color mode, custom refresh rates will be removed, and any
+  secondary displays will be disabled. [...] Are you sure you want to
+  continue?" (Yes the default). Yes writes `Config\0001\Display\Settings`
+  `BitsPerPixel` "4", `Resolution` "640,480" and `AttachToDesktop` "0"
+  (and `RefreshRate` "0" in another display class key's `DEFAULT`), then
+  offers a restart. From then on every boot runs vga.drv, since the INF's
+  `MODES\4\640,480` entry names it, whatever caused the failure. The way
+  back: High Color in Display Properties and a restart, or
+  `install/nv50mode.reg` (BitsPerPixel 32 at 640x480) and a restart
+  (install/BAREMETAL.md §8). Safe mode always uses the plain VGA driver.
+- **nv50core.vxd loads while vga.drv runs** (the boot after that switch,
+  the reference VM, 2026-12-03): the VDD loads it from the class key's
+  `DEFAULT\minivdd` as at every boot, it logs (COM1, its ring) and
+  registers its mini-VDD functions, and sees vga.drv's INT 10h mode 12h
+  sets (`PRE_INT_10_MODE_SET`). nv50.drv does not load.
 - **Mode change confirmation**: a live mode change shows "keep this
   setting?", confirmed with "y" within 15 s. Answered with Y through QEMU's
   `sendkey` it reverted twice; "restart with the new settings" kept it

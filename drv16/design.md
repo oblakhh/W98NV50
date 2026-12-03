@@ -173,8 +173,10 @@ When nv50core.vxd's display engine has modes to offer
 - **SYSTEM.INI `[display]`** keeps the engineering switches, editable
   from Safe mode: `NativeDisplay=0` forces the VBE path (the escape when
   the desktop stays dark), `DisplayRelease=1..3` (1 full, 2 leave, 3
-  fini; default 2; an out-of-range value is leave). SYSTEM.INI's
-  `ScalingMode` and `Outputs` of API 8 are not read since API 9.
+  fini; default 2; an out-of-range value is leave), and the test switch
+  `StartTest` (1 DriverInit fails, 2 Enable fails, 3 the API check
+  fails; `docs/testing.md` 2.3). SYSTEM.INI's `ScalingMode` and
+  `Outputs` of API 8 are not read since API 9.
 
 ## 6. Mode validation
 
