@@ -187,16 +187,20 @@ in the repository):
   again, the desktop's base on display 101 ms after the end. A second
   start then got exclusive mode, the mode, a chain and a Flip without an
   error. Motorhead killed the same way at a 16-bit screen of its intro got
-  the same cleanup. Killed in its 8-bit main menu (640x480x8), DDHELP was
-  gone from the process list right after Motorhead, three times of three
-  (with and without rcremote's mode restore, also when DDHELP was not the
-  game's child, for a reason not known): no DLL detach, so the HAL's DLL went
-  with it, and no cleanup came. The desktop then stays at the game's mode with
-  its palette, GDI draws underneath (screenshots through GDI show the
-  desktop) and the monitor keeps the game's last frame. The next start
+  the same cleanup. Killed at 640x480x8 (its main menu), DDHELP was gone
+  from the process list right after Motorhead, six times of six (with and
+  without rcremote's mode restore, also when DDHELP was not the game's
+  child, for a reason not known): no DLL detach, so the HAL's DLL went
+  with it, and no cleanup came. The game's own `Destroy_Process` did not
+  reach the VxD in the next two minutes (DDHELP's did, and those of
+  programs that ended later), so no part of the driver sees such a kill
+  (a diagnostic build, 2026-12-04). The desktop then stays at the game's
+  mode with its palette, GDI draws underneath (screenshots through GDI
+  show the desktop) and the monitor keeps the game's last frame until the
+  next mode set. The next start
   of the game starts a new DDHELP, which loads the HAL afresh, and runs
-  (five starts, two right after a plain TerminateProcess, the reference
-  VM, 2026-12-04). The hang of a second start seen on 2026-11-13 did not
+  (five starts right after a kill, three of them after a plain
+  TerminateProcess, the reference VM, 2026-12-04). The hang of a second start seen on 2026-11-13 did not
   come back. A flip chain lives in the scanout window, not in a buffer
   object (`hal32/design.md` section 7), so the VxD's reclaim of a dead
   process never finds the shown memory among its BOs. `tools/remote`
@@ -985,7 +989,13 @@ arrived (questions-settled.md 10).
   without a failure. On 2026-11-14, with an earlier build, two to four
   such kills had left the next DX7 or DirectDraw process stopped inside
   DirectDraw for good while a D3D8 process went on. That did not come
-  back. What each death leaves in the HAL is in `hal32/design.md`
+  back. What the same switch does show: while a D3D8 process's
+  CreateSurfaceEx calls each stay 2 s inside the HAL, it holds
+  DirectDrawCSect nearly all the time, and other DirectDraw processes wait
+  for it for minutes (kill children that announced no iteration in 30 s,
+  a DirectDraw child that did not get in within 120 s, 2026-12-04), until
+  the D3D8 process ends. The record of 2026-11-14, with a D3D8 process
+  running beside the kills, fits that. What each death leaves in the HAL is in `hal32/design.md`
   section 1 ("The census"): the four SURFRECs of the texture whose
   creation it died in.
 - **`wvsprintf` writes up to 1024 characters without a bound**: a

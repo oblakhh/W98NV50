@@ -522,10 +522,12 @@ CarShading option (Reflection in the installed file).
 the desktop's mode back). Killed with a plain TerminateProcess at a
 16-bit screen of its intro, DDHELP cleans up after it and the desktop
 comes back at its mode. Killed in its 8-bit main menu, DDHELP is gone
-right after it (three times of three, why is not known): the desktop
-stays at 640x480x8 with the game's palette and the screen on the game's
-last frame (runtime.md §2). The next start runs
-either way (five starts, the reference VM, 2026-12-04). Its menus read
+right after it (six times of six, why is not known): the desktop stays
+at 640x480x8 with the game's palette and the screen on the game's last
+frame until the next mode set (runtime.md §2). `NVSET mode 1024x768x32`
+or a restart from the keyboard (Ctrl+Esc, U, R, Enter) brings the desktop
+back. The next start runs either way (five starts right after a kill,
+the reference VM, 2026-12-04). Its menus read
 DirectInput: `keybd_event` keys do nothing there, QEMU's `sendkey` and
 rcinput.vxd's keys work (the VxD's Down moves the selection, 2026-11-13).
 The menus swallow a key during their transition animations, and Esc in

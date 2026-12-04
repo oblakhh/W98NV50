@@ -797,11 +797,15 @@ known of each is there and in `docs/ddi/runtime.md`.
   SDK: Direct3D samples", or dropped.
 - **Motorhead after a kill.** Killed in its 8-bit main menu, DDHELP is
   gone right after it and nothing cleans up: the desktop stays at the
-  game's 640x480x8 and the screen on its last frame. Killed elsewhere,
-  DDHELP's cleanup brings the desktop back. The next start runs either
-  way. Closes when: the display shows the desktop after such a kill, the
-  mode recorded as the runtime's. Evidence: `docs/compat.md` "Motorhead";
-  `docs/ddi/runtime.md` 2.
+  game's 640x480x8 and the screen on its last frame until the next mode
+  set. Killed elsewhere, DDHELP's cleanup brings the desktop back. The
+  next start runs either way. No part of the driver sees that kill: no
+  HAL entry comes (the HAL's DLL goes with DDHELP), the game's
+  `Destroy_Process` does not reach the VxD, and the shown buffer is no
+  BO. Why DDHELP ends and the game's process is not destroyed is not
+  known. Closes when: that is found and the display brought back, or the
+  case is recorded as the runtime's. Evidence: `docs/compat.md`
+  "Motorhead"; `docs/ddi/runtime.md` 2.
 - **DOS games on the games disk**: Duke Nukem 3D is measured, Doom and
   Doom II are played by hand (`docs/compat.md`). Closes
   when: the others are tried in a full-screen DOS box and recorded in

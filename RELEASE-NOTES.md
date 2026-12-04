@@ -192,12 +192,12 @@ Things this version does not do, by design or not yet:
   the next start, and if it fails again right after that, Windows stays
   in 16 colours. The way back is in `GUIDE.TXT` section 8, and `NVLOG`
   says why the last start failed. Please send that log when it happens.
-- **Ending a hung DirectX 7 game** with Ctrl+Alt+Del > End Task may leave
-  DirectDraw stuck for other DirectDraw and DirectX 7 programs until the
-  next restart (seen when a test program was killed repeatedly; not seen
-  with a game yet).
-- **Motorhead**: quit through the game's menus. A killed game leaves the
-  desktop at its mode, and the next start hangs.
+- **Motorhead**: quit through the game's menus. Terminated in its main
+  menu (End Task of the game hung, or a task killer), it can leave Windows
+  at the game's 256-colour mode with the game's last picture on the
+  screen, as Windows' DirectDraw helper ends with it. Windows runs on
+  underneath: restart it from the keyboard (Ctrl+Esc, U, R, Enter). The
+  next start of the game works.
 - **Unreal Tournament with OpenGL**: dark flicker in single frames of the
   lightmaps (accepted for this release). To play it with OpenGL at 16
   bits, set the desktop to 16 bits first (the renderer takes the
