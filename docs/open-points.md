@@ -410,11 +410,16 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   info line); the VBE path could write it at once. Closes when: a game
   shows a frame of latency, a missed start or a stuck frame that
   matters, or dropped. Evidence: `hal32/design.md` 7.
-- **A game's gamma ramp is lost at a D3D8 Reset or a DirectDraw mode
-  change** (every mode set loads the identity) until the game sets it
-  again; the VBE path has no gamma by design. Closes when: the ramp
-  survives a mode set of the same process, or games are shown to set it
-  again. Evidence: `hal32/design.md` 9; `drv16/design.md` 10.
+- **A ramp set through GDI is lost at a mode set** (every native mode
+  set loads the identity), also when the program that set it holds
+  video buffers and changes the mode with `ChangeDisplaySettings` (an
+  OpenGL game), until it sets it again. The VBE path has no gamma by
+  design. A Direct3D 8 Reset keeps the ramp already (d3d8 sends it
+  again), and DirectDraw's `SetDisplayMode` puts the identity back by
+  its own rule (`docs/ddi/runtime.md` 11). Closes when: the ramp
+  survives a mode set while its program holds buffers (rule K2,
+  `docs/plans/robustness-plan.md` section 4). Evidence:
+  `hal32/design.md` 9; `drv16/design.md` 10.
 - **To verify: CPU copies onto GDI's screen and the software cursor.**
   The HAL's system-to-video SRCCOPY with a clip list does not exclude
   the software cursor (the VBE path only; the native path has the
@@ -681,11 +686,6 @@ known of each is there and in `docs/ddi/runtime.md`.
   DDCAPS2_PRIMARYGAMMA / D3DCAPS2_FULLSCREENGAMMA. Closes when:
   `gammatest` runs on the VBE path, where the caps are off, and its
   "skip" lines are read.
-- **Question 26: the gamma ramp at release.** DirectDraw puts the
-  identity back when the primary is released; whether d3d8 does at
-  device Release and DDHELP for a killed process is not known (the
-  VxD's own reset after a kill hides it). Closes when: `gammatest` runs
-  with the VxD's reset switched off.
 - **Question 27: ContextCreate's interface numbers.** Observed 0 (DX3),
   1 (DX5), 3 (DX7), 4 (DX8), and 3 for Sega Bass Fishing, which is
   recorded as a DX6 application that gets hardware T&L, while DX6

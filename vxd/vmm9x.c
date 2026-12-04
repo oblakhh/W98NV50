@@ -113,3 +113,26 @@ __declspec(naked) u32 __stdcall mtrr_set_physical_cache_type_range(u32 phys_lo, 
     (void)phys_lo; (void)phys_hi; (void)bytes; (void)type;
     _asm { int 20h } _asm { dw 0x8000 + 0x0001 } _asm { dw 0x004A }
 }
+
+/* VWIN32_GetCurrentProcessHandle (vmm9x.h): EAX only; the rest kept */
+__declspec(naked) u32 __cdecl vwin32_current_process(void)
+{
+    _asm {
+        push    ebx
+        push    ecx
+        push    edx
+        push    esi
+        push    edi
+        push    ebp
+        int     20h
+        dw      0x000D
+        dw      0x002A
+        pop     ebp
+        pop     edi
+        pop     esi
+        pop     edx
+        pop     ecx
+        pop     ebx
+        ret
+    }
+}

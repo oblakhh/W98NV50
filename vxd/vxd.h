@@ -72,6 +72,16 @@ nv_bool vxd_process_alive(u32 pid);
 u32  vxd_processes(void);
 /* BO_OWN's or CHAN_OWN's refusal for a pid not in the table, logged a few times */
 void vxd_process_refused(const char *call, const char *what, u32 id, u32 pid, u32 tag);
+/* a BO_OWN or CHAN_OWN accepted: the caller's ring-0 handle (VWIN32) kept
+ * with its pid */
+void vxd_process_learn(u32 pid, u32 tag);
+/* the pid of the process that calls now, 0 when none of the table's
+ * known handles is its (a process without a BO_OWN or CHAN_OWN);
+ * *handle (may be NULL) VWIN32's ring-0 handle of it */
+u32  vxd_process_current(u32 *handle);
+/* GAMMA_SET's setter and what it holds, logged (pm: through nv50.drv's PM API) */
+void vxd_process_gamma(struct vxd_state *v, const struct nv50_gamma *g, nv_bool pm);
+void vxd_process_gamma_mode_set(struct vxd_state *v);  /* at MODE_SET: the ramp's setter and what it holds, logged */
 
 /* main.c: the display supervisor tick (a global time-out every
  * NV50VXD_DISP_TICK_MS while the display engine is ours): runs

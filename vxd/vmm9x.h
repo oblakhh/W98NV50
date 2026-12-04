@@ -24,6 +24,7 @@
 #define VXD_ID_VMM         0x0001u
 #define VXD_ID_VPICD       0x0003u
 #define VXD_ID_VDD         0x000Au      /* the display's VDD (RBIL table 01273) */
+#define VXD_ID_VWIN32      0x002Au      /* VWIN32.VXD (RBIL table 01293) */
 #define VXD_ID_MTRR        0x004Au      /* MTRR.VXD (RBIL table 01309) */
 
 /* ------------------------------------------------------------ VMM services
@@ -276,6 +277,15 @@ void vpicd_force_default_behavior(u32 handle);
 #define MTRR_FRAMEBUFFERCACHED   2u
 u32 __cdecl mtrr_get_version(void);     /* 0: MTRR.VXD not loaded */
 u32 __stdcall mtrr_set_physical_cache_type_range(u32 phys_lo, u32 phys_hi, u32 bytes, u32 type);
+
+/* ------------------------------------------------------------ VWIN32
+ * Service 000Dh VWIN32_GetCurrentProcessHandle (RBIL table 01293, names
+ * only): EAX = the ring-0 handle of the Win32 process whose thread runs
+ * now (the register read off the VM's log, vxd/SOURCES.md). Register
+ * interface, no arguments; the wrapper keeps every other register itself,
+ * so nothing depends on which ones the service uses. Task time only.
+ * vxd/vmm9x.c; how the value relates to a pid: vxd/process.c. */
+u32 __cdecl vwin32_current_process(void);
 
 /* ------------------------------------------------------------ CPU */
 u32 cpu_save_flags_cli(void);

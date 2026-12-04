@@ -132,4 +132,12 @@ their own repository (docs/tools.md "Remote control");
   child killed with a ramp set; each ramp read back through the API and
   checked against nv50core.vxd (GAMMA_GET, and GAMMA_LUT: head 0's armed
   LUT methods and every entry of the table it reads), held 3 s after a
-  `HOLD` line for the capture device, and the identity put back.
+  `HOLD` line for the capture device, and the identity put back. Then
+  the ramp around a game's own changes: `ddmode` (a flip chain and an
+  offscreen surface of the process's own, SetDisplayMode to 800x600x32
+  and 640x480x16, the chain made again), `d3dreset` (Reset to the same
+  640x480 and to 800x600), `d3drelease` (a device at the desktop's own
+  mode released with the ramp on), each reported as `info` lines (the
+  VxD's ramp, head 0's LUT, the API's answer) with a `HOLD` after each
+  change. `crash` with the VxD's `GammaDeathReset` 0 reports instead of
+  judging.

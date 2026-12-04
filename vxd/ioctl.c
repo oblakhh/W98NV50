@@ -189,6 +189,7 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
             vxd_process_refused("BO_OWN", "buffer", in.handle, in.pid, p->process_tag);
             return ERROR_INVALID_PARAMETER;
         }
+        vxd_process_learn(in.pid, p->process_tag);
         return win32_error(nv50_bo_own(c, in.handle, in.pid));
     }
 
@@ -203,6 +204,7 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
             vxd_process_refused("CHAN_OWN", "channel", in.chan, in.pid, p->process_tag);
             return ERROR_INVALID_PARAMETER;
         }
+        vxd_process_learn(in.pid, p->process_tag);
         r = nv50_chan_own(c, in.chan, in.pid);
         if (r == NV50_OK) os_info("chan %u: owned by process %08x", in.chan, in.pid);
         else os_warn("CHAN_OWN %u for process %08x refused: no such channel, owned already, or a shared one", in.chan, in.pid);
@@ -317,6 +319,7 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
                 in.primary, in.secondary, in.scale1, in.scale2);
         disp_test_switches();
         vxd_minivdd_switches();
+        vxd_process_gamma_mode_set(v);
         r = nv50_mode_set(c, &in, &out);
         /* the framebuffer's VRAM offset is what every client must draw at
          * (API 5): a dark screen with a wrong base is diagnosed from here
@@ -400,11 +403,13 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
 
     /* the gamma ramp (api.h GAMMA_*): from nv50.drv's DDIGammaRamp (GDI's
      * SetDeviceGammaRamp, where DirectDraw's and Direct3D's gamma controls
-     * end) and from tests; 1.5-2 KB structs, not on the VxD stack */
+     * end) and from tests; 1.5-2 KB structs, not on the VxD stack. The PM
+     * API's requests carry no DIOC process tag. */
     case NV50_IOCTL_GAMMA_SET: {
         static struct nv50_gamma in;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         if (!v->open) return ERROR_GEN_FAILURE;
+        vxd_process_gamma(v, &in, p->process_tag == 0);
         return win32_error(nv50_gamma_set(c, &in));
     }
 

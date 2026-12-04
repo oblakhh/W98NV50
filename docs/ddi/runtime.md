@@ -783,7 +783,21 @@ arrived (questions-settled.md 10).
   `Destroy_Process` (0x34), the process in EDX: the value
   `GetCurrentProcessId` returns in ring 3 (EDX ffcf72e3 / fffe71eb, the
   family of the HAL's logged pids such as fffd2065; serial log
-  2026-11-10; `vxd/SOURCES.md`).
+  2026-11-10; `vxd/SOURCES.md`). At `Create_Process` the process that
+  runs is the creator, not the new one (the reference VM, 2026-12-04).
+- **A VxD names the process that calls it** with VWIN32's
+  `VWIN32_GetCurrentProcessHandle` (002Ah, service 000Dh): EAX is the
+  ring-0 handle of the Win32 process whose thread runs, also inside a
+  16-bit driver's PM API call. A pid is that handle XOR one value per
+  boot: 6e2b148d in one boot, 6e2b1473 in the next, the same for every
+  process that owned a buffer and for the creators' handles at
+  `Create_Process`. The handle is also `tagProcess` in DeviceIoControl's
+  DIOCParams. GDI's `SetDeviceGammaRamp` reaches nv50.drv's
+  `DDIGammaRamp` on the calling program's thread: its GAMMA_SET named
+  gammatest (pid fffd2845, handle 91d63cc8), its killed child, gltest,
+  and DDHELP (pid fffd5ddb) when it cleans up after a killed program
+  (the reference VM, `gammatest` and `gltest swap:gamma`, 2026-12-04,
+  `vxd/process.c`).
 - **The DLL's one import table is patched by the first process.** A
   shared-arena DLL may import only from DLLs that are in the shared arena
   in every process: KERNEL32 (image base 0xBFF70000), USER32 (0xBFC00000),
@@ -1016,6 +1030,30 @@ arrived (questions-settled.md 10).
   2026-11-10). Not known: whether the runtimes need
   `DDCAPS2_PRIMARYGAMMA` / `D3DCAPS2_FULLSCREENGAMMA` from the driver
   (questions-settled.md 25).
+- **What the runtimes send around a mode change, a Reset and a
+  release** with an application's ramp set (`gammatest ddmode`,
+  `d3dreset`, `d3drelease` and `crash` in the reference VM, 2026-12-04,
+  each request's process named by the VxD as section 10 says, the VxD's
+  and the programs' logs merged in arrival order on the host):
+  - **DirectDraw's `SetDisplayMode`** sets the mode, then sends the
+    identity (the primary's original ramp) itself before it returns,
+    then frees the lost flip chain. It never sends the application's
+    ramp again: a new primary's gamma control answers the identity, and
+    the application sets its ramp on it again.
+  - **Direct3D 8's `Reset`** sends the identity (its old primary
+    released) and then the application's ramp again, which d3d8 keeps:
+    the ramp is on after every Reset. At the same size no mode is set.
+    To another size the mode set comes first, while the old buffers
+    still exist, and both ramps follow once they are freed, before the
+    new ones are made.
+  - **Direct3D 8's device `Release`** sends the identity, with the
+    process alive: before its buffers go when no mode change is needed
+    (a device at the desktop's own mode), after the desktop's mode set
+    otherwise.
+  - **DDHELP**, cleaning up after a Direct3D 8 program killed with its
+    ramp set, sends the identity from its own process 60 ms after the
+    kill, before it sets the desktop's mode again, also with the VxD's
+    own reset at a death switched off (`GammaDeathReset` 0).
 - **The framebuffer selector must come from DPMI**: a selector made by
   KERNEL's `AllocSelector(0)` + `SetSelectorLimit` with a limit above 1 MB
   made the DIB engine raise exception 0D at its first drawing; DPMI

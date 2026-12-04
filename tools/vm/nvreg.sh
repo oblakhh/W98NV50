@@ -2,14 +2,15 @@
 # SPDX-License-Identifier: MIT
 # nvreg.sh NAME VALUE|del ... - set or delete DWORD values under the guest's
 # HKLM\Software\nvlegacy\nv50 (the driver's switches that are not settings:
-# MiniVDD, DosSecond, DosFlip, DosRetrace, DosFlipTest, LfbWC, RescanTest, DispTest, DispFallback, LogTo)
+# MiniVDD, DosSecond, DosFlip, DosRetrace, DosFlipTest, LfbWC, RescanTest, DispTest, DispFallback, GammaDeathReset, LogTo)
 # through rcagent: a .reg file put on C: and merged by regedit /s.
 #
 #   tools/vm/nvreg.sh RescanTest 1
 #   tools/vm/nvreg.sh MiniVDD 0 DosFlip del
 #
 # Most are read when the VxD loads (a restart applies them); RescanTest,
-# DispTest and DispFallback at the request that uses them (docs/testing.md).
+# DispTest, DispFallback and GammaDeathReset at the request or event that
+# uses them (docs/testing.md).
 . "$(dirname "$0")/vm.conf"
 cd "$REPO" || exit 1
 [ $# -ge 2 ] && [ $(($# % 2)) = 0 ] || { echo "usage: nvreg.sh NAME VALUE|del ..." >&2; exit 2; }

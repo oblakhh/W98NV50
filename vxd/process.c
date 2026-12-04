@@ -31,13 +31,30 @@
  * it: their BO_OWN is refused. The table is only touched at task time
  * (control messages and ioctls, which VMM does not interleave in ring 0)
  * and under os_lock.
+ *
+ * Which process calls now (the gamma ramp's setter, robustness plan RQ15):
+ * a request that comes through nv50.drv's PM API carries no pid, so the
+ * VxD asks VWIN32_GetCurrentProcessHandle (vmm9x.h) for the ring-0 handle
+ * of the Win32 process whose thread runs. A BO_OWN or CHAN_OWN, which
+ * runs in its client's process and names it with GetCurrentProcessId,
+ * gives that process's handle beside its pid: it is kept in the table, so
+ * a later request from a process that owns buffers or a channel finds its
+ * pid by its handle (vxd_process_current). Every such pair is checked
+ * against the first one's pid ^ handle (a Win98 process id is that handle
+ * XOR one value per boot, docs/ddi/runtime.md section 10; the log line
+ * says when a pair breaks that), and that value names, for the log only,
+ * the processes the table has no handle for (DDHELP, a program without
+ * buffers). At Create_Process the process that runs is the creator.
  */
 #include "vxd.h"
 #include "vxdlog.h"
+#include "disp/disp.h"
 
 #define MAX_PROCS 256
 static u32 alive[MAX_PROCS];            /* pids, 0 = free */
+static u32 r0h[MAX_PROCS];              /* VWIN32's ring-0 handle of each, from its first BO_OWN or CHAN_OWN; 0 not yet */
 static u32 n_alive, n_full_logged, n_seen_log, n_refused_log, n_again_log;
+static u32 pid_xor, n_learn_log, n_xor_bad;  /* pid ^ ring-0 handle as the first pair showed it */
 
 static int find(u32 pid)
 {
@@ -55,12 +72,19 @@ void vxd_process_created(struct vxd_state *v, u32 pid)
     i = find(pid);
     if (i < 0 && (i = find(0)) >= 0) {
         alive[i] = pid;
+        r0h[i] = 0;
         n_alive++;
         i = -2;                         /* added */
+    } else if (i >= 0) {
+        r0h[i] = 0;                     /* a new process under the old id: its handle is learned again */
     }
     os_unlock();
     if (i == -2) {
-        if (n_seen_log++ < 4) os_info("process %08x created (%u known)", pid, n_alive);
+        if (n_seen_log++ < 8) {
+            u32 h = vwin32_current_process();
+            os_info("process %08x created (%u known; VWIN32's current process then %08x, pid ^ it %08x)", pid, n_alive, h,
+                    pid ^ h);
+        }
         return;
     }
     if (i >= 0) {                       /* still known: the old owner went without Destroy_Process */
@@ -81,6 +105,7 @@ void vxd_process_destroyed(struct vxd_state *v, u32 pid)
     os_lock();
     if ((i = find(pid)) >= 0) {
         alive[i] = 0;
+        r0h[i] = 0;
         n_alive--;
     }
     os_unlock();
@@ -91,9 +116,79 @@ void vxd_process_destroyed(struct vxd_state *v, u32 pid)
      * primary, which a killed one never does; an OpenGL game's ramp goes
      * through GDI), so the identity goes back. A process that owned
      * nothing (a calibration loader setting the desktop's ramp and
-     * leaving) keeps its ramp, as GDI's semantics have it. */
-    if (nv50_owner_release_all(&v->core, pid, NV50VXD_RECLAIM_WAIT_MS))
-        nv50_gamma_reset(&v->core, "a process with buffers died without its cleanup");
+     * leaving) keeps its ramp, as GDI's semantics have it.
+     * GammaDeathReset 0 (a test switch, vxd/design.md 7) leaves the reset
+     * out, so that what the runtime does after a killed program shows. */
+    if (nv50_owner_release_all(&v->core, pid, NV50VXD_RECLAIM_WAIT_MS)) {
+        u32 t = 1;
+        if (vxd_reg_number("GammaDeathReset", &t)) t = 1;
+        if (t) nv50_gamma_reset(&v->core, "a process with buffers died without its cleanup");
+        else os_warn("gamma: GammaDeathReset 0: TEST HOOK: the identity is not put back at process %08x's death", pid);
+    }
+}
+
+/* BO_OWN or CHAN_OWN from `pid`, which the caller checked is alive: its
+ * process runs now, so VWIN32's handle is that pid's */
+void vxd_process_learn(u32 pid, u32 tag)
+{
+    u32 h = vwin32_current_process(), x;
+    int i;
+    nv_bool learned = NV_FALSE;
+    os_lock();
+    if ((i = find(pid)) >= 0 && !r0h[i] && h) {
+        r0h[i] = h;
+        learned = NV_TRUE;
+    }
+    os_unlock();
+    if (!learned) return;
+    x = pid ^ h;
+    if (!pid_xor) pid_xor = x;
+    if (x != pid_xor) {
+        if (n_xor_bad++ < 8)
+            os_warn("process %08x: VWIN32's ring-0 handle %08x, pid ^ handle %08x, not %08x as before: the xor names no "
+                    "process for the log", pid, h, x, pid_xor);
+    } else if (n_learn_log++ < 16) {
+        os_info("process %08x: VWIN32's ring-0 handle %08x (pid ^ handle %08x; DIOC tag %08x)", pid, h, x, tag);
+    }
+}
+
+u32 vxd_process_current(u32 *handle)
+{
+    u32 h = vwin32_current_process(), pid = 0, i;
+    os_lock();
+    for (i = 0; h && i < MAX_PROCS; i++)
+        if (alive[i] && r0h[i] == h) {
+            pid = alive[i];
+            break;
+        }
+    os_unlock();
+    if (handle) *handle = h;
+    return pid;
+}
+
+/* GAMMA_SET: who sets which ramp, and what that process holds then (the
+ * gamma rule's question; robustness plan section 4). The first 64 of a
+ * boot are logged, later ones when the setter or the identity changes. */
+static u32 gamma_pid, gamma_h;          /* the last GAMMA_SET's process, when it set a ramp */
+
+void vxd_process_gamma(struct vxd_state *v, const struct nv50_gamma *g, nv_bool pm)
+{
+    static u32 n, last_h = 0xffffffffu;
+    static nv_bool last_id;
+    const u16 *w = (const u16 *)g->ramp;
+    u32 h, pid = vxd_process_current(&h), held, kb = 0;
+    nv_bool id = nv50_gamma_is_identity(w);
+    gamma_pid = id ? 0u : pid;
+    gamma_h = id ? 0u : h;
+    n++;
+    if (n > 64 && h == last_h && id == last_id) return;
+    last_h = h;
+    last_id = id;
+    held = pid ? nv50_owner_held(&v->core, pid, &kb) : 0;
+    os_info("gamma: GAMMA_SET %u through %s: %s (R %04x %04x, G %04x %04x, B %04x %04x at 128/255) from process %08x "
+            "(ring-0 %08x%s, by the xor %08x), which holds %u buffer(s) and channel(s), %u KB", n,
+            pm ? "nv50.drv" : "DeviceIoControl", id ? "the identity" : "a ramp", w[128], w[255], w[384], w[511], w[640],
+            w[767], pid, h, pid ? "" : ": no BO_OWN or CHAN_OWN of it seen", pid_xor ? h ^ pid_xor : 0u, held, kb);
 }
 
 nv_bool vxd_process_alive(u32 pid)
@@ -117,4 +212,15 @@ void vxd_process_refused(const char *call, const char *what, u32 id, u32 pid, u3
     if (n_refused_log++ < 8)
         os_warn("%s %u: process %08x was not announced by Create_Process or is destroyed (DIOC tag %08x): "
                 "the %s stays unowned", call, id, pid, tag, what);
+}
+
+/* MODE_SET with a ramp on: whose it is and what that process holds now */
+void vxd_process_gamma_mode_set(struct vxd_state *v)
+{
+    static struct nv50_gamma g;         /* 1.5 KB: not on the VxD stack */
+    u32 held, kb = 0;
+    if (nv50_gamma_get(&v->core, &g) != NV50_OK || !(g.flags & NV50_GAMMAF_ON)) return;
+    held = gamma_pid ? nv50_owner_held(&v->core, gamma_pid, &kb) : 0;
+    os_info("gamma: a ramp is on at this MODE_SET, set by process %08x (ring-0 %08x), which holds %u buffer(s) and "
+            "channel(s), %u KB, now", gamma_pid, gamma_h, held, kb);
 }

@@ -217,7 +217,7 @@ $(OUT)/gammatest/gammatest.exe: gammatest/gammatest.c ../../core/include/nv50cor
 	@mkdir -p $(OUT)/gammatest
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
 	    -I../../core/include gammatest/gammatest.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
-	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lddraw -lgcc -o $@
+	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lddraw -ladvapi32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # The GDI measurement (drv16/design.md section 3): GDI operations timed with nv50.drv's GPU

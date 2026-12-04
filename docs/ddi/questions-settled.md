@@ -163,12 +163,12 @@ blocks; Raised since (27-35).
     cap (deriving it from GDI's `C1_GAMMA_RAMP`), and does d3d8 forward
     `SetGammaRamp` without it? gammatest logs "skip ..." lines without
     the caps; a run on the VBE path, where the caps are off, tells.
-26. **The ramp at release.** Settled for DirectDraw: it puts the identity
-    back itself when the application releases its primary (2026-11-10,
-    runtime.md section 11). Open: whether d3d8 does at device Release,
-    and whether DDHELP does for a killed process (the VxD's own reset at
-    process death puts the identity back 203 ms after the kill, which
-    hides DDHELP's part).
+26. **The ramp at release.** Settled (2026-12-04): DirectDraw puts the
+    identity back when the application releases its primary and at its
+    own `SetDisplayMode`, d3d8 at the device's `Release` with the process
+    alive, and DDHELP for a killed Direct3D 8 program, from its own
+    process, also with the VxD's reset at a death switched off
+    (runtime.md section 11).
 
 ## State blocks
 

@@ -491,6 +491,9 @@ int  nv50_chan_own(struct nv50_core *c, u32 chan, u32 owner);   /* a client chan
  * for that); the number of channels and BOs it owned */
 u32  nv50_owner_release_all(struct nv50_core *c, u32 owner, u32 wait_ms);
 u32  nv50_owner_disown_all(struct nv50_core *c, u32 owner);     /* its BOs and channels nobody's (never reclaimed) */
+/* what the owner holds now: its BOs (not orphans, not freed and waiting
+ * for a fence) plus its channels; *kb (may be NULL) the BOs' size */
+u32  nv50_owner_held(struct nv50_core *c, u32 owner, u32 *kb);
 void nv50_owner_reap(struct nv50_core *c);          /* free the orphans if nothing can use them now */
 void nv50_bo_stats(struct nv50_core *c, struct nv50_bo_stats_out *out);    /* reaps first */
 /* fifo.c: nothing queued on any channel (each fetched and drained) and

@@ -129,9 +129,18 @@ int main(void)
     d = bo_new(P);
     CHECK_EQ(nv50_bo_free_client(&core, d, g1, 7), NV50_OK);
     CHECK(nv50_bo_lookup(&core, d) != NULL);
+    /* what each process holds (nv50_owner_held, the gamma rule's
+     * question): P its channel and a, not d (freed, waiting for its
+     * fence); Q its channel and b; nobody's are nobody's */
+    CHECK_EQ(nv50_owner_held(&core, P, &k), 2);
+    CHECK_EQ(k, 64);
+    CHECK_EQ(nv50_owner_held(&core, Q, NULL), 2);
+    CHECK_EQ(nv50_owner_held(&core, 0, &k), 0);
+    CHECK_EQ(k, 0);
     busy(g2);
     fake_log_clear();
     CHECK_EQ(nv50_owner_release_all(&core, P, 5), 2);           /* one channel, one BO */
+    CHECK_EQ(nv50_owner_held(&core, P, NULL), 0);               /* its BO waits as an orphan: nobody holds it */
     CHECK(!alive(g1));
     CHECK(nv50_bo_lookup(&core, d) == NULL);                    /* before the next CHAN_CREATE takes the id */
     CHECK_EQ(core.chans_reclaimed, 1);

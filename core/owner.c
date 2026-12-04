@@ -206,6 +206,25 @@ u32 nv50_owner_disown_all(struct nv50_core *c, u32 owner)
     return n;
 }
 
+u32 nv50_owner_held(struct nv50_core *c, u32 owner, u32 *kb)
+{
+    struct nv50_bo *b;
+    u32 i, n = 0, k = 0;
+    if (owner) {
+        os_lock();
+        for (i = 1; i < NV50_MAX_CHANNELS; i++)
+            if (c->chans[i].active && c->chans[i].owner == owner && !c->chans[i].orphan) n++;
+        for (b = c->bos; b; b = b->next)
+            if (b->owner == owner && !b->orphan && !b->kernel && !b->pending_free_chan) {
+                n++;
+                k += kb_of(b);
+            }
+        os_unlock();
+    }
+    if (kb) *kb = k;
+    return n;
+}
+
 void nv50_bo_stats(struct nv50_core *c, struct nv50_bo_stats_out *out)
 {
     struct nv50_bo *b;
