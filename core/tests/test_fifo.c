@@ -279,6 +279,100 @@ static void test_channel(void)
     nv50_core_close(&core);
 }
 
+/* CHAN_DESTROY of a channel whose work is not done (it held the core lock,
+ * interrupts off in the VxD, for the drain's 10 s): back within
+ * NV50_CHAN_DESTROY_MSEC with the lock let go between the polls, the
+ * channel handed to the reclaim and destroyed once the GPU is idle on it;
+ * PGRAPH busy holds the wait too (a context unbind under running work
+ * traps the next channel, docs/hw/bringup.md "Channel teardown"); one
+ * that never goes idle is torn down NV50_CHAN_MSEC after the handover,
+ * every look of the reclaim holding the lock briefly. */
+static void test_destroy_bound(void)
+{
+    struct nv50_chan_create_in in;
+    struct nv50_chan_create_out a, b;
+    struct nv50_chan *ch;
+    u64 t0;
+    u32 seq;
+
+    CHECK(test_bringup(&core, NULL, 4) == NV50_OK);
+    memset(&in, 0, sizeof in);
+    in.client_type = NV50_CLIENT_GL;
+    in.pb_size = 0x10000;
+    in.ib_entries = 256;
+
+    /* idle: destroyed at once */
+    CHECK(nv50_chan_create(&core, &in, 0, &a) == NV50_OK);
+    t0 = os_time_us();
+    CHECK_EQ(nv50_chan_destroy_client(&core, a.chan), NV50_OK);
+    CHECK(!core.chans[a.chan].active);
+    CHECK(os_time_us() - t0 < 10000);
+    CHECK_EQ(core.n_chan_orphans, 0);
+
+    /* its pointers drained, PGRAPH busy: handed over after the bound */
+    CHECK(nv50_chan_create(&core, &in, 0, &a) == NV50_OK);
+    ch = &core.chans[a.chan];
+    fake_set_reg(NV_PGRAPH_STATUS, NV_PGRAPH_STATUS_ALL);
+    fake_log_clear();
+    fake_lock_hold_take();
+    t0 = os_time_us();
+    CHECK_EQ(nv50_chan_destroy_client(&core, a.chan), NV50_OK);
+    CHECK(os_time_us() - t0 >= (u64)NV50_CHAN_DESTROY_MSEC * 1000);
+    CHECK(os_time_us() - t0 < (u64)(NV50_CHAN_DESTROY_MSEC + 10) * 1000);
+    CHECK(fake_lock_hold_take() < 1000);                 /* let go between the polls */
+    CHECK(ch->active && ch->orphan && ch->handed);
+    CHECK_EQ(core.n_chan_orphans, 1);
+    CHECK_EQ(fake_log_count("handed to the reclaim"), 1);
+    CHECK_EQ(fake_log_count("--- hang state, channel"), 1);
+    CHECK_EQ(nv50_chan_destroy_client(&core, a.chan), NV50_ERR_INVAL);   /* the reclaim's now */
+    CHECK_EQ(nv50_chan_own(&core, a.chan, 0x1234), NV50_ERR_INVAL);
+    nv50_owner_reap(&core);                              /* still busy */
+    CHECK(ch->active);
+    fake_set_reg(NV_PGRAPH_STATUS, 0);                   /* the work ends: the next look destroys it */
+    nv50_owner_reap(&core);
+    CHECK(!core.chans[a.chan].active);
+    CHECK_EQ(core.n_chan_orphans, 0);
+    CHECK_EQ(fake_log_count("handed over by CHAN_DESTROY destroyed"), 1);
+
+    /* never idle: IB_PUT 1, and the fake never moves IB_GET */
+    CHECK(nv50_chan_create(&core, &in, 0, &b) == NV50_OK);
+    ch = &core.chans[b.chan];
+    {
+        volatile u32 *ib = (volatile u32 *)ch->ib->cpu;
+        u64 e = (b.pb_gpu & NV_IB_ENTRY_ADDRESS__MASK) | ((u64)4 << NV_IB_ENTRY_SIZE__SHIFT);
+        ib[0] = (u32)e; ib[1] = (u32)(e >> 32);
+        CHECK(nv50_chan_submit(&core, b.chan, 0, 1, &seq) == NV50_OK);
+    }
+    fake_lock_hold_take();
+    t0 = os_time_us();
+    CHECK_EQ(nv50_chan_destroy_client(&core, b.chan), NV50_OK);
+    CHECK(os_time_us() - t0 < (u64)(NV50_CHAN_DESTROY_MSEC + 10) * 1000);
+    CHECK(fake_lock_hold_take() < 1000);
+    CHECK(ch->active && ch->handed);
+    CHECK(nv50_chan_create(&core, &in, 0, &a) == NV50_OK);     /* another slot meanwhile */
+    CHECK(a.chan != b.chan);
+    CHECK_EQ(nv50_chan_destroy_client(&core, a.chan), NV50_OK);
+    os_sleep_us(NV50_CHAN_MSEC * 1000u - 1000000u);
+    nv50_owner_reap(&core);                              /* 9 s on: it waits */
+    CHECK(ch->active);
+    os_sleep_us(2000000u);
+    fake_log_clear();
+    fake_lock_hold_take();
+    nv50_owner_reap(&core);                              /* 11 s on: torn down */
+    CHECK(!ch->active);
+    CHECK_EQ(core.n_chan_orphans, 0);
+    CHECK_EQ(fake_log_count("the GPU still not idle on it, torn down"), 1);
+    CHECK_EQ(fake_log_count("--- hang state, channel"), 1);
+    CHECK(fake_lock_hold_take() < (u64)(NV50_CHAN_DESTROY_MSEC + 50) * 1000);
+    CHECK_EQ(fake_reg(NV_PFIFO_CHAN_TABLE(b.chan)), 0);
+    CHECK_EQ(fake_reg(NV_PFIFO_CACHE1_PLAYLIST_LEN), 0);
+    CHECK(nv50_chan_create(&core, &in, 0, &a) == NV50_OK);     /* its slot is free again */
+    CHECK_EQ(a.chan, b.chan);
+    CHECK(nv50_chan_destroy(&core, a.chan) == NV50_OK);
+    CHECK_EQ(core.vm.engref_gr, 0);
+    nv50_core_close(&core);
+}
+
 static void test_refuse_units(void)
 {
     struct fake_cfg cfg;
@@ -467,6 +561,8 @@ int main(void)
     test_ramht_hash();
     test_instmem();
     test_channel();
+    CHECK_EQ(fake_lock_depth(), 0);
+    test_destroy_bound();
     CHECK_EQ(fake_lock_depth(), 0);
     test_intr();
     test_refuse_units();

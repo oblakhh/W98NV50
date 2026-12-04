@@ -6,6 +6,8 @@ set -e
 T=${1:-build/nv50tool}
 echo "== info (phase 0 gate)"; $T info
 echo "== vram-test";           $T vram-test
+echo "== hold-probe (CHAN_DESTROY of a channel stuck on a semaphore acquire: back within its bound, torn down by the reclaim, the next channel right; docs/hw/bringup.md \"Channel teardown\")"; $T hold-probe
+echo "== destroy-probe (CHAN_DESTROY with PGRAPH running the channel's job: handed to the reclaim, destroyed once idle, the next channel right)"; $T destroy-probe
 if [ -n "${2:-}" ]; then
   echo "== shader-gpu smoke (phase 4 S0)"; $2 smoke
   echo "== shader-gpu fixtures (phase 4 S1..)"; $2 fixtures

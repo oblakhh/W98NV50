@@ -299,13 +299,15 @@ u32  os_pci_read32(u32 offset) { (void)offset; return 0; }
 void os_pci_write32(u32 offset, u32 value) { (void)offset; (void)value; }
 void os_wmb(void) {}
 
-void os_lock(void) { lock_depth++; lock_count++; }
+static u64 lock_t0, lock_max_us;     /* the outermost hold, on the fake's clock */
+void os_lock(void) { if (lock_depth++ == 0) lock_t0 = now_us; lock_count++; }
 void os_unlock(void)
 {
     if (!lock_depth) { fprintf(stderr, "fake_os: os_unlock without os_lock\n"); abort(); }
-    lock_depth--;
+    if (--lock_depth == 0 && now_us - lock_t0 > lock_max_us) lock_max_us = now_us - lock_t0;
 }
 u32 fake_lock_depth(void) { return lock_depth; }
+u64 fake_lock_hold_take(void) { u64 m = lock_max_us; lock_max_us = 0; return m; }
 u32 fake_lock_count(void) { return lock_count; }
 
 void fake_reg_sticky(u32 off, u32 mask)

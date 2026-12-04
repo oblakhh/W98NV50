@@ -86,8 +86,11 @@ polls from its waits. `core/intr.c` decodes PGRAPH and PFIFO traps, VM
 faults and the display engine's interrupts as they arrive. The line is
 hooked at the first client request, not at load. The storm guard
 (`core/disp/design.md` section 5) turns PMC interrupts off and makes the
-handler answer "not ours" when a handled source never drops. Fence waits
-spin (`core/fence.c`: a short spin, then 100 us steps, at most 10 s per
+handler answer "not ours" when a handled source never drops. The core
+lock is `pushfd`, `cli`: no call holds it long (section 13), and the waits
+that can take long poll with it let go between the polls (CHAN_DESTROY,
+section 5) or outside it (the display's waits). Fence waits spin
+(`core/fence.c`: a short spin, then 100 us steps, at most 10 s per
 FENCE_WAIT) and do not sleep on the interrupt.
 
 ## 4. Timers
@@ -127,10 +130,15 @@ destroyed with `Destroy_Process` (0x34).
   show them: at once (up to 200 ms of polling), else at a later BO_ALLOC
   or BO_STATS. A channel still busy waits with its slot and is logged
   with the hang state; CHAN_CREATE tries again, CHAN_DESTROY leaves it
-  alone (the channel's drain tears it down after 10 s regardless). The
-  idle test is `core/fifo.c` `nv50_chan_gpu_idle`: everything kicked
-  fetched and out of CACHE1; words written and never kicked are never
-  run. Channel ids are reused, the lowest free one; BO handles are never
+  alone. The idle test is `core/fifo.c` `nv50_chan_gpu_idle`: everything
+  kicked fetched and out of CACHE1, and PGRAPH not busy; words written
+  and never kicked are never run.
+- **CHAN_DESTROY** waits up to 200 ms for the channel's work (the same
+  idle test), with interrupts on between its polls; a channel still busy
+  then goes to the same reclaim, which destroys it once the GPU is idle
+  on it and tears it down 10 s after at the latest. The call answers
+  success either way (`core/include/nv50core/core.h`
+  `NV50_CHAN_DESTROY_MSEC`, `docs/hw/bringup.md` "Channel teardown"). Channel ids are reused, the lowest free one; BO handles are never
   reused, so a later BO_FREE of a reclaimed BO finds nothing. A process
   announced twice without a `Destroy_Process` makes the old one's BOs
   and channels nobody's. The identity gamma ramp is put back when a
@@ -452,10 +460,18 @@ display inside ring 0 would hold up the game's timer interrupts.
   memory, `core/bo.c`), so a large system-memory BO can fail on a
   fragmented heap.
 - **Fence waits spin** rather than sleep on the interrupt (section 3).
-- **Interrupts held off**: CHAN_DESTROY of a channel that does not go
-  idle holds interrupts off for its drain's 10 s (`docs/hw/bringup.md`
-  "Channel teardown"); the fan tick cannot run meanwhile (a starved tick
-  leaves the duty where it was).
+- **Interrupts held off** by the core lock: at most for `nv50_core_init`
+  (36 ms) and a channel's creation (25 ms); CHAN_DESTROY lets go of the
+  lock between its polls and the reclaim's teardown of a channel whose
+  work never ends holds it under a millisecond (card B under Linux,
+  `docs/hw/bringup.md` "Channel teardown"). A ring-0 call still runs no
+  VMM event: the fan tick waits for the call's end (a starved tick
+  leaves the duty where it was). Through `gltest crash`, `gltest`,
+  `gltest scenes` beside seven runs of `d3d8test draw` and `gates.sh
+  --hal` the tick was at most 104 ms late, no channel was handed over
+  and no teardown took 50 ms (the reference VM, card B, 2026-12-04). In
+  the minutes with full-screen DOS-box switches it was up to 1.4 s late
+  (the same VM, `dosbox-rt.sh`, 2026-12-04; not a channel's).
 - **A killed owner with an interrupt pending**: Windows takes the line
   (VPICD) long before it loads a display's VxD, so a storm left by a
   killed tool or emulator lasts until the VxD's open unarms it (minutes

@@ -57,7 +57,9 @@ in this order:
      `test_cursor` (hardware cursor image conversion), `test_disp` (the
      display engine's push buffer and head timing maths), `test_edid`,
      `test_fifo` (instance memory, RAMHT, RAMFC, DMA objects, channel
-     table, run list, decoded with rnndb), `test_logring` (the VxD's log
+     table, run list, decoded with rnndb; CHAN_DESTROY's bounded wait
+     and the reclaim's teardown, the lock's holds on the fake's clock),
+     `test_logring` (the VxD's log
      ring), `test_mmu` (page tables against rnndb's fields), `test_msaa`
      (the multisampling model against Mesa), `test_native` (the native
      display path behind the api.h calls), `test_owner` (buffers of a
@@ -309,6 +311,8 @@ Builds `build/nv50tool`, `build/shader-gpu` and `build/gl-gpu` and runs
 | --- | --- | --- |
 | card basics | `nv50tool info` | BOOT0, chipset, VRAM, BAR1 over VFIO |
 | | `nv50tool vram-test` | 1 MiB written and read back through BAR1, no engines |
+| channel teardown | `nv50tool hold-probe` | CHAN_DESTROY of a channel stuck on a semaphore acquire back within 300 ms with the core lock let go, the reclaim's teardown 10 s later with every hold under 250 ms, the next channel's `chan-test` and `fill-test` (2.3) |
+| | `nv50tool destroy-probe` | CHAN_DESTROY with PGRAPH running the channel's 814 ms job: back within 300 ms, the channel destroyed by the reclaim once idle, the next channel's `chan-test` and `copy-test` (2.3) |
 | shader smoke | `shader-gpu smoke` | a triangle from our vs_1_1/ps_1_1 at BGRA8 and RGBA32F |
 | shader fixtures | `shader-gpu fixtures` | every shader fixture on the 3D engine against the interpreter and the simulator |
 | fixed function | `shader-gpu ff` | the fixed-function suite and its linked VP -> FP chains |
@@ -378,8 +382,8 @@ header comment of `tools/linux/nv50tool.c` and its usage line.
 | `fill-test` | init, a 2D solid rectangle into a 256x64 A8R8G8B8 buffer, every pixel read back | yes |
 | `copy-test` | init, 200704 bytes through M2MF in two chunks, compared | yes |
 | `sysmem-test` | init, M2MF through pinned host memory and a pushbuffer segment fetched from host memory | yes |
-| `hold-probe` | the core lock's hold times (the VxD holds it with interrupts off): `nv50_core_init`, a channel created, fenced and destroyed; a channel stuck on a semaphore acquire nothing releases (a tail of NOPs behind it) destroyed, a channel created and fenced beside it; then the next channel's `chan-test` and `fill-test`. Results: `docs/hw/bringup.md` "Channel teardown" | yes |
-| `destroy-probe` | a channel destroyed 20 ms after the kick of about 800 ms of M2MF copies with no fence waited for: whether the job's last write (a 3D query release into a buffer that outlives the channel) lands before or after CHAN_DESTROY returns, whether PGRAPH traps, then the next channel's `chan-test` and `copy-test`. Results: `docs/hw/bringup.md` "Channel teardown" | yes |
+| `hold-probe` | the core lock's hold times (the VxD holds it with interrupts off): `nv50_core_init`, a channel created, fenced and destroyed; a channel stuck on a semaphore acquire nothing releases (a tail of NOPs behind it) destroyed through CHAN_DESTROY's path and reaped every 0.5 s until the reclaim tears it down, a channel created and fenced beside it; then the next channel's `chan-test` and `fill-test`; exit 1 past the bounds of 2.2. Results: `docs/hw/bringup.md` "Channel teardown" | yes |
+| `destroy-probe` | a channel destroyed (CHAN_DESTROY's path) 20 ms after the kick of about 800 ms of M2MF copies with no fence waited for: whether the job's last write (a 3D query release into a buffer that outlives the channel) lands before or after CHAN_DESTROY returns, whether PGRAPH traps, the reclaim's destroy, then the next channel's `chan-test` and `copy-test`; exit 1 past the bounds of 2.2. Results: `docs/hw/bringup.md` "Channel teardown" | yes |
 | `stress [seconds] [seed] [faults]` | the stress test (2.4) | yes |
 | `bios-trace [--rom f]` | dry run of the VBIOS POST scripts, a nouveau-style trace on stderr; with `--rom` no card is needed | no |
 | `post [--force]` | the VBIOS init tables and DCB display scripts as nouveau runs them at device init, only when CR00/CR1A say the card was never POSTed; `--force` runs them anyway | yes |

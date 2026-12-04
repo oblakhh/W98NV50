@@ -212,8 +212,10 @@ static int grctx_new(struct nv50_core *c, struct nv50_chan *ch)
 }
 
 /* engine/fifo/g84.c g84_ectx_bind, GR (ptr0 = 0x20). bind = false is the
- * cctx == NULL path (context save kick, then zero the entry). */
-static void ectx_bind(struct nv50_core *c, struct nv50_chan *ch, nv_bool bind)
+ * cctx == NULL path (context save kick, then zero the entry); the kick's
+ * wait is nouveau's 2000 ms, or less for the reclaim's teardown of a
+ * channel whose work never ended (kick_ms, owner.c). */
+static void ectx_bind(struct nv50_core *c, struct nv50_chan *ch, nv_bool bind, u32 kick_ms)
 {
     const u32 ptr0 = 0x0020;
     u64 start = 0, limit = 0;
@@ -225,8 +227,8 @@ static void ectx_bind(struct nv50_core *c, struct nv50_chan *ch, nv_bool bind)
         NV_SRC("engine/fifo/g84.c:131 g84_ectx_bind");
         nv_wr32(c, NV_PFIFO_CACHE1_KICK_CHANNEL, (u32)(ch->inst.addr >> 12));
         NV_SRC("engine/fifo/g84.c:133 g84_ectx_bind");
-        if (nv50_wait_ne(c, NV_PFIFO_CACHE1_KICK_CHANNEL, 0xffffffff, 0xffffffff, 2000))
-            os_err("gr: channel %u: context save kick did not complete", ch->id);
+        if (nv50_wait_ne(c, NV_PFIFO_CACHE1_KICK_CHANNEL, 0xffffffff, 0xffffffff, kick_ms))
+            os_err("gr: channel %u: context save kick did not complete in %u ms", ch->id, kick_ms);
         NV_SRC("engine/fifo/g84.c:136 g84_ectx_bind");
         nv_wr32(c, NV_PFIFO_ENGINE_CTRL, save);
     } else {
@@ -251,11 +253,11 @@ static void ectx_bind(struct nv50_core *c, struct nv50_chan *ch, nv_bool bind)
  * g84), engn->bind, allow (start). nvkm_chan_allow only re-enables when
  * the block count drops to zero; nvkm_chan_error leaves an errored channel
  * blocked, so an errored channel stays disabled here. */
-static void cctx_bind(struct nv50_core *c, struct nv50_chan *ch, nv_bool bind)
+static void cctx_bind(struct nv50_core *c, struct nv50_chan *ch, nv_bool bind, u32 kick_ms)
 {
     NV_SRC("engine/fifo/nv50.c:52 nv50_chan_stop");
     nv_mask(c, NV_PFIFO_CHAN_TABLE(ch->id), NV_PFIFO_CHAN_TABLE_ENABLE, 0x00000000);
-    ectx_bind(c, ch, bind);
+    ectx_bind(c, ch, bind, kick_ms);
     if (!ch->errored) {
         NV_SRC("engine/fifo/nv50.c:60 nv50_chan_start");
         nv_mask(c, NV_PFIFO_CHAN_TABLE(ch->id), NV_PFIFO_CHAN_TABLE_ENABLE, NV_PFIFO_CHAN_TABLE_ENABLE);
@@ -292,7 +294,7 @@ int nv50_gr_bind_classes(struct nv50_core *c, struct nv50_chan *ch)
         r = nv50_ramht_add(c, ch, handle[i], NV50_ENGN_GR << 20, bind_gr_object, cls[i]);
         if (r) return r;
         if (!ch->grctx_bound) {   /* nvkm_uchan_object_init_0: first use binds */
-            cctx_bind(c, ch, NV_TRUE);
+            cctx_bind(c, ch, NV_TRUE, 0);
             ch->grctx_bound = NV_TRUE;
         }
     }
@@ -300,10 +302,10 @@ int nv50_gr_bind_classes(struct nv50_core *c, struct nv50_chan *ch)
 }
 
 /* engine/fifo/uchan.c nvkm_uchan_object_fini_1, last graphics object. */
-void nv50_gr_unbind(struct nv50_core *c, struct nv50_chan *ch)
+void nv50_gr_unbind(struct nv50_core *c, struct nv50_chan *ch, u32 kick_ms)
 {
     if (!ch->grctx_bound) return;
-    cctx_bind(c, ch, NV_FALSE);
+    cctx_bind(c, ch, NV_FALSE, kick_ms);
     ch->grctx_bound = NV_FALSE;
 }
 

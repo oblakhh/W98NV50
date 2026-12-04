@@ -31,7 +31,7 @@ build and test it.
 | `gr.c`, `gr_ctxprog.c/.h` | PGRAPH init with nouveau's NV92 context program (generated, `make gen-ctxprog`), object binding, trap decoding |
 | `fence.c` | sequence fences on a per-channel fence page; every wait has a limit and dumps the hang state |
 | `intr.c` | PMC, the FB fault unit, interrupt dispatch and decoding, the storm guard, hang diagnostics |
-| `owner.c` | the buffers and channels of a process that died (BO_OWN, CHAN_OWN), and the gamma rule: a ramp kept across mode sets while its process holds them (`disp/design.md` 10) |
+| `owner.c` | the buffers and channels of a process that died (BO_OWN, CHAN_OWN) and the channels CHAN_DESTROY hands over, and the gamma rule: a ramp kept across mode sets while its process holds them (`disp/design.md` 10) |
 | `screen.c` | the desktop as nv50.drv reports it (SCREEN_GET/SET), for the OpenGL driver's swaps |
 | `settings.c/.h` | the user settings: defaults, clamps, registry form, the flip and frame-limit rules |
 | `therm.c` | temperature and the PWM fan (the VBIOS's curve, a floor, or hands off) |
@@ -98,7 +98,7 @@ predate the bring-up; what the card confirmed is in `docs/hw/bringup.md`.
 | Test | What it covers |
 | --- | --- |
 | `tests/test_vram.c`, `test_mmu.c`, `test_bar3.c` | the heap; the VM structures; BAR3's split between instance memory and the VBE framebuffer |
-| `tests/test_fifo.c`, `test_chanown.c`, `test_owner.c` | instance memory, RAMHT, RAMFC, DMA objects, run list; the channels and buffers of a destroyed process |
+| `tests/test_fifo.c`, `test_chanown.c`, `test_owner.c` | instance memory, RAMHT, RAMFC, DMA objects, run list, CHAN_DESTROY's bounded wait; the channels and buffers of a destroyed process |
 | `tests/test_ctxprog.c`, `test_trace.c` | the generated context program; the bring-up's register sequences against the golden traces in `tests/traces/` (`make gen-traces` rewrites them; review the diff) |
 | `tests/test_comptag.c`, `test_msaa.c` | the compression tag pool; the multisampling model against Mesa's nv50 driver |
 | `tests/test_bios.c` | the VBIOS tables and interpreter (`bios/README.md`) |

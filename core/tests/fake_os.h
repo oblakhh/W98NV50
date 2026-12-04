@@ -59,6 +59,7 @@ void fake_trace_note(const char *what);       /* "# what" line */
 void fake_log_quiet(int quiet);              /* NV50_TEST_LOG=1 in the environment overrides it (every line up to INFO) */
 u32  fake_lock_depth(void);                    /* os_lock nesting now */
 u32  fake_lock_count(void);                    /* os_lock calls so far */
+u64  fake_lock_hold_take(void);                /* the longest outermost hold since the last call (the fake's microseconds) */
 /* Bits of a register that writes do not clear (a register that never
  * answers): set bits in `mask` stay set whatever the core writes (the
  * write-one-to-clear acks and the fake's own rules above included). Mask 0

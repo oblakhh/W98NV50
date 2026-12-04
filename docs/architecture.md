@@ -487,7 +487,7 @@ GCC; `tools/gen/abi_layout.py` (`make watcom-check`) compares all four.
 | 0x0012 | `BO_OWN` | hand an unowned BO to the calling Win32 process, freed if it dies (API 9, no bump) |
 | 0x0013 | `BO_STATS` | BO counts and KiB: all, owned, waiting, reclaimed, live processes, channels; reaps first |
 | 0x0020 | `CHAN_CREATE` | an IB-mode channel with M2MF/2D/3D bound; returns its pushbuffer, IB ring, control page and fence page |
-| 0x0021 | `CHAN_DESTROY` | drain and destroy a channel (not one of a destroyed process: the reclaim's) |
+| 0x0021 | `CHAN_DESTROY` | drain and destroy a channel, or hand it to the reclaim when its work is not done in 200 ms (not one of a destroyed process: the reclaim's) |
 | 0x0022 | `CHAN_OWN` | hand an unowned channel (not GDI's or DirectDraw's) to the calling Win32 process, destroyed once idle if it dies (API 9, no bump) |
 | 0x0030 | `FENCE_WAIT` | wait for a sequence on the channel's fence page (at most 10 s); hang dump on timeout |
 | 0x0031 | `SUBMIT` | debug path: validate IB entries, then write IB_PUT |

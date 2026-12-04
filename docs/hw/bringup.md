@@ -101,9 +101,10 @@ stop/start around it. RAMHT handles and the notifier's place are in
 `pushbuf/nv50_classes.h`. `nv50_chan_destroy` reverses it as
 `nvkm_uchan_object_fini_1` (context save kick via 0x32fc, entry zeroed),
 `nvkm_uchan_fini` (stop, run list removal and wait, unbind) and the
-destructors, after first waiting for PFIFO to consume what was submitted
-(`chan_drain`, see divergences); an errored channel is neither drained
-nor re-enabled by the context unbind. `nv50_chan_kill` is
+destructors, after first waiting for the channel's work to be done
+(`chan_drain`: everything fetched and out of CACHE1 and PGRAPH not busy,
+see "Channel teardown" and the divergences); an errored channel is
+neither drained nor re-enabled by the context unbind. `nv50_chan_kill` is
 `nvkm_chan_error` (stop, mark errored); the PFIFO DMA_PUSHER handler calls
 it (the design's policy, `docs/design.md`: traps reset the channel, not
 the machine).
@@ -140,35 +141,50 @@ included.
 
 ## Channel teardown
 
-What the core lock is held for and what a destroy leaves, measured with
+What a channel's destroy waits for, and what the core lock is held for
+while it does (the VxD holds the lock with interrupts off), measured with
 `nv50tool hold-probe` and `destroy-probe` (`docs/testing.md` 2.3; card B
-under Linux, 2026-12-04). The VxD holds the lock with interrupts off.
+under Linux, 2026-12-04).
 
 - **A working card.** `nv50_core_init` holds the lock 36 ms, a channel's
   creation 25 ms the first time (its PGRAPH context written through
-  PRAMIN, the run-list update and its wait) and 6.5 ms beside another,
-  an idle channel's destroy 0.23 ms. The run-list update's wait ends at
-  its first poll.
+  PRAMIN, the run-list update and its wait) and 7 ms beside another, an
+  idle channel's destroy 2.4 ms (the twice-2-ms idle test). The run-list
+  update's wait ends at its first poll.
 - **A channel stuck on a semaphore acquire** (nouveau's
   `nv84_fence_sync32` methods on a word nothing releases, 32 K words of
   NOPs behind it): the pusher stops with CACHE1 full (DMA get 0x900 of
   put 0x20100), PGRAPH idle, no interrupt. PFIFO switches away from it:
-  a channel created beside it gets its fence in 0.4 ms. Its destroy holds
-  the lock 10000 ms, all of it the drain's limit (`NV50_CHAN_MSEC`); the
-  context save kick and the run-list removal take under 1 ms. The next
-  channel works.
-- **A channel destroyed while PGRAPH runs its work** (124 M2MF copies of
-  32 MiB, 814 ms, then a 3D query release into a buffer that outlives
-  the channel; destroyed 20 ms after the kick, no fence waited for): the
-  drain waits 150 ms until the pusher has fetched everything, the context
-  save kick (0x32fc) completes 308 ms later, and PGRAPH is idle 0.3 ms
-  after CHAN_DESTROY returns, 480 ms after the kick. The rest of the job
-  is dropped: its last write never lands (watched for 2.1 s). The next
-  channel's first work traps in PGRAPH (`TRAP_DISPATCH`, a GRCTX read at
-  VA 0, `DMAOBJ_LIMIT`), its fence never arrives, PGRAPH stays busy
-  (DISPATCH, RMASK) and that channel's context save kick times out after
-  2 s. Only a new core init (PGRAPH's PMC reset) brings PGRAPH back. The
-  same in two runs.
+  a channel created beside it gets its fence in 0.4 ms. Its context save
+  kick and its run-list removal take under 1 ms.
+- **A context unbind while PGRAPH runs the channel's work** (124 M2MF
+  copies of 32 MiB, 814 ms, then a 3D query release into a buffer that
+  outlives the channel; destroyed 20 ms after the kick by a destroy that
+  waits only for PFIFO): the pusher has fetched everything 150 ms on, the
+  context save kick (0x32fc) completes 308 ms later, PGRAPH is idle 0.3
+  ms after the destroy returns, and the rest of the job is dropped: its
+  last write never lands. The next channel's first work traps in PGRAPH
+  (`TRAP_DISPATCH`, a GRCTX read at VA 0, `DMAOBJ_LIMIT`), its fence
+  never arrives, PGRAPH stays busy (DISPATCH, RMASK) and that channel's
+  context save kick times out after 2 s. Only a new core init (PGRAPH's
+  PMC reset) brings PGRAPH back. The same in two runs.
+
+So the drain waits for PGRAPH too (`core/fifo.c` `chan_drain`, the
+reclaim's idle test), and CHAN_DESTROY bounds its wait
+(`NV50_CHAN_DESTROY_MSEC`, 200 ms, polled with the lock let go between
+the polls) and then hands a busy channel to the reclaim (`core/owner.c`),
+which destroys it once the GPU is idle on it and tears it down
+`NV50_CHAN_MSEC` (10 s) after the handover at the latest, its context
+save kick bounded to 200 ms too. Measured that way:
+
+- the stuck channel: CHAN_DESTROY returns after 200 ms with the lock's
+  longest hold 0.15 ms; the reclaim's looks every 0.5 s hold it at most
+  0.23 ms and tear the channel down 10 s after the handover; the next
+  channel's `chan-test` and `fill-test` pass.
+- the running job: CHAN_DESTROY returns after 200 ms (the lock's
+  longest hold 0.15 ms), the job runs to its end and its last write lands
+  594 ms after the call returned, the reclaim destroys the channel 600
+  ms after it, and the next channel's `chan-test` and `copy-test` pass.
 
 ## PFIFO
 
@@ -444,7 +460,7 @@ same channels.
 | PNVIO sources | GPIO lines acked; unsubscribed lines stay masked; no I2C handler on nv50 | GPIO as nouveau, the lines that fired masked; I2C/UNK sources that fire masked in their INTR_EN (rnndb `io/pnvio.xml`) | one stray PNVIO source must not cost the PMC master enable |
 | unhandled PMC sources (VP, BSP, CIPHER, MPEG) | logged, handler "blocked" in software | logged as an error naming the unit, PMC master enable dropped, fences and traps poll | under VFIO a level-triggered source with no handler wedges INTx, and the PMC has no per-source mask |
 | gr init | reads 0x1540 inside | `nv50_core_init` reads it first and refuses (chipset ≠ 0x92 or unit mask ≠ the generated one) before any write at all; `nv50_gr_init` repeats the check before any PGRAPH write | docs/hw/ctxprog.md |
-| channel teardown | DRM `nouveau_abi16_chan_fini` → `nouveau_channel_idle` emits a fence and waits, unless the channel was killed | `nv50_chan_destroy` waits (10 s, hang dump on timeout) until USER IB_GET = IB_PUT, DMA_GET = DMA_PUT and, while CACHE1 holds the channel, CACHE1 DMA_GET = DMA_PUT; skipped for errored channels; interrupts serviced from the wait | the core does not own the client's pushbuffer, so it cannot emit a fence |
+| channel teardown | DRM `nouveau_abi16_chan_fini` → `nouveau_channel_idle` emits a fence and waits, unless the channel was killed | the destroy waits until USER IB_GET = IB_PUT, DMA_GET = DMA_PUT and, while CACHE1 holds the channel, CACHE1 DMA_GET = DMA_PUT (an errored channel: none of it), and PGRAPH not busy, twice 2 ms apart; `nv50_chan_destroy` 10 s with a hang dump on timeout and interrupts serviced from the wait (none for an errored channel), CHAN_DESTROY 200 ms with the lock let go between the polls (PGRAPH alone for an errored channel), then the reclaim ("Channel teardown") | the core does not own the client's pushbuffer, so it cannot emit a fence; a context unbind under running work traps the next channel |
 | locking | per-object mutexes and spinlocks | one recursive core lock (`os_lock`), taken by `nv50_intr` and the core entry points | the handler and the main path share register RMWs (0x2500, 0x2600 + id·4, 0x100c90) and `chans[]` |
 | debug submit | n/a | `nv50_chan_submit` checks every IB entry lies in the channel's pushbuffer, then writes IB_PUT | api.h SUBMIT |
 
@@ -593,20 +609,11 @@ section (search for `W0 0040008c`, `W0 00001704`, `W0 0000250c`).
 Limitations of the core as it is; the open points about them are in
 `docs/open-points.md`.
 
-- **Teardown drain stops at PFIFO.** `chan_drain` waits for the IB and
-  pushbuffer to be fetched and CACHE1's DMA pointers to meet; methods
-  still queued in CACHE1 (0x3210/0x3270) and work PGRAPH is still
-  executing are left to the context-save kick that follows. A channel
-  destroyed that way leaves PGRAPH trapping on the next channel's first
-  work until the next core init ("Channel teardown"). A fence emitted by
-  the client before destroy is the reliable wait. The VxD's reclaim of a
-  dead process's buffers therefore waits for the GPU to look idle twice,
-  2 ms apart, since a channel switched out with methods in its saved
-  cache looks idle.
-- **Long stretches with interrupts off**: CHAN_DESTROY of a channel that
-  does not go idle holds the core lock (interrupts off in the VxD) for
-  the drain's 10 s ("Channel teardown"); the fan timer cannot tick
-  meanwhile.
+- **A channel whose work never ends** is torn down 10 s after its
+  CHAN_DESTROY; if PGRAPH still runs its work then, the next channel's
+  work traps until a new core init ("Channel teardown"). A dead
+  process's channel that never goes idle keeps its slot
+  (`core/owner.c`).
 - The VRAM heap is untyped (above): bank-swizzled kinds stay refused.
 
 The pushbuffer wrap is fenced: `pb_space` and `pb_kick` wait for the GPU

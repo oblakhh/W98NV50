@@ -1452,12 +1452,26 @@ static int cmd_storm_state(void)
 /* ------------------------------------------------- hold-probe, destroy-probe */
 
 /* What a step took and the core lock's longest hold in it
- * (os_lock_hold_take: the VxD holds it with interrupts off). */
-static void hold_line(const char *what, u64 t0)
+ * (os_lock_hold_take: the VxD holds it with interrupts off); the hold
+ * returned, the step's time in hold_step_us. */
+static u64 hold_step_us;
+static u64 hold_line(const char *what, u64 t0)
 {
     u32 n = 0;
-    u64 m = os_lock_hold_take(&n), t = os_time_us() - t0;
-    printf("  %-46s %9.3f ms, the lock's longest hold %9.3f ms (%u holds)\n", what, t / 1000.0, m / 1000.0, n);
+    u64 m = os_lock_hold_take(&n);
+    hold_step_us = os_time_us() - t0;
+    printf("  %-46s %9.3f ms, the lock's longest hold %9.3f ms (%u holds)\n", what, hold_step_us / 1000.0, m / 1000.0, n);
+    return m;
+}
+
+/* the bounds hw-test.sh checks: CHAN_DESTROY back within its wait (and
+ * the lock let go meanwhile), each look of the reclaim brief */
+#define HOLD_DESTROY_US     ((u64)(NV50_CHAN_DESTROY_MSEC + 100u) * 1000u)
+#define HOLD_LOCK_US        ((u64)(NV50_CHAN_DESTROY_MSEC + 50u) * 1000u)
+static int hold_check(const char *what, nv_bool bad)
+{
+    if (bad) printf("  BOUND EXCEEDED: %s\n", what);
+    return bad ? 1 : 0;
 }
 
 static void chan_state(struct nv50_core *c, u32 id, const char *when)
@@ -1482,7 +1496,7 @@ static int cmd_hold_probe(struct nv50_core *c)
 {
     struct bringup_chan bc, b2;
     struct nv50_bo *sem;
-    u64 t0;
+    u64 t0, hold;
     u32 i, k, id;
     int bad = 0, r2;
 
@@ -1539,8 +1553,9 @@ static int cmd_hold_probe(struct nv50_core *c)
     id = bc.out.chan;
     t0 = os_time_us();
     r2 = nv50_chan_destroy_client(c, id);
-    hold_line(r2 ? "CHAN_DESTROY of the stuck channel: REFUSED" : "CHAN_DESTROY of the stuck channel", t0);
+    hold = hold_line(r2 ? "CHAN_DESTROY of the stuck channel: REFUSED" : "CHAN_DESTROY of the stuck channel", t0);
     bc.out.chan = 0;
+    bad |= hold_check("CHAN_DESTROY's time or its lock hold", r2 || hold_step_us > HOLD_DESTROY_US || hold > HOLD_LOCK_US);
     if (c->chans[id].active) {
         printf("  channel %u handed to the reclaim (an orphan: %d)\n", id, c->chans[id].orphan);
         t0 = os_time_us();
@@ -1548,8 +1563,9 @@ static int cmd_hold_probe(struct nv50_core *c)
             os_sleep_us(500000);
             nv50_owner_reap(c);
         }
-        hold_line(c->chans[id].active ? "the reaper every 0.5 s: NOT destroyed in 15 s" : "the reaper every 0.5 s until it is destroyed",
-                  t0);
+        hold = hold_line(c->chans[id].active ? "the reaper every 0.5 s: NOT destroyed in 15 s" :
+                         "the reaper every 0.5 s until it is destroyed", t0);
+        bad |= hold_check("the reclaim's teardown or its lock hold", c->chans[id].active || hold > HOLD_LOCK_US);
     }
     printf("  after: PGRAPH_STATUS %08x, PFIFO_INTR %08x, 0x32ec %08x\n", nv_rd32(c, NV_PGRAPH_STATUS),
            nv_rd32(c, NV_PFIFO_INTR), nv_rd32(c, NV_PFIFO_CACHE1_PLAYLIST_LEN));
@@ -1557,9 +1573,10 @@ static int cmd_hold_probe(struct nv50_core *c)
 
     printf("hold-probe: the next channel\n");
     t0 = os_time_us();
-    bad = bringup_chan_test(c) || bringup_fill_test(c);
+    r2 = bringup_chan_test(c) || bringup_fill_test(c);
     hold_line("chan-test and fill-test", t0);
-    printf("hold-probe: %s\n", bad ? "FAILED (the next channel)" : "done");
+    bad |= hold_check("the next channel", r2 != 0);
+    printf("hold-probe: %s\n", bad ? "FAILED" : "done");
     return bad;
 }
 
@@ -1627,7 +1644,7 @@ static int cmd_destroy_probe(struct nv50_core *c)
     struct bringup_chan bc;
     struct nv50_bo *src, *dst, *mark;
     volatile u32 *m;
-    u64 t0, t_ret, t_end, t_land = 0, t_idle = 0, t_reap = 0;
+    u64 t0, t_ret, t_end, t_land = 0, t_idle = 0, t_reap = 0, hold;
     u32 n = 8, ms, full, before, after, id;
     int bad = 0, r;
 
@@ -1657,7 +1674,8 @@ static int cmd_destroy_probe(struct nv50_core *c)
     r = nv50_chan_destroy_client(c, id);          /* the ioctl's path (api.h CHAN_DESTROY) */
     t_ret = os_time_us();
     after = m[0];
-    hold_line(r ? "CHAN_DESTROY with the job running: REFUSED" : "CHAN_DESTROY with the job running", t0);
+    hold = hold_line(r ? "CHAN_DESTROY with the job running: REFUSED" : "CHAN_DESTROY with the job running", t0);
+    bad |= hold_check("CHAN_DESTROY's time or its lock hold", r || hold_step_us > HOLD_DESTROY_US || hold > HOLD_LOCK_US);
     printf("  the marker: %08x before, %08x right after CHAN_DESTROY returned; PGRAPH_STATUS %08x; the channel %s\n", before,
            after, nv_rd32(c, NV_PGRAPH_STATUS), c->chans[id].active ? "handed to the reclaim" : "gone");
     t_end = t_ret + 2ull * full * 1000u + 500000u;
@@ -1674,7 +1692,11 @@ static int cmd_destroy_probe(struct nv50_core *c)
         }
         os_sleep_us(200);
     }
-    if (t_reap) hold_line("the reaper every 0.1 s meanwhile", t_ret);
+    if (t_reap) {
+        hold = hold_line("the reaper every 0.1 s meanwhile", t_ret);
+        bad |= hold_check("the reclaim's lock hold", hold > HOLD_LOCK_US);
+    }
+    bad |= hold_check("the channel reclaimed", c->chans[id].active);
     printf("  PGRAPH idle %s; the marker %08x; the channel %s\n", t_idle ? "seen" : "NOT seen", m[0],
            c->chans[id].active ? "STILL THERE" : "gone");
     if (t_idle) printf("  PGRAPH idle %.1f ms after CHAN_DESTROY returned, about %.1f ms after the kick (the job alone takes %u ms)\n",
@@ -1688,11 +1710,12 @@ static int cmd_destroy_probe(struct nv50_core *c)
                (os_time_us() - t_ret) / 1000.0);
 
     printf("destroy-probe: the next channel\n");
-    bad = bringup_chan_test(c) || bringup_copy_test(c);
+    r = bringup_chan_test(c) || bringup_copy_test(c);
+    bad |= hold_check("the next channel", r != 0);
     nv50_bo_free(c, mark->handle, 0, 0);
     nv50_bo_free(c, dst->handle, 0, 0);
     nv50_bo_free(c, src->handle, 0, 0);
-    printf("destroy-probe: %s\n", bad ? "FAILED (the next channel)" : "done");
+    printf("destroy-probe: %s\n", bad ? "FAILED" : "done");
     return bad;
 }
 

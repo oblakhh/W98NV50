@@ -151,23 +151,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   the card's interrupt. Closes when: a wait blocks on a semaphore the
   ISR signals, or the spin is measured to cost nothing that matters.
   Evidence: `core/fence.c`; `vxd/design.md` 3.
-- **Interrupts held off for long stretches.** CHAN_DESTROY of a channel
-  that does not go idle holds the core lock (interrupts off in the VxD)
-  for the drain's 10 s; `nv50_core_init` holds it 36 ms, a channel's
-  creation 25 ms, run-list updates end at their first poll. The fan tick
-  cannot run meanwhile (it then leaves the duty where it was and logs
-  its worst lateness a minute). Closes when: CHAN_DESTROY's wait is
-  bounded to a short time. Evidence: `docs/hw/bringup.md` "Channel
-  teardown"; `vxd/design.md` 13.
-- **Channel teardown drains only PFIFO.** `chan_drain` waits for the IB,
-  the pushbuffer and CACHE1's DMA pointers; methods still in CACHE1 and
-  work PGRAPH is executing are left to the context-save kick. A channel
-  destroyed with its work running drops the rest of it, and the next
-  channel's first work traps in PGRAPH until the next core init (card B,
-  2026-12-04). A client fence before destroy is the reliable wait; the
-  VxD's reclaim tests for idle twice, 2 ms apart. Closes when: the drain
-  covers PGRAPH's work of the channel. Evidence: `docs/hw/bringup.md`
-  "Channel teardown".
 - **Card B's fan tachometer** (GPIO 7, FAN_TACH) is not read, so no RPM
   is reported; card A has no tachometer GPIO. Closes when: THERM_GET
   reports the RPM on boards with the GPIO (and `nv50tool therm` and the

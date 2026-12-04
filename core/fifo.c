@@ -35,8 +35,8 @@
 #define NV50_ENGN_SW            0
 #define NV50_ENGN_GR            1
 
-/* engine/fifo/base.c nvkm_fifo_new_: fifo->timeout.chan_msec = 10000 */
-#define NV50_CHAN_MSEC          10000
+/* NV50_CHAN_MSEC (core.h) is engine/fifo/base.c nvkm_fifo_new_'s
+ * fifo->timeout.chan_msec = 10000 */
 
 static void chan_stop(struct nv50_core *c, struct nv50_chan *ch)
 {
@@ -538,31 +538,37 @@ nv_bool nv50_chan_any_errored(struct nv50_core *c)
 
 /* nouveau_abi16.c:182 nouveau_abi16_chan_fini -> nouveau_chan.c
  * nouveau_channel_idle: before the channel is torn down, wait for the
- * work already submitted on it, unless it was killed. nouveau emits a fence and waits for it; the core
- * does not own the channel's pushbuffer, so it waits for PFIFO to have
- * fetched every IB entry and pushbuffer word and drained CACHE1 instead
- * (ours). Rule 7: bounded, and the hang state is logged on timeout. While
+ * work already submitted on it. nouveau emits a fence and waits for it;
+ * the core does not own the channel's pushbuffer, so it waits for the
+ * channel's work to be done (ours): everything kicked fetched and out of
+ * CACHE1, or the core stopped the channel, and PGRAPH not busy, twice 2 ms
+ * apart (chan_gpu_idle_once, as the reclaim's test). PFIFO alone is not
+ * enough: a context unbind while PGRAPH still runs the channel's work
+ * drops the rest of it and leaves PGRAPH trapping on the next channel's
+ * first work until a new core init (docs/hw/bringup.md "Channel
+ * teardown"). PGRAPH busy with another channel's work holds the wait too.
+ * Rule 7: bounded; the caller logs the hang state when it runs out. While
  * the core lock is held the IRQ thread cannot run, so interrupts are
  * serviced from here (a trap may be what the channel is stuck on). */
-static int chan_drain(struct nv50_core *c, struct nv50_chan *ch)
+static int chan_drain(struct nv50_core *c, struct nv50_chan *ch, u32 ms)
 {
-    u64 limit = os_time_us() + (u64)NV50_CHAN_MSEC * 1000ull;
+    u64 limit = os_time_us() + (u64)ms * 1000ull;
 
     NV_SRC("ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)");
     for (;;) {
-        if (ch->errored) return NV50_ERR_HW;
-        if (chan_idle(c, ch)) return NV50_OK;
-        if (os_time_us() >= limit) {
-            os_err("fifo: channel %u: not idle after %u ms, destroying anyway", ch->id, (u32)NV50_CHAN_MSEC);
-            nv50_dump_hang_state(c, ch->id);
-            return NV50_ERR_TIMEOUT;
+        if (chan_gpu_idle_once(c, ch)) {
+            os_sleep_us(2000);
+            if (chan_gpu_idle_once(c, ch)) return NV50_OK;
         }
+        if (os_time_us() >= limit) return NV50_ERR_TIMEOUT;
         nv50_intr(c);
         os_sleep_us(100);
     }
 }
 
-static int nv50_chan_destroy_locked(struct nv50_core *c, u32 chan)
+/* The teardown after the drain (drain_ms 0: none; none for a channel the
+ * core stopped, as before), the context save kick waiting up to kick_ms. */
+static int nv50_chan_destroy_locked(struct nv50_core *c, u32 chan, u32 drain_ms, u32 kick_ms)
 {
     struct nv50_chan *ch;
     u64 t0 = os_time_us(), t1, t2, t3;
@@ -570,12 +576,15 @@ static int nv50_chan_destroy_locked(struct nv50_core *c, u32 chan)
     if (chan == 0 || chan >= NV50_MAX_CHANNELS || !c->chans[chan].active) return NV50_ERR_INVAL;
     ch = &c->chans[chan];
 
-    if (!ch->errored) (void)chan_drain(c, ch);
+    if (drain_ms && !ch->errored && chan_drain(c, ch, drain_ms) != NV50_OK) {
+        os_err("fifo: channel %u: its work not done after %u ms, destroying anyway", ch->id, drain_ms);
+        nv50_dump_hang_state(c, ch->id);
+    }
     t1 = os_time_us();
 
     /* object fini: the last graphics object unbinds the PGRAPH context
      * (engine/fifo/uchan.c nvkm_uchan_object_fini_1) */
-    nv50_gr_unbind(c, ch);
+    nv50_gr_unbind(c, ch, kick_ms);
     t2 = os_time_us();
 
     /* engine/fifo/uchan.c nvkm_uchan_fini: block, remove (+ run list
@@ -607,28 +616,85 @@ static int nv50_chan_destroy_locked(struct nv50_core *c, u32 chan)
     return NV50_OK;
 }
 
+#define NV50_KICK_MSEC 2000u            /* g84_ectx_bind's nvkm_msec */
+
 int nv50_chan_destroy(struct nv50_core *c, u32 chan)
 {
     int r;
     os_lock();
-    r = nv50_chan_destroy_locked(c, chan);
+    r = nv50_chan_destroy_locked(c, chan, NV50_CHAN_MSEC, NV50_KICK_MSEC);
+    os_unlock();
+    return r;
+}
+
+/* owner.c's reclaim: the channel's work done (its idle test) or given up
+ * on (NV50_CHAN_MSEC after CHAN_DESTROY's handover): no drain, the context
+ * save kick bounded by NV50_CHAN_DESTROY_MSEC */
+int nv50_chan_teardown(struct nv50_core *c, u32 chan)
+{
+    int r;
+    os_lock();
+    r = nv50_chan_destroy_locked(c, chan, 0, NV50_CHAN_DESTROY_MSEC);
     os_unlock();
     return r;
 }
 
 /* CHAN_DESTROY (api.h): not a channel whose owner is destroyed; owner.c
- * destroys that one when the GPU is idle on it, which the drain here
- * (bounded, then the teardown anyway) does not wait for */
+ * destroys that one when the GPU is idle on it. The channel's work is
+ * waited for NV50_CHAN_DESTROY_MSEC at most, polled with the core lock let
+ * go between the polls (the VxD's interrupts on, the ISR acknowledging
+ * what the channel may be stuck on); a channel whose work is not done by
+ * then is handed to the reclaim (owner.c), which destroys it once the GPU
+ * is idle on it, or tears it down NV50_CHAN_MSEC after the handover. The
+ * caller's channel is gone either way: the answer is NV50_OK. */
 int nv50_chan_destroy_client(struct nv50_core *c, u32 chan)
 {
-    int r;
+    struct nv50_chan *ch;
+    u64 t0, limit;
+    nv_bool seen = NV_FALSE, done = NV_FALSE;
+    int r = NV50_OK;
+
+    if (chan == 0 || chan >= NV50_MAX_CHANNELS) return NV50_ERR_INVAL;
+    ch = &c->chans[chan];
     os_lock();
-    if (chan && chan < NV50_MAX_CHANNELS && c->chans[chan].active && c->chans[chan].orphan) {
-        os_warn("fifo: CHAN_DESTROY %u refused: the channel of destroyed process %08x waits for the reclaim", chan,
-                c->chans[chan].owner);
-        r = NV50_ERR_INVAL;
+    if (!ch->active) {
+        os_unlock();
+        return NV50_ERR_INVAL;
+    }
+    if (ch->orphan) {
+        os_warn("fifo: CHAN_DESTROY %u refused: the channel of %s %08x waits for the reclaim", chan,
+                ch->handed ? "an earlier CHAN_DESTROY, owner" : "destroyed process", ch->owner);
+        os_unlock();
+        return NV50_ERR_INVAL;
+    }
+    t0 = os_time_us();
+    limit = t0 + (u64)NV50_CHAN_DESTROY_MSEC * 1000ull;
+    for (;;) {
+        nv_bool once = chan_gpu_idle_once(c, ch);
+        if (once && seen) { done = NV_TRUE; break; }      /* twice, 2 ms apart */
+        seen = once;
+        if (os_time_us() >= limit) break;
+        os_unlock();
+        if (!c->have_irq) nv50_intr(c);
+        os_sleep_us(seen ? 2000u : 500u);
+        os_lock();
+        if (!ch->active || ch->orphan) {                  /* nothing else destroys it; defensive */
+            os_unlock();
+            return NV50_ERR_INVAL;
+        }
+    }
+    if (done) {
+        r = nv50_chan_destroy_locked(c, chan, 0, NV50_KICK_MSEC);
     } else {
-        r = nv50_chan_destroy_locked(c, chan);
+        /* rule 7: the wait ran out, the state first */
+        os_err("fifo: channel %u (%s, owner %08x): its work not done %u ms after CHAN_DESTROY: handed to the reclaim, "
+               "destroyed once the GPU is idle on it, torn down %u ms after this at the latest", chan,
+               nv50_client_name(ch->client_type), ch->owner, (u32)((os_time_us() - t0) / 1000u), NV50_CHAN_MSEC);
+        nv50_dump_hang_state(c, chan);
+        ch->orphan = NV_TRUE;
+        ch->handed = NV_TRUE;
+        ch->orphan_us = os_time_us();
+        c->n_chan_orphans++;
     }
     os_unlock();
     return r;

@@ -193,9 +193,21 @@ struct nv50_chan {
     u32 fence_seq;              /* last sequence emitted */
     u32 user;                   /* BAR0 offset of the control area (USER_DMA) */
     nv_bool active, errored;
-    nv_bool orphan;             /* its owner (CHAN_OWN) was destroyed: destroyed once the GPU is idle on it (owner.c) */
-    u64 orphan_us;              /* os_time_us when it became one, for the log */
+    nv_bool orphan;             /* its owner (CHAN_OWN) was destroyed, or CHAN_DESTROY handed it over:
+                                   destroyed once the GPU is idle on it (owner.c) */
+    nv_bool handed;             /* handed over by CHAN_DESTROY, its work not done: torn down NV50_CHAN_MSEC after */
+    u64 orphan_us;              /* os_time_us when it became one */
 };
+
+/* fifo.c: a destroy's wait for the channel's work. The core's own
+ * (nv50_chan_destroy) waits NV50_CHAN_MSEC; CHAN_DESTROY (nv50_chan_destroy_client)
+ * waits NV50_CHAN_DESTROY_MSEC with the core lock let go between its polls
+ * and then hands the channel to the reclaim (owner.c), which destroys it
+ * once the GPU is idle on it, or NV50_CHAN_MSEC after the handover with
+ * its context save kick bounded by NV50_CHAN_DESTROY_MSEC
+ * (docs/hw/bringup.md "Channel teardown"). */
+#define NV50_CHAN_MSEC          10000u
+#define NV50_CHAN_DESTROY_MSEC  200u
 
 /* ---------------------------------------------------------------- the core */
 
@@ -448,7 +460,8 @@ void nv50_bo_describe_va(struct nv50_core *c, u64 va, const char *who);
 int  nv50_fifo_init(struct nv50_core *c);
 int  nv50_chan_create(struct nv50_core *c, const struct nv50_chan_create_in *in, u32 owner, struct nv50_chan_create_out *out);
 int  nv50_chan_destroy(struct nv50_core *c, u32 chan);
-int  nv50_chan_destroy_client(struct nv50_core *c, u32 chan);  /* an ioctl: not an orphan (owner.c's) */
+int  nv50_chan_destroy_client(struct nv50_core *c, u32 chan);  /* an ioctl: not an orphan (owner.c's); see NV50_CHAN_DESTROY_MSEC */
+int  nv50_chan_teardown(struct nv50_core *c, u32 chan);        /* owner.c: no drain, the kick bounded (the reclaim's destroy) */
 void nv50_chan_kill(struct nv50_core *c, u32 chan);
 int  nv50_chan_submit(struct nv50_core *c, u32 chan, u32 ib_first, u32 ib_count, u32 *fence_seq);
 u32  nv50_ramht_hash(u32 bits, u32 chid, u32 handle);
@@ -461,7 +474,7 @@ struct nv50_chan *nv50_chan_by_inst(struct nv50_core *c, u64 inst);
 /* gr.c */
 int  nv50_gr_init(struct nv50_core *c);
 int  nv50_gr_bind_classes(struct nv50_core *c, struct nv50_chan *ch);
-void nv50_gr_unbind(struct nv50_core *c, struct nv50_chan *ch);
+void nv50_gr_unbind(struct nv50_core *c, struct nv50_chan *ch, u32 kick_ms);   /* the context save kick's wait */
 int  nv50_gr_tlb_flush(struct nv50_core *c);
 void nv50_gr_intr(struct nv50_core *c);
 int  nv50_gr_trap_handler(struct nv50_core *c, nv_bool display, nv_bool ack, int chid, u64 inst);

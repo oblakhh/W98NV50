@@ -6,6 +6,13 @@ R0 00c0208c 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a 
 R0 00c02044 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
 R0 00c02040 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
 R0 00003204 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00400700 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c02088 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c0208c 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c02044 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c02040 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00003204 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00400700 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
 R0 00002604 8003bc32 # engine/fifo/nv50.c:52 nv50_chan_stop
 W0 00002604 0003bc32 # engine/fifo/nv50.c:52 nv50_chan_stop
 R0 00002520 00000000 # engine/fifo/g84.c:130 g84_ectx_bind

@@ -29,6 +29,13 @@
  * ends, never killed here. Channel ids are reused (fifo.c takes the
  * lowest free one), so the ioctl's CHAN_DESTROY leaves orphans alone
  * (nv50_chan_destroy_client) and CHAN_CREATE reaps first.
+ *
+ * CHAN_DESTROY hands over a channel whose work is not done after
+ * NV50_CHAN_DESTROY_MSEC (fifo.c, `handed`): an orphan like the others,
+ * destroyed once the GPU is idle on it, and torn down NV50_CHAN_MSEC after
+ * the handover if it never is, as the destroy itself did after its drain
+ * (nv50_chan_teardown: the context save kick bounded too), so that no
+ * call holds the core lock for long.
  */
 #include "nv50core/core.h"
 #include "disp/disp.h"
@@ -81,15 +88,33 @@ static u32 reap_chans(struct nv50_core *c)
     for (i = 1; i < NV50_MAX_CHANNELS; i++) {
         struct nv50_chan *ch = &c->chans[i];
         u32 owner, type, ms;
-        if (!ch->active || !ch->orphan || !nv50_chan_gpu_idle(c, i)) continue;
+        nv_bool handed, idle;
+        if (!ch->active || !ch->orphan) continue;
         owner = ch->owner;
         type = ch->client_type;
+        handed = ch->handed;
         ms = (u32)((os_time_us() - ch->orphan_us) / 1000u);
-        if (nv50_chan_destroy(c, i) != NV50_OK) continue;   /* fifo.c counts n_chan_orphans down */
+        idle = nv50_chan_gpu_idle(c, i);
+        if (!idle && (!handed || ms < NV50_CHAN_MSEC)) continue;
+        if (!idle) {
+            /* CHAN_DESTROY handed it over and its work has not ended in
+             * NV50_CHAN_MSEC: the teardown a destroy made after its drain,
+             * with the context save kick bounded (rule 7: the state first) */
+            os_err("owner: channel %u (%s) handed over by CHAN_DESTROY %u ms ago: the GPU still not idle on it, torn down",
+                   i, nv50_client_name(type), ms);
+            nv50_dump_hang_state(c, i);
+        }
+        /* idle: no drain again (it would hold the lock if a client kicked
+         * meanwhile); fifo.c counts n_chan_orphans down */
+        if (nv50_chan_teardown(c, i) != NV50_OK) continue;
         c->chans_reclaimed++;
         n++;
-        os_info("owner: channel %u (%s) of destroyed process %08x destroyed, %u ms after the process; %u channel(s) still wait",
-                i, nv50_client_name(type), owner, ms, c->n_chan_orphans);
+        if (handed)
+            os_info("owner: channel %u (%s, owner %08x) handed over by CHAN_DESTROY destroyed, %u ms after it; %u channel(s) "
+                    "still wait", i, nv50_client_name(type), owner, ms, c->n_chan_orphans);
+        else
+            os_info("owner: channel %u (%s) of destroyed process %08x destroyed, %u ms after the process; %u channel(s) "
+                    "still wait", i, nv50_client_name(type), owner, ms, c->n_chan_orphans);
     }
     if (n) nv50_bo_reap(c);             /* frees gated on a channel that is gone */
     return c->n_chan_orphans;

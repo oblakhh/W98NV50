@@ -390,6 +390,13 @@ struct nv50_chan_create_out {
     u32 pad1;               /* explicit: sizeof 64 under every compiler */
 };
 
+/* CHAN_DESTROY (API 9, no bump for the wait): the channel's work, kicked
+ * before the call, is waited for up to 200 ms (everything fetched and
+ * PGRAPH not busy); a channel whose work is not done by then is handed to
+ * the core's reclaim and the call answers success at once: that work may
+ * still run, and the channel is destroyed once the GPU is idle on it, 10 s
+ * later at the latest (core/include/nv50core/core.h NV50_CHAN_DESTROY_MSEC).
+ * Wait for your own fences before freeing the buffers that work uses. */
 struct nv50_chan_destroy_in {
     u32 chan;
 };
@@ -412,10 +419,10 @@ struct nv50_chan_destroy_in {
  * (NV50_CLIENT_GDI, NV50_CLIENT_DDRAW), a pid the VxD did not see created
  * or saw destroyed (as BO_OWN), a channel that does not exist or has an
  * owner. CHAN_DESTROY of an owned channel is the process's own cleanup,
- * as before; of one whose process is destroyed it answers
- * ERROR_INVALID_PARAMETER: channel ids are reused, and a destroy drains
- * for at most 10 s and then tears down anyway, which the reclaim never
- * does. A VxD from before answers ERROR_NOT_SUPPORTED. */
+ * as before; of one whose process is destroyed (or that an earlier
+ * CHAN_DESTROY handed to the reclaim) it answers ERROR_INVALID_PARAMETER:
+ * channel ids are reused, and the reclaim's channel goes when the GPU is
+ * idle on it. A VxD from before answers ERROR_NOT_SUPPORTED. */
 struct nv50_chan_own_in {
     u32 chan;
     u32 pid;
