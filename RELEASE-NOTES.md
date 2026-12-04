@@ -180,7 +180,8 @@ Things this version does not do, by design or not yet:
 - **The primary screen is the one Windows started on**: a screen plugged
   in later becomes the second screen; it can be made the primary on the
   GeForce page or is chosen by the usual rule at the next start. An
-  analog screen pulled while it shows the desktop stays listed.
+  analog screen without EDID pulled while it shows the desktop stays
+  listed.
 - **OpenGL points and lines are one pixel wide.** Direct3D lines may
   differ from Microsoft's reference rasterizer in their last pixel.
 

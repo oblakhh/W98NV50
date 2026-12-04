@@ -93,9 +93,9 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   second screen plugged in after the start: steps 1-4 of testing.md 3.5
   "Screens plugged in while Windows runs" (port 2 found within 4 s;
   pulled; ports swapped and the primary moved; an analog screen found by
-  EDID or the load test). Closes when: the four results are in
-  `docs/hw/display.md` "Outputs and connectors". Evidence:
-  `core/disp/design.md` 14.
+  EDID or the load test, and pulled while it shows the desktop). Closes
+  when: the four results are in `docs/hw/display.md` "Outputs and
+  connectors". Evidence: `core/disp/design.md` 14.
 - **Plain DOS against the DOS box.** The DOS-box figures (pacing, the
   white band of phase f, the 33 ms flips of phases p and n, frames from
   a wrong start) exist under Windows only; `VBEPACE 20 vtpnf` and `vf`
@@ -181,14 +181,16 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 
 ## Display
 
-- **An analog screen pulled while it shows the desktop stays listed.**
-  A DAC a head drives cannot be load-tested, so the screen counts as "a
-  screen without EDID" from then on (`RELEASE-NOTES.md` "Known limits").
-  Hotplug interrupts (the GPIO lines' interrupt, 0xe050/0xe054) are not
-  used. Closes when: the hotplug interrupt or another test that works
-  on a driven DAC tells the rescan the screen is gone, or it is recorded
-  as an accepted limit. Evidence: `core/disp/design.md` 14;
-  `docs/hw/display.md` "Outputs and connectors".
+- **An analog screen without EDID pulled while it shows the desktop
+  stays listed.** A DAC a head drives cannot be load-tested, and a
+  screen found by the load test has no EDID whose silence the rescan
+  could count, so it stays "a screen without EDID" (`RELEASE-NOTES.md`
+  "Known limits"). A screen found with an EDID goes after two rescans
+  with its DDC silent. Hotplug interrupts (the GPIO lines' interrupt,
+  0xe050/0xe054) are not used. Closes when: the hotplug pin, measured
+  with the DVI-I-to-VGA adapter, tells the rescan the screen is gone, or
+  it is recorded as an accepted limit. Evidence: `core/disp/design.md`
+  14; `docs/hw/display.md` "Outputs and connectors".
 - **After the PDISPLAY reset only the VBIOS's POST brings the picture
   back** (card B, 2026-11-18: the reset frees a channel busy for good,
   the next set errors at UPDATE, the whole POST recovers it). Not

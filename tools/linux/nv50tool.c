@@ -527,11 +527,11 @@ static int cmd_disp_probe(struct nv50_core *c, const char *save)
             continue;
         }
         nv50_i2c_bus_init(&bus);
-        /* nouveau_connector_ddc_detect's nvkm_probe_i2c: the address byte
-         * alone (a zero-length write); an ACK means a DDC device is there */
+        /* nouveau_connector_ddc_detect's nvkm_probe_i2c (the rescan's DDC
+         * probe, core/disp/i2c.c): a one-byte read of register 0; an answer
+         * means a DDC device is there */
         {
-            u8 dummy = 0;
-            int ack = nv50_i2c_bus_write(&bus, 0x50, &dummy, 0) == 0;
+            int ack = nv50_i2c_probe(&bus, 0x50);
             printf("i2c %d (port %06x reads %02x): DDC address 0x50 %s\n", i, bus.addr, nv_rd32(c, bus.addr) & 0xff,
                    ack ? "acknowledged" : "NOT acknowledged (nothing answers, or no pull-up)");
         }

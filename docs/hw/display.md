@@ -100,11 +100,15 @@ uses nouveau's g84 display class and g84 devinit
   DAC2 at the next mode set and goes again, two DOS box round trips with
   it up included (VM, card B, 2026-11-18). A real plug is not yet
   measured.
-- **A screen pulled from a DAC a head drives is not seen as gone**: the
-  load test cannot run on a driven DAC, so an analog screen without its
-  EDID counts as "a screen without EDID" from then on (the no-EDID cap);
-  a digital one is gone with its EDID (`core/tests/test_native.c`
-  `test_rescan`, 2026-11-18).
+- **A screen pulled from a DAC a head drives**: the load test cannot run
+  on a driven DAC, so only the DDC lines can tell. A screen's DDC
+  answers at address 0x50 (`disp-probe`, 2026-11-08), nothing answers
+  there on an empty port: nouveau's one-byte probe gives port 1 with the
+  capture device "acknowledged" and the empty port 2 "not acknowledged"
+  with a mode up (`EdidTest`, the reference VM, card B, 2026-12-04). The
+  rescan's rule for a screen with an EDID (gone after two rescans with
+  its DDC silent) and the screen without EDID that stays listed:
+  `core/disp/design.md` 14.
 
 ## The sinks used for the measurements
 

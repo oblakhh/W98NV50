@@ -1931,6 +1931,8 @@ static void test_rescan(void)
     CHECK_EQ(fake_log_count("native: port 1 (i2c"), 1);
     CHECK_EQ(fake_log_count("EV2436W"), 1);
     CHECK_EQ(fake_log_count("native: port 2 (i2c"), 1);                  /* "no EDID" */
+    CHECK_EQ(fake_log_count("EdidTest: port 1: address 0x50 acknowledged"), 1);
+    CHECK_EQ(fake_log_count("EdidTest: port 2: address 0x50 not acknowledged"), 1);  /* the fake card's bus */
     CHECK_EQ(n->port[0].screen, NV50_SCREEN_DIGITAL);                    /* the capture card's, kept */
     CHECK(!n->port[1].caps.valid);
     nv50_core_close(&core);
@@ -1969,21 +1971,92 @@ static void test_rescan(void)
     CHECK_EQ(out.sec_width, 1024); CHECK_EQ(out.sec_height, 768);       /* the test's EIZO EDID is its analog one */
     CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
     CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.stale, 0); CHECK_EQ(rs.screens, 2);
-    /* pulled: an analog screen whose DAC a head drives cannot be load
-     * tested, so it counts as a screen without EDID from here on (the
-     * no-EDID cap); a digital one is gone (case 2) */
+    /* pulled while head 1 shows the desktop on it: the DAC a head drives
+     * cannot be load tested, so its DDC lines decide. One rescan without
+     * an answer keeps the screen (a bad read turns no head off), the
+     * second in a row takes it away (core/disp/design.md 14) */
     nv50_native_hooks.edid[1] = NULL; nv50_native_hooks.edid_len[1] = 0;
+    fake_log_clear();
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.stale, 0); CHECK_EQ(rs.screens, 2);
+    CHECK_EQ(n->port[1].screen, NV50_SCREEN_ANALOG); CHECK(n->port[1].caps.valid);
+    CHECK_EQ(n->port[1].ddc_silent, 1);
+    CHECK_EQ(fake_log_count("port 2: no answer on the DDC lines (1 of 2 in a row): \"ENC EV2436W\" stays listed"), 1);
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 1); CHECK_EQ(rs.stale, 1); CHECK_EQ(rs.screens, 1);
+    CHECK_EQ(n->port[1].screen, NV50_SCREEN_NONE); CHECK(!n->port[1].caps.valid); CHECK(n->port[1].pulled);
+    CHECK_EQ(fake_log_count("port 2: no answer on the DDC lines in 2 rescans in a row: \"ENC EV2436W\" is gone"), 1);
+    CHECK_EQ(fake_log_count("rescan: port 2: analog screen \"ENC EV2436W\" -> none screen \"nothing\""), 1);
+    /* head 1 still drives DAC2 until the next mode set: that is not "a
+     * screen without EDID" (the settings escape rescans before its set) */
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.stale, 1); CHECK_EQ(rs.screens, 1);
+    CHECK_EQ(n->port[1].screen, NV50_SCREEN_NONE);
+    fake_set_reg(0x610b6c, 0);                           /* DAC2 detached after the UPDATE */
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 1); CHECK_EQ(out.secondary, 0); CHECK_EQ(out.sec_why, NV50_SEC_NOSCREEN);
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);    /* the idle DAC's load test: nothing */
+    CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.stale, 0); CHECK_EQ(rs.screens, 1);
+    CHECK(!n->port[1].pulled);
+    /* plugged in again: found at the next rescan, head 1 on it again */
+    nv50_native_hooks.edid[1] = edid_ev2436w; nv50_native_hooks.edid_len[1] = 128;
     CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
     CHECK_EQ(rs.changed, 1); CHECK_EQ(rs.stale, 1); CHECK_EQ(rs.screens, 2);
-    CHECK_EQ(n->port[1].screen, NV50_SCREEN_ANALOG); CHECK(!n->port[1].caps.valid);
+    fake_set_reg(0x610b6c, 0x00000002);
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
-    CHECK_EQ(out.primary, 1); CHECK_EQ(out.secondary, 2); CHECK_EQ(out.sec_why, NV50_SEC_UP);
-    /* released to the VBIOS (a DOS box): not looked at */
+    CHECK_EQ(out.secondary, 2); CHECK_EQ(out.sec_why, NV50_SEC_UP);
+    /* a bad read with the DDC answering keeps the screen, one line for a
+     * run of them; one silent rescan between good reads starts over */
+    nv50_native_hooks.edid[1] = NULL; nv50_native_hooks.edid_len[1] = 0;
+    nv50_native_hooks.ddc_ack[1] = 1;
+    fake_log_clear();
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.stale, 0); CHECK_EQ(rs.screens, 2);
+    CHECK_EQ(n->port[1].screen, NV50_SCREEN_ANALOG); CHECK(n->port[1].caps.valid);
+    CHECK_EQ(n->port[1].ddc_silent, 0); CHECK_EQ(n->port[1].edid_misses, 3);
+    CHECK_EQ(fake_log_count("port 2: the DDC lines answer, the EDID did not read"), 1);
+    nv50_native_hooks.ddc_ack[1] = 0;
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);    /* silent once */
+    CHECK_EQ(rs.changed, 0); CHECK_EQ(n->port[1].ddc_silent, 1);
     nv50_native_hooks.edid[1] = edid_ev2436w; nv50_native_hooks.edid_len[1] = 128;
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);    /* read again: the count starts over */
+    CHECK_EQ(rs.changed, 0); CHECK_EQ(n->port[1].ddc_silent, 0); CHECK_EQ(n->port[1].edid_misses, 0);
+    nv50_native_hooks.edid[1] = NULL; nv50_native_hooks.edid_len[1] = 0;
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.screens, 2); CHECK_EQ(n->port[1].ddc_silent, 1);
+    /* released to the VBIOS (a DOS box): not looked at */
     CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_LEAVE), NV50_OK);
     CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
     CHECK_EQ(rs.state, NV50_DISPS_RELEASED); CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.screens, 2);
-    CHECK(!n->port[1].caps.valid);
+    CHECK(n->port[1].caps.valid); CHECK_EQ(n->port[1].ddc_silent, 1);
+    nv50_core_close(&core);
+
+    /* a screen without EDID (the load test's, as RescanTest makes one) on
+     * a DAC head 1 drives stays listed whatever its DDC lines do: the
+     * accepted limit */
+    rescan_fresh(edid_ms2130, 256, NULL, 0);
+    n = core.native;
+    memset(&in, 0, sizeof in);
+    in.id = 8; in.primary = 1; in.secondary = 1; in.scale1 = in.scale2 = NV50_SCALE_ASPECT;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    nv50_native_hooks.load[1] = 1;
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 1); CHECK_EQ(rs.screens, 2);
+    CHECK_EQ(n->port[1].screen, NV50_SCREEN_ANALOG); CHECK(!n->port[1].caps.valid);
+    fake_set_reg(0x610b6c, 0x00000002);                  /* DAC2 armed to head 1 */
+    fake_set_reg(0x611014, 65000 | (2u << 22));
+    fake_set_reg(0x61103c, 806u << 16 | 1344);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.secondary, 2); CHECK_EQ(out.sec_why, NV50_SEC_UP);
+    nv50_native_hooks.load[1] = 0;                       /* "pulled": the driven DAC is not tested */
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.stale, 0); CHECK_EQ(rs.screens, 2);
+    CHECK_EQ(n->port[1].screen, NV50_SCREEN_ANALOG); CHECK(!n->port[1].pulled);
     nv50_core_close(&core);
 
     /* 2: the EIZO alone on port 2 at boot (the primary although the
@@ -2009,8 +2082,11 @@ static void test_rescan(void)
     in.primary = 2;                                      /* the tab names port 2: the same */
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
     CHECK_EQ(out.primary, 2); CHECK_EQ(out.secondary, 1);
-    nv50_native_hooks.edid[0] = NULL; nv50_native_hooks.edid_len[0] = 0;     /* the capture card pulled: gone */
-    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    nv50_native_hooks.edid[0] = NULL; nv50_native_hooks.edid_len[0] = 0;     /* the capture card pulled */
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);    /* its DDC silent once: still listed */
+    CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.stale, 0); CHECK_EQ(rs.screens, 2);
+    CHECK_EQ(n->port[0].screen, NV50_SCREEN_DIGITAL);
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);    /* twice: gone */
     CHECK_EQ(rs.changed, 1); CHECK_EQ(rs.stale, 1); CHECK_EQ(rs.screens, 1);
     CHECK_EQ(n->port[0].screen, NV50_SCREEN_NONE);
     fake_set_reg(0x610b74, 0);                           /* SOR0 detached after the UPDATE */

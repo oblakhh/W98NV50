@@ -19,7 +19,10 @@
  *    and MODE_SET.
  *  - The rescan (nv50_native_rescan, DISP_RESCAN: the GeForce tab when it
  *    is shown, nv50.drv on the settings escape): the same look at every
- *    port but the primary's, while the path is available or up. Hot-plug
+ *    port but the primary's, while the path is available or up; a screen
+ *    found with an EDID goes when its DDC lines answer nothing in two
+ *    rescans in a row (edid_lost: a DAC a head drives has no load test),
+ *    one without an EDID stays while a head drives its DAC. Hot-plug
  *    interrupts are not used (nouveau takes them from the GPIO lines'
  *    interrupt, 0xe050/0xe054, and then probes DDC as this does). The
  *    primary's port is never looked at again and head 0 stays on it while
@@ -414,16 +417,70 @@ static nv_bool load_seen(u32 load)
     return load != NV50_DACLOAD_NOTRUN && load != NV50_DACLOAD_NORESULT && load != 0;
 }
 
+/* nouveau_connector_ddc_detect's question (nvkm_probe_i2c at 0x50): does
+ * anything answer on the port's DDC lines? A test's EDID answers. */
+static nv_bool ddc_answers(struct nv50_core *c, struct nv50_native *n, const struct nv50_port *p)
+{
+    struct nv50_i2c_bus bus;
+    if (nv50_native_hooks.edid[p->id - 1] || nv50_native_hooks.ddc_ack[p->id - 1]) return NV_TRUE;
+    if (p->i2c == ~0u || nv50_i2c_bus_open(c, &n->bios, (u8)p->i2c, &bus) != NV50_OK) return NV_FALSE;
+    nv50_i2c_bus_init(&bus);
+    return nv50_i2c_probe(&bus, 0x50);
+}
+
+/* A rescan of a port whose screen was found with an EDID, and the EDID
+ * did not read this time (core/disp/design.md 14): the screen stays as it
+ * was while the DDC lines answer (a read that failed) and after one
+ * rescan in which they do not; the second such rescan in a row takes it
+ * away, also from a DAC a head drives, which the load test cannot look at.
+ * Its caps are already cleared (probe_edid). */
+static void edid_lost(struct nv50_core *c, struct nv50_native *n, struct nv50_port *p, const struct nv50_port *was)
+{
+    nv_bool answers = ddc_answers(c, n, p);
+    u32 silent = answers ? 0u : was->ddc_silent + 1u, misses = was->edid_misses + 1u;
+    if (silent < NV50_NATIVE_DDC_GONE) {
+        *p = *was;
+        p->ddc_silent = silent;
+        p->edid_misses = misses;
+        if (!answers)
+            os_info("native: rescan: port %u: no answer on the DDC lines (%u of %u in a row): \"%s\" stays listed", p->id,
+                    silent, NV50_NATIVE_DDC_GONE, p->name);
+        else if (misses == 1)
+            os_info("native: rescan: port %u: the DDC lines answer, the EDID did not read: \"%s\" stays listed", p->id,
+                    p->name);
+        return;
+    }
+    os_info("native: rescan: port %u: no answer on the DDC lines in %u rescans in a row: \"%s\" is gone", p->id,
+            NV50_NATIVE_DDC_GONE, was->name);
+    p->screen = NV50_SCREEN_NONE;
+    p->load = NV50_DACLOAD_NOTRUN;
+    p->ddc_silent = 0;
+    p->edid_misses = 0;
+    p->pulled = NV_TRUE;
+    port_name(p);
+}
+
 /* What is on one port: its EDID, else its DAC's load; the screen and its
- * name into *p. */
-static void port_detect(struct nv50_core *c, struct nv50_native *n, struct nv50_port *p)
+ * name into *p. `was`: what a rescan found there before (NULL at the
+ * probe), for the rule of edid_lost. */
+static void port_detect(struct nv50_core *c, struct nv50_native *n, struct nv50_port *p, const struct nv50_port *was)
 {
     nv_bool driven = NV_FALSE;
     p->load = NV50_DACLOAD_NOTRUN;
     probe_edid(c, n, p);
+    if (was && was->caps.valid && was->screen != NV50_SCREEN_NONE && !p->caps.valid) {
+        edid_lost(c, n, p, was);
+        return;
+    }
+    p->ddc_silent = 0;
+    p->edid_misses = 0;
     /* the load test drives the DAC for 10 ms: at boot on every idle DAC
      * (DISP_PORTS reports it), in a rescan only where no EDID answers */
     if (p->dac_outp != ~0u && !(probe_quiet && p->caps.valid)) p->load = probe_dac_load(c, n, p, &driven);
+    /* a screen edid_lost took away while a head still drives the DAC is
+     * not "a screen without EDID": the next mode set turns that head off */
+    if (p->pulled && !p->caps.valid && driven) driven = NV_FALSE;
+    else p->pulled = NV_FALSE;
     if (p->caps.valid) p->screen = p->caps.digital ? NV50_SCREEN_DIGITAL : NV50_SCREEN_ANALOG;
     else if (load_seen(p->load) || driven) p->screen = NV50_SCREEN_ANALOG;
     else p->screen = NV50_SCREEN_NONE;
@@ -506,7 +563,7 @@ int nv50_native_probe(struct nv50_core *c)
     for (i = 0; i < NV50_NATIVE_PORTS; i++) {
         struct nv50_port *p = &n->port[i];
         if (p->dac_outp == ~0u && p->tmds_outp == ~0u) continue;
-        port_detect(c, n, p);
+        port_detect(c, n, p, NULL);
         if (p->screen != NV50_SCREEN_NONE) n->screens++;
         os_info("native: port %u (dcb DAC %d, TMDS %d): %s screen \"%s\"%s", p->id, (int)p->dac_outp, (int)p->tmds_outp,
                 screen_name(p->screen), p->name, p->caps.valid ? "" : load_seen(p->load) ? " (load detect)" : "");
@@ -575,7 +632,7 @@ int nv50_native_rescan(struct nv50_core *c, struct nv50_disp_rescan_out *out)
         if (n->prim_held ? i == n->prim_port : (n->blind && i == 0)) continue;     /* the primary's port */
         *old = *p;
         probe_quiet = NV_TRUE;
-        port_detect(c, n, p);
+        port_detect(c, n, p, old);
         probe_quiet = NV_FALSE;
         if (same_screen(old, p)) continue;
         changed++;
@@ -602,8 +659,9 @@ int nv50_native_rescan(struct nv50_core *c, struct nv50_disp_rescan_out *out)
 }
 
 /* The VxD's EdidTest (a probe's test read, docs/testing.md 2.3): every
- * port's EDID read once more through the core's DDC code and logged, the
- * primary's too (the rescan skips it); nothing is kept */
+ * port's EDID read once more through the core's DDC code and logged with
+ * the answer to the rescan's address probe, the primary's too (the rescan
+ * skips it); nothing is kept */
 void nv50_native_edid_test(struct nv50_core *c)
 {
     struct nv50_native *n = c->native;
@@ -620,6 +678,8 @@ void nv50_native_edid_test(struct nv50_core *c)
         *t = n->port[i];
         os_warn("native: TEST HOOK: EdidTest: port %u's DDC lines read once more (state %s)", t->id, state_name(n->state));
         probe_edid(c, n, t);
+        os_warn("native: TEST HOOK: EdidTest: port %u: address 0x50 %s (the rescan's DDC probe)", t->id,
+                ddc_answers(c, n, t) ? "acknowledged" : "not acknowledged");
     }
     os_free(t);
 }

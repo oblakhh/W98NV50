@@ -478,10 +478,43 @@ next mode set applies what it found. The primary's port is not looked at
 again and head 0 stays on it while the requests name the same `primary`
 (`session_primary`): a screen plugged in later becomes the second screen
 at once and can be made the primary from the tab or at the next start.
-A DAC in use cannot be load-tested, so an analog screen pulled while it
-shows the desktop stays listed. Hotplug interrupts (nouveau takes them
-from the GPIO lines' interrupt, 0xe050/0xe054, and then probes DDC as
-this does) are not used.
+
+**A screen pulled** (`port_detect`, `edid_lost`). A DAC in use cannot be
+load-tested, so for a screen found with an EDID the DDC lines decide.
+When its EDID does not read, the rescan asks the port's address 0x50
+(`nv50_i2c_probe`, nouveau's `nvkm_probe_i2c`: a one-byte read of
+register 0):
+
+| The DDC lines | The screen |
+| --- | --- |
+| answer (a read that failed) | stays as it was found, one log line for a run of such reads |
+| silent, the first rescan in a row | stays as it was found (`ddc_silent` 1, logged) |
+| silent, the second rescan in a row (`NV50_NATIVE_DDC_GONE`) | gone: no screen, `pulled` set, the rescan's change line; the next mode set turns its head off |
+| an EDID reads again | found as usual, both counts back to 0 |
+
+A single bad read therefore turns no head off, and a pulled screen is
+gone within two rescans (8 s with the tab shown). While a head still
+drives the DAC of a port `pulled` marks, the driven DAC does not make
+"a screen without EDID" (nv50.drv's settings escape rescans before its
+mode set). `pulled` clears when an EDID reads or the DAC is idle again
+(the load test decides then). A screen found by the load test alone has
+no EDID to lose: on a driven DAC it stays listed (the accepted limit).
+
+**Against nouveau** (`nouveau_connector.c` `nouveau_connector_detect`,
+`nouveau_connector_ddc_detect`, rule 5). nouveau asks the address probe
+first and reads the EDID only when it answers; "DDC responded, but no
+EDID" goes on to the analog encoder's load detection, which it runs only
+on a forced detect (a user-space probe), there also on a DAC in use (its
+OR is already acquired, `nvkm_outp_acquire_or`). Its poll worker passes
+no force and polls a connected connector only with
+`DRM_CONNECTOR_POLL_DISCONNECT`, which nouveau never sets
+(`DRM_CONNECTOR_POLL_CONNECT`, or `_HPD` with a hotplug GPIO): it learns
+of a pull from the hotplug interrupt (the GPIO lines' interrupt,
+0xe050/0xe054). Ours reads the EDID first and asks the address only when
+that fails (one transfer less while a screen is there), keeps a screen
+through one silent rescan where nouveau's interrupt has no such grace,
+never runs the load test on a driven DAC, and uses no hotplug
+interrupt.
 
 ## 15. Loud waits
 
@@ -641,7 +674,9 @@ trips), `stuck_passes` (the guard's count), `fail_set` (a set fails
 before it pushes), `early_take` (the init takes the first idle read, as
 nouveau), `no_curs` (no cursor channel), and for the unit tests
 `fake_update_done` and `lose_updates`. `nv50_native_hooks.load` makes a
-port's load test answer a given value (the VxD's `RescanTest`).
+port's load test answer a given value (the VxD's `RescanTest`);
+`nv50_native_hooks.edid` and `ddc_ack` give the unit tests a port's EDID
+and an address probe that answers without one (section 14).
 
 ## 18. Not ported
 

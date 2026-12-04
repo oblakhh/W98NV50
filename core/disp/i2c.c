@@ -186,3 +186,10 @@ int nv50_i2c_bus_write_read(struct nv50_i2c_bus *bus, u8 addr, const u8 *wbuf, u
     NV_SRC_END();
     return r;
 }
+
+nv_bool nv50_i2c_probe(struct nv50_i2c_bus *bus, u8 addr)
+{
+    u8 reg = 0, val = 0;
+    NV_SRC("include/nvkm/subdev/i2c.h:152 nvkm_probe_i2c");
+    return nv50_i2c_bus_write_read(bus, addr, &reg, 1, &val, 1) == 0 ? NV_TRUE : NV_FALSE;
+}

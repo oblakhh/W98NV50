@@ -421,8 +421,8 @@ ones a user may need). Every DWORD the VxD reads is listed in
 | --- | --- | --- |
 | `DispTest` | every MODE_SET | kind << 8 \| count, armed once per value (the same value again does nothing; delete it after the test: it arms again at the first mode set of the next boot): kind 1 `fail_set`, 2 `early_take`, 3 `fail_init` at step count (1-3) for one init, 4 `skip_super`, 5 `stick_intr`, 6 the storm guard's count x 1000 passes. Each arming is a `disp: DispTest ... TEST HOOK armed` line |
 | `DispFallback` | every time | 0, 1 or 2 as `--fallback` |
-| `RescanTest` | every `DISP_RESCAN` | port 2's DAC load test answers its value, so a machine without a second screen can test hotplug: with 1 the next rescan (`NVSET rescan`, or the GeForce tab shown) finds "a screen without EDID" on port 2 and, with the second screen on, nv50.drv sets the mode again with head 1 on DAC2 (`settings: the screens changed`, `MODE_SET -> 0 ... secondary port 2`); the value deleted, `NVSET secondary off`, `NVSET rescan` (the DAC's own answer: nothing) and `NVSET secondary on` take it away again. Run in the VM from both the tab and nvset, with two DOS box round trips with head 1 up in between, every MODE_SET 0 (2026-11-18); nvset's lines are in the debugcon log (`nvset:`), the tab's too (`nv50cpl: rescan:`) |
-| `EdidTest` | every `DISP_RESCAN` | 1: every port's EDID read once more through the core's DDC code and logged (`native: port N (i2c ...): EDID ...` or `no EDID`), the primary's too, also on the VBE path (the ports probed first); `NVSET rescan` triggers it. A probe's look at what the DDC lines answer at a given moment. Delete it afterwards |
+| `RescanTest` | every `DISP_RESCAN` | port 2's DAC load test answers its value, so a machine without a second screen can test hotplug: with 1 the next rescan (`NVSET rescan`, or the GeForce tab shown) finds "a screen without EDID" on port 2 and, with the second screen on, nv50.drv sets the mode again with head 1 on DAC2 (`settings: the screens changed`, `MODE_SET -> 0 ... secondary port 2`); the value deleted, `NVSET secondary off`, `NVSET rescan` (the DAC's own answer: nothing) and `NVSET secondary on` take it away again. Run in the VM from both the tab and nvset, with two DOS box round trips with head 1 up in between, every MODE_SET 0 (2026-11-18, and with the rescan's DDC rule 2026-12-04); nvset's lines are in the debugcon log (`nvset:`), the tab's too (`nv50cpl: rescan:`) |
+| `EdidTest` | every `DISP_RESCAN` | 1: every port's EDID read once more through the core's DDC code and logged (`native: port N (i2c ...): EDID ...` or `no EDID`) with the rescan's address probe (`EdidTest: port N: address 0x50 acknowledged` or `not acknowledged`), the primary's too, also on the VBE path (the ports probed first); `NVSET rescan` triggers it. A probe's look at what the DDC lines answer at a given moment. Delete it afterwards |
 | `GammaDeathReset` | when a program ends (the death of a process that owned buffers, the end or last buffer of the program whose ramp the gamma rule keeps) | 0: the VxD does not put the identity ramp back then (`gamma: GammaDeathReset 0: TEST HOOK`), so `gammatest crash` shows what Windows itself does after a killed program. gammatest reads the value and reports instead of judging. Delete it afterwards |
 | `MiniVDD` | when Windows starts | 0: nothing is registered with the VDD (`vxd/minivdd.c`, `vxd/design.md`): the DOS box as Windows handles it without a mini-VDD. Kit: `MINIVDD0.REG`, `MINIVDD1.REG` (the four mini-VDD values deleted: the defaults) |
 | `DosSecond` | every MODE_SET | a second screen in a full-screen DOS box: 1 the same picture, its output put onto head 0 before the VBIOS's mode set; 0 dark |
@@ -1351,17 +1351,20 @@ plugged in after the start:
    lines: `native: rescan: port 2: none screen ... -> digital screen`,
    `settings: the screens changed`, `MODE_SET -> 0 ... secondary port
    2`.
-2. With the page open, pull that screen: within 4 s "Port 2: nothing
-   found", the note "only one screen is connected". Plug it in again.
+2. With the page open, pull that screen: within 8 s (two rescans with
+   its DDC silent) "Port 2: nothing found", the note "only one screen is
+   connected". Plug it in again.
 3. The same with the screens swapped (the one left at boot on port 2,
    the other plugged into port 1): the desktop stays on port 2 and
    port 1 becomes the second screen; choosing "Port 1" as the primary
    and Apply moves the desktop.
 4. An analog screen (the DVI-I to VGA adapter) plugged into the free
    port: found by its EDID, or as "a screen without EDID" by the load
-   test. Pulled while it shows the desktop it stays listed (the load
-   test cannot run on a DAC in use): turn the second screen off and
-   on.
+   test. Pulled while it shows the desktop: one found by its EDID is
+   gone within 8 s (`no answer on the DDC lines in 2 rescans in a row`)
+   and head 1 goes off; one found by the load test stays listed (the
+   load test cannot run on a DAC in use): turn the second screen off
+   and on.
 
 A machine without a second screen tests the same path with
 `RescanTest` (section 2.3).

@@ -248,8 +248,10 @@ an interrupt: `DISP_RESCAN` looks again at every port but the primary's
 (EDID over DDC, the DAC load test on a free DAC) and touches no head; the
 next mode set applies what it found. The driver tab rescans when its page
 is shown and every 4 s while it is, nv50.drv on the settings escape, and
-nv50.drv sets the mode again when the screens changed. The primary's port
-is never rescanned: pulling the primary's screen changes nothing.
+nv50.drv sets the mode again when the screens changed. A screen found
+with an EDID is gone once its DDC lines answer nothing in two rescans in
+a row. The primary's port is never rescanned: pulling the primary's
+screen changes nothing.
 
 **DirectDraw HAL (nv50hal.dll, 32-bit, ring 3).** Structured like vmhal9x.
 The 16-bit driver hands DirectDraw the HAL's entry points; the 32-bit DLL

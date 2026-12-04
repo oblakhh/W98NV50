@@ -758,11 +758,14 @@ void nv50_native_fini(struct nv50_core *c);              /* core close: the ROM 
 void nv50_native_edid_test(struct nv50_core *c);         /* every port's EDID read again and logged (the VxD's EdidTest) */
 
 /* Test hooks (core/tests): the EDID each port's DDC lines answer with
- * (the fake card's I2C answers nothing), and the DAC load detect's result
- * per port (NV50_DACLOAD_*; 0 = run it). NULL / 0 in production. */
+ * (the fake card's I2C answers nothing), whether they answer the address
+ * probe without one (a screen whose EDID does not read; a hooked EDID
+ * answers too), and the DAC load detect's result per port
+ * (NV50_DACLOAD_*; 0 = run it). NULL / 0 in production. */
 struct nv50_native_hooks {
     const u8 *edid[2];
     u32 edid_len[2];
+    u32 ddc_ack[2];
     u32 load[2];
 };
 extern struct nv50_native_hooks nv50_native_hooks;
@@ -805,7 +808,12 @@ struct nv50_port {
     struct nv50_edid_caps caps;     /* caps.valid NV_FALSE: no EDID (the no-EDID cap) */
     char name[24];                  /* "ENC EV2436W", "no EDID", "nothing" */
     u32 dac_or;                     /* the ANALOG entry's OR mask (the DAC the load detect tests) */
+    /* the rescan's rule for a screen found with an EDID (core/disp/design.md 14) */
+    u32 ddc_silent;                 /* rescans in a row in which its DDC lines answered nothing */
+    u32 edid_misses;                /* rescans in a row in which its EDID did not read */
+    nv_bool pulled;                 /* taken away by that rule: a head still on the DAC is no screen */
 };
+#define NV50_NATIVE_DDC_GONE    2u  /* rescans in a row without an answer that take an EDID screen away */
 
 /* The policy's decisions for one port, pure (core/tests/test_native.c):
  * the timing the port's screen gets for a w x h desktop at `hz` (a digital

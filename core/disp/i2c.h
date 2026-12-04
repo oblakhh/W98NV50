@@ -36,5 +36,8 @@ void nv50_i2c_bus_init(struct nv50_i2c_bus *bus);
  * or -1 on a NACK / a stuck clock (logged). */
 int  nv50_i2c_bus_write(struct nv50_i2c_bus *bus, u8 addr, const u8 *buf, u32 len);
 int  nv50_i2c_bus_write_read(struct nv50_i2c_bus *bus, u8 addr, const u8 *wbuf, u32 wlen, u8 *rbuf, u32 rlen);
+/* nvkm_probe_i2c (nouveau_connector_ddc_detect's test at 0x50): a one-byte
+ * read of register 0 (nvkm_rdi2cr). NV_TRUE when the device answered. */
+nv_bool nv50_i2c_probe(struct nv50_i2c_bus *bus, u8 addr);
 
 #endif
