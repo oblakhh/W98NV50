@@ -19,8 +19,8 @@ and "Divergences from nouveau" lists it. It runs on the card over VFIO
 clean 1 h stress run) and under the Windows 98 VxD (2026-11-01). "(log
 DATE)" points at the dated entry in `docs/hw/history.md`.
 
-Contents: Bring-up order · What is ported · Channels and objects · PFIFO
-· PGRAPH and context switching · VM, TLBs and VA reuse · Fences ·
+Contents: Bring-up order · What is ported · Channels and objects ·
+Channel teardown · PFIFO · PGRAPH and context switching · VM, TLBs and VA reuse · Fences ·
 Interrupts · Hang dumps · System memory, M2MF and notifiers · Instance
 memory and the VRAM heap · Stress results · Divergences from nouveau ·
 How it is checked without the card · Golden traces · Comparison with
@@ -137,6 +137,38 @@ included.
 - Offsets used: DMA_MGET 0x58/0x5c and IB_GET 0x88 (the pushbuffer wrap
   waits, as nouveau's `nvif_chan_dma_wait` / `nvif_chan_gpfifo_wait`),
   IB_PUT 0x8c, REF 0x48 (the REF_CNT fence).
+
+## Channel teardown
+
+What the core lock is held for and what a destroy leaves, measured with
+`nv50tool hold-probe` and `destroy-probe` (`docs/testing.md` 2.3; card B
+under Linux, 2026-12-04). The VxD holds the lock with interrupts off.
+
+- **A working card.** `nv50_core_init` holds the lock 36 ms, a channel's
+  creation 25 ms the first time (its PGRAPH context written through
+  PRAMIN, the run-list update and its wait) and 6.5 ms beside another,
+  an idle channel's destroy 0.23 ms. The run-list update's wait ends at
+  its first poll.
+- **A channel stuck on a semaphore acquire** (nouveau's
+  `nv84_fence_sync32` methods on a word nothing releases, 32 K words of
+  NOPs behind it): the pusher stops with CACHE1 full (DMA get 0x900 of
+  put 0x20100), PGRAPH idle, no interrupt. PFIFO switches away from it:
+  a channel created beside it gets its fence in 0.4 ms. Its destroy holds
+  the lock 10000 ms, all of it the drain's limit (`NV50_CHAN_MSEC`); the
+  context save kick and the run-list removal take under 1 ms. The next
+  channel works.
+- **A channel destroyed while PGRAPH runs its work** (124 M2MF copies of
+  32 MiB, 814 ms, then a 3D query release into a buffer that outlives
+  the channel; destroyed 20 ms after the kick, no fence waited for): the
+  drain waits 150 ms until the pusher has fetched everything, the context
+  save kick (0x32fc) completes 308 ms later, and PGRAPH is idle 0.3 ms
+  after CHAN_DESTROY returns, 480 ms after the kick. The rest of the job
+  is dropped: its last write never lands (watched for 2.1 s). The next
+  channel's first work traps in PGRAPH (`TRAP_DISPATCH`, a GRCTX read at
+  VA 0, `DMAOBJ_LIMIT`), its fence never arrives, PGRAPH stays busy
+  (DISPATCH, RMASK) and that channel's context save kick times out after
+  2 s. Only a new core init (PGRAPH's PMC reset) brings PGRAPH back. The
+  same in two runs.
 
 ## PFIFO
 
@@ -564,14 +596,16 @@ Limitations of the core as it is; the open points about them are in
 - **Teardown drain stops at PFIFO.** `chan_drain` waits for the IB and
   pushbuffer to be fetched and CACHE1's DMA pointers to meet; methods
   still queued in CACHE1 (0x3210/0x3270) and work PGRAPH is still
-  executing are left to the context-save kick that follows. A fence
-  emitted by the client before destroy is the reliable wait. The VxD's
-  reclaim of a dead process's buffers therefore waits for the GPU to look
-  idle twice, 2 ms apart, since a channel switched out with methods in its
-  saved cache looks idle.
-- **Long stretches with interrupts off**: `nv50_core_init`, run-list
-  updates and channel drains hold the core lock (interrupts off in the
-  VxD) for up to 10-20 s on a failing channel; the fan timer cannot tick
+  executing are left to the context-save kick that follows. A channel
+  destroyed that way leaves PGRAPH trapping on the next channel's first
+  work until the next core init ("Channel teardown"). A fence emitted by
+  the client before destroy is the reliable wait. The VxD's reclaim of a
+  dead process's buffers therefore waits for the GPU to look idle twice,
+  2 ms apart, since a channel switched out with methods in its saved
+  cache looks idle.
+- **Long stretches with interrupts off**: CHAN_DESTROY of a channel that
+  does not go idle holds the core lock (interrupts off in the VxD) for
+  the drain's 10 s ("Channel teardown"); the fan timer cannot tick
   meanwhile.
 - The VRAM heap is untyped (above): bank-swizzled kinds stay refused.
 

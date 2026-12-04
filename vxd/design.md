@@ -452,9 +452,10 @@ display inside ring 0 would hold up the game's timer interrupts.
   memory, `core/bo.c`), so a large system-memory BO can fail on a
   fragmented heap.
 - **Fence waits spin** rather than sleep on the interrupt (section 3).
-- **Interrupts held off**: `nv50_core_init`, run lists and channel drains
-  can hold interrupts off for 10-20 s on a failing channel; the fan tick
-  cannot run meanwhile (a starved tick leaves the duty where it was).
+- **Interrupts held off**: CHAN_DESTROY of a channel that does not go
+  idle holds interrupts off for its drain's 10 s (`docs/hw/bringup.md`
+  "Channel teardown"); the fan tick cannot run meanwhile (a starved tick
+  leaves the duty where it was).
 - **A killed owner with an interrupt pending**: Windows takes the line
   (VPICD) long before it loads a display's VxD, so a storm left by a
   killed tool or emulator lasts until the VxD's open unarms it (minutes

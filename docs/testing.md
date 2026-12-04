@@ -378,6 +378,8 @@ header comment of `tools/linux/nv50tool.c` and its usage line.
 | `fill-test` | init, a 2D solid rectangle into a 256x64 A8R8G8B8 buffer, every pixel read back | yes |
 | `copy-test` | init, 200704 bytes through M2MF in two chunks, compared | yes |
 | `sysmem-test` | init, M2MF through pinned host memory and a pushbuffer segment fetched from host memory | yes |
+| `hold-probe` | the core lock's hold times (the VxD holds it with interrupts off): `nv50_core_init`, a channel created, fenced and destroyed; a channel stuck on a semaphore acquire nothing releases (a tail of NOPs behind it) destroyed, a channel created and fenced beside it; then the next channel's `chan-test` and `fill-test`. Results: `docs/hw/bringup.md` "Channel teardown" | yes |
+| `destroy-probe` | a channel destroyed 20 ms after the kick of about 800 ms of M2MF copies with no fence waited for: whether the job's last write (a 3D query release into a buffer that outlives the channel) lands before or after CHAN_DESTROY returns, whether PGRAPH traps, then the next channel's `chan-test` and `copy-test`. Results: `docs/hw/bringup.md` "Channel teardown" | yes |
 | `stress [seconds] [seed] [faults]` | the stress test (2.4) | yes |
 | `bios-trace [--rom f]` | dry run of the VBIOS POST scripts, a nouveau-style trace on stderr; with `--rom` no card is needed | no |
 | `post [--force]` | the VBIOS init tables and DCB display scripts as nouveau runs them at device init, only when CR00/CR1A say the card was never POSTed; `--force` runs them anyway | yes |

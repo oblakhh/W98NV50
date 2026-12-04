@@ -23,6 +23,11 @@
  *   nv50tool fill-test          init, NV50_2D solid rectangle into a VRAM BO, read back via BAR1
  *   nv50tool copy-test          init, M2MF linear copy between VRAM BOs, compare via BAR1
  *   nv50tool sysmem-test        init, M2MF through host memory and a pushbuffer in host memory
+ *   nv50tool hold-probe         the core lock's hold times: init, a channel created, fenced, destroyed;
+ *                               a channel stuck on a semaphore acquire destroyed (and one beside it);
+ *                               then the next channel's chan-test and fill-test
+ *   nv50tool destroy-probe      a channel destroyed while PGRAPH runs ~800 ms of M2MF copies of it with
+ *                               no fence waited for: when its last write lands, the next channel
  *   nv50tool stress [s] [seed] [faults]  init, then worker channels with fills, blits, copies
  *                               and fence bursts checked against a CPU reference, BO and channel
  *                               churn and (faults=1, default) injected faults, for s seconds
@@ -103,6 +108,7 @@
 #include "disp/disp.h"
 #include "disp/edid.h"
 #include "bringup.h"
+#include "nv50_classes.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1443,6 +1449,253 @@ static int cmd_storm_state(void)
     _exit(0);
 }
 
+/* ------------------------------------------------- hold-probe, destroy-probe */
+
+/* What a step took and the core lock's longest hold in it
+ * (os_lock_hold_take: the VxD holds it with interrupts off). */
+static void hold_line(const char *what, u64 t0)
+{
+    u32 n = 0;
+    u64 m = os_lock_hold_take(&n), t = os_time_us() - t0;
+    printf("  %-46s %9.3f ms, the lock's longest hold %9.3f ms (%u holds)\n", what, t / 1000.0, m / 1000.0, n);
+}
+
+static void chan_state(struct nv50_core *c, u32 id, const char *when)
+{
+    printf("  channel %u %s: IB get/put %u/%u, DMA get/put %08x/%08x, ref %u; CACHE1 channel %u, DMA get/put %08x/%08x, "
+           "methods get/put %03x/%03x; PGRAPH_STATUS %08x, PFIFO_INTR %08x\n", id, when, nv_rd32(c, NV_USER_DMA_IB_GET(id)),
+           nv_rd32(c, NV_USER_DMA_IB_PUT(id)), nv_rd32(c, NV_USER_DMA_DMA_GET(id)), nv_rd32(c, NV_USER_DMA_DMA_PUT(id)),
+           nv_rd32(c, NV_USER_DMA_REF(id)), nv_rd32(c, NV_PFIFO_CACHE1_PUSH1) & NV_PFIFO_CACHE1_PUSH1_CHID__MASK,
+           nv_rd32(c, NV_PFIFO_CACHE1_DMA_GET), nv_rd32(c, NV_PFIFO_CACHE1_DMA_PUT), nv_rd32(c, NV_PFIFO_CACHE1_GET),
+           nv_rd32(c, NV_PFIFO_CACHE1_PUT), nv_rd32(c, NV_PGRAPH_STATUS), nv_rd32(c, NV_PFIFO_INTR));
+}
+
+/* hold-probe: how long the core lock is held by nv50_core_init, a channel's
+ * creation (its run-list update and wait), fences and an idle channel's
+ * destroy, and by the destroy of a channel stuck on a semaphore acquire
+ * nothing releases (nouveau's nv84_fence_sync32 methods, the semaphore
+ * word left at 0) with a tail of NOPs the pusher cannot fetch while it
+ * waits; a channel created and fenced beside the stuck one; then whether
+ * the next channel works (docs/hw/bringup.md "Known gaps"). */
+#define HOLD_TAIL_PACKETS 16u       /* 16 x 2048 words after the acquire */
+static int cmd_hold_probe(struct nv50_core *c)
+{
+    struct bringup_chan bc, b2;
+    struct nv50_bo *sem;
+    u64 t0;
+    u32 i, k, id;
+    int bad = 0, r2;
+
+    os_lock_hold_take(NULL);
+    t0 = os_time_us();
+    if (bringup_init(c)) return 1;
+    printf("hold-probe: a working card\n");
+    hold_line("nv50_core_init", t0);
+    t0 = os_time_us();
+    if (bringup_chan_open(c, &bc)) return 1;
+    hold_line("CHAN_CREATE (run-list update and wait)", t0);
+    t0 = os_time_us();
+    for (i = 0; i < 3 && !bad; i++) bad = bringup_kick_wait(c, &bc, 2000);
+    hold_line("three fence round trips", t0);
+    t0 = os_time_us();
+    bringup_chan_close(c, &bc);
+    hold_line("CHAN_DESTROY, the channel idle", t0);
+    if (bad) return 1;
+
+    printf("hold-probe: a channel stuck on a semaphore acquire\n");
+    sem = nv50_bo_new_kernel(c, 4096, NV50_BO_FLAG_ZERO);
+    if (!sem || !sem->cpu) { printf("hold-probe: semaphore BO FAILED\n"); return 1; }
+    if (bringup_chan_open(c, &bc) || bringup_kick_wait(c, &bc, 2000)) return 1;
+    ((volatile u32 *)sem->cpu)[0] = 0;
+    pb_space(&bc.pb, 8);
+    pb_method1(&bc.pb, NV50_SUBCH_M2MF, NV50_M2MF_SUBCHAN_DMA_SEMAPHORE, NV50_HANDLE_DMA_VRAM);
+    pb_begin(&bc.pb, NV50_SUBCH_M2MF, NV50_M2MF_SUBCHAN_SEMAPHORE_ADDRESS_HIGH, 4);
+    pb_push(&bc.pb, (u32)(sem->gpu >> 32));
+    pb_push(&bc.pb, (u32)sem->gpu);
+    pb_push(&bc.pb, 1);
+    pb_push(&bc.pb, NV50_M2MF_SUBCHAN_SEMAPHORE_TRIGGER_ACTION_ACQUIRE_GEQUAL);
+    for (i = 0; i < HOLD_TAIL_PACKETS; i++) {
+        if (!pb_space(&bc.pb, 2048)) { printf("hold-probe: no ring space\n"); return 1; }
+        pb_begin_ni(&bc.pb, NV50_SUBCH_M2MF, NV50_M2MF_GRAPH_NOP, 2047);
+        for (k = 0; k < 2047; k++) pb_push(&bc.pb, 0);
+    }
+    if (pb_kick(&bc.pb)) { printf("hold-probe: kick FAILED\n"); return 1; }
+    os_sleep_us(100000);
+    chan_state(c, bc.out.chan, "100 ms after the kick");
+    t0 = os_time_us();
+    r2 = bringup_chan_open(c, &b2);
+    hold_line("CHAN_CREATE beside it", t0);
+    if (!r2) {
+        t0 = os_time_us();
+        r2 = bringup_kick_wait(c, &b2, 2000);
+        hold_line(r2 ? "a fence beside it: NOT reached in 2 s" : "a fence beside it", t0);
+        t0 = os_time_us();
+        bringup_chan_close(c, &b2);
+        hold_line("CHAN_DESTROY of that one", t0);
+    }
+    chan_state(c, bc.out.chan, "before its destroy");
+    /* the ioctl's path (api.h CHAN_DESTROY), then the reaper as BO_STATS
+     * runs it while the channel waits for it */
+    id = bc.out.chan;
+    t0 = os_time_us();
+    r2 = nv50_chan_destroy_client(c, id);
+    hold_line(r2 ? "CHAN_DESTROY of the stuck channel: REFUSED" : "CHAN_DESTROY of the stuck channel", t0);
+    bc.out.chan = 0;
+    if (c->chans[id].active) {
+        printf("  channel %u handed to the reclaim (an orphan: %d)\n", id, c->chans[id].orphan);
+        t0 = os_time_us();
+        while (c->chans[id].active && os_time_us() - t0 < 15000000u) {
+            os_sleep_us(500000);
+            nv50_owner_reap(c);
+        }
+        hold_line(c->chans[id].active ? "the reaper every 0.5 s: NOT destroyed in 15 s" : "the reaper every 0.5 s until it is destroyed",
+                  t0);
+    }
+    printf("  after: PGRAPH_STATUS %08x, PFIFO_INTR %08x, 0x32ec %08x\n", nv_rd32(c, NV_PGRAPH_STATUS),
+           nv_rd32(c, NV_PFIFO_INTR), nv_rd32(c, NV_PFIFO_CACHE1_PLAYLIST_LEN));
+    nv50_bo_free(c, sem->handle, 0, 0);
+
+    printf("hold-probe: the next channel\n");
+    t0 = os_time_us();
+    bad = bringup_chan_test(c) || bringup_fill_test(c);
+    hold_line("chan-test and fill-test", t0);
+    printf("hold-probe: %s\n", bad ? "FAILED (the next channel)" : "done");
+    return bad;
+}
+
+/* destroy-probe: a channel destroyed while PGRAPH runs a long job of it
+ * that no fence was waited for. The job: M2MF copies of 32 MiB (pitch
+ * 64 KiB, 512 lines), then the 3D query release (pb_fence's words) of a
+ * token into a marker buffer that outlives the channel: its last write.
+ * Calibrated first with a fresh channel, then the same job destroyed 20 ms
+ * after its kick; the marker is read before, right after CHAN_DESTROY
+ * returns and every 0.2 ms for twice the job's time, then a new channel's
+ * chan-test and copy-test (docs/hw/bringup.md "Known gaps"). */
+#define DP_LINE  65536u
+#define DP_LINES 512u
+
+static int dp_job(struct bringup_chan *bc, const struct nv50_bo *src, const struct nv50_bo *dst, const struct nv50_bo *mark,
+                  u32 n, u32 token)
+{
+    struct pb *p = &bc->pb;
+    u32 i;
+    if (!pb_space(p, 4 + 12 * n + 5)) return 1;
+    pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_IN, NV50_M2MF_LAYOUT_IN_PITCH);
+    pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_OUT, NV50_M2MF_LAYOUT_OUT_PITCH);
+    for (i = 0; i < n; i++) {
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN_HIGH, 2);
+        pb_push(p, (u32)(src->gpu >> 32));
+        pb_push(p, (u32)(dst->gpu >> 32));
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN, 8);
+        pb_push(p, (u32)src->gpu);
+        pb_push(p, (u32)dst->gpu);
+        pb_push(p, DP_LINE);            /* PITCH_IN */
+        pb_push(p, DP_LINE);            /* PITCH_OUT */
+        pb_push(p, DP_LINE);            /* LINE_LENGTH_IN */
+        pb_push(p, DP_LINES);           /* LINE_COUNT */
+        pb_push(p, NV50_M2MF_FORMAT_OUTPUT_INC_1 | NV50_M2MF_FORMAT_INPUT_INC_1);
+        pb_push(p, 0);                  /* BUF_NOTIFY */
+    }
+    pb_begin(p, NV50_SUBCH_3D, NV50_3D_QUERY_ADDRESS_HIGH, 4);
+    pb_push64(p, mark->gpu);
+    pb_push(p, token);
+    pb_push(p, NV50_FENCE_QUERY_GET);
+    return pb_kick(p);
+}
+
+/* the job of n copies with token on a fresh channel, waited for by its marker: ms, 0 none */
+static u32 dp_timed(struct nv50_core *c, const struct nv50_bo *src, const struct nv50_bo *dst, const struct nv50_bo *mark,
+                    u32 n, u32 token)
+{
+    struct bringup_chan bc;
+    volatile u32 *m = (volatile u32 *)mark->cpu;
+    u64 t0;
+    u32 ms;
+    if (bringup_chan_open(c, &bc) || bringup_kick_wait(c, &bc, 2000)) return 0;
+    m[0] = 0;
+    t0 = os_time_us();
+    if (dp_job(&bc, src, dst, mark, n, token)) { bringup_chan_close(c, &bc); return 0; }
+    while (m[0] != token && os_time_us() - t0 < 5000000u) os_sleep_us(100);
+    ms = (u32)((os_time_us() - t0) / 1000u);
+    bringup_chan_close(c, &bc);
+    printf("destroy-probe: %u copies of 32 MiB: the marker %s after %u ms\n", n, m[0] == token ? "written" : "NOT written", ms);
+    return m[0] == token ? (ms ? ms : 1) : 0;
+}
+
+static int cmd_destroy_probe(struct nv50_core *c)
+{
+    struct bringup_chan bc;
+    struct nv50_bo *src, *dst, *mark;
+    volatile u32 *m;
+    u64 t0, t_ret, t_end, t_land = 0, t_idle = 0, t_reap = 0;
+    u32 n = 8, ms, full, before, after, id;
+    int bad = 0, r;
+
+    if (bringup_init(c)) return 1;
+    src = nv50_bo_new_kernel(c, (u64)DP_LINE * DP_LINES, 0);
+    dst = nv50_bo_new_kernel(c, (u64)DP_LINE * DP_LINES, 0);
+    mark = nv50_bo_new_kernel(c, 4096, NV50_BO_FLAG_ZERO);
+    if (!src || !dst || !mark || !mark->cpu) { printf("destroy-probe: BO alloc FAILED\n"); return 1; }
+    m = (volatile u32 *)mark->cpu;
+    if (!(ms = dp_timed(c, src, dst, mark, n, 1))) return 1;
+    n = (n * 800u + ms - 1) / ms;
+    if (n < 8) n = 8;
+    if (n > 400) n = 400;
+    if (!(full = dp_timed(c, src, dst, mark, n, 2))) return 1;
+
+    printf("destroy-probe: the same job, its channel destroyed 20 ms after the kick, no fence waited for\n");
+    if (bringup_chan_open(c, &bc) || bringup_kick_wait(c, &bc, 2000)) return 1;
+    m[0] = 0;
+    if (dp_job(&bc, src, dst, mark, n, 3)) { printf("destroy-probe: kick FAILED\n"); return 1; }
+    os_sleep_us(20000);
+    chan_state(c, bc.out.chan, "20 ms after the kick");
+    before = m[0];
+    id = bc.out.chan;
+    bc.out.chan = 0;
+    os_lock_hold_take(NULL);
+    t0 = os_time_us();
+    r = nv50_chan_destroy_client(c, id);          /* the ioctl's path (api.h CHAN_DESTROY) */
+    t_ret = os_time_us();
+    after = m[0];
+    hold_line(r ? "CHAN_DESTROY with the job running: REFUSED" : "CHAN_DESTROY with the job running", t0);
+    printf("  the marker: %08x before, %08x right after CHAN_DESTROY returned; PGRAPH_STATUS %08x; the channel %s\n", before,
+           after, nv_rd32(c, NV_PGRAPH_STATUS), c->chans[id].active ? "handed to the reclaim" : "gone");
+    t_end = t_ret + 2ull * full * 1000u + 500000u;
+    if (after == 3) t_land = t_ret;
+    while (os_time_us() < t_end) {
+        u64 now = os_time_us();
+        if (!t_land && m[0] == 3) t_land = now;
+        if (!t_idle && !(nv_rd32(c, NV_PGRAPH_STATUS) & NV_PGRAPH_STATUS_ALL)) t_idle = now;
+        if (t_land && t_idle && !c->chans[id].active) break;
+        if (c->chans[id].active && now - t_reap >= 100000u) {   /* the reaper, as BO_ALLOC and BO_STATS run it */
+            nv50_owner_reap(c);
+            t_reap = now;
+            if (!c->chans[id].active) printf("  the reaper destroyed it %.1f ms after CHAN_DESTROY returned\n", (now - t_ret) / 1000.0);
+        }
+        os_sleep_us(200);
+    }
+    if (t_reap) hold_line("the reaper every 0.1 s meanwhile", t_ret);
+    printf("  PGRAPH idle %s; the marker %08x; the channel %s\n", t_idle ? "seen" : "NOT seen", m[0],
+           c->chans[id].active ? "STILL THERE" : "gone");
+    if (t_idle) printf("  PGRAPH idle %.1f ms after CHAN_DESTROY returned, about %.1f ms after the kick (the job alone takes %u ms)\n",
+                       (t_idle - t_ret) / 1000.0, (t_idle - t0) / 1000.0 + 20.0, full);
+    if (after == 3)
+        printf("destroy-probe: the job's last write landed BEFORE CHAN_DESTROY returned (it took %.1f ms)\n", (t_ret - t0) / 1000.0);
+    else if (t_land)
+        printf("destroy-probe: the job's last write landed %.1f ms AFTER CHAN_DESTROY returned\n", (t_land - t_ret) / 1000.0);
+    else
+        printf("destroy-probe: the job's last write NEVER landed (watched %.0f ms after CHAN_DESTROY returned)\n",
+               (os_time_us() - t_ret) / 1000.0);
+
+    printf("destroy-probe: the next channel\n");
+    bad = bringup_chan_test(c) || bringup_copy_test(c);
+    nv50_bo_free(c, mark->handle, 0, 0);
+    nv50_bo_free(c, dst->handle, 0, 0);
+    nv50_bo_free(c, src->handle, 0, 0);
+    printf("destroy-probe: %s\n", bad ? "FAILED (the next channel)" : "done");
+    return bad;
+}
+
 static int parse_scale_api(const char *s, u32 *v)
 {
     if (!strcmp(s, "centre") || !strcmp(s, "center") || !strcmp(s, "centered") || !strcmp(s, "none")) *v = NV50_SCALE_CENTRE;
@@ -1531,7 +1784,7 @@ int main(int argc, char **argv)
         return 2;
     }
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|hold-probe|destroy-probe|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -1572,6 +1825,8 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "fill-test")) r = bringup_init(&core) || bringup_fill_test(&core);
     else if (!strcmp(argv[1], "copy-test")) r = bringup_init(&core) || bringup_copy_test(&core);
     else if (!strcmp(argv[1], "sysmem-test")) r = bringup_init(&core) || bringup_sysmem_test(&core);
+    else if (!strcmp(argv[1], "hold-probe")) r = cmd_hold_probe(&core);
+    else if (!strcmp(argv[1], "destroy-probe")) r = cmd_destroy_probe(&core);
     else if (!strcmp(argv[1], "stress"))
         /* stress [seconds=60] [seed=1] [faults=1] */
         r = bringup_init(&core) ||

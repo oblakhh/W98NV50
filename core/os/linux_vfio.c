@@ -259,15 +259,39 @@ static void core_lock_init(void)
     pthread_mutexattr_destroy(&a);
 }
 
+/* the outermost hold's length (os_lock_hold_take); only the holder
+ * touches these */
+static u32 lock_depth, lock_holds;
+static u64 lock_t0, lock_max_us;
+
 void os_lock(void)
 {
     pthread_once(&core_lock_once, core_lock_init);
     pthread_mutex_lock(&core_lock);
+    if (lock_depth++ == 0) lock_t0 = os_time_us();
 }
 
 void os_unlock(void)
 {
+    if (lock_depth && --lock_depth == 0) {
+        u64 d = os_time_us() - lock_t0;
+        if (d > lock_max_us) lock_max_us = d;
+        lock_holds++;
+    }
     pthread_mutex_unlock(&core_lock);
+}
+
+u64 os_lock_hold_take(u32 *holds)
+{
+    u64 m;
+    pthread_once(&core_lock_once, core_lock_init);
+    pthread_mutex_lock(&core_lock);     /* not os_lock: this is no hold of the core's */
+    m = lock_max_us;
+    if (holds) *holds = lock_holds;
+    lock_max_us = 0;
+    lock_holds = 0;
+    pthread_mutex_unlock(&core_lock);
+    return m;
 }
 
 void os_wmb(void)

@@ -133,6 +133,10 @@ void os_irq_unhook(void);
  * pushfd/cli ... popfd (see win9x_vxd.c). */
 void os_lock(void);
 void os_unlock(void);
+/* Linux only (linux_vfio.c): the longest outermost hold of the lock since
+ * the last call, in microseconds, and how many holds there were (*holds);
+ * both start over. nv50tool's hold-probe (docs/testing.md 2.3). */
+u64  os_lock_hold_take(u32 *holds);
 
 /* -------------------------------------------------------------- time */
 

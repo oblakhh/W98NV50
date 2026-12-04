@@ -565,15 +565,18 @@ static int chan_drain(struct nv50_core *c, struct nv50_chan *ch)
 static int nv50_chan_destroy_locked(struct nv50_core *c, u32 chan)
 {
     struct nv50_chan *ch;
+    u64 t0 = os_time_us(), t1, t2, t3;
 
     if (chan == 0 || chan >= NV50_MAX_CHANNELS || !c->chans[chan].active) return NV50_ERR_INVAL;
     ch = &c->chans[chan];
 
     if (!ch->errored) (void)chan_drain(c, ch);
+    t1 = os_time_us();
 
     /* object fini: the last graphics object unbinds the PGRAPH context
      * (engine/fifo/uchan.c nvkm_uchan_object_fini_1) */
     nv50_gr_unbind(c, ch);
+    t2 = os_time_us();
 
     /* engine/fifo/uchan.c nvkm_uchan_fini: block, remove (+ run list
      * update and wait), unbind */
@@ -581,6 +584,13 @@ static int nv50_chan_destroy_locked(struct nv50_core *c, u32 chan)
     runl_remove(c, ch->id);
     if (runl_update(c, NV_TRUE) != NV50_OK)
         os_err("fifo: channel %u: run list removal did not complete", ch->id);
+    t3 = os_time_us();
+    /* the core lock is held throughout (interrupts off in the VxD):
+     * a long teardown is said with its parts */
+    if (t3 - t0 >= 50000u)
+        os_warn("fifo: channel %u: destroyed in %u ms under the core lock (drain %u, context unbind %u, run list %u)",
+                ch->id, (u32)((t3 - t0) / 1000u), (u32)((t1 - t0) / 1000u), (u32)((t2 - t1) / 1000u),
+                (u32)((t3 - t2) / 1000u));
     NV_SRC("engine/fifo/nv50.c:68 nv50_chan_unbind");
     nv_wr32(c, NV_PFIFO_CHAN_TABLE(ch->id), 0x00000000);
     ch->active = NV_FALSE;
