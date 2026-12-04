@@ -190,8 +190,10 @@ DWORD hal_process_key(void)
  * slot), or when a new process takes its pid or a full table its slot
  * (forget). One line at once, before the entry that found it runs (often
  * DDHELP's cleanup of it), and one HAL_GONE_LATER_MS later, at the first
- * entry after that time: what DirectDraw's cleanup left. Lines only;
- * nothing is freed here. */
+ * entry after that time: what DirectDraw's cleanup left, which is then
+ * freed (gone_sweep: a process that died inside a DX7 texture's
+ * CreateSurfaceEx leaves the texture's SURFRECs, as DirectDraw never
+ * completed the surface). */
 #define GONE_MAX 16
 #define GONE_POLL_MS 250
 enum { GONE_FREE, GONE_BUSY, GONE_NOTED, GONE_FIRST };
@@ -221,7 +223,7 @@ static void gone_note(DWORD key, DWORD pid)
     __sync_add_and_fetch(&gone_lost, 1);
 }
 
-static void gone_line(int i, const char *when)
+static DWORD gone_line(int i, const char *when)
 {
     struct hal_recs r;
     DWORD any;
@@ -234,6 +236,20 @@ static void gone_line(int i, const char *when)
             "%lu surface handle(s)%s",
             gone[i].pid, gone[i].key, when, r.surfs, r.kb, r.window, r.shadows, r.textures, r.ctxs, r.decls, r.shaders,
             r.sbs, r.handles, any ? "" : ": nothing left");
+    return any;
+}
+
+/* what is left HAL_GONE_LATER_MS after the end is DirectDraw's cleanup
+ * that never comes: freed (hal.h surf_sweep, d3d_sweep) */
+static void gone_sweep(int i)
+{
+    struct hal_recs r;
+    ZeroMemory(&r, sizeof r);
+    surf_sweep(gone[i].key, &r);
+    d3d_sweep(gone[i].key, &r);
+    hal_log("census: pid %lx (key %08lx) swept: %lu surface(s), %lu KB of video memory, %lu flip chain buffer(s), "
+            "%lu context(s), %lu surface handle(s) freed; vid_used now %lu KB",
+            gone[i].pid, gone[i].key, r.surfs, r.kb, r.window, r.ctxs, r.handles, vid_used >> 10);
 }
 
 void hal_gone_poll(void)
@@ -259,7 +275,7 @@ void hal_gone_poll(void)
             gone[i].t = now;
             gone[i].state = GONE_FIRST;
         } else if (gone[i].state == GONE_FIRST && now - gone[i].t >= HAL_GONE_LATER_MS) {
-            gone_line(i, "5 s later");
+            if (gone_line(i, "5 s later")) gone_sweep(i);
             gone[i].state = GONE_FREE;
             __sync_sub_and_fetch(&gone_waiting, 1);
         }

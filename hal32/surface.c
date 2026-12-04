@@ -160,6 +160,49 @@ static DWORD surface_bpp(LPDDRAWI_DDRAWSURFACE_LCL s)
 
 static void chain_free(const char *why);
 
+/* The sweep's marks (hal.h surf_sweep): the globals of swept surfaces.
+ * DestroySurface answers DD_OK for one of them without looking further
+ * (its record's slot may hold another surface by then, at the same
+ * address), once; a new surface made for the same global drops the mark.
+ * Pointers only: the global may be freed memory. */
+#define SWEPT_MAX 256
+static const void *swept[SWEPT_MAX];
+static DWORD swept_next, sweeping, sweep_bo_errors;
+
+static void swept_note(const void *g)
+{
+    if (!g) return;
+    swept[swept_next++ % SWEPT_MAX] = g;
+}
+
+static void swept_forget(const void *g)
+{
+    DWORD i;
+    if (!g || !swept_next) return;
+    for (i = 0; i < SWEPT_MAX; i++)
+        if (swept[i] == g) swept[i] = NULL;
+}
+
+static BOOL swept_take(const void *g)
+{
+    DWORD i;
+    if (!g || !swept_next) return FALSE;
+    for (i = 0; i < SWEPT_MAX; i++)
+        if (swept[i] == g) {
+            swept[i] = NULL;
+            return TRUE;
+        }
+    return FALSE;
+}
+
+/* a BO_FREE's error: logged, but in a sweep counted (the VxD reclaimed
+ * the dead process's BOs before: error 87 is the rule then) */
+static void free_error(const char *what, DWORD handle, DWORD e)
+{
+    if (sweeping) sweep_bo_errors++;
+    else hal_log("BO_FREE %lu%s: error %lu", handle, what, e);
+}
+
 static void surf_free(SURFREC *r)
 {
     struct nv50_bo_free_in in;
@@ -173,26 +216,58 @@ static void surf_free(SURFREC *r)
     }
     ZeroMemory(&in, sizeof in);
     in.handle = r->handle;
-    if ((e = vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0)) != 0)
-        hal_log("BO_FREE %lu: error %lu", r->handle, e);
+    if ((e = vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0)) != 0) free_error("", r->handle, e);
     if (r->zc_handle) {
         in.handle = r->zc_handle;
         if ((e = vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0)) != 0)
-            hal_log("BO_FREE %lu (compressed Z): error %lu", r->zc_handle, e);
+            free_error(" (compressed Z)", r->zc_handle, e);
     }
     if (r->zl_handle) {
         in.handle = r->zl_handle;
-        if ((e = vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0)) != 0)
-            hal_log("BO_FREE %lu (Z twin): error %lu", r->zl_handle, e);
+        if ((e = vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0)) != 0) free_error(" (Z twin)", r->zl_handle, e);
     }
     if (r->zs_handle) {
         in.handle = r->zs_handle;
         if ((e = vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0)) != 0)
-            hal_log("BO_FREE %lu (Z staging): error %lu", r->zs_handle, e);
+            free_error(" (Z staging)", r->zs_handle, e);
         vid_gpu_used -= r->zs_pitch * r->height;
     }
     vid_used -= r->size;
     ZeroMemory(r, sizeof *r);
+}
+
+/* The sweep (hal.h): the records key made, freed as the fault answers
+ * free them (surf_free: the channel's fence first, the shadows, the BOs,
+ * vid_used), each global marked; a flip chain of key goes as a whole
+ * (chain_free: GDI's screen back on display). r gets what was freed. */
+void surf_sweep(DWORD key, struct hal_recs *r)
+{
+    DWORD i, chain = 0;
+    sweeping = 1;
+    sweep_bo_errors = 0;
+    for (i = 0; i < MAX_SURFACES; i++) {
+        SURFREC *s = &surfs[i];
+        if (!s->handle || s->owner != key) continue;
+        r->surfs++;
+        if (s->window) {
+            chain++;
+            r->window++;
+            continue;
+        }
+        r->kb += (s->size + 1023) >> 10;
+        if (s->sh_handle) r->shadows++;
+        if (s->tex_slot) r->textures++;
+        swept_note(s->gbl);
+        surf_free(s);
+    }
+    if (chain) {
+        for (i = 0; i < MAX_SURFACES; i++)
+            if (surfs[i].handle == WINDOW_HANDLE) swept_note(surfs[i].gbl);
+        chain_free("swept: its process ended without DirectDraw's cleanup of it");
+    }
+    sweeping = 0;
+    if (sweep_bo_errors)
+        hal_log("census: the sweep's BO_FREE found %lu buffer(s) gone already (the VxD's reclaim)", sweep_bo_errors);
 }
 
 /* Item 12 (guard.c): the fault answer of a creation. Neither runtime
@@ -375,6 +450,8 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     ZeroMemory(&surfs[i], sizeof surfs[i]);
     surfs[i].owner = hal_process_key();
     surfs[i].opid = GetCurrentProcessId();
+    surfs[i].gbl = g;
+    swept_forget(g);                    /* the global lives again: no longer a swept one's */
     surfs[i].handle = out.handle;
     surfs[i].cpu = out.cpu_lin;
     surfs[i].gpu = out.gpu;
@@ -527,6 +604,8 @@ static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
         ZeroMemory(&surfs[k], sizeof surfs[k]);
         surfs[k].owner = hal_process_key();
         surfs[k].opid = GetCurrentProcessId();
+        surfs[k].gbl = g;
+        swept_forget(g);
         surfs[k].handle = WINDOW_HANDLE;
         surfs[k].window = TRUE;
         surfs[k].win_off = off;
@@ -647,6 +726,13 @@ static DWORD DestroySurface32_body(LPDDHAL_DESTROYSURFACEDATA d)
     SURFREC *r;
     DWORD caps = d->lpDDSurface->ddsCaps.dwCaps;
     d3d_surface_destroyed(d->lpDDSurface);
+    if (swept_take(g)) {                /* the sweep freed it: nothing of ours is left (its slot may be another's) */
+        hal_log("DestroySurface: a swept surface (global %08lx): nothing left to free", (DWORD)g);
+        g->fpVidMem = 0;
+        g->dwReserved1 = 0;
+        d->ddRVal = DD_OK;
+        return DDHAL_DRIVER_HANDLED;
+    }
     /* not one of ours: surf_of's address match would take a primary
      * DirectDraw made itself (another process's windowed one) for the live
      * flip chain's front and free the chain (review 2026-11-06); so ask

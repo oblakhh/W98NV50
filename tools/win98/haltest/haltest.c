@@ -961,8 +961,8 @@ static void sub_kill(DWORD n)
     CloseHandle(iter);
 }
 
-/* End Task of a program hung inside a HAL entry (RQ10 of the robustness
- * pass, docs/ddi/runtime.md section 10): n times (default 4) a `kill win`
+/* End Task of a program hung inside a HAL entry (docs/ddi/runtime.md
+ * section 10, "A thread killed inside the HAL"): n times (default 4) a `kill win`
  * child whose every CreateSurfaceEx stays inside the HAL LockHoldMs ms
  * (the host sets 2000 first: `haltest set LockHoldMs 2000`; the parent's
  * own D3D8 device makes the HAL read it), ended from outside by Windows'

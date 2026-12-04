@@ -2596,19 +2596,20 @@ out:
 
 /* ---------------------------------------------------------------- exclkill
  * A full-screen DirectDraw program killed (docs/ddi/runtime.md section 2,
- * "A killed full-screen DirectDraw application"; P4 of the robustness
- * pass). A child ddtest ("exclkill-child") takes exclusive mode, sets
+ * "DDHELP cleans up after a killed full-screen DirectDraw application").
+ * A child ddtest ("exclkill-child") takes exclusive mode, sets
  * 640x480x16, makes a flip chain with one back buffer, fills both and flips
  * once, so that the display shows the chain's second buffer, and waits
  * with its messages pumped. The parent reads the display's start, ends the
  * child with a plain TerminateProcess (no WM_CLOSE, no mode restore, as
- * Windows' End Task of a hung game does), and reads the start for up to
- * 5 s against the desktop's base. Then a second child ("exclkill-second")
- * does what a second start of the game does, every HRESULT logged before
- * the next call, and gets 30 s. At the end the parent puts the desktop's
- * mode back (ChangeDisplaySettings(NULL, 0), as rcremote kill does) and
- * checks it. What the display, the mode and the second start show is
- * information: the runtime's part (RQ7, RQ8). */
+ * Windows' End Task of a hung game does), and checks that within 5 s the
+ * display shows the desktop's base again (DDHELP's cleanup through the
+ * HAL). Then a second child ("exclkill-second") does what a second start of
+ * the game does, every HRESULT logged before the next call, and gets
+ * 30 s. At the end the parent puts the desktop's mode back
+ * (ChangeDisplaySettings(NULL, 0), as rcremote kill does) and checks it.
+ * The mode after the kill and the second start are information: the
+ * runtime's part (docs/ddi/runtime.md section 2). */
 #define EXCL_EV "nvlegacy.ddtest.exclkill"
 
 static void screen_mode(DWORD *w, DWORD *h, DWORD *bpp)
@@ -2767,7 +2768,7 @@ static void test_exclkill(void)
     } while (st.base != base && GetTickCount() - t0 < 5000);
     wsprintfA(what, "exclkill: after the kill the display shows %lx (the desktop's base %lx, the dead chain's buffer %lx), "
               "%lu ms after the child's end", st.base, base, shown, GetTickCount() - t0);
-    say("info: %s", what);
+    check(st.base == base, what, 0);
     screen_mode(&w1, &h1, &b1);
     say("info: exclkill: the desktop's mode after the kill %lux%lux%lu (before %lux%lux%lu)", w1, h1, b1, w0, h0, b0);
     if (!excl_spawn("exclkill-second", &pi)) {

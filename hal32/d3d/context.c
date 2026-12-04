@@ -338,6 +338,32 @@ void d3d_recs(DWORD key, struct hal_recs *r)
 /* ----------------------------------------------------- surface handles */
 
 DWORD d3d_handle_gen = 1;
+static void clear_entry(DWORD i);
+
+/* The sweep (hal.h): the contexts of key go as ContextDestroyAll's go,
+ * and the surface handles of its CreateSurfaceEx calls as
+ * DestroyDDLocal's (their copies went with the process's heap: only
+ * pointers are dropped, clear_entry frees a copy only in its own
+ * process). r gets what was freed. */
+void d3d_sweep(DWORD key, struct hal_recs *r)
+{
+    DWORD i, n = 0;
+    for (i = 0; i < MAX_CTX; i++)
+        if (ctxs[i].id && ctxs[i].key == key) {
+            r->ctxs++;
+            d3d_decl_count(ctxs[i].id, &r->decls, &r->sbs);
+            r->shaders += d3dsh_count(ctxs[i].id);
+            d3d_decl_forget(ctxs[i].id);
+            ZeroMemory(&ctxs[i], sizeof ctxs[i]);
+        }
+    for (i = 0; i < MAX_HANDLES; i++)
+        if (handles[i].handle && handles[i].key == key) {
+            clear_entry(i);
+            n++;
+        }
+    r->handles += n;
+    if (n && !++d3d_handle_gen) d3d_handle_gen = 1;
+}
 
 /* The copy lives in the heap of the process that made it, at an address
  * that means nothing in any other process: this table is in the DLL's

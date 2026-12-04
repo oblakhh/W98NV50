@@ -102,10 +102,11 @@ Contents:
   process without DirectDraw's cleanup (`vxd/design.md` section 5,
   "Processes and reclaim"). The shared ones (the DirectDraw channel, the 3D buffers) stay
   nobody's. The HAL's own records of such a process (its SURFRECs,
-  `vid_used`, contexts, state blocks, declarations) go only with
-  DirectDraw's cleanup (DestroySurface, ContextDestroy,
-  ContextDestroyAll); a late `BO_FREE` of a reclaimed BO logs `BO_FREE N:
-  error 87` and frees nothing.
+  `vid_used`, contexts, state blocks, declarations) go with DirectDraw's
+  cleanup (DestroySurface, ContextDestroy, ContextDestroyAll), and what
+  that leaves goes with the sweep 5 s after the process ended (below). A
+  late `BO_FREE` of a reclaimed BO logs `BO_FREE N: error 87` and frees
+  nothing.
 - **The census.** Every SURFREC, context and surface handle keeps the key
   of the process instance that made it (`hal_process_key`, the VxD slot's
   cookie: Windows 98 gives the next process the same pid at once). At the
@@ -117,14 +118,31 @@ Contents:
   it), and `... 5 s later: ...` at the first entry after that: its
   surfaces, their video memory, flip chain buffers, shadows, textures,
   contexts with their declarations, shaders and state blocks, and surface
-  handles. The census frees nothing. In the reference VM (2026-12-04)
-  nothing was left 5 s after `haltest kill 5`, `haltest abandon`, `ddtest
-  reclaim`, `d3dtest exitlive`, `gammatest crash`, `ddtest exclkill` and a
-  killed Motorhead whose DDHELP survived, while every process that died
-  inside a CreateSurfaceEx of a DX7 texture (`haltest kill` and `haltest
-  endtask` with LockHoldMs 2000, 27 deaths) left its four SURFRECs, 28 KB
-  of `vid_used`, for good: DirectDraw never completed that surface, so no
+  handles. In the reference VM (2026-12-04) nothing was left 5 s after
+  `haltest kill 5`, `haltest abandon`, `ddtest reclaim`, `d3dtest
+  exitlive`, `gammatest crash`, `ddtest exclkill` and a killed Motorhead
+  whose DDHELP survived, while every process that died inside a
+  CreateSurfaceEx of a DX7 texture (`haltest kill` and `haltest endtask`
+  with LockHoldMs 2000, 27 deaths) left its four SURFRECs, 28 KB of
+  `vid_used`: DirectDraw never completed that surface, so no
   DestroySurface comes for it (the VxD reclaims the BOs).
+- **The sweep.** What the 5 s line still finds is freed (`census: pid P
+  (key K) swept: ...`) as the fault answers free it: each SURFREC through
+  `surf_free` (the DirectDraw channel's fence first, the shadows, the BOs,
+  whose `BO_FREE` finds them gone after the VxD's reclaim and is counted
+  in one line, and `vid_used`), a flip chain of that process as a whole
+  (`chain_free`, GDI's screen back on display), its contexts as
+  ContextDestroyAll frees them, its surface handles as DestroyDDLocal
+  does (their copies went with the process's heap: only pointers are
+  dropped). Each swept surface's DirectDraw global is kept in a ring of
+  256 (pointers only, never read): a DestroySurface of one answers DD_OK
+  without looking further, since its record's slot may hold another
+  surface by then, and a new surface made for the same global drops the
+  mark. Measured (the reference VM, 2026-12-04): `haltest kill 5` with
+  LockHoldMs 2000 swept each death's four SURFRECs and its leak check
+  read 230400 KB free before and after. Four DestroySurface calls that
+  came for swept surfaces later found nothing, and `haltest kill 5`,
+  `ddtest reclaim` and `gates.sh --hal` kept their leak checks at 0.
 - **Attach and detach.** The DLL logs each `DLL_PROCESS_ATTACH` (pid,
   executable) and detach (who is left). On Win98 the one attach of a boot
   is DDHELP.EXE's: applications do not attach or detach, also not one
@@ -626,6 +644,11 @@ default.
 - **One start pending** at a time, whatever the chain length: a third
   buffer does not queue a second flip (no true triple buffering;
   `docs/open-points.md`, "DirectDraw and Direct3D").
+- **A killed program's chain**: DDHELP flips back to GDI's surface and
+  destroys the chain through DestroySurface (`flip_reset`), and the sweep
+  (section 1) frees a chain an ended process still holds 5 s later. When
+  DDHELP ends with the program no entry comes, and the display keeps the
+  last frame until the next mode set (`docs/ddi/runtime.md` section 2).
 - **No FlipToGDISurface callback** (`docs/ddi/runtime.md` section 2):
   with it the runtime skips Flip for the first flip away from GDI's surface; without
   it, it returns to GDI's surface with an ordinary Flip, and destroying

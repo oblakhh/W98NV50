@@ -394,13 +394,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 - **To verify: a stack overflow inside the HAL** is not tested: whether
   Windows 98 dispatches it to the fault frame at all. Closes when: a
   `sehtest` case shows it. Evidence: `hal32/design.md` 4.
-- **The HAL's own records of a process nobody cleans up after**: the
-  census found one case, a process that dies inside the CreateSurfaceEx
-  of a DX7 texture, which leaves the texture's SURFRECs and their
-  `vid_used` for good (28 KB a death, while the VxD reclaims the buffer
-  objects). After DDHELP's cleanup nothing else stays. Closes when: the
-  HAL frees what an ended process left. Evidence: `hal32/design.md` 1
-  "The census".
 - **GDI drawing the shadow's check does not see**: drawing that goes to
   the DIB engine without nv50.drv's BitBlt and ExtTextOut (Output,
   StretchBlt, StretchDIBits, a stretched wallpaper) is not counted, so

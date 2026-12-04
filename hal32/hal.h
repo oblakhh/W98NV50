@@ -164,6 +164,12 @@ struct hal_recs {
 void  hal_gone_poll(void);
 void  surf_recs(DWORD key, struct hal_recs *r);     /* surface.c: the SURFRECs of key, added to r */
 void  d3d_recs(DWORD key, struct hal_recs *r);      /* d3d/context.c: contexts and handles of key, added to r */
+/* The sweep (hal32/design.md section 1): what an ended process still holds
+ * HAL_GONE_LATER_MS after its end is freed as the fault answers free it;
+ * a swept surface's global is remembered so that a late DestroySurface
+ * of it finds nothing. Each adds what it freed to r. */
+void  surf_sweep(DWORD key, struct hal_recs *r);
+void  d3d_sweep(DWORD key, struct hal_recs *r);
 extern u64   fb_gpu;                   /* GPU address of VRAM 0 (the primary), from GET_INFO */
 /* The driver's settings (api.h API 8) as the VxD keeps them: read now when
  * `now` (a flip chain, a Direct3D context), else at most every
@@ -252,6 +258,7 @@ typedef struct {
     DWORD tex_slot;         /* a level of texture slot - 1 (d3d/texture.c), 0 = none */
     DWORD fourcc;           /* DXT1-5: rows of 4x4 blocks, pitch = one row of blocks; 0 = RGB */
     DWORD owner, opid;      /* the process instance that made it (hal_process_key) and its pid: the census */
+    const void *gbl;        /* the DirectDraw global it was made for: compared, never read (the sweep) */
 } SURFREC;
 
 #define WINDOW_HANDLE 0xFFFFFFFFul
