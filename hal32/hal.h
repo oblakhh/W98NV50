@@ -149,7 +149,22 @@ BOOL  hal_process_alive(DWORD pid);     /* OpenProcess works and the process has
 /* this process instance's key (its VxD slot's cookie; Windows 98 reuses
  * pids): per-process tallies such as the fault log's budget */
 DWORD hal_process_key(void);
-extern u64   fb_gpu;                    /* GPU address of VRAM 0 (the primary), from GET_INFO */
+/* The census (hal32/design.md section 1, "The census"): what the HAL holds
+ * of one process instance, counted by its key. hal_gone_poll (hal_enter,
+ * the outermost entry, inside the lock) looks for processes gone and logs
+ * a census line for each at once and again HAL_GONE_LATER_MS later. */
+struct hal_recs {
+    DWORD surfs, kb;                    /* SURFRECs it made and their bytes in vid_used (KB) */
+    DWORD window;                       /* of them, flip chain buffers (the scanout window, no BO) */
+    DWORD shadows, textures;            /* of them, with a render-target shadow, with a texture slot */
+    DWORD ctxs, decls, shaders, sbs;    /* its contexts, and their declarations, shaders and state blocks */
+    DWORD handles;                      /* surface handles of its CreateSurfaceEx calls */
+};
+#define HAL_GONE_LATER_MS 5000
+void  hal_gone_poll(void);
+void  surf_recs(DWORD key, struct hal_recs *r);     /* surface.c: the SURFRECs of key, added to r */
+void  d3d_recs(DWORD key, struct hal_recs *r);      /* d3d/context.c: contexts and handles of key, added to r */
+extern u64   fb_gpu;                   /* GPU address of VRAM 0 (the primary), from GET_INFO */
 /* The driver's settings (api.h API 8) as the VxD keeps them: read now when
  * `now` (a flip chain, a Direct3D context), else at most every
  * HAL_SETTINGS_MS; the defaults when the VxD does not answer. Never NULL. */
@@ -236,6 +251,7 @@ typedef struct {
     BOOL  cpu_written;
     DWORD tex_slot;         /* a level of texture slot - 1 (d3d/texture.c), 0 = none */
     DWORD fourcc;           /* DXT1-5: rows of 4x4 blocks, pitch = one row of blocks; 0 = RGB */
+    DWORD owner, opid;      /* the process instance that made it (hal_process_key) and its pid: the census */
 } SURFREC;
 
 #define WINDOW_HANDLE 0xFFFFFFFFul

@@ -40,7 +40,7 @@ only.
 | `d3dtest/` | DX7 Direct3D checks | yes |
 | `d3d8test/` (with `shaders.asm`, assembled at build time by `tools/gen/d3dasm.c`: Windows 98 has no d3dx8 assembler) | DX8 path and shader checks, Present rates | yes |
 | `gammatest/` | gamma ramps through GDI, DirectDraw, D3D8 | |
-| `haltest/` | the HAL from several processes at once: stress, state blocks, killed owners, the lock's switches; faults injected into each entry point (`haltest fault`, the `SehTest` switches) | |
+| `haltest/` | the HAL from several processes at once: stress, state blocks, killed owners (TerminateProcess, and End Task by hand: `haltest endtask`), the lock's switches; faults injected into each entry point (`haltest fault`, the `SehTest` switches) | |
 | `sehtest/` | the HAL's structured-exception frame (`hal32/seh.h`) in an ordinary process | |
 | `gdibench/` | nv50.drv's 2D path: timings, a pixel check against the DIB engine, every mode, a soak | yes |
 | `gltest/` | the OpenGL conformance scenes (`gl/tests/scenes*.c`) through the system's `OPENGL32.DLL` (bound by name at run time, as games bind it), the pixel-format list, the window and display cases, `wglShareLists`, process death, the generic fallback; links `gl/tests/scenes*.c` and `hal32/crt.c` | yes |
@@ -122,7 +122,10 @@ their own repository (docs/tools.md "Remote control");
   vsync / frame-limit settings and DDFLIP_WAIT / NOVSYNC / INTERVALn, the
   flips in 2 s at 640x480x16 against refresh / n, or at least 1.5 x
   refresh when nothing holds them. `ddtest flipat 1920 1200 32 2` is a
-  triple-buffered chain of the largest native mode.
+  triple-buffered chain of the largest native mode. `ddtest exclkill`
+  (not in the suite): a full-screen child killed with its flip chain on
+  display, what the display and the mode show afterwards, and a second
+  start.
 - **d3d8test present**: Present's rate in a full-screen 640x480 device
   for each PresentationInterval under the vsync / frame-limit settings,
   as ddtest's.

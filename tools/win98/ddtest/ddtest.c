@@ -35,6 +35,10 @@
  *   without releasing its surfaces and textures, by ExitProcess and by
  *   TerminateProcess; video memory and the VxD's buffers come back
  *   (test_reclaim below).
+ * Exclkill (alone as "ddtest exclkill", not in the suite): a full-screen
+ *   child killed with its flip chain on display, then a second start;
+ *   what the display, the mode and the second start show (test_exclkill
+ *   below).
  * T3 (vsync, also alone as "ddtest vsync"): the flip rate at 640x480x16
  *   for each vsync / frame-limit setting (set through the VxD) and
  *   DDFLIP_NOVSYNC / DDFLIP_INTERVALn, against the refresh on the line
@@ -2590,6 +2594,215 @@ out:
     settings_restore();
 }
 
+/* ---------------------------------------------------------------- exclkill
+ * A full-screen DirectDraw program killed (docs/ddi/runtime.md section 2,
+ * "A killed full-screen DirectDraw application"; P4 of the robustness
+ * pass). A child ddtest ("exclkill-child") takes exclusive mode, sets
+ * 640x480x16, makes a flip chain with one back buffer, fills both and flips
+ * once, so that the display shows the chain's second buffer, and waits
+ * with its messages pumped. The parent reads the display's start, ends the
+ * child with a plain TerminateProcess (no WM_CLOSE, no mode restore, as
+ * Windows' End Task of a hung game does), and reads the start for up to
+ * 5 s against the desktop's base. Then a second child ("exclkill-second")
+ * does what a second start of the game does, every HRESULT logged before
+ * the next call, and gets 30 s. At the end the parent puts the desktop's
+ * mode back (ChangeDisplaySettings(NULL, 0), as rcremote kill does) and
+ * checks it. What the display, the mode and the second start show is
+ * information: the runtime's part (RQ7, RQ8). */
+#define EXCL_EV "nvlegacy.ddtest.exclkill"
+
+static void screen_mode(DWORD *w, DWORD *h, DWORD *bpp)
+{
+    HDC dc = GetDC(NULL);
+    *w = (DWORD)GetDeviceCaps(dc, HORZRES);
+    *h = (DWORD)GetDeviceCaps(dc, VERTRES);
+    *bpp = (DWORD)GetDeviceCaps(dc, BITSPIXEL) * (DWORD)GetDeviceCaps(dc, PLANES);
+    ReleaseDC(NULL, dc);
+}
+
+static void excl_pump_forever(void)
+{
+    MSG m;
+    for (;;) {
+        while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&m);
+            DispatchMessageA(&m);
+        }
+        Sleep(20);
+    }
+}
+
+static void exclkill_child(HWND wnd)
+{
+    LPDIRECTDRAW dd = NULL;
+    LPDIRECTDRAWSURFACE front = NULL, back = NULL;
+    struct nv50_scanout_status_out st;
+    HANDLE ev = OpenEventA(EVENT_MODIFY_STATE, FALSE, EXCL_EV);
+    DDSURFACEDESC sd;
+    DDSCAPS caps;
+    DDBLTFX fx;
+    HRESULT hr;
+    if (FAILED(hr = DirectDrawCreate(NULL, &dd, NULL))) {
+        say("exclkill child: DirectDrawCreate %08lx", hr);
+        ExitProcess(1);
+    }
+    hr = IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    say("exclkill child (pid %08lx): SetCooperativeLevel(EXCLUSIVE | FULLSCREEN) %08lx", GetCurrentProcessId(), hr);
+    hr = IDirectDraw_SetDisplayMode(dd, 640, 480, 16);
+    say("exclkill child: SetDisplayMode 640x480x16 %08lx", hr);
+    settle(wnd, TRUE);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX;
+    sd.dwBackBufferCount = 1;
+    hr = IDirectDraw_CreateSurface(dd, &sd, &front, NULL);
+    say("exclkill child: a flip chain with one back buffer %08lx", hr);
+    if (FAILED(hr)) ExitProcess(2);
+    caps.dwCaps = DDSCAPS_BACKBUFFER;
+    if (FAILED(hr = IDirectDrawSurface_GetAttachedSurface(front, &caps, &back))) ExitProcess(3);
+    ZeroMemory(&fx, sizeof fx);
+    fx.dwSize = sizeof fx;
+    fx.dwFillColor = 0x001F;            /* the front blue, the back red: the red one goes on display */
+    IDirectDrawSurface_Blt(front, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+    fx.dwFillColor = 0xF800;
+    IDirectDrawSurface_Blt(back, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+    hr = IDirectDrawSurface_Flip(front, NULL, DDFLIP_WAIT);
+    Sleep(100);
+    scan_status(&st);
+    say("exclkill child: Flip %08lx: the display at %lx, the chain's front (the red buffer) at %lx; waiting to be killed",
+        hr, st.base, surf_ptr(front) - fb_lin);
+    if (ev) SetEvent(ev);
+    excl_pump_forever();
+}
+
+/* a second start: each call logged before the next, so that a hang shows
+ * where; the exit code is the number of the first call that failed, 0 all
+ * worked */
+static void exclkill_second(HWND wnd)
+{
+    LPDIRECTDRAW dd = NULL;
+    LPDIRECTDRAWSURFACE front = NULL;
+    DDSURFACEDESC sd;
+    HRESULT hr;
+    say("exclkill second (pid %08lx): DirectDrawCreate ...", GetCurrentProcessId());
+    hr = DirectDrawCreate(NULL, &dd, NULL);
+    say("exclkill second: DirectDrawCreate %08lx; SetCooperativeLevel(EXCLUSIVE | FULLSCREEN) ...", hr);
+    if (FAILED(hr)) ExitProcess(1);
+    hr = IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    say("exclkill second: SetCooperativeLevel %08lx; SetDisplayMode 640x480x16 ...", hr);
+    if (FAILED(hr)) ExitProcess(2);
+    hr = IDirectDraw_SetDisplayMode(dd, 640, 480, 16);
+    say("exclkill second: SetDisplayMode %08lx; CreateSurface (a flip chain) ...", hr);
+    if (FAILED(hr)) ExitProcess(3);
+    settle(wnd, TRUE);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX;
+    sd.dwBackBufferCount = 1;
+    hr = IDirectDraw_CreateSurface(dd, &sd, &front, NULL);
+    say("exclkill second: CreateSurface %08lx; Flip ...", hr);
+    if (FAILED(hr)) ExitProcess(4);
+    hr = IDirectDrawSurface_Flip(front, NULL, DDFLIP_WAIT);
+    say("exclkill second: Flip %08lx; Release, RestoreDisplayMode ...", hr);
+    IDirectDrawSurface_Release(front);
+    if (FAILED(hr)) ExitProcess(5);
+    hr = IDirectDraw_RestoreDisplayMode(dd);
+    say("exclkill second: RestoreDisplayMode %08lx; SetCooperativeLevel(NORMAL), Release ...", hr);
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+    IDirectDraw_Release(dd);
+    say("exclkill second: done");
+    ExitProcess(FAILED(hr) ? 6 : 0);
+}
+
+static BOOL excl_spawn(const char *arg, PROCESS_INFORMATION *pi)
+{
+    char self[MAX_PATH], cmd[MAX_PATH + 32];
+    STARTUPINFOA si;
+    GetModuleFileNameA(NULL, self, sizeof self);
+    wsprintfA(cmd, "\"%s\" %s", self, arg);
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    return CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, pi);
+}
+
+static void test_exclkill(void)
+{
+    PROCESS_INFORMATION pi;
+    struct nv50_scanout_status_out st;
+    HANDLE ev = CreateEventA(NULL, TRUE, FALSE, EXCL_EV);
+    DWORD w0, h0, b0, w1, h1, b1, base = desktop_offset(), t0, code, shown;
+    char what[300];
+    screen_mode(&w0, &h0, &b0);
+    say("exclkill: the desktop %lux%lux%lu, its base in VRAM %lx", w0, h0, b0, base);
+    ResetEvent(ev);
+    if (!excl_spawn("exclkill-child", &pi)) {
+        check(FALSE, "exclkill: CreateProcess of ddtest itself", (HRESULT)GetLastError());
+        return;
+    }
+    if (WaitForSingleObject(ev, 30000) != WAIT_OBJECT_0) {
+        check(FALSE, "exclkill: the child flipped within 30 s", 0);
+        TerminateProcess(pi.hProcess, 98);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return;
+    }
+    Sleep(3000);                        /* the chain on display long enough for a capture */
+    scan_status(&st);
+    shown = st.base;
+    check(shown != base, "exclkill: the child's flip chain is on display (not the desktop's base)", (HRESULT)shown);
+    t0 = GetTickCount();
+    TerminateProcess(pi.hProcess, 99);
+    WaitForSingleObject(pi.hProcess, 10000);
+    code = 0;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    say("exclkill: the child terminated (exit code %lu) %lu ms after TerminateProcess", code, GetTickCount() - t0);
+    t0 = GetTickCount();
+    do {
+        Sleep(100);
+        scan_status(&st);
+    } while (st.base != base && GetTickCount() - t0 < 5000);
+    wsprintfA(what, "exclkill: after the kill the display shows %lx (the desktop's base %lx, the dead chain's buffer %lx), "
+              "%lu ms after the child's end", st.base, base, shown, GetTickCount() - t0);
+    say("info: %s", what);
+    screen_mode(&w1, &h1, &b1);
+    say("info: exclkill: the desktop's mode after the kill %lux%lux%lu (before %lux%lux%lu)", w1, h1, b1, w0, h0, b0);
+    if (!excl_spawn("exclkill-second", &pi)) {
+        check(FALSE, "exclkill: CreateProcess of the second child", (HRESULT)GetLastError());
+    } else {
+        t0 = GetTickCount();
+        if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0) {
+            say("info: exclkill: the second start did not end within 30 s (its last line says where it stopped); "
+                "terminated");
+            TerminateProcess(pi.hProcess, 97);
+            WaitForSingleObject(pi.hProcess, 10000);
+        } else {
+            code = 0;
+            GetExitCodeProcess(pi.hProcess, &code);
+            say("info: exclkill: the second start ended after %lu ms, exit code %lu (0: every call worked, else the "
+                "number of the first that failed)", GetTickCount() - t0, code);
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    screen_mode(&w1, &h1, &b1);
+    if (w1 != w0 || h1 != h0 || b1 != b0) {
+        LONG r = ChangeDisplaySettingsA(NULL, 0);
+        say("exclkill: the desktop's mode put back (ChangeDisplaySettings(NULL, 0) %ld)", r);
+        Sleep(1000);
+        screen_mode(&w1, &h1, &b1);
+    }
+    wsprintfA(what, "exclkill: the desktop at its mode again: %lux%lux%lu", w1, h1, b1);
+    check(w1 == w0 && h1 == h0 && b1 == b0, what, 0);
+    scan_status(&st);
+    wsprintfA(what, "exclkill: the display shows the desktop's base %lx again (%lx)", base, st.base);
+    check(st.base == desktop_offset(), what, 0);
+    CloseHandle(ev);
+}
+
 static void test_modes(LPDIRECTDRAW dd, HWND wnd)
 {
     static const DWORD depths[3] = { 8, 16, 32 };
@@ -2689,6 +2902,7 @@ void __stdcall start(void)
     BOOL vsync = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "vsync") == 0;
     BOOL gdi16 = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "gdi16") == 0;
     BOOL reclaim = ends_with("reclaim"), rcl_exit = ends_with("reclaim-exit"), rcl_kill = ends_with("reclaim-kill");
+    BOOL exclkill = ends_with("exclkill"), excl_child = ends_with("exclkill-child"), excl_second = ends_with("exclkill-second");
     BOOL vlook = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "vlook8") == 0;
     DWORD look_bpp = vlook ? 8 : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "look8") == 0    ? 8
                      : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "look16") == 0 ? 16
@@ -2707,6 +2921,12 @@ void __stdcall start(void)
     RegisterClassA(&wc);
     wnd = CreateWindowExA(WS_EX_TOPMOST, "ddtest", "ddtest", WS_POPUP | WS_VISIBLE, 0, 0, 1, 1, NULL, NULL,
                           wc.hInstance, NULL);
+    if (excl_child) exclkill_child(wnd);       /* do not return */
+    if (excl_second) exclkill_second(wnd);
+    if (exclkill) {
+        test_exclkill();
+        goto out_nodd;
+    }
 
     hr = DirectDrawCreate(NULL, &dd, NULL);
     check(SUCCEEDED(hr), "DirectDrawCreate", hr);
@@ -2828,6 +3048,7 @@ out:
     settings_restore();
     if (dd2) IDirectDraw2_Release(dd2);
     if (dd) IDirectDraw_Release(dd);
+out_nodd:
     say("done, %d failure(s)", fails);
     DestroyWindow(wnd);
     InvalidateRect(NULL, NULL, TRUE);

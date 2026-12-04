@@ -1058,6 +1058,15 @@ static void sb_forget(DWORD ctx_id)
     sb_forget_ctx(&sba, ctx_id);
 }
 
+void d3d_decl_count(DWORD ctx_id, DWORD *decls, DWORD *sbs)
+{
+    DWORD i;
+    for (i = 0; i < MAX_DECL8; i++)
+        if (decl8[i].ctx == ctx_id) (*decls)++;
+    for (i = 0; i < SB_MAX; i++)
+        if (sba.e[i].live && sba.e[i].ctx == ctx_id) (*sbs)++;
+}
+
 /* Item 12: a DrawPrimitives2 of the context faulted while it recorded:
  * the block's last token may be half appended, and the END was in the
  * faulted batch (the D3D8 runtime sends a block whole, runtime.md section

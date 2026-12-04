@@ -11,6 +11,11 @@
  *   haltest kill [n]      n times (default 20) a kill child terminated 0
  *                         to 50 ms after it announced an iteration, while
  *                         a d3d8 child runs throughout; then a dd pass
+ *   haltest endtask [n]   n times (default 4) a `kill win` child held
+ *                         inside CreateSurfaceEx (LockHoldMs, set first),
+ *                         ended by Windows' End Task from the host's keys
+ *                         after the line "END TASK NOW"; a dd pass after
+ *                         each shows whether DirectDraw wedged
  *   haltest abandon [same]  LockTest bit 0: one CreateSurfaceEx returns
  *                         without leaving the HAL; then a dd child must
  *                         get in (after the 10 s takeover), or with
@@ -45,7 +50,8 @@
  *               quad textured with the newest (its colour encodes the
  *               loop count) drawn into a lockable target, the centre read
  *   sb8 k       D3D8 state blocks with the partner (haltest sb)
- *   kill        the tex7 loop, each iteration announced (log and event)
+ *   kill [win]  the tex7 loop, each iteration announced (log and event);
+ *               win: with a visible window of its own (endtask)
  *   abandon [same]  one DX7 texture with LockTest armed, then waits (or
  *               goes on for 10 iterations)
  *   mix [n]     one process: a d3d8 and a dd iteration in turn, n times
@@ -445,6 +451,26 @@ static BOOL tex7_once(LPDIRECTDRAW7 dd, DWORD i)
     }
     IDirectDrawSurface7_Release(t);
     return SUCCEEDED(hr);
+}
+
+/* `role kill win` (haltest endtask): a visible window with a title of
+ * its own, so that the Close Program dialog lists the child apart from
+ * the parent (both are "Haltest" without one); the tex7 loop pumps it only
+ * every 16 iterations, so with LockHoldMs Windows finds it not responding,
+ * as a game hung inside the HAL */
+#define ENDTASK_TITLE "zz endtask victim"
+static void victim_window(void)
+{
+    WNDCLASSA wc;
+    ZeroMemory(&wc, sizeof wc);
+    wc.lpfnWndProc = DefWindowProcA;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "haltest_victim";
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNSHADOW + 1);
+    RegisterClassA(&wc);
+    CreateWindowExA(0, "haltest_victim", ENDTASK_TITLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40, 320, 120, NULL, NULL,
+                    wc.hInstance, NULL);
+    pump();
 }
 
 static int role_tex7(BOOL announce)
@@ -935,6 +961,90 @@ static void sub_kill(DWORD n)
     CloseHandle(iter);
 }
 
+/* End Task of a program hung inside a HAL entry (RQ10 of the robustness
+ * pass, docs/ddi/runtime.md section 10): n times (default 4) a `kill win`
+ * child whose every CreateSurfaceEx stays inside the HAL LockHoldMs ms
+ * (the host sets 2000 first: `haltest set LockHoldMs 2000`; the parent's
+ * own D3D8 device makes the HAL read it), ended from outside by Windows'
+ * Close Program dialog (Ctrl+Alt+Del, End Task, and End Task again at "not
+ * responding": the host's keys, after the line "END TASK NOW"). After
+ * each a dd child of 50 iterations gets 60 s: whether DirectDraw's other
+ * clients still get in. A dd child that does not end stops the rounds:
+ * DirectDraw is wedged, which the line says (information: the runtime's).
+ * Then LockHoldMs 0 (read again) and, if nothing wedged, the leak check. */
+static void read_by_contextcreate(void);
+static BOOL wedged_exit;                /* DirectDraw wedged: no Release, no DLL detach at the end */
+
+static void sub_endtask(DWORD n)
+{
+    CHILD k, dd;
+    HANDLE iter = CreateEventA(NULL, FALSE, FALSE, EV_ITER);
+    struct nv50_bo_stats_out s0;
+    DWORD free0, code, i, t, hold = reg_get("LockHoldMs"), ended = 0;
+    BOOL have0, wedged = FALSE;
+    warm_up();
+    read_by_contextcreate();            /* the HAL reads LockHoldMs */
+    free0 = vid_free(parent_dd);
+    have0 = bo_stats(&s0);
+    say("endtask: %lu children in the tex7 loop, every CreateSurfaceEx held %lu ms (LockHoldMs), each to be ended by "
+        "End Task", n, hold);
+    check(hold >= 1000, "endtask: LockHoldMs %lu (set 2000 first)", hold);
+    ResetEvent(stop_ev);
+    for (i = 0; i < n && !wedged; i++) {
+        ResetEvent(iter);
+        if (!spawn(&k, "kill win")) break;
+        if (WaitForSingleObject(iter, 30000) != WAIT_OBJECT_0) {
+            check(FALSE, "endtask %lu: the child announced no iteration in 30 s", i);
+            SetEvent(stop_ev);
+            reap(&k, 30000);
+            ResetEvent(stop_ev);
+            continue;
+        }
+        Sleep(300);
+        say("endtask %lu: END TASK NOW: \"" ENDTASK_TITLE "\" (pid %08lx) is inside its CreateSurfaceEx", i,
+            k.pi.dwProcessId);
+        t = GetTickCount();
+        if (WaitForSingleObject(k.pi.hProcess, 300000) != WAIT_OBJECT_0) {
+            check(FALSE, "endtask %lu: the child was not ended within 300 s", i);
+            SetEvent(stop_ev);
+            reap(&k, 60000);
+            ResetEvent(stop_ev);
+            continue;
+        }
+        code = 0;
+        GetExitCodeProcess(k.pi.hProcess, &code);
+        CloseHandle(k.pi.hThread);
+        CloseHandle(k.pi.hProcess);
+        ended++;
+        say("endtask %lu: pid %08lx ended %lu ms after the line, exit code %08lx", i, k.pi.dwProcessId,
+            GetTickCount() - t, code);
+        Sleep(1000);
+        spawn(&dd, "dd 50");
+        if (WaitForSingleObject(dd.pi.hProcess, 60000) != WAIT_OBJECT_0) {
+            say("info: endtask %lu: DIRECTDRAW WEDGED: a dd child of 50 iterations (pid %08lx) did not end in 60 s "
+                "after End Task %lu; left running", i, dd.pi.dwProcessId, i + 1);
+            CloseHandle(dd.pi.hThread);
+            CloseHandle(dd.pi.hProcess);
+            wedged = TRUE;
+            break;
+        }
+        code = reap(&dd, 1000);
+        say("info: endtask %lu: a dd child of 50 iterations after End Task %lu: %lu failure(s)", i, i + 1, code);
+    }
+    check(ended == n || wedged, "endtask: %lu of %lu children ended from outside", ended, n);
+    reg_set("LockHoldMs", 0);
+    if (wedged) {
+        say("info: endtask: LockHoldMs 0 in the registry; DirectDraw wedged: no further DirectDraw call, no leak check, "
+            "this process ends with TerminateProcess (its DirectDraw object's Release and DDRAW.DLL's detach would wait "
+            "for good)");
+        wedged_exit = TRUE;
+        return;
+    }
+    read_by_contextcreate();            /* the HAL reads 0 */
+    leak_check("endtask", free0, &s0, have0);
+    CloseHandle(iter);
+}
+
 /* LockTest arms when the HAL reads bit 0 set after a read without it, at
  * ContextCreate (vxd.c): 0 and a D3D8 device of the parent's own (the
  * HAL reads 0), then LockTestPid = the child's pid, LockTest 1 and a
@@ -1395,7 +1505,10 @@ void WINAPI start(void)
         deadline = GetTickCount() + 30u * 60u * 1000u;  /* never more than 30 minutes */
         if (is(1, "dd")) code = role_dd(num(nargs > 2 ? args[2] : NULL, 0));
         else if (is(1, "tex7")) code = role_tex7(FALSE);
-        else if (is(1, "kill")) code = role_tex7(TRUE);
+        else if (is(1, "kill")) {
+            if (is(2, "win")) victim_window();
+            code = role_tex7(TRUE);
+        }
         else if (is(1, "d3d8")) code = role_d3d8(k);
         else if (is(1, "sb8")) code = role_sb8(k & 1);
         else if (is(1, "abandon")) code = role_abandon(is(2, "same"));
@@ -1415,6 +1528,7 @@ void WINAPI start(void)
         if (is(0, "stress")) sub_stress(num(nargs > 1 ? args[1] : NULL, 60), nargs > 2 ? args[2] : NULL);
         else if (is(0, "sb")) sub_sb();
         else if (is(0, "kill")) sub_kill(num(nargs > 1 ? args[1] : NULL, 20));
+        else if (is(0, "endtask")) sub_endtask(num(nargs > 1 ? args[1] : NULL, 4));
         else if (is(0, "abandon")) sub_abandon(is(1, "same"));
         else if (is(0, "fault") && is(1, "arm") && nargs >= 4)
             seh_arm(num(args[2], 0), num(args[3], 1), num(nargs > 4 ? args[4] : NULL, 0), num(nargs > 5 ? args[5] : NULL, 0),
@@ -1424,10 +1538,11 @@ void WINAPI start(void)
         else if (is(0, "fault") && nargs >= 3)
             sub_fault(num(args[1], 0), num(args[2], 1), num(nargs > 3 ? args[3] : NULL, 0), num(nargs > 4 ? args[4] : NULL, 0),
                       nargs > 5 ? args[5] : NULL);
-        else check(FALSE, "usage: haltest stress [s] | sb | kill [n] | abandon [same] | fault ENTRY KIND [AFTER [COUNT [ROLE]]] "
+        else check(FALSE, "usage: haltest stress [s] | sb | kill [n] | endtask [n] | abandon [same] | fault ENTRY KIND [AFTER [COUNT [ROLE]]] "
                           "| fault arm ENTRY KIND [AFTER [COUNT [PID]]] | fault all KIND | fault disarm | set NAME N | role ROLE ...");
-        if (parent_dd) IDirectDraw_Release(parent_dd);
+        if (parent_dd && !wedged_exit) IDirectDraw_Release(parent_dd);
     }
     say("done: %d failure(s)", fails);
+    if (wedged_exit) TerminateProcess(GetCurrentProcess(), fails ? 1 : 0);
     ExitProcess(fails ? 1 : 0);
 }

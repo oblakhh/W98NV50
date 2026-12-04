@@ -60,6 +60,7 @@ static struct {
     DWORD pid;                          /* the process whose heap holds `copy` (0: no copy) */
     DWORD rec, mem;                     /* our record of its video memory (1-based, 0: none) and that memory's
                                          * address: what DestroySurface finds it by (hown.h) */
+    DWORD key;                          /* the process instance whose CreateSurfaceEx made it: the census */
 } handles[MAX_HANDLES];
 static DWORD n_table_full;
 /* (ddlcl, handle) -> entry: an entry is linked while its handle is not 0
@@ -220,6 +221,7 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
     ctxs[i].id = next_id++;
     if (!next_id) next_id = 1;
     ctxs[i].pid = GetCurrentProcessId();
+    ctxs[i].key = hal_process_key();
     ctxs[i].dxif = dxif;
     ctxs[i].ddlcl = d->lpDDLcl;
     ctxs[i].rt_handle = rt && rt->lpSurfMore ? rt->lpSurfMore->dwSurfaceHandle : 0;
@@ -315,6 +317,22 @@ static DWORD ContextDestroyAll32_body(LPD3DHAL_CONTEXTDESTROYALLDATA d)
     hal_log("ContextDestroyAll: pid %lx, %lu contexts", d->dwPID, n);
     d->ddrval = DD_OK;
     return DDHAL_DRIVER_HANDLED;
+}
+
+/* The census (hal.h): the contexts of key with their declarations,
+ * shaders and state blocks, and the surface handles its CreateSurfaceEx
+ * calls made, added to r */
+void d3d_recs(DWORD key, struct hal_recs *r)
+{
+    DWORD i;
+    for (i = 0; i < MAX_CTX; i++)
+        if (ctxs[i].id && ctxs[i].key == key) {
+            r->ctxs++;
+            d3d_decl_count(ctxs[i].id, &r->decls, &r->sbs);
+            r->shaders += d3dsh_count(ctxs[i].id);
+        }
+    for (i = 0; i < MAX_HANDLES; i++)
+        if (handles[i].handle && handles[i].key == key) r->handles++;
 }
 
 /* ----------------------------------------------------- surface handles */
@@ -588,6 +606,7 @@ static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAW
     handles[freei].orig = s;
     handles[freei].copy = c;
     handles[freei].pid = c ? GetCurrentProcessId() : 0;
+    handles[freei].key = hal_process_key();
     handles[freei].rec = vid;
     handles[freei].mem = vid ? (DWORD)s->lpGbl->fpVidMem : 0;
     handles[freei].lcl = c ? &c->lcl : s;

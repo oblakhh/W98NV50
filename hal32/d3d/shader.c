@@ -93,3 +93,11 @@ void d3dsh_forget(DWORD ctx_id)
     for (i = 0; i < MAX_SH; i++)
         if (sh[i].ctx == ctx_id) sh[i].live = 0;
 }
+
+DWORD d3dsh_count(DWORD ctx_id)
+{
+    DWORD i, n = 0;
+    for (i = 0; i < MAX_SH; i++)
+        if (sh[i].live && sh[i].ctx == ctx_id) n++;
+    return n;
+}

@@ -61,11 +61,13 @@ const DWORD *d3dsh_pre(int i, DWORD *npre);               /* vs: its declaration
 BYTE *d3dsh_bad(int i);                                   /* set when it does not compile */
 void  d3dsh_delete(DWORD ctx_id, DWORD kind, DWORD handle);
 void  d3dsh_forget(DWORD ctx_id);
+DWORD d3dsh_count(DWORD ctx_id);         /* the census: its live shaders */
 
 /* context.c: contexts and DrawPrimitives2 surface handles */
 typedef struct {
     DWORD id;                           /* dwhContext, 0 = free slot */
     DWORD pid;
+    DWORD key;                          /* the process instance (hal_process_key): the census */
     DWORD dxif;                         /* the interface version ContextCreate passed in dwhContext */
     LPDDRAWI_DIRECTDRAW_LCL ddlcl;
     DWORD rt_handle, z_handle;          /* CreateSurfaceEx handles of the targets */
@@ -241,6 +243,7 @@ void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b);
 /* dp2.c: DrawPrimitives2 and the other per-context calls */
 DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d);
 void d3d_decl_forget(DWORD ctx_id);     /* D7: the context's vertex declarations and state blocks go */
+void d3d_decl_count(DWORD ctx_id, DWORD *decls, DWORD *sbs);     /* the census: its declarations and state blocks */
 DWORD WINAPI Clear2_32(LPD3DHAL_CLEAR2DATA d);
 DWORD WINAPI ValidateTextureStageState32(LPD3DHAL_VALIDATETEXTURESTAGESTATEDATA d);
 DWORD WINAPI SetRenderTarget32(LPD3DHAL_SETRENDERTARGETDATA d);

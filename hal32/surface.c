@@ -96,6 +96,21 @@ SURFREC *surf_of(LPDDRAWI_DDRAWSURFACE_GBL g)
     return NULL;
 }
 
+/* The census (hal.h): the records key made, added to r */
+void surf_recs(DWORD key, struct hal_recs *r)
+{
+    DWORD i;
+    for (i = 0; i < MAX_SURFACES; i++) {
+        const SURFREC *s = &surfs[i];
+        if (!s->handle || s->owner != key) continue;
+        r->surfs++;
+        if (s->window) r->window++;    /* the scanout window's, not in vid_used */
+        else r->kb += (s->size + 1023) >> 10;
+        if (s->sh_handle) r->shadows++;
+        if (s->tex_slot) r->textures++;
+    }
+}
+
 /* D7: the record (1-based index, 0: none) of the video memory at cpu, for
  * the DX8 runtime's CreateSurfaceEx locals, whose global is not the one
  * CreateSurface saw (d3d/context.c remember) */
@@ -358,6 +373,8 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     vxd_bo_own(out.handle);
     vxd_bo_own(zc);
     ZeroMemory(&surfs[i], sizeof surfs[i]);
+    surfs[i].owner = hal_process_key();
+    surfs[i].opid = GetCurrentProcessId();
     surfs[i].handle = out.handle;
     surfs[i].cpu = out.cpu_lin;
     surfs[i].gpu = out.gpu;
@@ -508,6 +525,8 @@ static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
         if (k == MAX_SURFACES) return DDERR_OUTOFVIDEOMEMORY;
         off = (s->ddsCaps.dwCaps & (DDSCAPS_PRIMARYSURFACE | DDSCAPS_FRONTBUFFER)) ? 0 : frame * slot++;
         ZeroMemory(&surfs[k], sizeof surfs[k]);
+        surfs[k].owner = hal_process_key();
+        surfs[k].opid = GetCurrentProcessId();
         surfs[k].handle = WINDOW_HANDLE;
         surfs[k].window = TRUE;
         surfs[k].win_off = off;

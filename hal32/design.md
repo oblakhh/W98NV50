@@ -106,6 +106,25 @@ Contents:
   DirectDraw's cleanup (DestroySurface, ContextDestroy,
   ContextDestroyAll); a late `BO_FREE` of a reclaimed BO logs `BO_FREE N:
   error 87` and frees nothing.
+- **The census.** Every SURFREC, context and surface handle keeps the key
+  of the process instance that made it (`hal_process_key`, the VxD slot's
+  cookie: Windows 98 gives the next process the same pid at once). At the
+  outermost entry the HAL looks, at most every 250 ms, for processes that
+  opened a VxD handle here and have ended (`hal_process_alive`), and a new
+  process that takes a dead one's pid or slot reports it too (`vxd.c`
+  `forget`). For each it logs `census: pid P (key K) has ended: ...` at
+  once, before the entry that found it runs (often DDHELP's cleanup of
+  it), and `... 5 s later: ...` at the first entry after that: its
+  surfaces, their video memory, flip chain buffers, shadows, textures,
+  contexts with their declarations, shaders and state blocks, and surface
+  handles. The census frees nothing. In the reference VM (2026-12-04)
+  nothing was left 5 s after `haltest kill 5`, `haltest abandon`, `ddtest
+  reclaim`, `d3dtest exitlive`, `gammatest crash`, `ddtest exclkill` and a
+  killed Motorhead whose DDHELP survived, while every process that died
+  inside a CreateSurfaceEx of a DX7 texture (`haltest kill` and `haltest
+  endtask` with LockHoldMs 2000, 27 deaths) left its four SURFRECs, 28 KB
+  of `vid_used`, for good: DirectDraw never completed that surface, so no
+  DestroySurface comes for it (the VxD reclaims the BOs).
 - **Attach and detach.** The DLL logs each `DLL_PROCESS_ATTACH` (pid,
   executable) and detach (who is left). On Win98 the one attach of a boot
   is DDHELP.EXE's: applications do not attach or detach, also not one

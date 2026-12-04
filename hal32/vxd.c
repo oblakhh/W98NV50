@@ -41,6 +41,7 @@ static struct {
     HANDLE h;
     volatile DWORD *mark;               /* in the opening process's private arena */
     DWORD cookie;
+    volatile LONG noted;                /* the census has this process's end (gone_note), once */
 } procs[MAX_PROCESSES];
 static volatile LONG cookies;
 u64 fb_gpu;
@@ -58,18 +59,23 @@ static BOOL owns(int i)
     return m[0] == procs[i].cookie && m[1] == procs[i].pid;
 }
 
-/* give slot i back if it is still live with pid (one thread wins) */
-static BOOL forget(int i, DWORD pid)
+static void gone_note(DWORD key, DWORD pid);
+
+/* give slot i back if it is still live with pid (one thread wins); gone:
+ * its process has ended, which the census notes if it has not yet */
+static BOOL forget(int i, DWORD pid, BOOL gone)
 {
     if (procs[i].pid != pid || !__sync_bool_compare_and_swap(&procs[i].state, SLOT_LIVE, SLOT_BUSY)) return FALSE;
     if (procs[i].pid != pid) {          /* taken and filled again meanwhile: not ours to give back */
         procs[i].state = SLOT_LIVE;
         return FALSE;
     }
+    if (gone && __sync_bool_compare_and_swap(&procs[i].noted, 0, 1)) gone_note(procs[i].cookie, pid);
     procs[i].pid = 0;
     procs[i].h = NULL;
     procs[i].mark = NULL;
     procs[i].cookie = 0;
+    procs[i].noted = 0;
     __asm__ volatile("" : : : "memory");
     procs[i].state = SLOT_FREE;
     return TRUE;
@@ -93,7 +99,7 @@ static void reclaim(void)
     for (i = 0; i < MAX_PROCESSES; i++) {
         DWORD pid = procs[i].pid;
         if (procs[i].state != SLOT_LIVE || hal_process_alive(pid)) continue;
-        if (forget(i, pid)) n++;
+        if (forget(i, pid, TRUE)) n++;
     }
     hal_log("VxD handles: %d slots of exited processes given back", n);
 }
@@ -119,7 +125,7 @@ static HANDLE vxd(void)
         if (procs[i].state != SLOT_LIVE || procs[i].pid != pid) continue;
         if (owns(i)) return procs[i].h;
         /* an exited process with the same id: its handle is not ours */
-        if (forget(i, pid))
+        if (forget(i, pid, TRUE))
             hal_log("VxD handle of an exited process %08lx dropped (slot %d)", pid, i);
     }
     if ((slot = claim()) < 0) {
@@ -172,6 +178,94 @@ DWORD hal_process_key(void)
     return pid;                         /* the VxD not reachable: the pid (reused, but better than nothing) */
 }
 
+/* ------------------------------------------------------------ the census
+ *
+ * What the HAL still holds of a process that has ended (hal32/design.md
+ * section 1, "The census"): its SURFRECs, flip chain buffers among them,
+ * contexts with their declarations, shaders and state blocks, and
+ * surface handles, counted by its key (the VxD slot's cookie: Windows 98
+ * gives the next process the same pid at once). A process counts once it
+ * opened its VxD handle here. Its end is found at the outermost entry
+ * after it (looked for at most every GONE_POLL_MS: OpenProcess per live
+ * slot), or when a new process takes its pid or a full table its slot
+ * (forget). One line at once, before the entry that found it runs (often
+ * DDHELP's cleanup of it), and one HAL_GONE_LATER_MS later, at the first
+ * entry after that time: what DirectDraw's cleanup left. Lines only;
+ * nothing is freed here. */
+#define GONE_MAX 16
+#define GONE_POLL_MS 250
+enum { GONE_FREE, GONE_BUSY, GONE_NOTED, GONE_FIRST };
+static struct {
+    volatile LONG state;
+    DWORD key, pid, t;
+} gone[GONE_MAX];
+static volatile LONG gone_waiting, gone_lost;
+static DWORD gone_poll_t;
+
+/* without the lock (vxd() runs from hal_log too): a slot claimed with a
+ * compare-exchange, filled, then NOTED */
+static void gone_note(DWORD key, DWORD pid)
+{
+    int i;
+    if (!key) return;
+    for (i = 0; i < GONE_MAX; i++)
+        if (gone[i].state == GONE_FREE && __sync_bool_compare_and_swap(&gone[i].state, GONE_FREE, GONE_BUSY)) {
+            gone[i].key = key;
+            gone[i].pid = pid;
+            gone[i].t = GetTickCount();
+            __asm__ volatile("" : : : "memory");
+            gone[i].state = GONE_NOTED;
+            __sync_add_and_fetch(&gone_waiting, 1);
+            return;
+        }
+    __sync_add_and_fetch(&gone_lost, 1);
+}
+
+static void gone_line(int i, const char *when)
+{
+    struct hal_recs r;
+    DWORD any;
+    ZeroMemory(&r, sizeof r);
+    surf_recs(gone[i].key, &r);
+    d3d_recs(gone[i].key, &r);
+    any = r.surfs | r.ctxs | r.handles;
+    hal_log("census: pid %lx (key %08lx) %s: %lu surface(s), %lu KB of video memory, %lu flip chain buffer(s), "
+            "%lu shadow(s), %lu texture(s); %lu context(s) with %lu declaration(s), %lu shader(s), %lu state block(s); "
+            "%lu surface handle(s)%s",
+            gone[i].pid, gone[i].key, when, r.surfs, r.kb, r.window, r.shadows, r.textures, r.ctxs, r.decls, r.shaders,
+            r.sbs, r.handles, any ? "" : ": nothing left");
+}
+
+void hal_gone_poll(void)
+{
+    DWORD now = GetTickCount();
+    int i;
+    if (now - gone_poll_t >= GONE_POLL_MS) {
+        gone_poll_t = now;
+        for (i = 0; i < MAX_PROCESSES; i++) {
+            DWORD pid = procs[i].pid, key = procs[i].cookie;
+            if (procs[i].state != SLOT_LIVE || procs[i].noted || !key || hal_process_alive(pid)) continue;
+            if (__sync_bool_compare_and_swap(&procs[i].noted, 0, 1) && procs[i].cookie == key) gone_note(key, pid);
+        }
+    }
+    if (gone_lost) {
+        hal_log("census: %ld process end(s) not counted (more than %d at once)", (long)gone_lost, GONE_MAX);
+        gone_lost = 0;
+    }
+    if (!gone_waiting) return;
+    for (i = 0; i < GONE_MAX; i++) {
+        if (gone[i].state == GONE_NOTED) {
+            gone_line(i, "has ended");
+            gone[i].t = now;
+            gone[i].state = GONE_FIRST;
+        } else if (gone[i].state == GONE_FIRST && now - gone[i].t >= HAL_GONE_LATER_MS) {
+            gone_line(i, "5 s later");
+            gone[i].state = GONE_FREE;
+            __sync_sub_and_fetch(&gone_waiting, 1);
+        }
+    }
+}
+
 void vxd_close(void)
 {
     DWORD pid = GetCurrentProcessId();
@@ -180,7 +274,7 @@ void vxd_close(void)
         if (procs[i].state == SLOT_LIVE && procs[i].pid == pid && owns(i)) {   /* opened by this process */
             HANDLE h = procs[i].h;
             volatile DWORD *m = procs[i].mark;
-            if (!forget(i, pid)) continue;
+            if (!forget(i, pid, FALSE)) continue;
             CloseHandle(h);
             VirtualFree((LPVOID)m, 0, MEM_RELEASE);
         }
@@ -615,6 +709,7 @@ void hal_enter_flags(const char *what, DWORD *save, DWORD flags)
         switches++;
         last_pid = me;
     }
+    if (save[0] & SV_OUTER) hal_gone_poll();   /* the census: processes that have ended */
     if (prof_on) prof_enter_();         /* PROF_ENTRY retags it for the entries counted apart */
     /* vsync off: a start waiting for the display's take point; not in
      * Flip, which writes the newer target itself */
