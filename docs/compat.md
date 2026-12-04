@@ -517,12 +517,20 @@ the option screen and no such driver mode the game says "Display mode
 not available" until it is set back. The cars' look is the game's own
 CarShading option (Reflection in the installed file).
 
-**Quit through its menus** (Esc, Quit to menu, Esc, Yes). A killed game
-leaves GDI at its mode and the next start hangs without a window
-(runtime.md §2). Its menus read DirectInput: `keybd_event` keys do nothing
-there, QEMU's `sendkey` and rcinput.vxd's keys work (the VxD's Down moves
-the selection, 2026-11-13); the menus swallow a key during their
-transition animations.
+**Quit through its menus** (Esc, Quit to menu, Esc, Yes), or end it with
+`rcremote kill` (WM_CLOSE: the game exits by itself and DirectDraw puts
+the desktop's mode back). Killed with a plain TerminateProcess at a
+16-bit screen of its intro, DDHELP cleans up after it and the desktop
+comes back at its mode. Killed in its 8-bit main menu, DDHELP is gone
+right after it (three times of three, why is not known): the desktop
+stays at 640x480x8 with the game's palette and the screen on the game's
+last frame (runtime.md §2). The next start runs
+either way (five starts, the reference VM, 2026-12-04). Its menus read
+DirectInput: `keybd_event` keys do nothing there, QEMU's `sendkey` and
+rcinput.vxd's keys work (the VxD's Down moves the selection, 2026-11-13).
+The menus swallow a key during their transition animations, and Esc in
+the main menu opens "Exit to windows" with "No way" chosen, which Left,
+Right, Up, Down and Y sent by `sendkey` did not change (2026-12-04).
 
 ### "Crashed the VM on load" (ours, fixed 2026-11-10)
 

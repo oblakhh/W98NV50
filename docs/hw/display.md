@@ -1554,6 +1554,7 @@ the quiesce at shutdown, below.)
   | what a shut down leaves, read before the next option ROM | 0x140 1, 0x1708/0x170c `80000422`/`80000420` | 0x140 0, both BARs 0; 0x610200 `0d07001b`, 0x6194e8 `803`, head 0 800x525 as before |
   | a normal start after a shut down | desktop after 29 s | desktop after 29 s, 6 interrupts; the shut down powers off in 23 s |
   | a restart through the remote agent | (the next load finds the enable armed and the BARs in VM mode) | quiesced at message 17, desktop back after 54 s, no warning |
+  | Start > Shut Down > "Restart in MS-DOS mode", then `exit` at the prompt (2026-12-04) | | messages 04 and 05 as at a shut down, quiesced at 05 (0x140 0, BARs 0 read at the prompt through QEMU's monitor), Windows and nv50.drv back 41 s after `exit`, no warning |
 
   A session that ends normally does not leave the trap set, and a read
   through BAR1/BAR3 after the next POST finds them linear (1024 of 1024

@@ -235,6 +235,21 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   `gltest swap`'s cases (the reference VM, card B, 2026-12-03). Closes
   when: both pass in the reference VM with `NativeDisplay=0`. Evidence:
   `docs/ddi/runtime.md` 15a.
+- **"Restart in MS-DOS mode" shows no picture in the reference VM.** At
+  the DOS prompt after Start > Shut Down > "Restart in MS-DOS mode" the
+  capture device saw no signal from the card in four captures over a
+  minute, while DOS ran (the CPU in real mode at BIOS and DOS code) and
+  `exit` brought Windows back. Through QEMU's monitor head 0's timing read
+  800x525 on SOR0 (0x610afc `020d0320`, 0x610b70 `00003101`) and the core
+  channel the VBIOS's (0x610200 `0d07001b`, 0x6194e8 `803`), as after a
+  shut down (the reference VM, 2026-12-04). A full-screen DOS box's
+  prompt shows on the same capture. The kit guide's update path
+  (`install/BAREMETAL.md` 9) uses that mode. Whether a PC's screen shows
+  the prompt, and what the VBIOS's text mode set does after nv50.drv's
+  release at Windows' exit, is not known. Closes when: the test PC shows
+  the prompt, or the reason is found and the release changed. Evidence:
+  `docs/hw/display.md` "What survives the VM's POST" (the quiesce at that
+  exit).
 - **To verify: a DOS box started full screen by a PIF.** Graphics-mode
   DOS programs and Alt+Enter work; a PIF set to full screen is untried.
   Closes when: one run in the reference VM or on the test PC is in
@@ -250,11 +265,12 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   minutes.** A session that ends normally leaves nothing armed; after a
   killed QEMU or Linux tool with a source pending, Windows crawls
   through the interrupt storm from VPICD's start until the VxD's open
-  unarms it (263 s in the reference VM). Ending it earlier needs the
-  unarm in a static VxD's Sys_Critical_Init; untried: "Restart in
-  MS-DOS mode" and the test PC (a PC's reset clears the card). Closes
-  when: the unarm moves earlier, or the case is judged VM-only.
-  Evidence: `docs/hw/display.md` "What survives the VM's POST".
+  unarms it (263 s in the reference VM). "Restart in MS-DOS mode"
+  quiesces as a shut down does. Ending it earlier needs the unarm in a
+  static VxD's Sys_Critical_Init. Untried: the test PC (a PC's reset
+  clears the card). Closes when: the unarm moves earlier, or the case is
+  judged VM-only. Evidence: `docs/hw/display.md` "What survives the VM's
+  POST".
 - Columns written into the VBE framebuffer stay at 96 ns a byte even
   with write-combining: that is roadmap item 4, the shadow framebuffer
   (`docs/plans/shadowfb-plan.md`), not an item here.
@@ -378,13 +394,13 @@ Procedures for the display tests are in `docs/testing.md` 3.5
 - **To verify: a stack overflow inside the HAL** is not tested: whether
   Windows 98 dispatches it to the fault frame at all. Closes when: a
   `sehtest` case shows it. Evidence: `hal32/design.md` 4.
-- **The HAL's own records of a process nobody cleans up after**: its
-  SURFRECs, `vid_used`, contexts, state blocks, vertex declarations and
-  shader tokens stay until the table or arena is full (the VxD reclaims
-  the buffer objects). Exact reclaim would need the clients' emitted
-  fences in the core. Closes when: the HAL reclaims by process (for
-  instance at the next entry after `hal_process_alive` fails), or it is
-  decided against. Evidence: `hal32/design.md` 1.
+- **The HAL's own records of a process nobody cleans up after**: the
+  census found one case, a process that dies inside the CreateSurfaceEx
+  of a DX7 texture, which leaves the texture's SURFRECs and their
+  `vid_used` for good (28 KB a death, while the VxD reclaims the buffer
+  objects). After DDHELP's cleanup nothing else stays. Closes when: the
+  HAL frees what an ended process left. Evidence: `hal32/design.md` 1
+  "The census".
 - **GDI drawing the shadow's check does not see**: drawing that goes to
   the DIB engine without nv50.drv's BitBlt and ExtTextOut (Output,
   StretchBlt, StretchDIBits, a stretched wallpaper) is not counted, so
@@ -708,25 +724,11 @@ known of each is there and in `docs/ddi/runtime.md`.
   run; whether a mode change or exclusive mode brings it is not known.
   Closes when: ddtest's exclusive-mode and mode-change cases are counted
   against the log. Evidence: `docs/ddi/runtime.md` 2.
-- **To verify: what serialises the HAL's entries across processes.**
-  Entries without the Win16 lock never overlap (`haltest stress`,
-  2026-11-14); DirectDraw's own cross-process critical section is the
-  presumed cause. Closes when: DDRAW.DLL's entry stubs are read in a
-  disassembly, or a held lock is observed. Evidence:
-  `docs/ddi/runtime.md` 5.
 - **The Win16-lock census of games.** Which entries a DX7 and a DX8
   game send without the Win16 lock (3DMark2001 SE's are recorded);
   GetFlipStatus and DllMain are not counted. Needs hands on the
   keyboard. Closes when: `LockCensus` 1 over one DX7 and one DX8 game of
   `tests/games.md`, the counts in `docs/ddi/runtime.md` 5.
-- **TerminateProcess inside DirectDraw wedges DDRAW.DLL's other
-  clients.** After two to four kills of a DX7 process inside
-  CreateSurfaceEx the next DX7 or DirectDraw process stops inside
-  DirectDraw for good (the HAL sees no entry), while a D3D8 process goes
-  on; the HAL's part is right. Open: whether the runtime leaves its
-  cross-process lock owned, and whether End Task of a hung game does the
-  same. Closes when: `haltest kill` with End Task, and a look at
-  DDRAW.DLL's lock after a kill. Evidence: `docs/ddi/runtime.md` 10.
 - **MTRR.VXD refuses write-combining** in the reference VM (BAR1,
   STATUS_NOT_SUPPORTED c00000bb) and on the test PC for the VBE
   framebuffer in BAR3 (c0000001), though it takes BAR1 on the test PC;
@@ -800,14 +802,13 @@ known of each is there and in `docs/ddi/runtime.md`.
   SDK's full reference rasterizer installed in a guest, or Windows XP
   with NVIDIA's driver) is compared in `docs/compat.md` "DirectX 8.1
   SDK: Direct3D samples", or dropped.
-- **Motorhead after a kill.** A killed game (End Task, a terminate)
-  leaves the desktop at the game's mode, and the next start of the game
-  hangs; quitting through its menus is clean. Whether the hang is the
-  game's or DirectDraw's state after the kill (the item "TerminateProcess
-  inside DirectDraw" under "Windows runtime") is not looked at. Closes
-  when: the hang is traced (the log of the second start) and fixed or
-  recorded as the runtime's. Evidence: `docs/compat.md` "Motorhead";
-  `RELEASE-NOTES.md` "Known issues".
+- **Motorhead after a kill.** Killed in its 8-bit main menu, DDHELP is
+  gone right after it and nothing cleans up: the desktop stays at the
+  game's 640x480x8 and the screen on its last frame. Killed elsewhere,
+  DDHELP's cleanup brings the desktop back. The next start runs either
+  way. Closes when: the display shows the desktop after such a kill, the
+  mode recorded as the runtime's. Evidence: `docs/compat.md` "Motorhead";
+  `docs/ddi/runtime.md` 2.
 - **DOS games on the games disk**: Duke Nukem 3D is measured, Doom and
   Doom II are played by hand (`docs/compat.md`). Closes
   when: the others are tried in a full-screen DOS box and recorded in

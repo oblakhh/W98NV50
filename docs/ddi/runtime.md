@@ -176,17 +176,32 @@ in the repository):
   (`DDHAL_CB32_CREATEPALETTE`, `DDHAL_SURFCB32_SETPALETTE`,
   `DDHAL_PALCB32_SETENTRIES`/`DESTROYPALETTE`) is ever called, with or
   without `DDCAPS_PALETTE`/`DDSCAPS_PALETTE` (ddtest, 2026-11-02).
-- **A killed full-screen DirectDraw application leaves things behind.**
-  Win9x runs no `DLL_PROCESS_DETACH` for a terminated process, so
-  DirectDraw neither restores the desktop's mode nor gives up exclusive
-  mode: after `TerminateProcess` the desktop stayed in the game's mode and
-  the next start of the game hung without a window (2026-11-13,
-  Motorhead). The scanout stays on the flip chain's back buffer: GDI is
-  alive underneath (screenshots through GDI show the desktop, the Start
-  menu works blind) but the monitor keeps the game's last frame until the
-  next mode set, and the first key after the kill is swallowed
-  (2026-11-12). `tools/remote` `kill` therefore posts `WM_CLOSE` first and
-  restores the mode with `ChangeDisplaySettings(NULL, 0)`.
+- **DDHELP cleans up after a killed full-screen DirectDraw application,
+  unless it ends with it.** Win9x runs no `DLL_PROCESS_DETACH` for a
+  terminated process. DDHELP does the work instead: after a plain
+  `TerminateProcess` of a program in exclusive mode at 640x480x16 with its
+  flip chain's second buffer on display (`ddtest exclkill`), DDHELP's
+  process flipped back to GDI's surface (a Flip to offset 0), destroyed
+  the chain through the HAL's DestroySurface (`flip chain destroyed`, the
+  HAL's `flip_reset`), called DestroyDDLocal and set the desktop's mode
+  again, the desktop's base on display 101 ms after the end. A second
+  start then got exclusive mode, the mode, a chain and a Flip without an
+  error. Motorhead killed the same way at a 16-bit screen of its intro got
+  the same cleanup. Killed in its 8-bit main menu (640x480x8), DDHELP was
+  gone from the process list right after Motorhead, three times of three
+  (with and without rcremote's mode restore, also when DDHELP was not the
+  game's child, for a reason not known): no DLL detach, so the HAL's DLL went
+  with it, and no cleanup came. The desktop then stays at the game's mode with
+  its palette, GDI draws underneath (screenshots through GDI show the
+  desktop) and the monitor keeps the game's last frame. The next start
+  of the game starts a new DDHELP, which loads the HAL afresh, and runs
+  (five starts, two right after a plain TerminateProcess, the reference
+  VM, 2026-12-04). The hang of a second start seen on 2026-11-13 did not
+  come back. A flip chain lives in the scanout window, not in a buffer
+  object (`hal32/design.md` section 7), so the VxD's reclaim of a dead
+  process never finds the shown memory among its BOs. `tools/remote`
+  `kill` posts `WM_CLOSE` first and restores the mode with
+  `ChangeDisplaySettings(NULL, 0)` (`--keep-mode`: not).
 - **Windows' idle monitor power-off** reaches the DRV as `SwitchToBgnd`
   (black screen, backlight on); a key press brings `SwitchToFgnd`, a mode
   set and a repaint (2026-11-02, during Dink Smallwood).
@@ -491,10 +506,11 @@ What the software emulation does, as ddtest measured it against the HAL
   without the hold 13813, 12116 and 23470 in 20 s). Without the hold, 20 s
   with 42332 CreateSurfaceEx without the Win16 lock: no overlap either.
   Something besides the Win16 lock serialises the callbacks across
-  processes; DirectDraw's own cross-process critical section is the
-  likely one (what `hal32/hal.h` assumed), not verified. Two processes
-  inside the HAL at once cannot be forced through the runtime from these
-  programs.
+  processes: DirectDraw's own critical section, which DDRAW.DLL's entries
+  take and which was held at every read while processes stayed inside
+  CreateSurfaceEx (section 10, "DDRAW.DLL's lock is one critical section
+  in its shared data"). Two processes inside the HAL at once cannot be
+  forced through the runtime from these programs.
 - **DDERR_SURFACEBUSY from Blt and Lock while another process holds a
   video-memory lock**: a DirectDraw process blitting 64x64 surfaces beside
   a D3D8 process that locks its render target after every draw got
@@ -939,13 +955,39 @@ arrived (questions-settled.md 10).
   stayed right), and nvagent's `kill --hard` from the host one more,
   taken over by DDHELP's DestroyDDLocal, `ddtest desktop` 0 failures
   after it.
-- **TerminateProcess inside DirectDraw calls wedges DDRAW.DLL's other
-  clients**: after two to four such kills, the next DX7 process and a
-  DirectDraw (IDirectDraw) process stopped inside DirectDraw for good
-  (no HAL entry of theirs reached the HAL, no lock line), while the D3D8
-  process beside them went on; with the HAL lock off (LockOff 1) it came
-  after two kills, with it after four (2026-11-14). The runtime's, not
-  the HAL's; a reboot clears it.
+- **DDRAW.DLL's lock is one critical section in its shared data.**
+  DDRAW.DLL 4.9.0.904 (image base 0xBAAA0000, its `.data` shared) makes
+  three critical sections global at its first process's attach
+  (`ReinitializeCriticalSection`, then KERNEL32's
+  `MakeCriticalSectionGlobal`): DirectDrawCSect at 0xBAAF8370 (the
+  pointer to it at 0xBAAFD7FC) and two at 0xBAAFD7E0 and 0xBAAFD7C0. 201
+  of the 223 direct `EnterCriticalSection` calls in the DLL take
+  DirectDrawCSect, and the entries take the Win16 lock beside it through
+  KERNEL32's ordinals 97 and 98 on the pointer ordinal 93 gives
+  (disassembly, 2026-12-04). KERNEL32's `EnterCriticalSection` follows the
+  section's second DWORD to a shared object, decrements its DWORD at
+  +0x10 and, when that does not reach 0 and the owner at +8 (a ring-0
+  thread pointer) is not the caller, waits through VWIN32 (002A001Dh).
+  The entry count is at +4, and `LeaveCriticalSection` wakes a waiter
+  through 002A001Eh. Read through QEMU's monitor while `haltest kill 20`
+  ran with LockHoldMs 2000 (400 reads, 0.5 s apart): an owner at every
+  read, mostly one thread at a count of 1 or 2 for the whole run (the
+  D3D8 child that ran throughout, each of its CreateSurfaceEx kept 2 s
+  inside the HAL), now and then another, the DWORD at +0x10 at -1 to -3.
+  After the run no owner, and the next DirectDraw program ran.
+- **A thread killed inside the HAL leaves DirectDraw usable** (the
+  reference VM, 2026-12-04): 19 TerminateProcess of DX7 texture makers
+  inside CreateSurfaceEx (`haltest kill 5` and `kill 20`, LockHoldMs 2000)
+  and 4 End Tasks of one hung there (`haltest endtask`: Ctrl+Alt+Del,
+  End Task, End Task again at "This program is not responding") were each
+  taken over by the next entry at once, and a DirectDraw child after
+  each End Task and after the kills, and `ddtest desktop` afterwards, ran
+  without a failure. On 2026-11-14, with an earlier build, two to four
+  such kills had left the next DX7 or DirectDraw process stopped inside
+  DirectDraw for good while a D3D8 process went on. That did not come
+  back. What each death leaves in the HAL is in `hal32/design.md`
+  section 1 ("The census"): the four SURFRECs of the texture whose
+  creation it died in.
 - **`wvsprintf` writes up to 1024 characters without a bound**: a
   280-character log line overflowed a 256-byte stack buffer and the guest
   CPU looped on a page fault in ring 0 with a constant CR2 (3DMark2001
