@@ -410,16 +410,6 @@ Procedures for the display tests are in `docs/testing.md` 3.5
   info line); the VBE path could write it at once. Closes when: a game
   shows a frame of latency, a missed start or a stuck frame that
   matters, or dropped. Evidence: `hal32/design.md` 7.
-- **A ramp set through GDI is lost at a mode set** (every native mode
-  set loads the identity), also when the program that set it holds
-  video buffers and changes the mode with `ChangeDisplaySettings` (an
-  OpenGL game), until it sets it again. The VBE path has no gamma by
-  design. A Direct3D 8 Reset keeps the ramp already (d3d8 sends it
-  again), and DirectDraw's `SetDisplayMode` puts the identity back by
-  its own rule (`docs/ddi/runtime.md` 11). Closes when: the ramp
-  survives a mode set while its program holds buffers (rule K2,
-  `docs/plans/robustness-plan.md` section 4). Evidence:
-  `hal32/design.md` 9; `drv16/design.md` 10.
 - **To verify: CPU copies onto GDI's screen and the software cursor.**
   The HAL's system-to-video SRCCOPY with a clip list does not exclude
   the software cursor (the VBE path only; the native path has the

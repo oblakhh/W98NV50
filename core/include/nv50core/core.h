@@ -286,6 +286,7 @@ struct nv50_core {
     u32 reclaimed, reclaimed_kb;    /* orphans freed since open */
     u32 n_chan_orphans;             /* channels with orphan set (owner.c) */
     u32 chans_reclaimed;            /* orphan channels destroyed since open */
+    u32 gamma_pid;                  /* the gamma rule (owner.c): the process whose ramp is on and kept, 0 none */
     struct nv50_chan chans[NV50_MAX_CHANNELS];
 
     /* screen.c: the desktop as nv50.drv reports it (api.h SCREEN_SET) and
@@ -494,6 +495,24 @@ u32  nv50_owner_disown_all(struct nv50_core *c, u32 owner);     /* its BOs and c
 /* what the owner holds now: its BOs (not orphans, not freed and waiting
  * for a fence) plus its channels; *kb (may be NULL) the BOs' size */
 u32  nv50_owner_held(struct nv50_core *c, u32 owner, u32 *kb);
+/* The gamma rule (docs/plans/robustness-plan.md section 4, rule K2): a
+ * ramp set by a process that holds buffers or channels then is kept
+ * across every native mode set while that process holds them; when it
+ * ends or gives up the last one the identity goes back at once. A ramp
+ * set by a process that holds nothing (pid 0: not known) goes at the next
+ * mode set, as without the rule. The release to the VBIOS, a give-up and
+ * the VBE path load the identity whatever the rule says.
+ *   gamma_set_by: GAMMA_SET from `pid`, the setter recorded;
+ *   gamma_mode_set_keep: before every MODE_SET, arms the native set's
+ *     keep (disp/native.c) when the setter holds something now;
+ *   gamma_owner_gone: the setter is dead_pid (its death) or, dead_pid 0,
+ *     holds nothing now (after a free): the rule says the identity;
+ *   gamma_owner_end: the setter forgotten and, with reset, the identity
+ *     back (without: the VxD's test switch GammaDeathReset 0). */
+int     nv50_gamma_set_by(struct nv50_core *c, const struct nv50_gamma *in, u32 pid);
+nv_bool nv50_gamma_mode_set_keep(struct nv50_core *c);
+nv_bool nv50_gamma_owner_gone(struct nv50_core *c, u32 dead_pid);
+void    nv50_gamma_owner_end(struct nv50_core *c, nv_bool reset, const char *why);
 void nv50_owner_reap(struct nv50_core *c);          /* free the orphans if nothing can use them now */
 void nv50_bo_stats(struct nv50_core *c, struct nv50_bo_stats_out *out);    /* reaps first */
 /* fifo.c: nothing queued on any channel (each fetched and drained) and

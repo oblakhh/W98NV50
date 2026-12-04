@@ -1277,10 +1277,11 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     u32 prim, hz, why, scale, outps, sec_why, shz = 0, i, attempt, rung, step, used;
     u64 size;
     int r;
-    nv_bool retry, safe;
+    nv_bool retry, safe, keep = n && n->gamma_keep;
     char whys[160];
 
     os_memset(out, 0, sizeof *out);
+    if (n) n->gamma_keep = NV_FALSE;    /* armed for this request only (owner.c's rule arms it before each) */
     if (!nv50_native_settable(c)) {
         os_err("native: mode set while the native path is %s%s", n ? state_name(n->state) : "not probed",
                !n || n->state != NV50_DISPS_FAILED || !n->gave_up ? "" :
@@ -1464,8 +1465,10 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
         step = STEP_SET;
         n->ident_on = NV_FALSE;             /* the mode set shows the desktop again (its pictures are freed after it) */
         /* the identity: its methods (the LUT off at 16/32 bpp, the palette
-         * alone at 8) go with the mode */
-        gamma_forget(n, "mode set");
+         * alone at 8) go with the mode. A ramp kept (the gamma rule, its
+         * program holds buffers) stays in the state and is loaded with one
+         * more UPDATE once the mode is up; the safe set takes none. */
+        if (!keep || safe) gamma_forget(n, "mode set");
         if (m.bpp == 8) {
             nv_bool had = n->lut != NULL;
             if ((r = lut_ensure(c, n)) != NV50_OK) {
@@ -1562,6 +1565,12 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     n->gave_up = 0;
     n->sets++;
     if (n->hwcur.enable && n->curs_pos_known) curs_points(c, n);
+    if (keep && n->gamma_on) {
+        n->gamma_kept++;
+        os_info("native: gamma: the ramp is kept across mode set %u: loaded into the %u bpp mode's LUT (%u kept)", in->id,
+                m.bpp, n->gamma_kept);
+        if (lut_show(c, n, "gamma kept") != NV50_OK) gamma_forget(n, "its LUT push failed");
+    }
 
     out->fb_offset = (u32)fb.vram_offset;
     out->fb_pitch = fb.pitch;
@@ -1832,6 +1841,16 @@ void nv50_native_gamma_reset(struct nv50_core *c, const char *why)
     gamma_forget(n, why);
     if (!nv50_native_up(c) || (n->cur.bpp == 8 && !n->lut)) return;
     lut_show(c, n, "gamma reset");          /* 16/32 bpp: the LUT off; 8 bpp: the palette alone */
+}
+
+void nv50_native_gamma_keep(struct nv50_core *c, nv_bool keep)
+{
+    if (c->native) c->native->gamma_keep = keep;
+}
+
+nv_bool nv50_native_gamma_is_on(struct nv50_core *c)
+{
+    return c->native && nv50_native_up(c) && c->native->gamma_on;
 }
 
 /* ---------------------------------------------------------------- identify (API 9) */

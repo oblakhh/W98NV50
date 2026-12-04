@@ -16,6 +16,13 @@
  *                      Reset to the same 640x480 and to 800x600
  *   gammatest d3drelease  a full-screen Direct3D 8 device at the desktop's own
  *                      mode released with a ramp set, the process alive
+ *   gammatest gdimode  a ramp set through GDI by a program with an OpenGL
+ *                      context current, ChangeDisplaySettings to 800x600 and
+ *                      back, then the context deleted (the gamma rule, below)
+ *   gammatest gdiloader  a child without video memory sets a ramp through GDI
+ *                      and exits; then a mode change
+ *   gammatest gdiexit  a child with an OpenGL context sets a ramp through GDI
+ *                      and exits without putting it back
  *   gammatest hold     GDI: the half ramp for 20 s (a long look on the capture card)
  *
  * Every API step: the ramp is set, read back through the API's own Get
@@ -34,13 +41,18 @@
  * restoring the ramp is reported ("after release ...",
  * docs/ddi/questions-settled.md 26), not judged.
  *
- * ddmode, d3dreset and d3drelease (the robustness plan's gamma probe,
- * RQ13 and RQ14): what the ramp is after a mode change, a Reset or a
- * Release, through the API's Get and through the VxD, reported as "info"
- * lines with a HOLD for the capture card each; which GAMMA_SET and
- * MODE_SET requests arrived, in which order and from which process, is in
- * the VxD's log ("gamma: GAMMA_SET ...", "ioctl: MODE_SET"). The program's
- * own pid is logged at the start for that log's process names.
+ * ddmode, d3dreset and d3drelease: the ramp after a mode change, a Reset
+ * or a Release, through the API's Get and through the VxD, with a HOLD for
+ * the capture card each (docs/ddi/runtime.md 11 has what the runtimes send
+ * then: DirectDraw's SetDisplayMode the identity, d3d8's Reset the ramp
+ * again, its Release the identity). gdimode, gdiloader and gdiexit: the
+ * gamma rule (core/owner.c, the robustness plan's K2): a ramp set by a
+ * program that holds video memory stays across mode sets while it holds
+ * it and goes when the program ends or gives up its last buffer; one set
+ * by a program that holds none stays until the next mode change. Which
+ * GAMMA_SET and MODE_SET requests arrived, in which order and from which
+ * process, is in the VxD's log ("gamma: ..."); the program's own pid is
+ * logged at the start for that log's process names.
  *
  * The caps (DDCAPS2_PRIMARYGAMMA, D3DCAPS2_FULLSCREENGAMMA) are logged;
  * an API refusing a ramp without its cap is a "skip", with the cap a FAIL.
@@ -749,9 +761,18 @@ static void ddmode_test(void)
         dd_unchain(&prim, &gc);
         say("%s: a new chain at %lux%lux%lu", api, modes[m][0], modes[m][1], modes[m][2]);
         if (!dd_chain(dd, modes[m][0], modes[m][1], &prim, &gc, api)) goto out;
-        on = vxd_report(api, "on the new chain", dd_api_ramp(gc, &got));
+        {
+            const struct ramp *ar = dd_api_ramp(gc, &got);
+            on = vxd_report(api, "on the new chain", ar);
+            /* DirectDraw's own rule: its SetDisplayMode sends the identity
+             * after the mode set, and a new primary answers the identity:
+             * what the screen shows must be what the API says */
+            check(ar && (ramp_diff(ar, &r) < 0) == on, "%s: after SetDisplayMode %lux%lux%lu the screen's ramp (%s) is the "
+                  "new primary's (%s)", api, modes[m][0], modes[m][1], modes[m][2], on ? "half" : "the identity",
+                  ar ? ramp_kind(ar) : "no answer");
+        }
         say("info %s: after SetDisplayMode %lux%lux%lu the ramp is %s (HOLD next: the bands %s)", api, modes[m][0],
-            modes[m][1], modes[m][2], on ? "KEPT" : "LOST (the identity)", on ? "dark" : "bright");
+            modes[m][1], modes[m][2], on ? "KEPT" : "the identity, DirectDraw's", on ? "dark" : "bright");
         hold(api, on ? RAMP_HALF : RAMP_IDENTITY, modes[m][2]);
     }
     ramp_make(&r, RAMP_IDENTITY);
@@ -799,6 +820,9 @@ static void d3dreset_test(IDirect3D8 *d3d)
         ZeroMemory(&got, sizeof got);
         IDirect3DDevice8_GetGammaRamp(dev, (D3DGAMMARAMP *)got.w);
         on = vxd_report(api, "after Reset", &got);
+        check(on && ramp_diff(&got, &r) < 0, "%s: after Reset to %ux%u the ramp is on and the API answers it (%s)", api,
+              sizes[m][0], sizes[m][1], ramp_kind(&got));
+        vxd_expect(api, &r, TRUE, 32);
         say("info %s: after Reset to %ux%u the ramp is %s (HOLD next: the bands %s)", api, sizes[m][0], sizes[m][1],
             on ? "KEPT" : "LOST (the identity)", on ? "dark" : "bright");
         hold(api, on ? RAMP_HALF : RAMP_IDENTITY, 32);
@@ -843,9 +867,263 @@ static void d3drelease_test(IDirect3D8 *d3d)
     Sleep(300);
     on = vxd_report(api, "after Release, the process alive", NULL);
     DestroyWindow(wnd);
-    say("info %s: after Release the ramp is %s (d3d8 %s it at Release; the VxD's log has the GAMMA_SET and MODE_SET "
-        "requests in between)", api, on ? "STILL ON" : "the identity", on ? "did not restore" : "or a mode set restored");
+    check(!on, "%s: after Release, the process alive, the ramp is the identity (d3d8 sends it at Release)", api);
     if (on) identity_by_gdi(api);
+}
+
+/* ---------------------------------------------------------------- the gamma rule */
+
+/* this program again with `arg`, waited for (30 s); its exit code */
+static BOOL run_child(const char *arg, DWORD *code)
+{
+    char cmd[MAX_PATH + 32];
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    GetModuleFileNameA(NULL, cmd + 1, MAX_PATH);
+    cmd[0] = '"';
+    lstrcatA(cmd, "\" ");
+    lstrcatA(cmd, arg);
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    *code = 0;
+    if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        check(FALSE, "%s: the child started (error %lu)", arg, GetLastError());
+        return FALSE;
+    }
+    WaitForSingleObject(pi.hProcess, 30000);
+    GetExitCodeProcess(pi.hProcess, code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return TRUE;
+}
+
+/* the VxD's ramp flags, waiting up to ms for them to lose NV50_GAMMAF_ON
+ * when `off` (Destroy_Process comes after the handle is signalled) */
+static DWORD vxd_flags_wait(BOOL off, DWORD ms, DWORD *took)
+{
+    static struct nv50_gamma g;
+    DWORD t0 = GetTickCount();
+    for (;;) {
+        ZeroMemory(&g, sizeof g);
+        vxd_io(NV50_IOCTL_GAMMA_GET, NULL, 0, &g, sizeof g);
+        if (!off || !(g.flags & NV50_GAMMAF_ON) || GetTickCount() - t0 >= ms) break;
+        Sleep(100);
+    }
+    if (took) *took = GetTickCount() - t0;
+    return g.flags;
+}
+
+/* An OpenGL context of this process's own, made current and used once:
+ * nv50gl.dll's channel and buffers, which it hands to the process with
+ * CHAN_OWN and BO_OWN. The video memory of an OpenGL game, which a mode
+ * change leaves alone (a DirectDraw surface's goes: DDHELP destroys a
+ * lost surface's memory after another program's mode change). OPENGL32's
+ * entries through GetProcAddress, so the program links without it. */
+typedef HGLRC (WINAPI *WGLCREATE)(HDC);
+typedef BOOL (WINAPI *WGLMAKE)(HDC, HGLRC);
+typedef BOOL (WINAPI *WGLDELETE)(HGLRC);
+typedef void (WINAPI *GLCLEAR)(unsigned int);
+typedef void (WINAPI *GLFINISH)(void);
+struct glhold { HMODULE lib; HWND w; HDC dc; HGLRC rc; WGLMAKE make; WGLDELETE del; };
+
+static BOOL gl_hold(struct glhold *g, const char *api)
+{
+    PIXELFORMATDESCRIPTOR pfd;
+    WNDCLASSA wc;
+    WGLCREATE create;
+    GLCLEAR clear;
+    GLFINISH finish;
+    int pf;
+    ZeroMemory(g, sizeof *g);
+    g->lib = LoadLibraryA("opengl32.dll");
+    create = g->lib ? (WGLCREATE)(void *)GetProcAddress(g->lib, "wglCreateContext") : NULL;
+    g->make = g->lib ? (WGLMAKE)(void *)GetProcAddress(g->lib, "wglMakeCurrent") : NULL;
+    g->del = g->lib ? (WGLDELETE)(void *)GetProcAddress(g->lib, "wglDeleteContext") : NULL;
+    clear = g->lib ? (GLCLEAR)(void *)GetProcAddress(g->lib, "glClear") : NULL;
+    finish = g->lib ? (GLFINISH)(void *)GetProcAddress(g->lib, "glFinish") : NULL;
+    if (!create || !g->make || !g->del || !clear || !finish) {
+        check(FALSE, "%s: OPENGL32.DLL and its entries", api);
+        return FALSE;
+    }
+    ZeroMemory(&wc, sizeof wc);
+    wc.style = CS_OWNDC;
+    wc.lpfnWndProc = wndproc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "gammatestgl";
+    RegisterClassA(&wc);
+    g->w = CreateWindowExA(0, "gammatestgl", "gammatest gl", WS_POPUP | WS_VISIBLE, 0, 0, 64, 64, NULL, NULL,
+                           wc.hInstance, NULL);
+    g->dc = g->w ? GetDC(g->w) : NULL;
+    ZeroMemory(&pfd, sizeof pfd);
+    pfd.nSize = sizeof pfd;
+    pfd.nVersion = 1;
+    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    pfd.iPixelType = PFD_TYPE_RGBA;
+    pfd.cColorBits = 32;
+    pfd.cDepthBits = 24;
+    pfd.iLayerType = PFD_MAIN_PLANE;
+    pf = g->dc ? ChoosePixelFormat(g->dc, &pfd) : 0;
+    if (!pf || !SetPixelFormat(g->dc, pf, &pfd) || !(g->rc = create(g->dc)) || !g->make(g->dc, g->rc)) {
+        check(FALSE, "%s: an OpenGL context of the process's own (format %d, error %lu)", api, pf, GetLastError());
+        return FALSE;
+    }
+    clear(0x4000);                      /* GL_COLOR_BUFFER_BIT: the ICD's channel and buffers in use */
+    finish();
+    check(TRUE, "%s: an OpenGL context of the process's own (format %d), current", api, pf);
+    return TRUE;
+}
+
+/* the context deleted, the window and OPENGL32 gone: the ICD's buffers
+ * and channel with them */
+static void gl_drop(struct glhold *g)
+{
+    if (g->rc) { g->make(NULL, NULL); g->del(g->rc); }
+    if (g->dc) ReleaseDC(g->w, g->dc);
+    if (g->w) DestroyWindow(g->w);
+    if (g->lib) FreeLibrary(g->lib);
+    ZeroMemory(g, sizeof *g);
+}
+
+static BOOL gdi_set(const struct ramp *r)
+{
+    HDC dc = GetDC(NULL);
+    BOOL ok = SetDeviceGammaRamp(dc, (LPVOID)r->w);
+    ReleaseDC(NULL, dc);
+    return ok;
+}
+
+static BOOL gdi_get(struct ramp *r)
+{
+    HDC dc = GetDC(NULL);
+    BOOL ok;
+    ZeroMemory(r, sizeof *r);
+    ok = GetDeviceGammaRamp(dc, r->w);
+    ReleaseDC(NULL, dc);
+    return ok;
+}
+
+static DWORD desktop_bpp(void)
+{
+    HDC dc = GetDC(NULL);
+    DWORD bpp = (DWORD)GetDeviceCaps(dc, BITSPIXEL);
+    ReleaseDC(NULL, dc);
+    return bpp;
+}
+
+/* ChangeDisplaySettings to w x h at the desktop's depth (not stored),
+ * or back to the stored desktop (w 0) */
+static BOOL cds(const char *api, DWORD w, DWORD h, DWORD bpp)
+{
+    DEVMODEA dm;
+    LONG r;
+    ZeroMemory(&dm, sizeof dm);
+    dm.dmSize = sizeof dm;
+    dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
+    dm.dmPelsWidth = w;
+    dm.dmPelsHeight = h;
+    dm.dmBitsPerPel = bpp;
+    say("%s: ChangeDisplaySettings %s", api, w ? "800x600 (not stored)" : "back to the desktop");
+    r = w ? ChangeDisplaySettingsA(&dm, CDS_FULLSCREEN) : ChangeDisplaySettingsA(NULL, 0);
+    check(r == DISP_CHANGE_SUCCESSFUL, "%s: ChangeDisplaySettings %lux%lux%lu (%ld)", api, w, h, bpp, r);
+    Sleep(300);
+    return r == DISP_CHANGE_SUCCESSFUL;
+}
+
+/* gdimode: the gamma rule's own case. An OpenGL program (the ICD's
+ * channel and buffers) sets its ramp through GDI and changes the mode with
+ * ChangeDisplaySettings: the ramp stays across the change and back, and
+ * goes at once when the program gives up its context, the program alive. */
+static void gdimode_test(void)
+{
+    struct glhold gl;
+    struct ramp r, got;
+    DWORD bpp = desktop_bpp(), w0 = (DWORD)GetSystemMetrics(SM_CXSCREEN), h0 = (DWORD)GetSystemMetrics(SM_CYSCREEN), fl, ms;
+    const char *api = "gdimode";
+    if (bpp != 32 && bpp != 16) { say("info %s: the desktop is at %lu bpp: not run", api, bpp); return; }
+    if (!gl_hold(&gl, api)) goto out;
+    window_make();
+    window_ramp();
+    ramp_make(&r, RAMP_HALF);
+    check(gdi_set(&r), "%s: SetDeviceGammaRamp \"half\", the process holding the ICD's channel and buffers", api);
+    vxd_expect(api, &r, TRUE, bpp);
+    hold(api, RAMP_HALF, bpp);
+    if (cds(api, 800, 600, bpp)) {
+        window_ramp();
+        if (!gdi_get(&got)) ZeroMemory(&got, sizeof got);
+        check(ramp_diff(&got, &r) < 0, "%s: after the change GetDeviceGammaRamp answers \"half\" (%s)", api, ramp_kind(&got));
+        vxd_expect(api, &r, TRUE, bpp);
+        say("info %s: at 800x600 the ramp is kept (HOLD next: the bands dark)", api);
+        hold(api, RAMP_HALF, bpp);
+        cds(api, 0, 0, 0);
+        window_ramp();
+        check(GetSystemMetrics(SM_CXSCREEN) == (int)w0 && GetSystemMetrics(SM_CYSCREEN) == (int)h0, "%s: the desktop "
+              "back at %lux%lu", api, w0, h0);
+        vxd_expect(api, &r, TRUE, bpp);
+        hold(api, RAMP_HALF, bpp);
+    }
+    say("%s: the OpenGL context deleted and OPENGL32 freed, the program alive", api);
+    gl_drop(&gl);
+    fl = vxd_flags_wait(TRUE, 2000, &ms);
+    check(!(fl & NV50_GAMMAF_ON), "%s: the identity %lu ms after the program gave up its last buffer (VxD flags %lx)", api,
+          ms, fl);
+    if (fl & NV50_GAMMAF_ON) identity_by_gdi(api);
+    DestroyWindow(wnd);
+    return;
+out:
+    gl_drop(&gl);
+}
+
+/* a child: an OpenGL context (with_buffer), the half ramp through GDI, an
+ * exit that puts nothing back and deletes nothing */
+static void gdi_child(BOOL with_buffer)
+{
+    struct glhold gl;
+    struct ramp r;
+    if (with_buffer && !gl_hold(&gl, "exit child")) ExitProcess(2);
+    ramp_make(&r, RAMP_HALF);
+    if (!gdi_set(&r)) ExitProcess(3);
+    say("%s child (pid %08lx): the half ramp set through GDI%s; ExitProcess now", with_buffer ? "exit" : "loader",
+        GetCurrentProcessId(), with_buffer ? ", an OpenGL context current" : "");
+    Sleep(300);
+    ExitProcess(0);
+}
+
+/* gdiloader: a program that holds no video memory (a calibration loader)
+ * sets the desktop's ramp and exits: the ramp stays, until the next mode
+ * change loads the identity */
+static void gdiloader_test(void)
+{
+    struct ramp r;
+    DWORD code, fl, bpp = desktop_bpp(), ms;
+    const char *api = "gdiloader";
+    if (bpp != 32 && bpp != 16) { say("info %s: the desktop is at %lu bpp: not run", api, bpp); return; }
+    if (!run_child("loader-child", &code)) return;
+    check(code == 0, "%s: the child set its ramp and left (%lu)", api, code);
+    Sleep(500);
+    ramp_make(&r, RAMP_HALF);
+    vxd_expect(api, &r, TRUE, bpp);
+    window_make();
+    window_ramp();
+    say("info %s: the loader's ramp stays after its exit (HOLD next: the bands dark)", api);
+    hold(api, RAMP_HALF, bpp);
+    DestroyWindow(wnd);
+    if (cds(api, 800, 600, bpp)) cds(api, 0, 0, 0);
+    fl = vxd_flags_wait(FALSE, 0, &ms);
+    check(!(fl & NV50_GAMMAF_ON), "%s: the next mode change loaded the identity (VxD flags %lx)", api, fl);
+    if (fl & NV50_GAMMAF_ON) identity_by_gdi(api);
+}
+
+/* gdiexit: an OpenGL program sets its ramp through GDI and exits without
+ * putting it back or deleting its context: the identity once it has ended */
+static void gdiexit_test(void)
+{
+    DWORD code, fl, ms;
+    const char *api = "gdiexit";
+    if (!run_child("exit-child", &code)) return;
+    fl = vxd_flags_wait(TRUE, 3000, &ms);
+    check(code == 0 && !(fl & NV50_GAMMAF_ON), "%s: the identity %lu ms after the child's exit (code %lu, VxD flags %lx)",
+          api, ms, code, fl);
+    if (fl & NV50_GAMMAF_ON) identity_by_gdi(api);
 }
 
 /* ---------------------------------------------------------------- a crash */
@@ -899,10 +1177,9 @@ static void crash_test(void)
     } while ((g.flags & NV50_GAMMAF_ON) && GetTickCount() - t0 < 5000);
     if (death_reset_off()) {
         /* question 26: the VxD's own reset is off, what comes back is the runtime's (DDHELP) or a mode set's */
-        check(code == 3, "crash: the child left with 3 (TerminateProcess)");
-        say("info crash: GammaDeathReset 0: the VxD's ramp is %s %lu ms after the child died (VxD flags %lx; its log "
-            "names each GAMMA_SET's process and the MODE_SETs)", (g.flags & NV50_GAMMAF_ON) ? "STILL ON" : "the identity",
-            GetTickCount() - t0, g.flags);
+        check(code == 3 && !(g.flags & NV50_GAMMAF_ON),
+              "crash: GammaDeathReset 0: the identity is back %lu ms after the child died all the same (VxD flags %lx: "
+              "DDHELP sends it, docs/ddi/runtime.md 11)", GetTickCount() - t0, g.flags);
         if (g.flags & NV50_GAMMAF_ON) identity_by_gdi("crash");
         return;
     }
@@ -927,6 +1204,10 @@ void WINAPI start(void)
         crash_child();
         ExitProcess(2);
     }
+    if (arg_is(cl, "loader-child") || arg_is(cl, "exit-child")) {
+        gdi_child(arg_is(cl, "exit-child"));
+        ExitProcess(2);
+    }
     if (!vxd_open()) {
         say("done: %d failure(s)", fails);
         ExitProcess(1);
@@ -949,6 +1230,15 @@ void WINAPI start(void)
     } else if (arg_is(cl, "ddmode")) {
         say("start: ddmode");
         ddmode_test();
+    } else if (arg_is(cl, "gdimode")) {
+        say("start: gdimode");
+        gdimode_test();
+    } else if (arg_is(cl, "gdiloader")) {
+        say("start: gdiloader");
+        gdiloader_test();
+    } else if (arg_is(cl, "gdiexit")) {
+        say("start: gdiexit");
+        gdiexit_test();
     } else if (arg_is(cl, "d3dreset") || arg_is(cl, "d3drelease")) {
         IDirect3D8 *d3d;
         say("start: %s", arg_is(cl, "d3dreset") ? "d3dreset" : "d3drelease");
@@ -959,7 +1249,8 @@ void WINAPI start(void)
         }
     } else {
         IDirect3D8 *d3d;
-        say("start: gdi, ddraw (8/16/32 bpp), d3d8 (32/16 bpp), ddmode, d3dreset, d3drelease, crash");
+        say("start: gdi, ddraw (8/16/32 bpp), d3d8 (32/16 bpp), ddmode, d3dreset, d3drelease, gdimode, gdiloader, gdiexit, "
+            "crash");
         gdi_tests(0);
         ddraw_one(8); ddraw_one(16); ddraw_one(32);
         d3d8_tests();
@@ -969,6 +1260,9 @@ void WINAPI start(void)
             d3drelease_test(d3d);
             IDirect3D8_Release(d3d);
         }
+        gdimode_test();
+        gdiloader_test();
+        gdiexit_test();
         crash_test();
     }
     say("done: %d failure(s), %d skip(s)", fails, skips);

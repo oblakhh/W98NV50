@@ -862,10 +862,9 @@ border makes the edges exact), 2026-11-08:
 - **The hardware cursor is outside the LUT** (it stays white under any
   ramp, and an inverted 8 bpp palette leaves its white pixels ffffff).
 - Resets: releasing the DirectDraw primary with the "half" ramp set,
-  DirectDraw puts the identity back itself; a child process killed with
-  a ramp set has the identity back 203 ms later (the VxD's reset at
-  process death); every mode set and release also loads the identity
-  (VM, 2026-11-10).
+  DirectDraw puts the identity back itself (VM, 2026-11-10). What the
+  runtimes send and when the driver keeps a ramp across a mode set:
+  `docs/ddi/runtime.md` section 11, `core/disp/design.md` section 10.
 
 ### Hardware cursor
 

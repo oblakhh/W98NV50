@@ -31,6 +31,7 @@
  * (nv50_chan_destroy_client) and CHAN_CREATE reaps first.
  */
 #include "nv50core/core.h"
+#include "disp/disp.h"
 
 static u32 kb_of(const struct nv50_bo *b)
 {
@@ -223,6 +224,66 @@ u32 nv50_owner_held(struct nv50_core *c, u32 owner, u32 *kb)
     }
     if (kb) *kb = k;
     return n;
+}
+
+/* ---- the gamma rule (core.h): a ramp kept while its program holds
+ * buffers. The setter is a pid the VxD names (vxd/process.c); what it
+ * holds is what BO_OWN and CHAN_OWN gave it. */
+
+int nv50_gamma_set_by(struct nv50_core *c, const struct nv50_gamma *in, u32 pid)
+{
+    u32 held = 0, kb = 0, was = c->gamma_pid;
+    int r = nv50_gamma_set(c, in);
+    if (r != NV50_OK) return r;
+    if (pid && nv50_native_gamma_is_on(c)) held = nv50_owner_held(c, pid, &kb);
+    c->gamma_pid = held ? pid : 0u;
+    if (c->gamma_pid && c->gamma_pid != was)
+        os_info("gamma: process %08x sets a ramp holding %u buffer(s) and channel(s) (%u KB): kept across mode sets while "
+                "it holds them", pid, held, kb);
+    else if (!c->gamma_pid && was)
+        os_info("gamma: process %08x's ramp replaced (%s by process %08x)", was,
+                nv50_native_gamma_is_on(c) ? "a ramp that goes at the next mode set" : "the identity", pid);
+    return r;
+}
+
+nv_bool nv50_gamma_mode_set_keep(struct nv50_core *c)
+{
+    u32 held = 0, kb = 0;
+    nv_bool keep = NV_FALSE;
+    if (c->gamma_pid && nv50_native_gamma_is_on(c)) {
+        held = nv50_owner_held(c, c->gamma_pid, &kb);
+        keep = held != 0;
+        if (keep)
+            os_info("gamma: the ramp of process %08x stays across this mode set (%u buffer(s) and channel(s), %u KB)",
+                    c->gamma_pid, held, kb);
+        else
+            os_info("gamma: process %08x holds nothing now: this mode set loads the identity", c->gamma_pid);
+    }
+    nv50_native_gamma_keep(c, keep);
+    return keep;
+}
+
+nv_bool nv50_gamma_owner_gone(struct nv50_core *c, u32 dead_pid)
+{
+    if (!c->gamma_pid) return NV_FALSE;
+    if (!nv50_native_gamma_is_on(c)) {      /* a release, a give-up or a mode set took it: nothing to keep */
+        c->gamma_pid = 0;
+        return NV_FALSE;
+    }
+    if (dead_pid) return dead_pid == c->gamma_pid;
+    return nv50_owner_held(c, c->gamma_pid, NULL) == 0;
+}
+
+void nv50_gamma_owner_end(struct nv50_core *c, nv_bool reset, const char *why)
+{
+    u32 pid = c->gamma_pid;
+    c->gamma_pid = 0;
+    if (!reset) {
+        os_warn("gamma: process %08x %s: TEST HOOK (GammaDeathReset 0): its ramp stays", pid, why);
+        return;
+    }
+    os_info("gamma: process %08x %s: the identity", pid, why);
+    nv50_gamma_reset(c, why);
 }
 
 void nv50_bo_stats(struct nv50_core *c, struct nv50_bo_stats_out *out)

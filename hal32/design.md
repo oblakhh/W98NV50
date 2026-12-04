@@ -716,12 +716,14 @@ older VxD without GAMMA_GET has none either). D3DCAPS8.Caps2 comes
 from the HAL's D3DCAPS8 (`d3d/init.c` caps8).
 
 The ramp in the hardware (the head's output LUT, its encoding, and when
-it goes back to the identity) is `core/disp/design.md` section 10. What
-the runtimes send around a mode change is `docs/ddi/runtime.md` section
-11: d3d8 sends a game's ramp again after every Reset, DirectDraw's
-SetDisplayMode puts the identity back and the game sets its ramp on the
-new primary, and a resolution change through `ChangeDisplaySettings`
-drops a ramp until the game sets it again.
+it goes back to the identity) is `core/disp/design.md` section 10. For
+a game: a ramp stays across a mode set while the game holds video
+memory (its textures, Z buffers, render targets: the BOs the HAL hands
+it with BO_OWN, or the OpenGL ICD's) and goes when the game ends or
+releases the last of it. What the runtimes send themselves is
+`docs/ddi/runtime.md` section 11: d3d8 sends a game's ramp again after
+every Reset, and DirectDraw's SetDisplayMode puts the identity back, so
+a DirectDraw game sets its ramp on its new primary again.
 
 ## 10. Direct3D: discovery and contexts
 

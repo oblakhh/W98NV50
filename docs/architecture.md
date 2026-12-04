@@ -828,9 +828,10 @@ what the hardware showed.
   (the engine alive) a later mode set runs the ladder again, twice a
   session at most. Give-ups A and C are final for the session.
 - **Cursor, gamma, flips** (sections 9-11): the hardware cursor composed
-  as GDI's AND/XOR model, the double-buffered LUT (the identity ramp
-  back at every mode set and release), `SCANOUT_BASE` taken at the
-  vertical blank.
+  as GDI's AND/XOR model, the double-buffered LUT (a ramp kept across
+  mode sets while its program holds video memory, the identity back
+  otherwise and at every release), `SCANOUT_BASE` taken at the vertical
+  blank.
 - **Release** (sections 12 and 13). Before the VBIOS gets the display
   back (a full-screen DOS box, Disable) `MODE_RELEASE` parks the engine
   under a policy (LEAVE by default); the DOS-box side is section 4 here

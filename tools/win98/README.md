@@ -139,5 +139,9 @@ their own repository (docs/tools.md "Remote control");
   640x480 and to 800x600), `d3drelease` (a device at the desktop's own
   mode released with the ramp on), each reported as `info` lines (the
   VxD's ramp, head 0's LUT, the API's answer) with a `HOLD` after each
-  change. `crash` with the VxD's `GammaDeathReset` 0 reports instead of
-  judging.
+  change, and the gamma rule: `gdimode` (a ramp set through GDI while
+  the process has an OpenGL context current, ChangeDisplaySettings to
+  800x600 and back, then the context deleted), `gdiloader` (a child
+  without video memory sets a ramp and exits, then a mode change),
+  `gdiexit` (a child with an OpenGL context sets a ramp and exits). `crash` also runs with the
+  VxD's `GammaDeathReset` 0.

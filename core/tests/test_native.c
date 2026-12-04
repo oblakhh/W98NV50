@@ -1122,6 +1122,121 @@ static void test_native_rom(void)
         CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
     }
 
+    /* ---- the gamma rule (owner.c, K2): a ramp set by a process that
+     * holds a buffer stays across mode sets while it holds it, loaded into
+     * the new mode's LUT with one more UPDATE after the mode's own methods
+     * (the last push); the buffer freed: the identity at once; a setter
+     * that holds nothing (a calibration loader, a process the VxD cannot
+     * name): the identity at the next mode set, as before the rule; the
+     * setter's death; GammaDeathReset 0 forgets without the identity; an
+     * identity from the setter ends the rule; 8 bpp: the palette through
+     * the kept ramp ---- */
+    {
+        static u16 ramp[768];
+        static struct nv50_gamma g, gg;
+        struct nv50_bo_alloc_in bi;
+        struct nv50_bo_alloc_out bo;
+        const u32 P = 0xfffd2845u, Q = 0xfffd4fd1u;
+        u32 q;
+        gamma_test_ramp(ramp);
+        gamma_pack(&g, ramp);
+        memset(&bi, 0, sizeof bi);
+        memset(&bo, 0, sizeof bo);
+        bi.size = 0x10000;
+        bi.domain = NV50_BO_DOMAIN_VRAM;
+        CHECK_EQ(nv50_bo_alloc(&core, &bi, 0, &bo), NV50_OK);
+        CHECK_EQ(nv50_bo_own(&core, bo.handle, P), NV50_OK);
+        CHECK_EQ(nv50_gamma_set_by(&core, &g, P), NV50_OK);
+        CHECK_EQ(core.gamma_pid, P);
+        CHECK(n->gamma_on);
+        CHECK(nv50_gamma_mode_set_keep(&core));
+        CHECK(n->gamma_keep);
+        CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+        CHECK(!n->gamma_keep);                          /* taken by that set */
+        CHECK(n->gamma_on);
+        CHECK_EQ(n->gamma_kept, 1);
+        CHECK_EQ(n->fb.lut_mode, NV50_DISP_LUT_HIRES);
+        q = d->core.cur - 8;                            /* the kept ramp's LUT switch, the last push */
+        CHECK_EQ(bar1_32(push + (q + 0) * 4), nv50_evo_hdr(0x0840, 2));
+        CHECK_EQ(bar1_32(push + (q + 1) * 4), 0xc0000000);
+        CHECK_EQ(bar1_32(push + (q + 2) * 4), (u32)(n->fb.lut_offset >> 8));
+        CHECK_EQ(bar1_32(push + (q + 5) * 4), nv50_evo_hdr(0x0080, 2));
+        CHECK_EQ(lut16(n, n->lut_half * 0x1000 + 0 * 8 + 0), 0x3ff8);      /* red inverted: entry 0 full scale */
+        CHECK_EQ(lut16(n, n->lut_half * 0x1000 + 128 * 8 + 2), nv50_disp_lut_extract11(128u << 8));
+        CHECK_EQ(lut16(n, n->lut_half * 0x1000 + 255 * 8 + 4), nv50_disp_lut_extract11(255u * 128u));
+        CHECK_EQ(nv50_gamma_get(&core, &gg), NV50_OK);
+        CHECK_EQ(gg.flags, NV50_GAMMAF_ON | NV50_GAMMAF_NATIVE);
+        CHECK(memcmp(gg.ramp, g.ramp, sizeof g.ramp) == 0);
+        /* another process's death, or the setter still holding its buffer: nothing */
+        CHECK(!nv50_gamma_owner_gone(&core, Q));
+        CHECK(!nv50_gamma_owner_gone(&core, 0));
+        /* the program gives up its last buffer: the identity at once */
+        CHECK_EQ(nv50_bo_free_client(&core, bo.handle, 0, 0), NV50_OK);
+        CHECK(nv50_gamma_owner_gone(&core, 0));
+        p = d->core.cur;
+        nv50_gamma_owner_end(&core, NV_TRUE, "test");
+        CHECK(!n->gamma_on);
+        CHECK_EQ(core.gamma_pid, 0);
+        CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x0840, 2));
+        CHECK_EQ(bar1_32(push + (p + 1) * 4), 0);       /* the LUT off */
+        CHECK(!nv50_gamma_owner_gone(&core, 0));
+        /* a setter that holds nothing, or none named: the next mode set loads the identity */
+        CHECK_EQ(nv50_gamma_set_by(&core, &g, Q), NV50_OK);
+        CHECK_EQ(core.gamma_pid, 0);
+        CHECK(n->gamma_on);
+        CHECK(!nv50_gamma_mode_set_keep(&core));
+        CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+        CHECK(!n->gamma_on);
+        CHECK_EQ(n->gamma_kept, 1);
+        CHECK_EQ(nv50_gamma_set_by(&core, &g, 0), NV50_OK);
+        CHECK_EQ(core.gamma_pid, 0);
+        /* the setter's death (its buffer still owned, or gone first):
+         * the identity; with GammaDeathReset 0 the setter is only forgotten */
+        CHECK_EQ(nv50_bo_alloc(&core, &bi, 0, &bo), NV50_OK);
+        CHECK_EQ(nv50_bo_own(&core, bo.handle, P), NV50_OK);
+        CHECK_EQ(nv50_gamma_set_by(&core, &g, P), NV50_OK);
+        CHECK_EQ(core.gamma_pid, P);
+        CHECK(nv50_gamma_owner_gone(&core, P));
+        nv50_gamma_owner_end(&core, NV_FALSE, "test");
+        CHECK(n->gamma_on);
+        CHECK_EQ(core.gamma_pid, 0);
+        CHECK_EQ(nv50_gamma_set_by(&core, &g, P), NV50_OK);
+        CHECK(nv50_gamma_owner_gone(&core, P));
+        nv50_gamma_owner_end(&core, NV_TRUE, "test");
+        CHECK(!n->gamma_on);
+        /* the identity from the setter ends the rule */
+        CHECK_EQ(nv50_gamma_set_by(&core, &g, P), NV50_OK);
+        CHECK_EQ(core.gamma_pid, P);
+        for (i = 0; i < 768; i++) ramp[i] = (u16)((i & 255u) * 257u);
+        gamma_pack(&gg, ramp);
+        CHECK_EQ(nv50_gamma_set_by(&core, &gg, P), NV50_OK);
+        CHECK_EQ(core.gamma_pid, 0);
+        CHECK(!n->gamma_on);
+        /* 8 bpp: the palette through the kept ramp, LORES (palette[20] =
+         * 0x14eb40: R inverted, G as it is, B halved) */
+        CHECK_EQ(nv50_gamma_set_by(&core, &g, P), NV50_OK);
+        CHECK(nv50_gamma_mode_set_keep(&core));
+        in.id = 6;
+        CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+        CHECK(n->gamma_on);
+        CHECK_EQ(n->gamma_kept, 2);
+        q = d->core.cur - 8;
+        CHECK_EQ(bar1_32(push + (q + 0) * 4), nv50_evo_hdr(0x0840, 2));
+        CHECK_EQ(bar1_32(push + (q + 1) * 4), 0x80000000);
+        CHECK_EQ(lut16(n, n->lut_half * 0x1000 + 20 * 8 + 0), nv50_disp_lut_extract11(65535u - 0x14u * 257u));
+        CHECK_EQ(lut16(n, n->lut_half * 0x1000 + 20 * 8 + 2), nv50_disp_lut_extract11(0xeb00));
+        CHECK_EQ(lut16(n, n->lut_half * 0x1000 + 20 * 8 + 4), nv50_disp_lut_extract11(0x40u * 128u));
+        /* back to 32 bpp, kept again; then armed before the release below,
+         * which loads the identity whatever the rule says */
+        CHECK(nv50_gamma_mode_set_keep(&core));
+        in.id = 8;
+        CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+        CHECK(n->gamma_on);
+        CHECK_EQ(n->fb.lut_mode, NV50_DISP_LUT_HIRES);
+        CHECK(nv50_gamma_mode_set_keep(&core));
+        CHECK_EQ(nv50_bo_free_client(&core, bo.handle, 0, 0), NV50_OK);   /* freed, the rule not asked: the release decides */
+    }
+
     /* ---- the leave policy (the default) keeps the channel running but
      * releases the engine quietly: interrupts off, nothing pending, the
      * ISR acks nothing from here on (the VBIOS polls INTR_1 bit 8), no
@@ -1150,6 +1265,9 @@ static void test_native_rom(void)
     CHECK_EQ(d->super_pending, 0);
     CHECK_EQ(fake_reg(0x610200) & 0x13, 0x13);           /* the channel runs on */
     CHECK_EQ(core.fb_offset, 0);
+    CHECK(!n->gamma_on);                                 /* the kept ramp went with the release */
+    CHECK(!nv50_gamma_owner_gone(&core, 0));
+    CHECK_EQ(core.gamma_pid, 0);
     /* the VBIOS's INT 10h: it takes the channel, raises its handover
      * request and enables interrupts; ours acks nothing and clears the
      * enables again; a stage recorded earlier would not run */
@@ -1172,6 +1290,8 @@ static void test_native_rom(void)
     }
     fake_armed_1080p();
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK); /* the capped core-fini wait on the VBIOS's channel: test_disp.c */
+    CHECK(!n->gamma_on);                                 /* the keep armed before the release found nothing to keep */
+    CHECK(!n->gamma_keep);
     CHECK_EQ(n->inits, 3);                               /* re-init after every release */
     CHECK(core.disp == d);
     CHECK(!d->released);

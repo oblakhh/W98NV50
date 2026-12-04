@@ -121,7 +121,14 @@ in the repository):
   runtime re-queries D3DExtendedCaps, KernelCaps and DDMoreSurfaceCaps and
   sends classic DCI command 1 again (`ddtest modes`, 2026-11-02). The
   runtime may free surfaces a mode change loses from another process than
-  the one that made them (`hal32/design.md`).
+  the one that made them (`hal32/design.md`): after a
+  `ChangeDisplaySettings`, also one the program makes itself, DDHELP
+  destroys the video memory of a normal cooperative level program's
+  offscreen surface 30 ms after the mode set
+  (`gammatest gdimode` with a DirectDraw surface, the reference VM,
+  2026-12-04). The program's own `SetDisplayMode` in exclusive mode frees
+  its flip chain and leaves its offscreen surfaces' memory until the
+  program releases them (`gammatest ddmode`, the same day).
 - **Caps the runtime adds itself.** With a DDHALINFO of only a Lock
   callback (`DDHAL_SURFCB32_LOCK`, which returns NOTHANDLED after waiting
   for the GDI channel), `dwCaps` = `DDCAPS_GDI` and no heaps, the runtime
@@ -1626,8 +1633,10 @@ nv50gl.dll in the VM (2026-11-15 and 2026-11-16):
   on), `GetDeviceGammaRamp` on the desktop's or the window's DC reads it
   back. On the VBE path, where nv50.drv sets no `C1_GAMMA_RAMP`, both
   calls fail with error 50 and a game keeps its own brightness scaling.
-  A mode set puts the identity back, so a game sets its ramp again after
-  `ChangeDisplaySettings` (gldemo does).
+  A mode set keeps the ramp while the program that set it holds video
+  memory (the ICD's buffers), otherwise it puts the identity back and a
+  game sets its ramp again after `ChangeDisplaySettings` (gldemo does,
+  `core/disp/design.md` section 10).
 - **`ChangeDisplaySettings` under a live GL window and context**: the
   window and its DC stay, `SwapBuffers` goes on reaching
   `DrvSwapBuffers`; after a change of size the swaps land in the new

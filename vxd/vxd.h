@@ -79,9 +79,16 @@ void vxd_process_learn(u32 pid, u32 tag);
  * known handles is its (a process without a BO_OWN or CHAN_OWN);
  * *handle (may be NULL) VWIN32's ring-0 handle of it */
 u32  vxd_process_current(u32 *handle);
-/* GAMMA_SET's setter and what it holds, logged (pm: through nv50.drv's PM API) */
-void vxd_process_gamma(struct vxd_state *v, const struct nv50_gamma *g, nv_bool pm);
-void vxd_process_gamma_mode_set(struct vxd_state *v);  /* at MODE_SET: the ramp's setter and what it holds, logged */
+/* GAMMA_SET for the process that calls (core/owner.c nv50_gamma_set_by,
+ * the gamma rule), its setter and what it holds logged (pm: through
+ * nv50.drv's PM API); the core's answer */
+int  vxd_process_gamma(struct vxd_state *v, const struct nv50_gamma *g, nv_bool pm);
+/* before a MODE_SET: the gamma rule arms the native set's keep */
+void vxd_process_gamma_mode_set(struct vxd_state *v);
+/* after a BO_FREE or CHAN_DESTROY (dead 0) and at a process's death (its
+ * pid): the identity when the ramp's program gave up its last buffer or
+ * ended (GammaDeathReset 0: only logged) */
+void vxd_process_gamma_check(struct vxd_state *v, u32 dead);
 
 /* main.c: the display supervisor tick (a global time-out every
  * NV50VXD_DISP_TICK_MS while the display engine is ours): runs

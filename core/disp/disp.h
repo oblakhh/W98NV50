@@ -718,6 +718,13 @@ void nv50_native_gamma_get(struct nv50_core *c, struct nv50_gamma *out);
 void nv50_native_gamma_lut(struct nv50_core *c, struct nv50_gamma_lut_out *out);
 void nv50_native_gamma_reset(struct nv50_core *c, const char *why);
 nv_bool nv50_gamma_is_identity(const u16 *ramp);    /* every entry's high byte its index */
+/* The gamma rule's two hooks (core/owner.c, docs/plans/robustness-plan.md
+ * section 4): keep arms the next native mode set to load the ramp up into
+ * the new mode's LUT (HIRES at 16/32 bpp, the palette through it at 8)
+ * instead of the identity, once; is_on: a native mode is up and shows a
+ * ramp other than the identity. */
+void nv50_native_gamma_keep(struct nv50_core *c, nv_bool keep);
+nv_bool nv50_native_gamma_is_on(struct nv50_core *c);
 /* API 9: DISP_PORTS (probes first) and DISP_IDENTIFY: on, every head up
  * shows a picture of its port's number (a buffer per head, the desktop's
  * size and format, white on dark grey; one UPDATE); off, the desktop
@@ -867,10 +874,11 @@ struct nv50_native {
     u32 palette[256];               /* the palette as set (0x00RRGGBB) */
     /* the gamma ramp (api.h GAMMA_SET): red, green, blue, 256 each; the
      * identity (i * 257) until a client sets another, and again after
-     * every mode set and release (gamma_reset) */
+     * every release, give-up and mode set but one with gamma_keep */
     u16 gamma[768];
     nv_bool gamma_on;               /* not the identity: the LUT carries it (HIRES at 16/32 bpp) */
-    u32 gamma_sets, gamma_resets;   /* statistics for the log */
+    nv_bool gamma_keep;             /* the next mode set loads the ramp into its LUT (nv50_native_gamma_keep; taken by it) */
+    u32 gamma_sets, gamma_resets, gamma_kept;   /* statistics for the log */
     u32 scan_base;                  /* the last SCANOUT_BASE */
     u32 sets, releases, inits;      /* statistics for the log */
     u32 set_retries;                /* mode sets that failed once and were tried again (nv50_native_mode_set's rung 1) */

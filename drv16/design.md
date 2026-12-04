@@ -260,8 +260,9 @@ native path Enable sets `C1_GAMMA_RAMP` in GDIINFO, and GDI's
 SetDeviceGammaRamp/GetDeviceGammaRamp call `DDIGammaRamp(lpDev, fGetSet,
 lpRamp)` with the ramp as WORD[3][256] (red, green, blue). Set copies it
 into GAMMA_SET, get answers from GAMMA_GET: the VxD keeps the ramp and
-loads it into the heads' LUT, and puts the identity back at every mode
-set and release. DirectDraw's IDirectDrawGammaControl and Direct3D 8's
+loads it into the heads' LUT, keeps it across a mode set while the
+program that set it holds video memory, and otherwise puts the identity
+back at a mode set and a release (`core/disp/design.md` section 10). DirectDraw's IDirectDrawGammaControl and Direct3D 8's
 SetGammaRamp end in this DDI on Win9x (`gammatest`, reference VM,
 2026-11-10; `docs/hw/display.md` "The LUT: palette and gamma"). The VBE
 path sets no `C1_GAMMA_RAMP`.

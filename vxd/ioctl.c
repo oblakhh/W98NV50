@@ -178,7 +178,9 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
         struct nv50_bo_free_in in;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         if (!v->ready) return ERROR_GEN_FAILURE;
-        return win32_error(nv50_bo_free_client(c, in.handle, in.chan, in.fence_seq));
+        r = nv50_bo_free_client(c, in.handle, in.chan, in.fence_seq);
+        vxd_process_gamma_check(v, 0);  /* the ramp's program gave up its last buffer: the gamma rule */
+        return win32_error(r);
     }
 
     case NV50_IOCTL_BO_OWN: {
@@ -235,7 +237,9 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
         struct nv50_chan_destroy_in in;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         if (!v->ready) return ERROR_GEN_FAILURE;
-        return win32_error(nv50_chan_destroy_client(c, in.chan));
+        r = nv50_chan_destroy_client(c, in.chan);
+        vxd_process_gamma_check(v, 0);
+        return win32_error(r);
     }
 
     /* The native display path (core/disp/native.c, modeset M7). MODE_LIST
@@ -409,8 +413,7 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
         static struct nv50_gamma in;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         if (!v->open) return ERROR_GEN_FAILURE;
-        vxd_process_gamma(v, &in, p->process_tag == 0);
-        return win32_error(nv50_gamma_set(c, &in));
+        return win32_error(vxd_process_gamma(v, &in, p->process_tag == 0));
     }
 
     case NV50_IOCTL_GAMMA_GET: {

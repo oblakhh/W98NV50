@@ -329,12 +329,45 @@ nouveau does.
   11) << 3`, entry 256 repeating 255; the identity (every entry's high
   byte its index) turns the LUT off again (head827d_olut_clr), bit for
   bit what was there before.
-- Every mode set and release puts the identity back; the VxD also does at
-  the death of a process that owned buffers (`vxd/process.c`: a crashed
-  game). A process that owned nothing and set a ramp through GDI alone
-  (a calibration loader) keeps it, also after its death, until the next
-  mode change. GAMMA_LUT reads the armed
-  LUT methods back from the core channel's method mirror.
+- **When the identity comes back: the gamma rule** (`core/owner.c`,
+  the owner's rule K2 of 2026-12-03, `docs/plans/robustness-plan.md`
+  section 4). The VxD names
+  the process of every GAMMA_SET (`vxd/process.c`), and
+  `nv50_gamma_set_by` records it when it holds buffers or channels then
+  (BO_OWN, CHAN_OWN: a running DirectX or OpenGL program). Its ramp
+  stays across every native mode set while it holds them: before each
+  MODE_SET `nv50_gamma_mode_set_keep` arms the set's `gamma_keep`, the
+  set's own methods go out with the LUT off (the palette alone at 8 bpp)
+  and, once the mode is up, the ramp is loaded into the new mode's LUT
+  with one more UPDATE (`native: gamma: the ramp is kept across mode set
+  N`). When that process gives up its last buffer (a BO_FREE or
+  CHAN_DESTROY) or ends, the identity goes back at once
+  (`nv50_gamma_owner_gone`, `nv50_gamma_owner_end`), also when its
+  buffers went before its death (DDHELP's or the ICD's cleanup). A ramp
+  set by a process that holds nothing, or one the VxD cannot name (a
+  calibration loader), stays until the next mode set, also after that
+  process's death. The VxD also puts the identity back when any process
+  that still owned buffers dies (`vxd/process.c`: a crashed game). The
+  release to the VBIOS, a give-up and the safe set load the identity
+  whatever the rule says, and the VBE path has no ramp. An identity from
+  anyone ends the rule, and so does a ramp from another process.
+- What the runtimes send around these points (DirectDraw's
+  SetDisplayMode its own identity, d3d8's Reset the ramp again, their
+  releases and DDHELP the identity) is `docs/ddi/runtime.md` section 11.
+  The rule measured (`gammatest gdimode`, `gdiexit`, `gdiloader`,
+  `d3dreset`, the reference VM, 2026-12-04): a ramp set through GDI by a
+  program with an OpenGL context current (the ICD's channel and 10
+  buffers) stays across `ChangeDisplaySettings` to 800x600 and back, the
+  LUT armed HIRES with the ramp after each, and the identity is back
+  when the program deletes its context (the ICD's CHAN_DESTROY) and
+  when such a program exits without putting its ramp back (the ICD's
+  channel destroyed at its exit). A calibration loader's ramp stays
+  after its exit until the next mode change. A Direct3D 8 Reset to
+  another size keeps the ramp across its mode set, and the release of
+  the old buffers that follows puts the identity back before d3d8 sends
+  the ramp again.
+- GAMMA_LUT reads the armed LUT methods back from the core channel's
+  method mirror.
 - The hardware cursor is composed after the LUT: no ramp or palette
   touches it.
 

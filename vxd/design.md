@@ -134,8 +134,10 @@ destroyed with `Destroy_Process` (0x34).
   reused, so a later BO_FREE of a reclaimed BO finds nothing. A process
   announced twice without a `Destroy_Process` makes the old one's BOs
   and channels nobody's. The identity gamma ramp is put back when a
-  process that owned buffers dies (`GammaDeathReset` 0 leaves it out,
-  section 7).
+  process that owned buffers dies, and the gamma rule's when the process
+  whose ramp it keeps ends or frees its last buffer or channel (after
+  every BO_FREE and CHAN_DESTROY, `core/disp/design.md` section 10).
+  `GammaDeathReset` 0 leaves both out (section 7).
 - **The calling process** (`vxd_process_current`): a request through
   nv50.drv's PM API carries no pid, so the VxD asks VWIN32 for the ring-0
   handle of the Win32 process that runs (`VWIN32_GetCurrentProcessHandle`,
@@ -145,10 +147,11 @@ destroyed with `Destroy_Process` (0x34).
   its handle. A pid is the handle XOR one value per boot
   (`docs/ddi/runtime.md` section 10): each pair is checked against the
   first one's, and that value names the other processes in the log.
-  GAMMA_SET logs its setter, what that process holds
-  (`nv50_owner_held`) and the ramp, the first 64 of a boot and then when
-  the setter or the identity changes (`gamma: GAMMA_SET ...`). A MODE_SET
-  with a ramp on logs whose it is.
+  GAMMA_SET goes to the core with its setter (`nv50_gamma_set_by`, the
+  gamma rule) and logs it, what that process holds (`nv50_owner_held`)
+  and the ramp, the first 64 of a boot and then when the setter or the
+  identity changes (`gamma: GAMMA_SET ...`). Before every MODE_SET the
+  rule arms the native set's keep (`nv50_gamma_mode_set_keep`).
 - nv50.drv's and the HAL's shared BOs and the GDI and DirectDraw
   channels are never owned; they stay until unload.
 - BO_STATS reports the counts (`channels`: the channels that exist).
@@ -234,7 +237,7 @@ default. The kit's `.REG` files and `tools/vm/nvreg.sh` set them.
 | `DosFlipTest` | with the mini-VDD's switches | test hook: starts written inside a moving window of lines are split 40 us apart, to find the line on which the display takes the start (`docs/testing.md`) |
 | `RescanTest` | every DISP_RESCAN | test hook: port 2's DAC load test answers this value (1: a screen without EDID; 0 the DAC's own answer), so a VM without a second screen can plug one in |
 | `EdidTest` | every DISP_RESCAN | test hook: 1 reads every port's EDID once more through the core's DDC code and logs it, the primary's too (the rescan skips it), after probing the ports when nothing has (the VBE path); nothing is kept (`nv50_native_edid_test`) |
-| `GammaDeathReset` | at the death of a process that owned buffers | test hook: 0 leaves out the identity ramp the VxD puts back then (section 5), with a `TEST HOOK` line, so that what Windows does after a killed program shows (`gammatest crash`). Absent or 1: the reset |
+| `GammaDeathReset` | when a program ends: the death of a process that owned buffers, or the end or last buffer of the program whose ramp the gamma rule keeps | test hook: 0 leaves out the identity ramp the VxD puts back then (section 5), with a `TEST HOOK` line, so that what Windows does after a killed program shows (`gammatest crash`). Absent or 1: the reset |
 
 `docs/testing.md` has the procedures that use the test hooks. nv50hal.dll
 reads `PsDebug` and `Profile` from the same key (`hal32/`).

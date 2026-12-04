@@ -31,7 +31,7 @@ build and test it.
 | `gr.c`, `gr_ctxprog.c/.h` | PGRAPH init with nouveau's NV92 context program (generated, `make gen-ctxprog`), object binding, trap decoding |
 | `fence.c` | sequence fences on a per-channel fence page; every wait has a limit and dumps the hang state |
 | `intr.c` | PMC, the FB fault unit, interrupt dispatch and decoding, the storm guard, hang diagnostics |
-| `owner.c` | the buffers and channels of a process that died (BO_OWN, CHAN_OWN) |
+| `owner.c` | the buffers and channels of a process that died (BO_OWN, CHAN_OWN), and the gamma rule: a ramp kept across mode sets while its process holds them (`disp/design.md` 10) |
 | `screen.c` | the desktop as nv50.drv reports it (SCREEN_GET/SET), for the OpenGL driver's swaps |
 | `settings.c/.h` | the user settings: defaults, clamps, registry form, the flip and frame-limit rules |
 | `therm.c` | temperature and the PWM fan (the VBIOS's curve, a floor, or hands off) |
