@@ -51,7 +51,7 @@ struct pb;
  * "Everything in the area should be accessed as 32-bit integers, like
  * almost all of the MMIO space"): nv50.drv's split IB_PUT stores made the
  * pusher run into IB entries never written (DMA_PUSHER IB_EMPTY,
- * 2026-11-01, docs/hw/STATUS.md). A split fence read can tear when the
+ * 2026-11-01, docs/hw/history.md). A split fence read can tear when the
  * sequence crosses 0xFFFF. */
 #if defined(__WATCOMC__) && !defined(__386__)
 /* The upper halves of the 32-bit registers are not ours: 16-bit code that
@@ -60,7 +60,7 @@ struct pb;
  * (the DIB engine, KERNEL, or these very helpers). So the work is done in
  * ECX, saved and restored, and only AX and DX change. A first version used
  * EAX/EDX directly and hung Windows at random after a DOS box
- * (docs/hw/STATUS.md 2026-11-02). */
+ * (docs/hw/history.md 2026-11-02). */
 u32  pb_rd32_16(volatile const void PB_FAR *a);
 void pb_wr32_16(volatile void PB_FAR *a, u32 v);
 #pragma aux pb_rd32_16 = \

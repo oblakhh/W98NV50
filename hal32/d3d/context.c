@@ -214,7 +214,7 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
      * as an interface object here until 2026-11-10: the local's lpGbl taken
      * for lpLcl, the global's reference count (3) for lpSurfMore, and the
      * game died in the dereference with DirectDraw's lock held, which froze
-     * the desktop (docs/hw/STATUS.md 2026-11-10). */
+     * the desktop (docs/hw/history.md 2026-11-10). */
     rt = d->lpDDSLcl;
     z = d->lpDDSZLcl;
     ZeroMemory(&ctxs[i], sizeof ctxs[i]);

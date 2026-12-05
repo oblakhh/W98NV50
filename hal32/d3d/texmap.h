@@ -67,7 +67,7 @@ static const struct texmap_fmt texmap_fmts[] = {
      * .xy and L from .z) */
     { 16, 0x00FF, 0, TM_BUMP, G3D_TF_DUDV8, "V8U8", TM_CONV_NONE },
     /* L6V5U5: the G92 reads B6G5R5's 5-bit du/dv unsigned whatever the
-     * TIC type says (STATUS.md 2026-11-03), so the copy is X8L8V8U8,
+     * TIC type says (docs/hw/history.md 2026-11-03), so the copy is X8L8V8U8,
      * converted by the CPU on upload (upload_conv, texconv.h); the
      * surface keeps its 16-bit texels for Lock, Blt and TEXBLT */
     { 16, 0x001F, 0xFC00, TM_BUMP, G3D_TF_DUDV8_L8, "L6V5U5", TM_CONV_L6V5U5 },

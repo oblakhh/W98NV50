@@ -225,7 +225,7 @@ void nv50_disp_view_calc(u32 src_w, u32 src_h, u32 out_w, u32 out_h, u32 scale, 
 
 #define HEAD(m, h) ((m) + (h) * 0x400u)
 
-/* Not nouveau's 0: on the card (docs/hw/STATUS.md 2026-11-08 M6) the
+/* Not nouveau's 0: on the card (docs/hw/history.md 2026-11-08 M6) the
  * MS2130 capture card shows its no-signal picture whenever the border
  * around the out viewport is pure black and of certain widths (285, 287,
  * 292, 296, 150, 8 px a side, among others; 286, 288, 240, 640 are
@@ -569,7 +569,7 @@ int nv50_disp_set_heads(struct nv50_core *c, const struct nv50_disp_head_cfg *cf
      * flip chains) draws (BAR1 offset 0, docs/design.md "Take over BAR1"), but
      * its first 256 KB hold the VBIOS's VGA planes, font and its own EVO
      * instance block (0x610010 = 1 at boot): a desktop at VRAM 0 overwrote
-     * them (STATUS.md 2026-11-08). So a framebuffer lies above the head,
+     * them (docs/hw/history.md 2026-11-08). So a framebuffer lies above the head,
      * inside the window (native.c: NV50_NATIVE_FB_OFFSET) or beyond it. */
     {
         u64 end = fb->vram_offset + (u64)fb->pitch * fb->height;

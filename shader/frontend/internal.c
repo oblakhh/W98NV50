@@ -25,7 +25,7 @@
  * The result goes out as v / 65535 (v times the float nearest 1/65535)
  * into an R16_UNORM target, written by the ROP as round(c * 65535) = v:
  * the value is within 0.008 steps of v, the middle of v's bucket
- * (measured exhaustively on the card, docs/hw/STATUS.md 2026-11-13).
+ * (measured exhaustively on the card, docs/hw/history.md 2026-11-13).
  *
  * Portable C99 subset (CLAUDE.md rule 2).
  */

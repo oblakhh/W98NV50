@@ -12,11 +12,11 @@
 # gets slow, that is expected. Phases are marked in the trace with
 # trace_marker ("MARK ... nvlegacy: bind", "force DVI-I-1", "kmscube
 # start", "kmscube end", "done"). The monitor is analog without EDID, so the
-# connector is forced on as in STATUS.md 2026-11-01; kmscube then draws on it.
+# connector is forced on as in docs/hw/history.md 2026-11-01; kmscube then draws on it.
 #
 # Capture method. Do NOT stream trace_pipe: on 7.0.0-42-generic a
 # `cat trace_pipe` reader silently lost ~3700 chunks of text of a 1.4M-line
-# trace (records cut mid-line, no "Lost events" MARK; STATUS.md 2026-11-01).
+# trace (records cut mid-line, no "Lost events" MARK; docs/hw/history.md 2026-11-01).
 # Instead the whole run goes into the ring buffer (no overwrite, so a full
 # buffer drops and counts new events rather than eating old ones), and the
 # non-consuming `trace` file is read once at the end. The per-CPU stats

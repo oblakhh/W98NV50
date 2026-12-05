@@ -165,7 +165,7 @@ static void bar0_write(u32 off, u32 v)
     if (off == 0x610020 || off == 0x610024) v = bar0[off / 4] & ~v;
     /* PDISPLAY core channel control: disabling the channel (bits 1:0 off)
      * ends its busy state (bit 31), as the card does (0x49000008 after a
-     * deactivation, STATUS.md 2026-11-08) */
+     * deactivation, docs/hw/history.md 2026-11-08) */
     if (off == 0x610200 && !(v & 3)) v &= ~0x80000000u;
     /* PDISPLAY cursor PIO channel control (0x610270, chid 7): the state
      * field 17:16 follows the enable, as nv50_disp_pioc_init/fini wait for
@@ -236,7 +236,7 @@ void os_wr08(const struct os_bar_map *m, u32 off, u8 v)
         u32 w = bar0[(off & ~3u) / 4];
         /* The GTS 250's VGA CRTC mirror takes whole dwords: a byte write
          * leaves the other three bytes at whatever else was on the bus
-         * (docs/hw/STATUS.md 2026-11-02). Junk here, so code that writes
+         * (docs/hw/history.md 2026-11-02). Junk here, so code that writes
          * a byte there fails its test. */
         if (off >= 0x619400u && off < 0x619500u) w = 0x38073807u;
         w &= ~(0xffu << ((off & 3) * 8));

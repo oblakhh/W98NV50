@@ -15,7 +15,7 @@
  *                  (3 % steps, bump and slow-down periods from the VBIOS)
  *
  * Why (owner, 2026-11-03): the VBIOS leaves the fan at a fixed duty (73 %
- * on the GTS 250, docs/hw/STATUS.md 2026-11-06) and nothing under Win98
+ * on the GTS 250, docs/hw/history.md 2026-11-06) and nothing under Win98
  * ever changes it. Differences from nouveau, all on the safe side:
  *   - the PWM period is the one the VBIOS programmed (nouveau computes
  *     pwm_clock / pwm_freq, 4166 against the VBIOS's 4155 on this card);
@@ -32,7 +32,7 @@
  * MANUAL holds a duty whatever the temperature; ours does not); VBIOS
  * hands the fan back to the firmware's power-on setting: the PWM as init
  * found it, and no tick touches it (nouveau's NONE).
- * From source; verified on the GTS 250 as noted in docs/hw/STATUS.md
+ * From source; verified on the GTS 250 as noted in docs/hw/history.md
  * (2026-11-06, and 2026-11-09 against nouveau's own register values,
  * ref/dumps/2026-11-10-nouveau-fan.txt).
  */

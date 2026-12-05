@@ -113,7 +113,7 @@ void nv50_ms_resolve_blit(u32 w, u32 h, u32 samples, u32 pass, s32 phase16, stru
 /* The upload the other way (a Blt or Lock wrote the linear picture; the
  * next draw needs it in every sample): a point-sampled blit replicating
  * pixel (x, y) into its whole block. Rule NV50_MS_UPLOAD_CENTER uses the
- * measured point-sampling rule of docs/hw/STATUS.md 2026-11-02 (the engine
+ * measured point-sampling rule of docs/hw/history.md 2026-11-02 (the engine
  * takes source floor(SRC + i * DU + 1/2); ORIGIN_CENTER): DU = 1 / N and
  * SRC = -(1/2 - 1/(2N)), so element i reads pixel floor(i / N) with the
  * position never on a half. Rule NV50_MS_UPLOAD_CORNER is the untested

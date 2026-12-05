@@ -394,7 +394,7 @@ void blt_ms(u64 dst, DWORD dst_pitch, u64 src, DWORD src_pitch, DWORD fmt, const
                   DDBLT_ZBUFFERDESTCONSTOVERRIDE | DDBLT_ZBUFFERDESTOVERRIDE | DDBLT_ZBUFFERSRCCONSTOVERRIDE | \
                   DDBLT_ZBUFFERSRCOVERRIDE | DDBLT_DEPTHFILL | DDBLT_ROTATIONANGLE | DDBLT_DDROPS)
 
-/* Colour keys (measured against the emulation, docs/hw/STATUS.md
+/* Colour keys (measured against the emulation, docs/hw/history.md
  * 2026-11-02): the engine applies the key only with the _AND operations,
  * and a match works by making the pixel's alpha 0, which SRCCOPY_AND
  * drops; so a 32-bpp source must be read as BGRX8 (else source pixels
@@ -422,7 +422,7 @@ static void set_key(DWORD on, DWORD fmt, DWORD key)
  * pixels; destination pixel k (from the destination rectangle's edge)
  * starts the run. DirectDraw's emulation takes source pixel
  * floor((i*s + e0) / d) for destination pixel i, with e0 = s - d/2 when
- * shrinking and s/2 when enlarging (measured, docs/hw/STATUS.md
+ * shrinking and s/2 when enlarging (measured, docs/hw/history.md
  * 2026-11-02). The 2D engine samples floor(SRC + i*DU + 1/2); with DU and
  * SRC rounded up the error stays below 1/d for any i < 8192, so the floor
  * is the same. */

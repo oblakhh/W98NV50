@@ -8,7 +8,7 @@
  * (i + 0.5) / size; point sampling picks floor(u * size); linear sampling
  * blends around u * size - 0.5. Cube face selection uses the major-axis
  * table of the OpenGL 2.1 specification (table 3.21); the G92 agrees at
- * every texel centre of 4x4 faces (shader-gpu cube, docs/hw/STATUS.md
+ * every texel centre of 4x4 faces (shader-gpu cube, docs/hw/history.md
  * 2026-11-03). Ties between axes of equal magnitude, which D3D leaves
  * open, go as on the G92: z before y before x; a zero direction samples
  * the +Z face's centre (the card with the backend's normalisation,
@@ -112,11 +112,11 @@ static void depth_out(const struct sh_texture *t, float out[4])
  * k/1024 gives 257 distinct weights, k/1024 * 256 rounded half up
  * (0.5 -> 1, 1.5 -> 2, 253.5 -> 254), and at 997 coordinates u = j/997
  * the weight is frac(u * width - 0.5) rounded so, not u or u * width
- * (shader-gpu filter, docs/hw/STATUS.md 2026-11-03). The corner weights
+ * (shader-gpu filter, docs/hw/history.md 2026-11-03). The corner weights
  * built from them: sample_2d, sample_3d. */
 
 /* A coordinate as the texture unit takes it (G92, shader-gpu assume texinf
- * and texwrap, docs/hw/STATUS.md 2026-11-03): WRAP applies to the
+ * and texwrap, docs/hw/history.md 2026-11-03): WRAP applies to the
  * normalised coordinate before it is scaled to texels, u - floor(u) (600
  * of 600 coordinates up to 2^20 exact; scaling first missed 15); then a
  * NaN coordinate becomes 0, so under WRAP +-inf and huge values sample as
@@ -187,7 +187,7 @@ static void sample_3d(const struct sh_texture *t, const float cin[3], float out[
         if (t->weight_bits) {
             /* The G92's eight weights (units of 1/2^n), read from a 2x2x2
              * volume with one-hot texels at 299 (u, v, w): all match
-             * (shader-gpu tri, docs/hw/STATUS.md 2026-11-03). A, B, C are
+             * (shader-gpu tri, docs/hw/history.md 2026-11-03). A, B, C are
              * the rounded axis weights; each slice z has the total T = C
              * (z = 1) or 2^n - C (z = 0), and within it, rounding each
              * product half up:

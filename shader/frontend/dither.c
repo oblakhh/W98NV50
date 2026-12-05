@@ -26,7 +26,7 @@
  * 1/32 step.
  *
  * What the G92's ROP does with a float into a 16-bpp target (measured
- * 2026-11-10, docs/hw/STATUS.md): it makes an 8-bit value and keeps its
+ * 2026-11-10, docs/hw/history.md): it makes an 8-bit value and keeps its
  * top bits, q = r8 >> (8 - bits); r8 is round(255 c) for an 8-bit input
  * (960 of 7680 undithered channel values off round(c n), exactly the
  * ones that rule predicts), but not exactly at the half-way points: a

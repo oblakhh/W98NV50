@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * zpass.c - a 16-bit Z buffer's lock, converted on the card (hal32/design.md
- * section 14; d3d/shadow.c zeta_resolve, docs/hw/STATUS.md 2026-11-13).
+ * section 14; d3d/shadow.c zeta_resolve, docs/hw/history.md 2026-11-13).
  *
  * The depth (block-linear Z32_FLOAT, kind 0x40) is bound as texture 0 of
  * the fragment stage, as Mesa samples Z32_FLOAT (TIC COMPONENTS ZF32, R

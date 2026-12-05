@@ -38,7 +38,7 @@
  * for good, the last operation goes to the debug port, and the driver
  * carries on in software. (The first version timed its own wait on the
  * BIOS tick counter at 0040:006C; that left the hang unexplained, see
- * docs/hw/STATUS.md.)
+ * docs/hw/history.md.)
  */
 #include "nv50drv.h"
 #include "pb.h"

@@ -15,7 +15,7 @@
 
 #include "gpu3d.h"
 
-/* 0 when every check passed; prints one line per finding for STATUS.md */
+/* 0 when every check passed; prints one line per finding for docs/hw/history.md */
 int gpu_msaa(struct gpu3d *g, int argc, char **argv);
 
 #endif

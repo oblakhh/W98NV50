@@ -184,7 +184,7 @@ void nv50_evo_mthd1(struct nv50_core *c, u32 mthd, u32 data)
  *
  * M3's first try left ACCESSRW at USEVM (0x0011003d) and the EVO refused
  * the handle, SET_CONTEXT_DMA_NOTIFIER -> ERROR 4 INVALID_ARG code 84 on
- * the card (STATUS.md 2026-11-08); with READ_WRITE it works. Why a display
+ * the card (docs/hw/history.md 2026-11-08); with READ_WRITE it works. Why a display
  * ctxdma with no VM behind it needs the access mode spelled out is open
  * (docs/open-points.md). */
 void nv50_evo_dmaobj_vram(struct nv50_core *c, struct nv50_gpuobj *o, u64 start, u64 limit)
@@ -354,7 +354,7 @@ static int core_wait_inactive(struct nv50_core *c, const char *what)
  * 0xcb0d0008 after the 2 s wait and the re-init timed out; and an ack
  * written while no request was outstanding (an earlier version forced one
  * after 100 ms of quiet) latched 0x610030 bit 31 and left the channel busy
- * for good (2026-11-08, STATUS.md M7 prep). */
+ * for good (2026-11-08, docs/hw/history.md M7 prep). */
 static int drain_loop(struct nv50_core *c, const char *why)
 {
     u64 start = os_time_us();
@@ -396,7 +396,7 @@ nv_bool nv50_evo_core_drain(struct nv50_core *c, const char *why)
  * does (0xcb0d0008), and the channel the VBIOS leaves after the handover
  * reads 0x0d02001b, after the deactivation 0x0d020008: state 0x02, the
  * unstick case, and the bits never clear, so the old wait cost the 2 s
- * timeout at every re-init after a DOS box (STATUS.md 2026-11-08). */
+ * timeout at every re-init after a DOS box (docs/hw/history.md 2026-11-08). */
 static int core_fini_wait(struct nv50_core *c, u32 ms, u32 *ctrl)
 {
     u64 start = os_time_us();
@@ -430,7 +430,7 @@ void nv50_evo_core_fini(struct nv50_core *c, nv_bool foreign)
         } else {
             /* nouveau's nvkm_error, after which it proceeds; on this card
              * 0x490e0008 stays (bits 17-19 set) and the next init succeeds
-             * (STATUS.md 2026-11-08). Rule 7: the whole state, then on. */
+             * (docs/hw/history.md 2026-11-08). Rule 7: the whole state, then on. */
             os_err("disp: core fini: %08x (state bits 0x001e0000 still set after %u ms; proceeding as nouveau does)", ctrl, ms);
             nv50_disp_timeout(c, "core fini");
         }

@@ -22,7 +22,7 @@ Subcommands:
                                  in every process (kernel32, user32). An import
                                  from msvcrt.dll (per process, private arena)
                                  jumps into nothing in a second DirectDraw
-                                 process: docs/hw/STATUS.md 2026-11-03.
+                                 process: docs/hw/history.md 2026-11-03.
                              and on a PE header Win98 should not see:
                                - a TLS directory (DESIGN 17: no TLS callbacks;
                                  also static TLS in a LoadLibrary'd DLL does not

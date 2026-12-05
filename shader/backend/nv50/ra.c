@@ -21,7 +21,7 @@
  * more) came out with a wrong colour now and then; on the G92 a read
  * waits for a fetch only through the group of its first register
  * (shader-gpu: an aligned block read at once was never stale, an
- * unaligned one was; docs/hw/STATUS.md 2026-11-08). SH_DEBUG_TEX_UNALIGNED
+ * unaligned one was; docs/hw/history.md 2026-11-08). SH_DEBUG_TEX_UNALIGNED
  * restores the old placement for the comparison in the VM.
  *
  * Positions: instruction i reads its sources at 2i and writes its result

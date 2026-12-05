@@ -99,7 +99,7 @@ static u32 vga_start(struct nv50_core *c)
 
 /* The CRTC mirror (0x619400 + index) takes whole dwords: a byte write
  * sets the dword's other three registers to whatever else was on the bus.
- * Seen on the GTS 250 (2026-11-02, docs/hw/STATUS.md): two byte writes to
+ * Seen on the GTS 250 (2026-11-02, docs/hw/history.md): two byte writes to
  * CR0D and CR0C left CR0C at an older value 2 times in 20; a byte write of
  * CR35 left CR34 at 0x38, then 0x07, which broke the 8-bpp picture (the
  * DDEx samples showed noise after their first flip; the VBIOS's 4F07,
@@ -164,7 +164,7 @@ int nv50_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out
      * picture's height (counted from sync, not from the first visible
      * line): white written at line 475 of 640x480 showed, at 480 not; at
      * 1024x768 at 766 it showed, at 770 not (2026-11-02, webcam video,
-     * docs/hw/STATUS.md). That is active_first lines before the blank:
+     * docs/hw/history.md). That is active_first lines before the blank:
      * the display evidently fetches a frame from line 0 and shows it from
      * active_first on, so the start is taken when the fetch is done. */
     out->take_line = out->active_end > out->active_first ? out->active_end - out->active_first : 0;

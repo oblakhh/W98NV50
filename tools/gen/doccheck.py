@@ -58,8 +58,9 @@ SKIP_FILES = ("tools/gen/doccheck.py", "tools/gen/doccheck-baseline.json")
 WALK_SKIP = {".git", "ref", "build", "tmp", "issues", ".claude", ".idea",
              "__pycache__", "out", "deploy"}
 
-# A cited name (by its file name) that stands for another file.
-ALIASES = {"STATUS.md": "docs/hw/history.md"}
+# A cited name (by its file name) that stands for another file.  None is
+# left: a file that goes away has its citations re-pointed first.
+ALIASES = {}
 
 # Files of other repositories that the documents name: RCAGENT's.
 ALLOW = {"docs/usage.md", "docs/protocol.md", "rcinput/SOURCES.md"}

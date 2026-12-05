@@ -3,7 +3,7 @@
  * the VBIOS performance table (core/bios/tables.c nv50_bios_perf_parse).
  *
  * The registers are the GTS 250's as read on the card 2026-11-09
- * (docs/hw/STATUS.md, `nv50tool clocks`); the expected frequencies are
+ * (docs/hw/history.md, `nv50tool clocks`); the expected frequencies are
  * nouveau's nv50_clk_read worked by hand on them. Variants cover the
  * other sources nv50.c decodes. The performance table is a synthetic
  * version 0x35 table with the card's two levels. The real tables are

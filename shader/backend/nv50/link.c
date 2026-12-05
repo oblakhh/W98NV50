@@ -168,7 +168,7 @@ static int assign_fp(const struct sh_ir_module *m, struct sh_nv50_info *info,
      * that read a texture coordinate before its colour had the
      * coordinate at FFC0_ID, and D3DSHADE_FLAT flattened the texture
      * coordinates instead of the colours (Sega Bass Fishing's menu and
-     * sky, STATUS.md 2026-11-13). Then the other non-flat inputs, then
+     * sky, docs/hw/history.md 2026-11-13). Then the other non-flat inputs, then
      * the flat ones last ("nv50 wants flat FP inputs last"), of them the
      * colours first and in their order: a two-sided linkage names them as
      * one run (sh_nv50_link). */

@@ -62,7 +62,7 @@
  * (nvset meanwhile is not undone); the fan mode applies at once with
  * SETTINGS_SET (the VxD). Cancel: nothing was applied, nothing to undo.
  *
- * Registration (T1's finding, docs/hw/STATUS.md "driver tab T1"): under
+ * Registration (T1's finding, docs/hw/history.md "driver tab T1"): under
  * the display adapter's class key, HKR\shellex\PropertySheetHandlers\
  * nvlegacy = NV50CPL_CLSID_STR (drv16/nv50.inf; tab32/nv50cpl.reg for the
  * dev loop), so desk.cpl loads us only for our adapter. Initialize gets

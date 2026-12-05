@@ -2309,7 +2309,7 @@ static void scene_ps_phase(void)
     ps_done(g_psh);
 }
 
-/* The constant upload against the draw before it (docs/hw/STATUS.md
+/* The constant upload against the draw before it (docs/hw/history.md
  * 2026-11-08, 3DMark2001's Advanced Pixel Shader water): a long ps_1_4
  * (five texld, two of them dependent, lrp, and c0 read by its last
  * instruction) over a 4x4 grid of 32x32 quads, c0 set before every draw,

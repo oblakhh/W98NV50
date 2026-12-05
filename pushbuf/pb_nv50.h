@@ -82,7 +82,7 @@ void pb_nv50_2d_blit(struct pb *p, u32 dx, u32 dy, u32 w, u32 h, u32 sx, u32 sy)
  * pixel from (sx, sy), all in 32.32 fixed point given as integer part and
  * fraction (BLIT_DU_DX / DV_DY / SRC_X / SRC_Y). Where inside a pixel the
  * engine samples is a property of the hardware the caller has to match
- * (docs/hw/STATUS.md). 17 words. */
+ * (docs/hw/history.md). 17 words. */
 #define PB_NV50_2D_BLIT_SCALED_WORDS 17
 void pb_nv50_2d_blit_scaled(struct pb *p, u32 dx, u32 dy, u32 dw, u32 dh, u32 du_int, u32 du_frac, u32 dv_int,
                             u32 dv_frac, u32 sx_int, u32 sx_frac, u32 sy_int, u32 sy_frac);

@@ -381,7 +381,7 @@ out:
  * HAL reproduces DirectDraw's emulation exactly except where the
  * emulation is not one formula (small odd enlargements, clipped
  * stretches, which DirectDraw splits into rounded sub-blits; see
- * docs/hw/STATUS.md 2026-11-02): every pixel must come from the
+ * docs/hw/history.md 2026-11-02): every pixel must come from the
  * emulation's source pixel or a neighbour (+-1 per axis). */
 static DWORD px_at(const DDSURFACEDESC *d, DWORD x, DWORD y);
 
@@ -559,7 +559,7 @@ static void test_stretch(LPDIRECTDRAW dd, LPDIRECTDRAWSURFACE va, LPDIRECTDRAWSU
                   sr->right - sr->left, sr->bottom - sr->top, res.model_off, res.model_bad, res.exact, res.near_,
                   res.far_);
         /* the emulation is the reference where the rule was fitted to it:
-         * 32 bpp, unkeyed, unclipped (docs/hw/STATUS.md 2026-11-02) */
+         * 32 bpp, unkeyed, unclipped (docs/hw/history.md 2026-11-02) */
         check(h1 == h2 && res.model_bad == 0 && (bpp != 32 || c >= 8 || res.far_ == 0), what, h1);
     }
     if (clip) {
@@ -1372,7 +1372,7 @@ static void test_palette(LPDIRECTDRAW dd, LPDIRECTDRAWSURFACE prim)
     if (native_display()) {
         /* the colours go to the display engine's LUT in VRAM (PALETTE_SET);
          * the DAC ports and the VGA mirror do not show them: judged by
-         * capture instead (STATUS.md 2026-11-08) */
+         * capture instead (docs/hw/history.md 2026-11-08) */
         hr = IDirectDrawPalette_SetEntries(pal, 0, 100, 64, pe);
         check(SUCCEEDED(hr), "palette: SetEntries on the native display (colours by capture, not the DAC)", hr);
         IDirectDrawPalette_Release(pal);

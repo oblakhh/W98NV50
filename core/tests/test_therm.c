@@ -3,7 +3,7 @@
  * tables read through PROM, the PWM registers it writes, the steps it
  * takes. The ROM is synthetic but carries the GTS 250's own fan GPIO entry
  * and thermal table entries (decoded with envytools' nvbios from the
- * card's ROM, docs/hw/STATUS.md 2026-11-06). With NV50_TEST_ROM=path the
+ * card's ROM, docs/hw/history.md 2026-11-06). With NV50_TEST_ROM=path the
  * real image is parsed as well. */
 #include "testcore.h"
 #include "hw/nv50_regs_extra.h"

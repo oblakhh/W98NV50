@@ -23,7 +23,7 @@
  *    core). Windows hands the display driver an AND/XOR shape (api.h
  *    CURSOR_SET) whose inverting pixels (AND 1, XOR 1) alpha cannot
  *    express. The engine's COMPOSITION_XOR can, measured on the card
- *    (STATUS.md 2026-11-08 M8; rnndb names the mode and nothing else): a
+ *    (docs/hw/history.md 2026-11-08 M8; rnndb names the mode and nothing else): a
  *    pixel with alpha 0xff is shown opaque, one with any other alpha is
  *    XORed with the screen (alpha 0x00 and 0x80 alike), so 0x00000000 is
  *    transparent, 0x00ffffff inverts, 0x00rrggbb is the screen ^ colour
@@ -284,7 +284,7 @@ u32 nv50_cursor_convert(const struct nv50_cursor_set_in *in, const u8 *bits, con
     xor_ = and_ + in->and_pitch * in->height;
     /* Always the 64x64 layout (256-byte rows). The card reads 256-byte
      * rows for SIZE W32_H32 too: a packed 32x32 image showed every other
-     * row, squashed, over whatever lay after it (STATUS.md 2026-11-08 M8);
+     * row, squashed, over whatever lay after it (docs/hw/history.md 2026-11-08 M8);
      * nouveau never shows a 32x32 cursor (its DRM cursor size is 64). The
      * rows and columns past the shape stay transparent. */
     size = 64;

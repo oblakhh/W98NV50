@@ -908,7 +908,7 @@ static int curs_prepare(struct nv50_core *c, struct nv50_disp_cursor *cur, u32 *
     if (!curs_name || !strcmp(curs_name, "none")) { free(img); return 0; }
     if (!strcmp(curs_name, "quad")) {
         if (curs_size != 32 && curs_size != 64) { fprintf(stderr, "disp-set: --curs-size takes 32 or 64\n"); free(img); return 2; }
-        curs_quad(img, curs_size);      /* --curs-size 32: a packed 32x32 image, the layout the card does not read (STATUS.md M8) */
+        curs_quad(img, curs_size);      /* --curs-size 32: a packed 32x32 image, the layout the card does not read (docs/hw/history.md M8) */
         cur->size = curs_size;
         cur->comp = NV50_CURSOR_COMP_ALPHA;
     } else {

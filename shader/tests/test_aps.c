@@ -7,7 +7,7 @@
  *
  *  1. every fetch's register block starts on a multiple of 4 (ra.c: one
  *     aligned group of four per fetch, never shared by two fetches in
- *     flight; docs/hw/STATUS.md 2026-11-08), and SH_DEBUG_TEX_UNALIGNED
+ *     flight; docs/hw/history.md 2026-11-08), and SH_DEBUG_TEX_UNALIGNED
  *     gives back exactly the placement the water ran with when its blocks
  *     were recorded ($r1 $r11 $r7 $r15 $r19);
  *  2. the output modes keep the five fetches where the plain program has

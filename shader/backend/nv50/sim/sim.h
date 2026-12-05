@@ -17,7 +17,7 @@
  *
  * Where the references do not document the hardware's behaviour, the
  * model follows measurements on the GTS 250 (shader/tests/gpu, `assume`
- * and the probes; docs/hw/STATUS.md); a new unmeasured guess is marked
+ * and the probes; docs/hw/history.md); a new unmeasured guess is marked
  * "ASSUMPTION" in sim.c and listed in shader/backend/nv50/design.md
  * section 6 (none is left).
  */

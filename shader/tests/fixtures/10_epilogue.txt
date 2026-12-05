@@ -25,7 +25,7 @@
 # q = floor(v n + (M + 0.5) / 16) the ideal ordered dither, n = 2^bits - 1
 # (31, 63 for the green of 565, 15), s = 2^(8 - bits) (8, 4, 16): the
 # middle of q's 8-bit bucket, which the G92's ROP (an 8-bit value, then
-# its top bits; docs/hw/STATUS.md 2026-11-10) maps back to q. M is the 4x4 Bayer matrix by
+# its top bits; docs/hw/history.md 2026-11-10) maps back to q. M is the 4x4 Bayer matrix by
 # the window pixel (x mod 4, y mod 4), rows y = 0..3:  0 8 2 10 | 12 4 14 6
 # | 3 11 1 9 | 15 7 13 5 (the standard recursive Bayer matrix). Alpha is
 # untouched. Pixel centres at x + 0.5 (NV50) and at x give the same pixel.

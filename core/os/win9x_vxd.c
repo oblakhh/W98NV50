@@ -357,7 +357,7 @@ int os_device_open(void)
 void os_device_close(void) { }
 
 /* BAR n lives at 0x10 + 4 n for the three we use (BAR1 and BAR3 are the
- * low halves of 64-bit BARs, docs/hw/STATUS.md). */
+ * low halves of 64-bit BARs, docs/hw/history.md). */
 static int bar_info(enum os_bar bar, u64 *phys, u64 *size)
 {
     u32 reg = 0x10u + 4u * (u32)bar, lo, hi = 0, f, cmd, probe;
@@ -387,7 +387,7 @@ static struct vpicd_irq_descriptor irq_vid;
 
 /* ------------------------------------------------------------ write-combining
  * The CPU writes into VRAM through BAR1 (the DIB engine, pushbuffers); kept
- * uncached that runs at about 100 MB/s (docs/hw/STATUS.md 2026-11-02).
+ * uncached that runs at about 100 MB/s (docs/hw/history.md 2026-11-02).
  *
  * 1. MTRR.VXD (MTRRSetPhysicalCacheTypeRange, FRAMEBUFFERCACHED), what
  *    display drivers use. Windows 98's MTRR.VXD answers STATUS_NOT_SUPPORTED

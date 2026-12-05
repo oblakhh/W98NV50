@@ -51,7 +51,7 @@
  *    VBIOS handover) and after a release. The VBIOS has initialised the
  *    display long before (POST, its VBE mode): the core never POSTs (a
  *    native set after a bare POST completes but the sink stays dark,
- *    STATUS.md 2026-11-08).
+ *    docs/hw/history.md 2026-11-08).
  *  - MODE_RELEASE parks the engine for the VBIOS (a DOS box, Disable):
  *    with every policy its interrupts go off and it is marked released
  *    (nv50_disp_release: the ISR acks nothing, no stage runs), then the
@@ -1482,7 +1482,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
          * state is stale. Finish it quietly (nv50_disp_fini leaves a
          * VBIOS-held channel alone, runs no stage of a released engine) and
          * come up again, with the handshake when the VBIOS asks for it
-         * (STATUS.md 2026-11-08). */
+         * (docs/hw/history.md 2026-11-08). */
         if (c->disp && (c->disp->released || (nv_rd32(c, NV50_DISP_VBIOS_HANDOVER) & 0x00000002) ||
                         (c->disp->intr1_unknown & 0x00000100))) {
             os_info("native: re-take after a release (0x6194e8 %08x, INTR_1 %08x, 0x610200 %08x): engine re-init",
@@ -1728,13 +1728,13 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
     /* every policy: interrupts off, nothing pending, the engine marked
      * released (the ISR acks nothing, the supervisor runs nothing from
      * here on: the VBIOS's INT 10h takes the channel itself and polls
-     * INTR_1 bit 8 for its own handover, STATUS.md 2026-11-08). A channel
+     * INTR_1 bit 8 for its own handover, docs/hw/history.md 2026-11-08). A channel
      * still busy after the drain (W5) may leave a request outstanding: the
      * next mode set checks before it pushes (plan 8.3) */
     if (!nv50_disp_release(c) && n) n->released_busy = NV_TRUE;
     if (policy != NV50_PARK_LEAVE) {
         if (n) lut_free(c, n);
-        nv50_disp_fini(c);              /* the channel deactivated: the picture goes (STATUS.md 2026-11-08) */
+        nv50_disp_fini(c);              /* the channel deactivated: the picture goes (docs/hw/history.md 2026-11-08) */
     }
     if (policy == NV50_PARK_FULL) {
         /* Ours, the inverse of nouveau's steal (nv50_disp_init): the VBIOS
@@ -1798,7 +1798,7 @@ int nv50_native_scanout_status(struct nv50_core *c, struct nv50_scanout_status_o
     /* An UPDATE is armed at the vertical blank: the display takes a new
      * offset when the raster reaches the blank, the conservative reading
      * of nouveau's vblank-synchronous flips (the VBE CRTC start was taken
-     * active_first lines earlier, STATUS.md 2026-11-02). To measure on the
+     * active_first lines earlier, docs/hw/history.md 2026-11-02). To measure on the
      * card; later is safe for the HAL's bookkeeping (a frame of waiting at
      * worst), earlier is not. */
     out->take_line = out->active_end;
@@ -1950,7 +1950,7 @@ void nv50_native_ident_draw(u8 *pix, u32 w, u32 h, u32 pitch, u32 bpp, u32 digit
 
 /* the colours as pixel values of the desktop's format: white on dark grey
  * (white on dark blue, 0x000060, made the MS2130 show the whole frame in
- * false colours, purple and green, STATUS.md 2026-11-08 the display policy);
+ * false colours, purple and green, docs/hw/history.md 2026-11-08 the display policy);
  * at 8 bpp the palette's entries nearest to them */
 static void ident_colours(const struct nv50_native *n, u32 bpp, u32 *fg, u32 *bg)
 {

@@ -70,7 +70,7 @@ void nv50_comptag_fini(struct nv50_core *c)
  * _64_MS4/MS8 0x7c/0x7d), Mesa allocates exactly these as 0xf8/0xf9/
  * 0xfc/0xfd = kind | SINGLE (nv50_miptree.c nv50_mt_choose_storage_type).
  * Z32 / Z32_S8_X24 at MS4/MS8 (0x42/0x43, 0x62/0x63) SINGLE: no reference
- * has them, the card does (plan C4, STATUS.md 2026-11-10: `shader-gpu comp
+ * has them, the card does (plan C4, docs/hw/history.md 2026-11-10: `shader-gpu comp
  * zeta` byte-identical colour, Z and stencil, stored compressed, no trap;
  * DOUBLE traps ZETA_STORAGE_TYPE_MISMATCH on 0x6x and gains nothing on
  * 0x4x). 1x/2x colour on 0x78 (no gain, C3) and the Z kinds at MS1/MS2

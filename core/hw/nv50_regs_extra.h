@@ -53,7 +53,7 @@
 /* PDISPLAY.VGA.CR: the VGA CRTC registers, one byte each at
  * 0x619400 + index (rnndb display/g80_pdisplay.xml: PDISPLAY at 0x610000,
  * array VGA at +0x8000, CR at +0x1400, a reg8 per index). VERIFIED on the
- * GTS 250 (2026-11-02, tools/win98/dispprobe, docs/hw/STATUS.md): in the
+ * GTS 250 (2026-11-02, tools/win98/dispprobe, docs/hw/history.md): in the
  * VBE modes the scanout starts at the address these hold, in 4-byte
  * units: CR0D bits 7:0, CR0C bits 15:8 (the standard VGA start address;
  * rnndb's display/nv_vga.xml calls CR0C/CR0D CURSOR_ADDR, which in VGA

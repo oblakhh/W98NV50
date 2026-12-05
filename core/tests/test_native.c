@@ -8,7 +8,7 @@
  * with a message when absent) the whole sequence nv50.drv runs: the probe
  * (PROM, DCB, the EDID read that fails on the fake card and falls back to
  * CEA 1080p60), MODE_LIST, MODE_SET with the engine init and the VBIOS
- * handover (the registers the VM showed, STATUS.md 2026-11-08), the
+ * handover (the registers the VM showed, docs/hw/history.md 2026-11-08), the
  * display policy (API 9, docs/display-policy.md) with the owner's two
  * screens' EDIDs on the ports (the capture card on port 1, the EIZO on
  * port 2) and with none (port 1 blind at the no-EDID cap), the

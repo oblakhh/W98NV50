@@ -795,7 +795,7 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
          * q = floor(v n + (M + 0.5) / 16) (M: the 4x4 Bayer matrix by
          * window pixel, n = 2^bits - 1), written as the middle of q's
          * 8-bit bucket, which the G92's ROP (an 8-bit value, then its top
-         * bits; STATUS.md 2026-11-10) maps back to q: 255 c = s q +
+         * bits; docs/hw/history.md 2026-11-10) maps back to q: 255 c = s q +
          * (s - 1) / 2, s = 2^(8 - bits) */
         static const int bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
         int x = (int)floorf(in->pos[0]) & 3, y = (int)floorf(in->pos[1]) & 3;
@@ -1991,7 +1991,7 @@ static void test_gl_texgen(void)
 /* D3DRS_DITHERENABLE into a 16-bpp target (frontend/dither.c): every
  * pixel of an 8x8 block against ref_ps's table, with and without fog,
  * pixel centres at x + 0.5 and at x; then what the G92's ROP makes of it
- * (an 8-bit value, its top bits; STATUS.md 2026-11-10), both as exact
+ * (an 8-bit value, its top bits; docs/hw/history.md 2026-11-10), both as exact
  * rounding to 8 bits and as the measured near-half-way behaviour
  * (truncation to 12 bits first): every
  * 8-bit value of every channel at every 4x4 position is the ideal

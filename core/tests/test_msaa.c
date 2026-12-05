@@ -272,7 +272,7 @@ static void test_resolve(void)
 
 /* the replication: DU = 1 / N, SRC = -(1/2 - 1/(2N)): element i reads
  * floor(SRC + i / N + 1/2) = floor((i + 1/2) / N) = pixel i / N, never on
- * a half (the engine truncates fractions, STATUS.md 2026-11-02) */
+ * a half (the engine truncates fractions, docs/hw/history.md 2026-11-02) */
 static void test_upload(void)
 {
     const u32 pt = NV50_2D_BLIT_CONTROL_FILTER_POINT_SAMPLE | NV50_2D_BLIT_CONTROL_ORIGIN_CENTER;

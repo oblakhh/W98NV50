@@ -13,7 +13,7 @@
  * link uses -nodefaultlibs: until 2026-11-03 memset and memcmp came from
  * msvcrt.dll, and the second Direct3D process to start jumped through the
  * shared import table into unmapped memory in its ContextCreate, which
- * hung Windows (docs/hw/STATUS.md).
+ * hung Windows (docs/hw/history.md).
  *
  * Memory comes from the calling process's heap: the compiler allocates
  * and frees within one call, and the HAL copies what it keeps (code into

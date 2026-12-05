@@ -1209,7 +1209,7 @@ void nv50_disp_fini(struct nv50_core *c)
          * raise one): the line will not deliver them any more, collect
          * them. Not for a released engine: its state is the VBIOS's, no
          * stage of ours may run on it and nothing of its is acked (the
-         * latched-ack wedge, STATUS.md 2026-11-08). */
+         * latched-ack wedge, docs/hw/history.md 2026-11-08). */
         nv_wr32(c, NV_PDISPLAY_INTR_1, 0x00000000);
         nv_wr32(c, NV_PDISPLAY_INTR_0, 0x00000000);
         nv50_disp_intr(c);

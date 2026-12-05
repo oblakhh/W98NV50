@@ -36,7 +36,7 @@
  *      corner, one across its edges and a triangle 1e6 pixels out cover,
  *      per sample; depth and w clipping alike under both settings.
  *
- * Every line is a finding for docs/hw/STATUS.md; "FAIL" marks a check the
+ * Every line is a finding for docs/hw/history.md; "FAIL" marks a check the
  * model does not survive (the table, a phase, a rule), which then changes
  * core/msaa.h, not this test.
  */

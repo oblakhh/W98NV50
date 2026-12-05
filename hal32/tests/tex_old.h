@@ -134,7 +134,7 @@ static const TXFMT fmts[] = {
     { 16, 0x00FF, 0, BUMP, 1, 2, NV_TIC_0_COMPONENTS_SIZES_G8R8 | BUMP4 | SWZ(R, G, ONE_FLOAT, ONE_FLOAT), RAW16,
       "V8U8", CONV_NONE },
     /* L6V5U5: the G92 reads B6G5R5's 5-bit du/dv unsigned whatever the
-     * TIC type says (STATUS.md 2026-11-03), so the copy is X8L8V8U8,
+     * TIC type says (docs/hw/history.md 2026-11-03), so the copy is X8L8V8U8,
      * converted by the CPU on upload (upload_conv, texconv.h); the
      * surface keeps its 16-bit texels for Lock, Blt and TEXBLT */
     { 16, 0x001F, 0xFC00, BUMP, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | BUMP4 | SWZ(R, G, B, ONE_FLOAT), BGRA8,

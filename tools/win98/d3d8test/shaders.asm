@@ -208,7 +208,7 @@ mul r0, v0, c0
 # The water of 3DMark2001's Advanced Pixel Shader test, shortened: five
 # samples, two of them through computed coordinates, lrp, and c0 read by
 # the last instruction, long after the draw was launched (the
-# constant-upload scene, docs/hw/STATUS.md 2026-11-08)
+# constant-upload scene, docs/hw/history.md 2026-11-08)
 === ps_race
 ps_1_4
 texld r0, t0

@@ -67,7 +67,7 @@ HKR,DEFAULT,RefreshRate,,-1
 HKR,DEFAULT,DDC,,1
 
 ; the driver tab (tab32/nv50cpl.c): desk.cpl loads the handlers under the
-; adapter's own key on Settings > Advanced (docs/hw/STATUS.md "driver tab T1")
+; adapter's own key on Settings > Advanced (docs/hw/history.md "driver tab T1")
 [NV50.Tab]
 HKR,"shellex\PropertySheetHandlers\nvlegacy",,,"{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}"
 HKCR,"CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}",,,"nvlegacy display settings"

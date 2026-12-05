@@ -563,7 +563,7 @@ struct nv50_mode_set_out {
  * Disable, shutdown). With every policy the engine's interrupts go off
  * and nothing of it is touched again until the next MODE_SET (the VBIOS
  * takes the channel itself and polls INTR_1 bit 8 for its own handover;
- * STATUS.md 2026-11-08); the policy decides the rest
+ * docs/hw/history.md 2026-11-08); the policy decides the rest
  * (docs/history/plans/modeset-plan.md M7):
  *   LEAVE  the channel keeps running (the default: the VBIOS deactivates
  *          and re-initialises it itself; our deactivation made its INT
@@ -649,7 +649,7 @@ struct nv50_scanout_status_out {
  *   AND 0                     opaque: black, white, or the colour
  *   AND 1, XOR 1 (colour != 0) inverts the screen (the I-beam, the cross)
  * The engine's XOR composition is that model pixel for pixel (measured,
- * core/disp/curs.c, STATUS.md 2026-11-08 M8): every shape up to 64x64 is
+ * core/disp/curs.c, docs/hw/history.md 2026-11-08 M8): every shape up to 64x64 is
  * shown by the hardware. A larger one is not: the call answers
  * NV50_CURSOR_SOFT with the hardware cursor off, and the caller draws that
  * shape itself (the DIB engine) until the next CURSOR_SET; so does a shape

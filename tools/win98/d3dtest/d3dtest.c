@@ -1249,7 +1249,7 @@ static DWORD z16_access(LPDIRECTDRAWSURFACE7 z, DWORD x, DWORD y, DWORD write, D
     return v;
 }
 
-/* Motorhead's light pass (docs/hw/STATUS.md 2026-11-12), the DX7 way:
+/* Motorhead's light pass (docs/hw/history.md 2026-11-12), the DX7 way:
  * the sky at z 0.999 with ZFUNC ALWAYS (the game never clears Z), a
  * wall at 0.25 on the left, then the Z buffer locked and read (the
  * game's lens-flare visibility test: it reads the depth at each light)
@@ -1452,7 +1452,7 @@ static void zbands_check(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
 }
 
 /* A 16-bit Z buffer's lock converted on the card (hal32/d3d/zpass.c,
- * docs/hw/STATUS.md 2026-11-13) against the CPU's rule (hal32/d3d/zconv.h:
+ * docs/hw/history.md 2026-11-13) against the CPU's rule (hal32/d3d/zconv.h:
  * z * 65535 + 0.5, each step rounded to float, clamped to [0, 65535],
  * truncated). Each of the 480 rows gets its own depth from a Clear of
  * that row (the ROP stores the float as given; a quad of constant z
@@ -2534,7 +2534,7 @@ static void dxt1_colors(DWORD l, DWORD bx, DWORD by, BYTE *out)
     put32(out + 4, idx);
 }
 
-/* The G92's DXT1 decoding (measured 2026-11-03, STATUS.md): red and blue
+/* The G92's DXT1 decoding (measured 2026-11-03, docs/hw/history.md): red and blue
  * interpolated from the 5-bit values, (2a + b) * 22 / 8 (four colours)
  * or (a + b) * 33 / 8 (three); green from the expanded 8-bit values with
  * weights 80/256 and 128/256 and its own rounding. It is the decoder
@@ -4108,7 +4108,7 @@ static DWORD l_z16(DWORD x, DWORD y, DWORD write, DWORD w, DWORD h)
 }
 
 /* Motorhead's light pass through the DX5/DX6 interfaces (the game is
- * DX5; docs/hw/STATUS.md 2026-11-12), as scene_lights: the sky at 0.999
+ * DX5; docs/hw/history.md 2026-11-12), as scene_lights: the sky at 0.999
  * with ZFUNC ALWAYS, a wall at 0.25 on the left, the Z buffer locked and
  * read at two points (the game's lens-flare visibility test) and the
  * depths drawn as markers (red = z >> 8; green: the lock failed), the
@@ -4355,7 +4355,7 @@ static void legacy_tests(HMODULE ddraw)
  * D3DRENDERSTATE_DITHERENABLE on the DX7 HAL device: 16 bands of 4 x 40
  * pixels, each one flat colour, into an R5G6B5 target with and without
  * dithering. Undithered, the G92's ROP rounds to 8 bits and keeps the
- * top bits: q = c >> (8 - bits) for an 8-bit colour c (docs/hw/STATUS.md
+ * top bits: q = c >> (8 - bits) for an 8-bit colour c (docs/hw/history.md
  * 2026-11-10: this test's first run, 960 of 7680 channel values off
  * round(c n / 255), exactly the ones that rule predicts). Dithered, the
  * pixel programs write what that rule turns into the ideal ordered
