@@ -19,7 +19,7 @@ TLOG16 = common/tlog16.h ../../core/include/nv50core/api.h
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest sehtest iniset nvset nvlog xmmtest inputtest glprobe gltest gldemo regpeek wcopy modlist
+all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest sehtest iniset nvset nvlog xmmtest inputtest glprobe gltest gldemo regpeek wcopy modlist mklnk dfree
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -106,6 +106,23 @@ $(OUT)/wcopy/wcopy.exe: wcopy/wcopy.c
 	@mkdir -p $(OUT)/wcopy
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
 	    wcopy/wcopy.c $(LOADER_LDFLAGS) -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
+# Shortcuts (.LNK) through the shell's IShellLink, for setting up a PC's
+# Start menu from the host; ole32 for COM (its list from the test PC's OLE32.DLL).
+mklnk: $(OUT)/mklnk/mklnk.exe
+$(OUT)/mklnk/mklnk.exe: mklnk/mklnk.c
+	@mkdir -p $(OUT)/mklnk
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    mklnk/mklnk.c $(LOADER_LDFLAGS) -lole32 -luuid -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
+# Free space of a drive, without a DOS box.
+dfree: $(OUT)/dfree/dfree.exe
+$(OUT)/dfree/dfree.exe: dfree/dfree.c
+	@mkdir -p $(OUT)/dfree
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    dfree/dfree.c $(LOADER_LDFLAGS) -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 regpeek: $(OUT)/regpeek/regpeek.exe
