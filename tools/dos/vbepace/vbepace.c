@@ -2,7 +2,7 @@
 /*
  * vbepace.c - what a DOS game's timing and page flips meet, measured from
  * inside the DOS program: for a full-screen DOS box under Windows 98 (and
- * plain DOS for comparison) on the nv50-legacy driver's card.
+ * plain DOS for comparison) on the w98nv50 driver's card.
  *
  *   VBEPACE [seconds] [phases] [mode]
  *

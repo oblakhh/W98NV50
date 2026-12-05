@@ -290,7 +290,7 @@ void __stdcall start(void)
 
     h = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) {
-        say("cannot open %s (error %lu): is nv50core.vxd loaded (the nvlegacy driver installed)?", NV50CORE_DEVICE_NAME,
+        say("cannot open %s (error %lu): is nv50core.vxd loaded (the w98nv50 driver installed)?", NV50CORE_DEVICE_NAME,
             GetLastError());
         ExitProcess(1);
     }

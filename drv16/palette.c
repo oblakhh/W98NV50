@@ -24,7 +24,7 @@ THE SOFTWARE.
 
 /* Display driver palette (RAMDAC) functions.
  *
- * Modified for nvlegacy (drv16/FORKED.md): the VGA DAC ports directly
+ * Modified for w98nv50 (drv16/FORKED.md): the VGA DAC ports directly
  * (drv16/design.md "7. Palettes"); the card's VBE modes keep a
  * VGA-compatible 6-bit DAC.
  */

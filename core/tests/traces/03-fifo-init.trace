@@ -1,4 +1,4 @@
-# nvlegacy MMIO trace v1 (tools/gen/mmt2trace.py; format in its docstring)
+# w98nv50 MMIO trace v1 (tools/gen/mmt2trace.py; format in its docstring)
 # step: nv50_fifo_init
 # fake device: boot0 092a00a2, 0x1540 030f00ff, 64 MiB VRAM, BAR1 256 MiB, BAR3 32 MiB
 R0 00000200 ffffffff # engine/fifo/nv50.c:345 nv50_fifo_init

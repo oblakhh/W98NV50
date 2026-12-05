@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ddi_layout.py - compare the hal32/ddi headers with reference DDI headers.
 
-Part of nvlegacy (MIT license).
+Part of w98nv50 (MIT license).
 
 Nothing is executed on Windows: every number (sizeof, offsetof, constant,
 GUID part) is turned into an absolute assembler symbol at compile time

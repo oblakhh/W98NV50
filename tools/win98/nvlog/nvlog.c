@@ -442,7 +442,7 @@ void __stdcall start(void)
     h = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) {
         e = GetLastError();
-        say("nvlog: cannot open %s (error %lu): nv50core.vxd is not loaded (is the nvlegacy driver installed and "
+        say("nvlog: cannot open %s (error %lu): nv50core.vxd is not loaded (is the w98nv50 driver installed and "
             "this the boot it was installed for?)", NV50CORE_DEVICE_NAME, e);
         out_console(rec, (DWORD)lstrlenA(rec));
         if (clear) ExitProcess(1);

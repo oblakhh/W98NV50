@@ -42,7 +42,7 @@ THE SOFTWARE.
 #endif
 
 
-/* nvlegacy: port 0xE9 only (QEMU debugcon, $VM_DIR/debugcon.log); it needs
+/* w98nv50: port 0xE9 only (QEMU debugcon, $VM_DIR/debugcon.log); it needs
  * no UART setup or status polling, and nothing in Win9x traps it
  * (docs/toolchain.md "16-bit driver logging"). On a PC, where nothing
  * listens there, the lines go into nv50core.vxd's log ring instead (below). */
@@ -81,7 +81,7 @@ static int is_transmit_empty()
 #endif
 
 #ifndef VXD32
-/* nvlegacy: where the lines go (api.h "log"). nv50core.vxd decides from
+/* w98nv50: where the lines go (api.h "log"). nv50core.vxd decides from
  * LogTo and its port 0xE9 test at load and answers it in LOG_WRITE, which
  * is asked when the first line ends; until then the characters go to the
  * port as always (and into the buffer). Under QEMU's debugcon the answer
@@ -446,7 +446,7 @@ void dbg_printf( const char *s, ... )
 }
 
 #ifndef VXD32
-/* nvlegacy: nv50.drv's start report (drv16/design.md 13): one line
+/* w98nv50: nv50.drv's start report (drv16/design.md 13): one line
  * "start: OK ..." or "start: FAILED ...", logged like every line, which
  * nv50core.vxd keeps in the registry for the next boot (vxd/design.md 6):
  * it takes every LOG_WRITE whose text begins with "nv50drv: start: ". Where

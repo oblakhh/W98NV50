@@ -3,7 +3,7 @@
 same structure layouts (i686, MS layout), constants and GUIDs, so that
 `make ddi-check` can compare hal32/ddi with Microsoft's own declarations.
 
-Part of nvlegacy (MIT license). Adapted from the scratch tool of the
+Part of w98nv50 (MIT license). Adapted from the scratch tool of the
 independent review of hal32/ddi (2026-10). Input: the windows-rs 0.58.0
 files fetched by tools/gen/fetch-refs.sh into ref/windows-rs; output only
 goes to build/, never into the tree (a build never needs ref/).

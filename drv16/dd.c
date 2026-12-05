@@ -10,7 +10,7 @@
  * tables. On DDCREATEDRIVEROBJECT nv50.drv writes the current mode into the
  * fields the HAL pointed out and hands DDHALINFO to SetInfo.
  *
- * Written for nvlegacy; vmdisp9x's dddrv.c/control.c showed the sequence
+ * Written for w98nv50; vmdisp9x's dddrv.c/control.c showed the sequence
  * (nothing copied, docs/history.md#2026-11-01-headers-written-fresh).
  */
 #include "nv50drv.h"

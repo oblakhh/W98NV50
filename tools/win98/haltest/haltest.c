@@ -74,11 +74,11 @@
 #include "nv50core/api.h"
 #include "../common/tlog.h"
 
-#define EV_STOP  "nvlegacy.haltest.stop"        /* manual reset: the children stop */
-#define EV_ITER  "nvlegacy.haltest.iter"        /* auto reset: a kill child started an iteration */
-#define EV_HELD  "nvlegacy.haltest.held"        /* the abandon child's CreateSurfaceEx returned */
-#define EV_GO    "nvlegacy.haltest.go"          /* the abandon child may make its texture (LockTest is armed) */
-#define EV_SB    "nvlegacy.haltest.sb%d"        /* sb8 k recorded its BEGIN (k = 0, 1) */
+#define EV_STOP  "w98nv50.haltest.stop"        /* manual reset: the children stop */
+#define EV_ITER  "w98nv50.haltest.iter"        /* auto reset: a kill child started an iteration */
+#define EV_HELD  "w98nv50.haltest.held"        /* the abandon child's CreateSurfaceEx returned */
+#define EV_GO    "w98nv50.haltest.go"          /* the abandon child may make its texture (LockTest is armed) */
+#define EV_SB    "w98nv50.haltest.sb%d"        /* sb8 k recorded its BEGIN (k = 0, 1) */
 
 static int fails;
 static char prefix[48] = "haltest: ";
@@ -901,7 +901,7 @@ static void sub_stress(DWORD secs, const char *list)
 static void sub_sb(void)
 {
     CHILD c[2];
-    HANDLE e0 = CreateSemaphoreA(NULL, 0, 64, "nvlegacy.haltest.sb0"), e1 = CreateSemaphoreA(NULL, 0, 64, "nvlegacy.haltest.sb1");
+    HANDLE e0 = CreateSemaphoreA(NULL, 0, 64, "w98nv50.haltest.sb0"), e1 = CreateSemaphoreA(NULL, 0, 64, "w98nv50.haltest.sb1");
     DWORD code, i;
     say("sb: two D3D8 processes, their state-block recordings interleaved, 20 rounds");
     ResetEvent(stop_ev);
@@ -1118,7 +1118,7 @@ static void sub_abandon(BOOL same)
  * section 6): written here, read by the HAL at a ContextCreate (a D3D8
  * device of this process: the value 0 first, then the value, as
  * sub_abandon does). Without a pid the HAL skips the arming process. */
-#define EV_VGO "nvlegacy.haltest.victim"     /* manual reset: the victim may start */
+#define EV_VGO "w98nv50.haltest.victim"     /* manual reset: the victim may start */
 
 static BOOL seh_arm(DWORD entry, DWORD kind, DWORD after, DWORD count, DWORD pid)
 {

@@ -2610,7 +2610,7 @@ out:
  * (ChangeDisplaySettings(NULL, 0), as rcremote kill does) and checks it.
  * The mode after the kill and the second start are information: the
  * runtime's part (docs/ddi/runtime.md section 2). */
-#define EXCL_EV "nvlegacy.ddtest.exclkill"
+#define EXCL_EV "w98nv50.ddtest.exclkill"
 
 static void screen_mode(DWORD *w, DWORD *h, DWORD *bpp)
 {

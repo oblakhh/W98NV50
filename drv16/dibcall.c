@@ -23,7 +23,7 @@ THE SOFTWARE.
 
 *****************************************************************************/
 
-/* Modified for nvlegacy (drv16/FORKED.md): the display engine's hardware
+/* Modified for w98nv50 (drv16/FORKED.md): the display engine's hardware
  * cursor on the native path (hwcur.c, M8), the DIB engine's software cursor
  * otherwise; the gamma ramp DDI is in palette.c. */
 
@@ -53,7 +53,7 @@ THE SOFTWARE.
 
 #pragma code_seg( _TEXT )
 
-/* nvlegacy: the cursor entry points. With the hardware cursor (hwcur.c,
+/* w98nv50: the cursor entry points. With the hardware cursor (hwcur.c,
  * native path) MoveCursor writes the cursor channel's page and the DIB
  * engine only keeps the position (its shape is NULL); otherwise the three
  * wait for GPU work first (the DIB engine draws the cursor into the
@@ -92,7 +92,7 @@ void WINAPI __loadds CheckCursor( void )
         DIB_CheckCursorExt(lpDriverPDevice);
 }
 
-/* SaveScreenBitmap (DDI ordinal 92, nvlegacy): USER saves the screen under
+/* SaveScreenBitmap (DDI ordinal 92, w98nv50): USER saves the screen under
  * menus, tooltips and other CS_SAVEBITS windows; the GPU keeps it in
  * off-screen VRAM (accel.c). GDI calls it because GDIINFO has
  * RC_SAVEBITMAP (enable.c). */
@@ -103,7 +103,7 @@ WORD WINAPI __loadds SaveScreenBitmap( LPRECT lpRect, WORD wCommand )
 
 /* BitBlt: the GPU takes fills and screen-to-screen copies it can do
  * (accel.c, drv16/design.md section 3); everything else goes to the DIB engine.
- * nvlegacy: replaces upstream's HWBLT stub (drv16/FORKED.md). */
+ * w98nv50: replaces upstream's HWBLT stub (drv16/FORKED.md). */
 BOOL WINAPI __loadds BitBlt( LPDIBENGINE lpDestDev, WORD wDestX, WORD wDestY, LPPDEVICE lpSrcDev,
                     WORD wSrcX, WORD wSrcY, WORD wXext, WORD wYext, DWORD dwRop3,
                     LPBRUSH lpPBrush, LPDRAWMODE lpDrawMode )

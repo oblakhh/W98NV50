@@ -39,7 +39,7 @@ import re
 import sys
 from pathlib import Path
 
-HEADER = "# nvlegacy MMIO trace v1 (tools/gen/mmt2trace.py; format in its docstring)\n"
+HEADER = "# w98nv50 MMIO trace v1 (tools/gen/mmt2trace.py; format in its docstring)\n"
 
 
 class Ev:
@@ -153,7 +153,7 @@ def render(items, tags=True):
 
 
 def normalize_text(text):
-    items = [it for it in parse_trace(text) if not (isinstance(it, str) and it.startswith("# nvlegacy MMIO trace"))]
+    items = [it for it in parse_trace(text) if not (isinstance(it, str) and it.startswith("# w98nv50 MMIO trace"))]
     return render(merge(expand_pramin(items)))
 
 
@@ -352,12 +352,12 @@ W3 00001014 00000002 # d
     # kernel mmiotrace raw, NVIDIA device with BAR0 at 0xf2000000 (lengths 16M/256M/32M)
     mmt = ("PCIDEV 0100 10de0615 10 f2000000 e000000c 0 f000000c 0 0 0 1000000 10000000 0 2000000 0 0 0 nvidia\n"
            "W 4 1.000 1 0xf2400804 0xc0000000 0x0 0\n"
-           "MARK 1.0005 nvlegacy: bind\n"
+           "MARK 1.0005 w98nv50: bind\n"
            "W 4 1.001 1 0xf2001700 0x30 0x0 0\n"
            "W 4 1.002 1 0xf2700008 0x5 0x0 0\n"
            "R 4 1.003 1 0xf0000010 0x7 0x0 0\n")
     got = convert_text(mmt).splitlines()[1:]
-    assert got == ["W0 00400804 c0000000", "# mark: nvlegacy: bind", "W0 00001700 00000030", "WM 00300008 00000005",
+    assert got == ["W0 00400804 c0000000", "# mark: w98nv50: bind", "W0 00001700 00000030", "WM 00300008 00000005",
                    "R3 00000010 00000007"], got
     # demmio output
     dm = ("[0] 18.000001 MMIO32 W 0x400804 0xc0000000 PGRAPH.DISPATCH_TRAP <= 0xc0000000\n"

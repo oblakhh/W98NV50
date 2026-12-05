@@ -1,4 +1,4 @@
-# nv50-legacy top-level Makefile
+# w98nv50 top-level Makefile
 #
 #   make            Linux side: libnv50core.a, libshader.a, nv50tool, test binaries
 #   make test       unit tests, no hardware needed (includes the two below)

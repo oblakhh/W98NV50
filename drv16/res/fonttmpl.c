@@ -3,7 +3,7 @@
 /* The "fonts" resource holds LOGFONTs whose face name takes only the
  * string's bytes (upstream: an empty LF_FACESIZE before LOGFONT was
  * declared). <windows.h> declares LOGFONT with a 32-byte name, so
- * nvlegacy declares the resource's own form (drv16/FORKED.md); the output
+ * w98nv50 declares the resource's own form (drv16/FORKED.md); the output
  * is byte-identical to upstream's fonts.bin/fonts120.bin. */
 typedef struct {
     short lfHeight, lfWidth, lfEscapement, lfOrientation, lfWeight;

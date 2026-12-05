@@ -24,7 +24,7 @@ THE SOFTWARE.
 
 /* GDI Enable (with ReEnable) and Disable implementation.
  *
- * Modified for nvlegacy (drv16/FORKED.md): the PDevice's bits are the
+ * Modified for w98nv50 (drv16/FORKED.md): the PDevice's bits are the
  * framebuffer selector over the VxD's BAR1 mapping (init.c), pitch from
  * the VBE mode (modes.c); access callbacks pass through to the DIB engine
  * (D2 adds the wait for the GPU there); the gamma ramp on the native path
@@ -356,7 +356,7 @@ UINT WINAPI __loadds Enable( LPVOID lpDevice, UINT style, LPSTR lpDeviceType,
          * Realistically, software rendering in a VM on a modern system is going to be a lot
          * faster than most mid-1990s graphics cards.
          */
-        /* nvlegacy: C1_GAMMA_RAMP on the native path, where nv50core.vxd
+        /* w98nv50: C1_GAMMA_RAMP on the native path, where nv50core.vxd
          * loads the ramp into the heads' LUT (palette.c DDIGammaRamp,
          * exported at ordinal 32); the VBE path has no LUT to load. */
         lpInfo->dpCaps1 |= C1_COLORCURSOR | C1_REINIT_ABLE | C1_BYTE_PACKED | C1_GLYPH_INDEX; /* | C1_SLOW_CARD */
@@ -410,7 +410,7 @@ UINT WINAPI __loadds Enable( LPVOID lpDevice, UINT style, LPSTR lpDeviceType,
             wCount *= 4;
             lpInfo->dpDEVICEsize += sizeof( BITMAPINFOHEADER ) + 8 + wCount;
         }
-        /* nvlegacy: SaveScreenBitmap (dibcall.c) in every mode; it fails
+        /* w98nv50: SaveScreenBitmap (dibcall.c) in every mode; it fails
          * harmlessly while the GPU is not available. */
         lpInfo->dpRaster |= RC_SAVEBITMAP;
         

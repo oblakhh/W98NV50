@@ -44,7 +44,7 @@ timeout ${VBE_TIMEOUT:-120} qemu-system-x86_64 -machine pc,accel=kvm -m $GUEST_M
     || echo "qemu exit $? (124 = timeout)" >&2
 # GRUB's serial terminal adds CRs and cursor escapes; keep the raw log, clean a copy.
 sed -e 's/\x1b\[[0-9;]*[A-Za-z]//g' -e 's/\r//g' "$OUT.raw" > "$OUT"
-if grep -q 'nvlegacy: videoinfo end' "$OUT"; then
+if grep -q 'w98nv50: videoinfo end' "$OUT"; then
     echo "wrote $OUT: $(grep -cE '^ *0x[0-9a-f]+ ' "$OUT") mode lines (raw serial log: $OUT.raw)"
 else
     echo "no complete mode list in $OUT; SeaBIOS log: $OUT.seabios" >&2; exit 1

@@ -3,7 +3,7 @@
  * it: the DIBENGINE PDEVICE, its flag words, the engine's physical pen and
  * brush formats, and the engine's exports.
  *
- * Part of nvlegacy (MIT license). Written for this project; provenance and
+ * Part of w98nv50 (MIT license). Written for this project; provenance and
  * the layout check: drv16/ddi16/SOURCES.md (make drv16-check). Names are
  * the DDK's.
  *

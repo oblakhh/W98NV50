@@ -1,4 +1,4 @@
-# nvlegacy MMIO trace v1 (tools/gen/mmt2trace.py; format in its docstring)
+# w98nv50 MMIO trace v1 (tools/gen/mmt2trace.py; format in its docstring)
 # step: nv50_bar_init: BAR channel, BAR3 VM over instmem, BAR1 VM with the VBE identity window
 # fake device: boot0 092a00a2, 0x1540 030f00ff, 64 MiB VRAM, BAR1 256 MiB, BAR3 32 MiB
 W0 00001700 000003d0 # subdev/instmem/nv50.c:420 nv50_instmem_set_bar0_window_addr

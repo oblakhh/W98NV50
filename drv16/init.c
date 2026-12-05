@@ -25,7 +25,7 @@ THE SOFTWARE.
 
 /* Display driver module initialization.
  *
- * Modified for nvlegacy (drv16/FORKED.md): nv50core.vxd instead of the
+ * Modified for w98nv50 (drv16/FORKED.md): nv50core.vxd instead of the
  * FBHDA VxD protocol, VBE modes read here (vbe.c), the framebuffer as a
  * selector over the VxD's BAR1 mapping, the code segment locked through a
  * far function pointer (not __segname("_TEXT"), which leaves a dangling

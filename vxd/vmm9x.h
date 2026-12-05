@@ -2,7 +2,7 @@
 /*
  * vmm9x.h - the part of the Windows 9x VMM interface nv50core.vxd uses.
  *
- * Written for nvlegacy (MIT); nothing copied. Names follow the DDK's so
+ * Written for w98nv50 (MIT); nothing copied. Names follow the DDK's so
  * the documentation can be searched; values and layouts are interface
  * facts, checked as listed in vxd/SOURCES.md. Open Watcom wcc386 only
  * (pragma aux, naked functions, inline assembly).

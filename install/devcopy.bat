@@ -1,5 +1,5 @@
 @echo off
-rem devcopy.bat - nvlegacy dev loop (docs/environment.md): lives at D:\DEVCOPY.BAT on the
+rem devcopy.bat - w98nv50 dev loop (docs/environment.md): lives at D:\DEVCOPY.BAT on the
 rem transfer disk; C:\AUTOEXEC.BAT calls it, so the newest driver files are
 rem in place before Windows loads them.
 if exist D:\NV50\NV50.DRV copy D:\NV50\NV50.DRV C:\WINDOWS\SYSTEM\NV50.DRV > NUL
