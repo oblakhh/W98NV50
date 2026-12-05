@@ -325,7 +325,7 @@ void hal_seh_test(const char *what, DWORD *save)
 
 /* ------------------------------------------------------------ switches */
 
-/* SehOff = 1 (HKLM\Software\nvlegacy\nv50, read with the lock's switches
+/* SehOff = 1 (HKLM\Software\w98nv50\nv50, read with the lock's switches
  * at DriverInit and ContextCreate): no frame, a fault does what it did
  * before item 12 (for the A/B of the cost, and case H). SehTest and its
  * companions: above. */

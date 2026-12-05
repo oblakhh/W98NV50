@@ -1,5 +1,5 @@
 REGEDIT4
 
-[HKEY_LOCAL_MACHINE\Software\nvlegacy\nv50]
+[HKEY_LOCAL_MACHINE\Software\w98nv50\nv50]
 "DosRetrace"=dword:00000000
 

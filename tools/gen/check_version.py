@@ -19,7 +19,7 @@ The public name (NVLEGACY_NAME_STR, "nv50-legacy") is checked the same
 way: the INF's Provider string, the version resources that cannot include
 the header's string in their text (drv16/res/display.rcv,
 hal32/version.rc), and the user documents' first 12 lines. Internal names
-(files, registry keys, the kit folder) stay "nvlegacy" and are not checked.
+(files, the kit folder) stay "nvlegacy" and are not checked.
 
 Usage: python3 -I tools/gen/check_version.py [repository root]
 Prints the version; exits non-zero on a mismatch.

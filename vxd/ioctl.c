@@ -52,7 +52,7 @@ static u32 win32_error(int status)
 
 /* The display recovery's test switches
  * (docs/history/plans/display-recovery-plan.md section 9), DWORDs under
- * HKLM\Software\nvlegacy\nv50 read at every MODE_SET, so a test arms them
+ * HKLM\Software\w98nv50\nv50 read at every MODE_SET, so a test arms them
  *   without a reboot: DispTest = kind << 8 | count, armed once per value (the
  *     same value again does nothing; a new value, or the value after a reboot,
  *     arms again): 1 the next count sets fail before they push (fail_set),

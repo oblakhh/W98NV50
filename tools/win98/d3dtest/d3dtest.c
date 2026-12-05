@@ -4758,7 +4758,7 @@ static DWORD fs_taa_variant(void)
 {
     HKEY k;
     DWORD v = 0, type = 0, n = sizeof v;
-    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\nvlegacy\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) return 0;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\w98nv50\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) return 0;
     if (RegQueryValueExA(k, "TaaVariant", NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD) v = 0;
     RegCloseKey(k);
     return v;

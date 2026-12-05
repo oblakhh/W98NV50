@@ -28,7 +28,7 @@
  *    who drives which output. The way back needs nothing here (nv50.drv's
  *    RestoreDesktopMode sets the mode).
  *
- * The switches, DWORDs under HKLM\Software\nvlegacy\nv50:
+ * The switches, DWORDs under HKLM\Software\w98nv50\nv50:
  *   MiniVDD    0 = nothing is registered (the driver as it was before),
  *              1 = registered (the default); read at Init_Complete.
  *   DosSecond  a second screen in a DOS box: 1 the same picture (the

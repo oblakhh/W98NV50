@@ -85,7 +85,7 @@
 
 static HINSTANCE self;
 static CRITICAL_SECTION cs;
-static DWORD sw_off, sw_log, sw_clamp; /* HKLM\Software\nvlegacy\nv50: GlOff, GlLog, GlClampSpec */
+static DWORD sw_off, sw_log, sw_clamp; /* HKLM\Software\w98nv50\nv50: GlOff, GlLog, GlClampSpec */
 static DWORD sw_taa;                    /* TaaVariant: transparency antialiasing's variant (gl_os.taa_variant;
                                          * core/msaa.h NV50_TAA_VARIANT_*: 0 the default) */
 static DWORD sw_ms = 1;                /* GlMsFormats: 0 offers the formats without samples only (docs/history/plans/msaa-plan.md P-D1) */
@@ -177,12 +177,12 @@ void icd_said(const struct icd_frame *f, int e, const char *fmt, ...)
     glv_log("%s%s [call %lu, thread %lx, Win16 lock %lu]", f->name, text, calls[e], GetCurrentThreadId(), f->w16);
 }
 
-/* a DWORD switch under HKLM\Software\nvlegacy\nv50; `def` when it is not there */
+/* a DWORD switch under HKLM\Software\w98nv50\nv50; `def` when it is not there */
 static DWORD reg_dword_or(const char *name, DWORD def)
 {
     HKEY k;
     DWORD v = def, type = 0, size = sizeof v;
-    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\nvlegacy\\nv50", 0, KEY_QUERY_VALUE, &k) != ERROR_SUCCESS) return def;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\w98nv50\\nv50", 0, KEY_QUERY_VALUE, &k) != ERROR_SUCCESS) return def;
     if (RegQueryValueExA(k, name, NULL, &type, (BYTE *)&v, &size) != ERROR_SUCCESS || type != REG_DWORD) v = def;
     RegCloseKey(k);
     return v;

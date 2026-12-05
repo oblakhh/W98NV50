@@ -18,7 +18,7 @@
  * zip name. The public name (NVLEGACY_NAME_STR) is what users see in the
  * About box, GL_VENDOR, GL_RENDERER, GL_VERSION and nvlog's header; the
  * INF's strings and the version resources spell it too (checked by
- * check_version.py). Internal names (file names, registry keys, the VxD's
+ * check_version.py). Internal names (file names, the VxD's
  * device name, C:\NVLEGACY, these macros) stay "nvlegacy". Not an ABI: NV50CORE_API_VERSION (api.h) is the one the
  * binaries check against each other; this number is for people.
  */

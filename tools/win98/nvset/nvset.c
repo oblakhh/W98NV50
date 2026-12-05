@@ -61,7 +61,7 @@
  *
  * Several pairs go in one call (NVSET vsync off fps 120): one SETTINGS_SET.
  * The VxD clamps (core/settings.c), keeps what it stored in the registry
- * (HKLM\Software\nvlegacy\nv50, T2) and answers it, which is what is
+ * (HKLM\Software\w98nv50\nv50, T2) and answers it, which is what is
  * printed (the frame limit as "fps none|N"). vsync and
  * fps apply at the next flip chain or within 250 ms
  * while flipping (nv50hal.dll); the display policy (primary, secondary,

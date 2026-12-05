@@ -178,7 +178,7 @@ u32 nv50_ms_a2c_mask(u32 samples, u32 alpha8, u32 x, u32 y);
 #define NV50_TAA_REF_HI 0xc000u /* 3/4 (ALPHAREF 191 = 0xbfbf, GL 0.75 = 0xbfff) */
 #define NV50_TAA_MIN_SAMPLES 4u /* 4x and 8x only (the owner, 2026-12-02) */
 
-/* The registry DWORD TaaVariant (HKLM\Software\nvlegacy\nv50), a switch
+/* The registry DWORD TaaVariant (HKLM\Software\w98nv50\nv50), a switch
  * for comparison and debugging with no place in the tab: absent, 0 and
  * every value not named here are the default, the alpha sharpened with
  * its width from the derivatives (the owner, 2026-12-02). Its low byte

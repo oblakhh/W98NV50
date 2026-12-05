@@ -37,7 +37,12 @@ struct vxd_state {
     nv_bool start_failed;
 };
 
-/* registry.c: v->settings from HKLM\Software\nvlegacy\nv50 (defaults for
+/* registry.c, at load before vxd_log_init: the former key's values into
+ * an empty HKLM\Software\w98nv50\nv50, once (nv50_settings_migrate);
+ * vxd_settings_migrate_log logs the result after the first line. */
+void vxd_settings_migrate(void);
+void vxd_settings_migrate_log(void);
+/* registry.c: v->settings from HKLM\Software\w98nv50\nv50 (defaults for
  * what is absent, then clamped; one COM1 line per value), and back. */
 void vxd_settings_load(struct vxd_state *v);
 void vxd_settings_save(struct vxd_state *v);

@@ -6,7 +6,8 @@
  * API 8/9 layouts (API 9: the display policy's primary, secondary and
  * per-port scaling in output's and two reserved slots; aniso, fsaa and
  * fps_max in the reserved slots since, flags a bit set of switches since
- * 2026-12-01). No hardware, no fake card. */
+ * 2026-12-01); the one copy of the former key's values into the new key
+ * (nv50_settings_migrate) over a fake registry. No hardware, no fake card. */
 #include "testcore.h"
 #include "settings.h"
 
@@ -284,7 +285,8 @@ static void test_reg_map(void)
     u32 i, bit, all = 0, bits[12];
     u32 *f;
     CHECK_EQ(NV50_SETTINGS_NREG, 12);
-    CHECK(strcmp(NV50_SETTINGS_KEY, "Software\\nvlegacy\\nv50") == 0);
+    CHECK(strcmp(NV50_SETTINGS_KEY, "Software\\w98nv50\\nv50") == 0);
+    CHECK(strcmp(NV50_SETTINGS_KEY_OLD, "Software\\nvlegacy\\nv50") == 0);
     nv50_settings_defaults(&s);
     for (i = 0; i < NV50_SETTINGS_NREG; i++) {
         const char *n = nv50_settings_reg_name(i, &bit);
@@ -599,6 +601,284 @@ static void test_lead(void)
     CHECK_EQ(nv50_flip_lead(h, 2, &p, 302), 300);
 }
 
+/* ---------------------------------------------------------------- the copy from the former key
+ * A registry of two keys with RegEnumValue's behaviour (the value's name
+ * and its length, ERROR_MORE_DATA for a short buffer, ERROR_NO_MORE_ITEMS
+ * past the last), and refusals to order. */
+#define FR_VALUES 40
+struct fr_value {
+    char name[300];
+    u32 type, size;
+    u8 data[600];
+};
+struct fr_key {
+    const char *path;
+    int exists;
+    u32 n;
+    struct fr_value v[FR_VALUES];
+};
+struct fr_reg {
+    struct fr_key key[2];               /* 0 the new key, 1 the old one */
+    int open;                           /* keys open now */
+    u32 sets, flushes;
+    u32 create_err, set_err, flush_err, enum_err;
+    const char *set_refused;            /* a value name set_value refuses */
+};
+static struct fr_reg fr;
+
+static u32 fr_open(void *ctx, const char *path, u32 *key)
+{
+    u32 i;
+    (void)ctx;
+    for (i = 0; i < 2; i++)
+        if (!strcmp(path, fr.key[i].path) && fr.key[i].exists) {
+            *key = 100 + i;
+            fr.open++;
+            return 0;
+        }
+    return 2;                           /* ERROR_FILE_NOT_FOUND */
+}
+static u32 fr_create(void *ctx, const char *path, u32 *key)
+{
+    u32 i;
+    (void)ctx;
+    if (fr.create_err) return fr.create_err;
+    for (i = 0; i < 2; i++)
+        if (!strcmp(path, fr.key[i].path)) fr.key[i].exists = 1;
+    return fr_open(ctx, path, key);
+}
+static void fr_close(void *ctx, u32 key)
+{
+    (void)ctx;
+    CHECK(key == 100 || key == 101);
+    fr.open--;
+}
+static u32 fr_enum(void *ctx, u32 key, u32 i, char *name, u32 *name_len, u32 *type, u8 *data, u32 *size)
+{
+    struct fr_key *k = &fr.key[key - 100];
+    struct fr_value *v;
+    u32 n;
+    (void)ctx;
+    if (fr.enum_err && key == 101 && i == 1) return fr.enum_err;
+    if (i >= k->n) return NV50_REG_ERROR_NO_MORE_ITEMS;
+    v = &k->v[i];
+    n = (u32)strlen(v->name);
+    if (n + 1 > *name_len || v->size > *size) return NV50_REG_ERROR_MORE_DATA;
+    memcpy(name, v->name, n + 1);
+    *name_len = n;
+    *type = v->type;
+    memcpy(data, v->data, v->size);
+    *size = v->size;
+    return 0;
+}
+static u32 fr_set(void *ctx, u32 key, const char *name, u32 type, const u8 *data, u32 size)
+{
+    struct fr_key *k = &fr.key[key - 100];
+    u32 i;
+    (void)ctx;
+    CHECK_EQ(key, 100);                 /* never the old key */
+    if (fr.set_err || (fr.set_refused && !strcmp(name, fr.set_refused))) return fr.set_err ? fr.set_err : 5;
+    fr.sets++;
+    for (i = 0; i < k->n && strcmp(k->v[i].name, name); i++) {}
+    if (i == k->n) {
+        if (k->n == FR_VALUES) return 1450;
+        k->n++;
+    }
+    strcpy(k->v[i].name, name);
+    k->v[i].type = type;
+    k->v[i].size = size;
+    memcpy(k->v[i].data, data, size);
+    return 0;
+}
+static u32 fr_flush(void *ctx, u32 key)
+{
+    (void)ctx;
+    CHECK_EQ(key, 100);
+    fr.flushes++;
+    return fr.flush_err;
+}
+
+static const struct nv50_reg_ops fr_ops = { NULL, fr_open, fr_create, fr_close, fr_enum, fr_set, fr_flush };
+
+static void fr_reset(int new_exists, int old_exists)
+{
+    memset(&fr, 0, sizeof fr);
+    fr.key[0].path = NV50_SETTINGS_KEY;
+    fr.key[1].path = NV50_SETTINGS_KEY_OLD;
+    fr.key[0].exists = new_exists;
+    fr.key[1].exists = old_exists;
+}
+static void fr_put(int k, const char *name, u32 type, const void *data, u32 size)
+{
+    struct fr_value *v = &fr.key[k].v[fr.key[k].n++];
+    strcpy(v->name, name);
+    v->type = type;
+    v->size = size;
+    memcpy(v->data, data, size);
+}
+static void fr_dword(int k, const char *name, u32 d)
+{
+    u8 b[4];
+    b[0] = (u8)d; b[1] = (u8)(d >> 8); b[2] = (u8)(d >> 16); b[3] = (u8)(d >> 24);
+    fr_put(k, name, NV50_REG_DWORD, b, 4);
+}
+/* the old key as an installed 0.9.0 has it: settings, switches, the start record */
+static void fr_old_090(void)
+{
+    static const char good[] = "OK 1024x768x32 on the native path";
+    fr_dword(1, "scale1", 2);
+    fr_dword(1, "vsync", 1);
+    fr_dword(1, "fan_mode", 1);
+    fr_dword(1, "fan_fixed", 45);
+    fr_dword(1, "aniso", 8);
+    fr_dword(1, "fsaa", 4);
+    fr_dword(1, "fps_max", 60);
+    fr_dword(1, "LogTo", 3);
+    fr_put(1, "StartLast", NV50_REG_SZ, good, sizeof good);
+    fr_put(1, "StartGood", NV50_REG_SZ, "1024,768,32", 12);
+    fr_put(1, "", NV50_REG_SZ, "default", 8);
+    fr_put(1, "TaaVariant", NV50_REG_BINARY, "\x02\x00\x00\x00", 4);
+}
+
+static void test_migrate(void)
+{
+    static char name[256];
+    static u8 data[512];
+    struct nv50_migrate_result m;
+    struct nv50_settings s;
+    u32 i, n, bit;
+
+    /* the old key full, no new key: everything copied, the old key as it was */
+    fr_reset(0, 1);
+    fr_old_090();
+    nv50_settings_migrate(&fr_ops, name, sizeof name, data, sizeof data, &m);
+    CHECK_EQ(m.outcome, NV50_MIGRATE_DONE);
+    CHECK_EQ(m.copied, 12);
+    CHECK_EQ(m.failed, 0);
+    CHECK_EQ(m.error, 0);
+    CHECK_EQ(fr.key[0].exists, 1);
+    CHECK_EQ(fr.key[0].n, 12);
+    CHECK_EQ(fr.key[1].n, 12);
+    CHECK_EQ(fr.flushes, 1);
+    CHECK_EQ(fr.open, 0);
+    for (i = 0; i < 12; i++) {
+        CHECK(!strcmp(fr.key[0].v[i].name, fr.key[1].v[i].name));
+        CHECK_EQ(fr.key[0].v[i].type, fr.key[1].v[i].type);
+        CHECK_EQ(fr.key[0].v[i].size, fr.key[1].v[i].size);
+        CHECK(!memcmp(fr.key[0].v[i].data, fr.key[1].v[i].data, fr.key[1].v[i].size));
+    }
+    /* the settings load (vxd_settings_load) reads the copied values from the new key */
+    nv50_settings_defaults(&s);
+    for (i = 0; i < NV50_SETTINGS_NREG; i++) {
+        const char *rn = nv50_settings_reg_name(i, &bit);
+        for (n = 0; n < fr.key[0].n; n++)
+            if (!strcmp(fr.key[0].v[n].name, rn))
+                CHECK(nv50_settings_reg_parse(fr.key[0].v[n].type, fr.key[0].v[n].data, fr.key[0].v[n].size,
+                                              nv50_settings_reg_field(&s, i)));
+    }
+    CHECK_EQ(nv50_settings_clamp(&s), 0);
+    CHECK_EQ(s.fan_fixed, 45);
+    CHECK_EQ(s.fps_max, 60);
+    CHECK_EQ(s.aniso, 8);
+    /* the next start: the new key holds values, nothing more happens */
+    fr.sets = fr.flushes = 0;
+    nv50_settings_migrate(&fr_ops, name, sizeof name, data, sizeof data, &m);
+    CHECK_EQ(m.outcome, NV50_MIGRATE_IN_USE);
+    CHECK_EQ(m.copied, 0);
+    CHECK_EQ(fr.sets, 0);
+    CHECK_EQ(fr.flushes, 0);
+    CHECK_EQ(fr.open, 0);
+
+    /* a new key that holds a value of its own is never touched */
+    fr_reset(1, 1);
+    fr_old_090();
+    fr_dword(0, "vsync", 2);
+    nv50_settings_migrate(&fr_ops, name, sizeof name, data, sizeof data, &m);
+    CHECK_EQ(m.outcome, NV50_MIGRATE_IN_USE);
+    CHECK_EQ(fr.key[0].n, 1);
+    CHECK_EQ(fr.sets, 0);
+    /* ... even when that value does not fit the buffers */
+    fr_reset(1, 1);
+    fr_old_090();
+    fr_put(0, "StartFail", NV50_REG_SZ, data, 400);
+    nv50_settings_migrate(&fr_ops, name, sizeof name, data, 64, &m);
+    CHECK_EQ(m.outcome, NV50_MIGRATE_IN_USE);
+    CHECK_EQ(fr.sets, 0);
+
+    /* a new key that is there but empty (a SETTINGS_SET that failed half-way, regedit) is filled */
+    fr_reset(1, 1);
+    fr_old_090();
+    nv50_settings_migrate(&fr_ops, name, sizeof name, data, sizeof data, &m);
+    CHECK_EQ(m.outcome, NV50_MIGRATE_DONE);
+    CHECK_EQ(m.copied, 12);
+    CHECK_EQ(fr.key[0].n, 12);
+
+    /* no old key: nothing, and no new key made */
+    fr_reset(0, 0);
+    nv50_settings_migrate(&fr_ops, name, sizeof name, data, sizeof data, &m);
+    CHECK_EQ(m.outcome, NV50_MIGRATE_NO_OLD);
+    CHECK_EQ(fr.key[0].exists, 0);
+    CHECK_EQ(fr.open, 0);
+    /* an old key without values: nothing, no new key */
+    fr_reset(0, 1);
+    nv50_settings_migrate(&fr_ops, name, sizeof name, data, sizeof data, &m);
+    CHECK_EQ(m.outcome, NV50_MIGRATE_OLD_EMPTY);
+    CHECK_EQ(fr.key[0].exists, 0);
+    CHECK_EQ(fr.open, 0);
+
+    /* the new key cannot be created: nothing copied, the error kept */
+    fr_reset(0, 1);
+    fr_old_090();
+    fr.create_err = 5;
+    nv50_settings_migrate(&fr_ops, name, sizeof name, data, sizeof data, &m);
+    CHECK_EQ(m.outcome, NV50_MIGRATE_FAILED);
+    CHECK_EQ(m.error, 5);
+    CHECK_EQ(m.copied, 0);
+    CHECK_EQ(fr.sets, 0);
+    CHECK_EQ(fr.open, 0);
+
+    /* a value longer than the buffer and one the registry refuses: the others still copied */
+    fr_reset(0, 1);
+    fr_old_090();
+    fr_put(1, "StartFail", NV50_REG_SZ, data, 500);
+    fr.set_refused = "fsaa";
+    nv50_settings_migrate(&fr_ops, name, sizeof name, data, 64, &m);
+    CHECK_EQ(m.outcome, NV50_MIGRATE_DONE);
+    CHECK_EQ(m.copied, 11);
+    CHECK_EQ(m.failed, 2);
+    CHECK_EQ(m.error, 5);               /* fsaa comes first */
+    CHECK_EQ(fr.key[0].n, 11);
+    CHECK_EQ(fr.open, 0);
+    /* a name longer than the name buffer counts the same */
+    fr_reset(0, 1);
+    fr_dword(1, "vsync", 1);
+    fr_dword(1, "a_value_name_of_forty_characters_or_so__", 1);
+    nv50_settings_migrate(&fr_ops, name, 16, data, sizeof data, &m);
+    CHECK_EQ(m.copied, 1);
+    CHECK_EQ(m.failed, 1);
+
+    /* the old key stops reading after its first value: the copy ends there */
+    fr_reset(0, 1);
+    fr_old_090();
+    fr.enum_err = 1010;                 /* ERROR_BADKEY */
+    nv50_settings_migrate(&fr_ops, name, sizeof name, data, sizeof data, &m);
+    CHECK_EQ(m.outcome, NV50_MIGRATE_DONE);
+    CHECK_EQ(m.copied, 1);
+    CHECK_EQ(m.failed, 1);
+    CHECK_EQ(m.error, 1010);
+    CHECK_EQ(fr.open, 0);
+
+    /* a flush that fails is reported, the values stay written */
+    fr_reset(0, 1);
+    fr_old_090();
+    fr.flush_err = 1016;
+    nv50_settings_migrate(&fr_ops, name, sizeof name, data, sizeof data, &m);
+    CHECK_EQ(m.outcome, NV50_MIGRATE_DONE);
+    CHECK_EQ(m.copied, 12);
+    CHECK_EQ(m.failed, 0);
+    CHECK_EQ(m.error, 1016);
+}
+
 int main(void)
 {
     test_abi();
@@ -607,6 +887,7 @@ int main(void)
     test_store();
     test_reg_map();
     test_reg_parse();
+    test_migrate();
     test_rule();
     test_rule_limit();
     test_takes_line();

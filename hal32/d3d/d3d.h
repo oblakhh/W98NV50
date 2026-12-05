@@ -137,7 +137,7 @@ typedef struct {
 #define D3DDIRTY_PSCONST   0x8u         /* pixel program constants */
 #define D3DDIRTY_ALL       0xfu
 
-/* TaaVariant (HKLM\Software\nvlegacy\nv50, core/msaa.h NV50_TAA_VARIANT_*:
+/* TaaVariant (HKLM\Software\w98nv50\nv50, core/msaa.h NV50_TAA_VARIANT_*:
  * absent the default), read at every ContextCreate as PsDebug is
  * (context.c) */
 extern DWORD d3d_taa_variant;
@@ -250,7 +250,7 @@ DWORD WINAPI SetRenderTarget32(LPD3DHAL_SETRENDERTARGETDATA d);
 DWORD WINAPI Clear32(LPD3DHAL_CLEARDATA d);
 
 /* PsDebug (hal32/design.md "PsDebug"): a bisecting switch for ps 1.4
- * programs, HKLM\Software\nvlegacy\nv50 PsDebug (DWORD, absent = 0), read
+ * programs, HKLM\Software\w98nv50\nv50 PsDebug (DWORD, absent = 0), read
  * at every ContextCreate. Bits 0-6 go to the compiler (shader.h
  * SH_DEBUG_*, part of the program cache key); the HAL applies these to the
  * samplers of a draw with a ps 1.4 program: */

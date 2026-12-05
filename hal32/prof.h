@@ -3,7 +3,7 @@
  * prof.h - nv50hal.dll's profile: where the CPU's time goes and where it
  * waits for the GPU (hal32/design.md "Profile").
  *
- * Off unless HKLM\Software\nvlegacy\nv50 Profile (DWORD) is non-zero, read
+ * Off unless HKLM\Software\w98nv50\nv50 Profile (DWORD) is non-zero, read
  * at every ContextCreate (d3d/context.c, like PsDebug). Off, each probe is
  * one load and a branch; on, a probe is an rdtsc and a few adds into the
  * shared accumulators, nothing is logged in the hot path. Every interval
