@@ -125,7 +125,8 @@ expect(doccheck.slug("5.14 Seeing the screen") == "514-seeing-the-screen", "slug
 expect(doccheck.slug("`make test`: what it runs") == "make-test-what-it-runs", "slug with a code span")
 
 # wording counts
-root = tree({"docs/a.md": "# A; b\n\nOne; two; `x; y`.\n\n```\nthree;\n```\n\nIt no longer runs, as before. The nvagent, "
+root = tree({"docs/a.md": "# A; b\n\nOne; two; `x; y`, `a wrapped\nspan; so far`.\n\n```\nthree;\n```\n\nIt no longer runs, as before. "
+                          "It first runs `x`, says \"as before\". The nvagent, "
                           "(the owner, 2026-11-30), the owner's pid.\n\n| a | " + "word " * 101 + "|\n"})
 try:
     res, notes = doccheck.stats(doccheck.Tree(root))

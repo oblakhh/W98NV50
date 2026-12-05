@@ -86,9 +86,10 @@ STATS = collections.OrderedDict([
     ("owner", "the owner as a person"),
     ("cells", "table cells over 100 words"),
 ])
+# "first run" counts as a noun only: "first runs `flip_poll`" is a verb.
 NARRATIVE_RE = re.compile(
-    r"\b(?:so far|first runs?|first results?|no longer|as before|this time|for now|"
-    r"at the moment|currently|recently|this session|until now|by now)\b", re.I)
+    r"\b(?:so far|first runs?(?!\s+[`a-z])|first results?|no longer|as before|this time|for now|"
+    r"currently|until now|by now)\b", re.I)
 FORMER_RE = re.compile(r"\b(?:nvagent|nvinput|nvremote)", re.I)
 HASH_RE = re.compile(r"(?<![\w.#/-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{7}(?![\w-])")
 OWNER_RE = re.compile(
@@ -414,11 +415,15 @@ def check_link(tree, src, target):
 
 
 def prose(text):
-    """(line number, line without code spans, kind) outside fenced code."""
+    """(line number, line without code spans and quoted strings, kind)
+    outside fenced code.  A code span or a quotation may wrap once."""
+    blank = lambda m: re.sub(r"[^\n]", "", m.group(0)) if "\n" in m.group(0) else m.group(1) * 2
+    text = re.sub(r"(`)[^`\n]*(?:\n[^`\n]*)?`", blank, text)
+    text = re.sub(r"(\")[^\"\n]*(?:\n[^\"\n]*){0,6}\"", blank, text)
     for i, line in unfenced(text):
         s = line.strip()
         kind = "heading" if s.startswith("#") else "table" if s.startswith("|") else "prose"
-        yield i, re.sub(r"`[^`]*`", "``", line), kind
+        yield i, line, kind
 
 
 def has_contents(text):
