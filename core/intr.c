@@ -353,7 +353,7 @@ void nv50_fifo_intr(struct nv50_core *c)
     if (stat & NV_PFIFO_INTR_DMA_PUSHER) {
         fifo_dma_pusher(c, chid);
         stat &= ~NV_PFIFO_INTR_DMA_PUSHER;
-        nv50_chan_kill(c, chid);   /* ours: docs/design.md "traps reset only the channel" */
+        nv50_chan_kill(c, chid);   /* ours: docs/design.md "Interrupts and traps" */
     }
 
     if (stat & NV_PFIFO_INTR_SEMAPHORE) {

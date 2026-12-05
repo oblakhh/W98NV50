@@ -413,7 +413,7 @@ DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out)
  *   LockHoldMs = n: every outermost CreateSurfaceEx (LockOff: every one)
  *     stays inside n ms after it entered (Sleep(1) in a loop, with the
  *     lock held): it widens the window CreateSurfaceEx opens (it arrives
- *     without the Win16 lock, runtime.md section 5), and makes a thread
+ *     without the Win16 lock, docs/ddi/runtime.md section 5), and makes a thread
  *     that is killed there die inside (haltest kill). */
 DWORD hal_lock_hold_ms;
 
@@ -421,7 +421,7 @@ DWORD hal_lock_hold_ms;
  *     arrive with the Win16 lock (KERNEL32 ordinal 96, _ConfirmWin16Lock,
  *     k32ord.def) and without it, per process (the first CENSUS_N pairs),
  *     and logs both counts whenever one of them reaches a power of two
- *     (runtime.md section 5 is that table). */
+ *     (docs/ddi/runtime.md section 5 is that table). */
 DWORD WINAPI K32_ConfirmWin16Lock(void);
 static DWORD census_on;
 #define CENSUS_N 128

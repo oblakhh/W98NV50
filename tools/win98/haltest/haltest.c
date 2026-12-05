@@ -21,8 +21,8 @@
  *                         get in (after the 10 s takeover), or with
  *                         "same" the same thread goes on (the abandon
  *                         rule); LockTest is 0 again at the end
- *   haltest fault ENTRY KIND [AFTER [COUNT [ROLE]]]  item 12 (docs/plans/
- *                         seh-plan.md section 6): a victim child (role by
+ *   haltest fault ENTRY KIND [AFTER [COUNT [ROLE]]]  item 12
+ *                         (docs/history/plans/seh-plan.md section 6): a victim child (role by
  *                         entry, or ROLE: dd, tex7, d3d8, modes) armed with
  *                         SehTest for its pid, a bystander child beside it,
  *                         then a dd pass and the leak check
@@ -45,7 +45,7 @@
  *   dd [n]      offscreen surfaces: colour fill, Blt to a second, Lock and
  *               read back every pixel; n iterations, 0: until stopped
  *   tex7        DX7: a mipmapped texture created, locked, filled, released
- *               (CreateSurfaceEx without the Win16 lock, runtime.md 5)
+ *               (CreateSurfaceEx without the Win16 lock, docs/ddi/runtime.md 5)
  *   d3d8 k      D3D8 windowed device: textures created and released, a
  *               quad textured with the newest (its colour encodes the
  *               loop count) drawn into a lockable target, the centre read

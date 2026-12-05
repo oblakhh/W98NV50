@@ -16,7 +16,7 @@
  *
  * Output: one line a check, "ok   <group>/<name> (<config>): ..." or
  * "FAIL <group>/<name> (<config>): ...", through `print`; the caller adds
- * its prefix ("gl-gpu: ") and the last line (testing.md 3.1).
+ * its prefix ("gl-gpu: ") and the last line (docs/testing.md 3.1).
  */
 #ifndef NV50_GL_SCENES_H
 #define NV50_GL_SCENES_H

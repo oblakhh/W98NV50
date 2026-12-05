@@ -113,7 +113,7 @@ own with --archives, and its compressed bytes would only give noise.
 
 What strings cannot tell: whether a bound entry point is called. The
 Quake III and Unreal engines bind all 336 GL 1.1 entries by name and call
-a few; the in-guest census (opengl-plan.md 5.3, GlCensus) gives the calls.
+a few; the in-guest census (docs/history/plans/opengl-plan.md 5.3, GlCensus) gives the calls.
 In aggregate mode the strings of an OpenGL implementation shipped with a
 game are left out of the lists, which describe what the game asks for.
 

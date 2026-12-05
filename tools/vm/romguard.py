@@ -11,7 +11,7 @@ full-screen DOS box (16 pages from 0xB8000: the text buffer and the first
 the second half of that fill goes nowhere. QEMU's i440FX PAM marks the
 range read-only for KVM, but the write then comes back to QEMU as an MMIO
 exit and QEMU stores it in the RAM behind the alias (QEMU 10.2.1,
-2026-11-14; issues/qemu-pam-readonly-kvm.md). The VBIOS image is then
+2026-11-14). The VBIOS image is then
 0x0720 words up to 0xC7FFF: the next INT 10h dies ("fatal exception 0D
 at C000:FFFF" on the second Alt+Enter, a shutdown that never powers off,
 a VBE 4F02 answering 014F). docs/environment.md 5.7.

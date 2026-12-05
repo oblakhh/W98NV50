@@ -4,7 +4,7 @@
  * "Testing hook", implementation direction 14). Linux harness only; uses
  * libm. The semantics it implements are the IR contract in
  * shader/ir/design.md; where D3D leaves float behaviour implementation
- * defined (rcp(0), log(0), NaN, frc rounding, ...) design.md says what
+ * defined (rcp(0), log(0), NaN, frc rounding, ...) that document says what
  * this interpreter does.
  */
 #ifndef NV50_SH_INTERP_H

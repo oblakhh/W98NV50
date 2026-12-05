@@ -24,7 +24,7 @@
 #include "gl_drv.h"
 
 /* The ICD interface's types (Mesa's gldrv.h, ReactOS's icd.h; the call
- * sites in Windows 98 SE's OPENGL32.DLL agree, runtime.md 15a). */
+ * sites in Windows 98 SE's OPENGL32.DLL agree, docs/ddi/runtime.md 15a). */
 typedef ULONG DHGLRC;
 typedef struct _GLCLTPROCTABLE *PGLCLTPROCTABLE;        /* { int cEntries; the entries in GLDISPATCHTABLE order } */
 typedef VOID (APIENTRY *PFN_SETPROCTABLE)(PGLCLTPROCTABLE);

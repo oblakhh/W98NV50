@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * light.c - the lighting state (GL 1.1 section 2.13; docs/plans/
- * opengl-plan.md 5.4, steps G12 and G21): glLight, glLightModel,
+ * light.c - the lighting state (GL 1.1 section 2.13;
+ * docs/history/plans/opengl-plan.md 5.4, steps G12 and G21): glLight, glLightModel,
  * glMaterial, glColorMaterial and their queries, with the initial values
  * of tables 6.9 to 6.11. What a draw makes of them is ffmap.c's: the
  * generators' lights by type with OpenGL's rules (shader/frontend/keys.h

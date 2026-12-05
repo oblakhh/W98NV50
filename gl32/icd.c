@@ -41,7 +41,7 @@
  * only while the display is Windows' and has the drawable's format a
  * 2D-engine copy of the back buffer into the window's visible region on
  * the desktop: GetRandomRgn(SYSRGN), which Windows 98 answers in the DC's
- * coordinates (runtime.md 15a), so a window that is covered, partly off
+ * coordinates (docs/ddi/runtime.md 15a), so a window that is covered, partly off
  * the screen, minimised or hidden gets exactly its visible pixels and the
  * windows above it keep theirs (SCREEN_GET last, after USER and GDI:
  * win_show). Else the frame is dropped (a full-screen
@@ -616,8 +616,8 @@ PROC APIENTRY DrvGetProcAddress(LPCSTR name)
 
 /* The window's visible region as rectangles of the drawable (client
  * coordinates) and the client area's origin on the screen. Windows 98
- * answers GetRandomRgn(SYSRGN) relative to the DC's origin (runtime.md
- * 15a; NT: the screen's), which GetDCOrgEx gives: the client area's for
+ * answers GetRandomRgn(SYSRGN) relative to the DC's origin
+ * (docs/ddi/runtime.md 15a; NT: the screen's), which GetDCOrgEx gives: the client area's for
  * the DC of GetDC or a CS_OWNDC window, the window's corner for
  * GetWindowDC. Without a region (the call fails): the client rectangle
  * while the window is the foreground one, nothing otherwise (4.6).
@@ -783,7 +783,7 @@ static u32 screen_color(const struct nv50_screen *s)
  * screen the program does not get to swap at all (VM, both paths, five
  * switches: the last copy 0.5 to 1.3 s before the first swap after it,
  * which finds nv50.drv's report made although the VBIOS had the display
- * 0.26 to 0.4 s before that report; runtime.md 15a). What is left is a
+ * 0.26 to 0.4 s before that report; docs/ddi/runtime.md 15a). What is left is a
  * switch that starts in the few instructions between this answer and the
  * kick. */
 static BOOL win_show(struct icd_win *w, HDC hdc, int swap, const char **what, u32 *seq_out)

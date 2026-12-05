@@ -10,7 +10,8 @@
  * does not survive a reboot (warm or cold: the pages are wherever VMM put
  * them this boot, and the BIOS and Windows' own start use the RAM before
  * the VxD loads again), so there is no "the last boot's log"; for a hang,
- * nvlog /follow keeps a file up to date while it happens (BAREMETAL.md).
+ * nvlog /follow keeps a file up to date while it happens
+ * (install/BAREMETAL.md).
  *
  * The targets: LogTo (api.h NV50_LOGTO_*, HKLM\Software\nvlegacy\nv50)
  * and whether port 0xE9 reads back 0xE9. QEMU's debugcon device

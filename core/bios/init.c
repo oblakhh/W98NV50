@@ -8,8 +8,8 @@
  * register mangling for head/OR/link, the 0x200 bit-0 fix-up in ZM_REG,
  * the 0x3c3 sequence in IO, repeat/sub/condition control flow.
  *
- * Only the opcodes the GTS 250's ROM uses have handlers (docs/
- * modeset-plan.md section 1 lists them). Every other opcode, including
+ * Only the opcodes the GTS 250's ROM uses have handlers
+ * (docs/history/plans/modeset-plan.md section 1 lists them). Every other opcode, including
  * ones nouveau implements, is traced by name and refused: the script
  * stops, nv50_bios_exec returns NV50_ERR_UNSUPP, and the error names the
  * offset and the opcode. A new opcode is added with its nouveau handler

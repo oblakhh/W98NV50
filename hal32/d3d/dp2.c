@@ -1069,8 +1069,8 @@ void d3d_decl_count(DWORD ctx_id, DWORD *decls, DWORD *sbs)
 
 /* Item 12: a DrawPrimitives2 of the context faulted while it recorded:
  * the block's last token may be half appended, and the END was in the
- * faulted batch (the D3D8 runtime sends a block whole, runtime.md section
- * 5): the block is broken (EXECUTE and CAPTURE skip nothing, it is just
+ * faulted batch (the D3D8 runtime sends a block whole,
+ * docs/ddi/runtime.md section 5): the block is broken (EXECUTE and CAPTURE skip nothing, it is just
  * incomplete; sb.h) and the recording ends. */
 void d3d_sb_fault(D3DCTX *ctx)
 {

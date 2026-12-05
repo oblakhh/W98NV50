@@ -1740,7 +1740,8 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
         /* Ours, the inverse of nouveau's steal (nv50_disp_init): the VBIOS
          * had 0x6194e8 bit 0 set and 0x610010 = 1 before we came; its
          * INT 10h gets them back. Whether that is what it needs to light
-         * the display again is the DOS-box test (modeset-plan.md M7). */
+         * the display again is the DOS-box test
+         * (docs/history/plans/modeset-plan.md M7). */
         os_lock();
         nv_wr32(c, 0x610010, v610010);
         nv_mask(c, NV50_DISP_VBIOS_HANDOVER, 0x00000001, 0x00000001);

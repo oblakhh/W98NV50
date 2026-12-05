@@ -111,7 +111,7 @@ static float ftz(float f)
     return (u & 0x7f800000u) == 0 ? fbits(u & 0x80000000u) : f;
 }
 /* a vertex attribute as the pixel program receives it: a denormal as 0
- * (backend/nv50/design.md 5), an infinity as NaN (interpolating a constant
+ * (shader/backend/nv50/design.md 5), an infinity as NaN (interpolating a constant
  * inf, docs/hw/3d.md "Coordinates") */
 static float arrive(float f)
 {
@@ -905,7 +905,7 @@ static void clamp_models(const struct sh_texture *m, const char *what, int sat)
     for (i = 0; i < ncs; i++) {
         float ref = arrive(cs[i].c[2]), rc, o[4];
         if (ref != ref) nan_ref++;
-        if (sat) ref = !(ref > 0.0f) ? 0.0f : ref > 1.0f ? 1.0f : ref;     /* sat: NaN 0 (ir/design.md 5) */
+        if (sat) ref = !(ref > 0.0f) ? 0.0f : ref > 1.0f ? 1.0f : ref;     /* sat: NaN 0 (shader/ir/design.md 5) */
         rc = ref != ref ? ref : ref < 0.0f ? 0.0f : ref > 1.0f ? 1.0f : ref;
         for (k = 0; k < 4; k++) {
             struct sh_texture a = *m;
@@ -964,7 +964,7 @@ static void part_clamp(void)
                     /* saturated by the program: judged where r arrives as a
                      * number (a NaN, and an infinity that arrives as one, stay
                      * NaN through the G92's saturate, 0 through the
-                     * interpreter's: backend/nv50/design.md 5) */
+                     * interpreter's: shader/backend/nv50/design.md 5) */
                     u32 i, kept = 0;
                     for (i = 0; i < ncs; i++)
                         if (arrive(cs[i].c[2]) == arrive(cs[i].c[2])) cs[kept++] = cs[i];
