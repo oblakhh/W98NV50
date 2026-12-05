@@ -4,6 +4,7 @@
 #   make test       unit tests, no hardware needed (includes the two below)
 #   make watcom-check  Open Watcom portability and api.h ABI-layout checks
 #   make mingw-check   MinGW DLL recipe and Win98 import audit
+#   make doc-check  the documents' links and citations, the wording counts (tools/gen/doccheck.py)
 #   make gen-gl     the GL entry table (gl/gen/) from its committed input
 #   make gen-bios   the nvbios listing of test_bios's synthetic ROM (needs ref/envytools)
 #   make hw-test    tests that need the GTS 250 bound to vfio-pci
@@ -88,7 +89,7 @@ PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard
 HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal32/tests/test_*.c))
 
 .PHONY: gl-ref-check
-.PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-bios gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check dxtc-check
+.PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-bios gen-check gen-stale watcom-check mingw-check doc-check gen-traces shader-hw-check ddi-check drv16-check dxtc-check
 
 all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_LIB) $(GL_TESTS) $(GL_GPU) $(GL_REF)
 
@@ -200,6 +201,8 @@ test: all gen-stale
 	@$(MAKE) --no-print-directory watcom-check
 	@$(MAKE) --no-print-directory mingw-check
 	@BUILD=$(BUILD) tools/gen/ddi_layout_check.sh --layout-only
+	@$(PYTHON) -I tools/gen/tests/test_doccheck.py
+	@$(MAKE) --no-print-directory doc-check
 	@echo "all tests passed"
 
 # Disassembles every program the backend emits in the shader tests with
@@ -230,6 +233,13 @@ mingw-check:
 	$(MAKE) --no-print-directory -C tools/win98 hellodll OUT=$(CURDIR)/$(BUILD)/win98 >/dev/null && \
 	$(PYTHON) -I tools/gen/check_imports.py check $(BUILD)/win98/hellodll.dll \
 	    $$(ls $(WIN98_EXPORTS)/*.txt >/dev/null 2>&1 && echo --exports $(WIN98_EXPORTS))
+
+# The documents: every relative link, every citation of a .md file in code
+# and documents (file, section number, quoted heading, dated entry) resolves.
+# A fault fails; the wording counts against tools/gen/doccheck-baseline.json
+# only warn.
+doc-check:
+	@$(PYTHON) -I tools/gen/doccheck.py
 
 hw-test: $(NV50TOOL) $(SHADER_GPU) $(GL_GPU)
 	@tools/linux/hw-test.sh $(NV50TOOL) $(SHADER_GPU) $(GL_GPU)
