@@ -436,6 +436,16 @@ u32 nv50_conn_parse(const struct nv50_bios *b, u8 idx, u8 *ver, u8 *len, struct 
     }
 }
 
+/* engine/disp/conn.c nvkm_conn_ctor: ffs(hpd) - 1 indexes its hpd[] */
+u8 nv50_conn_hpd_func(u8 hpd)
+{
+    static const u8 tags[7] = { 0x07, 0x08, 0x51, 0x52, 0x5e, 0x5f, 0x60 };
+    u32 i;
+    for (i = 0; i < 8; i++)
+        if (hpd & (1u << i)) return i < 7 ? tags[i] : (u8)NV50_DCB_GPIO_UNUSED;
+    return NV50_DCB_GPIO_UNUSED;
+}
+
 /* ---------------------------------------------------------------- I2C (i2c.c) */
 
 u32 nv50_dcb_i2c_table(const struct nv50_bios *b, u8 *ver, u8 *hdr, u8 *cnt, u8 *len)

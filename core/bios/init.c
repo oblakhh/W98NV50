@@ -121,10 +121,20 @@ static u32 init_rd32(struct nv50_bios_init *init, u32 reg)
     return 0;
 }
 
+/* ours, the write window (bios.h): NV_TRUE when a write to registers
+ * first..last may run; a write outside is traced and counted */
+static nv_bool init_window(struct nv50_bios_init *init, u32 first, u32 last)
+{
+    if (!init->wr_hi || (first >= init->wr_lo && last <= init->wr_hi)) return NV_TRUE;
+    init->skipped++;
+    trace(init, "\twrite to 0x%06x outside the window 0x%06x-0x%06x: skipped", first, init->wr_lo, init->wr_hi);
+    return NV_FALSE;
+}
+
 static void init_wr32(struct nv50_bios_init *init, u32 reg, u32 val)
 {
     reg = init_nvreg(init, reg);
-    if (reg != ~0u && init_exec(init)) {
+    if (reg != ~0u && init_exec(init) && init_window(init, reg, reg)) {
         nv_wr32(init->core, reg, val);
         init->writes++;
     }
@@ -135,6 +145,7 @@ static u32 init_mask(struct nv50_bios_init *init, u32 reg, u32 mask, u32 val)
     reg = init_nvreg(init, reg);
     if (reg != ~0u && init_exec(init)) {
         u32 tmp = nv_rd32(init->core, reg);
+        if (!init_window(init, reg, reg)) return tmp;
         nv_wr32(init->core, reg, (tmp & ~mask) | val);
         init->writes++;
         return tmp;
@@ -150,7 +161,7 @@ static u8 init_rdport(struct nv50_bios_init *init, u16 port)
 
 static void init_wrport(struct nv50_bios_init *init, u16 port, u8 value)
 {
-    if (init_exec(init)) {
+    if (init_exec(init) && init_window(init, 0x601000u + port, 0x601000u + port)) {
         nv50_vga_wr(init->core, port, value);
         init->writes++;
     }
@@ -166,7 +177,7 @@ static u8 init_rdvgai(struct nv50_bios_init *init, u16 port, u8 index)
 static void init_wrvgai(struct nv50_bios_init *init, u16 port, u8 index, u8 value)
 {
     /* the cr44 head selection is card_type < NV_50 only */
-    if (init_exec(init)) {
+    if (init_exec(init) && init_window(init, 0x601000u + port, 0x601000u + port + 1u)) {
         nv50_vga_wri(init->core, port, index, value);
         init->writes++;
     }
@@ -209,6 +220,7 @@ static int init_wri2cr(struct nv50_bios_init *init, u8 index, u8 addr, u8 reg, u
         warn(init, "i2c bus %u not found", index);
         return -1;
     }
+    if (!init_window(init, bus.addr, bus.addr)) return -1;
     buf[0] = reg;
     buf[1] = val;
     if (nv50_i2c_bus_write(&bus, addr, buf, 2)) {
@@ -221,6 +233,11 @@ static int init_wri2cr(struct nv50_bios_init *init, u8 index, u8 addr, u8 reg, u
 static void init_prog_pll(struct nv50_bios_init *init, u32 id, u32 freq)
 {
     if (init_exec(init)) {
+        if (init->wr_hi) {
+            struct nv50_pll_limits info;
+            if (nv50_bios_pll_parse(init->bios, id, &info)) info.reg = id;
+            if (!init_window(init, info.reg, info.reg)) return;
+        }
         if (nv50_devinit_pll_set(init->core, init->bios, id, freq))
             warn(init, "failed to prog pll 0x%08x to %ukHz", id, freq);
         else
@@ -771,7 +788,7 @@ static void init_gpio(struct nv50_bios_init *init)
 {
     trace(init, "GPIO%s", "");
     init->offset += 1;
-    if (init_exec(init)) {
+    if (init_exec(init) && init_window(init, 0x00e100, 0x00e28c)) {
         nv50_gpio_reset(init->core, init->bios, NV50_DCB_GPIO_UNUSED);
         init->writes++;
     }

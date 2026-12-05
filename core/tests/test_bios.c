@@ -121,7 +121,7 @@ static void build_rom(void)
     put32(0x118a, 0xa34009e4u);         /* line 4 func 0x09 (FAN_PWM): log0 2 (in), log1 1 (out hi); defs bit24 = 1 */
     /* connector table 4.0 */
     put8(0x1200, 0x40); put8(0x1201, 5); put8(0x1202, 1); put8(0x1203, 4);
-    put8(0x1205, 0x30); put8(0x1206, 0x00); put8(0x1207, 0x00); put8(0x1208, 0x00);
+    put8(0x1205, 0x30); put8(0x1206, 0x10); put8(0x1207, 0x00); put8(0x1208, 0x00);   /* DVI-I, hpd bit 0 */
 
     /* BIT at 0x400: entries of 6 bytes */
     put8(0x400, 0xff); put8(0x401, 0xb8); put8(0x402, 'B'); put8(0x403, 'I'); put8(0x404, 'T');
@@ -497,6 +497,118 @@ static void test_synthetic(void)
     CHECK_EQ(fake_reg(0x009234), 0x0ddb0ddb);
 }
 
+/* ---------------------------------------------------------------- the write window and the hotplug pins */
+
+/* bios.h's write window (nv50tool post --regs): only writes inside it run,
+ * in sub-scripts too, and the PLL, GPIO and I2C paths obey it; and the
+ * hotplug pin's line (engine/disp/conn.c) and level (gpio/nv50.c) on the
+ * fake card */
+static void test_window_hpd(void)
+{
+    struct nv50_core c;
+    struct nv50_bios b;
+    struct nv50_bios_init init;
+    struct nv50_conn_entry conn;
+    struct nv50_dcb_gpio g;
+    u8 ver, len;
+
+    build_rom();
+    fake_log_quiet(!verbose);
+    CHECK_EQ(nv50_bios_parse(&b, rom, sizeof rom, 0x92), NV50_OK);
+    memset(&c, 0, sizeof c);
+    fake_configure(NULL);
+
+    /* script 0 with the window 0x9200-0x920c: MACRO, COPY_ZM_REG,
+     * COPY_NV_REG and INIT_XLAT run (their values as without a window, the
+     * reads unaffected), nothing else does */
+    CHECK(nv50_core_open(&c) == NV50_OK);
+    nv50_bios_init_setup(&init, &b, &c, S_MAIN0, NV_TRUE);
+    CHECK_EQ(init.wr_hi, 0);                            /* no window by default */
+    init.wr_lo = 0x9200;
+    init.wr_hi = 0x920c;
+    CHECK_EQ(nv50_bios_exec(&init), NV50_OK);
+    CHECK_EQ(fake_reg(0x009200), 0x144); CHECK_EQ(fake_reg(0x009204), 0x144);
+    CHECK_EQ(fake_reg(0x009208), 0x15); CHECK_EQ(fake_reg(0x00920c), 0xd0);
+    CHECK_EQ(init.writes, 4);
+    CHECK_EQ(fake_reg_writes(0x000200), 0);             /* ZM_REG */
+    CHECK_EQ(fake_reg_writes(0x009400), 0);             /* the REPEAT body */
+    CHECK_EQ(fake_reg_writes(0x009404), 0);
+    CHECK_EQ(fake_reg_writes(0x009230), 0);             /* the SUB_DIRECT body: the window holds in sub-scripts */
+    CHECK_EQ(fake_reg_writes(0x009210), 0);             /* RAM_RESTRICT_ZM_REG_GROUP */
+    CHECK_EQ(fake_reg_writes(0x009220), 0);             /* ZM_REG_SEQUENCE */
+    CHECK_EQ(vga_dword() & 0xff00, 0);                  /* no CR data byte written (a CR read still selects its index) */
+    CHECK_EQ(fake_reg_writes(0x00e104), 0);             /* the GPIO reset */
+    CHECK_EQ(fake_reg_writes(0x00e100), 0);
+    CHECK(init.skipped >= 15);
+
+    /* script 1 with a PDISPLAY window: the IO 0x3c3 sequence's VPLL words
+     * run, its PMC_ENABLE and 0xe18c writes and the port write do not, and
+     * the PLLs of the SUB (0x4008, 0x4028) are not programmed */
+    CHECK(nv50_core_open(&c) == NV50_OK);
+    nv50_bios_init_setup(&init, &b, &c, S_MAIN1, NV_TRUE);
+    init.wr_lo = 0x610000;
+    init.wr_hi = 0x61ffff;
+    CHECK_EQ(nv50_bios_exec(&init), NV50_OK);
+    CHECK_EQ(fake_reg(0x614100), 0x10000018); CHECK_EQ(fake_reg(0x614900), 0x10000018);
+    CHECK_EQ(fake_reg_writes(0x000200), 0);
+    CHECK_EQ(fake_reg_writes(0x00e18c), 0);
+    CHECK_EQ(fake_reg(0x6013c0) & 0xff000000, 0);       /* I[0x3c3] not written */
+    CHECK_EQ(fake_reg_writes(0x00402c), 0);
+    /* a window over the core PLL: CORE programmed as without one, the IO sequence skipped */
+    CHECK(nv50_core_open(&c) == NV50_OK);
+    nv50_bios_init_setup(&init, &b, &c, S_MAIN1, NV_TRUE);
+    init.wr_lo = 0x4000;
+    init.wr_hi = 0x4fff;
+    CHECK_EQ(nv50_bios_exec(&init), NV50_OK);
+    CHECK_EQ(fake_reg(0x00402c), (61u << 8) | 6u);
+    CHECK_EQ(fake_reg_writes(0x614100), 0);
+    /* an I2C write outside the window: no bus traffic */
+    CHECK(nv50_core_open(&c) == NV50_OK);
+    nv50_bios_init_setup(&init, &b, &c, S_I2C, NV_TRUE);
+    init.wr_lo = 0x610000;
+    init.wr_hi = 0x61ffff;
+    CHECK_EQ(nv50_bios_exec(&init), NV50_OK);
+    CHECK_EQ(fake_reg_writes(0x00e180), 0);
+    CHECK_EQ(init.skipped, 1);
+
+    /* the connector's hotplug function: the lowest hpd bit picks from
+     * nouveau's { 0x07, 0x08, 0x51, 0x52, 0x5e, 0x5f, 0x60 } */
+    CHECK_EQ(nv50_conn_hpd_func(0x00), NV50_DCB_GPIO_UNUSED);
+    CHECK_EQ(nv50_conn_hpd_func(0x01), 0x07);
+    CHECK_EQ(nv50_conn_hpd_func(0x02), 0x08);
+    CHECK_EQ(nv50_conn_hpd_func(0x06), 0x08);
+    CHECK_EQ(nv50_conn_hpd_func(0x08), 0x52);
+    CHECK_EQ(nv50_conn_hpd_func(0x40), 0x60);
+    CHECK_EQ(nv50_conn_hpd_func(0x80), NV50_DCB_GPIO_UNUSED);   /* a bit nouveau does not know */
+    CHECK(nv50_conn_parse(&b, 0, &ver, &len, &conn));
+    CHECK_EQ(conn.hpd, 0x01);
+    CHECK_EQ(nv50_conn_hpd_func(conn.hpd), 0x07);
+    CHECK(nv50_dcb_gpio_match(&b, nv50_conn_hpd_func(conn.hpd), 0xff, &ver, &len, &g));
+    CHECK_EQ(g.line, 0);
+
+    /* nv50_gpio_sense: bit 2 of the line's nibble in 0xe104, 0xe108, 0xe280, 0xe284 */
+    CHECK(nv50_core_open(&c) == NV50_OK);
+    fake_set_reg(0x00e104, 0x00000004);                 /* line 0 */
+    fake_set_reg(0x00e108, 0x40000000);                 /* line 15 */
+    fake_set_reg(0x00e280, 0x00000040);                 /* line 17 */
+    fake_set_reg(0x00e284, 0x00000003);                 /* line 24: the drive bits only */
+    CHECK_EQ(nv50_gpio_sense(&c, 0), 1);
+    CHECK_EQ(nv50_gpio_sense(&c, 1), 0);
+    CHECK_EQ(nv50_gpio_sense(&c, 15), 1);
+    CHECK_EQ(nv50_gpio_sense(&c, 8), 0);
+    CHECK_EQ(nv50_gpio_sense(&c, 17), 1);
+    CHECK_EQ(nv50_gpio_sense(&c, 24), 0);
+    CHECK_EQ(nv50_gpio_sense(&c, 32), -1);
+    /* nv50_gpio_get: the sense against log1 & 1 (this entry's log1 is 0:
+     * active low), -1 without an entry */
+    CHECK(nv50_dcb_gpio_match(&b, 0x07, 0xff, &ver, &len, &g));
+    CHECK_EQ(nv50_gpio_get(&c, &b, 0x07, 0xff), 1 == (g.log1 & 1));
+    fake_set_reg(0x00e104, 0x00000000);
+    CHECK_EQ(nv50_gpio_get(&c, &b, 0x07, 0xff), 0 == (g.log1 & 1));
+    CHECK_EQ(nv50_gpio_get(&c, &b, 0x51, 0xff), -1);
+    CHECK_EQ(nv50_gpio_get(&c, &b, 0xff, 0xff), -1);
+}
+
 /* ---------------------------------------------------------------- the script budget (G5) */
 
 #define S_SELF      0x3800      /* SUB_DIRECT to itself */
@@ -862,6 +974,7 @@ int main(void)
     if (verbose) os_log_set_level(OS_LOG_DBG);
     if (getenv("NV50_TEST_WRITE_ROM")) return write_rom(getenv("NV50_TEST_WRITE_ROM"));
     test_synthetic();
+    test_window_hpd();
     test_budget();
     test_synthetic_listing();
     {

@@ -41,6 +41,19 @@
  *                               nouveau does at device init, only when CR00/CR1A say the card
  *                               was never POSTed (--force: run them anyway;
  *                               docs/history/plans/modeset-plan.md M0)
+ *   nv50tool post --part P[,P]... [--regs LO-HI]  only the parts named, in that order, POSTed
+ *                               or not: sN (the init table's script N), unknown (the script at
+ *                               the init table + 14), dcb (every DCB output's display script 0),
+ *                               or a ROM offset in hex (the script there to its DONE); --regs
+ *                               lets only register writes inside LO-HI run (bios.h's write
+ *                               window: what restores the engine after disp-reset, the
+ *                               robustness plan's S15). bios-trace takes the same options
+ *   nv50tool hpd-state [--ack] [--watch s] [--rom f]  the hotplug pins: each connector's GPIO
+ *                               line (engine/disp/conn.c) and its level (gpio/nv50.c
+ *                               nv50_gpio_sense, nvkm_gpio_get), 0xe050/0xe054 (the GPIO
+ *                               interrupt's enable and latched edges); --ack writes 0xe054 back
+ *                               first, --watch prints every change for s seconds; --rom: the
+ *                               table mapping only, no card
  *   nv50tool clocks [--rom f]   read only: the core, shader, memory, vdec, host clocks as the PLLs
  *                               are set (core/clk.c, nouveau's nv50_clk_read) and the VBIOS
  *                               performance levels (BIT 'P', bios/perf.c); --rom: the table from a file
@@ -332,22 +345,144 @@ static void trace_op(void *ctx, const struct nv50_bios_init *init, u8 opcode, co
     (void)name;
 }
 
+/* --part LIST and --regs LO-HI (post and bios-trace; the robustness plan's
+ * S15 part 2: which part of the VBIOS's scripts restores the engine after
+ * the PDISPLAY reset). A part is "sN" (the init table's script N), "unknown"
+ * (the script at the init table + 14, nvbios_post runs it after them), "dcb"
+ * (the first display script of every DCB output, nv50_devinit_init) or a
+ * ROM offset in hex (a script there, run to its DONE: a script's tail).
+ * --regs sets the interpreter's write window (bios.h). */
+#define POST_PARTS_MAX 16
+struct post_part { char kind; u32 n; };     /* 's', 'u', 'd', 'o' */
+static struct post_part post_parts[POST_PARTS_MAX];
+static u32 post_nparts, post_wr_lo, post_wr_hi;
+
+static int parse_parts(const char *s)
+{
+    while (*s) {
+        struct post_part *p = &post_parts[post_nparts];
+        char *end;
+        if (post_nparts == POST_PARTS_MAX) { fprintf(stderr, "--part: at most %u parts\n", POST_PARTS_MAX); return -1; }
+        if (!strncmp(s, "unknown", 7)) { p->kind = 'u'; end = (char *)s + 7; }
+        else if (!strncmp(s, "dcb", 3)) { p->kind = 'd'; end = (char *)s + 3; }
+        else if (s[0] == 's' && s[1] >= '0' && s[1] <= '9') { p->kind = 's'; p->n = (u32)strtoul(s + 1, &end, 10); }
+        else {
+            p->kind = 'o';
+            p->n = (u32)strtoul(s, &end, 16);
+            if (end == s || !p->n) { fprintf(stderr, "--part: \"%s\" is not sN, unknown, dcb or a ROM offset in hex\n", s); return -1; }
+        }
+        if (*end && *end != ',') { fprintf(stderr, "--part: bad part at \"%s\"\n", s); return -1; }
+        post_nparts++;
+        s = *end ? end + 1 : end;
+    }
+    return post_nparts ? 0 : -1;
+}
+
+static int parse_regs(const char *s)
+{
+    char *end;
+    post_wr_lo = (u32)strtoul(s, &end, 16);
+    if (*end != '-') return -1;
+    post_wr_hi = (u32)strtoul(end + 1, &end, 16);
+    return (*end || !post_wr_hi || post_wr_hi < post_wr_lo) ? -1 : 0;
+}
+
+struct run_stat { u32 ops, writes, skipped; };
+
+static int run_script(struct nv50_core *c, const struct nv50_bios *b, u32 offset, nv_bool execute,
+                      const struct nv50_dcb_output *outp, struct trace_stat *st, struct run_stat *rs)
+{
+    struct nv50_bios_init init;
+    int r;
+    nv50_bios_init_setup(&init, b, c, offset, execute);
+    if (outp) {
+        int bit;
+        init.outp = outp;
+        for (bit = 0; bit < 8; bit++)
+            if (outp->or_ & (1u << bit)) { init.or_ = bit; break; }      /* ffs(outp.or) - 1 */
+        init.link = outp->sorconf_link == 2;
+    }
+    init.on_op = trace_op;
+    init.on_op_ctx = st;
+    init.wr_lo = post_wr_lo;
+    init.wr_hi = post_wr_hi;
+    r = nv50_bios_exec(&init);
+    rs->ops += init.ops;
+    rs->writes += init.writes;
+    rs->skipped += init.skipped;
+    return r;
+}
+
+/* the DCB display scripts as nv50_devinit_init runs them after a POST */
+static int run_dcb_scripts(struct nv50_core *c, const struct nv50_bios *b, nv_bool execute,
+                           struct trace_stat *st, struct run_stat *rs)
+{
+    struct nv50_dcb_output outp;
+    struct nv50_bios_outp info;
+    u8 ver = 0xff, hdr, cnt, len;
+    int i, r = 0;
+    for (i = 0; !r && nv50_dcb_outp_parse(b, (u8)i, &ver, &len, &outp); i++) {
+        if (!nv50_bios_outp_match(b, outp.hasht, outp.hashm, &ver, &hdr, &cnt, &len, &info)) continue;
+        os_log(execute ? OS_LOG_INFO : OS_LOG_DBG, "vbios: dcb %d type %x or %x: display script 0 at 0x%04x", i,
+               outp.type, outp.or_, info.script[0]);
+        r = run_script(c, b, info.script[0], execute, &outp, st, rs);
+    }
+    return r;
+}
+
+/* The parts of --part in their order, executed or walked; one line each. */
+static int run_parts(struct nv50_core *c, const struct nv50_bios *b, nv_bool execute, struct trace_stat *st, u32 *writes)
+{
+    u32 k;
+    int r = 0;
+    if (post_wr_hi)
+        printf("%s: the write window 0x%06x-0x%06x: writes outside it are skipped\n", execute ? "post" : "bios-trace",
+               post_wr_lo, post_wr_hi);
+    for (k = 0; k < post_nparts && !r; k++) {
+        struct run_stat rs;
+        const struct post_part *p = &post_parts[k];
+        u32 off = 0;
+        char name[24];
+        memset(&rs, 0, sizeof rs);
+        switch (p->kind) {
+        case 's': off = nv50_bios_script(b, (int)p->n); snprintf(name, sizeof name, "s%u", p->n); break;
+        case 'u': off = nv50_bios_unknown_script(b); snprintf(name, sizeof name, "unknown"); break;
+        case 'o': off = p->n < b->size ? p->n : 0; snprintf(name, sizeof name, "%04x", p->n); break;
+        default:  snprintf(name, sizeof name, "dcb"); break;
+        }
+        if (p->kind == 'd') {
+            r = run_dcb_scripts(c, b, execute, st, &rs);
+        } else if (!off) {
+            fprintf(stderr, "part %s: no such script in this ROM\n", name);
+            return 1;
+        } else {
+            os_log(execute ? OS_LOG_INFO : OS_LOG_DBG, "vbios: part %s at 0x%04x", name, off);
+            r = run_script(c, b, off, execute, NULL, st, &rs);
+        }
+        if (p->kind == 'd') printf("part dcb (every DCB output's display script 0)");
+        else                printf("part %s (0x%04x)", name, off);
+        printf(": %u opcodes, %u writes, %u skipped by the window%s\n", rs.ops, rs.writes, rs.skipped,
+               r ? ", STOPPED (refused opcode or budget)" : "");
+        if (writes) *writes += rs.writes;
+    }
+    return r;
+}
+
 /* bios-trace: nvbios_post with execute 0, then the DCB display scripts the
- * same way; the trace lines are os_log debug output (stderr). */
+ * same way; the trace lines are os_log debug output (stderr). With --part,
+ * only the parts named are walked. */
 static int cmd_bios_trace(struct nv50_core *c, const char *file)
 {
     struct nv50_bios b;
     struct trace_stat st;
-    struct nv50_dcb_output outp;
-    struct nv50_bios_outp info;
-    struct nv50_bios_init init;
+    struct run_stat rs;
     enum os_log_level prev = getenv("NV50_DEBUG") ? OS_LOG_DBG : OS_LOG_WARN;
-    u8 ver = 0xff, hdr, cnt, len;
-    u32 ops, writes;
+    u32 ops, writes = 0;
     int i = 0, r;
 
     if (bios_load(c, file, &b)) return 1;
     memset(&st, 0, sizeof st);
+    memset(&rs, 0, sizeof rs);
     printf("vbios %02x.%02x.%02x.%02x.%02x, %u bytes, BIT at %04x, init table scripts:",
            b.ver_major, b.ver_chip, b.ver_minor, b.ver_micro, b.ver_patch, b.size, b.bit_offset);
     for (i = 0; nv50_bios_script(&b, i); i++) printf(" %04x", nv50_bios_script(&b, i));
@@ -357,15 +492,11 @@ static int cmd_bios_trace(struct nv50_core *c, const char *file)
     else   printf("no card: strap reads as 0, ramcfg group %u of %u\n", nv50_bios_ramcfg_index(&b, 0), nv50_bios_ramcfg_count(&b));
 
     os_log_set_level(OS_LOG_DBG);
-    r = nv50_bios_post_scripts(&b, c, NV_FALSE, trace_op, &st, &ops, &writes);
-    for (i = 0; nv50_dcb_outp_parse(&b, (u8)i, &ver, &len, &outp); i++) {
-        if (!nv50_bios_outp_match(&b, outp.hasht, outp.hashm, &ver, &hdr, &cnt, &len, &info)) continue;
-        os_dbg("vbios: dcb %d type %x or %x: display script 0 at 0x%04x", i, outp.type, outp.or_, info.script[0]);
-        nv50_bios_init_setup(&init, &b, c, info.script[0], NV_FALSE);
-        init.outp = &outp;
-        init.on_op = trace_op;
-        init.on_op_ctx = &st;
-        if (!r) r = nv50_bios_exec(&init);
+    if (post_nparts) {
+        r = run_parts(c, &b, NV_FALSE, &st, &writes);
+    } else {
+        r = nv50_bios_post_scripts(&b, c, NV_FALSE, trace_op, &st, &ops, &writes);
+        if (!r) r = run_dcb_scripts(c, &b, NV_FALSE, &st, &rs);
     }
     os_log_set_level(prev);
     printf("bios-trace: %u opcodes walked, %u register writes, %u refused%s\n", st.ops, writes, st.refused,
@@ -378,11 +509,23 @@ static int cmd_post(struct nv50_core *c, int force)
     struct nv50_bios b;
     struct trace_stat st;
     nv_bool posted = NV_FALSE;
+    u32 writes = 0;
     int r;
 
     if (bios_load(c, NULL, &b)) return 1;
     memset(&st, 0, sizeof st);
     if (!getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_INFO);
+    if (post_nparts) {
+        /* the parts named, POSTed or not: the heuristic is only reported;
+         * the extended CRTC registers unlocked first, as the POST does */
+        (void)nv50_devinit_needs_post(c);
+        nv50_vga_lock(c, NV_FALSE);
+        r = run_parts(c, &b, NV_TRUE, &st, &writes);
+        printf("post: %u part(s) RUN, %u opcodes, %u register writes, %s\n", post_nparts, st.ops, writes,
+               r ? "FAILED on a refused opcode or the budget" : "ok");
+        return r ? 1 : 0;
+    }
+    if (post_wr_hi) { fprintf(stderr, "post: --regs needs --part\n"); return 2; }
     r = nv50_devinit_post(c, &b, force ? NV_TRUE : NV_FALSE, &posted, trace_op, &st);
     printf("post: %s, %u opcodes, %s\n", posted ? "init tables and display scripts RUN" : "card already POSTed, scripts walked only (--force to run them)",
            st.ops, r ? "FAILED on a refused opcode" : "ok");
@@ -657,6 +800,127 @@ static int cmd_disp_reset(struct nv50_core *c)
     printf("disp-reset: 0x610200 %08x 0x610030 %08x 0x6194e8 %08x 0x610010 %08x PMC_ENABLE %08x INTR_1 %08x\n",
            nv_rd32(c, 0x610200), nv_rd32(c, 0x610030), nv_rd32(c, 0x6194e8), nv_rd32(c, 0x610010), nv_rd32(c, 0x000200),
            nv_rd32(c, 0x610024));
+    return 0;
+}
+
+/* hpd-state [--watch s] [--ack] (the robustness plan's S15 part 3, RQ5):
+ * the hotplug pins through the registers of nouveau's gpio/nv50.c. A
+ * connector's hpd bits name a GPIO function (nv50_conn_hpd_func), the GPIO
+ * table names its line, the line's input level is bit 2 of its nibble in
+ * 0xe104/0xe108/0xe280/0xe284 (nv50_gpio_sense), and "plugged" is that
+ * level against the entry's log1 (nv50_gpio_get). 0xe050 enables the GPIO
+ * interrupt, 0xe054 latches its edges: bits 0-15 HI on lines 0-15
+ * (nouveau's PLUG for a hotplug line), bits 16-31 LO (UNPLUG)
+ * (nv50_gpio_intr_stat, nvkm_uconn_uevent_gpio). Reads only, but --ack
+ * writes 0xe054 back first, the ack of nouveau's handler, so that the
+ * latches show only what comes after. --watch s polls every 20 ms for s
+ * seconds (at most 3600) and prints every change of a hotplug pin or of
+ * 0xe054. With --rom f and no card: the connectors' lines only. */
+#define HPD_MAX 8
+struct hpd_pin { u32 conn, line; u8 type, func, log1; int sense, plugged; };
+
+static const char *conn_type_name(u8 t)
+{
+    switch (t) {
+    case NV50_DCB_CONNECTOR_VGA:   return "VGA";
+    case NV50_DCB_CONNECTOR_DVI_I: return "DVI-I";
+    case NV50_DCB_CONNECTOR_DVI_D: return "DVI-D";
+    case NV50_DCB_CONNECTOR_NONE:  return "none";
+    default:                       return "other";
+    }
+}
+
+static void hpd_edges(u32 v)
+{
+    u32 i;
+    for (i = 0; i < 16; i++) {
+        if (v & (1u << i))         printf(" line %u HI", i);
+        if (v & (0x10000u << i))   printf(" line %u LO", i);
+    }
+    if (!v) printf(" none");
+}
+
+static u32 hpd_read(struct nv50_core *c, const struct nv50_bios *b, struct hpd_pin *pin, u32 n)
+{
+    u32 i;
+    for (i = 0; i < n; i++) {
+        pin[i].sense = nv50_gpio_sense(c, pin[i].line);
+        pin[i].plugged = nv50_gpio_get(c, b, pin[i].func, (u8)pin[i].line);
+    }
+    return nv_rd32(c, 0x00e054);
+}
+
+static int cmd_hpd_state(struct nv50_core *c, const char *rom_file, u32 watch_s, int ack)
+{
+    struct nv50_bios b;
+    struct nv50_conn_entry ce;
+    struct nv50_dcb_gpio g;
+    struct hpd_pin pin[HPD_MAX], was[HPD_MAX];
+    u8 ver, hdr, cnt, len, i;
+    u32 n = 0, k, intr, intr_was;
+    u64 t0;
+
+    if (bios_load(rom_file ? NULL : c, rom_file, &b)) return 1;
+    if (!nv50_conn_table(&b, &ver, &hdr, &cnt, &len)) { fprintf(stderr, "hpd-state: no connector table\n"); return 1; }
+    printf("hpd-state: connector table %x.%x, %u entries; the GPIO table's used entries:\n", ver >> 4, ver & 15, cnt);
+    for (k = 0; nv50_dcb_gpio_parse(&b, (int)k, &ver, &len, &g); k++) {
+        if (g.func == NV50_DCB_GPIO_UNUSED) continue;
+        printf("  gpio %u: func %02x line %u log0 %u log1 %u", k, g.func, g.line, g.log0, g.log1);
+        if (c && !rom_file && g.func != NV50_DCB_GPIO_UNUSED && g.line < 32) printf(", pin %d", nv50_gpio_sense(c, g.line));
+        printf("\n");
+    }
+    for (i = 0; i < cnt; i++) {
+        u8 f;
+        if (!nv50_conn_parse(&b, i, &ver, &len, &ce) || ce.type == NV50_DCB_CONNECTOR_NONE) continue;
+        f = nv50_conn_hpd_func(ce.hpd);
+        printf("connector %u (%s, type %02x): hpd bits %02x", i, conn_type_name(ce.type), ce.type, ce.hpd);
+        if (f == NV50_DCB_GPIO_UNUSED) { printf(": no hotplug function\n"); continue; }
+        if (!nv50_dcb_gpio_match(&b, f, 0xff, &ver, &len, &g)) { printf(": func %02x, NOT in the GPIO table\n", f); continue; }
+        printf(" -> func %02x -> line %u (log1 %u)\n", f, g.line, g.log1);
+        if (n < HPD_MAX) {
+            pin[n].conn = i; pin[n].line = g.line; pin[n].type = ce.type; pin[n].func = f; pin[n].log1 = g.log1;
+            n++;
+        }
+    }
+    if (rom_file) return 0;
+
+    printf("0xe050 (enable) %08x, 0xe054 (latched) %08x:", nv_rd32(c, 0x00e050), nv_rd32(c, 0x00e054));
+    hpd_edges(nv_rd32(c, 0x00e054));
+    printf("\n");
+    if (ack) {
+        NV_SRC("subdev/gpio/nv50.c:101 nv50_gpio_intr_stat ack");
+        nv_wr32(c, 0x00e054, nv_rd32(c, 0x00e054));
+        printf("--ack: 0xe054 written back, now %08x\n", nv_rd32(c, 0x00e054));
+    }
+    intr = hpd_read(c, &b, pin, n);
+    for (k = 0; k < n; k++)
+        printf("connector %u line %u: pin %d, %s\n", pin[k].conn, pin[k].line, pin[k].sense,
+               pin[k].plugged > 0 ? "PLUGGED (nvkm_gpio_get 1)" : pin[k].plugged == 0 ? "not plugged (nvkm_gpio_get 0)" : "unknown");
+    if (!watch_s) return 0;
+    if (watch_s > 3600) watch_s = 3600;
+    printf("hpd-state: watching for %u s (every 20 ms)\n", watch_s);
+    fflush(stdout);
+    t0 = os_time_us();
+    while (os_time_us() - t0 < (u64)watch_s * 1000000ull) {
+        os_memcpy(was, pin, sizeof was);
+        intr_was = intr;
+        os_sleep_us(20000);
+        intr = hpd_read(c, &b, pin, n);
+        for (k = 0; k < n; k++)
+            if (pin[k].sense != was[k].sense)
+                printf("+%8.3f s: connector %u line %u: pin %d -> %d, %s\n", (os_time_us() - t0) / 1e6, pin[k].conn,
+                       pin[k].line, was[k].sense, pin[k].sense, pin[k].plugged > 0 ? "PLUGGED" : "not plugged");
+        if (intr != intr_was) {
+            printf("+%8.3f s: 0xe054 %08x -> %08x:", (os_time_us() - t0) / 1e6, intr_was, intr);
+            hpd_edges(intr & ~intr_was);
+            printf(" newly latched\n");
+        }
+        fflush(stdout);
+    }
+    printf("hpd-state: watch over; 0xe054 %08x\n", intr);
+    for (k = 0; k < n; k++)
+        printf("connector %u line %u: pin %d, %s\n", pin[k].conn, pin[k].line, pin[k].sense,
+               pin[k].plugged > 0 ? "PLUGGED" : "not plugged");
     return 0;
 }
 
@@ -1730,8 +1994,8 @@ static int parse_scale_api(const char *s, u32 *v)
 
 int main(int argc, char **argv)
 {
-    int r, i, j, force = 0;
-    u32 hold = 0, outps = 0;
+    int r, i, j, force = 0, hpd_ack = 0;
+    u32 hold = 0, outps = 0, hpd_watch = 0;
     const char *rom_file = NULL, *save_file = NULL, *dump_file = NULL, *mode = NULL, *src = NULL, *scale = NULL;
     const char *release = NULL;
     for (i = j = 1; i < argc; i++) {
@@ -1799,6 +2063,12 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--early-take")) nv50_disp_hooks.early_take = 1;
         else if (!strcmp(argv[i], "--stick-intr")) nv50_disp_hooks.stick_intr = 1;
         else if (!strcmp(argv[i], "--fallback") && i + 1 < argc) nv50_disp_hooks.fallback = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--part") && i + 1 < argc) { if (parse_parts(argv[++i])) return 2; }
+        else if (!strcmp(argv[i], "--regs") && i + 1 < argc) {
+            if (parse_regs(argv[++i])) { fprintf(stderr, "--regs takes LO-HI in hex (610000-61ffff)\n"); return 2; }
+        }
+        else if (!strcmp(argv[i], "--watch") && i + 1 < argc) hpd_watch = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--ack")) hpd_ack = 1;
         else argv[j++] = argv[i];
     }
     argc = j;
@@ -1807,12 +2077,14 @@ int main(int argc, char **argv)
         return 2;
     }
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|hold-probe|destroy-probe|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|hold-probe|destroy-probe|stress|bios-trace [--rom f] [--part P[,P]...] [--regs LO-HI]|post [--force] [--part P[,P]...] [--regs LO-HI]|hpd-state [--rom f] [--ack] [--watch s]|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
     if (!strcmp(argv[1], "bios-trace") && rom_file)
         return cmd_bios_trace(NULL, rom_file);       /* no card needed */
+    if (!strcmp(argv[1], "hpd-state") && rom_file)
+        return cmd_hpd_state(NULL, rom_file, 0, 0);  /* the table mapping, no card */
     if ((r = nv50_core_open(&core)) != NV50_OK) {
         fprintf(stderr, "core open failed (%d)\n", r);
         return 1;
@@ -1831,6 +2103,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "disp-probe")) r = cmd_disp_probe(&core, save_file);
     else if (!strcmp(argv[1], "disp-state")) { nv50_disp_log_state(&core, "disp-state (read only)"); r = 0; }
     else if (!strcmp(argv[1], "disp-reset")) r = cmd_disp_reset(&core);
+    else if (!strcmp(argv[1], "hpd-state")) r = cmd_hpd_state(&core, NULL, hpd_watch, hpd_ack);
     else if (!strcmp(argv[1], "disp-init"))  r = cmd_disp_init(&core, dump_file, hold);
     else if (!strcmp(argv[1], "disp-set"))   r = cmd_disp_set(&core, outps, mode, src, scale, hold, dump_file);
     else if (!strcmp(argv[1], "native-set")) r = cmd_native_set(&core, src, hold, release);

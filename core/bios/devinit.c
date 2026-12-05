@@ -116,6 +116,28 @@ static void gpio_drive(struct nv50_core *c, u32 line, u32 dir, u32 out)
     nv_mask(c, reg, 3u << shift, (((dir ^ 1) << 1) | out) << shift);
 }
 
+int nv50_gpio_sense(struct nv50_core *c, u32 line)
+{
+    u32 shift, v;
+    if (line >= 32) return -1;
+    shift = (line & 7) << 2;
+    NV_SRC("subdev/gpio/nv50.c:84-93 nv50_gpio_sense");
+    v = nv_rd32(c, nv50_gpio_reg[line >> 3]);
+    return (v & (4u << shift)) != 0;
+}
+
+/* nvkm_gpio_get: nvkm_gpio_find, the sense, compared with log[1] & 1 */
+int nv50_gpio_get(struct nv50_core *c, const struct nv50_bios *b, u8 func, u8 line)
+{
+    struct nv50_dcb_gpio g;
+    u8 ver, len;
+    int s;
+    if ((line == 0xff && func == 0xff) || !nv50_dcb_gpio_match(b, func, line, &ver, &len, &g)) return -1;
+    s = nv50_gpio_sense(c, g.line);
+    if (s < 0) return s;
+    return s == (g.log1 & 1);
+}
+
 /* nvkm_gpio_set: the function's logic level for `state`, driven */
 static void gpio_set(struct nv50_core *c, const struct nv50_bios *b, u8 func, u8 line, u32 state)
 {

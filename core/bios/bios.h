@@ -98,6 +98,11 @@ u32  nv50_dcb_outp_parse(const struct nv50_bios *b, u8 idx, u8 *ver, u8 *len, st
 struct nv50_conn_entry { u8 type, location, hpd, dp, di, sr, lcdid; };
 u32  nv50_conn_table(const struct nv50_bios *b, u8 *ver, u8 *hdr, u8 *cnt, u8 *len);
 u32  nv50_conn_parse(const struct nv50_bios *b, u8 idx, u8 *ver, u8 *len, struct nv50_conn_entry *out);
+/* engine/disp/conn.c nvkm_conn_ctor: the GPIO function a connector's hpd
+ * bits name (the lowest bit set: 0x07, 0x08, 0x51, 0x52, 0x5e, 0x5f, 0x60),
+ * NV50_DCB_GPIO_UNUSED for none or an unknown bit. The line is the GPIO
+ * table's entry of that function (nv50_dcb_gpio_match). */
+u8   nv50_conn_hpd_func(u8 hpd);
 
 /* ---------------------------------------------------------------- I2C ports (i2c.c) */
 
@@ -200,6 +205,13 @@ struct nv50_bios_init {             /* init.h struct nvbios_init */
     void *on_op_ctx;
     u32 ops, writes;                /* opcodes dispatched, register writes made */
     int error;                      /* first refusal (NV50_ERR_UNSUPP), or NV50_ERR_HW: the budget below stopped the run */
+    /* ours, the write window (nv50tool post --regs): with wr_hi nonzero a
+     * write executes only when its registers lie in [wr_lo, wr_hi]. A VGA
+     * port counts as 0x601000 + port, a PLL program as its PLL's register,
+     * the GPIO reset as 0xe100-0xe28c, an I2C write as its bus's register.
+     * The others are traced and counted in `skipped`. Reads and waits run
+     * as always. 0 (nv50_bios_init_setup): every write runs, as in nouveau. */
+    u32 wr_lo, wr_hi, skipped;
 };
 
 /* The script budget (ours, docs/history/plans/display-recovery-plan.md G5;
@@ -249,6 +261,12 @@ int  nv50_devinit_pll_set(struct nv50_core *c, const struct nv50_bios *b, u32 ty
 
 /* gpio/nv50.c nv50_gpio_reset: every GPIO table entry (match 0xff) or one function */
 void nv50_gpio_reset(struct nv50_core *c, const struct nv50_bios *b, u8 match);
+/* gpio/nv50.c nv50_gpio_sense: the line's input level (0 or 1), -1 past line 31 */
+int  nv50_gpio_sense(struct nv50_core *c, u32 line);
+/* gpio/base.c nvkm_gpio_get: the GPIO table entry's logic state (the sense
+ * against log1's bit 0: 1 = active, for a hotplug function "plugged"), -1
+ * when the table has no entry for func (and line, 0xff = any) */
+int  nv50_gpio_get(struct nv50_core *c, const struct nv50_bios *b, u8 func, u8 line);
 
 /* devinit/nv50.c:96-103: CR00 and CR1A both zero = "adaptor not initialised" */
 nv_bool nv50_devinit_needs_post(struct nv50_core *c);
