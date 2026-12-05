@@ -49,7 +49,7 @@ void os_pci_write32(u32 offset, u32 value);
  * recorded. The core also marks its register sequences with NV_SRC("nvkm
  * file:line") tags naming the nouveau line they port; in those builds the
  * OS layer receives the tag through os_trace_src() and attaches it to the
- * accesses that follow (golden traces, docs/hw/bringup.md). Production
+ * accesses that follow (core/design.md "Golden traces"). Production
  * builds (VxD, nv50tool over VFIO) keep the inline pointer accesses below
  * and NV_SRC compiles to nothing. */
 #if defined(NV50_OS_MMIO_FUNCS)

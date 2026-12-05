@@ -284,7 +284,7 @@ static void test_channel(void)
  * NV50_CHAN_DESTROY_MSEC with the lock let go between the polls, the
  * channel handed to the reclaim and destroyed once the GPU is idle on it;
  * PGRAPH busy holds the wait too (a context unbind under running work
- * traps the next channel, docs/hw/bringup.md "Channel teardown"); one
+ * traps the next channel, core/design.md "Channel teardown"); one
  * that never goes idle is torn down NV50_CHAN_MSEC after the handover,
  * every look of the reclaim holding the lock briefly. */
 static void test_destroy_bound(void)

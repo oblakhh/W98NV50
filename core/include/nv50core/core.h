@@ -205,7 +205,7 @@ struct nv50_chan {
  * and then hands the channel to the reclaim (owner.c), which destroys it
  * once the GPU is idle on it, or NV50_CHAN_MSEC after the handover with
  * its context save kick bounded by NV50_CHAN_DESTROY_MSEC
- * (docs/hw/bringup.md "Channel teardown"). */
+ * (core/design.md "Channel teardown"). */
 #define NV50_CHAN_MSEC          10000u
 #define NV50_CHAN_DESTROY_MSEC  200u
 

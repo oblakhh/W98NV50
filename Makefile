@@ -293,7 +293,7 @@ gen-stale:
 	    diff -u gl/gen/$$f $(BUILD)/gen-gl/$$f || { echo "gl/gen/$$f is stale: run make gen-gl"; exit 1; }; \
 	done; echo "== gl/gen matches gl/gen/gl11.in, gl/gen/gl_impl.in and gl/gen/gl_list.in"
 
-# Rewrite the golden MMIO traces from the current core (docs/hw/bringup.md).
+# Rewrite the golden MMIO traces from the current core (core/design.md 10).
 # Review the diff: every changed line is a changed register sequence.
 gen-traces: $(BUILD)/core/tests/test_trace
 	@rm -rf $(BUILD)/traces && mkdir -p $(BUILD)/traces
