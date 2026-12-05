@@ -421,7 +421,7 @@ static void v_textures(struct gls *e)
 /* The version (appendix G of 1.4, every addition over 1.3, by its core
  * names only; no extension name is looked up, and test_gl_scenes runs this
  * scene with every extension row off, GL_OPT_CORE_ONLY): GL_VERSION's form
- * and the version in force (gl/'s "1.4.0 nv50-legacy <release>" once it
+ * and the version in force (gl/'s "1.4.0 w98nv50 <release>" once it
  * names 1.4); the 47 core entries; G.1 mipmap generation (the flag, the
  * hint, the levels made); G.2 blend squaring; G.3 the blend colour (its
  * clamp), the five equations, the constant factors; G.4 depth textures

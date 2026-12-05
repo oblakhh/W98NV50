@@ -22,8 +22,8 @@
  * The first use is not locked: two threads logging their first line at
  * once may both open the VxD (one handle then stays open until the exit).
  */
-#ifndef NVLEGACY_TOOLS_TLOG_H
-#define NVLEGACY_TOOLS_TLOG_H
+#ifndef W98NV50_TOOLS_TLOG_H
+#define W98NV50_TOOLS_TLOG_H
 
 #include <windows.h>
 #include "nv50core/api.h"

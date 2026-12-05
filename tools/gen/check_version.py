@@ -6,8 +6,8 @@ core/include/nv50core/version.h is the one place the version is kept; the
 binaries take it from there at build time. The places that cannot include a
 header and keep a copy, checked here:
 
-- version.h itself: NVLEGACY_VERSION_STR and NVLEGACY_VERSION_RC spell the
-  four numbers NVLEGACY_VERSION_MAJOR/MINOR/PATCH/BUILD (the string leaves
+- version.h itself: W98NV50_VERSION_STR and W98NV50_VERSION_RC spell the
+  four numbers W98NV50_VERSION_MAJOR/MINOR/PATCH/BUILD (the string leaves
   out the build number);
 - drv16/nv50.inf: DriverVer's version is the four numbers, its date a
   valid mm/dd/yyyy;
@@ -15,11 +15,11 @@ header and keep a copy, checked here:
   lines): README.md, RELEASE-NOTES.md, install/README.md (the kit's
   README.TXT) and install/BAREMETAL.md (its GUIDE.TXT).
 
-The public name (NVLEGACY_NAME_STR, "nv50-legacy") is checked the same
-way: the INF's Provider string, the version resources that cannot include
-the header's string in their text (drv16/res/display.rcv,
-hal32/version.rc), and the user documents' first 12 lines. Internal names
-(files, the kit folder) stay "nvlegacy" and are not checked.
+The name (W98NV50_NAME_STR, "w98nv50") is checked the same way: the
+INF's Provider string, the version resources that cannot include the
+header's string in their text (drv16/res/display.rcv, hal32/version.rc),
+and the user documents' first 12 lines. The registry key and the kit's
+folder carry the name too and are not checked.
 
 Usage: python3 -I tools/gen/check_version.py [repository root]
 Prints the version; exits non-zero on a mismatch.
@@ -34,19 +34,19 @@ DOCS = ("README.md", "RELEASE-NOTES.md", "install/README.md", "install/BAREMETAL
 def main():
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2]
     hdr = (root / "core/include/nv50core/version.h").read_text()
-    defs = dict(re.findall(r"^#define\s+(NVLEGACY_(?:VERSION|NAME)_\w+)\s+(.+?)\s*(?:/\*.*)?$", hdr, re.M))
+    defs = dict(re.findall(r"^#define\s+(W98NV50_(?:VERSION|NAME)_\w+)\s+(.+?)\s*(?:/\*.*)?$", hdr, re.M))
     errors = []
     try:
-        nums = [int(defs["NVLEGACY_VERSION_" + k]) for k in ("MAJOR", "MINOR", "PATCH", "BUILD")]
+        nums = [int(defs["W98NV50_VERSION_" + k]) for k in ("MAJOR", "MINOR", "PATCH", "BUILD")]
     except (KeyError, ValueError) as e:
         print(f"check_version: version.h: a number is missing or not decimal ({e})")
         return 1
     want_str = '"%d.%d.%d"' % tuple(nums[:3])
     want_rc = "%d,%d,%d,%d" % tuple(nums)
-    if defs.get("NVLEGACY_VERSION_STR") != want_str:
-        errors.append(f"version.h: NVLEGACY_VERSION_STR is {defs.get('NVLEGACY_VERSION_STR')}, the numbers say {want_str}")
-    if defs.get("NVLEGACY_VERSION_RC", "").replace(" ", "") != want_rc:
-        errors.append(f"version.h: NVLEGACY_VERSION_RC is {defs.get('NVLEGACY_VERSION_RC')}, the numbers say {want_rc}")
+    if defs.get("W98NV50_VERSION_STR") != want_str:
+        errors.append(f"version.h: W98NV50_VERSION_STR is {defs.get('W98NV50_VERSION_STR')}, the numbers say {want_str}")
+    if defs.get("W98NV50_VERSION_RC", "").replace(" ", "") != want_rc:
+        errors.append(f"version.h: W98NV50_VERSION_RC is {defs.get('W98NV50_VERSION_RC')}, the numbers say {want_rc}")
 
     inf = (root / "drv16/nv50.inf").read_text(errors="replace")
     m = re.search(r"^DriverVer\s*=\s*(\d\d)/(\d\d)/(\d{4})\s*,\s*([\d.]+)\s*$", inf, re.M)
@@ -60,9 +60,9 @@ def main():
         if m.group(4) != want_inf:
             errors.append(f"drv16/nv50.inf: DriverVer's version is {m.group(4)}, version.h says {want_inf}")
 
-    name = defs.get("NVLEGACY_NAME_STR", "").strip('"')
+    name = defs.get("W98NV50_NAME_STR", "").strip('"')
     if not name:
-        errors.append("version.h: no NVLEGACY_NAME_STR")
+        errors.append("version.h: no W98NV50_NAME_STR")
     else:
         m = re.search(r'^Provider\s*=\s*"([^"]*)"', inf, re.M)
         if not m or m.group(1) != name:

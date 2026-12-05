@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * nv50cpl.c - nvlegacy's page in Display Properties > Settings > Advanced
+ * nv50cpl.c - w98nv50's page in Display Properties > Settings > Advanced
  * (docs/history/plans/drivertab-plan.md T5): the driver's settings for the
  * GeForce GTS 250, one page "GeForce" with four groups:
  *
@@ -64,7 +64,7 @@
  *
  * Registration (T1's finding, docs/hw/history.md "driver tab T1"): under
  * the display adapter's class key, HKR\shellex\PropertySheetHandlers\
- * nvlegacy = NV50CPL_CLSID_STR (drv16/nv50.inf; tab32/nv50cpl.reg for the
+ * w98nv50 = NV50CPL_CLSID_STR (drv16/nv50.inf; tab32/nv50cpl.reg for the
  * dev loop), so desk.cpl loads us only for our adapter. Initialize gets
  * hkeyProgID = HKLM and a data object with "Display Device"; the page is
  * added only when nv50core.vxd answers GET_INFO with our API version.
@@ -563,7 +563,7 @@ static void fill_about(HWND h, const struct page *p)
                   (DWORD)i->fb_bpp, (DWORD)i->disp_out_width, (DWORD)i->disp_out_height, rate);
     else
         wsprintfA(disp, "VBE, %lux%lu at %lu bpp%s", (DWORD)i->fb_width, (DWORD)i->fb_height, (DWORD)i->fb_bpp, rate);
-    wsprintfA(t, NVLEGACY_NAME_STR " " NVLEGACY_VERSION_STR ": nv50core.vxd API %lu, this page API %lu.\r\n"
+    wsprintfA(t, W98NV50_NAME_STR " " W98NV50_VERSION_STR ": nv50core.vxd API %lu, this page API %lu.\r\n"
                  "GPU NV%02lX, %lu MB VRAM.\r\nDisplay: %s.", (DWORD)i->api_version, (DWORD)NV50CORE_API_VERSION,
               (DWORD)i->chipset, (DWORD)(i->vram_size >> 20), disp);
     SetDlgItemTextA(h, IDC_ABOUT, t);
@@ -1134,7 +1134,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         DisableThreadLibraryCalls(inst);
         host[0] = 0;
         GetModuleFileNameA(NULL, host, sizeof host);
-        plog("nv50cpl.dll " NVLEGACY_VERSION_STR " loaded in %s (API %lu)", host, (DWORD)NV50CORE_API_VERSION);
+        plog("nv50cpl.dll " W98NV50_VERSION_STR " loaded in %s (API %lu)", host, (DWORD)NV50CORE_API_VERSION);
     } else if (reason == DLL_PROCESS_DETACH) {
         plog("unloaded: objects %ld, factory refs %ld, pages %ld", g_objs, g_locks, g_pages);
     }

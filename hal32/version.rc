@@ -12,8 +12,8 @@
 #include "nv50core/version.h"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     NVLEGACY_VERSION_RC
-PRODUCTVERSION  NVLEGACY_VERSION_RC
+FILEVERSION     W98NV50_VERSION_RC
+PRODUCTVERSION  W98NV50_VERSION_RC
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0
 FILEOS          VOS__WINDOWS32
@@ -24,14 +24,14 @@ BEGIN
     BEGIN
         BLOCK "040904E4"
         BEGIN
-            VALUE "CompanyName",      "nv50-legacy"
+            VALUE "CompanyName",      "w98nv50"
             VALUE "FileDescription",  VER_FILEDESCRIPTION
-            VALUE "FileVersion",      NVLEGACY_VERSION_STR
+            VALUE "FileVersion",      W98NV50_VERSION_STR
             VALUE "InternalName",     VER_INTERNALNAME
-            VALUE "LegalCopyright",   "the nv50-legacy contributors (MIT license)"
+            VALUE "LegalCopyright",   "the w98nv50 contributors (MIT license)"
             VALUE "OriginalFilename", VER_ORIGINALFILENAME
-            VALUE "ProductName",      "nv50-legacy GeForce GTS 250 driver for Windows 98"
-            VALUE "ProductVersion",   NVLEGACY_VERSION_STR
+            VALUE "ProductName",      "w98nv50 GeForce GTS 250 driver for Windows 98"
+            VALUE "ProductVersion",   W98NV50_VERSION_STR
         END
     END
     BLOCK "VarFileInfo"

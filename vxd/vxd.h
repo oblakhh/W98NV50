@@ -12,8 +12,8 @@
 #include "nv50core/version.h"
 
 /* the DDB's device version: the release's major and minor (version.h) */
-#define NV50VXD_MAJOR NVLEGACY_VERSION_MAJOR
-#define NV50VXD_MINOR NVLEGACY_VERSION_MINOR
+#define NV50VXD_MAJOR W98NV50_VERSION_MAJOR
+#define NV50VXD_MINOR W98NV50_VERSION_MINOR
 
 /* The VxD's one device. */
 struct vxd_state {

@@ -3,7 +3,7 @@
 ; vesamini link; DDIGammaRamp.32 is in palette.c).
 ; drv16/Makefile turns the "Name @ordinal" lines into wlink exports.
 LIBRARY DISPLAY
-DESCRIPTION 'DISPLAY : 100, 96, 96 : nv50-legacy NV50 display driver (DIB engine minidriver)'
+DESCRIPTION 'DISPLAY : 100, 96, 96 : w98nv50 NV50 display driver (DIB engine minidriver)'
 EXETYPE WINDOWS
 
 EXPORTS

@@ -1008,7 +1008,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         units[0] = 0;
         if (sw_units >= 2) wsprintfA(units, "; GlTexUnits: at most %lu texture units", sw_units);
         if (sw_taa) wsprintfA(units + lstrlenA(units), "; TaaVariant %lx", sw_taa);
-        glv_log("nv50gl.dll " NVLEGACY_VERSION_STR " loaded at %08lx into %s (pid %lx)%s%s%s%s%s", (DWORD)inst, base,
+        glv_log("nv50gl.dll " W98NV50_VERSION_STR " loaded at %08lx into %s (pid %lx)%s%s%s%s%s", (DWORD)inst, base,
                 GetCurrentProcessId(), sw_off ? "; GlOff: no pixel formats" : "", sw_log ? "; GlLog" : "",
                 sw_clamp ? "; GlClampSpec: GL_CLAMP to GL 1.1's letter" : "",
                 sw_ms ? "" : "; GlMsFormats 0: the formats without samples only", units);

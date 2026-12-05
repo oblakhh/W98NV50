@@ -1,12 +1,14 @@
 REGEDIT4
 
 [HKEY_CLASSES_ROOT\CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}]
-@="nvlegacy display settings"
+@="w98nv50 display settings"
 
 [HKEY_CLASSES_ROOT\CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}\InprocServer32]
 @="C:\\WINDOWS\\SYSTEM\\NV50CPL.DLL"
 "ThreadingModel"="Apartment"
 
-[HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\Class\Display\0002\shellex\PropertySheetHandlers\nvlegacy]
+[-HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\Class\Display\0002\shellex\PropertySheetHandlers\nvlegacy]
+
+[HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\Class\Display\0002\shellex\PropertySheetHandlers\w98nv50]
 @="{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}"
 

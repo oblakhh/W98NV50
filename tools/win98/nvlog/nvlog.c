@@ -451,8 +451,8 @@ void __stdcall start(void)
         rotate(path, old);
         f = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
         if (f != INVALID_HANDLE_VALUE) {
-            put_line(f, "nvlog: " NVLEGACY_NAME_STR " driver log, read %04u-%02u-%02u %02u:%02u:%02u by nvlog "
-                     NVLEGACY_VERSION_STR, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+            put_line(f, "nvlog: " W98NV50_NAME_STR " driver log, read %04u-%02u-%02u %02u:%02u:%02u by nvlog "
+                     W98NV50_VERSION_STR, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
             put(f, rec, (DWORD)lstrlenA(rec));
             put_line(f, "nvlog: nv50core.vxd is not loaded in this boot (error %lu): this boot has no driver log", e);
             CloseHandle(f);
@@ -497,7 +497,7 @@ void __stdcall start(void)
         if (!quiet && !follow) MessageBoxA(NULL, "Cannot create the log file (see the console).", "nvlog", MB_OK | MB_ICONSTOP);
         ExitProcess(1);
     }
-    put_line(f, "nvlog: " NVLEGACY_NAME_STR " driver log, read %04u-%02u-%02u %02u:%02u:%02u%s by nvlog " NVLEGACY_VERSION_STR, st.wYear, st.wMonth, st.wDay,
+    put_line(f, "nvlog: " W98NV50_NAME_STR " driver log, read %04u-%02u-%02u %02u:%02u:%02u%s by nvlog " W98NV50_VERSION_STR, st.wYear, st.wMonth, st.wDay,
              st.wHour, st.wMinute, st.wSecond, follow ? " (following)" : "");
     put_line(f, "nvlog: nv50core.vxd API %lu, chipset %lx, VRAM %lu MB; ring %lu KB, %lu lines since the VxD loaded, "
              "oldest kept at byte %lu", (DWORD)info.api_version, (DWORD)info.chipset, (DWORD)(info.vram_size >> 20),

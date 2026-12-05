@@ -16,8 +16,8 @@
  * The asm operands are statics: Watcom's 16-bit register convention
  * passes parameters in registers, which inline assembly cannot address.
  */
-#ifndef NVLEGACY_TOOLS_TLOG16_H
-#define NVLEGACY_TOOLS_TLOG16_H
+#ifndef W98NV50_TOOLS_TLOG16_H
+#define W98NV50_TOOLS_TLOG16_H
 
 #include <windows.h>
 #include <conio.h>

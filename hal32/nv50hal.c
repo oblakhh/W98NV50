@@ -533,7 +533,7 @@ static DWORD dllmain_in(void *p, DWORD *save)
         {
             char exe[MAX_PATH];
             if (!GetModuleFileNameA(NULL, exe, sizeof exe)) lstrcpyA(exe, "?");
-            hal_log("DLL attach (nv50hal.dll " NVLEGACY_VERSION_STR ", pid %lx, %s)", GetCurrentProcessId(), exe);
+            hal_log("DLL attach (nv50hal.dll " W98NV50_VERSION_STR ", pid %lx, %s)", GetCurrentProcessId(), exe);
         }
         hal_unlock_dllmain(save);
     } else if (reason == DLL_PROCESS_DETACH) {

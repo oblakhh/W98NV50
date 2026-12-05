@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# baremetal.sh - the kit for installing nv50-legacy on a real PC
+# baremetal.sh - the kit for installing w98nv50 on a real PC
 # (install/BAREMETAL.md), from what `make win98` built: `make baremetal`.
-#   install/out/baremetal/NVLEGACY/      the folder to copy to the PC (8.3 names)
-#   install/out/nv50-legacy-<version>.zip  the same folder as one file; the
+#   install/out/baremetal/W98NV50/       the folder to copy to the PC (8.3 names)
+#   install/out/w98nv50-<version>.zip    the same folder as one file; the
 #                                        name and the version are the
 #                                        release's (core/include/nv50core/version.h)
 # Text files get CR LF line ends (Notepad, the DOS prompt); install/README.md
@@ -17,13 +17,13 @@ set -e
 cd "$(dirname "$0")/.."
 B=build/win98
 OUT=install/out/baremetal
-K=$OUT/NVLEGACY
-VER=$(sed -n 's/^#define NVLEGACY_VERSION_STR *"\([^"]*\)".*/\1/p' core/include/nv50core/version.h)
-[ -n "$VER" ] || { echo "baremetal.sh: no NVLEGACY_VERSION_STR in core/include/nv50core/version.h"; exit 1; }
-NAME=$(sed -n 's/^#define NVLEGACY_NAME_STR *"\([^"]*\)".*/\1/p' core/include/nv50core/version.h)
-[ -n "$NAME" ] || { echo "baremetal.sh: no NVLEGACY_NAME_STR in core/include/nv50core/version.h"; exit 1; }
+K=$OUT/W98NV50
+VER=$(sed -n 's/^#define W98NV50_VERSION_STR *"\([^"]*\)".*/\1/p' core/include/nv50core/version.h)
+[ -n "$VER" ] || { echo "baremetal.sh: no W98NV50_VERSION_STR in core/include/nv50core/version.h"; exit 1; }
+NAME=$(sed -n 's/^#define W98NV50_NAME_STR *"\([^"]*\)".*/\1/p' core/include/nv50core/version.h)
+[ -n "$NAME" ] || { echo "baremetal.sh: no W98NV50_NAME_STR in core/include/nv50core/version.h"; exit 1; }
 ZIP=install/out/$NAME-$VER.zip
-rm -rf "$OUT" "$ZIP" install/out/nvlegacy-*.zip   # also the zips of the old name
+rm -rf "$OUT" install/out/*-"$VER".zip   # also this version's zips of earlier names
 mkdir -p "$K"
 
 bin() {     # source, name in the kit
@@ -90,7 +90,7 @@ txt LICENSE                 LICENSE.TXT
 } | sed 's/$/\r/' > "$K/VERSION.TXT"
 
 if command -v zip >/dev/null 2>&1; then
-  (cd "$OUT" && zip -q -r -X "../$(basename "$ZIP")" NVLEGACY)
+  (cd "$OUT" && zip -q -r -X "../$(basename "$ZIP")" W98NV50)
 else
   python3 -I -m zipfile -c "$ZIP" "$K"
 fi

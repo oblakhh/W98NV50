@@ -391,8 +391,8 @@ int main(void)
         CHECK(G(GetError)() == GL_NO_ERROR && F.lines == lines && C->st.blend_color[0] == 1.0f &&
               C->st.blend_color[1] == 0.5f && C->st.blend_color[2] == 0.25f && C->st.blend_color[3] == 0.0f);
     }
-    CHECK(!strcmp((const char *)G(GetString)(GL_VENDOR), "nv50-legacy"));
-    CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "nv50-legacy GeForce GTS 250 (NV92)"));
+    CHECK(!strcmp((const char *)G(GetString)(GL_VENDOR), "w98nv50"));
+    CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "w98nv50 GeForce GTS 250 (NV92)"));
     CHECK(G(GetString)(0x1234) == NULL && G(GetError)() == GL_INVALID_ENUM);
     /* no current context: entries do nothing */
     gl_drv_make_current(NULL, NULL);

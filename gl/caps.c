@@ -56,9 +56,9 @@
 #include "nv50core/version.h"
 
 /* after GL_VERSION's "1.1.0 ": the release (version.h), which games print
- * in their console ("1.1.0 nv50-legacy 0.9.0") */
+ * in their console ("1.1.0 w98nv50 0.9.0") */
 #ifndef GL_BUILD_ID
-#define GL_BUILD_ID NVLEGACY_NAME_STR " " NVLEGACY_VERSION_STR
+#define GL_BUILD_ID W98NV50_NAME_STR " " W98NV50_VERSION_STR
 #endif
 
 /* GL's core as a cap (gl_int.h gl_caps_core; docs/history/plans/gl13-plan.md 3.1):
@@ -523,8 +523,8 @@ static GLubyte ext_string[1024];
 const GLubyte *gl_caps_string(GLenum name)
 {
     switch (name) {
-    case GL_VENDOR: return (const GLubyte *)NVLEGACY_NAME_STR;
-    case GL_RENDERER: return (const GLubyte *)(NVLEGACY_NAME_STR " GeForce GTS 250 (NV92)");
+    case GL_VENDOR: return (const GLubyte *)W98NV50_NAME_STR;
+    case GL_RENDERER: return (const GLubyte *)(W98NV50_NAME_STR " GeForce GTS 250 (NV92)");
     case GL_VERSION: return (const GLubyte *)(GL_CORE_STR " " GL_BUILD_ID);
     case GL_EXTENSIONS: {
         u32 i, n = 0;
