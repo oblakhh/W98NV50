@@ -89,9 +89,10 @@
  *                               preferred, or --mode2: DMT, @Hz DMT/GTF) and scaling, the same
  *                               framebuffer, one UPDATE for both heads; --flip-test N times N base
  *                               flips on every head up (one UPDATE: one blank for both heads, or each its own?)
- *   nv50tool disp-reset          nouveau's PDISPLAY reset alone (the 0x3c3 sequence, nv50_disp_reset; the
- *                               display recovery plan's M1/M2, unmeasured): the state before, 0x610200,
- *                               0x610030, 0x6194e8, 0x610010 after
+ *   nv50tool disp-reset          nouveau's PDISPLAY reset alone (the 0x3c3 sequence, nv50_disp_reset): the
+ *                               state before, 0x610200, 0x610030, 0x6194e8, 0x610010 after; a set after it
+ *                               needs post --part unknown,dcb first (docs/hw/display.md "Recovering a
+ *                               wedged engine")
  *   The display recovery's test hooks (docs/history/plans/display-recovery-plan.md section 9), with
  *   disp-set and native-set: --fail-set N (the next N sets fail before they push), --early-take (the next
  *   core init takes its first idle read as up, nouveau's wait), --stick-intr (the next supervisor request
@@ -101,7 +102,8 @@
  *   without it every init of the run fails and the ladder ends in its give-up),
  *   --skip-super-at 2|3 (the tool's own, with one set per run): the request of that stage of the first mode set is
  *   dropped; a watcher thread arms --skip-super 1 when the stage before it has run (--skip-super N alone drops
- *   the next N requests from stage 1 on, and a dropped stage 1 ends busy for good: docs/hw/display.md)
+ *   the next N requests from stage 1 on; a dropped stage 1 over a mode left up by --keep ends busy for good:
+ *   docs/hw/display.md "Recovering a wedged engine")
  *
  * The phase-1 commands are ports of nouveau's bring-up, verified on the card
  * since phase 1 (docs/hw/bringup.md).
