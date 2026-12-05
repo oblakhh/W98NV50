@@ -1,5 +1,5 @@
 #!/bin/sh
-# nvlegacy-gpu-bind nouveau|vfio - hand the GTS 250 to a driver through sysfs.
+# w98nv50-gpu-bind nouveau|vfio - hand the GTS 250 to a driver through sysfs.
 #
 # Installed root-owned to /usr/local/sbin by host-setup.sh and allowed in
 # sudoers with exactly these two arguments. driverctl cannot do this on the

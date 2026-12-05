@@ -44,7 +44,7 @@ W, H = 1920, 1080
 def viewer_frame():
     """A copy of the first frame capview.sh writes after now, or None when
     no viewer runs (its latest.jpg missing or older than 2 s)."""
-    d = os.environ.get("CAP_DIR") or os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "nvlegacy-cap")
+    d = os.environ.get("CAP_DIR") or os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "w98nv50-cap")
     f = os.path.join(d, "latest.jpg")
     try:
         t0 = os.stat(f).st_mtime

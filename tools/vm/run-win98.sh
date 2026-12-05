@@ -44,7 +44,7 @@
 #   a device outside this repository) goes to the guest's UHCI whenever it
 #   is plugged into the host: QEMU usb-host by vendor and product, so it
 #   comes back after the device re-enumerates. Needs the udev rule of host-setup.sh step 5
-#   (group nvlegacy). 0: leave it on the host.
+#   (group w98nv50). 0: leave it on the host.
 # VM_HOLD=<file>: with the GTS 250, the guest stays stopped before its first
 #   instruction until the caller removes <file>, which the script creates
 #   when it gets there (tools/vm/poststate.py).

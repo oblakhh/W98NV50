@@ -1,5 +1,5 @@
 #!/bin/sh
-# nvlegacy-igpu-vgamem off|on|status - the host iGPU's VGA memory decode.
+# w98nv50-igpu-vgamem off|on|status - the host iGPU's VGA memory decode.
 #
 # Installed root-owned to /usr/local/sbin by host-setup.sh and allowed in
 # sudoers with exactly these three arguments. With the host firmware on

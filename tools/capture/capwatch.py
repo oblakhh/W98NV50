@@ -79,7 +79,7 @@ def main():
     ap.add_argument("--out", default=".")
     ap.add_argument("--max-saved", type=int, default=12)
     ap.add_argument("--dir", default=os.environ.get("CAP_DIR") or
-                    os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "nvlegacy-cap"))
+                    os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "w98nv50-cap"))
     a = ap.parse_args()
     x, y, w, h = (int(v) for v in a.box.split(","))
     os.makedirs(a.out, exist_ok=True)

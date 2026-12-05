@@ -10,7 +10,7 @@
 # mmiotrace only traces ioremaps made after it is enabled, hence the bind
 # from vfio-pci. It takes all but one CPU offline while it runs; the desktop
 # gets slow, that is expected. Phases are marked in the trace with
-# trace_marker ("MARK ... nvlegacy: bind", "force DVI-I-1", "kmscube
+# trace_marker ("MARK ... w98nv50: bind", "force DVI-I-1", "kmscube
 # start", "kmscube end", "done"). The monitor is analog without EDID, so the
 # connector is forced on as in docs/hw/history.md 2026-11-01; kmscube then draws on it.
 #
@@ -36,7 +36,7 @@ USER_NAME=$SUDO_USER
 BUF_KB=262144                 # per possible CPU; ~1.4M events need ~90 MB on CPU 0
 
 drv() { basename "$(readlink "$DEV/driver" 2>/dev/null)" 2>/dev/null || echo none; }
-mark() { echo "nvlegacy: $*" > $T/trace_marker; echo "$(date +%T) $*"; }
+mark() { echo "w98nv50: $*" > $T/trace_marker; echo "$(date +%T) $*"; }
 
 [ "$(drv)" = vfio-pci ] || { echo "$GPU_BDF is bound to $(drv), not vfio-pci: tools/vm/switch-gpu.sh vfio first" >&2; exit 1; }
 [ "$(cat $T/current_tracer)" = nop ] || { echo "tracer busy: $(cat $T/current_tracer); echo nop > $T/current_tracer" >&2; exit 1; }
@@ -70,7 +70,7 @@ sleep 1
 mark bind
 # the sysfs switch (driverctl unset-override does nothing on kernel 7.0,
 # 2026-11-07); host-setup.sh installs the helper
-/usr/local/sbin/nvlegacy-gpu-bind nouveau
+/usr/local/sbin/w98nv50-gpu-bind nouveau
 i=0
 while [ "$(drv)" != nouveau ] && [ $i -lt 120 ]; do sleep 1; i=$((i + 1)); done
 echo "bound to $(drv) after ${i}s"

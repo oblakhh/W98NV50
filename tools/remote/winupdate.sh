@@ -9,7 +9,7 @@
 # The five files in C:\WINDOWS\SYSTEM (the OpenGL ICD NV50GL.DLL among them) may be in use while Windows runs, so each one
 # that differs from build/win98 goes to C:\NVUPD\ and into C:\WINDOWS\WININIT.INI's
 # [rename] section, which Windows' WININIT.EXE carries out at the next boot before
-# anything loads them. The same files go into C:\NVLEGACY\ (the kit's folder, not in
+# anything loads them. The same files go into C:\W98NV50\ (the kit's folder, not in
 # use). Then `rcremote reboot`, a wait for the agent (up to 5 minutes), and a check
 # that the PC now has the build's files.
 #
@@ -48,8 +48,9 @@ for f in $FILES; do
   $R get "C:\\WINDOWS\\SYSTEM\\$name" $T/cur-$name >/dev/null 2>&1
   if cmp -s $T/cur-$name "$src"; then echo "$name: unchanged"; continue; fi
   $R mkdir 'C:\NVUPD' >/dev/null 2>&1
+  $R mkdir 'C:\W98NV50' >/dev/null 2>&1
   $R put "$src" "C:\\NVUPD\\$name" >/dev/null || { echo "winupdate: put $name failed"; exit 1; }
-  $R put "$src" "C:\\NVLEGACY\\$name" >/dev/null
+  $R put "$src" "C:\\W98NV50\\$name" >/dev/null
   printf 'C:\\WINDOWS\\SYSTEM\\%s=C:\\NVUPD\\%s\r\n' "$name" "$name" >> $ini
   echo "$name: staged"
   n=$((n+1))

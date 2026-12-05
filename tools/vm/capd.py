@@ -26,10 +26,10 @@ reader of the device, for as long as it runs:
     stream for about 2 s: no EDID for the card's PC meanwhile); then the
     size is only logged.
 
-DIR defaults to $CAP_DIR, else $XDG_RUNTIME_DIR/nvlegacy-cap (a tmpfs).
+DIR defaults to $CAP_DIR, else $XDG_RUNTIME_DIR/w98nv50-cap (a tmpfs).
 capview.sh shows the stream in a window as a client (start and close it at
-will); tools/vm/nvlegacy-capd.service runs this daemon from login
-(tools/vm/capd-install.sh). Standard library only.
+will); the systemd user service w98nv50-capd runs this daemon from login
+(tools/vm/capd-install.sh writes its unit). Standard library only.
 """
 import argparse
 import os
@@ -317,7 +317,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dev", default="/dev/video0")
     ap.add_argument("--dir", default=os.environ.get("CAP_DIR")
-                    or os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "nvlegacy-cap"))
+                    or os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "w98nv50-cap"))
     a = ap.parse_args()
     d = Capd(a.dev, a.dir)
 

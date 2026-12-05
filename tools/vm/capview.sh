@@ -20,7 +20,7 @@
 #
 # The MS2130 dongle (tools/vm/capshot.py) can be opened by one process at a
 # time. This one ffmpeg reads it and copies the MJPEG frames, undecoded, to
-#   - $CAP_DIR/latest.jpg (default $XDG_RUNTIME_DIR/nvlegacy-cap, a tmpfs),
+#   - $CAP_DIR/latest.jpg (default $XDG_RUNTIME_DIR/w98nv50-cap, a tmpfs),
 #     rewritten atomically with every frame; capshot.py reads it instead of
 #     the device while it is fresh (under 2 s old);
 #   - ffplay, which shows them (with --swap: the colour planes put back,
@@ -47,7 +47,7 @@ while [ $# -gt 0 ]; do
 done
 # one reader at a time: say who holds the device instead of ffmpeg's bare
 # "Device or resource busy" (a headless capview of an agent, 2026-11-15)
-DIR=${CAP_DIR:-${XDG_RUNTIME_DIR:-/tmp}/nvlegacy-cap}
+DIR=${CAP_DIR:-${XDG_RUNTIME_DIR:-/tmp}/w98nv50-cap}
 SOCK=$DIR/stream.sock
 # shellcheck disable=SC2086
 if [ -S "$SOCK" ] && python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])' "$SOCK" 2>/dev/null; then
