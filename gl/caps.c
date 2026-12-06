@@ -509,7 +509,7 @@ static const struct gl_ext pending[] = {
      * Tournament 436's and Deus Ex 1.112fm's OpenGLDrv fault in their
      * start-up once they have logged "GL_EXTENSIONS : " and the string
      * (the reference VM, 2026-11-27: 1015 bytes fault, 984 and 978 run;
-     * docs/compat.md "The OpenGL programs at GL 1.4.0"); no program here
+     * docs/compat.md "The `GL_EXTENSIONS` bound of the Unreal engine"); no program here
      * asks for the IBM name */
     { "GL_IBM_texture_mirrored_repeat", "tex14/mirror", NULL, X_GL },
     { NULL, NULL, NULL, X_GL },
