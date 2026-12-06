@@ -269,8 +269,8 @@ static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d)
         d->ddrval = D3DHAL_CONTEXT_BAD;
         return DDHAL_DRIVER_HANDLED;
     }
-    hal_log("ContextDestroy: context %lu after %lu DrawPrimitives2 calls, %lu draw tokens%s", c->id, c->dp2_calls,
-            c->draws, c->dead ? " (dead after its faults)" : "");
+    hal_log("ContextDestroy: context %lu after %lu DrawPrimitives2 calls, %lu draw tokens, %lu draws with fog%s", c->id,
+            c->dp2_calls, c->draws, c->fog_draws, c->dead ? " (dead after its faults)" : "");
     {
         DWORD i, used = 0, roots = 0, hmax = 0;
         for (i = 0; i < MAX_HANDLES; i++)

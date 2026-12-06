@@ -73,6 +73,7 @@ typedef struct {
     DWORD rt_handle, z_handle;          /* CreateSurfaceEx handles of the targets */
     LPDDRAWI_DDRAWSURFACE_LCL rt, z;    /* the targets (z may be NULL) */
     DWORD dp2_calls, draws;
+    DWORD fog_draws;                    /* draws with Direct3D's fog on (draw.c prepare; the first is logged) */
     DWORD tokens[128];                  /* DrawPrimitives2 tokens seen, by D3DDP2OP_* */
     DWORD logged[128];                  /* of those, logged */
     /* D2: state for drawing */

@@ -1510,6 +1510,12 @@ again:
     c->ff.ps_is_ff = !ufp;
     ff_build_keys(&c->ff, &vk, &pk, order);
     CopyMemory(c->light_order, order, sizeof order);
+    if (ff_fog_mode(&c->ff) != FFPS_FOG_NONE && !c->fog_draws++)
+        hal_log("3D: ctx %lu (interface %lu): first draw with fog: FOGTABLEMODE %lu, FOGVERTEXMODE %lu, %s vertices, "
+                "the pixel stage's fog %lu, colour %06lx, start %ld end %ld density %ld (/1000)", c->id, c->dxif,
+                c->rs[D3DRS_FOGTABLEMODE], c->rs[D3DRS_FOGVERTEXMODE], (c->ff.decl & FF_DECL_XYZRHW) ? "XYZRHW" : "untransformed",
+                ff_fog_mode(&c->ff), c->rs[D3DRS_FOGCOLOR] & 0xFFFFFFul, (LONG)(rsf(c, D3DRS_FOGSTART) * 1000.0f),
+                (LONG)(rsf(c, D3DRS_FOGEND) * 1000.0f), (LONG)(rsf(c, D3DRS_FOGDENSITY) * 1000.0f));
     vp = uvp ? uvp : get_prog_t(0, &vk, sizeof vk);
     fp = ufp ? ufp : get_prog_t(1, &pk, sizeof pk);
     if (!vp || !fp) return FALSE;
