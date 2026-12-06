@@ -129,7 +129,13 @@ static void fill_gdd(void)
     primcaps(&h->dpcTriCaps);
     primcaps(&h->dpcLineCaps);
     h->dwDeviceRenderBitDepth = DDBD_16 | DDBD_32;
-    h->dwDeviceZBufferBitDepth = DDBD_16 | DDBD_24 | DDBD_32;
+    /* 16 only: pre-DX7 games take their Z depth from here, and some clear
+     * the Z buffer through a Lock every frame (Shadows of the Empire took
+     * 32 of 16, 24 and 32; design.md section 14). Only a 16-bit one can be
+     * locked, and every Z buffer is Z32_FLOAT inside, so 16 costs no
+     * precision. DirectDraw's depths and the ZPixelFormats list keep 24,
+     * 32 and the stencil format. */
+    h->dwDeviceZBufferBitDepth = DDBD_16;
     gdd.dwNumVertices = 0;              /* DrawPrimitives2 drivers */
     gdd.dwNumClipVertices = 0;
     texformat(&texfmt[0], DDPF_RGB | DDPF_ALPHAPIXELS, 32, 0xFF000000, 0x00FF0000, 0x0000FF00, 0x000000FF);

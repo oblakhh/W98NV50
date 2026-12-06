@@ -41,6 +41,30 @@ typedef enum _D3DVERTEXTYPE {
     D3DVT_FORCE_DWORD = 0x7fffffff
 } D3DVERTEXTYPE;
 
+/* DX3 execute-buffer instructions (D3DINSTRUCTION's bOpcode). The runtime
+ * hands an IDirect3DDevice's execute buffer to DrawPrimitives2 with its
+ * instructions (D3DHALDP2_EXECUTEBUFFER): POINT, LINE, TRIANGLE and
+ * STATERENDER have the numbers and layouts of the DP2 tokens POINTS,
+ * INDEXEDLINELIST, INDEXEDTRIANGLELIST and RENDERSTATE, and EXIT (11), a
+ * number no DP2 token has, ends the buffer (hal32/design.md section 24). */
+typedef enum _D3DOPCODE {
+    D3DOP_POINT           = 1,
+    D3DOP_LINE            = 2,
+    D3DOP_TRIANGLE        = 3,
+    D3DOP_MATRIXLOAD      = 4,
+    D3DOP_MATRIXMULTIPLY  = 5,
+    D3DOP_STATETRANSFORM  = 6,
+    D3DOP_STATELIGHT      = 7,
+    D3DOP_STATERENDER     = 8,
+    D3DOP_PROCESSVERTICES = 9,
+    D3DOP_TEXTURELOAD     = 10,
+    D3DOP_EXIT            = 11,
+    D3DOP_BRANCHFORWARD   = 12,
+    D3DOP_SPAN            = 13,
+    D3DOP_SETSTATUS       = 14,
+    D3DOP_FORCE_DWORD     = 0x7fffffff
+} D3DOPCODE;
+
 /* Pre-transformed, lit vertex (DX3..DX7). The DDK puts every member in a
  * union with a dv... or dc... alias; only the short names are declared here (a
  * struct made only of anonymous unions is not valid C99). */

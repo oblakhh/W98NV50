@@ -9,7 +9,8 @@
  * vertices start at the next DWORD boundary (the command header is 4 bytes,
  * but the previous payload may end on a WORD). Tokens we do not know go to
  * the runtime's parser (GUID_D3DParseUnknownCommandCallback), which hands
- * back where to resume.
+ * back where to resume. D3DOP_EXIT (11), the last instruction of a DX3
+ * execute buffer, ends the walk.
  */
 #include "d3d/d3d.h"
 #include "d3d/sb.h"
@@ -1305,10 +1306,12 @@ static DWORD DrawPrimitives2_32_in(LPD3DHAL_DRAWPRIMITIVES2DATA d, DWORD *save)
     return r;
 }
 
+static DWORD n_unparsed;               /* unparsed tokens logged */
+
 static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
 {
     D3DCTX *ctx = ctx_of(d->dwhContext);
-    const BYTE *cmd, *start, *end, *next;
+    const BYTE *cmd, *base, *start, *end, *next;
     DWORD stride;
     if (!ctx) {
         d->ddrval = D3DHAL_CONTEXT_BAD;
@@ -1321,7 +1324,8 @@ static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
         d->dwErrorOffset = 0;
         return DDHAL_DRIVER_HANDLED;
     }
-    start = (const BYTE *)d->lpDDCommands->lpGbl->fpVidMem + d->dwCommandOffset;
+    base = (const BYTE *)d->lpDDCommands->lpGbl->fpVidMem;
+    start = base + d->dwCommandOffset;
     end = start + d->dwCommandLength;
     ctx->dp2_calls++;
     {
@@ -1352,11 +1356,20 @@ static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
         call_um_len = d->dwVertexLength;
     }
     if (ctx->dp2_calls <= 8 || (ctx->dp2_calls & 1023) == 0)
-        D3D_LOG("DP2 ctx %lu call %lu: flags %lx, FVF %lx, vertex size %lu, commands %lu bytes, vertices %lu..+%lu (%s)",
-                ctx->id, ctx->dp2_calls, d->dwFlags, d->dwVertexType, stride, d->dwCommandLength, d->dwVertexOffset,
+        D3D_LOG("DP2 ctx %lu call %lu: flags %lx, FVF %lx, vertex size %lu, commands %lu bytes at %lu, vertices %lu..+%lu (%s)",
+                ctx->id, ctx->dp2_calls, d->dwFlags, d->dwVertexType, stride, d->dwCommandLength, d->dwCommandOffset, d->dwVertexOffset,
                 d->dwVertexLength, (d->dwFlags & D3DHALDP2_USERMEMVERTICES) ? "user memory" : "surface");
     for (cmd = start; cmd + sizeof(D3DHAL_DP2COMMAND) <= end; cmd = next) {
         const D3DHAL_DP2COMMAND *c = (const D3DHAL_DP2COMMAND *)cmd;
+        if (c->bCommand == D3DOP_EXIT) {
+            /* an execute buffer's end (IDirect3DDevice, design.md section
+             * 24): the runtime hands its instructions over as they are and
+             * its parser refuses EXIT; what follows is not drawn */
+            if (first(seen_op, D3DOP_EXIT, 128))
+                D3D_LOG("  ctx %lu: EXIT (11) at %lu of %lu: the execute buffer ends (flags %lx)", ctx->id,
+                        (DWORD)(cmd - start), d->dwCommandLength, d->dwFlags);
+            break;
+        }
         next = token_end(c, end, stride);
         if (!next) {
             PFND3DPARSEUNKNOWNCOMMAND fn = d3d_parse_unknown();
@@ -1365,10 +1378,17 @@ static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
             if (first(seen_op, c->bCommand, 128)) D3D_LOG("  ctx %lu: token %u to the runtime's parser", ctx->id, c->bCommand);
             hr = fn ? fn((LPVOID)cmd, &resume) : D3DERR_COMMAND_UNPARSED;
             if (hr != DD_OK || !resume) {
-                hal_log("DP2 ctx %lu: token %u at %lu unparsed (%08lx)", ctx->id, c->bCommand, (DWORD)(cmd - start),
-                        (DWORD)hr);
+                /* the offset from the surface's start, dwCommandOffset
+                 * included: the runtime's execute path does the
+                 * instruction there and calls again after it (design.md
+                 * section 24) */
+                if (n_unparsed++ < 64)
+                    hal_log("DP2 ctx %lu: token %u at %lu of %lu (+%lu) unparsed (%08lx)%s", ctx->id, c->bCommand,
+                            (DWORD)(cmd - start), d->dwCommandLength, d->dwCommandOffset, (DWORD)hr,
+                            (d->dwFlags & D3DHALDP2_EXECUTEBUFFER) ? ": an execute buffer's, back to the runtime" : "");
+                d3d_draw_flush(ctx);
                 d->ddrval = hr != DD_OK ? hr : D3DERR_COMMAND_UNPARSED;
-                d->dwErrorOffset = (DWORD)(cmd - start);
+                d->dwErrorOffset = (DWORD)(cmd - base);
                 return DDHAL_DRIVER_HANDLED;
             }
             next = (const BYTE *)resume;
@@ -1377,14 +1397,23 @@ static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
         if (next > end) {
             hal_log("DP2 ctx %lu: token %s (%u) count %u overruns the buffer by %lu", ctx->id, opname(c->bCommand),
                     c->bCommand, c->wPrimitiveCount, (DWORD)(next - end));
+            d3d_draw_flush(ctx);
             d->ddrval = D3DERR_COMMAND_UNPARSED;
-            d->dwErrorOffset = (DWORD)(cmd - start);
+            d->dwErrorOffset = (DWORD)(cmd - base);
             return DDHAL_DRIVER_HANDLED;
         }
         if (is_draw(c->bCommand) || is_draw8(c->bCommand)) ctx->draws++;
         log_token(c, ctx);
         if (c->bCommand == D3DDP2OP_STATESET) stateset(ctx, c);
         else if (!ctx->sb_rec || !sb_record(ctx, c, next)) execute(c, ctx);
+        if (c->bCommand == D3DDP2OP_RENDERSTATE && (d->dwFlags & D3DHALDP2_EXECUTEBUFFER) && d->lpdwRStates) {
+            /* an execute buffer's states: the runtime's array follows them
+             * (the DDK: lpdwRStates, with D3DHALDP2_EXECUTEBUFFER only) */
+            const D3DHAL_DP2RENDERSTATE *r = (const D3DHAL_DP2RENDERSTATE *)(c + 1);
+            DWORD i;
+            for (i = 0; i < c->wStateCount; i++)
+                if ((DWORD)r[i].RenderState < 256) d->lpdwRStates[r[i].RenderState] = r[i].dwState;
+        }
     }
     d3d_draw_flush(ctx);
     d->ddrval = DD_OK;

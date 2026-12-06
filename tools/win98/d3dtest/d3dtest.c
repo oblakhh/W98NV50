@@ -81,7 +81,9 @@
  * IDirect3DDevice2 (TEXTUREHANDLE, every TEXTUREMAPBLEND value with
  * textures with and without alpha, TEXTUREMAG/MIN, TEXTUREADDRESS(U/V),
  * BORDERCOLOR, MIPMAPLODBIAS) against the RGB device or the expected
- * texels. Dither (`d3dtest dither`): DITHERENABLE into R5G6B5 against the
+ * texels; L1: IDirect3DDevice's (DX3) execute buffers, which end in EXIT,
+ * one with a TRIANGLE after its EXIT, against the computed picture.
+ * Dither (`d3dtest dither`): DITHERENABLE into R5G6B5 against the
  * 4x4 Bayer pattern and the exact average, and into X8R8G8B8 unchanged.
  *
  * Entries (`d3dtest entries`): the calls that could reach the HAL entries
@@ -4307,6 +4309,275 @@ static void l_scenes(void)
     l_ckey_scenes();
 }
 
+/*
+ * L1: IDirect3DDevice (DX3) execute buffers (hal32/design.md section 24).
+ * The runtime hands an execute buffer's instructions to DrawPrimitives2 as
+ * they are: what it does itself (PROCESSVERTICES here) the HAL hands back
+ * with D3DERR_COMMAND_UNPARSED and the instruction's offset from the
+ * command surface's start, and the runtime calls again after it; EXIT
+ * (11), the last one, ends the HAL's walk. The Shadows of the Empire
+ * demo's every batch ends so (docs/compat.md). Each buffer: D3DTLVERTEX
+ * vertices, STATERENDER, PROCESSVERTICES COPY, an empty TRIANGLE that
+ * aligns the next one's data to 8 bytes (the DX3 SDK's OP_NOP), TRIANGLE,
+ * EXIT; Execute must return D3D_OK and draw the quad, against the
+ * computed picture. The second buffer has a TRIANGLE after its EXIT inside
+ * its instruction length: nothing of that one is drawn. Then the Z buffer
+ * a DX3 game makes and clears: the deepest depth the device description
+ * offers, attached to the target, filled through a write-only Lock before
+ * each Execute (the demo's every frame, hal32/design.md section 14): filled
+ * near, a LESSEQUAL quad is hidden; filled far, it is drawn.
+ */
+#define X_W 32
+#define X_H 32
+
+static BYTE *x_op(BYTE *p, BYTE op, BYTE size, WORD count)
+{
+    LPD3DINSTRUCTION i = (LPD3DINSTRUCTION)p;
+    i->bOpcode = op;
+    i->bSize = size;
+    i->wCount = count;
+    return p + sizeof *i;
+}
+
+static BYTE *x_quad(BYTE *p, WORD first)
+{
+    LPD3DTRIANGLE t = (LPD3DTRIANGLE)p;
+    t[0].v1 = first; t[0].v2 = (WORD)(first + 1); t[0].v3 = (WORD)(first + 2);
+    t[0].wFlags = D3DTRIFLAG_EDGEENABLETRIANGLE;
+    t[1].v1 = (WORD)(first + 1); t[1].v2 = (WORD)(first + 3); t[1].v3 = (WORD)(first + 2);
+    t[1].wFlags = D3DTRIFLAG_EDGEENABLETRIANGLE;
+    return p + 2 * sizeof *t;
+}
+
+/* one execute buffer: quad A (vertices 0-3, red, z 0.5) drawn, quad B
+ * (4-7, green) after the EXIT when junk is set; zon: the Z test
+ * LESSEQUAL with Z writes, else no Z; Execute's result in *hr */
+static BOOL x_execute(LPDIRECT3DDEVICE dev, LPDIRECT3DVIEWPORT vp, BOOL junk, BOOL zon, HRESULT *hr)
+{
+    static const float qx[2][2] = { { 3.5f, 13.5f }, { 17.5f, 27.5f } };
+    D3DEXECUTEBUFFERDESC bd;
+    D3DEXECUTEDATA ed;
+    LPDIRECT3DEXECUTEBUFFER eb = NULL;
+    LPD3DTLVERTEX v;
+    LPD3DSTATE s;
+    LPD3DPROCESSVERTICES pv;
+    BYTE *base, *ins, *p;
+    DWORD i;
+    ZeroMemory(&bd, sizeof bd);
+    bd.dwSize = sizeof bd;
+    bd.dwFlags = D3DDEB_BUFSIZE;
+    bd.dwBufferSize = 1024;
+    if (FAILED(*hr = IDirect3DDevice_CreateExecuteBuffer(dev, &bd, &eb, NULL))) return FALSE;
+    ZeroMemory(&bd, sizeof bd);
+    bd.dwSize = sizeof bd;
+    if (FAILED(*hr = IDirect3DExecuteBuffer_Lock(eb, &bd))) {
+        IDirect3DExecuteBuffer_Release(eb);
+        return FALSE;
+    }
+    base = (BYTE *)bd.lpData;
+    ZeroMemory(base, 1024);
+    v = (LPD3DTLVERTEX)base;
+    for (i = 0; i < 8; i++) {
+        v[i].sx = qx[i >> 2][i & 1];
+        v[i].sy = (i & 2) ? 27.5f : 3.5f;
+        v[i].sz = 0.5f;
+        v[i].rhw = 1.0f;
+        v[i].color = i < 4 ? 0xFFFF0000 : 0xFF00FF00;
+        v[i].specular = 0;
+    }
+    ins = p = base + 8 * sizeof *v;
+    p = x_op(p, D3DOP_STATERENDER, sizeof(D3DSTATE), 5);
+    s = (LPD3DSTATE)p;
+    s[0].drstRenderStateType = D3DRENDERSTATE_ZENABLE; s[0].dwArg[0] = zon;
+    s[1].drstRenderStateType = D3DRENDERSTATE_ZFUNC; s[1].dwArg[0] = D3DCMP_LESSEQUAL;
+    s[2].drstRenderStateType = D3DRENDERSTATE_ZWRITEENABLE; s[2].dwArg[0] = zon;
+    s[3].drstRenderStateType = D3DRENDERSTATE_CULLMODE; s[3].dwArg[0] = D3DCULL_NONE;
+    s[4].drstRenderStateType = D3DRENDERSTATE_TEXTUREHANDLE; s[4].dwArg[0] = 0;
+    p += 5 * sizeof *s;
+    p = x_op(p, D3DOP_PROCESSVERTICES, sizeof(D3DPROCESSVERTICES), 1);
+    pv = (LPD3DPROCESSVERTICES)p;
+    pv->dwFlags = D3DPROCESSVERTICES_COPY;
+    pv->wStart = 0;
+    pv->wDest = 0;
+    pv->dwCount = 8;
+    p += sizeof *pv;
+    if (!((p - base) & 7)) p = x_op(p, D3DOP_TRIANGLE, sizeof(D3DTRIANGLE), 0);
+    p = x_op(p, D3DOP_TRIANGLE, sizeof(D3DTRIANGLE), 2);
+    p = x_quad(p, 0);
+    p = x_op(p, D3DOP_EXIT, 0, 0);
+    if (junk) {
+        if (!((p - base) & 7)) p = x_op(p, D3DOP_TRIANGLE, sizeof(D3DTRIANGLE), 0);
+        p = x_op(p, D3DOP_TRIANGLE, sizeof(D3DTRIANGLE), 2);
+        p = x_quad(p, 4);
+        p = x_op(p, D3DOP_EXIT, 0, 0);
+    }
+    IDirect3DExecuteBuffer_Unlock(eb);
+    ZeroMemory(&ed, sizeof ed);
+    ed.dwSize = sizeof ed;
+    ed.dwVertexOffset = 0;
+    ed.dwVertexCount = 8;
+    ed.dwInstructionOffset = (DWORD)(ins - base);
+    ed.dwInstructionLength = (DWORD)(p - ins);
+    if (FAILED(*hr = IDirect3DExecuteBuffer_SetExecuteData(eb, &ed))) {
+        IDirect3DExecuteBuffer_Release(eb);
+        return FALSE;
+    }
+    if (SUCCEEDED(*hr = IDirect3DDevice_BeginScene(dev))) {
+        *hr = IDirect3DDevice_Execute(dev, eb, vp, D3DEXECUTE_UNCLIPPED);
+        IDirect3DDevice_EndScene(dev);
+    }
+    IDirect3DExecuteBuffer_Release(eb);
+    return TRUE;
+}
+
+/* the target filled with 0x101010 for the next Execute */
+static void x_fill(LPDIRECTDRAWSURFACE4 s)
+{
+    DDBLTFX fx;
+    ZeroMemory(&fx, sizeof fx);
+    fx.dwSize = sizeof fx;
+    fx.dwFillColor = 0x101010;
+    IDirectDrawSurface4_Blt(s, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+}
+
+/* the target against quad A (drawn) or the fill alone */
+static void x_check(LPDIRECTDRAWSURFACE4 s, BOOL drawn, const char *what)
+{
+    DDSURFACEDESC2 sd;
+    DWORD x, y, bad = 0, gx = 0, gy = 0, got = 0;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (SUCCEEDED(IDirectDrawSurface4_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        for (y = 0; y < X_H; y++)
+            for (x = 0; x < X_W; x++) {
+                DWORD want = (drawn && x >= 4 && x <= 13 && y >= 4 && y <= 27) ? 0xFF0000 : 0x101010, c = l_pixel(&sd, x, y);
+                if (c != want && !bad++) { gx = x; gy = y; got = c; }
+            }
+        IDirectDrawSurface4_Unlock(s, NULL);
+    } else
+        bad = X_W * X_H;
+    check(!bad, "L1: %s (%lu pixels wrong, the first at %lu,%lu: %06lx)", what, bad, gx, gy, got);
+}
+
+/* a 32-bit target, its IDirectDrawSurface, with z attached when given,
+ * and an IDirect3DDevice (DX3) on it with a viewport over it */
+static BOOL x_device(LPDIRECT3D d3d1, LPDIRECTDRAWSURFACE z, LPDIRECTDRAWSURFACE4 *a, LPDIRECTDRAWSURFACE *a1,
+                     LPDIRECT3DDEVICE *dev, LPDIRECT3DVIEWPORT *vp, HRESULT *hr)
+{
+    DDPIXELFORMAT p32;
+    D3DVIEWPORT v;
+    ZeroMemory(&p32, sizeof p32);
+    p32.dwSize = sizeof p32;
+    p32.dwFlags = DDPF_RGB;
+    p32.dwRGBBitCount = 32;
+    p32.dwRBitMask = 0xFF0000;
+    p32.dwGBitMask = 0x00FF00;
+    p32.dwBBitMask = 0x0000FF;
+    *hr = E_FAIL;
+    if (!(*a = l_surface(X_W, X_H, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, &p32)) ||
+        FAILED(*hr = IDirectDrawSurface4_QueryInterface(*a, &IID_IDirectDrawSurface, (LPVOID *)a1)) ||
+        (z && FAILED(*hr = IDirectDrawSurface_AddAttachedSurface(*a1, z))) ||
+        FAILED(*hr = IDirectDrawSurface_QueryInterface(*a1, &IID_IDirect3DHALDevice, (LPVOID *)dev)) ||
+        FAILED(*hr = IDirect3D_CreateViewport(d3d1, vp, NULL)))
+        return FALSE;
+    ZeroMemory(&v, sizeof v);
+    v.dwSize = sizeof v;
+    v.dwWidth = X_W;
+    v.dwHeight = X_H;
+    v.dvScaleX = (float)X_W / 2.0f;
+    v.dvScaleY = (float)X_H / 2.0f;
+    v.dvMaxX = 1.0f;
+    v.dvMaxY = 1.0f;
+    v.dvMaxZ = 1.0f;
+    IDirect3DDevice_AddViewport(*dev, *vp);
+    IDirect3DViewport_SetViewport(*vp, &v);
+    return TRUE;
+}
+
+static void x_release(LPDIRECTDRAWSURFACE z, LPDIRECTDRAWSURFACE4 a, LPDIRECTDRAWSURFACE a1, LPDIRECT3DDEVICE dev,
+                      LPDIRECT3DVIEWPORT vp)
+{
+    if (vp) { if (dev) IDirect3DDevice_DeleteViewport(dev, vp); IDirect3DViewport_Release(vp); }
+    if (dev) IDirect3DDevice_Release(dev);
+    if (z && a1) IDirectDrawSurface_DeleteAttachedSurface(a1, 0, z);
+    if (a1) IDirectDrawSurface_Release(a1);
+    if (a) IDirectDrawSurface4_Release(a);
+}
+
+static void l1_exec(LPDIRECTDRAW dd1)
+{
+    LPDIRECTDRAWSURFACE4 a = NULL, b = NULL;
+    LPDIRECTDRAWSURFACE a1 = NULL, b1 = NULL, z = NULL;
+    LPDIRECT3D d3d1 = NULL;
+    LPDIRECT3DDEVICE dev = NULL, devz = NULL;
+    LPDIRECT3DVIEWPORT vp = NULL, vpz = NULL;
+    D3DDEVICEDESC hal, hel;
+    DDSURFACEDESC zd;
+    HRESULT hr = E_FAIL;
+    DWORD junk, depth, far_, y;
+    char what[96];
+    say("L1: IDirect3DDevice (DX3) execute buffers");
+    if (FAILED(hr = IDirectDraw_QueryInterface(dd1, &IID_IDirect3D, (LPVOID *)&d3d1)) ||
+        !x_device(d3d1, NULL, &a, &a1, &dev, &vp, &hr)) {
+        check(FALSE, "L1: IDirect3DDevice (DX3) HAL device on a 32-bit target (%08lx)", hr);
+        goto out;
+    }
+    for (junk = 0; junk < 2; junk++) {
+        x_fill(a);
+        if (!x_execute(dev, vp, junk, FALSE, &hr)) {
+            check(FALSE, "L1: execute buffer %lu: creating, locking or SetExecuteData (%08lx)", junk + 1, hr);
+            continue;
+        }
+        check(hr == D3D_OK, "L1: Execute of a buffer ending in EXIT%s returns D3D_OK (%08lx)",
+              junk ? " with a TRIANGLE after it" : "", hr);
+        x_check(a, TRUE, junk ? "execute buffer 2: TRIANGLE drawn, the one after EXIT not" : "execute buffer 1: TRIANGLE drawn");
+    }
+    /* the Z buffer of the deepest depth the device description offers */
+    ZeroMemory(&hal, sizeof hal);
+    ZeroMemory(&hel, sizeof hel);
+    hal.dwSize = hel.dwSize = sizeof hal;
+    if (FAILED(hr = IDirect3DDevice_GetCaps(dev, &hal, &hel))) {
+        check(FALSE, "L1: IDirect3DDevice::GetCaps (%08lx)", hr);
+        goto out;
+    }
+    depth = (hal.dwDeviceZBufferBitDepth & DDBD_32) ? 32 : (hal.dwDeviceZBufferBitDepth & DDBD_24) ? 24 : 16;
+    ZeroMemory(&zd, sizeof zd);
+    zd.dwSize = sizeof zd;
+    zd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_ZBUFFERBITDEPTH;
+    zd.ddsCaps.dwCaps = DDSCAPS_ZBUFFER | DDSCAPS_VIDEOMEMORY;
+    zd.dwWidth = X_W;
+    zd.dwHeight = X_H;
+    zd.dwZBufferBitDepth = depth;
+    if (FAILED(hr = IDirectDraw_CreateSurface(dd1, &zd, &z, NULL)) || !x_device(d3d1, z, &b, &b1, &devz, &vpz, &hr)) {
+        check(FALSE, "L1: a %lu-bit Z buffer (the device description's depths %08lx) on a DX3 device (%08lx)", depth,
+              hal.dwDeviceZBufferBitDepth, hr);
+        goto out;
+    }
+    for (far_ = 0; far_ < 2; far_++) {
+        x_fill(b);
+        ZeroMemory(&zd, sizeof zd);
+        zd.dwSize = sizeof zd;
+        hr = IDirectDrawSurface_Lock(z, NULL, &zd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL);
+        check(SUCCEEDED(hr), "L1: write-only Lock of the %lu-bit Z buffer, the deepest of the device description's "
+              "depths %08lx (%08lx)", depth, hal.dwDeviceZBufferBitDepth, hr);
+        if (FAILED(hr)) break;
+        for (y = 0; y < X_H; y++) FillMemory((BYTE *)zd.lpSurface + y * zd.lPitch, X_W * depth / 8, far_ ? 0xFF : 0x00);
+        IDirectDrawSurface_Unlock(z, NULL);
+        if (!x_execute(devz, vpz, FALSE, TRUE, &hr) || hr != D3D_OK) {
+            check(FALSE, "L1: Execute with the Z test (%08lx)", hr);
+            continue;
+        }
+        wsprintfA(what, "Z buffer filled %s through the Lock: the LESSEQUAL quad at z 0.5 %s", far_ ? "far" : "near",
+                  far_ ? "drawn" : "hidden");
+        x_check(b, far_ != 0, what);
+    }
+out:
+    x_release(z, b, b1, devz, vpz);
+    x_release(NULL, a, a1, dev, vp);
+    if (z) IDirectDrawSurface_Release(z);
+    if (d3d1) IDirect3D_Release(d3d1);
+}
+
 typedef HRESULT (WINAPI *DDCREATE)(GUID *, LPDIRECTDRAW *, IUnknown *);
 
 static BOOL l_ckey_only;              /* `d3dtest ckey`: the colour key scenes alone */
@@ -4340,6 +4611,7 @@ static void legacy_tests(HMODULE ddraw)
     } else {
         say("SKIP L2: no IDirect3D2");
     }
+    if (l_dd4 && !l_ckey_only && !l_fog_only) l1_exec(dd1);
     if (l_d3d2) IDirect3D2_Release(l_d3d2);
     if (l_d3d3) IDirect3D3_Release(l_d3d3);
     if (l_dd4) IDirectDraw4_Release(l_dd4);

@@ -5,7 +5,7 @@
 # fsaa, gammatest, each through runtest.sh. --hal adds item 11's HAL tests
 # (haltest stress 60, sb, abandon same). One line per program on stdout and
 # into $OUT/gates.txt; exit 1 when any program had a failure, a FAULT line or
-# no done line. Line counts on record (2026-12-04): 272, 299, 111, 355, 174,
+# no done line. Line counts on record (2026-12-06): 272, 308, 120, 355, 174,
 # 341. Takes about 15 minutes; the desktop must have focus.
 . "$(dirname "$0")/vm.conf"
 mkdir -p "$OUT"
