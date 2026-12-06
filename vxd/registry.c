@@ -407,8 +407,8 @@ void vxd_start_report(struct vxd_state *v, const char *line)
 }
 
 /* At load (Device_Init / Sys_Dynamic_Device_Init of the boot load): the
- * record of the last start into the log, and the repair (the owner's
- * decision of 2026-12-03, docs/plans/robustness-plan.md 2.6 c). After a
+ * record of the last start into the log, and the repair (vxd/design.md
+ * section 6, the decision of 2026-12-03 in docs/history.md). After a
  * failed start Windows goes to 16 colours for good when the user answers
  * its message with OK, OK and Yes: BitsPerPixel "4" and Resolution
  * "640,480" under Config\<current config>\Display\Settings, and then runs

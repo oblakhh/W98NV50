@@ -718,8 +718,8 @@ void nv50_native_gamma_get(struct nv50_core *c, struct nv50_gamma *out);
 void nv50_native_gamma_lut(struct nv50_core *c, struct nv50_gamma_lut_out *out);
 void nv50_native_gamma_reset(struct nv50_core *c, const char *why);
 nv_bool nv50_gamma_is_identity(const u16 *ramp);    /* every entry's high byte its index */
-/* The gamma rule's two hooks (core/owner.c, docs/plans/robustness-plan.md
- * section 4): keep arms the next native mode set to load the ramp up into
+/* The gamma rule's two hooks (core/owner.c, core/disp/design.md
+ * section 10): keep arms the next native mode set to load the ramp up into
  * the new mode's LUT (HIRES at 16/32 bpp, the palette through it at 8)
  * instead of the identity, once; is_on: a native mode is up and shows a
  * ramp other than the identity. */

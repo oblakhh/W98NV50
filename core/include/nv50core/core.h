@@ -508,7 +508,7 @@ u32  nv50_owner_disown_all(struct nv50_core *c, u32 owner);     /* its BOs and c
 /* what the owner holds now: its BOs (not orphans, not freed and waiting
  * for a fence) plus its channels; *kb (may be NULL) the BOs' size */
 u32  nv50_owner_held(struct nv50_core *c, u32 owner, u32 *kb);
-/* The gamma rule (docs/plans/robustness-plan.md section 4, rule K2): a
+/* The gamma rule (core/disp/design.md section 10, rule K2): a
  * ramp set by a process that holds buffers or channels then is kept
  * across every native mode set while that process holds them; when it
  * ends or gives up the last one the identity goes back at once. A ramp
