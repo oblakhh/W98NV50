@@ -10,8 +10,9 @@
 # in as README.TXT (the entry point: its part for users, down to its kit-end
 # marker), INSTALL.md as INSTALL.TXT,
 # RELEASE-NOTES.md as RELNOTES.TXT, LICENSE as LICENSE.TXT, drv16/LICENSE.vmdisp9x as
-# VMDISP9X.TXT (NV50.DRV holds vmdisp9x's code, and its MIT notice goes with
-# every copy, drv16/FORKED.md). Not in the kit: nvinfo (it loads a second copy of
+# VMDISP9X.TXT and drv16/LICENSE.boxv9x as BOXV9X.TXT (NV50.DRV holds
+# vmdisp9x's and boxv9x's code, and their MIT notices go with every copy,
+# drv16/FORKED.md). Not in the kit: nvinfo (it loads a second copy of
 # the VxD from its own folder), the VM test tools (they log to port 0xE9,
 # which nothing reads on a PC), nv50cpl.reg (its Class\Display\0002 is
 # the VM's key; the INF registers the tab on any machine), and the
@@ -88,6 +89,7 @@ txt INSTALL.md              INSTALL.TXT
 txt RELEASE-NOTES.md        RELNOTES.TXT
 txt LICENSE                 LICENSE.TXT
 txt drv16/LICENSE.vmdisp9x  VMDISP9X.TXT
+txt drv16/LICENSE.boxv9x    BOXV9X.TXT
 {
   printf '%s %s, built %s\n' "$NAME" "$VER" "$(date '+%Y-%m-%d %H:%M')"
   printf 'commit %s%s\n' "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" \
