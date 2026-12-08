@@ -219,12 +219,10 @@ void vxd_disp_tick_stop(void)
 static u32 vxd_init(u32 msg)
 {
     int r;
-    vxd_settings_migrate();             /* the former key's values, before anything reads the key (registry.c) */
     vxd_log_init();                     /* the ring and LogTo, before the first line */
     (void)os_time_us();                 /* calibrates the TSC now; stamps count from the first line, 0 before this */
     os_info("nv50core.vxd " W98NV50_VERSION_STR ": %s, api %u, sys VM %08x",
             msg == DEVICE_INIT ? "static" : "dynamic", NV50CORE_API_VERSION, vmm_get_sys_vm_handle());
-    vxd_settings_migrate_log();
     vxd_settings_load(&vxd);            /* the registry, before any client can ask */
     vxd_start_check(&vxd);              /* the last start's record; the repair after a failed one (registry.c) */
     r = nv50_core_open(&vxd.core);

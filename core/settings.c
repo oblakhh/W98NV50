@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * settings.c - the driver's user settings: defaults, clamps, the store
- * SETTINGS_SET does, their registry form (T2), the one copy of the
- * former key's values (nv50_settings_migrate), and the flip rules
+ * SETTINGS_SET does, their registry form (T2), and the flip rules
  * nv50hal.dll applies (docs/history/plans/drivertab-plan.md T0, T2 and T3;
  * settings.h says who uses what).
  */
@@ -153,66 +152,6 @@ int nv50_settings_reg_parse(u32 type, const u8 *data, u32 len, u32 *v)
     if (!digits) return 0;
     *v = n;
     return 1;
-}
-
-/* RegEnumValue of value i into the caller's buffers; the name ends in a NUL */
-static u32 migrate_enum(const struct nv50_reg_ops *r, u32 key, u32 i, char *name, u32 name_max, u8 *data,
-                        u32 data_max, u32 *type, u32 *size)
-{
-    u32 n = name_max, e;
-    *type = 0;
-    *size = data_max;
-    e = r->enum_value(r->ctx, key, i, name, &n, type, data, size);
-    if (e == 0 && (n >= name_max || *size > data_max)) e = NV50_REG_ERROR_MORE_DATA;
-    if (e == 0) name[n] = 0;
-    return e;
-}
-
-void nv50_settings_migrate(const struct nv50_reg_ops *r, char *name, u32 name_max, u8 *data, u32 data_max,
-                           struct nv50_migrate_result *out)
-{
-    u32 nkey = 0, okey = 0, e, i, type, size;
-    out->outcome = NV50_MIGRATE_NO_OLD;
-    out->copied = out->failed = out->error = 0;
-    if (r->open_key(r->ctx, NV50_SETTINGS_KEY, &nkey) == 0) {
-        /* any answer but "no value" (a value, a long one, an error) keeps the key as it is */
-        e = migrate_enum(r, nkey, 0, name, name_max, data, data_max, &type, &size);
-        r->close_key(r->ctx, nkey);
-        if (e != NV50_REG_ERROR_NO_MORE_ITEMS) {
-            out->outcome = NV50_MIGRATE_IN_USE;
-            return;
-        }
-    }
-    if (r->open_key(r->ctx, NV50_SETTINGS_KEY_OLD, &okey) != 0) return;
-    if (migrate_enum(r, okey, 0, name, name_max, data, data_max, &type, &size) == NV50_REG_ERROR_NO_MORE_ITEMS) {
-        r->close_key(r->ctx, okey);
-        out->outcome = NV50_MIGRATE_OLD_EMPTY;
-        return;
-    }
-    e = r->create_key(r->ctx, NV50_SETTINGS_KEY, &nkey);
-    if (e != 0) {
-        r->close_key(r->ctx, okey);
-        out->outcome = NV50_MIGRATE_FAILED;
-        out->error = e;
-        return;
-    }
-    out->outcome = NV50_MIGRATE_DONE;
-    for (i = 0; i < NV50_MIGRATE_MAX; i++) {
-        e = migrate_enum(r, okey, i, name, name_max, data, data_max, &type, &size);
-        if (e == NV50_REG_ERROR_NO_MORE_ITEMS) break;
-        if (e == 0) e = r->set_value(r->ctx, nkey, name, type, data, size);
-        else if (e != NV50_REG_ERROR_MORE_DATA) i = NV50_MIGRATE_MAX;  /* the old key does not read: stop */
-        if (e == 0) {
-            out->copied++;
-        } else {
-            out->failed++;
-            if (!out->error) out->error = e;
-        }
-    }
-    e = r->flush_key(r->ctx, nkey);
-    if (e != 0 && !out->error) out->error = e;
-    r->close_key(r->ctx, nkey);
-    r->close_key(r->ctx, okey);
 }
 
 void nv50_flip_rule(const struct nv50_settings *s, u32 app_novsync, u32 app_interval, u32 frame_us,

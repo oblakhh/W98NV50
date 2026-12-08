@@ -72,13 +72,6 @@ __declspec(naked) u32 __cdecl vmm_reg_close_key(u32 key)
     VMM_JMP(VMM__RegCloseKey)
 }
 
-__declspec(naked) u32 __cdecl vmm_reg_enum_value(u32 key, u32 index, char *name, u32 *name_len, u32 *reserved, u32 *type,
-                                                 void *data, u32 *size)
-{
-    (void)key; (void)index; (void)name; (void)name_len; (void)reserved; (void)type; (void)data; (void)size;
-    VMM_JMP(VMM__RegEnumValue)
-}
-
 __declspec(naked) u32 __cdecl vmm_reg_query_value_ex(u32 key, const char *name, u32 *reserved, u32 *type, void *data,
                                                      u32 *size)
 {

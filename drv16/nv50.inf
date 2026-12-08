@@ -55,8 +55,6 @@ HKR,,DevLoader
 HKR,DEFAULT
 HKR,MODES
 HKR,CURRENT
-; the tab's handler under the driver's former name (docs/history.md 2026-12-05)
-HKR,"shellex\PropertySheetHandlers\nvlegacy"
 
 [NV50.AddReg]
 HKR,,Ver,,4.0

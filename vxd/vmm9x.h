@@ -42,7 +42,6 @@
 #define VMM__RegOpenKey           0x0148
 #define VMM__RegCloseKey          0x0149
 #define VMM__RegCreateKey         0x014A
-#define VMM__RegEnumValue         0x0150
 #define VMM__RegQueryValueEx      0x0151
 #define VMM__RegSetValueEx        0x0152
 #define VMM__RegFlushKey          0x0155
@@ -209,8 +208,6 @@ unsigned long long __cdecl vmm_get_descriptor(u32 selector, u32 vm, u32 flags);
 u32 __cdecl vmm_reg_open_key(u32 key, const char *sub, u32 *out);
 u32 __cdecl vmm_reg_create_key(u32 key, const char *sub, u32 *out);
 u32 __cdecl vmm_reg_close_key(u32 key);
-u32 __cdecl vmm_reg_enum_value(u32 key, u32 index, char *name, u32 *name_len, u32 *reserved, u32 *type, void *data,
-                               u32 *size);
 u32 __cdecl vmm_reg_query_value_ex(u32 key, const char *name, u32 *reserved, u32 *type, void *data, u32 *size);
 u32 __cdecl vmm_reg_set_value_ex(u32 key, const char *name, u32 reserved, u32 type, const void *data, u32 size);
 u32 __cdecl vmm_reg_flush_key(u32 key);

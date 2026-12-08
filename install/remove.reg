@@ -3,8 +3,7 @@ REGEDIT4
 ; remove.reg - after going back to the standard VGA driver (INSTALL.md section 8):
 ; takes out what nv50.inf wrote outside the adapter's own key, which Windows keeps
 ; when the driver is changed: the OpenGL driver's entry, the GeForce tab's COM
-; class, and the driver's settings (also under the driver's former name, which
-; nv50core.vxd copies them from once).
+; class, and the driver's settings.
 
 [HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\OpenGLDrivers]
 "NV50GL"=-
@@ -12,5 +11,3 @@ REGEDIT4
 [-HKEY_CLASSES_ROOT\CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}]
 
 [-HKEY_LOCAL_MACHINE\Software\w98nv50]
-
-[-HKEY_LOCAL_MACHINE\Software\nvlegacy]

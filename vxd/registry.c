@@ -5,10 +5,6 @@
  * DWORD value per stored field of struct nv50_settings, named like the field
  * (core/settings.h NV50_SETTINGS_KEY, nv50_settings_reg_*).
  *
- * vxd_settings_migrate first, at load: the one copy of the former key's
- * values (core/settings.h nv50_settings_migrate) before anything reads the
- * key.
- *
  * vxd_settings_load at load: the defaults, every value found replaces its
  * field (DWORD, or a decimal string: nv50_settings_reg_parse), then the
  * whole set is clamped; one COM1 line per value with where it came from.
@@ -30,86 +26,6 @@ static union {
     u32 dw;
     u8 b[64];
 } val;
-
-/* ---------------------------------------------------------------- the former key
- * The driver's internal name was nvlegacy until the rename to w98nv50
- * (docs/history.md, 2026-12-05). At load, before vxd_log_init reads LogTo,
- * vxd_settings_migrate copies the values of HKLM\NV50_SETTINGS_KEY_OLD
- * into HKLM\NV50_SETTINGS_KEY when that holds none (nv50_settings_migrate:
- * the settings, the switches, the start record, with their types); the
- * old key is only read. vxd_settings_migrate_log says what happened once
- * the log has its targets: a copy is a [W] line, a failure an [E] line,
- * nothing to do no line. */
-static u32 mig_open(void *ctx, const char *path, u32 *key)
-{
-    (void)ctx;
-    return vmm_reg_open_key(VMM_HKEY_LOCAL_MACHINE, path, key);
-}
-
-static u32 mig_create(void *ctx, const char *path, u32 *key)
-{
-    (void)ctx;
-    return vmm_reg_create_key(VMM_HKEY_LOCAL_MACHINE, path, key);
-}
-
-static void mig_close(void *ctx, u32 key)
-{
-    (void)ctx;
-    vmm_reg_close_key(key);
-}
-
-static u32 mig_enum(void *ctx, u32 key, u32 i, char *name, u32 *name_len, u32 *type, u8 *data, u32 *size)
-{
-    (void)ctx;
-    return vmm_reg_enum_value(key, i, name, name_len, NULL, type, data, size);
-}
-
-static u32 mig_set(void *ctx, u32 key, const char *name, u32 type, const u8 *data, u32 size)
-{
-    (void)ctx;
-    return vmm_reg_set_value_ex(key, name, 0, type, data, size);
-}
-
-static u32 mig_flush(void *ctx, u32 key)
-{
-    (void)ctx;
-    return vmm_reg_flush_key(key);
-}
-
-static const struct nv50_reg_ops mig_ops = { NULL, mig_open, mig_create, mig_close, mig_enum, mig_set, mig_flush };
-static struct nv50_migrate_result mig;
-static char mig_name[256];
-static u8 mig_data[1024];
-
-void vxd_settings_migrate(void)
-{
-    nv50_settings_migrate(&mig_ops, mig_name, sizeof mig_name, mig_data, sizeof mig_data, &mig);
-}
-
-void vxd_settings_migrate_log(void)
-{
-    switch (mig.outcome) {
-    case NV50_MIGRATE_DONE:
-        if (mig.failed)
-            os_err("settings: MIGRATION from the former name: %u value(s) of HKLM\\%s copied to HKLM\\%s, %u NOT "
-                   "copied (first error %u); the old key is left as it is", mig.copied, NV50_SETTINGS_KEY_OLD,
-                   NV50_SETTINGS_KEY, mig.failed, mig.error);
-        else
-            os_warn("settings: MIGRATED from the former name: %u value(s) of HKLM\\%s copied to HKLM\\%s%s, once; "
-                    "the old key is left as it is", mig.copied, NV50_SETTINGS_KEY_OLD, NV50_SETTINGS_KEY,
-                    mig.error ? " (flush failed: on disk at shutdown)" : "");
-        break;
-    case NV50_MIGRATE_FAILED:
-        os_err("settings: MIGRATION FAILED: HKLM\\%s cannot be created (error %u); the values of HKLM\\%s are NOT "
-               "copied, the defaults apply", NV50_SETTINGS_KEY, mig.error, NV50_SETTINGS_KEY_OLD);
-        break;
-    case NV50_MIGRATE_OLD_EMPTY:
-        os_info("settings: HKLM\\%s (the former name) holds no value: nothing to copy", NV50_SETTINGS_KEY_OLD);
-        break;
-    default:                            /* no old key, or the new key in use: nothing to say */
-        break;
-    }
-}
 
 void vxd_settings_load(struct vxd_state *v)
 {

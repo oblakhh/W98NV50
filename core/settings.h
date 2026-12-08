@@ -71,10 +71,6 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
 #define NV50_SETTINGS_KEY   "Software\\w98nv50\\nv50"
 #define NV50_SETTINGS_NREG  12u
 
-/* The key of the driver's former internal name (docs/history.md,
- * 2026-12-05): only nv50_settings_migrate reads it, nothing writes it. */
-#define NV50_SETTINGS_KEY_OLD "Software\\nvlegacy\\nv50"
-
 /* The i-th stored value (0 .. NV50_SETTINGS_NREG - 1): its name, and its
  * NV50_SETTING_* bit in *bit (may be NULL); NULL past the end. */
 const char *nv50_settings_reg_name(u32 i, u32 *bit);
@@ -94,53 +90,6 @@ u32 *nv50_settings_reg_field(struct nv50_settings *s, u32 i);
  * alone): another type or size, an empty string or no digit, more than
  * 32 bits of digits. */
 int nv50_settings_reg_parse(u32 type, const u8 *data, u32 len, u32 *v);
-
-/* The registry as nv50_settings_migrate uses it: Win32's calls under HKLM
- * with their arguments and results (0 or a Win32 error code). nv50core.vxd
- * passes VMM's registry services (vxd/registry.c), core/tests a table.
- * enum_value is RegEnumValue: value i's name into name (*name_len: the
- * buffer's size in, the name's length without the NUL out), its type, its
- * data (*size: the buffer's size in, the data's size out). */
-#define NV50_REG_ERROR_MORE_DATA      234u
-#define NV50_REG_ERROR_NO_MORE_ITEMS  259u
-
-struct nv50_reg_ops {
-    void *ctx;
-    u32 (*open_key)(void *ctx, const char *path, u32 *key);     /* an existing key */
-    u32 (*create_key)(void *ctx, const char *path, u32 *key);   /* the key, and its parents */
-    void (*close_key)(void *ctx, u32 key);
-    u32 (*enum_value)(void *ctx, u32 key, u32 i, char *name, u32 *name_len, u32 *type, u8 *data, u32 *size);
-    u32 (*set_value)(void *ctx, u32 key, const char *name, u32 type, const u8 *data, u32 size);
-    u32 (*flush_key)(void *ctx, u32 key);
-};
-
-/* What nv50_settings_migrate did */
-#define NV50_MIGRATE_NO_OLD     0u  /* no old key: nothing to do */
-#define NV50_MIGRATE_IN_USE     1u  /* the new key holds a value: nothing done */
-#define NV50_MIGRATE_OLD_EMPTY  2u  /* the old key holds no value: nothing done */
-#define NV50_MIGRATE_DONE       3u  /* the old key's values copied (failed counts the ones that were not) */
-#define NV50_MIGRATE_FAILED     4u  /* the new key cannot be created: nothing copied */
-#define NV50_MIGRATE_MAX        256u /* values copied at most */
-
-struct nv50_migrate_result {
-    u32 outcome;    /* NV50_MIGRATE_* */
-    u32 copied;     /* values written to the new key */
-    u32 failed;     /* values not copied: longer than the buffers, unreadable or refused */
-    u32 error;      /* the first registry error, 0 none */
-};
-
-/* The one copy at the rename (docs/history.md, 2026-12-05): when
- * HKLM\NV50_SETTINGS_KEY holds no value or is not there, and
- * HKLM\NV50_SETTINGS_KEY_OLD holds at least one, every value of the old key
- * is written to the new one with its name, type and data, and the new key
- * is flushed. The old key is only read. name and data are the caller's
- * buffers for one value (name_max, data_max bytes). A value that reads
- * back with another error than ERROR_MORE_DATA ends the copy. Logs nothing:
- * nv50core.vxd runs it before its log has its targets and logs *out
- * afterwards. Once the new key holds a value, a second call does
- * nothing (IN_USE). */
-void nv50_settings_migrate(const struct nv50_reg_ops *r, char *name, u32 name_max, u8 *data, u32 data_max,
-                           struct nv50_migrate_result *out);
 
 /* What one Flip does under the settings (hal32/flip.c).
  *   app_novsync   the application asked not to wait (DDFLIP_NOVSYNC; DX8's
