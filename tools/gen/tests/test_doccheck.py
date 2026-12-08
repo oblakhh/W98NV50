@@ -140,6 +140,30 @@ try:
 finally:
     shutil.rmtree(root)
 
+# strong words and openings
+root = tree({"docs/b.md": "# B\n\nHere you find b. It never runs.\n\nIt must `never` stop, says \"always\". Never.\n\n"
+                          "## Always\n\n| a | always |\n",
+             "docs/c.md": "# C\n\nThis document describes c. You must read it.\n",
+             "docs/d.md": "# D\n\nThe reference for d: it never stops.\n",
+             "CLAUDE.md": "# Agents\n\nNever do this. Always that.\n",
+             "docs/plans/p.md": "# P\n\nHere you find a plan that never ends.\n"})
+try:
+    res, notes = doccheck.stats(doccheck.Tree(root))
+    b, c, d = res["docs/b.md"], res["docs/c.md"], res["docs/d.md"]
+    expect(b.get("strong") == 4, f"strong words, not in a code span, a quotation or a heading: {b}")
+    expect(not b.get("openings"), f"an opening that talks to the reader: {b}")
+    expect(c.get("openings") == 1 and c.get("strong") == 1, f"a meta opening with you: {c}")
+    expect(d.get("openings") == 1, f"an opening without you: {d}")
+    expect(not res["CLAUDE.md"].get("strong") and not res["CLAUDE.md"].get("openings"), f"CLAUDE.md exempt: {res['CLAUDE.md']}")
+    expect(not res["docs/plans/p.md"].get("strong") and not res["docs/plans/p.md"].get("openings"),
+           f"a plan's strong words not counted: {res['docs/plans/p.md']}")
+    expect(res["docs/history.md"].get("openings") == 1 and not res["docs/history.md"].get("strong"),
+           f"a history file's opening counted: {res['docs/history.md']}")
+    hits = list(doccheck.strong_hits((Path(root) / "docs/b.md").read_text(encoding="utf-8")))
+    expect([(i, w) for i, w, _ in hits] == [(3, "never"), (5, "must"), (5, "Never"), (9, "always")], f"hits: {hits}")
+finally:
+    shutil.rmtree(root)
+
 root = tree({"docs/long.md": "# Long\n\n" + "line\n" * 210, "docs/listed.md": "# Listed\n\n## Contents\n\n" + "line\n" * 210})
 try:
     res, notes = doccheck.stats(doccheck.Tree(root))

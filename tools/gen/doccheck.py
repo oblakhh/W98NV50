@@ -4,6 +4,7 @@
 
     doccheck.py [--root DIR]            links and citations, the wording summary
     doccheck.py --stats                 the wording counts per file
+    doccheck.py --hits FILE ...         each strong word of a file with its line
     doccheck.py --update-baseline       write the counts to doccheck-baseline.json
     doccheck.py --census REV [REV2]     numbers, dates and code spans the documents
                 [--ledger FILE ...]     lose between REV and REV2 (default: the
@@ -28,11 +29,20 @@ an error, with exit status 1:
     does not hold;
   - a gitignored file (issues/, tmp/) cited by name as the source of a fact.
 
-Warnings never fail: a wording count above the committed baseline
+Warnings do not fail: a wording count above the committed baseline
 (doccheck-baseline.json: semicolons in prose, narrative phrases, former
 tool names, hashes of this repository's commits, the owner named as a
-person, table cells over 100 words), a file over 200 lines without a contents list, and more
-citations of archived plans in code than the baseline holds.
+person, table cells over 100 words, strong words, openings that do not
+talk to the reader), a file over 200 lines without a contents list, and
+more citations of archived plans in code than the baseline holds.
+
+The strong words are "never", "must" and "always" in prose (code spans,
+quotations and fenced code left out), counted in every live document but
+CLAUDE.md, the history files and the plans. An opening is the first
+paragraph after a document's title. It counts when it has no "you" or
+"your", or when it speaks about the document or its audience ("It is
+for", "This document describes", "The single list"). CLAUDE.md, written
+for agents, is left out of the openings.
 
 The census extracts every number of three or more digits, every number
 with a unit, every date and every code span from the documents changed
@@ -85,12 +95,23 @@ STATS = collections.OrderedDict([
     ("hashes", "build hashes"),
     ("owner", "the owner as a person"),
     ("cells", "table cells over 100 words"),
+    ("strong", "strong words"),
+    ("openings", "openings that do not talk to you"),
 ])
 # "first run" counts as a noun only: "first runs `flip_poll`" is a verb.
 NARRATIVE_RE = re.compile(
     r"\b(?:so far|first runs?(?!\s+[`a-z])|first results?|no longer|as before|this time|for now|"
     r"currently|until now|by now)\b", re.I)
 FORMER_RE = re.compile(r"\b(?:nvagent|nvinput|nvremote)", re.I)
+# The strong words, and an opening that speaks about the document or its
+# audience instead of to the reader.
+STRONG_RE = re.compile(r"\b(?:never|must|always)\b", re.I)
+YOU_RE = re.compile(r"\b(?:you|your)\b", re.I)
+META_RE = re.compile(
+    r"\bit is (?:written )?for\b|\bis for (?:whoever|anyone|a developer|developers|contributors|users)"
+    r"|\bfor whoever\b|\bthis (?:document|file|folder|directory|page|readme) (?:describes|defines|records|says|holds|is the)"
+    r"|\bthe single list\b|\bthe (?:developer|technical) (?:documentation|reference)\b"
+    r"|\bthe reference for\b", re.I)
 HASH_RE = re.compile(r"(?<![\w.#/-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{7}(?![\w-])")
 OWNER_RE = re.compile(
     r"\b(?:by|for|on|with|only|,) the owner\b(?!'s (?:pid|channel|lock|process|thread))"
@@ -426,6 +447,40 @@ def prose(text):
         yield i, line, kind
 
 
+def opening(text):
+    """The first paragraph after the title, on one line."""
+    lines = text.split("\n")
+    i = 0
+    while i < len(lines) and (not lines[i].strip() or lines[i].startswith("# ")):
+        i += 1
+    para = []
+    while i < len(lines) and lines[i].strip() and not lines[i].startswith("#"):
+        para.append(lines[i].strip())
+        i += 1
+    return " ".join(para)
+
+
+def opening_flagged(text):
+    """Whether an opening does not talk to the reader."""
+    op = opening(text)
+    return not YOU_RE.search(op) or bool(META_RE.search(op))
+
+
+def strong_counted(path):
+    """The documents whose strong words count: not CLAUDE.md, the history
+    files or the plans."""
+    return is_reference(path)
+
+
+def strong_hits(text):
+    """(line number, word, line) for every strong word in prose."""
+    for i, line, kind in prose(text):
+        if kind == "heading":
+            continue
+        for m in STRONG_RE.finditer(line):
+            yield i, m.group(0), line
+
+
 def has_contents(text):
     head = "\n".join(text.split("\n")[:60])
     return bool(re.search(r"(?im)^(?:#+\s*)?(?:\*\*)?contents\b", head))
@@ -443,9 +498,13 @@ def stats(tree):
             continue
         c = collections.Counter()
         ref = is_reference(f)
+        if f != "CLAUDE.md" and opening_flagged(text):
+            c["openings"] = 1
         for _, line, kind in prose(text):
             if kind != "heading":
                 c["semicolons"] += len(re.findall(r";", re.sub(r"&[a-z]+;", "", line)))
+                if strong_counted(f):
+                    c["strong"] += len(STRONG_RE.findall(line))
             if not ref:
                 continue
             c["narrative"] += len(NARRATIVE_RE.findall(line))
@@ -586,9 +645,22 @@ def main(argv=None):
     ap.add_argument("--root", default=os.path.dirname(os.path.dirname(HERE)))
     ap.add_argument("--stats", action="store_true", help="the wording counts per file")
     ap.add_argument("--update-baseline", action="store_true", help="write the counts to the baseline file")
+    ap.add_argument("--hits", nargs="+", metavar="FILE", help="each strong word of these files with its line")
     ap.add_argument("--census", nargs="+", metavar="REV", help="what the documents lose between two revisions")
     ap.add_argument("--ledger", nargs="*", default=[], help="files that account for removed numbers")
     args = ap.parse_args(argv)
+
+    if args.hits:
+        for path in args.hits:
+            with open(os.path.join(args.root, path), encoding="utf-8") as fh:
+                text = fh.read()
+            n = 0
+            for i, word, line in strong_hits(text):
+                n += 1
+                print("%s:%d: %s: %s" % (path, i, word, line.strip()))
+            print("%s: %d strong words%s" % (path, n, ", the opening does not talk to you"
+                                             if path != "CLAUDE.md" and opening_flagged(text) else ""))
+        return 0
 
     if args.census:
         return census(args.root, args.census[0], args.census[1] if len(args.census) > 1 else None, args.ledger)
