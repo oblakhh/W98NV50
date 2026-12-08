@@ -12,8 +12,8 @@ header and keep a copy, checked here:
 - drv16/nv50.inf: DriverVer's version is the four numbers, its date a
   valid mm/dd/yyyy;
 - the user documents name the version near their top (the first 12
-  lines): README.md, RELEASE-NOTES.md, install/README.md (the kit's
-  README.TXT) and install/BAREMETAL.md (its GUIDE.TXT).
+  lines): README.md (the kit's README.TXT), RELEASE-NOTES.md (its
+  RELNOTES.TXT) and install/BAREMETAL.md (its GUIDE.TXT).
 
 The name (W98NV50_NAME_STR, "w98nv50") is checked the same way: the
 INF's Provider string, the version resources that cannot include the
@@ -28,7 +28,7 @@ import re
 import sys
 from pathlib import Path
 
-DOCS = ("README.md", "RELEASE-NOTES.md", "install/README.md", "install/BAREMETAL.md")
+DOCS = ("README.md", "RELEASE-NOTES.md", "install/BAREMETAL.md")
 
 
 def main():

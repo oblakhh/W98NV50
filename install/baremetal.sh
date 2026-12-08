@@ -6,8 +6,9 @@
 #   install/out/w98nv50-<version>.zip    the same folder as one file; the
 #                                        name and the version are the
 #                                        release's (core/include/nv50core/version.h)
-# Text files get CR LF line ends (Notepad, the DOS prompt); install/README.md
-# goes in as README.TXT (the entry point; its part for users), BAREMETAL.md as GUIDE.TXT,
+# Text files get CR LF line ends (Notepad, the DOS prompt). The root README.md goes
+# in as README.TXT (the entry point: its part for users, down to its kit-end
+# marker), install/BAREMETAL.md as GUIDE.TXT,
 # RELEASE-NOTES.md as RELNOTES.TXT, LICENSE as LICENSE.TXT, drv16/LICENSE.vmdisp9x as
 # VMDISP9X.TXT (NV50.DRV holds vmdisp9x's code, and its MIT notice goes with
 # every copy, drv16/FORKED.md). Not in the kit: nvinfo (it loads a second copy of
@@ -78,8 +79,9 @@ txt install/dosretr0.reg    DOSRETR0.REG
 txt install/lfbwc0.reg      LFBWC0.REG
 txt install/lfbwc1.reg      LFBWC1.REG
 txt install/remove.reg      REMOVE.REG
-# README.TXT is install/README.md down to its kit-end marker (the rest is for developers)
-sed '/^<!-- kit-end/,$d' install/README.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$OUT/readme.tmp"
+# README.TXT is the root README.md down to its kit-end marker (the rest is for developers)
+grep -q '^<!-- kit-end' README.md || { echo "baremetal.sh: README.md has no kit-end marker"; exit 1; }
+sed '/^<!-- kit-end/,$d' README.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$OUT/readme.tmp"
 txt "$OUT/readme.tmp"       README.TXT
 rm -f "$OUT/readme.tmp"
 txt install/BAREMETAL.md    GUIDE.TXT
