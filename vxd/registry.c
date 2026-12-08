@@ -466,9 +466,11 @@ void vxd_start_check(struct vxd_state *v)
         os_info("start: Windows runs 16 colours (vga.drv) and no failed start of nv50.drv is recorded: left as it is "
                 "(the user's choice)");
     } else if (repair) {
-        os_err("start: Windows runs 16 colours (vga.drv) after %u failed starts in a row; its display settings were put "
-               "back once already for them: Windows STAYS ON vga.drv. The way back: Display Properties, or "
-               "NV50MODE.REG and a restart (INSTALL.TXT section 8); NVLOG has the reason", fails);
+        /* Two lines: an os_log line holds at most 254 characters, and one line lost its end. */
+        os_err("start: Windows runs 16 colours (vga.drv) after %u failed starts in a row, and its display settings "
+               "were put back once already for them: Windows STAYS ON vga.drv", fails);
+        os_err("start: the way back: Display Properties, or NV50MODE.REG and a restart (INSTALL.TXT section 8). "
+               "NVLOG has the reason");
     } else if (!good[0] || !parse_nums(good, ',', 3, m) || (m[2] != 8 && m[2] != 16 && m[2] != 32)) {
         os_err("start: Windows runs 16 colours (vga.drv) after a failed start, and no good start is recorded: nothing "
                "to put back, Windows stays on vga.drv");
@@ -489,10 +491,12 @@ void vxd_start_check(struct vxd_state *v)
                 vmm_reg_flush_key(k2);
                 vmm_reg_close_key(k2);
             }
+            /* Two lines: an os_log line holds at most 254 characters, and one line lost its end. */
             os_err("start: REPAIR: Windows went to 16 colours (vga.drv) after a failed start of nv50.drv (StartFails %u): "
-                   "its display settings put back to %s at %s bits (HKLM\\%s), the last good start's, before Windows "
-                   "reads them: nv50.drv starts again. Once: if it fails again, Windows stays on vga.drv", fails, res,
+                   "its display settings put back to %s at %s bits (HKLM\\%s), the last good start's", fails, res,
                    good, path);
+            os_err("start: REPAIR: written before Windows reads them, so nv50.drv starts again. Once: if it fails again, "
+                   "Windows stays on vga.drv");
         }
     }
     vmm_reg_close_key(key);
