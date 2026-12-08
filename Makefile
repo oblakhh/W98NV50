@@ -11,7 +11,7 @@
 #   make dxtc-check gl/'s S3TC encoder against Mesa's (needs ref/mesa; DXTC_CORPUS=dir adds images)
 #   make win98      drv16 + vxd (Open Watcom), hal32, tab32 and gl32 (MinGW) into install/out/
 #   make deploy     copy install/out/ to the VM share (tools/vm/deploy/)
-#   make baremetal  win98, then the kit for a real PC in install/out/baremetal/ and a zip (install/BAREMETAL.md)
+#   make baremetal  win98, then the kit for a real PC in install/out/baremetal/ and a zip (INSTALL.md)
 #   make clean
 
 CC      ?= gcc

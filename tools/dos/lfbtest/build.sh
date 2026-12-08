@@ -11,7 +11,7 @@
 # memory to load program"); DOS/32A runs with the defaults. Its license (/opt/watcom/binw/license.d32,
 # BSD-like) allows binaries with the copyright notice and the disclaimer in
 # the documentation and the acknowledgment "This product uses DOS/32
-# Advanced DOS Extender technology." (install/BAREMETAL.md carries it).
+# Advanced DOS Extender technology." (INSTALL.md carries it).
 set -eu
 cd "$(dirname "$0")"
 REPO=$(cd ../../.. && pwd)

@@ -1,14 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # baremetal.sh - the kit for installing w98nv50 on a real PC
-# (install/BAREMETAL.md), from what `make win98` built: `make baremetal`.
+# (INSTALL.md), from what `make win98` built: `make baremetal`.
 #   install/out/baremetal/W98NV50/       the folder to copy to the PC (8.3 names)
 #   install/out/w98nv50-<version>.zip    the same folder as one file; the
 #                                        name and the version are the
 #                                        release's (core/include/nv50core/version.h)
 # Text files get CR LF line ends (Notepad, the DOS prompt). The root README.md goes
 # in as README.TXT (the entry point: its part for users, down to its kit-end
-# marker), install/BAREMETAL.md as GUIDE.TXT,
+# marker), INSTALL.md as INSTALL.TXT,
 # RELEASE-NOTES.md as RELNOTES.TXT, LICENSE as LICENSE.TXT, drv16/LICENSE.vmdisp9x as
 # VMDISP9X.TXT (NV50.DRV holds vmdisp9x's code, and its MIT notice goes with
 # every copy, drv16/FORKED.md). Not in the kit: nvinfo (it loads a second copy of
@@ -50,7 +50,7 @@ for t in ddtest d3dtest d3d8test gltest gdibench dispprobe xmmtest glprobe regpe
   [ $t = dispprobe ] && T=DISPROBE    # 8.3 names only (dispprobe has nine letters)
   bin $B/$t/$t.exe BENCH/$T.EXE
 done
-# the BIOS's PCI state from DOS (tools/dos/pcidump; GUIDE.TXT section 2)
+# the BIOS's PCI state from DOS (tools/dos/pcidump; INSTALL.TXT section 2)
 tools/dos/pcidump/build.sh >/dev/null
 bin build/dos/pcidump/PCIDUMP.EXE BENCH/PCIDUMP.EXE
 # a DOS program in mode 13h and VBE 0101h, for the full-screen DOS box (tools/dos/vgatest)
@@ -84,7 +84,7 @@ grep -q '^<!-- kit-end' README.md || { echo "baremetal.sh: README.md has no kit-
 sed '/^<!-- kit-end/,$d' README.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$OUT/readme.tmp"
 txt "$OUT/readme.tmp"       README.TXT
 rm -f "$OUT/readme.tmp"
-txt install/BAREMETAL.md    GUIDE.TXT
+txt INSTALL.md              INSTALL.TXT
 txt RELEASE-NOTES.md        RELNOTES.TXT
 txt LICENSE                 LICENSE.TXT
 txt drv16/LICENSE.vmdisp9x  VMDISP9X.TXT

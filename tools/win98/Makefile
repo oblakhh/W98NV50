@@ -100,7 +100,7 @@ $(OUT)/nvset/nvset.exe: nvset/nvset.c $(TLOG) ../../core/settings.c ../../core/s
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # The VxD's log ring into a file (api.h "log", LOG_READ): the driver's log
-# on a PC without QEMU's debugcon (install/BAREMETAL.md).
+# on a PC without QEMU's debugcon (INSTALL.md).
 wcopy: $(OUT)/wcopy/wcopy.exe
 $(OUT)/wcopy/wcopy.exe: wcopy/wcopy.c
 	@mkdir -p $(OUT)/wcopy

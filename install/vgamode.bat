@@ -1,7 +1,7 @@
 @echo off
 rem vgamode.bat - for the DOS prompt (F8 at boot, "Command prompt only"): imports
 rem vgamode.reg with the real-mode REGEDIT, so that Windows starts on its 16-colour VGA driver (vga.drv)
-rem (install\BAREMETAL.md). Run it from the folder it is in; nv50mode.bat goes
+rem (INSTALL.md). Run it from the folder it is in; nv50mode.bat goes
 rem the other way.
 if "%windir%"=="" set windir=C:\WINDOWS
 if not exist vgamode.reg goto nofile

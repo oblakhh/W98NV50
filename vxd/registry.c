@@ -421,7 +421,7 @@ void vxd_start_report(struct vxd_state *v, const char *line)
  * Windows reads its display settings for the display driver, so the same
  * boot runs nv50.drv again (the reference VM, 2026-12-04).
  * When the start after a repair fails too, Windows stays on vga.drv, said
- * once here; the way back is the user's (install/BAREMETAL.md 8). A good
+ * once here; the way back is the user's (INSTALL.md 8). A good
  * start clears StartFails and StartRepair (vxd_start_report). */
 void vxd_start_check(struct vxd_state *v)
 {
@@ -468,7 +468,7 @@ void vxd_start_check(struct vxd_state *v)
     } else if (repair) {
         os_err("start: Windows runs 16 colours (vga.drv) after %u failed starts in a row; its display settings were put "
                "back once already for them: Windows STAYS ON vga.drv. The way back: Display Properties, or "
-               "NV50MODE.REG and a restart (GUIDE.TXT section 8); NVLOG has the reason", fails);
+               "NV50MODE.REG and a restart (INSTALL.TXT section 8); NVLOG has the reason", fails);
     } else if (!good[0] || !parse_nums(good, ',', 3, m) || (m[2] != 8 && m[2] != 16 && m[2] != 32)) {
         os_err("start: Windows runs 16 colours (vga.drv) after a failed start, and no good start is recorded: nothing "
                "to put back, Windows stays on vga.drv");

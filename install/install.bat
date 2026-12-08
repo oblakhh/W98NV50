@@ -1,6 +1,6 @@
 @echo off
 rem install.bat - copy the driver files into place from the share, the transfer disk
-rem or the bare-metal kit (BAREMETAL.md). Run from the directory holding the files;
+rem or the bare-metal kit (INSTALL.md). Run from the directory holding the files;
 rem reboot afterwards. Best from the DOS prompt (F8 at boot, "Command prompt only",
 rem or Shut Down > "Restart in MS-DOS mode"): under Windows the running driver
 rem holds its files. First-time installation goes through Display Properties >
