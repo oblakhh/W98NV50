@@ -34,7 +34,7 @@ void vxd_log_epoch(void);                   /* time 0 of the stamps: now */
 u32  vxd_log_ms(void);                      /* ms since the epoch; 0 before the TSC is calibrated */
 void vxd_com1_write(const char *s, u32 n);  /* bytes to COM1 ('\n' as CR LF); call with interrupts off */
 
-/* registry.c: a number under HKLM\Software\w98nv50\nv50 that is not a
+/* registry.c: a number under HKLM\Software\W98NV50\nv50 that is not a
  * setting; 0 or the registry's error */
 u32 vxd_reg_number(const char *name, u32 *out);
 

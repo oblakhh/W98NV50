@@ -3,7 +3,7 @@
  * hand-off: DCICOMMAND escape sub-codes and the plain structures passed
  * through them.
  *
- * Part of w98nv50 (MIT license). Independently written; references in
+ * Part of W98NV50 (MIT license). Independently written; references in
  * hal32/ddi/SOURCES.md.
  *
  * This header deliberately uses only DWORD and char members and C block

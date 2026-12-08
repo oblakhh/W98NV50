@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * nv50cpl.c - w98nv50's page in Display Properties > Settings > Advanced
+ * nv50cpl.c - W98NV50's page in Display Properties > Settings > Advanced
  * (docs/history/plans/drivertab-plan.md T5): the driver's settings for the
  * GeForce GTS 250, one page "GeForce" with four groups:
  *
@@ -64,7 +64,7 @@
  *
  * Registration (T1's finding, docs/hw/history.md "driver tab T1"): under
  * the display adapter's class key, HKR\shellex\PropertySheetHandlers\
- * w98nv50 = NV50CPL_CLSID_STR (drv16/nv50.inf; tab32/nv50cpl.reg for the
+ * W98NV50 = NV50CPL_CLSID_STR (drv16/nv50.inf; tab32/nv50cpl.reg for the
  * dev loop), so desk.cpl loads us only for our adapter. Initialize gets
  * hkeyProgID = HKLM and a data object with "Display Device"; the page is
  * added only when nv50core.vxd answers GET_INFO with our API version.

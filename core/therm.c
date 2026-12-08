@@ -14,6 +14,8 @@
  *                  VBIOS's linear mode), therm/fan.c nvkm_fan_update
  *                  (3 % steps, bump and slow-down periods from the VBIOS)
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Why (owner, 2026-11-03): the VBIOS leaves the fan at a fixed duty (73 %
  * on the GTS 250, docs/hw/history.md 2026-11-06) and nothing under Win98
  * ever changes it. Differences from nouveau, all on the safe side:

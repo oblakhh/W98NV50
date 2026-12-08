@@ -2,6 +2,8 @@
 /*
  * init.c - the VBIOS init-script interpreter, nvkm/subdev/bios/init.c.
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Structure and semantics follow nouveau opcode by opcode: the execute
  * byte (init_exec/init_exec_set/init_exec_inv/init_exec_force), reads that
  * return 0 and writes that are dropped while not executing, the NV50

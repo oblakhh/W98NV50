@@ -17,6 +17,8 @@
  *                            OFFSET_CURSOR (0x884)
  *   include/nvhw/class/cl507a.h, cl827d.h  the fields
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Divergences:
  *  - nouveau's DRM cursor plane takes an A8R8G8B8 image and blends it
  *    (COMPOSITION_ALPHA_BLEND, hot spot 0, the position offset by the DRM

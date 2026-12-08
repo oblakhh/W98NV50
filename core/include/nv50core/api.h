@@ -817,7 +817,7 @@ struct nv50_screen {
  * reserved fields 0); `gen` in the input is ignored, the VxD bumps it when
  * a value changed. The out buffer (the struct again) is optional and gets
  * what was stored. The VxD keeps the copy in the registry (T2): read from
- * HKLM\Software\w98nv50\nv50 at load (one DWORD per field, named like
+ * HKLM\Software\W98NV50\nv50 at load (one DWORD per field, named like
  * it; the defaults for what is absent, then clamped) and written back by
  * every SETTINGS_SET that changed a value (core/settings.h
  * NV50_SETTINGS_KEY); it is the only writer.
@@ -1041,7 +1041,7 @@ struct nv50_disp_identify_in {
  * Positions are byte counts since the VxD loaded (modulo 2^32).
  *
  * Where each part logs follows the DWORD LogTo under
- * HKLM\Software\w98nv50\nv50, which the VxD reads at load and answers in every
+ * HKLM\Software\W98NV50\nv50, which the VxD reads at load and answers in every
  * LOG_WRITE (targets): nv50.drv and nv50hal.dll ask with a LOG_WRITE of no
  * text before their first line and follow the answer.
  *   0 or absent: automatic. Under QEMU's debugcon (port 0xE9 reads back

@@ -605,7 +605,7 @@ static BOOL death_reset_off(void)
 {
     HKEY k;
     DWORD v = 1, type = 0, size = sizeof v;
-    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\w98nv50\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) return FALSE;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\W98NV50\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) return FALSE;
     if (RegQueryValueExA(k, "GammaDeathReset", NULL, &type, (BYTE *)&v, &size) != ERROR_SUCCESS || type != REG_DWORD) v = 1;
     RegCloseKey(k);
     return v == 0;

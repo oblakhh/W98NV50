@@ -2,7 +2,7 @@
 /*
  * nv50drv.h - state and functions shared by nv50.drv's sources.
  *
- * Written for w98nv50 in place of vmdisp9x's minidrv.h (drv16/FORKED.md);
+ * Written for W98NV50 in place of vmdisp9x's minidrv.h (drv16/FORKED.md);
  * the forked files use the same global names, so they are kept.
  */
 #ifndef NV50_DRV16_NV50DRV_H

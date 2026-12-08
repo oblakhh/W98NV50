@@ -5,7 +5,7 @@
  * FONTINFO, TEXTXFORM, the physical bitmap, the PDEVICE handle) and the
  * Control() escape numbers that <windows.h> lacks.
  *
- * Part of w98nv50 (MIT license). Written for this project; provenance and
+ * Part of W98NV50 (MIT license). Written for this project; provenance and
  * the layout check that keeps it honest: drv16/ddi16/SOURCES.md
  * (make drv16-check). Identifiers are spelled as in the Windows 95/98 DDK,
  * so its documentation can be searched for them.

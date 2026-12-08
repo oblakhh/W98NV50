@@ -13,6 +13,8 @@
  * sync polarities), then nv50_disp_atomic_commit_core (UPDATE with the
  * notifier).
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Divergences (docs/history/plans/modeset-plan.md M4, M5):
  *  - Clone: the mode set takes a mask of DCB outputs and gives every one
  *    of them to the same head (one timing); nouveau's DRM state has one

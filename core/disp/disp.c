@@ -12,6 +12,8 @@
  * hardware) and nvkm_outp_route (arm = asy after a modeset). The g84 class
  * (g84.c) uses all of nv50's init, interrupt and supervisor code.
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Divergences (docs/history/plans/modeset-plan.md M3, section 4a):
  *  - nouveau runs the supervisor from a workqueue; here nv50_disp_intr
  *    only acks and records the stage, nv50_disp_super runs it when the

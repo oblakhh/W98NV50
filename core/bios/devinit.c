@@ -5,6 +5,8 @@
  * nv50.c (pll_set, preinit heuristic, init), gpio/nv50.c (reset),
  * bios/shadowrom.c (the image through PROM).
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Order, as nouveau's device init runs it (engine/device/base.c
  * nvkm_device_preinit/init with layout.h: devinit before gpio and i2c):
  *   1. nv50_devinit_preinit: post needed if CR00 and CR1A are both zero

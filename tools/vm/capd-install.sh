@@ -17,7 +17,7 @@ fi
 mkdir -p "$(dirname "$UNIT")"
 cat > "$UNIT" <<UNIT
 [Unit]
-Description=w98nv50: keep the capture card's stream open and share it (tools/vm/capd.py)
+Description=W98NV50: keep the capture card's stream open and share it (tools/vm/capd.py)
 
 [Service]
 ExecStart=/usr/bin/python3 $REPO/tools/vm/capd.py

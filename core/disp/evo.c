@@ -10,6 +10,8 @@
  * nvkm/engine/dma/usernv50.c nv50_dmaobj_new/bind; dispnv50/disp.c
  * nv50_dmac_create/_wait/_wind/_kick/_free; dispnv50/core507d.c.
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Divergences (recorded in docs/history/plans/modeset-plan.md M3):
  *  - The push buffer is a 4 KiB VRAM BO (nouveau's default is coherent
  *    host memory, kms_vram_pushbuf selects VRAM): 0x610204 target bits 01

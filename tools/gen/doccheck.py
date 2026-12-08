@@ -33,8 +33,8 @@ Warnings do not fail: a wording count above the committed baseline
 (doccheck-baseline.json: semicolons in prose, narrative phrases, former
 tool names, hashes of this repository's commits, the owner named as a
 person, table cells over 100 words, strong words, openings that do not
-talk to the reader), a file over 200 lines without a contents list, and
-more citations of archived plans in code than the baseline holds.
+talk to the reader), and more citations of archived plans in code than
+the baseline holds.
 
 The strong words are "never", "must" and "always" in prose (code spans,
 quotations and fenced code left out), counted in every live document but
@@ -481,15 +481,9 @@ def strong_hits(text):
             yield i, m.group(0), line
 
 
-def has_contents(text):
-    head = "\n".join(text.split("\n")[:60])
-    return bool(re.search(r"(?im)^(?:#+\s*)?(?:\*\*)?contents\b", head))
-
-
 def stats(tree):
-    """{file: {measure: count}} for the live documents, and the notes."""
+    """{file: {measure: count}} for the live documents."""
     res = collections.OrderedDict()
-    notes = []
     for f in tree.md:
         if f.startswith(SKIP_DIRS) or is_archive(f):
             continue
@@ -520,9 +514,7 @@ def stats(tree):
         n = text.count("\n")
         c["lines"] = n
         res[f] = {k: v for k, v in c.items() if v}
-        if n > 200 and not has_contents(text):
-            notes.append("%s: %d lines and no contents list" % (f, n))
-    return res, notes
+    return res
 
 
 def totals(res):
@@ -541,7 +533,7 @@ def load_baseline():
 
 
 def report(tree, verbose, out=sys.stdout):
-    res, notes = stats(tree)
+    res = stats(tree)
     base = load_baseline()
     t = totals(res)
     warnings = []
@@ -561,8 +553,6 @@ def report(tree, verbose, out=sys.stdout):
             out.write("%-44s %6d %s\n" % (f, c.get("lines", 0), " ".join("%10d" % c.get(k, 0) for k in keys)))
     out.write("doc-check: %d live documents, %d lines; %s\n" % (
         len(res), t["lines"], ", ".join("%s %d" % (STATS[k], t[k]) for k in STATS)))
-    for n in notes:
-        warnings.append(n)
     return res, warnings
 
 

@@ -24,13 +24,13 @@ BEGIN
     BEGIN
         BLOCK "040904E4"
         BEGIN
-            VALUE "CompanyName",      "w98nv50"
+            VALUE "CompanyName",      "W98NV50"
             VALUE "FileDescription",  VER_FILEDESCRIPTION
             VALUE "FileVersion",      W98NV50_VERSION_STR
             VALUE "InternalName",     VER_INTERNALNAME
-            VALUE "LegalCopyright",   "the w98nv50 contributors (MIT license)"
+            VALUE "LegalCopyright",   "the W98NV50 contributors (MIT license)"
             VALUE "OriginalFilename", VER_ORIGINALFILENAME
-            VALUE "ProductName",      "w98nv50 GeForce GTS 250 driver for Windows 98"
+            VALUE "ProductName",      "W98NV50 GeForce GTS 250 driver for Windows 98"
             VALUE "ProductVersion",   W98NV50_VERSION_STR
         END
     END

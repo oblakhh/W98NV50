@@ -35,7 +35,7 @@ struct gl_bo {
                                  * (physically in the guest, in IOVA space on the VFIO host), snooped by the GPU), with GL_BO_CPU the CPU's cached mapping; memtype 0.
                                  * Fails where the core maps no system memory (NV50_COREF_SYSMEM) */
 
-/* gl_os.options: the shell's switches (gl32: HKLM\Software\w98nv50\nv50) */
+/* gl_os.options: the shell's switches (gl32: HKLM\Software\W98NV50\nv50) */
 #define GL_OPT_CLAMP_SPEC 1u    /* GlClampSpec = 1: GL_CLAMP to GL 1.1's letter, the border colour blended in
                                  * at the edge; without it GL_CLAMP is clamp-to-edge (the plan's D3) */
 #define GL_OPT_EXT_TEST   2u    /* the extensions gl/caps.c has implemented but does not report yet

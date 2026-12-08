@@ -1,7 +1,7 @@
 /*
  * ddi9x_base.h - common base for the nv50hal.dll DDI headers.
  *
- * Part of w98nv50 (MIT license, see LICENSE at the repository root).
+ * Part of W98NV50 (MIT license, see LICENSE at the repository root).
  * Independently written; see hal32/ddi/SOURCES.md for the references
  * each declaration was checked against.
  *

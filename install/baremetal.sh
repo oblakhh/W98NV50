@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# baremetal.sh - the kit for installing w98nv50 on a real PC
+# baremetal.sh - the kit for installing W98NV50 on a real PC
 # (INSTALL.md), from what `make win98` built: `make baremetal`.
 #   install/out/baremetal/W98NV50/       the folder to copy to the PC (8.3 names)
-#   install/out/w98nv50-<version>.zip    the same folder as one file; the
+#   install/out/W98NV50-<version>.zip    the same folder as one file; the
 #                                        name and the version are the
 #                                        release's (core/include/nv50core/version.h)
 # Text files get CR LF line ends (Notepad, the DOS prompt). The root README.md goes
@@ -12,7 +12,8 @@
 # RELEASE-NOTES.md as RELNOTES.TXT, LICENSE as LICENSE.TXT, drv16/LICENSE.vmdisp9x as
 # VMDISP9X.TXT and drv16/LICENSE.boxv9x as BOXV9X.TXT (NV50.DRV holds
 # vmdisp9x's and boxv9x's code, and their MIT notices go with every copy,
-# drv16/FORKED.md). Not in the kit: nvinfo (it loads a second copy of
+# drv16/FORKED.md), core/LICENSE.nouveau as NOUVEAU.TXT (the notices of the
+# nouveau code NV50CORE.VXD holds). Not in the kit: nvinfo (it loads a second copy of
 # the VxD from its own folder), the VM test tools (they log to port 0xE9,
 # which nothing reads on a PC), nv50cpl.reg (its Class\Display\0002 is
 # the VM's key; the INF registers the tab on any machine), and the
@@ -90,6 +91,7 @@ txt RELEASE-NOTES.md        RELNOTES.TXT
 txt LICENSE                 LICENSE.TXT
 txt drv16/LICENSE.vmdisp9x  VMDISP9X.TXT
 txt drv16/LICENSE.boxv9x    BOXV9X.TXT
+txt core/LICENSE.nouveau    NOUVEAU.TXT
 {
   printf '%s %s, built %s\n' "$NAME" "$VER" "$(date '+%Y-%m-%d %H:%M')"
   printf 'commit %s%s\n' "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" \

@@ -88,6 +88,8 @@
  *
  * Portable (GCC and Open Watcom). Everything that touches the engine runs
  * outside os_lock (the waits poll with interrupts on).
+ *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
  */
 #include "disp/disp.h"
 #include "disp/edid.h"

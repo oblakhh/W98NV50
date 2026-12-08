@@ -1,5 +1,6 @@
 Bit-exact models of the G80-family floating-point ALU and SFU, copied
-verbatim from envytools (MIT, copyright notices kept in each file):
+verbatim from envytools (MIT, copyright notices kept in each file, and
+envytools' COPYING beside them for sfu_tab.c, which carries none):
 
   envytools commit f102b82381f3f11cee113d16374c87091db039d9 (2023-10-26)
   https://github.com/envytools/envytools

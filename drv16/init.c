@@ -25,7 +25,7 @@ THE SOFTWARE.
 
 /* Display driver module initialization.
  *
- * Modified for w98nv50 (drv16/FORKED.md): nv50core.vxd instead of the
+ * Modified for W98NV50 (drv16/FORKED.md): nv50core.vxd instead of the
  * FBHDA VxD protocol, VBE modes read here (vbe.c), the framebuffer as a
  * selector over the VxD's BAR1 mapping, the code segment locked through a
  * far function pointer (not __segname("_TEXT"), which leaves a dangling
@@ -201,7 +201,7 @@ void ReadDisplayConfig( void )
 #define CONFIGMG_ID 51  /* Configuration Manager Driver ID. */
 
 /* The driver's settings (api.h struct nv50_settings, nv50core.vxd keeps
- * them in HKLM\Software\w98nv50\nv50): the display policy for the
+ * them in HKLM\Software\W98NV50\nv50): the display policy for the
  * native mode set (API 9: the primary port, the second screen, each
  * port's scaling). Called at DriverInit, before every mode set
  * (SetDisplayMode) and by NV50_ESC_SETTINGS. The VxD has clamped them;

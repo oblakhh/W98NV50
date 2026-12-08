@@ -38,9 +38,9 @@ U=$SUDO_USER
 GROUP_NR=$(basename "$(readlink /sys/bus/pci/devices/$GPU_BDF/iommu_group)")
 
 echo "== 1. nouveau: no autoload, not in the initramfs"
-printf '# w98nv50: the host leaves the GTS 250 alone at boot (tools/vm/host-setup.sh).\n# Load on demand with `modprobe nouveau` (tools/vm/switch-gpu.sh nouveau).\nblacklist nouveau\n' \
+printf '# W98NV50: the host leaves the GTS 250 alone at boot (tools/vm/host-setup.sh).\n# Load on demand with `modprobe nouveau` (tools/vm/switch-gpu.sh nouveau).\nblacklist nouveau\n' \
     > /etc/modprobe.d/w98nv50-nouveau.conf
-printf '# w98nv50: keep nouveau out of the initramfs (tools/vm/host-setup.sh)\nomit_drivers+=" nouveau "\n' \
+printf '# W98NV50: keep nouveau out of the initramfs (tools/vm/host-setup.sh)\nomit_drivers+=" nouveau "\n' \
     > /etc/dracut.conf.d/w98nv50-nouveau.conf
 update-initramfs -u
 if lsinitrd "/boot/initrd.img-$(uname -r)" | grep -q 'nouveau\.ko'; then
@@ -76,7 +76,7 @@ install -o root -g root -m 755 "$REPO/tools/vm/w98nv50-igpu-vgamem" /usr/local/s
 # sudoers wants ':' escaped inside command arguments
 IGE=$(echo "${IGPU_BDF#0000:}" | sed 's/:/\\:/g')
 cat > /etc/sudoers.d/w98nv50.tmp <<EOF
-# w98nv50: move the GTS 250 between nouveau and vfio-pci; read its registers;
+# W98NV50: move the GTS 250 between nouveau and vfio-pci; read its registers;
 # switch the host iGPU's VGA I/O and memory decode off/on around VM runs (igpu-vga.sh).
 $U ALL=(root) NOPASSWD: /usr/sbin/driverctl set-override 0000\\:01\\:00.0 vfio-pci, \\
                         /usr/sbin/driverctl unset-override 0000\\:01\\:00.0, \\

@@ -15,6 +15,8 @@
  *   core/enum.c nvkm_snprintbf / nvkm_enum_find
  * From source, unverified on hardware.
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Under VFIO, INTx stays masked until the handler returns, so every pending
  * source must be cleared here or the line wedges (docs/design.md direction 6).
  * Handler order is nouveau's: the legacy per-subdev handlers in

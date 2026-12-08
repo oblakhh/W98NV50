@@ -2,7 +2,7 @@
  * shim/core/gpuobj.h - host-side stand-in for the kernel and nvkm headers
  * that nouveau's ctxnv50.c reaches through ctxnv40.h (#include <core/gpuobj.h>).
  *
- * Part of the w98nv50 ctxprog harness (tools/gen/ctxprog). Provides exactly
+ * Part of the W98NV50 ctxprog harness (tools/gen/ctxprog). Provides exactly
  * what ctxnv50.c and ctxnv40.h use, nothing more:
  *
  *   u32                     kernel fixed-width type

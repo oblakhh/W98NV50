@@ -26,7 +26,7 @@ THE SOFTWARE.
 
 /* Display driver mode management. */
 
-/* Modified for w98nv50 (drv16/FORKED.md): modes come from the card's VBE
+/* Modified for W98NV50 (drv16/FORKED.md): modes come from the card's VBE
  * BIOS through drv16/vbe.c (DPMI) or, since modesetting M7, from
  * nv50core.vxd's native display path (MODE_LIST/MODE_SET; nv50drv.h);
  * no FBHDA, no SVGA/QEMU/VBox paths. */
@@ -388,7 +388,7 @@ static void ClearVisibleScreen( void )
  * previously set mode (e.g. coming back from fullscreen, or a settings
  * change), it is not given.
  * NB: BPP won't change at runtime.
- * w98nv50: a native set takes the driver's settings first (settings_get:
+ * W98NV50: a native set takes the driver's settings first (settings_get:
  * scaling, outputs) unless SDM_KEEP; SDM_NOFALLBACK returns 0 when the
  * native set fails instead of going on with the VBE path. SDM_RETRY: on
  * the VBE path after a failed native set, MODE_SET is asked first

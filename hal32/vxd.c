@@ -407,7 +407,7 @@ DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out)
 }
 
 /* The lock's debug switches (docs/history/plans/hal-lock-plan.md section 5.7),
- * DWORDs of HKLM\Software\w98nv50\nv50, absent = 0; read at DriverInit
+ * DWORDs of HKLM\Software\W98NV50\nv50, absent = 0; read at DriverInit
  * and at every ContextCreate (as PsDebug is), so they change without a
  * reboot. A new value is logged.
  *   LockHoldMs = n: every outermost CreateSurfaceEx (LockOff: every one)

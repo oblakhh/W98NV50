@@ -43,7 +43,7 @@
 extern HINSTANCE hal_instance;
 extern NV50DD_BLOCK *blk;               /* nv50.drv's shared block (DriverInit) */
 void hal_log(const char *fmt, ...);
-/* a DWORD of HKLM\Software\w98nv50\nv50, 0 when absent or not a DWORD */
+/* a DWORD of HKLM\Software\W98NV50\nv50, 0 when absent or not a DWORD */
 DWORD hal_reg_dword(const char *name);
 
 /* vxd.c: nv50core.vxd through this process's handle */

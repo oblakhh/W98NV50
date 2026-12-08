@@ -21,6 +21,8 @@
  *                        I2C; the ROM from PROM; the POST sequence with
  *                        nouveau's "already POSTed" guard
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Portable (GCC and Open Watcom, CLAUDE.md rule 2): the same code runs in
  * nv50tool on Linux and in the VxD. The image is a flat buffer the caller
  * owns (64 KB from PROM, or a file); nothing here allocates.

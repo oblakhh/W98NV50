@@ -37,7 +37,7 @@ struct vxd_state {
     nv_bool start_failed;
 };
 
-/* registry.c: v->settings from HKLM\Software\w98nv50\nv50 (defaults for
+/* registry.c: v->settings from HKLM\Software\W98NV50\nv50 (defaults for
  * what is absent, then clamped; one COM1 line per value), and back. */
 void vxd_settings_load(struct vxd_state *v);
 void vxd_settings_save(struct vxd_state *v);

@@ -3,6 +3,8 @@
  * tables.c - the VBIOS image and its tables (bios.h). Each function names
  * the nouveau function it ports; the structure is kept so a diff against
  * nvkm/subdev/bios/ stays readable. Nothing here touches the card.
+ *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
  */
 #include "nv50core/core.h"
 #include "bios/bios.h"

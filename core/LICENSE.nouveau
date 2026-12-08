@@ -1,6 +1,6 @@
-nouveau notices for w98nv50
+nouveau notices for W98NV50
 
-Parts of w98nv50's GPU core are ported from nouveau, the Linux kernel's
+Parts of W98NV50's GPU core are ported from nouveau, the Linux kernel's
 driver for NVIDIA GPUs (drivers/gpu/drm/nouveau in torvalds/linux at commit
 5b0764a53235): core/bar.c, core/bios/, core/clk.c, core/disp/, core/fifo.c,
 core/gr.c, core/instmem.c, core/intr.c, core/mmu.c and core/therm.c. Below

@@ -225,7 +225,7 @@ IMPL_EXPORTS = ["glBegin", "glEnd", "glVertex3f", "glColor4f", "glClear", "glFlu
 
 def fixture():
     return make_pe(FIX_ASCII, FIX_WIDE, FIX_IMPORTS, FIX_DELAY,
-                   version={"CompanyName": "w98nv50", "ProductName": "Fixture", "FileVersion": "1.2.3.4"})
+                   version={"CompanyName": "W98NV50", "ProductName": "Fixture", "FileVersion": "1.2.3.4"})
 
 
 def keys(d):
@@ -411,7 +411,7 @@ def main():
     expect_eq(agg["imports"]["opengl32.dll #12"], ["System/fix.dll"], "cli json: ordinal import")
     r = subprocess.run(tool + [str(game / "System" / "fix.dll")], capture_output=True, text=True)
     expect(r.returncode == 0 and r.stdout.startswith("### `fix.dll`")
-           and "role: imports OpenGL." in r.stdout and "version: w98nv50 Fixture 1.2.3.4" in r.stdout,
+           and "role: imports OpenGL." in r.stdout and "version: W98NV50 Fixture 1.2.3.4" in r.stdout,
            "cli per file: heading, role, version")
     r = subprocess.run(tool + [str(OUT / "missing")], capture_output=True, text=True)
     expect(r.returncode != 0, "cli: a missing path fails")

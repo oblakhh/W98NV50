@@ -284,7 +284,7 @@ static void test_reg_map(void)
     u32 i, bit, all = 0, bits[12];
     u32 *f;
     CHECK_EQ(NV50_SETTINGS_NREG, 12);
-    CHECK(strcmp(NV50_SETTINGS_KEY, "Software\\w98nv50\\nv50") == 0);
+    CHECK(strcmp(NV50_SETTINGS_KEY, "Software\\W98NV50\\nv50") == 0);
     nv50_settings_defaults(&s);
     for (i = 0; i < NV50_SETTINGS_NREG; i++) {
         const char *n = nv50_settings_reg_name(i, &bit);

@@ -24,7 +24,7 @@ THE SOFTWARE.
 
 /* WINAPI Escape/ExtEscape calls ends there.
  *
- * Modified for w98nv50 (drv16/FORKED.md): the escapes a plain display
+ * Modified for W98NV50 (drv16/FORKED.md): the escapes a plain display
  * driver answers; DCICOMMAND (the DirectDraw hand-off) comes back with
  * the HAL in phase 3, the FBHDA/TV-out escapes are not ours.
  *
@@ -110,20 +110,20 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
       dbg_printf("QUERYDIBSUPPORT -> DIB\n");
       return DIB_Control(lpDevice, function, lpInput, lpOutput);
     } /* QUERYDIBSUPPORT */
-    case OPENGL_GETINFO:    /* w98nv50: the OpenGL ICD's name for OPENGL32.DLL */
+    case OPENGL_GETINFO:    /* W98NV50: the OpenGL ICD's name for OPENGL32.DLL */
       if (lpOutput) {
         _fmemcpy(lpOutput, &opengl_icd, sizeof opengl_icd);
         dbg_printf("OPENGL_GETINFO: " NV50_GL_ICD_NAME "\n");
         rc = 1;
       }
       break;
-    case DCICOMMAND:        /* w98nv50: DirectDraw hand-off */
+    case DCICOMMAND:        /* W98NV50: DirectDraw hand-off */
       rc = dd_command( lpInput, lpOutput );
       break;
-    case NV50_ESC_TRAP:     /* w98nv50: provoke a PGRAPH trap (IRQ check) */
+    case NV50_ESC_TRAP:     /* W98NV50: provoke a PGRAPH trap (IRQ check) */
       rc = 1 + accel_trap_test();
       break;
-    case NV50_ESC_DISPSTART: /* w98nv50: VBE 4F07, for tools/win98/dispprobe */
+    case NV50_ESC_DISPSTART: /* W98NV50: VBE 4F07, for tools/win98/dispprobe */
       if (lpInput) {
         WORD FAR *in = (WORD FAR *)lpInput;
         WORD x = in[1], y = in[2], ax;
@@ -138,17 +138,17 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
         rc = 1 + (LONG)ax;
       }
       break;
-    case NV50_ESC_SETTINGS: /* w98nv50: the driver tab applied settings (nv50drv.h) */
+    case NV50_ESC_SETTINGS: /* W98NV50: the driver tab applied settings (nv50drv.h) */
       rc = native_settings();
       break;
-    case NV50_ESC_LOG:      /* w98nv50: statistics to the debug log */
+    case NV50_ESC_LOG:      /* W98NV50: statistics to the debug log */
       accel_log();
       rc = 1;
       break;
-    case NV50_ESC_COUNT:    /* w98nv50: GPU operations so far, for gdibench check */
+    case NV50_ESC_COUNT:    /* W98NV50: GPU operations so far, for gdibench check */
       rc = 1 + (LONG)(accel_count() & 0x3FFFFFFFul);
       break;
-    case NV50_ESC_ACCEL:    /* w98nv50: GPU drawing off/on, for measuring */
+    case NV50_ESC_ACCEL:    /* W98NV50: GPU drawing off/on, for measuring */
     {
       if(lpInput)
         rc = 1 + accel_enable( *((LPWORD)lpInput) );

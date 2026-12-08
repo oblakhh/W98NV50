@@ -16,6 +16,8 @@
  *   nouveau_chan.c       the push/vram/gart ctxdmas the DRM creates
  * From source, unverified on hardware.
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Divergences (docs/hw/bringup.md): one shared VM for every channel; the
  * pushbuffer, IB ring and fence page are core-allocated VRAM BOs; the run
  * list holds the active channels in creation order (nouveau rotates its

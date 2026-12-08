@@ -201,7 +201,7 @@ DWORD hal_reg_dword(const char *name)
 {
     HKEY k;
     DWORD v = 0, type = 0, n = sizeof v;
-    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\w98nv50\\nv50", 0, KEY_READ, &k) == ERROR_SUCCESS) {
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\W98NV50\\nv50", 0, KEY_READ, &k) == ERROR_SUCCESS) {
         if (RegQueryValueExA(k, name, NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD ||
             n != sizeof v)
             v = 0;

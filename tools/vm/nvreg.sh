@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # nvreg.sh NAME VALUE|del ... - set or delete DWORD values under the guest's
-# HKLM\Software\w98nv50\nv50 (the driver's switches that are not settings:
+# HKLM\Software\W98NV50\nv50 (the driver's switches that are not settings:
 # MiniVDD, DosSecond, DosFlip, DosRetrace, DosFlipTest, LfbWC, RescanTest, DispTest, DispFallback, GammaDeathReset, LogTo)
 # through rcagent: a .reg file put on C: and merged by regedit /s.
 #
@@ -18,7 +18,7 @@ R="python3 tools/remote/rcremote.py --host ${NVREG_HOST:-127.0.0.1} --port $AGEN
 mkdir -p "$OUT"
 F=$OUT/nvreg.reg
 {
-  printf 'REGEDIT4\r\n\r\n[HKEY_LOCAL_MACHINE\\Software\\w98nv50\\nv50]\r\n'
+  printf 'REGEDIT4\r\n\r\n[HKEY_LOCAL_MACHINE\\Software\\W98NV50\\nv50]\r\n'
   while [ $# -ge 2 ]; do
     if [ "$2" = del ]; then printf '"%s"=-\r\n' "$1"; else printf '"%s"=dword:%08x\r\n' "$1" "$2"; fi
     shift 2

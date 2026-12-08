@@ -13,7 +13,7 @@
  * nvlog /follow keeps a file up to date while it happens
  * (INSTALL.md).
  *
- * The targets: LogTo (api.h NV50_LOGTO_*, HKLM\Software\w98nv50\nv50)
+ * The targets: LogTo (api.h NV50_LOGTO_*, HKLM\Software\W98NV50\nv50)
  * and whether port 0xE9 reads back 0xE9. QEMU's debugcon device
  * (hw/char/debugcon.c) answers reads with its "readback" property,
  * default 0xE9; run-win98.sh's -debugcon makes one at 0xE9 with that

@@ -325,7 +325,7 @@ static BOOL write_read(HANDLE f, const struct nv50_log_read_out *o, BOOL echo)
     return put(f, obuf, n);
 }
 
-/* The driver's record of the last start (HKLM\Software\w98nv50\nv50,
+/* The driver's record of the last start (HKLM\Software\W98NV50\nv50,
  * written by nv50core.vxd from nv50.drv's start report; vxd/design.md 6),
  * read through the registry: it is there whether or not the VxD runs in
  * this boot (after a failed start Windows may run vga.drv). CR LF lines
@@ -337,8 +337,8 @@ static void start_record(char *buf, DWORD max)
     DWORD type, n, d = 0, r = 0;
 
     buf[0] = 0;
-    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\w98nv50\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) {
-        lstrcpynA(buf, "nvlog: no HKLM\\Software\\w98nv50\\nv50 in the registry: no start recorded\r\n", max);
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\W98NV50\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) {
+        lstrcpynA(buf, "nvlog: no HKLM\\Software\\W98NV50\\nv50 in the registry: no start recorded\r\n", max);
         return;
     }
     n = sizeof val - 1;
@@ -442,7 +442,7 @@ void __stdcall start(void)
     h = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) {
         e = GetLastError();
-        say("nvlog: cannot open %s (error %lu): nv50core.vxd is not loaded (is the w98nv50 driver installed and "
+        say("nvlog: cannot open %s (error %lu): nv50core.vxd is not loaded (is the W98NV50 driver installed and "
             "this the boot it was installed for?)", NV50CORE_DEVICE_NAME, e);
         out_console(rec, (DWORD)lstrlenA(rec));
         if (clear) ExitProcess(1);

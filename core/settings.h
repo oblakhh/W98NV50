@@ -68,7 +68,7 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
  * keeps its default; then the whole set is clamped) and writes all of them
  * after every SETTINGS_SET that changed a value. gen and gamma[] are not
  * stored. */
-#define NV50_SETTINGS_KEY   "Software\\w98nv50\\nv50"
+#define NV50_SETTINGS_KEY   "Software\\W98NV50\\nv50"
 #define NV50_SETTINGS_NREG  12u
 
 /* The i-th stored value (0 .. NV50_SETTINGS_NREG - 1): its name, and its

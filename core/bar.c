@@ -8,6 +8,8 @@
  * instmem/base.c call them. torvalds/linux @ 5b0764a53235. From source,
  * unverified on hardware. nouveau's "bar2" is PCI BAR3 here.
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Divergences (docs/hw/bringup.md):
  *  - BAR3 maps the whole instance memory carve-out linearly at init, right
  *    after nvkm_vmm_boot made its page table; nouveau maps objects one by

@@ -1,4 +1,4 @@
-; nv50.inf - w98nv50 display driver for the GeForce GTS 250 (G92b) on
+; nv50.inf - W98NV50 display driver for the GeForce GTS 250 (G92b) on
 ; Windows 98. Installs nv50.drv (16-bit display driver on the DIB engine),
 ; nv50core.vxd (the GPU owner, loaded at boot as the display's mini-VDD),
 ; nv50hal.dll (DirectDraw/Direct3D), nv50cpl.dll (the "GeForce" page in
@@ -69,8 +69,8 @@ HKR,DEFAULT,DDC,,1
 ; the driver tab (tab32/nv50cpl.c): desk.cpl loads the handlers under the
 ; adapter's own key on Settings > Advanced (docs/hw/history.md "driver tab T1")
 [NV50.Tab]
-HKR,"shellex\PropertySheetHandlers\w98nv50",,,"{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}"
-HKCR,"CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}",,,"w98nv50 display settings"
+HKR,"shellex\PropertySheetHandlers\W98NV50",,,"{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}"
+HKCR,"CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}",,,"W98NV50 display settings"
 HKCR,"CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}\InprocServer32",,,"nv50cpl.dll"
 HKCR,"CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}\InprocServer32",ThreadingModel,,"Apartment"
 
@@ -111,6 +111,6 @@ HKR,"MODES\32\1920,1080"
 HKR,"MODES\32\1920,1200"
 
 [Strings]
-Provider="w98nv50"
-DiskName="w98nv50 display driver disk"
-GTS250.DeviceDesc="NVIDIA GeForce GTS 250 (w98nv50)"
+Provider="W98NV50"
+DiskName="W98NV50 display driver disk"
+GTS250.DeviceDesc="NVIDIA GeForce GTS 250 (W98NV50)"

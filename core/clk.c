@@ -11,6 +11,8 @@
  * are listed by nv50tool from the VBIOS, core/bios/tables.c
  * nv50_bios_perf_parse). Frequencies in kHz, as nouveau's.
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * The domains (nv50.c nv50_clk_read):
  *   core    0x004028/0x00402c "nvpll", post divider 0x004028 bits 18:16,
  *           source in 0x00c040 bits 1:0 (crystal, dom6, spll, nvpll)

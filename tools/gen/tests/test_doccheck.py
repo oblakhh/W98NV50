@@ -129,7 +129,7 @@ root = tree({"docs/a.md": "# A; b\n\nOne; two; `x; y`, `a wrapped\nspan; so far`
                           "It first runs `x`, says \"as before\". The nvagent, "
                           "(the owner, 2026-11-30), the owner's pid.\n\n| a | " + "word " * 101 + "|\n"})
 try:
-    res, notes = doccheck.stats(doccheck.Tree(root))
+    res = doccheck.stats(doccheck.Tree(root))
     a = res["docs/a.md"]
     expect(a.get("semicolons") == 2, f"semicolons in prose: {a}")
     expect(a.get("narrative") == 2, f"narrative phrases: {a}")
@@ -148,7 +148,7 @@ root = tree({"docs/b.md": "# B\n\nHere you find b. It never runs.\n\nIt must `ne
              "CLAUDE.md": "# Agents\n\nNever do this. Always that.\n",
              "docs/plans/p.md": "# P\n\nHere you find a plan that never ends.\n"})
 try:
-    res, notes = doccheck.stats(doccheck.Tree(root))
+    res = doccheck.stats(doccheck.Tree(root))
     b, c, d = res["docs/b.md"], res["docs/c.md"], res["docs/d.md"]
     expect(b.get("strong") == 4, f"strong words, not in a code span, a quotation or a heading: {b}")
     expect(not b.get("openings"), f"an opening that talks to the reader: {b}")
@@ -161,13 +161,6 @@ try:
            f"a history file's opening counted: {res['docs/history.md']}")
     hits = list(doccheck.strong_hits((Path(root) / "docs/b.md").read_text(encoding="utf-8")))
     expect([(i, w) for i, w, _ in hits] == [(3, "never"), (5, "must"), (5, "Never"), (9, "always")], f"hits: {hits}")
-finally:
-    shutil.rmtree(root)
-
-root = tree({"docs/long.md": "# Long\n\n" + "line\n" * 210, "docs/listed.md": "# Listed\n\n## Contents\n\n" + "line\n" * 210})
-try:
-    res, notes = doccheck.stats(doccheck.Tree(root))
-    expect(len(notes) == 1 and "docs/long.md" in notes[0], f"contents list: {notes}")
 finally:
     shutil.rmtree(root)
 

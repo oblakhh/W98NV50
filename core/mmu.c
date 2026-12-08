@@ -8,6 +8,8 @@
  * kind table). torvalds/linux @ 5b0764a53235. From source, unverified on
  * hardware.
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Structure (envytools docs/hw/memory/g80-vm.rst agrees): two levels. The
  * page directory has 0x800 8-byte PDEs, each covering 512 MiB, and lives
  * inside every instance block that uses the VM, at 0x200 on G84+. A PDE

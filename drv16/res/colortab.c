@@ -1,5 +1,5 @@
 #include <windows.h>
-#include "gdi16.h"   /* w98nv50: our header (drv16/FORKED.md) */
+#include "gdi16.h"   /* W98NV50: our header (drv16/FORKED.md) */
 
 /* Color table for the Control Panel. */
 

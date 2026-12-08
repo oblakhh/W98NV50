@@ -2,7 +2,7 @@
  * dx9ddi.h - umbrella header for the Windows 9x DirectDraw / Direct3D
  * driver interface used by nv50hal.dll.
  *
- * Part of w98nv50 (MIT license). See hal32/ddi/SOURCES.md for what each
+ * Part of W98NV50 (MIT license). See hal32/ddi/SOURCES.md for what each
  * header contains and where it was checked, and docs/ddi/headers.md for
  * coverage and known gaps.
  *

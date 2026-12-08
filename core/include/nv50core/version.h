@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * version.h - the release version and the name of the project (w98nv50):
+ * version.h - the release version and the name of the project (W98NV50):
  * the one place they are kept.
  *
  * Only preprocessor definitions, so that every compiler of the tree and
@@ -33,7 +33,7 @@
 #define W98NV50_VERSION_BUILD  0
 #define W98NV50_VERSION_STR    "0.10.0"
 /* the project's name (docs/history.md, decision log 2026-12-05) */
-#define W98NV50_NAME_STR       "w98nv50"
+#define W98NV50_NAME_STR       "W98NV50"
 /* the four numbers, comma-separated: VERSIONINFO's FILEVERSION and PRODUCTVERSION */
 #define W98NV50_VERSION_RC     0,10,0,0
 

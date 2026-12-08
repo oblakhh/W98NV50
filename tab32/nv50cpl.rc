@@ -61,7 +61,7 @@ BEGIN
 END
 
 /* the version resource (hal32/version.rc; the numbers from nv50core/version.h) */
-#define VER_FILEDESCRIPTION  "w98nv50 GeForce page for Display Properties"
+#define VER_FILEDESCRIPTION  "W98NV50 GeForce page for Display Properties"
 #define VER_INTERNALNAME     "nv50cpl"
 #define VER_ORIGINALFILENAME "nv50cpl.dll"
 #include "version.rc"

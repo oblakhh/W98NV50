@@ -22,6 +22,8 @@
  *   dispnv50/sor507d.c, dac507d.c  SOR/DAC_SET_CONTROL
  *   include/nvhw/class/cl507d.h, cl507c.h  method numbers and fields
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Layout:
  *   core/disp/evo.c   the core channel: instance block, RAMHT, ctxdmas,
  *                     push buffer, notifier, UPDATE, capabilities, the

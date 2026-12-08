@@ -15,7 +15,7 @@ header and keep a copy, checked here:
   lines): README.md (the kit's README.TXT), RELEASE-NOTES.md (its
   RELNOTES.TXT) and INSTALL.md (its INSTALL.TXT).
 
-The name (W98NV50_NAME_STR, "w98nv50") is checked the same way: the
+The name (W98NV50_NAME_STR, "W98NV50") is checked the same way: the
 INF's Provider string, the version resources that cannot include the
 header's string in their text (drv16/res/display.rcv, hal32/version.rc),
 and the user documents' first 12 lines. The registry key and the kit's

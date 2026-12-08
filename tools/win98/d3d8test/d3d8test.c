@@ -5062,7 +5062,7 @@ static void fsaa_tests(void)
  * the alpha sharpened first (nv50_taa_sharp_alpha8, by default the
  * derivatives' width from the quad's alphas, or TaaVariant 3's constant
  * width; a pixel whose sharpened alpha lies at half-way may take either
- * level), or plain with TaaVariant 2 (HKLM\Software\w98nv50\nv50, read
+ * level), or plain with TaaVariant 2 (HKLM\Software\W98NV50\nv50, read
  * here as the HAL reads it):
  *   ladder   16 cells of flat diffuse alpha k x 17 under GREATEREQUAL 0x80,
  *            blending off;
@@ -5101,7 +5101,7 @@ static DWORD ta_reg_variant(void)
 {
     HKEY k;
     DWORD v = 0, type = 0, n = sizeof v;
-    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\w98nv50\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) return 0;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\W98NV50\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) return 0;
     if (RegQueryValueExA(k, "TaaVariant", NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD) v = 0;
     RegCloseKey(k);
     return v;

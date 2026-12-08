@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * lfbtest.c - a DOS program in a VBE linear-framebuffer mode, for the
- * full-screen DOS box on the w98nv50 driver (docs/hw/display.md
+ * full-screen DOS box on the W98NV50 driver (docs/hw/display.md
  * "Framebuffer address" has its result).
  *
  *   LFBTEST [seconds] [mode]   hold the picture `seconds` (default 5, 1-60);

@@ -24,7 +24,7 @@ THE SOFTWARE.
 
 /* Screen switching support (C code). */
 
-/* Modified for w98nv50 (drv16/FORKED.md): includes; the DOS box switches
+/* Modified for W98NV50 (drv16/FORKED.md): includes; the DOS box switches
  * park the native display (M7) and report the screen (SCREEN_SET, G4). */
 #include "nv50drv.h"
 

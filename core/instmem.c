@@ -7,6 +7,8 @@
  * core/gpuobj.c (torvalds/linux @ 5b0764a53235). From source, unverified
  * on hardware.
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * Divergences (docs/hw/bringup.md):
  *  - nouveau allocates instance objects anywhere in the VRAM heap, from the
  *    top (fb/ram.c nvkm_ram_get(.., back = true)), and maps each one into

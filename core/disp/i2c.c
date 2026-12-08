@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* i2c.c - see i2c.h. busnv50.c for the port, bit.c for the protocol. */
+/* i2c.c - see i2c.h. busnv50.c for the port, bit.c for the protocol.
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau. */
 #include "nv50core/core.h"
 #include "bios/bios.h"
 #include "disp/i2c.h"

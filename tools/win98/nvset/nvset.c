@@ -61,7 +61,7 @@
  *
  * Several pairs go in one call (NVSET vsync off fps 120): one SETTINGS_SET.
  * The VxD clamps (core/settings.c), keeps what it stored in the registry
- * (HKLM\Software\w98nv50\nv50, T2) and answers it, which is what is
+ * (HKLM\Software\W98NV50\nv50, T2) and answers it, which is what is
  * printed (the frame limit as "fps none|N"). vsync and
  * fps apply at the next flip chain or within 250 ms
  * while flipping (nv50hal.dll); the display policy (primary, secondary,
@@ -290,7 +290,7 @@ void __stdcall start(void)
 
     h = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) {
-        say("cannot open %s (error %lu): is nv50core.vxd loaded (the w98nv50 driver installed)?", NV50CORE_DEVICE_NAME,
+        say("cannot open %s (error %lu): is nv50core.vxd loaded (the W98NV50 driver installed)?", NV50CORE_DEVICE_NAME,
             GetLastError());
         ExitProcess(1);
     }

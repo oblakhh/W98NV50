@@ -4,6 +4,8 @@
  * over the bit algorithm of nvkm/subdev/i2c/bit.c. Used by the VBIOS
  * interpreter (ZM_I2C_BYTE) and, from M2 on, for EDID reads.
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * A bus is a DCB I2C table entry of type NVIO_BIT: its `drive` selects the
  * port register (0xe138 + n * 0x18 for the first four), and a software
  * copy of that register's low bits (SCL = bit 0, SDA = bit 1) is kept

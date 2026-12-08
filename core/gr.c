@@ -15,6 +15,8 @@
  * Allocation/upload facts: docs/hw/ctxprog.md. From source, unverified on
  * hardware.
  *
+ * nouveau's copyright and permission notices: core/LICENSE.nouveau.
+ *
  * nv50_gr_trap_handler takes an extra `ack` flag: with ack the register
  * writes happen exactly as in nouveau (interrupt path); without, the same
  * decode only reads (hang dump, CLAUDE.md rule 7: log before anything

@@ -32,7 +32,7 @@
  *                         17-19, 23-25; modes for 12, 13: full screen, no
  *                         bystander)
  *   haltest fault disarm  SehTest kind 255
- *   haltest set NAME N    HKLM\Software\w98nv50\nv50 NAME = N (DWORD; the
+ *   haltest set NAME N    HKLM\Software\W98NV50\nv50 NAME = N (DWORD; the
  *                         HAL reads LockOff, LockHoldMs, LockTest at the
  *                         next DriverInit or ContextCreate)
  *   haltest role ROLE ... one child (below), also to start from outside:
@@ -197,7 +197,7 @@ static BOOL reg_set(const char *name, DWORD v)
 {
     HKEY k;
     DWORD disp;
-    LONG e = RegCreateKeyExA(HKEY_LOCAL_MACHINE, "Software\\w98nv50\\nv50", 0, NULL, 0, KEY_WRITE, NULL, &k, &disp);
+    LONG e = RegCreateKeyExA(HKEY_LOCAL_MACHINE, "Software\\W98NV50\\nv50", 0, NULL, 0, KEY_WRITE, NULL, &k, &disp);
     if (e != ERROR_SUCCESS) return FALSE;
     e = RegSetValueExA(k, name, 0, REG_DWORD, (const BYTE *)&v, sizeof v);
     RegCloseKey(k);
@@ -208,7 +208,7 @@ static DWORD reg_get(const char *name)
 {
     HKEY k;
     DWORD v = 0, type = 0, n = sizeof v;
-    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\w98nv50\\nv50", 0, KEY_READ, &k) == ERROR_SUCCESS) {
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\W98NV50\\nv50", 0, KEY_READ, &k) == ERROR_SUCCESS) {
         if (RegQueryValueExA(k, name, NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD) v = 0;
         RegCloseKey(k);
     }
@@ -1520,7 +1520,7 @@ void WINAPI start(void)
     }
     if (is(0, "set") && nargs == 3) {
         DWORD v = num(args[2], 0);
-        check(reg_set(args[1], v), "set HKLM\\Software\\w98nv50\\nv50 %s = %lu", args[1], v);
+        check(reg_set(args[1], v), "set HKLM\\Software\\W98NV50\\nv50 %s = %lu", args[1], v);
     } else {
         HRESULT hr = DirectDrawCreate(NULL, &parent_dd, NULL);
         if (FAILED(hr)) check(FALSE, "DirectDrawCreate in the parent (%08lx)", hr);
