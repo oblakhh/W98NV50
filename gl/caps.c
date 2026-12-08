@@ -55,8 +55,8 @@
 #include "gl_int.h"
 #include "nv50core/version.h"
 
-/* after GL_VERSION's "1.1.0 ": the release (version.h), which games print
- * in their console ("1.1.0 w98nv50 0.9.0") */
+/* after GL_VERSION's "1.4.0 ": the release (version.h), which games print
+ * in their console ("1.4.0 w98nv50 0.10.0") */
 #ifndef GL_BUILD_ID
 #define GL_BUILD_ID W98NV50_NAME_STR " " W98NV50_VERSION_STR
 #endif
