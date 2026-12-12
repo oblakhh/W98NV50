@@ -43,6 +43,29 @@ them) (checked again on the reference
 host, 2026-11-13). The reference host's other versions (kernel, QEMU,
 Python) are in [reference-setup.md](reference-setup.md).
 
+**The build image** (`docker/Dockerfile`, [build.md](build.md) "The
+build container") has the reference host's three MinGW-w64 packages at
+the same versions, host GCC 15.2.0, make 4.4.1 and Python 3.14.4 from
+Ubuntu 26.04, and the Open Watcom 2.0 beta snapshot dated "Nov 1 2026"
+(the release `2026-11-01-Build`). The reference host's "Oct 31 2026"
+snapshot came from "Current-build", which GitHub replaces with every
+build, and the nearest dated release is a day younger. With these,
+`make test` passes in the image (watcom-check and mingw-check in full,
+`srccheck: SKIP` without `ref/linux`). The kit of `make baremetal` at
+the same commit and the same `SOURCE_DATE_EPOCH` is byte for byte the
+reference host's in every file but three:
+
+- `NV50.DRV`, in the time stamp of its version resource, the time wrc
+  ran ("16-bit version resources" below),
+- `VERSION.TXT`, in the build time, which the image writes in UTC,
+- `BENCH\GLTEST.EXE`, in the order of its code, when the reference host
+  builds in `en_US.UTF-8`. With `LC_ALL=C` it is the same ("GNU make's
+  wildcard follows the locale" below).
+
+So `nv50core.vxd`, `nv50.drv`'s code and the DOS programs come out the
+same from both snapshots (`cmp` over every file of the two kits, the
+reference host and the image, 2026-12-12).
+
 The environment Watcom needs (`WATCOM`, `PATH`, `INCLUDE`, and why
 `INCLUDE` is required) is in [build.md](build.md) "The Windows 98
 side". `watcom_check.py` sets all three itself and finds Watcom through
@@ -711,3 +734,24 @@ SSE2 the DLL refuses to load with "this CPU has no SSE2" on port 0xE9 and
 DirectDraw runs unaccelerated (checked with `-cpu pentium3`). The HAL
 inherits the application's MXCSR instead of its x87 control word. Nothing
 in it depends on the rounding mode.
+
+## GNU make's wildcard follows the locale
+
+**`$(wildcard)` returns its files in the locale's collation order**
+(GNU make 4.4.1, through glob(3)). Where a wildcard gives a link's
+source list, the locale therefore decides the order of the code in the
+binary. In `en_US.UTF-8`, which ignores punctuation at first,
+`scenes_attrib.c` comes before `scenes.c`. In the C locale, the build
+image's, `scenes.c` comes first. `GLTEST.EXE` (`tools/win98/Makefile`'s
+`GLTEST_SCENES`) built with the same compiler from the same commit
+differs in 329967 bytes between the two, and the reference host builds
+the image's bytes with `LC_ALL=C` (2026-12-12). The other wildcards of
+`hal32/` and `gl32/` give the same order in both locales today, so
+`nv50hal.dll` and `nv50gl.dll` are the same. `vxd/` and `drv16/` name
+their sources one by one.
+
+So build a kit you want to compare with a CI build with `LC_ALL=C`.
+Wrapping each source wildcard in `$(sort)`, which orders by bytes, one
+directory at a time, makes the order the C locale's on any machine and
+leaves the two DLLs as they are (tried on the reference host and in the
+image, 2026-12-12).

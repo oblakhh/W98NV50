@@ -2,8 +2,9 @@
 
 Here is how you build W98NV50 from source on Linux: what you need,
 what each make target builds and from what, where the version lives,
-how the kit is put together, the generated files, and the cross-checks
-against reference sources with their pins. The evidence behind the Open
+how the kit is put together, the build container, CI and the releases
+on GitHub, the generated files, and the cross-checks against reference
+sources with their pins. The evidence behind the Open
 Watcom and MinGW facts used here is in [toolchain.md](toolchain.md), how
 you set up the host and the VM in [environment.md](environment.md), the
 tests in [testing.md](testing.md) and the tools in [tools.md](tools.md).
@@ -34,7 +35,7 @@ nothing from `ref/`, since the generated files are committed (rule 4).
 | --- | --- | --- |
 | `gcc`, `make`, `ar`, `python3` | everything on Linux | distribution (`build-essential`, `python3`) |
 | `python3-pil` | `tools/capture/compare.py` only | distribution |
-| Open Watcom 2 (`wcc`, `wcc386`, `wasm`, `wlink`, `wlib`, `wrc`, `wcl`) | `vxd/`, `drv16/`, the Win16 test programs, `make watcom-check`, `make drv16-check` | the `ow-snapshot.tar.xz` of open-watcom-v2's "Current-build" GitHub release, unpacked into `/opt/watcom` (environment.md) |
+| Open Watcom 2 (`wcc`, `wcc386`, `wasm`, `wlink`, `wlib`, `wrc`, `wcl`) | `vxd/`, `drv16/`, the Win16 test programs, `make watcom-check`, `make drv16-check` | the `ow-snapshot.tar.xz` of an open-watcom-v2 GitHub release, unpacked into `/opt/watcom` (environment.md). The build image pins a dated one ("The build container") |
 | `i686-w64-mingw32-gcc` (win32 thread model) | `hal32/`, `tab32/`, `tools/win98`, `make mingw-check`, `make ddi-check` | Ubuntu package `gcc-mingw-w64-i686-win32` |
 | `i686-w64-mingw32-windres` | `tab32/` (the page's dialog resource), the version resources of `hal32/`, `tab32/` and `gl32/` | same package family (binutils-mingw-w64) |
 | `mtools` | `make deploy` (transfer disk), `tools/vm/*` | distribution |
@@ -285,6 +286,100 @@ not part of the driver and lives in its own repository.
 Removes `build/` and `install/out/` and runs `clean` in `vxd`, `drv16`,
 `hal32`, `gl32` and `tab32` (errors ignored). The guest tools live under
 `build/win98/` and go with `build/`.
+
+## The build container
+
+`docker/Dockerfile` is an image with every tool `make`, `make test`,
+`make win98` and `make baremetal` need, so you can build the kit on any
+x86-64 Linux machine with Docker, without installing Open Watcom or
+MinGW. How you build and run it is in
+[docker/README.md](../docker/README.md). It holds:
+
+- make, gcc, libc6-dev, python3, git and zip from Ubuntu 26.04, the
+  reference host's release,
+- MinGW-w64 for i686 in its win32 thread variant
+  (`gcc-mingw-w64-i686-win32`, `binutils-mingw-w64-i686`,
+  `mingw-w64-i686-dev`) at the package versions the reference host has,
+- Open Watcom 2 in `/opt/watcom` (`WATCOM` set) from the
+  `ow-snapshot.tar.xz` of a dated release of open-watcom-v2 on GitHub,
+  with DOS/32A in its `binw/`.
+
+Three things are pinned, each in the Dockerfile: the base image by its
+digest, the MinGW-w64 packages by their versions, and the Open Watcom
+archive by its release tag (`OW_TAG`) and its sha256 (`OW_SHA256`,
+GitHub's published digest of the asset, which the build checks). The
+MinGW versions are those of Ubuntu 26.04's release pocket, which does
+not change for the life of the release. The other packages are what
+the archive serves when the image is built. To move a pin, change the
+tag and its digest (or the package version) together, rebuild the
+image, run `make test` and compare the kit with the last one. The
+Dockerfile stops when `i686-w64-mingw32-gcc` is not the win32 thread
+variant or `windres` is missing.
+
+Nothing needs `ref/`, the card or the network once the image is built,
+and the cross-checks that need `ref/` (`gen-check`, `shader-hw-check`,
+`ddi-check`, `drv16-check`, `dxtc-check`) stay out of the container's
+runs. `make test` in the container runs with Open Watcom and MinGW, so
+`watcom-check` and `mingw-check` run in full, and prints `srccheck:
+SKIP` (no `ref/linux`). The image has no `mtools`, so `make deploy` is
+for the reference host only.
+
+The versions of the image's compilers, and how its kit compares with
+the reference host's, are in [toolchain.md](toolchain.md) "Versions".
+
+## Continuous integration
+
+`.github/workflows/ci.yaml` builds every push to any branch, every pull
+request and a manual run ("Run workflow" on the Actions page). It builds
+the image with `docker/build-push-action` and keeps its layers in the
+GitHub Actions cache, so a run after the first one takes the image from
+the cache and only builds when the Dockerfile changes. Then it runs, in
+the container, as the runner's user:
+
+1. `make`,
+2. `make test`,
+3. `make baremetal` (which runs `make win98` first),
+
+with `SOURCE_DATE_EPOCH` set to the commit's time, so the MinGW DLLs
+carry it as their PE time stamp. The kit `install/out/W98NV50-<version>.zip`
+is kept as the run's artifact `w98nv50-kit` (Actions > the run >
+Artifacts). A newer push to the same branch cancels the older run,
+except on `main`.
+
+## Releases
+
+`.github/workflows/release.yaml` publishes a GitHub release for every
+tag `vX.Y.Z` you push. Before it builds anything, it checks that the
+INF and the user documents agree with the version of
+`core/include/nv50core/version.h` (`tools/gen/check_version.py`, "The
+version" above), that the tag is `v` and that version, and that
+`RELEASE-NOTES.md` has a section `## W98NV50 X.Y.Z` (a date may follow)
+with text in it, which `.github/release-notes.sh X.Y.Z` prints. The
+workflow stops on a mismatch. Then it builds the
+kit as CI does (`make`, `make test`, `make baremetal` in the
+container) and publishes the release "W98NV50 X.Y.Z" with two files,
+`W98NV50-X.Y.Z.zip` and `SHA256SUMS`. Its description is the release
+notes' section followed by a short paragraph on how to install. If the
+release exists already, the workflow replaces its files and leaves its
+text as it is.
+
+A manual run of the workflow builds the same files as the artifact
+`w98nv50-release` and publishes nothing. Use it to try a release
+before you tag it.
+
+To release:
+
+1. Change the version in `version.h`, the INF's `DriverVer`, the top of
+   `README.md`, `INSTALL.md` and `RELEASE-NOTES.md`, and write the
+   release notes' section ("The version" above). `make test` checks
+   them.
+2. Commit, then tag and push the tag:
+
+       git tag -a v0.10.1 -m "W98NV50 0.10.1"
+       git push origin v0.10.1
+
+The workflow needs no secrets. It publishes with the run's own
+`GITHUB_TOKEN`, to which the publishing job asks for `contents: write`.
 
 ## Generators and committed generated files
 

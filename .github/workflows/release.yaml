@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: MIT
+#
+# Releases (docs/build.md "Releases"): a new tag vX.Y.Z publishes the
+# GitHub release "W98NV50 X.Y.Z" with the kit W98NV50-X.Y.Z.zip and
+# SHA256SUMS. The workflow stops before it builds unless the tag equals
+# the version of core/include/nv50core/version.h, the INF and the user
+# documents agree with it (tools/gen/check_version.py), and
+# RELEASE-NOTES.md has its section "## W98NV50 X.Y.Z", which becomes the
+# release's description. A manual run builds the same files
+# as the artifact w98nv50-release and publishes nothing. The build image
+# is docker/Dockerfile (docs/build.md "The build container").
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # no build record artifact next to the kit
+  DOCKER_BUILD_RECORD_UPLOAD: false
+  IMAGE: w98nv50-build:ci
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Version, tag and release notes agree
+        id: v
+        run: |
+          version=$(sed -n 's/^#define W98NV50_VERSION_STR *"\([^"]*\)".*/\1/p' core/include/nv50core/version.h)
+          if [ -z "$version" ]; then
+            echo "::error::no W98NV50_VERSION_STR in core/include/nv50core/version.h"
+            exit 1
+          fi
+          if ! python3 -I tools/gen/check_version.py > out.txt; then
+            sed 's/^/::error::/' out.txt
+            exit 1
+          fi
+          cat out.txt
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version.h's version $version (expected v$version)"
+            exit 1
+          fi
+          if ! sh .github/release-notes.sh "$version" > notes.txt 2> err.txt; then
+            echo "::error::$(cat err.txt)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: docker
+          file: docker/Dockerfile
+          load: true
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha,scope=w98nv50-build
+          cache-to: type=gha,mode=max,scope=w98nv50-build
+
+      # the MinGW DLLs' PE time stamps from the commit, not the clock
+      - name: SOURCE_DATE_EPOCH
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      - name: make, make test, make baremetal
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SOURCE_DATE_EPOCH -v "$PWD:/work" "$IMAGE"
+          sh -ec 'make -j"$(nproc)"; make -j"$(nproc)" test; make -j"$(nproc)" baremetal'
+
+      - name: SHA256SUMS
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir dist
+          cp "install/out/W98NV50-$VERSION.zip" dist/
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: w98nv50-release
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [version, package]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: w98nv50-release
+          path: assets
+
+      - name: Release notes
+        run: |
+          sh .github/release-notes.sh "$VERSION" > notes.txt
+          cat >> notes.txt <<NOTES
+
+          ### Download
+
+          Unzip \`W98NV50-$VERSION.zip\` and copy its folder \`W98NV50\` to the Windows 98 PC.
+          \`INSTALL.TXT\` in that folder takes you through the installation step by step,
+          and \`README.TXT\` has the quick start, the settings and the known limits.
+          \`SHA256SUMS\` lists the zip's checksum.
+          NOTES
+          cat notes.txt
+
+      - name: Publish
+        run: |
+          ls -l assets
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" assets/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" assets/* --verify-tag \
+              --title "W98NV50 $VERSION" --notes-file notes.txt
+          fi
