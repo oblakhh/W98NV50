@@ -19,13 +19,6 @@ nothing the driver feeds it produces them: the D3D front end
 accepts shader model 1 for the HAL (`SH_LEVEL_SM1`), and the backend
 rejects the rest with `SH_ERR_UNSUPPORTED` (backend design.md section 7).
 
-Contents: 1. Pipeline boundary; 2. Module; 3. Register files; 4. Source
-operands; 5. Destination and result; 6. Opcodes; 7. What the backend must
-still do; 8. What the D3D front end lowers; 9. Numerics:
-implementation-defined cases; 10. ps 1.x numbers the HAL must agree with;
-11. Printed form; 12. For the fixed-function generators; 13. Stability;
-14. Sources and interpretations.
-
 Everything a D3D shader means is explicit in the IR. The backend never sees
 D3D tokens, versions or quirks: no "if ps_1_1 then clamp", no co-issue, no
 `cnd` special case. Everything below the line "what the backend must still

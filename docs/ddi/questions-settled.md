@@ -2,7 +2,7 @@
 
 The numbered questions about runtime behaviour that the `hal32/ddi/`
 headers cannot answer, with what is known now. Code and other documents
-cite them by number ("questions-settled.md 19"; formerly open-questions.md), so
+cite them by number ("questions-settled.md 19"), so
 every number stays, also for a question that is closed. The facts
 themselves live in [runtime.md](runtime.md) and the other topic files of
 this directory; the questions still open are tracked in
@@ -21,10 +21,6 @@ Each entry has one of three states:
 Sources besides the guest: the Microsoft-derived references (windows-rs
 bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
 `hal32/ddi/SOURCES.md`), reviewed 2026-10-30.
-
-Contents: Hand-off and versions (1-7); DrawPrimitives2 (8-17); Surfaces
-and handles (18-21); Formats and caps (22-23); Gamma (24-26); State
-blocks; Raised since (27-35).
 
 ## Hand-off and versions
 
@@ -215,14 +211,15 @@ refreshes shader constants (runtime.md section 6).
     wrote, with no stale text and without mini-VDD callbacks
     (`docs/hw/display.md` "Release and DOS boxes"). The mini-VDD's calls
     as they arrive are in runtime.md section 13.
-34. **Windows on a real PC** (install/BAREMETAL.md sections 8 and 10).
+34. **Windows on a real PC** (INSTALL.md sections 8 and 10).
     Narrowed (2026-12-03): the VxD loads and logs while vga.drv runs in
     the reference VM, after Windows was switched to 16 colours (runtime.md
-    section 12). Open: the same on a PC; whether the real-mode REGEDIT
-    import of `vgamode.reg` works; port 0xE9 reading 0xFF where nothing
-    decodes it.
+    section 12). On the test PC port 0xE9 reads 0xFF, so the automatic
+    `LogTo` keeps nv50.drv's lines in the ring (the VxD's `log:` line,
+    2026-12-08). Open: the VxD under vga.drv on a PC, whether the
+    real-mode REGEDIT import of `vgamode.reg` works.
 35. **NVIDIA's own driver as the reference for fog.** Open: whether it
     interpolates the fog z linearly on the screen or perspective-correctly
-    under varying rhw (nv50-legacy does the latter;
+    under varying rhw (W98NV50 does the latter;
     `shader/frontend/design.md` section 7). Needs a capture from NVIDIA's
     driver on a GeForce 8.

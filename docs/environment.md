@@ -1,44 +1,40 @@
 # Development environment
 
-How to set up the machines this driver is developed and tested on: a
-Linux host with the GeForce GTS 250 moving between nouveau and vfio-pci,
-the Windows 98 SE virtual machine the card is passed through to, the ways
-of seeing and driving that guest, and optionally a bare-metal test PC.
-It is written for a developer with their own machines: each part says
-what is needed, how to set it up and how to check it. The project's own
-machines, their settings and quirks are in
-[reference-setup.md](reference-setup.md); building is in
+Here is how you set up the machines the driver is developed and tested
+on: a Linux host with the GeForce GTS 250 moving between nouveau and
+vfio-pci, the Windows 98 SE virtual machine the card is passed through
+to, the ways of seeing and driving that guest, and optionally a
+bare-metal test PC. Each part says what you need, how you set it up on
+your own machines and how you check it. The project's own machines,
+their settings and quirks are in
+[reference-setup.md](reference-setup.md). How you build is in
 [build.md](build.md), the test procedures in [testing.md](testing.md),
-the scripts and programs in [tools.md](tools.md).
+and the scripts and programs in [tools.md](tools.md).
 
 Paths, addresses and devices come from `tools/vm/vm.conf`, which every VM
-script sources; edit it for another machine. The VM's files live in
-`$VM_DIR` (default `~/win98`), and this document names them by their
+script sources. Edit it for your machine. The VM's files live in
+`$VM_DIR` (default `~/win98`), and the sections below name them by their
 vm.conf variables. A date in parentheses is evidence: the day a fact was
 measured, with the card or machine it was measured on where that matters.
 
-Contents: Checklist for a new setup; 1. What a setup needs; 2. Host
-firmware; 3. Host operating system; 4. The card on the host: vfio-pci and
-nouveau; 5. The Windows 98 SE virtual machine; 6. A bare-metal test PC.
-(There is no section 7.)
-
 ## Checklist for a new setup
 
-In order; each line names the section with the procedure.
+Work through it in order. Each line names the section with the
+procedure.
 
 | Step | Check | Section |
 | --- | --- | --- |
-| VT-d on, Secure Boot off, the host display on its own graphics | `mokutil --sb-state` disabled; `cat /sys/kernel/security/lockdown` shows `[none]` | 2, 3.1 |
-| IOMMU on | `dmesg \| grep -i dmar` reports DMAR enabled; passthrough runs without DMAR faults | 3.2 |
+| VT-d on, Secure Boot off, the host display on its own graphics | `mokutil --sb-state` disabled, `cat /sys/kernel/security/lockdown` shows `[none]` | 2, 3.1 |
+| IOMMU on | `dmesg \| grep -i dmar` reports DMAR enabled. Passthrough runs without DMAR faults | 3.2 |
 | The card alone in its IOMMU group | only the card (and its root port) under `/sys/kernel/iommu_groups/<n>/devices` | 3.2 |
 | Packages, Open Watcom, MinGW (win32 thread model) | `make`, `make test` and `make win98` pass ([build.md](build.md)) | 3.3, 3.4 |
-| vfio-pci at boot, the `nvlegacy` group, sudoers | `build/nv50tool info` runs as the user and exits 0 | 4.1 |
+| vfio-pci at boot, the `w98nv50` group, sudoers | `build/nv50tool info` runs as the user and exits 0 | 4.1 |
 | The card switches between nouveau and vfio-pci without a reboot | `tools/vm/switch-gpu.sh nouveau`, then `vfio` | 4.3 |
 | Register reads under nouveau | `sudo /usr/local/sbin/nvapeek 0` prints BOOT0 (`092a80a2` on a GTS 250) | 3.5, 4.6 |
 | Card tests | `make hw-test` ends with "hw tests passed" ([testing.md](testing.md) 2) | 4.5 |
-| The guest installed, the card passed through | Windows 98 boots to the desktop on the card; `$SERIAL` receives the VxD's lines with COM1 disabled in the guest | 5.3, 5.6, 5.9 |
+| The guest installed, the card passed through | Windows 98 boots to the desktop on the card, and `$SERIAL` receives the VxD's lines with COM1 disabled in the guest | 5.3, 5.6, 5.9 |
 | The option ROM file | `$ROM` is the installed card's dump | 5.8 |
-| Offline snapshots | `qemu-img snapshot -l "$DISK"` lists them; one restores a clean install | 5.5 |
+| Offline snapshots | `qemu-img snapshot -l "$DISK"` lists them, and one restores a clean install | 5.5 |
 | The dev loop | `make win98 && tools/vm/cycle.sh` brings the guest up on the new build | 5.10 |
 | Optional: a capture device | `tools/vm/capshot.py out.png` grabs a frame of the card's output | 5.14 |
 | Optional: rcagent in the guest | `tools/remote/rcremote.py --host 127.0.0.1 --port 9898 ping` answers | 5.17 |
@@ -50,14 +46,14 @@ In order; each line names the section with the procedure.
 | Part | Requirement | Why |
 | --- | --- | --- |
 | Linux host | an x86-64 PC with VT-d on CPU and chipset, a free PCIe x16 slot, its own display on integrated graphics or a second graphics card, 8 GB of RAM or more, 60 GB or more free for VM images | `nv50tool` runs against the card over VFIO, and the Windows 98 VM gets the card passed through |
-| The card | a GeForce GTS 250 (G92b, PCI `10de:0615`); the INF names only that id | the driver's only target; two MSI boards are documented in `docs/hw/card.md` "Board variants" |
+| The card | a GeForce GTS 250 (G92b, PCI `10de:0615`). The INF names only that id | the driver's only target. Two MSI boards are documented in `docs/hw/card.md` "Board variants" |
 | IOMMU grouping | the card alone in its IOMMU group (with its root port only) | vfio-pci takes the whole group |
 | A screen on the card | a monitor on one of the card's ports, or a capture device that answers DDC | the VBIOS chooses its outputs and modes from the EDID at POST |
 | Optional: a capture device | a USB HDMI capture device that presents an EDID, on a DVI-I port through a DVI-to-HDMI cable | frames of the card's digital output on the host (5.14) |
-| Optional: an analog monitor | through a DVI-I-to-VGA adapter | the DAC path; with a webcam aimed at it, photos and timing videos |
+| Optional: an analog monitor | through a DVI-I-to-VGA adapter | the DAC path, and with a webcam aimed at it, photos and timing videos |
 | Optional: an external USB keyboard and mouse the host drives | USB id 1209:0001 (pid.codes' test id), a device outside this repository | input that enters the guest where hardware input does (5.13) |
 | Optional: a bare-metal test PC | PCIe x16, a CPU with SSE2, Windows 98 SE on its own disk | the driver on real hardware (section 6) |
-| Optional: rcagent | its own repository, checked out next to this one | remote control of the guest or the PC (5.17) |
+| Optional: RCAGENT | a clone of the RCAGENT repository, built | remote control of the guest or the PC (5.17) |
 
 **Ports.** The GTS 250 has two DVI-I connectors. Port 1 is connector 0
 (DCB entries 0/1, I2C 0), port 2 connector 1 (DCB entries 2/3, I2C 1)
@@ -65,9 +61,10 @@ In order; each line names the section with the procedure.
 screen sits on which port: the logs name ports, and the primary screen
 is port 1's when both have one.
 
-The host display always stays on the host's own graphics; the GTS 250
-belongs to vfio-pci (or, for reference work, to nouveau) and never to
-the host's desktop.
+The host display stays on the host's own graphics. The GTS 250 belongs
+to vfio-pci (or, for reference work, to nouveau), not to the host's
+desktop: a desktop session that holds the card blocks its switch back
+to vfio-pci (4.2).
 
 ## 2. Host firmware
 
@@ -76,11 +73,12 @@ This guide and the scripts are written for, and tried on, an Intel host
 graphics. An AMD host (AMD-Vi, `amd_iommu=on`) or a host whose display is
 a second discrete card should work the same way in principle, but has not
 been tried: the iGPU-specific steps (`IGPU_BDF`, its VGA decode switch)
-then do not apply, and the legacy VGA range must still not be claimed by
-the host's display card when the VM starts.
+then do not apply, but the host's display card still has to leave the
+legacy VGA range alone when the VM starts (5.7 shows what happens when
+it does not).
 
 - Intel Virtualization Technology on, VT-d on (update the BIOS if VT-d
-  is missing). Boot the host in UEFI mode; the guest's BIOS is QEMU's
+  is missing). Boot the host in UEFI mode. The guest's BIOS is QEMU's
   SeaBIOS.
 - Secure Boot **off** (section 3.1).
 - **Internal graphics enabled** (with iGPU multi-monitor where the board
@@ -99,13 +97,13 @@ the host's display card when the VM starts.
     exits 0 (card A 2026-11-01, card B 2026-11-14). The VM then boots to
     a clean picture. The pitfall: the iGPU, as the boot VGA, keeps its
     VGA memory decode on and takes the guest's accesses to
-    0xA0000-0xAFFFF; `run-win98.sh` switches that decode off at every
+    0xA0000-0xAFFFF, and `run-win98.sh` switches that decode off at every
     start (5.7). Before that, after a cold boot (power off), card A's
     output was a garbled dither pattern from the VM's POST on, on the
     capture device and on a monitor (DVI and VGA), and PEG first gave a
-    picture again (2026-11-06); the iGPU's memory decode is the likely
+    picture again (2026-11-06). The iGPU's memory decode is the likely
     cause (found with card B after a warm boot, 2026-11-14). IGP first
-    with the decode switched off is not yet retested after a power-off
+    with the decode switched off is not retested after a power-off
     (docs/open-points.md). A VBE mode list taken in that garbled state
     (18 modes, 2026-11-04) is not the card's normal answer.
   - **PEG first**: the firmware's CSM runs the card's legacy ROM at every
@@ -120,7 +118,7 @@ The project uses Ubuntu 26.04 LTS with the default GNOME desktop: a
 current nouveau, QEMU in the repositories, the
 `gcc-mingw-w64-i686-win32` cross compiler that toolchain.md measured,
 `driverctl`, and an LTS base. Other distributions work with the same
-packages under their names; the scripts assume `update-initramfs`,
+packages under their names. The scripts assume `update-initramfs`,
 dracut's configuration directory and GNOME's mutter (4.1, 4.2). The user
 needs `sudo` for the one-off setup steps (3.5). The versions measured on
 the reference host are in [reference-setup.md](reference-setup.md).
@@ -165,7 +163,7 @@ need.
 
     # Windows 32-bit cross compiler: the win32 thread model (build.md)
     sudo apt install gcc-mingw-w64-i686-win32
-    i686-w64-mingw32-gcc --version | head -1    # must end in "-win32"
+    i686-w64-mingw32-gcc --version | head -1    # ends in "-win32"
 
     # moving files into the Windows 98 disks
     sudo apt install mtools dosfstools libguestfs-tools
@@ -193,15 +191,15 @@ release (the snapshots toolchain.md measured are listed there):
       | sudo tar xJ -C /opt/watcom
 
 The makefiles and `watcom_check.py` find it at `/opt/watcom` (or
-`$WATCOM`) and set the environment themselves; for running `wcc` by hand,
+`$WATCOM`) and set the environment themselves. For running `wcc` by hand,
 export `WATCOM=/opt/watcom PATH=/opt/watcom/binl64:$PATH
 INCLUDE=/opt/watcom/h` (build.md).
 
 The reference clones and the envytools build: build.md "Reference sources
-and pins". envytools provides `nva` (`nvapeek`, register reads; needs
+and pins". envytools provides `nva` (`nvapeek`, register reads, which needs
 lockdown off), `nvbios`, `envydis`/`envyas` and `demmio`.
 
-Not in the repository and never committed: the Windows 98 DDK and the
+Not in the repository and not committed: the Windows 98 DDK and the
 DirectX 8 DDK (reading material), the card's VBIOS image (5.8), traces
 and captures (5.20).
 
@@ -209,37 +207,37 @@ and captures (5.20).
 
 One-off `sudo` commands (the kernel arguments, packages, `host-setup.sh`)
 run by hand. Everything recurring goes through exact-match sudoers rules
-that `sudo tools/vm/host-setup.sh` installs in `/etc/sudoers.d/nvlegacy`
+that `sudo tools/vm/host-setup.sh` installs in `/etc/sudoers.d/w98nv50`
 (checked with `visudo -cf` first):
 
 - `driverctl set-override <card> vfio-pci` and `driverctl
-  unset-override <card>`;
-- `modprobe nouveau`;
+  unset-override <card>`,
+- `modprobe nouveau`,
 - `/usr/local/sbin/nvapeek` (a root-owned copy of envytools' `nvapeek`,
   installed by hand, e.g. `sudo install -m 755
-  ref/envytools/build/nva/nvapeek /usr/local/sbin/`; host-setup.sh only
-  allows it);
-- `/usr/local/sbin/nvlegacy-gpu-bind nouveau` and `... vfio` (the bind
-  helper, installed root-owned by host-setup.sh);
-- `/usr/local/sbin/nvlegacy-igpu-vgamem off|on|status` (the iGPU's VGA
-  memory decode, 5.7; installed the same way);
+  ref/envytools/build/nva/nvapeek /usr/local/sbin/`, since host-setup.sh only
+  allows it),
+- `/usr/local/sbin/w98nv50-gpu-bind nouveau` and `... vfio` (the bind
+  helper, installed root-owned by host-setup.sh),
+- `/usr/local/sbin/w98nv50-igpu-vgamem off|on|status` (the iGPU's VGA
+  memory decode, 5.7, installed the same way),
 - the two `setpci -s $IGPU_BDF COMMAND=0:1` / `COMMAND=1:1` lines of
   `tools/vm/igpu-vga.sh`.
 
 **On a host whose addresses differ from the reference host's:** the two
 root helpers fix their address in the file (`BDF=` in
-`tools/vm/nvlegacy-gpu-bind`, `DEV=` in `tools/vm/nvlegacy-igpu-vgamem`;
-by design, the address is not taken from the caller), and
+`tools/vm/w98nv50-gpu-bind`, `DEV=` in `tools/vm/w98nv50-igpu-vgamem`.
+By design, the address is not taken from the caller), and
 `host-setup.sh` writes the card's address into the two driverctl
 sudoers lines literally. Edit these three places to `$GPU_BDF` and
-`$IGPU_BDF` before running host-setup.sh; everything else takes vm.conf.
+`$IGPU_BDF` before running host-setup.sh. Everything else takes vm.conf.
 
-`nv50tool` itself needs no root once the user is in the `nvlegacy` group
+`nv50tool` itself needs no root once the user is in the `w98nv50` group
 (4.1). The evdev input devices need `setfacl` once per host boot (5.13).
 
 ## 4. The card on the host: vfio-pci and nouveau
 
-The host display is always on the host's own graphics. The GTS 250 is
+The host display stays on the host's own graphics. The GTS 250 is
 either on vfio-pci (`nv50tool`, `shader-gpu`, `gl-gpu`, the VM) or on
 nouveau (reference dumps and traces). It boots on vfio-pci.
 
@@ -252,22 +250,22 @@ nouveau (reference dumps and traces). It boots on vfio-pci.
 refuses without `SUDO_USER`) and does six things:
 
 1. **nouveau is not auto-loaded**: a modprobe blacklist
-   (`/etc/modprobe.d/nvlegacy-nouveau.conf`) and `omit_drivers+=" nouveau
-   "` for the initramfs (`/etc/dracut.conf.d/nvlegacy-nouveau.conf`), then
+   (`/etc/modprobe.d/w98nv50-nouveau.conf`) and `omit_drivers+=" nouveau
+   "` for the initramfs (`/etc/dracut.conf.d/w98nv50-nouveau.conf`), then
    `update-initramfs -u` and a check that `nouveau.ko` is gone from it.
    `modprobe nouveau` still works on demand. A warm card is fine for the
-   VM; a host that leaves the card alone unless asked is the default.
+   VM. A host that leaves the card alone unless asked is the default.
 2. **driverctl's boot hook runs.** Ubuntu 26.04's driverctl 0.115-2build1
    installs its udev rule and systemd unit at `/` (`/rules.d/05-driverctl.rules`,
-   `/driverctl@.service`, `/vfio_name`; `dpkg -L driverctl`) instead of
+   `/driverctl@.service`, `/vfio_name`, listed by `dpkg -L driverctl`) instead of
    under `/usr/lib`, where neither udev nor systemd looks, so a saved
    override is not applied at boot and nouveau binds the card again
    (2026-11-01). host-setup.sh copies both to `/etc`. Even a working hook
    runs from the udev event after module autoload, so it cannot keep
    nouveau from touching the card first: hence step 1. (The upstream
    report is written up in `issues/`.)
-3. **`/dev/vfio/<group>` belongs to group `nvlegacy`** (mode 0660,
-   `/etc/udev/rules.d/62-nvlegacy-vfio.rules`), and the user is added to
+3. **`/dev/vfio/<group>` belongs to group `w98nv50`** (mode 0660,
+   `/etc/udev/rules.d/62-w98nv50-vfio.rules`), and the user is added to
    the group. systemd-udevd warns that device ownership by a non-system
    user (`OWNER=`) is deprecated, hence a group. `nv50tool info` then runs
    as the user (2026-11-01). The Linux tools also need a `RLIMIT_MEMLOCK`
@@ -276,7 +274,7 @@ refuses without `SUDO_USER`) and does six things:
    `pinned: MAP_DMA: ... (RLIMIT_MEMLOCK?)` (`core/os/linux_vfio.c`).
 4. **sudoers and the two root helpers** (3.5).
 5. **The external USB keyboard and mouse** (USB 1209:0001) belongs to
-   group `nvlegacy` (`63-nvlegacy-nethid.rules`), so QEMU can pass it to
+   group `w98nv50` (`63-w98nv50-nethid.rules`), so QEMU can pass it to
    the guest (5.13).
 6. **GNOME's mutter leaves the card's DRM device alone** (4.2).
 
@@ -286,9 +284,9 @@ GNOME's compositor (mutter) opens every DRM device it finds, including
 the GTS 250 while nouveau has it, and then a switch back to vfio-pci
 blocks until the session lets go. Mutter honours a
 `mutter-device-ignore` udev tag (its own `61-mutter.rules` uses it for
-vkms). host-setup.sh step 6 installs the rule; by hand:
+vkms). host-setup.sh step 6 installs the rule. By hand:
 
-    echo "SUBSYSTEM==\"drm\", KERNELS==\"$GPU_BDF\", TAG+=\"mutter-device-ignore\"" | sudo tee /etc/udev/rules.d/61-nvlegacy-gpu.rules
+    echo "SUBSYSTEM==\"drm\", KERNELS==\"$GPU_BDF\", TAG+=\"mutter-device-ignore\"" | sudo tee /etc/udev/rules.d/61-w98nv50-gpu.rules
     sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=drm
     udevadm info /dev/dri/by-path/pci-$GPU_BDF-card | grep TAGS   # shows mutter-device-ignore
 
@@ -304,7 +302,7 @@ back with `graphical.target`).
     tools/vm/switch-gpu.sh nouveau     # modprobe nouveau, bind it
     tools/vm/switch-gpu.sh vfio        # back to vfio-pci
 
-`switch-gpu.sh` runs `sudo /usr/local/sbin/nvlegacy-gpu-bind
+`switch-gpu.sh` runs `sudo /usr/local/sbin/w98nv50-gpu-bind
 nouveau|vfio`, which writes `driver_override`, unbinds the current driver
 and probes, for the address fixed in the helper. It refuses while any
 QEMU runs (unbinding vfio-pci would wait for QEMU). driverctl cannot do
@@ -314,11 +312,11 @@ stays: after a reboot the card is on vfio-pci again.
 
 nouveau's unbind logs `fifo: CACHE_ERROR - ch 1 [(udev-worker)] subc 4`
 for methods 0x0000, 0x0180, 0x0184, 0x0188: nouveau's own kernel channel
-on its way out, not ours; the card then sits on vfio-pci in D0
+on its way out, not ours. The card then sits on vfio-pci in D0
 (2026-11-01).
 
 While working on the card, watch the host's kernel log in a second
-terminal (`journalctl -kf`): AER lines mean bad MMIO; `DMAR: [DMA
+terminal (`journalctl -kf`): AER lines mean bad MMIO, and `DMAR: [DMA
 Read/Write] ... fault addr` means the GPU read or wrote an IOVA nobody
 mapped, a core bug: stop there.
 
@@ -332,7 +330,7 @@ mapped, a core bug: stop there.
   stayed `01001000`/`01559000`/`40000000` (2026-11-01). The POST state
   (trained memory controller) survives VFIO, and `reset_method` need not
   be cleared (`cat /sys/bus/pci/devices/$GPU_BDF/reset_method` shows
-  `bus`; as root, writing an empty string there would disable the reset
+  `bus`. As root, writing an empty string there would disable the reset
   and `default` restore it). Signs of a card that lost its POST: VRAM
   size 0 or nonsense in `nv50tool info`, mismatches in `vram-test`.
 - **Once nouveau has had the card it stays POSTed until the host
@@ -340,12 +338,12 @@ mapped, a core bug: stop there.
 - **Every QEMU start and every `system_reset` issues the secondary bus
   reset** (kernel log), and SeaBIOS runs the card's option ROM, which
   POSTs the card again (2026-11-06). The reset does not clear what the
-  last driver left in the core (PBUS BAR registers, PTIMER, the GPU's
-  engines; `docs/hw/history.md` 2026-11-01, 2026-11-08): the POST runs
+  last driver left in the core (PBUS BAR registers, PTIMER and the GPU's
+  engines, `docs/hw/history.md` 2026-11-01, 2026-11-08): the POST runs
   over it.
 - **After a killed VM session BAR1 and BAR3 can be in VM mode**: the
   VxD's BAR1 DMA object and BAR3 VM (0x1704 = `4003fee0`, 0x1708 =
-  `80000422`, 0x170c = `80000420`); neither QEMU's bus reset nor the
+  `80000422`, 0x170c = `80000420`). Neither QEMU's bus reset nor the
   VBIOS's POST clears PBUS. Linux tools would then read VRAM through the
   dead VM's page tables (`vram-test`: 49152, 262143 and 243712
   mismatches, 2026-11-07). `nv50_core_open` puts both back to linear when
@@ -358,14 +356,14 @@ mapped, a core bug: stop there.
   soon as any PMC source is pending, whoever owns it or nobody (4.5).
   The VxD leaves 0x140 = 0 and both BARs linear at a shutdown and a
   restart, and every `nv50tool` command unarms at its open and its end
-  (2026-11-15); only an owner that is killed (QEMU, a tool in a hold)
+  (2026-11-15). Only an owner that is killed (QEMU, a tool in a hold)
   leaves it armed.
-- **Do not read or write BAR1 or BAR3 from outside after a killed
-  session** (the monitor's `xp`/`pmemsave` on the guest's BAR1 or BAR3
+- **After a killed session, BAR1 and BAR3 are unsafe from outside**
+  (the monitor's `xp`/`pmemsave` on the guest's BAR1 or BAR3
   window, a DOS program's VBE linear framebuffer) while 0x1708/0x170c
   still show the last session's VM mode: after the POST such an access
   returns zeros and latches a fault that nothing acks (0x100c90 bit 31,
-  PFIFO INTR bit 4, PMC_INTR bit 8; 2026-11-15). BAR0 is safe.
+  PFIFO INTR bit 4, PMC_INTR bit 8, 2026-11-15). BAR0 is safe.
   `tools/vm/poststate.py` checks the two registers before it reads.
 - **A display mode outlives `nv50tool`.** vfio's release does not reset
   PDISPLAY: a mode set by `nv50tool disp-set` stays up after the tool
@@ -376,19 +374,19 @@ mapped, a core bug: stop there.
 
 ### 4.5 Recovering the card
 
-The rows keep their order; other documents cite them by number.
+The rows keep their order: other documents cite them by number.
 
 | Symptom | Cause | Recovery |
 | --- | --- | --- |
-| Linux tools read wrong VRAM after a VM session | BAR1/BAR3 left in VM mode (4.4) | none needed (`nv50_core_open` resets them, 2026-11-08); else one nouveau bind |
-| Windows froze after the VxD's init on every boot; the card asserted its interrupt line, which a host device shared (`irq 16: nobody cared`) | QEMU was killed 9 s into a boot and the VM started again over the card in that state (2026-11-07): a pending card interrupt with PMC_INTR_EN left on across the POST, the next row's cause (`docs/hw/display.md` "What survives the VM's POST"). The driver unarms at every open and quiesces the card at shutdown since 2026-11-15; a killed owner can still leave the next row's four-minute storm | as the next row; a host reboot is not needed with a current driver. Do not kill QEMU during the first seconds of its boot |
-| Windows stops about 11 s into its boot with no log line after the VxD's load (or before it), nv50.drv never starts; the host counts some 53000 interrupts a second on the card's line (`grep vfio /proc/interrupts`), and after `hmp quit` its kernel logs `irq 16: nobody cared`, `Disabling IRQ #16` | a PMC interrupt source pending with PMC_INTR_EN left at 1 by the last session and no owner of the line: `nv50tool peek 100` shows it (`00000100` with `peek 2100` = `00000010` after a fault through a BAR in VM mode, 4.4). Neither the bus reset nor the POST clears it, so every start repeats it (2026-11-15, `docs/hw/display.md` "What survives the VM's POST") | With a current driver: wait, the VxD's open ends the storm (its warning "PMC_INTR_EN ... left armed by a previous owner"; desktop after 278 s in the VM), and a normal session does not leave the state. To save the four minutes: `vmctl.py hmp quit`, any `nv50tool` command (one `nv50tool disp-init` also acks the source: 0x100, 0x140, 0x2100 then read 0), start the VM. No host reboot. The host's line is enabled again by the next VM start. `nv50tool storm-state` makes the state for a test |
-| The display engine busy for good after Linux-side `disp-*` experiments; nouveau's probe fails too ("core827d allocation failed: -16") | a supervisor stage dropped (a test hook) left the core channel busy (`0x610200` = `0x8f0d0008`) | `nv50tool --force post` brings the engine back to the VBIOS's idle state; the picture then needs the VBIOS's own x86 display init, i.e. a VM start (2026-11-08) |
+| Linux tools read wrong VRAM after a VM session | BAR1/BAR3 left in VM mode (4.4) | none needed (`nv50_core_open` resets them, 2026-11-08), else one nouveau bind |
+| Windows froze after the VxD's init on every boot. The card asserted its interrupt line, which a host device shared (`irq 16: nobody cared`) | QEMU was killed 9 s into a boot and the VM started again over the card in that state (2026-11-07): a pending card interrupt with PMC_INTR_EN left on across the POST, the next row's cause (`docs/hw/display.md` "What survives the VM's POST"). The driver unarms at every open and quiesces the card at shutdown since 2026-11-15. A killed owner can still leave the next row's four-minute storm | as the next row. A host reboot is not needed with a current driver. Do not kill QEMU during the first seconds of its boot |
+| Windows stops about 11 s into its boot with no log line after the VxD's load (or before it), nv50.drv does not start. The host counts some 53000 interrupts a second on the card's line (`grep vfio /proc/interrupts`), and after `hmp quit` its kernel logs `irq 16: nobody cared`, `Disabling IRQ #16` | a PMC interrupt source pending with PMC_INTR_EN left at 1 by the last session and no owner of the line: `nv50tool peek 100` shows it (`00000100` with `peek 2100` = `00000010` after a fault through a BAR in VM mode, 4.4). Neither the bus reset nor the POST clears it, so every start repeats it (2026-11-15, `docs/hw/display.md` "What survives the VM's POST") | With a current driver: wait, the VxD's open ends the storm (its warning "PMC_INTR_EN ... left armed by a previous owner", desktop after 278 s in the VM), and a normal session does not leave the state. To save the four minutes: `vmctl.py hmp quit`, any `nv50tool` command (one `nv50tool disp-init` also acks the source: 0x100, 0x140, 0x2100 then read 0), start the VM. No host reboot. The host's line is enabled again by the next VM start. `nv50tool storm-state` makes the state for a test |
+| The display engine busy for good after Linux-side `disp-*` experiments, and nouveau's probe fails too ("core827d allocation failed: -16") | a supervisor stage dropped (a test hook) left the core channel busy (`0x610200` = `0x8f0d0008`) | `nv50tool disp-reset`, then `nv50tool post --part unknown,dcb` (the VBIOS's display scripts alone): the next set has its picture (2026-12-05). Or `nv50tool --force post`, the whole POST (2026-11-18) |
 | The first `native-set` of a session finds the engine wedged (0x6194e8 = 0x803, INTR_1 bit 8, head 0 at 800x525) | the state a FULL release leaves on Linux | one `nv50tool disp-init`, not `post --force` (2026-11-08). A Linux-side hazard only: in the VM the VBIOS answers the handover |
-| The VM stops in the card's option ROM at boot: no signal, the CPU in real mode at 0000:0003 with ES=C000; after `hmp system_reset` Windows loads its VxDs (the VxD's serial lines come) but the System VM loops in the BIOS (V86, segment F000) with the output off and nv50.drv never starts | seen once (2026-11-14, a restart after a graceful shutdown, the fifth VM start of that host boot); most likely the iGPU's VGA memory decode of the next-but-one row (the VBIOS keeps data at 0xA000 during its POST); not seen since the decode is switched off | `vmctl.py hmp quit`, then a fresh start (`run-win98.sh` or `cycle.sh`) |
-| A full-screen DOS box or a text mode shows sparse dots instead of letters; no Windows 98 boot logo | the host iGPU claims 0xA0000-0xAFFFF (5.7 "VGA memory") | `run-win98.sh` clears it at every start; by hand: `hmp stop`, `igpu-vga.sh vgamem-off`, `hmp cont`, then restart the guest |
-| The second Alt+Enter of a session ends in an invisible blue screen ("fatal exception 0D at C000:FFFF", readable with `nvapeek -t rawmem -b 1 b8000 fa0`); a shutdown after a full-screen DOS box never powers off | the VBIOS image at 0xC0000 overwritten by the VDD's blank fill (5.7, romguard.py) | `romguard.py` running (see `$VM_DIR/romguard.log`); without it `hmp quit` and a fresh start |
-| Anything else | | rebind (switch-gpu.sh both ways); host reboot |
+| The VM stops in the card's option ROM at boot: no signal, the CPU in real mode at 0000:0003 with ES=C000. After `hmp system_reset` Windows loads its VxDs (the VxD's serial lines come) but the System VM loops in the BIOS (V86, segment F000) with the output off and nv50.drv does not start | seen once (2026-11-14, a restart after a graceful shutdown, the fifth VM start of that host boot). Most likely the iGPU's VGA memory decode of the next-but-one row (the VBIOS keeps data at 0xA000 during its POST). Not seen since the decode is switched off | `vmctl.py hmp quit`, then a fresh start (`run-win98.sh` or `cycle.sh`) |
+| A full-screen DOS box or a text mode shows sparse dots instead of letters, no Windows 98 boot logo | the host iGPU claims 0xA0000-0xAFFFF (5.7 "VGA memory") | `run-win98.sh` clears it at every start. By hand: `hmp stop`, `igpu-vga.sh vgamem-off`, `hmp cont`, then restart the guest |
+| The second Alt+Enter of a session ends in an invisible blue screen ("fatal exception 0D at C000:FFFF", readable with `nvapeek -t rawmem -b 1 b8000 fa0`). A shutdown after a full-screen DOS box does not power off | the VBIOS image at 0xC0000 overwritten by the VDD's blank fill (5.7, romguard.py) | `romguard.py` running (see `$VM_DIR/romguard.log`). Without it `hmp quit` and a fresh start |
+| Anything else | | rebind (switch-gpu.sh both ways), or a host reboot |
 
 `make hw-test` runs on the card bound to vfio-pci with the VM off, on a
 card nothing has used since the host booted, or after a VM session
@@ -399,8 +397,8 @@ host booted when possible (testing.md 2.1).
 ### 4.6 Reference dumps and traces under nouveau
 
 Rule 5 wants nouveau's register state and sequences before our code runs
-on a part of the card. With the card on nouveau (`switch-gpu.sh nouveau`;
-nouveau POSTs the card if needed and sets a mode):
+on a part of the card. With the card on nouveau (`switch-gpu.sh nouveau`,
+and nouveau POSTs the card if needed and sets a mode):
 
 - **Register dumps**: `nv50tool dump` works only over VFIO, so under
   nouveau `tools/linux/nouveau-dump.sh OUT` reads the same ranges with
@@ -408,16 +406,16 @@ nouveau POSTs the card if needed and sets a mode):
   0x2000+0x2000, PTIMER 0x9000+0x1000, PFB 0x100000+0x1000, PGRAPH
   0x400000+0x10000, PDISPLAY 0x610000+0x10000), keeps `OUT.raw` and
   converts it to `nv50tool dump`'s format (`nvapeek2dump.py`) so the two
-  diff line by line. It runs as the user; only `nvapeek` goes through sudo
-  (the root-owned copy, 3.5); lockdown must be off. Name the files
+  diff line by line. It runs as the user. Only `nvapeek` goes through sudo
+  (the root-owned copy, 3.5), and it needs lockdown off (3.1). Name the files
   `<date>-<state>.txt` in `ref/dumps/` (`ref/README.md`). Reading these
   ranges under nouveau raises PBUS MMIO read faults in PFB
   0x100000-0x100fff (nouveau logs `bus: MMIO read of ... FAULT`,
-  rate-limited to 10 lines; the faulting reads return 0; benign: nouveau
+  rate-limited to 10 lines, and the faulting reads return 0. Benign: nouveau
   acknowledges them and keeps working) (2026-11-01). Single registers worth
   recording with every new card: `nvapeek 0` (BOOT0), `nvapeek 1540` (the
   unit mask), `nvapeek 10020c` (VRAM size).
-- **A monitor without EDID** gets no mode from nouveau; force the
+- **A monitor without EDID** gets no mode from nouveau. Force the
   connector: `echo on > /sys/class/drm/card1-DVI-I-1/status` (nouveau
   then picks the analog encoder of a forced DVI-I) (2026-11-01).
 - **mmiotrace** of nouveau binding the card and running one GL program:
@@ -428,21 +426,21 @@ nouveau POSTs the card if needed and sets a mode):
   nouveau module before tracing (its init stays out of the trace),
   enlarges the ring buffer (262144 KB per possible CPU, overwrite off, so
   a full buffer drops and counts new events instead of eating old ones),
-  binds nouveau through `nvlegacy-gpu-bind`, forces DVI-I-1 on, runs
+  binds nouveau through `w98nv50-gpu-bind`, forces DVI-I-1 on, runs
   `kmscube` for 5 s as the user, marks the phases through `trace_marker`
-  ("nvlegacy: bind", "force DVI-I-1", "kmscube start", "kmscube end",
+  ("w98nv50: bind", "force DVI-I-1", "kmscube start", "kmscube end",
   "done"), reads the non-consuming `trace` file once at the end, writes
   the VERSION and PCIDEV header lines `trace` lacks, and checks that
   every CPU's overrun and dropped-event counts and the malformed-line
-  count are 0. mmiotrace takes all but one CPU offline while it runs; the
+  count are 0. mmiotrace takes all but one CPU offline while it runs: the
   desktop gets slow. **Do not stream `trace_pipe`**: on 7.0.0-42-generic
   a `cat trace_pipe` reader silently lost 3701 chunks of a 1.42M-line
-  trace (records cut mid-line, no "Lost events" mark; seen as a
+  trace (records cut mid-line, no "Lost events" mark, seen as a
   context-program upload of 142 of 259 words) (2026-11-01). nouveau
   uploads the context program when the GL program first uses PGRAPH, not
   at bind. `DRI_PRIME=1 glxgears` in the GNOME session also drives a
   channel on nouveau (4.2).
-- **Keep raw traces out of git** (large); commit `mmt2trace.py convert`
+- **Keep raw traces out of git** (large). Commit `mmt2trace.py convert`
   output when reasonably small, else a compressed copy under `ref/dumps/`
   (`2026-11-01-nouveau-bind-warm.trace.xz`, 2066279 events, 0 overrun, 0
   dropped).
@@ -451,8 +449,8 @@ nouveau POSTs the card if needed and sets a mode):
 
 ## 5. The Windows 98 SE virtual machine
 
-Plain QEMU started by a script in the repository (`tools/vm/run-win98.sh`),
-not libvirt: `x-vga=on` needs raw QEMU options anyway, and a script is
+The VM is plain QEMU started by a script in the repository
+(`tools/vm/run-win98.sh`), not libvirt: `x-vga=on` needs raw QEMU options anyway, and a script is
 easier to change. One vCPU, 512 MB.
 
 ### 5.1 Configuration: vm.conf
@@ -465,19 +463,19 @@ easier to change. One vCPU, 512 MB.
 | `DISK` | `$VM_DIR/win98.qcow2` | C: |
 | `TRANSFER`, `TRANSFER_MT` | `$VM_DIR/transfer.img`, `$TRANSFER@@1M` | D:, and its mtools address (FAT32 at 1 MiB) |
 | `GAMES`, `GAMES_MT` | `$VM_DIR/games.img`, `$GAMES@@1M` | E: |
-| `GAMES_SRC`, `GAMES_SIZE` | `~/Games` (environment overrides); 16 (GiB, sparse) | what `make-games.sh` copies |
+| `GAMES_SRC`, `GAMES_SIZE` | `~/Games` (environment overrides), 16 (GiB, sparse) | what `make-games.sh` copies |
 | `ROM` | `$VM_DIR/gts250.rom` | the card's option ROM for QEMU, used when it exists |
 | `SERIAL` | `$VM_DIR/serial.log` | COM1 |
 | `DEBUGCON` | `$VM_DIR/debugcon.log` | port 0xE9 |
 | `MON` | `$VM_DIR/mon.sock` | QEMU's HMP monitor socket |
-| `MEM` | 512 | MB; Windows 98 is happiest at or below 512 MB |
+| `MEM` | 512 | MB. Windows 98 is happiest at or below 512 MB |
 | `DEPLOY` | `tools/vm/deploy/` in the repository | exported as `\\10.0.2.4\qemu` |
 | `OUT` | `tmp/vm` in the repository (`VM_OUT` overrides) | logs and captures of the test scripts (gitignored) |
 | `AGENT_PORT` | 9898 (`VM_AGENT_PORT` overrides) | the host port forwarded to the guest's rcagent |
-| `VM_KBD`, `VM_MOUSE` | stable `/dev/input/by-path` / `by-id` paths of the host's keyboard and mouse (the keyboard: the PS/2 one if there is one, else the first USB keyboard; the mouse: set it for your host) | for `VM_INPUT=evdev` |
+| `VM_KBD`, `VM_MOUSE` | stable `/dev/input/by-path` / `by-id` paths of the host's keyboard and mouse (the keyboard: the PS/2 one if there is one, else the first USB keyboard. The mouse: set it for your host) | for `VM_INPUT=evdev` |
 | `VM_GRAB_TOGGLE` | `shift-shift` | keys that switch evdev input between host and guest |
 | `VM_SOUND` | `sb16` | `sb16` or `none` |
-| `VM_CPU` | `pentium3,+sse2` | the guest CPU model; plain `pentium3` tests the HAL refusing to load on a CPU without SSE2 |
+| `VM_CPU` | `pentium3,+sse2` | the guest CPU model. Plain `pentium3` tests the HAL refusing to load on a CPU without SSE2 |
 
 ### 5.2 Disks
 
@@ -487,33 +485,33 @@ easier to change. One vCPU, 512 MB.
 | IDE slot | Drive | Image | Notes |
 | --- | --- | --- | --- |
 | primary master (index 0) | C: | `$DISK` | qcow2, offline snapshots (5.5) |
-| primary slave (index 1) | D: | `$TRANSFER` | raw, MBR with one FAT32 LBA partition (type 0x0c) at sector 2048, label TRANSFER. Windows 98 does not use an unpartitioned fixed disk; with the partition it shows as D: "TRANSFER" (2026-11-01). Host side: `mcopy -i "$TRANSFER_MT" file ::/` |
-| secondary master (index 2) | E: | `$GAMES` | 16 GiB sparse FAT32, a copy of `$GAMES_SRC` without CD images; attached when the file exists; read-write |
+| primary slave (index 1) | D: | `$TRANSFER` | raw, MBR with one FAT32 LBA partition (type 0x0c) at sector 2048, label TRANSFER. Windows 98 does not use an unpartitioned fixed disk. With the partition it shows as D: "TRANSFER" (2026-11-01). Host side: `mcopy -i "$TRANSFER_MT" file ::/` |
+| secondary master (index 2) | E: | `$GAMES` | 16 GiB sparse FAT32, a copy of `$GAMES_SRC` without CD images, attached when the file exists, read-write |
 | secondary slave (index 3, `ide1-cd1`) | F: | `$VM_DIR/cd.iso` or empty | CD drive (5.11) |
 
 **Transfer disk rules.** Files move only while the VM is off, with two
 exceptions: an in-place overwrite of a file of the same size (`dd
 conv=notrunc` at the file's data offset from `mshowfat`), and the dev loop
-(5.10), where the guest restarts before it reads D: again and never
-writes to it. A running Windows keeps D:'s directory cached and does not
+(5.10), where the guest restarts before it reads D: again and does not
+write to it. A running Windows keeps D:'s directory cached and does not
 see files added from the host. Guest tools that need to hand files back
 (the hello loader, nvinfo) write them to D:.
 
 **Games disk.** The guest writes only to the copy (installs, saved
-games); `$GAMES_SRC` is never touched, and rebuilding the image discards
+games): `$GAMES_SRC` stays as it is, and rebuilding the image discards
 everything the guest wrote. `make-games.sh` refuses while a VM has the
 image attached.
 
 **Adding a large file to the games disk: from the host, with the VM
-off.** Inside the guest, writes to E: crawl and stall Windows: nvagent's
+off.** Inside the guest, writes to E: crawl and stall Windows: rcagent's
 PUT of Quake III's 479 MB `pak0.pk3` stopped answering at 44 and at
 69 MB (the agent unreachable for minutes), and a Win32 `CopyFile` from
 the CD (`tools/win98/wcopy`) had written nothing after 15 minutes
 (2026-11-16, IDE disks then in PIO mode, 5.18). Killing that copy
-(`nvremote kill --hard`) froze the whole guest (clock stopped, no disk
-writes after, QEMU at 100 %): on Windows 9x never terminate a process in
-the middle of file I/O. The way that works: shut the VM down, `mcopy -i
-"$GAMES_MT" -s -o -Q DIR ::/`, boot; 479 MB take seconds and the guest's
+(`rcremote kill --hard`) froze the whole guest (clock stopped, no disk
+writes after, QEMU at 100 %): on Windows 9x, terminating a process in
+the middle of file I/O can freeze the system. The way that works: shut the VM down, `mcopy -i
+"$GAMES_MT" -s -o -Q DIR ::/`, boot. The 479 MB take seconds and the guest's
 own files on E: stay. Inserting a game CD (`hmp change ide1-cd1`)
 starts its autorun menu in the guest.
 
@@ -522,7 +520,7 @@ starts its autorun menu in the guest.
 Headless, with Windows 9x QuickInstall v1.1.0 (oerg866), variant
 "Windows 98SE (Patched, Stock Installation, DirectX 6.1a)", with its
 extras folder copied (3DMark 99/2000/2001 and other tools land on C:).
-The patched build needs no patcher9x under KVM; the setup CABs land in
+The patched build needs no patcher9x under KVM. The setup CABs land in
 `C:\WINCD`, so Windows finds its drivers without a CD.
 
 **Its El Torito loader hangs under SeaBIOS**: a division by zero in its
@@ -540,7 +538,7 @@ up in `issues/`.)
 In the installer: [DISK] > sda > wipe > cfdisk (one primary FAT32 LBA
 partition, bootable, write), [INSTALL] > sda1. After "installation was
 successful", stop QEMU (the `-kernel` boot would repeat) and boot from
-disk with `run-win98.sh std`; the first boot detects hardware, reboots
+disk with `run-win98.sh std`. The first boot detects hardware, reboots
 once and asks about the daylight-saving clock. Snapshots `qi-installed`
 (after the copy) and `win98-base` (after the first boot).
 
@@ -553,9 +551,9 @@ Then, in order:
    Windows finds the GTS 250 as "Standard PCI Graphics Adapter (VGA)"
    (MSDISP.INF, 640x480x4). VBEMP is in QuickInstall's integrated driver
    library (`driver.ex/vbemp.inf`, matching `PCI\CC_0300`) but not in
-   Windows' driver database; install it from `D:\VBEMP` (`vbemp.inf` and
+   Windows' driver database. Install it from `D:\VBEMP` (`vbemp.inf` and
    `vbemp.cab` extracted from the ISO's `driver.ex`) through Display >
-   Settings > Advanced > Adapter > Change > Have Disk; then True Color (32
+   Settings > Advanced > Adapter > Change > Have Disk, then True Color (32
    bit) at 1024x768. Offered depths: 2, 16, 256, 16-bit, 32-bit (no
    24-bit, as in the card's VBE list). Guest restarts re-run the card's
    option ROM without trouble. Snapshot `clean-install`.
@@ -574,7 +572,7 @@ the extras as well.
 
 **From a Windows 98 SE CD instead**: boot the ISO on QEMU's standard VGA,
 where Setup is far happier, e.g. with `run-win98.sh install win98se.iso`
-(`-vga std -cdrom ... -boot d`); after Setup run JHRobotics' patcher9x
+(`-vga std -cdrom ... -boot d`). After Setup run JHRobotics' patcher9x
 from the transfer disk (Windows 98 under KVM may need it), install the
 DirectX runtime and VBEMP, and take an offline snapshot. Not tried.
 
@@ -585,10 +583,10 @@ the emulated VGA (`shot x.png`, only with `-vga std`) and sends keys over
 the monitor socket. What works:
 
 - Alt+letter shortcuts work in some dialogs and not in others (Display >
-  Advanced needs Tab); Ctrl+Tab switches property-sheet tabs; a mode
+  Advanced needs Tab). Ctrl+Tab switches property-sheet tabs. A mode
   change is confirmed with "y" within 15 s.
 - Answering "keep this setting?" with Y through QEMU's sendkey reverted
-  the mode twice; "restart with the new settings" keeps it (2026-11-06).
+  the mode twice, and "restart with the new settings" keeps it (2026-11-06).
 - The Run dialog completes a typed command from its history: send Delete
   before Enter (2026-11-09).
 - Restart: `vmctl.py keys ctrl-esc`, `u`, `r`, `ret`.
@@ -597,12 +595,12 @@ the monitor socket. What works:
 
 ### 5.5 Snapshots
 
-Offline snapshots of `$DISK` are the undo button; take and restore them
+Offline snapshots of `$DISK` are the undo button. Take and restore them
 only with the VM off (`qemu-img snapshot -l|-c NAME|-a NAME "$DISK"`).
 Live `savevm` does not work with a passed-through device.
 
-The chain the install of 5.3 makes; testing.md 3.4 starts from
-`clean-install`:
+The chain the install of 5.3 makes (testing.md 3.4 starts from
+`clean-install`):
 
 | Snapshot | State |
 | --- | --- |
@@ -610,7 +608,7 @@ The chain the install of 5.3 makes; testing.md 3.4 starts from
 | `win98-base` | after the first boot |
 | `dx9c` | DirectX 9.0c installed |
 | `clean-install` | VBEMP at 1024x768x32 on the passed-through card |
-| `p2-base` | `clean-install` plus COM1 disabled and the boot menu, taken after a clean power-off; the base for installing nv50; without the dev loop's AUTOEXEC.BAT line |
+| `p2-base` | `clean-install` plus COM1 disabled and the boot menu, taken after a clean power-off. The base for installing nv50, without the dev loop's AUTOEXEC.BAT line |
 
 Take a named snapshot of the working guest after a clean Start > Shut
 Down whenever it has gained something worth keeping (the driver through
@@ -625,10 +623,10 @@ are listed in [reference-setup.md](reference-setup.md).
 
 | Variable | Values | Effect |
 | --- | --- | --- |
-| `VM_DISPLAY` | `none` (default), `gtk`, ... | QEMU's `-display`; without a window the VM is driven through the monitor socket |
+| `VM_DISPLAY` | `none` (default), `gtk`, ... | QEMU's `-display`. Without a window the VM is driven through the monitor socket |
 | `VM_INPUT` | `tablet` (default), `window`, `evdev` | how keyboard and mouse reach the guest (5.13) |
 | `VM_NETHID` | `1` (default), `0` | an external USB keyboard and mouse (USB 1209:0001) on the guest's bus when it is plugged in (5.13) |
-| `VM_CD` | an ISO path | the CD drive holds that image at boot (through the link `$VM_DIR/cd.iso`: QEMU's `-drive` takes no spaces or commas in a file name); without it the drive is empty |
+| `VM_CD` | an ISO path | the CD drive holds that image at boot (through the link `$VM_DIR/cd.iso`: QEMU's `-drive` takes no spaces or commas in a file name). Without it the drive is empty |
 | `VM_SOUND` | `sb16` (vm.conf default), `none` | Sound Blaster 16 and AdLib (5.12) |
 | `VM_GRAB_TOGGLE` | `shift-shift` (default), `ctrl-ctrl`, `alt-alt`, `meta-meta`, `scrolllock`, `ctrl-scrolllock` | the evdev switch keys |
 | `VM_CPU` | `pentium3,+sse2` (vm.conf default) | `-cpu` |
@@ -643,9 +641,9 @@ are listed in [reference-setup.md](reference-setup.md).
 
 What every mode passes: `-machine pc,accel=kvm`, `-cpu $VM_CPU`, `-m
 512`, `-rtc base=localtime`, the IDE disks of 5.2, a PCnet network card on
-QEMU's user network (with `smb=$DEPLOY` when `smbd` is installed; QEMU
+QEMU's user network (with `smb=$DEPLOY` when `smbd` is installed: QEMU
 refuses to start with `smb=` otherwise, so the script then warns and
-leaves it out; with `VM_AGENT_PORT` a `hostfwd`), `-serial
+leaves it out. With `VM_AGENT_PORT` a `hostfwd`), `-serial
 file:$SERIAL`, `-debugcon file:$DEBUGCON`, `-monitor
 unix:$MON,server,nowait`, `-gdb tcp:127.0.0.1:1234` (local only), and the
 input and sound options. The passthrough mode adds `-vga none -device
@@ -662,31 +660,33 @@ script as it goes, and the rest of the run (the iGPU restore after QEMU
 exits) then reads the edited file: an edited copy ran its exit trap
 (iGPU I/O decode on) under a running guest (2026-11-14).
 
-**Do not kill QEMU during the first seconds of its boot** (4.5).
+Do not kill QEMU during the first seconds of its boot: a kill there left
+a card interrupt pending, with PMC_INTR_EN on, across the next POST
+(4.5).
 
 ### 5.7 Passthrough and the iGPU's VGA decode
 
-With `x-vga=on` the GTS 250 is the VM's only VGA; SeaBIOS runs the card's
+With `x-vga=on` the GTS 250 is the VM's only VGA. SeaBIOS runs the card's
 VBIOS from its option ROM, and Windows 98 boots on the real card. Legacy
 VGA routing on an Intel-graphics host is the known weak spot. i915
 leaves the iGPU's PCI I/O decode on and tells the VGA arbiter it decodes
-nothing legacy ("decodes=none"), so the arbiter never turns it off, and
+nothing legacy ("decodes=none"), so the arbiter does not turn it off, and
 per i915's own comment (display/intel_vga.c) the iGPU takes every VGA
 I/O access while its I/O decode is on, whatever the bridge's VGA routing
 says. Sampled during a VM run: iGPU `I/O+` throughout, GTS 250 `I/O+
 Mem+`, the card's root port BridgeCtl `VGA+`. The card's option ROM then
-read Intel values from 0x3c0-0x3df and never returned to SeaBIOS: it
+read Intel values from 0x3c0-0x3df and did not return to SeaBIOS: it
 looped (warm card, monitor attached) or ran off into empty memory (cold
 card, or warm without a monitor: KVM "emulation failure" at EIP 0xa0000
-/ 0x9ffff); the guest stayed black (2026-11-01). Warm or cold does not
+/ 0x9ffff), and the guest stayed black (2026-11-01). Warm or cold does not
 matter.
 
 **The I/O fix:** `tools/vm/igpu-vga.sh off` clears only bit 0 (I/O
 space) of the iGPU's PCI COMMAND register (`setpci -s $IGPU_BDF
-COMMAND=0:1`; 0407 becomes 0406) for the duration of a VM run; i915
+COMMAND=0:1`, 0407 becomes 0406) for the duration of a VM run: i915
 drives the host display through MMIO and does not need it, and the host
 desktop is unaffected. `on` sets it again (i915 notes that some machines
-hang at reboot without it); `status` shows it. `run-win98.sh` and
+hang at reboot without it), and `status` shows it. `run-win98.sh` and
 `vbe-modes.sh` do both. With it the ROM finishes and GRUB printed the VBE
 mode list 12 s after the start (2026-11-01).
 
@@ -697,15 +697,15 @@ Miscellaneous Output reads `0x23` at 0x3CC (bit 1, RAM enable) and GR06
 `0x05` (memory map 01: 0xA0000-0xAFFFF), read through the QEMU monitor's
 port commands with the iGPU's I/O decode switched on for the moment and
 the guest stopped (the card's own read `0x67`). The iGPU then claims
-that range; 0xB0000-0xBFFFF goes to the card. Evidence, with Windows on
+that range, and 0xB0000-0xBFFFF goes to the card. Evidence, with Windows on
 the native desktop: the host's 0xA0000 (`nvapeek -t rawmem`) held 64 KiB
 of plain memory, 16-byte runs of card B's ROM (file offset 0xC290 on)
 alternating with text-buffer words, 0xB0000-0xB7FFF read `ff`, 0xB8000
-the card's text; the card's VRAM (BAR1, first 256 KiB: the four VGA
+the card's text. The card's VRAM (BAR1, first 256 KiB: the four VGA
 planes byte-interleaved, `VRAM[4 * address + plane]`) had the characters
 and attributes and an almost empty plane 2. What it looks like: every
 text mode from the POST on is sparse dots in glyph positions (the
-Windows 98 startup menu, a full-screen DOS box; attributes and the
+Windows 98 startup menu, a full-screen DOS box. Attributes and the
 cursor are right), mode 13h shows nothing (no boot logo), and the VBIOS
 is damaged (it uses 0xA000 during its POST: a boot ended with the image
 at 0xC0000 not the POSTed one). With bit 1 cleared (`0x21`) the host
@@ -714,17 +714,17 @@ font and the boot logo (2026-11-14). With PEG first the iGPU is not the
 boot VGA and the problem does not arise.
 
 `tools/vm/igpu-vga.sh vgamem-off` clears the bit, `vgamem-on` sets it.
-With the root helper `nvlegacy-igpu-vgamem` installed (3.5) the write
+With the root helper `w98nv50-igpu-vgamem` installed (3.5) the write
 goes through it (`/dev/port`, only that bit changes). Without it the
 write goes through a QEMU that holds the card: with the iGPU's I/O decode
-on the monitor's `i` and `o` land in the iGPU. The guest must be stopped
-meanwhile, and QEMU maps the card's VGA ports only while the guest's copy
+on the monitor's `i` and `o` land in the iGPU. The write needs the guest
+stopped, and QEMU maps the card's VGA ports only while the guest's copy
 of the card's PCI COMMAND has I/O space on (before the guest's BIOS has
 run the monitor reads `0xff`), so the script sets that bit through the
 guest's configuration ports 0xCF8/0xCFC and puts it back.
 `run-win98.sh` starts QEMU stopped (`-S`), calls `vgamem-off` and
 continues (`VM_IGPU_VGAMEM=0`: not). The bit stays as written until the
-host reboots; nothing on the host uses the iGPU's VGA memory.
+host reboots. Nothing on the host uses the iGPU's VGA memory.
 
 **The video ROM shadow: `tools/vm/romguard.py`.** Windows 98's VDD
 blank-fills the pages 0xB8-0xC7 when the System VM gets the display back
@@ -737,11 +737,11 @@ i440FX PAM alias: after the first return from a full-screen DOS box
 VBIOS is dead from then on: the second Alt+Enter ends in "A fatal
 exception 0D has occurred at C000:0000FFFF" (the blue screen is
 invisible on the native desktop: the text is in 0xB8000, the head still
-shows the desktop), the shutdown's INT 10h never returns (the VM does
+shows the desktop), the shutdown's INT 10h does not return (the VM does
 not power off), a VBE 4F02 answers 014F. `romguard.py` polls the 64 KiB
 through the monitor, takes the image as the POST left it as its
 reference, and writes it back through QEMU's gdb stub (physical-memory
-mode; the VM stops for a few ms) once a change has settled; nothing is
+mode, and the VM stops for a few ms) once a change has settled. Nothing is
 written while the range is writable (a reset). `run-win98.sh` starts it
 with the passed-through card (`VM_ROMGUARD=0`: not). Its log is
 `$VM_DIR/romguard.log`: one "restore" line per return from a full-screen
@@ -751,25 +751,29 @@ off, 2026-11-14). The return itself takes about 9 s in the VM: the fill's
 monitor socket for more than 30 s ends romguard**: it opens the socket
 for each command with that timeout and exits when it gets no answer
 ("done" in its log), and the next return from a DOS box then faults as
-above (2026-11-15); a tool that polls the monitor opens a connection for
+above (2026-11-15). A tool that polls the monitor opens a connection for
 each poll, about 1 ms each. A debugger on `127.0.0.1:1234` and the guard
 exclude each other (QEMU's stub takes one client). The QEMU finding is
 written up in `issues/`.
 
 Escalation steps if the option ROM fails again: pass the ROM explicitly
-(5.8); boot the host with `video=efifb:off` so nothing claims the VGA
-console early; failing all, a second PCIe graphics card (any AMD model
+(5.8). Boot the host with `video=efifb:off` so nothing claims the VGA
+console early. Failing all, a second PCIe graphics card (any AMD model
 with open drivers) for the host, the iGPU disabled, VGA left to the
 GTS 250.
 
 ### 5.8 The card's option ROM file
 
 `run-win98.sh` passes `$ROM` as `romfile=` when the file exists. Dump it
-with `build/nv50tool rom "$ROM"` over VFIO (PROM through BAR0; if the
-file does not start with `55 aa`, use sysfs as root: `echo 1 >
-/sys/bus/pci/devices/$GPU_BDF/rom; cat .../rom > "$ROM"; echo 0 >
-.../rom`). **The file must be the installed card's**: SeaBIOS runs it,
-init scripts and memory setup included. After changing the card, dump
+with `build/nv50tool rom "$ROM"` over VFIO (PROM through BAR0). If the
+file does not start with `55 aa`, read it through sysfs as root:
+
+    echo 1 > /sys/bus/pci/devices/$GPU_BDF/rom
+    cat /sys/bus/pci/devices/$GPU_BDF/rom > "$ROM"
+    echo 0 > /sys/bus/pci/devices/$GPU_BDF/rom
+
+**Use the installed card's own file**: SeaBIOS runs it, init scripts
+and memory setup included. After changing the card, dump
 the new one before the first VM start. The two documented images:
 
 | Card | Version | Size | SHA-256 of the 64 KiB dump |
@@ -791,29 +795,29 @@ let QEMU read the ROM BAR itself.
 | Channel | Who writes | On the host |
 | --- | --- | --- |
 | COM1 (`-serial file:$SERIAL`) | nv50core.vxd (its `os_log` lines, `[E]`/`[W]`/`[I]`/`[D]`), written to the UART's ports directly | `$SERIAL` |
-| Port 0xE9 (`-debugcon file:$DEBUGCON`, QEMU's debugcon) | nv50.drv's debug build (`nv50drv:`), nv50hal.dll (`nv50hal:`), the test tools (`ddtest: ...`), rcinput.vxd's pre-call lines; from DOS boxes too (`DEBUG.EXE`'s `o e9 41`) | `$DEBUGCON` |
-| The VxD's log ring (4 MiB of locked memory) | the VxD's own lines always; nv50.drv's, the HAL's and the test tools' when `LogTo` says so | `nvlog` writes it to `C:\NVLOG.TXT`; then `vmget.sh` or rcremote |
+| Port 0xE9 (`-debugcon file:$DEBUGCON`, QEMU's debugcon) | nv50.drv's debug build (`nv50drv:`), nv50hal.dll (`nv50hal:`), the test tools (`ddtest: ...`), rcinput.vxd's pre-call lines, from DOS boxes too (`DEBUG.EXE`'s `o e9 41`) | `$DEBUGCON` |
+| The VxD's log ring (4 MiB of locked memory) | the VxD's own lines whatever `LogTo` says, and nv50.drv's, the HAL's and the test tools' when `LogTo` says so | `nvlog` writes it to `C:\NVLOG.TXT`, then `vmget.sh` or rcremote |
 
 QEMU truncates both files when it starts. COM1 is disabled in the guest's
 Device Manager (snapshot `p2-base`) so Windows' serial driver does not
-fight the VxD over it; a debug VxD's lines land in `$SERIAL` with the
+fight the VxD over it. A debug VxD's lines land in `$SERIAL` with the
 port enabled or disabled (2026-11-01). Ring-3 code in the System VM
-reaches port 0xE9 (2026-11-01); whether ring-3 writes to a COM port
+reaches port 0xE9 (2026-11-01). Whether ring-3 writes to a COM port
 reach QEMU is not established.
 
-**LogTo.** The DWORD `HKLM\Software\nvlegacy\nv50` `LogTo` (api.h "log")
-picks the targets; the VxD reads it at load. 0 or absent is automatic:
-under QEMU's debugcon (port 0xE9 reads back 0xE9; QEMU's `readback`
+**LogTo.** The DWORD `HKLM\Software\W98NV50\nv50` `LogTo` (api.h "log")
+picks the targets. The VxD reads it at load. 0 or absent is automatic:
+under QEMU's debugcon (port 0xE9 reads back 0xE9, QEMU's `readback`
 property) nv50.drv and the HAL write port 0xE9 and the VxD writes COM1,
-as always in the VM; elsewhere (a PC: the port does not read back 0xE9) the two send
+the VM's usual targets. Elsewhere (a PC: the port does not read back 0xE9) the two send
 their lines to the ring and the VxD leaves COM1 alone. Otherwise it is
 the sum of 1 (port 0xE9, and the VxD's lines on COM1), 2 (the ring) and 4
 (the ring, with the VxD copying the lines to COM1 at 115200 baud: slow).
 In the VM, `LogTo` 3 adds nv50.drv's and the HAL's lines to the ring as
-well as port 0xE9; `LogTo` 2 is a PC's behaviour exactly (no port 0xE9,
+well as port 0xE9, and `LogTo` 2 is a PC's behaviour exactly (no port 0xE9,
 no COM1: `$SERIAL` and `$DEBUGCON` stay almost empty). Verified in the VM
 with `LogTo` 0 (`LogTo 0 (automatic, QEMU's debugcon), port 0xE9 reads
-e9`; nvlog wrote 1362 lines with time stamps) and with `LogTo` 2 (4
+e9`, and nvlog wrote 1362 lines with time stamps) and with `LogTo` 2 (4
 lines on debugcon after the reboot, the rest in the ring) (2026-11-10).
 nv50.drv takes its log buffer's linear address at every line, because
 its DGROUP moves in linear memory between DriverInit and Enable
@@ -834,20 +838,20 @@ automatically ... Do you wish to terminate this program now?" (Yes/No,
 No the default) before any WM_ENDSESSION reaches anything. For a console
 started hidden (rcagent's `run --hidden`) the question is invisible and
 the shutdown waits for good: an `NVLOG /follow` left running that way
-stopped a restart of the test PC through nvremote (ping and NetBIOS
+stopped a restart of the test PC through rcremote (ping and NetBIOS
 answered, the agent gone, the screen dark until someone answered it by
 hand), and the VM did the same (no new boot after 150 s) (2026-11-15). A
 WM_CLOSE from `rcremote kill` to such a console window brings up the
-same question (it stays on the screen; the process is terminated after
+same question (it stays on the screen, and the process is terminated after
 the grace time anyway). nvlog's `/follow` therefore gives its console up
 at once when started hidden and, with a visible console, when Windows
 first asks to end the session (its own invisible window is asked before
 WINOLDAP's), and stops at WM_ENDSESSION, WM_CLOSE or a console event
-with a last line saying which; in the VM a restart through nvremote with
+with a last line saying which. In the VM a restart through rcremote with
 a hidden or a visible `/follow` running reboots in 50 s, and `kill` one
 second after the start stops it with exit code 0.
 
-The ring does not survive a reboot; `nvlog /follow` keeps a file current
+The ring does not survive a reboot, and `nvlog /follow` keeps a file current
 for hangs.
 
 **Boot log every boot.** MSDOS.SYS has `BootMenu=1`,
@@ -861,7 +865,7 @@ work from "Restart in MS-DOS mode" (Windows treats `/b` as a program to
 run).
 
 **Power management.** Windows blanks the screen after a while without
-input; nv50.drv sees it as `SwitchToBgnd` in the log, and a key or mouse
+input. In the log nv50.drv sees it as `SwitchToBgnd`, and a key or mouse
 move brings the desktop back (`SwitchToFgnd`, mode set, self-test)
 (2026-11-02).
 
@@ -875,7 +879,7 @@ INF older than the OpenGL driver needs the `OpenGLDrivers` value written
 once with `regedit /s` of `gl32/nv50gl.reg`. The batch files need CRLF
 line ends: with bare LF, COMMAND.COM runs nothing of DEVCOPY.BAT and the
 boot copy stops without a message (2026-11-14: two boots in a row ran
-the old driver); `deploy.sh` refuses `install/*.bat` without them. After
+the old driver), and `deploy.sh` refuses `install/*.bat` without them. After
 every deploy, check the installed files' size and date in
 `C:\WINDOWS\SYSTEM` (`rcremote ls 'C:\WINDOWS\SYSTEM\NV50HAL.DLL'`):
 they show the copy happened. One
@@ -883,7 +887,7 @@ iteration:
 
 1. Build and put the files on the transfer disk: `make deploy` with the VM
    off, or `mcopy -o -i "$TRANSFER_MT" <file> ::/NV50/` per file.
-2. Restart the guest (Start, Shut Down, Restart; `vmctl.py keys ctrl-esc`,
+2. Restart the guest (Start, Shut Down, Restart, or `vmctl.py keys ctrl-esc`,
    `u`, `r`, `ret`), or start the VM.
 
 `tools/vm/cycle.sh` does both steps with a graceful shutdown. About 100 s
@@ -891,11 +895,11 @@ to the desktop, instead of a shutdown, a revert to `p2-base` and a
 reinstall. The line is not in snapshot `p2-base`. Remove it (or
 DEVCOPY.BAT) to test what the INF installed. Writing D: while the guest
 runs is safe here only because the guest restarts before it reads D:
-again and never writes to it (5.2). Builds to be compared with each other
+again and does not write to it (5.2). Builds to be compared with each other
 are built in separate git worktrees and deployed over the transfer disk
 (`DEPLOY_OUT`, tools.md).
 
-The first installation of nv50 goes through the INF (5.3 step 6); the
+The first installation of nv50 goes through the INF (5.3 step 6). The
 dynamic VxD loading of development (`CreateFile("\\.\D:\...\NV50CORE.VXD")`,
 toolchain.md) is not used with an installed driver.
 
@@ -908,39 +912,39 @@ reach a running guest on a CD image instead:
     tools/vm/vmctl.py hmp "change ide1-cd1 $PWD/tools.iso"     # "eject ide1-cd1" first to swap
 
 Windows notices the media change, and the files are on F: at once. The CD
-drive is the secondary slave (`ide1-cd1`); `run-win98.sh` adds it empty
+drive is the secondary slave (`ide1-cd1`), and `run-win98.sh` adds it empty
 unless `VM_CD` names an image. `make deploy` also puts the test tools
 into `D:\BENCH` for the next boot.
 
 ### 5.12 Games disk, CD images and sound
 
-- **Games disk**: 5.2. E: in the guest; games install there. Duke Nukem
+- **Games disk**: 5.2. E: in the guest, and games install there. Duke Nukem
   3D's DOS setup runs in a DOS box from E: (2026-11-07).
 - **CD images**: `VM_CD=<iso> tools/vm/run-win98.sh`, or `hmp change`
   (5.11). Only data tracks reach QEMU's IDE CD drive: a game's audio
   tracks are lost (Motorhead's ten, 2026-11-10). A game CD's autorun
-  window opens when the image is inserted; leave it.
+  window opens when the image is inserted. Leave it.
 - **Sound**: `VM_SOUND=sb16` adds QEMU's Sound Blaster 16 (port 220, IRQ
   5, DMA 1/5, DSP 4.05) and an AdLib OPL2 (388), played through the host's
   PulseAudio/PipeWire (`-audiodev pa`). They are ISA devices without Plug
-  and Play, so Windows finds them only through Add New Hardware's search;
-  the driver CABs are in `C:\WINCD`. Unreal Tournament played with sound
+  and Play, so Windows finds them only through Add New Hardware's search,
+  and the driver CABs are in `C:\WINCD`. Unreal Tournament played with sound
   (2026-11-07).
 
 ### 5.13 Keyboard and mouse
 
 | `VM_INPUT` | Devices | For |
 | --- | --- | --- |
-| `tablet` (default) | QEMU's USB tablet plus PS/2 | headless runs. vmctl.py's keys go to the PS/2 keyboard; `hmp mouse_move` / `mouse_button` go to QEMU's active mouse, which is the tablet, for which Windows 98 has no driver: run `vmctl.py hmp "mouse_set 2"` once per VM start (the index is in `hmp "info mice"`) so they reach the PS/2 mouse. Dink Smallwood's menu ignored clicks until then (2026-11-02) |
-| `window` | PS/2 only | `VM_DISPLAY=gtk` with `std` only: click into the window, QEMU grabs keyboard and mouse, Ctrl+Alt+G gives them back. Not with the card passed through: with `-vga none` QEMU has no graphical console, its window shows the parallel port's text console and takes the keys itself (2026-11-02); the script refuses the combination |
-| `evdev` | the host's own keyboard and mouse (QEMU input-linux, `VM_KBD`, `VM_MOUSE`), `grab_all=on,repeat=on` | a person at the host. Both Shift keys switch them between host and guest (`VM_GRAB_TOGGLE`); QEMU's default, both Ctrl keys, needs a keyboard with a right Ctrl |
+| `tablet` (default) | QEMU's USB tablet plus PS/2 | headless runs. vmctl.py's keys go to the PS/2 keyboard, and `hmp mouse_move` / `mouse_button` go to QEMU's active mouse, which is the tablet, for which Windows 98 has no driver: run `vmctl.py hmp "mouse_set 2"` once per VM start (the index is in `hmp "info mice"`) so they reach the PS/2 mouse. Dink Smallwood's menu ignored clicks until then (2026-11-02) |
+| `window` | PS/2 only | `VM_DISPLAY=gtk` with `std` only: click into the window, QEMU grabs keyboard and mouse, Ctrl+Alt+G gives them back. Not with the card passed through: with `-vga none` QEMU has no graphical console, its window shows the parallel port's text console and takes the keys itself (2026-11-02). The script refuses the combination |
+| `evdev` | the host's own keyboard and mouse (QEMU input-linux, `VM_KBD`, `VM_MOUSE`), `grab_all=on,repeat=on` | a person at the host. Both Shift keys switch them between host and guest (`VM_GRAB_TOGGLE`). QEMU's default, both Ctrl keys, needs a keyboard with a right Ctrl |
 
-**An external USB keyboard and mouse** (`VM_NETHID`, default 1; a
+**An external USB keyboard and mouse** (`VM_NETHID`, default 1. A
 device outside this repository, USB id 1209:0001, that the host can
 drive): `run-win98.sh` hands it to the guest's UHCI as QEMU `usb-host`
-by vendor and product, so it comes back after the device re-enumerates;
-the udev rule of `host-setup.sh` step 5 gives the device node to group
-`nvlegacy`. `VM_NETHID=0` leaves it on the host. Verified in the VM
+by vendor and product, so it comes back after the device re-enumerates.
+The udev rule of `host-setup.sh` step 5 gives the device node to group
+`w98nv50`. `VM_NETHID=0` leaves it on the host. Verified in the VM
 (2026-11-14): typing, key combinations, DirectInput keys and mouse, exact
 positioning (with Windows' mouse acceleration off), and the Win98
 startup menu in BIOS boot protocol: its input enters where a hardware
@@ -963,76 +967,75 @@ list, 2026-11-07). Each new QEMU needs a fresh attach.
 
 Headless pointing: QEMU's `mouse_move` is relative, so `vmctl.py click X
 Y` first pushes the pointer into the top-left corner and then moves in
-steps of 5 mickeys, below Windows' acceleration threshold; exact at
+steps of 5 mickeys, below Windows' acceleration threshold. The click is exact at
 1024x768 on the desktop (3DMark2001's dialogs, 2026-11-07). In a game the
 pointer follows the game's own scaling: in Deus Ex's 640x480 menus it
 moves 1.5 pixels per PS/2 mickey from the corner, and `click` overshoots
 (2026-11-10).
 
 **Keys and DirectInput.** QEMU's `sendkey` is a key at the emulated
-keyboard controller, so DirectInput games see it; `vmctl.py hmp "sendkey
+keyboard controller, so DirectInput games see it, and `vmctl.py hmp "sendkey
 down 200"` holds a key for 200 ms. Game menus swallow keys during their
-transition animations. rcagent's `keybd_event` keys do not reach
-DirectInput (the rcagent repository's docs/design.md); its VxD path does.
+transition animations. RCAGENT's input paths for such games: 5.17.
 
-**Ctrl+Alt+Del** opens Windows' Close Program dialog; while it is up
+**Ctrl+Alt+Del** opens Windows' Close Program dialog. While it is up
 Windows 98 freezes ring 3, rcagent included, so only input from outside
 (QEMU's keyboard) can close it (2026-11-13).
 
 ### 5.14 Seeing the screen
 
-With the card passed through, the picture is on the card's own outputs;
-`vmctl.py shot` sees only QEMU's emulated VGA (`std` mode). The ways to
+With the card passed through, the picture is on the card's own outputs,
+and `vmctl.py shot` sees only QEMU's emulated VGA (`std` mode). The ways to
 see it: a capture device on the card's digital output, `fbdump.py`
 (exact pixels from VRAM), rcagent's screenshot (what GDI sees), and a
 monitor (with a webcam for photos).
 
 **A capture device** (a USB capture dongle on a DVI-I port through a
 DVI-to-HDMI cable, a V4L2 device such as `/dev/video0`, 1920x1080 MJPEG
-at 30 fps; the facts below are measured on the reference setup's
+at 30 fps. The facts below are measured on the reference setup's
 device, `docs/reference-setup.md` 5):
 
-- **The stream must be open for the card to see a screen.** The device
+- **The card sees a screen only while the stream is open.** The device
   answers DDC (a 256-byte EDID) and shows up as connected only while its
-  USB stream is open; closed, nouveau sees both DVI-I connectors
+  USB stream is open. Closed, nouveau sees both DVI-I connectors
   disconnected, and the VBIOS, which chooses outputs and modes from the
   EDID at POST and at each VBE mode set, drives the DAC only
   (2026-11-08). With the stream open at POST the VBIOS takes the digital
   output (VBE reports 28 modes in 5120 KB instead of 27 in 7552 KB),
   treats the sink as an HDMI display, and the colours arrive right.
 - **`tools/vm/capd.py` holds the stream open** (the user service
-  `nvlegacy-capd`, installed with `tools/vm/capd-install.sh`, running
-  from login; `journalctl --user -u nvlegacy-capd` shows its clients and
+  `w98nv50-capd`, installed with `tools/vm/capd-install.sh`, running
+  from login, and `journalctl --user -u w98nv50-capd` shows its clients and
   re-plugs). It is the one reader of the device: it writes `latest.jpg`
   and fans the MJPEG frames out on `$CAP_DIR/stream.sock` (default
-  `$XDG_RUNTIME_DIR/nvlegacy-cap`, a tmpfs) to any number of clients,
+  `$XDG_RUNTIME_DIR/w98nv50-cap`, a tmpfs) to any number of clients,
   each of which loses a frame rather than holding up the others (90
   frames in 3.13 s to a test client, 2026-11-15). It checks the frames'
   size: after one host boot the dongle delivered 640x480 for the whole
   session although ffmpeg asked for 1920x1080 (the same JPEG tables as
   before: capview's window showed the upscaled small frames as heavy
-  compression); killing the reader gave 1920x1080 at once (2026-11-17).
+  compression). Killing the reader gave 1920x1080 at once (2026-11-17).
   capd restarts a reader whose frames stay at another size for 2 s, at
   most three times in a row, and logs every change of size. To free the
-  device for another program: `systemctl --user stop nvlegacy-capd`.
-  **Never open the device with a second reader** while capd runs: the
-  device takes one reader at a time.
+  device for another program: `systemctl --user stop w98nv50-capd`.
+  **Leave the device to capd** while it runs. The device takes one
+  reader at a time.
 - **`tools/vm/capview.sh`** is a window on capd's stream, to open and
-  close at will; without capd it reads the device itself (start it before
-  the VM then) and keeps `$CAP_DIR/latest.jpg` current; `--no-window`
-  keeps only the file (for benchmarks, 5.19; with capd running it does
-  nothing); `--swap` puts swapped colour planes back in the window.
+  close at will. Without capd it reads the device itself (start it before
+  the VM then) and keeps `$CAP_DIR/latest.jpg` current. Its `--no-window`
+  keeps only the file (for benchmarks, 5.19. With capd running it does
+  nothing), and its `--swap` puts swapped colour planes back in the window.
 - **Re-plugging the dongle ends the reader.** `/dev/video0` is created
-  anew; a reader without capd exits, and the card's PC then boots with
+  anew. A reader without capd exits, and the card's PC then boots with
   that port empty ("no screen found", 2026-11-15). capd reads again
-  after a re-plug; capview's window closes when its reader ends (ffplay
+  after a re-plug. The capview window closes when its reader ends (ffplay
   `-autoexit`), and when the reader ended with "No such device" the
   script waits for the device and starts again (that path not yet seen
   run). After any re-plug: is a
   reader running (`fuser /dev/video0`, a fresh `latest.jpg`), then
   restart the card's machine, which reads the EDID at POST.
 - **Latency**: the frames go to ffplay in NUT, undecoded, with their
-  capture timestamps; a raw MJPEG pipe made ffplay play at its default
+  capture timestamps. A raw MJPEG pipe made ffplay play at its default
   25 fps against the dongle's 30, the pipe filled and the picture lagged
   about 0.9 s behind a mouse move the guest drew within 36 ms
   (2026-11-08). `-sync ext -framedrop` lets ffplay drop late frames.
@@ -1041,7 +1044,7 @@ device, `docs/reference-setup.md` 5):
   from the device.
 - **No signal for up to a second after opening**: the dongle sends its
   own "no signal" picture (flat grey 7, purple after the plane swap) even
-  with the GTS 250 sending; 25 frames were too few, 35 enough, and
+  with the GTS 250 sending. Skipping 25 frames was too few, 35 enough, and
   sometimes the picture is there at once (2026-11-06). capshot skips 60
   frames by default (`--skip N`) and exits 3 when the frame is still the
   no-signal picture.
@@ -1049,7 +1052,7 @@ device, `docs/reference-setup.md` 5):
   DVI output carries no AVI InfoFrame and the dongle decodes the RGB as
   YCbCr: black arrives as RGB (0, 133, 0). The JPEG planes are the
   original channels, Y = G, Cb = B, Cr = R (R and B at half horizontal
-  resolution, 4:2:2); the dongle has no colour-space control (v4l2 offers
+  resolution, 4:2:2). The dongle has no colour-space control (v4l2 offers
   brightness, contrast, saturation, hue only) (2026-11-06). capshot.py
   puts the planes back only when the frame is not real YCbCr: when more
   than a tenth of its samples convert to RGB outside 0..255 (swapped
@@ -1062,9 +1065,9 @@ device, `docs/reference-setup.md` 5):
 - **Limits of the picture**: the dongle's chroma processing smears
   single-pixel columns (the I-beam's 2-pixel stem reads grey 6c instead
   of 61), so thin features cannot be checked pixel-exact with it
-  (2026-11-08); and a pure black
+  (2026-11-08), and a pure black
   border region of certain widths around a scaled picture makes it show
-  "no signal" (the driver's border colour is 0x010101 for that reason;
+  "no signal" (the driver's border colour is 0x010101 for that reason,
   `docs/hw/display.md`). Frames are scaled to 1080 lines and
   JPEG-compressed: pixel tests and `fbdump.py` are the evidence, captures
   the overview.
@@ -1081,19 +1084,18 @@ device, `docs/reference-setup.md` 5):
 
 **When the capture device sits on another machine's card** (a bare-metal
 PC's), `capshot.py` and capd show that machine's picture, not the VM's:
-for the VM use rcagent's screenshot (`rcremote.py shot out.png`: GDI's
+for the VM use RCAGENT's screenshot (`rcremote.py shot out.png`: GDI's
 BitBlt of the desktop, which holds what the OpenGL ICD copied into it
-too; served only between the agent's other commands, so not while a
-`run --wait` is under way) or `fbdump.py`. `dosbox-rt.sh`'s picture
+too, 5.17) or `fbdump.py`. `dosbox-rt.sh`'s picture
 check then judges the other machine's screen (2026-11-16).
 
 **An analog monitor** (through a DVI-I-to-VGA adapter) is for people's
 eyes and a webcam. A monitor that answers DDC with an EDID is found on
-its connector; one that answers without an EDID is forced on under
+its connector. One that answers without an EDID is forced on under
 nouveau with `echo on > /sys/class/drm/card1-DVI-I-1/status`
 (2026-11-01). The very first native DAC run after plugging one in showed
 no signal and could not be reproduced (most likely the monitor's input
-scan or deep standby; 2026-11-08).
+scan or deep standby, 2026-11-08).
 
 **Exact pixels from VRAM**: `tools/vm/fbdump.py ADDR W H PITCH BPP
 out.png` reads a surface through the guest's page tables with QEMU's
@@ -1113,7 +1115,7 @@ after a USB reset) and skips 60 frames (about 2 s) for the autofocus: a
 sharpness measure over DOS-box text gave 121 after 3 frames, 178 after
 15, about 210 after 30, 302-307 after 60 or 90, and at most 190 with any
 fixed focus (2026-11-02). For timing questions the webcam can record
-video (30 fps, 33 ms exposure: `ddtest latch`, 2026-11-02); watch the
+video (30 fps, 33 ms exposure: `ddtest latch`, 2026-11-02). Watch the
 host's disk space.
 
 ### 5.15 The QEMU monitor as a debugger
@@ -1122,16 +1124,16 @@ The HMP socket (`$MON`, `vmctl.py hmp ...`) is the main window into a hung
 or misbehaving guest:
 
 - `info registers`: where the guest CPU is (VMM looping, HLT in the APM
-  BIOS, a ring-0 page-fault loop with constant CR2);
+  BIOS, a ring-0 page-fault loop with constant CR2).
 - `xp /Nx <addr>`: physical memory, including the card's BAR0 while
-  Windows runs; polled every ~2.6 ms it traced the VBIOS's EVO takeover
+  Windows runs. Polled every ~2.6 ms it traced the VBIOS's EVO takeover
   during a DOS-box switch (2026-11-08), and every 20 s the fan registers
-  (2026-11-06);
-- `x /Nx <addr>`: guest linear memory (e.g. an import slot of the HAL);
-  scanning guest RAM found exception contexts after faults (2026-11-03);
-- `memsave`, `stop`, `cont`: `fbdump.py`'s mechanism;
-- `system_reset`: the only way out of some hangs; it resets the card too
-  (4.4);
+  (2026-11-06).
+- `x /Nx <addr>`: guest linear memory (e.g. an import slot of the HAL).
+  Scanning guest RAM found exception contexts after faults (2026-11-03).
+- `memsave`, `stop`, `cont`: `fbdump.py`'s mechanism.
+- `system_reset`: the only way out of some hangs. It resets the card too
+  (4.4).
 - `sendkey`, `mouse_move`, `mouse_button`, `mouse_set`, `info mice`,
   `change`/`eject`, `object_add`/`object_del`: input, media, devices.
 
@@ -1145,7 +1147,7 @@ only: the stub can read and write all guest memory).
     tools/vm/w9xreg.py SYSTEM.DAT 'class\display'
 
 `vmget.sh` copies files off C: from a raw copy of the qcow2 (`qemu-img
-convert -U`, then mtools at the 1 MiB offset); it works while the VM runs,
+convert -U`, then mtools at the 1 MiB offset). It works while the VM runs,
 but a running guest's write cache is not on disk, so a file written in
 this boot (a BOOTLOG.TXT after its first few KB) is garbage: shut the
 guest down first. `w9xreg.py` prints the keys of a Windows 9x registry
@@ -1161,7 +1163,7 @@ between two takes: what Windows writes around a boot. For display drivers:
 the current `BitsPerPixel` and `Resolution`. In 16 colours Windows uses
 `vga.drv` (the INF's `MODES\4\640,480` entry), not the installed driver,
 and Display Properties then offers only the depths vga.drv allows (16,
-256, High Color; True Color only under nv50.drv).
+256, High Color, and True Color only under nv50.drv).
 
 **Windows on vga.drv after a failed display start**: when Windows stays
 there and how the driver puts its mode back once are in
@@ -1171,57 +1173,123 @@ or merge `install/nv50mode.reg`. Mode lists newer
 than the installed INF can be added to the `Class\Display\NNNN\MODES` key with
 regedit (1920x1080 and 1920x1200, 2026-11-08).
 
-**Driver settings persist** in `HKLM\Software\nvlegacy\nv50` across boots
-(the VxD loads them; 12 boots in a row on 2026-11-13). ddtest and
+**Driver settings persist** in `HKLM\Software\W98NV50\nv50` across boots
+(the VxD loads them, 12 boots in a row on 2026-11-13). ddtest and
 d3d8test set vsync and frame-limit cases through the VxD, which stores
 them, and put the settings back only when they reach their end, so a run
 cut short leaves a case's value behind: check `nvset` before a benchmark.
 
-### 5.17 Network, SMB and the remote agent
+### 5.17 Network, SMB and remote control with RCAGENT
 
-The guest has a PCnet card on QEMU's user network (slirp; Windows 98's
-built-in AMD PCnet driver). The host is 10.0.2.2 as the guest sees it;
-the host cannot reach the guest except through a `hostfwd`.
+The guest has a PCnet card on QEMU's user network (slirp, Windows 98's
+built-in AMD PCnet driver). The host is 10.0.2.2 as the guest sees it.
+The host cannot reach the guest except through a `hostfwd`.
 
-- **rcagent in the VM** (its own repository, found at `$RCAGENT_DIR`,
-  default `../rcagent` next to this one; tools.md "Remote control"):
-  `VM_AGENT_PORT=9898 tools/vm/run-win98.sh` forwards `127.0.0.1:9898` to
-  the guest's TCP 9898. Install it once in the guest: `make win98` puts
-  the rcagent repository's build on `D:\BENCH` when there is one, the
-  token goes to `C:\RCAGENT.KEY` (the host's copy is
-  `~/.config/rcagent/rcagent.key`, the client's default), then
-  `D:\BENCH\RCAGENT.EXE /install /allow 10.0.2.2` (it copies itself and
-  `RCINPUT.VXD` to `C:\RCAGENT` and registers under RunServices). Then
-  `tools/remote/rcremote.py --host 127.0.0.1 --port 9898 ping`. Verified
-  in the VM with the agent's earlier name, nvagent (2026-11-10): ping,
-  screensize, ls, put, get (141 KB), run with `--wait` and the exit
-  code, typing into Notepad, clicks landing on the pixel, GDI
-  screenshots, `/install` and a reboot (the agent answered again 20 s
-  after it); the reference VM moved to rcagent 1.1.0 on 2026-11-29
-  (reference-setup.md section 3). `run --capture` goes through
-  `COMMAND.COM`, a DOS box: in the VM it can meet the VBIOS crash of
-  docs/open-points.md, so the VM's scripts start programs directly.
-  Protocol, security and the input VxD: the rcagent repository's
-  docs/usage.md, docs/protocol.md, docs/design.md, and tools.md.
-- **The SMB share** (`\\10.0.2.4\qemu`, the `$DEPLOY` directory):
-  `run-win98.sh` adds `smb=` when Samba is installed, but the guest side
-  (network client, mapping the share) is not set up; the transfer disk,
-  CD images and rcagent are the paths in use. Windows 98 needs SMB1 with
-  LANMAN/NTLM authentication, which current Samba disables (`server min
-  protocol = NT1`, `lanman auth = yes`, `ntlm auth = yes`, `client min
-  protocol = NT1`), and QEMU's built-in `smb=` cannot enable it; the way
-  would be an smbd of our own with its own smb.conf through `-netdev
-  user,guestfwd=tcp:10.0.2.4:139-cmd:smbd ...` (docs/open-points.md).
+**The SMB share** (`\\10.0.2.4\qemu`, the `$DEPLOY` directory):
+`run-win98.sh` adds `smb=` when Samba is installed, but the guest side
+(network client, mapping the share) is not set up. The transfer disk,
+CD images and RCAGENT are the paths in use. Windows 98 needs SMB1 with
+LANMAN/NTLM authentication, which current Samba disables (`server min
+protocol = NT1`, `lanman auth = yes`, `ntlm auth = yes`, `client min
+protocol = NT1`), and QEMU's built-in `smb=` cannot enable it. The way
+would be an smbd of our own with its own smb.conf through `-netdev
+user,guestfwd=tcp:10.0.2.4:139-cmd:smbd ...` (docs/open-points.md).
+
+**RCAGENT** is a remote-control tool for Windows 98 machines with its
+own repository, [github.com/oblakhh/RCAGENT](https://github.com/oblakhh/RCAGENT):
+an agent on the Windows 98 machine (`rcagent.exe`), an optional input
+VxD (`rcinput.vxd`) and a host client (`rcremote.py`). Everything about
+the tool itself is documented there: building it or getting a release,
+installing the agent, the token, every verb and exit code
+([docs/usage.md](https://github.com/oblakhh/RCAGENT/blob/main/docs/usage.md)),
+the wire protocol, security, how the input VxD works and the limits
+([docs/design.md](https://github.com/oblakhh/RCAGENT/blob/main/docs/design.md)).
+It is a test tool, not part of the driver and not in the kit. A user
+installs it only for a test session a developer asks for, and only on
+a private LAN, since it sends everything in clear text. What follows is how this project uses
+it.
+
+**What it does here.** It drives the reference VM and the test PC from
+the host with nobody at the keyboard. The VM scripts start test
+programs and wait for them through it (`glrun.sh`, `nvreg.sh`,
+`run3dm.sh`, `dosbox-rt.sh`, `gl-dosbox.sh`, `poststate.py`, with
+`cycle.sh` forwarding its port), `tools/remote/winupdate.sh` puts a new build on a
+PC and restarts the PC into it, and `put`, `get` and `shot` move test
+programs in and logs (`C:\NVLOG.TXT`, a game's own log) and screenshots
+out. tools.md "Remote control" lists the scripts.
+
+**Setting it up for this repository:**
+
+1. Clone the RCAGENT repository and build it there with its `make`
+   (MinGW and Open Watcom, as here). This repository finds the clone at
+   `$RCAGENT_DIR`, default `../rcagent` next to this repository (a
+   relative path counts from this repository's root). Set
+   `RCAGENT_DIR` to the clone when working from a git worktree.
+2. Make a token file on the host as RCAGENT's docs/usage.md "Install"
+   says. The client's default token file serves the VM. A test PC gets
+   a token file of its own, passed with `--key`.
+3. `make win98` copies the agent's build (`rcagent.exe`, its `.reg`
+   files, `rcinput.vxd`) into `install/out/bench` and so onto the VM's
+   `D:\BENCH` (`tools/vm/package.sh`). In the guest, once: the token as
+   `C:\RCAGENT.KEY`, then `D:\BENCH\RCAGENT.EXE /install /allow
+   10.0.2.2` (the guest sees the host as 10.0.2.2).
+4. The VM forwards the host's `127.0.0.1:$AGENT_PORT` to the agent's TCP
+   9898 when `VM_AGENT_PORT` is set (`AGENT_PORT` in vm.conf, default
+   9898, and `cycle.sh` sets it). Check:
+   `tools/remote/rcremote.py --host 127.0.0.1 --port 9898 ping`.
+5. A test PC gets the agent from the RCAGENT build or release with
+   `RCAGENT.EXE /install /allow <the host's IP>` and the token in
+   `C:\RCAGENT.KEY`, on a private LAN only (the agent's traffic is clear
+   text). Then `tools/remote/rcremote.py --host <PC> --key <token file>
+   ping`.
+
+Every script calls the client through the shim
+`tools/remote/rcremote.py`, which runs `$RCAGENT_DIR/host/rcremote.py`
+with the same arguments ([tools/remote/README.md](../tools/remote/README.md)).
+The reference VM's and the test PC's installs are in
+[reference-setup.md](reference-setup.md) sections 3 and 4.
+
+**Rules for driver tests.**
+
+- **No `COMMAND.COM` in the VM**: no `run --shell` and no `run
+  --capture`. Both run the command through `COMMAND.COM`, a DOS box, and
+  DOS boxes in the VM can crash inside the VBIOS image and leave the
+  guest at a blue screen until a reset (docs/open-points.md "Tools,
+  tests and environment", the crashes inside the VBIOS image). Start the program itself with
+  `run --wait` and read its result from `$DEBUGCON`, `$SERIAL` or its
+  log file. The DOS box tests (`dosbox-rt.sh`, `gl-dosbox.sh`) start
+  `command.com` on purpose, as the thing under test.
+- **Input for DirectInput and full-screen DOS boxes** goes through the
+  input VxD (`--vxd`) or QEMU's `sendkey`, not through the agent's
+  default `keybd_event` path, which reaches only window messages
+  (docs/ddi/runtime.md section 14). The VxD's mouse needs VMOUSE, which
+  the VM has and the test PC has not (reference-setup.md section 4).
+- **"Restart in MS-DOS mode" can cut the agent off**: after `win` at
+  the prompt the test PC's network driver did not come back and the
+  agent did not answer (the test PC, 2026-12-05). A
+  test through that mode needs someone at the keyboard.
+- **Pictures of full-screen programs** come from the capture device or
+  `fbdump.py` (5.14). The agent's `shot` is what GDI sees.
+- **One request at a time.** While a `run --wait` or a `wait` is under
+  way the agent serves nothing else, screenshots included: give keys
+  through `vmctl.py` meanwhile, or start the program without `--wait`.
+- **Ending a program**: through its own menu where it has one. `kill`
+  posts WM_CLOSE first and puts the desktop's mode back after a
+  terminate (`--keep-mode` leaves it), which hides what a terminated
+  DirectDraw program leaves to the driver (docs/ddi/runtime.md
+  section 2). A program terminated in the middle of file I/O can freeze
+  the guest (5.2), and a console program left running hidden holds up
+  Windows' shutdown (5.9).
 
 ### 5.18 What the VM costs: speed and clocks
 
 - **Set the guest's IDE disks to DMA**: Device Manager > Disk drives >
-  each disk > Settings > DMA, restart; a new guest install needs it set
+  each disk > Settings > DMA, restart. A new guest install needs it set
   again. In PIO mode installing 3DMark2000 wrote about 1 MB a minute
   (`rep outsw` to port 0x1F0), and Deus Ex's copy of a loaded save (8 MB
   into `Save\Current`) looked like a hang (docs/compat.md). With DMA an
-  8 MB `nvremote put` takes 0.67 s to C: and 0.69 s to E: (about
-  13 MB/s, the agent's network path included; Windows' write-behind may
+  8 MB `rcremote put` takes 0.67 s to C: and 0.69 s to E: (about
+  13 MB/s, the agent's network path included. Windows' write-behind may
   hide part of the disk time) (2026-11-18).
 - **Guest clocks run slow under load.** On an idle guest QPC,
   `timeGetTime` and `GetTickCount` agree (3001 ms by QPC, 3002 by the
@@ -1231,22 +1299,22 @@ the host cannot reach the guest except through a `hostfwd`.
   frame counter showed 62 at 60 Hz (2026-11-02). Rates are judged on the
   line counter or the host's clock, not on guest time alone.
 - **CPU reads of VRAM through BAR1 are slow under VFIO**: about 3 MB/s,
-  about 1.3 us per 32-bit read; writes go at about 100 MB/s uncached and
+  about 1.3 us per 32-bit read. Writes go at about 100 MB/s uncached and
   about 2.9 GB/s with write-combining (2026-11-02, docs/hw/).
 - **Trapped I/O**: every VGA port access is a VM exit. The VBIOS clears
   the screen through the banked 64 KB VGA window with `rep stosw`, and a
   1600x1200x32 VBE mode set took about a minute that way (nv50.drv sets
-  the keep-memory bit, 2026-11-01); a 256-entry palette through the DAC
-  ports took 8.4 ms (768 trapped OUTs; 0.45 ms through the VxD,
-  2026-11-02); VBE 4F07 with BL=0x80 takes 32 ms a call; a register read
+  the keep-memory bit, 2026-11-01). A 256-entry palette through the DAC
+  ports took 8.4 ms (768 trapped OUTs, and 0.45 ms through the VxD,
+  2026-11-02). VBE 4F07 with BL=0x80 takes 32 ms a call, a register read
   through the VxD (REG_PEEK) 1.35 us.
 - **MTRRs**: Windows 98's MTRR.VXD answers STATUS_NOT_SUPPORTED
   (c00000bb) in the VM, so the VxD sets write-combining for BAR1 through
   the PAT (2026-11-02, docs/hw/). Why it refuses is not understood
   (docs/open-points.md).
-- **The card runs at the VBIOS's boot clocks** (core 399.6, shader 810,
-  memory 399.6 MHz) under every driver of this project; nothing reclocks
-  (2026-11-09, docs/hw/). Benchmark numbers are relative to that.
+- **The card runs at the VBIOS's boot clocks** (`docs/hw/card.md`
+  "Clocks") under every driver of this project: nothing reclocks
+  (2026-11-09). Benchmark numbers are relative to that.
 - **A clock read from ring 3 is a PIT read.** Windows 98's
   `GetTickCount` ends in VMM's timer code, which latches and reads the
   PIT (ports 0x43, 0x40), each access a VM exit: about 14 us a call
@@ -1255,7 +1323,7 @@ the host cannot reach the guest except through a `hostfwd`.
   `eipsample.py`, 2026-11-16). Quake III, Quake 2 and Unreal Tournament
   436 spend 17, 25 and 6 % of their profiles in a second PIT routine of
   VMM's (their own clocks, by all appearance). A driver that reads the
-  clock per draw or per batch pays it many times a frame here; on a PC a
+  clock per draw or per batch pays it many times a frame here. On a PC a
   PIT access is an ISA cycle of about a microsecond (not measured on the
   test PC).
 - **One vCPU.** QEMU sits at 100 % of a host core under load, with about
@@ -1266,27 +1334,29 @@ the host cannot reach the guest except through a `hostfwd`.
 
 Anything else running on the host moves the guest's benchmark scores:
 the game tests of 3DMark2001 SE are CPU-bound in the single-vCPU guest and
-partly GPU-paced, so they move with host load; fill rate, polygon and
+partly GPU-paced, so they move with host load. Fill rate, polygon and
 shader tests do not. Measured with one build on the reference host
 (2026-11-10): 21755 3DMarks with a capture window's ffplay (about 45 %
 of a core) and a remote desktop running, all four cores at the all-core
-turbo; 22969 with `capview.sh --no-window`, no remote desktop, the host
+turbo, and 22969 with `capview.sh --no-window`, no remote desktop, the host
 58 % idle. The high-detail game tests gained most (Lobby high +12 %,
 Dragothic high +7 %, Car Chase high +8 %), the low-detail ones 0-4 %,
 Nature 0. So, for any comparison:
 
 - close every capview window (ffplay alone decodes 1080p30 MJPEG on a
-  second core); the stream stays open in capd, which only copies frames
-  (without capd: `capview.sh --no-window`);
+  second core): the stream stays open in capd, which only copies frames
+  (without capd: `capview.sh --no-window`),
 - log out of any remote desktop, build nothing on the host, and record
-  `top` during the game tests;
-- compare builds back to back in one session, not against old numbers;
+  `top` during the game tests,
+- `/proc/loadavg` below 0.5, noted with the results,
+- compare builds back to back in one session on one boot, not against
+  old numbers: three runs each and then the old build again,
 - check `nvset` first (vsync and frame limit persist, 5.16).
 
 The gates' vsync timing checks need the same quiet host: with `make`,
 `make test` and `make win98` of another tree running on the host (four
 jobs), `gates.sh` failed 16 ddtest checks (WaitForVerticalBlank, flip
-rates per refresh) and 3 d3d8test present rates; the same build passed
+rates per refresh) and 3 d3d8test present rates. The same build passed
 both programs with the builds done (2026-11-15).
 
 Benchmark procedures and results: testing.md 4.3.
@@ -1295,7 +1365,7 @@ Benchmark procedures and results: testing.md 4.3.
 
 Traces, logs and captures of a session (mmiotraces, stress logs,
 debugcon/serial logs of a run, capture PNGs, fbdump frames) are kept
-outside the repository, in a traces directory and under `$VM_DIR`; the
+outside the repository, in a traces directory and under `$VM_DIR`. The
 docs summarise them and cite them by date. Raw mmiotraces are large: what
 is committed goes to `ref/dumps/` converted or compressed (`ref/README.md`).
 
@@ -1303,9 +1373,9 @@ is committed goes to `ref/dumps/` converted or compressed (`ref/README.md`).
 
 Wine's ddraw and d3d8 tests cross-compile with MinGW, but several call
 APIs Windows 98 lacks, mostly Unicode variants. Build them with `UNICODE`
-off and stub what remains; if that is not enough, run them under KernelEx
-in a second, clearly labelled VM image, never in the driver-test image,
-since KernelEx patches system DLLs. Not done yet (docs/open-points.md).
+off and stub what remains. If that is not enough, run them under KernelEx
+in a second, clearly labelled VM image, not in the driver-test image,
+since KernelEx patches system DLLs. Not done (docs/open-points.md).
 
 ### 5.22 Tracing the card's trapped accesses
 
@@ -1346,41 +1416,35 @@ Optional, and where the driver meets real hardware: a PC with a PCIe x16
 slot for the card, a CPU with SSE2 and Windows 98 SE on its own disk (a
 second disk, or a disk image you can restore). The project's test PC and
 what it took to get PCI cards working on its board are in
-[reference-setup.md](reference-setup.md) and `install/BAREMETAL.md`
+[reference-setup.md](reference-setup.md) and `INSTALL.md`
 section 2.
 
 - **The kit**: `make baremetal` (build.md) makes
-  `install/out/baremetal/NVLEGACY/` and a zip; `install/BAREMETAL.md`,
-  shipped as `GUIDE.TXT`, covers the backup, the BIOS settings (Init
+  `install/out/baremetal/W98NV50/` and a zip. The guide `INSTALL.md`,
+  shipped as `INSTALL.TXT`, covers the backup, the BIOS settings (Init
   Display First: PEG, the onboard graphics off, SATA mode unchanged, COM1
   either way, legacy USB keyboard on, no suspend to RAM), the
   installation through the INF, the first start, the log, the way back
   to VGA, and updates through `INSTALL.BAT` from the DOS prompt.
 - **The log** on a PC lives in the VxD's ring (`LogTo` automatic: port
-  0xE9 does not read back 0xE9 there); `NVLOG.EXE` writes it to `C:\NVLOG.TXT`, and
+  0xE9 does not read back 0xE9 there). The tool `NVLOG.EXE` writes it to `C:\NVLOG.TXT`, and
   `NVLOG /follow` from the StartUp folder keeps it through a hang
   (`C:\NVLOG.1` after the restart). `LOGCOM1.REG` (`LogTo` 7) adds COM1
   for a null-modem cable: 115200 baud, 8N1, no flow control, e.g.
-  `picocom -b 115200 /dev/ttyUSB0 | tee nv50.log` on the host; hardware:
+  `picocom -b 115200 /dev/ttyUSB0 | tee nv50.log` on the host. Hardware:
   a COM port (or header bracket) on the PC, a USB-to-serial adapter on
   the host and a null-modem cable. The null-modem link is untried
   (docs/open-points.md).
-- **Remote control over the LAN**: rcagent, from its own repository, not
-  in the kit: `RCAGENT.EXE /install /allow <host IP>` with the token in
-  `C:\RCAGENT.KEY` and `RCINPUT.VXD` next to it for DirectInput games;
-  `tools/remote/rcremote.py --host <PC> --key <token file>` (the shim)
-  from the host (the rcagent repository's docs/usage.md). Where the
-  PC's mouse VxD is the plain VMD rather than VMOUSE (the test PC,
-  reference-setup.md section 4), only the VxD's keys work and its mouse
-  input falls back to `mouse_event`. LAN only,
-  clear text. The BIOS, the F8 menu and DOS need hands, or a USB
-  keyboard the host drives (5.13). New driver files go in through
-  `tools/remote/winupdate.sh` (WININIT.INI's `[rename]` and a restart;
+- **Remote control over the LAN**: RCAGENT, not in the kit, set up and
+  used as 5.17 says (step 5 for a PC). Input that RCAGENT cannot give,
+  the BIOS, the F8 menu and DOS, needs hands or a USB keyboard the host
+  drives (5.13). New driver files go in through
+  `tools/remote/winupdate.sh` (WININIT.INI's `[rename]` and a restart,
   tools.md).
 - **Seeing its screen**: the capture device on the PC's card (5.14),
-  `rcremote shot` for what GDI sees; full-screen programs need the
+  `rcremote shot` for what GDI sees. Full-screen programs need the
   capture device or a camera.
-- **What differs from the VM**: install/BAREMETAL.md section 10 lists
+- **What differs from the VM**: INSTALL.md section 10 lists
   the places where trouble on another PC is most likely: the card
   POSTed by the board's BIOS and the VBIOS's output choice there,
   write-combining through MTRRs or PAT on that CPU, more memory than the

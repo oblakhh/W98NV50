@@ -4,14 +4,10 @@ This document describes the board as a whole: its PCI identity and BARs,
 the VBIOS (tables, init scripts, the VRAM it owns, the state it leaves),
 POST and reset behaviour, clocks, thermal and fan control, MMIO quirks
 and CPU write-combining. It is for anyone who touches the card below the
-engines; the display, the 2D and 3D engines and the core bring-up have
+engines. The display, the 2D and 3D engines and the core bring-up have
 their own documents (`README.md` in this directory lists them). Every
-number was read on the card, with the method and date after it; "(log
-DATE)" points at the dated entry in `docs/hw/history.md`.
-
-Contents: Identity · Board variants · The VBIOS · POST and reset
-behaviour · Clocks · Thermal and fan · MMIO quirks · BAR1 write-combining
-· nouveau reference material · Not understood
+number was read on the card, with the method and date after it, and
+"(log DATE)" points at the dated entry in `docs/hw/history.md`.
 
 ## Identity
 
@@ -19,12 +15,12 @@ behaviour · Clocks · Thermal and fan · MMIO quirks · BAR1 write-combining
 | --- | --- | --- |
 | PCI ID | `10de:0615` rev a2 | `lspci -nnk`, 2026-11-01 |
 | Subsystem | MSI `1462:1543` | `lspci`, VBIOS PCIR, 2026-11-01 |
-| Functions | one; no HDMI audio function | `lspci`, 2026-11-01 |
+| Functions | one, no HDMI audio function | `lspci`, 2026-11-01 |
 | PMC_ID (BOOT0, 0x0) | `092a80a2`: chipset 0x92. The G92b reports 0x92, so the NV92 context program applies (`docs/hw/ctxprog.md`) | `nvapeek` under nouveau, `nv50tool info` over VFIO, the VxD's GET_INFO, 2026-11-01 |
-| HWUNITS (0x1540) | `f30f00ff`: `(live ^ 0x030f00ff) & 0x03ff03ff == 0`, so the committed context program's unit mask matches; bits 28-31 (UNK28, UNK29, VDEC, UNK31) are set and outside the generator's mask | `nvapeek`, 2026-11-01; `nv50_core_check` reads it before any write |
-| VRAM | 1 GiB GDDR3, 256-bit bus. PFB_MEM_AMOUNT 0x10020c = `40000000`; `nv50tool info` reports 1024 MB, 1022 MB usable | nouveau boot log, `nvapeek`, `nv50tool info`, 2026-11-01 |
+| HWUNITS (0x1540) | `f30f00ff`: `(live ^ 0x030f00ff) & 0x03ff03ff == 0`, so the committed context program's unit mask matches. Bits 28-31 (UNK28, UNK29, VDEC, UNK31) are set and outside the generator's mask | `nvapeek`, 2026-11-01, and `nv50_core_check` reads it before any write |
+| VRAM | 1 GiB GDDR3, 256-bit bus. PFB_MEM_AMOUNT 0x10020c = `40000000`, and `nv50tool info` reports 1024 MB, 1022 MB usable | nouveau boot log, `nvapeek`, `nv50tool info`, 2026-11-01 |
 | PFB config after POST | 0x100200 = `01001000`, 0x100204 = `01559000` | `nvapeek`, `nv50tool info`, 2026-11-01 |
-| Tag RAM (compression) | NV_PFB_COMP_MAX_TAG 0x100320 = `0xfbf`: 4032 cells, one per 64 KiB page in SINGLE mode, 252 MiB of compressible VRAM. Set by the hardware/VBIOS; nouveau reads it and never writes it, nothing to initialise | ref/dumps after-3d and nouveau-fan dumps; `core/comptag.c` log line, 2026-11-10 |
+| Tag RAM (compression) | NV_PFB_COMP_MAX_TAG 0x100320 = `0xfbf`: 4032 cells, one per 64 KiB page in SINGLE mode, 252 MiB of compressible VRAM. Set by the hardware/VBIOS, read and never written by nouveau, nothing to initialise | ref/dumps after-3d and nouveau-fan dumps, `core/comptag.c` log line, 2026-11-10 |
 | Reference clock | crystal 27 MHz (strap 0x101000 = `9f42949a`) | `nv50tool clocks`, 2026-11-09 |
 
 ### PCI resources
@@ -37,15 +33,15 @@ behaviour · Clocks · Thermal and fan · MMIO quirks · BAR1 write-combining
 | BAR5 | 128 B | I/O | `e000` | |
 | Expansion ROM | 128 KiB | | | |
 
-(`lspci -vv`, 2026-11-01; the guest addresses from nv50core.vxd's PCI scan,
+(`lspci -vv`, 2026-11-01. The guest addresses from nv50core.vxd's PCI scan,
 command register `0107`, interrupt line 11, 2026-11-01.) The VxD maps
-BAR0, BAR1 and BAR3 with `_MapPhysToLinear`; three load/unload cycles get
+BAR0, BAR1 and BAR3 with `_MapPhysToLinear`. Three load/unload cycles get
 the same linear addresses.
 
 ### Under VFIO
 
 - On the reference host the card is the only endpoint in its IOMMU group
-  (group 2 = {root port 00:01.0, 01:00.0}; `/sys/kernel/iommu_groups`,
+  (group 2 = {root port 00:01.0, 01:00.0}, `/sys/kernel/iommu_groups`,
   2026-11-01).
 - `reset_method` offers `bus` only: no FLR, as expected for a G92
   (2026-11-01). What a bus reset does: "POST and reset behaviour" below.
@@ -53,7 +49,7 @@ the same linear addresses.
   on 01:00.0, 2026-11-01).
 - Interrupts are INTx (PCI 0x3C). In the VM VPICD virtualizes IRQ 11 as
   shareable and the VxD's handler claims it only when PMC_INTR shows a
-  source (2026-11-02; `docs/hw/bringup.md` "Interrupts").
+  source (2026-11-02, `docs/hw/bringup.md` "Interrupts").
 
 ### PMC_ENABLE (0x200) in the states seen
 
@@ -61,12 +57,12 @@ the same linear addresses.
 | --- | --- | --- |
 | Never POSTed since power-on (UEFI host, nothing loaded) | `40030000` | `nv50tool info`, 2026-11-01 |
 | After the VBIOS's own POST (option ROM in the VM, or the host's CSM) | `c0110111` | `nv50tool info`, VxD REG_PEEK, 2026-11-01 |
-| nouveau running; also ours after `nv50_core_init` | `dff3d113` | `nvapeek`, `nv50tool init`, 2026-11-01 |
+| nouveau running, also ours after `nv50_core_init` | `dff3d113` | `nvapeek`, `nv50tool init`, 2026-11-01 |
 
 ## Board variants
 
 Two MSI GTS 250 1 GB boards run this driver. **Card A** sits in the test
-PC (the bare-metal PC, `install/BAREMETAL.md`); every measurement in these
+PC (the bare-metal PC, `INSTALL.md`). Every measurement in these
 documents dated before 2026-11-14 comes from it, taken in the reference
 host. **Card B** is the reference host's card since 2026-11-14. Same chip
 and board ID, a different VBIOS build and a different memory setup:
@@ -78,7 +74,7 @@ and board ID, a different VBIOS build and a different memory setup:
 | BARs, ROM BAR | 16 / 256 / 32 MiB, I/O 128 B, ROM 128 KiB | same | `lspci -vv` |
 | BOOT0, HWUNITS 0x1540, VRAM 0x10020c | `092a80a2`, `f30f00ff`, `40000000` | same | `nv50tool info`, `peek` |
 | Strap 0x101000 | `9f42949a` (ramcfg group 6 of 8) | same | `nv50tool clocks`, `bios-trace` |
-| Boot clocks, PLL registers | core 399.6, shader 810, memory 399.6 MHz; c040 `2c801c33`, mpll `90596400`/`00002505` | same, register for register | `nv50tool clocks` |
+| Boot clocks, PLL registers | core 399.6, shader 810, memory 399.6 MHz. Registers: c040 `2c801c33`, mpll `90596400`/`00002505` | same, register for register | `nv50tool clocks` |
 | VBIOS | 62.92.89.00.07, MSI part `MSINV154MS.460`, 119 blocks | **62.92.AF.00.0B**, MSI part `MSINV154MS.3B0`, dated 11/13/09, 121 blocks, checksum 0, no UEFI image (PCIR last-image bit) | `nv50tool rom`, nvbios |
 | Top performance level | 760 / 1836 / 1150 MHz (core/shader/memory), 1.20 V, timing entry 16: a factory overclock | **675 / 1620 / 1000 MHz, 1.12 V, timing entry 18** | `nv50tool clocks --rom`, nvbios |
 | Low level | 300 / 600 / 100 MHz, vdec 300 | 300 / 600 / 100 MHz, vdec 200 | same |
@@ -86,8 +82,8 @@ and board ID, a different VBIOS build and a different memory setup:
 | DCB outputs | DVI-I x2: ANALOG OR 1 + TMDS OR 0 on I2C 0, ANALOG OR 2 + TMDS OR 1 on I2C 1 | same | nvbios |
 | Connectors | DVI-I x2, plus COMPOSITE / S_VIDEO / RGB entries (no DCB TV output) | DVI-I x2 only | nvbios |
 | GPIO | FAN_PWM 4, VID_0 5 (default 1), THERM_SHUTDOWN 8, SLI_SENSE_0 11, ATX_POWER_BAD_ALT 12, SLI_SENSE_1 14 | FAN_PWM 4, **VID_0 5 (default 0) and VID_1 6**, **FAN_TACH 7**, THERM_SHUTDOWN 8, SLI_SENSE_0 11 | nvbios |
-| Init script table | 5 main scripts | 6 main scripts; `bios-trace` walks 381 opcodes, none refused | `nv50tool bios-trace` |
-| Memory controller after POST (under nouveau) | timing registers 0x100224-0x10023c, 0x1002c0-0x1002ec, refresh 0x100210 = `80003434`; per-lane delays 0x100760-0x1008e0 trained, non-uniform | different timings, 0x100210 = `80004141`; the per-lane delays at uniform defaults (`11111111`, `00000000`, `44444444`, `22222222`): different memory chips or a different training scheme | ref/dumps/2026-11-01-after-modeset.txt vs 2026-11-14-newcard-nouveau-after-modeset.txt |
+| Init script table | 5 main scripts | 6 main scripts, and `bios-trace` walks 381 opcodes, none refused | `nv50tool bios-trace` |
+| Memory controller after POST (under nouveau) | timing registers 0x100224-0x10023c, 0x1002c0-0x1002ec, refresh 0x100210 = `80003434`. Per-lane delays 0x100760-0x1008e0 trained, non-uniform | different timings, 0x100210 = `80004141`. The per-lane delays at uniform defaults (`11111111`, `00000000`, `44444444`, `22222222`): different memory chips or a different training scheme | ref/dumps/2026-11-01-after-modeset.txt vs 2026-11-14-newcard-nouveau-after-modeset.txt |
 | PMC, PFIFO after nouveau's modeset | | identical to card A | same dumps |
 
 All card B evidence 2026-11-14. Consequences:
@@ -96,15 +92,15 @@ All card B evidence 2026-11-14. Consequences:
   initialisation (the VBIOS owns it), and both boards boot at the same
   clocks, so 2D, 3D and display behave alike. Card B's results:
   `make hw-test` passes (fixtures 271, ff 63834 checks, nv50 3027 runs and
-  24 linked draws, MSAA, compression, Z conversion; 1 min 57 s), `nv50tool
+  24 linked draws, MSAA, compression, Z conversion, in 1 min 57 s), `nv50tool
   stress 120 1 1` ok (1748 rounds, 1478 verifies, injected faults
   recovered), and in the VM ddtest, d3dtest, d3dtest legacy, d3d8test,
   d3d8test fsaa and gammatest report 0 failures (2026-11-14).
 - The two boards perform alike: 3DMark2001 SE gives **23323** on card B
   against 22961-22979 on card A, every test within 1-3 % (default
-  benchmark, vsync off, quiet host, reference VM; card A 2026-11-10, card
-  B 2026-11-14 with a later build; the per-test figures are in
-  `docs/compat.md` "3DMark2001 SE", "Scores").
+  benchmark, vsync off, quiet host, reference VM. Card A 2026-11-10, card
+  B 2026-11-14 with a later build. The per-test figures are in
+  `docs/history/benchmarks-2026-11.md`.)
 - **An option ROM file handed to a VM must be the installed card's.**
   SeaBIOS runs it: card A's image on card B would run card A's init
   scripts and memory setup. Card A's image is kept as
@@ -115,13 +111,13 @@ All card B evidence 2026-11-14. Consequences:
 - Whether a card arrives POSTed depends on the host firmware: with "Init
   Display First: PEG" the host's CSM runs the legacy ROM at boot (card B
   was POSTed after the host boot of 2026-11-14: PMC_ENABLE `c0110111`,
-  VRAM and PTIMER live); with the iGPU first, card B is cold after a host
+  VRAM and PTIMER live). With the iGPU first, card B is cold after a host
   reboot (`40030000`) and the VM POSTs it as it did card A ("POST and
   reset behaviour").
 
 ## The VBIOS
 
-The tables below describe card A's image; card B's differences are in
+The tables below describe card A's image. Card B's differences are in
 "Board variants" above.
 
 ### Image
@@ -145,21 +141,22 @@ nvbios listing of the init scripts from the ROM at test time
 (`tools/gen/nvbios_fixture.py`, 2026-11-18), and the always-on listing
 comparison runs on the synthetic ROM (`core/tests/bios/synthetic-scripts.txt`).
 nouveau reads PROM (0x300000-0x30edff) in 15232 dword reads at bind, the
-whole 60928-byte image; `ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz`
-leaves those reads out (a comment line marks where).
+whole 60928-byte image. The trace
+`ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz` leaves those reads out
+(a comment line marks where).
 
 ### Tables (DCB, I2C, display scripts, PLL limits)
 
 | Table | Content | Evidence |
 | --- | --- | --- |
-| DCB 4.0 | entry 0 ANALOG, DAC1 (`or` mask 2), I2C 0, connector 0; entry 1 TMDS, SOR0 (`or` 1), I2C 0, connector 0 (HDMI-capable); entry 2 ANALOG, DAC2 (`or` 4), I2C 1, connector 1; entry 3 TMDS, SOR1 (`or` 2), I2C 1, connector 1. Every entry offers both heads. `or` is a bitmask; nvbios prints the index | nvbios, `nv50tool disp-probe`, 2026-11-01 and 2026-11-08 |
-| Connectors | two DVI-I connectors. Connector 0 = "port 1" of the display policy = DVI-I-1 under nouveau; connector 1 = "port 2" | `disp-probe`, 2026-11-08; `docs/display-policy.md` |
-| I2C | port 0 = PNVIO location 0 (bit-bang at 0xe138), port 1 = location 1 (0xe150); the table's default port 2 = location 3 (0xe180) | `disp-probe`, `core/bios`, 2026-11-08 |
-| Display script table | version 0x21; TMDS subtables 6/7 with scripts 0xb822/26/27 and clock-compare scripts of 3-6 ZM_REG each; DAC subtable 0 with empty scripts. The TMDS output's clock-compare entry clkcmp[1] is 0 (stage 3.0 has no script, "missing IEDT RSS 1") | nvbios; `disp-set`, 2026-11-08 |
-| OnInt2 scripts | SOR0/TMDS (dcb 1) 0xb661: 31 opcodes, 19 register writes, among them 0x61c00c/10/14/18 and the 0x61c0e8/ec INIT_XLAT pairs from 0x21048; DAC2 (dcb 2) 0x11bb: 1 opcode, 0 writes | `disp-set`, 2026-11-08 |
-| BIT A DAC test value | 497 (nouveau's default is 340); `nv50_bios_dactestval` | `disp-probe`, 2026-11-08 |
+| DCB 4.0 | entry 0 ANALOG, DAC1 (`or` mask 2), I2C 0, connector 0. Entry 1 TMDS, SOR0 (`or` 1), I2C 0, connector 0 (HDMI-capable). Entry 2 ANALOG, DAC2 (`or` 4), I2C 1, connector 1. Entry 3 TMDS, SOR1 (`or` 2), I2C 1, connector 1. Every entry offers both heads. `or` is a bitmask, and nvbios prints the index | nvbios, `nv50tool disp-probe`, 2026-11-01 and 2026-11-08 |
+| Connectors | two DVI-I connectors. Connector 0 = "port 1" of the display policy = DVI-I-1 under nouveau. Connector 1 = "port 2" | `disp-probe`, 2026-11-08, `docs/display-policy.md` |
+| I2C | port 0 = PNVIO location 0 (bit-bang at 0xe138), port 1 = location 1 (0xe150), the table's default port 2 = location 3 (0xe180) | `disp-probe`, `core/bios`, 2026-11-08 |
+| Display script table | version 0x21. TMDS subtables 6/7 with scripts 0xb822/26/27 and clock-compare scripts of 3-6 ZM_REG each. DAC subtable 0 with empty scripts. The TMDS output's clock-compare entry clkcmp[1] is 0 (stage 3.0 has no script, "missing IEDT RSS 1") | nvbios, `disp-set`, 2026-11-08 |
+| OnInt2 scripts | SOR0/TMDS (dcb 1) 0xb661: 31 opcodes, 19 register writes, among them 0x61c00c/10/14/18 and the 0x61c0e8/ec INIT_XLAT pairs from 0x21048. DAC2 (dcb 2) 0x11bb: 1 opcode, 0 writes | `disp-set`, 2026-11-08 |
+| BIT A DAC test value | 497 (nouveau's default is 340), `nv50_bios_dactestval` | `disp-probe`, 2026-11-08 |
 | Strap / ramcfg | strap 0x101000 = `9f42949a` selects ramcfg group 6 of 8 | `nv50tool bios-trace`, 2026-11-08 |
-| PLL limits, VPLL | VCO1 250-500 MHz, input 4-14 MHz, N 20-255, M 1-2; VCO2 500-1000 MHz, input 27-75 MHz; P <= 6; reference 27 MHz | nvbios `-p pll`, `core/bios`, 2026-11-08 |
+| PLL limits, VPLL | VCO1 250-500 MHz, input 4-14 MHz, N 20-255, M 1-2. VCO2 500-1000 MHz, input 27-75 MHz. P <= 6, reference 27 MHz | nvbios `-p pll`, `core/bios`, 2026-11-08 |
 | PLL limits, others | MEMORY (0x4008), CORE (0x4028), SHADER (0x4020), VDEC (0x4030) and 0xe818 have `vco1.max_inputfreq = 0` ("inputfreq [14-0]MHz" in nvbios), so nouveau's `getMNP_double` finds no coefficients: only the VPLLs are computable | nvbios, `core/bios/README.md`, 2026-11-08 |
 | Performance table | version 0x35, two levels: pstate 03 core 300 / shader 600 / memory 100 MHz (voltage id 5f) and pstate 0f 760 / 1836 / 1150 MHz (voltage id 78) | `nv50tool clocks`, 2026-11-09 |
 | Fan table | PWM on GPIO 4 (PWM 0, not inverted, func 0x09 with param set), 2500 Hz, duty 27-100 %, linear from 60 C to 90 C, bump period 500 ms, slow-down period 2500 ms, critical 105 C | nvbios, `core/therm.c` through PROM, 2026-11-06 |
@@ -174,8 +171,8 @@ N1 34 M1 2 N2 17 M2 15 P 3 = 65025 kHz for 65000 kHz, i.e. 0x614104 =
 - The ROM's init tables use 29 opcodes (`core/bios/README.md` lists
   them). A dry run of every script, subroutine and display script visits
   exactly the 533 instructions envytools' `nvbios -p scripts` lists, same
-  offsets, same opcodes; the POST dry run (scripts 0-4, then the script at
-  init table + 14, 0xddb2) walks 365 opcodes in nvbios's order; the whole
+  offsets, same opcodes. The POST dry run (scripts 0-4, then the script at
+  init table + 14, 0xddb2) walks 365 opcodes in nvbios's order. The whole
   POST executed against the fake card reaches 372 of the 533 instructions
   and refuses none (`make test`, 2026-11-08).
 - `nv50tool post --force` on the card runs the whole POST: 432 opcodes,
@@ -191,24 +188,24 @@ N1 34 M1 2 N2 17 M2 15 P 3 = 65025 kHz for 65000 kHz, i.e. 0x614104 =
   ZM_CR C[0x8f] = 0, so it never executes. nouveau enables the I2C buses
   before the POST (`nvkm_i2c_preinit`), and the port does too.
 - POST guard (nouveau's `devinit/nv50.c:96-103`): CR00 and CR1A both zero
-  through the 0x601000 port mirror means "adaptor not initialised";
-  otherwise the scripts are only walked. `nv50tool post` honours it,
+  through the 0x601000 port mirror means "adaptor not initialised".
+  Otherwise the scripts are only walked. `nv50tool post` honours it,
   `--force` overrides it.
 
 ### VRAM the VBIOS owns (CLAUDE.md rule 6)
 
 - The first 256 KiB: the VGA planes, the font and the VBIOS's own EVO
   instance block (0x610010 = 1 at boot points at VRAM 0). A native
-  desktop placed at VRAM 0 overwrote them; the native framebuffer sits at
+  desktop placed at VRAM 0 overwrote them. The native framebuffer sits at
   VRAM 1 MiB for that reason (2026-11-08, `docs/hw/display.md`).
 - The last 1 MiB.
 - nouveau does not read these from the card: `ram/ramnv50.c:546-547`
-  hardcodes `rsvd_head` 256 KiB and `rsvd_tail` 1 MiB; ours are the same
+  hardcodes `rsvd_head` 256 KiB and `rsvd_tail` 1 MiB. Ours are the same
   (2026-11-01).
 - The core's instance-memory carve-out sits right below the tail: 16 MiB
-  at VRAM `0x3ef00000`, BAR3's lower half; BAR3's upper 16 MiB is the VBE
+  at VRAM `0x3ef00000`, BAR3's lower half. BAR3's upper 16 MiB is the VBE
   alias of VRAM 0 (`nv50tool vbe-fb` on card B, `make hw-test`, LFBTEST on
-  the test PC, 2026-11-15; `docs/hw/bringup.md` "Instance memory and the
+  the test PC, 2026-11-15, `docs/hw/bringup.md` "Instance memory and the
   VRAM heap"). Until 2026-11-15 it was 32 MiB at `0x3df00000`.
 
 ### State the VBIOS leaves
@@ -233,23 +230,33 @@ N1 34 M1 2 N2 17 M2 15 P 3 = 65025 kHz for 65000 kHz, i.e. 0x614104 =
 | A UEFI host with the iGPU as the first display does not POST the card (legacy x86 image only): VRAM size reads 0 (0x10020c = 0), PTIMER reads 0 and stands still, PMC_ENABLE `40030000`, PFB 0x100200-0x10020c all 0. `nv50tool info` still exits 0 in that state | `nv50tool info` after a host boot with nothing bound, 2026-11-01 |
 | With "Init Display First: PEG" in the host firmware the host's CSM runs the legacy ROM at boot, a full POST: PMC_ENABLE `c0110111`, VRAM and PTIMER live before anything bound the card | `nv50tool info` after a host boot, card B, 2026-11-14 |
 | The option ROM run by SeaBIOS in the VM (x-vga) POSTs it: afterwards PFB is exactly as nouveau sets it (`01001000`, `01559000`, `40000000`), PTIMER runs, PMC_ENABLE `c0110111` | `nv50tool info` after a VM run, 2026-11-01 |
-| vfio-pci's secondary-bus reset (on every open and release of the device, and at every QEMU start and `system_reset`; 1.1 s each) **does not reset the GPU core**: PTIMER kept counting across resets (0x33356c29fa0 -> 0x33854ae0f80 = 21.4 s, the wall-clock interval), PMC_ENABLE stayed `dff3d113`, PFB 0x100200/04/0c unchanged. The POST state survives VFIO; `reset_method` need not be cleared | kernel log (`vfio-pci 0000:01:00.0: resetting`, `unlocked secondary bus reset`), `nv50tool info`, 2026-11-01 and 2026-11-06 |
-| Because the core survives, every VM start POSTs a card that still holds the last session's engine state, and every guest restart's VxD brings the engines up over the previous boot's state; six restarts in a row with the GDI channel open work | VM restarts, 2026-11-02 |
+| vfio-pci's secondary-bus reset (on every open and release of the device, and at every QEMU start and `system_reset`, 1.1 s each) **does not reset the GPU core**: PTIMER kept counting across resets (0x33356c29fa0 -> 0x33854ae0f80 = 21.4 s, the wall-clock interval), PMC_ENABLE stayed `dff3d113`, PFB 0x100200/04/0c unchanged. The POST state survives VFIO, so `reset_method` need not be cleared | kernel log (`vfio-pci 0000:01:00.0: resetting`, `unlocked secondary bus reset`), `nv50tool info`, 2026-11-01 and 2026-11-06 |
+| Because the core survives, every VM start POSTs a card that still holds the last session's engine state, and every guest restart's VxD brings the engines up over the previous boot's state. Six restarts in a row with the GDI channel open work | VM restarts, 2026-11-02 |
 | A card cold after a warm host reboot (nothing bound but vfio-pci, PMC_ENABLE `40030000`) comes up in the VM normally | card B, 2026-11-14 |
-| The option ROM POSTs a warm card (POSTed before by firmware, nouveau or an earlier VM) as well as a cold one, provided nothing else answers the VGA I/O range. With the host iGPU's I/O decode on (PCI COMMAND `0407`; i915 reports "decodes=none" to the VGA arbiter, so the arbiter never turns it off), the ROM read Intel's values from 0x3c0-0x3df and looped (warm card with a monitor) or ran into empty memory (KVM "emulation failure" at EIP 0xa0000 / 0x9ffff); with the iGPU's I/O decode off (`setpci -s 00:02.0 COMMAND=0406`) the same ROM finished and GRUB printed the mode list 12 s after start. `tools/vm/igpu-vga.sh` does this around every VM run | QEMU trace, lspci during a run, 2026-11-01 (`docs/environment.md` has the procedure) |
+| The option ROM POSTs a warm card (POSTed before by firmware, nouveau or an earlier VM) as well as a cold one, provided nothing else answers the VGA I/O range (the iGPU's decode below the table) | QEMU trace, lspci during a run, 2026-11-01 (`docs/environment.md` has the procedure) |
 | While stuck that way, the ROM makes progress (no single tight loop): bursts of ~250k VGA register reads (0x3cc, CR22, CR4B), BAR5-window accesses to PMC, PFB/PLL and PTIMER, then PDISPLAY 0x619xxx/0x61cxxx, DAC 1 (0x61a804/808/80c/868) and 0x619e48 | 40 s QEMU trace (x-no-mmap, vfio_region_*/vfio_vga_*), 2026-11-01 |
-| After a VM session the VxD's BAR setup stays: 0x1704 = `4003fee0`, 0x1708 = `80000422`, 0x170c = `80000420` (BAR1 DMA object and BAR3 VM). Linux tools then read VRAM through the VxD's mappings (`vram-test`: 243712 mismatches); CR00/CR1A are set, so the POST guard rightly reports the card POSTed, and `post --force` does not help. `nv50_core_open` resets 0x1708/0x170c to 0 when set (as `nvkm_bar_fini`): `vram-test` 0 mismatches, `make hw-test` passes after a VM session without a host reboot | `nv50tool`, 2026-11-08 |
+| After a VM session the VxD's BAR setup stays: 0x1704 = `4003fee0`, 0x1708 = `80000422`, 0x170c = `80000420` (BAR1 DMA object and BAR3 VM). Linux tools then read VRAM through the VxD's mappings (`vram-test`: 243712 mismatches). CR00/CR1A are set, so the POST guard rightly reports the card POSTed, and `post --force` does not help. `nv50_core_open` resets 0x1708/0x170c to 0 when set (as `nvkm_bar_fini`): `vram-test` 0 mismatches, `make hw-test` passes after a VM session without a host reboot | `nv50tool`, 2026-11-08 |
 | After nouveau unbinds: 0x1708 = 0x170c = 0 (BAR1/BAR2 VM off, `bar/nv50.c:61/:81`), 0x1700 = `00003fd0`. nouveau's unbind logs `fifo: CACHE_ERROR - ch 1 [(udev-worker)] subc 4` for methods 0x0000 (data 0x74c1), 0x0180, 0x0184, 0x0188: its own kernel channel on its way out. The card then sits on vfio-pci in D0 | kernel log, `nvapeek`, 2026-11-01 |
 | nouveau's bind after a VM session re-initialises the card for Linux: `make hw-test` passes `info` and `vram-test` (0 mismatches) without a host reboot | 2026-11-08 |
-| A display engine wedged busy (0x610200 = `0x8f0d0008`) recovers through `nv50tool --force post` to the VBIOS's idle state (0x610200 = `0x48000008`, 0x610030 = 0, 0x610010 = 1); a native mode set after that completes but stays dark until the VBIOS's x86 display init (a VM start) has run (`docs/hw/display.md`) | 2026-11-08 |
+| A display engine wedged busy (0x610200 = `0x8f0d0008`) recovers through `nv50tool --force post` to the VBIOS's idle state (0x610200 = `0x48000008`, 0x610030 = 0, 0x610010 = 1). A native mode set after that completes but stays dark until the VBIOS's x86 display init (a VM start) has run (`docs/hw/display.md`) | 2026-11-08 |
 | D3hot: the reference host boots with `vfio-pci.disable_idle_d3=1` so vfio-pci never powers the idle card down to D3hot. A precaution for the POST state, not a measured need: no D3hot transition has been observed or tested | `docs/environment.md`, decision of 2026-10-30 |
+
+- **The iGPU's VGA I/O decode** (the row of the warm card above): with
+  the host iGPU's I/O decode on (PCI COMMAND `0407`, and i915 reports
+  "decodes=none" to the VGA arbiter, so the arbiter never turns it off),
+  the ROM read Intel's values from 0x3c0-0x3df and looped (warm card
+  with a monitor) or ran into empty memory (KVM "emulation failure" at
+  EIP 0xa0000 / 0x9ffff). With the iGPU's I/O decode off (`setpci -s
+  00:02.0 COMMAND=0406`) the same ROM finished and GRUB printed the mode
+  list 12 s after start. `tools/vm/igpu-vga.sh` does this around every
+  VM run.
 
 ## Clocks
 
-`nv50tool clocks` (read only; `core/clk.c` is nouveau's `nv50_clk_read`
-for 0x92, the levels from `bios/perf.c nvbios_perfEp`; `test_clk` checks
-the decode against values worked by hand), card A on vfio-pci after VM
-sessions, 2026-11-09:
+`nv50tool clocks` (read only, `core/clk.c` is nouveau's `nv50_clk_read`
+for 0x92, the levels from `bios/perf.c nvbios_perfEp`, and `test_clk`
+checks the decode against values worked by hand), card A on vfio-pci
+after VM sessions, 2026-11-09:
 
 | Clock | Registers | MHz |
 | --- | --- | --- |
@@ -264,21 +271,21 @@ sessions, 2026-11-09:
 - These are the VBIOS's boot clocks. Its 3D level (pstate 0f), which
   NVIDIA's driver selects, differs per board: 760 / 1836 / 1150 MHz in
   card A's VBIOS (a factory overclock) and 675 / 1620 / 1000 MHz in card
-  B's ("Board variants"; both read from the ROM's performance table).
+  B's ("Board variants", both read from the ROM's performance table).
   738 / 1836 / 1100 MHz is NVIDIA's published specification of the
   GeForce GTS 250 reference design, in neither VBIOS and not measured
   here. At boot clocks the GPU runs at 53 % of
   card A's 3D core clock, 44 % of the shader clock and 35 % of the memory
   clock.
 - Memory bandwidth at the boot clock: 256 bit at 399.6 MHz GDDR3 =
-  25.57 GB/s peak; the measured 2D and 3D fill rates sit at 22.5-23.3 GB/s
+  25.57 GB/s peak. The measured 2D and 3D fill rates sit at 22.5-23.3 GB/s
   (`docs/hw/3d.md` "Bandwidth"). At the 3D level it would be about 70 GB/s.
 - **The driver keeps the card at its boot clocks** (compatibility and
-  stability first; reclocking, GDDR3 memory above all, is out of scope:
-  decision of 2026-11-09 in `docs/history.md`). nouveau does not reclock
+  stability first. Reclocking, GDDR3 memory above all, is out of scope:
+  decision of 2026-11-09 in `docs/history.md`.) nouveau does not reclock
   a G92 either (`g84_clk_new` allows it from 0x94). The perf table and
   the PDAEMON registers are not decoded beyond the levels above.
-- `nv50tool clocks` and the VxD's CLOCKS_GET report them; the HAL's
+- `nv50tool clocks` and the VxD's CLOCKS_GET report them, and the HAL's
   profile summary prints them.
 
 ## Thermal and fan
@@ -286,12 +293,12 @@ sessions, 2026-11-09:
 ### What the VBIOS does
 
 - The fan PWM is PWM 0 on GPIO 4: 0xe100 = `0x5910` (GPIO 4 in PWM mode,
-  bit 4; bit 20 clear), divisor 0xe114, duty 0xe118 with bit 31 as the
+  bit 4, and bit 20 clear), divisor 0xe114, duty 0xe118 with bit 31 as the
   write trigger (it reads back clear). nouveau's `therm/nv50.c`, rnndb
   `io/pnvio.xml` `GPIO_MODE_0`, `PWM[].DIVISOR/DUTY`.
-- After POST: period 4155, duty 3033 = 73 %, fixed; nothing under Win98
+- After POST: period 4155, duty 3033 = 73 %, fixed. Nothing under Win98
   changes it but `core/therm.c` (QEMU `xp` on BAR0 0xe114/0xe118,
-  2026-11-06). Rounded, 3033 of 4155 is 73 %; nouveau truncates it to 72.
+  2026-11-06). Rounded, 3033 of 4155 is 73 %, and nouveau truncates it to 72.
 - The temperature sensor is 0x20400 in raw degrees, valid when fuse
   0x1a8 = 1 (nouveau `g84.c:30-38`).
 
@@ -314,18 +321,18 @@ sessions, 2026-11-09:
   re-arm or an unload leaves the fan at maximum duty (`nv50_therm_safe`).
 - It keeps the PWM period it finds (4155 after POST) and computes the
   duty with nouveau's rounding.
-- Modes (VM, 2026-11-09): **auto** (the curve; boot logs `therm: ... 73 %
+- Modes (VM, 2026-11-09): **auto** (the curve: boot logs `therm: ... 73 %
   now`, `fan mode auto`, then 27 % at 39 C), **fixed N** (a floor under
   the curve, raised to the VBIOS's 27 % minimum: `nvset fan fixed 40` ->
-  `fan 40 % (target 40 %, fixed 40 %, reached)`; over VFIO `fixed 40`
+  `fan 40 % (target 40 %, fixed 40 %, reached)`, and over VFIO `fixed 40`
   steps 27 -> 40 % in 2.5 s, duty 0x67e of 4155), **do not control** (the
   PWM put back as the VBIOS left it and never touched again: `do not
-  control: ... 73 % (period 4155, duty 3033), not driven from now on`;
-  `nvset fan auto` returns to 27 %).
+  control: ... 73 % (period 4155, duty 3033), not driven from now on`,
+  and `nvset fan auto` returns to 27 %).
 - It does not drive the VBIOS's trip-point tables (they stay as the VBIOS
   set them) and does not program the hardware thermal alarms nouveau sets
   (0x20480/0x204c0/0x204c4/0x20414): they raise PBUS interrupts the core
-  has no handler for; the polled curve goes to 100 % from 90 C instead.
+  has no handler for. The polled curve goes to 100 % from 90 C instead.
 - The fan tick logs its worst lateness of each minute when it reaches
   5 ms (`therm: tick: up to N ms late`, `vxd/main.c`, 2026-11-18). On the
   test PC the time stamps of a session with five DOS boxes show 3 ms of
@@ -334,8 +341,8 @@ sessions, 2026-11-09:
 
 ### Diff against nouveau (rule 5, 2026-11-09)
 
-Card bound to nouveau (`nvlegacy-gpu-bind nouveau`, host kernel 7.0), read
-with `nvapeek` and hwmon; dump `ref/dumps/2026-11-10-nouveau-fan.txt`
+Card bound to nouveau (`switch-gpu.sh nouveau`, host kernel 7.0), read
+with `nvapeek` and hwmon. The dump is `ref/dumps/2026-11-10-nouveau-fan.txt`
 (the usual ranges plus PNVIO 0xe000-0xefff and PTHERM 0x20000-0x20fff).
 
 | | nouveau | ours (`nv50tool therm auto\|fixed N\|vbios [s]` over VFIO) |
@@ -345,8 +352,8 @@ with `nvapeek` and hwmon; dump `ref/dumps/2026-11-10-nouveau-fan.txt`
 | duty values seen | 48 % = 2000 (0x7d0), 33 % = 1375 (0x55f), 27 % = 1125 (0x465) | 27 % = `0x80000462` at 44 C |
 | 0xe100 | `0x5910` unchanged | unchanged |
 | step rate down | 73 -> 48 -> 33 -> 27 % within 10 s: its 1 s therm poll calls `nvkm_fan_update` each time, so the VBIOS's 2500 ms slow-down does not hold | 3 % per 2.5 s |
-| first bind on our 27 % | reads 27 %, AUTO target at 48 C, writes nothing (the duty already matches); hwmon pwm1 27, pwm1_enable 2 (AUTO), pwm1_min 27, max 100 | |
-| thermal alarms | 0x20480 = 0x6e (110 C shutdown), 0x204c0 = 0x69 (105 C critical), 0x204c4 = 0x5a (90 C fan boost), 0x20414 = 0x5f (95 C downclock); hwmon auto_point1 90 C, max 95, crit 105, emergency 110 | **not programmed** (they raise PBUS interrupts we do not handle); the polled curve goes to 100 % from 90 C |
+| first bind on our 27 % | reads 27 %, AUTO target at 48 C, writes nothing (the duty already matches). In hwmon: pwm1 27, pwm1_enable 2 (AUTO), pwm1_min 27, max 100 | |
+| thermal alarms | 0x20480 = 0x6e (110 C shutdown), 0x204c0 = 0x69 (105 C critical), 0x204c4 = 0x5a (90 C fan boost), 0x20414 = 0x5f (95 C downclock). In hwmon: auto_point1 90 C, max 95, crit 105, emergency 110 | **not programmed** (they raise PBUS interrupts we do not handle). The polled curve goes to 100 % from 90 C |
 
 The only difference is the period: 0.3 % of the frequency, no difference
 in duty. After the checks the card was put back at the VBIOS's power-on
@@ -361,7 +368,7 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   0x100070, 0x10008c, 0x100094, 0x1000a4, 0x1000bc, 0x1000d0, 0x1000e8,
   0x100100 over two runs. The log is a sample: the handler reports the
   address latched in 0x9084 (`NV_PTIMER_MMIO_FAULT_ADDRESS`) when it runs.
-  A faulting read returns 0; nouveau acks 0x1100 bit 3 (`bus/nv50.c:68`)
+  A faulting read returns 0, nouveau acks 0x1100 bit 3 (`bus/nv50.c:68`),
   and kmscube ran normally afterwards. All 38912 registers of the ranges
   read without an nva error (`nvapeek`, 2026-11-01). Over VFIO nobody
   acks the interrupt, so reading 0x9084 after each register would give
@@ -372,15 +379,15 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   gdibench, about 3 MB/s (VM, 2026-11-02), and about 0.82 us a read,
   byte and dword alike, in gl/'s read-backs without its read-back
   buffer, in the VM and on the Linux host (131072 reads of 256 x 256
-  depths in 108 ms, 262144 byte reads of 256 x 256 colours in 215 ms;
-  `gltest readspeed` and `build/gl-gpu readspeed`, card B, 2026-11-29
-  and 2026-11-30; the timings in `gl/design.md` section 11). gl/ reads
-  back through system memory for that reason (`gl/design.md` section
-  3, `docs/hw/3d.md` "Bandwidth").
+  depths in 108 ms, 262144 byte reads of 256 x 256 colours in 215 ms,
+  measured with `gltest readspeed` and `build/gl-gpu readspeed`, card B,
+  2026-11-29 and 2026-11-30. The timings are in `gl/design.md`
+  section 11.) gl/ reads back through system memory for that reason
+  (`gl/design.md` section 3, `docs/hw/3d.md` "Bandwidth").
 - The display engine's VGA CRTC mirror (0x619400 + index) takes byte
   writes only as part of a dword, clobbering the dword's other three
   registers: `docs/hw/display.md`.
-- The PFIFO channel control area takes 32-bit accesses only; two 16-bit
+- The PFIFO channel control area takes 32-bit accesses only. Two 16-bit
   stores to IB_PUT hang the pusher: `docs/hw/bringup.md`.
 
 ## BAR1 write-combining
@@ -388,7 +395,7 @@ values (period 4155, duty 3033) with `nv50tool poke`.
 - **BAR1.** Windows 98's MTRR.VXD (VxD 004Ah,
   `MTRRSetPhysicalCacheTypeRange` FRAMEBUFFERCACHED, as display drivers
   use it) answers STATUS_NOT_SUPPORTED (`c00000bb`) in the reference VM
-  (2026-11-02; QEMU's `pentium3` CPU model on an Intel host). On the test
+  (2026-11-02, QEMU's `pentium3` CPU model on an Intel host). On the test
   PC it takes BAR1's range (`bar1: write-combining through MTRR.VXD`,
   2026-11-19). Where it refuses, nv50core.vxd sets PAT entry 4 to WC and
   bit 7 (PAT) in BAR1's 4 KB PTEs, after checking that each PTE maps
@@ -397,7 +404,7 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   1 already WC, not the reset value WT) (VM, 2026-11-02).
 - Effect (gdibench at 1024x768x32, the DIB engine drawing, VM): CPU writes
   into VRAM rise from about 100 MB/s to about 2.9 GB/s (a 512x512 fill
-  10.3 ms -> 360 us, 726 Mpix/s); reads stay uncached (about 3 MB/s)
+  10.3 ms -> 360 us, 726 Mpix/s), and reads stay uncached (about 3 MB/s)
   (2026-11-02). Details per operation: `docs/hw/2d.md`.
 - **On the Linux host BAR1 stays uncached**: vfio-pci maps a BAR
   uncached, so every CPU store is a bus write of its own, about 40 ns
@@ -408,7 +415,7 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   memcpy takes `rep movsb` above 2048 bytes up to 1.125 MiB on the
   reference host's CPU, memset `rep stosb` above 2048 bytes (`ld.so
   --list-diagnostics`: `rep_movsb_threshold` 0x800,
-  `rep_movsb_stop_threshold` 0x120000, `rep_stosb_threshold` 0x800;
+  `rep_movsb_stop_threshold` 0x120000, `rep_stosb_threshold` 0x800,
   glibc 2.43), so `build/gl-gpu` runs itself with both thresholds out of
   reach (`tools/linux/gl-gpu/gl_gpu.c` `uncached_copies`). The guest's
   write-combined BAR1 takes the same uploads at several times that
@@ -417,37 +424,37 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   16 MiB (`docs/hw/display.md` "Framebuffer address"), which a DOS
   program maps itself. The VxD asks MTRR.VXD for
   write-combining over BAR3's upper 16 MiB as well (`core/os/win9x_vxd.c`
-  `lfb_write_combine`; `LfbWC` 0 in the settings key turns it off) and
+  `lfb_write_combine`, `LfbWC` 0 in the settings key turns it off) and
   logs the CPU's MTRRs. MTRR.VXD refuses this range in the VM (the VM's
   MTRRs: 8 variable ranges, default type 6, range 0 uncached from
   `80000000`) and on the test PC (`c0000001`). The firmware's MTRRs
   there, default type uncached: 0 to 2 GiB, 2 to 3 GiB and 3 to 3.5 GiB
-  write-back; `e0000000`-`efffffff` write-combining (BAR1, MTRR.VXD's);
-  `f0000000`-`ffffffff` write-back and the same range again uncached
-  (uncached wins); 4 to 4.5 GiB write-back, `118000000`-`11fffffff`
-  uncached. BAR3 lies under the uncached range, and no range can be
-  added over it (the VxD's `mtrr:` log, test PC, 2026-11-19). So the VxD
-  falls back to
+  write-back. The range `e0000000`-`efffffff` write-combining (BAR1,
+  MTRR.VXD's). The range `f0000000`-`ffffffff` write-back and the same
+  range again uncached (uncached wins). The ranges 4 to 4.5 GiB
+  write-back and `118000000`-`11fffffff` uncached. BAR3 lies under the
+  uncached range, and no range can be added over it (the VxD's `mtrr:`
+  log, test PC, 2026-11-19). So the VxD falls back to
   PAT on its own mapping of those 16 MiB, which is the mapping a DOS
   program gets (`bar3: ... write-combining through PAT entry 4 (...), 4096
-  pages`); PAT write-combining holds under an uncached MTRR.
+  pages`). PAT write-combining holds under an uncached MTRR.
 - Effect on the VBE framebuffer (rows fifty times faster, columns as
   slow as uncached) and on a DOS game: `docs/hw/display.md` "The VBE
   framebuffer's caching".
 - vmdisp9x's vesamini logged "MTRR write-combining over the LFB" in the
-  reference VM (2026-11-01), while MTRR.VXD refuses there; how is not
-  checked ("Not understood").
+  reference VM (2026-11-01), while MTRR.VXD refuses there. How it did is
+  not checked ("Not understood").
 
 ## nouveau reference material (rule 5)
 
 | File (`ref/dumps/`) | What |
 | --- | --- |
 | `2026-11-01-after-modeset.txt` | `nvapeek` after nouveau set 1024x768 on the analog monitor (card A) |
-| `2026-11-01-after-3d.txt` | after `kmscube -D /dev/dri/card1` (Mesa 26.0.8, renderer "NV92", OpenGL ES 3.0, the cube on the analog output); against after-modeset: 600 PGRAPH, 135 PDISPLAY, 5 PFIFO, 5 PTIMER, 2 PBUS, 1 PFB registers differ |
-| `2026-11-01-nouveau-bind-warm.trace.xz` | complete mmiotrace of nouveau binding a warm card plus kmscube, with phase marks (2066279 events, 0 overrun, 0 dropped); `docs/hw/bringup.md` compares against it |
+| `2026-11-01-after-3d.txt` | after `kmscube -D /dev/dri/card1` (Mesa 26.0.8, renderer "NV92", OpenGL ES 3.0, the cube on the analog output). Against after-modeset: 600 PGRAPH, 135 PDISPLAY, 5 PFIFO, 5 PTIMER, 2 PBUS, 1 PFB registers differ |
+| `2026-11-01-nouveau-bind-warm.trace.xz` | complete mmiotrace of nouveau binding a warm card plus kmscube, with phase marks (2066279 events, 0 overrun, 0 dropped), and `docs/hw/bringup.md` compares against it |
 | `2026-11-01-vbe-modes.txt` | the VBE mode list (GRUB `videoinfo`) |
 | `2026-11-08-nouveau-dac-clone.txt` | nouveau driving DAC2 from head 1 at 1920x1200 |
-| `2026-11-08-nouveau-tmds.txt` | nouveau driving TMDS to the capture device at 1080p60 (cited by `core/tests/test_disp.c` and `docs/hw/display.md`); **not in the repository** (`docs/open-points.md`) |
+| `2026-11-08-nouveau-tmds.txt` | nouveau driving TMDS to the capture device at 1080p60 (cited by `core/tests/test_disp.c` and `docs/hw/display.md`), with its `.raw` |
 | `2026-11-08-ms2130-edid.bin`, `2026-11-08-ev2436w-edid.bin` | the EDIDs of the capture device and of the analog monitor |
 | `2026-11-10-nouveau-fan.txt` | nouveau driving the fan, PNVIO and PTHERM included |
 | `2026-11-14-newcard-fresh-vfio.txt` | `nv50tool dump` of card B on vfio-pci as it arrived |
@@ -456,20 +463,20 @@ values (period 4155, duty 3033) with `nv50tool poke`.
 ## Not understood
 
 - **Which addresses raise a PBUS MMIO read fault.** Only a rate-limited
-  sample is known ("MMIO quirks"); reading 0x9084 after each register
+  sample is known ("MMIO quirks"). Reading 0x9084 after each register
   over VFIO would give the full set. What `nv50tool dump`
   does about them is in `docs/open-points.md`.
 - **Garbled output from the VM's POST of card A with the host's iGPU as
   the primary display after a cold boot** (on the capture device and on
-  the monitor, DVI and VGA); clean with the host firmware set to "Init
+  the monitor, DVI and VGA). Clean with the host firmware set to "Init
   Display First: PEG" (2026-11-06). Card B with the iGPU first after a
-  warm host reboot: clean (2026-11-14); after a power-off not tried.
+  warm host reboot: clean (2026-11-14), after a power-off not tried.
   Every VM start bus-resets the card and the ROM re-POSTs it, so the
   setting can only matter through what the host firmware does to the
   card before the VM starts.
 - **A card nouveau never touched since power-on under vfio's bus reset**
   after a power-off (not a warm reboot) is not observed.
-- **D3hot** is never observed; the precaution above stays.
+- **D3hot** is never observed. The precaution above stays.
 - **MTRR.VXD in the VM**: why it refuses BAR1 there (`c00000bb`), and how
-  vesamini got write-combining over the LFB while it refuses; whether
+  vesamini got write-combining over the LFB while it refuses. Whether
   guest MTRRs take effect at all under nested paging is not checked.

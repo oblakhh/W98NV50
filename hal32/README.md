@@ -1,14 +1,14 @@
 # hal32/: nv50hal.dll, the DirectDraw and Direct3D HAL
 
-`nv50hal.dll` is the 32-bit half of the Windows 98 display driver: the
-DirectDraw HAL and the Direct3D HAL that the DirectX runtimes (DirectX 7
-to 9.0c) call. It offers a DX8.1-level device (vertex shader 1.1, pixel
-shader 1.4, hardware T&L, multisampling) to DirectDraw, DX5 to DX8
-applications and, through the 9.0c runtime's own conversion, DX9 ones.
-This file says what the folder holds and how to build, test and switch it;
-`design.md` is the technical reference (contracts, the HAL lock, crash
-protection, surfaces, flips, shaders, and the measured facts behind
-them), `history.md` how it was built step by step. The driver as a whole
+Here you find `nv50hal.dll`, the 32-bit half of the Windows 98 display
+driver: the DirectDraw HAL and the Direct3D HAL that the DirectX
+runtimes (DirectX 7 to 9.0c) call. It offers a DX8.1-level device
+(vertex shader 1.1, pixel shader 1.4, hardware T&L, multisampling) to
+DirectDraw, DX5 to DX8 applications and, through the 9.0c runtime's own
+conversion, DX9 ones. Below is what the folder holds and how you build,
+test and switch it. `design.md` holds the contracts, the HAL lock, crash
+protection, surfaces, flips, shaders and the measured facts behind them,
+and `history.md` how it was built step by step. The driver as a whole
 is in `docs/architecture.md` (sections 5 to 7).
 
 ## What it is
@@ -21,8 +21,8 @@ is in `docs/architecture.md` (sections 5 to 7).
   Blt on the 2D engine, flips with vsync and a frame limit, no palette or
   overlay callbacks.
 - Direct3D: a DX8-level driver (DDI 8). The 3D engine runs on the
-  DirectDraw channel; render targets get block-linear shadows, textures
-  block-linear copies; fixed-function programs and the applications'
+  DirectDraw channel. Render targets get block-linear shadows, textures
+  block-linear copies. Fixed-function programs and the applications'
   shaders are compiled by `shader/`, which is linked in.
 - Every entry point runs under one lock across processes and inside a
   structured-exception frame: a fault in the HAL gives the application
@@ -37,21 +37,21 @@ is in `docs/architecture.md` (sections 5 to 7).
 | `vxd.c` | per-process VxD handles, `vxd_call`, `hal_enter`/`hal_leave`, the HAL lock's use (`hal_recover`, `hal_leave_fault`, LockCensus), the settings refresh, the census of ended processes (`hal_gone_poll`) |
 | `lock.h` | the HAL lock, header only over six hooks |
 | `guard.c`, `seh.h` | the frame around every entry: `hal_call`, the trampoline, the fault handler's stages, `SehOff`, fault injection |
-| `hal.h` | internals shared by the source files; `HAL_ENTRY` |
+| `hal.h` | internals shared by the source files. `HAL_ENTRY` |
 | `surface.c` | CreateSurface, DestroySurface, Lock, GetAvailDriverMemory, the two VRAM budgets |
 | `blt.c` | the DirectDraw channel, fences, Blt on the 2D engine, GetBltStatus, the GDI ordering |
 | `flip.c` | Flip, GetFlipStatus, WaitForVerticalBlank, GetScanLine, vsync and the frame limit |
 | `prof.c`, `prof.h` | the CPU-time profile |
 | `crt.c` | the small C library the linked-in shader compiler uses |
 | `nv50dd.h` | the block shared with nv50.drv |
-| `nv50hal.def`, `k32ord.def` | exports; KERNEL32's ordinal 96 import |
+| `nv50hal.def`, `k32ord.def` | exports. KERNEL32's ordinal 96 import |
 | `nv50hal.rc`, `version.rc` | the version resource (numbers from `core/include/nv50core/version.h`) |
 | `d3d/init.c` | Direct3D in DDHALINFO and GetDriverInfo, the DX7 and DX8 caps, the format lists |
 | `d3d/context.c` | ContextCreate/Destroy, CreateSurfaceEx and the surface handle table, PsDebug, TaaVariant and Profile switches |
 | `d3d/dp2.c` | DrawPrimitives2's token walk, state blocks, vertex declarations, the other per-context calls |
 | `d3d/draw.c` | the draw path: keys, the program cache, constants, render states, viewport, streams, indices, points |
 | `d3d/tnl.c` | transforms, lights, material, clip planes into the fixed-function constants |
-| `d3d/texture.c`, `d3d/texmap.h` | texture copies, uploads, TIC slots, the TSC cache, bindings; the formats and sampler states as `pushbuf/g3d_tex` descriptions |
+| `d3d/texture.c`, `d3d/texmap.h` | texture copies, uploads, TIC slots, the TSC cache, bindings. The formats and sampler states as `pushbuf/g3d_tex` descriptions |
 | `d3d/shadow.c` | render-target shadows, multisampled shadows and their resolve, Z companions, the 16-bit Z buffer's twin |
 | `d3d/zpass.c` | the 16-bit Z lock's conversion pass on the card |
 | `d3d/hw.c` | the 3D context's buffers, the framebuffer binding, clears |
@@ -59,13 +59,13 @@ is in `docs/architecture.md` (sections 5 to 7).
 | `d3d/legacy.c`, `d3d/legacy.h` | DX5/DX6 texture render states mapped to stage 0 |
 | `d3d/d3d.h` | the Direct3D part's internals, PsDebug's bits |
 | `d3d/hidx.h`, `hown.h`, `idx.h`, `vtx.h`, `sb.h`, `zconv.h`, `texconv.h` | header-only pieces free of Windows types: the handle hash, handle ownership, SSE2 index work, vertex copies, the state-block arena, the Z conversion, texel conversions |
-| `ddi/` | the Win9x DirectDraw/Direct3D DDI declarations (`dx9ddi.h` and the files it includes), written for this project; provenance in `ddi/SOURCES.md`, coverage in `docs/ddi/headers.md` |
+| `ddi/` | the Win9x DirectDraw/Direct3D DDI declarations (`dx9ddi.h` and the files it includes), written for this project. Provenance in `ddi/SOURCES.md`, coverage in `docs/ddi/headers.md` |
 | `tests/` | host tests of the header-only pieces (below) |
 
 ## Building
 
 `make win98` builds the DLL with the rest of the Windows side into
-`install/out/`; `make -C hal32` builds it alone into
+`install/out/`. `make -C hal32` builds it alone into
 `build/win98/hal32/`. It needs `i686-w64-mingw32-gcc` on the PATH
 (`docs/build.md`). The link recipe is `docs/toolchain.md`'s "MinGW DLL
 recipe": no CRT startup, `DllMain` as the entry, `-nodefaultlibs` with
@@ -80,26 +80,29 @@ of a `FAULT` line into a function.
 ## Testing
 
 - **On the host** (`make test`, no card): `hal32/tests/` builds each
-  header-only piece with gcc and checks it: `test_lock` (exclusion with
-  four threads, nesting, the abandon rule, dead owners, the 3 s line, the
-  10 s takeover), `test_seh` (the handler's stage machine), `test_sb` (the
+  header-only piece with gcc and checks it: `test_lock` (the HAL lock
+  with pthreads and fake hooks: exclusion with four threads, nesting,
+  the abandon rule, dead owners, the 3 s line, the 10 s takeover),
+  `test_seh` (the exception handler's stage machine), `test_sb` (the
   state-block arena), `test_hidx`, `test_hown`, `test_idx`, `test_vtx`,
-  `test_zconv`, `test_texconv`, `test_legacy`, and `test_texmap` (the
-  texture layouts and TIC/TSC words word for word against the code before
-  they moved to `pushbuf/g3d_tex`). `make ddi-check` (needs `ref/`)
-  compares the `ddi/` headers with the reference headers.
+  `test_zconv`, `test_texconv`, `test_legacy`, and `test_texmap`
+  (texture.c's layouts, TIC and TSC words and zpass.c's depth entries,
+  word for word against the outputs of the code before
+  `pushbuf/g3d_tex.c` took them over, with their digests. `tex_old.h` is
+  the old code). `make ddi-check` (needs `ref/`) compares the `ddi/`
+  headers with the reference headers.
 - **In Windows 98** (`docs/testing.md`): `ddtest` (DirectDraw),
-  `d3dtest` and `d3dtest legacy` (DX7 and DX5/DX6 Direct3D), `d3d8test`
+  `d3dtest` and `d3dtest legacy` (DX7, and DX3 to DX6 Direct3D), `d3d8test`
   and `d3d8test fsaa` (DX8), `gammatest`, `haltest` (several processes at
   once, deaths inside the HAL, fault injection) and `sehtest` (the frame
-  in an ordinary process). `tools/vm/gates.sh` runs the six gate programs;
-  every change to the HAL passes them with 0 failures and no `FAULT` line.
+  in an ordinary process). `tools/vm/gates.sh` runs the six gate programs.
+  Every change to the HAL passes them with 0 failures and no `FAULT` line.
 - The HAL logs to port 0xE9 in the VM and to the VxD's log ring on a PC
-  (`tools/win98/nvlog`); every refusal, fault and fallback is one line.
+  (`tools/win98/nvlog`). Every refusal, fault and fallback is one line.
 
 ## Registry switches
 
-All are DWORD values under `HKLM\Software\nvlegacy\nv50`, absent = 0. The
+All are DWORD values under `HKLM\Software\W98NV50\nv50`, absent = 0. The
 user-facing settings (vsync, frame limit, anisotropy, FSAA, transparency
 antialiasing) are not
 here: they come from the driver tab or `nvset` through the VxD.
@@ -109,7 +112,7 @@ here: they come from the driver tab or `nvset` through the VxD.
 | `Profile` | the CPU-time profile: 1 = on, 500 or more = on with that interval in ms | every ContextCreate | `design.md` "Profile" |
 | `PsDebug` | bisecting aids for ps 1.4 programs, samplers and point rules | every ContextCreate | `design.md` "PsDebug" |
 | `TaaVariant` | transparency antialiasing's variant, for comparison and debugging (the tab has no control for it): absent, 0 and every value not named here the default (alpha to coverage of the alpha sharpened with its width from the derivatives), 2 alpha to coverage of the plain alpha, 3 the sharpened alpha with its width in bits 8-15 (1..254 a constant k, 0 and 255 the derivatives). nv50gl.dll reads the same value | every ContextCreate | `design.md` section 15 |
-| `LogTo` | where the log goes; the VxD's switch, which the HAL's log follows | by the VxD at load | `vxd/design.md` section 7 |
+| `LogTo` | where the log goes. The VxD's switch, which the HAL's log follows | by the VxD at load | `vxd/design.md` section 7 |
 | `LockOff` | 1: no HAL lock (the detector of before it) | DriverInit, ContextCreate | `design.md` section 3 |
 | `LockHoldMs` | each outermost CreateSurfaceEx stays inside n ms | DriverInit, ContextCreate | `design.md` section 3 |
 | `LockTest`, `LockTestPid` | one CreateSurfaceEx of that process leaves without giving the lock back | ContextCreate | `haltest abandon` |

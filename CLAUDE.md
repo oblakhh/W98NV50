@@ -1,19 +1,33 @@
-# nv50-legacy (internally nvlegacy): native Windows 98 driver for the GeForce GTS 250 (G92b)
+# W98NV50: native Windows 98 driver for the GeForce GTS 250 (G92b)
 
 Read `docs/README.md` for the map of the documentation, then
 `docs/design.md` (what the driver is and why), `docs/architecture.md`
-(how it is built) and `docs/roadmap.md` (where it goes). `docs/design.md`
-is the spec; if it disagrees with code, the code is wrong until a human
-says otherwise. The repository is the source of truth for every document.
+(how it is built) and `docs/roadmap.md` (where it goes). The repository
+is the source of truth for every document.
+
+When code and a document disagree, the kind of document decides
+(`docs/README.md` "When a document and the code disagree"):
+
+- **Reference from outside** (NVIDIA's and Microsoft's documents, the
+  DDK, envytools, nouveau's register dumps in `ref/`): read-only facts.
+  If working code contradicts one, record an erratum next to where we
+  use the fact, with the evidence. Do not edit the reference.
+- **Evidence records** (our measurements and experiments, mostly
+  `docs/hw/`): the best evidence today. Change them when newer evidence
+  arrives, with the method and the date.
+- **Our own design and contract documents** (`docs/design.md`, the
+  folders' `design.md`, `api.h`): case by case. Fix a stale document,
+  fix a bug in the code, or examine something undocumented that works
+  and then document it as a finding. Do not fit either side to the other
+  before you have examined which one is wrong.
 
 ## State
 
-Version 0.9.0, the first public release: desktop and native modesetting,
-DirectDraw and Direct3D up to the DirectX 8.1 level, an OpenGL 1.1 subset
-ICD, full-screen DOS boxes with the mini-VDD, the GeForce tab. Since
-then: OpenGL 1.4.0 with S3TC and multisample pixel formats,
-transparency antialiasing. Passed
-gates: `docs/gates.md`. Next: `docs/roadmap.md` (stabilisation and
+Version 0.10.0, the first public release: desktop and native
+modesetting, DirectDraw and Direct3D up to the DirectX 8.1 level, an
+OpenGL 1.4.0 ICD with S3TC and multisample pixel formats, transparency
+antialiasing, full-screen DOS boxes with the mini-VDD, the GeForce tab.
+Passed gates: `docs/gates.md`. Next: `docs/roadmap.md` (stabilisation and
 compatibility, the GeForce 8800 GT, the shadow
 framebuffer for DOS games); the work list is `docs/open-points.md`.
 Larger work starts from a plan in `docs/plans/` with exit criteria; do not
@@ -26,7 +40,7 @@ start an item's implementation before its plan is agreed.
     make hw-test    # tests that need the card bound to vfio-pci (docs/testing.md)
     make win98      # Open Watcom + MinGW: drv16, vxd, hal32, gl32, tab32 → install/out/
     make deploy     # copies install/out/ to the VM share (tools/vm/)
-    make baremetal  # the install kit: install/out/nv50-legacy-<version>.zip
+    make baremetal  # the install kit: install/out/W98NV50-<version>.zip
     make clean
 
     make gen-check / shader-hw-check / ddi-check / drv16-check   # cross-checks that need ref/ (tools/gen/fetch-refs.sh)
@@ -36,13 +50,16 @@ Linux builds need gcc, make, python3. Win98 builds need `WATCOM` set
 `docs/build.md`, `docs/environment.md` (a generic setup guide),
 `docs/testing.md`. `make hw-test` runs only on a card nothing has used
 since the host booted, or after the recovery `docs/environment.md`
-describes; never while the VM runs. The remote-control agent for test
-PCs (rcagent, rcinput, the rcremote client; formerly nvagent) lives in
-its own repository next to this one (`../rcagent`;
-`tools/remote/rcremote.py` is a shim).
+describes; never while the VM runs. The remote-control agent for the VM
+and test PCs is RCAGENT (rcagent, rcinput, the rcremote client), its own
+repository (https://github.com/oblakhh/RCAGENT), cloned at
+`$RCAGENT_DIR` (default `../rcagent`) and reached through the shim
+`tools/remote/rcremote.py`. Document the tool itself there, not here:
+this repository keeps only how the driver work uses it,
+`docs/environment.md` 5.17.
 
 On the reference host (`docs/reference-setup.md`) the capture device is
-read only by the `nvlegacy-capd` user service (`tools/vm/capd.py`),
+read only by the `w98nv50-capd` user service (`tools/vm/capd.py`),
 which keeps its stream open so the card always has its EDID: take frames
 with `tools/vm/capshot.py`, watch with `tools/vm/capview.sh`; never open
 `/dev/video0` with a second reader.
@@ -106,16 +123,40 @@ machines.
    reference VM, the test PC, cards A and B) and named that way elsewhere.
    Private matters (the owner's machines' own troubles, other projects,
    purchases) go into `journal.md` at the root (gitignored), never into a
-   tracked file. The public name is **nv50-legacy**; internal names
-   (files, registry keys, this folder) stay `nvlegacy`.
-8. **Every document opens with an introduction** (what it covers, for
-   whom); files over about 200 lines get a contents list.
+   tracked file. The name is **W98NV50**, public and internal (registry
+   keys, the kit's folder, the version strings), in lower case only in
+   paths and identifiers (this folder `w98nv50`, the host's file, group
+   and service names). The driver's file names keep `nv50`
+   (`docs/history.md` 2026-12-05, 2026-12-08).
+8. **Every document opens with an introduction that talks to the
+   reader** ("Here you find ..."), with no sentence about the document
+   itself or its audience.
 9. **The archive is append-only**: `docs/history/` and
    `docs/hw/history.md` are never edited, only added to. `ref/` is never
    touched.
 10. **Plans**: new larger work gets a plan in `docs/plans/`; once
     executed, its surviving facts are folded into the design docs and the
     plan moves unchanged to `docs/history/plans/`.
+11. **Wording**: "license", no semicolons in prose, present facts only
+    (no narrative, former names, commit hashes or branch and release
+    progress), no other project named except as a credit, a source or a
+    need of a setup, and RCAGENT. A table cell holds at most about 60
+    words. A check count or score is stated once, in its results home.
+    The full rule set is `docs/README.md` "Rules for writing", and
+    `make doc-check` (part of `make test`) checks every link and
+    citation.
+12. **How the documents sound** (`docs/README.md` "Rules for writing",
+    "How the documents sound"): talk to the reader with "you", in short,
+    plain sentences. Give the reason instead of a bare rule, taken only
+    from what is on record, and keep "never", "must" and "always" only
+    where they are the clearest words (`make doc-check` counts them and
+    the openings against the baseline). At most one bold warning per
+    section. "Tested with ..." instead of a blanket claim. The user
+    documents (`README.md` down to its kit-end marker, the install guide,
+    `RELEASE-NOTES.md`) are plain ASCII text in the kit: plain words,
+    Windows 98 paths, lines near 72 characters, lists rather than wide
+    tables, no repository jargon above the marker. This file keeps its
+    instruction voice.
 
 ## Where to look
 
@@ -133,6 +174,7 @@ machines.
 | Register and method names | `core/hw/*.h`, generated from envytools rnndb |
 | Pushbuffer encoding | `pushbuf/pb.h`, `pushbuf/README.md` |
 | Tools, scripts and test programs | `tools/README.md`, `docs/tools.md`, `docs/testing.md` |
+| What to read first, how to write and check the docs | `docs/README.md` ("First hour", "Rules for writing", "Checking the documents") |
 | Setting up a host, VM and test PC | `docs/environment.md`; the project's own machines: `docs/reference-setup.md` |
 | Toolchain facts (Watcom, MinGW) | `docs/toolchain.md` |
 

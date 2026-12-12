@@ -1,23 +1,19 @@
 # Tools
 
-How the project's tools are used together: a session with the VM, the
-card from Linux, the generators and checks, the guest test programs, the
-DOS probes and remote control. It is for a developer who has a setup
-([environment.md](environment.md)) and wants to know which tool does
-what job. The inventory, file by file with what each needs, is in
-[tools/README.md](../tools/README.md) and the folders' READMEs; building
-is in [build.md](build.md), the test procedures and expected results in
-[testing.md](testing.md).
-
-Contents: Host-side VM scripts; Linux card tools; Generators and checks;
-Guest-side test programs; DOS programs; The screen; Remote control:
-rcagent, rcremote, rcinput.vxd.
+Here is how the project's tools work together: a session with the VM,
+the card from Linux, the generators and checks, the guest test
+programs, the DOS probes, the screen and remote control. With a setup
+in place ([environment.md](environment.md)), you find here which tool
+does which job. The inventory, file by file with what each tool needs,
+is in [tools/README.md](../tools/README.md) and the folders' READMEs.
+Building is in [build.md](build.md), and the test procedures and
+expected results are in [testing.md](testing.md).
 
 ## Host-side VM scripts
 
 A VM session goes: card on vfio-pci (`tools/vm/switch-gpu.sh vfio`), the
-capture stream open (capd, the user service, holds it from login;
-without it `capview.sh`) so the card sees the capture device's EDID,
+capture stream open (capd, the user service, holds it from login, or
+`capview.sh` without it) so the card sees the capture device's EDID,
 `run-win98.sh` (it switches the iGPU's VGA decode off and back on,
 starts `romguard.py`, refuses a second VM), then the guest is driven
 through `vmctl.py` (keys, text, clicks, any HMP command), through
@@ -31,7 +27,8 @@ hmp "change ide1-cd1 x.iso"`, no reboot) or rcagent's `put`, and come
 out through `vmget.sh` (C:, VM off for fresh files), the transfer disk
 (D:) or rcagent's `get`. The logs are `$SERIAL` (the VxD) and
 `$DEBUGCON` (everything else), the VxD's ring through `nvlog`
-(environment.md 5.9).
+(environment.md 5.9), which also prints the driver's record of the last
+start from the registry, a failed one's reason included.
 
 **The dev loop** is `make win98`, `tools/vm/cycle.sh` (graceful
 shutdown, deploy, boot with the agent's port, startup menu, wait for the
@@ -52,14 +49,17 @@ guest's log lines in it, environment.md 5.22),
 `eipsample.py` (a sampling profile of the guest's EIP by module and,
 with an unstripped link, by function), `poststate.py` (what of the
 card's state survives a VM start, and whether Windows boots from it),
-`nvreg.sh` (the driver's test switches in the guest's registry).
+`nvreg.sh` (the driver's test switches in the guest's registry),
+`regsnap.sh` (the guest's registry and INI files taken before and
+after a boot and compared, the registry through `w9xreg.py --diff`:
+what Windows changes after a failed start).
 
 **Setup-time scripts**: `host-setup.sh`, `make-transfer.sh`,
 `make-games.sh`, `vbe-modes.sh` (the card's VBE mode list through GRUB
 in a throwaway VM: repeatable for another card or VBIOS, and the only
 way to get the list without a guest), `install-display.sh` (a scripted
-first install of a display driver from a snapshot; recheck its key
-sequence before use).
+first install of a display driver from a snapshot. Its key sequence
+predates the GeForce tab, so recheck it before you use it).
 
 ## Linux card tools
 
@@ -67,9 +67,12 @@ sequence before use).
 `vram-test`, `init`, `chan-test`, `fill-test`, `copy-test`, then
 `stress` for an hour) and is the way to try anything on the card before
 the VxD does it: the display engine (`disp-probe`, `disp-init`,
-`disp-set`, `native-set` runs the VxD's own sequence; `disp-reset`; the
-display recovery's test hooks), the VBIOS interpreter (`bios-trace`,
-`post`), clocks and the fan. `build/shader-gpu` runs the compiler's
+`disp-set`, `native-set` with the VxD's own sequence, `disp-reset`, the
+display recovery's test hooks, `hpd-state` for the connectors' hotplug
+pins), the VBIOS interpreter (`bios-trace`, `post`, and `post --part`
+for a chosen part of its scripts, such as the display scripts alone
+after `disp-reset`), the core lock and the channel teardown
+(`hold-probe`, `destroy-probe`), clocks and the fan. `build/shader-gpu` runs the compiler's
 programs on the 3D engine against the CPU interpreter, and
 `build/gl-gpu` the OpenGL driver's scenes against their models
 (`build/gl-ref` the same scenes on the host's Mesa, no card). `make
@@ -77,117 +80,108 @@ hw-test` runs the regression subset of all three. testing.md section 2
 has the commands and their preconditions.
 
 `nouveau-dump.sh` and `mmiotrace-nouveau.sh` take the nouveau references
-every hardware change is diffed against (rule 5); `nvapeek2dump.py` and
+every hardware change is diffed against (rule 5). `nvapeek2dump.py` and
 `mmt2trace.py` put them into the formats our tools write (environment.md
 4.6).
 
 ## Generators and checks
 
-Three kinds. **Generators** produce committed files from committed inputs
-(`gen_regs.py` from the rnndb snapshot, `extract-ctxprog.sh` from
-nouveau's verbatim generator, `test_trace` + `mmt2trace.py update` for the
-golden traces, `gldispatch.py gen` for the GL entry table,
-`nvbios_fixture.py`, `check_imports.py exports`); `make test` proves each
-committed output current. **Toolchain checks** keep the Windows side
-honest without running Windows: `check_portable.py` and `watcom_check.py`
-(rule 2), `abi_layout.py` (rule 3), `check_imports.py` (every MinGW
-binary, against the real export lists), `check_ne.py` and `w9xfix.py`
-(every 16-bit module and VxD), `check_version.py` (the release version
-and name in every copy). **Cross-checks** against independent references
-need `ref/`: `check_headers.py` with `rnnwalk.c`, `nv50_hw_check.py`, the
-DDI and drv16 layout checks with `rs2c.py`, `gldispatch.py check-ref`.
-build.md has the targets and what each proves.
+Three kinds. **Generators** produce committed files from committed
+inputs (`gen_regs.py` from the rnndb snapshot, `extract-ctxprog.sh` from
+nouveau's verbatim generator, `test_trace` + `mmt2trace.py update` for
+the golden traces, `gldispatch.py gen` for the GL entry table,
+`nvbios_fixture.py`, `check_imports.py exports`). `make test` proves
+each committed output current. **Toolchain checks** keep the Windows
+side honest without running Windows: `check_portable.py` and
+`watcom_check.py` (rule 2), `abi_layout.py` (rule 3), `check_imports.py`
+(every MinGW binary, against the real export lists), `check_ne.py` and
+`w9xfix.py` (every 16-bit module and VxD), `check_version.py` (the
+release version and name in every copy). **Cross-checks** against
+independent references need `ref/`: `check_headers.py` with `rnnwalk.c`,
+`nv50_hw_check.py`, the DDI and drv16 layout checks with `rs2c.py`,
+`gldispatch.py check-ref`. build.md has the targets and what each
+proves.
 
 Applications are read on the host before they run: `glstrings.py`
 (`tools/linux/`) lists the OpenGL a game's executables and renderer DLLs
-name and import (testing.md 4.2); it only reads the files and never runs
-anything from them.
+name and import (testing.md 4.2). It only reads the files and does not
+run anything from them.
 
 ## Guest-side test programs
 
 All 32-bit tools are CRT-free MinGW programs (their own entry point,
-`-nodefaultlibs` or kernel32/user32 only, imports audited at build time);
-the Win16 ones are Open Watcom programs audited with `check_ne.py`. Their
-lines go where the driver's go (`tlog.h`): port 0xE9 in the VM, the VxD's
-ring on a PC, each line prefixed with the tool's name. A check is `ok` or
-`FAIL`, the last line counts the failures, 0 is the pass. The test
-programs the gates rest on (gdibench, ddtest, d3dtest, d3d8test, gammatest, gltest) grow
-with every feature: a feature is advertised once its scene passes (rule
-1). The probes (dispprobe, glprobe, vbetest, the hello loader, xmmtest,
-inputtest, sehtest) each answer one question about Windows 98 or the
-hardware; their answers live in the topic documents. testing.md section
-3 has the arguments, the latest results and how to run them headless;
-`tools/win98/README.md` the build and the per-program notes.
+`-nodefaultlibs` or kernel32/user32 only, imports audited at build
+time). The Win16 ones are Open Watcom programs audited with
+`check_ne.py`. Their lines go where the driver's go (`tlog.h`): port
+0xE9 in the VM, the VxD's ring on a PC, each line prefixed with the
+tool's name. A check is `ok` or `FAIL`, the last line counts the
+failures, 0 is the pass. The test programs the gates rest on (gdibench,
+ddtest, d3dtest, d3d8test, gammatest, gltest) grow with every feature: a
+feature is advertised once its scene passes (rule 1). The probes
+(dispprobe, glprobe, vbetest, the hello loader, xmmtest, inputtest,
+sehtest) each answer one question about Windows 98 or the hardware, and
+their answers live in the topic documents. testing.md section 3 has the
+arguments, the latest results and how to run them headless, and
+`tools/win98/README.md` has the build and the per-program notes.
 
 ## DOS programs
 
 `tools/dos/` holds DOS programs that run before Windows or in a
-full-screen DOS box: `PCIDUMP`/`PCISET` (the PCI bus as the BIOS left
-it: the tool that explains a PC whose PCI cards hang Windows),
-`VGATEST` (mode 13h and a banked VBE mode), `LFBTEST` (a VBE mode with
-the linear framebuffer: the check of BAR3's VBE alias) and `VBEPACE`
-(what a DOS game's timer and page flips meet, measured inside the
-program; with `tools/capture/capwatch.py` on the capture stream it
-counts frames shown from a wrong start). They are in the bare-metal
-kit's `BENCH\` and write `C:\<NAME>.LOG`; in the VM their step lines
-reach `$DEBUGCON` through port 0xE9. The mini-VDD's switches they
-exercise are in testing.md 2.3.
+full-screen DOS box:
+
+- `PCIDUMP`/`PCISET`: the PCI bus as the BIOS left it, the tool that
+  explains a PC whose PCI cards hang Windows.
+- `VGATEST`: mode 13h and a banked VBE mode.
+- `LFBTEST`: a VBE mode with the linear framebuffer, the check of BAR3's
+  VBE alias.
+- `VBEPACE`: what a DOS game's timer and page flips meet, measured
+  inside the program. With `tools/capture/capwatch.py` on the capture
+  stream it counts frames shown from a wrong start.
+
+They are in the bare-metal kit's `BENCH\` and write `C:\<NAME>.LOG`. In
+the VM their step lines reach `$DEBUGCON` through port 0xE9. The
+mini-VDD's switches they exercise are in testing.md 2.3.
 
 ## The screen
 
-Four views, each with its use (environment.md 5.14): the capture device
-(`capd.py` holds the stream, `capshot.py` grabs a frame, `capview.sh` a
-window, `tools/capture/capwatch.py` watches for one-frame glitches): the
-digital output as a person sees it, scaled and compressed; `fbdump.py`:
-exact pixels from VRAM, the evidence for pixel tests; rcagent's `shot`:
-what GDI sees, for the VM when the capture device is elsewhere;
-`camshot.sh`: a webcam's photo of an analog monitor, and timing videos.
+You can see the screen four ways, each with its use (environment.md
+5.14):
 
-## Remote control: rcagent, rcremote, rcinput.vxd
+- **The capture device** (`capd.py` holds the stream, `capshot.py` grabs
+  a frame, `capview.sh` a window, `tools/capture/capwatch.py` watches
+  for one-frame glitches): the digital output as a person sees it,
+  scaled and compressed.
+- **`fbdump.py`**: exact pixels from VRAM, the evidence for pixel tests.
+- **rcagent's `shot`**: what GDI sees, for the VM when the capture
+  device is elsewhere.
+- **`camshot.sh`**: a webcam's photo of an analog monitor, and timing
+  videos.
+
+## Remote control: the shim and the scripts
 
 The host drives a Windows 98 machine over TCP the way `vmctl.py` drives
-the VM: `rcagent.exe` on the guest, `rcremote.py` on the host. It works
-on a bare-metal PC and in the VM (through `VM_AGENT_PORT`, environment.md
-5.17). The agent, its input VxD `rcinput.vxd` and the host client are
-not part of the driver and not in its kit: they live in their own
-repository, **rcagent** (RCAGENT; called nvagent, with nvinput.vxd and
-nvremote.py, until 2026-11-29), whose `README.md`, `docs/usage.md`,
-`docs/protocol.md` and `docs/design.md` hold everything about them
-(building, installing the agent, the key file, every verb and exit
-code, the protocol, security, limits, how the input VxD works). The graphics driver contains no
-networking or remote-control code; nv50core.vxd and `api.h` know nothing
-of the agent.
+the VM, through RCAGENT, a remote-control tool with its own repository
+([github.com/oblakhh/RCAGENT](https://github.com/oblakhh/RCAGENT)),
+which documents the tool itself. How this project sets it up, the ports
+and token files its scripts expect, and the rules for driver tests are
+in environment.md 5.17. The graphics driver contains no networking or
+remote-control code. nv50core.vxd and `api.h` know nothing of the
+agent.
 
-What this repository's scripts need:
+This repository keeps only the glue ([tools/remote/README.md](../tools/remote/README.md)):
 
-- **The checkout**: `$RCAGENT_DIR`, default `../rcagent` next to this
-  repository (a relative path counts from this repository's root), with
-  `make` run there for `build/rcagent/rcagent.exe` and
-  `build/rcinput/rcinput.vxd`.
-- **The client is reached through `tools/remote/rcremote.py`**, a shim
-  that runs `$RCAGENT_DIR/host/rcremote.py` with the same arguments, so
-  `python3 tools/remote/rcremote.py ...` works in every script
-  (`tools/remote/README.md`; `tools/remote/nvremote.py`, the old name,
-  stays for old scripts). Its token comes from `--key` or
-  `RCAGENT_KEY_FILE`, default `~/.config/rcagent/rcagent.key`. It takes vmctl.py's syntax for `keys`,
-  `type` and `click`, so a test script switches between the VM and the
-  PC by swapping the command.
-- **Into the VM**: `tools/vm/package.sh` takes `rcagent.exe`, its `.reg`
-  files and `rcinput.vxd` from `$RCAGENT_DIR/build/` into `out/bench`
-  and so onto the VM's `D:\BENCH` (without a build the guest keeps the
-  copies it has); installing it in the guest is environment.md 5.17.
-- **What a test PC needs**: the agent installed with `/install /allow
-  <host IP>`, the token in `C:\RCAGENT.KEY`, `RCINPUT.VXD` next to the
-  agent for DirectInput games, on a private LAN only (environment.md
-  section 6). `tools/remote/winupdate.sh HOST KEYFILE` then stages the
-  changed driver files through WININIT.INI and restarts the PC into them
-  (`tools/remote/README.md`).
-- **Its limits that shape the test procedures**: it works only while
-  Windows runs; its screenshot sees what GDI sees, so full-screen
-  DirectX programs need the capture device; its injected `keybd_event`
-  input does not reach DirectInput (rcinput.vxd's path does, its mouse
-  only where the mouse VxD is VMOUSE: reference-setup.md section 4); a console
-  program it starts hidden can hold up Windows' shutdown (environment.md
-  5.9). The hardware answer to the DirectInput gap and to the screens
-  before Windows is a host-driven external USB keyboard and mouse
-  (environment.md 5.13).
+- **`tools/remote/rcremote.py`**, the shim every script calls: it runs
+  the client of the RCAGENT clone at `$RCAGENT_DIR` with the same
+  arguments. It takes vmctl.py's syntax for `keys`, `type` and `click`,
+  so a test script switches between the VM and a PC by swapping the
+  command.
+- **`tools/remote/winupdate.sh HOST KEYFILE`** stages the changed driver
+  files on a PC through WININIT.INI and restarts the PC into them.
+- **`tools/vm/package.sh`** puts the agent's build onto the VM's
+  `D:\BENCH`, `cycle.sh` boots the VM with the agent's port forwarded,
+  and `glrun.sh`, `nvreg.sh`, `run3dm.sh`, `dosbox-rt.sh`,
+  `gl-dosbox.sh` and `poststate.py` drive the guest through it
+  ([tools/vm/README.md](../tools/vm/README.md)).
+
+What the agent cannot reach, the screens before Windows and DOS, takes
+a host-driven external USB keyboard and mouse (environment.md 5.13).

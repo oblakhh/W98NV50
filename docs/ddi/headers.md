@@ -25,7 +25,7 @@ DX8-level.
 | `ddi9x_base.h` | pulls in the MinGW public headers of the "DX9 type world" (`<windows.h>`, `<ddraw.h>`, `<d3d9types.h>`, `<d3d9caps.h>`, `<d3d8caps.h>`), `DDI_ANON`, `DDI_CB`, guards against conflicting headers |
 | `ddhandoff9x.h` | 16-bit display driver → DirectDraw hand-off: `DCICOMMAND` sub-codes, `DCICMD`, `DD32BITDRIVERDATA`, `DDVERSIONDATA`. Only `DWORD`/`char` members and block comments so drv16 (Open Watcom) can share it |
 | `ddrawi9x.h` | DirectDraw HAL (`ddrawi.h` content, Win9x/WIN95 layout): video memory, `DDCORECAPS`, `DDHALINFO`, all callback tables and data blocks, `DDRAWI_*` runtime objects, `D3DFORMAT_OP_*`, GetDriverInfo GUIDs |
-| `d3dlegacy9x.h` | DX3..DX8 public names the DDI still uses but that the DX9 headers lack (`D3DPRIMCAPS`, `D3DLIGHT7`, `D3DMATERIAL7`, legacy render state numbers, DX8 sampler-as-TSS numbers, DX7 filter enums, DX7-only caps bits) |
+| `d3dlegacy9x.h` | DX3..DX8 public names the DDI still uses but that the DX9 headers lack (`D3DPRIMCAPS`, `D3DLIGHT7`, `D3DMATERIAL7`, legacy render state numbers, the DX3 execute-buffer opcodes, DX8 sampler-as-TSS numbers, DX7 filter enums, DX7-only caps bits) |
 | `d3dhal9x.h` | Direct3D HAL (`d3dhal.h` content): global driver data, extended caps, callback tables 1/2/3, DrawPrimitives2 tokens 1..96 and their structures, DDI-only render states, GetDriverInfo2 and every reply structure |
 
 Naming follows Microsoft's identifiers so DDK documentation applies
@@ -82,9 +82,9 @@ carry `dwFVFControl` (union with `VertexType`, and in place of
 | Check | Command | Needs |
 | --- | --- | --- |
 | `hal32/ddi/tests/layout.c`: 1600 generated compile-time `sizeof`/`offsetof` assertions (212 structures, ours and the public ones we rely on) plus 16 hand-computed ones | part of `make test` | MinGW i686 (skipped with a message otherwise) |
-| `hal32/ddi/tests/values.c`: 1693 constants and 20 GUIDs (byte by byte), so a changed token, flag or GUID breaks `make test` | part of `make test` | MinGW i686 |
+| `hal32/ddi/tests/values.c`: 1707 constants and 20 GUIDs (byte by byte), so a changed token, flag or GUID breaks `make test` | part of `make test` | MinGW i686 |
 | `hal32/ddi/tests/handoff16.c`: `ddhandoff9x.h` with Open Watcom `wcc -ml -zp2` and `wcc386` | part of `make test` | Open Watcom (skipped otherwise) |
-| Reference diff: every `sizeof`, `offsetof`, constant and GUID of our headers (3292 items, including the `D3DRS_`/`D3DTSS_`/`D3DSAMP_`/`D3DFMT_`/caps/DirectDraw flag families of the MinGW headers we include) against 12 reference translation units | `make ddi-check` (~11 min) | MinGW i686, `ref/` incl. `ref/windows-rs` (`tools/gen/fetch-refs.sh`) |
+| Reference diff: every `sizeof`, `offsetof`, constant and GUID of our headers (3306 items, including the `D3DRS_`/`D3DTSS_`/`D3DSAMP_`/`D3DFMT_`/caps/DirectDraw flag families of the MinGW headers we include) against 12 reference translation units | `make ddi-check` (~11 min) | MinGW i686, `ref/` incl. `ref/windows-rs` (`tools/gen/fetch-refs.sh`) |
 
 How the diff works: each reference set (Wine, MinGW, ReactOS DX7 and DX9
 parts, ReactOS `ddraw.h`, vmhal9x, vmdisp9x, windows-rs, MinGW DX7/DX8

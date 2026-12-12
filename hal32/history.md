@@ -10,23 +10,6 @@ know why something is the way it is or finds an old step id ("H3",
 evidence `docs/hw/history.md`; the executed plans are archived under
 `docs/history/plans/`.
 
-Contents:
-
-- Step ids and where they landed
-- Phase 3: DirectDraw (2026-11-02)
-- Phase 5: Direct3D, fixed function (2026-11-03 to 2026-11-07)
-- Phase 6: shaders (2026-11-07 to 2026-11-09)
-- The CPU-time changes of 2026-11-09
-- The driver tab's settings (2026-11-08 to 2026-11-10)
-- Legacy Direct3D and colour keying (2026-11-10)
-- FSAA (2026-11-10 to 2026-11-13)
-- The Z lock (2026-11-12 to 2026-11-13)
-- The HAL lock (2026-11-14)
-- Crash protection (2026-11-14 to 2026-11-17)
-- Phase 8 and stabilisation (2026-11-15 to 2026-11-18)
-- Decisions
-- Overturned
-
 ## Step ids and where they landed
 
 Code comments and old logs name the steps of the phases. Each step's
@@ -260,20 +243,20 @@ DirectDraw local before DX7" reading of the code that day was wrong), and
 translated TEXTUREMAPBLEND MODULATE itself once.
 
 - The DX5/DX6 texture render states were mapped to stage 0 the way Wine's
-  ddraw does (branch `legacy`, then `legacy2`). The dwTextureBlendCaps and
+  ddraw does. The dwTextureBlendCaps and
   D3DPRASTERCAPS_DITHER had been dropped earlier that day for lack of a
   test (`p6: caps: drop DITHER and the legacy blend caps, test the texture
-  limits`); they were offered again in the branch's last commit, the
+  limits`); they were offered again at the end of that work, the
   first offer (f8b2705) reverted in 497387f after the first VM run, and
   kept once `d3dtest legacy` and `d3dtest dither` passed. The dither's
   first VM run failed on the ROP's rounding (round to 8 bits then the top
   bits, not round(c n)); the second missed 30 of 2560 pixels just above
   8-bit half-way points; the dither now writes the middle of the step's
   8-bit bucket, and `d3dtest dither` passed 2560 of 2560 (2026-11-15).
-- Colour keying in the pixel programs (branch `op910`), with
-  D3DPTEXTURECAPS_TRANSPARENCY in the branch's last commit so it could be
+- Colour keying in the pixel programs, with
+  D3DPTEXTURECAPS_TRANSPARENCY in a commit of its own so it could be
   dropped alone; `d3dtest ckey` passed (35 lines, 0 failures).
-- L6V5U5 bump maps through a CPU-converted X8L8V8U8 copy (branch `op910`),
+- L6V5U5 bump maps through a CPU-converted X8L8V8U8 copy,
   the offer in a commit of its own.
 - DX6-and-older lighting turned out to be the runtime's (closed
   2026-11-13): these interfaces have no hardware T&L.
@@ -450,6 +433,7 @@ TA6 measured the cost (`docs/compat.md` "Transparency antialiasing").
 | 2026-11-14 | The frame stays on (SehOff 0) by default | -0.2 % in 3DMark2001 SE, inside the spread between runs |
 | 2026-12-01 | Transparency antialiasing decided per draw from the render states in `emit_rs`, the alpha test and `MULTISAMPLE_CTRL` written together | one write path, no state left on for a later draw (the plan's TR7) |
 | 2026-12-02 | Transparency antialiasing replaces the alpha test with alpha to coverage of the alpha sharpened by its derivatives, at 4x and 8x only, with `TaaVariant` 2 and 3 kept for comparison and debugging | the owner's choice from the capture pairs; keep's code went with it |
+| 2026-12-06 | The Direct3D device description offers 16-bit Z only (`dwDeviceZBufferBitDepth`), DirectDraw's depths and ZPixelFormats unchanged | the Shadows of the Empire demo took a 32-bit Z buffer and clears it through a Lock the HAL refuses for it, and every Z buffer is Z32_FLOAT inside, so the 16-bit twin's lock costs no precision. Extending the twin to 32 bits stays open |
 
 ## Overturned
 

@@ -11,12 +11,6 @@ The runtime's side of the same calls (GDI, USER, the DIB engine, the
 VDD) is in `docs/ddi/runtime.md` sections 11 to 13; the display engine
 behind the native calls in `core/disp/design.md`.
 
-Contents: 1. Shape of the driver · 2. Talking to the VxD · 3. The GDI
-channel · 4. Modes on the VBE path · 5. Native modes · 6. Mode validation
-· 7. Palettes · 8. DOS boxes and Disable · 9. The hardware cursor · 10.
-Gamma · 11. The settings escape · 12. The DirectDraw hand-off · 13.
-Logging · 14. Toolchain rules
-
 ## 1. Shape of the driver
 
 nv50.drv is a DIB-engine (DIBENG) minidriver: Windows' DIB engine draws
@@ -116,8 +110,8 @@ one when the VBIOS's list shrank (it depends on what is plugged in at
 POST).
 
 **A refused return** (`SDM_PARTIAL`, `vbe_partial`): when the VBIOS
-answers 014F to the desktop's mode at a DOS box's return, or no longer
-lists it, nv50.drv reads its list again into a copy of its own (the
+answers 014F to the desktop's mode at a DOS box's return, or has dropped
+it from its list, nv50.drv reads its list again into a copy of its own (the
 driver's list and the pointers into it stay), logs it, and sets the
 largest mode the VBIOS still offers inside the desktop at GDI's depth.
 4F06 then gives it the pitch GDI draws with, so the display shows the

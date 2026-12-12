@@ -1,6 +1,6 @@
 # 16-bit DDI header provenance
 
-Everything in `drv16/ddi16/` was written for nvlegacy (MIT), following the
+Everything in `drv16/ddi16/` was written for W98NV50 (MIT), following the
 decision of 2026-11-01 (docs/history.md#2026-11-01-headers-written-fresh): the headers of nv50.drv are
 written fresh, not copied from vmdisp9x. Identifiers are the Microsoft
 DDK's, so the DDK documentation can be searched for them; numeric values,

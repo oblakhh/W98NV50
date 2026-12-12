@@ -9,11 +9,6 @@ display engine in `core/disp/design.md`; the Windows runtime facts the
 code rests on (VMM, the VDD, DOS boxes) in `docs/ddi/runtime.md` section
 13; the VMM interface's provenance in `SOURCES.md`.
 
-Contents: 1. Loading and lifetime · 2. Clients and the request path · 3.
-Interrupts · 4. Timers · 5. Processes and reclaim · 6. Settings and the
-registry · 7. Registry switches · 8. Logging · 9. The fan · 10. The
-screen reports · 11. The mini-VDD · 12. Write-combining · 13. Limits
-
 ## 1. Loading and lifetime
 
 - **A boot load as the display's mini-VDD.** `drv16/nv50.inf` names it
@@ -138,7 +133,7 @@ destroyed with `Destroy_Process` (0x34).
   then goes to the same reclaim, which destroys it once the GPU is idle
   on it and tears it down 10 s after at the latest. The call answers
   success either way (`core/include/nv50core/core.h`
-  `NV50_CHAN_DESTROY_MSEC`, `docs/hw/bringup.md` "Channel teardown"). Channel ids are reused, the lowest free one; BO handles are never
+  `NV50_CHAN_DESTROY_MSEC`, `core/design.md` "Channel teardown"). Channel ids are reused, the lowest free one; BO handles are never
   reused, so a later BO_FREE of a reclaimed BO finds nothing. A process
   announced twice without a `Destroy_Process` makes the old one's BOs
   and channels nobody's. The identity gamma ramp is put back when a
@@ -172,7 +167,12 @@ destroyed with `Destroy_Process` (0x34).
 
 The user settings are `struct nv50_settings` (api.h, 64 bytes; model in
 `core/settings.c`: defaults, clamps, registry form, the flip rule). **The VxD is the only writer** of the key
-`HKLM\Software\nvlegacy\nv50`:
+`HKLM\Software\W98NV50\nv50`. The Windows 98 registry ignores the case
+of key names and keeps the spelling a key was created with, so a key
+created as `Software\w98nv50` is the same key and its values stay in
+force (the reference VM's settings read from it and the key exported
+with `regedit /e`, 2026-12-08, [decision
+log](../docs/history.md#2026-12-08-capitals)).
 
 - At load it reads one DWORD per field, named like the field (`scale1`,
   `vsync`, `fps_div`, `fan_mode`, `fan_fixed`, `primary`, `secondary`,
@@ -223,7 +223,7 @@ The user settings are `struct nv50_settings` (api.h, 64 bytes; model in
   chosen later in that session. A good start clears `StartFails` and
   `StartRepair`. When the start after a repair fails too and the user
   answers the same way, Windows stays on vga.drv with a `STAYS ON
-  vga.drv` line, and the way back is the user's (`install/BAREMETAL.md`
+  vga.drv` line, and the way back is the user's (`INSTALL.md`
   8). 16 colours without a failed start on record (`VGAMODE.REG`, the
   user's own choice) are left as they are.
 
@@ -262,7 +262,10 @@ reads `PsDebug` and `Profile` from the same key (`hal32/`).
   at the oldest end go. Copies to and from a caller's buffer go through a
   256-byte stack chunk with interrupts on (the caller's pages may be
   paged out). The memory does not survive a reboot: for a hang,
-  `nvlog /follow` keeps a file up to date while it happens.
+  `nvlog /follow` keeps a file up to date while it happens. One `os_log`
+  line holds at most 254 characters with its level tag
+  (`core/os/win9x_vxd.c`), and a longer one is cut off at its end, so a
+  long message goes out as two lines.
 - **Targets** (`LogTo`, api.h `NV50_LOGTO_*`): automatic (0 or absent)
   tests whether port 0xE9 reads back 0xE9 (QEMU's debugcon answers with its
   `readback` default, 0xE9: `port 0xE9 reads e9` in the reference VM's
@@ -294,7 +297,7 @@ or at maximum. The fan tick drives it; the settings choose the mode:
 - **fixed N %**: a floor under the curve (duty = the larger of N and the
   curve's target), never below the VBIOS's minimum (27 % on this card);
 - **do not control**: the PWM goes back exactly as init found it (the
-  VBIOS's power-on duty) and the tick no longer touches the fan; unload
+  VBIOS's power-on duty) and the tick leaves the fan alone; unload
   leaves it there.
 
 In the driven modes 90 C and above, or an unreadable sensor, means the
@@ -451,7 +454,7 @@ display inside ring 0 would hold up the game's timer interrupts.
   VxD logs the CPU's variable MTRRs after the calls (`mtrr: ...`). The
   effect (rows fifty times faster, columns not at all) is measured in
   `docs/hw/display.md` "The VBE framebuffer's caching". A program that
-  reads its framebuffer back reads as slowly as before.
+  reads its framebuffer back reads as slowly as without it.
 
 ## 13. Limits
 
@@ -464,7 +467,7 @@ display inside ring 0 would hold up the game's timer interrupts.
   (36 ms) and a channel's creation (25 ms); CHAN_DESTROY lets go of the
   lock between its polls and the reclaim's teardown of a channel whose
   work never ends holds it under a millisecond (card B under Linux,
-  `docs/hw/bringup.md` "Channel teardown"). A ring-0 call still runs no
+  `core/design.md` "Channel teardown"). A ring-0 call still runs no
   VMM event: the fan tick waits for the call's end (a starved tick
   leaves the duty where it was). Through `gltest crash`, `gltest`,
   `gltest scenes` beside seven runs of `d3d8test draw` and `gates.sh

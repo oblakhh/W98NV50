@@ -1,6 +1,6 @@
 # Plan: robustness against the failures a player meets
 
-The plan for a robustness pass over the failures a player of nv50-legacy
+The plan for a robustness pass over the failures a player of w98nv50
 can run into outside a game's own rendering: a start that fails, a mode
 set that fails, the way back from a full-screen DOS box, a screen pulled
 while Windows runs, a game killed, a gamma ramp that goes away, a channel

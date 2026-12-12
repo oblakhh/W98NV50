@@ -1,13 +1,13 @@
 # Shader fixtures
 
-The fixtures are the shader compiler's semantic test cases: D3D
-assembly with inputs and hand-derived expected outputs. Each `*.txt` file
+Here you find the shader compiler's semantic test cases, the fixtures:
+D3D assembly with inputs and hand-derived expected outputs. Each `*.txt` file
 holds test cases run by `build/shader/tests/test_fixtures` (part of
 `make test`): D3D assembly is assembled by `tools/gen/d3dasm.c`, parsed
 by `sh_parse_tokens`, executed by the CPU interpreter, and the outputs
 are compared with hand-computed values. The same cases run through the
 NV50 backend on the ISA simulator (`test_nv50_fixtures`) and on the card
-(`build/shader-gpu fixtures`, `make hw-test`; `shader/tests/gpu/README.md`).
+(`build/shader-gpu fixtures`, `make hw-test`, `shader/tests/gpu/README.md`).
 
 | File | Cases |
 | --- | --- |
@@ -18,7 +18,7 @@ NV50 backend on the ISA simulator (`test_nv50_fixtures`) and on the card
 | `04_ps_tex13.txt` | ps 1.0-1.3 texture addressing (`tex`, `texbem`, the `texm3x*` family, ...) |
 | `05_ps_tex14.txt` | ps_1_4: `texld`, `texcrd`, `texkill`, `texdepth`, `bem`, `phase` |
 | `06_vs.txt` | vs_1_0 / vs_1_1 instructions |
-| `07_errors.txt` | token-level and version errors the parser must report |
+| `07_errors.txt` | the token-level and version errors the parser has to report |
 | `08_real.txt` | shaders in the style of DX8-era games and the DX8.1 SDK samples |
 | `09_ir.txt` | the golden printed IR for representative shaders |
 | `10_epilogue.txt` | the stages appended behind a shader: fog, clip planes, point size, dither, sharpened alpha |
@@ -67,7 +67,7 @@ Outputs: `oPos oD0 oD1 oT0..oT7 oFog oPts oClip0..oClip7` (vs), `oC0 oDepth` (ps
 Values accept `inf`, `-inf`, `nan` and fractions like `1/3`.
 
 Every expected value is derived by hand from the D3D instruction
-definitions (see `shader/ir/design.md` for the semantics and the sources);
-the justification on each `expect` line says how. Never paste interpreter
-output into an expectation without deriving it independently - the
-interpreter is what these files test.
+definitions (see `shader/ir/design.md` for the semantics and the
+sources), and the justification on each `expect` line says how.
+Interpreter output goes into an expectation only once it is derived
+independently, since the interpreter is what these files test.

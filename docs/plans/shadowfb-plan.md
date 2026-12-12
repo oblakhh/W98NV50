@@ -1,7 +1,7 @@
 # The shadow framebuffer: ordinary memory under a DOS program's VBE framebuffer
 
 Written 2026-11-19. A design, not built; nothing in the driver changes
-until step S0's findings are in. It is roadmap item 4 (`docs/roadmap.md`) and takes up
+until step S0's findings are in. It is roadmap item 3 (`docs/roadmap.md`) and takes up
 the columns written into the VBE framebuffer, parked in
 `docs/history/plans/minivdd-plan.md` section 5d. The facts it rests on are in
 `docs/hw/display.md` "Release and DOS boxes", `docs/ddi/runtime.md`
@@ -558,7 +558,7 @@ system-arena mapping. Banked access is unchanged with the shadow off
 
 ## 10. The switches
 
-DWORDs under `HKLM\Software\nvlegacy\nv50`, read with the others in
+DWORDs under `HKLM\Software\W98NV50\nv50`, read with the others in
 `vxd_minivdd_switches` (at `Init_Complete` and every MODE_SET):
 
 - `ShadowLfb`: 0 (the default until the gates of section 14 have

@@ -1,25 +1,25 @@
 # vxd/ — nv50core.vxd
 
-The ring-0 owner of the GPU: the portable core (`core/`) with the Win9x
+Here you find the ring-0 owner of the GPU: the portable core (`core/`) with the Win9x
 OS layer `core/os/win9x_vxd.c` and the files here, built with Open
 Watcom. It loads at boot as the display's mini-VDD, serves every client's
 requests (nv50.drv through its protected-mode API, the Win32 DLLs and
 tools through DeviceIoControl), runs the interrupt handler, the fan and
 display timers and the log ring, keeps the driver's settings in the
-registry, and steps in for full-screen DOS boxes. `design.md` is the
-reference for all of it; `SOURCES.md` records where the VMM interface's
-numbers come from.
+registry, and steps in for full-screen DOS boxes. `design.md` explains
+all of it, and `SOURCES.md` records where the VMM interface's numbers
+come from.
 
 ## Contents
 
 | File | What |
 | --- | --- |
 | `main.c` | the DDB (exported as ordinal 1), the control procedure (a naked register-interface wrapper around `nv50vxd_control`), the 16-bit PM API entry, the fan timer and the display supervisor tick |
-| `ioctl.c` | the requests of `core/include/nv50core/api.h`, for DeviceIoControl and the PM API alike; the display test switches |
+| `ioctl.c` | the requests of `core/include/nv50core/api.h`, for DeviceIoControl and the PM API alike, and the display test switches |
 | `minivdd.c` | the mini-VDD functions: the release before the VBIOS's mode set for a DOS box, a DOS program's display start written as one (the CRTC port trap), the longer retrace bit (CR11), the switches `MiniVDD`, `DosSecond`, `DosFlip`, `DosRetrace` |
 | `process.c` | the Win32 processes Windows announced, for BO_OWN, CHAN_OWN and the reclaim of a dead process's buffers and channels |
-| `registry.c` | the settings in `HKLM\Software\nvlegacy\nv50`, the switches read from there, the refresh rates written into the display class key's `MODES`, the record of nv50.drv's last start and the repair of Windows' display settings after a failed one |
-| `log.c`, `vxdlog.h` | the 4 MiB log ring (`core/logring.c`): every `os_log` line with a time stamp, LOG_WRITE from nv50.drv, nv50hal.dll and nv50gl.dll, LOG_READ for `tools/win98/nvlog`; where each part logs (`LogTo`) |
+| `registry.c` | the settings in `HKLM\Software\W98NV50\nv50`, the switches read from there, the refresh rates written into the display class key's `MODES`, the record of nv50.drv's last start and the repair of Windows' display settings after a failed one |
+| `log.c`, `vxdlog.h` | the 4 MiB log ring (`core/logring.c`): every `os_log` line with a time stamp, LOG_WRITE from nv50.drv, nv50hal.dll and nv50gl.dll, LOG_READ for `tools/win98/nvlog`, and where each part logs (`LogTo`) |
 | `vmm9x.h`, `vmm9x.c` | the VMM, VPICD, VDD, MTRR and registry services used, written fresh (`SOURCES.md`) |
 | `vxd.h` | declarations shared by these files |
 | `Makefile` | GNU make driving wcc386 and wlink, then `tools/gen/w9xfix.py vxd` |
@@ -30,10 +30,10 @@ numbers come from.
     make -C vxd          # or: make win98  ->  build/win98/vxd/nv50core.vxd
 
 Needs `WATCOM` (Open Watcom 2, `/opt/watcom`). The compiler flags are the
-VxD flags `tools/gen/watcom_check.py` proves the core compiles with; the
+VxD flags `tools/gen/watcom_check.py` proves the core compiles with. The
 link is wlink's `win_vxd dynamic` format with every segment preloaded and
 non-discardable, the DDB as ordinal 1 and only clib3s's 64-bit helpers
-from the C library; `w9xfix.py` then sets the object flags and bases.
+from the C library, and `w9xfix.py` then sets the object flags and bases.
 `make watcom-check` links it and checks the LE fix, the DDB export and
 the C library helpers (`docs/toolchain.md`).
 
@@ -57,7 +57,7 @@ repaint on exit erases part of the drawing.
 
 The registry switches (`MiniVDD`, `DosSecond`, `DosFlip`, `DosRetrace`,
 `LfbWC`, `LogTo`, the test hooks) are listed in `design.md` "Registry
-switches"; the kit has `.REG` files for them and the VM loop
+switches". The kit has `.REG` files for them and the VM loop
 `tools/vm/nvreg.sh`.
 
 ## Tests

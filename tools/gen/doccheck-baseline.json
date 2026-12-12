@@ -1,0 +1,155 @@
+{
+ "archived_plan_citations_in_code": 586,
+ "files": {
+  "CLAUDE.md": {
+   "semicolons": 16
+  },
+  "core/design.md": {
+   "openings": 1,
+   "strong": 10
+  },
+  "core/disp/design.md": {
+   "openings": 1,
+   "semicolons": 94,
+   "strong": 20
+  },
+  "docs/architecture.md": {
+   "strong": 3
+  },
+  "docs/compat.md": {
+   "openings": 1,
+   "strong": 24
+  },
+  "docs/ddi/README.md": {
+   "openings": 1,
+   "semicolons": 3
+  },
+  "docs/ddi/headers.md": {
+   "openings": 1,
+   "semicolons": 28,
+   "strong": 2
+  },
+  "docs/ddi/questions-settled.md": {
+   "openings": 1,
+   "semicolons": 21,
+   "strong": 4
+  },
+  "docs/ddi/runtime.md": {
+   "openings": 1,
+   "strong": 36
+  },
+  "docs/design.md": {
+   "strong": 1
+  },
+  "docs/display-policy.md": {
+   "openings": 1,
+   "semicolons": 27,
+   "strong": 7
+  },
+  "docs/history.md": {
+   "openings": 1
+  },
+  "docs/hw/2d.md": {
+   "openings": 1,
+   "strong": 3
+  },
+  "docs/hw/3d.md": {
+   "openings": 1,
+   "strong": 17
+  },
+  "docs/hw/README.md": {
+   "openings": 1
+  },
+  "docs/hw/bringup.md": {
+   "openings": 1,
+   "strong": 13
+  },
+  "docs/hw/card.md": {
+   "openings": 1,
+   "strong": 12
+  },
+  "docs/hw/ctxprog.md": {
+   "openings": 1,
+   "strong": 6
+  },
+  "docs/hw/display.md": {
+   "openings": 1,
+   "strong": 27
+  },
+  "docs/hw/registers.md": {
+   "openings": 1,
+   "strong": 1
+  },
+  "docs/open-points.md": {
+   "strong": 1
+  },
+  "docs/plans/8800gt.md": {
+   "openings": 1,
+   "semicolons": 41
+  },
+  "docs/plans/shadowfb-plan.md": {
+   "openings": 1,
+   "semicolons": 128
+  },
+  "drv16/FORKED.md": {
+   "openings": 1,
+   "semicolons": 13
+  },
+  "drv16/ddi16/SOURCES.md": {
+   "openings": 1,
+   "semicolons": 25,
+   "strong": 5
+  },
+  "drv16/design.md": {
+   "openings": 1,
+   "semicolons": 32,
+   "strong": 5
+  },
+  "gl/README.md": {
+   "openings": 1,
+   "strong": 1
+  },
+  "gl/design.md": {
+   "openings": 1,
+   "strong": 24
+  },
+  "hal32/ddi/SOURCES.md": {
+   "openings": 1,
+   "semicolons": 23,
+   "strong": 1
+  },
+  "hal32/design.md": {
+   "openings": 1,
+   "semicolons": 8,
+   "strong": 36
+  },
+  "hal32/history.md": {
+   "openings": 1,
+   "semicolons": 77
+  },
+  "shader/backend/nv50/design.md": {
+   "openings": 1,
+   "semicolons": 68,
+   "strong": 7
+  },
+  "shader/frontend/design.md": {
+   "openings": 1,
+   "semicolons": 144,
+   "strong": 8
+  },
+  "shader/ir/design.md": {
+   "openings": 1,
+   "semicolons": 70,
+   "strong": 8
+  },
+  "vxd/SOURCES.md": {
+   "openings": 1,
+   "semicolons": 20
+  },
+  "vxd/design.md": {
+   "openings": 1,
+   "semicolons": 77,
+   "strong": 13
+  }
+ }
+}

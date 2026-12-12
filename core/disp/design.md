@@ -11,14 +11,6 @@ supervisor tick, the mini-VDD, the registry switches) is in
 `vxd/design.md`. `README.md` beside this file has the file list, the tests
 and the tools.
 
-Contents: 1. Sources and scope · 2. State and lifetime · 3. Engine init
-and the VBIOS handover · 4. The core channel · 5. Interrupts and the
-supervisor · 6. Heads, outputs and timings · 7. Scaling · 8. The native
-path · 9. Flips and scanout status · 10. The LUT: palette and gamma · 11.
-The hardware cursor · 12. Release · 13. DOS boxes: the release before the
-VBIOS and the fold of the second screen · 14. Rescan and hotplug · 15.
-Loud waits · 16. The recovery ladder · 17. Test hooks · 18. Not ported
-
 ## 1. Sources and scope
 
 The code is a port of nouveau's `nvkm/engine/disp/nv50.c` (the core
@@ -330,8 +322,8 @@ nouveau does.
   byte its index) turns the LUT off again (head827d_olut_clr), bit for
   bit what was there before.
 - **When the identity comes back: the gamma rule** (`core/owner.c`,
-  the owner's rule K2 of 2026-12-03, `docs/plans/robustness-plan.md`
-  section 4). The VxD names
+  rule K2, [decision log](../../docs/history.md#2026-12-03-gamma-k2),
+  `docs/history/plans/robustness-plan.md` section 4). The VxD names
   the process of every GAMMA_SET (`vxd/process.c`), and
   `nv50_gamma_set_by` records it when it holds buffers or channels then
   (BO_OWN, CHAN_OWN: a running DirectX or OpenGL program). Its ramp
@@ -499,6 +491,9 @@ drives the DAC of a port `pulled` marks, the driven DAC does not make
 mode set). `pulled` clears when an EDID reads or the DAC is idle again
 (the load test decides then). A screen found by the load test alone has
 no EDID to lose: on a driven DAC it stays listed (the accepted limit).
+The connector's hotplug pin cannot tell either: on a DVI-I connector it
+follows the DVI-I-to-VGA adapter, not the screen behind it
+(`docs/hw/display.md` "Outputs and connectors").
 
 **Against nouveau** (`nouveau_connector.c` `nouveau_connector_detect`,
 `nouveau_connector_ddc_detect`, rule 5). nouveau asks the address probe
@@ -640,7 +635,7 @@ again (B's own init works, and fini, init and set recovered E6 and E7
 eight times of eight, `docs/hw/display.md` "Recovering a wedged
 engine"), so a later MODE_SET runs the ladder once more
 (`nv50_native_settable`), at most `NV50_NATIVE_RETRIES` (2) times a
-session (the owner's decision, 2026-12-03). Each retry is logged as an
+session (a decision of 2026-12-03). Each retry is logged as an
 error with its count ("retry N of 2"). A retry that gives up again
 counts, and one that brings a mode up sets the state UP again ("the
 native path is back"). Until then the state stays FAILED, so DISP_RESCAN

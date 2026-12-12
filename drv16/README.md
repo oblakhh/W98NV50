@@ -1,13 +1,13 @@
 # drv16/ — nv50.drv
 
-Windows 98's display driver for the card: a 16-bit DIB-engine minidriver
-built with Open Watcom. GDI draws through the DIB engine in software;
-nv50.drv sets the modes (natively through nv50core.vxd's display engine,
+Here you find Windows 98's display driver for the card: a 16-bit
+DIB-engine minidriver built with Open Watcom. GDI draws through the DIB
+engine in software, and nv50.drv sets the modes (natively through nv50core.vxd's display engine,
 or through the VBIOS's VBE), accelerates the GDI calls that matter on its
 own GPU channel, shows the hardware cursor, carries the gamma ramp and
-hands DirectDraw to nv50hal.dll. `design.md` is the reference for how it
-does each of these; `FORKED.md` lists the files that started as
-vmdisp9x's; `ddi16/SOURCES.md` says how the 16-bit DDK headers were
+hands DirectDraw to nv50hal.dll. `design.md` explains how it does each
+of these, `FORKED.md` lists the files that started as
+vmdisp9x's, and `ddi16/SOURCES.md` says how the 16-bit DDK headers were
 written and checked.
 
 ## Contents
@@ -15,19 +15,19 @@ written and checked.
 | File | What |
 | --- | --- |
 | `init.c` | DriverInit: connect to the VxD, GET_INFO, SYSTEM.INI and the settings, the VBE list, the native list |
-| `enable.c` | Enable/Disable, GDIINFO (with `C1_GAMMA_RAMP` on the native path), the PDevice, the framebuffer selector; `deBeginAccess` waits for the GPU |
+| `enable.c` | Enable/Disable, GDIINFO (with `C1_GAMMA_RAMP` on the native path), the PDevice, the framebuffer selector. `deBeginAccess` waits for the GPU |
 | `modes.c` | the mode lists and validation (`ValidateMode`), `SetDisplayMode` (native MODE_SET, else VBE 4F02), `FallbackMode`, `RestoreDesktopMode`, `PhysicalDisable`, the settings escape |
 | `vbe.c`, `vbe.h` | VBE through DPMI's simulate-real-mode-interrupt with one DOS buffer |
 | `accel.c` | the GDI channel: BitBlt on the GPU, SaveScreenBitmap, fences, the self-test, the software cursor's waits |
 | `hwcur.c` | the hardware cursor (native modes) |
-| `palette.c` | `SetRAMDAC` through PALETTE_SET; `DDIGammaRamp` (export 32) through GAMMA_SET/GET |
+| `palette.c` | `SetRAMDAC` through PALETTE_SET, `DDIGammaRamp` (export 32) through GAMMA_SET/GET |
 | `dd.c` | the DirectDraw hand-off and the shared block |
 | `control.c` | `Control`: the escapes (the private `NV50_ESC_*`, `DCICOMMAND`, `OPENGL_GETINFO`) |
 | `dibcall.c`, `dibthunk.asm` | the DIB engine entry points the driver wraps (BitBlt, ExtTextOut, the cursor calls) |
 | `scrsw.c`, `sswhook.asm` | the screen switches of full-screen DOS boxes |
 | `nvvxd.c`, `nvvxd.h` | the call into nv50core.vxd's protected-mode API |
 | `dbgprint.c` | the log (port 0xE9 or the VxD's ring) and the start report the VxD keeps in the registry |
-| `nv50drv.h` | state and functions shared by the sources; the private escapes |
+| `nv50drv.h` | state and functions shared by the sources, the private escapes |
 | `nv50.def` | the export ordinals GDI and USER call (vmdisp9x's list, `ValidateMode` 700 and `DDIGammaRamp` 32 included) |
 | `nv50.inf` | the installation: nv50.drv, nv50core.vxd as the display's mini-VDD, nv50hal.dll, nv50cpl.dll and its page registration, nv50gl.dll, the MODES list |
 | `res/` | resources (configuration, colour table, fonts, version block) |
@@ -51,16 +51,16 @@ The kit's INF installs it (`install/`, `docs/testing.md`). SYSTEM.INI
 switch:
 
 - `NativeDisplay=0` forces the VBE path (the way back when the desktop
-  stays dark on the native path);
+  stays dark on the native path).
 - `DisplayRelease=1..3` is the release policy before the VBIOS gets the
-  display (1 full, 2 leave, 3 fini; default 2);
+  display (1 full, 2 leave, 3 fini, default 2).
 - `StartTest=1..3` makes every start fail on purpose (1 DriverInit, 2
   Enable, 3 the API check, `docs/testing.md` 2.3).
 
 Every other setting (the display policy, vsync, frame limit, fan,
 anisotropy, FSAA) lives in nv50core.vxd's registry key and is changed with
 the GeForce page or `nvset` (`vxd/design.md` "Settings and the
-registry"); `ExtEscape(NV50_ESC_SETTINGS)` makes nv50.drv apply a change
+registry"). `ExtEscape(NV50_ESC_SETTINGS)` makes nv50.drv apply a change
 (`design.md` "The settings escape").
 
 ## Trying a build in the VM
@@ -79,11 +79,11 @@ The development loop is `make win98 && make deploy`, then
     tools/vm/install-display.sh 'd:\nv50'              # Have Disk, restart
 
 The DRV logs to `$VM_DIR/debugcon.log` (port 0xE9), the VxD to
-`$VM_DIR/serial.log`; on a PC both go to the VxD's ring (`nvlog`). A DRV
+`$VM_DIR/serial.log`. On a PC both go to the VxD's ring (`nvlog`). A DRV
 that faults at boot leaves Windows unusable: revert to the snapshot and
 reinstall rather than repairing in place. If the DRV logs nothing at all,
 read BOOTLOG.TXT first: in 16 colours Windows loads vga.drv instead, and
-a refused module never runs a line (`docs/environment.md`).
+a refused module does not run a single line (`docs/environment.md`).
 
 ## Tests
 

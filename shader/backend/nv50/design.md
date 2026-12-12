@@ -16,11 +16,6 @@ rules the backend obeys and how each was measured are in
 `docs/hw/3d.md`; a statement below marked "inferred" is one the card has
 not been probed for in isolation.
 
-Contents: 1. Constant buffers; 2. Program I/O conventions; 3. Instruction
-subset; 4. Encodings and behaviour: evidence; 5. Precision and documented
-differences from the interpreter; 6. Validation; 7. What the backend does
-not translate.
-
 ## 1. Constant buffers (the HAL / fixed-function contract)
 
 Each program type (vertex, fragment) has 16 c-spaces bound with

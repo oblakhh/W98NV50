@@ -1,24 +1,18 @@
 # simgpu: a G92 device model for hardware-free tests
 
-`tools/simgpu/` is a software model of the GeForce GTS 250 (G92, NV92,
-Tesla) as the core sees it through BAR0, BAR1 and BAR3. `core/os/sim_os.c`
-implements `core/os/os.h` on top of it so that the real core code runs
-unmodified against the model; `make test`'s integration tests
-(`core/tests/sim/`) do that. The model is Linux-only test infrastructure
-(`build/libsimgpu.a`, built by `make`); it is never built for Windows and
-is not subject to the Open Watcom rules. This file is its reference: the
-independence rule, the API, what is modelled and from which source, and
-its tests.
+Here you find simgpu, a software model of the GeForce GTS 250 (G92,
+NV92, Tesla) as the core sees it through BAR0, BAR1 and BAR3.
+`core/os/sim_os.c` implements `core/os/os.h` on top of it so that the
+real core code runs unmodified against the model, which is what `make
+test`'s integration tests (`core/tests/sim/`) do. The model is
+Linux-only test infrastructure (`build/libsimgpu.a`, built by `make`).
+It is not built for Windows and is not subject to the Open Watcom rules.
+Below are the independence rule, the API, what is modelled and from
+which source, and its tests.
 
 Everything the model knows about the hardware is **from documentation
 and source, not checked against the card**: the card's own behaviour is
 in `docs/hw/`, and where the two disagree the card is right.
-
-Contents: Why it exists, and the independence rule; Files; API as
-implemented; What is modelled, and how faithfully; Not modelled; NVIDIA
-class headers; Where the model follows nouveau or Mesa; Disagreements
-between the sources; What the core can expect from the model;
-Tests.
 
 ## Why it exists, and the independence rule
 
@@ -65,15 +59,16 @@ original API note keep their signatures. The additions:
   disagree. It does not count as an error. `simgpu_warn_count()` returns
   the number of these events.
 - `enum simgpu_err`: the `a` code of every ERROR/WARN event.
-- FAULT events: `a` = `NV_G80_VM_FAULT_*` reason;
-  `b` = VM engine | client << 8 | subclient << 16 | write << 24;
+- FAULT events: `a` = the `NV_G80_VM_FAULT_*` reason,
+  `b` = VM engine | client << 8 | subclient << 16 | write << 24,
   `c`/`d` = logical address bits 0..31 / 32..39. Every fault is also an
   ERROR event (`SIMGPU_ERR_VM_FAULT`) and is counted.
 - `simgpu_last_error()` and `simgpu_set_log()` (stderr: 0 silent,
   1 errors (the default), 2 errors and warnings).
 - `simgpu_set_rom()`: the PROM image. The default is 512 bytes with the
   0x55 0xaa signature, length 1 and a zero checksum.
-- `simgpu_set_vbios_reserved()`: the rule-6 ranges (default 256 KiB at the
+- `simgpu_set_vbios_reserved()`: the rule-6 ranges (rule 6 of
+  `CONTRIBUTING.md` "What the code relies on", default 256 KiB at the
   head of VRAM and 1 MiB at the tail).
 - `simgpu_time_ns()`, `simgpu_advance()`, `simgpu_set_time_step()`:
   virtual time. Each MMIO access costs 1000 ns by default, and each
@@ -85,7 +80,7 @@ original API note keep their signatures. The additions:
   - HWUNITS 0x130f00ff is 0x030f00ff (the G92 maxima, from
     `docs/hw/ctxprog.md`) plus bit 28. rnndb `HWUNITS_0.UNK28` says "Not
     setting bit 28 causes the card to die". It is the only bit any source
-    documents as always set.
+    says has to stay set.
   - BAR3 16 MiB is the documented minimum (`bars.rst`: "at least 16MB ...
     set via straps"). No source in ref/ gives the GTS 250's actual BAR3 size.
 
@@ -106,28 +101,28 @@ Semantics worth knowing:
 
 | Area | Modelled | Source |
 | --- | --- | --- |
-| PMC | `ID` (CHIPSET field only; DEVICE_ID, STEPPING, FOUNDRY 0: no source gives the GTS 250's), `ENABLE` (disabling PFIFO/PGRAPH resets them, and while disabled their MMIO is an error), `INTR_HOST` (bits 0-30 = engine lines, bit 31 software, writable), `INTR_EN_HOST` (HARDWARE/SOFTWARE masters), `INTR_LN_HOST` (0 = line active), the INTx level | pmc.rst, rnndb pmc.xml |
+| PMC | `ID` (CHIPSET field only. DEVICE_ID, STEPPING and FOUNDRY read 0: no source gives the GTS 250's), `ENABLE` (disabling PFIFO/PGRAPH resets them, and while disabled their MMIO is an error), `INTR_HOST` (bits 0-30 = engine lines, bit 31 software, writable), `INTR_EN_HOST` (HARDWARE/SOFTWARE masters), `INTR_LN_HOST` (0 = line active), the INTx level | pmc.rst, rnndb pmc.xml |
 | PBUS | `INTR`/`INTR_EN` (w1c), `INTR_USER0_TRIGGER` raises `INTR.USER`, `HWUNITS_0`, `HOST_MEM` PMEM/CHAN/BAR1/BAR3 | rnndb pbus.xml |
 | PTIMER | 64-bit time with low 5 bits 0, `TIME_LOW`/`TIME_HIGH` readable and writable, `ALARM` interrupt when TIME_LOW passes it, `INTR`/`INTR_EN` | ptimer.rst |
-| PFB | `MEM_AMOUNT` (rnndb layout), `MMU.TLB_FLUSH` (per VM engine, trigger reads back 0), `MMU.VM_FAULT`/`VM_FAULT_DATA` fault record | g80-vm.rst, rnndb g80_pfb.xml; record format from nouveau |
+| PFB | `MEM_AMOUNT` (rnndb layout), `MMU.TLB_FLUSH` (per VM engine, trigger reads back 0), `MMU.VM_FAULT`/`VM_FAULT_DATA` fault record | g80-vm.rst, rnndb g80_pfb.xml, the record format from nouveau |
 | PFIFO_FLUSH | `FLUSH_CTRL` completes at once | rnndb |
 | PROM | read-only image at 0x300000 | rnndb nv_mmio.xml via nv50_regs_extra.h |
-| PMEM | 1 MiB window at 0x700000, position and target from `HOST_MEM.PMEM`; VRAM or registered sysram; 8- and 32-bit | rnndb pbus.xml |
-| VM | DMA objects (all of g80-vm.rst's fields decoded; target, base, limit, RO override applied), G84 page directory at channel + 0x200, 4 KiB pages with PT_SIZE limits, 64 KiB pages, contig blocks, VRAM/SYSRAM targets, read-only pages, the 32-bit VRAM address rule, faults with the rnndb G80_VM_FAULT reasons | g80-vm.rst, rnndb g80_vm.xml |
-| TLBs | one direct-mapped 1024-entry TLB per VM engine (PGRAPH 0, PFIFO 5, BAR 6, SEMAPHORE_BG 0xc); translations are cached and stay stale until `TLB_FLUSH` for that engine (or eviction). DMA objects are latched when bound (g80-vm.rst: "Most engines cache the most recently bound DMA object") | g80-vm.rst |
-| BAR windows | MODE VRAM = linear onto VRAM, pages past VRAM are PROT_NONE. MODE DMAOBJ = each 4 KiB page is mmap'ed MAP_FIXED onto the VRAM memfd at the address the BAR channel's DMA object and page tables give; unmapped pages are PROT_NONE, read-only PTEs are PROT_READ. The windows are rebuilt (only the changed runs) when `HOST_MEM.CHAN` (WHICH=BAR), `BAR1` or `BAR3` is written, or the BAR engine's TLB is flushed. Page-table edits without one of these stay invisible | bars.rst, rnndb pbus.xml, g80-vm.rst |
-| PFIFO channels | `CHAN_TABLE` (G84 layout): the RAMFC is loaded on ENABLE 0→1 and saved back on ENABLE 1→0 or an address change; the playlist (`PLAYLIST`, `PLAYLIST_LEN`); round-robin scheduling of enabled, loaded playlist channels; `KICK_CHANNEL`; the CACHE1 registers that hold channel state read back and write the current channel's state (the channel PFIFO worked on last, including one that failed before making progress); other CACHE1 writes are stored with a warning | rnndb g80_pfifo.xml; playlist entry and kick from nouveau |
+| PMEM | 1 MiB window at 0x700000, position and target from `HOST_MEM.PMEM`, VRAM or registered sysram, 8- and 32-bit | rnndb pbus.xml |
+| VM | DMA objects (all of g80-vm.rst's fields decoded, and target, base, limit and the RO override applied), G84 page directory at channel + 0x200, 4 KiB pages with PT_SIZE limits, 64 KiB pages, contig blocks, VRAM/SYSRAM targets, read-only pages, the 32-bit VRAM address rule, faults with the rnndb G80_VM_FAULT reasons | g80-vm.rst, rnndb g80_vm.xml |
+| TLBs | one direct-mapped 1024-entry TLB per VM engine (PGRAPH 0, PFIFO 5, BAR 6, SEMAPHORE_BG 0xc). Translations are cached and stay stale until `TLB_FLUSH` for that engine (or eviction). DMA objects are latched when bound (g80-vm.rst: "Most engines cache the most recently bound DMA object") | g80-vm.rst |
+| BAR windows | MODE VRAM = linear onto VRAM, pages past VRAM are PROT_NONE. MODE DMAOBJ = each 4 KiB page is mmap'ed MAP_FIXED onto the VRAM memfd at the address the BAR channel's DMA object and page tables give. Unmapped pages are PROT_NONE, read-only PTEs are PROT_READ. The windows are rebuilt (only the changed runs) when `HOST_MEM.CHAN` (WHICH=BAR), `BAR1` or `BAR3` is written, or the BAR engine's TLB is flushed. Page-table edits without one of these stay invisible | bars.rst, rnndb pbus.xml, g80-vm.rst |
+| PFIFO channels | `CHAN_TABLE` (G84 layout): the RAMFC is loaded on ENABLE 0→1 and saved back on ENABLE 1→0 or an address change. The playlist (`PLAYLIST`, `PLAYLIST_LEN`), round-robin scheduling of enabled, loaded playlist channels, `KICK_CHANNEL`. The CACHE1 registers that hold channel state read back and write the current channel's state (the channel PFIFO worked on last, including one that failed before making progress). Other CACHE1 writes are stored with a warning | rnndb g80_pfifo.xml, the playlist entry and the kick from nouveau |
 | RAMFC | IB_PUT/GET, DMA_PUT/GET/MGET (+HIGH), DMA_STATE, METHOD_COUNT, DCOUNT, DMA_FETCH.IB_ENABLE, SUBROUTINE, DMA_INSTANCE, DMA_LIMIT, IB_ADDRESS/IB_CONFIG.ORDER, ENGINE, PULL1, ACQUIRE_VALUE, SEMAPHORE, REF, SLI, RAMHT, SEMAPHORE_ADDRESS/SEQUENCE, CHAN_INST | rnndb G80_RAMFC |
 | USER areas | channels 1..126 at 0xc00000 + 0x2000·chid: DMA_PUT (not in IB mode), DMA_GET, REF, DMA_PUT_HIGH write shadow, DMA_CGET, DMA_MGET(+HIGH read shadow), DMA_GET_HIGH, IB_GET, IB_PUT | dma-pusher.rst "Channel control area", rnndb USER_DMA |
-| DMA pusher | IB mode and NV4-style DMA mode, implemented from dma-pusher.rst's pre-GF100 pseudocode: increasing, non-increasing, long non-increasing (IB), SLI conditional, old jump, jump, call, return; NON_MAIN/MGET; all six DMA_PUSHER error types | dma-pusher.rst |
+| DMA pusher | IB mode and NV4-style DMA mode, implemented from dma-pusher.rst's pre-GF100 pseudocode: increasing, non-increasing, long non-increasing (IB), SLI conditional, old jump, jump, call, return. NON_MAIN/MGET and all six DMA_PUSHER error types | dma-pusher.rst |
 | Puller | OBJECT through RAMHT, methods 0x180..0x1fc translated through RAMHT, SOFTWARE-engine subchannels → CACHE_ERROR, REF_CNT, new- and old-style semaphores (release, acquire EQUAL/GEQUAL with blocking and retry from SEMAPHORE_BG, all G80:GF100 error subtypes), NOTIFY_INTR, WRCACHE_FLUSH and YIELD (no-ops), INVALID_MTHD for 0..0xfc methods the G84 puller does not know | puller.rst |
-| PGRAPH | `INTR`/`INTR_EN`/`TRAP`/`TRAP_EN` (w1c), `DATA_ERROR`, `TRAPPED_ADDR/DATA`, `STATUS` (always idle), `CTXCTL_INDEX`/`CTXCTL_DATA` code upload (512 words), `CTXCTL_CUR`, `FIFO.CONTROL.PULL`, `DEBUG_3.HW_CONTEXT_SWITCH` | rnndb pgraph.xml, envydis ctx.c |
-| Context binding | on a PGRAPH channel switch: a ctxprog must have been uploaded, the DMA object at channel + 0x20 must exist, cover at least a page, and (VRAM) start outside VBIOS-owned VRAM. Automatic switching off gives `INTR.CONTEXT_SWITCH`. The ctxprog is not run | g80-vm.rst (slot 0x20), pgraph.xml |
-| Objects | class = first 16 bits of the object (puller.rst); G92 classes per nouveau's g84 list; others → `ILLEGAL_CLASS` | puller.rst, nouveau |
-| Common methods | NOP, NOTIFY (WRITE / WRITE_AND_AWAKEN, written after the next method; one pending NOTIFY per PGRAPH context; NOTIFY followed by NOTIFY (DOUBLE_NOTIFY), DMA_NOTIFY, an object bind or a subchannel switch is an error and drops it), DMA_NOTIFY and every 0x180..0x1fc DMA slot (classes 2/3/0x3d, NULL 0x30, others DATA_ERROR INVALID_OBJECT) | graph/intro.rst |
-| M2MF 0x5039 | pitch-to-pitch copies, any pitches, lines across pages, M2MF notifier at notify + 0x10, LINE_LENGTH > PITCH data errors, faults → TRAP M2MF | rnndb nv_m2mf.xml, intro.rst; trigger from Mesa |
-| 2D 0x502d | solid RECTANGLES and 1:1 (or point-sampled scaled) blits on pitch-linear BGRA8 / BGRX8 / B5G6R5 (A8R8G8B8, X8R8G8B8, R5G6B5), clip rectangle, OPERATION SRCCOPY and pattern-free ROPs, overlapping blits, faults → TRAP PROP | rnndb g80_2d.xml; NVIDIA cl502d.h (triggers, DMA_DST/DMA_SRC); exclusive second vertex: assumption |
-| 3D 0x8297 | QUERY_GET writes: TYPE QUERY/COUNTER, SHORT, INTR → `INTR.QUERY`; values other than QUERY/ZERO read 0 | rnndb g80_3d.xml |
+| PGRAPH | `INTR`/`INTR_EN`/`TRAP`/`TRAP_EN` (w1c), `DATA_ERROR`, `TRAPPED_ADDR/DATA`, `STATUS` (idle at every read), `CTXCTL_INDEX`/`CTXCTL_DATA` code upload (512 words), `CTXCTL_CUR`, `FIFO.CONTROL.PULL`, `DEBUG_3.HW_CONTEXT_SWITCH` | rnndb pgraph.xml, envydis ctx.c |
+| Context binding | a PGRAPH channel switch checks that a ctxprog was uploaded and that the DMA object at channel + 0x20 exists, covers at least a page and (VRAM) starts outside VBIOS-owned VRAM. Automatic switching off gives `INTR.CONTEXT_SWITCH`. The ctxprog is not run | g80-vm.rst (slot 0x20), pgraph.xml |
+| Objects | class = first 16 bits of the object (puller.rst), G92 classes per nouveau's g84 list, others → `ILLEGAL_CLASS` | puller.rst, nouveau |
+| Common methods | NOP, NOTIFY (WRITE / WRITE_AND_AWAKEN, written after the next method, one pending NOTIFY per PGRAPH context, and NOTIFY followed by NOTIFY (DOUBLE_NOTIFY), DMA_NOTIFY, an object bind or a subchannel switch is an error and drops it), DMA_NOTIFY and every 0x180..0x1fc DMA slot (classes 2/3/0x3d, NULL 0x30, others DATA_ERROR INVALID_OBJECT) | graph/intro.rst |
+| M2MF 0x5039 | pitch-to-pitch copies, any pitches, lines across pages, M2MF notifier at notify + 0x10, LINE_LENGTH > PITCH data errors, faults → TRAP M2MF | rnndb nv_m2mf.xml, intro.rst, the trigger from Mesa |
+| 2D 0x502d | solid RECTANGLES and 1:1 (or point-sampled scaled) blits on pitch-linear BGRA8 / BGRX8 / B5G6R5 (A8R8G8B8, X8R8G8B8, R5G6B5), clip rectangle, OPERATION SRCCOPY and pattern-free ROPs, overlapping blits, faults → TRAP PROP | rnndb g80_2d.xml, NVIDIA cl502d.h (triggers, DMA_DST/DMA_SRC), the exclusive second vertex an assumption |
+| 3D 0x8297 | QUERY_GET writes: TYPE QUERY/COUNTER, SHORT, INTR → `INTR.QUERY`. Values other than QUERY/ZERO read 0 | rnndb g80_3d.xml |
 | Errors | every class in `enum simgpu_err`, each with the interrupt the hardware documents | — |
 
 ### Interrupts and halts (model choices)
@@ -135,31 +130,31 @@ Semantics worth knowing:
 - **VM faults.** A fault latches the six-word PFB record (the first fault
   only, until acknowledged) and is reported to the engine that made the
   access, as g80-vm.rst says. That engine raises its own error:
-  - PFIFO: `DMA_PUSHER` MEM_FAULT, or `SEMAPHORE` MEM_FAULT;
+  - PFIFO: `DMA_PUSHER` MEM_FAULT, or `SEMAPHORE` MEM_FAULT.
   - PGRAPH: `TRAP` for the unit (DISPATCH, M2MF or PROP), if enabled in `TRAP_EN`.
 
-  A fault raises no PMC line of its own; nouveau also handles PFB faults
+  A fault raises no PMC line of its own. nouveau also handles PFB faults
   through the engines' interrupt bits.
 - **PFIFO errors halt the channel** until the host clears the PFIFO `INTR`
   bit (`DMA_PUSHER`, `CACHE_ERROR` or `SEMAPHORE`). When it does, the model
   drops the rest of the failing pushbuffer segment (pusher errors) or the
   failing method (puller errors). That an ack alone resumes the channel is a
-  model choice; a driver can instead repair state first through the CACHE1
+  model choice. A driver can instead repair state first through the CACHE1
   registers (e.g. IB_GET = IB_PUT, METHOD_COUNT = 0, DMA_STATE = 0, as
   nouveau's `nvkm/engine/fifo/nv04.c` DMA_PUSHER handler does), and the
   model applies those writes to the channel.
 - **Runaway command streams.** One `simgpu_step`/autorun call stops after
-  4 × budget + 4096 command-stream steps; that is a
+  4 × budget + 4096 command-stream steps. That is a
   `SIMGPU_ERR_RUNAWAY` ERROR, and the channel that did most of the work is
-  halted until it is reloaded through the channel table (rule 7: hangs
-  must be loud; a pushbuffer that jumps to itself no longer spins).
+  halted until it is reloaded through the channel table (rule 7, hangs
+  are loud: a pushbuffer that jumps to itself does not spin).
 - **PGRAPH errors stall PGRAPH** while `ILLEGAL_MTHD`, `ILLEGAL_CLASS`,
   `DOUBLE_NOTIFY`, `CONTEXT_SWITCH`, `DATA_ERROR` or `TRAP` is pending in
   `INTR`. The stalled method stays in the pushbuffer. `NOTIFY`, `QUERY`,
   `SYNC` and `BUFFER_NOTIFY` do not stall.
 - **PFIFO runs channels only** with `CACHES.REASSIGN`,
   `CACHE1.PUSH0.ACCESS` and `CACHE1.PULL0.ACCESS` set. This is the
-  model's reading of those names; nouveau's `nv50_fifo_init` sets all three.
+  model's reading of those names. nouveau's `nv50_fifo_init` sets all three.
 - **PGRAPH takes methods only** with `FIFO.CONTROL.PULL` set ("Enables
   executing commands incoming through DISPATCH_CMD").
 - **CHAN_TABLE.PENDING** reads 1 while the channel has unprocessed work,
@@ -173,14 +168,14 @@ Semantics worth knowing:
 - 3D rendering, compute, shaders, textures, and any QUERY counter except
   QUERY/ZERO.
 - `QUERY_GET` MODE SYNC (a warning, then ignored).
-- Blocklinear surfaces and blocklinear M2MF; M2MF FORMAT other than 1/1.
+- Blocklinear surfaces and blocklinear M2MF, M2MF FORMAT other than 1/1.
 - 2D shapes other than rectangles, DRAW_POINT16, SIFC, patterns, colour
   keys, BLEND/SRCCOPY_AND/PREMULT operations, format conversion, and the
   bilinear filter (the model point-samples instead, with a warning).
 - Storage types and compression. Data is stored linear and uncompressed.
   Every GPU access whose resolved storage type (the PTE's, or the DMA
   object's unless it is 0x7f "use VM") is not PITCH, or whose compression
-  is not NONE, gives a `SIMGPU_ERR_UNMODELLED` warning; a BAR window
+  is not NONE, gives a `SIMGPU_ERR_UNMODELLED` warning. A BAR window
   rebuild that maps such pages gives one warning per rebuild.
 - Supervisor-only checks, encryption, partition cycles, P2P targets.
 - PEEPHOLE, VRAM_HIDE, big-endian mode, and the PFIFO endianness switch.
@@ -201,15 +196,15 @@ Semantics worth knowing:
 nouveau's tree carries NVIDIA-authored class headers
 (`ref/linux/drivers/gpu/drm/nouveau/include/nvhw/class/`). They are
 interface definitions from NVIDIA, not nouveau driver logic, so the model
-cites them as a source of their own. Methods named `SET_*` there are state;
+cites them as a source of their own. Methods named `SET_*` there are state,
 the others are actions:
 
 - `cl5039.h` (M2MF): BUFFER_NOTIFY is the only action besides
   NO_OPERATION, so a write to it starts the transfer. TYPE WRITE_ONLY 0 /
   WRITE_THEN_AWAKEN 1 (the model raises `INTR.BUFFER_NOTIFY` for 1).
   FORMAT IN/OUT "ONE".
-- `cl502d.h` (2D): PIXELS_FROM_MEMORY_SRC_Y0_INT (0x8dc) starts a blit;
-  RENDER_SOLID_PRIM_POINT_Y(j) submits a vertex; SET_DST_CONTEXT_DMA 0x184,
+- `cl502d.h` (2D): PIXELS_FROM_MEMORY_SRC_Y0_INT (0x8dc) starts a blit,
+  RENDER_SOLID_PRIM_POINT_Y(j) submits a vertex, SET_DST_CONTEXT_DMA 0x184,
   SET_SRC_CONTEXT_DMA 0x188.
 - `cl826f.h` (channel): SEMAPHORED_OPERATION 2:0, payload SEMAPHOREC.
 
@@ -218,25 +213,25 @@ the others are actions:
 | Spot | What | Followed |
 | --- | --- | --- |
 | `vm.c:record_fault`, `simgpu.c` (VM_FAULT write) | six-word VM fault record selected by `VM_FAULT.INDEX`, its word layout, and the PENDING-write acknowledge (g80-vm.rst "VM faults" is "todo") | nouveau `nvkm/subdev/fb/nv50.c:nv50_fb_intr` |
-| `fifo.c:ramht_lookup` | RAMHT hash (XOR-fold of the handle; the chid term is 0 for per-channel RAMHTs), entry format `{handle, engine << 20 \| offset >> 4}`, context 0 = empty, linear probing | nouveau `nvkm/core/ramht.c:nvkm_ramht_hash`, `nvkm_ramht_update`, `nvkm_ramht_insert` |
+| `fifo.c:ramht_lookup` | RAMHT hash (XOR-fold of the handle, the chid term 0 for per-channel RAMHTs), entry format `{handle, engine << 20 \| offset >> 4}`, context 0 = empty, linear probing | nouveau `nvkm/core/ramht.c:nvkm_ramht_hash`, `nvkm_ramht_update`, `nvkm_ramht_insert` |
 | `fifo.c:playlist_commit` | playlist entry = one 32-bit channel id | nouveau `nvkm/engine/fifo/nv50.c:nv50_runl_insert_chan`, `nv50_runl_commit` |
-| `fifo.c:chan_table_write` | the bind (address, no enable) then start/stop (ENABLE mask) write pattern the model must accept | nouveau `fifo/g84.c:g84_chan_bind`, `fifo/nv50.c:nv50_chan_start/stop` |
-| `fifo.c:sg_fifo_wr` (KICK_CHANNEL) | writing a channel descriptor unloads the engines' context; reads back the written value (nouveau waits for != 0xffffffff) | nouveau `fifo/g84.c:g84_ectx_bind` |
+| `fifo.c:chan_table_write` | the write pattern the model accepts: the bind (address, no enable), then start/stop (ENABLE mask) | nouveau `fifo/g84.c:g84_chan_bind`, `fifo/nv50.c:nv50_chan_start/stop` |
+| `fifo.c:sg_fifo_wr` (KICK_CHANNEL) | writing a channel descriptor unloads the engines' context. The register reads back the written value (nouveau waits for != 0xffffffff) | nouveau `fifo/g84.c:g84_ectx_bind` |
 | `gr.c:sg_gr_bind` | the classes G92 PGRAPH accepts: 0x30, 0x502d, 0x5039, 0x50c0, 0x8297 (0x50c0 is not in the rnndb snapshot) | nouveau `engine/gr/g84.c:g84_gr` sclass |
 | `gr.c:blit` | DU_DX etc. are 32.32 fixed point with INT the high word (the trigger itself is settled by cl502d.h, below) | Mesa `nv50/nv50_surface.c:nv50_blit_eng2d` |
-| `vm.c:record_fault` | VM_FAULT bits 0-10 must be set for a meaningful record (warning if not) | nouveau `subdev/fb/nv50.c:nv50_fb_init`, `fb/g84.c` (0x001d07ff) |
+| `vm.c:record_fault` | a meaningful record needs VM_FAULT bits 0-10 set (a warning if not) | nouveau `subdev/fb/nv50.c:nv50_fb_init`, `fb/g84.c` (0x001d07ff) |
 
 ### Spots with no source at all (model's assumption)
 
 | Spot | Assumption |
 | --- | --- |
-| `gr.c:fill_rect` | DRAW_SHAPE RECTANGLES: each pair of submitted vertices spans `[x0,x1) x [y0,y1)`. That every DRAW_POINT32_Y(j) write submits a vertex is NVIDIA's cl502d.h (RENDER_SOLID_PRIM_POINT_Y is an action, POINT_SET_X state); that the second vertex is exclusive is in no source (the author's recollection of xf86-video-nouveau, not in ref/); the card agrees: `nv50tool fill-test` reads every pixel of its 256x64 buffer back with the corner (x1, y1) exclusive, 0 wrong pixels (card A, 2026-11-01). A reversed rectangle draws nothing, with a warning. Writing DRAW_SHAPE restarts the vertex count. |
+| `gr.c:fill_rect` | DRAW_SHAPE RECTANGLES: each pair of submitted vertices spans `[x0,x1) x [y0,y1)`. That every DRAW_POINT32_Y(j) write submits a vertex is NVIDIA's cl502d.h (RENDER_SOLID_PRIM_POINT_Y is an action, POINT_SET_X state). That the second vertex is exclusive is in no source (the author's recollection of xf86-video-nouveau, not in ref/). The card agrees: `nv50tool fill-test` reads every pixel of its 256x64 buffer back with the corner (x1, y1) exclusive, 0 wrong pixels (card A, 2026-11-01). A reversed rectangle draws nothing, with a warning. Writing DRAW_SHAPE restarts the vertex count. |
 | `gr.c:clip` | 2D operations are clipped to DST_WIDTH/HEIGHT as well as to the clip rectangle. |
 | `gr.c:blit` | Scaled point sampling: CORNER samples at src + i·du, CENTER at src + (i + ½)·du. Source pixels outside the source surface read 0 (with a warning). |
 | `gr.c:m2mf_exec` | If no DMA_NOTIFY is bound, the M2MF notifier is skipped with a warning. |
 | `gr.c:sg_gr_method` | DOUBLE_NOTIFY drops the pending notifier (intro.rst: "XXX: what state is changed?"). |
 | `gr.c:query_get` | Alignment checks: 4 bytes for SHORT, 16 for the full report (DATA_ERROR INVALID_ADDRESS_ALIGNMENT). |
-| `gr.c:sg_gr_ready` | The engine-context checks themselves: "at least a page", start outside VBIOS VRAM; a paged context gives only a warning. |
+| `gr.c:sg_gr_ready` | The engine-context checks themselves: "at least a page", start outside VBIOS VRAM. A paged context gives only a warning. |
 | `simgpu.c:simgpu_create` | Boot `PMC_ENABLE` = PFIFO, PGRAPH, PTIMER, PFB, PDISPLAY. |
 | `simgpu.c` PBUS | `INTR_USER0_TRIGGER` raises `INTR.USER` (read from the names). |
 | `fifo.c` | CHAN_TABLE.PENDING meaning, the scheduler's enable conditions, and the halt/resume behaviour above. |
@@ -246,16 +241,16 @@ the others are actions:
 
 | Topic | envytools docs | rnndb | nouveau (where looked) | Model |
 | --- | --- | --- | --- | --- |
-| IB entry SIZE / bit 63 | dma-pusher.rst prose: SIZE = word-1 bits 10-30, bit 31 (entry bit 63) NO_PREFETCH "(probably)". The same file's pseudocode uses `entry >> 42 & 0x3fffff` (22 bits incl. 63) | `IB_ENTRY` G80:GF100: SIZE 63:42; NO_PREFETCH only GF100- | `nvif/chan506f.c` sets bit 63 for no_prefetch (per docs/hw/registers.md, not re-read here) | rnndb: bit 63 is a SIZE bit; a set bit 63 gives a warning (and a huge length) |
+| IB entry SIZE / bit 63 | dma-pusher.rst prose: SIZE = word-1 bits 10-30, bit 31 (entry bit 63) NO_PREFETCH "(probably)". The same file's pseudocode uses `entry >> 42 & 0x3fffff` (22 bits incl. 63) | `IB_ENTRY` G80:GF100: SIZE 63:42, NO_PREFETCH only GF100- | `nvif/chan506f.c` sets bit 63 for no_prefetch (per docs/hw/registers.md, not re-read here) | rnndb: bit 63 is a SIZE bit, and a set bit 63 gives a warning (and a huge length) |
 | PTE target 1 | g80-vm.rst: "invalid, do not use" | `G80_PTE.TARGET` 1 = P2P | — | rejected: `SIMGPU_ERR_BAD_TARGET` + fault |
 | DMA object limit | g80-vm.rst: fault if base+offset "larger or equal" to the limit (exclusive), but the tag limit in the same section is inclusive (`<=`) | just LIMIT | writes size - 1 (inclusive) everywhere | inclusive (the last valid byte) |
-| DMA object word 3 bits 8..23 | not described (bits 0-7 base high, 24-31 limit high) | EXTRA: START_HIGH 7:0, LIMIT_HIGH 31:24 only | the engine-context entry writes `upper_32_bits(limit) << 24 \| lower_32_bits(start)` into this word (docs/hw/ctxprog.md; `fifo/g84.c:g84_ectx_bind`) | decoded as documented; a warning is raised. With nouveau's value, LIMIT_HIGH becomes start bits 24-31, so the documented limit lands far past VRAM |
+| DMA object word 3 bits 8..23 | not described (bits 0-7 base high, 24-31 limit high) | EXTRA: START_HIGH 7:0, LIMIT_HIGH 31:24 only | the engine-context entry writes `upper_32_bits(limit) << 24 \| lower_32_bits(start)` into this word (docs/hw/ctxprog.md, `fifo/g84.c:g84_ectx_bind`) | decoded as documented, with a warning. With nouveau's value, LIMIT_HIGH becomes start bits 24-31, so the documented limit lands far past VRAM |
 | PMC_ID | pmc.rst: GPU id bits 20-27, bits 28-31 "???" | CHIPSET 28:20, FOUNDRY 31:29 | — | rnndb (same value for 0x92) |
-| PLAYLIST_LEN "pending" | — | G84+: LEN 11:0, UNK8 at bit 12 | `nv50_runl_pending()` polls bit 8 (0x100), also for G84 | the update is instant; both bits read 0 (so the model cannot catch a missing wait) |
+| PLAYLIST_LEN "pending" | — | G84+: LEN 11:0, UNK8 at bit 12 | `nv50_runl_pending()` polls bit 8 (0x100), also for G84 | the update is instant, both bits read 0 (so the model cannot catch a missing wait) |
 | 2D DMA_SRC/DMA_DST | graph/2d/intro.rst: 0x184 DMA_SRC, 0x188 DMA_DST, both marked [XXX] | 0x184 DMA_DST, 0x188 DMA_SRC | NVIDIA cl502d.h: SET_DST_CONTEXT_DMA 0x184, SET_SRC_CONTEXT_DMA 0x188 | rnndb (settled by cl502d.h) |
-| SEMAPHORE_TRIGGER | puller.rst: operation = bits 0-2; its pseudocode tests `param == 2` and writes `param` as the release value, while its prose says the release writes semaphore_sequence | ACTION 3:0 | NVIDIA cl826f.h: SEMAPHORED_OPERATION 2:0 (ACQUIRE 1, RELEASE 2, ACQ_GEQ 4), payload SEMAPHOREC | `op = param & 7`; the release writes SEMAPHORE_SEQUENCE (settled by cl826f.h: the .rst pseudocode is a typo) |
-| MEM_AMOUNT | — | bit 0 = size bit 32, 31:12 in place | `(r & 0xff) << 32 \| (r & 0xffffff00)` | rnndb (identical for real sizes; already noted in nv50_regs_extra.h) |
-| RAMHT SEARCH | — | SEARCH 16/32/64/128, SEARCH_FULL | always SEARCH_FULL | probes that many entries (full table with SEARCH_FULL) |
+| SEMAPHORE_TRIGGER | puller.rst: operation = bits 0-2. Its pseudocode tests `param == 2` and writes `param` as the release value, while its prose says the release writes semaphore_sequence | ACTION 3:0 | NVIDIA cl826f.h: SEMAPHORED_OPERATION 2:0 (ACQUIRE 1, RELEASE 2, ACQ_GEQ 4), payload SEMAPHOREC | `op = param & 7`, and the release writes SEMAPHORE_SEQUENCE (settled by cl826f.h: the .rst pseudocode is a typo) |
+| MEM_AMOUNT | — | bit 0 = size bit 32, 31:12 in place | `(r & 0xff) << 32 \| (r & 0xffffff00)` | rnndb (identical for real sizes, noted in nv50_regs_extra.h) |
+| RAMHT SEARCH | — | SEARCH 16/32/64/128, SEARCH_FULL | SEARCH_FULL only | probes that many entries (full table with SEARCH_FULL) |
 | ctxprog size | envydis/ctx.c: "PC has 9 valid bits ... max. 512 insns" | — | `ctxprog_max = 512` | agree: 512 |
 
 ## What the core can expect from the model
@@ -267,8 +262,8 @@ which source each side follows.
 - PFIFO only runs with `0x2500` REASSIGN, `0x3200` PUSH0 and `0x3250` PULL0
   set. PGRAPH only takes methods with `0x400500` bit 0 and `0x40008c`
   HW_CONTEXT_SWITCH set, and after a ctxprog upload.
-- RAMFC must carry CHAN_INST (0x98), DMA_INSTANCE (0x48), RAMHT (0x80),
-  IB_ADDRESS/IB_CONFIG and DMA_FETCH.IB_ENABLE.
+- The model expects RAMFC to carry CHAN_INST (0x98), DMA_INSTANCE
+  (0x48), RAMHT (0x80), IB_ADDRESS/IB_CONFIG and DMA_FETCH.IB_ENABLE.
 - nouveau's engine-context entry (word 3) raises a `SIMGPU_ERR_DOC_AMBIGUOUS`
   warning, not an error.
 - M2MF needs `LAYOUT_IN`/`LAYOUT_OUT` = PITCH and `FORMAT` 0x101. M2MF

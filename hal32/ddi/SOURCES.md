@@ -1,6 +1,6 @@
 # DDI header provenance
 
-Everything in `hal32/ddi/` was written for nvlegacy (MIT). No Wine, ReactOS
+Everything in `hal32/ddi/` was written for W98NV50 (MIT). No Wine, ReactOS
 or Microsoft text (code or comments) was copied; names, numeric values and
 structure layouts are interface facts of the Microsoft DDK and were checked
 against the references below. The check is mechanical: `make ddi-check`
@@ -10,7 +10,7 @@ every reference with the MinGW i686 compiler and compares every `sizeof`,
 (which reference has the item) is written to `build/ddi-check/presence.txt`.
 
 Since the review (2026-10-30) windows-rs (`winrs`) is a compiled reference
-for **every group below**: 3065 of 3292 items found there and equal (all
+for **every group below**: 3079 of 3306 items found there and equal (all
 our own DDI declarations except the three `D3DTSS_*` sampler numbers; the
 missing remainder are public MinGW names such as `DDERR_*` and size macros).
 The "Agree" columns list the other references.
@@ -101,6 +101,7 @@ listed reference (apart from the entries under "Differences").
 | DX3..DX7-only caps bits (`D3DDD_*`, `D3DPSHADECAPS_*`, `D3DPTBLENDCAPS_*`, ...) | dx7 | 70 constants |
 | `D3DRENDERSTATE_*` legacy numbers, `D3DTBLEND_*`, `D3DFILTER_*`, `D3DANTIALIAS_*`, `D3DTFG/TFN/TFP_*`, `D3DTRANSFORMSTATE_*`, `D3DVT_*` | dx7 | |
 | DX8-only `D3DRS_*`, DX8 sampler `D3DTSS_*` | dx8 (and dx7 for 12..21) | |
+| `D3DOP_*` (DX3 execute-buffer opcodes) | dx7, wine, mingw, ros7, vmh | |
 
 ### `d3dhal9x.h`
 

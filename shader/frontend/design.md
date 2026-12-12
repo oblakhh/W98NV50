@@ -11,11 +11,6 @@ choices made where the references disagree. The file table of the
 folder is `README.md` beside it; the IR the generators emit is
 `shader/ir/design.md`.
 
-Contents: 1. Flow; 2. I/O semantics; 3. Constants; 4. Keys; 5. Formulas
-(with "Colour keying"); 6. Decisions where the references disagree;
-7. Interpretations not covered by a reference result; 8. Gaps;
-9. Testing.
-
 ## 1. Flow
 
 ```

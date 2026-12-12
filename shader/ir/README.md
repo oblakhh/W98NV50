@@ -3,10 +3,10 @@
 The IR is what every front end of the shader compiler produces and what
 the NV50 backend and the CPU interpreter consume: a linear list of vec4
 instructions with swizzles, masks, modifiers and an I/O table linked by
-semantic. This folder holds its data structures, the validator, the
-printer and the compile entry points. Its meaning, operand by operand, is
-`design.md` (the contract; code cites its numbered sections); the compiler
-as a whole is `shader/README.md`.
+semantic. Here you find its data structures, the validator, the printer
+and the compile entry points. Its meaning, operand by operand, is in
+`design.md` (the contract, whose numbered sections code cites), and the
+compiler as a whole in `shader/README.md`.
 
 | File | Contents |
 | --- | --- |
@@ -19,7 +19,8 @@ as a whole is `shader/README.md`.
 ## Build and test
 
 Part of `libshader.a` (`make`), compiled with GCC and Open Watcom alike
-(CLAUDE.md rule 2, checked by `make watcom-check`). Tests (`make test`):
+(rule 2 of `CONTRIBUTING.md` "What the code relies on", checked by
+`make watcom-check`). Tests (`make test`):
 `shader/tests/test_ir.c` (construction, validation, the golden printed
 form), `test_interp.c`, and the fixtures whose `expect ir` blocks freeze
 the printed form (`shader/tests/fixtures/09_ir.txt`).
