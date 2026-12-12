@@ -19,10 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-Portions derived from the nouveau kernel driver, Mesa, envytools, vmdisp9x
-and boxv9x are Copyright their respective authors and are used under the MIT
-license. Their notices are core/LICENSE.nouveau (nouveau),
-core/hw/gen/rnndb/COPYING and shader/backend/nv50/sim/nvhw/COPYING
-(envytools), drv16/LICENSE.vmdisp9x and drv16/LICENSE.boxv9x (vmdisp9x and
-boxv9x), and the headers of the files copied from them.

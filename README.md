@@ -401,6 +401,12 @@ commits name the contributors by the project's former names.
 - `NV50CORE.VXD` contains code ported from **nouveau**, the Linux driver
   for NVIDIA cards, under the MIT license. Its copyright notices are
   `NOUVEAU.TXT` in the kit ([core/LICENSE.nouveau](core/LICENSE.nouveau)).
+- The register names and the shader simulator come from **envytools**,
+  and parts follow **Mesa**'s nv50 driver, both under the MIT license.
+  envytools' notices are in the repository
+  ([core/hw/gen/rnndb/COPYING](core/hw/gen/rnndb/COPYING),
+  [shader/backend/nv50/sim/nvhw/COPYING](shader/backend/nv50/sim/nvhw/COPYING)),
+  and the files copied from these projects keep their headers.
 - `NV50CORE.VXD`, `NV50.DRV` and the DOS programs in `BENCH\` contain
   parts of the **Open Watcom** C run-time library (in the two drivers
   only its integer arithmetic helpers), covered by the Sybase Open
