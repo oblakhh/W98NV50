@@ -50,11 +50,13 @@ PC it ran on, its results and the settings each game needed.
 
 - A **GeForce GTS 250** with the G92b chip, PCI ID `10DE:0615`. It was
   tested with two MSI GTS 250 1 GB boards. Other GTS 250 boards with
-  this ID should work but are untried. Other cards are not supported,
-  the other G92 cards (GeForce 8800 GT, 8800 GTS 512, 9800 GT, 9800 GTX
-  and GTX+) included, and the installer does not offer the driver for
-  them. The 8800 GT is next on the [roadmap](docs/roadmap.md), not
-  started.
+  this ID should work but are untried.
+- Or a **GeForce 8800 GT**, PCI ID `10DE:0611`, the card on the
+  [roadmap](docs/roadmap.md) now. The installer offers the driver for
+  it, and it was tested with one 512 MB board in a virtual machine
+  only. Other cards are not supported, the other G92 cards (GeForce
+  8800 GTS 512, 9800 GT, 9800 GTX and GTX+) included, and the installer
+  does not offer the driver for them.
 - **Windows 98 Second Edition**, with DirectX 9.0c recommended (tested
   with 9.0c and 9.0a). Windows 98 first edition and Windows ME are
   untested.
@@ -80,7 +82,8 @@ Before you start, make a backup image of your Windows 98 disk (see
 3. Right-click the desktop > Properties > Settings > Advanced... >
    Adapter > Change... > Next > "Display a list of all the drivers in a
    specific location..." > Next > Have Disk... > `C:\W98NV50` > OK.
-4. Choose "NVIDIA GeForce GTS 250 (W98NV50)", then Next and Finish.
+4. Choose "NVIDIA GeForce GTS 250 (W98NV50)" (or "NVIDIA GeForce
+   8800 GT (W98NV50)" for that card), then Next and Finish.
 5. Close the adapter page and Display Properties. Windows asks to
    restart: Yes.
 6. Pick your resolution and colours in Display Properties > Settings.
@@ -263,8 +266,9 @@ Start in Safe mode with F8 and use `VGAMODE.REG` ("Keep a way back").
 
 ### Have Disk does not offer the driver
 
-The driver knows only the PCI ID `10DE:0615`. Please report your card's
-ID (`INSTALL.TXT` section 4 says where to find it).
+The driver knows only the PCI IDs `10DE:0615` (the GTS 250) and
+`10DE:0611` (the 8800 GT). Please report your card's ID (`INSTALL.TXT`
+section 4 says where to find it).
 
 ### The desktop is slow
 

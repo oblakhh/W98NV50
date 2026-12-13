@@ -105,7 +105,8 @@ The first installation goes through Windows' driver wizard with
 2. Next > **"Display a list of all the drivers in a specific location,
    so you can select the driver you want"** > Next > **Have Disk...** >
    type `C:\W98NV50` (or Browse to it) > OK.
-3. A "Select Device" window lists **"NVIDIA GeForce GTS 250
+3. A "Select Device" window lists your card's model, **"NVIDIA
+   GeForce GTS 250 (W98NV50)"** or **"NVIDIA GeForce 8800 GT
    (W98NV50)"**: OK. Back in the wizard ("Location of driver:
    `C:\W98NV50\NV50.INF`"): Next. Windows copies the files. If Windows
    warns that the driver was not written for this hardware, or asks
@@ -124,7 +125,8 @@ Next, and the next page offers "Display a list of all the drivers in a
 specific location".
 
 If the model is not offered, your card may have another PCI ID: the INF
-knows only `VEN_10DE&DEV_0615`. Please report the ID of your card. You
+knows `VEN_10DE&DEV_0615` (the GTS 250) and `VEN_10DE&DEV_0611` (the
+8800 GT). Please report the ID of your card. You
 find it with regedit under `HKEY_LOCAL_MACHINE\Enum\PCI\`, the key that
 starts with `VEN_10DE&DEV_`.
 

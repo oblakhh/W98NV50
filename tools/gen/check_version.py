@@ -21,6 +21,10 @@ header's string in their text (drv16/res/display.rcv, hal32/version.rc),
 and the user documents' first 12 lines. The registry key and the kit's
 folder carry the name too and are not checked.
 
+The cards: every PCI ID in the INF's [Models] has its model name in
+[Strings], and INSTALL.md names each ID (VEN_10DE&DEV_xxxx) and each
+model, so the install guide lists the cards the INF installs on.
+
 Usage: python3 -I tools/gen/check_version.py [repository root]
 Prints the version; exits non-zero on a mismatch.
 """
@@ -72,6 +76,21 @@ def main():
             if not re.search(r'ProductName.*"' + re.escape(name) + " ", text) and \
                not re.search(r'VER_PRODUCTNAME_STR\s+"' + re.escape(name) + " ", text):
                 errors.append(f"{rc}: the product name does not start with {name}")
+
+    models = re.findall(r"^%([\w.]+)%\s*=\s*NV50\s*,\s*PCI\\(VEN_10DE&DEV_[0-9A-F]{4})\s*$", inf, re.M)
+    if not models:
+        errors.append("drv16/nv50.inf: no %Model%=NV50, PCI\\VEN_10DE&DEV_xxxx line in [Models]")
+    guide = DOCS[2]   # INSTALL.md
+    install = " ".join((root / guide).read_text(errors="replace").split())
+    for key, pci in models:
+        m = re.search(r"^" + re.escape(key) + r'\s*=\s*"([^"]*)"', inf, re.M)
+        if not m:
+            errors.append(f"drv16/nv50.inf: {pci}'s model {key} has no string in [Strings]")
+            continue
+        if pci not in install:
+            errors.append(f"INSTALL.md: the INF installs on {pci}, the guide does not name it")
+        if m.group(1) not in install:
+            errors.append(f"INSTALL.md: the INF's model \"{m.group(1)}\" is not in the guide")
 
     ver = "%d.%d.%d" % tuple(nums[:3])
     for doc in DOCS:

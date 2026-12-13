@@ -18,7 +18,7 @@
 #define VER_LEGALCOPYRIGHT_STR     "the W98NV50 contributors (MIT); based on boxv9x \251 The OS/2 Museum " VER_LEGALCOPYRIGHT_YEARS " and vmdisp9x \251 JHRobotics"
 #define VER_COMPANYNAME_STR        "W98NV50"
 
-#define VER_PRODUCTNAME_STR         "W98NV50 GeForce GTS 250 driver for Windows 98"
+#define VER_PRODUCTNAME_STR         "W98NV50 GeForce GTS 250 and 8800 GT driver for Windows 98"
 #define VER_PRODUCTVERSION          DRV_VER_NUM
 #define VER_PRODUCTVERSION_STR      DRV_VER_STR
 

@@ -1438,7 +1438,9 @@ coverage of the sharpened alpha, the test replaced`).
   blocks. Each new pixel program's stages are logged, which shows a
   game's texture environments.
 - **Strings**: `GL_VENDOR` "W98NV50", `GL_RENDERER` "W98NV50
-  GeForce GTS 250 (NV92)", `GL_VERSION` "1.4.0" followed by the release
+  GeForce GTS 250 (NV92)" or, by the PCI device ID the shell passes
+  from GET_INFO (`gl_os` `pci_id`, `api.h` `NV50_BOARD_NAME`), "W98NV50
+  GeForce 8800 GT (NV92)", `GL_VERSION` "1.4.0" followed by the release
   (`nv50core/version.h`, the version reported, section 9). None of the
   target games' renderer-name checks matches it, which is their generic
   path, and none of them compares the version (`docs/compat.md`). The

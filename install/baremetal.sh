@@ -94,7 +94,7 @@ txt drv16/LICENSE.boxv9x    BOXV9X.TXT
 txt core/LICENSE.nouveau    NOUVEAU.TXT
 {
   printf '%s %s, built %s\n' "$NAME" "$VER" "$(date '+%Y-%m-%d %H:%M')"
-  printf 'commit %s%s\n' "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" \
+  printf 'commit %s%s\n' "$(git rev-parse --short=8 HEAD 2>/dev/null || echo unknown)" \
     "$(git diff --quiet HEAD -- 2>/dev/null || echo ' (with uncommitted changes)')"
 } | sed 's/$/\r/' > "$K/VERSION.TXT"
 

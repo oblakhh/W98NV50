@@ -33,6 +33,7 @@
 
 static HANDLE dev = INVALID_HANDLE_VALUE;
 static int dev_state;                   /* 0 not tried, 1 usable, 2 not usable (logged) */
+static u32 pci_id;                      /* GET_INFO pci_id at glv_open, for GL_RENDERER (gl_os pci_id) */
 static DWORD log_targets;
 static struct pb pb;
 static DWORD chan;
@@ -128,6 +129,7 @@ int glv_open(void)
         glv_log("nv50core.vxd: SCREEN_GET error %lu (a VxD from before it): no pixel formats", e);
         return 1;
     }
+    pci_id = info.pci_id;
     dev_state = 1;
     return 0;
 }
@@ -462,4 +464,5 @@ void glv_os(struct gl_os *os)
     os->fsaa = os_fsaa;
     os->taa = os_taa;
     os->vram_free = os_vram_free;
+    os->pci_id = pci_id;
 }

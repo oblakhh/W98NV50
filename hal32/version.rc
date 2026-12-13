@@ -30,7 +30,7 @@ BEGIN
             VALUE "InternalName",     VER_INTERNALNAME
             VALUE "LegalCopyright",   "the W98NV50 contributors (MIT license)"
             VALUE "OriginalFilename", VER_ORIGINALFILENAME
-            VALUE "ProductName",      "W98NV50 GeForce GTS 250 driver for Windows 98"
+            VALUE "ProductName",      "W98NV50 GeForce GTS 250 and 8800 GT driver for Windows 98"
             VALUE "ProductVersion",   W98NV50_VERSION_STR
         END
     END

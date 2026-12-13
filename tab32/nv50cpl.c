@@ -2,7 +2,7 @@
 /*
  * nv50cpl.c - W98NV50's page in Display Properties > Settings > Advanced
  * (docs/history/plans/drivertab-plan.md T5): the driver's settings for the
- * GeForce GTS 250, one page "GeForce" with four groups:
+ * GeForce GTS 250 and 8800 GT, one page "GeForce" with four groups:
  *
  *   Display     the display policy (docs/display-policy.md, API 9): the
  *               primary screen, port 1 or port 2, each with the screen
@@ -564,8 +564,8 @@ static void fill_about(HWND h, const struct page *p)
     else
         wsprintfA(disp, "VBE, %lux%lu at %lu bpp%s", (DWORD)i->fb_width, (DWORD)i->fb_height, (DWORD)i->fb_bpp, rate);
     wsprintfA(t, W98NV50_NAME_STR " " W98NV50_VERSION_STR ": nv50core.vxd API %lu, this page API %lu.\r\n"
-                 "GPU NV%02lX, %lu MB VRAM.\r\nDisplay: %s.", (DWORD)i->api_version, (DWORD)NV50CORE_API_VERSION,
-              (DWORD)i->chipset, (DWORD)(i->vram_size >> 20), disp);
+                 "%s, GPU NV%02lX, %lu MB VRAM.\r\nDisplay: %s.", (DWORD)i->api_version, (DWORD)NV50CORE_API_VERSION,
+              NV50_BOARD_NAME(i->pci_id), (DWORD)i->chipset, (DWORD)(i->vram_size >> 20), disp);
     SetDlgItemTextA(h, IDC_ABOUT, t);
 }
 
