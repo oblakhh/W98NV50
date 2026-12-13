@@ -58,7 +58,7 @@ is in `docs/architecture.md` (sections 5 to 7).
 | `d3d/shader.c` | DX8 vertex and pixel shader tokens |
 | `d3d/legacy.c`, `d3d/legacy.h` | DX5/DX6 texture render states mapped to stage 0 |
 | `d3d/d3d.h` | the Direct3D part's internals, PsDebug's bits |
-| `d3d/hidx.h`, `hown.h`, `idx.h`, `vtx.h`, `sb.h`, `zconv.h`, `texconv.h` | header-only pieces free of Windows types: the handle hash, handle ownership, SSE2 index work, vertex copies, the state-block arena, the Z conversion, texel conversions |
+| `d3d/hidx.h`, `hown.h`, `idx.h`, `vtx.h`, `sb.h`, `zconv.h`, `zbias.h`, `texconv.h` | header-only pieces free of Windows types: the handle hash, handle ownership, SSE2 index work, vertex copies, the state-block arena, the Z conversion, ZBIAS's polygon offset, texel conversions |
 | `ddi/` | the Win9x DirectDraw/Direct3D DDI declarations (`dx9ddi.h` and the files it includes), written for this project. Provenance in `ddi/SOURCES.md`, coverage in `docs/ddi/headers.md` |
 | `tests/` | host tests of the header-only pieces (below) |
 
@@ -85,7 +85,7 @@ of a `FAULT` line into a function.
   the abandon rule, dead owners, the 3 s line, the 10 s takeover),
   `test_seh` (the exception handler's stage machine), `test_sb` (the
   state-block arena), `test_hidx`, `test_hown`, `test_idx`, `test_vtx`,
-  `test_zconv`, `test_texconv`, `test_legacy`, and `test_texmap`
+  `test_zconv`, `test_zbias`, `test_texconv`, `test_legacy`, and `test_texmap`
   (texture.c's layouts, TIC and TSC words and zpass.c's depth entries,
   word for word against the outputs of the code before
   `pushbuf/g3d_tex.c` took them over, with their digests. `tex_old.h` is

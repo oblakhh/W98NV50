@@ -18,6 +18,7 @@
 #include "d3d/d3d.h"
 #include "d3d/idx.h"
 #include "d3d/vtx.h"
+#include "d3d/zbias.h"
 #include "g3d.h"
 #include "msaa.h"
 #include "hw/nv50_3d.h"
@@ -1041,31 +1042,21 @@ static void emit_rs(D3DCTX *c)
     {
         g3d_sample_mask(p, d3dhw_bound_ms_app() ? c->rs[D3DRS_MULTISAMPLEMASK] & 0xFFFF : 0xFFFF);
     }
-    /* D3DRS_ZBIAS (DX7/DX8, 0..16; larger is nearer) as a polygon
-     * offset toward the viewer, Wine's legacy depth bias: GL factor and
-     * units both -zbias (ffp_gl.c, WINED3D_LEGACY_DEPTH_BIAS). Our Z
-     * buffers are all Z32_FLOAT, whose GL unit is 2^(e - 23) for the
-     * primitive's largest depth in [2^e, 2^(e+1)): 2^-24 over [0.5, 1),
-     * where a perspective scene's depths mostly lie, i.e. a 24-bit
-     * buffer's unit. A 16-bit buffer's unit is 256 of those, so the
-     * units scale by 2^(24 - the bits the application asked for): one
-     * ZBIAS step is one step of the application's Z format, as on the
-     * hardware it was written for. The method takes GL's units on a
-     * Z32_FLOAT buffer: Mesa's nv50_state.c sends `offset_units * 2.0f`,
-     * which measured twice the offset (d3d8test's `ZBIAS` sweeps,
-     * 2026-11-13: 2 steps a unit at 0.5 and 0.9, D16 and D24S8;
-     * docs/hw/history.md). */
+    /* D3DRS_ZBIAS (DX5-DX8, 0..16; larger is nearer) as a polygon
+     * offset toward the viewer: n steps of the application's Z format,
+     * and a slope factor of -n on DX7 and DX8 contexts only (d3d/zbias.h
+     * has the values and the reasons, hal32/tests/test_zbias.c pins
+     * them). */
     {
         SURFREC *zb = d3dhw_bound_z();
-        DWORD bias = c->rs[D3DRS_ZBIAS] > 16 ? 16 : c->rs[D3DRS_ZBIAS];
-        BOOL on = zb && bias;
+        float factor = 0.0f, units = 0.0f;
+        BOOL on = zb && zbias_offset(c->rs[D3DRS_ZBIAS], zb->bpp, c->dxif, &factor, &units);
         pb_begin(p, S3D, NV50_3D_POLYGON_OFFSET_POINT_ENABLE, 3);
         pb_push(p, on);
         pb_push(p, on);
         pb_push(p, on);
         if (on) {
-            float units = -(float)bias * (zb->bpp == 16 ? 256.0f : 1.0f);
-            m1(NV50_3D_POLYGON_OFFSET_FACTOR, fui(-(float)bias));
+            m1(NV50_3D_POLYGON_OFFSET_FACTOR, fui(factor));
             m1(NV50_3D_POLYGON_OFFSET_UNITS, fui(units));
             m1(NV50_3D_POLYGON_OFFSET_CLAMP, fui(0.0f));
         }
@@ -1086,7 +1077,7 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
     BOOL rhw = (c->ff.decl & FF_DECL_XYZRHW) != 0;
     /* depth: XYZRHW z is the depth itself; clip-space z [0, 1] maps to
      * the viewport's MinZ..MaxZ (ZRANGE) */
-    float zs = rhw ? 1.0f : c->zmax - c->zmin, zt = rhw ? 0.0f : c->zmin;
+    float zs = rhw ? 1.0f : c->zmax - c->zmin, zt = rhw ? 0.0f : c->zmin, nudge;
     if (x + w > rt->width) w = rt->width > x ? rt->width - x : 0;
     if (y + h > rt->height) h = rt->height > y ? rt->height - y : 0;
     pb_space(p, 30);
@@ -1099,14 +1090,18 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
         st.d2_init = TRUE;
     }
     /* window = ndc * scale + translate: D3D's screen coordinates plus half
-     * a pixel (D3D's pixel centres are integers, the hardware's at .5) */
+     * a pixel (D3D's pixel centres are integers, the hardware's at .5).
+     * Pre-DX7 contexts get D3D_LEGACY_NUDGE less: a texel's edge on a
+     * pixel centre then samples the texel right of and below it
+     * (hal32/design.md 16 "The nudge of pre-DX7 contexts") */
+    nudge = c->dxif < 3 ? D3D_LEGACY_NUDGE : 0.0f;
     pb_begin(p, S3D, NV50_3D_VIEWPORT_SCALE_X(0), 3);
     pb_push(p, fui((float)w * 0.5f));
     pb_push(p, fui(-(float)h * 0.5f));
     pb_push(p, fui(zs));
     pb_begin(p, S3D, NV50_3D_VIEWPORT_TRANSLATE_X(0), 3);
-    pb_push(p, fui((float)x + (float)w * 0.5f + 0.5f));
-    pb_push(p, fui((float)y + (float)h * 0.5f + 0.5f));
+    pb_push(p, fui((float)x + (float)w * 0.5f + 0.5f - nudge));
+    pb_push(p, fui((float)y + (float)h * 0.5f + 0.5f - nudge));
     pb_push(p, fui(zt));
     pb_begin(p, S3D, NV50_3D_DEPTH_RANGE_NEAR(0), 2);
     pb_push(p, fui(rhw ? 0.0f : c->zmin));

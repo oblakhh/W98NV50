@@ -261,7 +261,13 @@ translated TEXTUREMAPBLEND MODULATE itself once.
 - DX6-and-older lighting turned out to be the runtime's (closed
   2026-11-13): these interfaces have no hardware T&L.
 - ZBIAS became a polygon offset on every interface on 2026-11-13 (it was
-  logged and ignored before).
+  logged and ignored before), with Wine's slope factor -n beside its
+  units. On 2026-12-13 the factor went on every interface when
+  Motorhead's shadow lay over its car, since one meaning for one render
+  state looked cleaner. The same day the owner brought the factor back
+  for DX7 and DX8 contexts, where the games had run four weeks with it,
+  and kept factor 0 for pre-DX7 contexts only (design.md 14,
+  `docs/history.md` 2026-12-13).
 - A lower mip level or a cube face set on its own: the commit `p6: hal: a
   mip level or cube face as a texture: logged (or sampled)` sampled them
   through TIC views; that code could never run (no runtime hands one over)

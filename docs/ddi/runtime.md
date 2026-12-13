@@ -689,8 +689,12 @@ arrived (questions-settled.md 10).
   driver interpolates the fog z linearly on the screen or
   perspective-correctly under varying rhw (questions-settled.md 35).
 - **ZBIAS** (DX5-DX8): what applications expect is a polygon offset of n
-  steps of the Z format they asked for (Wine's legacy depth bias, and the
-  HAL's measured implementation, 2026-11-13).
+  steps of the Z format they asked for (the HAL's measured units,
+  2026-11-13). Wine's legacy depth bias adds a slope factor of n. That
+  factor puts Motorhead's shadow over its car (DX5, `docs/compat.md`
+  "Motorhead"), while the DX7 and DX8 games on record run with it, so
+  the HAL keeps it for DX7 and DX8 contexts only (`hal32/design.md`
+  14).
 - **The DX7 runtime gives no way to swap the HAL for software.** The DX7
   reference rasterizer is not installed (the SDK ships only its symbols,
   so `enablerefrast.reg` finds nothing), and the SDK's EnableRefRast only

@@ -860,11 +860,30 @@ a DirectDraw game sets its ramp on its new primary again.
   asked for. Stencil follows the render states when the Z buffer has it,
   one-sided only (DX7 has no two-sided stencil).
 - **ZBIAS** (DX5-DX8, D3DPRASTERCAPS_ZBIAS) is a polygon offset toward the
-  viewer: factor -n, units -n steps of the Z format the application asked
-  for (2^-16 on a 16-bit buffer, 2^-24 on a 32-bit one, while the buffers are
-  all Z32_FLOAT, whose unit is 2^-24 over [0.5, 1)), Wine's legacy depth
-  bias (`draw.c emit_rs`, measured on the card, 2026-11-13,
-  `docs/hw/3d.md`).
+  viewer: units of -n steps of the Z format the application asked for
+  (2^-16 on a 16-bit buffer, 2^-24 on a 32-bit one, while the buffers are
+  all Z32_FLOAT, whose unit is 2^-24 over [0.5, 1)) on every interface,
+  and a slope factor that depends on the interface (`d3d/zbias.h`, sent
+  by `draw.c emit_rs`, the units measured on the card, 2026-11-13,
+  `docs/hw/3d.md`):
+  - DX7 and DX8 contexts (interface 3 and 4) get factor -n, Wine's
+    legacy depth bias (`ref/wine/dlls/wined3d/ffp_gl.c`). The DX7 and
+    DX8 games of `docs/compat.md` and 3DMark2001 SE ran with it from
+    2026-11-13 on, and it stays for them. 3DMark2001 SE's Lobby draws
+    its bullet holes alike with factor 0, so no game on record is known
+    to need the term either (`docs/compat.md` "3DMark2001 SE").
+  - Pre-DX7 contexts (interface 0 to 2) get factor 0. On a surface seen
+    at a grazing angle the factor's term is many times the units, and
+    Motorhead's shadow on the road, ZBIAS 16 through IDirect3DDevice2,
+    came in front of its car (`docs/compat.md` "Motorhead"). These
+    contexts mostly draw on 16-bit Z (the device description below),
+    where one step is 2^-16, 128 times the 2 x 2^-24 within which drawn
+    depths lie of their plane (`docs/hw/3d.md` "Depth and stencil").
+  The decision and its reasons are in `docs/history.md` (2026-12-13).
+  `hal32/tests/test_zbias.c` pins the values on every interface.
+  d3dtest draws a shadow with ZBIAS 16 on a steep ground under a nearer
+  object: through DX6 and DX5 the object stays whole, through DX7 the
+  shadow covers it.
 - **Most Z buffers cannot be locked** (`DDERR_CANTLOCKSURFACE`, logged):
   24/32-bit, stencil and multisampled ones. A 16-bit one can, because
   games read depth (Motorhead reads the depth at its lights every frame
@@ -1085,6 +1104,44 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   screen's edges").
   `PIXEL_CENTER_INTEGER` only changes the fragment position input, not
   where pixels are sampled.
+- **The nudge of pre-DX7 contexts.** Contexts of interfaces 0 to 2 get
+  their geometry 1/128 pixel further up and left (`D3D_LEGACY_NUDGE`,
+  `emit_viewport`). A game that draws a texture 1:1 with its corners on
+  pixel centres puts every pixel centre on a texel's corner, where D3D's
+  arithmetic takes the texel right of and below it. The card's
+  interpolated coordinate lands a hair under the integer and takes the
+  texel before it (`docs/hw/3d.md` "Rasterisation and interpolation"),
+  so the Shadows of the Empire demo's font lost a column or a row in
+  most glyphs (`docs/compat.md`). With the nudge every such pixel centre
+  lies inside its texel. The nudge is two steps of the card's 1/256
+  sub-pixel grid and leaves the coverage of edges along rows and columns
+  through pixel centres as the top-left rule has it. Its price is the
+  fill rule on other edges that pass within 1/128 pixel of a pixel
+  centre: a slanted edge through pixel centres gains or loses those
+  pixels, and a minified NEAREST sample moves by 1/128 of a pixel's
+  texels. Measured with the nudge on a DX7 and DX8 context for the
+  experiment: d3dtest's exact fill-rule scene draws 16 of 3150 pixels
+  it should not, 18 scenes differ from the RGB device in 1 to 5
+  pixels, and d3d8test's 4096x4096 texture sampled at every 64th
+  texel's centre gives the next texel (the test PC, the 8800 GT,
+  2026-12-13). Every triangle of a context moves alike, so shared
+  edges stay without cracks and without pixels drawn twice. That is
+  why the nudge is one value for a whole context, in the viewport, and
+  not a texture-coordinate offset or a value that follows the filter. A bilinear sample
+  at 1:1 moves 1/128 of a texel, its weights by at most 2/256. Wine's
+  OpenGL path used the same offset for every draw before it measured
+  one per GPU (`ref/wine` `adapter_gl.c`
+  `wined3d_adapter_find_fill_offset`, -1/64 in units of half a pixel).
+  DX7 and DX8 contexts draw without it: there the exact fill rule is
+  what d3dtest's and d3d8test's scenes back, and no game of
+  `docs/compat.md` is known to draw 1:1 with NEAREST and its texel
+  corners on pixel centres through these interfaces. A game that does
+  shows lost or doubled columns and rows in its text. The nudge then
+  goes to every context, with the 20 checks above changed to what the
+  nudge draws and the "texel corners on pixel centres" scene added for
+  DX7 and DX8. Backed
+  by `d3dtest legacy`'s "texel corners on pixel centres" scenes on all
+  three interfaces, at rhw 1 and 0.0001.
 - **Faces.** With `SCREEN_Y_CONTROL` 0 window y is D3D's y, and
   `FRONT_FACE` CW selects D3D's front faces: D3DCULL_CCW culls back
   faces, D3DCULL_CW front faces.
@@ -1491,7 +1548,11 @@ runtime passes such an application's DX5/DX6 render states through, so
   than their default: ANTIALIAS, WRAPU/V, LINEPATTERN, ROP2, PLANEMASK,
   STIPPLEDALPHA, STIPPLEENABLE, EDGEANTIALIAS. D3DRS_WRAP0-7 and its DX5
   form WRAPU/V are not emulated (`shader/frontend/design.md` section 8).
-- COLORKEYENABLE goes the DX7 way (below), and so does ZBIAS (section 14).
+- COLORKEYENABLE goes the DX7 way (below). ZBIAS has the DX7 units and
+  no slope factor (section 14).
+- Their geometry sits 1/128 pixel further up and left than a DX7
+  context's, the execute buffers' (interface 0) too (section 16, "The
+  nudge of pre-DX7 contexts").
 
 ### Execute buffers
 

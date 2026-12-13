@@ -56,7 +56,10 @@
  * ZBIAS (zbias_tests, and L3/L2 in the legacy scenes): coplanar
  * rectangles with ZBIAS 0/1/16 and the offset of one bias against
  * rectangles behind by eighths of a Z step, on 16- and 32-bit buffers,
- * against the computed picture.
+ * against the computed picture, and a shadow with ZBIAS 16 on a steep
+ * ground plane under a nearer object: through DX5 and DX6 the object
+ * stays whole (no slope term), through DX7 the shadow covers it (the
+ * slope factor -16).
  *
  * TF (table fog, tablefog_tests, and L3/L2 in the legacy scenes; `d3dtest
  * fog` runs only these): FOGTABLEMODE LINEAR, EXP and EXP2 on the HAL and
@@ -2891,16 +2894,87 @@ static void scene_zbias(LPDIRECT3DDEVICE7 d)
     IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, FALSE);
 }
 
+/* ZBIAS's slope term, by interface (Motorhead's car and its shadow,
+ * docs/compat.md "Motorhead", hal32/design.md section 14): a steep
+ * ground plane, z = 0.3 + 0.6 (y - 4) / 36 over rows 4..40 (1/60 a
+ * row), red. An object parallel to it and 0.01 nearer, blue, ZBIAS 0.
+ * Then the shadow on the ground's plane, wider than the object, green,
+ * ZBIAS 16, ZWRITEENABLE off, ZFUNC LESSEQUAL. Through DX5 and DX6 (no
+ * slope term) it shows on the ground around the object and not on the
+ * object, since 16 steps are 2.4e-4 on a 16-bit buffer and 9.5e-7 on a
+ * 32-bit one. Through DX7 the slope factor of -16 adds 0.27 and puts
+ * the shadow over the object (zs_slope). The ground is drawn with ZFUNC
+ * ALWAYS, as the first rectangle of every Z scene here: the legacy
+ * scenes' Z buffer is not cleared (l_render). */
+typedef void (*ZSQUAD)(void *dev, int x0, int y0, int x1, int y1, float dz, DWORD bias, DWORD func, BOOL zwrite, DWORD c);
+
+static float zs_ground(float vy)
+{
+    return 0.3f + 0.6f * (vy - 3.5f) / 36.0f;
+}
+
+static void zs_layout(ZSQUAD q, void *d)
+{
+    q(d, 2, 4, 68, 40, 0.0f, 0, D3DCMP_ALWAYS, TRUE, 0xFFFF0000);
+    q(d, 20, 10, 50, 34, 0.01f, 0, D3DCMP_LESSEQUAL, TRUE, 0xFF0000FF);
+    q(d, 10, 8, 60, 36, 0.0f, 16, D3DCMP_LESSEQUAL, FALSE, 0xFF00FF00);
+}
+
+static BOOL zs_slope;                   /* the context has the slope factor (DX7) */
+
+static DWORD want_zslope(DWORD x, DWORD y)
+{
+    if (!zs_slope && x >= 20 && x < 50 && y >= 10 && y < 34) return 0x0000FF;
+    if (x >= 10 && x < 60 && y >= 8 && y < 36) return 0x00FF00;
+    if (x >= 2 && x < 68 && y >= 4 && y < 40) return 0xFF0000;
+    return 0x101010;
+}
+
+static void zs_quad7(void *dev, int x0, int y0, int x1, int y1, float dz, DWORD bias, DWORD func, BOOL zwrite, DWORD c)
+{
+    LPDIRECT3DDEVICE7 d = (LPDIRECT3DDEVICE7)dev;
+    TLV v[4];
+    DWORD i;
+    for (i = 0; i < 4; i++) {
+        v[i].x = (float)((i & 1) ? x1 : x0) - 0.5f;
+        v[i].y = (float)((i & 2) ? y1 : y0) - 0.5f;
+        v[i].z = zs_ground(v[i].y) - dz;
+        v[i].rhw = 1.0f;
+        v[i].c = c;
+        v[i].s = 0;
+    }
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, func);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, zwrite);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZBIAS, bias);
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TLV_FVF, v, 4, 0);
+}
+
+static void scene_zslope(LPDIRECT3DDEVICE7 d)
+{
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, TRUE);
+    zs_layout(zs_quad7, d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZBIAS, 0);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, FALSE);
+}
+
 static void zbias_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
 {
     zb_bias = 1;
     zb_step = 1.0f / 524288.0f;         /* 2^-19: an eighth of 2^-16 */
+    zs_slope = TRUE;
     expect_scene(dd, d3d, scene_zbias, "ZBIAS on a 16-bit Z buffer: coplanar at 0.5 and 0.9, ZBIAS 1's offset", want_zbias, 0);
+    expect_scene(dd, d3d, scene_zslope, "ZBIAS on a 16-bit Z buffer: a shadow with ZBIAS 16 on a steep ground covers a nearer "
+                 "object (DX7's slope factor)", want_zslope, 0);
     g_z24 = TRUE;
     zb_bias = 16;
     zb_step = 1.0f / 8388608.0f;        /* 2^-23: an eighth of 16 x 2^-24 */
     expect_scene(dd, d3d, scene_zbias, "ZBIAS on a 32-bit Z buffer: coplanar at 0.5 and 0.9, ZBIAS 16's offset", want_zbias, 0);
+    expect_scene(dd, d3d, scene_zslope, "ZBIAS on a 32-bit Z buffer: a shadow with ZBIAS 16 on a steep ground covers a nearer "
+                 "object (DX7's slope factor)", want_zslope, 0);
     g_z24 = FALSE;
+    zs_slope = FALSE;
     zb_bias = 1;
     zb_step = 1.0f / 524288.0f;
 }
@@ -3988,6 +4062,77 @@ static void lscene_bilinear(LDEV *d)
     l_quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
 }
 
+/* NEAREST at 1:1 with texel corners on pixel centres, as the Shadows of
+ * the Empire demo draws its font (docs/compat.md): 6x12 quads at integer
+ * positions, each a 6x12 block of a 64x64 texture from integer texel
+ * coordinates, so every pixel centre lies on a texel's top-left corner.
+ * D3D's arithmetic gives the texel right of and below it (u * 64 is the
+ * integer itself). The card's interpolation leaves the coordinate a hair
+ * either side, so without the nudge of pre-DX7 contexts (hal32/design.md
+ * 16 "The nudge of pre-DX7 contexts") most quads lost or doubled a column
+ * or a row.
+ * Quad (i, j) of the 10 x 3 grid lies at (1 + 7i, 1 + 14j) and shows the
+ * texels from (TE_U(i, j), TE_V(i, j)). te_rhw: the vertices' rhw, 1 or
+ * the demo's 0.0001. Also L1's execute buffer (x_texedge). */
+#define TE_QW 6
+#define TE_QH 12
+#define TE_NX 10
+#define TE_NY 3
+#define TE_U(i, j) (((i) * 5 + (j) * 3) % (64 - TE_QW))
+#define TE_V(i, j) (((j) * 17 + (i) * 3) % (64 - TE_QH))
+static float te_rhw = 1.0f;
+
+/* neighbours 36 apart in red (along x) or green (along y): a texel one
+ * off shows in a 16-bit target too */
+static DWORD tx_edge(DWORD l, DWORD x, DWORD y)
+{
+    (void)l;
+    return 0xFF000000 | ((x & 7) * 36) << 16 | ((y & 7) * 36) << 8 | ((x >> 3) + (y >> 3) * 8) * 4;
+}
+
+/* the four corners of quad (i, j), in TRIANGLESTRIP order */
+static void te_quad(D3DTLVERTEX *v, DWORD i, DWORD j)
+{
+    DWORD k;
+    for (k = 0; k < 4; k++) {
+        v[k].sx = (float)(1 + 7 * i + ((k & 1) ? TE_QW : 0));
+        v[k].sy = (float)(1 + 14 * j + ((k & 2) ? TE_QH : 0));
+        v[k].sz = 0.5f;
+        v[k].rhw = te_rhw;
+        v[k].color = 0xFFFFFFFF;
+        v[k].specular = 0;
+        v[k].tu = (float)(TE_U(i, j) + ((k & 1) ? TE_QW : 0)) / 64.0f;
+        v[k].tv = (float)(TE_V(i, j) + ((k & 2) ? TE_QH : 0)) / 64.0f;
+    }
+}
+
+static DWORD want_texedge(DWORD x, DWORD y)
+{
+    DWORD i, j;
+    if (x < 1 || y < 1) return 0x101010;
+    i = (x - 1) / 7;
+    j = (y - 1) / 14;
+    if (i >= TE_NX || j >= TE_NY || (x - 1) % 7 >= TE_QW || (y - 1) % 14 >= TE_QH) return 0x101010;
+    return tx_edge(0, TE_U(i, j) + (x - 1) % 7, TE_V(i, j) + (y - 1) % 14) & 0xFFFFFF;
+}
+
+static void lscene_texedge(LDEV *d)
+{
+    D3DTLVERTEX v[4];
+    DWORD i, j;
+    l_base(d);
+    if (!l_texture(d, 64, 64, TF_A8R8G8B8, 1, tx_edge)) return;
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_DECAL);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAG, D3DFILTER_NEAREST);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMIN, D3DFILTER_NEAREST);
+    for (j = 0; j < TE_NY; j++)
+        for (i = 0; i < TE_NX; i++) {
+            te_quad(v, i, j);
+            if (d->ver == 2) IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, 0);
+            else IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+        }
+}
+
 /* TEXTUREMIN with a nearest-level filter (MIPNEAREST, MIPLINEAR): the
  * level by size, as the DX7 scene "mip levels by size"; one colour per
  * level, so the filter within a level does not show */
@@ -4188,6 +4333,40 @@ static void zb_quadl(void *dev, int x0, int y0, int x1, int y1, float z, DWORD b
     l_quad_z(d, (float)x0 - 0.5f, (float)y0 - 0.5f, (float)x1 - 0.5f, (float)y1 - 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, c, z);
 }
 
+/* scene_zslope's shadow on the steep ground, as Motorhead draws it
+ * (IDirect3DDevice2 there) */
+static void zs_quadl(void *dev, int x0, int y0, int x1, int y1, float dz, DWORD bias, DWORD func, BOOL zwrite, DWORD c)
+{
+    LDEV *d = (LDEV *)dev;
+    D3DTLVERTEX v[4];
+    DWORD i;
+    for (i = 0; i < 4; i++) {
+        v[i].sx = (float)((i & 1) ? x1 : x0) - 0.5f;
+        v[i].sy = (float)((i & 2) ? y1 : y0) - 0.5f;
+        v[i].sz = zs_ground(v[i].sy) - dz;
+        v[i].rhw = 1.0f;
+        v[i].color = c;
+        v[i].specular = 0;
+        v[i].tu = 0.0f;
+        v[i].tv = 0.0f;
+    }
+    l_rs(d, D3DRENDERSTATE_ZFUNC, func);
+    l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, zwrite);
+    l_rs(d, D3DRENDERSTATE_ZBIAS, bias);
+    if (d->ver == 2) IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, 0);
+    else IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+}
+
+static void lscene_zslope(LDEV *d)
+{
+    l_base(d);
+    l_rs(d, D3DRENDERSTATE_ZENABLE, TRUE);
+    zs_layout(zs_quadl, d);
+    l_rs(d, D3DRENDERSTATE_ZBIAS, 0);
+    l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
+}
+
 static void lscene_zbias(LDEV *d)
 {
     l_base(d);
@@ -4287,6 +4466,12 @@ static void l_scenes(void)
           "(%lu pairs not)", l_ver, same);
     l_compare(lscene_modulate_switch, "MODULATE across textures with and without alpha", 12);
     l_expect(lscene_bilinear, "TEXTUREMAG/TEXTUREMIN LINEAR", want_bilinear, 1);
+    te_rhw = 1.0f;
+    l_expect(lscene_texedge, "TEXTUREMAG/TEXTUREMIN NEAREST 1:1, texel corners on pixel centres, rhw 1", want_texedge, 8);
+    te_rhw = 0.0001f;
+    l_expect(lscene_texedge, "TEXTUREMAG/TEXTUREMIN NEAREST 1:1, texel corners on pixel centres, rhw 0.0001",
+             want_texedge, 8);
+    te_rhw = 1.0f;
     l_min = D3DFILTER_MIPNEAREST;
     l_expect(lscene_mip, "TEXTUREMIN MIPNEAREST, levels by size", want_mip, 0);
     l_min = D3DFILTER_MIPLINEAR;
@@ -4302,6 +4487,8 @@ static void l_scenes(void)
     l_compare(lscene_flat_w, "SHADEMODE FLAT, a different rhw at each vertex", 4);
     l_zbuf = TRUE;
     l_expect(lscene_zbias, "ZBIAS on a 16-bit Z buffer: coplanar at 0.5 and 0.9, ZBIAS 1's offset", want_zbias, 0);
+    l_expect(lscene_zslope, "ZBIAS on a 16-bit Z buffer: a shadow with ZBIAS 16 on a steep ground under a nearer object, "
+             "which stays whole (no slope term before DX7)", want_zslope, 0);
     l_compare(lscene_lights, "Z buffer locked and read, sky with ZFUNC ALWAYS, additive alpha-tested flare, Z written back "
               "(Motorhead's lights)", 12);
     l_zbuf = FALSE;
@@ -4459,10 +4646,10 @@ static void x_check(LPDIRECTDRAWSURFACE4 s, BOOL drawn, const char *what)
     check(!bad, "L1: %s (%lu pixels wrong, the first at %lu,%lu: %06lx)", what, bad, gx, gy, got);
 }
 
-/* a 32-bit target, its IDirectDrawSurface, with z attached when given,
- * and an IDirect3DDevice (DX3) on it with a viewport over it */
-static BOOL x_device(LPDIRECT3D d3d1, LPDIRECTDRAWSURFACE z, LPDIRECTDRAWSURFACE4 *a, LPDIRECTDRAWSURFACE *a1,
-                     LPDIRECT3DDEVICE *dev, LPDIRECT3DVIEWPORT *vp, HRESULT *hr)
+/* a w x h 32-bit target, its IDirectDrawSurface, with z attached when
+ * given, and an IDirect3DDevice (DX3) on it with a viewport over it */
+static BOOL x_device(LPDIRECT3D d3d1, LPDIRECTDRAWSURFACE z, DWORD w, DWORD h, LPDIRECTDRAWSURFACE4 *a,
+                     LPDIRECTDRAWSURFACE *a1, LPDIRECT3DDEVICE *dev, LPDIRECT3DVIEWPORT *vp, HRESULT *hr)
 {
     DDPIXELFORMAT p32;
     D3DVIEWPORT v;
@@ -4474,7 +4661,7 @@ static BOOL x_device(LPDIRECT3D d3d1, LPDIRECTDRAWSURFACE z, LPDIRECTDRAWSURFACE
     p32.dwGBitMask = 0x00FF00;
     p32.dwBBitMask = 0x0000FF;
     *hr = E_FAIL;
-    if (!(*a = l_surface(X_W, X_H, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, &p32)) ||
+    if (!(*a = l_surface(w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, &p32)) ||
         FAILED(*hr = IDirectDrawSurface4_QueryInterface(*a, &IID_IDirectDrawSurface, (LPVOID *)a1)) ||
         (z && FAILED(*hr = IDirectDrawSurface_AddAttachedSurface(*a1, z))) ||
         FAILED(*hr = IDirectDrawSurface_QueryInterface(*a1, &IID_IDirect3DHALDevice, (LPVOID *)dev)) ||
@@ -4482,10 +4669,10 @@ static BOOL x_device(LPDIRECT3D d3d1, LPDIRECTDRAWSURFACE z, LPDIRECTDRAWSURFACE
         return FALSE;
     ZeroMemory(&v, sizeof v);
     v.dwSize = sizeof v;
-    v.dwWidth = X_W;
-    v.dwHeight = X_H;
-    v.dvScaleX = (float)X_W / 2.0f;
-    v.dvScaleY = (float)X_H / 2.0f;
+    v.dwWidth = w;
+    v.dwHeight = h;
+    v.dvScaleX = (float)w / 2.0f;
+    v.dvScaleY = (float)h / 2.0f;
     v.dvMaxX = 1.0f;
     v.dvMaxY = 1.0f;
     v.dvMaxZ = 1.0f;
@@ -4504,6 +4691,122 @@ static void x_release(LPDIRECTDRAWSURFACE z, LPDIRECTDRAWSURFACE4 a, LPDIRECTDRA
     if (a) IDirectDrawSurface4_Release(a);
 }
 
+/* lscene_texedge's quads through one execute buffer on a 70x45 DX3
+ * device, textured through a DX3 handle (IDirect3DTexture::GetHandle),
+ * against want_texedge; rhw as te_rhw */
+#define XT_W 70
+#define XT_H 45
+#define XT_N (TE_NX * TE_NY)
+static void x_texedge(LPDIRECT3D d3d1)
+{
+    LPDIRECTDRAWSURFACE4 a = NULL, t = NULL;
+    LPDIRECTDRAWSURFACE a1 = NULL;
+    LPDIRECT3DDEVICE dev = NULL;
+    LPDIRECT3DVIEWPORT vp = NULL;
+    LPDIRECT3DTEXTURE t1 = NULL;
+    LPDIRECT3DEXECUTEBUFFER eb = NULL;
+    D3DTEXTUREHANDLE th = 0;
+    D3DEXECUTEBUFFERDESC bd;
+    D3DEXECUTEDATA ed;
+    DDSURFACEDESC2 sd;
+    DDPIXELFORMAT pf;
+    LPD3DSTATE s;
+    LPD3DPROCESSVERTICES pv;
+    BYTE *base, *ins, *p;
+    DWORD i, j, x, y, bad = 0, gx = 0, gy = 0, got = 0;
+    HRESULT hr = E_FAIL;
+    const char *what = te_rhw == 1.0f ? "rhw 1" : "rhw 0.0001";
+    ZeroMemory(&pf, sizeof pf);
+    pf.dwSize = sizeof pf;
+    pf.dwFlags = DDPF_RGB | DDPF_ALPHAPIXELS;
+    pf.dwRGBBitCount = 32;
+    pf.dwRBitMask = tfmt[TF_A8R8G8B8].r;
+    pf.dwGBitMask = tfmt[TF_A8R8G8B8].g;
+    pf.dwBBitMask = tfmt[TF_A8R8G8B8].b;
+    pf.dwRGBAlphaBitMask = tfmt[TF_A8R8G8B8].a;
+    if (!x_device(d3d1, NULL, XT_W, XT_H, &a, &a1, &dev, &vp, &hr) ||
+        !(t = l_surface(64, 64, DDSCAPS_TEXTURE | DDSCAPS_VIDEOMEMORY, &pf))) {
+        check(FALSE, "L1: a 70x45 DX3 device and a 64x64 A8R8G8B8 texture (%08lx)", hr);
+        goto out;
+    }
+    l_fill_level(t, TF_A8R8G8B8, 0, tx_edge);
+    if (FAILED(hr = IDirectDrawSurface4_QueryInterface(t, &IID_IDirect3DTexture, (LPVOID *)&t1)) ||
+        FAILED(hr = IDirect3DTexture_GetHandle(t1, dev, &th)) || !th) {
+        check(FALSE, "L1: IDirect3DTexture::GetHandle (%08lx, handle %lu)", hr, th);
+        goto out;
+    }
+    ZeroMemory(&bd, sizeof bd);
+    bd.dwSize = sizeof bd;
+    bd.dwFlags = D3DDEB_BUFSIZE;
+    bd.dwBufferSize = 8192;
+    if (FAILED(hr = IDirect3DDevice_CreateExecuteBuffer(dev, &bd, &eb, NULL))) goto fail;
+    ZeroMemory(&bd, sizeof bd);
+    bd.dwSize = sizeof bd;
+    if (FAILED(hr = IDirect3DExecuteBuffer_Lock(eb, &bd))) goto fail;
+    base = (BYTE *)bd.lpData;
+    ZeroMemory(base, 8192);
+    for (j = 0; j < TE_NY; j++)
+        for (i = 0; i < TE_NX; i++) te_quad((LPD3DTLVERTEX)base + 4 * (j * TE_NX + i), i, j);
+    ins = p = base + 4 * XT_N * sizeof(D3DTLVERTEX);
+    p = x_op(p, D3DOP_STATERENDER, sizeof(D3DSTATE), 7);
+    s = (LPD3DSTATE)p;
+    s[0].drstRenderStateType = D3DRENDERSTATE_ZENABLE; s[0].dwArg[0] = FALSE;
+    s[1].drstRenderStateType = D3DRENDERSTATE_CULLMODE; s[1].dwArg[0] = D3DCULL_NONE;
+    s[2].drstRenderStateType = D3DRENDERSTATE_DITHERENABLE; s[2].dwArg[0] = FALSE;
+    s[3].drstRenderStateType = D3DRENDERSTATE_TEXTUREHANDLE; s[3].dwArg[0] = th;
+    s[4].drstRenderStateType = D3DRENDERSTATE_TEXTUREMAPBLEND; s[4].dwArg[0] = D3DTBLEND_DECAL;
+    s[5].drstRenderStateType = D3DRENDERSTATE_TEXTUREMAG; s[5].dwArg[0] = D3DFILTER_NEAREST;
+    s[6].drstRenderStateType = D3DRENDERSTATE_TEXTUREMIN; s[6].dwArg[0] = D3DFILTER_NEAREST;
+    p += 7 * sizeof *s;
+    p = x_op(p, D3DOP_PROCESSVERTICES, sizeof(D3DPROCESSVERTICES), 1);
+    pv = (LPD3DPROCESSVERTICES)p;
+    pv->dwFlags = D3DPROCESSVERTICES_COPY;
+    pv->wStart = 0;
+    pv->wDest = 0;
+    pv->dwCount = 4 * XT_N;
+    p += sizeof *pv;
+    if (!((p - base) & 7)) p = x_op(p, D3DOP_TRIANGLE, sizeof(D3DTRIANGLE), 0);
+    p = x_op(p, D3DOP_TRIANGLE, sizeof(D3DTRIANGLE), 2 * XT_N);
+    for (i = 0; i < XT_N; i++) p = x_quad(p, (WORD)(4 * i));
+    p = x_op(p, D3DOP_EXIT, 0, 0);
+    IDirect3DExecuteBuffer_Unlock(eb);
+    ZeroMemory(&ed, sizeof ed);
+    ed.dwSize = sizeof ed;
+    ed.dwVertexCount = 4 * XT_N;
+    ed.dwInstructionOffset = (DWORD)(ins - base);
+    ed.dwInstructionLength = (DWORD)(p - ins);
+    if (FAILED(hr = IDirect3DExecuteBuffer_SetExecuteData(eb, &ed))) goto fail;
+    x_fill(a);
+    if (FAILED(hr = IDirect3DDevice_BeginScene(dev))) goto fail;
+    hr = IDirect3DDevice_Execute(dev, eb, vp, D3DEXECUTE_UNCLIPPED);
+    IDirect3DDevice_EndScene(dev);
+    if (hr != D3D_OK) goto fail;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (SUCCEEDED(IDirectDrawSurface4_Lock(a, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        for (y = 0; y < XT_H; y++)
+            for (x = 0; x < XT_W; x++) {
+                DWORD c = l_pixel(&sd, x, y);
+                if (c != want_texedge(x, y) && !bad++) { gx = x; gy = y; got = c; }
+            }
+        IDirectDrawSurface4_Unlock(a, NULL);
+    } else
+        bad = XT_W * XT_H;
+    if (bad)
+        check(FALSE, "L1: TEXTUREMAG/TEXTUREMIN NEAREST 1:1, texel corners on pixel centres, %s (%lu pixels wrong, the "
+              "first at %lu,%lu: %06lx, expected %06lx)", what, bad, gx, gy, got, want_texedge(gx, gy));
+    else
+        check(TRUE, "L1: TEXTUREMAG/TEXTUREMIN NEAREST 1:1, texel corners on pixel centres, %s (0 pixels wrong)", what);
+    goto out;
+fail:
+    check(FALSE, "L1: the textured execute buffer, %s (%08lx)", what, hr);
+out:
+    if (eb) IDirect3DExecuteBuffer_Release(eb);
+    if (t1) IDirect3DTexture_Release(t1);
+    if (t) IDirectDrawSurface4_Release(t);
+    x_release(NULL, a, a1, dev, vp);
+}
+
 static void l1_exec(LPDIRECTDRAW dd1)
 {
     LPDIRECTDRAWSURFACE4 a = NULL, b = NULL;
@@ -4518,7 +4821,7 @@ static void l1_exec(LPDIRECTDRAW dd1)
     char what[96];
     say("L1: IDirect3DDevice (DX3) execute buffers");
     if (FAILED(hr = IDirectDraw_QueryInterface(dd1, &IID_IDirect3D, (LPVOID *)&d3d1)) ||
-        !x_device(d3d1, NULL, &a, &a1, &dev, &vp, &hr)) {
+        !x_device(d3d1, NULL, X_W, X_H, &a, &a1, &dev, &vp, &hr)) {
         check(FALSE, "L1: IDirect3DDevice (DX3) HAL device on a 32-bit target (%08lx)", hr);
         goto out;
     }
@@ -4532,6 +4835,11 @@ static void l1_exec(LPDIRECTDRAW dd1)
               junk ? " with a TRIANGLE after it" : "", hr);
         x_check(a, TRUE, junk ? "execute buffer 2: TRIANGLE drawn, the one after EXIT not" : "execute buffer 1: TRIANGLE drawn");
     }
+    te_rhw = 1.0f;
+    x_texedge(d3d1);
+    te_rhw = 0.0001f;
+    x_texedge(d3d1);
+    te_rhw = 1.0f;
     /* the Z buffer of the deepest depth the device description offers */
     ZeroMemory(&hal, sizeof hal);
     ZeroMemory(&hel, sizeof hel);
@@ -4548,7 +4856,8 @@ static void l1_exec(LPDIRECTDRAW dd1)
     zd.dwWidth = X_W;
     zd.dwHeight = X_H;
     zd.dwZBufferBitDepth = depth;
-    if (FAILED(hr = IDirectDraw_CreateSurface(dd1, &zd, &z, NULL)) || !x_device(d3d1, z, &b, &b1, &devz, &vpz, &hr)) {
+    if (FAILED(hr = IDirectDraw_CreateSurface(dd1, &zd, &z, NULL)) ||
+        !x_device(d3d1, z, X_W, X_H, &b, &b1, &devz, &vpz, &hr)) {
         check(FALSE, "L1: a %lu-bit Z buffer (the device description's depths %08lx) on a DX3 device (%08lx)", depth,
               hal.dwDeviceZBufferBitDepth, hr);
         goto out;
