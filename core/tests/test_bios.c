@@ -79,6 +79,7 @@ static void b32(u32 v) { put32(sp, v); sp += 4; }
 #define S_REFUSED   0x23c0
 #define S_DISP      0x2400
 #define S_I2C       0x2440
+#define S_IORESTR   0x2480
 #define T_COND      0x1800
 #define T_IOCOND    0x1880
 #define T_IOFLAG    0x18a0
@@ -122,6 +123,12 @@ static void build_rom(void)
     /* connector table 4.0 */
     put8(0x1200, 0x40); put8(0x1201, 5); put8(0x1202, 1); put8(0x1203, 4);
     put8(0x1205, 0x30); put8(0x1206, 0x10); put8(0x1207, 0x00); put8(0x1208, 0x00);   /* DVI-I, hpd bit 0 */
+
+    /* external-device table 4.0 (DCB + 18), the 8800 GT's: an ADT7473 at
+     * 0x2e and a type 0x41 at 0x70 on the primary port, two unused */
+    put16(0x1012, 0x1280);
+    put8(0x1280, 0x40); put8(0x1281, 5); put8(0x1282, 4); put8(0x1283, 4);
+    put32(0x1285, 0x00005c70u); put32(0x1289, 0x0000e041u); put32(0x128d, 0x000000ffu); put32(0x1291, 0x000000ffu);
 
     /* BIT at 0x400: entries of 6 bytes */
     put8(0x400, 0xff); put8(0x401, 0xb8); put8(0x402, 'B'); put8(0x403, 'I'); put8(0x404, 'T');
@@ -295,6 +302,16 @@ static void build_rom(void)
     sp = S_I2C;
     b8(0x4d); b8(0x80); b8(0xd4); b8(1); b8(0x80); b8(0x86);   /* ZM_I2C_BYTE I2C[PRI][0x6a] reg 0x80 = 0x86 */
     b8(0x71);
+    CHECK(sp < S_IORESTR);
+
+    sp = S_IORESTR;                                     /* the choices by a CR strap (the 8800 GT's ROM, CR88) */
+    b8(0x53); b8(0x88); b8(0x02);                       /* ZM_CR CR88 = 0x02 */
+    b8(0x32); b16(0x03d4); b8(0x88); b8(0x07); b8(0); b8(4); b32(0x009240);   /* IO_RESTRICT_PROG: entry 2 of 4 */
+    b32(0xe0); b32(0xe1); b32(0xe2); b32(0xe3);
+    b8(0x4a); b16(0x03d4); b8(0x88); b8(0x06); b8(1); b8(2); b32(0x004028);   /* IO_RESTRICT_PLL2: entry 1 of 2 on CORE */
+    b32(1000000); b32(1100000);
+    b8(0x7a); b32(0x009244); b32(0x000000e4);           /* ZM_REG: the walk goes on behind both lists */
+    b8(0x71);
     CHECK(sp < 0x2500);
 }
 
@@ -455,6 +472,33 @@ static void test_synthetic(void)
     CHECK_EQ(fake_reg(0x00e180), 0x7);                  /* stop leaves SCL and SDA high (bit 2 of the initial 7 stays) */
     CHECK_EQ(nv50_i2c_bus_open(&c, &b, 0, &bus), NV50_OK); CHECK_EQ(bus.addr, 0xe138);
     CHECK_EQ(nv50_i2c_bus_open(&c, &b, 3, &bus), NV50_ERR_INVAL);
+
+    /* IO_RESTRICT_PROG and IO_RESTRICT_PLL2: the entry the CR88 strap
+     * names (2, then (2 & 6) >> 1 = 1), the others only walked. The PLL is
+     * CORE by its register: 1100000 kHz, the coefficients as above */
+    nv50_bios_init_setup(&init, &b, &c, S_IORESTR, NV_TRUE);
+    CHECK_EQ(nv50_bios_exec(&init), NV50_OK);
+    CHECK_EQ(fake_reg(0x009240), 0xe2); CHECK_EQ(fake_reg_writes(0x009240), 1);
+    CHECK_EQ(fake_reg_writes(0x00402c), 2);
+    CHECK_EQ(fake_reg(0x00402c), (61u << 8) | 6u);
+    CHECK_EQ(fake_reg(0x009244), 0xe4);
+    /* not executing: reads give 0, nothing is written, the walk ends at the same DONE */
+    nv50_bios_init_setup(&init, &b, &c, S_IORESTR, NV_FALSE);
+    CHECK_EQ(nv50_bios_exec(&init), NV50_OK);
+    CHECK_EQ(fake_reg_writes(0x009240), 1); CHECK_EQ(fake_reg_writes(0x00402c), 2); CHECK_EQ(fake_reg_writes(0x009244), 1);
+
+    /* the external-device table (bios/extdev.c) */
+    {
+        struct nv50_bios_extdev x;
+        CHECK_EQ(nv50_bios_extdev_parse(&b, 0, &x), 0);
+        CHECK_EQ(x.type, NV50_EXTDEV_ADT7473); CHECK_EQ(x.addr, 0x5c); CHECK_EQ(x.bus, 0);
+        CHECK_EQ(nv50_bios_extdev_parse(&b, 1, &x), 0);
+        CHECK_EQ(x.type, 0x41); CHECK_EQ(x.addr, 0xe0);
+        CHECK_EQ(nv50_bios_extdev_parse(&b, 3, &x), 0); CHECK_EQ(x.type, NV50_EXTDEV_NONE);
+        CHECK_EQ(nv50_bios_extdev_parse(&b, 4, &x), -1);
+        CHECK_EQ(nv50_bios_extdev_find(&b, NV50_EXTDEV_ADT7473, &x), 0); CHECK_EQ(x.addr >> 1, 0x2e);
+        CHECK_EQ(nv50_bios_extdev_find(&b, 0x02, &x), -1);      /* no LM89 */
+    }
 
     /* an opcode nouveau implements and we do not: traced, refused, script stopped */
     nops = 0;
@@ -978,10 +1022,11 @@ int main(void)
     test_budget();
     test_synthetic_listing();
     {
-        static const char *roms[] = { "vbios-62.92.89.00.07.rom", "vbios-62.92.af.00.0b.rom" };
+        static const char *roms[] = { "vbios-62.92.89.00.07.rom", "vbios-62.92.af.00.0b.rom",
+                                      "vbios-62.92.12.00.04.rom" };   /* card A, card B, the 8800 GT */
         u32 i;
         if (rom_path) test_rom_budget(rom_path);
-        for (i = 0; i < 2 && !rom_path; i++) test_rom_budget(test_vm_file(dflt, sizeof dflt, roms[i]));
+        for (i = 0; i < 3 && !rom_path; i++) test_rom_budget(test_vm_file(dflt, sizeof dflt, roms[i]));
     }
     if (!rom_path) {
         FILE *f;

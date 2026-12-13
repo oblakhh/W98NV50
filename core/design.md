@@ -41,7 +41,7 @@ what the driver uses, with nouveau's register order inside each step
 
 | Step | Function | What |
 | --- | --- | --- |
-| card check | `nv50_core_check` (gr.c) | chipset 0x92 and the 0x1540 unit mask the context program was generated for, before any write |
+| card check | `nv50_core_check` (gr.c) | chipset 0x92 and a 0x1540 unit mask one of the committed context programs was generated for, before any write |
 | PMC reset | `nv50_mc_reset` (intr.c) | GR, then FIFO |
 | interrupts | `nv50_intr_init` | hook the IRQ, rearm PMC |
 | PMC enable | `nv50_mc_init` | every unit on |
@@ -51,7 +51,7 @@ what the driver uses, with nouveau's register order inside each step
 | GPU VM | `nv50_mmu_init` (mmu.c) | the one VM every channel shares |
 | BAR VMs | `nv50_bar_init` (bar.c) | BAR3 over instance memory, BAR1 with the scanout identity window, the BAR channel |
 | PFIFO | `nv50_fifo_init` (fifo.c) | PFIFO and the run list |
-| PGRAPH | `nv50_gr_init` (gr.c) | nouveau's generated NV92 context program (`gr_ctxprog.c`), verbatim |
+| PGRAPH | `nv50_gr_init` (gr.c) | nouveau's generated NV92 context program for the card's unit mask (`gr_ctxprog_nv92_tpc8.c`, `gr_ctxprog_nv92_tpc7.c`), verbatim |
 
 `vxd/ioctl.c ensure_ready` then maps the scanout window into the GPU VM
 (`nv50_scanout_map`). nouveau initialises FIFO and GR lazily. The core does
@@ -63,7 +63,7 @@ nouveau's `engine/device/base.c nvkm_device_init`, for what we use:
 
 | Step | Our function | nouveau |
 | --- | --- | --- |
-| card check, reads only | `nv50_core_check` (gr.c) | ours: chipset 0x92 and `nv92_ctxprog_units_ok(0x1540)` before the first write. Refuses with nothing written unless `force_init` (`nv50tool --force`), which still stops at PGRAPH |
+| card check, reads only | `nv50_core_check` (gr.c) | ours: chipset 0x92 and a 0x1540 that matches an entry of `ctxprogs[]` before the first write (`docs/hw/ctxprog.md` "The programs and how one is chosen"). Refuses with nothing written unless `force_init` (`nv50tool --force`), which still stops at PGRAPH |
 | PMC reset of GR, then FIFO | `nv50_mc_reset` (intr.c) | initial `nvkm_device_fini` → `core/subdev.c nvkm_subdev_fini` → `mc/base.c nvkm_mc_reset`, masks from `mc/g84.c g84_mc_reset` (0x00201000, 0x100), reverse layout order |
 | interrupts rearmed | `nv50_intr_init` | `core/intr.c nvkm_intr_rearm` → `mc/nv04.c nv04_mc_intr_rearm` (0x140 = 1) |
 | PMC_ENABLE = everything | `nv50_mc_init` | `mc/nv50.c nv50_mc_init` |
@@ -413,6 +413,13 @@ from `core/tests/traces/`:
 | `04-gr-init.trace` | `nv50_gr_init` (ctxprog upload is 259 `W0 00400328` lines) |
 | `05-chan-create.trace` | `nv50_chan_create` incl. objects and context |
 | `06-chan-destroy.trace` | `nv50_chan_destroy` |
+
+`core/tests/traces/nv92-tpc7/` holds the same six steps with the GeForce 8800
+GT's BOOT0 (`092880a2`) and 0x1540 (`f30f007f`): the TPC 7 trap enables
+are absent, the upload is 240 `W0 00400328` lines and the context
+image is that program's (`docs/hw/ctxprog.md` "The programs and how one
+is chosen"). The two sets together pin both cards' sequences: a change
+for one card shows in its own set only.
 
 Format (docstring of `mmt2trace.py`): `W0/R0` BAR0, `WM/RM` VRAM through
 PRAMIN (address = VRAM address), `W1`, `W3` BAR windows. `xN` runs of

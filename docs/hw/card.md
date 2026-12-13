@@ -64,8 +64,10 @@ the same linear addresses.
 Two MSI GTS 250 1 GB boards run this driver. **Card A** sits in the test
 PC (the bare-metal PC, `INSTALL.md`). Every measurement in these
 documents dated before 2026-11-14 comes from it, taken in the reference
-host. **Card B** is the reference host's card since 2026-11-14. Same chip
-and board ID, a different VBIOS build and a different memory setup:
+host. **Card B** was the reference host's card from 2026-11-14 to
+2026-12-12, when a GeForce 8800 GT took its place ("The GeForce 8800 GT"
+below). Same chip and board ID, a different VBIOS build and a different
+memory setup:
 
 | Item | Card A | Card B | Evidence (card B) |
 | --- | --- | --- | --- |
@@ -108,12 +110,180 @@ All card B evidence 2026-11-14. Consequences:
 - Fan control (`core/therm.c`) works on card B (auto mode, 41 C, 35 %,
   2026-11-14). Card B's tachometer GPIO (7, FAN_TACH) is not read by the
   driver.
+- A third G92 board, a GeForce 8800 GT, has no PWM fan on the GPU at
+  all: "The 8800 GT's fan controller" under "Thermal and fan". Its other
+  differences are in the next section.
 - Whether a card arrives POSTed depends on the host firmware: with "Init
   Display First: PEG" the host's CSM runs the legacy ROM at boot (card B
   was POSTed after the host boot of 2026-11-14: PMC_ENABLE `c0110111`,
   VRAM and PTIMER live). With the iGPU first, card B is cold after a host
   reboot (`40030000`) and the VM POSTs it as it did card A ("POST and
   reset behaviour").
+
+### The GeForce 8800 GT
+
+A G92 with one of its eight TPCs fused off, on a board with NVIDIA's
+own subsystem ID, in the reference host's PCIEX16 slot since 2026-12-12. Read over VFIO on
+2026-12-12 (`nv50tool info`, `peek`, `clocks`, `disp-probe`, `vbe-fb`,
+`rom`, `post`) and from the guest's PCI enumeration:
+
+| Item | The 8800 GT | Against the GTS 250s |
+| --- | --- | --- |
+| PCI ID, subsystem | `10de:0611` rev a2, NVIDIA `10de:053c` | another device ID |
+| Placement in the reference host | 01:00.0, IOMMU group 2 with root port 00:01.0 | the same slot |
+| BARs | 16 / 256 / 32 MiB | the same |
+| BOOT0 | `092880a2`, chipset 0x92 | `092a80a2` |
+| HWUNITS 0x1540 | `f30f007f`: TPCs 0-6, 4 partitions, 2 MPs | `f30f00ff`. Its own context program (`docs/hw/ctxprog.md` "The programs and how one is chosen") |
+| VRAM 0x10020c | `20000000`: 512 MiB, 510 MiB usable | 1 GiB |
+| Tag RAM 0x100320 | `fbf`, 4032 cells | the same |
+| Strap 0x101000 | `9f428486`, crystal 27 MHz | `9f42949a` |
+| PFB config after POST | 0x100200 = `01001000`, 0x100204 = `01449000` | 0x100204 `01559000` |
+| Boot clocks | core 399.6, shader 810, memory 499.5 MHz (mpll `90596400` / `00002504`) | memory 399.6 MHz: 25 % more memory bandwidth at boot |
+| VBIOS | 62.92.12.00.04, 115 blocks = 58880 bytes, no UEFI image | 62.92.89.00.07, 62.92.AF.00.0B |
+| Performance table | version 0x35, four 29-byte entries, one level: 600 / 1500 / 900 MHz, voltage id 69 | two levels in 30-byte entries |
+| POST | `nv50tool post` runs 360 opcodes, none refused, with IO_RESTRICT_PROG and IO_RESTRICT_PLL2 (memory timings and a PLL chosen by a strap in CR88) | 432 opcodes on card A |
+| DCB outputs | ANALOG or 2 and TMDS or 1 on I2C 0 (connector 0), ANALOG or 4 and TMDS or 2 on I2C 1 (connector 1), and TV or 1 (DCB 4) | the same four, no TV entry. The driver skips the TV output |
+| Fan and sensor | an ADT7473 on I2C port 2 runs the fan, the GPU's sensor is off after POST | "The 8800 GT's fan controller" below |
+| BAR3's VBE alias | BAR3 + 16 MiB is VRAM 0 at 6 of 6 offsets, before and after `init` | the same |
+
+Consequences: `make hw-test` passes on the card with the counts of card
+B's runs (testing.md 8.1). In the reference VM the option ROM file
+`gts250.rom` is not passed to this card (its PCIR ID differs), so
+SeaBIOS runs the card's own ROM. After the VM's POST the clock and PFB
+configuration registers read as after `nv50tool post`.
+
+**This VBIOS arms PTHERM's thermal protection so that it halves the
+core clock from POST on, and the driver undoes it at init** ("The
+halved core clock" below). With the driver's init the figures
+(`shader-gpu bw`, the card on vfio-pci after `nv50tool init`,
+2026-12-12) against card A's of 2026-11-10 to 2026-11-13 (`3d.md`
+"Bandwidth and engine throughput", `2d.md`), at the same decoded core
+and shader clocks:
+
+| Operation | The 8800 GT | Card A |
+| --- | --- | --- |
+| 3D full-screen quads, block-linear, uncompressed | 1x 6176 / 2x 3157 / 4x 1593 / 8x 792 Mpixel/s, 24.7-25.5 GB/s | 1x 5835 / 2x 2890 / 4x 1430 / 8x 702, 22.5-23.3 GB/s |
+| the same, 4x compressed colour | 6164 Mpixel/s | 5052 |
+| 2D fill, block-linear / pitch-linear | 25.33 / 17.53 GB/s | 23.3 / 17.4 GB/s |
+| 2D copy, block-linear (read and write) | 27.27 GB/s | |
+| 1x Z32, uncompressed: Z reject | 5971 Mpixel/s | 5292 |
+| 4x Z32, SINGLE compression: write / pass / reject | 1758 / 2879 / 6013 Mpixel/s | 1222 / 2053 / 4047 |
+
+- The 1x fill is 97 % of 16 samples a clock at 399.6 MHz (6394) and
+  24.7 GB/s of the 31.97 GB/s that 256 bits at the 499.5 MHz memory
+  clock give. Card A's 5835 is 23.3 GB/s of its 25.57 at 399.6 MHz.
+- 3DMark2001 SE's fill rate and high polygon count against card B's
+  are in `docs/compat.md` "3DMark2001 SE".
+
+#### The halved core clock
+
+Read on 2026-12-12 with `nv50tool peek`, `clocks` and `clocks measure`
+after a VM session, so after the card's own ROM ran in the guest's BIOS,
+and compared with card A's registers in
+`ref/dumps/2026-11-10-nouveau-fan.txt`. The names are envytools'
+(`rnndb/pm/ptherm.xml` group `g84_therm`, `rnndb/io/pnvio.xml`,
+`docs/hw/io/g80-gpio.rst`, `docs/hw/pm/ptherm.rst`).
+
+| Register | The 8800 GT after POST | With the driver's init | Card A | Meaning |
+| --- | --- | --- | --- | --- |
+| FSRM_STATUS 0x20048 | `00011800` | `000000ff` | `000000ff` | bit 11 THERMAL_PROTECT_DIV_ACTIVE, bits 14:12 CUR_DIV = 1: the clock is divided by 2. `ff`: no divider |
+| CTRL_1 0x20004 | `00000002` | the same | `00000000` | ENABLE_INPUT_1: thermal input 1 may slow the clock |
+| FSRM_CFG_5 0x20074 | `10010000` | `00010000` | `00000000` | INPUT_1_DIV = 1 (by 2), and the read-only CURRENT_DIV, 1 (by 2) while the divider acts |
+| CTRL_0 0x20000 | `0f400000` | `0b400000` | `0e2003ff` | INPUT_1_STATE (bit 26): the input asserted, after its polarity |
+| PTHERM_INPUT 0xe1f4 | `0000002c` | `0000003c` | `0000002c` | NEG_1 (bit 4) is the input's polarity. STATE_1 (bit 5) is the line's level, high |
+| GPIO_1 0xe108, line 9 | nibble `5`: an input that reads high | the same | | PTHERM's input 1 is GPIO line 9 on G84 to G94 |
+
+- **Who arms it.** The 8800 GT's VBIOS: init script 4 (at 0xd557) is
+  four writes, 0x20000 = 0, 0x20004 = 2, 0x20060 = `00010000` and
+  0x20074 = `00010000`. The GTS 250s' scripts do not change 0x20004 and
+  0x20074 (`nvbios` on the three images). The VBIOS's GPIO table gives
+  line 9 to THERM_EVENT_DETECT (function 0x11, entry `e9 11 00 58`,
+  log[0] 3 and log[1] 2), an input that is active low: the THERM line of
+  the ADT7473 ("The 8800 GT's fan controller"), which envytools'
+  `nvbios/bios.h` names as such an input. The GTS 250s' tables have no
+  function 0x11.
+- **Why it is active with a cool card.** The line reads high, its idle
+  level, the GPU's sensor reads 56 C and the ADT7473 reports no
+  temperature above a THERM limit (status 2, 0x42, bit 1 clear). PTHERM
+  takes the high level as the event, because the input's polarity bit
+  NEG_1 is clear. So the divider is on from POST on, whatever the
+  temperature. nouveau writes none of these registers (no hit for
+  0xe1f4, 0x20004 or 0x20074 in `nvkm/subdev/therm` and
+  `nvkm/subdev/gpio`). What NVIDIA's driver writes there is not known.
+- **What the driver does.** `core/therm.c` sets NEG_1 at init when the
+  GPIO table has THERM_EVENT_DETECT as an active-low input on line 9,
+  0x20004 enables input 1, NEG_1 is clear, STATE_1 reads the line high
+  and 0x20048 shows the divider active: the 8800 GT's state after POST.
+  It logs it once (`therm: GPIO 9 (THERM_EVENT_DETECT, active low) ...
+  NEG_1 set, 0xe1f4 0000003c, 0x20048 000000ff, no divider`). A line
+  that reads low there gets no write, since on a board whose line idles
+  low NEG_1 would switch the divider on, and neither does a line without
+  an active divider. If the divider is still active after the write, it
+  has another cause: the driver puts 0xe1f4 back and logs a warning
+  ("THE CORE CLOCK IS STILL DIVIDED ... put back"). The VxD does it at
+  load, `nv50tool init` and `therm` do it too. Another line or level is
+  logged and left alone, and a board without the entry sees no access
+  to these registers (`test_therm` checks each case). On the 8800 GT
+  after `nv50tool poke e1f4 2c`, `nv50tool init` logs "NEG_1 set ... no
+  divider" and the 1x fill of `shader-gpu bw` is 6192-6256 Mpixel/s
+  (2026-12-12). The driver changes neither the
+  PLLs nor the divider's configuration: the core runs at the 399.6 MHz
+  the VBIOS programs, its boot clock, as card A and card B do
+  (`docs/history.md` 2026-11-09). The guest's POST in the reference VM
+  leaves 0xe1f4 as it finds it: after `nv50tool init` the VxD logs "its
+  polarity is already set", after `nv50tool poke e1f4 2c` it logs
+  "NEG_1 set" (2026-12-12).
+- **The temperatures at the undivided clock.** The GPU's sensor reads
+  58-60 C through the 1 h stress test (`docs/testing.md` 8.1) and at
+  most 73 C in 3DMark2001 SE (0x20400 read once a minute through QEMU's
+  monitor), with the ADT7473 holding the fan at 30 % and 1720-1727 rpm
+  in the stress test (2026-12-12).
+- **The protection stays armed.** With NEG_1 set and line 9 driven low
+  through 0xe108 (nibble `2`, an output at 0, for about 4 s), 0xe1f4
+  reads `1c`, CTRL_0 `0f400000` and FSRM_STATUS `00011800`: the clock
+  is halved while the line is low, as the ADT7473 pulls it above its
+  THERM limit of 100 C on the GPU's diode. With the line released the
+  divider goes again (`nv50tool poke` and `clocks`, 2026-12-12).
+- **What the divider costs.** With it every uncompressed stream of
+  `shader-gpu bw` stops near 3150-3200 Mpixel/s, 16 samples a clock at
+  199.8 MHz (3197): 1x 3136 / 2x 1595 / 4x 798 / 8x 399 Mpixel/s
+  (12.5-12.8 GB/s), 4x compressed colour 3123, Z reject 3173 Mpixel/s,
+  2D fill 12.76 / 8.80 GB/s and 2D copy 20.86 GB/s. A blend halves the
+  pixel rate where a Z read does not, so the limit counts samples, not
+  bytes, and the 2D engine shares it. In 3DMark2001 SE the fill rate,
+  the high polygon count and multi-texturing at 8 texels a pixel run at
+  about half of card B's while the shader-bound tests do not. With
+  NEG_1 set alone (`nv50tool poke e1f4 3c`) the 1x fill gives 6197
+  Mpixel/s and the 2D fill 25.17 GB/s, the figures of the driver's init
+  above (2026-12-12).
+- **PCOUNTER shows the divider only under load.** Its cycle counters
+  (0xa600 + 4 x domain over a timed window, envytools `nvatiming.c`
+  `time_pcounter_nv84`) were read at idle with `nv50tool clocks
+  measure` (0.5 s) and under load with `BW_PCOUNTER=1 shader-gpu bw`
+  (each timed batch), 2026-12-12:
+
+  | Domain | Idle, either way | Under load, divider on | Under load, divider off |
+  | --- | --- | --- | --- |
+  | core A, B, C | 199.8 MHz | 199.8 | 395.6-399.6 |
+  | shader | 202.5 | 202.5 | 400.9-405.0 |
+  | core D | 399.6 | 399.6 | 399.6 |
+  | memory | 249.75 | 249.7-249.8 | 249.7-249.8 |
+  | vdec | 199.8 | 199.8 | 199.8 |
+  | host | 139.03 | 139.7-145.7 | 140.0-150.9 |
+
+  So at idle core A, B and C count half of the core clock whether the
+  divider acts or not, and the idle counts say nothing about it. Under
+  load they count the clock the engines get. The shader counter counts
+  half of the decoded 810 MHz at full speed, memory half of the decoded
+  499.5 MHz in every state. Host counts 8 of 16 of its 277.78 MHz with
+  HOST_CLK_GATING 0xc044 = 8, more while the engines work. The G92's
+  post dividers divide by 1 (NVPLL_POST 0x4040, XTPLL_POST 0x4044,
+  MPLL0_POST_A 0x4050 and MPLL2_POST_A 0x4060 `00010000`, SPLL_POST
+  0x4070 0) and NVCLK_MUL 0xc04c is `10`, 16 of 16. The VBIOS's scripts
+  ask for core 400, shader 800 and memory 400 or 500 MHz by the CR88
+  strap (IO_RESTRICT_PLL2 in init scripts 6, 8 and 7).
+- `nv50tool clocks` prints the four registers and says when a divider
+  is active, since the PLL registers do not show it.
 
 ## The VBIOS
 
@@ -358,6 +528,110 @@ with `nvapeek` and hwmon. The dump is `ref/dumps/2026-11-10-nouveau-fan.txt`
 The only difference is the period: 0.3 % of the frequency, no difference
 in duty. After the checks the card was put back at the VBIOS's power-on
 values (period 4155, duty 3033) with `nv50tool poke`.
+
+### The 8800 GT's fan controller
+
+A GeForce 8800 GT (`10de:0611`, BOOT0 `092880a2`, 512 MiB, VBIOS
+62.92.12.00.04) in the reference host cools itself in another way than
+the GTS 250s. The GPU's PWM drives no fan. An ADT7473, a fan controller
+and temperature monitor from Analog Devices, sits on the board and runs
+the fan by itself from a diode in the GPU. All of this was read on
+2026-12-12 with `nv50tool fanctl` and `nv50tool i2c` over VFIO, the ROM
+with `nv50tool rom`.
+
+**What the VBIOS says.**
+
+| Table | Content |
+| --- | --- |
+| Thermal table (BIT 'P' + 12, at 0xd61d, version 0x23) | entries 01 = `1060` (sensor offset 8), 45 = `0003`, 00, 02 = `0080`, 04 = `4645` (critical 100 C, hysteresis 5). No fan entry: no duty range (22), no linear range (46), no trip point (24), no PWM frequency (26) |
+| GPIO table | no fan function (0x09). Lines: 0 and 1 hotplug (07, 08), 5 and 6 VID (04, 05), 9 function 0x11, 11 function 0x40, 12 power alert (4c), 0 function 0x42 |
+| External-device table (DCB + 18, at 0xad02, version 0x40) | type 0x70 (ADT7473, nouveau `bios/extdev.h`) at 8-bit address 0x5c, 7-bit 0x2e, primary port. Type 0x41 at 0xe0, 7-bit 0x70 |
+| I2C table | ports 0 (0xe138) and 1 (0xe150) carry the two DVI connectors' DDC. Port 2 (0xe180) is the primary port (header byte 4 = 2) and no output uses it |
+| Init script 0 | `SUB_DIRECT 0xd66d` at 0xc47b. The script there is one ZM_I2C_BYTE: 29 registers written to 0x2e on the primary port |
+
+So `core/therm.c` finds no PWM fan and leaves this card's fan alone
+(`therm: no PWM fan in linear mode in the VBIOS`), which is right: the
+PWM registers 0xe114 and 0xe118 read `00000001` and `00000000`.
+
+**The chip.** It answers at 0x2e on port 2 and nowhere else among the
+addresses nouveau's `therm/ic.c` probes (0x18-0x1a, 0x29-0x2e,
+0x4c-0x4e on all three ports). Device ID (0x3d) `73`, company ID (0x3e)
+`41`, revision (0x3f) `69`: an ADT7473 as Linux `drivers/hwmon/adt7475.c`
+detects it. That driver is the register reference used here.
+
+**What the VBIOS's script writes**, and the chip reads back the same
+after `nv50tool post`:
+
+| Register | Value | Meaning (adt7475.c) |
+| --- | --- | --- |
+| 0x7c configuration 5 | `30` | bit 0 clear: temperatures are stored with an offset of 64 |
+| 0x40 configuration 1 | `45` | bit 0: monitoring runs |
+| 0x5c PWM1 configuration | `02` | bits 7:5 = 0: automatic, steered by the remote 1 diode. Not inverted |
+| 0x64 PWM1 minimum | `4c` | 76 of 255: 30 % |
+| 0x67 remote 1 Tmin | `8a` | 74 C: the fan stays at the minimum below it |
+| 0x5f remote 1 range, PWM frequency | `c8` | range code 12: 32 C from Tmin to full duty for a 33 % minimum |
+| 0x38 PWM1 maximum | `ff` (not written, the chip's own) | 100 % |
+| 0x6a remote 1 THERM limit | `a4` | 100 C, the thermal table's critical temperature. The chip runs its fans at full speed above it |
+| 0x78 configuration 3, 0x7d configuration 4 | `1e`, `01` | THERM is switched on (`CONFIG3_THERM`, `CONFIG4_THERM`) |
+| 0x5d, 0x5e PWM2, PWM3 | `60`, `80` | full speed and off: no fan there (their tachometers read `ffff`) |
+| 0x4e-0x53 temperature limits | `90 a4`, `54 7c`, `90 a9` | remote 1 80 to 100 C, local 20 to 60 C, remote 2 80 to 105 C |
+| 0x33, 0x34, 0x36 | `9a`, `62`, `20` | not in adt7475.c. The data sheet's map names them the remote 1 and local operating points (90 C, 34 C) and the dynamic Tmin control: read these three names as unverified |
+| 0x58/59, 0x62, 0x68, 0x6c, 0x6d, 0x74, 0x75, 0x7b | `8000`, `20`, `64`, `c8`, `24`, `cf`, `ff`, `57` | tachometer 3 minimum, acoustics, local Tmin 36 C, remote 2 THERM 136 C, hysteresis, the two interrupt masks, a register adt7475.c does not name |
+
+**What it means for the fan.**
+
+- A card nobody has POSTed has a chip nobody has programmed. The VBIOS's
+  script is the only thing that takes PWM1 out of the chip's power-on
+  mode, and adt7475.c calls behaviour 3 of the three mode bits "run at
+  full speed". The reference host boots with its iGPU first and runs no
+  option ROM for the card (`CR00` and `CR1A` read 0, VRAM 0 MB), so the
+  fan is loud there from power-on until a POST. The power-on register
+  values were not read, since `nv50tool post` had run before the first
+  look at the chip.
+- `nv50tool post` quiets it, because it runs init script 0 and with it
+  the script at 0xd66d. `nv50tool fanctl vbios` runs that script alone
+  through the interpreter's write window (only the I2C port's register
+  is written), for a card you do not want to POST. Run on the POSTed
+  card it leaves every configuration register as it was.
+- In a VM the guest's BIOS runs the option ROM, and on a PC the PC's
+  BIOS does, so under Windows 98 the chip is in its automatic mode
+  before the driver loads. The driver writes nothing to it.
+- The chip needs no driver once programmed. It measures the GPU's diode
+  itself and keeps regulating when the driver, the VM or the host's
+  tools are gone, and its THERM limit stays armed.
+
+**Measured** (the card POSTed and idle on vfio-pci, no display engine
+running, 2026-12-12, `nv50tool fanctl 180`, 90 samples, 22 minutes
+after the POST):
+
+| Item | Value |
+| --- | --- |
+| PWM1 duty | 76 of 255, 30 %, the minimum, for the whole run |
+| Fan speed (TACH1, 0x28/0x29) | 1700 to 1705 rpm |
+| Remote 1 (the GPU's diode) | 50.75 to 51.25 C, 23 C below Tmin |
+| Local (the chip, on the board) | 44.5 to 45.0 C |
+| Remote 2 | the same as remote 1 within 0.25 C |
+| The GPU's own sensor, 0x20400 | 55 C, once switched on (below) |
+| Status 1, status 2 (0x41, 0x42) | `d0`, `10`: remote 1 and remote 2 outside their limits (they are below the 80 C low limits) and tachometer 3 below its minimum (no third fan) |
+
+- **The GPU's own sensor is off after this VBIOS's POST.** 0x20400
+  reads 0 while 0x2000c is `00009c43`. Fuse 0x1a8 reads 1, so nouveau's
+  `g84_sensor_setup` applies: it clears bits 1:0 of 0x2000c, and with
+  `00009c40` written (`nv50tool poke`) the sensor reads the values in
+  the table. 0x20008 is `c0083718` and needs no change. `core/therm.c`
+  makes nouveau's two writes at init when the sensor reads 0 with those
+  bits set, and only then (`therm: the sensor was off ... 55 C`,
+  `nv50tool therm` on the card with 0x2000c put back to `00009c43`).
+  The GTS 250s come out of POST with the sensor running and get no
+  write.
+- The sensor reads 4 C above the chip's remote 1. The thermal
+  table's sensor entry gives an offset of 8 (nouveau reports it as the
+  chip's "temp offset").
+- **Read the two extended-resolution registers (0x76, 0x77) before the
+  readings.** After a read of 0x77 the chip holds the temperature
+  registers still until they are read, so a plain walk from 0x20 to 0x7f
+  returns the temperatures of the walk before. `nv50_adt7473_read`
+  follows adt7475.c's order.
 
 ## MMIO quirks
 

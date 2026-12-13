@@ -23,7 +23,8 @@ static const char *dir;
  * NV50_TRACE_BOOT0, NV50_TRACE_UNITS (hex): with the real card's values the
  * traces become directly comparable with a nouveau mmiotrace of that card
  * (VRAM-size-dependent addresses line up). The committed golden traces use
- * the defaults. */
+ * the defaults, and the set in traces/nv92-tpc7/ the BOOT0 and 0x1540 of
+ * the 7-TPC chip (the Makefile's TRACE_NV92_TPC7). */
 static struct fake_cfg fc = { 0x092a00a2, 0x030f00ff, 64, 256, 32, 1 };
 
 static void card_from_env(void)

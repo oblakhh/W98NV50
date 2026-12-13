@@ -1,20 +1,22 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# extract-ctxprog.sh - produce core/gr_ctxprog.c/.h from nouveau's generator.
+# extract-ctxprog.sh - produce the context programs core/gr_ctxprog_nv*.c/.h
+# and their common header core/gr_ctxprog.h from nouveau's generator.
 #
 # nouveau builds the NV50-family PGRAPH context program (ctxprog) and the
 # initial context image (ctxvals) at runtime in nvkm/engine/gr/ctxnv50.c.
 # tools/gen/ctxprog/ holds a verbatim copy of that file (nouveau/SOURCE
 # records where it came from), shim headers and a host harness that runs it
-# for the GTS 250 parameters and emits portable C. See docs/hw/ctxprog.md.
+# for each parameter set below and emits portable C. See docs/hw/ctxprog.md.
 #
-#   extract-ctxprog.sh            regenerate core/gr_ctxprog.c and .h, and
-#                                 docs/hw/ctxprog-nv92.txt if envydis is found
+#   extract-ctxprog.sh            regenerate core/gr_ctxprog.h, each set's
+#                                 core/gr_ctxprog_nvXX_NAME.c and .h, and the
+#                                 listings docs/hw/ctxprog-nvXX-NAME.txt if
+#                                 envydis is found
 #   extract-ctxprog.sh --check    regenerate into $BUILD/ctxprog and compare
 #                                 byte for byte with the committed files, plus
 #                                 sanity checks (run by `make test`)
-#   extract-ctxprog.sh --disasm   regenerate only docs/hw/ctxprog-nv92.txt
-#                                 (needs envydis)
+#   extract-ctxprog.sh --disasm   regenerate only the listings (needs envydis)
 #
 # Environment: HOSTCC (the Makefile passes its $(CC); default gcc), BUILD,
 # ENVYDIS (default ref/envytools/build/envydis/envydis).
@@ -29,14 +31,44 @@ case $OUT in /*) ;; *) OUT=$ROOT/$OUT ;; esac
 OUT=$OUT/ctxprog
 HOSTCC=${HOSTCC:-gcc}
 ENVYDIS=${ENVYDIS:-$ROOT/ref/envytools/build/envydis/envydis}
-LIST=$ROOT/docs/hw/ctxprog-nv92.txt
 
-# The generation parameters. Change them here only; they are written into
-# the generated header and checked by core/tests/test_ctxprog.c.
-CHIPSET=0x92          # G92 / G92b (GeForce GTS 250)
-UNITS=0x030f00ff      # expected full-G92 0x1540, unverified (see harness.c)
+# The parameter sets, one committed program each. Change them here only;
+# they are written into the generated headers and checked by
+# core/tests/test_ctxprog.c. A program is named by its chipset and by what
+# sets its 0x1540 unit mask apart on that chipset: on NV92 (G92 and its
+# shrink G92b) the TPC count, since the boards differ only there. core/gr.c
+# picks the program by the live 0x1540 (docs/hw/ctxprog.md "The programs
+# and how one is chosen").
+#
+# To add one: a name in PROGRAMS, its case in program_set, then
+# `make gen-ctxprog`, a row in core/gr.c ctxprogs[] and the new file in
+# vxd/Makefile's CORE list.
+PROGRAMS="tpc8 tpc7"
 RAM=gddr3             # device->fb->ram->type; not read for chipset < 0xa0
-PARAMS="--chipset $CHIPSET --units $UNITS --ram $RAM"
+
+# program_set NAME: the set's variables.
+#   CHIPSET, UNITS  the generator's inputs (UNITS: 0x1540 in the generator's bits)
+#   ORIGIN          where the 0x1540 value was read
+#   VERIFIED        the hardware check the program passed
+#   PFX, PARAMS, LIST  derived: the C prefix (and file suffix), the harness
+#                   arguments, the listing
+program_set() {
+	case $1 in
+	tpc8)	# G92 / G92b with all 8 TPCs
+		CHIPSET=0x92 UNITS=0x030f00ff
+		ORIGIN="the GeForce GTS 250 (10de:0615) on 2026-11-01 as f30f00ff"
+		VERIFIED="the GeForce GTS 250, nouveau's upload in a mmiotrace, 2026-11-01 (docs/hw/ctxprog.md)" ;;
+	tpc7)	# G92 / G92b with TPC 7 fused off
+		CHIPSET=0x92 UNITS=0x030f007f
+		ORIGIN="the GeForce 8800 GT (10de:0611) on 2026-12-12 as f30f007f"
+		VERIFIED="the GeForce 8800 GT, make hw-test, 2026-12-12" ;;
+	*)	fail "no parameter set '$1'" ;;
+	esac
+	NAME=$1
+	PFX=nv${CHIPSET#0x}_$NAME
+	PARAMS="--chipset $CHIPSET --units $UNITS --ram $RAM --name $NAME"
+	LIST=$ROOT/docs/hw/ctxprog-nv${CHIPSET#0x}-$NAME.txt
+}
 
 mode=${1:-gen}
 
@@ -70,24 +102,33 @@ $HOSTCC -std=gnu11 -O1 -Wall -Wextra "-DNOUVEAU_REPO=\"$REPO\"" "-DNOUVEAU_COMMI
 $HOSTCC "$OUT/ctxnv50.o" "$OUT/harness.o" -o "$OUT/harness"
 HARNESS=$OUT/harness
 
-# the program words, one per line, as the listing check compares them
+# words FILE: the current set's program words, one per line, as the
+# listing check compares them
 words() {
 	# shellcheck disable=SC2086
 	"$HARNESS" $PARAMS --words > "$1"
 }
 
+# emit DIR: the current set's two C files
+emit() {
+	# shellcheck disable=SC2086
+	"$HARNESS" $PARAMS --origin "$ORIGIN" --verified "$VERIFIED" --emit "$1"
+}
+
+# listing_matches WORDS: the current set's committed listing lists these words
 listing_matches() {
 	[ -f "$LIST" ] || return 1
 	grep -E '^[0-9a-f]{8}: [0-9a-f]{8} ' "$LIST" | awk '{print "0x" $2}' > "$OUT/wlist"
 	cmp -s "$1" "$OUT/wlist"
 }
 
+# disasm: the current set's listing
 disasm() {
-	words "$OUT/w92"
+	words "$OUT/w-$PFX"
 	# -m ctx: PGRAPH context-switching microcode; -V g80: the G80:G200
 	# variant (envydis/ctx.c ctx_prep), which covers G92; -w: 32-bit words;
 	# -n: no colour.
-	"$ENVYDIS" -n -m ctx -V g80 -w < "$OUT/w92" > "$OUT/dis"
+	"$ENVYDIS" -n -m ctx -V g80 -w < "$OUT/w-$PFX" > "$OUT/dis"
 	# every word must decode to a known opcode. envydis marks an operand it
 	# has no name for with "???": allowed only for the "flag N" fallback of
 	# the flag table (flags nouveau calls UNKxx / XFER_SWITCH).
@@ -96,13 +137,13 @@ disasm() {
 		fail "envydis could not decode some words"
 	fi
 	n=$(grep -c -E '^[0-9a-f]{8}: ' "$OUT/dis")
-	[ "$n" -eq "$(wc -l < "$OUT/w92")" ] || fail "envydis listed $n words, program has $(wc -l < "$OUT/w92")"
+	[ "$n" -eq "$(wc -l < "$OUT/w-$PFX")" ] || fail "envydis listed $n words, program has $(wc -l < "$OUT/w-$PFX")"
 	ENVYREV=$(git -C "$(dirname "$ENVYDIS")" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 	{
-		echo "NV92 PGRAPH context program, disassembled with envydis"
+		echo "NV${CHIPSET#0x} ($UNITS, $NAME) PGRAPH context program, disassembled with envydis"
 		echo
-		echo "GENERATED by tools/gen/extract-ctxprog.sh - DO NOT EDIT. UNVERIFIED ON HARDWARE."
-		echo "program:  core/gr_ctxprog.c nv92_ctxprog[] ($(wc -l < "$OUT/w92") words), harness $PARAMS"
+		echo "GENERATED by tools/gen/extract-ctxprog.sh - DO NOT EDIT. Verified on hardware: $VERIFIED."
+		echo "program:  core/gr_ctxprog_$PFX.c ${PFX}_ctxprog[] ($(wc -l < "$OUT/w-$PFX") words), harness $PARAMS"
 		echo "envydis:  envytools @ $ENVYREV, envydis -n -m ctx -V g80 -w"
 		echo
 		echo "Columns: word index (= code address), word, mnemonic. 'B' marks a branch target."
@@ -116,60 +157,78 @@ disasm() {
 		echo
 		cat "$OUT/dis"
 	} > "$LIST"
-	echo "extract-ctxprog: wrote docs/hw/ctxprog-nv92.txt ($n words, all opcodes decoded)"
+	echo "extract-ctxprog: wrote ${LIST#"$ROOT"/} ($n words, all opcodes decoded)"
 }
 
 DISASM_HOWTO="build envytools (see docs/environment.md; ref/envytools/build/envydis/envydis) or point ENVYDIS at an envydis binary, then run: ENVYDIS=/path/to/envydis tools/gen/extract-ctxprog.sh --disasm"
 
 case $mode in
 gen)
-	# shellcheck disable=SC2086
-	"$HARNESS" $PARAMS --emit "$ROOT/core"
-	# shellcheck disable=SC2086
-	"$HARNESS" $PARAMS --summary
-	echo "extract-ctxprog: wrote core/gr_ctxprog.c core/gr_ctxprog.h"
-	if [ -x "$ENVYDIS" ]; then
-		disasm
-	else
-		words "$OUT/w92"
-		if listing_matches "$OUT/w92"; then
-			note "envydis not found at $ENVYDIS; docs/hw/ctxprog-nv92.txt not regenerated, but it still lists the current program"
+	"$HARNESS" --emit-common "$ROOT/core"
+	echo "extract-ctxprog: wrote core/gr_ctxprog.h"
+	for set in $PROGRAMS; do
+		program_set "$set"
+		emit "$ROOT/core"
+		# shellcheck disable=SC2086
+		"$HARNESS" $PARAMS --summary
+		echo "extract-ctxprog: wrote core/gr_ctxprog_$PFX.c core/gr_ctxprog_$PFX.h"
+		if [ -x "$ENVYDIS" ]; then
+			disasm
 		else
-			echo "extract-ctxprog: WARNING: the program changed and envydis was not found at $ENVYDIS," >&2
-			echo "extract-ctxprog: WARNING: so docs/hw/ctxprog-nv92.txt is now STALE and make test will fail." >&2
-			echo "extract-ctxprog: WARNING: To fix: $DISASM_HOWTO" >&2
+			words "$OUT/w-$PFX"
+			if listing_matches "$OUT/w-$PFX"; then
+				note "envydis not found at $ENVYDIS; ${LIST#"$ROOT"/} not regenerated, but it still lists the current program"
+			else
+				echo "extract-ctxprog: WARNING: the program changed and envydis was not found at $ENVYDIS," >&2
+				echo "extract-ctxprog: WARNING: so ${LIST#"$ROOT"/} is now STALE and make test will fail." >&2
+				echo "extract-ctxprog: WARNING: To fix: $DISASM_HOWTO" >&2
+			fi
 		fi
-	fi
+	done
 	;;
 --check)
-	mkdir -p "$OUT/check"
-	# shellcheck disable=SC2086
-	"$HARNESS" $PARAMS --emit "$OUT/check"
-	for f in gr_ctxprog.c gr_ctxprog.h; do
-		cmp "$OUT/check/$f" "$ROOT/core/$f" ||
-			fail "core/$f differs from a fresh regeneration; run make gen-ctxprog"
+	rm -rf "$OUT/check" "$OUT/check2"
+	mkdir -p "$OUT/check" "$OUT/check2"
+	"$HARNESS" --emit-common "$OUT/check"
+	cmp "$OUT/check/gr_ctxprog.h" "$ROOT/core/gr_ctxprog.h" ||
+		fail "core/gr_ctxprog.h differs from a fresh regeneration; run make gen-ctxprog"
+	# other NV50-family configurations, for "the parameters matter" below
+	"$HARNESS" --chipset 0x84 --units 0x03030003 --words > "$OUT/w-nv84"
+	"$HARNESS" --chipset 0x94 --units 0x030f000f --words > "$OUT/w-nv94"
+	"$HARNESS" --chipset 0x92 --units 0x030700ff --words > "$OUT/w-nv92-3-partitions"
+	for set in $PROGRAMS; do
+		program_set "$set"
+		emit "$OUT/check"
+		for f in "gr_ctxprog_$PFX.c" "gr_ctxprog_$PFX.h"; do
+			cmp "$OUT/check/$f" "$ROOT/core/$f" ||
+				fail "core/$f differs from a fresh regeneration; run make gen-ctxprog"
+		done
+		# a second run must be identical (no uninitialised state in the harness)
+		emit "$OUT/check2"
+		cmp -s "$OUT/check/gr_ctxprog_$PFX.c" "$OUT/check2/gr_ctxprog_$PFX.c" || fail "harness output is not deterministic"
+		# the parameters matter: other configurations and the other sets
+		# give other programs
+		words "$OUT/w-$PFX"
+		for o in "$OUT"/w-nv*; do
+			[ "$o" = "$OUT/w-$PFX" ] && continue
+			cmp -s "$OUT/w-$PFX" "$o" && fail "the program for ${o##*/w-} equals the $PFX program; harness ignores its inputs"
+		done
+		# the committed disassembly listing is for the committed program (strict)
+		listing_matches "$OUT/w-$PFX" ||
+			fail "${LIST#"$ROOT"/} does not list the current program. To fix: $DISASM_HOWTO"
 	done
-	# a second run must be identical (no uninitialised state in the harness)
-	mkdir -p "$OUT/check2"
-	# shellcheck disable=SC2086
-	"$HARNESS" $PARAMS --emit "$OUT/check2"
-	cmp -s "$OUT/check/gr_ctxprog.c" "$OUT/check2/gr_ctxprog.c" || fail "harness output is not deterministic"
-	# the parameters matter: other NV50-family configurations give other programs
-	words "$OUT/w92"
-	"$HARNESS" --chipset 0x84 --units 0x03030003 --words > "$OUT/w84"
-	"$HARNESS" --chipset 0x94 --units 0x030f000f --words > "$OUT/w94"
-	"$HARNESS" --chipset 0x92 --units 0x030f007f --words > "$OUT/w92tp7"
-	for o in w84 w94 w92tp7; do
-		cmp -s "$OUT/w92" "$OUT/$o" && fail "program for $o equals the NV92 program; harness ignores its inputs"
+	# no committed program without a set
+	for f in "$ROOT"/core/gr_ctxprog_*.c; do
+		[ -f "$OUT/check/${f##*/}" ] || fail "core/${f##*/} has no parameter set in PROGRAMS"
 	done
-	# the committed disassembly listing is for the committed program (strict)
-	listing_matches "$OUT/w92" ||
-		fail "docs/hw/ctxprog-nv92.txt does not list the current program. To fix: $DISASM_HOWTO"
-	echo "ctxprog: regenerated output matches core/gr_ctxprog.[ch]; listing matches"
+	echo "ctxprog: regenerated output matches core/gr_ctxprog.h and core/gr_ctxprog_nv*.[ch] ($PROGRAMS); listings match"
 	;;
 --disasm)
 	[ -x "$ENVYDIS" ] || fail "envydis not found at $ENVYDIS. $DISASM_HOWTO"
-	disasm
+	for set in $PROGRAMS; do
+		program_set "$set"
+		disasm
+	done
 	;;
 *)
 	fail "unknown mode '$mode' (use no argument, --check or --disasm)"

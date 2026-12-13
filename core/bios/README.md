@@ -14,7 +14,7 @@ Facts about the ROM itself (its tables, opcodes, PLL limits) are in
 | File | What |
 | --- | --- |
 | `bios.h` | the API. Its header lists nouveau's source file for every part |
-| `tables.c` | the image chain, BIT, version, DCB, connectors, I2C, GPIO, the display script table (output configs, clock compares), PLL limits and the PLL calculator, ramcfg, the performance table. Read-only on the ROM |
+| `tables.c` | the image chain, BIT, version, DCB, connectors, I2C, GPIO, external devices, the display script table (output configs, clock compares), PLL limits and the PLL calculator, ramcfg, the performance table. Read-only on the ROM |
 | `init.c` | the interpreter (`nv50_bios_exec`, `nv50_bios_post_scripts`) |
 | `devinit.c` | what the scripts need from the card: VGA ports through the 0x601000 mirror, PLL set, GPIO reset and sense, I2C. Also the ROM from PROM and the POST with nouveau's "already POSTed" guard |
 
@@ -25,13 +25,18 @@ nv50tool and in the VxD.
 
 ## How it works
 
-**What runs.** The 29 opcodes this card's ROM uses (REPEAT, END_REPEAT,
+**What runs.** The 29 opcodes the GTS 250's ROM uses (REPEAT, END_REPEAT,
 COPY, NOT, IO_FLAG_CONDITION, ZM_I2C_BYTE, CR_INDEX_ADDR, CR, ZM_CR,
 CONDITION_TIME, ZM_REG_SEQUENCE, SUB_DIRECT, COPY_NV_REG, COMPUTE_MEM, IO,
 SUB, NV_REG, MACRO, DONE, RESUME, TIME, CONDITION, IO_CONDITION, ZM_REG,
 RAM_RESTRICT_PLL, GPIO, RAM_RESTRICT_ZM_REG_GROUP, COPY_ZM_REG, INIT_XLAT)
-execute as nouveau's handlers do. Every other opcode, including the 41
-more that nouveau implements, is traced by name and refused:
+and the two more the GeForce 8800 GT's ROM needs (IO_RESTRICT_PROG and
+IO_RESTRICT_PLL2: one of a list of register values or PLL frequencies,
+chosen by a strap in a CRTC register, CR88 in that ROM. `nv50tool post`
+runs that ROM's whole POST with them, 360 opcodes, on the card with VBIOS
+62.92.12.00.04, 2026-12-12) execute as nouveau's handlers do. Every other
+opcode, including the 39 more that nouveau implements, is traced by name
+and refused:
 `nv50_bios_exec` stops the script and returns `NV50_ERR_UNSUPP`. To add
 one, port its nouveau handler and add a case to `core/tests/test_bios.c`.
 
@@ -68,6 +73,12 @@ Reads, conditions and waits run as they do without a window (a CR read
 still selects its index). The others are traced and counted. nv50tool's `post --part ...
 --regs LO-HI` runs a chosen part of the scripts that way. Without a
 window every write runs, as in nouveau.
+
+**External devices.** `nv50_bios_extdev_parse` and `nv50_bios_extdev_find`
+read the DCB's external-device table (nouveau's `bios/extdev.c`): the
+chips beside the GPU on its I2C ports. The GeForce 8800 GT's ROM names an
+ADT7473 fan controller there, and one of its init scripts programs it
+(`docs/hw/card.md` "The 8800 GT's fan controller").
 
 **Hotplug pins.** `nv50_conn_hpd_func` gives the GPIO function a
 connector's hpd bits name (nouveau's `engine/disp/conn.c`), the GPIO

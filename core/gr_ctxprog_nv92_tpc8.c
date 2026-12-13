@@ -1,8 +1,8 @@
 /*
- * gr_ctxprog.c - PGRAPH context program and initial context values
+ * gr_ctxprog_nv92_tpc8.c - PGRAPH context program and initial context values
  *
  * GENERATED FILE - DO NOT EDIT. Regenerate with `make gen-ctxprog`
- * (tools/gen/extract-ctxprog.sh). UNVERIFIED ON HARDWARE.
+ * (tools/gen/extract-ctxprog.sh). Verified on hardware: the GeForce GTS 250, nouveau's upload in a mmiotrace, 2026-11-01 (docs/hw/ctxprog.md).
  *
  * Output of nouveau's NV50-family PGRAPH context program generator,
  * nvkm/engine/gr/ctxnv50.c + ctxnv40.h from torvalds/linux @ 5b0764a53235d3c77e1ed674e836e1b3fe1a4b1f,
@@ -20,10 +20,7 @@
  * ctxvals        2463 nvkm_wo32 calls, highest offset 0x65100
  *                2463 non-zero words in 978 runs
  *
- * The 0x1540 value 0x030f00ff is the EXPECTED full-G92 unit mask derived from
- * source (envytools rnndb/bus/pbus.xml HWUNITS_0 bit layout; envytools
- * docs/hw/gpu.rst: G92 = 8 TPCs x 2 MPs/TPC, 4 partitions), NOT read from a
- * card. See docs/hw/ctxprog.md.
+ * The 0x1540 value 0x030f00ff was read from the GeForce GTS 250 (10de:0615) on 2026-11-01 as f30f00ff.
  */
 /*
  * How nouveau uses this (citations against torvalds/linux @ 5b0764a53235):
@@ -35,9 +32,9 @@
  *
  *        wr32(0x400324, 0x00000000)            code upload index = 0
  *        for i in 0 .. 258:
- *            wr32(0x400328, nv92_ctxprog[i])   code word, index auto-increments
+ *            wr32(0x400328, nv92_tpc8_ctxprog[i])   code word, index auto-increments
  *
- *    then gr->size = NV92_CTXVALS_SIZE, and nv50_gr_init() continues with
+ *    then gr->size = NV92_TPC8_CTXVALS_SIZE, and nv50_gr_init() continues with
  *    wr32 0x400824, 0x400828, 0x40082c, 0x400830, 0x40032c, 0x400330 = 0
  *    (ctxctl flags, current and next channel) and the zcull setup.
  *    NB: the index register is 0x400324 and the data register 0x400328;
@@ -60,9 +57,9 @@
  *      back = true): fb/ram.c allocates ALIGN(size, 0x1000) bytes, one
  *      contiguous 4 KiB-aligned VRAM block, with nvkm_mm_tail (from the
  *      top of the VRAM heap). nvkm_vram_size() returns the ROUNDED size:
- *      NV92_CTXVALS_ALLOC_SIZE = 0x67000.
+ *      NV92_TPC8_CTXVALS_ALLOC_SIZE = 0x67000.
  *    - instmem/base.c nvkm_instobj_new: nv50_instmem has .zero = false,
- *      so it zeroes the requested size (NV92_CTXVALS_SIZE = 0x66700 bytes)
+ *      so it zeroes the requested size (NV92_TPC8_CTXVALS_SIZE = 0x66700 bytes)
  *      itself; the 0x900-byte tail of the block is not written.
  *    - fifo/g84.c g84_ectx_bind (GR: ptr0 = 0x20) publishes it in the
  *      channel's engine block chan->eng:
@@ -75,27 +72,27 @@
  *      limit = start + vctx->inst->size - 1, using the ROUNDED size.
  *      (+0x2c ORs in lower_32_bits(start), not upper_32_bits; that is
  *      what g84.c and nv50.c both write. Check against a dump.)
- *    Equivalent here: allocate NV92_CTXVALS_ALLOC_SIZE bytes, 4 KiB aligned
+ *    Equivalent here: allocate NV92_TPC8_CTXVALS_ALLOC_SIZE bytes, 4 KiB aligned
  *    and contiguous, in instance memory; zero at least the first
- *    NV92_CTXVALS_SIZE bytes; for each entry e of nv92_ctxvals[] write e.val
+ *    NV92_TPC8_CTXVALS_SIZE bytes; for each entry e of nv92_tpc8_ctxvals[] write e.val
  *    at byte offset e.off; then fill the engine block as above.
  *
- * Before step 1, read 0x1540 and require nv92_ctxprog_units_ok(): the program
+ * Before step 1, read 0x1540 and require nv92_tpc8_ctxprog_units_ok(): the program
  * and the image both depend on which TPs, MPs and partitions are enabled.
  */
-#include "gr_ctxprog.h"
+#include "gr_ctxprog_nv92_tpc8.h"
 
 /* compile-time check: the program fits the 512-word code RAM */
-typedef char nv92_ctxprog_fits[(NV92_CTXPROG_LEN <= NV92_CTXPROG_MAX) ? 1 : -1];
+typedef char nv92_tpc8_ctxprog_fits[(NV92_TPC8_CTXPROG_LEN <= NV50_CTXPROG_MAX) ? 1 : -1];
 
-const u32 nv92_ctxprog_chipset = NV92_CTXPROG_CHIPSET;
-const u32 nv92_ctxprog_units_1540 = NV92_CTXPROG_UNITS_1540;
-const u32 nv92_ctxprog_units_mask = NV92_CTXPROG_UNITS_MASK;
-const u32 nv92_ctxprog_len = NV92_CTXPROG_LEN;
-const u32 nv92_ctxvals_size = NV92_CTXVALS_SIZE;
-const u32 nv92_ctxvals_count = NV92_CTXVALS_COUNT;
+const u32 nv92_tpc8_ctxprog_chipset = NV92_TPC8_CTXPROG_CHIPSET;
+const u32 nv92_tpc8_ctxprog_units_1540 = NV92_TPC8_CTXPROG_UNITS_1540;
+const u32 nv92_tpc8_ctxprog_units_mask = NV92_TPC8_CTXPROG_UNITS_MASK;
+const u32 nv92_tpc8_ctxprog_len = NV92_TPC8_CTXPROG_LEN;
+const u32 nv92_tpc8_ctxvals_size = NV92_TPC8_CTXVALS_SIZE;
+const u32 nv92_tpc8_ctxvals_count = NV92_TPC8_CTXVALS_COUNT;
 
-const u32 nv92_ctxprog[NV92_CTXPROG_LEN] = {
+const u32 nv92_tpc8_ctxprog[NV92_TPC8_CTXPROG_LEN] = {
     0x0070009c, 0x0070008e, 0x00401244, 0x00401205, 0x00400745, 0x00400c06,
     0x0040f94d, 0x0090ffff, 0x0091ffff, 0x00600009, 0x00600005, 0x00700081,
     0x00600004, 0x0050004a, 0x0070001d, 0x00700000, 0x0040f90b, 0x0040184d,
@@ -142,7 +139,7 @@ const u32 nv92_ctxprog[NV92_CTXPROG_LEN] = {
     0x0060000c,
 };
 
-const struct nv50_ctxval nv92_ctxvals[NV92_CTXVALS_COUNT] = {
+const struct nv50_ctxval nv92_tpc8_ctxvals[NV92_TPC8_CTXVALS_COUNT] = {
     { 0x0010c, 0x00000030 }, { 0x0012c, 0x00000002 }, { 0x001d0, 0x00000003 },
     { 0x001d4, 0x00001000 }, { 0x00220, 0x00000002 }, { 0x00224, 0x00000001 },
     { 0x00230, 0x00000001 }, { 0x00234, 0x00000100 }, { 0x0024c, 0x00000002 },
@@ -966,19 +963,19 @@ const struct nv50_ctxval nv92_ctxvals[NV92_CTXVALS_COUNT] = {
     { 0x650f8, 0x00000001 }, { 0x650fc, 0x00000001 }, { 0x65100, 0x00000001 },
 };
 
-nv_bool nv92_ctxprog_units_ok(u32 live_1540)
+nv_bool nv92_tpc8_ctxprog_units_ok(u32 live_1540)
 {
-    return ((live_1540 ^ NV92_CTXPROG_UNITS_1540) & NV92_CTXPROG_UNITS_MASK) == 0;
+    return ((live_1540 ^ NV92_TPC8_CTXPROG_UNITS_1540) & NV92_TPC8_CTXPROG_UNITS_MASK) == 0;
 }
 
-u32 nv92_ctxvals_word(u32 off)
+u32 nv92_tpc8_ctxvals_word(u32 off)
 {
-    u32 lo = 0, hi = NV92_CTXVALS_COUNT;
+    u32 lo = 0, hi = NV92_TPC8_CTXVALS_COUNT;
     while (lo < hi) {   /* binary search, entries sorted by off */
         u32 mid = lo + (hi - lo) / 2;
-        if (nv92_ctxvals[mid].off == off)
-            return nv92_ctxvals[mid].val;
-        if (nv92_ctxvals[mid].off < off)
+        if (nv92_tpc8_ctxvals[mid].off == off)
+            return nv92_tpc8_ctxvals[mid].val;
+        if (nv92_tpc8_ctxvals[mid].off < off)
             lo = mid + 1;
         else
             hi = mid;

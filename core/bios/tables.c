@@ -603,6 +603,45 @@ u32 nv50_dcb_gpio_match(const struct nv50_bios *b, u8 func, u8 line, u8 *ver, u8
     return 0;
 }
 
+/* ---------------------------------------------------------------- external devices (extdev.c) */
+
+/* extdev_table: the DCB header's pointer at +18 */
+static u32 extdev_table(const struct nv50_bios *b, u8 *ver, u8 *hdr, u8 *len, u8 *cnt)
+{
+    u8 dver, dhdr, dcnt, dlen;
+    u32 dcb = nv50_dcb_table(b, &dver, &dhdr, &dcnt, &dlen), ext;
+    if (!dcb || (dver != 0x30 && dver != 0x40 && dver != 0x41)) return 0;
+    ext = rd16(b, dcb + 18);
+    if (!ext) return 0;
+    *ver = rd08(b, ext + 0);
+    *hdr = rd08(b, ext + 1);
+    *cnt = rd08(b, ext + 2);
+    *len = rd08(b, ext + 3);
+    return ext + *hdr;
+}
+
+/* nvbios_extdev_parse */
+int nv50_bios_extdev_parse(const struct nv50_bios *b, int idx, struct nv50_bios_extdev *out)
+{
+    u8 ver, hdr, len, cnt;
+    u32 ent = extdev_table(b, &ver, &hdr, &len, &cnt);
+    if (!ent || idx < 0 || idx >= (int)cnt) return -1;
+    ent += (u32)idx * len;
+    out->type = rd08(b, ent + 0);
+    out->addr = rd08(b, ent + 1);
+    out->bus = (u8)((rd08(b, ent + 2) >> 4) & 1);
+    return 0;
+}
+
+/* nvbios_extdev_find */
+int nv50_bios_extdev_find(const struct nv50_bios *b, u8 type, struct nv50_bios_extdev *out)
+{
+    int i = 0;
+    while (!nv50_bios_extdev_parse(b, i++, out))
+        if (out->type == type) return 0;
+    return -1;
+}
+
 /* ---------------------------------------------------------------- display scripts (disp.c) */
 
 u32 nv50_bios_disp_table(const struct nv50_bios *b, u8 *ver, u8 *hdr, u8 *cnt, u8 *len, u8 *sub)

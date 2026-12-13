@@ -10,8 +10,9 @@
  * checked in every ROM image found: NV50_TEST_ROM, $VM_DIR/gts250.rom
  * (the installed card's) and the archived $VM_DIR/vbios-<version>.rom
  * images, each against the levels of its VBIOS version (card A
- * 62.92.89.00.07, card B 62.92.af.00.0b; docs/hw/card.md "Board
- * variants"); an image of another version is reported and skipped. */
+ * 62.92.89.00.07, card B 62.92.af.00.0b, the GeForce 8800 GT
+ * 62.92.12.00.04; docs/hw/card.md "Board variants"); an image of another
+ * version is reported and skipped. */
 #include "testcore.h"
 #include "bios/bios.h"
 
@@ -105,6 +106,29 @@ struct levels { u32 vdec_lo, core, shader, memory; u8 voltage; };
 static const struct levels card_a = { 300000, 760000, 1836000, 1150000, 0x78 };   /* 62.92.89.00.07 */
 static const struct levels card_b = { 200000, 675000, 1620000, 1000000, 0x70 };   /* 62.92.af.00.0b */
 
+/* The GeForce 8800 GT's VBIOS 62.92.12.00.04: the same table version, 4
+ * entries of 29 bytes, the first three unused, one level (nv50tool clocks
+ * --rom, 2026-12-12) */
+static void check_8800gt(const struct nv50_bios *b)
+{
+    struct nv50_bios_perf e;
+    u8 ver, hdr, cnt, len, snr, ssz;
+    int i;
+    CHECK(nv50_bios_perf_table(b, &ver, &hdr, &cnt, &len, &snr, &ssz) != 0);
+    CHECK_EQ(ver, 0x35);
+    CHECK_EQ(cnt, 4);
+    CHECK_EQ(len, 29);
+    for (i = 0; i < 3; i++) {
+        CHECK(nv50_bios_perf_parse(b, i, &ver, &e) != 0);
+        CHECK_EQ(e.pstate, 0xff);
+    }
+    CHECK(nv50_bios_perf_parse(b, 3, &ver, &e) != 0);
+    CHECK_EQ(e.pstate, 0x0f);
+    CHECK_EQ(e.core, 600000); CHECK_EQ(e.shader, 1500000); CHECK_EQ(e.memory, 900000);
+    CHECK_EQ(e.voltage, 0x69);
+    CHECK(nv50_bios_perf_parse(b, 4, &ver, &e) == 0);         /* past the end */
+}
+
 static void check_levels(const struct nv50_bios *b, int hi, const struct levels *x)
 {
     struct nv50_bios_perf e;
@@ -146,6 +170,7 @@ static int real_rom(const char *path)
     CHECK_EQ(nv50_bios_parse(&b, img, (u32)n, 0x92), NV50_OK);
     if (b.ver_minor == 0x89 && b.ver_patch == 0x07) check_levels(&b, 3, &card_a);
     else if (b.ver_minor == 0xaf && b.ver_patch == 0x0b) check_levels(&b, 3, &card_b);
+    else if (b.ver_minor == 0x12 && b.ver_patch == 0x04) check_8800gt(&b);
     else {
         printf("test_clk: %s is VBIOS 62.92.%02x.%02x.%02x, no known levels: skipped\n", path, b.ver_minor,
                b.ver_micro, b.ver_patch);
@@ -158,14 +183,15 @@ static int real_rom(const char *path)
 
 static void test_real_rom(void)
 {
-    static char p[3][512];
+    static char p[4][512];
     const char *env = getenv("NV50_TEST_ROM");
     int i, n = 0;
     test_vm_file(p[0], sizeof p[0], "gts250.rom");
     test_vm_file(p[1], sizeof p[1], "vbios-62.92.89.00.07.rom");
     test_vm_file(p[2], sizeof p[2], "vbios-62.92.af.00.0b.rom");
+    test_vm_file(p[3], sizeof p[3], "vbios-62.92.12.00.04.rom");   /* the GeForce 8800 GT's */
     if (env) n += real_rom(env);
-    else for (i = 0; i < 3; i++) n += real_rom(p[i]);
+    else for (i = 0; i < 4; i++) n += real_rom(p[i]);
     if (!n) printf("test_clk: no ROM image found, the real performance tables skipped\n");
 }
 

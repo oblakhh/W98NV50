@@ -187,10 +187,13 @@ $(BUILD)/tools/simgpu/tests/%: tools/simgpu/tests/%.c tools/simgpu/tests/sgt.h $
 test: all gen-stale
 	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_TESTS); do echo "== $$t"; NV50_TRACE_DIR=$(BUILD)/traces $$t; done
 	@echo "== golden MMIO traces (core/tests/traces)"; $(PYTHON) -I tools/gen/mmt2trace.py check core/tests/traces $(BUILD)/traces
+	@echo "== golden MMIO traces, NV92 with 7 TPCs (core/tests/traces/nv92-tpc7)"; \
+	    rm -rf $(BUILD)/traces-nv92-tpc7 && $(TRACE_NV92_TPC7) $(BUILD)/core/tests/test_trace && \
+	    $(PYTHON) -I tools/gen/mmt2trace.py check core/tests/traces/nv92-tpc7 $(BUILD)/traces-nv92-tpc7
 	@$(PYTHON) -I tools/gen/mmt2trace.py selftest
 	@$(PYTHON) -I tools/gen/nvapeek2dump.py selftest
 	@if [ -d ref/linux/drivers/gpu/drm/nouveau/nvkm ]; then \
-	    $(PYTHON) -I tools/gen/mmt2trace.py srccheck ref/linux/drivers/gpu/drm/nouveau/nvkm core/tests/traces/*.trace; \
+	    $(PYTHON) -I tools/gen/mmt2trace.py srccheck ref/linux/drivers/gpu/drm/nouveau/nvkm core/tests/traces/*.trace core/tests/traces/nv92-tpc7/*.trace; \
 	else echo "srccheck: SKIP (no ref/linux; tools/gen/fetch-refs.sh)"; fi
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
 	@$(PYTHON) -I tools/gen/check_version.py
@@ -294,11 +297,18 @@ gen-stale:
 	done; echo "== gl/gen matches gl/gen/gl11.in, gl/gen/gl_impl.in and gl/gen/gl_list.in"
 
 # Rewrite the golden MMIO traces from the current core (core/design.md 10).
-# Review the diff: every changed line is a changed register sequence.
+# Review the diff: every changed line is a changed register sequence. The
+# second set is NV92 with 7 TPCs, named like its context program
+# (core/gr_ctxprog_nv92_tpc7.c): the GeForce 8800 GT's BOOT0 and its
+# 0x1540 (TPC 7 fused off), the fake card's VRAM and BARs otherwise.
+TRACE_NV92_TPC7 := NV50_TRACE_DIR=$(BUILD)/traces-nv92-tpc7 NV50_TRACE_BOOT0=092880a2 NV50_TRACE_UNITS=f30f007f
 gen-traces: $(BUILD)/core/tests/test_trace
 	@rm -rf $(BUILD)/traces && mkdir -p $(BUILD)/traces
 	NV50_TRACE_DIR=$(BUILD)/traces $(BUILD)/core/tests/test_trace
 	$(PYTHON) -I tools/gen/mmt2trace.py update core/tests/traces $(BUILD)/traces
+	@rm -rf $(BUILD)/traces-nv92-tpc7
+	$(TRACE_NV92_TPC7) $(BUILD)/core/tests/test_trace
+	$(PYTHON) -I tools/gen/mmt2trace.py update core/tests/traces/nv92-tpc7 $(BUILD)/traces-nv92-tpc7
 
 # The nvbios listing of test_bios's synthetic ROM (core/tests/bios/,
 # tools/gen/nvbios_fixture.py). Needs nvbios (ref/envytools built, or NVBIOS).

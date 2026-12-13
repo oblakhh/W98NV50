@@ -81,7 +81,7 @@ OpenGL programs' runs level by level in
 | Quake III Arena 1.11 and 1.32 | OpenGL | runs in the VM and on the test PC, gate 8.3 passed | [Quake III Arena](#quake-iii-arena-111-and-132) |
 | Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM and on the test PC, gate 8.4 passed. The `checkpoint` timedemo needs the multiplayer patch | [Return to Castle Wolfenstein](#return-to-castle-wolfenstein-10) |
 | Sega Bass Fishing | DX6 per the trace (3) | runs | [Sega Bass Fishing](#sega-bass-fishing) |
-| Star Wars: Shadows of the Empire demo | Direct3D (0), execute buffers | plays in the VM and on the test PC: the Battle of Hoth level whole at 58-60 fps. Asks for no fog | [Shadows of the Empire](#star-wars-shadows-of-the-empire-demo) |
+| Star Wars: Shadows of the Empire demo | Direct3D (0), execute buffers | plays in the VM and on the test PC: the Battle of Hoth level whole at 58-60 fps, its font right. Asks for no fog | [Shadows of the Empire](#star-wars-shadows-of-the-empire-demo) |
 | Thief: The Dark Project demo | DX6 (2) | runs: its menu on the test PC, Lord Bafford's Manor in the VM. Asks for no fog | [Thief](#thief-the-dark-project-demo) |
 | Unreal Tournament GOTY (436) | DX6/7, OpenGL | runs with both renderers, gate 8.7 passed with the game's own flicker. Its OpenGL renderer faults on a `GL_EXTENSIONS` of 1000 to 1023 bytes | [Unreal Tournament](#unreal-tournament-goty) |
 | UT2003 demo v2206 | DX8.1 (4), OpenGL | runs with both renderers, gate 8.9 passed. The Direct3D renderer's frame drops are not measured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
@@ -102,6 +102,9 @@ OpenGL programs' runs level by level in
 
 The titles of the test PC's Start menu, the DOS games among them, and
 how each starts there: [The bare-metal runs](#the-bare-metal-runs-on-the-test-pc).
+The titles run on the GeForce 8800 GT: [The GeForce 8800 GT in the
+reference VM](#the-geforce-8800-gt-in-the-reference-vm), the DOS box
+and the DOS games [on the test PC](#the-geforce-8800-gt-in-the-test-pc-the-dos-box-and-dos-games).
 
 ## Benchmarks
 
@@ -123,6 +126,7 @@ mode (environment.md 5.18).
 | --- | --- | --- |
 | The reference VM, default benchmark (1024x768x16, 16-bit textures and Z, triple buffering, hardware T&L), vsync off | **20318**, and exit without a fault | the screen read with `fbdump.py`, 2026-11-09 |
 | The same with every flip waiting for the vertical blank | 4305 to 4320 | 2026-11-03 to 2026-11-06 |
+| The reference VM, the GeForce 8800 GT, the default benchmark, vsync off | **21801** | the score window by GDI screenshot, 2026-12-12 |
 
 The per-test figures on record are of the runs with vsync (read off
 photos, all at the 60 Hz refresh). They and the scores by build are in
@@ -173,7 +177,10 @@ What it does that mattered:
 
 **State: runs every test. 23381 and 23370 3DMarks in the reference VM
 (card B, 2026-11-18), 19981 on the test PC (card A, 2026-11-18, gate
-8.5).** Installed from QuickInstall's extras. Default benchmark,
+8.5), 23060 on the test PC's present board (card A, 2026-12-12), 26250 in
+the reference VM and 27013 on the test PC on the GeForce 8800 GT
+(2026-12-12).**
+Installed from QuickInstall's extras. Default benchmark,
 1024x768x32, D3D hardware T&L, vsync off and no frame limit unless noted.
 
 #### Scores
@@ -182,28 +189,83 @@ What it does that mattered:
 | --- | --- | --- |
 | The reference VM, card B, quiet host | **23381, 23370** | one boot a run, `SHOT=fb`, 2026-11-18 |
 | The test PC, card A (VBIOS 62.92.89.00.07), Windows 98 SE with DirectX 9.0a, desktop 1024x768x32 centred on the capture device's 1920x1080 at 60 Hz, all 21 tests of the Pro edition | **19981, 19981** | two runs back to back, gate 8.5, 2026-11-18. 20395 on 2026-11-15 before the PC's Windows changed ("The test PC's 2 %" below) |
+| The test PC on its present board (Core i5-3470, [reference-setup.md](reference-setup.md) 4), card A, the build that names the board ([testing.md](testing.md) "On card A in the test PC"), desktop 1024x768x32, all 21 tests of the Pro edition | **23060** | one run, measured with 3DMark's own score and details windows through RCAGENT on the test PC, card A, 2026-12-12 |
+| The test PC on its present board, the GeForce 8800 GT in card A's place, the same build, settings and tests | **27013** | one run right after card A's, measured the same way on the test PC, 2026-12-12 |
+| The same PC, card and settings, a build with ZBIAS's slope factor on DX7 and DX8 contexts only (the HAL's rule), and one with factor 0 on every interface | **26857**, 26744 with factor 0 | one run each, one boot each, back to back, measured the same way on the test PC, 2026-12-13 ("ZBIAS's slope factor" below) |
 | The reference VM, forced FSAA, transparency antialiasing off | 4x **12466, 12450**, 8x **8589, 8576** | 2026-12-02, [Transparency antialiasing](#transparency-antialiasing) |
 | The reference VM, the driver's vsync at "application" (the default) | 6589 | every game test at the 60 Hz refresh, useless for comparisons (2026-11-09) |
+| The reference VM, the GeForce 8800 GT (VBIOS 62.92.12.00.04, boot clocks 399.6 / 810 / 499.5 MHz) | **26250** | one run, `run3dm.sh` with the capture device, 2026-12-12. 19745 with the VBIOS's thermal divider on, before the driver set its polarity ([hw/card.md](hw/card.md) "The halved core clock") |
 
 The latest per-test figures (fps unless named: game tests low / high
 detail, fill rate single / multi texturing in MTexels/s, high polygon
 count 1 / 8 lights in MTriangles/s, point sprites in MSprites/s):
 
-| Test | The reference VM, card B (23432, 2026-11-15) | The test PC (20395, 2026-11-15) | The test PC, run 1 / run 2 (2026-11-18) |
-| --- | --- | --- | --- |
-| Car Chase | 325.0 / 157.6 | 309.0 / 123.7 | 306.6 / 118.9, 302.0 / 116.3 |
-| Dragothic | 332.0 / 189.6 | 287.5 / 153.2 | 282.1 / 147.6, 285.2 / 149.1 |
-| Lobby | 335.8 / 189.6 | 310.7 / 157.0 | 306.7 / 152.2, 307.8 / 153.6 |
-| Nature | 138.4 | 132.3 | 132.8, 132.7 |
-| Fill rate | 3039.9 / 13522.5 | 2960 / 13544 | 2993 / 13595, 2972 / 13532 |
-| High polygon count | 143.9 / 81.5 | 139.1 / 81.3 | 138.1 / 81.3, 136.5 / 81.2 |
-| EMBM | 539.2 | 527.1 | 531.3, 533.6 |
-| DOT3 | 279.7 | 272.2 | 273.6, 275.5 |
-| Vertex Shader | 303.2 | 293.9 | 291.2, 286.9 |
-| Pixel Shader | 670.4 | 651.6 | 652.6, 650.0 |
-| Advanced Pixel Shader | 280.4 | 274.5 | 276.5, 277.2 |
-| Point sprites | 36.5 | 36.9 | 37.3, 37.3 |
+| Test | The reference VM, card B (23432, 2026-11-15) | The test PC (20395, 2026-11-15) | The test PC, run 1 / run 2 (2026-11-18) | The reference VM, the 8800 GT (26250, 2026-12-12) | The test PC's present board, card A (23060, 2026-12-12) | The test PC's present board, the 8800 GT (27013, 2026-12-12) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Car Chase | 325.0 / 157.6 | 309.0 / 123.7 | 306.6 / 118.9, 302.0 / 116.3 | 375.4 / 161.9 | 323.0 / 152.0 | 378.4 / 161.7 |
+| Dragothic | 332.0 / 189.6 | 287.5 / 153.2 | 282.1 / 147.6, 285.2 / 149.1 | 377.4 / 196.8 | 327.3 / 185.3 | 393.6 / 212.6 |
+| Lobby | 335.8 / 189.6 | 310.7 / 157.0 | 306.7 / 152.2, 307.8 / 153.6 | 401.6 / 208.4 | 331.1 / 187.8 | 407.3 / 215.3 |
+| Nature | 138.4 | 132.3 | 132.8, 132.7 | 168.3 | 137.1 | 171.4 |
+| Fill rate | 3039.9 / 13522.5 | 2960 / 13544 | 2993 / 13595, 2972 / 13532 | 3508.1 / 12663.4 | 2989.9 / 13521.9 | 3506.6 / 12683.6 |
+| High polygon count | 143.9 / 81.5 | 139.1 / 81.3 | 138.1 / 81.3, 136.5 / 81.2 | 158.1 / 76.6 | 147.5 / 81.7 | 162.8 / 76.2 |
+| EMBM | 539.2 | 527.1 | 531.3, 533.6 | 694.2 | 533.6 | 696.5 |
+| DOT3 | 279.7 | 272.2 | 273.6, 275.5 | 347.3 | 275.9 | 350.2 |
+| Vertex Shader | 303.2 | 293.9 | 291.2, 286.9 | 381.3 | 302.6 | 376.7 |
+| Pixel Shader | 670.4 | 651.6 | 652.6, 650.0 | 811.2 | 664.0 | 776.3 |
+| Advanced Pixel Shader | 280.4 | 274.5 | 276.5, 277.2 | 331.8 | 277.3 | 332.4 |
+| Point sprites | 36.5 | 36.9 | 37.3, 37.3 | 57.2 | 37.3 | 59.6 |
 
+- **The 8800 GT against card B** (26250 against 23432, both in the
+  reference VM). The 8800 GT has 7 of 8 TPCs at card B's core and
+  shader clocks and a 25 % faster memory clock ([hw/card.md](hw/card.md)
+  "The GeForce 8800 GT"). Multi-texturing fill and the high polygon
+  count with 8 lights run at 94 % of card B's, single-texturing fill at
+  115 % and the high polygon count with 1 light at 110 %. The game tests
+  run at 103-122 %, the shader tests at 118-129 %. Point sprites run at
+  157 %, more than the memory clock explains. Card B's column is from
+  2026-11-15, so these ratios include four weeks of driver changes. The
+  two cards back to back are on the test PC (below).
+- **The 8800 GT with the VBIOS's thermal divider on** (19745): fill rate
+  1787.9 / 6690.7 MTexels/s and high polygon count 90.9 / 39.9
+  MTriangles/s, about half of card B's, the shader tests at 78-92 %
+  (2026-12-12, [hw/card.md](hw/card.md) "The halved core clock").
+- **The 8800 GT against card A on the test PC** (27013 against 23060,
+  117 %: one PC, one build, the cards swapped between two runs on
+  2026-12-12). Multi-texturing fill and the high polygon count with 8
+  lights fall to 94 and 93 % of card A's: the work of the texture units
+  and the shader cores, which the 8800 GT has in 7 of 8 TPCs at the same
+  core and shader clocks. Single-texturing fill rises to 117 %, the
+  polygon count with 1 light to 110 %, the shader and bump mapping tests
+  to 117-131 % and the game tests to 106-125 % (low detail 117-123 %,
+  high detail 106-115 %, Nature 125 %). That follows the memory clock,
+  499.5 against 399.6 MHz, 25 % more bandwidth ([hw/card.md](hw/card.md)
+  "The GeForce 8800 GT"). Point sprites run at 160 %, more than the
+  memory clock explains, as in the reference VM. The 8800 GT's GPU reads
+  55 C idle before the run and 72 C right after it, with its fan as the
+  VBIOS sets it (`NVSET fan`). Its driver log has no `[E]`, FAULT or
+  timeout line, its one `[W]` line the fan the driver does not drive.
+- **ZBIAS's slope factor** (the test PC, the 8800 GT, 2026-12-13, its
+  row of the scores table). With the factor on DX7 and DX8 contexts
+  Lobby runs at 401.4 fps in low and 214.6 in high detail. With factor
+  0 the driver log's flip counts give the same rates within 0.6 % (517
+  and 270 flips a second in each test's first 3000 frames, against 517
+  and 272), and every test's count of draw tokens is within 1.3 % of
+  the other build's. Lobby's bullet holes, and in high detail the
+  plaster patches, show alike in the capture frames of both builds,
+  with no flicker or missing patch seen. Neither log has a warning,
+  error, FAULT or timeout line. The core clock stays undivided (0x20048
+  reads `000000ff` before and after each run, the GPU 65 to 80 C,
+  `REGPEEK`). With FSAA forced in the driver's settings, Lobby ran at
+  135 and 80 fps on the same PC and build (one run the same day):
+  forced FSAA is what costs such a drop ([FSAA](#fsaa)).
+- **The test PC's present board** (23060 against 19981 on the previous
+  one, card A both times) lifts the game tests by 3 to 28 %, most in
+  high detail (Car Chase high 152.0 against 118.9 fps). Fill rate, the
+  8-light polygon count, the bump mapping and pixel shader tests and
+  point sprites stay within 2 % of the previous board's, the 1-light
+  polygon count and the vertex shader test gain 7 and 4 %. The
+  driver log of the run has no error, warning, FAULT or timeout line
+  (measured with `NVLOG` on the test PC, card A, 2026-12-12).
 - **Against the VM** the test PC's GPU-bound tests are within 1-5 %
   (card B and card A at the same boot clocks). The CPU-bound game tests
   are lower: the test PC's CPU on its previous board is slower than the
@@ -674,7 +736,10 @@ race on RedRock at 1024x768x32. A per-draw trace of one frame:
    draw (TEXTUREHANDLE 0, ALPHABLENDENABLE, SRCBLEND ONE, DESTBLEND ONE,
    ZBIAS 16, TEXTUREMAG/MIN NEAREST, ALPHATESTENABLE with ALPHAFUNC
    GREATER). It still draws nothing with the lock working, presumably a
-   light type not on this track,
+   light type not on this track. The group leaves ZBIAS 16 set, and
+   SRCBLEND and DESTBLEND ONE: every draw after it has ZBIAS 16, the
+   next frame's sky too (a per-draw trace on the test PC, 2026-12-13,
+   "The shadow over the car's front" below),
 6. the shadow (ZERO/SRCALPHA, black, alpha 0x64, flat),
 7. with the lock working, 20 quads: texture 202 (X8R8G8B8 256x256,
    additive by colour, black transparent), ONE/ONE, SHADEMODE FLAT,
@@ -743,6 +808,67 @@ pass and the copy, which PGRAPH runs one after the other, and the
 write-back's comparison (0.7 ms of CPU a frame for a game that writes
 nothing). [open-points.md](open-points.md) tracks it.
 
+#### The shadow over the car's front (ours, fixed)
+
+Seen on the test PC with the 8800 GT (2026-12-13): in the start
+sequence of a quick race on RedRock the front half of the player's car
+looks translucent and dark, with its shadow on it. Reproduced there with
+the driver of 2026-12-12 and the PC's `MotorHead.CFG` (1024x768,
+TrueColour, CarShading Reflection, Shadow and Halos On, LensFlares Off):
+in the capture frames of the camera that looks at the car from ahead,
+the bumper and hood are a grey box and the headlights are dark.
+
+A per-draw trace of three frames (a temporary trace build on the same
+PC, 2026-12-13) shows why:
+
+- The car (textures 200 and 14) is opaque: ALPHABLENDENABLE off,
+  ZWRITEENABLE on, ZFUNC LESSEQUAL, ZBIAS 0, MODULATE with textures in
+  the display's format, which has no alpha.
+- After it the state group of item 5 above sets ZBIAS 16 and leaves it
+  set. The headlight and tail-light glows (texture 202, ONE/ONE), the
+  shadow and the HUD follow with ZBIAS 16, ZWRITEENABLE off and ZFUNC
+  LESSEQUAL. The next frame's sky still has it, and ZBIAS is 0 again
+  before the track.
+- The shadow is 3 by 3 black quads on the ground, ZERO/SRCALPHA, vertex
+  alpha 0x64 inside and 0xdc at the rim.
+
+The HAL's ZBIAS was a polygon offset toward the viewer with a slope
+factor -n beside its units of -n steps of the Z format (Wine's legacy
+depth bias). The ground seen at a grazing angle has a steep depth
+slope, so the factor's term is the larger one. In the chase view the
+shadow's middle quad goes from z 0.843 to 0.919 over 147 rows, about
+5.1e-4 a row: factor 16 moves it about 8.2e-3 toward the viewer, 34
+times the 16 D16 steps (2.4e-4) of the units, while the whole car spans
+z 0.806 to 0.921. In the frame from ahead, where the car is about 50
+pixels wide, the middle quad goes from z 0.98775 to 0.98835 over 3 rows.
+There the offset (about 3e-3) is several times the depth range of the
+whole car (0.98757 to 0.98840), so the shadow lies over every part of
+the car its quads cover on the screen: the bumper and the hood, darkened
+to between 0.39 and 0.86 of their colour, and the headlights' glows with
+them.
+
+With the factor 0 and the units as they are (a temporary build, the same
+PC and race, 2026-12-13) the car's front is whole, the headlights are
+bright, and the shadow still lies on the road around the car in the
+chase view. d3dtest, `d3dtest legacy` and d3d8test (its ZBIAS scene
+with the decal on the tilted plane included) pass with that build, 0
+failures.
+
+The fix: in a pre-DX7 context ZBIAS is n steps of the Z format and
+nothing else, while DX7 and DX8 contexts keep the slope factor
+(`hal32/design.md` section 14 has the reasons, `d3d/zbias.h` the
+values). d3dtest draws the case: a shadow with ZBIAS 16 on a steep
+ground under a nearer object, through the DX6 and DX5 interfaces. With
+it the start sequence's view from ahead shows the car's front whole and
+the headlights bright, and the chase view the shadow on the road under
+the car (the test PC, the 8800 GT, capture frames, 2026-12-13, with
+factor 0 on every interface and again with the factor on DX7 and DX8
+contexts only, LensFlares On the second time). On that PC the game's
+CD is an image mounted through Daemon Tools as D:, and without it the
+game says "Please insert Motorhead CD". rcinput.vxd's Left moves "Exit
+to windows" to "Yes, please", and the game leaves `MotorHead.CFG` byte
+for byte as it was.
+
 ### The Neverhood
 
 **State: its intro runs on the test PC** (640x480x8, 2026-12-05).
@@ -760,6 +886,12 @@ the CD's `DATA\*.BLB` copied beside it the game runs without the CD.
 particles as attenuated round points** (the reference VM, card B,
 2026-11-27). OpenGL is its renderer `ref_gl.dll` (or `ref_soft.dll`),
 from the retail CD's `Install/Data`, unpatched.
+
+**"VirtualAlloc commit failed"** at its start means Windows' virtual
+memory is switched off. Windows 98 counts every committed allocation
+against RAM plus the swap file, so Quake 2's memory at 1024x768 finds no
+room without a swap file, even with RAM free. With the swap file on it
+starts (the test PC, the 8800 GT, 2026-12-13).
 
 #### What it asks for
 
@@ -1107,8 +1239,9 @@ Read from the files on the host (2026-11-15) and in the 1.41 source.
   `r_highQualityVideo` 1 for these), "matrox" (extensions off), "rage
   128", "rage pro", "s3 savage4", "permedia2", "riva 128", "riva tnt",
   "banshee", "voodoo3", "voodoo graphics/1 tmu/2 mb", "glzicd". The
-  ICD's renderer string, "W98NV50 GeForce GTS 250 (NV92)"
-  (`gl/caps.c`), holds "geforce" and none of the others.
+  ICD's renderer strings, "W98NV50 GeForce GTS 250 (NV92)" and on the
+  8800 GT "W98NV50 GeForce 8800 GT (NV92)" (`gl/caps.c`), hold
+  "geforce" and none of the others.
 - **The installed `wolfconfig.cfg`** (written by an earlier run on some
   other driver): `r_ext_compressed_textures` 0 (the 1.41 source's
   default is 1), `r_ext_NV_fog_dist` 0 (the game writes 0 when the
@@ -1360,6 +1493,21 @@ Base's doors, the hills.
   from which the demo takes its depth
   ([hal32/design.md](../hal32/design.md) 14 and 24, `d3dtest legacy`
   L1).
+- **The font**: the menus' and the briefing's text comes from a 64x128
+  A1R5G5B5 texture, each glyph a 6x12 quad at integer positions with its
+  texel corners on pixel centres, drawn with NEAREST nine times (eight
+  dark outline passes and the colour). The card took the texel left of
+  or above D3D's at most such centres, so most glyphs lost or doubled a
+  column or a row ("Player. Dash Rendar", "Difficulty \etting: Fasy").
+  With the HAL's nudge for pre-DX7 contexts
+  ([hal32/design.md](../hal32/design.md) 16 "The nudge of pre-DX7
+  contexts") the select screen's player and difficulty lines match a
+  simulation of D3D's arithmetic from the logged vertices and texture to
+  within one pixel of 799, and the briefing reads right (GDI screenshots,
+  the test PC, the 8800 GT, 2026-12-13). The RGB device is no reference
+  for it: it lacks the alpha test NOTEQUAL the demo asks for (the demo
+  says "Insufficient Hardware") and draws the outline passes over the
+  glyphs.
 - **No fog**: the level asks for no Direct3D fog (no draw with fog in a
   whole run) although its `Fog` setting is `TRUE` (`HKLM\SOFTWARE\LucasArts
   Entertainment Company\Shadows of the Empire Demo`): it is no table fog
@@ -3216,8 +3364,8 @@ off and on alternating):
 | --- | --- | --- | --- | --- |
 | 3DMarks | 12466, 12450 | 12431, 12449 | 8589, 8576 | 8580, 8578 |
 | Car Chase low / high (fps) | 172.9 / 104.2, 172.7 / 103.9 | 172.3 / 103.8, 172.3 / 103.8 | 116.2 / 77.2, 116.4 / 76.9 | 115.8 / 77.0, 116.1 / 76.9 |
-| Nature | 63.5, 63.4 | 63.4, 63.4 | 43.6, 43.6 | 43.6, 43.6 |
-| Advanced Pixel Shader | 175.6, 175.7 | 174.2, 174.1 | 116.9, 116.5 | 116.1, 116.1 |
+| Nature | 63.5, 63.4 | 63.4, 63.4 | 43.6, 43.6 | 43.6, 43.6 | None |
+| Advanced Pixel Shader | 175.6, 175.7 | 174.2, 174.1 | 116.9, 116.5 | 116.1, 116.1 | None |
 
 The score moves by -0.1 % at 4x and -0.05 % at 8x, inside the spread
 between runs. The Advanced Pixel Shader test loses 0.9 % and 0.5 %, Car
@@ -3417,6 +3565,73 @@ loops without a screenshot (241 to 249 with one), no GL complaint, no
 screen between loops with nothing missing or stretched. Not done:
 Wolfenstein, Unreal Tournament 436 in screenshots, the test PC
 ([open-points.md](open-points.md)).
+
+### The GeForce 8800 GT in the reference VM
+
+The titles run on the GeForce 8800 GT (VBIOS 62.92.12.00.04, the
+driver's thermal input set, [hw/card.md](hw/card.md) "The GeForce 8800
+GT") in the reference VM on 2026-12-12, each started from rcagent with
+its configuration files saved first and put back afterwards. Frame
+rates with the driver's vsync off and no frame limit at 1024x768x32
+unless the row says otherwise. Pictures are frames of the capture
+device. The GTS 250 column is the figure on record, from an earlier
+build and not run back to back, so a difference in it is no measure of
+the card. Every title runs as on the GTS 250, and the session's logs
+have no FAULT line. 3DMark2001 SE is in [its own section](#3dmark2001-se).
+
+| Title | Run | The 8800 GT | The GTS 250 on record |
+| --- | --- | --- | --- |
+| 3DMark2000 v1.1 | the default benchmark, 1024x768x16 | all tests, the score in [its section](#3dmark2000-v11), the card named "NVIDIA GeForce 8800 GT (W98NV50)" | the same table |
+| Quake III Arena 1.32 | `demo four` timedemo, pixel format 1 | 375.0 and 376.5 fps, `GL_RENDERER` "W98NV50 GeForce 8800 GT (NV92)", the demo right by eye | 322.8 to 324.9 (card B, 2026-11-23) |
+| Quake 2 3.14 | `demo1.dm2` timedemo, full screen, the CD in the drive | 472.6 and 472.9 fps (641.5 at 800x600), the demo right by eye | 382.4 to 383.4 (card B, 2026-11-23) |
+| Unreal Tournament 2003 demo | the fly-by on Antalus | Direct3D 296.2, 296.4 and 296.0 fps, OpenGL 261.8. Right by eye, torn as vsync off tears | Direct3D 249 to 250 (card B, 2026-11-16), OpenGL 212.9 to 213.7 (card B, 2026-11-23) |
+| Unreal Tournament 436 | the intro fly-by's second loop with `timedemo 1` | Direct3D 235.8 and 234.6 fps (230.6 at the installed 1280x1024), OpenGL with the installed ini (one texture unit) 265.1 | Direct3D 229.8 and 218.5, OpenGL one unit 173.5 (card B, 2026-11-16) |
+| Max Payne 1.05 | the launcher, the menu, the last save resumed | the launcher lists the 8800 GT with D3D Hardware T&L, menu and play right | runs (2026-11-07) |
+| Max Payne 2 1.01 | the launcher, the menu, the last game continued | the shaders' play right | runs with shaders (2026-11-07) |
+| Deus Ex 1.112fm | its intro, Direct3D | D3DDrv sees 230400K of video memory, the intro right | runs (2026-11-10) |
+| Serious Sam: The First Encounter demo | its intro fly-by, OpenGL | right | reaches play (2026-11-27) |
+| Shadows of the Empire demo | Play: the crawl, the level screen, the Battle of Hoth | right with vsync at "application". With vsync off the level screen tears into dark bands while the game redraws it | plays (2026-12-06) |
+
+Not run on this card in the VM: the DOS games (a full-screen DOS box
+in the VM can end in the VBIOS-image crash, [open-points.md](open-points.md)
+"Crashes inside the VBIOS image, in the VM only"), which run on the
+test PC (next section), Motorhead, Sega Bass Fishing, Wolfenstein, the
+other Quake III-engine demos, Thief and the OpenGL test programs.
+
+### The GeForce 8800 GT in the test PC: the DOS box and DOS games
+
+**State: the DOS box round trip, Doom, Doom II, Duke Nukem 3D, Comanche
+3's menus, `LFBTEST` and `VBEPACE` run as on the GTS 250, with no `[E]`
+line in the driver's log and the desktop back at 1024x768x32 after each**
+(the test PC on its present board, the 8800 GT in card A's place,
+2026-12-12). Each program is started through rcagent from its PIF (the
+Start menu's `Games` group, the MS-DOS Prompt's) or, for the kit's
+`BENCH` tools, as a program with `C:\` as its folder. Keys go through
+rcinput.vxd and every game is quit through its own menu. Pictures are
+frames of the capture device on port 2 (the desktop cloned there), the
+log is `NVLOG`'s. The configurations and saves were copied before and
+put back afterwards. The GTS 250 column is the record above, on the
+PC's previous board.
+
+| Run | The 8800 GT | The GTS 250 on record |
+| --- | --- | --- |
+| MS-DOS Prompt: Alt+Enter 10 times (5 to full screen and back), a line typed in each state, then `exit` | every state shows its text (one full-screen entry "no signal" on the capture device, the box running), 5 releases by the mini-VDD, 10 mode sets answer 0 at the first try, the desktop back | the round trip of [testing.md](testing.md) |
+| Doom (`Doom.pif`) | its demo, a new game on E1M1 walked, quit through Quit Game, 1 release, the desktop back | no defects seen |
+| Doom II (`Doom II.pif`, `FDOOM.EXE`) | the same on MAP01 | no defects seen |
+| Duke Nukem 3D (`Duke Nukem 3D.pif`) | VBE mode 103h with its linear framebuffer, the title, the menu, a new game on the first level's roof, quit. 5021 starts written as one, 4758 of them one frame after the one before (two minutes, mostly the title and menus) | 82 % one frame after the one before in play |
+| Comanche 3 (`Comanche 3.pif`) | VBE mode 101h, the pilot roster and the duty roster (flights need its CD: "Melee Only without CD"), Request Leave. 4213 of 4219 starts one frame apart | played by hand |
+| `LFBTEST 12` | VBE 3.0, 14336 KB, 19 modes, mode 112h at `f5000000` = BAR3 + 16 MiB, 0 of 307200 pixels differ, the eight bars in their frame on the screen, exit 0 | the bars in their frame |
+| `VBEPACE 10 vm` | mode 103h, 7 pages. 299 retraces in 5 s, the retrace bit 399 us. Rows 434 us a page (0 ns a byte), columns 40 ns a byte | 399 us, rows 500 us a page, columns 96 ns a byte |
+
+- **Every return to the desktop logs one `[W] disp: core init` line**:
+  the display channel settles after 20 to 33 ms and the mode set
+  answers 0 ([hw/display.md](hw/display.md) "The core channel").
+- **The capture device's colours after a VBIOS graphics mode**: after
+  Doom's and `LFBTEST`'s modes `capshot.py`'s frames of the desktop come
+  in false colours (teal as purple). GDI's screenshot and `capshot.py
+  --raw` have the right colours, so the plane swap was applied to frames
+  the device decoded right ([environment.md](environment.md) 5.14).
+- Not tried on this card: Hexen, Wolfenstein 3D and F-22 Lightning II.
 
 ### The bare-metal runs on the test PC
 

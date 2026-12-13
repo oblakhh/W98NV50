@@ -242,9 +242,12 @@ struct nv50_therm {
     nv_bool settle;             /* a mode changed: log the tick that reaches its target */
 };
 
+struct nv50_ctxprog;            /* gr.c: one committed context program and its unit mask */
+
 struct nv50_core {
     struct os_bar_map bar0, bar1, bar3;
     u32 boot0, chipset;
+    u32 pci_id;                 /* PCI config dword 0 (GET_INFO pci_id): vendor 15:0, device 31:16 */
     u64 vram_size, vram_rsvd_head, vram_rsvd_tail;
     u32 fb_offset, fb_pitch, fb_width, fb_height, fb_bpp;   /* GET_INFO's desktop framebuffer: native.c at a set, fb_offset 0 again on VBE */
 
@@ -291,6 +294,7 @@ struct nv50_core {
     /* gr.c */
     u32 units;                  /* 0x1540 */
     u32 grctx_size;             /* nv50_gr.size */
+    const struct nv50_ctxprog *ctxprog;   /* the committed program for units, set by nv50_gr_init */
 
     struct nv50_bo *bos;
     u32 next_handle;
@@ -364,6 +368,15 @@ void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out);
 
 /* therm.c */
 int  nv50_therm_parse(const struct nv50_rom *r, struct nv50_therm *t);
+/* The GPIO table's THERM_EVENT_DETECT entry (function 0x11): 1 with its
+ * line and logic levels (nouveau's log[0], log[1]), 0 without one. Pure. */
+int  nv50_therm_event_parse(const struct nv50_rom *r, u32 *line, u32 *log0, u32 *log1);
+/* PTHERM's thermal input 1 set to the polarity the GPIO table gives
+ * GPIO 9 (an active-low THERM_EVENT_DETECT whose polarity bit the VBIOS
+ * left clear halves the core clock): the ROM read through PROM, the
+ * registers only on a board with the entry. nv50_therm_init does it too;
+ * nv50tool's init calls it alone. */
+void nv50_therm_event_init(struct nv50_core *c);
 int  nv50_therm_init(struct nv50_core *c);          /* VBIOS fan tables through PROM; NV50_OK = we drive the fan */
 void nv50_therm_safe(struct nv50_core *c);          /* we stop driving it: max duty, so it cannot stay low */
 void nv50_therm_tick(struct nv50_core *c, u32 ms);  /* every `ms` (the VxD: 500); nothing in NV50_FAN_VBIOS */

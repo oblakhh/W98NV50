@@ -300,6 +300,28 @@ or at maximum. The fan tick drives it; the settings choose the mode:
   VBIOS's power-on duty) and the tick leaves the fan alone; unload
   leaves it there.
 
+A board whose GPU drives no fan gets no fan control. The GeForce 8800
+GT is one: an ADT7473 on the board runs the fan from the GPU's diode
+once the VBIOS's POST has programmed it, and the core writes nothing to
+that chip (`docs/hw/card.md` "The 8800 GT's fan controller"). THERM_GET
+still reports the temperature there (`ok` 0, the modes do nothing). That
+VBIOS leaves the on-die sensor switched off, so the core switches it on
+at init as nouveau does.
+
+The same VBIOS arms PTHERM's thermal input 1 (GPIO 9, the ADT7473's
+THERM line) to halve the core clock, with the polarity of an active-high
+input for a line its GPIO table calls active low. Left so, the core
+clock runs halved from POST on. `nv50_therm_init` sets the input's
+polarity bit at load, before the engines start, and logs it once
+(`therm: GPIO 9 (THERM_EVENT_DETECT, active low) ... NEG_1 set`). It
+writes only while the line reads high and the divider is active, and it
+puts the bit back when the divider stays. The clock then halves only
+while the ADT7473 signals its THERM limit. A
+board without that GPIO entry, the GTS 250s, sees no access to these
+registers. Nothing in a Windows session runs the VBIOS's init scripts
+again, so the fix holds until the next POST (`docs/hw/card.md` "The
+halved core clock").
+
 In the driven modes 90 C and above, or an unreadable sensor, means the
 maximum duty, and `nv50_therm_safe` sets the maximum whenever the driver
 stops driving it. The hardware thermal alarms nouveau programs

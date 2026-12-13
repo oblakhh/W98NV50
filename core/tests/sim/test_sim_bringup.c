@@ -11,7 +11,7 @@
 #include "bringup.h"
 #include "os/sim_os.h"
 #include "simgpu.h"
-#include "gr_ctxprog.h"
+#include "gr_ctxprog_nv92_tpc8.h"
 #include "nv50_classes.h"
 #include "hw/nv50_regs.h"
 #include <stdio.h>
@@ -74,11 +74,11 @@ static void check_physical(void)
 
     /* the model holds exactly the committed context program */
     code = simgpu_ctxprog(g, &len);
-    CHECK(len == NV92_CTXPROG_LEN);
-    for (i = 0; i < len && i < NV92_CTXPROG_LEN; i++)
-        if (code[i] != nv92_ctxprog[i]) n++;
+    CHECK(len == NV92_TPC8_CTXPROG_LEN);
+    for (i = 0; i < len && i < NV92_TPC8_CTXPROG_LEN; i++)
+        if (code[i] != nv92_tpc8_ctxprog[i]) n++;
     CHECK(n == 0);
-    printf("integration: model's ctxprog code RAM = nv92_ctxprog[] (%u words, %u differ)\n", len, n);
+    printf("integration: model's ctxprog code RAM = nv92_tpc8_ctxprog[] (%u words, %u differ)\n", len, n);
 
     /* rule 6: nothing of ours in the VBIOS-owned range (the model would
      * also have counted a GPU-side write there as an error) */
@@ -154,7 +154,7 @@ int main(void)
     simgpu_set_log(g, 0);
     simgpu_observe(g, observer, NULL);
     printf("integration: PMC_BOOT_0 %08x, 0x1540 %08x (ctxprog units ok: %s)\n", core.boot0,
-           nv_rd32(&core, NV_PBUS_HWUNITS_0), nv92_ctxprog_units_ok(nv_rd32(&core, NV_PBUS_HWUNITS_0)) ? "yes" : "NO");
+           nv_rd32(&core, NV_PBUS_HWUNITS_0), nv92_tpc8_ctxprog_units_ok(nv_rd32(&core, NV_PBUS_HWUNITS_0)) ? "yes" : "NO");
 
     r |= bringup_init(&core);
     CHECK(r == 0);

@@ -55,6 +55,7 @@ int nv50_core_open(struct nv50_core *c)
     c->next_handle = 1;
 
     if (os_device_open()) return NV50_ERR_HW;
+    c->pci_id = os_pci_read32(0);       /* the board's name for the clients (GET_INFO pci_id) */
     if (os_bar_map(OS_BAR0_MMIO, 0, &c->bar0)) { os_err("BAR0 map failed"); return NV50_ERR_HW; }
 
     c->boot0 = nv_rd32(c, NV_PMC_ID);
@@ -409,6 +410,7 @@ void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out)
     out->core_flags = (c->debug ? NV50_COREF_DEBUG : 0) | NV50_COREF_SYSMEM;
     out->chipset = c->chipset;
     out->boot0 = c->boot0;
+    out->pci_id = c->pci_id;
     out->vram_size = c->vram_size;
     out->vram_usable = c->vram_size > c->vram_rsvd_head + c->vram_rsvd_tail
                      ? c->vram_size - c->vram_rsvd_head - c->vram_rsvd_tail : 0;

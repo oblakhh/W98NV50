@@ -4,7 +4,15 @@
  * takes. The ROM is synthetic but carries the GTS 250's own fan GPIO entry
  * and thermal table entries (decoded with envytools' nvbios from the
  * card's ROM, docs/hw/history.md 2026-11-06). With NV50_TEST_ROM=path the
- * real image is parsed as well. */
+ * real image is parsed as well.
+ *
+ * PTHERM's thermal input 1 (therm_event_set_polarity, docs/hw/card.md "The
+ * halved core clock"): the same ROM with the GeForce 8800 GT's THERM_EVENT_DETECT
+ * entry for GPIO 9 and that card's PTHERM registers after POST, and the
+ * ROM images of the three boards from $VM_DIR when they are there
+ * (test_clk's): the 8800 GT's gets the polarity bit, the GTS 250s' see no
+ * access to the three registers. A line that idles low gets no write, and
+ * a write that leaves the divider active is put back. */
 #include "testcore.h"
 #include "hw/nv50_regs_extra.h"
 
@@ -44,6 +52,49 @@ static void build_rom(void)
 }
 
 static u8 buf_rd8(void *ctx, u32 off) { return ((const u8 *)ctx)[off]; }
+
+static void load_prom(const u8 *img, u32 n)
+{
+    u32 i;
+    for (i = 0; i + 3 < n; i += 4)
+        fake_set_reg(NV_PROM + i, (u32)img[i] | (u32)img[i + 1] << 8 | (u32)img[i + 2] << 16 | (u32)img[i + 3] << 24);
+}
+
+/* PTHERM with thermal input 1 dividing the core clock: the input enabled,
+ * its polarity bit clear, the line high, the divider active. The GeForce
+ * 8800 GT's registers after its VBIOS's POST (docs/hw/card.md "The halved
+ * core clock", read 2026-12-12) */
+static void ptherm_input1_dividing(void)
+{
+    fake_set_reg(NV_PTHERM_CTRL_1, NV_PTHERM_CTRL_1_ENABLE_INPUT_1);
+    fake_set_reg(NV_PTHERM_FSRM_CFG_5, 0x10010000);
+    fake_set_reg(NV_PTHERM_FSRM_STATUS, 0x00011800);
+    fake_set_reg(NV_PNVIO_PTHERM_INPUT, 0x0000002c);
+}
+
+/* Whether therm init reads or writes 0x20004, 0x20048 or 0xe1f4 */
+static int ptherm_touched(struct nv50_core *c, int (*run)(struct nv50_core *))
+{
+    char line[256];
+    int hit = 0;
+    FILE *f = tmpfile();
+    CHECK(f != NULL);
+    if (!f) return 1;
+    fake_trace_open(f);
+    run(c);
+    fake_trace_close();
+    rewind(f);
+    while (fgets(line, sizeof line, f))
+        if (strstr(line, " 00020004 ") || strstr(line, " 00020048 ") || strstr(line, " 0000e1f4 ")) hit = 1;
+    fclose(f);
+    return hit;
+}
+
+static int event_only(struct nv50_core *c)
+{
+    nv50_therm_event_init(c);
+    return 0;
+}
 
 static void check_gts250(const struct nv50_therm *t)
 {
@@ -221,6 +272,159 @@ static void test_modes(struct nv50_core *c)
     CHECK(fake_lock_depth() == 0);
 }
 
+/* PTHERM's input 1 on the fake card. The synthetic ROM is the GTS 250's
+ * (no THERM_EVENT_DETECT entry) unless `present`: then its fan entry is
+ * unused and a fourth entry is `entry`, the 8800 GT's own for GPIO 9 (e9 11 00 58:
+ * function 0x11, log[0] 3, log[1] 2, an active-low input). */
+static void set_therm_event_gpio(int present, u32 entry)
+{
+    rom[0x1102] = present ? 4 : 3;
+    rom[0x110b] = present ? 0xff : 0x09;
+    put32(0x1112, present ? entry : 0);
+    load_prom(rom, 0x2000);
+}
+
+static void test_event(struct nv50_core *c)
+{
+    static u8 img[0x10000];
+    static const char *const no_event_roms[3] = { "gts250.rom", "vbios-62.92.89.00.07.rom", "vbios-62.92.af.00.0b.rom" };
+    char path[512];
+    struct nv50_rom r;
+    u32 line, l0, l1, i;
+    size_t n;
+    FILE *f;
+
+    /* pure: the GTS 250's table has no such entry, the 8800 GT's has */
+    r.rd8 = buf_rd8; r.ctx = rom; r.size = sizeof rom;
+    set_therm_event_gpio(0, 0);
+    CHECK_EQ(nv50_therm_event_parse(&r, &line, &l0, &l1), 0);
+    set_therm_event_gpio(1, 0x580011e9u);
+    CHECK_EQ(nv50_therm_event_parse(&r, &line, &l0, &l1), 1);
+    CHECK_EQ(line, 9); CHECK_EQ(l0, 3); CHECK_EQ(l1, 2);
+
+    fake_set_reg(0x2000c, 0x00009c40u);
+    fake_set_reg(0x20400, 50);
+    fake_set_reg(0x21000 + 0x1a8, 1);
+
+    /* the GTS 250: not one access to the three registers, from either
+     * entry point, whatever they hold */
+    set_therm_event_gpio(0, 0);
+    ptherm_input1_dividing();
+    CHECK(!ptherm_touched(c, nv50_therm_init));
+    CHECK(!ptherm_touched(c, event_only));
+    CHECK_EQ(fake_reg(0xe1f4), 0x2c);
+
+    /* the 8800 GT after POST: NEG_1 set once, logged once, and the
+     * divider goes with it (the fake's 0x20048 follows the input) */
+    set_therm_event_gpio(1, 0x580011e9u);
+    ptherm_input1_dividing();
+    fake_ptherm_follow(1);
+    fake_log_clear();
+    CHECK_EQ(nv50_therm_init(c), NV50_ERR_UNSUPP);         /* no PWM fan: the ADT7473's */
+    CHECK_EQ(fake_reg(0xe1f4), 0x3c);
+    CHECK_EQ(fake_reg(0x20048), 0xff);
+    CHECK_EQ(fake_reg_writes(0xe1f4), 1);
+    CHECK_EQ(fake_reg(0x20004), 2); CHECK_EQ(fake_reg_writes(0x20004), 0);
+    CHECK_EQ(fake_reg_writes(0x20074), 0); CHECK_EQ(fake_reg_writes(0x20048), 0);
+    CHECK_EQ(fake_log_count("NEG_1 set"), 1);
+    CHECK_EQ(fake_log_count("no divider"), 1);
+    CHECK_EQ(fake_log_count("STILL DIVIDED"), 0);
+    CHECK(fake_lock_depth() == 0);
+    /* again (a second init, a Windows restart without a POST): already set */
+    CHECK_EQ(nv50_therm_init(c), NV50_ERR_UNSUPP);
+    CHECK(ptherm_touched(c, event_only));                   /* reads them: the trace check sees accesses */
+    CHECK_EQ(fake_reg_writes(0xe1f4), 1);
+    CHECK_EQ(fake_log_count("already set"), 2);
+    /* a board whose line idles low: input 1 enabled, NEG_1 clear, no
+     * divider. Setting NEG_1 would assert the input, so nothing is written */
+    ptherm_input1_dividing();
+    fake_set_reg(0xe1f4, 0x0000000c);
+    fake_set_reg(0x20048, 0x000000ff);
+    fake_log_clear();
+    nv50_therm_event_init(c);
+    CHECK_EQ(fake_reg(0xe1f4), 0x0c);
+    CHECK_EQ(fake_reg(0x20048), 0xff);
+    CHECK_EQ(fake_reg_writes(0xe1f4), 1);
+    CHECK_EQ(fake_log_count("the line is low"), 1);
+    CHECK_EQ(fake_log_count("NEG_1 set"), 0);
+    /* the line high but no divider active: nothing written either */
+    ptherm_input1_dividing();
+    fake_set_reg(0x20048, 0x000000ff);
+    nv50_therm_event_init(c);
+    CHECK_EQ(fake_reg(0xe1f4), 0x2c);
+    CHECK_EQ(fake_reg_writes(0xe1f4), 1);
+    CHECK_EQ(fake_log_count("no divider is active"), 1);
+    /* a divider with another cause: the write does not clear it (the
+     * fake's 0x20048 stays), so 0xe1f4 is put back and the line warns */
+    fake_ptherm_follow(0);
+    ptherm_input1_dividing();
+    fake_log_clear();
+    nv50_therm_event_init(c);
+    CHECK_EQ(fake_reg(0xe1f4), 0x2c);
+    CHECK_EQ(fake_reg(0x20048), 0x00011800);
+    CHECK_EQ(fake_reg_writes(0xe1f4), 3);
+    CHECK_EQ(fake_log_count("STILL DIVIDED"), 1);
+    CHECK_EQ(fake_log_count("put back to 0000002c"), 1);
+    CHECK_EQ(fake_log_count("no divider"), 0);
+    CHECK(fake_lock_depth() == 0);
+    fake_ptherm_follow(1);
+    /* input 1 not enabled (the GTS 250s' 0x20004): nothing written */
+    ptherm_input1_dividing();
+    fake_set_reg(0x20004, 0);
+    nv50_therm_event_init(c);
+    CHECK_EQ(fake_reg_writes(0xe1f4), 3);
+    CHECK_EQ(fake_log_count("not enabled"), 1);
+    /* another line (only GPIO 9 is measured), an active-high input, the
+     * wrong chipset: logged, nothing read or written */
+    ptherm_input1_dividing();
+    set_therm_event_gpio(1, 0x580011e8u);                           /* GPIO 8 */
+    fake_log_clear();
+    CHECK(!ptherm_touched(c, event_only));
+    CHECK_EQ(fake_log_count("only GPIO 9"), 1);
+    set_therm_event_gpio(1, 0x700011e9u);                           /* log 2/3: active high */
+    CHECK(!ptherm_touched(c, event_only));
+    CHECK_EQ(fake_log_count("no active-low input"), 1);
+    set_therm_event_gpio(1, 0x580011e9u);
+    c->chipset = 0x94;
+    CHECK(!ptherm_touched(c, event_only));
+    CHECK_EQ(fake_log_count("only GPIO 9"), 2);
+    c->chipset = 0x92;
+    CHECK_EQ(fake_reg_writes(0xe1f4), 3);
+    set_therm_event_gpio(0, 0);
+
+    /* the boards' own images, where $VM_DIR has them */
+    for (i = 0; i < 4; i++) {
+        test_vm_file(path, sizeof path, i < 3 ? no_event_roms[i] : "vbios-62.92.12.00.04.rom");
+        f = fopen(path, "rb");
+        if (!f) {
+            printf("test_therm: %s not found, skipped\n", path);
+            continue;
+        }
+        n = fread(img, 1, sizeof img, f);
+        fclose(f);
+        CHECK(n > 0x1000);
+        r.ctx = img; r.size = (u32)n;
+        load_prom(img, (u32)n);
+        ptherm_input1_dividing();
+        if (i < 3) {
+            CHECK_EQ(nv50_therm_event_parse(&r, &line, &l0, &l1), 0);
+            CHECK(!ptherm_touched(c, nv50_therm_init));
+            CHECK_EQ(fake_reg(0xe1f4), 0x2c);
+        } else {
+            u32 w = fake_reg_writes(0xe1f4);
+            CHECK_EQ(nv50_therm_event_parse(&r, &line, &l0, &l1), 1);
+            CHECK_EQ(line, 9); CHECK_EQ(l0, 3); CHECK_EQ(l1, 2);
+            CHECK_EQ(nv50_therm_init(c), NV50_ERR_UNSUPP);
+            CHECK_EQ(fake_reg(0xe1f4), 0x3c);
+            CHECK_EQ(fake_reg(0x20048), 0xff);
+            CHECK_EQ(fake_reg_writes(0xe1f4), w + 1);
+        }
+        printf("test_therm: %s: THERM_EVENT_DETECT %s\n", path, i < 3 ? "none, PTHERM untouched" : "on GPIO 9, NEG_1 set");
+    }
+    fake_ptherm_follow(0);
+    load_prom(rom, sizeof rom);
+}
+
 int main(void)
 {
     struct nv50_core c;
@@ -242,6 +446,28 @@ int main(void)
     rom[0x110d] &= 0x7f;
     CHECK(nv50_therm_parse(&r, &t) == NV50_ERR_UNSUPP);
     rom[0x110d] |= 0x80;
+
+    /* the GeForce 8800 GT's ROM (62.92.12.00.04): no fan GPIO and a thermal
+     * table without fan entries (01, 45, 00, 02, 04). An ADT7473 runs that
+     * card's fan by itself (docs/hw/card.md "The 8800 GT's fan
+     * controller"), so the PWM is not ours: nothing is driven */
+    {
+        static const u8 gt[][3] = { { 0x01, 0x60, 0x10 }, { 0xff, 0x80, 0x00 }, { 0x45, 0x03, 0x00 }, { 0x00, 0x00, 0x00 },
+                                    { 0x02, 0x80, 0x00 }, { 0x04, 0x45, 0x46 }, { 0xfe, 0x00, 0x00 } };
+        u8 keep[12 * 3], gpio = rom[0x110b];
+        memcpy(keep, &rom[0x3004], sizeof keep);
+        memset(&rom[0x3004], 0, sizeof keep);
+        for (i = 0; i < 12; i++) rom[0x3004 + i * 3] = 0xff;
+        memcpy(&rom[0x3004], gt, sizeof gt);
+        CHECK(nv50_therm_parse(&r, &t) == NV50_ERR_UNSUPP);     /* the fan GPIO is still there: no linear mode */
+        rom[0x110b] = 0xff;                                     /* func 0x09 -> unused, as on that card */
+        CHECK(nv50_therm_parse(&r, &t) == NV50_ERR_UNSUPP);
+        memcpy(&rom[0x3004], keep, sizeof keep);
+        CHECK(nv50_therm_parse(&r, &t) == NV50_ERR_UNSUPP);     /* a fan table without a fan GPIO neither */
+        rom[0x110b] = gpio;
+        CHECK(nv50_therm_parse(&r, &t) == NV50_OK);
+        check_gts250(&t);
+    }
 
     if (real) {
         FILE *f = fopen(real, "rb");
@@ -331,6 +557,37 @@ int main(void)
     fake_set_reg(0xe118, 1234);
     nv50_therm_tick(&c, 500);
     CHECK_EQ(fake_reg(0xe118), 1234);
+
+    /* a sensor the VBIOS left off (the 8800 GT's: 0x2000c bits 1:0 set,
+     * 0x20400 reads 0): nouveau's g84_sensor_setup writes, once. A
+     * running sensor (every init above) never saw them */
+    CHECK_EQ(fake_reg_writes(0x2000c), 0); CHECK_EQ(fake_reg_writes(0x20008), 0);
+    fake_set_reg(0x20400, 0);
+    fake_set_reg(0x20008, 0xc0083718u);
+    fake_set_reg(0x2000c, 0x00009c43u);
+    CHECK(nv50_therm_init(&c) == NV50_OK);
+    CHECK_EQ(fake_reg(0x2000c), 0x00009c40u); CHECK_EQ(fake_reg(0x20008), 0xc0083718u);
+    CHECK_EQ(fake_reg_writes(0x2000c), 1);
+    CHECK(nv50_therm_init(&c) == NV50_OK);                      /* reads 0 with the bits clear: a cold sensor, no write */
+    CHECK_EQ(fake_reg_writes(0x2000c), 1);
+    /* and on a card without a PWM fan (the 8800 GT's tables): the fan is
+     * not ours, the sensor is still switched on for THERM_GET */
+    {
+        u8 gpio = rom[0x110b];
+        rom[0x110b] = 0xff;
+        fake_set_reg(NV_PROM + 0x1108, (u32)rom[0x1108] | (u32)rom[0x1109] << 8 | (u32)rom[0x110a] << 16 | (u32)rom[0x110b] << 24);
+        fake_set_reg(0x2000c, 0x00009c43u);
+        CHECK(nv50_therm_init(&c) == NV50_ERR_UNSUPP);
+        CHECK(!c.therm.ok);
+        CHECK_EQ(fake_reg(0x2000c), 0x00009c40u);
+        CHECK_EQ(fake_reg_writes(0x2000c), 2);
+        rom[0x110b] = gpio;
+        fake_set_reg(NV_PROM + 0x1108, (u32)rom[0x1108] | (u32)rom[0x1109] << 8 | (u32)rom[0x110a] << 16 | (u32)rom[0x110b] << 24);
+    }
+    fake_set_reg(0x20400, 45);
+
+    test_event(&c);
+    fake_set_reg(0x20400, 45);
 
     /* no sensor: the fan is left alone */
     fake_set_reg(0x21000 + 0x1a8, 0);

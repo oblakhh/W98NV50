@@ -1,17 +1,20 @@
 # NV92 PGRAPH context program (ctxprog) and initial context (ctxvals)
 
-This document describes the PGRAPH context-switch microcode and the
-default context image the core uploads for the G92b: how nouveau's
-generator is run offline and committed, which hardware inputs it reads,
-what it produces for this card, the upload and per-channel sequences, and
-how the result is checked. It is for anyone touching `core/gr.c`, the
-generator in `tools/gen/ctxprog/`, or a port to another Tesla chip. The
-bring-up around it is in `bringup.md`.
+Here you find the PGRAPH context-switch microcode and the default
+context image the core uploads for a G92: how nouveau's generator is run
+offline and committed, which hardware inputs it reads, what it produces
+for the GTS 250 and for the GeForce 8800 GT, how the core picks the
+program for the card it finds, the upload and per-channel sequences, and
+how the result is checked. You need it when you touch `core/gr.c` or the
+generator in `tools/gen/ctxprog/`, or port the driver to another Tesla
+chip. The bring-up around it is in `bringup.md`.
 
-The committed program is the one nouveau uploads to this card, and PGRAPH
+The GTS 250's program is the one nouveau uploads to that card, and PGRAPH
 runs with it: the unit mask 0x1540 reads `f30f00ff` and matches the
 generator's input, and a mmiotrace shows nouveau writing exactly
-`nv92_ctxprog[]` (2026-11-01, "Verified on the card").
+`nv92_tpc8_ctxprog[]` (2026-11-01, "Verified on the card"). The 8800 GT reads
+`f30f007f` and gets the program generated for that mask ("The programs
+and how one is chosen").
 
 ## What it is
 
@@ -27,12 +30,14 @@ that generator offline and commit its output:
 
 | File | What |
 | --- | --- |
-| `core/gr_ctxprog.h`, `core/gr_ctxprog.c` | generated: `nv92_ctxprog[]`, `nv92_ctxvals[]`, sizes, generation parameters, `nv92_ctxprog_units_ok()` |
+| `core/gr_ctxprog_nv92_tpc8.h`, `core/gr_ctxprog_nv92_tpc8.c` | generated for NV92 with 8 TPCs, the GTS 250's mask: `nv92_tpc8_ctxprog[]`, `nv92_tpc8_ctxvals[]`, sizes, generation parameters, `nv92_tpc8_ctxprog_units_ok()` |
+| `core/gr_ctxprog_nv92_tpc7.h`, `core/gr_ctxprog_nv92_tpc7.c` | generated for NV92 with 7 TPCs, the 8800 GT's mask: the same items named `nv92_tpc7_*` |
+| `core/gr_ctxprog.h` | generated, what every program shares: `struct nv50_ctxval`, the unit mask and upload registers, the code RAM's size (`NV50_CTXPROG_*`) |
 | `tools/gen/ctxprog/nouveau/ctxnv50.c`, `ctxnv40.h` | verbatim copies, and `nouveau/SOURCE` has the commit (torvalds/linux 5b0764a53235) and sha256 |
 | `tools/gen/ctxprog/shim/` | the minimal kernel/nvkm stand-ins the generator needs |
 | `tools/gen/ctxprog/harness.c` | runs the generator, logs every hardware access, emits the C files |
-| `tools/gen/extract-ctxprog.sh` | builds the harness, regenerates (`make gen-ctxprog`), `--check` (in `make test`), `--disasm` |
-| `docs/hw/ctxprog-nv92.txt` | envydis listing of the program, for review |
+| `tools/gen/extract-ctxprog.sh` | holds the parameter sets (the generator's input besides `ctxnv50.c`), builds the harness, regenerates (`make gen-ctxprog`), `--check` (in `make test`), `--disasm` |
+| `docs/hw/ctxprog-nv92-tpc8.txt`, `docs/hw/ctxprog-nv92-tpc7.txt` | envydis listings of the two programs, for review |
 
 `make gen-ctxprog` (also a prerequisite of `make gen`) needs only a C
 compiler (the Makefile's `$(CC)`, passed as `HOSTCC`) and `sha256sum`,
@@ -112,10 +117,54 @@ generator's bits, plus bits 28-31 (UNK28, UNK29, VDEC, UNK31) outside the
 mask, which do not affect the generator. The "16 ROPs" of the retail spec
 do not appear directly: the generator only sees the 4 partitions.
 
-`nv92_ctxprog_units_ok(live)` compares only the `0x03ff03ff` bits. The core
-calls it with the live 0x1540 before uploading and refuses (log and fail
-`nv50_gr_init`) on mismatch (`nv50_core_check`, `docs/hw/bringup.md`). A cut-down G92 (e.g. 7 TPs, `0x030f007f`) gives
-a different program (240 words) and must be regenerated, not patched.
+`nv92_tpc8_ctxprog_units_ok(live)` compares only the `0x03ff03ff` bits. A
+cut-down G92 gives a different program and is regenerated for its own
+mask, never patched: the 8800 GT's is the second committed program
+(next section).
+
+## The programs and how one is chosen
+
+nouveau runs the generator at init on the live 0x1540. The core carries
+one generated program per unit mask it supports and picks the one whose
+mask matches the live value in the generator's bits `0x03ff03ff`:
+
+| Mask (generator's bits) | Read on | Files | Program | Context | Non-zero words |
+| --- | --- | --- | --- | --- | --- |
+| `0x030f00ff`: TPCs 0-7, 4 partitions, 2 MPs | GeForce GTS 250 (cards A and B, `f30f00ff`) | `gr_ctxprog_nv92_tpc8.[ch]` | 259 words | 0x66700 bytes | 2463 |
+| `0x030f007f`: TPCs 0-6 | GeForce 8800 GT (`f30f007f`, `nv50tool peek 1540`, 2026-12-12) | `gr_ctxprog_nv92_tpc7.[ch]` | 240 words | 0x66600 bytes | 2232 |
+
+A program is named by its chipset and by what sets its mask apart on
+that chipset, which on NV92 is the TPC count: `nv92_tpc8`, `nv92_tpc7`.
+The board is not in the name, because the program follows the mask and
+not the board: G92b is a shrink of G92 with the same units, and the
+boards of both chips differ only in the TPC field. The exact mask stays
+the key. A card whose mask has the same count but other bits is refused
+like any unknown mask, and its program then needs a longer name.
+
+To add a program, give it a name in `PROGRAMS` and a case in
+`program_set` (`tools/gen/extract-ctxprog.sh`), run `make gen-ctxprog`,
+add its row to `ctxprogs[]` in `core/gr.c` and its file to `CORE` in
+`vxd/Makefile`, and extend `core/tests/test_ctxprog.c`.
+
+- `core/gr.c` lists them in `ctxprogs[]`, the full chip's first.
+  `card_check` (called by `nv50_core_check` before the first write and
+  again by `nv50_gr_init`) reads 0x1540 once and takes the first entry
+  that matches. With no match the core refuses: nothing is written to the
+  card, and the log names the masks there are.
+- `nv50_gr_init` uploads the chosen program and sets the context size
+  from it. Every channel's context (`grctx_new`) takes the chosen image.
+  The register sequence is otherwise the same: the TPC trap loop already
+  follows the live 0x1540, so the 8800 GT gets no trap enables for TPC 7.
+- The 8800 GT's program differs from the GTS 250's where TPC 7's state
+  is: the 19 instructions that set TPC 7's register defaults (its MMIO
+  block at 0x40f000) are left out, and the xfer areas move by one TPC's
+  share (area 1 at word
+  0x4c0 instead of 0x500, area 2 at 0x17380 instead of 0x173c0). The
+  two listings show it side by side.
+- A card with another mask (another TPC fused off, three partitions)
+  needs a third program: add a parameter set in `extract-ctxprog.sh`
+  with the live value and an entry in `ctxprogs[]`.
+- Cost: 19 KB of tables in the VxD for the second program.
 
 ## Result for the GTS 250 parameters
 
@@ -144,7 +193,7 @@ matters, do not tidy:
 2. `0x400108, 0x400138, 0x400100, 0x40013c = 0xffffffff`, then
    `0x400500 = 0x00010001`.
 3. **ctxprog upload**: `0x400324 = 0` (code upload index), then
-   `0x400328 = nv92_ctxprog[i]` for i = 0 … 258 (data, index auto-increments).
+   `0x400328 = nv92_tpc8_ctxprog[i]` for i = 0 … 258 (data, index auto-increments).
    The harness verified these are the only writes the generator makes.
 4. `0x400824, 0x400828, 0x40082c, 0x400830, 0x40032c, 0x400330 = 0`.
 5. zcull: `0x402ca8 = 0x00000800` (chipset & 0xf0 == 0x90), then
@@ -171,7 +220,7 @@ checked against ref/linux 5b0764a53235:
    `subdev/fb/ram.c` allocates `ALIGN(size, 1 << 12)` as one contiguous,
    4 KiB-aligned VRAM block with `nvkm_mm_tail` (from the top of the VRAM
    heap). `nvkm_vram_size()` returns the rounded size:
-   **`NV92_CTXVALS_ALLOC_SIZE` = ALIGN(0x66700, 0x1000) = 0x67000 bytes.**
+   **`NV92_TPC8_CTXVALS_ALLOC_SIZE` = ALIGN(0x66700, 0x1000) = 0x67000 bytes.**
 5. `subdev/instmem/base.c nvkm_instobj_new`: `nv50_instmem` has `.zero =
    false`, so the base code zeroes the *requested* `size` (0x66700 bytes).
    The last 0x900 bytes of the block are not written.
@@ -195,12 +244,12 @@ checked against ref/linux 5b0764a53235:
    2026-11-01, `docs/hw/bringup.md` simgpu finding 1). Not compared with a
    dump of nouveau's own engine block.
 
-The core does the same: it allocates `NV92_CTXVALS_ALLOC_SIZE` bytes,
+The core does the same: it allocates the program's `CTXVALS_ALLOC_SIZE` bytes,
 4 KiB-aligned and contiguous, in instance memory (rule 6: like nouveau's
 VRAM heap, the carve-out excludes the VBIOS-owned tail). It zeroes at least
-the first `NV92_CTXVALS_SIZE` bytes, writes each `nv92_ctxvals[k].val` at
-`nv92_ctxvals[k].off`, then fills the engine block as above. The same text
-is in the header comment of `core/gr_ctxprog.c`.
+the first `CTXVALS_SIZE` bytes, writes each `ctxvals[k].val` at
+`ctxvals[k].off`, then fills the engine block as above. The same text
+is in the header comment of each `core/gr_ctxprog_nv92_*.c`.
 
 Register roles per envytools `envydis/ctx.c` (header comment, G80): 0x400320
 is the ctxctl CMD register, 0x400324 the code upload index, 0x400328 the code
@@ -213,15 +262,25 @@ channel, 0x400784 the channel used for context memory access.
   machine, `g80` = G80:G200 variant) decodes all 259 words. The only `???`
   are four flag bits envydis has no name for (0x01, 0x0b, 0x0e, 0x20 =
   nouveau `UNK01`, `UNK0B`, `XFER_SWITCH`, `UNK20`), never an opcode. Listing:
-  `docs/hw/ctxprog-nv92.txt`. The `--check` option verifies it lists the
+  `docs/hw/ctxprog-nv92-tpc8.txt`. The `--check` option verifies it lists the
   committed words.
 - **Regeneration**: `make test` rebuilds the harness from the in-repo copy
-  and compares `core/gr_ctxprog.[ch]` byte for byte, checks the copy's
-  sha256 against `nouveau/SOURCE`, and checks that other configurations
-  (0x84, 0x94, NV92 with 7 TPs) give different programs.
+  and compares `core/gr_ctxprog.h` and every set's
+  `core/gr_ctxprog_nv92_*.[ch]` byte for byte, checks the copy's sha256
+  against `nouveau/SOURCE`, and checks that other configurations (0x84,
+  0x94, NV92 with 3 partitions) and the other sets give different
+  programs.
 - **Unit test** `core/tests/test_ctxprog.c`: limits, parameters, branch
   targets inside the program, no unresolved labels, sorted unique pairs,
-  and a few words derived by hand from the generator source.
+  and a few words derived by hand from the generator source, for both
+  programs. `core/tests/test_fifo.c` brings the fake card up with the
+  8800 GT's BOOT0 and 0x1540: the 240-word upload, no TPC 7 traps, and
+  a channel's context equal to `nv92_tpc7_ctxvals[]`.
+- **Golden traces**: `core/tests/traces/nv92-tpc7/` records the bring-up
+  with the 8800 GT's BOOT0 and 0x1540 (`make gen-traces`, checked by
+  `make test`). Its upload, 0x400324 = 0 and 240 words to 0x400328, is
+  word for word the harness's `--writes` for `0x030f007f`, and its 2232
+  context writes are the harness's `--vals` (2026-12-12).
 - **Other chipsets** (harness, unit masks from envytools `gpu.rst` maxima):
 
 | chipset | 0x1540 | program words | context bytes | non-zero words | mask that matters | RAM type matters |
@@ -251,9 +310,9 @@ Each check was planned before the card was available and done on it on
    has a single `nv92_chipset` entry for 0x92). `docs/hw/card.md`.
 2. **0x1540** reads `f30f00ff`: `(live ^ 0x030f00ff) & 0x03ff03ff == 0`
    (`nvapeek` under nouveau, `nv50tool info` over VFIO). A card that
-   differs needs a regeneration with its live value (`UNITS=` in
-   `extract-ctxprog.sh`), never a hand edit.
-3. **nouveau uploads exactly `nv92_ctxprog[]`**: in a complete mmiotrace
+   differs needs a program generated for its live value (a parameter
+   set in `extract-ctxprog.sh`), never a hand edit.
+3. **nouveau uploads exactly `nv92_tpc8_ctxprog[]`**: in a complete mmiotrace
    (`ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz`) nouveau writes
    0x400324 = 0, then 259 words to 0x400328, identical in order and value
    to `build/ctxprog/harness --writes` (BAR0 offset and value). It does so
@@ -264,6 +323,16 @@ Each check was planned before the card was available and done on it on
    Channels created by the core with a 0x66700-byte context switch PGRAPH
    contexts for 2 minutes on 4 channels and survive 1138 re-creates in
    the 1 h stress run (`docs/hw/bringup.md` "Stress results").
+
+On the GeForce 8800 GT (2026-12-12, over VFIO): BOOT0 `092880a2`, chipset
+0x92. 0x1540 reads `f30f007f`, which only the second program's mask
+accepts. `nv50tool init` logs "gr: ctxprog 240 words uploaded, context
+66600 bytes" and the choice of `030f007f`, and `make hw-test` passes on
+the card with it: every channel of the shader, OpenGL and multisampling
+suites runs on that context image. nouveau's own upload on this card is
+not traced (an mmiotrace needs root). It is the same generator on the
+same inputs, which the golden trace's comparison with the harness covers
+("Cross-checks done").
 
 Another way to read the code RAM back, untested: 0x400328 is write-only.
 Per envytools `envydis/ctx.c`, with the ctxprog stopped, write the PC

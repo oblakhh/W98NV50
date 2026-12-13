@@ -22,11 +22,15 @@
  *   - the PWM period is the one the VBIOS programmed (nouveau computes
  *     pwm_clock / pwm_freq, 4166 against the VBIOS's 4155 on this card);
  *     nouveau's formula only when the VBIOS left none;
- *   - the sensor is used as the VBIOS set it up (g84_sensor_setup's writes
- *     to 0x20008/0x2000c are not made; it reads sane values as it is);
+ *   - the sensor is used as the VBIOS set it up when it runs (the GTS
+ *     250s': it reads sane values as it is). g84_sensor_setup's writes to
+ *     0x20008/0x2000c are made only for a sensor the VBIOS left off (the
+ *     GeForce 8800 GT's, temp_get_or_enable_sensor);
  *   - only the linear mode is driven; a VBIOS with trip points or no fan
  *     table, an unknown PWM line, a missing sensor or a reading above
- *     NV50_THERM_SANE_MAX leave the fan alone (or at max_duty);
+ *     NV50_THERM_SANE_MAX leave the fan alone (or at max_duty). The 8800
+ *     GT is such a card: its board's ADT7473 runs the fan by itself
+ *     (adt7473.h), and only the temperature is ours to report;
  *   - at or above the linear range's top the duty goes to max at once.
  * The modes (docs/history/plans/drivertab-plan.md T4, api.h NV50_FAN_*): AUTO
  * is the linear curve (nouveau's NVKM_THERM_CTRL_AUTO); FIXED is a user duty
@@ -37,17 +41,30 @@
  * From source; verified on the GTS 250 as noted in docs/hw/history.md
  * (2026-11-06, and 2026-11-09 against nouveau's own register values,
  * ref/dumps/2026-11-10-nouveau-fan.txt).
+ *
+ * Not from nouveau: the polarity of PTHERM's thermal input 1
+ * (therm_event_set_polarity below), for a VBIOS whose GPIO table makes
+ * GPIO 9 an active-low THERM_EVENT_DETECT input but leaves the input's
+ * polarity bit clear. The GeForce 8800 GT's 62.92.12.00.04 does, and its
+ * core clock runs halved from POST on (docs/hw/card.md "The halved core
+ * clock").
  */
 #include "nv50core/core.h"
 #include "hw/nv50_regs_extra.h"
 
 #define NV50_THERM_SANE_MAX   150     /* degrees C; above it the reading is not believed */
 #define DCB_GPIO_FAN          0x09    /* nouveau include/nvkm/subdev/bios/gpio.h */
+/* envytools nvbios/bios.h ENVY_BIOS_GPIO_THERM_EVENT_DETECT ("eg. ADT7473
+ * THERM* input"); nouveau has no name for it */
+#define DCB_GPIO_THERM_EVENT  0x11
+#define DCB_GPIO_LOG_DIR_IN   0x02    /* nouveau include/nvkm/subdev/bios/gpio.h */
+#define DCB_GPIO_LOG_VAL      0x01
+/* PTHERM's registers (the sensor, the thermal inputs, the clock divider):
+ * hw/nv50_regs_extra.h NV_PTHERM_* */
 
 #define PCI_MIRROR_ROM_SHADOW 0x00088050u   /* PCI config 0x50 at 0x88000 (pci/g92.c cfg.addr) */
 #define FUSE_ENABLE           0x00001084u   /* fuse/nv50.c */
 #define FUSE_BASE             0x00021000u
-#define THERM_SENSOR_G84      0x00020400u   /* therm/g84.c */
 #define PWM_DIVS(id)          (0x0000e114u + (u32)(id) * 8u)
 #define PWM_DUTY(id)          (0x0000e118u + (u32)(id) * 8u)
 
@@ -129,44 +146,87 @@ static nv_bool parse_fan(const struct nv50_rom *r, struct nv50_therm *t)
     return t->max_duty && t->max_duty <= 100 && t->min_duty <= t->max_duty && t->t_lo < t->t_hi;
 }
 
-/* bios/dcb.c dcb_table + bios/gpio.c dcb_gpio_table/dcb_gpio_parse, the
- * first entry with func == DCB_GPIO_FAN (dcb_gpio_match, line 0xff) */
-static nv_bool parse_fan_gpio(const struct nv50_rom *r, struct nv50_therm *t)
+/* bios/dcb.c dcb_table + bios/gpio.c dcb_gpio_table: the GPIO table's
+ * offset, 0 without one */
+static u32 gpio_table(const struct nv50_rom *r, u8 *ver, u32 *hdr, u32 *cnt, u32 *len)
 {
-    u32 dcb = rom16(r, 0x36), g, hdr, cnt, len, i;
-    u8 ver;
-    if (!dcb) return NV_FALSE;
-    ver = rom8(r, dcb);
-    if (ver < 0x30 || ver >= 0x42 || rom32(r, dcb + 6) != 0x4edcbdcbu) return NV_FALSE;
-    if (rom8(r, dcb + 1) < 0x0c) return NV_FALSE;
+    u32 dcb = rom16(r, 0x36), g;
+    u8 v;
+    if (!dcb) return 0;
+    v = rom8(r, dcb);
+    if (v < 0x30 || v >= 0x42 || rom32(r, dcb + 6) != 0x4edcbdcbu) return 0;
+    if (rom8(r, dcb + 1) < 0x0c) return 0;
     g = rom16(r, dcb + 0x0a);
-    if (!g) return NV_FALSE;
-    ver = rom8(r, g);
-    if (ver < 0x30 || ver > 0x41) return NV_FALSE;
-    hdr = rom8(r, g + 1);
-    cnt = rom8(r, g + 2);
-    len = rom8(r, g + 3);
+    if (!g) return 0;
+    v = rom8(r, g);
+    if (v < 0x30 || v > 0x41) return 0;
+    *ver = v;
+    *hdr = rom8(r, g + 1);
+    *cnt = rom8(r, g + 2);
+    *len = rom8(r, g + 3);
+    return g;
+}
+
+/* bios/gpio.c dcb_gpio_parse: one entry */
+struct gpio_func {
+    u32 line, func, log0, log1, param;
+};
+
+static void gpio_entry(const struct nv50_rom *r, u32 e, u8 ver, struct gpio_func *f)
+{
+    u32 info;
+    if (ver < 0x40) {
+        info = rom16(r, e);
+        f->line = info & 0x1f; f->func = (info & 0x07e0) >> 5;
+        f->log0 = (info & 0x1800) >> 11; f->log1 = (info & 0x6000) >> 13; f->param = (info >> 15) & 1;
+    } else if (ver < 0x41) {
+        info = rom32(r, e);
+        f->line = info & 0x1f; f->func = (info & 0xff00) >> 8;
+        f->log0 = (info & 0x18000000u) >> 27; f->log1 = (info & 0x60000000u) >> 29; f->param = info >> 31;
+    } else {
+        u32 info1;
+        info = rom32(r, e);
+        info1 = rom8(r, e + 4);
+        f->line = info & 0x3f; f->func = (info & 0xff00) >> 8;
+        f->log0 = (info1 & 0x30) >> 4; f->log1 = (info1 & 0xc0) >> 6; f->param = info >> 31;
+    }
+}
+
+/* bios/gpio.c dcb_gpio_match(func, line 0xff): the first entry with that
+ * function */
+static nv_bool gpio_find(const struct nv50_rom *r, u32 func, struct gpio_func *f)
+{
+    u32 g, hdr, cnt, len, i;
+    u8 ver;
+    if (!(g = gpio_table(r, &ver, &hdr, &cnt, &len))) return NV_FALSE;
     for (i = 0; i < cnt; i++) {
-        u32 e = g + hdr + i * len, info, line, func, log0, param;
-        if (ver < 0x40) {
-            info = rom16(r, e);
-            line = info & 0x1f; func = (info & 0x07e0) >> 5; log0 = (info & 0x1800) >> 11; param = (info >> 15) & 1;
-        } else if (ver < 0x41) {
-            info = rom32(r, e);
-            line = info & 0x1f; func = (info & 0xff00) >> 8; log0 = (info & 0x18000000u) >> 27; param = info >> 31;
-        } else {
-            info = rom32(r, e);
-            line = info & 0x3f; func = (info & 0xff00) >> 8; log0 = (rom8(r, e + 4) & 0x30) >> 4; param = info >> 31;
-        }
-        if (func != DCB_GPIO_FAN) continue;
-        /* fanpwm.c nvkm_fanpwm_create: PWM only with param set (NvFanPWM
-         * defaults to it); otherwise nouveau uses a toggle fan */
-        if (!param) return NV_FALSE;
-        t->line = line;
-        t->invert = (log0 & 1) != 0;    /* fanpwm.c: duty = divs - duty when log[0] & 1 */
-        return NV_TRUE;
+        gpio_entry(r, g + hdr + i * len, ver, f);
+        if (f->func == func) return NV_TRUE;
     }
     return NV_FALSE;
+}
+
+/* the fan: the first entry with func == DCB_GPIO_FAN */
+static nv_bool parse_fan_gpio(const struct nv50_rom *r, struct nv50_therm *t)
+{
+    struct gpio_func f;
+    if (!gpio_find(r, DCB_GPIO_FAN, &f)) return NV_FALSE;
+    /* fanpwm.c nvkm_fanpwm_create: PWM only with param set (NvFanPWM
+     * defaults to it); otherwise nouveau uses a toggle fan */
+    if (!f.param) return NV_FALSE;
+    t->line = f.line;
+    t->invert = (f.log0 & 1) != 0;      /* fanpwm.c: duty = divs - duty when log[0] & 1 */
+    return NV_TRUE;
+}
+
+int nv50_therm_event_parse(const struct nv50_rom *r, u32 *line, u32 *log0, u32 *log1)
+{
+    struct gpio_func f;
+    if (rom16(r, 0) != 0xaa55u || !gpio_find(r, DCB_GPIO_THERM_EVENT, &f)) return 0;
+    *line = f.line;
+    *log0 = f.log0;
+    *log1 = f.log1;
+    return 1;
 }
 
 int nv50_therm_parse(const struct nv50_rom *r, struct nv50_therm *t)
@@ -204,8 +264,29 @@ static int temp_get(struct nv50_core *c)
     nv_wr32(c, FUSE_ENABLE, en);
     if (fuse != 1) return -1;
     NV_SRC("subdev/therm/g84.c:35 g84_temp_get");
-    v = nv_rd32(c, THERM_SENSOR_G84);
+    v = nv_rd32(c, NV_PTHERM_SENSOR_TEMP);
     return v > NV50_THERM_SANE_MAX ? -1 : (int)v;
+}
+
+/* therm/g84.c g84_sensor_setup ("enable temperature reading for cards
+ * with insane defaults"), for a VBIOS that leaves the sensor off: the
+ * GeForce 8800 GT's 62.92.12.00.04 leaves 0x2000c bits 1:0 set and
+ * 0x20400 reads 0 until they are cleared (docs/hw/card.md "The 8800 GT's
+ * fan controller"). nouveau makes the two writes on every card with the
+ * fuse. Here only a sensor that reads 0 with those bits set gets them:
+ * the GTS 250s come out of POST with a running sensor and see no new
+ * register access. */
+static int temp_get_or_enable_sensor(struct nv50_core *c)
+{
+    int t = temp_get(c);
+    if (t != 0 || !(nv_rd32(c, NV_PTHERM_SENSOR_CFG1) & NV_PTHERM_SENSOR_CFG1_OFF)) return t;
+    NV_SRC("subdev/therm/g84.c:41 g84_sensor_setup");
+    nv_mask(c, NV_PTHERM_SENSOR_CFG0, 0x80008000u, 0x80000000u);
+    nv_mask(c, NV_PTHERM_SENSOR_CFG1, 0x80000003u, 0x00000000u);
+    os_sleep_us(20000);                 /* "wait for the temperature to stabilize" */
+    t = temp_get(c);
+    os_info("therm: the sensor was off (0x2000c bits 1:0), switched on as nouveau does: %d C", t);
+    return t;
 }
 
 /* fanpwm.c nvkm_fanpwm_get over nv50_fan_pwm_get; -1 when the PWM is off */
@@ -284,28 +365,127 @@ static const char *mode_name(u32 mode)
     return mode == NV50_FAN_FIXED ? "fixed" : mode == NV50_FAN_VBIOS ? "do not control" : "auto";
 }
 
-int nv50_therm_init(struct nv50_core *c)
+/* PROM with the ROM shadow off (shadowrom.c nvbios_prom_init), under
+ * os_lock until rom_close; returns the shadow register to put back */
+static u32 rom_open(struct nv50_core *c, struct nv50_rom *rom)
 {
-    struct nv50_therm *t = &c->therm;
-    struct nv50_rom rom;
-    u32 shadow, divs = 0;
-    int r, now;
-
-    os_memset(t, 0, sizeof *t);
-    rom.rd8 = prom_rd8;
-    rom.ctx = c;
-    rom.size = 0x10000;
+    u32 shadow;
+    rom->rd8 = prom_rd8;
+    rom->ctx = c;
+    rom->size = 0x10000;
     os_lock();
     NV_SRC("subdev/bios/shadowrom.c:82 nvbios_prom_init -> pci/base.c:66 nvkm_pci_rom_shadow(false)");
     shadow = nv_rd32(c, PCI_MIRROR_ROM_SHADOW);
     nv_wr32(c, PCI_MIRROR_ROM_SHADOW, shadow & ~1u);
     if (prom_rd8(c, 0) == 0x55 && prom_rd8(c, 1) == 0xaa && prom_rd8(c, 2))
-        rom.size = (u32)prom_rd8(c, 2) * 512u;
-    r = nv50_therm_parse(&rom, t);
+        rom->size = (u32)prom_rd8(c, 2) * 512u;
+    return shadow;
+}
+
+static void rom_close(struct nv50_core *c, u32 shadow)
+{
     NV_SRC("subdev/bios/shadowrom.c:61 nvbios_prom_fini -> nvkm_pci_rom_shadow(true)");
     nv_wr32(c, PCI_MIRROR_ROM_SHADOW, shadow);
     os_unlock();
+}
+
+/* PTHERM's thermal input 1 against the VBIOS's GPIO table. On G84 to G92
+ * GPIO 9 is PTHERM's input 1 (envytools docs/hw/io/g80-gpio.rst "G84
+ * GPIO NVIO specials"). With ENABLE_INPUT_1 (0x20004 bit 1) an asserted
+ * input divides the core clock by FSRM_CFG_5's INPUT_1_DIV, and with
+ * NEG_1 (0xe1f4 bit 4) clear PTHERM takes the high level as asserted. The
+ * GeForce 8800 GT's VBIOS enables the input (init script 4) and gives the
+ * line to THERM_EVENT_DETECT as an active-low input (the ADT7473's THERM
+ * output), but leaves NEG_1 clear: the idle line halves the core clock
+ * from POST on. With NEG_1 set the divider goes, and it comes back while
+ * the line is low (GPIO 9 driven low through 0xe108 on the 8800 GT,
+ * 2026-12-12), as the ADT7473 pulls it above its THERM limit. 0xe1f4's
+ * STATE_1 is the line's level, CTRL_0's INPUT_1_STATE the input after
+ * the polarity. The driver sets NEG_1 only in the state measured on the
+ * 8800 GT: input 1 enabled, NEG_1 clear, the line high (STATE_1) and the
+ * divider active. With the line low (a board whose line idles low, or a
+ * hot ADT7473) NEG_1 would assert the input and switch the divider on, so
+ * the bit stays clear. If the divider is still active after the write, it
+ * has another cause: 0xe1f4 is put back and a warning logged. A board
+ * without the GPIO entry (the GTS 250s) sees no access here; another line
+ * or level is logged and left alone, since only input 1 on GPIO 9 is
+ * measured (docs/hw/card.md "The halved core clock"). */
+static void therm_event_set_polarity(struct nv50_core *c, u32 line, u32 log0, u32 log1)
+{
+    u32 en, in, st, now;
+    if (log0 != (DCB_GPIO_LOG_DIR_IN | DCB_GPIO_LOG_VAL) || log1 != DCB_GPIO_LOG_DIR_IN) {
+        os_info("therm: THERM_EVENT_DETECT on GPIO %u is no active-low input (levels %u/%u); PTHERM left as the "
+                "VBIOS set it", line, log0, log1);
+        return;
+    }
+    if (line != 9 || c->chipset < 0x84 || c->chipset >= 0x94) {
+        os_warn("therm: THERM_EVENT_DETECT on GPIO %u of NV%x: only GPIO 9 as PTHERM's input 1 on G84-G92 is known; "
+                "PTHERM left as the VBIOS set it", line, c->chipset);
+        return;
+    }
+    os_lock();
+    NV_SRC("ours: therm.c therm_event_set_polarity (rnndb pm/ptherm.xml CTRL_1, FSRM_STATUS; io/pnvio.xml PTHERM_INPUT)");
+    en = nv_rd32(c, NV_PTHERM_CTRL_1);
+    in = nv_rd32(c, NV_PNVIO_PTHERM_INPUT);
+    st = nv_rd32(c, NV_PTHERM_FSRM_STATUS);
+    if (!(en & NV_PTHERM_CTRL_1_ENABLE_INPUT_1) || (in & NV_PNVIO_PTHERM_INPUT_NEG_1)) {
+        os_unlock();
+        os_info("therm: GPIO 9 (THERM_EVENT_DETECT, active low) is PTHERM's input 1: %s (0x20004 %08x, 0xe1f4 %08x, "
+                "0x20048 %08x)", (en & NV_PTHERM_CTRL_1_ENABLE_INPUT_1) ? "its polarity is already set" : "not enabled", en, in, st);
+        return;
+    }
+    if (!(in & NV_PNVIO_PTHERM_INPUT_STATE_1) || !(st & NV_PTHERM_FSRM_STATUS_DIV_ACTIVE)) {
+        os_unlock();
+        os_warn("therm: GPIO 9 (THERM_EVENT_DETECT, active low) is PTHERM's input 1, enabled with its polarity bit "
+                "clear, but %s (0x20004 %08x, 0xe1f4 %08x, 0x20048 %08x): NEG_1 left clear",
+                !(in & NV_PNVIO_PTHERM_INPUT_STATE_1) ? "the line is low" : "no divider is active", en, in, st);
+        return;
+    }
+    nv_wr32(c, NV_PNVIO_PTHERM_INPUT, in | NV_PNVIO_PTHERM_INPUT_NEG_1);
+    os_unlock();
+    os_sleep_us(1000);
+    now = nv_rd32(c, NV_PTHERM_FSRM_STATUS);
+    if (now & NV_PTHERM_FSRM_STATUS_DIV_ACTIVE) {
+        os_lock();
+        nv_wr32(c, NV_PNVIO_PTHERM_INPUT, in);
+        os_unlock();
+        os_warn("therm: GPIO 9 (THERM_EVENT_DETECT, active low) is PTHERM's input 1: NEG_1 set (0xe1f4 %08x, 0x20048 "
+                "%08x before), THE CORE CLOCK IS STILL DIVIDED (0x20048 %08x): the divider has another cause, 0xe1f4 "
+                "put back to %08x", in, st, now, nv_rd32(c, NV_PNVIO_PTHERM_INPUT));
+        return;
+    }
+    os_info("therm: GPIO 9 (THERM_EVENT_DETECT, active low) is PTHERM's input 1, enabled (0x20004 %08x) with its "
+            "polarity bit clear (0xe1f4 %08x, 0x20048 %08x, the core clock divided): NEG_1 set, 0xe1f4 %08x, "
+            "0x20048 %08x, no divider", en, in, st, nv_rd32(c, NV_PNVIO_PTHERM_INPUT), now);
+}
+
+void nv50_therm_event_init(struct nv50_core *c)
+{
+    struct nv50_rom rom;
+    u32 shadow, line = 0, log0 = 0, log1 = 0;
+    int found;
+    shadow = rom_open(c, &rom);
+    found = nv50_therm_event_parse(&rom, &line, &log0, &log1);
+    rom_close(c, shadow);
+    if (found) therm_event_set_polarity(c, line, log0, log1);
+}
+
+int nv50_therm_init(struct nv50_core *c)
+{
+    struct nv50_therm *t = &c->therm;
+    struct nv50_rom rom;
+    u32 shadow, divs = 0, line = 0, log0 = 0, log1 = 0;
+    int r, now, event;
+
+    os_memset(t, 0, sizeof *t);
+    shadow = rom_open(c, &rom);
+    r = nv50_therm_parse(&rom, t);
+    event = nv50_therm_event_parse(&rom, &line, &log0, &log1);
+    rom_close(c, shadow);
+    if (event) therm_event_set_polarity(c, line, log0, log1);
     if (r != NV50_OK) {
+        /* no fan of ours, but THERM_GET still reports the temperature */
+        t->temp = temp_get_or_enable_sensor(c);
         os_warn("therm: no PWM fan in linear mode in the VBIOS (%d); fan left as the VBIOS set it", r);
         return r;
     }
@@ -320,7 +500,7 @@ int nv50_therm_init(struct nv50_core *c)
         os_warn("therm: fan PWM period unknown; fan left as the VBIOS set it");
         return NV50_ERR_UNSUPP;
     }
-    t->temp = temp_get(c);
+    t->temp = temp_get_or_enable_sensor(c);
     if (t->temp < 0) {
         os_warn("therm: no temperature sensor (fuse 0x1a8); fan left as the VBIOS set it");
         return NV50_ERR_UNSUPP;
