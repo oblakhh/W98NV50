@@ -143,7 +143,15 @@ case "$1" in
     [ "${VM_INPUT:-tablet}" = window ] && { echo "run-win98.sh: VM_INPUT=window needs an emulated display (std); with the GTS 250 use VM_INPUT=evdev" >&2; exit 1; }
     DRV=$(basename "$(readlink /sys/bus/pci/devices/$GPU_BDF/driver 2>/dev/null)")
     [ "$DRV" = vfio-pci ] || { echo "GPU not bound to vfio-pci (run switch-gpu.sh vfio)" >&2; exit 1; }
-    ROMOPT=""; [ -f "$ROM" ] && ROMOPT=",romfile=$ROM"
+    ROMOPT=""
+    if [ -f "$ROM" ]; then
+      # the ROM file only for the card it was read from: its PCIR device ID
+      # against the card's (a GTS 250 image on an 8800 GT would POST wrongly)
+      ROMDEV=$(python3 -c 'import sys; d=open(sys.argv[1],"rb").read(); p=d[0x18]|d[0x19]<<8; print("0x%04x" % (d[p+6]|d[p+7]<<8)) if d[p:p+4]==b"PCIR" else print("none")' "$ROM")
+      CARDDEV=$(cat /sys/bus/pci/devices/$GPU_BDF/device)
+      if [ "$ROMDEV" = "$CARDDEV" ]; then ROMOPT=",romfile=$ROM"
+      else echo "run-win98.sh: $ROM is for device $ROMDEV, the card is $CARDDEV: the card's own ROM is used" >&2; fi
+    fi
     # the iGPU must not answer the guest's VGA I/O (igpu-vga.sh); restored on exit
     "$(dirname "$0")/igpu-vga.sh" off
     trap '"$(dirname "$0")/igpu-vga.sh" on' EXIT

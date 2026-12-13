@@ -59,6 +59,7 @@
 enum { OP_FILL, OP_BLIT, OP_COPY, OP_FENCES, NOPS };
 
 u64 bringup_stress_wraps;            /* pushbuffer wraps in the last run (test_sim_stress checks it) */
+int (*bringup_stress_watch)(struct nv50_core *c);
 
 struct surf {
     struct nv50_bo *bo;
@@ -372,6 +373,11 @@ int bringup_stress(struct nv50_core *c, u32 seconds, u32 rounds_max, u32 seed, i
         if (now >= next_report) {
             report(&st, wk, now - t0);
             next_report += (u64)report_s * 1000000ull;
+            if (bringup_stress_watch && bringup_stress_watch(c)) {
+                printf("stress: stopped by the watch\n");
+                bad = 1;
+                break;
+            }
         }
         /* work on every worker, then wait for all: PGRAPH switches between their contexts */
         for (i = 0; i < NWORK && !bad; i++) {

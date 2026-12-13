@@ -18,7 +18,9 @@
  *   nv50tool storm-state        test only: leaves a BAR fault pending with PMC_INTR_EN = 1 and the BARs in VM
  *                               mode, no fini (the frozen-boot reproduction; undo with disp-init before the
  *                               host's line has no handler for long)
- *   nv50tool init               full bring-up through PGRAPH (nv50_core_init), print a summary
+ *   nv50tool init               PTHERM's thermal input as the VBIOS's GPIO table describes it
+ *                               (nv50_therm_event_init, the GeForce 8800 GT's halved core clock), then
+ *                               the full bring-up through PGRAPH (nv50_core_init), print a summary
  *   nv50tool chan-test          init, create a channel, bind M2MF/2D/3D, three fence round trips
  *   nv50tool fill-test          init, NV50_2D solid rectangle into a VRAM BO, read back via BAR1
  *   nv50tool copy-test          init, M2MF linear copy between VRAM BOs, compare via BAR1
@@ -31,9 +33,20 @@
  *   nv50tool stress [s] [seed] [faults]  init, then worker channels with fills, blits, copies
  *                               and fence bursts checked against a CPU reference, BO and channel
  *                               churn and (faults=1, default) injected faults, for s seconds
- *                               (default 60) or until the first failure (stress.c)
+ *                               (default 60) or until the first failure (stress.c); the GPU's sensor
+ *                               (and an ADT7473's readings) every report, a stop at STRESS_TEMP_MAX C
+ *                               (default 95)
  *   nv50tool therm [auto|fixed N|vbios] [s]  fan mode (core's therm: auto curve, N percent, or
  *                               the VBIOS's control), then temperature and fan every 0.5 s for s seconds
+ *   nv50tool fanctl [--rom f] [vbios] [s]  the board's own fan controller (an ADT7473 the VBIOS's
+ *                               external-device table names, the GeForce 8800 GT): the VBIOS's thermal
+ *                               table, fan GPIO and external devices, the chip's identity, registers,
+ *                               mode, limits, then fan speed and temperatures every 2 s for s seconds.
+ *                               Read only, unless "vbios" asks for the VBIOS's own init script for the
+ *                               chip to run first, alone (docs/hw/card.md "The 8800 GT's fan controller")
+ *   nv50tool i2c scan|read|write [pri|busN] ...  the bit-banged I2C ports: scan probes the addresses
+ *                               nouveau's therm/ic.c probes (a one-byte read each), read ADDR REG [n]
+ *                               and write ADDR REG VAL are SMBus byte transfers (7-bit ADDR, hex)
  *   nv50tool bios-trace [--rom f] dry run of the VBIOS POST scripts (core/bios): nouveau-style
  *                               trace of every opcode on stderr, nothing written to the card;
  *                               the ROM from PROM, or from a file (then no card is needed)
@@ -57,6 +70,9 @@
  *   nv50tool clocks [--rom f]   read only: the core, shader, memory, vdec, host clocks as the PLLs
  *                               are set (core/clk.c, nouveau's nv50_clk_read) and the VBIOS
  *                               performance levels (BIT 'P', bios/perf.c); --rom: the table from a file
+ *   nv50tool clocks measure     PCOUNTER's eight domains counted over 0.5 s (envytools
+ *                               nvatiming.c time_pcounter_nv84) and the G92 post dividers
+ *                               0x4040-0x4070 (rnndb pm/g80_pclock.xml): writes only PCOUNTER
  *   nv50tool disp-probe [--save prefix]  DCB outputs, connectors, EDID over our I2C (M2); --save
  *                               writes each port's EDID to prefix-i2cN.bin
  *   nv50tool disp-state         read-only: PDISPLAY status and the core method mirror
@@ -120,6 +136,7 @@
 #include "hw/nv50_regs_extra.h"
 #include "bios/bios.h"
 #include "disp/i2c.h"
+#include "adt7473.h"
 #include "disp/disp.h"
 #include "disp/edid.h"
 #include "bringup.h"
@@ -166,6 +183,7 @@ static int cmd_info(void)
     nv50_core_get_info(&core, &inf);
     printf("api_version  %u\n", inf.api_version);
     printf("boot0        %08x  (chipset NV%02x)\n", inf.boot0, inf.chipset);
+    printf("pci          %04x:%04x  (%s)\n", inf.pci_id & 0xffffu, NV50_PCI_DEVICE(inf.pci_id), NV50_BOARD_NAME(inf.pci_id));
     printf("vram         %llu MB (usable %llu MB)\n",
            (unsigned long long)(inf.vram_size >> 20), (unsigned long long)(inf.vram_usable >> 20));
     printf("bar1         %u MB\n", inf.bar1_size >> 20);
@@ -534,6 +552,253 @@ static int cmd_post(struct nv50_core *c, int force)
     return r ? 1 : 0;
 }
 
+/* ------------------------------------------------- i2c (the external monitoring chip) */
+
+/* The DCB I2C table's primary port (nouveau's NVKM_I2C_BUS_PRI, i2c/base.c
+ * nvkm_i2c_bus_find: the low nibble of the table header's byte 4), where
+ * therm/ic.c looks for the monitoring chip */
+static int i2c_pri_index(const struct nv50_bios *b)
+{
+    u8 ver, hdr, cnt, len;
+    u32 i2c = nv50_dcb_i2c_table(b, &ver, &hdr, &cnt, &len);
+    if (i2c && ver >= 0x30) return b->data[i2c + 4] & 0x0f;
+    return 2;
+}
+
+/* i2c scan [bus]: a one-byte read of register 0 (nvkm_probe_i2c) at every
+ * address nouveau's therm/ic.c nv_board_infos names, read only.
+ * i2c read [bus] ADDR REG [n]: n register bytes, one SMBus read-byte each.
+ * i2c write [bus] ADDR REG VAL: one SMBus write-byte (dangerous).
+ * bus: a DCB I2C table index, default "pri". ADDR is the 7-bit address. */
+static int cmd_i2c(struct nv50_core *c, int argc, char **argv)
+{
+    static const u8 probe[] = { 0x18, 0x19, 0x1a, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x4c, 0x4d, 0x4e };
+    struct nv50_bios b;
+    struct nv50_i2c_bus bus;
+    int idx, a = 1;
+    u32 i;
+    if (argc < 1) return 2;
+    if (bios_load(c, NULL, &b)) return 1;
+    idx = i2c_pri_index(&b);
+    if (a < argc && !strcmp(argv[a], "pri")) a++;
+    else if (a < argc && !strncmp(argv[a], "bus", 3)) idx = (int)strtoul(argv[a++] + 3, NULL, 0);
+    if (nv50_i2c_bus_open(c, &b, (u8)idx, &bus)) { fprintf(stderr, "i2c: bus %d is not a bit-banged port\n", idx); return 1; }
+    printf("i2c: bus %d (primary %d), port %06x reads %02x\n", idx, i2c_pri_index(&b), bus.addr, nv_rd32(c, bus.addr) & 0xff);
+    nv50_i2c_bus_init(&bus);
+    if (!strcmp(argv[0], "scan")) {
+        for (i = 0; i < sizeof probe; i++)
+            printf("  %02x: %s\n", probe[i], nv50_i2c_probe(&bus, probe[i]) ? "answers" : "-");
+        return 0;
+    }
+    if (!strcmp(argv[0], "read") && a + 1 < argc) {
+        u8 addr = (u8)strtoul(argv[a], NULL, 16), reg = (u8)strtoul(argv[a + 1], NULL, 16), val;
+        u32 n = a + 2 < argc ? (u32)strtoul(argv[a + 2], NULL, 0) : 1;
+        for (i = 0; i < n; i++, reg++) {
+            if (nv50_i2c_bus_write_read(&bus, addr, &reg, 1, &val, 1)) { printf("  %02x[%02x]: no answer\n", addr, reg); return 1; }
+            printf("  %02x[%02x] = %02x\n", addr, reg, val);
+        }
+        return 0;
+    }
+    if (!strcmp(argv[0], "write") && a + 2 < argc) {
+        u8 addr = (u8)strtoul(argv[a], NULL, 16), buf[2], val;
+        buf[0] = (u8)strtoul(argv[a + 1], NULL, 16);
+        buf[1] = (u8)strtoul(argv[a + 2], NULL, 16);
+        if (nv50_i2c_bus_write(&bus, addr, buf, 2)) { printf("  %02x[%02x]: write not acknowledged\n", addr, buf[0]); return 1; }
+        if (nv50_i2c_bus_write_read(&bus, addr, buf, 1, &val, 1)) return 1;
+        printf("  %02x[%02x] <- %02x, reads %02x\n", addr, buf[0], buf[1], val);
+        return 0;
+    }
+    return 2;
+}
+
+/* fanctl [--rom f] [vbios] [s]: read only without "vbios". What the VBIOS says about cooling (the
+ * BIT 'P' thermal table's entries, the fan GPIO, the external-device
+ * table) and, with a card, the ADT7473 the table names on the primary I2C
+ * port: identity, the fan's mode, duty and speed, the temperatures, the
+ * limits of its automatic mode (core/adt7473.c). With s, one line every
+ * 2 s for s seconds. The GPU's own sensor (0x20400) is printed beside it:
+ * it reads 0 while 0x2000c bits 1:0 are set (nouveau's g84_sensor_setup
+ * clears them, this command does not). "vbios" first runs the VBIOS's
+ * own init script for the chip, alone: the registers the POST writes to
+ * it, which put a fan that runs at the chip's power-on full speed under
+ * its automatic control. */
+static void print_adt7473_line(struct nv50_core *c, const struct nv50_adt7473_state *s)
+{
+    printf("fan %3u %% (%3u of 255), %4u rpm; GPU diode %d.%02u C, board %d.%02u C; GPU sensor 0x20400 %u C (0x2000c %08x)\n",
+           nv50_adt7473_percent(s->pwm), s->pwm, s->rpm, s->temp_remote1 / 1000, (u32)(s->temp_remote1 % 1000) / 10,
+           s->temp_local / 1000, (u32)(s->temp_local % 1000) / 10, nv_rd32(c, NV_PTHERM_SENSOR_TEMP),
+           nv_rd32(c, NV_PTHERM_SENSOR_CFG1));
+}
+
+/* The VBIOS's own script for the chip: the SUB_DIRECT (0x5b) of the POST
+ * scripts whose target starts with a ZM_I2C_BYTE (0x4d) to the chip's
+ * address. Found on a dry walk of the POST, nothing written. */
+struct i2c_chip_script { const struct nv50_bios *b; u8 addr; u32 at; };   /* addr: 8-bit, as the script writes it */
+
+static void find_i2c_chip_script_op(void *ctx, const struct nv50_bios_init *init, u8 opcode, const char *name)
+{
+    struct i2c_chip_script *f = (struct i2c_chip_script *)ctx;
+    const u8 *d = f->b->data;
+    u32 target;
+    (void)name;
+    if (opcode != 0x5b || f->at || init->offset + 3 > f->b->size) return;
+    target = (u32)d[init->offset + 1] | (u32)d[init->offset + 2] << 8;
+    if (target + 4 < f->b->size && d[target] == 0x4d && d[target + 2] == f->addr) f->at = target;
+}
+
+static int cmd_fanctl(struct nv50_core *c, const char *rom_file, int argc, char **argv)
+{
+    static const char *const bhvr[8] = { "automatic by the remote 1 diode", "automatic by the local sensor",
+        "automatic by the remote 2 diode", "full speed (the chip's power-on state)", "off",
+        "automatic by local and remote 2", "automatic by all three", "manual" };
+    struct nv50_bios b;
+    struct nv50_bit_entry P;
+    struct nv50_dcb_gpio g;
+    struct nv50_bios_extdev x;
+    struct nv50_i2c_bus bus;
+    struct nv50_adt7473_state s;
+    u8 regs[NV50_ADT7473_REGS], ver, len;
+    struct i2c_chip_script fs;
+    nv_bool apply = argc > 0 && !strcmp(argv[0], "vbios");
+    u32 secs, therm = 0, i, t, ops, writes;
+    int idx;
+
+    if (apply) { argc--; argv++; }
+    secs = argc > 0 ? (u32)strtoul(argv[0], NULL, 0) : 0;
+    if (bios_load(c, rom_file, &b)) return 1;
+    printf("vbios %02x.%02x.%02x.%02x.%02x\n", b.ver_major, b.ver_chip, b.ver_minor, b.ver_micro, b.ver_patch);
+    /* bios/therm.c therm_table */
+    if (nv50_bit_entry(&b, 'P', &P) && (P.version == 1 || P.version == 2)) {
+        u32 at = P.offset + (P.version == 1 ? 12u : 16u);
+        therm = (u32)b.data[at] | (u32)b.data[at + 1] << 8 | (u32)b.data[at + 2] << 16 | (u32)b.data[at + 3] << 24;
+    }
+    if (therm && therm + 4 < b.size) {
+        u32 hdr = b.data[therm + 1], elen = b.data[therm + 2], cnt = b.data[therm + 3];
+        printf("thermal table at %04x, version %02x:", therm, b.data[therm]);
+        for (i = 0; i < cnt && elen >= 3; i++) {
+            const u8 *e = &b.data[therm + hdr + i * elen];
+            u32 v = (u32)e[1] | (u32)e[2] << 8;
+            if (e[0] == 0xff) continue;
+            printf(" %02x=%04x", e[0], v);
+            if (e[0] == 0x04) printf(" (critical %u C, hysteresis %u)", (v & 0xff0) >> 4, v & 0xf);
+            if (e[0] == 0x22) printf(" (duty %u-%u %%)", v & 0xff, v >> 8);
+            if (e[0] == 0x46) printf(" (linear %u-%u C)", v & 0xff, v >> 8);
+            if (e[0] == 0x24) printf(" (trip point)");
+        }
+        printf("\n");
+    } else {
+        printf("thermal table: none\n");
+    }
+    if (nv50_dcb_gpio_match(&b, NV50_DCB_GPIO_FAN, 0xff, &ver, &len, &g))
+        printf("fan GPIO: line %u, %s\n", g.line, g.param ? "PWM" : "toggle");
+    else
+        printf("fan GPIO: none (the GPU's PWM drives no fan)\n");
+    for (idx = 0; !nv50_bios_extdev_parse(&b, idx, &x); idx++)
+        if (x.type != NV50_EXTDEV_NONE)
+            printf("external device %d: type %02x%s at %02x on the %s I2C port\n", idx, x.type,
+                   x.type == NV50_EXTDEV_ADT7473 ? " (ADT7473)" : "", x.addr >> 1, x.bus ? "secondary" : "primary");
+    if (nv50_bios_extdev_find(&b, NV50_EXTDEV_ADT7473, &x)) { printf("no ADT7473 in the external-device table\n"); return 0; }
+    fs.b = &b; fs.addr = x.addr; fs.at = 0;
+    {
+        enum os_log_level prev = getenv("NV50_DEBUG") ? OS_LOG_DBG : OS_LOG_INFO;
+        os_log_set_level(OS_LOG_WARN);
+        (void)nv50_bios_post_scripts(&b, NULL, NV_FALSE, find_i2c_chip_script_op, &fs, &ops, &writes);
+        os_log_set_level(prev);
+    }
+    if (fs.at) printf("the VBIOS's script for the chip: 0x%04x, %u registers (a SUB_DIRECT of the POST)\n", fs.at, b.data[fs.at + 3]);
+    else       printf("the VBIOS's POST has no script for the chip\n");
+    if (!c) return 0;
+    if (nv50_i2c_bus_open(c, &b, (u8)i2c_pri_index(&b), &bus)) { printf("the primary I2C port is not a bit-banged one\n"); return 1; }
+    nv50_i2c_bus_init(&bus);
+    if (nv50_adt7473_read(&bus, (u8)(x.addr >> 1), regs)) { printf("no answer at %02x on bus %u\n", x.addr >> 1, bus.index); return 1; }
+    nv50_adt7473_decode(regs, &s);
+    printf("chip at %02x on bus %u (port %06x): device %02x, company %02x, revision %02x: %s\n", x.addr >> 1, bus.index, bus.addr,
+           s.devid, s.vendid, s.rev, s.devid == NV50_ADT7473_DEVID && s.vendid == NV50_ADT7473_VENDID ? "ADT7473" : "NOT an ADT7473");
+    if (s.devid != NV50_ADT7473_DEVID || s.vendid != NV50_ADT7473_VENDID) return 1;
+    if (apply) {
+        /* the script alone, and of it only the writes to this I2C port
+         * (bios.h's write window): what the POST does to the chip */
+        struct nv50_bios_init init;
+        int r;
+        if (!fs.at) { printf("fanctl vbios: no script to run, nothing written\n"); return 1; }
+        nv50_bios_init_setup(&init, &b, c, fs.at, NV_TRUE);
+        init.wr_lo = init.wr_hi = bus.addr;
+        r = nv50_bios_exec(&init);
+        printf("fanctl vbios: the script at 0x%04x run, %s\n", fs.at, r ? "FAILED" : "ok");
+        if (r) return 1;
+        if (nv50_adt7473_read(&bus, (u8)(x.addr >> 1), regs)) { printf("no answer after the script\n"); return 1; }
+        nv50_adt7473_decode(regs, &s);
+    }
+    printf("registers 20-7f:");
+    for (i = 0; i < NV50_ADT7473_REGS; i++) printf("%s%02x", i % 16 ? " " : "\n  ", regs[i]);
+    printf("\n");
+    printf("monitoring %s, temperatures in %s\n", s.started ? "on" : "OFF", s.twos ? "two's complement" : "offset 64");
+    printf("PWM1: %s%s; %u %% below %d C, rising over %u.%02u C (at a 33 %% minimum) to at most %u %%; full speed above %d C (THERM)\n",
+           bhvr[s.behaviour & 7], s.pwm_invert ? ", inverted" : "", nv50_adt7473_percent(s.pwm_min), s.tmin,
+           s.range_mc / 1000, s.range_mc % 1000 / 10, nv50_adt7473_percent(s.pwm_max), s.therm);
+    printf("status %02x %02x\n", s.status1, s.status2);
+    print_adt7473_line(c, &s);
+    for (t = 0; t < secs; t += 2) {
+        os_sleep_us(2000000);
+        if (nv50_adt7473_read(&bus, (u8)(x.addr >> 1), regs)) { printf("no answer\n"); return 1; }
+        nv50_adt7473_decode(regs, &s);
+        printf("%4u s: ", t + 2);
+        print_adt7473_line(c, &s);
+        fflush(stdout);
+    }
+    return 0;
+}
+
+/* stress: the temperatures after each progress report (every 60 s from
+ * 600 s on), the ADT7473's too where the VBIOS names one (the GeForce 8800
+ * GT), and the run stopped when the GPU's sensor reaches STRESS_TEMP_MAX
+ * (default 95) C. Set up before the engines: the ROM is read once. */
+static struct {
+    nv_bool has_adt7473;        /* the VBIOS's external-device table names one, and its I2C port opens */
+    u8 adt7473_addr;            /* 7-bit */
+    u32 temp_max;               /* degrees C on the GPU's sensor: the run stops there */
+    struct nv50_i2c_bus bus;    /* the primary I2C port, for the ADT7473 */
+} stress_watch_state;
+
+static int stress_watch(struct nv50_core *c)
+{
+    struct nv50_therm_info_out o;
+    struct nv50_adt7473_state s;
+    u8 regs[NV50_ADT7473_REGS];
+    nv50_therm_info(c, &o);
+    if (stress_watch_state.has_adt7473 &&
+        !nv50_adt7473_read(&stress_watch_state.bus, stress_watch_state.adt7473_addr, regs)) {
+        nv50_adt7473_decode(regs, &s);
+        printf("stress: ");
+        print_adt7473_line(c, &s);
+    } else {
+        printf("stress: GPU sensor %u C\n", o.temp);
+    }
+    fflush(stdout);
+    if (o.temp != NV50_THERM_NOTEMP && o.temp >= stress_watch_state.temp_max) {
+        printf("stress: the GPU's sensor reads %u C, the limit is %u C: stopping\n", o.temp, stress_watch_state.temp_max);
+        return 1;
+    }
+    return 0;
+}
+
+static void stress_watch_setup(struct nv50_core *c)
+{
+    struct nv50_bios b;
+    struct nv50_bios_extdev x;
+    const char *e = getenv("STRESS_TEMP_MAX");
+    stress_watch_state.temp_max = e ? (u32)strtoul(e, NULL, 0) : 95;
+    if (!bios_load(c, NULL, &b) && !nv50_bios_extdev_find(&b, NV50_EXTDEV_ADT7473, &x) &&
+        !nv50_i2c_bus_open(c, &b, (u8)i2c_pri_index(&b), &stress_watch_state.bus)) {
+        nv50_i2c_bus_init(&stress_watch_state.bus);
+        stress_watch_state.adt7473_addr = (u8)(x.addr >> 1);
+        stress_watch_state.has_adt7473 = NV_TRUE;
+    }
+    printf("stress: temperatures every report%s, stop at %u C on the GPU's sensor\n",
+           stress_watch_state.has_adt7473 ? " (the ADT7473 too)" : "", stress_watch_state.temp_max);
+    bringup_stress_watch = stress_watch;
+}
+
 /* ------------------------------------------------- disp-probe (modeset M2) */
 
 /* clocks: what the PLLs are set to, against the VBIOS's performance
@@ -543,6 +808,63 @@ static void mhz(const char *name, u32 khz, nv_bool ok)
 {
     if (ok) printf("  %-8s %4u.%03u MHz\n", name, khz / 1000, khz % 1000);
     else    printf("  %-8s unknown source\n", name);
+}
+
+/* clocks measure: what the clock domains really run at, for a board whose
+ * throughput does not fit its decoded clocks (docs/hw/card.md "The GeForce
+ * 8800 GT"). Each PCOUNTER domain's CTRL = 1, then its PRE_OP written twice
+ * 0xffff a timed window apart latches CTR_CYCLES (envytools nva/nvatiming.c
+ * time_pcounter_nv84; the domain names from envytools
+ * docs/hw/pcounter/tesla.rst). Whether a counter counts every clock of
+ * its domain is not established: compare boards with the same command.
+ * At idle core A, B and C count half of the core clock whether PTHERM's
+ * divider acts or not: the divider shows only under load (BW_PCOUNTER=1
+ * shader-gpu bw, docs/hw/card.md "The halved core clock"). */
+static void clocks_measure(struct nv50_core *c)
+{
+    static const char *const dom[8] = { "host", "core A", "core B", "shader", "memory", "core C", "vdec", "core D" };
+    static const u32 post[] = { 0x4040, 0x4044, 0x4050, 0x4054, 0x4060, 0x4064, 0x4070 };
+    struct timespec t0, t1, w = { 0, 500000000 };
+    double dt;
+    u32 i, n[8];
+    for (i = 0; i < 8; i++) nv_wr32(c, 0xa7c0 + i * 4, 1);
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    for (i = 0; i < 8; i++) nv_wr32(c, 0xa420 + i * 4, 0xffff);
+    nanosleep(&w, NULL);
+    for (i = 0; i < 8; i++) nv_wr32(c, 0xa420 + i * 4, 0xffff);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    for (i = 0; i < 8; i++) n[i] = nv_rd32(c, 0xa600 + i * 4);
+    dt = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
+    printf("PCOUNTER cycles over %.4f s:\n", dt);
+    for (i = 0; i < 8; i++) printf("  domain %u %-7s %10u  %8.2f MHz\n", i, dom[i], n[i], n[i] / dt / 1e6);
+    printf("post dividers:");
+    for (i = 0; i < sizeof post / sizeof post[0]; i++) printf(" %04x %08x", post[i], nv_rd32(c, post[i]));
+    printf("\n");
+}
+
+/* PTHERM's clock divider (envytools rnndb pm/ptherm.xml g84_therm, read
+ * only): the PLL registers above do not show it. FSRM_STATUS 0x20048 says
+ * whether the thermal protection divides the core clock and by how much,
+ * CTRL_1 0x20004 and FSRM_CFG_5 0x20074 which input or threshold is armed
+ * for it, 0xe1f4 the three inputs' polarity and state (GPIO lines 8, 9
+ * and 12, envytools docs/hw/io/g80-gpio.rst). The GeForce 8800 GT's
+ * VBIOS arms input 1 (docs/hw/card.md "The GeForce 8800 GT"). */
+static void clocks_fsrm(struct nv50_core *c)
+{
+    static const char *const divn[8] = { "none", "2", "4", "8", "16", "8", "16", "16" };
+    u32 st = nv_rd32(c, NV_PTHERM_FSRM_STATUS), en = nv_rd32(c, NV_PTHERM_CTRL_1);
+    u32 cfg = nv_rd32(c, NV_PTHERM_FSRM_CFG_5), in = nv_rd32(c, NV_PNVIO_PTHERM_INPUT);
+    u32 div = NV_PTHERM_FSRM_STATUS_DIV(st);
+    nv_bool protect = (st & NV_PTHERM_FSRM_STATUS_PROTECT) != 0, forced = (st & NV_PTHERM_FSRM_STATUS_FORCED) != 0;
+    nv_bool input1 = (en & NV_PTHERM_CTRL_1_ENABLE_INPUT_1) && (cfg & NV_PTHERM_FSRM_CFG_5_INPUT_1_DIV) &&
+                     (in & NV_PNVIO_PTHERM_INPUT_STATE_1);
+    printf("  thermal clock divider: 20048 %08x  20004 %08x  20074 %08x  e1f4 %08x\n", st, en, cfg, in);
+    if (div || protect || forced)
+        printf("  THE CORE CLOCK IS DIVIDED BY %s%s%s: the engines run slower than the clocks above\n", divn[div],
+               protect ? " (thermal protection" : forced ? " (forced" : "",
+               protect ? (input1 ? ", input 1 on GPIO 9 asserted)" : ")") : forced ? ")" : "");
+    else
+        printf("  no thermal clock divider active\n");
 }
 
 static int cmd_clocks(struct nv50_core *c, const char *rom_file)
@@ -565,6 +887,7 @@ static int cmd_clocks(struct nv50_core *c, const char *rom_file)
            "             xpll 4030 %08x %08x  divs 4800 %08x  refpll e81c %08x\n",
            k.r_mast, k.r_core[0], k.r_core[1], k.r_shader[0], k.r_shader[1], k.r_mem[0], k.r_mem[1], k.r_xpll[0],
            k.r_xpll[1], k.r_divs, k.r_refpll);
+    clocks_fsrm(c);
     if (bios_load(rom_file ? NULL : c, rom_file, &b)) { fprintf(stderr, "clocks: no VBIOS image\n"); return 1; }
     if (!nv50_bios_perf_table(&b, &ver, &hdr, &cnt, &len, &snr, &ssz)) {
         printf("VBIOS: no performance table (BIT 'P')\n");
@@ -2079,12 +2402,14 @@ int main(int argc, char **argv)
         return 2;
     }
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|hold-probe|destroy-probe|stress|bios-trace [--rom f] [--part P[,P]...] [--regs LO-HI]|post [--force] [--part P[,P]...] [--regs LO-HI]|hpd-state [--rom f] [--ack] [--watch s]|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f] [measure]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|fanctl [--rom f] [vbios] [s]|i2c scan|read A R [n]|write A R V [pri|busN]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|hold-probe|destroy-probe|stress|bios-trace [--rom f] [--part P[,P]...] [--regs LO-HI]|post [--force] [--part P[,P]...] [--regs LO-HI]|hpd-state [--rom f] [--ack] [--watch s]|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
     if (!strcmp(argv[1], "bios-trace") && rom_file)
         return cmd_bios_trace(NULL, rom_file);       /* no card needed */
+    if (!strcmp(argv[1], "fanctl") && rom_file)
+        return cmd_fanctl(NULL, rom_file, argc - 2, argv + 2);   /* the tables, no card */
     if (!strcmp(argv[1], "hpd-state") && rom_file)
         return cmd_hpd_state(NULL, rom_file, 0, 0);  /* the table mapping, no card */
     if ((r = nv50_core_open(&core)) != NV50_OK) {
@@ -2101,6 +2426,7 @@ int main(int argc, char **argv)
     if      (!strcmp(argv[1], "info"))      r = cmd_info();
     else if (!strcmp(argv[1], "bios-trace")) r = cmd_bios_trace(&core, NULL);
     else if (!strcmp(argv[1], "post"))      r = cmd_post(&core, force);
+    else if (!strcmp(argv[1], "clocks") && argc > 2 && !strcmp(argv[2], "measure")) { clocks_measure(&core); r = 0; }
     else if (!strcmp(argv[1], "clocks"))    r = cmd_clocks(&core, rom_file);
     else if (!strcmp(argv[1], "disp-probe")) r = cmd_disp_probe(&core, save_file);
     else if (!strcmp(argv[1], "disp-state")) { nv50_disp_log_state(&core, "disp-state (read only)"); r = 0; }
@@ -2115,10 +2441,15 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "dump"))      r = cmd_dump(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "rom"))       r = cmd_rom(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "therm"))     r = cmd_therm(argc - 2, argv + 2);
+    else if (!strcmp(argv[1], "i2c"))       r = cmd_i2c(&core, argc - 2, argv + 2);
+    else if (!strcmp(argv[1], "fanctl"))    r = cmd_fanctl(&core, NULL, argc - 2, argv + 2);
     else if (!strcmp(argv[1], "vram-test")) r = cmd_vram_test();
     else if (!strcmp(argv[1], "vbe-fb"))    r = cmd_vbe_fb();
     else if (!strcmp(argv[1], "storm-state")) r = cmd_storm_state();
-    else if (!strcmp(argv[1], "init"))      r = bringup_init(&core);
+    else if (!strcmp(argv[1], "init")) {
+        nv50_therm_event_init(&core);   /* as the VxD at load (nv50_therm_init), before the engines */
+        r = bringup_init(&core);
+    }
     else if (!strcmp(argv[1], "chan-test")) r = bringup_init(&core) || bringup_chan_test(&core);
     else if (!strcmp(argv[1], "fill-test")) r = bringup_init(&core) || bringup_fill_test(&core);
     else if (!strcmp(argv[1], "copy-test")) r = bringup_init(&core) || bringup_copy_test(&core);
@@ -2127,7 +2458,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "destroy-probe")) r = cmd_destroy_probe(&core);
     else if (!strcmp(argv[1], "stress"))
         /* stress [seconds=60] [seed=1] [faults=1] */
-        r = bringup_init(&core) ||
+        r = (stress_watch_setup(&core), bringup_init(&core)) ||
             bringup_stress(&core, argc > 2 ? (u32)strtoul(argv[2], NULL, 0) : 60,
                            0, argc > 3 ? (u32)strtoul(argv[3], NULL, 0) : 1,
                            argc > 4 ? atoi(argv[4]) : 1);
