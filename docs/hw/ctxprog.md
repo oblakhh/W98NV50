@@ -17,6 +17,7 @@ generator's input, and a mmiotrace shows nouveau writing exactly
 and how one is chosen").
 
 In this document: [What it is](#what-it-is),
+[The generator in the core](#the-generator-in-the-core),
 [How the harness reproduces nouveau](#how-the-harness-reproduces-nouveau),
 [Hardware inputs](#hardware-inputs),
 [The programs and how one is chosen](#the-programs-and-how-one-is-chosen),
@@ -59,6 +60,42 @@ and commit are recorded only in `tools/gen/ctxprog/nouveau/SOURCE`. The
 script passes them to the harness build. When `ref/linux` exists and its
 copy of the generator differs, the script prints a non-fatal drift note
 (also under `make test`).
+
+## The generator in the core
+
+`core/grctx_nv50.c` is nouveau's `ctxnv50.c` ported whole: every
+chipset branch, with nouveau's function names, order and comments.
+`core/grctx_nv40.h` is its `ctxnv40.h`. A diff against the pinned files
+shows only the changes their heads list: the hardware inputs are
+parameters, the products go into the caller's buffers, and nouveau's
+`BUG_ON` and a value outside the image are errors the caller sees. It
+touches no hardware and compiles with GCC and Open Watcom. Its
+interface is `core/grctx.h`:
+
+| Call | nouveau's | Product |
+| --- | --- | --- |
+| `nv50_grctx_init(dev, ucode, max, &len, &size)` | `nv50_grctx_init` from `nv50_gr_init`, the upload left out | the program in `ucode`, its length and the context size in bytes. `NV50_GRCTX_ERR_PROG` when it needs more than `max` words |
+| `nv50_grctx_fill(dev, image, size)` | `nv50_grctx_fill` into each channel's zeroed context | the default values in the zeroed `image` of `size` bytes. `NV50_GRCTX_ERR_VALS` for a value outside it |
+
+`struct nv50_grctx_dev` holds the three inputs of
+[Hardware inputs](#hardware-inputs): the chipset, 0x1540 as the card
+reads it, and the RAM type in nouveau's order. `core/grctx.c`, ours,
+lists an image's non-zero words in ascending offset
+(`nv50_grctx_vals`), the 14 chipsets `ctxnv50.c` knows, the bits of
+0x1540 the generator reads (`0x03ff03ff` below 0xa0, `0x0fff03ff` from
+0xa0 on), the confirmed masks and what the core refuses
+(`nv50_grctx_refuse`).
+
+### Confirmed masks
+
+A mask is confirmed when the driver ran the program generated for it
+on a card that reads it. `nv50_grctx_confirmed` compares the
+generator's bits:
+
+| Mask (generator's bits) | Read on | Program | Context | Non-zero words |
+| --- | --- | --- | --- | --- |
+| `0x030f00ff`: TPCs 0-7, 4 partitions, 2 MPs | GeForce GTS 250 (cards A and B, `f30f00ff`) | 259 words | 0x66700 bytes | 2463 |
+| `0x030f007f`: TPCs 0-6 | GeForce 8800 GT (`f30f007f`, `nv50tool peek 1540`, 2026-12-12) | 240 words | 0x66600 bytes | 2232 |
 
 ## How the harness reproduces nouveau
 
@@ -291,6 +328,33 @@ channel, 0x400784 the channel used for context memory access.
   `make test`). Its upload, 0x400324 = 0 and 240 words to 0x400328, is
   word for word the harness's `--writes` for `0x030f007f`, and its 2232
   context writes are the harness's `--vals` (2026-12-12).
+- **The core's generator** (`core/tests/test_ctxprog.c`, `make test`):
+  for `0x030f00ff` and `0x030f007f` the program, the context size and
+  the whole default image equal the committed programs byte for byte,
+  and `nv50_grctx_vals` lists exactly their pairs. The golden digests
+  `core/tests/ctxprog/digests.txt` (`extract-ctxprog.sh --digests`):
+  71 inputs over the 14 chipsets, each chipset's full mask and one TPC,
+  one partition and one MP less, the G92 boards' masks, from 0xa0 on
+  with GDDR3 and GDDR5. Each line has the word count, the size, the
+  non-zero words and the SHA-256 of program and image, and the core's
+  generator matches every one. `make watcom-check` builds the same test
+  with wcc386, the core's files with the VxD's optimisation, and runs
+  it: it prints the digests of the GCC build.
+- **The sweep** (`make ctxprog-check`, also in `make gen-check`, needs
+  `ref/linux`): `tools/gen/ctxprog/crosscheck.c` runs the core's
+  generator and nouveau's `ctxnv50.c` from `ref/linux` in one process.
+  Per chipset it measures the bits of 0x1540 and the RAM types that
+  change nouveau's output, by flipping each from the chip's full mask
+  and from that mask with a TPC, a partition and an MP less: the bits
+  are `nv50_grctx_units_mask`'s for all 14 chipsets, and from 0xa0 on
+  GDDR5 changes the output, no other type. Then on 0x92 every value of
+  those 20 bits (1048576 masks) and 20000 random 32-bit values. On
+  every other chipset every TPC pattern of bits 9:0 with 11 partition
+  patterns (`0x01`, `0x03` ... `0xff`, `0x55`, `0xaa`, `0x0e`) and every
+  MP pattern, from 0xa0 on with GDDR3 and GDDR5, and 20000 random
+  values per RAM type. 4262048 inputs: the program, the size and the
+  whole image equal in every one, none refused (programs 91-382 words,
+  contexts 0x42700-0x66b00 bytes), 287 s (2026-12-14).
 - **Other chipsets** (harness, unit masks from envytools `gpu.rst` maxima):
 
 | chipset | 0x1540 | program words | context bytes | non-zero words | mask that matters | RAM type matters |

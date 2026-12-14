@@ -43,7 +43,7 @@ the card and the VM (docs/environment.md section 1).
 | `doc-check` | the documents' links and citations (`tools/gen/doccheck.py`). Part of `test` | |
 | `gen-stale` | the committed headers and GL table equal a fresh generation, part of `test` | |
 | `gen-traces` | rewrite the golden MMIO traces | |
-| `gen-check`, `shader-hw-check`, `ddi-check`, `drv16-check` | cross-checks against `ref/` (docs/build.md "Cross-checks") | `ref/`, the envytools build |
+| `gen-check`, `ctxprog-check`, `shader-hw-check`, `ddi-check`, `drv16-check` | cross-checks against `ref/` (docs/build.md "Cross-checks") | `ref/`, the envytools build |
 | `gl-ref-check` | the GL scenes on the host's Mesa (docs/testing.md 2.7) | libEGL |
 | `win98`, `deploy`, `baremetal`, `clean` | builds and packaging (docs/build.md) | Open Watcom, MinGW, and for `deploy` the VM's disks |
 

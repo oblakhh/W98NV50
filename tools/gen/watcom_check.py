@@ -434,11 +434,19 @@ def check_vxd_link(env):
 # Core unit tests that need no fake card (only the C library's stdio and
 # string functions) and the core files they test.
 RUN_TESTS = {"core/tests/test_logring.c": ["core/logring.c"],
+             # the context program generator against nouveau's references and golden digests:
+             # the bytes the VxD's compiler makes must be GCC's (docs/hw/ctxprog.md "Cross-checks")
+             "core/tests/test_ctxprog.c": ["core/grctx_nv50.c", "core/grctx.c", "tools/cardinfo/pkg.c",
+                                           "core/gr_ctxprog_nv92_tpc8.c", "core/gr_ctxprog_nv92_tpc7.c"],
              # the card-information report over a register table, with the core files it links
              "tools/cardinfo/tests/test_cardinfo.c": ["tools/cardinfo/report.c", "tools/cardinfo/pkg.c",
                                                       "tools/cardinfo/core_os.c", "core/clk.c", "core/therm.c",
                                                       "core/bios/tables.c"]}
 RUN_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-fr", "-zastd=c99", "-bt=linux"]
+# The core's files are compiled as the VxD compiles them, but for its target,
+# its stack calling convention and its library: the same optimisation, enum
+# size, CPU and no stack checks (VXD_FLAGS' -oeatxhn -ei -6 -s).
+RUN_CORE_FLAGS = RUN_FLAGS + ["-oeatxhn", "-ei", "-6r", "-s"]
 
 
 def check_run(env):
@@ -449,7 +457,8 @@ def check_run(env):
         objs = []
         for src in [test] + srcs:
             obj = OUT / "run" / name / (Path(src).stem + ".obj")
-            rc, log = compile_w(lenv, "wcc386", RUN_FLAGS, src, obj)
+            flags = RUN_CORE_FLAGS if src.startswith("core/") and "/tests/" not in src else RUN_FLAGS
+            rc, log = compile_w(lenv, "wcc386", flags, src, obj)
             if rc != 0:
                 fail(f"wcc386 -bt=linux {src}:\n{log.strip()}")
             objs.append(obj)

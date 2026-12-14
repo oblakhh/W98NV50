@@ -3,10 +3,11 @@ nouveau notices for W98NV50
 Parts of W98NV50's GPU core are ported from nouveau, the Linux kernel's
 driver for NVIDIA GPUs (drivers/gpu/drm/nouveau in torvalds/linux at commit
 5b0764a53235): core/bar.c, core/bios/, core/clk.c, core/disp/, core/fifo.c,
-core/gr.c, core/instmem.c, core/intr.c, core/mmu.c and core/therm.c. Below
-are the copyright notices of the nouveau files these ports come from, as
-those files carry them, each group followed by the permission notice its
-files carry. Paths are relative to drivers/gpu/drm/nouveau.
+core/gr.c, core/grctx_nv40.h, core/grctx_nv50.c, core/instmem.c,
+core/intr.c, core/mmu.c and core/therm.c. Below are the copyright notices
+of the nouveau files these ports come from, as those files carry them, each
+group followed by the permission notice its files carry. Paths are relative
+to drivers/gpu/drm/nouveau.
 
 ------------------------------------------------------------------------------
 
@@ -20,8 +21,9 @@ nvkm/engine/disp/outp.c, nvkm/engine/disp/vga.c, nvkm/engine/dma/user.c,
 nvkm/engine/dma/usernv50.c, nvkm/engine/fifo/base.c, nvkm/engine/fifo/cgrp.c,
 nvkm/engine/fifo/chan.c, nvkm/engine/fifo/chid.c, nvkm/engine/fifo/g84.c,
 nvkm/engine/fifo/nv04.c, nvkm/engine/fifo/nv50.c, nvkm/engine/fifo/runl.c,
-nvkm/engine/fifo/uchan.c, nvkm/engine/gr/ctxnv50.c, nvkm/engine/gr/g84.c,
-nvkm/engine/gr/nv50.c, nvkm/subdev/bar/base.c, nvkm/subdev/bar/g84.c,
+nvkm/engine/fifo/uchan.c, nvkm/engine/gr/ctxnv40.h,
+nvkm/engine/gr/ctxnv50.c, nvkm/engine/gr/g84.c, nvkm/engine/gr/nv50.c,
+nvkm/subdev/bar/base.c, nvkm/subdev/bar/g84.c,
 nvkm/subdev/bar/nv50.c, nvkm/subdev/bios/base.c, nvkm/subdev/bios/bit.c,
 nvkm/subdev/bios/conn.c, nvkm/subdev/bios/dcb.c, nvkm/subdev/bios/disp.c,
 nvkm/subdev/bios/gpio.c, nvkm/subdev/bios/i2c.c, nvkm/subdev/bios/image.c,

@@ -93,7 +93,7 @@ CARDINFO_TESTS := $(patsubst tools/cardinfo/tests/%.c,$(BUILD)/tools/cardinfo/te
 HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal32/tests/test_*.c))
 
 .PHONY: gl-ref-check
-.PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-bios gen-check gen-stale watcom-check mingw-check doc-check gen-traces shader-hw-check ddi-check drv16-check dxtc-check
+.PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-bios gen-check gen-stale watcom-check mingw-check doc-check gen-traces shader-hw-check ddi-check drv16-check dxtc-check ctxprog-check
 
 all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(CARDINFO_TESTS) $(BUILD)/tools/cardinfo/regdecode $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_LIB) $(GL_TESTS) $(GL_GPU) $(GL_REF)
 
@@ -153,6 +153,12 @@ $(GL_GPU): $(GL_GPU_SRC) $(wildcard gl/tests/*.h tools/linux/gl-gpu/*.h) shader/
 $(BUILD)/core/tests/%: core/tests/%.c $(MMIO_LIB) $(FAKE_OS) $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Icore/tests $< $(FAKE_OS) $(PB_OBJ) $(MMIO_LIB) -o $@
+
+# The context program generator's test (core/tests/test_ctxprog.c) also
+# links pkg.c's SHA-256 for the golden digests.
+$(BUILD)/core/tests/test_ctxprog: core/tests/test_ctxprog.c tools/cardinfo/pkg.c tools/cardinfo/pkg.h $(MMIO_LIB) $(FAKE_OS) $(PB_OBJ)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Icore/tests -Itools/cardinfo $< tools/cardinfo/pkg.c $(FAKE_OS) $(PB_OBJ) $(MMIO_LIB) -o $@
 
 # check's second decoder of a package's registers: the core on the fake card
 $(BUILD)/tools/cardinfo/regdecode: tools/cardinfo/regdecode.c $(MMIO_LIB) $(FAKE_OS)
@@ -334,10 +340,32 @@ gen-bios: $(BUILD)/core/tests/test_bios
 	    > core/tests/bios/synthetic-scripts.txt
 
 # Cross-check the generated headers against Mesa, nouveau and envytools'
-# own rnn library. Needs ref/ (see tools/gen/fetch-refs.sh).
+# own rnn library, and the core's context program generator against
+# nouveau's. Needs ref/ (see tools/gen/fetch-refs.sh).
 gen-check:
 	$(PYTHON) -I tools/gen/check_headers.py
 	$(PYTHON) -I tools/gen/gldispatch.py check-ref
+	@$(MAKE) --no-print-directory ctxprog-check
+
+# The core's context program generator (core/grctx_nv50.c) against
+# nouveau's ctxnv50.c as ref/linux has it, over a sweep of chipsets, unit
+# masks and RAM types in one process (tools/gen/ctxprog/crosscheck.c,
+# docs/hw/ctxprog.md "Cross-checks"). A few minutes, QUICK=1 samples.
+# nouveau's two files are copied first: their own folder has the nv50.h
+# the shim stands in for.
+CTXPROG_UP := ref/linux/drivers/gpu/drm/nouveau/nvkm/engine/gr
+CTXPROG_XC := $(BUILD)/ctxprog-check
+ctxprog-check:
+	@test -f $(CTXPROG_UP)/ctxnv50.c || { echo "ctxprog-check: no ref/linux (tools/gen/fetch-refs.sh)"; exit 1; }
+	@mkdir -p $(CTXPROG_XC)/src
+	@cp $(CTXPROG_UP)/ctxnv50.c $(CTXPROG_UP)/ctxnv40.h $(CTXPROG_XC)/src/
+	@echo "ctxprog-check: nouveau's ctxnv50.c from ref/linux, sha256 $$(sha256sum $(CTXPROG_XC)/src/ctxnv50.c | cut -c1-16)..."
+	$(CC) -std=gnu11 -O2 -w -iquote tools/gen/ctxprog/shim -I tools/gen/ctxprog/shim \
+	    -Dnv50_grctx_init=nouveau_grctx_init -Dnv50_grctx_fill=nouveau_grctx_fill \
+	    -c $(CTXPROG_XC)/src/ctxnv50.c -o $(CTXPROG_XC)/nouveau_ctxnv50.o
+	$(CC) -std=gnu11 -O2 -g -Wall -Wextra -DNV50_HOST_LINUX=1 $(INC) -Itools/gen/ctxprog \
+	    tools/gen/ctxprog/crosscheck.c core/grctx_nv50.c core/grctx.c $(CTXPROG_XC)/nouveau_ctxnv50.o -o $(CTXPROG_XC)/crosscheck
+	$(CTXPROG_XC)/crosscheck $(if $(QUICK),--quick)
 
 win98:
 	$(MAKE) -C vxd

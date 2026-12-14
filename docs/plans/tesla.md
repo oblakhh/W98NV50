@@ -13,9 +13,12 @@ the host tools run on the three VBIOS images we own (2026-12-14).
 facts come from its VBIOS and a few registers (section 1.4). The tool
 that collects them is a 32-bit DOS program first, a Linux binary
 second, a Windows XP program on demand (section 3.4). The 9800 GT is a
-G92 with 7 TPCs, and only the card tells whether the 8800 GT's context
-program fits. G84 and G86 are nearer than G94: nouveau runs them with
-the G92's code in every part but PCI (section 4).
+G92 with 7 TPCs. Step C1 puts nouveau's context-program generator into
+the core, which then generates the program for the card's own unit mask
+at start, as nouveau does: a board with a new mask needs a run on a
+card that confirms it, not a program of its own (section 5). G84 and
+G86 are nearer than G94: nouveau runs them with the G92's code in every
+part but PCI (section 4).
 
 ## 1. The other G92 boards, the 9800 GT first
 
@@ -331,11 +334,12 @@ without Windows 98 support), two-GPU boards until one GPU works.
 | T3 | `tools/cardinfo/check` (section 3.5) | the three cards' reports read "supported as is", one with mask `030f00bf` "needs a context program", one with chipset 0x94 "needs porting". The image checks run in the sanitizer build |
 | T4 | The Linux door: a sysfs backend, a static binary | on the host's 8800 GT, unbound and under nouveau, the report matches T1's in the values a driver does not change |
 | T5 | The documents: CONTRIBUTING.md "Add a graphics card" says how to make the package, the tool's README, `docs/tools.md` | `make doc-check` passes |
+| C1 | The context-program generator in the core: nouveau's `ctxnv50.c` ported whole (every chipset branch, nouveau's function names and order), portable and free of hardware access. `nv50_gr_init` generates the program and the default context for the live chipset and 0x1540 and uploads them as today. A table of the masks confirmed on a card replaces `ctxprogs[]`, the gate refuses a generator failure, a program over 512 words, an implausible context size and a mask without a TPC or a partition. The committed programs become the tests' reference, the VxD carries the generator only. `tools/cardinfo/check` takes the program's size from the core | `make test`: the generator's program, context size and default image equal the committed programs for `030f00ff` and `030f007f` byte for byte, and golden digests of nouveau's generator for every chipset `ctxnv50.c` knows. A cross-check against nouveau's source in `ref/` over a sweep of masks finds zero differences. The generator's tests pass under the sanitizers and built with Open Watcom. The golden traces stay byte for byte. On the 8800 GT `make hw-test` and a VM session with the guest tests, the log naming the generated program. A start on the GTS 250 (the owner's hands) |
 | G1 | The 9800 GT before a report: board names by ID for every G92 ID, the refusal seen under Windows (a test switch makes `card_check` refuse in the VM), nouveau's DCB fixup for 1682:2605, `clocks --rom` and a DCB listing without a card | each with its host test. What Windows shows on a refused card is in TROUBLESHOOTING.md |
-| G2 | The 9800 GT with a report | the check's verdict. A new mask gets its program, committed with its input, golden traces and a `test_fifo` case, as the 8800 GT's ([../hw/ctxprog.md](../hw/ctxprog.md) "Cross-checks done (offline)"). The ID in the INF and `api.h`, the README's table, `docs/hw/9800gt.md` |
+| G2 | The 9800 GT with a report | the check's verdict. A new mask joins the confirmed masks (C1) after its run on a card. The ID in the INF and `api.h`, the README's table, `docs/hw/9800gt.md` |
 | G3 | The 9800 GT on a card | the roadmap's "done means" on a card of ours, or, if the owner agrees (section 6), a tester's run of the kit with a clean log, the guest test programs and three games |
-| R1 | Each other G92 ID | G2 and G3 for it. The 6-TPC boards each need a program |
-| N1 | G84 and G86 without a card | the chipset a column of `ctxprogs[]`, the divider register by chipset, programs for the masks of `docs/hw/ctxprog.md`'s harness table, golden traces with a G84 and a G86 BOOT0. `make test` passes, the G92's traces unchanged byte for byte |
+| R1 | Each other G92 ID | G2 and G3 for it |
+| N1 | G84 and G86 without a card | the generator enabled for the chipset (C1), the divider register by chipset, golden traces with a G84 and a G86 BOOT0. `make test` passes, the G92's traces unchanged byte for byte |
 | N2 | G84 and G86 on a card | `make hw-test`, the stress test and the conformance suites on it (rule 1), the kit on a PC |
 
 **Done (2026-12-14).**
@@ -403,9 +407,6 @@ without Windows 98 support), two-GPU boards until one GPU works.
    experimental?
 3. **Buying cards.** A 9800 GT and a G84 or G86 card cost little and
    save remote debugging.
-4. **Many masks.** If 9800 GTs fuse different TPCs, the committed
-   programs multiply. The other way is nouveau's generator in the core,
-   checked against the harness for every plausible mask.
-5. **The FreeDOS stick.** An image of our own (with its GPL sources) or
+4. **The FreeDOS stick.** An image of our own (with its GPL sources) or
    FreeDOS's own USB image?
-6. **G80.** The 8800 GTX and Ultra are wanted by collectors, at effort L.
+5. **G80.** The 8800 GTX and Ultra are wanted by collectors, at effort L.
