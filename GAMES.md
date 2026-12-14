@@ -32,6 +32,7 @@ Game                         | Year | 3D stack            | Tested | Result
 American McGee's Alice demo  | 2000 | OpenGL 1.1          | 0.10.0 | works
 Deus Ex                      | 2000 | DirectX 7, OpenGL   | 0.11.0 | works
 Dink Smallwood               | 1998 | DirectDraw          | 0.10.0 | works
+FIFA 2000                    | 1999 | DirectX 6           | 0.11.0 | works
 FlightGear 0.9.8a            | 2005 | OpenGL 1.1          | 0.10.0 | works
 GLQuake                      | 1997 | OpenGL 1.1          | 0.10.0 | works
 Half-Life: Uplink            | 1999 | OpenGL 1.1          | 0.10.0 | works
@@ -45,6 +46,7 @@ Motorhead                    | 1998 | DirectX 5           | 0.11.0 | works
 Quake 2                      | 1997 | OpenGL 1.1          | 0.11.0 | works
 Quake III Arena              | 1999 | OpenGL 1.1          | 0.11.0 | works
 Return to Castle Wolfenstein | 2001 | OpenGL 1.1          | 0.10.0 | works
+Road Rash                    | 1996 | DirectDraw          | 0.11.0 | works
 Sega Bass Fishing            | 1999 | DirectX 6           | 0.10.0 | works
 Serious Sam TFE demo         | 2001 | OpenGL 1.1          | 0.11.0 | works
 Serious Sam TSE demo         | 2002 | OpenGL 1.1          | 0.10.0 | works
