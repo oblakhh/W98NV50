@@ -242,6 +242,7 @@ ones a user may need). Every DWORD the VxD reads is listed in
 | `RescanTest` | every `DISP_RESCAN` | port 2's DAC load test answers its value, so a machine without a second screen can test hotplug: with 1 the next rescan (`NVSET rescan`, or the GeForce tab shown) finds "a screen without EDID" on port 2 and, with the second screen on, nv50.drv sets the mode again with head 1 on DAC2 (`settings: the screens changed`, `MODE_SET -> 0 ... secondary port 2`). Taking it away and the run on record are below the table |
 | `EdidTest` | every `DISP_RESCAN` | 1: every port's EDID read once more through the core's DDC code and logged (`native: port N (i2c ...): EDID ...` or `no EDID`) with the rescan's address probe (`EdidTest: port N: address 0x50 acknowledged` or `not acknowledged`), the primary's too, also on the VBE path (the ports probed first). `NVSET rescan` triggers it. A probe's look at what the DDC lines answer at a given moment. Delete it afterwards |
 | `GammaDeathReset` | when a program ends (the death of a process that owned buffers, the end or last buffer of the program whose ramp the gamma rule keeps) | 0: the VxD does not put the identity ramp back then (`gamma: GammaDeathReset 0: TEST HOOK`), so `gammatest crash` shows what Windows itself does after a killed program. gammatest reads the value and reports instead of judging. Delete it afterwards |
+| `RefuseCardTest` | when the VxD loads | 1: the card check refuses the card at the engines' first init, as it refuses a unit mask it cannot run (`gr: the card check refuses this card: RefuseCardTest`). 2: the VxD skips the open, as the open refuses a chip other than the G92 (`init: RefuseCardTest 2`). Both write nothing to the card. What Windows does then is below the table. Delete it afterwards |
 | `MiniVDD` | when Windows starts | 0: nothing is registered with the VDD (`vxd/minivdd.c`, `vxd/design.md`): the DOS box as Windows handles it without a mini-VDD. Kit: `MINIVDD0.REG`, `MINIVDD1.REG` (the four mini-VDD values deleted: the defaults) |
 | `DosSecond` | every MODE_SET | a second screen in a full-screen DOS box: 1 the same picture, its output put onto head 0 before the VBIOS's mode set. 0 dark |
 | `DosFlip` | every MODE_SET | 1: a DOS program's display start in a VBE mode written as one. 0: the VBIOS's three writes. Kit: `DOSFLIP0.REG` |
@@ -258,6 +259,18 @@ off`, `NVSET rescan` (the DAC's own answer: nothing) and `NVSET
 secondary on` take it away again. Run in the VM from both the tab and
 nvset, with two DOS box round trips with head 1 up in between, every
 MODE_SET 0 (2026-11-18, and with the rescan's DDC rule 2026-12-04).
+
+**`RefuseCardTest`, what Windows does on a refused card** (the VM's
+8800 GT, 2026-12-14). With 1 nv50.drv's `MODE_LIST` finds no native
+modes and it starts on the VBE path at the recorded mode, unaccelerated
+(`accel: CHAN_CREATE failed (31), software only`): a working desktop at
+1024x768x32, the ICD's pixel formats offered but `wglCreateContext`
+failing with error 31 (`gltest pf`: 3 failures). With 2 GET_INFO
+answers chipset 0, DriverInit fails, Windows shows "There is a problem
+with your display settings" and runs vga.drv: Enter, then Esc in
+Display Properties leaves a 640x480x4 desktop for this start, and the
+start after deleting the value is native again (`StartFails 1`, then
+`OK 1024x768x32 on the native path`).
 nvset's lines are in the debugcon log (`nvset:`), the tab's too
 (`nv50cpl: rescan:`).
 

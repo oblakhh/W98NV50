@@ -218,6 +218,7 @@ void vxd_disp_tick_stop(void)
 
 static u32 vxd_init(u32 msg)
 {
+    u32 refuse = 0;
     int r;
     vxd_log_init();                     /* the ring and LogTo, before the first line */
     (void)os_time_us();                 /* calibrates the TSC now; stamps count from the first line, 0 before this */
@@ -225,10 +226,26 @@ static u32 vxd_init(u32 msg)
             msg == DEVICE_INIT ? "static" : "dynamic", NV50CORE_API_VERSION, vmm_get_sys_vm_handle());
     vxd_settings_load(&vxd);            /* the registry, before any client can ask */
     vxd_start_check(&vxd);              /* the last start's record; the repair after a failed one (registry.c) */
-    r = nv50_core_open(&vxd.core);
+    /* RefuseCardTest, a test switch (design.md section 7): 1 the card check
+     * refuses the card at the engines' first init, as for a unit mask the
+     * core refuses; 2 the open is left out, as for a chip the driver is
+     * not for (nothing written, GET_INFO says "no device") */
+    if (vxd_reg_number("RefuseCardTest", &refuse)) refuse = 0;
+    if (refuse == 2) {
+        os_err("init: RefuseCardTest 2: TEST HOOK: the card is refused as at the open, nothing written");
+        r = NV50_ERR_HW;
+    } else {
+        r = nv50_core_open(&vxd.core);
+    }
     vxd.open = r == NV50_OK;
     if (!vxd.open) os_err("nv50_core_open failed (%d); staying loaded for GET_INFO", r);
-    else fan_start();
+    if (vxd.open && refuse == 1) {
+        vxd.core.refuse_test = NV_TRUE;
+        os_warn("init: RefuseCardTest 1: TEST HOOK armed: the card check refuses this card");
+    } else if (refuse > 2) {
+        os_warn("init: RefuseCardTest %u is not 1 or 2: no test", refuse);
+    }
+    if (vxd.open) fan_start();
     return 0;
 }
 

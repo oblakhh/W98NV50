@@ -349,6 +349,7 @@ struct nv50_core {
 
     nv_bool debug;
     nv_bool force_init;     /* nv50_core_check logs a card mismatch instead of refusing (nv50tool --force) */
+    nv_bool refuse_test;    /* the card check refuses this card: a test switch (the VxD's RefuseCardTest 1) */
     nv_bool have_irq;
     u32 intr_unhandled;         /* intr.c: PMC sources already reported as unhandled */
     u32 vm_faults;              /* intr.c: VM faults decoded so far (tests compare before/after) */

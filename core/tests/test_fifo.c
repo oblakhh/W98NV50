@@ -500,6 +500,17 @@ static void test_refuse_units(void)
     CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);
     nv50_core_close(&core);
 
+    /* the test switch (the VxD's RefuseCardTest 1): a good card refused at the
+     * card check the same way, nothing written past the open */
+    cfg.boot0 = 0;
+    fake_configure(&cfg);
+    CHECK(nv50_core_open(&core) == NV50_OK);
+    core.refuse_test = NV_TRUE;
+    CHECK(nv50_core_init(&core) == NV50_ERR_HW);
+    CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);
+    CHECK_EQ(fake_reg_writes(NV_PMC_INTR_EN_HOST), 1);    /* the open's unarm only */
+    nv50_core_close(&core);
+
     /* --force: init goes on up to PGRAPH, which still refuses */
     cfg.boot0 = 0;
     cfg.units = 0x030f0000;

@@ -246,6 +246,7 @@ default. The kit's `.REG` files and `tools/vm/nvreg.sh` set them.
 | `RescanTest` | every DISP_RESCAN | test hook: port 2's DAC load test answers this value (1: a screen without EDID; 0 the DAC's own answer), so a VM without a second screen can plug one in |
 | `EdidTest` | every DISP_RESCAN | test hook: 1 reads every port's EDID once more through the core's DDC code and logs it with the rescan's address probe (0x50 answered or not), the primary's too (the rescan skips it), after probing the ports when nothing has (the VBE path); nothing is kept (`nv50_native_edid_test`) |
 | `GammaDeathReset` | when a program ends: the death of a process that owned buffers, or the end or last buffer of the program whose ramp the gamma rule keeps | test hook: 0 leaves out the identity ramp the VxD puts back then (section 5), with a `TEST HOOK` line, so that what Windows does after a killed program shows (`gammatest crash`). Absent or 1: the reset |
+| `RefuseCardTest` | at load | test hook: 1 the card check refuses the card at the engines' first init (`refuse_test`, nothing written to the engines), 2 the open is skipped as if it had refused the card. Each is a `TEST HOOK` line. Shows what Windows does on a card the driver refuses (`docs/testing.md` section 2.3) |
 
 `docs/testing.md` has the procedures that use the test hooks. nv50hal.dll
 reads `PsDebug` and `Profile` from the same key (`hal32/`).

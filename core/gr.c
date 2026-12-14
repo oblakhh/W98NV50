@@ -143,6 +143,10 @@ static int card_check(struct nv50_core *c, u32 *units)
         os_err("gr: chipset NV%x, the port is for NV%x", c->chipset, GR_CHIPSET);
         return NV50_ERR_HW;
     }
+    if (c->refuse_test) {
+        os_err("gr: the card check refuses this card: RefuseCardTest, a test switch (TEST HOOK)");
+        return NV50_ERR_HW;
+    }
     if (ctxgen_have(c, *units)) return NV50_OK;
     if ((r = ctxgen_make(c, *units)) != NV50_OK) return r;
     if (c->ctxgen.confirmed)

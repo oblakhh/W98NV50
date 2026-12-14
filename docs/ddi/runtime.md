@@ -1200,10 +1200,11 @@ arrived (questions-settled.md 10).
   the shell starts, shows "There is a problem with your display
   settings. The adapter type is incorrect, or the current settings do
   not work with your hardware." with an OK button. A DriverInit failure
-  and an Enable failure behave alike. Windows itself writes nothing:
-  `Config\0001\Display\Settings` keeps its BitsPerPixel and Resolution,
-  SYSTEM.INI keeps `[boot] *DisplayFallback=0`, and the next boot loads
-  nv50.drv again.
+  and an Enable failure behave alike. So does a card the core refuses
+  at the open (`RefuseCardTest` 2, 2026-12-14). Windows itself writes
+  nothing: `Config\0001\Display\Settings` keeps its BitsPerPixel and
+  Resolution, SYSTEM.INI keeps `[boot] *DisplayFallback=0`, and the
+  next boot loads nv50.drv again.
 - **What switches Windows to vga.drv for good is the answer to that
   message** (StartTest 2, answered through rcagent's keys, the reference
   VM, 2026-12-03): OK opens Display Properties with only its Settings
