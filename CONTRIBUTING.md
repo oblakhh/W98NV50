@@ -149,12 +149,12 @@ issue with its verdict:
 
 - *supported as is*: the driver knows the card already. Install the
   kit.
-- *needs its PCI ID*: the driver knows the chip and its shader units,
-  only the card's ID is missing. We add it, and you get a test build.
-- *needs a context program*: the chip has another set of shader units
-  than our cards. We generate its program from nouveau's sources
-  ([docs/hw/ctxprog.md](docs/hw/ctxprog.md)), then you get a test
-  build.
+- *needs its PCI ID*: the driver knows the chip, only the card's ID is
+  missing. We add it, and you get a test build. The driver makes the
+  card's context program itself from nouveau's generator, also for a
+  set of shader units our cards do not have
+  ([docs/hw/ctxprog.md](docs/hw/ctxprog.md)). `check` says whether a
+  card of ours has run that set: your run confirms it.
 - *needs porting*: the chip or the board differs in more places, and
   the verdict lists them. That is work on the card itself, with the
   steps below.
@@ -169,8 +169,10 @@ is [docs/plans/tesla.md](docs/plans/tesla.md).
 
 1. Its PCI ID in the INF (`drv16/nv50.inf`) and in the core
    (`core/include/nv50core/api.h`).
-2. Its context program, generated for its chip
-   ([docs/hw/ctxprog.md](docs/hw/ctxprog.md)).
+2. Its unit mask confirmed: the core generates the context program,
+   and the mask joins the confirmed masks with its reference program
+   after a run on the card ([docs/hw/ctxprog.md](docs/hw/ctxprog.md)
+   "Confirmed masks").
 3. A look at its BIOS tables, outputs, clocks and fan, compared with
    nouveau on the same card.
 4. `make hw-test`, the stress test and the guest test programs passing

@@ -20,7 +20,6 @@ indented below, and the verdict as the last line:
 
     verdict: supported as is
     verdict: needs its PCI ID
-    verdict: needs a context program and its PCI ID
     verdict: needs porting: <list>
     verdict: out of scope: <why>
 
@@ -84,7 +83,6 @@ DCB_FIXUPS = {
     (0x0615, 0x1682, 0x2605): "the DVI-I and HDMI encoders re-paired (an XFX board)",
     (0x0421, 0x3842, 0xc793): "the VGA and DVI-I connector indices swapped (an EVGA board)",
 }
-RAM_TYPES = {0: "ddr1", 1: "ddr2", 2: "gddr3", 3: "gddr4", 4: "gddr5"}
 # outputs and I2C ports core/disp drives
 DRIVEN_OUTPUTS = ("ANALOG", "TMDS")
 DRIVEN_I2C = ("NVIO bit-banged", "NV4E bit-banged")
@@ -254,20 +252,6 @@ def pci_name(dev, sub):
     return None, None
 
 
-def programs():
-    """The reference context programs: (name, chipset, units, mask)."""
-    out = []
-    for h in sorted((ROOT / "core" / "tests" / "ctxprog").glob("gr_ctxprog_nv*_*.h")):
-        t = h.read_text()
-        def val(k):
-            m = re.search(r"#define \w+_CTXPROG_%s\s+(0x[0-9a-fA-F]+)u?" % k, t)
-            return int(m.group(1), 16) if m else None
-        chip, units, mask = val("CHIPSET"), val("UNITS_1540"), val("UNITS_MASK")
-        if None not in (chip, units, mask):
-            out.append((h.stem[len("gr_ctxprog_"):], chip, units, mask))
-    return out
-
-
 # ------------------------------------------------------------------ the tools
 
 def run(cmd, env=None, timeout=300):
@@ -313,7 +297,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="what W98NV50 needs for the card a package describes")
     ap.add_argument("package")
     ap.add_argument("--tools", help="the tools already built in this folder (no sanitizer build)")
-    ap.add_argument("--build", default="build/cardinfo", help="where the sanitizer build and the harness go")
+    ap.add_argument("--build", default="build/cardinfo", help="where the sanitizer build goes")
     ap.add_argument("--work", help="a new folder for the unpacked package (default: a new one in tmp/cardinfo/)")
     a = ap.parse_args(argv)
 
@@ -410,52 +394,32 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build):
     if CHIPS[chip][1]:
         porting.append("chipset %02x (%s): %s" % (chip, CHIPS[chip][0], CHIPS[chip][1]))
 
-    # 2. the unit mask
+    # 2. the unit mask: the context program the core generates for it, on
+    # the fake card loaded with the registers (regdecode, the sanitizer build)
+    if a.tools:
+        tools = Path(a.tools) if Path(a.tools).is_absolute() else ROOT / a.tools
+    else:
+        tools = build_tools(build, say)
+    rc, out, err = run([str(tools / "tools" / "cardinfo" / "regdecode"), str(dest / "REGS.TXT")])
+    if sanitizer_fault(err):
+        faults.append("regdecode: a sanitizer error")
+    dec = dict(re.findall(r"^(\w+) (.*)$", out, re.M))
     units = regs.get(0x1540)
-    progs = programs()
-    match = [p for p in progs if p[1] == chip and units is not None and ((units ^ p[2]) & p[3]) == 0]
-    need_prog = False
     if units is None:
         say("2. units: 0x1540 not in REGS.TXT")
-        need_prog = True
-    elif match:
-        say("2. units %08x: the committed program %s matches (%08x, mask %08x)" %
-            (units, match[0][0], match[0][2], match[0][3]))
+    elif "ctxprog_words" in dec:
+        say("2. units %08x: the core's context program for it: %s words, context 0x%s bytes, %s non-zero words" %
+            (units, dec["ctxprog_words"], dec.get("ctxprog_context", "?"), dec.get("ctxprog_values", "?")))
+        conf = dec.get("ctxprog_confirmed", "no")
+        say("   the mask is %s" % ("confirmed on " + conf if conf != "no" else
+                                   "NOT confirmed on a card: it joins the confirmed masks after a run on one"))
+        if conf == "no":
+            notes.append("the unit mask %08x has not run on a card of ours (docs/hw/ctxprog.md \"Confirmed masks\")"
+                         % units)
+    elif "ctxprog_refused" in dec:
+        say("2. units %08x: the core refuses its context program: %s" % (units, dec["ctxprog_refused"]))
     else:
-        need_prog = True
-        mask = progs[0][3] if progs else 0x03ff03ff
-        gen_units = units & mask
-        ram = RAM_TYPES.get(regs.get(0x100714, 2) & 7, "gddr3")
-        say("2. units %08x: no committed program (%s); the harness for %08x:" %
-            (units, ", ".join("%s %08x" % (p[0], p[2]) for p in progs), gen_units))
-        rc, out, err = run(["sh", "tools/gen/extract-ctxprog.sh", "--harness"], env={"BUILD": str(build)})
-        harness = out.strip().splitlines()[-1] if rc == 0 and out.strip() else None
-        if not harness:
-            say("   the harness did not build: %s" % err.strip()[-500:])
-            faults.append("the harness did not build")
-        else:
-            args = [harness, "--chipset", "0x%x" % chip, "--units", "0x%08x" % gen_units, "--ram", ram]
-            rc, summ, err = run(args + ["--summary"])
-            rc2, words, err2 = run(args + ["--words"])
-            if rc or rc2:
-                say("   the generator refused %08x: %s" % (gen_units, (err or err2).strip()[-300:]))
-                porting.append("a context program: nouveau's generator refuses 0x1540 = %08x" % units)
-            else:
-                pdir = build / "ctxprog-check"
-                pdir.mkdir(parents=True, exist_ok=True)
-                wf = pdir / ("nv%02x-%08x.words" % (chip, gen_units))
-                wf.write_text(words)
-                (pdir / ("nv%02x-%08x.summary" % (chip, gen_units))).write_text(summ)
-                size = report_value(summ, r"^context size\s+(\d+) bytes")
-                same = []
-                for p in progs:
-                    rc3, w3, _ = run([harness, "--chipset", "0x%x" % p[1], "--units", "0x%08x" % p[2], "--ram", ram,
-                                      "--words"])
-                    if rc3 == 0 and w3 == words:
-                        same.append(p[0])
-                say("   %d words, context %s bytes%s; in %s" %
-                    (len(words.split()), size, (", the same words as " + " ".join(same)) if same else
-                     ", unlike every committed program", wf.relative_to(ROOT) if wf.is_relative_to(ROOT) else wf))
+        say("2. units %08x: no context program (the chipset gate refuses first)" % units)
 
     # 3. the images
     prom, c0 = files.get("PROM.ROM"), files.get("C0000.ROM")
@@ -477,11 +441,8 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build):
             say("   report: " + v)
             if "DIFFERENT" in v:
                 notes.append("the image's PCIR ID is not the card's")
-    if a.tools:
-        tools = Path(a.tools) if Path(a.tools).is_absolute() else ROOT / a.tools
-    else:
+    if not a.tools:
         say("   the tools built with the sanitizers into %s" % (build / "asan"))
-        tools = build_tools(build, say)
     # the copy at C0000h is the VBIOS's runtime image: its POST code and data
     # are cut or reused (the 8800 GT's: 52736 of 58880 bytes, 5332 of them
     # changed from 0xb591 on), so its init scripts, the performance table
@@ -560,11 +521,7 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build):
                     notes.append("%s fails with the image" % t)
             say("   %s with the image: %s" % (t, res))
 
-    # 4. the registers decoded by the core on the fake card
-    rc, out, err = run([str(tools / "tools" / "cardinfo" / "regdecode"), str(dest / "REGS.TXT")])
-    if sanitizer_fault(err):
-        faults.append("regdecode: a sanitizer error")
-    dec = dict(re.findall(r"^(\w+) (.*)$", out, re.M))
+    # 4. the registers decoded by the core on the fake card (regdecode's run of step 2)
     say("4. the core on the fake card: chipset %s, VRAM %s MiB, gate %s, crystal %s kHz, core %s shader %s "
         "memory %s kHz" % (dec.get("chipset", "?"), dec.get("vram_mib", "?"), dec.get("gate", "?"),
                            dec.get("crystal_khz", "?"), dec.get("core_khz", "-"), dec.get("shader_khz", "-"),
@@ -600,10 +557,9 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build):
         say("   note: " + n)
     if porting:
         return verdict(say, "needs porting: " + "; ".join(porting), faults)
-    if need_prog:
-        return verdict(say, "needs a context program" + ("" if in_inf else " and its PCI ID"), faults)
     if dec.get("gate") == "refuses":
-        return verdict(say, "needs porting: the driver's card gate refuses the registers", faults)
+        return verdict(say, "needs porting: the driver's card gate refuses the registers" +
+                       (" (%s)" % dec["ctxprog_refused"] if "ctxprog_refused" in dec else ""), faults)
     if not in_inf:
         return verdict(say, "needs its PCI ID", faults)
     return verdict(say, "supported as is", faults)

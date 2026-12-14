@@ -24,8 +24,8 @@
 #   extract-ctxprog.sh --digests  regenerate only the golden digests
 #                                 core/tests/ctxprog/digests.txt
 #   extract-ctxprog.sh --harness  only build $BUILD/ctxprog/harness and print
-#                                 its path (tools/cardinfo/check runs it for
-#                                 a mask no program was generated for)
+#                                 its path (to run nouveau's generator for
+#                                 any input by hand)
 #
 # Environment: HOSTCC (the Makefile passes its $(CC); default gcc), BUILD,
 # ENVYDIS (default ref/envytools/build/envydis/envydis).

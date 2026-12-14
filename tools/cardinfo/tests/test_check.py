@@ -10,9 +10,10 @@ board with a VBIOS image made by the test, no real one. Checked:
   the names, the SHA-256 lines of REPORT.TXT;
 - check's verdicts: the package as it is ("supported as is"), as a folder,
   with another PCI ID ("needs its PCI ID"), with another unit mask as well
-  ("needs a context program and its PCI ID", the harness run into BUILD),
-  with chipset 0x94 ("needs porting"), an integrated chipset and a chip
-  outside the family ("out of scope");
+  ("needs its PCI ID", the core's program for it, the mask not
+  confirmed), with a mask without a TPC ("needs porting", the core
+  refuses its program), with chipset 0x94 ("needs porting"), an
+  integrated chipset and a chip outside the family ("out of scope");
 - hostile packages, each refused with nothing written outside the work
   folder: "..", an absolute path, an entry above 1 MiB, too many entries,
   a link, a missing REPORT.TXT, a file changed after the report.
@@ -141,15 +142,23 @@ def test_verdicts(work, pkg_dir, zpath):
     rc, out, _ = check(work, z)
     expect(verdict(out) == "needs its PCI ID", "another PCI ID: %r\n%s" % (verdict(out), out))
 
-    words = BUILD / "ctxprog-check" / "nv92-030f00bf.words"
-    if words.exists():
-        words.unlink()
+    expect("2. units f30f007f: the core's context program for it: 240 words, context 0x66600 bytes, "
+           "2232 non-zero words" in out and "the mask is confirmed on the GeForce 8800 GT" in out,
+           "the 8800 GT's program from the core:\n" + out)
+
     z = mutate(pkg_dir, work / "mask", regs={0x1540: 0xf30f00bf}, device=0x0614,
                report=[("Units 0x1540 f30f007f", "Units 0x1540 f30f00bf")])
     rc, out, _ = check(work, z)
-    expect(verdict(out) == "needs a context program and its PCI ID", "mask 030f00bf: %r\n%s" % (verdict(out), out))
-    expect(words.exists() and len(words.read_text().split()) > 100, "the harness's words in %s" % words)
-    expect("unlike every committed program" in out, "the new program differs from the committed ones")
+    expect(verdict(out) == "needs its PCI ID", "mask 030f00bf: %r\n%s" % (verdict(out), out))
+    expect("2. units f30f00bf: the core's context program for it: 240 words, context 0x66600 bytes" in out and
+           "the mask is NOT confirmed on a card" in out, "mask 030f00bf's program, not confirmed:\n" + out)
+
+    z = mutate(pkg_dir, work / "notpc", regs={0x1540: 0xf30f0000},
+               report=[("Units 0x1540 f30f007f", "Units 0x1540 f30f0000")])
+    rc, out, _ = check(work, z)
+    v = verdict(out) or ""
+    expect(v.startswith("needs porting: the driver's card gate refuses the registers (no TPC"),
+           "a mask without a TPC: %r\n%s" % (v, out))
 
     z = mutate(pkg_dir, work / "g94", regs={0: 0x094000a1})
     rc, out, _ = check(work, z)

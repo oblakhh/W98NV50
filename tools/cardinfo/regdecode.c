@@ -8,8 +8,8 @@
  * REGS.TXT's "aaaaaa vvvvvvvv" lines are loaded into the fake card, then
  * the core runs what it runs on a real one before it writes anything that
  * matters: nv50_core_open (BOOT0, VRAM), the card gate nv50_core_check
- * (chipset and 0x1540 against the committed context programs, core/gr.c)
- * and nv50_clk_read. One "key value" line each, for check to compare with
+ * (the chipset, then the context program generated for 0x1540 and what
+ * the core refuses of it, core/gr.c) and nv50_clk_read. One "key value" line each, for check to compare with
  * REPORT.TXT: a second decoder that is the driver's own code, not the
  * report's. The file is untrusted: lines that do not parse are counted
  * and skipped. check builds it with the sanitizers.
@@ -95,6 +95,14 @@ int main(int argc, char **argv)
     printf("units %08x\n", units);
     r = nv50_core_check(&c);
     printf("gate %s\n", r == NV50_OK ? "accepts" : "refuses");
+    if (c.ctxgen.prog) {
+        printf("ctxprog_words %u\n", c.ctxgen.len);
+        printf("ctxprog_context %x\n", c.ctxgen.size);
+        printf("ctxprog_values %u\n", c.ctxgen.count);
+        printf("ctxprog_confirmed %s\n", c.ctxgen.confirmed ? c.ctxgen.confirmed : "no");
+    } else if (c.ctxgen.refused) {
+        printf("ctxprog_refused %s\n", c.ctxgen.refused);
+    }
     nv50_clk_read(&c, &k);
     printf("crystal_khz %u\n", k.crystal);
     if (k.flags) {

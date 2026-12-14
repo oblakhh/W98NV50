@@ -27,7 +27,7 @@ part but PCI (section 4).
 | Item | Set by | Where the driver gets it |
 | --- | --- | --- |
 | Engine code paths (FIFO, MMU, BAR, PGRAPH init, display class, clock reading) | the chipset, BOOT0 bits 28:20 | nouveau's chipset table (`nvkm/engine/device/base.c`), ported for 0x92 |
-| Context program | the chipset and the unit mask 0x1540 | one committed program per mask (`core/gr.c` `ctxprogs[]`, [../hw/ctxprog.md](../hw/ctxprog.md) "The programs and how one is chosen") |
+| Context program | the chipset and the unit mask 0x1540 | generated at the card check by the core's port of nouveau's generator, for the live chipset and mask ([../hw/ctxprog.md](../hw/ctxprog.md) "The generator in the core") |
 | POST, memory timings | the board | the VBIOS's init scripts, run by the PC's BIOS before Windows |
 | Outputs, connectors, I2C ports, hotplug lines | the board | the VBIOS's DCB 4.0, connector, I2C and GPIO tables (`core/disp`) |
 | Output scripts at a mode set | the board | the VBIOS's display script table, run by the supervisor |
@@ -44,19 +44,23 @@ Models from pci.ids and nouveau's `device/pci.c`. Shaders and bus width
 are the makers' specifications, 16 shaders a TPC and 64 bits a memory
 partition. The card's 0x1540 decides.
 
+The core generates every board's context program. The column says
+whether its mask is likely a confirmed one ([../hw/ctxprog.md](../hw/ctxprog.md)
+"Confirmed masks").
+
 | ID | Model | TPCs, partitions | Context program | Scope |
 | --- | --- | --- | --- | --- |
-| 0600 | 8800 GTS 512 | 8, 4 | `nv92_tpc8` | yes |
-| 0601, 0605, 0614, 0414 | 9800 GT | 7, 4 | `nv92_tpc7` if TPC 7 is the one off | yes, first |
+| 0600 | 8800 GTS 512 | 8, 4 | the GTS 250's mask, confirmed | yes |
+| 0601, 0605, 0614, 0414 | 9800 GT | 7, 4 | the 8800 GT's mask if TPC 7 is the one off, else a new mask | yes, first |
 | 0602 | 8800 GT (some boards) | 7, 4 | as the 9800 GT | yes |
 | 0607 | GTS 240 (OEM) | 7, 4 | as the 9800 GT | yes |
-| 0612, 0613 | 9800 GTX, 9800 GTX+ | 8, 4 | `nv92_tpc8` | yes |
-| 0606, 060d | 8800 GS | 6, 3 | a new one | yes |
-| 0610 | 9600 GSO (the G92 one) | 6, 3 | a new one | yes |
-| 0603, 0410, 0418 | GT 230 OEM, GT 330, GT 330 OEM | 6 or 7 | the report decides | yes, OEM |
-| 0611, 0615 | 8800 GT, GTS 250 | 7 and 8, 4 | committed | supported |
+| 0612, 0613 | 9800 GTX, 9800 GTX+ | 8, 4 | the GTS 250's mask, confirmed | yes |
+| 0606, 060d | 8800 GS | 6, 3 | a new mask | yes |
+| 0610 | 9600 GSO (the G92 one) | 6, 3 | a new mask | yes |
+| 0603, 0410, 0418 | GT 230 OEM, GT 330, GT 330 OEM | 6 or 7 | the report tells the mask | yes, OEM |
+| 0611, 0615 | 8800 GT, GTS 250 | 7 and 8, 4 | confirmed | supported |
 | 0604, 0619 | 9800 GX2, Quadro FX 4700 X2 | two GPUs | | later: which GPU drives the outputs |
-| 061a, 061b | Quadro FX 3700, VX 200 | | the report decides | low priority |
+| 061a, 061b | Quadro FX 3700, VX 200 | | the report tells the mask | low priority |
 | 0608, 0609, 060a-060c, 060f, 0617, 0618, 061c-061f | mobile and mobile Quadro | | | no: LVDS panels, the VBIOS in the laptop's BIOS |
 
 A "9800 GT" is not always a G92: 10de:0620 is a G94 board of that
@@ -86,8 +90,8 @@ EVGA 8500 GT (10de:0421, 3842:c793) and an XFX GT 240 (10de:0ca3,
 1682:3003). The core has none of them, and the first has a supported
 ID. Fan chips it only finds (`therm/ic.c`) and leaves to Linux's hwmon
 drivers.
-nouveau's G92 code is ported already, and its context program comes
-from the live 0x1540 as ours does per mask. So nouveau has nothing more
+nouveau's G92 code is ported already, its context program generator
+included, and both run on the live 0x1540. So nouveau has nothing more
 to give for the G92 boards, and what it does not know (what NVIDIA's
 driver writes, such as the 8800 GT's PTHERM polarity) it cannot give.
 The board's facts need the board: the package of section 3.
@@ -99,7 +103,9 @@ The board's facts need the board: the package of section 3.
   `f30f00ff`. The 8800 GT's image writes `f30f00ff` under a condition on
   0xc040, and the card reads `f30f007f` (nvbios listings of the three
   images, 2026-12-14). The hardware keeps off what it lacks, so only
-  the card gives the mask.
+  the card gives the mask. The core generates the program for the mask
+  it reads, so a new mask needs no release, and its first run on a card
+  confirms it.
 - **The state after the POST** (PTHERM, the sensor, the fan's duty, the
   ROM shadow bit), VRAM size and type (straps in the scripts), the VBE
   framebuffer's address, the BAR sizes, what is connected, and whether
@@ -111,7 +117,7 @@ The board's facts need the board: the package of section 3.
 | --- | --- | --- |
 | The INF | `drv16/nv50.inf` | Windows binds the driver only to listed IDs |
 | Chipset gate | `core/gr.c` `card_check` | refuses any chipset but 0x92 before the engines are touched |
-| Unit mask | the same | no committed program: nothing written, the log names the masks there are |
+| Unit mask, context program | the same | the program generated for the live mask. A mask without a TPC or a partition, a program over 512 words and a context size out of bounds are refused with nothing written. A mask not confirmed on a card runs, with a warning in the log |
 | Opcodes, budget | `core/bios/init.c` | an unported opcode stops its script loudly, a run stops at 840 opcodes |
 | PTHERM | `core/therm.c` | writes only in the 8800 GT's exact state, logs any other |
 | Fan | `core/therm.c` | drives only a linear PWM fan from the VBIOS, leaves any other alone |
@@ -266,9 +272,9 @@ line each:
 
 1. Checksums, tool version, the state flags of section 3.4, the chip
    from BOOT0 (section 4), the PCI ID against the INF and pci.ids.
-2. The unit mask against `ctxprogs[]`. With no match the harness runs
-   for that mask into `build/`, never committed, and reports the
-   program's words and context size.
+2. The unit mask: the context program the core generates for it on the
+   fake card, its words and context size, and whether the mask is
+   confirmed on a card, or why the core refuses it.
 3. The images: PROM against C0000h, version, PCIR ID, checksum,
    `bios-trace`, `fanctl` and `hpd-state` with `--rom`, `test_bios`,
    `test_clk` and `test_therm` with `NV50_TEST_ROM`, the opcode census,
@@ -279,8 +285,8 @@ line each:
    partitions against the mask, crystal, boot clocks, PTHERM's divider,
    the sensor, the BAR modes, the VBE address against BAR3 + 16 MiB,
    and a diff against the reference report of our nearest card.
-5. A verdict: supported as is, needs its PCI ID, needs a context
-   program and its PCI ID, needs porting (a list), or out of scope.
+5. A verdict: supported as is, needs its PCI ID, needs porting (a
+   list), or out of scope.
 
 ## 4. The other Tesla chips
 
@@ -395,6 +401,31 @@ without Windows 98 support), two-GPU boards until one GPU works.
   the synthetic verdicts, chipset 0x94 "needs porting" among them, and
   the hostile packages. The GTS 250s' reports wait for T2.
 - G1: `clocks --rom` and the DCB listing without a card.
+- C1, but for the start on the GTS 250 (a hands-on item in
+  [../open-points.md](../open-points.md)): `core/grctx_nv50.c` and
+  `core/grctx_nv40.h` are nouveau's `ctxnv50.c` and `ctxnv40.h`, ported
+  mechanically with the chipset, 0x1540 and the RAM type as parameters
+  and `BUG_ON` as an error, and `core/grctx.c` has the confirmed masks
+  and the refusals ([../hw/ctxprog.md](../hw/ctxprog.md) "The generator
+  in the core"). The card check generates for the live mask before the
+  first write and outside the core lock, and keeps the program and the
+  default context's non-zero words (2 KiB and 17856 bytes on the 8800
+  GT). The committed programs are the tests' reference in
+  `core/tests/ctxprog/`. `make test`: the program, the size and the
+  whole default image equal them for `030f00ff` and `030f007f` byte for
+  byte, 71 golden digests over the 14 chipsets match, and both golden
+  trace sets stay byte for byte. `make ctxprog-check` against
+  `ref/linux`: 4262048 inputs over the 14 chipsets, every value of the
+  20 bits that matter on 0x92, 0 differences, 287 s. The tests run clean
+  under `-fsanitize=address,undefined`, and `test_ctxprog` built with
+  Open Watcom prints GCC's digests. `nv50core.vxd` went from 280828 to
+  278420 bytes, `NV50INFO.EXE` from 132774 to 166014. On the 8800 GT
+  (2026-12-14): `make hw-test` passes, and a VM session logs the
+  generated program, 240 words and context 66600 bytes on a confirmed
+  mask, no `[E]` line, `d3dtest` 320 lines, `d3d8test` 356 lines and
+  `gltest` 7502 checks with 0 failures. `check` reads "needs its PCI ID"
+  for T3's package with ID 0614 and mask `f30f00bf`: 240 words, the
+  mask not confirmed.
 
 ## 6. Open questions for the owner
 

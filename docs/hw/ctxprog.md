@@ -107,8 +107,9 @@ core lock (cli in the VxD):
 5. One log line with 0x1540, the mask, the words, the context size and
    whether the mask is confirmed, for example
    `gr: 0x1540 f30f007f (mask 030f007f): context program generated, 240
-   words, context 0x66600 bytes; the mask is confirmed on the GeForce
-   8800 GT`. A mask not confirmed logs it as a warning.
+   words, context 66600 bytes; the mask is confirmed on the GeForce
+   8800 GT` (the size in hex, as the upload's line has it). A mask not
+   confirmed logs it as a warning.
 
 The program and the pairs stay in `c->ctxgen` until `nv50_core_close`.
 A later check that reads the same mask in the generator's bits takes
@@ -452,6 +453,15 @@ suites runs on that context image. nouveau's own upload on this card is
 not traced (an mmiotrace needs root). It is the same generator on the
 same inputs, which the golden trace's comparison with the harness covers
 ("Cross-checks done").
+
+The core's generator on the 8800 GT (2026-12-14): `make hw-test` passes
+in 4 min 26 s, each `nv50tool` start logging the generated program,
+240 words and context 66600 bytes on a confirmed mask. In the VM the
+VxD logs `gr: 0x1540 f30f007f (mask 030f007f): context program
+generated, 240 words, context 66600 bytes; the mask is confirmed on the
+GeForce 8800 GT` and no `[E]` line, and `d3dtest` (320 lines),
+`d3d8test` (356 lines) and `gltest` (7502 checks) end with 0 failures
+and no FAULT line.
 
 Another way to read the code RAM back, untested: 0x400328 is write-only.
 Per envytools `envydis/ctx.c`, with the ctxprog stopped, write the PC

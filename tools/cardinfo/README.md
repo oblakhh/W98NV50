@@ -3,8 +3,7 @@
 A card-information package tells what W98NV50 needs for a graphics card
 we do not have. Its owner runs a program that reads the card and sends
 us the package. Then `check` gives the verdict: supported as is,
-needs its PCI ID, needs a context program, needs porting, or out of
-scope. The plan is [docs/plans/tesla.md](../../docs/plans/tesla.md)
+needs its PCI ID, needs porting, or out of scope. The plan is [docs/plans/tesla.md](../../docs/plans/tesla.md)
 section 3.
 
 Two programs make the package from the same code: `NV50INFO.EXE`
@@ -129,9 +128,12 @@ Then one line per step, its details below it:
 
 1. the checksums, the tool, the switches, the state, the chip from
    BOOT0, the PCI ID against the INF and pci.ids;
-2. the unit mask against the committed context programs. Without a
-   match nouveau's generator runs for that mask and writes the
-   program's words and summary into `build/cardinfo/ctxprog-check/`;
+2. the unit mask: the context program the core generates for it on the
+   fake card loaded with the registers (`regdecode`), its words, its
+   context size and non-zero words, and whether the mask is confirmed
+   on a card ([docs/hw/ctxprog.md](../../docs/hw/ctxprog.md)
+   "Confirmed masks"), or why the core refuses it. A mask that is not
+   confirmed adds a note;
 3. the images: PROM against C0000h, the version, `bios-trace` and its
    opcode census, `dcb`, `fanctl`, `hpd-state` and `clocks` with
    `--rom`, `test_bios`, `test_clk` and `test_therm` with
