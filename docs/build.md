@@ -261,7 +261,10 @@ guide):
   `NVSET.EXE`. `BENCH\` with `DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`,
   `GDIBENCH`, `DISPROBE` (dispprobe in 8.3), `XMMTEST`, `GLPROBE`, `REGPEEK` (`.EXE`) and
   the DOS tools `PCIDUMP`, `VGATEST`, `LFBTEST`, `VBEPACE` (`.EXE`, with
-  `DOS32A.TXT`, see `tools/dos/README.md`). The text files
+  `DOS32A.TXT`, see `tools/dos/README.md`). `CARDINFO\` with the
+  card-information program `NV50INFO.EXE` (`tools/dos/nv50info`), its
+  `README.TXT` for the card's owner (`install/cardinfo.txt`),
+  `DOS32A.TXT`, `LICENSE.TXT` and `NOUVEAU.TXT`. The text files
   `NV50.INF`, `INSTALL.BAT`, `VGAMODE.REG`/`.BAT`, `NV50MODE.REG`/`.BAT`,
   `LOGCOM1.REG`, `LOGAUTO.REG`, `MINIVDD0.REG`, `MINIVDD1.REG`,
   `DOSFLIP0.REG`, `DOSRETR0.REG`, `LFBWC0.REG`, `LFBWC1.REG`, `REMOVE.REG`, `README.TXT`
@@ -276,6 +279,8 @@ guide):
 - `install/out/W98NV50-<version>.zip` (the
   name and the version from `core/include/nv50core/version.h`), the same folder (`zip`,
   else `python3 -m zipfile`).
+- `install/out/NV50INFO-<version>.zip`, the folder `CARDINFO` alone, for
+  the owner of a card the driver does not support yet.
 
 Left out on purpose: `nvinfo` (it loads a second copy of the VxD from its
 own folder), the VM-only test tools, `nv50cpl.reg` (its
@@ -345,8 +350,8 @@ the container, as the runner's user:
 
 with `SOURCE_DATE_EPOCH` set to the commit's time, so the MinGW DLLs
 carry it as their PE time stamp. The kit `install/out/W98NV50-<version>.zip`
-is kept as the run's artifact `w98nv50-kit` (Actions > the run >
-Artifacts). A newer push to the same branch cancels the older run,
+and `install/out/NV50INFO-<version>.zip` are kept as the run's artifact
+`w98nv50-kit` (Actions > the run > Artifacts). A newer push to the same branch cancels the older run,
 except on `main`.
 
 ## Releases
@@ -360,8 +365,8 @@ version" above), that the tag is `v` and that version, and that
 with text in it, which `.github/release-notes.sh X.Y.Z` prints. The
 workflow stops on a mismatch. Then it builds the
 kit as CI does (`make`, `make test`, `make baremetal` in the
-container) and publishes the release "W98NV50 X.Y.Z" with two files,
-`W98NV50-X.Y.Z.zip` and `SHA256SUMS`. Its description is the release
+container) and publishes the release "W98NV50 X.Y.Z" with three files,
+`W98NV50-X.Y.Z.zip`, `NV50INFO-X.Y.Z.zip` and `SHA256SUMS`. Its description is the release
 notes' section followed by a short paragraph on how to install. If the
 release exists already, the workflow replaces its files and leaves its
 text as it is.

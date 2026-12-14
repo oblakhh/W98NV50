@@ -3,7 +3,8 @@
 # CI (docs/build.md "Continuous integration"): builds W98NV50 in its build
 # container on every push to any branch, on pull requests and by hand:
 # make, make test (no hardware), make win98 and make baremetal, and keeps
-# the kit (install/out/W98NV50-<version>.zip) as the artifact
+# the kit (install/out/W98NV50-<version>.zip) and the card-information
+# program alone (install/out/NV50INFO-<version>.zip) as the artifact
 # w98nv50-kit. The build image is docker/Dockerfile (docs/build.md "The
 # build container"). Releases are release.yaml.
 name: CI
@@ -64,5 +65,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: w98nv50-kit
-          path: install/out/W98NV50-*.zip
+          path: |
+            install/out/W98NV50-*.zip
+            install/out/NV50INFO-*.zip
           if-no-files-found: error

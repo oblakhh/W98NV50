@@ -133,7 +133,39 @@ Older and newer cards work differently and are out of scope.
 
 The GeForce GTS 250 and the 8800 GT work today. The other cards with
 a G92 chip (GeForce 8800 GTS 512, 9800 GT, 9800 GTX) are the closest
-to them. What a new card needs:
+to them.
+
+**If you own such a card**, you need to build nothing:
+
+1. Take `NV50INFO-<version>.zip` from the release page (the kit has
+   the same files in `CARDINFO\`) and follow its `README.TXT`: run
+   `NV50INFO` in plain DOS on the PC with the card. It reads the card
+   and writes `NV50INFO.ZIP`.
+2. Open an issue with the template "New graphics card" and attach
+   `NV50INFO.ZIP`.
+
+**We check the package** with `tools/cardinfo/check` and answer in the
+issue with its verdict:
+
+- *supported as is*: the driver knows the card already. Install the
+  kit.
+- *needs its PCI ID*: the driver knows the chip and its shader units,
+  only the card's ID is missing. We add it, and you get a test build.
+- *needs a context program*: the chip has another set of shader units
+  than our cards. We generate its program from nouveau's sources
+  ([docs/hw/ctxprog.md](docs/hw/ctxprog.md)), then you get a test
+  build.
+- *needs porting*: the chip or the board differs in more places, and
+  the verdict lists them. That is work on the card itself, with the
+  steps below.
+- *out of scope*: not a Tesla card, a mobile or integrated chip, or a
+  board with two chips.
+
+What the package holds and how `check` works:
+[tools/cardinfo/README.md](tools/cardinfo/README.md). The plan behind it
+is [docs/plans/tesla.md](docs/plans/tesla.md).
+
+**If you want to do the work on a card yourself**, a new card needs:
 
 1. Its PCI ID in the INF (`drv16/nv50.inf`) and in the core
    (`core/include/nv50core/api.h`).
@@ -147,10 +179,7 @@ to them. What a new card needs:
    its row in the README's table.
 
 [docs/hw/8800gt.md](docs/hw/8800gt.md) shows what the second card took,
-and [docs/hw/basics.md](docs/hw/basics.md) what all cards share. If you
-own a card and cannot do the work yourself, open an issue: a register
-dump and the BIOS image of your card already help.
-How cards we do not own get added: [docs/plans/tesla.md](docs/plans/tesla.md).
+and [docs/hw/basics.md](docs/hw/basics.md) what all cards share.
 
 ## The documents
 

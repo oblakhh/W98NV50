@@ -7,11 +7,18 @@ labels: card
 
 **Card** (maker, model, memory):
 
-**PCI ID** (regedit, `HKEY_LOCAL_MACHINE\Enum\PCI\`, the key that starts
-with `VEN_10DE&DEV_`):
+**NV50INFO.ZIP**: run NV50INFO in plain DOS on the PC with the card and
+attach the `NV50INFO.ZIP` it writes here (drag it into this box). It
+comes as `NV50INFO-<version>.zip` on the release page and in the kit's
+`CARDINFO` folder. Its `README.TXT` says how to run it.
+
+**If NV50INFO does not run**: what it said (a photo of the screen is
+fine), and the card's PCI ID instead (regedit,
+`HKEY_LOCAL_MACHINE\Enum\PCI\`, the key that starts with
+`VEN_10DE&DEV_`):
 
 **Can you test builds on it?** On a real Windows 98 PC, in a Linux PC
 with QEMU, or both:
 
-**Anything you already know** (the chip, a BIOS image, a register dump
-taken under Linux with nouveau):
+**Anything else you know** (the PC, other systems on it, a register
+dump taken under Linux with nouveau):

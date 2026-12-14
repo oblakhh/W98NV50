@@ -177,6 +177,10 @@ All names are short (8.3).
   game meets in a full-screen DOS box: timer ticks and page flips. A
   white band that jumps to the top is a frame from a wrong position.
   `BENCH\DOS32A.TXT` is the license of their DOS extender.
+- `CARDINFO\`: `NV50INFO.EXE` and its `README.TXT`, for a GeForce the
+  driver does not support yet. Run in plain DOS, it collects what we
+  need to add the card, for an issue on GitHub. It reads the card and
+  writes its result beside itself.
 - `README.TXT`: what W98NV50 is, what it needs, the supported cards
   and the short install.
 - `GAMES.TXT`: the tested games and how to report one.
