@@ -23,8 +23,10 @@ A second card and fixes for older games. To update from 0.10.0, follow
   About box and Windows' display settings is the card present.
 - **Motorhead**: the car's shadow no longer shows through the front of
   the car.
-- **Shadows of the Empire demo**: the letters of its font have their
-  right shapes again.
+- **Shadows of the Empire**: the fog in the distance shows, for
+  example in "Escape from Echo Base". DirectX 3 games that fog vertices
+  they transform themselves get their fog the same way. The letters of
+  the demo's font have their right shapes again.
 - **GLQuake** starts with its picture. Before, it showed the desktop
   until Alt+Tab.
 - **New documents**: `GAMES.md` lists every tested game, `SETTINGS.md`

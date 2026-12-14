@@ -635,8 +635,7 @@ selection and the fishing are right, the water judged by eye (the VM,
 
 ### Star Wars: Shadows of the Empire
 
-LucasArts, 1997, the full game from its CD (a data track and 13 audio
-tracks). **Needs**: what the demo below needs, and table fog by w.
+LucasArts, 1997, the full game. **Needs**: what the demo below needs, and table fog by w.
 
 - **No fog in the distance (ours, fixed)**: the level "Escape from
   Echo Base" draws its fog as table fog, FOGTABLEMODE LINEAR from 16 to

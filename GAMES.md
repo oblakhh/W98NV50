@@ -34,7 +34,7 @@ Deus Ex                      | 2000 | DirectX 7, OpenGL   | 0.11.0 | works
 Dink Smallwood               | 1998 | DirectDraw          | 0.10.0 | works
 FIFA 2000                    | 1999 | DirectX 6           | 0.11.0 | works
 FlightGear 0.9.8a            | 2005 | OpenGL 1.1          | 0.10.0 | works
-GLQuake                      | 1997 | OpenGL 1.1          | 0.10.0 | works
+GLQuake                      | 1997 | OpenGL 1.1          | 0.11.0 | works
 Half-Life: Uplink            | 1999 | OpenGL 1.1          | 0.10.0 | works
 IL-2 Sturmovik demo          | 2001 | OpenGL 1.1          | 0.10.0 | works
 Jedi Knight II demo          | 2002 | OpenGL 1.1          | 0.10.0 | works
@@ -50,10 +50,11 @@ Road Rash                    | 1996 | DirectDraw          | 0.11.0 | works
 Sega Bass Fishing            | 1999 | DirectX 6           | 0.10.0 | works
 Serious Sam TFE demo         | 2001 | OpenGL 1.1          | 0.11.0 | works
 Serious Sam TSE demo         | 2002 | OpenGL 1.1          | 0.10.0 | works
+Shadows of the Empire        | 1997 | Direct3D 3          | 0.11.0 | works
 Shadows of the Empire demo   | 1997 | Direct3D 3          | 0.11.0 | works
 Soldier of Fortune II demo   | 2002 | OpenGL 1.1          | 0.10.0 | works
 Star Trek Elite Force demo   | 2000 | OpenGL 1.1          | 0.10.0 | works
-The Neverhood                | 1996 | DirectDraw          | 0.11.0 | works
+The Neverhood                | 1996 | DirectDraw          | 0.10.0 | works
 Thief demo                   | 1998 | DirectX 6           | 0.10.0 | works
 ThinkTanks demo              | 2003 | OpenGL 1.1          | 0.10.0 | works
 Tribes 2                     | 2001 | OpenGL 1.1          | 0.10.0 | works
