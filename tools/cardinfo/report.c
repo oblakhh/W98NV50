@@ -21,8 +21,7 @@
 #include "bios/bios.h"
 #include "hw/nv50_regs.h"
 #include "hw/nv50_regs_extra.h"
-#include "gr_ctxprog_nv92_tpc8.h"
-#include "gr_ctxprog_nv92_tpc7.h"
+#include "grctx.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -68,15 +67,6 @@ static nv_bool is_gt21x(u32 cs) { return cs == 0xa3 || cs == 0xa5 || cs == 0xa8 
 static nv_bool is_mcp(u32 cs) { return cs == 0xaa || cs == 0xac || cs == 0xaf; }
 /* the PNVIO sweep: G84 to G92 (section 3.1) */
 static nv_bool pnvio_sweep(u32 cs) { return cs == 0x84 || cs == 0x86 || cs == 0x92; }
-
-/* The committed context programs (core/gr.c ctxprogs[]: a new one gets a row here too) */
-struct prog { const char *name; u32 chipset, units, mask, len, size; };
-static const struct prog progs[] = {
-    { "nv92_tpc8", NV92_TPC8_CTXPROG_CHIPSET, NV92_TPC8_CTXPROG_UNITS_1540, NV92_TPC8_CTXPROG_UNITS_MASK,
-      NV92_TPC8_CTXPROG_LEN, NV92_TPC8_CTXVALS_SIZE },
-    { "nv92_tpc7", NV92_TPC7_CTXPROG_CHIPSET, NV92_TPC7_CTXPROG_UNITS_1540, NV92_TPC7_CTXPROG_UNITS_MASK,
-      NV92_TPC7_CTXPROG_LEN, NV92_TPC7_CTXVALS_SIZE },
-};
 
 /* drv16/nv50.inf's IDs (api.h) */
 static nv_bool inf_lists(u32 dev)
@@ -980,11 +970,13 @@ static void rep_pci(struct ci *c)
               c->br_ok ? "the bridge's VGA forwarding" : "the card's I/O and memory decode");
 }
 
+static void rep_ctxprog(struct ci *c);
+
 static void rep_chip(struct ci *c)
 {
     struct ci_buf *r = &c->rep;
     const struct chip *ch = chip_find(c->chipset);
-    u32 v, i, now_lo, now_hi;
+    u32 i, now_lo, now_hi;
     nv_bool posted, drv = NV_FALSE;
     sec(r, "Chip");
     ci_printf(r, "BOOT0: %08x, chipset %02x", c->boot0, c->chipset);
@@ -1044,19 +1036,45 @@ static void rep_chip(struct ci *c)
               popcount((c->units >> 24) & 3u));
     ci_printf(r, "0x1544 %08x, 0x1548 %08x, 0x154c %08x: display %s\n", r0(c, 0x1544), r0(c, 0x1548), c->u154c,
               c->chipset == 0x50 || (c->u154c & 4u) ? "present" : "ABSENT");
-    ci_puts(r, "Context program:");
-    v = 0;
-    for (i = 0; i < NV_ARRAY_SIZE(progs); i++)
-        if (progs[i].chipset == c->chipset && !((c->units ^ progs[i].units) & progs[i].mask)) {
-            ci_printf(r, " %s (%08x, mask %08x, %u words, context %u bytes) matches\n", progs[i].name, progs[i].units,
-                      progs[i].mask, progs[i].len, progs[i].size);
-            v = 1;
-        }
-    if (!v) {
-        ci_puts(r, " NONE of the committed programs matches:");
-        for (i = 0; i < NV_ARRAY_SIZE(progs); i++) ci_printf(r, " %s (chipset %02x, %08x)", progs[i].name, progs[i].chipset, progs[i].units);
-        ci_puts(r, "\n");
+    rep_ctxprog(c);
+}
+
+/* The context program the driver's core generates for this chip and
+ * 0x1540 (core/grctx.h, docs/hw/ctxprog.md "The generator in the core"):
+ * the program's words and the context's size, what the core refuses, and
+ * whether a card of ours has run the mask. The program only, no image. */
+static void rep_ctxprog(struct ci *c)
+{
+    static u32 prog[NV50_GRCTX_PROG_MAX];
+    struct ci_buf *r = &c->rep;
+    struct nv50_grctx_dev dev;
+    u32 len = 0, size = 0;
+    const char *why, *card;
+    int e;
+    if (!nv50_grctx_known(c->chipset)) {
+        ci_printf(r, "Context program: NONE: the generator knows no chipset %02x\n", c->chipset);
+        return;
     }
+    dev.chipset = c->chipset;
+    dev.units = c->units;
+    /* the generator reads the RAM type from 0xa0 on, and only GDDR5 matters
+     * (fb/ramnv50.c nv50_ram_ctor: 0x100714 bits 2:0 = 4) */
+    dev.ram_type = is_mcp(c->chipset) ? NV50_GRCTX_RAM_STOLEN :
+                   (c->pmc_enable & PMC_EN_PFB) && (r0(c, 0x100714) & 7u) == 4u ? NV50_GRCTX_RAM_GDDR5 :
+                   NV50_GRCTX_RAM_UNKNOWN;
+    e = nv50_grctx_init(&dev, prog, NV50_GRCTX_PROG_MAX, &len, &size);
+    why = e == NV50_GRCTX_ERR_PROG ? "a program longer than the code RAM's 512 words" :
+          e != NV50_GRCTX_OK ? "the generator failed" : nv50_grctx_refuse(c->units, len, size);
+    if (why) {
+        ci_printf(r, "Context program: REFUSED for 0x1540 %08x: %s (%u words, context 0x%x bytes)\n", c->units, why,
+                  len, size);
+        return;
+    }
+    card = nv50_grctx_confirmed(c->chipset, c->units);
+    ci_printf(r, "Context program: generated for mask %08x (0x1540 %08x), %u words, context 0x%x bytes; ",
+              c->units & nv50_grctx_units_mask(c->chipset), c->units, len, size);
+    if (card) ci_printf(r, "the mask is confirmed on %s\n", card);
+    else ci_puts(r, "the mask is NOT confirmed on a card\n");
 }
 
 static void rep_memory(struct ci *c)

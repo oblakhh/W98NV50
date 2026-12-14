@@ -105,8 +105,9 @@ card (`--rom`).
 ## Generators and checks
 
 Three kinds. **Generators** produce committed files from committed
-inputs (`gen_regs.py` from the rnndb snapshot, `extract-ctxprog.sh` from
-nouveau's verbatim generator, `test_trace` + `mmt2trace.py update` for
+inputs (`gen_regs.py` from the rnndb snapshot, `extract-ctxprog.sh`'s
+reference context programs and digests from nouveau's verbatim
+generator, `test_trace` + `mmt2trace.py update` for
 the golden traces, `gldispatch.py gen` for the GL entry table,
 `nvbios_fixture.py`, `check_imports.py exports`). `make test` proves
 each committed output current. **Toolchain checks** keep the Windows

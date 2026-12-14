@@ -467,7 +467,8 @@ static void test_report(void)
     CHECK(has("BOOT0: 092880a2, chipset 92 (G92"));
     CHECK(has("State: after POST only"));
     CHECK(has("Units 0x1540 f30f007f: TPCs 7 (mask 7f), partitions 4 (mask 0f), MPs per TPC 2"));
-    CHECK(has("Context program: nv92_tpc7 (030f007f, mask 03ff03ff, 240 words"));
+    CHECK(has("Context program: generated for mask 030f007f (0x1540 f30f007f), 240 words, context 0x66600 bytes; "
+              "the mask is confirmed on the GeForce 8800 GT"));
     CHECK(has("VRAM 0x10020c 20000000: 512 MiB"));
     CHECK(has("RAM type 0x100714 00000002: GDDR3"));
     CHECK(has("crystal 27000 kHz"));
@@ -622,7 +623,8 @@ static void test_stop(void)
     backend(&be);
     CHECK(ci_report(&be, 0, &res) == 0);
     CHECK(!res.stopped && res.refused == 0 && bad_reads == 0);
-    CHECK(has("chipset 84 (G84") && has("The driver's chip: no") && has("Context program: NONE"));
+    CHECK(has("chipset 84 (G84") && has("The driver's chip: no") && has("Context program: generated for mask") &&
+          has("the mask is NOT confirmed on a card"));
     CHECK(has("Clocks: chipset 84 is not decoded"));
 }
 

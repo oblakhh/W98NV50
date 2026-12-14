@@ -85,6 +85,9 @@ SHADER_GPU     := $(BUILD)/shader-gpu
 SHADER_GPU_SRC := $(wildcard shader/tests/gpu/*.c) tools/linux/bringup.c tools/gen/d3dasm.c $(wildcard shader/backend/nv50/sim/*.c)
 
 CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/tests/test_*.c))
+# nouveau's programs for the two cards' masks (make gen-ctxprog): test data
+# the core's generator is held to, linked into the core's tests only
+CTXPROG_REF  := $(patsubst %.c,$(BUILD)/%.o,$(wildcard core/tests/ctxprog/*.c))
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
 # tools/cardinfo's portable code on the fake card (built like the core tests; Open Watcom builds it too: watcom-check)
@@ -118,9 +121,9 @@ $(BUILD)/mmio/core/os/sim_os.o: INC += -Itools/simgpu
 
 # Integration tests: the core over simgpu, running nv50tool's bring-up
 # checks (tools/linux/bringup.c). Only when tools/simgpu exists.
-$(BUILD)/core/tests/sim/%: core/tests/sim/%.c tools/linux/bringup.c tools/linux/stress.c tools/linux/bringup.h $(SIM_LIB) $(SIMGPU_LIB) $(PB_OBJ)
+$(BUILD)/core/tests/sim/%: core/tests/sim/%.c tools/linux/bringup.c tools/linux/stress.c tools/linux/bringup.h $(SIM_LIB) $(SIMGPU_LIB) $(PB_OBJ) $(CTXPROG_REF)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Itools/simgpu -Itools/linux $< tools/linux/bringup.c tools/linux/stress.c $(PB_OBJ) $(SIM_LIB) $(SIMGPU_LIB) -o $@
+	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Itools/simgpu -Itools/linux $< tools/linux/bringup.c tools/linux/stress.c $(PB_OBJ) $(CTXPROG_REF) $(SIM_LIB) $(SIMGPU_LIB) -o $@
 
 $(SHADER_LIB): $(SHADER_OBJ)
 	$(AR) rcs $@ $^
@@ -150,15 +153,15 @@ $(GL_GPU): $(GL_GPU_SRC) $(wildcard gl/tests/*.h tools/linux/gl-gpu/*.h) shader/
 
 # Tests link the libraries; test files are self-contained and print "ok" or fail non-zero.
 # Core tests run the MMIO-function build of the core over the fake OS layer.
-$(BUILD)/core/tests/%: core/tests/%.c $(MMIO_LIB) $(FAKE_OS) $(PB_OBJ)
+$(BUILD)/core/tests/%: core/tests/%.c $(MMIO_LIB) $(FAKE_OS) $(PB_OBJ) $(CTXPROG_REF)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Icore/tests $< $(FAKE_OS) $(PB_OBJ) $(MMIO_LIB) -o $@
+	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Icore/tests $< $(FAKE_OS) $(PB_OBJ) $(CTXPROG_REF) $(MMIO_LIB) -o $@
 
 # The context program generator's test (core/tests/test_ctxprog.c) also
 # links pkg.c's SHA-256 for the golden digests.
-$(BUILD)/core/tests/test_ctxprog: core/tests/test_ctxprog.c tools/cardinfo/pkg.c tools/cardinfo/pkg.h $(MMIO_LIB) $(FAKE_OS) $(PB_OBJ)
+$(BUILD)/core/tests/test_ctxprog: core/tests/test_ctxprog.c tools/cardinfo/pkg.c tools/cardinfo/pkg.h $(MMIO_LIB) $(FAKE_OS) $(PB_OBJ) $(CTXPROG_REF)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Icore/tests -Itools/cardinfo $< tools/cardinfo/pkg.c $(FAKE_OS) $(PB_OBJ) $(MMIO_LIB) -o $@
+	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Icore/tests -Itools/cardinfo $< tools/cardinfo/pkg.c $(FAKE_OS) $(PB_OBJ) $(CTXPROG_REF) $(MMIO_LIB) -o $@
 
 # check's second decoder of a package's registers: the core on the fake card
 $(BUILD)/tools/cardinfo/regdecode: tools/cardinfo/regdecode.c $(MMIO_LIB) $(FAKE_OS)
@@ -295,7 +298,8 @@ gen: gen-ctxprog gen-gl
 gen-gl:
 	$(PYTHON) -I tools/gen/gldispatch.py gen gl/gen gl/gen
 
-# NV92 PGRAPH context program from nouveau's ctxnv50.c (docs/hw/ctxprog.md)
+# The reference context programs and golden digests from nouveau's
+# ctxnv50.c, the tests' data (docs/hw/ctxprog.md)
 gen-ctxprog:
 	BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh
 
@@ -316,8 +320,8 @@ gen-stale:
 
 # Rewrite the golden MMIO traces from the current core (core/design.md 10).
 # Review the diff: every changed line is a changed register sequence. The
-# second set is NV92 with 7 TPCs, named like its context program
-# (core/gr_ctxprog_nv92_tpc7.c): the GeForce 8800 GT's BOOT0 and its
+# second set is NV92 with 7 TPCs, named like its reference context program
+# (core/tests/ctxprog/gr_ctxprog_nv92_tpc7.c): the GeForce 8800 GT's BOOT0 and its
 # 0x1540 (TPC 7 fused off), the fake card's VRAM and BARs otherwise.
 TRACE_NV92_TPC7 := NV50_TRACE_DIR=$(BUILD)/traces-nv92-tpc7 NV50_TRACE_BOOT0=092880a2 NV50_TRACE_UNITS=f30f007f
 gen-traces: $(BUILD)/core/tests/test_trace

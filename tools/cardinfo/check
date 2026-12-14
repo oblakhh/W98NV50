@@ -255,9 +255,9 @@ def pci_name(dev, sub):
 
 
 def programs():
-    """The committed context programs: (name, chipset, units, mask)."""
+    """The reference context programs: (name, chipset, units, mask)."""
     out = []
-    for h in sorted((ROOT / "core").glob("gr_ctxprog_nv*_*.h")):
+    for h in sorted((ROOT / "core" / "tests" / "ctxprog").glob("gr_ctxprog_nv*_*.h")):
         t = h.read_text()
         def val(k):
             m = re.search(r"#define \w+_CTXPROG_%s\s+(0x[0-9a-fA-F]+)u?" % k, t)

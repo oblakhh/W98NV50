@@ -29,7 +29,7 @@ files and how you build and test them.
 | `bo.c` | buffer objects in VRAM or pinned system memory, BAR1 mappings, the scanout window |
 | `comptag.c` | the compression tag pool for compressed render targets and Z |
 | `fifo.c` | PFIFO, the run list, IB-mode channels, RAMHT and DMA objects, channel drain and idle tests |
-| `gr.c`, `gr_ctxprog.h`, `gr_ctxprog_nv92_tpc8.c/.h`, `gr_ctxprog_nv92_tpc7.c/.h` | PGRAPH init with nouveau's context program for the card's unit mask (generated, `make gen-ctxprog`, named by chipset and TPC count: NV92 with 8 TPCs, the GTS 250's, and with 7, the 8800 GT's. `gr_ctxprog.h` is what they share), object binding, trap decoding |
+| `gr.c` | the card check (chipset 0x92, the context program generated for the live 0x1540 and what is refused), PGRAPH init with that program, each channel's default context, object binding, trap decoding |
 | `grctx_nv50.c`, `grctx_nv40.h`, `grctx.c`, `grctx.h` | the PGRAPH context program generator: nouveau's `ctxnv50.c` and `ctxnv40.h` ported whole, every chipset, with no hardware access, and what the core makes of its products: the image's non-zero words, the confirmed unit masks, what it refuses (`docs/hw/ctxprog.md` "The generator in the core") |
 | `fence.c` | sequence fences on a per-channel fence page. Every wait has a limit and dumps the hang state |
 | `intr.c` | PMC, the FB fault unit, interrupt dispatch and decoding, the storm guard, hang diagnostics |
@@ -105,7 +105,7 @@ predate the bring-up. What the card confirmed is in `docs/hw/bringup.md`.
 | --- | --- |
 | `tests/test_vram.c`, `test_mmu.c`, `test_bar3.c` | the heap. The VM structures. BAR3's split between instance memory and the VBE framebuffer |
 | `tests/test_fifo.c`, `test_chanown.c`, `test_owner.c` | instance memory, RAMHT, RAMFC, DMA objects, run list, CHAN_DESTROY's bounded wait. The channels and buffers of a destroyed process |
-| `tests/test_ctxprog.c`, `test_trace.c` | the context program generator against nouveau's: the reference programs of the two cards' masks byte for byte and the golden digests in `tests/ctxprog/` (also built with Open Watcom). The bring-up's register sequences against the golden traces in `tests/traces/`, and with the 8800 GT's BOOT0 and unit mask in `tests/traces/nv92-tpc7/` (`make gen-traces` rewrites both, review the diff) |
+| `tests/test_ctxprog.c`, `tests/ctxprog/`, `test_trace.c` | the context program generator against nouveau's: the reference programs of the two cards' masks byte for byte and the golden digests, both made by nouveau's generator (`tests/ctxprog/`, `make gen-ctxprog`, test data only), also built with Open Watcom. The bring-up's register sequences against the golden traces in `tests/traces/`, and with the 8800 GT's BOOT0 and unit mask in `tests/traces/nv92-tpc7/` (`make gen-traces` rewrites both, review the diff) |
 | `tests/test_comptag.c`, `test_msaa.c` | the compression tag pool. The multisampling model against Mesa's nv50 driver |
 | `tests/test_bios.c` | the VBIOS tables and interpreter (`bios/README.md`) |
 | `tests/test_disp.c`, `test_native.c`, `test_cursor.c`, `test_edid.c`, `test_scanout.c` | the display engine (`disp/README.md`) and the VBE path's scanout calls |

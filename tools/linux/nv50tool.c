@@ -139,8 +139,8 @@
  * since phase 1 (docs/hw/bringup.md).
  *
  * --force (anywhere on the command line): init and the tests normally
- * refuse, before writing anything, unless the card is chipset 0x92 with a
- * 0x1540 unit mask the committed context program accepts
+ * refuse, before writing anything, unless the card is chipset 0x92 and the
+ * context program generated for its 0x1540 passes the sanity checks
  * (nv50_core_check). --force logs the mismatch and brings up MC, FB, MMU,
  * BARs and PFIFO anyway; PGRAPH init still refuses.
  * NV50_DEBUG=1 turns on debug logging.

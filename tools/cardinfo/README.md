@@ -45,7 +45,7 @@ Plain ASCII files with 8.3 names in capitals, in this order in the ZIP:
 
 | File | What |
 | --- | --- |
-| `REPORT.TXT` | every decoded fact, for people: the PCI IDs and whether the driver's INF has them, the BARs, the PCIe link, the bridge, the primary VGA, BOOT0 and the chip, the state flags, the units in 0x1540 and the context program that matches them, VRAM and its type, the clocks and the performance levels, PTHERM's divider, the sensor, the display engine's state, the VBIOS images and their tables (DCB outputs, connectors with their hotplug lines, I2C ports, GPIO, external devices, the thermal table and the fan), the switches used, a SHA-256 line per other file, the read count |
+| `REPORT.TXT` | every decoded fact, for people: the PCI IDs and whether the driver's INF has them, the BARs, the PCIe link, the bridge, the primary VGA, BOOT0 and the chip, the state flags, the units in 0x1540 and the context program the core generates for them (words, context size, whether the mask is confirmed), VRAM and its type, the clocks and the performance levels, PTHERM's divider, the sensor, the display engine's state, the VBIOS images and their tables (DCB outputs, connectors with their hotplug lines, I2C ports, GPIO, external devices, the thermal table and the fan), the switches used, a SHA-256 line per other file, the read count |
 | `REGS.TXT` | the registers read, one `aaaaaa vvvvvvvv` line each, grouped by `# range` lines. A `# skipped` line says why a range was left out |
 | `PCI.TXT` | the card's config space (256 bytes) and its bridge's first 64 bytes |
 | `PROM.ROM` | the VBIOS read from PROM, with config 0x50 bit 0 (the ROM shadow) clear: the report clears a set bit for the read (below) |
@@ -172,9 +172,10 @@ backend fills `struct ci_backend`:
 | `wr32(ctx, off, v)`, `pci_wr32(ctx, off, v)` | `wr32` for the switches, `pci_wr32` also for the PROM read | BAR0 and config writes. Leave both NULL for a `/NOPROM` run: then nothing is written, and with the ROM shadow on PROM is not read |
 | `extra_text`, `extra_files`, `n_extra_files` | no | REPORT.TXT's "Backend" section and more files for the package |
 
-The code links with `core/clk.c`, `core/therm.c` and
-`core/bios/tables.c`, which need `os_log`, `os_memset`, `os_lock`,
-`os_unlock` and `os_sleep_us`. `core_os.c` has them for a program that
+The code links with `core/clk.c`, `core/therm.c`,
+`core/bios/tables.c` and the context program generator
+`core/grctx_nv50.c` and `core/grctx.c`, which need `os_log`,
+`os_memset`, `os_lock`, `os_unlock` and `os_sleep_us`. `core_os.c` has them for a program that
 is not the driver. `nv50tool`'s backend is `tools/linux/report_vfio.c`.
 
 **The DOS backend** is `tools/dos/nv50info/nv50info.c` (`NV50INFO.EXE`,

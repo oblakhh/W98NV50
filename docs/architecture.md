@@ -94,7 +94,8 @@ VxD's own side in `vxd/design.md`.
 
 - **Bring-up** follows nouveau's order: the card check, the reset,
   interrupts, the VRAM heap, instance memory, the GPU's virtual memory,
-  PFIFO, PGRAPH with nouveau's generated context program
+  PFIFO, PGRAPH with the context program the core's port of nouveau's
+  generator makes for the card's unit mask
   ([hw/bringup.md](hw/bringup.md), [hw/ctxprog.md](hw/ctxprog.md)).
 - **Memory.** BAR0 is the registers, BAR1 the CPU's window onto VRAM,
   BAR3 the window onto instance memory. The VRAM the VBIOS owns stays
@@ -301,8 +302,8 @@ by number.
 
 1. Diff first, write second. The card's full MMIO state under nouveau
    is in `ref/dumps/`, and every bring-up step is compared with it.
-2. nouveau's generated context program is used verbatim, and its
-   `gr/nv50.c` init sequence in order.
+2. nouveau's context program generator is ported whole and its
+   output used verbatim, and its `gr/nv50.c` init sequence in order.
 3. Every VRAM address the VBIOS may use stays untouched (the first
    256 KB, the last 1 MB).
 4. Channel control areas are 8 KB per channel in BAR0. Each client

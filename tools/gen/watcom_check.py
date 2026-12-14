@@ -437,11 +437,12 @@ RUN_TESTS = {"core/tests/test_logring.c": ["core/logring.c"],
              # the context program generator against nouveau's references and golden digests:
              # the bytes the VxD's compiler makes must be GCC's (docs/hw/ctxprog.md "Cross-checks")
              "core/tests/test_ctxprog.c": ["core/grctx_nv50.c", "core/grctx.c", "tools/cardinfo/pkg.c",
-                                           "core/gr_ctxprog_nv92_tpc8.c", "core/gr_ctxprog_nv92_tpc7.c"],
+                                           "core/tests/ctxprog/gr_ctxprog_nv92_tpc8.c",
+                                           "core/tests/ctxprog/gr_ctxprog_nv92_tpc7.c"],
              # the card-information report over a register table, with the core files it links
              "tools/cardinfo/tests/test_cardinfo.c": ["tools/cardinfo/report.c", "tools/cardinfo/pkg.c",
                                                       "tools/cardinfo/core_os.c", "core/clk.c", "core/therm.c",
-                                                      "core/bios/tables.c"]}
+                                                      "core/bios/tables.c", "core/grctx_nv50.c", "core/grctx.c"]}
 RUN_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-fr", "-zastd=c99", "-bt=linux"]
 # The core's files are compiled as the VxD compiles them, but for its target,
 # its stack calling convention and its library: the same optimisation, enum

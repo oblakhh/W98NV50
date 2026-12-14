@@ -306,8 +306,9 @@ the window can end in the VM's own fault at C000:FFFF (environment.md
 5.7).
 
 `--force` (anywhere on the line): `init` and the tests normally refuse,
-before writing anything, unless the card is chipset 0x92 with a 0x1540
-unit mask the committed context program accepts (`nv50_core_check`).
+before writing anything, unless the card is chipset 0x92 and the context
+program generated for its 0x1540 passes the sanity checks
+(`nv50_core_check`).
 `--force` logs the mismatch and brings up MC, FB, MMU, BARs and PFIFO
 anyway. PGRAPH init still refuses. Use it only for a stated reason and
 record the reason. For `post`, `--force` runs the POST over a POSTed card.

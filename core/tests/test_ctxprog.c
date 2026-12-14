@@ -22,8 +22,8 @@
  * the two confirmed masks' digests: both builds must print the same.
  */
 #include "grctx.h"
-#include "gr_ctxprog_nv92_tpc8.h"
-#include "gr_ctxprog_nv92_tpc7.h"
+#include "ctxprog/gr_ctxprog_nv92_tpc8.h"
+#include "ctxprog/gr_ctxprog_nv92_tpc7.h"
 #include "pkg.h"           /* ci_sha256_hex (tools/cardinfo/pkg.c) */
 #include <stdio.h>
 #include <stdlib.h>

@@ -242,7 +242,20 @@ struct nv50_therm {
     nv_bool settle;             /* a mode changed: log the tick that reaches its target */
 };
 
-struct nv50_ctxprog;            /* gr.c: one committed context program and its unit mask */
+struct nv50_grctx_val;          /* core/grctx.h: one non-zero word of the default context */
+
+/* gr.c: the context program generated at the card check for the live
+ * chipset and 0x1540 (core/grctx.h), kept until nv50_core_close */
+struct nv50_ctxgen {
+    u32 chipset, units;         /* what it was generated for */
+    u32 *prog;                  /* NV50_GRCTX_PROG_MAX words, os_malloc */
+    u32 len;                    /* the program's words */
+    u32 size;                   /* the context's bytes */
+    struct nv50_grctx_val *vals;    /* the default context's non-zero words, ascending offset, os_malloc */
+    u32 count;
+    const char *confirmed;      /* the card the mask is confirmed on, NULL if none */
+    const char *refused;        /* why the last card check refused its program, NULL if it did not */
+};
 
 struct nv50_core {
     struct os_bar_map bar0, bar1, bar3;
@@ -294,7 +307,7 @@ struct nv50_core {
     /* gr.c */
     u32 units;                  /* 0x1540 */
     u32 grctx_size;             /* nv50_gr.size */
-    const struct nv50_ctxprog *ctxprog;   /* the committed program for units, set by nv50_gr_init */
+    struct nv50_ctxgen ctxgen;  /* the generated program and default context for units */
 
     struct nv50_bo *bos;
     u32 next_handle;
@@ -353,7 +366,7 @@ struct nv50_core {
 /* bar.c */
 int  nv50_core_open(struct nv50_core *c);
 void nv50_core_close(struct nv50_core *c);
-int  nv50_core_check(struct nv50_core *c);          /* chipset/0x1540 gate, reads only (gr.c) */
+int  nv50_core_check(struct nv50_core *c);          /* chipset gate and context program, reads only (gr.c) */
 int  nv50_core_init(struct nv50_core *c);           /* full bring-up through gr, gate first */
 void nv50_core_fini(struct nv50_core *c);           /* channels, BOs, VMs, heaps */
 /* the owner leaves without a fini (Windows' shutdown): interrupts unarmed
@@ -488,6 +501,7 @@ struct nv50_chan *nv50_chan_by_inst(struct nv50_core *c, u64 inst);
 
 /* gr.c */
 int  nv50_gr_init(struct nv50_core *c);
+void nv50_gr_close(struct nv50_core *c);            /* frees the generated context program (nv50_core_close) */
 int  nv50_gr_bind_classes(struct nv50_core *c, struct nv50_chan *ch);
 void nv50_gr_unbind(struct nv50_core *c, struct nv50_chan *ch, u32 kick_ms);   /* the context save kick's wait */
 int  nv50_gr_tlb_flush(struct nv50_core *c);

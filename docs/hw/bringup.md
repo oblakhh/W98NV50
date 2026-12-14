@@ -399,7 +399,7 @@ same channels.
 | PBUS, PTIMER init | `nv50_bus_init`, `nv41_timer_init` | not ported | VBIOS state kept. No PBUS/PTIMER users |
 | PNVIO sources | GPIO lines acked. Unsubscribed lines stay masked. No I2C handler on nv50 | GPIO as nouveau, the lines that fired masked. I2C/UNK sources that fire masked in their INTR_EN (rnndb `io/pnvio.xml`) | one stray PNVIO source must not cost the PMC master enable |
 | unhandled PMC sources (VP, BSP, CIPHER, MPEG) | logged, handler "blocked" in software | logged as an error naming the unit, PMC master enable dropped, fences and traps poll | under VFIO a level-triggered source with no handler wedges INTx, and the PMC has no per-source mask |
-| gr init | reads 0x1540 inside | `nv50_core_init` reads it first and refuses (chipset ≠ 0x92 or unit mask ≠ the generated one) before any write at all. `nv50_gr_init` repeats the check before any PGRAPH write | docs/hw/ctxprog.md |
+| gr init | reads 0x1540 inside and runs the generator there, and fills each channel's context with it | `nv50_core_init` reads it first, generates the program and the default context for it and refuses (chipset ≠ 0x92, a mask without a TPC or a partition, a program that fails a sanity check) before any write at all. `nv50_gr_init` repeats the check before any PGRAPH write and uploads the program. Each channel's context gets the default context's non-zero words | docs/hw/ctxprog.md |
 | channel teardown | DRM `nouveau_abi16_chan_fini` → `nouveau_channel_idle` emits a fence and waits, unless the channel was killed | the destroy waits until USER IB_GET = IB_PUT, DMA_GET = DMA_PUT and, while CACHE1 holds the channel, CACHE1 DMA_GET = DMA_PUT (an errored channel: none of it), and PGRAPH not busy, twice 2 ms apart. `nv50_chan_destroy` 10 s with a hang dump on timeout and interrupts serviced from the wait (none for an errored channel), CHAN_DESTROY 200 ms with the lock let go between the polls (PGRAPH alone for an errored channel), then the reclaim ("Channel teardown") | the core does not own the client's pushbuffer, so it cannot emit a fence. A context unbind under running work traps the next channel |
 | locking | per-object mutexes and spinlocks | one recursive core lock (`os_lock`), taken by `nv50_intr` and the core entry points | the handler and the main path share register RMWs (0x2500, 0x2600 + id·4, 0x100c90) and `chans[]` |
 | debug submit | n/a | `nv50_chan_submit` checks every IB entry lies in the channel's pushbuffer, then writes IB_PUT | api.h SUBMIT |
@@ -425,8 +425,8 @@ same channels.
 5. **IB entry bit 63**: `pushbuf/pb.c` never sets it.
 6. **Run list pending (0x32ec bit 8)**: polled as nouveau does, never
    seen set on the card ("PFIFO" above).
-7. **HWUNITS**: `nv92_tpc8_ctxprog_units_ok` masks 0x03ff03ff, the card's
-   `f30f00ff` passes.
+7. **HWUNITS**: the generator reads the bits 0x03ff03ff, and the card's
+   `f30f00ff` is `030f00ff` there, the mask the program was made for.
 8. **Access ending on a DMA object's limit byte**: the limit is inclusive
    on the card ("Notifier limit" above).
 9. **GR_NOTIFY rule** (NOTIFY followed by a subchannel switch or

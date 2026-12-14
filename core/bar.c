@@ -126,6 +126,7 @@ void nv50_core_close(struct nv50_core *c)
     nv50_core_fini(c);
     nv50_native_fini(c);
     nv50_intr_fini(c);
+    nv50_gr_close(c);
     os_bar_unmap(&c->bar3);
     os_bar_unmap(&c->bar1);
     os_bar_unmap(&c->bar0);
@@ -164,9 +165,6 @@ static int nv50_core_init_locked(struct nv50_core *c)
 {
     int r;
 
-    /* ours: chipset and 0x1540 gate before the first write (gr.c) */
-    if ((r = nv50_core_check(c)) != NV50_OK) return r;
-
     /* nvkm_device_init -> nvkm_device_fini(POWEROFF): every subdev's fini
      * ends in nvkm_mc_reset (core/subdev.c nvkm_subdev_fini), reverse
      * layout order, so GR before FIFO (mc/g84.c g84_mc_reset masks). */
@@ -190,6 +188,10 @@ static int nv50_core_init_locked(struct nv50_core *c)
 int nv50_core_init(struct nv50_core *c)
 {
     int r;
+    /* ours: the chipset gate and the context program generated for the
+     * live 0x1540, before the first write (gr.c). Outside the lock (cli in
+     * the VxD): it allocates and runs the generator. */
+    if ((r = nv50_core_check(c)) != NV50_OK) return r;
     os_lock();
     r = nv50_core_init_locked(c);
     os_unlock();
