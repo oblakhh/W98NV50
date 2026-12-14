@@ -2,10 +2,22 @@ NV50INFO: tell W98NV50 about your graphics card
 ===============================================
 
 W98NV50 is a Windows 98 driver for NVIDIA's GeForce 8, 9, 100, 200
-and 300 series cards. It supports a few of them today. If your card is
-not among them, NV50INFO.EXE collects what we need to add it, and you
-send us the result. Your card does not need to work under Windows 98
-for that.
+and 300 series cards. It is confirmed on a few of them today. If your
+card is not among them, this is how it gets on the list:
+
+1. Try the driver with your card: it might just work. The kit's
+   folder TRY offers it for the other cards with the same chip
+   (INSTALL.TXT section 10).
+2. In any case, send us your results in an issue: the file
+   NV50INFO.ZIP that NV50INFO.EXE writes, the driver's log, and what
+   worked and what did not.
+3. If it all works, your card goes on the supported list.
+4. If something does not work yet, we look into it with you, and we
+   may ask for your card's BIOS file.
+
+NV50INFO collects what we need to know about your card. Run it before
+you install the driver, if you can. Your card does not need to work
+under Windows 98 for that.
 
 NV50INFO reads the card. For the copy of the card's BIOS it switches
 one setting of the card off and back on, as Linux does at every start.
@@ -44,7 +56,9 @@ What to send
 
 Open a new issue at https://github.com/oblakhh/W98NV50/issues, choose
 "New graphics card", fill in what you know and attach NV50INFO.ZIP:
-drag it into the text box.
+drag it into the text box. If you tried the driver, attach its log as
+well: Start > Run > C:\W98NV50\NVLOG before you restart, then the
+file C:\NVLOG.TXT. Say what worked and what did not.
 
 The ZIP holds plain text files only. The file REPORT.TXT in the
 folder NV50INFO lists everything in readable form. BIOS.TXT holds what
@@ -58,9 +72,10 @@ unexpected, we may ask you for it in your issue.
 
 We check the ZIP and answer in the issue: whether the driver works
 with your card as it is, needs only your card's ID added, needs more
-work, or cannot support it. If NV50INFO shows a message you do not
-understand, open the issue anyway and copy its last screen into it. A
-photo of the screen is fine.
+work, or cannot support it. If your try went well, your card moves to
+the supported list. If NV50INFO shows a message you do not understand,
+open the issue anyway and copy its last screen into it. A photo of
+the screen is fine.
 
 
 Switches

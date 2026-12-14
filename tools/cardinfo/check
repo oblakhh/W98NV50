@@ -259,6 +259,14 @@ def inf_ids():
     return {int(m, 16) for m in re.findall(r"PCI\\VEN_10DE&DEV_([0-9A-Fa-f]{4})", t)}
 
 
+def try_ids():
+    """The IDs the kit's second INF, TRY\\NV50TRY.INF, offers: the cards core/board.c
+    marks not confirmed (tools/gen/tryinf.py)."""
+    t = (ROOT / "core" / "board.c").read_text(errors="replace")
+    return {int(d, 16) for d, c in re.findall(r'^\s*\{\s*0x([0-9a-fA-F]{4})u?\s*,\s*"[^"]+"\s*,\s*([01])\s*\},', t, re.M)
+            if c == "0"}
+
+
 def pci_name(dev, sub):
     """The device's and the subsystem's names in pci.ids, None where unknown."""
     for p in ("/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids"):
@@ -590,6 +598,7 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build, fmt, bios, 
     sub = (u16(cfg, 0x2c), u16(cfg, 0x2e))
     name, subname = pci_name(device, sub) if vendor == 0x10de else (None, None)
     in_inf = device in inf_ids()
+    in_try = device in try_ids()
     say("1. format %d; checksums: %d files match%s; tool %s; switches %s" %
         (fmt, len(listed), (", %d not listed: %s" % (len(unlisted), " ".join(unlisted))) if unlisted else "", tool,
          switches))
@@ -599,9 +608,11 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build, fmt, bios, 
     say("   BOOT0 %s: %s" % ("%08x" % boot0 if boot0 is not None else "none",
                              "chipset %02x %s" % (chip, CHIPS[chip][0]) if chip in CHIPS else
                              "chipset %02x, not the NV50 family" % chip if chip is not None else "no chip"))
-    say("   PCI %04x:%04x subsystem %04x:%04x: %s%s; %s the driver's INF" %
+    say("   PCI %04x:%04x subsystem %04x:%04x: %s%s; %s" %
         (vendor, device, sub[0], sub[1], name or "not in pci.ids", " (%s)" % subname if subname else "",
-         "in" if in_inf else "NOT in"))
+         "in the driver's INF" if in_inf else
+         "NOT in the driver's INF, offered as not confirmed by TRY\\NV50TRY.INF" if in_try else
+         "NOT in the driver's INFs"))
     if bad:
         j.notes.append("REGS.TXT has %d lines that do not parse" % bad)
 

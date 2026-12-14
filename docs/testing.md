@@ -1644,3 +1644,15 @@ line names the 8800 GT), `gltest basic tex pf` 355 checks, the renderer
 "W98NV50 GeForce 8800 GT (NV92)", no FAULT line. ddtest's first run had
 one failure, its `DDFLIP_WAIT` check at 34.9 flips a second for 60, and
 the two runs after it none.
+
+The second INF, `TRY\NV50TRY.INF`, in the reference VM (2026-12-14),
+from a kit built for the test with the 8800 GT marked not confirmed in
+`core/board.c` and its line taken out of `nv50.inf`. The driver removed
+as TROUBLESHOOTING.md "Removing the driver by hand" says, Have Disk at
+`C:\W98NV50\TRY` offers "NVIDIA GeForce 8800 GT (W98NV50, not
+confirmed)" and copies the files from `C:\W98NV50` without a question.
+Device Manager and the GeForce tab name the card "(not confirmed)", the
+log's `card:` line is the `[W]` one with the issues address, the start
+is native and `D3DTEST` from the kit's `BENCH` gives 320 lines, 0
+failures. Removed the same way, the main INF installs again and the log
+says "a confirmed card".

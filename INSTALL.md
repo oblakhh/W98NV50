@@ -89,9 +89,11 @@ like to do: choose "Specify the location of the driver (Advanced)" and
 Next, and the next page offers "Display a list of all the drivers in a
 specific location".
 
-If the model is not offered, your card may have another, not yet supported
-PCI ID. Please report the ID of your card. You find it with regedit under 
-`HKEY_LOCAL_MACHINE\Enum\PCI\`, the key that starts with `VEN_10DE&DEV_`.
+If the model is not offered, your card has another PCI ID than the
+supported cards. You find it with regedit under
+`HKEY_LOCAL_MACHINE\Enum\PCI\`, the key that starts with
+`VEN_10DE&DEV_`. Section 10 says which other cards the kit's second INF
+offers and how you try one.
 
 ## 5. The first start
 
@@ -144,6 +146,9 @@ back to the standard VGA driver for good and how to remove W98NV50.
 All names are short (8.3).
 
 - `NV50.INF`: the driver's INF, for Display Properties.
+- `TRY\NV50TRY.INF`: the second INF, for the cards the driver is not
+  confirmed on yet (section 10). It installs the same files from this
+  folder.
 - `NV50.DRV`, `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL`,
   `NV50GL.DLL`: the driver. The display driver, the part that owns the
   card (it loads at boot), DirectDraw and Direct3D, the GeForce tab,
@@ -195,3 +200,87 @@ All names are short (8.3).
 - `NOUVEAU.TXT`: the copyright notices and MIT licenses of nouveau, the
   Linux driver whose code `NV50CORE.VXD` contains.
 - `VERSION.TXT`: which version and build this is.
+
+## 10. A card that is not on the list
+
+W98NV50 is confirmed on the cards in `README.md` "Supported cards".
+Other GeForce cards with the same chip, the G92, are likely to work
+too, but nobody has run the driver on them yet. For these the kit has
+a second INF in its own folder, `C:\W98NV50\TRY\NV50TRY.INF`. Trying
+it is your choice, and whatever happens, your report helps: it is how
+a card gets on the list.
+
+`NV50TRY.INF` offers the driver for these cards (the PCI IDs as
+section 4 says how to find them):
+
+- GeForce 8800 GTS 512: `10DE:0600`
+- GeForce 9800 GT: `10DE:0601`, `10DE:0605`, `10DE:0614`, `10DE:0414`
+- GeForce 8800 GT on another ID than the tested one: `10DE:0602`
+- GeForce GT 230: `10DE:0603`
+- GeForce 8800 GS: `10DE:0606`, `10DE:060D`
+- GeForce GTS 240: `10DE:0607`
+- GeForce 9600 GSO: `10DE:0610`
+- GeForce 9800 GTX and 9800 GTX+: `10DE:0612`, `10DE:0613`
+- GeForce GT 330: `10DE:0410`, `10DE:0418`
+
+"Not confirmed" means that the driver knows the chip but has not run
+on that card. Each card maker builds its own board around the chip:
+the fan, the outputs, the amount of memory and the card's BIOS differ.
+The driver reads all of that from the card. If it meets something it
+does not know, it says so in its log. When Windows starts, the driver
+checks the card and refuses one it cannot drive, before it changes
+anything on it. Windows then comes up on its own VGA driver or without
+acceleration (`TROUBLESHOOTING.md` "A card that is not confirmed").
+
+### Before you try
+
+1. Section 1: make an image of your disk.
+2. Run NV50INFO from the kit's `CARDINFO` folder in plain DOS, before
+   you install the driver. Its `README.TXT` says how. It writes
+   `NV50INFO.ZIP`, which you send with your report.
+
+### Installing
+
+Section 4, with one change: at **Have Disk...** type
+`C:\W98NV50\TRY`. The model list then names your card with "not
+confirmed", for example **"NVIDIA GeForce 9800 GT (W98NV50, not
+confirmed)"**. The rest is the same.
+
+### What to watch
+
+1. **The fan and the temperature first.** Open the GeForce tab
+   (Display Properties > Settings > Advanced... > **GeForce**). Its Fan
+   group shows the card's temperature. Watch it at the desktop for a
+   few minutes, then during a game. If the temperature keeps rising
+   and the fan does not get faster, or you cannot hear the fan at all,
+   stop and go back to the standard VGA driver (below).
+2. **A picture on every output you use**: both screens if you have
+   two, and a full-screen DOS box (Alt+Enter in an MS-DOS Prompt
+   window).
+3. **A game or two** (`GAMES.md`), and if you like the test programs
+   in `BENCH` (`D3DTEST`, `D3D8TEST`, `GLTEST`).
+
+The About group on the GeForce tab names your card with "(not
+confirmed)", and the first lines of the driver's log say the same.
+
+### Going back
+
+`TROUBLESHOOTING.md` "Going back to the standard VGA driver". If
+Windows does not start far enough, section 8 above has the way through
+Safe mode.
+
+### What to send us, in any case
+
+Open an issue at https://github.com/oblakhh/W98NV50/issues/new/choose
+and choose "New graphics card". Attach:
+
+- `NV50INFO.ZIP` from NV50INFO in plain DOS (above),
+- the driver's log: Start > Run > `C:\W98NV50\NVLOG` before you
+  restart, then `C:\NVLOG.TXT` (section 6),
+- and say what worked and what did not: the desktop, each screen, the
+  fan and the temperature, the games.
+
+If it all works, your card moves to the supported list, and the next
+kit installs on it with `NV50.INF`. If something does not work yet, we
+look into it with you, and we may ask for your card's BIOS file from
+the folder `NV50INFO\FIRMWARE` that NV50INFO wrote.

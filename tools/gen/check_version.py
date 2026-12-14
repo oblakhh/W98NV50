@@ -24,10 +24,18 @@ folder carry the name too and are not checked.
 The cards: every PCI ID in the INF's [Models] has its model name in
 [Strings], and README.md's "Supported cards" table names each ID
 (10DE:xxxx), so the README lists the cards the INF installs on.
+core/board.c's table marks exactly those IDs confirmed, and the INF's
+model names are the table's ("NVIDIA <name> (W98NV50)"). The kit's
+second INF, TRY\\NV50TRY.INF (tools/gen/tryinf.py makes it from the main
+INF and the table), offers the cards the table marks not confirmed: its
+IDs are not in the main INF, each has its name in the table, INSTALL.md
+section 10 lists each ID, and the two INFs differ only in the comment at
+the top, [Models], the model strings and [SourceDisksFiles]'s folder.
 
 Usage: python3 -I tools/gen/check_version.py [repository root]
 Prints the version; exits non-zero on a mismatch.
 """
+import importlib.util
 import re
 import sys
 from pathlib import Path
@@ -89,6 +97,8 @@ def main():
         if dev not in readme:
             errors.append(f"README.md: the INF installs on {dev}, the Supported cards table does not name it")
 
+    errors += check_boards(root, inf, models)
+
     ver = "%d.%d.%d" % tuple(nums[:3])
     for doc in DOCS:
         head = (root / doc).read_text(errors="replace").splitlines()[:12]
@@ -102,8 +112,88 @@ def main():
         print("check_version: " + e)
     if errors:
         return 1
-    print(f"== {name} {ver}: version.h, the INF, the version resources, the release notes and the README's cards agree")
+    print(f"== {name} {ver}: version.h, the INF, the version resources, the release notes, the README's cards, "
+          "core/board.c and the second INF agree")
     return 0
+
+
+def check_boards(root, inf, models):
+    """core/board.c, the main INF and the second INF agree (the docstring)."""
+    errors = []
+    spec = importlib.util.spec_from_file_location("tryinf", Path(__file__).resolve().parent / "tryinf.py")
+    tryinf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tryinf)
+    table = tryinf.boards(root)
+    if not table:
+        return ["core/board.c: no { 0xNNNNu, \"name\", 0|1 }, line in the table"]
+    by_id = {dev: (name, conf) for dev, name, conf in table}
+    if len(by_id) != len(table):
+        errors.append("core/board.c: a device ID twice in the table")
+    strings = dict(re.findall(r'^([\w.]+)\s*=\s*"([^"]*)"', inf, re.M))
+    main_ids = set()
+    for key, pci in models:
+        dev = pci[-4:].upper()
+        main_ids.add(dev)
+        if dev not in by_id:
+            errors.append(f"core/board.c: the INF installs on 10DE:{dev}, the table does not name it")
+            continue
+        name, conf = by_id[dev]
+        if not conf:
+            errors.append(f"core/board.c: the INF installs on 10DE:{dev}, the table marks it not confirmed")
+        want = f"NVIDIA {name} (W98NV50)"
+        if key in strings and strings[key] != want:
+            errors.append(f"drv16/nv50.inf: {key} is \"{strings[key]}\", core/board.c's name makes \"{want}\"")
+    for dev, (name, conf) in by_id.items():
+        if conf and dev not in main_ids:
+            errors.append(f"drv16/nv50.inf: core/board.c marks 10DE:{dev} ({name}) confirmed, the INF does not list it")
+
+    try:
+        text = tryinf.generate(root)
+    except SystemExit as e:
+        return errors + [str(e)]
+    secs = tryinf.sections(text)
+    try_ids = [dev for name, lines in secs if name == "Models" for _k, dev in tryinf.models(lines)]
+    if not try_ids:
+        errors.append(f"{tryinf.NAME}: no card in [Models]")
+    install_md = root / "INSTALL.md"
+    install = install_md.read_text(errors="replace")
+    m = re.search(r"^## 10\. .*?(?=^## |\Z)", install, re.M | re.S)
+    sec10 = m.group(0).upper() if m else ""
+    if not m:
+        errors.append("INSTALL.md: no section 10, which lists the second INF's cards")
+    for dev in try_ids:
+        if dev in main_ids:
+            errors.append(f"{tryinf.NAME}: 10DE:{dev} is in drv16/nv50.inf too")
+        if dev not in by_id or by_id[dev][1]:
+            errors.append(f"{tryinf.NAME}: 10DE:{dev} is not a card core/board.c marks not confirmed")
+        if m and "10DE:" + dev not in sec10:
+            errors.append(f"INSTALL.md: section 10 does not list 10DE:{dev}, which {tryinf.NAME} offers")
+
+    # the second INF is the main one but for its top comment, [Models], the
+    # model strings and [SourceDisksFiles]'s folder
+    def strip(sections, keys):
+        out = []
+        for name, lines in sections:
+            if name is None or name == "Models":
+                continue
+            body = []
+            for l in lines:
+                if name == "Strings" and l.split("=", 1)[0].strip() in keys:
+                    continue
+                if name == "SourceDisksFiles":
+                    l = re.sub(r",\s*" + re.escape(tryinf.SUBDIR) + r"\s*$", "", l)
+                body.append(l.rstrip())
+            while body and not body[-1]:
+                body.pop()
+            out.append((name, body))
+        return out
+    main_secs = tryinf.sections(inf)
+    try_keys = {k for name, lines in secs if name == "Models" for k, _d in tryinf.models(lines)}
+    main_keys = {k for k, _p in models}
+    if strip(main_secs, main_keys) != strip(secs, try_keys):
+        errors.append(f"{tryinf.NAME}: it differs from drv16/nv50.inf in more than the top comment, [Models], "
+                      "the model strings and [SourceDisksFiles]'s folder (tools/gen/tryinf.py)")
+    return errors
 
 
 if __name__ == "__main__":

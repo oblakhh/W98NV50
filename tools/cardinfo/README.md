@@ -177,7 +177,9 @@ DIR` takes the tools in DIR as they are).
 Then one line per step, its details below it:
 
 1. the checksums, the tool, the switches, the state, the chip from
-   BOOT0, the PCI ID against the INF and pci.ids;
+   BOOT0, the PCI ID against the INF, the kit's second INF
+   (`TRY\NV50TRY.INF`, the cards `core/board.c` marks not confirmed)
+   and pci.ids;
 2. the unit mask: the context program the core generates for it on the
    fake card loaded with the registers (`regdecode`), its words, its
    context size and non-zero words, and whether the mask is confirmed

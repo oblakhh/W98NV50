@@ -191,6 +191,8 @@ def test_verdicts(work, pkg_dir, zpath):
     z = mutate(pkg_dir, work / "id", device=0x0614)
     rc, out, _ = check(work, z)
     expect(verdict(out) == "needs its PCI ID", "another PCI ID: %r\n%s" % (verdict(out), out))
+    expect("NOT in the driver's INF, offered as not confirmed by TRY\\NV50TRY.INF" in out,
+           "0614 is the second INF's (core/board.c):\n" + out)
 
     expect("2. units f30f007f: the core's context program for it: 240 words, context 0x66600 bytes, "
            "2232 non-zero words" in out and "the mask is confirmed on the GeForce 8800 GT" in out,

@@ -52,7 +52,8 @@ static u64 read_vram_size(struct nv50_core *c)
 }
 
 /* Ours: the card by its PCI ID (board.c), one line. On a card the
- * driver is not confirmed on it is loud and says where to report. */
+ * driver is not confirmed on it is loud and says where to report
+ * (INSTALL.md section 10). */
 static void card_line(const struct nv50_core *c)
 {
     char buf[40];

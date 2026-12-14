@@ -5,8 +5,17 @@
  * The table holds every G92 board docs/plans/tesla.md 1.2 takes in
  * scope: desktop GeForce cards with one GPU. A confirmed card is one the
  * driver has run on as CONTRIBUTING.md "Add a graphics card" asks, and
- * the INF, drv16/nv50.inf, installs on exactly those (the root
- * README.md's table of supported cards lists them).
+ * the main INF, drv16/nv50.inf, installs on exactly those (the root
+ * README.md's table of supported cards lists them). The others are
+ * offered by the kit's second INF, TRY\NV50TRY.INF, which
+ * tools/gen/tryinf.py makes from drv16/nv50.inf and this table when the
+ * kit is built (INSTALL.md section 10 lists them for users).
+ * tools/gen/check_version.py keeps the table, both INFs and the
+ * documents in step. A card that gets confirmed moves: its last field
+ * here becomes 1 and its two lines go into drv16/nv50.inf.
+ *
+ * One entry a line, in this form: tryinf.py and check_version.py read
+ * the table from this file.
  */
 #include "board.h"
 

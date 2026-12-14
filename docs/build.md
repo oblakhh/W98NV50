@@ -264,7 +264,12 @@ guide):
   `DOS32A.TXT`, see `tools/dos/README.md`). `CARDINFO\` with the
   card-information program `NV50INFO.EXE` (`tools/dos/nv50info`), its
   `README.TXT` for the card's owner (`install/cardinfo.txt`),
-  `DOS32A.TXT`, `LICENSE.TXT` and `NOUVEAU.TXT`. The text files
+  `DOS32A.TXT`, `LICENSE.TXT` and `NOUVEAU.TXT`. `TRY\` with
+  `NV50TRY.INF`, the second INF for the G92 cards the driver is not
+  confirmed on (INSTALL.md section 10): `tools/gen/tryinf.py` writes it
+  from `drv16/nv50.inf` and the boards of `core/board.c` at every kit
+  build, and `tools/gen/check_version.py` (`make test`) keeps the two
+  in step. The text files
   `NV50.INF`, `INSTALL.BAT`, `VGAMODE.REG`/`.BAT`, `NV50MODE.REG`/`.BAT`,
   `LOGCOM1.REG`, `LOGAUTO.REG`, `MINIVDD0.REG`, `MINIVDD1.REG`,
   `DOSFLIP0.REG`, `DOSRETR0.REG`, `LFBWC0.REG`, `LFBWC1.REG`, `REMOVE.REG`, `README.TXT`
@@ -276,6 +281,8 @@ guide):
   (core/LICENSE.nouveau, the notices of the nouveau code in `NV50CORE.VXD`) with CR LF line ends, and
   `VERSION.TXT` (the release version, build time, `git rev-parse --short
   HEAD`, "with uncommitted changes" when the tree is dirty).
+  The script refuses a kit with a path that is not 8.3 in capitals, or
+  an `.INF`, `.REG` or `.BAT` file with a byte outside ASCII.
 - `install/out/W98NV50-<version>.zip` (the
   name and the version from `core/include/nv50core/version.h`), the same folder (`zip`,
   else `python3 -m zipfile`).

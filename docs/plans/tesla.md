@@ -11,8 +11,7 @@ the host tools run on the three VBIOS images we own (2026-12-14).
 
 **In short.** nouveau describes the chips, not the boards: a board's
 facts come from its VBIOS and a few registers (section 1.4). The tool
-that collects them is a 32-bit DOS program first, a Linux binary
-second, a Windows XP program on demand (section 3.4). The 9800 GT is a
+that collects them is a 32-bit DOS program (section 3.4). The 9800 GT is a
 G92 with 7 TPCs. Step C1 puts nouveau's context-program generator into
 the core, which then generates the program for the card's own unit mask
 at start, as nouveau does: a board with a new mask needs a run on a
@@ -35,7 +34,7 @@ part but PCI (section 4).
 | Fan and thermal | the board | the VBIOS's thermal, fan, GPIO and external-device tables, PTHERM as the scripts left it (`core/therm.c`) |
 | VRAM size, type, partitions | the board | 0x10020c, 0x100714, 0x1540 bits 23:16 (`core/bar.c`) |
 | Crystal, ramcfg | the board | the strap 0x101000 |
-| PCI ID, subsystem, name | the board | config space, `drv16/nv50.inf`, `NV50_BOARD_NAME` in `core/include/nv50core/api.h` |
+| PCI ID, subsystem, name | the board | config space, `drv16/nv50.inf` and the kit's second INF, the names in `core/board.c` |
 | BAR sizes, the VBE framebuffer's address | the chip and the VBIOS | config space, VBE 4F01h. BAR3 + 16 MiB on the G92 ([../hw/basics.md](../hw/basics.md) "PCI resources") |
 
 ### 1.2 The G92 PCI IDs
@@ -115,24 +114,28 @@ The board's facts need the board: the package of section 3.
 
 | Guard | Where | On an unknown board |
 | --- | --- | --- |
-| The INF | `drv16/nv50.inf` | Windows binds the driver only to listed IDs |
-| Chipset gate | `core/gr.c` `card_check` | refuses any chipset but 0x92 before the engines are touched |
-| Unit mask, context program | the same | the program generated for the live mask. A mask without a TPC or a partition, a program over 512 words and a context size out of bounds are refused with nothing written. A mask not confirmed on a card runs, with a warning in the log |
+| The INFs | `drv16/nv50.inf`, the kit's `TRY\NV50TRY.INF` (`tools/gen/tryinf.py`) | Windows binds the driver only to listed IDs. The main INF lists the confirmed cards. The second one lists the other IDs of section 1.2 in scope, sits in its own folder and is chosen by hand ([../../INSTALL.md](../../INSTALL.md) section 10) |
+| Names | `core/board.c` | each ID of section 1.2 in scope has its name, marked confirmed or not, and an ID without one is named by its chip. On a card not confirmed the open logs a `[W]` line with the issue tracker's address |
+| Chipset gate | `core/bar.c` `nv50_core_open`, `core/gr.c` `card_check` | the open refuses any chipset but 0x92 after reading BOOT0 and before its first write: nothing is written, GET_INFO answers "no device", nv50.drv's DriverInit fails and Windows runs its VGA driver. `nv50_core_open_any` (`nv50tool --force`, the card-information tools) opens any chip, and the card check refuses it before the engines are touched |
+| Unit mask, context program | `core/gr.c` `card_check` | the program generated for the live mask. A mask without a TPC or a partition, a program over 512 words and a context size out of bounds are refused with nothing written: the engines' first init fails and nv50.drv runs on the VBIOS's VBE modes. A mask not confirmed on a card runs, with a warning in the log |
 | Opcodes, budget | `core/bios/init.c` | an unported opcode stops its script loudly, a run stops at 840 opcodes |
 | PTHERM | `core/therm.c` | writes only in the 8800 GT's exact state, logs any other |
 | Fan | `core/therm.c` | drives only a linear PWM fan from the VBIOS, leaves any other alone |
 | Loud waits, VBIOS-owned VRAM | rules 7 and 6 | a hang logs PGRAPH and PFIFO first |
 
-The gaps: `nv50_core_open` writes PMC_INTR_EN and the BAR1/BAR3 modes
-before the gate (`core/bar.c`), nouveau's own first writes. What
-Windows shows when the core refuses is unknown: that path has run on
-Linux only. `NV50_BOARD_NAME` calls every ID but 0611 "GeForce GTS
-250". Not ported: the DCB fixups, DisplayPort, HDMI infoframes. VRAM
+What Windows shows on a refused card is in
+[../../TROUBLESHOOTING.md](../../TROUBLESHOOTING.md) "A card that is
+not confirmed", seen in the reference VM with the test switch
+`RefuseCardTest` (section 5, G1).
+
+The fan starts at the open, before the card check, so a G92 board the
+check refuses still has a linear PWM fan from its VBIOS driven. The
+gaps: not ported: the DCB fixups, DisplayPort, HDMI infoframes. VRAM
 above 1 GiB never ran. A fan the VBIOS runs in a mode the driver does
-not drive stays at its POST duty, at boot clocks. So an untested G92
-ID risks a start that fails more than a harmful write. The roadmap's
-"done means" stays: an ID enters the INF after its report and a run on
-the card.
+not drive stays at its POST duty, at boot clocks. So an untested G92 ID
+risks a start that fails more than a harmful write. An ID enters the
+main INF when a run confirms it (CONTRIBUTING.md "Add a graphics
+card").
 
 ## 2. Evidence without the card
 
@@ -245,35 +248,31 @@ nouveau is bound.
 - **PFIFO, PGRAPH, PCOUNTER, GT21x's PDAEMON**: nothing about the board.
   No read-to-clear register is known: interrupt status clears by writes.
 
-### 3.4 Three ways to produce it
+### 3.4 How it is produced
 
-| | (a) 32-bit DOS program | (b) Windows XP program | (c) Linux binary |
-| --- | --- | --- | --- |
-| Runs from | Windows 98's "Command prompt only" or "Restart in MS-DOS mode", a boot disk, a FreeDOS stick | XP as administrator | any live system, as root |
-| The card's state | as the PC's BIOS left it after the POST: what W98NV50 meets | the vendor driver's clocks, PTHERM, fan and display | nouveau's, or the POST's when booted with `nomodeset` |
-| Reads | config space, BAR0 (DPMI 0800h), C0000h, VBE | BARs from SetupAPI, BAR0 and C0000h through `\Device\PhysicalMemory`. No config space and no ports without a kernel driver | `config`, `resource`, `resource0`, `rom`, debugfs |
-| Builds on | Open Watcom and DOS/32A, as `tools/dos/lfbtest`. The portable core compiles with Watcom | MinGW | gcc, static |
-| Effort | 2-4 agent days with the shared report code | 3-5 days, more with a kernel helper | 1 day on top of (a)'s report code |
-| Test here | the VM booted into DOS with the 8800 GT, the test PC with the GTS 250 | nothing: no XP machine | the host's 8800 GT, under nouveau and unbound |
-| Risk | reads a whitelist, and clears the ROM shadow for the PROM read and puts it back | the driver's state, racing its accesses | Secure Boot's lockdown refuses `resource0` |
+A 32-bit DOS program, `NV50INFO.EXE` (Open Watcom and DOS/32A, as
+`tools/dos/lfbtest`), makes the package. It runs from Windows 98's
+"Command prompt only" or "Restart in MS-DOS mode", a boot disk or a
+FreeDOS stick, which also serves a PC with Windows XP or any other
+system: the G92 images seen are legacy x86 only, so a PC that POSTs
+the card has the CSM that boots DOS.
 
-**Recommendation: the lead's order holds, with three refinements.**
+- It reads the state our driver meets, as the PC's BIOS left it after
+  the POST, with no other driver on the card. Under a vendor driver the
+  clocks, PTHERM, the fan and the display are that driver's, and its
+  accesses race the tool's. So the program refuses a Windows DOS box
+  (INT 2Fh 1600h) and flags a state after Windows (PMC_ENABLE, 0x1708,
+  0x170c, 0x610200).
+- It reads config space through the PCI BIOS, BAR0 through DPMI 0800h,
+  C0000h and VBE. It reads a whitelist, and clears the ROM shadow for
+  the PROM read and puts it back.
+- It writes `NV50INFO\` beside itself and a stored ZIP of it.
+- The report code is shared with `nv50tool report` over VFIO, which
+  gives a reference report of each of our cards. It does not call
+  `nv50_core_open`, `nv50_bios_load_prom` or therm's ROM reader (they
+  write), but a read-only attach that maps BAR0.
 
-- (a) first. It reads the state our driver meets, with no other driver
-  on the card, and its audience has DOS with Windows 98. A FreeDOS
-  stick is idea 2's "boot from USB, the report written back to the
-  stick": the G92 images seen are legacy x86 only, so a PC that POSTs
-  the card has the CSM that boots it. It refuses a Windows DOS box (INT
-  2Fh 1600h), flags a state after Windows (PMC_ENABLE, 0x1708, 0x170c,
-  0x610200) and writes `NV50INFO\` beside itself and a stored ZIP of it.
-- Build the report code first, as `nv50tool report` over VFIO: testable
-  at once, and a reference report of each of our cards. It must not
-  call `nv50_core_open` (it writes), `nv50_bios_load_prom` or therm's
-  ROM reader (they write the shadow bit), but a read-only attach that
-  maps BAR0. The VBIOS parsers and `nv50_clk_read` only read.
-- (c) second, a second OS backend for the same code. (b) only on demand:
-  without a kernel helper it reads no config space, and it reports
-  NVIDIA's driver's state, not the POST's.
+A Windows XP program and a Linux binary are not planned.
 
 ### 3.5 The host side
 
@@ -330,15 +329,16 @@ memory or engine path.
 | 0xaa MCP77/78, 0xac MCP79/7A | GeForce 8200, 9300, 9400 IGPs, ION | integrated: VRAM is stolen system memory, no PROM (the VBIOS sits in the board's BIOS), mcp77 clocks and MMU, display 0x887d | out of scope |
 | 0xaf MCP89 | GeForce 320M (Apple) | integrated, 3D 0x8697, display 0x857d | out of scope |
 
-**What in our code assumes the G92**: `core/gr.c` (the chipset gate,
-one mask column, trap registers below 0xa0, zcull `0x800`),
+**What in our code assumes the G92**: `core/bar.c` and `core/gr.c`
+(the chipset gate, one mask column, trap registers below 0xa0, zcull
+`0x800`),
 `core/clk.c` (0x92 only), `core/therm.c` (PWM clock below 0x94, the
 PTHERM guard 0x84-0x93), `core/disp/` (2 SORs, the G84 class methods,
 bit-banged I2C only), `core/bios/tables.c` (PLL map below 0xa3),
 `core/intr.c` (PFIFO decoding below 0xa3), `pushbuf/nv50_classes.h`
 (3D class 0x8297), `pushbuf/g3d.h` (TLS and stack for 8 TPCs of 2
-MPs), `shader/backend/nv50/sim/sim.c` (the G80 saturate rule), two
-board names in `api.h`, two IDs in the INF, `nv50tool info` and
+MPs), `shader/backend/nv50/sim/sim.c` (the G80 saturate rule), the
+G92 boards in `core/board.c` and the INFs, `nv50tool info` and
 `bios_load`.
 
 **Order.** The G92 IDs, then G84 and G86: nouveau's `nv84_chipset` and
@@ -357,12 +357,11 @@ without Windows 98 support), two-GPU boards until one GPU works.
 | T1 | The report code (portable, read-only) and `nv50tool report` | the 8800 GT's report over VFIO has every fact of section 3.1. A host test on the fake card counts zero writes without the switches. `make test` and `make watcom-check` pass |
 | T2 | `NV50INFO.EXE`: a DOS backend (PCI BIOS, DPMI 0800h, C0000h, VBE, a file and a stored ZIP) | a FreeDOS self-test in QEMU as `tools/dos/lfbtest`'s. The VM booted into DOS with the 8800 GT: the report equals `nv50tool report` after the same POST but in the moving values (PTIMER, temperatures, tachometer). The test PC in "Command prompt only" (the owner's hands, 10 minutes): the same against card A |
 | T3 | `tools/cardinfo/check` (section 3.5) | the three cards' reports read "supported as is", one with mask `030f00bf` "needs a context program", one with chipset 0x94 "needs porting". The image checks run in the sanitizer build |
-| T4 | The Linux door: a sysfs backend, a static binary | on the host's 8800 GT, unbound and under nouveau, the report matches T1's in the values a driver does not change |
 | T5 | The documents: CONTRIBUTING.md "Add a graphics card" says how to make the package, the tool's README, `docs/tools.md` | `make doc-check` passes |
 | C1 | The context-program generator in the core: nouveau's `ctxnv50.c` ported whole (every chipset branch, nouveau's function names and order), portable and free of hardware access. `nv50_gr_init` generates the program and the default context for the live chipset and 0x1540 and uploads them as today. A table of the masks confirmed on a card replaces `ctxprogs[]`, the gate refuses a generator failure, a program over 512 words, an implausible context size and a mask without a TPC or a partition. The committed programs become the tests' reference, the VxD carries the generator only. `tools/cardinfo/check` takes the program's size from the core | `make test`: the generator's program, context size and default image equal the committed programs for `030f00ff` and `030f007f` byte for byte, and golden digests of nouveau's generator for every chipset `ctxnv50.c` knows. A cross-check against nouveau's source in `ref/` over a sweep of masks finds zero differences. The generator's tests pass under the sanitizers and built with Open Watcom. The golden traces stay byte for byte. On the 8800 GT `make hw-test` and a VM session with the guest tests, the log naming the generated program. A start on the GTS 250 (the owner's hands) |
-| G1 | The 9800 GT before a report: board names by ID for every G92 ID, the refusal seen under Windows (a test switch makes `card_check` refuse in the VM), nouveau's DCB fixup for 1682:2605, `clocks --rom` and a DCB listing without a card | each with its host test. What Windows shows on a refused card is in TROUBLESHOOTING.md |
-| G2 | The 9800 GT with a report | the check's verdict. A new mask joins the confirmed masks (C1) after its run on a card. The ID in the INF and `api.h`, the README's table, `docs/hw/9800gt.md` |
-| G3 | The 9800 GT on a card | the roadmap's "done means" on a card of ours, or, if the owner agrees (section 6), a tester's run of the kit with a clean log, the guest test programs and three games |
+| G1 | The 9800 GT before a report: board names by ID for every G92 ID, the second INF for the IDs not confirmed, the refusal seen under Windows (a test switch makes `card_check` refuse in the VM), nouveau's DCB fixup for 1682:2605, `clocks --rom` and a DCB listing without a card | each with its host test. What Windows shows on a refused card is in TROUBLESHOOTING.md. The second INF installs from its folder in the VM |
+| G2 | The 9800 GT with a report and a try: `NV50INFO.ZIP`, the driver's log from `NV50TRY.INF` and the tester's results in an issue | the check's verdict. A new mask joins the confirmed masks (C1) after the run |
+| G3 | The 9800 GT confirmed | a tester's run meets the bar of CONTRIBUTING.md "Add a graphics card", or `make hw-test` and the guest test programs pass on a card of ours. The ID moves to the main INF with its README row and `docs/hw/9800gt.md` |
 | R1 | Each other G92 ID | G2 and G3 for it |
 | N1 | G84 and G86 without a card | the generator enabled for the chipset (C1), the divider register by chipset, golden traces with a G84 and a G86 BOOT0. `make test` passes, the G92's traces unchanged byte for byte |
 | N2 | G84 and G86 on a card | `make hw-test`, the stress test and the conformance suites on it (rule 1), the kit on a PC |
@@ -438,7 +437,25 @@ without Windows 98 support), two-GPU boards until one GPU works.
   166014 to 214286 bytes. A thousand mutated images under
   `-fsanitize=address,undefined` find no fault in the report's code,
   only the interpreter's shifts ([../open-points.md](../open-points.md)).
-- G1: `clocks --rom` and the DCB listing without a card.
+- G1, but for nouveau's DCB fixup for 1682:2605: `clocks --rom` and
+  the DCB listing without a card. `core/board.c` names the 17 G92 IDs of
+  section 1.2 in scope, 2 confirmed, and an unknown ID by its chip, for
+  the log, the tab, the OpenGL renderer and the card-information tools,
+  with no change to the interface (API 9). The open logs a `card:` line,
+  a `[W]` one with the issues address on a card not confirmed, and
+  refuses a chipset other than 0x92 before its first write (`test_fifo`:
+  no write to `PMC_INTR_EN`, BAR1 or `PMC_ENABLE`, the golden traces
+  byte for byte). The kit's `TRY\NV50TRY.INF` (`tools/gen/tryinf.py`)
+  lists the 15 IDs not confirmed, and `check_version.py` keeps it equal
+  to `NV50.INF` but for the models and their names, disjoint from it
+  and listed in INSTALL.md section 10. The test switch `RefuseCardTest`
+  showed both refusals in the reference VM, the VBE desktop and
+  Windows' VGA driver ([../testing.md](../testing.md) 2.3). A kit built
+  with the 8800 GT marked not confirmed installed from `TRY\` and ran
+  `D3DTEST` with 0 failures ([../testing.md](../testing.md) 8.3). The
+  normal build after it: `d3dtest`, `d3d8test` and `gltest` with 0
+  failures, the log naming "a confirmed card", `make hw-test` passes
+  (2026-12-14).
 - C1, but for the start on the GTS 250 (a hands-on item in
   [../open-points.md](../open-points.md)): `core/grctx_nv50.c` and
   `core/grctx_nv40.h` are nouveau's `ctxnv50.c` and `ctxnv40.h`, ported
@@ -467,11 +484,8 @@ without Windows 98 support), two-GPU boards until one GPU works.
 
 ## 6. Open questions for the owner
 
-1. **What "supported" needs**: a tester's run of the kit, or `make
-   hw-test` on a card of ours? May untested G92 IDs ship as
-   experimental?
-2. **Buying cards.** A 9800 GT and a G84 or G86 card cost little and
+1. **Buying cards.** A 9800 GT and a G84 or G86 card cost little and
    save remote debugging.
-3. **The FreeDOS stick.** An image of our own (with its GPL sources) or
+2. **The FreeDOS stick.** An image of our own (with its GPL sources) or
    FreeDOS's own USB image?
-4. **G80.** The 8800 GTX and Ultra are wanted by collectors, at effort L.
+3. **G80.** The 8800 GTX and Ultra are wanted by collectors, at effort L.

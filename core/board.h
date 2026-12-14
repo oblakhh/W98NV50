@@ -17,7 +17,7 @@ struct nv50_board {
     u32 device;             /* PCI device ID (vendor 10de) */
     const char *name;       /* the model as nouveau's nvkm/engine/device/pci.c names it, pci.ids's
                              * where nouveau has none (0414, 0418) */
-    u32 confirmed;          /* 1: drv16/nv50.inf installs on it */
+    u32 confirmed;          /* 1: drv16/nv50.inf installs on it; 0: the kit's TRY\NV50TRY.INF offers it */
 };
 
 /* The board of PCI configuration dword 0 (vendor in bits 15:0, device in

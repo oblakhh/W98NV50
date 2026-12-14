@@ -84,14 +84,42 @@ Windows stays in 16 colours with the driver still installed. Then:
    display modes to the card's BIOS. Remove the line to undo it.
    Please report which of the two worked.
 
+### A card that is not confirmed
+
+On a card that only `C:\W98NV50\TRY` offers (`INSTALL.md` section
+10), the driver checks the card when Windows starts. It refuses a card
+it cannot drive before it changes anything on it. You see one of these:
+
+- **"There is a problem with your display settings"**, and Windows
+  comes up in 640x480 with 16 colours. The driver refused the card at
+  once. Answer OK, then **Cancel** in Display Properties: Windows runs
+  its VGA driver for this start and tries W98NV50 again at the next
+  one (OK there switches to 16 colours for good, see "Windows comes up
+  in 640x480 with 16 colours" above).
+- **The desktop comes up as usual, but slowly, and no game finds 3D.**
+  The driver refused the card's 3D engine and runs the desktop on the
+  modes of the card's BIOS, without acceleration. Direct3D, DirectDraw
+  and OpenGL programs do not run in this state.
+- **Anything else**: a black screen, a hang, wrong colours, a fan that
+  stays slow while the card gets hot. Go back as "The screen stays
+  black, or Windows hangs while starting" says.
+
+In each case run `C:\W98NV50\NVLOG` first: the top of its log says
+why. Please send it with `NV50INFO.ZIP` (`INSTALL.md` section 10 "What
+to send us, in any case"). To stop trying, go back to the standard VGA
+driver and remove the driver (both below).
+
 ## Known problems and what to try
 
 ### Have Disk does not offer the driver
 
-The driver knows only the PCI IDs `10DE:0615` (GeForce GTS 250) and
-`10DE:0611` (GeForce 8800 GT). You find your card's ID with regedit
-under `HKEY_LOCAL_MACHINE\Enum\PCI\`, in the key that starts with
-`VEN_10DE&DEV_`. Please report it.
+`C:\W98NV50` offers the driver for the confirmed cards, the PCI IDs
+`10DE:0615` (GeForce GTS 250) and `10DE:0611` (GeForce 8800 GT).
+`C:\W98NV50\TRY` offers it for other G92 cards, on which it is not
+confirmed yet (`INSTALL.md` section 10). You find your card's ID with
+regedit under `HKEY_LOCAL_MACHINE\Enum\PCI\`, in the key that starts
+with `VEN_10DE&DEV_`. If neither folder offers your card, please report
+it: `INSTALL.md` section 10 says what to send.
 
 ### The desktop is slow
 
@@ -223,7 +251,8 @@ things behind. None of them is in use any more.
 2. Delete the five driver files in `C:\WINDOWS\SYSTEM`: `NV50.DRV`,
    `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50GL.DLL` and `NV50CPL.DLL`.
 3. Delete `C:\WINDOWS\INF\OTHER\W98NV50NV50.INF`, so that Windows
-   stops offering the driver.
+   stops offering the driver. After a try from `C:\W98NV50\TRY` the
+   file is `W98NV50NV50TRY.INF`.
 4. Remove the line `NativeDisplay=0` from `C:\WINDOWS\SYSTEM.INI` if
    you added it, and the NVLOG shortcut from the StartUp folder.
 5. Delete the folder `C:\W98NV50` and the files `C:\NVLOG.*`.

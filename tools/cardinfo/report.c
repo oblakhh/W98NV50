@@ -70,11 +70,13 @@ static nv_bool is_mcp(u32 cs) { return cs == 0xaa || cs == 0xac || cs == 0xaf; }
 /* the PNVIO sweep: G84 to G92 (section 3.1) */
 static nv_bool pnvio_sweep(u32 cs) { return cs == 0x84 || cs == 0x86 || cs == 0x92; }
 
-/* whether drv16/nv50.inf offers the card: the confirmed cards (core/board.c) */
+/* which of the driver's INFs offers the card (core/board.c): "yes" for
+ * drv16/nv50.inf (the confirmed cards), the kit's second INF for the
+ * others in the table, "no" */
 static const char *inf_offers(u32 pci_id)
 {
     const struct nv50_board *b = pci_id ? nv50_board_find(pci_id) : NULL;
-    return b && b->confirmed ? "yes" : "no";
+    return !b ? "no" : b->confirmed ? "yes" : "no, TRY\\NV50TRY.INF offers it (not confirmed)";
 }
 
 /* ---------------------------------------------------------------- state */
