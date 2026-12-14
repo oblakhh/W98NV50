@@ -202,6 +202,7 @@ int nv50_bios_load_prom(struct nv50_core *c, struct nv50_bios *b, u8 *buf, u32 s
 
     r = nv50_bios_parse(b, buf, size, c->chipset);
     if (r) return r;
+    (void)nv50_bios_set_board(b, c->pci_id, c->subsys);
 
     /* engine/device/base.c:3385-3399: the timing crystal from the strap */
     strap = nv_rd32(c, 0x101000);

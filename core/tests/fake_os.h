@@ -38,6 +38,9 @@ struct fake_cfg {
 };
 
 void fake_configure(const struct fake_cfg *cfg);   /* NULL = defaults; before nv50_core_open */
+/* A configuration-space dword os_pci_read32 gives (the PCI IDs at 0 and
+ * 0x2c); every dword reads 0 until set, fake_configure clears them */
+void fake_set_pci(u32 offset, u32 v);
 void fake_preset(u32 off, u32 v);             /* after fake_configure: register off reads v when the device opens (up to 8) */
 u8  *fake_vram(u64 *size);
 u8  *fake_bar1(u64 *size);

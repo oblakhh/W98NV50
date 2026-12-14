@@ -60,11 +60,12 @@ static void card_line(const struct nv50_core *c)
     const struct nv50_board *b = nv50_board_find(c->pci_id);
     const char *name = nv50_board_name(c->pci_id, c->chipset, buf, sizeof buf);
     if (b && b->confirmed)
-        os_info("card: %s, PCI %04x:%04x, a confirmed card", name, c->pci_id & 0xffffu, c->pci_id >> 16);
+        os_info("card: %s, PCI %04x:%04x, subsystem %04x:%04x, a confirmed card", name, c->pci_id & 0xffffu,
+                c->pci_id >> 16, c->subsys & 0xffffu, c->subsys >> 16);
     else
-        os_warn("card: %s, PCI %04x:%04x: W98NV50 is NOT CONFIRMED on this card. Please report how it runs, "
-                "good or bad: " W98NV50_ISSUES_URL " (INSTALL.TXT section 10)", name, c->pci_id & 0xffffu,
-                c->pci_id >> 16);
+        os_warn("card: %s, PCI %04x:%04x, subsystem %04x:%04x: W98NV50 is NOT CONFIRMED on this card. Please report "
+                "how it runs, good or bad: " W98NV50_ISSUES_URL " (INSTALL.TXT section 10)", name, c->pci_id & 0xffffu,
+                c->pci_id >> 16, c->subsys & 0xffffu, c->subsys >> 16);
 }
 
 static int core_open(struct nv50_core *c, nv_bool any)
@@ -74,6 +75,7 @@ static int core_open(struct nv50_core *c, nv_bool any)
 
     if (os_device_open()) return NV50_ERR_HW;
     c->pci_id = os_pci_read32(0);       /* the board's name for the clients (GET_INFO pci_id) */
+    c->subsys = os_pci_read32(0x2c);    /* the board for nouveau's DCB fixups (bios.h nv50_bios_set_board) */
     if (os_bar_map(OS_BAR0_MMIO, 0, &c->bar0)) { os_err("BAR0 map failed"); return NV50_ERR_HW; }
 
     c->boot0 = nv_rd32(c, NV_PMC_ID);

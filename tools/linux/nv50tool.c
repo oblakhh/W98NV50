@@ -64,12 +64,16 @@
  *                               devices, thermal table, the fan, VPLL limits, performance
  *                               levels, PLL limits, display scripts, RAM configurations
  *                               (--rom: no card)
- *   nv50tool bios-info --rom f [--c0000]  BIOS.TXT for an image file, as NV50INFO writes it for
+ *   nv50tool bios-info --rom f [--c0000] [--subsys VVVV:DDDD]  BIOS.TXT for an image file, as NV50INFO writes it for
  *                               the image it read (tools/cardinfo/biosinfo.c): the tables
  *                               decoded and as hex, the init scripts walked in a dry run.
  *                               --c0000: the file is a runtime copy, its scripts not analysed
  *   --chipset N (hex, with --rom): the chipset a file's image is parsed for (default 92); a file's
  *                               image is read up to 128 KiB
+ *   --subsys VVVV:DDDD (with --rom): the subsystem of the board the image comes from (PCI config
+ *                               0x2c); with the image's PCIR device it picks nouveau's DCB fixup
+ *                               for that board, as the card's own IDs do (core/bios/bios.h
+ *                               nv50_bios_set_board)
  *   nv50tool post [--force]     run the VBIOS init tables and the DCB display scripts as
  *                               nouveau does at device init, only when CR00/CR1A say the card
  *                               was never POSTed (--force: run them anyway;
@@ -373,8 +377,20 @@ static int cmd_vram_test(void)
  * KiB as always (the supported cards' images are smaller). */
 static u8 rom_image[0x20000];
 static u32 rom_chipset = 0x92;          /* --chipset N: the chipset a file's image is parsed for (pll.c's map) */
+static u32 rom_subsys;                  /* --subsys VVVV:DDDD: config 0x2c of the board a file's image is from, 0 none */
 
-/* The image from a file (bios-trace --rom) or from PROM (the card open). */
+/* The PCI ID in the image's PCIR (vendor 15:0, device 31:16), 0 without
+ * one: a file's board for nv50_bios_set_board, beside --subsys */
+static u32 pcir_id(const struct nv50_bios *b)
+{
+    u32 p = nv50_bios_rd16(b, 0x18);
+    if (!p || p + 8u > b->size || memcmp(b->data + p, "PCIR", 4)) return 0;
+    return (u32)nv50_bios_rd16(b, p + 4u) | (u32)nv50_bios_rd16(b, p + 6u) << 16;
+}
+
+/* The image from a file (bios-trace --rom) or from PROM (the card open).
+ * A file's board is its PCIR's device with --subsys's subsystem: the DCB
+ * fixups by subsystem (bios.h nv50_bios_set_board) apply as on the card. */
 static int bios_load(struct nv50_core *c, const char *file, struct nv50_bios *b)
 {
     if (file) {
@@ -384,6 +400,7 @@ static int bios_load(struct nv50_core *c, const char *file, struct nv50_bios *b)
         if (n < 0x200) { perror(file); return 1; }
         if (nv50_bios_parse(b, rom_image, (u32)n, rom_chipset)) return 1;
         b->crystal = 27000;
+        if (rom_subsys) (void)nv50_bios_set_board(b, pcir_id(b), rom_subsys);
         return 0;
     }
     return nv50_bios_load_prom(c, b, rom_image, 0x10000) ? 1 : 0;
@@ -673,6 +690,12 @@ static int cmd_bios_info(const char *file, nv_bool c0000)
     else { src.prom = rom_image; src.prom_len = (u32)n; src.prom_name = "file"; src.c0_why = "not given"; }
     src.chipset = rom_chipset;
     src.tool = "nv50tool bios-info";
+    if (rom_subsys) {
+        /* --subsys: the board, its device from the image's PCIR */
+        struct nv50_bios b;
+        if (nv50_bios_parse(&b, rom_image, (u32)n, rom_chipset) == NV50_OK) src.pci_id = pcir_id(&b);
+        src.subsys = rom_subsys;
+    }
     ci_buf_init(&txt);
     ci_buf_init(&rep);
     r = ci_bios_txt(&src, &txt, &rep, &sum);
@@ -2497,6 +2520,15 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--force")) force = 1;
         else if (!strcmp(argv[i], "--rom") && i + 1 < argc) rom_file = argv[++i];
         else if (!strcmp(argv[i], "--chipset") && i + 1 < argc) rom_chipset = (u32)strtoul(argv[++i], NULL, 16);
+        else if (!strcmp(argv[i], "--subsys") && i + 1 < argc) {
+            unsigned v = 0, d = 0;
+            char tail;
+            if (sscanf(argv[++i], "%4x:%4x%c", &v, &d, &tail) != 2 || !(v | d)) {
+                fprintf(stderr, "--subsys: VVVV:DDDD in hex, not %s\n", argv[i]);
+                return 2;
+            }
+            rom_subsys = (u32)v | (u32)d << 16;
+        }
         else if (!strcmp(argv[i], "--save") && i + 1 < argc) save_file = argv[++i];
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump_file = argv[++i];
         else if (!strcmp(argv[i], "--mode") && i + 1 < argc) mode = argv[++i];
@@ -2573,7 +2605,7 @@ int main(int argc, char **argv)
         return 2;
     }
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|report [--out DIR] [/NOPROM /FUSE /BARSIZE /DACSENSE /I2C /EDID /DEEP]|clocks [--rom f] [measure]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|fanctl [--rom f] [vbios] [s]|i2c scan|read A R [n]|write A R V [pri|busN]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|hold-probe|destroy-probe|stress|bios-trace [--rom f] [--chipset N] [--part P[,P]...] [--regs LO-HI]|dcb [--rom f] [--chipset N]|bios-info --rom f [--chipset N] [--c0000]|post [--force] [--part P[,P]...] [--regs LO-HI]|hpd-state [--rom f] [--ack] [--watch s]|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|report [--out DIR] [/NOPROM /FUSE /BARSIZE /DACSENSE /I2C /EDID /DEEP]|clocks [--rom f] [measure]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|fanctl [--rom f] [vbios] [s]|i2c scan|read A R [n]|write A R V [pri|busN]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|hold-probe|destroy-probe|stress|bios-trace [--rom f] [--chipset N] [--part P[,P]...] [--regs LO-HI]|dcb [--rom f] [--chipset N] [--subsys VVVV:DDDD]|bios-info --rom f [--chipset N] [--subsys VVVV:DDDD] [--c0000]|post [--force] [--part P[,P]...] [--regs LO-HI]|hpd-state [--rom f] [--ack] [--watch s]|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);

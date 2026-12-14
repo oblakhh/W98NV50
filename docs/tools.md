@@ -101,7 +101,9 @@ ID, porting work, or that the card is out of scope, and when to ask for
 the image. The package, its switches and the steps of `check` are in
 [tools/cardinfo/README.md](../tools/cardinfo/README.md).
 `nv50tool dcb`, `clocks`, `bios-trace` and `bios-info` (BIOS.TXT for an
-image file) read an image file without a card (`--rom`).
+image file) read an image file without a card (`--rom`). `--subsys
+VVVV:DDDD` names the board's subsystem, so that `dcb` and `bios-info`
+list a DCB nouveau repairs for that board as the driver uses it.
 
 ## Generators and checks
 

@@ -164,6 +164,10 @@ struct ci_bios_src {
     const char *prom_name;          /* "PROM", or "file" (nv50tool bios-info) */
     u32 chipset;                    /* BOOT0's: the PLL map */
     const char *tool;               /* the program, for the second line */
+    /* the card's config dwords 0 and 0x2c (0 unknown): a board nouveau
+     * repairs the DCB of has its tables listed repaired, then the ROM's
+     * (core/bios/bios.h nv50_bios_set_board) */
+    u32 pci_id, subsys;
 };
 struct ci_bios_sum {
     nv_bool decoded;                /* an image's tables were decoded */

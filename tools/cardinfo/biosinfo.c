@@ -10,7 +10,9 @@
  *              and the strings of BIT 'S'
  *   [bit]      the BIT header and each entry
  *   [tables]   the tables decoded, as ci_vbios_tables prints them (nv50tool
- *              dcb --rom prints the same for an image file)
+ *              dcb --rom prints the same for an image file): on a board
+ *              whose DCB nouveau repairs the repaired entries, then the
+ *              ROM's
  *   [hex]      each table's own bytes, header and entries, at their offset:
  *              the board's configuration data, never x86 code or an init
  *              script's byte. The selfcheck line says whether the tables
@@ -390,6 +392,8 @@ static int selfcheck(struct bi *x, u32 chipset)
     ci_vbios_tables(x->b, &a);
     if (nv50_bios_parse(&s, sp, x->b->size, chipset) == NV50_OK) {
         s.crystal = x->b->crystal;
+        s.pci_id = x->b->pci_id;        /* the board as the image's, no second log line */
+        s.subsys = x->b->subsys;
         ci_vbios_tables(&s, &c);
     }
     same = !a.oom && !c.oom && a.len == c.len && !memcmp(a.p, c.p, a.len);
@@ -1053,6 +1057,8 @@ int ci_bios_txt(const struct ci_bios_src *src, struct ci_buf *o, struct ci_buf *
         return o->oom || rep->oom ? -1 : 0;
     }
     b.crystal = 0;                  /* BIOS.TXT: the image's own facts, not the strap's */
+    b.pci_id = src->pci_id;         /* the board: a DCB fixup by subsystem shows in [tables] */
+    b.subsys = src->subsys;
     sum->decoded = NV_TRUE;
     sum->source = runtime ? "C0000h" : source;
     x = (struct bi *)calloc(1, sizeof *x);

@@ -19,7 +19,9 @@
  * and as hex, the init scripts walked in a dry run with their census, the
  * SUB and SUB_DIRECT targets, the conditions, the writes to the watched
  * registers, the THERM_EVENT_DETECT pattern, an unported opcode, the
- * runtime copy left unanalysed; the images in FIRMWARE/, not in the ZIP.
+ * runtime copy left unanalysed, a DCB nouveau repairs by subsystem (the
+ * repaired entries, then the ROM's); the images in FIRMWARE/, not in
+ * the ZIP.
  *
  * With CI_OUT=dir the package of the first run is written there
  * (tools/cardinfo/tests/test_check.py reads its ZIP back with Python's
@@ -750,6 +752,48 @@ static void test_unported(void)
     build_rom();
 }
 
+/* nouveau's DCB fixup by subsystem (core/bios/bios.h nv50_bios_set_board):
+ * the XFX GeForce GTS 250 1682:2605's four entries in the synthetic ROM,
+ * that board's IDs in configuration space: REPORT.TXT and BIOS.TXT list
+ * the repaired entries, then the ROM's, and the hex decodes the same */
+static void test_dcb_fixup(void)
+{
+    static const u32 xfx[5][2] = {
+        { 0x02000300u, 0x00000028u }, { 0x01010312u, 0x00020030u }, { 0x04021310u, 0x00000028u },
+        { 0x02021322u, 0x00020010u }, { 0x0000000eu, 0x00000000u },
+    };
+    struct ci_backend be;
+    struct ci_result res;
+    u32 i;
+    counts_reset();
+    rom[0x202] = 5;
+    for (i = 0; i < 5u; i++) { put32(rom, 0x217 + i * 8u, xfx[i][0]); put32(rom, 0x21b + i * 8u, xfx[i][1]); }
+    rom_checksum();
+    put16(cfg, 0x02, 0x0615); put16(cfg, 0x2c, 0x1682); put16(cfg, 0x2e, 0x2605);
+    build_card(0x092a80a2u, 0xc0110111u);
+    backend(&be);
+    be.pci_wr32 = be_pci_wr32;
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(res.refused == 0 && bad_reads == 0);
+    CHECK(has("\n  0: ANALOG or 2 heads 3 connector 2 i2c 0 location 0 link 0 hash 0000/0302\n"));
+    CHECK(has("\n  2: ANALOG or 4 heads 3 connector 0 i2c 1 location 0 link 0 hash 0000/0304\n"));
+    CHECK(has("\nDCB repaired for the XFX GeForce GTS 250 (subsystem 1682:2605) as nouveau does"));
+    CHECK(has("\n  ROM 0: ANALOG or 2 heads 3 connector 0 i2c 0 location 0 link 0 hash 0000/0302\n"));
+    CHECK(has("\n  ROM 2: ANALOG or 4 heads 3 connector 1 i2c 1 location 0 link 0 hash 0000/0304\n"));
+    CHECK(bios("\n  0: ANALOG or 2 heads 3 connector 2 i2c 0") && bios("\n  ROM 3: TMDS   or 2 heads 3 connector 1 i2c 2"));
+    CHECK(bios("\nselfcheck same\n"));
+    /* another subsystem: the ROM's entries alone */
+    counts_reset();
+    put16(cfg, 0x2e, 0x2606);
+    build_card(0x092a80a2u, 0xc0110111u);
+    backend(&be);
+    be.pci_wr32 = be_pci_wr32;
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(has("\n  0: ANALOG or 2 heads 3 connector 0 i2c 0") && !has("DCB repaired") && !holds("NV50INFO/BIOS.TXT", "DCB repaired"));
+    build_rom();
+    build_cfg();
+}
+
 /* BOOT0 0 and a chip outside the family stop the walk after one read */
 static void test_stop(void)
 {
@@ -824,6 +868,7 @@ int main(void)
     test_shadow_and_driver();
     test_prom();
     test_unported();
+    test_dcb_fixup();
     test_stop();
     test_deep();
     files_free();

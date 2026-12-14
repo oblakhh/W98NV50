@@ -102,7 +102,9 @@ INTEGRATED = (0xaa, 0xac, 0xaf)
 DRIVER_CHIP = 0x92
 
 # nouveau's DCB fixups by board (nouveau_bios.c apply_dcb_encoder_quirks)
-# for Tesla IDs: the driver has none of them
+# for Tesla IDs; DCB_PORTED: the ones the driver applies (core/bios/tables.c
+# dcb_fixes), the others need porting
+DCB_PORTED = {(0x0615, 0x1682, 0x2605)}
 DCB_FIXUPS = {
     (0x040d, 0x1028, 0x019b): "the second SOR link's connector ignored (Dell)",
     (0x0ca3, 0x1682, 0x3003): "the whole encoder table replaced (XFX GT-240X-YA)",
@@ -667,9 +669,12 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build, fmt, bios, 
     else:
         step3_bios(say, work, rep, cfg, chip, tools, bios, rom, j)
     fix = DCB_FIXUPS.get((device, sub[0], sub[1]))
-    if fix:
+    ported = (device, sub[0], sub[1]) in DCB_PORTED
+    if fix and not ported:
         j.port("nouveau's DCB fixup for %04x %04x:%04x: %s" % (device, sub[0], sub[1], fix))
-    say("   nouveau's DCB fixups by subsystem: %s" % ("THIS BOARD'S: " + fix if fix else "none for this board"))
+    say("   nouveau's DCB fixups by subsystem: %s" % ("THIS BOARD'S: " + fix + (", which the driver applies" if ported
+                                                                                  else "") if fix else
+                                                     "none for this board"))
 
     # 4. the registers decoded by the core on the fake card (regdecode's run of step 2)
     say("4. the core on the fake card: chipset %s, VRAM %s MiB, gate %s, crystal %s kHz, core %s shader %s "
@@ -895,6 +900,10 @@ def step3_bios(say, work, rep, cfg, chip, tools, b, rom, j):
     say("   tables: %s" % (", ".join(tabs) or "none"))
     tables_txt = "\n".join(b.tables) + "\n"
     judge_tables(say, tables_txt, j, "dcb")
+    # a board whose DCB the sender's tool repaired (core/bios/bios.h
+    # nv50_bios_set_board): the host's tools repair it too, by its subsystem
+    sub_arg = (["--subsys", "%04x:%04x" % (u16(cfg, 0x2c), u16(cfg, 0x2e))]
+               if any(t.startswith("DCB repaired for ") for t in b.tables) else [])
 
     # the scripts
     analysed = b.first("scripts", "analysed")
@@ -957,7 +966,7 @@ def step3_bios(say, work, rep, cfg, chip, tools, b, rom, j):
         tool = tool_runner(say, j)
         nv = str(tools / "nv50tool")
         chip_arg = ["--chipset", "%x" % bchip]
-        rc, out, err = tool("dcb", [nv, "dcb", "--rom", str(hexrom)] + chip_arg)
+        rc, out, err = tool("dcb", [nv, "dcb", "--rom", str(hexrom)] + chip_arg + sub_arg)
         got = out.split("\n")
         want = b.tables
         if got and got[-1] == "":
@@ -995,7 +1004,7 @@ def step3_bios(say, work, rep, cfg, chip, tools, b, rom, j):
             j.ask = []
         mine = work / "BIOS-ROM.TXT"
         rc, out, err = tool_runner(say, j)("bios-info", [str(tools / "nv50tool"), "bios-info", "--rom", str(rom),
-                                                         "--chipset", "%x" % bchip] +
+                                                         "--chipset", "%x" % bchip] + sub_arg +
                                            (["--c0000"] if source == "C0000h" else []))
         mine.write_text(out)
         ours = parse_bios_safe(out)

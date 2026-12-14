@@ -11,7 +11,8 @@ board with a VBIOS image made by the test, no real one. Checked:
   and their README.TXT in NV50INFO/FIRMWARE/;
 - check's verdicts: the package as it is ("supported as is", no request
   for the firmware), as a folder, with another PCI ID ("needs its PCI
-  ID"), with another unit mask as well ("needs its PCI ID", the core's
+  ID"), as the XFX GTS 250 1682:2605 (nouveau's DCB fixup, which the
+  driver applies: "supported as is"), with another unit mask as well ("needs its PCI ID", the core's
   program for it, the mask not confirmed), with a mask without a TPC
   ("needs porting", the core refuses its program), with chipset 0x94
   ("needs porting"), an integrated chipset and a chip outside the family
@@ -80,12 +81,13 @@ def write_zip(path, files, order=None):
     return path
 
 
-def mutate(src, dest, regs=None, device=None, report=(), bios=(), files=None):
+def mutate(src, dest, regs=None, device=None, report=(), bios=(), files=None, subsys=None):
     """A variant of the package in the folder src (NV50INFO/): REGS.TXT
-    values by offset, the PCI device ID, REPORT.TXT and BIOS.TXT text (old,
-    new), the SHA-256 lines made to match again. files: the package's
-    files to start from instead of src's. Writes dest/NV50INFO/ and
-    dest/NV50INFO.ZIP and returns the ZIP's path."""
+    values by offset, the PCI device ID, the subsystem (vendor, device),
+    REPORT.TXT and BIOS.TXT text (old, new), the SHA-256 lines made to
+    match again. files: the package's files to start from instead of
+    src's. Writes dest/NV50INFO/ and dest/NV50INFO.ZIP and returns the
+    ZIP's path."""
     files = dict(files) if files is not None else read_pkg(src)
     if bios:
         t = files["BIOS.TXT"].decode()
@@ -103,6 +105,13 @@ def mutate(src, dest, regs=None, device=None, report=(), bios=(), files=None):
         t = files["PCI.TXT"].decode()
         t, n = re.subn(r"(?m)^(# card .*\n00: de 10) [0-9a-f]{2} [0-9a-f]{2}",
                        r"\g<1> %02x %02x" % (device & 0xff, device >> 8), t)
+        assert n == 1
+        files["PCI.TXT"] = t.encode()
+    if subsys is not None:
+        t = files["PCI.TXT"].decode()
+        t, n = re.subn(r"(?m)^(# card .*\n(?:.*\n){2}20:(?: [0-9a-f]{2}){12}) [0-9a-f]{2} [0-9a-f]{2} [0-9a-f]{2} [0-9a-f]{2}",
+                       r"\g<1> %02x %02x %02x %02x" % (subsys[0] & 0xff, subsys[0] >> 8, subsys[1] & 0xff,
+                                                         subsys[1] >> 8), t)
         assert n == 1
         files["PCI.TXT"] = t.encode()
     rep = files["REPORT.TXT"].decode()
@@ -193,6 +202,13 @@ def test_verdicts(work, pkg_dir, zpath):
     expect(verdict(out) == "needs its PCI ID", "another PCI ID: %r\n%s" % (verdict(out), out))
     expect("NOT in the driver's INF, offered as not confirmed by TRY\\NV50TRY.INF" in out,
            "0614 is the second INF's (core/board.c):\n" + out)
+
+    # the XFX GTS 250 1682:2605: nouveau's DCB fixup, which the driver applies
+    z = mutate(pkg_dir, work / "xfx", device=0x0615, subsys=(0x1682, 0x2605))
+    rc, out, _ = check(work, z)
+    expect(verdict(out) == "supported as is" and "subsystem 1682:2605" in out and
+           "THIS BOARD'S: the DVI-I and HDMI encoders re-paired (an XFX board), which the driver applies" in out,
+           "the XFX board's fixup: %r\n%s" % (verdict(out), out))
 
     expect("2. units f30f007f: the core's context program for it: 240 words, context 0x66600 bytes, "
            "2232 non-zero words" in out and "the mask is confirmed on the GeForce 8800 GT" in out,

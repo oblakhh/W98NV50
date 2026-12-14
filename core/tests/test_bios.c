@@ -660,6 +660,105 @@ static void test_window_hpd(void)
     CHECK_EQ(nv50_gpio_get(&c, &b, 0xff, 0xff), -1);
 }
 
+/* ---------------------------------------------------------------- the DCB fixup by subsystem */
+
+/* nouveau_bios.c apply_dcb_encoder_quirks for the XFX GeForce GTS 250 with
+ * subsystem 1682:2605 (bios.h nv50_bios_set_board): the synthetic ROM's
+ * DCB with that board's entries (VBIOS 62.92.79.00.06, nv50tool bios-info,
+ * 2026-12-14), on the fake card with its IDs in configuration space. */
+static void check_outp(const struct nv50_bios *b, u8 idx, u32 type, u32 or_, u32 conn, u32 i2c, u32 bus, u32 link)
+{
+    struct nv50_dcb_output o;
+    u8 ver, len;
+    CHECK(nv50_dcb_outp_parse(b, idx, &ver, &len, &o));
+    CHECK_EQ(o.type, type); CHECK_EQ(o.or_, or_); CHECK_EQ(o.connector, conn); CHECK_EQ(o.i2c_index, i2c);
+    CHECK_EQ(o.bus, bus); CHECK_EQ(o.link, link); CHECK_EQ(o.heads, type == NV50_DCB_OUTPUT_EOL ? 0 : 3);
+}
+
+static void test_dcb_fixup(void)
+{
+    /* the ROM's entries (conn, conf): 0 ANALOG DAC1 connector 0 I2C 0,
+     * 1 TMDS SOR0 connector 0 I2C 1, 2 ANALOG DAC2 connector 1 I2C 1,
+     * 3 TMDS SOR1 connector 1 I2C 2, 4 an unused one, 5 unused */
+    static const u32 xfx[6][2] = {
+        { 0x02000300u, 0x00000028u }, { 0x01010312u, 0x00020030u }, { 0x04021310u, 0x00000028u },
+        { 0x02021322u, 0x00020010u }, { 0x010223ffu, 0x00c0c080u }, { 0x0000000fu, 0x00000000u },
+    };
+    static u8 buf[sizeof rom];
+    struct nv50_core c;
+    struct nv50_bios b;
+    u32 i, k;
+
+    build_rom();
+    put8(0x1002, 6);
+    for (i = 0; i < 6; i++) { put32(0x1027 + i * 8, xfx[i][0]); put32(0x1027 + i * 8 + 4, xfx[i][1]); }
+    fake_log_quiet(!verbose);
+
+    /* the ROM's table: no board, or another board, sees it as it is */
+    CHECK_EQ(nv50_bios_parse(&b, rom, sizeof rom, 0x92), NV50_OK);
+    CHECK(nv50_dcb_fixup(&b) == NULL);
+    for (k = 0; k < 3; k++) {
+        static const u32 board[3][2] = { { 0, 0 }, { 0x061510deu, 0x26061682u }, { 0x061110deu, 0x26051682u } };
+        CHECK(nv50_bios_set_board(&b, board[k][0], board[k][1]) == NULL);
+        check_outp(&b, 0, NV50_DCB_OUTPUT_ANALOG, 2, 0, 0, 0, 0);
+        check_outp(&b, 1, NV50_DCB_OUTPUT_TMDS, 1, 0, 1, 1, 3);
+        check_outp(&b, 2, NV50_DCB_OUTPUT_ANALOG, 4, 1, 1, 2, 0);
+        check_outp(&b, 3, NV50_DCB_OUTPUT_TMDS, 2, 1, 2, 2, 1);
+        check_outp(&b, 4, NV50_DCB_OUTPUT_UNUSED, 1, 2, 15, 2, 0);
+    }
+
+    /* the board's IDs in configuration space: the core reads them at the
+     * open and nv50_bios_load_prom hands them to the table. nouveau's
+     * entries decoded (parse_dcb20_entry's fields): 0 02002300/28 ANALOG
+     * DAC1 heads 3 connector 2 I2C 0 bus 0; 1 01010312/00020030 TMDS SOR0
+     * connector 0 I2C 1 bus 1 link 3; 2 04020310/28 ANALOG DAC2 connector 0
+     * I2C 1 bus 2; 3 02021322/00020010 TMDS SOR1 connector 1 I2C 2 bus 2
+     * link 1; from 4 on 0000000e, the end of the table */
+    memset(&c, 0, sizeof c);
+    fake_configure(NULL);
+    fake_set_pci(0x00, 0x061510deu);
+    fake_set_pci(0x2c, 0x26051682u);
+    CHECK(nv50_core_open(&c) == NV50_OK);
+    CHECK_EQ(c.pci_id, 0x061510deu); CHECK_EQ(c.subsys, 0x26051682u);
+    for (i = 0; i < sizeof rom; i += 4)
+        fake_set_reg(NV_PROM + i, (u32)rom[i] | (u32)rom[i + 1] << 8 | (u32)rom[i + 2] << 16 | (u32)rom[i + 3] << 24);
+    fake_log_clear();
+    CHECK_EQ(nv50_bios_load_prom(&c, &b, buf, sizeof buf), NV50_OK);
+    CHECK_EQ(fake_log_count("XFX GeForce GTS 250 (subsystem 1682:2605)"), 1);
+    CHECK_EQ(fake_log_count("apply_dcb_encoder_quirks"), 1);
+    CHECK(nv50_dcb_fixup(&b) != NULL);
+    check_outp(&b, 0, NV50_DCB_OUTPUT_ANALOG, 2, 2, 0, 0, 0);
+    check_outp(&b, 1, NV50_DCB_OUTPUT_TMDS, 1, 0, 1, 1, 3);
+    check_outp(&b, 2, NV50_DCB_OUTPUT_ANALOG, 4, 0, 1, 2, 0);
+    check_outp(&b, 3, NV50_DCB_OUTPUT_TMDS, 2, 1, 2, 2, 1);
+    check_outp(&b, 4, NV50_DCB_OUTPUT_EOL, 0, 0, 0, 0, 0);
+    check_outp(&b, 5, NV50_DCB_OUTPUT_EOL, 0, 0, 0, 0, 0);
+    {
+        /* the hashes the display scripts are matched by do not move */
+        struct nv50_dcb_output o;
+        u8 ver, len;
+        CHECK(nv50_dcb_outp_parse(&b, 0, &ver, &len, &o)); CHECK_EQ(o.hasht, 0x0000); CHECK_EQ(o.hashm, 0x0302);
+        CHECK(nv50_dcb_outp_parse(&b, 2, &ver, &len, &o)); CHECK_EQ(o.hasht, 0x0000); CHECK_EQ(o.hashm, 0x0304);
+        CHECK(nv50_dcb_outp_parse(&b, 3, &ver, &len, &o)); CHECK_EQ(o.hasht, 0x0002); CHECK_EQ(o.hashm, 0x0342);
+        CHECK(!nv50_dcb_outp_parse(&b, 6, &ver, &len, &o));     /* past the table's count */
+    }
+    nv50_core_close(&c);
+
+    /* the same ROM without the subsystem in configuration space: unchanged */
+    fake_configure(NULL);
+    fake_set_pci(0x00, 0x061510deu);
+    CHECK(nv50_core_open(&c) == NV50_OK);
+    for (i = 0; i < sizeof rom; i += 4)
+        fake_set_reg(NV_PROM + i, (u32)rom[i] | (u32)rom[i + 1] << 8 | (u32)rom[i + 2] << 16 | (u32)rom[i + 3] << 24);
+    fake_log_clear();
+    CHECK_EQ(nv50_bios_load_prom(&c, &b, buf, sizeof buf), NV50_OK);
+    CHECK_EQ(fake_log_count("apply_dcb_encoder_quirks"), 0);
+    check_outp(&b, 0, NV50_DCB_OUTPUT_ANALOG, 2, 0, 0, 0, 0);
+    check_outp(&b, 2, NV50_DCB_OUTPUT_ANALOG, 4, 1, 1, 2, 0);
+    check_outp(&b, 4, NV50_DCB_OUTPUT_UNUSED, 1, 2, 15, 2, 0);
+    nv50_core_close(&c);
+}
+
 /* ---------------------------------------------------------------- the script budget (G5) */
 
 #define S_SELF      0x3800      /* SUB_DIRECT to itself */
@@ -1026,6 +1125,7 @@ int main(void)
     if (getenv("NV50_TEST_WRITE_ROM")) return write_rom(getenv("NV50_TEST_WRITE_ROM"));
     test_synthetic();
     test_window_hpd();
+    test_dcb_fixup();
     test_budget();
     test_synthetic_listing();
     {

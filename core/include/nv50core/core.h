@@ -267,6 +267,7 @@ struct nv50_core {
     struct os_bar_map bar0, bar1, bar3;
     u32 boot0, chipset;
     u32 pci_id;                 /* PCI config dword 0 (GET_INFO pci_id): vendor 15:0, device 31:16 */
+    u32 subsys;                 /* PCI config dword 0x2c: subsystem vendor 15:0, subsystem 31:16 (the DCB fixups, bios.h) */
     u64 vram_size, vram_rsvd_head, vram_rsvd_tail;
     u32 fb_offset, fb_pitch, fb_width, fb_height, fb_bpp;   /* GET_INFO's desktop framebuffer: native.c at a set, fb_offset 0 again on VBE */
 

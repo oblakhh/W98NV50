@@ -86,9 +86,10 @@ family is board names by subsystem ID (`nvkm/engine/device/pci.c`)
 and three DCB fixups by subsystem ID (`nouveau_bios.c`
 `apply_dcb_encoder_quirks`): an XFX GTS 250 (10de:0615, 1682:2605), an
 EVGA 8500 GT (10de:0421, 3842:c793) and an XFX GT 240 (10de:0ca3,
-1682:3003). The core has none of them, and the first has a supported
-ID. Fan chips it only finds (`therm/ic.c`) and leaves to Linux's hwmon
-drivers.
+1682:3003). The core applies the first, the one with a supported ID
+([../hw/display.md](../hw/display.md) "Outputs and connectors"). The
+other two are for chips it refuses (section 4). Fan chips it only finds
+(`therm/ic.c`) and leaves to Linux's hwmon drivers.
 nouveau's G92 code is ported already, its context program generator
 included, and both run on the live 0x1540. So nouveau has nothing more
 to give for the G92 boards, and what it does not know (what NVIDIA's
@@ -130,7 +131,8 @@ not confirmed", seen in the reference VM with the test switch
 
 The fan starts at the open, before the card check, so a G92 board the
 check refuses still has a linear PWM fan from its VBIOS driven. The
-gaps: not ported: the DCB fixups, DisplayPort, HDMI infoframes. VRAM
+gaps: not ported: DisplayPort, HDMI infoframes. nouveau's DCB fixup
+for the XFX GTS 250 1682:2605 is ported and has run on no card. VRAM
 above 1 GiB never ran. A fan the VBIOS runs in a mode the driver does
 not drive stays at its POST duty, at boot clocks. So an untested G92 ID
 risks a start that fails more than a harmful write. An ID enters the
@@ -319,13 +321,13 @@ memory or engine path.
 | --- | --- | --- | --- |
 | 0x50 G80 | 8800 GTX, Ultra, GTS 320/640 | nearly every part: nv50 BAR, FB, MMU, MC and FIFO (no G84 RAMFC or engine binding), 3D class 0x5097 without the G84 TLB flush, display 0x507d without HDMI, the sensor at 0x20014, its own clock paths, 6 partitions | L |
 | 0x84 G84 | 8600 GTS, 8600 GT, Quadro FX 370-1700 | only PCI (`g84_pci`). The clock divider register is 0x4700, not 0x4800. 2 TPCs, 128-bit | S |
-| 0x86 G86 | 8400 GS, 8500 GT, 8300 GS | as G84. 1 TPC | S |
+| 0x86 G86 | 8400 GS, 8500 GT, 8300 GS | as G84. 1 TPC. nouveau swaps the VGA and DVI-I connector indices of an EVGA 8500 GT's DCB (10de:0421, 3842:c793, `apply_dcb_encoder_quirks`), not ported | S |
 | 0x92 G92 | section 1 | | S per ID |
 | 0x94 G94 | 9600 GT, 9600 GSO 512, 9800 GT (0620) | g94 bus, GPIO (32 lines), I2C (pads shared with DisplayPort AUX), PCI. Display core 0x887d with 4 SORs and DisplayPort. Clock references by 0xc050 and 0xe81c + 0x28. 4 TPCs | M, L with DisplayPort |
 | 0x96 G96 | 9500 GT, 9400 GT, GT 120 | as G94. 2 TPCs | M |
 | 0x98 G98 | 8400 GS (later), 9300 GS, G 100 | as G94, and G98's DEVINIT, MC and FIFO (video engines renamed, PGRAPH unchanged). Divider 0x4700. 1 TPC | M |
 | 0xa0 GT200 | GTX 260, 275, 280, 285, 295 | 3D class 0x8397, a context program that depends on the RAM type, 10 TPCs of 3 MPs (trap registers and zcull setup differ), display 0x837d, G94 GPIO, its own clock paths, 512-bit, up to 2 GiB, an ISA where saturate flushes NaN to 0 | M-L |
-| 0xa3 GT215, 0xa5 GT216, 0xa8 GT218 | GT 240, GT 220, GT 210 | new clocks (0x4120 on, fractional VPLLs), DEVINIT, FB (DDR3, GDDR5), MC, THERM, PMU, a copy engine, display 0x857d with HDA audio and DisplayPort, 3D class 0x8597, VBIOS 70.xx | L |
+| 0xa3 GT215, 0xa5 GT216, 0xa8 GT218 | GT 240, GT 220, GT 210 | new clocks (0x4120 on, fractional VPLLs), DEVINIT, FB (DDR3, GDDR5), MC, THERM, PMU, a copy engine, display 0x857d with HDA audio and DisplayPort, 3D class 0x8597, VBIOS 70.xx. nouveau replaces the whole DCB of an XFX GT 240 (10de:0ca3, 1682:3003), not ported | L |
 | 0xaa MCP77/78, 0xac MCP79/7A | GeForce 8200, 9300, 9400 IGPs, ION | integrated: VRAM is stolen system memory, no PROM (the VBIOS sits in the board's BIOS), mcp77 clocks and MMU, display 0x887d | out of scope |
 | 0xaf MCP89 | GeForce 320M (Apple) | integrated, 3D 0x8697, display 0x857d | out of scope |
 
@@ -437,8 +439,14 @@ without Windows 98 support), two-GPU boards until one GPU works.
   166014 to 214286 bytes. A thousand mutated images under
   `-fsanitize=address,undefined` find no fault in the report's code,
   only the interpreter's shifts ([../open-points.md](../open-points.md)).
-- G1, but for nouveau's DCB fixup for 1682:2605: `clocks --rom` and
-  the DCB listing without a card. `core/board.c` names the 17 G92 IDs of
+- G1: `clocks --rom` and the DCB listing without a card. nouveau's DCB
+  fixup for 1682:2605 in `core/bios/tables.c`: the core reads config
+  dwords 0 and 0x2c at the open, and every reader of the DCB gets the
+  repaired entries. `test_bios` checks them against nouveau's values on
+  the fake card with that board's IDs in configuration space, and the
+  ROM's without them. `nv50tool dcb --rom` on that board's public image
+  with `--subsys 1682:2605` lists the repaired entries and the ROM's,
+  and `check` passes the subsystem on (2026-12-14). `core/board.c` names the 17 G92 IDs of
   section 1.2 in scope, 2 confirmed, and an unknown ID by its chip, for
   the log, the tab, the OpenGL renderer and the card-information tools,
   with no change to the interface (API 9). The open logs a `card:` line,

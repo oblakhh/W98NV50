@@ -53,6 +53,31 @@ lines, so one EDID read serves both (`disp-probe`, 2026-11-08). The G92
 uses nouveau's g84 display class and g84 devinit
 (`nvkm/engine/device/base.c`, read 2026-11-08).
 
+**A board whose DCB is repaired.** The XFX GeForce GTS 250 with
+subsystem 1682:2605 has a VGA, a DVI-I and an HDMI connector, and its
+DCB pairs them wrongly: connector 0 holds the VGA connector's DAC1 (I2C
+0) and the DVI-I connector's SOR0 (I2C 1), connector 1 the DVI-I
+connector's DAC2 (I2C 1) and the HDMI connector's SOR1 (I2C 2), and the
+connector table has no VGA entry (VBIOS 62.92.79.00.06, `nv50tool
+bios-info`, 2026-12-14). nouveau replaces the four entries for that
+board (`nouveau_bios.c` `apply_dcb_encoder_quirks`), and so does the
+core when the card's configuration space names it
+(`core/bios/README.md` "A DCB nouveau repairs"):
+
+| DCB connector | Entries after the repair | I2C (DDC) | Driven by the native path |
+| --- | --- | --- | --- |
+| 0, DVI-I | 1 TMDS on SOR0 (link 3), 2 ANALOG on DAC2 | port 1 | as port 1 |
+| 1, HDMI | 3 TMDS on SOR1 (link 1) | port 2 | as port 2, without infoframes |
+| 2, VGA | 0 ANALOG on DAC1 | port 0 | no: the native path has two ports, connectors 0 and 1 |
+
+Only the connector fields move: the hashes that pick the display
+scripts stay the same. The open logs `vbios: the XFX GeForce GTS 250
+(subsystem 1682:2605), PCI 10de:0615: its DCB entries 0-3 replaced by
+nouveau's`. The repair has run on no card: it is that image's table
+with nouveau's values (`test_bios`, `nv50tool dcb --rom ... --subsys
+1682:2605`, 2026-12-14). On that board a screen on the VGA connector
+gets no picture from the native path.
+
 - **Head-to-OR routing is a core-channel method**, `SOR_SET_CONTROL(or)`
   at 0x600 + or x 0x40 (`cl507d.h`): nouveau only reads the result back at
   0x610b70 and writes no routing register. Lighting TMDS also needs the

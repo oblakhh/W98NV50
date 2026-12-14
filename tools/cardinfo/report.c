@@ -559,7 +559,10 @@ static void images(struct ci *c)
         c->bios_ok = NV_TRUE;
         c->bios_src = "the copy at C0000h";
     }
-    if (c->bios_ok) c->bios.crystal = nv50_clk_crystal(r0(c, 0x101000));
+    if (c->bios_ok) {
+        c->bios.crystal = nv50_clk_crystal(r0(c, 0x101000));
+        (void)nv50_bios_set_board(&c->bios, cfg32(c->cfg, 0), cfg32(c->cfg, 0x2c));
+    }
     c->res->prom = c->prom && c->prom_len > 4u;
     c->res->c0000 = c->c0 != NULL;
     {
@@ -575,6 +578,8 @@ static void images(struct ci *c)
         bs.c0_why = c->c0_why;
         bs.chipset = c->chipset;
         bs.tool = c->be->tool;
+        bs.pci_id = cfg32(c->cfg, 0);
+        bs.subsys = cfg32(c->cfg, 0x2c);
         if (ci_bios_txt(&bs, &c->bios_txt, &c->bios_rep, &c->bsum)) c->oom = 1;
     }
 }
@@ -1277,8 +1282,26 @@ static void rep_vbios(struct ci *c)
     vbios_tables(r, b, c);
 }
 
+/* The DCB's output entries, each line after `pre` */
+static void dcb_entries(struct ci_buf *r, const struct nv50_bios *b, const char *pre)
+{
+    u8 ver, len;
+    int i;
+    for (i = 0; i < 32; i++) {
+        struct nv50_dcb_output o;
+        if (!nv50_dcb_outp_parse(b, (u8)i, &ver, &len, &o) || o.type == NV50_DCB_OUTPUT_EOL) break;
+        if (o.type == NV50_DCB_OUTPUT_UNUSED) continue;
+        ci_printf(r, "%s%u: %-6s or %x heads %x connector %u i2c %u location %u link %u hash %04x/%04x%s\n", pre, (u32)i,
+                  outp_name(o.type), (u32)o.or_, (u32)o.heads, (u32)o.connector, (u32)o.i2c_index, (u32)o.location,
+                  (u32)o.sorconf_link, (u32)o.hasht, (u32)o.hashm,
+                  o.type == NV50_DCB_OUTPUT_ANALOG || o.type == NV50_DCB_OUTPUT_TMDS ? "" : " (not driven by core/disp)");
+    }
+}
+
 /* The VBIOS's tables as the driver's parsers read them. `c` NULL: no card
- * (ci_vbios_tables, nv50tool dcb --rom): no line levels. */
+ * (ci_vbios_tables, nv50tool dcb --rom): no line levels. A board whose
+ * IDs pick a DCB fixup (nv50_bios_set_board) has the repaired entries
+ * listed, then the ROM's. */
 static void vbios_tables(struct ci_buf *r, const struct nv50_bios *b, const struct ci *c)
 {
     struct nv50_bit_entry P;
@@ -1289,14 +1312,15 @@ static void vbios_tables(struct ci_buf *r, const struct nv50_bios *b, const stru
     /* DCB outputs and what core/disp drives */
     if (nv50_dcb_table(b, &ver, &hdr, &cnt, &len)) {
         ci_printf(r, "DCB %u.%u, %u entries of %u bytes:\n", (u32)ver >> 4, (u32)ver & 15u, (u32)cnt, (u32)len);
-        for (i = 0; i < 32; i++) {
-            struct nv50_dcb_output o;
-            if (!nv50_dcb_outp_parse(b, (u8)i, &ver, &len, &o) || o.type == NV50_DCB_OUTPUT_EOL) break;
-            if (o.type == NV50_DCB_OUTPUT_UNUSED) continue;
-            ci_printf(r, "  %u: %-6s or %x heads %x connector %u i2c %u location %u link %u hash %04x/%04x%s\n", (u32)i,
-                      outp_name(o.type), (u32)o.or_, (u32)o.heads, (u32)o.connector, (u32)o.i2c_index, (u32)o.location,
-                      (u32)o.sorconf_link, (u32)o.hasht, (u32)o.hashm,
-                      o.type == NV50_DCB_OUTPUT_ANALOG || o.type == NV50_DCB_OUTPUT_TMDS ? "" : " (not driven by core/disp)");
+        dcb_entries(r, b, "  ");
+        if (nv50_dcb_fixup(b)) {
+            /* the board's IDs pick nouveau's fixup: the entries above are
+             * the repaired ones the driver uses, the ROM's follow */
+            struct nv50_bios rom = *b;
+            rom.pci_id = rom.subsys = 0;
+            ci_printf(r, "DCB repaired for the %s as nouveau does (nouveau_bios.c apply_dcb_encoder_quirks); "
+                         "the ROM's entries:\n", nv50_dcb_fixup(b));
+            dcb_entries(r, &rom, "  ROM ");
         }
     } else {
         ci_puts(r, "DCB: none\n");

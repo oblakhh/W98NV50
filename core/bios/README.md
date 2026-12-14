@@ -78,6 +78,17 @@ still selects its index). The others are traced and counted. nv50tool's `post --
 --regs LO-HI` runs a chosen part of the scripts that way. Without a
 window every write runs, as in nouveau.
 
+**A DCB nouveau repairs.** nouveau replaces the DCB entries of a few
+boards it knows by PCI device and subsystem (`nouveau_bios.c`
+`apply_dcb_encoder_quirks`). Of those for the NV50 family the one for
+an ID the driver offers is ported: the XFX GeForce GTS 250 with
+subsystem 1682:2605 (`dcb_fixes` in `tables.c`). `nv50_bios_set_board`
+gives the table the board's IDs after the parse (`nv50_bios_load_prom`
+takes them from the core, which reads config dwords 0 and 0x2c at the
+open), logs one line when a fixup applies, and from then on
+`nv50_dcb_outp_parse` returns the repaired entries to every caller. The
+board and the effect: `docs/hw/display.md` "Outputs and connectors".
+
 **External devices.** `nv50_bios_extdev_parse` and `nv50_bios_extdev_find`
 read the DCB's external-device table (nouveau's `bios/extdev.c`): the
 chips beside the GPU on its I2C ports. The GeForce 8800 GT's ROM names an
@@ -106,6 +117,9 @@ reprograms those PLLs (`docs/hw/basics.md` "Init scripts and POST").
 - the write window on the same ROM (inside sub-scripts, on the PLL, GPIO
   and I2C paths), a connector's hotplug function and the GPIO lines'
   levels on the fake card.
+- the DCB fixup: the ROM with the XFX board's DCB, read through PROM on
+  the fake card with that board's IDs in configuration space, gives
+  nouveau's entries, and without the subsystem the ROM's,
 - the PLL calculator against the VPLL coefficients nouveau programmed on
   the card (`ref/dumps`, 0x614104/0x614108 at 65000 kHz),
 - the synthetic ROM's scripts dry-run against their committed nvbios

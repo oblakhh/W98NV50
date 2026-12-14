@@ -20,8 +20,8 @@ VFIO on Linux.
 | `regdecode.c` | `check`'s second decoder: a package's registers loaded into the fake card, read by the core |
 | `check` | the host side: unpacks a package, checks it, gives the verdict and says when to ask for the firmware |
 | `ref/8800gt/` | the GeForce 8800 GT's REGS.TXT and PCI.TXT, the reference `check` diffs against |
-| `tests/test_cardinfo.c` | CRC-32, SHA-256, the ZIP and the report on a synthetic board: the writes of the PROM read and of each switch counted, BIOS.TXT of a synthetic image with its scripts, an unported opcode and the runtime copy (GCC and Open Watcom) |
-| `tests/test_check.py` | the ZIP read back by Python, `check`'s verdicts and requests from BIOS.TXT, `--rom`, a format 1 package, its refusals of hostile packages and of a hostile BIOS.TXT. With the owner's images, `bios-info` against `bios-trace`, `dcb` and `fanctl` |
+| `tests/test_cardinfo.c` | CRC-32, SHA-256, the ZIP and the report on a synthetic board: the writes of the PROM read and of each switch counted, BIOS.TXT of a synthetic image with its scripts, an unported opcode, a DCB nouveau repairs by subsystem and the runtime copy (GCC and Open Watcom) |
+| `tests/test_check.py` | the ZIP read back by Python, `check`'s verdicts (the XFX GTS 250 1682:2605's DCB fixup among them) and requests from BIOS.TXT, `--rom`, a format 1 package, its refusals of hostile packages and of a hostile BIOS.TXT. With the owner's images, `bios-info` against `bios-trace`, `dcb` and `fanctl` |
 
 ## Making a package
 
@@ -108,7 +108,7 @@ sections. A line `# ...` is a comment.
 | `[read]` | each image read: `prom` and `c0000` with their size and SHA-256 or `none` and why, and `differ N of M first OFF` between them |
 | `[image]` | the image analysed: `source` (PROM, C0000h, file or none), `chipset`, `size`, `sha256`, an `image` line per image in its chain (offset, size, code type, last, checksum, PCIR IDs and class), `version`, `date`, a `string` line per BIT 'S' string (sign-on, version, copyright, OEM, vendor, product, revision) |
 | `[bit]` | the BIT header and an `entry` line each (id, version, length, offset), `bmp` when there is no BIT |
-| `[tables]` | the tables decoded, the text of REPORT.TXT and `nv50tool dcb`: DCB, connectors, I2C, GPIO, external devices, thermal table, fan, VPLL limits, performance table, PLL limits, display scripts, RAM configurations |
+| `[tables]` | the tables decoded, the text of REPORT.TXT and `nv50tool dcb`: DCB, connectors, I2C, GPIO, external devices, thermal table, fan, VPLL limits, performance table, PLL limits, display scripts, RAM configurations. On a board whose DCB nouveau repairs by its subsystem ID the DCB entries are the repaired ones, then a `DCB repaired for` line and the ROM's own as `ROM n:` lines |
 | `[hex]` | the same tables as bytes: a `block NAME OFF LEN` line with the table's version, header size, count, entry length, whether the core parses that version and whether the driver needs it, then `hex OFF` lines of 32 bytes. No x86 code and no init-script bytes. `selfcheck` says whether these bytes alone decode to the same `[tables]` |
 | `[scripts]` | the init scripts walked with the core's interpreter in a dry run: the init table's scripts, the unknown script, the display scripts and every SUB_DIRECT and SUB target. A `script` line each (offset, where it comes from, opcodes, `done` or where and why it stopped), a `census` line each (opcode:count), an `opcode` line per opcode met (name, count, ported or not), an `unported` line per unported opcode with its script and offset, the conditions, I/O conditions and straps they branch on with their uses, the I2C writes by port and address |
 | `[writes]` | the scripts' writes to the registers the driver cares about (0x1540, PTHERM 0x20000-0x20fff, the GPIO and PWM registers, config 0x50): script, offset, opcode, register, mask, value, and the condition it depends on |
@@ -193,8 +193,10 @@ Then one line per step, its details below it:
    a walk that stops needs porting), the writes to 0x1540 and PTHERM,
    the thermal input and the fan. `[hex]` goes back into an image of
    zeros that `nv50tool dcb`, `fanctl`, `hpd-state` and `clocks`
-   decode again: a decoding other than the sender's is reported, not
-   fatal. Then nouveau's DCB fixups by subsystem ID. With the copy at
+   decode again (with `--subsys` when the sender's tables are repaired
+   ones): a decoding other than the sender's is reported, not
+   fatal. Then nouveau's DCB fixups by subsystem ID: one the driver
+   does not apply needs porting. With the copy at
    C0000h alone a note asks for a package from a run without
    `/NOPROM`. A format 1 package is judged from its image, as
    `--rom` below;

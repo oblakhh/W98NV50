@@ -343,13 +343,71 @@ static u32 dcb_outp(const struct nv50_bios *b, u8 idx, u8 *ver, u8 *len)
     return 0;
 }
 
+/* nouveau_bios.c:1647 apply_dcb_encoder_quirks: the DCB entries (conn,
+ * conf) nouveau puts in place of a board's own, by PCI device and
+ * subsystem (nv_match_device: config space, the vendor not compared). Of
+ * its fixups for the NV50 family only the one for an ID the driver offers
+ * is here; the EVGA 8500 GT's (10de:0421) and the XFX GT 240's (10de:0ca3)
+ * are for chips it refuses (docs/plans/tesla.md section 4). */
+struct dcb_fix {
+    u32 device, subsys;         /* config 0x02, config 0x2c (subsystem vendor 15:0, subsystem 31:16) */
+    const char *name;
+    u32 conn[4], conf[4];       /* entries 0-3; every later one is the end of the table */
+};
+
+static const struct dcb_fix dcb_fixes[] = {
+    /* nouveau_bios.c:1707-1730, "Some other twisted XFX board (rhbz#694914)":
+     * the DVI-I connector's DVI and VGA entries point at two connectors,
+     * the HDMI one is paired with the VGA, and the connector table has no
+     * VGA entry ("an invalid conntab entry 2 so we figure it out
+     * ourself"). The ROM's entries 0-3 are 02000300/28, 01010312/00020030,
+     * 04021310/28 and 02021322/00020010 (VBIOS 62.92.79.00.06, nv50tool
+     * bios-info, 2026-12-14): only the connectors of entries 0 and 2 move */
+    { 0x0615u, 0x26051682u, "XFX GeForce GTS 250 (subsystem 1682:2605)",
+      { 0x02002300u,        /* VGA, connector 2 */
+        0x01010312u,        /* DVI, connector 0 */
+        0x04020310u,        /* VGA, connector 0 */
+        0x02021322u },      /* HDMI, connector 1 */
+      { 0x00000028u, 0x00020030u, 0x00000028u, 0x00020010u } },
+};
+
+static const struct dcb_fix *dcb_fix_find(const struct nv50_bios *b)
+{
+    u32 i;
+    if (!b->pci_id && !b->subsys) return NULL;
+    for (i = 0; i < NV_ARRAY_SIZE(dcb_fixes); i++)
+        if (b->pci_id >> 16 == dcb_fixes[i].device && b->subsys == dcb_fixes[i].subsys) return &dcb_fixes[i];
+    return NULL;
+}
+
+const char *nv50_dcb_fixup(const struct nv50_bios *b)
+{
+    const struct dcb_fix *f = dcb_fix_find(b);
+    return f ? f->name : NULL;
+}
+
+const char *nv50_bios_set_board(struct nv50_bios *b, u32 pci_id, u32 subsys)
+{
+    const struct dcb_fix *f;
+    b->pci_id = pci_id;
+    b->subsys = subsys;
+    f = dcb_fix_find(b);
+    if (f)
+        os_info("vbios: the %s, PCI %04x:%04x: its DCB entries 0-3 replaced by nouveau's, the later ones end the "
+                "table (nouveau_bios.c apply_dcb_encoder_quirks)", f->name, pci_id & 0xffffu, pci_id >> 16);
+    return f ? f->name : NULL;
+}
+
 u32 nv50_dcb_outp_parse(const struct nv50_bios *b, u8 idx, u8 *ver, u8 *len, struct nv50_dcb_output *o)
 {
     u32 dcb = dcb_outp(b, idx, ver, len);
+    const struct dcb_fix *f = dcb_fix_find(b);
     os_memset(o, 0, sizeof *o);
     if (!dcb) return 0;
     if (*ver >= 0x20) {
         u32 conn = rd32(b, dcb);
+        /* nouveau_bios.c:1793 parse_dcb_entry -> apply_dcb_encoder_quirks */
+        if (f) conn = idx < 4 ? f->conn[idx] : 0x0000000eu;        /* EOL */
         o->or_       = (u8)((conn & 0x0f000000u) >> 24);
         o->location  = (u8)((conn & 0x00300000u) >> 20);
         o->bus       = (u8)((conn & 0x000f0000u) >> 16);
@@ -363,6 +421,7 @@ u32 nv50_dcb_outp_parse(const struct nv50_bios *b, u8 idx, u8 *ver, u8 *len, str
     }
     if (*ver >= 0x40) {
         u32 conf = rd32(b, dcb + 4);
+        if (f) conf = idx < 4 ? f->conf[idx] : 0;
         switch (o->type) {
         case NV50_DCB_OUTPUT_DP:
             switch (conf & 0x00e00000u) {

@@ -47,6 +47,7 @@ static struct { int open; char op; int bar; u32 off, val, n; const char *tag; } 
 #define FAKE_PRESETS 8
 static struct { u32 off, v; } presets[FAKE_PRESETS];
 static u32 npresets;
+static u32 pci_cfg[64];     /* configuration space: zeros unless a test sets a dword (fake_set_pci) */
 
 void fake_preset(u32 off, u32 v)
 {
@@ -56,6 +57,7 @@ void fake_preset(u32 off, u32 v)
 void fake_configure(const struct fake_cfg *c)
 {
     npresets = 0;
+    memset(pci_cfg, 0, sizeof pci_cfg);
     memset(&cfg, 0, sizeof cfg);
     cfg.boot0 = 0x092a00a2;
     cfg.units = 0x030f00ff;
@@ -302,7 +304,8 @@ int os_bar_map(enum os_bar bar, u64 size, struct os_bar_map *out)
 }
 
 void os_bar_unmap(struct os_bar_map *m) { m->cpu = NULL; }
-u32  os_pci_read32(u32 offset) { (void)offset; return 0; }
+void fake_set_pci(u32 offset, u32 v) { if (offset < sizeof pci_cfg) pci_cfg[offset / 4] = v; }
+u32  os_pci_read32(u32 offset) { return offset < sizeof pci_cfg ? pci_cfg[offset / 4] : 0; }
 void os_pci_write32(u32 offset, u32 value) { (void)offset; (void)value; }
 void os_wmb(void) {}
 
