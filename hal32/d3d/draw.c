@@ -727,6 +727,25 @@ static void fog_constants(const D3DCTX *c, float color[4], float param[4], float
     sel[2] = sel[3] = 0.0f;
 }
 
+/*
+ * The table-fog depth of XYZRHW vertices: z for an affine projection,
+ * else w = 1 / rhw (SDK "Eye-Relative vs. Z-based Depth"; Wine d3d9
+ * test_fog, ddraw7 test_table_fog_zw). A T&L context gets the projection
+ * by SETTRANSFORM, one whose vertices the runtime transforms only its w
+ * range by WINFO (d3dtest TF, 2026-11-13); tnl_constants decides again
+ * for untransformed vertices. A DX3 context (interface 0, execute
+ * buffers) always takes w: its games set no projection for their
+ * pre-transformed vertices and give FOGTABLESTART/END in eye units, for
+ * the hardware of their time that fogged by w (hal32/design.md 24 "Table
+ * fog of execute buffers", d3dtest L1).
+ */
+static BOOL rhw_fog_w(const D3DCTX *c)
+{
+    const D3DMATRIX *p = &c->proj;
+    if (c->dxif == 0) return TRUE;
+    return !(p->_14 == 0.0f && p->_24 == 0.0f && p->_34 == 0.0f && p->_44 == 1.0f && c->wnear == c->wfar);
+}
+
 /* the largest point size: D3DRS_POINTSIZE_MAX, at most the hardware's
  * (caps MaxPointSize) */
 static float point_max(const D3DCTX *c)
@@ -755,7 +774,6 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
     }
     float w = (float)(c->vw ? c->vw : rt->width), h = (float)(c->vh ? c->vh : rt->height);
     float x = (float)c->vx, y = (float)c->vy, fs = rsf(c, D3DRS_FOGSTART), fe = rsf(c, D3DRS_FOGEND);
-    const D3DMATRIX *p = &c->proj;
     /* upload_cb reads k[0, nvec) only (sh_nv50_build_user_cb) */
     ZeroMemory(k, nvec * sizeof k[0]);
     /* XYZRHW: screen -> clip (ffconst.h); D3D's pixel centres (pixel i
@@ -771,16 +789,8 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
         k[FFVS_C_FOG][1] = 1.0f / (fe - fs);
     }
     k[FFVS_C_FOG][2] = rsf(c, D3DRS_FOGDENSITY);
-    /* table fog of XYZRHW vertices: z for an affine projection, else w =
-     * 1 / rhw (SDK "Eye-Relative vs. Z-based Depth"; Wine d3d9 test_fog,
-     * ddraw7 test_table_fog_zw). A T&L context gets the projection by
-     * SETTRANSFORM, one whose vertices the runtime transforms only its w
-     * range by WINFO (d3dtest TF, 2026-11-13); tnl_constants decides
-     * again for untransformed vertices */
-    if (p->_14 == 0.0f && p->_24 == 0.0f && p->_34 == 0.0f && p->_44 == 1.0f && c->wnear == c->wfar)
-        k[FFVS_C_FOGSEL][0] = 1.0f;
-    else
-        k[FFVS_C_FOGSEL][1] = 1.0f;
+    if (rhw_fog_w(c)) k[FFVS_C_FOGSEL][1] = 1.0f;
+    else k[FFVS_C_FOGSEL][0] = 1.0f;
     k[FFVS_C_POINT][0] = rsf(c, D3DRS_POINTSIZE);
     k[FFVS_C_POINT][1] = rsf(c, D3DRS_POINTSIZE_MIN);
     k[FFVS_C_POINT][2] = point_max(c);
@@ -1508,7 +1518,9 @@ again:
     if (ff_fog_mode(&c->ff) != FFPS_FOG_NONE && !c->fog_draws++)
         hal_log("3D: ctx %lu (interface %lu): first draw with fog: FOGTABLEMODE %lu, FOGVERTEXMODE %lu, %s vertices, "
                 "the pixel stage's fog %lu, colour %06lx, start %ld end %ld density %ld (/1000)", c->id, c->dxif,
-                c->rs[D3DRS_FOGTABLEMODE], c->rs[D3DRS_FOGVERTEXMODE], (c->ff.decl & FF_DECL_XYZRHW) ? "XYZRHW" : "untransformed",
+                c->rs[D3DRS_FOGTABLEMODE], c->rs[D3DRS_FOGVERTEXMODE],
+                !(c->ff.decl & FF_DECL_XYZRHW) ? "untransformed" : ff_fog_mode(&c->ff) < FFPS_FOG_LINEAR ? "XYZRHW"
+                : rhw_fog_w(c) ? "XYZRHW (table fog by w)" : "XYZRHW (table fog by z)",
                 ff_fog_mode(&c->ff), c->rs[D3DRS_FOGCOLOR] & 0xFFFFFFul, (LONG)(rsf(c, D3DRS_FOGSTART) * 1000.0f),
                 (LONG)(rsf(c, D3DRS_FOGEND) * 1000.0f), (LONG)(rsf(c, D3DRS_FOGDENSITY) * 1000.0f));
     vp = uvp ? uvp : get_prog_t(0, &vk, sizeof vk);

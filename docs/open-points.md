@@ -456,6 +456,14 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   path's 225 / 717 MB is read from a log, and the VBE path's is not. It
   is settled when someone reads the `VRAM budgets:` line of a
   `NativeDisplay=0` boot.
+- **Table fog of a DX5 game without a projection**: a DX3 context
+  fogs pre-transformed vertices by w, a DX5 or DX6 context that sets no
+  projection by z (`hal32/design.md` 24, "Table fog of execute
+  buffers"). Shadows of the Empire shows that a DX3 game of 1997 means
+  w. Whether a DX5 game of that time means w too is not known, since no
+  DX5 game with table fog is on record. It is settled when one is run
+  and its FOGTABLESTART and FOGTABLEEND are read in the HAL's
+  first-fog log line.
 
 ## Shaders
 

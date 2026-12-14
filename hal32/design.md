@@ -1089,7 +1089,8 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   viewport, the vertex streams and the primitive. The pushbuffer is kicked at
   the end of the DrawPrimitives2 call or when the vertex ring wraps.
   The first draw with Direct3D's fog on is logged once per context (the
-  table and vertex modes, colour, start, end, density), and
+  table and vertex modes, colour, start, end, density, and whether
+  table fog of XYZRHW vertices goes by z or w), and
   ContextDestroy's line counts the draws with fog: whether a game asks
   for fog at all is read there.
 - **Pixel centres.** D3D's half-pixel offset is in the viewport
@@ -1584,10 +1585,23 @@ runtime's (`docs/ddi/runtime.md` section 7):
   (`lpdwRStates`, states below 256), as the DDK asks for execute buffers
   only. States from 256 on (D3DSTATE_OVERRIDE_BIAS overrides) are
   ignored.
+- **Table fog of execute buffers** takes w = 1 / rhw, whatever the
+  projection (`draw.c` `rhw_fog_w`). A DX3 game that transforms its
+  vertices itself sets no projection, so the context keeps the identity
+  and the w range 1 .. 1, which in a later context means z fog. Such a
+  game gives FOGTABLESTART and FOGTABLEEND in units of view depth, for
+  the hardware of its time, which fogged by w. Shadows of the Empire's
+  Echo Base asks for LINEAR 16 .. 165, and fogged by z (0 to 1) it
+  showed no fog at all (`docs/software.md` "Star Wars: Shadows of the
+  Empire"). DX5 and DX6 contexts keep the z rule without a projection
+  (`d3dtest legacy` L2/L3 table fog lines).
 - Tested by `d3dtest legacy` L1: buffers with PROCESSVERTICES between
   the states and the triangles, one with a triangle after its EXIT, and
   the Z buffer of the device description's deepest depth cleared through
-  a write-only Lock (2026-12-06).
+  a write-only Lock (2026-12-06). L1's table fog lines (also in `d3dtest
+  fog`) draw LINEAR, EXP and EXP2 and the game's values through one
+  execute buffer without a projection, fogged by w (the test PC, the GTS
+  250, 2026-12-14).
 
 ### Dither
 

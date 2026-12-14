@@ -633,6 +633,27 @@ selection and the fishing are right, the water judged by eye (the VM,
   behind a pixel shader), and d3dtest "flat shading, a different rhw at
   each vertex" holds it. A white wedge under the boat went with it.
 
+### Star Wars: Shadows of the Empire
+
+LucasArts, 1997, the full game from its CD (a data track and 13 audio
+tracks). **Needs**: what the demo below needs, and table fog by w.
+
+- **No fog in the distance (ours, fixed)**: the level "Escape from
+  Echo Base" draws its fog as table fog, FOGTABLEMODE LINEAR from 16 to
+  165, colour 96c8ff (the HAL's log, the test PC, the GTS 250,
+  2026-12-14). The game transforms its vertices itself: rhw is 1 / the
+  view depth, and its execute buffers hold only STATERENDER,
+  PROCESSVERTICES (COPY), TRIANGLE and EXIT, no projection (the demo's
+  code). The HAL fogged such vertices by z, which runs from 0 to 1 and
+  never reaches 16, so nothing was fogged. A DX3 context now fogs them
+  by w ([hal32/design.md](../hal32/design.md) 24, "Table fog of
+  execute buffers"), and `d3dtest legacy` L1 draws the game's values
+  right.
+- **Where it fogs**: the engine fogs a material when the dialog's
+  "Enable Fog" is ticked and the level sets a fog range, and sends
+  FOGENABLE, FOGCOLOR, FOGTABLEMODE, FOGTABLESTART and FOGTABLEEND
+  together before such triangles (the demo's code).
+
 ### Star Wars: Shadows of the Empire demo
 
 LucasArts, 1997, the Battle of Hoth level. `shadows.exe`
@@ -659,7 +680,8 @@ level with everything drawn at 58 to 60 fps (the VM and the test PC,
   screenshots, the test PC, the 8800 GT, 2026-12-13). The RGB device is
   no reference: it lacks the alpha test NOTEQUAL the demo asks for.
 - **No fog**: the level draws no Direct3D fog although its `Fog` setting
-  is `TRUE`. It is no table fog test.
+  is `TRUE`: it sets no fog range (the full game above, "Where it
+  fogs"). It is no table fog test.
 - With vsync off the level screen tears into dark bands while the game
   redraws it. The machine test says "Unable to load level 4" (a level
   the demo lacks).

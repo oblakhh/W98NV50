@@ -69,7 +69,9 @@
  * 1 / rhw), untransformed quads through a perspective (w) and an
  * orthographic projection (z), and LINEAR with FOGSTART == FOGEND (a
  * step); the z cases and (IDirect3DDevice3) the w case through the
- * legacy interfaces with the DX5 FOGTABLE* states.
+ * legacy interfaces with the DX5 FOGTABLE* states; through a DX3
+ * execute buffer (L1) XYZRHW without a projection fogged by w, also
+ * with Shadows of the Empire's values.
  *
  * D4 (transform and lighting): scenes of untransformed vertices on the
  * T&L HAL device against the RGB device, whose transform and lighting is
@@ -85,7 +87,8 @@
  * textures with and without alpha, TEXTUREMAG/MIN, TEXTUREADDRESS(U/V),
  * BORDERCOLOR, MIPMAPLODBIAS) against the RGB device or the expected
  * texels; L1: IDirect3DDevice's (DX3) execute buffers, which end in EXIT,
- * one with a TRIANGLE after its EXIT, against the computed picture.
+ * one with a TRIANGLE after its EXIT, and table fog by w, against the
+ * computed picture.
  * Dither (`d3dtest dither`): DITHERENABLE into R5G6B5 against the
  * 4x4 Bayer pattern and the exact average, and into X8R8G8B8 unchanged.
  *
@@ -3385,14 +3388,19 @@ static void d4_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
  *   TFK_ORTHO: untransformed, orthographic projection: z_clip = z_view /
  *     10, linear on the screen (Wine d3d9 test_fog ortho rows; on an
  *     affine projection NVIDIA uses the vertex's z, shader/frontend/design.md
- *     section 6).
+ *     section 6);
+ *   TFK_DX3: XYZRHW in a DX3 execute buffer (L1), no projection: w = 1 /
+ *     rhw as with a perspective one. A DX3 game sets no projection for
+ *     its pre-transformed vertices and gives FOGTABLESTART/END in eye
+ *     units (Shadows of the Empire, hal32/design.md 24 "Table fog of
+ *     execute buffers").
  * The quads of TFK_PERSP and TFK_ORTHO are screen rectangles: in view
  * space their corners are (X, Y) on the screen times the depth (PERSP),
  * a plane whose depth runs from zl at the left edge to zr at the right.
  */
 #define TF_C 0xFFF04010u
 #define TF_FOG 0x0020A0E0u
-enum { TFK_RHW, TFK_PERSP, TFK_ORTHO };
+enum { TFK_RHW, TFK_PERSP, TFK_ORTHO, TFK_DX3 };
 typedef struct {
     const char *name;
     DWORD kind;
@@ -3423,6 +3431,13 @@ static const TFCASE tf_cases[] = {
     { "XYZRHW, z 0 .. 1, LINEAR with FOGSTART == FOGEND == 0.5: a step", TFK_RHW, FALSE, 0.5f, 0.5f,
       { D3DFOG_LINEAR, D3DFOG_NONE, D3DFOG_NONE }, { 0.0f, 0.0f, 0.0f },
       { 0.0f }, { 1.0f }, { 1.0f }, { 1.0f } },
+    { "XYZRHW, z 0.5, w 1.5 .. 6, no projection: w fog", TFK_DX3, FALSE, 2.0f, 5.0f,
+      { D3DFOG_LINEAR, D3DFOG_EXP, D3DFOG_EXP2 }, { 0.0f, 0.3f, 0.25f },
+      { 0.5f, 0.5f, 0.5f }, { 0.5f, 0.5f, 0.5f }, { 1.0f / 1.5f, 1.0f / 1.5f, 1.0f / 1.5f },
+      { 1.0f / 6.0f, 1.0f / 6.0f, 1.0f / 6.0f } },
+    { "XYZRHW as Shadows of the Empire's, z 1 - 1 / w, w 10 .. 300, LINEAR 16 .. 165, no projection: w fog", TFK_DX3,
+      FALSE, 16.0f, 165.0f, { D3DFOG_LINEAR, D3DFOG_NONE, D3DFOG_NONE }, { 0.0f, 0.0f, 0.0f },
+      { 0.9f }, { 1.0f - 1.0f / 300.0f }, { 0.1f }, { 1.0f / 300.0f } },
 };
 #define TF_NCASES (sizeof tf_cases / sizeof tf_cases[0])
 static const TFCASE *g_tf = &tf_cases[0];
@@ -3467,7 +3482,7 @@ static DWORD want_tablefog(DWORD x, DWORD y)
     t = ((double)x - 1.5) / 66.0;
     if (c->kind == TFK_PERSP) d = 1.0 / (1.0 / c->zl[b] + (1.0 / c->zr[b] - 1.0 / c->zl[b]) * t);
     else if (c->kind == TFK_ORTHO) d = 0.1 * (c->zl[b] + (c->zr[b] - c->zl[b]) * t);
-    else if (c->proj) d = 1.0 / (c->rl[b] + (c->rr[b] - c->rl[b]) * t);
+    else if (c->proj || c->kind == TFK_DX3) d = 1.0 / (c->rl[b] + (c->rr[b] - c->rl[b]) * t);
     else d = c->zl[b] + (c->zr[b] - c->zl[b]) * t;
     if (c->mode[b] == D3DFOG_LINEAR) f = c->end == c->start ? (d < c->end ? 1.0 : 0.0) : (c->end - d) / (c->end - c->start);
     else if (c->mode[b] == D3DFOG_EXP) f = tf_exp(-d * c->dens[b]);
@@ -3550,6 +3565,7 @@ static void tablefog_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
         g_hal = dev ? &IID_IDirect3DTnLHalDevice : &IID_IDirect3DHALDevice;
         for (i = 0; i < TF_NCASES; i++) {
             char *n = names[dev * TF_NCASES + i];
+            if (tf_cases[i].kind == TFK_DX3) continue;      /* L1's (x_tablefog) */
             wsprintfA(n, "%s: table fog, %s", dev ? "T&L HAL" : "HAL", tf_cases[i].name);
             g_tf = &tf_cases[i];
             expect_scene(dd, d3d, scene_tablefog, n, want_tablefog, 2);
@@ -4807,6 +4823,142 @@ out:
     x_release(NULL, a, a1, dev, vp);
 }
 
+/* table fog through one execute buffer on a 70x45 DX3 device: the
+ * TFK_DX3 case g_tf's bands (TF's layout), each after its own
+ * STATERENDER of FOGTABLEMODE and FOGTABLEDENSITY, against
+ * want_tablefog within 2 */
+static void x_tablefog(LPDIRECT3D d3d1)
+{
+    const TFCASE *c = g_tf;
+    LPDIRECTDRAWSURFACE4 a = NULL;
+    LPDIRECTDRAWSURFACE a1 = NULL;
+    LPDIRECT3DDEVICE dev = NULL;
+    LPDIRECT3DVIEWPORT vp = NULL;
+    LPDIRECT3DEXECUTEBUFFER eb = NULL;
+    D3DEXECUTEBUFFERDESC bd;
+    D3DEXECUTEDATA ed;
+    DDSURFACEDESC2 sd;
+    LPD3DTLVERTEX v;
+    LPD3DSTATE s;
+    LPD3DPROCESSVERTICES pv;
+    BYTE *base, *ins, *p;
+    DWORD b, i, x, y, bad = 0, gx = 0, gy = 0, got = 0;
+    HRESULT hr = E_FAIL;
+    if (!x_device(d3d1, NULL, XT_W, XT_H, &a, &a1, &dev, &vp, &hr)) {
+        check(FALSE, "L1: table fog, %s: a 70x45 DX3 device (%08lx)", c->name, hr);
+        goto out;
+    }
+    ZeroMemory(&bd, sizeof bd);
+    bd.dwSize = sizeof bd;
+    bd.dwFlags = D3DDEB_BUFSIZE;
+    bd.dwBufferSize = 2048;
+    if (FAILED(hr = IDirect3DDevice_CreateExecuteBuffer(dev, &bd, &eb, NULL))) goto fail;
+    ZeroMemory(&bd, sizeof bd);
+    bd.dwSize = sizeof bd;
+    if (FAILED(hr = IDirect3DExecuteBuffer_Lock(eb, &bd))) goto fail;
+    base = (BYTE *)bd.lpData;
+    ZeroMemory(base, 2048);
+    v = (LPD3DTLVERTEX)base;
+    for (b = 0; b < 3; b++)
+        for (i = 0; i < 4; i++) {
+            LPD3DTLVERTEX q = v + 4 * b + i;
+            q->sx = (i & 1) ? 67.5f : 1.5f;
+            q->sy = (float)tf_y0[b] - 0.5f + ((i & 2) ? 12.0f : 0.0f);
+            q->sz = (i & 1) ? c->zr[b] : c->zl[b];
+            q->rhw = (i & 1) ? c->rr[b] : c->rl[b];
+            q->color = TF_C;
+            q->specular = 0;
+        }
+    ins = p = base + 12 * sizeof *v;
+    p = x_op(p, D3DOP_STATERENDER, sizeof(D3DSTATE), 8);
+    s = (LPD3DSTATE)p;
+    s[0].drstRenderStateType = D3DRENDERSTATE_ZENABLE; s[0].dwArg[0] = FALSE;
+    s[1].drstRenderStateType = D3DRENDERSTATE_CULLMODE; s[1].dwArg[0] = D3DCULL_NONE;
+    s[2].drstRenderStateType = D3DRENDERSTATE_DITHERENABLE; s[2].dwArg[0] = FALSE;
+    s[3].drstRenderStateType = D3DRENDERSTATE_TEXTUREHANDLE; s[3].dwArg[0] = 0;
+    s[4].drstRenderStateType = D3DRENDERSTATE_FOGENABLE; s[4].dwArg[0] = TRUE;
+    s[5].drstRenderStateType = D3DRENDERSTATE_FOGCOLOR; s[5].dwArg[0] = TF_FOG;
+    s[6].drstRenderStateType = D3DRENDERSTATE_FOGTABLESTART; s[6].dwArg[0] = tf_bits(c->start);
+    s[7].drstRenderStateType = D3DRENDERSTATE_FOGTABLEEND; s[7].dwArg[0] = tf_bits(c->end);
+    p += 8 * sizeof *s;
+    p = x_op(p, D3DOP_PROCESSVERTICES, sizeof(D3DPROCESSVERTICES), 1);
+    pv = (LPD3DPROCESSVERTICES)p;
+    pv->dwFlags = D3DPROCESSVERTICES_COPY;
+    pv->wStart = 0;
+    pv->wDest = 0;
+    pv->dwCount = 12;
+    p += sizeof *pv;
+    for (b = 0; b < 3; b++) {
+        if (c->mode[b] == D3DFOG_NONE) continue;
+        p = x_op(p, D3DOP_STATERENDER, sizeof(D3DSTATE), 2);
+        s = (LPD3DSTATE)p;
+        s[0].drstRenderStateType = D3DRENDERSTATE_FOGTABLEMODE; s[0].dwArg[0] = c->mode[b];
+        s[1].drstRenderStateType = D3DRENDERSTATE_FOGTABLEDENSITY; s[1].dwArg[0] = tf_bits(c->dens[b]);
+        p += 2 * sizeof *s;
+        if (!((p - base) & 7)) p = x_op(p, D3DOP_TRIANGLE, sizeof(D3DTRIANGLE), 0);
+        p = x_op(p, D3DOP_TRIANGLE, sizeof(D3DTRIANGLE), 2);
+        p = x_quad(p, (WORD)(4 * b));
+    }
+    p = x_op(p, D3DOP_EXIT, 0, 0);
+    IDirect3DExecuteBuffer_Unlock(eb);
+    ZeroMemory(&ed, sizeof ed);
+    ed.dwSize = sizeof ed;
+    ed.dwVertexCount = 12;
+    ed.dwInstructionOffset = (DWORD)(ins - base);
+    ed.dwInstructionLength = (DWORD)(p - ins);
+    if (FAILED(hr = IDirect3DExecuteBuffer_SetExecuteData(eb, &ed))) goto fail;
+    x_fill(a);
+    if (FAILED(hr = IDirect3DDevice_BeginScene(dev))) goto fail;
+    hr = IDirect3DDevice_Execute(dev, eb, vp, D3DEXECUTE_UNCLIPPED);
+    IDirect3DDevice_EndScene(dev);
+    if (hr != D3D_OK) goto fail;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (SUCCEEDED(IDirectDrawSurface4_Lock(a, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        for (y = 0; y < XT_H; y++)
+            for (x = 0; x < XT_W; x++) {
+                DWORD g = l_pixel(&sd, x, y), w = want_tablefog(x, y), k, off = 0;
+                for (k = 0; k < 24; k += 8) {
+                    int d = (int)((g >> k) & 0xFF) - (int)((w >> k) & 0xFF);
+                    if (d > 2 || d < -2) off = 1;
+                }
+                if (off && !bad++) { gx = x; gy = y; got = g; }
+            }
+        IDirectDrawSurface4_Unlock(a, NULL);
+    } else
+        bad = XT_W * XT_H;
+    if (bad)
+        check(FALSE, "L1: table fog, %s (%lu pixels off by more than 2, the first at %lu,%lu: %06lx, expected %06lx)",
+              c->name, bad, gx, gy, got, want_tablefog(gx, gy));
+    else
+        check(TRUE, "L1: table fog, %s (0 pixels off by more than 2)", c->name);
+    goto out;
+fail:
+    check(FALSE, "L1: table fog, %s: the execute buffer (%08lx)", c->name, hr);
+out:
+    if (eb) IDirect3DExecuteBuffer_Release(eb);
+    x_release(NULL, a, a1, dev, vp);
+}
+
+/* L1's table fog: every TFK_DX3 case (`d3dtest legacy` and `d3dtest fog`) */
+static void x_tablefog_scenes(LPDIRECTDRAW dd1)
+{
+    LPDIRECT3D d3d1 = NULL;
+    HRESULT hr;
+    DWORD i;
+    if (FAILED(hr = IDirectDraw_QueryInterface(dd1, &IID_IDirect3D, (LPVOID *)&d3d1))) {
+        check(FALSE, "L1: table fog: IDirect3D (%08lx)", hr);
+        return;
+    }
+    for (i = 0; i < TF_NCASES; i++) {
+        if (tf_cases[i].kind != TFK_DX3) continue;
+        g_tf = &tf_cases[i];
+        x_tablefog(d3d1);
+    }
+    g_tf = &tf_cases[0];
+    IDirect3D_Release(d3d1);
+}
+
 static void l1_exec(LPDIRECTDRAW dd1)
 {
     LPDIRECTDRAWSURFACE4 a = NULL, b = NULL;
@@ -4921,6 +5073,7 @@ static void legacy_tests(HMODULE ddraw)
         say("SKIP L2: no IDirect3D2");
     }
     if (l_dd4 && !l_ckey_only && !l_fog_only) l1_exec(dd1);
+    if (l_dd4 && !l_ckey_only) x_tablefog_scenes(dd1);
     if (l_d3d2) IDirect3D2_Release(l_d3d2);
     if (l_d3d3) IDirect3D3_Release(l_d3d3);
     if (l_dd4) IDirectDraw4_Release(l_dd4);

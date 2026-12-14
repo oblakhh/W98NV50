@@ -1453,7 +1453,8 @@ unless the row says otherwise.
 | `ddtest` | none | 273 lines | 0 | 2026-12-08 |
 | `ddtest` | `exclkill` | the desktop's base on display after the kill, the desktop's mode at the end | 0 | 2026-12-04 |
 | `d3dtest` | none | 318 lines (the test PC with the 8800 GT) | 0 | 2026-12-13 |
-| `d3dtest` | `legacy` | 128 lines (the test PC with the 8800 GT) | 0 | 2026-12-13 |
+| `d3dtest` | `legacy` | 130 lines (the test PC with the GTS 250) | 0 | 2026-12-14 |
+| `d3dtest` | `fog` | 27 lines (the test PC with the GTS 250) | 0 | 2026-12-14 |
 | `d3dtest` | `fsaa` | 37 lines | 0 | 2026-12-02 |
 | `d3dtest` | `entries`, `exitlive` | 8 checks, 2 checks | 0 | 2026-11-17 |
 | `d3d8test` | none | 356 lines (the test PC with the 8800 GT) | 0 | 2026-12-13 |
