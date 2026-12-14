@@ -28,13 +28,13 @@
 #define NV50CORE_VERSION_H
 
 #define W98NV50_VERSION_MAJOR  0
-#define W98NV50_VERSION_MINOR  10
+#define W98NV50_VERSION_MINOR  11
 #define W98NV50_VERSION_PATCH  0
 #define W98NV50_VERSION_BUILD  0
-#define W98NV50_VERSION_STR    "0.10.0"
+#define W98NV50_VERSION_STR    "0.11.0"
 /* the project's name (docs/history.md, decision log 2026-12-05) */
 #define W98NV50_NAME_STR       "W98NV50"
 /* the four numbers, comma-separated: VERSIONINFO's FILEVERSION and PRODUCTVERSION */
-#define W98NV50_VERSION_RC     0,10,0,0
+#define W98NV50_VERSION_RC     0,11,0,0
 
 #endif /* NV50CORE_VERSION_H */

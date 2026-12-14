@@ -6,6 +6,53 @@ was known not to work, newest first. To install, follow `INSTALL.md`.
 The settings are in `SETTINGS.md`, the tested games in `GAMES.md`, and
 troubleshooting and today's known limits in `TROUBLESHOOTING.md`.
 
+## W98NV50 0.11.0 (2026-12-14)
+
+A second card and fixes for older games. To update from 0.10.0, follow
+`INSTALL.md` section 7.
+
+### What is new
+
+- **The GeForce 8800 GT** (G92, 7 shader clusters, PCI ID
+  `10DE:0611`): the desktop, DirectDraw, Direct3D, OpenGL, antialiasing
+  and DOS boxes as on the GTS 250. The driver switches on its
+  temperature sensor, and it clears a thermal signal that the card's
+  BIOS leaves active, which would otherwise halve the core clock. Its
+  fan stays as quiet as the card's BIOS sets it.
+- **The card's name** in OpenGL's renderer string, the GeForce tab's
+  About box and Windows' display settings is the card present.
+- **Motorhead**: the car's shadow no longer shows through the front of
+  the car.
+- **Shadows of the Empire demo**: the letters of its font have their
+  right shapes again.
+- **GLQuake** starts with its picture. Before, it showed the desktop
+  until Alt+Tab.
+- **New documents**: `GAMES.md` lists every tested game, `SETTINGS.md`
+  explains every setting, `TROUBLESHOOTING.md` what to try when
+  something goes wrong, with the manual uninstall.
+
+### What it needs
+
+A GeForce GTS 250 (`10DE:0615`) or a GeForce 8800 GT (`10DE:0611`),
+each as the PC's only display adapter. The rest is as for 0.10.0:
+Windows 98 Second Edition with DirectX 9.0c recommended and a CPU with
+SSE2.
+
+### Tested with
+
+- **A real PC**: the PC of 0.10.0, with a GeForce GTS 250 and with a
+  GeForce 8800 GT 512 MB. 3DMark2001 SE with the same build: 23060 on
+  the GTS 250, 27013 on the 8800 GT.
+- **A virtual machine**: the one of 0.10.0, with the 8800 GT passed
+  through.
+- The games and benchmarks in `GAMES.md`.
+
+### Known issues and limits
+
+- **GLQuake after Alt+Tab** can show its picture below the screen. That
+  is the game's own behaviour. Restart the game.
+- The limits of 0.10.0 stay, see `TROUBLESHOOTING.md` "Known limits".
+
 ## W98NV50 0.10.0 (2026-12-12)
 
 The first public release, a beta. It runs the Windows desktop, DirectX
