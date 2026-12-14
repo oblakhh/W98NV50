@@ -37,6 +37,10 @@
  *                        half: the swap copies around it
  *              move      moved; half off each pair of the screen's edges
  *              resize    larger, smaller, odd, minimised and restored
+ *              iconic    a full-screen window minimised while it stays
+ *                        the foreground window (GLQuake 0.97's start):
+ *                        the swap restores it; minimised beside another
+ *                        foreground window it stays minimised
  *              front     glDrawBuffer(GL_FRONT): glFlush/glFinish show
  *              interval  the frame rate under the driver's vsync and
  *                        frame-limit settings and wglSwapIntervalEXT 0-3
@@ -831,6 +835,63 @@ static void swap_resize(void)
     close_window(&x);
 }
 
+/* A full-screen window that is minimised while it stays the foreground
+ * window, as GLQuake 0.97's own progress dialog leaves it at every start
+ * (gl/design.md section 6, "A minimised full-screen window"): another
+ * window of the program takes the foreground, the window minimises itself
+ * without activation, the other window goes and the program makes the
+ * minimised window the foreground one. Its swap restores it and the next
+ * frames show. Minimised while another window keeps the foreground, it
+ * stays minimised through its swaps. */
+static void swap_iconic(void)
+{
+    struct win x;
+    HWND other;
+    int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
+    BOOL ok;
+    if (open_swap(&x, w, h, "swap iconic")) return;
+    SetWindowPos(x.hwnd, NULL, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    pump();
+    check(show(&x, 255, 0, 0), "swap iconic: a %dx%d window at 0,0 swaps", w, h);
+    want_px(&x, "iconic: full screen, the middle", w / 2, h / 2, 255, 0, 0);
+    other = cover_window(w / 2 - 50, h / 2 - 50, 100, 100);
+    SetForegroundWindow(other);
+    ShowWindow(x.hwnd, SW_SHOWMINNOACTIVE);
+    pump();
+    DestroyWindow(other);
+    SetForegroundWindow(x.hwnd);
+    pump();
+    if (!IsIconic(x.hwnd) || GetForegroundWindow() != x.hwnd) {
+        check(0, "swap iconic: the window is minimised (%d) and the foreground window (%d)", IsIconic(x.hwnd),
+              GetForegroundWindow() == x.hwnd);
+        close_window(&x);
+        return;
+    }
+    fill(&x, 0, 255, 0);
+    ok = SwapBuffers(x.dc);
+    check(ok && !IsIconic(x.hwnd), "swap iconic: minimised and the foreground window, the swap restores it (%d, minimised %d)",
+          ok, IsIconic(x.hwnd));
+    pump();
+    show(&x, 0, 0, 0);                  /* the frame in flight at the minimised size; the drawable takes the full size after it */
+    check(show(&x, 0, 255, 0), "swap iconic: a swap after the restore");
+    want_px(&x, "iconic: restored, the middle", w / 2, h / 2, 0, 255, 0);
+    want_px(&x, "iconic: restored, the last pixel", w - 1, h - 1, 0, 255, 0);
+    other = cover_window(w / 2 - 50, h / 2 - 50, 100, 100);
+    SetForegroundWindow(other);
+    ShowWindow(x.hwnd, SW_SHOWMINNOACTIVE);
+    pump();
+    fill(&x, 0, 0, 255);
+    ok = SwapBuffers(x.dc);
+    ok = SwapBuffers(x.dc) && ok;
+    x.e.gl.Finish();
+    check(ok && IsIconic(x.hwnd) && GetForegroundWindow() == other, "swap iconic: minimised with another window in the "
+          "foreground, it stays minimised through two swaps (%d, minimised %d)", ok, IsIconic(x.hwnd));
+    DestroyWindow(other);
+    pump();
+    check(x.e.gl.GetError() == GL_NO_ERROR, "swap iconic: no GL error");
+    close_window(&x);
+}
+
 /* glDrawBuffer(GL_FRONT): glFlush and glFinish show the picture without a
  * swap; back on GL_BACK they do not. */
 static void swap_front(void)
@@ -1237,8 +1298,8 @@ static void swap_dropped(void)
 
 static const struct { const char *name; void (*run)(void); } swap_cases[] = {
     { "first", swap_first }, { "covered", swap_covered }, { "move", swap_move }, { "resize", swap_resize },
-    { "front", swap_front }, { "interval", swap_interval }, { "mode", swap_mode }, { "gamma", swap_gamma },
-    { "dropped", swap_dropped },
+    { "iconic", swap_iconic }, { "front", swap_front }, { "interval", swap_interval }, { "mode", swap_mode },
+    { "gamma", swap_gamma }, { "dropped", swap_dropped },
 };
 
 /* every case, or the one named ("swap:covered") */

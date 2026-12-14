@@ -1165,6 +1165,28 @@ back (`gltest swap:mode`). `SetDeviceGammaRamp` from a GL window reaches
 `WGL_3DFX_gamma_control` is not offered, and the Quake III-engine games
 then use GDI's ramp.
 
+**A minimised full-screen window.** A swap with nothing visible copies
+nothing, with one exception. When the window's top-level window is
+minimised, is the foreground window, has no caption, and its restored
+size covers the whole screen, the swap restores it (`ShowWindow` with
+`SW_RESTORE` after the swap, outside the exports' lock, at most once a
+second a window, logged, `win_restore_due`). The next frame is drawn at
+the minimised size and the one after it shows. GLQuake 0.97 is in this
+state at every start. It minimises its own window when the window loses
+the focus while it is full screen. Right after it made its full-screen
+window the foreground one, it shows its "Creating 15 bit inverse
+palette" progress dialog, which takes the foreground. With the
+shareware data the palette it writes to `id1\glquake\15to8.pal` is not
+read back, so the dialog comes at every start. When the dialog goes, the
+window is the foreground window again, still minimised, and GLQuake
+draws and swaps as if it were shown. Without the restore you see the
+desktop in GLQuake's 640x480 until Alt+Tab, and the taskbar stays
+outside that screen (the reference VM on the 8800 GT with a WinEvent
+trace of the start, the test PC with the 8800 GT and card A, 2026-12-13).
+A program the user minimised is not the foreground window, and a
+windowed one keeps its caption or a smaller size, so neither is
+restored. `gltest swap:iconic` builds the state and its counterpart.
+
 **Forced FSAA** (the driver tab's `fsaa`, `gl/fb.c`): `gl_os.fsaa` is
 asked when a drawable's buffers are made (created or resized, and the shell
 reads the settings afresh), so a changed level applies to the next
