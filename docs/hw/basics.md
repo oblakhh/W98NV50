@@ -311,7 +311,10 @@ fan controller").
 ## Adding a card: what to read off it
 
 The 8800 GT shows the way ([8800gt.md](8800gt.md)). With the card on
-vfio-pci, read and record in a new `docs/hw/<card>.md`:
+vfio-pci, `nv50tool report` reads points 1 to 6 in one go and
+`tools/cardinfo/check` says what the driver needs for the card
+([tools/cardinfo/README.md](../../tools/cardinfo/README.md)). Read and
+record in a new `docs/hw/<card>.md`:
 
 1. **PCI ID, subsystem, BARs** (`lspci -nn`, `lspci -vv`). A new ID
    goes into the INF and the names the drivers show.
@@ -322,7 +325,7 @@ vfio-pci, read and record in a new `docs/hw/<card>.md`:
    0x100320.
 4. **The VBIOS**: its version (`nv50tool rom`), refused opcodes
    (`bios-trace`, `post`), the DCB, I2C, GPIO, thermal, fan and
-   external-device tables (`nvbios`, `disp-probe`).
+   external-device tables (`nvbios`, `disp-probe`, `nv50tool dcb`).
 5. **The clocks**: boot clocks, levels, PTHERM's divider (`nv50tool
    clocks`, `clocks --rom`).
 6. **The fan and the sensor** (`nv50tool therm`, `fanctl`).

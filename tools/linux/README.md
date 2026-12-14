@@ -12,6 +12,7 @@ the work in [docs/tools.md](../../docs/tools.md).
 | File | What | Needs |
 | --- | --- | --- |
 | `nv50tool.c` | `build/nv50tool`: the bring-up and card-test tool. Its header comment lists every command (docs/testing.md 2.3) | the card |
+| `report_vfio.c`, `report_vfio.h` | `nv50tool report`: the VFIO backend of the card-information report (`tools/cardinfo/README.md` "The backend interface"). The card opened for reading only through `os_device_open_report`, the other functions' config space and the BAR sizes from sysfs | the card |
 | `bringup.c`, `bringup.h` | the bring-up checks (init, channels, fill, copy, sysmem), shared by `nv50tool`, `shader-gpu`, `gl-gpu` and the simgpu integration tests: one implementation for the card and the model | |
 | `stress.c` | `nv50tool stress` (docs/testing.md 2.4). Also run round-limited by `make test` over simgpu | the card |
 | `hw-test.sh` | the `make hw-test` sequence (docs/testing.md 2.2) | the card |

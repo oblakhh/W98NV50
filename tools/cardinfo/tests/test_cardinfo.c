@@ -1,0 +1,609 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * test_cardinfo.c - the card-information package's portable code
+ * (tools/cardinfo): CRC-32 and SHA-256 against their published vectors,
+ * the stored ZIP's structure, and the report on a synthetic G92 board
+ * with a synthetic VBIOS (no real image: the VBIOS is NVIDIA's firmware).
+ *
+ * The card is core/tests/fake_os.c's in the GCC build (make test, built
+ * with NV50_OS_MMIO_FUNCS like the core tests) and a register table in the
+ * Open Watcom build (make watcom-check runs it built with wcc386 for
+ * Linux). Checked: every register read lies outside the ranges of
+ * docs/plans/tesla.md section 3.3 and the guard refused none; without
+ * switches nothing is written; PROM is not read with config 0x50 bit 0
+ * set; a BOOT0 of 0 stops the walk after one read; /DEEP writes and puts
+ * 0x1084 back; the decoded facts in REPORT.TXT.
+ *
+ * With CI_OUT=dir the package of the first run is written there
+ * (tools/cardinfo/tests/test_check.py reads its ZIP back with Python's
+ * zipfile and runs tools/cardinfo/check on it).
+ */
+#include "report.h"
+#include "pkg.h"
+#include "nv50core/core.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#if defined(NV50_OS_MMIO_FUNCS)
+#include "fake_os.h"
+#endif
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+
+/* ---------------------------------------------------------------- the card */
+
+#define ROM_SIZE 0x2000u
+static u8 rom[ROM_SIZE];
+static u8 cfg[256], bridge[64];
+static u32 nreads, nwrites, bad_reads, prom_reads, ptimer;
+static u32 last_bad;
+static nv_bool shadow_on;
+
+#if defined(NV50_OS_MMIO_FUNCS)
+static struct os_bar_map bar0;
+
+static void card_reset(u32 boot0, u32 units)
+{
+    struct fake_cfg fc;
+    memset(&fc, 0, sizeof fc);
+    fc.boot0 = boot0 ? boot0 : 0xffffffffu;     /* fake_configure takes 0 as "the default" */
+    fc.units = units;
+    fc.vram_mb = 512;
+    fake_configure(&fc);
+    fake_log_quiet(1);
+    os_device_open();
+    os_bar_map(OS_BAR0_MMIO, 0, &bar0);
+}
+static void card_set(u32 off, u32 v) { fake_set_reg(off, v); }
+static u32 card_rd(u32 off, u32 boot0) { return off == 0 ? boot0 : os_rd32(&bar0, off); }
+static void card_wr(u32 off, u32 v) { os_wr32(&bar0, off, v); }
+#else
+/* a register table: what card_set stored, 0 elsewhere */
+#define TAB_MAX 512u
+static struct { u32 off, v; } tab[TAB_MAX];
+static u32 ntab;
+
+static void card_set(u32 off, u32 v)
+{
+    u32 i;
+    for (i = 0; i < ntab; i++) if (tab[i].off == off) { tab[i].v = v; return; }
+    if (ntab < TAB_MAX) { tab[ntab].off = off; tab[ntab].v = v; ntab++; }
+}
+static void card_reset(u32 boot0, u32 units)
+{
+    ntab = 0;
+    card_set(0x001540, units);
+    card_set(0x10020c, 0x20000000u);
+    (void)boot0;
+}
+static u32 card_rd(u32 off, u32 boot0)
+{
+    u32 i;
+    if (off == 0) return boot0;
+    if (off >= 0x300000u && off < 0x300000u + ROM_SIZE)
+        return (u32)rom[off - 0x300000u] | (u32)rom[off - 0x2fffffu] << 8 | (u32)rom[off - 0x2ffffeu] << 16 |
+               (u32)rom[off - 0x2ffffdu] << 24;
+    for (i = 0; i < ntab; i++) if (tab[i].off == off) return tab[i].v;
+    return 0;
+}
+static void card_wr(u32 off, u32 v) { card_set(off, v); }
+#endif
+
+static u32 boot0_now;
+
+/* docs/plans/tesla.md section 3.3, written out again for the check */
+static int never_read(u32 off)
+{
+    if (off >= 0x0c0000u && off < 0x0c1000u) return 1;
+    if (off >= 0x600000u && off < 0x610000u) return 1;
+    if (off >= 0x002000u && off < 0x004000u) return 1;      /* PFIFO */
+    if (off >= 0x400000u && off < 0x600000u) return 1;      /* PGRAPH */
+    if (off >= 0x00a000u && off < 0x00b000u) return 1;      /* PCOUNTER */
+    if (off >= 0x10a000u && off < 0x10b000u) return 1;      /* PDAEMON */
+    if (off >= 0x700000u) return 1;                         /* PRAMIN, BAR0's upper half */
+    if (off >= 0x100000u && off < 0x101000u)
+        return !(off == 0x100200u || off == 0x100204u || off == 0x10020cu || off == 0x100250u || off == 0x100320u ||
+                 off == 0x100714u);
+    if (off >= 0x300000u && off < 0x400000u && shadow_on) return 1;
+    return 0;
+}
+
+static u32 be_rd32(void *ctx, u32 off)
+{
+    (void)ctx;
+    nreads++;
+    if (never_read(off)) { bad_reads++; last_bad = off; }
+    if (off >= 0x300000u && off < 0x400000u) prom_reads++;
+    if (off == 0x009400u) return ptimer += 0x100u;          /* a running PTIMER */
+    return card_rd(off, boot0_now);
+}
+
+static void be_wr32(void *ctx, u32 off, u32 v)
+{
+    (void)ctx;
+    nwrites++;
+    card_wr(off, v);
+}
+
+/* /BARSIZE: while ones are in a BAR it reads the size mask, as the
+ * hardware: BAR0 16 MiB, BAR1 256 MiB and BAR3 32 MiB (64-bit), BAR5 128
+ * bytes of I/O, the ROM 128 KiB */
+static const u32 bar_mask[] = { 0xff000000u, 0xf000000cu, 0xffffffffu, 0xfe000004u, 0xffffffffu, 0xffffff81u };
+static u32 sizing;                                  /* bit n: config dword 4 + n holds ones */
+
+static int be_pci_rd8(void *ctx, u32 bus, u32 dev, u32 fn, u32 off, u8 *v)
+{
+    (void)ctx;
+    if (off > 255u) return -1;
+    if (bus == 1 && dev == 0 && fn == 0) {
+        u32 d = off / 4u;
+        *v = cfg[off];
+        if (d >= 4u && d < 10u && (sizing & (1u << (d - 4u)))) *v = (u8)(bar_mask[d - 4u] >> ((off & 3u) * 8u));
+        if (d == 12u && (sizing & (1u << 8))) *v = (u8)(0xfffe0000u >> ((off & 3u) * 8u));
+        return 0;
+    }
+    if (bus == 0 && dev == 1 && fn == 0 && off < 64u) { *v = bridge[off]; return 0; }
+    *v = 0xff;
+    return 0;
+}
+
+static int be_pci_wr32(void *ctx, u32 off, u32 v)
+{
+    u32 bit = off == 0x30u ? 8u : (off / 4u) - 4u;
+    (void)ctx;
+    nwrites++;
+    if (off < 0x10u || (off > 0x24u && off != 0x30u)) return 0;
+    if (v == 0xffffffffu || v == 0xfffff800u) sizing |= 1u << bit;
+    else sizing &= ~(1u << bit);
+    return 0;
+}
+
+static int be_sysmem(void *ctx, u32 phys, u8 *buf, u32 len)
+{
+    (void)ctx;
+    if (phys != 0xc0000u) return -1;
+    memset(buf, 0, len);
+    memcpy(buf, rom, len < ROM_SIZE ? len : ROM_SIZE);
+    return 0;
+}
+
+static void be_sleep(void *ctx, u32 us) { (void)ctx; (void)us; }
+
+/* the sink: files kept in memory */
+#define FILES 16u
+static struct { char name[32]; u8 *data; u32 len; } files[FILES];
+static u32 nfiles;
+
+static int be_file(void *ctx, const char *name, const u8 *data, u32 len)
+{
+    (void)ctx;
+    if (nfiles == FILES || strlen(name) >= sizeof files[0].name) return -1;
+    strcpy(files[nfiles].name, name);
+    files[nfiles].data = (u8 *)malloc(len ? len : 1u);
+    if (!files[nfiles].data) return -1;
+    memcpy(files[nfiles].data, data, len);
+    files[nfiles].len = len;
+    nfiles++;
+    return 0;
+}
+
+static void files_free(void)
+{
+    u32 i;
+    for (i = 0; i < nfiles; i++) free(files[i].data);
+    nfiles = 0;
+}
+
+static const u8 *file(const char *name, u32 *len)
+{
+    u32 i;
+    for (i = 0; i < nfiles; i++)
+        if (!strcmp(files[i].name, name)) { if (len) *len = files[i].len; return files[i].data; }
+    return NULL;
+}
+
+/* REPORT.TXT has a line containing `s` */
+static int has(const char *s)
+{
+    u32 len, n = (u32)strlen(s), i;
+    const u8 *p = file("NV50INFO/REPORT.TXT", &len);
+    if (!p) return 0;
+    for (i = 0; i + n <= len; i++) if (!memcmp(p + i, s, n)) return 1;
+    return 0;
+}
+
+/* ---------------------------------------------------------------- the synthetic board */
+
+static void put16(u8 *p, u32 o, u32 v) { p[o] = (u8)v; p[o + 1] = (u8)(v >> 8); }
+static void put32(u8 *p, u32 o, u32 v) { put16(p, o, v & 0xffffu); put16(p, o + 2, v >> 16); }
+
+/* A BIT image of 8 KiB with the tables the report decodes. Not a real
+ * VBIOS: the layout follows nouveau's parsers (core/bios/tables.c). */
+static void build_rom(void)
+{
+    static const u8 therm[][3] = { { 0x22, 0x1b, 0x64 }, { 0x46, 0x3c, 0x5a }, { 0x26, 0xc4, 0x09 }, { 0x04, 0x91, 0x46 } };
+    u32 i, sum;
+    memset(rom, 0, sizeof rom);
+    rom[0] = 0x55; rom[1] = 0xaa; rom[2] = (u8)(ROM_SIZE / 512u);
+    put16(rom, 0x18, 0x0040);
+    put16(rom, 0x36, 0x0200);                       /* the DCB */
+    memcpy(&rom[0x40], "PCIR", 4);
+    put16(rom, 0x44, 0x10de); put16(rom, 0x46, 0x0611);
+    put16(rom, 0x4a, 0x18);
+    put16(rom, 0x50, ROM_SIZE / 512u);
+    rom[0x54] = 0x00; rom[0x55] = 0x80;             /* x86, the last image */
+    /* BIT: entries 'i' (version), 'I' (init tables), 'P' (thermal) */
+    memcpy(&rom[0x100], "\xff\xb8" "BIT", 5);
+    rom[0x108] = 12; rom[0x109] = 6; rom[0x10a] = 3;
+    rom[0x10c] = 'i'; rom[0x10d] = 2; put16(rom, 0x10e, 5); put16(rom, 0x110, 0x0180);
+    rom[0x112] = 'I'; rom[0x113] = 1; put16(rom, 0x114, 16); put16(rom, 0x116, 0x0380);
+    rom[0x118] = 'P'; rom[0x119] = 2; put16(rom, 0x11a, 20); put16(rom, 0x11c, 0x01c0);
+    rom[0x180] = 0x00; rom[0x181] = 0x99; rom[0x182] = 0x92; rom[0x183] = 0x62; rom[0x184] = 0x01;   /* 62.92.99.00.01 */
+    put32(rom, 0x1c0 + 16, 0x0300);                 /* the thermal table */
+    /* DCB 4.0: two outputs on connector 0 and the end */
+    rom[0x200] = 0x40; rom[0x201] = 0x17; rom[0x202] = 3; rom[0x203] = 8;
+    put16(rom, 0x204, 0x0280);                      /* I2C */
+    put32(rom, 0x206, 0x4edcbdcbu);
+    put16(rom, 0x20a, 0x02a0);                      /* GPIO */
+    put16(rom, 0x214, 0x02c0);                      /* connectors */
+    put16(rom, 0x212, 0x02e0);                      /* external devices */
+    put32(rom, 0x217, 0x01000300u);                 /* ANALOG, or 1, heads 3, connector 0, i2c 0 */
+    put32(rom, 0x21f, 0x01000302u);                 /* TMDS, the same */
+    put32(rom, 0x223, 0x00000010u);                 /* link 1 */
+    put32(rom, 0x227, 0x0000000eu);                 /* EOL */
+    rom[0x280] = 0x40; rom[0x281] = 5; rom[0x282] = 2; rom[0x283] = 4;
+    rom[0x285] = 0x00; rom[0x288] = 0x05;           /* port 0: NVIO bit-banged, drive 0 (0xe138) */
+    rom[0x289] = 0x01; rom[0x28c] = 0x05;           /* port 1: drive 1 (0xe150) */
+    rom[0x2a0] = 0x40; rom[0x2a1] = 4; rom[0x2a2] = 3; rom[0x2a3] = 4;
+    put32(rom, 0x2a4, 0x20000700u);                 /* hotplug (07) on line 0, log1 1 */
+    put32(rom, 0x2a8, 0x80000904u);                 /* the fan (09), PWM, line 4 */
+    put32(rom, 0x2ac, 0x58001109u);                 /* THERM_EVENT_DETECT (11) on line 9, log 3/2 */
+    rom[0x2c0] = 0x40; rom[0x2c1] = 4; rom[0x2c2] = 1; rom[0x2c3] = 4;
+    rom[0x2c4] = 0x30; rom[0x2c5] = 0x10;           /* DVI-I, hotplug bit 0 */
+    rom[0x2e0] = 0x40; rom[0x2e1] = 4; rom[0x2e2] = 1; rom[0x2e3] = 4;
+    rom[0x2e4] = 0x70; rom[0x2e5] = 0x5c;           /* an ADT7473 at 0x2e on the primary port */
+    rom[0x300] = 0x23; rom[0x301] = 4; rom[0x302] = 3; rom[0x303] = (u8)NV_ARRAY_SIZE(therm);
+    for (i = 0; i < NV_ARRAY_SIZE(therm); i++) memcpy(&rom[0x304 + i * 3u], therm[i], 3);
+    /* init data: the script table at 0x390: one script, a SUB_DIRECT to a ZM_REG */
+    put16(rom, 0x380, 0x0390);
+    put16(rom, 0x390, 0x03a0);
+    rom[0x3a0] = 0x5b; put16(rom, 0x3a1, 0x03b0); rom[0x3a3] = 0x71;
+    rom[0x3b0] = 0x7a; put32(rom, 0x3b1, 0x00001700u); put32(rom, 0x3b5, 0); rom[0x3b9] = 0x71;
+    for (sum = 0, i = 0; i < ROM_SIZE - 1u; i++) sum += rom[i];
+    rom[ROM_SIZE - 1u] = (u8)(0x100u - (sum & 0xffu));
+}
+
+static void build_cfg(void)
+{
+    memset(cfg, 0, sizeof cfg);
+    put16(cfg, 0x00, 0x10de); put16(cfg, 0x02, 0x0611);
+    put16(cfg, 0x04, 0x0007); put16(cfg, 0x06, 0x0010);
+    cfg[0x08] = 0xa2; cfg[0x0b] = 0x03;
+    put32(cfg, 0x10, 0xf6000000u);
+    put32(cfg, 0x14, 0xe000000cu); put32(cfg, 0x18, 0);
+    put32(cfg, 0x1c, 0xf4000004u); put32(cfg, 0x20, 0);
+    put32(cfg, 0x24, 0x0000e001u);
+    put16(cfg, 0x2c, 0x10de); put16(cfg, 0x2e, 0x053c);
+    cfg[0x34] = 0x60;
+    cfg[0x3c] = 0x0b; cfg[0x3d] = 0x01;
+    cfg[0x60] = 0x01; cfg[0x61] = 0x78;            /* power management, then PCIe */
+    cfg[0x78] = 0x10; cfg[0x79] = 0x00;
+    put32(cfg, 0x78 + 0x0c, 0x00000102u);           /* up to x16 at 5 GT/s */
+    put16(cfg, 0x78 + 0x12, 0x0101);                /* x16 at 2.5 GT/s */
+    memset(bridge, 0, sizeof bridge);
+    put16(bridge, 0x00, 0x8086); put16(bridge, 0x02, 0x0151);
+    bridge[0x0e] = 0x01; bridge[0x19] = 0x01;
+    put16(bridge, 0x3e, 0x0008);                    /* VGA forwarding: the primary VGA */
+}
+
+/* the registers of the board after its POST, a few from docs/hw/8800gt.md */
+static void build_card(u32 boot0, u32 pmc_enable)
+{
+    boot0_now = boot0;
+    card_reset(boot0, 0xf30f007fu);
+    card_set(0x000200, pmc_enable);
+    card_set(0x00154c, 0x00000004u);
+    card_set(0x101000, 0x9f428486u);
+    card_set(0x100714, 0x00000002u);
+    card_set(0x100200, 0x01001000u);
+    card_set(0x100320, 0x00000fbfu);
+    card_set(0x00c040, 0x2c801c33u);
+    card_set(0x004028, 0x80010000u); card_set(0x00402c, 0x00002505u);
+    card_set(0x004020, 0x80010000u); card_set(0x004024, 0x00001e02u);
+    card_set(0x004008, 0x90596400u); card_set(0x00400c, 0x00002504u);
+    card_set(0x004800, 0x80000101u);
+    card_set(0x00e81c, 0x00032001u);
+    card_set(0x020048, 0x00011800u);                /* the 8800 GT's halved core clock */
+    card_set(0x020004, 0x00000002u);
+    card_set(0x020074, 0x10010000u);
+    card_set(0x00e1f4, 0x0000002cu);
+    card_set(0x02000c, 0x00009c43u);                /* the sensor off */
+    card_set(0x00e104, 0x00000004u);                /* GPIO line 0 high */
+    card_set(0x001700, 0x00003ff0u);
+    card_set(0x610200, 0x48000008u);
+    card_set(0x00e138, 0x00000007u);
+    card_set(0x00e150, 0x00000007u);
+#if defined(NV50_OS_MMIO_FUNCS)
+    {
+        u32 i;
+        for (i = 0; i < ROM_SIZE; i += 4u)
+            card_set(0x300000u + i, (u32)rom[i] | (u32)rom[i + 1] << 8 | (u32)rom[i + 2] << 16 | (u32)rom[i + 3] << 24);
+    }
+#endif
+}
+
+static void backend(struct ci_backend *be)
+{
+    memset(be, 0, sizeof *be);
+    be->tool = "test_cardinfo";
+    be->environment = "the test's synthetic card";
+    be->time.year = 2026; be->time.month = 12; be->time.day = 14; be->time.hour = 12;
+    be->bus = 1;
+    be->rd32 = be_rd32;
+    be->pci_rd8 = be_pci_rd8;
+    be->file = be_file;
+    be->sysmem_rd = be_sysmem;
+    be->sleep_us = be_sleep;
+    be->vbe_physbase = 0xf5000000u;
+}
+
+static void counts_reset(void)
+{
+    nreads = nwrites = bad_reads = prom_reads = 0;
+    files_free();
+}
+
+/* ---------------------------------------------------------------- the tests */
+
+static void test_vectors(void)
+{
+    static const char *const msg[3] = { "", "abc", "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq" };
+    static const char *const sha[3] = {
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1" };
+    char hex[65];
+    u8 *a;
+    u32 i;
+    CHECK(ci_crc32(0, (const u8 *)"123456789", 9) == 0xcbf43926u);
+    CHECK(ci_crc32(ci_crc32(0, (const u8 *)"1234", 4), (const u8 *)"56789", 5) == 0xcbf43926u);
+    for (i = 0; i < 3u; i++) {
+        ci_sha256_hex((const u8 *)msg[i], (u32)strlen(msg[i]), hex);
+        CHECK(!strcmp(hex, sha[i]));
+    }
+    /* a million 'a' (FIPS 180-2 appendix B.3) */
+    a = (u8 *)malloc(1000000u);
+    if (a) {
+        memset(a, 'a', 1000000u);
+        ci_sha256_hex(a, 1000000u, hex);
+        CHECK(!strcmp(hex, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"));
+        free(a);
+    }
+    {
+        struct ci_buf b;
+        ci_buf_init(&b);
+        ci_printf(&b, "[%08x|%-4s|%4u|%d|%x|%c|%%]", 0xabcu, "ab", 7u, (s32)-12, 0u, 'z');
+        CHECK(b.len == 30 && !memcmp(b.p, "[00000abc|ab  |   7|-12|0|z|%]", 30));
+        ci_buf_free(&b);
+    }
+    CHECK(ci_dos_date(2026, 12, 14) == (u16)((46u << 9) | (12u << 5) | 14u));
+    CHECK(ci_dos_time(12, 34, 56) == (u16)((12u << 11) | (34u << 5) | 28u));
+}
+
+static u32 le32(const u8 *p) { return (u32)p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24; }
+static u32 le16(const u8 *p) { return (u32)p[0] | (u32)p[1] << 8; }
+
+static void test_zip(void)
+{
+    struct ci_zip_entry e[2];
+    struct ci_buf z;
+    const u8 *p, *end;
+    u32 i, at, n;
+    e[0].name = "D/A.TXT"; e[0].data = (const u8 *)"hello\n"; e[0].len = 6;
+    e[1].name = "D/B.BIN"; e[1].data = (const u8 *)""; e[1].len = 0;
+    ci_buf_init(&z);
+    CHECK(ci_zip(&z, e, 2, ci_dos_time(1, 2, 4), ci_dos_date(2026, 1, 2)) == 0);
+    p = (const u8 *)z.p;
+    end = p + z.len - 22;
+    CHECK(le32(end) == 0x06054b50u && le16(end + 8) == 2 && le16(end + 10) == 2);
+    at = le32(end + 16);
+    for (i = 0; i < 2u; i++) {
+        const u8 *cd = p + at, *lh;
+        CHECK(le32(cd) == 0x02014b50u && le16(cd + 10) == 0);       /* stored */
+        CHECK(le32(cd + 16) == ci_crc32(0, e[i].data, e[i].len));
+        CHECK(le32(cd + 20) == e[i].len && le32(cd + 24) == e[i].len);
+        n = le16(cd + 28);
+        CHECK(n == strlen(e[i].name) && !memcmp(cd + 46, e[i].name, n));
+        lh = p + le32(cd + 42);
+        CHECK(le32(lh) == 0x04034b50u && le32(lh + 14) == le32(cd + 16) && !memcmp(lh + 30, e[i].name, n));
+        CHECK(!memcmp(lh + 30 + n, e[i].data, e[i].len));
+        at += 46u + n;
+    }
+    CHECK(p + at == end);
+    ci_buf_free(&z);
+}
+
+/* the default run: no switches, nothing written, nothing forbidden read */
+static void test_report(void)
+{
+    struct ci_backend be;
+    struct ci_result res;
+    u32 len;
+    const u8 *z;
+    counts_reset();
+    build_card(0x092880a2u, 0xc0110111u);
+    backend(&be);
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(res.refused == 0 && bad_reads == 0);
+    if (bad_reads) fprintf(stderr, "test_cardinfo: a read of %06x, a range section 3.3 forbids\n", last_bad);
+    CHECK(res.writes == 0 && nwrites == 0);
+    CHECK(res.reads == nreads && nreads > 20000u);
+    CHECK(res.prom && res.c0000 && prom_reads > 0);
+    CHECK(res.files == 6 && nfiles == 6);           /* REPORT, REGS, PCI, PROM, C0000 and the ZIP */
+    CHECK(file("NV50INFO/REGS.TXT", NULL) && file("NV50INFO/PCI.TXT", NULL) && file("NV50INFO/PROM.ROM", &len));
+    CHECK(len == ROM_SIZE);
+    CHECK(file("NV50INFO/C0000.ROM", NULL) != NULL);
+    CHECK((z = file("NV50INFO.ZIP", &len)) != NULL && len > 2000u && le32(z) == 0x04034b50u);
+    CHECK(has("NV50INFO report, format 1\n"));
+    CHECK(has("Switches: none (strictly read-only)"));
+    CHECK(has("Card: 01:00.0, ID 10de:0611 rev a2, class 030000, subsystem 10de:053c"));
+    CHECK(has("In the driver's INF: yes"));
+    CHECK(has("PCIe at 78: link up to x16 at 5 GT/s, now x16 at 2.5 GT/s"));
+    CHECK(has("Bridge: 00:01.0, ID 8086:0151, bridge control 0008: VGA forwarding on"));
+    CHECK(has("Primary VGA: yes (the bridge's VGA forwarding)"));
+    CHECK(has("BOOT0: 092880a2, chipset 92 (G92"));
+    CHECK(has("State: after POST only"));
+    CHECK(has("Units 0x1540 f30f007f: TPCs 7 (mask 7f), partitions 4 (mask 0f), MPs per TPC 2"));
+    CHECK(has("Context program: nv92_tpc7 (030f007f, mask 03ff03ff, 240 words"));
+    CHECK(has("VRAM 0x10020c 20000000: 512 MiB"));
+    CHECK(has("RAM type 0x100714 00000002: GDDR3"));
+    CHECK(has("crystal 27000 kHz"));
+    CHECK(has("  core     399.600 MHz"));
+    CHECK(has("  memory   499.500 MHz"));
+    CHECK(has("THE CORE CLOCK IS DIVIDED BY 2 (thermal protection, input 1 asserted)"));
+    CHECK(has("THE SENSOR IS OFF"));
+    CHECK(has("PROM: read, 8192 bytes"));
+    CHECK(has("PROM and C0000h: equal over the first 8192 bytes"));
+    CHECK(has("version 62.92.99.00.01, 8192 bytes"));
+    CHECK(has("PCIR 10de:0611, checksum 00\n"));
+    CHECK(has("PCIR ID against the card: the same"));
+    CHECK(has("  0: ANALOG or 1 heads 3 connector 0 i2c 0"));
+    CHECK(has("  1: TMDS   or 1 heads 3 connector 0 i2c 0 location 0 link 1"));
+    CHECK(has("  0: DVI-I (type 30), location 0, hotplug bits 01 -> GPIO function 07 line 0: PLUGGED"));
+    CHECK(has("  0: NVIO bit-banged, drive 0 sense 255 share ff auxch 255, port 00e138"));
+    CHECK(has("type 70 ADT7473 (or LM64) at 2e (7-bit) on the primary I2C port"));
+    CHECK(has("Fan: a PWM fan in linear mode on GPIO line 4: the driver runs its curve, 27-100 % over 60-90 C"));
+    CHECK(has("THERM_EVENT_DETECT (GPIO function 11) on line 9, log 3/2: an active-low input"));
+    CHECK(has("BAR3 + 16 MiB: 00000000f5000000"));
+    CHECK(has("VBE PhysBasePtr f5000000: BAR3 + 16 MiB, as on the supported cards"));
+    CHECK(has("sha256 "));
+    CHECK(has(" REGS.TXT "));
+    CHECK(has(", 0 refused by the guard, 0 writes"));
+    {
+        /* REGS.TXT: the format line and the ranges, "aaaaaa vvvvvvvv" lines */
+        const u8 *r = file("NV50INFO/REGS.TXT", &len);
+        CHECK(r && len > 30u && !memcmp(r, "# NV50INFO REGS format 1\n", 25));
+    }
+    {
+        const char *dir = getenv("CI_OUT");
+        u32 i;
+        if (dir && strlen(dir) < 400u) {
+            for (i = 0; i < nfiles; i++) {
+                char path[512];
+                FILE *f;
+                strcpy(path, dir);
+                strcat(path, "/");
+                strcat(path, files[i].name);
+                if ((f = fopen(path, "wb")) != NULL) {
+                    fwrite(files[i].data, 1, files[i].len, f);
+                    fclose(f);
+                } else {
+                    fprintf(stderr, "test_cardinfo: cannot write %s (make %s/NV50INFO first)\n", path, dir);
+                    fails++;
+                }
+            }
+        }
+    }
+}
+
+/* the shadow bit set: PROM is not read; a driver's state is flagged */
+static void test_shadow_and_driver(void)
+{
+    struct ci_backend be;
+    struct ci_result res;
+    counts_reset();
+    build_card(0x092880a2u, 0xdff3d113u);
+    card_set(0x001708, 0x80000422u);
+    backend(&be);
+    cfg[0x50] = 1;
+    shadow_on = NV_TRUE;
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(prom_reads == 0 && !res.prom && bad_reads == 0 && res.refused == 0);
+    CHECK(res.c0000);                               /* the image still comes from C0000h */
+    CHECK(has("PROM: not read: the ROM shadow is on"));
+    CHECK(has("Decoded from the copy at C0000h"));
+    CHECK(has("a driver has run: PGRAPH is on in PMC_ENABLE"));
+    CHECK(has("a driver has run: BAR1 in VM mode (0x1708)"));
+    cfg[0x50] = 0;
+    shadow_on = NV_FALSE;
+}
+
+/* BOOT0 0 and a chip outside the family stop the walk after one read */
+static void test_stop(void)
+{
+    struct ci_backend be;
+    struct ci_result res;
+    counts_reset();
+    build_card(0, 0xc0110111u);
+    backend(&be);
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(res.stopped && nreads == 1 && res.refused == 0 && !res.prom);
+    CHECK(has("STOPPED: BOOT0 reads 0"));
+    CHECK(file("NV50INFO.ZIP", NULL) && file("NV50INFO/PCI.TXT", NULL));
+    counts_reset();
+    build_card(0x0c4000a1u, 0xc0110111u);           /* chipset c4: a Fermi */
+    backend(&be);
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(res.stopped && nreads == 1 && has("not one of the NV50 family"));
+    /* another NV50 chip: read, not decoded, no context program */
+    counts_reset();
+    build_card(0x084100a2u, 0xc0110111u);
+    backend(&be);
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(!res.stopped && res.refused == 0 && bad_reads == 0);
+    CHECK(has("chipset 84 (G84") && has("The driver's chip: no") && has("Context program: NONE"));
+    CHECK(has("Clocks: chipset 84 is not decoded"));
+}
+
+/* /DEEP: the writes happen, 0x1084 is put back, the fuses are read */
+static void test_deep(void)
+{
+    struct ci_backend be;
+    struct ci_result res;
+    u32 sw = 0;
+    counts_reset();
+    build_card(0x092880a2u, 0xc0110111u);
+    card_set(0x001084, 0x00000010u);
+    card_set(0x0211a8, 0x00000001u);
+    backend(&be);
+    be.wr32 = be_wr32;
+    be.pci_wr32 = be_pci_wr32;
+    CHECK(ci_parse_switch("/deep", &sw) && sw == CI_SW_ALL);
+    CHECK(!ci_parse_switch("/nonsense", &sw));
+    sw = 0;
+    CHECK(ci_parse_switch("--fuse", &sw) && ci_parse_switch("-I2C", &sw) && sw == (CI_SW_FUSE | CI_SW_I2C));
+    CHECK(ci_report(&be, CI_SW_ALL, &res) == 0);
+    CHECK(res.writes > 0 && nwrites > 0 && res.refused == 0 && bad_reads == 0);
+    CHECK(card_rd(0x001084, boot0_now) == 0x00000010u);
+    CHECK(has("Switches: /FUSE /BARSIZE /DACSENSE /I2C /EDID\n"));
+    CHECK(has("Fuse 0x1a8 (/FUSE): 1: the sensor is calibrated"));
+    CHECK(has("/DACSENSE: DAC0 (DCB 0)"));
+    CHECK(has("/I2C: port 0 (00e138): no answer"));
+    CHECK(has("/EDID: port 0: no answer at 50"));
+    CHECK(sizing == 0);
+    CHECK(has("BAR0: memory f6000000, 32-bit, 16 MiB (/BARSIZE)"));
+    CHECK(has("BAR1: memory 00000000e0000000, 64-bit, prefetchable, 256 MiB (/BARSIZE)"));
+    CHECK(has("BAR3: memory 00000000f4000000, 64-bit, 32 MiB (/BARSIZE)"));
+    CHECK(has("BAR5: I/O e000, 128 bytes (/BARSIZE)"));
+    CHECK(has("ROM BAR: 00000000, 128 KiB (/BARSIZE)"));
+}
+
+int main(void)
+{
+#if !defined(NV50_OS_MMIO_FUNCS)
+    os_log_set_level(OS_LOG_ERR);
+#endif
+    build_rom();
+    build_cfg();
+    test_vectors();
+    test_zip();
+    test_report();
+    test_shadow_and_driver();
+    test_stop();
+    test_deep();
+    files_free();
+    if (fails) { fprintf(stderr, "test_cardinfo: %d failures\n", fails); return 1; }
+    printf("test_cardinfo: ok\n");
+    return 0;
+}

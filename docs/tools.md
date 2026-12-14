@@ -1,7 +1,7 @@
 # Tools
 
 Here is how the project's tools work together: a session with the VM,
-the card from Linux, the generators and checks, the guest test
+the card from Linux, a card we do not have, the generators and checks, the guest test
 programs, the DOS probes, the screen and remote control. With a setup
 in place ([environment.md](environment.md)), you find here which tool
 does which job. The inventory, file by file with what each tool needs,
@@ -85,6 +85,18 @@ preconditions.
 every hardware change is diffed against (rule 5). `nvapeek2dump.py` and
 `mmt2trace.py` put them into the formats the driver's tools write
 (environment.md 4.6).
+
+## A card we do not have
+
+`nv50tool report` writes the card-information package: what the driver
+needs to know of a graphics card, read without a single write. Someone
+with a card we do not have sends us the package, and
+`tools/cardinfo/check` says what W98NV50 needs for it: nothing, its PCI
+ID, a context program, porting work, or that the card is out of scope.
+The package, its switches and the steps of `check` are in
+[tools/cardinfo/README.md](../tools/cardinfo/README.md).
+`nv50tool dcb`, `clocks` and `bios-trace` read an image file without a
+card (`--rom`).
 
 ## Generators and checks
 

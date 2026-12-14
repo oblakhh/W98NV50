@@ -17,6 +17,9 @@
 #                                 byte for byte with the committed files, plus
 #                                 sanity checks (run by `make test`)
 #   extract-ctxprog.sh --disasm   regenerate only the listings (needs envydis)
+#   extract-ctxprog.sh --harness  only build $BUILD/ctxprog/harness and print
+#                                 its path (tools/cardinfo/check runs it for
+#                                 a mask no program was generated for)
 #
 # Environment: HOSTCC (the Makefile passes its $(CC); default gcc), BUILD,
 # ENVYDIS (default ref/envytools/build/envydis/envydis).
@@ -41,8 +44,9 @@ ENVYDIS=${ENVYDIS:-$ROOT/ref/envytools/build/envydis/envydis}
 # and how one is chosen").
 #
 # To add one: a name in PROGRAMS, its case in program_set, then
-# `make gen-ctxprog`, a row in core/gr.c ctxprogs[] and the new file in
-# vxd/Makefile's CORE list.
+# `make gen-ctxprog`, a row in core/gr.c ctxprogs[], a row in
+# tools/cardinfo/report.c progs[] and the new file in vxd/Makefile's CORE
+# list.
 PROGRAMS="tpc8 tpc7"
 RAM=gddr3             # device->fb->ram->type; not read for chipset < 0xa0
 
@@ -223,6 +227,9 @@ gen)
 	done
 	echo "ctxprog: regenerated output matches core/gr_ctxprog.h and core/gr_ctxprog_nv*.[ch] ($PROGRAMS); listings match"
 	;;
+--harness)
+	echo "$HARNESS"
+	;;
 --disasm)
 	[ -x "$ENVYDIS" ] || fail "envydis not found at $ENVYDIS. $DISASM_HOWTO"
 	for set in $PROGRAMS; do
@@ -231,6 +238,6 @@ gen)
 	done
 	;;
 *)
-	fail "unknown mode '$mode' (use no argument, --check or --disasm)"
+	fail "unknown mode '$mode' (use no argument, --check, --disasm or --harness)"
 	;;
 esac

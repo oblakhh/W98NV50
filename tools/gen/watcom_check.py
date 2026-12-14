@@ -34,7 +34,12 @@ Run from the repository root (make watcom-check does). Steps:
               exported, and nothing from clib3s but the 64-bit helpers.
   8. run      the self-contained core unit tests in RUN_TESTS, built with
               wcc386 for Linux (-bt=linux, Watcom's own C library) and run:
-              the logic the VxD runs, tested as its compiler builds it.
+              the logic the VxD runs, tested as its compiler builds it. The
+              card-information report (tools/cardinfo) is one of them: the
+              code NV50INFO.EXE runs under DOS/32A.
+  9. dos      the card-information report's portable files compiled with
+              wcc386 for DOS (-bt=dos, as NV50INFO.EXE builds them),
+              warnings as errors.
 
 Watcom is found through $WATCOM, else /opt/watcom. When neither holds a
 Linux wcc386, the check prints SKIP and exits 0, so `make test` works on a
@@ -55,7 +60,7 @@ import w9xfix      # noqa: E402
 
 ROOT = Path.cwd()
 OUT = ROOT / "build" / "watcom"
-INC = ["-Icore/include", "-Icore", "-Ipushbuf", "-Ishader/include", "-Ishader"]
+INC = ["-Icore/include", "-Icore", "-Ipushbuf", "-Ishader/include", "-Ishader", "-Itools/cardinfo"]
 
 # nv50core.vxd: vmdisp9x's CFLAGS32 (-q -wx -s -zls -mf -fpi87 -ei -oeatxhn
 # -6s -fp6 -d0), plus
@@ -428,7 +433,11 @@ def check_vxd_link(env):
 
 # Core unit tests that need no fake card (only the C library's stdio and
 # string functions) and the core files they test.
-RUN_TESTS = {"core/tests/test_logring.c": ["core/logring.c"]}
+RUN_TESTS = {"core/tests/test_logring.c": ["core/logring.c"],
+             # the card-information report over a register table, with the core files it links
+             "tools/cardinfo/tests/test_cardinfo.c": ["tools/cardinfo/report.c", "tools/cardinfo/pkg.c",
+                                                      "tools/cardinfo/core_os.c", "core/clk.c", "core/therm.c",
+                                                      "core/bios/tables.c"]}
 RUN_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-fr", "-zastd=c99", "-bt=linux"]
 
 
@@ -461,6 +470,25 @@ def check_run(env):
             print(f"watcom-check: run: {name} passes built with wcc386 for Linux")
 
 
+# ------------------------------------------------------------------ 9. dos
+
+# NV50INFO.EXE's portable part (tools/cardinfo/README.md "The backend interface"):
+# wcl386 -bt=dos -l=dos32a, as tools/dos/lfbtest builds
+DOS_SOURCES = ["tools/cardinfo/report.c", "tools/cardinfo/pkg.c", "tools/cardinfo/core_os.c"]
+DOS_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-fr", "-zastd=c99", "-bt=dos", "-3r", "-ox"]
+
+
+def check_dos(env):
+    n = 0
+    for src in DOS_SOURCES:
+        rc, log = compile_w(env, "wcc386", DOS_FLAGS, src, OUT / "dos" / (Path(src).stem + ".obj"))
+        if rc != 0:
+            fail(f"wcc386 -bt=dos {src}:\n{log.strip()}")
+        else:
+            n += 1
+    print(f"watcom-check: dos: {n} of {len(DOS_SOURCES)} card-information files compile for DOS")
+
+
 def main():
     wat = find_watcom()
     if not wat:
@@ -478,6 +506,7 @@ def main():
     check_ne_probes(env)
     check_vxd_link(env)
     check_run(env)
+    check_dos(env)
     if failures:
         print(f"watcom-check: {len(failures)} failure(s)")
         return 1

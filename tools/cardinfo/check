@@ -1,0 +1,635 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: MIT
+"""check - what W98NV50 needs for the card a card-information package
+describes (tools/cardinfo/README.md "How check is used").
+
+    tools/cardinfo/check [--tools DIR] [--build DIR] [--work DIR] PACKAGE
+
+PACKAGE is an NV50INFO.ZIP, an NV50INFO folder or the folder holding one.
+The package is untrusted. Its files are unpacked with zipfile (or copied)
+into a new folder under tmp/cardinfo/, after these refusals: an absolute
+path, "..", a name that is not NV50INFO/ and an 8.3 name, a link, an entry
+above 1 MiB, more than 64 entries, a missing REPORT.TXT, REGS.TXT or
+PCI.TXT. Nothing from it is executed. The images are parsed only by our
+own tools, built with -fsanitize=address,undefined into BUILD/asan
+(default build/cardinfo/asan). --tools DIR uses the tools built in DIR as
+they are (make test passes build/).
+
+Then one line per step (docs/plans/tesla.md section 3.5) with its details
+indented below, and the verdict as the last line:
+
+    verdict: supported as is
+    verdict: needs its PCI ID
+    verdict: needs a context program and its PCI ID
+    verdict: needs porting: <list>
+    verdict: out of scope: <why>
+
+The whole output is also in the work folder's CHECK.TXT. Exit status 0
+with a verdict, 1 when a parser fault makes the verdict unsure, 2 when the
+package is refused.
+"""
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+MAX_ENTRIES = 64
+MAX_ENTRY = 1 << 20
+MAX_TOTAL = 16 << 20
+NAME = re.compile(r"^[A-Z0-9_-]{1,8}(\.[A-Z0-9]{1,3})?$")
+REQUIRED = ("REPORT.TXT", "REGS.TXT", "PCI.TXT")
+FORMAT = 1
+
+# The NV50 family by BOOT0's chipset: name, and what differs from the G92
+# path the driver has (docs/plans/tesla.md section 4 "The other Tesla
+# chips"). None: the driver's chip.
+CHIPS = {
+    0x50: ("G80", "nearly every part: BAR, FB, MMU, MC and FIFO, 3D class 0x5097, display 0x507d, "
+                  "the sensor at 0x20014, its clock paths, 6 partitions"),
+    0x84: ("G84", "PCI (g84_pci), the clock divider at 0x4700, clocks in core/clk.c, a context program"),
+    0x86: ("G86", "PCI (g84_pci), the clock divider at 0x4700, clocks in core/clk.c, a context program"),
+    0x92: ("G92", None),
+    0x94: ("G94", "g94 bus, GPIO (32 lines), I2C shared with DisplayPort AUX, PCI, display core 0x887d "
+                  "with 4 SORs, clock references 0xc050 and 0xe81c + 0x28, a context program"),
+    0x96: ("G96", "g94 bus, GPIO (32 lines), I2C shared with DisplayPort AUX, PCI, display core 0x887d "
+                  "with 4 SORs, clock references 0xc050 and 0xe81c + 0x28, a context program"),
+    0x98: ("G98", "as G94, and G98's DEVINIT, MC and FIFO, the clock divider at 0x4700, a context program"),
+    0xa0: ("GT200", "3D class 0x8397, a context program by RAM type, 10 TPCs of 3 MPs, display 0x837d, "
+                    "G94 GPIO, its clock paths, 512-bit, up to 2 GiB, the saturate rule"),
+    0xa3: ("GT215", "new clocks, DEVINIT, FB (DDR3, GDDR5), MC, THERM, PMU, a copy engine, display 0x857d "
+                    "with HDA audio and DisplayPort, 3D class 0x8597"),
+    0xa5: ("GT216", "new clocks, DEVINIT, FB (DDR3, GDDR5), MC, THERM, PMU, a copy engine, display 0x857d "
+                    "with HDA audio and DisplayPort, 3D class 0x8597"),
+    0xa8: ("GT218", "new clocks, DEVINIT, FB (DDR3, GDDR5), MC, THERM, PMU, a copy engine, display 0x857d "
+                    "with HDA audio and DisplayPort, 3D class 0x8597"),
+    0xaa: ("MCP77/78", None), 0xac: ("MCP79/7A", None), 0xaf: ("MCP89", None),
+}
+INTEGRATED = (0xaa, 0xac, 0xaf)
+DRIVER_CHIP = 0x92
+
+# nouveau's DCB fixups by board (nouveau_bios.c apply_dcb_encoder_quirks)
+# for Tesla IDs: the driver has none of them
+DCB_FIXUPS = {
+    (0x040d, 0x1028, 0x019b): "the second SOR link's connector ignored (Dell)",
+    (0x0ca3, 0x1682, 0x3003): "the whole encoder table replaced (XFX GT-240X-YA)",
+    (0x0615, 0x1682, 0x2605): "the DVI-I and HDMI encoders re-paired (an XFX board)",
+    (0x0421, 0x3842, 0xc793): "the VGA and DVI-I connector indices swapped (an EVGA board)",
+}
+RAM_TYPES = {0: "ddr1", 1: "ddr2", 2: "gddr3", 3: "gddr4", 4: "gddr5"}
+# outputs and I2C ports core/disp drives
+DRIVEN_OUTPUTS = ("ANALOG", "TMDS")
+DRIVEN_I2C = ("NVIO bit-banged", "NV4E bit-banged")
+# registers that move between two reads, left out of the diff
+MOVING = {0x009400, 0x009410, 0x020400, 0x020014, 0x00e100}
+
+
+class Refused(Exception):
+    pass
+
+
+class Out:
+    def __init__(self):
+        self.lines = []
+
+    def __call__(self, text=""):
+        print(text, flush=True)
+        self.lines.append(text)
+
+
+# ------------------------------------------------------------------ unpacking
+
+def check_name(name):
+    """The file name inside NV50INFO/ an entry may have, or Refused."""
+    if name.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", name):
+        raise Refused("an absolute path: %r" % name)
+    parts = re.split(r"[/\\]", name)
+    if ".." in parts:
+        raise Refused("a path with '..': %r" % name)
+    if len(parts) != 2 or parts[0] != "NV50INFO" or not NAME.match(parts[1]):
+        raise Refused("an entry outside NV50INFO/ or not an 8.3 name in capitals: %r" % name)
+    return parts[1]
+
+
+def unpack_zip(path, dest):
+    files = {}
+    total = 0
+    with zipfile.ZipFile(path) as z:
+        infos = z.infolist()
+        if len(infos) > MAX_ENTRIES:
+            raise Refused("%d entries, more than %d" % (len(infos), MAX_ENTRIES))
+        for i in infos:
+            if i.filename.endswith("/"):
+                if i.filename.rstrip("/") != "NV50INFO":
+                    raise Refused("a folder entry outside NV50INFO/: %r" % i.filename)
+                continue
+            name = check_name(i.filename)
+            if stat.S_ISLNK(i.external_attr >> 16):
+                raise Refused("a link: %r" % i.filename)
+            if i.file_size > MAX_ENTRY:
+                raise Refused("%s: %d bytes, above %d" % (name, i.file_size, MAX_ENTRY))
+            if name in files:
+                raise Refused("%s twice" % name)
+            with z.open(i) as f:
+                data = f.read(MAX_ENTRY + 1)
+            if len(data) > MAX_ENTRY:
+                raise Refused("%s: more than %d bytes" % (name, MAX_ENTRY))
+            total += len(data)
+            if total > MAX_TOTAL:
+                raise Refused("more than %d bytes in all" % MAX_TOTAL)
+            files[name] = data
+    for name, data in files.items():
+        (dest / name).write_bytes(data)
+    return files
+
+
+def unpack_dir(path, dest):
+    src = path / "NV50INFO" if (path / "NV50INFO").is_dir() else path
+    files = {}
+    total = 0
+    entries = list(os.scandir(src))
+    if len(entries) > MAX_ENTRIES:
+        raise Refused("%d entries, more than %d" % (len(entries), MAX_ENTRIES))
+    for e in entries:
+        name = check_name("NV50INFO/" + e.name)
+        if not e.is_file(follow_symlinks=False):
+            raise Refused("%s: not a plain file" % e.name)
+        if e.stat(follow_symlinks=False).st_size > MAX_ENTRY:
+            raise Refused("%s: above %d bytes" % (name, MAX_ENTRY))
+        with open(e.path, "rb") as f:
+            data = f.read(MAX_ENTRY + 1)
+        if len(data) > MAX_ENTRY:
+            raise Refused("%s: more than %d bytes" % (name, MAX_ENTRY))
+        total += len(data)
+        if total > MAX_TOTAL:
+            raise Refused("more than %d bytes in all" % MAX_TOTAL)
+        files[name] = data
+    for name, data in files.items():
+        (dest / name).write_bytes(data)
+    return files
+
+
+# ------------------------------------------------------------------ the package's text
+
+def text(files, name):
+    try:
+        return files[name].decode("ascii")
+    except UnicodeDecodeError:
+        raise Refused("%s is not plain ASCII" % name)
+
+
+def parse_regs(t):
+    regs = {}
+    bad = 0
+    lines = t.split("\n")
+    if not lines or lines[0] != "# NV50INFO REGS format %d" % FORMAT:
+        raise Refused("REGS.TXT: not format %d (%r)" % (FORMAT, lines[0][:40] if lines else ""))
+    for ln in lines[1:]:
+        if not ln or ln.startswith("#"):
+            continue
+        m = re.match(r"^([0-9a-f]{6}) ([0-9a-f]{8})$", ln)
+        if not m:
+            bad += 1
+            continue
+        regs[int(m.group(1), 16)] = int(m.group(2), 16)
+    return regs, bad
+
+
+def parse_pci(t):
+    card = []
+    bridge = []
+    cur = None
+    for ln in t.split("\n"):
+        if ln.startswith("# card"):
+            cur = card
+        elif ln.startswith("# bridge"):
+            cur = bridge
+        elif re.match(r"^[0-9a-f]{2}: ", ln) and cur is not None:
+            cur.extend(int(x, 16) for x in ln[4:].split())
+    return bytes(card[:256]), bytes(bridge[:64])
+
+
+def u16(b, o):
+    return b[o] | b[o + 1] << 8 if len(b) >= o + 2 else 0
+
+
+def inf_ids():
+    t = (ROOT / "drv16" / "nv50.inf").read_text(errors="replace")
+    return {int(m, 16) for m in re.findall(r"PCI\\VEN_10DE&DEV_([0-9A-Fa-f]{4})", t)}
+
+
+def pci_name(dev, sub):
+    """The device's and the subsystem's names in pci.ids, None where unknown."""
+    for p in ("/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids"):
+        try:
+            lines = open(p, encoding="utf-8", errors="replace").read().split("\n")
+        except OSError:
+            continue
+        name = subname = None
+        in_vendor = in_dev = False
+        for ln in lines:
+            if not ln or ln.startswith("#"):
+                continue
+            if not ln.startswith("\t"):
+                if in_vendor:
+                    break
+                in_vendor = ln.startswith("10de ")
+            elif in_vendor and not ln.startswith("\t\t"):
+                in_dev = ln.startswith("\t%04x " % dev)
+                if in_dev:
+                    name = ln[6:].strip()
+                elif name:
+                    break
+            elif in_dev and ln.startswith("\t\t%04x %04x " % sub):
+                subname = ln[12:].strip()
+        return name, subname
+    return None, None
+
+
+def programs():
+    """The committed context programs: (name, chipset, units, mask)."""
+    out = []
+    for h in sorted((ROOT / "core").glob("gr_ctxprog_nv*_*.h")):
+        t = h.read_text()
+        def val(k):
+            m = re.search(r"#define \w+_CTXPROG_%s\s+(0x[0-9a-fA-F]+)u?" % k, t)
+            return int(m.group(1), 16) if m else None
+        chip, units, mask = val("CHIPSET"), val("UNITS_1540"), val("UNITS_MASK")
+        if None not in (chip, units, mask):
+            out.append((h.stem[len("gr_ctxprog_"):], chip, units, mask))
+    return out
+
+
+# ------------------------------------------------------------------ the tools
+
+def run(cmd, env=None, timeout=300):
+    e = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", "/"),
+         "ASAN_OPTIONS": "abort_on_error=0:detect_leaks=1", "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"}
+    if env:
+        e.update(env)
+    try:
+        p = subprocess.run(cmd, cwd=ROOT, env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 124, "", "timeout after %d s" % timeout
+    return p.returncode, p.stdout.decode(errors="replace"), p.stderr.decode(errors="replace")
+
+
+def sanitizer_fault(err):
+    return "ERROR: AddressSanitizer" in err or "runtime error:" in err or "ERROR: LeakSanitizer" in err
+
+
+TOOLS = ("nv50tool", "core/tests/test_bios", "core/tests/test_clk", "core/tests/test_therm",
+         "tools/cardinfo/regdecode")
+
+
+def build_tools(build, say):
+    asan = build / "asan"
+    targets = [str(asan / t) for t in TOOLS]
+    rc, out, err = run(["make", "-s", "BUILD=%s" % asan,
+                        "CC=gcc -fsanitize=address,undefined -fno-omit-frame-pointer"] + targets, timeout=1800)
+    if rc:
+        say("  the sanitizer build failed:\n" + err[-2000:])
+        sys.exit(3)
+    return asan
+
+
+# ------------------------------------------------------------------ the steps
+
+def report_value(rep, pattern):
+    m = re.search(pattern, rep, re.M)
+    return m.group(1) if m else None
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="what W98NV50 needs for the card a package describes")
+    ap.add_argument("package")
+    ap.add_argument("--tools", help="the tools already built in this folder (no sanitizer build)")
+    ap.add_argument("--build", default="build/cardinfo", help="where the sanitizer build and the harness go")
+    ap.add_argument("--work", help="a new folder for the unpacked package (default: a new one in tmp/cardinfo/)")
+    a = ap.parse_args(argv)
+
+    say = Out()
+    pkg = Path(a.package)
+    if a.work:
+        work = Path(a.work)
+        work.mkdir(parents=True, exist_ok=False)
+    else:
+        (ROOT / "tmp" / "cardinfo").mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix="check-%s-" % time.strftime("%Y%m%d-%H%M%S"),
+                                     dir=ROOT / "tmp" / "cardinfo"))
+    dest = work / "NV50INFO"
+    dest.mkdir()
+    build = Path(a.build) if Path(a.build).is_absolute() else ROOT / a.build
+
+    status = 0
+    try:
+        if pkg.is_dir():
+            files = unpack_dir(pkg, dest)
+        elif zipfile.is_zipfile(pkg):
+            files = unpack_zip(pkg, dest)
+        else:
+            raise Refused("%s is neither a ZIP nor a folder" % pkg)
+        for r in REQUIRED:
+            if r not in files:
+                raise Refused("no %s in the package" % r)
+        rep = text(files, "REPORT.TXT")
+        regs, bad = parse_regs(text(files, "REGS.TXT"))
+        cfg, br = parse_pci(text(files, "PCI.TXT"))
+        if not rep.startswith("NV50INFO report, format %d\n" % FORMAT):
+            raise Refused("REPORT.TXT: not format %d" % FORMAT)
+        if len(cfg) < 64:
+            raise Refused("PCI.TXT: no card config space")
+        status = steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build)
+    except Refused as e:
+        say("check: REFUSED: %s" % e)
+        status = 2
+    except zipfile.BadZipFile as e:
+        say("check: REFUSED: a broken ZIP: %s" % e)
+        status = 2
+    say("check: the package and this output are in %s" % work)
+    (work / "CHECK.TXT").write_text("\n".join(say.lines) + "\n")
+    return status
+
+
+def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build):
+    porting = []
+    notes = []
+    faults = []
+
+    # 1. checksums, tool, state, chip, PCI ID
+    listed = {m.group(2): (m.group(1), int(m.group(3)))
+              for m in re.finditer(r"^sha256 ([0-9a-f]{64}) (\S+) (\d+) bytes$", rep, re.M)}
+    wrong = [n for n, (h, size) in listed.items()
+             if n not in files or hashlib.sha256(files[n]).hexdigest() != h or len(files[n]) != size]
+    unlisted = sorted(set(files) - set(listed) - {"REPORT.TXT"})
+    if wrong:
+        raise Refused("checksums do not match: %s (the package changed after the report)" % " ".join(sorted(wrong)))
+    tool = report_value(rep, r"^Tool: (.*)$") or "?"
+    state = report_value(rep, r"^State: (.*)$") or "?"
+    switches = report_value(rep, r"^Switches: (.*)$") or "?"
+    boot0 = regs.get(0)
+    chip = (boot0 >> 20) & 0x1ff if boot0 not in (None, 0, 0xffffffff) else None
+    vendor, device = u16(cfg, 0), u16(cfg, 2)
+    sub = (u16(cfg, 0x2c), u16(cfg, 0x2e))
+    name, subname = pci_name(device, sub) if vendor == 0x10de else (None, None)
+    in_inf = device in inf_ids()
+    say("1. checksums: %d files match%s; tool %s; switches %s" %
+        (len(listed), (", %d not listed: %s" % (len(unlisted), " ".join(unlisted))) if unlisted else "", tool, switches))
+    say("   state: %s" % state)
+    say("   BOOT0 %s: %s" % ("%08x" % boot0 if boot0 is not None else "none",
+                             "chipset %02x %s" % (chip, CHIPS[chip][0]) if chip in CHIPS else
+                             "chipset %02x, not the NV50 family" % chip if chip is not None else "no chip"))
+    say("   PCI %04x:%04x subsystem %04x:%04x: %s%s; %s the driver's INF" %
+        (vendor, device, sub[0], sub[1], name or "not in pci.ids", " (%s)" % subname if subname else "",
+         "in" if in_inf else "NOT in"))
+    if bad:
+        notes.append("REGS.TXT has %d lines that do not parse" % bad)
+
+    if vendor != 0x10de:
+        return verdict(say, "out of scope: not an NVIDIA card (vendor %04x)" % vendor, faults)
+    if chip is None or chip not in CHIPS:
+        return verdict(say, "out of scope: not a Tesla-generation chip (BOOT0 %s)" %
+                       ("%08x" % boot0 if boot0 is not None else "not read"), faults)
+    if chip in INTEGRATED:
+        return verdict(say, "out of scope: %s is an integrated chipset (VRAM in system memory, no PROM)" %
+                       CHIPS[chip][0], faults)
+    if name and (re.search(r"\b(Go|Mobile)\b", name) or re.search(r"\b\d{3,4}M\b", name)):
+        return verdict(say, "out of scope: a mobile chip (%s): LVDS is not ported, the VBIOS lives in the "
+                       "laptop's BIOS" % name, faults)
+    if name and re.search(r"GX2|GTX 295", name):
+        return verdict(say, "out of scope: a two-GPU board (%s) until one GPU works" % name, faults)
+    if CHIPS[chip][1]:
+        porting.append("chipset %02x (%s): %s" % (chip, CHIPS[chip][0], CHIPS[chip][1]))
+
+    # 2. the unit mask
+    units = regs.get(0x1540)
+    progs = programs()
+    match = [p for p in progs if p[1] == chip and units is not None and ((units ^ p[2]) & p[3]) == 0]
+    need_prog = False
+    if units is None:
+        say("2. units: 0x1540 not in REGS.TXT")
+        need_prog = True
+    elif match:
+        say("2. units %08x: the committed program %s matches (%08x, mask %08x)" %
+            (units, match[0][0], match[0][2], match[0][3]))
+    else:
+        need_prog = True
+        mask = progs[0][3] if progs else 0x03ff03ff
+        gen_units = units & mask
+        ram = RAM_TYPES.get(regs.get(0x100714, 2) & 7, "gddr3")
+        say("2. units %08x: no committed program (%s); the harness for %08x:" %
+            (units, ", ".join("%s %08x" % (p[0], p[2]) for p in progs), gen_units))
+        rc, out, err = run(["sh", "tools/gen/extract-ctxprog.sh", "--harness"], env={"BUILD": str(build)})
+        harness = out.strip().splitlines()[-1] if rc == 0 and out.strip() else None
+        if not harness:
+            say("   the harness did not build: %s" % err.strip()[-500:])
+            faults.append("the harness did not build")
+        else:
+            args = [harness, "--chipset", "0x%x" % chip, "--units", "0x%08x" % gen_units, "--ram", ram]
+            rc, summ, err = run(args + ["--summary"])
+            rc2, words, err2 = run(args + ["--words"])
+            if rc or rc2:
+                say("   the generator refused %08x: %s" % (gen_units, (err or err2).strip()[-300:]))
+                porting.append("a context program: nouveau's generator refuses 0x1540 = %08x" % units)
+            else:
+                pdir = build / "ctxprog-check"
+                pdir.mkdir(parents=True, exist_ok=True)
+                wf = pdir / ("nv%02x-%08x.words" % (chip, gen_units))
+                wf.write_text(words)
+                (pdir / ("nv%02x-%08x.summary" % (chip, gen_units))).write_text(summ)
+                size = report_value(summ, r"^context size\s+(\d+) bytes")
+                same = []
+                for p in progs:
+                    rc3, w3, _ = run([harness, "--chipset", "0x%x" % p[1], "--units", "0x%08x" % p[2], "--ram", ram,
+                                      "--words"])
+                    if rc3 == 0 and w3 == words:
+                        same.append(p[0])
+                say("   %d words, context %s bytes%s; in %s" %
+                    (len(words.split()), size, (", the same words as " + " ".join(same)) if same else
+                     ", unlike every committed program", wf.relative_to(ROOT) if wf.is_relative_to(ROOT) else wf))
+
+    # 3. the images
+    prom, c0 = files.get("PROM.ROM"), files.get("C0000.ROM")
+    img_name = "PROM.ROM" if prom else "C0000.ROM" if c0 else None
+    if prom and c0:
+        n = min(len(prom), len(c0))
+        say("3. images: PROM %d bytes, C0000h %d bytes: %s over the first %d bytes" %
+            (len(prom), len(c0), "equal" if prom[:n] == c0[:n] else "DIFFERENT", n))
+    elif img_name:
+        say("3. images: %s only, %d bytes" % (img_name, len(files[img_name])))
+    else:
+        say("3. images: none in the package (%s)" % (report_value(rep, r"^PROM: (.*)$") or "?"))
+        notes.append("no VBIOS image: the tables are not checked")
+    for pat in (r"^(Image 0 at 00000: .*)$", r"^(PCIR ID against the card: .*)$"):
+        v = report_value(rep, pat)
+        if v:
+            say("   report: " + v)
+            if "DIFFERENT" in v:
+                notes.append("the image's PCIR ID is not the card's")
+    if a.tools:
+        tools = Path(a.tools) if Path(a.tools).is_absolute() else ROOT / a.tools
+    else:
+        say("   the tools built with the sanitizers into %s" % (build / "asan"))
+        tools = build_tools(build, say)
+    if img_name:
+        img = str(dest / img_name)
+        nv = str(tools / "nv50tool")
+        chip_arg = ["--chipset", "%x" % chip]
+        novm = work / "novm"
+        novm.mkdir(exist_ok=True)
+
+        def tool(label, cmd, env=None):
+            rc, out, err = run(cmd, env=env)
+            if sanitizer_fault(err):
+                faults.append("%s: a sanitizer error" % label)
+                say("   %s: SANITIZER ERROR\n%s" % (label, err[-1500:]))
+            return rc, out, err
+
+        rc, out, err = tool("bios-trace", [nv, "bios-trace", "--rom", img] + chip_arg)
+        ver = report_value(out, r"^vbios (\S+), (\d+) bytes")
+        census = report_value(out, r"^census: (\d+ distinct opcodes, \d+ refused in all)$")
+        refused = sorted(set(re.findall(r" ([0-9a-f]{2}) (\S+) \d+ REFUSED", out)))
+        stopped = "STOPPED" in out
+        say("   bios-trace: version %s, %s%s" % (ver or "?", census or "no census",
+                                                 " (STOPPED)" if stopped else ""))
+        if refused:
+            porting.append("init opcodes: " + ", ".join("%s %s" % r for r in refused))
+        elif stopped or (rc and not census):
+            porting.append("the init scripts: bios-trace stops (%s)" % (err.strip().splitlines() or ["?"])[-1])
+        rc, out, err = tool("dcb", [nv, "dcb", "--rom", img] + chip_arg)
+        outs = re.findall(r"^  (\d+): (\S+)\s+or (\d+) heads \d+ connector (\d+) i2c (\d+)", out, re.M)
+        ports = dict(re.findall(r"^  (\d+): ([^,]+), drive", out, re.M))
+        say("   dcb: %d outputs: %s" % (len(outs), ", ".join("%s %s" % (o[1], o[0]) for o in outs) or "none"))
+        for idx, typ, orr, conn, i2c in outs:
+            if typ in ("DP", "LVDS"):
+                porting.append("DCB output %s: %s" % (idx, typ))
+            elif typ not in DRIVEN_OUTPUTS:
+                notes.append("DCB output %s (%s) is not driven by core/disp" % (idx, typ))
+            elif i2c != "15" and ports.get(i2c) and ports[i2c] not in DRIVEN_I2C:
+                porting.append("DCB output %s's I2C port %s: %s" % (idx, i2c, ports[i2c]))
+        fan = report_value(out, r"^(Fan: .*)$")
+        if fan:
+            say("   " + fan)
+        fix = DCB_FIXUPS.get((device, sub[0], sub[1]))
+        if fix:
+            porting.append("nouveau's DCB fixup for %04x %04x:%04x: %s" % (device, sub[0], sub[1], fix))
+        say("   nouveau's DCB fixups by subsystem: %s" % ("THIS BOARD'S: " + fix if fix else "none for this board"))
+        for label, cmd in (("fanctl", [nv, "fanctl", "--rom", img] + chip_arg),
+                           ("hpd-state", [nv, "hpd-state", "--rom", img] + chip_arg),
+                           ("clocks", [nv, "clocks", "--rom", img] + chip_arg)):
+            rc, out, err = tool(label, cmd)
+            first = (out.strip().splitlines() or ["no output"])
+            say("   %s: %s" % (label, "ok, %d lines" % len(first) if rc == 0 else "exit %d: %s" % (rc, first[-1])))
+        # test_bios and test_clk check an image of a version they know and
+        # skip the others; test_therm checks any image against the GTS
+        # 250's fan table: for another board only the sanitizers count
+        for t in ("test_bios", "test_clk", "test_therm"):
+            rc, out, err = tool(t, [str(tools / "core" / "tests" / t)], env={"NV50_TEST_ROM": img, "VM_DIR": str(novm)})
+            if rc == 0:
+                res = "passes"
+            elif t == "test_therm" and not sanitizer_fault(err):
+                res = "not the GTS 250's fan table (exit %d), no sanitizer error" % rc
+            else:
+                res = "FAILS (exit %d): %s" % (rc, (err.strip().splitlines() or ["?"])[-1])
+                if not sanitizer_fault(err):
+                    notes.append("%s fails with the image" % t)
+            say("   %s with the image: %s" % (t, res))
+
+    # 4. the registers decoded by the core on the fake card
+    rc, out, err = run([str(tools / "tools" / "cardinfo" / "regdecode"), str(dest / "REGS.TXT")])
+    if sanitizer_fault(err):
+        faults.append("regdecode: a sanitizer error")
+    dec = dict(re.findall(r"^(\w+) (.*)$", out, re.M))
+    say("4. the core on the fake card: chipset %s, VRAM %s MiB, gate %s, crystal %s kHz, core %s shader %s "
+        "memory %s kHz" % (dec.get("chipset", "?"), dec.get("vram_mib", "?"), dec.get("gate", "?"),
+                           dec.get("crystal_khz", "?"), dec.get("core_khz", "-"), dec.get("shader_khz", "-"),
+                           dec.get("memory_khz", "-")))
+    rv = report_value(rep, r"^VRAM 0x10020c [0-9a-f]+: (\d+) MiB")
+    if rv and dec.get("vram_mib") and rv != dec["vram_mib"]:
+        faults.append("REPORT.TXT says %s MiB, the core decodes %s" % (rv, dec["vram_mib"]))
+    for k in ("RAM type", "Partitions", "Thermal clock divider", "  THE CORE CLOCK", "  no divider", "Sensor",
+              "VBE PhysBasePtr", "BAR3 \\+ 16 MiB"):
+        v = report_value(rep, r"^(%s.*)$" % k)
+        if v:
+            say("   report: " + v.strip())
+            if v.strip().startswith("THE CORE CLOCK IS DIVIDED"):
+                notes.append("PTHERM divides the core clock (docs/hw/8800gt.md \"The halved core clock\")")
+    ref = nearest_reference(chip, device)
+    if ref:
+        rregs, _b = parse_regs((ref / "REGS.TXT").read_text())
+        diff = sorted(o for o in set(regs) | set(rregs) if o not in MOVING and regs.get(o) != rregs.get(o))
+        by = {}
+        for o in diff:
+            by[range_name(o)] = by.get(range_name(o), 0) + 1
+        (work / "REGS.DIFF").write_text("".join("%06x %s %s\n" % (o, "%08x" % regs[o] if o in regs else "-" * 8,
+                                                                   "%08x" % rregs[o] if o in rregs else "-" * 8)
+                                                for o in diff))
+        say("   against the reference %s: %d of %d registers differ%s" %
+            (ref.relative_to(ROOT), len(diff), len(regs),
+             " (%s), listed in REGS.DIFF" % ", ".join("%s %d" % kv for kv in sorted(by.items())) if diff else ""))
+    else:
+        say("   no reference report for chipset %02x" % chip)
+
+    # 5. the verdict
+    for n in notes:
+        say("   note: " + n)
+    if porting:
+        return verdict(say, "needs porting: " + "; ".join(porting), faults)
+    if need_prog:
+        return verdict(say, "needs a context program" + ("" if in_inf else " and its PCI ID"), faults)
+    if dec.get("gate") == "refuses":
+        return verdict(say, "needs porting: the driver's card gate refuses the registers", faults)
+    if not in_inf:
+        return verdict(say, "needs its PCI ID", faults)
+    return verdict(say, "supported as is", faults)
+
+
+def verdict(say, v, faults):
+    for f in faults:
+        say("   FAULT: %s" % f)
+    say("verdict: %s" % v)
+    return 1 if faults else 0
+
+
+RANGES = ((0x000000, 0x001000, "PMC"), (0x001000, 0x002000, "PBUS"), (0x004000, 0x005000, "PCLOCK"),
+          (0x009000, 0x00a000, "PTIMER"), (0x00c000, 0x00d000, "PCLOCK"), (0x00e000, 0x00f000, "PNVIO"),
+          (0x020000, 0x021000, "PTHERM"), (0x021000, 0x022000, "FUSE"), (0x100000, 0x101000, "PFB"),
+          (0x101000, 0x102000, "PEXTDEV"), (0x610000, 0x620000, "PDISPLAY"))
+
+
+def range_name(o):
+    for lo, hi, n in RANGES:
+        if lo <= o < hi:
+            return n
+    return "other"
+
+
+def nearest_reference(chip, device):
+    """The committed reference of a card of ours: the same device, else the same chipset."""
+    best = None
+    for d in sorted((ROOT / "tools" / "cardinfo" / "ref").glob("*")):
+        pci = d / "PCI.TXT"
+        regs = d / "REGS.TXT"
+        if not (pci.is_file() and regs.is_file()):
+            continue
+        cfg, _ = parse_pci(pci.read_text())
+        rregs, _ = parse_regs(regs.read_text())
+        rchip = (rregs.get(0, 0) >> 20) & 0x1ff
+        if u16(cfg, 2) == device:
+            return d
+        if rchip == chip and best is None:
+            best = d
+    return best
+
+
+if __name__ == "__main__":
+    sys.exit(main())

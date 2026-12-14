@@ -8,6 +8,11 @@
  *   nv50tool dump <file>        dump the PMC/PBUS/PFIFO/PGRAPH/PFB ranges to a text file
  *                               in the same format as the nouveau dumps in ref/dumps/
  *   nv50tool rom <file>         save the 64 KB VBIOS shadow at PROM to a file
+ *   nv50tool report [--out DIR] [/FUSE /BARSIZE /DACSENSE /I2C /EDID | /DEEP]
+ *                               the card-information package (tools/cardinfo/README.md) into
+ *                               DIR/NV50INFO/ and DIR/NV50INFO.ZIP: the card opened read-only
+ *                               (no nv50_core_open), the register whitelist, PROM, the decoded
+ *                               tables; the switches are the only writes (report_vfio.c)
  *   nv50tool vram-test          allocate, write, read back through BAR1 (bo.c, no GPU engines)
  *   nv50tool vbe-fb             read only: where the VBE modes' PhysBasePtr (BAR3 + 16 MiB) points, before
  *                               init (BAR1/BAR3 linear, the VBIOS's state) and after it (BAR3 a VM: the
@@ -49,7 +54,14 @@
  *                               and write ADDR REG VAL are SMBus byte transfers (7-bit ADDR, hex)
  *   nv50tool bios-trace [--rom f] dry run of the VBIOS POST scripts (core/bios): nouveau-style
  *                               trace of every opcode on stderr, nothing written to the card;
- *                               the ROM from PROM, or from a file (then no card is needed)
+ *                               the ROM from PROM, or from a file (then no card is needed); then
+ *                               the census: the SUB_DIRECT targets the dry run does not enter
+ *                               walked as well, every opcode met by value, the refused ones
+ *   nv50tool dcb [--rom f]      the VBIOS's tables as the card-information report lists them:
+ *                               DCB outputs, connectors, I2C ports, GPIO, external devices,
+ *                               thermal table, the fan, VPLL limits (--rom: no card)
+ *   --chipset N (hex, with --rom): the chipset a file's image is parsed for (default 92); a file's
+ *                               image is read up to 128 KiB
  *   nv50tool post [--force]     run the VBIOS init tables and the DCB display scripts as
  *                               nouveau does at device init, only when CR00/CR1A say the card
  *                               was never POSTed (--force: run them anyway;
@@ -69,7 +81,8 @@
  *                               table mapping only, no card
  *   nv50tool clocks [--rom f]   read only: the core, shader, memory, vdec, host clocks as the PLLs
  *                               are set (core/clk.c, nouveau's nv50_clk_read) and the VBIOS
- *                               performance levels (BIT 'P', bios/perf.c); --rom: the table from a file
+ *                               performance levels (BIT 'P', bios/perf.c); --rom: the table from a
+ *                               file alone, no card
  *   nv50tool clocks measure     PCOUNTER's eight domains counted over 0.5 s (envytools
  *                               nvatiming.c time_pcounter_nv84) and the G92 post dividers
  *                               0x4040-0x4070 (rnndb pm/g80_pclock.xml): writes only PCOUNTER
@@ -140,6 +153,9 @@
 #include "disp/disp.h"
 #include "disp/edid.h"
 #include "bringup.h"
+#include "report_vfio.h"
+#include "report.h"
+#include "pkg.h"
 #include "nv50_classes.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -337,7 +353,11 @@ static int cmd_vram_test(void)
 
 /* ---------------------------------------------------------------- VBIOS (core/bios) */
 
-static u8 rom_image[0x10000];
+/* A file's image up to 128 KiB, the size the image chain may reach (the
+ * card-information package's PROM.ROM, tools/cardinfo); PROM is read at 64
+ * KiB as always (the supported cards' images are smaller). */
+static u8 rom_image[0x20000];
+static u32 rom_chipset = 0x92;          /* --chipset N: the chipset a file's image is parsed for (pll.c's map) */
 
 /* The image from a file (bios-trace --rom) or from PROM (the card open). */
 static int bios_load(struct nv50_core *c, const char *file, struct nv50_bios *b)
@@ -347,21 +367,37 @@ static int bios_load(struct nv50_core *c, const char *file, struct nv50_bios *b)
         size_t n = f ? fread(rom_image, 1, sizeof rom_image, f) : 0;
         if (f) fclose(f);
         if (n < 0x200) { perror(file); return 1; }
-        if (nv50_bios_parse(b, rom_image, (u32)n, 0x92)) return 1;
+        if (nv50_bios_parse(b, rom_image, (u32)n, rom_chipset)) return 1;
         b->crystal = 27000;
         return 0;
     }
-    return nv50_bios_load_prom(c, b, rom_image, sizeof rom_image) ? 1 : 0;
+    return nv50_bios_load_prom(c, b, rom_image, 0x10000) ? 1 : 0;
 }
 
-struct trace_stat { u32 ops; u32 refused; };
+/* trace_stat: the opcodes walked, and for bios-trace's census every
+ * opcode by value and the SUB_DIRECT targets met (the dry run does not
+ * enter them, as nouveau's does not: init_sub_direct runs only when
+ * executing) */
+#define CENSUS_SUBS 256u
+struct trace_stat {
+    u32 ops, refused;
+    u32 count[256];
+    const struct nv50_bios *b;
+    u32 subs[CENSUS_SUBS], nsubs;
+};
 
 static void trace_op(void *ctx, const struct nv50_bios_init *init, u8 opcode, const char *name)
 {
     struct trace_stat *st = (struct trace_stat *)ctx;
-    (void)init;
     st->ops++;
+    st->count[opcode]++;
     if (!nv50_bios_opcode_ported(opcode)) st->refused++;
+    if (opcode == 0x5b && st->b && init->offset + 3 <= st->b->size) {      /* SUB_DIRECT */
+        u32 t = nv50_bios_rd16(st->b, init->offset + 1), k;
+        for (k = 0; k < st->nsubs && st->subs[k] != t; k++)
+            ;
+        if (k == st->nsubs && st->nsubs < CENSUS_SUBS && t) st->subs[st->nsubs++] = t;
+    }
     (void)name;
 }
 
@@ -512,6 +548,7 @@ static int cmd_bios_trace(struct nv50_core *c, const char *file)
     else   printf("no card: strap reads as 0, ramcfg group %u of %u\n", nv50_bios_ramcfg_index(&b, 0), nv50_bios_ramcfg_count(&b));
 
     os_log_set_level(OS_LOG_DBG);
+    st.b = &b;
     if (post_nparts) {
         r = run_parts(c, &b, NV_FALSE, &st, &writes);
     } else {
@@ -521,7 +558,48 @@ static int cmd_bios_trace(struct nv50_core *c, const char *file)
     os_log_set_level(prev);
     printf("bios-trace: %u opcodes walked, %u register writes, %u refused%s\n", st.ops, writes, st.refused,
            r ? " (STOPPED: the POST would fail at the first one)" : "");
-    return r ? 1 : 0;
+    if (post_nparts || r) return r ? 1 : 0;
+    {
+        /* the census: the SUB_DIRECT targets walked as well (they may
+         * name more), then every opcode met, by value */
+        u32 k, walked = st.ops, refused = st.refused, distinct = 0;
+        int rr = 0;
+        os_log_set_level(getenv("NV50_DEBUG") ? OS_LOG_DBG : OS_LOG_WARN);
+        for (k = 0; k < st.nsubs && !rr; k++) {
+            struct run_stat srs;
+            memset(&srs, 0, sizeof srs);
+            rr = run_script(c, &b, st.subs[k], NV_FALSE, NULL, &st, &srs);
+        }
+        os_log_set_level(prev);
+        printf("census: %u SUB_DIRECT targets walked as well: %u opcodes, %u refused%s\n", st.nsubs, st.ops - walked,
+               st.refused - refused, rr ? " (STOPPED in one)" : "");
+        printf("census: opcodes (value name count):");
+        for (k = 0; k < 256; k++)
+            if (st.count[k]) {
+                const char *nm = nv50_bios_opcode_name((u8)k);
+                printf(" %02x %s %u%s", k, nm ? nm : "?", st.count[k], nv50_bios_opcode_ported((u8)k) ? "" : " REFUSED");
+                distinct++;
+            }
+        printf("\ncensus: %u distinct opcodes, %u refused in all\n", distinct, st.refused);
+        return (rr || st.refused) ? 1 : 0;
+    }
+}
+
+/* dcb [--rom f]: the VBIOS's tables as the card-information report lists
+ * them (tools/cardinfo/report.c ci_vbios_tables): DCB outputs, connectors,
+ * I2C ports, GPIO, external devices, thermal table, the fan as the driver
+ * sees it, VPLL limits. With --rom no card is needed. */
+static int cmd_dcb(struct nv50_core *c, const char *file)
+{
+    struct nv50_bios b;
+    struct ci_buf out;
+    if (bios_load(c, file, &b)) return 1;
+    ci_buf_init(&out);
+    ci_vbios_tables(&b, &out);
+    if (out.oom) return 1;
+    fwrite(out.p, 1, out.len, stdout);
+    ci_buf_free(&out);
+    return 0;
 }
 
 static int cmd_post(struct nv50_core *c, int force)
@@ -875,6 +953,8 @@ static int cmd_clocks(struct nv50_core *c, const char *rom_file)
     u8 ver, hdr, cnt, len, snr, ssz;
     int i, best = -1;
     u32 best_d = 0xffffffffu;
+    memset(&k, 0, sizeof k);
+    if (!c) goto table;                 /* clocks --rom: the table alone, no card */
     nv50_clk_read(c, &k);
     printf("clocks (crystal %u kHz, strap %08x):\n", k.crystal, k.r_strap);
     mhz("core", k.core, (k.flags & NV50_CLKF_CORE) != 0);
@@ -888,6 +968,7 @@ static int cmd_clocks(struct nv50_core *c, const char *rom_file)
            k.r_mast, k.r_core[0], k.r_core[1], k.r_shader[0], k.r_shader[1], k.r_mem[0], k.r_mem[1], k.r_xpll[0],
            k.r_xpll[1], k.r_divs, k.r_refpll);
     clocks_fsrm(c);
+table:
     if (bios_load(rom_file ? NULL : c, rom_file, &b)) { fprintf(stderr, "clocks: no VBIOS image\n"); return 1; }
     if (!nv50_bios_perf_table(&b, &ver, &hdr, &cnt, &len, &snr, &ssz)) {
         printf("VBIOS: no performance table (BIT 'P')\n");
@@ -902,11 +983,14 @@ static int cmd_clocks(struct nv50_core *c, const char *rom_file)
         printf("  %d: pstate %02x  core %4u  shader %4u  memory %4u  vdec %4u  disp %4u MHz  fan %u %%  voltage id %02x\n",
                i, e.pstate, e.core / 1000, e.shader / 1000, e.memory / 1000, e.vdec / 1000, e.disp / 1000, e.fanspeed,
                e.voltage);
+        if (!c) continue;
         d = (e.core > k.core ? e.core - k.core : k.core - e.core) + (e.shader > k.shader ? e.shader - k.shader : k.shader - e.shader) +
             (e.memory > k.memory ? e.memory - k.memory : k.memory - e.memory);
         if (d < best_d) { best_d = d; best = i; }
     }
-    if (best >= 0 && best_d < 3000)
+    if (!c)
+        ;
+    else if (best >= 0 && best_d < 3000)
         printf("the card runs at entry %d's clocks\n", best);
     else
         printf("the card runs at none of the levels (the VBIOS's boot clocks; nothing has reclocked it)\n");
@@ -2323,9 +2407,16 @@ int main(int argc, char **argv)
     u32 hold = 0, outps = 0, hpd_watch = 0;
     const char *rom_file = NULL, *save_file = NULL, *dump_file = NULL, *mode = NULL, *src = NULL, *scale = NULL;
     const char *release = NULL;
+    /* report has its own arguments (its --out is a folder, not disp-set's
+     * DCB index) and its own read-only open, never nv50_core_open */
+    if (argc >= 2 && !strcmp(argv[1], "report")) {
+        if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
+        return cmd_report(argc - 2, argv + 2);
+    }
     for (i = j = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--force")) force = 1;
         else if (!strcmp(argv[i], "--rom") && i + 1 < argc) rom_file = argv[++i];
+        else if (!strcmp(argv[i], "--chipset") && i + 1 < argc) rom_chipset = (u32)strtoul(argv[++i], NULL, 16);
         else if (!strcmp(argv[i], "--save") && i + 1 < argc) save_file = argv[++i];
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump_file = argv[++i];
         else if (!strcmp(argv[i], "--mode") && i + 1 < argc) mode = argv[++i];
@@ -2402,7 +2493,7 @@ int main(int argc, char **argv)
         return 2;
     }
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f] [measure]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|fanctl [--rom f] [vbios] [s]|i2c scan|read A R [n]|write A R V [pri|busN]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|hold-probe|destroy-probe|stress|bios-trace [--rom f] [--part P[,P]...] [--regs LO-HI]|post [--force] [--part P[,P]...] [--regs LO-HI]|hpd-state [--rom f] [--ack] [--watch s]|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|report [--out DIR] [/FUSE /BARSIZE /DACSENSE /I2C /EDID /DEEP]|clocks [--rom f] [measure]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|fanctl [--rom f] [vbios] [s]|i2c scan|read A R [n]|write A R V [pri|busN]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|hold-probe|destroy-probe|stress|bios-trace [--rom f] [--chipset N] [--part P[,P]...] [--regs LO-HI]|dcb [--rom f] [--chipset N]|post [--force] [--part P[,P]...] [--regs LO-HI]|hpd-state [--rom f] [--ack] [--watch s]|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -2412,6 +2503,10 @@ int main(int argc, char **argv)
         return cmd_fanctl(NULL, rom_file, argc - 2, argv + 2);   /* the tables, no card */
     if (!strcmp(argv[1], "hpd-state") && rom_file)
         return cmd_hpd_state(NULL, rom_file, 0, 0);  /* the table mapping, no card */
+    if (!strcmp(argv[1], "clocks") && rom_file && !(argc > 2 && !strcmp(argv[2], "measure")))
+        return cmd_clocks(NULL, rom_file);           /* the performance table, no card */
+    if (!strcmp(argv[1], "dcb") && rom_file)
+        return cmd_dcb(NULL, rom_file);              /* the tables, no card */
     if ((r = nv50_core_open(&core)) != NV50_OK) {
         fprintf(stderr, "core open failed (%d)\n", r);
         return 1;
@@ -2432,6 +2527,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "disp-state")) { nv50_disp_log_state(&core, "disp-state (read only)"); r = 0; }
     else if (!strcmp(argv[1], "disp-reset")) r = cmd_disp_reset(&core);
     else if (!strcmp(argv[1], "hpd-state")) r = cmd_hpd_state(&core, NULL, hpd_watch, hpd_ack);
+    else if (!strcmp(argv[1], "dcb"))       r = cmd_dcb(&core, NULL);
     else if (!strcmp(argv[1], "disp-init"))  r = cmd_disp_init(&core, dump_file, hold);
     else if (!strcmp(argv[1], "disp-set"))   r = cmd_disp_set(&core, outps, mode, src, scale, hold, dump_file);
     else if (!strcmp(argv[1], "native-set")) r = cmd_native_set(&core, src, hold, release);

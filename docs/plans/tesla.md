@@ -150,13 +150,15 @@ nv50tool and the tests built with `-fsanitize=address,undefined`
 | `test_therm`: PTHERM's THERM_EVENT_DETECT | none | none | GPIO 9, NEG_1 set |
 | Writes to 0x1540 in init script 0 | `ff0f00ff` | `ff0f00ff` | `f30f00ff`, conditional |
 
-Gaps: `clocks --rom` opens the card before it reads the table,
-`bios_load` (`tools/linux/nv50tool.c`) takes 64 KiB at most and parses
-as chipset 0x92, no command lists the DCB outputs without a card, and
-the dry run does not follow SUB_DIRECT, so the opcode census needs the
+Gaps, closed on 2026-12-14: `clocks --rom` now reads the table without
+the card, `bios_load` (`tools/linux/nv50tool.c`) takes a file of up to
+128 KiB and parses it for `--chipset N`, `nv50tool dcb --rom` lists the
+DCB outputs and the other tables without a card, and `bios-trace` walks
+the SUB_DIRECT targets for its opcode census, so the census needs no
 nvbios listing. A sanitizer build goes to its own folder: `make
 BUILD=tmp/... CC="gcc -fsanitize=address,undefined"` (CFLAGS on the
-command line would replace the Makefile's flags).
+command line would replace the Makefile's flags). `tools/cardinfo/check`
+builds its own in `build/cardinfo/asan`.
 
 ## 3. The card-information package
 
@@ -334,6 +336,30 @@ without Windows 98 support), two-GPU boards until one GPU works.
 | R1 | Each other G92 ID | G2 and G3 for it. The 6-TPC boards each need a program |
 | N1 | G84 and G86 without a card | the chipset a column of `ctxprogs[]`, the divider register by chipset, programs for the masks of `docs/hw/ctxprog.md`'s harness table, golden traces with a G84 and a G86 BOOT0. `make test` passes, the G92's traces unchanged byte for byte |
 | N2 | G84 and G86 on a card | `make hw-test`, the stress test and the conformance suites on it (rule 1), the kit on a PC |
+
+**Done (2026-12-14).**
+
+- T1: `tools/cardinfo/report.c` and `nv50tool report`. The 8800 GT's
+  report over VFIO, the card on the host's vfio-pci with the VM off,
+  BAR0 mapped for reading only: 52324 reads, 0 refused, 0 writes,
+  19554 registers, every fact of section 3.1 but VBE (the DOS
+  program's), the image equal to the archived 62.92.12.00.04 byte for
+  byte. Its facts agree with `nv50tool info`, `clocks`, `fanctl`,
+  `hpd-state` and [../hw/8800gt.md](../hw/8800gt.md): units
+  `f30f007f` and nv92_tpc7, 512 MiB GDDR3, crystal 27 MHz, 399.6 /
+  810 / 499.5 MHz, the ADT7473 at 0x2e, THERM_EVENT_DETECT on GPIO 9.
+  Taken once after a Windows VM session (state "a driver has run:
+  PGRAPH is on, a BAR channel") and once after `nv50tool post
+  --force`. `test_cardinfo` counts zero writes and no read of section
+  3.3 without the switches, in `make test` and built with Open Watcom
+  in `make watcom-check`.
+- T3, on the 8800 GT: `check` on its package reads "supported as is",
+  the image checks in the sanitizer build. The same package with the
+  9800 GT's ID 0614 and mask `f30f00bf` reads "needs a context program
+  and its PCI ID", the harness's 240 words in `build/`. `make test` runs
+  the synthetic verdicts, chipset 0x94 "needs porting" among them, and
+  the hostile packages. The GTS 250s' reports wait for T2.
+- G1: `clocks --rom` and the DCB listing without a card.
 
 ## 6. Open questions for the owner
 

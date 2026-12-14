@@ -159,16 +159,19 @@ are in section 8.1.
 
 `build/nv50tool [--force] COMMAND ...`. `NV50_DEBUG=1` turns on debug
 logging (everything the core logs goes to stderr). The command list is the
-header comment of `tools/linux/nv50tool.c` and its usage line.
+header comment of `tools/linux/nv50tool.c` and its usage line. With
+`--rom f` a command reads an image file of up to 128 KiB, parsed for
+the chipset `--chipset N` names (hex, 92 by default).
 
 | Command | What | Writes to the card |
 | --- | --- | --- |
 | `info` | open the card, print BOOT0, chipset, VRAM, BAR1 | no |
+| `report [--out DIR] [switches]` | the card-information package of `tools/cardinfo/README.md`: `DIR/NV50INFO/` and `NV50INFO.ZIP`. The card is opened for reading only and `nv50_core_open` never runs | no, unless a switch (`/FUSE`, `/BARSIZE`, `/DACSENSE`, `/I2C`, `/EDID`, `/DEEP`) is given |
 | `peek <off> [n]` | read n BAR0 registers | no |
 | `poke <off> <val> [<off> <val>]...` | write registers, the pairs in order in one open of the card (one open takes about 2 s) | yes. Only for a step a nouveau line or an envytools document backs, written down |
 | `dump <file>` | the PMC, PBUS, PFIFO, PTIMER, PFB, PGRAPH, PDISPLAY ranges in the format of the nouveau dumps in `ref/dumps/` | no |
 | `rom <file>` | the 64 KB VBIOS shadow at PROM (environment.md 5.8) | no |
-| `clocks [--rom f]` | the PLLs as set, PTHERM's thermal clock divider with a line when one is active (`docs/hw/8800gt.md` "The halved core clock"), and the VBIOS performance levels | no |
+| `clocks [--rom f]` | the PLLs as set, PTHERM's thermal clock divider with a line when one is active (`docs/hw/8800gt.md` "The halved core clock"), and the VBIOS performance levels. With `--rom` the levels of the file alone, no card | no |
 | `clocks measure` | PCOUNTER's eight domains counted over 0.5 s, and the G92's post dividers 0x4040-0x4070, for comparing boards. At idle the core domains count half of the core clock and do not show PTHERM's divider, `BW_PCOUNTER=1 shader-gpu bw` counts under load (`docs/hw/8800gt.md` "The halved core clock") | PCOUNTER only |
 | `therm [auto\|fixed N\|vbios] [s]` | the fan control of `core/therm.c` over VFIO for s seconds, the PWM put back as found at the end | yes |
 | `vram-test` | heap allocation, 1 MiB written and read back through BAR1 | VRAM only |
@@ -182,7 +185,8 @@ header comment of `tools/linux/nv50tool.c` and its usage line.
 | `hold-probe` | the core lock's hold times (the VxD holds it with interrupts off): `nv50_core_init`, a channel created, fenced and destroyed. A channel stuck on a semaphore acquire nothing releases (a tail of NOPs behind it) destroyed through CHAN_DESTROY's path and reaped every 0.5 s until the reclaim tears it down, a channel created and fenced beside it. Then the next channel's `chan-test` and `fill-test`. Exit 1 past the bounds of 2.2. Results: `core/design.md` "Channel teardown" | yes |
 | `destroy-probe` | a channel destroyed (CHAN_DESTROY's path) 20 ms after the kick of about 800 ms of M2MF copies with no fence waited for: whether the job's last write (a 3D query release into a buffer that outlives the channel) lands before or after CHAN_DESTROY returns, whether PGRAPH traps, the reclaim's destroy, then the next channel's `chan-test` and `copy-test`. Exit 1 past the bounds of 2.2. Results: `core/design.md` "Channel teardown" | yes |
 | `stress [seconds] [seed] [faults]` | the stress test (2.4) | yes |
-| `bios-trace [--rom f] [--part ...]` | dry run of the VBIOS POST scripts, a nouveau-style trace on stderr. With `--rom` no card is needed. `--part` walks only the parts named (as `post`'s) | no |
+| `bios-trace [--rom f] [--chipset N] [--part ...]` | dry run of the VBIOS POST scripts, a nouveau-style trace on stderr. With `--rom` no card is needed. `--part` walks only the parts named (as `post`'s). Then the census: the SUB_DIRECT targets the dry run does not enter walked as well, every opcode met by value, the refused ones. Exit status 1 when one is refused | no |
+| `dcb [--rom f] [--chipset N]` | the VBIOS's tables as the card-information report lists them: DCB outputs, connectors, I2C ports, GPIO, external devices, the thermal table and the fan, VPLL limits. With `--rom` no card is needed | no |
 | `post [--force]` | the VBIOS init tables and DCB display scripts as nouveau runs them at device init, only when CR00/CR1A say the card has not been POSTed. `--force` runs them anyway | yes |
 | `post --part P[,P]... [--regs LO-HI]` | only the parts named, in that order, POSTed or not: `sN` the init table's script N, `unknown` the script nouveau runs after them, `dcb` every DCB output's display script 0, a hex ROM offset the script there to its DONE (a script's tail). `--regs` lets only register writes inside LO-HI run (`core/bios/README.md` "The write window"). One line per part: opcodes, writes, writes skipped. For a part of the scripts after `disp-reset` (docs/hw/display.md "Recovering a wedged engine") | yes |
 | `hpd-state [--ack] [--watch s] [--rom f]` | the hotplug pins through nouveau's `gpio/nv50.c` registers: each connector's GPIO line from the DCB, its level and "plugged" (`nvkm_gpio_get`), 0xe050 and 0xe054 (the GPIO interrupt's enable and latched edges, HI and LO per line). `--watch s` prints every change for s seconds (20 ms polls), `--rom` the mapping only, no card | `--ack` only: 0xe054 written back (nouveau's ack) |

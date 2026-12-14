@@ -14,6 +14,7 @@ the families are used together is in
 | --- | --- | --- | --- |
 | [`gen/`](gen/README.md) | generators of committed files, the toolchain checks (Open Watcom subset, api.h layout, PE and NE audits, post-link fixes, the version), the cross-checks against `ref/` | Linux | Open Watcom, MinGW for their checks, `ref/` for the cross-checks |
 | [`simgpu/`](simgpu/README.md) | a software model of the G92 the core's integration tests run against | Linux | nothing |
+| [`cardinfo/`](cardinfo/README.md) | the card-information package: the report code `nv50tool report` and the DOS program share, and `check`, the verdict on a card we do not have | Linux. The report code also builds for DOS | `nv50tool report`: the card on vfio-pci. `check`: nothing |
 | [`linux/`](linux/README.md) | `nv50tool`, `gl-gpu` and the hardware test sequence over VFIO, nouveau reference dumps and traces, `gl-ref` on the host's Mesa, `glstrings.py` | Linux | the card on vfio-pci (or nouveau for the references). `gl-ref` and `glstrings.py` need no card |
 | [`vm/`](vm/README.md) | host setup, card switching, the Windows 98 VM: start, drive, deploy, test loop, screen capture | Linux | the card, the VM, and optionally a capture device, a webcam, rcagent |
 | [`capture/`](capture/README.md) | judging capture frames: glitch watching, image diff | Linux | optional: a capture device and capd |
