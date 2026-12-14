@@ -52,9 +52,11 @@ at `/opt/watcom` or `$WATCOM`). `make baremetal` runs them.
   beside itself, a second card's as `NV50INF2`, after a check for 2 MiB
   free a card. Without a switch it reads the card and, as the POST
   leaves the ROM shadow on, clears it for the PROM read and puts it
-  back (two configuration writes, read back after). `/NOPROM` leaves
-  that out: then it writes nothing, and the package has the C0000h copy
-  but no `PROM.ROM`. It refuses a
+  back (two configuration writes, read back after). It analyses the
+  VBIOS image on the spot into `BIOS.TXT` and keeps the image out of
+  the ZIP, in `NV50INFO\FIRMWARE\` (`tools/cardinfo/README.md` "What
+  the package holds"). `/NOPROM` leaves the PROM read out: then it
+  writes nothing, and only the C0000h copy is read. It refuses a
   Windows DOS box with a sentence on how to reach MS-DOS mode (exit 3),
   `/WIN` goes on for our tests, `/Q` never waits for a key, `/?` shows
   the usage. Exit codes: 0 the package is written, 2 a wrong argument,
@@ -80,5 +82,7 @@ QEMU with QEMU's own VGA (no card, no Windows VM): they test the
 program, not the numbers. LFBTEST's draws 0142h (640x480x32) and 0101h,
 reads them back and refuses a bad mode (2026-11-15). NV50INFO's ends
 with the exit codes 0 4 2 0 4 for `/?`, no card, a wrong argument,
-QEMU's VGA with `/ANY` and an empty `/DEV`, and `check` reads its ZIP
-as "out of scope: not an NVIDIA card (vendor 1234)" (2026-12-14).
+QEMU's VGA with `/ANY` and an empty `/DEV`, no image in its ZIP, the
+C0000h copy and `README.TXT` in `NV50INFO\FIRMWARE\`, and `check`
+reads its ZIP as "out of scope: not an NVIDIA card (vendor 1234)"
+(2026-12-14).

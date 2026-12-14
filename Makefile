@@ -79,7 +79,7 @@ SIMGPU_TESTS := $(patsubst tools/simgpu/tests/%.c,$(BUILD)/tools/simgpu/tests/%,
 # ---------------------------------------------------------------- tools and tests
 NV50TOOL     := $(BUILD)/nv50tool
 # the card-information report (tools/cardinfo): its portable code joins nv50tool's sources
-CARDINFO_SRC := tools/cardinfo/report.c tools/cardinfo/pkg.c
+CARDINFO_SRC := tools/cardinfo/report.c tools/cardinfo/biosinfo.c tools/cardinfo/pkg.c
 NV50TOOL_SRC := $(wildcard tools/linux/*.c) $(CARDINFO_SRC)
 SHADER_GPU     := $(BUILD)/shader-gpu
 SHADER_GPU_SRC := $(wildcard shader/tests/gpu/*.c) tools/linux/bringup.c tools/gen/d3dasm.c $(wildcard shader/backend/nv50/sim/*.c)

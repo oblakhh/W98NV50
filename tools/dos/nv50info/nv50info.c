@@ -33,15 +33,18 @@
  *      card;
  *   5  per card: BAR0's 16 MiB mapped with DPMI 0800h (rd32), configuration
  *      reads through B10Ah with one dword cached (pci_rd8), the first MiB
- *      of linear memory (sysmem_rd: the copy at C0000h), then ci_report;
+ *      of linear memory (sysmem_rd: the copy at C0000h), then ci_report,
+ *      which also analyses the VBIOS image here (BIOS.TXT);
  *      NV50INFO\ and NV50INFO.ZIP beside the program (argv[0]'s folder: a
  *      stick or floppy carries them back), the second card's NV50INF2\ and
- *      NV50INF2.ZIP and so on; INT 21h 0Dh and SMARTDRV's commit (INT 2Fh
- *      AX=4A10h BX=1) after the files;
- *   6  the last screen: where the ZIP is and where to attach it.
+ *      NV50INF2.ZIP and so on, the images in NV50INFO\FIRMWARE\, outside
+ *      the ZIP; INT 21h 0Dh and SMARTDRV's commit (INT 2Fh AX=4A10h BX=1)
+ *      after the files;
+ *   6  the last screen: where the ZIP is and where to attach it, and that
+ *      the card's BIOS stays in FIRMWARE.
  * Every line on the screen and every step also goes to port 0xE9 (QEMU's
  * debugcon in the VM; nothing decodes the port on a PC), as the other DOS
- * tools do. No loop waits on the card: the report's own waits are bounded,
+ * tools do, and the core's own log lines go there alone (core_os.c's sink). No loop waits on the card: the report's own waits are bounded,
  * the delay counts port 61h's refresh toggles with a cap.
  *
  * Exit codes: 0 the package is written, 2 a wrong argument, 3 Windows
@@ -538,7 +541,7 @@ struct run {
     char dir[144];                      /* the program's folder, with its backslash */
     char folder[9];                     /* NV50INFO, NV50INF2, ... */
     u32 drive;                          /* 1 = A: */
-    nv_bool made;
+    nv_bool made, fw;                   /* the folder, its FIRMWARE folder */
     u32 zip_len, bytes;
     struct ci_buf summary;              /* REPORT.TXT's lines for the screen */
     nv_bool driver_state;
@@ -619,7 +622,7 @@ static void keep_summary(struct run *r, const u8 *data, u32 len)
 {
     static const char *const want[] = {
         "Card: ", "In the driver's INF: ", "BOOT0: ", "STOPPED: ", "State: ", "VRAM ", "Context program: ",
-        "PROM: ", "C0000h: ", "ROM shadow: ", "WARNING: ",
+        "PROM: ", "C0000h: ", "ROM shadow: ", "WARNING: ", "Init scripts", "Thermal input: ",
     };
     u32 i = 0, k;
     while (i < len) {
@@ -656,15 +659,20 @@ static void path_of(const struct run *r, const char *leaf, nv_bool in_folder, ch
 
 static int b_file(void *ctx, const char *name, const u8 *data, u32 len)
 {
+    /* an earlier run's files, the images of format 1 at the top among them */
     static const char *const old[] = {
-        "REPORT.TXT", "REGS.TXT", "PCI.TXT", "PROM.ROM", "C0000.ROM", "VBE.TXT",
+        "REPORT.TXT", "REGS.TXT", "PCI.TXT", "BIOS.TXT", "PROM.ROM", "C0000.ROM", "VBE.TXT",
+        "FIRMWARE\\PROM.ROM", "FIRMWARE\\C0000.ROM", "FIRMWARE\\README.TXT",
     };
     struct run *r = (struct run *)ctx;
-    char path[200];
+    char path[200], leaf[24];
     FILE *f;
     u32 fk, i;
 
-    if (!strncmp(name, "NV50INFO/", 9) && strlen(name + 9) <= 12u) {
+    if (!strncmp(name, "NV50INFO/", 9) && strlen(name + 9) < sizeof leaf &&
+        (strlen(name + 9) <= 12u || (!strncmp(name + 9, "FIRMWARE/", 9) && strlen(name + 18) <= 12u))) {
+        strcpy(leaf, name + 9);
+        if (leaf[8] == '/') leaf[8] = '\\';
         if (!r->made) {
             /* the folder, emptied of an earlier run's package */
             path_of(r, "", NV_FALSE, path);
@@ -682,8 +690,13 @@ static int b_file(void *ctx, const char *name, const u8 *data, u32 len)
             }
             r->made = NV_TRUE;
         }
-        path_of(r, name + 9, NV_TRUE, path);
-        if (!strcmp(name + 9, "REPORT.TXT")) keep_summary(r, data, len);
+        if (leaf[8] == '\\' && !r->fw) {
+            path_of(r, "FIRMWARE", NV_TRUE, path);
+            mkdir(path);
+            r->fw = NV_TRUE;
+        }
+        path_of(r, leaf, NV_TRUE, path);
+        if (!strcmp(leaf, "REPORT.TXT")) keep_summary(r, data, len);
     } else if (!strcmp(name, "NV50INFO.ZIP")) {
         path_of(r, ".ZIP", NV_FALSE, path);
         r->zip_len = len;
@@ -777,7 +790,8 @@ static void usage(void)
         "menu's \"Command prompt only\", a boot disk or a DOS boot stick. It\n"
         "reads the NVIDIA graphics card and writes NV50INFO.ZIP and the folder\n"
         "NV50INFO beside NV50INFO.EXE. Attach NV50INFO.ZIP to an issue at\n"
-        ISSUES "\n"
+        ISSUES ". The card's BIOS\n"
+        "goes to NV50INFO\\FIRMWARE, not into the ZIP: keep it there.\n"
         "\n"
         "  /DEV bb:dd.f  only the card at this PCI address (hex), for example\n"
         "                /DEV 01:00.0. Without it every NVIDIA card is read.\n"
@@ -832,6 +846,7 @@ int main(int argc, char **argv)
     char dir[144], sw[96];
 
     mark("start");
+    ci_os_log_sink(e9);
     for (a = 1; a < argc; a++) {
         const char *s = argv[a];
         if ((s[0] == '/' || s[0] == '-') && (!stricmp(s + 1, "?") || !stricmp(s + 1, "H") || !stricmp(s + 1, "HELP"))) help = NV_TRUE;
@@ -1097,6 +1112,12 @@ int main(int argc, char **argv)
     say("Please attach %s to an issue at\n%s\n", done > 1 ? "each ZIP" : "it", ISSUES);
     say("(\"New graphics card\"). The folder of the same name beside %s holds the\n"
         "same files: its REPORT.TXT lists what NV50INFO found.\n", done > 1 ? "each ZIP" : "it");
+    for (n = 0; n < done; n++)
+        if (runs[n].fw) {
+            say("\nYour card's BIOS is in the folder's FIRMWARE, not in the ZIP: keep it,\n"
+                "we may ask you for it in your issue.\n");
+            break;
+        }
     for (n = 0; n < done; n++)
         if (runs[n].driver_state) {
             say("\nCard %02x:%02x.%u holds a driver's state (Windows ran on it). Better still, run\n"

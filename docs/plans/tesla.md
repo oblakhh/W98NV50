@@ -153,6 +153,7 @@ nv50tool and the tests built with `-fsanitize=address,undefined`
 | Check | Card A 62.92.89.00.07 | Card B 62.92.af.00.0b | 8800 GT 62.92.12.00.04 |
 | --- | --- | --- | --- |
 | `bios-trace --rom`: walked, refused | 369, 0 | 381, 0 | 314, 0 |
+| `bios-info --rom` (BIOS.TXT): scripts, opcodes, distinct, unported | 70, 592, 29, 0 | 70, 598, 29, 0 | 80, 557, 29, 0 |
 | `test_bios` with `NV50_TEST_ROM`: the largest script run on the fake card | 210 | 209 | 153 |
 | Opcodes in all scripts (nvbios listing) against the 31 ported | all ported | all ported | all ported |
 | `fanctl --rom`: fan, external devices | PWM on GPIO 4, linear 60-90 C | PWM on GPIO 4, linear 60-80 C | no PWM fan, ADT7473 at 0x2e |
@@ -163,8 +164,8 @@ Gaps, closed on 2026-12-14: `clocks --rom` now reads the table without
 the card, `bios_load` (`tools/linux/nv50tool.c`) takes a file of up to
 128 KiB and parses it for `--chipset N`, `nv50tool dcb --rom` lists the
 DCB outputs and the other tables without a card, and `bios-trace` walks
-the SUB_DIRECT targets for its opcode census, so the census needs no
-nvbios listing. A sanitizer build goes to its own folder: `make
+every display script and the SUB_DIRECT and SUB targets for its opcode
+census, so the census needs no nvbios listing. A sanitizer build goes to its own folder: `make
 BUILD=tmp/... CC="gcc -fsanitize=address,undefined"` (CFLAGS on the
 command line would replace the Makefile's flags). `tools/cardinfo/check`
 builds its own in `build/cardinfo/asan`.
@@ -193,7 +194,7 @@ a unit with a PMC_ENABLE bit (0x200) only while the bit is set.
 | PNVIO 0xe000-0xefff: GPIO 0xe100-0xe10c and 0xe280-0xe28c, their interrupts 0xe050-0xe074, PWM 0xe114-0xe120, PTHERM_INPUT 0xe1f4, the I2C ports' lines, the fan tachometer 0xe720-0xe728 (GT21x) | a sweep on G84-G92, the named registers elsewhere | read |
 | Fuses 0x21000-0x21fff (0x1a8: the sensor) | 0x1084 bit 11 set around the read, as nouveau's `nv50_fuse_read` | writing, restored, behind a switch |
 | PDISPLAY 0x610000-0x61ffff: 0x610010, 0x610184, 0x610200, DAC, SOR and PIOR state, the VPLLs, ROM_WINDOW 0x619f04 | only with PMC_ENABLE bit 30 and 0x154c bit 2 | read |
-| The VBIOS images | section 3.2 | |
+| The VBIOS images, analysed on the PC into BIOS.TXT | section 3.2 | |
 | VBE (DOS): 4F00h, 4F01h for each mode (PhysBasePtr), the mode in use | BIOS calls | read |
 | What is connected: each connector's hotplug line through the GPIO table | | read |
 | DAC load detection | writes 0x61a00c, as nouveau's `nv50_dac_sense` | writing, behind a switch |
@@ -202,7 +203,15 @@ a unit with a PMC_ENABLE bit (0x200) only while the bit is set.
 | The tool's version, the date, the environment, SHA-256 of each file | | |
 
 The report holds no user or machine name. Its text carries every
-decoded table, so a person can read it without our tools.
+decoded table, so a person can read it without our tools. The VBIOS
+image is not in the package: it is the card maker's firmware
+([../history.md](../history.md) "Decision log" 2026-12-14 "The VBIOS
+image stays on the card owner's PC"). The report analyses it on the PC
+into BIOS.TXT, and the image stays in `NV50INFO\FIRMWARE\` on the
+owner's disk. When BIOS.TXT shows something unexpected, `check` says
+so and we ask that owner for the image in the issue
+([../../tools/cardinfo/README.md](../../tools/cardinfo/README.md)
+"BIOS.TXT").
 
 ### 3.2 The VBIOS image: four sources
 
@@ -213,10 +222,14 @@ decoded table, so a person can read it without our tools.
 | PCI ROM BAR, config 0x30 | a config write and a free address | no | no | sysfs `rom`, the kernel does it |
 | The copy at C0000h | system memory, no card access | when the card is the primary VGA | yes | sysfs `rom` returns it for the boot VGA device |
 
-The DOS tool saves PROM and, on the primary VGA card, the
-C0000h copy, each with its size from the image chain (at most 128 KiB).
-The host compares them. The C0000h copy is the runtime image: its
-tables serve, its init scripts do not. nouveau's debugfs `vbios.rom` is a fifth source when
+The DOS tool reads PROM and, on the primary VGA card, the C0000h copy,
+each with its size from the image chain (at most 128 KiB). BIOS.TXT
+compares them and analyses PROM's: the tables, decoded and as bytes,
+and the init scripts walked with the core's interpreter in a dry run.
+Both images go to `NV50INFO\FIRMWARE\`, outside the ZIP. The C0000h
+copy is the runtime image: its tables serve, its init scripts do not,
+so with it alone BIOS.TXT decodes the tables and leaves the scripts
+out. nouveau's debugfs `vbios.rom` is a fifth source when
 nouveau is bound.
 
 ### 3.3 Never read
@@ -267,26 +280,32 @@ nouveau is bound.
 `tools/cardinfo/check` treats a package as untrusted: it unpacks into a
 new folder under `tmp/cardinfo/` with Python's `zipfile` (`-I`),
 refuses absolute paths, `..` and entries above 1 MiB, executes nothing
-from it and parses the images only with the sanitizer build. Then, one
-line each:
+from it, reads BIOS.TXT line by line against fixed patterns and parses
+image bytes only with the sanitizer build. Then, one line each:
 
 1. Checksums, tool version, the state flags of section 3.4, the chip
    from BOOT0 (section 4), the PCI ID against the INF and pci.ids.
 2. The unit mask: the context program the core generates for it on the
    fake card, its words and context size, and whether the mask is
    confirmed on a card, or why the core refuses it.
-3. The images: PROM against C0000h, version, PCIR ID, checksum,
-   `bios-trace`, `fanctl` and `hpd-state` with `--rom`, `test_bios`,
-   `test_clk` and `test_therm` with `NV50_TEST_ROM`, the opcode census,
-   the DCB outputs and I2C port types against what `core/disp` drives,
-   nouveau's DCB fixups by subsystem ID.
+3. The VBIOS from BIOS.TXT: PROM against C0000h, version, PCIR ID,
+   checksum, the tables' versions against what the core parses, the
+   DCB outputs and I2C port types against what `core/disp` drives, the
+   init scripts' opcode census and unported opcodes, the writes to
+   0x1540 and PTHERM, the thermal input, nouveau's DCB fixups by
+   subsystem ID. BIOS.TXT's table bytes decoded again by the host's
+   `dcb`, `fanctl`, `hpd-state` and `clocks`. With the image sent on
+   request (`--rom`), its SHA-256 against the report's, BIOS.TXT
+   against the host's own analysis, `bios-trace`, `test_bios`,
+   `test_clk` and `test_therm` on it.
 4. The registers decoded by the core on the fake card
    (`core/tests/fake_os.c` loaded with the report): VRAM, RAM type,
    partitions against the mask, crystal, boot clocks, PTHERM's divider,
    the sensor, the BAR modes, the VBE address against BAR3 + 16 MiB,
    and a diff against the reference report of our nearest card.
 5. A verdict: supported as is, needs its PCI ID, needs porting (a
-   list), or out of scope.
+   list), or out of scope. Then "ask for the firmware" with its reasons
+   when BIOS.TXT shows something unexpected.
 
 ## 4. The other Tesla chips
 
@@ -400,6 +419,25 @@ without Windows 98 support), two-GPU boards until one GPU works.
   and its PCI ID", the harness's 240 words in `build/`. `make test` runs
   the synthetic verdicts, chipset 0x94 "needs porting" among them, and
   the hostile packages. The GTS 250s' reports wait for T2.
+- The image out of the package, the owner's decision of 2026-12-14
+  ([../history.md](../history.md) "Decision log"): the report analyses
+  the image where it was read into BIOS.TXT, the images go to
+  `NV50INFO\FIRMWARE\`, the package format is 2 and `check` judges from
+  BIOS.TXT. On the 8800 GT `nv50tool report` over VFIO and `NV50INFO
+  /Q` in plain DOS in the VM (2026-12-14): neither ZIP holds an image
+  (DOS: REPORT, REGS, PCI, BIOS and VBE.TXT, 344 KiB), PROM.ROM is the
+  archived 62.92.12.00.04 byte for byte. BIOS.TXT is 24409 bytes in DOS,
+  equal to the VFIO one but for the tool line and the C0000h copy that
+  only DOS reads: 80 scripts, 557 opcodes, 29 distinct, none unported,
+  0x1540 written `f30f00ff` under condition 09, the ADT7473 at 0x2e with
+  its 29-register script at 0xd66d, THERM_EVENT_DETECT on GPIO 9 with
+  log 3/2, the tables decoding the same from its hex alone. `check`
+  reads "supported as is" on both with no request for the firmware, and
+  the host decodes the hex to the same 68 lines. `ref/8800gt/` is now
+  that DOS package's REGS.TXT and PCI.TXT. `NV50INFO.EXE` grew from
+  166014 to 214286 bytes. A thousand mutated images under
+  `-fsanitize=address,undefined` find no fault in the report's code,
+  only the interpreter's shifts ([../open-points.md](../open-points.md)).
 - G1: `clocks --rom` and the DCB listing without a card.
 - C1, but for the start on the GTS 250 (a hands-on item in
   [../open-points.md](../open-points.md)): `core/grctx_nv50.c` and
@@ -429,15 +467,11 @@ without Windows 98 support), two-GPU boards until one GPU works.
 
 ## 6. Open questions for the owner
 
-1. **The VBIOS image in the package.** It is the maker's firmware
-   ([decision of 2026-10-30](../history.md#2026-10-30-no-vbios-in-git)).
-   May a user attach it to a public issue, or does the report go public
-   and the image on request?
-2. **What "supported" needs**: a tester's run of the kit, or `make
+1. **What "supported" needs**: a tester's run of the kit, or `make
    hw-test` on a card of ours? May untested G92 IDs ship as
    experimental?
-3. **Buying cards.** A 9800 GT and a G84 or G86 card cost little and
+2. **Buying cards.** A 9800 GT and a G84 or G86 card cost little and
    save remote debugging.
-4. **The FreeDOS stick.** An image of our own (with its GPL sources) or
+3. **The FreeDOS stick.** An image of our own (with its GPL sources) or
    FreeDOS's own USB image?
-5. **G80.** The 8800 GTX and Ultra are wanted by collectors, at effort L.
+4. **G80.** The 8800 GTX and Ultra are wanted by collectors, at effort L.

@@ -117,9 +117,11 @@ static int mkdir_p(const char *dir)
 static int v_file(void *ctx, const char *name, const u8 *data, u32 len)
 {
     struct vbe *v = (struct vbe *)ctx;
-    char path[600], dir[560];
+    char path[600], dir[600];
+    const char *slash = strrchr(name, '/');
     FILE *f;
-    snprintf(dir, sizeof dir, "%s/NV50INFO", v->out);
+    /* NV50INFO/, and NV50INFO/FIRMWARE/ for the images */
+    snprintf(dir, sizeof dir, "%s/%.*s", v->out, slash ? (int)(slash - name) : 8, slash ? name : "NV50INFO");
     if (mkdir_p(dir)) { fprintf(stderr, "report: cannot make %s: %s\n", dir, strerror(errno)); return -1; }
     snprintf(path, sizeof path, "%s/%s", v->out, name);
     if (!(f = fopen(path, "wb"))) { fprintf(stderr, "report: %s: %s\n", path, strerror(errno)); return -1; }

@@ -140,9 +140,11 @@ to them.
 1. Take `NV50INFO-<version>.zip` from the release page (the kit has
    the same files in `CARDINFO\`) and follow its `README.TXT`: run
    `NV50INFO` in plain DOS on the PC with the card. It reads the card
-   and writes `NV50INFO.ZIP`.
+   and writes `NV50INFO.ZIP`. It keeps your card's BIOS out of the
+   ZIP, in `NV50INFO\FIRMWARE`.
 2. Open an issue with the template "New graphics card" and attach
-   `NV50INFO.ZIP`.
+   `NV50INFO.ZIP`. Keep the `FIRMWARE` folder: if the report shows
+   something unexpected, we ask you for it in the issue.
 
 **We check the package** with `tools/cardinfo/check` and answer in the
 issue with its verdict:

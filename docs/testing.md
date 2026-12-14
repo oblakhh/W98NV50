@@ -167,7 +167,7 @@ the chipset `--chipset N` names (hex, 92 by default).
 | Command | What | Writes to the card |
 | --- | --- | --- |
 | `info` | open the card, print BOOT0, chipset, VRAM, BAR1 | no |
-| `report [--out DIR] [switches]` | the card-information package of `tools/cardinfo/README.md`: `DIR/NV50INFO/` and `NV50INFO.ZIP`. BAR0 is mapped for reading only and `nv50_core_open` never runs. Config 0x50 bit 0 reads clear over VFIO, so the PROM read writes nothing | no, unless a switch (`/FUSE`, `/BARSIZE`, `/DACSENSE`, `/I2C`, `/EDID`, `/DEEP`) is given. `/NOPROM` refuses the config writes too |
+| `report [--out DIR] [switches]` | the card-information package of `tools/cardinfo/README.md`: `DIR/NV50INFO/` and `NV50INFO.ZIP`, the images in `DIR/NV50INFO/FIRMWARE/`. BAR0 is mapped for reading only and `nv50_core_open` never runs. Config 0x50 bit 0 reads clear over VFIO, so the PROM read writes nothing | no, unless a switch (`/FUSE`, `/BARSIZE`, `/DACSENSE`, `/I2C`, `/EDID`, `/DEEP`) is given. `/NOPROM` refuses the config writes too |
 | `peek <off> [n]` | read n BAR0 registers | no |
 | `poke <off> <val> [<off> <val>]...` | write registers, the pairs in order in one open of the card (one open takes about 2 s) | yes. Only for a step a nouveau line or an envytools document backs, written down |
 | `dump <file>` | the PMC, PBUS, PFIFO, PTIMER, PFB, PGRAPH, PDISPLAY ranges in the format of the nouveau dumps in `ref/dumps/` | no |
@@ -186,8 +186,9 @@ the chipset `--chipset N` names (hex, 92 by default).
 | `hold-probe` | the core lock's hold times (the VxD holds it with interrupts off): `nv50_core_init`, a channel created, fenced and destroyed. A channel stuck on a semaphore acquire nothing releases (a tail of NOPs behind it) destroyed through CHAN_DESTROY's path and reaped every 0.5 s until the reclaim tears it down, a channel created and fenced beside it. Then the next channel's `chan-test` and `fill-test`. Exit 1 past the bounds of 2.2. Results: `core/design.md` "Channel teardown" | yes |
 | `destroy-probe` | a channel destroyed (CHAN_DESTROY's path) 20 ms after the kick of about 800 ms of M2MF copies with no fence waited for: whether the job's last write (a 3D query release into a buffer that outlives the channel) lands before or after CHAN_DESTROY returns, whether PGRAPH traps, the reclaim's destroy, then the next channel's `chan-test` and `copy-test`. Exit 1 past the bounds of 2.2. Results: `core/design.md` "Channel teardown" | yes |
 | `stress [seconds] [seed] [faults]` | the stress test (2.4) | yes |
-| `bios-trace [--rom f] [--chipset N] [--part ...]` | dry run of the VBIOS POST scripts, a nouveau-style trace on stderr. With `--rom` no card is needed. `--part` walks only the parts named (as `post`'s). Then the census: the SUB_DIRECT targets the dry run does not enter walked as well, every opcode met by value, the refused ones. Exit status 1 when one is refused | no |
-| `dcb [--rom f] [--chipset N]` | the VBIOS's tables as the card-information report lists them: DCB outputs, connectors, I2C ports, GPIO, external devices, the thermal table and the fan, VPLL limits. With `--rom` no card is needed | no |
+| `bios-trace [--rom f] [--chipset N] [--part ...]` | dry run of the VBIOS POST scripts, a nouveau-style trace on stderr. With `--rom` no card is needed. `--part` walks only the parts named (as `post`'s). Then the census: every script of the display script table and the SUB_DIRECT and SUB targets the dry run does not enter walked as well, every opcode met by value, the refused ones. Exit status 1 when one is refused | no |
+| `dcb [--rom f] [--chipset N]` | the VBIOS's tables as the card-information report lists them: DCB outputs, connectors, I2C ports, GPIO, external devices, the thermal table and the fan, VPLL limits, the performance table, the PLL limits, the display scripts, the RAM configurations. With `--rom` no card is needed | no |
+| `bios-info --rom f [--chipset N] [--c0000]` | BIOS.TXT for an image file, as the card-information report writes it on the card's PC (`tools/cardinfo/README.md` "BIOS.TXT"). `--c0000` takes the file as the runtime copy at C0000h: the tables, no scripts. `check --rom` compares it with a package's | no |
 | `post [--force]` | the VBIOS init tables and DCB display scripts as nouveau runs them at device init, only when CR00/CR1A say the card has not been POSTed. `--force` runs them anyway | yes |
 | `post --part P[,P]... [--regs LO-HI]` | only the parts named, in that order, POSTed or not: `sN` the init table's script N, `unknown` the script nouveau runs after them, `dcb` every DCB output's display script 0, a hex ROM offset the script there to its DONE (a script's tail). `--regs` lets only register writes inside LO-HI run (`core/bios/README.md` "The write window"). One line per part: opcodes, writes, writes skipped. For a part of the scripts after `disp-reset` (docs/hw/display.md "Recovering a wedged engine") | yes |
 | `hpd-state [--ack] [--watch s] [--rom f]` | the hotplug pins through nouveau's `gpio/nv50.c` registers: each connector's GPIO line from the DCB, its level and "plugged" (`nvkm_gpio_get`), 0xe050 and 0xe054 (the GPIO interrupt's enable and latched edges, HI and LO per line). `--watch s` prints every change for s seconds (20 ms polls), `--rom` the mapping only, no card | `--ack` only: 0xe054 written back (nouveau's ack) |
@@ -994,7 +995,9 @@ with a TLS directory without callbacks, one with subsystem 5.0. Writes
 
 **What it checks.** The card-information package in plain DOS
 (`tools/cardinfo/README.md`): the DOS backend against the VFIO one,
-and `tools/cardinfo/check` on what it writes.
+and `tools/cardinfo/check` on what it writes. The ZIP holds no image,
+the images are in `NV50INFO\FIRMWARE\`, and BIOS.TXT is the VFIO
+one's but for the lines that name the program.
 
 **Arguments.** `[/DEV bb:dd.f] [/Q] [/WIN] [/NOPROM] [switches]`
 (`tools/dos/README.md`). A plain `NV50INFO /Q` clears the ROM shadow
@@ -1012,8 +1015,14 @@ has no shutdown: `win` boots Windows on, or `vmctl.py hmp quit` ends
 the VM when the report's PMC_INTR_EN reads 0. In a Windows DOS box
 start the program itself with `rcremote run`: it refuses (exit 3),
 `/WIN` reads on, and the finished window stays open until `rcremote
-kill` of the pid `run` printed. The packages come off D: with mtools,
-the VM off.
+kill` of the pid `run` printed. The packages, their `FIRMWARE`
+folders with them, come off D: with mtools, the VM off.
+
+Start `vgatext.py` once the monitor socket `$MON` exists: before it,
+the script fails at once and the menu runs out. The menu comes by
+itself after a session that ended at the DOS prompt. After a Windows
+session, as after Windows' "Restart", it needs F8 (`vmctl.py keys f8`
+every half second) while the boot text shows (2026-12-14).
 
 ### 3.3 Running them in the VM
 

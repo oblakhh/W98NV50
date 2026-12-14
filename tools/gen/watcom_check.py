@@ -440,9 +440,11 @@ RUN_TESTS = {"core/tests/test_logring.c": ["core/logring.c"],
                                            "core/tests/ctxprog/gr_ctxprog_nv92_tpc8.c",
                                            "core/tests/ctxprog/gr_ctxprog_nv92_tpc7.c"],
              # the card-information report over a register table, with the core files it links
-             "tools/cardinfo/tests/test_cardinfo.c": ["tools/cardinfo/report.c", "tools/cardinfo/pkg.c",
-                                                      "tools/cardinfo/core_os.c", "core/clk.c", "core/therm.c",
-                                                      "core/bios/tables.c", "core/grctx_nv50.c", "core/grctx.c"]}
+             "tools/cardinfo/tests/test_cardinfo.c": ["tools/cardinfo/report.c", "tools/cardinfo/biosinfo.c",
+                                                      "tools/cardinfo/pkg.c", "tools/cardinfo/core_os.c",
+                                                      "core/clk.c", "core/therm.c", "core/bios/tables.c",
+                                                      "core/bios/init.c", "core/bios/devinit.c", "core/disp/i2c.c",
+                                                      "core/grctx_nv50.c", "core/grctx.c"]}
 RUN_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-fr", "-zastd=c99", "-bt=linux"]
 # The core's files are compiled as the VxD compiles them, but for its target,
 # its stack calling convention and its library: the same optimisation, enum
@@ -484,7 +486,8 @@ def check_run(env):
 
 # NV50INFO.EXE's portable part (tools/cardinfo/README.md "The backend interface"):
 # wcl386 -bt=dos -l=dos32a, as tools/dos/lfbtest builds
-DOS_SOURCES = ["tools/cardinfo/report.c", "tools/cardinfo/pkg.c", "tools/cardinfo/core_os.c"]
+DOS_SOURCES = ["tools/cardinfo/report.c", "tools/cardinfo/biosinfo.c", "tools/cardinfo/pkg.c",
+               "tools/cardinfo/core_os.c"]
 DOS_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-fr", "-zastd=c99", "-bt=dos", "-3r", "-ox"]
 
 

@@ -15,7 +15,11 @@
  * writes), and says so loudly when it does not read back; /NOPROM and a
  * running driver write nothing; a BOOT0 of 0 stops the walk after one
  * read; /DEEP writes and puts 0x1084 back; the decoded facts in
- * REPORT.TXT.
+ * REPORT.TXT; BIOS.TXT (biosinfo.c): the image's facts, the tables decoded
+ * and as hex, the init scripts walked in a dry run with their census, the
+ * SUB and SUB_DIRECT targets, the conditions, the writes to the watched
+ * registers, the THERM_EVENT_DETECT pattern, an unported opcode, the
+ * runtime copy left unanalysed; the images in FIRMWARE/, not in the ZIP.
  *
  * With CI_OUT=dir the package of the first run is written there
  * (tools/cardinfo/tests/test_check.py reads its ZIP back with Python's
@@ -181,7 +185,7 @@ static int be_sysmem(void *ctx, u32 phys, u8 *buf, u32 len)
 static void be_sleep(void *ctx, u32 us) { (void)ctx; (void)us; }
 
 /* the sink: files kept in memory */
-#define FILES 16u
+#define FILES 32u
 static struct { char name[32]; u8 *data; u32 len; } files[FILES];
 static u32 nfiles;
 
@@ -213,14 +217,23 @@ static const u8 *file(const char *name, u32 *len)
     return NULL;
 }
 
-/* REPORT.TXT has a line containing `s` */
-static int has(const char *s)
+/* the file `name` holds `s` */
+static int holds(const char *name, const char *s)
 {
     u32 len, n = (u32)strlen(s), i;
-    const u8 *p = file("NV50INFO/REPORT.TXT", &len);
+    const u8 *p = file(name, &len);
     if (!p) return 0;
     for (i = 0; i + n <= len; i++) if (!memcmp(p + i, s, n)) return 1;
     return 0;
+}
+
+/* REPORT.TXT, BIOS.TXT have a line containing `s` */
+static int has(const char *s) { return holds("NV50INFO/REPORT.TXT", s); }
+static int bios(const char *s)
+{
+    int r = holds("NV50INFO/BIOS.TXT", s);
+    if (!r) fprintf(stderr, "test_cardinfo: BIOS.TXT has no \"%s\"\n", s);
+    return r;
 }
 
 /* ---------------------------------------------------------------- the synthetic board */
@@ -228,28 +241,69 @@ static int has(const char *s)
 static void put16(u8 *p, u32 o, u32 v) { p[o] = (u8)v; p[o + 1] = (u8)(v >> 8); }
 static void put32(u8 *p, u32 o, u32 v) { put16(p, o, v & 0xffffu); put16(p, o + 2, v >> 16); }
 
+static void rom_checksum(void)
+{
+    u32 i, sum;
+    for (sum = 0, i = 0; i < ROM_SIZE - 1u; i++) sum += rom[i];
+    rom[ROM_SIZE - 1u] = (u8)(0x100u - (sum & 0xffu));
+}
+
+static void put_pll(u32 at, u32 reg)
+{
+    static const u8 f[] = { 0xfa, 0x00, 0xf4, 0x01, 0xf4, 0x01, 0xe8, 0x03, 4, 0, 14, 0, 27, 0, 75, 0,
+                            20, 255, 1, 2, 14, 255, 1, 255, 0, 6, 0 };
+    put32(rom, at, reg);
+    memcpy(&rom[at + 4u], f, sizeof f);             /* VCO1 250-500 MHz, VCO2 500-1000, P up to 6 */
+}
+
 /* A BIT image of 8 KiB with the tables the report decodes. Not a real
- * VBIOS: the layout follows nouveau's parsers (core/bios/tables.c). */
+ * VBIOS: the layout follows nouveau's parsers (core/bios/tables.c). Its
+ * init scripts, walked by BIOS.TXT's dry run: script 0 at 03a0 (a
+ * CONDITION on 0xc040 around a write of 0x1540, a SUB_DIRECT to 03b8, a
+ * SUB to script 3 at 03e0, which only the SUB reaches), script 1 at 03c8
+ * (PTHERM's input 1 enabled with its divider: the 8800 GT's pattern), and
+ * the display script table's three scripts (03e8, 03ea, 03ec). */
 static void build_rom(void)
 {
     static const u8 therm[][3] = { { 0x22, 0x1b, 0x64 }, { 0x46, 0x3c, 0x5a }, { 0x26, 0xc4, 0x09 }, { 0x04, 0x91, 0x46 } };
-    u32 i, sum;
+    static const u8 s0[] = { 0x75, 0x00, 0x7a, 0x40, 0x15, 0x00, 0x00, 0xff, 0x00, 0x0f, 0xf3, 0x72,
+                             0x5b, 0xb8, 0x03, 0x6b, 0x03, 0x71 };
+    static const u8 sd[] = { 0x7a, 0x00, 0x17, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x71 };
+    static const u8 s1[] = { 0x7a, 0x04, 0x00, 0x02, 0x00, 0x02, 0x00, 0x00, 0x00,
+                             0x7a, 0x74, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x71 };
+    static const u8 s3[] = { 0x74, 0x0a, 0x00, 0x71 };
+    u32 i;
     memset(rom, 0, sizeof rom);
     rom[0] = 0x55; rom[1] = 0xaa; rom[2] = (u8)(ROM_SIZE / 512u);
+    rom[3] = 0xeb; rom[4] = 0x4b;                   /* the x86 entry: never in BIOS.TXT */
     put16(rom, 0x18, 0x0040);
     put16(rom, 0x36, 0x0200);                       /* the DCB */
     memcpy(&rom[0x40], "PCIR", 4);
     put16(rom, 0x44, 0x10de); put16(rom, 0x46, 0x0611);
     put16(rom, 0x4a, 0x18);
+    rom[0x4f] = 0x03;                               /* class 030000 */
     put16(rom, 0x50, ROM_SIZE / 512u);
     rom[0x54] = 0x00; rom[0x55] = 0x80;             /* x86, the last image */
-    /* BIT: entries 'i' (version), 'I' (init tables), 'P' (thermal) */
+    /* BIT: entries 'i' (version), 'I' (init tables), 'P' (thermal), 'S'
+     * (strings), 'U' (display scripts), 'C' (PLL limits) */
     memcpy(&rom[0x100], "\xff\xb8" "BIT", 5);
-    rom[0x108] = 12; rom[0x109] = 6; rom[0x10a] = 3;
-    rom[0x10c] = 'i'; rom[0x10d] = 2; put16(rom, 0x10e, 5); put16(rom, 0x110, 0x0180);
+    rom[0x108] = 12; rom[0x109] = 6; rom[0x10a] = 6;
+    rom[0x10c] = 'i'; rom[0x10d] = 2; put16(rom, 0x10e, 0x19); put16(rom, 0x110, 0x0180);
     rom[0x112] = 'I'; rom[0x113] = 1; put16(rom, 0x114, 16); put16(rom, 0x116, 0x0380);
     rom[0x118] = 'P'; rom[0x119] = 2; put16(rom, 0x11a, 20); put16(rom, 0x11c, 0x01c0);
+    rom[0x11e] = 'S'; rom[0x11f] = 2; put16(rom, 0x120, 21); put16(rom, 0x122, 0x01e0);
+    rom[0x124] = 'U'; rom[0x125] = 1; put16(rom, 0x126, 3); put16(rom, 0x128, 0x01b0);
+    rom[0x12a] = 'C'; rom[0x12b] = 1; put16(rom, 0x12c, 14); put16(rom, 0x12e, 0x0170);
     rom[0x180] = 0x00; rom[0x181] = 0x99; rom[0x182] = 0x92; rom[0x183] = 0x62; rom[0x184] = 0x01;   /* 62.92.99.00.01 */
+    memcpy(&rom[0x18f], "12/14/26", 8);             /* BIT 'i' +0x0f: the date */
+    put16(rom, 0x178, 0x0460);                      /* 'C' +8: the PLL limits */
+    put16(rom, 0x1b0, 0x0420);                      /* 'U': the display script table */
+    put16(rom, 0x1e0, 0x0500); rom[0x1e2] = 32;     /* 'S': sign-on, version, product */
+    put16(rom, 0x1e3, 0x0520); rom[0x1e5] = 24;
+    put16(rom, 0x1ef, 0x0540); rom[0x1f1] = 24;
+    memcpy(&rom[0x500], "Synthetic test VGA BIOS\r\n", 25);
+    memcpy(&rom[0x520], "Version 62.92.99.00.01 \r\n", 25);
+    memcpy(&rom[0x540], "Test Board - 0000", 17);
     put32(rom, 0x1c0 + 16, 0x0300);                 /* the thermal table */
     /* DCB 4.0: two outputs on connector 0 and the end */
     rom[0x200] = 0x40; rom[0x201] = 0x17; rom[0x202] = 3; rom[0x203] = 8;
@@ -275,13 +329,29 @@ static void build_rom(void)
     rom[0x2e4] = 0x70; rom[0x2e5] = 0x5c;           /* an ADT7473 at 0x2e on the primary port */
     rom[0x300] = 0x23; rom[0x301] = 4; rom[0x302] = 3; rom[0x303] = (u8)NV_ARRAY_SIZE(therm);
     for (i = 0; i < NV_ARRAY_SIZE(therm); i++) memcpy(&rom[0x304 + i * 3u], therm[i], 3);
-    /* init data: the script table at 0x390: one script, a SUB_DIRECT to a ZM_REG */
+    /* init data: the condition table at 0370, the script table at 0390
+     * (scripts 0 and 1, the end, and script 3 behind it) */
+    put32(rom, 0x370, 0x0000c040u); put32(rom, 0x374, 0x00000300u); put32(rom, 0x378, 0);
     put16(rom, 0x380, 0x0390);
-    put16(rom, 0x390, 0x03a0);
-    rom[0x3a0] = 0x5b; put16(rom, 0x3a1, 0x03b0); rom[0x3a3] = 0x71;
-    rom[0x3b0] = 0x7a; put32(rom, 0x3b1, 0x00001700u); put32(rom, 0x3b5, 0); rom[0x3b9] = 0x71;
-    for (sum = 0, i = 0; i < ROM_SIZE - 1u; i++) sum += rom[i];
-    rom[ROM_SIZE - 1u] = (u8)(0x100u - (sum & 0xffu));
+    put16(rom, 0x386, 0x0370);
+    put16(rom, 0x390, 0x03a0); put16(rom, 0x392, 0x03c8); put16(rom, 0x394, 0); put16(rom, 0x396, 0x03e0);
+    memcpy(&rom[0x3a0], s0, sizeof s0);
+    memcpy(&rom[0x3b8], sd, sizeof sd);
+    memcpy(&rom[0x3c8], s1, sizeof s1);
+    memcpy(&rom[0x3e0], s3, sizeof s3);
+    rom[0x3e8] = 0x71; rom[0x3ea] = 0x71; rom[0x3ec] = 0x71;
+    /* the display script table: one TMDS output, one configuration whose
+     * clock-compare list names 03ec for any clock */
+    rom[0x420] = 0x20; rom[0x421] = 5; rom[0x422] = 2; rom[0x423] = 1; rom[0x424] = 0x0a;
+    put16(rom, 0x425, 0x0430);
+    put16(rom, 0x430, 0x0002); put32(rom, 0x432, 0x010303c1u); put16(rom, 0x436, 0x03e8); put16(rom, 0x438, 0x03ea);
+    rom[0x43a] = 0x01; put16(rom, 0x43c, 0x0450);
+    put16(rom, 0x450, 0); put16(rom, 0x452, 0x03ec);
+    /* the PLL limits, version 0x21: the two VPLLs */
+    rom[0x460] = 0x21; rom[0x461] = 5; rom[0x462] = 0x22; rom[0x463] = 2;
+    put_pll(0x465, 0x614100u);
+    put_pll(0x487, 0x614900u);
+    rom_checksum();
 }
 
 static void build_cfg(void)
@@ -452,12 +522,23 @@ static void test_report(void)
     CHECK(res.writes == 0 && nwrites == 0 && !res.cfg50_cleared && !res.cfg50_differs);
     CHECK(res.reads == nreads && nreads > 20000u);
     CHECK(res.prom && res.c0000 && prom_reads > 0);
-    CHECK(res.files == 6 && nfiles == 6);           /* REPORT, REGS, PCI, PROM, C0000 and the ZIP */
-    CHECK(file("NV50INFO/REGS.TXT", NULL) && file("NV50INFO/PCI.TXT", NULL) && file("NV50INFO/PROM.ROM", &len));
-    CHECK(len == ROM_SIZE);
-    CHECK(file("NV50INFO/C0000.ROM", NULL) != NULL);
+    /* REPORT, REGS, PCI, BIOS, the ZIP of them, and the firmware outside it */
+    CHECK(res.files == 8 && nfiles == 8);
+    CHECK(file("NV50INFO/REGS.TXT", NULL) && file("NV50INFO/PCI.TXT", NULL) && file("NV50INFO/BIOS.TXT", NULL));
+    CHECK(file("NV50INFO/FIRMWARE/PROM.ROM", &len) && len == ROM_SIZE);
+    CHECK(file("NV50INFO/FIRMWARE/C0000.ROM", NULL) != NULL && file("NV50INFO/FIRMWARE/README.TXT", NULL) != NULL);
+    CHECK(!file("NV50INFO/PROM.ROM", NULL) && !file("NV50INFO/C0000.ROM", NULL));
     CHECK((z = file("NV50INFO.ZIP", &len)) != NULL && len > 2000u && le32(z) == 0x04034b50u);
-    CHECK(has("NV50INFO report, format 1\n"));
+    {
+        /* the ZIP: four files, no image: neither its start with the x86
+         * entry nor script 0's bytes are stored in it */
+        static const u8 head[5] = { 0x55, 0xaa, 0x10, 0xeb, 0x4b }, s0[5] = { 0x75, 0x00, 0x7a, 0x40, 0x15 };
+        u32 k, n = 0;
+        for (k = 0; k + 4u <= len; k++) if (le32(z + k) == 0x04034b50u) n++;
+        CHECK(n == 4);
+        for (k = 0; k + 5u <= len; k++) CHECK(memcmp(z + k, head, 5) != 0 && memcmp(z + k, s0, 5) != 0);
+    }
+    CHECK(has("NV50INFO report, format 2\n"));
     CHECK(has("Switches: none\n") && !has("ROM shadow: config 0x50") && !has("WARNING"));
     CHECK(has("Card: 01:00.0, ID 10de:0611 rev a2, class 030000, subsystem 10de:053c"));
     CHECK(has("In the driver's INF: yes"));
@@ -476,7 +557,14 @@ static void test_report(void)
     CHECK(has("  memory   499.500 MHz"));
     CHECK(has("THE CORE CLOCK IS DIVIDED BY 2 (thermal protection, input 1 asserted)"));
     CHECK(has("THE SENSOR IS OFF"));
-    CHECK(has("PROM: read, 8192 bytes"));
+    CHECK(has("PROM: read, 8192 bytes by the image chain (FIRMWARE/PROM.ROM, not in the ZIP)"));
+    CHECK(has("Analysed: PROM, 8192 bytes, SHA-256 "));
+    CHECK(has("Strings: Synthetic test VGA BIOS | Version 62.92.99.00.01 | Test Board - 0000\n"));
+    CHECK(has("Init scripts (the driver's interpreter, a dry run): 7 scripts, 16 opcodes, 7 distinct, all ported, "
+              "every walk ends at its DONE"));
+    CHECK(has("Script 03a0 at 03a2 writes 0x001540 (bits ffffffff): f30f00ff if condition 00"));
+    CHECK(has("Thermal input: THERM_EVENT_DETECT on GPIO 9, active low: the 8800 GT's case"));
+    CHECK(has("Tables from BIOS.TXT's hex alone: decode the same"));
     CHECK(has("PROM and C0000h: equal over the first 8192 bytes"));
     CHECK(has("version 62.92.99.00.01, 8192 bytes"));
     CHECK(has("PCIR 10de:0611, checksum 00\n"));
@@ -496,8 +584,43 @@ static void test_report(void)
     {
         /* REGS.TXT: the format line and the ranges, "aaaaaa vvvvvvvv" lines */
         const u8 *r = file("NV50INFO/REGS.TXT", &len);
-        CHECK(r && len > 30u && !memcmp(r, "# NV50INFO REGS format 1\n", 25));
+        CHECK(r && len > 30u && !memcmp(r, "# NV50INFO REGS format 2\n", 25));
     }
+    /* BIOS.TXT: the image, the tables, the hex, the walk */
+    CHECK(bios("# NV50INFO BIOS format 2\n"));
+    CHECK(bios("\nprom 8192 ") && bios("\nc0000 8192 ") && bios("\ndiffer 0 of 8192 first 00000\n"));
+    CHECK(bios("\nsource PROM\nchipset 92\nsize 8192\nsha256 "));
+    CHECK(bios("\nimage 0 00000 8192 type 00 last checksum 00 ok pcir 10de:0611 class 030000\n"));
+    CHECK(bios("\nversion 62.92.99.00.01\ndate 12/14/26\nstring signon Synthetic test VGA BIOS\n"
+               "string version Version 62.92.99.00.01\nstring product Test Board - 0000\n"));
+    CHECK(bios("\nbit 0100 version 0000 header 12 entry 6 count 6\nentry i 2 25 0180\nentry I 1 16 0380\n"));
+    CHECK(bios("\nbmp none\n[tables]\nVBIOS 62.92.99.00.01, 8192 bytes, BIT at 0100\n"));
+    CHECK(bios("\nVPLL0 limits: register 614100, VCO1 250000-500000 kHz, VCO2 500000-1000000 kHz, P 0-6\n"));
+    CHECK(bios("\nPLL limits at 0460, version 21, 2 entries of 34 bytes:\n  614100 type 80: VCO1 250000-500000 kHz"));
+    CHECK(bios("\nDisplay scripts at 0420, version 20, 1 outputs:\n  0: type 0002 mask 010303c1 scripts 03e8 03ea 0000, "
+               "1 configurations: 01/00 0450 0000\n"));
+    CHECK(bios("\n[hex]\nblock header 00000 3\nhex 00000 55 aa 10\n"));
+    CHECK(bios("\nblock dcb 00200 47 version 40 header 23 count 3 length 8 parsed yes needed yes\nhex 00200 40 17 03 08"));
+    CHECK(bios("\nblock disp 00420 7 version 20 header 5 count 1 length 2 sub 10 parsed yes needed yes\n"));
+    CHECK(bios("\nblock pll 00460 73 version 21 header 5 count 2 length 34 parsed yes needed yes\n"));
+    CHECK(bios("\nselfcheck same\n[scripts]\nanalysed yes\n"));
+    CHECK(bios("\nscript 03a0 post-0 ops 6 done\ncensus 03a0 5b:1 6b:1 71:1 72:1 75:1 7a:1\n"
+               "script 03c8 post-1 ops 3 done\ncensus 03c8 71:1 7a:2\n"
+               "script 03e8 disp-0-0 ops 1 done\ncensus 03e8 71:1\n"
+               "script 03ea disp-0-1 ops 1 done\ncensus 03ea 71:1\n"
+               "script 03ec oclk-0-0-0 ops 1 done\ncensus 03ec 71:1\n"
+               "script 03b8 subdirect ops 2 done\ncensus 03b8 71:1 7a:1\n"
+               "script 03e0 sub-3 ops 2 done\ncensus 03e0 71:1 74:1\n"));
+    CHECK(bios("\nopcode 5b SUB_DIRECT 1 ported\nopcode 6b SUB 1 ported\nopcode 71 DONE 7 ported\n"));
+    CHECK(bios("\ncondition 00 R[00c040] & 00000300 == 00000000 uses 1 first 03a0\n"));
+    CHECK(bios("\n[writes]\nwrite 03a0 03a2 ZM_REG 001540 ffffffff f30f00ff if condition 00\n"
+               "write 03c8 03c8 ZM_REG 020004 ffffffff 00000002\nwrite 03c8 03d1 ZM_REG 020074 ffffffff 00010000\n"
+               "[patterns]\n"));
+    CHECK(bios("\ntherm_event line 9 log 3/2\ninput1 enabled-by 03c8 03c8\ninput1_div set-by 03c8 03d1 00010000\n"
+               "neg1 not-set\nthermal_input known: "));
+    CHECK(bios("\nfan pwm-linear line 4 duty 27-100 temp 60-90\ni2c_chip ADT7473 2e script none\n"));
+    CHECK(bios("\n[summary]\nimage PROM 8192\nscripts 7 ops 16 distinct 7 unported 0 stopped 0\nselfcheck same\n"
+               "thermal ok\nend\n"));
     {
         const char *dir = getenv("CI_OUT");
         u32 i;
@@ -512,7 +635,7 @@ static void test_report(void)
                     fwrite(files[i].data, 1, files[i].len, f);
                     fclose(f);
                 } else {
-                    fprintf(stderr, "test_cardinfo: cannot write %s (make %s/NV50INFO first)\n", path, dir);
+                    fprintf(stderr, "test_cardinfo: cannot write %s (make %s/NV50INFO/FIRMWARE first)\n", path, dir);
                     fails++;
                 }
             }
@@ -542,6 +665,11 @@ static void test_shadow_and_driver(void)
     CHECK(res.c0000);                               /* the image still comes from C0000h */
     CHECK(has("PROM: not read: a vendor driver runs on the card"));
     CHECK(has("Decoded from the copy at C0000h"));
+    CHECK(bios("\nprom none a vendor driver runs on the card\nc0000 8192 "));
+    CHECK(bios("\nsource C0000h\n") && bios("\n[scripts]\nanalysed no runtime copy"));
+    CHECK(bios("\nscripts not-analysed\nselfcheck same\n"));
+    CHECK(has("Init scripts: not analysed: the copy at C0000h is the runtime image"));
+    CHECK(file("NV50INFO/FIRMWARE/C0000.ROM", NULL) && !file("NV50INFO/FIRMWARE/PROM.ROM", NULL));
     CHECK(has("State: a driver has run: PGRAPH is on in PMC_ENABLE, BAR1 in VM mode (0x1708)\n"));
     counts_reset();
     backend(&be);
@@ -598,6 +726,28 @@ static void test_prom(void)
     CHECK(!res.prom && prom_reads == 0 && res.writes == 0 && has("and the backend has no configuration writer"));
     cfg[0x50] = 0;
     shadow_on = NV_FALSE;
+}
+
+/* an opcode the core has not ported: the walk of its script stops there,
+ * and BIOS.TXT and REPORT.TXT name it with its script and offset */
+static void test_unported(void)
+{
+    struct ci_backend be;
+    struct ci_result res;
+    counts_reset();
+    rom[0x3c8] = 0x47;                              /* ANDN_REG: nouveau has it, the core does not */
+    rom_checksum();
+    build_card(0x092880a2u, 0xc0110111u);
+    backend(&be);
+    be.pci_wr32 = be_pci_wr32;
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(res.refused == 0 && bad_reads == 0 && res.writes == 0);
+    CHECK(bios("\nscript 03c8 post-1 ops 1 stopped 03c8 47 ANDN_REG unported\ncensus 03c8 47:1\n"));
+    CHECK(bios("\nopcode 47 ANDN_REG 1 unported\n") && bios("\nunported 03c8 03c8 47 ANDN_REG\n"));
+    CHECK(bios("\nscripts 7 ops 14 distinct 8 unported 1 stopped 1\n"));
+    CHECK(bios("\ninput1 not-enabled\n"));
+    CHECK(has("1 NOT PORTED, 1 WALKS STOP\n") && has("  opcode 47 ANDN_REG at 03c8 (script 03c8) is not ported\n"));
+    build_rom();
 }
 
 /* BOOT0 0 and a chip outside the family stop the walk after one read */
@@ -673,6 +823,7 @@ int main(void)
     test_report();
     test_shadow_and_driver();
     test_prom();
+    test_unported();
     test_stop();
     test_deep();
     files_free();

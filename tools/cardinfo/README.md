@@ -14,13 +14,14 @@ VFIO on Linux.
 | File | What |
 | --- | --- |
 | `report.c`, `report.h` | the report: the register walk, the VBIOS images, REPORT.TXT, REGS.TXT, PCI.TXT and the ZIP, behind a backend. Portable C (rule 2) |
+| `biosinfo.c` | BIOS.TXT: the analysis of the VBIOS image on the PC that read it. Portable C |
 | `pkg.c`, `pkg.h` | a growing text buffer with a small `printf`, CRC-32, SHA-256 and the stored ZIP writer. Portable C |
-| `core_os.c` | the `os_*` functions the core files need, for a program that is not the driver (the DOS program, the Watcom test) |
+| `core_os.c` | the `os_*` functions the core files need, for a program that is not the driver (the DOS program, the Watcom test), and `ci_os_log_sink` for the core's log lines |
 | `regdecode.c` | `check`'s second decoder: a package's registers loaded into the fake card, read by the core |
-| `check` | the host side: unpacks a package, checks it, gives the verdict |
+| `check` | the host side: unpacks a package, checks it, gives the verdict and says when to ask for the firmware |
 | `ref/8800gt/` | the GeForce 8800 GT's REGS.TXT and PCI.TXT, the reference `check` diffs against |
-| `tests/test_cardinfo.c` | CRC-32, SHA-256, the ZIP and the report on a synthetic board: the writes of the PROM read and of each switch counted (GCC and Open Watcom) |
-| `tests/test_check.py` | the ZIP read back by Python, `check`'s verdicts and its refusals of hostile packages |
+| `tests/test_cardinfo.c` | CRC-32, SHA-256, the ZIP and the report on a synthetic board: the writes of the PROM read and of each switch counted, BIOS.TXT of a synthetic image with its scripts, an unported opcode and the runtime copy (GCC and Open Watcom) |
+| `tests/test_check.py` | the ZIP read back by Python, `check`'s verdicts and requests from BIOS.TXT, `--rom`, a format 1 package, its refusals of hostile packages and of a hostile BIOS.TXT. With the owner's images, `bios-info` against `bios-trace`, `dcb` and `fanctl` |
 
 ## Making a package
 
@@ -33,8 +34,8 @@ On Linux, with the card on vfio-pci:
 
     flock -w 60 tmp/card.lock build/nv50tool report --out DIR [switches]
 
-Each writes `NV50INFO/` and `NV50INFO.ZIP`, NV50INFO.EXE beside itself,
-nv50tool into `DIR`. nv50tool maps BAR0 without write access unless a
+Each writes `NV50INFO/`, `NV50INFO.ZIP` and the images in
+`NV50INFO/FIRMWARE/`, NV50INFO.EXE beside itself, nv50tool into `DIR`. nv50tool maps BAR0 without write access unless a
 writing switch is given, refuses config writes with `/NOPROM` alone and
 leaves the bus master bit off. `nv50_core_open` never runs.
 
@@ -44,19 +45,35 @@ Plain ASCII files with 8.3 names in capitals, in this order in the ZIP:
 
 | File | What |
 | --- | --- |
-| `REPORT.TXT` | every decoded fact, for people: the PCI IDs and whether the driver's INF has them, the BARs, the PCIe link, the bridge, the primary VGA, BOOT0 and the chip, the state flags, the units in 0x1540 and the context program the core generates for them (words, context size, whether the mask is confirmed), VRAM and its type, the clocks and the performance levels, PTHERM's divider, the sensor, the display engine's state, the VBIOS images and their tables (DCB outputs, connectors with their hotplug lines, I2C ports, GPIO, external devices, the thermal table and the fan), the switches used, a SHA-256 line per other file, the read count |
+| `REPORT.TXT` | every decoded fact, for people: the PCI IDs and whether the driver's INF has them, the BARs, the PCIe link, the bridge, the primary VGA, BOOT0 and the chip, the state flags, the units in 0x1540 and the context program the core generates for them (words, context size, whether the mask is confirmed), VRAM and its type, the clocks and the performance levels, PTHERM's divider, the sensor, the display engine's state, the VBIOS images, BIOS.TXT's findings in short and the tables (DCB outputs, connectors with their hotplug lines, I2C ports, GPIO, external devices, the thermal table and the fan, the performance table, the PLL limits, the display scripts, the RAM configurations), the switches used, a SHA-256 line per other file, the read count |
 | `REGS.TXT` | the registers read, one `aaaaaa vvvvvvvv` line each, grouped by `# range` lines. A `# skipped` line says why a range was left out |
 | `PCI.TXT` | the card's config space (256 bytes) and its bridge's first 64 bytes |
-| `PROM.ROM` | the VBIOS read from PROM, with config 0x50 bit 0 (the ROM shadow) clear: the report clears a set bit for the read (below) |
-| `C0000.ROM` | the copy at C0000h, read only on the primary VGA, when the backend reads system memory. It is the VBIOS's runtime image, not the image itself: the 8800 GT's is 52736 of 58880 bytes, 5332 of them changed from 0xb591 on |
+| `BIOS.TXT` | what the VBIOS image holds, for `check`: the section "BIOS.TXT" below |
 | `VBE.TXT` | NV50INFO.EXE's VBE answers: 4F00h, 4F01h for each mode, the mode in use |
 | `EDIDn.BIN` | the monitor's EDID on I2C port n, with `/EDID` |
 
-No user or machine name is in it. The images are NVIDIA's firmware:
-they stay out of git, so a package with an image is not committed. The
-8800 GT's reference in `ref/8800gt/` is its REGS.TXT and PCI.TXT alone.
-It was taken after `nv50tool post --force` over a card a driver had
-run, so PTHERM and the BAR channel (0x1704) keep the driver's values.
+No user or machine name is in it, and no image. The images go beside
+the ZIP, into `NV50INFO/FIRMWARE/`:
+
+| File | What |
+| --- | --- |
+| `PROM.ROM` | the VBIOS read from PROM, with config 0x50 bit 0 (the ROM shadow) clear: the report clears a set bit for the read (below) |
+| `C0000.ROM` | the copy at C0000h, read only on the primary VGA, when the backend reads system memory. It is the VBIOS's runtime image, not the image itself ([docs/hw/basics.md](../../docs/hw/basics.md) "Image") |
+| `README.TXT` | for the card's owner: this is your card's BIOS, keep it, it is not in the ZIP, we may ask you for it in your issue |
+
+The image is the card maker's firmware, and the package goes to a
+public issue. So the image stays on the owner's PC. The report reads
+in it what `check` needs and writes that to BIOS.TXT. When BIOS.TXT
+shows something unexpected, `check` says so, and we ask that owner for
+the image in the issue. `check --rom FILE` then takes it.
+
+The images and BIOS.TXT stay out of git: BIOS.TXT is drawn from
+NVIDIA's firmware too, the rule of
+[docs/hw/basics.md](../../docs/hw/basics.md) "Image". The 8800 GT's
+reference in `ref/8800gt/` is its REGS.TXT and PCI.TXT alone, from
+`NV50INFO /Q` in plain DOS in the VM: the VBIOS's POST and its text
+mode, what a card owner's package holds. The BAR channel (0x1704) is
+the one Windows left, which no POST clears.
 
 The state flags read "after POST only" when the card is as the PC's
 BIOS left it. "a driver has run" names the driver's state that is
@@ -67,10 +84,39 @@ VM every report after a Windows session shows it
 ([docs/hw/basics.md](../../docs/hw/basics.md) "POST and reset
 behaviour").
 
-**The format** is version 1. The first line of REPORT.TXT is
-`NV50INFO report, format 1`, the first line of REGS.TXT and PCI.TXT
-`# NV50INFO REGS format 1` and `# NV50INFO PCI format 1`. A change that
-an older `check` would misread raises `CI_FORMAT` in `report.h`.
+**The format** is version 2. The first line of REPORT.TXT is
+`NV50INFO report, format 2`, the first line of REGS.TXT, PCI.TXT and
+BIOS.TXT `# NV50INFO REGS format 2`, `# NV50INFO PCI format 2` and
+`# NV50INFO BIOS format 2`. A change that an older `check` would
+misread raises `CI_FORMAT` in `report.h`. Format 1 had no BIOS.TXT and
+carried PROM.ROM and C0000.ROM in the ZIP. `check` reads both.
+
+## BIOS.TXT
+
+BIOS.TXT holds what the report finds in the VBIOS image, in a form
+`check` reads back. `biosinfo.c` writes it, on the card's PC and with
+`nv50tool bios-info --rom FILE` for an image on the host. The image it
+analyses is PROM's. With the copy at C0000h alone (`/NOPROM`, or under
+Windows with `/WIN`) it decodes the tables but not the init scripts,
+which the runtime copy no longer holds whole.
+
+Lines of `key value...`, lowercase keys, hex without `0x`, grouped in
+sections. A line `# ...` is a comment.
+
+| Section | What |
+| --- | --- |
+| `[read]` | each image read: `prom` and `c0000` with their size and SHA-256 or `none` and why, and `differ N of M first OFF` between them |
+| `[image]` | the image analysed: `source` (PROM, C0000h, file or none), `chipset`, `size`, `sha256`, an `image` line per image in its chain (offset, size, code type, last, checksum, PCIR IDs and class), `version`, `date`, a `string` line per BIT 'S' string (sign-on, version, copyright, OEM, vendor, product, revision) |
+| `[bit]` | the BIT header and an `entry` line each (id, version, length, offset), `bmp` when there is no BIT |
+| `[tables]` | the tables decoded, the text of REPORT.TXT and `nv50tool dcb`: DCB, connectors, I2C, GPIO, external devices, thermal table, fan, VPLL limits, performance table, PLL limits, display scripts, RAM configurations |
+| `[hex]` | the same tables as bytes: a `block NAME OFF LEN` line with the table's version, header size, count, entry length, whether the core parses that version and whether the driver needs it, then `hex OFF` lines of 32 bytes. No x86 code and no init-script bytes. `selfcheck` says whether these bytes alone decode to the same `[tables]` |
+| `[scripts]` | the init scripts walked with the core's interpreter in a dry run: the init table's scripts, the unknown script, the display scripts and every SUB_DIRECT and SUB target. A `script` line each (offset, where it comes from, opcodes, `done` or where and why it stopped), a `census` line each (opcode:count), an `opcode` line per opcode met (name, count, ported or not), an `unported` line per unported opcode with its script and offset, the conditions, I/O conditions and straps they branch on with their uses, the I2C writes by port and address |
+| `[writes]` | the scripts' writes to the registers the driver cares about (0x1540, PTHERM 0x20000-0x20fff, the GPIO and PWM registers, config 0x50): script, offset, opcode, register, mask, value, and the condition it depends on |
+| `[patterns]` | what the driver special-cases: THERM_EVENT_DETECT and PTHERM's input 1 (`core/therm.c`, the 8800 GT's), the fan, an ADT7473 and its script |
+| `[summary]` | the image, the scripts in numbers (scripts, opcodes, distinct, unported, stopped), the selfcheck, the thermal finding, `end` |
+
+The 8800 GT's BIOS.TXT is 24 KiB: 80 scripts, 557 opcodes, 29
+distinct, none unported.
 
 ## What is read and what never is
 
@@ -111,18 +157,22 @@ is accepted and changes nothing.
 
 ## How check is used
 
-    tools/cardinfo/check [--tools DIR] [--build DIR] [--work DIR] PACKAGE
+    tools/cardinfo/check [--tools DIR] [--build DIR] [--work DIR] [--rom FILE] PACKAGE
 
 PACKAGE is an `NV50INFO.ZIP`, an `NV50INFO` folder or the folder that
 holds one. `check` treats it as untrusted. It unpacks it with Python's
 `zipfile` into a new folder under `tmp/cardinfo/` and refuses a package
 with an absolute path, `..`, a name that is not `NV50INFO/` and an 8.3
 name, a link, an entry above 1 MiB, more than 64 entries, a missing
-REPORT.TXT, REGS.TXT or PCI.TXT, or a file whose SHA-256 is not the one
-in REPORT.TXT. Nothing from the package is executed. The images are
-parsed only by our tools, built with `-fsanitize=address,undefined`
-into `build/cardinfo/asan` (`--tools DIR` takes the tools in DIR as
-they are).
+REPORT.TXT, REGS.TXT, PCI.TXT or (format 2) BIOS.TXT, or a file whose
+SHA-256 is not the one in REPORT.TXT. A `FIRMWARE` folder in the
+package is left unread. Nothing from the package is executed. BIOS.TXT
+is read line by line against fixed patterns with size limits: a line
+that does not match is counted and left out, a file that is not
+printable ASCII, too long or of another format is refused. Images and
+image bytes are parsed only by our tools, built with
+`-fsanitize=address,undefined` into `build/cardinfo/asan` (`--tools
+DIR` takes the tools in DIR as they are).
 
 Then one line per step, its details below it:
 
@@ -134,14 +184,18 @@ Then one line per step, its details below it:
    on a card ([docs/hw/ctxprog.md](../../docs/hw/ctxprog.md)
    "Confirmed masks"), or why the core refuses it. A mask that is not
    confirmed adds a note;
-3. the images: PROM against C0000h, the version, `bios-trace` and its
-   opcode census, `dcb`, `fanctl`, `hpd-state` and `clocks` with
-   `--rom`, `test_bios`, `test_clk` and `test_therm` with
-   `NV50_TEST_ROM`, the DCB outputs and I2C ports against what
-   `core/disp` drives, nouveau's DCB fixups by subsystem ID. With
-   C0000.ROM alone the runtime copy's init scripts, performance table
-   and `test_bios`/`test_clk` are shown, not judged, and a note asks
-   for a package from a run without `/NOPROM`;
+3. the VBIOS, from BIOS.TXT: the image and its strings, the tables'
+   versions (a table the driver needs in a version the core does not
+   parse needs porting), the DCB outputs and I2C ports against what
+   `core/disp` drives, the init scripts' census (an unported opcode or
+   a walk that stops needs porting), the writes to 0x1540 and PTHERM,
+   the thermal input and the fan. `[hex]` goes back into an image of
+   zeros that `nv50tool dcb`, `fanctl`, `hpd-state` and `clocks`
+   decode again: a decoding other than the sender's is reported, not
+   fatal. Then nouveau's DCB fixups by subsystem ID. With the copy at
+   C0000h alone a note asks for a package from a run without
+   `/NOPROM`. A format 1 package is judged from its image, as
+   `--rom` below;
 4. the registers decoded by the core on the fake card (`regdecode`):
    the card gate, VRAM, the crystal and the clocks, beside the report's
    own lines for the RAM, the partitions, PTHERM's divider, the sensor
@@ -149,7 +203,23 @@ Then one line per step, its details below it:
    `ref/` (REGS.DIFF in the work folder);
 5. the verdict.
 
-The last line is the verdict, for example `verdict: supported as is`.
+The verdict follows, for example `verdict: supported as is`. When
+BIOS.TXT shows something the driver does not expect, a last line names
+it: `ask for the firmware: <reasons>`. The reasons are an unported
+opcode, a walk that stops, a needed table in a version the core does
+not parse, a thermal input the driver does not know, a checksum that is
+not 00, a PCIR ID that is not the card's, and BIOS.TXT's hex that our
+parsers decode differently or that is not consistent.
+
+`--rom FILE` takes the image when its owner sent it. `check` compares
+its SHA-256 with BIOS.TXT's (the whole file, or its first `size`
+bytes), runs `nv50tool bios-info` on it and compares that with the
+package's BIOS.TXT (BIOS-ROM.TXT in the work folder), and runs the
+image checks: `bios-trace` and its census, `dcb`, `fanctl`,
+`hpd-state` and `clocks` with `--rom`, `test_bios`, `test_clk` and
+`test_therm` with `NV50_TEST_ROM`. With the matching image the request
+falls away.
+
 CHECK.TXT in the work folder holds the whole output. The exit status is
 0 with a verdict, 1 when a sanitizer fault makes it unsure, 2 for a
 refused package.
@@ -163,7 +233,7 @@ backend fills `struct ci_backend`:
 | --- | --- | --- |
 | `rd32(ctx, off)` | yes | a 32-bit read of BAR0 at `off` |
 | `pci_rd8(ctx, bus, dev, fn, off, &v)` | yes | a config byte of any function (the bridge is found by a scan), nonzero when it cannot |
-| `file(ctx, name, data, len)` | yes | writes `NV50INFO/<NAME>` and at the end `NV50INFO.ZIP`. A nonzero return sets `sink_error` |
+| `file(ctx, name, data, len)` | yes | writes `NV50INFO/<NAME>`, then `NV50INFO.ZIP`, then `NV50INFO/FIRMWARE/<NAME>` (the folder made by the sink). A nonzero return sets `sink_error` |
 | `tool`, `environment`, `time` | yes | the program and version, the OS and how the card is reached, the local date and time (also the ZIP's) |
 | `bus`, `dev`, `fn` | yes | the card's address |
 | `sysmem_rd(ctx, phys, buf, len)` | no | physical memory, for C0000h. Without it there is no C0000.ROM |
@@ -175,10 +245,14 @@ backend fills `struct ci_backend`:
 | `extra_text`, `extra_files`, `n_extra_files` | no | REPORT.TXT's "Backend" section and more files for the package |
 
 The code links with `core/clk.c`, `core/therm.c`,
-`core/bios/tables.c` and the context program generator
-`core/grctx_nv50.c` and `core/grctx.c`, which need `os_log`,
-`os_memset`, `os_lock`, `os_unlock` and `os_sleep_us`. `core_os.c` has them for a program that
-is not the driver. `nv50tool`'s backend is `tools/linux/report_vfio.c`.
+`core/bios/tables.c`, the init-script interpreter `core/bios/init.c`
+with `core/bios/devinit.c` and `core/disp/i2c.c`, and the context
+program generator `core/grctx_nv50.c` and `core/grctx.c`, which need
+`os_log`, `os_memset`, `os_lock`, `os_unlock` and `os_sleep_us`.
+`core_os.c` has them for a program that is not the driver. Its
+`os_log` prints errors and warnings to stderr, or hands them to the
+function `ci_os_log_sink` names. `nv50tool`'s backend is
+`tools/linux/report_vfio.c`.
 
 **The DOS backend** is `tools/dos/nv50info/nv50info.c` (`NV50INFO.EXE`,
 Open Watcom and DOS/32A as `tools/dos/lfbtest`):
@@ -199,13 +273,18 @@ Open Watcom and DOS/32A as `tools/dos/lfbtest`):
 - The VBE facts (4F00h, 4F01h on every mode, 4F03h) as `extra_text`
   lines and `VBE.TXT`, and `vbe_physbase` when the video BIOS at C0000h
   is the card's (its PCIR ID). Not asked under Windows.
-- `file` writes `NV50INFO\` and `NV50INFO.ZIP` beside the program
-  (argv[0]'s folder), so a stick or floppy carries the package back,
-  the second card's as `NV50INF2`, after a check for 2 MiB free a card.
+- `file` writes `NV50INFO\`, `NV50INFO.ZIP` and `NV50INFO\FIRMWARE\`
+  beside the program (argv[0]'s folder), so a stick or floppy carries
+  the package back, the second card's as `NV50INF2`, after a check for
+  2 MiB free a card. The last screen says that the card's BIOS is in
+  FIRMWARE and not in the ZIP.
+- The core's log lines (the dry run's "refused" for an unported
+  opcode) go to port 0xE9 alone, not to the screen.
 - The time from the RTC (INT 21h 2Ah and 2Ch), the environment
   "MS-DOS 7.10" or "FreeDOS 7.10" (INT 21h 30h).
 
-`make watcom-check` compiles `report.c`, `pkg.c` and `core_os.c` for
-DOS (`-bt=dos`) and runs `test_cardinfo` built with Open Watcom.
+`make watcom-check` compiles `report.c`, `biosinfo.c`, `pkg.c` and
+`core_os.c` for DOS (`-bt=dos`) and runs `test_cardinfo` built with
+Open Watcom.
 `tools/dos/nv50info/selftest.sh` runs NV50INFO.EXE under FreeDOS in
 QEMU without a card.

@@ -13,7 +13,8 @@
 #                                    space, the files and the ZIP; BOOT0
 #                                    stops the walk after one read: exit 0
 #   NV50INFO /Q /DEV 00:09.0         no card there: exit 4
-# then reads NV50INFO.ZIP back with Python's zipfile and runs
+# then reads NV50INFO.ZIP back with Python's zipfile (no image in it, the
+# copy at C0000h and README.TXT in NV50INFO\FIRMWARE) and runs
 # tools/cardinfo/check on it: "out of scope: not an NVIDIA card (vendor
 # 1234)". Output in build/dos/nv50info/selftest/: e9.log (every line and
 # step), NV50INFO.ZIP and NV50INFO/, check/CHECK.TXT, end.ppm (the last
@@ -93,6 +94,9 @@ echo "selftest: exit codes: $exits(want 0 4 2 0 4)"
 ok=1
 [ "$exits" = "0 4 2 0 4 " ] || ok=0
 python3 -I -m zipfile -t "$OUT/NV50INFO.ZIP" >/dev/null 2>&1 || { echo "selftest: NV50INFO.ZIP does not read back"; ok=0; }
+if python3 -I -m zipfile -l "$OUT/NV50INFO.ZIP" | grep -q '\.ROM'; then echo "selftest: an image in NV50INFO.ZIP"; ok=0; fi
+[ -s "$OUT/NV50INFO/FIRMWARE/C0000.ROM" ] && [ -s "$OUT/NV50INFO/FIRMWARE/README.TXT" ] ||
+  { echo "selftest: no NV50INFO\\FIRMWARE\\C0000.ROM and README.TXT"; ok=0; }
 rm -rf "$OUT/check"
 python3 -I "$REPO/tools/cardinfo/check" --tools "$REPO/build" --work "$OUT/check" "$OUT/NV50INFO.ZIP" > "$OUT/check.log" 2>&1 || true
 v=$(grep '^verdict:' "$OUT/check.log" || echo "verdict: none")

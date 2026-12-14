@@ -46,9 +46,15 @@ Open a new issue at https://github.com/oblakhh/W98NV50/issues, choose
 "New graphics card", fill in what you know and attach NV50INFO.ZIP:
 drag it into the text box.
 
-The ZIP holds plain text files and a copy of your card's BIOS. The
-file REPORT.TXT in the folder NV50INFO lists everything in readable
-form. Nothing in it names you or your PC.
+The ZIP holds plain text files only. The file REPORT.TXT in the
+folder NV50INFO lists everything in readable form. BIOS.TXT holds what
+NV50INFO read in your card's BIOS. Nothing in them names you or your
+PC.
+
+Your card's BIOS itself is not in the ZIP. NV50INFO saves a copy in
+the folder NV50INFO\FIRMWARE, as PROM.ROM (and C0000.ROM). Keep that
+folder and do not attach it. If the report shows something
+unexpected, we may ask you for it in your issue.
 
 We check the ZIP and answer in the issue: whether the driver works
 with your card as it is, needs only your card's ID added, needs more

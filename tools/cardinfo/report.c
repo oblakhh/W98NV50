@@ -5,8 +5,9 @@
  * BOOT0 (the walk stops there on 0, ffffffff or a chip outside the NV50
  * family), the register whitelist of docs/plans/tesla.md section 3.1 (a
  * unit PMC_ENABLE or 0x154c calls off is skipped), /FUSE, the VBIOS
- * images, /DACSENSE, /I2C, /EDID, then the files: REGS.TXT, PCI.TXT, the
- * images, REPORT.TXT and the ZIP of them all.
+ * images and their analysis (biosinfo.c), /DACSENSE, /I2C, /EDID, then the
+ * files: REPORT.TXT, REGS.TXT, PCI.TXT, BIOS.TXT, the ZIP of them, and the
+ * images in FIRMWARE/ outside the ZIP.
  *
  * Every register read goes through rd(), whose guard refuses the ranges
  * of the plan's section 3.3; every write through wr() or cfg_wr(), which
@@ -108,6 +109,8 @@ struct ci {
     struct nv50_bios bios;
     nv_bool bios_ok;
     const char *bios_src;
+    struct ci_buf bios_txt, bios_rep;   /* BIOS.TXT and REPORT.TXT's lines on it */
+    struct ci_bios_sum bsum;
     /* /EDID */
     struct edid edid[EDID_PORTS];
     u32 nedid;
@@ -555,6 +558,21 @@ static void images(struct ci *c)
     if (c->bios_ok) c->bios.crystal = nv50_clk_crystal(r0(c, 0x101000));
     c->res->prom = c->prom && c->prom_len > 4u;
     c->res->c0000 = c->c0 != NULL;
+    {
+        /* BIOS.TXT: the image analysed here, so that the package needs none */
+        struct ci_bios_src bs;
+        memset(&bs, 0, sizeof bs);
+        bs.prom = c->res->prom ? c->prom : NULL;
+        bs.prom_len = c->res->prom ? c->prom_len : 0;
+        bs.prom_why = c->prom_why ? c->prom_why : c->oom ? "out of memory" : NULL;
+        bs.prom_name = "PROM";
+        bs.c0 = c->c0;
+        bs.c0_len = c->c0_len;
+        bs.c0_why = c->c0_why;
+        bs.chipset = c->chipset;
+        bs.tool = c->be->tool;
+        if (ci_bios_txt(&bs, &c->bios_txt, &c->bios_rep, &c->bsum)) c->oom = 1;
+    }
 }
 
 /* ---------------------------------------------------------------- the switches on the outputs */
@@ -1219,12 +1237,13 @@ static void rep_vbios(struct ci *c)
     struct nv50_bios_image im;
     int i;
     sec(r, "VBIOS");
-    if (c->prom && c->prom_len > 4u) ci_printf(r, "PROM: read, %u bytes by the image chain (PROM.ROM)\n", c->prom_len);
+    if (c->prom && c->prom_len > 4u)
+        ci_printf(r, "PROM: read, %u bytes by the image chain (FIRMWARE/PROM.ROM, not in the ZIP)\n", c->prom_len);
     else ci_printf(r, "PROM: not read: %s\n", c->prom_why ? c->prom_why : c->oom ? "out of memory" : "?");
     if (c->res->cfg50_cleared)
         ci_printf(r, "ROM shadow: config 0x50 was %08x, bit 0 cleared for the PROM read and %08x written back: %s %08x\n",
                   c->res->cfg50_was, c->res->cfg50_was, c->res->cfg50_differs ? "BUT IT READS" : "reads", c->res->cfg50_now);
-    if (c->c0) ci_printf(r, "C0000h: read, %u bytes (C0000.ROM)\n", c->c0_len);
+    if (c->c0) ci_printf(r, "C0000h: read, %u bytes (FIRMWARE/C0000.ROM, not in the ZIP)\n", c->c0_len);
     else ci_printf(r, "C0000h: not read: %s\n", c->c0_why ? c->c0_why : "?");
     if (c->prom && c->prom_len > 4u && c->c0) {
         u32 n = c->prom_len < c->c0_len ? c->prom_len : c->c0_len, k, diff = 0, first = 0;
@@ -1232,6 +1251,7 @@ static void rep_vbios(struct ci *c)
         if (diff) ci_printf(r, "PROM and C0000h: %u of the first %u bytes differ, the first at %05x\n", diff, n, first);
         else ci_printf(r, "PROM and C0000h: equal over the first %u bytes\n", n);
     }
+    if (c->bios_rep.len) ci_put(r, c->bios_rep.p, c->bios_rep.len);
     if (!c->bios_ok) { ci_puts(r, "No image to decode\n"); return; }
     ci_printf(r, "Decoded from %s: version %02x.%02x.%02x.%02x.%02x, %u bytes, BIT at %04x\n", c->bios_src, (u32)b->ver_major,
               (u32)b->ver_chip, (u32)b->ver_minor, (u32)b->ver_micro, (u32)b->ver_patch, b->size, b->bit_offset);
@@ -1433,6 +1453,7 @@ void ci_vbios_tables(const struct nv50_bios *b, struct ci_buf *out)
     ci_printf(out, "VBIOS %02x.%02x.%02x.%02x.%02x, %u bytes, BIT at %04x\n", (u32)b->ver_major, (u32)b->ver_chip,
               (u32)b->ver_minor, (u32)b->ver_micro, (u32)b->ver_patch, b->size, b->bit_offset);
     vbios_tables(out, b, NULL);
+    ci_vbios_more(b, out);
 }
 
 /* ---------------------------------------------------------------- switches */
@@ -1502,13 +1523,27 @@ static void add(struct pkg *p, const char *name, const u8 *data, u32 len)
 static int put(struct ci *c, const char *name, const u8 *data, u32 len)
 {
     char path[40];
-    if (strlen(name) > 24u) return -1;
+    if (strlen(name) > 28u) return -1;
     strcpy(path, "NV50INFO/");
     strcat(path, name);
     c->res->files++;
     if (c->be->file(c->be->ctx, path, data, len)) { c->res->sink_error = 1; return -1; }
     return 0;
 }
+
+/* FIRMWARE/README.TXT, beside the images, for the card's owner (CR LF:
+ * Notepad reads it) */
+static const char firmware_readme[] =
+    "NV50INFO: your graphics card's BIOS\r\n"
+    "\r\n"
+    "PROM.ROM is your card's BIOS as NV50INFO read it from the card's BIOS\r\n"
+    "chip. C0000.ROM, when it is here, is the copy the PC runs from its\r\n"
+    "memory. Keep them.\r\n"
+    "\r\n"
+    "They are not in NV50INFO.ZIP: the BIOS is the card maker's firmware,\r\n"
+    "and NV50INFO has already read in it what we need. Please do not\r\n"
+    "attach them to the issue. If the report shows something unexpected,\r\n"
+    "we may ask you for them in your issue.\r\n";
 
 int ci_report(const struct ci_backend *be, u32 switches, struct ci_result *res)
 {
@@ -1530,6 +1565,8 @@ int ci_report(const struct ci_backend *be, u32 switches, struct ci_result *res)
     ci_buf_init(&c->pci_txt);
     ci_buf_init(&c->rep);
     ci_buf_init(&c->swtxt);
+    ci_buf_init(&c->bios_txt);
+    ci_buf_init(&c->bios_rep);
     ci_buf_init(&zip);
 
     pci_part(c);
@@ -1567,8 +1604,7 @@ int ci_report(const struct ci_backend *be, u32 switches, struct ci_result *res)
     /* the files, their hashes in REPORT.TXT, then REPORT.TXT and the ZIP */
     add(p, "NV50INFO/REGS.TXT", (const u8 *)c->regs_txt.p, c->regs_txt.len);
     add(p, "NV50INFO/PCI.TXT", (const u8 *)c->pci_txt.p, c->pci_txt.len);
-    if (c->prom && c->prom_len > 4u) add(p, "NV50INFO/PROM.ROM", c->prom, c->prom_len);
-    if (c->c0) add(p, "NV50INFO/C0000.ROM", c->c0, c->c0_len);
+    add(p, "NV50INFO/BIOS.TXT", (const u8 *)c->bios_txt.p, c->bios_txt.len);
     for (i = 0; i < c->nedid; i++) {
         /* EDIDn.BIN, n the I2C port in hex */
         strcpy(nm, "NV50INFO/EDID0.BIN");
@@ -1592,7 +1628,7 @@ int ci_report(const struct ci_backend *be, u32 switches, struct ci_result *res)
               res->refused, res->writes, c->nregs);
     ci_puts(&c->rep, "End of report\n");
 
-    if (c->oom || c->regs_txt.oom || c->pci_txt.oom || c->rep.oom || c->swtxt.oom) {
+    if (c->oom || c->regs_txt.oom || c->pci_txt.oom || c->rep.oom || c->swtxt.oom || c->bios_txt.oom || c->bios_rep.oom) {
         rc = -1;
     } else {
         /* REPORT.TXT first in the ZIP: the file a person opens */
@@ -1611,12 +1647,19 @@ int ci_report(const struct ci_backend *be, u32 switches, struct ci_result *res)
             res->files++;
             if (be->file(be->ctx, "NV50INFO.ZIP", (const u8 *)zip.p, zip.len)) { res->sink_error = 1; rc = -1; }
         }
+        /* the firmware: on the disk for its owner, never in the ZIP */
+        if (!rc && c->prom && c->prom_len > 4u) rc = put(c, "FIRMWARE/PROM.ROM", c->prom, c->prom_len);
+        if (!rc && c->c0) rc = put(c, "FIRMWARE/C0000.ROM", c->c0, c->c0_len);
+        if (!rc && ((c->prom && c->prom_len > 4u) || c->c0))
+            rc = put(c, "FIRMWARE/README.TXT", (const u8 *)firmware_readme, (u32)sizeof firmware_readme - 1u);
     }
     ci_buf_free(&zip);
     ci_buf_free(&c->regs_txt);
     ci_buf_free(&c->pci_txt);
     ci_buf_free(&c->rep);
     ci_buf_free(&c->swtxt);
+    ci_buf_free(&c->bios_txt);
+    ci_buf_free(&c->bios_rep);
     free(c->regs);
     free(c->prom);
     free(c->c0);

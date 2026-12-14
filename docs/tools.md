@@ -93,14 +93,15 @@ every hardware change is diffed against (rule 5). `nvapeek2dump.py` and
 (Linux, the card on vfio-pci) write the card-information package: what
 the driver needs to know of a graphics card. It reads the card and
 writes only to read the VBIOS chip (the ROM shadow, put back) and for a
-switch that asks for it. Someone with a card we do not have runs
-NV50INFO and sends us the package, and `tools/cardinfo/check` says what
-W98NV50 needs for it: nothing, its PCI ID, porting work, or that the
-card is out of scope. The package, its switches and
-the steps of `check` are in
+switch that asks for it. It analyses the VBIOS image on the spot
+(BIOS.TXT) and leaves the image itself out of the package. Someone
+with a card we do not have runs NV50INFO and sends us the package, and
+`tools/cardinfo/check` says what W98NV50 needs for it: nothing, its PCI
+ID, porting work, or that the card is out of scope, and when to ask for
+the image. The package, its switches and the steps of `check` are in
 [tools/cardinfo/README.md](../tools/cardinfo/README.md).
-`nv50tool dcb`, `clocks` and `bios-trace` read an image file without a
-card (`--rom`).
+`nv50tool dcb`, `clocks`, `bios-trace` and `bios-info` (BIOS.TXT for an
+image file) read an image file without a card (`--rom`).
 
 ## Generators and checks
 

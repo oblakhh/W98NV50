@@ -7,16 +7,23 @@
  *
  * The report code walks the register whitelist of the plan's section 3.1,
  * never touches the ranges of its section 3.3 (a guard refuses and counts
- * such a read), reads the VBIOS images a backend can give without a write
- * (section 3.2) and writes the package through the backend's sink:
+ * such a read), reads the VBIOS images a backend can give (section 3.2),
+ * analyses the image where it was read (biosinfo.c) and writes the
+ * package through the backend's sink:
  *
  *   NV50INFO/REPORT.TXT   every decoded fact, for people
  *   NV50INFO/REGS.TXT     the registers read, "aaaaaa vvvvvvvv" lines by range
  *   NV50INFO/PCI.TXT      the configuration space of the card and its bridge
- *   NV50INFO/PROM.ROM     the VBIOS image through PROM, when it was read
- *   NV50INFO/C0000.ROM    the copy at C0000h, on the primary VGA card
+ *   NV50INFO/BIOS.TXT     the VBIOS image analysed: its tables decoded and as
+ *                         their own bytes, the init scripts walked
  *   NV50INFO/EDIDn.BIN    with /EDID: I2C port n's EDID
- *   NV50INFO.ZIP          the folder as a stored ZIP, the one file to send
+ *   NV50INFO.ZIP          those files as a stored ZIP, the one file to send
+ *
+ * and, outside the ZIP, the card's firmware for its owner to keep:
+ *
+ *   NV50INFO/FIRMWARE/PROM.ROM    the VBIOS image through PROM, when it was read
+ *   NV50INFO/FIRMWARE/C0000.ROM   the copy at C0000h, on the primary VGA card
+ *   NV50INFO/FIRMWARE/README.TXT  what they are and why they are not in the ZIP
  *
  * A backend gives the card: nv50tool report over VFIO
  * (tools/linux/report_vfio.c), NV50INFO.EXE under DOS, the fake card of
@@ -26,19 +33,21 @@
  *
  * Portable C in the Open Watcom subset (CLAUDE.md rule 2), with the C
  * library's malloc and string functions; the core's VBIOS tables
- * (core/bios/tables.c), clock decode (core/clk.c) and fan parser
- * (core/therm.c) link with it, and they need os_log, os_memset, os_lock,
- * os_unlock and os_sleep_us (tools/cardinfo/core_os.c where no core OS
- * layer is linked).
+ * (core/bios/tables.c), its init-script interpreter (core/bios/init.c with
+ * devinit.c and core/disp/i2c.c, which a dry run never lets touch a card),
+ * clock decode (core/clk.c) and fan parser (core/therm.c) link with it, and
+ * they need os_log, os_memset, os_lock, os_unlock and os_sleep_us
+ * (tools/cardinfo/core_os.c where no core OS layer is linked).
  */
 #ifndef CARDINFO_REPORT_H
 #define CARDINFO_REPORT_H
 
 #include "nv50core/types.h"
 
-/* The package format: the first line of REPORT.TXT, REGS.TXT and PCI.TXT
- * names it. A change that a parser of the files would notice bumps it. */
-#define CI_FORMAT           1u
+/* The package format: the first line of REPORT.TXT, REGS.TXT, PCI.TXT and
+ * BIOS.TXT names it. A change that a parser of the files would notice
+ * bumps it. Format 1 carried the images in the ZIP and had no BIOS.TXT. */
+#define CI_FORMAT           2u
 
 /* The switches (tools/cardinfo/README.md "The switches"). Without any the
  * report reads the card and writes one thing only: when the POST left the
@@ -90,7 +99,8 @@ struct ci_backend {
     /* required: a configuration-space byte of any device, 0 on success */
     int  (*pci_rd8)(void *ctx, u32 bus, u32 dev, u32 fn, u32 off, u8 *v);
     /* required: the sink. `name` is relative to the output place,
-     * "NV50INFO/REGS.TXT" (the folder is NV50INFO, '/' its separator) or
+     * "NV50INFO/REGS.TXT" (the folder is NV50INFO, '/' its separator),
+     * "NV50INFO/FIRMWARE/PROM.ROM" (a folder in it, made by the sink) or
      * "NV50INFO.ZIP" (beside the folder); 0 on success */
     int  (*file)(void *ctx, const char *name, const u8 *data, u32 len);
 
@@ -133,12 +143,41 @@ struct ci_result {
 };
 
 /* The VBIOS's tables (DCB outputs, connectors, I2C ports, GPIO, external
- * devices, thermal table, the fan as the driver sees it, VPLL limits) as
- * REPORT.TXT lists them, for an image without its card (nv50tool dcb
- * --rom). */
+ * devices, thermal table, the fan as the driver sees it, VPLL limits, and
+ * ci_vbios_more's performance levels, PLL limits, display scripts and RAM
+ * configurations) as BIOS.TXT's [tables] lists them, for an image without
+ * its card: nv50tool dcb --rom, and check on the image rebuilt from
+ * BIOS.TXT's [hex]. */
 struct nv50_bios;
 struct ci_buf;
 void ci_vbios_tables(const struct nv50_bios *b, struct ci_buf *out);
+void ci_vbios_more(const struct nv50_bios *b, struct ci_buf *out);
+
+/* BIOS.TXT (biosinfo.c, tools/cardinfo/README.md "BIOS.TXT"): the image
+ * analysed where it was read, so that the package needs no image. PROM is
+ * analysed when there is one; the copy at C0000h alone has its tables
+ * decoded and its scripts marked "not analysed: runtime copy". */
+struct ci_bios_src {
+    const u8 *prom, *c0;            /* the images read, NULL when not */
+    u32 prom_len, c0_len;
+    const char *prom_why, *c0_why;  /* why one was not read */
+    const char *prom_name;          /* "PROM", or "file" (nv50tool bios-info) */
+    u32 chipset;                    /* BOOT0's: the PLL map */
+    const char *tool;               /* the program, for the second line */
+};
+struct ci_bios_sum {
+    nv_bool decoded;                /* an image's tables were decoded */
+    nv_bool analysed;               /* its scripts were walked */
+    const char *source;             /* "PROM", "C0000h", "file" or "none" */
+    u32 scripts, ops, distinct, unported, stopped;
+    nv_bool hex_same;               /* the tables decode the same from BIOS.TXT's hex */
+};
+/* BIOS.TXT into `txt`, REPORT.TXT's lines on it into `rep`; 0, or -1 out of memory */
+int ci_bios_txt(const struct ci_bios_src *src, struct ci_buf *txt, struct ci_buf *rep, struct ci_bios_sum *sum);
+
+/* core_os.c (where no core OS layer is linked): the core's log lines go to
+ * `fn` instead of stderr, NULL puts stderr back */
+void ci_os_log_sink(void (*fn)(const char *line));
 
 /* The package through be->file. 0 on success, -1 when a file could not be
  * made or written (out of memory, the sink). A card that stops the walk

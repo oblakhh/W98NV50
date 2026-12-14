@@ -10,7 +10,9 @@ labels: card
 **NV50INFO.ZIP**: run NV50INFO in plain DOS on the PC with the card and
 attach the `NV50INFO.ZIP` it writes here (drag it into this box). It
 comes as `NV50INFO-<version>.zip` on the release page and in the kit's
-`CARDINFO` folder. Its `README.TXT` says how to run it.
+`CARDINFO` folder. Its `README.TXT` says how to run it. Your card's
+BIOS is not in the ZIP: NV50INFO keeps it in `NV50INFO\FIRMWARE`.
+Keep that folder and leave it out here. We ask for it if we need it.
 
 **If NV50INFO does not run**: what it said (a photo of the screen is
 fine), and the card's PCI ID instead (regedit,
