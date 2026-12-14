@@ -462,8 +462,10 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build):
     img_name = "PROM.ROM" if prom else "C0000.ROM" if c0 else None
     if prom and c0:
         n = min(len(prom), len(c0))
+        diff = sum(1 for i in range(n) if prom[i] != c0[i])
         say("3. images: PROM %d bytes, C0000h %d bytes: %s over the first %d bytes" %
-            (len(prom), len(c0), "equal" if prom[:n] == c0[:n] else "DIFFERENT", n))
+            (len(prom), len(c0), "equal" if not diff else
+             "%d bytes differ (the copy at C0000h is the VBIOS's runtime image, checked: PROM)" % diff, n))
     elif img_name:
         say("3. images: %s only, %d bytes" % (img_name, len(files[img_name])))
     else:
@@ -480,6 +482,16 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build):
     else:
         say("   the tools built with the sanitizers into %s" % (build / "asan"))
         tools = build_tools(build, say)
+    # the copy at C0000h is the VBIOS's runtime image: its POST code and data
+    # are cut or reused (the 8800 GT's: 52736 of 58880 bytes, 5332 of them
+    # changed from 0xb591 on), so its init scripts, the performance table
+    # and the tests that know the image are shown, not judged
+    runtime = img_name == "C0000.ROM"
+    if runtime:
+        say("   the copy at C0000h is the VBIOS's runtime image: the init scripts, the performance table "
+            "and test_bios/test_clk are shown, not judged (NV50INFO without /NOPROM reads the image itself)")
+        notes.append("no PROM image (%s): the init scripts were not checked; ask for a package from a run "
+                     "without /NOPROM" % (report_value(rep, r"^PROM: not read: (.*)$") or "?"))
     if img_name:
         img = str(dest / img_name)
         nv = str(tools / "nv50tool")
@@ -501,7 +513,9 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build):
         stopped = "STOPPED" in out
         say("   bios-trace: version %s, %s%s" % (ver or "?", census or "no census",
                                                  " (STOPPED)" if stopped else ""))
-        if refused:
+        if runtime:
+            pass
+        elif refused:
             porting.append("init opcodes: " + ", ".join("%s %s" % r for r in refused))
         elif stopped or (rc and not census):
             porting.append("the init scripts: bios-trace stops (%s)" % (err.strip().splitlines() or ["?"])[-1])
@@ -538,6 +552,8 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build):
                 res = "passes"
             elif t == "test_therm" and not sanitizer_fault(err):
                 res = "not the GTS 250's fan table (exit %d), no sanitizer error" % rc
+            elif runtime and not sanitizer_fault(err):
+                res = "fails on the runtime copy (exit %d), no sanitizer error" % rc
             else:
                 res = "FAILS (exit %d): %s" % (rc, (err.strip().splitlines() or ["?"])[-1])
                 if not sanitizer_fault(err):

@@ -166,7 +166,7 @@ the chipset `--chipset N` names (hex, 92 by default).
 | Command | What | Writes to the card |
 | --- | --- | --- |
 | `info` | open the card, print BOOT0, chipset, VRAM, BAR1 | no |
-| `report [--out DIR] [switches]` | the card-information package of `tools/cardinfo/README.md`: `DIR/NV50INFO/` and `NV50INFO.ZIP`. The card is opened for reading only and `nv50_core_open` never runs | no, unless a switch (`/FUSE`, `/BARSIZE`, `/DACSENSE`, `/I2C`, `/EDID`, `/DEEP`) is given |
+| `report [--out DIR] [switches]` | the card-information package of `tools/cardinfo/README.md`: `DIR/NV50INFO/` and `NV50INFO.ZIP`. BAR0 is mapped for reading only and `nv50_core_open` never runs. Config 0x50 bit 0 reads clear over VFIO, so the PROM read writes nothing | no, unless a switch (`/FUSE`, `/BARSIZE`, `/DACSENSE`, `/I2C`, `/EDID`, `/DEEP`) is given. `/NOPROM` refuses the config writes too |
 | `peek <off> [n]` | read n BAR0 registers | no |
 | `poke <off> <val> [<off> <val>]...` | write registers, the pairs in order in one open of the card (one open takes about 2 s) | yes. Only for a step a nouveau line or an envytools document backs, written down |
 | `dump <file>` | the PMC, PBUS, PFIFO, PTIMER, PFB, PGRAPH, PDISPLAY ranges in the format of the nouveau dumps in `ref/dumps/` | no |
@@ -651,6 +651,7 @@ The latest result on record of each program is in section 8.2.
 | `vbetest` | the VBE mode list and the VBIOS's DDC read from a Win16 program | no | 3.2.15 |
 | `LFBTEST` | BAR3's VBE alias as a DOS program sees it | no | 3.2.16 |
 | `HELLO.EXE` | the MinGW DLL recipe on Windows 98 | no | 3.2.17 |
+| `NV50INFO` | the card-information package in plain DOS, against the VFIO one | no | 3.2.18 |
 
 Tools that are not tests: `nvlog` (the log ring into a file), `nvset` (the
 driver's settings), `iniset` (one SYSTEM.INI key for a test boot),
@@ -986,6 +987,31 @@ with a TLS directory without callbacks, one with subsystem 5.0. Writes
 `D:\HELLO.TXT`.
 
 **Arguments.** none.
+
+#### 3.2.18 `NV50INFO` (DOS, `tools/dos/nv50info`, the kit's `CARDINFO\`)
+
+**What it checks.** The card-information package in plain DOS
+(`tools/cardinfo/README.md`): the DOS backend against the VFIO one,
+and `tools/cardinfo/check` on what it writes.
+
+**Arguments.** `[/DEV bb:dd.f] [/Q] [/WIN] [/NOPROM] [switches]`
+(`tools/dos/README.md`). A plain `NV50INFO /Q` clears the ROM shadow
+for the PROM read and puts it back: two writes, and REPORT.TXT's "ROM
+shadow" line reads the old value again. `/NOPROM` makes no write.
+
+**In the VM**, the whole session under `flock -w 60 tmp/card.lock` and
+the program put on the transfer disk with the VM off: start the VM,
+take the startup menu's "Command prompt only" with
+`tools/vm/vgatext.py --wait "Startup Menu" --timeout 150 --keys 5,ret`,
+wait for `vgatext.py --prompt`, type the command (`vmctl.py type
+'D:\\NVINFO\\NV50INFO /Q\n'`: vmctl's text takes backslash
+escapes) and wait for `nv50info: step: exit` in `$DEBUGCON`. Plain DOS
+has no shutdown: `win` boots Windows on, or `vmctl.py hmp quit` ends
+the VM when the report's PMC_INTR_EN reads 0. In a Windows DOS box
+start the program itself with `rcremote run`: it refuses (exit 3),
+`/WIN` reads on, and the finished window stays open until `rcremote
+kill` of the pid `run` printed. The packages come off D: with mtools,
+the VM off.
 
 ### 3.3 Running them in the VM
 

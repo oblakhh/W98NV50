@@ -765,6 +765,11 @@ physical memory (`pmemsave`), e.g. a VBE desktop before rcagent runs.
 For frames of a benchmark that belong together, pause the VM per sample
 (`hmp stop`, `memsave`, `hmp cont`).
 
+**A text screen** (the startup menu, plain DOS, a DOS program): `tools/vm/vgatext.py`
+reads the VGA text memory at 0xB8000 through the monitor, which QEMU
+forwards to the passed-through card, and waits for a text or a DOS
+prompt (testing.md 3.2.18).
+
 **A webcam** (`tools/vm/camshot.sh OUT.jpg [skip]`, `CAM=/dev/videoN`)
 photographs the monitor. It sets its controls every time, since a
 webcam can forget them at a USB reset, and skips 60 frames (about 2 s)

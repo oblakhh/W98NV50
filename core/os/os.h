@@ -31,10 +31,11 @@ int  os_device_open(void);
 void os_device_close(void);
 /* Linux only (linux_vfio.c): the device for the card-information report
  * (nv50tool report, tools/cardinfo): opened without the bus-master enable,
- * BARs mapped for reading only and config writes refused, unless
- * `writable` (the report's writing switches). The device's PCI address
- * (domain:bus:dev.fn), NULL on failure. */
-const char *os_device_open_report(nv_bool writable);
+ * BARs mapped for reading only unless `bar_writes` (the report's writing
+ * switches), config writes refused unless `cfg_writes` (those and the PROM
+ * read's config 0x50). The device's PCI address (domain:bus:dev.fn), NULL
+ * on failure. */
+const char *os_device_open_report(nv_bool bar_writes, nv_bool cfg_writes);
 
 /* Maps a BAR (whole or prefix). size 0 = whole BAR. */
 int  os_bar_map(enum os_bar bar, u64 size, struct os_bar_map *out);

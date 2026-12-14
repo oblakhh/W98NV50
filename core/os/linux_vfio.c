@@ -42,9 +42,10 @@ struct vfio_state {
     void *irq_ctx;
     /* DMA iova allocator: bump pointer in a window the core never uses for VRAM */
     u64   iova_next;
-    /* os_device_open_report: no bus-master enable; without `writable` the
-     * BARs are mapped for reading only and config writes are refused */
-    int   report, writable;
+    /* os_device_open_report: no bus-master enable; without `bar_wr` the
+     * BARs are mapped for reading only, without `cfg_wr` config writes are
+     * refused */
+    int   report, bar_wr, cfg_wr;
 };
 
 static struct vfio_state vs;
@@ -129,11 +130,12 @@ int os_device_open(void)
     return device_open();
 }
 
-const char *os_device_open_report(nv_bool writable)
+const char *os_device_open_report(nv_bool bar_writes, nv_bool cfg_writes)
 {
     vs_reset();
     vs.report = 1;
-    vs.writable = writable ? 1 : 0;
+    vs.bar_wr = bar_writes ? 1 : 0;
+    vs.cfg_wr = cfg_writes ? 1 : 0;
     return device_open() ? NULL : vs.bdf;
 }
 
@@ -232,7 +234,7 @@ int os_bar_map(enum os_bar bar, u64 size, struct os_bar_map *out)
         return -1;
     }
     if (size == 0 || size > vs.bar[i].size) size = vs.bar[i].size;
-    int prot = (vs.report && !vs.writable) ? PROT_READ : PROT_READ | PROT_WRITE;
+    int prot = (vs.report && !vs.bar_wr) ? PROT_READ : PROT_READ | PROT_WRITE;
     void *p = mmap(NULL, size, prot, MAP_SHARED, vs.device, vs.bar[i].offset);
     if (p == MAP_FAILED) { os_err("vfio: mmap BAR%d: %s", i, strerror(errno)); return -1; }
 
@@ -263,7 +265,7 @@ u32 os_pci_read32(u32 offset)
 
 void os_pci_write32(u32 offset, u32 value)
 {
-    if (vs.report && !vs.writable) {
+    if (vs.report && !vs.cfg_wr) {
         os_err("vfio: config write @%x refused: the device is open for reading only", offset);
         return;
     }

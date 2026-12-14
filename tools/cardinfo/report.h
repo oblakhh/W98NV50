@@ -40,14 +40,20 @@
  * names it. A change that a parser of the files would notice bumps it. */
 #define CI_FORMAT           1u
 
-/* The writing switches (tools/cardinfo/README.md "The switches"). Without
- * any the report only reads. */
+/* The switches (tools/cardinfo/README.md "The switches"). Without any the
+ * report reads the card and writes one thing only: when the POST left the
+ * ROM shadow on (config 0x50 bit 0), it clears the bit for the PROM read,
+ * puts the old value back and reads it back, as nouveau does at every
+ * start. /NOPROM leaves that out: then nothing at all is written. The
+ * five writing switches each write more and put the old values back. */
 #define CI_SW_FUSE          0x01u   /* /FUSE: the fuses 0x21000-0x21fff, 0x1084 bit 11 set around the read */
 #define CI_SW_BARSIZE       0x02u   /* /BARSIZE: all ones into each BAR with the decode off, restored */
 #define CI_SW_DACSENSE      0x04u   /* /DACSENSE: nouveau's DAC load detection on each DAC no head owns */
 #define CI_SW_I2C           0x08u   /* /I2C: nouveau's monitoring-chip addresses on each bit-banged I2C port */
 #define CI_SW_EDID          0x10u   /* /EDID: each output's EDID over its I2C port */
-#define CI_SW_ALL           0x1fu   /* /DEEP: all of them */
+#define CI_SW_ALL           0x1fu   /* /DEEP: the five writing switches */
+#define CI_SW_NOPROM        0x20u   /* /NOPROM: no PROM read while the ROM shadow is on: strictly read-only */
+/* /PROM is accepted and sets nothing: the PROM read is the default */
 
 /* "/FUSE", "-fuse", "--fuse" (any case) and the others: 1 and its bit
  * ORed into *sw, 0 for an argument that is no switch */
@@ -68,7 +74,7 @@ struct ci_backend {
     struct ci_time time;        /* now, for the report and the ZIP's dates; year 0 unknown */
     u32 bus, dev, fn;           /* the card's PCI address (domain 0) */
     /* a vendor driver runs on the card while the report is made (a Windows
-     * program): PROM is not read (section 3.3) */
+     * program): PROM is not read and config 0x50 not written (section 3.3) */
     nv_bool driver_running;
     /* the VBE linear framebuffer's PhysBasePtr the BIOS reports (4F01h),
      * 0 when unknown */
@@ -95,7 +101,10 @@ struct ci_backend {
     int  (*bar_size)(void *ctx, u32 index, u64 *size);
     /* optional, needed by /DACSENSE, /I2C and /EDID */
     void (*sleep_us)(void *ctx, u32 us);
-    /* optional: the writers, used only by the switches */
+    /* optional: the writers. wr32 only the writing switches use; pci_wr32
+     * also the PROM read (config 0x50), so a backend gives it unless the
+     * run is /NOPROM alone; without it the ROM shadow stays on and PROM
+     * is not read */
     void (*wr32)(void *ctx, u32 off, u32 v);
     int  (*pci_wr32)(void *ctx, u32 off, u32 v);   /* the card's configuration space */
 
@@ -110,12 +119,17 @@ struct ci_backend {
 struct ci_result {
     u32 reads;          /* BAR0 reads made */
     u32 refused;        /* reads the section 3.3 guard refused (0 unless the code is wrong) */
-    u32 writes;         /* BAR0 and configuration writes made (0 without switches) */
+    u32 writes;         /* BAR0 and configuration writes made (0 with /NOPROM alone) */
     u32 files;          /* files handed to the sink */
     u32 boot0, chipset;
     nv_bool stopped;    /* BOOT0 0, ffffffff or outside the NV50 family: no register past it read */
     nv_bool prom, c0000;    /* the images in the package */
     int sink_error;     /* a file the sink refused */
+    /* config 0x50 read back after the PROM read put it back differs from
+     * what it was: REPORT.TXT says so at its top, the backend on its last
+     * screen. cfg50_was and cfg50_now are set whenever the bit was cleared */
+    nv_bool cfg50_cleared, cfg50_differs;
+    u32 cfg50_was, cfg50_now;
 };
 
 /* The VBIOS's tables (DCB outputs, connectors, I2C ports, GPIO, external

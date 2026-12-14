@@ -19,7 +19,7 @@ the families are used together is in
 | [`vm/`](vm/README.md) | host setup, card switching, the Windows 98 VM: start, drive, deploy, test loop, screen capture | Linux | the card, the VM, and optionally a capture device, a webcam, rcagent |
 | [`capture/`](capture/README.md) | judging capture frames: glitch watching, image diff | Linux | optional: a capture device and capd |
 | [`win98/`](win98/README.md) | the guest test programs, `nvlog`, `nvset`, probes and helpers | Windows 98 (the VM or a PC) | `make win98` |
-| [`dos/`](dos/README.md) | DOS programs: the PCI bus, VGA and VBE modes, a DOS game's timing and flips | DOS, a DOS box | Open Watcom to build, a PC or the VM to run |
+| [`dos/`](dos/README.md) | DOS programs: the PCI bus, VGA and VBE modes, a DOS game's timing and flips, the card-information package (`NV50INFO`) | DOS, a DOS box | Open Watcom to build, a PC or the VM to run |
 | [`remote/`](remote/README.md) | the shim for rcagent's client, `winupdate.sh` | Linux | the rcagent repository, a PC or VM running the agent |
 
 **Optional parts.** The tools that need hardware beyond the card are

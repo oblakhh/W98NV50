@@ -199,14 +199,15 @@ decoded table, so a person can read it without our tools.
 
 | Source | Access | Plain DOS, no driver | A vendor driver running | Linux |
 | --- | --- | --- | --- | --- |
-| PROM, BAR0 0x300000 | read while config 0x50 bit 0 is clear. With it set PROM reads garbage (envytools `docs/hw/bus/bars.rst` "BAR6: PCI ROM aperture") and nouveau clears it, a config write it restores | the default. Our G92s read PROM so after the POST ([../hw/basics.md](../hw/basics.md) "Image") | no | `resource0` with no driver bound |
+| PROM, BAR0 0x300000 | read while config 0x50 bit 0 is clear. With it set PROM reads garbage (envytools `docs/hw/bus/bars.rst` "BAR6: PCI ROM aperture") and nouveau clears it, a config write it restores | yes: the POST sets the bit ([../hw/basics.md](../hw/basics.md) "Image"), the report clears it for the read and puts it back, `/NOPROM` leaves that out | no | `resource0` with no driver bound |
 | PRAMIN copy, ROM_WINDOW 0x619f04 then 0x1700 moved there (`bios/shadowramin.c`) | one write to 0x1700, restored | behind a switch | never: 0x1700 is the driver's | no |
 | PCI ROM BAR, config 0x30 | a config write and a free address | no | no | sysfs `rom`, the kernel does it |
 | The copy at C0000h | system memory, no card access | when the card is the primary VGA | yes | sysfs `rom` returns it for the boot VGA device |
 
-The DOS tool saves PROM and, on the primary VGA card, the C0000h copy,
-each with its size from the image chain (at most 128 KiB). The host
-compares them. nouveau's debugfs `vbios.rom` is a fifth source when
+The DOS tool saves PROM and, on the primary VGA card, the
+C0000h copy, each with its size from the image chain (at most 128 KiB).
+The host compares them. The C0000h copy is the runtime image: its
+tables serve, its init scripts do not. nouveau's debugfs `vbios.rom` is a fifth source when
 nouveau is bound.
 
 ### 3.3 Never read
@@ -232,7 +233,7 @@ nouveau is bound.
 | Builds on | Open Watcom and DOS/32A, as `tools/dos/lfbtest`. The portable core compiles with Watcom | MinGW | gcc, static |
 | Effort | 2-4 agent days with the shared report code | 3-5 days, more with a kernel helper | 1 day on top of (a)'s report code |
 | Test here | the VM booted into DOS with the 8800 GT, the test PC with the GTS 250 | nothing: no XP machine | the host's 8800 GT, under nouveau and unbound |
-| Risk | reads only, a whitelist | the driver's state, racing its accesses | Secure Boot's lockdown refuses `resource0` |
+| Risk | reads a whitelist, and clears the ROM shadow for the PROM read and puts it back | the driver's state, racing its accesses | Secure Boot's lockdown refuses `resource0` |
 
 **Recommendation: the lead's order holds, with three refinements.**
 
@@ -350,9 +351,39 @@ without Windows 98 support), two-GPU boards until one GPU works.
   810 / 499.5 MHz, the ADT7473 at 0x2e, THERM_EVENT_DETECT on GPIO 9.
   Taken once after a Windows VM session (state "a driver has run:
   PGRAPH is on, a BAR channel") and once after `nv50tool post
-  --force`. `test_cardinfo` counts zero writes and no read of section
-  3.3 without the switches, in `make test` and built with Open Watcom
-  in `make watcom-check`.
+  --force`. `test_cardinfo` counts the writes (none with the ROM
+  shadow clear or with `/NOPROM`, the PROM read's two with it set) and
+  no read of section 3.3, in `make test` and built with Open Watcom in
+  `make watcom-check`.
+- T2: `NV50INFO.EXE` (`tools/dos/nv50info/`), the DOS backend. Its
+  FreeDOS self-test in QEMU passes (no card: QEMU's VGA with `/ANY`,
+  the exit codes, the ZIP read back, `check`'s "out of scope"). In the
+  VM booted to "Command prompt only" with the 8800 GT (2026-12-14):
+  the POST leaves config 0x50 bit 0 set, and a read-only package has
+  the C0000h copy alone, which is the runtime image
+  ([../hw/basics.md](../hw/basics.md) "Image"). So the default clears
+  the bit for the PROM read and puts it back: `NV50INFO /Q` made 52324
+  reads, 0 refused, 2 writes, 0x50 read `00000001` before and after,
+  and PROM.ROM is equal to the VFIO package's and the archived image
+  byte for byte (SHA-256 `44f123bd...`). `NV50INFO /NOPROM /Q` right
+  after made 19556 reads and 0 writes, found the bit set again and
+  kept the C0000h copy alone. REGS.TXT against
+  the VFIO reference: the same 19554 registers, the unit mask, VRAM,
+  PFB, the strap and PMC_ENABLE equal. 3874 differ: 3865 in PDISPLAY
+  (the VBIOS's text mode against the display after `post --force`),
+  0x1700, 0x4080, 0xe800, 0xe804, PTHERM 0x20044 and 0x20444 (the x86
+  POST against `post --force`), and the latches 0x9088, 0xe104 and
+  0x20008. The state reads "after POST, but a driver ran before": no
+  POST clears 0x1704. `check` reads "supported as is" on both, on the
+  `/NOPROM` package with a note that asks for a run without it. In a
+  Windows DOS box it
+  refuses with exit 3, with `/WIN` it reads the driver's state (PGRAPH
+  on, BAR1 and BAR3 in VM mode).
+- T5: CONTRIBUTING.md "Add a graphics card" goes through the package
+  and the verdicts, the issue template asks for `NV50INFO.ZIP`, and
+  `make baremetal` puts NV50INFO into the kit's `CARDINFO\` with a
+  `README.TXT` for the card's owner and zips that folder alone as
+  `NV50INFO-<version>.zip`, which CI keeps and a release publishes.
 - T3, on the 8800 GT: `check` on its package reads "supported as is",
   the image checks in the sanitizer build. The same package with the
   9800 GT's ID 0614 and mask `f30f00bf` reads "needs a context program

@@ -83,6 +83,19 @@ and the values of their tables are in the card files.
   listing of the init scripts from the ROM at test time
   (`tools/gen/nvbios_fixture.py`), and the always-on comparison runs on
   a synthetic ROM (`core/tests/bios/synthetic-scripts.txt`).
+- **The POST sets the ROM shadow.** After the VBIOS's POST in the VM,
+  config 0x50 bit 0 is set (the ROM window 0x619f04 reads `001ffe09`
+  on the 8800 GT), and under the driver too. PROM then reads garbage
+  until the bit is cleared, as nouveau's `nvkm_pci_rom_shadow` does and
+  the driver's own PROM reads do. Over VFIO on the host it reads clear.
+  The card-information report clears it for its PROM read too, puts it
+  back and reads it back: in plain DOS the 8800 GT's reads `00000001`
+  before and after (2026-12-14).
+- **The copy at C0000h is the runtime image, not the image.** The 8800
+  GT's is 52736 of PROM's 58880 bytes, and 5332 of them differ, from
+  0xb591 on: the POST code and data are reused. Its DCB, I2C and GPIO
+  tables are intact, its init scripts and its performance table are not
+  (2026-12-14).
 - **An option ROM file handed to a VM must be the installed card's.**
   SeaBIOS runs it, so another board's file runs that board's init
   scripts and memory setup on this card. Without a file SeaBIOS runs
@@ -310,8 +323,9 @@ fan controller").
 
 ## Adding a card: what to read off it
 
-The 8800 GT shows the way ([8800gt.md](8800gt.md)). With the card on
-vfio-pci, `nv50tool report` reads points 1 to 6 in one go and
+The 8800 GT shows the way ([8800gt.md](8800gt.md)). `NV50INFO` in
+plain DOS, or `nv50tool report` with the card on vfio-pci, reads points
+1 to 6 in one go and
 `tools/cardinfo/check` says what the driver needs for the card
 ([tools/cardinfo/README.md](../../tools/cardinfo/README.md)). Read and
 record in a new `docs/hw/<card>.md`:

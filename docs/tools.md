@@ -44,7 +44,8 @@ compared by building each in its own git worktree and deploying it with
 `DEPLOY_OUT=<worktree>/install/out` in turn (testing.md 4.3).
 
 **Looking into a running or hung guest**: the QEMU monitor
-(environment.md 5.15), `fbdump.py` (a surface from VRAM, exactly),
+(environment.md 5.15), `vgatext.py` (the VGA text screen, the startup
+menu and plain DOS too), `fbdump.py` (a surface from VRAM, exactly),
 `vbetrace.py` (QEMU's trace of the card's trapped accesses with the
 guest's log lines in it, environment.md 5.22),
 `eipsample.py` (a sampling profile of the guest's EIP by module and,
@@ -88,12 +89,15 @@ every hardware change is diffed against (rule 5). `nvapeek2dump.py` and
 
 ## A card we do not have
 
-`nv50tool report` writes the card-information package: what the driver
-needs to know of a graphics card, read without a single write. Someone
-with a card we do not have sends us the package, and
-`tools/cardinfo/check` says what W98NV50 needs for it: nothing, its PCI
-ID, a context program, porting work, or that the card is out of scope.
-The package, its switches and the steps of `check` are in
+`NV50INFO.EXE` (plain DOS, `tools/dos/nv50info`) and `nv50tool report`
+(Linux, the card on vfio-pci) write the card-information package: what
+the driver needs to know of a graphics card. It reads the card and
+writes only to read the VBIOS chip (the ROM shadow, put back) and for a
+switch that asks for it. Someone with a card we do not have runs
+NV50INFO and sends us the package, and `tools/cardinfo/check` says what
+W98NV50 needs for it: nothing, its PCI ID, a context program, porting
+work, or that the card is out of scope. The package, its switches and
+the steps of `check` are in
 [tools/cardinfo/README.md](../tools/cardinfo/README.md).
 `nv50tool dcb`, `clocks` and `bios-trace` read an image file without a
 card (`--rom`).
@@ -151,10 +155,13 @@ full-screen DOS box:
 - `VBEPACE`: what a DOS game's timer and page flips meet, measured
   inside the program. With `tools/capture/capwatch.py` on the capture
   stream it counts frames shown from a wrong start.
+- `NV50INFO`: the card-information package, for the owner of a card we
+  do not have (the section above).
 
-They are in the bare-metal kit's `BENCH\` and write `C:\<NAME>.LOG`. In
-the VM their step lines reach `$DEBUGCON` through port 0xE9. The
-mini-VDD's switches they exercise are in testing.md 2.3.
+They are in the bare-metal kit's `BENCH\` and write `C:\<NAME>.LOG`,
+NV50INFO is in `CARDINFO\` and writes its package. In the VM their step
+lines reach `$DEBUGCON` through port 0xE9. The mini-VDD's switches they
+exercise are in testing.md 2.3.
 
 ## The screen
 

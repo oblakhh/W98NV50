@@ -10,8 +10,9 @@
  *
  * Every register read goes through rd(), whose guard refuses the ranges
  * of the plan's section 3.3; every write through wr() or cfg_wr(), which
- * only the switches call. The decoding reads nothing more: it works on
- * the values the walk recorded.
+ * only the switches call and, for config 0x50 around the PROM read,
+ * images(). The decoding reads nothing more: it works on the values the
+ * walk recorded.
  */
 #include "report.h"
 #include "pkg.h"
@@ -462,15 +463,15 @@ static void barsize(struct ci *c)
 
 /* ---------------------------------------------------------------- the images */
 
-static u8 *read_prom(struct ci *c, u32 *len)
+/* PROM into buf (PROM_MAX bytes): at most PROM_MAX / 4 register reads,
+ * nothing else, then the length of the image chain; 4 when PROM does not
+ * start with 55 aa */
+static u32 read_prom(struct ci *c, u8 *buf)
 {
-    u8 *buf;
     u32 i, size = PROM_MAX;
     struct nv50_bios t;
     struct nv50_bios_image im;
     int idx;
-    buf = (u8 *)malloc(PROM_MAX);
-    if (!buf) { c->oom = 1; return NULL; }
     c->prom_on = NV_TRUE;
     for (i = 0; i < PROM_MAX; i += 4u) {
         u32 w = rd(c, NV_PROM + i);
@@ -478,7 +479,7 @@ static u8 *read_prom(struct ci *c, u32 *len)
         if (i == 0 && (buf[0] != 0x55 || buf[1] != 0xaa)) { size = 4; break; }
     }
     c->prom_on = NV_FALSE;
-    if (size == 4) { *len = 4; return buf; }
+    if (size == 4) return 4;
     /* the image chain's total (bios/shadow.c), as nv50_bios_parse sizes it */
     os_memset(&t, 0, sizeof t);
     t.data = buf;
@@ -490,34 +491,58 @@ static u8 *read_prom(struct ci *c, u32 *len)
     }
     if (!size || size > PROM_MAX) size = buf[2] ? (u32)buf[2] * 512u : PROM_MAX;
     if (size > PROM_MAX) size = PROM_MAX;
-    *len = size;
-    return buf;
+    return size;
 }
 
 static void images(struct ci *c)
 {
     u32 shadow = c->cfg_ok ? (c->cfg[0x50] & 1u) : 1u;
-    /* PROM: config 0x50 bit 0 clear, no vendor driver running (section 3.2) */
+    struct ci_result *res = c->res;
+    /* PROM: config 0x50 bit 0 clear, no vendor driver running (section 3.2).
+     * The VBIOS's POST sets the bit (the VM's SeaBIOS run, a PC's BIOS):
+     * the report clears it for the read, puts the old value back and reads
+     * it back, as nouveau's nvkm_pci_rom_shadow around
+     * nvbios_prom_init/fini (pci/base.c). The buffer comes first: between
+     * the clear and the restore lies only read_prom's bounded loop of
+     * reads. /NOPROM leaves the clear out. */
     if (c->stopped) c->prom_why = "BOOT0 stopped the walk";
     else if (!c->cfg_ok) c->prom_why = "the configuration space (0x50) was not readable";
-    else if (shadow) c->prom_why = "the ROM shadow is on (config 0x50 bit 0): PROM would read garbage";
     else if (c->be->driver_running) c->prom_why = "a vendor driver runs on the card";
+    else if (shadow && (c->sw & CI_SW_NOPROM))
+        c->prom_why = "the ROM shadow is on (config 0x50 bit 0) and /NOPROM leaves the read out";
+    else if (shadow && !c->be->pci_wr32)
+        c->prom_why = "the ROM shadow is on (config 0x50 bit 0) and the backend has no configuration writer";
+    else if ((c->prom = (u8 *)malloc(PROM_MAX)) == NULL)
+        c->oom = 1;
     else {
-        c->prom = read_prom(c, &c->prom_len);
-        if (c->prom && c->prom_len <= 4u) c->prom_why = "PROM does not start with 55 aa";
+        u32 old = cfg32(c->cfg, 0x50);
+        if (shadow) cfg_wr(c, 0x50, old & ~1u);
+        c->prom_len = read_prom(c, c->prom);
+        if (shadow) {
+            cfg_wr(c, 0x50, old);
+            res->cfg50_cleared = NV_TRUE;
+            res->cfg50_was = old;
+            res->cfg50_now = cfg_rd32(c, 0x50);
+            res->cfg50_differs = res->cfg50_now != old;
+        }
+        if (c->prom_len <= 4u) c->prom_why = "PROM does not start with 55 aa";
     }
     /* the copy at C0000h: system memory, only on the primary VGA card */
     if (!c->be->sysmem_rd) c->c0_why = "the backend cannot read system memory";
     else if (!c->primary) c->c0_why = "the card is not the primary VGA";
     else {
-        u8 hdr[0x200];
+        u8 hdr[0x200], pcir[8];
         if (c->be->sysmem_rd(c->be->ctx, C0000_BASE, hdr, sizeof hdr) || hdr[0] != 0x55 || hdr[1] != 0xaa) {
             c->c0_why = "no 55 aa at C0000h";
         } else {
             u32 n = hdr[2] ? (u32)hdr[2] * 512u : 0x10000u, p = cfg16(hdr, 0x18);
             if (n > PROM_MAX) n = PROM_MAX;
-            if (p + 8u > sizeof hdr || memcmp(&hdr[p], "PCIR", 4) != 0 ||
-                cfg16(hdr, p + 4) != cfg16(c->cfg, 0) || cfg16(hdr, p + 6) != cfg16(c->cfg, 2)) {
+            /* the PCIR structure, also past the first 512 bytes (SeaBIOS's VGA BIOS has it there) */
+            if (p + 8u <= sizeof hdr) memcpy(pcir, &hdr[p], 8);
+            else if (p + 8u > 0x10000u || c->be->sysmem_rd(c->be->ctx, C0000_BASE + p, pcir, 8)) memset(pcir, 0, 8);
+            if (memcmp(pcir, "PCIR", 4) != 0) {
+                c->c0_why = "the image at C0000h has no PCIR structure";
+            } else if (cfg16(pcir, 4) != cfg16(c->cfg, 0) || cfg16(pcir, 6) != cfg16(c->cfg, 2)) {
                 c->c0_why = "the image at C0000h is not this card's (its PCIR ID differs)";
             } else if ((c->c0 = (u8 *)malloc(n)) == NULL) {
                 c->oom = 1;
@@ -891,7 +916,12 @@ static void rep_head(struct ci *c)
     if (t->year) ci_printf(r, "Date: %04u-%02u-%02u %02u:%02u:%02u\n", t->year, t->month, t->day, t->hour, t->minute, t->second);
     else ci_puts(r, "Date: unknown\n");
     ci_printf(r, "Environment: %s\n", c->be->environment ? c->be->environment : "?");
-    ci_printf(r, "Switches: %s%s\n", ci_switch_names(c->sw, sw, sizeof sw), c->sw ? "" : " (strictly read-only)");
+    ci_printf(r, "Switches: %s%s\n", ci_switch_names(c->sw, sw, sizeof sw),
+              c->sw == CI_SW_NOPROM ? " (strictly read-only)" : "");
+    if (c->res->cfg50_differs)
+        ci_printf(r, "WARNING: CONFIG 0x50 NOT AS BEFORE: it was %08x, the PROM read cleared bit 0 and wrote %08x back, "
+                  "and it reads %08x. Restart the PC before you use the graphics card.\n",
+                  c->res->cfg50_was, c->res->cfg50_was, c->res->cfg50_now);
 }
 
 static void rep_pci(struct ci *c)
@@ -982,11 +1012,27 @@ static void rep_chip(struct ci *c)
     if (!posted) {
         ci_puts(r, " NOT POSTED (PTIMER stands still, PFB off or VRAM size 0): nothing has run the VBIOS's init scripts\n");
     } else {
-        if (c->pmc_enable & PMC_EN_PGRAPH) { ci_puts(r, " a driver has run: PGRAPH is on in PMC_ENABLE;"); drv = NV_TRUE; }
-        if (r0(c, 0x001708) & 0x80000000u) { ci_puts(r, " a driver has run: BAR1 in VM mode (0x1708);"); drv = NV_TRUE; }
-        if (r0(c, 0x00170c) & 0x80000000u) { ci_puts(r, " a driver has run: BAR3 in VM mode (0x170c);"); drv = NV_TRUE; }
-        if (r0(c, 0x001704)) { ci_puts(r, " a driver has run: a BAR channel (0x1704);"); drv = NV_TRUE; }
-        if (!drv) ci_puts(r, " after POST only (the VBIOS's state, what the driver meets)");
+        /* a driver's state now: PGRAPH on, BAR1 or BAR3 in VM mode. A BAR
+         * channel in 0x1704 alone outlives the driver: a POST does not clear
+         * it, nor does the VM's bus reset (docs/hw/basics.md "POST and reset
+         * behaviour"), so it says a driver ran, not that its state is here */
+        static const char *const what[] = { "PGRAPH is on in PMC_ENABLE", "BAR1 in VM mode (0x1708)",
+                                             "BAR3 in VM mode (0x170c)", "a BAR channel (0x1704)" };
+        nv_bool on[4];
+        on[0] = (c->pmc_enable & PMC_EN_PGRAPH) != 0;
+        on[1] = (r0(c, 0x001708) & 0x80000000u) != 0;
+        on[2] = (r0(c, 0x00170c) & 0x80000000u) != 0;
+        on[3] = r0(c, 0x001704) != 0;
+        if (on[0] || on[1] || on[2]) {
+            ci_puts(r, " a driver has run:");
+            for (i = 0; i < 4u; i++)
+                if (on[i]) { ci_printf(r, "%s %s", drv ? "," : "", what[i]); drv = NV_TRUE; }
+        } else if (on[3]) {
+            ci_puts(r, " after POST, but a driver ran before: 0x1704 keeps a BAR channel (PGRAPH is off, BAR1 and BAR3 "
+                    "are linear; neither a POST nor a VM's bus reset clears 0x1704)");
+        } else {
+            ci_puts(r, " after POST only (the VBIOS's state, what the driver meets)");
+        }
         ci_puts(r, "\n");
     }
     ci_printf(r, "PBUS 0x1700 %08x (PRAMIN window), 0x1704 %08x, 0x1708 %08x (BAR1 %s), 0x170c %08x (BAR3 %s)\n",
@@ -1156,7 +1202,10 @@ static void rep_vbios(struct ci *c)
     int i;
     sec(r, "VBIOS");
     if (c->prom && c->prom_len > 4u) ci_printf(r, "PROM: read, %u bytes by the image chain (PROM.ROM)\n", c->prom_len);
-    else ci_printf(r, "PROM: not read: %s\n", c->prom_why ? c->prom_why : "?");
+    else ci_printf(r, "PROM: not read: %s\n", c->prom_why ? c->prom_why : c->oom ? "out of memory" : "?");
+    if (c->res->cfg50_cleared)
+        ci_printf(r, "ROM shadow: config 0x50 was %08x, bit 0 cleared for the PROM read and %08x written back: %s %08x\n",
+                  c->res->cfg50_was, c->res->cfg50_was, c->res->cfg50_differs ? "BUT IT READS" : "reads", c->res->cfg50_now);
     if (c->c0) ci_printf(r, "C0000h: read, %u bytes (C0000.ROM)\n", c->c0_len);
     else ci_printf(r, "C0000h: not read: %s\n", c->c0_why ? c->c0_why : "?");
     if (c->prom && c->prom_len > 4u && c->c0) {
@@ -1372,7 +1421,7 @@ void ci_vbios_tables(const struct nv50_bios *b, struct ci_buf *out)
 
 static const struct { const char *name; u32 bit; } switches[] = {
     { "FUSE", CI_SW_FUSE }, { "BARSIZE", CI_SW_BARSIZE }, { "DACSENSE", CI_SW_DACSENSE },
-    { "I2C", CI_SW_I2C }, { "EDID", CI_SW_EDID }, { "DEEP", CI_SW_ALL },
+    { "I2C", CI_SW_I2C }, { "EDID", CI_SW_EDID }, { "NOPROM", CI_SW_NOPROM }, { "PROM", 0 }, { "DEEP", CI_SW_ALL },
 };
 
 static int upper_eq(const char *a, const char *b)

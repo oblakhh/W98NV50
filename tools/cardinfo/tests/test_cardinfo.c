@@ -10,9 +10,12 @@
  * Open Watcom build (make watcom-check runs it built with wcc386 for
  * Linux). Checked: every register read lies outside the ranges of
  * docs/plans/tesla.md section 3.3 and the guard refused none; without
- * switches nothing is written; PROM is not read with config 0x50 bit 0
- * set; a BOOT0 of 0 stops the walk after one read; /DEEP writes and puts
- * 0x1084 back; the decoded facts in REPORT.TXT.
+ * switches nothing is written while config 0x50 bit 0 (the ROM shadow) is
+ * clear; with it set the PROM read clears it and puts it back (two
+ * writes), and says so loudly when it does not read back; /NOPROM and a
+ * running driver write nothing; a BOOT0 of 0 stops the walk after one
+ * read; /DEEP writes and puts 0x1084 back; the decoded facts in
+ * REPORT.TXT.
  *
  * With CI_OUT=dir the package of the first run is written there
  * (tools/cardinfo/tests/test_check.py reads its ZIP back with Python's
@@ -39,6 +42,7 @@ static u8 cfg[256], bridge[64];
 static u32 nreads, nwrites, bad_reads, prom_reads, ptimer;
 static u32 last_bad;
 static nv_bool shadow_on;
+static nv_bool cfg50_stuck;                         /* bit 0 of config 0x50 cannot be set again */
 
 #if defined(NV50_OS_MMIO_FUNCS)
 static struct os_bar_map bar0;
@@ -153,6 +157,12 @@ static int be_pci_wr32(void *ctx, u32 off, u32 v)
     u32 bit = off == 0x30u ? 8u : (off / 4u) - 4u;
     (void)ctx;
     nwrites++;
+    if (off == 0x50u) {                             /* the ROM shadow: PROM reads garbage while bit 0 is set */
+        if (cfg50_stuck) v &= ~1u;
+        cfg[0x50] = (u8)v; cfg[0x51] = (u8)(v >> 8); cfg[0x52] = (u8)(v >> 16); cfg[0x53] = (u8)(v >> 24);
+        shadow_on = (v & 1u) != 0;
+        return 0;
+    }
     if (off < 0x10u || (off > 0x24u && off != 0x30u)) return 0;
     if (v == 0xffffffffu || v == 0xfffff800u) sizing |= 1u << bit;
     else sizing &= ~(1u << bit);
@@ -424,7 +434,8 @@ static void test_zip(void)
     ci_buf_free(&z);
 }
 
-/* the default run: no switches, nothing written, nothing forbidden read */
+/* the default run with the ROM shadow off (as over VFIO): no switches, the
+ * configuration writer there, nothing written, nothing forbidden read */
 static void test_report(void)
 {
     struct ci_backend be;
@@ -434,10 +445,11 @@ static void test_report(void)
     counts_reset();
     build_card(0x092880a2u, 0xc0110111u);
     backend(&be);
+    be.pci_wr32 = be_pci_wr32;
     CHECK(ci_report(&be, 0, &res) == 0);
     CHECK(res.refused == 0 && bad_reads == 0);
     if (bad_reads) fprintf(stderr, "test_cardinfo: a read of %06x, a range section 3.3 forbids\n", last_bad);
-    CHECK(res.writes == 0 && nwrites == 0);
+    CHECK(res.writes == 0 && nwrites == 0 && !res.cfg50_cleared && !res.cfg50_differs);
     CHECK(res.reads == nreads && nreads > 20000u);
     CHECK(res.prom && res.c0000 && prom_reads > 0);
     CHECK(res.files == 6 && nfiles == 6);           /* REPORT, REGS, PCI, PROM, C0000 and the ZIP */
@@ -446,7 +458,7 @@ static void test_report(void)
     CHECK(file("NV50INFO/C0000.ROM", NULL) != NULL);
     CHECK((z = file("NV50INFO.ZIP", &len)) != NULL && len > 2000u && le32(z) == 0x04034b50u);
     CHECK(has("NV50INFO report, format 1\n"));
-    CHECK(has("Switches: none (strictly read-only)"));
+    CHECK(has("Switches: none\n") && !has("ROM shadow: config 0x50") && !has("WARNING"));
     CHECK(has("Card: 01:00.0, ID 10de:0611 rev a2, class 030000, subsystem 10de:053c"));
     CHECK(has("In the driver's INF: yes"));
     CHECK(has("PCIe at 78: link up to x16 at 5 GT/s, now x16 at 2.5 GT/s"));
@@ -507,24 +519,82 @@ static void test_report(void)
     }
 }
 
-/* the shadow bit set: PROM is not read; a driver's state is flagged */
+/* the shadow bit set and a driver running (a Windows DOS box): PROM is
+ * not read, nothing written; the driver's state is flagged. /NOPROM: the
+ * same without the driver, strictly read-only */
 static void test_shadow_and_driver(void)
 {
     struct ci_backend be;
     struct ci_result res;
+    u32 sw = 0;
     counts_reset();
     build_card(0x092880a2u, 0xdff3d113u);
     card_set(0x001708, 0x80000422u);
     backend(&be);
+    be.pci_wr32 = be_pci_wr32;
+    be.driver_running = NV_TRUE;
     cfg[0x50] = 1;
     shadow_on = NV_TRUE;
     CHECK(ci_report(&be, 0, &res) == 0);
     CHECK(prom_reads == 0 && !res.prom && bad_reads == 0 && res.refused == 0);
+    CHECK(res.writes == 0 && nwrites == 0 && cfg[0x50] == 1 && !res.cfg50_cleared);
     CHECK(res.c0000);                               /* the image still comes from C0000h */
-    CHECK(has("PROM: not read: the ROM shadow is on"));
+    CHECK(has("PROM: not read: a vendor driver runs on the card"));
     CHECK(has("Decoded from the copy at C0000h"));
-    CHECK(has("a driver has run: PGRAPH is on in PMC_ENABLE"));
-    CHECK(has("a driver has run: BAR1 in VM mode (0x1708)"));
+    CHECK(has("State: a driver has run: PGRAPH is on in PMC_ENABLE, BAR1 in VM mode (0x1708)\n"));
+    counts_reset();
+    backend(&be);
+    be.pci_wr32 = be_pci_wr32;
+    CHECK(ci_parse_switch("/noprom", &sw) && sw == CI_SW_NOPROM);
+    CHECK(ci_report(&be, sw, &res) == 0);
+    CHECK(prom_reads == 0 && !res.prom && res.c0000 && res.writes == 0 && nwrites == 0 && cfg[0x50] == 1);
+    CHECK(has("Switches: /NOPROM (strictly read-only)\n"));
+    CHECK(has("PROM: not read: the ROM shadow is on (config 0x50 bit 0) and /NOPROM leaves the read out"));
+    cfg[0x50] = 0;
+    shadow_on = NV_FALSE;
+}
+
+/* the default with the shadow bit set (plain DOS after the POST): it is
+ * cleared around the PROM read, put back and read back, exactly two
+ * writes; /PROM is accepted and changes nothing. A BAR channel alone in
+ * 0x1704 is a driver that ran before, not its state */
+static void test_prom(void)
+{
+    struct ci_backend be;
+    struct ci_result res;
+    u32 sw = 0;
+    counts_reset();
+    build_card(0x092880a2u, 0xc0110111u);
+    card_set(0x001704, 0x4001fee0u);
+    backend(&be);
+    be.pci_wr32 = be_pci_wr32;
+    cfg[0x50] = 1;
+    shadow_on = NV_TRUE;
+    CHECK(ci_parse_switch("/PROM", &sw) && sw == 0);
+    CHECK(ci_report(&be, sw, &res) == 0);
+    CHECK(res.prom && prom_reads > 0 && bad_reads == 0 && res.refused == 0);
+    CHECK(res.writes == 2 && nwrites == 2 && cfg[0x50] == 1 && shadow_on);
+    CHECK(res.cfg50_cleared && !res.cfg50_differs && res.cfg50_was == 1u && res.cfg50_now == 1u);
+    CHECK(has("Switches: none\n") && !has("WARNING"));
+    CHECK(has("ROM shadow: config 0x50 was 00000001, bit 0 cleared for the PROM read and 00000001 written back: "
+              "reads 00000001\n"));
+    CHECK(has("PROM: read, "));
+    CHECK(has("State: after POST, but a driver ran before: 0x1704 keeps a BAR channel"));
+    /* the bit does not come back: loud at the top of REPORT.TXT */
+    counts_reset();
+    cfg50_stuck = NV_TRUE;
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(res.prom && res.writes == 2 && res.cfg50_differs && res.cfg50_was == 1u && res.cfg50_now == 0);
+    CHECK(has("WARNING: CONFIG 0x50 NOT AS BEFORE: it was 00000001"));
+    CHECK(has("written back: BUT IT READS 00000000\n"));
+    cfg50_stuck = NV_FALSE;
+    cfg[0x50] = 1;
+    shadow_on = NV_TRUE;
+    /* without the writer nothing is written and PROM not read */
+    counts_reset();
+    backend(&be);
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(!res.prom && prom_reads == 0 && res.writes == 0 && has("and the backend has no configuration writer"));
     cfg[0x50] = 0;
     shadow_on = NV_FALSE;
 }
@@ -600,6 +670,7 @@ int main(void)
     test_zip();
     test_report();
     test_shadow_and_driver();
+    test_prom();
     test_stop();
     test_deep();
     files_free();

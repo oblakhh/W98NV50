@@ -6,7 +6,10 @@ Windows, and in a full-screen DOS box under the driver. They are in the
 bare-metal kit's `BENCH\` (INSTALL.md sections 2 and 9, `PCISET` is built but not in the kit) and
 write their answers to the screen, to a log file on C: and, step by
 step, to port 0xE9 (QEMU's debugcon in the VM, so the last step before a
-crash is on the host). How they are used: [docs/tools.md](../../docs/tools.md).
+crash is on the host). `NV50INFO`, the card-information program for the
+owner of a card we do not have, is in the kit's `CARDINFO\` and writes
+its package instead of a log. How they are used:
+[docs/tools.md](../../docs/tools.md).
 
 Each directory's `build.sh` writes into `build/dos/<name>/` (Open Watcom
 at `/opt/watcom` or `$WATCOM`). `make baremetal` runs them.
@@ -17,6 +20,7 @@ at `/opt/watcom` or `$WATCOM`). `make baremetal` runs them.
 | `vgatest/` (`VGATEST.EXE`) | `VGATEST [seconds] [13]`: colour bars in mode 13h, then in VBE 0101h (640x480x256, banked through 4F05h), then the starting mode again. The INT 10h answers to the screen and `C:\VGATEST.LOG`. The drawing builds its far pointers per row: one build through Open Watcom's `-ox` trashed the DOS box's memory (2026-11-15, the compiler finding is written up in `issues/`) | 16-bit DOS |
 | `lfbtest/` (`LFBTEST.EXE`, `DOS32A.TXT`, `selftest.sh`) | `LFBTEST [seconds] [mode]`: VBE 4F00h/4F01h for a 640x480 mode with the linear framebuffer (32, else 24, else 8 bpp, or the hex `mode` given), the card's BAR1/BAR3 from the PCI BIOS (PhysBasePtr lies at BAR3 + 16 MiB on the GTS 250), 4F02h with bit 14, DPMI 0800h on PhysBasePtr, colour bars in a white frame through that mapping (8 bars: red, green, blue, yellow, cyan, magenta, grey, black, at 8 bpp VGATEST's 15), read back, held `seconds` (default 5), mode 3 again. The rest is below the table | 32-bit DOS, DOS/32A bound in |
 | `vbepace/` (`VBEPACE.EXE`, `DOS32A.TXT`, `selftest.sh`) | `VBEPACE [seconds] [phases] [mode]`: what a DOS game's timing and page flips meet, measured inside the DOS program with the time-stamp counter. The rest is below the table | 32-bit DOS, DOS/32A bound in |
+| `nv50info/` (`NV50INFO.EXE`, `DOS32A.TXT`, `selftest.sh`) | `NV50INFO [/DEV bb:dd.f] [/Q] [/WIN] [switches]`: the card-information package of [tools/cardinfo/README.md](../cardinfo/README.md) in plain DOS, the DOS backend of its report code. The rest is below the table | 32-bit DOS, DOS/32A bound in |
 
 **The rows in detail** (the rows above that say so):
 
@@ -41,6 +45,24 @@ at `/opt/watcom` or `$WATCOM`). `make baremetal` runs them.
   frames shown from a wrong start. The phases run in the order given
   (`vhtwnfp` runs the loops full screen). Report to the screen and
   `C:\VBEPACE.LOG`. Puts the PIT and INT 8 back
+- **`nv50info/` (`NV50INFO.EXE`, `DOS32A.TXT`, `selftest.sh`)**: finds
+  every NVIDIA display function through the PCI BIOS (or the one
+  `/DEV` names), maps BAR0 with DPMI 0800h, asks the VBE BIOS (4F00h,
+  4F01h on every mode, 4F03h) and writes `NV50INFO\` and `NV50INFO.ZIP`
+  beside itself, a second card's as `NV50INF2`, after a check for 2 MiB
+  free a card. Without a switch it reads the card and, as the POST
+  leaves the ROM shadow on, clears it for the PROM read and puts it
+  back (two configuration writes, read back after). `/NOPROM` leaves
+  that out: then it writes nothing, and the package has the C0000h copy
+  but no `PROM.ROM`. It refuses a
+  Windows DOS box with a sentence on how to reach MS-DOS mode (exit 3),
+  `/WIN` goes on for our tests, `/Q` never waits for a key, `/?` shows
+  the usage. Exit codes: 0 the package is written, 2 a wrong argument,
+  3 Windows, 4 no PCI BIOS or no card, 5 the disk, 6 DPMI or memory.
+  `/ANY` with `/DEV` reads a display function of any maker: the
+  self-test's QEMU VGA, whose BOOT0 stops the walk after one read.
+  In the VM: start it with the startup menu's "Command prompt only"
+  (`docs/testing.md` 3.2.18)
 
 **The 32-bit programs bind the DOS/32 Advanced DOS Extender** into the
 executable (`wcl386 -bt=dos -l=dos32a`: the extender is the stub, no
@@ -52,8 +74,11 @@ would need a fixed DPMI memory size on a PC with a lot of RAM
 (`docs/software.md` "Duke Nukem 3D in a full-screen DOS box"). The bound
 DOS/32A runs with the DOS box's defaults.
 
-**Self-tests.** `lfbtest/selftest.sh` and `vbepace/selftest.sh` run the
-program under FreeDOS in a throwaway QEMU with QEMU's own VGA (no card,
-no Windows VM): they test the program, not the numbers. LFBTEST's draws
-0142h (640x480x32) and 0101h, reads them back and refuses a bad mode
-(2026-11-15).
+**Self-tests.** `lfbtest/selftest.sh`, `vbepace/selftest.sh` and
+`nv50info/selftest.sh` run the program under FreeDOS in a throwaway
+QEMU with QEMU's own VGA (no card, no Windows VM): they test the
+program, not the numbers. LFBTEST's draws 0142h (640x480x32) and 0101h,
+reads them back and refuses a bad mode (2026-11-15). NV50INFO's ends
+with the exit codes 0 4 2 0 4 for `/?`, no card, a wrong argument,
+QEMU's VGA with `/ANY` and an empty `/DEV`, and `check` reads its ZIP
+as "out of scope: not an NVIDIA card (vendor 1234)" (2026-12-14).
