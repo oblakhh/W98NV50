@@ -510,7 +510,7 @@ static const struct gl_ext pending[] = {
      * Tournament 436's and Deus Ex 1.112fm's OpenGLDrv fault in their
      * start-up once they have logged "GL_EXTENSIONS : " and the string
      * (the reference VM, 2026-11-27: 1015 bytes fault, 984 and 978 run;
-     * docs/compat.md "The `GL_EXTENSIONS` bound of the Unreal engine"); no program here
+     * docs/software.md "The `GL_EXTENSIONS` bound of the Unreal engine"); no program here
      * asks for the IBM name */
     { "GL_IBM_texture_mirrored_repeat", "tex14/mirror", NULL, X_GL },
     { NULL, NULL, NULL, X_GL },
@@ -528,7 +528,7 @@ const GLubyte *gl_caps_string(GLenum name)
     case GL_RENDERER:
         /* the board by its PCI device ID (api.h NV50_BOARD_NAME); the GTS 250's
          * string is the one programs have matched since the first release
-         * ("geforce": docs/compat.md, Return to Castle Wolfenstein) */
+         * ("geforce": docs/software.md, Return to Castle Wolfenstein) */
         return (const GLubyte *)(NV50_BOARD_IS_8800GT(gl_scr.os.pci_id) ? W98NV50_NAME_STR " GeForce 8800 GT (NV92)"
                                                                          : W98NV50_NAME_STR " GeForce GTS 250 (NV92)");
     case GL_VERSION: return (const GLubyte *)(GL_CORE_STR " " GL_BUILD_ID);

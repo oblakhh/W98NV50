@@ -43,7 +43,7 @@
  *                               table, fan GPIO and external devices, the chip's identity, registers,
  *                               mode, limits, then fan speed and temperatures every 2 s for s seconds.
  *                               Read only, unless "vbios" asks for the VBIOS's own init script for the
- *                               chip to run first, alone (docs/hw/card.md "The 8800 GT's fan controller")
+ *                               chip to run first, alone (docs/hw/8800gt.md "The 8800 GT's fan controller")
  *   nv50tool i2c scan|read|write [pri|busN] ...  the bit-banged I2C ports: scan probes the addresses
  *                               nouveau's therm/ic.c probes (a one-byte read each), read ADDR REG [n]
  *                               and write ADDR REG VAL are SMBus byte transfers (7-bit ADDR, hex)
@@ -811,7 +811,7 @@ static void mhz(const char *name, u32 khz, nv_bool ok)
 }
 
 /* clocks measure: what the clock domains really run at, for a board whose
- * throughput does not fit its decoded clocks (docs/hw/card.md "The GeForce
+ * throughput does not fit its decoded clocks (docs/hw/8800gt.md "The GeForce
  * 8800 GT"). Each PCOUNTER domain's CTRL = 1, then its PRE_OP written twice
  * 0xffff a timed window apart latches CTR_CYCLES (envytools nva/nvatiming.c
  * time_pcounter_nv84; the domain names from envytools
@@ -819,7 +819,7 @@ static void mhz(const char *name, u32 khz, nv_bool ok)
  * its domain is not established: compare boards with the same command.
  * At idle core A, B and C count half of the core clock whether PTHERM's
  * divider acts or not: the divider shows only under load (BW_PCOUNTER=1
- * shader-gpu bw, docs/hw/card.md "The halved core clock"). */
+ * shader-gpu bw, docs/hw/8800gt.md "The halved core clock"). */
 static void clocks_measure(struct nv50_core *c)
 {
     static const char *const dom[8] = { "host", "core A", "core B", "shader", "memory", "core C", "vdec", "core D" };
@@ -848,7 +848,7 @@ static void clocks_measure(struct nv50_core *c)
  * CTRL_1 0x20004 and FSRM_CFG_5 0x20074 which input or threshold is armed
  * for it, 0xe1f4 the three inputs' polarity and state (GPIO lines 8, 9
  * and 12, envytools docs/hw/io/g80-gpio.rst). The GeForce 8800 GT's
- * VBIOS arms input 1 (docs/hw/card.md "The GeForce 8800 GT"). */
+ * VBIOS arms input 1 (docs/hw/8800gt.md "The GeForce 8800 GT"). */
 static void clocks_fsrm(struct nv50_core *c)
 {
     static const char *const divn[8] = { "none", "2", "4", "8", "16", "8", "16", "16" };
@@ -1497,7 +1497,7 @@ static int curs_prepare(struct nv50_core *c, struct nv50_disp_cursor *cur, u32 *
     if (!curs_name || !strcmp(curs_name, "none")) { free(img); return 0; }
     if (!strcmp(curs_name, "quad")) {
         if (curs_size != 32 && curs_size != 64) { fprintf(stderr, "disp-set: --curs-size takes 32 or 64\n"); free(img); return 2; }
-        curs_quad(img, curs_size);      /* --curs-size 32: a packed 32x32 image, the layout the card does not read (docs/hw/history.md M8) */
+        curs_quad(img, curs_size);      /* --curs-size 32: a packed 32x32 image, the layout the card does not read (docs/history/hardware-2026-12-13.md M8) */
         cur->size = curs_size;
         cur->comp = NV50_CURSOR_COMP_ALPHA;
     } else {

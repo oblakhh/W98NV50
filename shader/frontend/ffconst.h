@@ -46,7 +46,7 @@
  * pixel-centre setting the HAL folds that half pixel into the offset:
  * px = +1/W, py = -1/H (ndc y points up); otherwise px = py = 0.
  * Untransformed vertices need the same shift in the viewport transform.
- * docs/design.md "Token mapping", VIEWPORTINFO; implementation direction 12.
+ * shader/frontend/design.md, VIEWPORTINFO; implementation direction 12.
  */
 #define FFVS_C_SCREEN_SCALE     4
 #define FFVS_C_SCREEN_OFFSET    5

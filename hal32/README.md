@@ -132,5 +132,5 @@ is in `design.md` "PsDebug").
   `questions-settled.md`).
 - `docs/hw/2d.md`, `docs/hw/3d.md`, `docs/hw/display.md`: the card's
   facts the HAL relies on.
-- `docs/compat.md`: games and benchmarks on the driver.
+- `docs/software.md`: games and benchmarks on the driver.
 - `docs/open-points.md`, section "DirectDraw and Direct3D": what is open.

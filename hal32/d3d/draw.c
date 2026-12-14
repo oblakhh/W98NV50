@@ -602,7 +602,7 @@ static void bind_streams(const PROG *vp, const FVFINFO *v, const DWORD *stride, 
  * 2026-11-08 every upload re-emitted CB_DEF_SET and SET_PROGRAM_CB first,
  * and the draw still running read the next draw's constants: 3DMark2001's
  * Advanced Pixel Shader water (87 instructions, c0 read last) came out
- * multiplied by another draw's c0 in warp-sized blocks (docs/hw/history.md).
+ * multiplied by another draw's c0 in warp-sized blocks (docs/history/hardware-2026-12-13.md).
  *
  * Reads beyond a program's own constants: the backend's contract says
  * they return 0 (shader/backend/nv50/design.md section 1: the bound size's

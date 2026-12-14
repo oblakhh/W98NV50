@@ -589,7 +589,7 @@ static void results(void)
            "%u with dot3; %u crossbar sources under GL_COMBINE, %u of a unit that is off)\n", runs, units2, with4,
            shifted, dot3, xbar, d14);
     CHECK(runs > 25000 && with4 > 3000 && shifted > 5000 && dot3 > 5000 && xbar > 5000 && d14 > 1000);
-    /* Unreal Tournament's three environments (docs/compat.md): the
+    /* Unreal Tournament's three environments (docs/software.md): the
      * lightmap unit's modulate at twice, the "memorized" interpolation by
      * the previous alpha, and combine4's fog map (previous times one minus
      * the texture's alpha plus the texture) */

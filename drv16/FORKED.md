@@ -1,6 +1,6 @@
 # Files forked from vmdisp9x
 
-docs/design.md "Display driver": nv50.drv is forked from vmdisp9x's display
+docs/architecture.md section 4.1: nv50.drv is forked from vmdisp9x's display
 driver (JHRobotics/vmdisp9x @ 767761d, which builds on Michal Necasek's
 boxv9x). These files started as copies of the upstream files and are
 modified for W98NV50; the upstream copyright notices stay in them, and

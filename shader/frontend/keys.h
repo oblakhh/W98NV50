@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * keys.h - fixed-function shader keys (docs/design.md "Fixed-function keys")
+ * keys.h - fixed-function shader keys (shader/frontend/design.md)
  * and the D3D state block the HAL's DP2 shadow fills to produce them.
  *
  * Keys are hashed and compared byte for byte by the program cache, so:

@@ -87,7 +87,7 @@ int main(void)
     }
     /* a refused value or state is named too: the arguments the rule
      * refused, the stack and its depth, a call between glBegin and glEnd
-     * (what the demos' first runs logged without: docs/compat.md) */
+     * (what the demos' first runs logged without: docs/software.md) */
     {
         u32 lines = F.lines;
         ((gl_pfn_LockArraysEXT)gl_ext_table[GL_X_LockArraysEXT])(0, 0);

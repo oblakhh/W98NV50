@@ -1,18 +1,17 @@
 # W98NV50 release notes
 
-W98NV50 is a Windows 98 driver for the GeForce GTS 250. Below you find
-what each release brings, what it was tested with and what was known
-not to work, newest first. In the kit this file is `RELNOTES.TXT`. To
-install, follow `INSTALL.TXT` (`INSTALL.md`). The settings,
-troubleshooting and today's known limits are in `README.TXT`
-(`README.md`).
+W98NV50 is a Windows 98 driver for GeForce 8 and 9 series cards. Below
+you find what each release brings, what it was tested with and what
+was known not to work, newest first. To install, follow `INSTALL.md`.
+The settings are in `SETTINGS.md`, the tested games in `GAMES.md`, and
+troubleshooting and today's known limits in `TROUBLESHOOTING.md`.
 
 ## W98NV50 0.10.0 (2026-12-12)
 
 The first public release, a beta. It runs the Windows desktop, DirectX
 games up to DirectX 8.1, OpenGL games up to OpenGL 1.4 and DOS games on
 the GeForce GTS 250, with antialiasing, anisotropic filtering and the
-driver's own page in Display Properties.
+driver's own GeForce tab in Display Properties.
 
 ### What it does
 
@@ -23,7 +22,7 @@ driver's own page in Display Properties.
 - **Two screens** on the card's two DVI-I ports, analog or digital (a
   DVI-to-VGA adapter works for an analog monitor). The second screen
   can show the same picture (clone mode). A screen you plug in while
-  Windows runs is found when you open the GeForce page, and a screen
+  Windows runs is found when you open the GeForce tab, and a screen
   with EDID that you pull leaves the list after two rescans. A digital
   flat panel runs at its native resolution, and smaller modes are
   centred, stretched, or stretched keeping the aspect ratio.
@@ -48,22 +47,22 @@ driver's own page in Display Properties.
   that ship compressed textures, like the Unreal Tournament 2003 demo,
   load them as they are, and the driver compresses textures for games
   that ask it to.
-- **Antialiasing (FSAA)** 2x, 4x and 8x, forced from the GeForce page
+- **Antialiasing (FSAA)** 2x, 4x and 8x, forced from the GeForce tab
   for Direct3D and OpenGL games and offered to DirectX 8 games that ask
   for it. An OpenGL game can also pick a pixel format with 2x, 4x or 8x
   antialiasing by itself: Soldier of Fortune II does it with
   `r_ext_multisample 4` in its console. The game's own choice wins over
-  FSAA forced on the page. **Anisotropic filtering** goes up to 16x.
+  FSAA forced on the tab. **Anisotropic filtering** goes up to 16x.
 - **Transparency antialiasing.** FSAA smooths the edges of polygons but
   leaves the cutouts inside textures jagged: leaves, fences, palm fronds
-  and wire. Tick "Transparency antialiasing" on the GeForce page, under
+  and wire. Tick "Transparency antialiasing" on the GeForce tab, under
   the FSAA box, or type `NVSET taa on`, and their edges get smoothed
   too, in Direct3D and in OpenGL. It works with 4x and 8x FSAA, forced
-  on the page or chosen by the game. It is off until you tick it.
+  on the tab or chosen by the game. It is off until you tick it.
 - **Vsync in OpenGL**: a picture that just missed the screen's vertical
   blank goes out at once instead of a whole refresh later. The price is
   that the top sixteenth of the screen can tear for one refresh.
-- **The GeForce page** in Display Properties > Settings > Advanced: the
+- **The GeForce tab** in Display Properties > Settings > Advanced: the
   primary port, the second screen, flat-panel scaling, "Identify
   ports", vsync, a frame limit, anisotropic filtering, antialiasing,
   transparency antialiasing, the fan, and an About box with the
@@ -84,7 +83,7 @@ driver's own page in Display Properties.
   start, the driver puts its last good mode back once at the next
   start, and `NVLOG` tells you why the start failed, at the top of
   `C:\NVLOG.TXT`, even in a boot where the driver did not run
-  (`INSTALL.TXT` section 8).
+  (`TROUBLESHOOTING.md`).
 - **Video memory a killed DirectX program left behind** is freed a few
   seconds after the program ends.
 - **A driver log** (`NVLOG.EXE` writes `C:\NVLOG.TXT`) for your reports,
@@ -162,12 +161,13 @@ names the real PC:
   on the real PC. Hexen and Wolfenstein 3D start there.
 
 Scores depend on the CPU far more than on the card at these settings.
-They and every run's details are in `docs/compat.md` in the repository.
+`GAMES.md` has the list of tested games as it stands today.
 
 ### Known issues and limits
 
-The full list of limits is in `README.TXT` "Known limits", and the
-workarounds for single games are in its "Game tips". The main ones:
+The full list of limits is in `TROUBLESHOOTING.md` "Known limits", and
+the workarounds for single games are in `GAMES.md` "Notes". The main
+ones:
 
 - **Direct3D ends at the DirectX 8.1 level**, and the card runs at its
   BIOS's start-up clocks.
@@ -186,10 +186,10 @@ workarounds for single games are in its "Game tips". The main ones:
   box may fail to start (seen in the virtual machine, the cause is not
   found yet).
 - **`NV50CORE.VXD` has no Version tab** in Explorer. Its version is in
-  the GeForce page's About box and in the log.
+  the GeForce tab's About box and in the log.
 - **Games**: Motorhead ended from its main menu leaves Windows at the
   game's mode until you restart from the keyboard, Unreal Tournament's
   OpenGL renderer shows dark flicker in single frames of its lightmaps,
   Return to Castle Wolfenstein takes a Glide wrapper when one is
   installed, and 3DMark2000's CPU test reports that it cannot run.
-  `README.TXT` "Game tips" says what to do about each.
+  `GAMES.md` "Notes" says what to do about each.

@@ -914,7 +914,7 @@ static __inline GLint gl_round_param(GLfloat f)
  * frame; without it the frame's commands leave at the swap (or at a
  * glFinish, which then waits for the whole frame: Unreal Tournament 2003
  * calls it every frame, and its fly-by spent 48 % of the CPU's time in
- * that wait, docs/compat.md). A build may set another for a comparison
+ * that wait, docs/software.md). A build may set another for a comparison
  * (-DGL_KICK_WORDS=...; docs/history/plans/gl-perf-plan.md GP0, GP4) */
 #ifndef GL_KICK_WORDS
 #define GL_KICK_WORDS 4096u

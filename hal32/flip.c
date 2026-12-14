@@ -8,7 +8,7 @@
  * new start when the line counter (0 = vertical sync) reaches take_line,
  * the picture's height: 33 lines before the blank in both 640x480 and
  * 1024x768, since it fetches a frame ahead of showing it (measured with
- * webcam video, docs/hw/history.md 2026-11-02). A flip counts as done once
+ * webcam video, docs/history/hardware-2026-12-13.md 2026-11-02). A flip counts as done once
  * the counter has passed take_line after the write: in the same frame if
  * it was written before, else in the next. The first version took line 0
  * for the take point; flips written in the last 33 visible lines or the
@@ -20,7 +20,7 @@
  * (SCANOUT_BASE); SCANOUT_STATUS and with it every take point, vsync,
  * GetScanLine and the frame limit here follow head 0, the primary screen.
  * Such an UPDATE completes after the later of the two heads' vertical
- * blanks (docs/hw/history.md 2026-11-08, the display policy): nothing here
+ * blanks (docs/history/hardware-2026-12-13.md 2026-11-08, the display policy): nothing here
  * waits on it, the secondary shows each start at its own next blank.
  *
  * Flip chains live in the VBE window (surface.c): the front buffer at
@@ -212,7 +212,7 @@ static DWORD lines_to_take(void)
  * the flips it let through, ahead of the display at times (lost timer
  * ticks replayed in a VM): with the time limit at exactly the take,
  * 2 % of Donuts' flips counted done before it (61.2 a second by the
- * host's clock at 59.96 Hz, docs/hw/history.md 2026-11-02). GetTickCount
+ * host's clock at 59.96 Hz, docs/history/hardware-2026-12-13.md 2026-11-02). GetTickCount
  * is too coarse for this on Win98 (78 "flips" a second with it). Whatever
  * the frame time says, 100 ms count as a take. Counted up to
  * FLIP_TAKES_MAX, after that the start is no longer followed. */

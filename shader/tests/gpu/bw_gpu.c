@@ -76,7 +76,7 @@ static int timed_kick(struct gpu3d *g, u64 *us)
     if (*us == 0) *us = 1;
     if (pc) {
         /* BW_PCOUNTER: the PCOUNTER domains' cycle counts over the batch
-         * (nv50tool clocks measure, docs/hw/card.md "The halved core
+         * (nv50tool clocks measure, docs/hw/8800gt.md "The halved core
          * clock"): the clocks while the engines work, in MHz */
         for (i = 0; i < 8; i++) nv_wr32(g->core, 0xa420 + i * 4, 0xffff);
         for (i = 0; i < 8; i++) n[i] = nv_rd32(g->core, 0xa600 + i * 4);

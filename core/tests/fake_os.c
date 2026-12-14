@@ -166,11 +166,11 @@ static void bar0_write(u32 off, u32 v)
     if (off == 0x610020 || off == 0x610024) v = bar0[off / 4] & ~v;
     /* PDISPLAY core channel control: disabling the channel (bits 1:0 off)
      * ends its busy state (bit 31), as the card does (0x49000008 after a
-     * deactivation, docs/hw/history.md 2026-11-08) */
+     * deactivation, docs/history/hardware-2026-12-13.md 2026-11-08) */
     if (off == 0x610200 && !(v & 3)) v &= ~0x80000000u;
     /* PTHERM_INPUT (0xe1f4): the 8800 GT's thermal divider follows input 1
      * after its polarity, STATE_1 (bit 5) XOR NEG_1 (bit 4), while 0x20004
-     * enables the input (docs/hw/card.md "The halved core clock") */
+     * enables the input (docs/hw/8800gt.md "The halved core clock") */
     if (off == 0xe1f4 && ptherm_follow)
         bar0[0x20048 / 4] = ((bar0[0x20004 / 4] & 2) && (((v >> 5) ^ (v >> 4)) & 1)) ? 0x00011800u : 0x000000ffu;
     /* PDISPLAY cursor PIO channel control (0x610270, chid 7): the state
@@ -242,7 +242,7 @@ void os_wr08(const struct os_bar_map *m, u32 off, u8 v)
         u32 w = bar0[(off & ~3u) / 4];
         /* The GTS 250's VGA CRTC mirror takes whole dwords: a byte write
          * leaves the other three bytes at whatever else was on the bus
-         * (docs/hw/history.md 2026-11-02). Junk here, so code that writes
+         * (docs/history/hardware-2026-12-13.md 2026-11-02). Junk here, so code that writes
          * a byte there fails its test. */
         if (off >= 0x619400u && off < 0x619500u) w = 0x38073807u;
         w &= ~(0xffu << ((off & 3) * 8));

@@ -400,5 +400,5 @@ more than COLOR0, so no test runs them. Only long (64-bit) forms with
 immediate forms does not apply (128 registers).
 
 Shader models 2 and 3 are not supported; the decision, and the notes on
-what the NV50 has for each row above, are in `docs/history.md`
-"Overturned and parked".
+what the NV50 has for each row above, are in
+`docs/history/design-overturned-2026-12-13.md`.

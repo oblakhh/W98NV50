@@ -1,6 +1,6 @@
 REGEDIT4
 
-; remove.reg - after going back to the standard VGA driver (INSTALL.md section 8):
+; remove.reg - after going back to the standard VGA driver (TROUBLESHOOTING.md "Removing the driver by hand"):
 ; takes out what nv50.inf wrote outside the adapter's own key, which Windows keeps
 ; when the driver is changed: the OpenGL driver's entry, the GeForce tab's COM
 ; class, and the driver's settings.

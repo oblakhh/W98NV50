@@ -209,7 +209,7 @@ static void emit_inst(struct em *e, const struct nv50_inst *in)
 /* A read waits for a texture fetch only if it reads the fetch's first
  * destination register (then all its results are there); a read of
  * another of its registers before that gets the old value, and a write may
- * be overwritten by the fetch later (GTS 250, docs/hw/history.md
+ * be overwritten by the fetch later (GTS 250, docs/history/hardware-2026-12-13.md
  * 2026-11-03: shader-gpu nv50 random 2217 read .w as the value its
  * previous run had left). So before the first instruction that reads or
  * writes a register of a fetch not waited for, without reading its first

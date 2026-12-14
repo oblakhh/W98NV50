@@ -6,8 +6,8 @@ that run the scripts, for the GTS 250's ROM. The display engine
 (`core/disp/`) uses it for the DCB, the EDID ports, the PLL calculator
 and the output scripts its supervisor runs, and `nv50tool` uses it for a
 dry-run trace and a POST.
-Facts about the ROM itself (its tables, opcodes, PLL limits) are in
-`docs/hw/card.md`.
+Facts about the ROM itself are in `docs/hw/basics.md` "The VBIOS", the
+GTS 250's tables, opcodes and PLL limits in `docs/hw/gts250.md`.
 
 ## Contents
 
@@ -61,7 +61,7 @@ the script at table + 14), and when posted, the first display script of
 every DCB output (`devinit/nv50.c:120-135`). nouveau initialises the I2C
 buses before the POST (`nvkm_i2c_preinit`), so a script's I2C writes
 reach the wire. With a card `init->i2c_enabled` is on (the ROM's one I2C
-write does not execute: `docs/hw/card.md` "Init scripts and POST"). The
+write does not execute: `docs/hw/gts250.md` "Init scripts and POST"). The
 VxD does not POST: the VBIOS has initialised the display before Windows
 starts.
 
@@ -78,7 +78,7 @@ window every write runs, as in nouveau.
 read the DCB's external-device table (nouveau's `bios/extdev.c`): the
 chips beside the GPU on its I2C ports. The GeForce 8800 GT's ROM names an
 ADT7473 fan controller there, and one of its init scripts programs it
-(`docs/hw/card.md` "The 8800 GT's fan controller").
+(`docs/hw/8800gt.md` "The 8800 GT's fan controller").
 
 **Hotplug pins.** `nv50_conn_hpd_func` gives the GPIO function a
 connector's hpd bits name (nouveau's `engine/disp/conn.c`), the GPIO
@@ -90,7 +90,7 @@ this card's connectors: `docs/hw/display.md` "Outputs and connectors".
 for MEMORY, CORE, SHADER, VDEC and 0xe818 have no input range, so
 nouveau's `nv04_pll_calc` finds no coefficients and the POST's four
 RAM_RESTRICT_PLL opcodes only warn, in nouveau and here: neither
-reprograms those PLLs (`docs/hw/card.md` "Init scripts and POST").
+reprograms those PLLs (`docs/hw/basics.md` "Init scripts and POST").
 
 ## Tests
 

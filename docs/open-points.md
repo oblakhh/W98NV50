@@ -7,7 +7,7 @@ can do: decisions, and tests with hands on a real PC. After it, each
 part of the system has a section with its open work and its unanswered
 questions. Limits we chose on purpose, such as the DirectX 8.1 level
 and the boot clocks, are in the root README's "Known limits" and in
-[design.md](design.md) "Goals and scope" instead. The order of the
+[architecture.md](architecture.md) section 1 instead. The order of the
 larger work is [roadmap.md](roadmap.md).
 
 Open items live here and nowhere else. When you settle a point, move its
@@ -25,7 +25,7 @@ Hardware behaviour that is seen but not explained stays in the "Not
 understood" section of its `docs/hw/` document, and a "Not understood"
 line in the part it concerns points there. Test procedures are in
 `docs/testing.md`, and an entry here only points at them. The design the
-entries refer to is `docs/design.md` and the code folders' `design.md`
+entries refer to is `docs/architecture.md` and the code folders' `design.md`
 files.
 
 ## Maintainer
@@ -69,16 +69,16 @@ reading of the documents' sizes and rules at the end.
   Wine's ddraw and d3d8 suites are the other outside reference. They
   need Unicode stubs or a separate KernelEx image (`docs/environment.md`
   5.21), and their cases are ported into d3dtest and d3d8test instead
-  (`docs/compat.md` "Wine's test suites"). It is settled when the
+  (`docs/software.md` "Wine's test suites"). It is settled when the
   maintainer takes the XP captures, or drops the plan and `compare.py`.
 - **The live design document on claude.ai** is a snapshot of the old
   design document, which is archived as `docs/history/DESIGN-2026-11.md`
-  (`docs/history.md` "Overturned and parked"). It can be refreshed from
-  `docs/design.md` at milestones, or retired with a pointer to the
+  (`docs/history/design-overturned-2026-12-13.md`). It can be refreshed from
+  `docs/architecture.md` at milestones, or retired with a pointer to the
   repository. It is settled when the maintainer has chosen one.
 - **The game list.** The DX6/7 and DX8 titles beyond the ones on record
-  (`tests/games.md`, `docs/compat.md` "Overview") are not chosen. Users'
-  reports after 0.10.0 may choose them. It is settled when the titles are
+  (`GAMES.md`, `tests/games.md`) are not chosen. Users'
+  reports may choose them. It is settled when the titles are
   named in `tests/games.md` and are on the games disk.
 
 A second card, the GeForce 8800 GT, is roadmap item 2 with its plan in
@@ -106,7 +106,7 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   pictures among them. A probe for system-management interrupts belongs
   to the same run. The procedure is testing.md 3.5 "Plain DOS against
   the DOS box". It is settled when the figures are in
-  `docs/hw/display.md` "Release and DOS boxes" and `docs/compat.md`
+  `docs/hw/display.md` "Release and DOS boxes" and `docs/software.md`
   "Duke Nukem 3D in a full-screen DOS box".
 - **Windows after a write-combined DOS box.** Steps 1-3 of testing.md
   3.5 "The DOS box with the mini-VDD and write-combining" ran on the
@@ -124,13 +124,13 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   not checked on the test PC: whether nv50core.vxd loads and logs while
   Windows runs vga.drv after `VGAMODE.REG` (it does in the reference VM,
   `docs/ddi/runtime.md` section 12), whether `VGAMODE.BAT`'s real-mode
-  REGEDIT import works from "Command prompt only", and the state of the
-  onboard graphics with PEG first. The question is
-  `docs/ddi/questions-settled.md` 34. It is settled when each is checked
-  and `INSTALL.md` sections 2 and 8 state the result in place of "Nobody
-  has checked this on a real PC yet".
+  REGEDIT import works from "Command prompt only", and whether choosing
+  the card as the first display (PEG) switches the onboard graphics off
+  by itself. The question is `docs/ddi/questions-settled.md` 34. It is
+  settled when each is checked and `INSTALL.md` sections 2 and 8 and
+  `TROUBLESHOOTING.md` state the result.
 - **The null-modem log.** `LOGCOM1.REG` (`LogTo` 7) sends the log to
-  COM1 at 115200 8N1 (`INSTALL.md` section 7, `docs/environment.md` 6).
+  COM1 at 115200 8N1 (`TROUBLESHOOTING.md` "The log on a serial cable", `docs/environment.md` 6).
   Nobody has tried it. The test PC needs a serial port, and whether its
   board has a COM header is not recorded. The host needs a USB-to-serial
   adapter and a null-modem cable. It is settled when a boot's log
@@ -140,7 +140,7 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   every VM start, the picture is clean after warm boots
   (`docs/environment.md` 2, 5.7). After a cold boot, card A once gave a
   garbled dither (2026-11-06), before the decode was known
-  (`docs/hw/card.md` "Not understood"). It is settled when a VM start
+  (`docs/hw/gts250.md` "Not understood"). It is settled when a VM start
   after a full power-off shows a clean POST, start-up menu and desktop.
 
 ## GPU core
@@ -166,10 +166,26 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   on a semaphore the ISR signals or the cost is shown not to matter.
 - **Card B's fan tachometer** (GPIO 7, FAN_TACH) is not read, so
   THERM_GET reports no RPM, and neither `nv50tool therm` nor the
-  GeForce page can show it. Card A has no tachometer GPIO at all
-  (`docs/hw/card.md` "Board variants"). It is settled when THERM_GET
+  GeForce tab can show it. Card A has no tachometer GPIO at all
+  (`docs/hw/gts250.md` "The two boards"). It is settled when THERM_GET
   reports the RPM on boards that have the GPIO and `nv50tool therm` and
   the page show it, or when we decide to leave it out.
+- **The 8800 GT's fan controller is only read from Linux.** The ADT7473
+  runs that card's fan by itself (`docs/hw/8800gt.md` "The 8800 GT's fan
+  controller"), so THERM_GET reports the temperature there and no fan
+  duty or speed, and the GeForce tab has no fan to show. The VxD
+  already links the I2C code (`core/disp/i2c.c`) and the
+  external-device table's parser (`core/bios/tables.c`, unused there).
+  Reading the chip in the VxD needs `core/adt7473.c` linked into it, a
+  caller that finds the chip through that table as `nv50tool fanctl`
+  does, and a place in THERM_GET for a fan that is reported but not
+  driven. It is settled when THERM_GET and the page show that
+  fan's duty and speed, or when we decide the temperature is enough.
+- **The ADT7473 before any POST** was not read: the registers of a chip
+  nobody has programmed (PWM1's mode above all), on a host that has
+  just been switched on. It is settled when `nv50tool fanctl` has run
+  on the cold card and `nv50tool fanctl vbios` has quieted it there,
+  and `docs/hw/8800gt.md` has both.
 - Not understood (pointers): the 0x32ec run-list "pending" bit and
   PFIFO's TLB on a channel switch (`docs/hw/bringup.md`). IB entry bit
   63 (`docs/hw/registers.md`). CB_DATA's order against the draw before
@@ -281,6 +297,20 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   `hal32/design.md` 24, 25 and `shader/frontend/design.md` 8. Each
   feature is settled when a game of the list needs it and a d3dtest or
   d3d8test scene backs its cap (rule 1).
+- **ZBIAS before DX7 has no slope term: a pre-DX7 game on a 24- or
+  32-bit Z buffer is not judged.** Pre-DX7 contexts draw ZBIAS as n
+  steps of the Z format with factor 0, DX7 and DX8 contexts add the
+  slope factor -n (`hal32/design.md` 14). Motorhead needs factor 0, and
+  pre-DX7 games mostly take 16-bit Z from the device description, where
+  one step is far above the depth's rounding. Not known: whether a DX5
+  or DX6 game that takes a 24- or 32-bit Z buffer from DirectDraw's list
+  shows z-fighting on a decal with ZBIAS 1 or 2 on a sloped surface,
+  where one step is 2^-24 and drawn depths lie within 2 x 2^-24 of their
+  plane (`docs/hw/3d.md` "Depth and stencil"). If one does, the remedy
+  to try first is a larger step on 24- and 32-bit buffers for these
+  contexts, with d3dtest's legacy ZBIAS scenes changed to match. It is
+  settled when such a game is seen, or when the pre-DX7 games of
+  `docs/software.md` are known to use 16-bit Z or no ZBIAS.
 - **Lines follow the hardware's (GL) rules**: D3D's last pixel and its
   choice of row differ in 11 pixels of d3dtest's line scene, a known gap
   the test reports. It is settled when the HAL emulates D3D's line rules
@@ -306,7 +336,7 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   them matter and those change, or when they are judged not worth it.
 - **The 16-bit Z lock's remaining cost** in Motorhead at 1600x1200 is
   4.07 ms a lock, and the game runs at 142 fps, or 280 with the lock
-  refused (`docs/compat.md` "Motorhead"). The lock's time goes to the
+  refused (`docs/software.md` "Motorhead"). The lock's time goes to the
   wait for the frame's draws (about 2 ms), the conversion pass (0.64
   ms) and the copy (1.34 ms at 2.9 GB/s), serialised in PGRAPH
   (`hal32/design.md` 14). A VRAM twin read through BAR1 would suit short
@@ -364,7 +394,7 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   them is found and `haltest fault arm` drives it. If none is found, it
   stays a known limit.
 - **3DMark2001 SE scores 0.2 % lower with the fault frame** (four pairs
-  of runs, both orders, -0.14 to -0.27 %, `docs/compat.md` "3DMark2001
+  of runs, both orders, -0.14 to -0.27 %, `docs/software.md` "3DMark2001
   SE"). That is a hundred times the frame's measured cost of 4.2 ns an
   entry at about a million entries a run (`hal32/design.md` 4), and
   inside the 0.5 % criterion. The cause is not known. Stack depth,
@@ -496,6 +526,12 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 
 ## OpenGL
 
+- **The ICD without SSE2**: nv50gl.dll is built for SSE2 like the HAL
+  but has no CPUID check in its `DllMain` (`docs/toolchain.md` "SSE2"),
+  so on a CPU without SSE2 an OpenGL program most likely faults at the
+  ICD's first SSE instruction instead of getting a refusal. Not tried.
+  It is settled when the ICD refuses to load as the HAL does, checked
+  with `-cpu pentium3`.
 - **Anisotropy on 3D textures**: a 3D texture is filtered isotropically,
   whatever the application or the tab's forced level asks, because no
   anisotropy is measured on THREE_D textures (`gl/design.md` 5). It is
@@ -529,7 +565,7 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 - **The cost of the list branch in every list-able entry is not
   measured** (`glVertex3f` among them, `gl/design.md` 7). It is settled
   when the Quake 2, Quake III and Unreal Tournament time demos run
-  within the noise of their figures in `docs/compat.md`. If they do not,
+  within the noise of their figures in `docs/software.md`. If they do not,
   the hot entries get a second table, reached through a context pointer.
 - **Two-sided lighting and the position's w, cases without a scene**:
   points under two-sided lighting and polygons in `GL_POINT` mode, and
@@ -573,13 +609,13 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   60 (279 of 883 blanks missed, before the late copy). The Serious Sam
   TSE demo with vsync held 0.04 % of its frames a refresh more with the
   late copy, against 0.47 % without, and 54 of 16565 copies went after
-  the blank (`docs/compat.md` "The Serious Sam demos: the revolver's
+  the blank (`docs/software.md` "The Serious Sam demos: the revolver's
   flash and the dips"). It is settled when a run on the test PC shows no
   missed blanks and no late copies, or when the copy waits for the blank
   on the GPU: a vertical-blank interrupt in the VxD releasing a
   semaphore the channel acquires, with no poll and no tear.
 - **Forced FSAA, not done or not judged** (`gl/design.md` 6, 12 and
-  `docs/compat.md` "Forced FSAA in the OpenGL games"). A resolve
+  `docs/software.md` "Forced FSAA in the OpenGL games"). A resolve
   straight into the window is not done. It would save one pass: the copy
   is 0.37 ms a frame at 1024x768x32 on card B, about 5 % of Quake III's
   frame at 4x. Point and line smoothing are off under a forced level,
@@ -597,14 +633,14 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   Each new chain is a `BO_ALLOC` of 35 us to 1.6 ms. The long ones come
   while the GPU is busy, since a free unmaps and the core's TLB flush
   waits for PGRAPH to go idle (`core/gr.c` `nv50_gr_tlb_flush`). A frame
-  that makes 70 of them spends 4 ms there (`docs/compat.md` "The
+  that makes 70 of them spends 4 ms there (`docs/software.md` "The
   Serious Sam demos: the revolver's flash and the dips"). It is settled
   when small chains come from a shared buffer (or freed chains are
   reused by size) and the demo's frames that make textures stay under a
   refresh, or when a game shows it does not matter.
 - **An optional Quake 2 extension is not built**:
   `GL_SGIS_multitexture`, which Quake 2 uses when it is offered
-  (`gl/design.md` 13, `docs/compat.md` "Quake 2"). Quake 2's particles
+  (`gl/design.md` 13, `docs/software.md` "Quake 2"). Quake 2's particles
   are drawn by `GL_EXT_point_parameters`, which is offered as GL 1.4's
   row. It is
   settled when `GL_SGIS_multitexture` is built with its scene and
@@ -612,7 +648,7 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 
 ## Driver tab
 
-- **The GeForce page logs only to port 0xE9**, so on a PC its lines are
+- **The GeForce tab logs only to port 0xE9**, so on a PC its lines are
   lost, while nv50.drv and the HAL use the VxD's log ring there
   (`tab32/nv50cpl.c`, `vxd/design.md` 8). It is settled when `plog`
   follows `LogTo` through LOG_WRITE as the other clients do.
@@ -727,9 +763,9 @@ and in `docs/ddi/runtime.md`.
 - **MTRR.VXD refuses write-combining** in the reference VM (BAR1,
   STATUS_NOT_SUPPORTED c00000bb) and on the test PC for the VBE
   framebuffer in BAR3 (c0000001), though it takes BAR1 on the test PC.
-  The VxD falls back to PAT (`docs/hw/card.md` "BAR1 write-combining",
+  The VxD falls back to PAT (`docs/hw/basics.md` "BAR1 write-combining",
   `docs/ddi/runtime.md` 13). Why MTRR.VXD refuses is not understood
-  (`docs/hw/card.md` "Not understood"). QEMU's CPU model, the MTRR
+  (`docs/hw/basics.md` "Not understood"). QEMU's CPU model, the MTRR
   count and the range are the candidates. It is settled when it is
   explained from MTRR.VXD's code or the MTRR state, or dropped.
 
@@ -738,29 +774,19 @@ and in `docs/ddi/runtime.md`.
 - **Deus Ex's colour sum in a fogged level**: its logo makes a pixel
   program with the colour sum and looks alike with and without
   `GL_EXT_secondary_color`, but no fogged level has been captured with
-  the OpenGL renderer at GL 1.4.0 (`docs/compat.md` "Deus Ex
+  the OpenGL renderer at GL 1.4.0 (`docs/software.md` "Deus Ex
   (v1.112fm)"). It is settled when a fogged area (a saved game) is
   captured with and without the extension's name and judged in
-  `docs/compat.md`.
-- **3DMark2000**: its CPU test reports that it cannot run. Nobody has
-  read its message, and the guest CPU has SSE. The two Image Quality
-  tests, and runs at 32 bpp or at another resolution, are not run. It
-  is settled when one run reads the CPU test's message and runs the IQ
-  tests, recorded in `docs/compat.md` "3DMark2000 v1.1".
-- **The UT2003 demo's drops in play** (Direct3D) were seen by hand
-  (2026-11-07), not measured. The benchmarks run smoothly. A run needs
-  hands on the keyboard. It is settled when a played match with the
-  HAL's flip statistics is in `docs/compat.md` "Unreal Tournament 2003
-  demo (v2206)".
+  `docs/software.md`.
 - **The UT2003 demo's timer calibration** came out eight times too high
   once (25759 MHz, 2026-11-15), which made that Direct3D botmatch figure
-  unusable (`docs/compat.md` "Unreal Tournament 2003 demo (v2206)").
+  unusable (`docs/software.md` "Unreal Tournament 2003 demo (v2206)").
   Why is not known, and the VM's clocks are a guess. It is settled when
   it recurs and is traced, or when it is dropped after more clean runs.
 - **The UT2003 demo's OpenGL renderer, not run**: the menus, other maps,
   a window, a 16-bpp desktop, and detail settings other than the
   reference ini. The benchmarks and a ten-minute match have run. It is
-  settled when these are run once and recorded in `docs/compat.md`.
+  settled when these are run once and recorded in `docs/software.md`.
 - **Unreal Tournament's OpenGL renderer, not looked at**: what `LODBias`
   and `MaxAnisotropy` change in the picture, the two renderers side by
   side by eye, the editor (several viewports sharing textures), whether
@@ -768,12 +794,12 @@ and in `docs/ddi/runtime.md`.
   units reported, and why a loop of the intro takes longer with OpenGL
   (74.3 s against 68.3 s on the test PC, 76-79 s against 64-67 s in the
   VM) though the frame rates are level. The runs are in
-  `docs/compat.md` "Unreal Tournament 436 with its OpenGL renderer in
+  `docs/software.md` "Unreal Tournament 436 with its OpenGL renderer in
   the VM", "The bare-metal runs on the test PC". It is settled when one
   session covers them, or when they are dropped.
 - **Unreal Tournament's dark lightmap frames under Direct3D.** With
   OpenGL the game uploads dark lightmaps for single frames, as measured,
-  and gate 8.7 accepted it (`docs/compat.md` "The black flicker of lit
+  and gate 8.7 accepted it (`docs/software.md` "The black flicker of lit
   surfaces in the fly-by (the game's own)"). Whether its Direct3D
   renderer gets the same frames is not measured. It is settled when an
   upload log in the HAL's TEXBLT path over the fly-by tells.
@@ -786,25 +812,25 @@ and in `docs/ddi/runtime.md`.
   Medal of Honor's demo has no `.dds` file. Only the UT2003 demo's RGBA
   DXT1/DXT3/DXT5 data has run. It is settled when Unreal Tournament's
   S3TC textures (or another program's RGB DXT1 data) run with
-  `UseS3TC=True` and the picture is in `docs/compat.md` "S3TC in the
+  `UseS3TC=True` and the picture is in `docs/software.md` "S3TC in the
   OpenGL programs".
 - **Multisample pixel formats on the test PC, not run**: NeHe lesson 46
   and Soldier of Fortune II with `r_ext_multisample` on card A. Every
   case has run in the VM: full screen, at 16 bpp, at 2x to 8x and beside
   the tab's FSAA. It is settled when they have run once on the test PC
-  and are recorded in `docs/compat.md` "Multisample pixel formats in the
+  and are recorded in `docs/software.md` "Multisample pixel formats in the
   OpenGL programs".
 - **The DX8.1 SDK's VolumeFog against a reference**: it draws a white
   fog volume among green pillars on the HAL. The guest's runtime has
   only the reduced reference device, which renders nothing, so there is
   no picture to compare with. It is settled when a reference picture
   (the SDK's full reference rasterizer installed in a guest, or Windows
-  XP with NVIDIA's driver) is compared in `docs/compat.md` "DirectX 8.1
+  XP with NVIDIA's driver) is compared in `docs/software.md` "DirectX 8.1
   SDK: Direct3D samples", or when it is dropped.
 - **DOS games on the games disk**: Duke Nukem 3D is measured, and Doom,
-  Doom II and Comanche 3 are played by hand (`docs/compat.md`). It is
+  Doom II and Comanche 3 are played by hand (`docs/software.md`). It is
   settled when the others are tried in a full-screen DOS box and
-  recorded in `docs/compat.md`, or dropped.
+  recorded in `docs/software.md`, or dropped.
 
 ## Tools, tests and environment
 
@@ -816,20 +842,21 @@ and in `docs/ddi/runtime.md`.
   is inferred from its strings and the stub lines (Wolfenstein's fog
   judged by screenshots, the UT2003 renderer's binding of
   glDrawRangeElements with `GL_EXT_bgra`). It is settled when the
-  switches exist and a census run per game is in `docs/compat.md`.
+  switches exist and a census run per game is in `docs/software.md`.
 - **PBUS MMIO read faults in nv50tool's dump ranges** (0x1100 bit 3):
   only a rate-limited sample under nouveau is known, all in PFB
   0x100000-0x100fff. Over VFIO nobody acks the faults, so reading 0x9084
   after each register gives the full set. With it, `nv50tool dump` can
   skip the holes, or read and ack them as nouveau's bus/nv50.c:68 does.
-  It is settled when the set is in `docs/hw/card.md` "MMIO quirks" and
+  It is settled when the set is in `docs/hw/basics.md` "MMIO quirks" and
   the dump does one or the other.
 - **ddtest's flip rates in a copy of the reference VM.** In each of
   three throwaway copies of the release checks the first ddtest run had
   one vsync check below its mark, `DDFLIP_WAIT` at 34.4 flips a second
   for 60 in one and `DDFLIP_INTERVAL2` at 24.4 and 24.2 for 30 in the
   others, and the run after it passed (`docs/testing.md` 8.3,
-  2026-12-08). The main image's gate runs pass.
+  2026-12-08). A fourth copy on the GeForce 8800 GT did the same,
+  `DDFLIP_WAIT` at 34.9 (2026-12-12). The main image's gate runs pass.
   The copies start from the snapshot `clean-install`, run their first
   boots and have the capture device as their only screen. It is settled
   when the cause is known and ddtest or `docs/testing.md` 3.4 accounts
@@ -863,7 +890,12 @@ and in `docs/ddi/runtime.md`.
   each a full-screen `COMMAND.COM`, with four restores in romguard's
   log. The guest then stayed at the blue screen until a reset, and after
   the reset QEMU's `sendkey` reached nothing until the next clean boot
-  (2026-11-29). The test PC finishes the same program. The ROM shadow is
+  (2026-11-29). So did `LFBTEST` started through rcagent on the
+  GeForce 8800 GT, right after it returned to its window, with
+  romguard's first restore of the boot one second after the fill
+  (2026-12-12). Keys and Ctrl+Alt+Del reached nothing, and
+  `system_reset` brought the guest back. The test PC finishes the same
+  program. The ROM shadow is
   the suspect (`docs/environment.md` 5.7), and the tools in the VM avoid
   `COMMAND.COM`. It is settled when the crashes are traced to the
   shadow (and go with the entry above), or reproduced on a PC.
@@ -924,7 +956,8 @@ and in `docs/ddi/runtime.md`.
   waits for the device and starts again, a path nobody has seen run
   (`docs/environment.md` 5.14). It is settled when a re-plug with
   capview running (capd stopped) shows the window coming back.
-- Not understood (pointers): `docs/hw/card.md` "Not understood" (the
-  garbled POST of card A with the iGPU first after a cold boot, a card
-  nouveau has not touched under vfio's bus reset after a power-off, and
-  D3hot, not observed, so the host keeps `vfio-pci.disable_idle_d3=1`).
+- Not understood (pointers): `docs/hw/gts250.md` "Not understood" (the
+  garbled POST of card A with the iGPU first after a cold boot) and
+  `docs/hw/basics.md` "Not understood" (a card nouveau has not touched
+  under vfio's bus reset after a power-off, and D3hot, not observed, so
+  the host keeps `vfio-pci.disable_idle_d3=1`).

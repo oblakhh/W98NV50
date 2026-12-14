@@ -6,7 +6,7 @@
 # every VGA I/O access while its PCI I/O decode is on, whatever the bridge VGA
 # routing says (i915 display/intel_vga.c), and i915 tells the VGA arbiter it
 # decodes nothing legacy, so the arbiter never switches it off. Then the
-# card's option ROM reads Intel registers and never finishes (docs/hw/history.md
+# card's option ROM reads Intel registers and never finishes (docs/history/hardware-2026-12-13.md
 # 2026-11-01). `off` clears only bit 0 of the iGPU's PCI COMMAND register;
 # i915 drives the host display through MMIO and does not need it. `on` sets
 # it again (i915 comments that some machines hang at reboot without it).

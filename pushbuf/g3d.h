@@ -3,7 +3,7 @@
  * g3d.h - NV84_3D (G84_3D, class 0x8297) method sequences shared by the
  * Direct3D HAL (hal32/d3d) and the Linux shader runner
  * (shader/tests/gpu/gpu3d.c), which verified every one of them on the GTS
- * 250 in phase 4 (docs/hw/history.md). Mesa references are to
+ * 250 in phase 4 (docs/history/hardware-2026-12-13.md). Mesa references are to
  * ref/mesa/src/gallium/drivers/nouveau/nv50/nv50_<file>.c, method names to
  * core/hw/nv50_3d.h (rnndb g80_3d.xml).
  *
@@ -44,7 +44,7 @@
  * draws, as the HAL did until 2026-11-08, let the constant data of the
  * next draw reach the programs of the one still running: 3DMark2001's
  * Advanced Pixel Shader water multiplied by another draw's c0 in warp-sized
- * blocks (docs/hw/history.md 2026-11-08). The sizes are the bound sizes
+ * blocks (docs/history/hardware-2026-12-13.md 2026-11-08). The sizes are the bound sizes
  * the programs see (reads beyond them return 0, `assume cbound`): the
  * backend's constant contract (shader/backend/nv50/design.md section 1). */
 #define G3D_CB_VS_USER       0u                            /* vertex c-space 0: c0..c255 */
@@ -91,7 +91,7 @@ void g3d_comp_enable(struct pb *p, u32 on);
 
 /* A colour render target: block-linear tile mode 0 (w in pixels) or pitch
  * (pitch in bytes). A depth buffer needs block-linear colour targets: the
- * G92 raises RT_LINEAR_WITH_ZETA otherwise (docs/hw/history.md 2026-11-03). */
+ * G92 raises RT_LINEAR_WITH_ZETA otherwise (docs/history/hardware-2026-12-13.md 2026-11-03). */
 struct g3d_rt {
     gpu_addr addr;
     u32 format;             /* NV_G80_SURFACE_FORMAT_* */

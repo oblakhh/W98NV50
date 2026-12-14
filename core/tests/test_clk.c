@@ -3,7 +3,7 @@
  * the VBIOS performance table (core/bios/tables.c nv50_bios_perf_parse).
  *
  * The registers are the GTS 250's as read on the card 2026-11-09
- * (docs/hw/history.md, `nv50tool clocks`); the expected frequencies are
+ * (docs/history/hardware-2026-12-13.md, `nv50tool clocks`); the expected frequencies are
  * nouveau's nv50_clk_read worked by hand on them. Variants cover the
  * other sources nv50.c decodes. The performance table is a synthetic
  * version 0x35 table with the card's two levels. The real tables are
@@ -11,8 +11,8 @@
  * (the installed card's) and the archived $VM_DIR/vbios-<version>.rom
  * images, each against the levels of its VBIOS version (card A
  * 62.92.89.00.07, card B 62.92.af.00.0b, the GeForce 8800 GT
- * 62.92.12.00.04; docs/hw/card.md "Board variants"); an image of another
- * version is reported and skipped. */
+ * 62.92.12.00.04; docs/hw/gts250.md "The two boards", docs/hw/8800gt.md);
+ * an image of another version is reported and skipped. */
 #include "testcore.h"
 #include "bios/bios.h"
 

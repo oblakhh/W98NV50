@@ -228,7 +228,7 @@ void gli_TexCoord4f(struct gl_context *c, GLfloat s, GLfloat t, GLfloat r, GLflo
  * III's immediate path (r_primitives 3, code/renderer/tr_shade.c
  * R_ArrayElementDiscrete) passes 0 and 1, and GL_INVALID_ENUM left both
  * units' coordinates stale (multitextured surfaces dark or wrongly
- * textured, docs/compat.md). Mesa's immediate mode takes any target's low
+ * textured, docs/software.md). Mesa's immediate mode takes any target's low
  * three bits without an error (vbo_attrib_tmp.h); gl/ only the unit
  * numbers it has. */
 void gli_MultiTexCoord4fARB(struct gl_context *c, GLenum target, GLfloat s, GLfloat t, GLfloat r, GLfloat q)

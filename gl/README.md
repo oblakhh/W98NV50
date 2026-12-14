@@ -9,7 +9,7 @@ installable client driver `nv50gl.dll` that Windows 98's `OPENGL32.DLL`
 loads, and `tools/linux/gl-gpu` runs it on the card from Linux. Every
 draw runs a program pair from the shader compiler's fixed-function
 generators. How it is built and why is `design.md`. The shell is
-`gl32/README.md`. How games use it is `docs/compat.md`.
+`gl32/README.md`. How games use it is `docs/software.md`.
 
 ## What it implements
 

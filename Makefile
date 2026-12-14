@@ -4,7 +4,7 @@
 #   make test       unit tests, no hardware needed (includes the two below)
 #   make watcom-check  Open Watcom portability and api.h ABI-layout checks
 #   make mingw-check   MinGW DLL recipe and Win98 import audit
-#   make doc-check  the documents' links and citations, the wording counts (tools/gen/doccheck.py)
+#   make doc-check  the documents' links and citations (tools/gen/doccheck.py)
 #   make gen-gl     the GL entry table (gl/gen/) from its committed input
 #   make gen-bios   the nvbios listing of test_bios's synthetic ROM (needs ref/envytools)
 #   make hw-test    tests that need the GTS 250 bound to vfio-pci
@@ -226,7 +226,7 @@ watcom-check:
 	@$(PYTHON) -I tools/gen/watcom_check.py
 
 # Builds the MinGW probe DLL with the HAL's link recipe and audits its
-# imports (docs/design.md direction 17). Uses the real Win98 SE export lists
+# imports (docs/architecture.md direction 17). Uses the real Win98 SE export lists
 # once they are committed in tools/win98/exports/win98se/.
 MINGW_CC     := i686-w64-mingw32-gcc
 WIN98_EXPORTS := tools/win98/exports/win98se
@@ -239,8 +239,6 @@ mingw-check:
 
 # The documents: every relative link, every citation of a .md file in code
 # and documents (file, section number, quoted heading, dated entry) resolves.
-# A fault fails; the wording counts against tools/gen/doccheck-baseline.json
-# only warn.
 doc-check:
 	@$(PYTHON) -I tools/gen/doccheck.py
 

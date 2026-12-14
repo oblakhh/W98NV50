@@ -3,15 +3,13 @@
 Here you see where W98NV50 goes next, in three items. Each one tells you
 its goal, what "done" means and what is not planned. The one list of
 every known open item is [open-points.md](open-points.md), the design
-the items build on is
-[design.md](design.md), and how the project got here (the phases, the
-tracks and the decisions on their order) is in
-[history.md](history.md).
+the items build on is [architecture.md](architecture.md), and how the
+project got here is in [history.md](history.md).
 
 ## 1. Stabilisation and compatibility
 
 **Goal.** The driver works on more games, more PCs and more screens than
-the two reference machines and the tested titles (`docs/compat.md`,
+the two reference machines and the tested titles (`GAMES.md`,
 `RELEASE-NOTES.md`), and what users report gets fixed.
 
 **Done means.** This item has no end. Its work list is
@@ -22,22 +20,23 @@ regression gates green (`docs/testing.md`).
 **Not planned.** Shader models 2.0 and 3.0 and the rest of the DirectX 9
 driver interface. Reclocking (the card stays at its boot clocks).
 Multi-monitor beyond clone mode, TV-out, video decode, power management
-(`docs/design.md` "Goals and scope").
+(`docs/architecture.md` section 1).
 
-## 2. GeForce 8800 GT, more cards later
+## 2. More graphics cards
 
-**Goal.** The driver runs on a second G92 board, the GeForce 8800 GT
-(a G92 with 7 of 8 TPCs), and the chip-specific code is ready for more
-G8x/G9x cards. The research and the plan are `docs/plans/8800gt.md`.
+**Goal.** The driver runs on more cards of the Tesla generation. The
+GeForce 8800 GT (a G92 with 7 of 8 shader clusters) is the second card
+after the GTS 250, and the GeForce 9800 GT comes next. What a card
+needs is in `docs/hw/basics.md` "Adding a card: what to read off it",
+and `docs/hw/8800gt.md` shows what the second card took. The 8800 GT's
+plan with its remaining steps is `docs/plans/8800gt.md`.
 
-**Done means.** The scripts and root helpers select a card explicitly
-instead of a fixed `0000:01:00.0` or IOMMU group. A second context
-program generated for the 8800 GT's 0x1540 unit mask, committed with its
-input and chosen by mask (rule 4), its upload diffed against nouveau's
-(rule 5). Its VBIOS, fan control and BAR3 layout checked. The INF lists
-`DEV_0611`. `make hw-test`, the stress test and the conformance suites
-pass on it (rule 1: same caps, rerun on this card) before it is called
-supported.
+**Done means**, for each card: its PCI ID in the INF, a context program
+generated for its unit mask and committed with its input (rule 4), its
+upload compared with nouveau's (rule 5), its VBIOS, fan control and
+outputs checked, and `make hw-test`, the stress test and the
+conformance suites passing on it (rule 1: the same caps, run again on
+this card) before it is called supported.
 
 **Not planned.** Cards outside the NV50 family. Multi-monitor across two
 cards in one Windows 98.

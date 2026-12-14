@@ -7,7 +7,7 @@
 The capture card (MacroSilicon MS2130, "C1-1 USB3 Video") sits on the
 card's DVI-I port 1 through a DVI-to-HDMI cable. DVI sends RGB without an
 AVI InfoFrame, and the capture card takes it for YCbCr: black arrives as
-RGB (0, 133, 0) (docs/hw/history.md 2026-11-06). Its JPEG planes are the
+RGB (0, 133, 0) (docs/history/hardware-2026-12-13.md 2026-11-06). Its JPEG planes are the
 original channels, Y = G, Cb = B, Cr = R, so this script decodes the
 frame to its raw planes with ffmpeg and puts them back together as RGB
 (R and B at half horizontal resolution: the JPEG is 4:2:2). --raw keeps

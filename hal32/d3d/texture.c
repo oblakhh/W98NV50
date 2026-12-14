@@ -171,7 +171,7 @@ void d3dtex_forget(SURFREC *r)
  * GRAPH_SERIALIZE, TEX_CACHE_CTL 0x20 in g3d_tex_flush). Mesa does the same
  * for a bound texture with NOUVEAU_BUFFER_STATUS_GPU_WRITING (nv50_tex.c
  * nv50_validate_tic). (Not the cause of 3DMark2001's APS water blocks:
- * those stay with a flush before every draw, docs/hw/history.md 2026-11-08.) */
+ * those stay with a flush before every draw, docs/history/hardware-2026-12-13.md 2026-11-08.) */
 void d3dtex_gpu_written(void)
 {
     flush_needed = TRUE;

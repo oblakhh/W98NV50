@@ -6,8 +6,8 @@ The current design is in `design.md` and the folder's overview in
 `README.md`; this file is the record behind them, for whoever wants to
 know why something is the way it is or finds an old step id ("H3",
 "D1") in a comment or a log. The project-wide timeline is
-`docs/history.md`, the gate log `docs/gates.md`, the dated hardware
-evidence `docs/hw/history.md`; the executed plans are archived under
+`docs/history.md`, the gate log `docs/history/gates-2026-12.md`, the dated hardware
+evidence `docs/history/hardware-2026-12-13.md`; the executed plans are archived under
 `docs/history/plans/`.
 
 ## Step ids and where they landed
@@ -412,7 +412,7 @@ sharpened alpha with its width from the derivatives ("Sharpened by
 slope looks best to me in all cases", 2026-12-02) as the only behaviour
 of the tab's checkbox. Keep and the blending bit were removed, and
 `TaaVariant` stays a registry-only switch for comparison and debugging.
-TA6 measured the cost (`docs/compat.md` "Transparency antialiasing").
+TA6 measured the cost (`docs/software.md` "Transparency antialiasing").
 
 ## Decisions
 

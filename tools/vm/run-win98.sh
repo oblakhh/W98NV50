@@ -5,7 +5,7 @@
 #   install <iso> <kernel>
 #                  boot <kernel> directly (QEMU -kernel) with the ISO as CD: for
 #                  Win9x QuickInstall, whose El Torito loader divides by zero
-#                  under SeaBIOS (docs/hw/history.md 2026-11-01); kernel = /bzImage.cd from
+#                  under SeaBIOS (docs/history/hardware-2026-12-13.md 2026-11-01); kernel = /bzImage.cd from
 #                  the ISO, arguments as its boot prompt passes them (INSTALL_APPEND)
 #   std            standard VGA (no passthrough), e.g. for VBEMP setup
 #   (default)      GTS 250 passed through as primary VGA; run switch-gpu.sh vfio first

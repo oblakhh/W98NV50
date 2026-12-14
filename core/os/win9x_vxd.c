@@ -23,7 +23,7 @@
  *   os_int10            not yet: returns -1
  *   os_log              the VxD's log ring (vxd/log.c, with a time stamp)
  *                       and COM1 at 115200 8N1, direct port I/O, set up on
- *                       the first message (docs/design.md direction 18: COM1
+ *                       the first message (docs/architecture.md direction 18: COM1
  *                       is disabled in the guest so VCOMM leaves it alone);
  *                       COM1 only when vxd/log.c says so (LogTo, api.h:
  *                       by default only under QEMU) and the UART is there
@@ -57,7 +57,7 @@ static enum os_log_level log_level = OS_LOG_INFO;
  * (port 0xE9 reads 0xFF there; vxd/log.c), and with the BIOS's serial
  * port off the line status reads 0xFF (com1_init); the phantom COM ports
  * of 2026-11-15 were Windows' device entries, not the UART
- * (docs/reference-setup.md 4). */
+ * (docs/hardware.md 4). */
 #define COM1_SPIN       100000u
 #define COM1_STUCK      16u
 static u32 com1_stuck;
@@ -357,7 +357,7 @@ int os_device_open(void)
 void os_device_close(void) { }
 
 /* BAR n lives at 0x10 + 4 n for the three we use (BAR1 and BAR3 are the
- * low halves of 64-bit BARs, docs/hw/history.md). */
+ * low halves of 64-bit BARs, docs/history/hardware-2026-12-13.md). */
 static int bar_info(enum os_bar bar, u64 *phys, u64 *size)
 {
     u32 reg = 0x10u + 4u * (u32)bar, lo, hi = 0, f, cmd, probe;
@@ -387,7 +387,7 @@ static struct vpicd_irq_descriptor irq_vid;
 
 /* ------------------------------------------------------------ write-combining
  * The CPU writes into VRAM through BAR1 (the DIB engine, pushbuffers); kept
- * uncached that runs at about 100 MB/s (docs/hw/history.md 2026-11-02).
+ * uncached that runs at about 100 MB/s (docs/history/hardware-2026-12-13.md 2026-11-02).
  *
  * 1. MTRR.VXD (MTRRSetPhysicalCacheTypeRange, FRAMEBUFFERCACHED), what
  *    display drivers use. Windows 98's MTRR.VXD answers STATUS_NOT_SUPPORTED

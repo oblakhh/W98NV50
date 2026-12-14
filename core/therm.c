@@ -17,7 +17,7 @@
  * nouveau's copyright and permission notices: core/LICENSE.nouveau.
  *
  * Why (owner, 2026-11-03): the VBIOS leaves the fan at a fixed duty (73 %
- * on the GTS 250, docs/hw/history.md 2026-11-06) and nothing under Win98
+ * on the GTS 250, docs/history/hardware-2026-12-13.md 2026-11-06) and nothing under Win98
  * ever changes it. Differences from nouveau, all on the safe side:
  *   - the PWM period is the one the VBIOS programmed (nouveau computes
  *     pwm_clock / pwm_freq, 4166 against the VBIOS's 4155 on this card);
@@ -38,7 +38,7 @@
  * MANUAL holds a duty whatever the temperature; ours does not); VBIOS
  * hands the fan back to the firmware's power-on setting: the PWM as init
  * found it, and no tick touches it (nouveau's NONE).
- * From source; verified on the GTS 250 as noted in docs/hw/history.md
+ * From source; verified on the GTS 250 as noted in docs/history/hardware-2026-12-13.md
  * (2026-11-06, and 2026-11-09 against nouveau's own register values,
  * ref/dumps/2026-11-10-nouveau-fan.txt).
  *
@@ -46,7 +46,7 @@
  * (therm_event_set_polarity below), for a VBIOS whose GPIO table makes
  * GPIO 9 an active-low THERM_EVENT_DETECT input but leaves the input's
  * polarity bit clear. The GeForce 8800 GT's 62.92.12.00.04 does, and its
- * core clock runs halved from POST on (docs/hw/card.md "The halved core
+ * core clock runs halved from POST on (docs/hw/8800gt.md "The halved core
  * clock").
  */
 #include "nv50core/core.h"
@@ -271,7 +271,7 @@ static int temp_get(struct nv50_core *c)
 /* therm/g84.c g84_sensor_setup ("enable temperature reading for cards
  * with insane defaults"), for a VBIOS that leaves the sensor off: the
  * GeForce 8800 GT's 62.92.12.00.04 leaves 0x2000c bits 1:0 set and
- * 0x20400 reads 0 until they are cleared (docs/hw/card.md "The 8800 GT's
+ * 0x20400 reads 0 until they are cleared (docs/hw/8800gt.md "The 8800 GT's
  * fan controller"). nouveau makes the two writes on every card with the
  * fuse. Here only a sensor that reads 0 with those bits set gets them:
  * the GTS 250s come out of POST with a running sensor and see no new
@@ -409,7 +409,7 @@ static void rom_close(struct nv50_core *c, u32 shadow)
  * has another cause: 0xe1f4 is put back and a warning logged. A board
  * without the GPIO entry (the GTS 250s) sees no access here; another line
  * or level is logged and left alone, since only input 1 on GPIO 9 is
- * measured (docs/hw/card.md "The halved core clock"). */
+ * measured (docs/hw/8800gt.md "The halved core clock"). */
 static void therm_event_set_polarity(struct nv50_core *c, u32 line, u32 log0, u32 log1)
 {
     u32 en, in, st, now;

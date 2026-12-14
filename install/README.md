@@ -4,9 +4,10 @@ Here you find what makes the kit a user installs on a real PC, and the
 batch and registry files the kit carries. `baremetal.sh` builds it
 (`make baremetal`, and `docs/build.md` "`make baremetal`" lists what goes
 in): the root `README.md` down to its kit-end marker as `README.TXT`,
-the root `INSTALL.md` as `INSTALL.TXT`, `RELEASE-NOTES.md` as
-`RELNOTES.TXT`. What each file of the kit means to a user is in
-`INSTALL.md` section 11. The switches behind the `.reg` files are in
+the root `INSTALL.md` as `INSTALL.TXT`, `GAMES.md`, `SETTINGS.md` and
+`TROUBLESHOOTING.md` as `GAMES.TXT`, `SETTINGS.TXT` and `TROUBLE.TXT`,
+`RELEASE-NOTES.md` as `RELNOTES.TXT`. What each file of the kit means
+to a user is in `INSTALL.md` section 9. The switches behind the `.reg` files are in
 `vxd/design.md` section 7.
 
 | File | What |

@@ -5,7 +5,7 @@
  * interface: units of -n steps of the application's Z format in the
  * card's 2^-24 units, the clamp at 16, a slope factor of -n on DX7 and
  * DX8 contexts (interface 3 and 4) and none before DX7 (0 to 2), and
- * the offset's size against Motorhead's traced shadow (docs/compat.md
+ * the offset's size against Motorhead's traced shadow (docs/software.md
  * "Motorhead").
  */
 #include <stdio.h>

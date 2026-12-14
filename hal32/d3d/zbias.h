@@ -13,7 +13,7 @@
  * term: on a surface seen at a grazing angle it is many times the
  * units, and Motorhead's shadow on the road, ZBIAS 16 through
  * IDirect3DDevice2, came 34 times as far forward as its 16 steps and
- * lay over the car (docs/compat.md "Motorhead"). The decision and its
+ * lay over the car (docs/software.md "Motorhead"). The decision and its
  * reasons: docs/history.md 2026-12-13.
  *
  * The units: our Z buffers are all Z32_FLOAT, whose GL unit is

@@ -3,7 +3,7 @@
  * test_cursor.c - the hardware cursor (core/disp/curs.c, modesetting M8)
  * over the fake OS layer: the conversion of USER's CURSORSHAPE into the
  * engine's image (the AND/XOR model in the XOR composition the card showed,
- * docs/hw/history.md 2026-11-08 M8: opaque, transparent, inverting and colour-XOR
+ * docs/history/hardware-2026-12-13.md 2026-11-08 M8: opaque, transparent, inverting and colour-XOR
  * pixels, the 64x64 layout with 256-byte rows, mono and 8/16/32 bpp colour
  * cursors, the verdicts for shapes the hardware cannot take), the cursor
  * PIO channel's init/fini register sequence, the position writes with

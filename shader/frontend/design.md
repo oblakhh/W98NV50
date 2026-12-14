@@ -2,7 +2,7 @@
 
 The G92 has no fixed-function hardware, so every draw without an
 application shader runs programs generated from the current render state
-(docs/design.md, "Shader pipeline"). This document is the contract
+(docs/architecture.md section 4.3). This document is the contract
 between the generators (`ffkeys.c`, `ffvs.c`, `ffps.c`, `fog.c`,
 `dither.c`, `a2c.c`), their two users (the Direct3D HAL, `hal32/d3d/`, and the
 OpenGL driver, `gl/ffmap.c`) and the backend: the keys, the I/O
@@ -505,7 +505,7 @@ since table fog behind a vertex shader (`fog_pos`) and the clip planes
   is 0 there).
 * **Point sprites**: coordinate replacement (`D3DRS_POINTSPRITEENABLE`)
   is left to the hardware's point-coordinate replacement on the TEXCOORD
-  interpolants (docs/design.md "Point sprites"); the pixel key does not
+  interpolants (hal32/design.md section 24); the pixel key does not
   see it.
 * **D3DRS_WRAP0-7** (cylindrical texture wrapping) and its DX5 form
   WRAPU/V are not emulated: the G92 has no such interpolation (D3D10

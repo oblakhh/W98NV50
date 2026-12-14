@@ -5,7 +5,7 @@ their binaries come from, how they are run and judged, and the result
 of each. The samples cover DirectDraw (DX7.0a SDK), DX7 Direct3D
 (DX7.0a SDK) and DX8 Direct3D (DX8.1 SDK). What individual samples
 taught about the runtime and the driver is in
-[docs/compat.md](../../docs/compat.md), and the test programs that
+[docs/software.md](../../docs/software.md), and the test programs that
 check the driver pixel by pixel are in
 [docs/testing.md](../../docs/testing.md).
 
@@ -37,7 +37,7 @@ Pixel-exact checks are the job of the test programs (`ddtest`,
 
 The GTS 250 in the reference VM, nv50.drv + nv50core.vxd + nv50hal.dll,
 judged by photos of the card's monitor (2026-11-02, details in
-[docs/hw/history.md](../../docs/hw/history.md), 2026-11-02):
+[docs/history/hardware-2026-12-13.md](../../docs/history/hardware-2026-12-13.md), 2026-11-02):
 
 | Sample | Mode | Result |
 | --- | --- | --- |
@@ -59,14 +59,14 @@ All 27 samples and the five tutorials (the DX7 SDK has five, not six),
 the reference VM, nv50hal.dll, on the T&L HAL device unless noted. They
 are judged by photos of the card's monitor, and EnvCube also by both
 flip buffers read out of the guest (2026-11-03, details in
-[docs/hw/history.md](../../docs/hw/history.md), 2026-11-03):
+[docs/history/hardware-2026-12-13.md](../../docs/history/hardware-2026-12-13.md), 2026-11-03):
 
 | Sample | Mode | Result |
 | --- | --- | --- |
 | Bend | full screen | right |
 | Billboard | full screen | right |
 | Boids | full screen, and two windowed at once | right (two processes at once) |
-| BumpEarth | windowed, Alt-Enter to 640x480x16 and back | right. A device rebuild takes L6V5U5 since it is offered (2026-12-03). With V8U8 alone it was the sample's own "Generic application error" ([docs/compat.md](../../docs/compat.md)) |
+| BumpEarth | windowed, Alt-Enter to 640x480x16 and back | right. A device rebuild takes L6V5U5 since it is offered (2026-12-03). With V8U8 alone it was the sample's own "Generic application error" ([docs/software.md](../../docs/software.md)) |
 | BumpWaves | full screen | right (managed V8U8 bump map) |
 | ClipMirror | full screen | right (user clip planes) |
 | Compress | full screen | right (DXT1) |
@@ -112,7 +112,7 @@ chose software or mixed vertex processing itself.
 | CubeMap | right (FVF 0x112 over 24-byte vertices: short strides are legal) |
 | BumpWaves | right (needs `D3DPTEXTURECAPS_PROJECTED`) |
 | EnhancedMesh | draws the mesh. N-patches are not advertised, so it does no tessellation |
-| Cull | right since 2026-12-03: both views, the left (debug) one with the frustum's planes. Before, a Clear in one view after draws in the other cleared nothing (ours, [docs/compat.md](../../docs/compat.md)) |
+| Cull | right since 2026-12-03: both views, the left (debug) one with the frustum's planes. Before, a Clear in one view after draws in the other cleared nothing (ours, [docs/software.md](../../docs/software.md)) |
 | PointSprites | right on "HAL (hw vp)": 422 fps, the sparks as textured point sprites with their reflection (2026-11-15) |
 | SphereMap, VertexBlend, SkinnedMesh (mixed vp) | right through the runtime's vertex processing |
 | BumpSelfShadow, MFCPixelShader | on the HAL with pixel shaders: BumpSelfShadow's Earth bump-mapped (2026-11-07). MFCPixelShader's shaders 0-5 each compile and draw what their instructions say (2026-12-03) |
@@ -134,4 +134,4 @@ reference VM with card B (2026-12-03):
 
 ## DX9 SDK samples
 
-Not run ([docs/compat.md](../../docs/compat.md) "DirectX 9 SDK samples").
+Not run ([docs/software.md](../../docs/software.md) "DirectX 9 SDK samples").

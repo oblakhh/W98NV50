@@ -16,8 +16,8 @@
  *
  * With card A's ROM, VBIOS 62.92.89.00.07 (NV50_TEST_ROM, else
  * $VM_DIR/vbios-62.92.89.00.07.rom, else $VM_DIR/gts250.rom when that is
- * the same version; skipped with a message otherwise, docs/hw/card.md
- * "Board variants"): the tables against docs/hw/card.md, the whole POST
+ * the same version; skipped with a message otherwise, docs/hw/gts250.md
+ * "The two boards"): the tables against docs/hw/gts250.md, the whole POST
  * executed on the fake card, the POST guard, and, when nvbios is built
  * (ref/envytools, or NVBIOS), the dry run of every script against nvbios's
  * listing of that image, made at test time (tools/gen/nvbios_fixture.py;
@@ -946,7 +946,7 @@ static void test_real_rom(const char *path)
     CHECK_EQ(b.size, 0xee00);                           /* nvbios: size 0xee00 */
     CHECK_EQ(b.ver_major, 0x62); CHECK_EQ(b.ver_chip, 0x92); CHECK_EQ(b.ver_minor, 0x89);
     CHECK_EQ(b.ver_micro, 0x00); CHECK_EQ(b.ver_patch, 0x07);
-    /* DCB (docs/hw/history.md 2026-11-01): 0 ANALOG OR1 I2C0 conn0; 1 TMDS SOR0 I2C0; 2 ANALOG OR2 I2C1; 3 TMDS SOR1 I2C1 */
+    /* DCB (docs/history/hardware-2026-12-13.md 2026-11-01): 0 ANALOG OR1 I2C0 conn0; 1 TMDS SOR0 I2C0; 2 ANALOG OR2 I2C1; 3 TMDS SOR1 I2C1 */
     CHECK(nv50_dcb_outp_parse(&b, 0, &ver, &len, &outp)); CHECK_EQ(ver, 0x40);
     CHECK_EQ(outp.type, 0); CHECK_EQ(outp.or_, 2); CHECK_EQ(outp.i2c_index, 0); CHECK_EQ(outp.connector, 0);   /* or is a mask: DAC1 */
     CHECK(nv50_dcb_outp_parse(&b, 1, &ver, &len, &outp));

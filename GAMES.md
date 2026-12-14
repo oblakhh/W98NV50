@@ -1,0 +1,157 @@
+# Games tested with W98NV50
+
+Here you find every game, benchmark and demo that W98NV50 has been
+tested with, and how each one ran. The results come from a real PC and
+from a virtual machine, each with a GeForce GTS 250 or a GeForce 8800
+GT. The driver's settings are in [SETTINGS.md](SETTINGS.md), help
+with problems in [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
+## The list
+
+What the columns mean:
+
+- **Year**: the year the PC version first came out. "?" when it is not
+  known.
+- **3D stack**: what the program draws with on this driver. "DirectX 7"
+  is Direct3D as DirectX 7 offers it, "Direct3D 3" the oldest form of
+  Direct3D (execute buffers), the OpenGL version the one the program
+  needs at least. "DOS VGA" and "DOS VESA" are DOS games in a
+  full-screen DOS box, the second in the card's VESA modes.
+- **Tested**: the last driver version the program ran with.
+- **Result**: "works" when it runs right, "glitchy" when it runs with a
+  defect that is the driver's or not explained yet, "broken" when it
+  does not run. A game with a defect of its own still "works", with a
+  note below.
+
+A name that ends in "demo" is the free demo version of the game.
+
+### Windows games
+
+Game                         | Year | 3D stack            | Tested | Result
+---------------------------- | ---- | ------------------- | ------ | ------
+American McGee's Alice demo  | 2000 | OpenGL 1.1          | 0.10.0 | works
+Deus Ex                      | 2000 | DirectX 7, OpenGL   | 0.11.0 | works
+Dink Smallwood               | 1998 | DirectDraw          | 0.10.0 | works
+FlightGear 0.9.8a            | 2005 | OpenGL 1.1          | 0.10.0 | works
+GLQuake                      | 1997 | OpenGL 1.1          | 0.10.0 | works
+Half-Life: Uplink            | 1999 | OpenGL 1.1          | 0.10.0 | works
+IL-2 Sturmovik demo          | 2001 | OpenGL 1.1          | 0.10.0 | works
+Jedi Knight II demo          | 2002 | OpenGL 1.1          | 0.10.0 | works
+Marble Blast demo            | 2003 | OpenGL 1.1          | 0.10.0 | works
+Max Payne                    | 2001 | DirectX 8           | 0.11.0 | works
+Max Payne 2                  | 2003 | DirectX 8           | 0.11.0 | works
+Medal of Honor demo          | 2002 | OpenGL 1.1          | 0.10.0 | works
+Motorhead                    | 1998 | DirectX 5           | 0.11.0 | works
+Quake 2                      | 1997 | OpenGL 1.1          | 0.11.0 | works
+Quake III Arena              | 1999 | OpenGL 1.1          | 0.11.0 | works
+Return to Castle Wolfenstein | 2001 | OpenGL 1.1          | 0.10.0 | works
+Sega Bass Fishing            | 1999 | DirectX 6           | 0.10.0 | works
+Serious Sam TFE demo         | 2001 | OpenGL 1.1          | 0.11.0 | works
+Serious Sam TSE demo         | 2002 | OpenGL 1.1          | 0.10.0 | works
+Shadows of the Empire demo   | 1997 | Direct3D 3          | 0.11.0 | works
+Soldier of Fortune II demo   | 2002 | OpenGL 1.1          | 0.10.0 | works
+Star Trek Elite Force demo   | 2000 | OpenGL 1.1          | 0.10.0 | works
+The Neverhood                | 1996 | DirectDraw          | 0.11.0 | works
+Thief demo                   | 1998 | DirectX 6           | 0.10.0 | works
+ThinkTanks demo              | 2003 | OpenGL 1.1          | 0.10.0 | works
+Tribes 2                     | 2001 | OpenGL 1.1          | 0.10.0 | works
+Unreal Tournament            | 1999 | DirectX 7, OpenGL   | 0.11.0 | works
+Unreal Tournament 2003 demo  | 2002 | DirectX 8.1, OpenGL | 0.11.0 | works
+Unreal Tournament 2004 demo  | 2004 | OpenGL              | 0.10.0 | works
+
+### Benchmarks and demos
+
+Game                              | Year | 3D stack    | Tested | Result
+--------------------------------- | ---- | ----------- | ------ | -------
+3DMark2000                        | 1999 | DirectX 7   | 0.11.0 | works
+3DMark2001 SE                     | 2002 | DirectX 8.1 | 0.11.0 | works
+DirectX 7 SDK, DirectDraw samples | 1999 | DirectDraw  | 0.10.0 | works
+DirectX 7 SDK, Direct3D samples   | 1999 | DirectX 7   | 0.10.0 | works
+DirectX 8.1 SDK samples           | 2001 | DirectX 8.1 | 0.10.0 | works
+NeHe OpenGL lessons 1 to 48       | ?    | OpenGL 1.1  | 0.10.0 | works
+OpenGL 1.4 tech demos             | ?    | OpenGL 1.4  | 0.10.0 | works
+
+### DOS games
+
+Game           | Year | 3D stack | Tested | Result
+-------------- | ---- | -------- | ------ | ------
+Comanche 3     | 1997 | DOS VESA | 0.11.0 | works
+Doom           | 1993 | DOS VGA  | 0.11.0 | works
+Doom II        | 1994 | DOS VGA  | 0.11.0 | works
+Duke Nukem 3D  | 1996 | DOS VESA | 0.11.0 | works
+Hexen          | 1995 | DOS VGA  | 0.10.0 | works
+Wolfenstein 3D | 1992 | DOS VGA  | 0.10.0 | works
+
+## Notes
+
+- **3DMark2001 SE**: the thin dark lines near the horizon of the
+  Advanced Pixel Shader test are the benchmark's own. Other cards show
+  them too.
+- **DirectX 8.1 SDK samples**: VolumeTexture and RTPatch need features
+  the driver does not offer and switch to Microsoft's reference
+  renderer.
+- **Duke Nukem 3D**, and other DOS games with DOS/4GW: on a PC with a
+  lot of memory they stop with "DOS/16M error: [6] not enough memory to
+  load program". Right-click the game's program or shortcut, Properties,
+  Memory, and set "DPMI memory" from Auto to a fixed size such as 16384
+  or 32768. This happens without the driver too.
+- **GLQuake**: its setup copies 3dfx's `opengl32.dll` into the Quake
+  folder, and the game then draws with that instead of the driver.
+  Rename that copy, for example to `opengl32.3dfx`. After Alt+Tab back
+  into the game its picture can sit below the screen, because Windows
+  enlarged its window to the desktop's size. Restart the game.
+- **Motorhead**: quit through the game's menus. If you end it from its
+  main menu with End Task or a task killer, Windows stays at the game's
+  256-colour mode with its last picture, because Windows' DirectDraw
+  helper ends with it. Windows still runs underneath: restart it from
+  the keyboard (Ctrl+Esc, U, R, Enter). The game starts normally next
+  time.
+- **NeHe OpenGL lessons**: lesson 47 needs NVIDIA's `cgGL.dll`, which is
+  not part of Windows 98. The other 47 lessons draw what they describe.
+- **OpenGL 1.4 tech demos** (Paul's Projects, Delphi3D, CodeSampler,
+  Humus, the NVIDIA SDK): NVIDIA's shadow-volume demo needs
+  `MSVCP71.DLL` and `MSVCR71.DLL`, Humus' volumetric fog demo
+  `OpenAL32.dll` and `vorbisfile.dll`. Neither comes with Windows 98.
+  The other demos show their feature.
+- **Quake 2**: "VirtualAlloc commit failed" at its start means Windows'
+  virtual memory is switched off. Turn it back on (Control Panel,
+  System, Performance, Virtual Memory).
+- **Return to Castle Wolfenstein**: when a Glide wrapper is installed,
+  the game loads its own Glide-based OpenGL driver instead of the
+  driver's. Type `r_glIgnoreWicked3D 1` in its console.
+- **Serious Sam TFE and TSE demos** are "The First Encounter" and "The
+  Second Encounter". The revolver's flash lasts one frame. At 300
+  frames a second without vsync you hardly see it. With vsync on it
+  shows as on the cards of its time.
+- **Soldier of Fortune II demo** draws antialiased by itself with
+  `r_ext_multisample 4` in its console, without the GeForce tab.
+- **Unreal Tournament** with OpenGL takes the desktop's colour depth. To
+  play it at 16 bits, set the desktop to 16 bits first, for example
+  with `NVSET mode 1024x768x16`. Its lightmaps show a dark flicker in
+  single frames, which is the game's own. The utglr renderer 3.4 runs
+  too, utglr 3.7 does not load on Windows 98.
+
+## What does not run
+
+- **Games that need DirectX 9 shaders**: the main tests of 3DMark03,
+  Far Cry, Half-Life 2. The driver offers Direct3D up to DirectX 8.1
+  (vertex shaders 1.1, pixel shaders up to 1.4). 3DMark05 and 3DMark06
+  need Windows 2000 or XP anyway.
+- **OpenGL above 1.4**: programs that need OpenGL 1.5 or later, or
+  vertex and fragment programs.
+
+## Report a game
+
+Has a game run on your PC, or failed? Please share it, working or
+broken: open a new issue at
+https://github.com/oblakhh/W98NV50/issues/new/choose and include:
+
+- the game and its version (and its patch, if any),
+- the driver version: the line in `C:\W98NV50\VERSION.TXT`,
+- your card, CPU, memory and DirectX version,
+- what you saw. A photo of the screen helps.
+- For a problem, the driver's log: run `C:\W98NV50\NVLOG.EXE` before
+  you restart Windows. It writes `C:\NVLOG.TXT`. Attach that file.
+
+Developers find the technical notes on each title in the source, in
+[docs/software.md](docs/software.md).

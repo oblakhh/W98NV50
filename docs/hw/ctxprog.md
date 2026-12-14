@@ -16,6 +16,16 @@ generator's input, and a mmiotrace shows nouveau writing exactly
 `f30f007f` and gets the program generated for that mask ("The programs
 and how one is chosen").
 
+In this document: [What it is](#what-it-is),
+[How the harness reproduces nouveau](#how-the-harness-reproduces-nouveau),
+[Hardware inputs](#hardware-inputs),
+[The programs and how one is chosen](#the-programs-and-how-one-is-chosen),
+[Result for the GTS 250 parameters](#result-for-the-gts-250-parameters),
+[Upload sequence](#upload-sequence),
+[Cross-checks](#cross-checks-done-offline),
+[Verified on the card](#verified-on-the-card),
+[Corrections to the provisional header](#corrections-to-the-provisional-header).
+
 ## What it is
 
 On NV50-family GPUs, PGRAPH switches contexts itself by running a small
@@ -307,7 +317,7 @@ Each check was planned before the card was available and done on it on
 2026-11-01:
 
 1. **PMC_BOOT_0**: chipset field 0x92 for the G92b (`092a80a2`, and nouveau
-   has a single `nv92_chipset` entry for 0x92). `docs/hw/card.md`.
+   has a single `nv92_chipset` entry for 0x92). `docs/hw/gts250.md`.
 2. **0x1540** reads `f30f00ff`: `(live ^ 0x030f00ff) & 0x03ff03ff == 0`
    (`nvapeek` under nouveau, `nv50tool info` over VFIO). A card that
    differs needs a program generated for its live value (a parameter

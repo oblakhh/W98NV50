@@ -603,7 +603,7 @@ static void test_texwrap(void)
  * short program every read saw the results, also of registers other than
  * the first, but in random program 2217 of test_nv50 a read of .w before
  * .x got the value the register held before the fetch, and only a read of
- * the first destination register waits (docs/hw/history.md 2026-11-03;
+ * the first destination register waits (docs/history/hardware-2026-12-13.md 2026-11-03;
  * emit.c tex_wait). Kept as the record of what does not show it; the
  * simulator rejects this code (a stale read), so only the card is judged.
  * Hand-written pixel code

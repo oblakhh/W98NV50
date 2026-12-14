@@ -18,7 +18,7 @@
 #define MAX_SURFACES 4096
 static SURFREC surfs[MAX_SURFACES];
 /* Two budgets (2026-11-10, hal32/design.md section 5, "Two budgets";
- * docs/design.md: Windows sees at most the capped total, the GPU's own
+ * docs/architecture.md: Windows sees at most the capped total, the GPU's own
  * copies use the VRAM beyond it):
  *
  *   vid_used / vid_total()          what the application asked for: its
@@ -38,7 +38,7 @@ DWORD vid_gpu_used;
 static DWORD gpu_budget;
 
 /* What DirectDraw may count as video memory: the Windows-facing VRAM total
- * (capped, docs/design.md) less the window the primary lives in. */
+ * (capped, docs/architecture.md) less the window the primary lives in. */
 DWORD vid_total(void)
 {
     return blk->vramSize > blk->fbWindow ? blk->vramSize - blk->fbWindow : 0;

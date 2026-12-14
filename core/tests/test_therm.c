@@ -3,10 +3,10 @@
  * tables read through PROM, the PWM registers it writes, the steps it
  * takes. The ROM is synthetic but carries the GTS 250's own fan GPIO entry
  * and thermal table entries (decoded with envytools' nvbios from the
- * card's ROM, docs/hw/history.md 2026-11-06). With NV50_TEST_ROM=path the
+ * card's ROM, docs/history/hardware-2026-12-13.md 2026-11-06). With NV50_TEST_ROM=path the
  * real image is parsed as well.
  *
- * PTHERM's thermal input 1 (therm_event_set_polarity, docs/hw/card.md "The
+ * PTHERM's thermal input 1 (therm_event_set_polarity, docs/hw/8800gt.md "The
  * halved core clock"): the same ROM with the GeForce 8800 GT's THERM_EVENT_DETECT
  * entry for GPIO 9 and that card's PTHERM registers after POST, and the
  * ROM images of the three boards from $VM_DIR when they are there
@@ -62,7 +62,7 @@ static void load_prom(const u8 *img, u32 n)
 
 /* PTHERM with thermal input 1 dividing the core clock: the input enabled,
  * its polarity bit clear, the line high, the divider active. The GeForce
- * 8800 GT's registers after its VBIOS's POST (docs/hw/card.md "The halved
+ * 8800 GT's registers after its VBIOS's POST (docs/hw/8800gt.md "The halved
  * core clock", read 2026-12-12) */
 static void ptherm_input1_dividing(void)
 {
@@ -449,7 +449,7 @@ int main(void)
 
     /* the GeForce 8800 GT's ROM (62.92.12.00.04): no fan GPIO and a thermal
      * table without fan entries (01, 45, 00, 02, 04). An ADT7473 runs that
-     * card's fan by itself (docs/hw/card.md "The 8800 GT's fan
+     * card's fan by itself (docs/hw/8800gt.md "The 8800 GT's fan
      * controller"), so the PWM is not ours: nothing is driven */
     {
         static const u8 gt[][3] = { { 0x01, 0x60, 0x10 }, { 0xff, 0x80, 0x00 }, { 0x45, 0x03, 0x00 }, { 0x00, 0x00, 0x00 },

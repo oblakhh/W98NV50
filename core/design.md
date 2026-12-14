@@ -30,7 +30,7 @@ The VxD's own side (loading and lifetime, the request path, interrupts,
 timers, processes and reclaim, the settings and registry switches, the
 log, the fan, the mini-VDD, write-combining) is described in full in
 `vxd/design.md`. This document is the reference for the portable
-core as the VxD hosts it. `docs/architecture.md` 2.7 to 2.10 summarise
+core as the VxD hosts it. `vxd/design.md` section 5 to 2.10 summarise
 the VxD's services and point there.
 
 ## 2. Bring-up order
@@ -83,7 +83,7 @@ first client request (CHAN_CREATE or MODE_LIST), not at load.
 ## 3. Memory
 
 **The BARs.** BAR0 is 16 MiB of MMIO, BAR1 is the 256 MiB CPU window onto
-VRAM, BAR3 is the 32 MiB instance-memory window (`docs/hw/card.md`,
+VRAM, BAR3 is the 32 MiB instance-memory window (`docs/hw/basics.md`,
 `lspci`): its lower 16 MiB the carve-out, its upper 16 MiB VRAM
 [0, 16 MiB), the alias where every VBE mode's PhysBasePtr points, as in
 the BARs' linear mode (`docs/hw/display.md` "Framebuffer address"). The VxD maps all three once with `_MapPhysToLinear`. VMM never
@@ -108,8 +108,8 @@ unmaps them. BAR1 and BAR3 run through their own GPU page tables once
   `nv50_disp_set_mode` refuses a framebuffer below `vram_rsvd_head`.
 - **The scanout window.** `[0, bar1_ident)` is identity-mapped in BAR1
   before `0x1708` switches BAR1 to its VM, so the CPU's view of the VBE
-  framebuffer does not change when the core takes the card over
-  (`docs/design.md` "Take over BAR1"). `bar1_ident` is a fixed 32 MiB
+  framebuffer does not change when the core takes the card over.
+  `bar1_ident` is a fixed 32 MiB
   (`NV50_BAR1_IDENT_DEFAULT`): the native base (1 MiB) plus three
   1920x1200x32 frames, a triple-buffered flip chain of the largest native
   mode (`core/tests/test_native.c test_window` checks every mode). The
@@ -244,9 +244,9 @@ is unused): rendering, render-target copies and DirectDraw's blits stay in
 one order without fences between channels, and Win98 games run one
 context at a time. Contexts share the channel's 3D state. The HAL emits
 what a context needs when it draws. `nv50tool` and test tools use
-`NV50_CLIENT_TOOL`. `NV50_CLIENT_GL` is nv50gl.dll's (`docs/architecture.md` section 11,
+`NV50_CLIENT_TOOL`. `NV50_CLIENT_GL` is nv50gl.dll's (`docs/architecture.md` section 4.4,
 `gl/design.md`): one channel per process
-that uses OpenGL, the only kind a process owns (`CHAN_OWN`, `docs/architecture.md` 2.7).
+that uses OpenGL, the only kind a process owns (`CHAN_OWN`, `vxd/design.md` section 5).
 The client type names the channel in the VxD's log and the hang dump.
 
 `nv50_chan_destroy` drains the channel first (IB_GET = IB_PUT, DMA_GET =

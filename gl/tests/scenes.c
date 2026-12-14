@@ -4734,7 +4734,7 @@ static void s_cva_after(struct gls *e)
  * colours and glColorPointer called with the same address before the
  * second draw. The extension leaves changed contents of a locked array
  * undefined; the engine relies on the pointer call (Return to Castle
- * Wolfenstein's fogged models, docs/compat.md) */
+ * Wolfenstein's fogged models, docs/software.md) */
 static void s_cva_respecify(struct gls *e)
 {
     if (!need(e, e->ext.LockArraysEXT != NULL, "glLockArraysEXT")) return;

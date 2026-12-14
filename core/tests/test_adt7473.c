@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* test_adt7473.c - the ADT7473 decode (core/adt7473.c) on the registers
  * read from the GeForce 8800 GT's chip after the VBIOS's init script has
- * programmed it (nv50tool fanctl, 2026-12-12; docs/hw/card.md "The 8800
+ * programmed it (nv50tool fanctl, 2026-12-12; docs/hw/8800gt.md "The 8800
  * GT's fan controller"), the two temperature formats, and the read over a
  * port nothing answers on. */
 #include "testcore.h"

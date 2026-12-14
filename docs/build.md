@@ -4,10 +4,10 @@ Here is how you build W98NV50 from source on Linux: what you need,
 what each make target builds and from what, where the version lives,
 how the kit is put together, the build container, CI and the releases
 on GitHub, the generated files, and the cross-checks against reference
-sources with their pins. The evidence behind the Open
-Watcom and MinGW facts used here is in [toolchain.md](toolchain.md), how
-you set up the host and the VM in [environment.md](environment.md), the
-tests in [testing.md](testing.md) and the tools in [tools.md](tools.md).
+sources with their pins. The evidence behind the Open Watcom and MinGW
+facts used here is in [toolchain.md](toolchain.md), how you set up the
+host and the VM in [environment.md](environment.md), the tests in
+[testing.md](testing.md) and the tools in [tools.md](tools.md).
 A rule cited by number is one of
 [CONTRIBUTING.md](../CONTRIBUTING.md) "What the code relies on", where
 each has its reason.
@@ -37,7 +37,7 @@ nothing from `ref/`, since the generated files are committed (rule 4).
 | `python3-pil` | `tools/capture/compare.py` only | distribution |
 | Open Watcom 2 (`wcc`, `wcc386`, `wasm`, `wlink`, `wlib`, `wrc`, `wcl`) | `vxd/`, `drv16/`, the Win16 test programs, `make watcom-check`, `make drv16-check` | the `ow-snapshot.tar.xz` of an open-watcom-v2 GitHub release, unpacked into `/opt/watcom` (environment.md). The build image pins a dated one ("The build container") |
 | `i686-w64-mingw32-gcc` (win32 thread model) | `hal32/`, `tab32/`, `tools/win98`, `make mingw-check`, `make ddi-check` | Ubuntu package `gcc-mingw-w64-i686-win32` |
-| `i686-w64-mingw32-windres` | `tab32/` (the page's dialog resource), the version resources of `hal32/`, `tab32/` and `gl32/` | same package family (binutils-mingw-w64) |
+| `i686-w64-mingw32-windres` | `tab32/` (the tab's dialog resource), the version resources of `hal32/`, `tab32/` and `gl32/` | same package family (binutils-mingw-w64) |
 | `mtools` | `make deploy` (transfer disk), `tools/vm/*` | distribution |
 | `zip` (optional) | `make baremetal` (falls back to Python's `zipfile`) | distribution |
 | `ref/` clones, envytools build | the cross-checks only | `tools/gen/fetch-refs.sh`, then CMake (below) |
@@ -49,7 +49,7 @@ winpthreads, whose imports this project has not audited. You switch with
 fails on any import Windows 98 SE lacks, which is how a changed default
 CRT (`ucrtbase`, `api-ms-win-crt-*`, `libwinpthread` imports) would show
 up. The remedy then is to pin the CRT in `tools/win98/Makefile`
-(toolchain.md "Settled questions" 6).
+(toolchain.md "MinGW DLL recipe and import findings").
 
 ### Toolchain versions measured
 
@@ -194,7 +194,7 @@ disk and model names, the product names of the version resources, the
 top of the user documents). `LICENSE` names "the W98NV50
 contributors".
 
-The release version (0.10.0) is kept in one
+The release version is kept in one
 place, `core/include/nv50core/version.h`: `W98NV50_VERSION_MAJOR`,
 `_MINOR`, `_PATCH`, `_BUILD`, the string `W98NV50_VERSION_STR` and the
 comma form `W98NV50_VERSION_RC` for resource files. The header holds
@@ -203,22 +203,24 @@ Derived from it at build time:
 
 | Where | What shows it |
 | --- | --- |
-| `nv50core.vxd` | its first log line (`nv50core.vxd 0.10.0: static, api ...`) and the DDB's device version (major and minor, `vxd/vxd.h`) |
-| `nv50.drv` | its version resource (`drv16/version.h`, `res/display.rcv`, FILEVERSION 0.10.0.0) and `DriverInit`'s first log line |
+| `nv50core.vxd` | its first log line (`nv50core.vxd x.y.z: static, api ...`) and the DDB's device version (major and minor, `vxd/vxd.h`) |
+| `nv50.drv` | its version resource (`drv16/version.h`, `res/display.rcv`, FILEVERSION x.y.z.0) and `DriverInit`'s first log line |
 | `nv50hal.dll`, `nv50gl.dll`, `nv50cpl.dll` | a version resource each, built by windres (`hal32/version.rc`, included by `hal32/nv50hal.rc`, `gl32/nv50gl.rc` and `tab32/nv50cpl.rc`), and their first log lines (the HAL's `DLL attach`, the ICD's `loaded at`, the tab's `loaded in`) |
-| the GeForce tab | the About box's first line (`W98NV50 0.10.0: nv50core.vxd API ...`) |
-| `nv50gl.dll` | `GL_VERSION` (`1.4.0 W98NV50 0.10.0`, `gl/caps.c`), with `GL_VENDOR` (`W98NV50`) and `GL_RENDERER` (`W98NV50 GeForce GTS 250 (NV92)`), which games print in their console |
-| `nvlog.exe` | the header line of `NVLOG.TXT` (`nvlog: W98NV50 driver log, read ... by nvlog 0.10.0`) |
-| the kit | `VERSION.TXT`'s first line (`W98NV50 0.10.0, built ...`) and the zip's name (`install/baremetal.sh` reads both strings from the header) |
+| the GeForce tab | the About box's first line (`W98NV50 x.y.z: nv50core.vxd API ...`) |
+| `nv50gl.dll` | `GL_VERSION` (`1.4.0 W98NV50 x.y.z`, `gl/caps.c`), with `GL_VENDOR` (`W98NV50`) and `GL_RENDERER` (`W98NV50 GeForce GTS 250 (NV92)`, on the 8800 GT `W98NV50 GeForce 8800 GT (NV92)`), which games print in their console |
+| `nvlog.exe` | the header line of `NVLOG.TXT` (`nvlog: W98NV50 driver log, read ... by nvlog x.y.z`) |
+| the kit | `VERSION.TXT`'s first line (`W98NV50 x.y.z, built ...`) and the zip's name (`install/baremetal.sh` reads both strings from the header) |
 
 Kept as copies, because they cannot include a header, and checked
 against it by `tools/gen/check_version.py` in `make test`: the INF's
 `DriverVer` (`drv16/nv50.inf`, date and four numbers) and `Provider`
 string, the product names in `drv16/res/display.rcv` and
-`hal32/version.rc`, and the version and the name
-named near the top of `README.md`, `RELEASE-NOTES.md` and
-`INSTALL.md`. A release changes the header, the INF line and
-those three documents together.
+`hal32/version.rc`, the version near the top of `RELEASE-NOTES.md`,
+the name near the top of `README.md`, `INSTALL.md` and
+`RELEASE-NOTES.md`, and every PCI ID of the INF in the README's
+"Supported cards" table. A release changes the header, the INF line
+and the release notes together. No other document names the current
+release.
 
 The version is for people. The binaries check each other with
 `NV50CORE_API_VERSION` (api.h, rule 3). `GET_INFO` carries no release
@@ -263,14 +265,15 @@ guide):
   `NV50.INF`, `INSTALL.BAT`, `VGAMODE.REG`/`.BAT`, `NV50MODE.REG`/`.BAT`,
   `LOGCOM1.REG`, `LOGAUTO.REG`, `MINIVDD0.REG`, `MINIVDD1.REG`,
   `DOSFLIP0.REG`, `DOSRETR0.REG`, `LFBWC0.REG`, `LFBWC1.REG`, `REMOVE.REG`, `README.TXT`
-  (the root README.md down to its kit-end marker), `INSTALL.TXT` (INSTALL.md), `RELNOTES.TXT`
+  (the root README.md down to its kit-end marker), `INSTALL.TXT` (INSTALL.md), `GAMES.TXT`, `SETTINGS.TXT` and `TROUBLE.TXT`
+  (GAMES.md, SETTINGS.md, TROUBLESHOOTING.md), `RELNOTES.TXT`
   (RELEASE-NOTES.md), `LICENSE.TXT` (LICENSE), `VMDISP9X.TXT` and
   `BOXV9X.TXT` (drv16/LICENSE.vmdisp9x and drv16/LICENSE.boxv9x, the MIT
   notices of the code `NV50.DRV` takes from vmdisp9x and boxv9x), `NOUVEAU.TXT`
   (core/LICENSE.nouveau, the notices of the nouveau code in `NV50CORE.VXD`) with CR LF line ends, and
   `VERSION.TXT` (the release version, build time, `git rev-parse --short
   HEAD`, "with uncommitted changes" when the tree is dirty).
-- `install/out/W98NV50-<version>.zip` (`W98NV50-0.10.0.zip`, the
+- `install/out/W98NV50-<version>.zip` (the
   name and the version from `core/include/nv50core/version.h`), the same folder (`zip`,
   else `python3 -m zipfile`).
 
@@ -350,7 +353,7 @@ except on `main`.
 
 `.github/workflows/release.yaml` publishes a GitHub release for every
 tag `vX.Y.Z` you push. Before it builds anything, it checks that the
-INF and the user documents agree with the version of
+INF and the release notes agree with the version of
 `core/include/nv50core/version.h` (`tools/gen/check_version.py`, "The
 version" above), that the tag is `v` and that version, and that
 `RELEASE-NOTES.md` has a section `## W98NV50 X.Y.Z` (a date may follow)
@@ -369,14 +372,19 @@ before you tag it.
 
 To release:
 
-1. Change the version in `version.h`, the INF's `DriverVer`, the top of
-   `README.md`, `INSTALL.md` and `RELEASE-NOTES.md`, and write the
-   release notes' section ("The version" above). `make test` checks
-   them.
-2. Commit, then tag and push the tag:
+1. On the release's feature branch, set the new version in
+   `core/include/nv50core/version.h` (`W98NV50_VERSION_MAJOR`,
+   `_MINOR`, `_PATCH`, `_STR` and `_RC`) and in the INF's `DriverVer`
+   (`drv16/nv50.inf`, today's date and the four numbers). Add the
+   section `## W98NV50 X.Y.Z (date)` at the top of `RELEASE-NOTES.md`.
+   A card new in this release gets its row in the README's "Supported
+   cards" table, with the version under "Since". `make test` checks
+   that these agree.
+2. Merge the branch's pull request into `main`.
+3. Tag `main` and push the tag:
 
-       git tag -a v0.10.1 -m "W98NV50 0.10.1"
-       git push origin v0.10.1
+       git tag -a v0.11.0 -m "W98NV50 0.11.0"
+       git push origin v0.11.0
 
 The workflow needs no secrets. It publishes with the run's own
 `GITHUB_TOKEN`, to which the publishing job asks for `contents: write`.
@@ -391,10 +399,10 @@ stale.
 | Generated | Generator and input | Regenerate | Staleness check |
 | --- | --- | --- | --- |
 | `core/hw/nv50_defs.h`, `nv50_regs.h`, `nv50_2d.h`, `nv50_3d.h`, `nv50_m2mf.h` | `core/hw/gen/gen_regs.py` over the committed rnndb snapshot `core/hw/gen/rnndb/` (envytools f102b82, refreshing it is a deliberate step, `core/hw/gen/rnndb/SNAPSHOT`) | `make gen` | `make test` (`gen-stale`: generator unit tests, then a diff against a fresh generation) |
-| `core/gr_ctxprog.c`, `core/gr_ctxprog.h` (the NV92 PGRAPH context program) | `tools/gen/extract-ctxprog.sh`: nouveau's `ctxnv50.c`, copied verbatim into `tools/gen/ctxprog/nouveau/` (`SOURCE` records the commit and SHA-256), run by a host harness with the GTS 250's parameters (chipset 0x92, units 0x030f00ff, GDDR3) | `make gen-ctxprog` (part of `make gen`) | `make test` (`extract-ctxprog.sh --check`, byte for byte) |
+| `core/gr_ctxprog_nv92_tpc8.c`, `.h`, `core/gr_ctxprog_nv92_tpc7.c`, `.h` (the NV92 PGRAPH context programs), `core/gr_ctxprog.h` (what they share) | `tools/gen/extract-ctxprog.sh`: nouveau's `ctxnv50.c`, copied verbatim into `tools/gen/ctxprog/nouveau/` (`SOURCE` records the commit and SHA-256), run by a host harness with the parameter sets in the script: `tpc8` (chipset 0x92, units 0x030f00ff, GDDR3: the GTS 250's) and `tpc7` (units 0x030f007f: the 8800 GT's) | `make gen-ctxprog` (part of `make gen`) | `make test` (`extract-ctxprog.sh --check`, byte for byte) |
 | `gl/gen/gl_entries.c`, `gl/gen/gl_entries.h` (the GL 1.1 entry table and the extension entries) | `tools/gen/gldispatch.py gen` over the committed `gl/gen/gl11.in`, `gl_impl.in` and `glext.in` | `make gen-gl` | `make test` (`gen-stale`: a diff against a fresh generation) |
-| `docs/hw/ctxprog-nv92.txt` (disassembly) | the same script, when envydis is built | `make gen-ctxprog`, or `extract-ctxprog.sh --disasm` | none |
-| `core/tests/traces/*.trace` (golden MMIO traces of the core's register sequences) | `core/tests/test_trace` + `tools/gen/mmt2trace.py update` | `make gen-traces`, then review the diff line by line: every changed line is a changed register sequence | `make test` (`mmt2trace.py check`) |
+| `docs/hw/ctxprog-nv92-tpc8.txt`, `docs/hw/ctxprog-nv92-tpc7.txt` (disassemblies) | the same script, when envydis is built | `make gen-ctxprog`, or `extract-ctxprog.sh --disasm` | none |
+| `core/tests/traces/*.trace`, `core/tests/traces/nv92-tpc7/*.trace` (golden MMIO traces of the core's register sequences, the second set with the 8800 GT's BOOT0 and unit mask) | `core/tests/test_trace` + `tools/gen/mmt2trace.py update` | `make gen-traces`, then review the diff line by line: every changed line is a changed register sequence | `make test` (`mmt2trace.py check`) |
 | `shader/tests/nv50/*.lst` (key listings of the back end) | `make shader-hw-check UPDATE=1` (envydis) | as said, then review the diff | `make shader-hw-check` |
 | `core/tests/bios/synthetic-scripts.txt` (nvbios's init-script listing of `test_bios`'s synthetic ROM) | `tools/gen/nvbios_fixture.py` over `nvbios -p scripts` of the ROM `core/tests/test_bios.c` builds (`NV50_TEST_WRITE_ROM`) | `make gen-bios` (needs `ref/envytools` built), then review the diff | `make test` (`test_bios` fails when its dry runs and the listing disagree) |
 | `tools/win98/exports/win98se/*.txt` (Win98 SE export lists, 6355 names) | `check_imports.py exports` over the VM's KERNEL32, USER32, GDI32, ADVAPI32, MSVCRT and DDRAW and the test PC's OLE32 (toolchain.md) | by hand from the guest's DLLs | none (they are interface facts) |

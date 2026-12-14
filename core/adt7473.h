@@ -2,7 +2,7 @@
 /*
  * adt7473.h - the Analog Devices ADT7473 fan controller and temperature
  * monitor some G92 boards carry on the primary I2C port (the GeForce 8800
- * GT's reference board: docs/hw/card.md "The 8800 GT's fan controller").
+ * GT's reference board: docs/hw/8800gt.md "The 8800 GT's fan controller").
  * The VBIOS names it in the DCB's external-device table (nouveau
  * bios/extdev.c, type 0x70) and programs it from an init script; this
  * code only reads it. Registers as Linux drivers/hwmon/adt7475.c has

@@ -8,7 +8,7 @@
  * L6V5U5 (D3DFMT_L6V5U5, DDPF_BUMPDUDV | DDPF_BUMPLUMINANCE, 16 bits: du
  * in bits 0-4, dv in 5-9, both 5-bit two's complement, luminance in
  * 10-15 unsigned): the G92's B6G5R5 TIC format reads the 5-bit du/dv
- * unsigned whatever the TIC types say (docs/hw/history.md 2026-11-03), so
+ * unsigned whatever the TIC types say (docs/history/hardware-2026-12-13.md 2026-11-03), so
  * the copy the 3D engine samples is X8L8V8U8 (byte 0 du, 1 dv, both
  * signed, read SNORM: v / 127, -128 clamped to -1; byte 2 luminance,
  * UNORM; byte 3 unused), the HAL's existing bump format with the same

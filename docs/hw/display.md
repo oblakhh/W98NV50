@@ -1,18 +1,19 @@
 # The display: outputs, the VBE path and native modesetting
 
-How the GTS 250's display side behaves, as measured: the connectors and
-the sinks used on them, the VBIOS's VBE modes (the fallback path and the
-DOS box's), and the EVO display engine the native modesetting in
-`core/disp/` drives. It is written for whoever changes the display code or
-chases a display fault. The code's contracts are in
+Here you find how the graphics card's display side behaves, as
+measured on the GTS 250: the connectors and the sinks used on them, the
+VBIOS's VBE modes (the fallback path and the DOS box's), and the EVO
+display engine the native modesetting in `core/disp/` drives. You need
+it when you change the display code or chase a display fault. The
+code's contracts are in
 `core/disp/design.md`, the user-facing rules in `docs/display-policy.md`,
-and the dated working log behind these facts in `docs/hw/history.md`,
+and the dated working log behind these facts in `docs/history/hardware-2026-12-13.md`,
 where a "(log DATE)" in the text points.
 
-"The VM" is the reference VM, "the test PC" the bare-metal PC, card A and
-card B the two boards (`docs/hw/card.md` "Board variants", the setups are
-in `docs/reference-setup.md`). Measurements before 2026-11-14 in the VM
-are card A's, later ones card B's, unless a line says otherwise.
+"The VM" and "the test PC" are named in `docs/hardware.md` section 1,
+card A and card B are the two GTS 250 boards (`docs/hw/gts250.md` "The
+two boards"). Measurements before 2026-11-14 in the VM are card A's,
+later ones card B's, unless a line says otherwise.
 
 Tools: on Linux (card on vfio-pci, VM off) `nv50tool disp-probe`,
 `disp-state`, `disp-init`, `disp-set`, `native-set`, `disp-ports`,
@@ -21,6 +22,24 @@ In the VM `tools/win98/dispprobe`, `ddtest`, `gammatest`, the DOS
 programs `LFBTEST`, `VGATEST` and `VBEPACE` (`tools/dos/`), the VxD's log,
 QEMU's monitor (`xp` on BAR0) for register traces while Windows runs, and
 `tools/vm/poststate.py` for the state across a VM start.
+
+In this document: [Outputs and connectors](#outputs-and-connectors),
+[The sinks](#the-sinks-used-for-the-measurements),
+[The VBE path](#the-vbe-path-the-vbios-drives-the-display)
+([mode list](#mode-list), [framebuffer address](#framebuffer-address),
+[display start](#display-start-vga-crtc), [palette](#palette)),
+[Native modesetting](#native-modesetting-evo)
+([handover](#engine-init-and-the-vbios-handover),
+[core channel](#the-core-channel), [supervisor](#the-supervisor),
+[heads, ORs and clocks](#heads-ors-and-clocks), [scaling](#scaling),
+[framebuffer placement](#framebuffer-placement),
+[LUT](#the-lut-palette-and-gamma), [cursor](#hardware-cursor),
+[release and DOS boxes](#release-and-dos-boxes),
+[recovery](#recovering-a-wedged-engine),
+[what survives the VM's POST](#what-survives-the-vms-post)),
+[Flip pacing](#flip-pacing-measured),
+[The display policy on the card](#the-display-policy-as-verified-on-the-card),
+[Not understood](#not-understood).
 
 ## Outputs and connectors
 
@@ -70,7 +89,7 @@ uses nouveau's g84 display class and g84 devinit
   it at its preferred 1920x1200 with the right colours (`nv50tool
   disp-set --out 0 --keep`, card B, judged by eye at the monitor,
   2026-12-06). Card B's port 2 shows no analog green, a fault of that
-  board (`docs/reference-setup.md` section 2).
+  board (`docs/hw/gts250.md` "The two boards").
 - **Hot-plug.** nouveau learns of a plug from the GPIO lines' interrupt
   (`subdev/gpio/nv50.c`: enable 0xe050, status 0xe054, the hot-plug lines
   named in the DCB's GPIO table) and then looks at the connector the way
@@ -111,7 +130,7 @@ uses nouveau's g84 display class and g84 devinit
   screen on port 1 as the primary, the capture device on port 2 through
   a DVI-D-to-HDMI cable, plugged by hand, 2026-12-05). At one
   boot port 2's DDC gave no EDID and the load test found nothing. The
-  rescan with the GeForce page shown found "HJW HD TO USB" on port 2 81
+  rescan with the GeForce tab shown found "HJW HD TO USB" on port 2 81
   s into that boot, and nv50.drv set the mode again with it as the
   second screen at 1920x1080. The boot after found it at once. Pulled
   with the page open: the first
@@ -256,7 +275,7 @@ reference sink:
 - 4F06 (logical scanline): at 800x600x8 the VBIOS gives 832 bytes when
   asked for an aligned pitch (2026-11-02). The 2D engine needs 64-byte
   pitches.
-- A VBE mode set leaves the BAR VM registers alone (`docs/hw/card.md`).
+- A VBE mode set leaves the BAR VM registers alone (`docs/hw/basics.md`).
 - The VBIOS's own modes work as a fallback modesetter for a
   vmdisp9x-style driver: vmdisp9x's VBE driver ran 640x480x32 (VBE
   0x112, pitch 2560) and 1024x768x32 (0x118, pitch 4096) without a
@@ -594,7 +613,11 @@ desktop, VM, 2026-11-16).
   reads idle and busy again 1-4 times before it settles at `490a001b`
   after 525 us (11 in 24 inits). After a full-screen DOS box (the VM quit
   inside it, then `native-set` on Linux) the settling took 19097 us once
-  (card B, 2026-11-15).
+  (card B, 2026-11-15). On the 8800 GT in the test PC every return from
+  a full-screen DOS box logs it as a `[W] disp: core init` line: idle
+  and busy again 2 to 5 times, settled at `490a001b` after 19.5 to 32.9
+  ms, and the mode set after it answers 0 (11 returns, `NVLOG`,
+  2026-12-12).
 - A mode set stays up after nv50tool exits (vfio's release does not
   reset PDISPLAY), and a second `disp-set` over the live mode works
   (channel deactivated and re-initialised, OffInt1/OffInt2 of the armed
@@ -1245,7 +1268,7 @@ in `vxd/design.md`). The hardware facts behind it:
 - How Duke Nukem 3D flips: through the protected-mode interface, eight
   CRTC writes a flip (card A's routine, "Display start (VGA CRTC)"),
   192356 trapped writes in 464 s, 52 flips a second. No 4F07h reached
-  the VDD in 7.7 minutes (test PC, 2026-11-19, `docs/compat.md`).
+  the VDD in 7.7 minutes (test PC, 2026-11-19, `docs/software.md`).
 
 #### The VBE raster's retrace bit
 
@@ -1288,12 +1311,12 @@ nothing is trapped for it):
 - **The VBE modes' linear framebuffer is uncached** unless the driver
   changes it: it is BAR3 + 16 MiB ("Framebuffer address"), and the
   write-combining the driver sets up for its own use is BAR1's
-  (`docs/hw/card.md` "BAR1 write-combining"). `VBEPACE`'s phase `m` in
+  (`docs/hw/basics.md` "BAR1 write-combining"). `VBEPACE`'s phase `m` in
   the VM: an 800x600 page filled one byte at a time takes 19.4 ms in
   columns and 20.3 ms in rows, 40 ns a byte: more than a frame for
   touching every pixel once (2026-11-19).
 - **MTRR.VXD refuses a range over BAR3** in the VM and on the test PC.
-  The MTRRs of both are in `docs/hw/card.md` "BAR1 write-combining".
+  The MTRRs of both are in `docs/hw/basics.md` "BAR1 write-combining".
 - **PAT write-combining works on it** (`LfbWC`, the mechanism is
   `vxd/design.md` section 12):
   - VM: an 800x600 page in rows in 0.38 ms (0.8 ns a byte) where it took
@@ -1306,7 +1329,7 @@ nothing is trapped for it):
     a page). In the VM a row write was 42 ns a byte uncached on that
     build (`VBEPACE 10 vm`).
 - What this does to a game that draws in columns (Duke Nukem 3D,
-  `docs/compat.md`): uncached, 29 % of its starts came two frames after
+  `docs/software.md`): uncached, 29 % of its starts came two frames after
   the one before (5946 of 20806, 13227 after one, and about the same with
   a 3DAh trap off, 474 of 1287), and with the mirror commit 1622 one
   frame after the one before and 1147 two (test PC, 2026-11-19). With PAT

@@ -14,7 +14,7 @@ rules for what is reported, and the measured facts the design rests on.
 The current feature set, the file table and how to build and test are
 in `README.md` beside it. The shell is `gl32/README.md`, what
 `OPENGL32.DLL` really does is `docs/ddi/runtime.md` section 15a, and how the
-games use it is `docs/compat.md`. The plan this was built from, with
+games use it is `docs/software.md`. The plan this was built from, with
 its step-by-step record, is archived as
 `docs/history/plans/opengl-plan.md` (its sections are cited by code).
 
@@ -221,7 +221,7 @@ reclaims its channel and buffers (section 4).
   writes system memory at only 60 MB/s, M2MF at 2.9 GB/s,
   `docs/hw/3d.md` "Bandwidth"). Depth and stencil writes (`gl_fb_write_zs`)
   merge their rows there and M2MF copies them back. The CPU reads VRAM through BAR1 one bus
-  read at a time (`docs/hw/card.md` "MMIO quirks"), system memory at
+  read at a time (`docs/hw/basics.md` "MMIO quirks"), system memory at
   the memory's speed (section 11). Without one (no contiguous pages:
   the open logs it) the CPU reads the staging buffer through BAR1. A
   context closed after the channel is lost keeps the buffer: the VxD
@@ -1099,7 +1099,7 @@ channels is needed. Windowed and full screen are one path. Per swap
    (0.47 %) step over their blank and show their frame for two refreshes.
    With the late copy 6 of 16565 did, and 54 copied 0 to 57 lines
    (median 8) after the blank. The test program `gldemo` alone misses none in 3599 (card
-   B, the reference VM, a profiling build, 2026-11-25, `docs/compat.md`
+   B, the reference VM, a profiling build, 2026-11-25, `docs/software.md`
    "The Serious Sam demos: the revolver's flash and the dips"). The
    window's count line gives these copies beside the missed blanks.
 3. **The visible region**: `GetRandomRgn(hdc, rgn, SYSRGN)` and
@@ -1465,16 +1465,16 @@ coverage of the sharpened alpha, the test replaced`).
   GeForce 8800 GT (NV92)", `GL_VERSION` "1.4.0" followed by the release
   (`nv50core/version.h`, the version reported, section 9). None of the
   target games' renderer-name checks matches it, which is their generic
-  path, and none of them compares the version (`docs/compat.md`). The
+  path, and none of them compares the version (`docs/software.md`). The
   extension string stays below 1024 bytes (`ext_string[1024]`, 984 bytes
   and 43 names): the smallest copy a target game makes is 1024 bytes
   (Quake III 1.11 and Wolfenstein's multiplayer, the others' in
-  `docs/compat.md` "S3TC in the OpenGL programs"), and new names are
+  `docs/software.md` "S3TC in the OpenGL programs"), and new names are
   appended, so a game that cut the string would lose only them. The
   bound in force is 999 bytes: Unreal Tournament 436 and Deus Ex
   1.112fm fault at start-up on a string of 1000 to 1023 bytes (their
-  launcher's log line overflows: `docs/compat.md` "The OpenGL programs
-  at GL 1.4.0"). Every name
+  launcher's log line overflows: `docs/software.md` "The `GL_EXTENSIONS`
+  bound of the Unreal engine"). Every name
   added must keep the string at 999 bytes or less: 15 bytes are left,
   and `GL_IBM_texture_mirrored_repeat` (the ARB name's code, 31 bytes
   with its space) stays pending. `GL_ARB_texture_compression`'s
@@ -1725,7 +1725,7 @@ transform on all four units.
 
 The measurements (frame rates, per-frame counters, CPU profiles against
 the Direct3D HAL, the experiments) are application results:
-`docs/compat.md` "OpenGL against Direct3D: where the time goes". The
+`docs/software.md` "OpenGL against Direct3D: where the time goes". The
 barrier fact behind the second decision is `docs/hw/3d.md` "Vertex
 fetch". What they settled in the design:
 
@@ -1763,11 +1763,11 @@ fetch". What they settled in the design:
   `BO_ALLOC` is not seen at these sizes), and 128 new 256 x 256 `GL_RGBA8`
   textures with their nine levels take 28.8 ms (224 us a texture). On
   the Linux host the same code is bound by the uncached BAR1 (about 400
-  MB/s, RGB8's byte stores 19 MB/s, `docs/hw/card.md` "BAR1
+  MB/s, RGB8's byte stores 19 MB/s, `docs/hw/basics.md` "BAR1
   write-combining"): `build/gl-gpu`'s times say nothing of the guest's.
 - **Read-backs go through system memory** (section 3): the CPU reads
   each band from the read-back buffer, not from VRAM through BAR1 one
-  bus read at a time (`docs/hw/card.md` "MMIO quirks"). `gltest
+  bus read at a time (`docs/hw/basics.md` "MMIO quirks"). `gltest
   readspeed` (`gl/tests/scenes_readspeed.c`, reference VM, card B,
   2026-11-30), without the buffer and with it: `glReadPixels` of 256 x
   256 depths as bytes 108.2 -> 0.71 ms, as floats 108.1 -> 0.92 ms, of
@@ -1778,7 +1778,7 @@ fetch". What they settled in the design:
   of a 256 x 256 RGBA8 level takes 53.9 -> 0.33 ms, Paul's Projects'
   shadow-map demo's step (a depth clear, 256 x 256 depths as bytes, a
   `GL_ALPHA8` sub-image) 108.2 -> 0.82 ms (the demo's frame rates:
-  `docs/compat.md` "Paul's Projects' shadow-map demo"). What a depth
+  `docs/software.md` "Paul's Projects' shadow-map demo"). What a depth
   read costs is mostly the CPU's conversion. `build/gl-gpu
   readspeed` on the reference host gives the same picture (the step
   106.8 -> 0.78 ms).
@@ -1999,8 +1999,7 @@ What is open about any of these is in `docs/open-points.md`, "OpenGL".
 ## 13. The OpenGL gates
 
 Phase 8's gates 8.0 to 8.9, their exit criteria and their states are in
-`docs/design.md` "Phases and gates" (the OpenGL gates), the dates and
-evidence in `docs/gates.md`.
+`docs/history/gates-2026-12.md`.
 
 Optional steps beside the gates, each with its own small check: forced
 FSAA from the driver tab (built, `gltest fsaa:forced`), and for Quake 2

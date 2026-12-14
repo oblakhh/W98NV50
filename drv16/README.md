@@ -59,7 +59,7 @@ switch:
 
 Every other setting (the display policy, vsync, frame limit, fan,
 anisotropy, FSAA) lives in nv50core.vxd's registry key and is changed with
-the GeForce page or `nvset` (`vxd/design.md` "Settings and the
+the GeForce tab or `nvset` (`vxd/design.md` "Settings and the
 registry"). `ExtEscape(NV50_ESC_SETTINGS)` makes nv50.drv apply a change
 (`design.md` "The settings escape").
 

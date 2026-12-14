@@ -3,8 +3,9 @@
 """w9xfix.py - post-link fixes Open Watcom's wlink output needs for Windows 9x.
 
 Our replacement for the two fixlink modes vmdisp9x uses (JHRobotics/fixlink,
-docs/toolchain.md "Settled questions" 4); the file formats are public (LE: the
-IBM/Microsoft linear executable format, NE: the Windows 3.x new executable).
+docs/toolchain.md "nv50core.vxd: build recipe that loads"); the file formats
+are public (LE: the IBM/Microsoft linear executable format, NE: the Windows
+3.x new executable).
 
   vxd FILE.vxd      LE: every object gets the EXECUTABLE flag (0x0004) and
                     relocation base address 0. wlink's `system win_vxd`

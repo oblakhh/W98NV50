@@ -59,7 +59,7 @@
  * before it had enabled at the lock, with the fog's colour and calls
  * glColorPointer with the same address; a copy reused there drew Return to
  * Castle Wolfenstein's fogged models in the fog texture with their
- * lighting's colours (docs/compat.md, 2026-11-17).
+ * lighting's colours (docs/software.md, 2026-11-17).
  *
  * One draw's copies take at most one ring segment (DRAW_MAX bytes), so
  * they lie in at most two consecutive segments and never take back one
@@ -76,7 +76,7 @@
  * the same. Until docs/history/plans/gl-perf-plan.md GP1 (2026-11-16) every
  * copy read its last byte back, an uncached read of about 1.1 to 1.9 us in the
  * VM: 9 % of Unreal Tournament 2003's fly-by, 14 % of Unreal Tournament
- * 436's intro, 42 % of Quake 2's demo1 (GP0's profiles, docs/compat.md).
+ * 436's intro, 42 % of Quake 2's demo1 (GP0's profiles, docs/software.md).
  */
 #include "gl_int.h"
 #include "idx.h"

@@ -1,4 +1,4 @@
-# tab32/ — nv50cpl.dll, the GeForce page
+# tab32/ — nv50cpl.dll, the GeForce tab
 
 Here you find the driver's settings page in Display Properties >
 Settings > Advanced:
@@ -14,9 +14,9 @@ Windows 98 is in `docs/ddi/runtime.md` section 12.
 
 | File | What |
 | --- | --- |
-| `nv50cpl.c` | the COM server (class factory, `IShellExtInit`, `IShellPropSheetExt`, vtables in C), the page's dialog procedure, Apply |
+| `nv50cpl.c` | the COM server (class factory, `IShellExtInit`, `IShellPropSheetExt`, vtables in C), the tab's dialog procedure, Apply |
 | `nv50cpl.h` | control ids and the CLSID |
-| `nv50cpl.rc` | the page's dialog (`IDD_PAGE`, 256x312 dialog units) and the version block |
+| `nv50cpl.rc` | the tab's dialog (`IDD_PAGE`, 256x312 dialog units) and the version block |
 | `nv50cpl.def` | the exports (`DllGetClassObject`, `DllCanUnloadNow`) |
 | `nv50cpl.reg`, `nv50cpl-remove.reg` | the registration for the development loop (the INF does it on an install) |
 | `Makefile` | MinGW i686, called by `make win98` |

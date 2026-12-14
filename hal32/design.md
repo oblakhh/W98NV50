@@ -286,7 +286,7 @@ fact for the loud line, the takeover and the fault handler.
 **Cost.** An uncontended acquire and release (GetCurrentThreadId, a
 locked compare-exchange, a store, the release) takes 15.4 ns
 (`docs/ddi/runtime.md` section 10 has the measurement). 3DMark2001 SE's
-score with the lock on and off agrees within 0.05 % (`docs/compat.md`
+score with the lock on and off agrees within 0.05 % (`docs/software.md`
 "3DMark2001 SE" Scores, the 2026-11-14 rows). The profile shows lock
 waits as `PW_HALLOCK`.
 
@@ -499,7 +499,7 @@ default.
   `DDLOCK_DONOTWAIT` early return).
 - **Two budgets** (`surface.c`). `vid_used` counts the application's
   surfaces against `vid_total()`: the Windows-facing VRAM total (capped at
-  256 MB, `docs/design.md`) less the window the primary lives in
+  256 MB, `docs/architecture.md`) less the window the primary lives in
   (`fbWindow`: 31 MB from the native base, 16 MB on the VBE path).
   GetAvailableVidMem has no heaps to
   look at and asks GetDriverInfo (`GUID_MiscellaneousCallbacks`,
@@ -692,7 +692,7 @@ the animation freezes and jumps, 4-8 starts a second. So every Direct3D
 Flip under latest wins first waits for the GPU work of the Flip
 `FLIP_LEAD` = 2 flips before it (`flip_lead`, `nv50_flip_lead`): at most
 two frames ahead, the GPU always fed, every wait at most two frames
-(measured on 3DMark2001's fill-rate tests: `docs/compat.md` "Vsync off:
+(measured on 3DMark2001's fill-rate tests: `docs/software.md` "Vsync off:
 the stutter in the fill-rate tests"). The profile shows the waits as `flip_lead`, the flip log as
 `held to 2 frames ahead of the GPU`. A hang at Flip names `PW_FLIP_LEAD`'s
 wait in its `fence not reached` line.
@@ -843,7 +843,7 @@ a DirectDraw game sets its ramp on its new primary again.
   count moved since it last agreed with the memory drops its draws and
   takes the memory before the next draw or resolve (`d3d/shadow.c`
   `gdi_check`, `d3d8test exit`). The case that needs it, the UT2003
-  demo's exit, is in `docs/compat.md` "Unreal Tournament 2003 demo
+  demo's exit, is in `docs/software.md` "Unreal Tournament 2003 demo
   (v2206)". The GDI drawing the count does not see is in
   `docs/open-points.md`, "DirectDraw and Direct3D".
 - A shadow that does not fit the GPU budget is refused (logged), and the
@@ -868,14 +868,14 @@ a DirectDraw game sets its ramp on its new primary again.
   `docs/hw/3d.md`):
   - DX7 and DX8 contexts (interface 3 and 4) get factor -n, Wine's
     legacy depth bias (`ref/wine/dlls/wined3d/ffp_gl.c`). The DX7 and
-    DX8 games of `docs/compat.md` and 3DMark2001 SE ran with it from
+    DX8 games of `docs/software.md` and 3DMark2001 SE ran with it from
     2026-11-13 on, and it stays for them. 3DMark2001 SE's Lobby draws
     its bullet holes alike with factor 0, so no game on record is known
-    to need the term either (`docs/compat.md` "3DMark2001 SE").
+    to need the term either (`docs/software.md` "3DMark2001 SE").
   - Pre-DX7 contexts (interface 0 to 2) get factor 0. On a surface seen
     at a grazing angle the factor's term is many times the units, and
     Motorhead's shadow on the road, ZBIAS 16 through IDirect3DDevice2,
-    came in front of its car (`docs/compat.md` "Motorhead"). These
+    came in front of its car (`docs/software.md` "Motorhead"). These
     contexts mostly draw on 16-bit Z (the device description below),
     where one step is 2^-16, 128 times the 2 x 2^-24 within which drawn
     depths lie of their plane (`docs/hw/3d.md` "Depth and stencil").
@@ -931,7 +931,7 @@ a DirectDraw game sets its ramp on its new primary again.
 - **Measured**: the lock's durations per path, the engine throughputs
   behind them and the facts that rule out the other ways are in
   `docs/hw/3d.md` "The 16-bit Z buffer lock" and "Bandwidth and engine
-  throughput", and Motorhead's frame rates are in `docs/compat.md` "Motorhead".
+  throughput", and Motorhead's frame rates are in `docs/software.md` "Motorhead".
 - A multisampled companion (section 15) is neither resolved nor uploaded.
 
 ## 15. Multisampling
@@ -1112,7 +1112,7 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   interpolated coordinate lands a hair under the integer and takes the
   texel before it (`docs/hw/3d.md` "Rasterisation and interpolation"),
   so the Shadows of the Empire demo's font lost a column or a row in
-  most glyphs (`docs/compat.md`). With the nudge every such pixel centre
+  most glyphs (`docs/software.md`). With the nudge every such pixel centre
   lies inside its texel. The nudge is two steps of the card's 1/256
   sub-pixel grid and leaves the coverage of edges along rows and columns
   through pixel centres as the top-left rule has it. Its price is the
@@ -1134,7 +1134,7 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   `wined3d_adapter_find_fill_offset`, -1/64 in units of half a pixel).
   DX7 and DX8 contexts draw without it: there the exact fill rule is
   what d3dtest's and d3d8test's scenes back, and no game of
-  `docs/compat.md` is known to draw 1:1 with NEAREST and its texel
+  `docs/software.md` is known to draw 1:1 with NEAREST and its texel
   corners on pixel centres through these interfaces. A game that does
   shows lost or doubled columns and rows in its text. The nudge then
   goes to every context, with the 20 checks above changed to what the
@@ -1574,7 +1574,7 @@ runtime's (`docs/ddi/runtime.md` section 7):
   the next instruction. An offset counted from `dwCommandOffset` makes
   the runtime fail the Execute (it returned 1, nothing drawn). The
   Shadows of the Empire demo, whose buffers start at offsets up to 16660,
-  ended at Play so (`docs/compat.md` "Star Wars: Shadows of the Empire
+  ended at Play so (`docs/software.md` "Star Wars: Shadows of the Empire
   demo").
 - **EXIT (11)** ends the walk, and what follows it is not drawn (as in
   the DDK's Permedia3 sample driver, quoted in vmhal9x's
@@ -1721,8 +1721,7 @@ covered by the regression runs (`ddtest`, `d3dtest`, `d3d8test`,
   comparing the bytes costs as much as copying them. Getting there needs
   the D3DBuffer (DDHAL_DDEXEBUFCALLBACKS) callbacks, with the HAL owning
   the buffers' memory and seeing every lock with its DISCARD/NOOVERWRITE
-  flags (`docs/ddi/questions-settled.md` 19 and 21, `docs/design.md`
-  "Vertex and index buffers"): a DDI change to be traced in the VM first.
+  flags (`docs/ddi/questions-settled.md` 19 and 21, `hal32/design.md` section 17): a DDI change to be traced in the VM first.
   Inside one call the copies are reused (section 26).
 - **The REF_CNT at the end of every kick** (`blt.c submit`, `pb_ref`).
   The puller waits for the engine to go idle before it sets the counter,
