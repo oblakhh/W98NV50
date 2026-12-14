@@ -272,6 +272,280 @@ static void test_modes(struct nv50_core *c)
     CHECK(fake_lock_depth() == 0);
 }
 
+/* ---------------------------------------------------------------- trip mode */
+
+/* The synthetic ROM's thermal table replaced by `n` entries (id, value low,
+ * value high), into PROM */
+static void set_therm(const u8 (*e)[3], u32 n)
+{
+    u32 i;
+    rom[0x3003] = (u8)n;
+    for (i = 0; i < n; i++) memcpy(&rom[0x3004 + i * 3], e[i], 3);
+    load_prom(rom, 0x4000);
+}
+
+/* one tick at `temp` C: the target it aims for */
+static u32 tick_at(struct nv50_core *c, u32 temp)
+{
+    fake_set_reg(0x20400, temp);
+    nv50_therm_tick(c, 500);
+    return c->therm.target;
+}
+
+/* Trip mode against nouveau's code worked out by hand. The table: duty
+ * 30-100 % (0x22 = 641e), the GTS 250's periods, three trip points
+ *   0x24 = 43c2: temperature (0x3c0 >> 4) 60 C, hysteresis 2, duty_lut[4] 40 %
+ *   0x24 = 8463: 70 C, hysteresis 3, duty_lut[8] 75 %
+ *   0x24 = c504: 80 C, hysteresis 4, duty_lut[12] 100 %
+ * nvkm_therm_update_trip: cur = the last point with temp >= its
+ * temperature; on the way down the last point stays while temp <= its
+ * temperature and temp > its temperature less its hysteresis; no point:
+ * duty 0, raised to min_duty by nvkm_fan_update's clamp. So, up from cold:
+ * 40 and 59 C 30 %, 60 and 69 C 40 %, 70 and 79 C 75 %, 80 and 95 C 100 %.
+ * Down from 95 C: 80 and 77 C 100 % (77 > 80 - 4), 76 C 75 % (76 > 76
+ * fails; 70 C's point), 71 and 70 C 75 %, 68 C 75 % (68 <= 70, 68 > 67),
+ * 67 C 40 % (60 C's point), 61 C 40 %, 59 C 40 % (59 > 58), 58 C 30 %
+ * (none). Up again: 59 C 30 % (nothing in force), 60 C 40 %. */
+static const u8 trip3[][3] = {
+    { 0x22, 0x1e, 0x64 }, { 0x3b, 0xf4, 0x01 }, { 0x3c, 0xc4, 0x09 },
+    { 0x24, 0xc2, 0x43 }, { 0x24, 0x63, 0x84 }, { 0x24, 0x04, 0xc5 }, { 0xff, 0x00, 0x00 },
+};
+
+static void test_trip(struct nv50_core *c)
+{
+    static const u32 sweep[][2] = {
+        { 40, 30 }, { 59, 30 }, { 60, 40 }, { 69, 40 }, { 70, 75 }, { 79, 75 }, { 80, 100 }, { 95, 100 },
+        { 80, 100 }, { 77, 100 }, { 76, 75 }, { 71, 75 }, { 70, 75 }, { 68, 75 }, { 67, 40 }, { 61, 40 },
+        { 59, 40 }, { 58, 30 }, { 59, 30 }, { 60, 40 },
+    };
+    static const int in_force[] = { -1, -1, 0, 0, 1, 1, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, -1, -1, 0 };
+    struct nv50_rom r;
+    struct nv50_therm t;
+    char text[200];
+    u32 i, w;
+    u8 e[16][3];
+
+    r.rd8 = buf_rd8; r.ctx = rom; r.size = sizeof rom;
+
+    /* the parse: trip mode, the points as nouveau decodes them */
+    set_therm(trip3, NV_ARRAY_SIZE(trip3));
+    CHECK(nv50_therm_parse(&r, &t) == NV50_OK);
+    CHECK(t.trip_mode); CHECK_EQ(t.ntrip, 3); CHECK_EQ(t.trip_fixed, 0); CHECK(t.trip_refused == NULL);
+    CHECK_EQ(t.trip[0].temp, 60); CHECK_EQ(t.trip[0].hyst, 2); CHECK_EQ(t.trip[0].duty, 40);
+    CHECK_EQ(t.trip[1].temp, 70); CHECK_EQ(t.trip[1].hyst, 3); CHECK_EQ(t.trip[1].duty, 75);
+    CHECK_EQ(t.trip[2].temp, 80); CHECK_EQ(t.trip[2].hyst, 4); CHECK_EQ(t.trip[2].duty, 100);
+    CHECK_EQ(t.min_duty, 30); CHECK_EQ(t.max_duty, 100); CHECK_EQ(t.t_lo, 60); CHECK_EQ(t.t_hi, 80);
+    CHECK_EQ(t.last_trip, -1);
+    nv50_therm_trip_text(&t, text, sizeof text);
+    CHECK(!strcmp(text, "60 C 40 %, 70 C 75 %, 80 C 100 % (hysteresis 2 3 4 C)"));
+    /* pure: the target with the point in force as it is */
+    t.mode = NV50_FAN_AUTO;
+    CHECK_EQ(nv50_therm_target(&t, 50), 30);
+    CHECK_EQ(nv50_therm_target(&t, 65), 40);
+    CHECK_EQ(nv50_therm_target(&t, 120), 100);
+    CHECK_EQ(nv50_therm_target(&t, -1), 100);           /* no reading: max */
+    t.last_trip = 2;
+    CHECK_EQ(nv50_therm_target(&t, 77), 100);           /* within 80 C's hysteresis */
+    CHECK_EQ(nv50_therm_target(&t, 76), 75);
+    t.mode = NV50_FAN_FIXED; t.fixed = 50; t.last_trip = -1;
+    CHECK_EQ(nv50_therm_target(&t, 65), 50);            /* the floor over 40 % */
+    CHECK_EQ(nv50_therm_target(&t, 72), 75);            /* the point over the floor */
+    t.fixed = 10;
+    CHECK_EQ(nv50_therm_target(&t, 50), 30);            /* never below the VBIOS's minimum */
+
+    /* on the fake card: init logs the mode and the points once, then the
+     * sweep up and down shows the hysteresis */
+    fake_set_reg(0x20400, 40);
+    fake_set_reg(0xe114, 4155);
+    fake_set_reg(0xe118, 3033);
+    fake_log_clear();
+    CHECK(nv50_therm_init(c) == NV50_OK);
+    CHECK(c->therm.trip_mode);
+    CHECK_EQ(fake_log_count("trip mode (nouveau's: the VBIOS's table has trip points) 30-100 %"), 1);
+    CHECK_EQ(fake_log_count("therm: trip points 60 C 40 %, 70 C 75 %, 80 C 100 % (hysteresis 2 3 4 C)"), 1);
+    CHECK_EQ(fake_log_count("linear"), 0);
+    nv50_therm_set_mode(c, NV50_FAN_AUTO, 50);
+    CHECK_EQ(fake_log_count("fan mode auto: the VBIOS's trip points, 30-100 % over 60-80 C"), 1);
+    for (i = 0; i < NV_ARRAY_SIZE(sweep); i++) {
+        u32 got = tick_at(c, sweep[i][0]);
+        if (got != sweep[i][1] || c->therm.last_trip != in_force[i])
+            fprintf(stderr, "trip sweep step %u: %u C\n", i, sweep[i][0]);
+        CHECK_EQ(got, sweep[i][1]);
+        CHECK_EQ(c->therm.last_trip, in_force[i]);
+    }
+    /* the ramp is linear mode's: 3 % a bump period up, a slow-down period
+     * down; from the highest point up the step up is at once */
+    ticks(c, 1000);
+    CHECK_EQ(c->therm.percent, 40);
+    CHECK_EQ(fake_reg(0xe118), duty_reg(4155, 40));
+    CHECK_EQ(tick_at(c, 72), 75);
+    CHECK_EQ(c->therm.percent, 43);
+    CHECK_EQ(tick_at(c, 85), 100);
+    CHECK_EQ(c->therm.percent, 100);                    /* at once */
+    CHECK_EQ(fake_reg(0xe118), duty_reg(4155, 100));
+    CHECK_EQ(tick_at(c, 75), 75);                       /* 75 <= 76: 70 C's point */
+    for (i = 0; i < 4; i++) tick_at(c, 75);
+    CHECK_EQ(c->therm.percent, 97);                     /* down after 2500 ms, 3 % */
+    ticks(c, 1000);
+    CHECK_EQ(c->therm.percent, 75);
+    /* no reading: max at once, the point in force kept */
+    CHECK_EQ(tick_at(c, 0x3fff), 100);
+    CHECK_EQ(c->therm.percent, 100);
+    CHECK_EQ(c->therm.last_trip, 1);
+    /* THERM_GET: the tick's target, the range of the points */
+    {
+        struct nv50_therm_info_out inf;
+        fake_set_reg(0x20400, 74);
+        nv50_therm_info(c, &inf);
+        CHECK_EQ(inf.ok, 1); CHECK_EQ(inf.target, 75); CHECK_EQ(inf.t_lo, 60); CHECK_EQ(inf.t_hi, 80);
+        CHECK_EQ(inf.min_duty, 30); CHECK_EQ(inf.max_duty, 100);
+    }
+    /* FIXED and VBIOS as in linear mode */
+    nv50_therm_set_mode(c, NV50_FAN_FIXED, 50);
+    CHECK_EQ(tick_at(c, 40), 50);
+    nv50_therm_set_mode(c, NV50_FAN_VBIOS, 50);
+    w = fake_reg_writes(0xe118);
+    tick_at(c, 95);
+    CHECK_EQ(fake_reg_writes(0xe118), w);
+    CHECK_EQ(fake_reg(0xe118), 3033u | 0x80000000u);
+    nv50_therm_safe(c);
+    CHECK(fake_lock_depth() == 0);
+
+    /* trip and linear entries, the linear one first: nouveau's lowest mode,
+     * trip. At 75 C the points give 75 %, the line 30 + 15 * 70 / 30 = 65 % */
+    memcpy(e, trip3, sizeof trip3);
+    e[6][0] = 0x46; e[6][1] = 60; e[6][2] = 90;         /* linear 60-90 C, after the points */
+    set_therm((const u8 (*)[3])e, 7);
+    CHECK(nv50_therm_parse(&r, &t) == NV50_OK);
+    CHECK(t.trip_mode); CHECK_EQ(t.t_lo, 60); CHECK_EQ(t.t_hi, 80);
+    t.mode = NV50_FAN_AUTO;
+    CHECK_EQ(nv50_therm_target(&t, 75), 75);
+    e[3][0] = 0x46; e[3][1] = 60; e[3][2] = 90;         /* the linear entry before them */
+    e[6][0] = 0x24; e[6][1] = 0xc2; e[6][2] = 0x43;
+    set_therm((const u8 (*)[3])e, 7);
+    CHECK(nv50_therm_parse(&r, &t) == NV50_OK);
+    CHECK(t.trip_mode); CHECK_EQ(t.ntrip, 3);
+    CHECK_EQ(nv50_therm_target(&t, 75), 75);
+
+    /* malformed tables, each against what nouveau would do */
+    /* unsorted: 80 C, 60 C, 70 C. nouveau's loop takes the last point
+     * reached in the table's order: at 85 C that is 70 C's, 75 %. Sorted,
+     * 85 C is in 80 C's: 100 % */
+    memcpy(e, trip3, sizeof trip3);
+    memcpy(e[3], trip3[5], 3); memcpy(e[4], trip3[3], 3); memcpy(e[5], trip3[4], 3);
+    set_therm((const u8 (*)[3])e, 7);
+    CHECK(nv50_therm_parse(&r, &t) == NV50_OK);
+    CHECK_EQ(t.trip_fixed, NV50_THERM_TRIP_SORTED);
+    CHECK_EQ(t.trip[0].temp, 60); CHECK_EQ(t.trip[1].temp, 70); CHECK_EQ(t.trip[2].temp, 80);
+    CHECK_EQ(t.trip[2].duty, 100); CHECK_EQ(t.trip[2].hyst, 4);
+    t.mode = NV50_FAN_AUTO;
+    CHECK_EQ(nv50_therm_target(&t, 85), 100);
+    CHECK_EQ(nv50_therm_target(&t, 65), 40);
+    /* a zero duty: 70 C's point with duty_lut[5] = 0 (0x5463). nouveau: 0
+     * at 70-79 C, raised to min_duty 30 % by the clamp, less than 60 C's
+     * 40 %. Here raised to 40 % */
+    memcpy(e, trip3, sizeof trip3);
+    e[4][2] = 0x54;
+    set_therm((const u8 (*)[3])e, 7);
+    CHECK(nv50_therm_parse(&r, &t) == NV50_OK);
+    CHECK_EQ(t.trip_fixed, NV50_THERM_TRIP_RAISED);
+    CHECK_EQ(t.trip[1].duty, 40);
+    t.mode = NV50_FAN_AUTO;
+    CHECK_EQ(nv50_therm_target(&t, 72), 40);
+    CHECK_EQ(nv50_therm_target(&t, 80), 100);
+    /* 0x25 sets the last point's duty: 60 after 70 C's; 300 (012c) is
+     * 100 here (nouveau's u8 cast gives 44); one before any point is
+     * ignored (nouveau writes trip[-1]) */
+    {
+        static const u8 t25[][3] = {
+            { 0x25, 0x50, 0x00 }, { 0x22, 0x1e, 0x64 }, { 0x24, 0xc2, 0x43 }, { 0x24, 0x63, 0x84 },
+            { 0x25, 0x3c, 0x00 }, { 0x24, 0x04, 0xc5 }, { 0x25, 0x2c, 0x01 }, { 0xff, 0x00, 0x00 },
+        };
+        set_therm(t25, NV_ARRAY_SIZE(t25));
+        CHECK(nv50_therm_parse(&r, &t) == NV50_OK);
+        CHECK_EQ(t.ntrip, 3);
+        CHECK_EQ(t.trip[0].duty, 40); CHECK_EQ(t.trip[1].duty, 60); CHECK_EQ(t.trip[2].duty, 100);
+        CHECK_EQ(t.trip_fixed, NV50_THERM_TRIP_CAPPED);
+    }
+    /* no point below the temperature: min_duty (nouveau's 0 after the
+     * clamp); with min_duty 0 that stops the fan: not driven */
+    memcpy(e, trip3, sizeof trip3);
+    e[0][1] = 0x00;                                     /* 0x22 = 6400: 0-100 % */
+    set_therm((const u8 (*)[3])e, 7);
+    CHECK(nv50_therm_parse(&r, &t) == NV50_ERR_UNSUPP);
+    CHECK(t.trip_refused != NULL && strstr(t.trip_refused, "minimum duty of 0 %") != NULL);
+    fake_log_clear();
+    w = fake_reg_writes(0xe118);
+    CHECK(nv50_therm_init(c) == NV50_ERR_UNSUPP);
+    CHECK(!c->therm.ok);
+    CHECK_EQ(fake_log_count("trip points the driver does not drive: a minimum duty of 0 %"), 1);
+    CHECK_EQ(fake_log_count("no PWM fan in linear mode in the VBIOS"), 1);
+    tick_at(c, 90);
+    CHECK_EQ(fake_reg_writes(0xe118), w);               /* the fan left at its POST duty */
+    /* no 0x22 entry: nouveau's default range 0-100 % would stop the fan
+     * below the first point (a G86 board's public image has one point at
+     * 125 C and no range): not driven */
+    memcpy(e, trip3, sizeof trip3);
+    e[0][0] = 0x00;
+    set_therm((const u8 (*)[3])e, 7);
+    CHECK(nv50_therm_parse(&r, &t) == NV50_ERR_UNSUPP);
+    CHECK(t.trip_refused != NULL && strstr(t.trip_refused, "no duty range") != NULL);
+    /* nouveau's limit: 10 points run, 11 are refused (nouveau writes past
+     * its array) */
+    memcpy(e, trip3, 3 * 3);
+    for (i = 0; i < 11; i++) { e[3 + i][0] = 0x24; e[3 + i][1] = (u8)(((40 + 4 * i) << 4) & 0xff); e[3 + i][2] = (u8)(0x40 | (40 + 4 * i) >> 4); }
+    set_therm((const u8 (*)[3])e, 3 + 10);
+    CHECK(nv50_therm_parse(&r, &t) == NV50_OK);
+    CHECK_EQ(t.ntrip, 10); CHECK_EQ(t.t_lo, 40); CHECK_EQ(t.t_hi, 76);
+    set_therm((const u8 (*)[3])e, 3 + 11);
+    CHECK(nv50_therm_parse(&r, &t) == NV50_ERR_UNSUPP);
+    CHECK(t.trip_refused != NULL && strstr(t.trip_refused, "more trip points than nouveau's 10") != NULL);
+    CHECK(!t.trip_mode);
+
+    build_rom();
+    load_prom(rom, sizeof rom);
+}
+
+/* NV50_TEST_FAN_ROM=path: what the driver does with that image's fan
+ * table (a local run on images that are not committed): the mode, the
+ * points, the target at 40, 60, 80 and 100 C up from cold and down again */
+static void test_fan_rom(struct nv50_core *c, const char *path)
+{
+    static const u32 at[] = { 40, 60, 80, 100, 80, 60, 40 };
+    static u8 img[0x20000];
+    struct nv50_rom r;
+    struct nv50_therm t;
+    char text[200];
+    FILE *f = fopen(path, "rb");
+    size_t n = f ? fread(img, 1, sizeof img, f) : 0;
+    u32 i;
+    int rc;
+    if (f) fclose(f);
+    if (n < 0x1000) { printf("test_therm: %s not readable\n", path); return; }
+    r.rd8 = buf_rd8; r.ctx = img; r.size = (u32)n;
+    rc = nv50_therm_parse(&r, &t);
+    if (rc != NV50_OK) {
+        printf("test_therm: %s: not driven (%d)%s%s\n", path, rc, t.trip_refused ? ": " : "",
+               t.trip_refused ? t.trip_refused : "");
+        return;
+    }
+    nv50_therm_trip_text(&t, text, sizeof text);
+    printf("test_therm: %s: GPIO %u, %s, duty %u-%u %%, %s %u-%u C%s%s, steps %u/%u ms\n", path, t.line,
+           t.trip_mode ? "trip mode" : "linear mode", t.min_duty, t.max_duty, t.trip_mode ? "points" : "over",
+           t.t_lo, t.t_hi, t.trip_mode ? ": " : "", t.trip_mode ? text : "", t.bump_ms, t.slow_ms);
+    load_prom(img, (u32)(n < 0x10000 ? n : 0x10000));
+    fake_set_reg(0x20400, 30);
+    fake_set_reg(t.ctrl, fake_reg(t.ctrl) | 1u << t.bit); /* the PWM as a POST leaves it (therm/nv50.c) */
+    fake_set_reg(0xe114 + t.pwm * 8, 4155);
+    fake_set_reg(0xe118 + t.pwm * 8, 3033);
+    CHECK(nv50_therm_init(c) == NV50_OK);
+    printf("test_therm: %s: target", path);
+    for (i = 0; i < NV_ARRAY_SIZE(at); i++) printf(" %u C %u %%%s", at[i], tick_at(c, at[i]), i == 3 ? " |" : "");
+    printf("\n");
+    nv50_therm_safe(c);
+    load_prom(rom, sizeof rom);
+}
+
 /* PTHERM's input 1 on the fake card. The synthetic ROM is the GTS 250's
  * (no THERM_EVENT_DETECT entry) unless `present`: then its fan entry is
  * unused and a fourth entry is `entry`, the 8800 GT's own for GPIO 9 (e9 11 00 58:
@@ -438,9 +712,16 @@ int main(void)
     CHECK(nv50_therm_parse(&r, &t) == NV50_OK);
     check_gts250(&t);
 
-    /* trip points (0x24) are nouveau's trip mode: not driven */
+    CHECK(!t.trip_mode); CHECK_EQ(t.ntrip, 0); CHECK(t.trip_refused == NULL);
+    /* a trip point (0x24) anywhere makes it nouveau's trip mode, its
+     * linear entry or not (the lowest mode seen): here one at 0 C with
+     * duty_lut[0] = 0, which the clamp raises to min_duty */
     rom[0x3004 + 11 * 3] = 0x24;
-    CHECK(nv50_therm_parse(&r, &t) == NV50_ERR_UNSUPP);
+    CHECK(nv50_therm_parse(&r, &t) == NV50_OK);
+    CHECK(t.trip_mode); CHECK_EQ(t.ntrip, 1); CHECK_EQ(t.trip[0].temp, 0); CHECK_EQ(t.trip[0].duty, 0);
+    CHECK_EQ(t.t_lo, 0); CHECK_EQ(t.t_hi, 0);
+    t.mode = NV50_FAN_AUTO;
+    CHECK_EQ(nv50_therm_target(&t, 45), 27);
     rom[0x3004 + 11 * 3] = 0xff;
     /* a toggle fan (param 0) neither */
     rom[0x110d] &= 0x7f;
@@ -537,6 +818,15 @@ int main(void)
     CHECK(fake_lock_depth() == 0);
 
     test_modes(&c);
+    test_trip(&c);
+    if (getenv("NV50_TEST_FAN_ROM")) test_fan_rom(&c, getenv("NV50_TEST_FAN_ROM"));
+    /* back to the GTS 250's table for what follows */
+    load_prom(rom, sizeof rom);
+    fake_set_reg(0x20400, 41);
+    fake_set_reg(0xe114, 4155);
+    fake_set_reg(0xe118, 3033);
+    CHECK(nv50_therm_init(&c) == NV50_OK);
+    CHECK(!c.therm.trip_mode);
 
     /* an inverted line: duty = divs - duty */
     rom[0x110a + 3] |= 0x08;            /* log0 bit 0 (info bit 27) */

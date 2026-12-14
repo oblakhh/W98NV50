@@ -1411,11 +1411,20 @@ static void vbios_tables(struct ci_buf *r, const struct nv50_bios *b, const stru
         rom.rd8 = img_rd8;
         rom.ctx = (void *)b;
         rom.size = b->size;
-        if (nv50_therm_parse(&rom, &t) == NV50_OK)
+        char pts[200];
+        int tr = nv50_therm_parse(&rom, &t);
+        if (tr == NV50_OK && t.trip_mode) {
+            nv50_therm_trip_text(&t, pts, sizeof pts);
+            ci_printf(r, "Fan: a PWM fan with trip points on GPIO line %u: the driver runs them as nouveau does, %u-%u %%, "
+                      "%s (trip mode has run on no card yet)\n", t.line, (u32)t.min_duty, (u32)t.max_duty, pts);
+        } else if (tr == NV50_OK)
             ci_printf(r, "Fan: a PWM fan in linear mode on GPIO line %u: the driver runs its curve, %u-%u %% over %u-%u C\n",
                       t.line, (u32)t.min_duty, (u32)t.max_duty, (u32)t.t_lo, (u32)t.t_hi);
+        else if (t.trip_refused)
+            ci_printf(r, "Fan: a PWM fan with trip points on GPIO line %u the driver leaves alone: %s\n", t.line,
+                      t.trip_refused);
         else
-            ci_puts(r, "Fan: no PWM fan in linear mode in the VBIOS: the driver leaves the fan alone\n");
+            ci_puts(r, "Fan: no PWM fan with a curve in the VBIOS: the driver leaves the fan alone\n");
         if (nv50_therm_event_parse(&rom, &line, &l0, &l1))
             ci_printf(r, "THERM_EVENT_DETECT (GPIO function 11) on line %u, log %u/%u%s\n", line, l0, l1,
                       line == 9u && l0 == 3u && l1 == 2u ? ": an active-low input on PTHERM's input 1, as the 8800 GT's" : "");

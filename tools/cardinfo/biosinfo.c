@@ -943,7 +943,7 @@ static int sec_patterns(struct bi *x, nv_bool analysed, struct ci_buf *o, struct
     const struct bi_write *en = NULL, *neg = NULL, *div = NULL;
     u8 ver, len;
     u32 line = 0, l0 = 0, l1 = 0, i;
-    int ev, odd = 0;
+    int ev, fr, odd = 0;
     ci_puts(o, "[patterns]\n");
     rom.rd8 = img_rd8;
     rom.ctx = (void *)x->b;
@@ -983,12 +983,20 @@ static int sec_patterns(struct bi *x, nv_bool analysed, struct ci_buf *o, struct
     } else {
         ci_puts(o, "thermal_input none\n");
     }
-    if (nv50_therm_parse(&rom, &t) == NV50_OK)
+    fr = nv50_therm_parse(&rom, &t);
+    if (fr == NV50_OK && t.trip_mode) {
+        /* the points as the driver runs them: temperature/duty/hysteresis */
+        ci_printf(o, "fan pwm-trip line %u duty %u-%u points", t.line, (u32)t.min_duty, (u32)t.max_duty);
+        for (i = 0; i < t.ntrip; i++)
+            ci_printf(o, " %u/%u/%u", (u32)t.trip[i].temp, (u32)t.trip[i].duty, (u32)t.trip[i].hyst);
+        ci_puts(o, t.trip_fixed ? " normalised\n" : "\n");
+    } else if (fr == NV50_OK)
         ci_printf(o, "fan pwm-linear line %u duty %u-%u temp %u-%u\n", t.line, (u32)t.min_duty, (u32)t.max_duty, (u32)t.t_lo,
                   (u32)t.t_hi);
     else if (nv50_dcb_gpio_match(x->b, NV50_DCB_GPIO_FAN, 0xff, &ver, &len, &g))
-        ci_printf(o, "fan gpio-other line %u %s: the driver leaves it at its POST duty\n", (u32)g.line,
-                  g.param ? "pwm" : "toggle");
+        ci_printf(o, "fan gpio-other line %u %s: the driver leaves it at its POST duty%s%s\n", (u32)g.line,
+                  g.param ? "pwm" : "toggle", t.trip_refused ? ", trip points refused: " : "",
+                  t.trip_refused ? t.trip_refused : "");
     else
         ci_puts(o, "fan none\n");
     if (!nv50_bios_extdev_find(x->b, NV50_EXTDEV_ADT7473, &d)) {

@@ -925,7 +925,7 @@ struct nv50_settings {
 #define NV50_FPS_MAX_HI     200u
 #define NV50_FPS_MAX_STEP   5u
 
-#define NV50_FAN_AUTO       0u  /* the VBIOS's linear curve (what core/therm.c runs) */
+#define NV50_FAN_AUTO       0u  /* the VBIOS's curve, linear or by trip points (what core/therm.c runs) */
 #define NV50_FAN_FIXED      1u  /* fan_fixed percent as a floor under the curve */
 #define NV50_FAN_VBIOS      2u  /* "do not control": the PWM as the VBIOS left it at power-on (the
                                  * duty the driver found at load) and not driven at all: no
@@ -954,7 +954,8 @@ struct nv50_therm_info_out {
     u32 fixed;              /* percent for NV50_FAN_FIXED, inside min_duty..max_duty */
     u32 vbios_duty;         /* percent the VBIOS left at power-on (what NV50_FAN_VBIOS keeps) */
     u32 min_duty, max_duty; /* percent: the VBIOS's range */
-    u32 t_lo, t_hi;         /* degrees C: its linear curve, min_duty at t_lo to max_duty at t_hi */
+    u32 t_lo, t_hi;         /* degrees C: its linear curve, min_duty at t_lo to max_duty at t_hi;
+                             * a curve by trip points: its lowest and its highest point */
     u32 reserved[5];
 };
 

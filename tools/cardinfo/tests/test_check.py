@@ -443,7 +443,7 @@ def test_roms(work):
             want = "none"
         expect(pat and pat.group(1) == want, "%s: i2c_chip %r, fanctl %r" % (rom.name, pat and pat.group(1), want))
         gpio = re.search(r"(?m)^fan GPIO: (.*)$", fan)
-        fpat = re.search(r"(?m)^fan (none|pwm-linear line (\d+) .*|gpio-other .*)$", info)
+        fpat = re.search(r"(?m)^fan (none|pwm-(?:linear|trip) line (\d+) .*|gpio-other .*)$", info)
         expect(gpio and fpat and (gpio.group(1).startswith("none") == (fpat.group(1) == "none")) and
                (not fpat.group(2) or gpio.group(1) == "line %s, PWM" % fpat.group(2)),
                "%s: fan %r, fanctl %r" % (rom.name, fpat and fpat.group(1), gpio and gpio.group(1)))

@@ -794,6 +794,46 @@ static void test_dcb_fixup(void)
     build_cfg();
 }
 
+/* A fan table with trip points (a Club3D 9800 GT's public image, its
+ * 70 C point's duty bits made 5, duty_lut's 0) and a linear entry: the
+ * report and BIOS.TXT name trip mode and the points as the driver runs
+ * them; with a minimum duty of 0 the driver refuses them and says why */
+static void test_fan_trip(void)
+{
+    static const u8 trips[][3] = {
+        { 0x22, 0x23, 0x64 }, { 0x24, 0x13, 0x44 }, { 0x24, 0x63, 0x54 }, { 0x24, 0xb3, 0x84 },
+        { 0x24, 0x03, 0xa5 }, { 0x24, 0x53, 0xc5 }, { 0x46, 0x3c, 0x5a },
+    };
+    struct ci_backend be;
+    struct ci_result res;
+    u32 i;
+    counts_reset();
+    rom[0x303] = (u8)NV_ARRAY_SIZE(trips);
+    for (i = 0; i < NV_ARRAY_SIZE(trips); i++) memcpy(&rom[0x304 + i * 3u], trips[i], 3);
+    rom_checksum();
+    build_card(0x092a80a2u, 0xc0110111u);
+    backend(&be);
+    be.pci_wr32 = be_pci_wr32;
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(res.refused == 0 && bad_reads == 0);
+    CHECK(has("Fan: a PWM fan with trip points on GPIO line 4: the driver runs them as nouveau does, 35-100 %, "
+              "65 C 40 %, 70 C 40 %, 75 C 75 %, 80 C 85 %, 85 C 100 % (hysteresis 3 3 3 3 3 C) (trip mode has run on no card yet)\n"));
+    /* duty_lut[5] = 0 at 70 C: raised to the 40 % under it */
+    CHECK(bios("\nfan pwm-trip line 4 duty 35-100 points 65/40/3 70/40/3 75/75/3 80/85/3 85/100/3 normalised\n"));
+    CHECK(bios("\nselfcheck same\n"));
+    counts_reset();
+    rom[0x305] = 0x00;                              /* 0x22 = 6400: a minimum of 0 % */
+    rom_checksum();
+    build_card(0x092a80a2u, 0xc0110111u);
+    backend(&be);
+    be.pci_wr32 = be_pci_wr32;
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(has("Fan: a PWM fan with trip points on GPIO line 4 the driver leaves alone: a minimum duty of 0 %"));
+    CHECK(bios("\nfan gpio-other line 4 pwm: the driver leaves it at its POST duty, trip points refused: a minimum duty of 0 %"));
+    build_rom();
+    build_cfg();
+}
+
 /* BOOT0 0 and a chip outside the family stop the walk after one read */
 static void test_stop(void)
 {
@@ -869,6 +909,7 @@ int main(void)
     test_prom();
     test_unported();
     test_dcb_fixup();
+    test_fan_trip();
     test_stop();
     test_deep();
     files_free();

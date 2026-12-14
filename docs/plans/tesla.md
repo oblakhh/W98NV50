@@ -69,10 +69,11 @@ name. BOOT0 tells the chips apart.
 
 - **The unit mask** (which TPC is off), VRAM from 256 MiB to 2 GiB (the
   core has run with 512 MiB and 1 GiB), the VBIOS by maker and version.
-- **The fan**: a PWM fan in the VBIOS's table (linear, or trip points
-  the driver does not drive), or a chip on I2C (the 8800 GT's ADT7473
-  or another of nouveau's `therm/ic.c`), and PTHERM inputs the scripts
-  arm ([../hw/8800gt.md](../hw/8800gt.md) "The halved core clock").
+- **The fan**: a PWM fan in the VBIOS's table (a linear curve or trip
+  points, the driver runs both), or a chip on I2C (the 8800 GT's
+  ADT7473 or another of nouveau's `therm/ic.c`), and PTHERM inputs the
+  scripts arm ([../hw/8800gt.md](../hw/8800gt.md) "The halved core
+  clock").
 - **Connectors**: two DVI-I, DVI with VGA and HDMI (a TMDS output, run
   without infoframes), rarely DisplayPort (skipped like TV).
 - **G92 and G92b** report chipset 0x92 and differ in BOOT0's low bits
@@ -121,7 +122,7 @@ The board's facts need the board: the package of section 3.
 | Unit mask, context program | `core/gr.c` `card_check` | the program generated for the live mask. A mask without a TPC or a partition, a program over 512 words and a context size out of bounds are refused with nothing written: the engines' first init fails and nv50.drv runs on the VBIOS's VBE modes. A mask not confirmed on a card runs, with a warning in the log |
 | Opcodes, budget | `core/bios/init.c` | an unported opcode stops its script loudly, a run stops at 840 opcodes |
 | PTHERM | `core/therm.c` | writes only in the 8800 GT's exact state, logs any other |
-| Fan | `core/therm.c` | drives only a linear PWM fan from the VBIOS, leaves any other alone |
+| Fan | `core/therm.c` | drives a PWM fan with a linear curve or trip points from the VBIOS (trip mode has run on no card), leaves any other alone, and one whose trip points would stop it |
 | Loud waits, VBIOS-owned VRAM | rules 7 and 6 | a hang logs PGRAPH and PFIFO first |
 
 What Windows shows on a refused card is in
@@ -130,26 +131,81 @@ not confirmed", seen in the reference VM with the test switch
 `RefuseCardTest` (section 5, G1).
 
 The fan starts at the open, before the card check, so a G92 board the
-check refuses still has a linear PWM fan from its VBIOS driven. The
+check refuses still has a PWM fan from its VBIOS driven. The
 gaps: not ported: DisplayPort, HDMI infoframes. nouveau's DCB fixup
 for the XFX GTS 250 1682:2605 is ported and has run on no card. VRAM
 above 1 GiB never ran. A fan the VBIOS runs in a mode the driver does
-not drive stays at its POST duty, at boot clocks. So an untested G92 ID
-risks a start that fails more than a harmful write. An ID enters the
+not drive stays at its POST duty, at boot clocks. The eleven public
+images of G92 boards (section 2) show no other gap: their scripts use
+ported opcodes only, their fans are of the kinds the driver handles,
+and the one DCB that needs nouveau's fixup gets it. So an untested G92
+ID risks a start that fails more than a harmful write. An ID enters the
 main INF when a run confirms it (CONTRIBUTING.md "Add a graphics
 card").
 
 ## 2. Evidence without the card
 
-**Public images (web search and fetch, 2026-12-14).** The one public
-VBIOS collection found, TechPowerUp's, lists 9800 GT images of at least
-ten makers (ASUS, BFG, ECS, Galaxy, Gigabyte, Jetway, Leadtek, Point of
-View, XFX, Zotac) with 512 MiB and 1 GiB, NVIDIA's own 9800 GT 512 MiB
-at VBIOS 62.92.43.00.00, and 8800 GT and 9800 GTX images.
-Its robots.txt disallows `/vgabios/*/*.rom` for every user agent and
-its terms forbid automated collection, so no image was fetched. A
-person may download images by hand into `tmp/dl/<name>/` for the host
-check (section 3.5).
+**Public images.** The one public VBIOS collection found, TechPowerUp's,
+lists images of many makers for every G8x and G9x model. Its
+robots.txt disallows `/vgabios/*/*.rom` and its terms forbid automated
+collection, so a person downloads images by hand into `tmp/dl/<name>/`
+for the host check (section 3.5). Eighteen of them were read on
+2026-12-14 with `nv50tool bios-info --rom` (BIOS.TXT) in the sanitizer
+build (`build/cardinfo/asan`), `--chipset` naming the chip of the
+non-G92 ones. No sanitizer reported an error. The images stay out of
+the repository.
+
+| Board, VBIOS | PCI ID | Chip | Connectors (table) | Fan | External devices | Unported | 0x1540 the scripts write |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Asus 8600 GT 512 MiB, 60.84.54.00.15 | 0402 | G84 | DVI-I, HDMI, TV, 62 | trip PWM, GPIO 9, THERM_EVENT on GPIO 8 | | 0 | `f3030003`, then bits 23:16 `03` or `01` |
+| Asus 8600 GT 512 MiB, 60.84.41.00.00 | 0402 | G84 | 2 DVI-I, TV | trip PWM, GPIO 9 | | 0 | `f3030003`, then bits 23:16 `03` |
+| Leadtek 8600 GTS 256 MiB, 60.84.41.00.68 | 0400 | G84 | 2 DVI-I, TV | trip PWM, GPIO 9 | | 0 | `f3030003`, then bits 23:16 `03` or `01` |
+| Gigabyte 8500 GT 512 MiB, 60.86.34.00.13 | 0421 | G86 | DVI-I, VGA, TV | PWM on GPIO 9, one trip point (125 C) and no duty range: none the driver runs | LM89 at 0x4c | 0 | `f3030001` or `f3010001` |
+| MSI 8800 GTS 640 MiB, 60.80.0a.00.02 | 0193 | G80 | 2 DVI-I, TV | ADT7473 at 0x2e, THERM_EVENT on GPIO 8 | LM89 at 0x4c, PX3540 at 0x70 | 0 | `f33f00ff` |
+| MSI 9600 GT 1 GiB, 62.94.0d.00.02 | 0622 | G94 | 2 DVI-I, TV | linear PWM, GPIO 9, and an ADT7473 at 0x2e with an 8-register script | | 0 (1 before ZM_MASK_ADD) | `f303000f` or `f30f000f` |
+| MSI 8400 GS 512 MiB, 62.98.12.00.40 | 06e4 | G98 | DVI-I, VGA, TV | none | | 0 | `f1010001` |
+| Elsa 8800 GTS 512 MiB, 62.92.25.00.05 | 0600 | G92 | 2 DVI-I, TV | ADT7473 at 0x2e, THERM_EVENT on GPIO 9 | PX3540 at 0x70 | 0 | `f30f00ff` |
+| MSI 8800 GTS 512 MiB, 62.92.16.00.00 | 0600 | G92 | 2 DVI-I, TV | ADT7473 at 0x2e, THERM_EVENT on GPIO 9 | PX3540 at 0x70 | 0 | `f30f00ff` |
+| Asus 9600 GSO 384 MiB, 62.92.3b.00.00 | 0610 | G92 | 2 DVI-I, TV | none, THERM_EVENT on GPIO 9 | | 0 | `f30f00ff` |
+| Gigabyte 8800 GT 512 MiB, 62.92.16.00.04 | 0611 | G92 | 2 DVI-I, TV | ADT7473 at 0x2e, THERM_EVENT on GPIO 9 | PX3540 at 0x70 | 0 | `f30f00ff` |
+| MSI 9800 GTX 512 MiB, 62.92.3b.00.06 | 0612 | G92 | 2 DVI-I, TV | linear PWM, GPIO 4 | PX3540 at 0x70 | 0 | `f30f00ff` |
+| Zotac 9800 GTX+ 512 MiB, 62.92.56.00.05 | 0612 | G92 | 2 DVI-I, TV | linear PWM, GPIO 4 | PX3540 at 0x70 | 0 | `ff0f00ff` |
+| NVIDIA 9800 GT 512 MiB, 62.92.52.00.09 | 0605 | G92 | 2 DVI-I, TV | ADT7473 at 0x2e, THERM_EVENT on GPIO 9 | PX3540 at 0x70 | 0 | `ff0f00ff` |
+| NVIDIA 9800 GT 1 GiB, 62.92.62.00.07 | 0614 | G92 | DVI-I, HDMI, TV | linear PWM, GPIO 4 | PX3540 at 0x70 | 0 | `ff0f00ff` |
+| Club3D 9800 GT 1 GiB, 62.92.84.00.06 | 0614 | G92 | 2 DVI-I | trip PWM, GPIO 4 | PX3540 at 0x70 | 0 | `ff0f00ff`, XLAT on bits 19:16 |
+| Palit 9800 GT 1 GiB, 62.92.52.00.07 | 0614 | G92 | 2 DVI-I, TV, 62 | trip PWM, GPIO 4, THERM_EVENT on GPIO 9 | PX3540 at 0x70 | 0 | `ff0f00ff` |
+| XFX GTS 250 1 GiB, 62.92.79.00.06 | 0615 (subsystem 1682:2605) | G92 | 2 DVI-I (the board: VGA, DVI-I, HDMI) | linear PWM, GPIO 4 | | 0 | `ff0f00ff`, XLAT on bits 19:16 |
+
+All PCI IDs are NVIDIA's (10de). "Connectors" is the VBIOS's connector
+table, TV counting once, and 62 is a type nouveau does not name. A
+write that depends on a condition or a strap shows as "or". THERM_EVENT
+is the GPIO table's THERM_EVENT_DETECT, the input the 8800 GT's
+scripts arm ([../hw/8800gt.md](../hw/8800gt.md) "The halved core
+clock"). PX3540 (external device type 0x41) and LM89 (type 0x02) are
+nouveau's names. The driver touches neither.
+
+What they show:
+
+- **The fan comes in four kinds**, about evenly: a linear PWM curve (5
+  images, the G94's beside an ADT7473), trip points (5: the three G84
+  boards, the Club3D and the Palit 9800 GT), an ADT7473 that runs the
+  fan by itself, with a THERM_EVENT input (5, as on the 8800 GT), and
+  none the driver runs (3). Trip mode is ported for them
+  ([../hw/basics.md](../hw/basics.md) "Thermal and fan") and has run
+  on no card. The 8500 GT's single trip point would stop its fan below
+  125 C in nouveau. The driver leaves that fan alone.
+- **The scripts need no more opcodes**: every image's walk meets only
+  ported ones. The G94 image used ZM_MASK_ADD (0x97), now ported.
+- **0x1540 is never the card's answer.** The G92 images write
+  `ff0f00ff` or `f30f00ff`, the other chips their own value, and the
+  hardware keeps off what the chip lacks (section 1.5).
+- **The connectors** are two DVI-I and TV on most boards, HDMI on two
+  (and on the XFX GTS 250), VGA on the G86 and G98 boards. No image has
+  DisplayPort. Only the XFX GTS 250's DCB pairs its encoders wrongly, as
+  nouveau knows (section 1.4).
+- **The external devices** are a voltage controller (PX3540) on most
+  G92 boards and an LM89 sensor on two older ones. Neither changes the
+  driver's path.
 
 **The host tools on an image**, shown on the three images we own with
 nv50tool and the tests built with `-fsanitize=address,undefined`
@@ -319,13 +375,13 @@ memory or engine path.
 
 | Chipset | Typical cards | What differs from the G92 path | Effort |
 | --- | --- | --- | --- |
-| 0x50 G80 | 8800 GTX, Ultra, GTS 320/640 | nearly every part: nv50 BAR, FB, MMU, MC and FIFO (no G84 RAMFC or engine binding), 3D class 0x5097 without the G84 TLB flush, display 0x507d without HDMI, the sensor at 0x20014, its own clock paths, 6 partitions | L |
-| 0x84 G84 | 8600 GTS, 8600 GT, Quadro FX 370-1700 | only PCI (`g84_pci`). The clock divider register is 0x4700, not 0x4800. 2 TPCs, 128-bit | S |
-| 0x86 G86 | 8400 GS, 8500 GT, 8300 GS | as G84. 1 TPC. nouveau swaps the VGA and DVI-I connector indices of an EVGA 8500 GT's DCB (10de:0421, 3842:c793, `apply_dcb_encoder_quirks`), not ported | S |
+| 0x50 G80 | 8800 GTX, Ultra, GTS 320/640 | nearly every part: nv50 BAR, FB, MMU, MC and FIFO (no G84 RAMFC or engine binding), 3D class 0x5097 without the G84 TLB flush, display 0x507d without HDMI, the sensor at 0x20014, its own clock paths, 6 partitions. Its image (section 2): an ADT7473 with THERM_EVENT on GPIO 8, an LM89 | L |
+| 0x84 G84 | 8600 GTS, 8600 GT, Quadro FX 370-1700 | only PCI (`g84_pci`). The clock divider register is 0x4700, not 0x4800. 2 TPCs, 128-bit. Its three images (section 2): every opcode ported, a PWM fan on GPIO 9 with trip points (trip mode, PWM 1) | S |
+| 0x86 G86 | 8400 GS, 8500 GT, 8300 GS | as G84. 1 TPC. nouveau swaps the VGA and DVI-I connector indices of an EVGA 8500 GT's DCB (10de:0421, 3842:c793, `apply_dcb_encoder_quirks`), not ported. A Gigabyte 8500 GT's image (section 2): every opcode ported, a fan with one trip point and no duty range that the driver leaves alone | S |
 | 0x92 G92 | section 1 | | S per ID |
-| 0x94 G94 | 9600 GT, 9600 GSO 512, 9800 GT (0620) | g94 bus, GPIO (32 lines), I2C (pads shared with DisplayPort AUX), PCI. Display core 0x887d with 4 SORs and DisplayPort. Clock references by 0xc050 and 0xe81c + 0x28. 4 TPCs | M, L with DisplayPort |
+| 0x94 G94 | 9600 GT, 9600 GSO 512, 9800 GT (0620) | g94 bus, GPIO (32 lines), I2C (pads shared with DisplayPort AUX), PCI. Display core 0x887d with 4 SORs and DisplayPort. Clock references by 0xc050 and 0xe81c + 0x28. 4 TPCs. Its image (section 2): ZM_MASK_ADD (now ported), a linear PWM fan on GPIO 9 beside an ADT7473 its scripts program (which of them runs the fan is open), no DisplayPort connector | M, L with DisplayPort |
 | 0x96 G96 | 9500 GT, 9400 GT, GT 120 | as G94. 2 TPCs | M |
-| 0x98 G98 | 8400 GS (later), 9300 GS, G 100 | as G94, and G98's DEVINIT, MC and FIFO (video engines renamed, PGRAPH unchanged). Divider 0x4700. 1 TPC | M |
+| 0x98 G98 | 8400 GS (later), 9300 GS, G 100 | as G94, and G98's DEVINIT, MC and FIFO (video engines renamed, PGRAPH unchanged). Divider 0x4700. 1 TPC. An MSI 8400 GS's image (section 2): every opcode ported, no fan in its tables | M |
 | 0xa0 GT200 | GTX 260, 275, 280, 285, 295 | 3D class 0x8397, a context program that depends on the RAM type, 10 TPCs of 3 MPs (trap registers and zcull setup differ), display 0x837d, G94 GPIO, its own clock paths, 512-bit, up to 2 GiB, an ISA where saturate flushes NaN to 0 | M-L |
 | 0xa3 GT215, 0xa5 GT216, 0xa8 GT218 | GT 240, GT 220, GT 210 | new clocks (0x4120 on, fractional VPLLs), DEVINIT, FB (DDR3, GDDR5), MC, THERM, PMU, a copy engine, display 0x857d with HDA audio and DisplayPort, 3D class 0x8597, VBIOS 70.xx. nouveau replaces the whole DCB of an XFX GT 240 (10de:0ca3, 1682:3003), not ported | L |
 | 0xaa MCP77/78, 0xac MCP79/7A | GeForce 8200, 9300, 9400 IGPs, ION | integrated: VRAM is stolen system memory, no PROM (the VBIOS sits in the board's BIOS), mcp77 clocks and MMU, display 0x887d | out of scope |
@@ -464,6 +520,22 @@ without Windows 98 support), two-GPU boards until one GPU works.
   normal build after it: `d3dtest`, `d3d8test` and `gltest` with 0
   failures, the log naming "a confirmed card", `make hw-test` passes
   (2026-12-14).
+- The public images of section 2 asked for three changes, all in the
+  core. ZM_MASK_ADD (0x97), ported from nouveau's `init_zm_mask_add`:
+  the G94 image's walk now meets no unported opcode (95 scripts, 646
+  opcodes), and the chipset gate stays at 0x92. Trip mode
+  ([../hw/basics.md](../hw/basics.md) "Thermal and fan"), checked by
+  `test_therm` against nouveau's code worked by hand. Linear and
+  fan-less tables behave as before: the golden traces, and the
+  register trace and log of `core/therm.c` before and after over a
+  0-130 C sweep in every mode, equal on the owner's four images and on
+  the 13 public ones without trip points. With the Club3D 9800 GT's
+  table the driver runs 35 % at 40 and 60 C, 85 % at 80 C and 100 % at
+  100 C, with the Palit's 55, 55, 100 and 100 %. Trip mode has run on
+  no card. The XFX fixup is G1's. REPORT.TXT and BIOS.TXT name trip
+  mode and the points. On the 8800 GT (2026-12-15): `make hw-test`
+  passes, and a VM session logs the same `therm:` lines as before and
+  `d3dtest` 320 lines with 0 failures.
 - C1, but for the start on the GTS 250 (a hands-on item in
   [../open-points.md](../open-points.md)): `core/grctx_nv50.c` and
   `core/grctx_nv40.h` are nouveau's `ctxnv50.c` and `ctxnv40.h`, ported
