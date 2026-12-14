@@ -95,7 +95,10 @@ lists an image's non-zero words in ascending offset
 the top of `nv50_core_init`, before the first write and outside the
 core lock (cli in the VxD):
 
-1. Read 0x1540, then the chipset gate: 0x92 only.
+1. Read 0x1540, then the chipset gate: 0x92 only. `nv50_core_open`
+   refused any other chipset before its first write already, so this
+   check matters for `nv50_core_open_any` (`nv50tool --force`, the
+   card-information tools).
 2. `nv50_grctx_init` into a 2 KiB buffer: the program and the context
    size. The RAM type is not read: the generator reads it only from
    0xa0 on, past the gate.

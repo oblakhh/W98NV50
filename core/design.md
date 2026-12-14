@@ -22,7 +22,8 @@ The core's files are listed in `core/README.md`, the VxD's around it in
 `vxd/README.md`.
 
 At load the VxD reads the settings, opens the device (`nv50_core_open`:
-finds the card, maps BAR0/1/3, reads BOOT0 and the VRAM size) and starts
+finds the card, maps BAR0/1/3, reads BOOT0 and the VRAM size, and
+refuses a chipset other than 0x92 before its first write) and starts
 the fan. The engines are initialised on the first request that needs them
 (BO_ALLOC, CHAN_CREATE, MODE_LIST, MODE_SET), so a failed init is logged
 and readable back, and GET_INFO stays free of side effects.

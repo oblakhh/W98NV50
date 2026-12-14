@@ -49,7 +49,7 @@ static u64 read_vram_size(struct nv50_core *c)
            ((u64)(r & NV_PFB_MEM_AMOUNT_NOUVEAU_HIGH_MASK) << 32);
 }
 
-int nv50_core_open(struct nv50_core *c)
+static int core_open(struct nv50_core *c, nv_bool any)
 {
     os_memset(c, 0, sizeof *c);
     c->next_handle = 1;
@@ -65,6 +65,15 @@ int nv50_core_open(struct nv50_core *c)
         return NV50_ERR_HW;
     }
     os_info("PMC_BOOT_0 = %08x, chipset NV%x", c->boot0, c->chipset);
+
+    /* Ours: the chipset part of the gate (gr.c card_check) before the
+     * first write, so a chip the port is not for keeps its interrupt
+     * enable and BAR modes as they are (docs/plans/tesla.md 1.6). */
+    if (c->chipset != NV50_CORE_CHIPSET && !any) {
+        os_err("open: chipset NV%x: W98NV50 is for the G92 (NV%x) alone: the card is refused, nothing written",
+               c->chipset, NV50_CORE_CHIPSET);
+        return NV50_ERR_HW;
+    }
 
     /* engine/device/base.c nvkm_device_preinit: nvkm_intr_unarm before
      * anything else. Ours to need: PMC_INTR_EN comes through a bus reset
@@ -119,6 +128,16 @@ int nv50_core_open(struct nv50_core *c)
      * driver fills in geometry after its first mode set. Linux has no VBE
      * state and leaves these zero. */
     return NV50_OK;
+}
+
+int nv50_core_open(struct nv50_core *c)
+{
+    return core_open(c, NV_FALSE);
+}
+
+int nv50_core_open_any(struct nv50_core *c)
+{
+    return core_open(c, NV_TRUE);
 }
 
 void nv50_core_close(struct nv50_core *c)

@@ -36,6 +36,12 @@
 
 #define NV50_MAX_CHANNELS   32      /* hardware allows 128; keep it small for the owner table */
 
+/* The one chipset the port is for, G92 (PMC_BOOT_0 bits 28:20): the gate
+ * at the open (bar.c) and at the card check (gr.c). The generator knows 14
+ * (grctx.h nv50_grctx_known): another one opens here after its own port
+ * and run (docs/plans/tesla.md). */
+#define NV50_CORE_CHIPSET   0x92u
+
 /* VRAM layout policy (ours, not nouveau's; docs/hw/bringup.md). */
 #define NV50_INSTMEM_MIN          (8ul << 20)    /* instance memory carve-out bounds */
 #define NV50_INSTMEM_MAX          (16ul << 20)   /* = BAR3's instance view below the VBE alias */
@@ -364,7 +370,12 @@ struct nv50_core {
 };
 
 /* bar.c */
+/* nv50_core_open refuses a chipset but NV50_CORE_CHIPSET before its first
+ * write, and nv50_core_open_any (nv50tool --force, the card-information
+ * tools) opens any NV50-family chip and leaves the refusal to
+ * nv50_core_check */
 int  nv50_core_open(struct nv50_core *c);
+int  nv50_core_open_any(struct nv50_core *c);
 void nv50_core_close(struct nv50_core *c);
 int  nv50_core_check(struct nv50_core *c);          /* chipset gate and context program, reads only (gr.c) */
 int  nv50_core_init(struct nv50_core *c);           /* full bring-up through gr, gate first */

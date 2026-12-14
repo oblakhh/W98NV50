@@ -306,13 +306,14 @@ write and 3D5h read", with `DosFlip` 1 and 0). In the VM its return to
 the window can end in the VM's own fault at C000:FFFF (environment.md
 5.7).
 
-`--force` (anywhere on the line): `init` and the tests normally refuse,
-before writing anything, unless the card is chipset 0x92 and the context
-program generated for its 0x1540 passes the sanity checks
-(`nv50_core_check`).
-`--force` logs the mismatch and brings up MC, FB, MMU, BARs and PFIFO
-anyway. PGRAPH init still refuses. Use it only for a stated reason and
-record the reason. For `post`, `--force` runs the POST over a POSTed card.
+`--force` (anywhere on the line): the open refuses a chipset other than
+0x92 before its first write, and `init` and the tests refuse, before
+writing anything, unless the context program generated for the card's
+0x1540 passes the sanity checks (`nv50_core_check`). `--force` opens
+any chip (`nv50_core_open_any`), logs the mismatch and brings up MC,
+FB, MMU, BARs and PFIFO anyway. PGRAPH init still refuses. Use it only
+for a stated reason and record the reason. For `post`, `--force` runs
+the POST over a POSTed card.
 
 **Bring-up one command at a time.** Nothing that writes to the card runs
 unattended or in a loop until the stress test is the thing being run.

@@ -37,10 +37,8 @@
 
 /* ---------------------------------------------------------------- init */
 
-/* The one chipset the rest of the port is for (the gate). The generator
- * knows 14 (grctx.h nv50_grctx_known): another one opens here after its
- * own port and run (docs/plans/tesla.md). */
-#define GR_CHIPSET      0x92u
+/* The one chipset the rest of the port is for (the gate, core.h) */
+#define GR_CHIPSET      NV50_CORE_CHIPSET
 
 /* The products of an earlier card check, generated for this chipset and
  * the bits of units that change the generator's output */

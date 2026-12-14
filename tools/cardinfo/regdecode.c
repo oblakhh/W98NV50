@@ -7,7 +7,7 @@
  *
  * REGS.TXT's "aaaaaa vvvvvvvv" lines are loaded into the fake card, then
  * the core runs what it runs on a real one before it writes anything that
- * matters: nv50_core_open (BOOT0, VRAM), the card gate nv50_core_check
+ * matters: nv50_core_open_any (BOOT0, VRAM, any chip), the card gate nv50_core_check
  * (the chipset, then the context program generated for 0x1540 and what
  * the core refuses of it, core/gr.c) and nv50_clk_read. One "key value" line each, for check to compare with
  * REPORT.TXT: a second decoder that is the driver's own code, not the
@@ -85,7 +85,7 @@ int main(int argc, char **argv)
     fake_configure(&fc);
     fake_log_quiet(1);
     memset(&c, 0, sizeof c);
-    if (nv50_core_open(&c) != NV50_OK) { printf("open refused\n"); return 0; }
+    if (nv50_core_open_any(&c) != NV50_OK) { printf("open refused\n"); return 0; }
     for (i = 0; i < nregs; i++)
         if (regs[i].off != 0 && regs[i].off != 0x001540 && regs[i].off != 0x10020c && regs[i].off < 0x700000u)
             fake_set_reg(regs[i].off, regs[i].v);

@@ -145,10 +145,11 @@
  * The phase-1 commands are ports of nouveau's bring-up, verified on the card
  * since phase 1 (docs/hw/bringup.md).
  *
- * --force (anywhere on the command line): init and the tests normally
- * refuse, before writing anything, unless the card is chipset 0x92 and the
- * context program generated for its 0x1540 passes the sanity checks
- * (nv50_core_check). --force logs the mismatch and brings up MC, FB, MMU,
+ * --force (anywhere on the command line): the open refuses a chipset but
+ * 0x92 before its first write, and init and the tests refuse, before
+ * writing anything, unless the context program generated for the card's
+ * 0x1540 passes the sanity checks (nv50_core_check). --force opens any
+ * chip (nv50_core_open_any), logs the mismatch and brings up MC, FB, MMU,
  * BARs and PFIFO anyway; PGRAPH init still refuses.
  * NV50_DEBUG=1 turns on debug logging.
  */
@@ -2586,7 +2587,7 @@ int main(int argc, char **argv)
         if (!rom_file) { fprintf(stderr, "bios-info: --rom f is needed\n"); return 2; }
         return cmd_bios_info(rom_file, c0);
     }
-    if ((r = nv50_core_open(&core)) != NV50_OK) {
+    if ((r = force ? nv50_core_open_any(&core) : nv50_core_open(&core)) != NV50_OK) {
         fprintf(stderr, "core open failed (%d)\n", r);
         return 1;
     }

@@ -483,11 +483,19 @@ static void test_refuse_units(void)
         nv50_core_close(&core);
     }
 
-    /* a different chipset is refused the same way */
+    /* a different chipset is refused by the open, before its first write:
+     * not even the interrupt enable is touched */
     cfg.units = 0;
     cfg.boot0 = 0x094a00a1;   /* chipset 0x94 (test value) */
     fake_configure(&cfg);
-    CHECK(nv50_core_open(&core) == NV50_OK);
+    CHECK(nv50_core_open(&core) == NV50_ERR_HW);
+    CHECK_EQ(fake_reg_writes(NV_PMC_INTR_EN_HOST), 0);
+    CHECK_EQ(fake_reg_writes(NV_PBUS_HOST_MEM_BAR1), 0);
+    CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);
+    /* opened anyway (nv50tool --force, the card-information tools), the card
+     * check refuses it the same way */
+    fake_configure(&cfg);
+    CHECK(nv50_core_open_any(&core) == NV50_OK);
     CHECK(nv50_core_init(&core) == NV50_ERR_HW);
     CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);
     nv50_core_close(&core);
