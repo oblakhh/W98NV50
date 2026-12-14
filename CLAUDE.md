@@ -148,7 +148,9 @@ an agent that follows documents a person can read needs no extra ones.
   ring in the VxD.
 - Commits are small and name the part or track: `fifo: create IB-mode
   channel`, `disp: policy: ...`, `docs: ...`. Work happens on a feature branch
-  and reaches `main` through a pull request; push only when the owner
+  and reaches `main` through a pull request, one topic each (the
+  template is `.github/pull_request_template.md`). A release is a tag
+  on `main` (`docs/build.md` "Releases"). Push only when the owner
   asks.
 - Bugs found in other projects (vmdisp9x, QuickInstall, distro packages...)
   go into `issues/` (gitignored), one Markdown file per issue: title, link to

@@ -370,18 +370,24 @@ A manual run of the workflow builds the same files as the artifact
 `w98nv50-release` and publishes nothing. Use it to try a release
 before you tag it.
 
+Work reaches `main` through pull requests, one topic each, from short
+feature branches. `main` stays buildable and tested on a card, and CI
+uploads the kit of every push as the artifact `w98nv50-kit` for
+testers. A release is a tag on `main`, made when enough has gathered.
+
 To release:
 
-1. On the release's feature branch, set the new version in
+1. In a commit of its own, set the new version in
    `core/include/nv50core/version.h` (`W98NV50_VERSION_MAJOR`,
    `_MINOR`, `_PATCH`, `_STR` and `_RC`) and in the INF's `DriverVer`
-   (`drv16/nv50.inf`, today's date and the four numbers). Add the
+   (`drv16/nv50.inf`, today's date and the four numbers), and add the
    section `## W98NV50 X.Y.Z (date)` at the top of `RELEASE-NOTES.md`.
    A card new in this release gets its row in the README's "Supported
    cards" table, with the version under "Since". `make test` checks
    that these agree.
-2. Merge the branch's pull request into `main`.
-3. Tag `main` and push the tag:
+2. Bring the commit to `main`. Merge pull requests with a merge commit
+   or by rebase, not by squash, so their commits stay as they are.
+3. Tag the commit on `main` and push the tag:
 
        git tag -a v0.11.0 -m "W98NV50 0.11.0"
        git push origin v0.11.0

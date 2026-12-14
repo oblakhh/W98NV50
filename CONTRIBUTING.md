@@ -75,7 +75,9 @@ the guest and what they print when all is well.
 ### Sending your change
 
 Open a pull request against `main` once you have code to share. Small
-pull requests with one topic are reviewed fastest.
+pull requests with one topic are reviewed fastest. Its template asks
+what you changed, which card you tested on and which documents you
+updated.
 
 - Run `make test` before you push. If you changed the core or anything
   that writes to the card, run `make hw-test` too, and say in the pull
