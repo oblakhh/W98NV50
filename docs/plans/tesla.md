@@ -1,0 +1,354 @@
+# More Tesla cards, without having them
+
+**Status: proposed, roadmap item 2.** Here you find how W98NV50 can
+add graphics cards nobody of us owns: the other G92 boards, the GeForce
+9800 GT first, then the other chips of the Tesla generation. It holds
+what is true today, a card-information package that a card's owner
+produces, and the steps with their exit criteria. Nothing of it is
+built yet. Sources: the repository, `ref/` (nouveau at the pinned
+commit, envytools, Mesa), `/usr/share/misc/pci.ids` (2026.02.12) and
+the host tools run on the three VBIOS images we own (2026-12-14).
+
+**In short.** nouveau describes the chips, not the boards: a board's
+facts come from its VBIOS and a few registers (section 1.4). The tool
+that collects them is a 32-bit DOS program first, a Linux binary
+second, a Windows XP program on demand (section 3.4). The 9800 GT is a
+G92 with 7 TPCs, and only the card tells whether the 8800 GT's context
+program fits. G84 and G86 are nearer than G94: nouveau runs them with
+the G92's code in every part but PCI (section 4).
+
+## 1. The other G92 boards, the 9800 GT first
+
+### 1.1 What is per chip and what per board
+
+| Item | Set by | Where the driver gets it |
+| --- | --- | --- |
+| Engine code paths (FIFO, MMU, BAR, PGRAPH init, display class, clock reading) | the chipset, BOOT0 bits 28:20 | nouveau's chipset table (`nvkm/engine/device/base.c`), ported for 0x92 |
+| Context program | the chipset and the unit mask 0x1540 | one committed program per mask (`core/gr.c` `ctxprogs[]`, [../hw/ctxprog.md](../hw/ctxprog.md) "The programs and how one is chosen") |
+| POST, memory timings | the board | the VBIOS's init scripts, run by the PC's BIOS before Windows |
+| Outputs, connectors, I2C ports, hotplug lines | the board | the VBIOS's DCB 4.0, connector, I2C and GPIO tables (`core/disp`) |
+| Output scripts at a mode set | the board | the VBIOS's display script table, run by the supervisor |
+| Clocks and performance levels | the board | the PLLs as the POST left them, the VBIOS's perf table (`core/clk.c`, read only) |
+| Fan and thermal | the board | the VBIOS's thermal, fan, GPIO and external-device tables, PTHERM as the scripts left it (`core/therm.c`) |
+| VRAM size, type, partitions | the board | 0x10020c, 0x100714, 0x1540 bits 23:16 (`core/bar.c`) |
+| Crystal, ramcfg | the board | the strap 0x101000 |
+| PCI ID, subsystem, name | the board | config space, `drv16/nv50.inf`, `NV50_BOARD_NAME` in `core/include/nv50core/api.h` |
+| BAR sizes, the VBE framebuffer's address | the chip and the VBIOS | config space, VBE 4F01h. BAR3 + 16 MiB on the G92 ([../hw/basics.md](../hw/basics.md) "PCI resources") |
+
+### 1.2 The G92 PCI IDs
+
+Models from pci.ids and nouveau's `device/pci.c`. Shaders and bus width
+are the makers' specifications, 16 shaders a TPC and 64 bits a memory
+partition. The card's 0x1540 decides.
+
+| ID | Model | TPCs, partitions | Context program | Scope |
+| --- | --- | --- | --- | --- |
+| 0600 | 8800 GTS 512 | 8, 4 | `nv92_tpc8` | yes |
+| 0601, 0605, 0614, 0414 | 9800 GT | 7, 4 | `nv92_tpc7` if TPC 7 is the one off | yes, first |
+| 0602 | 8800 GT (some boards) | 7, 4 | as the 9800 GT | yes |
+| 0607 | GTS 240 (OEM) | 7, 4 | as the 9800 GT | yes |
+| 0612, 0613 | 9800 GTX, 9800 GTX+ | 8, 4 | `nv92_tpc8` | yes |
+| 0606, 060d | 8800 GS | 6, 3 | a new one | yes |
+| 0610 | 9600 GSO (the G92 one) | 6, 3 | a new one | yes |
+| 0603, 0410, 0418 | GT 230 OEM, GT 330, GT 330 OEM | 6 or 7 | the report decides | yes, OEM |
+| 0611, 0615 | 8800 GT, GTS 250 | 7 and 8, 4 | committed | supported |
+| 0604, 0619 | 9800 GX2, Quadro FX 4700 X2 | two GPUs | | later: which GPU drives the outputs |
+| 061a, 061b | Quadro FX 3700, VX 200 | | the report decides | low priority |
+| 0608, 0609, 060a-060c, 060f, 0617, 0618, 061c-061f | mobile and mobile Quadro | | | no: LVDS panels, the VBIOS in the laptop's BIOS |
+
+A "9800 GT" is not always a G92: 10de:0620 is a G94 board of that
+name. BOOT0 tells the chips apart.
+
+### 1.3 What differs between boards of one ID
+
+- **The unit mask** (which TPC is off), VRAM from 256 MiB to 2 GiB (the
+  core has run with 512 MiB and 1 GiB), the VBIOS by maker and version.
+- **The fan**: a PWM fan in the VBIOS's table (linear, or trip points
+  the driver does not drive), or a chip on I2C (the 8800 GT's ADT7473
+  or another of nouveau's `therm/ic.c`), and PTHERM inputs the scripts
+  arm ([../hw/8800gt.md](../hw/8800gt.md) "The halved core clock").
+- **Connectors**: two DVI-I, DVI with VGA and HDMI (a TMDS output, run
+  without infoframes), rarely DisplayPort (skipped like TV).
+- **G92 and G92b** report chipset 0x92 and differ in BOOT0's low bits
+  (`092880a2`, `092a80a2`). No code path differs, in nouveau or here.
+
+### 1.4 Idea 1: "replicate from nouveau's sources"
+
+nouveau holds per-chipset code and reads every board fact from the
+VBIOS and the card when it runs. Its per-board knowledge in the NV50
+family is board names by subsystem ID (`nvkm/engine/device/pci.c`)
+and three DCB fixups by subsystem ID (`nouveau_bios.c`
+`apply_dcb_encoder_quirks`): an XFX GTS 250 (10de:0615, 1682:2605), an
+EVGA 8500 GT (10de:0421, 3842:c793) and an XFX GT 240 (10de:0ca3,
+1682:3003). The core has none of them, and the first has a supported
+ID. Fan chips it only finds (`therm/ic.c`) and leaves to Linux's hwmon
+drivers.
+nouveau's G92 code is ported already, and its context program comes
+from the live 0x1540 as ours does per mask. So nouveau has nothing more
+to give for the G92 boards, and what it does not know (what NVIDIA's
+driver writes, such as the 8800 GT's PTHERM polarity) it cannot give.
+The board's facts need the board: the package of section 3.
+
+### 1.5 What stays unknown without the card
+
+- **The unit mask.** Init script 0 writes 0x1540: card A's and card B's
+  images `ff0f00ff` and an INIT_XLAT on bits 19:16, and the cards read
+  `f30f00ff`. The 8800 GT's image writes `f30f00ff` under a condition on
+  0xc040, and the card reads `f30f007f` (nvbios listings of the three
+  images, 2026-12-14). The hardware keeps off what it lacks, so only
+  the card gives the mask.
+- **The state after the POST** (PTHERM, the sensor, the fan's duty, the
+  ROM shadow bit), VRAM size and type (straps in the scripts), the VBE
+  framebuffer's address, the BAR sizes, what is connected, and whether
+  the DCB tells the truth.
+
+### 1.6 Offering an untested ID: risks and guards
+
+| Guard | Where | On an unknown board |
+| --- | --- | --- |
+| The INF | `drv16/nv50.inf` | Windows binds the driver only to listed IDs |
+| Chipset gate | `core/gr.c` `card_check` | refuses any chipset but 0x92 before the engines are touched |
+| Unit mask | the same | no committed program: nothing written, the log names the masks there are |
+| Opcodes, budget | `core/bios/init.c` | an unported opcode stops its script loudly, a run stops at 840 opcodes |
+| PTHERM | `core/therm.c` | writes only in the 8800 GT's exact state, logs any other |
+| Fan | `core/therm.c` | drives only a linear PWM fan from the VBIOS, leaves any other alone |
+| Loud waits, VBIOS-owned VRAM | rules 7 and 6 | a hang logs PGRAPH and PFIFO first |
+
+The gaps: `nv50_core_open` writes PMC_INTR_EN and the BAR1/BAR3 modes
+before the gate (`core/bar.c`), nouveau's own first writes. What
+Windows shows when the core refuses is unknown: that path has run on
+Linux only. `NV50_BOARD_NAME` calls every ID but 0611 "GeForce GTS
+250". Not ported: the DCB fixups, DisplayPort, HDMI infoframes. VRAM
+above 1 GiB never ran. A fan the VBIOS runs in a mode the driver does
+not drive stays at its POST duty, at boot clocks. So an untested G92
+ID risks a start that fails more than a harmful write. The roadmap's
+"done means" stays: an ID enters the INF after its report and a run on
+the card.
+
+## 2. Evidence without the card
+
+**Public images (web search and fetch, 2026-12-14).** The one public
+VBIOS collection found, TechPowerUp's, lists 9800 GT images of at least
+ten makers (ASUS, BFG, ECS, Galaxy, Gigabyte, Jetway, Leadtek, Point of
+View, XFX, Zotac) with 512 MiB and 1 GiB, NVIDIA's own 9800 GT 512 MiB
+at VBIOS 62.92.43.00.00, and 8800 GT and 9800 GTX images.
+Its robots.txt disallows `/vgabios/*/*.rom` for every user agent and
+its terms forbid automated collection, so no image was fetched. A
+person may download images by hand into `tmp/dl/<name>/` for the host
+check (section 3.5).
+
+**The host tools on an image**, shown on the three images we own with
+nv50tool and the tests built with `-fsanitize=address,undefined`
+(2026-12-14):
+
+| Check | Card A 62.92.89.00.07 | Card B 62.92.af.00.0b | 8800 GT 62.92.12.00.04 |
+| --- | --- | --- | --- |
+| `bios-trace --rom`: walked, refused | 369, 0 | 381, 0 | 314, 0 |
+| `test_bios` with `NV50_TEST_ROM`: the largest script run on the fake card | 210 | 209 | 153 |
+| Opcodes in all scripts (nvbios listing) against the 31 ported | all ported | all ported | all ported |
+| `fanctl --rom`: fan, external devices | PWM on GPIO 4, linear 60-90 C | PWM on GPIO 4, linear 60-80 C | no PWM fan, ADT7473 at 0x2e |
+| `test_therm`: PTHERM's THERM_EVENT_DETECT | none | none | GPIO 9, NEG_1 set |
+| Writes to 0x1540 in init script 0 | `ff0f00ff` | `ff0f00ff` | `f30f00ff`, conditional |
+
+Gaps: `clocks --rom` opens the card before it reads the table,
+`bios_load` (`tools/linux/nv50tool.c`) takes 64 KiB at most and parses
+as chipset 0x92, no command lists the DCB outputs without a card, and
+the dry run does not follow SUB_DIRECT, so the opcode census needs the
+nvbios listing. A sanitizer build goes to its own folder: `make
+BUILD=tmp/... CC="gcc -fsanitize=address,undefined"` (CFLAGS on the
+command line would replace the Makefile's flags).
+
+## 3. The card-information package
+
+### 3.1 What it holds
+
+All registers are BAR0 offsets. The tool reads PMC_BOOT_0 first and
+stops on 0, `ffffffff` or a chipset outside the NV50 family, then reads
+a unit with a PMC_ENABLE bit (0x200) only while the bit is set.
+
+| Fact | How it is read | Access |
+| --- | --- | --- |
+| PCI config space, 256 bytes: IDs, revision, class, subsystem, BARs, ROM BAR, IRQ, the PCIe link, 0x50 ROM_SHADOW_ENABLE | PCI BIOS INT 1Ah B10Ah or ports CF8h/CFCh, sysfs `config` | read |
+| The upstream bridge's first 64 bytes: is this card the primary VGA? | the same | read |
+| BAR sizes | all ones into each BAR with memory decode off, restored | writing, behind a switch. sysfs `resource` gives them by reading |
+| PMC: BOOT0 0x0, INTR 0x100, INTR_EN 0x140, ENABLE 0x200 | | read |
+| HWUNITS 0x1540-0x154c (0x154c: display, video and copy engine present) | | read |
+| Strap 0x101000 | | read |
+| PFB: 0x10020c size, 0x100200, 0x100204, 0x100250 configuration, 0x100714 type, 0x100320 tag RAM, 0x100e10 and 0x100e14 (MCPs only) | these registers only | read |
+| PBUS: 0x1700-0x170c (PRAMIN window, BAR1 and BAR3 modes: has a driver run?), 0x1100 and 0x1140 | | read |
+| PTIMER 0x9000-0x9fff (running means POSTed) | | read |
+| Clocks: 0x4000-0x40fc, 0x410c, 0x4120-0x423c (GT21x), 0x4600, 0x4700, 0x471c, 0x4800, 0xc040-0xc05c, 0xe18c, 0xe810-0xe8ac | these registers | read |
+| PTHERM 0x20000-0x20fff: the sensor (0x20400, 0x20014 on G80), FSRM, inputs, alarms | | read |
+| PNVIO 0xe000-0xefff: GPIO 0xe100-0xe10c and 0xe280-0xe28c, their interrupts 0xe050-0xe074, PWM 0xe114-0xe120, PTHERM_INPUT 0xe1f4, the I2C ports' lines, the fan tachometer 0xe720-0xe728 (GT21x) | a sweep on G84-G92, the named registers elsewhere | read |
+| Fuses 0x21000-0x21fff (0x1a8: the sensor) | 0x1084 bit 11 set around the read, as nouveau's `nv50_fuse_read` | writing, restored, behind a switch |
+| PDISPLAY 0x610000-0x61ffff: 0x610010, 0x610184, 0x610200, DAC, SOR and PIOR state, the VPLLs, ROM_WINDOW 0x619f04 | only with PMC_ENABLE bit 30 and 0x154c bit 2 | read |
+| The VBIOS images | section 3.2 | |
+| VBE (DOS): 4F00h, 4F01h for each mode (PhysBasePtr), the mode in use | BIOS calls | read |
+| What is connected: each connector's hotplug line through the GPIO table | | read |
+| DAC load detection | writes 0x61a00c, as nouveau's `nv50_dac_sense` | writing, behind a switch |
+| EDID | DOS: VBE 4F15h, the VBIOS drives DDC. Linux: the connector's sysfs `edid` | I2C traffic, behind a switch |
+| I2C scan, a fan chip's ID registers | the addresses of `therm/ic.c`, one-byte reads | I2C traffic, behind a switch |
+| The tool's version, the date, the environment, SHA-256 of each file | | |
+
+The report holds no user or machine name. Its text carries every
+decoded table, so a person can read it without our tools.
+
+### 3.2 The VBIOS image: four sources
+
+| Source | Access | Plain DOS, no driver | A vendor driver running | Linux |
+| --- | --- | --- | --- | --- |
+| PROM, BAR0 0x300000 | read while config 0x50 bit 0 is clear. With it set PROM reads garbage (envytools `docs/hw/bus/bars.rst` "BAR6: PCI ROM aperture") and nouveau clears it, a config write it restores | the default. Our G92s read PROM so after the POST ([../hw/basics.md](../hw/basics.md) "Image") | no | `resource0` with no driver bound |
+| PRAMIN copy, ROM_WINDOW 0x619f04 then 0x1700 moved there (`bios/shadowramin.c`) | one write to 0x1700, restored | behind a switch | never: 0x1700 is the driver's | no |
+| PCI ROM BAR, config 0x30 | a config write and a free address | no | no | sysfs `rom`, the kernel does it |
+| The copy at C0000h | system memory, no card access | when the card is the primary VGA | yes | sysfs `rom` returns it for the boot VGA device |
+
+The DOS tool saves PROM and, on the primary VGA card, the C0000h copy,
+each with its size from the image chain (at most 128 KiB). The host
+compares them. nouveau's debugfs `vbios.rom` is a fifth source when
+nouveau is bound.
+
+### 3.3 Never read
+
+- **The VGA port mirrors** 0x0c0000-0x0c0fff and 0x601000-0x601fff, and
+  the legacy ports: 3DAh resets the attribute flip-flop, 3C9h advances
+  the palette index, the indexed ports need a write.
+- **PFB beyond section 3.1's registers**: PBUS MMIO faults, the set
+  unknown ([../hw/basics.md](../hw/basics.md) "MMIO quirks"). **A unit
+  off** in PMC_ENABLE, or a display 0x154c calls absent.
+- **PROM with the shadow bit set**, and under a vendor driver PROM,
+  PRAMIN, BAR1 and BAR3: its BARs may be in VM mode.
+- **PFIFO, PGRAPH, PCOUNTER, GT21x's PDAEMON**: nothing about the board.
+  No read-to-clear register is known: interrupt status clears by writes.
+
+### 3.4 Three ways to produce it
+
+| | (a) 32-bit DOS program | (b) Windows XP program | (c) Linux binary |
+| --- | --- | --- | --- |
+| Runs from | Windows 98's "Command prompt only" or "Restart in MS-DOS mode", a boot disk, a FreeDOS stick | XP as administrator | any live system, as root |
+| The card's state | as the PC's BIOS left it after the POST: what W98NV50 meets | the vendor driver's clocks, PTHERM, fan and display | nouveau's, or the POST's when booted with `nomodeset` |
+| Reads | config space, BAR0 (DPMI 0800h), C0000h, VBE | BARs from SetupAPI, BAR0 and C0000h through `\Device\PhysicalMemory`. No config space and no ports without a kernel driver | `config`, `resource`, `resource0`, `rom`, debugfs |
+| Builds on | Open Watcom and DOS/32A, as `tools/dos/lfbtest`. The portable core compiles with Watcom | MinGW | gcc, static |
+| Effort | 2-4 agent days with the shared report code | 3-5 days, more with a kernel helper | 1 day on top of (a)'s report code |
+| Test here | the VM booted into DOS with the 8800 GT, the test PC with the GTS 250 | nothing: no XP machine | the host's 8800 GT, under nouveau and unbound |
+| Risk | reads only, a whitelist | the driver's state, racing its accesses | Secure Boot's lockdown refuses `resource0` |
+
+**Recommendation: the lead's order holds, with three refinements.**
+
+- (a) first. It reads the state our driver meets, with no other driver
+  on the card, and its audience has DOS with Windows 98. A FreeDOS
+  stick is idea 2's "boot from USB, the report written back to the
+  stick": the G92 images seen are legacy x86 only, so a PC that POSTs
+  the card has the CSM that boots it. It refuses a Windows DOS box (INT
+  2Fh 1600h), flags a state after Windows (PMC_ENABLE, 0x1708, 0x170c,
+  0x610200) and writes `NV50INFO\` beside itself and a stored ZIP of it.
+- Build the report code first, as `nv50tool report` over VFIO: testable
+  at once, and a reference report of each of our cards. It must not
+  call `nv50_core_open` (it writes), `nv50_bios_load_prom` or therm's
+  ROM reader (they write the shadow bit), but a read-only attach that
+  maps BAR0. The VBIOS parsers and `nv50_clk_read` only read.
+- (c) second, a second OS backend for the same code. (b) only on demand:
+  without a kernel helper it reads no config space, and it reports
+  NVIDIA's driver's state, not the POST's.
+
+### 3.5 The host side
+
+`tools/cardinfo/check` treats a package as untrusted: it unpacks into a
+new folder under `tmp/cardinfo/` with Python's `zipfile` (`-I`),
+refuses absolute paths, `..` and entries above 1 MiB, executes nothing
+from it and parses the images only with the sanitizer build. Then, one
+line each:
+
+1. Checksums, tool version, the state flags of section 3.4, the chip
+   from BOOT0 (section 4), the PCI ID against the INF and pci.ids.
+2. The unit mask against `ctxprogs[]`. With no match the harness runs
+   for that mask into `build/`, never committed, and reports the
+   program's words and context size.
+3. The images: PROM against C0000h, version, PCIR ID, checksum,
+   `bios-trace`, `fanctl` and `hpd-state` with `--rom`, `test_bios`,
+   `test_clk` and `test_therm` with `NV50_TEST_ROM`, the opcode census,
+   the DCB outputs and I2C port types against what `core/disp` drives,
+   nouveau's DCB fixups by subsystem ID.
+4. The registers decoded by the core on the fake card
+   (`core/tests/fake_os.c` loaded with the report): VRAM, RAM type,
+   partitions against the mask, crystal, boot clocks, PTHERM's divider,
+   the sensor, the BAR modes, the VBE address against BAR3 + 16 MiB,
+   and a diff against the reference report of our nearest card.
+5. A verdict: supported as is, needs its PCI ID, needs a context
+   program and its PCI ID, needs porting (a list), or out of scope.
+
+## 4. The other Tesla chips
+
+What nouveau's chipset table (`nvkm/engine/device/base.c` lines 777 to
+1287) uses differently from `nv92_chipset`, 3D classes from
+`nvkm/engine/gr/`, display core classes from `nvkm/engine/disp/`. There
+is no 0x897d in nouveau. Effort: **S** IDs, context programs and
+verification, **M** plus a subsystem variant, **L** a new display,
+memory or engine path.
+
+| Chipset | Typical cards | What differs from the G92 path | Effort |
+| --- | --- | --- | --- |
+| 0x50 G80 | 8800 GTX, Ultra, GTS 320/640 | nearly every part: nv50 BAR, FB, MMU, MC and FIFO (no G84 RAMFC or engine binding), 3D class 0x5097 without the G84 TLB flush, display 0x507d without HDMI, the sensor at 0x20014, its own clock paths, 6 partitions | L |
+| 0x84 G84 | 8600 GTS, 8600 GT, Quadro FX 370-1700 | only PCI (`g84_pci`). The clock divider register is 0x4700, not 0x4800. 2 TPCs, 128-bit | S |
+| 0x86 G86 | 8400 GS, 8500 GT, 8300 GS | as G84. 1 TPC | S |
+| 0x92 G92 | section 1 | | S per ID |
+| 0x94 G94 | 9600 GT, 9600 GSO 512, 9800 GT (0620) | g94 bus, GPIO (32 lines), I2C (pads shared with DisplayPort AUX), PCI. Display core 0x887d with 4 SORs and DisplayPort. Clock references by 0xc050 and 0xe81c + 0x28. 4 TPCs | M, L with DisplayPort |
+| 0x96 G96 | 9500 GT, 9400 GT, GT 120 | as G94. 2 TPCs | M |
+| 0x98 G98 | 8400 GS (later), 9300 GS, G 100 | as G94, and G98's DEVINIT, MC and FIFO (video engines renamed, PGRAPH unchanged). Divider 0x4700. 1 TPC | M |
+| 0xa0 GT200 | GTX 260, 275, 280, 285, 295 | 3D class 0x8397, a context program that depends on the RAM type, 10 TPCs of 3 MPs (trap registers and zcull setup differ), display 0x837d, G94 GPIO, its own clock paths, 512-bit, up to 2 GiB, an ISA where saturate flushes NaN to 0 | M-L |
+| 0xa3 GT215, 0xa5 GT216, 0xa8 GT218 | GT 240, GT 220, GT 210 | new clocks (0x4120 on, fractional VPLLs), DEVINIT, FB (DDR3, GDDR5), MC, THERM, PMU, a copy engine, display 0x857d with HDA audio and DisplayPort, 3D class 0x8597, VBIOS 70.xx | L |
+| 0xaa MCP77/78, 0xac MCP79/7A | GeForce 8200, 9300, 9400 IGPs, ION | integrated: VRAM is stolen system memory, no PROM (the VBIOS sits in the board's BIOS), mcp77 clocks and MMU, display 0x887d | out of scope |
+| 0xaf MCP89 | GeForce 320M (Apple) | integrated, 3D 0x8697, display 0x857d | out of scope |
+
+**What in our code assumes the G92**: `core/gr.c` (the chipset gate,
+one mask column, trap registers below 0xa0, zcull `0x800`),
+`core/clk.c` (0x92 only), `core/therm.c` (PWM clock below 0x94, the
+PTHERM guard 0x84-0x93), `core/disp/` (2 SORs, the G84 class methods,
+bit-banged I2C only), `core/bios/tables.c` (PLL map below 0xa3),
+`core/intr.c` (PFIFO decoding below 0xa3), `pushbuf/nv50_classes.h`
+(3D class 0x8297), `pushbuf/g3d.h` (TLS and stack for 8 TPCs of 2
+MPs), `shader/backend/nv50/sim/sim.c` (the G80 saturate rule), two
+board names in `api.h`, two IDs in the INF, `nv50tool info` and
+`bios_load`.
+
+**Order.** The G92 IDs, then G84 and G86: nouveau's `nv84_chipset` and
+`nv86_chipset` (base.c 880-941) use the G92's implementations in every
+part but PCI, and their boards are cheap and plentiful. Then G94, G96
+and G98 together (one display and I2C variant, DisplayPort last), then
+GT200 for the GTX 260 and 280 owners, GT21x and G80 on demand. Out of
+scope: mobile chips (LVDS is not ported, the VBIOS lives in the
+laptop's BIOS), the MCPs (integrated, system memory as VRAM, chipsets
+without Windows 98 support), two-GPU boards until one GPU works.
+
+## 5. Steps
+
+| Step | What | Exit criterion |
+| --- | --- | --- |
+| T1 | The report code (portable, read-only) and `nv50tool report` | the 8800 GT's report over VFIO has every fact of section 3.1. A host test on the fake card counts zero writes without the switches. `make test` and `make watcom-check` pass |
+| T2 | `NV50INFO.EXE`: a DOS backend (PCI BIOS, DPMI 0800h, C0000h, VBE, a file and a stored ZIP) | a FreeDOS self-test in QEMU as `tools/dos/lfbtest`'s. The VM booted into DOS with the 8800 GT: the report equals `nv50tool report` after the same POST but in the moving values (PTIMER, temperatures, tachometer). The test PC in "Command prompt only" (the owner's hands, 10 minutes): the same against card A |
+| T3 | `tools/cardinfo/check` (section 3.5) | the three cards' reports read "supported as is", one with mask `030f00bf` "needs a context program", one with chipset 0x94 "needs porting". The image checks run in the sanitizer build |
+| T4 | The Linux door: a sysfs backend, a static binary | on the host's 8800 GT, unbound and under nouveau, the report matches T1's in the values a driver does not change |
+| T5 | The documents: CONTRIBUTING.md "Add a graphics card" says how to make the package, the tool's README, `docs/tools.md` | `make doc-check` passes |
+| G1 | The 9800 GT before a report: board names by ID for every G92 ID, the refusal seen under Windows (a test switch makes `card_check` refuse in the VM), nouveau's DCB fixup for 1682:2605, `clocks --rom` and a DCB listing without a card | each with its host test. What Windows shows on a refused card is in TROUBLESHOOTING.md |
+| G2 | The 9800 GT with a report | the check's verdict. A new mask gets its program, committed with its input, golden traces and a `test_fifo` case, as the 8800 GT's ([../hw/ctxprog.md](../hw/ctxprog.md) "Cross-checks done (offline)"). The ID in the INF and `api.h`, the README's table, `docs/hw/9800gt.md` |
+| G3 | The 9800 GT on a card | the roadmap's "done means" on a card of ours, or, if the owner agrees (section 6), a tester's run of the kit with a clean log, the guest test programs and three games |
+| R1 | Each other G92 ID | G2 and G3 for it. The 6-TPC boards each need a program |
+| N1 | G84 and G86 without a card | the chipset a column of `ctxprogs[]`, the divider register by chipset, programs for the masks of `docs/hw/ctxprog.md`'s harness table, golden traces with a G84 and a G86 BOOT0. `make test` passes, the G92's traces unchanged byte for byte |
+| N2 | G84 and G86 on a card | `make hw-test`, the stress test and the conformance suites on it (rule 1), the kit on a PC |
+
+## 6. Open questions for the owner
+
+1. **The VBIOS image in the package.** It is the maker's firmware
+   ([decision of 2026-10-30](../history.md#2026-10-30-no-vbios-in-git)).
+   May a user attach it to a public issue, or does the report go public
+   and the image on request?
+2. **What "supported" needs**: a tester's run of the kit, or `make
+   hw-test` on a card of ours? May untested G92 IDs ship as
+   experimental?
+3. **Buying cards.** A 9800 GT and a G84 or G86 card cost little and
+   save remote debugging.
+4. **Many masks.** If 9800 GTs fuse different TPCs, the committed
+   programs multiply. The other way is nouveau's generator in the core,
+   checked against the harness for every plausible mask.
+5. **The FreeDOS stick.** An image of our own (with its GPL sources) or
+   FreeDOS's own USB image?
+6. **G80.** The 8800 GTX and Ultra are wanted by collectors, at effort L.

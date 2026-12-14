@@ -150,6 +150,7 @@ to them. What a new card needs:
 and [docs/hw/basics.md](docs/hw/basics.md) what all cards share. If you
 own a card and cannot do the work yourself, open an issue: a register
 dump and the BIOS image of your card already help.
+How cards we do not own get added: [docs/plans/tesla.md](docs/plans/tesla.md).
 
 ## The documents
 
