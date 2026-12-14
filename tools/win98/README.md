@@ -14,7 +14,7 @@ how they are run from the host in [docs/tools.md](../../docs/tools.md).
 `-nodefaultlibs` or kernel32/user32 only, `-march=i686 -mno-sse
 -mfpmath=387 -static-libgcc`, gltest and gldemo with SSE2, like the
 ICD), each binary's imports audited with `tools/gen/check_imports.py`
-against the Win98 SE export lists (DESIGN direction 17,
+against the Win98 SE export lists (docs/architecture.md direction 17,
 docs/toolchain.md). The Win16 ones are built with Open Watcom `wcl` and
 audited with `check_ne.py`.
 `tools/vm/package.sh` puts them into `install/out/bench/`, `make

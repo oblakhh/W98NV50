@@ -39,7 +39,7 @@ the card and the VM (docs/environment.md section 1).
 | `watcom-check` | docs/toolchain.md's Watcom facts, part of `test` | Open Watcom |
 | `mingw-check` | the DLL recipe and import audit, part of `test` | MinGW |
 | `gen`, `gen-ctxprog`, `gen-gl`, `gen-bios` | regenerate the register headers, the context program, the GL entry table, the synthetic ROM's nvbios listing | `gen-bios`: `ref/envytools` built |
-| `doc-check` | the documents' links and citations, the wording counts (`tools/gen/doccheck.py`). Part of `test` | |
+| `doc-check` | the documents' links and citations (`tools/gen/doccheck.py`). Part of `test` | |
 | `gen-stale` | the committed headers and GL table equal a fresh generation, part of `test` | |
 | `gen-traces` | rewrite the golden MMIO traces | |
 | `gen-check`, `shader-hw-check`, `ddi-check`, `drv16-check` | cross-checks against `ref/` (docs/build.md "Cross-checks") | `ref/`, the envytools build |

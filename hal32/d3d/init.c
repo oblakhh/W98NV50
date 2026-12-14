@@ -151,7 +151,7 @@ static void fill_gdd(void)
     texformat(&texfmt[10], DDPF_BUMPDUDV, 16, 0, 0x00FF, 0xFF00, 0);
     texformat(&texfmt[11], DDPF_BUMPDUDV | DDPF_BUMPLUMINANCE, 32, 0, 0x00FF, 0xFF00, 0x00FF0000);
     /* L6V5U5: sampled through an X8L8V8U8 copy (the G92 reads its 5-bit
-     * du/dv unsigned, docs/hw/history.md 2026-11-03; texture.c upload_conv);
+     * du/dv unsigned, docs/history/hardware-2026-12-13.md 2026-11-03; texture.c upload_conv);
      * backed by d3dtest's `bump` scenes (CLAUDE.md rule 1) */
     texformat(&texfmt[12], DDPF_BUMPDUDV | DDPF_BUMPLUMINANCE, 16, 0, 0x001F, 0x03E0, 0xFC00);
     gdd.dwNumTextureFormats = sizeof texfmt / sizeof texfmt[0];
@@ -298,7 +298,7 @@ static void caps8(D3DCAPS8 *c)
  * `d3d8test fsaa` passes the type in the VM, F6). Bit n - 1 stands for
  * D3DMULTISAMPLE_n_SAMPLES (MS_BIT): measured 2026-11-10 (F5) with bits 2 and
  * 3 on R5G6B5, the runtime's CheckDeviceMultiSampleType answered yes for 3 and
- * 4, no for 2 (docs/hw/history.md). */
+ * 4, no for 2 (docs/history/hardware-2026-12-13.md). */
 #define MS_NONE 0, 0
 #define MS_BIT(n) ((WORD)(1u << ((n) - 1)))
 /* the types `d3d8test fsaa` passes (explicit, full screen and windowed:

@@ -53,7 +53,7 @@
 /* PDISPLAY.VGA.CR: the VGA CRTC registers, one byte each at
  * 0x619400 + index (rnndb display/g80_pdisplay.xml: PDISPLAY at 0x610000,
  * array VGA at +0x8000, CR at +0x1400, a reg8 per index). VERIFIED on the
- * GTS 250 (2026-11-02, tools/win98/dispprobe, docs/hw/history.md): in the
+ * GTS 250 (2026-11-02, tools/win98/dispprobe, docs/history/hardware-2026-12-13.md): in the
  * VBE modes the scanout starts at the address these hold, in 4-byte
  * units: CR0D bits 7:0, CR0C bits 15:8 (the standard VGA start address;
  * rnndb's display/nv_vga.xml calls CR0C/CR0D CURSOR_ADDR, which in VGA
@@ -90,5 +90,27 @@
  * mirror held the same 6-bit values, B in bits 7:0, G in 15:8, R in
  * 23:16, bits 31:24 zero. */
 #define NV_PDISPLAY_VGA_PAL(i)           (0x00619800 + (i) * 4)
+
+/* PTHERM (G84 to G92): the temperature sensor, the thermal inputs and the
+ * clock divider they arm. envytools rnndb pm/ptherm.xml (g84_therm) and
+ * io/pnvio.xml; nouveau nvkm/subdev/therm/g84.c for the sensor. The
+ * GeForce 8800 GT's values and what they do: docs/hw/8800gt.md "The halved
+ * core clock", "The 8800 GT's fan controller". core/therm.c is the user. */
+#define NV_PTHERM_CTRL_1                 0x00020004u
+#define NV_PTHERM_CTRL_1_ENABLE_INPUT_1  0x00000002u   /* thermal input 1 (GPIO 9) may divide the core clock */
+#define NV_PTHERM_SENSOR_CFG0            0x00020008u   /* g84_sensor_setup */
+#define NV_PTHERM_SENSOR_CFG1            0x0002000cu
+#define NV_PTHERM_SENSOR_CFG1_OFF        0x00000003u   /* set: the sensor is off and NV_PTHERM_SENSOR_TEMP reads 0 */
+#define NV_PTHERM_FSRM_STATUS            0x00020048u
+#define NV_PTHERM_FSRM_STATUS_FORCED     0x00000200u   /* the divider is forced */
+#define NV_PTHERM_FSRM_STATUS_PROTECT    0x00000800u   /* THERMAL_PROTECT_DIV_ACTIVE */
+#define NV_PTHERM_FSRM_STATUS_DIV(v)     (((v) >> 12) & 7u)   /* the divider field, 0: none */
+#define NV_PTHERM_FSRM_STATUS_DIV_ACTIVE 0x00007800u   /* THERMAL_PROTECT_DIV_ACTIVE and the divider field */
+#define NV_PTHERM_FSRM_CFG_5             0x00020074u   /* INPUT_1_DIV: bits 18:16 */
+#define NV_PTHERM_FSRM_CFG_5_INPUT_1_DIV 0x00070000u
+#define NV_PTHERM_SENSOR_TEMP            0x00020400u   /* therm/g84.c g84_temp_get: degrees C */
+#define NV_PNVIO_PTHERM_INPUT            0x0000e1f4u   /* the three inputs' polarity and state (G84-) */
+#define NV_PNVIO_PTHERM_INPUT_NEG_1      0x00000010u   /* input 1 is asserted by the low level */
+#define NV_PNVIO_PTHERM_INPUT_STATE_1    0x00000020u   /* input 1's line level */
 
 #endif /* NV50_REGS_EXTRA_H */

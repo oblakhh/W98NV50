@@ -60,10 +60,30 @@ static double secs_best(const u64 *us, u32 n, double *worst)
 /* submit what is in the ring and time it to the fence; 0 = ok */
 static int timed_kick(struct gpu3d *g, u64 *us)
 {
-    u64 t0 = os_time_us();
+    static int pc = -1;
+    u32 i, n[8];
+    u64 t0;
+    if (pc < 0) {
+        pc = getenv("BW_PCOUNTER") != NULL;
+        if (pc)
+            for (i = 0; i < 8; i++) nv_wr32(g->core, 0xa7c0 + i * 4, 1);
+    }
+    if (pc)
+        for (i = 0; i < 8; i++) nv_wr32(g->core, 0xa420 + i * 4, 0xffff);
+    t0 = os_time_us();
     if (bringup_kick_wait(g->core, &g->bc, 5000)) return 1;
     *us = os_time_us() - t0;
     if (*us == 0) *us = 1;
+    if (pc) {
+        /* BW_PCOUNTER: the PCOUNTER domains' cycle counts over the batch
+         * (nv50tool clocks measure, docs/hw/8800gt.md "The halved core
+         * clock"): the clocks while the engines work, in MHz */
+        for (i = 0; i < 8; i++) nv_wr32(g->core, 0xa420 + i * 4, 0xffff);
+        for (i = 0; i < 8; i++) n[i] = nv_rd32(g->core, 0xa600 + i * 4);
+        printf("bw:   pcounter MHz over %.2f ms: host %.1f coreA %.1f coreB %.1f shader %.1f memory %.1f coreC %.1f vdec %.1f coreD %.1f\n",
+               (double)*us / 1e3, n[0] / (double)*us, n[1] / (double)*us, n[2] / (double)*us, n[3] / (double)*us,
+               n[4] / (double)*us, n[5] / (double)*us, n[6] / (double)*us, n[7] / (double)*us);
+    }
     return 0;
 }
 

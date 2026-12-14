@@ -673,7 +673,7 @@ static void nested(void)
  * DrawGLScene): the glPushAttrib(GL_TRANSFORM_BIT) around each
  * glMatrixMode keeps the mode, so the stacks balance frame after frame.
  * With glPushAttrib a stub (the build of the demos' first runs,
- * docs/compat.md) the mode stayed GL_PROJECTION and the projection stack
+ * docs/software.md) the mode stayed GL_PROJECTION and the projection stack
  * underflowed, then overflowed. */
 static void nehe43(void)
 {

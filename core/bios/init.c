@@ -395,6 +395,65 @@ static void init_done(struct nv50_bios_init *init)
     init->offset = 0;
 }
 
+/* INIT_IO_RESTRICT_PROG 0x32: one of count dwords, chosen by a masked
+ * VGA index register, written to reg (nouveau init.c init_io_restrict_prog) */
+static void init_io_restrict_prog(struct nv50_bios_init *init)
+{
+    u16 port = rd16(init, init->offset + 1);
+    u8 index = rd08(init, init->offset + 3);
+    u8 mask = rd08(init, init->offset + 4);
+    u8 shift = rd08(init, init->offset + 5);
+    u8 count = rd08(init, init->offset + 6);
+    u32 reg = rd32(init, init->offset + 7);
+    u8 conf, i;
+
+    trace(init, "IO_RESTRICT_PROG\tR[0x%06x] = ((0x%04x[0x%02x] & 0x%02x) >> %d) [{", reg, port, index, mask, shift);
+    init->offset += 11;
+
+    conf = (u8)((init_rdvgai(init, port, index) & mask) >> shift);
+    for (i = 0; i < count; i++) {
+        u32 data = rd32(init, init->offset);
+        if (i == conf) {
+            trace(init, "\t0x%08x *", data);
+            init_wr32(init, reg, data);
+        } else {
+            trace(init, "\t0x%08x", data);
+        }
+        init->offset += 4;
+    }
+    trace(init, "}]%s", "");
+}
+
+/* INIT_IO_RESTRICT_PLL2 0x4a: one of count frequencies (kHz), chosen by a
+ * masked VGA index register, programmed into the PLL at reg (nouveau
+ * init.c init_io_restrict_pll2) */
+static void init_io_restrict_pll2(struct nv50_bios_init *init)
+{
+    u16 port = rd16(init, init->offset + 1);
+    u8 index = rd08(init, init->offset + 3);
+    u8 mask = rd08(init, init->offset + 4);
+    u8 shift = rd08(init, init->offset + 5);
+    u8 count = rd08(init, init->offset + 6);
+    u32 reg = rd32(init, init->offset + 7);
+    u8 conf, i;
+
+    trace(init, "IO_RESTRICT_PLL2\tR[0x%06x] =PLL= ((0x%04x[0x%02x] & 0x%02x) >> 0x%02x) [{", reg, port, index, mask, shift);
+    init->offset += 11;
+
+    conf = (u8)((init_rdvgai(init, port, index) & mask) >> shift);
+    for (i = 0; i < count; i++) {
+        u32 freq = rd32(init, init->offset);
+        if (i == conf) {
+            trace(init, "\t%ukHz *", freq);
+            init_prog_pll(init, reg, freq);
+        } else {
+            trace(init, "\t%ukHz", freq);
+        }
+        init->offset += 4;
+    }
+    trace(init, "}]%s", "");
+}
+
 /* INIT_REPEAT 0x33 */
 static void init_repeat(struct nv50_bios_init *init)
 {
@@ -868,7 +927,7 @@ struct opcode { u8 op; const char *name; void (*exec)(struct nv50_bios_init *); 
  * the ones this ROM uses (docs/history/plans/modeset-plan.md section 1); NULL =
  * refused. */
 static const struct opcode opcodes[] = {
-    { 0x32, "IO_RESTRICT_PROG",          NULL },
+    { 0x32, "IO_RESTRICT_PROG",          init_io_restrict_prog },
     { 0x33, "REPEAT",                    init_repeat },
     { 0x34, "IO_RESTRICT_PLL",           NULL },
     { 0x36, "END_REPEAT",                init_end_repeat },
@@ -881,7 +940,7 @@ static const struct opcode opcodes[] = {
     { 0x47, "ANDN_REG",                  NULL },
     { 0x48, "OR_REG",                    NULL },
     { 0x49, "INDEX_ADDRESS_LATCHED",     NULL },
-    { 0x4a, "IO_RESTRICT_PLL2",          NULL },
+    { 0x4a, "IO_RESTRICT_PLL2",          init_io_restrict_pll2 },
     { 0x4b, "PLL2",                      NULL },
     { 0x4c, "I2C_BYTE",                  NULL },
     { 0x4d, "ZM_I2C_BYTE",               init_zm_i2c_byte },

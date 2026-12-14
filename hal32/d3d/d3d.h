@@ -266,6 +266,16 @@ void d3d_read_ps_debug(void);           /* context.c */
  * 64. Caps MaxPointSize (init.c); every size is clamped to it (draw.c). */
 #define D3D_MAX_POINT_SIZE 64.0f
 
+/* Pre-DX7 contexts' geometry moves up and left by this much of a pixel
+ * (draw.c emit_viewport): a texel's edge on a pixel centre, which the
+ * card's interpolation leaves a hair either side, then samples the texel
+ * right of and below it, as D3D's arithmetic does. Wine's former fixed
+ * offset (ref/wine wined3d adapter_gl.c, -1/64 in its units of half a
+ * pixel); two steps of the card's 1/256 sub-pixel grid. hal32/design.md
+ * 16 "The nudge of pre-DX7 contexts", docs/hw/3d.md "Rasterisation and
+ * interpolation". */
+#define D3D_LEGACY_NUDGE (1.0f / 128.0f)
+
 /* Log budget: debugcon output traps to the host for every byte, so the
  * D3D paths log the first calls in full and then only what is new. */
 extern DWORD d3d_log_budget;

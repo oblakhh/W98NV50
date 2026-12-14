@@ -6,8 +6,8 @@ The current design is in `design.md` and the folder's overview in
 `README.md`; this file is the record behind them, for whoever wants to
 know why something is the way it is or finds an old step id ("H3",
 "D1") in a comment or a log. The project-wide timeline is
-`docs/history.md`, the gate log `docs/gates.md`, the dated hardware
-evidence `docs/hw/history.md`; the executed plans are archived under
+`docs/history.md`, the gate log `docs/history/gates-2026-12.md`, the dated hardware
+evidence `docs/history/hardware-2026-12-13.md`; the executed plans are archived under
 `docs/history/plans/`.
 
 ## Step ids and where they landed
@@ -261,7 +261,13 @@ translated TEXTUREMAPBLEND MODULATE itself once.
 - DX6-and-older lighting turned out to be the runtime's (closed
   2026-11-13): these interfaces have no hardware T&L.
 - ZBIAS became a polygon offset on every interface on 2026-11-13 (it was
-  logged and ignored before).
+  logged and ignored before), with Wine's slope factor -n beside its
+  units. On 2026-12-13 the factor went on every interface when
+  Motorhead's shadow lay over its car, since one meaning for one render
+  state looked cleaner. The same day the owner brought the factor back
+  for DX7 and DX8 contexts, where the games had run four weeks with it,
+  and kept factor 0 for pre-DX7 contexts only (design.md 14,
+  `docs/history.md` 2026-12-13).
 - A lower mip level or a cube face set on its own: the commit `p6: hal: a
   mip level or cube face as a texture: logged (or sampled)` sampled them
   through TIC views; that code could never run (no runtime hands one over)
@@ -406,7 +412,7 @@ sharpened alpha with its width from the derivatives ("Sharpened by
 slope looks best to me in all cases", 2026-12-02) as the only behaviour
 of the tab's checkbox. Keep and the blending bit were removed, and
 `TaaVariant` stays a registry-only switch for comparison and debugging.
-TA6 measured the cost (`docs/compat.md` "Transparency antialiasing").
+TA6 measured the cost (`docs/software.md` "Transparency antialiasing").
 
 ## Decisions
 

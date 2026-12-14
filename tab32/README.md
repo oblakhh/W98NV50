@@ -1,4 +1,4 @@
-# tab32/ — nv50cpl.dll, the GeForce page
+# tab32/ — nv50cpl.dll, the GeForce tab
 
 Here you find the driver's settings page in Display Properties >
 Settings > Advanced:
@@ -14,9 +14,9 @@ Windows 98 is in `docs/ddi/runtime.md` section 12.
 
 | File | What |
 | --- | --- |
-| `nv50cpl.c` | the COM server (class factory, `IShellExtInit`, `IShellPropSheetExt`, vtables in C), the page's dialog procedure, Apply |
+| `nv50cpl.c` | the COM server (class factory, `IShellExtInit`, `IShellPropSheetExt`, vtables in C), the tab's dialog procedure, Apply |
 | `nv50cpl.h` | control ids and the CLSID |
-| `nv50cpl.rc` | the page's dialog (`IDD_PAGE`, 256x312 dialog units) and the version block |
+| `nv50cpl.rc` | the tab's dialog (`IDD_PAGE`, 256x312 dialog units) and the version block |
 | `nv50cpl.def` | the exports (`DllGetClassObject`, `DllCanUnloadNow`) |
 | `nv50cpl.reg`, `nv50cpl-remove.reg` | the registration for the development loop (the INF does it on an install) |
 | `Makefile` | MinGW i686, called by `make win98` |
@@ -28,7 +28,7 @@ Windows 98 is in `docs/ddi/runtime.md` section 12.
 | Display | the primary screen (port 1 / port 2, each with the screen DISP_PORTS found: its EDID name and signal type. Greyed with one screen), the second screen (same picture / off, with the reason when it stays off), the scaling of each port (centred / full / keep aspect: a port with a digital screen only), "Identify ports" (a large port number on each screen for 3 s, DISP_IDENTIFY) | SETTINGS_SET, then `ExtEscape(NV50_ESC_SETTINGS)` on the display DC so nv50.drv sets the mode again (`drv16/design.md` "The settings escape") |
 | Direct3D and DirectDraw (full screen) | vsync, the frame limit, anisotropic filtering, antialiasing (FSAA), transparency antialiasing (each below the table) | SETTINGS_SET. nv50hal.dll takes the values at the next flip chain or context and within 250 ms while running, FSAA from the next game on, transparency antialiasing within 250 ms (nv50hal.dll, nv50gl.dll) |
 | Fan | automatic (the VBIOS's curve), fixed N % (a floor under the curve, at least the VBIOS's minimum), do not control (the card's power-on duty, named from THERM_GET's `vbios_duty`). The temperature, duty and target are read every second while the page is shown | SETTINGS_SET (the VxD applies a fan change at once), THERM_GET |
-| About | nv50core.vxd's API, the GPU, VRAM, the display path and mode | GET_INFO |
+| About | nv50core.vxd's API, the board (by GET_INFO's `pci_id`), the GPU, VRAM, the display path and mode | GET_INFO |
 
 The Direct3D and DirectDraw group's controls:
 

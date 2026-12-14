@@ -621,7 +621,7 @@ static void present(void)
 }
 
 /* vfio-pci maps BAR1 uncached, and on uncached memory `rep movsb` and
- * `rep stosb` move a byte at a time (docs/hw/card.md "BAR1
+ * `rep stosb` move a byte at a time (docs/hw/basics.md "BAR1
  * write-combining"). glibc's memcpy and memset take them above a size
  * (2048 bytes on the reference host's CPU), so gl/'s copies into the
  * vertex ring of more than that (texture rows wider than 512 RGBA8

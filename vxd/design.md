@@ -269,7 +269,7 @@ reads `PsDebug` and `Profile` from the same key (`hal32/`).
 - **Targets** (`LogTo`, api.h `NV50_LOGTO_*`): automatic (0 or absent)
   tests whether port 0xE9 reads back 0xE9 (QEMU's debugcon answers with its
   `readback` default, 0xE9: `port 0xE9 reads e9` in the reference VM's
-  log, 2026-11-15; the test PC's does not, its value is not recorded): there the
+  log, 2026-11-15; the test PC's reads 0xFF, 2026-12-08): there the
   clients log to port 0xE9 and the VxD to COM1, as in the VM; elsewhere
   the clients log into the ring and the VxD stays off COM1 (its UART
   would make every character wait ~87 us with interrupts off, and
@@ -285,7 +285,7 @@ reads `PsDebug` and `Profile` from the same key (`hal32/`).
 
 ## 9. The fan
 
-`core/therm.c` (`docs/hw/card.md` "Thermal and fan" has the card's
+`core/therm.c` (`docs/hw/gts250.md` "Thermal and fan" has the card's
 tables and the diff against nouveau). The core reads the VBIOS's fan
 tables through PROM and the temperature from the on-die sensor, and
 drives the PWM on the GPIO line the DCB names; anything unexpected (trip
@@ -299,6 +299,28 @@ or at maximum. The fan tick drives it; the settings choose the mode:
 - **do not control**: the PWM goes back exactly as init found it (the
   VBIOS's power-on duty) and the tick leaves the fan alone; unload
   leaves it there.
+
+A board whose GPU drives no fan gets no fan control. The GeForce 8800
+GT is one: an ADT7473 on the board runs the fan from the GPU's diode
+once the VBIOS's POST has programmed it, and the core writes nothing to
+that chip (`docs/hw/8800gt.md` "The 8800 GT's fan controller"). THERM_GET
+still reports the temperature there (`ok` 0, the modes do nothing). That
+VBIOS leaves the on-die sensor switched off, so the core switches it on
+at init as nouveau does.
+
+The same VBIOS arms PTHERM's thermal input 1 (GPIO 9, the ADT7473's
+THERM line) to halve the core clock, with the polarity of an active-high
+input for a line its GPIO table calls active low. Left so, the core
+clock runs halved from POST on. `nv50_therm_init` sets the input's
+polarity bit at load, before the engines start, and logs it once
+(`therm: GPIO 9 (THERM_EVENT_DETECT, active low) ... NEG_1 set`). It
+writes only while the line reads high and the divider is active, and it
+puts the bit back when the divider stays. The clock then halves only
+while the ADT7473 signals its THERM limit. A
+board without that GPIO entry, the GTS 250s, sees no access to these
+registers. Nothing in a Windows session runs the VBIOS's init scripts
+again, so the fix holds until the next POST (`docs/hw/8800gt.md` "The
+halved core clock").
 
 In the driven modes 90 C and above, or an unreadable sensor, means the
 maximum duty, and `nv50_therm_safe` sets the maximum whenever the driver
@@ -439,7 +461,7 @@ display inside ring 0 would hold up the game's timer interrupts.
 
 - **BAR1** (the scanout window and every CPU mapping of VRAM): MTRR.VXD
   (`MTRRSetPhysicalCacheTypeRange`, cache type 2) where it accepts the
-  range, else PAT on the VxD's mapping (`docs/hw/card.md` "BAR1
+  range, else PAT on the VxD's mapping (`docs/hw/basics.md` "BAR1
   write-combining", with what MTRR.VXD answers where and the measured
   effect; the GDI driver's gain: `drv16/design.md` section 3).
 - **The VBE modes' linear framebuffer** (`LfbWC`): BAR3's upper 16 MiB,

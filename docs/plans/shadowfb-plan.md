@@ -5,7 +5,7 @@ until step S0's findings are in. It is roadmap item 3 (`docs/roadmap.md`) and ta
 the columns written into the VBE framebuffer, parked in
 `docs/history/plans/minivdd-plan.md` section 5d. The facts it rests on are in
 `docs/hw/display.md` "Release and DOS boxes", `docs/ddi/runtime.md`
-section 13 and `docs/compat.md` "Duke Nukem 3D"; what this file adds is
+section 13 and `docs/software.md` "Duke Nukem 3D in a full-screen DOS box"; what this file adds is
 the design, what is not verified, the steps and their gates.
 
 Words used here: the **window** is the VBE modes' linear framebuffer,
@@ -332,7 +332,7 @@ The flip is already in the driver's hands: every write of the display
 start by a VM in a VBE mode comes through `nv50vxd_crtc_out`
 (`vxd/minivdd.c`), whether the program calls INT 10h 4F07h or the
 protected-mode interface (Duke Nukem 3D: eight CRTC writes a flip, no
-INT 10h, `docs/compat.md`).
+INT 10h, `docs/software.md`).
 
 The order at the write of CR35 (`flip_commit`):
 
@@ -354,7 +354,7 @@ program's next drawing goes to the shadow of another page.
   of the raster (`docs/hw/display.md` "Display start"). A flip whose
   copy runs across that line is shown a frame later than it would be
   without the copy: for a program whose flips are spread over the
-  raster (Duke Nukem 3D's are, `docs/compat.md` "How it flips") that
+  raster (Duke Nukem 3D's are, `docs/software.md` "What it does") that
   is copy time / frame time of its flips, about 3 % with 0.5 ms. A
   program that waits for the retrace bit first writes after the take
   line anyway and has the rest of the frame. The log's existing split
@@ -707,10 +707,9 @@ on the same boot arrangement:
    11, the owner's eye on pace, wrong frames and sound. Alt+Tab out and
    back in the game; quit to the desktop; start it again.
 3. Two or three other DOS games in VBE modes. **None is listed**: Duke
-   Nukem 3D is the only DOS game in `docs/compat.md`, and
-   `docs/compat.md` "Other programs" says "The DOS games on the games
-   disk: not tried". The
-   owner chooses; wanted are one of each kind, because each exercises
+   Nukem 3D is the only DOS game measured in `docs/software.md`, and
+   Doom, Doom II and Comanche 3 are only played by hand. The owner
+   chooses; wanted are one of each kind, because each exercises
    another path:
    - a game that draws into the visible page or copies a finished
      buffer in rows and does not flip (the tick; the shadow must not
@@ -720,7 +719,7 @@ on the same boot arrangement:
      protected-mode interface;
    - another Build-engine game (the same column drawing: the gain
      should repeat), and one in a high-colour mode.
-   Each goes into `docs/compat.md` with what it does (mode, linear or
+   Each goes into `docs/software.md` with what it does (mode, linear or
    banked, how it flips) from the trap's log.
 
 ## 14. Steps and gates
@@ -733,12 +732,12 @@ on the same boot arrangement:
 | S3 | The flip copy and the tick | VM: phases `d x` pass, the hook counts no mismatch in a 30 s run of each; `VBEPACE 30 vnp`'s late flips not above the figures without the shadow; phase `m`'s columns at memory speed |
 | S4 | The owner's decisions (section 15), the kit (`SHADOW0.REG`, `SHADOW1.REG`, the new `VBEPACE`), docs | the points of section 15 answered |
 | S5 | The test PC, 13.4 steps 1 and 2 | phases pass; Duke Nukem 3D: the share of one-frame flips above today's 82 %, no wrong frame, Alt+Tab and return right, the owner finds nothing worse |
-| S6 | The test PC, 13.4 step 3 | each chosen game runs with the shadow as without, or better; findings in `docs/compat.md` |
+| S6 | The test PC, 13.4 step 3 | each chosen game runs with the shadow as without, or better; findings in `docs/software.md` |
 | S7 | The default: `ShadowLfb` 1 | the owner's decision after S6 |
 
 Findings go where the repository keeps them: hardware and timing into
 `docs/hw/display.md`, VMM and VDD behaviour into `docs/ddi/runtime.md`
-section 13, games into `docs/compat.md`, what stays open into
+section 13, games into `docs/software.md`, what stays open into
 `docs/open-points.md`.
 
 ## 15. Risks, ranked, and what is open

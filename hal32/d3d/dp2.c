@@ -575,7 +575,7 @@ static DWORD n_um8;                     /* DX8 draws from user memory, logged */
  * the vertices the indices use, [lo, hi] from the base, not
  * MinIndex/NumVertices: applications pass loose ranges, and a vertex
  * outside the copy reads as (0, 0, 0, 0), w = 0, a spike across the
- * screen (3DMark2000's monks, docs/hw/history.md 2026-11-03; 2026-11-07 review). */
+ * screen (3DMark2000's monks, docs/history/hardware-2026-12-13.md 2026-11-03; 2026-11-07 review). */
 static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
 {
     const D3DVLAYOUT *L = &ctx->lay8;

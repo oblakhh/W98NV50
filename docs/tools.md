@@ -32,8 +32,9 @@ start from the registry, a failed one's reason included.
 
 **The dev loop** is `make win98`, `tools/vm/cycle.sh` (graceful
 shutdown, deploy, boot with the agent's port, startup menu, wait for the
-display driver), then `tools/vm/gates.sh` (the six gate runs of ddtest, d3dtest, d3d8test and gammatest through
-`runtest.sh`, `--hal` for the multi-process tests) and, where they
+display driver), then `tools/vm/gates.sh` (the six gate runs of
+ddtest, d3dtest, d3d8test and gammatest through `runtest.sh`, `--hal`
+for the multi-process tests) and, where they
 apply, `run3dm.sh` (3DMark2001 SE), `dosbox-rt.sh` (DOS box round
 trips) and `gl-dosbox.sh` (an OpenGL window across DOS box switches).
 Their logs and captures go to `$OUT` (`tmp/vm` in the repository,
@@ -72,17 +73,18 @@ display recovery's test hooks, `hpd-state` for the connectors' hotplug
 pins), the VBIOS interpreter (`bios-trace`, `post`, and `post --part`
 for a chosen part of its scripts, such as the display scripts alone
 after `disp-reset`), the core lock and the channel teardown
-(`hold-probe`, `destroy-probe`), clocks and the fan. `build/shader-gpu` runs the compiler's
-programs on the 3D engine against the CPU interpreter, and
-`build/gl-gpu` the OpenGL driver's scenes against their models
-(`build/gl-ref` the same scenes on the host's Mesa, no card). `make
-hw-test` runs the regression subset of all three. testing.md section 2
-has the commands and their preconditions.
+(`hold-probe`, `destroy-probe`), clocks and the fan.
+`build/shader-gpu` runs the compiler's programs on the 3D engine
+against the CPU interpreter, and `build/gl-gpu` the OpenGL driver's
+scenes against their models (`build/gl-ref` the same scenes on the
+host's Mesa, no card). `make hw-test` runs the regression subset of
+all three. testing.md section 2 has the commands and their
+preconditions.
 
 `nouveau-dump.sh` and `mmiotrace-nouveau.sh` take the nouveau references
 every hardware change is diffed against (rule 5). `nvapeek2dump.py` and
-`mmt2trace.py` put them into the formats our tools write (environment.md
-4.6).
+`mmt2trace.py` put them into the formats the driver's tools write
+(environment.md 4.6).
 
 ## Generators and checks
 
@@ -168,7 +170,8 @@ in environment.md 5.17. The graphics driver contains no networking or
 remote-control code. nv50core.vxd and `api.h` know nothing of the
 agent.
 
-This repository keeps only the glue ([tools/remote/README.md](../tools/remote/README.md)):
+This repository keeps only the glue
+([tools/remote/README.md](../tools/remote/README.md)):
 
 - **`tools/remote/rcremote.py`**, the shim every script calls: it runs
   the client of the RCAGENT clone at `$RCAGENT_DIR` with the same

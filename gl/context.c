@@ -90,7 +90,7 @@ int gl_drv_open(const struct gl_os *os)
         return 1;
     }
     /* the read-back buffer: the CPU reads VRAM through BAR1 one bus read
-     * at a time, about 0.8 us each (docs/hw/card.md "MMIO quirks"),
+     * at a time, about 0.8 us each (docs/hw/basics.md "MMIO quirks"),
      * system memory at the memory's speed; M2MF writes it at 2.9 GB/s
      * (docs/hw/3d.md "Bandwidth"). Without one (no contiguous pages) the
      * read-backs read the staging buffer */

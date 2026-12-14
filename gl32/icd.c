@@ -54,7 +54,9 @@
  * last copy went out (win_blank), and the copy is queued there; a frame
  * limit that is not a whole number of refreshes holds the swap by time.
  * After it, at most two frames ahead of the GPU (nv50_flip_lead). The
- * drawable follows the client area's size after every swap.
+ * drawable follows the client area's size after every swap. A full-screen
+ * window that swaps while it is minimised and the foreground window (GLQuake
+ * 0.97 at its start) is restored after the swap (win_restore_due).
  *
  * glDrawBuffer(GL_FRONT): gl/ calls icd_front at glFlush and glFinish
  * (gl_os.front), which is the copy alone, without the rule.
@@ -109,6 +111,9 @@ struct icd_win {
     DWORD vs_after;                     /* vsync: copies just after a blank the poll stepped over (win_blank) */
     DWORD user_ms;                      /* the longest a swap spent in USER and GDI since the last screen report */
     DWORD copy_tick;                    /* GetTickCount at the last copy (the generation line: what was written how late) */
+    HWND restore;                       /* a minimised full-screen window in the foreground to restore after this swap
+                                         * (win_restore_due), outside the frame */
+    DWORD restores, restore_tick;       /* how many were restored; GetTickCount at the last */
 };
 struct icd_ctx {
     struct gl_context *gl;              /* NULL: free */
@@ -764,6 +769,57 @@ static void win_blank(struct icd_win *w, const struct nv50_screen *s, const stru
     w->t_blank = 0;
 }
 
+/* The window's top-level window (a GL child's frame) when it is a
+ * full-screen window that is minimised while it is the foreground window,
+ * and so a swap with nothing visible should restore it; NULL otherwise
+ * (gl/design.md section 6, "A minimised full-screen window").
+ *
+ * GLQuake 0.97 minimises its own window whenever the window loses the
+ * keyboard focus while it is full screen (its WM_KILLFOCUS:
+ * ShowWindow(SW_SHOWMINNOACTIVE)), and at every start it shows its
+ * "Creating 15 bit inverse palette" progress dialog (DS_SETFOREGROUND)
+ * right after it made its full-screen window the foreground one. "Only
+ * done once" says the dialog, but with the shareware data the palette it
+ * writes to id1\glquake\15to8.pal is not read back (the shareware build
+ * opens no loose file in a subfolder: COM_FOpenFile in Quake's released
+ * source), so it comes at every start. The dialog takes the focus, the
+ * window minimises itself, and when the dialog goes the window is the
+ * foreground window again but stays minimised, while GLQuake draws and
+ * swaps as if it were shown. Its visible region is empty, so nothing is
+ * copied and the screen keeps the desktop in GLQuake's mode until Alt+Tab,
+ * whose way back GLQuake answers with ShowWindow(SW_SHOWNORMAL) (the
+ * reference VM, a WinEvent trace of the start, 2026-12-13).
+ *
+ * The state is one a person cannot see or leave from the full-screen
+ * mode: a foreground window that is minimised, has no caption, keeps
+ * swapping, and whose restored size covers the whole screen. A program
+ * minimised by the user is not the foreground window, and windowed
+ * programs keep their caption or a smaller size. At most one restore a
+ * second a window, so a program that minimises itself again is not fought
+ * at its frame rate. */
+static HWND win_restore_due(struct icd_win *w, const struct nv50_screen *s)
+{
+    WINDOWPLACEMENT wp;
+    HWND top = w->hwnd, up;
+    DWORD now = GetTickCount();
+    while ((GetWindowLongA(top, GWL_STYLE) & WS_CHILD) && (up = GetParent(top)) != NULL) top = up;
+    if (!IsIconic(top) || GetForegroundWindow() != top) return NULL;
+    if ((GetWindowLongA(top, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) return NULL;
+    wp.length = sizeof wp;
+    if (!GetWindowPlacement(top, &wp) || wp.rcNormalPosition.right - wp.rcNormalPosition.left < (LONG)s->width ||
+        wp.rcNormalPosition.bottom - wp.rcNormalPosition.top < (LONG)s->height)
+        return NULL;
+    if (w->restores && now - w->restore_tick < 1000) return NULL;
+    w->restores++;
+    w->restore_tick = now;
+    if (w->restores <= 4 || !(w->restores & (w->restores - 1)))
+        glv_log("window %lx: minimised while it is the foreground window, full screen (restored %ldx%ld on %lux%lu) and "
+                "swapping: window %lx restored (%lu so far)", (DWORD)w->hwnd,
+                wp.rcNormalPosition.right - wp.rcNormalPosition.left, wp.rcNormalPosition.bottom - wp.rcNormalPosition.top,
+                (DWORD)s->width, (DWORD)s->height, (DWORD)top, w->restores);
+    return top;
+}
+
 /* the colour format a client may write the desktop in now: 0 while the
  * display is not Windows' or has a depth GL has no drawable for */
 static u32 screen_color(const struct nv50_screen *s)
@@ -885,6 +941,7 @@ static BOOL win_show(struct icd_win *w, HDC hdc, int swap, const char **what, u3
         } else {
             w->hidden++;
             *what = "nothing visible";
+            if (swap && (w->restore = win_restore_due(w, &s)) != NULL) *what = "nothing visible, the window to restore";
         }
     }
     if (heap) HeapFree(GetProcessHeap(), 0, heap);
@@ -932,14 +989,23 @@ BOOL APIENTRY DrvSwapBuffers(HDC hdc)
     HWND hwnd;
     BOOL r = FALSE;
     const char *what = "no drawable";
+    HWND restore = NULL;
     u32 seq = 0;
     ENTER(E_SWAP, "DrvSwapBuffers");
     show_tick = GetTickCount();
     hwnd = WindowFromDC(hdc);
     if ((w = win_find(hwnd)) != NULL && !w->dr) r = TRUE;       /* a format, but nothing was ever drawn */
-    else if (w) r = win_show(w, hdc, 1, &what, &seq);
+    else if (w) {
+        r = win_show(w, hdc, 1, &what, &seq);
+        restore = w->restore;
+        w->restore = NULL;
+    }
     SAY(E_SWAP, "(dc %lx) window %lx: %s, fence %lx -> %d", (DWORD)hdc, (DWORD)hwnd, what, (DWORD)seq, r);
     LEAVE();
+    /* outside the frame: ShowWindow sends the program's window its messages
+     * in this thread and waits for the Win16 lock, which another thread
+     * may hold while it waits for the frame's lock (win_restore_due) */
+    if (restore && IsIconic(restore)) ShowWindow(restore, SW_RESTORE);
     return r;
 }
 

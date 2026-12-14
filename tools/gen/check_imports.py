@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""check_imports.py - audit a Win32 PE's imports against Windows 98 SE (docs/design.md direction 17).
+"""check_imports.py - audit a Win32 PE's imports against Windows 98 SE (docs/architecture.md direction 17).
 
 Subcommands:
 
@@ -22,7 +22,7 @@ Subcommands:
                                  in every process (kernel32, user32). An import
                                  from msvcrt.dll (per process, private arena)
                                  jumps into nothing in a second DirectDraw
-                                 process: docs/hw/history.md 2026-11-03.
+                                 process: docs/history/hardware-2026-12-13.md 2026-11-03.
                              and on a PE header Win98 should not see:
                                - a TLS directory (DESIGN 17: no TLS callbacks;
                                  also static TLS in a LoadLibrary'd DLL does not

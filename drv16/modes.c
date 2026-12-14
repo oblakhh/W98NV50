@@ -358,7 +358,7 @@ void screen_report( BOOL windows )
 /* Clear the visible screen by setting it to all black (zeros).
  * JH: off-screen region to the right is not affected
  */
-/* docs/design.md direction 3: does the VBIOS's mode set leave our BAR1/BAR3
+/* docs/architecture.md direction 3: does the VBIOS's mode set leave our BAR1/BAR3
  * VM setup (0x1708, 0x170c) and the PRAMIN window (0x1700) alone? Logged
  * around every VBE call while it is an open question. */
 static void log_bar_regs( const char *when )

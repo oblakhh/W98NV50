@@ -87,7 +87,7 @@ int main(void)
     }
     /* a refused value or state is named too: the arguments the rule
      * refused, the stack and its depth, a call between glBegin and glEnd
-     * (what the demos' first runs logged without: docs/compat.md) */
+     * (what the demos' first runs logged without: docs/software.md) */
     {
         u32 lines = F.lines;
         ((gl_pfn_LockArraysEXT)gl_ext_table[GL_X_LockArraysEXT])(0, 0);
@@ -393,6 +393,12 @@ int main(void)
     }
     CHECK(!strcmp((const char *)G(GetString)(GL_VENDOR), "W98NV50"));
     CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "W98NV50 GeForce GTS 250 (NV92)"));
+    /* the board by the shell's PCI ID (gl_os pci_id): 0 above, a VxD from before */
+    gl_scr.os.pci_id = 0x061510deu;
+    CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "W98NV50 GeForce GTS 250 (NV92)"));
+    gl_scr.os.pci_id = 0x061110deu;
+    CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "W98NV50 GeForce 8800 GT (NV92)"));
+    gl_scr.os.pci_id = 0;
     CHECK(G(GetString)(0x1234) == NULL && G(GetError)() == GL_INVALID_ENUM);
     /* no current context: entries do nothing */
     gl_drv_make_current(NULL, NULL);

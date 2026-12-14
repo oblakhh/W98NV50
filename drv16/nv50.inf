@@ -1,6 +1,7 @@
-; nv50.inf - W98NV50 display driver for the GeForce GTS 250 (G92b) on
-; Windows 98. Installs nv50.drv (16-bit display driver on the DIB engine),
-; nv50core.vxd (the GPU owner, loaded at boot as the display's mini-VDD),
+; nv50.inf - W98NV50 display driver for the GeForce GTS 250 (G92b) and
+; the GeForce 8800 GT (G92) on Windows 98. Installs nv50.drv (16-bit
+; display driver on the DIB engine), nv50core.vxd (the GPU owner, loaded
+; at boot as the display's mini-VDD),
 ; nv50hal.dll (DirectDraw/Direct3D), nv50cpl.dll (the "GeForce" page in
 ; Display Properties > Settings > Advanced, registered under this adapter's
 ; key, HKR, so it leaves with the driver; docs/history/plans/drivertab-plan.md T5)
@@ -9,13 +10,13 @@
 ; OpenGLDrivers; docs/history/plans/opengl-plan.md 2.1, docs/ddi/runtime.md 15a).
 ;
 ; MODES lists a superset; nv50.drv's ValidateMode keeps what the card's VBE
-; BIOS offers (docs/design.md implementation direction 7).
+; BIOS offers (docs/architecture.md direction 7).
 
 [Version]
 Signature="$CHICAGO$"
 Class=DISPLAY
 Provider=%Provider%
-DriverVer=12/08/2026,0.10.0.0
+DriverVer=12/14/2026,0.11.0.0
 
 [DestinationDirs]
 DefaultDestDir=11
@@ -36,6 +37,7 @@ nv50gl.dll=1
 
 [Models]
 %GTS250.DeviceDesc%=NV50, PCI\VEN_10DE&DEV_0615
+%GF8800GT.DeviceDesc%=NV50, PCI\VEN_10DE&DEV_0611
 
 [NV50]
 CopyFiles=NV50.Copy
@@ -67,7 +69,7 @@ HKR,DEFAULT,RefreshRate,,-1
 HKR,DEFAULT,DDC,,1
 
 ; the driver tab (tab32/nv50cpl.c): desk.cpl loads the handlers under the
-; adapter's own key on Settings > Advanced (docs/hw/history.md "driver tab T1")
+; adapter's own key on Settings > Advanced (docs/history/hardware-2026-12-13.md "driver tab T1")
 [NV50.Tab]
 HKR,"shellex\PropertySheetHandlers\W98NV50",,,"{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}"
 HKCR,"CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}",,,"W98NV50 display settings"
@@ -114,3 +116,4 @@ HKR,"MODES\32\1920,1200"
 Provider="W98NV50"
 DiskName="W98NV50 display driver disk"
 GTS250.DeviceDesc="NVIDIA GeForce GTS 250 (W98NV50)"
+GF8800GT.DeviceDesc="NVIDIA GeForce 8800 GT (W98NV50)"

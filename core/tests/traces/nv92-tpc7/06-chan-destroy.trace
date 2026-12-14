@@ -1,0 +1,84 @@
+# w98nv50 MMIO trace v1 (tools/gen/mmt2trace.py; format in its docstring)
+# step: nv50_chan_destroy
+# fake device: boot0 092880a2, 0x1540 f30f007f, 64 MiB VRAM, BAR1 256 MiB, BAR3 32 MiB
+R0 00c02088 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c0208c 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c02044 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c02040 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00003204 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00400700 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c02088 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c0208c 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c02044 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c02040 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00003204 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00400700 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00002604 8003bc32 # engine/fifo/nv50.c:52 nv50_chan_stop
+W0 00002604 0003bc32 # engine/fifo/nv50.c:52 nv50_chan_stop
+R0 00002520 00000000 # engine/fifo/g84.c:130 g84_ectx_bind
+W0 00002520 00000001 # engine/fifo/g84.c:130 g84_ectx_bind
+W0 000032fc 00003bbf # engine/fifo/g84.c:131 g84_ectx_bind
+R0 000032fc 00003bbf # engine/fifo/g84.c:133 g84_ectx_bind
+W0 00002520 00000000 # engine/fifo/g84.c:136 g84_ectx_bind
+W3 004bf020 00000000 x6 # engine/fifo/g84.c:144-150 g84_ectx_bind
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+R0 00002604 0003bc32 # engine/fifo/nv50.c:60 nv50_chan_start
+W0 00002604 8003bc32 # engine/fifo/nv50.c:60 nv50_chan_start
+R0 00002604 8003bc32 # engine/fifo/nv50.c:52 nv50_chan_stop
+W0 00002604 0003bc32 # engine/fifo/nv50.c:52 nv50_chan_stop
+R0 000032ec 00000001 # engine/fifo/nv50.c:220 nv50_runl_pending
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 000032f4 00003cdf # engine/fifo/nv50.c:243 nv50_runl_commit
+W0 000032ec 00000000 # engine/fifo/nv50.c:244 nv50_runl_commit
+R0 000032ec 00000000 # engine/fifo/nv50.c:220 nv50_runl_pending
+W0 00002604 00000000 # engine/fifo/nv50.c:68 nv50_chan_unbind
+W3 004cb660 00000000 x2 # core/ramht.c:93-94 nvkm_ramht_update (remove)
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W3 004cb678 00000000 x2 # core/ramht.c:93-94 nvkm_ramht_update (remove)
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W3 004cb670 00000000 x2 # core/ramht.c:93-94 nvkm_ramht_update (remove)
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W3 004cb6e0 00000000 x2 # core/ramht.c:93-94 nvkm_ramht_update (remove)
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W3 004cb6f8 00000000 x2 # core/ramht.c:93-94 nvkm_ramht_update (remove)
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W3 004cb6f0 00000000 x2 # core/ramht.c:93-94 nvkm_ramht_update (remove)
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W3 005cf000 00000000 x2 # subdev/mmu/vmmnv50.c:94 nv50_vmm_pgt_unmap
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
+R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
+W3 005f0000 00000000 x32 # subdev/mmu/vmmnv50.c:94 nv50_vmm_pgt_unmap
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
+W3 004cf000 00000000 x2 # subdev/mmu/vmmnv50.c:94 nv50_vmm_pgt_unmap
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
+R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
+W3 005f0080 00000000 x2 # subdev/mmu/vmmnv50.c:94 nv50_vmm_pgt_unmap
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
+W3 004cf008 00000000 x2 # subdev/mmu/vmmnv50.c:94 nv50_vmm_pgt_unmap
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
+R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
+W3 005f0088 00000000 x2 # subdev/mmu/vmmnv50.c:94 nv50_vmm_pgt_unmap
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush

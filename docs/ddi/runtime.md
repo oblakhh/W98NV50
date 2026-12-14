@@ -8,7 +8,7 @@ arrives, in which order and under which locks. Where the DDK
 documentation says otherwise, the observation wins. The numbered
 questions, settled and open, are in
 [questions-settled.md](questions-settled.md). What individual
-applications do is in [../compat.md](../compat.md). The hardware facts
+applications do is in [../software.md](../software.md). The hardware facts
 are in [../hw/](../hw/).
 
 Conventions. Evidence in parentheses names the tool or log and the date
@@ -16,7 +16,7 @@ it was seen. Logs and captures kept outside the repository are marked
 "(not in the repository)". "The HAL" is `hal32/` (nv50hal.dll), "the
 DRV" `drv16/` (nv50.drv), "the VxD" `vxd/` (nv50core.vxd), "the ICD"
 `gl32/` (nv50gl.dll). "The VM" is the reference VM, "the test PC" the
-bare-metal PC ([../reference-setup.md](../reference-setup.md)). A fact
+bare-metal PC ([../hardware.md](../hardware.md)). A fact
 without a setup named was seen in the VM.
 
 ## 1. The system the facts were taken on
@@ -689,8 +689,12 @@ arrived (questions-settled.md 10).
   driver interpolates the fog z linearly on the screen or
   perspective-correctly under varying rhw (questions-settled.md 35).
 - **ZBIAS** (DX5-DX8): what applications expect is a polygon offset of n
-  steps of the Z format they asked for (Wine's legacy depth bias, and the
-  HAL's measured implementation, 2026-11-13).
+  steps of the Z format they asked for (the HAL's measured units,
+  2026-11-13). Wine's legacy depth bias adds a slope factor of n. That
+  factor puts Motorhead's shadow over its car (DX5, `docs/software.md`
+  "Motorhead"), while the DX7 and DX8 games on record run with it, so
+  the HAL keeps it for DX7 and DX8 contexts only (`hal32/design.md`
+  14).
 - **The DX7 runtime gives no way to swap the HAL for software.** The DX7
   reference rasterizer is not installed (the SDK ships only its symbols,
   so `enablerefrast.reg` finds nothing), and the SDK's EnableRefRast only
@@ -732,7 +736,7 @@ arrived (questions-settled.md 10).
 ## 8. DX9 applications on a DX8-level driver
 
 - The 9.0c runtime is expected to run DX9 applications on a DX8-level
-  driver through its own conversion (`docs/design.md`). Not verified: no
+  driver through its own conversion (`docs/architecture.md`). Not verified: no
   d3d9 program has run with the HAL's log on (questions-settled.md 28,
   open in `docs/open-points.md` "Question 28: DX9 applications on the
   DX8-level device", and the check is a d3d9 build of a d3d8test scene).
@@ -1234,8 +1238,9 @@ arrived (questions-settled.md 10).
   VBEMP Windows offers 2, 16, 256, 16-bit and 32-bit colour (no 24-bit,
   matching the VBE list) (2026-11-01).
 - **Installing from the INF**: matched by PCI id, no "closer match"
-  question (2026-11-01). Windows keeps a copy of the INF in
-  `C:\WINDOWS\INF\OTHER` (exact name not checked).
+  question (2026-11-01). Windows keeps a copy of the INF as
+  `C:\WINDOWS\INF\OTHER\W98NV50NV50.INF`, the provider's name and the
+  INF's ([testing.md](../testing.md) 3.4).
 - **The monitor's name** comes from the EDID read through the VBIOS
   (VBE/DDC): "<the EDID's model name> on <the INF's DeviceDesc>", e.g.
   "EV2436W on NVIDIA GeForce GTS 250 (...)" for the analog monitor, the
@@ -1467,10 +1472,10 @@ arrived (questions-settled.md 10).
   services) is the same (`rcremote input status`, 2026-11-29).
 - **VMOUSE may keep the MOUSE_INSTANCE pointer a VxD hands it** (not
   verified either way), so unloading a VxD that has posted mouse packets
-  is not known to be safe (RCAGENT's docs/design.md "Limits").
+  is not known to be safe (RCAGENT's docs/architecture.md "Limits").
 - **Screenshots through GDI** (BitBlt from the screen DC) do not see an
   exclusive full-screen DirectDraw/Direct3D application's flips, the
-  hardware cursor or overlays (RCAGENT's docs/design.md "Limits").
+  hardware cursor or overlays (RCAGENT's docs/architecture.md "Limits").
 - **Focus**: Win98 refuses `SetForegroundWindow` to a process not in the
   foreground and flashes its taskbar button. A program started while a
   full-screen game runs can take the game's focus (regedit did,

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * ffvs.c - fixed-function vertex program generator: struct ffvs_key ->
- * IR module (docs/design.md "Shader pipeline", "Fixed-function keys",
+ * IR module (docs/architecture.md section 4.3, "Fixed-function keys",
  * "Emulated D3D features"). The constant layout is ffconst.h, the
  * VS -> PS semantic contract and every formula with its source design.md.
  *

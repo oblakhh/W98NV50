@@ -23,8 +23,17 @@
  * log, i.e. it is what nouveau would put on the bus, not an internal
  * buffer.
  *
- * Usage: harness [--chipset N] [--units N] [--ram NAME] MODE
- *   MODE: --summary | --words | --vals | --writes | --emit OUTDIR
+ * Usage: harness [--chipset N] [--units N] [--ram NAME]
+ *                [--name NAME [--origin TEXT] [--verified TEXT]] MODE
+ *   MODE: --summary | --words | --vals | --writes | --emit OUTDIR |
+ *         --emit-common OUTDIR
+ * --emit writes one program, gr_ctxprog_nvXX_NAME.c/.h with nvXX_NAME_
+ * names: NAME says what sets its unit mask apart on that chipset (tpc8,
+ * tpc7: the TPC count; docs/hw/ctxprog.md "The programs and how one is
+ * chosen"). --origin says where the 0x1540 value was read. --verified
+ * names the hardware check the program passed; without it the header says
+ * "UNVERIFIED ON HARDWARE". --emit-common writes gr_ctxprog.h, what every
+ * program shares: struct nv50_ctxval, the registers, the code RAM's size.
  *
  * MIT, see LICENSE at the repository root. ctxnv50.c and ctxnv40.h are
  * MIT, Copyright 2009 Marcin Koscielnicki (see their headers).
@@ -46,7 +55,7 @@
 #define REG_UPLOAD_DATA 0x400328 /* nv50_grctx_init: nvkm_wr32(device, 0x400328, ctxprog[i]) */
 #define MAX_WRITES    (CTXPROG_MAX + 16)
 
-/* The emitted gr_ctxprog.h names these registers by their generated rnndb
+/* The emitted common header gr_ctxprog.h names these registers by their generated rnndb
  * names; the addresses nouveau's code uses must be the same ones. */
 _Static_assert(REG_UNITS == NV_PBUS_HWUNITS_0, "0x1540 is not PBUS.HWUNITS_0 in core/hw/nv50_regs.h");
 _Static_assert(REG_UPLOAD_IDX == NV_PGRAPH_CTXCTL_INDEX, "0x400324 is not PGRAPH.CTXCTL_INDEX in core/hw/nv50_regs.h");
@@ -63,7 +72,8 @@ _Static_assert(REG_UPLOAD_DATA == NV_PGRAPH_CTXCTL_DATA, "0x400328 is not PGRAPH
  * full G92 has TPC 0xff, PART 0x0f, MP 0x3 -> 0x030f00ff in the bits the
  * generator reads. Bits 28-31 are not read by the generator (the harness
  * proves it with units_sensitivity()), so they are left 0 here although
- * the real register will have at least bit 28 set. EXPECTED, UNVERIFIED.
+ * the real register has more set: the GTS 250 reads f30f00ff
+ * (docs/hw/ctxprog.md "Verified on the card").
  */
 #define G92_CHIPSET        0x92
 #define G92_UNITS_EXPECTED 0x030f00ffu
@@ -344,6 +354,9 @@ static u32 count_nonzero(const struct result *r)
 struct info {
 	struct params p;
 	struct result *r;
+	const char *name;      /* the program's name after the chipset: gr_ctxprog_nvXX_NAME.[ch] */
+	const char *origin;    /* where the 0x1540 value comes from, or NULL */
+	const char *verified;  /* the hardware test it passed, or NULL */
 	u32 sens_mask;
 	int ram_matters;
 	u32 nonzero;
@@ -420,7 +433,10 @@ static void emit_header_comment(FILE *f, const struct info *in, const char *what
 	fprintf(f, " * %s\n", what);
 	fprintf(f, " *\n");
 	fprintf(f, " * GENERATED FILE - DO NOT EDIT. Regenerate with `make gen-ctxprog`\n");
-	fprintf(f, " * (tools/gen/extract-ctxprog.sh). UNVERIFIED ON HARDWARE.\n");
+	if (in->verified)
+		fprintf(f, " * (tools/gen/extract-ctxprog.sh). Verified on hardware: %s.\n", in->verified);
+	else
+		fprintf(f, " * (tools/gen/extract-ctxprog.sh). UNVERIFIED ON HARDWARE.\n");
 	fprintf(f, " *\n");
 	fprintf(f, " * Output of nouveau's NV50-family PGRAPH context program generator,\n");
 	fprintf(f, " * nvkm/engine/gr/ctxnv50.c + ctxnv40.h from %s @ %s,\n", NOUVEAU_REPO, NOUVEAU_COMMIT);
@@ -429,7 +445,9 @@ static void emit_header_comment(FILE *f, const struct info *in, const char *what
 	fprintf(f, " *\n");
 	print_summary(f, in, " * ");
 	fprintf(f, " *\n");
-	if (in->p.chipset == G92_CHIPSET && in->p.units == G92_UNITS_EXPECTED) {
+	if (in->origin) {
+		fprintf(f, " * The 0x%04x value 0x%08x was read from %s.\n", REG_UNITS, in->p.units, in->origin);
+	} else if (in->p.chipset == G92_CHIPSET && in->p.units == G92_UNITS_EXPECTED) {
 		fprintf(f, " * The 0x%04x value 0x%08x is the EXPECTED full-G92 unit mask derived from\n", REG_UNITS, in->p.units);
 		fprintf(f, " * source (envytools rnndb/bus/pbus.xml HWUNITS_0 bit layout; envytools\n");
 		fprintf(f, " * docs/hw/gpu.rst: G92 = 8 TPCs x 2 MPs/TPC, 4 partitions), NOT read from a\n");
@@ -443,43 +461,45 @@ static void emit_header_comment(FILE *f, const struct info *in, const char *what
 static void emit(const char *dir, const struct info *in)
 {
 	const struct result *r = in->r;
-	char pfx[16], PFX[16];
+	char pfx[40], PFX[40], base[64], guard[96], file[80], what[160];
 	FILE *h, *c;
 	u32 i, n;
 
-	snprintf(pfx, sizeof(pfx), "nv%02x", in->p.chipset);
-	snprintf(PFX, sizeof(PFX), "NV%02X", in->p.chipset);
+	/* one program: gr_ctxprog_nvXX_NAME.[ch], nvXX_NAME_ */
+	snprintf(pfx, sizeof(pfx), "nv%02x_%s", in->p.chipset, in->name);
+	snprintf(base, sizeof(base), "gr_ctxprog_%s", pfx);
+	for (i = 0; pfx[i]; i++)
+		PFX[i] = (pfx[i] >= 'a' && pfx[i] <= 'z') ? (char)(pfx[i] - 'a' + 'A') : pfx[i];
+	PFX[i] = 0;
+	snprintf(guard, sizeof(guard), "NV50CORE_%s_H", base);
+	for (i = 0; guard[i]; i++)
+		if (guard[i] >= 'a' && guard[i] <= 'z')
+			guard[i] = (char)(guard[i] - 'a' + 'A');
 
 	/* ---- header */
-	h = open_out(dir, "gr_ctxprog.h");
-	emit_header_comment(h, in, "gr_ctxprog.h - PGRAPH context program and initial context values");
-	fprintf(h, "#ifndef NV50CORE_GR_CTXPROG_H\n#define NV50CORE_GR_CTXPROG_H\n\n");
-	fprintf(h, "#include \"nv50core/types.h\"\n");
-	fprintf(h, "#include \"hw/nv50_regs.h\"\n\n");
+	snprintf(file, sizeof(file), "%s.h", base);
+	snprintf(what, sizeof(what), "%s - PGRAPH context program and initial context values", file);
+	h = open_out(dir, file);
+	emit_header_comment(h, in, what);
+	fprintf(h, "#ifndef %s\n#define %s\n\n", guard, guard);
+	fprintf(h, "#include \"gr_ctxprog.h\"   /* struct nv50_ctxval, the registers and the code RAM's size */\n");
+	fprintf(h, "\n");
 	fprintf(h, "/* Inputs the program was generated for. */\n");
 	fprintf(h, "#define %s_CTXPROG_CHIPSET      0x%02xu\n", PFX, in->p.chipset);
-	fprintf(h, "#define %s_CTXPROG_UNITS_REG    NV_PBUS_HWUNITS_0        /* 0x%06x, nvkm_rd32(device, 0x1540) */\n", PFX, REG_UNITS);
 	fprintf(h, "#define %s_CTXPROG_UNITS_1540   0x%08xu   /* %s */\n", PFX, in->p.units,
-		(in->p.chipset == G92_CHIPSET && in->p.units == G92_UNITS_EXPECTED)
+		in->origin ? "read from the card, see above"
+		: (in->p.chipset == G92_CHIPSET && in->p.units == G92_UNITS_EXPECTED)
 		? "expected full G92, unverified on hardware" : "from the command line");
 	fprintf(h, "#define %s_CTXPROG_UNITS_MASK   0x%08xu   /* bits of 0x1540 that change the output */\n", PFX, in->sens_mask);
 	fprintf(h, "\n/* Program. */\n");
-	fprintf(h, "#define %s_CTXPROG_MAX          %uu         /* PGRAPH ctxprog code RAM, nv50_grctx_init .ctxprog_max */\n", PFX, CTXPROG_MAX);
 	fprintf(h, "#define %s_CTXPROG_LEN          %uu\n", PFX, r->prog_len);
-	fprintf(h, "#define %s_CTXPROG_UPLOAD_INDEX NV_PGRAPH_CTXCTL_INDEX   /* 0x%06x: write 0 first, code upload index */\n", PFX, REG_UPLOAD_IDX);
-	fprintf(h, "#define %s_CTXPROG_UPLOAD_DATA  NV_PGRAPH_CTXCTL_DATA    /* 0x%06x: then each word, index auto-increments */\n", PFX, REG_UPLOAD_DATA);
 	fprintf(h, "\n/* Initial context image (ctxvals). */\n");
 	fprintf(h, "#define %s_CTXVALS_SIZE         0x%xu      /* bytes, nv50_grctx_init *size = ctxvals_pos * 4 */\n", PFX, r->size);
-	fprintf(h, "#define %s_CTXVALS_ALLOC_SIZE   0x%xu      /* bytes nouveau actually allocates: ALIGN(size, 4 KiB), see gr_ctxprog.c */\n", PFX, ALIGN_4K(r->size));
+	fprintf(h, "#define %s_CTXVALS_ALLOC_SIZE   0x%xu      /* bytes nouveau actually allocates: ALIGN(size, 4 KiB), see %s.c */\n", PFX, ALIGN_4K(r->size), base);
 	fprintf(h, "#define %s_CTXVALS_COUNT        %uu        /* non-zero words = entries in %s_ctxvals[] */\n", PFX, in->nonzero, pfx);
 	fprintf(h, "\n");
-	fprintf(h, "/*\n");
-	fprintf(h, " * One non-zero word of the initial context image: byte offset from the\n");
-	fprintf(h, " * start of the context object, and value. Sorted by offset, offsets unique.\n");
-	fprintf(h, " * Every word not listed is zero, so the image is: zero\n");
-	fprintf(h, " * %s_CTXVALS_SIZE bytes, then write each pair.\n", PFX);
-	fprintf(h, " */\n");
-	fprintf(h, "struct nv50_ctxval {\n    u32 off;\n    u32 val;\n};\n\n");
+	fprintf(h, "/* The initial context image (struct nv50_ctxval, gr_ctxprog.h): zero\n");
+	fprintf(h, " * %s_CTXVALS_SIZE bytes, then write each pair of %s_ctxvals[]. */\n\n", PFX, pfx);
 	fprintf(h, "extern const u32 %s_ctxprog_chipset;\n", pfx);
 	fprintf(h, "extern const u32 %s_ctxprog_units_1540;\n", pfx);
 	fprintf(h, "extern const u32 %s_ctxprog_units_mask;\n", pfx);
@@ -493,12 +513,14 @@ static void emit(const char *dir, const struct info *in)
 	fprintf(h, "nv_bool %s_ctxprog_units_ok(u32 live_1540);\n\n", pfx);
 	fprintf(h, "/* The initial context word at byte offset off (0 for unlisted offsets). */\n");
 	fprintf(h, "u32 %s_ctxvals_word(u32 off);\n\n", pfx);
-	fprintf(h, "#endif /* NV50CORE_GR_CTXPROG_H */\n");
+	fprintf(h, "#endif /* %s */\n", guard);
 	fclose(h);
 
 	/* ---- source */
-	c = open_out(dir, "gr_ctxprog.c");
-	emit_header_comment(c, in, "gr_ctxprog.c - PGRAPH context program and initial context values");
+	snprintf(file, sizeof(file), "%s.c", base);
+	snprintf(what, sizeof(what), "%s - PGRAPH context program and initial context values", file);
+	c = open_out(dir, file);
+	emit_header_comment(c, in, what);
 	fprintf(c, "/*\n");
 	fprintf(c, " * How nouveau uses this (citations against %s @ %.12s):\n", NOUVEAU_REPO, NOUVEAU_COMMIT);
 	fprintf(c, " *\n");
@@ -557,9 +579,9 @@ static void emit(const char *dir, const struct info *in)
 	fprintf(c, " * Before step 1, read 0x1540 and require %s_ctxprog_units_ok(): the program\n", pfx);
 	fprintf(c, " * and the image both depend on which TPs, MPs and partitions are enabled.\n");
 	fprintf(c, " */\n");
-	fprintf(c, "#include \"gr_ctxprog.h\"\n\n");
+	fprintf(c, "#include \"%s.h\"\n\n", base);
 	fprintf(c, "/* compile-time check: the program fits the %u-word code RAM */\n", CTXPROG_MAX);
-	fprintf(c, "typedef char %s_ctxprog_fits[(%s_CTXPROG_LEN <= %s_CTXPROG_MAX) ? 1 : -1];\n\n", pfx, PFX, PFX);
+	fprintf(c, "typedef char %s_ctxprog_fits[(%s_CTXPROG_LEN <= NV50_CTXPROG_MAX) ? 1 : -1];\n\n", pfx, PFX);
 	fprintf(c, "const u32 %s_ctxprog_chipset = %s_CTXPROG_CHIPSET;\n", pfx, PFX);
 	fprintf(c, "const u32 %s_ctxprog_units_1540 = %s_CTXPROG_UNITS_1540;\n", pfx, PFX);
 	fprintf(c, "const u32 %s_ctxprog_units_mask = %s_CTXPROG_UNITS_MASK;\n", pfx, PFX);
@@ -596,18 +618,60 @@ static void emit(const char *dir, const struct info *in)
 	fclose(c);
 }
 
+/* What every program shares: gr_ctxprog.h. */
+static void emit_common(const char *dir)
+{
+	FILE *h = open_out(dir, "gr_ctxprog.h");
+
+	fprintf(h, "/*\n");
+	fprintf(h, " * gr_ctxprog.h - what the generated PGRAPH context programs share\n");
+	fprintf(h, " *\n");
+	fprintf(h, " * GENERATED FILE - DO NOT EDIT. Regenerate with `make gen-ctxprog`\n");
+	fprintf(h, " * (tools/gen/extract-ctxprog.sh, tools/gen/ctxprog/harness.c --emit-common).\n");
+	fprintf(h, " *\n");
+	fprintf(h, " * One program per chipset and 0x1540 unit mask lives beside this file as\n");
+	fprintf(h, " * gr_ctxprog_nvXX_NAME.c/.h with nvXX_NAME_ names: NAME says what sets the\n");
+	fprintf(h, " * mask apart on that chipset (tpc8, tpc7: the TPC count). core/gr.c lists\n");
+	fprintf(h, " * them in ctxprogs[] and picks one by the live 0x1540 (docs/hw/ctxprog.md\n");
+	fprintf(h, " * \"The programs and how one is chosen\").\n");
+	fprintf(h, " */\n");
+	fprintf(h, "#ifndef NV50CORE_GR_CTXPROG_H\n#define NV50CORE_GR_CTXPROG_H\n\n");
+	fprintf(h, "#include \"nv50core/types.h\"\n");
+	fprintf(h, "#include \"hw/nv50_regs.h\"\n\n");
+	fprintf(h, "/* The generator's hardware input: the unit mask. */\n");
+	fprintf(h, "#define NV50_CTXPROG_UNITS_REG    NV_PBUS_HWUNITS_0        /* 0x%06x, nvkm_rd32(device, 0x1540) */\n\n", REG_UNITS);
+	fprintf(h, "/* The upload. */\n");
+	fprintf(h, "#define NV50_CTXPROG_MAX          %uu         /* PGRAPH ctxprog code RAM, nv50_grctx_init .ctxprog_max */\n", CTXPROG_MAX);
+	fprintf(h, "#define NV50_CTXPROG_UPLOAD_INDEX NV_PGRAPH_CTXCTL_INDEX   /* 0x%06x: write 0 first, code upload index */\n", REG_UPLOAD_IDX);
+	fprintf(h, "#define NV50_CTXPROG_UPLOAD_DATA  NV_PGRAPH_CTXCTL_DATA    /* 0x%06x: then each word, index auto-increments */\n", REG_UPLOAD_DATA);
+	fprintf(h, "\n");
+	fprintf(h, "/*\n");
+	fprintf(h, " * One non-zero word of an initial context image: byte offset from the\n");
+	fprintf(h, " * start of the context object, and value. Sorted by offset, offsets unique.\n");
+	fprintf(h, " * Every word not listed is zero, so the image is: zero the program's\n");
+	fprintf(h, " * CTXVALS_SIZE bytes, then write each pair.\n");
+	fprintf(h, " */\n");
+	fprintf(h, "struct nv50_ctxval {\n    u32 off;\n    u32 val;\n};\n\n");
+	fprintf(h, "#endif /* NV50CORE_GR_CTXPROG_H */\n");
+	fclose(h);
+}
+
 /* ------------------------------------------------------------ main */
 
 static void usage(void)
 {
 	fprintf(stderr,
-		"usage: harness [--chipset N] [--units N] [--ram TYPE] MODE\n"
+		"usage: harness [--chipset N] [--units N] [--ram TYPE] [--name NAME [--origin TEXT] [--verified TEXT]] MODE\n"
 		"  defaults: --chipset 0x92 --units 0x030f00ff --ram gddr3\n"
+		"  --name NAME     the program's name after the chipset (tpc8, tpc7), needed by --emit\n"
+		"  --origin TEXT   where the 0x1540 value was read, for the emitted header\n"
+		"  --verified TEXT the hardware check the program passed, for the emitted header\n"
 		"  MODE: --summary         parameters, register-read table, sizes\n"
 		"        --words           ctxprog words, one per line (for envydis -w)\n"
 		"        --vals            non-zero context words: byte offset, value\n"
 		"        --writes          the nvkm_wr32 upload sequence\n"
-		"        --emit OUTDIR     write OUTDIR/gr_ctxprog.c and .h\n");
+		"        --emit OUTDIR     write OUTDIR/gr_ctxprog_nvXX_NAME.c and .h\n"
+		"        --emit-common OUTDIR  write OUTDIR/gr_ctxprog.h, what every program shares\n");
 	exit(2);
 }
 
@@ -631,8 +695,17 @@ int main(int argc, char **argv)
 			in.p.units = parse_u32(argv[++i]);
 		else if (!strcmp(argv[i], "--ram") && i + 1 < argc)
 			in.p.ram_type = parse_ram(argv[++i]);
+		else if (!strcmp(argv[i], "--name") && i + 1 < argc)
+			in.name = argv[++i];
+		else if (!strcmp(argv[i], "--origin") && i + 1 < argc)
+			in.origin = argv[++i];
+		else if (!strcmp(argv[i], "--verified") && i + 1 < argc)
+			in.verified = argv[++i];
 		else if (!strcmp(argv[i], "--emit") && i + 1 < argc) {
 			mode = "emit";
+			outdir = argv[++i];
+		} else if (!strcmp(argv[i], "--emit-common") && i + 1 < argc) {
+			mode = "emit-common";
 			outdir = argv[++i];
 		} else if (!strcmp(argv[i], "--summary") || !strcmp(argv[i], "--words") ||
 			   !strcmp(argv[i], "--vals") || !strcmp(argv[i], "--writes"))
@@ -642,6 +715,20 @@ int main(int argc, char **argv)
 	}
 	if (!mode)
 		usage();
+	if (!strcmp(mode, "emit-common")) {
+		emit_common(outdir);
+		return 0;
+	}
+	if (!strcmp(mode, "emit") && !in.name)
+		die("--emit needs --name NAME (the program's name after the chipset, e.g. tpc8)");
+	if (in.name) {
+		const char *q;
+		if (!*in.name || strlen(in.name) > 24)
+			die("bad program name '%s'", in.name);
+		for (q = in.name; *q; q++)
+			if (!((*q >= 'a' && *q <= 'z') || (*q >= '0' && *q <= '9')))
+				die("program name '%s': lower-case letters and digits only", in.name);
+	}
 
 	run(&in.p, &res);
 	in.r = &res;

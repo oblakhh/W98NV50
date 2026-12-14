@@ -39,7 +39,7 @@
  * `c->disp`, allocated by nv50_disp_init. Portable (GCC and Open Watcom,
  * CLAUDE.md rule 2). Every wait has a timeout that logs the PDISPLAY
  * state first (rule 7). From source, verified on the card where
- * docs/hw/history.md says so.
+ * docs/history/hardware-2026-12-13.md says so.
  */
 #ifndef NV50_DISP_H
 #define NV50_DISP_H
@@ -226,7 +226,7 @@ struct nv50_disp {
      * touched: nv50_disp_intr acks nothing (it only re-clears the enables,
      * the VBIOS may poll INTR_1 bit 8 itself), nv50_disp_super runs no
      * stage and writes no ack (a stale stage after the VBIOS's own mode set
-     * and an ack with no request latch the engine, docs/hw/history.md 2026-11-08).
+     * and an ack with no request latch the engine, docs/history/hardware-2026-12-13.md 2026-11-08).
      * The fini of a released engine is quiet; the init re-arms. */
     nv_bool released;
     u32 released_intr;          /* PDISPLAY interrupts seen while released (the enables re-cleared, nothing acked) */
@@ -238,7 +238,7 @@ struct nv50_disp {
     /* nv50tool --keep only, never the VxD: nv50_disp_fini leaves the
      * channel running, so the picture survives the process (deactivating
      * the core channel on this card resets the head state and the scanout
-     * stops, docs/hw/history.md 2026-11-08 M7 prep). The next init deactivates it
+     * stops, docs/history/hardware-2026-12-13.md 2026-11-08 M7 prep). The next init deactivates it
      * before touching the push address. */
     nv_bool keep_channel;
 };
@@ -254,14 +254,14 @@ struct nv50_disp {
  * and with a stage-1 request stalled alike, 0x2b0 at stages 2 and 3. What
  * shows an outstanding request is 0x610200 bit 31 (the channel busy:
  * nv50_disp_core_init waits for it to clear) with nothing recorded by the
- * ISR (docs/hw/history.md 2026-11-08 M7 prep). */
+ * ISR (docs/history/hardware-2026-12-13.md 2026-11-08 M7 prep). */
 #define NV50_DISP_SUPER_ACK     0x80000000u
 #define NV50_DISP_CHAN_BUSY     0x80000000u
 
 /* The VBIOS/driver handover register (nv50_disp_init: INTR_1 bit 8 set
  * means the VBIOS owns EVO; the driver acks it, clears bit 0 here and
  * waits for bit 1 to clear). Read 0x803 with the VBIOS driving the
- * desktop in the VM (docs/hw/history.md 2026-11-08). */
+ * desktop in the VM (docs/history/hardware-2026-12-13.md 2026-11-08). */
 #define NV50_DISP_VBIOS_HANDOVER 0x006194e8u
 
 /* Test hooks (core/tests, nv50tool --fail-init N / --skip-super N): a
@@ -306,7 +306,7 @@ int  nv50_disp_init(struct nv50_core *c, const struct nv50_bios *bios);
  * engine's interrupt enables off, a supervisor request still pending
  * acked (not for a released engine: quiet), then c->disp cleared. The
  * memory (nv50_disp_mem) stays allocated. Deactivating the channel blanks
- * the display on this card (docs/hw/history.md 2026-11-08). Safe on a
+ * the display on this card (docs/history/hardware-2026-12-13.md 2026-11-08). Safe on a
  * half-initialised engine (the init's unwind). Not under os_lock: it
  * waits up to 2 s. */
 void nv50_disp_fini(struct nv50_core *c);
@@ -439,7 +439,7 @@ void nv50_head_rgclk(struct nv50_core *c, u32 head, u32 div);   /* nv50_head_rgc
  * load, non-zero a monitor's termination on R/G/B. Only for a DAC no head
  * owns (it drives the test level out of the output); works without the
  * engine (c->disp NULL: the IOR is described locally). One log line. The
- * owner's analog monitor is not seen by it under nouveau (docs/hw/history.md
+ * owner's analog monitor is not seen by it under nouveau (docs/history/hardware-2026-12-13.md
  * 2026-11-01): never a condition for enabling the DAC. */
 int  nv50_dac_sense(struct nv50_core *c, u32 dac, u32 loadval);
 #define NV50_DAC_LOADVAL_DEFAULT    340u    /* dispnv50/disp.c nv50_dac_detect when the VBIOS has none */
@@ -530,7 +530,7 @@ struct nv50_disp_view {
 /* HEAD_SET_OVERSCAN_COLOR: the colour of the border around the out
  * viewport, 0x00RRGGBB (10-bit fields, 8-bit values shifted). Default
  * 0x010101, not nouveau's 0: a pure black border of certain widths makes
- * the MS2130 capture card lose the picture (mode.c, docs/hw/history.md 2026-11-08
+ * the MS2130 capture card lose the picture (mode.c, docs/history/hardware-2026-12-13.md 2026-11-08
  * M6). A tunable for M7 (the driver tab) and for sink experiments. */
 extern u32 nv50_disp_overscan_color;
 
@@ -780,7 +780,7 @@ extern struct nv50_native_hooks nv50_native_hooks;
 /* Where the native desktop framebuffer starts in VRAM: 1 MiB, above the
  * VBIOS's head (rule 6: the first 256 KB hold its VGA planes, font and
  * its own EVO instance block, 0x610010 = 1 at boot). The desktop at VRAM
- * 0 overwrote them (docs/hw/history.md 2026-11-08: the "comb" on the return from a
+ * 0 overwrote them (docs/history/hardware-2026-12-13.md 2026-11-08: the "comb" on the return from a
  * DOS box; likely the DOS VM crashes). Every client takes the offset from
  * the API (GET_INFO fb_offset, mode_set_out.fb_offset); the scanout
  * window stays [0, bar1_ident) at BAR1 0 / fb_gpu with its first MiB

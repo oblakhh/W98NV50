@@ -1,13 +1,12 @@
 # Game list
 
-Here you find the games and benchmarks W98NV50 is tested with: which
-DirectX or OpenGL interface each uses and what it needs of the driver,
-one line each, and then how to handle each title in a test run. Every
-title's state, measurements and defects are in
-[docs/compat.md](../docs/compat.md) (its "Overview" table has the state
-of each, the linked section the detail). The titles still to choose are
-an open item in [docs/open-points.md](../docs/open-points.md), section
-"Maintainer".
+Here you find how to handle each game, benchmark and demo in a test run:
+where it lives, how to start, steer and quit it, and which files it
+writes. The list of tested titles with their results is
+[GAMES.md](../GAMES.md), what each title does and needs of the driver
+is in [docs/software.md](../docs/software.md). The titles still to
+choose are an open item in [docs/open-points.md](../docs/open-points.md),
+section "Maintainer".
 
 In the reference VM the games live on the games disk (E:), CD images go
 in through the QEMU monitor (data tracks only). On the test PC they are
@@ -15,52 +14,10 @@ copied to `C:\GAMES` or installed by their installers
 ([docs/testing.md](../docs/testing.md) 4.2), and the Start menu's
 `Games` group starts each title ("On the test PC" below).
 
-| Game | Interface | Needs | Results |
-| --- | --- | --- | --- |
-| 3DMark2000 v1.1 | DX7 | fixed function, hardware T&L | [compat.md](../docs/compat.md#3dmark2000-v11) |
-| 3DMark2001 SE | DX8.1 | vs 1.1, ps 1.1-1.4 | [compat.md](../docs/compat.md#3dmark2001-se) |
-| 3DMark03, 3DMark05, 3DMark06, Far Cry 1.3x | DX9 | shader model 2 or 3: out of scope, not run | [compat.md](../docs/compat.md#dx9-titles) |
-| Dink Smallwood 1.08 | DirectDraw | 2D, 8 bpp | [compat.md](../docs/compat.md#dink-smallwood-108) |
-| Unreal Tournament (GOTY) | DX6/7 (Direct3D renderer) | fixed function | [compat.md](../docs/compat.md#unreal-tournament-goty) |
-| Deus Ex (v1.112fm) | DX7, Direct3D renderer | fixed function, a gamma ramp | [compat.md](../docs/compat.md#deus-ex-v1112fm) |
-| Max Payne (v1.05) | DX8 | fixed function | [compat.md](../docs/compat.md#max-payne-v105) |
-| Unreal Tournament 2003 demo (v2206) | DX8.1 | fixed function (hardware T&L with vs 1.1 offered), ps 1.1 | [compat.md](../docs/compat.md#unreal-tournament-2003-demo-v2206) |
-| Max Payne 2 (v1.01) | DX8-level device | vs 1.1, ps 1.1 when offered | [compat.md](../docs/compat.md#max-payne-2-v101) |
-| Motorhead (patch p3.1) | DX5 | fixed function. Reads its Z buffer back every frame | [compat.md](../docs/compat.md#motorhead) |
-| Sega Bass Fishing | DX6 | fixed function, hardware T&L, flat shading | [compat.md](../docs/compat.md#sega-bass-fishing) |
-| Quake 2 (3.14, the 3.20 executable on the test PC) | OpenGL | GL 1.1, `WGL_EXT_swap_control`, `GL_EXT_point_parameters` for its particles (optional) | [compat.md](../docs/compat.md#quake-2) |
-| Quake III Arena (1.11 and 1.32) | OpenGL | GL 1.1, `GL_ARB_multitexture`, `GL_EXT_compiled_vertex_array`, `GL_EXT_texture_env_add` (all optional) | [compat.md](../docs/compat.md#quake-iii-arena-111-and-132) |
-| Return to Castle Wolfenstein 1.0 | OpenGL | as Quake III. `GL_NV_fog_distance` with its cvar on | [compat.md](../docs/compat.md#return-to-castle-wolfenstein-10) |
-| Unreal Tournament 436 with its OpenGL renderer | OpenGL | GL 1.1. Uses `GL_SGIS_texture_lod` and the edge clamp without asking. `GL_EXT_secondary_color` (optional). Faults on a `GL_EXTENSIONS` of 1000 to 1023 bytes | [compat.md](../docs/compat.md#unreal-tournament-436-with-its-opengl-renderer-in-the-vm) |
-| Unreal Tournament 2003 demo with its OpenGL renderer | OpenGL | `GL_EXT_bgra` and `glDrawRangeElements` required. Up to eight texture units. Probes `GL_ARB_texture_env_crossbar` | [compat.md](../docs/compat.md#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm) |
-| Deus Ex with its OpenGL renderer | OpenGL | as Unreal Tournament's (the same bound on `GL_EXTENSIONS`), plus `GL_EXT_fog_coord` (optional, not used) | [compat.md](../docs/compat.md#deus-ex-v1112fm) |
-| Serious Sam: The First Encounter demo, The Second Encounter demo | OpenGL | `glGetTexLevelParameteriv` | [compat.md](../docs/compat.md#the-serious-sam-demos) |
-| Star Wars Jedi Knight II: Jedi Outcast demo | OpenGL | as Quake III. A gamma ramp. `GL_EXT_point_parameters` (optional, its entries required when named) | [compat.md](../docs/compat.md#star-wars-jedi-knight-ii-jedi-outcast-demo) |
-| Star Trek Voyager: Elite Force demo (single player and Holomatch) | OpenGL | as Quake III | [compat.md](../docs/compat.md#star-trek-voyager-elite-force-demo) |
-| Soldier of Fortune II demo | OpenGL | as Quake III. `GL_EXT_point_parameters` and `GL_EXT_secondary_color` (optional). `GL_ARB_multisample`, `WGL_ARB_pixel_format` and `WGL_ARB_multisample` with `r_ext_multisample` (optional) | [compat.md](../docs/compat.md#soldier-of-fortune-ii-demo) |
-| Medal of Honor: Allied Assault demo | OpenGL | as Quake III. `glDrawPixels`, `glPixelZoom` | [compat.md](../docs/compat.md#medal-of-honor-allied-assault-demo) |
-| American McGee's Alice demo | OpenGL | GL 1.1, 16 bpp pixel format | [compat.md](../docs/compat.md#american-mcgees-alice-demo) |
-| GLQuake 0.97 (Quake shareware 1.06) | OpenGL | GL 1.1. `glColorTableEXT` (optional) | [compat.md](../docs/compat.md#glquake-half-life-uplink-and-unreal) |
-| Half-Life: Uplink (demo) | OpenGL (or software, Direct3D) | GL 1.1 | [compat.md](../docs/compat.md#glquake-half-life-uplink-and-unreal) |
-| NeHe OpenGL lessons 1-48 | OpenGL | display lists, attribute stack, raster position, 1D textures, selection, `glCopyTexImage2D`, `glPixelTransferf`. `GL_EXT_fog_coord` (lesson 41). `WGL_ARB_multisample` (lesson 46) | [compat.md](../docs/compat.md#the-nehe-lessons) |
-| Tribes 2 (build 25034, the free release) | OpenGL | GL 1.1, multitexture, CVA. `GL_EXT_fog_coord` for its fogged interiors (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs) |
-| ThinkTanks demo, Marble Blast demo 1.3 (Torque engine) | OpenGL | as Tribes 2. `GL_EXT_fog_coord` (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs) |
-| IL-2 Sturmovik demo 1.0 | OpenGL | multitexture, CVA. `GL_EXT_secondary_color` for its specular (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs) |
-| FlightGear 0.9.8a | OpenGL (GLUT) | GL 1.1. `GL_EXT_point_parameters` or `GL_ARB_point_parameters` for its light points (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs) |
-| Unreal Tournament 2004 demo (3334) with its OpenGL renderer | OpenGL | as the UT2003 demo's. Probes `GL_ARB_texture_env_crossbar` | [compat.md](../docs/compat.md#the-gl-14-test-programs) |
-| Unreal Tournament 436 with utglr 3.4 | OpenGL | as the stock renderer. `GL_EXT_multi_draw_arrays`, `GL_EXT_secondary_color` (optional) | [compat.md](../docs/compat.md#the-gl-14-test-programs) |
-| GL 1.4 tech demos (Paul's Projects, Delphi3D, CodeSampler, Humus, NVIDIA SDK 9.5) | OpenGL | each one feature of 1.4: depth textures and shadows, stencil wrap, mirrored repeat, point parameters, crossbar, mipmap generation | [compat.md](../docs/compat.md#the-gl-14-tech-demos) |
-| Duke Nukem 3D Atomic | DOS, VBE 2.0, 800x600 | a full-screen DOS box | [compat.md](../docs/compat.md#duke-nukem-3d-in-a-full-screen-dos-box) |
-| Doom and Doom II | DOS | a full-screen DOS box | [compat.md](../docs/compat.md#doom-and-doom-ii-in-a-full-screen-dos-box) |
-| Comanche 3 | DOS | not recorded | [compat.md](../docs/compat.md#comanche-3) |
-| The Neverhood | DirectDraw | 2D, 8 bpp. Its CD's `DATA\*.BLB` beside `nhc.exe` replace the CD | [compat.md](../docs/compat.md#the-neverhood) |
-| Thief: The Dark Project demo | DX6, ContextCreate interface 2 | fixed function. Its level asks for no fog | [compat.md](../docs/compat.md#thief-the-dark-project-demo) |
-| Star Wars: Shadows of the Empire demo | Direct3D, ContextCreate interface 0 | execute buffers, a Z buffer cleared through a Lock every frame. Its level asks for no fog | [compat.md](../docs/compat.md#star-wars-shadows-of-the-empire-demo) |
-
 ## Handling in a test run
 
 The short form for a test run. What each title does behind these rules,
-and the evidence, is in its section of `docs/compat.md`.
+and the evidence, is in its section of `docs/software.md`.
 
 - **On the test PC** the Start menu group `Games` (`C:\WINDOWS\Start
   Menu\Programs\Games`) holds one shortcut per title: the installers'
@@ -88,22 +45,38 @@ and the evidence, is in its section of `docs/compat.md`.
   `keybd_event`. Drive them with QEMU's `sendkey` or rcinput.vxd's keys.
   The VxD's mouse (`click --vxd`, `down --vxd`, ...) needs VMOUSE, which
   the VM has and the test PC has not (`docs/ddi/runtime.md` section 14,
-  `docs/reference-setup.md` section 4): there `--vxd` mouse input falls
+  `docs/hardware.md` section 4): there `--vxd` mouse input falls
   back to `mouse_event`, which DirectInput does not see, and `--vxd`
   keys work.
   QEMU's PS/2 mouse needs `mouse_set 2` once per VM start
-  (`docs/compat.md` "How applications are run and judged").
+  (`docs/environment.md` 5.13).
 - **Motorhead**: quit through its menus (Esc, Quit to menu, Esc, Yes)
   rather than by terminating its process. Terminated in its 8-bit main
   menu, it leaves the desktop at 640x480x8 with its palette until the
-  next mode set (`docs/compat.md` "Motorhead"). Options:
+  next mode set (`docs/software.md` "Motorhead"): `NVSET mode
+  1024x768x32` or a restart from the keyboard (Ctrl+Esc, U, R, Enter)
+  brings the desktop back. Esc in its main menu opens "Exit to windows"
+  with "No way" chosen. QEMU's `sendkey` arrows do not change that
+  choice, rcinput.vxd's Left moves it to "Yes, please". Options:
   `E:\Motorhead\Game\MotorHead.CFG`.
 - **Sega Bass Fishing**: Enter in a 3D attract scene skips ahead, Enter
-  on the title reached that way opens the menu. EXIT ends the game.
+  on the title reached that way opens the menu. On a title reached from
+  the "how to use" pages Enter only skips ahead, and Esc in the attract
+  loop does nothing. Check the highlighted menu item by a screenshot
+  before Enter (the game polls and loses presses). EXIT ends the game. In
+  a game Esc asks "Exit to main menu?" in a Windows dialog, and after a
+  Yes the title ignores Enter until the next round of 3D scenes.
 - **Quake III Arena and Wolfenstein archive every setting at exit**: put
   the configuration file (`q3config.cfg`, `wolfconfig.cfg`) and the files
   Wolfenstein writes on E: back around each run. Console commands in a
-  game need their slash.
+  game need their slash (without it Quake III says the text as chat).
+  `+set logfile 2` writes the console log the frame rates are read from
+  (Quake 2 `baseq2\qconsole.log`, Quake III `baseq3\qconsole.log`,
+  Wolfenstein's single player `Main\wconsole.log`). Wolfenstein's
+  briefing pages wait for their forward arrow in the bottom right
+  corner: QEMU's PS/2 mouse (`mouse_set 2`), the pointer pushed into the
+  corner, then 30 x 25 mickeys back and a click. Its multiplayer creates
+  `wolfconfig_mp.cfg` and rewrites `rtcwkey`: put both back.
 - **Quake 2 3.14 and Quake III 1.11 want their CD in the drive**. The
   3.20 executable and Quake III 1.32 do not. Quake 2's installed
   configuration has `gl_swapinterval 1` (vsync, 59.9 fps): a timedemo
@@ -138,7 +111,11 @@ and the evidence, is in its section of `docs/compat.md`.
   copy of the `.ini` given with `INI=` (Unreal Tournament 436, with a
   map, `DM-Turbine?game=Botpack.DeathMatchPlus`, fire starts the match,
   `exit` in the console ends it) or `-ini=`/`-userini=` (the UT2003
-  demo). The UT2003 demo's benchmark batch files return at once: wait
+  demo). Unreal Tournament writes `UnrealTournament.ini` (its
+  `RunCount`) and its log at every run and an `Unreal.ngLog.*.tmp` into
+  `Logs` for a match. The UT2003 demo writes `UT2003.log`,
+  `Benchmark\benchmark.log`, `lowframerate.log` and a file each into
+  `Benchmark\Results`, `Logs` and `CSVs` per run: put them back. The UT2003 demo's benchmark batch files return at once: wait
   for `Benchmark\Results\avgfps-*.log`, the fly-by's 2310 frames take
   about 11 s at 200 fps. An A/B run of the OpenGL fly-by at two texture
   units sets `GlTexUnits` 2 (`tools/vm/nvreg.sh GlTexUnits 2`, deleted
@@ -148,7 +125,8 @@ and the evidence, is in its section of `docs/compat.md`.
   (`DeusEx.exe INI=COPY.ini` from `System`, the copy with
   `GameRenderDevice=OpenGLDrv.OpenGLRenderDevice`). Its menus take
   QEMU's PS/2 mouse (`mouse_set 2`, then `mouse_move` in small steps
-  from where the pointer is, about one mickey a pixel at 1024x768), its
+  from where the pointer is, about one mickey a pixel at 1024x768 and
+  1.5 pixels a mickey in its 640x480 menus), its
   Load Game list the arrow keys. Loading a save copies it into
   `Save\Current` (empty it afterwards). It ends on rcremote `kill`
   (WM_CLOSE, exit code 0). A map named on its command line is not taken

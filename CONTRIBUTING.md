@@ -1,173 +1,179 @@
-# Contributing
+# Contributing to W98NV50
 
-Thanks for wanting to help! Here you find what the code relies on, how
-to work on the card, what to test before a change goes in, how we write
-the documents, and what stays out of the repository. It applies to
-everyone the same way, people and coding agents alike. `CLAUDE.md`
-gives the same rules to agents as instructions.
+Thanks for wanting to help! There are three things the project needs
+most, and the first one needs no tools at all:
 
-## What the code relies on
+1. [Test games](#1-test-games) and tell how they run.
+2. [Fix bugs and improve game compatibility](#2-fix-bugs-and-improve-compatibility).
+3. [Add more graphics cards](#3-add-a-graphics-card) of NVIDIA's Tesla
+   generation (GeForce 8, 9, 100, 200 and 300 series).
 
-1. **Caps follow passing tests.** Games pick their code paths from what
-   the driver advertises: shader versions, texture formats, multisample
-   types, OpenGL extensions, pixel formats and `GL_MAX_*` values. A cap
-   that does not work makes a game fail in confusing ways. So each one
-   is offered only with a passing conformance test (`shader/tests`,
-   `tests/sdk`, the VM test programs), and each OpenGL one with a passing
-   `gl-gpu` scene and `gltest` case (`gl/README.md` "How caps follow
-   tests").
-2. **`core/` and `shader/` compile with both GCC and Open Watcom.** GCC
-   builds the host tests and the Linux tools, and Open Watcom builds the
-   VxD from `core/`. `shader/` goes only into the MinGW DLLs, and Open
-   Watcom compiles it to hold it to the same C99 subset
-   (`docs/toolchain.md` describes the subset). `make watcom-check`
-   checks both.
+## 1. Test games
+
+You need a PC with a supported card, Windows 98 SE and the driver
+installed ([README.md](README.md)), nothing else.
+
+- Play a game and open an issue with the result, whether it works or
+  not: https://github.com/oblakhh/W98NV50/issues/new/choose
+- Provide the game and its version, the driver version, your card, CPU
+  and DirectX version, and what you saw. For a problem, attach the
+  driver's log: run `C:\W98NV50\NVLOG.EXE` before you restart and send
+  `C:\NVLOG.TXT`. A photo of the screen helps a lot.
+- [GAMES.md](GAMES.md) is the list of tested games. A result for a game
+  that is already there is welcome too, from another PC or card.
+
+## 2. Fix bugs and improve compatibility
+
+### What you can do without a card
+
+Most of the driver's logic builds and runs on Linux: the shader
+compiler, the OpenGL implementation, the Direct3D state translation,
+the pushbuffer encoder and the core's bookkeeping. With gcc, GNU make
+and python3:
+
+```
+make && make test
+```
+
+[docs/build.md](docs/build.md) has every target, and
+[docs/architecture.md](docs/architecture.md) explains how the driver is
+built.
+
+### The simplest setup with a card
+
+To run the driver you need the real card: no emulator has this
+hardware. The shortest way is one Linux PC that passes the card through
+to a Windows 98 virtual machine:
+
+- a PC with VT-d (or AMD-Vi) and its own display on integrated
+  graphics,
+- a supported card in a PCIe slot, with a monitor on it,
+- QEMU/KVM, Open Watcom V2 and MinGW-w64.
+
+The steps, each with its section in
+[docs/environment.md](docs/environment.md):
+
+1. Switch the IOMMU on and Secure Boot off, and install the packages.
+2. Write the card's address into `tools/vm/vm.conf`, give the card to
+   vfio-pci with `sudo driverctl set-override <card> vfio-pci` and
+   `sudo tools/vm/host-setup.sh`, and reboot. Check it with
+   `build/nv50tool info`, then `make hw-test`.
+3. Install Windows 98 SE into the VM and start it with
+   `tools/vm/run-win98.sh`.
+4. Build and install the driver: `make win98 && make deploy`, then the
+   INF once in the guest, and the dev-loop line in the guest's
+   `AUTOEXEC.BAT`.
+5. From then on one command builds, copies and restarts the guest:
+   `make win98 && tools/vm/cycle.sh`.
+
+"The short path" at the top of that guide has the exact commands and a
+check for every step.
+
+[docs/testing.md](docs/testing.md) has the test programs that run in
+the guest and what they print when all is well.
+
+### Sending your change
+
+Open a pull request against `main` once you have code to share. Small
+pull requests with one topic are reviewed fastest. Its template asks
+what you changed, which card you tested on and which documents you
+updated.
+
+- Run `make test` before you push. If you changed the core or anything
+  that writes to the card, run `make hw-test` too, and say in the pull
+  request which card and which games you tried.
+- Name the part in the commit subject: `fifo: create IB-mode channel`,
+  `hal32: ...`, `docs: ...`.
+- Keep the documents current in the same pull request ("The
+  documents" below).
+
+### The extended setup: a VM and a real PC
+
+A VM hides some things: real interrupts, the board's BIOS, a CPU-bound
+single core. Before a release the driver also runs on a real PC:
+
+- a second PC with a supported card and Windows 98 SE on its own disk,
+- the install kit from `make baremetal`,
+- optionally RCAGENT (https://github.com/oblakhh/RCAGENT) to copy
+  files, start programs and take screenshots over the network, a USB
+  capture device on the card's second port to see the screen from the
+  Linux PC, and a null-modem cable for the log of a hang.
+
+[docs/hardware.md](docs/hardware.md) says what hardware works and which
+BIOS settings matter, and [docs/environment.md](docs/environment.md)
+how to set it up.
+
+### What the code relies on
+
+A few rules keep the driver stable. Each has a reason:
+
+1. **A capability is advertised only with a passing test.** Games pick
+   their code paths from what the driver advertises (shader versions,
+   texture formats, OpenGL extensions). A capability that does not work
+   makes a game fail in confusing ways.
+2. **`core/` and `shader/` compile with GCC and Open Watcom**, in the
+   C subset [docs/toolchain.md](docs/toolchain.md) describes. `make
+   watcom-check` checks it.
 3. **`core/include/nv50core/api.h` is an ABI** between the VxD and its
-   clients. If you change it in an incompatible way, bump
-   `NV50CORE_API_VERSION`. Every client checks it in `GET_INFO`, so an
-   old client refuses a new core instead of misreading it.
-4. **Generated files are committed** with the generator and its input
-   snapshot, so a build needs nothing from `ref/`.
-5. **Diff first, write second.** Hardware init code is checked against
-   the nouveau register dumps in `ref/dumps/` before it is trusted
-   (`docs/design.md` direction 1).
-6. **The VRAM the VBIOS owns stays as it is**: the first 256 KB and the
-   last 1 MB. The first holds the VGA planes, the font and the VBIOS's
-   own display instance block, and a desktop placed there overwrote them
-   (`docs/hw/card.md` "VRAM the VBIOS owns").
-7. **Hangs are loud.** Every wait has a timeout that logs the PGRAPH and
-   PFIFO (or PDISPLAY) state before anything else happens. A GPU hang
-   can lock Windows 98 completely (`docs/design.md` "Risks"), and the
-   state logged first is what tells you why.
+   clients. Bump `NV50CORE_API_VERSION` with every incompatible change.
+4. **Generated files are committed** with their generator and its
+   input, so a build needs no downloads.
+5. **Hardware init code is compared with nouveau's register dumps**
+   before it is trusted.
+6. **The video memory the card's BIOS owns stays untouched**: the first
+   256 KB and the last 1 MB.
+7. **Every wait for the card has a timeout that logs the card's state
+   first.** A silent hang locks Windows 98 completely.
 
-## Working on the card
+## 3. Add a graphics card
 
-- Run one command at a time, read its output, then decide on the next.
-  Something that writes to the card runs unattended only when it is the
-  stress test being run.
-- The host's display stays on the processor's graphics. The card is
-  either on nouveau (for reference dumps) or on vfio-pci (`nv50tool`,
-  the VM). The G92 has no function-level reset, so a wedged card may
-  need a bus reset, and failing that a host reboot (`docs/environment.md`
-  4.4). Save your work first. `docs/environment.md` has the procedures.
-- Every hardware claim carries its source (a nouveau file and line, an
-  envytools document, a Mesa function) or "from source, unverified on
-  hardware". When you change the core's register sequence, run `make
-  gen-traces`, review the trace diff and commit the traces with the
-  change.
-- Findings go into the knowledge base, not only into commit messages
-  ("Documentation" below).
-- Independent review found real bugs in every round of the work before
-  the card was used (channel teardown, init order, TLB flushes,
-  fixed-function maths). Keep an independent review for anything that
-  writes to the card.
+The driver can support the cards of NVIDIA's Tesla generation, which
+nouveau calls the NV50 family: GeForce 8, 9, 100, 200 and 300 series.
+Older and newer cards work differently and are out of scope.
 
-## Who does what
+The GeForce GTS 250 and the 8800 GT work today. The other cards with
+a G92 chip (GeForce 8800 GTS 512, 9800 GT, 9800 GTX) are the closest
+to them. What a new card needs:
 
-The project is driven by one person with coding agents. The person does
-what needs hands or root: hardware, cabling, BIOS settings, the OS
-install and Secure Boot. One-off `sudo` (kernel arguments, packages,
-`tools/vm/host-setup.sh`, `setfacl` for the evdev devices). The
-interactive Windows 98 install steps when needed. Watching the screens
-and playing games with real input. Signing off gates. Installing the kit
-on a bare-metal PC and reporting. The agents write and maintain the
-code, the scripts and the docs, drive the headless installs, prepare
-ISOs and disks, run the card tests, VM test runs, captures and
-benchmarks, build the kit and drive a test PC over the LAN.
+1. Its PCI ID in the INF (`drv16/nv50.inf`) and in the core
+   (`core/include/nv50core/api.h`).
+2. Its context program, generated for its chip
+   ([docs/hw/ctxprog.md](docs/hw/ctxprog.md)).
+3. A look at its BIOS tables, outputs, clocks and fan, compared with
+   nouveau on the same card.
+4. `make hw-test`, the stress test and the guest test programs passing
+   on it, and a few games.
+5. A file `docs/hw/<card>.md` with what is special about the card, and
+   its row in the README's table.
 
-## Tests before a change
+[docs/hw/8800gt.md](docs/hw/8800gt.md) shows what the second card took,
+and [docs/hw/basics.md](docs/hw/basics.md) what all cards share. If you
+own a card and cannot do the work yourself, open an issue: a register
+dump and the BIOS image of your card already help.
 
-- Run `make test` before every commit.
-- When the generator, the backend or `hal32/ddi` change, also run `make
-  gen-check`, `make shader-hw-check` and `make ddi-check`.
-- When the core or the backend's hardware contract change, run `make
-  hw-test`, with the card on vfio-pci and the VM off.
-- The VM test programs and the check counts they show when all is well
-  are in `docs/testing.md`.
+## The documents
 
-## Documentation
+Good documents are part of a change. The rules are few:
 
-Update the docs in the same commit as the code. A newcomer with their
-own machines should be able to follow them. The full rules are in
-`docs/README.md` "Rules for writing", next to the map of the documents,
-and `make doc-check` checks every link and citation.
+- **Update the document in the same change** as the code it describes.
+- **Write a fact once**, in the place where a reader looks for it, and
+  link to it from elsewhere.
+- **Write what is true today**, in plain, short sentences. How
+  something was found belongs into the commit message.
+- **A new game result** goes into [GAMES.md](GAMES.md), and what a
+  developer needs to know about the game into
+  [docs/software.md](docs/software.md).
+- `make doc-check` (part of `make test`) finds broken links and
+  citations.
 
-### How the documents sound
+[docs/README.md](docs/README.md) is the map: a few pages for users, a
+few for developers, and the reference underneath.
 
-- **Talk to the reader.** Say "you", in short, plain sentences, and
-  start each document with a friendly sentence or two about what the
-  reader finds there.
-- **Give the reason, not the rule.** Say what happens, and keep a strong
-  word only where it really is the clearest one.
-- **One bold warning per section at most**, right where it applies.
-- **Say what was tested** ("tested with ...") instead of making a
-  blanket claim.
-- **No semicolons in prose**, and "license" is our spelling. Code and
-  command lines keep their own syntax, and third-party license texts
-  stay exactly as they are.
+## License
 
-### What goes where
-
-- **Each code folder** has a `README.md` (the current state, its files,
-  how to build, use and test it), a `design.md` where there is enough
-  material (the technical reference) and a `history.md` where useful.
-- **Facts live once**: hardware in `docs/hw/`, the Windows runtime in
-  `docs/ddi/`, applications in `docs/compat.md`, toolchain facts in
-  `docs/toolchain.md`, decisions in `docs/history.md`. User settings and
-  symptoms are in the root `README.md`, install steps in the kit's
-  install guide, each release in `RELEASE-NOTES.md`.
-- **Present facts only**, in the present tense. A date appears only as
-  evidence, with the method. Generic text names no machine: the
-  project's own machines are in `docs/reference-setup.md`.
-- **Open items live only in `docs/open-points.md`.** When you close one,
-  move its fact into the reference document and delete the item, in the
-  same commit.
-- **Citations.** Code comments cite documents by path, section number
-  and heading, so grep before you rename a file or a heading. Numbered
-  sections keep their numbers. `docs/history/` and `docs/hw/history.md`
-  are append-only.
-- **When a document and the code disagree**, the kind of document
-  decides. A reference from outside stays as it is, and working code
-  that contradicts it gets an erratum where we use the fact. Our
-  evidence records change when newer evidence arrives. For our own
-  design and contract documents it is case by case: fix a stale
-  document, fix a bug in the code, or examine something undocumented
-  that works and write it down as a finding (`docs/README.md` "When a
-  document and the code disagree").
-- **Other projects are not discussed.** They are named as a credit, as
-  the source of a fact or as something a setup needs, and RCAGENT, the
-  remote-control tool the test sessions use.
-
-## Commits and branches
-
-Keep commits small and name the part or track in the subject: `fifo:
-create IB-mode channel`, `disp: policy: ...`, `docs: ...`. Work happens
-on `main`, and larger restructurings on a short-lived branch merged
-back. Push only when the maintainer asks.
-
-## What stays out of the repository
-
-- **Bugs found in other projects' code or packages** go into `issues/`
-  (gitignored), one Markdown file per issue: title, link to the affected
-  repository or tracker, status (ready / draft), description,
-  reproduction, evidence. The maintainer files them. The finding itself
-  still goes into our docs like any other.
-- **Private matters** go into `journal.md` at the repository root
-  (gitignored), dated and with the file they concern: problems of a
-  contributor's own PCs that are not about the driver (a test PC's
-  restart hang, its USB drivers, BIOS resets, reinstalls), other devices
-  and projects, purchases and personal plans. A tracked document keeps
-  only what the driver needs, in neutral words ("the test PC", "an
-  external USB keyboard and mouse"): the BIOS settings that matter for
-  the driver, gate evidence, findings about the driver on that PC.
-
-## Licensing and provenance
-
-The project is under the MIT license. Code carried over from nouveau, Mesa, envytools or vmdisp9x
-keeps its notices (`drv16/FORKED.md`, `core/hw/nv50_defs.h`,
-`core/LICENSE.nouveau`). Headers
-that describe Microsoft interfaces are written from interface facts and
-checked mechanically against open references. No DDK text is copied
-(`hal32/ddi/SOURCES.md`, `drv16/ddi16/SOURCES.md`, `vxd/SOURCES.md`).
-The repository holds no NVIDIA firmware, no DDK headers and no Microsoft
-sample code.
+W98NV50 is under the MIT license, and your contribution is too. Code
+taken from nouveau, Mesa, envytools or vmdisp9x keeps its notices. The
+repository holds no NVIDIA firmware, no Microsoft DDK headers and no
+Microsoft sample code: interface headers are written from interface
+facts (`hal32/ddi/SOURCES.md`, `drv16/ddi16/SOURCES.md`,
+`vxd/SOURCES.md`).

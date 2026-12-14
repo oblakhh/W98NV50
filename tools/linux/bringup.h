@@ -35,5 +35,8 @@ int  bringup_sysmem_test(struct nv50_core *c);  /* M2MF through host memory; a p
  * `seconds` or `rounds_max` (0 = no limit) or the first failure. */
 int  bringup_stress(struct nv50_core *c, u32 seconds, u32 rounds_max, u32 seed, int faults);
 extern u64 bringup_stress_wraps;     /* pushbuffer wraps in the last run */
+/* Called after each progress report when set (nv50tool: the temperatures
+ * and a limit); non-zero ends the run as a failure. NULL by default. */
+extern int (*bringup_stress_watch)(struct nv50_core *c);
 
 #endif

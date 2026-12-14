@@ -8,7 +8,7 @@ engine's state and the texture layouts). nv50.drv compiles it as 16-bit
 code, nv50hal.dll and nv50gl.dll as 32-bit, nv50tool and the tests on
 Linux, so the same methods reach the card whoever sends them. It is
 freestanding: no OS layer and no C library. How channels and IB-mode
-submission work on the card is in `docs/architecture.md` section 2.4 and
+submission work on the card is in `docs/architecture.md` section 3 and
 `docs/hw/bringup.md`. The method names come from the generated
 `core/hw/nv50_{2d,3d,m2mf}.h` (`core/hw/README.md`).
 

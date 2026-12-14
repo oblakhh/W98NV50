@@ -9,7 +9,7 @@ be searched; numbers and layouts are interface facts, checked against:
 | --- | --- | --- |
 | RBIL | Ralf Brown's Interrupt List r61, `INTERRUP.F`, INT 20h "VMM - VxD SERVICES", table 01265 (`ref/rbil/`, fetched from www.cs.cmu.edu/~ralf/interrupt-list/) | VMM service numbers |
 | vmd | `ref/vmdisp9x/vmm.h` @ 767761d (MIT at repository level, but by its own header partly derived from DDK98's VMM.H) | reference only: service numbers, DDB layout and signature values, control message numbers, DIOC codes |
-| VM | the Win98 SE guest, nv50core.vxd's log (docs/hw/history.md 2026-11-01) | runtime confirmation |
+| VM | the Win98 SE guest, nv50core.vxd's log (docs/history/hardware-2026-12-13.md 2026-11-01) | runtime confirmation |
 
 | Item | RBIL | vmd | VM |
 | --- | --- | --- | --- |

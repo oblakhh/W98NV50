@@ -26,16 +26,16 @@ install/out/
 # VM state
 tools/vm/deploy/
 
-# scratch space: test output of tools/vm (OUT in vm.conf) and one-off scripts;
+# scratch space: test output of tools/vm (OUT in vm.conf) and one-off scripts
 # anything useful long-term moves to tools/
 tmp/
 
+# space for private notes on hardware and development environment that don't
+# belong into the public release, put your journal.md here
+private/
+
 # upstream bug reports collected for the owner to file (one .md per issue)
 issues/
-
-# the owner's private notes: the owner's own PCs and devices, their
-# problems that are not the driver's, personal plans (CONTRIBUTING.md)
-/journal.md
 
 # editor and OS noise
 *~

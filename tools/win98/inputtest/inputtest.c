@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * inputtest.exe - what a DirectInput game sees of injected input
- * (the rcagent repository's docs/design.md "rcinput.vxd", its input VxD).
+ * (the rcagent repository's docs/architecture.md "rcinput.vxd", its input VxD).
  *
  *   inputtest [seconds] [/kbd ex|nonex|off] [/mouse ex|nonex|off] [/log FILE]
  *

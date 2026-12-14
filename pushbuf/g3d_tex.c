@@ -21,7 +21,7 @@ typedef char g3d_wrap_numbers[(G3D_WRAP_REPEAT == NV_G80_TSC_WRAP_WRAP && G3D_WR
  * B8G8R8A8_UNORM); the bump formats are the HAL's: du and dv signed,
  * luminance unsigned, read in x, y and z by the fixed-function programs
  * (shader/frontend/design.md); B6G5R5's 5-bit du/dv read unsigned whatever the
- * type says on the G92 (docs/hw/history.md 2026-11-03), hence L6V5U5's 32-bit copy. DXT
+ * type says on the G92 (docs/history/hardware-2026-12-13.md 2026-11-03), hence L6V5U5's 32-bit copy. DXT
  * blocks are copied as 2 (DXT1) or 4 pixels of 4 bytes. */
 const struct g3d_tex_fmt g3d_tex_fmts[G3D_TF_COUNT] = {
     [G3D_TF_BGRA8]       = { G3D_TIC0(A8B8G8R8, UNORM, UNORM, UNORM, UNORM, B, G, R, A), 1, 4, RAW32 },

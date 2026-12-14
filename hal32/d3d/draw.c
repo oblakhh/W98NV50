@@ -18,6 +18,7 @@
 #include "d3d/d3d.h"
 #include "d3d/idx.h"
 #include "d3d/vtx.h"
+#include "d3d/zbias.h"
 #include "g3d.h"
 #include "msaa.h"
 #include "hw/nv50_3d.h"
@@ -601,7 +602,7 @@ static void bind_streams(const PROG *vp, const FVFINFO *v, const DWORD *stride, 
  * 2026-11-08 every upload re-emitted CB_DEF_SET and SET_PROGRAM_CB first,
  * and the draw still running read the next draw's constants: 3DMark2001's
  * Advanced Pixel Shader water (87 instructions, c0 read last) came out
- * multiplied by another draw's c0 in warp-sized blocks (docs/hw/history.md).
+ * multiplied by another draw's c0 in warp-sized blocks (docs/history/hardware-2026-12-13.md).
  *
  * Reads beyond a program's own constants: the backend's contract says
  * they return 0 (shader/backend/nv50/design.md section 1: the bound size's
@@ -726,6 +727,25 @@ static void fog_constants(const D3DCTX *c, float color[4], float param[4], float
     sel[2] = sel[3] = 0.0f;
 }
 
+/*
+ * The table-fog depth of XYZRHW vertices: z for an affine projection,
+ * else w = 1 / rhw (SDK "Eye-Relative vs. Z-based Depth"; Wine d3d9
+ * test_fog, ddraw7 test_table_fog_zw). A T&L context gets the projection
+ * by SETTRANSFORM, one whose vertices the runtime transforms only its w
+ * range by WINFO (d3dtest TF, 2026-11-13); tnl_constants decides again
+ * for untransformed vertices. A DX3 context (interface 0, execute
+ * buffers) always takes w: its games set no projection for their
+ * pre-transformed vertices and give FOGTABLESTART/END in eye units, for
+ * the hardware of their time that fogged by w (hal32/design.md 24 "Table
+ * fog of execute buffers", d3dtest L1).
+ */
+static BOOL rhw_fog_w(const D3DCTX *c)
+{
+    const D3DMATRIX *p = &c->proj;
+    if (c->dxif == 0) return TRUE;
+    return !(p->_14 == 0.0f && p->_24 == 0.0f && p->_34 == 0.0f && p->_44 == 1.0f && c->wnear == c->wfar);
+}
+
 /* the largest point size: D3DRS_POINTSIZE_MAX, at most the hardware's
  * (caps MaxPointSize) */
 static float point_max(const D3DCTX *c)
@@ -754,7 +774,6 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
     }
     float w = (float)(c->vw ? c->vw : rt->width), h = (float)(c->vh ? c->vh : rt->height);
     float x = (float)c->vx, y = (float)c->vy, fs = rsf(c, D3DRS_FOGSTART), fe = rsf(c, D3DRS_FOGEND);
-    const D3DMATRIX *p = &c->proj;
     /* upload_cb reads k[0, nvec) only (sh_nv50_build_user_cb) */
     ZeroMemory(k, nvec * sizeof k[0]);
     /* XYZRHW: screen -> clip (ffconst.h); D3D's pixel centres (pixel i
@@ -770,16 +789,8 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
         k[FFVS_C_FOG][1] = 1.0f / (fe - fs);
     }
     k[FFVS_C_FOG][2] = rsf(c, D3DRS_FOGDENSITY);
-    /* table fog of XYZRHW vertices: z for an affine projection, else w =
-     * 1 / rhw (SDK "Eye-Relative vs. Z-based Depth"; Wine d3d9 test_fog,
-     * ddraw7 test_table_fog_zw). A T&L context gets the projection by
-     * SETTRANSFORM, one whose vertices the runtime transforms only its w
-     * range by WINFO (d3dtest TF, 2026-11-13); tnl_constants decides
-     * again for untransformed vertices */
-    if (p->_14 == 0.0f && p->_24 == 0.0f && p->_34 == 0.0f && p->_44 == 1.0f && c->wnear == c->wfar)
-        k[FFVS_C_FOGSEL][0] = 1.0f;
-    else
-        k[FFVS_C_FOGSEL][1] = 1.0f;
+    if (rhw_fog_w(c)) k[FFVS_C_FOGSEL][1] = 1.0f;
+    else k[FFVS_C_FOGSEL][0] = 1.0f;
     k[FFVS_C_POINT][0] = rsf(c, D3DRS_POINTSIZE);
     k[FFVS_C_POINT][1] = rsf(c, D3DRS_POINTSIZE_MIN);
     k[FFVS_C_POINT][2] = point_max(c);
@@ -1041,31 +1052,21 @@ static void emit_rs(D3DCTX *c)
     {
         g3d_sample_mask(p, d3dhw_bound_ms_app() ? c->rs[D3DRS_MULTISAMPLEMASK] & 0xFFFF : 0xFFFF);
     }
-    /* D3DRS_ZBIAS (DX7/DX8, 0..16; larger is nearer) as a polygon
-     * offset toward the viewer, Wine's legacy depth bias: GL factor and
-     * units both -zbias (ffp_gl.c, WINED3D_LEGACY_DEPTH_BIAS). Our Z
-     * buffers are all Z32_FLOAT, whose GL unit is 2^(e - 23) for the
-     * primitive's largest depth in [2^e, 2^(e+1)): 2^-24 over [0.5, 1),
-     * where a perspective scene's depths mostly lie, i.e. a 24-bit
-     * buffer's unit. A 16-bit buffer's unit is 256 of those, so the
-     * units scale by 2^(24 - the bits the application asked for): one
-     * ZBIAS step is one step of the application's Z format, as on the
-     * hardware it was written for. The method takes GL's units on a
-     * Z32_FLOAT buffer: Mesa's nv50_state.c sends `offset_units * 2.0f`,
-     * which measured twice the offset (d3d8test's `ZBIAS` sweeps,
-     * 2026-11-13: 2 steps a unit at 0.5 and 0.9, D16 and D24S8;
-     * docs/hw/history.md). */
+    /* D3DRS_ZBIAS (DX5-DX8, 0..16; larger is nearer) as a polygon
+     * offset toward the viewer: n steps of the application's Z format,
+     * and a slope factor of -n on DX7 and DX8 contexts only (d3d/zbias.h
+     * has the values and the reasons, hal32/tests/test_zbias.c pins
+     * them). */
     {
         SURFREC *zb = d3dhw_bound_z();
-        DWORD bias = c->rs[D3DRS_ZBIAS] > 16 ? 16 : c->rs[D3DRS_ZBIAS];
-        BOOL on = zb && bias;
+        float factor = 0.0f, units = 0.0f;
+        BOOL on = zb && zbias_offset(c->rs[D3DRS_ZBIAS], zb->bpp, c->dxif, &factor, &units);
         pb_begin(p, S3D, NV50_3D_POLYGON_OFFSET_POINT_ENABLE, 3);
         pb_push(p, on);
         pb_push(p, on);
         pb_push(p, on);
         if (on) {
-            float units = -(float)bias * (zb->bpp == 16 ? 256.0f : 1.0f);
-            m1(NV50_3D_POLYGON_OFFSET_FACTOR, fui(-(float)bias));
+            m1(NV50_3D_POLYGON_OFFSET_FACTOR, fui(factor));
             m1(NV50_3D_POLYGON_OFFSET_UNITS, fui(units));
             m1(NV50_3D_POLYGON_OFFSET_CLAMP, fui(0.0f));
         }
@@ -1086,7 +1087,7 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
     BOOL rhw = (c->ff.decl & FF_DECL_XYZRHW) != 0;
     /* depth: XYZRHW z is the depth itself; clip-space z [0, 1] maps to
      * the viewport's MinZ..MaxZ (ZRANGE) */
-    float zs = rhw ? 1.0f : c->zmax - c->zmin, zt = rhw ? 0.0f : c->zmin;
+    float zs = rhw ? 1.0f : c->zmax - c->zmin, zt = rhw ? 0.0f : c->zmin, nudge;
     if (x + w > rt->width) w = rt->width > x ? rt->width - x : 0;
     if (y + h > rt->height) h = rt->height > y ? rt->height - y : 0;
     pb_space(p, 30);
@@ -1099,14 +1100,18 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
         st.d2_init = TRUE;
     }
     /* window = ndc * scale + translate: D3D's screen coordinates plus half
-     * a pixel (D3D's pixel centres are integers, the hardware's at .5) */
+     * a pixel (D3D's pixel centres are integers, the hardware's at .5).
+     * Pre-DX7 contexts get D3D_LEGACY_NUDGE less: a texel's edge on a
+     * pixel centre then samples the texel right of and below it
+     * (hal32/design.md 16 "The nudge of pre-DX7 contexts") */
+    nudge = c->dxif < 3 ? D3D_LEGACY_NUDGE : 0.0f;
     pb_begin(p, S3D, NV50_3D_VIEWPORT_SCALE_X(0), 3);
     pb_push(p, fui((float)w * 0.5f));
     pb_push(p, fui(-(float)h * 0.5f));
     pb_push(p, fui(zs));
     pb_begin(p, S3D, NV50_3D_VIEWPORT_TRANSLATE_X(0), 3);
-    pb_push(p, fui((float)x + (float)w * 0.5f + 0.5f));
-    pb_push(p, fui((float)y + (float)h * 0.5f + 0.5f));
+    pb_push(p, fui((float)x + (float)w * 0.5f + 0.5f - nudge));
+    pb_push(p, fui((float)y + (float)h * 0.5f + 0.5f - nudge));
     pb_push(p, fui(zt));
     pb_begin(p, S3D, NV50_3D_DEPTH_RANGE_NEAR(0), 2);
     pb_push(p, fui(rhw ? 0.0f : c->zmin));
@@ -1513,7 +1518,9 @@ again:
     if (ff_fog_mode(&c->ff) != FFPS_FOG_NONE && !c->fog_draws++)
         hal_log("3D: ctx %lu (interface %lu): first draw with fog: FOGTABLEMODE %lu, FOGVERTEXMODE %lu, %s vertices, "
                 "the pixel stage's fog %lu, colour %06lx, start %ld end %ld density %ld (/1000)", c->id, c->dxif,
-                c->rs[D3DRS_FOGTABLEMODE], c->rs[D3DRS_FOGVERTEXMODE], (c->ff.decl & FF_DECL_XYZRHW) ? "XYZRHW" : "untransformed",
+                c->rs[D3DRS_FOGTABLEMODE], c->rs[D3DRS_FOGVERTEXMODE],
+                !(c->ff.decl & FF_DECL_XYZRHW) ? "untransformed" : ff_fog_mode(&c->ff) < FFPS_FOG_LINEAR ? "XYZRHW"
+                : rhw_fog_w(c) ? "XYZRHW (table fog by w)" : "XYZRHW (table fog by z)",
                 ff_fog_mode(&c->ff), c->rs[D3DRS_FOGCOLOR] & 0xFFFFFFul, (LONG)(rsf(c, D3DRS_FOGSTART) * 1000.0f),
                 (LONG)(rsf(c, D3DRS_FOGEND) * 1000.0f), (LONG)(rsf(c, D3DRS_FOGDENSITY) * 1000.0f));
     vp = uvp ? uvp : get_prog_t(0, &vk, sizeof vk);

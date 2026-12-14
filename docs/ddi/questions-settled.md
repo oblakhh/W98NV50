@@ -132,7 +132,7 @@ bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
     the `WIN95` one ([headers.md](headers.md)).
 21. **Lock of buffers.** Open, after 19: are `DDLOCK_DISCARDCONTENTS` /
     `DDLOCK_NOOVERWRITE` passed through on 9x for DX8 buffer locks (the
-    renaming scheme of [docs/design.md](../design.md) depends on it)?
+    renaming scheme of [docs/architecture.md](../architecture.md) depends on it)?
 
 ## Formats and caps
 
@@ -192,7 +192,7 @@ refreshes shader constants (runtime.md section 6).
     tokens stripped? Is `GETD3DCAPS9` needed? Settles with a d3d9 build
     of a d3d8test scene (docs/history/plans/phase6-plan.md P6). Whether
     Max Payne 2 calls d3d8.dll or d3d9.dll is not recorded
-    ([docs/compat.md](../compat.md)).
+    ([docs/software.md](../software.md)).
 29. **PresentationIntervals.** Settled (2026-11-15): d3d8 keys on
     `DDCAPS2_FLIPINTERVAL` and `DDCAPS2_FLIPNOVSYNC` in the driver's
     D3DCAPS8.Caps2 (runtime.md section 4); the HAL sets them.
@@ -211,13 +211,14 @@ refreshes shader constants (runtime.md section 6).
     wrote, with no stale text and without mini-VDD callbacks
     (`docs/hw/display.md` "Release and DOS boxes"). The mini-VDD's calls
     as they arrive are in runtime.md section 13.
-34. **Windows on a real PC** (INSTALL.md sections 8 and 10).
+34. **Windows on a real PC** (`INSTALL.md` section 8, `TROUBLESHOOTING.md`).
     Narrowed (2026-12-03): the VxD loads and logs while vga.drv runs in
     the reference VM, after Windows was switched to 16 colours (runtime.md
     section 12). On the test PC port 0xE9 reads 0xFF, so the automatic
     `LogTo` keeps nv50.drv's lines in the ring (the VxD's `log:` line,
     2026-12-08). Open: the VxD under vga.drv on a PC, whether the
-    real-mode REGEDIT import of `vgamode.reg` works.
+    real-mode REGEDIT import of `vgamode.reg` works, and whether "Init
+    Display First: PEG" switches the onboard graphics off by itself.
 35. **NVIDIA's own driver as the reference for fog.** Open: whether it
     interpolates the fog z linearly on the screen or perspective-correctly
     under varying rhw (W98NV50 does the latter;

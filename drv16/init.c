@@ -47,7 +47,7 @@ WORD    wPalettized = 0;    /* Non-zero if palettized. */
 WORD    wFreqMin    = 0;    /* Frame refresh rate (Hz) */
 WORD    wFreqMax    = 0;
 WORD    wNativeDisplay = 1; /* SYSTEM.INI [display] NativeDisplay: 0 forces the VBE path (M7) */
-WORD    wReleasePolicy = NV50_PARK_LEAVE;       /* DisplayRelease: 1 full, 2 leave (default: the VBIOS takes the running channel itself, docs/hw/history.md 2026-11-08), 3 fini */
+WORD    wReleasePolicy = NV50_PARK_LEAVE;       /* DisplayRelease: 1 full, 2 leave (default: the VBIOS takes the running channel itself, docs/history/hardware-2026-12-13.md 2026-11-08), 3 fini */
 WORD    wStartTest     = 0; /* SYSTEM.INI [display] StartTest, a test switch: 1 DriverInit fails, 2 Enable fails, 3 GET_INFO's API version counts as another */
 /* The display policy the native sets apply (API 9, docs/display-policy.md;
  * settings_get): the primary port with two screens, the second screen
@@ -123,7 +123,7 @@ void ReadDisplayConfig( void )
     wNativeDisplay = GetPrivateProfileInt( "display", "NativeDisplay", 1, "system.ini" );
     wReleasePolicy = GetPrivateProfileInt( "display", "DisplayRelease", NV50_PARK_LEAVE, "system.ini" );
     /* out of range: the default, never FULL (our deactivation before the
-     * VBIOS's INT 10h left the output dark at shutdown, docs/hw/history.md 2026-11-08) */
+     * VBIOS's INT 10h left the output dark at shutdown, docs/history/hardware-2026-12-13.md 2026-11-08) */
     if( wReleasePolicy < NV50_PARK_FULL || wReleasePolicy > NV50_PARK_FINI ) wReleasePolicy = NV50_PARK_LEAVE;
     /* the screens' policy (primary, second screen, scaling) is the driver's
      * settings (the tab, nvset: settings_get); API 9 dropped SYSTEM.INI's

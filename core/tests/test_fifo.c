@@ -9,7 +9,8 @@
 #include "testcore.h"
 #include "hw/nv50_defs.h"
 #include "nv50_classes.h"
-#include "gr_ctxprog.h"
+#include "gr_ctxprog_nv92_tpc8.h"
+#include "gr_ctxprog_nv92_tpc7.h"
 
 static struct nv50_core core;
 
@@ -111,9 +112,9 @@ static void test_channel(void)
     /* fifo init left PFIFO enabled and the channel table clear */
     CHECK_EQ(fake_reg(NV_PFIFO_INTR_EN), 0xbfffffff);
     CHECK_EQ(fake_reg(NV_PFIFO_CACHES), 1);
-    /* gr init: ctxprog uploaded word by word (gr_ctxprog.h) */
-    CHECK_EQ(fake_reg_writes(NV_PGRAPH_CTXCTL_DATA), NV92_CTXPROG_LEN);
-    CHECK_EQ(fake_reg(NV_PGRAPH_CTXCTL_DATA), nv92_ctxprog[NV92_CTXPROG_LEN - 1]);
+    /* gr init: ctxprog uploaded word by word (gr_ctxprog_nv92_tpc8.h) */
+    CHECK_EQ(fake_reg_writes(NV_PGRAPH_CTXCTL_DATA), NV92_TPC8_CTXPROG_LEN);
+    CHECK_EQ(fake_reg(NV_PGRAPH_CTXCTL_DATA), nv92_tpc8_ctxprog[NV92_TPC8_CTXPROG_LEN - 1]);
 
     memset(&in, 0, sizeof in);
     in.client_type = NV50_CLIENT_TOOL;
@@ -221,12 +222,12 @@ static void test_channel(void)
     CHECK_EQ(ramht_found, 6);
 
     /* PGRAPH context: allocation and engine block (docs/hw/ctxprog.md) */
-    CHECK_EQ(ch->grctx.size, NV92_CTXVALS_ALLOC_SIZE);
+    CHECK_EQ(ch->grctx.size, NV92_TPC8_CTXVALS_ALLOC_SIZE);
     CHECK_EQ(ch->grctx.addr & 0xfff, 0);
-    CHECK_EQ(vram32(ch->grctx.addr + nv92_ctxvals[0].off), nv92_ctxvals[0].val);
-    CHECK_EQ(vram32(ch->grctx.addr + nv92_ctxvals[NV92_CTXVALS_COUNT - 1].off),
-             nv92_ctxvals[NV92_CTXVALS_COUNT - 1].val);
-    CHECK_EQ(vram32(ch->grctx.addr + 4), 0x400828 == nv92_ctxvals_word(4) ? 0x400828 : nv92_ctxvals_word(4));
+    CHECK_EQ(vram32(ch->grctx.addr + nv92_tpc8_ctxvals[0].off), nv92_tpc8_ctxvals[0].val);
+    CHECK_EQ(vram32(ch->grctx.addr + nv92_tpc8_ctxvals[NV92_TPC8_CTXVALS_COUNT - 1].off),
+             nv92_tpc8_ctxvals[NV92_TPC8_CTXVALS_COUNT - 1].val);
+    CHECK_EQ(vram32(ch->grctx.addr + 4), 0x400828 == nv92_tpc8_ctxvals_word(4) ? 0x400828 : nv92_tpc8_ctxvals_word(4));
     CHECK_EQ(vram32(ch->eng.addr + 0x20), 0x00190000);
     CHECK_EQ(vram32(ch->eng.addr + 0x24), (u32)(ch->grctx.addr + 0x67000 - 1));
     CHECK_EQ(vram32(ch->eng.addr + 0x28), (u32)ch->grctx.addr);
@@ -373,11 +374,52 @@ static void test_destroy_bound(void)
     nv50_core_close(&core);
 }
 
+/* The GeForce 8800 GT's unit mask (0x1540 = f30f007f, TPC 7 fused off,
+ * BOOT0 092880a2): PGRAPH takes the program generated for it, and a
+ * channel's context is its image (docs/hw/ctxprog.md "The programs and
+ * how one is chosen"). */
+static void test_units_tpc7(void)
+{
+    struct fake_cfg cfg;
+    struct nv50_chan_create_in in;
+    struct nv50_chan_create_out out;
+    struct nv50_chan *ch;
+    u32 i, bad = 0;
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.boot0 = 0x092880a2;
+    cfg.units = 0xf30f007f;
+    cfg.irq = 1;
+    CHECK(test_bringup(&core, &cfg, 4) == NV50_OK);
+    CHECK(core.gr_ready);
+    CHECK_EQ(core.units, 0xf30f007f);
+    CHECK_EQ(fake_reg_writes(NV_PGRAPH_CTXCTL_DATA), NV92_TPC7_CTXPROG_LEN);
+    CHECK_EQ(fake_reg(NV_PGRAPH_CTXCTL_DATA), nv92_tpc7_ctxprog[NV92_TPC7_CTXPROG_LEN - 1]);
+    CHECK_EQ(core.grctx_size, NV92_TPC7_CTXVALS_SIZE);
+    /* the TPC traps of the seven TPCs there are, none for TPC 7 */
+    for (i = 0; i < 8; i++)
+        CHECK_EQ(fake_reg_writes(NV_PGRAPH_TPC_TEX_TRAP(i)), i < 7 ? 1u : 0u);
+
+    memset(&in, 0, sizeof in);
+    in.client_type = NV50_CLIENT_TOOL;
+    in.pb_size = 0x10000;
+    in.ib_entries = 256;
+    CHECK(nv50_chan_create(&core, &in, 0, &out) == NV50_OK);
+    ch = &core.chans[out.chan];
+    CHECK_EQ(ch->grctx.size, NV92_TPC7_CTXVALS_ALLOC_SIZE);
+    for (i = 0; i < NV92_TPC7_CTXVALS_COUNT; i++)
+        if (vram32(ch->grctx.addr + nv92_tpc7_ctxvals[i].off) != nv92_tpc7_ctxvals[i].val) bad++;
+    CHECK_EQ(bad, 0);
+    CHECK_EQ(vram32(ch->eng.addr + 0x24), (u32)(ch->grctx.addr + NV92_TPC7_CTXVALS_ALLOC_SIZE - 1));
+    CHECK(nv50_chan_destroy(&core, out.chan) == NV50_OK);
+    nv50_core_close(&core);
+}
+
 static void test_refuse_units(void)
 {
     struct fake_cfg cfg;
     memset(&cfg, 0, sizeof cfg);
-    cfg.units = 0x030f007f;   /* a G92 with 7 TPs: different ctxprog */
+    cfg.units = 0x0307007f;   /* a G92 with 7 TPs and 3 partitions: no committed ctxprog */
     cfg.irq = 1;
     CHECK(test_bringup(&core, &cfg, 3) == NV50_OK);
     CHECK(nv50_gr_init(&core) == NV50_ERR_HW);
@@ -406,7 +448,7 @@ static void test_refuse_units(void)
 
     /* --force: init goes on up to PGRAPH, which still refuses */
     cfg.boot0 = 0;
-    cfg.units = 0x030f007f;
+    cfg.units = 0x0307007f;
     fake_configure(&cfg);
     CHECK(nv50_core_open(&core) == NV50_OK);
     core.force_init = NV_TRUE;
@@ -565,6 +607,7 @@ int main(void)
     test_destroy_bound();
     CHECK_EQ(fake_lock_depth(), 0);
     test_intr();
+    test_units_tpc7();
     test_refuse_units();
     test_handover();
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }

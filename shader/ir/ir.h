@@ -2,7 +2,7 @@
 /*
  * ir.h - the vec4 intermediate form shared by every front end (D3D
  * bytecode, fixed-function generators), the CPU interpreter and the NV50
- * backend (docs/design.md, "Shader pipeline", stage 2).
+ * backend (docs/architecture.md section 4.3, stage 2).
  *
  * The full contract - register files, evaluation order of modifiers, the
  * exact semantics of every opcode, and what the front end has already

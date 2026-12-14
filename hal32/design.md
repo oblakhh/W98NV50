@@ -286,7 +286,7 @@ fact for the loud line, the takeover and the fault handler.
 **Cost.** An uncontended acquire and release (GetCurrentThreadId, a
 locked compare-exchange, a store, the release) takes 15.4 ns
 (`docs/ddi/runtime.md` section 10 has the measurement). 3DMark2001 SE's
-score with the lock on and off agrees within 0.05 % (`docs/compat.md`
+score with the lock on and off agrees within 0.05 % (`docs/software.md`
 "3DMark2001 SE" Scores, the 2026-11-14 rows). The profile shows lock
 waits as `PW_HALLOCK`.
 
@@ -499,7 +499,7 @@ default.
   `DDLOCK_DONOTWAIT` early return).
 - **Two budgets** (`surface.c`). `vid_used` counts the application's
   surfaces against `vid_total()`: the Windows-facing VRAM total (capped at
-  256 MB, `docs/design.md`) less the window the primary lives in
+  256 MB, `docs/architecture.md`) less the window the primary lives in
   (`fbWindow`: 31 MB from the native base, 16 MB on the VBE path).
   GetAvailableVidMem has no heaps to
   look at and asks GetDriverInfo (`GUID_MiscellaneousCallbacks`,
@@ -692,7 +692,7 @@ the animation freezes and jumps, 4-8 starts a second. So every Direct3D
 Flip under latest wins first waits for the GPU work of the Flip
 `FLIP_LEAD` = 2 flips before it (`flip_lead`, `nv50_flip_lead`): at most
 two frames ahead, the GPU always fed, every wait at most two frames
-(measured on 3DMark2001's fill-rate tests: `docs/compat.md` "Vsync off:
+(measured on 3DMark2001's fill-rate tests: `docs/software.md` "Vsync off:
 the stutter in the fill-rate tests"). The profile shows the waits as `flip_lead`, the flip log as
 `held to 2 frames ahead of the GPU`. A hang at Flip names `PW_FLIP_LEAD`'s
 wait in its `fence not reached` line.
@@ -843,7 +843,7 @@ a DirectDraw game sets its ramp on its new primary again.
   count moved since it last agreed with the memory drops its draws and
   takes the memory before the next draw or resolve (`d3d/shadow.c`
   `gdi_check`, `d3d8test exit`). The case that needs it, the UT2003
-  demo's exit, is in `docs/compat.md` "Unreal Tournament 2003 demo
+  demo's exit, is in `docs/software.md` "Unreal Tournament 2003 demo
   (v2206)". The GDI drawing the count does not see is in
   `docs/open-points.md`, "DirectDraw and Direct3D".
 - A shadow that does not fit the GPU budget is refused (logged), and the
@@ -860,11 +860,30 @@ a DirectDraw game sets its ramp on its new primary again.
   asked for. Stencil follows the render states when the Z buffer has it,
   one-sided only (DX7 has no two-sided stencil).
 - **ZBIAS** (DX5-DX8, D3DPRASTERCAPS_ZBIAS) is a polygon offset toward the
-  viewer: factor -n, units -n steps of the Z format the application asked
-  for (2^-16 on a 16-bit buffer, 2^-24 on a 32-bit one, while the buffers are
-  all Z32_FLOAT, whose unit is 2^-24 over [0.5, 1)), Wine's legacy depth
-  bias (`draw.c emit_rs`, measured on the card, 2026-11-13,
-  `docs/hw/3d.md`).
+  viewer: units of -n steps of the Z format the application asked for
+  (2^-16 on a 16-bit buffer, 2^-24 on a 32-bit one, while the buffers are
+  all Z32_FLOAT, whose unit is 2^-24 over [0.5, 1)) on every interface,
+  and a slope factor that depends on the interface (`d3d/zbias.h`, sent
+  by `draw.c emit_rs`, the units measured on the card, 2026-11-13,
+  `docs/hw/3d.md`):
+  - DX7 and DX8 contexts (interface 3 and 4) get factor -n, Wine's
+    legacy depth bias (`ref/wine/dlls/wined3d/ffp_gl.c`). The DX7 and
+    DX8 games of `docs/software.md` and 3DMark2001 SE ran with it from
+    2026-11-13 on, and it stays for them. 3DMark2001 SE's Lobby draws
+    its bullet holes alike with factor 0, so no game on record is known
+    to need the term either (`docs/software.md` "3DMark2001 SE").
+  - Pre-DX7 contexts (interface 0 to 2) get factor 0. On a surface seen
+    at a grazing angle the factor's term is many times the units, and
+    Motorhead's shadow on the road, ZBIAS 16 through IDirect3DDevice2,
+    came in front of its car (`docs/software.md` "Motorhead"). These
+    contexts mostly draw on 16-bit Z (the device description below),
+    where one step is 2^-16, 128 times the 2 x 2^-24 within which drawn
+    depths lie of their plane (`docs/hw/3d.md` "Depth and stencil").
+  The decision and its reasons are in `docs/history.md` (2026-12-13).
+  `hal32/tests/test_zbias.c` pins the values on every interface.
+  d3dtest draws a shadow with ZBIAS 16 on a steep ground under a nearer
+  object: through DX6 and DX5 the object stays whole, through DX7 the
+  shadow covers it.
 - **Most Z buffers cannot be locked** (`DDERR_CANTLOCKSURFACE`, logged):
   24/32-bit, stencil and multisampled ones. A 16-bit one can, because
   games read depth (Motorhead reads the depth at its lights every frame
@@ -912,7 +931,7 @@ a DirectDraw game sets its ramp on its new primary again.
 - **Measured**: the lock's durations per path, the engine throughputs
   behind them and the facts that rule out the other ways are in
   `docs/hw/3d.md` "The 16-bit Z buffer lock" and "Bandwidth and engine
-  throughput", and Motorhead's frame rates are in `docs/compat.md` "Motorhead".
+  throughput", and Motorhead's frame rates are in `docs/software.md` "Motorhead".
 - A multisampled companion (section 15) is neither resolved nor uploaded.
 
 ## 15. Multisampling
@@ -1070,7 +1089,8 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   viewport, the vertex streams and the primitive. The pushbuffer is kicked at
   the end of the DrawPrimitives2 call or when the vertex ring wraps.
   The first draw with Direct3D's fog on is logged once per context (the
-  table and vertex modes, colour, start, end, density), and
+  table and vertex modes, colour, start, end, density, and whether
+  table fog of XYZRHW vertices goes by z or w), and
   ContextDestroy's line counts the draws with fog: whether a game asks
   for fog at all is read there.
 - **Pixel centres.** D3D's half-pixel offset is in the viewport
@@ -1085,6 +1105,44 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   screen's edges").
   `PIXEL_CENTER_INTEGER` only changes the fragment position input, not
   where pixels are sampled.
+- **The nudge of pre-DX7 contexts.** Contexts of interfaces 0 to 2 get
+  their geometry 1/128 pixel further up and left (`D3D_LEGACY_NUDGE`,
+  `emit_viewport`). A game that draws a texture 1:1 with its corners on
+  pixel centres puts every pixel centre on a texel's corner, where D3D's
+  arithmetic takes the texel right of and below it. The card's
+  interpolated coordinate lands a hair under the integer and takes the
+  texel before it (`docs/hw/3d.md` "Rasterisation and interpolation"),
+  so the Shadows of the Empire demo's font lost a column or a row in
+  most glyphs (`docs/software.md`). With the nudge every such pixel centre
+  lies inside its texel. The nudge is two steps of the card's 1/256
+  sub-pixel grid and leaves the coverage of edges along rows and columns
+  through pixel centres as the top-left rule has it. Its price is the
+  fill rule on other edges that pass within 1/128 pixel of a pixel
+  centre: a slanted edge through pixel centres gains or loses those
+  pixels, and a minified NEAREST sample moves by 1/128 of a pixel's
+  texels. Measured with the nudge on a DX7 and DX8 context for the
+  experiment: d3dtest's exact fill-rule scene draws 16 of 3150 pixels
+  it should not, 18 scenes differ from the RGB device in 1 to 5
+  pixels, and d3d8test's 4096x4096 texture sampled at every 64th
+  texel's centre gives the next texel (the test PC, the 8800 GT,
+  2026-12-13). Every triangle of a context moves alike, so shared
+  edges stay without cracks and without pixels drawn twice. That is
+  why the nudge is one value for a whole context, in the viewport, and
+  not a texture-coordinate offset or a value that follows the filter. A bilinear sample
+  at 1:1 moves 1/128 of a texel, its weights by at most 2/256. Wine's
+  OpenGL path used the same offset for every draw before it measured
+  one per GPU (`ref/wine` `adapter_gl.c`
+  `wined3d_adapter_find_fill_offset`, -1/64 in units of half a pixel).
+  DX7 and DX8 contexts draw without it: there the exact fill rule is
+  what d3dtest's and d3d8test's scenes back, and no game of
+  `docs/software.md` is known to draw 1:1 with NEAREST and its texel
+  corners on pixel centres through these interfaces. A game that does
+  shows lost or doubled columns and rows in its text. The nudge then
+  goes to every context, with the 20 checks above changed to what the
+  nudge draws and the "texel corners on pixel centres" scene added for
+  DX7 and DX8. Backed
+  by `d3dtest legacy`'s "texel corners on pixel centres" scenes on all
+  three interfaces, at rhw 1 and 0.0001.
 - **Faces.** With `SCREEN_Y_CONTROL` 0 window y is D3D's y, and
   `FRONT_FACE` CW selects D3D's front faces: D3DCULL_CCW culls back
   faces, D3DCULL_CW front faces.
@@ -1491,7 +1549,11 @@ runtime passes such an application's DX5/DX6 render states through, so
   than their default: ANTIALIAS, WRAPU/V, LINEPATTERN, ROP2, PLANEMASK,
   STIPPLEDALPHA, STIPPLEENABLE, EDGEANTIALIAS. D3DRS_WRAP0-7 and its DX5
   form WRAPU/V are not emulated (`shader/frontend/design.md` section 8).
-- COLORKEYENABLE goes the DX7 way (below), and so does ZBIAS (section 14).
+- COLORKEYENABLE goes the DX7 way (below). ZBIAS has the DX7 units and
+  no slope factor (section 14).
+- Their geometry sits 1/128 pixel further up and left than a DX7
+  context's, the execute buffers' (interface 0) too (section 16, "The
+  nudge of pre-DX7 contexts").
 
 ### Execute buffers
 
@@ -1513,7 +1575,7 @@ runtime's (`docs/ddi/runtime.md` section 7):
   the next instruction. An offset counted from `dwCommandOffset` makes
   the runtime fail the Execute (it returned 1, nothing drawn). The
   Shadows of the Empire demo, whose buffers start at offsets up to 16660,
-  ended at Play so (`docs/compat.md` "Star Wars: Shadows of the Empire
+  ended at Play so (`docs/software.md` "Star Wars: Shadows of the Empire
   demo").
 - **EXIT (11)** ends the walk, and what follows it is not drawn (as in
   the DDK's Permedia3 sample driver, quoted in vmhal9x's
@@ -1523,10 +1585,23 @@ runtime's (`docs/ddi/runtime.md` section 7):
   (`lpdwRStates`, states below 256), as the DDK asks for execute buffers
   only. States from 256 on (D3DSTATE_OVERRIDE_BIAS overrides) are
   ignored.
+- **Table fog of execute buffers** takes w = 1 / rhw, whatever the
+  projection (`draw.c` `rhw_fog_w`). A DX3 game that transforms its
+  vertices itself sets no projection, so the context keeps the identity
+  and the w range 1 .. 1, which in a later context means z fog. Such a
+  game gives FOGTABLESTART and FOGTABLEEND in units of view depth, for
+  the hardware of its time, which fogged by w. Shadows of the Empire's
+  Echo Base asks for LINEAR 16 .. 165, and fogged by z (0 to 1) it
+  showed no fog at all (`docs/software.md` "Star Wars: Shadows of the
+  Empire"). DX5 and DX6 contexts keep the z rule without a projection
+  (`d3dtest legacy` L2/L3 table fog lines).
 - Tested by `d3dtest legacy` L1: buffers with PROCESSVERTICES between
   the states and the triangles, one with a triangle after its EXIT, and
   the Z buffer of the device description's deepest depth cleared through
-  a write-only Lock (2026-12-06).
+  a write-only Lock (2026-12-06). L1's table fog lines (also in `d3dtest
+  fog`) draw LINEAR, EXP and EXP2 and the game's values through one
+  execute buffer without a projection, fogged by w (the test PC, the GTS
+  250, 2026-12-14).
 
 ### Dither
 
@@ -1660,8 +1735,7 @@ covered by the regression runs (`ddtest`, `d3dtest`, `d3d8test`,
   comparing the bytes costs as much as copying them. Getting there needs
   the D3DBuffer (DDHAL_DDEXEBUFCALLBACKS) callbacks, with the HAL owning
   the buffers' memory and seeing every lock with its DISCARD/NOOVERWRITE
-  flags (`docs/ddi/questions-settled.md` 19 and 21, `docs/design.md`
-  "Vertex and index buffers"): a DDI change to be traced in the VM first.
+  flags (`docs/ddi/questions-settled.md` 19 and 21, `hal32/design.md` section 17): a DDI change to be traced in the VM first.
   Inside one call the copies are reused (section 26).
 - **The REF_CNT at the end of every kick** (`blt.c submit`, `pb_ref`).
   The puller waits for the engine to go idle before it sets the counter,

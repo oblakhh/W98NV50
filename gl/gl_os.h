@@ -116,6 +116,10 @@ struct gl_os {
     /* transparency antialiasing's variant (gl32: TaaVariant, read at load;
      * core/msaa.h NV50_TAA_VARIANT_*): 0 the default, the sharpened alpha */
     u32   taa_variant;
+    /* the card's PCI vendor and device ID (gl32: GET_INFO pci_id), for
+     * GL_RENDERER's board name (api.h NV50_BOARD_NAME): 0, the GeForce
+     * GTS 250 */
+    u32   pci_id;
 };
 
 #endif /* NV50_GL_OS_H */

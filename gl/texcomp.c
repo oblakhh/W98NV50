@@ -27,7 +27,7 @@
  *   the extension), imageSize ceil(w / 4) ceil(h / 4) blocks of 8 or 16
  *   bytes (else GL_INVALID_VALUE: the appendix's size; Unreal Tournament
  *   436 and Deus Ex pass w * h / 2 for DXT1, which is right while both
- *   sides are 4 or more, docs/compat.md); the blocks copied raw into the
+ *   sides are 4 or more, docs/software.md); the blocks copied raw into the
  *   level (tex.c gl_tex_put_blocks), no pixel store applying;
  * - glCompressedTexSubImage2D: the level defined with that very format
  *   (GL_INVALID_OPERATION), inside it (GL_INVALID_VALUE), at block offsets

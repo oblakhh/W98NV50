@@ -33,6 +33,7 @@ static enum os_log_level log_level = OS_LOG_WARN;
 static struct { u32 off, mask; } sticky[STICKY_MAX];
 static int pmc_disp_follow;     /* fake_pmc_disp_follow */
 static int disp_ack_idles;      /* fake_disp_ack_idles */
+static int ptherm_follow;       /* fake_ptherm_follow */
 
 /* fake_log_count: every line since the last clear, NUL-separated */
 static char *logbuf;
@@ -165,8 +166,13 @@ static void bar0_write(u32 off, u32 v)
     if (off == 0x610020 || off == 0x610024) v = bar0[off / 4] & ~v;
     /* PDISPLAY core channel control: disabling the channel (bits 1:0 off)
      * ends its busy state (bit 31), as the card does (0x49000008 after a
-     * deactivation, docs/hw/history.md 2026-11-08) */
+     * deactivation, docs/history/hardware-2026-12-13.md 2026-11-08) */
     if (off == 0x610200 && !(v & 3)) v &= ~0x80000000u;
+    /* PTHERM_INPUT (0xe1f4): the 8800 GT's thermal divider follows input 1
+     * after its polarity, STATE_1 (bit 5) XOR NEG_1 (bit 4), while 0x20004
+     * enables the input (docs/hw/8800gt.md "The halved core clock") */
+    if (off == 0xe1f4 && ptherm_follow)
+        bar0[0x20048 / 4] = ((bar0[0x20004 / 4] & 2) && (((v >> 5) ^ (v >> 4)) & 1)) ? 0x00011800u : 0x000000ffu;
     /* PDISPLAY cursor PIO channel control (0x610270, chid 7): the state
      * field 17:16 follows the enable, as nv50_disp_pioc_init/fini wait for
      * it (0x2000 -> state 0, 1 -> state 1, bit 0 off -> state 0) */
@@ -236,7 +242,7 @@ void os_wr08(const struct os_bar_map *m, u32 off, u8 v)
         u32 w = bar0[(off & ~3u) / 4];
         /* The GTS 250's VGA CRTC mirror takes whole dwords: a byte write
          * leaves the other three bytes at whatever else was on the bus
-         * (docs/hw/history.md 2026-11-02). Junk here, so code that writes
+         * (docs/history/hardware-2026-12-13.md 2026-11-02). Junk here, so code that writes
          * a byte there fails its test. */
         if (off >= 0x619400u && off < 0x619500u) w = 0x38073807u;
         w &= ~(0xffu << ((off & 3) * 8));
@@ -271,6 +277,7 @@ int os_device_open(void)
     memset(sticky, 0, sizeof sticky);
     pmc_disp_follow = 0;
     disp_ack_idles = 0;
+    ptherm_follow = 0;
     log_len = 0;
     if (bar0) {
         u32 i;
@@ -325,6 +332,7 @@ void fake_reg_sticky(u32 off, u32 mask)
 
 void fake_pmc_disp_follow(int on) { pmc_disp_follow = on; }
 void fake_disp_ack_idles(int on) { disp_ack_idles = on; }
+void fake_ptherm_follow(int on) { ptherm_follow = on; }
 
 void fake_log_clear(void) { log_len = 0; }
 

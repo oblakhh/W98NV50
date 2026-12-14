@@ -78,5 +78,10 @@ void fake_pmc_disp_follow(int on);
  * channel's busy state (0x610200 bit 31), as an engine that moves on after
  * a lost request's ack would. Off by default. */
 void fake_disp_ack_idles(int on);
+/* A write to PTHERM_INPUT (0xe1f4) sets FSRM_STATUS (0x20048) as the
+ * GeForce 8800 GT's divider: 00011800 while 0x20004 enables input 1 and
+ * STATE_1 (bit 5) differs from NEG_1 (bit 4), 000000ff otherwise. A test
+ * sets the line's level in STATE_1. Off by default. */
+void fake_ptherm_follow(int on);
 
 #endif

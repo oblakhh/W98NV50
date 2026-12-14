@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Self-tests for tools/gen/doccheck.py: a small tree in a temporary
 directory with one good and one faulty case of every kind of citation
-the checker knows, the wording counts on a known text, and the census
+the checker knows, and the census
 on two commits of a temporary git repository (skipped without git)."""
 import io
 import os
@@ -75,7 +75,7 @@ def tree(files):
 def errors_of(files):
     root = tree(files)
     try:
-        errs, _ = doccheck.check(doccheck.Tree(root))
+        errs = doccheck.check(doccheck.Tree(root))
         return errs
     finally:
         shutil.rmtree(root)
@@ -123,46 +123,6 @@ case("the archive as a source", {"docs/history/old.md": "# Old\n\nSee `docs/noth
 # anchors a Git host renders
 expect(doccheck.slug("5.14 Seeing the screen") == "514-seeing-the-screen", "slug of a numbered heading")
 expect(doccheck.slug("`make test`: what it runs") == "make-test-what-it-runs", "slug with a code span")
-
-# wording counts
-root = tree({"docs/a.md": "# A; b\n\nOne; two; `x; y`, `a wrapped\nspan; so far`.\n\n```\nthree;\n```\n\nIt no longer runs, as before. "
-                          "It first runs `x`, says \"as before\". The nvagent, "
-                          "(the owner, 2026-11-30), the owner's pid.\n\n| a | " + "word " * 101 + "|\n"})
-try:
-    res = doccheck.stats(doccheck.Tree(root))
-    a = res["docs/a.md"]
-    expect(a.get("semicolons") == 2, f"semicolons in prose: {a}")
-    expect(a.get("narrative") == 2, f"narrative phrases: {a}")
-    expect(a.get("former") == 1, f"former names: {a}")
-    expect(a.get("owner") == 1, f"the owner as a person: {a}")
-    expect(a.get("cells") == 1, f"long cells: {a}")
-    expect("docs/hw/history.md" not in res, "the archive is not counted")
-finally:
-    shutil.rmtree(root)
-
-# strong words and openings
-root = tree({"docs/b.md": "# B\n\nHere you find b. It never runs.\n\nIt must `never` stop, says \"always\". Never.\n\n"
-                          "## Always\n\n| a | always |\n",
-             "docs/c.md": "# C\n\nThis document describes c. You must read it.\n",
-             "docs/d.md": "# D\n\nThe reference for d: it never stops.\n",
-             "CLAUDE.md": "# Agents\n\nNever do this. Always that.\n",
-             "docs/plans/p.md": "# P\n\nHere you find a plan that never ends.\n"})
-try:
-    res = doccheck.stats(doccheck.Tree(root))
-    b, c, d = res["docs/b.md"], res["docs/c.md"], res["docs/d.md"]
-    expect(b.get("strong") == 4, f"strong words, not in a code span, a quotation or a heading: {b}")
-    expect(not b.get("openings"), f"an opening that talks to the reader: {b}")
-    expect(c.get("openings") == 1 and c.get("strong") == 1, f"a meta opening with you: {c}")
-    expect(d.get("openings") == 1, f"an opening without you: {d}")
-    expect(not res["CLAUDE.md"].get("strong") and not res["CLAUDE.md"].get("openings"), f"CLAUDE.md exempt: {res['CLAUDE.md']}")
-    expect(not res["docs/plans/p.md"].get("strong") and not res["docs/plans/p.md"].get("openings"),
-           f"a plan's strong words not counted: {res['docs/plans/p.md']}")
-    expect(res["docs/history.md"].get("openings") == 1 and not res["docs/history.md"].get("strong"),
-           f"a history file's opening counted: {res['docs/history.md']}")
-    hits = list(doccheck.strong_hits((Path(root) / "docs/b.md").read_text(encoding="utf-8")))
-    expect([(i, w) for i, w, _ in hits] == [(3, "never"), (5, "must"), (5, "Never"), (9, "always")], f"hits: {hits}")
-finally:
-    shutil.rmtree(root)
 
 # census tokens
 toks = doccheck.census_tokens("The suite has 82,397 checks in 204 s (2026-11-28), `gl-gpu\n  --all` at 0x614300, 2 min, 45 %.\n")

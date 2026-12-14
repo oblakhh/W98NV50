@@ -5,7 +5,7 @@
  * The driver opens one channel through nv50core.vxd (CHAN_CREATE, which
  * also brings up the engines on first use), gives each of its memory
  * regions a selector (pushbuffer 64 KB, IB ring, control page, fence page)
- * and writes methods with pushbuf/pb.c and pb_nv50.c itself, as docs/design.md
+ * and writes methods with pushbuf/pb.c and pb_nv50.c itself, as docs/architecture.md
  * wants: no VxD call per operation. Kicks write IB_PUT in the control page
  * (pb.c's default); waits read the fence page.
  *
@@ -38,7 +38,7 @@
  * for good, the last operation goes to the debug port, and the driver
  * carries on in software. (The first version timed its own wait on the
  * BIOS tick counter at 0040:006C; that left the hang unexplained, see
- * docs/hw/history.md.)
+ * docs/history/hardware-2026-12-13.md.)
  */
 #include "nv50drv.h"
 #include "pb.h"

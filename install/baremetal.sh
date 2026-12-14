@@ -6,10 +6,13 @@
 #   install/out/W98NV50-<version>.zip    the same folder as one file; the
 #                                        name and the version are the
 #                                        release's (core/include/nv50core/version.h)
-# Text files get CR LF line ends (Notepad, the DOS prompt). The root README.md goes
-# in as README.TXT (the entry point: its part for users, down to its kit-end
-# marker), INSTALL.md as INSTALL.TXT,
-# RELEASE-NOTES.md as RELNOTES.TXT, LICENSE as LICENSE.TXT, drv16/LICENSE.vmdisp9x as
+# Text files get CR LF line ends (Notepad, the DOS prompt). The user documents
+# go in as plain text: the root README.md as README.TXT (down to its kit-end
+# marker), INSTALL.md as INSTALL.TXT, GAMES.md as GAMES.TXT, SETTINGS.md as
+# SETTINGS.TXT, TROUBLESHOOTING.md as TROUBLE.TXT and RELEASE-NOTES.md as
+# RELNOTES.TXT. doc() names them by their kit names in the text, writes a
+# Markdown link as its text and leaves pictures out. LICENSE goes in as
+# LICENSE.TXT, drv16/LICENSE.vmdisp9x as
 # VMDISP9X.TXT and drv16/LICENSE.boxv9x as BOXV9X.TXT (NV50.DRV holds
 # vmdisp9x's and boxv9x's code, and their MIT notices go with every copy,
 # drv16/FORKED.md), core/LICENSE.nouveau as NOUVEAU.TXT (the notices of the
@@ -36,6 +39,25 @@ bin() {     # source, name in the kit
 }
 txt() {     # source, name in the kit: CR LF line ends
   sed 's/\r*$/\r/' "$1" > "$K/$2"
+}
+doc() {     # a user document (Markdown), name in the kit
+  sed -e '/^!\[/d' -e '/^```/d' \
+      -e 's/\[\([^]]*\)\](\(https\{0,1\}:[^)]*\))/\1 (\2)/g' \
+      -e 's/\[[^]]*\](README\.md[^)]*)/README.TXT/g' \
+      -e 's/\[[^]]*\](INSTALL\.md[^)]*)/INSTALL.TXT/g' \
+      -e 's/\[[^]]*\](GAMES\.md[^)]*)/GAMES.TXT/g' \
+      -e 's/\[[^]]*\](SETTINGS\.md[^)]*)/SETTINGS.TXT/g' \
+      -e 's/\[[^]]*\](TROUBLESHOOTING\.md[^)]*)/TROUBLE.TXT/g' \
+      -e 's/\[[^]]*\](RELEASE-NOTES\.md[^)]*)/RELNOTES.TXT/g' \
+      -e 's/\[[^]]*\](LICENSE)/LICENSE.TXT/g' \
+      -e 's/\[\([^]]*\)\]([^)]*)/\1/g' \
+      -e 's/README\.md/README.TXT/g' -e 's/INSTALL\.md/INSTALL.TXT/g' \
+      -e 's/GAMES\.md/GAMES.TXT/g' -e 's/SETTINGS\.md/SETTINGS.TXT/g' \
+      -e 's/TROUBLESHOOTING\.md/TROUBLE.TXT/g' -e 's/RELEASE-NOTES\.md/RELNOTES.TXT/g' \
+      "$1" | cat -s > "$OUT/doc.tmp"
+  if LC_ALL=C grep -n '[^ -~]' "$OUT/doc.tmp"; then echo "baremetal.sh: $1 has characters outside ASCII (above)"; exit 1; fi
+  txt "$OUT/doc.tmp" "$2"
+  rm -f "$OUT/doc.tmp"
 }
 
 bin $B/drv16/nv50.drv       NV50.DRV
@@ -81,20 +103,23 @@ txt install/dosretr0.reg    DOSRETR0.REG
 txt install/lfbwc0.reg      LFBWC0.REG
 txt install/lfbwc1.reg      LFBWC1.REG
 txt install/remove.reg      REMOVE.REG
-# README.TXT is the root README.md down to its kit-end marker (the rest is for developers)
+# README.TXT is the root README.md down to its kit-end marker (the rest is for people who build it)
 grep -q '^<!-- kit-end' README.md || { echo "baremetal.sh: README.md has no kit-end marker"; exit 1; }
 sed '/^<!-- kit-end/,$d' README.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$OUT/readme.tmp"
-txt "$OUT/readme.tmp"       README.TXT
+doc "$OUT/readme.tmp"       README.TXT
 rm -f "$OUT/readme.tmp"
-txt INSTALL.md              INSTALL.TXT
-txt RELEASE-NOTES.md        RELNOTES.TXT
+doc INSTALL.md              INSTALL.TXT
+doc GAMES.md                GAMES.TXT
+doc SETTINGS.md             SETTINGS.TXT
+doc TROUBLESHOOTING.md      TROUBLE.TXT
+doc RELEASE-NOTES.md        RELNOTES.TXT
 txt LICENSE                 LICENSE.TXT
 txt drv16/LICENSE.vmdisp9x  VMDISP9X.TXT
 txt drv16/LICENSE.boxv9x    BOXV9X.TXT
 txt core/LICENSE.nouveau    NOUVEAU.TXT
 {
   printf '%s %s, built %s\n' "$NAME" "$VER" "$(date '+%Y-%m-%d %H:%M')"
-  printf 'commit %s%s\n' "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" \
+  printf 'commit %s%s\n' "$(git rev-parse --short=8 HEAD 2>/dev/null || echo unknown)" \
     "$(git diff --quiet HEAD -- 2>/dev/null || echo ' (with uncommitted changes)')"
 } | sed 's/$/\r/' > "$K/VERSION.TXT"
 

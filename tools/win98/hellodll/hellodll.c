@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * hellodll.c - toolchain probe, not the HAL: the smallest DLL built the way
- * nv50hal.dll will be (docs/design.md direction 17, docs/toolchain.md), so its
+ * nv50hal.dll will be (docs/architecture.md direction 17, docs/toolchain.md), so its
  * imports can be audited with tools/gen/check_imports.py.
  *
  * It deliberately uses what the HAL will use: the api.h ABI over
@@ -58,7 +58,7 @@ DWORD __stdcall HelloHeap(DWORD n)
 }
 
 #ifdef HELLO_TLS
-/* Probe for docs/toolchain.md "Settled questions" 1: a TLS directory whose
+/* Probe for docs/toolchain.md "Load tests on Windows 98 SE": a TLS directory whose
  * callback list is empty (what an MSVC-built DLL with __declspec(thread)
  * data and no TLS callbacks carries). GNU ld fills the PE TLS data
  * directory from the symbol __tls_used (C name _tls_used on i386). */

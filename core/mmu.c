@@ -388,7 +388,7 @@ void nv50_vm_unmap(struct nv50_core *c, struct nv50_vm *vm, u64 va, u64 size, u3
 
 /* ---------------------------------------------------------------- shared VM */
 
-/* One VM for every channel (docs/design.md "Shared GPU core": per-process
+/* One VM for every channel (docs/architecture.md section 3: per-process
  * isolation is not a goal on Win98). Covers the full 40-bit space like
  * nouveau's client VMMs (vmm.c nvkm_vmm_ctor: limit = 1ULL << bits). */
 int nv50_mmu_init(struct nv50_core *c)

@@ -492,7 +492,7 @@ static void test_rule_limit(void)
 
 static void test_takes_line(void)
 {
-    /* 640x480 VBE: 525 lines, take at 447 (docs/hw/history.md 2026-11-02) */
+    /* 640x480 VBE: 525 lines, take at 447 (docs/history/hardware-2026-12-13.md 2026-11-02) */
     const u32 take = 447;
     /* written before the take point: taken in the same frame */
     CHECK_EQ(nv50_flip_takes_line(100, take, 0, 100), 0);

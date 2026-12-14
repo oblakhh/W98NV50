@@ -2,13 +2,13 @@
 
 Here is how you test the driver when you change the code, from the unit
 tests on your Linux machine up to applications on a real PC: what each
-level runs, what it needs, how you run it, and what a pass looks like. The latest result of every
-suite is in section 8. How you build is in [build.md](build.md), how
-you set up the host and the VM in [environment.md](environment.md), and
-the tools themselves in [tools.md](tools.md). Figures marked "reference
-setup" were measured on the project's own machines
-([reference-setup.md](reference-setup.md)), and a date in parentheses
-is the evidence. A rule cited by number is one of
+level runs, what it needs, how you run it, and what a pass looks like.
+The latest result of every suite is in section 8. How you build is in
+[build.md](build.md), how you set up the host and the VM in
+[environment.md](environment.md), and the tools themselves in
+[tools.md](tools.md). Figures marked "reference setup" were measured on
+the project's own machines ([hardware.md](hardware.md)), and a date in
+parentheses is the evidence. A rule cited by number is one of
 [CONTRIBUTING.md](../CONTRIBUTING.md) "What the code relies on", where
 each has its reason.
 
@@ -83,12 +83,8 @@ this order:
     (`tools/gen/doccheck.py`): every relative Markdown link with its
     anchor, and every citation of a `.md` file in code comments and
     documents (the file, a section number, a quoted heading, a dated
-    entry) resolves. A fault is an error and fails the run. The wording
-    counts it prints (semicolons in prose, narrative phrases, former
-    tool names, commit hashes, mentions of the owner as a person, table
-    cells over 100 words) are compared with
-    `tools/gen/doccheck-baseline.json` and only warn. The archive
-    (`docs/history/`, `docs/hw/history.md`) is not checked as a source.
+    entry) resolves. A fault is an error and fails the run. The archive
+    (`docs/history/`, `docs/history/hardware-2026-12-13.md`) is not checked as a source.
 
 It ends with **`all tests passed`**. With Watcom and MinGW installed there
 is no SKIP line except srccheck's when `ref/linux` is absent. The
@@ -120,7 +116,7 @@ card.
   card test are done on a card nothing has used since the host booted
   when possible. A card the host's firmware leaves cold (no POST:
   `nv50tool info` reads "VRAM 0 MB") is POSTed first with `nv50tool
-  post`, or by a VM start (reference-setup.md section 2).
+  post`, or by a VM start (hardware.md section 2).
 - Access to `/dev/vfio/vfio` and `/dev/vfio/<group>`: root, or the
   `w98nv50` group that `host-setup.sh` sets up.
 - `RLIMIT_MEMLOCK` (`ulimit -l`) large enough for the pinned pages: a
@@ -172,12 +168,13 @@ header comment of `tools/linux/nv50tool.c` and its usage line.
 | `poke <off> <val> [<off> <val>]...` | write registers, the pairs in order in one open of the card (one open takes about 2 s) | yes. Only for a step a nouveau line or an envytools document backs, written down |
 | `dump <file>` | the PMC, PBUS, PFIFO, PTIMER, PFB, PGRAPH, PDISPLAY ranges in the format of the nouveau dumps in `ref/dumps/` | no |
 | `rom <file>` | the 64 KB VBIOS shadow at PROM (environment.md 5.8) | no |
-| `clocks [--rom f]` | the PLLs as set and the VBIOS performance levels | no |
+| `clocks [--rom f]` | the PLLs as set, PTHERM's thermal clock divider with a line when one is active (`docs/hw/8800gt.md` "The halved core clock"), and the VBIOS performance levels | no |
+| `clocks measure` | PCOUNTER's eight domains counted over 0.5 s, and the G92's post dividers 0x4040-0x4070, for comparing boards. At idle the core domains count half of the core clock and do not show PTHERM's divider, `BW_PCOUNTER=1 shader-gpu bw` counts under load (`docs/hw/8800gt.md` "The halved core clock") | PCOUNTER only |
 | `therm [auto\|fixed N\|vbios] [s]` | the fan control of `core/therm.c` over VFIO for s seconds, the PWM put back as found at the end | yes |
 | `vram-test` | heap allocation, 1 MiB written and read back through BAR1 | VRAM only |
 | `vbe-fb` | where the VBE modes' PhysBasePtr (BAR3 + 16 MiB) points before and after `init`: 4096 words at six offsets against BAR1 and, where the carve-out reaches past BAR3 + 16 MiB (a core without the VBE alias), against instance memory through the PRAMIN window. A last line per pass says whether BAR3 + 16 MiB is VRAM 0 at all six (docs/hw/display.md "Framebuffer address"). What to expect is below the table | reads only. Runs `init` |
 | `storm-state` | test only: leaves the card as the frozen boot's reproduction found it (a BAR fault pending, PMC_INTR_EN = 1, the BARs in VM mode, no fini), for `tools/vm/poststate.py` and a VM start (docs/hw/display.md "What survives the VM's POST"). Undo with any command that runs to its end, soon: the host's line has no handler | yes |
-| `init` | full bring-up through PGRAPH (`nv50_core_init`), a summary | yes |
+| `init` | PTHERM's thermal input set as the VBIOS's GPIO table describes it (`nv50_therm_event_init`, the 8800 GT's halved core clock), then the full bring-up through PGRAPH (`nv50_core_init`), a summary | yes |
 | `chan-test` | init, a channel, M2MF/2D/3D bound, three fence round trips | yes |
 | `fill-test` | init, a 2D solid rectangle into a 256x64 A8R8G8B8 buffer, every pixel read back | yes |
 | `copy-test` | init, 200704 bytes through M2MF in two chunks, compared | yes |
@@ -332,7 +329,7 @@ last 1 MiB of VRAM belong to the VBIOS.
 
 ### 2.4 The stress test and the 1 h criterion
 
-`nv50tool stress [seconds=60] [seed=1] [faults=1]` (docs/design.md test
+`nv50tool stress [seconds=60] [seed=1] [faults=1]` (docs/architecture.md test
 levels, "Core": fills, blits, memory copies, fence stress, map/unmap,
 deliberately broken pushbuffers, 1 hour without a hang, traps reset only
 the channel). Three worker channels run at once, each with its own
@@ -348,6 +345,12 @@ to an empty subchannel (CACHE_ERROR, the channel continues), an invalid
 command word (DMA_PUSHER, the channel is killed), an M2MF write to an
 unmapped VA (VM fault and PGRAPH trap, the channel continues). It stops at
 the first wrong pixel or byte, missed fence or failed submission.
+
+After each progress report (every 60 s from 600 s on) it prints the
+GPU's sensor, and on a board whose VBIOS names an ADT7473 (the 8800 GT)
+that chip's fan duty, fan speed and temperatures too. It stops when the
+GPU's sensor reaches `STRESS_TEMP_MAX` (default 95) C, so a long run on
+a board you have not measured warm cannot overheat it unwatched.
 
 The criterion is met with `nv50tool stress 3600 3 1` (card A, 2026-11-01):
 36404 rounds, 123733 fills, 123002 blits, 122773 M2MF copies, 122803
@@ -373,7 +376,7 @@ faults' own logs.
 | `assume [exit\|cbound\|cube\|zerowins\|texmask\|texinf\|texwrap\|texraw]` | the ISA simulator's model assumptions, measured |
 | `rtcopy` | the 2D engine's block-linear <-> pitch copies |
 | `msaa [2\|4\|8]` | multisampling. `msaa [1\|2\|4\|8] edge` the viewport's edges alone |
-| `bw` | bandwidth baseline: clocks, 2D fill and copy GB/s, full-screen quads at 1x-8x (numbers only) |
+| `bw` | bandwidth baseline: clocks, 2D fill and copy GB/s, full-screen quads at 1x-8x (numbers only). With `BW_PCOUNTER=1` in the environment also PCOUNTER's eight domains in MHz over each timed batch, the clocks while the engines work |
 | `comp [4\|8] [render\|write2d\|exhaust\|stale]`, `comp zeta single\|double` | compression |
 | `zconv [check\|time]` | the 16-bit Z conversion |
 
@@ -467,7 +470,7 @@ step Paul's Projects' shadow-map demo makes once a frame on its 8-bit
 path, info lines only). gl-gpu runs itself once more at its start with glibc's
 `rep movsb` and `rep stosb` thresholds out of reach (`GLIBC_TUNABLES`):
 on the uncached BAR1 of vfio-pci they move a byte at a time
-(`docs/hw/card.md` "BAR1 write-combining"). Its times are the uncached
+(`docs/hw/basics.md` "BAR1 write-combining"). Its times are the uncached
 BAR1's, not the guest's. Under a forced FSAA the models cover each sample at
 core/msaa.h's positions (`gls.ms`: triangles, rectangles, lines as GL
 1.3's multisample rectangles, clip planes, the fog floor, varyings at the
@@ -697,7 +700,10 @@ Diagnostics: `rate`, `latch`/`latch2`/`latch3`, `band`,
 pre-transformed scenes against DX7's RGB software device (coverage exact,
 colours within tolerance, the fill rule exact), textures (every format,
 filtering, address modes, mip selection, DXT1-5 with NVIDIA's DXT1 decode,
-TEXBLT), bump mapping, colour keying, table fog, ZBIAS, transform and
+TEXBLT, NEAREST at 1:1 with texel corners on pixel centres on the legacy
+interfaces and in a DX3 execute buffer), bump mapping, colour keying, table fog, ZBIAS (with a shadow
+on a steep ground under a nearer object, which covers it only through
+DX7's slope factor), transform and
 lighting against the runtime's software T&L, legacy DX5/DX6 interfaces,
 DX3 execute buffers and the Z buffer a DX3 game clears through a Lock,
 dither, anisotropy, forced FSAA.
@@ -1073,7 +1079,7 @@ copy is made with the VM off, and the copy runs in its own `VM_DIR`
    `D3DTEST.EXE`, `D3D8TEST.EXE`, `GLTEST.EXE basic tex pf` (results in
    the copy's `debugcon.log`: LogTo is automatic and the VM's port 0xE9
    reads back), a mode change in Display Properties, the GeForce tab,
-   `NVLOG /q`, a full restart, then INSTALL.md section 8's way back to
+   `NVLOG /q`, a full restart, then TROUBLESHOOTING.md's way back to
    VGA and `REMOVE.REG`.
 
 **The update over the previous release** runs on a second copy made
@@ -1106,24 +1112,37 @@ copy made from `clean-install` as above):
 - **Left behind** after the way back (2026-11-18): the five files in
   SYSTEM, the INF's copy in `INF\OTHER` and the three registry entries
   `REMOVE.REG` deletes (checked with `regedit /e`).
+- **On the GeForce 8800 GT** (the reference VM, the kit built from the
+  current tree, 2026-12-12, the copy made from `clean-install` as
+  above): the copy's first boot finds the card as new hardware (the
+  snapshot holds the GTS 250), binds VBEMP to it at 1024x768x32 and
+  asks to restart once. After that, section 4 runs as written. The
+  wizard lists the one model "NVIDIA GeForce 8800 GT (W98NV50)", asks
+  nothing on the way, and asks to restart only after both Close
+  buttons. The desktop comes back at 1024x768x32 with no `[E]` line,
+  the test programs pass (8.3), and so do `NVSET mode` to 800x600x32
+  and back, the GeForce tab (About "GeForce 8800 GT, GPU NV92, 512 MB
+  VRAM.", the fan "The VBIOS drives the fan."), `NVLOG /q` and a full
+  restart with the setting `NVSET` changed. The way back to VGA was not
+  run on this card.
 - **On the test PC** (card A, 2026-12-08), through the INF over an
   earlier build: the wizard's first page asks what to do ("Specify the
   location of the driver (Advanced)", then the list page), and Windows
   asks to restart right after Finish. Afterwards the tab shows one
-  GeForce page with its About line, and the driver's log has no `[E]`
+  GeForce tab with its About line, and the driver's log has no `[E]`
   line.
 
-**The release's version strings in a guest** (0.10.0, card B, screens
+**The release's version strings in a guest** (card B, screens
 through rcagent's `shot`, the fresh copy of 2026-12-08, except the rows
 marked with an earlier date):
 
 | Where | What it shows |
 | --- | --- |
-| The GeForce tab's About box | "W98NV50 0.10.0: nv50core.vxd API 9, this page API 9." |
-| Explorer's Version tab | nv50hal.dll and nv50.drv: file version 0.10.0, company W98NV50, product "W98NV50 GeForce GTS 250 driver for Windows 98", copyright "the W98NV50 contributors" and the license. nv50gl.dll and nv50cpl.dll take the same strings from `hal32/version.rc`. nv50core.vxd has no Version tab: it carries no version resource |
-| dxdiag's Display page (`dxdiag /t`) | card name "NVIDIA GeForce GTS 250 (W98NV50)", manufacturer "W98NV50", "Driver Version: 0.10.0000.0000 (English)" for nv50.drv (dxdiag's own format of 0.10.0.0) |
-| The first log line of each file | `nv50core.vxd 0.10.0: dynamic, api 9`, `DriverInit: nv50.drv 0.10.0`, `DLL attach (nv50hal.dll 0.10.0, ...)`, `nv50gl.dll 0.10.0 loaded at ...`, `nv50cpl.dll 0.10.0 loaded in ...` |
-| `GL_VERSION` as a program reads it | "1.4.0 W98NV50 0.10.0" (`glprobe`, through `OPENGL32.DLL`). `GL_VENDOR` "W98NV50", `GL_RENDERER` "W98NV50 GeForce GTS 250 (NV92)" |
+| The GeForce tab's About box | "W98NV50 x.y.z: nv50core.vxd API 9, this page API 9." |
+| Explorer's Version tab | nv50hal.dll and nv50.drv: file version x.y.z, company W98NV50, product "W98NV50 GeForce GTS 250 driver for Windows 98", copyright "the W98NV50 contributors" and the license. nv50gl.dll and nv50cpl.dll take the same strings from `hal32/version.rc`. nv50core.vxd has no Version tab: it carries no version resource |
+| dxdiag's Display page (`dxdiag /t`) | card name "NVIDIA GeForce GTS 250 (W98NV50)", manufacturer "W98NV50", "Driver Version" in dxdiag's own form of x.y.z.0, for example 0.10.0000.0000 for 0.10.0.0 |
+| The first log line of each file | `nv50core.vxd x.y.z: dynamic, api 9`, `DriverInit: nv50.drv x.y.z`, `DLL attach (nv50hal.dll x.y.z, ...)`, `nv50gl.dll x.y.z loaded at ...`, `nv50cpl.dll x.y.z loaded in ...` |
+| `GL_VERSION` as a program reads it | "1.4.0 W98NV50 x.y.z" (`glprobe`, through `OPENGL32.DLL`). `GL_VENDOR` "W98NV50", `GL_RENDERER` "W98NV50 GeForce GTS 250 (NV92)" |
 | The driver wizard (Have Disk, `C:\W98NV50`) | the model "NVIDIA GeForce GTS 250 (W98NV50)", and afterwards the manufacturer "W98NV50" on the Adapter page and in dxdiag |
 | The INF's copy | `C:\WINDOWS\INF\OTHER\W98NV50NV50.INF`, the provider's name and the INF's |
 | An INF install over the same version (2026-12-03) | no question at all: no prompt about an older or newer file. The desktop comes back at its mode after the restart |
@@ -1137,7 +1156,7 @@ release.
 Tests that need a person at the screens: cables pulled and plugged, a
 DOS game played, a picture judged by eye. They run on a PC with the kit
 installed (section 7). The test PC is the reference machine
-(reference-setup.md), and its results are quoted as such. The registry
+(hardware.md), and its results are quoted as such. The registry
 switches named here are in the table of section 2.3 (and
 `vxd/design.md` section 7 "Registry switches"). The kit's `.REG` files set them,
 and a change of `LfbWC` or `MiniVDD` needs a restart. Logs: `NVLOG` on
@@ -1226,7 +1245,7 @@ VBE mode smaller than the screen). Delete the value afterwards.
    log's `from one start to the next: ... one frame x, ... two frames
    y` (the mini-VDD's flip statistics, section 2.3). The test PC: 82 %
    of the frames in one frame, 14 % in two (65 % and 28 % with the
-   framebuffer uncached, `docs/compat.md`).
+   framebuffer uncached, `docs/software.md`).
 4. Windows' own use after it (the desktop, a Direct3D game, a DOS box
    in a window): unchanged by the DOS game.
 5. If anything is worse than without the mini-VDD's parts:
@@ -1237,7 +1256,7 @@ VBE mode smaller than the screen). Delete the value afterwards.
 
 Beyond the test programs, the driver is judged by what real
 applications do: the DirectX SDK's samples, games and benchmarks. Their
-lists are in `tests/`, their results in `docs/compat.md` (sample by
+lists are in `tests/`, their results in `docs/software.md` (sample by
 sample in `tests/sdk/README.md`), and this section says how they are
 run.
 
@@ -1253,10 +1272,9 @@ Alt-Enter (640x480x16), windowed the desktop.
 
 ### 4.2 Games
 
-`tests/games.md` lists every title with its interface, what it needs and
-a link to its results in `docs/compat.md`. What each game does and needs
-is in `compat.md`. Games live
-on the games disk (E:), CD images go in through `VM_CD` or `hmp change`
+`GAMES.md` lists every title with its result, `tests/games.md` how to
+handle each in a test run, and `docs/software.md` what each game does and
+needs. Games live on the games disk (E:), CD images go in through `VM_CD` or `hmp change`
 (data tracks only). Per-game handling learnt in the VM (options files,
 how to quit cleanly, which keys reach a menu) is in games.md. Not
 possible without KernelEx (excluded): 3DMark05, 3DMark06.
@@ -1267,7 +1285,7 @@ DIR...` lists per game directory the OpenGL imports, the GL entry points
 and extensions named in its executables and renderer DLLs, the modules,
 pixel-format and driver hints and its GL settings in .ini and .cfg files
 (read-only, installers that are zip files are read in memory). The
-results are in compat.md "OpenGL in the games directory".
+results are in software.md "OpenGL in the games directory".
 
 ### 4.3 Benchmarks
 
@@ -1277,16 +1295,16 @@ D3D hardware T&L, 20 tests. With vsync honoured (flags 0 make the HAL wait
 for the vertical blank) every test runs at the 60 Hz refresh, so that
 score says the benchmark runs, not how fast the card is. Compare builds
 with vsync off. The scores on record and what is not run:
-docs/compat.md "3DMark2000 v1.1".
+docs/software.md "3DMark2000 v1.1".
 
 **3DMark2001 SE**: the default benchmark, 1024x768x32, D3D hardware T&L,
 17 tests, with `nvset vsync off` (with vsync "application" every game test
 runs at the refresh, useless for comparisons). The HAL's `Profile`
 registry value gives a per-frame profile (`hal32/README.md`). The
 current score per setup and the latest per-test figures are in
-docs/compat.md "3DMark2001 SE", "Scores", the scores by build in
+docs/software.md "3DMark2001 SE", "Scores", the scores by build in
 docs/history/benchmarks-2026-11.md. A new run replaces its setup's row
-in docs/compat.md.
+in docs/software.md.
 
 **How to compare builds**: on a quiet host, back to back in one session
 on one boot (the rule, what host load costs and the checklist:
@@ -1308,7 +1326,7 @@ swap's lead, glFinish, others) and `glFinish found` (the words not kicked
 yet and the kicked batches and words whose fence had not passed when it
 was called: what the GPU still had to do). Divided by the glFinish calls
 (a frame each in the games here) they are the per-frame tables of
-docs/compat.md. `K` is 1024. A wait that grows when the CPU's time
+docs/software.md. `K` is 1024. A wait that grows when the CPU's time
 shrinks says the frame is the GPU's. The profile beside them:
 `tools/vm/eipsample.py --hz 100` started at a debugcon line inside the
 timed part (the ICD's 512th swap, the HAL's first `flips: 600`, Unreal
@@ -1336,7 +1354,7 @@ exact. The DX7 reference rasterizer is not installed (the SDK ships only
 its symbols, so `enablerefrast.reg` finds nothing), and the DX7 runtime
 has no switch that hands an application the RGB device in place of the
 HAL: a game without a software renderer has no reference in the VM. The
-comparison PC (a Radeon X800 Pro, reference-setup.md) serves as a
+comparison PC (a Radeon X800 Pro) serves as a
 reference for 3DMark2001 (2026-11-09).
 
 ## 6. Reading the evidence
@@ -1365,14 +1383,14 @@ waits are capped at 10 s, so such a hang waits elsewhere (USER/Win16
 lock, audio, the application).
 
 Findings go into the topic documents (`docs/hw/`, `docs/ddi/`,
-`compat.md`) with the date and how they were verified. The raw evidence
+`software.md`) with the date and how they were verified. The raw evidence
 stays outside the repository (environment.md 5.20).
 
 ## 7. Bare metal
 
 How to install and test on a real PC is `INSTALL.md` (the kit's
 `INSTALL.TXT`). The PC side of a setup is environment.md section 6.
-Windows on the test PC sees 2 GB of its 4 GB (reference-setup.md
+Windows on the test PC sees 2 GB of its 4 GB (hardware.md
 section 4), so the runs there cover a Windows with 2 GB.
 The kit (`make baremetal`) ships a subset of the test programs, `REGPEEK`
 and the DOS tools in `BENCH\` (the list is in build.md "`make
@@ -1384,17 +1402,17 @@ RCAGENT over the LAN (environment.md 5.17 and section 6: its shots see
 only what GDI sees, so full-screen tests need the capture device or a
 camera). New driver files go in through `tools/remote/winupdate.sh`.
 What is most likely to differ on real hardware is listed in
-INSTALL.md section 10. The test PC's runs are in `docs/compat.md` and
-`docs/gates.md`.
+`TROUBLESHOOTING.md` and `docs/hardware.md` section 4. The test PC's runs are in `docs/software.md` and
+`docs/history/gates-2026-12.md`.
 
 ## 8. Results on record
 
 The latest result of every suite and test program, each stated here
 once. Other documents link to this section instead of repeating a
 count. A run is judged by its failures, the counts grow as checks are
-added. The setups are those of [reference-setup.md](reference-setup.md),
+added. The setups are those of [hardware.md](hardware.md),
 "VM" is the reference VM with card B. The counts that stood when a gate
-passed are that gate's evidence in [gates.md](gates.md).
+passed are that gate's evidence in [history/gates-2026-12.md](history/gates-2026-12.md).
 
 ### 8.1 On the host and on the card
 
@@ -1403,13 +1421,15 @@ its setup and date where recorded.
 
 | Suite | Command | Result | Failures | Setup | Date |
 | --- | --- | --- | --- | --- | --- |
-| Host tests | `make test` | ends "all tests passed". The toolchain checks' figures are in [build.md](build.md) "Cross-checks" | 0 | reference host | 2026-12-08 |
+| Host tests | `make test` | ends "all tests passed". The toolchain checks' figures are in [build.md](build.md) "Cross-checks" | 0 | reference host | 2026-12-13 |
 | Card tests, whole | `make hw-test` | ends "hw tests passed". Its parts are the rows below. 4 min 39 s with the build up to date | 0 | card B | 2026-12-08 |
+| Card tests, whole, on the 8800 GT | `make hw-test` | ends "hw tests passed" in 4 min 27 s, every suite with card B's counts in the rows below (fixtures 281 cases and 189 programs, `ff` 89880 checks, `nv50` 3051 runs and 24 linked draws, `gl-gpu` 41781 checks, the multisample probe 120), the card POSTed by `nv50tool post` | 0 | the 8800 GT | 2026-12-12 |
 | Shader suites, duration | `info`, `vram-test`, `shader-gpu smoke`, `fixtures`, `ff`, `nv50` | 22 s for the six | 0 | card A | 2026-11-03 |
 | Shader fixtures | `shader-gpu fixtures` | 281 cases, 189 programs on the card, 13 skipped | 0 | card B | 2026-12-08 |
 | Fixed function | `shader-gpu ff` | 89880 checks, no `RT_FAULT` line in the kernel's log | 0 | card B | 2026-12-08 |
 | Back end | `shader-gpu nv50` | 3051 program runs plus 24 linked draws | 0 | card B | 2026-12-08 |
 | Stress | `nv50tool stress 3600 3 1` | the 1 h criterion, figures in 2.4 | 0 | card A | 2026-11-01 |
+| Stress on the 8800 GT | `nv50tool init`, then `nv50tool stress 3600 3 1` | ends "stress: ok" at the undivided core clock: 55700 rounds, 188970 fills, 188035 blits, 188103 M2MF copies, 187965 fence bursts (3103960 fences), 47000 full verifications, 9584 ring wraps, 1741 channel re-creates, 3481 buffer re-allocations, 2321 injected faults handled, no DMAR or AER line. GPU sensor 58-60 C, fan 1720-1727 rpm | 0 | the 8800 GT | 2026-12-12 |
 | OpenGL, whole | `gl-gpu` | 41781 checks. The core's `[E]` lines are only those of the probes' deliberate traps | 0 | card B | 2026-12-08 |
 | OpenGL, duration | `gl-gpu` | 204 s with the copies kept off glibc's `rep movsb` (2.6), 244 s with it, back to back | 0 | card B | 2026-11-28 |
 | OpenGL, one forced FSAA level of every group | `gl-gpu` | about 6 s and 652 checks | 0 | card B | 2026-11-16 |
@@ -1432,11 +1452,12 @@ unless the row says otherwise.
 | --- | --- | --- | --- | --- |
 | `ddtest` | none | 273 lines | 0 | 2026-12-08 |
 | `ddtest` | `exclkill` | the desktop's base on display after the kill, the desktop's mode at the end | 0 | 2026-12-04 |
-| `d3dtest` | none | 308 lines | 0 | 2026-12-08 |
-| `d3dtest` | `legacy` | 120 lines | 0 | 2026-12-08 |
+| `d3dtest` | none | 318 lines (the test PC with the 8800 GT) | 0 | 2026-12-13 |
+| `d3dtest` | `legacy` | 130 lines (the test PC with the GTS 250) | 0 | 2026-12-14 |
+| `d3dtest` | `fog` | 27 lines (the test PC with the GTS 250) | 0 | 2026-12-14 |
 | `d3dtest` | `fsaa` | 37 lines | 0 | 2026-12-02 |
 | `d3dtest` | `entries`, `exitlive` | 8 checks, 2 checks | 0 | 2026-11-17 |
-| `d3d8test` | none | 355 lines | 0 | 2026-12-08 |
+| `d3d8test` | none | 356 lines (the test PC with the 8800 GT) | 0 | 2026-12-13 |
 | `d3d8test` | `draw` | 280 checks | 0 | 2026-12-01 |
 | `d3d8test` | `exit`, `present` | 4 lines, 21 lines with every interval measured | 0 | not recorded |
 | `d3d8test` | `fsaa` | 174 lines (132 checks) | 0 | 2026-12-08 |
@@ -1462,6 +1483,53 @@ unless the row says otherwise.
 
 Results in words:
 
+- **On the GeForce 8800 GT** (the reference VM, 2026-12-12, the driver
+  installed through the INF for `DEV_0611`, a native 1024x768x32
+  desktop on the capture device): `gates.sh --hal` passes in 9 min 35 s
+  with the counts of the table, 0 failures and no FAULT line, with the
+  VBIOS's thermal divider off (`docs/hw/8800gt.md` "The halved core
+  clock") as with it. With the table's counts and 0 failures:
+  `gltest`, `gltest msaa:4`, `gltest fsaa:forced`, `gltest taa:forced`,
+  `d3d8test taa`, `d3dtest fsaa`. `vbetest`: VBE 3.00, 18 LFB modes in 14336
+  KiB at `fb000000` (BAR3 + 16 MiB), the capture device's EDID through
+  4F15h. `dosbox-rt.sh`: every mode set at the first attempt and every
+  release by the mini-VDD in four runs, a picture at every return to
+  the desktop. Some full-screen switches stay "no signal", the capture
+  device's known miss of the text raster (`docs/hw/display.md` "The
+  capture device"): 1 of 12 in two runs of 5 round trips with the
+  thermal divider on, 3 of 7 in runs of 2 and 3 with it off. With the
+  build that names the board (`glrun.sh`, one boot, 2026-12-12), 0
+  failures and no FAULT line in each: `gltest bpp=16` (7492 checks),
+  `gltest msaa:2` and `msaa:8` (7058 each, the table's older rows have
+  fewer checks), `gltest scenes` (7067), `getproc`, `wgl`, `tex4`, `pf`,
+  `share`, `copy` and `font` with the table's counts, `d3d8test` (356
+  lines, its adapter line added), `d3d8test draw`, `exit` and
+  `present`, `d3dtest entries` and `exitlive`. `glprobe` reads
+  `GL_RENDERER` "W98NV50 GeForce 8800 GT (NV92)", and `d3d8test`'s
+  adapter line reads "NVIDIA GeForce 8800 GT (W98NV50)", driver
+  NV50HAL.DLL 0.10.0.0, PCI 10de:0611, and the GeForce tab's About box
+  "GeForce 8800 GT, GPU NV92, 512 MB VRAM.". `glprobe`'s two `FAIL` lines are
+  the escapes 0x1100 and 0x1102, which nv50.drv does not answer.
+- **On card A in the test PC** with the build that names the board
+  (2026-12-12, its five driver files put over a 0.10.0 install through
+  `tools/remote/winupdate.sh`, the programs started through rcagent, each
+  run's lines read with `NVLOG`, section 7): the native 1024x768x32
+  desktop on port 1, the self-test ok and no `[E]` line after the
+  restart. The GeForce tab's About box reads "GeForce GTS 250, GPU NV92,
+  1024 MB VRAM.". With the table's counts, 0 failures and no FAULT or
+  `[E]` line: the programs of `gates.sh --hal`, `gltest`, `gltest
+  msaa:4`, `fsaa:forced` and `taa:forced`, `d3d8test taa` and `d3dtest
+  fsaa`. The same with the counts of the 8800 GT's runs above: d3d8test
+  356 lines, `gltest bpp=16` 7492 checks, `msaa:2` and `msaa:8` 7058
+  each. `glprobe`
+  reads `GL_RENDERER` "W98NV50 GeForce GTS 250 (NV92)", byte for byte
+  the 0.10.0 kit's string, and its two `FAIL` lines are the escapes
+  0x1100 and 0x1102 as with 0.10.0 on the same PC. `vbetest`: VBE 3.00,
+  33 LFB modes in 14336 KiB at `f5000000` (BAR3 + 16 MiB), the
+  monitor's EDID through 4F15h (DDC2). The settings after the runs are
+  those before them. The DOS box round trip was not run there: the PC
+  has no capture device and no rcinput.vxd for keys in a full-screen
+  DOS box.
 - **`gltest dxtspeed`**: 27.3 MB of RGBA a second into RGB DXT1, 51.6
   RGBA DXT1, 43.5 DXT3, 41.1 DXT5. A 256 x 256 image takes 9.4, 5.0, 5.9
   and 6.4 ms against 0.13 into `GL_RGBA8` (2026-11-23). The timings of
@@ -1493,10 +1561,17 @@ Results in words:
 - **`LFBTEST`**: in a full-screen DOS box under the driver its eight
   colour bars stand in a white frame on the screen, `C:\LFBTEST.LOG`
   has `PhysBasePtr = BAR3 + 1000000`, and the desktop is back afterwards
-  (`docs/hw/display.md` "Framebuffer address"). `nv50tool vbe-fb` (2.3)
+  (`docs/hw/display.md` "Framebuffer address"). On the 8800 GT in the
+  reference VM (started through rcagent, 2026-12-12): VBE 3.0, 14336
+  KB, 19 modes, mode 112h at `fb000000` = BAR3 + 16 MiB (id
+  `061110de`), 4F02h answers 004F, 0 of 307200 pixels differ on the
+  read-back, exit 0. The capture device had no picture 9 s after the
+  start. Back in its window the DOS box then hit the VM's
+  "fatal exception 0D at C000:0000FFFF" (`docs/open-points.md` "Crashes
+  inside the VBIOS image, in the VM only"). `nv50tool vbe-fb` (2.3)
   is the same check from Linux.
-- **`HELLO.EXE`** (2026-11-01): answered, `toolchain.md` "Settled
-  questions" 1 and 5.
+- **`HELLO.EXE`** (2026-11-01): answered,
+  `toolchain.md` "Load tests on Windows 98 SE".
 
 ### 8.3 The fresh install
 
@@ -1507,3 +1582,10 @@ driver's), no FAULT line. ddtest's first run had one failure, its
 `DDFLIP_INTERVAL2` check at 24.2 flips a second for 30, and the run
 after it none ([open-points.md](open-points.md) "ddtest's flip rates in
 a copy of the reference VM").
+
+The same on the GeForce 8800 GT (the kit built from the current tree,
+2026-12-12): ddtest 273 lines, d3dtest 308, d3d8test 356 (its adapter
+line names the 8800 GT), `gltest basic tex pf` 355 checks, the renderer
+"W98NV50 GeForce 8800 GT (NV92)", no FAULT line. ddtest's first run had
+one failure, its `DDFLIP_WAIT` check at 34.9 flips a second for 60, and
+the two runs after it none.

@@ -1,31 +1,37 @@
-# docs/hw: what is known about the card
+# docs/hw: what is known about the graphics cards
 
-Reference documents on the GTS 250 (G92b, NV92) as measured, in the
-present tense. They are for anyone writing or reviewing code that talks to
-the card, and for anyone porting the driver to another Tesla board. Each
-fact carries its evidence as "(method, date)". "(log DATE)" points at the
-dated entry in `history.md`, the append-only hardware log these files
-were distilled from. The setups named in the evidence (card A, card B,
-the reference host and VM, the test PC, the capture device) are defined
-in `card.md` "Board variants" and `docs/reference-setup.md`.
+Here you find what the supported graphics cards do as measured: the
+facts the driver's code is built on, each with its evidence as
+"(method, date)". "(log DATE)" points at the dated entry in
+`history.md`, the append-only hardware log these files were distilled
+from. The names of the machines in the evidence (the host, the VM, the
+test PC, the capture device) are defined in `docs/hardware.md` section
+1, card A and card B in `gts250.md` "The two boards".
 
-Every new hardware finding gets a line in the topic document it belongs
-to, with the method and the date (CLAUDE.md). What is measured but not
-explained stays in that document under "Not understood". Open work is in
+Read `basics.md` first: what every supported card shares. Then the
+file of your card, then the topic file of the part you work on. A
+measurement in a topic file names the board it was taken on, and holds
+for the others unless the card's file says otherwise.
+
+Every new hardware finding gets a line in the document it belongs to,
+with the method and the date. What is measured but not explained stays
+in that document under "Not understood". Open work is in
 `docs/open-points.md`.
 
 | File | What |
 | --- | --- |
-| `card.md` | The card as a whole: PCI identity and BARs, the two boards (card A and card B), the VBIOS (tables, init scripts, VRAM it owns, state it leaves), POST and reset behaviour, clocks, thermal and fan, MMIO quirks, write-combining, the nouveau reference dumps |
-| `bringup.md` | GPU core bring-up as the card shows it: what init leaves on the card, what is ported from nouveau and where the core diverges, channels, PFIFO, PGRAPH contexts, TLBs, fences, interrupts, hang dumps, system memory and M2MF, instance memory and the VRAM heap, the 1 h stress run and the comparison with nouveau's trace. The core's contracts are `core/design.md` |
-| `2d.md` | The NV50_2D engine and GDI/DirectDraw acceleration: rectangle and ROP rules, colour keys, stretch sampling, costs per operation, CPU access to VRAM, gdibench results |
-| `3d.md` | The 3D engine and the shader hardware: ISA behaviour, textures (layout, filtering weights, cube maps, formats), vertex fetch, rasterisation and OpenGL's conventions, depth and stencil, ROP rounding, fog, multisampling, compression, bandwidth |
-| `display.md` | The display: connectors and sinks, the VBE path (mode list, framebuffer address, display start, palette), native modesetting on EVO (handover, core channel, supervisor, heads and ORs, scaling, two heads, LUT, hardware cursor), release and DOS boxes, recovery, flip pacing |
-| `ctxprog.md` | The NV92 PGRAPH context program and initial context: how nouveau's generator is run offline, its inputs and output, the upload sequence, what was verified on the card |
-| `ctxprog-nv92.txt` | The envydis listing of the generated context program (generated, do not edit) |
-| `registers.md` | Where the register and method definitions come from (rnndb snapshot, generator, naming, cross-checks against Mesa, nouveau and envytools) |
-| `history.md` | The dated hardware log, append-only: what was seen on which day, in order. Code comments cite it as "docs/hw/history.md DATE" |
+| `basics.md` | What all supported cards share: identity registers, PCI layout, the VBIOS (image, tables, init scripts, VRAM it owns, state it leaves), POST and reset, the clocks policy, thermal and fan, MMIO quirks, write-combining, what differs per card, a checklist for adding a card, the nouveau reference dumps |
+| `gts250.md` | The GeForce GTS 250 (G92b): identity values, the two boards card A and card B, their VBIOS tables, clocks and PWM fan |
+| `8800gt.md` | The GeForce 8800 GT (G92, 7 TPCs): what differs and what it took in the driver, the halved core clock, its ADT7473 fan controller |
+| `bringup.md` | GPU core bring-up: what init leaves on the card, what is ported from nouveau and where the core diverges, channels, PFIFO, PGRAPH contexts, TLBs, fences, interrupts, hang dumps, system memory and M2MF, instance memory and the VRAM heap, the stress run, the comparison with nouveau's trace |
+| `2d.md` | The NV50_2D engine and GDI/DirectDraw acceleration: drawing rules, colour keys, stretch sampling, costs, CPU access to VRAM, gdibench results |
+| `3d.md` | The 3D engine and the shader hardware: ISA, textures, vertex fetch, rasterisation, depth and stencil, ROP rounding, fog, multisampling, compression, bandwidth |
+| `display.md` | The display: connectors and sinks, the VBE path, native modesetting on EVO, release and DOS boxes, recovery, flip pacing |
+| `ctxprog.md` | The PGRAPH context programs and initial contexts: how nouveau's generator is run offline, how a program is chosen, the upload sequence, what was verified on the card |
+| `ctxprog-nv92-tpc8.txt`, `ctxprog-nv92-tpc7.txt` | The envydis listings of the generated context programs (generated, do not edit) |
+| `registers.md` | Where the register and method definitions come from: rnndb snapshot, generator, naming, cross-checks |
+| `history.md` | The dated hardware log, append-only. Code comments cite it as "docs/history/hardware-2026-12-13.md DATE" |
 
-The display policy (which screen gets which mode, the fallbacks) is
-`docs/display-policy.md`. The code side of the display is
-`core/disp/design.md`.
+The display policy (which screen gets which mode) is
+`docs/display-policy.md`, the display code's contracts
+`core/disp/design.md`, the core's `core/design.md`.

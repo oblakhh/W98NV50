@@ -184,7 +184,7 @@ static u32 rd(const struct nv50_sim *cs, u32 r)
     /* A read waits for a texture fetch only if it reads the fetch's first
      * destination register; then all its results are there. A read of
      * another of its registers before that sees the old value (measured,
-     * shader-gpu assume texraw and nv50 random 2217, docs/hw/history.md
+     * shader-gpu assume texraw and nv50 random 2217, docs/history/hardware-2026-12-13.md
      * 2026-11-03); emit.c puts a "mov b32 # $rfirst" in front of such a
      * reader. (The card probably waits through the aligned group of four
      * its first register is in, 2026-11-08; with blocks on a multiple of
@@ -396,7 +396,7 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
             if (!p) {
                 /* An exit attached to a skipped instruction still ends the
                  * program; only the instruction's write is skipped
-                 * (measured, shader-gpu assume exit, docs/hw/history.md
+                 * (measured, shader-gpu assume exit, docs/history/hardware-2026-12-13.md
                  * 2026-11-03: with 'exit (never) nop' first and with exit
                  * on predicated-off movs). The backend puts exit only on
                  * unpredicated instructions (an exit nop after a
@@ -447,7 +447,7 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
             /* 16-bit address arithmetic ([isa] "c0[]-c15[]: 16-bit
              * byte-oriented addressing"). Reads at or beyond the bound
              * size return 0, whatever memory holds there (measured,
-             * shader-gpu assume cbound, docs/hw/history.md 2026-11-03).
+             * shader-gpu assume cbound, docs/history/hardware-2026-12-13.md 2026-11-03).
              * The card's bound is the size rounded up to 256 B, padded
              * with zeros, so the program's user_cb_vec4 * 16 here gives
              * the same values. */
@@ -736,7 +736,7 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
                  * per fetch, never shared by two fetches in flight. A block
                  * across two groups, or one group shared, is what gave
                  * 3DMark2001's APS water wrong half-warps on the G92
-                 * (docs/hw/history.md 2026-11-08). Not modelled: rejected. */
+                 * (docs/history/hardware-2026-12-13.md 2026-11-08). Not modelled: rejected. */
                 char what[8];
                 snprintf(what, sizeof what, "%u", (unsigned)base);
                 return fail(s, pc, "texture block at $r%s does not start on a multiple of 4", what);
@@ -765,7 +765,7 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
                 /* texauto cube wants the major axis at +-1, as Mesa
                  * normalises: the card picks the face by the major axis
                  * but maps the other two as (sc + 1) / 2 without dividing
-                 * by it (measured, shader-gpu assume cube, docs/hw/history.md
+                 * by it (measured, shader-gpu assume cube, docs/history/hardware-2026-12-13.md
                  * 2026-11-03). The software sampler divides, so an
                  * unnormalised direction is a backend error here. */
                 float m = fmaxf(fabsf(crd[0]), fmaxf(fabsf(crd[1]), fabsf(crd[2])));

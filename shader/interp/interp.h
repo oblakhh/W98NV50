@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * interp.h - CPU interpreter for the vec4 IR: the test oracle (docs/design.md
- * "Testing hook", implementation direction 14). Linux harness only; uses
+ * interp.h - CPU interpreter for the vec4 IR: the test oracle (docs/architecture.md section 4.3, implementation direction 14). Linux harness only; uses
  * libm. The semantics it implements are the IR contract in
  * shader/ir/design.md; where D3D leaves float behaviour implementation
  * defined (rcp(0), log(0), NaN, frc rounding, ...) that document says what

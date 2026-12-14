@@ -6,7 +6,7 @@
  * gls_run does not run it; info lines only ("info readspeed: ...").
  *
  * The drawable is at least 512 x 512 (the window of Paul's Projects'
- * shadow-map demo, docs/compat.md). Each time is the least of three, from
+ * shadow-map demo, docs/software.md). Each time is the least of three, from
  * a glFinish to the call's return (glReadPixels and glGetTexImage wait for
  * their data) or to a glFinish after it (the copies):
  * - glReadPixels of 64 x 64, 256 x 256 and 512 x 512: the depths as

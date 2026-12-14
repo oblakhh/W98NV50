@@ -4,7 +4,7 @@
  * shadows docs/history/plans/fsaa-plan.md T10).
  *
  * The 3D engine draws into a block-linear copy of each render target (the
- * G92 refuses a linear colour target together with a Z buffer, docs/hw/history.md
+ * G92 refuses a linear colour target together with a Z buffer, docs/history/hardware-2026-12-13.md
  * 2026-11-03), while DirectDraw, GDI and the display use the surface's
  * linear memory. Whichever side was written last is the newer one; the
  * 2D engine copies between them on the DirectDraw channel (blt_copy), so

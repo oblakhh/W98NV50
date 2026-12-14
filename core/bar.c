@@ -19,14 +19,14 @@
  *    the carve-out gets BAR3's lower half. nouveau has no such mapping.
  *  - BAR1 gets an identity mapping of the VBE framebuffer window BEFORE
  *    0x1708 switches BAR1 to the VM, so the CPU view of scanout memory does
- *    not change (docs/design.md "Take over BAR1"). nouveau enables BAR1 with
+ *    not change (core/design.md section 3). nouveau enables BAR1 with
  *    an empty VM and maps buffers later.
  */
 #include "nv50core/core.h"
 #include "hw/nv50_regs.h"
 #include "hw/nv50_regs_extra.h"
 
-/* VBIOS reservations per docs/design.md and CLAUDE.md rule 6; the same numbers
+/* VBIOS reservations per docs/architecture.md and CLAUDE.md rule 6; the same numbers
  * nouveau hardcodes in nvkm/subdev/fb/ramnv50.c nv50_ram_ctor():
  * rsvd_head = 256 KB ("vga memory"), rsvd_tail = 1 MB ("vbios etc"). */
 #define VRAM_RSVD_HEAD   (256u * 1024u)
@@ -55,6 +55,7 @@ int nv50_core_open(struct nv50_core *c)
     c->next_handle = 1;
 
     if (os_device_open()) return NV50_ERR_HW;
+    c->pci_id = os_pci_read32(0);       /* the board's name for the clients (GET_INFO pci_id) */
     if (os_bar_map(OS_BAR0_MMIO, 0, &c->bar0)) { os_err("BAR0 map failed"); return NV50_ERR_HW; }
 
     c->boot0 = nv_rd32(c, NV_PMC_ID);
@@ -409,6 +410,7 @@ void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out)
     out->core_flags = (c->debug ? NV50_COREF_DEBUG : 0) | NV50_COREF_SYSMEM;
     out->chipset = c->chipset;
     out->boot0 = c->boot0;
+    out->pci_id = c->pci_id;
     out->vram_size = c->vram_size;
     out->vram_usable = c->vram_size > c->vram_rsvd_head + c->vram_rsvd_tail
                      ? c->vram_size - c->vram_rsvd_head - c->vram_rsvd_tail : 0;

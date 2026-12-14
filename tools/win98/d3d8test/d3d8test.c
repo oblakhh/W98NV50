@@ -2309,7 +2309,7 @@ static void scene_ps_phase(void)
     ps_done(g_psh);
 }
 
-/* The constant upload against the draw before it (docs/hw/history.md
+/* The constant upload against the draw before it (docs/history/hardware-2026-12-13.md
  * 2026-11-08, 3DMark2001's Advanced Pixel Shader water): a long ps_1_4
  * (five texld, two of them dependent, lrp, and c0 read by its last
  * instruction) over a 4x4 grid of 32x32 quads, c0 set before every draw,
@@ -3713,6 +3713,19 @@ static void tests(void)
     if (!create || !(g_d3d = create(D3D_SDK_VERSION))) {
         check(FALSE, "Direct3DCreate8 (d3d8.dll %s)", lib ? "loaded" : "missing");
         return;
+    }
+    {
+        /* what an application reads to name the card (DirectDraw's device
+         * identifier: the INF's model name, drv16/nv50.inf); a line, not a check */
+        D3DADAPTER_IDENTIFIER8 id;
+        ZeroMemory(&id, sizeof id);
+        if (SUCCEEDED(IDirect3D8_GetAdapterIdentifier(g_d3d, D3DADAPTER_DEFAULT, D3DENUM_NO_WHQL_LEVEL, &id)))
+            say("adapter \"%s\", driver %s %lu.%lu.%lu.%lu, PCI %04lx:%04lx", id.Description, id.Driver,
+                (DWORD)HIWORD(id.DriverVersion.HighPart), (DWORD)LOWORD(id.DriverVersion.HighPart),
+                (DWORD)HIWORD(id.DriverVersion.LowPart), (DWORD)LOWORD(id.DriverVersion.LowPart), id.VendorId,
+                id.DeviceId);
+        else
+            say("adapter: GetAdapterIdentifier failed");
     }
     hr = IDirect3D8_GetAdapterDisplayMode(g_d3d, D3DADAPTER_DEFAULT, &dm);
     check(SUCCEEDED(hr), "desktop %lux%lu, format %lu", dm.Width, dm.Height, (DWORD)dm.Format);

@@ -129,6 +129,17 @@ u32  nv50_dcb_gpio_entry(const struct nv50_bios *b, int ent, u8 *ver, u8 *len); 
 u32  nv50_dcb_gpio_parse(const struct nv50_bios *b, int ent, u8 *ver, u8 *len, struct nv50_dcb_gpio *out);
 u32  nv50_dcb_gpio_match(const struct nv50_bios *b, u8 func, u8 line, u8 *ver, u8 *len, struct nv50_dcb_gpio *out);
 
+/* ---------------------------------------------------------------- external devices (extdev.c) */
+
+#define NV50_EXTDEV_ADT7473   0x70    /* a fan controller and temperature monitor on the primary I2C port */
+#define NV50_EXTDEV_NONE      0xff
+
+/* addr is the 8-bit bus address (the 7-bit one shifted left), bus 0 the
+ * primary port, 1 the secondary */
+struct nv50_bios_extdev { u8 type, addr, bus; };
+int  nv50_bios_extdev_parse(const struct nv50_bios *b, int idx, struct nv50_bios_extdev *out);  /* 0, or -1 past the end */
+int  nv50_bios_extdev_find(const struct nv50_bios *b, u8 type, struct nv50_bios_extdev *out);   /* 0, or -1 */
+
 /* ---------------------------------------------------------------- display scripts (disp.c) */
 
 struct nv50_bios_outp { u16 type; u32 mask; u16 script[3]; };

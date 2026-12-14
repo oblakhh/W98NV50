@@ -5,7 +5,7 @@
  * upload (g3d_cb_data) is CB_ADDR plus one non-incrementing CB_DATA packet
  * and nothing else. Until 2026-11-08 the HAL re-defined and re-bound a
  * buffer before every upload, and the draw still running picked up the
- * next draw's constants (docs/hw/history.md: 3DMark2001's Advanced Pixel
+ * next draw's constants (docs/history/hardware-2026-12-13.md: 3DMark2001's Advanced Pixel
  * Shader water in warp-sized blocks of another draw's c0). */
 #include "pb.h"
 #include "g3d.h"

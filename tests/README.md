@@ -9,11 +9,12 @@ suites sit next to the code they test and run from the top-level
 
 | File | What it holds |
 | --- | --- |
-| [games.md](games.md) | The game and benchmark list: interface and needs per title with a link to its results in `docs/compat.md`, and how to handle each title in a test run |
+| [games.md](games.md) | How to set up, start, steer and quit each game and benchmark in a test run, in the VM and on the test PC |
 | [sdk/README.md](sdk/README.md) | The DirectX SDK samples (DX7.0a DirectDraw and Direct3D, DX8.1 Direct3D): where to get them, how they are run and judged, the result of each |
 
-What each application does and needs is in
-[docs/compat.md](../docs/compat.md). Open items about applications are
+The list of tested titles with their results is
+[GAMES.md](../GAMES.md), what each application does and needs is in
+[docs/software.md](../docs/software.md). Open items about applications are
 in [docs/open-points.md](../docs/open-points.md).
 
 ## The test levels

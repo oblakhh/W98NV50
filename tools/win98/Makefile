@@ -27,7 +27,7 @@ $(OUT)/hellodll.dll: hellodll/hellodll.c hellodll/hellodll.def ../../core/includ
 	@mkdir -p $(OUT)
 	$(CC) $(DLL_CFLAGS) $(DLL_LDFLAGS) hellodll/hellodll.c hellodll/hellodll.def -o $@
 
-# Win98 load test of the DLL recipe (docs/toolchain.md "Settled questions" 1 and 5):
+# Win98 load test of the DLL recipe (docs/toolchain.md "Load tests on Windows 98 SE"):
 # the probe DLL, a variant with a TLS directory without callbacks, one with
 # subsystem/OS version 5.0, and a CRT-free loader that writes D:\HELLO.TXT.
 # Copy $(OUT)/hello/ to the transfer disk and run HELLO.EXE in the VM.
@@ -67,7 +67,7 @@ $(OUT)/xmmtest/xmmtest.exe: xmmtest/xmmtest.c $(TLOG)
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# What DirectInput sees (the rcagent repository's docs/design.md, its input
+# What DirectInput sees (the rcagent repository's docs/architecture.md, its input
 # VxD rcinput.vxd): a DirectInput keyboard and mouse in exclusive foreground mode, and the window messages, logged
 # for N seconds (TLOG and a file). DINPUT.DLL is bound at run time (no
 # Win98 SE export list for it); libdinput.a gives only the data formats.
