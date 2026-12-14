@@ -10,8 +10,11 @@
  * register mangling for head/OR/link, the 0x200 bit-0 fix-up in ZM_REG,
  * the 0x3c3 sequence in IO, repeat/sub/condition control flow.
  *
- * Only the opcodes the GTS 250's ROM uses have handlers
- * (docs/history/plans/modeset-plan.md section 1 lists them). Every other opcode, including
+ * Only the opcodes the supported cards' ROMs use have handlers
+ * (docs/history/plans/modeset-plan.md section 1 lists the GTS 250's,
+ * core/bios/README.md the others), and ZM_MASK_ADD, the one more that
+ * public images of other Tesla boards use (docs/plans/tesla.md section
+ * 2). Every other opcode, including
  * ones nouveau implements, is traced by name and refused: the script
  * stops, nv50_bios_exec returns NV50_ERR_UNSUPP, and the error names the
  * offset and the opcode. A new opcode is added with its nouveau handler
@@ -919,13 +922,30 @@ static void init_xlat(struct nv50_bios_init *init)
     init_mask(init, daddr, ~dmask, data);
 }
 
+/* INIT_ZM_MASK_ADD 0x97: the bits outside mask get the register plus add,
+ * the bits in it stay (init.c:2085 init_zm_mask_add). An MSI GeForce 9600
+ * GT's image (G94, VBIOS 62.94.0d.00.02) uses it, no G92 image seen does */
+static void init_zm_mask_add(struct nv50_bios_init *init)
+{
+    u32 addr = rd32(init, init->offset + 1);
+    u32 mask = rd32(init, init->offset + 5);
+    u32 add  = rd32(init, init->offset + 9);
+    u32 data;
+
+    trace(init, "ZM_MASK_ADD\tR[0x%06x] &= 0x%08x += 0x%08x", addr, mask, add);
+    init->offset += 13;
+
+    data = init_rd32(init, addr);
+    data = (data & mask) | ((data + add) & ~mask);
+    init_wr32(init, addr, data);
+}
+
 /* ---------------------------------------------------------------- dispatch */
 
 struct opcode { u8 op; const char *name; void (*exec)(struct nv50_bios_init *); };
 
 /* Every opcode nouveau's init.c knows, by its trace name. `exec` is set for
- * the ones this ROM uses (docs/history/plans/modeset-plan.md section 1); NULL =
- * refused. */
+ * the ported ones (the header above); NULL = refused. */
 static const struct opcode opcodes[] = {
     { 0x32, "IO_RESTRICT_PROG",          init_io_restrict_prog },
     { 0x33, "REPEAT",                    init_repeat },
@@ -990,7 +1010,7 @@ static const struct opcode opcodes[] = {
     { 0x91, "ZM_REG_GROUP",              NULL },
     { 0x92, "RESERVED",                  NULL },
     { 0x96, "INIT_XLAT",                 init_xlat },
-    { 0x97, "ZM_MASK_ADD",               NULL },
+    { 0x97, "ZM_MASK_ADD",               init_zm_mask_add },
     { 0x98, "AUXCH",                     NULL },
     { 0x99, "ZM_AUXCH",                  NULL },
     { 0x9a, "I2C_LONG_IF",               NULL },

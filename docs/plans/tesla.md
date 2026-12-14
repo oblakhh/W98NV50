@@ -158,7 +158,7 @@ nv50tool and the tests built with `-fsanitize=address,undefined`
 | `bios-trace --rom`: walked, refused | 369, 0 | 381, 0 | 314, 0 |
 | `bios-info --rom` (BIOS.TXT): scripts, opcodes, distinct, unported | 70, 592, 29, 0 | 70, 598, 29, 0 | 80, 557, 29, 0 |
 | `test_bios` with `NV50_TEST_ROM`: the largest script run on the fake card | 210 | 209 | 153 |
-| Opcodes in all scripts (nvbios listing) against the 31 ported | all ported | all ported | all ported |
+| Opcodes in all scripts (nvbios listing) against the 32 ported | all ported | all ported | all ported |
 | `fanctl --rom`: fan, external devices | PWM on GPIO 4, linear 60-90 C | PWM on GPIO 4, linear 60-80 C | no PWM fan, ADT7473 at 0x2e |
 | `test_therm`: PTHERM's THERM_EVENT_DETECT | none | none | GPIO 9, NEG_1 set |
 | Writes to 0x1540 in init script 0 | `ff0f00ff` | `ff0f00ff` | `f30f00ff`, conditional |

@@ -2,8 +2,8 @@
 /* test_bios.c - the VBIOS tables and init-script interpreter (core/bios)
  * against the fake BAR0.
  *
- * Always: a synthetic BIT ROM whose scripts use every opcode the GTS 250's
- * ROM uses, executed on the fake card, every register write checked; the
+ * Always: a synthetic BIT ROM whose scripts use every ported opcode,
+ * executed on the fake card, every register write checked; the
  * refusal of an opcode that is not ported; the PLL calculator against the
  * coefficients nouveau programmed on the card (ref/dumps/
  * 2026-11-01-after-modeset.txt: 0x614104/0x614108 for 65000 kHz); the
@@ -311,6 +311,8 @@ static void build_rom(void)
     b8(0x4a); b16(0x03d4); b8(0x88); b8(0x06); b8(1); b8(2); b32(0x004028);   /* IO_RESTRICT_PLL2: entry 1 of 2 on CORE */
     b32(1000000); b32(1100000);
     b8(0x7a); b32(0x009244); b32(0x000000e4);           /* ZM_REG: the walk goes on behind both lists */
+    b8(0x7a); b32(0x009248); b32(0x1234fff0);           /* ZM_REG, then ZM_MASK_ADD (a G94 image's opcode): */
+    b8(0x97); b32(0x009248); b32(0xffff0000); b32(0x00000020);   /* the low half + 0x20, its carry dropped */
     b8(0x71);
     CHECK(sp < 0x2500);
 }
@@ -482,10 +484,15 @@ static void test_synthetic(void)
     CHECK_EQ(fake_reg_writes(0x00402c), 2);
     CHECK_EQ(fake_reg(0x00402c), (61u << 8) | 6u);
     CHECK_EQ(fake_reg(0x009244), 0xe4);
+    /* ZM_MASK_ADD (init_zm_mask_add): (0x1234fff0 & 0xffff0000) |
+     * ((0x1234fff0 + 0x20) & 0x0000ffff) = 0x12340010, one write */
+    CHECK_EQ(fake_reg(0x009248), 0x12340010u); CHECK_EQ(fake_reg_writes(0x009248), 2);
+    CHECK(nv50_bios_opcode_ported(0x97));
     /* not executing: reads give 0, nothing is written, the walk ends at the same DONE */
     nv50_bios_init_setup(&init, &b, &c, S_IORESTR, NV_FALSE);
     CHECK_EQ(nv50_bios_exec(&init), NV50_OK);
     CHECK_EQ(fake_reg_writes(0x009240), 1); CHECK_EQ(fake_reg_writes(0x00402c), 2); CHECK_EQ(fake_reg_writes(0x009244), 1);
+    CHECK_EQ(fake_reg_writes(0x009248), 2);
 
     /* the external-device table (bios/extdev.c) */
     {

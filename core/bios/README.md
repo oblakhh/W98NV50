@@ -34,8 +34,12 @@ and the two more the GeForce 8800 GT's ROM needs (IO_RESTRICT_PROG and
 IO_RESTRICT_PLL2: one of a list of register values or PLL frequencies,
 chosen by a strap in a CRTC register, CR88 in that ROM. `nv50tool post`
 runs that ROM's whole POST with them, 360 opcodes, on the card with VBIOS
-62.92.12.00.04, 2026-12-12) execute as nouveau's handlers do. Every other
-opcode, including the 39 more that nouveau implements, is traced by name
+62.92.12.00.04, 2026-12-12), and ZM_MASK_ADD (a register plus a value,
+some bits kept), the one opcode more that public images of other Tesla
+boards use (an MSI GeForce 9600 GT's, G94: `nv50tool bios-info` walks
+its 95 scripts to their DONE with it, 2026-12-14, `docs/plans/tesla.md`
+section 2), execute as nouveau's handlers do. Every other
+opcode, including the 37 more that nouveau implements, is traced by name
 and refused:
 `nv50_bios_exec` stops the script and returns `NV50_ERR_UNSUPP`. To add
 one, port its nouveau handler and add a case to `core/tests/test_bios.c`.
