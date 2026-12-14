@@ -399,6 +399,8 @@ void nv50_therm_info(struct nv50_core *c, struct nv50_therm_info_out *o);
 /* clk.c: the clocks as the PLLs are set (read only, nvkm/subdev/clk/nv50.c) */
 u32  nv50_clk_crystal(u32 strap);                   /* kHz, from the 0x101000 strap */
 void nv50_clk_read(struct nv50_core *c, struct nv50_clocks *out);
+/* the domains from out's raw registers (r_*) alone, as nv50_clk_read does after its reads */
+void nv50_clk_decode(u32 chipset, struct nv50_clocks *out);
 
 /* instmem.c */
 int  nv50_instmem_init(struct nv50_core *c);

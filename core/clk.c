@@ -10,6 +10,9 @@
  * register: reclocking is a separate decision (the perf table's levels
  * are listed by nv50tool from the VBIOS, core/bios/tables.c
  * nv50_bios_perf_parse). Frequencies in kHz, as nouveau's.
+ * nv50_clk_read reads the registers once, nv50_clk_decode works from
+ * those values alone: the card-information report (tools/cardinfo)
+ * decodes the registers it read itself.
  *
  * nouveau's copyright and permission notices: core/LICENSE.nouveau.
  *
@@ -47,7 +50,7 @@ u32 nv50_clk_crystal(u32 strap)
 }
 
 struct clk_ctx {
-    struct nv50_core *c;
+    const struct nv50_clocks *o;        /* the registers, read by nv50_clk_read */
     u32 crystal, mast;
 };
 
@@ -59,7 +62,7 @@ static u32 hclk(void)
 /* nv50.c:52 read_pll_src, the 0x84/0x86/0x92 case */
 static u32 pll_src(const struct clk_ctx *k)
 {
-    u32 coef = nv_rd32(k->c, CLK_REFPLL), P = (coef & 0x00070000u) >> 16, N = (coef & 0x0000ff00u) >> 8,
+    u32 coef = k->o->r_refpll, P = (coef & 0x00070000u) >> 16, N = (coef & 0x0000ff00u) >> 8,
         M = coef & 0x000000ffu;
     if (!M) return 0;
     return (k->crystal * N / M) >> P;
@@ -81,11 +84,23 @@ static u32 pll_ref(const struct clk_ctx *k, u32 base)
 
 static u32 dom6(const struct clk_ctx *k);
 
+/* a PLL's control and coefficient words as nv50_clk_read read them */
+static const u32 *pll_regs(const struct clk_ctx *k, u32 base)
+{
+    switch (base) {
+    case 0x004028u: return k->o->r_core;
+    case 0x004020u: return k->o->r_shader;
+    case 0x004008u: return k->o->r_mem;
+    default:        return k->o->r_xpll;     /* 0x004030 */
+    }
+}
+
 /* nv50.c:158 read_pll: VCO1 (N1/M1), and VCO2 (N2/M2) when bits 30 and 8
  * of the control word say so */
 static u32 pll(const struct clk_ctx *k, u32 base)
 {
-    u32 ctrl = nv_rd32(k->c, base), coef = nv_rd32(k->c, base + 4), ref = pll_ref(k, base), freq = 0;
+    const u32 *r = pll_regs(k, base);
+    u32 ctrl = r[0], coef = r[1], ref = pll_ref(k, base), freq = 0;
     u32 N2 = (coef & 0xff000000u) >> 24, M2 = (coef & 0x00ff0000u) >> 16, N1 = (coef & 0x0000ff00u) >> 8,
         M1 = coef & 0x000000ffu;
     if (base == 0x004028u && (k->mast & 0x00100000u)) return dom6(k);     /* not 0xa0 */
@@ -100,7 +115,7 @@ static u32 pll(const struct clk_ctx *k, u32 base)
  * nouveau does not know (0x04000000) */
 static u32 dom6(const struct clk_ctx *k)
 {
-    u32 P = nv_rd32(k->c, CLK_DIVS) & 0x00000007u;
+    u32 P = k->o->r_divs & 0x00000007u;
     switch (k->mast & 0x0c000000u) {
     case 0x00000000u: return CLK_HREF;
     case 0x08000000u: return hclk();
@@ -111,13 +126,9 @@ static u32 dom6(const struct clk_ctx *k)
 
 void nv50_clk_read(struct nv50_core *c, struct nv50_clocks *o)
 {
-    struct clk_ctx k;
-    u32 P;
     os_memset(o, 0, sizeof *o);
-    k.c = c;
     o->r_strap = nv_rd32(c, CLK_STRAP);
-    k.crystal = o->crystal = nv50_clk_crystal(o->r_strap);
-    k.mast = o->r_mast = nv_rd32(c, CLK_MAST);
+    o->r_mast = nv_rd32(c, CLK_MAST);
     o->r_core[0] = nv_rd32(c, 0x004028u);
     o->r_core[1] = nv_rd32(c, 0x00402cu);
     o->r_shader[0] = nv_rd32(c, 0x004020u);
@@ -128,7 +139,19 @@ void nv50_clk_read(struct nv50_core *c, struct nv50_clocks *o)
     o->r_xpll[1] = nv_rd32(c, 0x004034u);
     o->r_divs = nv_rd32(c, CLK_DIVS);
     o->r_refpll = nv_rd32(c, CLK_REFPLL);
-    if (c->chipset != 0x92) return;     /* the paths below are the G92's (flags 0: nothing decoded) */
+    nv50_clk_decode(c->chipset, o);
+}
+
+void nv50_clk_decode(u32 chipset, struct nv50_clocks *o)
+{
+    struct clk_ctx k;
+    u32 P;
+    o->flags = 0;
+    o->core = o->shader = o->memory = o->vdec = o->host = o->dom6 = 0;
+    k.o = o;
+    k.crystal = o->crystal = nv50_clk_crystal(o->r_strap);
+    k.mast = o->r_mast;
+    if (chipset != 0x92) return;        /* the paths below are the G92's (flags 0: nothing decoded) */
 
     /* nv50.c:211 host */
     switch (k.mast & 0x30000000u) {

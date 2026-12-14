@@ -45,6 +45,19 @@ static void test_card(struct nv50_core *c)
                       NV50_CLKF_DOM6);
     CHECK_EQ(k.r_mast, 0x2c801c33);
     CHECK_EQ(k.r_mem[0], 0x90596400);
+    {
+        /* nv50_clk_decode from the raw registers alone gives the same (tools/cardinfo's report decodes so),
+         * and decodes nothing for another chipset */
+        struct nv50_clocks d = k;
+        d.core = d.shader = d.memory = d.vdec = d.host = d.dom6 = d.flags = d.crystal = 0;
+        nv50_clk_decode(0x92, &d);
+        CHECK(memcmp(&d, &k, sizeof d) == 0);
+        nv50_clk_decode(0x94, &d);
+        CHECK_EQ(d.flags, 0);
+        CHECK_EQ(d.core, 0);
+        CHECK_EQ(d.crystal, 27000);
+        CHECK_EQ(d.r_mem[0], 0x90596400);
+    }
 
     /* nvpll on the PCIe reference (0xc040 bit 21), two stages (0x40000000) */
     fake_set_reg(0x00c040, 0x2ca01c33);
