@@ -166,6 +166,7 @@
 #include "report.h"
 #include "pkg.h"
 #include "nv50_classes.h"
+#include "board.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -208,7 +209,12 @@ static int cmd_info(void)
     nv50_core_get_info(&core, &inf);
     printf("api_version  %u\n", inf.api_version);
     printf("boot0        %08x  (chipset NV%02x)\n", inf.boot0, inf.chipset);
-    printf("pci          %04x:%04x  (%s)\n", inf.pci_id & 0xffffu, NV50_PCI_DEVICE(inf.pci_id), NV50_BOARD_NAME(inf.pci_id));
+    {
+        char nb[40];
+        const struct nv50_board *b = nv50_board_find(inf.pci_id);
+        printf("pci          %04x:%04x  (%s, %s)\n", inf.pci_id & 0xffffu, NV50_PCI_DEVICE(inf.pci_id),
+               nv50_board_name(inf.pci_id, inf.chipset, nb, sizeof nb), b && b->confirmed ? "confirmed" : "NOT confirmed");
+    }
     printf("vram         %llu MB (usable %llu MB)\n",
            (unsigned long long)(inf.vram_size >> 20), (unsigned long long)(inf.vram_usable >> 20));
     printf("bar1         %u MB\n", inf.bar1_size >> 20);

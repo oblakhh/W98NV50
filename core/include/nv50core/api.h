@@ -115,7 +115,9 @@
  *    the default, as above): nv50_info.pci_id, the card's PCI vendor and
  *    device ID (docs/plans/8800gt.md section 9). A VxD from before leaves
  *    it 0, and the clients then name the GeForce GTS 250 as before
- *    (NV50_BOARD_NAME). */
+ *    (core/board.c nv50_board_find). The names by ID moved from this
+ *    file's NV50_BOARD_NAME into that table later, with no bump: nothing
+ *    that crosses the interface changed. */
 #define NV50CORE_API_VERSION   9u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
@@ -206,7 +208,7 @@ struct nv50_info {
     u32 fb_pitch;
     u32 fb_width, fb_height, fb_bpp;
     u32 pci_id;             /* PCI config dword 0: vendor 0x10de in bits 15:0, the device ID in
-                             * 31:16 (NV50_PCI_DEV_*), read at open. Was pad0, the explicit
+                             * 31:16 (core/board.c), read at open. Was pad0, the explicit
                              * padding that puts fb_gpu at 80 under every compiler: 0 from a
                              * VxD before (api 9, no bump) */
     gpu_addr fb_gpu;        /* GPU VA of VRAM 0 as the scanout window, for 2D
@@ -240,16 +242,11 @@ struct nv50_info {
                              * primary's, BAR0 0x648000); 0 when curs_lin is 0 */
 };
 
-/* The boards the INF installs on (drv16/nv50.inf [Models]), by the device
- * ID in nv50_info.pci_id's bits 31:16. NV50_BOARD_NAME names the board
- * for what users and applications see (GL_RENDERER, the GeForce tab):
- * every ID but the 8800 GT's, 0 from a VxD before pci_id included, gives
- * the GeForce GTS 250, the one name the driver had before. */
-#define NV50_PCI_DEV_GTS250    0x0615u     /* GeForce GTS 250, G92b (card A, card B) */
-#define NV50_PCI_DEV_8800GT    0x0611u     /* GeForce 8800 GT, G92 */
+/* The device ID in nv50_info.pci_id's bits 31:16. The boards by ID, their
+ * names for what users and applications see (the log, the GeForce tab,
+ * GL_RENDERER) and whether the driver is confirmed on them are the table
+ * in core/board.c, which each binary compiles in: no ABI. */
 #define NV50_PCI_DEVICE(pci_id) ((u32)(pci_id) >> 16)
-#define NV50_BOARD_IS_8800GT(pci_id) (NV50_PCI_DEVICE(pci_id) == NV50_PCI_DEV_8800GT)
-#define NV50_BOARD_NAME(pci_id) (NV50_BOARD_IS_8800GT(pci_id) ? "GeForce 8800 GT" : "GeForce GTS 250")
 
 /* Ports and screens (API 9, docs/display-policy.md). Port 1 is the card's
  * DVI-I connector 0 (DCB connector 0), port 2 connector 1; each has an

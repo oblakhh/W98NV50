@@ -22,6 +22,7 @@
 #include "bios/bios.h"
 #include "hw/nv50_regs.h"
 #include "hw/nv50_regs_extra.h"
+#include "board.h"
 #include "grctx.h"
 #include <stdlib.h>
 #include <string.h>
@@ -69,10 +70,11 @@ static nv_bool is_mcp(u32 cs) { return cs == 0xaa || cs == 0xac || cs == 0xaf; }
 /* the PNVIO sweep: G84 to G92 (section 3.1) */
 static nv_bool pnvio_sweep(u32 cs) { return cs == 0x84 || cs == 0x86 || cs == 0x92; }
 
-/* drv16/nv50.inf's IDs (api.h) */
-static nv_bool inf_lists(u32 dev)
+/* whether drv16/nv50.inf offers the card: the confirmed cards (core/board.c) */
+static const char *inf_offers(u32 pci_id)
 {
-    return dev == NV50_PCI_DEV_GTS250 || dev == NV50_PCI_DEV_8800GT;
+    const struct nv50_board *b = pci_id ? nv50_board_find(pci_id) : NULL;
+    return b && b->confirmed ? "yes" : "no";
 }
 
 /* ---------------------------------------------------------------- state */
@@ -942,7 +944,7 @@ static void rep_pci(struct ci *c)
     ci_printf(r, "Card: %02x:%02x.%u, ID %04x:%04x rev %02x, class %02x%02x%02x, subsystem %04x:%04x\n", c->be->bus,
               c->be->dev, c->be->fn, cfg16(p, 0), cfg16(p, 2), (u32)p[8], (u32)p[11], (u32)p[10], (u32)p[9], cfg16(p, 0x2c),
               cfg16(p, 0x2e));
-    ci_printf(r, "In the driver's INF: %s\n", cfg16(p, 0) == 0x10de && inf_lists(cfg16(p, 2)) ? "yes" : "no");
+    ci_printf(r, "In the driver's INF: %s\n", inf_offers((u32)cfg16(p, 0) | (u32)cfg16(p, 2) << 16));
     ci_printf(r, "Command %04x, status %04x, IRQ line %02x pin %02x\n", cfg16(p, 4), cfg16(p, 6), (u32)p[0x3c], (u32)p[0x3d]);
     for (i = 0; i < 6u; i++) {
         u32 v = cfg32(p, 0x10 + i * 4u);

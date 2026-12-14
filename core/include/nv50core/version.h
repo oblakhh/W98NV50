@@ -34,6 +34,9 @@
 #define W98NV50_VERSION_STR    "0.11.0"
 /* the project's name (docs/history.md, decision log 2026-12-05) */
 #define W98NV50_NAME_STR       "W98NV50"
+/* the issue tracker: where the core's log line on a card the driver is not
+ * confirmed on sends its owner (core/bar.c), and NV50INFO's last screen */
+#define W98NV50_ISSUES_URL     "https://github.com/oblakhh/W98NV50/issues"
 /* the four numbers, comma-separated: VERSIONINFO's FILEVERSION and PRODUCTVERSION */
 #define W98NV50_VERSION_RC     0,11,0,0
 

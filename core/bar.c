@@ -23,8 +23,10 @@
  *    an empty VM and maps buffers later.
  */
 #include "nv50core/core.h"
+#include "nv50core/version.h"
 #include "hw/nv50_regs.h"
 #include "hw/nv50_regs_extra.h"
+#include "board.h"
 
 /* VBIOS reservations per docs/architecture.md and CLAUDE.md rule 6; the same numbers
  * nouveau hardcodes in nvkm/subdev/fb/ramnv50.c nv50_ram_ctor():
@@ -49,6 +51,21 @@ static u64 read_vram_size(struct nv50_core *c)
            ((u64)(r & NV_PFB_MEM_AMOUNT_NOUVEAU_HIGH_MASK) << 32);
 }
 
+/* Ours: the card by its PCI ID (board.c), one line. On a card the
+ * driver is not confirmed on it is loud and says where to report. */
+static void card_line(const struct nv50_core *c)
+{
+    char buf[40];
+    const struct nv50_board *b = nv50_board_find(c->pci_id);
+    const char *name = nv50_board_name(c->pci_id, c->chipset, buf, sizeof buf);
+    if (b && b->confirmed)
+        os_info("card: %s, PCI %04x:%04x, a confirmed card", name, c->pci_id & 0xffffu, c->pci_id >> 16);
+    else
+        os_warn("card: %s, PCI %04x:%04x: W98NV50 is NOT CONFIRMED on this card. Please report how it runs, "
+                "good or bad: " W98NV50_ISSUES_URL " (INSTALL.TXT section 10)", name, c->pci_id & 0xffffu,
+                c->pci_id >> 16);
+}
+
 static int core_open(struct nv50_core *c, nv_bool any)
 {
     os_memset(c, 0, sizeof *c);
@@ -65,6 +82,7 @@ static int core_open(struct nv50_core *c, nv_bool any)
         return NV50_ERR_HW;
     }
     os_info("PMC_BOOT_0 = %08x, chipset NV%x", c->boot0, c->chipset);
+    card_line(c);
 
     /* Ours: the chipset part of the gate (gr.c card_check) before the
      * first write, so a chip the port is not for keeps its interrupt

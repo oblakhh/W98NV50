@@ -89,6 +89,7 @@
 #include "nv50core/api.h"
 #include "nv50core/version.h"
 #include "msaa.h"
+#include "board.h"
 #include "nv50cpl.h"
 
 /* GCC would turn these loops back into calls to themselves */
@@ -555,7 +556,8 @@ static void fill_fan(HWND h, struct page *p)
 static void fill_about(HWND h, const struct page *p)
 {
     const struct nv50_info *i = &p->info;
-    char t[400], disp[160], rate[24];
+    const struct nv50_board *b = nv50_board_find(i->pci_id);
+    char t[400], disp[160], rate[24], board[40];
     rate[0] = 0;
     if (p->hz) wsprintfA(rate, ", %lu Hz", p->hz);
     if (p->native)
@@ -564,8 +566,9 @@ static void fill_about(HWND h, const struct page *p)
     else
         wsprintfA(disp, "VBE, %lux%lu at %lu bpp%s", (DWORD)i->fb_width, (DWORD)i->fb_height, (DWORD)i->fb_bpp, rate);
     wsprintfA(t, W98NV50_NAME_STR " " W98NV50_VERSION_STR ": nv50core.vxd API %lu, this page API %lu.\r\n"
-                 "%s, GPU NV%02lX, %lu MB VRAM.\r\nDisplay: %s.", (DWORD)i->api_version, (DWORD)NV50CORE_API_VERSION,
-              NV50_BOARD_NAME(i->pci_id), (DWORD)i->chipset, (DWORD)(i->vram_size >> 20), disp);
+                 "%s%s, GPU NV%02lX, %lu MB VRAM.\r\nDisplay: %s.", (DWORD)i->api_version, (DWORD)NV50CORE_API_VERSION,
+              nv50_board_name(i->pci_id, i->chipset, board, sizeof board), b && b->confirmed ? "" : " (not confirmed)",
+              (DWORD)i->chipset, (DWORD)(i->vram_size >> 20), disp);
     SetDlgItemTextA(h, IDC_ABOUT, t);
 }
 

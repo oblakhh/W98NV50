@@ -434,6 +434,8 @@ def check_vxd_link(env):
 # Core unit tests that need no fake card (only the C library's stdio and
 # string functions) and the core files they test.
 RUN_TESTS = {"core/tests/test_logring.c": ["core/logring.c"],
+             # the boards by PCI ID, as the VxD's compiler builds the table
+             "core/tests/test_board.c": ["core/board.c"],
              # the context program generator against nouveau's references and golden digests:
              # the bytes the VxD's compiler makes must be GCC's (docs/hw/ctxprog.md "Cross-checks")
              "core/tests/test_ctxprog.c": ["core/grctx_nv50.c", "core/grctx.c", "tools/cardinfo/pkg.c",
@@ -444,7 +446,7 @@ RUN_TESTS = {"core/tests/test_logring.c": ["core/logring.c"],
                                                       "tools/cardinfo/pkg.c", "tools/cardinfo/core_os.c",
                                                       "core/clk.c", "core/therm.c", "core/bios/tables.c",
                                                       "core/bios/init.c", "core/bios/devinit.c", "core/disp/i2c.c",
-                                                      "core/grctx_nv50.c", "core/grctx.c"]}
+                                                      "core/grctx_nv50.c", "core/grctx.c", "core/board.c"]}
 RUN_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-fr", "-zastd=c99", "-bt=linux"]
 # The core's files are compiled as the VxD compiles them, but for its target,
 # its stack calling convention and its library: the same optimisation, enum
