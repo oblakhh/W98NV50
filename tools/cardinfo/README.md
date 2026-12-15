@@ -19,9 +19,9 @@ VFIO on Linux.
 | `core_os.c` | the `os_*` functions the core files need, for a program that is not the driver (the DOS program, the Watcom test), and `ci_os_log_sink` for the core's log lines |
 | `regdecode.c` | `check`'s second decoder: a package's registers loaded into the fake card, read by the core |
 | `check` | the host side: unpacks a package, checks it, gives the verdict and says when to ask for the firmware |
-| `ref/8800gt/` | the GeForce 8800 GT's REGS.TXT and PCI.TXT, the reference `check` diffs against |
-| `tests/test_cardinfo.c` | CRC-32, SHA-256, the ZIP and the report on a synthetic board: the writes of the PROM read and of each switch counted, BIOS.TXT of a synthetic image with its scripts, an unported opcode, a DCB nouveau repairs by subsystem and the runtime copy (GCC and Open Watcom) |
-| `tests/test_check.py` | the ZIP read back by Python, `check`'s verdicts (the XFX GTS 250 1682:2605's DCB fixup among them) and requests from BIOS.TXT, `--rom`, a format 1 package, its refusals of hostile packages and of a hostile BIOS.TXT. With the owner's images, `bios-info` against `bios-trace`, `dcb` and `fanctl` |
+| `ref/8800gt/`, `ref/gts250/` | the GeForce 8800 GT's and the GeForce GTS 250's REGS.TXT and PCI.TXT, the references `check` diffs against |
+| `tests/test_cardinfo.c` | CRC-32, SHA-256, the ZIP and the report on a synthetic board: the writes of the PROM read and of each switch counted, BIOS.TXT of a synthetic image with its scripts, an unported opcode, a DCB nouveau repairs by subsystem, the runtime copy with its thermal table overwritten, and NV50INFO's screen lines (GCC and Open Watcom) |
+| `tests/test_check.py` | the ZIP read back by Python, `check`'s verdicts (the XFX GTS 250 1682:2605's DCB fixup among them) and requests from BIOS.TXT, the runtime copy's package, the nearest reference, `--rom`, a format 1 package, its refusals of hostile packages and of a hostile BIOS.TXT. With the owner's images, `bios-info` against `bios-trace`, `dcb` and `fanctl`. With local packages (`NV50_TEST_PACKAGES`, else `tmp/`), NV50INFO's screen lines of each |
 
 ## Making a package
 
@@ -30,14 +30,19 @@ Under plain DOS, from the program's folder (the kit's `CARDINFO\`, or
 
     NV50INFO [/DEV bb:dd.f] [/Q] [switches]
 
+Plain DOS is the F8 menu's "Command prompt only", a boot disk or a DOS
+stick, each after a POST. After Windows' "Restart in MS-DOS mode" the
+program hangs before its first line: Windows leaves CR0.TS set, and
+DOS/32A's FPU probe loops on it
+([docs/ddi/runtime.md](../../docs/ddi/runtime.md) section 13).
+
 On Linux, with the card on vfio-pci:
 
     flock -w 60 tmp/card.lock build/nv50tool report --out DIR [switches]
 
 Each writes `NV50INFO/`, `NV50INFO.ZIP` and the images in
 `NV50INFO/FIRMWARE/`, NV50INFO.EXE beside itself, nv50tool into `DIR`. nv50tool maps BAR0 without write access unless a
-writing switch is given, refuses config writes with `/NOPROM` alone and
-leaves the bus master bit off. `nv50_core_open` never runs.
+writing switch is given and leaves the bus master bit off. `nv50_core_open` never runs.
 
 ## What the package holds
 
@@ -69,11 +74,15 @@ the image in the issue. `check --rom FILE` then takes it.
 
 The images and BIOS.TXT stay out of git: BIOS.TXT is drawn from
 NVIDIA's firmware too, the rule of
-[docs/hw/basics.md](../../docs/hw/basics.md) "Image". The 8800 GT's
-reference in `ref/8800gt/` is its REGS.TXT and PCI.TXT alone, from
-`NV50INFO /Q` in plain DOS in the VM: the VBIOS's POST and its text
-mode, what a card owner's package holds. The BAR channel (0x1704) is
-the one Windows left, which no POST clears.
+[docs/hw/basics.md](../../docs/hw/basics.md) "Image". REPORT.TXT stays
+out as well. A reference in `ref/` is a card's REGS.TXT and PCI.TXT
+alone, from `NV50INFO /Q` in plain DOS: the VBIOS's POST and its text
+mode, what a card owner's package holds.
+
+| Folder | Card | Run |
+| --- | --- | --- |
+| `ref/8800gt/` | the GeForce 8800 GT, 10de:0611 | in the VM. The BAR channel (0x1704) is the one Windows left, which no POST clears |
+| `ref/gts250/` | card A, the GeForce GTS 250 10de:0615 1462:1543 | on the test PC, a real PC, in MS-DOS mode after a restart: "after POST only" (2026-12-15) |
 
 The state flags read "after POST only" when the card is as the PC's
 BIOS left it. "a driver has run" names the driver's state that is
@@ -83,6 +92,28 @@ before": neither a POST nor the VM's bus reset clears 0x1704, so in the
 VM every report after a Windows session shows it
 ([docs/hw/basics.md](../../docs/hw/basics.md) "POST and reset
 behaviour").
+
+**What a driver's earlier run changes.** Three packages of the GeForce
+8800 GT in the VM: the reference (`ref/8800gt/`, "Command prompt
+only"), and two taken after Windows' "Restart in MS-DOS mode" with the
+hang above worked around (`docs/testing.md` 3.2.18), one after Windows
+on its standard VGA driver, one after W98NV50 (2026-12-15):
+
+| Registers | After POST | After the VGA driver | After W98NV50 |
+| --- | --- | --- | --- |
+| PMC_ENABLE | `c0110111` | `c0110111` | `dff3d113`: PGRAPH and PFIFO on |
+| PBUS 0x1700, 0x1704 | `1ff0`, a BAR channel | the same | `1fe0`, the same channel. BAR1 and BAR3 linear in all three |
+| PTHERM 0x20044, 0x20444, PNVIO 0xe614, 0xe620, 0xe800, 0xe804 | the POST's | the same | the driver's |
+| PDISPLAY | the VBIOS's text mode | the same: 142 registers differ (counters, CRCs, timings) | 250 differ: the core channel running (0x610200 `0d07001b`), the DACs, SORs, PIORs and VPLL0 as the driver left them |
+| VBE modes (4F00h) | 30 | 30 | 19: none above 800x600 |
+| 0x1540, PFB and VRAM, the PLLs, PCI.TXT, PROM, BIOS.TXT | equal | equal | equal |
+
+So every fact `check` judges, the IDs, the unit mask and its context
+program, the VBIOS from PROM, VRAM and the clocks, is the same, and so
+is the verdict. Only the state line, PMC_ENABLE and the display differ,
+and NV50INFO's last screen adds a plain note for "a driver has run".
+Some 3600 more PDISPLAY registers read an open-bus value (`ffffff02`,
+`ffffff04`, `00000004`) that changes from run to run.
 
 **The format** is version 2. The first line of REPORT.TXT is
 `NV50INFO report, format 2`, the first line of REGS.TXT, PCI.TXT and
@@ -96,9 +127,12 @@ carried PROM.ROM and C0000.ROM in the ZIP. `check` reads both.
 BIOS.TXT holds what the report finds in the VBIOS image, in a form
 `check` reads back. `biosinfo.c` writes it, on the card's PC and with
 `nv50tool bios-info --rom FILE` for an image on the host. The image it
-analyses is PROM's. With the copy at C0000h alone (`/NOPROM`, or under
-Windows with `/WIN`) it decodes the tables but not the init scripts,
-which the runtime copy no longer holds whole.
+analyses is PROM's. With the copy at C0000h alone (under Windows with
+`/WIN`, or when the PROM read fails) it decodes the tables the copy keeps intact (DCB,
+connectors, I2C, GPIO, external devices, PLL limits, display scripts,
+RAM configurations) and judges none of the others: the init scripts,
+the thermal table, the fan and the performance table read "not judged:
+runtime copy" ([docs/hw/basics.md](../../docs/hw/basics.md) "Image").
 
 Lines of `key value...`, lowercase keys, hex without `0x`, grouped in
 sections. A line `# ...` is a comment.
@@ -109,7 +143,7 @@ sections. A line `# ...` is a comment.
 | `[image]` | the image analysed: `source` (PROM, C0000h, file or none), `chipset`, `size`, `sha256`, an `image` line per image in its chain (offset, size, code type, last, checksum, PCIR IDs and class), `version`, `date`, a `string` line per BIT 'S' string (sign-on, version, copyright, OEM, vendor, product, revision) |
 | `[bit]` | the BIT header and an `entry` line each (id, version, length, offset), `bmp` when there is no BIT |
 | `[tables]` | the tables decoded, the text of REPORT.TXT and `nv50tool dcb`: DCB, connectors, I2C, GPIO, external devices, thermal table, fan, VPLL limits, performance table, PLL limits, display scripts, RAM configurations. On a board whose DCB nouveau repairs by its subsystem ID the DCB entries are the repaired ones, then a `DCB repaired for` line and the ROM's own as `ROM n:` lines |
-| `[hex]` | the same tables as bytes: a `block NAME OFF LEN` line with the table's version, header size, count, entry length, whether the core parses that version and whether the driver needs it, then `hex OFF` lines of 32 bytes. No x86 code and no init-script bytes. `selfcheck` says whether these bytes alone decode to the same `[tables]` |
+| `[hex]` | the same tables as bytes: a `block NAME OFF LEN` line with the table's version, header size, count, entry length, whether the core parses that version and whether the driver needs it, then `hex OFF` lines of 32 bytes. On the runtime copy the performance, thermal and fan tables are `block NAME OFF 0 not-judged runtime-copy`. No x86 code and no init-script bytes. `selfcheck` says whether these bytes alone decode to the same `[tables]` |
 | `[scripts]` | the init scripts walked with the core's interpreter in a dry run: the init table's scripts, the unknown script, the display scripts and every SUB_DIRECT and SUB target. A `script` line each (offset, where it comes from, opcodes, `done` or where and why it stopped), a `census` line each (opcode:count), an `opcode` line per opcode met (name, count, ported or not), an `unported` line per unported opcode with its script and offset, the conditions, I/O conditions and straps they branch on with their uses, the I2C writes by port and address |
 | `[writes]` | the scripts' writes to the registers the driver cares about (0x1540, PTHERM 0x20000-0x20fff, the GPIO and PWM registers, config 0x50): script, offset, opcode, register, mask, value, and the condition it depends on |
 | `[patterns]` | what the driver special-cases: THERM_EVENT_DETECT and PTHERM's input 1 (`core/therm.c`, the 8800 GT's), the fan, an ADT7473 and its script |
@@ -150,10 +184,12 @@ switches used.
 | `/I2C` | probes the thermal chips' addresses on each bit-banged I2C port | the port registers |
 | `/EDID` | reads 128 bytes (and one extension) at 0x50 on each port | the port registers |
 | `/DEEP` | all of the above | |
-| `/NOPROM` | leaves out the PROM read while the ROM shadow is on: the package then has the copy at C0000h alone, and the run is strictly read-only | none |
 
-nv50tool also takes them as `--fuse` or `-fuse`, in any case. `/PROM`
-is accepted and changes nothing.
+nv50tool also takes them as `--fuse` or `-fuse`, in any case.
+
+`/WIN` is NV50INFO's test switch, not in its usage text: it goes on
+in a Windows 9x DOS box, where a driver owns the card. Then PROM is not
+read and nothing is written without a writing switch.
 
 ## How check is used
 
@@ -196,15 +232,21 @@ Then one line per step, its details below it:
    decode again (with `--subsys` when the sender's tables are repaired
    ones): a decoding other than the sender's is reported, not
    fatal. Then nouveau's DCB fixups by subsystem ID: one the driver
-   does not apply needs porting. With the copy at
-   C0000h alone a note asks for a package from a run without
-   `/NOPROM`. A format 1 package is judged from its image, as
-   `--rom` below;
+   does not apply needs porting. With the copy at C0000h alone the
+   init scripts, the thermal table, the fan and the performance table
+   are not judged (`fanctl` and `clocks` do not run), and the verdict
+   ends in ", as far as the runtime copy shows: ask for a run in plain
+   DOS". A format 1 package is judged from its image, as `--rom`
+   below;
 4. the registers decoded by the core on the fake card (`regdecode`):
    the card gate, VRAM, the crystal and the clocks, beside the report's
    own lines for the RAM, the partitions, PTHERM's divider, the sensor
    and the VBE address, and a diff against the nearest reference in
-   `ref/` (REGS.DIFF in the work folder);
+   `ref/`: the same device's, else a card's of the same chipset with
+   the same unit mask (0x1540), else one of the same chipset. The diff
+   leaves out the registers that move by themselves (PTIMER, the
+   sensor, the GPIO levels in 0xe100) and goes to REGS.DIFF in the work
+   folder;
 5. the verdict.
 
 The verdict follows, for example `verdict: supported as is`. When
@@ -245,7 +287,7 @@ backend fills `struct ci_backend`:
 | `primary_known`, `primary_vga` | no | whether the card is the primary VGA, when the OS knows. Otherwise the bridge's VGA forwarding decides |
 | `vbe_physbase` | no | the VBE linear framebuffer's address (4F01h's PhysBasePtr), 0 when unknown. The report compares it with BAR3 + 16 MiB |
 | `sleep_us(ctx, us)` | for `/DACSENSE`, `/I2C`, `/EDID` | a delay |
-| `wr32(ctx, off, v)`, `pci_wr32(ctx, off, v)` | `wr32` for the switches, `pci_wr32` also for the PROM read | BAR0 and config writes. Leave both NULL for a `/NOPROM` run: then nothing is written, and with the ROM shadow on PROM is not read |
+| `wr32(ctx, off, v)`, `pci_wr32(ctx, off, v)` | `wr32` for the switches, `pci_wr32` also for the PROM read | BAR0 and config writes. Without `pci_wr32` nothing is written, and with the ROM shadow on PROM is not read |
 | `extra_text`, `extra_files`, `n_extra_files` | no | REPORT.TXT's "Backend" section and more files for the package |
 
 The code links with `core/clk.c`, `core/therm.c`,
@@ -267,7 +309,7 @@ Open Watcom and DOS/32A as `tools/dos/lfbtest`):
   environment line says so, and `driver_running` keeps PROM unread and
   config 0x50 unwritten.
 - PCI BIOS (INT 1Ah B10Ah, one dword cached) for `pci_rd8`, B10Dh for
-  `pci_wr32` (not with `/NOPROM` alone, not under Windows). A scan of
+  `pci_wr32` (not under Windows). A scan of
   every function on every bus up to the last one the BIOS or a bridge
   names finds the display-class NVIDIA functions: one package each, or
   the one `/DEV bb:dd.f` names.
@@ -284,6 +326,10 @@ Open Watcom and DOS/32A as `tools/dos/lfbtest`):
   FIRMWARE and not in the ZIP.
 - The core's log lines (the dry run's "refused" for an unported
   opcode) go to port 0xE9 alone, not to the screen.
+- Every screen line is at most 79 characters: `say` wraps a longer one
+  at a word (`ci_wrap` in `pkg.c`), its continuation lines indented by
+  two more. The summary of REPORT.TXT's lines (`ci_screen_summary`)
+  wraps there, REPORT.TXT keeps its lines whole.
 - The time from the RTC (INT 21h 2Ah and 2Ch), the environment
   "MS-DOS 7.10" or "FreeDOS 7.10" (INT 21h 30h).
 

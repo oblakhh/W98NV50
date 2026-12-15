@@ -16,7 +16,10 @@
  *   [hex]      each table's own bytes, header and entries, at their offset:
  *              the board's configuration data, never x86 code or an init
  *              script's byte. The selfcheck line says whether the tables
- *              decode the same from these bytes alone
+ *              decode the same from these bytes alone. On the runtime
+ *              copy at C0000h the performance, thermal and fan tables are
+ *              "not-judged runtime-copy" blocks without bytes: the POST
+ *              reuses or cuts them off (docs/hw/basics.md "Image")
  *   [scripts]  the init scripts walked by the core's own interpreter
  *              (core/bios/init.c) in a dry run that touches nothing: the
  *              init table's scripts, the one at init table + 14, every
@@ -94,6 +97,7 @@ struct bi_block {
 
 struct bi {
     const struct nv50_bios *b;
+    nv_bool runtime;            /* the copy at C0000h: its thermal and performance tables not judged */
     u32 init_tab, init_len;     /* BIT 'I' */
     u32 cond_tab, iocond_tab, ioflag_tab, macro_tab, xlat_tab;
     struct bi_script *scr;
@@ -153,6 +157,13 @@ static struct bi_block *block(struct bi *x, const char *name, u32 at, u32 len)
     k->len = len;
     x->hex_total += len;
     return k;
+}
+
+/* a table of the runtime copy that the POST reuses or cuts off: no bytes */
+static void not_judged(struct bi *x, const char *name, u32 at)
+{
+    struct bi_block *k = block(x, name, at, 0);
+    if (k) strcpy(k->info, "not-judged runtime-copy");
 }
 
 /* a table the image does not have */
@@ -290,8 +301,13 @@ static void blocks(struct bi *x)
     } else {
         absent(x, "dcb", NV_TRUE);
     }
-    /* BIT 'P': the performance table, the thermal table, the fan table */
-    if (nv50_bit_entry(b, 'P', &e)) {
+    /* BIT 'P': the performance table, the thermal table, the fan table.
+     * The runtime copy keeps none of them (docs/hw/basics.md "Image") */
+    if (nv50_bit_entry(b, 'P', &e) && x->runtime) {
+        not_judged(x, "perf", e.version <= 2 ? rd32(x, e.offset) : 0);
+        not_judged(x, "therm", e.version == 1 ? rd32(x, e.offset + 12u) : e.version == 2 ? rd32(x, e.offset + 16u) : 0);
+        if (e.version == 2 && e.length >= 0x5cu && rd32(x, e.offset + 0x58u)) not_judged(x, "fan", rd32(x, e.offset + 0x58u));
+    } else if (nv50_bit_entry(b, 'P', &e)) {
         u32 p = e.version <= 2 ? rd32(x, e.offset) : 0;
         if (p) {
             u32 v = rd08(x, p), h = rd08(x, p + 1), c, l, sn = 0, ss = 0;
@@ -389,12 +405,12 @@ static int selfcheck(struct bi *x, u32 chipset)
             memcpy(sp + x->blk[i].at, x->b->data + x->blk[i].at, x->blk[i].len);
     ci_buf_init(&a);
     ci_buf_init(&c);
-    ci_vbios_tables(x->b, &a);
+    ci_vbios_tables(x->b, &a, x->runtime);
     if (nv50_bios_parse(&s, sp, x->b->size, chipset) == NV50_OK) {
         s.crystal = x->b->crystal;
         s.pci_id = x->b->pci_id;        /* the board as the image's, no second log line */
         s.subsys = x->b->subsys;
-        ci_vbios_tables(&s, &c);
+        ci_vbios_tables(&s, &c, x->runtime);
     }
     same = !a.oom && !c.oom && a.len == c.len && !memcmp(a.p, c.p, a.len);
     ci_buf_free(&a);
@@ -983,8 +999,10 @@ static int sec_patterns(struct bi *x, nv_bool analysed, struct ci_buf *o, struct
     } else {
         ci_puts(o, "thermal_input none\n");
     }
-    fr = nv50_therm_parse(&rom, &t);
-    if (fr == NV50_OK && t.trip_mode) {
+    fr = x->runtime ? 0 : nv50_therm_parse(&rom, &t);
+    if (x->runtime)
+        ci_puts(o, "fan " CI_NOT_JUDGED "\n");
+    else if (fr == NV50_OK && t.trip_mode) {
         /* the points as the driver runs them: temperature/duty/hysteresis */
         ci_printf(o, "fan pwm-trip line %u duty %u-%u points", t.line, (u32)t.min_duty, (u32)t.max_duty);
         for (i = 0; i < t.ntrip; i++)
@@ -1076,6 +1094,7 @@ int ci_bios_txt(const struct ci_bios_src *src, struct ci_buf *o, struct ci_buf *
         return -1;
     }
     x->b = &b;
+    x->runtime = runtime;
     if (nv50_bit_entry(&b, 'I', &I)) {
         x->init_tab = I.offset;
         x->init_len = I.length;
@@ -1089,7 +1108,7 @@ int ci_bios_txt(const struct ci_bios_src *src, struct ci_buf *o, struct ci_buf *
     sec_image(x, src, runtime ? "C0000h" : source, o);
     sec_bit(x, o);
     ci_puts(o, "[tables]\n");
-    ci_vbios_tables(&b, o);
+    ci_vbios_tables(&b, o, runtime);
     blocks(x);
     same = selfcheck(x, src->chipset);
     sec_hex(x, same, o);
@@ -1178,13 +1197,15 @@ int ci_bios_txt(const struct ci_bios_src *src, struct ci_buf *o, struct ci_buf *
 
 /* ---------------------------------------------------------------- the tables ci_vbios_tables adds */
 
-void ci_vbios_more(const struct nv50_bios *b, struct ci_buf *r)
+void ci_vbios_more(const struct nv50_bios *b, struct ci_buf *r, nv_bool runtime)
 {
     struct nv50_bit_entry e;
     u8 ver, hdr, cnt, len, snr, ssz, sub;
     u32 t, i;
-    /* performance levels (bios/perf.c) */
-    if ((t = nv50_bios_perf_table(b, &ver, &hdr, &cnt, &len, &snr, &ssz)) != 0) {
+    /* performance levels (bios/perf.c), not on the runtime copy, which reuses the table */
+    if (runtime) {
+        ci_puts(r, "Performance table: " CI_NOT_JUDGED "\n");
+    } else if ((t = nv50_bios_perf_table(b, &ver, &hdr, &cnt, &len, &snr, &ssz)) != 0) {
         ci_printf(r, "Performance table at %04x, version %02x, %u entries of %u bytes:\n", t, (u32)ver, (u32)cnt, (u32)len);
         for (i = 0; i < cnt; i++) {
             struct nv50_bios_perf p;

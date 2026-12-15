@@ -20,17 +20,21 @@ you install the driver, if you can. Your card does not need to work
 under Windows 98 for that.
 
 NV50INFO reads the card. For the copy of the card's BIOS it switches
-one setting of the card off and back on, as Linux does at every start.
-NV50INFO /NOPROM leaves that out. Nothing in the PC's setup and
-nothing on the disk changes but NV50INFO's own files.
+one setting of the card off and back on, as Linux does at every start,
+and it checks that the setting is back. Nothing else on the card, in
+the PC's setup or on the disk changes but NV50INFO's own files.
 
 
 What you need
 -------------
 
 - Plain DOS on the PC with the card, without Windows. One of these:
-  - Windows 98: Start > Shut Down > "Restart in MS-DOS mode". Or press
-    F8 while the PC starts and choose "Command prompt only".
+  - Windows 98: restart the PC, press F8 while it starts and choose
+    "Command prompt only".
+  - Not Windows 98's Start > Shut Down > "Restart in MS-DOS mode":
+    Windows then leaves the processor's floating-point unit switched
+    off, and NV50INFO stops right after its first two lines. If that
+    happens, restart the PC with its reset button.
   - A Windows 98 boot disk.
   - Any DOS boot stick, for example one made with FreeDOS
     (https://www.freedos.org). This works on a PC with Windows XP or
@@ -87,9 +91,6 @@ Switches
                          PC with more than one NVIDIA card NV50INFO
                          reads each and writes NV50INFO.ZIP,
                          NV50INF2.ZIP and so on.
-  NV50INFO /NOPROM       leaves out the copy of the card's BIOS: then
-                         NV50INFO writes nothing at all to the card.
-                         The result is less complete.
   /FUSE /BARSIZE /DACSENSE /I2C /EDID /DEEP
                          more facts, for which NV50INFO writes to the
                          card and puts the old values back. Use them

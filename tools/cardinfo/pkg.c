@@ -49,6 +49,42 @@ static void pad(struct ci_buf *b, char c, u32 n)
     while (n--) ci_put(b, &c, 1);
 }
 
+void ci_wrap(struct ci_buf *b, const char *s, u32 len, u32 width)
+{
+    u32 i = 0;
+    if (width < 8u) width = 8u;
+    while (i < len) {
+        u32 e = i, ind = 0, at, room;
+        while (e < len && s[e] != '\n') e++;
+        while (i + ind < e && s[i + ind] == ' ') ind++;
+        ind += 2u;
+        if (ind > width / 2u) ind = width / 2u;
+        room = width;
+        at = i;
+        while (e - at > room) {
+            /* s[cut] is the first character that does not fit: the last
+             * space up to it ends the line, a word longer than the room
+             * is cut */
+            u32 cut = at + room, k = cut, next = cut;
+            while (k > at && s[k] != ' ') k--;
+            if (k > at) {
+                next = k;
+                while (k > at && s[k - 1u] == ' ') k--;
+            }
+            if (k == at) { k = cut; next = cut; }
+            ci_put(b, s + at, k - at);
+            ci_puts(b, "\n");
+            while (next < e && s[next] == ' ') next++;
+            pad(b, ' ', ind);
+            at = next;
+            room = width - ind;
+        }
+        ci_put(b, s + at, e - at);
+        if (e < len) ci_puts(b, "\n");
+        i = e + 1u;
+    }
+}
+
 /* one converted field: right-aligned in `width` unless `left` */
 static void field(struct ci_buf *b, const char *s, u32 len, u32 width, int left, char padc)
 {

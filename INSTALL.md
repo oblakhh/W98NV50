@@ -235,9 +235,10 @@ acceleration (`TROUBLESHOOTING.md` "A card that is not confirmed").
 ### Before you try
 
 1. Section 1: make an image of your disk.
-2. Run NV50INFO from the kit's `CARDINFO` folder in plain DOS, before
-   you install the driver. Its `README.TXT` says how. It writes
-   `NV50INFO.ZIP`, which you send with your report.
+2. Run NV50INFO from the kit's `CARDINFO` folder in plain DOS (F8 >
+   "Command prompt only"), before you install the driver. Its
+   `README.TXT` says how. It writes `NV50INFO.ZIP`, which you send with
+   your report.
 
 ### Installing
 

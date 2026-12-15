@@ -278,7 +278,7 @@ so and we ask that owner for the image in the issue
 
 | Source | Access | Plain DOS, no driver | A vendor driver running | Linux |
 | --- | --- | --- | --- | --- |
-| PROM, BAR0 0x300000 | read while config 0x50 bit 0 is clear. With it set PROM reads garbage (envytools `docs/hw/bus/bars.rst` "BAR6: PCI ROM aperture") and nouveau clears it, a config write it restores | yes: the POST sets the bit ([../hw/basics.md](../hw/basics.md) "Image"), the report clears it for the read and puts it back, `/NOPROM` leaves that out | no | `resource0` with no driver bound |
+| PROM, BAR0 0x300000 | read while config 0x50 bit 0 is clear. With it set PROM reads garbage (envytools `docs/hw/bus/bars.rst` "BAR6: PCI ROM aperture") and nouveau clears it, a config write it restores | yes: the POST sets the bit ([../hw/basics.md](../hw/basics.md) "Image"), the report clears it for the read and puts it back | no | `resource0` with no driver bound |
 | PRAMIN copy, ROM_WINDOW 0x619f04 then 0x1700 moved there (`bios/shadowramin.c`) | one write to 0x1700, restored | behind a switch | never: 0x1700 is the driver's | no |
 | PCI ROM BAR, config 0x30 | a config write and a free address | no | no | sysfs `rom`, the kernel does it |
 | The copy at C0000h | system memory, no card access | when the card is the primary VGA | yes | sysfs `rom` returns it for the boot VGA device |
@@ -310,10 +310,11 @@ nouveau is bound.
 
 A 32-bit DOS program, `NV50INFO.EXE` (Open Watcom and DOS/32A, as
 `tools/dos/lfbtest`), makes the package. It runs from Windows 98's
-"Command prompt only" or "Restart in MS-DOS mode", a boot disk or a
-FreeDOS stick, which also serves a PC with Windows XP or any other
-system: the G92 images seen are legacy x86 only, so a PC that POSTs
-the card has the CSM that boots DOS.
+"Command prompt only", a boot disk or a FreeDOS stick, which also
+serves a PC with Windows XP or any other system: the G92 images seen
+are legacy x86 only, so a PC that POSTs the card has the CSM that boots
+DOS. After "Restart in MS-DOS mode" it hangs before its first line
+([../ddi/runtime.md](../ddi/runtime.md) section 13).
 
 - It reads the state our driver meets, as the PC's BIOS left it after
   the POST, with no other driver on the card. Under a vendor driver the
@@ -438,7 +439,7 @@ without Windows 98 support), two-GPU boards until one GPU works.
   Taken once after a Windows VM session (state "a driver has run:
   PGRAPH is on, a BAR channel") and once after `nv50tool post
   --force`. `test_cardinfo` counts the writes (none with the ROM
-  shadow clear or with `/NOPROM`, the PROM read's two with it set) and
+  shadow clear or under a driver, the PROM read's two with it set) and
   no read of section 3.3, in `make test` and built with Open Watcom in
   `make watcom-check`.
 - T2: `NV50INFO.EXE` (`tools/dos/nv50info/`), the DOS backend. Its
@@ -451,9 +452,10 @@ without Windows 98 support), two-GPU boards until one GPU works.
   the bit for the PROM read and puts it back: `NV50INFO /Q` made 52324
   reads, 0 refused, 2 writes, 0x50 read `00000001` before and after,
   and PROM.ROM is equal to the VFIO package's and the archived image
-  byte for byte (SHA-256 `44f123bd...`). `NV50INFO /NOPROM /Q` right
-  after made 19556 reads and 0 writes, found the bit set again and
-  kept the C0000h copy alone. REGS.TXT against
+  byte for byte (SHA-256 `44f123bd...`). A run right after without the
+  PROM read (a switch the tool had until 2026-12-15) made 19556 reads
+  and 0 writes, found the bit set again and kept the C0000h copy alone.
+  REGS.TXT against
   the VFIO reference: the same 19554 registers, the unit mask, VRAM,
   PFB, the strap and PMC_ENABLE equal. 3874 differ: 3865 in PDISPLAY
   (the VBIOS's text mode against the display after `post --force`),
@@ -461,7 +463,7 @@ without Windows 98 support), two-GPU boards until one GPU works.
   POST against `post --force`), and the latches 0x9088, 0xe104 and
   0x20008. The state reads "after POST, but a driver ran before": no
   POST clears 0x1704. `check` reads "supported as is" on both, on the
-  `/NOPROM` package with a note that asks for a run without it. In a
+  package without PROM with a note that asks for a run with it. In a
   Windows DOS box it
   refuses with exit 3, with `/WIN` it reads the driver's state (PGRAPH
   on, BAR1 and BAR3 in VM mode).
@@ -475,7 +477,7 @@ without Windows 98 support), two-GPU boards until one GPU works.
   9800 GT's ID 0614 and mask `f30f00bf` reads "needs a context program
   and its PCI ID", the harness's 240 words in `build/`. `make test` runs
   the synthetic verdicts, chipset 0x94 "needs porting" among them, and
-  the hostile packages. The GTS 250s' reports wait for T2.
+  the hostile packages.
 - The image out of the package, the owner's decision of 2026-12-14
   ([../history.md](../history.md) "Decision log"): the report analyses
   the image where it was read into BIOS.TXT, the images go to
@@ -536,8 +538,7 @@ without Windows 98 support), two-GPU boards until one GPU works.
   mode and the points. On the 8800 GT (2026-12-15): `make hw-test`
   passes, and a VM session logs the same `therm:` lines as before and
   `d3dtest` 320 lines with 0 failures.
-- C1, but for the start on the GTS 250 (a hands-on item in
-  [../open-points.md](../open-points.md)): `core/grctx_nv50.c` and
+- C1: `core/grctx_nv50.c` and
   `core/grctx_nv40.h` are nouveau's `ctxnv50.c` and `ctxnv40.h`, ported
   mechanically with the chipset, 0x1540 and the RAM type as parameters
   and `BUG_ON` as an error, and `core/grctx.c` has the confirmed masks
@@ -560,7 +561,42 @@ without Windows 98 support), two-GPU boards until one GPU works.
   mask, no `[E]` line, `d3dtest` 320 lines, `d3d8test` 356 lines and
   `gltest` 7502 checks with 0 failures. `check` reads "needs its PCI ID"
   for T3's package with ID 0614 and mask `f30f00bf`: 240 words, the
-  mask not confirmed.
+  mask not confirmed. On card A in the test PC (2026-12-15) the driver
+  logs the generated program, 259 words and context 66700
+  bytes on a confirmed mask, no `[E]` line, and `d3dtest` (320 lines,
+  `legacy` 130, `fog` 27), `d3d8test` (356 lines) and `gltest` (7502
+  checks) run with 0 failures ([../hw/gts250.md](../hw/gts250.md)).
+- T2 on card A in the test PC, a real PC (2026-12-15): in a DOS box
+  NV50INFO refuses with exit code 3, and `/WIN` reads on, without PROM.
+  `NV50INFO /Q` ran in MS-DOS mode from a PIF
+  ([../testing.md](../testing.md) 3.2.18): the restart's POST gives the
+  state "after POST only", config 0x50 reads `00000001` before and after
+  the PROM read, PROM.ROM is the archived 62.92.89.00.07 byte for byte,
+  BIOS.TXT walks 70 scripts and 592 opcodes with none unported, and the
+  VBE framebuffer is at BAR3 + 16 MiB. `check` reads "supported as is",
+  and its REGS.TXT and PCI.TXT are `tools/cardinfo/ref/gts250/`, which
+  `check` now takes for a GTS 250 or a G92 with its unit mask. The two
+  images side by side show which tables the copy at C0000h does not keep
+  ([../hw/basics.md](../hw/basics.md) "Image"). Now a package without
+  PROM has its thermal table, fan, performance table and scripts not
+  judged, and its verdict asks for a run in plain DOS: a second `/WIN`
+  run on card A reads "supported as is, as far as the runtime copy
+  shows: ask for a run in plain DOS". NV50INFO's screen lines wrap at
+  79 characters.
+- T3 on the 8800 GT and card A: both packages from plain DOS read
+  "supported as is" with no request for the firmware. Card B's report
+  is not taken yet.
+- The shutdown dialog's path on the 8800 GT in the VM (2026-12-15):
+  after "Restart in MS-DOS mode" NV50INFO hangs in DOS/32A's FPU probe,
+  with W98NV50 and with Windows' VGA driver before it. With the hang
+  worked around ([../testing.md](../testing.md) 3.2.18) it runs to its
+  end, config 0x50 reads `00000001` before and after, PROM.ROM is the
+  archived 62.92.12.00.04 byte for byte, `check` reads "supported as
+  is" on both, and `exit` brings Windows back with W98NV50 working (no
+  `[E]`, `d3dtest` 0 failures). What the driver's run changes is in
+  [../../tools/cardinfo/README.md](../../tools/cardinfo/README.md)
+  "What the package holds". The tool loses `/NOPROM` and `/PROM`, and
+  `/WIN` leaves its usage text (the owner's decision).
 
 ## 6. Open questions for the owner
 

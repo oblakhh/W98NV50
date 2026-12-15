@@ -3,13 +3,13 @@
  * report_vfio.c - nv50tool report: the card-information package
  * (tools/cardinfo/report.h) over VFIO, the first backend.
  *
- *   nv50tool report [--out DIR] [/NOPROM] [/FUSE /BARSIZE /DACSENSE /I2C /EDID | /DEEP]
+ *   nv50tool report [--out DIR] [/FUSE /BARSIZE /DACSENSE /I2C /EDID | /DEEP]
  *
  * The card is opened with os_device_open_report (core/os/linux_vfio.c): no
  * bus-master enable, BAR0 mapped for reading only unless a writing switch
- * asks for writes, configuration writes refused with /NOPROM alone (the
- * PROM read clears config 0x50 bit 0 when it is set: over VFIO it reads
- * clear, so nothing is written). Never nv50_core_open: it
+ * asks for writes, configuration writes allowed for the PROM read (it
+ * clears config 0x50 bit 0 when it is set: over VFIO it reads clear, so
+ * nothing is written). Never nv50_core_open: it
  * writes PMC_INTR_EN and the BAR modes. The card's configuration space
  * comes through VFIO, other devices' (the bridge above the card) from
  * sysfs `config` (64 bytes without root), the BAR sizes from sysfs
@@ -142,7 +142,6 @@ int cmd_report(int argc, char **argv)
     time_t now = time(NULL);
     struct tm tm;
     u32 switches = 0;
-    nv_bool cfg_writes;
     int i, r;
 
     memset(&v, 0, sizeof v);
@@ -150,12 +149,11 @@ int cmd_report(int argc, char **argv)
     for (i = 0; i < argc; i++) {
         if (!strcmp(argv[i], "--out") && i + 1 < argc) v.out = argv[++i];
         else if (!ci_parse_switch(argv[i], &switches)) {
-            fprintf(stderr, "report: unknown argument %s (--out DIR, /NOPROM /FUSE /BARSIZE /DACSENSE /I2C /EDID /DEEP)\n", argv[i]);
+            fprintf(stderr, "report: unknown argument %s (--out DIR, /FUSE /BARSIZE /DACSENSE /I2C /EDID /DEEP)\n", argv[i]);
             return 2;
         }
     }
-    cfg_writes = (switches & CI_SW_ALL) || !(switches & CI_SW_NOPROM);
-    bdf = os_device_open_report((switches & CI_SW_ALL) ? NV_TRUE : NV_FALSE, cfg_writes);
+    bdf = os_device_open_report((switches & CI_SW_ALL) ? NV_TRUE : NV_FALSE, NV_TRUE);
     if (!bdf) return 1;
     snprintf(v.bdf, sizeof v.bdf, "%s", bdf);
     if (sscanf(v.bdf, "%x:%x:%x.%x", &v.dom, &v.bus, &v.dev, &v.fn) != 4 || v.dom) {
@@ -207,7 +205,7 @@ int cmd_report(int argc, char **argv)
     be.bar_size = v_bar_size;
     be.sleep_us = v_sleep;
     if (switches & CI_SW_ALL) be.wr32 = v_wr32;
-    if (cfg_writes) be.pci_wr32 = v_pci_wr32;
+    be.pci_wr32 = v_pci_wr32;
     r = ci_report(&be, switches, &res);
     printf("report: %s, switches %s: %u BAR0 reads, %u refused, %u writes, %u files%s%s\n", v.bdf,
            ci_switch_names(switches, sw, sizeof sw), res.reads, res.refused, res.writes, res.files,

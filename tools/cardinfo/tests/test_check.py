@@ -9,6 +9,8 @@ board with a VBIOS image made by the test, no real one. Checked:
 - Python's zipfile reads NV50INFO.ZIP back: every CRC, the stored method,
   the names, the SHA-256 lines of REPORT.TXT, no image in it, the images
   and their README.TXT in NV50INFO/FIRMWARE/;
+- the reference a package is diffed against: the same device's, else a
+  G92 with the same unit mask (the GTS 250's f30f00ff), else the 8800 GT's;
 - check's verdicts: the package as it is ("supported as is", no request
   for the firmware), as a folder, with another PCI ID ("needs its PCI
   ID"), as the XFX GTS 250 1682:2605 (nouveau's DCB fixup, which the
@@ -20,8 +22,13 @@ board with a VBIOS image made by the test, no real one. Checked:
 - BIOS.TXT judged: an unported opcode, a stopped walk, a needed table the
   core does not parse ("needs porting" and "ask for the firmware"), an
   unexpected thermal input and hex the host decodes differently (the
-  verdict stands, "ask for the firmware"), the runtime copy (scripts not
-  analysed);
+  verdict stands, "ask for the firmware");
+- the runtime copy (test_cardinfo's run under a driver, its thermal
+  table overwritten in the copy): the DCB, I2C and GPIO judged, the init
+  scripts, the thermal table, the fan and the performance table not, the
+  verdict asking for a run in plain DOS;
+- the screen lines NV50INFO shows for each local package's REPORT.TXT
+  (NV50_TEST_PACKAGES, else tmp/): at most 79 characters;
 - --rom: the package's own image (the same analysis, no request) and
   another one (not the report's, a request);
 - a format 1 package, the image in it, judged from the image;
@@ -202,6 +209,12 @@ def test_verdicts(work, pkg_dir, zpath):
     expect(verdict(out) == "needs its PCI ID", "another PCI ID: %r\n%s" % (verdict(out), out))
     expect("NOT in the driver's INF, offered as not confirmed by TRY\\NV50TRY.INF" in out,
            "0614 is the second INF's (core/board.c):\n" + out)
+    expect("against the reference tools/cardinfo/ref/8800gt:" in out, "a G92 with the 8800 GT's mask:\n" + out)
+    # the nearest reference: the same device, else a G92 with the same unit mask
+    z = mutate(pkg_dir, work / "units", regs={0x1540: 0xf30f00ff}, device=0x0614,
+               report=[("Units 0x1540 f30f007f", "Units 0x1540 f30f00ff")])
+    rc, out, _ = check(work, z)
+    expect("against the reference tools/cardinfo/ref/gts250:" in out, "a G92 with the GTS 250's mask:\n" + out)
 
     # the XFX GTS 250 1682:2605: nouveau's DCB fixup, which the driver applies
     z = mutate(pkg_dir, work / "xfx", device=0x0615, subsys=(0x1682, 0x2605))
@@ -209,6 +222,7 @@ def test_verdicts(work, pkg_dir, zpath):
     expect(verdict(out) == "supported as is" and "subsystem 1682:2605" in out and
            "THIS BOARD'S: the DVI-I and HDMI encoders re-paired (an XFX board), which the driver applies" in out,
            "the XFX board's fixup: %r\n%s" % (verdict(out), out))
+    expect("against the reference tools/cardinfo/ref/gts250:" in out, "a GTS 250 against its own reference:\n" + out)
 
     expect("2. units f30f007f: the core's context program for it: 240 words, context 0x66600 bytes, "
            "2232 non-zero words" in out and "the mask is confirmed on the GeForce 8800 GT" in out,
@@ -291,14 +305,6 @@ def test_bios(work, pkg_dir):
                ask(out) == "our parsers decode its tables differently from the sender's NV50INFO",
                "hex decoded differently: %r\n%s" % (ask(out), out))
 
-    z = mutate(pkg_dir, work / "runtime", bios=[("\nsource PROM\n", "\nsource C0000h\n"),
-                                                ("[scripts]\nanalysed yes\n",
-                                                 "[scripts]\nanalysed no runtime copy: the image at C0000h\n")],
-               report=[("PROM: read, 8192 bytes by the image chain (FIRMWARE/PROM.ROM, not in the ZIP)",
-                        "PROM: not read: /NOPROM")])
-    rc, out, _ = check(work, z)
-    expect("init scripts: not analysed: the copy at C0000h" in out and "no PROM image (/NOPROM)" in out,
-           "the runtime copy:\n" + out)
 
     # --rom: the package's own image, then another
     fw = pkg_dir / "FIRMWARE" / "PROM.ROM"
@@ -315,6 +321,55 @@ def test_bios(work, pkg_dir):
     rc, out, _ = check(work, pkg_dir.parent / "NV50INFO.ZIP", "--rom", str(other))
     expect("NOT the report's" in out and ask(out) == "the image given with --rom is not the one the report analysed" and
            "bios-info on the image: a DIFFERENT analysis" in out, "--rom with another image:\n" + out)
+
+
+def test_runtime(work, rt_dir):
+    """The package of a run under a driver: the copy at C0000h alone, its
+    thermal table overwritten (test_cardinfo's CI_OUT_RT). The tables it
+    keeps are judged, the others not."""
+    rc, out, _ = check(work, rt_dir.parent / "NV50INFO.ZIP")
+    expect(rc == 0 and verdict(out) == "supported as is, as far as the runtime copy shows: ask for a run in plain DOS"
+           and ask(out) is None, "the runtime copy: %r %r\n%s" % (verdict(out), ask(out), out))
+    for want in ("init scripts: not analysed: the copy at C0000h", "perf not judged", "therm not judged",
+                 "Fan: not judged: runtime copy", "fan: not judged: runtime copy",
+                 "fanctl on the tables: not judged: runtime copy", "clocks on the tables: not judged: runtime copy",
+                 "hpd-state on the tables: ok", "dcb: 2 outputs: ANALOG 0, TMDS 1",
+                 "the host decodes BIOS.TXT's hex (nv50tool dcb --rom): the same",
+                 "no PROM image (a vendor driver runs on the card): the init scripts, the thermal table, the fan and "
+                 "the performance table of the runtime copy are not judged"):
+        expect(want in out, "the runtime copy: no %r\n%s" % (want, out))
+    expect("therm table version" not in out and "driver leaves" not in out, "the runtime copy judged:\n" + out)
+
+
+def screen_packages():
+    """Local packages for the screen-line test: NV50_TEST_PACKAGES (paths
+    separated by the path separator), else tmp/*/NV50INFO.ZIP and
+    tmp/*/*/NV50INFO.ZIP, the real cards' packages kept there."""
+    if os.environ.get("NV50_TEST_PACKAGES"):
+        return [Path(p) for p in os.environ["NV50_TEST_PACKAGES"].split(os.pathsep) if p]
+    return sorted(set(ROOT.glob("tmp/*/NV50INFO.ZIP")) | set(ROOT.glob("tmp/*/*/NV50INFO.ZIP")))
+
+
+def test_screen(work):
+    """NV50INFO's screen lines of each local package's REPORT.TXT (the
+    summary, wrapped as NV50INFO wraps it): at most 79 characters."""
+    t = BUILD / "tools" / "cardinfo" / "tests" / "test_cardinfo"
+    n = 0
+    for z in screen_packages():
+        try:
+            with zipfile.ZipFile(z) as zz:
+                rep = zz.read("NV50INFO/REPORT.TXT")
+        except (OSError, KeyError, zipfile.BadZipFile):
+            continue
+        f = work / "SCREEN.TXT"
+        f.write_bytes(rep)
+        p = subprocess.run([str(t)], env=dict(os.environ, CI_SCREEN=str(f)), stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT)
+        lines = p.stdout.decode(errors="replace").split("\n")
+        expect(p.returncode == 0 and all(len(ln) <= 79 for ln in lines),
+               "the screen lines of %s:\n%s" % (z, p.stdout.decode(errors="replace")))
+        n += 1
+    print("test_check: the screen lines of %d local packages%s" % (n, "" if n else " (none: NV50_TEST_PACKAGES, tmp/)"))
 
 
 def test_format1(work, pkg_dir):
@@ -508,9 +563,12 @@ def main():
     if work.exists():
         shutil.rmtree(work)
     pkg = work / "unit"
+    rt = work / "runtime"
     (pkg / "NV50INFO" / "FIRMWARE").mkdir(parents=True)
+    (rt / "NV50INFO" / "FIRMWARE").mkdir(parents=True)
     t = BUILD / "tools" / "cardinfo" / "tests" / "test_cardinfo"
-    p = subprocess.run([str(t)], env=dict(os.environ, CI_OUT=str(pkg)), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    p = subprocess.run([str(t)], env=dict(os.environ, CI_OUT=str(pkg), CI_OUT_RT=str(rt)), stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT)
     if p.returncode:
         print(p.stdout.decode(errors="replace"))
         print("test_check: test_cardinfo failed")
@@ -518,6 +576,8 @@ def main():
     test_zip(pkg / "NV50INFO", pkg / "NV50INFO.ZIP")
     test_verdicts(work, pkg / "NV50INFO", pkg / "NV50INFO.ZIP")
     test_bios(work, pkg / "NV50INFO")
+    test_runtime(work, rt / "NV50INFO")
+    test_screen(work)
     test_format1(work, pkg / "NV50INFO")
     test_hostile(work, pkg / "NV50INFO")
     test_hostile_bios(work, pkg / "NV50INFO")

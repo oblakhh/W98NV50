@@ -167,7 +167,7 @@ the chipset `--chipset N` names (hex, 92 by default).
 | Command | What | Writes to the card |
 | --- | --- | --- |
 | `info` | open the card, print BOOT0, chipset, VRAM, BAR1 | no |
-| `report [--out DIR] [switches]` | the card-information package of `tools/cardinfo/README.md`: `DIR/NV50INFO/` and `NV50INFO.ZIP`, the images in `DIR/NV50INFO/FIRMWARE/`. BAR0 is mapped for reading only and `nv50_core_open` never runs. Config 0x50 bit 0 reads clear over VFIO, so the PROM read writes nothing | no, unless a switch (`/FUSE`, `/BARSIZE`, `/DACSENSE`, `/I2C`, `/EDID`, `/DEEP`) is given. `/NOPROM` refuses the config writes too |
+| `report [--out DIR] [switches]` | the card-information package of `tools/cardinfo/README.md`: `DIR/NV50INFO/` and `NV50INFO.ZIP`, the images in `DIR/NV50INFO/FIRMWARE/`. BAR0 is mapped for reading only and `nv50_core_open` never runs. Config 0x50 bit 0 reads clear over VFIO, so the PROM read writes nothing | no, unless a switch (`/FUSE`, `/BARSIZE`, `/DACSENSE`, `/I2C`, `/EDID`, `/DEEP`) is given. |
 | `peek <off> [n]` | read n BAR0 registers | no |
 | `poke <off> <val> [<off> <val>]...` | write registers, the pairs in order in one open of the card (one open takes about 2 s) | yes. Only for a step a nouveau line or an envytools document backs, written down |
 | `dump <file>` | the PMC, PBUS, PFIFO, PTIMER, PFB, PGRAPH, PDISPLAY ranges in the format of the nouveau dumps in `ref/dumps/` | no |
@@ -187,8 +187,8 @@ the chipset `--chipset N` names (hex, 92 by default).
 | `destroy-probe` | a channel destroyed (CHAN_DESTROY's path) 20 ms after the kick of about 800 ms of M2MF copies with no fence waited for: whether the job's last write (a 3D query release into a buffer that outlives the channel) lands before or after CHAN_DESTROY returns, whether PGRAPH traps, the reclaim's destroy, then the next channel's `chan-test` and `copy-test`. Exit 1 past the bounds of 2.2. Results: `core/design.md` "Channel teardown" | yes |
 | `stress [seconds] [seed] [faults]` | the stress test (2.4) | yes |
 | `bios-trace [--rom f] [--chipset N] [--part ...]` | dry run of the VBIOS POST scripts, a nouveau-style trace on stderr. With `--rom` no card is needed. `--part` walks only the parts named (as `post`'s). Then the census: every script of the display script table and the SUB_DIRECT and SUB targets the dry run does not enter walked as well, every opcode met by value, the refused ones. Exit status 1 when one is refused | no |
-| `dcb [--rom f] [--chipset N]` | the VBIOS's tables as the card-information report lists them: DCB outputs, connectors, I2C ports, GPIO, external devices, the thermal table and the fan, VPLL limits, the performance table, the PLL limits, the display scripts, the RAM configurations. With `--rom` no card is needed | no |
-| `bios-info --rom f [--chipset N] [--c0000]` | BIOS.TXT for an image file, as the card-information report writes it on the card's PC (`tools/cardinfo/README.md` "BIOS.TXT"). `--c0000` takes the file as the runtime copy at C0000h: the tables, no scripts. `check --rom` compares it with a package's | no |
+| `dcb [--rom f] [--chipset N] [--c0000]` | the VBIOS's tables as the card-information report lists them: DCB outputs, connectors, I2C ports, GPIO, external devices, the thermal table and the fan, VPLL limits, the performance table, the PLL limits, the display scripts, the RAM configurations. With `--rom` no card is needed. `--c0000` takes the file as the runtime copy at C0000h: its thermal table, fan and performance table read "not judged" | no |
+| `bios-info --rom f [--chipset N] [--c0000]` | BIOS.TXT for an image file, as the card-information report writes it on the card's PC (`tools/cardinfo/README.md` "BIOS.TXT"). `--c0000` takes the file as the runtime copy at C0000h: the tables it keeps, no scripts, no thermal or performance table. `check --rom` compares it with a package's | no |
 | `post [--force]` | the VBIOS init tables and DCB display scripts as nouveau runs them at device init, only when CR00/CR1A say the card has not been POSTed. `--force` runs them anyway | yes |
 | `post --part P[,P]... [--regs LO-HI]` | only the parts named, in that order, POSTed or not: `sN` the init table's script N, `unknown` the script nouveau runs after them, `dcb` every DCB output's display script 0, a hex ROM offset the script there to its DONE (a script's tail). `--regs` lets only register writes inside LO-HI run (`core/bios/README.md` "The write window"). One line per part: opcodes, writes, writes skipped. For a part of the scripts after `disp-reset` (docs/hw/display.md "Recovering a wedged engine") | yes |
 | `hpd-state [--ack] [--watch s] [--rom f]` | the hotplug pins through nouveau's `gpio/nv50.c` registers: each connector's GPIO line from the DCB, its level and "plugged" (`nvkm_gpio_get`), 0xe050 and 0xe054 (the GPIO interrupt's enable and latched edges, HI and LO per line). `--watch s` prints every change for s seconds (20 ms polls), `--rom` the mapping only, no card | `--ack` only: 0xe054 written back (nouveau's ack) |
@@ -1013,10 +1013,12 @@ and `tools/cardinfo/check` on what it writes. The ZIP holds no image,
 the images are in `NV50INFO\FIRMWARE\`, and BIOS.TXT is the VFIO
 one's but for the lines that name the program.
 
-**Arguments.** `[/DEV bb:dd.f] [/Q] [/WIN] [/NOPROM] [switches]`
-(`tools/dos/README.md`). A plain `NV50INFO /Q` clears the ROM shadow
-for the PROM read and puts it back: two writes, and REPORT.TXT's "ROM
-shadow" line reads the old value again. `/NOPROM` makes no write.
+**Arguments.** `[/DEV bb:dd.f] [/Q] [/WIN] [switches]`
+(`tools/dos/README.md`). `/WIN` is a test switch, not in the usage
+text. A plain `NV50INFO /Q` clears the ROM shadow for the PROM read and
+puts it back: two writes, and REPORT.TXT's "ROM shadow" line reads the
+old value again. With the shadow clear, and with `/WIN`, it writes
+nothing.
 
 **In the VM**, the whole session under `flock -w 60 tmp/card.lock` and
 the program put on the transfer disk with the VM off: start the VM,
@@ -1037,6 +1039,40 @@ the script fails at once and the menu runs out. The menu comes by
 itself after a session that ended at the DOS prompt. After a Windows
 session, as after Windows' "Restart", it needs F8 (`vmctl.py keys f8`
 every half second) while the boot text shows (2026-12-14).
+
+**The shutdown dialog's path in the VM** (2026-12-15). Take a snapshot
+first (environment.md 5.5). From the desktop `vmctl.py keys ctrl-esc`,
+`u`, `alt-m` (the "Restart in MS-DOS mode" button), `ret`, then
+`vgatext.py --prompt`. The VxD logs message 05 and its quiesce line.
+NV50INFO typed at the prompt hangs after DOS/32A's two lines: `vmctl.py
+hmp "info registers"` shows CR0 `0000001a` and EIP between f000:ff53
+and DOS/32A's `fninit` (docs/ddi/runtime.md 13). For a package anyway
+point INT 7 at a `clts; iret` through QEMU's gdbstub (`vmctl.py hmp
+"gdbserver tcp:127.0.0.1:1234"`, then `gdb -batch` with `target remote`
+writing `0f 06 cf` to 0x4f0 and `0x000004f0` to 0x1c, `vmctl.py hmp
+"gdbserver none"`). The program then runs to its end. Put 0x1c back to
+`f000ff53` before `exit`, which brings Windows back. Windows on its
+standard VGA driver is `RefuseCardTest` 2 (section 2.3) and a restart.
+What the two packages show is in `tools/cardinfo/README.md` "What the
+package holds". Restore the snapshot afterwards.
+
+**On a real PC with Windows 98** (the test PC, 2026-12-15). A program
+started through RCAGENT runs in a DOS box: `NV50INFO /WIN /Q` reads
+on, without PROM. Plain DOS comes from a PIF in MS-DOS mode, made in
+NV50INFO.EXE's Properties:
+
+- Program: command line `C:\...\NV50INFO.EXE /Q`, "Close on exit"
+  ticked (the PIF's byte 0x63 bit 4).
+- Advanced: "MS-DOS mode" ticked, "Warn before entering MS-DOS mode"
+  not, "Specify a new MS-DOS configuration" with Windows' default text.
+
+`rcremote run` on the PIF restarts the PC into real-mode DOS, and the
+agent is gone until Windows is back ([environment.md](environment.md)
+5.17). NV50INFO runs to its end and writes its package beside itself.
+A PIF without "Close on exit" then leaves Windows' own "Press any key
+to continue..." on the screen, and the PC waits in DOS until someone
+presses a key. After the key Windows starts again, its four boot files
+byte for byte as before. The package comes back with `rcremote get`.
 
 ### 3.3 Running them in the VM
 
@@ -1507,12 +1543,12 @@ unless the row says otherwise.
 | --- | --- | --- | --- | --- |
 | `ddtest` | none | 273 lines | 0 | 2026-12-08 |
 | `ddtest` | `exclkill` | the desktop's base on display after the kill, the desktop's mode at the end | 0 | 2026-12-04 |
-| `d3dtest` | none | 318 lines (the test PC with the 8800 GT) | 0 | 2026-12-13 |
-| `d3dtest` | `legacy` | 130 lines (the test PC with the GTS 250) | 0 | 2026-12-14 |
-| `d3dtest` | `fog` | 27 lines (the test PC with the GTS 250) | 0 | 2026-12-14 |
+| `d3dtest` | none | 320 lines (the test PC with the GTS 250) | 0 | 2026-12-15 |
+| `d3dtest` | `legacy` | 130 lines (the test PC with the GTS 250) | 0 | 2026-12-15 |
+| `d3dtest` | `fog` | 27 lines (the test PC with the GTS 250) | 0 | 2026-12-15 |
 | `d3dtest` | `fsaa` | 37 lines | 0 | 2026-12-02 |
 | `d3dtest` | `entries`, `exitlive` | 8 checks, 2 checks | 0 | 2026-11-17 |
-| `d3d8test` | none | 356 lines (the test PC with the 8800 GT) | 0 | 2026-12-13 |
+| `d3d8test` | none | 356 lines (the test PC with the GTS 250) | 0 | 2026-12-15 |
 | `d3d8test` | `draw` | 280 checks | 0 | 2026-12-01 |
 | `d3d8test` | `exit`, `present` | 4 lines, 21 lines with every interval measured | 0 | not recorded |
 | `d3d8test` | `fsaa` | 174 lines (132 checks) | 0 | 2026-12-08 |
@@ -1521,7 +1557,7 @@ unless the row says otherwise.
 | `gammatest` | `crash` with `GammaDeathReset` 0 | reports what Windows does | 0 | 2026-12-04 |
 | `gdibench` | `matrix` | 15 modes, 0 pixels different | 0 | 2026-11-02 |
 | `gdibench` | `soak 60` | 2.9 million operations, 59 checks, 5 mode switches | 0 | 2026-11-02 |
-| `gltest` | none | 7494 checks | 0 | 2026-12-08 |
+| `gltest` | none | 7502 checks (the test PC with the GTS 250) | 0 | 2026-12-15 |
 | `gltest` | `bpp=16` | 7486 checks | 0 | 2026-12-02 |
 | `gltest` | `fsaa:forced` | 21166 checks | 0 | 2026-12-08 |
 | `gltest` | `msaa:4` | 7058 checks | 0 | 2026-12-08 |

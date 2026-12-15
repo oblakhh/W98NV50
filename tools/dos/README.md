@@ -55,16 +55,17 @@ at `/opt/watcom` or `$WATCOM`). `make baremetal` runs them.
   back (two configuration writes, read back after). It analyses the
   VBIOS image on the spot into `BIOS.TXT` and keeps the image out of
   the ZIP, in `NV50INFO\FIRMWARE\` (`tools/cardinfo/README.md` "What
-  the package holds"). `/NOPROM` leaves the PROM read out: then it
-  writes nothing, and only the C0000h copy is read. It refuses a
-  Windows DOS box with a sentence on how to reach MS-DOS mode (exit 3),
-  `/WIN` goes on for our tests, `/Q` never waits for a key, `/?` shows
-  the usage. Exit codes: 0 the package is written, 2 a wrong argument,
+  the package holds"). It refuses a Windows DOS box with a sentence on
+  how to reach MS-DOS mode (exit 3). `/WIN` goes on there for our
+  tests: no PROM read and no write, and the usage text does not show
+  it. `/Q` never waits for a key, `/?` shows the usage. Exit codes: 0 the package is written, 2 a wrong argument,
   3 Windows, 4 no PCI BIOS or no card, 5 the disk, 6 DPMI or memory.
   `/ANY` with `/DEV` reads a display function of any maker: the
   self-test's QEMU VGA, whose BOOT0 stops the walk after one read.
   In the VM: start it with the startup menu's "Command prompt only"
-  (`docs/testing.md` 3.2.18)
+  (`docs/testing.md` 3.2.18). After Windows' "Restart in MS-DOS mode"
+  it hangs before its first line, in DOS/32A's FPU probe
+  (`docs/ddi/runtime.md` section 13)
 
 **The 32-bit programs bind the DOS/32 Advanced DOS Extender** into the
 executable (`wcl386 -bt=dos -l=dos32a`: the extender is the stub, no

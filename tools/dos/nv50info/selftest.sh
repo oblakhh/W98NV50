@@ -16,8 +16,8 @@
 # then reads NV50INFO.ZIP back with Python's zipfile (no image in it, the
 # copy at C0000h and README.TXT in NV50INFO\FIRMWARE) and runs
 # tools/cardinfo/check on it: "out of scope: not an NVIDIA card (vendor
-# 1234)". Output in build/dos/nv50info/selftest/: e9.log (every line and
-# step), NV50INFO.ZIP and NV50INFO/, check/CHECK.TXT, end.ppm (the last
+# 1234)". No screen line may be longer than 79 characters. Output in
+# build/dos/nv50info/selftest/: e9.log (every line and step), NV50INFO.ZIP and NV50INFO/, check/CHECK.TXT, end.ppm (the last
 # screen). Needs what lfbtest's self-test needs. Runs under nice 19 for
 # about 20 s.
 set -eu
@@ -97,6 +97,9 @@ python3 -I -m zipfile -t "$OUT/NV50INFO.ZIP" >/dev/null 2>&1 || { echo "selftest
 if python3 -I -m zipfile -l "$OUT/NV50INFO.ZIP" | grep -q '\.ROM'; then echo "selftest: an image in NV50INFO.ZIP"; ok=0; fi
 [ -s "$OUT/NV50INFO/FIRMWARE/C0000.ROM" ] && [ -s "$OUT/NV50INFO/FIRMWARE/README.TXT" ] ||
   { echo "selftest: no NV50INFO\\FIRMWARE\\C0000.ROM and README.TXT"; ok=0; }
+# every screen line at most 79 characters (port 0xE9 gets what the screen gets, after "nv50info: ")
+long=$(grep -av 'step: ' "$OUT/e9.log" | tr -d '\r' | sed 's/^nv50info: //' | awk 'length > 79' | wc -l)
+[ "$long" = 0 ] || { echo "selftest: $long screen lines longer than 79 characters"; ok=0; }
 rm -rf "$OUT/check"
 python3 -I "$REPO/tools/cardinfo/check" --tools "$REPO/build" --work "$OUT/check" "$OUT/NV50INFO.ZIP" > "$OUT/check.log" 2>&1 || true
 v=$(grep '^verdict:' "$OUT/check.log" || echo "verdict: none")

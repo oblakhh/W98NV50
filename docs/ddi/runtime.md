@@ -1264,6 +1264,15 @@ arrived (questions-settled.md 10).
 
 ## 13. VMM, VxDs and the DOS box
 
+- **"Restart in MS-DOS mode" leaves CR0.TS set.** At the DOS prompt
+  after Start > Shut Down > "Restart in MS-DOS mode" CR0 reads
+  `0000001a` (TS, MP, ET) with Windows on nv50.drv and on vga.drv
+  alike. The first x87 instruction in real mode then raises #NM, the
+  BIOS's INT 7 is a bare IRET, and the instruction traps again for
+  ever. DOS/32A's FPU probe (`fninit`) at the start of every program
+  bound with it hangs that way, before the program's own code runs
+  (NV50INFO, QEMU's monitor `info registers`, the reference VM,
+  2026-12-15). On a PC it is not observed (`docs/open-points.md`).
 - **Control messages seen**: a dynamic load gets `Sys_Dynamic_Device_Init`
   0x1B, then `W32_DeviceIoControl` 0x23 per request, and
   `Sys_Dynamic_Device_Exit` 0x1C on unload. A boot load as the display's

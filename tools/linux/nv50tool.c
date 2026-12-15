@@ -8,7 +8,7 @@
  *   nv50tool dump <file>        dump the PMC/PBUS/PFIFO/PGRAPH/PFB ranges to a text file
  *                               in the same format as the nouveau dumps in ref/dumps/
  *   nv50tool rom <file>         save the 64 KB VBIOS shadow at PROM to a file
- *   nv50tool report [--out DIR] [/NOPROM] [/FUSE /BARSIZE /DACSENSE /I2C /EDID | /DEEP]
+ *   nv50tool report [--out DIR] [/FUSE /BARSIZE /DACSENSE /I2C /EDID | /DEEP]
  *                               the card-information package (tools/cardinfo/README.md) into
  *                               DIR/NV50INFO/ and DIR/NV50INFO.ZIP: the card opened read-only
  *                               (no nv50_core_open), the register whitelist, PROM, the decoded
@@ -59,15 +59,17 @@
  *                               the census: the SUB_DIRECT and SUB targets the dry run does not
  *                               enter and every script of the display script table walked as
  *                               well, every opcode met by value, the refused ones
- *   nv50tool dcb [--rom f]      the VBIOS's tables as the card-information package's BIOS.TXT
+ *   nv50tool dcb [--rom f] [--c0000]  the VBIOS's tables as the card-information package's BIOS.TXT
  *                               lists them: DCB outputs, connectors, I2C ports, GPIO, external
  *                               devices, thermal table, the fan, VPLL limits, performance
  *                               levels, PLL limits, display scripts, RAM configurations
- *                               (--rom: no card)
+ *                               (--rom: no card; --c0000: a runtime copy, its thermal and
+ *                               performance tables not judged)
  *   nv50tool bios-info --rom f [--c0000] [--subsys VVVV:DDDD]  BIOS.TXT for an image file, as NV50INFO writes it for
  *                               the image it read (tools/cardinfo/biosinfo.c): the tables
  *                               decoded and as hex, the init scripts walked in a dry run.
- *                               --c0000: the file is a runtime copy, its scripts not analysed
+ *                               --c0000: the file is a runtime copy, its scripts, thermal
+ *                               and performance tables not judged
  *   --chipset N (hex, with --rom): the chipset a file's image is parsed for (default 92); a file's
  *                               image is read up to 128 KiB
  *   --subsys VVVV:DDDD (with --rom): the subsystem of the board the image comes from (PCI config
@@ -655,17 +657,19 @@ static int cmd_bios_trace(struct nv50_core *c, const char *file)
     }
 }
 
-/* dcb [--rom f]: the VBIOS's tables as the card-information report lists
- * them (tools/cardinfo/report.c ci_vbios_tables): DCB outputs, connectors,
- * I2C ports, GPIO, external devices, thermal table, the fan as the driver
- * sees it, VPLL limits. With --rom no card is needed. */
-static int cmd_dcb(struct nv50_core *c, const char *file)
+/* dcb [--rom f] [--c0000]: the VBIOS's tables as the card-information
+ * report lists them (tools/cardinfo/report.c ci_vbios_tables): DCB
+ * outputs, connectors, I2C ports, GPIO, external devices, thermal table,
+ * the fan as the driver sees it, VPLL limits. With --rom no card is
+ * needed. --c0000: the image is a runtime copy, its thermal and
+ * performance tables not judged */
+static int cmd_dcb(struct nv50_core *c, const char *file, nv_bool c0000)
 {
     struct nv50_bios b;
     struct ci_buf out;
     if (bios_load(c, file, &b)) return 1;
     ci_buf_init(&out);
-    ci_vbios_tables(&b, &out);
+    ci_vbios_tables(&b, &out, c0000);
     if (out.oom) return 1;
     fwrite(out.p, 1, out.len, stdout);
     ci_buf_free(&out);
@@ -2605,7 +2609,7 @@ int main(int argc, char **argv)
         return 2;
     }
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|report [--out DIR] [/NOPROM /FUSE /BARSIZE /DACSENSE /I2C /EDID /DEEP]|clocks [--rom f] [measure]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|fanctl [--rom f] [vbios] [s]|i2c scan|read A R [n]|write A R V [pri|busN]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|hold-probe|destroy-probe|stress|bios-trace [--rom f] [--chipset N] [--part P[,P]...] [--regs LO-HI]|dcb [--rom f] [--chipset N] [--subsys VVVV:DDDD]|bios-info --rom f [--chipset N] [--subsys VVVV:DDDD] [--c0000]|post [--force] [--part P[,P]...] [--regs LO-HI]|hpd-state [--rom f] [--ack] [--watch s]|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|report [--out DIR] [/FUSE /BARSIZE /DACSENSE /I2C /EDID /DEEP]|clocks [--rom f] [measure]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|fanctl [--rom f] [vbios] [s]|i2c scan|read A R [n]|write A R V [pri|busN]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|hold-probe|destroy-probe|stress|bios-trace [--rom f] [--chipset N] [--part P[,P]...] [--regs LO-HI]|dcb [--rom f] [--chipset N] [--subsys VVVV:DDDD] [--c0000]|bios-info --rom f [--chipset N] [--subsys VVVV:DDDD] [--c0000]|post [--force] [--part P[,P]...] [--regs LO-HI]|hpd-state [--rom f] [--ack] [--watch s]|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -2617,8 +2621,11 @@ int main(int argc, char **argv)
         return cmd_hpd_state(NULL, rom_file, 0, 0);  /* the table mapping, no card */
     if (!strcmp(argv[1], "clocks") && rom_file && !(argc > 2 && !strcmp(argv[2], "measure")))
         return cmd_clocks(NULL, rom_file);           /* the performance table, no card */
-    if (!strcmp(argv[1], "dcb") && rom_file)
-        return cmd_dcb(NULL, rom_file);              /* the tables, no card */
+    if (!strcmp(argv[1], "dcb") && rom_file) {
+        nv_bool c0 = NV_FALSE;
+        for (i = 2; i < argc; i++) if (!strcmp(argv[i], "--c0000")) c0 = NV_TRUE;
+        return cmd_dcb(NULL, rom_file, c0);          /* the tables, no card */
+    }
     if (!strcmp(argv[1], "bios-info")) {
         nv_bool c0 = NV_FALSE;
         for (i = 2; i < argc; i++) if (!strcmp(argv[i], "--c0000")) c0 = NV_TRUE;
@@ -2645,7 +2652,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "disp-state")) { nv50_disp_log_state(&core, "disp-state (read only)"); r = 0; }
     else if (!strcmp(argv[1], "disp-reset")) r = cmd_disp_reset(&core);
     else if (!strcmp(argv[1], "hpd-state")) r = cmd_hpd_state(&core, NULL, hpd_watch, hpd_ack);
-    else if (!strcmp(argv[1], "dcb"))       r = cmd_dcb(&core, NULL);
+    else if (!strcmp(argv[1], "dcb"))       r = cmd_dcb(&core, NULL, NV_FALSE);
     else if (!strcmp(argv[1], "disp-init"))  r = cmd_disp_init(&core, dump_file, hold);
     else if (!strcmp(argv[1], "disp-set"))   r = cmd_disp_set(&core, outps, mode, src, scale, hold, dump_file);
     else if (!strcmp(argv[1], "native-set")) r = cmd_native_set(&core, src, hold, release);

@@ -32,6 +32,11 @@ void ci_puts(struct ci_buf *b, const char *s);
  * Pass u32 and s32 values (cast literals). */
 void ci_printf(struct ci_buf *b, const char *fmt, ...);
 void ci_vprintf(struct ci_buf *b, const char *fmt, va_list ap);
+/* `len` bytes of text into `b`, every line of it at most `width`
+ * characters: a longer line is broken at its last space that fits, the
+ * continuation lines indented by the line's own indent and two more. A
+ * word longer than a line is cut. NV50INFO's screen: width 79 */
+void ci_wrap(struct ci_buf *b, const char *s, u32 len, u32 width);
 
 /* CRC-32 as ZIP and zlib use it (polynomial 0xedb88320): start with 0 */
 u32  ci_crc32(u32 crc, const u8 *p, u32 len);

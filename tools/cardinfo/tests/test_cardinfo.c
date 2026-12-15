@@ -12,20 +12,26 @@
  * docs/plans/tesla.md section 3.3 and the guard refused none; without
  * switches nothing is written while config 0x50 bit 0 (the ROM shadow) is
  * clear; with it set the PROM read clears it and puts it back (two
- * writes), and says so loudly when it does not read back; /NOPROM and a
- * running driver write nothing; a BOOT0 of 0 stops the walk after one
+ * writes, the only ones without a switch), and says so loudly when it
+ * does not read back; a running driver means no PROM read and no write;
+ * /NOPROM and /PROM are no switches; a BOOT0 of 0 stops the walk after one
  * read; /DEEP writes and puts 0x1084 back; the decoded facts in
  * REPORT.TXT; BIOS.TXT (biosinfo.c): the image's facts, the tables decoded
  * and as hex, the init scripts walked in a dry run with their census, the
  * SUB and SUB_DIRECT targets, the conditions, the writes to the watched
  * registers, the THERM_EVENT_DETECT pattern, an unported opcode, the
- * runtime copy left unanalysed, a DCB nouveau repairs by subsystem (the
+ * runtime copy (its thermal table overwritten, as the real copies' are):
+ * its scripts, thermal table, fan and performance table not judged, its
+ * DCB, I2C and GPIO tables judged, a DCB nouveau repairs by subsystem (the
  * repaired entries, then the ROM's); the images in FIRMWARE/, not in
- * the ZIP.
+ * the ZIP; NV50INFO's screen lines (ci_screen_summary, ci_wrap) at most
+ * 79 characters with the same words.
  *
- * With CI_OUT=dir the package of the first run is written there
- * (tools/cardinfo/tests/test_check.py reads its ZIP back with Python's
- * zipfile and runs tools/cardinfo/check on it).
+ * With CI_OUT=dir the package of the first run is written there, with
+ * CI_OUT_RT=dir the runtime copy's (tools/cardinfo/tests/test_check.py
+ * reads their ZIPs back with Python's zipfile and runs
+ * tools/cardinfo/check on them). With CI_SCREEN=REPORT.TXT it prints
+ * NV50INFO's wrapped screen lines of that report and checks them.
  */
 #include "report.h"
 #include "pkg.h"
@@ -49,6 +55,7 @@ static u32 nreads, nwrites, bad_reads, prom_reads, ptimer;
 static u32 last_bad;
 static nv_bool shadow_on;
 static nv_bool cfg50_stuck;                         /* bit 0 of config 0x50 cannot be set again */
+static nv_bool c0_therm_damaged;                    /* the copy at C0000h has its thermal table overwritten */
 
 #if defined(NV50_OS_MMIO_FUNCS)
 static struct os_bar_map bar0;
@@ -181,6 +188,14 @@ static int be_sysmem(void *ctx, u32 phys, u8 *buf, u32 len)
     if (phys != 0xc0000u) return -1;
     memset(buf, 0, len);
     memcpy(buf, rom, len < ROM_SIZE ? len : ROM_SIZE);
+    /* as the GTS 250's and the 8800 GT's copies (docs/hw/basics.md
+     * "Image"): the POST reuses the thermal table's bytes */
+    if (c0_therm_damaged && len >= 0x320u) {
+        u32 i, sum = 0;
+        for (i = 0x300; i < 0x320u; i++) sum += buf[i];
+        memset(buf + 0x300, 0, 0x20);
+        buf[0x31f] = (u8)sum;                       /* the image's checksum stays 00, as the copies' do */
+    }
     return 0;
 }
 
@@ -236,6 +251,82 @@ static int bios(const char *s)
     int r = holds("NV50INFO/BIOS.TXT", s);
     if (!r) fprintf(stderr, "test_cardinfo: BIOS.TXT has no \"%s\"\n", s);
     return r;
+}
+
+/* With the variable `env` set to a folder, the package of the run is
+ * written there (test_check.py makes NV50INFO/FIRMWARE in it first) */
+static void save(const char *env)
+{
+    const char *dir = getenv(env);
+    u32 i;
+    if (!dir || strlen(dir) >= 400u) return;
+    for (i = 0; i < nfiles; i++) {
+        char path[512];
+        FILE *f;
+        strcpy(path, dir);
+        strcat(path, "/");
+        strcat(path, files[i].name);
+        if ((f = fopen(path, "wb")) != NULL) {
+            fwrite(files[i].data, 1, files[i].len, f);
+            fclose(f);
+        } else {
+            fprintf(stderr, "test_cardinfo: cannot write %s (make %s/NV50INFO/FIRMWARE first)\n", path, dir);
+            fails++;
+        }
+    }
+}
+
+/* NV50INFO's screen lines from a REPORT.TXT (ci_screen_summary, wrapped
+ * by ci_wrap as say() does): each at most 79 characters, the same words
+ * in the same order. Returns the number of lines that were longer */
+static u32 screen_of(const u8 *rep, u32 len, struct ci_buf *w)
+{
+    struct ci_buf t;
+    u32 i, col = 0, longer = 0, a = 0, b = 0;
+    ci_buf_init(&t);
+    ci_screen_summary(rep, len, &t);
+    ci_wrap(w, t.p, t.len, 79);
+    CHECK(!t.oom && !w->oom);
+    for (i = 0; i < t.len; i++) {
+        if (t.p[i] == '\n') { if (col > 79u) longer++; col = 0; } else col++;
+    }
+    col = 0;
+    for (i = 0; i < w->len; i++) {
+        if (w->p[i] == '\n') { CHECK(col <= 79u); col = 0; } else col++;
+    }
+    CHECK(col <= 79u);
+    /* the words: every non-space character of both in the same order */
+    for (;;) {
+        while (a < t.len && (t.p[a] == ' ' || t.p[a] == '\n')) a++;
+        while (b < w->len && (w->p[b] == ' ' || w->p[b] == '\n')) b++;
+        if (a == t.len || b == w->len) break;
+        if (t.p[a] != w->p[b]) break;
+        a++;
+        b++;
+    }
+    CHECK(a == t.len && b == w->len);
+    ci_buf_free(&t);
+    return longer;
+}
+
+static void screen_lines(void)
+{
+    static const char longw[] = "  0123456789012345678901234567890123456789012345678901234567890123456789"
+                                "0123456789012345678901234567890123456789 end\nshort\n";
+    struct ci_buf w;
+    u32 len;
+    const u8 *r = file("NV50INFO/REPORT.TXT", &len);
+    ci_buf_init(&w);
+    CHECK(r && screen_of(r, len, &w) > 0);                  /* the init scripts' line is longer than 79 */
+    CHECK(holds("NV50INFO/REPORT.TXT", "\nInit scripts (the driver's interpreter, a dry run): 7 scripts, 16 opcodes, "));
+    ci_buf_free(&w);
+    /* a word longer than a line is cut; a short line stays */
+    ci_buf_init(&w);
+    ci_wrap(&w, longw, (u32)strlen(longw), 79);
+    ci_put(&w, "", 1);
+    CHECK(!w.oom && strlen(w.p) == strlen(longw) + 5u &&
+          !memcmp(w.p + 79, "\n    ", 5) && !strcmp(w.p + strlen(w.p) - 11, " end\nshort\n"));
+    ci_buf_free(&w);
 }
 
 /* ---------------------------------------------------------------- the synthetic board */
@@ -623,31 +714,13 @@ static void test_report(void)
     CHECK(bios("\nfan pwm-linear line 4 duty 27-100 temp 60-90\ni2c_chip ADT7473 2e script none\n"));
     CHECK(bios("\n[summary]\nimage PROM 8192\nscripts 7 ops 16 distinct 7 unported 0 stopped 0\nselfcheck same\n"
                "thermal ok\nend\n"));
-    {
-        const char *dir = getenv("CI_OUT");
-        u32 i;
-        if (dir && strlen(dir) < 400u) {
-            for (i = 0; i < nfiles; i++) {
-                char path[512];
-                FILE *f;
-                strcpy(path, dir);
-                strcat(path, "/");
-                strcat(path, files[i].name);
-                if ((f = fopen(path, "wb")) != NULL) {
-                    fwrite(files[i].data, 1, files[i].len, f);
-                    fclose(f);
-                } else {
-                    fprintf(stderr, "test_cardinfo: cannot write %s (make %s/NV50INFO/FIRMWARE first)\n", path, dir);
-                    fails++;
-                }
-            }
-        }
-    }
+    save("CI_OUT");
+    screen_lines();
 }
 
 /* the shadow bit set and a driver running (a Windows DOS box): PROM is
- * not read, nothing written; the driver's state is flagged. /NOPROM: the
- * same without the driver, strictly read-only */
+ * not read, nothing written; the driver's state is flagged. /NOPROM and
+ * /PROM are gone: unknown arguments */
 static void test_shadow_and_driver(void)
 {
     struct ci_backend be;
@@ -661,7 +734,9 @@ static void test_shadow_and_driver(void)
     be.driver_running = NV_TRUE;
     cfg[0x50] = 1;
     shadow_on = NV_TRUE;
+    c0_therm_damaged = NV_TRUE;
     CHECK(ci_report(&be, 0, &res) == 0);
+    c0_therm_damaged = NV_FALSE;
     CHECK(prom_reads == 0 && !res.prom && bad_reads == 0 && res.refused == 0);
     CHECK(res.writes == 0 && nwrites == 0 && cfg[0x50] == 1 && !res.cfg50_cleared);
     CHECK(res.c0000);                               /* the image still comes from C0000h */
@@ -673,21 +748,32 @@ static void test_shadow_and_driver(void)
     CHECK(has("Init scripts: not analysed: the copy at C0000h is the runtime image"));
     CHECK(file("NV50INFO/FIRMWARE/C0000.ROM", NULL) && !file("NV50INFO/FIRMWARE/PROM.ROM", NULL));
     CHECK(has("State: a driver has run: PGRAPH is on in PMC_ENABLE, BAR1 in VM mode (0x1708)\n"));
-    counts_reset();
-    backend(&be);
-    be.pci_wr32 = be_pci_wr32;
-    CHECK(ci_parse_switch("/noprom", &sw) && sw == CI_SW_NOPROM);
-    CHECK(ci_report(&be, sw, &res) == 0);
-    CHECK(prom_reads == 0 && !res.prom && res.c0000 && res.writes == 0 && nwrites == 0 && cfg[0x50] == 1);
-    CHECK(has("Switches: /NOPROM (strictly read-only)\n"));
-    CHECK(has("PROM: not read: the ROM shadow is on (config 0x50 bit 0) and /NOPROM leaves the read out"));
+    /* the tables the runtime copy does not keep are not judged, the others are */
+    CHECK(has("\nThermal table: not judged: runtime copy\nFan: not judged: runtime copy\n"));
+    CHECK(has("\nPerformance levels: not judged: runtime copy\n") && !has("Fan: a PWM") && !has("Fan: no PWM"));
+    CHECK(has("  0: ANALOG or 1 heads 3 connector 0 i2c 0") && has("THERM_EVENT_DETECT (GPIO function 11) on line 9"));
+    CHECK(bios("\nThermal table: not judged: runtime copy\nFan: not judged: runtime copy\n"));
+    CHECK(bios("\nPerformance table: not judged: runtime copy\n"));
+    CHECK(bios("\nblock therm 00300 0 not-judged runtime-copy\n") && bios("\nfan not judged: runtime copy\n"));
+    CHECK(bios("\nimage 0 00000 8192 type 00 last checksum 00 ok") && bios("\nselfcheck same\n[scripts]"));
+    {
+        struct ci_buf w;
+        u32 len;
+        const u8 *r = file("NV50INFO/REPORT.TXT", &len);
+        ci_buf_init(&w);
+        CHECK(r != NULL);
+        if (r) (void)screen_of(r, len, &w);
+        ci_buf_free(&w);
+    }
+    save("CI_OUT_RT");
+    CHECK(!ci_parse_switch("/noprom", &sw) && !ci_parse_switch("/PROM", &sw) && sw == 0);
     cfg[0x50] = 0;
     shadow_on = NV_FALSE;
 }
 
 /* the default with the shadow bit set (plain DOS after the POST): it is
  * cleared around the PROM read, put back and read back, exactly two
- * writes; /PROM is accepted and changes nothing. A BAR channel alone in
+ * writes. A BAR channel alone in
  * 0x1704 is a driver that ran before, not its state */
 static void test_prom(void)
 {
@@ -701,7 +787,6 @@ static void test_prom(void)
     be.pci_wr32 = be_pci_wr32;
     cfg[0x50] = 1;
     shadow_on = NV_TRUE;
-    CHECK(ci_parse_switch("/PROM", &sw) && sw == 0);
     CHECK(ci_report(&be, sw, &res) == 0);
     CHECK(res.prom && prom_reads > 0 && bad_reads == 0 && res.refused == 0);
     CHECK(res.writes == 2 && nwrites == 2 && cfg[0x50] == 1 && shadow_on);
@@ -895,11 +980,29 @@ static void test_deep(void)
     CHECK(has("ROM BAR: 00000000, 128 KiB (/BARSIZE)"));
 }
 
+/* CI_SCREEN=REPORT.TXT: NV50INFO's screen lines of that report, wrapped,
+ * on stdout (test_check.py runs it on the local packages) */
+static int screen_file(const char *path)
+{
+    static u8 buf[0x20000];
+    struct ci_buf w;
+    FILE *f = fopen(path, "rb");
+    u32 n = f ? (u32)fread(buf, 1, sizeof buf, f) : 0;
+    if (f) fclose(f);
+    if (!n) { fprintf(stderr, "test_cardinfo: cannot read %s\n", path); return 1; }
+    ci_buf_init(&w);
+    (void)screen_of(buf, n, &w);
+    if (!w.oom) fwrite(w.p, 1, w.len, stdout);
+    ci_buf_free(&w);
+    return fails ? 1 : 0;
+}
+
 int main(void)
 {
 #if !defined(NV50_OS_MMIO_FUNCS)
     os_log_set_level(OS_LOG_ERR);
 #endif
+    if (getenv("CI_SCREEN")) return screen_file(getenv("CI_SCREEN"));
     build_rom();
     build_cfg();
     test_vectors();

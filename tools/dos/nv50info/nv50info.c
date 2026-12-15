@@ -4,18 +4,19 @@
  * (tools/cardinfo/README.md, docs/plans/tesla.md section 3) under plain
  * DOS: the DOS backend of tools/cardinfo/report.h and a small main.
  *
- *   NV50INFO [/DEV bb:dd.f] [/Q] [/WIN] [/NOPROM] [/FUSE /BARSIZE /DACSENSE /I2C /EDID | /DEEP]
+ *   NV50INFO [/DEV bb:dd.f] [/Q] [/WIN] [/FUSE /BARSIZE /DACSENSE /I2C /EDID | /DEEP]
  *
  *   /DEV bb:dd.f  only the card at this PCI address (hex), else every NVIDIA
  *                 display function the PCI BIOS shows, one package each
  *   /Q            no wait for a key at the end (scripts, a PIF)
- *   /WIN          go on in a Windows DOS box (our own tests): REPORT.TXT
- *                 says so, a driver may run on the card and PROM is not read
- *   /NOPROM       no PROM read while the ROM shadow is on: nothing at all is
- *                 written (wr32 and pci_wr32 stay NULL). Without it the
- *                 report clears config 0x50 bit 0 for the PROM read and puts
- *                 it back (report.h); /PROM is accepted and changes nothing
+ *   /WIN          go on in a Windows DOS box (our own tests, not in the
+ *                 usage text): REPORT.TXT says so, a driver may run on the
+ *                 card, PROM is not read and nothing is written without
+ *                 a writing switch
  *   /FUSE ...     report.h's writing switches (wr32 only with them)
+ *
+ * In plain DOS the report clears config 0x50 bit 0 for the PROM read and
+ * puts it back (report.h): the only writes without a switch.
  *   /ANY          with /DEV, a display function of any maker: the self-test
  *                 (selftest.sh) reads QEMU's VGA, whose BOOT0 stops the walk
  *
@@ -124,9 +125,16 @@ static void say(const char *fmt, ...)
     va_end(ap);
     ci_put(&b, "", 1);
     if (!b.oom) {
-        fputs(b.p, stdout);
+        /* every screen line at most 79 characters: REPORT.TXT's long lines
+         * among the summary wrap at a word */
+        struct ci_buf w;
+        ci_buf_init(&w);
+        ci_wrap(&w, b.p, b.len - 1u, 79);
+        ci_put(&w, "", 1);
+        fputs(w.oom ? b.p : w.p, stdout);
         fflush(stdout);
-        e9(b.p);
+        e9(w.oom ? b.p : w.p);
+        ci_buf_free(&w);
     }
     ci_buf_free(&b);
 }
@@ -617,32 +625,15 @@ static void b_sleep(void *ctx, u32 us)
     }
 }
 
-/* REPORT.TXT's lines the screen shows */
+/* REPORT.TXT's lines the screen shows (ci_screen_summary), and whether
+ * its state line names a driver's state */
 static void keep_summary(struct run *r, const u8 *data, u32 len)
 {
-    static const char *const want[] = {
-        "Card: ", "In the driver's INF: ", "BOOT0: ", "STOPPED: ", "State: ", "VRAM ", "Context program: ",
-        "PROM: ", "C0000h: ", "ROM shadow: ", "WARNING: ", "Init scripts", "Thermal input: ",
-    };
-    u32 i = 0, k;
-    while (i < len) {
-        u32 j = i;
-        while (j < len && data[j] != '\n') j++;
-        for (k = 0; k < NV_ARRAY_SIZE(want); k++) {
-            u32 n = (u32)strlen(want[k]);
-            if (j - i >= n && !memcmp(data + i, want[k], n)) {
-                ci_puts(&r->summary, "  ");
-                ci_put(&r->summary, data + i, j - i);
-                ci_puts(&r->summary, "\n");
-                if (k == 4 && j - i > 20u) {
-                    u32 m;
-                    for (m = i; m + 16u <= j; m++)
-                        if (!memcmp(data + m, "a driver has run", 16)) r->driver_state = NV_TRUE;
-                }
-            }
-        }
-        i = j + 1;
-    }
+    static const char state[] = "\nState: a driver has run";
+    u32 n = (u32)strlen(state), m;
+    ci_screen_summary(data, len, &r->summary);
+    for (m = 0; m + n <= len; m++)
+        if (!memcmp(data + m, state, n)) r->driver_state = NV_TRUE;
 }
 
 static void path_of(const struct run *r, const char *leaf, nv_bool in_folder, char *out)
@@ -783,11 +774,12 @@ static u32 c0000_id(void)
 
 static void usage(void)
 {
-    say("Usage: NV50INFO [/DEV bb:dd.f] [/Q] [/WIN] [/NOPROM] [/FUSE] [/BARSIZE]\n"
-        "                [/DACSENSE] [/I2C] [/EDID] [/DEEP]\n"
+    say("Usage: NV50INFO [/DEV bb:dd.f] [/Q] [/FUSE] [/BARSIZE] [/DACSENSE] [/I2C]\n"
+        "                [/EDID] [/DEEP]\n"
         "\n"
-        "Run it in plain DOS: Windows 98's \"Restart in MS-DOS mode\", the F8\n"
-        "menu's \"Command prompt only\", a boot disk or a DOS boot stick. It\n"
+        "Run it in plain DOS: press F8 while the PC starts and choose \"Command\n"
+        "prompt only\", or start from a boot disk or a DOS boot stick. Not after\n"
+        "Windows' \"Restart in MS-DOS mode\": there it stops at its start. It\n"
         "reads the NVIDIA graphics card and writes NV50INFO.ZIP and the folder\n"
         "NV50INFO beside NV50INFO.EXE. Attach NV50INFO.ZIP to an issue at\n"
         ISSUES ". The card's BIOS\n"
@@ -796,9 +788,6 @@ static void usage(void)
         "  /DEV bb:dd.f  only the card at this PCI address (hex), for example\n"
         "                /DEV 01:00.0. Without it every NVIDIA card is read.\n"
         "  /Q            do not wait for a key at the end\n"
-        "  /WIN          run in a DOS box under Windows anyway (for tests)\n"
-        "  /NOPROM       leave out the copy of the card's BIOS chip: then\n"
-        "                NV50INFO writes nothing at all to the card\n"
         "  /FUSE /BARSIZE /DACSENSE /I2C /EDID /DEEP\n"
         "                more facts, for which NV50INFO writes to the card and\n"
         "                puts the old values back. Use them only when asked to.\n"
@@ -822,9 +811,9 @@ static void finish(int code)
 
 static const char *const refuse_win =
     "NV50INFO needs plain DOS, without Windows: under Windows a driver owns the\n"
-    "graphics card. In Windows 98 choose Start > Shut Down > \"Restart in\n"
-    "MS-DOS mode\" and run NV50INFO there, or press F8 while the PC starts and\n"
-    "choose \"Command prompt only\".\n";
+    "graphics card. Restart the PC, press F8 while it starts, choose \"Command\n"
+    "prompt only\" and run NV50INFO there. After Windows' \"Restart in MS-DOS\n"
+    "mode\" NV50INFO stops at its start.\n";
 
 static const char *const refuse_nt =
     "This is a DOS box of Windows NT, 2000 or XP: NV50INFO cannot reach the\n"
@@ -1044,12 +1033,12 @@ int main(int argc, char **argv)
         be.sysmem_rd = b_sysmem_rd;
         be.sleep_us = b_sleep;
         /* the writers: BAR0 only for the writing switches; the
-         * configuration space also for the PROM read, unless /NOPROM or a
-         * Windows DOS box (the report reads no PROM under a driver) */
+         * configuration space also for the PROM read, but not in a Windows
+         * DOS box (the report reads no PROM under a driver) */
         if (switches & CI_SW_ALL) {
             be.wr32 = b_wr32;
             be.pci_wr32 = b_pci_wr32;
-        } else if (!(switches & CI_SW_NOPROM) && !win_major) {
+        } else if (!win_major) {
             be.pci_wr32 = b_pci_wr32;
         }
         be.extra_text = extra.p;

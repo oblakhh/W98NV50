@@ -37,6 +37,12 @@ indented below, and the verdict:
     verdict: needs porting: <list>
     verdict: out of scope: <why>
 
+A package with the copy at C0000h alone (NV50INFO /WIN, or a PROM read
+that failed) has its init scripts, thermal table, fan and performance
+table not judged: the POST reuses or cuts them off in the copy. Its
+verdict ends in
+", as far as the runtime copy shows: ask for a run in plain DOS".
+
 When BIOS.TXT shows something unexpected, a last line asks for the image:
 
     ask for the firmware: <reasons>
@@ -413,6 +419,8 @@ def parse_bios(t):
         b.hex.append((o, data))
     for name, off, length, rest in b.get("hex", "block"):
         info = dict(re.findall(r"\b(version|header|count|length|parsed|needed) (\S{1,8})", rest or ""))
+        if rest and rest.startswith("not-judged"):
+            info["not_judged"] = "yes"
         if rest and rest.startswith("absent"):
             info["absent"] = "yes"
             n = re.search(r"needed (yes|no)", rest)
@@ -568,6 +576,7 @@ class Judge:
         self.notes = []
         self.faults = []
         self.ask = []
+        self.runtime = False        # judged from the copy at C0000h alone
 
     def port(self, item, ask=None):
         if item not in self.porting:
@@ -691,7 +700,7 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build, fmt, bios, 
             say("   report: " + v.strip())
             if v.strip().startswith("THE CORE CLOCK IS DIVIDED"):
                 j.notes.append("PTHERM divides the core clock (docs/hw/8800gt.md \"The halved core clock\")")
-    ref = nearest_reference(chip, device)
+    ref = nearest_reference(chip, device, units)
     if ref:
         rregs, _b = parse_regs((ref / "REGS.TXT").read_text(), ref_format(ref))
         diff = sorted(o for o in set(regs) | set(rregs) if o not in MOVING and regs.get(o) != rregs.get(o))
@@ -771,11 +780,14 @@ def image_checks(say, work, img, runtime, chip, tools, j, judge=True):
         side.port("init opcodes: " + ", ".join("%s %s" % r for r in refused))
     elif stopped or (rc and not census):
         side.port("the init scripts: bios-trace stops (%s)" % (err.strip().splitlines() or ["?"])[-1])
-    rc, out, err = tool("dcb", [nv, "dcb", "--rom", img] + chip_arg)
+    rc, out, err = tool("dcb", [nv, "dcb", "--rom", img] + chip_arg + (["--c0000"] if runtime else []))
     judge_tables(say, out, side, "dcb")
     for label, cmd in (("fanctl", [nv, "fanctl", "--rom", img] + chip_arg),
                        ("hpd-state", [nv, "hpd-state", "--rom", img] + chip_arg),
                        ("clocks", [nv, "clocks", "--rom", img] + chip_arg)):
+        if runtime and label != "hpd-state":
+            say("   %s: not judged: runtime copy" % label)
+            continue
         rc, out, err = tool(label, cmd)
         first = (out.strip().splitlines() or ["no output"])
         say("   %s: %s" % (label, "ok, %d lines" % len(first) if rc == 0 else "exit %d: %s" % (rc, first[-1])))
@@ -832,14 +844,15 @@ def step3_format1(say, work, dest, files, rep, chip, tools, rom, j):
         j.notes.append("no VBIOS image: the tables are not checked")
         return
     # the copy at C0000h is the VBIOS's runtime image: its POST code and data
-    # are cut or reused (the 8800 GT's: 52736 of 58880 bytes, 5332 of them
-    # changed from 0xb591 on), so its init scripts, the performance table
-    # and the tests that know the image are shown, not judged
+    # are cut or reused (docs/hw/basics.md "Image"), so its init scripts,
+    # thermal and performance tables and the tests that know the image are
+    # shown, not judged
     if runtime:
-        say("   the copy at C0000h is the VBIOS's runtime image: the init scripts, the performance table "
-            "and test_bios/test_clk are shown, not judged (NV50INFO without /NOPROM reads the image itself)")
-        j.notes.append("no PROM image (%s): the init scripts were not checked; ask for a package from a run "
-                       "without /NOPROM" % (report_value(rep, r"^PROM: not read: (.*)$") or "?"))
+        say("   the copy at C0000h is the VBIOS's runtime image: the init scripts, the thermal and performance "
+            "tables and test_bios/test_clk are not judged (NV50INFO in plain DOS reads the image itself)")
+        j.notes.append("no PROM image (%s): the init scripts, the thermal table, the fan and the performance table "
+                       "of the runtime copy are not judged" % (report_value(rep, r"^PROM: not read: (.*)$") or "?"))
+        j.runtime = True
     image_checks(say, work, img, runtime, chip, tools, j)
 
 
@@ -882,6 +895,9 @@ def step3_bios(say, work, rep, cfg, chip, tools, b, rom, j):
     # the tables: their versions, then the decoded text
     tabs = []
     for name, off, length, info in b.blocks:
+        if info.get("not_judged"):
+            tabs.append("%s not judged" % name)
+            continue
         if "version" not in info and "absent" not in info:
             continue
         if info.get("absent"):
@@ -910,8 +926,9 @@ def step3_bios(say, work, rep, cfg, chip, tools, b, rom, j):
     summ = b.first("summary", "scripts")
     if analysed and analysed[0] == "no":
         say("   init scripts: not analysed: the copy at C0000h is the VBIOS's runtime image")
-        j.notes.append("no PROM image (%s): the init scripts were not analysed; ask for a package from a run "
-                       "without /NOPROM" % (report_value(rep, r"^PROM: not read: (.*)$") or "?"))
+        j.notes.append("no PROM image (%s): the init scripts, the thermal table, the fan and the performance table "
+                       "of the runtime copy are not judged" % (report_value(rep, r"^PROM: not read: (.*)$") or "?"))
+        j.runtime = True
     elif summ:
         nscr, ops, distinct, unp, stopped = (int(x) for x in summ)
         say("   init scripts: %d scripts, %d opcodes, %d distinct, %d unported, %d walks stopped" %
@@ -966,7 +983,8 @@ def step3_bios(say, work, rep, cfg, chip, tools, b, rom, j):
         tool = tool_runner(say, j)
         nv = str(tools / "nv50tool")
         chip_arg = ["--chipset", "%x" % bchip]
-        rc, out, err = tool("dcb", [nv, "dcb", "--rom", str(hexrom)] + chip_arg + sub_arg)
+        rt_arg = ["--c0000"] if source == "C0000h" else []
+        rc, out, err = tool("dcb", [nv, "dcb", "--rom", str(hexrom)] + chip_arg + sub_arg + rt_arg)
         got = out.split("\n")
         want = b.tables
         if got and got[-1] == "":
@@ -983,6 +1001,9 @@ def step3_bios(say, work, rep, cfg, chip, tools, b, rom, j):
         for label, cmd in (("fanctl", [nv, "fanctl", "--rom", str(hexrom)] + chip_arg),
                            ("hpd-state", [nv, "hpd-state", "--rom", str(hexrom)] + chip_arg),
                            ("clocks", [nv, "clocks", "--rom", str(hexrom)] + chip_arg)):
+            if rt_arg and label != "hpd-state":
+                say("   %s on the tables: not judged: runtime copy" % label)
+                continue
             rc, out, err = tool(label, cmd)
             first = (out.strip().splitlines() or ["no output"])
             say("   %s on the tables: %s" % (label, "ok, %d lines" % len(first) if rc == 0 else
@@ -1033,6 +1054,8 @@ def parse_bios_safe(t):
 def verdict(say, v, j):
     for f in j.faults:
         say("   FAULT: %s" % f)
+    if j.runtime and not v.startswith("out of scope"):
+        v += ", as far as the runtime copy shows: ask for a run in plain DOS"
     say("verdict: %s" % v)
     if j.ask:
         say("ask for the firmware: %s" % "; ".join(j.ask))
@@ -1059,9 +1082,10 @@ def ref_format(d):
     return int(m.group(1)) if m else 0
 
 
-def nearest_reference(chip, device):
-    """The committed reference of a card of ours: the same device, else the same chipset."""
-    best = None
+def nearest_reference(chip, device, units=None):
+    """The committed reference of a card of ours: the same device, else the
+    same chipset with the same unit mask (0x1540), else the same chipset."""
+    best = same_units = None
     for d in sorted((ROOT / "tools" / "cardinfo" / "ref").glob("*")):
         pci = d / "PCI.TXT"
         regs = d / "REGS.TXT"
@@ -1072,9 +1096,11 @@ def nearest_reference(chip, device):
         rchip = (rregs.get(0, 0) >> 20) & 0x1ff
         if u16(cfg, 2) == device:
             return d
+        if rchip == chip and units is not None and rregs.get(0x1540) == units and same_units is None:
+            same_units = d
         if rchip == chip and best is None:
             best = d
-    return best
+    return same_units or best
 
 
 if __name__ == "__main__":

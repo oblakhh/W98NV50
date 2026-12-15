@@ -90,12 +90,29 @@ and the values of their tables are in the card files.
   the driver's own PROM reads do. Over VFIO on the host it reads clear.
   The card-information report clears it for its PROM read too, puts it
   back and reads it back: in plain DOS the 8800 GT's reads `00000001`
-  before and after (2026-12-14).
-- **The copy at C0000h is the runtime image, not the image.** The 8800
-  GT's is 52736 of PROM's 58880 bytes, and 5332 of them differ, from
-  0xb591 on: the POST code and data are reused. Its DCB, I2C and GPIO
-  tables are intact, its init scripts and its performance table are not
-  (2026-12-14).
+  before and after (the VM, 2026-12-14), and so does card A's on the
+  test PC, a real PC, in MS-DOS mode after a restart (2026-12-15). The
+  PROM image read that way equals the archived one byte for byte on
+  both.
+- **The copy at C0000h is the runtime image, not the image.** The POST
+  cuts the image's tail off and reuses part of what stays. The two
+  images of each card, from NV50INFO's packages, compared byte by byte
+  and through their BIOS.TXT (`nv50tool bios-info`) table by table
+  (2026-12-15):
+
+  | Board | Copy of PROM | Bytes that differ | Tables not intact |
+  | --- | --- | --- | --- |
+  | the 8800 GT | 52736 of 58880 bytes | 5332: 5304 from 0xb591 to the copy's end, 28 below in short runs | the thermal table (0xd61d, past the copy's end), the performance table (0xbe77, overwritten) |
+  | card A | 54272 of 60928 bytes | 5783: 5754 from 0xba21 to the copy's end, 29 below in short runs | the thermal table (0xde13, past the copy's end), the performance table (0xc349, overwritten) |
+
+  The DCB, connector, I2C, GPIO and external-device tables, the PLL
+  limits, the display script table and the RAM configurations are byte
+  for byte PROM's on both. The init table's scripts lie in the reused
+  part or past the copy's end. Card A's copy read twice under Windows
+  is the same byte for byte. A package with the copy alone has the
+  intact tables judged and the others not
+  ([tools/cardinfo/README.md](../../tools/cardinfo/README.md)
+  "BIOS.TXT").
 - **An option ROM file handed to a VM must be the installed card's.**
   SeaBIOS runs it, so another board's file runs that board's init
   scripts and memory setup on this card. Without a file SeaBIOS runs
@@ -171,6 +188,7 @@ table (a fan chip). The parsers are in `core/bios/`, card A's values in
 | After a VM session the VxD's BAR setup stays: 0x1704 = `4003fee0`, 0x1708 = `80000422`, 0x170c = `80000420`. Linux tools then read VRAM through the VxD's mappings (`vram-test`: 243712 mismatches), and `post --force` does not help. `nv50_core_open` resets 0x1708/0x170c to 0 when set (as `nvkm_bar_fini`): 0 mismatches, `make hw-test` passes without a host reboot | `nv50tool`, 2026-11-08 |
 | After nouveau unbinds: 0x1708 = 0x170c = 0 (`bar/nv50.c:61/:81`), 0x1700 = `00003fd0`. nouveau's unbind logs `fifo: CACHE_ERROR - ch 1 [(udev-worker)] subc 4` for methods 0x0000 (data 0x74c1), 0x0180, 0x0184, 0x0188: its own kernel channel on its way out. nouveau's bind after a VM session re-initialises the card | kernel log, `nvapeek`, 2026-11-01 and 2026-11-08 |
 | A display engine wedged busy (0x610200 = `0x8f0d0008`) recovers through `nv50tool --force post` to the VBIOS's idle state (0x610200 = `0x48000008`, 0x610030 = 0, 0x610010 = 1). A native mode set after that stays dark until the VBIOS's x86 display init (a VM start) has run ([display.md](display.md)) | 2026-11-08 |
+| Windows' "Restart in MS-DOS mode" runs no POST: the card is as the driver's System_Exit left it ([display.md](display.md) "Release and DOS boxes"). After W98NV50 the VBIOS in that DOS session lists 19 VBE modes, none above 800x600, where it lists 30 after a POST and after Windows' VGA driver. The rest of what stays is in `tools/cardinfo/README.md` "What the package holds" | NV50INFO, the 8800 GT in the VM, 2026-12-15 |
 | D3hot: the host boots with `vfio-pci.disable_idle_d3=1`, a precaution for the POST state. No D3hot transition has been observed or tested | [decision of 2026-10-30](../history.md#2026-10-30-disable-idle-d3) |
 
 **The option ROM loops when another device answers the VGA I/O range.**
@@ -401,6 +419,11 @@ Then `make hw-test`, the stress test and the guest test programs
 - **A card nouveau never touched since power-on under vfio's bus
   reset** after a power-off (not a warm reboot) is not observed.
 - **D3hot** is never observed. The precaution stays.
+- **The VBE mode list after the driver.** After W98NV50 and "Restart
+  in MS-DOS mode" the VBIOS offers no mode above 800x600 (4F00h, the
+  8800 GT in the VM, 2026-12-15). Its display state, the DACs' and
+  SORs' control and the DDC lines are the suspects. Whether a PC shows
+  it too is not checked.
 - **MTRR.VXD in the VM**: why it refuses BAR1 there (`c00000bb`), and
   how vmdisp9x's vesamini logged "MTRR write-combining over the LFB"
   there (2026-11-01) while it refuses. Whether guest MTRRs take effect

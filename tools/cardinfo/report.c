@@ -112,6 +112,7 @@ struct ci {
     const char *prom_why, *c0_why;
     struct nv50_bios bios;
     nv_bool bios_ok;
+    nv_bool bios_runtime;       /* decoded from the copy at C0000h: its thermal and performance tables not judged */
     const char *bios_src;
     struct ci_buf bios_txt, bios_rep;   /* BIOS.TXT and REPORT.TXT's lines on it */
     struct ci_bios_sum bsum;
@@ -501,12 +502,10 @@ static void images(struct ci *c)
      * it back, as nouveau's nvkm_pci_rom_shadow around
      * nvbios_prom_init/fini (pci/base.c). The buffer comes first: between
      * the clear and the restore lies only read_prom's bounded loop of
-     * reads. /NOPROM leaves the clear out. */
+     * reads. */
     if (c->stopped) c->prom_why = "BOOT0 stopped the walk";
     else if (!c->cfg_ok) c->prom_why = "the configuration space (0x50) was not readable";
     else if (c->be->driver_running) c->prom_why = "a vendor driver runs on the card";
-    else if (shadow && (c->sw & CI_SW_NOPROM))
-        c->prom_why = "the ROM shadow is on (config 0x50 bit 0) and /NOPROM leaves the read out";
     else if (shadow && !c->be->pci_wr32)
         c->prom_why = "the ROM shadow is on (config 0x50 bit 0) and the backend has no configuration writer";
     else if ((c->prom = (u8 *)malloc(PROM_MAX)) == NULL)
@@ -557,6 +556,7 @@ static void images(struct ci *c)
         c->bios_src = "PROM";
     } else if (c->c0 && nv50_bios_parse(&c->bios, c->c0, c->c0_len, c->chipset) == NV50_OK) {
         c->bios_ok = NV_TRUE;
+        c->bios_runtime = NV_TRUE;
         c->bios_src = "the copy at C0000h";
     }
     if (c->bios_ok) {
@@ -933,8 +933,7 @@ static void rep_head(struct ci *c)
     if (t->year) ci_printf(r, "Date: %04u-%02u-%02u %02u:%02u:%02u\n", t->year, t->month, t->day, t->hour, t->minute, t->second);
     else ci_puts(r, "Date: unknown\n");
     ci_printf(r, "Environment: %s\n", c->be->environment ? c->be->environment : "?");
-    ci_printf(r, "Switches: %s%s\n", ci_switch_names(c->sw, sw, sizeof sw),
-              c->sw == CI_SW_NOPROM ? " (strictly read-only)" : "");
+    ci_printf(r, "Switches: %s\n", ci_switch_names(c->sw, sw, sizeof sw));
     if (c->res->cfg50_differs)
         ci_printf(r, "WARNING: CONFIG 0x50 NOT AS BEFORE: it was %08x, the PROM read cleared bit 0 and wrote %08x back, "
                   "and it reads %08x. Restart the PC before you use the graphics card.\n",
@@ -1163,7 +1162,9 @@ static void rep_clocks(struct ci *c)
     ci_printf(r, "  c040 %08x  nvpll 4028 %08x %08x  spll 4020 %08x %08x  mpll 4008 %08x %08x\n", k.r_mast, k.r_core[0],
               k.r_core[1], k.r_shader[0], k.r_shader[1], k.r_mem[0], k.r_mem[1]);
     ci_printf(r, "  xpll 4030 %08x %08x  divs 4800 %08x  refpll e81c %08x\n", k.r_xpll[0], k.r_xpll[1], k.r_divs, k.r_refpll);
-    if (c->bios_ok) {
+    if (c->bios_ok && c->bios_runtime) {
+        ci_puts(r, "Performance levels: " CI_NOT_JUDGED "\n");
+    } else if (c->bios_ok) {
         u8 ver, hdr, cnt, len, snr, ssz;
         int i, best = -1;
         u32 best_d = 0xffffffffu;
@@ -1237,7 +1238,7 @@ static int gpio_sense(const struct ci *c, u32 line)
     return (v & (4u << ((line & 7u) << 2))) != 0;
 }
 
-static void vbios_tables(struct ci_buf *r, const struct nv50_bios *b, const struct ci *c);
+static void vbios_tables(struct ci_buf *r, const struct nv50_bios *b, const struct ci *c, nv_bool runtime);
 
 static void rep_vbios(struct ci *c)
 {
@@ -1279,7 +1280,7 @@ static void rep_vbios(struct ci *c)
             ci_printf(r, "PCIR ID against the card: %s\n", cfg16(b->data, p + 4u) == cfg16(c->cfg, 0) &&
                       cfg16(b->data, p + 6u) == cfg16(c->cfg, 2) ? "the same" : "DIFFERENT");
     }
-    vbios_tables(r, b, c);
+    vbios_tables(r, b, c, c->bios_runtime);
 }
 
 /* The DCB's output entries, each line after `pre` */
@@ -1301,8 +1302,10 @@ static void dcb_entries(struct ci_buf *r, const struct nv50_bios *b, const char 
 /* The VBIOS's tables as the driver's parsers read them. `c` NULL: no card
  * (ci_vbios_tables, nv50tool dcb --rom): no line levels. A board whose
  * IDs pick a DCB fixup (nv50_bios_set_board) has the repaired entries
- * listed, then the ROM's. */
-static void vbios_tables(struct ci_buf *r, const struct nv50_bios *b, const struct ci *c)
+ * listed, then the ROM's. `runtime`: the copy at C0000h, whose thermal
+ * table is reused or cut off (docs/hw/basics.md "Image"): the table and
+ * the fan read "not judged" */
+static void vbios_tables(struct ci_buf *r, const struct nv50_bios *b, const struct ci *c, nv_bool runtime)
 {
     struct nv50_bit_entry P;
     u8 ver, hdr, cnt, len;
@@ -1386,7 +1389,9 @@ static void vbios_tables(struct ci_buf *r, const struct nv50_bios *b, const stru
         ci_puts(r, n ? "\n" : " none\n");
     }
     /* bios/therm.c therm_table: every entry, raw */
-    if (nv50_bit_entry(b, 'P', &P) && (P.version == 1 || P.version == 2)) {
+    if (runtime) {
+        ci_puts(r, "Thermal table: " CI_NOT_JUDGED "\n");
+    } else if (nv50_bit_entry(b, 'P', &P) && (P.version == 1 || P.version == 2)) {
         u32 t = nv50_bios_rd32(b, P.offset + (P.version == 1 ? 12u : 16u));
         if (t && t + 4u < b->size) {
             u32 th = b->data[t + 1u], el = b->data[t + 2u], ec = b->data[t + 3u], k;
@@ -1412,8 +1417,10 @@ static void vbios_tables(struct ci_buf *r, const struct nv50_bios *b, const stru
         rom.ctx = (void *)b;
         rom.size = b->size;
         char pts[200];
-        int tr = nv50_therm_parse(&rom, &t);
-        if (tr == NV50_OK && t.trip_mode) {
+        int tr = runtime ? 0 : nv50_therm_parse(&rom, &t);
+        if (runtime)
+            ci_puts(r, "Fan: " CI_NOT_JUDGED "\n");
+        else if (tr == NV50_OK && t.trip_mode) {
             nv50_therm_trip_text(&t, pts, sizeof pts);
             ci_printf(r, "Fan: a PWM fan with trip points on GPIO line %u: the driver runs them as nouveau does, %u-%u %%, "
                       "%s (trip mode has run on no card yet)\n", t.line, (u32)t.min_duty, (u32)t.max_duty, pts);
@@ -1485,19 +1492,41 @@ static void rep_switches(struct ci *c)
     }
 }
 
-void ci_vbios_tables(const struct nv50_bios *b, struct ci_buf *out)
+void ci_vbios_tables(const struct nv50_bios *b, struct ci_buf *out, nv_bool runtime)
 {
     ci_printf(out, "VBIOS %02x.%02x.%02x.%02x.%02x, %u bytes, BIT at %04x\n", (u32)b->ver_major, (u32)b->ver_chip,
               (u32)b->ver_minor, (u32)b->ver_micro, (u32)b->ver_patch, b->size, b->bit_offset);
-    vbios_tables(out, b, NULL);
-    ci_vbios_more(b, out);
+    vbios_tables(out, b, NULL, runtime);
+    ci_vbios_more(b, out, runtime);
+}
+
+void ci_screen_summary(const u8 *data, u32 len, struct ci_buf *out)
+{
+    static const char *const want[] = {
+        "Card: ", "In the driver's INF: ", "BOOT0: ", "STOPPED: ", "State: ", "VRAM ", "Context program: ",
+        "PROM: ", "C0000h: ", "ROM shadow: ", "WARNING: ", "Init scripts", "Thermal input: ",
+    };
+    u32 i = 0, k;
+    while (i < len) {
+        u32 j = i;
+        while (j < len && data[j] != '\n') j++;
+        for (k = 0; k < NV_ARRAY_SIZE(want); k++) {
+            u32 n = (u32)strlen(want[k]);
+            if (j - i >= n && !memcmp(data + i, want[k], n)) {
+                ci_puts(out, "  ");
+                ci_put(out, data + i, j - i);
+                ci_puts(out, "\n");
+            }
+        }
+        i = j + 1;
+    }
 }
 
 /* ---------------------------------------------------------------- switches */
 
 static const struct { const char *name; u32 bit; } switches[] = {
     { "FUSE", CI_SW_FUSE }, { "BARSIZE", CI_SW_BARSIZE }, { "DACSENSE", CI_SW_DACSENSE },
-    { "I2C", CI_SW_I2C }, { "EDID", CI_SW_EDID }, { "NOPROM", CI_SW_NOPROM }, { "PROM", 0 }, { "DEEP", CI_SW_ALL },
+    { "I2C", CI_SW_I2C }, { "EDID", CI_SW_EDID }, { "DEEP", CI_SW_ALL },
 };
 
 static int upper_eq(const char *a, const char *b)

@@ -95,8 +95,10 @@ the driver needs to know of a graphics card. It reads the card and
 writes only to read the VBIOS chip (the ROM shadow, put back) and for a
 switch that asks for it. It analyses the VBIOS image on the spot
 (BIOS.TXT) and leaves the image itself out of the package. Someone
-with a card we do not have runs NV50INFO and sends us the package, and
-`tools/cardinfo/check` says what W98NV50 needs for it: nothing, its PCI
+with a card we do not have runs NV50INFO in plain DOS after a POST (the
+F8 menu's "Command prompt only", a boot disk or a DOS stick, not
+Windows' "Restart in MS-DOS mode", testing.md 3.2.18) and sends us the
+package, and `tools/cardinfo/check` says what W98NV50 needs for it: nothing, its PCI
 ID, porting work, or that the card is out of scope, and when to ask for
 the image. The package, its switches and the steps of `check` are in
 [tools/cardinfo/README.md](../tools/cardinfo/README.md).

@@ -29,7 +29,9 @@
  * (tools/linux/report_vfio.c), NV50INFO.EXE under DOS, the fake card of
  * the tests. It never calls nv50_core_open, nv50_bios_load_prom or
  * therm's ROM reader: they write. Without switches nothing is written to
- * the card or its configuration space.
+ * the card or its configuration space but the two writes of config 0x50
+ * around the PROM read, and none at all when its bit 0 is clear or a
+ * driver runs.
  *
  * Portable C in the Open Watcom subset (CLAUDE.md rule 2), with the C
  * library's malloc and string functions; the core's VBIOS tables
@@ -53,16 +55,15 @@
  * report reads the card and writes one thing only: when the POST left the
  * ROM shadow on (config 0x50 bit 0), it clears the bit for the PROM read,
  * puts the old value back and reads it back, as nouveau does at every
- * start. /NOPROM leaves that out: then nothing at all is written. The
- * five writing switches each write more and put the old values back. */
+ * start. Under a driver (driver_running) PROM is not read and nothing is
+ * written. The five writing switches each write more and put the old
+ * values back. */
 #define CI_SW_FUSE          0x01u   /* /FUSE: the fuses 0x21000-0x21fff, 0x1084 bit 11 set around the read */
 #define CI_SW_BARSIZE       0x02u   /* /BARSIZE: all ones into each BAR with the decode off, restored */
 #define CI_SW_DACSENSE      0x04u   /* /DACSENSE: nouveau's DAC load detection on each DAC no head owns */
 #define CI_SW_I2C           0x08u   /* /I2C: nouveau's monitoring-chip addresses on each bit-banged I2C port */
 #define CI_SW_EDID          0x10u   /* /EDID: each output's EDID over its I2C port */
 #define CI_SW_ALL           0x1fu   /* /DEEP: the five writing switches */
-#define CI_SW_NOPROM        0x20u   /* /NOPROM: no PROM read while the ROM shadow is on: strictly read-only */
-/* /PROM is accepted and sets nothing: the PROM read is the default */
 
 /* "/FUSE", "-fuse", "--fuse" (any case) and the others: 1 and its bit
  * ORed into *sw, 0 for an argument that is no switch */
@@ -112,9 +113,9 @@ struct ci_backend {
     /* optional, needed by /DACSENSE, /I2C and /EDID */
     void (*sleep_us)(void *ctx, u32 us);
     /* optional: the writers. wr32 only the writing switches use; pci_wr32
-     * also the PROM read (config 0x50), so a backend gives it unless the
-     * run is /NOPROM alone; without it the ROM shadow stays on and PROM
-     * is not read */
+     * also the PROM read (config 0x50), so a backend gives it unless a
+     * driver runs; without it the ROM shadow stays on and PROM is not
+     * read */
     void (*wr32)(void *ctx, u32 off, u32 v);
     int  (*pci_wr32)(void *ctx, u32 off, u32 v);   /* the card's configuration space */
 
@@ -129,7 +130,7 @@ struct ci_backend {
 struct ci_result {
     u32 reads;          /* BAR0 reads made */
     u32 refused;        /* reads the section 3.3 guard refused (0 unless the code is wrong) */
-    u32 writes;         /* BAR0 and configuration writes made (0 with /NOPROM alone) */
+    u32 writes;         /* BAR0 and configuration writes made (2 for the PROM read with the shadow on, else 0 without switches) */
     u32 files;          /* files handed to the sink */
     u32 boot0, chipset;
     nv_bool stopped;    /* BOOT0 0, ffffffff or outside the NV50 family: no register past it read */
@@ -147,16 +148,25 @@ struct ci_result {
  * ci_vbios_more's performance levels, PLL limits, display scripts and RAM
  * configurations) as BIOS.TXT's [tables] lists them, for an image without
  * its card: nv50tool dcb --rom, and check on the image rebuilt from
- * BIOS.TXT's [hex]. */
+ * BIOS.TXT's [hex]. `runtime`: the image is the copy at C0000h, whose
+ * thermal and performance tables the POST reuses or cuts off
+ * (docs/hw/basics.md "Image"): those read "not judged: runtime copy". */
 struct nv50_bios;
 struct ci_buf;
-void ci_vbios_tables(const struct nv50_bios *b, struct ci_buf *out);
-void ci_vbios_more(const struct nv50_bios *b, struct ci_buf *out);
+void ci_vbios_tables(const struct nv50_bios *b, struct ci_buf *out, nv_bool runtime);
+void ci_vbios_more(const struct nv50_bios *b, struct ci_buf *out, nv_bool runtime);
+#define CI_NOT_JUDGED   "not judged: runtime copy"
+
+/* REPORT.TXT's lines NV50INFO shows on its screen, each indented by two
+ * and as they are in the file, into `out` (NV50INFO wraps them for the
+ * screen with ci_wrap) */
+void ci_screen_summary(const u8 *report, u32 len, struct ci_buf *out);
 
 /* BIOS.TXT (biosinfo.c, tools/cardinfo/README.md "BIOS.TXT"): the image
  * analysed where it was read, so that the package needs no image. PROM is
- * analysed when there is one; the copy at C0000h alone has its tables
- * decoded and its scripts marked "not analysed: runtime copy". */
+ * analysed when there is one; the copy at C0000h alone has its intact
+ * tables decoded, its thermal and performance tables and its scripts
+ * marked as not judged. */
 struct ci_bios_src {
     const u8 *prom, *c0;            /* the images read, NULL when not */
     u32 prom_len, c0_len;
