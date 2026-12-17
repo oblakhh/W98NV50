@@ -440,6 +440,23 @@ name and for no locked arrays. It draws every polygon in immediate mode.
   follows the pointer with the game drawing all the way (captures,
   2026-12-03).
 
+#### Cinematics
+
+The startup's `idlog.cin` and a new game's `ntro.cin` (`baseq2\video`,
+from the CD or a full install) are 8-bit frames. `ref_gl` makes each
+frame a 256 x 256 image of internal format 3 on the default texture
+object (name 0), whose minification filter is still the mipmap filter of
+`gl_texturemode`. Then it sets both filters to `GL_LINEAR` and draws one
+quad under `GL_REPLACE` with the alpha test on (`Draw_StretchRaw`,
+without `GL_EXT_shared_texture_palette`, which the driver does not
+offer). The scene `deftex/cinematic` draws that sequence.
+
+In the reference VM both play, with 3.14 and with the 3.20 executable
+and renderer, full screen and in a window, and under forced FSAA 4x with
+transparency antialiasing and forced 16x anisotropy (2026-12-17). The
+VM's copy has no `video` folder: copy the two files in for a test.
+`+demomap ntro.cin` plays one, 3.14's `map` asks for the CD.
+
 #### Water polygons too bright (ours, fixed)
 
 Quake 2 draws everything under `glShadeModel(GL_FLAT)`, its translucent

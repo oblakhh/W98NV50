@@ -401,8 +401,8 @@ To release:
    or by rebase, not by squash, so their commits stay as they are.
 3. Tag the commit on `main` and push the tag:
 
-       git tag -a v0.11.0 -m "W98NV50 0.11.0"
-       git push origin v0.11.0
+       git tag -a v0.12.0 -m "W98NV50 0.12.0"
+       git push origin v0.12.0
 
 The workflow needs no secrets. It publishes with the run's own
 `GITHUB_TOKEN`, to which the publishing job asks for `contents: write`.

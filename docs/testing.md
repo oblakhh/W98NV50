@@ -1521,7 +1521,7 @@ its setup and date where recorded.
 | Back end | `shader-gpu nv50` | 3051 program runs plus 24 linked draws | 0 | card B | 2026-12-08 |
 | Stress | `nv50tool stress 3600 3 1` | the 1 h criterion, figures in 2.4 | 0 | card A | 2026-11-01 |
 | Stress on the 8800 GT | `nv50tool init`, then `nv50tool stress 3600 3 1` | ends "stress: ok" at the undivided core clock: 55700 rounds, 188970 fills, 188035 blits, 188103 M2MF copies, 187965 fence bursts (3103960 fences), 47000 full verifications, 9584 ring wraps, 1741 channel re-creates, 3481 buffer re-allocations, 2321 injected faults handled, no DMAR or AER line. GPU sensor 58-60 C, fan 1720-1727 rpm | 0 | the 8800 GT | 2026-12-12 |
-| OpenGL, whole | `gl-gpu` | 41781 checks. The core's `[E]` lines are only those of the probes' deliberate traps | 0 | card B | 2026-12-08 |
+| OpenGL, whole | `gl-gpu` | 41973 checks with `deftex` (41781 before it, 2026-12-08). The core's `[E]` lines are only those of the probes' deliberate traps | 0 | card B | 2026-12-17 |
 | OpenGL, duration | `gl-gpu` | 204 s with the copies kept off glibc's `rep movsb` (2.6), 244 s with it, back to back | 0 | card B | 2026-11-28 |
 | OpenGL, one forced FSAA level of every group | `gl-gpu` | about 6 s and 652 checks | 0 | card B | 2026-11-16 |
 | OpenGL, `spec` group | `gl-gpu spec` | 111 checks at GL 1.2, 333 with forced FSAA | 0 | card B | 2026-11-22 |
@@ -1557,7 +1557,7 @@ unless the row says otherwise.
 | `gammatest` | `crash` with `GammaDeathReset` 0 | reports what Windows does | 0 | 2026-12-04 |
 | `gdibench` | `matrix` | 15 modes, 0 pixels different | 0 | 2026-11-02 |
 | `gdibench` | `soak 60` | 2.9 million operations, 59 checks, 5 mode switches | 0 | 2026-11-02 |
-| `gltest` | none | 7502 checks (the test PC with the GTS 250) | 0 | 2026-12-15 |
+| `gltest` | none | 7538 checks with `deftex` (the reference VM), 7502 before it (the test PC with the GTS 250, 2026-12-15) | 0 | 2026-12-17 |
 | `gltest` | `bpp=16` | 7486 checks | 0 | 2026-12-02 |
 | `gltest` | `fsaa:forced` | 21166 checks | 0 | 2026-12-08 |
 | `gltest` | `msaa:4` | 7058 checks | 0 | 2026-12-08 |
