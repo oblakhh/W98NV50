@@ -749,20 +749,23 @@ each half's viewport after drawing in the other half, user clip planes
 behind a vs (clip space), fog after a shader, anisotropy, FSAA (forced and
 explicit, MULTISAMPLEMASK, rectangles over the screen's top row and left
 column at the full colour), ZBIAS, limits (4096x4096 textures,
-MaxTextureRepeat), point sprites, Present rates, a full-screen device's
+MaxTextureRepeat), many textures (3000 live ones drawn twice, more than
+the 2047 TIC entries, and 64 MB of texture copies in a GPU budget capped
+at 48 MB), point sprites, Present rates, a full-screen device's
 exit (judged by whether its last unpresented draws stay off the
 repainted desktop).
 
-**Arguments.** none: everything, `fsaa`, `aniso`, `limits`, `present`,
-`exit`, `taa`: transparency antialiasing with the driver's switch on
+**Arguments.** none: everything, `fsaa`, `aniso`, `limits`, `textures`,
+`present`, `exit`, `taa`: transparency antialiasing with the driver's switch on
 (forced 2x (not taken), 4x, 8x and 1x on X8R8G8B8 and R5G6B5, explicit 4x
 with MULTISAMPLEMASK, the ladder, a point-sampled texture's every alpha, a
 bilinear cutout, the Serious Engine's layers, the cases left alone, a live
 switch-off, against `nv50_ms_a2c_mask`, the variant from `TaaVariant`, a
 sharpened alpha's by `nv50_taa_sharp_alpha8` with the texture's fwidth
 from its quads, the settings put back). `draw`: everything but Present's
-rates, the forced anisotropy (both change the driver's settings) and the
-full-screen exit, for a run beside another 3D program (3.3).
+rates, the forced anisotropy, the capped GPU budget (all three change the
+driver's settings) and the full-screen exit, for a run beside another 3D
+program (3.3).
 
 #### 3.2.4 `gammatest`
 

@@ -292,6 +292,23 @@ counter. The game's own pointer shows and the hardware cursor is hidden.
 The palette is right on the native LUT, in clone mode on both screens,
 and with the framebuffer at VRAM 1 MiB.
 
+### Grand Theft Auto III
+
+**Needs**: DX8 fixed function, 1024x768x32 on the test PC (the owner's
+log, 2026-12-17). The game is not run in the VM.
+
+#### Buildings, people and cars white (ours, fixed)
+
+In the city the game holds more than 1024 textures at once (texture
+handles up to 1499 in the log). The HAL had 1024 texture records, each
+with its own TIC entry for as long as the texture lived (the table has
+2048, [hw/3d.md](hw/3d.md) "Sampler state and caches"). Every texture
+past them came back from its first bind as "create failed (levels or
+format)", 28 times in one drive, and drew white. The HAL's TIC entries
+and the textures' GPU copies are caches now (`hal32/design.md` 18
+"Textures"). `d3d8test textures` draws 3000 textures: before the
+change 1976 cells of 3000 were white.
+
 ### Max Payne (v1.05)
 
 **Needs**: DX8 fixed function. Its renderer is

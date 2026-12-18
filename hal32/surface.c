@@ -15,7 +15,7 @@
 #include "msaa.h"
 #include "hw/nv50_defs.h"
 
-#define MAX_SURFACES 4096
+#define MAX_SURFACES HAL_MAX_SURFACES
 static SURFREC surfs[MAX_SURFACES];
 /* Two budgets (2026-11-10, hal32/design.md section 5, "Two budgets";
  * docs/architecture.md: Windows sees at most the capped total, the GPU's own
@@ -35,7 +35,7 @@ static SURFREC surfs[MAX_SURFACES];
  *       log line where it happens. */
 DWORD vid_used;
 DWORD vid_gpu_used;
-static DWORD gpu_budget;
+static DWORD gpu_budget, gpu_heap;      /* the budget, and what it is without GpuBudgetMB */
 
 /* What DirectDraw may count as video memory: the Windows-facing VRAM total
  * (capped, docs/architecture.md) less the window the primary lives in. */
@@ -62,11 +62,27 @@ void vid_budget_init(const struct nv50_info *info)
     take = ident + im + GPU_MARGIN + vid_total();
     heap = heap > take ? heap - take : 0;
     if (heap > 0xFFFFFFFFull) heap = 0xFFFFFFFFull;
-    if ((DWORD)heap != gpu_budget)
+    if ((DWORD)heap != gpu_heap)
         hal_log("VRAM budgets: %lu MB for Windows' surfaces, %lu MB for the GPU's own copies (heap of %lu MB usable, "
                 "window %lu MB, instance memory %lu MB, margin %lu MB)", vid_total() >> 20, (DWORD)(heap >> 20),
                 (DWORD)(info->vram_usable >> 20), (DWORD)(ident >> 20), (DWORD)(im >> 20), GPU_MARGIN >> 20);
-    gpu_budget = (DWORD)heap;
+    gpu_heap = (DWORD)heap;
+    vid_budget_cap();
+}
+
+/* GpuBudgetMB (HKLM\Software\W98NV50\nv50, DWORD, absent = 0 = no cap),
+ * a test switch read here and at every ContextCreate: the GPU copies'
+ * budget at most that many MB, so that the textures' copies run short
+ * (d3d8test textures) */
+void vid_budget_cap(void)
+{
+    DWORD cap = hal_reg_dword("GpuBudgetMB"), b = gpu_heap;
+    if (cap && cap < 4096 && (cap << 20) < b) b = cap << 20;
+    if (b != gpu_budget && gpu_budget && b != gpu_heap)
+        hal_log("VRAM budgets: the GPU's own copies capped at %lu MB (GpuBudgetMB)", b >> 20);
+    else if (b != gpu_budget && gpu_budget)
+        hal_log("VRAM budgets: the GPU's own copies back at %lu MB", b >> 20);
+    gpu_budget = b;
 }
 
 DWORD vid_gpu_total(void)
@@ -76,6 +92,8 @@ DWORD vid_gpu_total(void)
 
 BOOL vid_gpu_room(DWORD bytes)
 {
+    if ((u64)vid_gpu_used + bytes <= gpu_budget) return TRUE;
+    d3dtex_evict(bytes);                /* textures' copies are a cache: made again at their next draw */
     return (u64)vid_gpu_used + bytes <= gpu_budget;
 }
 

@@ -181,6 +181,10 @@ const struct nv50_settings *hal_settings(BOOL now);
 BOOL hal_gamma(void);
 
 /* surface.c: video memory */
+/* surface.c: the records of the surfaces the HAL made (each texture's
+ * too, d3d/texture.c) */
+#define HAL_MAX_SURFACES 4096
+
 typedef struct {
     DWORD handle;           /* BO handle, 0 = free slot */
     DWORD cpu;              /* fpVidMem */
@@ -270,7 +274,8 @@ DWORD    vid_total(void);
 struct nv50_info;
 void     vid_budget_init(const struct nv50_info *info);
 DWORD    vid_gpu_total(void);
-BOOL     vid_gpu_room(DWORD bytes);         /* vid_gpu_used + bytes fits; logs nothing */
+void     vid_budget_cap(void);              /* GpuBudgetMB read again (ContextCreate) */
+BOOL     vid_gpu_room(DWORD bytes);         /* vid_gpu_used + bytes fits, after dropping textures' copies if short */
 DWORD    format_bpp(const DDPIXELFORMAT *pf);
 DWORD WINAPI CanCreateSurface32(LPDDHAL_CANCREATESURFACEDATA d);
 DWORD WINAPI CreateSurface32(LPDDHAL_CREATESURFACEDATA d);

@@ -512,8 +512,12 @@ default.
   (`vid_budget_init`, logged as `VRAM budgets: ...`, and the figures on the
   1 GB card, the logged line and the carve-out are in
   `docs/hw/bringup.md` "Instance memory and the VRAM heap"). What
-  Windows sees does not change with the copies. A copy that does not fit
-  is refused with one line, an FSAA level falls back one level.
+  Windows sees does not change with the copies. When a copy does not fit,
+  textures' copies are dropped first (section 18). One that still does
+  not fit is refused with one line, an FSAA level falls back one level.
+  The test switch `GpuBudgetMB` (DWORD in `HKLM\Software\W98NV50\nv50`,
+  read at DriverInit and at every ContextCreate) caps the copies' budget
+  at that many MB (`d3d8test textures` sets it to 48 and removes it).
 
 ## 6. The DirectDraw channel and Blt
 
@@ -1298,8 +1302,23 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   writable Lock and by a Blt onto it, and a texture that was rendered into
   is resolved from its render-target shadow first. The copies run on the
   DirectDraw channel ahead of the draw, and a Lock waits for them (the level's
-  `last_seq`). Freeing a texture waits for the DirectDraw channel (no
-  per-texture fence): textures are freed rarely.
+  `last_seq`). Freeing a texture waits for the fence of its last bind
+  (kicked first if that draw has not gone out yet).
+- **Records, copies and entries.** A texture's record lives as long as
+  its surfaces, and there are as many records as surfaces (4096,
+  `HAL_MAX_SURFACES`), so the records never run out first. Its copy and
+  its TIC entry are caches. A copy is dropped when the GPU's budget runs
+  short (`vid_gpu_room`, section 5), the least recently used texture
+  first, and made again from the surfaces at its next draw
+  (`textures: copies dropped: ...`, logged eight times). A texture loses
+  neither while queued work samples it (its last bind's fence) nor while
+  the draw being built uses it (the last texture each stage looked up).
+  The number of live textures is bounded by the surfaces' budget, which
+  CreateSurface reports to the runtime. A texture that still cannot be
+  drawn (a format the driver does not sample, a top level that is not
+  the driver's surface, an incomplete cube, no room for its copy) is
+  logged once for each reason (`texture not made ...`) and once for each
+  context and handle (`ctx N stage S texture handle H: not drawn: ...`).
 - **Shared with the OpenGL driver.** The layout arithmetic (level
   offsets, tile modes, pitches, the face stride, the copy's size), the
   formats' hardware side (TIC word 0, block size, the 2D engine's
@@ -1317,13 +1336,19 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   `texture.c` wrote before the move (`tests/tex_old.h`), word for word over 17 formats, 650250 layouts, 2601000 TIC
   and 2100676 TSC cases and zpass's 8836, and checks digests recorded
   from the old code.
-- **TIC and TSC.** A texture's TIC entry is its slot (0..1023), written
-  once when the copy is made. Sampler states become TSC entries through a
-  cache of 512. When it is full the HAL waits for the channel and starts
-  again. The tables hold 2048 entries each (entry 2047 is the Z lock
-  pass's). The CPU writes an entry only while no queued work can read it,
-  and `TIC_FLUSH`, `TSC_FLUSH` and the texture cache invalidation precede
-  the draw that first uses a new entry or new texels.
+- **TIC and TSC.** The tables hold 2048 entries each (entry 2047 is the
+  Z lock pass's). TIC entries 0..2046 go to textures as draws bind them:
+  a texture without one takes a free entry, else the least recently bound
+  entry no queued work reads, whose texture loses it and takes another at
+  its next bind. Only when queued work reads all of them does the HAL
+  wait, for the least recently bound one. Mesa's `nv50_screen_tic_alloc`
+  hands its 2048 out the same way, round robin. Sampler states become TSC
+  entries through a cache of 512. When it is full the HAL waits for the
+  channel and starts again. The CPU writes an entry only while no queued
+  work can read it, and `TIC_FLUSH`, `TSC_FLUSH` and the texture cache
+  invalidation precede the draw that first uses a new entry or new
+  texels. `d3d8test textures` draws 3000 textures twice, the second time
+  in reverse order (the VM, 2026-12-18).
 - **Formats** as listed to the runtime: A8R8G8B8, X8R8G8B8, R5G6B5,
   A1R5G5B5, A4R4G4B4 (Mesa's TIC words for the matching gallium formats),
   DXT1-5, and the bump formats V8U8, L6V5U5, X8L8V8U8, Q8W8V8U8 and

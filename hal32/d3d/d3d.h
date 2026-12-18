@@ -236,6 +236,9 @@ BOOL  d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4]);
 void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg);
 void d3dtex_forget(SURFREC *r);
 void d3dtex_reset(void);
+/* the GPU's budget is short by `need` bytes: textures' copies dropped, the
+ * least recently used first (surface.c vid_gpu_room) */
+void d3dtex_evict(DWORD need);
 void d3ddraw_vp_cleared(void);          /* draw.c: a Clear set VIEWPORT_HORIZ (hw.c d3dhw_clear) */
 void d3ddraw_cb_reset(void);            /* draw.c: the constant buffers are new memory (d3dhw_ready) */
 void d3dtex_unbind(void);

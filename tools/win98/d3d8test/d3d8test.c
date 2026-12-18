@@ -3452,6 +3452,148 @@ static void limit_tests(void)
     memory_tests();
 }
 
+/* ------------------------------------------------------------ textures
+ * More live textures than the TIC table has entries (2047), and more
+ * textures' copies than the GPU's budget holds (texture_tests, `d3d8test
+ * textures` runs only them; hal32/design.md 18, "TIC and TSC").
+ *
+ * Many: 3000 managed 4x4 textures, each of its own colour (never white),
+ * each drawn as one pixel of the target with stage 0 SELECTARG1(TEXTURE),
+ * first in order, then in reverse order, so that the second pass binds
+ * again the textures whose entries the first pass's later ones took. A
+ * texture the HAL did not make draws the diffuse white instead. Grand
+ * Theft Auto III has more than 1024 textures live in its city.
+ *
+ * Copies: the GPU's budget capped at 48 MB (GpuBudgetMB, read at the
+ * ContextCreate of the device made for it), then 64 managed 512x512 textures
+ * (64 MB of copies) drawn as 2x2 squares, twice: the copies the budget
+ * cannot hold are dropped and made again (the HAL's "copies dropped"
+ * line). The cap is removed and a device made again before the rest. */
+#define TM_N 3000
+#define TM_BIG 64
+static BOOL g_no_settings;              /* "d3d8test draw" (defined with the other modes) */
+static IDirect3DTexture8 *g_tm[TM_N];
+static UINT g_tm_n, g_tm_i, g_tm_cell;   /* textures made; the one being filled; a square's size */
+static BOOL g_tm_rev;
+
+static DWORD tm_col(UINT i)
+{
+    return 0xFF000000 | ((0x40 + (i >> 8) * 8) << 16) | ((i & 0xFF) << 8) | (0xFF - (i & 0xFF));
+}
+static DWORD tx_tm(UINT l, UINT x, UINT y) { (void)l; (void)x; (void)y; return tm_col(g_tm_i); }
+
+static void scene_texmany(void)
+{
+    UINT k, per_row = W / g_tm_cell;
+    tex_stage(g_tm[0], D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_NONE);
+    for (k = 0; k < g_tm_n; k++) {
+        UINT i = g_tm_rev ? g_tm_n - 1 - k : k;
+        int x = (int)((i % per_row) * g_tm_cell), y = (int)((i / per_row) * g_tm_cell);
+        IDirect3DDevice8_SetTexture(g_dev, 0, (IDirect3DBaseTexture8 *)g_tm[i]);
+        tex_quad((float)x, (float)y, (float)(x + (int)g_tm_cell), (float)(y + (int)g_tm_cell));
+        want_rect(x, y, x + (int)g_tm_cell, y + (int)g_tm_cell, tm_col(i) & 0xFFFFFF);
+    }
+    IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+}
+
+static void tm_release(void)
+{
+    UINT i;
+    for (i = 0; i < g_tm_n; i++) IDirect3DTexture8_Release(g_tm[i]);
+    g_tm_n = 0;
+}
+
+static BOOL tm_make(UINT n, UINT size)
+{
+    for (g_tm_n = 0; g_tm_n < n; g_tm_n++) {
+        g_tm_i = g_tm_n;
+        if (!(g_tm[g_tm_n] = make_tex(size, size, 1, tx_tm))) break;
+    }
+    check(g_tm_n == n, "textures: %u managed %ux%u textures made (%u asked)", g_tm_n, size, size, n);
+    return g_tm_n == n;
+}
+
+static void tm_budget(DWORD mb)
+{
+    HKEY k;
+    if (RegCreateKeyExA(HKEY_LOCAL_MACHINE, "Software\\W98NV50\\nv50", 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) !=
+        ERROR_SUCCESS)
+        return;
+    if (mb) RegSetValueExA(k, "GpuBudgetMB", 0, REG_DWORD, (const BYTE *)&mb, sizeof mb);
+    else RegDeleteValueA(k, "GpuBudgetMB");
+    RegCloseKey(k);
+}
+
+/* a windowed device like the main one (lockable target, D16) on its own
+ * window: its ContextCreate reads the GPU's budget again */
+static BOOL tm_device(HWND *hw, IDirect3DDevice8 **dev, IDirect3DSurface8 **rt, IDirect3DSurface8 **z)
+{
+    D3DPRESENT_PARAMETERS pp;
+    *dev = NULL; *rt = *z = NULL;
+    *hw = CreateWindowExA(0, "d3d8test", "d3d8test textures", WS_POPUP | WS_VISIBLE, 0, 0, W, H, NULL, NULL,
+                          GetModuleHandleA(NULL), NULL);
+    ZeroMemory(&pp, sizeof pp);
+    pp.Windowed = TRUE;
+    pp.SwapEffect = D3DSWAPEFFECT_COPY;
+    pp.BackBufferFormat = g_fmt;
+    pp.BackBufferWidth = W;
+    pp.BackBufferHeight = H;
+    pp.hDeviceWindow = *hw;
+    if (FAILED(IDirect3D8_CreateDevice(g_d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, *hw,
+                                       D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp, dev)))
+        return FALSE;
+    if (FAILED(IDirect3DDevice8_CreateRenderTarget(*dev, W, H, g_fmt, D3DMULTISAMPLE_NONE, TRUE, rt)) ||
+        FAILED(IDirect3DDevice8_CreateDepthStencilSurface(*dev, W, H, D3DFMT_D16, D3DMULTISAMPLE_NONE, z)) ||
+        FAILED(IDirect3DDevice8_SetRenderTarget(*dev, *rt, *z)))
+        return FALSE;
+    return TRUE;
+}
+
+static void tm_device_drop(HWND hw, IDirect3DDevice8 *dev, IDirect3DSurface8 *rt, IDirect3DSurface8 *z)
+{
+    if (z) IDirect3DSurface8_Release(z);
+    if (rt) IDirect3DSurface8_Release(rt);
+    if (dev) IDirect3DDevice8_Release(dev);
+    if (hw) DestroyWindow(hw);
+}
+
+static void texture_tests(void)
+{
+    IDirect3DDevice8 *main_dev = g_dev, *dev;
+    IDirect3DSurface8 *main_rt = g_rt, *main_z = g_z, *rt, *z;
+    HWND hw;
+    BOOL ok;
+    g_tm_cell = 1;
+    if (tm_make(TM_N, 4)) {
+        g_tm_rev = FALSE;
+        run(scene_texmany, "textures: 3000 live textures, one pixel each (more than the 2047 TIC entries)", 2);
+        g_tm_rev = TRUE;
+        run(scene_texmany, "textures: the 3000 again in reverse order (the first ones' entries were taken)", 2);
+    }
+    tm_release();
+    if (g_no_settings) return;          /* "d3d8test draw": the budget is the driver's, beside another program */
+    tm_budget(48);
+    ok = tm_device(&hw, &dev, &rt, &z);
+    check(ok, "textures: a device with the GPU's budget capped at 48 MB (GpuBudgetMB)");
+    if (ok) {
+        g_dev = dev; g_rt = rt; g_z = z;
+        g_tm_cell = 2;
+        if (tm_make(TM_BIG, 512)) {
+            g_tm_rev = FALSE;
+            run(scene_texmany, "textures: 64 textures of 512x512 (64 MB of copies in a 48 MB budget)", 2);
+            g_tm_rev = TRUE;
+            run(scene_texmany, "textures: the 64 again in reverse order (the copies dropped are made again)", 2);
+        }
+        tm_release();
+        g_dev = main_dev; g_rt = main_rt; g_z = main_z;
+    }
+    tm_device_drop(hw, dev, rt, z);
+    tm_budget(0);
+    ok = tm_device(&hw, &dev, &rt, &z);  /* its ContextCreate puts the budget back */
+    check(ok, "textures: a device with the budget back");
+    tm_device_drop(hw, dev, rt, z);
+}
+
 /* ------------------------------------------------------------ runner */
 
 typedef void (*SCENE)(void);
@@ -3692,6 +3834,7 @@ typedef IDirect3D8 *(WINAPI *CREATE8)(UINT);
 static void aniso_tests(void);
 static BOOL g_only_aniso;               /* "d3d8test aniso": the device, then aniso_tests() only */
 static BOOL g_only_limits;              /* "d3d8test limits": the device, then limit_tests() only */
+static BOOL g_only_textures;            /* "d3d8test textures": the device, then texture_tests() only */
 static BOOL g_no_settings;              /* "d3d8test draw": the driver's settings are not changed */
 
 static void tests(void)
@@ -3774,6 +3917,10 @@ static void tests(void)
     }
     if (g_only_limits) {
         limit_tests();
+        goto out;
+    }
+    if (g_only_textures) {
+        texture_tests();
         goto out;
     }
     run(s_three_up, "DrawPrimitiveUP: list, strip, fan (SETSTREAMSOURCEUM)", 0);
@@ -3878,6 +4025,7 @@ static void tests(void)
         IDirect3DTexture8_Release(g_tex);
     }
     limit_tests();
+    texture_tests();
     aniso_tests();
     shader_tests();
     point_tests();
@@ -5600,6 +5748,13 @@ void WINAPI start(void)
     if (lstrlenA(cl) >= 6 && lstrcmpiA(cl + lstrlenA(cl) - 6, "limits") == 0) {
         say("start: limits (4096x4096 textures, MaxTextureRepeat, GetAvailableTextureMem)");
         g_only_limits = TRUE;
+        tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
+    if (lstrlenA(cl) >= 8 && lstrcmpiA(cl + lstrlenA(cl) - 8, "textures") == 0) {
+        say("start: textures (more live textures than TIC entries, more copies than the GPU's budget)");
+        g_only_textures = TRUE;
         tests();
         say("done: %d failure(s), %d known failure(s)", fails, fails_known);
         ExitProcess(fails != 0);
