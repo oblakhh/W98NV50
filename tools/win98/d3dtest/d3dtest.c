@@ -773,6 +773,54 @@ static void fill_exact(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
 }
 
 /* an axis-aligned rectangle: its edges stay off_x/off_y away from pixel centres */
+/* XYZRHW depths outside [0, 1] and at the far plane (hal32/design.md 14,
+ * "Depths outside [0, 1] and the far plane"), over a Z buffer cleared to
+ * 1.0: a green quad a row, ZWRITEENABLE off. Direct3D clamps such depths
+ * to [0, 1] on a device without D3DPMISCCAPS_CLIPTLVERTS (Wine's d3d8
+ * depth_clamp_test, recorded on Windows), so every row shows but the
+ * fifth: z 1.0 under LESSEQUAL and EQUAL, 1 ulp above 1.0 and 1.2 under
+ * LESSEQUAL, 1.2 under LESS (hidden: it lies at 1.0), 0.0 under EQUAL
+ * over a red quad written at -0.1, 1.0 at rhw 0.3, and a quad whose
+ * depth runs from -0.5 to 1.5 across the row under ALWAYS. Rows of 4
+ * pixels from y 2, 5 apart, x 2 to 67. The legacy interfaces draw it as
+ * lscene_farplane, DX7 as scene_farplane, judged without the runtime's
+ * clipping (D3DDP_DONOTCLIP, CLIPPING FALSE). With it the runtime of
+ * DirectX 7 and before drops every row at or beyond 1.0 or below 0 and
+ * cuts the last one at 0 and 1 before the HAL sees them: that run is
+ * reported (fp_note), not counted. */
+#define FP_ROWS 8
+static const struct { float zl, zr, rhw; DWORD func; } fp_row[FP_ROWS] = {
+    { 1.0f, 1.0f, 1.0f, D3DCMP_LESSEQUAL }, { 1.0f, 1.0f, 1.0f, D3DCMP_EQUAL },
+    { 1.00000012f, 1.00000012f, 1.0f, D3DCMP_LESSEQUAL }, { 1.2f, 1.2f, 1.0f, D3DCMP_LESSEQUAL },
+    { 1.2f, 1.2f, 1.0f, D3DCMP_LESS }, { 0.0f, 0.0f, 1.0f, D3DCMP_EQUAL },
+    { 1.0f, 1.0f, 0.3f, D3DCMP_LESSEQUAL }, { -0.5f, 1.5f, 1.0f, D3DCMP_ALWAYS }
+};
+#define FP_PRE_ROW 5                    /* the row drawn over a red quad written at -0.1 */
+static DWORD fp_flags;                  /* the DrawPrimitive flags: 0 or D3DDP_DONOTCLIP */
+static DWORD fp_bad[FP_ROWS];           /* the pixels of each row that differ, from the last check */
+static BOOL fp_note;                    /* the check only reported, not counted: what the runtime's own clipping
+                                         * leaves of the rows */
+
+static DWORD want_farplane(DWORD x, DWORD y)
+{
+    DWORD r = (y - 2) / 5;
+    if (x < 2 || x >= 68 || y < 2 || (y - 2) % 5 >= 4 || r >= FP_ROWS) return 0x101010;
+    return r == 4 ? 0x101010 : 0x00FF00;
+}
+
+/* the rows that failed the last check of the scene, by their number */
+static void fp_report(void)
+{
+    char line[160];
+    DWORD r;
+    line[0] = 0;
+    for (r = 0; r < FP_ROWS; r++) {
+        wsprintfA(line + lstrlenA(line), " %lu", fp_bad[r]);
+        fp_bad[r] = 0;
+    }
+    say("  far-plane rows, pixels wrong of 264 each:%s", line);
+}
+
 static void rect(LPDIRECT3DDEVICE7 d, float x0, float y0, float x1, float y1, float z, DWORD c)
 {
     tri(d, tv(x0, y0, z, c), tv(x1, y0, z, c), tv(x0, y1, z, c));
@@ -793,6 +841,43 @@ static void scene_zfunc(LPDIRECT3DDEVICE7 d)
     rect(d, 20, 2, 66, 14, 0.25f, 0xFF00FF00);     /* nearer than red and than the clear */
     rect(d, 10, 18, 60, 28, 0.5f, 0xFF0000FF);     /* equal to red, nearer than the clear */
     rect(d, 2, 32, 68, 43, 0.75f, 0xFFFFFF00);     /* farther than red, nearer than the clear */
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, FALSE);
+}
+
+static void fp_quad7(LPDIRECT3DDEVICE7 d, DWORD r, float zl, float zr, float rhw, DWORD c)
+{
+    TLV v[4];
+    DWORD i;
+    for (i = 0; i < 4; i++) {
+        v[i].x = (i & 1) ? 67.5f : 1.5f;
+        v[i].y = (float)(1.5 + 5.0 * r) + ((i & 2) ? 4.0f : 0.0f);
+        v[i].z = (i & 1) ? zr : zl;
+        v[i].rhw = rhw;
+        v[i].c = c;
+        v[i].s = 0;
+    }
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TLV_FVF, v, 4, 0);
+}
+
+static void scene_farplane(LPDIRECT3DDEVICE7 d)
+{
+    DWORD r;
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CLIPPING, fp_flags ? FALSE : TRUE);
+    for (r = 0; r < FP_ROWS; r++) {
+        if (r == FP_PRE_ROW) {
+            IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+            IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
+            fp_quad7(d, r, -0.1f, -0.1f, 1.0f, 0xFFFF0000);
+        }
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, FALSE);
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, fp_row[r].func);
+        fp_quad7(d, r, fp_row[r].zl, fp_row[r].zr, fp_row[r].rhw, 0xFF00FF00);
+    }
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CLIPPING, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
     IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, FALSE);
 }
 
@@ -1663,6 +1748,7 @@ static void expect_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const c
                 if (d > worst) worst = d;
                 if (d > tol) {
                     bad++;
+                    if (want == want_farplane && y >= 2 && (y - 2) / 5 < FP_ROWS) fp_bad[(y - 2) / 5]++;
                     if (nshow++ < 3) wsprintfA(where + lstrlenA(where), " (%lu,%lu) %06lx/%06lx", x, y, g, e & 0xFFFFFF);
                 }
             }
@@ -1682,9 +1768,30 @@ static void expect_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const c
         }
         IDirectDrawSurface7_Unlock(a, NULL);
     }
-    check(!bad, "%s %s (exact): %lu pixels differ by more than %lu (worst %lu)%s%s", phase, name, bad, tol, worst,
-          nshow ? "; HAL/expected at" : "", where);
+    if (fp_note)
+        say("NOTE %s %s (not counted): %lu pixels differ from the rows drawn whole", phase, name, bad);
+    else
+        check(!bad, "%s %s (exact): %lu pixels differ by more than %lu (worst %lu)%s%s", phase, name, bad, tol, worst,
+              nshow ? "; HAL/expected at" : "", where);
     IDirectDrawSurface7_Release(a);
+}
+
+/* scene_farplane through IDirect3DDevice7 on a 16-bit Z buffer: float
+ * depth, no grid (DX7 context) */
+static void farplane7(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    const char *ph = phase;
+    phase = "D2";
+    fp_flags = D3DDP_DONOTCLIP;         /* scene_farplane: CLIPPING FALSE (DX7 ignores the flag) */
+    expect_scene(dd, d3d, scene_farplane, "XYZRHW depths at 1.0 and outside [0, 1], CLIPPING FALSE (drawn, clamped "
+                 "to [0, 1])", want_farplane, 0);
+    fp_report();
+    fp_flags = 0;                       /* CLIPPING TRUE: the runtime clips them first */
+    fp_note = TRUE;
+    expect_scene(dd, d3d, scene_farplane, "XYZRHW depths at 1.0 and outside [0, 1], CLIPPING TRUE", want_farplane, 0);
+    fp_note = FALSE;
+    fp_report();
+    phase = ph;
 }
 
 /* the 8 x 8 grid on the 64 x 40 quad (point sampling; 16-bit formats
@@ -3595,6 +3702,7 @@ typedef struct {
     LPDIRECT3DDEVICE3 d3;
     DWORD mem;
     LPDIRECT3DVIEWPORT3 vp3;            /* the current viewport of a version-3 device (Clear2) */
+    LPDIRECT3DVIEWPORT2 vp2;            /* the current viewport of a version-2 device (Clear) */
 } LDEV;
 typedef void (*LSCENE)(LDEV *);
 
@@ -3825,6 +3933,7 @@ static BOOL l_render(int ver, REFCLSID type, DWORD mem, const DDPIXELFORMAT *pf,
         IDirect3DDevice2_AddViewport(d.d2, vp2);
         IDirect3DViewport2_SetViewport2(vp2, &vp);
         IDirect3DDevice2_SetCurrentViewport(d.d2, vp2);
+        d.vp2 = vp2;
         if (FAILED(IDirect3DDevice2_BeginScene(d.d2))) goto done;
         scene(&d);
         IDirect3DDevice2_EndScene(d.d2);
@@ -3952,6 +4061,7 @@ static void l_expect(LSCENE scene, const char *name, EXPECT want, DWORD tol)
                 if (d > worst) worst = d;
                 if (d > tol) {
                     bad++;
+                    if (want == want_farplane && y >= 2 && (y - 2) / 5 < FP_ROWS) fp_bad[(y - 2) / 5]++;
                     if (nshow++ < 3) wsprintfA(where + lstrlenA(where), " (%lu,%lu) %06lx/%06lx", x, y, g, e & 0xFFFFFF);
                 }
             }
@@ -3959,8 +4069,11 @@ static void l_expect(LSCENE scene, const char *name, EXPECT want, DWORD tol)
     } else {
         bad = w * h;
     }
-    check(!bad, "L%d %s (exact): %lu pixels differ by more than %lu (worst %lu)%s%s", l_ver, name, bad, tol, worst,
-          nshow ? "; HAL/expected at" : "", where);
+    if (fp_note)
+        say("NOTE L%d %s (not counted): %lu pixels differ from the rows drawn whole", l_ver, name, bad);
+    else
+        check(!bad, "L%d %s (exact): %lu pixels differ by more than %lu (worst %lu)%s%s", l_ver, name, bad, tol, worst,
+              nshow ? "; HAL/expected at" : "", where);
     IDirectDrawSurface4_Release(a);
 }
 
@@ -4576,6 +4689,50 @@ static DWORD want_gridclear(DWORD x, DWORD y)
     return 0x101010;
 }
 
+/* scene_farplane's rows through IDirect3DDevice3 (Clear2 to 1.0) and
+ * IDirect3DDevice2 (the viewport's Clear, to 1.0), on a 16-bit Z buffer:
+ * the depth on the HAL's grid */
+static void lfp_quad(LDEV *d, DWORD r, float zl, float zr, float rhw, DWORD c)
+{
+    D3DTLVERTEX v[4];
+    DWORD i;
+    for (i = 0; i < 4; i++) {
+        v[i].sx = (i & 1) ? 67.5f : 1.5f;
+        v[i].sy = (float)(1.5 + 5.0 * r) + ((i & 2) ? 4.0f : 0.0f);
+        v[i].sz = (i & 1) ? zr : zl;
+        v[i].rhw = rhw;
+        v[i].color = c;
+        v[i].specular = 0;
+        v[i].tu = v[i].tv = 0.0f;
+    }
+    if (d->ver == 2) IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, fp_flags);
+    else IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, fp_flags);
+}
+
+static void lscene_farplane(LDEV *d)
+{
+    D3DRECT rc;
+    DWORD r;
+    l_base(d);
+    l_rs(d, D3DRENDERSTATE_ZENABLE, TRUE);
+    rc.x1 = 0; rc.y1 = 0; rc.x2 = 70; rc.y2 = 45;
+    if (d->ver == 3) IDirect3DViewport3_Clear2(d->vp3, 1, &rc, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
+    else IDirect3DViewport2_Clear(d->vp2, 1, &rc, D3DCLEAR_ZBUFFER);
+    for (r = 0; r < FP_ROWS; r++) {
+        if (r == FP_PRE_ROW) {
+            l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+            l_rs(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
+            lfp_quad(d, r, -0.1f, -0.1f, 1.0f, 0xFFFF0000);
+        }
+        l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, FALSE);
+        l_rs(d, D3DRENDERSTATE_ZFUNC, fp_row[r].func);
+        lfp_quad(d, r, fp_row[r].zl, fp_row[r].zr, fp_row[r].rhw, 0xFF00FF00);
+    }
+    l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    l_rs(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
+    l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
+}
+
 static void lscene_zbias(LDEV *d)
 {
     l_base(d);
@@ -4711,6 +4868,15 @@ static void l_scenes(void)
              "(hidden), at the same depth (shown) and 0.73 of a 16-bit step behind (hidden)", want_twopass_edge, 2);
     l_expect(lscene_gridclear, "16-bit Z: draws at a cleared depth off the grid (LESSEQUAL, EQUAL: shown; a step "
              "behind: hidden), ZBIAS 1 over a surface at 0.1 and 0.4 (shown)", want_gridclear, 0);
+    fp_flags = D3DDP_DONOTCLIP;
+    l_expect(lscene_farplane, "16-bit Z: XYZRHW depths at 1.0 and outside [0, 1], D3DDP_DONOTCLIP (drawn, clamped "
+             "to [0, 1])", want_farplane, 0);
+    fp_report();
+    fp_flags = 0;                       /* the runtime clips them first */
+    fp_note = TRUE;
+    l_expect(lscene_farplane, "16-bit Z: XYZRHW depths at 1.0 and outside [0, 1], clipping on", want_farplane, 0);
+    fp_note = FALSE;
+    fp_report();
     l_zbuf = FALSE;
     l_tablefog_scenes();
     l_ckey_scenes();
@@ -6212,6 +6378,7 @@ void __stdcall start(void)
         goto done;
     }
     if (lstrlenA(GetCommandLineA()) >= 6 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "legacy") == 0) {
+        farplane7(dd, d3d);             /* the legacy scenes' far plane through IDirect3DDevice7 too */
         legacy_tests(ddraw);
         dither_tests(dd, d3d);
         IDirect3D7_Release(d3d);
@@ -6274,6 +6441,7 @@ void __stdcall start(void)
     p565.dwBBitMask = 0x001F;
     targets_and_clears(dd, d3d, &p565, "R5G6B5");
     d2_scenes(dd, d3d);
+    farplane7(dd, d3d);
     d3_scenes(dd, d3d);
     d4_scenes(dd, d3d);
     tablefog_tests(dd, d3d);

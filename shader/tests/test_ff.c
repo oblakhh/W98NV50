@@ -2232,8 +2232,12 @@ static float ulps_up(float z, u32 n)
 
 static void test_depth16(void)
 {
+    /* z outside [0, 1] too: the HAL clamps XYZRHW depths, not clips them,
+     * so the program sees a fragment's z as rasterised (hal32/design.md 14,
+     * "Depths outside [0, 1] and the far plane") */
     static const float zs[] = { 0.0f, 1.0f, 0.5f, 0.9f, 0.9898772f, 0.98575926f, 0.98575938f, 0.25f / 262144.0f,
-                                1.5f / 262144.0f, 0.99999f, 1.2f, -0.1f, 157285.5f / 262144.0f, 39321.5f / 65536.0f };
+                                1.5f / 262144.0f, 0.99999f, 1.2f, -0.1f, 157285.5f / 262144.0f, 39321.5f / 65536.0f,
+                                1.00000012f, 5.0f, -1e-7f };
     const u32 nz = sizeof zs / sizeof zs[0];
     struct scene sc;
     struct sh_diag d;
@@ -2273,7 +2277,7 @@ static void test_depth16(void)
             }
             if (sh_interp_run(&p.ps, &io, &d)) { CHECK(0, "depth16: run: %s", d.msg); break; }
             if (ff_ps_hook && ff_ps_hook(&p.ps, &io)) {
-                CHECK(0, "depth16 %u: z %g: the simulator differs", (unsigned)mode, (double)z);
+                CHECK(0, "depth16 %u: z %g: the stage hook (simulator or card) differs", (unsigned)mode, (double)z);
                 continue;
             }
             od = ir_find_output(&p.ps, IR_SEM_DEPTH, 0);

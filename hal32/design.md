@@ -983,6 +983,35 @@ a DirectDraw game sets its ramp on its new primary again.
       16-bit step behind,
     - draws at a cleared depth off the grid (IDirect3DDevice3 only),
     - ZBIAS 1 over a surface at 0.1 and 0.4.
+- **Depths outside [0, 1] and the far plane.** An XYZRHW draw's depth
+  is clamped to [0, 1], never clipped: VIEW_VOLUME_CLIP_CTRL is
+  `G3D_CLIP_SCISSOR_ZCLAMP` while the viewport is the one for XYZRHW
+  vertices, `G3D_CLIP_SCISSOR` otherwise (`draw.c emit_viewport`). A
+  quad at z 1.2 or 5 is drawn at 1.0, one at -0.1 at 0.0, a quad whose
+  depth runs from -0.5 to 1.5 is drawn whole, and a draw at exactly 1.0
+  passes LESSEQUAL and EQUAL over a buffer cleared to 1.0. This is what
+  Direct3D does on a device without D3DPMISCCAPS_CLIPTLVERTS, which the
+  HAL does not offer (Wine's d3d8 `depth_clamp_test`, recorded on
+  Windows). Transformed vertices keep the clip at the near and far
+  planes.
+  - The pixel program sees the fragment's z as rasterised, outside
+    [0, 1] too, and the card clamps the depth it exports. The 16-bit
+    grid saturates its depth itself (`ffps.c`), so the interpreter's
+    result is the card's.
+  - Under `G3D_CLIP_SCISSOR` the card drops every fragment whose depth
+    lies outside DEPTH_RANGE, by as little as one ulp, and cuts a
+    primitive at 0 and 1 (`docs/hw/3d.md` "Rasterisation and
+    interpolation").
+  - The runtime of DirectX 7 and before clips XYZRHW primitives itself
+    while clipping is on (no D3DDP_DONOTCLIP, D3DRENDERSTATE_CLIPPING
+    TRUE): a primitive at or beyond z 1.0 or below 0 never reaches the
+    HAL, and one that crosses them reaches it cut. The DirectX 8
+    runtime does not.
+  - `d3dtest legacy` draws the cases through IDirect3DDevice3,
+    IDirect3DDevice2 and IDirect3DDevice7, with the runtime's clipping
+    off (judged) and on (reported). `d3d8test` runs Wine's
+    `depth_clamp_test`. `shader-gpu msaa edge` judges the setting on
+    the card.
 - **The Z lock twin.** A 16-bit Z buffer has a linear R16 twin (its
   `fpVidMem`, in system memory when the core maps one, else VRAM in
   DirectDraw's budget) that Lock returns, and an R32 staging buffer in

@@ -1093,12 +1093,14 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
     pb_space(p, 30);
     if (!st.d2_init) {                  /* the viewport transform on (screen.c:596-607) */
         m1(NV50_3D_VIEWPORT_TRANSFORM_EN, 1);
-        /* x and y bounded by the scissor below, not cut at the viewport's
-         * edges, which lie on the first row's and column's pixel centres
-         * (g3d.h, hal32/design.md 15 "The screen's edges") */
-        m1(NV50_3D_VIEW_VOLUME_CLIP_CTRL, G3D_CLIP_SCISSOR);
         st.d2_init = TRUE;
     }
+    /* x and y bounded by the scissor below, not cut at the viewport's
+     * edges, which lie on the first row's and column's pixel centres
+     * (g3d.h, hal32/design.md 15 "The screen's edges"). XYZRHW depths
+     * are clamped to [0, 1], not clipped (hal32/design.md 14, "Depths
+     * outside [0, 1] and the far plane") */
+    m1(NV50_3D_VIEW_VOLUME_CLIP_CTRL, rhw ? G3D_CLIP_SCISSOR_ZCLAMP : G3D_CLIP_SCISSOR);
     /* window = ndc * scale + translate: D3D's screen coordinates plus half
      * a pixel (D3D's pixel centres are integers, the hardware's at .5).
      * Pre-DX7 contexts get D3D_LEGACY_NUDGE less: a texel's edge on a

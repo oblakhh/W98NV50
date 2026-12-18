@@ -143,7 +143,7 @@ Builds `build/nv50tool`, `build/shader-gpu` and `build/gl-gpu` and runs
 | shader fixtures | `shader-gpu fixtures` | every shader fixture on the 3D engine against the interpreter and the simulator |
 | fixed function | `shader-gpu ff` | the fixed-function suite and its linked VP -> FP chains |
 | back end | `shader-gpu nv50` | test_nv50's direct-IR and 3000 random programs, the linked vs_1_1 -> ps_1_4 pair |
-| multisampling | `shader-gpu msaa` | multisampling and the 2D resolve against the sample-table model. The viewport's edges per sample. Alpha to coverage with a pixel program's alpha outside [0, 1] |
+| multisampling | `shader-gpu msaa` | multisampling and the 2D resolve against the sample-table model. The viewport's edges per sample, and XYZRHW depths outside [0, 1] and at 1.0 drawn and clamped under the HAL's clip setting. Alpha to coverage with a pixel program's alpha outside [0, 1] |
 | colour compression | `shader-gpu comp render write2d exhaust stale` | colour compression tags |
 | Z compression | `shader-gpu comp zeta single` | compressed Z32 / Z32_S8_X24 at 4x/8x in the mode the HAL uses (DOUBLE on Z32_S8_X24 traps: not run) |
 | Z lock | `shader-gpu zconv check` | the HAL's 16-bit Z conversion on the card, pixel for pixel |
@@ -727,7 +727,9 @@ interfaces and in a DX3 execute buffer), bump mapping, colour keying, table fog,
 on a steep ground under a nearer object, which covers it only through
 DX7's slope factor), second passes over a first on a 16-bit Z
 buffer (Half-Life's lightmaps: a few ulps apart, either side of a
-step's edge), transform and
+step's edge), XYZRHW draws at z 1.0 and outside [0, 1] (drawn, the
+depth clamped, with the runtime's clipping off; with it on only
+reported), transform and
 lighting against the runtime's software T&L, legacy DX5/DX6 interfaces,
 DX3 execute buffers and the Z buffer a DX3 game clears through a Lock,
 dither, anisotropy, forced FSAA.
@@ -745,7 +747,8 @@ ExitProcess (DDHELP's ContextDestroyAll).
 them, user-memory / vertex-buffer / indexed draws, vertex declarations
 over streams, state blocks, blend ops, the colour write mask, DX8 filters,
 vs 1.1 and ps 1.1-1.4 scenes (shaders assembled at build time), a Clear in
-each half's viewport after drawing in the other half, user clip planes
+each half's viewport after drawing in the other half, XYZRHW depths
+beyond the viewport's MaxZ (Wine's `depth_clamp_test`), user clip planes
 behind a vs (clip space), fog after a shader, anisotropy, FSAA (forced and
 explicit, MULTISAMPLEMASK, rectangles over the screen's top row and left
 column at the full colour), ZBIAS, limits (4096x4096 textures,
@@ -1519,21 +1522,22 @@ its setup and date where recorded.
 
 | Suite | Command | Result | Failures | Setup | Date |
 | --- | --- | --- | --- | --- | --- |
-| Host tests | `make test` | ends "all tests passed". The toolchain checks' figures are in [build.md](build.md) "Cross-checks" | 0 | reference host | 2026-12-13 |
-| Card tests, whole | `make hw-test` | ends "hw tests passed". Its parts are the rows below. 4 min 39 s with the build up to date | 0 | card B | 2026-12-08 |
-| Card tests, whole, on the 8800 GT | `make hw-test` | ends "hw tests passed" in 4 min 27 s, every suite with card B's counts in the rows below (fixtures 281 cases and 189 programs, `ff` 89880 checks, `nv50` 3051 runs and 24 linked draws, `gl-gpu` 41781 checks, the multisample probe 120), the card POSTed by `nv50tool post` | 0 | the 8800 GT | 2026-12-12 |
+| Host tests | `make test` | ends "all tests passed". The toolchain checks' figures are in [build.md](build.md) "Cross-checks" | 0 | reference host | 2026-12-18 |
+| Card tests, whole | `make hw-test` | ends "hw tests passed". Its parts are the rows below. 5 min 52 s with the build up to date, right after a VM session | 0 | card B | 2026-12-18 |
+| Card tests, whole, on the 8800 GT | `make hw-test` | ends "hw tests passed", every suite with card B's counts in the rows below (fixtures 281 cases and 189 programs, `ff` 101989 checks, `nv50` 3051 runs and 24 linked draws, `msaa` 810 checks, `gl-gpu` 41973 checks, the multisample probe 120), the card POSTed by `nv50tool post` | 0 | the 8800 GT | 2026-12-19 |
 | Shader suites, duration | `info`, `vram-test`, `shader-gpu smoke`, `fixtures`, `ff`, `nv50` | 22 s for the six | 0 | card A | 2026-11-03 |
-| Shader fixtures | `shader-gpu fixtures` | 281 cases, 189 programs on the card, 13 skipped | 0 | card B | 2026-12-08 |
-| Fixed function | `shader-gpu ff` | 89880 checks, no `RT_FAULT` line in the kernel's log | 0 | card B | 2026-12-08 |
-| Back end | `shader-gpu nv50` | 3051 program runs plus 24 linked draws | 0 | card B | 2026-12-08 |
+| Shader fixtures | `shader-gpu fixtures` | 281 cases, 189 programs on the card, 13 skipped | 0 | card B | 2026-12-18 |
+| Fixed function | `shader-gpu ff` | 101989 checks, no `RT_FAULT` line in the kernel's log | 0 | card B | 2026-12-18 |
+| Back end | `shader-gpu nv50` | 3051 program runs plus 24 linked draws | 0 | card B | 2026-12-18 |
+| Multisampling and the viewport | `shader-gpu msaa` | 810 checks at 2x, 4x and 8x, the XYZRHW depths outside [0, 1] and at 1.0 among them | 0 | card B | 2026-12-18 |
 | Stress | `nv50tool stress 3600 3 1` | the 1 h criterion, figures in 2.4 | 0 | card A | 2026-11-01 |
 | Stress on the 8800 GT | `nv50tool init`, then `nv50tool stress 3600 3 1` | ends "stress: ok" at the undivided core clock: 55700 rounds, 188970 fills, 188035 blits, 188103 M2MF copies, 187965 fence bursts (3103960 fences), 47000 full verifications, 9584 ring wraps, 1741 channel re-creates, 3481 buffer re-allocations, 2321 injected faults handled, no DMAR or AER line. GPU sensor 58-60 C, fan 1720-1727 rpm | 0 | the 8800 GT | 2026-12-12 |
-| OpenGL, whole | `gl-gpu` | 41973 checks with `deftex` (41781 before it, 2026-12-08). The core's `[E]` lines are only those of the probes' deliberate traps | 0 | card B | 2026-12-17 |
+| OpenGL, whole | `gl-gpu` | 41973 checks with `deftex` (41781 before it, 2026-12-08). The core's `[E]` lines are only those of the probes' deliberate traps | 0 | card B | 2026-12-18 |
 | OpenGL, duration | `gl-gpu` | 204 s with the copies kept off glibc's `rep movsb` (2.6), 244 s with it, back to back | 0 | card B | 2026-11-28 |
 | OpenGL, one forced FSAA level of every group | `gl-gpu` | about 6 s and 652 checks | 0 | card B | 2026-11-16 |
 | OpenGL, `spec` group | `gl-gpu spec` | 111 checks at GL 1.2, 333 with forced FSAA | 0 | card B | 2026-11-22 |
 | OpenGL, `genmip` group | `gl-gpu genmip` | 339 checks | 0 | card B | 2026-11-30 |
-| Multisample probe | `gl-gpu msprobe a2c a2one mask batch smooth points taa edge` | 120 checks, `edge`'s 24 among them | 0 | card B | 2026-12-08 |
+| Multisample probe | `gl-gpu msprobe a2c a2one mask batch smooth points taa edge` | 120 checks, `edge`'s 24 among them | 0 | card B | 2026-12-18 |
 | Scenes on Mesa | `make gl-ref-check` | 9246 checks, 536 known (2.7) | 0 | reference host, Mesa 26.0.8 | 2026-11-27 |
 | Scenes on Mesa, `lists` group | `gl-ref lists` | 148 checks per configuration | 0 | reference host | 2026-11-21 |
 
@@ -1550,12 +1554,12 @@ unless the row says otherwise.
 | --- | --- | --- | --- | --- |
 | `ddtest` | none | 272 lines | 0 | 2026-12-18 |
 | `ddtest` | `exclkill` | the desktop's base on display after the kill, the desktop's mode at the end | 0 | 2026-12-04 |
-| `d3dtest` | none | 328 lines | 0 | 2026-12-18 |
-| `d3dtest` | `legacy` | 138 lines | 0 | 2026-12-18 |
+| `d3dtest` | none | 340 lines | 0 | 2026-12-18 |
+| `d3dtest` | `legacy` | 150 lines, the far-plane scenes' three reported runs among them | 0 | 2026-12-18 |
 | `d3dtest` | `fog` | 27 lines | 0 | 2026-12-18 |
 | `d3dtest` | `fsaa` | 37 lines | 0 | 2026-12-02 |
 | `d3dtest` | `entries`, `exitlive` | 8 checks, 2 checks | 0 | 2026-11-17 |
-| `d3d8test` | none | 374 lines | 0 | 2026-12-18 |
+| `d3d8test` | none | 375 lines | 0 | 2026-12-18 |
 | `d3d8test` | `textures` | 8 checks: 3000 textures twice, 64 MB of copies in 48 MB twice | 0 | 2026-12-18 |
 | `d3d8test` | `trails` | 8 checks, 190.8 frames a second with READONLY locks, 152.5 with writable ones | 0 | 2026-12-18 |
 | `d3d8test` | `draw` | 280 checks | 0 | 2026-12-01 |
@@ -1580,6 +1584,7 @@ unless the row says otherwise.
 | `gltest` | `generic` with `GlOff` = 1 and with `bpp=8` | no driver format, "GDI Generic" | 0 | 2026-11-16 |
 | `vbetest` | none | 30 LFB modes in 14336 KiB, VBE 3.00, the capture device's EDID read whole (DDC2), 18 modes after the VBIOS's second mode set since the boot | 0 | 2026-12-03 |
 | `xmmtest` | none | ok with `-cpu pentium3,+sse2` | 0 | 2026-11-09 |
+| The release programs on the 8800 GT | `gates.sh`, `d3dtest fog`, `d3d8test textures` and `trails`, `gltest` | the counts of the rows above, `ddtest` 273 lines with one check line cut in two by a HAL line. `trails` 218.1 frames a second with READONLY locks, 171.6 with writable ones. No FAULT or `[E]` line | 0 | 2026-12-19 |
 
 Results in words:
 

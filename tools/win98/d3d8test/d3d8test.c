@@ -487,6 +487,63 @@ static void scene_depth(void)
     want_rect(30, 40, 60, 80, 0x0000FF00);
 }
 
+/* Wine d3d8 visual.c depth_clamp_test, scaled to the target: the
+ * viewport's MaxZ 7.5, the Z buffer cleared to 1.0, LESSEQUAL with
+ * writes. XYZRHW quads at z 5 (the whole target, blue) and 10 (a band,
+ * yellow) with CLIPPING FALSE, at 5 and 10 (two white squares) with
+ * CLIPPING TRUE; XYZ quads at z 10 under identity matrices with CLIPPING
+ * FALSE (green) and TRUE (red). Windows without D3DPMISCCAPS_CLIPTLVERTS
+ * (the HAL offers none) draws every XYZRHW quad, its depth clamped to
+ * [0, 1], and clips the XYZ ones beyond the far plane (hal32/design.md
+ * 14, "Depths outside [0, 1] and the far plane") */
+static void scene_depth_clamp(void)
+{
+    static const float q[4][5] = {      /* x0 y0 x1 y1 z */
+        { 0, 0, W, H, 5.0f }, { 0, 60, W, 72, 10.0f }, { 22, 22, 42, 42, 5.0f }, { 8, 8, 22, 22, 10.0f } };
+    static const DWORD qc[4] = { 0x00002B7F, 0x00F9E814, 0x00FFFFFF, 0x00FFFFFF };
+    static const float lq[2][4] = { { -0.5f, 0.5f, 0.5f, -0.5f }, { -1.0f, 0.5f, 1.0f, 0.25f } };
+    D3DVIEWPORT8 vp;
+    D3DMATRIX m;
+    TLV v[6];
+    LV l[4];
+    int i, k;
+    vp.X = 0; vp.Y = 0; vp.Width = W; vp.Height = H; vp.MinZ = 0.0f; vp.MaxZ = 7.5f;
+    IDirect3DDevice8_SetViewport(g_dev, &vp);
+    IDirect3DDevice8_Clear(g_dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0x0000FF00, 1.0f, 0);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZENABLE, TRUE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZWRITEENABLE, TRUE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+    IDirect3DDevice8_SetVertexShader(g_dev, TLV_FVF);
+    for (i = 0; i < 4; i++) {
+        IDirect3DDevice8_SetRenderState(g_dev, D3DRS_CLIPPING, i >= 2);
+        rect_list(v, (int)q[i][0], (int)q[i][1], (int)q[i][2], (int)q[i][3], qc[i]);
+        for (k = 0; k < 6; k++) v[k].z = q[i][4];
+        IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, v, sizeof(TLV));
+    }
+    ZeroMemory(&m, sizeof m);
+    m._11 = m._22 = m._33 = m._44 = 1.0f;
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_WORLD, &m);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_VIEW, &m);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_PROJECTION, &m);
+    IDirect3DDevice8_SetVertexShader(g_dev, LV_FVF);
+    for (i = 0; i < 2; i++) {
+        IDirect3DDevice8_SetRenderState(g_dev, D3DRS_CLIPPING, i);
+        for (k = 0; k < 4; k++) {
+            l[k].x = (k & 1) ? lq[i][2] : lq[i][0];
+            l[k].y = (k & 2) ? lq[i][3] : lq[i][1];
+            l[k].z = 10.0f;
+            l[k].c = i ? 0x00F91414 : 0x0014F914;
+        }
+        IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLESTRIP, 2, l, sizeof(LV));
+    }
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_CLIPPING, TRUE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZENABLE, FALSE);
+    vp.MaxZ = 1.0f;
+    IDirect3DDevice8_SetViewport(g_dev, &vp);
+    want_fill(qc[0]);
+    for (i = 1; i < 4; i++) want_rect((int)q[i][0], (int)q[i][1], (int)q[i][2], (int)q[i][3], qc[i]);
+}
+
 /* 32-bit indices above 0xFFFF, with the loose range applications pass
  * (MinIndex 0, NumVertices the whole buffer): R1 from vertices 70000+ */
 static BOOL scene_bigindex(void)
@@ -3939,6 +3996,7 @@ static void tests(void)
         0);
     run(scene_points_lines, "points, lines, a line strip", 0);
     run(scene_depth, "depth test LESS on D16", 0);
+    run(scene_depth_clamp, "XYZRHW depths beyond MaxZ drawn at 1.0, XYZ ones clipped (Wine depth_clamp_test)", 0);
     run(scene_vp_clear, "Clear in each half's viewport after drawing in the other half (Cull's two views)", 0);
     {
         D3DCAPS8 zc;

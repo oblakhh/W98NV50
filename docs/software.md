@@ -1107,7 +1107,7 @@ error, no 1.4 name.
 Both run on the test PC with the GeForce GTS 250 (2026-12-17).
 
 - **Gunman Chronicles** (Half-Life's engine) plays right with its
-  OpenGL renderer.
+  OpenGL renderer and with its Direct3D renderer.
 - **Half-Life's Direct3D renderer** (Gunman Chronicles, Half-Life:
   Uplink): IDirect3DDevice3 (interface 2), pre-transformed vertices
   with two texture coordinates (FVF 0x244), a 16-bit target and a
