@@ -1065,6 +1065,36 @@ the first level (`+map d_gvillage`). Format 1 with the `r_colorbits 32`
 of its `config.cfg`, format 3 (16 bpp, depth 16) at 16 bits. No GL
 error, no 1.4 name.
 
+### Gunman Chronicles and MDK
+
+Both run on the test PC with the GeForce GTS 250 (2026-12-17).
+
+- **Gunman Chronicles** (Half-Life's engine) plays right with its
+  OpenGL renderer.
+- **Half-Life's Direct3D renderer** (Gunman Chronicles, Half-Life:
+  Uplink): IDirect3DDevice3 (interface 2), pre-transformed vertices
+  with two texture coordinates (FVF 0x244), a 16-bit target and a
+  16-bit Z buffer. It presents with Blt, not Flip, and sets no ZBIAS.
+  Each wall takes two passes: the texture with Z writes and LESSEQUAL,
+  then the lightmap without Z writes, blended DESTCOLOR x SRCCOLOR,
+  under LESSEQUAL (EQUAL on alpha-tested surfaces such as fences).
+  Decals draw without Z writes, alpha blended, under LESSEQUAL. The
+  runtime sends the unclipped triangles as indexed lists and the
+  clipped ones as fans, with its whole 32768-vertex buffer on every
+  call. The two passes' vertices differ in the last bit of y or z, so
+  their depths differ by about one ulp. On a float depth the lightmap
+  failed in short dashes over a near wall seen at a flat angle (Uplink's
+  first room, the VM and the test PC). The HAL puts the depth of such
+  contexts on a grid (`hal32/design.md` section 14, "The depth of a
+  16-bit Z buffer"): at that wall, over 13 views a few mouse counts
+  apart, 48326 lightmap pixels failed with float depth, 186 with the
+  nearest 16-bit step for every draw and none with the grid's rule (the
+  VM, 2026-12-18). On a grid of whole 16-bit steps a gate that slides
+  into a wall showed its bars through it at a distance, as on a real
+  16-bit buffer. The finer grid keeps them apart.
+- **MDK** (`MDK95.EXE`, the Windows 95 version that draws by itself
+  through DirectDraw) plays right.
+
 ### GLQuake, Half-Life: Uplink and Unreal
 
 Both run at every GL level to 1.4.0 with no stub called and no GL error

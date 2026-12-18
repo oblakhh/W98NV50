@@ -62,7 +62,7 @@ static void test_layout(void)
     static const struct field ps[] = {
         FIELD(ffps_key, version), FIELD(ffps_key, nstages), FIELD(ffps_key, specular_add), FIELD(ffps_key, fog),
         FIELD(ffps_key, fog_pos), FIELD(ffps_key, dither), FIELD(ffps_key, ckey), FIELD(ffps_key, fog_abs),
-        FIELD(ffps_key, flat), FIELD(ffps_key, a2c), FIELD(ffps_key, a2c_ref), FIELD(ffps_key, pad),
+        FIELD(ffps_key, flat), FIELD(ffps_key, a2c), FIELD(ffps_key, a2c_ref), FIELD(ffps_key, depth16),
         FIELD(ffps_key, st)
     };
     check_layout("ffvs_key", vs, NV_ARRAY_SIZE(vs), sizeof(struct ffvs_key));

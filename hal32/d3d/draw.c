@@ -1403,6 +1403,22 @@ static void point_state(const D3DCTX *c, BOOL points, BOOL vp_size)
     st.pt_known = TRUE;
 }
 
+static DWORD n_depth16_log;
+
+/* a pass that only modulates the colour stored: blended DESTCOLOR x
+ * SRCCOLOR (Half-Life's lightmaps), ZERO x SRCCOLOR or DESTCOLOR x ZERO,
+ * so its result is the stored colour times its own. If it passes
+ * where it lies a little behind, it lights a surface slightly wrong and
+ * paints nothing hidden over it. */
+static BOOL light_pass(const D3DCTX *c)
+{
+    DWORD src, dst;
+    if (!c->rs[D3DRS_ALPHABLENDENABLE]) return FALSE;
+    blend_factors(c, &src, &dst);
+    return (src == D3DBLEND_ZERO || src == D3DBLEND_DESTCOLOR) && (dst == D3DBLEND_ZERO || dst == D3DBLEND_SRCCOLOR) &&
+           !(src == D3DBLEND_ZERO && dst == D3DBLEND_ZERO);
+}
+
 /* D3DRS_DITHERENABLE (shader/frontend/dither.c): the pixel programs
  * dither into a 16-bpp target, by the format the 3D engine renders (the
  * shadow's, d3d/shadow.c); 32-bpp targets ignore the state, as NVIDIA's
@@ -1451,6 +1467,31 @@ static BOOL prepare(D3DCTX *c, BOOL points)
         }
     }
     taa_sharp(c);
+    /* a 16-bit Z buffer's depth in pre-DX7 contexts (hal32/design.md 14,
+     * "The depth of a 16-bit Z buffer"): the pixel program puts the depth
+     * on a grid (FFPS_DEPTH16_BITS), so that two passes a few ulps apart
+     * test as one. A draw that writes depth takes the nearest grid value,
+     * and so does one that only tests, unless it only modulates what is
+     * stored (light_pass): then it leans toward the comparison's passing
+     * side under LESSEQUAL and GREATEREQUAL, so that it passes over its
+     * own surface also where the two passes' depths lie either side of an
+     * edge. Not under ZBIAS, whose polygon offset an exported depth would
+     * lose: its n steps keep it in front. */
+    {
+        const SURFREC *zb = d3dhw_bound_z();
+        DWORD m = FFPS_DEPTH16_NONE;
+        if (zb && zb->bpp == 16 && c->dxif < ZBIAS_SLOPE_IF && c->rs[D3DRS_ZENABLE] && !c->rs[D3DRS_ZBIAS]) {
+            m = FFPS_DEPTH16_NEAREST;
+            if (!c->rs[D3DRS_ZWRITEENABLE] && light_pass(c)) {
+                if (c->rs[D3DRS_ZFUNC] == D3DCMP_LESSEQUAL) m = FFPS_DEPTH16_FLOOR;
+                if (c->rs[D3DRS_ZFUNC] == D3DCMP_GREATEREQUAL) m = FFPS_DEPTH16_CEIL;
+            }
+        }
+        c->ff.depth16 = m;
+        if (c->ff.depth16 && !n_depth16_log++)
+            hal_log("3D: ctx %lu (interface %lu): a 16-bit Z buffer: the pixel programs put the depth on a grid "
+                    "of 2^-%u", c->id, c->dxif, FFPS_DEPTH16_BITS);
+    }
     c->ff.rt_dither = rt_dither(rt);    /* the key's dither: with DITHERENABLE (ff_dither_mode) */
     if (c->ff.rt_dither && c->ff.dither_enable && !n_dither_log++)
         hal_log("3D: DITHERENABLE into a %lu-bpp target: the pixel programs dither (4x4 ordered, mode %lu)", rt->bpp,

@@ -898,6 +898,71 @@ a DirectDraw game sets its ramp on its new primary again.
   32 and the stencil format for the applications that ask for them.
   Every Z buffer is Z32_FLOAT inside, so 16 costs no precision (`d3dtest
   legacy` L1, 2026-12-06).
+- **The depth of a 16-bit Z buffer.** In pre-DX7 contexts (interface 0
+  to 2) the pixel program puts the depth of every draw with ZENABLE and
+  no ZBIAS on a grid when the application made the Z buffer with 16
+  bits (`ffps_key.depth16`, `shader/frontend/ffps.c`, chosen in
+  `draw.c prepare`). The grid is 2^-18, a quarter of a 16-bit step
+  (`FFPS_DEPTH16_BITS`), and every value on it is exact in float. A
+  draw that writes depth takes the nearest grid value, and so does a
+  draw that only tests. A test-only draw that only modulates the stored
+  colour (blended DESTCOLOR x SRCCOLOR, ZERO x SRCCOLOR or DESTCOLOR x
+  ZERO: a lightmap) takes the value below under LESSEQUAL and the value
+  above under GREATEREQUAL. A clear of such a buffer takes the nearest
+  grid value too (`hw.c d3dhw_clear`), so a draw at the cleared depth
+  compares equal to it.
+  - Why: Half-Life's Direct3D renderer draws a wall twice, the texture
+    with Z writes and the lightmap without them under LESSEQUAL (EQUAL
+    on alpha-tested surfaces). Its two passes' vertices differ in the
+    last bit of y or z, and on a float buffer the lightmap failed in
+    short dashes over a near wall seen at a flat angle. The grid makes
+    such depths one value, and the value below makes the lightmap cover
+    its surface also where the two depths lie either side of a grid
+    value's edge. A lightmap passes over what is stored up to 1.5 grid
+    steps behind it and at worst lights a surface in front of it
+    slightly wrong. A pass that paints its own colour (a decal, a
+    sprite, an additive effect) keeps the nearest value, so nothing
+    hidden comes through a wall. Under EQUAL, depths either side of an
+    edge still differ, and that comparison has no tolerance.
+  - The grid's size is a trade. On a grid of whole 16-bit steps,
+    surfaces less than a step apart collapse into one, as on a real
+    16-bit buffer: in Uplink an open gate slid 6.9 units into a wall
+    1570 units away (0.73 of a step, a step being 9.4 units there)
+    showed its bars through the wall. A finer grid keeps such surfaces
+    apart, and the share of EQUAL pixels either side of an edge grows
+    with each halving. Measured in the VM (2026-12-18), against float
+    depth: the gate's bars, 591 pixels on 2^-16, 23 to 45 (the frame's
+    noise, no bars) on 2^-17, 2^-18 and 2^-20. At the fence with EQUAL
+    lightmaps, no failed pixel on any of these grids. At the wall with
+    the lightmap dashes, none failed on any of them.
+  - ZBIAS draws keep the rasterised depth, because an exported depth
+    replaces the one the polygon offset acts on. Their n steps of 2^-16
+    keep them in front of the grid's depths above z = 1/16, where one
+    ZBIAS step is at least half a grid step. The 2026-11-13 sweep
+    (rectangles behind by eighths of a step) and the shadow scenes draw
+    as before.
+  - The Z lock (below) reads a grid depth as its 16-bit value. A depth
+    written through the lock, v / 65535, lies on the grid only for 0
+    and 65535, the clears games write. Other written values lie up to
+    half a grid step off the depth a draw at that value takes, so an
+    EQUAL draw against them can fail.
+  - The cost: an exported depth turns off the early depth test, and
+    under forced multisampling every sample of a pixel takes the
+    pixel's depth, so intersections of surfaces are not antialiased.
+    Edges keep their coverage. Uplink's `timerefresh` at the wall: 422
+    to 430 frames a second with the grid, 479 to 489 without it (the VM,
+    2026-12-18). With forced 4x FSAA and transparency antialiasing the
+    wall shows no failed lightmap pixel.
+  - `d3dtest legacy` draws through IDirect3DDevice3 and
+    IDirect3DDevice2:
+    - two passes with y 4 ulps apart at the rounding points of the
+      card's sub-pixel grid (LESSEQUAL and EQUAL),
+    - flat second passes on the grid: modulating ones either side of an
+      edge, 1.2 grid steps behind and under LESS over themselves,
+      painting ones across the edge, at the same depth and 0.73 of a
+      16-bit step behind,
+    - draws at a cleared depth off the grid (IDirect3DDevice3 only),
+    - ZBIAS 1 over a surface at 0.1 and 0.4.
 - **The Z lock twin.** A 16-bit Z buffer has a linear R16 twin (its
   `fpVidMem`, in system memory when the core maps one, else VRAM in
   DirectDraw's budget) that Lock returns, and an R32 staging buffer in

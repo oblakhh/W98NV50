@@ -725,7 +725,9 @@ filtering, address modes, mip selection, DXT1-5 with NVIDIA's DXT1 decode,
 TEXBLT, NEAREST at 1:1 with texel corners on pixel centres on the legacy
 interfaces and in a DX3 execute buffer), bump mapping, colour keying, table fog, ZBIAS (with a shadow
 on a steep ground under a nearer object, which covers it only through
-DX7's slope factor), transform and
+DX7's slope factor), second passes over a first on a 16-bit Z
+buffer (Half-Life's lightmaps: a few ulps apart, either side of a
+step's edge), transform and
 lighting against the runtime's software T&L, legacy DX5/DX6 interfaces,
 DX3 execute buffers and the Z buffer a DX3 game clears through a Lock,
 dither, anisotropy, forced FSAA.
@@ -1543,8 +1545,8 @@ unless the row says otherwise.
 | --- | --- | --- | --- | --- |
 | `ddtest` | none | 273 lines | 0 | 2026-12-08 |
 | `ddtest` | `exclkill` | the desktop's base on display after the kill, the desktop's mode at the end | 0 | 2026-12-04 |
-| `d3dtest` | none | 320 lines (the test PC with the GTS 250) | 0 | 2026-12-15 |
-| `d3dtest` | `legacy` | 130 lines (the test PC with the GTS 250) | 0 | 2026-12-15 |
+| `d3dtest` | none | 328 lines | 0 | 2026-12-18 |
+| `d3dtest` | `legacy` | 138 lines | 0 | 2026-12-18 |
 | `d3dtest` | `fog` | 27 lines (the test PC with the GTS 250) | 0 | 2026-12-15 |
 | `d3dtest` | `fsaa` | 37 lines | 0 | 2026-12-02 |
 | `d3dtest` | `entries`, `exitlive` | 8 checks, 2 checks | 0 | 2026-11-17 |

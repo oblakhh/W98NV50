@@ -415,6 +415,15 @@ and the alpha channel is part of the key for formats that have one
 texture, as Wine (`wined3d_ffp_get_fs_settings`, `glsl_shader.c`); see
 section 6 for the choice and for filtering.
 
+**The depth of a 16-bit Z buffer** (`depth16`, last, the HAL's choice in
+`hal32/design.md` section 14): the fragment's window z goes out as the
+depth on the grid of 2^-b, b = `FFPS_DEPTH16_BITS` (18), with g = 2^b:
+`floor(z * g + 0.5) / g` (nearest), `floor(z * g) / g` (down) or
+`-floor(-z * g) / g` (up), saturated. The multiplies by powers of two are exact, so the rounding is
+the only one (`test_ff` "depth16", on the interpreter and the NV50
+simulator). Without it there is no depth output and the program is the
+one before.
+
 ## 6. Decisions where the references disagree
 
 1. **Vertex fog interpolation**: SDK and Windows (Wine `test_fog_interpolation`)

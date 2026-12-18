@@ -2147,7 +2147,7 @@ static void test_a2c(void)
                         memset(&p, 0, sizeof p);
                         ff_build_keys(&sc.s, NULL, &p.pk, order);
                         fill_consts(&sc, order, 0);
-                        CHECK(p.pk.a2c == widths[w] && p.pk.a2c_ref == refs[r] && !p.pk.pad, "%s: key %u %u", what,
+                        CHECK(p.pk.a2c == widths[w] && p.pk.a2c_ref == refs[r] && !p.pk.depth16, "%s: key %u %u", what,
                               p.pk.a2c, p.pk.a2c_ref);
                         if (sh_build_ffps(&p.pk, &p.ps, &dg)) { CHECK(0, "%s: ffps: %s", what, dg.msg); continue; }
                         p.have_ps = 1;
@@ -2182,7 +2182,7 @@ static void test_a2c(void)
         sc.s.a2c_ref = 128;                 /* read only with a width */
         ff_build_keys(&sc.s, NULL, &k1, order);
         checks++;
-        if (memcmp(&k0, &k1, sizeof k0) || k0.a2c || k0.a2c_ref || k0.pad) {
+        if (memcmp(&k0, &k1, sizeof k0) || k0.a2c || k0.a2c_ref || k0.depth16) {
             fails++;
             printf("FAIL a2c width 0: the key changed\n");
         }
@@ -2205,6 +2205,104 @@ static void ck_range(struct scene *sc, const u32 bits[4], const u32 lo[4], const
         if (!bits[c]) { sc->ckey[0][c] = -1.0f; sc->ckey[1][c] = 2.0f; continue; }
         sc->ckey[0][c] = ((float)lo[c] - 0.5f) / m;
         sc->ckey[1][c] = ((float)hi[c] + 0.5f) / m;
+    }
+}
+
+/* depth16 (a 16-bit Z buffer's depth, keys.h): the program writes the
+ * fragment's window z on the grid of 2^-FFPS_DEPTH16_BITS, to the nearest step (ties up),
+ * down or up, saturated; without it no depth output and the colour
+ * program as before. Depths a few ulps apart (Half-Life's two passes,
+ * docs/software.md "Gunman Chronicles and MDK") give the same nearest
+ * step away from a step's edge, and across an edge the lower one rounded
+ * down is never above the upper one rounded to the nearest step. */
+static float d16_rule(float z, u32 mode)
+{
+    double g = (double)(1ul << FFPS_DEPTH16_BITS), x = (double)z * g;
+    float f = (float)((mode == FFPS_DEPTH16_NEAREST ? floor(x + 0.5) : mode == FFPS_DEPTH16_FLOOR ? floor(x) : ceil(x)) / g);
+    return f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+}
+
+static float ulps_up(float z, u32 n)
+{
+    union { float f; u32 u; } a;
+    a.f = z;
+    a.u += n;
+    return a.f;
+}
+
+static void test_depth16(void)
+{
+    static const float zs[] = { 0.0f, 1.0f, 0.5f, 0.9f, 0.9898772f, 0.98575926f, 0.98575938f, 0.25f / 262144.0f,
+                                1.5f / 262144.0f, 0.99999f, 1.2f, -0.1f, 157285.5f / 262144.0f, 39321.5f / 65536.0f };
+    const u32 nz = sizeof zs / sizeof zs[0];
+    struct scene sc;
+    struct sh_diag d;
+    u8 order[8];
+    u32 mode, i, j, same = 0, below = 0;
+    struct ffps_key k0;
+    basic_scene(&sc);
+    sc.s.lighting = 0;
+    ff_build_keys(&sc.s, NULL, &k0, order);
+    for (mode = FFPS_DEPTH16_NEAREST; mode <= FFPS_DEPTH16_CEIL; mode++) {
+        struct progs p;
+        sc.s.depth16 = mode;
+        memset(&p, 0, sizeof p);
+        ff_build_keys(&sc.s, NULL, &p.pk, order);
+        fill_consts(&sc, order, 0);
+        checks++;
+        if (p.pk.depth16 != mode || k0.depth16) {
+            fails++;
+            printf("FAIL depth16 %u: key %u, without %u\n", (unsigned)mode, p.pk.depth16, k0.depth16);
+        }
+        if (sh_build_ffps(&p.pk, &p.ps, &d)) { CHECK(0, "depth16 %u: ffps: %s", (unsigned)mode, d.msg); continue; }
+        p.have_ps = 1;
+        CHECK(ir_find_output(&p.ps, IR_SEM_DEPTH, 0) >= 0 && (p.ps.flags & IR_MODF_DEPTH_OUT), "depth16 %u: no depth output",
+              (unsigned)mode);
+        for (i = 0; i < nz + 2000; i++) {
+            struct sh_interp_io io;
+            float z = i < nz ? zs[i] : (float)(i - nz) / 1999.0f;
+            int od, oc;
+            sh_interp_io_init(&io);
+            io.fconst = (const float (*)[4])PSC;
+            io.nfconst = FFPS_CONST_COUNT;
+            for (j = 0; j < 8; j++) io.tex[j] = &sc.texture[j];
+            for (j = 0; j < p.ps.ninput; j++) {
+                const struct ir_io *q = &p.ps.inputs[j];
+                if (q->usage == IR_SEM_POSITION) set4(io.inputs[j], 3.5f, 7.5f, z, 1.0f);
+                else if (q->usage == IR_SEM_COLOR) set4(io.inputs[j], 0.25f, 0.5f, 0.75f, 1.0f);
+            }
+            if (sh_interp_run(&p.ps, &io, &d)) { CHECK(0, "depth16: run: %s", d.msg); break; }
+            if (ff_ps_hook && ff_ps_hook(&p.ps, &io)) {
+                CHECK(0, "depth16 %u: z %g: the simulator differs", (unsigned)mode, (double)z);
+                continue;
+            }
+            od = ir_find_output(&p.ps, IR_SEM_DEPTH, 0);
+            oc = ir_find_output(&p.ps, IR_SEM_COLOR, 0);
+            checks++;
+            if (od < 0 || io.outputs[od][0] != d16_rule(z, mode)) {
+                fails++;
+                printf("FAIL depth16 %u: z %.9g gives %.9g, want %.9g\n", (unsigned)mode, (double)z,
+                       od < 0 ? -1.0 : (double)io.outputs[od][0], (double)d16_rule(z, mode));
+            }
+            CHECK(oc >= 0 && io.outputs[oc][1] == 0.5f, "depth16: z %g: the colour changed", (double)z);
+        }
+        unbuild(&p);
+    }
+    /* the rule's two promises: a few ulps in the middle of a step give one
+     * nearest step, and across a step's edge the lower depth rounded down
+     * is at or below the upper one rounded to the nearest */
+    for (i = 0; i < 1000; i++) {
+        const float g = (float)(1ul << FFPS_DEPTH16_BITS);
+        float z = (g - 2000.0f + (float)i + 0.25f) / g, e = (g - 2000.0f + (float)i + 0.5f) / g;
+        same += d16_rule(z, FFPS_DEPTH16_NEAREST) == d16_rule(ulps_up(z, 4), FFPS_DEPTH16_NEAREST);
+        below += d16_rule(ulps_up(e, 2), FFPS_DEPTH16_FLOOR) <= d16_rule(ulps_up(e, (u32)-2), FFPS_DEPTH16_NEAREST) &&
+                 d16_rule(ulps_up(e, (u32)-2), FFPS_DEPTH16_CEIL) >= d16_rule(ulps_up(e, 2), FFPS_DEPTH16_NEAREST);
+    }
+    checks++;
+    if (same != 1000 || below != 1000) {
+        fails++;
+        printf("FAIL depth16: %u of 1000 pairs 4 ulps apart give one step, %u of 1000 across an edge keep the order\n",
+               (unsigned)same, (unsigned)below);
     }
 }
 
@@ -3580,6 +3678,7 @@ static int ff_run_all(const char *name)
     test_fog_behind_vs();
     test_dither();
     test_a2c();
+    test_depth16();
     test_colorkey();
     test_texgen_xform();
     test_points();

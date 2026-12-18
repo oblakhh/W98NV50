@@ -272,6 +272,7 @@ static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
     k->fog_pos = (u8)(k->fog >= FFPS_FOG_LINEAR && !s->vs_is_ff);
     k->dither = (u8)ff_dither_mode(s);
     k->flat = (u8)ff_flat_mode(s);
+    k->depth16 = (u8)(s->depth16 <= FFPS_DEPTH16_CEIL ? s->depth16 : FFPS_DEPTH16_NONE);
     /* transparency antialiasing's sharpened alpha (a2c.c), as the caller decided */
     if (s->a2c_width) {
         k->a2c = (u8)(s->a2c_width > SH_PS_A2C_DERIV ? SH_PS_A2C_DERIV : s->a2c_width);

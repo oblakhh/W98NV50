@@ -11,6 +11,7 @@
  * phase 4 verified on the card.
  */
 #include "d3d/d3d.h"
+#include "d3d/zbias.h"
 #include "g3d.h"
 #include "msaa.h"
 #include "hw/nv50_3d.h"
@@ -258,6 +259,14 @@ void d3dhw_clear(D3DCTX *c, DWORD flags, DWORD color, float z, DWORD stencil, co
         return;
     }
     if (!hw.z) buffers &= G3D_CLEAR_COLOR;
+    /* a 16-bit Z buffer in a pre-DX7 context: the clear's depth on the grid
+     * the pixel programs round to (hal32/design.md 14, "The depth of a
+     * 16-bit Z buffer"), so that a draw at the cleared depth compares
+     * equal to it */
+    if (hw.z && hw.z->bpp == 16 && c->dxif < ZBIAS_SLOPE_IF) {
+        const float g = (float)(1ul << FFPS_DEPTH16_BITS);
+        z = !(z > 0.0f) ? 0.0f : z >= 1.0f ? 1.0f : (float)(long)(z * g + 0.5f) / g;
+    }
     if (rt->ms > 1) {
         /* every sample: the clear runs with multisample rasterization on
          * whatever the last draw's state was (D3D's first Clear precedes
