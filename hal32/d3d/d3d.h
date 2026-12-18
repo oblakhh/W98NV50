@@ -192,7 +192,7 @@ void d3d_ctx_init(D3DCTX *c);           /* D3D's default state */
 void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v);
 void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v);
 /* one DrawPrimitives2 call's vertex buffer: base, vertex size, FVF, vertices */
-void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD count);
+void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD first, DWORD count);
 /* a DP2 primitive token */
 void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd);
 /* D7: a DX8 draw with c->lay8 from vb[s] (stride[s] apart, avail[s]

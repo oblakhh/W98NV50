@@ -949,8 +949,8 @@ a DirectDraw game sets its ramp on its new primary again.
   - The cost: an exported depth turns off the early depth test, and
     under forced multisampling every sample of a pixel takes the
     pixel's depth, so intersections of surfaces are not antialiased.
-    Edges keep their coverage. Uplink's `timerefresh` at the wall: 422
-    to 430 frames a second with the grid, 479 to 489 without it (the VM,
+    Edges keep their coverage. Uplink's `timerefresh` at the wall: 421
+    to 429 frames a second with the grid, 478 to 488 without it (the VM,
     2026-12-18). With forced 4x FSAA and transparency antialiasing the
     wall shows no failed lightmap pixel.
   - `d3dtest legacy` draws through IDirect3DDevice3 and
@@ -1226,6 +1226,15 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   each guarded by the fence of its last use. The runtime hands over whole
   vertex buffers with T&L, so a call may take a whole segment. IMM tokens
   copy their inline vertices separately.
+  - A DX6 or DX7 call copies only the vertices its tokens use, from the
+    lowest to the highest (`dp2.c vertices_used`), and the hardware's
+    vertex array starts that many vertices before the copy. The DX6
+    runtime hands over its whole 32768-vertex buffer with every call of
+    Half-Life's Direct3D renderer while the tokens draw a few hundred.
+    Uplink's `timerefresh` at its first room: 421 to 429 frames a second
+    copying the used range, 26 to 28 copying the whole buffer (the VM,
+    2026-12-18). A call with a token only the runtime parses copies all
+    of `dwVertexLength` as before.
 
 ## 17. Vertex layouts, streams and indices
 

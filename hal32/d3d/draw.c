@@ -1134,8 +1134,11 @@ typedef struct {
     DWORD stride[D3D_MAX_STREAMS];
     DWORD bytes[D3D_MAX_STREAMS];       /* copied of each: (count - 1) * stride + the layout's vsize */
     DWORD avail[D3D_MAX_STREAMS];       /* readable at base[s]; less than bytes: the rest reads as 0 */
-    u64 gpu[D3D_MAX_STREAMS];           /* their copies in the vertex ring */
+    u64 gpu[D3D_MAX_STREAMS];           /* their copies in the vertex ring, less skip */
+    DWORD skip[D3D_MAX_STREAMS];        /* bytes before the copy's start (stream 0 of a DX7 call: first) */
     DWORD count;
+    DWORD first;                        /* DX7: the lowest vertex the call's tokens use; vertices below it
+                                         * are not copied, the streams' addresses lie that far before the copy */
     FVFINFO lay;
     BOOL copied;                        /* in the ring */
     DWORD gen;                          /* changes with every new set of vertices or copy (never 0) */
@@ -1156,13 +1159,14 @@ static DWORD next_gen(void)
     return vtx_gen;
 }
 
-void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD count)
+void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD first, DWORD count)
 {
     (void)c;
     call.base[0] = base;
     call.stride[0] = stride;
     call.avail[0] = 0xFFFFFFFFul;       /* DX7: dwVertexLength covers the call's draws (dp2.c) */
     call.count = count;
+    call.first = first < count ? first : 0;
     d3d_parse_fvf(fvf, &call.lay);
     call.copied = FALSE;
     call.gen = next_gen();
@@ -1179,7 +1183,7 @@ void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD co
  * the buffer's end). */
 static BOOL copy_streams(BOOL *wrote)
 {
-    DWORD s, total = 0, off[D3D_MAX_STREAMS], gen;
+    DWORD s, total = 0, off[D3D_MAX_STREAMS], skip[D3D_MAX_STREAMS], gen;
     u64 gpu, hit[D3D_MAX_STREAMS];
     BYTE *dst;
     BOOL reuse = TRUE;                  /* every stream so far lies in an earlier copy */
@@ -1189,19 +1193,24 @@ static BOOL copy_streams(BOOL *wrote)
         call.bytes[s] = 0;
         if (!(call.lay.streams & (1u << s)) || !call.base[s]) continue;
         call.bytes[s] = (call.count - 1) * call.stride[s] + call.lay.vsize[s];
+        /* a DX7 call's stream 0 from its first used vertex on (dp2.c
+         * vertices_used): bytes counts from the base, the copy from there */
+        skip[s] = s == 0 ? call.first * call.stride[0] : 0;
+        if (skip[s] >= call.bytes[s]) skip[s] = 0;
         off[s] = total;
-        total += (call.bytes[s] + 15) & ~15ul;
+        total += (call.bytes[s] - skip[s] + 15) & ~15ul;
         /* all streams from earlier copies, or all copied (a fresh
          * allocation may take the segment an earlier copy is in) */
         if (reuse && !(call.avail[s] >= call.bytes[s] &&
-                       vtx_cache_find(&vcache, call.base[s], call.bytes[s], gen, &hit[s])))
+                       vtx_cache_find(&vcache, call.base[s] + skip[s], call.bytes[s] - skip[s], gen, &hit[s])))
             reuse = FALSE;
     }
     if (!total) return FALSE;
     if (reuse) {
         for (s = 0; s < D3D_MAX_STREAMS; s++)
             if (call.bytes[s]) {
-                call.gpu[s] = hit[s];
+                call.gpu[s] = hit[s] - skip[s];
+                call.skip[s] = skip[s];
                 d3dhw_ring_touch(hit[s]);   /* the batch's ring fence covers this read too */
             }
         PROF_COUNT(PK_VTXREUSE, 1);
@@ -1217,11 +1226,14 @@ static BOOL copy_streams(BOOL *wrote)
     gen = d3dhw_ring_gen();             /* after the allocation, which may have taken a segment */
     for (s = 0; s < D3D_MAX_STREAMS; s++)
         if (call.bytes[s]) {
-            DWORD n = call.avail[s] < call.bytes[s] ? call.avail[s] : call.bytes[s];
-            vtx_copy(dst + off[s], call.base[s], n);
-            if (n < call.bytes[s]) ZeroMemory(dst + off[s] + n, call.bytes[s] - n);
-            call.gpu[s] = gpu + off[s];
-            if (n == call.bytes[s]) vtx_cache_add(&vcache, call.base[s], n, call.gpu[s], gen);
+            DWORD want = call.bytes[s] - skip[s];
+            DWORD have = call.avail[s] > skip[s] ? call.avail[s] - skip[s] : 0;
+            DWORD n = have < want ? have : want;
+            vtx_copy(dst + off[s], call.base[s] + skip[s], n);
+            if (n < want) ZeroMemory(dst + off[s] + n, want - n);
+            call.gpu[s] = gpu + off[s] - skip[s];
+            call.skip[s] = skip[s];
+            if (n == want) vtx_cache_add(&vcache, call.base[s] + skip[s], n, gpu + off[s], gen);
         }
     *wrote = TRUE;
     call.copied = TRUE;
@@ -1625,7 +1637,7 @@ again:
          * between the tokens cleared the bits; 2026-11-09 review) */
         DWORD s;
         for (s = 0; s < D3D_MAX_STREAMS; s++)
-            if (call.bytes[s]) d3dhw_ring_touch(call.gpu[s]);
+            if (call.bytes[s]) d3dhw_ring_touch(call.gpu[s] + call.skip[s]);
     }
     if (st.vtx_gen != call.gen) {
         if (binding_kept(vp)) {
@@ -1890,6 +1902,7 @@ void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const D
     }
     call.lay = c->lay8;
     call.count = ib ? n_v : nverts;
+    call.first = 0;
     call.copied = FALSE;
     call.gen = next_gen();
     if (call.count) {
