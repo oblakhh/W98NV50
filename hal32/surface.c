@@ -818,6 +818,7 @@ static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
         return DDHAL_DRIVER_NOTHANDLED;
     }
     flip_wait_for((DWORD)d->lpDDSurface->lpGbl->fpVidMem);    /* not while it is still on screen */
+    if (r && shadow_lock(r, d)) return DDHAL_DRIVER_HANDLED;   /* a render target: through system memory */
     if (r) {
         shadow_resolve(r);              /* Direct3D: what was drawn, into the linear surface */
         chan_wait(r->last_seq, PW_LOCK);
@@ -828,6 +829,27 @@ static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
     }
     if (!r || (r->window && r->win_off < blk->cur.pitch * blk->cur.height)) wait_gdi();
     return DDHAL_DRIVER_NOTHANDLED;
+}
+
+/* Unlock: only a render target's lock through its system-memory copy
+ * has something to do (d3d/shadow.c shadow_unlock) */
+static DWORD Unlock32_body(LPDDHAL_UNLOCKDATA d);
+HAL_ENTRY(, Unlock32, LPDDHAL_UNLOCKDATA, "Unlock", 26, HAL_FAULT_DD)
+static DWORD Unlock32_in(LPDDHAL_UNLOCKDATA d, DWORD *save)
+{
+    DWORD r;
+    hal_enter("Unlock", save);
+    r = Unlock32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD Unlock32_body(LPDDHAL_UNLOCKDATA d)
+{
+    SURFREC *r = surf_of(d->lpDDSurface->lpGbl);
+    if (!r || !shadow_unlock(r)) return DDHAL_DRIVER_NOTHANDLED;
+    d->ddRVal = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
 }
 
 static DWORD GetAvailDriverMemory32_body(LPDDHAL_GETAVAILDRIVERMEMORYDATA d);

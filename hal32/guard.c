@@ -233,11 +233,11 @@ static void g_done(struct hal_guard *g)
  * next process the pid of one that has just exited. The injection point is the end of
  * hal_enter (the lock is held, the entry has begun): one load and a
  * branch when unarmed. */
-static const char *const seh_names[26] = {
+static const char *const seh_names[27] = {
     NULL, "DriverInit", "DllMain", "GetDriverInfo", "CanCreateSurface", "CreateSurface", "WaitForVerticalBlank",
     "GetScanLine", "DestroySurface", "Lock", "Blt", "GetBltStatus", "Flip", "GetFlipStatus", "GetAvailDriverMemory",
     "CreateSurfaceEx", "GetDriverState", "DestroyDDLocal", "ContextCreate", "ContextDestroy", "ContextDestroyAll",
-    "SetRenderTarget", "Clear", "Clear2", "ValidateTextureStageState", "DrawPrimitives2"
+    "SetRenderTarget", "Clear", "Clear2", "ValidateTextureStageState", "DrawPrimitives2", "Unlock"
 };
 volatile LONG hal_seh_test_armed;
 static DWORD st_reg, st_kind, st_entry, st_pid, st_skip, st_after, st_count, st_seen, st_fired;   /* st_skip: a process key */
@@ -352,7 +352,7 @@ void hal_seh_settings(void)
         hal_seh_test_armed = 1;
         hal_log("SehTest %lx: kind %lu armed for %s, pid %lx (0: any but the arming process %lx), after %lu call(s), %lu "
                 "in a row%s",
-                v, st_kind, st_entry ? (st_entry <= 25 ? seh_names[st_entry] : "?") : "every entry", st_pid,
+                v, st_kind, st_entry ? (st_entry <= 26 ? seh_names[st_entry] : "?") : "every entry", st_pid,
                 GetCurrentProcessId(),
                 st_after, st_count ? st_count : 1, hal_seh_off ? "; SehOff: unprotected" : "");
     }

@@ -4280,6 +4280,244 @@ out:
 }
 
 
+/* ------------------------------------------------------------ trails
+ * Grand Theft Auto III's "Trails" (docs/software.md) blends the frames
+ * before over the scene, through a 1024x1024 A8R8G8B8 texture of
+ * D3DPOOL_DEFAULT. A timed scene of a back buffer read every frame: a
+ * full-screen 1024x768 device with a lockable back buffer (X8R8G8B8,
+ * FLIP, interval IMMEDIATE, the driver's vsync "application"), per frame
+ * a Clear, a quad, LockRect of the back buffer (READONLY, or 0), its 768
+ * rows copied by the CPU into a D3DPOOL_SYSTEMMEM twin of the texture
+ * (a default-pool texture is not lockable), UpdateTexture, the texture
+ * blended over the screen, Present. Printed: frames a second, the lock
+ * and the read, UpdateTexture, in milliseconds a frame ("info: trails:
+ * ...").
+ * Checked: what the locks read (whole and a rectangle) is what was drawn,
+ * and pixels written through a writable lock stay through the next
+ * draws. */
+#define TR_W 1024
+#define TR_H 768
+#define TR_CLEAR 0x00203040
+#define TR_QUAD 0x00C08020
+static void tr_draw(IDirect3DDevice8 *dev, DWORD clear, int x0, int y0, int x1, int y1, DWORD c)
+{
+    TLV v[4];
+    IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET, clear, 1.0f, 0);
+    IDirect3DDevice8_BeginScene(dev);
+    IDirect3DDevice8_SetTexture(dev, 0, NULL);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHABLENDENABLE, FALSE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, FALSE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_LIGHTING, FALSE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+    rect_strip(v, x0, y0, x1, y1, c);
+    IDirect3DDevice8_SetVertexShader(dev, TLV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLESTRIP, 2, v, sizeof(TLV));
+    IDirect3DDevice8_EndScene(dev);
+}
+
+static DWORD tr_at(const D3DLOCKED_RECT *lr, int x, int y)
+{
+    return ((const DWORD *)((const BYTE *)lr->pBits + y * lr->Pitch))[x] & 0xFFFFFF;
+}
+
+/* the back buffer as tr_draw left it: wrong pixels in a sparse grid and
+ * at the quad's edges, from the lock's pointer at (ox, oy) */
+static int tr_wrong(const D3DLOCKED_RECT *lr, int ox, int oy, int w, int h, int x0, int y0, int x1, int y1, DWORD c)
+{
+    int x, y, bad = 0;
+    for (y = 0; y < h; y += (y % 64 == 0 || y + oy == y0 - 1 || y + oy == y0 || y + oy == y1 - 1 || y + oy == y1) ? 1 : 7)
+        for (x = 0; x < w; x += 5) {
+            int ax = x + ox, ay = y + oy;
+            DWORD want = ax >= x0 && ax < x1 && ay >= y0 && ay < y1 ? c : TR_CLEAR;
+            if (tr_at(lr, x, y) != want) {
+                if (bad < 4) say("     trails: %d,%d is %06lx, want %06lx", ax, ay, tr_at(lr, x, y), want);
+                bad++;
+            }
+        }
+    return bad;
+}
+
+static void trails_tests(void)
+{
+    HMODULE lib = LoadLibraryA("d3d8.dll");
+    CREATE8 create = lib ? (CREATE8)(void *)GetProcAddress(lib, "Direct3DCreate8") : NULL;
+    IDirect3D8 *d3d;
+    IDirect3DDevice8 *dev = NULL;
+    IDirect3DSurface8 *bb = NULL;
+    IDirect3DTexture8 *tex = NULL, *sys = NULL;
+    D3DPRESENT_PARAMETERS pp;
+    D3DLOCKED_RECT bl, tl;
+    WNDCLASSA wc;
+    HWND hwnd;
+    HRESULT hr;
+    RECT r;
+    int k, bad;
+
+    if (!create || !(d3d = create(D3D_SDK_VERSION))) {
+        check(FALSE, "trails: Direct3DCreate8");
+        return;
+    }
+    if (vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &g_saved, sizeof g_saved)) g_have_saved = TRUE;
+    ZeroMemory(&wc, sizeof wc);
+    wc.lpfnWndProc = wndproc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "d3d8trails";
+    RegisterClassA(&wc);
+    hwnd = CreateWindowExA(WS_EX_TOPMOST, "d3d8trails", "d3d8test trails", WS_POPUP | WS_VISIBLE, 0, 0,
+                           GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL, wc.hInstance, NULL);
+    ZeroMemory(&pp, sizeof pp);
+    pp.Windowed = FALSE;
+    pp.BackBufferWidth = TR_W;
+    pp.BackBufferHeight = TR_H;
+    pp.BackBufferFormat = D3DFMT_X8R8G8B8;
+    pp.BackBufferCount = 1;
+    pp.SwapEffect = D3DSWAPEFFECT_FLIP;
+    pp.Flags = D3DPRESENTFLAG_LOCKABLE_BACKBUFFER;
+    pp.hDeviceWindow = hwnd;
+    pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+    if (g_have_saved) set_policy(NV50_VSYNC_APP, 0);
+    hr = IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
+                                 &dev);
+    check(SUCCEEDED(hr), "trails: full-screen device 1024x768 X8R8G8B8, lockable back buffer, FLIP, IMMEDIATE (%08lx)",
+          hr);
+    if (FAILED(hr)) goto out;
+    hr = IDirect3DDevice8_CreateTexture(dev, 1024, 1024, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &tex);
+    check(SUCCEEDED(hr), "trails: 1024x1024 A8R8G8B8 texture in D3DPOOL_DEFAULT (%08lx)", hr);
+    if (FAILED(hr)) goto out;
+    hr = IDirect3DDevice8_CreateTexture(dev, 1024, 1024, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &sys);
+    check(SUCCEEDED(hr), "trails: its 1024x1024 A8R8G8B8 twin in D3DPOOL_SYSTEMMEM (%08lx)", hr);
+    if (FAILED(hr)) goto out;
+    hr = IDirect3DDevice8_GetBackBuffer(dev, 0, D3DBACKBUFFER_TYPE_MONO, &bb);
+    if (FAILED(hr)) goto out;
+
+    /* what a READONLY lock reads: whole, then a rectangle */
+    tr_draw(dev, TR_CLEAR, 300, 200, 700, 500, TR_QUAD);
+    hr = IDirect3DSurface8_LockRect(bb, &bl, NULL, D3DLOCK_READONLY);
+    bad = SUCCEEDED(hr) ? tr_wrong(&bl, 0, 0, TR_W, TR_H, 300, 200, 700, 500, TR_QUAD) : -1;
+    if (SUCCEEDED(hr)) IDirect3DSurface8_UnlockRect(bb);
+    check(bad == 0, "trails: a READONLY lock of the back buffer reads what was drawn (%d wrong, %08lx)", bad, hr);
+    SetRect(&r, 280, 180, 380, 260);
+    hr = IDirect3DSurface8_LockRect(bb, &bl, &r, D3DLOCK_READONLY);
+    bad = SUCCEEDED(hr) ? tr_wrong(&bl, 280, 180, 100, 80, 300, 200, 700, 500, TR_QUAD) : -1;
+    if (SUCCEEDED(hr)) IDirect3DSurface8_UnlockRect(bb);
+    check(bad == 0, "trails: a READONLY lock of a rectangle (280,180)-(380,260) reads what was drawn (%d wrong, %08lx)",
+          bad, hr);
+    /* a writable lock: its pixels stay through the next draw */
+    hr = IDirect3DSurface8_LockRect(bb, &bl, &r, 0);
+    if (SUCCEEDED(hr)) {
+        int x, y;
+        for (y = 0; y < 80; y++)
+            for (x = 0; x < 100; x++) ((DWORD *)((BYTE *)bl.pBits + y * bl.Pitch))[x] = 0x0011EE22;
+        IDirect3DSurface8_UnlockRect(bb);
+    }
+    {
+        TLV v[4];
+        IDirect3DDevice8_BeginScene(dev);
+        rect_strip(v, 600, 600, 700, 700, 0x000000FF);
+        IDirect3DDevice8_SetVertexShader(dev, TLV_FVF);
+        IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLESTRIP, 2, v, sizeof(TLV));
+        IDirect3DDevice8_EndScene(dev);
+    }
+    bad = -1;
+    if (SUCCEEDED(hr) && SUCCEEDED(hr = IDirect3DSurface8_LockRect(bb, &bl, NULL, D3DLOCK_READONLY))) {
+        bad = (tr_at(&bl, 280, 180) != 0x11EE22) + (tr_at(&bl, 379, 259) != 0x11EE22) + (tr_at(&bl, 380, 260) != TR_QUAD) +
+              (tr_at(&bl, 650, 650) != 0x0000FF) + (tr_at(&bl, 650, 450) != TR_QUAD) + (tr_at(&bl, 100, 100) != TR_CLEAR);
+        if (bad)
+            say("     trails: 280,180 %06lx, 379,259 %06lx, 380,260 %06lx, 650,650 %06lx, 650,450 %06lx, 100,100 %06lx",
+                tr_at(&bl, 280, 180), tr_at(&bl, 379, 259), tr_at(&bl, 380, 260), tr_at(&bl, 650, 650),
+                tr_at(&bl, 650, 450), tr_at(&bl, 100, 100));
+        IDirect3DSurface8_UnlockRect(bb);
+    }
+    check(bad == 0, "trails: pixels written through a writable lock stay through the next draw (%d wrong, %08lx)", bad,
+          hr);
+
+    /* the timed scene, READONLY and then writable locks: the back buffer
+     * read into the system-memory twin, UpdateTexture into the texture,
+     * the texture blended over the screen */
+    for (k = 0; k < 2; k++) {
+        DWORD flags = k ? 0 : D3DLOCK_READONLY, n = 0, fps10, read_us, upd_us;
+        LARGE_INTEGER f, a, b, c0, c1, c2;
+        __int64 read = 0, upd = 0;
+        BOOL first_ok = FALSE, all_ok = TRUE;
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        do {
+            TTLV q[4];
+            int x0 = (int)(n * 8 % 800);
+            BOOL ok = FALSE;
+            tr_draw(dev, TR_CLEAR, x0, 300, x0 + 200, 468, TR_QUAD);
+            QueryPerformanceCounter(&c0);
+            if (SUCCEEDED(IDirect3DSurface8_LockRect(bb, &bl, NULL, flags))) {
+                if (SUCCEEDED(IDirect3DTexture8_LockRect(sys, 0, &tl, NULL, 0))) {
+                    int y, x;
+                    for (y = 0; y < TR_H; y++) {
+                        const DWORD *sp = (const DWORD *)((const BYTE *)bl.pBits + y * bl.Pitch);
+                        DWORD *d = (DWORD *)((BYTE *)tl.pBits + y * tl.Pitch);
+                        for (x = 0; x < TR_W; x++) d[x] = sp[x] | 0xFF000000;
+                    }
+                    ok = (((const DWORD *)tl.pBits)[0] & 0xFFFFFF) == TR_CLEAR &&
+                         (((const DWORD *)((const BYTE *)tl.pBits + 400 * tl.Pitch))[x0 + 100] & 0xFFFFFF) == TR_QUAD;
+                    IDirect3DTexture8_UnlockRect(sys, 0);
+                }
+                IDirect3DSurface8_UnlockRect(bb);
+            }
+            if (!n) first_ok = ok;
+            if (!ok) all_ok = FALSE;
+            QueryPerformanceCounter(&c1);
+            IDirect3DDevice8_UpdateTexture(dev, (IDirect3DBaseTexture8 *)sys, (IDirect3DBaseTexture8 *)tex);
+            QueryPerformanceCounter(&c2);
+            read += c1.QuadPart - c0.QuadPart;
+            upd += c2.QuadPart - c1.QuadPart;
+            IDirect3DDevice8_BeginScene(dev);
+            IDirect3DDevice8_SetTexture(dev, 0, (IDirect3DBaseTexture8 *)tex);
+            IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+            IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+            IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+            IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+            IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHABLENDENABLE, TRUE);
+            IDirect3DDevice8_SetRenderState(dev, D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+            IDirect3DDevice8_SetRenderState(dev, D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+            q[0] = ttv(0, 0, 0, 0); q[1] = ttv(TR_W, 0, 1, 0); q[2] = ttv(0, TR_H, 0, 0.75f);
+            q[3] = ttv(TR_W, TR_H, 1, 0.75f);
+            for (x0 = 0; x0 < 4; x0++) q[x0].c = 0x80FFFFFF;
+            IDirect3DDevice8_SetVertexShader(dev, TTLV_FVF);
+            IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLESTRIP, 2, q, sizeof(TTLV));
+            IDirect3DDevice8_SetTexture(dev, 0, NULL);
+            IDirect3DDevice8_EndScene(dev);
+            IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+            n++;
+            if (!(n & 7)) pump();
+            QueryPerformanceCounter(&b);
+        } while ((b.QuadPart - a.QuadPart) * 1000 / f.QuadPart < 3000);
+        fps10 = (DWORD)((__int64)n * 10 * f.QuadPart / (b.QuadPart - a.QuadPart));
+        read_us = (DWORD)(read * 1000000 / f.QuadPart / n);
+        upd_us = (DWORD)(upd * 1000000 / f.QuadPart / n);
+        say("info: trails: %s back-buffer locks: %lu frames in 3 s, %lu.%lu a second; a frame: the lock and the read "
+            "%lu.%lu ms, UpdateTexture %lu.%lu ms", flags ? "READONLY" : "writable", n, fps10 / 10, fps10 % 10,
+            read_us / 1000, read_us % 1000 / 100, upd_us / 1000, upd_us % 1000 / 100);
+        check(first_ok && all_ok, "trails: every frame's lock read the frame drawn (%s locks)",
+              flags ? "READONLY" : "writable");
+    }
+out:
+    if (bb) IDirect3DSurface8_Release(bb);
+    if (tex) IDirect3DTexture8_Release(tex);
+    if (sys) IDirect3DTexture8_Release(sys);
+    if (dev) IDirect3DDevice8_Release(dev);
+    IDirect3D8_Release(d3d);
+    DestroyWindow(hwnd);
+    if (g_have_saved) {
+        struct nv50_settings got;
+        if (!vxd_io(NV50_IOCTL_SETTINGS_SET, &g_saved, sizeof g_saved, &got, sizeof got))
+            check(FALSE, "trails: putting the settings back (SETTINGS_SET)");
+        g_have_saved = FALSE;
+    }
+}
+
+
 /* ------------------------------------------------------------ exit
  * docs/open-points.md (the UT2003 demo's Direct3D exit, 2026-11-18): a
  * full-screen device in the desktop's own mode (no mode set at the end,
@@ -5759,6 +5997,12 @@ void WINAPI start(void)
         say("done: %d failure(s), %d known failure(s)", fails, fails_known);
         ExitProcess(fails != 0);
     }
+    if (lstrlenA(cl) >= 6 && lstrcmpiA(cl + lstrlenA(cl) - 6, "trails") == 0) {
+        say("start: trails (a lockable back buffer read every frame into a texture, timed)");
+        trails_tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
     if (lstrlenA(cl) >= 4 && lstrcmpiA(cl + lstrlenA(cl) - 4, "exit") == 0) {
         say("start: exit (a full-screen device's last draws and GDI's repaint)");
         exit_tests();
@@ -5785,6 +6029,7 @@ void WINAPI start(void)
     say("start (D7: the DX8 path; phase 6: shaders; T3: Present's rate)");
     tests();
     present_tests();
+    trails_tests();
     exit_tests();
     say("done: %d failure(s), %d known failure(s) (marked \"FAIL(known: ...)\", expected today)", fails, fails_known);
     ExitProcess(fails != 0);

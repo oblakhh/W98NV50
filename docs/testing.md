@@ -751,12 +751,14 @@ explicit, MULTISAMPLEMASK, rectangles over the screen's top row and left
 column at the full colour), ZBIAS, limits (4096x4096 textures,
 MaxTextureRepeat), many textures (3000 live ones drawn twice, more than
 the 2047 TIC entries, and 64 MB of texture copies in a GPU budget capped
-at 48 MB), point sprites, Present rates, a full-screen device's
-exit (judged by whether its last unpresented draws stay off the
-repainted desktop).
+at 48 MB), point sprites, Present rates, a lockable back buffer read
+every frame into a texture at 1024x768x32 (the locks' pixels and
+rectangle, writes through a lock kept, frames a second with READONLY
+and with writable locks), a full-screen device's exit (judged by
+whether its last unpresented draws stay off the repainted desktop).
 
 **Arguments.** none: everything, `fsaa`, `aniso`, `limits`, `textures`,
-`present`, `exit`, `taa`: transparency antialiasing with the driver's switch on
+`present`, `trails`, `exit`, `taa`: transparency antialiasing with the driver's switch on
 (forced 2x (not taken), 4x, 8x and 1x on X8R8G8B8 and R5G6B5, explicit 4x
 with MULTISAMPLEMASK, the ladder, a point-sampled texture's every alpha, a
 bilinear cutout, the Serious Engine's layers, the cases left alone, a live
@@ -764,8 +766,8 @@ switch-off, against `nv50_ms_a2c_mask`, the variant from `TaaVariant`, a
 sharpened alpha's by `nv50_taa_sharp_alpha8` with the texture's fwidth
 from its quads, the settings put back). `draw`: everything but Present's
 rates, the forced anisotropy, the capped GPU budget (all three change the
-driver's settings) and the full-screen exit, for a run beside another 3D
-program (3.3).
+driver's settings), the back buffer read every frame and the full-screen
+exit, for a run beside another 3D program (3.3).
 
 #### 3.2.4 `gammatest`
 
@@ -1546,23 +1548,25 @@ unless the row says otherwise.
 
 | Program | Arguments | Result | Failures | Date |
 | --- | --- | --- | --- | --- |
-| `ddtest` | none | 273 lines | 0 | 2026-12-08 |
+| `ddtest` | none | 272 lines | 0 | 2026-12-18 |
 | `ddtest` | `exclkill` | the desktop's base on display after the kill, the desktop's mode at the end | 0 | 2026-12-04 |
 | `d3dtest` | none | 328 lines | 0 | 2026-12-18 |
 | `d3dtest` | `legacy` | 138 lines | 0 | 2026-12-18 |
-| `d3dtest` | `fog` | 27 lines (the test PC with the GTS 250) | 0 | 2026-12-15 |
+| `d3dtest` | `fog` | 27 lines | 0 | 2026-12-18 |
 | `d3dtest` | `fsaa` | 37 lines | 0 | 2026-12-02 |
 | `d3dtest` | `entries`, `exitlive` | 8 checks, 2 checks | 0 | 2026-11-17 |
-| `d3d8test` | none | 356 lines (the test PC with the GTS 250) | 0 | 2026-12-15 |
+| `d3d8test` | none | 374 lines | 0 | 2026-12-18 |
+| `d3d8test` | `textures` | 8 checks: 3000 textures twice, 64 MB of copies in 48 MB twice | 0 | 2026-12-18 |
+| `d3d8test` | `trails` | 8 checks, 190.8 frames a second with READONLY locks, 152.5 with writable ones | 0 | 2026-12-18 |
 | `d3d8test` | `draw` | 280 checks | 0 | 2026-12-01 |
 | `d3d8test` | `exit`, `present` | 4 lines, 21 lines with every interval measured | 0 | not recorded |
-| `d3d8test` | `fsaa` | 174 lines (132 checks) | 0 | 2026-12-08 |
+| `d3d8test` | `fsaa` | 174 lines (132 checks) | 0 | 2026-12-18 |
 | `d3d8test` | `taa` | 76 checks, the same with the sharpened alpha the default, with `TaaVariant` 2 and with the scenes at the screen's corner | 0 | 2026-12-03 |
-| `gammatest` | none | 341 lines, 0 skips | 0 | 2026-12-08 |
+| `gammatest` | none | 341 lines, 0 skips | 0 | 2026-12-18 |
 | `gammatest` | `crash` with `GammaDeathReset` 0 | reports what Windows does | 0 | 2026-12-04 |
 | `gdibench` | `matrix` | 15 modes, 0 pixels different | 0 | 2026-11-02 |
 | `gdibench` | `soak 60` | 2.9 million operations, 59 checks, 5 mode switches | 0 | 2026-11-02 |
-| `gltest` | none | 7538 checks with `deftex` (the reference VM), 7502 before it (the test PC with the GTS 250, 2026-12-15) | 0 | 2026-12-17 |
+| `gltest` | none | 7538 checks with `deftex` (the reference VM), 7502 before it (the test PC with the GTS 250, 2026-12-15) | 0 | 2026-12-18 |
 | `gltest` | `bpp=16` | 7486 checks | 0 | 2026-12-02 |
 | `gltest` | `fsaa:forced` | 21166 checks | 0 | 2026-12-08 |
 | `gltest` | `msaa:4` | 7058 checks | 0 | 2026-12-08 |

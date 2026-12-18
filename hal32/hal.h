@@ -259,6 +259,16 @@ typedef struct {
     /* written by the CPU (a writable Lock) or a Blt since a texture
      * upload last read it (d3d/texture.c clears it) */
     BOOL  cpu_written;
+    /* a render target the CPU locks (d3d/shadow.c shadow_lock): a copy of
+     * the linear surface in system memory that the lock hands out, so
+     * that the CPU reads cached memory and not VRAM through BAR1
+     * (uncached, about 3 MB/s, docs/hw/2d.md) */
+    DWORD st_handle;        /* its BO, 0 = none yet */
+    DWORD st_cpu;
+    u64   st_gpu;
+    DWORD st_locks;         /* locks open on it */
+    DWORD st_y0, st_y1;     /* the rows the open locks cover */
+    BOOL  st_write;         /* a lock without READONLY: the rows go back at the last Unlock */
     DWORD tex_slot;         /* a level of texture slot - 1 (d3d/texture.c), 0 = none */
     DWORD fourcc;           /* DXT1-5: rows of 4x4 blocks, pitch = one row of blocks; 0 = RGB */
     DWORD owner, opid;      /* the process instance that made it (hal_process_key) and its pid: the census */
@@ -281,6 +291,7 @@ DWORD WINAPI CanCreateSurface32(LPDDHAL_CANCREATESURFACEDATA d);
 DWORD WINAPI CreateSurface32(LPDDHAL_CREATESURFACEDATA d);
 DWORD WINAPI DestroySurface32(LPDDHAL_DESTROYSURFACEDATA d);
 DWORD WINAPI Lock32(LPDDHAL_LOCKDATA d);
+DWORD WINAPI Unlock32(LPDDHAL_UNLOCKDATA d);
 DWORD WINAPI GetAvailDriverMemory32(LPDDHAL_GETAVAILDRIVERMEMORYDATA d);
 extern DWORD vid_used;                   /* the application's surfaces, against vid_total() */
 /* item 12: the fault answers of CreateSurfaceEx (the local and what is
@@ -343,6 +354,8 @@ void  shadow_upload(SURFREC *r);        /* linear -> shadow if the linear side i
 void  shadow_resolve(SURFREC *r);       /* shadow -> linear if the GPU side is newer (emits, kicks) */
 void  zeta_resolve(SURFREC *z);         /* depth -> its linear twin if the depth is newer (emits, kicks) */
 void  zeta_upload(SURFREC *z);          /* twin -> depth if the twin is newer (emits, kicks) */
+BOOL  shadow_lock(SURFREC *r, LPDDHAL_LOCKDATA d);  /* a render target's Lock through its system-memory copy */
+BOOL  shadow_unlock(SURFREC *r);        /* its Unlock: written rows back; FALSE: not a lock of shadow_lock's */
 void  shadow_free(SURFREC *r);          /* the shadow, the 8x intermediate, a Z buffer's companion and R16 target */
 /* a Z buffer's surface at `samples` for a target of w x h: itself or its
  * companion (allocated here); 0 when none can be had (logged) */

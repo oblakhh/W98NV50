@@ -309,6 +309,26 @@ and the textures' GPU copies are caches now (`hal32/design.md` 18
 "Textures"). `d3d8test textures` draws 3000 textures: before the
 change 1976 cells of 3000 were white.
 
+#### "Trails": one or two frames a second (ours, fixed)
+
+With the display option "Trails" on, the game blends the frames before
+over the scene. When play starts it makes a 1024x1024 A8R8G8B8 texture
+in video memory and its twin in system memory, and the frame rate falls
+from 59.9 to 4.7 and then 2.4 a second (the owner's log). What it does
+each frame is not traced: the textures and the rate fit a read of the
+1024x768 back buffer into the system-memory twin and an UpdateTexture.
+A Lock of the back buffer handed out VRAM, which the CPU reads through
+BAR1 one bus read at a time ([hw/basics.md](hw/basics.md) "MMIO
+quirks"). A render target's Lock goes through a copy in system memory
+now (`hal32/design.md` 5 "Surfaces and video memory"). `d3d8test
+trails` does the same each frame at 1024x768x32, vsync off (the VM, a
+GTS 250, 2026-12-18):
+
+| Lock of the back buffer | Before | Now |
+| --- | --- | --- |
+| READONLY | 1.4 fps, 692 ms a frame for the lock and the read | 184.6 to 190.8 fps, 3.4 to 3.5 ms |
+| writable | 1.1 fps, 855 ms | 152.5 fps, 3.8 ms |
+
 ### Max Payne (v1.05)
 
 **Needs**: DX8 fixed function. Its renderer is

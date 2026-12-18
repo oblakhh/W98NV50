@@ -494,9 +494,25 @@ default.
   resolves a render target's shadow into the linear surface, waits for
   the surface's last fence and, when the memory is in the scanout window,
   for the GDI channel, then lets DirectDraw compute the pointer from
-  `fpVidMem` (`DDHAL_DRIVER_NOTHANDLED`). There is no Unlock callback. A
-  writable Lock marks the linear side newer. Lock always waits (no
-  `DDLOCK_DONOTWAIT` early return).
+  `fpVidMem` (`DDHAL_DRIVER_NOTHANDLED`). A writable Lock marks the
+  linear side newer. Lock always waits (no `DDLOCK_DONOTWAIT` early
+  return).
+- **A render target's Lock goes through system memory**
+  (`d3d/shadow.c` `shadow_lock`): every Lock of a surface with a shadow,
+  except a Z buffer, a FOURCC surface and a `DDLOCK_WRITEONLY` lock.
+  M2MF copies the locked rows into a buffer in system memory that the
+  surface keeps until it is freed (`st_handle`, 3 MB at 1024x768x32,
+  outside both budgets), and the Lock returns a pointer into it
+  (`DDHAL_DRIVER_HANDLED`). The CPU reads VRAM through BAR1 at about 3
+  MB/s and system memory at its own speed: `d3d8test trails` reads a
+  1024x768x32 back buffer in 692 ms through VRAM, in 3.5 ms through the
+  copy (`docs/software.md` "Grand Theft Auto III"). The Unlock callback
+  (`Unlock32`) copies the rows of a lock without `DDLOCK_READONLY` back
+  at the last open lock's Unlock, without a wait, and marks the linear
+  side newer. A writable lock costs both copies even when the program
+  only writes (152.5 against 190.8 frames a second in the scene).
+  d3dtest's read-backs of its scenes take this path. With no contiguous
+  system memory the Lock logs it and hands out VRAM as before.
 - **Two budgets** (`surface.c`). `vid_used` counts the application's
   surfaces against `vid_total()`: the Windows-facing VRAM total (capped at
   256 MB, `docs/architecture.md`) less the window the primary lives in
