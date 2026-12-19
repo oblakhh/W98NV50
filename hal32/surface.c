@@ -643,6 +643,22 @@ static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
         hal_log("flip chain surface %lu: caps %08lx, offset %lx", i, s->ddsCaps.dwCaps, off);
     }
     blk->halFlipChain = n;
+    /* black before the application's first draw: the window holds an
+     * earlier chain's frames and nv50.drv's SaveScreenBitmap copies, and
+     * the native mode set leaves the front's memory as it was. The front
+     * is GDI's screen: after GDI's drawing, and done before GDI draws on */
+    if (chan_ready()) {
+        DWORD seq;
+        wait_gdi();
+        for (i = 0; i < MAX_SURFACES; i++)
+            if (surfs[i].handle == WINDOW_HANDLE)
+                blt_black(surfs[i].gpu, pitch, surfs[i].width, surfs[i].height, surfs[i].bpp);
+        if ((seq = chan_submit()) != 0) {
+            for (i = 0; i < MAX_SURFACES; i++)
+                if (surfs[i].handle == WINDOW_HANDLE) surfs[i].last_seq = seq;
+            chan_wait(seq, PW_BLT);
+        }
+    }
     flip_new_chain();
     hal_log("flip chain: %lu buffers of %lu KB in the VBE window, pitch %lu", n, frame >> 10, pitch);
     return DD_OK;

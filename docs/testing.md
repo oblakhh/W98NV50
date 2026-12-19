@@ -690,9 +690,11 @@ short leaves a setting stored (environment.md 5.16).
 GDI readback), video-memory surfaces (8/16/32 bpp, a 64-surface leak
 check, a 16 MB surface), every Blt case on the HAL against DirectDraw's
 emulation byte for byte (fills, overlapping copies, clip lists, source
-colour keys, stretches, system-to-video copies), flip chains (the display
-start read from the VxD after every flip, flip rate with DDFLIP_WAIT,
-vertical-blank waits, GetScanLine), exclusive modes 640x480x8/16/32,
+colour keys, stretches, system-to-video copies), flip chains (every
+buffer of a new chain black before the first draw, a back buffer
+written through a Lock before the first Flip shown as written, the
+display start read from the VxD after every flip, flip rate with
+DDFLIP_WAIT, vertical-blank waits, GetScanLine), exclusive modes 640x480x8/16/32,
 reclaim of a killed child's surfaces, flip rates under every vsync /
 frame-limit setting (a frame limit by time passes when the rate stays at
 or under the limit and at most a tenth below it, since a guest on a loaded host misses slots: 112 of
@@ -763,11 +765,16 @@ and with writable locks), Max Payne 2's logo videos (six textures given
 a whole new picture through UpdateTexture or a managed texture's lock
 and drawn every frame, with and without 4x multisampling, over a D24S8
 buffer never cleared in memory that held set bits, every fourth of 240
-frames read back whole), a full-screen device's exit (judged by
-whether its last unpresented draws stay off the repainted desktop).
+frames read back whole), a new full-screen chain at 1024x768 and one
+after a Reset black before the first draw over buffers an earlier
+device left magenta (one back buffer, two, one with 4x, the front read
+before and after each Present without a draw, and a back buffer written
+through a lock before its first Present kept), a full-screen device's
+exit (judged by whether its last unpresented draws stay off the
+repainted desktop).
 
 **Arguments.** none: everything, `fsaa`, `aniso`, `limits`, `textures`,
-`present`, `trails`, `video`, `exit`, `taa`: transparency antialiasing with the driver's switch on
+`present`, `trails`, `video`, `stale`, `exit`, `taa`: transparency antialiasing with the driver's switch on
 (forced 2x (not taken), 4x, 8x and 1x on X8R8G8B8 and R5G6B5, explicit 4x
 with MULTISAMPLEMASK, the ladder, a point-sampled texture's every alpha, a
 bilinear cutout, the Serious Engine's layers, the cases left alone, a live
@@ -775,8 +782,8 @@ switch-off, against `nv50_ms_a2c_mask`, the variant from `TaaVariant`, a
 sharpened alpha's by `nv50_taa_sharp_alpha8` with the texture's fwidth
 from its quads, the settings put back). `draw`: everything but Present's
 rates, the forced anisotropy, the capped GPU budget (all three change the
-driver's settings), the back buffer read every frame, the videos and the
-full-screen exit, for a run beside another 3D program (3.3).
+driver's settings), the back buffer read every frame, the videos, the
+new chains and the full-screen exit, for a run beside another 3D program (3.3).
 
 #### 3.2.4 `gammatest`
 
@@ -1558,7 +1565,7 @@ unless the row says otherwise.
 
 | Program | Arguments | Result | Failures | Date |
 | --- | --- | --- | --- | --- |
-| `ddtest` | none | 272 lines | 0 | 2026-12-18 |
+| `ddtest` | none | 281 lines. On a build without the clear of a new chain its 4 checks fail | 0 | 2026-12-19 |
 | `ddtest` | `exclkill` | the desktop's base on display after the kill, the desktop's mode at the end | 0 | 2026-12-04 |
 | `d3dtest` | none | 343 lines | 0 | 2026-12-19 |
 | `d3dtest` | `legacy` | 150 lines, the far-plane scenes' three reported runs among them | 0 | 2026-12-18 |
@@ -1566,10 +1573,11 @@ unless the row says otherwise.
 | `d3dtest` | `zundef` | 3 checks (5 lines), 3 failures on a build without the clear | 0 | 2026-12-19 |
 | `d3dtest` | `fsaa` | 37 lines | 0 | 2026-12-02 |
 | `d3dtest` | `entries`, `exitlive` | 8 checks, 2 checks | 0 | 2026-11-17 |
-| `d3d8test` | none | 387 lines | 0 | 2026-12-19 |
+| `d3d8test` | none | 406 lines | 0 | 2026-12-19 |
 | `d3d8test` | `textures` | 8 checks: 3000 textures twice, 64 MB of copies in 48 MB twice | 0 | 2026-12-18 |
 | `d3d8test` | `trails` | 8 checks, 190.8 frames a second with READONLY locks, 152.5 with writable ones | 0 | 2026-12-18 |
 | `d3d8test` | `video` | 4 passes of 240 frames, 0 pixels wrong. On a build without the clear all 4 fail (19353600 pixels black without multisampling, 8.4 million with 4x) | 0 | 2026-12-19 |
+| `d3d8test` | `stale` | 19 checks. On a build without the clear the 6 checks of a black screen fail, every pixel magenta | 0 | 2026-12-19 |
 | `d3d8test` | `draw` | 280 checks | 0 | 2026-12-01 |
 | `d3d8test` | `exit`, `present` | 4 lines, 21 lines with every interval measured | 0 | not recorded |
 | `d3d8test` | `fsaa` | 174 lines (132 checks) | 0 | 2026-12-18 |
@@ -1592,7 +1600,7 @@ unless the row says otherwise.
 | `gltest` | `generic` with `GlOff` = 1 and with `bpp=8` | no driver format, "GDI Generic" | 0 | 2026-11-16 |
 | `vbetest` | none | 30 LFB modes in 14336 KiB, VBE 3.00, the capture device's EDID read whole (DDC2), 18 modes after the VBIOS's second mode set since the boot | 0 | 2026-12-03 |
 | `xmmtest` | none | ok with `-cpu pentium3,+sse2` | 0 | 2026-11-09 |
-| The release programs on the 8800 GT | `gates.sh`, `d3dtest fog` and `zundef`, `d3d8test textures`, `trails` and `video`, `gltest` | the counts of the rows above. `trails` 218.6 frames a second with READONLY locks, 171.9 with writable ones. No FAULT line | 0 | 2026-12-19 |
+| The release programs on the 8800 GT | `gates.sh`, `d3dtest fog` and `zundef`, `d3d8test textures`, `trails`, `video` and `stale`, `gltest`, `gldemo full=1024x768x32` and `cycle=3` | the counts of the rows above. `trails` 218.0 frames a second with READONLY locks, 171.6 with writable ones. No FAULT line | 0 | 2026-12-19 |
 
 Results in words:
 

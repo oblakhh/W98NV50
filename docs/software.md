@@ -330,6 +330,17 @@ GTS 250, 2026-12-18):
 | READONLY | 1.4 fps, 692 ms a frame for the lock and the read | 184.6 to 190.8 fps, 3.4 to 3.5 ms |
 | writable | 1.1 fps, 855 ms | 152.5 fps, 3.8 ms |
 
+#### Earlier pictures before the menu (ours, fixed in the test program)
+
+After the opening video and while it loads, the game presents
+flip-chain buffers it has not drawn into. The test PC showed the quit
+screen of the game's last run with rectangles of the desktop in it:
+the second buffer of a 1024x768x32 chain lies in the rows below a
+1024x768x32 desktop, where nv50.drv keeps its SaveScreenBitmap copies. A new chain is
+black now ([hal32/design.md](../hal32/design.md) 7, "A new flip chain
+is black", `d3d8test stale`). The game has not been run with it yet
+([open-points.md](open-points.md)).
+
 ### Max Payne (v1.05)
 
 **Needs**: DX8 fixed function. Its renderer is

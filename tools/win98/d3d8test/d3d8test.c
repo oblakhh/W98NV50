@@ -4859,6 +4859,191 @@ static void video_tests(void)
     }
 }
 
+/* ------------------------------------------------------------ stale
+ * Grand Theft Auto III before its menu (docs/open-points.md): a new
+ * full-screen flip chain shows buffers the program has not drawn yet
+ * (hal32/design.md 7, "A new flip chain is black"). A first device at 1024x768
+ * clears every buffer of its chain magenta and presents it, then goes.
+ * A second device in the same mode, the same chain, presents as often as
+ * the chain is long without a Clear or a draw: the front buffer
+ * (GetFrontBuffer) before the first Present and after each one is black,
+ * no pixel magenta and none brighter than 8,8,8. The same after a Reset
+ * of that device, whose buffers were magenta before it. Then a back
+ * buffer locked and written before its first Present keeps what was
+ * written (a lockable back buffer, one back buffer only). Passes: one
+ * back buffer, two, and one with 4x multisampling (DISCARD). */
+#define ST_LOUD 0x00FF00FF
+
+/* the front buffer: pixels magenta, pixels not black (-1: no read) */
+static int st_read(IDirect3DDevice8 *dev, IDirect3DSurface8 *img, int *loud)
+{
+    D3DLOCKED_RECT lr;
+    int x, y, lit = 0;
+    *loud = 0;
+    if (FAILED(IDirect3DDevice8_GetFrontBuffer(dev, img)) ||
+        FAILED(IDirect3DSurface8_LockRect(img, &lr, NULL, D3DLOCK_READONLY)))
+        return -1;
+    for (y = 0; y < TU_H; y++) {
+        const DWORD *p = (const DWORD *)((const BYTE *)lr.pBits + y * lr.Pitch);
+        for (x = 0; x < TU_W; x++) {
+            DWORD c = p[x] & 0xFFFFFF;
+            if (chan_diff(c, ST_LOUD) <= 8) (*loud)++;
+            if (chan_diff(c, 0) > 8) lit++;
+        }
+    }
+    IDirect3DSurface8_UnlockRect(img);
+    return lit;
+}
+
+/* Present n times without drawing (n + 1 reads with the one before) */
+static void st_check(IDirect3DDevice8 *dev, IDirect3DSurface8 *img, DWORD n, const char *what, const char *when)
+{
+    DWORD i;
+    int lit, loud, bad = 0, worst_lit = 0, worst_loud = 0;
+    for (i = 0; i <= n; i++) {
+        if (i) IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+        pump();
+        lit = st_read(dev, img, &loud);
+        if (lit != 0) bad++;
+        if (lit > worst_lit || lit < 0) worst_lit = lit;
+        if (loud > worst_loud) worst_loud = loud;
+        if (lit != 0) say("     stale: %s, %s, read %lu: %d pixels not black, %d magenta", what, when, i, lit, loud);
+    }
+    check(bad == 0, "stale: %s, %s: the front buffer before and after %lu Presents without a draw is black (%d of %lu "
+          "reads not; at worst %d pixels not black, %d magenta)", what, when, n, bad, n + 1, worst_lit, worst_loud);
+}
+
+static void st_loud(IDirect3DDevice8 *dev, DWORD n)
+{
+    DWORD i;
+    for (i = 0; i <= n; i++) {
+        IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET, 0xFF000000 | ST_LOUD, 1.0f, 0);
+        IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+        pump();
+    }
+}
+
+static void stale_pass(IDirect3D8 *d3d, HWND hwnd, DWORD backs, DWORD ms)
+{
+    IDirect3DDevice8 *dev = NULL;
+    IDirect3DSurface8 *img = NULL, *bb = NULL;
+    D3DPRESENT_PARAMETERS pp;
+    D3DLOCKED_RECT lr;
+    HRESULT hr;
+    char what[64];
+    int lit, loud, x, y, bad;
+    wsprintfA(what, "%lu back buffer(s)%s", backs, ms ? ", 4x multisampling" : "");
+    if (ms && FAILED(IDirect3D8_CheckDeviceMultiSampleType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8,
+                                                           FALSE, (D3DMULTISAMPLE_TYPE)ms))) {
+        say("SKIP stale: %s: 4x not offered for X8R8G8B8", what);
+        return;
+    }
+    ZeroMemory(&pp, sizeof pp);
+    pp.Windowed = FALSE;
+    pp.BackBufferWidth = TU_W;
+    pp.BackBufferHeight = TU_H;
+    pp.BackBufferFormat = D3DFMT_X8R8G8B8;
+    pp.BackBufferCount = backs;
+    pp.SwapEffect = ms ? D3DSWAPEFFECT_DISCARD : D3DSWAPEFFECT_FLIP;
+    pp.MultiSampleType = (D3DMULTISAMPLE_TYPE)ms;
+    pp.Flags = ms ? 0 : D3DPRESENTFLAG_LOCKABLE_BACKBUFFER;
+    pp.hDeviceWindow = hwnd;
+    pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+    /* the first device: every buffer magenta, shown */
+    hr = IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
+                                 &dev);
+    check(SUCCEEDED(hr), "stale: %s: the first full-screen device 1024x768 X8R8G8B8 (%08lx)", what, hr);
+    if (FAILED(hr)) return;
+    if (FAILED(IDirect3DDevice8_CreateImageSurface(dev, TU_W, TU_H, D3DFMT_A8R8G8B8, &img))) {
+        check(FALSE, "stale: %s: the front-buffer image", what);
+        IDirect3DDevice8_Release(dev);
+        return;
+    }
+    st_loud(dev, backs);
+    lit = st_read(dev, img, &loud);
+    check(loud == TU_W * TU_H, "stale: %s: the first device shows magenta (%d of %d pixels)", what, loud, TU_W * TU_H);
+    IDirect3DSurface8_Release(img);
+    img = NULL;
+    IDirect3DDevice8_Release(dev);
+    dev = NULL;
+    pump();
+    /* the second device in the same mode: nothing drawn */
+    hr = IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
+                                 &dev);
+    check(SUCCEEDED(hr), "stale: %s: the second device in the same mode (%08lx)", what, hr);
+    if (FAILED(hr)) return;
+    if (FAILED(IDirect3DDevice8_CreateImageSurface(dev, TU_W, TU_H, D3DFMT_A8R8G8B8, &img))) {
+        check(FALSE, "stale: %s: the front-buffer image", what);
+        goto out;
+    }
+    st_check(dev, img, backs + 1, what, "a new device");
+    /* a Reset of a device whose buffers were magenta */
+    st_loud(dev, backs);
+    IDirect3DSurface8_Release(img);
+    img = NULL;
+    hr = IDirect3DDevice8_Reset(dev, &pp);
+    check(SUCCEEDED(hr), "stale: %s: Reset (%08lx)", what, hr);
+    if (FAILED(hr) || FAILED(IDirect3DDevice8_CreateImageSurface(dev, TU_W, TU_H, D3DFMT_A8R8G8B8, &img))) goto out;
+    st_check(dev, img, backs + 1, what, "after a Reset");
+    if (ms || backs != 1) goto out;
+    /* written through a lock before its first Present: kept */
+    hr = IDirect3DDevice8_GetBackBuffer(dev, 0, D3DBACKBUFFER_TYPE_MONO, &bb);
+    if (SUCCEEDED(hr)) hr = IDirect3DSurface8_LockRect(bb, &lr, NULL, 0);
+    if (FAILED(hr)) {
+        check(FALSE, "stale: %s: Lock of the back buffer (%08lx)", what, hr);
+        goto out;
+    }
+    for (y = 0; y < TU_H; y++) {
+        DWORD *p = (DWORD *)((BYTE *)lr.pBits + y * lr.Pitch);
+        for (x = 0; x < TU_W; x++) p[x] = 0x00208040 + (DWORD)((x ^ y) & 0x3F);
+    }
+    IDirect3DSurface8_UnlockRect(bb);
+    IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+    bad = -1;
+    if (SUCCEEDED(IDirect3DDevice8_GetFrontBuffer(dev, img)) &&
+        SUCCEEDED(IDirect3DSurface8_LockRect(img, &lr, NULL, D3DLOCK_READONLY))) {
+        bad = 0;
+        for (y = 0; y < TU_H; y++) {
+            const DWORD *p = (const DWORD *)((const BYTE *)lr.pBits + y * lr.Pitch);
+            for (x = 0; x < TU_W; x++)
+                if ((p[x] & 0xFFFFFF) != 0x00208040 + (DWORD)((x ^ y) & 0x3F)) bad++;
+        }
+        IDirect3DSurface8_UnlockRect(img);
+    }
+    check(bad == 0, "stale: %s: a back buffer written through a lock before its first Present shows what was written "
+          "(%d pixels wrong)", what, bad);
+out:
+    if (bb) IDirect3DSurface8_Release(bb);
+    if (img) IDirect3DSurface8_Release(img);
+    if (dev) IDirect3DDevice8_Release(dev);
+    (void)lit;
+}
+
+static void stale_tests(void)
+{
+    HMODULE lib = LoadLibraryA("d3d8.dll");
+    CREATE8 create = lib ? (CREATE8)(void *)GetProcAddress(lib, "Direct3DCreate8") : NULL;
+    IDirect3D8 *d3d;
+    WNDCLASSA wc;
+    HWND hwnd;
+    if (!create || !(d3d = create(D3D_SDK_VERSION))) {
+        check(FALSE, "stale: Direct3DCreate8");
+        return;
+    }
+    ZeroMemory(&wc, sizeof wc);
+    wc.lpfnWndProc = wndproc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "d3d8stale";
+    RegisterClassA(&wc);
+    hwnd = CreateWindowExA(WS_EX_TOPMOST, "d3d8stale", "d3d8test stale", WS_POPUP | WS_VISIBLE, 0, 0,
+                           GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL, wc.hInstance, NULL);
+    stale_pass(d3d, hwnd, 1, 0);
+    stale_pass(d3d, hwnd, 2, 0);
+    stale_pass(d3d, hwnd, 1, 4);
+    IDirect3D8_Release(d3d);
+    DestroyWindow(hwnd);
+}
+
 
 /* ------------------------------------------------------------ exit
  * docs/open-points.md (the UT2003 demo's Direct3D exit, 2026-11-18): a
@@ -6352,6 +6537,12 @@ void WINAPI start(void)
         say("done: %d failure(s), %d known failure(s)", fails, fails_known);
         ExitProcess(fails != 0);
     }
+    if (lstrlenA(cl) >= 6 && lstrcmpiA(cl + lstrlenA(cl) - 6, " stale") == 0) {
+        say("start: stale (a new full-screen flip chain and one after a Reset are black before the first draw)");
+        stale_tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
     if (lstrlenA(cl) >= 4 && lstrcmpiA(cl + lstrlenA(cl) - 4, "exit") == 0) {
         say("start: exit (a full-screen device's last draws and GDI's repaint)");
         exit_tests();
@@ -6380,6 +6571,7 @@ void WINAPI start(void)
     present_tests();
     trails_tests();
     video_tests();
+    stale_tests();
     exit_tests();
     say("done: %d failure(s), %d known failure(s) (marked \"FAIL(known: ...)\", expected today)", fails, fails_known);
     ExitProcess(fails != 0);

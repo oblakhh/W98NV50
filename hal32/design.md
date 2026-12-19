@@ -614,6 +614,18 @@ default.
   1600x1200x32 buffers or three at 1280x1024x32. A chain that does not
   fit gets DDERR_OUTOFVIDEOMEMORY, and `ddtest flipat W H BPP BACKS` checks
   one.
+- **A new flip chain is black** before the application draws. The
+  window holds an earlier chain's frames and nv50.drv's SaveScreenBitmap
+  copies (the rows below the screen), and the native mode set leaves the
+  front's memory as it was. Grand Theft Auto III presents buffers it
+  has not drawn into while it loads. `chain_alloc` fills every buffer,
+  the front included, with 0 on the 2D engine after GDI's last drawing
+  and waits for the fill, so a Lock or a GDI draw comes after it. A
+  Flip never clears. Direct3D 8's Reset makes its chain anew, so the
+  buffers are black after a Reset too (`d3d8test stale`, `ddtest`'s
+  flip checks). Offscreen plain surfaces, textures and render-target
+  textures are not cleared: Direct3D leaves their contents undefined,
+  and a game makes thousands of textures.
 - **Flip** waits for the target's GPU work, then writes the start, but
   not in the 8 lines before `SCANOUT_STATUS`'s `take_line`. The display
   takes a new start only at its take point (`docs/hw/display.md`: on the
@@ -921,7 +933,8 @@ a DirectDraw game sets its ramp on its new primary again.
   the CPU wrote its depth first through the twin. Max Payne 2 draws its
   logo videos with the depth test on and never clears its Z buffer
   (`docs/software.md` "Max Payne 2 (v1.01)", `d3d8test video`,
-  `d3dtest zundef`).
+  `d3dtest zundef`). A new flip chain's colour buffers are black in the
+  same way (section 7).
 - **The Direct3D device description offers 16-bit Z only**
   (`dwDeviceZBufferBitDepth` `DDBD_16`, `d3d/init.c`): DX3 to DX6 games
   take their Z depth from it, and the demo took 32 of 16, 24 and 32.

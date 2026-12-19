@@ -330,6 +330,9 @@ DWORD chan_submit(void);                /* kick with a fence; its sequence, 0 = 
  * same format both sides */
 void  blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h,
                DWORD fmt);
+/* 2D-engine fill of a pitch-linear w x h surface with 0 (black, index 0
+ * at 8 bpp); emits, no kick */
+void  blt_black(u64 dst, DWORD pitch, DWORD w, DWORD h, DWORD bpp);
 /* M2MF copy of h rows of w * cpp bytes (pb_nv50_m2mf_rect): the engine
  * for system memory; each side pitch-linear (pitch) or block-linear
  * (pitch 0, tile mode tm) */
