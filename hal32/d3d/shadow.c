@@ -415,8 +415,10 @@ void zeta_upload(SURFREC *z)
     chan_wait(z->zs_seq, PW_LOCK);      /* the engine may still use the staging buffer (an upload before) */
     rows = zband_rows(z);
     /* the snapshot holds while the depth was not drawn into since the
-     * resolve (a Blt onto the whole buffer does not resolve first) */
-    snap = z->zl_snap && z->last_seq == z->zl_res_seq;
+     * resolve (a Blt onto the whole buffer does not resolve first). The
+     * first upload copies every band: the twin's 16-bit depth is 0..1
+     * whatever it holds, so it defines the buffer (hw.c z_define) */
+    snap = z->zl_snap && z->last_seq == z->zl_res_seq && !z->z_undef;
     for (y = 0; y < z->height; y += rows, nb++) {
         BOOL same = snap;               /* the band as the last resolve left it: nothing to copy back */
         n = z->height - y < rows ? z->height - y : rows;
@@ -432,6 +434,7 @@ void zeta_upload(SURFREC *z)
         PROF_BYTES(PB_GPUCOPY, n * z->width * 4);
     }
     z->zl_newer = FALSE;
+    z->z_undef = FALSE;
     if (bands) {
         PROF_COUNT(PK_SHUP, 1);
         z->zs_seq = z->last_seq;
@@ -486,6 +489,7 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
     z->zms_w = z->width;
     z->zms_h = z->height;
     z->zms_bytes = bytes;
+    z->zms_undef = TRUE;                /* defined at its first bind (hw.c z_define) */
     vid_gpu_used += bytes;
     hal_log("Z companion for %lux%lu (%s) at %lux: kind %02lx%s, %lu KB, GPU %08lx%08lx", z->width, z->height,
             base == NV_G80_STORAGE_TYPE_Z32_MS1 ? "Z32" : "Z32_S8", samples, kind, comp ? " compressed" : "", bytes >> 10,

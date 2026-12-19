@@ -61,6 +61,11 @@
  * stays whole (no slope term), through DX7 the shadow covers it (the
  * slope factor -16).
  *
+ * Z (zundef_tests, `d3dtest zundef` runs only these): a new 16-bit,
+ * 24-bit and 24/8 stencil Z buffer in video memory that held set bits,
+ * never cleared, a quad drawn with the depth test on is whole (the HAL
+ * defines a new buffer's depth as 1.0, hal32/design.md 14).
+ *
  * TF (table fog, tablefog_tests, and L3/L2 in the legacy scenes; `d3dtest
  * fog` runs only these): FOGTABLEMODE LINEAR, EXP and EXP2 on the HAL and
  * the T&L HAL against the computed picture: XYZRHW with rhw 1 and a z
@@ -1142,6 +1147,80 @@ static void quad(LPDIRECT3DDEVICE7 d, float x0, float y0, float x1, float y1, fl
                  DWORD color)
 {
     quad_z(d, x0, y0, x1, y1, u0, v0, u1, v1, color, 0.5f);
+}
+
+/* A new Z buffer the application never clears (Max Payne 2's videos,
+ * docs/software.md; hal32/design.md 14, "A new Z buffer"): 96 MB of video
+ * memory filled with set bits and freed, then a 256x256 target with a
+ * 16-bit, a 24-bit and a 24/8 stencil Z buffer, the target cleared, the
+ * depth not, a quad at depth 0.5 drawn with the depth test LESSEQUAL.
+ * Checked: the quad covers its rectangle, the rest keeps the clear. */
+static void zundef_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    static const struct { DWORD bits, zmask, sbits, smask; const char *name; } zf[3] = {
+        { 16, 0xFFFF, 0, 0, "Z16" }, { 32, 0x00FFFFFF, 0, 0, "Z24X8" }, { 32, 0xFFFFFF00, 8, 0xFF, "Z24S8" } };
+    const DWORD w = 256, h = 256, cl = 0xFF203040, cq = 0xFFC08020;
+    RECT rq = { 16, 16, 240, 200 };
+    DWORD i, k, bad, fb = 0;
+    for (i = 0; i < 3; i++) {
+        LPDIRECTDRAWSURFACE7 junk[24], rt, z;
+        LPDIRECT3DDEVICE7 dev = NULL;
+        DDPIXELFORMAT pf, zpf;
+        DDSURFACEDESC2 sd;
+        HRESULT hr;
+        ZeroMemory(&pf, sizeof pf);
+        pf.dwSize = sizeof pf;
+        pf.dwFlags = DDPF_RGB;
+        pf.dwRGBBitCount = 32;
+        pf.dwRBitMask = 0x00FF0000;
+        pf.dwGBitMask = 0x0000FF00;
+        pf.dwBBitMask = 0x000000FF;
+        for (k = 0; k < 24; k++) {          /* what the new surfaces find: every bit set */
+            junk[k] = surface(dd, 1024, 1024, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_VIDEOMEMORY, &pf, &hr);
+            ZeroMemory(&sd, sizeof sd);
+            sd.dwSize = sizeof sd;
+            if (junk[k] && SUCCEEDED(IDirectDrawSurface7_Lock(junk[k], NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) {
+                DWORD y;
+                for (y = 0; y < 1024; y++) FillMemory((BYTE *)sd.lpSurface + y * sd.lPitch, 4096, 0xFF);
+                IDirectDrawSurface7_Unlock(junk[k], NULL);
+            }
+        }
+        for (k = 0; k < 24; k++)
+            if (junk[k]) IDirectDrawSurface7_Release(junk[k]);
+        rt = surface(dd, w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, &pf, &hr);
+        ZeroMemory(&zpf, sizeof zpf);
+        zpf.dwSize = sizeof zpf;
+        zpf.dwFlags = DDPF_ZBUFFER | (zf[i].sbits ? DDPF_STENCILBUFFER : 0);
+        zpf.dwZBufferBitDepth = zf[i].bits;
+        zpf.dwZBitMask = zf[i].zmask;
+        zpf.dwStencilBitDepth = zf[i].sbits;
+        zpf.dwStencilBitMask = zf[i].smask;
+        z = rt ? surface(dd, w, h, DDSCAPS_ZBUFFER | DDSCAPS_VIDEOMEMORY, &zpf, &hr) : NULL;
+        if (!rt || !z) {
+            check(FALSE, "zundef %s: target and Z buffer created (%08lx)", zf[i].name, hr);
+            if (rt) IDirectDrawSurface7_Release(rt);
+            continue;
+        }
+        IDirectDrawSurface7_AddAttachedSurface(rt, z);
+        if (FAILED(hr = IDirect3D7_CreateDevice(d3d, &IID_IDirect3DHALDevice, rt, &dev))) {
+            check(FALSE, "zundef %s: HAL device (%08lx)", zf[i].name, hr);
+        } else {
+            IDirect3DDevice7_Clear(dev, 0, NULL, D3DCLEAR_TARGET, cl, 1.0f, 0);    /* the depth never */
+            IDirect3DDevice7_BeginScene(dev);
+            base_state(dev);
+            IDirect3DDevice7_SetRenderState(dev, D3DRENDERSTATE_ZENABLE, TRUE);
+            IDirect3DDevice7_SetRenderState(dev, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
+            IDirect3DDevice7_SetRenderState(dev, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+            quad_z(dev, (float)rq.left, (float)rq.top, (float)rq.right, (float)rq.bottom, 0, 0, 1, 1, cq, 0.5f);
+            IDirect3DDevice7_EndScene(dev);
+            bad = compare(rt, 32, w, h, &rq, pack(cq, 32), pack(cl, 32), &fb);
+            check(!bad, "zundef %s: a quad at depth 0.5 over a Z buffer never cleared: %lu of %lu pixels wrong (first at "
+                  "%lu,%lu: %04lx)", zf[i].name, bad, w * h, fb >> 24, (fb >> 16) & 0xFF, fb & 0xFFFF);
+            IDirect3DDevice7_Release(dev);
+        }
+        IDirectDrawSurface7_Release(z);
+        IDirectDrawSurface7_Release(rt);
+    }
 }
 
 static void tex_state(LPDIRECT3DDEVICE7 d, DWORD stage, DWORD mag, DWORD min, DWORD mip)
@@ -6424,6 +6503,11 @@ void __stdcall start(void)
         IDirect3D7_Release(d3d);
         goto done;
     }
+    if (lstrlenA(GetCommandLineA()) >= 6 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "zundef") == 0) {
+        zundef_tests(dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
     if (lstrlenA(GetCommandLineA()) >= 4 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "ckey") == 0) {
         d3_ckey(dd, d3d);
         l_ckey_only = TRUE;
@@ -6445,6 +6529,7 @@ void __stdcall start(void)
     d3_scenes(dd, d3d);
     d4_scenes(dd, d3d);
     tablefog_tests(dd, d3d);
+    zundef_tests(dd, d3d);
     legacy_tests(ddraw);
     dither_tests(dd, d3d);
     IDirect3D7_Release(d3d);

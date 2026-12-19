@@ -70,6 +70,10 @@
  * nv50_ms_a2c_mask (docs/history/plans/transparency-aa-plan.md TA2; its comment
  * below lists the scenes).
  *
+ * Video (video_tests, `d3d8test video` alone): Max Payne 2's logo videos,
+ * six textures given a whole new picture and drawn every frame over a
+ * depth buffer never cleared (its comment below).
+ *
  * Points (point_tests): D3DRS_POINTSIZE, PSIZE per vertex, the MIN/MAX
  * clamps, POINTSPRITEENABLE (the sprite coordinate's orientation),
  * POINTSCALEENABLE at three distances, and a vs 1.1 writing oPts; each
@@ -4575,6 +4579,286 @@ out:
     }
 }
 
+/* ------------------------------------------------------------ video
+ * Max Payne 2's logo videos (docs/software.md): every frame six video
+ * textures (256x256, 256x256, 128x256, twice) get a whole new picture and
+ * are drawn in the same frame, each update just before its draw, with
+ * the depth test on (LESSEQUAL, writes on) over a D24S8 depth buffer the
+ * game never clears. Here the same on a full-screen 1024x768 X8R8G8B8
+ * device, IMMEDIATE, with and without 4x multisampling: six
+ * D3DPOOL_DEFAULT X8R8G8B8 textures filled from D3DPOOL_SYSTEMMEM twins
+ * through UpdateTexture (TEXBLT), then the same with six managed textures
+ * written through LockRect (a Blt onto the video copy). Before each
+ * device, another one fills 96 MB of textures with all bits set and
+ * frees them, so that the new depth buffer's memory holds NaN as float
+ * depth (hal32/design.md 14, "A new Z buffer"). Each texel holds its
+ * frame's number in red and its texture, column and row in green and
+ * blue, never black. The tiles are drawn 1:1 with point sampling as two
+ * rows of 640 x 256 at depth 0.5, a vertex buffer holding all six quads,
+ * the target cleared each frame, the depth never. 240 frames a pass,
+ * every fourth frame read back from the front buffer and compared in
+ * full. Checked: no pixel of the 640 x 512 picture differs from its
+ * frame's texel; a miss prints its counts as black, from an earlier frame
+ * and other. */
+#define TU_W 1024
+#define TU_H 768
+#define TU_FRAMES 240
+static const int tu_x[6] = { 0, 256, 512, 0, 256, 512 }, tu_y[6] = { 0, 0, 0, 256, 256, 256 },
+                 tu_w[6] = { 256, 256, 128, 256, 256, 128 };
+
+static DWORD tu_texel(DWORD f, int k, int x, int y)
+{
+    DWORD r = 0x20 + (f * 7 + (DWORD)k * 31) % 0xC0, g = 0x10 + (DWORD)(x * 3 + k * 37) % 0xE0,
+          b = 0x10 + (DWORD)(y * 5 + (int)f) % 0xE0;
+    return 0xFF000000 | r << 16 | g << 8 | b;
+}
+
+static BOOL tu_fill(IDirect3DTexture8 *t, DWORD f, int k)
+{
+    D3DLOCKED_RECT lr;
+    int x, y;
+    if (FAILED(IDirect3DTexture8_LockRect(t, 0, &lr, NULL, 0))) return FALSE;
+    for (y = 0; y < 256; y++) {
+        DWORD *d = (DWORD *)((BYTE *)lr.pBits + y * lr.Pitch);
+        for (x = 0; x < tu_w[k]; x++) d[x] = tu_texel(f, k, x, y);
+    }
+    IDirect3DTexture8_UnlockRect(t, 0);
+    return TRUE;
+}
+
+/* the front buffer against frame f: wrong pixels, as black, as the same
+ * texel of one of the eight frames before, and other */
+static int tu_compare(IDirect3DDevice8 *dev, IDirect3DSurface8 *img, DWORD f, int *black, int *stale, int *other)
+{
+    D3DLOCKED_RECT lr;
+    int k, x, y, bad = 0;
+    if (FAILED(IDirect3DDevice8_GetFrontBuffer(dev, img)) ||
+        FAILED(IDirect3DSurface8_LockRect(img, &lr, NULL, D3DLOCK_READONLY)))
+        return -1;
+    for (k = 0; k < 6; k++)
+        for (y = 0; y < 256; y++) {
+            const DWORD *p = (const DWORD *)((const BYTE *)lr.pBits + (tu_y[k] + y) * lr.Pitch) + tu_x[k];
+            for (x = 0; x < tu_w[k]; x++) {
+                DWORD got = p[x] & 0xFFFFFF, d;
+                if (got == (tu_texel(f, k, x, y) & 0xFFFFFF)) continue;
+                if (!bad && *black + *stale + *other == 0)     /* the first miss of the pass */
+                    say("     video: frame %lu, tile %d, texel %d,%d is %06lx, want %06lx", f, k, x, y, got,
+                        tu_texel(f, k, x, y) & 0xFFFFFF);
+                bad++;
+                if (got < 0x080808) { (*black)++; continue; }
+                for (d = 1; d <= 8 && d <= f; d++)
+                    if (got == (tu_texel(f - d, k, x, y) & 0xFFFFFF)) break;
+                if (d <= 8 && d <= f) (*stale)++;
+                else (*other)++;
+            }
+        }
+    IDirect3DSurface8_UnlockRect(img);
+    return bad;
+}
+
+/* 96 MB of video memory with every bit set, freed again: what a new
+ * surface finds there (24 textures of 1024x1024 A8R8G8B8 filled through
+ * UpdateTexture and drawn once, so that their linear surfaces and their
+ * copies hold the bits) */
+static void tu_dirty(IDirect3D8 *d3d, HWND hwnd)
+{
+    IDirect3DDevice8 *dev = NULL;
+    IDirect3DTexture8 *t[24], *sys = NULL;
+    D3DPRESENT_PARAMETERS pp;
+    D3DLOCKED_RECT lr;
+    int k, y;
+    ZeroMemory(t, sizeof t);
+    ZeroMemory(&pp, sizeof pp);
+    pp.Windowed = FALSE;
+    pp.BackBufferWidth = TU_W;
+    pp.BackBufferHeight = TU_H;
+    pp.BackBufferFormat = D3DFMT_X8R8G8B8;
+    pp.BackBufferCount = 1;
+    pp.SwapEffect = D3DSWAPEFFECT_FLIP;
+    pp.hDeviceWindow = hwnd;
+    pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+    if (FAILED(IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING,
+                                       &pp, &dev))) {
+        check(FALSE, "video: the device that fills video memory with set bits");
+        return;
+    }
+    if (SUCCEEDED(IDirect3DDevice8_CreateTexture(dev, 1024, 1024, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &sys)) &&
+        SUCCEEDED(IDirect3DTexture8_LockRect(sys, 0, &lr, NULL, 0))) {
+        for (y = 0; y < 1024; y++) FillMemory((BYTE *)lr.pBits + y * lr.Pitch, 4096, 0xFF);
+        IDirect3DTexture8_UnlockRect(sys, 0);
+        IDirect3DDevice8_BeginScene(dev);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, FALSE);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_LIGHTING, FALSE);
+        for (k = 0; k < 24; k++) {
+            TTLV v[4];
+            if (FAILED(IDirect3DDevice8_CreateTexture(dev, 1024, 1024, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &t[k]))) break;
+            IDirect3DDevice8_UpdateTexture(dev, (IDirect3DBaseTexture8 *)sys, (IDirect3DBaseTexture8 *)t[k]);
+            IDirect3DDevice8_SetTexture(dev, 0, (IDirect3DBaseTexture8 *)t[k]);
+            v[0] = ttv(0, 0, 0, 0); v[1] = ttv(8, 0, 1, 0); v[2] = ttv(0, 8, 0, 1); v[3] = ttv(8, 8, 1, 1);
+            IDirect3DDevice8_SetVertexShader(dev, TTLV_FVF);
+            IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLESTRIP, 2, v, sizeof(TTLV));
+        }
+        IDirect3DDevice8_SetTexture(dev, 0, NULL);
+        IDirect3DDevice8_EndScene(dev);
+        IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+    }
+    for (k = 0; k < 24; k++)
+        if (t[k]) IDirect3DTexture8_Release(t[k]);
+    if (sys) IDirect3DTexture8_Release(sys);
+    IDirect3DDevice8_Release(dev);
+    pump();
+}
+
+static void video_pass(IDirect3D8 *d3d, HWND hwnd, DWORD ms, BOOL managed)
+{
+    IDirect3DDevice8 *dev = NULL;
+    IDirect3DTexture8 *tex[6], *sys[6];
+    IDirect3DVertexBuffer8 *vb = NULL;
+    IDirect3DSurface8 *img = NULL;
+    D3DPRESENT_PARAMETERS pp;
+    TTLV *v;
+    HRESULT hr;
+    char what[96];
+    DWORD f;
+    int k, bad = 0, frames_bad = 0, black = 0, stale = 0, other = 0, reads = 0;
+    wsprintfA(what, "video: %s, %s", managed ? "managed textures written through LockRect" :
+              "default-pool textures through UpdateTexture", ms ? "4x multisampling" : "no multisampling");
+    if (ms && FAILED(IDirect3D8_CheckDeviceMultiSampleType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8,
+                                                           FALSE, (D3DMULTISAMPLE_TYPE)ms))) {
+        say("SKIP %s: 4x not offered for X8R8G8B8", what);
+        return;
+    }
+    tu_dirty(d3d, hwnd);
+    ZeroMemory(tex, sizeof tex);
+    ZeroMemory(sys, sizeof sys);
+    ZeroMemory(&pp, sizeof pp);
+    pp.Windowed = FALSE;
+    pp.BackBufferWidth = TU_W;
+    pp.BackBufferHeight = TU_H;
+    pp.BackBufferFormat = D3DFMT_X8R8G8B8;
+    pp.BackBufferCount = 1;
+    pp.SwapEffect = ms ? D3DSWAPEFFECT_DISCARD : D3DSWAPEFFECT_FLIP;
+    pp.MultiSampleType = (D3DMULTISAMPLE_TYPE)ms;
+    pp.EnableAutoDepthStencil = TRUE;
+    pp.AutoDepthStencilFormat = D3DFMT_D24S8;
+    pp.hDeviceWindow = hwnd;
+    pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+    hr = IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
+                                 &dev);
+    check(SUCCEEDED(hr), "%s: full-screen device 1024x768 X8R8G8B8, D24S8, IMMEDIATE (%08lx)", what, hr);
+    if (FAILED(hr)) return;
+    for (k = 0; k < 6; k++) {
+        hr = IDirect3DDevice8_CreateTexture(dev, tu_w[k], 256, 1, 0, D3DFMT_X8R8G8B8,
+                                            managed ? D3DPOOL_MANAGED : D3DPOOL_DEFAULT, &tex[k]);
+        if (SUCCEEDED(hr) && !managed)
+            hr = IDirect3DDevice8_CreateTexture(dev, tu_w[k], 256, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_SYSTEMMEM, &sys[k]);
+        if (FAILED(hr)) break;
+    }
+    check(k == 6, "%s: six %s textures of 256x256, 256x256, 128x256 (%08lx)", what, managed ? "managed" : "default-pool",
+          hr);
+    if (k < 6) goto out;
+    if (FAILED(IDirect3DDevice8_CreateVertexBuffer(dev, 24 * sizeof(TTLV), D3DUSAGE_WRITEONLY, TTLV_FVF, D3DPOOL_MANAGED,
+                                                   &vb)) ||
+        FAILED(IDirect3DVertexBuffer8_Lock(vb, 0, 0, (BYTE **)&v, 0)) ||
+        FAILED(IDirect3DDevice8_CreateImageSurface(dev, TU_W, TU_H, D3DFMT_A8R8G8B8, &img))) {
+        check(FALSE, "%s: vertex buffer and front-buffer image", what);
+        goto out;
+    }
+    for (k = 0; k < 6; k++) {
+        float x0 = (float)tu_x[k] - 0.5f, y0 = (float)tu_y[k] - 0.5f, x1 = x0 + (float)tu_w[k], y1 = y0 + 256.0f;
+        v[4 * k] = ttv(x0, y0, 0, 0); v[4 * k + 1] = ttv(x1, y0, 1, 0);
+        v[4 * k + 2] = ttv(x0, y1, 0, 1); v[4 * k + 3] = ttv(x1, y1, 1, 1);
+    }
+    IDirect3DVertexBuffer8_Unlock(vb);
+    for (f = 0; f < TU_FRAMES; f++) {
+        for (k = 0; k < 6; k++) tu_fill(managed ? tex[k] : sys[k], f, k);
+        IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET, 0xFF000000, 1.0f, 0);   /* the depth never, as the game */
+        IDirect3DDevice8_BeginScene(dev);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, D3DZB_TRUE);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ZWRITEENABLE, TRUE);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_LIGHTING, FALSE);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHABLENDENABLE, FALSE);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_MINFILTER, D3DTEXF_POINT);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+        IDirect3DDevice8_SetVertexShader(dev, TTLV_FVF);
+        IDirect3DDevice8_SetStreamSource(dev, 0, vb, sizeof(TTLV));
+        for (k = 0; k < 6; k++) {
+            if (!managed)
+                IDirect3DDevice8_UpdateTexture(dev, (IDirect3DBaseTexture8 *)sys[k], (IDirect3DBaseTexture8 *)tex[k]);
+            IDirect3DDevice8_SetTexture(dev, 0, (IDirect3DBaseTexture8 *)tex[k]);
+            IDirect3DDevice8_DrawPrimitive(dev, D3DPT_TRIANGLESTRIP, 4 * k, 2);
+        }
+        IDirect3DDevice8_SetTexture(dev, 0, NULL);
+        IDirect3DDevice8_EndScene(dev);
+        IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+        if (!(f & 7)) pump();
+        if ((f & 3) == 3) {
+            int b = tu_compare(dev, img, f, &black, &stale, &other);
+            reads++;
+            if (b) frames_bad++;
+            if (b < 0) { bad = -1; break; }
+            bad += b;
+        }
+    }
+    if (bad)
+        say("     video: %d of %d frames read wrong: %d pixels black, %d from an earlier frame, %d other", frames_bad,
+            reads, black, stale, other);
+    check(bad == 0, "%s: %d frames, every fourth read back: each picture is its frame's (%d pixels wrong)", what,
+          TU_FRAMES, bad);
+out:
+    if (img) IDirect3DSurface8_Release(img);
+    if (vb) IDirect3DVertexBuffer8_Release(vb);
+    for (k = 0; k < 6; k++) {
+        if (tex[k]) IDirect3DTexture8_Release(tex[k]);
+        if (sys[k]) IDirect3DTexture8_Release(sys[k]);
+    }
+    IDirect3DDevice8_Release(dev);
+    pump();
+}
+
+static void video_tests(void)
+{
+    HMODULE lib = LoadLibraryA("d3d8.dll");
+    CREATE8 create = lib ? (CREATE8)(void *)GetProcAddress(lib, "Direct3DCreate8") : NULL;
+    IDirect3D8 *d3d;
+    WNDCLASSA wc;
+    HWND hwnd;
+    if (!create || !(d3d = create(D3D_SDK_VERSION))) {
+        check(FALSE, "video: Direct3DCreate8");
+        return;
+    }
+    if (vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &g_saved, sizeof g_saved)) g_have_saved = TRUE;
+    ZeroMemory(&wc, sizeof wc);
+    wc.lpfnWndProc = wndproc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "d3d8video";
+    RegisterClassA(&wc);
+    hwnd = CreateWindowExA(WS_EX_TOPMOST, "d3d8video", "d3d8test video", WS_POPUP | WS_VISIBLE, 0, 0,
+                           GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL, wc.hInstance, NULL);
+    if (g_have_saved) set_policy(NV50_VSYNC_APP, 0);
+    video_pass(d3d, hwnd, 0, FALSE);
+    video_pass(d3d, hwnd, 4, FALSE);
+    video_pass(d3d, hwnd, 0, TRUE);
+    video_pass(d3d, hwnd, 4, TRUE);
+    IDirect3D8_Release(d3d);
+    DestroyWindow(hwnd);
+    if (g_have_saved) {
+        struct nv50_settings got;
+        if (!vxd_io(NV50_IOCTL_SETTINGS_SET, &g_saved, sizeof g_saved, &got, sizeof got))
+            check(FALSE, "video: putting the settings back (SETTINGS_SET)");
+        g_have_saved = FALSE;
+    }
+}
+
 
 /* ------------------------------------------------------------ exit
  * docs/open-points.md (the UT2003 demo's Direct3D exit, 2026-11-18): a
@@ -6061,6 +6345,13 @@ void WINAPI start(void)
         say("done: %d failure(s), %d known failure(s)", fails, fails_known);
         ExitProcess(fails != 0);
     }
+    if (lstrlenA(cl) >= 6 && lstrcmpiA(cl + lstrlenA(cl) - 6, " video") == 0) {
+        say("start: video (six textures given a whole new picture and drawn every frame over a depth buffer never cleared, "
+            "as Max Payne 2's videos)");
+        video_tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
     if (lstrlenA(cl) >= 4 && lstrcmpiA(cl + lstrlenA(cl) - 4, "exit") == 0) {
         say("start: exit (a full-screen device's last draws and GDI's repaint)");
         exit_tests();
@@ -6088,6 +6379,7 @@ void WINAPI start(void)
     tests();
     present_tests();
     trails_tests();
+    video_tests();
     exit_tests();
     say("done: %d failure(s), %d known failure(s) (marked \"FAIL(known: ...)\", expected today)", fails, fails_known);
     ExitProcess(fails != 0);

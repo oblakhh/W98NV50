@@ -487,6 +487,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     surfs[i].bpp = bpp;
     surfs[i].alpha = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_ALPHAPIXELS);
     surfs[i].zeta = zeta;
+    surfs[i].z_undef = zeta;            /* defined at its first bind (d3d/hw.c z_define) */
     surfs[i].zfmt = stencil ? NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT : NV_G80_ZETA_FORMAT_Z32_FLOAT;
     surfs[i].ms_app = ms_app;
     surfs[i].ms = zeta ? ms : 0;        /* a colour surface's level is its shadow's (shadow_attach) */

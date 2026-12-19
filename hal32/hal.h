@@ -256,6 +256,11 @@ typedef struct {
     u64   zms_gpu;
     DWORD zms_ms, zms_w, zms_h, zms_bytes;
     BOOL  zms_warned;       /* the undefined-contents note was logged for this buffer */
+    /* the depth never written yet, the buffer's own (z_undef) and its
+     * companion's (zms_undef): the first bind clears it to 1.0, stencil 0
+     * (d3d/hw.c d3dhw_bind), as the float depth of stale VRAM can fail
+     * every depth test (Max Payne 2's videos, which never clear Z) */
+    BOOL  z_undef, zms_undef;
     /* written by the CPU (a writable Lock) or a Blt since a texture
      * upload last read it (d3d/texture.c clears it) */
     BOOL  cpu_written;

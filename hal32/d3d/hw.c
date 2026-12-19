@@ -212,6 +212,40 @@ static SURFREC *rec_of(LPDDRAWI_DDRAWSURFACE_LCL s)
     return s ? surf_of(s->lpGbl) : NULL;
 }
 
+/* A depth buffer (or companion) bound for the first time and never
+ * written: its whole area cleared to depth 1.0 and stencil 0, as a Clear
+ * would. Its VRAM and compression tags hold what earlier surfaces left,
+ * and as float depth that can be below 0 or NaN, which fails every depth
+ * test: a fixed-point depth buffer of the time holds 0..1 whatever its
+ * memory held. Max Payne 2 draws its videos with the depth test on and
+ * never clears its Z buffer (hal32/design.md 14, "A new Z buffer"). The
+ * CPU's depth (zeta_upload) defines it too. */
+static void z_define(D3DCTX *c, SURFREC *rt, SURFREC *z, u64 zaddr)
+{
+    struct pb *p = chan_pb();
+    static const float none[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    static DWORD n_log;
+    if (rt->ms > 1) {                   /* every sample, as d3dhw_clear */
+        g3d_ms_enable(p, 1);
+        g3d_sample_mask(p, 0xFFFF);
+        c->dirty |= D3DDIRTY_RS;
+    }
+    pb_space(p, 6);
+    pb_begin(p, NV50_SUBCH_3D, NV50_3D_VIEWPORT_HORIZ(0), 2);
+    pb_push(p, rt->width << 16);
+    pb_push(p, rt->height << 16);
+    pb_begin(p, NV50_SUBCH_3D, NV50_3D_STENCIL_FRONT_MASK, 1);    /* the clear writes what the mask lets through */
+    pb_push(p, 0xFF);
+    c->dirty |= D3DDIRTY_RS;
+    d3ddraw_vp_cleared();
+    g3d_clear(p, G3D_CLEAR_DEPTH | G3D_CLEAR_STENCIL, none, 1.0f, 0, 0, 0, rt->width, rt->height, rt->width, rt->height);
+    if (zaddr == z->zms_gpu) z->zms_undef = FALSE;
+    else z->z_undef = FALSE;
+    if (n_log++ < 8)
+        hal_log("Z buffer %lux%lu%s: depth 1.0 and stencil 0 at its first use (never written before)", z->width,
+                z->height, zaddr == z->zms_gpu ? " (its companion)" : "");
+}
+
 /* The context's targets as the 3D engine's framebuffer: the render
  * target's shadow (made and brought up to date here) and the Z buffer
  * (or, for a multisampled shadow, the Z buffer's companion at that level,
@@ -243,6 +277,7 @@ SURFREC *d3dhw_bind(D3DCTX *c)
     hw.rt_w = rt->width;
     hw.rt_h = rt->height;
     hw.zaddr = zaddr;
+    if (z && (zaddr == z->zms_gpu ? z->zms_undef : z->z_undef)) z_define(c, rt, z, zaddr);
     return rt;
 }
 

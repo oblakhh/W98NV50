@@ -86,6 +86,7 @@ limit (`tools/vm/run3dm.sh` sets both itself: a 30 fps limit left in the registr
 | The VM, the 8800 GT (VBIOS 62.92.12.00.04, boot clocks 399.6 / 810 / 499.5 MHz) | **26250** | `run3dm.sh`, 2026-12-12. 19745 with the VBIOS's thermal divider on ([hw/8800gt.md](hw/8800gt.md) "The halved core clock") |
 | The test PC (Core i5-3470), a GTS 250 (VBIOS 62.92.89.00.07), all 21 tests of the Pro edition | **23060** | 3DMark's score and details windows through RCAGENT, 2026-12-12 |
 | The test PC, the 8800 GT in the GTS 250's place, the same build and tests | **27013** | one run right after the GTS 250's, 2026-12-12 |
+| The test PC, a GTS 250, the driver at 0.12.0 | **23094** | read off 3DMark's score window, 2026-12-19 |
 | The same PC and card, ZBIAS's slope factor on DX7 and DX8 contexts only (the HAL's rule), and factor 0 on every interface | **26857**, 26744 with factor 0 | one run each, one boot each, back to back, 2026-12-13 |
 | The test PC on its previous board (Core i3 540), a GTS 250 | **19981, 19981** | two runs back to back, 2026-11-18 ("The test PC's 2 %" below) |
 | The VM, a GTS 250, forced FSAA, transparency antialiasing off | 4x **12466, 12450**, 8x **8589, 8576** | 2026-12-02, [Transparency antialiasing](#transparency-antialiasing) |
@@ -353,6 +354,13 @@ With vertex and pixel shaders offered, the game creates and uses its
 shaders (all compile), and the cutscene with its blur and the hospital
 level are right in fbdump frames (the VM, 2026-11-07). The 8800 GT
 plays it with its shaders (the VM, 2026-12-12).
+
+Its logo videos are textures given a new picture every frame and drawn
+with the depth test on (LESSEQUAL, depth writes on). The game clears
+only the colour, never its Z buffer. The HAL gives a new Z buffer depth
+1.0 for that reason ([hal32/design.md](../hal32/design.md) 14, "A new
+Z buffer"). Without it the videos show black bands and dots wherever
+earlier programs left their data in video memory.
 
 ### Motorhead
 
@@ -842,8 +850,8 @@ and the dark frames' uploads are dim (frame 466: texture 247's mean of R
 + G + B at 28 between 239 and 196). The game computes the lightmaps on
 the CPU, and the driver draws what it is given. Waits after every
 upload, the locked arrays and the renderer's Z trick are ruled out.
-Whether the Direct3D renderer gets the same frames is not measured
-([open-points.md](open-points.md)).
+With 0.12.0 on the test PC the fly-by shows no dark frames by eye
+(2026-12-19). What changed is not measured.
 
 #### At GL 1.4.0
 

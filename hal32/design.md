@@ -911,6 +911,17 @@ a DirectDraw game sets its ramp on its new primary again.
   write it (the Shadows of the Empire demo clears its Z buffer through a
   write-only Lock every frame and sends no CLEAR. On a 32-bit Z buffer,
   whose Lock was refused, nothing it draws with the Z test showed).
+- **A new Z buffer** holds depth 1.0 and stencil 0 before anything
+  else uses it. Its memory and compression tags hold what earlier
+  surfaces left there, and as float depth that can be below 0 or NaN,
+  which fails every depth test. A fixed-point buffer, as on the cards
+  of the time, holds depths from 0 to 1 whatever its memory held. The
+  first bind of the buffer, or of its multisampled companion, clears it
+  (`d3d/hw.c` `z_define`, `SURFREC.z_undef` and `zms_undef`), unless
+  the CPU wrote its depth first through the twin. Max Payne 2 draws its
+  logo videos with the depth test on and never clears its Z buffer
+  (`docs/software.md` "Max Payne 2 (v1.01)", `d3d8test video`,
+  `d3dtest zundef`).
 - **The Direct3D device description offers 16-bit Z only**
   (`dwDeviceZBufferBitDepth` `DDBD_16`, `d3d/init.c`): DX3 to DX6 games
   take their Z depth from it, and the demo took 32 of 16, 24 and 32.
