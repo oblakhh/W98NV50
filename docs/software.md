@@ -714,6 +714,10 @@ LucasArts, 1997, the full game. **Needs**: what the demo below needs, and table 
   "Enable Fog" is ticked and the level sets a fog range, and sends
   FOGENABLE, FOGCOLOR, FOGTABLEMODE, FOGTABLESTART and FOGTABLEEND
   together before such triangles (the demo's code).
+- **The light blue line at the top and left (the game's own)**: the
+  game draws its picture from 0.5 to 640.5, half a pixel off the pixel
+  grid. Row 0 and column 0 are never covered and keep the colour the
+  buffer was filled with. 0.11.0 shows the same line.
 
 ### Star Wars: Shadows of the Empire demo
 
