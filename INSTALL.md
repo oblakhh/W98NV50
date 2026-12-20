@@ -234,11 +234,65 @@ acceleration (`TROUBLESHOOTING.md` "A card that is not confirmed").
 
 ### Before you try
 
-1. Section 1: make an image of your disk.
-2. Run NV50INFO from the kit's `CARDINFO` folder in plain DOS (F8 >
-   "Command prompt only"), before you install the driver. Its
-   `README.TXT` says how. It writes `NV50INFO.ZIP`, which you send with
-   your report.
+1. In Windows, unzip the kit and copy its folder `W98NV50` to
+   `C:\W98NV50`. **Do not install the driver yet.**
+2. Restart the PC and press F8 while it starts. In the menu choose
+   "Command prompt only". You are in plain DOS now, and no Windows
+   driver has used the card since the PC started. NV50INFO needs that:
+   it does not run in a DOS window, and not after Start > Shut Down >
+   "Restart in MS-DOS mode".
+3. Type these two lines, each with Enter. NV50INFO needs no switches:
+
+   ```
+   CD \W98NV50\CARDINFO
+   NV50INFO
+   ```
+
+4. After a few seconds you see something like this, here from a
+   GeForce 8800 GT. Long lines are cut short with "...":
+
+   ```
+   NV50INFO 0.12.0, the card-information tool of W98NV50
+   MS-DOS 7.10, no Windows.
+   NVIDIA graphics 01:00.0: ID 10de:0611, subsystem 10de:053c, ...
+   VBE 3.0: "NVIDIA", 14336 KiB, 30 modes, 27 with a linear framebuffer.
+
+   Reading card 01:00.0. For the copy of its BIOS NV50INFO may switch
+   one setting off and back on.
+     C:\W98NV50\CARDINFO\NV50INFO\REPORT.TXT, 8944 bytes
+     ...
+     C:\W98NV50\CARDINFO\NV50INFO.ZIP, 351868 bytes
+     ...
+   Register reads: 52324, refused: 0, writes: 2.
+     Card: 01:00.0, ID 10de:0611 rev a2, class 030000, ...
+     In the driver's INF: yes
+     BOOT0: 092880a2, chipset 92 (G92: 8800 GT, 8800 GTS 512, ...
+     ...
+     Init scripts (the driver's interpreter, a dry run): 80 scripts, ...
+
+   The package of card 01:00.0 is C:\W98NV50\CARDINFO\NV50INFO.ZIP
+   (344 KiB).
+   Please attach it to an issue at
+   https://github.com/oblakhh/W98NV50/issues
+   ("New graphics card"). ...
+   Press a key to end.
+   ```
+
+5. Three of these lines tell you what to expect:
+   - **`In the driver's INF:`** says `yes` for a supported card (use
+     section 4 then). For a card to try it says `no, TRY\NV50TRY.INF
+     offers it (not confirmed)`. A plain `no` means the kit has no
+     entry for your card: do not install, but please send the report.
+   - **`BOOT0:`** names the chip. The driver runs on `chipset 92
+     (G92)` only. With any other chip it refuses the card, and Windows
+     starts on its standard display driver.
+   - **`Init scripts`** ends in `all ported` when the driver knows
+     every step your card's BIOS asks for.
+
+   The tool gives no final verdict. We check your package and answer in
+   your issue.
+6. Press a key, then restart the PC into Windows. `NV50INFO.ZIP` in
+   `C:\W98NV50\CARDINFO` is the file you send with your report.
 
 ### Installing
 
@@ -270,10 +324,10 @@ confirmed)", and the first lines of the driver's log say the same.
 Windows does not start far enough, section 8 above has the way through
 Safe mode.
 
-### What to send us, in any case
+### Your help is highly appreciated
 
-Open an issue at https://github.com/oblakhh/W98NV50/issues/new/choose
-and choose "New graphics card". Attach:
+Create an issue at https://github.com/oblakhh/W98NV50/issues/new/choose
+and choose "New graphics card" to tell how it went. Attach:
 
 - `NV50INFO.ZIP` from NV50INFO in plain DOS (above),
 - the driver's log: Start > Run > `C:\W98NV50\NVLOG` before you
@@ -283,5 +337,5 @@ and choose "New graphics card". Attach:
 
 If it all works, your card moves to the supported list, and the next
 kit installs on it with `NV50.INF`. If something does not work yet, we
-look into it with you, and we may ask for your card's BIOS file from
-the folder `NV50INFO\FIRMWARE` that NV50INFO wrote.
+look into it with you, and you might be asked for your card's BIOS
+file from the folder `NV50INFO\FIRMWARE` that NV50INFO wrote.

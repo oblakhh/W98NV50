@@ -105,8 +105,8 @@ it cannot drive before it changes anything on it. You see one of these:
   black, or Windows hangs while starting" says.
 
 In each case run `C:\W98NV50\NVLOG` first: the top of its log says
-why. Please send it with `NV50INFO.ZIP` (`INSTALL.md` section 10 "What
-to send us, in any case"). To stop trying, go back to the standard VGA
+why. Please send it with `NV50INFO.ZIP` (`INSTALL.md` section 10 "Your
+help is highly appreciated"). To stop trying, go back to the standard VGA
 driver and remove the driver (both below).
 
 ## Known problems and what to try
