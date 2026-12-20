@@ -1,15 +1,23 @@
-# W98NV50: Windows 98 driver for GeForce 8 and 9 series cards
+# W98NV50: Windows 98 driver for GeForce 8, 9 and 200 series cards
 
 W98NV50 is a graphics driver for Windows 98 Second Edition, written
-from scratch for NVIDIA cards of the Tesla generation. It currently works
-for selected cards with the G92 chip family, such as the GeForce GTS 250 and GeForce 8800GT.
+from scratch for NVIDIA cards of the Tesla generation. It currently
+works for selected cards with the G92 chip, such as the GeForce GTS 250
+and the GeForce 8800 GT, with experimental support for additional
+cards.
 
-The driver gives games DirectDraw, Direct3D up to DirectX 8.1 and OpenGL 1.4 - and it tries to behave well with DOS games running on Windows.
+The driver gives games DirectDraw, Direct3D up to DirectX 8.1 and
+OpenGL 1.4 - and it tries to behave well with DOS games running on
+Windows.
 
-The focus is on compatibility with older games from that era while still delivering good performance.
+The focus is on compatibility with older games from that era while
+still delivering good performance.
 
-The project is currently at beta stage, expect things to break. \
-Check out the [release page](https://github.com/oblakhh/W98NV50/releases) for the latest driver files.
+The project is currently at beta stage, expect things to break.
+
+Check out the
+[release page](https://github.com/oblakhh/W98NV50/releases) for the
+latest driver files.
 
 ## Why does it exist?
 
@@ -18,11 +26,15 @@ give trouble on anything newer. But NVIDIA's last Windows 98 driver
 is from 2005 and ends with the GeForce 6 series, which is not much
 for the later Windows XP games.
 
-This driver aims at closing that gap. If your Windows XP PC has one of the select GeForce 8 or 200 series cards (see "Supported cards"),
-it can start Windows 98 SE as well and play the older games on the
-system they were made for. The idea: one dual-boot system under the desk for your favourite titles from 1995 up to around 2010 (ymmv).
+This driver aims at closing the gap. If your Windows XP PC has one of the
+select GeForce cards (see "Supported cards"), it can start Windows 98 SE
+as well and play the older games on the system they were made for.
+The idea: one dual-boot system under the desk for your favourite titles
+from 1995 up to around 2010 (ymmv).
 
-Newer games often run well on both systems. For those, Windows XP with NVIDIA's own driver has the edge: it uses the card's full speed and every feature. The choice is yours.
+Newer games often run well on both systems. For those, Windows XP with NVIDIA's
+own driver has the edge: it uses the card's full speed and every feature.
+The choice is yours.
 
 ## Features
 
@@ -40,6 +52,8 @@ Newer games often run well on both systems. For those, Windows XP with NVIDIA's 
   memory.
 - **Picture quality**: antialiasing (FSAA) up to 8x, transparency
   antialiasing for leaves and fences, anisotropic filtering up to 16x.
+- **Compatibility** with early 3D engines: 16-bit render paths, table
+  fog and the oldest Direct3D interfaces.
 - **Two screens**: the same picture on the second port, digital or
   analog, and GPU scaling for flat panels.
 - **Control**: vsync options, a frame limiter and the fan speed, on the
@@ -89,15 +103,18 @@ video overlays, TV output.
   1100 on a GTS 250, 600 / 1500 / 900 on an 8800 GT). Every tested
   game ran at these clocks. Scenes that fill the screen many times
   over are slower than the card's full speed.
-- **Since** is the first driver version which supported the card. 
-- **Tested** means: runs on a real PC, with the games in [GAMES.md](GAMES.md). 
+- **Since** is the first driver version which supported the card.
+- **Tested** means: runs on a real PC, with the games in [GAMES.md](GAMES.md).
 
-The installer offers the driver only for the PCI IDs in the table.
-Other cards are not supported yet. That includes the other G92
-cards (GeForce 8800 GTS 512, 9800 GT, 9800 GTX), which share the
-chip but have PCI IDs of their own.
+Other GeForce cards with the G92 chip (8800 GTS 512, 8800 GS, 9600
+GSO, 9800 GT, 9800 GTX and GTX+, GTS 240, GT 230, GT 330) are not
+confirmed yet. The kit's `TRY\NV50TRY.INF` offers the driver for them:
+[INSTALL.md](INSTALL.md) section 10 says how to try one and what to
+send us, whether it works or not.
 
-If you want to help bring up one of them, [CONTRIBUTING.md](CONTRIBUTING.md) has a section "Add a graphics card".
+If you want to help bring up a card,
+[CONTRIBUTING.md](CONTRIBUTING.md) has a section "Add a graphics
+card".
 
 ## Supported games
 
@@ -147,7 +164,8 @@ has every step and the files to delete.
 ## Settings
 
 The GeForce tab in Display Properties > Settings > Advanced... and the
-command-line program `NVSET.EXE` allow to set the screens, vsync, antialiasing, anisotropic filtering and the fan and more.
+command-line program `NVSET.EXE` let you set the screens, vsync,
+antialiasing, anisotropic filtering, the fan and more.
 [SETTINGS.md](SETTINGS.md) explains every setting.
 
 ## Troubleshooting
@@ -199,20 +217,21 @@ W98NV50's own code and documents are under the MIT license
 - `NV50.DRV` contains code forked from **vmdisp9x** and **boxv9x**,
   under the MIT license. Their notices are `VMDISP9X.TXT` and
   `BOXV9X.TXT` in the kit.
-- `NV50CORE.VXD` contains code ported from **nouveau**, under the MIT
-  license. Its copyright notices are `NOUVEAU.TXT` in the kit.
+- `NV50CORE.VXD` and `CARDINFO\NV50INFO.EXE` contain code ported from
+  **nouveau**, under the MIT license. Its copyright notices are
+  `NOUVEAU.TXT` in the kit.
 - The register names and the shader simulator come from **envytools**,
   and parts follow **Mesa**'s nv50 driver, both under the MIT license.
   The files copied from these projects keep their headers.
-- `NV50CORE.VXD`, `NV50.DRV` and the DOS programs in `BENCH\` contain
-  parts of the **Open Watcom** C run-time library (in the two drivers
-  only its integer arithmetic helpers), covered by the Sybase Open
-  Watcom Public License 1.0. Its source is available under that license
-  from https://github.com/open-watcom/open-watcom-v2.
-- `BENCH\LFBTEST.EXE` and `BENCH\VBEPACE.EXE` contain the **DOS/32
-  Advanced DOS Extender**. This product uses DOS/32 Advanced DOS
-  Extender technology. Its license and copyright notice are
-  `BENCH\DOS32A.TXT`.
+- `NV50CORE.VXD`, `NV50.DRV` and the DOS programs in `BENCH\` and
+  `CARDINFO\` contain parts of the **Open Watcom** C run-time library
+  (in the two drivers only its integer arithmetic helpers), covered by
+  the Sybase Open Watcom Public License 1.0. Its source is available
+  under that license from https://github.com/open-watcom/open-watcom-v2.
+- `BENCH\LFBTEST.EXE`, `BENCH\VBEPACE.EXE` and `CARDINFO\NV50INFO.EXE`
+  contain the **DOS/32 Advanced DOS Extender**. This product uses
+  DOS/32 Advanced DOS Extender technology. Its license and copyright
+  notice are `BENCH\DOS32A.TXT` and `CARDINFO\DOS32A.TXT`.
 
 ## AI disclaimer
 
