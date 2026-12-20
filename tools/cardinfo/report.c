@@ -1474,6 +1474,46 @@ static void rep_display(struct ci *c)
     }
 }
 
+/* does REPORT.TXT so far hold this text? */
+static nv_bool rep_has(const struct ci *c, const char *what)
+{
+    u32 n = (u32)strlen(what), i;
+    for (i = 0; i + n <= c->rep.len; i++)
+        if (c->rep.p[i] == what[0] && !memcmp(c->rep.p + i, what, n)) return NV_TRUE;
+    return NV_FALSE;
+}
+
+/* One line for the person at the screen: what to expect of the driver on
+ * this card. It judges what the report above it found and nothing more:
+ * tools/cardinfo/check gives the verdict a maintainer answers with. Every
+ * line fits a screen row behind the summary's two spaces. */
+static void rep_verdict(struct ci *c)
+{
+    struct ci_buf *r = &c->rep;
+    const u8 *p = c->cfg;
+    const struct nv50_board *b;
+    sec(r, "Verdict");
+    if (!c->cfg_ok) { ci_puts(r, "Verdict: none: the card could not be read. Please send the report.\n"); return; }
+    if (cfg16(p, 0) != 0x10deu) { ci_puts(r, "Verdict: no: this is not an NVIDIA card.\n"); return; }
+    if (c->stopped && (c->boot0 == 0 || c->boot0 == 0xffffffffu)) {
+        ci_puts(r, "Verdict: none: the card did not answer. Please send the report.\n");
+        return;
+    }
+    if (c->stopped) { ci_puts(r, "Verdict: no: the driver does not support this card's chip.\n"); return; }
+    if (c->chipset != 0x92u) {
+        ci_puts(r, "Verdict: not yet: the driver runs on the G92 chip only. Send the report.\n");
+        return;
+    }
+    if (rep_has(c, "NOT PORTED") || rep_has(c, "WALKS STOP")) {
+        ci_puts(r, "Verdict: not yet: the card's BIOS asks for steps the driver lacks.\n");
+        return;
+    }
+    b = nv50_board_find((u32)cfg16(p, 0) | (u32)cfg16(p, 2) << 16);
+    if (!b) ci_puts(r, "Verdict: the chip fits, the kit has no entry for this ID. Send the report.\n");
+    else if (b->confirmed) ci_puts(r, "Verdict: supported. Install with NV50.INF (INSTALL.TXT section 4).\n");
+    else ci_puts(r, "Verdict: worth a try with TRY\\NV50TRY.INF (INSTALL.TXT section 10).\n");
+}
+
 static void rep_switches(struct ci *c)
 {
     struct ci_buf *r = &c->rep;
@@ -1504,7 +1544,7 @@ void ci_screen_summary(const u8 *data, u32 len, struct ci_buf *out)
 {
     static const char *const want[] = {
         "Card: ", "In the driver's INF: ", "BOOT0: ", "STOPPED: ", "State: ", "VRAM ", "Context program: ",
-        "PROM: ", "C0000h: ", "ROM shadow: ", "WARNING: ", "Init scripts", "Thermal input: ",
+        "PROM: ", "C0000h: ", "ROM shadow: ", "WARNING: ", "Init scripts", "Thermal input: ", "Verdict: ",
     };
     u32 i = 0, k;
     while (i < len) {
@@ -1661,6 +1701,7 @@ int ci_report(const struct ci_backend *be, u32 switches, struct ci_result *res)
     }
     rep_vbios(c);
     rep_switches(c);
+    rep_verdict(c);
     if (be->extra_text) {
         sec(&c->rep, "Backend");
         ci_puts(&c->rep, be->extra_text);

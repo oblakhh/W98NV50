@@ -269,6 +269,8 @@ acceleration (`TROUBLESHOOTING.md` "A card that is not confirmed").
      BOOT0: 092880a2, chipset 92 (G92: 8800 GT, 8800 GTS 512, ...
      ...
      Init scripts (the driver's interpreter, a dry run): 80 scripts, ...
+     ...
+     Verdict: supported. Install with NV50.INF (INSTALL.TXT section 4).
 
    The package of card 01:00.0 is C:\W98NV50\CARDINFO\NV50INFO.ZIP
    (344 KiB).
@@ -278,19 +280,21 @@ acceleration (`TROUBLESHOOTING.md` "A card that is not confirmed").
    Press a key to end.
    ```
 
-5. Three of these lines tell you what to expect:
-   - **`In the driver's INF:`** says `yes` for a supported card (use
-     section 4 then). For a card to try it says `no, TRY\NV50TRY.INF
-     offers it (not confirmed)`. A plain `no` means the kit has no
-     entry for your card: do not install, but please send the report.
-   - **`BOOT0:`** names the chip. The driver runs on `chipset 92
-     (G92)` only. With any other chip it refuses the card, and Windows
-     starts on its standard display driver.
-   - **`Init scripts`** ends in `all ported` when the driver knows
-     every step your card's BIOS asks for.
+5. The line that starts with **`Verdict:`** tells you what to expect:
+   - `supported. Install with NV50.INF`: your card is on the list. Use
+     section 4.
+   - `worth a try with TRY\NV50TRY.INF`: go on with this section.
+   - `the chip fits, the kit has no entry for this ID`: do not install,
+     but please send the report. Adding the ID is a small step for us.
+   - `not yet: ...`: the driver cannot run this card today, because of
+     its chip or of a step its BIOS asks for. Do not install. Your
+     report tells us what the card needs.
+   - `no: ...` or `none: ...`: not a card for this driver, or the card
+     did not answer.
 
-   The tool gives no final verdict. We check your package and answer in
-   your issue.
+   The verdict comes from what NV50INFO read. It cannot promise that
+   everything works: the fan, the outputs and the games show that only
+   when you try.
 6. Press a key, then restart the PC into Windows. `NV50INFO.ZIP` in
    `C:\W98NV50\CARDINFO` is the file you send with your report.
 

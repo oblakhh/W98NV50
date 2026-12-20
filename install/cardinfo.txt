@@ -52,7 +52,9 @@ How to run it
 3. Type C:\CARDINFO\NV50INFO and press Enter (on a stick, its drive
    letter instead of C:). It takes a few seconds.
 4. The last screen says where the result is: NV50INFO.ZIP and a
-   folder NV50INFO, both next to NV50INFO.EXE.
+   folder NV50INFO, both next to NV50INFO.EXE. Its line "Verdict:"
+   says what to expect of the driver on your card: supported, worth a
+   try, or not yet. INSTALL.TXT section 10 explains each.
 
 
 What to send

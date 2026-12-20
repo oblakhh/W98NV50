@@ -635,6 +635,7 @@ static void test_report(void)
     CHECK(has("Switches: none\n") && !has("ROM shadow: config 0x50") && !has("WARNING"));
     CHECK(has("Card: 01:00.0, ID 10de:0611 rev a2, class 030000, subsystem 10de:053c"));
     CHECK(has("In the driver's INF: yes"));
+    CHECK(has("\n== Verdict\nVerdict: supported. Install with NV50.INF (INSTALL.TXT section 4).\n"));
     CHECK(has("PCIe at 78: link up to x16 at 5 GT/s, now x16 at 2.5 GT/s"));
     CHECK(has("Bridge: 00:01.0, ID 8086:0151, bridge control 0008: VGA forwarding on"));
     CHECK(has("Primary VGA: yes (the bridge's VGA forwarding)"));
@@ -833,6 +834,7 @@ static void test_unported(void)
     CHECK(bios("\nopcode 47 ANDN_REG 1 unported\n") && bios("\nunported 03c8 03c8 47 ANDN_REG\n"));
     CHECK(bios("\nscripts 7 ops 14 distinct 8 unported 1 stopped 1\n"));
     CHECK(bios("\ninput1 not-enabled\n"));
+    CHECK(has("\nVerdict: not yet: the card's BIOS asks for steps the driver lacks.\n"));
     CHECK(has("1 NOT PORTED, 1 WALKS STOP\n") && has("  opcode 47 ANDN_REG at 03c8 (script 03c8) is not ported\n"));
     build_rom();
 }
@@ -875,6 +877,23 @@ static void test_dcb_fixup(void)
     be.pci_wr32 = be_pci_wr32;
     CHECK(ci_report(&be, 0, &res) == 0);
     CHECK(has("\n  0: ANALOG or 2 heads 3 connector 0 i2c 0") && !has("DCB repaired") && !holds("NV50INFO/BIOS.TXT", "DCB repaired"));
+    CHECK(has("\nVerdict: supported. Install with NV50.INF (INSTALL.TXT section 4).\n"));
+    /* the verdict by ID: a 9800 GT is offered by the second INF, an ID no INF has is not */
+    counts_reset();
+    put16(cfg, 0x02, 0x0614);
+    build_card(0x092a80a2u, 0xc0110111u);
+    backend(&be);
+    be.pci_wr32 = be_pci_wr32;
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(has("In the driver's INF: no, TRY\\NV50TRY.INF offers it (not confirmed)"));
+    CHECK(has("\nVerdict: worth a try with TRY\\NV50TRY.INF (INSTALL.TXT section 10).\n"));
+    counts_reset();
+    put16(cfg, 0x02, 0x061f);
+    build_card(0x092a80a2u, 0xc0110111u);
+    backend(&be);
+    be.pci_wr32 = be_pci_wr32;
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(has("\nVerdict: the chip fits, the kit has no entry for this ID. Send the report.\n"));
     build_rom();
     build_cfg();
 }
@@ -930,6 +949,7 @@ static void test_stop(void)
     CHECK(ci_report(&be, 0, &res) == 0);
     CHECK(res.stopped && nreads == 1 && res.refused == 0 && !res.prom);
     CHECK(has("STOPPED: BOOT0 reads 0"));
+    CHECK(has("\nVerdict: none: the card did not answer. Please send the report.\n"));
     CHECK(file("NV50INFO.ZIP", NULL) && file("NV50INFO/PCI.TXT", NULL));
     counts_reset();
     build_card(0x0c4000a1u, 0xc0110111u);           /* chipset c4: a Fermi */

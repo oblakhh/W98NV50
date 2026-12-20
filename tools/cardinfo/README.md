@@ -112,6 +112,12 @@ So every fact `check` judges, the IDs, the unit mask and its context
 program, the VBIOS from PROM, VRAM and the clocks, is the same, and so
 is the verdict. Only the state line, PMC_ENABLE and the display differ,
 and NV50INFO's last screen adds a plain note for "a driver has run".
+REPORT.TXT ends its findings with a section "Verdict" of one line for
+the person at the screen (`rep_verdict` in `report.c`): supported,
+worth a try with the second INF, no entry for the ID, not yet (another
+chip, or init opcodes that are not ported), or no card for the driver.
+It judges the IDs, the chip and the init scripts only. `check`'s
+verdict is the one a maintainer answers with.
 Some 3600 more PDISPLAY registers read an open-bus value (`ffffff02`,
 `ffffff04`, `00000004`) that changes from run to run.
 
