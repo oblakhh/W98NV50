@@ -13,7 +13,8 @@ antialiasing, full-screen DOS boxes with the mini-VDD, the GeForce tab.
 Cards: the GeForce GTS 250 and the GeForce 8800 GT (`README.md`
 "Supported cards"). Next: `docs/roadmap.md` (stabilisation and
 compatibility, more Tesla-generation cards, the shadow framebuffer for
-DOS games); the work list is `docs/open-points.md`.
+DOS games, a faster depth buffer for older games, 8-bit paletted
+textures, test what we ship); the work list is `docs/open-points.md`.
 Larger work starts from a plan in `docs/plans/` with exit criteria; do not
 start an item's implementation before its plan is agreed.
 

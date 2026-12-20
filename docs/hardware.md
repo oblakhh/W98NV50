@@ -67,8 +67,9 @@ lanes (in an IOMMU group with its root port only), Ubuntu 26.04 with
 kernel 7.0 and QEMU 10.2. The board's second slot, PCIEX4, runs on the
 chipset's lanes at 5 GT/s x4 and gets an IOMMU group of its own through
 the kernel's ACS quirk for Intel's 7-series root ports. A second card
-there is untried ([plans/8800gt.md](plans/8800gt.md) sections 1 and
-2), and so are an AMD host and a host with a second discrete card for
+there is untried
+([history/plans/8800gt.md](history/plans/8800gt.md) sections 1 and 2),
+and so are an AMD host and a host with a second discrete card for
 its display. The toolchain versions are
 in [toolchain.md](toolchain.md) "Versions".
 

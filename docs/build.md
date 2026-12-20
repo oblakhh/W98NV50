@@ -397,9 +397,14 @@ To release:
    A card new in this release gets its row in the README's "Supported
    cards" table, with the version under "Since". `make test` checks
    that these agree.
-2. Bring the commit to `main`. Merge pull requests with a merge commit
+2. Test CI's own kit before you merge: take the artifact `w98nv50-kit`
+   of the pull request's last run, put exactly those files on the test
+   PC and into the VM, and run the suites of [testing.md](testing.md)
+   on them. The kits built on the host have the same code today, but
+   nothing guarantees it (`docs/plans/container-build.md`).
+3. Bring the commit to `main`. Merge pull requests with a merge commit
    or by rebase, not by squash, so their commits stay as they are.
-3. Tag the commit on `main` and push the tag:
+4. Tag the commit on `main` and push the tag:
 
        git tag -a v0.12.0 -m "W98NV50 0.12.0"
        git push origin v0.12.0

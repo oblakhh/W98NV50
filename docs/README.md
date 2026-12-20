@@ -46,6 +46,8 @@ test`. With the card in a Linux PC, follow `environment.md`.
 | [toolchain.md](toolchain.md) | Open Watcom and MinGW for Windows 98: the recipes and the pitfalls |
 | [history.md](history.md), [history/](history/) | the timeline and the decision log, and the archive: older designs, executed plans, the gate log |
 | [plans/](plans/) | plans for larger work that is not done yet |
+| [plans/tesla.md](plans/tesla.md) | more Tesla cards without having them: the card-information package, the effort per chip |
+| [plans/container-build.md](plans/container-build.md) | test what we ship: every kit from the build image, a release checked by checksum |
 
 Every code folder has a `README.md` (what it is, its files, how to
 build and test it). The larger ones have a `design.md` with their
@@ -93,7 +95,7 @@ only one document uses is explained there.
   ([core/design.md section 5](../core/design.md#5-channels)).
 - **ctxprog**: the context program, a small microcode program PGRAPH
   runs to switch between the channels' graphics states. The driver
-  uploads the one nouveau's generator makes for the NV92
+  uploads the one its port of nouveau's generator makes for the card
   ([hw/ctxprog.md "What it is"](hw/ctxprog.md#what-it-is)).
 - **DAC**: the digital-to-analog converter that drives an analog (VGA)
   screen. Each of the card's two DVI-I ports has a DAC and a SOR

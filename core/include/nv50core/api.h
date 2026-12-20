@@ -113,7 +113,7 @@
  *    change only their own fields of the copy SETTINGS_GET gave them).
  *    Later in 9, no bump (a padding word given a meaning in which 0 is
  *    the default, as above): nv50_info.pci_id, the card's PCI vendor and
- *    device ID (docs/plans/8800gt.md section 9). A VxD from before leaves
+ *    device ID (docs/history/plans/8800gt.md section 9). A VxD from before leaves
  *    it 0, and the clients then name the GeForce GTS 250 as before
  *    (core/board.c nv50_board_find). The names by ID moved from this
  *    file's NV50_BOARD_NAME into that table later, with no bump: nothing
