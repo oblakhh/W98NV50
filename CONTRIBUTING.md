@@ -129,27 +129,92 @@ A few rules keep the driver stable. Each has a reason:
 
 The driver can support the cards of NVIDIA's Tesla generation, which
 nouveau calls the NV50 family: GeForce 8, 9, 100, 200 and 300 series.
-Older and newer cards work differently and are out of scope.
+Older and newer cards work differently and are out of scope. It is
+confirmed on the GeForce GTS 250 and the 8800 GT. The other cards with
+a G92 chip are the closest to them.
 
-The GeForce GTS 250 and the 8800 GT work today. The other cards with
-a G92 chip (GeForce 8800 GTS 512, 9800 GT, 9800 GTX) are the closest
-to them. What a new card needs:
+**If you own such a card**, you need to build nothing:
 
-1. Its PCI ID in the INF (`drv16/nv50.inf`) and in the core
-   (`core/include/nv50core/api.h`).
-2. Its context program, generated for its chip
-   ([docs/hw/ctxprog.md](docs/hw/ctxprog.md)).
-3. A look at its BIOS tables, outputs, clocks and fan, compared with
+1. Try the driver with your card: it might just work. The kit's second
+   INF, `TRY\NV50TRY.INF`, offers it for the other G92 cards
+   ([INSTALL.md](INSTALL.md) section 10).
+2. In any case, if your card is not on the supported list, send us
+   your results: an issue with the template "New graphics card", with
+   `NV50INFO.ZIP` from the kit's `CARDINFO` folder (run in plain DOS),
+   the driver's log and what worked.
+3. If it all works, your card is confirmed and goes on the supported
+   list, and your report may hold new facts for the hardware
+   documents.
+4. If something does not work yet, we look into it with you and may
+   ask for your card's BIOS file, which NV50INFO keeps in
+   `NV50INFO\FIRMWARE` and leaves out of the ZIP.
+
+**What we do with an issue.** `tools/cardinfo/check NV50INFO.ZIP`
+reads the package ([tools/cardinfo/README.md](tools/cardinfo/README.md))
+and ends with a verdict:
+
+- *supported as is*: the main INF installs on the card already.
+- *needs its PCI ID*: the driver knows the chip and the board, only the
+  card's ID is not in the main INF. For the cards `NV50TRY.INF` offers
+  the tester's run decides. For another ID it goes into `core/board.c`
+  as not confirmed, and the next kit offers it. The driver makes the
+  card's context program itself, also for a set of shader units our
+  cards do not have ([docs/hw/ctxprog.md](docs/hw/ctxprog.md)).
+- *needs porting*: the chip or the board differs in more places, and
+  the verdict lists them. That is work on the card itself, below.
+- *out of scope*: not a Tesla card, a mobile or integrated chip, or a
+  board with two chips.
+
+A last line "ask for the firmware" says when BIOS.TXT shows something
+unexpected. Then we ask for the BIOS file in the issue. The log shows
+the rest: the line `card:` with the name, the line `gr:` with the unit
+mask and whether a card has confirmed it, and any `[E]` line.
+
+**What confirms a card.** One tester's run of the kit with the card,
+on Windows 98 SE, through `NV50TRY.INF`:
+
+1. `check` reads *needs its PCI ID* or *supported as is* on its
+   `NV50INFO.ZIP`, with no porting item.
+2. A clean log: the driver starts on the native path, the `card:` and
+   `gr:` lines are there, and no line starts with `[E]`.
+3. `D3DTEST`, `D3D8TEST` and `GLTEST` from the kit's `BENCH` finish with
+   0 failures (their result lines are in the log).
+4. Three games of [GAMES.md](GAMES.md) run as listed there: one
+   Direct3D, one OpenGL, and one DOS game in a full-screen DOS box.
+5. A picture on each output the tester uses.
+6. The fan and the temperature are sane: the temperature levels off in
+   a game, and the fan gets faster as the card warms up (or a chip on
+   the board runs it, as on the 8800 GT).
+
+**A confirmed card moves to the main INF**, in one pull request:
+
+1. In `core/board.c` its entry's last field becomes 1. The kit's
+   `NV50TRY.INF` drops it by itself.
+2. Its two lines go into `drv16/nv50.inf`, `[Models]` and `[Strings]`,
+   with the table's name: "NVIDIA <name> (W98NV50)".
+3. Its row in the README's table "Supported cards", which the
+   maintainer writes, and its PCI ID out of `INSTALL.md` section 10.
+4. A file `docs/hw/<card>.md` with what is special about the card, and
+   its unit mask among the confirmed masks with its reference program
+   if it is a new one ([docs/hw/ctxprog.md](docs/hw/ctxprog.md)
+   "Confirmed masks").
+
+`make test` (`tools/gen/check_version.py`) says which of these is
+missing.
+
+**If you want to do the work on a card yourself**, with a card in your
+own setup (section 2):
+
+1. Its PCI ID in `core/board.c`, and `NV50INFO.ZIP` checked as above.
+2. A look at its BIOS tables, outputs, clocks and fan, compared with
    nouveau on the same card.
-4. `make hw-test`, the stress test and the guest test programs passing
+3. `make hw-test`, the stress test and the guest test programs passing
    on it, and a few games.
-5. A file `docs/hw/<card>.md` with what is special about the card, and
-   its row in the README's table.
+4. Then it moves to the main INF as above.
 
 [docs/hw/8800gt.md](docs/hw/8800gt.md) shows what the second card took,
-and [docs/hw/basics.md](docs/hw/basics.md) what all cards share. If you
-own a card and cannot do the work yourself, open an issue: a register
-dump and the BIOS image of your card already help.
+[docs/hw/basics.md](docs/hw/basics.md) what all cards share, and
+[docs/plans/tesla.md](docs/plans/tesla.md) the plan behind all of this.
 
 ## The documents
 

@@ -54,7 +54,7 @@
  */
 #include "gl_int.h"
 #include "nv50core/version.h"
-#include "nv50core/api.h"     /* NV50_BOARD_NAME's PCI IDs */
+#include "board.h"           /* GL_RENDERER's board name */
 
 /* after GL_VERSION's "1.4.0 ": the release (version.h), which games print
  * in their console ("1.4.0 W98NV50 0.10.0") */
@@ -525,12 +525,22 @@ const GLubyte *gl_caps_string(GLenum name)
 {
     switch (name) {
     case GL_VENDOR: return (const GLubyte *)W98NV50_NAME_STR;
-    case GL_RENDERER:
-        /* the board by its PCI device ID (api.h NV50_BOARD_NAME); the GTS 250's
-         * string is the one programs have matched since the first release
-         * ("geforce": docs/software.md, Return to Castle Wolfenstein) */
-        return (const GLubyte *)(NV50_BOARD_IS_8800GT(gl_scr.os.pci_id) ? W98NV50_NAME_STR " GeForce 8800 GT (NV92)"
-                                                                         : W98NV50_NAME_STR " GeForce GTS 250 (NV92)");
+    case GL_RENDERER: {
+        /* the board by its PCI device ID (core/board.c), on the G92 alone (the
+         * core's gate); the GTS 250's string is the one programs have matched
+         * since the first release ("geforce": docs/software.md, Return to
+         * Castle Wolfenstein) */
+        static char renderer[80];
+        char board[40];
+        const char *s = W98NV50_NAME_STR " ";
+        u32 n = 0;
+        while (*s) renderer[n++] = *s++;
+        s = nv50_board_name(gl_scr.os.pci_id, 0x92u, board, sizeof board);
+        while (*s && n + 8 < sizeof renderer) renderer[n++] = *s++;
+        for (s = " (NV92)"; *s; s++) renderer[n++] = *s;
+        renderer[n] = 0;
+        return (const GLubyte *)renderer;
+    }
     case GL_VERSION: return (const GLubyte *)(GL_CORE_STR " " GL_BUILD_ID);
     case GL_EXTENSIONS: {
         u32 i, n = 0;

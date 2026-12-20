@@ -11,8 +11,11 @@
  *   PWM            therm/nv50.c pwm_info, nv50_fan_pwm_get/set/ctrl;
  *                  therm/fanpwm.c nvkm_fanpwm_get/set (duty in percent)
  *   policy         therm/base.c nvkm_therm_compute_linear_duty (the
- *                  VBIOS's linear mode), therm/fan.c nvkm_fan_update
- *                  (3 % steps, bump and slow-down periods from the VBIOS)
+ *                  VBIOS's linear mode) and nvkm_therm_update_trip (its
+ *                  trip points, chosen over the line when the table has
+ *                  both, as bios/therm.c does), therm/fan.c
+ *                  nvkm_fan_update (the clamp to the VBIOS's minimum and
+ *                  maximum, 3 % steps, bump and slow-down periods)
  *
  * nouveau's copyright and permission notices: core/LICENSE.nouveau.
  *
@@ -26,14 +29,26 @@
  *     250s': it reads sane values as it is). g84_sensor_setup's writes to
  *     0x20008/0x2000c are made only for a sensor the VBIOS left off (the
  *     GeForce 8800 GT's, temp_get_or_enable_sensor);
- *   - only the linear mode is driven; a VBIOS with trip points or no fan
- *     table, an unknown PWM line, a missing sensor or a reading above
- *     NV50_THERM_SANE_MAX leave the fan alone (or at max_duty). The 8800
- *     GT is such a card: its board's ADT7473 runs the fan by itself
- *     (adt7473.h), and only the temperature is ours to report;
- *   - at or above the linear range's top the duty goes to max at once.
+ *   - a VBIOS with no fan table, an unknown PWM line, a missing sensor or
+ *     a reading above NV50_THERM_SANE_MAX leave the fan alone (or at
+ *     max_duty). The 8800 GT is such a card: its board's ADT7473 runs the
+ *     fan by itself (adt7473.h), and only the temperature is ours to
+ *     report;
+ *   - at or above the linear range's top the duty goes to max at once;
+ *   - trip mode (parse_fan, trip_target): the points are sorted by
+ *     temperature and a duty below the one under it is raised to it (a
+ *     hotter GPU never gets a slower fan; nouveau takes the last point
+ *     reached in the table's order). A table nouveau would run with the fan
+ *     stopped below its first point (a minimum duty of 0, or no duty
+ *     range) or with more points than its array holds (it writes past it)
+ *     is not driven. An 0x25 entry's duty above 100 is 100 (nouveau's u8
+ *     cast wraps it). From the highest point up a step up goes there at
+ *     once. Trip mode
+ *     has run on no card: the GTS 250s and the 8800 GT have none, public
+ *     images of other G84 and G92 boards do (docs/plans/tesla.md section
+ *     2), and test_therm checks it against nouveau's code by hand.
  * The modes (docs/history/plans/drivertab-plan.md T4, api.h NV50_FAN_*): AUTO
- * is the linear curve (nouveau's NVKM_THERM_CTRL_AUTO); FIXED is a user duty
+ * is the VBIOS's curve (nouveau's NVKM_THERM_CTRL_AUTO); FIXED is a user duty
  * as a floor under the curve, never below the VBIOS's minimum (nouveau's
  * MANUAL holds a duty whatever the temperature; ours does not); VBIOS
  * hands the fan back to the firmware's power-on setting: the PWM as init
@@ -113,12 +128,36 @@ static nv_bool bit_entry(const struct nv50_rom *r, u32 bit, u8 id, u8 *ver, u32 
     return NV_FALSE;
 }
 
+/* bios/therm.c:159 duty_lut: a trip point's duty by its bits 15:12 */
+static const u8 trip_duty_lut[16] = { 0, 0, 25, 0, 40, 0, 50, 0, 75, 0, 85, 0, 100, 0, 100, 0 };
+
+/* Ours: the trip points in order of temperature (stable: of two at one
+ * temperature the later stays the later, as nouveau's loop meets them),
+ * then each duty at least the one below it, so that a hotter GPU never
+ * gets a slower fan. nouveau takes the table as it comes: the last point
+ * reached in the table's order wins, and a point's duty of 0 (an odd
+ * index of duty_lut) gives min_duty. A table already in that shape is
+ * unchanged. Returns the NV50_THERM_TRIP_* bits of what changed. */
+static u32 trips_normalise(struct nv50_therm *t)
+{
+    struct nv50_therm_trip k;
+    u32 i, j, how = 0;
+    for (i = 1; i < t->ntrip; i++) {
+        k = t->trip[i];
+        for (j = i; j > 0 && t->trip[j - 1].temp > k.temp; j--) t->trip[j] = t->trip[j - 1];
+        if (j != i) { t->trip[j] = k; how |= NV50_THERM_TRIP_SORTED; }
+    }
+    for (i = 1; i < t->ntrip; i++)
+        if (t->trip[i].duty < t->trip[i - 1].duty) { t->trip[i].duty = t->trip[i - 1].duty; how |= NV50_THERM_TRIP_RAISED; }
+    return how;
+}
+
 /* bios/therm.c therm_table + nvbios_therm_fan_parse (the fan part) */
 static nv_bool parse_fan(const struct nv50_rom *r, struct nv50_therm *t)
 {
-    u32 bit = bit_find(r), p, therm, hdr, len, cnt, i;
+    u32 bit = bit_find(r), p, therm, hdr, len, cnt, i, seen = 0;
     u8 ver;
-    nv_bool linear = NV_FALSE, trip = NV_FALSE;
+    nv_bool linear = NV_FALSE, trip = NV_FALSE, range;
     if (!bit || !bit_entry(r, bit, 'P', &ver, &p)) return NV_FALSE;
     if (ver == 1) therm = rom32(r, p + 12);
     else if (ver == 2) therm = rom32(r, p + 16);
@@ -132,7 +171,30 @@ static nv_bool parse_fan(const struct nv50_rom *r, struct nv50_therm *t)
         u32 e = therm + hdr + i * len, v = rom16(r, e + 1);
         switch (rom8(r, e)) {
         case 0x22: t->min_duty = (u8)(v & 0xff); t->max_duty = (u8)(v >> 8); break;
-        case 0x24: trip = NV_TRUE; break;
+        case 0x24:
+            /* bios/therm.c:173-180: hysteresis in bits 3:0, the
+             * temperature in 11:4, the duty by duty_lut[15:12]. nouveau
+             * writes past its 10 points (NVKM_TEMP_FAN_TRIP_MAX): here
+             * they are counted and the table refused below */
+            trip = NV_TRUE;
+            if (seen++ < NV50_THERM_TRIP_MAX) {
+                struct nv50_therm_trip *tp = &t->trip[t->ntrip++];
+                tp->hyst = (u8)(v & 0xfu);
+                tp->temp = (u8)((v & 0xff0u) >> 4);
+                tp->duty = trip_duty_lut[(v & 0xf000u) >> 12];
+            }
+            break;
+        case 0x25:
+            /* bios/therm.c:182-185: the last trip point's duty, the raw
+             * value. nouveau indexes trip[-1] before the first point and
+             * casts the duty to u8 at the clamp (fan.c:45: 300 % becomes
+             * 44 %). Here an 0x25 before any point is ignored and a value
+             * above 100 is 100 */
+            if (seen && seen <= NV50_THERM_TRIP_MAX) {
+                if (v > 100u) t->trip_fixed |= NV50_THERM_TRIP_CAPPED;
+                t->trip[t->ntrip - 1].duty = (u8)(v > 100u ? 100u : v);
+            }
+            break;
         case 0x26: if (!t->pwm_freq) t->pwm_freq = v; break;
         case 0x3b: t->bump_ms = v; break;
         case 0x3c: t->slow_ms = v; break;
@@ -140,10 +202,33 @@ static nv_bool parse_fan(const struct nv50_rom *r, struct nv50_therm *t)
         default: break;
         }
     }
-    /* nouveau: fan_mode = the lowest of TRIP (0x24) and LINEAR (0x46) seen;
-     * TRIP < LINEAR, so a table with trip points runs trip mode. Not ported. */
-    if (trip || !linear) return NV_FALSE;
-    return t->max_duty && t->max_duty <= 100 && t->min_duty <= t->max_duty && t->t_lo < t->t_hi;
+    range = t->max_duty && t->max_duty <= 100 && t->min_duty <= t->max_duty;
+    /* nouveau: fan_mode = the lowest of TRIP (0x24) and LINEAR (0x46) seen
+     * (bios/therm.c:175, :197); TRIP < LINEAR, so a table with a trip
+     * point runs trip mode whatever its linear entry says */
+    if (!trip) return range && linear && t->t_lo < t->t_hi;
+    if (seen > NV50_THERM_TRIP_MAX) {
+        t->trip_refused = "more trip points than nouveau's 10";
+        return NV_FALSE;
+    }
+    /* Ours: without an 0x22 entry nouveau runs 0-100 % (fan.c:187
+     * nvkm_therm_fan_set_defaults), which stops the fan below the first
+     * point, as a minimum of 0 does below */
+    if (!range) {
+        t->trip_refused = "no duty range of 1 to 100 % (entry 0x22) for the trip points";
+        return NV_FALSE;
+    }
+    /* Ours: below the first point nouveau runs min_duty (duty 0 raised by
+     * the clamp, fan.c:45); with min_duty 0 that stops the fan */
+    if (!t->min_duty) {
+        t->trip_refused = "a minimum duty of 0 % would stop the fan below the first trip point";
+        return NV_FALSE;
+    }
+    t->trip_fixed |= trips_normalise(t);
+    t->trip_mode = NV_TRUE;
+    t->t_lo = t->trip[0].temp;
+    t->t_hi = t->trip[t->ntrip - 1].temp;
+    return NV_TRUE;
 }
 
 /* bios/dcb.c dcb_table + bios/gpio.c dcb_gpio_table: the GPIO table's
@@ -232,6 +317,7 @@ int nv50_therm_event_parse(const struct nv50_rom *r, u32 *line, u32 *log0, u32 *
 int nv50_therm_parse(const struct nv50_rom *r, struct nv50_therm *t)
 {
     os_memset(t, 0, sizeof *t);
+    t->last_trip = -1;
     if (rom16(r, 0) != 0xaa55u) return NV50_ERR_HW;
     if (!parse_fan_gpio(r, t) || !parse_fan(r, t)) return NV50_ERR_UNSUPP;
     /* therm/nv50.c pwm_info */
@@ -337,6 +423,71 @@ static u32 linear_target(const struct nv50_therm *t, int temp)
     return t->min_duty + ((u32)temp - t->t_lo) * (t->max_duty - t->min_duty) / (t->t_hi - t->t_lo);
 }
 
+/* therm/base.c:37-67 nvkm_therm_update_trip: the trip point in force at
+ * `temp` after `last`: the highest one reached, or `last` while the
+ * temperature is at or below it but above it less its hysteresis (on the
+ * way down). -1: none. Applied to its own result it gives that result
+ * again, so THERM_GET's target is the tick's. */
+static int trip_index(const struct nv50_therm *t, int temp, int last)
+{
+    int cur = -1, i;
+    for (i = 0; i < (int)t->ntrip; i++)
+        if (temp >= (int)t->trip[i].temp) cur = i;
+    if (last >= 0 && last < (int)t->ntrip && temp <= (int)t->trip[last].temp &&
+        temp > (int)t->trip[last].temp - (int)t->trip[last].hyst)
+        cur = last;
+    return cur;
+}
+
+/* The trip curve at `temp` with the point in force left as it is. No
+ * point reached: nouveau's duty 0, which nvkm_fan_update (fan.c:45) raises
+ * to min_duty; the parse refuses a min_duty of 0. No reading: max_duty
+ * (nouveau takes the error code as a u8 temperature) */
+static u32 trip_target(const struct nv50_therm *t, int temp)
+{
+    int cur;
+    if (temp < 0) return t->max_duty;
+    cur = trip_index(t, temp, t->last_trip);
+    return cur < 0 ? t->min_duty : t->trip[cur].duty;
+}
+
+static u32 put_text(char *b, u32 at, u32 size, const char *s)
+{
+    while (*s && at + 1 < size) b[at++] = *s++;
+    if (at < size) b[at] = 0;
+    return at;
+}
+
+static u32 put_dec(char *b, u32 at, u32 size, u32 v)
+{
+    char d[10];
+    u32 n = 0;
+    do { d[n++] = (char)('0' + v % 10u); v /= 10u; } while (v && n < sizeof d);
+    while (n && at + 1 < size) b[at++] = d[--n];
+    if (at < size) b[at] = 0;
+    return at;
+}
+
+void nv50_therm_trip_text(const struct nv50_therm *t, char *buf, u32 size)
+{
+    u32 i, n = 0;
+    if (!size) return;
+    buf[0] = 0;
+    for (i = 0; i < t->ntrip && i < NV50_THERM_TRIP_MAX; i++) {
+        if (i) n = put_text(buf, n, size, ", ");
+        n = put_dec(buf, n, size, t->trip[i].temp);
+        n = put_text(buf, n, size, " C ");
+        n = put_dec(buf, n, size, t->trip[i].duty);
+        n = put_text(buf, n, size, " %");
+    }
+    n = put_text(buf, n, size, " (hysteresis");
+    for (i = 0; i < t->ntrip && i < NV50_THERM_TRIP_MAX; i++) {
+        n = put_text(buf, n, size, " ");
+        n = put_dec(buf, n, size, t->trip[i].hyst);
+    }
+    (void)put_text(buf, n, size, " C)");
+}
+
 u32 nv50_therm_clamp_fixed(const struct nv50_therm *t, u32 percent)
 {
     if (percent < t->min_duty) return t->min_duty;
@@ -344,9 +495,11 @@ u32 nv50_therm_clamp_fixed(const struct nv50_therm *t, u32 percent)
     return percent;
 }
 
+/* The curve clamped to min_duty..max_duty, as nvkm_fan_update (fan.c:45)
+ * clamps any target */
 u32 nv50_therm_target(const struct nv50_therm *t, int temp)
 {
-    u32 lin = linear_target(t, temp), f;
+    u32 lin = t->trip_mode ? trip_target(t, temp) : linear_target(t, temp), f;
     if (lin < t->min_duty) lin = t->min_duty;
     if (lin > t->max_duty) lin = t->max_duty;
     switch (t->mode) {
@@ -363,6 +516,12 @@ u32 nv50_therm_target(const struct nv50_therm *t, int temp)
 static const char *mode_name(u32 mode)
 {
     return mode == NV50_FAN_FIXED ? "fixed" : mode == NV50_FAN_VBIOS ? "do not control" : "auto";
+}
+
+/* the curve's name for the mode's log line */
+static const char *curve_name(const struct nv50_therm *t)
+{
+    return t->trip_mode ? "the VBIOS's trip points" : "the VBIOS's curve";
 }
 
 /* PROM with the ROM shadow off (shadowrom.c nvbios_prom_init), under
@@ -486,6 +645,8 @@ int nv50_therm_init(struct nv50_core *c)
     if (r != NV50_OK) {
         /* no fan of ours, but THERM_GET still reports the temperature */
         t->temp = temp_get_or_enable_sensor(c);
+        if (t->trip_refused)
+            os_warn("therm: a PWM fan on GPIO %u with trip points the driver does not drive: %s", t->line, t->trip_refused);
         os_warn("therm: no PWM fan in linear mode in the VBIOS (%d); fan left as the VBIOS set it", r);
         return r;
     }
@@ -512,9 +673,26 @@ int nv50_therm_init(struct nv50_core *c)
     t->fixed = nv50_therm_clamp_fixed(t, 50);
     t->target = t->percent;
     t->ok = NV_TRUE;
-    os_info("therm: %d C; fan on GPIO %u (PWM %u%s, period %u), %u %% now; linear %u-%u %% over %u-%u C, "
-            "steps every %u ms up, %u ms down", t->temp, t->line, t->pwm, t->invert ? ", inverted" : "", t->divs,
-            t->percent, t->min_duty, t->max_duty, t->t_lo, t->t_hi, t->bump_ms, t->slow_ms);
+    if (!t->trip_mode) {
+        os_info("therm: %d C; fan on GPIO %u (PWM %u%s, period %u), %u %% now; linear %u-%u %% over %u-%u C, "
+                "steps every %u ms up, %u ms down", t->temp, t->line, t->pwm, t->invert ? ", inverted" : "", t->divs,
+                t->percent, t->min_duty, t->max_duty, t->t_lo, t->t_hi, t->bump_ms, t->slow_ms);
+        return NV50_OK;
+    }
+    {
+        char pts[NV50_THERM_TRIP_MAX * 16 + 48];
+        nv50_therm_trip_text(t, pts, sizeof pts);
+        /* two lines: the VxD's log cuts a line at 254 characters */
+        os_info("therm: %d C; fan on GPIO %u (PWM %u%s, period %u), %u %% now; trip mode (nouveau's: the VBIOS's "
+                "table has trip points) %u-%u %%, steps every %u ms up, %u ms down", t->temp, t->line, t->pwm,
+                t->invert ? ", inverted" : "", t->divs, t->percent, t->min_duty, t->max_duty, t->bump_ms, t->slow_ms);
+        os_info("therm: trip points %s", pts);
+        if (t->trip_fixed)
+            os_warn("therm: the VBIOS's trip points as the driver runs them:%s%s%s",
+                    (t->trip_fixed & NV50_THERM_TRIP_SORTED) ? " sorted by temperature;" : "",
+                    (t->trip_fixed & NV50_THERM_TRIP_RAISED) ? " a duty below the point under it raised to that one's;" : "",
+                    (t->trip_fixed & NV50_THERM_TRIP_CAPPED) ? " a duty above 100 % taken as 100 %;" : "");
+    }
     return NV50_OK;
 }
 
@@ -564,10 +742,12 @@ void nv50_therm_set_mode(struct nv50_core *c, u32 mode, u32 fixed)
     }
     if (was == NV50_FAN_VBIOS) t->since_ms = t->bump_ms > t->slow_ms ? t->bump_ms : t->slow_ms;  /* the first step at once */
     if (mode == NV50_FAN_FIXED)
-        os_info("therm: fan mode fixed %u %%%s: a floor under the curve (%u-%u %% over %u-%u C)", f,
-                f != fixed ? " (clamped to the VBIOS's range)" : "", t->min_duty, t->max_duty, t->t_lo, t->t_hi);
+        os_info("therm: fan mode fixed %u %%%s: a floor under %s (%u-%u %% over %u-%u C)", f,
+                f != fixed ? " (clamped to the VBIOS's range)" : "", t->trip_mode ? "the trip points" : "the curve",
+                t->min_duty, t->max_duty, t->t_lo, t->t_hi);
     else
-        os_info("therm: fan mode auto: the VBIOS's curve, %u-%u %% over %u-%u C", t->min_duty, t->max_duty, t->t_lo, t->t_hi);
+        os_info("therm: fan mode auto: %s, %u-%u %% over %u-%u C", curve_name(t), t->min_duty, t->max_duty, t->t_lo,
+                t->t_hi);
 }
 
 void nv50_therm_info(struct nv50_core *c, struct nv50_therm_info_out *o)
@@ -594,7 +774,8 @@ void nv50_therm_info(struct nv50_core *c, struct nv50_therm_info_out *o)
 
 /* therm/fan.c nvkm_fan_update, called every `ms`: 3 % toward the target
  * per bump period (up) or slow-down period (down); straight to max at the
- * top of the range or without a reading. */
+ * top of the range or without a reading (trip mode: up to the highest
+ * point's duty at once from that point on). */
 void nv50_therm_tick(struct nv50_core *c, u32 ms)
 {
     struct nv50_therm *t = &c->therm;
@@ -603,12 +784,18 @@ void nv50_therm_tick(struct nv50_core *c, u32 ms)
     os_lock();                          /* the fuse read is a read-modify-write of 0x1084 */
     t->temp = temp_get(c);
     os_unlock();
+    /* trip mode: the point in force moves with the reading (nouveau's
+     * therm->last_trip = cur_trip); without a reading it stays */
+    if (t->trip_mode && t->temp >= 0) t->last_trip = trip_index(t, t->temp, t->last_trip);
     target = nv50_therm_target(t, t->temp);
     t->target = target;
     t->since_ms += ms;
     t->log_ms += ms;
     step = t->percent;
-    if (t->temp < 0 || (u32)t->temp >= t->t_hi) step = target;
+    /* at the top: linear mode goes to max_duty at once; trip mode from its
+     * highest point up goes to that point's duty at once when it is a
+     * step up (down it ramps as below) */
+    if (t->temp < 0 || ((u32)t->temp >= t->t_hi && (!t->trip_mode || target > t->percent))) step = target;
     else if (target > t->percent && t->since_ms >= t->bump_ms) step = t->percent + 3 < target ? t->percent + 3 : target;
     else if (target < t->percent && t->since_ms >= t->slow_ms) step = t->percent > target + 3 ? t->percent - 3 : target;
     if (step != t->percent || !t->written) {
@@ -621,7 +808,17 @@ void nv50_therm_tick(struct nv50_core *c, u32 ms)
     }
     if (t->log_ms >= 60000u || (t->settle && t->percent == target)) {
         t->log_ms = 0;
-        if (t->mode == NV50_FAN_FIXED)
+        if (t->trip_mode) {
+            char at[40];
+            u32 n = put_text(at, 0, sizeof at, t->last_trip < 0 ? "below the trip points" : "trip point ");
+            if (t->last_trip >= 0) (void)put_text(at, put_dec(at, n, sizeof at, t->trip[t->last_trip].temp), sizeof at, " C");
+            if (t->mode == NV50_FAN_FIXED)
+                os_info("therm: %d C, fan %u %% (target %u %%, fixed %u %%, %s%s)", t->temp, t->percent, target, t->fixed,
+                        at, t->settle ? ", reached" : "");
+            else
+                os_info("therm: %d C, fan %u %% (target %u %%, %s, %s%s)", t->temp, t->percent, target,
+                        mode_name(t->mode), at, t->settle ? ", reached" : "");
+        } else if (t->mode == NV50_FAN_FIXED)
             os_info("therm: %d C, fan %u %% (target %u %%, fixed %u %%%s)", t->temp, t->percent, target, t->fixed,
                     t->settle ? ", reached" : "");
         else

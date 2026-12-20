@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 #
 # Releases (docs/build.md "Releases"): a new tag vX.Y.Z publishes the
-# GitHub release "W98NV50 X.Y.Z" with the kit W98NV50-X.Y.Z.zip and
-# SHA256SUMS. The workflow stops before it builds unless the tag equals
-# the version of core/include/nv50core/version.h, the INF and the release
+# GitHub release "W98NV50 X.Y.Z" with the kit W98NV50-X.Y.Z.zip, the
+# card-information program alone NV50INFO-X.Y.Z.zip and SHA256SUMS. The
+# workflow stops before it builds unless the tag equals the version of
+# core/include/nv50core/version.h, the INF and the release
 # notes agree with it (tools/gen/check_version.py), and
 # RELEASE-NOTES.md has its section "## W98NV50 X.Y.Z", which becomes the
 # release's description. A manual run builds the same files
@@ -95,7 +96,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           mkdir dist
-          cp "install/out/W98NV50-$VERSION.zip" dist/
+          cp "install/out/W98NV50-$VERSION.zip" "install/out/NV50INFO-$VERSION.zip" dist/
           cd dist
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
@@ -137,7 +138,10 @@ jobs:
           \`INSTALL.TXT\` in that folder takes you through the installation step by step,
           \`README.TXT\` says what the driver needs, \`SETTINGS.TXT\` has the settings
           and \`TROUBLE.TXT\` what to try when something does not work.
-          \`SHA256SUMS\` lists the zip's checksum.
+          \`NV50INFO-$VERSION.zip\` holds the kit's folder \`CARDINFO\` alone: for a GeForce
+          the driver does not support yet, \`README.TXT\` in it says how to send us
+          what we need to add it.
+          \`SHA256SUMS\` lists the zips' checksums.
           NOTES
           cat notes.txt
 

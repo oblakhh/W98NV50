@@ -42,6 +42,10 @@ struct vfio_state {
     void *irq_ctx;
     /* DMA iova allocator: bump pointer in a window the core never uses for VRAM */
     u64   iova_next;
+    /* os_device_open_report: no bus-master enable; without `bar_wr` the
+     * BARs are mapped for reading only, without `cfg_wr` config writes are
+     * refused */
+    int   report, bar_wr, cfg_wr;
 };
 
 static struct vfio_state vs;
@@ -116,11 +120,27 @@ static void vs_reset(void)
     vs.container = vs.group = vs.device = -1;
 }
 
+static int device_open(void);
+
 int os_device_open(void)
 {
     static int inited;
     if (!inited) { vs_reset(); inited = 1; }
     if (vs.device >= 0) return 0;
+    return device_open();
+}
+
+const char *os_device_open_report(nv_bool bar_writes, nv_bool cfg_writes)
+{
+    vs_reset();
+    vs.report = 1;
+    vs.bar_wr = bar_writes ? 1 : 0;
+    vs.cfg_wr = cfg_writes ? 1 : 0;
+    return device_open() ? NULL : vs.bdf;
+}
+
+static int device_open(void)
+{
 
     if (find_device(vs.bdf, sizeof vs.bdf)) {
         os_err("vfio: no NVIDIA VGA device bound to vfio-pci (set NV50_PCI or run tools/vm/switch-gpu.sh vfio)");
@@ -176,9 +196,12 @@ int os_device_open(void)
             vs.bar[i].size = 0;
     }
 
-    /* Bus mastering must be on for DMA from pushbuffers in sysmem. */
-    u32 cmd = os_pci_read32(0x04);
-    if (!(cmd & 0x4)) os_pci_write32(0x04, cmd | 0x4);
+    /* Bus mastering must be on for DMA from pushbuffers in sysmem. The
+     * report reads only and never needs it. */
+    if (!vs.report) {
+        u32 cmd = os_pci_read32(0x04);
+        if (!(cmd & 0x4)) os_pci_write32(0x04, cmd | 0x4);
+    }
 
     vs.iova_next = VFIO_IOVA_BASE;
     os_info("vfio: opened %s (group %d), BAR0 %llu MB, BAR1 %llu MB, BAR3 %llu MB",
@@ -211,7 +234,8 @@ int os_bar_map(enum os_bar bar, u64 size, struct os_bar_map *out)
         return -1;
     }
     if (size == 0 || size > vs.bar[i].size) size = vs.bar[i].size;
-    void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, vs.device, vs.bar[i].offset);
+    int prot = (vs.report && !vs.bar_wr) ? PROT_READ : PROT_READ | PROT_WRITE;
+    void *p = mmap(NULL, size, prot, MAP_SHARED, vs.device, vs.bar[i].offset);
     if (p == MAP_FAILED) { os_err("vfio: mmap BAR%d: %s", i, strerror(errno)); return -1; }
 
     /* Bus address from config space for completeness (the GPU never needs it on Linux). */
@@ -241,6 +265,10 @@ u32 os_pci_read32(u32 offset)
 
 void os_pci_write32(u32 offset, u32 value)
 {
+    if (vs.report && !vs.cfg_wr) {
+        os_err("vfio: config write @%x refused: the device is open for reading only", offset);
+        return;
+    }
     if (pwrite(vs.device, &value, 4, vs.cfg.offset + offset) != 4)
         os_warn("vfio: config write @%x failed", offset);
 }

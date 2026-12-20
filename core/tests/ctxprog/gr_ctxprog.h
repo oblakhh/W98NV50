@@ -4,11 +4,12 @@
  * GENERATED FILE - DO NOT EDIT. Regenerate with `make gen-ctxprog`
  * (tools/gen/extract-ctxprog.sh, tools/gen/ctxprog/harness.c --emit-common).
  *
- * One program per chipset and 0x1540 unit mask lives beside this file as
- * gr_ctxprog_nvXX_NAME.c/.h with nvXX_NAME_ names: NAME says what sets the
- * mask apart on that chipset (tpc8, tpc7: the TPC count). core/gr.c lists
- * them in ctxprogs[] and picks one by the live 0x1540 (docs/hw/ctxprog.md
- * "The programs and how one is chosen").
+ * The reference programs, nouveau's for the unit masks confirmed on a card,
+ * live beside this file as gr_ctxprog_nvXX_NAME.c/.h with nvXX_NAME_ names:
+ * NAME says what sets the mask apart on that chipset (tpc8, tpc7: the TPC
+ * count). The core generates its own (core/grctx_nv50.c), and
+ * core/tests/test_ctxprog.c holds it to these byte for byte
+ * (docs/hw/ctxprog.md "Cross-checks done (offline)").
  */
 #ifndef NV50CORE_GR_CTXPROG_H
 #define NV50CORE_GR_CTXPROG_H

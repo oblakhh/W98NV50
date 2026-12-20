@@ -238,6 +238,7 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
     d3d_read_taa_variant();
     hal_lock_settings();                /* LockHoldMs and the other lock switches (vxd.c) */
     prof_enable(hal_reg_dword("Profile"));  /* the HAL's profile (prof.h), read like PsDebug */
+    vid_budget_cap();                   /* GpuBudgetMB, a test switch (surface.c) */
     prof_context(ctxs[i].id, TRUE);
     hal_log("ContextCreate: context %lu, interface %lu, pid %lx, dd local %08lx", ctxs[i].id, dxif, ctxs[i].pid,
             (DWORD)ctxs[i].ddlcl);

@@ -261,7 +261,15 @@ guide):
   `NVSET.EXE`. `BENCH\` with `DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`,
   `GDIBENCH`, `DISPROBE` (dispprobe in 8.3), `XMMTEST`, `GLPROBE`, `REGPEEK` (`.EXE`) and
   the DOS tools `PCIDUMP`, `VGATEST`, `LFBTEST`, `VBEPACE` (`.EXE`, with
-  `DOS32A.TXT`, see `tools/dos/README.md`). The text files
+  `DOS32A.TXT`, see `tools/dos/README.md`). `CARDINFO\` with the
+  card-information program `NV50INFO.EXE` (`tools/dos/nv50info`), its
+  `README.TXT` for the card's owner (`install/cardinfo.txt`),
+  `DOS32A.TXT`, `LICENSE.TXT` and `NOUVEAU.TXT`. `TRY\` with
+  `NV50TRY.INF`, the second INF for the G92 cards the driver is not
+  confirmed on (INSTALL.md section 10): `tools/gen/tryinf.py` writes it
+  from `drv16/nv50.inf` and the boards of `core/board.c` at every kit
+  build, and `tools/gen/check_version.py` (`make test`) keeps the two
+  in step. The text files
   `NV50.INF`, `INSTALL.BAT`, `VGAMODE.REG`/`.BAT`, `NV50MODE.REG`/`.BAT`,
   `LOGCOM1.REG`, `LOGAUTO.REG`, `MINIVDD0.REG`, `MINIVDD1.REG`,
   `DOSFLIP0.REG`, `DOSRETR0.REG`, `LFBWC0.REG`, `LFBWC1.REG`, `REMOVE.REG`, `README.TXT`
@@ -273,9 +281,13 @@ guide):
   (core/LICENSE.nouveau, the notices of the nouveau code in `NV50CORE.VXD`) with CR LF line ends, and
   `VERSION.TXT` (the release version, build time, `git rev-parse --short
   HEAD`, "with uncommitted changes" when the tree is dirty).
+  The script refuses a kit with a path that is not 8.3 in capitals, or
+  an `.INF`, `.REG` or `.BAT` file with a byte outside ASCII.
 - `install/out/W98NV50-<version>.zip` (the
   name and the version from `core/include/nv50core/version.h`), the same folder (`zip`,
   else `python3 -m zipfile`).
+- `install/out/NV50INFO-<version>.zip`, the folder `CARDINFO` alone, for
+  the owner of a card the driver does not support yet.
 
 Left out on purpose: `nvinfo` (it loads a second copy of the VxD from its
 own folder), the VM-only test tools, `nv50cpl.reg` (its
@@ -345,8 +357,8 @@ the container, as the runner's user:
 
 with `SOURCE_DATE_EPOCH` set to the commit's time, so the MinGW DLLs
 carry it as their PE time stamp. The kit `install/out/W98NV50-<version>.zip`
-is kept as the run's artifact `w98nv50-kit` (Actions > the run >
-Artifacts). A newer push to the same branch cancels the older run,
+and `install/out/NV50INFO-<version>.zip` are kept as the run's artifact
+`w98nv50-kit` (Actions > the run > Artifacts). A newer push to the same branch cancels the older run,
 except on `main`.
 
 ## Releases
@@ -360,8 +372,8 @@ version" above), that the tag is `v` and that version, and that
 with text in it, which `.github/release-notes.sh X.Y.Z` prints. The
 workflow stops on a mismatch. Then it builds the
 kit as CI does (`make`, `make test`, `make baremetal` in the
-container) and publishes the release "W98NV50 X.Y.Z" with two files,
-`W98NV50-X.Y.Z.zip` and `SHA256SUMS`. Its description is the release
+container) and publishes the release "W98NV50 X.Y.Z" with three files,
+`W98NV50-X.Y.Z.zip`, `NV50INFO-X.Y.Z.zip` and `SHA256SUMS`. Its description is the release
 notes' section followed by a short paragraph on how to install. If the
 release exists already, the workflow replaces its files and leaves its
 text as it is.
@@ -385,12 +397,17 @@ To release:
    A card new in this release gets its row in the README's "Supported
    cards" table, with the version under "Since". `make test` checks
    that these agree.
-2. Bring the commit to `main`. Merge pull requests with a merge commit
+2. Test CI's own kit before you merge: take the artifact `w98nv50-kit`
+   of the pull request's last run, put exactly those files on the test
+   PC and into the VM, and run the suites of [testing.md](testing.md)
+   on them. The kits built on the host have the same code today, but
+   nothing guarantees it (`docs/plans/container-build.md`).
+3. Bring the commit to `main`. Merge pull requests with a merge commit
    or by rebase, not by squash, so their commits stay as they are.
-3. Tag the commit on `main` and push the tag:
+4. Tag the commit on `main` and push the tag:
 
-       git tag -a v0.11.0 -m "W98NV50 0.11.0"
-       git push origin v0.11.0
+       git tag -a v0.12.0 -m "W98NV50 0.12.0"
+       git push origin v0.12.0
 
 The workflow needs no secrets. It publishes with the run's own
 `GITHUB_TOKEN`, to which the publishing job asks for `contents: write`.
@@ -405,7 +422,7 @@ stale.
 | Generated | Generator and input | Regenerate | Staleness check |
 | --- | --- | --- | --- |
 | `core/hw/nv50_defs.h`, `nv50_regs.h`, `nv50_2d.h`, `nv50_3d.h`, `nv50_m2mf.h` | `core/hw/gen/gen_regs.py` over the committed rnndb snapshot `core/hw/gen/rnndb/` (envytools f102b82, refreshing it is a deliberate step, `core/hw/gen/rnndb/SNAPSHOT`) | `make gen` | `make test` (`gen-stale`: generator unit tests, then a diff against a fresh generation) |
-| `core/gr_ctxprog_nv92_tpc8.c`, `.h`, `core/gr_ctxprog_nv92_tpc7.c`, `.h` (the NV92 PGRAPH context programs), `core/gr_ctxprog.h` (what they share) | `tools/gen/extract-ctxprog.sh`: nouveau's `ctxnv50.c`, copied verbatim into `tools/gen/ctxprog/nouveau/` (`SOURCE` records the commit and SHA-256), run by a host harness with the parameter sets in the script: `tpc8` (chipset 0x92, units 0x030f00ff, GDDR3: the GTS 250's) and `tpc7` (units 0x030f007f: the 8800 GT's) | `make gen-ctxprog` (part of `make gen`) | `make test` (`extract-ctxprog.sh --check`, byte for byte) |
+| `core/tests/ctxprog/`: `gr_ctxprog_nv92_tpc8.c`, `.h`, `gr_ctxprog_nv92_tpc7.c`, `.h` (nouveau's NV92 PGRAPH context programs, the tests' reference), `gr_ctxprog.h` (what they share), `digests.txt` (the golden digests) | `tools/gen/extract-ctxprog.sh`: nouveau's `ctxnv50.c`, copied verbatim into `tools/gen/ctxprog/nouveau/` (`SOURCE` records the commit and SHA-256), run by a host harness with the parameter sets in the script: `tpc8` (chipset 0x92, units 0x030f00ff, GDDR3: the GTS 250's) and `tpc7` (units 0x030f007f: the 8800 GT's), and with the digests' inputs in the script | `make gen-ctxprog` (part of `make gen`) | `make test` (`extract-ctxprog.sh --check`, byte for byte) |
 | `gl/gen/gl_entries.c`, `gl/gen/gl_entries.h` (the GL 1.1 entry table and the extension entries) | `tools/gen/gldispatch.py gen` over the committed `gl/gen/gl11.in`, `gl_impl.in` and `glext.in` | `make gen-gl` | `make test` (`gen-stale`: a diff against a fresh generation) |
 | `docs/hw/ctxprog-nv92-tpc8.txt`, `docs/hw/ctxprog-nv92-tpc7.txt` (disassemblies) | the same script, when envydis is built | `make gen-ctxprog`, or `extract-ctxprog.sh --disasm` | none |
 | `core/tests/traces/*.trace`, `core/tests/traces/nv92-tpc7/*.trace` (golden MMIO traces of the core's register sequences, the second set with the 8800 GT's BOOT0 and unit mask) | `core/tests/test_trace` + `tools/gen/mmt2trace.py update` | `make gen-traces`, then review the diff line by line: every changed line is a changed register sequence | `make test` (`mmt2trace.py check`) |
@@ -428,10 +445,11 @@ record, dated where a date is known.
 | Target | Needs | What it proves | Result on record |
 | --- | --- | --- | --- |
 | `make test` | GCC, Python. It also uses Watcom and MinGW when they are installed | everything without hardware (testing.md) | "all tests passed" |
-| `make watcom-check` (part of `make test`) | Open Watcom in `$WATCOM` or `/opt/watcom`. Without it, it prints SKIP and exits 0 | the Watcom facts of toolchain.md (27 probes), the portable sources under wcc386 with warnings as errors, the core's imports (only `os_*` and the 64-bit helpers), the 16-bit headers and drv16's DDI headers under wcc, the api.h layout under host GCC, MinGW, wcc386 and wcc (each Watcom also at `-zp1`), the NE fixup trap, the linked `nv50core.vxd`, and `test_logring` built with wcc386 and run | 27 probes. 49 of 49 portable files. api.h: 40 structs, 550 values identical across host GCC, MinGW i686, wcc386, wcc386 `-zp1`, wcc and wcc `-zp1`. `nv50core.vxd` 207540 bytes, clib3s modules i8d, i8m, i8s only (2026-11-14). At api.h version 2 it was 18 structs, 168 values |
+| `make watcom-check` (part of `make test`) | Open Watcom in `$WATCOM` or `/opt/watcom`. Without it, it prints SKIP and exits 0 | the Watcom facts of toolchain.md (27 probes), the portable sources under wcc386 with warnings as errors, the core's imports (only `os_*` and the 64-bit helpers), the 16-bit headers and drv16's DDI headers under wcc, the api.h layout under host GCC, MinGW, wcc386 and wcc (each Watcom also at `-zp1`), the NE fixup trap, the linked `nv50core.vxd`, and `test_logring`, `test_ctxprog` and `test_cardinfo` built with wcc386 and run (the core's files with the VxD's optimisation): `test_ctxprog` prints the digests of GCC's build | 27 probes. 49 of 49 portable files. api.h: 40 structs, 550 values identical across host GCC, MinGW i686, wcc386, wcc386 `-zp1`, wcc and wcc `-zp1`. `nv50core.vxd` 207540 bytes, clib3s modules i8d, i8m, i8s only (2026-11-14). At api.h version 2 it was 18 structs, 168 values |
 | `make mingw-check` (part of `make test`) | `i686-w64-mingw32-gcc`, SKIP without it | the HAL's DLL recipe: `hellodll.dll` built and its imports audited against the Win98 SE export lists (no TLS directory, subsystem at most 4.0) | "hellodll.dll: 9 imports from 2 DLLs ok" (2026-11-14) |
 | `make doc-check` (part of `make test`) | Python, git for the hash count | every relative link and every citation of a `.md` file in code and documents resolves (the file, the section number, the quoted heading, the dated entry). The wording counts only warn (`tools/gen/README.md`) | "doc-check: links and citations resolve" |
-| `make gen-check` | `ref/` (Mesa, nouveau, envytools at the rnndb snapshot commit) and the envytools build (`ref/envytools/build`: `librnn`, `rnn/lookup`) | the generated headers against Mesa's rnndb headers, hand-picked nouveau constants, envytools' own librnn walking the snapshot (`tools/gen/rnnwalk.c`, full-set equality), envytools' lookup decoding every register and method, the extra constants, and compiles under Watcom and MinGW. Then `gldispatch.py check-ref`: `gl/gen/gl11.in` against `ref/mesa` and ReactOS's opengl32 (`ref/reactos`), `glext.in` against Mesa's `GL/glext.h`, `gl/glapi.h`'s enums against Mesa's `GL/gl.h` | passed in the container and on the host (2026-10-30, 2026-11-01) |
+| `make gen-check` | `ref/` (Mesa, nouveau, envytools at the rnndb snapshot commit) and the envytools build (`ref/envytools/build`: `librnn`, `rnn/lookup`) | the generated headers against Mesa's rnndb headers, hand-picked nouveau constants, envytools' own librnn walking the snapshot (`tools/gen/rnnwalk.c`, full-set equality), envytools' lookup decoding every register and method, the extra constants, and compiles under Watcom and MinGW. Then `gldispatch.py check-ref`: `gl/gen/gl11.in` against `ref/mesa` and ReactOS's opengl32 (`ref/reactos`), `glext.in` against Mesa's `GL/glext.h`, `gl/glapi.h`'s enums against Mesa's `GL/gl.h`. Then `ctxprog-check` (below) | passed in the container and on the host (2026-10-30, 2026-11-01) |
+| `make ctxprog-check` (also in `make gen-check`) | `ref/linux` | the core's context program generator (`core/grctx_nv50.c`) against nouveau's `ctxnv50.c` from `ref/linux`, in one process (`tools/gen/ctxprog/crosscheck.c`): per chipset the bits of 0x1540 and the RAM types that change nouveau's output against `nv50_grctx_units_mask`, then the program, the size and the whole default image over a sweep. `QUICK=1` samples | 4262048 inputs over the 14 chipsets, 0 differences: on 0x92 every value of the 20 bits that matter (2026-12-14, 287 s) |
 | `make shader-hw-check` | envydis/envyas (`ENVYTOOLS ?= ref/envytools/build/envydis`) | every program the back end emits in the shader tests disassembles with envydis and round-trips through envyas, and the key listings match (`UPDATE=1` rewrites them) | 240 programs, 7181 instructions, 11 listings, 0 failures (2026-10-30, 2026-11-01) |
 | `make ddi-check` | `ref/` (Wine, ReactOS, vmhal9x, vmdisp9x, windows-rs) and MinGW | `hal32/ddi` against the reference DDI headers: every sizeof, offsetof, constant and GUID (windows-rs bindings turned into C by `tools/gen/rs2c.py`). Output in `build/ddi-check/` | 3306 items, 3 without reference, 0 unexplained |
 | `make dxtc-check` | `ref/mesa` (its `texcompress_s3tc_tmp.h`, compiled as it is). `DXTC_CORPUS=dir` adds the PAM files `tools/gen/dxtc_corpus.py` makes from a game's textures | `gl/dxtc.c`'s S3TC encoder against libtxc_dxtn, Mesa's: ten made images and the corpus, every mip level, both encoders on the same blocks, decoded by the card's rule. It fails when ours exceeds 1.1 times Mesa's mean squared error in a format, or when `gl_dxt_decode` differs from `gl/tests/dxtref.c` on any block | ours 0.74-0.80 of Mesa's error on the made images, 0.74-0.94 a format with Quake III's textures, the alpha better, 0 decode differences (2026-11-23) |

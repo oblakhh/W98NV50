@@ -1,0 +1,113 @@
+NV50INFO: tell W98NV50 about your graphics card
+===============================================
+
+W98NV50 is a Windows 98 driver for NVIDIA's GeForce 8, 9, 100, 200
+and 300 series cards. It is confirmed on a few of them today. If your
+card is not among them, this is how it gets on the list:
+
+1. Try the driver with your card: it might just work. The kit's
+   folder TRY offers it for the other cards with the same chip
+   (INSTALL.TXT section 10).
+2. In any case, send us your results in an issue: the file
+   NV50INFO.ZIP that NV50INFO.EXE writes, the driver's log, and what
+   worked and what did not.
+3. If it all works, your card goes on the supported list.
+4. If something does not work yet, we look into it with you, and we
+   may ask for your card's BIOS file.
+
+NV50INFO collects what we need to know about your card. Run it before
+you install the driver, if you can. Your card does not need to work
+under Windows 98 for that.
+
+NV50INFO reads the card. For the copy of the card's BIOS it switches
+one setting of the card off and back on, as Linux does at every start,
+and it checks that the setting is back. Nothing else on the card, in
+the PC's setup or on the disk changes but NV50INFO's own files.
+
+
+What you need
+-------------
+
+- Plain DOS on the PC with the card, without Windows. One of these:
+  - Windows 98: restart the PC, press F8 while it starts and choose
+    "Command prompt only".
+  - Not Windows 98's Start > Shut Down > "Restart in MS-DOS mode":
+    Windows then leaves the processor's floating-point unit switched
+    off, and NV50INFO stops right after its first two lines. If that
+    happens, restart the PC with its reset button.
+  - A Windows 98 boot disk.
+  - Any DOS boot stick, for example one made with FreeDOS
+    (https://www.freedos.org). This works on a PC with Windows XP or
+    any other system too.
+  NV50INFO does not run in a DOS window under Windows.
+- 2 MB free on the disk or stick that holds NV50INFO.EXE.
+
+
+How to run it
+-------------
+
+1. Copy the folder CARDINFO to the PC's hard disk as C:\CARDINFO, or
+   to the boot stick.
+2. Start plain DOS as said above.
+3. Type C:\CARDINFO\NV50INFO and press Enter (on a stick, its drive
+   letter instead of C:). It takes a few seconds.
+4. The last screen says where the result is: NV50INFO.ZIP and a
+   folder NV50INFO, both next to NV50INFO.EXE. Its line "Verdict:"
+   says what to expect of the driver on your card: supported, worth a
+   try, or not yet. INSTALL.TXT section 10 explains each.
+
+
+What to send
+------------
+
+Open a new issue at https://github.com/oblakhh/W98NV50/issues, choose
+"New graphics card", fill in what you know and attach NV50INFO.ZIP:
+drag it into the text box. If you tried the driver, attach its log as
+well: Start > Run > C:\W98NV50\NVLOG before you restart, then the
+file C:\NVLOG.TXT. Say what worked and what did not.
+
+The ZIP holds plain text files only. The file REPORT.TXT in the
+folder NV50INFO lists everything in readable form. BIOS.TXT holds what
+NV50INFO read in your card's BIOS. Nothing in them names you or your
+PC.
+
+Your card's BIOS itself is not in the ZIP. NV50INFO saves a copy in
+the folder NV50INFO\FIRMWARE, as PROM.ROM (and C0000.ROM). Keep that
+folder and do not attach it. If the report shows something
+unexpected, we may ask you for it in your issue.
+
+We check the ZIP and answer in the issue: whether the driver works
+with your card as it is, needs only your card's ID added, needs more
+work, or cannot support it. If your try went well, your card moves to
+the supported list. If NV50INFO shows a message you do not understand,
+open the issue anyway and copy its last screen into it. A photo of
+the screen is fine.
+
+
+Switches
+--------
+
+  NV50INFO /?            shows the switches.
+  NV50INFO /Q            ends without waiting for a key.
+  NV50INFO /DEV 01:00.0  reads only the card at this PCI address. On a
+                         PC with more than one NVIDIA card NV50INFO
+                         reads each and writes NV50INFO.ZIP,
+                         NV50INF2.ZIP and so on.
+  /FUSE /BARSIZE /DACSENSE /I2C /EDID /DEEP
+                         more facts, for which NV50INFO writes to the
+                         card and puts the old values back. Use them
+                         only when we ask for them in your issue.
+
+
+License
+-------
+
+NV50INFO is part of W98NV50, under the MIT license (LICENSE.TXT). It
+contains code ported from nouveau, the Linux driver for NVIDIA cards,
+under the MIT license (NOUVEAU.TXT), and parts of the Open Watcom C
+run-time library, covered by the Sybase Open Watcom Public License
+1.0. Its source is available under that license from
+https://github.com/open-watcom/open-watcom-v2.
+
+This product uses DOS/32 Advanced DOS Extender technology. Its license
+and copyright notice are DOS32A.TXT.

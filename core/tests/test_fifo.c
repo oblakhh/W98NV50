@@ -9,8 +9,9 @@
 #include "testcore.h"
 #include "hw/nv50_defs.h"
 #include "nv50_classes.h"
-#include "gr_ctxprog_nv92_tpc8.h"
-#include "gr_ctxprog_nv92_tpc7.h"
+#include "grctx.h"
+#include "ctxprog/gr_ctxprog_nv92_tpc8.h"   /* nouveau's programs for the two cards' masks */
+#include "ctxprog/gr_ctxprog_nv92_tpc7.h"
 
 static struct nv50_core core;
 
@@ -112,9 +113,16 @@ static void test_channel(void)
     /* fifo init left PFIFO enabled and the channel table clear */
     CHECK_EQ(fake_reg(NV_PFIFO_INTR_EN), 0xbfffffff);
     CHECK_EQ(fake_reg(NV_PFIFO_CACHES), 1);
-    /* gr init: ctxprog uploaded word by word (gr_ctxprog_nv92_tpc8.h) */
+    /* gr init: the program generated for the GTS 250's mask uploaded word
+     * by word, nouveau's (gr_ctxprog_nv92_tpc8.h) */
     CHECK_EQ(fake_reg_writes(NV_PGRAPH_CTXCTL_DATA), NV92_TPC8_CTXPROG_LEN);
     CHECK_EQ(fake_reg(NV_PGRAPH_CTXCTL_DATA), nv92_tpc8_ctxprog[NV92_TPC8_CTXPROG_LEN - 1]);
+    CHECK_EQ(core.ctxgen.len, NV92_TPC8_CTXPROG_LEN);
+    CHECK(core.ctxgen.len == NV92_TPC8_CTXPROG_LEN && !memcmp(core.ctxgen.prog, nv92_tpc8_ctxprog, NV92_TPC8_CTXPROG_LEN * sizeof(u32)));
+    CHECK_EQ(core.ctxgen.count, NV92_TPC8_CTXVALS_COUNT);
+    CHECK(core.ctxgen.count == NV92_TPC8_CTXVALS_COUNT &&
+          !memcmp(core.ctxgen.vals, nv92_tpc8_ctxvals, NV92_TPC8_CTXVALS_COUNT * sizeof *core.ctxgen.vals));
+    CHECK(core.ctxgen.confirmed && !strcmp(core.ctxgen.confirmed, "the GeForce GTS 250"));
 
     memset(&in, 0, sizeof in);
     in.client_type = NV50_CLIENT_TOOL;
@@ -375,9 +383,9 @@ static void test_destroy_bound(void)
 }
 
 /* The GeForce 8800 GT's unit mask (0x1540 = f30f007f, TPC 7 fused off,
- * BOOT0 092880a2): PGRAPH takes the program generated for it, and a
- * channel's context is its image (docs/hw/ctxprog.md "The programs and
- * how one is chosen"). */
+ * BOOT0 092880a2): PGRAPH takes the program generated for it, nouveau's,
+ * and a channel's context is its image (docs/hw/ctxprog.md "Confirmed
+ * masks"). */
 static void test_units_tpc7(void)
 {
     struct fake_cfg cfg;
@@ -396,6 +404,7 @@ static void test_units_tpc7(void)
     CHECK_EQ(fake_reg_writes(NV_PGRAPH_CTXCTL_DATA), NV92_TPC7_CTXPROG_LEN);
     CHECK_EQ(fake_reg(NV_PGRAPH_CTXCTL_DATA), nv92_tpc7_ctxprog[NV92_TPC7_CTXPROG_LEN - 1]);
     CHECK_EQ(core.grctx_size, NV92_TPC7_CTXVALS_SIZE);
+    CHECK(core.ctxgen.confirmed && !strcmp(core.ctxgen.confirmed, "the GeForce 8800 GT"));
     /* the TPC traps of the seven TPCs there are, none for TPC 7 */
     for (i = 0; i < 8; i++)
         CHECK_EQ(fake_reg_writes(NV_PGRAPH_TPC_TEX_TRAP(i)), i < 7 ? 1u : 0u);
@@ -415,40 +424,96 @@ static void test_units_tpc7(void)
     nv50_core_close(&core);
 }
 
-static void test_refuse_units(void)
+/* A G92 mask no card of ours reads (7 TPCs, 3 partitions): the core
+ * generates its program and runs, with the mask not confirmed. The card
+ * check generates once: nv50_gr_init takes its products. */
+static void test_units_unconfirmed(void)
 {
     struct fake_cfg cfg;
+    const u32 *prog;
     memset(&cfg, 0, sizeof cfg);
-    cfg.units = 0x0307007f;   /* a G92 with 7 TPs and 3 partitions: no committed ctxprog */
+    cfg.units = 0x0307007f;
     cfg.irq = 1;
-    CHECK(test_bringup(&core, &cfg, 3) == NV50_OK);
-    CHECK(nv50_gr_init(&core) == NV50_ERR_HW);
-    CHECK_EQ(fake_reg_writes(NV_PGRAPH_CTXCTL_DATA), 0);   /* refused before touching PGRAPH */
-    CHECK_EQ(fake_reg_writes(NV_PGRAPH_DEBUG_3), 0);
-    nv50_core_close(&core);
-
-    /* nv50_core_init checks before its first write: nothing at all is
-     * written to the card (no MC reset) */
     fake_configure(&cfg);
+    fake_log_quiet(1);
     CHECK(nv50_core_open(&core) == NV50_OK);
-    CHECK(nv50_core_init(&core) == NV50_ERR_HW);
-    CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);
-    CHECK_EQ(fake_reg_writes(NV_PMC_INTR_EN_HOST), 1);    /* the open's unarm only, never armed */
-    CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), 0);
+    CHECK(nv50_core_check(&core) == NV50_OK);
+    CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);    /* the check writes nothing */
+    prog = core.ctxgen.prog;
+    CHECK(prog != NULL);
+    CHECK(core.ctxgen.confirmed == NULL);
+    CHECK(core.ctxgen.len > 0 && core.ctxgen.len <= NV50_GRCTX_PROG_MAX);
+    CHECK(nv50_core_init(&core) == NV50_OK);
+    CHECK(core.gr_ready);
+    CHECK(core.ctxgen.prog == prog);                /* generated once */
+    CHECK_EQ(fake_reg_writes(NV_PGRAPH_CTXCTL_DATA), core.ctxgen.len);
+    CHECK_EQ(fake_reg(NV_PGRAPH_CTXCTL_DATA), prog[core.ctxgen.len - 1]);
+    CHECK_EQ(core.grctx_size, core.ctxgen.size);
     nv50_core_close(&core);
+    CHECK(core.ctxgen.prog == NULL && core.ctxgen.vals == NULL);
+}
 
-    /* a different chipset is refused the same way */
+/* What the card check refuses, before PGRAPH and before the first write:
+ * another chipset, and a 0x1540 the generated program cannot be for (no
+ * TPC, no memory partition; grctx.h nv50_grctx_refuse) */
+static void test_refuse_units(void)
+{
+    static const u32 bad[] = { 0x030f0000u, 0x030000ffu, 0x0000ff00u };
+    struct fake_cfg cfg;
+    u32 i;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.irq = 1;
+    for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        cfg.units = bad[i];
+        CHECK(test_bringup(&core, &cfg, 3) == NV50_OK);
+        CHECK(nv50_gr_init(&core) == NV50_ERR_HW);
+        CHECK_EQ(fake_reg_writes(NV_PGRAPH_CTXCTL_DATA), 0);   /* refused before touching PGRAPH */
+        CHECK_EQ(fake_reg_writes(NV_PGRAPH_DEBUG_3), 0);
+        CHECK(core.ctxgen.prog == NULL);
+        nv50_core_close(&core);
+
+        /* nv50_core_init checks before its first write: nothing at all is
+         * written to the card (no MC reset) */
+        fake_configure(&cfg);
+        CHECK(nv50_core_open(&core) == NV50_OK);
+        CHECK(nv50_core_init(&core) == NV50_ERR_HW);
+        CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);
+        CHECK_EQ(fake_reg_writes(NV_PMC_INTR_EN_HOST), 1);    /* the open's unarm only, never armed */
+        CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), 0);
+        nv50_core_close(&core);
+    }
+
+    /* a different chipset is refused by the open, before its first write:
+     * not even the interrupt enable is touched */
     cfg.units = 0;
     cfg.boot0 = 0x094a00a1;   /* chipset 0x94 (test value) */
     fake_configure(&cfg);
-    CHECK(nv50_core_open(&core) == NV50_OK);
+    CHECK(nv50_core_open(&core) == NV50_ERR_HW);
+    CHECK_EQ(fake_reg_writes(NV_PMC_INTR_EN_HOST), 0);
+    CHECK_EQ(fake_reg_writes(NV_PBUS_HOST_MEM_BAR1), 0);
+    CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);
+    /* opened anyway (nv50tool --force, the card-information tools), the card
+     * check refuses it the same way */
+    fake_configure(&cfg);
+    CHECK(nv50_core_open_any(&core) == NV50_OK);
     CHECK(nv50_core_init(&core) == NV50_ERR_HW);
     CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);
+    nv50_core_close(&core);
+
+    /* the test switch (the VxD's RefuseCardTest 1): a good card refused at the
+     * card check the same way, nothing written past the open */
+    cfg.boot0 = 0;
+    fake_configure(&cfg);
+    CHECK(nv50_core_open(&core) == NV50_OK);
+    core.refuse_test = NV_TRUE;
+    CHECK(nv50_core_init(&core) == NV50_ERR_HW);
+    CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);
+    CHECK_EQ(fake_reg_writes(NV_PMC_INTR_EN_HOST), 1);    /* the open's unarm only */
     nv50_core_close(&core);
 
     /* --force: init goes on up to PGRAPH, which still refuses */
     cfg.boot0 = 0;
-    cfg.units = 0x0307007f;
+    cfg.units = 0x030f0000;
     fake_configure(&cfg);
     CHECK(nv50_core_open(&core) == NV50_OK);
     core.force_init = NV_TRUE;
@@ -608,6 +673,7 @@ int main(void)
     CHECK_EQ(fake_lock_depth(), 0);
     test_intr();
     test_units_tpc7();
+    test_units_unconfirmed();
     test_refuse_units();
     test_handover();
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }

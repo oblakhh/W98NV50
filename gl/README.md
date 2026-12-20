@@ -245,12 +245,12 @@ is in `docs/open-points.md`, "OpenGL".
 | `make hw-test` | the card | `build/gl-gpu`: every scene group in three buffer configurations, under forced FSAA 2x/4x/8x, on the multisample pixel formats, `GlClampSpec`, forced anisotropy, two texture units (`GlTexUnits` 2), and the alpha-test groups under transparency antialiasing |
 | `gltest` | the guest | the scenes through `OPENGL32.DLL` and the ICD, plus the WGL cases (`tools/win98/gltest`, `docs/testing.md`) |
 
-The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 530 scenes in 74
+The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 531 scenes in 75
 groups, among them `basic`, `xform`, `raster`, `read`, `tex`, `arrays`, `cva`,
 `mtex`, `envadd`, `clip`, `stencil`, `bgra`, `lists`, `compat`, `fog`,
 `fogdist`, `aniso`, `combine`, `combine4`, `lodbias`, `texlod`, `edge`,
 `light`, `material`, `texgen`, `texmat`, `cube`, `swap`, `fsaa`,
-`index`, `accum`, `eval`, `attrib`, `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`, `stipple`, `logicop`, `edgeflag`, `wide`, `select`, `feedback`, `packed`, `tex3d`, `spec`, `core12`, `core13`, `tex13`, `s3tc`, `msaa`, `tex4` (four texture units), `taa` (transparency antialiasing)) draw
+`index`, `accum`, `eval`, `attrib`, `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`, `deftex`, `stipple`, `logicop`, `edgeflag`, `wide`, `select`, `feedback`, `packed`, `tex3d`, `spec`, `core12`, `core13`, `tex13`, `s3tc`, `msaa`, `tex4` (four texture units), `taa` (transparency antialiasing)) draw
 through the GL API only and judge their read-back against pictures they
 compute from GL's rules.
 
@@ -544,7 +544,10 @@ output are in `docs/testing.md` 2.6, the runs on record in
   2D engine follows printed), `getteximage`: `formats`, `types`,
   `levels`, `texlevel/params`, `proxy/levels`, `texborder/e4`,
   `texindex/maps` (colour-index bytes and bitmaps through the shift,
-  offset and I_TO_x maps).
+  offset and I_TO_x maps), `deftex/cinematic` (the default texture
+  object as Quake 2's cinematics use it: a 256 x 256 image of format 3
+  each frame under a mipmap filter, incomplete until the filters become
+  `GL_LINEAR`, then a sub-image and an image of format 4).
 - `attrib`: one scene a group (`current`, `point`, `line`, `polygon`,
   `polygon-stipple`, `pixel-mode`, `lighting`, `fog`, `depth-buffer`,
   `accum-buffer`, `stencil-buffer`, `viewport`, `transform`, `enable`,

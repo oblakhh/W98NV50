@@ -1,22 +1,31 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# extract-ctxprog.sh - produce the context programs core/gr_ctxprog_nv*.c/.h
-# and their common header core/gr_ctxprog.h from nouveau's generator.
+# extract-ctxprog.sh - the reference context programs and the golden
+# digests the core's generator is tested against (core/tests/ctxprog/),
+# from nouveau's own generator.
 #
 # nouveau builds the NV50-family PGRAPH context program (ctxprog) and the
-# initial context image (ctxvals) at runtime in nvkm/engine/gr/ctxnv50.c.
-# tools/gen/ctxprog/ holds a verbatim copy of that file (nouveau/SOURCE
+# initial context image (ctxvals) at runtime in nvkm/engine/gr/ctxnv50.c,
+# and so does the core with its port of it (core/grctx_nv50.c).
+# tools/gen/ctxprog/ holds a verbatim copy of nouveau's file (nouveau/SOURCE
 # records where it came from), shim headers and a host harness that runs it
-# for each parameter set below and emits portable C. See docs/hw/ctxprog.md.
+# for each parameter set and digest input below and emits portable C. See
+# docs/hw/ctxprog.md.
 #
-#   extract-ctxprog.sh            regenerate core/gr_ctxprog.h, each set's
-#                                 core/gr_ctxprog_nvXX_NAME.c and .h, and the
-#                                 listings docs/hw/ctxprog-nvXX-NAME.txt if
-#                                 envydis is found
+#   extract-ctxprog.sh            regenerate core/tests/ctxprog/: gr_ctxprog.h,
+#                                 each set's gr_ctxprog_nvXX_NAME.c and .h and
+#                                 digests.txt, and the listings
+#                                 docs/hw/ctxprog-nvXX-NAME.txt if envydis is
+#                                 found
 #   extract-ctxprog.sh --check    regenerate into $BUILD/ctxprog and compare
 #                                 byte for byte with the committed files, plus
 #                                 sanity checks (run by `make test`)
 #   extract-ctxprog.sh --disasm   regenerate only the listings (needs envydis)
+#   extract-ctxprog.sh --digests  regenerate only the golden digests
+#                                 core/tests/ctxprog/digests.txt
+#   extract-ctxprog.sh --harness  only build $BUILD/ctxprog/harness and print
+#                                 its path (to run nouveau's generator for
+#                                 any input by hand)
 #
 # Environment: HOSTCC (the Makefile passes its $(CC); default gcc), BUILD,
 # ENVYDIS (default ref/envytools/build/envydis/envydis).
@@ -32,19 +41,52 @@ OUT=$OUT/ctxprog
 HOSTCC=${HOSTCC:-gcc}
 ENVYDIS=${ENVYDIS:-$ROOT/ref/envytools/build/envydis/envydis}
 
-# The parameter sets, one committed program each. Change them here only;
-# they are written into the generated headers and checked by
-# core/tests/test_ctxprog.c. A program is named by its chipset and by what
-# sets its 0x1540 unit mask apart on that chipset: on NV92 (G92 and its
-# shrink G92b) the TPC count, since the boards differ only there. core/gr.c
-# picks the program by the live 0x1540 (docs/hw/ctxprog.md "The programs
-# and how one is chosen").
+# The parameter sets, one reference program each: nouveau's program and
+# default context for a mask confirmed on a card (docs/hw/ctxprog.md
+# "Confirmed masks"), which core/tests/test_ctxprog.c holds the core's
+# generator to byte for byte. Change them here only; they are written into
+# the generated headers. A program is named by its chipset and by what sets
+# its 0x1540 unit mask apart on that chipset: on NV92 (G92 and its shrink
+# G92b) the TPC count, since the boards differ only there.
 #
 # To add one: a name in PROGRAMS, its case in program_set, then
-# `make gen-ctxprog`, a row in core/gr.c ctxprogs[] and the new file in
-# vxd/Makefile's CORE list.
+# `make gen-ctxprog` and its check_reference call in
+# core/tests/test_ctxprog.c.
 PROGRAMS="tpc8 tpc7"
 RAM=gddr3             # device->fb->ram->type; not read for chipset < 0xa0
+
+# The golden digests' inputs: chipset, 0x1540, RAM type. Their output,
+# core/tests/ctxprog/digests.txt, is nouveau's generator run by the
+# harness, and core/tests/test_ctxprog.c checks the core's generator
+# (core/grctx_nv50.c) against every line. Each chipset ctxnv50.c knows
+# with its full unit mask (envytools docs/hw/gpu.rst: TPCs, partitions,
+# MPs per TPC) and one TPC, one partition and one MP less where it has
+# more than one; on 0x92 also the G92 boards' masks of docs/plans/tesla.md
+# 1.2 and a live value with the bits 31:28 the generator ignores. From
+# 0xa0 on each also with GDDR5, the one RAM type that changes the output.
+DIGESTS="
+0x50 0x033f00ff gddr3   0x50 0x033f007f gddr3   0x50 0x031f00ff gddr3   0x50 0x013f00ff gddr3
+0x84 0x03030003 gddr3   0x84 0x03030001 gddr3   0x84 0x03010003 gddr3   0x84 0x01030003 gddr3
+0x86 0x03030001 gddr3   0x86 0x03010001 gddr3   0x86 0x01030001 gddr3
+0x92 0x030f00ff gddr3   0x92 0x030f007f gddr3   0x92 0x030700ff gddr3   0x92 0x010f00ff gddr3
+0x92 0x030f00bf gddr3   0x92 0x030f003f gddr3   0x92 0x0307003f gddr3   0x92 0xf30f00ff gddr3
+0x94 0x030f000f gddr3   0x94 0x030f0007 gddr3   0x94 0x0307000f gddr3   0x94 0x010f000f gddr3
+0x96 0x03030003 gddr3   0x96 0x03030001 gddr3   0x96 0x03010003 gddr3   0x96 0x01030003 gddr3
+0x98 0x01010001 gddr3   0x98 0x03010001 gddr3
+0xa0 0x07ff03ff gddr3   0xa0 0x07ff01ff gddr3   0xa0 0x077f03ff gddr3   0xa0 0x03ff03ff gddr3
+0xa0 0x07ff03ff gddr5   0xa0 0x07ff01ff gddr5   0xa0 0x077f03ff gddr5   0xa0 0x03ff03ff gddr5
+0xa3 0x0703000f gddr3   0xa3 0x07030007 gddr3   0xa3 0x0701000f gddr3   0xa3 0x0303000f gddr3
+0xa3 0x0703000f gddr5   0xa3 0x07030007 gddr5   0xa3 0x0701000f gddr5   0xa3 0x0303000f gddr5
+0xa5 0x07030003 gddr3   0xa5 0x07030001 gddr3   0xa5 0x07010003 gddr3   0xa5 0x03030003 gddr3
+0xa5 0x07030003 gddr5   0xa5 0x07030001 gddr5   0xa5 0x07010003 gddr5   0xa5 0x03030003 gddr5
+0xa8 0x03010001 gddr3   0xa8 0x01010001 gddr3   0xa8 0x03010001 gddr5   0xa8 0x01010001 gddr5
+0xaa 0x01010001 gddr3   0xaa 0x01010001 gddr5
+0xac 0x03010001 gddr3   0xac 0x01010001 gddr3   0xac 0x03010001 gddr5   0xac 0x01010001 gddr5
+0xaf 0x07030003 gddr3   0xaf 0x07030001 gddr3   0xaf 0x07010003 gddr3   0xaf 0x03030003 gddr3
+0xaf 0x07030003 gddr5   0xaf 0x07030001 gddr5   0xaf 0x07010003 gddr5   0xaf 0x03030003 gddr5
+"
+REF=$ROOT/core/tests/ctxprog
+DIGEST_FILE=$REF/digests.txt
 
 # program_set NAME: the set's variables.
 #   CHIPSET, UNITS  the generator's inputs (UNITS: 0x1540 in the generator's bits)
@@ -143,7 +185,7 @@ disasm() {
 		echo "NV${CHIPSET#0x} ($UNITS, $NAME) PGRAPH context program, disassembled with envydis"
 		echo
 		echo "GENERATED by tools/gen/extract-ctxprog.sh - DO NOT EDIT. Verified on hardware: $VERIFIED."
-		echo "program:  core/gr_ctxprog_$PFX.c ${PFX}_ctxprog[] ($(wc -l < "$OUT/w-$PFX") words), harness $PARAMS"
+		echo "program:  core/tests/ctxprog/gr_ctxprog_$PFX.c ${PFX}_ctxprog[] ($(wc -l < "$OUT/w-$PFX") words), harness $PARAMS"
 		echo "envydis:  envytools @ $ENVYREV, envydis -n -m ctx -V g80 -w"
 		echo
 		echo "Columns: word index (= code address), word, mnemonic. 'B' marks a branch target."
@@ -160,18 +202,52 @@ disasm() {
 	echo "extract-ctxprog: wrote ${LIST#"$ROOT"/} ($n words, all opcodes decoded)"
 }
 
+# digests FILE: the golden digests of every DIGESTS input into FILE
+digests() {
+	{
+		echo "# Golden digests of nouveau's PGRAPH context program generator (ctxnv50.c),"
+		echo "# GENERATED by tools/gen/extract-ctxprog.sh --digests - DO NOT EDIT."
+		echo "# nouveau: $REPO @ $COMMIT, run by tools/gen/ctxprog/harness.c."
+		echo "# core/tests/test_ctxprog.c checks core/grctx_nv50.c against each line."
+		echo "# chipset, 0x1540, RAM type: the inputs. words: the program's length."
+		echo "# size: the context in bytes. nonzero: the image's non-zero words."
+		echo "# prog, image: SHA-256 of the program and of the whole default image,"
+		echo "# each as 32-bit little-endian words."
+		echo "# chipset units      ram   words size    nonzero prog image"
+		# shellcheck disable=SC2086
+		set -- $DIGESTS
+		while [ $# -ge 3 ]; do
+			a="--chipset $1 --units $2 --ram $3"
+			# shellcheck disable=SC2086
+			w=$("$HARNESS" $a --words | wc -l)
+			# shellcheck disable=SC2086
+			s=$("$HARNESS" $a --summary | awk '$1 == "context" && $2 == "size" { print $3; exit }')
+			# shellcheck disable=SC2086
+			nz=$("$HARNESS" $a --vals | wc -l)
+			# shellcheck disable=SC2086
+			hp=$("$HARNESS" $a --progbin | sha256sum | cut -d' ' -f1)
+			# shellcheck disable=SC2086
+			hi=$("$HARNESS" $a --imagebin | sha256sum | cut -d' ' -f1)
+			printf '%s %s %-5s %5u 0x%05x %7u %s %s\n' "$1" "$2" "$3" "$w" "$s" "$nz" "$hp" "$hi"
+			shift 3
+		done
+	} > "$1"
+}
+
 DISASM_HOWTO="build envytools (see docs/environment.md; ref/envytools/build/envydis/envydis) or point ENVYDIS at an envydis binary, then run: ENVYDIS=/path/to/envydis tools/gen/extract-ctxprog.sh --disasm"
 
 case $mode in
 gen)
-	"$HARNESS" --emit-common "$ROOT/core"
-	echo "extract-ctxprog: wrote core/gr_ctxprog.h"
+	"$HARNESS" --emit-common "$REF"
+	echo "extract-ctxprog: wrote core/tests/ctxprog/gr_ctxprog.h"
+	digests "$DIGEST_FILE"
+	echo "extract-ctxprog: wrote ${DIGEST_FILE#"$ROOT"/} ($(grep -vc '^#' "$DIGEST_FILE") inputs)"
 	for set in $PROGRAMS; do
 		program_set "$set"
-		emit "$ROOT/core"
+		emit "$REF"
 		# shellcheck disable=SC2086
 		"$HARNESS" $PARAMS --summary
-		echo "extract-ctxprog: wrote core/gr_ctxprog_$PFX.c core/gr_ctxprog_$PFX.h"
+		echo "extract-ctxprog: wrote core/tests/ctxprog/gr_ctxprog_$PFX.c and .h"
 		if [ -x "$ENVYDIS" ]; then
 			disasm
 		else
@@ -190,8 +266,8 @@ gen)
 	rm -rf "$OUT/check" "$OUT/check2"
 	mkdir -p "$OUT/check" "$OUT/check2"
 	"$HARNESS" --emit-common "$OUT/check"
-	cmp "$OUT/check/gr_ctxprog.h" "$ROOT/core/gr_ctxprog.h" ||
-		fail "core/gr_ctxprog.h differs from a fresh regeneration; run make gen-ctxprog"
+	cmp "$OUT/check/gr_ctxprog.h" "$REF/gr_ctxprog.h" ||
+		fail "core/tests/ctxprog/gr_ctxprog.h differs from a fresh regeneration; run make gen-ctxprog"
 	# other NV50-family configurations, for "the parameters matter" below
 	"$HARNESS" --chipset 0x84 --units 0x03030003 --words > "$OUT/w-nv84"
 	"$HARNESS" --chipset 0x94 --units 0x030f000f --words > "$OUT/w-nv94"
@@ -200,8 +276,8 @@ gen)
 		program_set "$set"
 		emit "$OUT/check"
 		for f in "gr_ctxprog_$PFX.c" "gr_ctxprog_$PFX.h"; do
-			cmp "$OUT/check/$f" "$ROOT/core/$f" ||
-				fail "core/$f differs from a fresh regeneration; run make gen-ctxprog"
+			cmp "$OUT/check/$f" "$REF/$f" ||
+				fail "core/tests/ctxprog/$f differs from a fresh regeneration; run make gen-ctxprog"
 		done
 		# a second run must be identical (no uninitialised state in the harness)
 		emit "$OUT/check2"
@@ -218,10 +294,20 @@ gen)
 			fail "${LIST#"$ROOT"/} does not list the current program. To fix: $DISASM_HOWTO"
 	done
 	# no committed program without a set
-	for f in "$ROOT"/core/gr_ctxprog_*.c; do
-		[ -f "$OUT/check/${f##*/}" ] || fail "core/${f##*/} has no parameter set in PROGRAMS"
+	for f in "$REF"/gr_ctxprog_*.c; do
+		[ -f "$OUT/check/${f##*/}" ] || fail "core/tests/ctxprog/${f##*/} has no parameter set in PROGRAMS"
 	done
-	echo "ctxprog: regenerated output matches core/gr_ctxprog.h and core/gr_ctxprog_nv*.[ch] ($PROGRAMS); listings match"
+	digests "$OUT/check/digests.txt"
+	cmp "$OUT/check/digests.txt" "$DIGEST_FILE" ||
+		fail "${DIGEST_FILE#"$ROOT"/} differs from a fresh regeneration; run make gen-ctxprog"
+	echo "ctxprog: regenerated output matches core/tests/ctxprog/gr_ctxprog.h and gr_ctxprog_nv*.[ch] ($PROGRAMS); listings match; $(grep -vc '^#' "$DIGEST_FILE") golden digests match"
+	;;
+--harness)
+	echo "$HARNESS"
+	;;
+--digests)
+	digests "$DIGEST_FILE"
+	echo "extract-ctxprog: wrote ${DIGEST_FILE#"$ROOT"/} ($(grep -vc '^#' "$DIGEST_FILE") inputs)"
 	;;
 --disasm)
 	[ -x "$ENVYDIS" ] || fail "envydis not found at $ENVYDIS. $DISASM_HOWTO"
@@ -231,6 +317,6 @@ gen)
 	done
 	;;
 *)
-	fail "unknown mode '$mode' (use no argument, --check or --disasm)"
+	fail "unknown mode '$mode' (use no argument, --check, --digests, --disasm or --harness)"
 	;;
 esac

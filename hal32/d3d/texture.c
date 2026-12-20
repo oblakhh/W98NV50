@@ -21,11 +21,21 @@
  * order, each a 2D chain, the face stride the chain's size aligned to
  * the tile of level 0 (layer_stride).
  *
- * Each texture has a fixed TIC entry, its slot here; sampler states get
- * TSC entries from a cache. The CPU writes an entry only while no queued
- * work can read it (a free slot, or after waiting for the channel), and
- * the draw that first uses it is preceded by TIC_FLUSH / TSC_FLUSH and
- * the texture cache invalidation (g3d_tex_flush), as after every upload.
+ * A texture's record lives as long as its surfaces: the records are as
+ * many as the HAL's surfaces, so they never run out first. Its copy and
+ * its TIC entry are caches. TIC entries 0..2046 go to the textures as
+ * draws bind them, the least recently bound one taken over by a newly
+ * bound texture (Mesa's nv50_screen_tic_alloc takes over entries the same
+ * way, round robin). A copy is dropped when the GPU's budget runs short
+ * (vid_gpu_room), the least recently used first, and made again from the
+ * surfaces at the next bind. Either is taken only from a texture no
+ * queued work samples (its last bind's fence passed, after a kick if that
+ * bind is not out yet) and never from one the draw being built uses (the
+ * last texture each stage looked up). Sampler states get TSC entries from
+ * a cache. The CPU writes an entry only while no queued work can read it,
+ * and the draw that first uses it is preceded by TIC_FLUSH / TSC_FLUSH
+ * and the texture cache invalidation (g3d_tex_flush), as after every
+ * upload.
  *
  * What does not depend on Direct3D is shared with the OpenGL driver
  * (step G3, docs/history/plans/opengl-plan.md 4.2): the layout, the formats'
@@ -43,7 +53,9 @@
 #include "d3d/texconv.h"
 #include "d3d/texmap.h"
 
-#define MAX_TEX    1024                 /* TIC entries 0..1023 (the table has 2048) */
+#define MAX_TEX    HAL_MAX_SURFACES     /* each texture has a surface of its own: never the first to run out */
+#define MAX_CUBE   (HAL_MAX_SURFACES / 6 + 1)  /* a cube has six surfaces or more */
+#define NTIC       2047                 /* TIC entries 0..2046 (the table has 2048, 2047 is zpass.c's) */
 #define MAX_LEVELS 13                   /* 4096 x 4096 */
 #define MAX_TSC    512
 #define TS_ADDRESSW 25                  /* D3DTSS_ADDRESSW (DX8; DX7's d3dtypes.h stops at 24) */
@@ -67,14 +79,34 @@ typedef char texmap_numbers[(TM_ADDR_WRAP == D3DTADDRESS_WRAP && TM_ADDR_MIRROR 
                              MAX_LEVELS == G3D_TEX_MAX_LEVELS) ? 1 : -1];
 
 typedef struct {
-    SURFREC *lvl[6 * MAX_LEVELS];       /* face f level l at f * MAX_LEVELS + l; lvl[0] == NULL: free slot */
+    SURFREC *lvl[MAX_LEVELS];           /* face 0 (2D: the texture); lvl[0] == NULL: a free record */
     DWORD nlvl, nface, fmt;
-    DWORD bo, bytes;                    /* the copy's BO and its size (counted in vid_gpu_used) */
+    DWORD cube;                         /* faces 1..5: cubes[cube - 1], 0 = none */
+    DWORD bo, bytes;                    /* the copy's BO and its size (counted in vid_gpu_used); 0 = no copy */
     u64   gpu;
+    DWORD tic;                          /* TIC entry + 1, 0 = none */
+    DWORD seq;                          /* the fence after which no queued work reads the copy (0 = none) */
+    DWORD used;                         /* use_tick at its last lookup: the copies' least recently used */
 } TEX;
-#define LVL(t, f, l) ((t)->lvl[(f) * MAX_LEVELS + (l)])
 
 static TEX tex[MAX_TEX];
+static SURFREC *cubes[MAX_CUBE][5 * MAX_LEVELS];  /* face f (1..5) level l at (f - 1) * MAX_LEVELS + l */
+static DWORD next_free;                 /* where create() starts looking for a free record */
+static DWORD use_tick;
+
+static SURFREC **lvl_at(const TEX *t, DWORD f, DWORD l)
+{
+    return f ? &cubes[t->cube - 1][(f - 1) * MAX_LEVELS + l] : (SURFREC **)&t->lvl[l];
+}
+#define LVL(t, f, l) (*lvl_at((t), (f), (l)))
+
+/* The TIC entries: owner (record index + 1, 0 = free), the fence of the
+ * entry's last bind, and a list in order of the binds (tic_next from the
+ * sentinel NTIC is the least recently bound) */
+static DWORD tic_owner[NTIC], tic_seq[NTIC];
+static WORD tic_prev[NTIC + 1], tic_next[NTIC + 1];
+static TEX *cur[FF_MAX_STAGES];         /* the texture each stage looked up last: the draw being built */
+static DWORD n_tic_taken, n_copy_dropped;
 
 static DWORD tsc_tab[MAX_TSC][8], n_tsc;
 static DWORD bound_tic[FF_MAX_STAGES], bound_tsc[FF_MAX_STAGES];
@@ -141,20 +173,98 @@ static LPDDRAWI_DDRAWSURFACE_LCL next_level(LPDDRAWI_DDRAWSURFACE_LCL s)
     return NULL;
 }
 
+/* Has queued work stopped reading what the fence seq guards? A seq
+ * after the last kick is in the pushbuffer still: kicked first. */
+static void seq_wait(DWORD seq, int site)
+{
+    if (!seq || !chan_ready()) return;
+    if ((LONG)(seq - blk->halLastSeq) > 0 && !chan_submit()) return;
+    chan_wait(seq, site);
+}
+
+static BOOL seq_passed(DWORD seq)
+{
+    return !seq || !chan_ready() || ((LONG)(seq - blk->halLastSeq) <= 0 && chan_passed(seq));
+}
+
+static BOOL in_draw(const TEX *t)
+{
+    DWORD k;
+    for (k = 0; k < FF_MAX_STAGES; k++)
+        if (cur[k] == t) return TRUE;
+    return FALSE;
+}
+
+static void tic_unlink(DWORD e)
+{
+    tic_next[tic_prev[e]] = tic_next[e];
+    tic_prev[tic_next[e]] = tic_prev[e];
+}
+
+/* e becomes the most recently bound entry (head: the least recently bound one) */
+static void tic_touch(DWORD e, BOOL head)
+{
+    DWORD at = head ? tic_next[NTIC] : NTIC;    /* insert before it */
+    tic_unlink(e);
+    tic_next[e] = at;
+    tic_prev[e] = tic_prev[at];
+    tic_next[tic_prev[at]] = e;
+    tic_prev[at] = e;
+}
+
+static void tic_init(void)
+{
+    DWORD e;
+    for (e = 0; e <= NTIC; e++) {
+        tic_next[e] = (WORD)(e == NTIC ? 0 : e + 1);
+        tic_prev[e] = (WORD)(e == 0 ? NTIC : e - 1);
+    }
+    ZeroMemory(tic_owner, sizeof tic_owner);
+    ZeroMemory(tic_seq, sizeof tic_seq);
+}
+
+/* t gives its TIC entry back; the entry's fence still guards it */
+static void tic_release(TEX *t)
+{
+    DWORD e;
+    if (!t->tic) return;
+    e = t->tic - 1;
+    tic_owner[e] = 0;
+    t->tic = 0;
+    tic_touch(e, TRUE);                 /* free entries are taken first */
+}
+
+/* the copy goes (its TIC entry too); the surfaces keep the texels, and
+ * the next bind makes it again */
+static void copy_drop(TEX *t, int site)
+{
+    struct nv50_bo_free_in in;
+    DWORD k, l;
+    if (!t->bo) return;
+    seq_wait(t->seq, site);
+    tic_release(t);
+    ZeroMemory(&in, sizeof in);
+    in.handle = t->bo;
+    vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0);
+    vid_gpu_used -= t->bytes;
+    t->bo = t->bytes = 0;
+    t->gpu = 0;
+    t->seq = 0;
+    for (k = 0; k < t->nface; k++)
+        for (l = 0; l < t->nlvl; l++) LVL(t, k, l)->cpu_written = TRUE;     /* all of it up again */
+}
+
 static void free_slot(DWORD i)
 {
     TEX *t = &tex[i];
-    struct nv50_bo_free_in in;
-    DWORD l;
-    chan_wait(blk->halLastSeq, PW_TEXFREE);    /* no queued draw samples it any more */
-    for (l = 0; l < 6 * MAX_LEVELS; l++)
-        if (t->lvl[l]) t->lvl[l]->tex_slot = 0;
-    if (t->bo) {
-        ZeroMemory(&in, sizeof in);
-        in.handle = t->bo;
-        vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0);
-        vid_gpu_used -= t->bytes;
-    }
+    DWORD k, l;
+    copy_drop(t, PW_TEXFREE);           /* no queued draw samples it any more */
+    for (k = 0; k < t->nface; k++)
+        for (l = 0; l < t->nlvl; l++)
+            if (LVL(t, k, l)) LVL(t, k, l)->tex_slot = 0;
+    if (t->cube) ZeroMemory(cubes[t->cube - 1], sizeof cubes[0]);
+    for (k = 0; k < FF_MAX_STAGES; k++)
+        if (cur[k] == t) cur[k] = NULL;
     ZeroMemory(t, sizeof *t);
 }
 
@@ -162,6 +272,29 @@ static void free_slot(DWORD i)
 void d3dtex_forget(SURFREC *r)
 {
     if (r->tex_slot && r->tex_slot <= MAX_TEX) free_slot(r->tex_slot - 1);
+}
+
+/* The GPU budget is short by `need` bytes (vid_gpu_room): copies go, the
+ * least recently used first, until it fits or none is left that the draw
+ * being built does not use. */
+void d3dtex_evict(DWORD need)
+{
+    DWORD i, n = 0, freed = 0;
+    static DWORD n_log;
+    while ((u64)vid_gpu_used + need > vid_gpu_total()) {
+        TEX *v = NULL;
+        for (i = 0; i < MAX_TEX; i++)
+            if (tex[i].bo && !in_draw(&tex[i]) && (!v || (LONG)(tex[i].used - v->used) < 0)) v = &tex[i];
+        if (!v) break;
+        freed += v->bytes;
+        copy_drop(v, PW_TEXFREE);
+        n++;
+    }
+    n_copy_dropped += n;
+    if (n && n_log++ < 8)
+        hal_log("textures: copies dropped: %lu (%lu KB) for %lu KB in the GPU's budget: %lu of %lu MB in use; %lu dropped "
+                "so far, made again at their next draw%s", n, freed >> 10, need >> 10, vid_gpu_used >> 20,
+                vid_gpu_total() >> 20, n_copy_dropped, n_log == 8 ? " (not logged again)" : "");
 }
 
 /* the 3D context's tables are gone (d3dhw_fini) or new (d3dhw_ready) */
@@ -182,6 +315,8 @@ void d3dtex_reset(void)
     DWORD i;
     for (i = 0; i < MAX_TEX; i++)
         if (tex[i].lvl[0]) free_slot(i);
+    tic_init();
+    next_free = 0;
     n_tsc = 0;
     for (i = 0; i < FF_MAX_STAGES; i++) bound_tic[i] = bound_tsc[i] = ~0ul;
     flush_needed = TRUE;
@@ -214,7 +349,7 @@ static BOOL is_cube(LPDDRAWI_DDRAWSURFACE_LCL s)
 /* TIC entry `entry` for texture t (g3d_tic_entry: Mesa's
  * nv50_create_texture_view, block-linear, class > NV50_3D), its copy at
  * t->gpu, 2D or a cube, all its levels. Written only while no queued
- * work reads the entry (a free one); the next bind flushes the TIC cache. */
+ * work reads the entry (tic_take); the next bind flushes the TIC cache. */
 static void tic_write(DWORD entry, const TEX *t)
 {
     u32 *e = (u32 *)(d3dhw_txc_cpu() + entry * 32);
@@ -233,23 +368,116 @@ static void tic_write(DWORD entry, const TEX *t)
     flush_needed = TRUE;
 }
 
-static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
+/* A TIC entry for t, which has its copy: a free one, else the least
+ * recently bound one no queued work reads and the draw being built does
+ * not use (its texture loses it), else, when every entry is read by
+ * queued work, the least recently bound one after waiting for it. */
+static void tic_take(TEX *t)
+{
+    DWORD e = tic_next[NTIC], n, k, wait = NTIC;
+    static DWORD n_waits;
+    for (n = 0; n < NTIC; n++, e = tic_next[e]) {
+        if (tic_owner[e] && in_draw(&tex[tic_owner[e] - 1])) continue;
+        if (wait == NTIC) wait = e;
+        if (seq_passed(tic_seq[e])) break;
+    }
+    if (n == NTIC) {                    /* in queued work, every one: the oldest */
+        e = wait;
+        if (n_waits++ < 4) hal_log("textures: every TIC entry is in queued work: waiting for entry %lu", e);
+        seq_wait(tic_seq[e], PW_TEXFREE);
+    }
+    if (tic_owner[e]) {
+        tex[tic_owner[e] - 1].tic = 0;
+        n_tic_taken++;
+    }
+    tic_owner[e] = (DWORD)(t - tex) + 1;
+    t->tic = e + 1;
+    tic_write(e, t);
+    for (k = 0; k < FF_MAX_STAGES; k++)
+        if (bound_tic[k] == e) bound_tic[k] = ~0ul;     /* bound again after the flush */
+    tic_touch(e, FALSE);
+}
+
+/* Why the last create() or copy_make() failed: the reason for the stage's
+ * log line, and each reason once in full (texture_failed). */
+enum { TF_FORMAT, TF_LEVELS, TF_CUBE, TF_MEMORY, TF_ALLOC, TF_N };
+static DWORD tf_why;
+static BOOL tf_first(DWORD why)
+{
+    static BOOL said[TF_N];
+    BOOL first = !said[why];
+    tf_why = why;
+    said[why] = TRUE;
+    return first;
+}
+#define TF_LOG "texture not made (logged once for this reason): "
+
+/* t's block-linear copy, in the GPU's budget (copies the least recently
+ * used textures give up when it is short: d3dtex_evict through
+ * vid_gpu_room), every level marked for upload */
+static BOOL copy_make(TEX *t)
 {
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out;
+    SURFREC *top = LVL(t, 0, 0);
+    DWORD e, k, l, tries;
+    ZeroMemory(&in, sizeof in);
+    in.size = (g3d_tex_size(hw_fmt(t), top->width, top->height, t->nlvl, t->nface) + 4095) & ~4095ul;
+    in.align = 4096;
+    in.domain = NV50_BO_DOMAIN_VRAM;
+    in.layout = NV50_BO_LAYOUT_BLOCK;
+    in.memtype = G3D_TEX_KIND;          /* nv50_mt_choose_storage_type: colour, 32 bits and less */
+    for (tries = 0;; tries++) {
+        if (!vid_gpu_room((DWORD)in.size)) {
+            if (tf_first(TF_MEMORY)) hal_log(TF_LOG "%lux%lu %s, %lu levels: its copy (%lu KB) does not fit the GPU's budget, "
+                           "%lu of %lu MB in use after dropping the copies the draw does not use",
+                           top->width, top->height, fmts[t->fmt].name, t->nlvl, (DWORD)(in.size >> 10),
+                           vid_gpu_used >> 20, vid_gpu_total() >> 20);
+            return FALSE;
+        }
+        ZeroMemory(&out, sizeof out);
+        if ((e = vxd_call(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &out, sizeof out)) == 0 && out.handle) break;
+        if (tries) {
+            if (tf_first(TF_ALLOC)) hal_log(TF_LOG "%lux%lu %s, %lu levels: BO_ALLOC of its copy (%lu KB): error %lu", top->width,
+                           top->height, fmts[t->fmt].name, t->nlvl, (DWORD)(in.size >> 10), e);
+            return FALSE;
+        }
+        d3dtex_evict((DWORD)in.size);   /* the heap is fuller than the budget says: room once more */
+    }
+    t->bo = out.handle;
+    vxd_bo_own(t->bo);                  /* the drawing process's, whose texture it is (hal.h) */
+    t->gpu = out.gpu;
+    t->bytes = (DWORD)out.size;
+    vid_gpu_used += t->bytes;
+    for (k = 0; k < t->nface; k++)
+        for (l = 0; l < t->nlvl; l++) LVL(t, k, l)->cpu_written = TRUE;    /* everything goes up once */
+    return TRUE;
+}
+
+/* The record of the texture whose top level is s (top) and its copy:
+ * the levels and faces that are surfaces of ours of the sizes Mesa's
+ * layout gives them. NULL with tf_why when it cannot be sampled. */
+static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
+{
     LPDDRAWI_DDRAWSURFACE_LCL l = s;
-    DWORD i, f = format_of(s, top), e, k, n;
+    DWORD i, f = format_of(s, top), k, n;
     TEX *t;
     if (f == NFMT) {
-        D3D_LOG("texture %lux%lu, %lu bpp: format not supported", top->width, top->height, top->bpp);
+        const DDPIXELFORMAT *pf = &s->lpGbl->ddpfSurface;
+        if (tf_first(TF_FORMAT)) hal_log(TF_LOG "%lux%lu: its format is not one the driver samples (%lu bpp, pixel format flags "
+                       "%08lx, FourCC %08lx, masks %08lx %08lx %08lx %08lx)", top->width, top->height, top->bpp,
+                       (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) ? pf->dwFlags : 0, top->fourcc,
+                       pf->dwRBitMask, pf->dwGBitMask, pf->dwBBitMask, pf->dwRGBAlphaBitMask);
         return NULL;
     }
-    for (i = 0; i < MAX_TEX && tex[i].lvl[0]; i++)
+    for (n = 0; n < MAX_TEX && tex[(next_free + n) % MAX_TEX].lvl[0]; n++)
         ;
-    if (i == MAX_TEX) {
-        D3D_LOG("texture %lux%lu: no TIC entry left", top->width, top->height);
+    if (n == MAX_TEX) {                 /* cannot happen: as many records as surfaces */
+        if (tf_first(TF_MEMORY)) hal_log(TF_LOG "%lux%lu: no texture record left (%u)", top->width, top->height, MAX_TEX);
         return NULL;
     }
+    i = (next_free + n) % MAX_TEX;
+    next_free = (i + 1) % MAX_TEX;
     t = &tex[i];
     ZeroMemory(t, sizeof *t);
     t->fmt = f;
@@ -273,9 +501,22 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
         t->lvl[t->nlvl++] = r;
         l = next_level(l);
     }
-    if (!t->nlvl) { ZeroMemory(t, sizeof *t); return NULL; }
+    if (!t->nlvl) {
+        ZeroMemory(t, sizeof *t);
+        if (tf_first(TF_LEVELS)) hal_log(TF_LOG "%lux%lu %s: its top level is not a surface the driver made", top->width, top->height,
+                       fmts[f].name);
+        return NULL;
+    }
     t->nface = 1;
     if (is_cube(s)) {                   /* the other five faces, each with the same chain */
+        for (k = 0; k < MAX_CUBE && cubes[k][0]; k++)
+            ;
+        if (k == MAX_CUBE) {            /* cannot happen: a cube has six surfaces or more */
+            ZeroMemory(t, sizeof *t);
+            if (tf_first(TF_CUBE)) hal_log(TF_LOG "cube map %lux%lu: no cube record left (%u)", top->width, top->height, MAX_CUBE);
+            return NULL;
+        }
+        t->cube = k + 1;
         for (k = 1; k < 6; k++) {
             l = cube_face(s, k);
             for (n = 0; l && n < t->nlvl; n++) {
@@ -287,50 +528,29 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
                 l = next_level(l);
             }
             if (n < t->nlvl) {
-                D3D_LOG("cube map %lux%lu: face %lu incomplete", top->width, top->height, k);
+                ZeroMemory(cubes[t->cube - 1], sizeof cubes[0]);
                 ZeroMemory(t, sizeof *t);
+                if (tf_first(TF_CUBE)) hal_log(TF_LOG "cube map %lux%lu: face %lu incomplete", top->width, top->height, k);
                 return NULL;
             }
         }
         t->nface = 6;
     }
-    ZeroMemory(&in, sizeof in);
-    in.size = (g3d_tex_size(hw_fmt(t), top->width, top->height, t->nlvl, t->nface) + 4095) & ~4095ul;
-    in.align = 4096;
-    in.domain = NV50_BO_DOMAIN_VRAM;
-    in.layout = NV50_BO_LAYOUT_BLOCK;
-    in.memtype = G3D_TEX_KIND;          /* nv50_mt_choose_storage_type: colour, 32 bits and less */
-    if (!vid_gpu_room((DWORD)in.size)) {
-        hal_log("texture %lux%lu, %lu levels: its copy (%lu KB) does not fit the GPU budget (%lu of %lu MB in use)",
-                top->width, top->height, t->nlvl, (DWORD)(in.size >> 10), vid_gpu_used >> 20, vid_gpu_total() >> 20);
+    if (!copy_make(t)) {
+        if (t->cube) ZeroMemory(cubes[t->cube - 1], sizeof cubes[0]);
         ZeroMemory(t, sizeof *t);
         return NULL;
     }
-    ZeroMemory(&out, sizeof out);
-    if ((e = vxd_call(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &out, sizeof out)) != 0 || !out.handle) {
-        hal_log("texture %lux%lu, %lu levels: BO_ALLOC error %lu", top->width, top->height, t->nlvl, e);
-        ZeroMemory(t, sizeof *t);
-        return NULL;
-    }
-    t->bo = out.handle;
-    vxd_bo_own(t->bo);                  /* the drawing process's, whose texture it is (hal.h) */
-    t->gpu = out.gpu;
-    t->bytes = (DWORD)out.size;
-    vid_gpu_used += t->bytes;
     for (k = 0; k < t->nface; k++)
-        for (e = 0; e < t->nlvl; e++) {
-            LVL(t, k, e)->tex_slot = i + 1;
-            LVL(t, k, e)->cpu_written = TRUE;   /* everything goes up once */
-        }
-    tic_write(i, t);
+        for (n = 0; n < t->nlvl; n++) LVL(t, k, n)->tex_slot = i + 1;
     n_created++;
     if (fmts[f].fourcc == BUMP || fmts[f].hw == G3D_TF_RGBA8_SNORM || fmts[f].hw == G3D_TF_DUDV16 || t->nface == 6) {
         static DWORD n_sig;             /* signed formats and cubes (phase 6 bring-up): past the log budget */
-        if (n_sig++ < 32) hal_log("texture %lu: %lux%lu %s%s, %lu levels, TIC %lu", n_created, top->width, top->height,
+        if (n_sig++ < 32) hal_log("texture %lu: %lux%lu %s%s, %lu levels, record %lu", n_created, top->width, top->height,
                                   fmts[f].name, t->nface == 6 ? " cube" : "", t->nlvl, i);
     } else
-    D3D_LOG("texture %lu: %lux%lu %s%s, %lu levels, TIC %lu, %lu KB at %08lx", n_created, top->width, top->height,
-            fmts[f].name, t->nface == 6 ? " cube" : "", t->nlvl, i, (DWORD)(in.size >> 10), (DWORD)t->gpu);
+    D3D_LOG("texture %lu: %lux%lu %s%s, %lu levels, record %lu, %lu KB at %08lx", n_created, top->width, top->height,
+            fmts[f].name, t->nface == 6 ? " cube" : "", t->nlvl, i, t->bytes >> 10, (DWORD)t->gpu);
     return t;
 }
 
@@ -349,10 +569,19 @@ static void miss(D3DCTX *c, DWORD stage, const char *why)
     hal_log("ctx %lu stage %lu texture handle %lu: %s", c->id, stage, c->tex_handle[stage], why);
 }
 
-/* the stage's texture and its TIC entry */
-static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl, DWORD *tic)
+static const char *const tf_text[TF_N] = {
+    "not drawn: its format is not one the driver samples",
+    "not drawn: its top level is not a surface of the driver's",
+    "not drawn: a cube face or level set before its cube was sampled, or an incomplete cube",
+    "not drawn: no room for its copy in video memory",
+    "not drawn: its copy's allocation failed",
+};
+
+/* the stage's texture with its copy, the draw's from now on (cur) */
+static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl)
 {
     SURFREC *r;
+    TEX *t;
     if (c->tex_gen[stage] != d3d_handle_gen) {  /* the handle table changed: look it up again */
         c->tex_lcl[stage] = c->tex_handle[stage] ? d3d_surface(c->ddlcl, c->tex_handle[stage]) : NULL;
         c->tex_gen[stage] = d3d_handle_gen;
@@ -365,10 +594,12 @@ static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl, DWORD
         return NULL;
     }
     if (r->tex_slot && r->tex_slot <= MAX_TEX && tex[r->tex_slot - 1].lvl[0] == r) {
-        *tic = r->tex_slot - 1;
-        return &tex[r->tex_slot - 1];
-    }
-    if (r->tex_slot) {
+        t = &tex[r->tex_slot - 1];
+        if (!t->bo && !copy_make(t)) {
+            miss(c, stage, tf_text[tf_why]);
+            return NULL;
+        }
+    } else if (r->tex_slot) {
         /* A lower level or cube face of another texture on its own. No
          * runtime hands one over: DX7's SetTexture of a mip level or a
          * cube face succeeds and binds texture handle 0 (the "no texture"
@@ -376,15 +607,13 @@ static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl, DWORD
          * textures. Only a handle of an older interface could; not drawn. */
         miss(c, stage, "a lower level or cube face of another texture: not a texture on its own, not drawn");
         return NULL;
+    } else if (!(t = create(*lcl, r))) {
+        miss(c, stage, tf_text[tf_why]);
+        return NULL;
     }
-    {
-        TEX *t = create(*lcl, r);
-        if (!t) miss(c, stage, is_cube(*lcl) ? "create failed (a cube face or level set before its cube was sampled, "
-                                               "an incomplete cube, or its format)"
-                                             : "create failed (levels or format)");
-        else *tic = (DWORD)(t - tex);
-        return t;
-    }
+    t->used = ++use_tick;
+    if (stage < FF_MAX_STAGES) cur[stage] = t;
+    return t;
 }
 
 /* the stage's texture as the 3D engine samples it (made here): IR_TEX_2D,
@@ -392,8 +621,7 @@ static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl, DWORD
 DWORD d3dtex_target(D3DCTX *c, DWORD stage)
 {
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
-    DWORD tic;
-    TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl, &tic) : NULL;
+    TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl) : NULL;
     return !t ? 0 : t->nface == 6 ? IR_TEX_CUBE : IR_TEX_2D;
 }
 
@@ -407,9 +635,8 @@ DWORD d3dtex_target(D3DCTX *c, DWORD stage)
 BOOL d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4])
 {
     LPDDRAWI_DDRAWSURFACE_LCL lcl, live;
-    DWORD tic;
     u32 mask[4];
-    TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl, &tic) : NULL;
+    TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl) : NULL;
     if (!t) return FALSE;
     /* The handle table keeps a copy of the local taken at CreateSurfaceEx
      * (context.c); the key lives in the runtime's local, which pre-DX8
@@ -657,10 +884,13 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
     DWORD l, k, slot, tsc, n = 0, seq;
     PROF_PUSH(PC_TEX);
     PROF_COUNT(PK_TEXBIND, 1);
-    if (!(t = tex_of(c, stage, &lcl, &slot))) {
+    if (!(t = tex_of(c, stage, &lcl))) {
         PROF_POP(PC_TEX);
         return;
     }
+    if (!t->tic) tic_take(t);
+    else tic_touch(t->tic - 1, FALSE);
+    slot = t->tic - 1;
     for (k = 0; k < t->nface; k++)
         for (l = 0; l < t->nlvl; l++) {
             SURFREC *r = LVL(t, k, l);
@@ -694,5 +924,6 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
         bound_tic[stage] = slot;
         bound_tsc[stage] = tsc;
     }
+    t->seq = tic_seq[slot] = blk->halLastSeq + 1 ? blk->halLastSeq + 1 : 1;   /* the draw goes out with the next kick */
     PROF_POP(PC_TEX);
 }

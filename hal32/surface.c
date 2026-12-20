@@ -15,7 +15,7 @@
 #include "msaa.h"
 #include "hw/nv50_defs.h"
 
-#define MAX_SURFACES 4096
+#define MAX_SURFACES HAL_MAX_SURFACES
 static SURFREC surfs[MAX_SURFACES];
 /* Two budgets (2026-11-10, hal32/design.md section 5, "Two budgets";
  * docs/architecture.md: Windows sees at most the capped total, the GPU's own
@@ -35,7 +35,7 @@ static SURFREC surfs[MAX_SURFACES];
  *       log line where it happens. */
 DWORD vid_used;
 DWORD vid_gpu_used;
-static DWORD gpu_budget;
+static DWORD gpu_budget, gpu_heap;      /* the budget, and what it is without GpuBudgetMB */
 
 /* What DirectDraw may count as video memory: the Windows-facing VRAM total
  * (capped, docs/architecture.md) less the window the primary lives in. */
@@ -62,11 +62,27 @@ void vid_budget_init(const struct nv50_info *info)
     take = ident + im + GPU_MARGIN + vid_total();
     heap = heap > take ? heap - take : 0;
     if (heap > 0xFFFFFFFFull) heap = 0xFFFFFFFFull;
-    if ((DWORD)heap != gpu_budget)
+    if ((DWORD)heap != gpu_heap)
         hal_log("VRAM budgets: %lu MB for Windows' surfaces, %lu MB for the GPU's own copies (heap of %lu MB usable, "
                 "window %lu MB, instance memory %lu MB, margin %lu MB)", vid_total() >> 20, (DWORD)(heap >> 20),
                 (DWORD)(info->vram_usable >> 20), (DWORD)(ident >> 20), (DWORD)(im >> 20), GPU_MARGIN >> 20);
-    gpu_budget = (DWORD)heap;
+    gpu_heap = (DWORD)heap;
+    vid_budget_cap();
+}
+
+/* GpuBudgetMB (HKLM\Software\W98NV50\nv50, DWORD, absent = 0 = no cap),
+ * a test switch read here and at every ContextCreate: the GPU copies'
+ * budget at most that many MB, so that the textures' copies run short
+ * (d3d8test textures) */
+void vid_budget_cap(void)
+{
+    DWORD cap = hal_reg_dword("GpuBudgetMB"), b = gpu_heap;
+    if (cap && cap < 4096 && (cap << 20) < b) b = cap << 20;
+    if (b != gpu_budget && gpu_budget && b != gpu_heap)
+        hal_log("VRAM budgets: the GPU's own copies capped at %lu MB (GpuBudgetMB)", b >> 20);
+    else if (b != gpu_budget && gpu_budget)
+        hal_log("VRAM budgets: the GPU's own copies back at %lu MB", b >> 20);
+    gpu_budget = b;
 }
 
 DWORD vid_gpu_total(void)
@@ -76,6 +92,8 @@ DWORD vid_gpu_total(void)
 
 BOOL vid_gpu_room(DWORD bytes)
 {
+    if ((u64)vid_gpu_used + bytes <= gpu_budget) return TRUE;
+    d3dtex_evict(bytes);                /* textures' copies are a cache: made again at their next draw */
     return (u64)vid_gpu_used + bytes <= gpu_budget;
 }
 
@@ -469,6 +487,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     surfs[i].bpp = bpp;
     surfs[i].alpha = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_ALPHAPIXELS);
     surfs[i].zeta = zeta;
+    surfs[i].z_undef = zeta;            /* defined at its first bind (d3d/hw.c z_define) */
     surfs[i].zfmt = stencil ? NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT : NV_G80_ZETA_FORMAT_Z32_FLOAT;
     surfs[i].ms_app = ms_app;
     surfs[i].ms = zeta ? ms : 0;        /* a colour surface's level is its shadow's (shadow_attach) */
@@ -624,6 +643,22 @@ static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
         hal_log("flip chain surface %lu: caps %08lx, offset %lx", i, s->ddsCaps.dwCaps, off);
     }
     blk->halFlipChain = n;
+    /* black before the application's first draw: the window holds an
+     * earlier chain's frames and nv50.drv's SaveScreenBitmap copies, and
+     * the native mode set leaves the front's memory as it was. The front
+     * is GDI's screen: after GDI's drawing, and done before GDI draws on */
+    if (chan_ready()) {
+        DWORD seq;
+        wait_gdi();
+        for (i = 0; i < MAX_SURFACES; i++)
+            if (surfs[i].handle == WINDOW_HANDLE)
+                blt_black(surfs[i].gpu, pitch, surfs[i].width, surfs[i].height, surfs[i].bpp);
+        if ((seq = chan_submit()) != 0) {
+            for (i = 0; i < MAX_SURFACES; i++)
+                if (surfs[i].handle == WINDOW_HANDLE) surfs[i].last_seq = seq;
+            chan_wait(seq, PW_BLT);
+        }
+    }
     flip_new_chain();
     hal_log("flip chain: %lu buffers of %lu KB in the VBE window, pitch %lu", n, frame >> 10, pitch);
     return DD_OK;
@@ -800,6 +835,7 @@ static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
         return DDHAL_DRIVER_NOTHANDLED;
     }
     flip_wait_for((DWORD)d->lpDDSurface->lpGbl->fpVidMem);    /* not while it is still on screen */
+    if (r && shadow_lock(r, d)) return DDHAL_DRIVER_HANDLED;   /* a render target: through system memory */
     if (r) {
         shadow_resolve(r);              /* Direct3D: what was drawn, into the linear surface */
         chan_wait(r->last_seq, PW_LOCK);
@@ -810,6 +846,27 @@ static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
     }
     if (!r || (r->window && r->win_off < blk->cur.pitch * blk->cur.height)) wait_gdi();
     return DDHAL_DRIVER_NOTHANDLED;
+}
+
+/* Unlock: only a render target's lock through its system-memory copy
+ * has something to do (d3d/shadow.c shadow_unlock) */
+static DWORD Unlock32_body(LPDDHAL_UNLOCKDATA d);
+HAL_ENTRY(, Unlock32, LPDDHAL_UNLOCKDATA, "Unlock", 26, HAL_FAULT_DD)
+static DWORD Unlock32_in(LPDDHAL_UNLOCKDATA d, DWORD *save)
+{
+    DWORD r;
+    hal_enter("Unlock", save);
+    r = Unlock32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD Unlock32_body(LPDDHAL_UNLOCKDATA d)
+{
+    SURFREC *r = surf_of(d->lpDDSurface->lpGbl);
+    if (!r || !shadow_unlock(r)) return DDHAL_DRIVER_NOTHANDLED;
+    d->ddRVal = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
 }
 
 static DWORD GetAvailDriverMemory32_body(LPDDHAL_GETAVAILDRIVERMEMORYDATA d);

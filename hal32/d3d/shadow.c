@@ -415,8 +415,10 @@ void zeta_upload(SURFREC *z)
     chan_wait(z->zs_seq, PW_LOCK);      /* the engine may still use the staging buffer (an upload before) */
     rows = zband_rows(z);
     /* the snapshot holds while the depth was not drawn into since the
-     * resolve (a Blt onto the whole buffer does not resolve first) */
-    snap = z->zl_snap && z->last_seq == z->zl_res_seq;
+     * resolve (a Blt onto the whole buffer does not resolve first). The
+     * first upload copies every band: the twin's 16-bit depth is 0..1
+     * whatever it holds, so it defines the buffer (hw.c z_define) */
+    snap = z->zl_snap && z->last_seq == z->zl_res_seq && !z->z_undef;
     for (y = 0; y < z->height; y += rows, nb++) {
         BOOL same = snap;               /* the band as the last resolve left it: nothing to copy back */
         n = z->height - y < rows ? z->height - y : rows;
@@ -432,6 +434,7 @@ void zeta_upload(SURFREC *z)
         PROF_BYTES(PB_GPUCOPY, n * z->width * 4);
     }
     z->zl_newer = FALSE;
+    z->z_undef = FALSE;
     if (bands) {
         PROF_COUNT(PK_SHUP, 1);
         z->zs_seq = z->last_seq;
@@ -486,6 +489,7 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
     z->zms_w = z->width;
     z->zms_h = z->height;
     z->zms_bytes = bytes;
+    z->zms_undef = TRUE;                /* defined at its first bind (hw.c z_define) */
     vid_gpu_used += bytes;
     hal_log("Z companion for %lux%lu (%s) at %lux: kind %02lx%s, %lu KB, GPU %08lx%08lx", z->width, z->height,
             base == NV_G80_STORAGE_TYPE_Z32_MS1 ? "Z32" : "Z32_S8", samples, kind, comp ? " compressed" : "", bytes >> 10,
@@ -499,8 +503,106 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
     return z->zms_gpu;
 }
 
+/* A Lock of a render target (it has a shadow), other than WRITEONLY: the
+ * CPU gets a copy of the locked rows in system memory, made by M2MF after
+ * the shadow's resolve, since its reads of VRAM through BAR1 are uncached
+ * (about 3 MB/s: Grand Theft Auto III's "Trails" reads its 1024x768 back
+ * buffer every frame, docs/software.md). A lock without READONLY may
+ * write: its rows go back to the linear surface at the last Unlock, the
+ * linear side newer from then on. The rows of later locks while one is
+ * open are copied only where no open lock covers them. FALSE: the plain
+ * Lock (no system memory for the copy, a DXT surface). */
+static DWORD st_rows_copy(SURFREC *r, DWORD y0, DWORD y1, BOOL in)
+{
+    DWORD seq = 0;
+    if (y0 >= y1) return 0;
+    PROF_BYTES(PB_GPUCOPY, (y1 - y0) * r->width * (r->bpp / 8));
+    if (in) blt_m2mf_rows(r->st_gpu, r->pitch, 0, r->gpu, r->pitch, 0, r->width, r->height, y0, y1 - y0, r->bpp / 8);
+    else blt_m2mf_rows(r->gpu, r->pitch, 0, r->st_gpu, r->pitch, 0, r->width, r->height, y0, y1 - y0, r->bpp / 8);
+    if ((seq = chan_submit()) != 0) r->last_seq = seq;
+    return seq;
+}
+
+BOOL shadow_lock(SURFREC *r, LPDDHAL_LOCKDATA d)
+{
+    static DWORD n_log;
+    DWORD y0 = 0, y1 = r->height, x0 = 0, bpp = r->bpp / 8, seq = 0;
+    if (!r->sh_handle || r->zeta || r->fourcc || (bpp != 2 && bpp != 4) || (d->dwFlags & DDLOCK_WRITEONLY)) return FALSE;
+    if (d->bHasRect) {
+        if (d->rArea.top < 0 || d->rArea.left < 0 || d->rArea.bottom > (LONG)r->height || d->rArea.top >= d->rArea.bottom ||
+            d->rArea.right > (LONG)r->width || d->rArea.left >= d->rArea.right)
+            return FALSE;
+        y0 = (DWORD)d->rArea.top;
+        y1 = (DWORD)d->rArea.bottom;
+        x0 = (DWORD)d->rArea.left;
+    }
+    if (!r->st_handle) {
+        struct nv50_bo_alloc_in in;
+        struct nv50_bo_alloc_out out;
+        ZeroMemory(&in, sizeof in);
+        in.size = (u64)r->pitch * r->height;
+        in.align = 4096;
+        in.domain = NV50_BO_DOMAIN_SYSMEM;
+        in.layout = NV50_BO_LAYOUT_PITCH;
+        in.flags = NV50_BO_FLAG_CPU_MAP | NV50_BO_FLAG_CONTIG;
+        ZeroMemory(&out, sizeof out);
+        if (vxd_call(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &out, sizeof out) != 0 || !out.handle || !out.cpu_lin) {
+            if (n_log++ < 16) hal_log("Lock of a %lux%lu render target: no system memory for its copy (%lu KB): VRAM "
+                                     "through BAR1", r->width, r->height, (DWORD)(in.size >> 10));
+            if (out.handle) bo_free(out.handle);
+            return FALSE;
+        }
+        vxd_bo_own(out.handle);
+        r->st_handle = out.handle;
+        r->st_cpu = out.cpu_lin;
+        r->st_gpu = out.gpu;
+        if (n_log++ < 16)
+            hal_log("Lock of a %lux%lu render target (flags %08lx, pid %08lx): through a copy in system memory (%lu KB)",
+                    r->width, r->height, d->dwFlags, GetCurrentProcessId(), (DWORD)(out.size >> 10));
+    }
+    PROF_PUSH(PC_SHADOW);
+    shadow_resolve(r);                  /* what was drawn, into the linear surface */
+    chan_wait(r->last_seq, PW_LOCK);    /* the resolve has landed before M2MF reads it */
+    if (r->window) wait_gdi();          /* GDI's drawing on the flip chain's memory too */
+    if (!r->st_locks) seq = st_rows_copy(r, y0, y1, TRUE);
+    else {                              /* only rows the open locks do not hold (they may have written) */
+        if (y0 < r->st_y0) seq = st_rows_copy(r, y0, y1 < r->st_y0 ? y1 : r->st_y0, TRUE);
+        if (y1 > r->st_y1) seq = st_rows_copy(r, y0 > r->st_y1 ? y0 : r->st_y1, y1, TRUE);
+    }
+    if (seq) chan_wait(seq, PW_LOCK);
+    if (!r->st_locks || y0 < r->st_y0) r->st_y0 = y0;
+    if (!r->st_locks || y1 > r->st_y1) r->st_y1 = y1;
+    r->st_locks++;
+    if (!(d->dwFlags & DDLOCK_READONLY)) r->st_write = TRUE;
+    PROF_POP(PC_SHADOW);
+    d->lpSurfData = (LPVOID)(r->st_cpu + y0 * r->pitch + x0 * bpp);
+    d->ddRVal = DD_OK;
+    return TRUE;
+}
+
+BOOL shadow_unlock(SURFREC *r)
+{
+    if (!r->st_locks) return FALSE;
+    if (--r->st_locks) return TRUE;
+    if (r->st_write) {                  /* the rows back; the next draw takes them into the shadow */
+        st_rows_copy(r, r->st_y0, r->st_y1, FALSE);
+        r->st_write = FALSE;
+        r->cpu_written = TRUE;
+        r->sh_lin_newer = TRUE;
+    }
+    return TRUE;
+}
+
 void shadow_free(SURFREC *r)
 {
+    if (r->st_handle) {
+        chan_wait(r->last_seq, PW_FREE);
+        bo_free(r->st_handle);
+        r->st_handle = r->st_cpu = 0;
+        r->st_gpu = 0;
+        r->st_locks = 0;
+        r->st_write = FALSE;
+    }
     if (!r->sh_handle && !r->zms_handle && !r->zv_handle) return;
     chan_wait(r->last_seq, PW_FREE);
     if (r->sh_handle) {

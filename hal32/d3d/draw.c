@@ -1093,12 +1093,14 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
     pb_space(p, 30);
     if (!st.d2_init) {                  /* the viewport transform on (screen.c:596-607) */
         m1(NV50_3D_VIEWPORT_TRANSFORM_EN, 1);
-        /* x and y bounded by the scissor below, not cut at the viewport's
-         * edges, which lie on the first row's and column's pixel centres
-         * (g3d.h, hal32/design.md 15 "The screen's edges") */
-        m1(NV50_3D_VIEW_VOLUME_CLIP_CTRL, G3D_CLIP_SCISSOR);
         st.d2_init = TRUE;
     }
+    /* x and y bounded by the scissor below, not cut at the viewport's
+     * edges, which lie on the first row's and column's pixel centres
+     * (g3d.h, hal32/design.md 15 "The screen's edges"). XYZRHW depths
+     * are clamped to [0, 1], not clipped (hal32/design.md 14, "Depths
+     * outside [0, 1] and the far plane") */
+    m1(NV50_3D_VIEW_VOLUME_CLIP_CTRL, rhw ? G3D_CLIP_SCISSOR_ZCLAMP : G3D_CLIP_SCISSOR);
     /* window = ndc * scale + translate: D3D's screen coordinates plus half
      * a pixel (D3D's pixel centres are integers, the hardware's at .5).
      * Pre-DX7 contexts get D3D_LEGACY_NUDGE less: a texel's edge on a
@@ -1134,8 +1136,11 @@ typedef struct {
     DWORD stride[D3D_MAX_STREAMS];
     DWORD bytes[D3D_MAX_STREAMS];       /* copied of each: (count - 1) * stride + the layout's vsize */
     DWORD avail[D3D_MAX_STREAMS];       /* readable at base[s]; less than bytes: the rest reads as 0 */
-    u64 gpu[D3D_MAX_STREAMS];           /* their copies in the vertex ring */
+    u64 gpu[D3D_MAX_STREAMS];           /* their copies in the vertex ring, less skip */
+    DWORD skip[D3D_MAX_STREAMS];        /* bytes before the copy's start (stream 0 of a DX7 call: first) */
     DWORD count;
+    DWORD first;                        /* DX7: the lowest vertex the call's tokens use; vertices below it
+                                         * are not copied, the streams' addresses lie that far before the copy */
     FVFINFO lay;
     BOOL copied;                        /* in the ring */
     DWORD gen;                          /* changes with every new set of vertices or copy (never 0) */
@@ -1156,13 +1161,14 @@ static DWORD next_gen(void)
     return vtx_gen;
 }
 
-void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD count)
+void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD first, DWORD count)
 {
     (void)c;
     call.base[0] = base;
     call.stride[0] = stride;
     call.avail[0] = 0xFFFFFFFFul;       /* DX7: dwVertexLength covers the call's draws (dp2.c) */
     call.count = count;
+    call.first = first < count ? first : 0;
     d3d_parse_fvf(fvf, &call.lay);
     call.copied = FALSE;
     call.gen = next_gen();
@@ -1179,7 +1185,7 @@ void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD co
  * the buffer's end). */
 static BOOL copy_streams(BOOL *wrote)
 {
-    DWORD s, total = 0, off[D3D_MAX_STREAMS], gen;
+    DWORD s, total = 0, off[D3D_MAX_STREAMS], skip[D3D_MAX_STREAMS], gen;
     u64 gpu, hit[D3D_MAX_STREAMS];
     BYTE *dst;
     BOOL reuse = TRUE;                  /* every stream so far lies in an earlier copy */
@@ -1189,19 +1195,24 @@ static BOOL copy_streams(BOOL *wrote)
         call.bytes[s] = 0;
         if (!(call.lay.streams & (1u << s)) || !call.base[s]) continue;
         call.bytes[s] = (call.count - 1) * call.stride[s] + call.lay.vsize[s];
+        /* a DX7 call's stream 0 from its first used vertex on (dp2.c
+         * vertices_used): bytes counts from the base, the copy from there */
+        skip[s] = s == 0 ? call.first * call.stride[0] : 0;
+        if (skip[s] >= call.bytes[s]) skip[s] = 0;
         off[s] = total;
-        total += (call.bytes[s] + 15) & ~15ul;
+        total += (call.bytes[s] - skip[s] + 15) & ~15ul;
         /* all streams from earlier copies, or all copied (a fresh
          * allocation may take the segment an earlier copy is in) */
         if (reuse && !(call.avail[s] >= call.bytes[s] &&
-                       vtx_cache_find(&vcache, call.base[s], call.bytes[s], gen, &hit[s])))
+                       vtx_cache_find(&vcache, call.base[s] + skip[s], call.bytes[s] - skip[s], gen, &hit[s])))
             reuse = FALSE;
     }
     if (!total) return FALSE;
     if (reuse) {
         for (s = 0; s < D3D_MAX_STREAMS; s++)
             if (call.bytes[s]) {
-                call.gpu[s] = hit[s];
+                call.gpu[s] = hit[s] - skip[s];
+                call.skip[s] = skip[s];
                 d3dhw_ring_touch(hit[s]);   /* the batch's ring fence covers this read too */
             }
         PROF_COUNT(PK_VTXREUSE, 1);
@@ -1217,11 +1228,14 @@ static BOOL copy_streams(BOOL *wrote)
     gen = d3dhw_ring_gen();             /* after the allocation, which may have taken a segment */
     for (s = 0; s < D3D_MAX_STREAMS; s++)
         if (call.bytes[s]) {
-            DWORD n = call.avail[s] < call.bytes[s] ? call.avail[s] : call.bytes[s];
-            vtx_copy(dst + off[s], call.base[s], n);
-            if (n < call.bytes[s]) ZeroMemory(dst + off[s] + n, call.bytes[s] - n);
-            call.gpu[s] = gpu + off[s];
-            if (n == call.bytes[s]) vtx_cache_add(&vcache, call.base[s], n, call.gpu[s], gen);
+            DWORD want = call.bytes[s] - skip[s];
+            DWORD have = call.avail[s] > skip[s] ? call.avail[s] - skip[s] : 0;
+            DWORD n = have < want ? have : want;
+            vtx_copy(dst + off[s], call.base[s] + skip[s], n);
+            if (n < want) ZeroMemory(dst + off[s] + n, want - n);
+            call.gpu[s] = gpu + off[s] - skip[s];
+            call.skip[s] = skip[s];
+            if (n == want) vtx_cache_add(&vcache, call.base[s] + skip[s], n, gpu + off[s], gen);
         }
     *wrote = TRUE;
     call.copied = TRUE;
@@ -1403,6 +1417,22 @@ static void point_state(const D3DCTX *c, BOOL points, BOOL vp_size)
     st.pt_known = TRUE;
 }
 
+static DWORD n_depth16_log;
+
+/* a pass that only modulates the colour stored: blended DESTCOLOR x
+ * SRCCOLOR (Half-Life's lightmaps), ZERO x SRCCOLOR or DESTCOLOR x ZERO,
+ * so its result is the stored colour times its own. If it passes
+ * where it lies a little behind, it lights a surface slightly wrong and
+ * paints nothing hidden over it. */
+static BOOL light_pass(const D3DCTX *c)
+{
+    DWORD src, dst;
+    if (!c->rs[D3DRS_ALPHABLENDENABLE]) return FALSE;
+    blend_factors(c, &src, &dst);
+    return (src == D3DBLEND_ZERO || src == D3DBLEND_DESTCOLOR) && (dst == D3DBLEND_ZERO || dst == D3DBLEND_SRCCOLOR) &&
+           !(src == D3DBLEND_ZERO && dst == D3DBLEND_ZERO);
+}
+
 /* D3DRS_DITHERENABLE (shader/frontend/dither.c): the pixel programs
  * dither into a 16-bpp target, by the format the 3D engine renders (the
  * shadow's, d3d/shadow.c); 32-bpp targets ignore the state, as NVIDIA's
@@ -1451,6 +1481,31 @@ static BOOL prepare(D3DCTX *c, BOOL points)
         }
     }
     taa_sharp(c);
+    /* a 16-bit Z buffer's depth in pre-DX7 contexts (hal32/design.md 14,
+     * "The depth of a 16-bit Z buffer"): the pixel program puts the depth
+     * on a grid (FFPS_DEPTH16_BITS), so that two passes a few ulps apart
+     * test as one. A draw that writes depth takes the nearest grid value,
+     * and so does one that only tests, unless it only modulates what is
+     * stored (light_pass): then it leans toward the comparison's passing
+     * side under LESSEQUAL and GREATEREQUAL, so that it passes over its
+     * own surface also where the two passes' depths lie either side of an
+     * edge. Not under ZBIAS, whose polygon offset an exported depth would
+     * lose: its n steps keep it in front. */
+    {
+        const SURFREC *zb = d3dhw_bound_z();
+        DWORD m = FFPS_DEPTH16_NONE;
+        if (zb && zb->bpp == 16 && c->dxif < ZBIAS_SLOPE_IF && c->rs[D3DRS_ZENABLE] && !c->rs[D3DRS_ZBIAS]) {
+            m = FFPS_DEPTH16_NEAREST;
+            if (!c->rs[D3DRS_ZWRITEENABLE] && light_pass(c)) {
+                if (c->rs[D3DRS_ZFUNC] == D3DCMP_LESSEQUAL) m = FFPS_DEPTH16_FLOOR;
+                if (c->rs[D3DRS_ZFUNC] == D3DCMP_GREATEREQUAL) m = FFPS_DEPTH16_CEIL;
+            }
+        }
+        c->ff.depth16 = m;
+        if (c->ff.depth16 && !n_depth16_log++)
+            hal_log("3D: ctx %lu (interface %lu): a 16-bit Z buffer: the pixel programs put the depth on a grid "
+                    "of 2^-%u", c->id, c->dxif, FFPS_DEPTH16_BITS);
+    }
     c->ff.rt_dither = rt_dither(rt);    /* the key's dither: with DITHERENABLE (ff_dither_mode) */
     if (c->ff.rt_dither && c->ff.dither_enable && !n_dither_log++)
         hal_log("3D: DITHERENABLE into a %lu-bpp target: the pixel programs dither (4x4 ordered, mode %lu)", rt->bpp,
@@ -1584,7 +1639,7 @@ again:
          * between the tokens cleared the bits; 2026-11-09 review) */
         DWORD s;
         for (s = 0; s < D3D_MAX_STREAMS; s++)
-            if (call.bytes[s]) d3dhw_ring_touch(call.gpu[s]);
+            if (call.bytes[s]) d3dhw_ring_touch(call.gpu[s] + call.skip[s]);
     }
     if (st.vtx_gen != call.gen) {
         if (binding_kept(vp)) {
@@ -1849,6 +1904,7 @@ void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const D
     }
     call.lay = c->lay8;
     call.count = ib ? n_v : nverts;
+    call.first = 0;
     call.copied = FALSE;
     call.gen = next_gen();
     if (call.count) {

@@ -1536,6 +1536,75 @@ static void fill_readback(LPDIRECTDRAWSURFACE s, DWORD color, DWORD bpp, DWORD k
     check(bad == 0, what, 0);
 }
 
+/* A new chain's buffers are black before anything draws (hal32/design.md
+ * 7, "A new flip chain is black"): every buffer read through a Lock at every 16th
+ * row, the front included (the earlier chains of test_modes left their
+ * fill colours there). Then a back buffer written through a Lock before
+ * the chain's first Flip shows what was written after that Flip. */
+static void flip_new_black(LPDIRECTDRAWSURFACE front, LPDIRECTDRAWSURFACE back, DWORD bpp, DWORD backs)
+{
+    LPDIRECTDRAWSURFACE s = front, next;
+    DDSURFACEDESC sd;
+    DDSCAPS caps;
+    DWORD k, y, x, lit = 0, n = 0, first = 0, wrong = 0, cpp = bpp / 8;
+    char what[200];
+    HRESULT hr;
+    IDirectDrawSurface_AddRef(s);
+    for (k = 0; k <= backs && s; k++) {
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        hr = IDirectDrawSurface_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL);
+        if (SUCCEEDED(hr)) {
+            for (y = 0; y < sd.dwHeight; y += 16) {
+                const BYTE *p = (const BYTE *)sd.lpSurface + y * sd.lPitch;
+                for (x = 0; x < sd.dwWidth * cpp; x++, n++)
+                    if (p[x] && !lit++) first = k;
+            }
+            IDirectDrawSurface_Unlock(s, NULL);
+        } else {
+            lit++;
+        }
+        next = NULL;
+        caps.dwCaps = DDSCAPS_FLIP;
+        if (k < backs) IDirectDrawSurface_GetAttachedSurface(s, &caps, &next);
+        IDirectDrawSurface_Release(s);
+        s = next;
+    }
+    if (s) IDirectDrawSurface_Release(s);
+    wsprintfA(what, "flip %lu bpp, %lu back: a new chain's %lu buffers are black before the first draw: %lu of %lu bytes "
+              "not 0 (the first in buffer %lu)", bpp, backs, backs + 1, lit, n, first);
+    check(lit == 0, what, 0);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    hr = IDirectDrawSurface_Lock(back, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL);
+    if (FAILED(hr)) {
+        check(FALSE, "flip: Lock the back buffer to write it", hr);
+        return;
+    }
+    for (y = 0; y < sd.dwHeight; y++) {
+        BYTE *p = (BYTE *)sd.lpSurface + y * sd.lPitch;
+        for (x = 0; x < sd.dwWidth * cpp; x++) p[x] = byte_at(x, y, 91);
+    }
+    IDirectDrawSurface_Unlock(back, NULL);
+    hr = IDirectDrawSurface_Flip(front, NULL, DDFLIP_WAIT);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (SUCCEEDED(hr)) hr = IDirectDrawSurface_Lock(front, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL);
+    if (FAILED(hr)) {
+        check(FALSE, "flip: the first Flip and a Lock of the front", hr);
+        return;
+    }
+    for (y = 0; y < sd.dwHeight; y += 16) {
+        const BYTE *p = (const BYTE *)sd.lpSurface + y * sd.lPitch;
+        for (x = 0; x < sd.dwWidth * cpp; x++)
+            if (p[x] != byte_at(x, y, 91)) wrong++;
+    }
+    IDirectDrawSurface_Unlock(front, NULL);
+    wsprintfA(what, "flip %lu bpp, %lu back: a back buffer written through a Lock before the first Flip shows it after "
+              "the Flip: %lu bytes wrong", bpp, backs, wrong);
+    check(wrong == 0, what, 0);
+}
+
 static void test_flip(LPDIRECTDRAW dd, DWORD bpp, DWORD backs)
 {
     LPDIRECTDRAWSURFACE front = NULL, back = NULL;
@@ -1573,6 +1642,7 @@ static void test_flip(LPDIRECTDRAW dd, DWORD bpp, DWORD backs)
             "checks skipped", bpp, backs, surf_ptr(front));
         goto out;
     }
+    flip_new_black(front, back, bpp, backs);
     /* each flip: the display's start is what DirectDraw now calls the front */
     for (i = 0; i < 6; i++) {
         ZeroMemory(&fx, sizeof fx);

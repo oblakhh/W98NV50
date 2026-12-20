@@ -192,7 +192,7 @@ void d3d_ctx_init(D3DCTX *c);           /* D3D's default state */
 void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v);
 void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v);
 /* one DrawPrimitives2 call's vertex buffer: base, vertex size, FVF, vertices */
-void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD count);
+void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD first, DWORD count);
 /* a DP2 primitive token */
 void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd);
 /* D7: a DX8 draw with c->lay8 from vb[s] (stride[s] apart, avail[s]
@@ -236,6 +236,9 @@ BOOL  d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4]);
 void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg);
 void d3dtex_forget(SURFREC *r);
 void d3dtex_reset(void);
+/* the GPU's budget is short by `need` bytes: textures' copies dropped, the
+ * least recently used first (surface.c vid_gpu_room) */
+void d3dtex_evict(DWORD need);
 void d3ddraw_vp_cleared(void);          /* draw.c: a Clear set VIEWPORT_HORIZ (hw.c d3dhw_clear) */
 void d3ddraw_cb_reset(void);            /* draw.c: the constant buffers are new memory (d3dhw_ready) */
 void d3dtex_unbind(void);

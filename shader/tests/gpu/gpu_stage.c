@@ -30,6 +30,8 @@
 #include "backend/nv50/sim/sim.h"
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
+#include "g3d.h"
+#include "pb_nv50.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -170,7 +172,7 @@ static void run_pixel(const struct sh_ir_module *m, const struct sh_interp_io *i
     struct nv50_sim_io sio;
     char why[256], err[256];
     u32 k, c, i, nrt = 0, x, y;
-    int interp_ok = 1, depth = 0, sim_close;
+    int interp_ok = 1, depth = 0, sim_close, zclamp = 0;
 
     memset(&vp, 0, sizeof vp);
     for (k = 0; k < m->noutput; k++)
@@ -219,8 +221,20 @@ static void run_pixel(const struct sh_ir_module *m, const struct sh_interp_io *i
                 goto out;
             }
             for (i = 0; i < 3; i++) v[i].a[0][2] = pz[2];
+            zclamp = 1;
         }
+    /* a fragment position read: the depth clamped, not clipped, as the
+     * HAL draws XYZRHW vertices (g3d.h G3D_CLIP_SCISSOR_ZCLAMP), so that a
+     * window z outside [0, 1] reaches the program as it is */
+    if (zclamp) {
+        pb_space(&gpu->bc.pb, 2);
+        pb_method1(&gpu->bc.pb, NV50_SUBCH_3D, NV50_3D_VIEW_VOLUME_CLIP_CTRL, G3D_CLIP_SCISSOR_ZCLAMP);
+    }
     gpu3d_draw(gpu, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLES, v, 3, 1);
+    if (zclamp) {
+        pb_space(&gpu->bc.pb, 2);
+        pb_method1(&gpu->bc.pb, NV50_SUBCH_3D, NV50_3D_VIEW_VOLUME_CLIP_CTRL, 0x1);   /* g3d_init's */
+    }
     if (gpu3d_finish(gpu, 2000)) { verdict(r, GPU_FAIL, "no fence after the draw (the core logs the hang)%s", NULL); goto out; }
 
     /* every covered pixel alike; pixel (0,0) is the result */

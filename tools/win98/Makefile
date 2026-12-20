@@ -51,10 +51,11 @@ $(OUT)/hello/hellosub5.dll: hellodll/hellodll.c hellodll/hellodll.def
 # First nv50core.vxd client (vxd/README.md): loads the VxD from its own
 # directory, GET_INFO, REG_PEEK, unloads. CRT-free like the hello loader.
 nvinfo: $(OUT)/nvinfo/nvinfo.exe
-$(OUT)/nvinfo/nvinfo.exe: nvinfo/nvinfo.c ../../core/include/nv50core/api.h ../../core/include/nv50core/types.h
+$(OUT)/nvinfo/nvinfo.exe: nvinfo/nvinfo.c ../../core/include/nv50core/api.h ../../core/include/nv50core/types.h \
+                          ../../core/board.c ../../core/board.h
 	@mkdir -p $(OUT)/nvinfo
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
-	    -I../../core/include nvinfo/nvinfo.c $(LOADER_LDFLAGS) -o $@
+	    -I../../core/include -I../../core nvinfo/nvinfo.c ../../core/board.c $(LOADER_LDFLAGS) -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # SSE state across task switches on Win98 (docs/toolchain.md "SSE2"). Built

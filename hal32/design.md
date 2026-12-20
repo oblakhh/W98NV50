@@ -494,9 +494,25 @@ default.
   resolves a render target's shadow into the linear surface, waits for
   the surface's last fence and, when the memory is in the scanout window,
   for the GDI channel, then lets DirectDraw compute the pointer from
-  `fpVidMem` (`DDHAL_DRIVER_NOTHANDLED`). There is no Unlock callback. A
-  writable Lock marks the linear side newer. Lock always waits (no
-  `DDLOCK_DONOTWAIT` early return).
+  `fpVidMem` (`DDHAL_DRIVER_NOTHANDLED`). A writable Lock marks the
+  linear side newer. Lock always waits (no `DDLOCK_DONOTWAIT` early
+  return).
+- **A render target's Lock goes through system memory**
+  (`d3d/shadow.c` `shadow_lock`): every Lock of a surface with a shadow,
+  except a Z buffer, a FOURCC surface and a `DDLOCK_WRITEONLY` lock.
+  M2MF copies the locked rows into a buffer in system memory that the
+  surface keeps until it is freed (`st_handle`, 3 MB at 1024x768x32,
+  outside both budgets), and the Lock returns a pointer into it
+  (`DDHAL_DRIVER_HANDLED`). The CPU reads VRAM through BAR1 at about 3
+  MB/s and system memory at its own speed: `d3d8test trails` reads a
+  1024x768x32 back buffer in 692 ms through VRAM, in 3.5 ms through the
+  copy (`docs/software.md` "Grand Theft Auto III"). The Unlock callback
+  (`Unlock32`) copies the rows of a lock without `DDLOCK_READONLY` back
+  at the last open lock's Unlock, without a wait, and marks the linear
+  side newer. A writable lock costs both copies even when the program
+  only writes (152.5 against 190.8 frames a second in the scene).
+  d3dtest's read-backs of its scenes take this path. With no contiguous
+  system memory the Lock logs it and hands out VRAM as before.
 - **Two budgets** (`surface.c`). `vid_used` counts the application's
   surfaces against `vid_total()`: the Windows-facing VRAM total (capped at
   256 MB, `docs/architecture.md`) less the window the primary lives in
@@ -512,8 +528,12 @@ default.
   (`vid_budget_init`, logged as `VRAM budgets: ...`, and the figures on the
   1 GB card, the logged line and the carve-out are in
   `docs/hw/bringup.md` "Instance memory and the VRAM heap"). What
-  Windows sees does not change with the copies. A copy that does not fit
-  is refused with one line, an FSAA level falls back one level.
+  Windows sees does not change with the copies. When a copy does not fit,
+  textures' copies are dropped first (section 18). One that still does
+  not fit is refused with one line, an FSAA level falls back one level.
+  The test switch `GpuBudgetMB` (DWORD in `HKLM\Software\W98NV50\nv50`,
+  read at DriverInit and at every ContextCreate) caps the copies' budget
+  at that many MB (`d3d8test textures` sets it to 48 and removes it).
 
 ## 6. The DirectDraw channel and Blt
 
@@ -594,6 +614,18 @@ default.
   1600x1200x32 buffers or three at 1280x1024x32. A chain that does not
   fit gets DDERR_OUTOFVIDEOMEMORY, and `ddtest flipat W H BPP BACKS` checks
   one.
+- **A new flip chain is black** before the application draws. The
+  window holds an earlier chain's frames and nv50.drv's SaveScreenBitmap
+  copies (the rows below the screen), and the native mode set leaves the
+  front's memory as it was. Grand Theft Auto III presents buffers it
+  has not drawn into while it loads. `chain_alloc` fills every buffer,
+  the front included, with 0 on the 2D engine after GDI's last drawing
+  and waits for the fill, so a Lock or a GDI draw comes after it. A
+  Flip never clears. Direct3D 8's Reset makes its chain anew, so the
+  buffers are black after a Reset too (`d3d8test stale`, `ddtest`'s
+  flip checks). Offscreen plain surfaces, textures and render-target
+  textures are not cleared: Direct3D leaves their contents undefined,
+  and a game makes thousands of textures.
 - **Flip** waits for the target's GPU work, then writes the start, but
   not in the 8 lines before `SCANOUT_STATUS`'s `take_line`. The display
   takes a new start only at its take point (`docs/hw/display.md`: on the
@@ -891,6 +923,18 @@ a DirectDraw game sets its ramp on its new primary again.
   write it (the Shadows of the Empire demo clears its Z buffer through a
   write-only Lock every frame and sends no CLEAR. On a 32-bit Z buffer,
   whose Lock was refused, nothing it draws with the Z test showed).
+- **A new Z buffer** holds depth 1.0 and stencil 0 before anything
+  else uses it. Its memory and compression tags hold what earlier
+  surfaces left there, and as float depth that can be below 0 or NaN,
+  which fails every depth test. A fixed-point buffer, as on the cards
+  of the time, holds depths from 0 to 1 whatever its memory held. The
+  first bind of the buffer, or of its multisampled companion, clears it
+  (`d3d/hw.c` `z_define`, `SURFREC.z_undef` and `zms_undef`), unless
+  the CPU wrote its depth first through the twin. Max Payne 2 draws its
+  logo videos with the depth test on and never clears its Z buffer
+  (`docs/software.md` "Max Payne 2 (v1.01)", `d3d8test video`,
+  `d3dtest zundef`). A new flip chain's colour buffers are black in the
+  same way (section 7).
 - **The Direct3D device description offers 16-bit Z only**
   (`dwDeviceZBufferBitDepth` `DDBD_16`, `d3d/init.c`): DX3 to DX6 games
   take their Z depth from it, and the demo took 32 of 16, 24 and 32.
@@ -898,6 +942,100 @@ a DirectDraw game sets its ramp on its new primary again.
   32 and the stencil format for the applications that ask for them.
   Every Z buffer is Z32_FLOAT inside, so 16 costs no precision (`d3dtest
   legacy` L1, 2026-12-06).
+- **The depth of a 16-bit Z buffer.** In pre-DX7 contexts (interface 0
+  to 2) the pixel program puts the depth of every draw with ZENABLE and
+  no ZBIAS on a grid when the application made the Z buffer with 16
+  bits (`ffps_key.depth16`, `shader/frontend/ffps.c`, chosen in
+  `draw.c prepare`). The grid is 2^-18, a quarter of a 16-bit step
+  (`FFPS_DEPTH16_BITS`), and every value on it is exact in float. A
+  draw that writes depth takes the nearest grid value, and so does a
+  draw that only tests. A test-only draw that only modulates the stored
+  colour (blended DESTCOLOR x SRCCOLOR, ZERO x SRCCOLOR or DESTCOLOR x
+  ZERO: a lightmap) takes the value below under LESSEQUAL and the value
+  above under GREATEREQUAL. A clear of such a buffer takes the nearest
+  grid value too (`hw.c d3dhw_clear`), so a draw at the cleared depth
+  compares equal to it.
+  - Why: Half-Life's Direct3D renderer draws a wall twice, the texture
+    with Z writes and the lightmap without them under LESSEQUAL (EQUAL
+    on alpha-tested surfaces). Its two passes' vertices differ in the
+    last bit of y or z, and on a float buffer the lightmap failed in
+    short dashes over a near wall seen at a flat angle. The grid makes
+    such depths one value, and the value below makes the lightmap cover
+    its surface also where the two depths lie either side of a grid
+    value's edge. A lightmap passes over what is stored up to 1.5 grid
+    steps behind it and at worst lights a surface in front of it
+    slightly wrong. A pass that paints its own colour (a decal, a
+    sprite, an additive effect) keeps the nearest value, so nothing
+    hidden comes through a wall. Under EQUAL, depths either side of an
+    edge still differ, and that comparison has no tolerance.
+  - The grid's size is a trade. On a grid of whole 16-bit steps,
+    surfaces less than a step apart collapse into one, as on a real
+    16-bit buffer: in Uplink an open gate slid 6.9 units into a wall
+    1570 units away (0.73 of a step, a step being 9.4 units there)
+    showed its bars through the wall. A finer grid keeps such surfaces
+    apart, and the share of EQUAL pixels either side of an edge grows
+    with each halving. Measured in the VM (2026-12-18), against float
+    depth: the gate's bars, 591 pixels on 2^-16, 23 to 45 (the frame's
+    noise, no bars) on 2^-17, 2^-18 and 2^-20. At the fence with EQUAL
+    lightmaps, no failed pixel on any of these grids. At the wall with
+    the lightmap dashes, none failed on any of them.
+  - ZBIAS draws keep the rasterised depth, because an exported depth
+    replaces the one the polygon offset acts on. Their n steps of 2^-16
+    keep them in front of the grid's depths above z = 1/16, where one
+    ZBIAS step is at least half a grid step. The 2026-11-13 sweep
+    (rectangles behind by eighths of a step) and the shadow scenes draw
+    as before.
+  - The Z lock (below) reads a grid depth as its 16-bit value. A depth
+    written through the lock, v / 65535, lies on the grid only for 0
+    and 65535, the clears games write. Other written values lie up to
+    half a grid step off the depth a draw at that value takes, so an
+    EQUAL draw against them can fail.
+  - The cost: an exported depth turns off the early depth test, and
+    under forced multisampling every sample of a pixel takes the
+    pixel's depth, so intersections of surfaces are not antialiased.
+    Edges keep their coverage. Uplink's `timerefresh` at the wall: 421
+    to 429 frames a second with the grid, 478 to 488 without it (the VM,
+    2026-12-18). With forced 4x FSAA and transparency antialiasing the
+    wall shows no failed lightmap pixel.
+  - `d3dtest legacy` draws through IDirect3DDevice3 and
+    IDirect3DDevice2:
+    - two passes with y 4 ulps apart at the rounding points of the
+      card's sub-pixel grid (LESSEQUAL and EQUAL),
+    - flat second passes on the grid: modulating ones either side of an
+      edge, 1.2 grid steps behind and under LESS over themselves,
+      painting ones across the edge, at the same depth and 0.73 of a
+      16-bit step behind,
+    - draws at a cleared depth off the grid (IDirect3DDevice3 only),
+    - ZBIAS 1 over a surface at 0.1 and 0.4.
+- **Depths outside [0, 1] and the far plane.** An XYZRHW draw's depth
+  is clamped to [0, 1], never clipped: VIEW_VOLUME_CLIP_CTRL is
+  `G3D_CLIP_SCISSOR_ZCLAMP` while the viewport is the one for XYZRHW
+  vertices, `G3D_CLIP_SCISSOR` otherwise (`draw.c emit_viewport`). A
+  quad at z 1.2 or 5 is drawn at 1.0, one at -0.1 at 0.0, a quad whose
+  depth runs from -0.5 to 1.5 is drawn whole, and a draw at exactly 1.0
+  passes LESSEQUAL and EQUAL over a buffer cleared to 1.0. This is what
+  Direct3D does on a device without D3DPMISCCAPS_CLIPTLVERTS, which the
+  HAL does not offer (Wine's d3d8 `depth_clamp_test`, recorded on
+  Windows). Transformed vertices keep the clip at the near and far
+  planes.
+  - The pixel program sees the fragment's z as rasterised, outside
+    [0, 1] too, and the card clamps the depth it exports. The 16-bit
+    grid saturates its depth itself (`ffps.c`), so the interpreter's
+    result is the card's.
+  - Under `G3D_CLIP_SCISSOR` the card drops every fragment whose depth
+    lies outside DEPTH_RANGE, by as little as one ulp, and cuts a
+    primitive at 0 and 1 (`docs/hw/3d.md` "Rasterisation and
+    interpolation").
+  - The runtime of DirectX 7 and before clips XYZRHW primitives itself
+    while clipping is on (no D3DDP_DONOTCLIP, D3DRENDERSTATE_CLIPPING
+    TRUE): a primitive at or beyond z 1.0 or below 0 never reaches the
+    HAL, and one that crosses them reaches it cut. The DirectX 8
+    runtime does not.
+  - `d3dtest legacy` draws the cases through IDirect3DDevice3,
+    IDirect3DDevice2 and IDirect3DDevice7, with the runtime's clipping
+    off (judged) and on (reported). `d3d8test` runs Wine's
+    `depth_clamp_test`. `shader-gpu msaa edge` judges the setting on
+    the card.
 - **The Z lock twin.** A 16-bit Z buffer has a linear R16 twin (its
   `fpVidMem`, in system memory when the core maps one, else VRAM in
   DirectDraw's budget) that Lock returns, and an R32 staging buffer in
@@ -1161,6 +1299,15 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   each guarded by the fence of its last use. The runtime hands over whole
   vertex buffers with T&L, so a call may take a whole segment. IMM tokens
   copy their inline vertices separately.
+  - A DX6 or DX7 call copies only the vertices its tokens use, from the
+    lowest to the highest (`dp2.c vertices_used`), and the hardware's
+    vertex array starts that many vertices before the copy. The DX6
+    runtime hands over its whole 32768-vertex buffer with every call of
+    Half-Life's Direct3D renderer while the tokens draw a few hundred.
+    Uplink's `timerefresh` at its first room: 421 to 429 frames a second
+    copying the used range, 26 to 28 copying the whole buffer (the VM,
+    2026-12-18). A call with a token only the runtime parses copies all
+    of `dwVertexLength` as before.
 
 ## 17. Vertex layouts, streams and indices
 
@@ -1224,8 +1371,23 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   writable Lock and by a Blt onto it, and a texture that was rendered into
   is resolved from its render-target shadow first. The copies run on the
   DirectDraw channel ahead of the draw, and a Lock waits for them (the level's
-  `last_seq`). Freeing a texture waits for the DirectDraw channel (no
-  per-texture fence): textures are freed rarely.
+  `last_seq`). Freeing a texture waits for the fence of its last bind
+  (kicked first if that draw has not gone out yet).
+- **Records, copies and entries.** A texture's record lives as long as
+  its surfaces, and there are as many records as surfaces (4096,
+  `HAL_MAX_SURFACES`), so the records never run out first. Its copy and
+  its TIC entry are caches. A copy is dropped when the GPU's budget runs
+  short (`vid_gpu_room`, section 5), the least recently used texture
+  first, and made again from the surfaces at its next draw
+  (`textures: copies dropped: ...`, logged eight times). A texture loses
+  neither while queued work samples it (its last bind's fence) nor while
+  the draw being built uses it (the last texture each stage looked up).
+  The number of live textures is bounded by the surfaces' budget, which
+  CreateSurface reports to the runtime. A texture that still cannot be
+  drawn (a format the driver does not sample, a top level that is not
+  the driver's surface, an incomplete cube, no room for its copy) is
+  logged once for each reason (`texture not made ...`) and once for each
+  context and handle (`ctx N stage S texture handle H: not drawn: ...`).
 - **Shared with the OpenGL driver.** The layout arithmetic (level
   offsets, tile modes, pitches, the face stride, the copy's size), the
   formats' hardware side (TIC word 0, block size, the 2D engine's
@@ -1243,13 +1405,19 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   `texture.c` wrote before the move (`tests/tex_old.h`), word for word over 17 formats, 650250 layouts, 2601000 TIC
   and 2100676 TSC cases and zpass's 8836, and checks digests recorded
   from the old code.
-- **TIC and TSC.** A texture's TIC entry is its slot (0..1023), written
-  once when the copy is made. Sampler states become TSC entries through a
-  cache of 512. When it is full the HAL waits for the channel and starts
-  again. The tables hold 2048 entries each (entry 2047 is the Z lock
-  pass's). The CPU writes an entry only while no queued work can read it,
-  and `TIC_FLUSH`, `TSC_FLUSH` and the texture cache invalidation precede
-  the draw that first uses a new entry or new texels.
+- **TIC and TSC.** The tables hold 2048 entries each (entry 2047 is the
+  Z lock pass's). TIC entries 0..2046 go to textures as draws bind them:
+  a texture without one takes a free entry, else the least recently bound
+  entry no queued work reads, whose texture loses it and takes another at
+  its next bind. Only when queued work reads all of them does the HAL
+  wait, for the least recently bound one. Mesa's `nv50_screen_tic_alloc`
+  hands its 2048 out the same way, round robin. Sampler states become TSC
+  entries through a cache of 512. When it is full the HAL waits for the
+  channel and starts again. The CPU writes an entry only while no queued
+  work can read it, and `TIC_FLUSH`, `TSC_FLUSH` and the texture cache
+  invalidation precede the draw that first uses a new entry or new
+  texels. `d3d8test textures` draws 3000 textures twice, the second time
+  in reverse order (the VM, 2026-12-18).
 - **Formats** as listed to the runtime: A8R8G8B8, X8R8G8B8, R5G6B5,
   A1R5G5B5, A4R4G4B4 (Mesa's TIC words for the matching gallium formats),
   DXT1-5, and the bump formats V8U8, L6V5U5, X8L8V8U8, Q8W8V8U8 and

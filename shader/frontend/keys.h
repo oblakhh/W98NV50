@@ -34,7 +34,7 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 15          /* bump on any change of key layout or meaning (3: ffps_key.dither,
+#define FF_KEY_VERSION 16          /* bump on any change of key layout or meaning (3: ffps_key.dither,
                                     * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs,
                                     * 6: ffps_stage.cshift, ashift, carg3 and aarg3, the operations
                                     * FF_TOP_GL_* and the selectors FF_TA_GL_*; 6 and 7 on the
@@ -45,7 +45,8 @@
                                     * ffps_stage.shadow, GL 1.4's depth compare; 13: gl_pos_w's point
                                     * scale takes the eye point's distance, GL 1.4's attenuation; 14:
                                     * FFVS_FOGEYE_COORD, GL 1.4's fog coordinate; 15: ffps_key.a2c and
-                                    * a2c_ref, transparency antialiasing's sharpened alpha) */
+                                    * a2c_ref, transparency antialiasing's sharpened alpha; 16:
+                                    * ffps_key.depth16, the depth of a 16-bit Z buffer) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -346,6 +347,17 @@ enum ffps_fog {
     FFPS_FOG_EXP2
 };
 
+/* ffps_key.depth16: the depth of a 16-bit Z buffer (ffps.c), on the grid
+ * of 2^-FFPS_DEPTH16_BITS */
+enum ffps_depth16 {
+    FFPS_DEPTH16_NONE = 0,         /* the fragment's depth as it is */
+    FFPS_DEPTH16_NEAREST,          /* the nearest multiple of the grid */
+    FFPS_DEPTH16_FLOOR,            /* the next multiple of the grid at or below */
+    FFPS_DEPTH16_CEIL              /* the next multiple of the grid at or above */
+};
+#define FFPS_DEPTH16_BITS 18       /* the grid: 2^-18, a quarter of a 16-bit step (hal32/design.md
+                                    * section 14, "The depth of a 16-bit Z buffer") */
+
 /* ffps_key.dither: D3DRS_DITHERENABLE into a 16-bpp target, by the
  * target's channel bits (frontend/dither.c; = enum sh_ps_dither) */
 enum ffps_dither {
@@ -413,7 +425,10 @@ struct ffps_key {
                                     * a2c_ref the smallest 8-bit alpha the alpha test passes (1..255); both
                                     * 0 without it */
     u8 a2c_ref;
-    u8 pad;                        /* zero */
+    u8 depth16;                    /* enum ffps_depth16: the depth of a 16-bit Z buffer. The program
+                                    * writes the fragment's window z on the grid of
+                                    * 2^-FFPS_DEPTH16_BITS (IR_SEM_DEPTH): the nearest grid value, or
+                                    * the one below or above (ff_d3d_state.depth16) */
     struct ffps_stage st[FF_MAX_STAGES];
 };
 
@@ -497,6 +512,10 @@ struct ff_d3d_state {
                                             * none) and the smallest 8-bit alpha the alpha test passes
                                             * (nv50_taa_pass8). The HAL and gl/ set them per draw; also
                                             * behind an application pixel shader (sh_parse_opts.ps_a2c) */
+    u32 depth16;                           /* draw-time: enum ffps_depth16, the depth goes to a Z buffer the
+                                            * application made with 16 bits, which the program puts on
+                                            * its grid (ffps_key.depth16). The HAL sets it per draw, gl/
+                                            * leaves it 0 */
 };
 
 void ff_state_init(struct ff_d3d_state *s);

@@ -316,13 +316,14 @@ static DWORD DriverInit_body(DWORD context)
     a->cb.WaitForVerticalBlank = WaitForVerticalBlank32;
     a->cb.GetScanLine = GetScanLine32;
     a->scb.dwSize = sizeof a->scb;
-    a->scb.dwFlags = DDHAL_SURFCB32_DESTROYSURFACE | DDHAL_SURFCB32_LOCK | DDHAL_SURFCB32_BLT |
+    a->scb.dwFlags = DDHAL_SURFCB32_DESTROYSURFACE | DDHAL_SURFCB32_LOCK | DDHAL_SURFCB32_UNLOCK | DDHAL_SURFCB32_BLT |
                      DDHAL_SURFCB32_GETBLTSTATUS | DDHAL_SURFCB32_FLIP | DDHAL_SURFCB32_GETFLIPSTATUS;
     a->scb.Flip = Flip32;
     a->scb.GetFlipStatus = GetFlipStatus32;
 
     a->scb.DestroySurface = DestroySurface32;
     a->scb.Lock = Lock32;
+    a->scb.Unlock = Unlock32;
     a->scb.Blt = Blt32;
     a->scb.GetBltStatus = GetBltStatus32;
     a->pcb.dwSize = sizeof a->pcb;

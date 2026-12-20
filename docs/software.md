@@ -86,6 +86,7 @@ limit (`tools/vm/run3dm.sh` sets both itself: a 30 fps limit left in the registr
 | The VM, the 8800 GT (VBIOS 62.92.12.00.04, boot clocks 399.6 / 810 / 499.5 MHz) | **26250** | `run3dm.sh`, 2026-12-12. 19745 with the VBIOS's thermal divider on ([hw/8800gt.md](hw/8800gt.md) "The halved core clock") |
 | The test PC (Core i5-3470), a GTS 250 (VBIOS 62.92.89.00.07), all 21 tests of the Pro edition | **23060** | 3DMark's score and details windows through RCAGENT, 2026-12-12 |
 | The test PC, the 8800 GT in the GTS 250's place, the same build and tests | **27013** | one run right after the GTS 250's, 2026-12-12 |
+| The test PC, a GTS 250, the driver at 0.12.0 | **23094** | read off 3DMark's score window, 2026-12-19 |
 | The same PC and card, ZBIAS's slope factor on DX7 and DX8 contexts only (the HAL's rule), and factor 0 on every interface | **26857**, 26744 with factor 0 | one run each, one boot each, back to back, 2026-12-13 |
 | The test PC on its previous board (Core i3 540), a GTS 250 | **19981, 19981** | two runs back to back, 2026-11-18 ("The test PC's 2 %" below) |
 | The VM, a GTS 250, forced FSAA, transparency antialiasing off | 4x **12466, 12450**, 8x **8589, 8576** | 2026-12-02, [Transparency antialiasing](#transparency-antialiasing) |
@@ -292,6 +293,62 @@ counter. The game's own pointer shows and the hardware cursor is hidden.
 The palette is right on the native LUT, in clone mode on both screens,
 and with the framebuffer at VRAM 1 MiB.
 
+### Grand Theft Auto III
+
+**Needs**: DX8 fixed function, 1024x768x32 on the test PC (the owner's
+log, 2026-12-17). The game is not run in the VM.
+
+#### Buildings, people and cars white (ours, fixed)
+
+In the city the game holds more than 1024 textures at once (texture
+handles up to 1499 in the log). The HAL had 1024 texture records, each
+with its own TIC entry for as long as the texture lived (the table has
+2048, [hw/3d.md](hw/3d.md) "Sampler state and caches"). Every texture
+past them came back from its first bind as "create failed (levels or
+format)", 28 times in one drive, and drew white. The HAL's TIC entries
+and the textures' GPU copies are caches now (`hal32/design.md` 18
+"Textures"). `d3d8test textures` draws 3000 textures: before the
+change 1976 cells of 3000 were white.
+
+#### "Trails": one or two frames a second (ours, fixed)
+
+With the display option "Trails" on, the game blends the frames before
+over the scene. When play starts it makes a 1024x1024 A8R8G8B8 texture
+in video memory and its twin in system memory, and the frame rate falls
+from 59.9 to 4.7 and then 2.4 a second (the owner's log). What it does
+each frame is not traced: the textures and the rate fit a read of the
+1024x768 back buffer into the system-memory twin and an UpdateTexture.
+A Lock of the back buffer handed out VRAM, which the CPU reads through
+BAR1 one bus read at a time ([hw/basics.md](hw/basics.md) "MMIO
+quirks"). A render target's Lock goes through a copy in system memory
+now (`hal32/design.md` 5 "Surfaces and video memory"). `d3d8test
+trails` does the same each frame at 1024x768x32, vsync off (the VM, a
+GTS 250, 2026-12-18):
+
+| Lock of the back buffer | Before | Now |
+| --- | --- | --- |
+| READONLY | 1.4 fps, 692 ms a frame for the lock and the read | 184.6 to 190.8 fps, 3.4 to 3.5 ms |
+| writable | 1.1 fps, 855 ms | 152.5 fps, 3.8 ms |
+
+#### Earlier pictures before the menu (ours, fixed)
+
+After the opening video and while it loads, the game presents
+flip-chain buffers it has not drawn into. The test PC showed the quit
+screen of the game's last run with rectangles of the desktop in it:
+the second buffer of a 1024x768x32 chain lies in the rows below a
+1024x768x32 desktop, where nv50.drv keeps its SaveScreenBitmap copies. A new chain is
+black now ([hal32/design.md](../hal32/design.md) 7, "A new flip chain
+is black", `d3d8test stale`). On the test PC the screen stays black
+there now.
+
+#### On the test PC with the fixes
+
+The game drives through the city with every texture, and with "Trails"
+on it holds its vsync limit: 59.9 frames a second in every ten-second
+stretch of a session's log, with the HAL's line "Lock of a 1024x768
+render target ... through a copy in system memory (3072 KB)" (a
+GeForce GTS 250, 2026-12-18).
+
 ### Max Payne (v1.05)
 
 **Needs**: DX8 fixed function. Its renderer is
@@ -316,6 +373,13 @@ With vertex and pixel shaders offered, the game creates and uses its
 shaders (all compile), and the cutscene with its blur and the hospital
 level are right in fbdump frames (the VM, 2026-11-07). The 8800 GT
 plays it with its shaders (the VM, 2026-12-12).
+
+Its logo videos are textures given a new picture every frame and drawn
+with the depth test on (LESSEQUAL, depth writes on). The game clears
+only the colour, never its Z buffer. The HAL gives a new Z buffer depth
+1.0 for that reason ([hal32/design.md](../hal32/design.md) 14, "A new
+Z buffer"). Without it the videos show black bands and dots wherever
+earlier programs left their data in video memory.
 
 ### Motorhead
 
@@ -439,6 +503,23 @@ name and for no locked arrays. It draws every polygon in immediate mode.
   stencil 8), the picture right. **Its window dragged** by the title bar
   follows the pointer with the game drawing all the way (captures,
   2026-12-03).
+
+#### Cinematics
+
+The startup's `idlog.cin` and a new game's `ntro.cin` (`baseq2\video`,
+from the CD or a full install) are 8-bit frames. `ref_gl` makes each
+frame a 256 x 256 image of internal format 3 on the default texture
+object (name 0), whose minification filter is still the mipmap filter of
+`gl_texturemode`. Then it sets both filters to `GL_LINEAR` and draws one
+quad under `GL_REPLACE` with the alpha test on (`Draw_StretchRaw`,
+without `GL_EXT_shared_texture_palette`, which the driver does not
+offer). The scene `deftex/cinematic` draws that sequence.
+
+In the reference VM both play, with 3.14 and with the 3.20 executable
+and renderer, full screen and in a window, and under forced FSAA 4x with
+transparency antialiasing and forced 16x anisotropy (2026-12-17). The
+VM's copy has no `video` folder: copy the two files in for a test.
+`+demomap ntro.cin` plays one, 3.14's `map` asks for the CD.
 
 #### Water polygons too bright (ours, fixed)
 
@@ -652,6 +733,10 @@ LucasArts, 1997, the full game. **Needs**: what the demo below needs, and table 
   "Enable Fog" is ticked and the level sets a fog range, and sends
   FOGENABLE, FOGCOLOR, FOGTABLEMODE, FOGTABLESTART and FOGTABLEEND
   together before such triangles (the demo's code).
+- **The light blue line at the top and left (the game's own)**: the
+  game draws its picture from 0.5 to 640.5, half a pixel off the pixel
+  grid. Row 0 and column 0 are never covered and keep the colour the
+  buffer was filled with. 0.11.0 shows the same line.
 
 ### Star Wars: Shadows of the Empire demo
 
@@ -788,8 +873,8 @@ and the dark frames' uploads are dim (frame 466: texture 247's mean of R
 + G + B at 28 between 239 and 196). The game computes the lightmaps on
 the CPU, and the driver draws what it is given. Waits after every
 upload, the locked arrays and the renderer's Z trick are ruled out.
-Whether the Direct3D renderer gets the same frames is not measured
-([open-points.md](open-points.md)).
+With 0.12.0 on the test PC the fly-by shows no dark frames by eye
+(2026-12-19). What changed is not measured.
 
 #### At GL 1.4.0
 
@@ -1047,6 +1132,36 @@ The logos, the menu, a new game on Easy: the intro in the engine and
 the first level (`+map d_gvillage`). Format 1 with the `r_colorbits 32`
 of its `config.cfg`, format 3 (16 bpp, depth 16) at 16 bits. No GL
 error, no 1.4 name.
+
+### Gunman Chronicles and MDK
+
+Both run on the test PC with the GeForce GTS 250 (2026-12-17).
+
+- **Gunman Chronicles** (Half-Life's engine) plays right with its
+  OpenGL renderer and with its Direct3D renderer.
+- **Half-Life's Direct3D renderer** (Gunman Chronicles, Half-Life:
+  Uplink): IDirect3DDevice3 (interface 2), pre-transformed vertices
+  with two texture coordinates (FVF 0x244), a 16-bit target and a
+  16-bit Z buffer. It presents with Blt, not Flip, and sets no ZBIAS.
+  Each wall takes two passes: the texture with Z writes and LESSEQUAL,
+  then the lightmap without Z writes, blended DESTCOLOR x SRCCOLOR,
+  under LESSEQUAL (EQUAL on alpha-tested surfaces such as fences).
+  Decals draw without Z writes, alpha blended, under LESSEQUAL. The
+  runtime sends the unclipped triangles as indexed lists and the
+  clipped ones as fans, with its whole 32768-vertex buffer on every
+  call. The two passes' vertices differ in the last bit of y or z, so
+  their depths differ by about one ulp. On a float depth the lightmap
+  failed in short dashes over a near wall seen at a flat angle (Uplink's
+  first room, the VM and the test PC). The HAL puts the depth of such
+  contexts on a grid (`hal32/design.md` section 14, "The depth of a
+  16-bit Z buffer"): at that wall, over 13 views a few mouse counts
+  apart, 48326 lightmap pixels failed with float depth, 186 with the
+  nearest 16-bit step for every draw and none with the grid's rule (the
+  VM, 2026-12-18). On a grid of whole 16-bit steps a gate that slides
+  into a wall showed its bars through it at a distance, as on a real
+  16-bit buffer. The finer grid keeps them apart.
+- **MDK** (`MDK95.EXE`, the Windows 95 version that draws by itself
+  through DirectDraw) plays right.
 
 ### GLQuake, Half-Life: Uplink and Unreal
 

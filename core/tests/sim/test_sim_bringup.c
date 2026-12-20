@@ -11,7 +11,7 @@
 #include "bringup.h"
 #include "os/sim_os.h"
 #include "simgpu.h"
-#include "gr_ctxprog_nv92_tpc8.h"
+#include "../ctxprog/gr_ctxprog_nv92_tpc8.h"   /* nouveau's program for the model's mask */
 #include "nv50_classes.h"
 #include "hw/nv50_regs.h"
 #include <stdio.h>
@@ -72,7 +72,8 @@ static void check_physical(void)
     u64 vsize;
     u8 *vram = simgpu_vram(g, &vsize);
 
-    /* the model holds exactly the committed context program */
+    /* the model holds exactly nouveau's program for its mask: the core
+     * generated it (core/grctx_nv50.c) */
     code = simgpu_ctxprog(g, &len);
     CHECK(len == NV92_TPC8_CTXPROG_LEN);
     for (i = 0; i < len && i < NV92_TPC8_CTXPROG_LEN; i++)

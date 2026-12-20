@@ -398,6 +398,12 @@ int main(void)
     CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "W98NV50 GeForce GTS 250 (NV92)"));
     gl_scr.os.pci_id = 0x061110deu;
     CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "W98NV50 GeForce 8800 GT (NV92)"));
+    /* a board not confirmed (core/board.c) has its own name, an ID the table
+     * does not have the chip's */
+    gl_scr.os.pci_id = 0x060110deu;
+    CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "W98NV50 GeForce 9800 GT (NV92)"));
+    gl_scr.os.pci_id = 0x062010deu;
+    CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "W98NV50 NVIDIA G92 card 10DE:0620 (NV92)"));
     gl_scr.os.pci_id = 0;
     CHECK(G(GetString)(0x1234) == NULL && G(GetError)() == GL_INVALID_ENUM);
     /* no current context: entries do nothing */

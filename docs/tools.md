@@ -1,7 +1,7 @@
 # Tools
 
 Here is how the project's tools work together: a session with the VM,
-the card from Linux, the generators and checks, the guest test
+the card from Linux, a card we do not have, the generators and checks, the guest test
 programs, the DOS probes, the screen and remote control. With a setup
 in place ([environment.md](environment.md)), you find here which tool
 does which job. The inventory, file by file with what each tool needs,
@@ -44,7 +44,8 @@ compared by building each in its own git worktree and deploying it with
 `DEPLOY_OUT=<worktree>/install/out` in turn (testing.md 4.3).
 
 **Looking into a running or hung guest**: the QEMU monitor
-(environment.md 5.15), `fbdump.py` (a surface from VRAM, exactly),
+(environment.md 5.15), `vgatext.py` (the VGA text screen, the startup
+menu and plain DOS too), `fbdump.py` (a surface from VRAM, exactly),
 `vbetrace.py` (QEMU's trace of the card's trapped accesses with the
 guest's log lines in it, environment.md 5.22),
 `eipsample.py` (a sampling profile of the guest's EIP by module and,
@@ -86,11 +87,32 @@ every hardware change is diffed against (rule 5). `nvapeek2dump.py` and
 `mmt2trace.py` put them into the formats the driver's tools write
 (environment.md 4.6).
 
+## A card we do not have
+
+`NV50INFO.EXE` (plain DOS, `tools/dos/nv50info`) and `nv50tool report`
+(Linux, the card on vfio-pci) write the card-information package: what
+the driver needs to know of a graphics card. It reads the card and
+writes only to read the VBIOS chip (the ROM shadow, put back) and for a
+switch that asks for it. It analyses the VBIOS image on the spot
+(BIOS.TXT) and leaves the image itself out of the package. Someone
+with a card we do not have runs NV50INFO in plain DOS after a POST (the
+F8 menu's "Command prompt only", a boot disk or a DOS stick, not
+Windows' "Restart in MS-DOS mode", testing.md 3.2.18) and sends us the
+package, and `tools/cardinfo/check` says what W98NV50 needs for it: nothing, its PCI
+ID, porting work, or that the card is out of scope, and when to ask for
+the image. The package, its switches and the steps of `check` are in
+[tools/cardinfo/README.md](../tools/cardinfo/README.md).
+`nv50tool dcb`, `clocks`, `bios-trace` and `bios-info` (BIOS.TXT for an
+image file) read an image file without a card (`--rom`). `--subsys
+VVVV:DDDD` names the board's subsystem, so that `dcb` and `bios-info`
+list a DCB nouveau repairs for that board as the driver uses it.
+
 ## Generators and checks
 
 Three kinds. **Generators** produce committed files from committed
-inputs (`gen_regs.py` from the rnndb snapshot, `extract-ctxprog.sh` from
-nouveau's verbatim generator, `test_trace` + `mmt2trace.py update` for
+inputs (`gen_regs.py` from the rnndb snapshot, `extract-ctxprog.sh`'s
+reference context programs and digests from nouveau's verbatim
+generator, `test_trace` + `mmt2trace.py update` for
 the golden traces, `gldispatch.py gen` for the GL entry table,
 `nvbios_fixture.py`, `check_imports.py exports`). `make test` proves
 each committed output current. **Toolchain checks** keep the Windows
@@ -139,10 +161,13 @@ full-screen DOS box:
 - `VBEPACE`: what a DOS game's timer and page flips meet, measured
   inside the program. With `tools/capture/capwatch.py` on the capture
   stream it counts frames shown from a wrong start.
+- `NV50INFO`: the card-information package, for the owner of a card we
+  do not have (the section above).
 
-They are in the bare-metal kit's `BENCH\` and write `C:\<NAME>.LOG`. In
-the VM their step lines reach `$DEBUGCON` through port 0xE9. The
-mini-VDD's switches they exercise are in testing.md 2.3.
+They are in the bare-metal kit's `BENCH\` and write `C:\<NAME>.LOG`,
+NV50INFO is in `CARDINFO\` and writes its package. In the VM their step
+lines reach `$DEBUGCON` through port 0xE9. The mini-VDD's switches they
+exercise are in testing.md 2.3.
 
 ## The screen
 

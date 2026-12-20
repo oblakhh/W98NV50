@@ -34,7 +34,11 @@
  *      VIEW_VOLUME_CLIP_CTRL's settings, the scissor on the viewport: the
  *      samples of the viewport's first row and column a rectangle on its
  *      corner, one across its edges and a triangle 1e6 pixels out cover,
- *      per sample; depth and w clipping alike under both settings.
+ *      per sample; depth and w clipping alike under both settings; the
+ *      HAL's setting for XYZRHW draws (G3D_CLIP_SCISSOR_ZCLAMP): its edges,
+ *      and depths outside [0, 1] and at the far plane drawn and clamped
+ *      (edge_depth). `zprobe` [n] prints edge_depth and the edges for the
+ *      other candidate settings at n samples (default 1).
  *
  * Every line is a finding for docs/history/hardware-2026-12-13.md; "FAIL" marks a check the
  * model does not survive (the table, a phase, a rule), which then changes
@@ -49,6 +53,7 @@
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
 #include "ir/ir.h"
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,6 +68,8 @@ struct ms {
     struct gpu3d *g;
     struct sh_program vp, fp;
     struct sh_nv50_linkage lk;
+    struct sh_program fpd, fpz;         /* edge_depth: depth = the colour's x; depth = the colour's x times z */
+    struct sh_nv50_linkage lkd, lkz;
     int apos, acol;
     u32 nattr;
     int fails;
@@ -885,7 +892,7 @@ static int edge_zw(struct ms *m, u32 N, u32 a, u32 b, int judge)
  * lines). */
 static int edge_points(struct ms *m, u32 N)
 {
-    static const u32 clips[4] = { G3D_CLIP_FRUSTUM, G3D_CLIP_SCISSOR, 0x1000u, EDGE_CLIP_MESA };
+    static const u32 clips[5] = { G3D_CLIP_FRUSTUM, G3D_CLIP_SCISSOR, 0x1000u, EDGE_CLIP_MESA, G3D_CLIP_SCISSOR_ZCLAMP };
     static const double ctr[6][4] = { { 6.0, 24.0, 0, 0 }, { 24.0, 2.0, 0, 0 }, { 50.0, 24.0, 0, 0 },
                                       { 10.0, 24.0, 0, 0 }, { 2.0, 24.5, 24.0, 24.5 }, { 20.5, -4.0, 20.5, 20.0 } };
     static const char *const cn[6] = { "point 2 out left", "2 out top", "2 out right", "2 in left", "line across the left",
@@ -895,7 +902,7 @@ static int edge_points(struct ms *m, u32 N)
     struct edge_vp v;
     u32 c, d3d, i, px, py, s, ex, ey;
     for (d3d = 0; d3d < 2; d3d++)
-        for (c = 0; c < 4; c++) {
+        for (c = 0; c < NV_ARRAY_SIZE(clips); c++) {
             char line[300];
             line[0] = 0;
             for (i = 0; i < 6; i++) {
@@ -936,6 +943,130 @@ static int edge_points(struct ms *m, u32 N)
     return 0;
 }
 
+/* Depths outside [0, 1] and at the far plane under the HAL's viewport for
+ * XYZRHW draws (scale z 1, translate 0, DEPTH_RANGE [0, 1]): a quad over
+ * the viewport at one window depth z, at w 1, 2, 3, 1/0.7, 10.3, 0.37
+ * and 7 (rhw 1 / w), drawn under `clip` (a) with ZFUNC ALWAYS and writes
+ * over a Z buffer cleared to 0.5, (b) with LEQUAL over one cleared to
+ * 1.0, (c) the same with the depth 0.75 exported by the pixel program,
+ * (d) ALWAYS with the program exporting 0.75 z, and a quad whose depth
+ * runs from -0.5 to 1.5 across the viewport (ALWAYS). With `judge`:
+ * every element drawn, (a) and (b) store z clamped to [0, 1], (c) 0.75
+ * and (d) 0.75 z clamped to [0, 1] within 4 ulps (the colour's 0.75 is
+ * interpolated; the program sees the fragment's z unclamped), the ramp 0
+ * to 1; else info lines. */
+static int edge_depth(struct ms *m, u32 N, u32 clip, int judge)
+{
+    static const float zs[] = { 0.0f, 0.5f, 1.0f, 1.00000012f, 1.2f, 5.0f, -0.1f, -1e-7f };
+    static const float ws[] = { 1.0f, 2.0f, 3.0f, 1.42857146f, 10.3f, 0.37f, 7.0f };
+    static const float c75[4] = { 0.75f, 0.0f, 0.0f, 1.0f };
+    static const char *const pn[4] = { "ALWAYS over 0.5", "LEQUAL over 1.0", "LEQUAL over 1.0, depth 0.75 exported",
+                                       "ALWAYS, depth 0.75 z exported" };
+    struct gpu3d *g = m->g;
+    struct pb *p = &g->bc.pb;
+    struct edge_vp v;
+    u32 iz, iw, pass, ex, ey, ew = TW << g->ms_x, eh = TH << g->ms_y, nz = NV_ARRAY_SIZE(zs);
+    for (iz = 0; iz <= nz; iz++)
+        for (iw = 0; iw < (iz < nz ? NV_ARRAY_SIZE(ws) : 1u); iw++)
+            for (pass = 0; pass < (iz < nz ? 4u : 1u); pass++) {
+                const struct sh_program *fp = pass == 3 ? &m->fpz : pass == 2 ? &m->fpd : &m->fp;
+                const struct sh_nv50_linkage *lk = pass == 3 ? &m->lkz : pass == 2 ? &m->lkd : &m->lk;
+                struct gpu3d_vertex q[6];
+                float w = ws[iw], z = iz < nz ? zs[iz] : 0.0f, zmin = 9.0f, zmax = -9.0f, want, tol = 0.0f;
+                u32 drawn = 0, i;
+                int ok;
+                char line[300];
+                gpu3d_clear(g, blue4);
+                gpu3d_clear_depth(g, pass == 1 || pass == 2 ? 1.0f : 0.5f);
+                if (gpu3d_programs(g, &m->vp, fp, lk)) return 1;
+                edge_viewport(g, &v, clip, 1, 0, 0, TW, TH);
+                pb_space(p, 4);
+                pb_method1(p, NV50_SUBCH_3D, NV50_3D_DEPTH_TEST_ENABLE, 1);
+                pb_method1(p, NV50_SUBCH_3D, NV50_3D_DEPTH_TEST_FUNC,
+                           pass == 1 || pass == 2 ? NV50_3D_DEPTH_TEST_FUNC_LEQUAL : NV50_3D_DEPTH_TEST_FUNC_ALWAYS);
+                memset(q, 0, sizeof q);
+                if (iz < nz) {
+                    edge_vtx(m, &q[0], &v, -8.0, -8.0, z, w);
+                    edge_vtx(m, &q[1], &v, TW + 8.0, -8.0, z, w);
+                    edge_vtx(m, &q[2], &v, -8.0, TH + 8.0, z, w);
+                    edge_vtx(m, &q[4], &v, TW + 8.0, TH + 8.0, z, w);
+                } else {
+                    edge_vtx(m, &q[0], &v, 0.0, 0.0, -0.5f, 1.0f);
+                    edge_vtx(m, &q[1], &v, TW, 0.0, 1.5f, 1.0f);
+                    edge_vtx(m, &q[2], &v, 0.0, TH, -0.5f, 1.0f);
+                    edge_vtx(m, &q[4], &v, TW, TH, 1.5f, 1.0f);
+                }
+                for (i = 0; i < 6; i += i == 2 ? 2 : 1) memcpy(q[i].a[m->acol], c75, 16);
+                q[3] = q[1];
+                q[5] = q[2];
+                gpu3d_draw(g, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLES, q, 6, m->nattr);
+                pb_space(p, 4);
+                pb_method1(p, NV50_SUBCH_3D, NV50_3D_DEPTH_TEST_FUNC, NV50_3D_DEPTH_TEST_FUNC_ALWAYS);   /* gpu3d_targets' */
+                edge_restore(g);
+                if (gpu3d_finish(g, 2000)) { printf("msaa: no fence after a depth scene\n"); return 1; }
+                for (ey = 0; ey < eh; ey++)
+                    for (ex = 0; ex < ew; ex++) {
+                        float d = gpu3d_depth(g, ex, ey);
+                        if (elem(g, ex, ey) != BLUE) drawn++;
+                        if (d < zmin) zmin = d;
+                        if (d > zmax) zmax = d;
+                    }
+                if (iz == nz) {
+                    ok = drawn == ew * eh && zmin == 0.0f && zmax == 1.0f;
+                    snprintf(line, sizeof line, "a quad of depth -0.5 to 1.5 (ALWAYS)");
+                } else {
+                    want = pass == 3 ? 0.75f * z : pass == 2 ? 0.75f : z;
+                    if (pass >= 2) tol = 4.0f * 1.2e-7f;    /* the colour, interpolated at w != 1 */
+                    want = want < 0.0f ? 0.0f : want > 1.0f ? 1.0f : want;
+                    ok = drawn == ew * eh && fabsf(zmin - want) <= tol && fabsf(zmax - want) <= tol;
+                    snprintf(line, sizeof line, "z %.9g w %g, %s", (double)z, (double)w, pn[pass]);
+                }
+                if (judge)
+                    check(m, ok, "%ux edge: depth: clip ctrl %04x, %s: %u of %u elements drawn, stored %.9g to %.9g", N,
+                          clip, line, drawn, ew * eh, (double)zmin, (double)zmax);
+                else
+                    printf("msaa: info %ux edge: depth: clip ctrl %04x, %s: %u of %u elements drawn, stored %.9g to "
+                           "%.9g\n", N, clip, line, drawn, ew * eh, (double)zmin, (double)zmax);
+            }
+    return 0;
+}
+
+/* edge_depth's pixel programs: the colour, and as the depth the colour's
+ * x (fpd) or the colour's x times the fragment's z (fpz) */
+static int depth_programs(struct ms *m)
+{
+    u32 k;
+    for (k = 0; k < 2; k++) {
+        struct sh_ir_module fm;
+        struct sh_diag d;
+        struct ir_inst *in;
+        s32 ip, ic, oc, od;
+        int r;
+        if (ir_module_init(&fm, SH_STAGE_PIXEL)) return 1;
+        ip = k ? ir_input_slot(&fm, IR_SEM_POSITION, 0) : -1;
+        ic = ir_input_slot(&fm, IR_SEM_COLOR, 0);
+        oc = ir_output_slot(&fm, IR_SEM_COLOR, 0);
+        od = ir_output_slot(&fm, IR_SEM_DEPTH, 0);
+        fm.outputs[od].flags |= IR_IOF_SCALAR;
+        in = ir_emit(&fm, IR_OP_MOV);
+        in->dst = ir_dst_reg(IR_FILE_OUTPUT, oc, 0xf);
+        in->src[0] = ir_src_reg(IR_FILE_INPUT, ic);
+        in = ir_emit(&fm, k ? IR_OP_MUL : IR_OP_MOV);
+        in->dst = ir_dst_reg(IR_FILE_OUTPUT, od, 0x1);
+        in->src[0] = ir_src_reg(IR_FILE_INPUT, ic);
+        if (k) {
+            in->src[1] = ir_src_reg(IR_FILE_INPUT, ip);
+            in->src[1].swz[0] = IR_SWZ_Z;
+        }
+        ir_compute_usage(&fm);
+        r = ir_validate(&fm, &d) || sh_nv50_compile(&fm, k ? &m->fpz : &m->fpd, &d) ||
+            sh_nv50_link(&m->vp, k ? &m->fpz : &m->fpd, k ? &m->lkz : &m->lkd, &d);
+        ir_module_fini(&fm);
+        if (r) { printf("msaa: depth program %u: %s\n", (unsigned)k, d.msg); return 1; }
+    }
+    return 0;
+}
+
 /* The HAL's viewport (hal32/d3d/draw.c emit_viewport: D3D's pixel centres
  * as half a pixel in VIEWPORT_TRANSLATE) and gl/'s (gl/hwstate.c: none)
  * under VIEW_VOLUME_CLIP_CTRL's settings: which samples of the viewport's
@@ -955,7 +1086,13 @@ static int edge_checks(struct ms *m, u32 N)
     if (edge_case(m, N, G3D_CLIP_FRUSTUM, 0, "GL's viewport (gl/'s)", 0x1b)) return 1;
     if (edge_points(m, N)) return 1;
     if (edge_zw(m, N, G3D_CLIP_FRUSTUM, 0x1000u, 0) || edge_zw(m, N, G3D_CLIP_FRUSTUM, EDGE_CLIP_MESA, 0)) return 1;
-    return edge_zw(m, N, G3D_CLIP_FRUSTUM, G3D_CLIP_SCISSOR, 1);
+    if (edge_zw(m, N, G3D_CLIP_FRUSTUM, G3D_CLIP_SCISSOR, 1)) return 1;
+    /* XYZRHW draws (G3D_CLIP_SCISSOR_ZCLAMP): the edges as under
+     * G3D_CLIP_SCISSOR, every depth drawn and clamped; G3D_CLIP_SCISSOR's
+     * depths printed (z outside [0, 1] dropped) */
+    if (edge_case(m, N, G3D_CLIP_SCISSOR_ZCLAMP, 1, "D3D's half pixel, XYZRHW (the HAL's)", 0x1f)) return 1;
+    if (edge_depth(m, N, G3D_CLIP_SCISSOR, 0)) return 1;
+    return edge_depth(m, N, G3D_CLIP_SCISSOR_ZCLAMP, 1);
 }
 
 int gpu_msaa(struct gpu3d *g, int argc, char **argv)
@@ -965,9 +1102,10 @@ int gpu_msaa(struct gpu3d *g, int argc, char **argv)
     struct ms m;
     struct sh_diag d;
     u32 only = 0, levels[3] = { 2, 4, 8 }, k;
-    int r = 0, a2c_only = 0, lut = 0, edge_only = 0, i;
+    int r = 0, a2c_only = 0, lut = 0, edge_only = 0, zprobe = 0, i;
     for (i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "a2c")) a2c_only = 1;
+        if (!strcmp(argv[i], "zprobe")) zprobe = 1;
+        else if (!strcmp(argv[i], "a2c")) a2c_only = 1;
         else if (!strcmp(argv[i], "lut")) a2c_only = lut = 1;
         else if (!strcmp(argv[i], "edge")) edge_only = 1;
         else only = (u32)strtoul(argv[i], NULL, 0);
@@ -980,8 +1118,20 @@ int gpu_msaa(struct gpu3d *g, int argc, char **argv)
     m.acol = attr_of(&m.vp, IR_SEM_COLOR);
     if (m.apos < 0 || m.acol < 0) { printf("msaa: no position/colour input\n"); return 1; }
     m.nattr = (u32)(m.apos > m.acol ? m.apos : m.acol) + 1;
-    if (edge_only && only == 1) r = edge_checks(&m, 1);    /* 1x: the same scenes, one sample at the centre */
-    for (k = 0; k < 3 && !r; k++) {
+    if (depth_programs(&m)) return 1;
+    if (zprobe) {
+        /* every candidate setting's depths and edges, info lines only */
+        static const u32 cl[] = { G3D_CLIP_SCISSOR, 0x0098, 0x1098, 0x1018, 0x0018, G3D_CLIP_SCISSOR_ZCLAMP, 0x2018, 0x2080,
+                                  0x2000, 0x1080, 0x1000 };
+        u32 c, n = only ? only : 1;
+        if (gpu3d_targets_ms(g, 1, TW, TH, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4, n, GPU3D_ZETA)) return 1;
+        gpu3d_multisample(g, 1);
+        for (c = 0; c < NV_ARRAY_SIZE(cl) && !r; c++)
+            r = edge_depth(&m, n, cl[c], 0) || edge_case(&m, n, cl[c], 1, "D3D's half pixel", 0);
+    } else if (edge_only && only == 1) {
+        r = edge_checks(&m, 1);         /* 1x: the same scenes, one sample at the centre */
+    }    /* 1x: the same scenes, one sample at the centre */
+    for (k = zprobe ? 3 : 0; k < 3 && !r; k++) {
         u32 N = levels[k];
         if (only && only != N) continue;
         if (edge_only) {
@@ -1001,5 +1151,7 @@ int gpu_msaa(struct gpu3d *g, int argc, char **argv)
     printf("msaa: %s (%d check(s) failed%s)\n", r || m.fails ? "FAILED" : "ok", m.fails, r ? ", and a run aborted" : "");
     sh_program_free(&m.vp);
     sh_program_free(&m.fp);
+    sh_program_free(&m.fpd);
+    sh_program_free(&m.fpz);
     return r || m.fails ? 1 : 0;
 }

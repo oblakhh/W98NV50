@@ -34,8 +34,12 @@ and the two more the GeForce 8800 GT's ROM needs (IO_RESTRICT_PROG and
 IO_RESTRICT_PLL2: one of a list of register values or PLL frequencies,
 chosen by a strap in a CRTC register, CR88 in that ROM. `nv50tool post`
 runs that ROM's whole POST with them, 360 opcodes, on the card with VBIOS
-62.92.12.00.04, 2026-12-12) execute as nouveau's handlers do. Every other
-opcode, including the 39 more that nouveau implements, is traced by name
+62.92.12.00.04, 2026-12-12), and ZM_MASK_ADD (a register plus a value,
+some bits kept), the one opcode more that public images of other Tesla
+boards use (an MSI GeForce 9600 GT's, G94: `nv50tool bios-info` walks
+its 95 scripts to their DONE with it, 2026-12-14, `docs/plans/tesla.md`
+section 2), execute as nouveau's handlers do. Every other
+opcode, including the 37 more that nouveau implements, is traced by name
 and refused:
 `nv50_bios_exec` stops the script and returns `NV50_ERR_UNSUPP`. To add
 one, port its nouveau handler and add a case to `core/tests/test_bios.c`.
@@ -74,6 +78,17 @@ still selects its index). The others are traced and counted. nv50tool's `post --
 --regs LO-HI` runs a chosen part of the scripts that way. Without a
 window every write runs, as in nouveau.
 
+**A DCB nouveau repairs.** nouveau replaces the DCB entries of a few
+boards it knows by PCI device and subsystem (`nouveau_bios.c`
+`apply_dcb_encoder_quirks`). Of those for the NV50 family the one for
+an ID the driver offers is ported: the XFX GeForce GTS 250 with
+subsystem 1682:2605 (`dcb_fixes` in `tables.c`). `nv50_bios_set_board`
+gives the table the board's IDs after the parse (`nv50_bios_load_prom`
+takes them from the core, which reads config dwords 0 and 0x2c at the
+open), logs one line when a fixup applies, and from then on
+`nv50_dcb_outp_parse` returns the repaired entries to every caller. The
+board and the effect: `docs/hw/display.md` "Outputs and connectors".
+
 **External devices.** `nv50_bios_extdev_parse` and `nv50_bios_extdev_find`
 read the DCB's external-device table (nouveau's `bios/extdev.c`): the
 chips beside the GPU on its I2C ports. The GeForce 8800 GT's ROM names an
@@ -102,6 +117,9 @@ reprograms those PLLs (`docs/hw/basics.md` "Init scripts and POST").
 - the write window on the same ROM (inside sub-scripts, on the PLL, GPIO
   and I2C paths), a connector's hotplug function and the GPIO lines'
   levels on the fake card.
+- the DCB fixup: the ROM with the XFX board's DCB, read through PROM on
+  the fake card with that board's IDs in configuration space, gives
+  nouveau's entries, and without the subsystem the ROM's,
 - the PLL calculator against the VPLL coefficients nouveau programmed on
   the card (`ref/dumps`, 0x614104/0x614108 at 65000 kHz),
 - the synthetic ROM's scripts dry-run against their committed nvbios

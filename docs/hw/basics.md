@@ -18,7 +18,7 @@ chipset NV92, a member of its NV50 family, and both chips report it.
 | --- | --- | --- |
 | PCI ID | the board model, `10de:xxxx`. The INF lists each supported ID | `lspci -nn`, the VxD's PCI scan |
 | PMC_ID (BOOT0, 0x0) | chipset field 0x92 on G92 and G92b alike, so the NV92 paths of nouveau apply | `nv50tool info`, the VxD's GET_INFO |
-| HWUNITS (0x1540) | the units the board has enabled. The bits `0x03ff03ff` choose the context program ([ctxprog.md](ctxprog.md) "The programs and how one is chosen"). Bits 28-31 (UNK28, UNK29, VDEC, UNK31) are set and outside the generator's mask | `nv50_core_check` reads it before any write |
+| HWUNITS (0x1540) | the units the board has enabled. The bits `0x03ff03ff` are the context program generator's input ([ctxprog.md](ctxprog.md) "The generator in the core"). Bits 28-31 (UNK28, UNK29, VDEC, UNK31) are set and outside the generator's mask | `nv50_core_check` reads it before any write |
 | PFB_MEM_AMOUNT (0x10020c) | the VRAM size. It reads 0 on a card nobody has POSTed | `nv50tool info` |
 | NV_PFB_COMP_MAX_TAG (0x100320) | `0xfbf`: 4032 tag cells, one per 64 KiB page in SINGLE mode, 252 MiB of compressible VRAM. Set by the hardware or VBIOS, read and never written by nouveau | `core/comptag.c` log line |
 | Strap (0x101000) | the crystal (27 MHz) and the VBIOS's ramcfg group | `nv50tool clocks`, `bios-trace` |
@@ -83,6 +83,36 @@ and the values of their tables are in the card files.
   listing of the init scripts from the ROM at test time
   (`tools/gen/nvbios_fixture.py`), and the always-on comparison runs on
   a synthetic ROM (`core/tests/bios/synthetic-scripts.txt`).
+- **The POST sets the ROM shadow.** After the VBIOS's POST in the VM,
+  config 0x50 bit 0 is set (the ROM window 0x619f04 reads `001ffe09`
+  on the 8800 GT), and under the driver too. PROM then reads garbage
+  until the bit is cleared, as nouveau's `nvkm_pci_rom_shadow` does and
+  the driver's own PROM reads do. Over VFIO on the host it reads clear.
+  The card-information report clears it for its PROM read too, puts it
+  back and reads it back: in plain DOS the 8800 GT's reads `00000001`
+  before and after (the VM, 2026-12-14), and so does card A's on the
+  test PC, a real PC, in MS-DOS mode after a restart (2026-12-15). The
+  PROM image read that way equals the archived one byte for byte on
+  both.
+- **The copy at C0000h is the runtime image, not the image.** The POST
+  cuts the image's tail off and reuses part of what stays. The two
+  images of each card, from NV50INFO's packages, compared byte by byte
+  and through their BIOS.TXT (`nv50tool bios-info`) table by table
+  (2026-12-15):
+
+  | Board | Copy of PROM | Bytes that differ | Tables not intact |
+  | --- | --- | --- | --- |
+  | the 8800 GT | 52736 of 58880 bytes | 5332: 5304 from 0xb591 to the copy's end, 28 below in short runs | the thermal table (0xd61d, past the copy's end), the performance table (0xbe77, overwritten) |
+  | card A | 54272 of 60928 bytes | 5783: 5754 from 0xba21 to the copy's end, 29 below in short runs | the thermal table (0xde13, past the copy's end), the performance table (0xc349, overwritten) |
+
+  The DCB, connector, I2C, GPIO and external-device tables, the PLL
+  limits, the display script table and the RAM configurations are byte
+  for byte PROM's on both. The init table's scripts lie in the reused
+  part or past the copy's end. Card A's copy read twice under Windows
+  is the same byte for byte. A package with the copy alone has the
+  intact tables judged and the others not
+  ([tools/cardinfo/README.md](../../tools/cardinfo/README.md)
+  "BIOS.TXT").
 - **An option ROM file handed to a VM must be the installed card's.**
   SeaBIOS runs it, so another board's file runs that board's init
   scripts and memory setup on this card. Without a file SeaBIOS runs
@@ -158,6 +188,7 @@ table (a fan chip). The parsers are in `core/bios/`, card A's values in
 | After a VM session the VxD's BAR setup stays: 0x1704 = `4003fee0`, 0x1708 = `80000422`, 0x170c = `80000420`. Linux tools then read VRAM through the VxD's mappings (`vram-test`: 243712 mismatches), and `post --force` does not help. `nv50_core_open` resets 0x1708/0x170c to 0 when set (as `nvkm_bar_fini`): 0 mismatches, `make hw-test` passes without a host reboot | `nv50tool`, 2026-11-08 |
 | After nouveau unbinds: 0x1708 = 0x170c = 0 (`bar/nv50.c:61/:81`), 0x1700 = `00003fd0`. nouveau's unbind logs `fifo: CACHE_ERROR - ch 1 [(udev-worker)] subc 4` for methods 0x0000 (data 0x74c1), 0x0180, 0x0184, 0x0188: its own kernel channel on its way out. nouveau's bind after a VM session re-initialises the card | kernel log, `nvapeek`, 2026-11-01 and 2026-11-08 |
 | A display engine wedged busy (0x610200 = `0x8f0d0008`) recovers through `nv50tool --force post` to the VBIOS's idle state (0x610200 = `0x48000008`, 0x610030 = 0, 0x610010 = 1). A native mode set after that stays dark until the VBIOS's x86 display init (a VM start) has run ([display.md](display.md)) | 2026-11-08 |
+| Windows' "Restart in MS-DOS mode" runs no POST: the card is as the driver's System_Exit left it ([display.md](display.md) "Release and DOS boxes"). After W98NV50 the VBIOS in that DOS session lists 19 VBE modes, none above 800x600, where it lists 30 after a POST and after Windows' VGA driver. The rest of what stays is in `tools/cardinfo/README.md` "What the package holds" | NV50INFO, the 8800 GT in the VM, 2026-12-15 |
 | D3hot: the host boots with `vfio-pci.disable_idle_d3=1`, a precaution for the POST state. No D3hot transition has been observed or tested | [decision of 2026-10-30](../history.md#2026-10-30-disable-idle-d3) |
 
 **The option ROM loops when another device answers the VGA I/O range.**
@@ -210,11 +241,29 @@ fan controller").
   (`nv50_therm_safe`). Modes: **auto** (the curve), **fixed N** (a floor
   under the curve, raised to the VBIOS's minimum), **do not control**
   (the PWM put back as the VBIOS left it and never touched again).
-- It does not drive the VBIOS's trip-point tables and does not program
-  the hardware thermal alarms nouveau sets (0x20480/0x204c0/0x204c4/
-  0x20414): they raise PBUS interrupts the core has no handler for. The
-  polled curve goes to 100 % instead.
-- **No PWM fan in linear mode**: the fan is left alone (`therm: no PWM
+- **A PWM fan with trip points in the VBIOS** (entries 0x24, which win
+  over a linear entry in the same table, as in nouveau's
+  `bios/therm.c`): the driver runs nouveau's trip mode
+  (`therm/base.c` `nvkm_therm_update_trip`). From a point's temperature
+  up the fan runs at its duty. On the way down it keeps that duty until
+  the temperature falls the point's hysteresis below it. Below the
+  first point it runs at the VBIOS's minimum. The steps, the range and
+  the modes are the linear curve's, and from the highest point up a
+  step up goes there at once. The driver sorts the points by
+  temperature and raises a duty below the one under it, so a hotter
+  GPU never gets a slower fan. It leaves the fan alone when the table
+  would stop it below the first point (a minimum of 0 %, or no duty
+  range) or holds more than nouveau's 10 points (`therm: a PWM fan on
+  GPIO N with trip points the driver does not drive`). The start logs
+  the points once (`therm: trip points`).
+  Trip mode has run on no card: the GTS 250s and the 8800 GT have no
+  trip points, and the boards whose public images have them are not
+  tried yet ([../plans/tesla.md](../plans/tesla.md) section 2).
+  `test_therm` checks it against nouveau's code worked by hand.
+- It does not program the hardware thermal alarms nouveau sets
+  (0x20480/0x204c0/0x204c4/0x20414): they raise PBUS interrupts the
+  core has no handler for. The polled curve goes to 100 % instead.
+- **No PWM fan with a curve**: the fan is left alone (`therm: no PWM
   fan in linear mode in the VBIOS`).
 - **The sensor off after POST** (0x20400 reads 0 with bits 1:0 of
   0x2000c set): the driver makes the two writes of nouveau's
@@ -306,23 +355,36 @@ fan controller").
 | Top performance level | 760 / 1836 / 1150 MHz (card A), 675 / 1620 / 1000 MHz (card B) | 600 / 1500 / 900 MHz |
 | Fan | PWM on GPIO 4, linear curve from the VBIOS, driven by `core/therm.c` | an ADT7473 on I2C port 2 runs it, the driver leaves it alone |
 | Thermal input 1 | not armed | armed with the wrong polarity, fixed at init |
-| Context program | [ctxprog-nv92-tpc8.txt](ctxprog-nv92-tpc8.txt) | [ctxprog-nv92-tpc7.txt](ctxprog-nv92-tpc7.txt) |
+| Context program, generated by the core for the mask | 259 words, context 0x66700 bytes ([ctxprog-nv92-tpc8.txt](ctxprog-nv92-tpc8.txt)) | 240 words, context 0x66600 bytes ([ctxprog-nv92-tpc7.txt](ctxprog-nv92-tpc7.txt)) |
+
+Other boards differ in the same rows and in two more. The fan can have
+trip points in place of a linear curve (a Club3D and a Palit 9800 GT
+among the public images), which the driver runs in trip mode. And a
+board's DCB can pair its encoders wrongly, as an XFX GTS 250's does,
+which the driver repairs as nouveau does ([display.md](display.md)
+"Outputs and connectors"). The images and what each shows:
+[../plans/tesla.md](../plans/tesla.md) section 2.
 
 ## Adding a card: what to read off it
 
-The 8800 GT shows the way ([8800gt.md](8800gt.md)). With the card on
-vfio-pci, read and record in a new `docs/hw/<card>.md`:
+The 8800 GT shows the way ([8800gt.md](8800gt.md)). `NV50INFO` in
+plain DOS, or `nv50tool report` with the card on vfio-pci, reads points
+1 to 6 in one go and
+`tools/cardinfo/check` says what the driver needs for the card
+([tools/cardinfo/README.md](../../tools/cardinfo/README.md)). Read and
+record in a new `docs/hw/<card>.md`:
 
 1. **PCI ID, subsystem, BARs** (`lspci -nn`, `lspci -vv`). A new ID
    goes into the INF and the names the drivers show.
-2. **BOOT0 and 0x1540** (`nv50tool info`, `peek 1540`). A unit mask
-   without a context program is refused ([ctxprog.md](ctxprog.md) "The
-   programs and how one is chosen").
+2. **BOOT0 and 0x1540** (`nv50tool info`, `peek 1540`). The core
+   generates the context program for any unit mask and refuses one
+   without a TPC or a partition. A mask joins the confirmed ones after
+   its run on the card ([ctxprog.md](ctxprog.md) "Confirmed masks").
 3. **VRAM, PFB and the strap**: 0x10020c, 0x100200, 0x100204, 0x101000,
    0x100320.
 4. **The VBIOS**: its version (`nv50tool rom`), refused opcodes
    (`bios-trace`, `post`), the DCB, I2C, GPIO, thermal, fan and
-   external-device tables (`nvbios`, `disp-probe`).
+   external-device tables (`nvbios`, `disp-probe`, `nv50tool dcb`).
 5. **The clocks**: boot clocks, levels, PTHERM's divider (`nv50tool
    clocks`, `clocks --rom`).
 6. **The fan and the sensor** (`nv50tool therm`, `fanctl`).
@@ -357,6 +419,11 @@ Then `make hw-test`, the stress test and the guest test programs
 - **A card nouveau never touched since power-on under vfio's bus
   reset** after a power-off (not a warm reboot) is not observed.
 - **D3hot** is never observed. The precaution stays.
+- **The VBE mode list after the driver.** After W98NV50 and "Restart
+  in MS-DOS mode" the VBIOS offers no mode above 800x600 (4F00h, the
+  8800 GT in the VM, 2026-12-15). Its display state, the DACs' and
+  SORs' control and the DDC lines are the suspects. Whether a PC shows
+  it too is not checked.
 - **MTRR.VXD in the VM**: why it refuses BAR1 there (`c00000bb`), and
   how vmdisp9x's vesamini logged "MTRR write-combining over the LFB"
   there (2026-11-01) while it refuses. Whether guest MTRRs take effect

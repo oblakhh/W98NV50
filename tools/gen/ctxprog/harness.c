@@ -25,12 +25,14 @@
  *
  * Usage: harness [--chipset N] [--units N] [--ram NAME]
  *                [--name NAME [--origin TEXT] [--verified TEXT]] MODE
- *   MODE: --summary | --words | --vals | --writes | --emit OUTDIR |
- *         --emit-common OUTDIR
- * --emit writes one program, gr_ctxprog_nvXX_NAME.c/.h with nvXX_NAME_
- * names: NAME says what sets its unit mask apart on that chipset (tpc8,
- * tpc7: the TPC count; docs/hw/ctxprog.md "The programs and how one is
- * chosen"). --origin says where the 0x1540 value was read. --verified
+ *   MODE: --summary | --words | --vals | --writes | --progbin | --imagebin |
+ *         --emit OUTDIR | --emit-common OUTDIR
+ * --progbin and --imagebin write the program and the whole default image
+ * as 32-bit little-endian words to stdout, for the golden digests of
+ * extract-ctxprog.sh --digests (sha256sum over them).
+ * --emit writes one reference program, gr_ctxprog_nvXX_NAME.c/.h with
+ * nvXX_NAME_ names: NAME says what sets its unit mask apart on that chipset
+ * (tpc8, tpc7: the TPC count; docs/hw/ctxprog.md "Confirmed masks"). --origin says where the 0x1540 value was read. --verified
  * names the hardware check the program passed; without it the header says
  * "UNVERIFIED ON HARDWARE". --emit-common writes gr_ctxprog.h, what every
  * program shares: struct nv50_ctxval, the registers, the code RAM's size.
@@ -576,8 +578,8 @@ static void emit(const char *dir, const struct info *in)
 	fprintf(c, " *    %s_CTXVALS_SIZE bytes; for each entry e of %s_ctxvals[] write e.val\n", PFX, pfx);
 	fprintf(c, " *    at byte offset e.off; then fill the engine block as above.\n");
 	fprintf(c, " *\n");
-	fprintf(c, " * Before step 1, read 0x1540 and require %s_ctxprog_units_ok(): the program\n", pfx);
-	fprintf(c, " * and the image both depend on which TPs, MPs and partitions are enabled.\n");
+	fprintf(c, " * The program and the image are for the unit mask above: %s_ctxprog_units_ok()\n", pfx);
+	fprintf(c, " * says whether a live 0x1540 has it in every bit the generator reads.\n");
 	fprintf(c, " */\n");
 	fprintf(c, "#include \"%s.h\"\n\n", base);
 	fprintf(c, "/* compile-time check: the program fits the %u-word code RAM */\n", CTXPROG_MAX);
@@ -629,11 +631,12 @@ static void emit_common(const char *dir)
 	fprintf(h, " * GENERATED FILE - DO NOT EDIT. Regenerate with `make gen-ctxprog`\n");
 	fprintf(h, " * (tools/gen/extract-ctxprog.sh, tools/gen/ctxprog/harness.c --emit-common).\n");
 	fprintf(h, " *\n");
-	fprintf(h, " * One program per chipset and 0x1540 unit mask lives beside this file as\n");
-	fprintf(h, " * gr_ctxprog_nvXX_NAME.c/.h with nvXX_NAME_ names: NAME says what sets the\n");
-	fprintf(h, " * mask apart on that chipset (tpc8, tpc7: the TPC count). core/gr.c lists\n");
-	fprintf(h, " * them in ctxprogs[] and picks one by the live 0x1540 (docs/hw/ctxprog.md\n");
-	fprintf(h, " * \"The programs and how one is chosen\").\n");
+	fprintf(h, " * The reference programs, nouveau's for the unit masks confirmed on a card,\n");
+	fprintf(h, " * live beside this file as gr_ctxprog_nvXX_NAME.c/.h with nvXX_NAME_ names:\n");
+	fprintf(h, " * NAME says what sets the mask apart on that chipset (tpc8, tpc7: the TPC\n");
+	fprintf(h, " * count). The core generates its own (core/grctx_nv50.c), and\n");
+	fprintf(h, " * core/tests/test_ctxprog.c holds it to these byte for byte\n");
+	fprintf(h, " * (docs/hw/ctxprog.md \"Cross-checks done (offline)\").\n");
 	fprintf(h, " */\n");
 	fprintf(h, "#ifndef NV50CORE_GR_CTXPROG_H\n#define NV50CORE_GR_CTXPROG_H\n\n");
 	fprintf(h, "#include \"nv50core/types.h\"\n");
@@ -669,6 +672,8 @@ static void usage(void)
 		"  MODE: --summary         parameters, register-read table, sizes\n"
 		"        --words           ctxprog words, one per line (for envydis -w)\n"
 		"        --vals            non-zero context words: byte offset, value\n"
+		"        --progbin         the program, 32-bit little-endian words (for sha256sum)\n"
+		"        --imagebin        the whole default image, 32-bit little-endian words\n"
 		"        --writes          the nvkm_wr32 upload sequence\n"
 		"        --emit OUTDIR     write OUTDIR/gr_ctxprog_nvXX_NAME.c and .h\n"
 		"        --emit-common OUTDIR  write OUTDIR/gr_ctxprog.h, what every program shares\n");
@@ -708,7 +713,8 @@ int main(int argc, char **argv)
 			mode = "emit-common";
 			outdir = argv[++i];
 		} else if (!strcmp(argv[i], "--summary") || !strcmp(argv[i], "--words") ||
-			   !strcmp(argv[i], "--vals") || !strcmp(argv[i], "--writes"))
+			   !strcmp(argv[i], "--vals") || !strcmp(argv[i], "--writes") ||
+			   !strcmp(argv[i], "--progbin") || !strcmp(argv[i], "--imagebin"))
 			mode = argv[i] + 2;
 		else
 			usage();
@@ -738,6 +744,17 @@ int main(int argc, char **argv)
 	if (!strcmp(mode, "words")) {
 		for (k = 0; k < res.prog_len; k++)
 			printf("0x%08x\n", res.prog[k]);
+		return 0;
+	}
+	if (!strcmp(mode, "progbin") || !strcmp(mode, "imagebin")) {
+		const u32 *w = !strcmp(mode, "progbin") ? res.prog : res.image;
+		u32 n = !strcmp(mode, "progbin") ? res.prog_len : res.size / 4;
+		for (k = 0; k < n; k++) {
+			putchar((int)(w[k] & 0xff));
+			putchar((int)((w[k] >> 8) & 0xff));
+			putchar((int)((w[k] >> 16) & 0xff));
+			putchar((int)(w[k] >> 24));
+		}
 		return 0;
 	}
 	if (!strcmp(mode, "vals")) {

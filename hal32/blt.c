@@ -331,6 +331,18 @@ void blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, 
     st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
 }
 
+void blt_black(u64 dst, DWORD pitch, DWORD w, DWORD h, DWORD bpp)
+{
+    if (!pb_space(PB(), PB_NV50_2D_OPERATION_WORDS + PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_FILL_WORDS)) {
+        give_up("no ring space");
+        return;
+    }
+    pb_nv50_2d_operation(PB(), NV50_2D_OPERATION_SRCCOPY, 0);
+    pb_nv50_2d_surface(PB(), 0, dst, pitch, w, h, fmt_of(bpp));
+    pb_nv50_2d_fill(PB(), fmt_of(bpp), 0, 0, 0, w, h);
+    st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
+}
+
 void blt_m2mf(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h, DWORD cpp)
 {
     if (!pb_space(PB(), PB_NV50_M2MF_RECT_WORDS * (h / 2047 + 1))) {

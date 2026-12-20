@@ -74,7 +74,7 @@ original API note keep their signatures. The additions:
   virtual time. Each MMIO access costs 1000 ns by default, and each
   delivered method costs 32 ns.
 - `simgpu_ctxprog()`: the uploaded ctxprog code RAM, so a sim_os test can
-  compare it with `nv92_tpc8_ctxprog[]`.
+  compare it with `nv92_tpc8_ctxprog[]` (`core/tests/ctxprog/`).
 - Config defaults (any field 0): chipset 0x92, 64 MiB VRAM, HWUNITS
   0x130f00ff, BAR1 256 MiB, BAR3 16 MiB. Two notes on these:
   - HWUNITS 0x130f00ff is 0x030f00ff (the G92 maxima, from

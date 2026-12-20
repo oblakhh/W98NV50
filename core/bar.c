@@ -23,8 +23,10 @@
  *    an empty VM and maps buffers later.
  */
 #include "nv50core/core.h"
+#include "nv50core/version.h"
 #include "hw/nv50_regs.h"
 #include "hw/nv50_regs_extra.h"
+#include "board.h"
 
 /* VBIOS reservations per docs/architecture.md and CLAUDE.md rule 6; the same numbers
  * nouveau hardcodes in nvkm/subdev/fb/ramnv50.c nv50_ram_ctor():
@@ -49,13 +51,31 @@ static u64 read_vram_size(struct nv50_core *c)
            ((u64)(r & NV_PFB_MEM_AMOUNT_NOUVEAU_HIGH_MASK) << 32);
 }
 
-int nv50_core_open(struct nv50_core *c)
+/* Ours: the card by its PCI ID (board.c), one line. On a card the
+ * driver is not confirmed on it is loud and says where to report
+ * (INSTALL.md section 10). */
+static void card_line(const struct nv50_core *c)
+{
+    char buf[40];
+    const struct nv50_board *b = nv50_board_find(c->pci_id);
+    const char *name = nv50_board_name(c->pci_id, c->chipset, buf, sizeof buf);
+    if (b && b->confirmed)
+        os_info("card: %s, PCI %04x:%04x, subsystem %04x:%04x, a confirmed card", name, c->pci_id & 0xffffu,
+                c->pci_id >> 16, c->subsys & 0xffffu, c->subsys >> 16);
+    else
+        os_warn("card: %s, PCI %04x:%04x, subsystem %04x:%04x: W98NV50 is NOT CONFIRMED on this card. Please report "
+                "how it runs, good or bad: " W98NV50_ISSUES_URL " (INSTALL.TXT section 10)", name, c->pci_id & 0xffffu,
+                c->pci_id >> 16, c->subsys & 0xffffu, c->subsys >> 16);
+}
+
+static int core_open(struct nv50_core *c, nv_bool any)
 {
     os_memset(c, 0, sizeof *c);
     c->next_handle = 1;
 
     if (os_device_open()) return NV50_ERR_HW;
     c->pci_id = os_pci_read32(0);       /* the board's name for the clients (GET_INFO pci_id) */
+    c->subsys = os_pci_read32(0x2c);    /* the board for nouveau's DCB fixups (bios.h nv50_bios_set_board) */
     if (os_bar_map(OS_BAR0_MMIO, 0, &c->bar0)) { os_err("BAR0 map failed"); return NV50_ERR_HW; }
 
     c->boot0 = nv_rd32(c, NV_PMC_ID);
@@ -65,6 +85,16 @@ int nv50_core_open(struct nv50_core *c)
         return NV50_ERR_HW;
     }
     os_info("PMC_BOOT_0 = %08x, chipset NV%x", c->boot0, c->chipset);
+    card_line(c);
+
+    /* Ours: the chipset part of the gate (gr.c card_check) before the
+     * first write, so a chip the port is not for keeps its interrupt
+     * enable and BAR modes as they are (docs/plans/tesla.md 1.6). */
+    if (c->chipset != NV50_CORE_CHIPSET && !any) {
+        os_err("open: chipset NV%x: W98NV50 is for the G92 (NV%x) alone: the card is refused, nothing written",
+               c->chipset, NV50_CORE_CHIPSET);
+        return NV50_ERR_HW;
+    }
 
     /* engine/device/base.c nvkm_device_preinit: nvkm_intr_unarm before
      * anything else. Ours to need: PMC_INTR_EN comes through a bus reset
@@ -121,11 +151,22 @@ int nv50_core_open(struct nv50_core *c)
     return NV50_OK;
 }
 
+int nv50_core_open(struct nv50_core *c)
+{
+    return core_open(c, NV_FALSE);
+}
+
+int nv50_core_open_any(struct nv50_core *c)
+{
+    return core_open(c, NV_TRUE);
+}
+
 void nv50_core_close(struct nv50_core *c)
 {
     nv50_core_fini(c);
     nv50_native_fini(c);
     nv50_intr_fini(c);
+    nv50_gr_close(c);
     os_bar_unmap(&c->bar3);
     os_bar_unmap(&c->bar1);
     os_bar_unmap(&c->bar0);
@@ -164,9 +205,6 @@ static int nv50_core_init_locked(struct nv50_core *c)
 {
     int r;
 
-    /* ours: chipset and 0x1540 gate before the first write (gr.c) */
-    if ((r = nv50_core_check(c)) != NV50_OK) return r;
-
     /* nvkm_device_init -> nvkm_device_fini(POWEROFF): every subdev's fini
      * ends in nvkm_mc_reset (core/subdev.c nvkm_subdev_fini), reverse
      * layout order, so GR before FIFO (mc/g84.c g84_mc_reset masks). */
@@ -190,6 +228,10 @@ static int nv50_core_init_locked(struct nv50_core *c)
 int nv50_core_init(struct nv50_core *c)
 {
     int r;
+    /* ours: the chipset gate and the context program generated for the
+     * live 0x1540, before the first write (gr.c). Outside the lock (cli in
+     * the VxD): it allocates and runs the generator. */
+    if ((r = nv50_core_check(c)) != NV50_OK) return r;
     os_lock();
     r = nv50_core_init_locked(c);
     os_unlock();

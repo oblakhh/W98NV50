@@ -22,7 +22,8 @@ The core's files are listed in `core/README.md`, the VxD's around it in
 `vxd/README.md`.
 
 At load the VxD reads the settings, opens the device (`nv50_core_open`:
-finds the card, maps BAR0/1/3, reads BOOT0 and the VRAM size) and starts
+finds the card, maps BAR0/1/3, reads BOOT0 and the VRAM size, and
+refuses a chipset other than 0x92 before its first write) and starts
 the fan. The engines are initialised on the first request that needs them
 (BO_ALLOC, CHAN_CREATE, MODE_LIST, MODE_SET), so a failed init is logged
 and readable back, and GET_INFO stays free of side effects.
@@ -41,7 +42,7 @@ what the driver uses, with nouveau's register order inside each step
 
 | Step | Function | What |
 | --- | --- | --- |
-| card check | `nv50_core_check` (gr.c) | chipset 0x92 and a 0x1540 unit mask one of the committed context programs was generated for, before any write |
+| card check | `nv50_core_check` (gr.c) | chipset 0x92 and the context program generated for the live 0x1540, refused when it fails a sanity check, before any write and outside the core lock |
 | PMC reset | `nv50_mc_reset` (intr.c) | GR, then FIFO |
 | interrupts | `nv50_intr_init` | hook the IRQ, rearm PMC |
 | PMC enable | `nv50_mc_init` | every unit on |
@@ -51,7 +52,7 @@ what the driver uses, with nouveau's register order inside each step
 | GPU VM | `nv50_mmu_init` (mmu.c) | the one VM every channel shares |
 | BAR VMs | `nv50_bar_init` (bar.c) | BAR3 over instance memory, BAR1 with the scanout identity window, the BAR channel |
 | PFIFO | `nv50_fifo_init` (fifo.c) | PFIFO and the run list |
-| PGRAPH | `nv50_gr_init` (gr.c) | nouveau's generated NV92 context program for the card's unit mask (`gr_ctxprog_nv92_tpc8.c`, `gr_ctxprog_nv92_tpc7.c`), verbatim |
+| PGRAPH | `nv50_gr_init` (gr.c) | the context program the card check generated with the port of nouveau's generator (`grctx_nv50.c`), for the card's chipset and unit mask |
 
 `vxd/ioctl.c ensure_ready` then maps the scanout window into the GPU VM
 (`nv50_scanout_map`). nouveau initialises FIFO and GR lazily. The core does
@@ -63,7 +64,7 @@ nouveau's `engine/device/base.c nvkm_device_init`, for what we use:
 
 | Step | Our function | nouveau |
 | --- | --- | --- |
-| card check, reads only | `nv50_core_check` (gr.c) | ours: chipset 0x92 and a 0x1540 that matches an entry of `ctxprogs[]` before the first write (`docs/hw/ctxprog.md` "The programs and how one is chosen"). Refuses with nothing written unless `force_init` (`nv50tool --force`), which still stops at PGRAPH |
+| card check, reads only | `nv50_core_check` (gr.c) | ours: chipset 0x92, then `nv50_grctx_init` and `nv50_grctx_fill` (`gr/ctxnv50.c`, ported) on the live 0x1540 before the first write, where nouveau runs them in `nv50_gr_init` and at each channel (`docs/hw/ctxprog.md` "The generator in the core"). Refuses with nothing written unless `force_init` (`nv50tool --force`), which still stops at PGRAPH |
 | PMC reset of GR, then FIFO | `nv50_mc_reset` (intr.c) | initial `nvkm_device_fini` → `core/subdev.c nvkm_subdev_fini` → `mc/base.c nvkm_mc_reset`, masks from `mc/g84.c g84_mc_reset` (0x00201000, 0x100), reverse layout order |
 | interrupts rearmed | `nv50_intr_init` | `core/intr.c nvkm_intr_rearm` → `mc/nv04.c nv04_mc_intr_rearm` (0x140 = 1) |
 | PMC_ENABLE = everything | `nv50_mc_init` | `mc/nv50.c nv50_mc_init` |
@@ -377,14 +378,14 @@ ours, the display supervisor every 20 ms (`vxd_disp_tick_start`).
 | instance placement (tail, children head/tail), PRAMIN window moves, wo64 order | `core/tests/test_fifo.c` | nouveau `nvkm_mm`, `nv50_instobj_*_slow`, `nvkm_wo64` |
 | RAMHT hash | `test_fifo.c` | nouveau's formula and hand-computed values. **envytools documents no G80 hash** (`docs/hw/fifo/g80-pfifo.rst` is a stub, `puller.rst` describes only the lookup) |
 | RAMFC, RAMHT config word, channel table, run list, DMA objects, engine block, PD in the instance block, notifier ctxdma, debug submit validation, two channels and teardown | `test_fifo.c` | rnndb `G80_RAMFC`, `PFIFO.RAMHT`, `CACHE1_IB_CONFIG`, `CACHE1_DMA_FETCH`, `CHAN_TABLE`, `G80_DMAOBJ` fields |
-| ctxprog refusal on a 7-TP unit mask, before any PGRAPH write. `nv50_core_init` writes nothing on a unit or chipset mismatch. `force_init` stops at PGRAPH | `test_fifo.c` | docs/hw/ctxprog.md |
+| the generated program uploaded and a channel's context written as nouveau's for both cards' masks, generated once per mask. A mask no card has runs unconfirmed. Refusal of a mask without a TPC or a partition before any PGRAPH write. `nv50_core_init` writes nothing on a refused mask or chipset. `force_init` stops at PGRAPH | `test_fifo.c` | the reference programs of `core/tests/ctxprog/`, docs/hw/ctxprog.md |
 | unexpected small-PT size or page shift fails `nv50_vm_pde`. BAR1 PTEs carry the BO kind. Non-zero memtype refused | `test_mmu.c` | `vmmnv50.c nv50_vmm_pde`, `nouveau_ttm_io_mem_reserve` |
 | GPIO interrupt acked and its line masked with PMC interrupts still on. PBUS fault acked. DISP drops to polling. Core lock balanced | `test_fifo.c` | `gpio/nv50.c`, `bus/nv50.c` |
 | destroy with unconsumed IB waits the full timeout, then completes | `test_fifo.c` | rule 7 |
 | VRAM heap tail/granularity | `core/tests/test_vram.c` | nouveau `core/mm.c` |
 | BAR3's split: every page of the BAR3 VM decoded ([0, im_size) the carve-out, BAR3 + 16 MiB + x = VRAM x for x < 16 MiB, the gap of a smaller carve-out unmapped, no alias with a 16 MiB BAR3). Instance memory filled to the last page with the engines up: NOMEM, nothing handed back, a channel create refused without a leak, no CPU access through BAR3 at or past im_size | `core/tests/test_bar3.c` | rnndb `G80_PTE`, `g80-vm.rst` contig blocks, `docs/hw/display.md` "Framebuffer address" |
 | golden MMIO traces | `core/tests/traces/*.trace`, `make test` | section 10 |
-| integration: init, chan-test, fill-test, copy-test, sysmem-test, three channels, VA reuse. Then with the card's 32 MiB BAR3 (512 MiB model): BAR3 + 16 MiB + x read and written as VRAM x, chan-test and fill-test | `core/tests/sim/test_sim_bringup.c` | tools/simgpu (independent model, its BAR window follows the page tables as it walks them). `simgpu_error_count() == 0`, model's ctxprog RAM = `nv92_ctxprog[]`, pixels and bytes read back through BAR1 |
+| integration: init, chan-test, fill-test, copy-test, sysmem-test, three channels, VA reuse. Then with the card's 32 MiB BAR3 (512 MiB model): BAR3 + 16 MiB + x read and written as VRAM x, chan-test and fill-test | `core/tests/sim/test_sim_bringup.c` | tools/simgpu (independent model, its BAR window follows the page tables as it walks them). `simgpu_error_count() == 0`, model's ctxprog RAM = `nv92_tpc8_ctxprog[]`, pixels and bytes read back through BAR1 |
 | integration: CACHE_ERROR, DMA_PUSHER, M2MF VM fault decoded and acknowledged. A fence queued with the model stopped lands during destroy. A killed channel is destroyed without waiting and never re-enabled | `core/tests/sim/test_sim_faults.c` | simgpu |
 
 The simgpu integration run (tools/simgpu, 2026-10-30) passes
@@ -417,8 +418,8 @@ from `core/tests/traces/`:
 `core/tests/traces/nv92-tpc7/` holds the same six steps with the GeForce 8800
 GT's BOOT0 (`092880a2`) and 0x1540 (`f30f007f`): the TPC 7 trap enables
 are absent, the upload is 240 `W0 00400328` lines and the context
-image is that program's (`docs/hw/ctxprog.md` "The programs and how one
-is chosen"). The two sets together pin both cards' sequences: a change
+image is that program's (`docs/hw/ctxprog.md` "Confirmed masks"). The
+two sets together pin both cards' sequences: a change
 for one card shows in its own set only.
 
 Format (docstring of `mmt2trace.py`): `W0/R0` BAR0, `WM/RM` VRAM through

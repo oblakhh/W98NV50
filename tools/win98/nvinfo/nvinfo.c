@@ -14,6 +14,7 @@
  */
 #include <windows.h>
 #include "nv50core/api.h"
+#include "board.h"
 
 static HANDLE out, con;
 static char dir[MAX_PATH];
@@ -79,8 +80,13 @@ void __stdcall start(void)
         wsprintfA(buf, "GET_INFO: api %lu%s, flags %08lx, chipset NV%lx, boot0 %08lx\r\n", info.api_version,
                   info.api_version == NV50CORE_API_VERSION ? "" : " (MISMATCH)", info.core_flags, info.chipset, info.boot0);
         say(buf);
-        wsprintfA(buf, "GET_INFO: PCI %04lx:%04lx, %s\r\n", info.pci_id & 0xFFFFu, (DWORD)NV50_PCI_DEVICE(info.pci_id),
-                  NV50_BOARD_NAME(info.pci_id));
+        {
+            char nb[40];
+            const struct nv50_board *b = nv50_board_find(info.pci_id);
+            wsprintfA(buf, "GET_INFO: PCI %04lx:%04lx, %s%s\r\n", info.pci_id & 0xFFFFu,
+                      (DWORD)NV50_PCI_DEVICE(info.pci_id), nv50_board_name(info.pci_id, info.chipset, nb, sizeof nb),
+                      b && b->confirmed ? "" : " (not confirmed)");
+        }
         say(buf);
         wsprintfA(buf, "GET_INFO: VRAM %lu MB, usable %lu MB, BAR1 %lu MB at linear %08lx\r\n",
                   (DWORD)(info.vram_size >> 20), (DWORD)(info.vram_usable >> 20), info.bar1_size >> 20, info.bar1_lin);

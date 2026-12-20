@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * gr.c - PGRAPH: init with the NV92 context program, per-channel context
+ * gr.c - PGRAPH: init with the generated context program, per-channel context
  * objects and class binding, the G84 TLB flush workaround, and interrupt /
  * trap decoding.
  *
@@ -9,7 +9,8 @@
  *                      nv50_gr_intr, nv50_gr_trap_handler, nv50_gr_tp_trap,
  *                      nv50_gr_mp_trap, nv50_gr_prop_trap and their tables
  *   engine/gr/g84.c    g84_gr_tlb_flush, nv50_gr_status/vstatus tables
- *   engine/gr/ctxnv50.c nv50_grctx_init/fill, through core/gr_ctxprog_nv*.c
+ *   engine/gr/ctxnv50.c nv50_grctx_init/fill, through the port in
+ *                      grctx_nv50.c (grctx.h), run at the card check
  *   engine/fifo/g84.c  g84_ectx_bind (context in the channel's engine block)
  *   engine/fifo/chan.c nvkm_chan_cctx_bind (stop, bind, start)
  * Allocation/upload facts: docs/hw/ctxprog.md. From source, unverified on
@@ -24,8 +25,7 @@
  */
 #include "nv50core/core.h"
 #include "hw/nv50_regs.h"
-#include "gr_ctxprog_nv92_tpc8.h"
-#include "gr_ctxprog_nv92_tpc7.h"
+#include "grctx.h"
 #include "nv50_classes.h"
 
 /* gr/nv50.c nv50_gr_init: "some unknown zcull magic"; not in the rnndb
@@ -37,76 +37,138 @@
 
 /* ---------------------------------------------------------------- init */
 
-/* The committed context programs, one per 0x1540 unit mask, each
- * generated from nouveau's ctxnv50.c for its mask (docs/hw/ctxprog.md
- * "The programs and how one is chosen"). nouveau runs the generator on
- * the live 0x1540; we pick the program generated for it. A program is
- * named by chipset and TPC count (gr_ctxprog_nv92_tpc8.c: NV92, 8 TPCs),
- * the board that reads its mask only in the log text. The first entry is
- * the full chip's. */
-struct nv50_ctxprog {
-    u32 units, mask;                    /* the generator's 0x1540 and the bits that matter */
-    const u32 *prog;
-    u32 len;                            /* words */
-    u32 size;                           /* context bytes, nv50_grctx_init *size */
-    const struct nv50_ctxval *vals;
-    u32 count;
-    const char *what;
-};
+/* The one chipset the rest of the port is for (the gate, core.h) */
+#define GR_CHIPSET      NV50_CORE_CHIPSET
 
-/* one row from a generated header's names: CTXPROG(NV92_TPC8, nv92_tpc8, ...) */
-#define CTXPROG(PFX, pfx, what) \
-    { PFX##_CTXPROG_UNITS_1540, PFX##_CTXPROG_UNITS_MASK, pfx##_ctxprog, PFX##_CTXPROG_LEN, \
-      PFX##_CTXVALS_SIZE, pfx##_ctxvals, PFX##_CTXVALS_COUNT, what }
-
-static const struct nv50_ctxprog ctxprogs[] = {
-    CTXPROG(NV92_TPC8, nv92_tpc8, "8 TPCs, the GeForce GTS 250"),
-    CTXPROG(NV92_TPC7, nv92_tpc7, "TPCs 0-6, the GeForce 8800 GT"),
-};
-#define NV50_CTXPROGS ((u32)(sizeof(ctxprogs) / sizeof(ctxprogs[0])))
-
-/* Every committed program is for this chipset. A program for another chip
- * makes the chipset a column of ctxprogs[]. */
-#define GR_CTXPROG_CHIPSET   NV92_TPC8_CTXPROG_CHIPSET
-/* The bits of 0x1540 the generator reads, the same for every NV92 program */
-#define GR_CTXPROG_UNITS_MASK NV92_TPC8_CTXPROG_UNITS_MASK
-
-/* gr/nv50.c nv50_gr_init */
-/* Ours: is this a card a committed context program (and so the rest of
- * the port) was made for? Chipset 0x92 and a 0x1540 unit mask one of
- * ctxprogs[] was generated for (docs/hw/ctxprog.md). Only reads. */
-static int card_check(struct nv50_core *c, u32 *units, const struct nv50_ctxprog **prog)
+/* The products of an earlier card check, generated for this chipset and
+ * the bits of units that change the generator's output */
+static nv_bool ctxgen_have(const struct nv50_core *c, u32 units)
 {
-    u32 i;
-    NV_SRC("engine/gr/nv50.c:696 nv50_gr_init (ours: read first, for the ctxprog check)");
-    *units = nv_rd32(c, NV50_CTXPROG_UNITS_REG);
-    if (c->chipset != GR_CTXPROG_CHIPSET) {
-        os_err("gr: chipset NV%x, the committed context programs are for NV%x",
-               c->chipset, GR_CTXPROG_CHIPSET);
+    return c->ctxgen.prog && c->ctxgen.vals && c->ctxgen.chipset == c->chipset &&
+           !((c->ctxgen.units ^ units) & nv50_grctx_units_mask(c->chipset));
+}
+
+static void ctxgen_free(struct nv50_core *c)
+{
+    if (c->ctxgen.prog) os_free(c->ctxgen.prog);
+    if (c->ctxgen.vals) os_free(c->ctxgen.vals);
+    os_memset(&c->ctxgen, 0, sizeof c->ctxgen);
+}
+
+/* The core's grctx products: nouveau's nv50_grctx_init (the program and
+ * the context size, at nv50_gr_init) and nv50_grctx_fill (the default
+ * values, at every channel's context) for the live chipset and 0x1540,
+ * run once here (docs/hw/ctxprog.md "The generator in the core"). The
+ * image, about 410 KiB, lives only for this call: what is kept is the
+ * program (2 KiB) and the image's non-zero words (2232 of them, 17856
+ * bytes, on the 8800 GT), which grctx_new writes into each zeroed context
+ * in ascending offset. The RAM type is not read: the
+ * generator reads it only from 0xa0 on, past the gate. Writes nothing to
+ * the card. */
+static int ctxgen_make(struct nv50_core *c, u32 units)
+{
+    struct nv50_grctx_dev dev;
+    u32 *prog, *image, len = 0, size = 0, count;
+    struct nv50_grctx_val *vals;
+    const char *why;
+    int r;
+
+    ctxgen_free(c);
+    dev.chipset = c->chipset;
+    dev.units = units;
+    dev.ram_type = NV50_GRCTX_RAM_UNKNOWN;
+    prog = (u32 *)os_malloc(NV50_GRCTX_PROG_MAX * 4u);
+    if (!prog) {
+        os_err("gr: no memory for the context program (%u bytes)", NV50_GRCTX_PROG_MAX * 4u);
+        return NV50_ERR_NOMEM;
+    }
+    r = nv50_grctx_init(&dev, prog, NV50_GRCTX_PROG_MAX, &len, &size);
+    why = r == NV50_GRCTX_ERR_PROG ? "a program longer than the code RAM's 512 words" :
+          r != NV50_GRCTX_OK ? "the generator failed" : nv50_grctx_refuse(units, len, size);
+    if (why) {
+        os_err("gr: 0x1540 %08x on NV%x: the generated context program (%u words, context %x bytes) is refused: %s",
+               units, c->chipset, len, size, why);
+        os_free(prog);
+        c->ctxgen.refused = why;
         return NV50_ERR_HW;
     }
-    for (i = 0; i < NV50_CTXPROGS; i++)
-        if (((*units ^ ctxprogs[i].units) & ctxprogs[i].mask) == 0) {
-            *prog = &ctxprogs[i];
-            return NV50_OK;
-        }
-    os_err("gr: 0x1540 = %08x, no committed context program was generated for it (mask %08x):",
-           *units, GR_CTXPROG_UNITS_MASK);
-    for (i = 0; i < NV50_CTXPROGS; i++)
-        os_err("gr:   %08x (%s)", ctxprogs[i].units, ctxprogs[i].what);
-    os_err("gr: generate one for %08x in tools/gen/extract-ctxprog.sh, do not patch", *units);
-    return NV50_ERR_HW;
+    image = (u32 *)os_malloc(size);
+    if (!image) {
+        os_err("gr: no memory for the default context image (%x bytes)", size);
+        os_free(prog);
+        return NV50_ERR_NOMEM;
+    }
+    r = nv50_grctx_fill(&dev, image, size);
+    count = r == NV50_GRCTX_OK ? nv50_grctx_vals(image, size, 0, 0) : 0;
+    if (r != NV50_GRCTX_OK || !count) {
+        why = r != NV50_GRCTX_OK ? "a default value outside the context" : "a default context without a value";
+        os_err("gr: 0x1540 %08x on NV%x: the generated context program is refused: %s", units, c->chipset, why);
+        os_free(image);
+        os_free(prog);
+        c->ctxgen.refused = why;
+        return NV50_ERR_HW;
+    }
+    vals = (struct nv50_grctx_val *)os_malloc(count * (u32)sizeof *vals);
+    if (!vals) {
+        os_err("gr: no memory for the default context's %u values", count);
+        os_free(image);
+        os_free(prog);
+        return NV50_ERR_NOMEM;
+    }
+    nv50_grctx_vals(image, size, vals, count);
+    os_free(image);
+    c->ctxgen.chipset = c->chipset;
+    c->ctxgen.units = units;
+    c->ctxgen.prog = prog;
+    c->ctxgen.len = len;
+    c->ctxgen.size = size;
+    c->ctxgen.vals = vals;
+    c->ctxgen.count = count;
+    c->ctxgen.confirmed = nv50_grctx_confirmed(c->chipset, units);
+    return NV50_OK;
+}
+
+/* gr/nv50.c nv50_gr_init */
+/* Ours: is this a card the port is for? Chipset 0x92, then the context
+ * program generated for the live 0x1540 and its sanity checks
+ * (ctxgen_make, grctx.h nv50_grctx_refuse). Reads 0x1540 and writes
+ * nothing to the card. The products of an earlier check for the same
+ * mask are kept. */
+static int card_check(struct nv50_core *c, u32 *units)
+{
+    int r;
+    NV_SRC("engine/gr/nv50.c:696 nv50_gr_init (ours: read first, for the ctxprog check)");
+    *units = nv_rd32(c, NV_PBUS_HWUNITS_0);
+    if (c->chipset != GR_CHIPSET) {
+        os_err("gr: chipset NV%x, the port is for NV%x", c->chipset, GR_CHIPSET);
+        return NV50_ERR_HW;
+    }
+    if (c->refuse_test) {
+        os_err("gr: the card check refuses this card: RefuseCardTest, a test switch (TEST HOOK)");
+        return NV50_ERR_HW;
+    }
+    if (ctxgen_have(c, *units)) return NV50_OK;
+    if ((r = ctxgen_make(c, *units)) != NV50_OK) return r;
+    if (c->ctxgen.confirmed)
+        os_info("gr: 0x1540 %08x (mask %08x): context program generated, %u words, context %x bytes; "
+                "the mask is confirmed on %s", *units, *units & nv50_grctx_units_mask(c->chipset),
+                c->ctxgen.len, c->ctxgen.size, c->ctxgen.confirmed);
+    else
+        os_warn("gr: 0x1540 %08x (mask %08x): context program generated, %u words, context %x bytes; "
+                "the mask is NOT confirmed on a card (docs/hw/ctxprog.md \"Confirmed masks\")",
+                *units, *units & nv50_grctx_units_mask(c->chipset), c->ctxgen.len, c->ctxgen.size);
+    return NV50_OK;
 }
 
 /* The gate at the top of nv50_core_init, before anything is written to
- * the card (no MC reset, no PFIFO/PGRAPH writes on a card the tables are
- * not for). c->force_init (nv50tool --force) logs the mismatch and lets
- * init go on; nv50_gr_init repeats the check and still refuses PGRAPH. */
+ * the card (no MC reset, no PFIFO/PGRAPH writes on a card the port is not
+ * for) and outside the core lock: it allocates. c->force_init (nv50tool
+ * --force) logs the mismatch and lets init go on; nv50_gr_init repeats
+ * the check and still refuses PGRAPH. */
 int nv50_core_check(struct nv50_core *c)
 {
     u32 units;
-    const struct nv50_ctxprog *prog;
-    if (card_check(c, &units, &prog) == NV50_OK) return NV50_OK;
+    if (card_check(c, &units) == NV50_OK) return NV50_OK;
     if (!c->force_init) {
         os_err("init: refusing to touch the card (nothing written); --force overrides up to PGRAPH");
         return NV50_ERR_HW;
@@ -115,20 +177,24 @@ int nv50_core_check(struct nv50_core *c)
     return NV50_OK;
 }
 
+void nv50_gr_close(struct nv50_core *c)
+{
+    ctxgen_free(c);
+}
+
 int nv50_gr_init(struct nv50_core *c)
 {
     u32 units, i;
-    const struct nv50_ctxprog *prog;
 
     if (!c->fifo_ready) return NV50_ERR_HW;
-    /* Ours, before touching PGRAPH: a committed program is only valid
-     * for the unit mask it was generated with (docs/hw/ctxprog.md). */
-    if (card_check(c, &units, &prog) != NV50_OK) {
+    /* Ours, before touching PGRAPH: the program generated for the live
+     * 0x1540, by the card check at nv50_core_init's top for this mask
+     * (docs/hw/ctxprog.md). */
+    if (card_check(c, &units) != NV50_OK) {
         os_err("gr: REFUSING PGRAPH init");
         return NV50_ERR_HW;
     }
     c->units = units;
-    c->ctxprog = prog;
 
     /* NV_PGRAPH_DEBUG_3_HW_CTX_SWITCH_ENABLED */
     NV_SRC("engine/gr/nv50.c:686 nv50_gr_init");
@@ -175,20 +241,21 @@ int nv50_gr_init(struct nv50_core *c)
 
     /* upload context program, initialise ctxctl defaults
      * (gr/ctxnv50.c nv50_grctx_init). The generator reads 0x1540 three
-     * times while it builds the program (docs/hw/ctxprog.md); the reads
-     * are repeated so a trace lines up with nouveau's. */
+     * times while it builds the program (docs/hw/ctxprog.md); the core's
+     * ran at the card check on the value read there, and the reads are
+     * repeated so a trace lines up with nouveau's. */
     NV_SRC("engine/gr/ctxnv50.c:302 nv50_grctx_generate (PROG)");
-    (void)nv_rd32(c, NV50_CTXPROG_UNITS_REG);
+    (void)nv_rd32(c, NV_PBUS_HWUNITS_0);
     NV_SRC("engine/gr/ctxnv50.c:1195 nv50_gr_construct_xfer1 (PROG)");
-    (void)nv_rd32(c, NV50_CTXPROG_UNITS_REG);
+    (void)nv_rd32(c, NV_PBUS_HWUNITS_0);
     NV_SRC("engine/gr/ctxnv50.c:3278 nv50_gr_construct_xfer2 (PROG)");
-    (void)nv_rd32(c, NV50_CTXPROG_UNITS_REG);
+    (void)nv_rd32(c, NV_PBUS_HWUNITS_0);
     NV_SRC("engine/gr/ctxnv50.c:280 nv50_grctx_init");
-    nv_wr32(c, NV50_CTXPROG_UPLOAD_INDEX, 0);
+    nv_wr32(c, NV_PGRAPH_CTXCTL_INDEX, 0);
     NV_SRC("engine/gr/ctxnv50.c:282 nv50_grctx_init");
-    for (i = 0; i < prog->len; i++)
-        nv_wr32(c, NV50_CTXPROG_UPLOAD_DATA, prog->prog[i]);
-    c->grctx_size = prog->size;   /* *size = ctx.ctxvals_pos * 4 */
+    for (i = 0; i < c->ctxgen.len; i++)
+        nv_wr32(c, NV_PGRAPH_CTXCTL_DATA, c->ctxgen.prog[i]);
+    c->grctx_size = c->ctxgen.size;   /* *size = ctx.ctxvals_pos * 4 */
 
     NV_SRC("engine/gr/nv50.c:723 nv50_gr_init");
     nv_wr32(c, NV_PGRAPH_DISPATCH_CTXCTL_FLAGS_0, 0x00000000);
@@ -219,9 +286,7 @@ int nv50_gr_init(struct nv50_core *c)
         nv_wr32(c, 0x402c2c + (i * 0x10), 0x00000000);
     }
     c->gr_ready = NV_TRUE;
-    os_info("gr: ctxprog %u words uploaded, context %x bytes", prog->len, c->grctx_size);
-    if (prog != &ctxprogs[0])
-        os_info("gr: 0x1540 = %08x: the context program for %08x (%s)", units, prog->units, prog->what);
+    os_info("gr: ctxprog %u words uploaded, context %x bytes", c->ctxgen.len, c->grctx_size);
     return NV50_OK;
 }
 
@@ -236,17 +301,18 @@ static int grctx_new(struct nv50_core *c, struct nv50_chan *ch)
     int r = nv50_gpuobj_new(c, c->grctx_size, 0, NV_TRUE, NULL, &ch->grctx);
     if (r) return r;
     /* nv50_grctx_fill runs the generator in VALS mode: three reads of
-     * 0x1540, then one nvkm_wo32 per non-zero word (the program's
-     * ctxvals[], gr_ctxprog_nv*.c). */
+     * 0x1540, then one nvkm_wo32 per non-zero word. The core's ran at the
+     * card check: here its non-zero words, in ascending offset. The tag
+     * keeps the golden traces' text. */
     NV_SRC("engine/gr/ctxnv50.c:302 nv50_grctx_generate (VALS)");
-    (void)nv_rd32(c, NV50_CTXPROG_UNITS_REG);
+    (void)nv_rd32(c, NV_PBUS_HWUNITS_0);
     NV_SRC("engine/gr/ctxnv50.c:1195 nv50_gr_construct_xfer1 (VALS)");
-    (void)nv_rd32(c, NV50_CTXPROG_UNITS_REG);
+    (void)nv_rd32(c, NV_PBUS_HWUNITS_0);
     NV_SRC("engine/gr/ctxnv50.c:3278 nv50_gr_construct_xfer2 (VALS)");
-    (void)nv_rd32(c, NV50_CTXPROG_UNITS_REG);
+    (void)nv_rd32(c, NV_PBUS_HWUNITS_0);
     NV_SRC("engine/gr/ctxnv50.c:788-789 nv50_grctx_fill via cp_ctx/dd_emit (the program's ctxvals[], gr_ctxprog_nv*.c)");
-    for (i = 0; i < c->ctxprog->count; i++)
-        nv50_wo32(c, &ch->grctx, c->ctxprog->vals[i].off, c->ctxprog->vals[i].val);
+    for (i = 0; i < c->ctxgen.count; i++)
+        nv50_wo32(c, &ch->grctx, c->ctxgen.vals[i].off, c->ctxgen.vals[i].val);
     nv50_instmem_done(c);
     ch->has_grctx = NV_TRUE;
     if (c->vm.engref_gr++ == 0 && c->vm.gr_tlb_stale) {   /* cgrp.c: atomic_inc(&vctx->vmm->engref[GR]) */

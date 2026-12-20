@@ -2,7 +2,8 @@
 /*
  * scenes_teximage.c - the scenes of texture images
  * (docs/history/plans/gl11-plan.md 5, WP4): `tex1d`, `copytex`, `getteximage`,
- * `texlevel`, `proxy`, `texborder` (E4), `texindex`. Written against the
+ * `texlevel`, `proxy`, `texborder` (E4), `texindex`, `deftex` (the
+ * default texture object as Quake 2's cinematics use it). Written against the
  * GL API and judged against scenes.c's model (scenes_int.h).
  *
  * The copies are judged against the colour buffer itself: the scene draws
@@ -1031,6 +1032,87 @@ static void s_texindex(struct gls *e)
     del(e, 1600, 2);
 }
 
+/* ------------------------------------------------------------ deftex */
+
+static GLubyte cin_img[256 * 256 * 4];
+
+/* a 256 x 256 RGBA image: texels [0, 16) x [0, 12) colour `in`, the rest `out` */
+static void cin_frame(const GLubyte *in, const GLubyte *out)
+{
+    int x, y, k;
+    for (y = 0; y < 256; y++)
+        for (x = 0; x < 256; x++)
+            for (k = 0; k < 4; k++) cin_img[(y * 256 + x) * 4 + k] = x < 16 && y < 12 ? in[k] : out[k];
+}
+
+/* Quake 2's cinematic (ref_gl Draw_StretchRaw, docs/software.md "Quake
+ * 2"): on the default object of GL_TEXTURE_2D, its minification filter a
+ * mipmap filter as GL_SetDefaultState leaves it, each frame a new
+ * 256 x 256 image of internal format 3, then the filters GL_LINEAR, then
+ * a quad under GL_REPLACE with the alpha test GL_GREATER 0.666 and flat
+ * shading. The quad magnifies the image's corner [0, 16) x [0, 12) 4:1
+ * over the drawable; the pixels one texel's reach from its edges (the
+ * linear filter reads the neighbours there) are not judged. Step 0 draws
+ * before the filters change: level 0 alone under a mipmap filter is
+ * incomplete, the unit off (3.8.10), the quad the current colour. Steps
+ * 1 to 3 are the game's frames, step 4 a glTexSubImage2D of the corner,
+ * step 5 an image of format 4 (the same layout, another storage) */
+static void s_deftex_cinematic(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLubyte cols[6][4] = { { 255, 0, 128, 255 }, { 255, 0, 128, 255 }, { 0, 255, 32, 255 },
+                                        { 64, 96, 255, 255 }, { 128, 255, 0, 255 }, { 96, 32, 255, 255 } };
+    static const GLubyte out[4] = { 32, 32, 32, 255 };
+    static const char *const whats[6] = {
+        "an image of format 3 on object 0 under GL_LINEAR_MIPMAP_NEAREST: incomplete, the colour",
+        "frame 1: the filters GL_LINEAR", "frame 2: a new image", "frame 3: a new image",
+        "glTexSubImage2D of the corner", "an image of format 4" };
+    int f;
+    g->BindTexture(GL_TEXTURE_2D, 0);
+    g->TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLfloat)GL_LINEAR_MIPMAP_NEAREST);
+    g->TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLfloat)GL_LINEAR);
+    g->TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLfloat)GL_REPEAT);
+    g->TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLfloat)GL_REPEAT);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    g->Enable(GL_TEXTURE_2D);
+    g->Enable(GL_ALPHA_TEST);
+    g->AlphaFunc(GL_GREATER, 0.666f);
+    g->ShadeModel(GL_FLAT);
+    g->Color4f(1.0f, 1.0f, 1.0f, 1.0f);
+    g->PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    for (f = 0; f < 6; f++) {
+        double c[4];
+        int k, x, y;
+        gls_clear_to(e, 0, 0, 0, 0);
+        cin_frame(cols[f], out);
+        if (f == 4) {
+            g->PixelStorei(GL_UNPACK_ROW_LENGTH, 256);
+            g->TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 16, 12, GL_RGBA, GL_UNSIGNED_BYTE, cin_img);
+            g->PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        } else
+            g->TexImage2D(GL_TEXTURE_2D, 0, f == 5 ? 4 : 3, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, cin_img);
+        if (f) {
+            g->TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLfloat)GL_LINEAR);
+            g->TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLfloat)GL_LINEAR);
+        }
+        gls_tquad(e, 0, 0, e->w, e->h, 0, 0, 16.0 / 256, 12.0 / 256);
+        for (k = 0; k < 4; k++) c[k] = f ? cols[f][k] / 255.0 : 1.0;
+        for (y = 0; y < e->h; y++)
+            for (x = 0; x < e->w; x++)
+                if (x < 3 || y < 3 || x >= e->w - 3 || y >= e->h - 3) gls_m_dc(e, x, y);
+        gls_m_rect(e, 3, 3, e->w - 3, e->h - 3, c);
+        gls_expect_error(e, GL_NO_ERROR, "the step's calls");
+        gls_check(e, whats[f]);
+    }
+    /* object 0 back to GL's initial state: no image, the initial filters */
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    g->Disable(GL_TEXTURE_2D);
+    g->Disable(GL_ALPHA_TEST);
+    g->ShadeModel(GL_SMOOTH);
+}
+
 const struct gls_scene gls_scenes_teximage[] = {
     { "tex1d", "basic", s_tex1d_basic },
     { "tex1d", "mipmap", s_tex1d_mipmap },
@@ -1050,6 +1132,7 @@ const struct gls_scene gls_scenes_teximage[] = {
     { "proxy", "levels", s_proxy },
     { "texborder", "e4", s_texborder },
     { "texindex", "maps", s_texindex },
+    { "deftex", "cinematic", s_deftex_cinematic },
     { NULL, NULL, NULL },
 };
 

@@ -6,6 +6,9 @@
 #   install/out/W98NV50-<version>.zip    the same folder as one file; the
 #                                        name and the version are the
 #                                        release's (core/include/nv50core/version.h)
+#   install/out/NV50INFO-<version>.zip   the kit's CARDINFO folder alone, for
+#                                        the owner of a card the driver does
+#                                        not support yet
 # Text files get CR LF line ends (Notepad, the DOS prompt). The user documents
 # go in as plain text: the root README.md as README.TXT (down to its kit-end
 # marker), INSTALL.md as INSTALL.TXT, GAMES.md as GAMES.TXT, SETTINGS.md as
@@ -16,7 +19,13 @@
 # VMDISP9X.TXT and drv16/LICENSE.boxv9x as BOXV9X.TXT (NV50.DRV holds
 # vmdisp9x's and boxv9x's code, and their MIT notices go with every copy,
 # drv16/FORKED.md), core/LICENSE.nouveau as NOUVEAU.TXT (the notices of the
-# nouveau code NV50CORE.VXD holds). Not in the kit: nvinfo (it loads a second copy of
+# nouveau code NV50CORE.VXD holds). CARDINFO\ is the card-information
+# program, also zipped alone (below). TRY\NV50TRY.INF is the second INF, for
+# the cards the driver is not confirmed on (INSTALL.TXT section 10):
+# tools/gen/tryinf.py makes it from drv16/nv50.inf and core/board.c, and it
+# takes the driver's files from the kit's folder, one up. Every name in the
+# kit is 8.3 in capitals, and the user documents, INFs, .REG and .BAT
+# files are plain ASCII (checked). Not in the kit: nvinfo (it loads a second copy of
 # the VxD from its own folder), the VM test tools (they log to port 0xE9,
 # which nothing reads on a PC), nv50cpl.reg (its Class\Display\0002 is
 # the VM's key; the INF registers the tab on any machine), and the
@@ -31,6 +40,7 @@ VER=$(sed -n 's/^#define W98NV50_VERSION_STR *"\([^"]*\)".*/\1/p' core/include/n
 NAME=$(sed -n 's/^#define W98NV50_NAME_STR *"\([^"]*\)".*/\1/p' core/include/nv50core/version.h)
 [ -n "$NAME" ] || { echo "baremetal.sh: no W98NV50_NAME_STR in core/include/nv50core/version.h"; exit 1; }
 ZIP=install/out/$NAME-$VER.zip
+CZIP=install/out/NV50INFO-$VER.zip
 rm -rf "$OUT" install/out/*-"$VER".zip   # also this version's zips of earlier names
 mkdir -p "$K"
 
@@ -88,7 +98,28 @@ txt build/dos/lfbtest/DOS32A.TXT BENCH/DOS32A.TXT
 # what a DOS game's timing and page flips meet (tools/dos/vbepace), 32-bit, DOS/32A bound in
 tools/dos/vbepace/build.sh >/dev/null
 bin build/dos/vbepace/VBEPACE.EXE BENCH/VBEPACE.EXE
+# the card-information program for a card the driver does not support yet
+# (tools/dos/nv50info), 32-bit DOS, DOS/32A bound in: CARDINFO\ with its
+# README.TXT (install/cardinfo.txt), DOS32A.TXT, and the notices of the code
+# it holds (LICENSE.TXT, and NOUVEAU.TXT for core/'s VBIOS, clock and fan code),
+# so the folder stands alone as NV50INFO-<version>.zip
+tools/dos/nv50info/build.sh >/dev/null
+mkdir -p "$K/CARDINFO"
+bin build/dos/nv50info/NV50INFO.EXE CARDINFO/NV50INFO.EXE
+txt build/dos/nv50info/DOS32A.TXT CARDINFO/DOS32A.TXT
+if LC_ALL=C grep -n '[^ -~]' install/cardinfo.txt; then echo "baremetal.sh: install/cardinfo.txt has characters outside ASCII (above)"; exit 1; fi
+txt install/cardinfo.txt    CARDINFO/README.TXT
+txt LICENSE                 CARDINFO/LICENSE.TXT
+txt core/LICENSE.nouveau    CARDINFO/NOUVEAU.TXT
+# the INFs: plain ASCII, the second one in its own folder (tools/gen/tryinf.py)
+mkdir -p "$K/TRY"
+python3 -I tools/gen/tryinf.py "$OUT/tryinf.tmp"
+for f in drv16/nv50.inf "$OUT/tryinf.tmp"; do
+  if LC_ALL=C grep -n '[^ -~]' "$f"; then echo "baremetal.sh: $f has characters outside ASCII (above)"; exit 1; fi
+done
 txt drv16/nv50.inf          NV50.INF
+txt "$OUT/tryinf.tmp"       TRY/NV50TRY.INF
+rm -f "$OUT/tryinf.tmp"
 txt install/install.bat     INSTALL.BAT
 txt install/vgamode.reg     VGAMODE.REG
 txt install/nv50mode.reg    NV50MODE.REG
@@ -123,10 +154,25 @@ txt core/LICENSE.nouveau    NOUVEAU.TXT
     "$(git diff --quiet HEAD -- 2>/dev/null || echo ' (with uncommitted changes)')"
 } | sed 's/$/\r/' > "$K/VERSION.TXT"
 
+# 8.3 names in capitals only (a CD-R, a FAT stick and the DOS prompt keep them)
+bad=$(cd "$K" && find . -mindepth 1 | sed 's|^\./||' | tr '/' '\n' | sort -u | grep -v -E '^[A-Z0-9_-]{1,8}(\.[A-Z0-9_-]{1,3})?$' || true)
+[ -z "$bad" ] || { echo "baremetal.sh: names in the kit that are not 8.3 in capitals: $bad"; exit 1; }
+# the INFs, .REG and .BAT files: plain ASCII (CR LF aside). doc() checks the
+# user documents; the license notices are copied as their authors wrote them
+for f in $(cd "$K" && find . -type f \( -name '*.INF' -o -name '*.REG' -o -name '*.BAT' \)); do
+  if LC_ALL=C tr -d '\r' < "$K/$f" | LC_ALL=C grep -n '[^ -~]' >/dev/null; then
+    echo "baremetal.sh: $f has characters outside ASCII"; exit 1
+  fi
+done
+
 if command -v zip >/dev/null 2>&1; then
   (cd "$OUT" && zip -q -r -X "../$(basename "$ZIP")" W98NV50)
+  (cd "$K" && zip -q -r -X "../../$(basename "$CZIP")" CARDINFO)
 else
   python3 -I -m zipfile -c "$ZIP" "$K"
+  python3 -I -m zipfile -c "$CZIP" "$K/CARDINFO"
 fi
 echo "bare-metal kit: $K ($(ls "$K" | tr '\n' ' '))"
+echo "                $K/TRY ($(ls "$K/TRY" | tr '\n' ' '))"
 echo "                $ZIP"
+echo "                $CZIP ($(ls "$K/CARDINFO" | tr '\n' ' '))"

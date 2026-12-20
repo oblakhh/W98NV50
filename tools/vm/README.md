@@ -33,6 +33,7 @@ root (through the sudoers rules of `host-setup.sh`).
 | `run-win98.sh [std\|install ISO [KERNEL]]` | starts the VM: the card passed through, QEMU's standard VGA, or an installer (QuickInstall's `-kernel` path included), with the `VM_*` variables of docs/environment.md 5.6. It switches the iGPU's decode off and back and starts `romguard.py` | |
 | `romguard.py` | keeps the guest's video ROM shadow (0xC0000-0xCFFFF) as the POST left it: polls it through the monitor, writes it back through the gdb stub after the VDD's blank fill, its log times in ms. `run-win98.sh` starts it. It is needed as long as QEMU does not honour the read-only PAM range under KVM | VM |
 | `vmctl.py` | the VM's HMP monitor: `shot`, `keys`, `type`, `hmp`, `wait-quit`, `click` | VM |
+| `vgatext.py [--wait TEXT [--keys K,K] \| --prompt]` | the VGA text screen at 0xB8000 through the monitor, the card's own with it passed through: prints it, or waits for a text (the startup menu, then its keys) or for a DOS prompt. The way into "Command prompt only" (docs/testing.md 3.2.18) | VM |
 | `vm-input.sh attach\|detach` | attaches or detaches the host's keyboard and mouse to a running VM (evdev) and sets `mouse_set 2` | VM, `setfacl` once per boot |
 | `vmget.sh FILE...` | copies files off C: from a raw copy of the qcow2 (stale for files written in the current boot) | |
 | `w9xreg.py FILE SUBSTRING`, `w9xreg.py --diff OLD NEW [SUBSTRING]` | prints keys of a Windows 9x registry file (CREG), and with `--diff` what changed between two, key by key | |

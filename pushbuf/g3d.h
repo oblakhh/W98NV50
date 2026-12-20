@@ -83,6 +83,16 @@ void g3d_init(struct pb *p, const struct g3d_bufs *b);
  * viewport's first row and column. */
 #define G3D_CLIP_FRUSTUM 0x1080u
 #define G3D_CLIP_SCISSOR 0x0080u
+/* G3D_CLIP_SCISSOR_ZCLAMP (UNK7 | DEPTH_CLAMP_NEAR | DEPTH_CLAMP_FAR |
+ * UNK12_UNK2): as G3D_CLIP_SCISSOR for x, y and points, but z is not
+ * clipped: every fragment's depth is clamped to DEPTH_RANGE, a primitive
+ * wholly outside it included (`shader-gpu msaa edge`, docs/hw/3d.md
+ * "Rasterisation and interpolation"). The HAL's for XYZRHW draws, whose
+ * depths Direct3D clamps to [0, 1] without D3DPMISCCAPS_CLIPTLVERTS.
+ * Under DEPTH_CLAMP_* alone (0x0098) a primitive wholly outside the range
+ * is still dropped, under UNK12_UNK1 (0x1098) x and y are cut as under
+ * G3D_CLIP_FRUSTUM. */
+#define G3D_CLIP_SCISSOR_ZCLAMP 0x2098u
 /* ZETA_COMP_ENABLE and RT_COMP_ENABLE(0..7): g3d_init sets them to 1 as
  * Mesa does (nv50_screen.c:464-469); 0 only for the card test that asks
  * whether they matter (shader-gpu comp). */

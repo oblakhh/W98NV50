@@ -77,8 +77,8 @@
  *    NV92_TPC7_CTXVALS_SIZE bytes; for each entry e of nv92_tpc7_ctxvals[] write e.val
  *    at byte offset e.off; then fill the engine block as above.
  *
- * Before step 1, read 0x1540 and require nv92_tpc7_ctxprog_units_ok(): the program
- * and the image both depend on which TPs, MPs and partitions are enabled.
+ * The program and the image are for the unit mask above: nv92_tpc7_ctxprog_units_ok()
+ * says whether a live 0x1540 has it in every bit the generator reads.
  */
 #include "gr_ctxprog_nv92_tpc7.h"
 

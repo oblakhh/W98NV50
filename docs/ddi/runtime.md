@@ -1200,10 +1200,11 @@ arrived (questions-settled.md 10).
   the shell starts, shows "There is a problem with your display
   settings. The adapter type is incorrect, or the current settings do
   not work with your hardware." with an OK button. A DriverInit failure
-  and an Enable failure behave alike. Windows itself writes nothing:
-  `Config\0001\Display\Settings` keeps its BitsPerPixel and Resolution,
-  SYSTEM.INI keeps `[boot] *DisplayFallback=0`, and the next boot loads
-  nv50.drv again.
+  and an Enable failure behave alike. So does a card the core refuses
+  at the open (`RefuseCardTest` 2, 2026-12-14). Windows itself writes
+  nothing: `Config\0001\Display\Settings` keeps its BitsPerPixel and
+  Resolution, SYSTEM.INI keeps `[boot] *DisplayFallback=0`, and the
+  next boot loads nv50.drv again.
 - **What switches Windows to vga.drv for good is the answer to that
   message** (StartTest 2, answered through rcagent's keys, the reference
   VM, 2026-12-03): OK opens Display Properties with only its Settings
@@ -1241,6 +1242,12 @@ arrived (questions-settled.md 10).
   question (2026-11-01). Windows keeps a copy of the INF as
   `C:\WINDOWS\INF\OTHER\W98NV50NV50.INF`, the provider's name and the
   INF's ([testing.md](../testing.md) 3.4).
+- **An INF in a subfolder** finds its files one folder up when
+  `[SourceDisksFiles]` names the subdirectory `..` (`nv50.drv=1,..`):
+  Have Disk at `C:\W98NV50\TRY` installs `NV50TRY.INF` with the five
+  files of `C:\W98NV50`, without asking for a disk, and Windows keeps
+  the INF as `INF\OTHER\W98NV50NV50TRY.INF` (the reference VM,
+  2026-12-14, [testing.md](../testing.md) 8.3).
 - **The monitor's name** comes from the EDID read through the VBIOS
   (VBE/DDC): "<the EDID's model name> on <the INF's DeviceDesc>", e.g.
   "EV2436W on NVIDIA GeForce GTS 250 (...)" for the analog monitor, the
@@ -1257,6 +1264,15 @@ arrived (questions-settled.md 10).
 
 ## 13. VMM, VxDs and the DOS box
 
+- **"Restart in MS-DOS mode" leaves CR0.TS set.** At the DOS prompt
+  after Start > Shut Down > "Restart in MS-DOS mode" CR0 reads
+  `0000001a` (TS, MP, ET) with Windows on nv50.drv and on vga.drv
+  alike. The first x87 instruction in real mode then raises #NM, the
+  BIOS's INT 7 is a bare IRET, and the instruction traps again for
+  ever. DOS/32A's FPU probe (`fninit`) at the start of every program
+  bound with it hangs that way, before the program's own code runs
+  (NV50INFO, QEMU's monitor `info registers`, the reference VM,
+  2026-12-15). On a PC it is not observed (`docs/open-points.md`).
 - **Control messages seen**: a dynamic load gets `Sys_Dynamic_Device_Init`
   0x1B, then `W32_DeviceIoControl` 0x23 per request, and
   `Sys_Dynamic_Device_Exit` 0x1C on unload. A boot load as the display's

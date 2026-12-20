@@ -81,8 +81,10 @@ reading of the documents' sizes and rules at the end.
   reports may choose them. It is settled when the titles are
   named in `tests/games.md` and are on the games disk.
 
-A second card, the GeForce 8800 GT, is roadmap item 2 with its plan in
-`docs/plans/8800gt.md`, not an open point here.
+- **What confirms a card.** CONTRIBUTING.md "Add a graphics card"
+  proposes the bar a tester's run must meet before an ID moves from
+  `TRY\NV50TRY.INF` to `NV50.INF`. It is settled when the maintainer
+  has accepted or changed it there.
 
 ### Hands-on tests
 
@@ -186,6 +188,31 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   just been switched on. It is settled when `nv50tool fanctl` has run
   on the cold card and `nv50tool fanctl vbios` has quieted it there,
   and `docs/hw/8800gt.md` has both.
+- **Untried on a card: trip mode and the XFX GeForce GTS 250's DCB
+  fixup.** Both are built from public images and nouveau's code, and
+  none of us has a board that needs them. Each is settled by a report
+  from such a board (`NV50INFO.ZIP` and the driver's log, `INSTALL.md`
+  section 10), or by what more that report shows the board needs.
+  - Trip mode (`docs/hw/basics.md` "Thermal and fan") runs a fan whose
+    VBIOS table has trip points, as a Club3D's and a Palit's 9800 GT
+    have. The report settles it when the log's `therm:` lines follow
+    the points up and down while a game heats the card.
+  - The DCB fixup (`docs/hw/display.md` "Outputs and connectors")
+    repairs the DCB of the XFX GTS 250 with subsystem 1682:2605. On
+    that board the native path drives the DVI-I and the HDMI
+    connector, not the VGA one, which the repaired table puts on
+    connector 2. The report settles it when it shows the repaired
+    table and a picture on each connector a screen is on.
+- **The init-script interpreter shifts by a count the image gives.**
+  `init_shift` (COPY), `init_io_restrict_prog` and `init_xlat` in
+  `core/bios/init.c` shift by a byte of the script, as nouveau's do. A
+  count of 32 or more is undefined in C. The sanitizer build of
+  `nv50tool bios-info` flags it on mutated images, never on the three
+  real ones (2026-12-14). The x86 CPU masks the count and no memory is
+  touched, but NV50INFO and `check --rom` walk images nobody has vetted.
+  It is settled when the three shifts bound their count, with the
+  golden traces unchanged, or when we decide that the CPU's behaviour
+  is enough.
 - Not understood (pointers): the 0x32ec run-list "pending" bit and
   PFIFO's TLB on a channel switch (`docs/hw/bringup.md`). IB entry bit
   63 (`docs/hw/registers.md`). CB_DATA's order against the draw before
@@ -534,6 +561,13 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 
 ## OpenGL
 
+- **The ICD on a card the check refused** offers its pixel formats,
+  and `wglCreateContext` fails with error 31, because the VxD answers
+  `SCREEN_GET` while it refuses `CHAN_CREATE` (`docs/testing.md` 2.3,
+  `RefuseCardTest` 1: `gltest pf` 3 failures). With no ICD format a
+  program would get Windows' software OpenGL. It is settled when the ICD
+  offers none on such a card, checked with `RefuseCardTest` 1 and
+  `gltest pf`.
 - **The ICD without SSE2**: nv50gl.dll is built for SSE2 like the HAL
   but has no CPUID check in its `DllMain` (`docs/toolchain.md` "SSE2"),
   so on a CPU without SSE2 an OpenGL program most likely faults at the
@@ -805,12 +839,15 @@ and in `docs/ddi/runtime.md`.
   `docs/software.md` "Unreal Tournament 436 with its OpenGL renderer in
   the VM", "The bare-metal runs on the test PC". It is settled when one
   session covers them, or when they are dropped.
-- **Unreal Tournament's dark lightmap frames under Direct3D.** With
-  OpenGL the game uploads dark lightmaps for single frames, as measured,
-  and gate 8.7 accepted it (`docs/software.md` "The black flicker of lit
-  surfaces in the fly-by (the game's own)"). Whether its Direct3D
-  renderer gets the same frames is not measured. It is settled when an
-  upload log in the HAL's TEXBLT path over the fly-by tells.
+- **Motorhead's left column, test PC, GeForce GTS 250**: Motorhead
+  (DirectX 5) shows a flickering column of changing colours, one pixel
+  wide, at the left edge of its picture, which sits in the middle of a
+  wider screen with black bars. The VM at 1600x1200 does not show it.
+  Not known: whether the test PC's resolution brings it, whether the
+  column is the clear colour or the border of a clamped texture, and
+  since which version. It is settled when the cause is in
+  `docs/software.md` and the column is gone or shown to be the game's
+  own.
 - **No game has uploaded precompressed RGB DXT1 data**: Unreal
   Tournament and Deus Ex pass their DXT1 textures as
   `GL_COMPRESSED_RGB_S3TC_DXT1_EXT` (index 3 of a three-colour block
@@ -842,6 +879,13 @@ and in `docs/ddi/runtime.md`.
 
 ## Tools, tests and environment
 
+- **NV50INFO hangs after "Restart in MS-DOS mode".** Windows leaves
+  CR0.TS set there, and DOS/32A's FPU probe loops before NV50INFO's
+  first line (`docs/ddi/runtime.md` 13, the reference VM, 2026-12-15).
+  The kit's README sends users to F8's "Command prompt only" instead.
+  On a PC the path is untested. It is settled when a PC shows the bit
+  clear, or the program clears it (a real-mode `clts` before the
+  extender's start) and runs to its end on that path in the VM.
 - **The ICD's census and test switches are not built**: `GlCensus` (log
   every name asked of DrvGetProcAddress, every entry at its first call,
   unknown enums, the pixel format, call counts), `GlExtOff` (hide named
@@ -935,7 +979,7 @@ and in `docs/ddi/runtime.md`.
   `host-setup.sh` writes the card's address into the driverctl sudoers
   lines (`docs/environment.md` 3.5). On another host you edit three
   places. It is settled when `host-setup.sh` writes them from `vm.conf`
-  at install time, which roadmap item 2 needs (`docs/plans/8800gt.md`).
+  at install time, which roadmap item 2 needs (`docs/history/plans/8800gt.md`).
 - **The HAL's imports are audited by DLL name only.** A deny list of the
   KERNEL32 exports that start with the 16-bit thunk pattern (`mov cl, n`
   / `jmp`) would make the "no Win16 lock in a callback" rule mechanical.

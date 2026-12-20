@@ -36,6 +36,12 @@
 
 #define NV50_MAX_CHANNELS   32      /* hardware allows 128; keep it small for the owner table */
 
+/* The one chipset the port is for, G92 (PMC_BOOT_0 bits 28:20): the gate
+ * at the open (bar.c) and at the card check (gr.c). The generator knows 14
+ * (grctx.h nv50_grctx_known): another one opens here after its own port
+ * and run (docs/plans/tesla.md). */
+#define NV50_CORE_CHIPSET   0x92u
+
 /* VRAM layout policy (ours, not nouveau's; docs/hw/bringup.md). */
 #define NV50_INSTMEM_MIN          (8ul << 20)    /* instance memory carve-out bounds */
 #define NV50_INSTMEM_MAX          (16ul << 20)   /* = BAR3's instance view below the VBE alias */
@@ -223,12 +229,31 @@ struct nv50_rom {
 };
 
 /* therm.c: the fan as the VBIOS describes it, and its state */
+#define NV50_THERM_TRIP_MAX 10   /* trip points at most: nouveau's NVKM_TEMP_FAN_TRIP_MAX */
+
+/* a trip point of the VBIOS's thermal table (bios/therm.c, entry 0x24):
+ * from `temp` C up the fan runs at `duty` percent, and it stays there
+ * until the temperature is `hyst` C below `temp` */
+struct nv50_therm_trip {
+    u8 temp, hyst, duty;
+};
+
 struct nv50_therm {
     nv_bool ok, invert, written;
     u32 line, ctrl, bit, pwm;   /* GPIO line; therm/nv50.c pwm_info */
     u32 divs, pwm_freq;
-    u8 min_duty, max_duty, t_lo, t_hi;
+    u8 min_duty, max_duty, t_lo, t_hi;     /* trip mode: t_lo, t_hi the lowest and the highest trip point */
     u32 bump_ms, slow_ms;
+    /* nouveau's trip mode (therm/base.c nvkm_therm_update_trip), chosen
+     * over the linear curve when the table has a trip point, as nouveau
+     * does. The points sorted by temperature, a duty below the point
+     * under it raised to that one's (core/therm.c parse_fan) */
+    nv_bool trip_mode;
+    u32 ntrip;
+    struct nv50_therm_trip trip[NV50_THERM_TRIP_MAX];
+    int last_trip;              /* the point in force, -1 none (nouveau's therm->last_trip) */
+    u32 trip_fixed;             /* NV50_THERM_TRIP_*: what the parse changed in the table */
+    const char *trip_refused;   /* why a table with trip points is not driven, NULL when it is or has none */
     u32 percent, since_ms, log_ms;
     int temp;
     /* the fan modes (docs/history/plans/drivertab-plan.md T4; api.h
@@ -242,12 +267,26 @@ struct nv50_therm {
     nv_bool settle;             /* a mode changed: log the tick that reaches its target */
 };
 
-struct nv50_ctxprog;            /* gr.c: one committed context program and its unit mask */
+struct nv50_grctx_val;          /* core/grctx.h: one non-zero word of the default context */
+
+/* gr.c: the context program generated at the card check for the live
+ * chipset and 0x1540 (core/grctx.h), kept until nv50_core_close */
+struct nv50_ctxgen {
+    u32 chipset, units;         /* what it was generated for */
+    u32 *prog;                  /* NV50_GRCTX_PROG_MAX words, os_malloc */
+    u32 len;                    /* the program's words */
+    u32 size;                   /* the context's bytes */
+    struct nv50_grctx_val *vals;    /* the default context's non-zero words, ascending offset, os_malloc */
+    u32 count;
+    const char *confirmed;      /* the card the mask is confirmed on, NULL if none */
+    const char *refused;        /* why the last card check refused its program, NULL if it did not */
+};
 
 struct nv50_core {
     struct os_bar_map bar0, bar1, bar3;
     u32 boot0, chipset;
     u32 pci_id;                 /* PCI config dword 0 (GET_INFO pci_id): vendor 15:0, device 31:16 */
+    u32 subsys;                 /* PCI config dword 0x2c: subsystem vendor 15:0, subsystem 31:16 (the DCB fixups, bios.h) */
     u64 vram_size, vram_rsvd_head, vram_rsvd_tail;
     u32 fb_offset, fb_pitch, fb_width, fb_height, fb_bpp;   /* GET_INFO's desktop framebuffer: native.c at a set, fb_offset 0 again on VBE */
 
@@ -294,7 +333,7 @@ struct nv50_core {
     /* gr.c */
     u32 units;                  /* 0x1540 */
     u32 grctx_size;             /* nv50_gr.size */
-    const struct nv50_ctxprog *ctxprog;   /* the committed program for units, set by nv50_gr_init */
+    struct nv50_ctxgen ctxgen;  /* the generated program and default context for units */
 
     struct nv50_bo *bos;
     u32 next_handle;
@@ -330,6 +369,7 @@ struct nv50_core {
 
     nv_bool debug;
     nv_bool force_init;     /* nv50_core_check logs a card mismatch instead of refusing (nv50tool --force) */
+    nv_bool refuse_test;    /* the card check refuses this card: a test switch (the VxD's RefuseCardTest 1) */
     nv_bool have_irq;
     u32 intr_unhandled;         /* intr.c: PMC sources already reported as unhandled */
     u32 vm_faults;              /* intr.c: VM faults decoded so far (tests compare before/after) */
@@ -351,9 +391,14 @@ struct nv50_core {
 };
 
 /* bar.c */
+/* nv50_core_open refuses a chipset but NV50_CORE_CHIPSET before its first
+ * write, and nv50_core_open_any (nv50tool --force, the card-information
+ * tools) opens any NV50-family chip and leaves the refusal to
+ * nv50_core_check */
 int  nv50_core_open(struct nv50_core *c);
+int  nv50_core_open_any(struct nv50_core *c);
 void nv50_core_close(struct nv50_core *c);
-int  nv50_core_check(struct nv50_core *c);          /* chipset/0x1540 gate, reads only (gr.c) */
+int  nv50_core_check(struct nv50_core *c);          /* chipset gate and context program, reads only (gr.c) */
 int  nv50_core_init(struct nv50_core *c);           /* full bring-up through gr, gate first */
 void nv50_core_fini(struct nv50_core *c);           /* channels, BOs, VMs, heaps */
 /* the owner leaves without a fini (Windows' shutdown): interrupts unarmed
@@ -367,7 +412,12 @@ void nv50_bar1_unmap(struct nv50_core *c, u64 bar1_off, u64 size);
 void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out);
 
 /* therm.c */
+/* The PWM fan and its curve from the VBIOS (pure): NV50_OK for a fan the
+ * driver drives, a linear curve or trip points (t->trip_mode), else
+ * NV50_ERR_UNSUPP (t->trip_refused says why for trip points refused) */
 int  nv50_therm_parse(const struct nv50_rom *r, struct nv50_therm *t);
+/* the trip points as text, "65 C 40 %, 70 C 50 % (hysteresis 3 3 C)", into buf */
+void nv50_therm_trip_text(const struct nv50_therm *t, char *buf, u32 size);
 /* The GPIO table's THERM_EVENT_DETECT entry (function 0x11): 1 with its
  * line and logic levels (nouveau's log[0], log[1]), 0 without one. Pure. */
 int  nv50_therm_event_parse(const struct nv50_rom *r, u32 *line, u32 *log0, u32 *log1);
@@ -380,10 +430,14 @@ void nv50_therm_event_init(struct nv50_core *c);
 int  nv50_therm_init(struct nv50_core *c);          /* VBIOS fan tables through PROM; NV50_OK = we drive the fan */
 void nv50_therm_safe(struct nv50_core *c);          /* we stop driving it: max duty, so it cannot stay low */
 void nv50_therm_tick(struct nv50_core *c, u32 ms);  /* every `ms` (the VxD: 500); nothing in NV50_FAN_VBIOS */
+#define NV50_THERM_TRIP_SORTED  1u  /* the trip points were not in order of temperature */
+#define NV50_THERM_TRIP_RAISED  2u  /* a point's duty was below the one under it: raised to it */
+#define NV50_THERM_TRIP_CAPPED  4u  /* an 0x25 entry's duty above 100: taken as 100 */
 /* The duty the mode wants at `temp` (C, < 0 = no reading): AUTO the
- * VBIOS's linear curve, FIXED the larger of the floor and the curve,
+ * VBIOS's curve (linear, or its trip points with the point in force,
+ * last_trip, left as it is), FIXED the larger of the floor and the curve,
  * VBIOS the power-on duty; the curve gives max_duty without a reading and
- * from t_hi up. Pure: for the tests and THERM_GET. */
+ * from t_hi up in linear mode. Pure: for the tests and THERM_GET. */
 u32  nv50_therm_target(const struct nv50_therm *t, int temp);
 /* The fixed floor a percent becomes: inside min_duty..max_duty. */
 u32  nv50_therm_clamp_fixed(const struct nv50_therm *t, u32 percent);
@@ -399,6 +453,8 @@ void nv50_therm_info(struct nv50_core *c, struct nv50_therm_info_out *o);
 /* clk.c: the clocks as the PLLs are set (read only, nvkm/subdev/clk/nv50.c) */
 u32  nv50_clk_crystal(u32 strap);                   /* kHz, from the 0x101000 strap */
 void nv50_clk_read(struct nv50_core *c, struct nv50_clocks *out);
+/* the domains from out's raw registers (r_*) alone, as nv50_clk_read does after its reads */
+void nv50_clk_decode(u32 chipset, struct nv50_clocks *out);
 
 /* instmem.c */
 int  nv50_instmem_init(struct nv50_core *c);
@@ -486,6 +542,7 @@ struct nv50_chan *nv50_chan_by_inst(struct nv50_core *c, u64 inst);
 
 /* gr.c */
 int  nv50_gr_init(struct nv50_core *c);
+void nv50_gr_close(struct nv50_core *c);            /* frees the generated context program (nv50_core_close) */
 int  nv50_gr_bind_classes(struct nv50_core *c, struct nv50_chan *ch);
 void nv50_gr_unbind(struct nv50_core *c, struct nv50_chan *ch, u32 kick_ms);   /* the context save kick's wait */
 int  nv50_gr_tlb_flush(struct nv50_core *c);

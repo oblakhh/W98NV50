@@ -206,31 +206,40 @@ static const BYTE *token_end(const D3DHAL_DP2COMMAND *c, const BYTE *end, DWORD 
  * count, and the GPU reads past the array limit as zeros: a position
  * (0, 0, 0, 0) has w = 0 after the transform, so its triangles reach to
  * the edge of the screen. dwVertexLength is what the runtime says the
- * call uses; this is what its tokens use. */
-static DWORD vertices_used(const BYTE *start, const BYTE *end, DWORD stride)
+ * call uses; this is what its tokens use. *lo gets the lowest vertex they
+ * reference (0 without draws), *all whether the scan saw every token:
+ * the walk stops at a token only the runtime's parser knows, and the
+ * draws after it are not counted. */
+static DWORD vertices_used(const BYTE *start, const BYTE *end, DWORD stride, DWORD *lo, BOOL *all)
 {
     const BYTE *cmd, *next;
-    DWORD need = 0;
+    DWORD need = 0, low = 0xFFFFFFFFul;
+    *all = TRUE;
     PROF_PUSH(PC_SCAN);
     for (cmd = start; cmd + sizeof(D3DHAL_DP2COMMAND) <= end; cmd = next) {
         const D3DHAL_DP2COMMAND *c = (const D3DHAL_DP2COMMAND *)cmd;
         const BYTE *p = (const BYTE *)(c + 1);
         const WORD *idx = NULL;
         DWORD n = c->wPrimitiveCount, i, top = 0, base = 0, cnt = 0, per = 1, step = 1;
+        DWORD bottom = 0xFFFFFFFFul;
         next = token_end(c, end, stride);
-        if (!next || next > end) break;     /* the runtime's parser's tokens: the main loop's business */
+        if (!next || next > end) {          /* the runtime's parser's tokens: the main loop's business */
+            *all = FALSE;
+            break;
+        }
         switch (c->bCommand) {
         case D3DDP2OP_POINTS:
             for (i = 0; i < n; i++) {
                 const D3DHAL_DP2POINTS *q = (const D3DHAL_DP2POINTS *)p + i;
                 if ((DWORD)q->wVStart + q->wCount > top) top = (DWORD)q->wVStart + q->wCount;
+                if (q->wCount && q->wVStart < bottom) bottom = q->wVStart;
             }
             break;
-        case D3DDP2OP_LINELIST: top = *(const WORD *)p + 2 * n; break;
-        case D3DDP2OP_LINESTRIP: top = *(const WORD *)p + n + 1; break;
-        case D3DDP2OP_TRIANGLELIST: top = *(const WORD *)p + 3 * n; break;
+        case D3DDP2OP_LINELIST: bottom = *(const WORD *)p; top = bottom + 2 * n; break;
+        case D3DDP2OP_LINESTRIP: bottom = *(const WORD *)p; top = bottom + n + 1; break;
+        case D3DDP2OP_TRIANGLELIST: bottom = *(const WORD *)p; top = bottom + 3 * n; break;
         case D3DDP2OP_TRIANGLESTRIP:
-        case D3DDP2OP_TRIANGLEFAN: top = *(const WORD *)p + n + 2; break;
+        case D3DDP2OP_TRIANGLEFAN: bottom = *(const WORD *)p; top = bottom + n + 2; break;
         case D3DDP2OP_INDEXEDLINELIST: idx = (const WORD *)p; cnt = 2 * n; per = 2; step = 2; break;
         case D3DDP2OP_INDEXEDLINESTRIP: idx = (const WORD *)p; cnt = n + 1; break;
         case D3DDP2OP_INDEXEDTRIANGLELIST: idx = (const WORD *)p; cnt = 3 * n; per = 3; step = 4; break;
@@ -251,16 +260,21 @@ static DWORD vertices_used(const BYTE *start, const BYTE *end, DWORD stride)
         }
         if (idx) PROF_BYTES(PB_SCAN, cnt * 2);
         if (idx && cnt && step == per) {      /* contiguous: SSE2 (idx.h) */
-            DWORD v = base + idx_max16(idx, cnt) + 1;
-            if (v > top) top = v;
+            u32 a, b;
+            idx_range16(idx, cnt, &a, &b);
+            top = base + b + 1;
+            bottom = base + a;
         } else
             for (i = 0; idx && i < cnt; i++) {
-                DWORD v = base + idx[(i / per) * step + i % per] + 1;
-                if (v > top) top = v;
+                DWORD v = base + idx[(i / per) * step + i % per];
+                if (v + 1 > top) top = v + 1;
+                if (v < bottom) bottom = v;
             }
         if (top > need) need = top;
+        if (top && bottom < low) low = bottom;
     }
     PROF_POP(PC_SCAN);
+    *lo = low == 0xFFFFFFFFul ? 0 : low;
     return need;
 }
 
@@ -1332,14 +1346,16 @@ static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
         /* the vertices the call's primitive tokens index */
         const BYTE *vb = (d->dwFlags & D3DHALDP2_USERMEMVERTICES) ? (const BYTE *)d->lpVertices
                          : d->lpDDVertex ? (const BYTE *)d->lpDDVertex->lpGbl->fpVidMem : NULL;
-        DWORD count = d->dwVertexLength, need = vertices_used(start, end, stride), avail = count;
+        DWORD count = d->dwVertexLength, lo, need, avail = count;
+        BOOL all;
+        need = vertices_used(start, end, stride, &lo, &all);
         if (need > count) {
             /* a vertex buffer surface: as far as it goes (the GPU of a
              * driver that binds the whole buffer reads them too); user
              * memory: only what the runtime said, reading on could fault */
             if (!(d->dwFlags & D3DHALDP2_USERMEMVERTICES) && d->lpDDVertex && stride) {
-                DWORD all = d->lpDDVertex->lpGbl->dwLinearSize / stride;
-                avail = all > d->dwVertexOffset ? all - d->dwVertexOffset : 0;
+                DWORD whole = d->lpDDVertex->lpGbl->dwLinearSize / stride;
+                avail = whole > d->dwVertexOffset ? whole - d->dwVertexOffset : 0;
                 if (avail < count) avail = count;
             }
             if (n_short++ < 16)
@@ -1348,8 +1364,17 @@ static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
                         (d->dwFlags & D3DHALDP2_USERMEMVERTICES) ? "user memory" : "vertex buffer",
                         need < avail ? need : avail);
             count = need < avail ? need : avail;
+        } else if (all) {
+            /* only the vertices the tokens use, from the lowest to the
+             * highest: the DX6 runtime hands over its whole vertex buffer
+             * (32768 vertices) with every call while the tokens draw a
+             * few hundred of them, and copying all of it held Uplink
+             * near 27 frames a second (hal32/design.md 16, "The vertex
+             * ring") */
+            if (count) count = need ? need : 1;   /* IMM tokens only: one vertex for the layout */
         }
-        d3d_vertices(ctx, vb ? vb + d->dwVertexOffset : NULL, stride, d->dwVertexType, count);
+        if (!all || lo >= count) lo = 0;
+        d3d_vertices(ctx, vb ? vb + d->dwVertexOffset : NULL, stride, d->dwVertexType, lo, count);
         /* D7: SETSTREAMSOURCEUM's vertices are this call's user memory */
         call_um = (d->dwFlags & D3DHALDP2_USERMEMVERTICES) && d->lpVertices ? (const BYTE *)d->lpVertices + d->dwVertexOffset
                                                                           : NULL;

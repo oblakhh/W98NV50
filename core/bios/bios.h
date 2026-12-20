@@ -44,6 +44,10 @@ struct nv50_bios {
     u8 ver_major, ver_chip, ver_minor, ver_micro, ver_patch;
     u32 chipset;                    /* 0x92: pll.c pll_map and the card_type tests */
     u32 crystal;                    /* kHz, from the 0x101000 strap; 27000 when unknown */
+    /* the board, for nouveau's DCB fixups (nv50_bios_set_board): PCI
+     * config dword 0 (vendor 15:0, device 31:16) and dword 0x2c (subsystem
+     * vendor 15:0, subsystem 31:16); 0 when unknown, then no fixup */
+    u32 pci_id, subsys;
 };
 
 /* Takes a shadowed image; sizes it from the PCIR image chain when that is
@@ -87,7 +91,18 @@ struct nv50_dcb_output {            /* dcb.h struct dcb_output, the fields dcb_o
 };
 
 u32  nv50_dcb_table(const struct nv50_bios *b, u8 *ver, u8 *hdr, u8 *cnt, u8 *len);
+/* One DCB entry. On a board nouveau repairs (nv50_bios_set_board) the
+ * entry is the repaired one, not the ROM's. */
 u32  nv50_dcb_outp_parse(const struct nv50_bios *b, u8 idx, u8 *ver, u8 *len, struct nv50_dcb_output *out);
+/* nouveau_bios.c apply_dcb_encoder_quirks, for the boards the driver
+ * offers: the XFX GeForce GTS 250 with subsystem 1682:2605 (its DCB pairs
+ * a VGA, a DVI-I and an HDMI connector wrongly). Sets the board (pci_id,
+ * subsys as in struct nv50_bios) after nv50_bios_parse, logs one line
+ * when a fixup applies and returns the board's name, else NULL. From then
+ * on nv50_dcb_outp_parse gives the repaired entries. */
+const char *nv50_bios_set_board(struct nv50_bios *b, u32 pci_id, u32 subsys);
+/* the board a DCB fixup applies to, NULL for none (no log line) */
+const char *nv50_dcb_fixup(const struct nv50_bios *b);
 
 /* ---------------------------------------------------------------- connectors (conn.c) */
 
@@ -259,7 +274,8 @@ nv_bool     nv50_bios_opcode_ported(u8 opcode); /* executes here */
 /* ---------------------------------------------------------------- devinit.c */
 
 /* The image through PROM with the PCI ROM shadow off (bios/shadowrom.c),
- * `size` bytes into buf (64 KB is enough for this card), then parse. */
+ * `size` bytes into buf (64 KB is enough for this card), then parse, and
+ * the board from c's PCI IDs (nv50_bios_set_board: a DCB fixup). */
 int  nv50_bios_load_prom(struct nv50_core *c, struct nv50_bios *b, u8 *buf, u32 size);
 
 /* engine/disp/vga.c for NV50+: the legacy ports through 0x601000 */

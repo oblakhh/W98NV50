@@ -14,11 +14,12 @@ the families are used together is in
 | --- | --- | --- | --- |
 | [`gen/`](gen/README.md) | generators of committed files, the toolchain checks (Open Watcom subset, api.h layout, PE and NE audits, post-link fixes, the version), the cross-checks against `ref/` | Linux | Open Watcom, MinGW for their checks, `ref/` for the cross-checks |
 | [`simgpu/`](simgpu/README.md) | a software model of the G92 the core's integration tests run against | Linux | nothing |
+| [`cardinfo/`](cardinfo/README.md) | the card-information package: the report code `nv50tool report` and the DOS program share, and `check`, the verdict on a card we do not have | Linux. The report code also builds for DOS | `nv50tool report`: the card on vfio-pci. `check`: nothing |
 | [`linux/`](linux/README.md) | `nv50tool`, `gl-gpu` and the hardware test sequence over VFIO, nouveau reference dumps and traces, `gl-ref` on the host's Mesa, `glstrings.py` | Linux | the card on vfio-pci (or nouveau for the references). `gl-ref` and `glstrings.py` need no card |
 | [`vm/`](vm/README.md) | host setup, card switching, the Windows 98 VM: start, drive, deploy, test loop, screen capture | Linux | the card, the VM, and optionally a capture device, a webcam, rcagent |
 | [`capture/`](capture/README.md) | judging capture frames: glitch watching, image diff | Linux | optional: a capture device and capd |
 | [`win98/`](win98/README.md) | the guest test programs, `nvlog`, `nvset`, probes and helpers | Windows 98 (the VM or a PC) | `make win98` |
-| [`dos/`](dos/README.md) | DOS programs: the PCI bus, VGA and VBE modes, a DOS game's timing and flips | DOS, a DOS box | Open Watcom to build, a PC or the VM to run |
+| [`dos/`](dos/README.md) | DOS programs: the PCI bus, VGA and VBE modes, a DOS game's timing and flips, the card-information package (`NV50INFO`) | DOS, a DOS box | Open Watcom to build, a PC or the VM to run |
 | [`remote/`](remote/README.md) | the shim for rcagent's client, `winupdate.sh` | Linux | the rcagent repository, a PC or VM running the agent |
 
 **Optional parts.** The tools that need hardware beyond the card are
@@ -42,7 +43,7 @@ the card and the VM (docs/environment.md section 1).
 | `doc-check` | the documents' links and citations (`tools/gen/doccheck.py`). Part of `test` | |
 | `gen-stale` | the committed headers and GL table equal a fresh generation, part of `test` | |
 | `gen-traces` | rewrite the golden MMIO traces | |
-| `gen-check`, `shader-hw-check`, `ddi-check`, `drv16-check` | cross-checks against `ref/` (docs/build.md "Cross-checks") | `ref/`, the envytools build |
+| `gen-check`, `ctxprog-check`, `shader-hw-check`, `ddi-check`, `drv16-check` | cross-checks against `ref/` (docs/build.md "Cross-checks") | `ref/`, the envytools build |
 | `gl-ref-check` | the GL scenes on the host's Mesa (docs/testing.md 2.7) | libEGL |
 | `win98`, `deploy`, `baremetal`, `clean` | builds and packaging (docs/build.md) | Open Watcom, MinGW, and for `deploy` the VM's disks |
 

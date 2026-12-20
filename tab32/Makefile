@@ -18,7 +18,7 @@ CFLAGS  = -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables 
 LDFLAGS = -shared -nostartfiles -nodefaultlibs -static-libgcc -Wl,-e,_DllMain@12 \
           -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows -s
 LIBS    = -lkernel32 -luser32 -lgdi32 -lgcc
-HDRS    = nv50cpl.h $(ROOT)/core/include/nv50core/api.h $(ROOT)/core/include/nv50core/types.h $(ROOT)/core/include/nv50core/version.h $(ROOT)/core/msaa.h
+HDRS    = nv50cpl.h $(ROOT)/core/include/nv50core/api.h $(ROOT)/core/include/nv50core/types.h $(ROOT)/core/include/nv50core/version.h $(ROOT)/core/msaa.h $(ROOT)/core/board.h
 
 all: $(OUT)/nv50cpl.dll
 
@@ -26,9 +26,9 @@ $(OUT)/nv50cpl.res.o: nv50cpl.rc nv50cpl.h $(ROOT)/hal32/version.rc $(ROOT)/core
 	@mkdir -p $(OUT)
 	$(WINDRES) -O coff -I$(ROOT)/hal32 -I$(ROOT)/core/include nv50cpl.rc -o $@
 
-$(OUT)/nv50cpl.dll: nv50cpl.c nv50cpl.def $(HDRS) $(OUT)/nv50cpl.res.o $(ROOT)/core/msaa.c
+$(OUT)/nv50cpl.dll: nv50cpl.c nv50cpl.def $(HDRS) $(OUT)/nv50cpl.res.o $(ROOT)/core/msaa.c $(ROOT)/core/board.c
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) nv50cpl.c $(ROOT)/core/msaa.c nv50cpl.def $(OUT)/nv50cpl.res.o $(LDFLAGS) $(LIBS) -o $@
+	$(CC) $(CFLAGS) nv50cpl.c $(ROOT)/core/msaa.c $(ROOT)/core/board.c nv50cpl.def $(OUT)/nv50cpl.res.o $(LDFLAGS) $(LIBS) -o $@
 	$(PYTHON) -I $(ROOT)/tools/gen/check_imports.py check $@ --exports $(ROOT)/tools/win98/exports/win98se \
 	        --only-dlls kernel32.dll,user32.dll,gdi32.dll
 
