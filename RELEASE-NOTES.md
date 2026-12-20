@@ -6,6 +6,80 @@ was known not to work, newest first. To install, follow `INSTALL.md`.
 The settings are in `SETTINGS.md`, the tested games in `GAMES.md`, and
 troubleshooting and today's known limits in `TROUBLESHOOTING.md`.
 
+## W98NV50 0.12.0 (2026-12-20)
+
+A way in for cards the driver does not know yet, and fixes for games.
+To update from 0.11.0, follow `INSTALL.md` section 7.
+
+### What is new
+
+- **Trying a card that is not on the list**: the kit's
+  `TRY\NV50TRY.INF` offers the driver for the other GeForce cards
+  with the G92 chip (8800 GTS 512, 8800 GS, 9600 GSO, 9800 GT, 9800 GTX
+  and GTX+, GTS 240, GT 230, GT 330). None of them is tested.
+  `INSTALL.md` section 10 says how to try one and what to send us,
+  whether it works or not.
+- **NV50INFO**, a small DOS program in the kit's `CARDINFO` folder and
+  as a download of its own. It reads what we need to know about a
+  card and writes it into one ZIP file for a report. It leaves out the
+  card's BIOS image. Its last screen gives a verdict: supported, worth
+  a try, or not yet. `CARDINFO\README.TXT` says how to run it.
+- **The driver names the card it finds** and says in its log whether
+  the card is a confirmed one. On a card with a chip it does not know
+  it changes nothing on the card, and Windows starts on its standard
+  display driver.
+- **The 3D engine's start-up program is built for the card found**,
+  from the number of shader clusters the card reports. Before, the
+  driver carried one fixed program for each of the two supported cards.
+- **Fans with temperature steps**: some 9800 GT cards describe their
+  fan curve as steps instead of a line. The driver follows these too.
+  This has not run on such a card yet.
+- **Half-Life in Direct3D**: games on Half-Life's engine, such as
+  Gunman Chronicles and the Half-Life demo, showed flickering dashes
+  on walls, hatches and window frames with their Direct3D renderer.
+  They draw clean now. Older Direct3D games that ask for a 16-bit
+  depth buffer get one that behaves as they expect.
+- **Older Direct3D games are faster**: DirectX 6 and 7 games that
+  draw in many small steps ran far below their speed. The Half-Life
+  demo in Direct3D went from 27 to 425 frames a second.
+- **Games with many textures**: Direct3D games that hold more than
+  1024 textures at once drew the rest white, for example buildings,
+  people and cars in Grand Theft Auto III. The driver no longer stops
+  at 1024.
+- **Games that read the 3D picture back**: a program that reads its
+  back buffer each frame, as Grand Theft Auto III does with its
+  "Trails" option, ran at one or two frames a second. The same reads
+  now take a few milliseconds.
+- **Leftovers on the screen**: a full-screen game could show parts of
+  the desktop or of an earlier game before it had drawn its first
+  picture, as Grand Theft Auto III did before its menu. A game that
+  never clears its depth buffer could draw with holes, as the logo
+  videos of Max Payne 2 did. New screen and depth buffers start empty
+  now.
+- **Depths outside the range**: older Direct3D games that send
+  finished screen coordinates lost every pixel whose depth lay just
+  outside the valid range. The driver draws them at the nearest or
+  farthest depth, as Windows expects.
+
+### What it needs
+
+As for 0.11.0: a GeForce GTS 250 (`10DE:0615`) or a GeForce 8800 GT
+(`10DE:0611`) as the PC's only display adapter, Windows 98 Second
+Edition with DirectX 9.0c recommended and a CPU with SSE2.
+
+### Tested with
+
+- **A real PC**: the PC of 0.11.0 with a GeForce GTS 250.
+- **A virtual machine**: the one of 0.11.0, with the 8800 GT and with
+  a GTS 250 passed through.
+- The games and benchmarks in `GAMES.md`.
+
+### Known issues and limits
+
+- **NV50INFO after "Restart in MS-DOS mode"** stops after its first
+  two lines. Start the PC with F8 and "Command prompt only".
+- The limits of 0.11.0 stay, see `TROUBLESHOOTING.md` "Known limits".
+
 ## W98NV50 0.11.0 (2026-12-14)
 
 A second card and fixes for older games. To update from 0.10.0, follow
