@@ -305,9 +305,22 @@ P8. **Needs**: DX6 fixed function through IDirect3DDevice2
   textures P8 and gives each its own palette (`SETPALETTE` palettes 1 to
   3 at the start, flags 0x381, no alpha palette). Without P8 it makes
   them A1R5G5B5 (the VM, the 8800 GT, 2026-12-21).
-- **A black band** across the middle of the screen in some frames of
-  the attract chase and of the mission, with `PalTextures` 0 and 1
-  alike: [open-points.md](open-points.md) "Applications".
+- **The black band (ours, fixed in part)**: it flips with
+  `DDFLIP_NOVSYNC` and clears its back buffer with a `DDBLT_COLORFILL`
+  every frame, then draws. Under the driver's vsync off the back buffer
+  can still be on screen until the take point
+  ([hal32/design.md](../hal32/design.md) section 7), so the black fill
+  showed as a band from the line the fill landed on to the line of the
+  frame's resolve, with `PalTextures` 0 and 1 alike, and moved from
+  capture to capture of the static game-over screen. The flip log
+  counted 7911 fills onto memory on screen in 9984 flips. Fills onto a
+  back buffer now go into its shadow (section 13): the attract chase
+  shows no band in 9 captures in a row, and the log counts 1 such fill
+  (before the first draw) in 2804 flips. The mission was not captured
+  with the fix. Its intro still draws
+  through a Lock every frame and shows a thinner band:
+  [open-points.md](open-points.md) "DirectDraw and Direct3D" (the VM,
+  the 8800 GT, 2026-12-21).
 
 ### Final Fantasy VIII demo
 

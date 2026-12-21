@@ -352,6 +352,7 @@ void  blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch,
 /* 2D-engine fill of a pitch-linear w x h surface with 0 (black, index 0
  * at 8 bpp); emits, no kick */
 void  blt_black(u64 dst, DWORD pitch, DWORD w, DWORD h, DWORD bpp);
+void  blt_fill_tiled(u64 dst, DWORD w, DWORD h, DWORD fmt, DWORD color, const RECT *rects, DWORD n);   /* tile mode 0 */
 /* M2MF copy of h rows of w * cpp bytes (pb_nv50_m2mf_rect): the engine
  * for system memory; each side pitch-linear (pitch) or block-linear
  * (pitch 0, tile mode tm) */
@@ -379,6 +380,7 @@ DWORD WINAPI GetBltStatus32(LPDDHAL_GETBLTSTATUSDATA d);
 BOOL  shadow_attach(SURFREC *r);        /* give a render target its shadow (at the forced or asked level, T10) */
 void  shadow_upload(SURFREC *r);        /* linear -> shadow if the linear side is newer (emits, no kick) */
 void  shadow_resolve(SURFREC *r);       /* shadow -> linear if the GPU side is newer (emits, kicks) */
+BOOL  shadow_fill(SURFREC *r, const RECT *rects, DWORD n, DWORD color);   /* a colour fill into a back buffer's 1x shadow */
 void  zeta_resolve(SURFREC *z);         /* depth -> its linear twin if the depth is newer (emits, kicks) */
 void  zeta_upload(SURFREC *z);          /* twin -> depth if the twin is newer (emits, kicks) */
 BOOL  shadow_lock(SURFREC *r, LPDDHAL_LOCKDATA d);  /* a render target's Lock through its system-memory copy */
@@ -395,7 +397,10 @@ void  d3dhw_state_lost(void);           /* methods were dropped (chan_drop_dead)
 void  d3dtex_gpu_written(void);
 
 /* flip.c: flips and vertical blank; vsync and the frame limit (T3) */
-void  flip_wait_for(DWORD cpu);         /* memory leaving the screen: wait until it has (not with vsync off) */
+#define FW_BLT  0                       /* flip_wait_for's callers, for the flip log's counts */
+#define FW_FILL 1
+#define FW_LOCK 2
+void  flip_wait_for(DWORD cpu, DWORD what);     /* memory leaving the screen: wait until it has (not with vsync off) */
 void  flip_poll(void);                  /* hal_enter: a start waiting for the take point (vsync off) */
 void  flip_reset(void);                 /* GDI's screen back on display */
 void  flip_new_chain(void);             /* log the next chain's first flips */

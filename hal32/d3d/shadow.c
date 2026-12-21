@@ -255,6 +255,38 @@ void shadow_resolve(SURFREC *r)
     PROF_POP(PC_SHADOW);
 }
 
+/* A colour fill onto a flip chain's back buffer (blt.c Blt32): into its
+ * 1x shadow, which is then the newer side. A fill of part of it brings
+ * the linear side's changes into the shadow first. Not for a multisampled
+ * shadow (every sample would need the colour) or memory outside a chain:
+ * FALSE, and the fill goes to the linear surface as before. */
+static DWORD n_shfill;
+
+BOOL shadow_fill(SURFREC *r, const RECT *rects, DWORD n, DWORD color)
+{
+    DWORD i;
+    BOOL whole = FALSE;
+    if (!r->sh_handle || r->ms != 1 || !r->window) return FALSE;
+    for (i = 0; i < n; i++)
+        if (rects[i].left <= 0 && rects[i].top <= 0 && rects[i].right >= (LONG)r->width &&
+            rects[i].bottom >= (LONG)r->height)
+            whole = TRUE;
+    PROF_PUSH(PC_SHADOW);
+    if (whole) {
+        gdi_check(r);
+        r->sh_lin_newer = FALSE;        /* the fill replaces whatever either side holds */
+    } else {
+        shadow_upload(r);
+    }
+    blt_fill_tiled(r->sh_gpu, r->width, r->height, copy_format(r), color, rects, n);
+    r->sh_gpu_newer = TRUE;
+    PROF_POP(PC_SHADOW);
+    if (n_shfill++ < 2)
+        hal_log("colour fill %08lx onto the %lux%lu back buffer at %08lx%s: into its shadow", color, r->width, r->height,
+                r->cpu, whole ? "" : " (part of it)");
+    return TRUE;
+}
+
 /* A 16-bit Z buffer's linear twin (hal.h zl_*): the depth (block-linear
  * Z32_FLOAT) converted to D3D's 16-bit Z (round(z * 65535), zconv.h's
  * rule) by the card into an R16 target (d3d/zpass.c, since 2026-11-13

@@ -708,7 +708,10 @@ checked by `ddtest vsync` and `d3d8test present`. Per chain the log shows
 the settings (`flip chain: vsync ..., frame limit N fps`), the first two
 Flip calls' flags and rule (`at least N us apart` for a time limit), and
 at the end `flips: chain done after N flips in T ms (R a second), W starts
-written; WASSTILLDRAWING S (L held by the frame limit) ...`.
+written; WASSTILLDRAWING S (L held by the frame limit) ...`. Under
+`nowait` that line and the reports every 600 flips count the Blts, fills
+and Locks onto memory on screen or about to be (`onto memory on screen
+(no wait)`), and the first eight are logged with the line counter.
 
 **Running ahead.** Under latest wins only, a Direct3D frame (a target
 with a render-target shadow, whose resolve was just queued) that its rule
@@ -873,6 +876,16 @@ a DirectDraw game sets its ramp on its new primary again.
   - a Blt from or onto the surface, a Flip to it, a Lock of it: shadow to
     linear if the GPU side is newer. A Blt onto it and a writable Lock
     then make the linear side newer.
+  - a colour fill onto a flip chain's back buffer (`DDSCAPS_BACKBUFFER`)
+    with a 1x shadow goes into the shadow (`shadow_fill`, the shadow then
+    newer, the linear side copied in first for a fill of part of it). The
+    memory gets the frame whole at the Flip's resolve. Under latest wins
+    (section 7) the back buffer may still be on screen until the take
+    point, or be the start written and not taken yet, and a fill of the
+    memory there showed black until the frame's resolve: the Driver
+    demo's black band (`docs/software.md` "Driver demo", `d3dtest
+    backfill`). A Lock of such a buffer still resolves into the memory
+    (`docs/open-points.md`, "DirectDraw and Direct3D").
 - Shadows follow the memory (`SURFREC`), so flip chains, whose memory
   moves between surfaces on Flip, keep theirs. DirectDraw-only programs
   never get a shadow, and every `shadow_*` returns at once without one.

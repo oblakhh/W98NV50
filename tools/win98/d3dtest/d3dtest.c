@@ -6427,6 +6427,173 @@ static void fsaa_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     DestroyWindow(wnd);
 }
 
+/* ------------------------------------------- backfill (`d3dtest backfill`) */
+
+/* Colour fills (DDBLT_COLORFILL) onto the back buffer of a DX7 flip chain
+ * that Direct3D draws into: the Driver demo clears its back buffer so
+ * every frame (docs/software.md "Driver demo"), and the HAL fills the
+ * buffer's shadow (hal32/design.md section 13). Each frame is flipped and
+ * the front read back: a whole fill under a triangle with a fill of part
+ * of it drawn after the triangle, a fill of part of the CPU's writes of a
+ * Lock under a triangle, a whole fill alone, and a Lock of the back
+ * buffer after a fill. */
+#define BF_C1 0x00103050
+#define BF_C2 0x00C03060
+#define BF_WH 0x00FFFFFF
+
+static DWORD bf_pack(DWORD c, DWORD bpp)
+{
+    if (bpp == 32) return c;
+    return ((c >> 19) & 31) << 11 | ((c >> 10) & 63) << 5 | ((c >> 3) & 31);
+}
+
+static void bf_fill(LPDIRECTDRAWSURFACE7 s, const RECT *r, DWORD c, DWORD bpp, const char *what)
+{
+    DDBLTFX fx;
+    HRESULT hr;
+    ZeroMemory(&fx, sizeof fx);
+    fx.dwSize = sizeof fx;
+    fx.dwFillColor = bf_pack(c, bpp);
+    hr = IDirectDrawSurface7_Blt(s, (RECT *)r, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+    check(SUCCEEDED(hr), "%s: Blt COLORFILL %06lx onto the back buffer%s (%08lx)", what, c, r ? " (part of it)" : "", hr);
+}
+
+static void bf_tri(LPDIRECT3DDEVICE7 d, float x, float y)
+{
+    TLV t[3];
+    if (FAILED(IDirect3DDevice7_BeginScene(d))) return;
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_FLAT);
+    t[0] = fs_v(x, y, FS_FG); t[1] = fs_v(x + 48, y, FS_FG); t[2] = fs_v(x, y + 48, FS_FG);
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLELIST, TLV_FVF, t, 3, 0);
+    IDirect3DDevice7_EndScene(d);
+}
+
+/* n points of `s` against their colours */
+static void bf_check(LPDIRECTDRAWSURFACE7 s, DWORD bpp, const int (*pt)[2], const DWORD *want, int n, const char *what)
+{
+    DDSURFACEDESC2 sd;
+    int i, bad = 0, tol = bpp == 16 ? 8 : 0;
+    char m[160];
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface7_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        check(FALSE, "%s: Lock for the read-back", what);
+        return;
+    }
+    m[0] = 0;
+    for (i = 0; i < n; i++) {
+        DWORD got = fs_widen(pixel(&sd, bpp, (DWORD)pt[i][0], (DWORD)pt[i][1]), bpp);
+        if (fs_diff(got, want[i]) > tol) {
+            if (!bad) wsprintfA(m, " (first at %d,%d: %06lx, want %06lx)", pt[i][0], pt[i][1], got, want[i]);
+            bad++;
+        }
+    }
+    IDirectDrawSurface7_Unlock(s, NULL);
+    check(bad == 0, "%s: %d of %d points off%s", what, bad, n, m);
+}
+
+static void bf_chain(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, DWORD bpp)
+{
+    static const int p1[5][2] = { { 100, 100 }, { 12, 12 }, { 25, 12 }, { 210, 210 }, { 300, 300 } };
+    static const int p2[7][2] = { { 112, 25 }, { 117, 25 }, { 122, 25 }, { 200, 100 }, { 305, 305 }, { 304, 354 }, { 12, 12 } };
+    static const int p3[3][2] = { { 100, 100 }, { 112, 25 }, { 304, 354 } };
+    static const int p4[2][2] = { { 100, 100 }, { 420, 420 } };
+    DWORD w1[5], w2[7], w3[3], w4[2];
+    DDSURFACEDESC2 sd;
+    DDSCAPS2 caps;
+    LPDIRECTDRAWSURFACE7 prim = NULL, back = NULL;
+    LPDIRECT3DDEVICE7 dev = NULL;
+    RECT r;
+    HRESULT hr;
+    char what[64];
+    int i;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX | DDSCAPS_3DDEVICE;
+    sd.dwBackBufferCount = 1;
+    hr = IDirectDraw7_CreateSurface(dd, &sd, &prim, NULL);
+    check(SUCCEEDED(hr), "backfill %lu bpp: flip chain with one back buffer (%08lx)", bpp, hr);
+    if (!prim) return;
+    ZeroMemory(&caps, sizeof caps);
+    caps.dwCaps = DDSCAPS_BACKBUFFER;
+    IDirectDrawSurface7_GetAttachedSurface(prim, &caps, &back);
+    if (back) hr = IDirect3D7_CreateDevice(d3d, &IID_IDirect3DHALDevice, back, &dev);
+    check(dev != NULL, "backfill %lu bpp: HAL device on the back buffer (%08lx)", bpp, hr);
+    if (dev) {
+        /* 1: the whole back buffer filled, a triangle, a fill of part of it over the triangle, one elsewhere */
+        wsprintfA(what, "backfill %lu bpp, frame 1", bpp);
+        bf_fill(back, NULL, BF_C1, bpp, what);
+        bf_tri(dev, 8, 8);
+        SetRect(&r, 20, 10, 40, 20);
+        bf_fill(back, &r, BF_C2, bpp, what);
+        SetRect(&r, 200, 200, 260, 240);
+        bf_fill(back, &r, BF_C2, bpp, what);
+        IDirectDrawSurface7_Flip(prim, NULL, DDFLIP_WAIT);
+        w1[0] = BF_C1; w1[1] = FS_FG; w1[2] = BF_C2; w1[3] = BF_C2; w1[4] = BF_C1;
+        bf_check(prim, bpp, p1, w1, 5, what);
+        /* 2: the other buffer (black since the chain was made): the CPU's white blocks, a fill over half of one, a triangle */
+        wsprintfA(what, "backfill %lu bpp, frame 2", bpp);
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        hr = IDirectDrawSurface7_Lock(back, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL);
+        check(SUCCEEDED(hr), "%s: Lock of the back buffer (%08lx)", what, hr);
+        if (SUCCEEDED(hr)) {
+            int x, y;
+            for (y = 20; y < 30; y++)
+                for (x = 110; x < 120; x++) {
+                    BYTE *p = (BYTE *)sd.lpSurface + y * sd.lPitch + x * (bpp / 8);
+                    BYTE *q = (BYTE *)sd.lpSurface + (y + 280) * sd.lPitch + (x + 190) * (bpp / 8);
+                    if (bpp == 16) *(WORD *)p = *(WORD *)q = 0xFFFF;
+                    else *(DWORD *)p = *(DWORD *)q = BF_WH;
+                }
+            IDirectDrawSurface7_Unlock(back, NULL);
+        }
+        SetRect(&r, 115, 20, 125, 30);
+        bf_fill(back, &r, BF_C2, bpp, what);
+        bf_tri(dev, 300, 350);
+        IDirectDrawSurface7_Flip(prim, NULL, DDFLIP_WAIT);
+        w2[0] = BF_WH; w2[1] = BF_C2; w2[2] = BF_C2; w2[3] = 0; w2[4] = BF_WH; w2[5] = FS_FG; w2[6] = 0;
+        bf_check(prim, bpp, p2, w2, 7, what);
+        /* 3: frame 1's buffer filled whole, nothing drawn */
+        wsprintfA(what, "backfill %lu bpp, frame 3", bpp);
+        bf_fill(back, NULL, BF_C1, bpp, what);
+        IDirectDrawSurface7_Flip(prim, NULL, DDFLIP_WAIT);
+        for (i = 0; i < 3; i++) w3[i] = BF_C1;
+        bf_check(prim, bpp, p3, w3, 3, what);
+        /* 4: a Lock of the back buffer after a whole fill and a fill of part of it */
+        wsprintfA(what, "backfill %lu bpp, a Lock after the fills", bpp);
+        bf_fill(back, NULL, BF_C2, bpp, what);
+        SetRect(&r, 400, 400, 440, 440);
+        bf_fill(back, &r, BF_C1, bpp, what);
+        w4[0] = BF_C2; w4[1] = BF_C1;
+        bf_check(back, bpp, p4, w4, 2, what);
+        IDirect3DDevice7_Release(dev);
+    }
+    if (back) IDirectDrawSurface7_Release(back);
+    IDirectDrawSurface7_Release(prim);
+}
+
+static void backfill_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    HWND wnd = CreateWindowExA(WS_EX_TOPMOST, "STATIC", "d3dtest", WS_POPUP | WS_VISIBLE, 0, 0, 640, 480, NULL, NULL,
+                               NULL, NULL);
+    static const DWORD bpps[2] = { 32, 16 };
+    HRESULT hr;
+    int i;
+    hr = IDirectDraw7_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    check(SUCCEEDED(hr), "backfill: SetCooperativeLevel exclusive (%08lx)", hr);
+    for (i = 0; i < 2; i++) {
+        hr = IDirectDraw7_SetDisplayMode(dd, 640, 480, bpps[i], 0, 0);
+        check(SUCCEEDED(hr), "backfill: SetDisplayMode 640x480x%lu (%08lx)", bpps[i], hr);
+        if (SUCCEEDED(hr)) bf_chain(dd, d3d, bpps[i]);
+    }
+    IDirectDraw7_RestoreDisplayMode(dd);
+    IDirectDraw7_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+    DestroyWindow(wnd);
+}
+
 /* ------------------------------------------- entries (`d3dtest entries`) */
 
 /* The calls that might reach the HAL entries no game or test program was
@@ -7863,6 +8030,12 @@ void __stdcall start(void)
     if (lstrlenA(GetCommandLineA()) >= 4 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "fsaa") == 0) {
         say("fsaa (T10: forced full-screen antialiasing on a DX7 flip chain)");
         fsaa_tests(dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 8 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 8, "backfill") == 0) {
+        say("backfill (colour fills onto a DX7 flip chain's back buffer that Direct3D draws into)");
+        backfill_tests(dd, d3d);
         IDirect3D7_Release(d3d);
         goto done;
     }

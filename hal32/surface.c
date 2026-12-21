@@ -859,7 +859,7 @@ static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
                     (d->dwFlags & DDLOCK_READONLY) ? "" : ", its changes copied back at the next draw");
         return DDHAL_DRIVER_NOTHANDLED;
     }
-    flip_wait_for((DWORD)d->lpDDSurface->lpGbl->fpVidMem);    /* not while it is still on screen */
+    flip_wait_for((DWORD)d->lpDDSurface->lpGbl->fpVidMem, FW_LOCK);   /* not while it is still on screen */
     if (r && shadow_lock(r, d)) return DDHAL_DRIVER_HANDLED;   /* a render target: through system memory */
     if (r) {
         shadow_resolve(r);              /* Direct3D: what was drawn, into the linear surface */

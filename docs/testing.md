@@ -747,7 +747,11 @@ the DX7, DX6 and DX5 interfaces at 32 and 16 bpp (the caps, a palette
 change and another palette between draws, 32 textures on one palette,
 a Lock, Blts, a mip chain, LINEAR between entries, a colour key, alpha
 palettes, a managed texture). `palanim`: the palette-animation bound of
-`docs/plans/paletted.md` 6, timed, only when named. `fs16` and
+`docs/plans/paletted.md` 6, timed, only when named. `backfill`, only
+when named: colour fills onto a DX7 flip chain's back buffer that
+Direct3D draws into, whole and in part, under and over a triangle and
+over a Lock's writes, at 640x480 with 32 and 16 bpp, each frame flipped
+and the front read back (`hal32/design.md` 13). `fs16` and
 `palprobe` (probes: what reaches the HAL, checks as notes). `entries`:
 GetInfo, SetRenderTarget and the clears of the DX7, DX6, DX5 and DX3
 interfaces, each clear read back. `exitlive`: a DX7 device left alive at

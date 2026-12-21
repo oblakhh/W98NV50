@@ -343,6 +343,34 @@ void blt_black(u64 dst, DWORD pitch, DWORD w, DWORD h, DWORD bpp)
     st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
 }
 
+/* colour fills of `rects` (clipped to w x h) on a block-linear surface of
+ * tile mode 0: a render target's shadow (d3d/shadow.c shadow_fill) */
+void blt_fill_tiled(u64 dst, DWORD w, DWORD h, DWORD fmt, DWORD color, const RECT *rects, DWORD n)
+{
+    DWORD i;
+    if (!pb_space(PB(), PB_NV50_2D_OPERATION_WORDS + PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_COLOR_KEY_WORDS)) {
+        give_up("no ring space");
+        return;
+    }
+    pb_nv50_2d_operation(PB(), NV50_2D_OPERATION_SRCCOPY, 0);
+    pb_nv50_2d_color_key(PB(), 0, 0, 0);
+    pb_nv50_2d_surface_tiled(PB(), 0, dst, 0, w, h, fmt);
+    st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
+    for (i = 0; i < n; i++) {
+        LONG l = rects[i].left, t = rects[i].top, r = rects[i].right, b = rects[i].bottom;
+        if (l < 0) l = 0;
+        if (t < 0) t = 0;
+        if (r > (LONG)w) r = w;
+        if (b > (LONG)h) b = h;
+        if (l >= r || t >= b) continue;
+        if (!pb_space(PB(), PB_NV50_2D_FILL_WORDS)) {
+            give_up("no ring space");
+            return;
+        }
+        pb_nv50_2d_fill(PB(), fmt, color, l, t, r, b);
+    }
+}
+
 void blt_m2mf(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h, DWORD cpp)
 {
     if (!pb_space(PB(), PB_NV50_M2MF_RECT_WORDS * (h / 2047 + 1))) {
@@ -540,7 +568,7 @@ static BOOL sysmem_copy(LPDDHAL_BLTDATA d)
     spitch = fourcc ? ((ss->lpGbl->wWidth + 3) / 4) * bpb : (DWORD)ss->lpGbl->lPitch;
     if (fourcc && d->IsClipped) return FALSE;
     /* the destination's memory free of everything in flight */
-    flip_wait_for((DWORD)dg->fpVidMem);        /* not while it is still on screen */
+    flip_wait_for((DWORD)dg->fpVidMem, FW_BLT); /* not while it is still on screen */
     if (r) {
         shadow_resolve(r);                      /* Direct3D's picture into the linear memory first */
         chan_wait(r->last_seq, PW_SYSBLT);
@@ -672,8 +700,23 @@ static DWORD Blt32_body(LPDDHAL_BLTDATA d)
         stretch = TRUE;
     }
 
+    /* A colour fill onto the back buffer of a chain that Direct3D draws
+     * into goes into the buffer's shadow, where the frame is drawn, and
+     * reaches the memory with the frame at the Flip's resolve. Under
+     * latest wins (vsync off) the back buffer may still be on screen
+     * until the take point, or be the start written and not taken yet:
+     * a fill there showed as a black band until the frame's resolve (the
+     * Driver demo clears its back buffer so every frame). */
+    if (fill && dst.rec && (d->lpDDDestSurface->ddsCaps.dwCaps & DDSCAPS_BACKBUFFER) &&
+        shadow_fill(dst.rec, rects, n, color)) {
+        if (!(seq = submit())) return DDHAL_DRIVER_NOTHANDLED;
+        dst.rec->last_seq = seq;
+        n_fill++;
+        d->ddRVal = DD_OK;
+        return DDHAL_DRIVER_HANDLED;
+    }
     primary = dst.primary || (!fill && src.primary);
-    flip_wait_for((DWORD)d->lpDDDestSurface->lpGbl->fpVidMem);   /* not on what is still on screen */
+    flip_wait_for((DWORD)d->lpDDDestSurface->lpGbl->fpVidMem, fill ? FW_FILL : FW_BLT);  /* not on what is still on screen */
     /* Direct3D render targets: the linear surfaces must hold what was drawn */
     if (!fill && src.rec) shadow_resolve(src.rec);
     if (dst.rec) shadow_resolve(dst.rec);
