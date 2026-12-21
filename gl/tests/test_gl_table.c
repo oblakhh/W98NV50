@@ -217,8 +217,8 @@ int main(void)
      * while their extension is reported (pending: test_gl_arrays, under
      * GL_OPT_EXT_TEST) */
     /* 38, GL 1.2 and 1.3's 51, GL_ARB_texture_compression's 7, GL_ARB_multisample's 1, GL 1.4's 47
-     * core entries and their extensions' 47 names */
-    CHECK(GL_X_COUNT == 191 && gl_ext_names[GL_X_COUNT] == NULL);
+     * core entries and their extensions' 47 names, GL_EXT_paletted_texture's 5 */
+    CHECK(GL_X_COUNT == 196 && gl_ext_names[GL_X_COUNT] == NULL);
     for (i = 0; i < GL_X_COUNT; i++) {
         CHECKF(gl_ext_table[i] != NULL && !strncmp(gl_ext_names[i], "gl", 2), "extension entry %u", i);
         CHECKF((gl_drv_get_proc(gl_ext_names[i]) == gl_ext_table[i]) == (gl_caps_has_ext(gl_ext_exts[i]) != 0) &&

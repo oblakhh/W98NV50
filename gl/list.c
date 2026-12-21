@@ -1047,6 +1047,42 @@ int gl_ls_TexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint 
     return GL_LS_DONE(c);
 }
 
+/* GL_EXT_paletted_texture's tables (docs/plans/paletted.md G9): the data
+ * copied under the unpack state as a 1D image of `width` (`count`)
+ * pixels. glColorTableEXT of a proxy target is executed when called, not
+ * compiled (P 5.4) */
+int gl_ls_ColorTableEXT(struct gl_context *c, GLenum target, GLenum internalFormat, GLsizei width, GLenum format,
+                        GLenum type, const GLvoid *table)
+{
+    u32 *p;
+    if (target == GL_PROXY_TEXTURE_1D || target == GL_PROXY_TEXTURE_2D || target == GL_PROXY_TEXTURE_3D ||
+        target == GL_PROXY_TEXTURE_CUBE_MAP_ARB)
+        return 0;
+    p = ls_image(c, GL_LO_ColorTableEXT, 5, width, 1, format, type, table);
+    if (p) {
+        p[0] = target;
+        p[1] = internalFormat;
+        p[2] = (u32)width;
+        p[3] = format;
+        p[4] = type;
+    }
+    return GL_LS_DONE(c);
+}
+
+int gl_ls_ColorSubTableEXT(struct gl_context *c, GLenum target, GLsizei start, GLsizei count, GLenum format,
+                           GLenum type, const GLvoid *data)
+{
+    u32 *p = ls_image(c, GL_LO_ColorSubTableEXT, 5, count, 1, format, type, data);
+    if (p) {
+        p[0] = target;
+        p[1] = (u32)start;
+        p[2] = (u32)count;
+        p[3] = format;
+        p[4] = type;
+    }
+    return GL_LS_DONE(c);
+}
+
 /* GL 1.3's compressed images (3.8.3; docs/history/plans/gl13-plan.md WP6): the
  * scalar words, then a flag (1: data given) and imageSize bytes of the
  * data as given (no pixel store applies to a compressed image). The
@@ -1284,6 +1320,16 @@ static void ls_replay_custom(struct gl_context *c, u32 op, const u32 *a)
         img = img_begin(c, a, 9, &saved);
         gli_TexImage3D(c, a[0], (GLint)a[1], (GLint)a[2], (GLsizei)a[3], (GLsizei)a[4], (GLsizei)a[5], (GLint)a[6], a[7],
                        a[8], img);
+        c->unpack = saved;
+        break;
+    case GL_LO_ColorTableEXT:
+        img = img_begin(c, a, 5, &saved);
+        gli_ColorTableEXT(c, a[0], a[1], (GLsizei)a[2], a[3], a[4], img);
+        c->unpack = saved;
+        break;
+    case GL_LO_ColorSubTableEXT:
+        img = img_begin(c, a, 5, &saved);
+        gli_ColorSubTableEXT(c, a[0], (GLsizei)a[1], (GLsizei)a[2], a[3], a[4], img);
         c->unpack = saved;
         break;
     case GL_LO_TexSubImage3D:

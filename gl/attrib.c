@@ -183,6 +183,7 @@ u32 gl_attrib_cap_group(int cap)
     case GLC_POINT_SMOOTH: return GL_POINT_BIT;
     case GLC_TEXTURE_1D: case GLC_TEXTURE_2D: case GLC_TEXTURE_CUBE_MAP: case GLC_TEXTURE_3D:
     case GLC_TEXTURE_GEN_S: case GLC_TEXTURE_GEN_T: case GLC_TEXTURE_GEN_R: case GLC_TEXTURE_GEN_Q:
+    case GLC_SHARED_TEXTURE_PALETTE:    /* GL_EXT_shared_texture_palette: "texture/enable" */
         return GL_TEXTURE_BIT;
     case GLC_FOG: case GLC_COLOR_SUM: return GL_FOG_BIT;   /* 1.4 table 6.9: GL_COLOR_SUM "fog/enable" */
     case GLC_LIGHTING: case GLC_COLOR_MATERIAL: return GL_LIGHTING_BIT;

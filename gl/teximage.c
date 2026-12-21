@@ -462,7 +462,8 @@ static void copy_rect(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, 
 /* 3.8.2: the internal formats of glTexImage but 1, 2, 3 and 4 */
 static int copy_internal_ok(struct gl_context *c, GLint internal)
 {
-    if ((internal >= 1 && internal <= 4) || !gl_tex_base_of(internal)) {
+    /* GL_EXT_paletted_texture: an index format is illegal as 1 to 4 are (G11) */
+    if ((internal >= 1 && internal <= 4) || !gl_tex_base_of(internal) || gl_tex_base_of(internal) == GL_BASE_INDEX) {
         gl_error(c, GL_INVALID_VALUE);
         return 0;
     }
@@ -514,6 +515,10 @@ static void copy_subimage(struct gl_context *c, u32 dims, GLenum target, GLint l
         return;
     }
     if (im->base == GL_BASE_DEPTH && !zbuffer_ok(c)) return;     /* GL 1.4 3.8.2 */
+    if (im->base == GL_BASE_INDEX) {    /* GL_EXT_paletted_texture (G11) */
+        gl_error_why(c, GL_INVALID_OPERATION, "glCopyTexSubImage into a colour index level");
+        return;
+    }
     b = im->border;
     bh = dims == 1 ? 0 : b;
     bd = dims == 3 ? b : 0;
@@ -640,6 +645,8 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
     nc = get_ncomp(format);
     e = get_esize(type);
     depth = format == GL_DEPTH_COMPONENT && gl_has_depth_tex();     /* GL_ARB_depth_texture's 6.1.4 (D9) */
+    /* GL_EXT_paletted_texture: GL_COLOR_INDEX of an index level (G7) */
+    if (format == GL_COLOR_INDEX && gl_has_paltex()) nc = 1;
     if ((!nc && !depth) || !e) {        /* GL_COLOR_INDEX, stencil, depth before 1.4 and GL_BITMAP among them */
         gl_error(c, GL_INVALID_ENUM);
         return;
@@ -647,7 +654,16 @@ void gli_GetTexImage(struct gl_context *c, GLenum target, GLint level, GLenum fo
     if (!gl_px_type_ok(c, format, type)) return;   /* GL 1.2's packed types (6.1.4, 3.6.4 table 3.8) */
     t = tt.obj;
     im = gl_tex_image_of(t, tt.face, (u32)level);
+    /* GL_COLOR_INDEX of any other level is GL_INVALID_ENUM (P, chapter 6) */
+    if (format == GL_COLOR_INDEX && (!im->w || im->base != GL_BASE_INDEX)) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
     if (!im->w) return;                 /* no image: nothing is written */
+    if (im->base == GL_BASE_INDEX) {    /* the indices, or through the table in force (pal.c, G7) */
+        if (pixels && !gl_scr.lost) gl_pal_get_rows(c, t, im, format, type, pixels, tt.dims == 3);
+        return;
+    }
     /* GL_ARB_depth_texture's 6.1.4 (D9): depth from a depth level alone, a
      * colour format from a colour level alone */
     if ((im->base == GL_BASE_DEPTH) != (depth != 0)) {
@@ -746,6 +762,10 @@ static int level_param(struct gl_context *c, GLenum target, GLint level, GLenum 
     case GL_TEXTURE_RED_SIZE: case GL_TEXTURE_GREEN_SIZE: case GL_TEXTURE_BLUE_SIZE: case GL_TEXTURE_ALPHA_SIZE:
     case GL_TEXTURE_LUMINANCE_SIZE: case GL_TEXTURE_INTENSITY_SIZE:
         *v = im->w ? comp_size(im->hw, im->base, pname) : 0;
+        return 1;
+    case GL_TEXTURE_INDEX_SIZE_EXT:     /* GL_EXT_paletted_texture: 8 bits for every index format (G2, G8) */
+        if (!gl_has_paltex()) break;
+        *v = im->w && im->base == GL_BASE_INDEX ? 8 : 0;
         return 1;
     case GL_TEXTURE_DEPTH_SIZE:         /* GL 1.4 (table 6.16): the depth's resolution, 32 bits (D7) */
         if (!gl_has_depth_tex()) break;

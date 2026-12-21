@@ -197,17 +197,22 @@ void hal_log(const char *fmt, ...)
  * 2): no 16-bit thunk, no Win16 lock. ADVAPI32 sits in the shared arena
  * (image base 0xBFE80000, the VM's copy) like KERNEL32 and USER32, so the
  * DLL's one import table holds for every process (Makefile --only-dlls). */
-DWORD hal_reg_dword(const char *name)
+DWORD hal_reg_dword_or(const char *name, DWORD def)
 {
     HKEY k;
-    DWORD v = 0, type = 0, n = sizeof v;
+    DWORD v = def, type = 0, n = sizeof v;
     if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\W98NV50\\nv50", 0, KEY_READ, &k) == ERROR_SUCCESS) {
         if (RegQueryValueExA(k, name, NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD ||
             n != sizeof v)
-            v = 0;
+            v = def;
         RegCloseKey(k);
     }
     return v;
+}
+
+DWORD hal_reg_dword(const char *name)
+{
+    return hal_reg_dword_or(name, 0);
 }
 
 /* 16:16 address of something inside the block, for DDRAW16. */
@@ -327,6 +332,7 @@ static DWORD DriverInit_body(DWORD context)
     a->scb.Blt = Blt32;
     a->scb.GetBltStatus = GetBltStatus32;
     a->pcb.dwSize = sizeof a->pcb;
+    d3dpal_read_switch();               /* PalTextures: the format lists below and P8 surfaces (d3d/pal.c) */
 
     a->ecb.dwSize = sizeof a->ecb;
     fill_modes(a);

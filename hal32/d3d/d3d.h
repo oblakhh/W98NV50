@@ -133,6 +133,10 @@ typedef struct {
      * entries answer D3DHAL_CONTEXT_BAD without running, until
      * ContextDestroy (which finds it with ctx_of_any) */
     DWORD faults, dead;
+    /* P8 textures (pal.c): levels converted and their texels, palette
+     * tokens seen (the first 8 logged) */
+    DWORD pal_conv, pal_texels, pal_logged;
+    BOOL  pal_conv_logged;              /* its first conversion logged ("texture: P8 ...") */
 } D3DCTX;
 
 #define D3DDIRTY_RS        0x1u         /* render states that are 3D-class state */
@@ -146,6 +150,16 @@ typedef struct {
  * (context.c) */
 extern DWORD d3d_taa_variant;
 void d3d_read_taa_variant(void);
+
+/* pal.c: the palettes of P8 textures (hal32/design.md 18, "Paletted textures") */
+extern DWORD hal_pal_on;                /* PalTextures: 0 P8 not offered, 1 before DX8, 2 to DX8 too (DriverInit) */
+void d3dpal_read_switch(void);          /* DriverInit */
+void d3dpal_set(D3DCTX *c, const D3DHAL_DP2SETPALETTE *s);
+void d3dpal_update(D3DCTX *c, const D3DHAL_DP2UPDATEPALETTE *u);
+const u32 *d3dpal_of(SURFREC *top, DWORD *gen);   /* a texture's palette as G3D_TF_BGRA8 words, its generation */
+BOOL d3dpal_alpha(SURFREC *top);        /* its palette has alpha (DDRAWIPAL_ALPHA) */
+void d3dpal_forget(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD key);
+void d3dpal_report(D3DCTX *c);          /* ContextDestroy */
 
 /* The scaled 24-bit Z buffer of a pre-DX7 context's 16-bit request
  * (hal32/design.md 14, "The 24-bit buffer"): g of its integers make one

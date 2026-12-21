@@ -293,6 +293,43 @@ counter. The game's own pointer shows and the hardware cursor is hidden.
 The palette is right on the native LUT, in clone mode on both screens,
 and with the framebuffer at VRAM 1 MiB.
 
+### Driver demo
+
+GT Interactive, 1999, the build of 1999-07-25 (`Game.exe`, the Miami
+"Demo Chase"). Its `Config.exe` chooses the Direct3D HAL, 640x480x16
+and "Use 8bit texture support", which it offers only when the HAL lists
+P8. **Needs**: DX6 fixed function through IDirect3DDevice2
+(ContextCreate interface 2), colour keys.
+
+- **Paletted textures**: with P8 listed it makes its 256x256 city
+  textures P8 and gives each its own palette (`SETPALETTE` palettes 1 to
+  3 at the start, flags 0x381, no alpha palette). Without P8 it makes
+  them A1R5G5B5 (the VM, the 8800 GT, 2026-12-21).
+- **A black band** across the middle of the screen in some frames of
+  the attract chase and of the mission, with `PalTextures` 0 and 1
+  alike: [open-points.md](open-points.md) "Applications".
+
+### Final Fantasy VIII demo
+
+Square, the PC demo of 1999-10-25 (`FF8.exe`), Direct3D HAL at
+640x480x16 full screen as its installer sets it. **Needs**: DX6 fixed
+function through IDirect3DDevice2 (ContextCreate interface 2), colour
+keys, alpha palettes.
+
+- **Paletted textures**: `FF8Config.exe` tests "8-bit Paletted
+  Textures" and says Pass only when the HAL lists P8. The movies play
+  through R5G6B5 textures. The title menu draws four P8 textures of
+  256x256, 256x128 and 128x256 with `DDPCAPS_ALPHA` palettes (flags
+  0x2381, entries with alpha 0xfe), and keys index 0, whose colour 24
+  other entries share (logged once, as an RGB key would also take them).
+  Without P8 the same textures are A4R4G4B4 and R5G6B5. The menu then
+  looks the same but for up to 24 levels a channel on 8887 pixels at
+  the banner's and the text's edges (captures with `PalTextures` 1 and
+  0, the VM, the 8800 GT, 2026-12-21).
+- **Input**: after the title, QEMU's `sendkey` arrows and the keys its
+  `ff8input.cfg` names (Select is D) did not move the menu's cursor, so
+  no field or battle scene was reached in the VM.
+
 ### Grand Theft Auto III
 
 **Needs**: DX8 fixed function, 1024x768x32 on the test PC (the owner's
@@ -499,6 +536,14 @@ name and for no locked arrays. It draws every polygon in immediate mode.
   included), full screen 1024x768, vsync off: **378.8 to 380.0 fps** at
   GL 1.4.0 (a GTS 250, 2026-11-27), **472.6 and 472.9** on the 8800 GT
   (2026-12-12). The installed `gl_swapinterval 1` gives 60 fps.
+- **Paletted textures**: with `PalTextures` = 1, the default (`gl/design.md` 8), it
+  says "...using GL_EXT_shared_texture_palette" and uploads its solid
+  textures and its sky as `GL_COLOR_INDEX8_EXT` through one shared
+  `GL_RGB` table. `timedemo 1` with `gl_ext_palettedtexture` 1 and 0 in
+  turn, three runs each: 435.8, 447.7 and 470.3 fps against 471.3,
+  452.7 and 458.4 (2.1 % lower on average, the 3.14 executable with its
+  CD image, the 8800 GT, 2026-12-21). `gl_ext_palettedtexture` is
+  archived: put `config.cfg` back after an A/B run.
 - **Modes**: its mode list is its own (`gl_mode` 5, 7 and 8 are modes
   the display lacks). 22 switches by `vid_fullscreen` leave the timedemo
   unchanged. Alt+Tab minimises its window and leaves the display's mode.
@@ -515,8 +560,9 @@ frame a 256 x 256 image of internal format 3 on the default texture
 object (name 0), whose minification filter is still the mipmap filter of
 `gl_texturemode`. Then it sets both filters to `GL_LINEAR` and draws one
 quad under `GL_REPLACE` with the alpha test on (`Draw_StretchRaw`,
-without `GL_EXT_shared_texture_palette`, which the driver does not
-offer). The scene `deftex/cinematic` draws that sequence.
+without `GL_EXT_shared_texture_palette`, which the driver reports unless
+`PalTextures` is 0). The scene `deftex/cinematic` draws that
+sequence.
 
 In the reference VM both play, with 3.14 and with the 3.20 executable
 and renderer, full screen and in a window, and under forced FSAA 4x with
@@ -781,7 +827,9 @@ ContextCreate interface 2, a 16-bit Z buffer). Its main menu runs at
 the briefing and the loadout lead to Lord Bafford's Manor in the VM
 (2026-12-06). It draws no fog in 3.2 million draw tokens: `thiefd.exe`
 names no fog setting, and its two missions carry no fog chunk. It is no
-table fog test.
+table fog test. It takes no P8 textures when the HAL lists them: the
+training mission sends no palette token (the VM, the 8800 GT,
+2026-12-21).
 
 ### Unreal Special Edition demo
 
@@ -845,7 +893,8 @@ the multitexture, CVA, compressed, secondary-colour and paletted
 entries. It looks for 13 extensions, none of them required: multitexture,
 CVA, the EXT and ARB combine modes and combine4, the secondary colour,
 LOD bias and `GL_SGIS_texture_lod`, anisotropy, the two compression
-names, `GL_EXT_bgra` and paletted textures. "Missing function '%s' for
+names, `GL_EXT_bgra` and paletted textures (reported unless `PalTextures`
+is 0, `gl/design.md` 8). "Missing function '%s' for
 '%s' support" switches an extension off when one of its functions is
 missing. Its switches (`UseMultiTexture`, `MaxTMUnits`, `UseS3TC`,
 `UseVertexSpecular`, `MaxAnisotropy` and more) sit in its ini section.
@@ -1213,7 +1262,7 @@ Both run at every GL level to 1.4.0 with no stub called and no GL error
 
 - **GLQuake 0.97** with the Quake shareware 1.06 data sets 640x480x16
   and gets format 1 (R5G6B5, depth 24, stencil 8). It asks for
-  `glColorTableEXT` (NULL: no paletted textures). `timedemo demo1`: 946
+  `glColorTableEXT` (NULL with `PalTextures` = 0, `gl/design.md` 8). `timedemo demo1`: 946
   to 951 fps after `scr_conspeed 99999`. It sets no swap interval, so at
   the driver's vsync "application" it runs at 59.5 fps. Its setup copies
   3dfx's MiniGL `opengl32.dll` beside `glquake.exe`, which would replace
@@ -1552,7 +1601,9 @@ cause is in the games' launchers (`UnrealTournament.exe` and
 A string of 1024 bytes or more is not logged and would pass, but Quake
 III 1.11 keeps only 1023. 15 bytes are left, and
 `GL_IBM_texture_mirrored_repeat` (31 with its space, asked for by no
-program here) stays in `caps.c`'s `pending[]`.
+program here) stays in `caps.c`'s `pending[]`. Unless `PalTextures` is 0
+the two paletted names (54 bytes) take the place of `GL_NV_blend_square`
+and the SGIX pair (`gl/design.md` 7).
 
 ### S3TC in the OpenGL programs
 

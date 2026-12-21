@@ -22,7 +22,7 @@
 
 static D3DHAL_GLOBALDRIVERDATA gdd;
 static D3DHAL_CALLBACKS        cb1;
-static DDSURFACEDESC           texfmt[13];
+static DDSURFACEDESC           texfmt[14];
 
 /* ------------------------------------------------------------- caps */
 
@@ -68,6 +68,10 @@ static void primcaps(D3DPRIMCAPS *c)
      * (shader/tests test_ff projected cases; d3d8test projected texgen) */
     c->dwTextureCaps = D3DPTEXTURECAPS_PERSPECTIVE | D3DPTEXTURECAPS_ALPHA | D3DPTEXTURECAPS_POW2 |
                        D3DPTEXTURECAPS_CUBEMAP | D3DPTEXTURECAPS_PROJECTED | D3DPTEXTURECAPS_TRANSPARENCY;
+    /* a P8 texture's copy is A8R8G8B8 in any case, so an alpha palette costs
+     * nothing more (design.md 18 "Paletted textures"; d3dtest pal's alpha
+     * scenes, d3d8test p8's alpha palette: CLAUDE.md rule 1) */
+    if (hal_pal_on) c->dwTextureCaps |= D3DPTEXTURECAPS_ALPHAPALETTE;
     c->dwTextureFilterCaps = D3DPTFILTERCAPS_NEAREST | D3DPTFILTERCAPS_LINEAR | D3DPTFILTERCAPS_MIPNEAREST |
                              D3DPTFILTERCAPS_MIPLINEAR | D3DPTFILTERCAPS_LINEARMIPNEAREST |
                              D3DPTFILTERCAPS_LINEARMIPLINEAR | D3DPTFILTERCAPS_MINFPOINT | D3DPTFILTERCAPS_MINFLINEAR |
@@ -154,7 +158,12 @@ static void fill_gdd(void)
      * du/dv unsigned, docs/history/hardware-2026-12-13.md 2026-11-03; texture.c upload_conv);
      * backed by d3dtest's `bump` scenes (CLAUDE.md rule 1) */
     texformat(&texfmt[12], DDPF_BUMPDUDV | DDPF_BUMPLUMINANCE, 16, 0, 0x001F, 0x03E0, 0xFC00);
-    gdd.dwNumTextureFormats = sizeof texfmt / sizeof texfmt[0];
+    /* P8, the last, so a game that takes the first format that fits keeps
+     * what it took before, and only with PalTextures (design.md 18
+     * "Paletted textures"; backed by d3dtest pal on the DX7, DX6 and DX5
+     * interfaces, CLAUDE.md rule 1) */
+    texformat(&texfmt[13], DDPF_RGB | DDPF_PALETTEINDEXED8, 8, 0, 0, 0, 0);
+    gdd.dwNumTextureFormats = sizeof texfmt / sizeof texfmt[0] - (hal_pal_on ? 0 : 1);
     gdd.lpTextureFormats = texfmt;
 }
 
@@ -229,8 +238,10 @@ static void caps8(D3DCAPS8 *c)
                                                 D3DPSHADECAPS_ALPHAGOURAUDBLEND | D3DPSHADECAPS_FOGGOURAUD);
     /* the DX7 bits keep their values; MIPMAP and CUBEMAP_POW2 are DX8's
      * names for what the DX7 device does (mipmaps, power-of-two cubes);
-     * TRANSPARENCY (0x8) is not a DX8 bit: DX8 has no colour keying */
-    c->TextureCaps = (h->dpcTriCaps.dwTextureCaps & ~(DWORD)D3DPTEXTURECAPS_TRANSPARENCY) | D3DPTEXTURECAPS_MIPMAP |
+     * TRANSPARENCY (0x8) is not a DX8 bit: DX8 has no colour keying;
+     * ALPHAPALETTE goes with P8 */
+    c->TextureCaps = (h->dpcTriCaps.dwTextureCaps & ~(DWORD)(D3DPTEXTURECAPS_TRANSPARENCY |
+                                                             (hal_pal_on == 2 ? 0 : D3DPTEXTURECAPS_ALPHAPALETTE))) | D3DPTEXTURECAPS_MIPMAP |
                      D3DPTEXTURECAPS_CUBEMAP_POW2 | D3DPTEXTURECAPS_MIPCUBEMAP;     /* d3d8test: cubes with two levels */
     /* only the DX6+ filter bits (MINF/MIPF/MAGF), the DX5 ones are gone;
      * anisotropic on 2D textures (d3d8test aniso), not on cubes (no
@@ -336,8 +347,9 @@ static const struct { DWORD fmt, ops; WORD ms_flip, ms_blt; } fmt8[] = {
     { D3DFMT_D16, OP_Z, MS_CAPS },
     { D3DFMT_D24X8, OP_Z, MS_CAPS },
     { D3DFMT_D24S8, OP_Z, MS_CAPS },
+    { D3DFMT_P8, OP_TEX, MS_NONE },     /* the last, only with PalTextures 2 (d3d8test p8) */
 };
-#define N_FMT8 (sizeof fmt8 / sizeof fmt8[0])
+#define N_FMT8 (sizeof fmt8 / sizeof fmt8[0] - (hal_pal_on == 2 ? 0 : 1))
 
 /* GetDriverInfo2 (GUID_GetDriverInfo2, DD_GETDRIVERINFO2DATA first in
  * lpvData). Every query is logged: which ones the 9x runtimes send is

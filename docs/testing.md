@@ -742,7 +742,13 @@ anisotropy, forced FSAA.
 
 **Arguments.** none: everything, `aniso`, `bump`, `ckey`, `fog`, `fsaa`
 (with transparency antialiasing's ladder at 4x, and 4x once more at 16
-bpp), `legacy` (with dither), `dither`, `zundef`. `fs16` (a probe). `entries`:
+bpp), `legacy` (with dither), `dither`, `zundef`, `pal`: P8 textures on
+the DX7, DX6 and DX5 interfaces at 32 and 16 bpp (the caps, a palette
+change and another palette between draws, 32 textures on one palette,
+a Lock, Blts, a mip chain, LINEAR between entries, a colour key, alpha
+palettes, a managed texture). `palanim`: the palette-animation bound of
+`docs/plans/paletted.md` 6, timed, only when named. `fs16` and
+`palprobe` (probes: what reaches the HAL, checks as notes). `entries`:
 GetInfo, SetRenderTarget and the clears of the DX7, DX6, DX5 and DX3
 interfaces, each clear read back. `exitlive`: a DX7 device left alive at
 ExitProcess (DDHELP's ContextDestroyAll).
@@ -782,7 +788,10 @@ exit (judged by whether its last unpresented draws stay off the
 repainted desktop).
 
 **Arguments.** none: everything, `fsaa`, `aniso`, `limits`, `textures`,
-`present`, `trails`, `video`, `stale`, `exit`, `taa`: transparency antialiasing with the driver's switch on
+`present`, `trails`, `video`, `stale`, `exit`, `p8` (P8 textures: the
+caps, Wine's `p8_texture_test` with palettes switched between draws, an
+alpha palette, a state block, a managed texture's LockRect,
+UpdateTexture, a mip chain), `palprobe` (its probe), `taa`: transparency antialiasing with the driver's switch on
 (forced 2x (not taken), 4x, 8x and 1x on X8R8G8B8 and R5G6B5, explicit 4x
 with MULTISAMPLEMASK, the ladder, a point-sampled texture's every alpha, a
 bilinear cutout, the Serious Engine's layers, the cases left alone, a live
@@ -1545,7 +1554,7 @@ its setup and date where recorded.
 | --- | --- | --- | --- | --- | --- |
 | Host tests | `make test` | ends "all tests passed". The toolchain checks' figures are in [build.md](build.md) "Cross-checks" | 0 | reference host | 2026-12-21 |
 | Card tests, whole | `make hw-test` | ends "hw tests passed". Its parts are the rows below. 5 min 52 s with the build up to date, right after a VM session | 0 | card B | 2026-12-18 |
-| Card tests, whole, on the 8800 GT | `make hw-test` | ends "hw tests passed": fixtures 189 programs, `ff` 89880 checks (101989 before `test_ff`'s case of the depth rounded in the pixel program went), `nv50` 3051 runs and 24 linked draws, `msaa` ok, `gl-gpu` 41973 checks, the multisample probe 120. 5 min 29 s right after a VM session | 0 | the 8800 GT | 2026-12-21 |
+| Card tests, whole, on the 8800 GT | `make hw-test` | ends "hw tests passed": fixtures 189 programs, `ff` 89880 checks (101989 before `test_ff`'s case of the depth rounded in the pixel program went), `nv50` 3051 runs and 24 linked draws, `msaa` ok, `gl-gpu` 43301 checks with `paltex` and `shpal` (41973 before them), the multisample probe 120 | 0 | the 8800 GT | 2026-12-21 |
 | Shader suites, duration | `info`, `vram-test`, `shader-gpu smoke`, `fixtures`, `ff`, `nv50` | 22 s for the six | 0 | card A | 2026-11-03 |
 | Shader fixtures | `shader-gpu fixtures` | 281 cases, 189 programs on the card, 13 skipped | 0 | card B | 2026-12-18 |
 | Fixed function | `shader-gpu ff` | 101989 checks, no `RT_FAULT` line in the kernel's log | 0 | card B | 2026-12-18 |
@@ -1553,7 +1562,8 @@ its setup and date where recorded.
 | Multisampling and the viewport | `shader-gpu msaa` | 810 checks at 2x, 4x and 8x, the XYZRHW depths outside [0, 1] and at 1.0 among them | 0 | card B | 2026-12-18 |
 | Stress | `nv50tool stress 3600 3 1` | the 1 h criterion, figures in 2.4 | 0 | card A | 2026-11-01 |
 | Stress on the 8800 GT | `nv50tool init`, then `nv50tool stress 3600 3 1` | ends "stress: ok" at the undivided core clock: 55700 rounds, 188970 fills, 188035 blits, 188103 M2MF copies, 187965 fence bursts (3103960 fences), 47000 full verifications, 9584 ring wraps, 1741 channel re-creates, 3481 buffer re-allocations, 2321 injected faults handled, no DMAR or AER line. GPU sensor 58-60 C, fan 1720-1727 rpm | 0 | the 8800 GT | 2026-12-12 |
-| OpenGL, whole | `gl-gpu` | 41973 checks with `deftex` (41781 before it, 2026-12-08). The core's `[E]` lines are only those of the probes' deliberate traps | 0 | card B | 2026-12-18 |
+| OpenGL, whole | `gl-gpu` | 43301 checks with `paltex` and `shpal`, 41973 before them (card B, 2026-12-18), 41781 before `deftex` (2026-12-08). The core's `[E]` lines are only those of the probes' deliberate traps | 0 | the 8800 GT | 2026-12-21 |
+| OpenGL, the paletted groups | `gl-gpu paltex shpal` | 249 checks in every configuration | 0 | the 8800 GT | 2026-12-21 |
 | OpenGL, duration | `gl-gpu` | 204 s with the copies kept off glibc's `rep movsb` (2.6), 244 s with it, back to back | 0 | card B | 2026-11-28 |
 | OpenGL, one forced FSAA level of every group | `gl-gpu` | about 6 s and 652 checks | 0 | card B | 2026-11-16 |
 | OpenGL, `spec` group | `gl-gpu spec` | 111 checks at GL 1.2, 333 with forced FSAA | 0 | card B | 2026-11-22 |
@@ -1579,6 +1589,8 @@ unless the row says otherwise.
 | `d3dtest` | `legacy` | 162 lines, the far-plane scenes' three reported runs among them | 0 | 2026-12-21 |
 | `d3dtest` | `fog` | 27 lines | 0 | 2026-12-21 |
 | `d3dtest` | `zundef` | 3 checks (5 lines), 3 failures on a build without the clear | 0 | 2026-12-21 |
+| `d3dtest` | `pal` | 207 lines: DX7 and DX6 at 32 and 16 bpp, DX5 at 32 and 16 bpp without the managed scene | 0 | 2026-12-21 |
+| `d3dtest` | `palanim` | 1.72 and 1.65 ms more a frame with the palette changed every frame (bound 4 ms), 4800 levels converted in 300 frames, none of the 48 textures not drawn | 0 | 2026-12-21 |
 | `d3dtest` | `fsaa` | 37 lines | 0 | 2026-12-02 |
 | `d3dtest` | `entries`, `exitlive` | 8 checks, 2 checks | 0 | 2026-11-17 |
 | `d3d8test` | none | 406 lines | 0 | 2026-12-21 |
@@ -1589,12 +1601,15 @@ unless the row says otherwise.
 | `d3d8test` | `draw` | 280 checks | 0 | 2026-12-01 |
 | `d3d8test` | `exit`, `present` | 4 lines, 21 lines with every interval measured | 0 | not recorded |
 | `d3d8test` | `fsaa` | 174 lines (132 checks) | 0 | 2026-12-21 |
+| `d3d8test` | `p8` | 53 lines | 0 | 2026-12-21 |
 | `d3d8test` | `taa` | 76 checks, the same with the sharpened alpha the default, with `TaaVariant` 2 and with the scenes at the screen's corner | 0 | 2026-12-03 |
-| `gammatest` | none | 341 lines, 0 skips | 0 | 2026-12-21 |
+| `gammatest` | none | 229 checks in 341 lines, 0 skips (340 when no line of the driver's log runs into one of its own) | 0 | 2026-12-21 |
 | `gammatest` | `crash` with `GammaDeathReset` 0 | reports what Windows does | 0 | 2026-12-04 |
 | `gdibench` | `matrix` | 15 modes, 0 pixels different | 0 | 2026-11-02 |
 | `gdibench` | `soak 60` | 2.9 million operations, 59 checks, 5 mode switches | 0 | 2026-11-02 |
-| `gltest` | none | 7538 checks with `deftex` (the reference VM), 7502 before it (the test PC with the GTS 250, 2026-12-15) | 0 | 2026-12-21 |
+| `gltest` | none, `bpp=16` | 7790 and 7788 checks with the paletted groups (the reference VM, the 8800 GT) | 0 | 2026-12-21 |
+| `gltest` | none, with `PalTextures` = 0 | 7541 checks, 7502 before `deftex` (the test PC with the GTS 250, 2026-12-15) | 0 | 2026-12-21 |
+| `gltest` | `paltex shpal getproc`, the same at `bpp=16` | 278 and 279 checks | 0 | 2026-12-21 |
 | `gltest` | `bpp=16` | 7486 checks | 0 | 2026-12-02 |
 | `gltest` | `fsaa:forced` | 21166 checks | 0 | 2026-12-08 |
 | `gltest` | `msaa:4` | 7058 checks | 0 | 2026-12-08 |

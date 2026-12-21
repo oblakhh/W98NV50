@@ -251,6 +251,9 @@ static const struct { const char *name; unsigned off; } vnames[] = {
     B(WindowPos2fvARB), B(WindowPos2iARB), B(WindowPos2ivARB), B(WindowPos2sARB), B(WindowPos2svARB), B(WindowPos3dARB),
     B(WindowPos3dvARB), B(WindowPos3fARB), B(WindowPos3fvARB), B(WindowPos3iARB), B(WindowPos3ivARB), B(WindowPos3sARB),
     B(WindowPos3svARB),
+    /* GL_EXT_paletted_texture's (docs/plans/paletted.md S7): NULL while its row is not in force */
+    B(ColorTableEXT), B(ColorSubTableEXT), B(GetColorTableEXT), B(GetColorTableParameterivEXT),
+    B(GetColorTableParameterfvEXT),
 };
 #undef B
 
@@ -10086,6 +10089,7 @@ static const struct {
     { gls_scenes_core14, gls_reset_core14 },
     { gls_scenes_tex4, gls_reset_tex4 },    /* WP9: four texture units */
     { gls_scenes_taa, gls_reset_taa },      /* transparency antialiasing */
+    { gls_scenes_pal, gls_reset_pal },      /* 8-bit paletted textures (docs/plans/paletted.md S7, S8) */
 };
 
 static void pkg_resets(struct gls *e)

@@ -337,7 +337,12 @@ static void test_formats(void)
     memset(&g, 0, sizeof g);
     dg_init(&g.old);
     dg_init(&g.now);
-    CHECK(TEXMAP_NFMT == NFMT, "texmap.h has %u formats, texture.c had %u", (unsigned)TEXMAP_NFMT, (unsigned)NFMT);
+    /* texture.c's formats before the move, then P8 (docs/plans/paletted.md), the last */
+    CHECK(TEXMAP_NFMT == NFMT + 1, "texmap.h has %u formats, texture.c had %u and P8 came after them", (unsigned)TEXMAP_NFMT,
+          (unsigned)NFMT);
+    CHECK(TEXMAP_NFMT > NFMT && texmap_fmts[NFMT].bpp == 8 && texmap_fmts[NFMT].fourcc == TM_PAL8 &&
+          texmap_fmts[NFMT].hw == G3D_TF_BGRA8 && texmap_fmts[NFMT].conv == TM_CONV_P8 && !texmap_fmts[NFMT].rmask &&
+          !texmap_fmts[NFMT].amask, "the P8 row: 8 bits, TM_PAL8, an A8R8G8B8 copy through TM_CONV_P8");
     for (f = 0; f < NFMT && f < TEXMAP_NFMT; f++) {
         wo.n = wn.n = 0;
         old_format_words(f, &wo);

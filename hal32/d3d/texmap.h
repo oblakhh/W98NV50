@@ -40,8 +40,10 @@
 /* ------------------------------------------------------------ formats */
 
 #define TM_BUMP 0x80000000u             /* in .fourcc: a DDPF_BUMPDUDV format (rmask = du, amask = luminance) */
+#define TM_PAL8 0x40000000u             /* in .fourcc: DDPF_PALETTEINDEXED8, 8-bit indices into a palette */
 #define TM_CONV_NONE   0
 #define TM_CONV_L6V5U5 1                /* an L6V5U5 surface, an X8L8V8U8 copy (texconv.h) */
+#define TM_CONV_P8     2                /* P8 indices, an A8R8G8B8 copy of their palette's entries (paltab.h) */
 
 /* A DirectDraw surface format the HAL samples, as format_of() matches it
  * (bits per pixel and masks of an RGB or bump DDPIXELFORMAT, or the
@@ -84,6 +86,11 @@ static const struct texmap_fmt texmap_fmts[] = {
     { 8, 0, 0, TM_FOURCC('D', 'X', 'T', '3'), G3D_TF_DXT3, "DXT3", TM_CONV_NONE },
     { 8, 0, 0, TM_FOURCC('D', 'X', 'T', '4'), G3D_TF_DXT5, "DXT4", TM_CONV_NONE },
     { 8, 0, 0, TM_FOURCC('D', 'X', 'T', '5'), G3D_TF_DXT5, "DXT5", TM_CONV_NONE },
+    /* P8 (docs/plans/paletted.md): the card samples no indexed format, so
+     * the copy holds the palette's entries, converted by the CPU when a
+     * level or its palette changed (upload_conv, pushbuf/g3d_pal.h); the
+     * surface keeps its indices for Lock, Blt and TEXBLT. The last row */
+    { 8, 0, 0, TM_PAL8, G3D_TF_BGRA8, "P8", TM_CONV_P8 },
 };
 #define TEXMAP_NFMT (sizeof texmap_fmts / sizeof texmap_fmts[0])
 

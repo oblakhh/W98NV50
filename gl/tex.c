@@ -264,6 +264,10 @@ u32 gl_tex_base_of(GLint f)
     case 4: case GL_RGBA: case GL_RGBA2: case GL_RGBA4: case GL_RGB5_A1: case GL_RGBA8: case GL_RGB10_A2:
     case GL_RGBA12: case GL_RGBA16:
         return GL_BASE_RGBA;
+    /* GL_EXT_paletted_texture's six (pal.c): indices, stored at 8 bits (G2) */
+    case GL_COLOR_INDEX1_EXT: case GL_COLOR_INDEX2_EXT: case GL_COLOR_INDEX4_EXT: case GL_COLOR_INDEX8_EXT:
+    case GL_COLOR_INDEX12_EXT: case GL_COLOR_INDEX16_EXT:
+        return gl_has_paltex() ? GL_BASE_INDEX : GL_BASE_NONE;
     }
     return gl_tc_base(f);               /* GL 1.3's compressed formats (tables 3.17, 3.18; texcomp.c) */
 }
@@ -598,6 +602,7 @@ static void obj_unref(struct gl_texobj *t)
 {
     if (!t || --t->refs) return;
     obj_drop_chain(t);
+    gl_pal_obj_free(t);                 /* its table and its levels' indices (pal.c) */
     gl_free(t->faces);
     gl_free(t);
     gl_scr.ntex--;
@@ -812,6 +817,9 @@ static int face_complete(struct gl_texobj *t, u32 f)
     for (l = (u32)t->base_level + 1; l <= q; l++) {
         const struct gl_tex_image *m = image(t, f, l);
         if (!m->w || m->base != b->base || m->hw != b->hw || !m->in_bo) return 0;
+        /* GL_EXT_paletted_texture: levels of indices of other precisions do
+         * not match ("the texture will be inconsistent") */
+        if (b->base == GL_BASE_INDEX && m->internal != b->internal) return 0;
     }
     return 1;
 }
@@ -1307,6 +1315,9 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
     GLsizei iw, ih, id;
     GLenum e;
     if (!gl_tex_target_of(c, target, 1u << (dims - 1), 1, &tt)) return NULL;
+    /* GL_EXT_paletted_texture: GL_COLOR_INDEX is a proxy's question for the
+     * index format the driver suggests (G4): GL_COLOR_INDEX8_EXT */
+    if (internal == GL_COLOR_INDEX && !tt.obj && gl_has_paltex()) internal = GL_COLOR_INDEX8_EXT;
     if (!gl_tex_level_ok(&tt, level) || !(base = gl_tex_base_of(internal)) || border < 0 || border > 1 ||
         w < 0 || h < 0 || d < 0) {
         gl_error(c, GL_INVALID_VALUE);
@@ -1330,7 +1341,9 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
         gl_error(c, GL_INVALID_VALUE);
         return NULL;
     }
-    if ((e = check_format(c, format, type)) != GL_NO_ERROR) {
+    if (base == GL_BASE_INDEX) {        /* GL_COLOR_INDEX of an integer type alone (pal.c, G4) */
+        if (!gl_pal_data_ok(c, format, type)) return NULL;
+    } else if ((e = check_format(c, format, type)) != GL_NO_ERROR) {
         gl_error(c, e);
         return NULL;
     }
@@ -1373,6 +1386,7 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
     if (gl_scr.lost) return NULL;
     im = image(t, face, (u32)level);
     t->version++;
+    gl_pal_image_free(im);              /* an index level's indices go with its image (pal.c) */
     if (!iw || !ih || !id) {            /* a zero-sized image: the level is undefined (3.8.9) */
         memset(im, 0, sizeof *im);
         return NULL;
@@ -1422,6 +1436,18 @@ struct gl_tex_image *gl_tex_image(struct gl_context *c, u32 dims, GLenum target,
     im->hw = (u8)th;
     im->in_bo = (u8)ok;
     im->border = (u8)border;
+    if (base == GL_BASE_INDEX) {
+        /* the indices kept, the chain's texels converted from them (pal.c);
+         * no generated levels below (G12: genmip.c gl_tex_genmip_on) */
+        if (gl_pal_level(c, t, im, (u32)level)) {
+            memset(im, 0, sizeof *im);
+            return NULL;
+        }
+        if (level == t->base_level) gl_tex_genmip_drop(t, face);
+        gl_pal_store(c, t, face, (u32)level, 0, 0, 0, (u32)iw, (u32)ih, (u32)id, type, pixels, (u32)w, (u32)h,
+                     (u32)border, dims == 1 ? 0u : (u32)border, three ? (u32)border : 0u, three);
+        return ok ? im : NULL;
+    }
     /* an image of the base level redefines what the face's record
      * describes (a NULL image with another storage writes nothing the hook
      * would see); a generation below makes a new one. A lower level's
@@ -1477,11 +1503,14 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
         gl_error(c, GL_INVALID_VALUE);
         return;
     }
-    if ((e = check_format(c, format, type)) != GL_NO_ERROR) {
+    im = image(t, tt.face, (u32)level);
+    if (im->w && im->base == GL_BASE_INDEX) {
+        /* an index level takes GL_COLOR_INDEX alone (pal.c, G4) */
+        if (!gl_pal_data_ok(c, format, type)) return;
+    } else if ((e = check_format(c, format, type)) != GL_NO_ERROR) {
         gl_error(c, e);
         return;
     }
-    im = image(t, tt.face, (u32)level);
     if (!im->w) {                       /* 3.8.2: the image must exist */
         gl_error(c, GL_INVALID_OPERATION);
         return;
@@ -1501,6 +1530,19 @@ void gl_tex_subimage(struct gl_context *c, u32 dims, GLenum target, GLint level,
     if (!pairing_ok(c, im->base, format)) return;   /* GL 1.4 3.8.2: depth data into a depth level alone */
     if (!gl_tc_sub_ok(c, im, x, y, w, h)) return;     /* an S3TC level: the extension's block rule */
     if (!w || !h || !d || !pixels || gl_scr.lost) return;
+    if (im->base == GL_BASE_INDEX) {    /* the indices, converted while the chain is current (pal.c) */
+        x0 = x < 0 ? 0 : x;
+        y0 = y < 0 ? 0 : y;
+        z0 = z < 0 ? 0 : z;
+        x1 = (s64)x + w > (s64)im->w ? (s64)im->w : (s64)x + w;
+        y1 = (s64)y + h > (s64)im->h ? (s64)im->h : (s64)y + h;
+        z1 = (s64)z + d > id ? id : (s64)z + d;
+        if (x1 <= x0 || y1 <= y0 || z1 <= z0) return;
+        t->version++;
+        gl_pal_store(c, t, tt.face, (u32)level, (u32)x0, (u32)y0, (u32)z0, (u32)(x1 - x0), (u32)(y1 - y0),
+                     (u32)(z1 - z0), type, pixels, (u32)w, (u32)h, (u32)(x0 - x), (u32)(y0 - y), (u32)(z0 - z), three);
+        return;
+    }
     if (!im->in_bo) {
         if (!(t->logged & 4)) {
             t->logged |= 4;
@@ -2438,7 +2480,10 @@ static u32 tsc_of(struct gl_texobj *t, GLfloat bias)
     s.max_lod = t->max_lod < 15.0f ? t->max_lod : 15.0f;
     if (s.max_lod < s.min_lod) s.max_lod = s.min_lod;
     s.lod_bias = bias;
-    border_hw(t->chain_hw, t->border, s.border);
+    /* an index texture's border by its table's base format (pal.c pal_base, G6) */
+    border_hw((u32)t->base_level < GL_TEX_LEVELS && t->img[t->base_level].base == GL_BASE_INDEX ? th_of(t->pal_base)
+                                                                                                 : t->chain_hw,
+              t->border, s.border);
     /* GL 1.4's depth compare (3.8.14): the sampler's, GL_LEQUAL or GL_GEQUAL
      * (D8, D10; under LINEAR each of the four texels compared and the 0s
      * and 1s weighed, 3.8.14's "more than one depth texture value":
@@ -2525,6 +2570,12 @@ int gl_tex_validate(struct gl_context *c)
             u8 on = (u8)((cube || d3 || tex2d || gl_unit_on(c, u, GLC_TEXTURE_1D)) && gl_tex_complete(t));
             u8 base = on ? t->img[t->base_level].base : 0, shadow = (u8)(on && compares(t));
             if (!on) cube = d3 = 0;
+            /* an index texture: its levels converted with the table in force
+             * (pal.c), sampled as a texture of that table's base format (G6) */
+            if (base == GL_BASE_INDEX) {
+                if (gl_pal_validate(c, t)) return 0;
+                base = gl_pal_of(c, t)->base;
+            }
             /* a depth texture is a texture of its GL_DEPTH_TEXTURE_MODE's
              * base format to the environment (GL 1.4 3.8.5, 3.8.13), the
              * compare's result or the depth alike (3.8.14) */

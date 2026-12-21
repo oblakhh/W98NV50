@@ -6720,6 +6720,1123 @@ static void entries_tests(HMODULE ddraw, LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     IDirectDraw_Release(dd1);
 }
 
+/* --------------------------------------- pal: 8-bit paletted textures */
+
+/*
+ * P8 textures (docs/plans/paletted.md 4.2; hal32/design.md 18): a texture
+ * of 8-bit indices with a DirectDraw palette, drawn 1:1 with point
+ * sampling and texel centres on pixel centres, read back and compared
+ * pixel by pixel with the palette's entry of each index (exact into an
+ * X8R8G8B8 target, within one 5- or 6-bit step into an R5G6B5 one).
+ * Through IDirect3DDevice7, IDirect3DDevice3 and IDirect3DDevice2
+ * (TEXTUREHANDLE), each into both targets: the texture, a palette
+ * changed between two draws of one batch, another palette attached
+ * between two draws, 32 textures on one palette changed between frames,
+ * a Lock of a sub-rectangle, a system-to-video Blt and a 2D Blt between
+ * P8 surfaces, a mip chain of one index a level, LINEAR filtering (the
+ * entries' ramp, not the indices'), COLORKEYENABLE with a key index,
+ * DDPCAPS_ALPHA palettes blended over a known colour, and a managed
+ * texture. `d3dtest pal` runs these; `d3dtest palprobe` runs the same
+ * calls with every judgement a note and every step said, so the HAL's
+ * log shows what each call hands it (plan step S1). `d3dtest palanim`
+ * times palette animation: 64 textures of 256x256 on one palette, 16
+ * drawn each frame, the palette changed every frame against not.
+ */
+#define PW 160
+#define PH 72
+
+typedef struct {
+    int ver;                            /* 7: IDirect3DDevice7, 3: IDirect3DDevice3, 2: IDirect3DDevice2 */
+    DWORD bpp;                          /* the target's: 32 (X8R8G8B8) or 16 (R5G6B5) */
+    LPDIRECT3DDEVICE7 d7;
+    LPDIRECT3DDEVICE3 d3;
+    LPDIRECT3DDEVICE2 d2;
+    LPDIRECTDRAWSURFACE7 rt7;
+    LPDIRECTDRAWSURFACE4 rt4;
+    LPDIRECTDRAWSURFACE rt1;
+    LPDIRECT3DVIEWPORT3 vp3;
+    LPDIRECT3DVIEWPORT2 vp2;
+} PDEV;
+
+typedef struct {
+    LPDIRECTDRAWSURFACE7 s7;
+    LPDIRECTDRAWSURFACE4 s4;
+    LPDIRECT3DTEXTURE2 t2;
+    D3DTEXTUREHANDLE th;
+    DWORD w, h, levels;
+} PTEX;
+
+static LPDIRECTDRAW7 p_dd7;
+static LPDIRECT3D7 g_pd3d;
+static BOOL p_probe;                    /* palprobe: notes, not checks */
+static char p_tag[24];                  /* "DX7 32", "DX6 16", ... */
+static DWORD p_img[PH][PW];             /* the target read back, X8R8G8B8 */
+
+static void pcheck(BOOL ok, const char *fmt, ...)
+{
+    char buf[400];
+    va_list ap;
+    va_start(ap, fmt);
+    wvsprintfA(buf, fmt, ap);
+    va_end(ap);
+    if (p_probe) say("palprobe %s: %s %s", p_tag, ok ? "as a check: ok  " : "as a check: FAILS", buf);
+    else check(ok, "pal %s: %s", p_tag, buf);
+}
+
+static void pstep(const char *fmt, ...)
+{
+    char buf[300];
+    va_list ap;
+    if (!p_probe) return;
+    va_start(ap, fmt);
+    wvsprintfA(buf, fmt, ap);
+    va_end(ap);
+    say("palprobe %s: step: %s", p_tag, buf);
+}
+
+/* entry i of palette set k: the red channel differs for every index of a set */
+static PALETTEENTRY pe_of(DWORD k, DWORD i)
+{
+    PALETTEENTRY e;
+    e.peRed = (BYTE)(i + k * 85);
+    e.peGreen = (BYTE)(i * 7 + k * 50 + 3);
+    e.peBlue = (BYTE)(255 - i + k * 30);
+    e.peFlags = 0;
+    return e;
+}
+static DWORD rgb_pe(PALETTEENTRY e) { return (DWORD)e.peRed << 16 | (DWORD)e.peGreen << 8 | e.peBlue; }
+static DWORD rgb_of_set(DWORD k, DWORD i) { return rgb_pe(pe_of(k, i)); }
+
+typedef BYTE (*PIDX)(DWORD l, DWORD x, DWORD y);
+static BYTE idx_pattern(DWORD l, DWORD x, DWORD y) { (void)l; return (BYTE)(x * 5 + y * 67 + (x * y >> 4)); }
+static BYTE idx_pattern2(DWORD l, DWORD x, DWORD y) { (void)l; return (BYTE)(255 - x * 3 - y * 11); }
+static BYTE idx_pattern3(DWORD l, DWORD x, DWORD y) { (void)l; return (BYTE)((x ^ y) * 9 + 1); }
+static BYTE idx_levels(DWORD l, DWORD x, DWORD y) { (void)x; (void)y; return (BYTE)(10 + l * 20); }
+
+static void p_rs(PDEV *d, D3DRENDERSTATETYPE s, DWORD v)
+{
+    if (d->ver == 7) IDirect3DDevice7_SetRenderState(d->d7, s, v);
+    else if (d->ver == 3) IDirect3DDevice3_SetRenderState(d->d3, s, v);
+    else IDirect3DDevice2_SetRenderState(d->d2, s, v);
+}
+
+static void p_tss(PDEV *d, D3DTEXTURESTAGESTATETYPE s, DWORD v)
+{
+    if (d->ver == 7) IDirect3DDevice7_SetTextureStageState(d->d7, 0, s, v);
+    else if (d->ver == 3) IDirect3DDevice3_SetTextureStageState(d->d3, 0, s, v);
+}
+
+/* point or linear sampling, with or without nearest mip levels; clamped */
+static void p_filter(PDEV *d, BOOL linear, BOOL mip)
+{
+    if (d->ver == 2) {
+        p_rs(d, D3DRENDERSTATE_TEXTUREMAG, linear ? D3DFILTER_LINEAR : D3DFILTER_NEAREST);
+        p_rs(d, D3DRENDERSTATE_TEXTUREMIN, mip ? D3DFILTER_MIPNEAREST : linear ? D3DFILTER_LINEAR : D3DFILTER_NEAREST);
+        p_rs(d, D3DRENDERSTATE_TEXTUREADDRESS, D3DTADDRESS_CLAMP);
+        return;
+    }
+    p_tss(d, D3DTSS_MAGFILTER, linear ? D3DTFG_LINEAR : D3DTFG_POINT);
+    p_tss(d, D3DTSS_MINFILTER, linear ? D3DTFN_LINEAR : D3DTFN_POINT);
+    p_tss(d, D3DTSS_MIPFILTER, mip ? D3DTFP_POINT : D3DTFP_NONE);
+    p_tss(d, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+    p_tss(d, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+}
+
+static void p_state(PDEV *d)
+{
+    p_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
+    p_rs(d, D3DRENDERSTATE_CULLMODE, D3DCULL_NONE);
+    p_rs(d, D3DRENDERSTATE_DITHERENABLE, FALSE);
+    p_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+    p_rs(d, D3DRENDERSTATE_COLORKEYENABLE, FALSE);
+    if (d->ver == 7) IDirect3DDevice7_SetRenderState(d->d7, D3DRENDERSTATE_LIGHTING, FALSE);
+    if (d->ver == 2) {
+        p_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_COPY);    /* texture colour and alpha (legacy.h) */
+    } else {
+        p_tss(d, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        p_tss(d, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+        p_tss(d, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        p_tss(d, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    }
+    p_filter(d, FALSE, FALSE);
+}
+
+static void p_fill(PDEV *d, DWORD rgb)
+{
+    DDBLTFX fx;
+    ZeroMemory(&fx, sizeof fx);
+    fx.dwSize = sizeof fx;
+    fx.dwFillColor = pack(rgb, d->bpp);
+    if (d->ver == 7) IDirectDrawSurface7_Blt(d->rt7, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+    else IDirectDrawSurface4_Blt(d->rt4, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+}
+
+static void p_close(PDEV *d)
+{
+    if (d->vp3) { IDirect3DDevice3_DeleteViewport(d->d3, d->vp3); IDirect3DViewport3_Release(d->vp3); }
+    if (d->vp2) { IDirect3DDevice2_DeleteViewport(d->d2, d->vp2); IDirect3DViewport2_Release(d->vp2); }
+    if (d->d7) IDirect3DDevice7_Release(d->d7);
+    if (d->d3) IDirect3DDevice3_Release(d->d3);
+    if (d->d2) IDirect3DDevice2_Release(d->d2);
+    if (d->rt1) IDirectDrawSurface_Release(d->rt1);
+    if (d->rt7) IDirectDrawSurface7_Release(d->rt7);
+    if (d->rt4) IDirectDrawSurface4_Release(d->rt4);
+    ZeroMemory(d, sizeof *d);
+}
+
+static BOOL p_open(PDEV *d, int ver, DWORD bpp, DWORD w, DWORD h)
+{
+    DDPIXELFORMAT pf;
+    D3DVIEWPORT2 vp;
+    HRESULT hr = E_FAIL;
+    ZeroMemory(d, sizeof *d);
+    d->ver = ver;
+    d->bpp = bpp;
+    ZeroMemory(&pf, sizeof pf);
+    pf.dwSize = sizeof pf;
+    pf.dwFlags = DDPF_RGB;
+    pf.dwRGBBitCount = bpp;
+    pf.dwRBitMask = bpp == 16 ? 0xF800 : 0x00FF0000;
+    pf.dwGBitMask = bpp == 16 ? 0x07E0 : 0x0000FF00;
+    pf.dwBBitMask = bpp == 16 ? 0x001F : 0x000000FF;
+    ZeroMemory(&vp, sizeof vp);
+    vp.dwSize = sizeof vp;
+    vp.dwWidth = w;
+    vp.dwHeight = h;
+    vp.dvClipX = -1.0f;
+    vp.dvClipY = 1.0f;
+    vp.dvClipWidth = 2.0f;
+    vp.dvClipHeight = 2.0f;
+    vp.dvMaxZ = 1.0f;
+    if (ver == 7) {
+        if (!(d->rt7 = surface(p_dd7, w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, &pf, &hr)))
+            goto fail;
+        if (FAILED(hr = IDirect3D7_CreateDevice(g_pd3d, &IID_IDirect3DHALDevice, d->rt7, &d->d7))) goto fail;
+    } else {
+        if (!(d->rt4 = l_surface(w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, &pf))) goto fail;
+        if (ver == 3) {
+            if (FAILED(hr = IDirect3D3_CreateDevice(l_d3d3, &IID_IDirect3DHALDevice, d->rt4, &d->d3, NULL))) goto fail;
+            if (FAILED(hr = IDirect3D3_CreateViewport(l_d3d3, &d->vp3, NULL))) goto fail;
+            IDirect3DDevice3_AddViewport(d->d3, d->vp3);
+            IDirect3DViewport3_SetViewport2(d->vp3, &vp);
+            IDirect3DDevice3_SetCurrentViewport(d->d3, d->vp3);
+        } else {
+            if (FAILED(hr = IDirectDrawSurface4_QueryInterface(d->rt4, &IID_IDirectDrawSurface, (LPVOID *)&d->rt1)))
+                goto fail;
+            if (FAILED(hr = IDirect3D2_CreateDevice(l_d3d2, &IID_IDirect3DHALDevice, d->rt1, &d->d2))) goto fail;
+            if (FAILED(hr = IDirect3D2_CreateViewport(l_d3d2, &d->vp2, NULL))) goto fail;
+            IDirect3DDevice2_AddViewport(d->d2, d->vp2);
+            IDirect3DViewport2_SetViewport2(d->vp2, &vp);
+            IDirect3DDevice2_SetCurrentViewport(d->d2, d->vp2);
+        }
+    }
+    return TRUE;
+fail:
+    check(FALSE, "pal %s: the HAL device on a %lu-bit target (%08lx)", p_tag, bpp, hr);
+    p_close(d);
+    return FALSE;
+}
+
+static void p_begin(PDEV *d)
+{
+    if (d->ver == 7) IDirect3DDevice7_BeginScene(d->d7);
+    else if (d->ver == 3) IDirect3DDevice3_BeginScene(d->d3);
+    else IDirect3DDevice2_BeginScene(d->d2);
+    p_state(d);
+}
+
+static void p_end(PDEV *d)
+{
+    if (d->ver == 7) IDirect3DDevice7_EndScene(d->d7);
+    else if (d->ver == 3) IDirect3DDevice3_EndScene(d->d3);
+    else IDirect3DDevice2_EndScene(d->d2);
+}
+
+/* a quad of D3DTLVERTEX, texture coordinates (u0, v0)-(u1, v1) */
+static void p_quad(PDEV *d, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, DWORD c)
+{
+    D3DTLVERTEX v[4];
+    DWORD i;
+    for (i = 0; i < 4; i++) {
+        v[i].sx = (i & 1) ? x1 : x0;
+        v[i].sy = (i & 2) ? y1 : y0;
+        v[i].sz = 0.5f;
+        v[i].rhw = 1.0f;
+        v[i].color = c;
+        v[i].specular = 0;
+        v[i].tu = (i & 1) ? u1 : u0;
+        v[i].tv = (i & 2) ? v1 : v0;
+    }
+    if (d->ver == 7) IDirect3DDevice7_DrawPrimitive(d->d7, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+    else if (d->ver == 3) IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+    else IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, 0);
+}
+
+/* the texture 1:1 at (x, y): w x h pixels, texel centres on pixel centres */
+static void p_draw(PDEV *d, DWORD x, DWORD y, DWORD w, DWORD h)
+{
+    p_quad(d, (float)x - 0.5f, (float)y - 0.5f, (float)(x + w) - 0.5f, (float)(y + h) - 0.5f, 0.0f, 0.0f, 1.0f, 1.0f,
+           0xFFFFFFFF);
+}
+
+static void p_bind(PDEV *d, PTEX *t)
+{
+    if (d->ver == 7) IDirect3DDevice7_SetTexture(d->d7, 0, t ? t->s7 : NULL);
+    else if (d->ver == 3) IDirect3DDevice3_SetTexture(d->d3, 0, t ? t->t2 : NULL);
+    else IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_TEXTUREHANDLE, t ? t->th : 0);
+}
+
+/* the target into p_img (X8R8G8B8) */
+static BOOL p_read(PDEV *d)
+{
+    DDSURFACEDESC2 sd;
+    DWORD x, y;
+    HRESULT hr;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    hr = d->ver == 7 ? IDirectDrawSurface7_Lock(d->rt7, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL)
+                     : IDirectDrawSurface4_Lock(d->rt4, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL);
+    if (FAILED(hr)) return FALSE;
+    for (y = 0; y < PH && y < sd.dwHeight; y++)
+        for (x = 0; x < PW && x < sd.dwWidth; x++) {
+            DWORD p = pixel(&sd, d->bpp, x, y);
+            if (d->bpp == 16) {
+                DWORD r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
+                p = (r << 19 | (r >> 2) << 16) | (g << 10 | (g >> 4) << 8) | (b << 3 | b >> 2);
+            }
+            p_img[y][x] = p & 0xFFFFFF;
+        }
+    if (d->ver == 7) IDirectDrawSurface7_Unlock(d->rt7, NULL);
+    else IDirectDrawSurface4_Unlock(d->rt4, NULL);
+    return TRUE;
+}
+
+/* the farthest channel distance */
+static DWORD p_diff(DWORD a, DWORD b)
+{
+    DWORD k, d = 0;
+    for (k = 0; k < 24; k += 8) {
+        DWORD u = (a >> k) & 0xFF, v = (b >> k) & 0xFF, e = u > v ? u - v : v - u;
+        if (e > d) d = e;
+    }
+    return d;
+}
+
+typedef DWORD (*PWANT)(DWORD x, DWORD y);   /* the colour expected at (x, y) of a rectangle */
+
+/* the rectangle (x0, y0, w, h) of p_img against want(); the bad pixels */
+static DWORD p_judge(PDEV *d, DWORD x0, DWORD y0, DWORD w, DWORD h, PWANT want, DWORD tol, char *where)
+{
+    DWORD x, y, bad = 0, t = tol + (d->bpp == 16 ? 8 : 0);
+    if (where) where[0] = 0;
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            DWORD e = want(x, y), g = p_img[y0 + y][x0 + x];
+            if (p_diff(e, g) > t) {
+                if (!bad && where) wsprintfA(where, " first at %lu,%lu: %06lx, want %06lx", x0 + x, y0 + y, g, e);
+                bad++;
+            }
+        }
+    return bad;
+}
+
+/* the judge and its line */
+static void p_expect(PDEV *d, DWORD x0, DWORD y0, DWORD w, DWORD h, PWANT want, DWORD tol, const char *what)
+{
+    char where[96];
+    DWORD bad = p_judge(d, x0, y0, w, h, want, tol, where);
+    pcheck(bad == 0, "%s: %lu of %lu pixels wrong%s", what, bad, w * h, where);
+}
+
+static LPDIRECTDRAWPALETTE p_palette(PDEV *d, DWORD set, BOOL alpha)
+{
+    PALETTEENTRY pe[256];
+    LPDIRECTDRAWPALETTE p = NULL;
+    DWORD i, caps = DDPCAPS_8BIT | DDPCAPS_ALLOW256 | (alpha ? DDPCAPS_ALPHA : 0);
+    HRESULT hr;
+    for (i = 0; i < 256; i++) pe[i] = pe_of(set, i);
+    hr = d->ver == 7 ? IDirectDraw7_CreatePalette(p_dd7, caps, pe, &p, NULL)
+                     : IDirectDraw4_CreatePalette(l_dd4, caps, pe, &p, NULL);
+    if (FAILED(hr)) {
+        pcheck(FALSE, "CreatePalette (caps %08lx): %08lx", caps, hr);
+        return NULL;
+    }
+    pstep("CreatePalette set %lu caps %08lx: %08lx", set, caps, (DWORD)p);
+    return p;
+}
+
+static void p_entries(LPDIRECTDRAWPALETTE p, DWORD set)
+{
+    PALETTEENTRY pe[256];
+    DWORD i;
+    HRESULT hr;
+    for (i = 0; i < 256; i++) pe[i] = pe_of(set, i);
+    hr = IDirectDrawPalette_SetEntries(p, 0, 0, 256, pe);
+    pstep("SetEntries %08lx: 256 of set %lu: %08lx", (DWORD)p, set, hr);
+    if (FAILED(hr)) pcheck(FALSE, "SetEntries: %08lx", hr);
+}
+
+/* the indices of every level from f (DX7 or DX4 surfaces) */
+static void p_fill_tex(PTEX *t, PIDX f)
+{
+    DDSURFACEDESC2 sd;
+    LPDIRECTDRAWSURFACE7 l7 = t->s7, n7;
+    LPDIRECTDRAWSURFACE4 l4 = t->s4, n4;
+    DDSCAPS2 caps;
+    DWORD l, x, y;
+    HRESULT hr;
+    if (l7) IDirectDrawSurface7_AddRef(l7);
+    if (l4) IDirectDrawSurface4_AddRef(l4);
+    for (l = 0; l < t->levels && (l7 || l4); l++) {
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        hr = l7 ? IDirectDrawSurface7_Lock(l7, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL)
+                : IDirectDrawSurface4_Lock(l4, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL);
+        if (SUCCEEDED(hr)) {
+            for (y = 0; y < sd.dwHeight; y++)
+                for (x = 0; x < sd.dwWidth; x++) ((BYTE *)sd.lpSurface)[y * sd.lPitch + x] = f(l, x, y);
+            if (l7) IDirectDrawSurface7_Unlock(l7, NULL);
+            else IDirectDrawSurface4_Unlock(l4, NULL);
+        } else {
+            pcheck(FALSE, "Lock of level %lu: %08lx", l, hr);
+        }
+        ZeroMemory(&caps, sizeof caps);
+        caps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP;
+        n7 = NULL;
+        n4 = NULL;
+        if (l + 1 < t->levels) {
+            if (l7) IDirectDrawSurface7_GetAttachedSurface(l7, &caps, &n7);
+            else IDirectDrawSurface4_GetAttachedSurface(l4, &caps, &n4);
+        }
+        if (l7) IDirectDrawSurface7_Release(l7);
+        if (l4) IDirectDrawSurface4_Release(l4);
+        l7 = n7;
+        l4 = n4;
+    }
+    if (l7) IDirectDrawSurface7_Release(l7);
+    if (l4) IDirectDrawSurface4_Release(l4);
+}
+
+static void p_free(PTEX *t)
+{
+    if (t->t2) IDirect3DTexture2_Release(t->t2);
+    if (t->s7) IDirectDrawSurface7_Release(t->s7);
+    if (t->s4) IDirectDrawSurface4_Release(t->s4);
+    ZeroMemory(t, sizeof *t);
+}
+
+/* a P8 texture of the device's DirectDraw object: video memory, or
+ * managed (DDSCAPS2_TEXTUREMANAGE); its indices from f, its palette p */
+static BOOL p_tex(PDEV *d, PTEX *t, DWORD w, DWORD h, DWORD levels, BOOL managed, PIDX f, LPDIRECTDRAWPALETTE p)
+{
+    DDSURFACEDESC2 sd;
+    HRESULT hr;
+    ZeroMemory(t, sizeof *t);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT | (levels > 1 ? DDSD_MIPMAPCOUNT : 0);
+    sd.dwWidth = w;
+    sd.dwHeight = h;
+    sd.dwMipMapCount = levels;
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | (managed ? 0 : DDSCAPS_VIDEOMEMORY) |
+                        (levels > 1 ? DDSCAPS_MIPMAP | DDSCAPS_COMPLEX : 0);
+    sd.ddsCaps.dwCaps2 = managed ? DDSCAPS2_TEXTUREMANAGE : 0;
+    sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
+    sd.ddpfPixelFormat.dwFlags = DDPF_RGB | DDPF_PALETTEINDEXED8;
+    sd.ddpfPixelFormat.dwRGBBitCount = 8;
+    t->w = w;
+    t->h = h;
+    t->levels = levels;
+    if (d->ver == 7) hr = IDirectDraw7_CreateSurface(p_dd7, &sd, &t->s7, NULL);
+    else hr = IDirectDraw4_CreateSurface(l_dd4, &sd, &t->s4, NULL);
+    pstep("CreateSurface P8 %lux%lu, %lu levels%s: %08lx", w, h, levels, managed ? ", managed" : "", hr);
+    if (FAILED(hr)) {
+        pcheck(FALSE, "CreateSurface P8 %lux%lu, %lu levels%s: %08lx", w, h, levels, managed ? ", managed" : "", hr);
+        ZeroMemory(t, sizeof *t);
+        return FALSE;
+    }
+    if (d->ver != 7) {
+        if (FAILED(hr = IDirectDrawSurface4_QueryInterface(t->s4, &IID_IDirect3DTexture2, (LPVOID *)&t->t2))) {
+            pcheck(FALSE, "IDirect3DTexture2: %08lx", hr);
+            p_free(t);
+            return FALSE;
+        }
+        if (d->ver == 2 && (FAILED(hr = IDirect3DTexture2_GetHandle(t->t2, d->d2, &t->th)) || !t->th)) {
+            pcheck(FALSE, "GetHandle: %08lx", hr);
+            p_free(t);
+            return FALSE;
+        }
+    }
+    if (f) p_fill_tex(t, f);
+    if (p) {
+        hr = d->ver == 7 ? IDirectDrawSurface7_SetPalette(t->s7, p) : IDirectDrawSurface4_SetPalette(t->s4, p);
+        pstep("SetPalette %08lx on the texture: %08lx", (DWORD)p, hr);
+        if (FAILED(hr)) pcheck(FALSE, "SetPalette: %08lx", hr);
+    }
+    return TRUE;
+}
+
+static HRESULT p_setpal(PDEV *d, PTEX *t, LPDIRECTDRAWPALETTE p)
+{
+    HRESULT hr = d->ver == 7 ? IDirectDrawSurface7_SetPalette(t->s7, p) : IDirectDrawSurface4_SetPalette(t->s4, p);
+    pstep("SetPalette %08lx on the texture: %08lx", (DWORD)p, hr);
+    return hr;
+}
+
+/* the expectations: palette set p_set over the pattern p_pat, at level p_lvl */
+static DWORD p_set;
+static PIDX p_pat;
+static DWORD want_pat(DWORD x, DWORD y) { return rgb_of_set(p_set, p_pat(0, x, y)); }
+static RECT p_lockr;
+static DWORD want_locked(DWORD x, DWORD y)
+{
+    BYTE i = idx_pattern(0, x, y);
+    if ((LONG)x >= p_lockr.left && (LONG)x < p_lockr.right && (LONG)y >= p_lockr.top && (LONG)y < p_lockr.bottom)
+        i = (BYTE)(i + 100);
+    return rgb_of_set(0, i);
+}
+
+static void p_scene_texture(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (p_tex(d, &t, 64, 64, 1, FALSE, idx_pattern, a)) {
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        p_end(d);
+        pstep("drawn, read back");
+        if (p_read(d)) {
+            p_set = 0;
+            p_pat = idx_pattern;
+            p_expect(d, 0, 0, 64, 64, want_pat, 0, "texture: every index its entry");
+        }
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* SetEntries between two draws of one batch: the first quad keeps the old colours */
+static void p_scene_change(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (p_tex(d, &t, 64, 64, 1, FALSE, idx_pattern, a)) {
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        pstep("drawn left; SetEntries next, in the same scene");
+        p_entries(a, 1);
+        p_draw(d, 80, 0, 64, 64);
+        p_end(d);
+        pstep("drawn right, read back");
+        if (p_read(d)) {
+            p_pat = idx_pattern;
+            p_set = 0;
+            p_expect(d, 0, 0, 64, 64, want_pat, 0, "change: the draw before SetEntries, the old entries");
+            p_set = 1;
+            p_expect(d, 80, 0, 64, 64, want_pat, 0, "change: the draw after SetEntries, the new entries");
+        }
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* another palette attached between two draws */
+static void p_scene_setpalette(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a, b;
+    PTEX t;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (!(b = p_palette(d, 2, FALSE))) {
+        IDirectDrawPalette_Release(a);
+        return;
+    }
+    if (p_tex(d, &t, 64, 64, 1, FALSE, idx_pattern, a)) {
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        pstep("drawn left; SetPalette(B) next, in the same scene");
+        p_setpal(d, &t, b);
+        p_draw(d, 80, 0, 64, 64);
+        p_end(d);
+        if (p_read(d)) {
+            p_pat = idx_pattern;
+            p_set = 0;
+            p_expect(d, 0, 0, 64, 64, want_pat, 0, "setpalette: the draw before, palette A");
+            p_set = 2;
+            p_expect(d, 80, 0, 64, 64, want_pat, 0, "setpalette: the draw after SetPalette, palette B");
+        }
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+    IDirectDrawPalette_Release(b);
+}
+
+/* 32 textures of 8x8 on one palette: drawn, the palette changed, drawn */
+static void p_scene_shared(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    static PTEX t[32];
+    DWORD i, k, n = 0, bad[2] = { 0, 0 };
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    for (i = 0; i < 32; i++)
+        if (p_tex(d, &t[i], 8, 8, 1, FALSE, idx_pattern, a)) n++;
+    if (n == 32) {
+        for (k = 0; k < 2; k++) {
+            if (k) p_entries(a, 3);
+            p_fill(d, 0x101010);
+            p_begin(d);
+            for (i = 0; i < 32; i++) {
+                p_bind(d, &t[i]);
+                p_draw(d, (i % 16) * 10, (i / 16) * 10, 8, 8);
+            }
+            p_end(d);
+            if (!p_read(d)) continue;
+            p_pat = idx_pattern;
+            p_set = k ? 3 : 0;
+            for (i = 0; i < 32; i++) bad[k] += p_judge(d, (i % 16) * 10, (i / 16) * 10, 8, 8, want_pat, 0, NULL);
+        }
+        pcheck(bad[0] == 0, "shared: 32 textures on one palette: %lu pixels wrong", bad[0]);
+        pcheck(bad[1] == 0, "shared: the palette changed, all 32 drawn again: %lu pixels wrong", bad[1]);
+    }
+    p_bind(d, NULL);
+    for (i = 0; i < 32; i++) p_free(&t[i]);
+    IDirectDrawPalette_Release(a);
+}
+
+/* indices changed through a Lock of a sub-rectangle */
+static void p_scene_lock(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    DDSURFACEDESC2 sd;
+    DWORD x, y;
+    HRESULT hr;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (p_tex(d, &t, 64, 64, 1, FALSE, idx_pattern, a)) {
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        p_end(d);
+        p_read(d);
+        SetRect(&p_lockr, 16, 8, 40, 24);
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        hr = d->ver == 7 ? IDirectDrawSurface7_Lock(t.s7, &p_lockr, &sd, DDLOCK_WAIT, NULL)
+                         : IDirectDrawSurface4_Lock(t.s4, &p_lockr, &sd, DDLOCK_WAIT, NULL);
+        pstep("Lock of 16,8-40,24: %08lx", hr);
+        if (SUCCEEDED(hr)) {
+            for (y = 0; y < 16; y++)
+                for (x = 0; x < 24; x++)
+                    ((BYTE *)sd.lpSurface)[y * sd.lPitch + x] = (BYTE)(idx_pattern(0, 16 + x, 8 + y) + 100);
+            if (d->ver == 7) IDirectDrawSurface7_Unlock(t.s7, &p_lockr);
+            else IDirectDrawSurface4_Unlock(t.s4, &p_lockr);
+        }
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        p_end(d);
+        if (SUCCEEDED(hr) && p_read(d)) p_expect(d, 0, 0, 64, 64, want_locked, 0, "lock: a sub-rectangle's new indices");
+        else pcheck(FALSE, "lock: Lock of a sub-rectangle %08lx", hr);
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* indices from a system-memory surface (Blt) and from another P8 texture (2D Blt) */
+static void p_scene_blt(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t, u;
+    DDSURFACEDESC2 sd;
+    LPDIRECTDRAWSURFACE7 m7 = NULL;
+    LPDIRECTDRAWSURFACE4 m4 = NULL;
+    DWORD x, y;
+    HRESULT hr = E_FAIL;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (!p_tex(d, &t, 64, 64, 1, FALSE, idx_pattern, a)) {
+        IDirectDrawPalette_Release(a);
+        return;
+    }
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT;
+    sd.dwWidth = 64;
+    sd.dwHeight = 64;
+    sd.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
+    sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
+    sd.ddpfPixelFormat.dwFlags = DDPF_RGB | DDPF_PALETTEINDEXED8;
+    sd.ddpfPixelFormat.dwRGBBitCount = 8;
+    if (d->ver == 7) hr = IDirectDraw7_CreateSurface(p_dd7, &sd, &m7, NULL);
+    else hr = IDirectDraw4_CreateSurface(l_dd4, &sd, &m4, NULL);
+    if (SUCCEEDED(hr)) {
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        hr = m7 ? IDirectDrawSurface7_Lock(m7, NULL, &sd, DDLOCK_WAIT, NULL)
+                : IDirectDrawSurface4_Lock(m4, NULL, &sd, DDLOCK_WAIT, NULL);
+        if (SUCCEEDED(hr)) {
+            for (y = 0; y < 64; y++)
+                for (x = 0; x < 64; x++) ((BYTE *)sd.lpSurface)[y * sd.lPitch + x] = idx_pattern2(0, x, y);
+            if (m7) IDirectDrawSurface7_Unlock(m7, NULL);
+            else IDirectDrawSurface4_Unlock(m4, NULL);
+        }
+        hr = m7 ? IDirectDrawSurface7_Blt(t.s7, NULL, m7, NULL, DDBLT_WAIT, NULL)
+                : IDirectDrawSurface4_Blt(t.s4, NULL, m4, NULL, DDBLT_WAIT, NULL);
+        pstep("Blt system memory -> texture: %08lx", hr);
+    }
+    pcheck(SUCCEEDED(hr), "blt: system-memory P8 surface onto the texture (%08lx)", hr);
+    p_fill(d, 0x101010);
+    p_begin(d);
+    p_bind(d, &t);
+    p_draw(d, 0, 0, 64, 64);
+    p_end(d);
+    if (SUCCEEDED(hr) && p_read(d)) {
+        p_set = 0;
+        p_pat = idx_pattern2;
+        p_expect(d, 0, 0, 64, 64, want_pat, 0, "blt: the system-memory surface's indices");
+    }
+    if (p_tex(d, &u, 64, 64, 1, FALSE, idx_pattern3, NULL)) {
+        hr = d->ver == 7 ? IDirectDrawSurface7_Blt(t.s7, NULL, u.s7, NULL, DDBLT_WAIT, NULL)
+                         : IDirectDrawSurface4_Blt(t.s4, NULL, u.s4, NULL, DDBLT_WAIT, NULL);
+        pstep("Blt P8 texture -> P8 texture: %08lx", hr);
+        pcheck(SUCCEEDED(hr), "blt: one P8 texture onto another (%08lx)", hr);
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        p_end(d);
+        if (SUCCEEDED(hr) && p_read(d)) {
+            p_set = 0;
+            p_pat = idx_pattern3;
+            p_expect(d, 0, 0, 64, 64, want_pat, 0, "blt: the other texture's indices");
+        }
+        p_free(&u);
+    }
+    if (m7) IDirectDrawSurface7_Release(m7);
+    if (m4) IDirectDrawSurface4_Release(m4);
+    p_bind(d, NULL);
+    p_free(&t);
+    IDirectDrawPalette_Release(a);
+}
+
+/* a 64x64 chain of 7 levels, one index each, every level drawn at its size */
+static DWORD p_lvl;
+static DWORD want_level(DWORD x, DWORD y) { (void)x; (void)y; return rgb_of_set(p_set, idx_levels(p_lvl, 0, 0)); }
+static const DWORD lvl_x[7] = { 0, 68, 104, 124, 136, 144, 150 };
+static void p_scene_mip(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    DWORD k, l, bad;
+    char what[96], where[96];
+    LPDIRECTDRAWSURFACE7 l1 = NULL;
+    DDSCAPS2 caps;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (p_tex(d, &t, 64, 64, 7, FALSE, idx_levels, a)) {
+        if (d->ver == 7) {          /* a sublevel takes no palette: every level uses the top's */
+            ZeroMemory(&caps, sizeof caps);
+            caps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP;
+            if (SUCCEEDED(IDirectDrawSurface7_GetAttachedSurface(t.s7, &caps, &l1))) {
+                HRESULT hr = IDirectDrawSurface7_SetPalette(l1, a);
+                pstep("SetPalette on level 1: %08lx", hr);
+                pcheck(hr == DDERR_NOTONMIPMAPSUBLEVEL, "mip: SetPalette on a sublevel refused (%08lx)", hr);
+                IDirectDrawSurface7_Release(l1);
+            }
+        }
+        for (k = 0; k < 2; k++) {
+            if (k) p_entries(a, 1);
+            p_fill(d, 0x101010);
+            p_begin(d);
+            p_filter(d, FALSE, TRUE);
+            p_bind(d, &t);
+            for (l = 0; l < 7; l++) p_draw(d, lvl_x[l], 0, 64 >> l, 64 >> l);
+            p_end(d);
+            if (!p_read(d)) continue;
+            p_set = k;
+            for (l = 0; l < 7; l++) {
+                p_lvl = l;
+                bad = p_judge(d, lvl_x[l], 0, 64 >> l, 64 >> l, want_level, 0, where);
+                wsprintfA(what, "mip: level %lu drawn at its size%s: %lu pixels wrong%s", l,
+                          k ? " after the palette changed" : "", bad, where);
+                pcheck(bad == 0, "%s", what);
+            }
+        }
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* LINEAR between two texels of black and white entries (indices 7 and 250) */
+static DWORD want_ramp(DWORD x, DWORD y)
+{
+    /* u at the pixel centre (x + 0.5) / 64 of 2 texels, clamped */
+    float t = ((float)x + 0.5f) / 32.0f - 0.5f;
+    DWORD v;
+    (void)y;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    v = (DWORD)(t * 255.0f + 0.5f);
+    return v << 16 | v << 8 | v;
+}
+static BYTE idx_two(DWORD l, DWORD x, DWORD y) { (void)l; (void)y; return x ? 250 : 7; }
+static void p_scene_filter(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    PALETTEENTRY e[2];
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    e[0].peRed = e[0].peGreen = e[0].peBlue = 0;
+    e[1].peRed = e[1].peGreen = e[1].peBlue = 255;
+    e[0].peFlags = e[1].peFlags = 0;
+    IDirectDrawPalette_SetEntries(a, 0, 7, 1, &e[0]);
+    IDirectDrawPalette_SetEntries(a, 0, 250, 1, &e[1]);
+    if (p_tex(d, &t, 2, 1, 1, FALSE, idx_two, a)) {
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_filter(d, TRUE, FALSE);
+        p_bind(d, &t);
+        p_quad(d, -0.5f, -0.5f, 63.5f, 7.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+        p_end(d);
+        if (p_read(d)) p_expect(d, 0, 0, 64, 8, want_ramp, 4, "filter: LINEAR between two entries, the entries' ramp");
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* COLORKEYENABLE with key index 37: its texels are not drawn */
+static DWORD want_keyed(DWORD x, DWORD y)
+{
+    BYTE i = idx_pattern(0, x, y);
+    return i == 37 ? 0x204060 : rgb_of_set(0, i);
+}
+static void p_scene_ckey(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    DDCOLORKEY ck;
+    PALETTEENTRY dup;
+    HRESULT hr;
+    DWORD x, y, n = 0;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (p_tex(d, &t, 64, 64, 1, FALSE, idx_pattern, a)) {
+        ck.dwColorSpaceLowValue = ck.dwColorSpaceHighValue = 37;
+        hr = d->ver == 7 ? IDirectDrawSurface7_SetColorKey(t.s7, DDCKEY_SRCBLT, &ck)
+                         : IDirectDrawSurface4_SetColorKey(t.s4, DDCKEY_SRCBLT, &ck);
+        pstep("SetColorKey index 37: %08lx", hr);
+        p_fill(d, 0x204060);
+        p_begin(d);
+        p_rs(d, D3DRENDERSTATE_COLORKEYENABLE, TRUE);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        p_end(d);
+        if (p_read(d)) p_expect(d, 0, 0, 64, 64, want_keyed, 0, "ckey: the texels of key index 37 not drawn");
+        /* entry 200 made the colour of entry 37: discarded as well (a NOTE) */
+        dup = pe_of(0, 37);
+        IDirectDrawPalette_SetEntries(a, 0, 200, 1, &dup);
+        p_fill(d, 0x204060);
+        p_begin(d);
+        p_rs(d, D3DRENDERSTATE_COLORKEYENABLE, TRUE);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        p_end(d);
+        if (p_read(d)) {
+            for (y = 0; y < 64; y++)
+                for (x = 0; x < 64; x++)
+                    if (idx_pattern(0, x, y) == 200 && p_img[y][x] == 0x204060) n++;
+            say("NOTE pal %s: ckey: index 200 with the key index's colour: %lu of its texels not drawn either", p_tag, n);
+        }
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* a DDPCAPS_ALPHA palette (alphas 0, 0x80, 0xff in peFlags) blended over
+ * 0x204060; the same entries without DDPCAPS_ALPHA draw opaque. Before DX7
+ * once more under TEXTUREMAPBLEND MODULATE, whose alpha is the texture's
+ * when the texture has one: an alpha palette counts, although the P8
+ * format names no alpha (Final Fantasy VIII's backgrounds) */
+static BYTE idx_three(DWORD l, DWORD x, DWORD y) { (void)l; (void)y; return (BYTE)(x / 16 < 3 ? x / 16 : 2); }
+static BOOL p_alpha_on;
+static DWORD want_alpha(DWORD x, DWORD y)
+{
+    static const DWORD al[3] = { 0, 0x80, 0xFF };
+    DWORD i = x / 16 < 3 ? x / 16 : 2, c = rgb_of_set(0, i), a = p_alpha_on ? al[i] : 255, k, r = 0;
+    (void)y;
+    for (k = 0; k < 24; k += 8) {
+        DWORD s = (c >> k) & 0xFF, b = (0x204060 >> k) & 0xFF;
+        r |= ((s * a + b * (255 - a) + 127) / 255) << k;
+    }
+    return r;
+}
+static void p_scene_alpha(PDEV *d)
+{
+    PALETTEENTRY pe[256];
+    LPDIRECTDRAWPALETTE p;
+    PTEX t;
+    DWORD i, k, m;
+    HRESULT hr;
+    for (k = 0; k < 2; k++) {
+        for (i = 0; i < 256; i++) pe[i] = pe_of(0, i);
+        pe[0].peFlags = 0;
+        pe[1].peFlags = 0x80;
+        pe[2].peFlags = 0xFF;
+        p = NULL;
+        hr = d->ver == 7 ? IDirectDraw7_CreatePalette(p_dd7, DDPCAPS_8BIT | DDPCAPS_ALLOW256 | (k ? 0 : DDPCAPS_ALPHA),
+                                                       pe, &p, NULL)
+                         : IDirectDraw4_CreatePalette(l_dd4, DDPCAPS_8BIT | DDPCAPS_ALLOW256 | (k ? 0 : DDPCAPS_ALPHA),
+                                                       pe, &p, NULL);
+        pstep("CreatePalette%s: %08lx", k ? "" : " DDPCAPS_ALPHA", hr);
+        if (FAILED(hr)) {
+            pcheck(FALSE, "alpha: CreatePalette%s (%08lx)", k ? "" : " DDPCAPS_ALPHA", hr);
+            continue;
+        }
+        /* 64 wide: DX5's GetHandle refuses a width that is not a power
+         * of two (D3DERR_TEXTURE_BADSIZE); columns 48-63 repeat the third */
+        if (p_tex(d, &t, 64, 8, 1, FALSE, idx_three, p)) {
+          for (m = 0; m < (d->ver < 7 ? 2u : 1u); m++) {
+            p_fill(d, 0x204060);
+            p_begin(d);
+            if (m) p_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_MODULATE);
+            p_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+            p_rs(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_SRCALPHA);
+            p_rs(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_INVSRCALPHA);
+            p_bind(d, &t);
+            p_draw(d, 0, 0, 64, 8);
+            p_end(d);
+            p_alpha_on = !k;
+            if (p_read(d))
+                p_expect(d, 0, 0, 64, 8, want_alpha, 1,
+                         k ? m ? "alpha: the same entries without DDPCAPS_ALPHA under MODULATE, opaque"
+                               : "alpha: the same entries without DDPCAPS_ALPHA, opaque"
+                           : m ? "alpha: a DDPCAPS_ALPHA palette under MODULATE, alphas 0, 0x80, 0xff blended"
+                               : "alpha: a DDPCAPS_ALPHA palette, alphas 0, 0x80, 0xff blended");
+            p_bind(d, NULL);
+            p_state(d);
+          }
+            p_free(&t);
+        }
+        IDirectDrawPalette_Release(p);
+    }
+}
+
+/* a managed P8 texture, then a palette change */
+static void p_scene_managed(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    DWORD k;
+    if (d->ver == 2) {                  /* texture management came with DX6 (DDSCAPS2_TEXTUREMANAGE) */
+        say("info: pal %s: managed: no managed textures on the DX5 interface", p_tag);
+        return;
+    }
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (p_tex(d, &t, 64, 64, 1, TRUE, idx_pattern, a)) {
+        for (k = 0; k < 2; k++) {
+            if (k) p_entries(a, 1);
+            p_fill(d, 0x101010);
+            p_begin(d);
+            p_bind(d, &t);
+            p_draw(d, 0, 0, 64, 64);
+            p_end(d);
+            p_set = k;
+            p_pat = idx_pattern;
+            if (p_read(d)) p_expect(d, 0, 0, 64, 64, want_pat, 0, k ? "managed: after the palette changed" : "managed");
+        }
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* the format list ends with P8; ALPHAPALETTE in the device's caps */
+static DWORD p_nfmt, p_p8_at;
+static HRESULT WINAPI p_enum4(LPDDPIXELFORMAT f, LPVOID ctx)
+{
+    (void)ctx;
+    p_nfmt++;
+    if ((f->dwFlags & DDPF_PALETTEINDEXED8) && f->dwRGBBitCount == 8) p_p8_at = p_nfmt;
+    return D3DENUMRET_OK;
+}
+static HRESULT WINAPI p_enum2(LPDDSURFACEDESC s, LPVOID ctx)
+{
+    return p_enum4(&s->ddpfPixelFormat, ctx);
+}
+static void p_scene_caps(PDEV *d)
+{
+    DWORD tc = 0;
+    p_nfmt = p_p8_at = 0;
+    if (d->ver == 7) {
+        D3DDEVICEDESC7 dd;
+        IDirect3DDevice7_EnumTextureFormats(d->d7, p_enum4, NULL);
+        if (SUCCEEDED(IDirect3DDevice7_GetCaps(d->d7, &dd))) tc = dd.dpcTriCaps.dwTextureCaps;
+    } else if (d->ver == 3) {
+        D3DDEVICEDESC hw, sw;
+        IDirect3DDevice3_EnumTextureFormats(d->d3, p_enum4, NULL);
+        ZeroMemory(&hw, sizeof hw);
+        ZeroMemory(&sw, sizeof sw);
+        hw.dwSize = sw.dwSize = sizeof hw;
+        if (SUCCEEDED(IDirect3DDevice3_GetCaps(d->d3, &hw, &sw))) tc = hw.dpcTriCaps.dwTextureCaps;
+    } else {
+        D3DDEVICEDESC hw, sw;
+        IDirect3DDevice2_EnumTextureFormats(d->d2, p_enum2, NULL);
+        ZeroMemory(&hw, sizeof hw);
+        ZeroMemory(&sw, sizeof sw);
+        hw.dwSize = sw.dwSize = sizeof hw;
+        if (SUCCEEDED(IDirect3DDevice2_GetCaps(d->d2, &hw, &sw))) tc = hw.dpcTriCaps.dwTextureCaps;
+    }
+    pcheck(p_p8_at && p_p8_at == p_nfmt, "caps: P8 in the texture formats at %lu of %lu (the last)", p_p8_at, p_nfmt);
+    pcheck((tc & D3DPTEXTURECAPS_ALPHAPALETTE) != 0, "caps: D3DPTEXTURECAPS_ALPHAPALETTE (texture caps %08lx)", tc);
+}
+
+static void p_scenes(int ver, DWORD bpp)
+{
+    PDEV d;
+    wsprintfA(p_tag, "DX%d %lu", ver == 7 ? 7 : ver == 3 ? 6 : 5, bpp);
+    if (!p_open(&d, ver, bpp, PW, PH)) return;
+    if (bpp == 32) p_scene_caps(&d);
+    p_scene_texture(&d);
+    p_scene_change(&d);
+    p_scene_setpalette(&d);
+    p_scene_shared(&d);
+    p_scene_lock(&d);
+    p_scene_blt(&d);
+    p_scene_mip(&d);
+    p_scene_filter(&d);
+    p_scene_ckey(&d);
+    p_scene_alpha(&d);
+    p_scene_managed(&d);
+    p_close(&d);
+}
+
+/* Palette animation (plan section 6): 64 textures of 256x256 on one
+ * palette, the same 16 drawn each frame (a million texels), 300 frames
+ * with the palette changed every frame against 300 without, a device of
+ * its own each (the HAL logs the conversions per context at its end),
+ * twice. A frame ends with a Lock of one row of the target. */
+static double p_ms(LARGE_INTEGER a, LARGE_INTEGER b, LARGE_INTEGER f)
+{
+    return (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart;
+}
+static BYTE idx_anim(DWORD l, DWORD x, DWORD y) { (void)l; return (BYTE)(x + y); }
+static void palanim_tests(void)
+{
+    static PTEX t[64];
+    LPDIRECTDRAWPALETTE a = NULL;
+    PALETTEENTRY pe[256];
+    PDEV d;
+    LARGE_INTEGER f, t0, t1;
+    DDSURFACEDESC2 sd;
+    RECT row;
+    DWORD run, k, fr, i, n = 0;
+    double ms[2][2];
+    lstrcpyA(p_tag, "DX7 32");
+    QueryPerformanceFrequency(&f);
+    SetRect(&row, 0, 0, 64, 1);
+    for (run = 0; run < 2; run++)
+        for (k = 0; k < 2; k++) {
+            if (!p_open(&d, 7, 32, 256, 256)) return;
+            if (!a && !(a = p_palette(&d, 0, FALSE))) { p_close(&d); return; }
+            if (!n)
+                for (i = 0; i < 64; i++)
+                    if (p_tex(&d, &t[i], 256, 256, 1, FALSE, idx_anim, a)) n++;
+            if (n != 64) {
+                check(FALSE, "palanim: 64 textures of 256x256 (%lu made)", n);
+                p_close(&d);
+                goto out;
+            }
+            say("palanim run %lu: %s: device %lu", run + 1, k ? "the palette changed every frame" : "the palette unchanged",
+                run * 2 + k + 1);
+            for (fr = 0; fr < 301; fr++) {
+                if (fr == 1) QueryPerformanceCounter(&t0);     /* the first frame makes the copies */
+                if (k) {
+                    for (i = 0; i < 256; i++) pe[i] = pe_of(0, (i + fr) & 255);
+                    IDirectDrawPalette_SetEntries(a, 0, 0, 256, pe);
+                }
+                p_begin(&d);
+                for (i = 0; i < 16; i++) {
+                    p_bind(&d, &t[i]);
+                    p_quad(&d, (float)(i % 4) * 64.0f, (float)(i / 4) * 64.0f, (float)(i % 4) * 64.0f + 64.0f,
+                           (float)(i / 4) * 64.0f + 64.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+                }
+                p_end(&d);
+                ZeroMemory(&sd, sizeof sd);
+                sd.dwSize = sizeof sd;
+                if (SUCCEEDED(IDirectDrawSurface7_Lock(d.rt7, &row, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL)))
+                    IDirectDrawSurface7_Unlock(d.rt7, &row);
+            }
+            QueryPerformanceCounter(&t1);
+            ms[run][k] = p_ms(t0, t1, f) / 300.0;
+            p_bind(&d, NULL);
+            p_close(&d);
+        }
+    for (run = 0; run < 2; run++) {
+        double diff = ms[run][1] - ms[run][0];
+        say("info: palanim run %lu: %ld.%03ld ms a frame unchanged, %ld.%03ld ms with the palette changed every frame: "
+            "%ld.%03ld ms more for 16 textures of 256x256 (bound 4 ms)", run + 1, (long)ms[run][0],
+            (long)(ms[run][0] * 1000.0) % 1000, (long)ms[run][1], (long)(ms[run][1] * 1000.0) % 1000,
+            (long)diff, (long)((diff < 0 ? -diff : diff) * 1000.0) % 1000);
+        check(diff <= 4.0, "palanim run %lu: a palette change costs at most 4 ms a frame", run + 1);
+    }
+out:
+    for (i = 0; i < 64; i++) p_free(&t[i]);
+    if (a) IDirectDrawPalette_Release(a);
+}
+
+static void pal_tests(HMODULE ddraw, LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, BOOL anim)
+{
+    DDCREATE create = (DDCREATE)GetProcAddress(ddraw, "DirectDrawCreate");
+    LPDIRECTDRAW dd1 = NULL;
+    p_dd7 = dd;
+    g_pd3d = d3d;
+    if (anim) {
+        say("palanim (palette animation: 64 textures of 256x256 on one palette, 16 drawn a frame)");
+        palanim_tests();
+        return;
+    }
+    say("%s (8-bit paletted textures through IDirect3DDevice7, IDirect3DDevice3 and IDirect3DDevice2)",
+        p_probe ? "palprobe" : "pal");
+    p_scenes(7, 32);
+    p_scenes(7, 16);
+    if (!create || FAILED(create(NULL, &dd1, NULL))) {
+        check(FALSE, "pal: DirectDrawCreate");
+        return;
+    }
+    IDirectDraw_SetCooperativeLevel(dd1, NULL, DDSCL_NORMAL);
+    if (FAILED(IDirectDraw_QueryInterface(dd1, &IID_IDirectDraw4, (LPVOID *)&l_dd4))) l_dd4 = NULL;
+    if (l_dd4 && FAILED(IDirectDraw4_QueryInterface(l_dd4, &IID_IDirect3D3, (LPVOID *)&l_d3d3))) l_d3d3 = NULL;
+    if (FAILED(IDirectDraw_QueryInterface(dd1, &IID_IDirect3D2, (LPVOID *)&l_d3d2))) l_d3d2 = NULL;
+    if (l_d3d3) {
+        p_scenes(3, 32);
+        p_scenes(3, 16);
+    } else check(FALSE, "pal: no IDirect3D3");
+    if (l_d3d2 && l_dd4) {
+        p_scenes(2, 32);
+        p_scenes(2, 16);
+    } else check(FALSE, "pal: no IDirect3D2");
+    if (l_d3d2) IDirect3D2_Release(l_d3d2);
+    if (l_d3d3) IDirect3D3_Release(l_d3d3);
+    if (l_dd4) IDirectDraw4_Release(l_dd4);
+    l_d3d2 = NULL;
+    l_d3d3 = NULL;
+    l_dd4 = NULL;
+    IDirectDraw_Release(dd1);
+}
+
 void __stdcall start(void)
 {
     HMODULE ddraw = LoadLibraryA("ddraw.dll");
@@ -6804,6 +7921,22 @@ void __stdcall start(void)
     }
     if (lstrlenA(GetCommandLineA()) >= 6 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "zundef") == 0) {
         zundef_tests(dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 7 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 7, "palanim") == 0) {
+        pal_tests(ddraw, dd, d3d, TRUE);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 8 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 8, "palprobe") == 0) {
+        p_probe = TRUE;
+        pal_tests(ddraw, dd, d3d, FALSE);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 4 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, " pal") == 0) {
+        pal_tests(ddraw, dd, d3d, FALSE);
         IDirect3D7_Release(d3d);
         goto done;
     }

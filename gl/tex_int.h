@@ -206,4 +206,21 @@ static __inline void gl_tex_genmip_wrote(struct gl_texobj *t, u32 fc, u32 l)
  * and the largest level it keeps (1024 texels) */
 extern u32 gl_genmip_path, gl_genmip_fp_min, gl_genmip_keep_max;
 
+/* GL_EXT_paletted_texture's images (pal.c; docs/plans/paletted.md 3.3):
+ * is `internal` one of GL_COLOR_INDEX1..16_EXT; the data an index level
+ * takes (GL_COLOR_INDEX of an integer type: 1, or 0 with the error, G4);
+ * a level defined with an index format gets its index buffer (0, or 1
+ * with GL_OUT_OF_MEMORY); the indices of a rectangle stored from the
+ * client's image (the arguments of tex.c's upload) and converted when the
+ * chain is current with the table in force (0, or 1 with the error);
+ * glGetTexImage of an index level (G7) */
+int gl_pal_is_index(GLint internal);
+int gl_pal_data_ok(struct gl_context *c, GLenum format, GLenum type);
+void gl_pal_image_free(struct gl_tex_image *im);
+int gl_pal_level(struct gl_context *c, struct gl_texobj *t, struct gl_tex_image *im, u32 level);
+int gl_pal_store(struct gl_context *c, struct gl_texobj *t, u32 fc, u32 l, u32 x, u32 y, u32 z, u32 w, u32 h, u32 d,
+                 GLenum type, const GLvoid *pixels, u32 iw, u32 ih, u32 sx, u32 sy, u32 sz, u32 three);
+int gl_pal_get_rows(struct gl_context *c, struct gl_texobj *t, const struct gl_tex_image *im, GLenum format,
+                    GLenum type, GLvoid *pixels, u32 three);
+
 #endif /* NV50_GL_TEX_INT_H */

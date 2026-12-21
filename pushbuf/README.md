@@ -21,6 +21,7 @@ submission work on the card is in `docs/architecture.md` section 3 and
 | `nv50_classes.h` | object classes, RAMHT handles and the composite method values the shared code emits. Subchannels are api.h's `NV50_SUBCH_*` |
 | `g3d.h`, `g3d.c` | NV84_3D (class 0x8297) sequences shared by the Direct3D HAL, the OpenGL driver and the shader runner: init and constant buffers (`g3d_cb_update` sends only what changed), render targets and Z with their multisample modes, clears, shader programs, `g3d_ms_ctrl` (`MULTISAMPLE_CTRL`'s alpha to coverage and alpha to one), texture binding |
 | `g3d_tex.h`, `g3d_tex.c` | textures: the block-linear layout of a 2D, cube or 3D mip chain (a 3D level's slices: `g3d_tex_level3d`, `g3d_tex_zslice`), the texture formats (`G3D_TF_*`, the block formats DXT1, DXT1_RGB, DXT3, DXT5 among them, `G3D_TF_DXT1_RGB` OpenGL's RGB DXT1 with alpha one, Mesa's row, `G3D_TF_Z32F` OpenGL 1.4's depth textures, 32-bit floats in kind 0x70 through Mesa's L32_FLOAT TIC, not the ZF32 TIC that `G3D_TIC0_Z32F` gives a Z buffer), TIC entries (texture headers) and TSC entries (samplers, `g3d_sampler.compare`, GL's function number, is the depth compare), from descriptions that name no API |
+| `g3d_pal.h`, `g3d_pal.c` | 8-bit paletted textures: a palette as 256 words in the byte order of the copy the card samples (`G3D_TF_BGRA8` for Direct3D, `G3D_TF_RGBA8` for OpenGL), an index beyond a table's width reading its low bits, DirectDraw's `PALETTEENTRY`s with or without alpha, and rows of indices looked up in it (`docs/plans/paletted.md` 3.1) |
 | `tests/` | unit tests (below) |
 
 ## Rules
@@ -56,4 +57,5 @@ submission work on the card is in `docs/architecture.md` section 3 and
 | `test_pb.c` | method header encoding and the IB entry layout against a fake channel |
 | `test_pb_nv50.c` | the 2D emitters' word counts and method order, the block-linear surfaces' words (one layer, a 3D level's slice). The M2MF band copy's offsets |
 | `test_g3d_cb.c`, `test_g3d_cb_update.c` | the constant-buffer sequences: buffers defined and bound once, an upload is CB_ADDR plus one non-incrementing CB_DATA. The difference upload against a model of the four buffers over random sequences |
+| `test_g3d_pal.c` | the converter: both byte orders, tables of every width with every index, DirectDraw ranges with and without alpha, rows of 1 to 4096 indices at every alignment and nothing written past them |
 | `test_g3d_tex.c` | the texture layouts (2D and cube chains, 3D chains with their slice offsets), TIC and TSC entries (the depth compare's eight functions among them) against Mesa's nv50 driver restated in its own structure, and GL's filter and wrap parameters |

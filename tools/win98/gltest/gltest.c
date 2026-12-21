@@ -134,8 +134,9 @@
  *            multisample, compression) and the EXT and ARB names of 1.4's
  *            (blend colour, equation, separate, fog coordinate, multiple
  *            draws, point parameters, secondary colour, window position)
- *            only by their extension's name, a GL 1.1 name NULL or
- *            OPENGL32.DLL's own export
+ *            and GL_EXT_paletted_texture's five only by their extension's
+ *            name, a GL 1.1 name NULL or OPENGL32.DLL's own export;
+ *            GL_EXTENSIONS at most 999 bytes (gl/design.md 7)
  *   crash    process death (step G4's check of CHAN_OWN and BO_OWN on the
  *            real path): a child process makes a context, draws and
  *            kills itself inside the frame (TerminateProcess: no DLL
@@ -1574,6 +1575,9 @@ static void getproc(void)
                                             "glCompressedTexImage1DARB", "glCompressedTexSubImage3DARB",
                                             "glCompressedTexSubImage2DARB", "glCompressedTexSubImage1DARB",
                                             "glGetCompressedTexImageARB" };
+    /* GL_EXT_paletted_texture's five, glColorSubTableEXT among them (docs/plans/paletted.md G1) */
+    static const char *const ext_pal[] = { "glColorTableEXT", "glColorSubTableEXT", "glGetColorTableEXT",
+                                           "glGetColorTableParameterivEXT", "glGetColorTableParameterfvEXT" };
     static const char *const v11[] = { "glBegin", "glTexImage2D", "glBindTexture", "glDrawElements" };
     struct win x;
     const char *ver, *ext;
@@ -1619,6 +1623,12 @@ static void getproc(void)
                   "GL_EXT_secondary_color");
     getproc_names(arb_wpos, sizeof arb_wpos / sizeof arb_wpos[0], has_word(ext, "GL_ARB_window_pos"),
                   "GL_ARB_window_pos");
+    getproc_names(ext_pal, sizeof ext_pal / sizeof ext_pal[0], has_word(ext, "GL_EXT_paletted_texture"),
+                  "GL_EXT_paletted_texture");
+    /* the shared palette is the paletted textures' companion; the string within the Unreal engine's 999 bytes */
+    check(!has_word(ext, "GL_EXT_shared_texture_palette") || has_word(ext, "GL_EXT_paletted_texture"),
+          "getproc: GL_EXT_shared_texture_palette with GL_EXT_paletted_texture");
+    check(lstrlenA(ext) <= 999, "getproc: GL_EXTENSIONS %d bytes (at most 999)", lstrlenA(ext));
     for (i = 0; i < (int)(sizeof v11 / sizeof v11[0]); i++) {
         PROC f = p_wglGetProcAddress(v11[i]), d = GetProcAddress(ogl, v11[i]);
         check(f == NULL || f == d, "getproc: %s: %08lx (NULL or OPENGL32.DLL's %08lx)", v11[i], (DWORD)f, (DWORD)d);

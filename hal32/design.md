@@ -534,6 +534,13 @@ default.
   The test switch `GpuBudgetMB` (DWORD in `HKLM\Software\W98NV50\nv50`,
   read at DriverInit and at every ContextCreate) caps the copies' budget
   at that many MB (`d3d8test textures` sets it to 48 and removes it).
+- **P8 textures live in system memory**: a texture surface with
+  `DDPF_PALETTEINDEXED8` gets a `NV50_BO_DOMAIN_SYSMEM` BO (`CPU_MAP`,
+  `CONTIG`), its mapping the surface's `fpVidMem`, outside `vid_used`
+  like the Z twin (section 14). Lock hands out cached memory and the
+  conversion reads it at memory speed (section 18). Without system
+  memory from the core the surface goes to VRAM, logged four times
+  (`CreateSurface ... P8 texture: no system memory ...`).
 
 ## 6. The DirectDraw channel and Blt
 
@@ -735,7 +742,8 @@ The HAL has no palette callbacks. The 9x runtime sets the primary's
 palette through DDRAW16 and the display driver's SetPalette whatever the
 HAL offers (`docs/ddi/runtime.md` section 2). The speed is made in
 nv50.drv's SetRAMDAC (`drv16/design.md` section 7, and for the measurement
-`docs/hw/display.md` "Palette").
+`docs/hw/display.md` "Palette"). A texture's palette reaches the HAL in
+DrawPrimitives2 instead (section 18, "Paletted textures").
 
 ## 9. Gamma
 
@@ -1239,10 +1247,12 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   `dwCommandOffset` included: that is where the runtime's execute-buffer
   path takes over (section 24, "Execute buffers"). State tokens only
   update the context's state and dirty bits, while CLEAR, TEXBLT,
-  BUFFERBLT and the draw tokens act. SETPALETTE/UPDATEPALETTE, VOLUMEBLT,
-  the patch tokens and SETPRIORITY/SETTEXLOD/dirty rects are walked and
-  logged but do nothing: palettized and volume textures and patches are
-  not offered. The runtimes send clears and render-target changes of every
+  BUFFERBLT and the draw tokens act. SETPALETTE and UPDATEPALETTE keep
+  P8 textures' palettes (section 18, "Paletted textures"). UPDATEPALETTE
+  is sized as one structure and its entries whatever `wStateCount` says
+  (`d3d/paltab.h`). VOLUMEBLT, the patch tokens and
+  SETPRIORITY/SETTEXLOD/dirty rects are walked and logged but do
+  nothing: volume textures and patches are not offered. The runtimes send clears and render-target changes of every
   interface as tokens. The Clear, Clear2 and SetRenderTarget callbacks are
   registered but never called (`d3dtest entries`, 2026-11-17).
 - **Clears** (`d3d/hw.c d3dhw_clear`, `pushbuf/g3d.c g3d_clear`): each
@@ -1461,8 +1471,8 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   in reverse order (the VM, 2026-12-18).
 - **Formats** as listed to the runtime: A8R8G8B8, X8R8G8B8, R5G6B5,
   A1R5G5B5, A4R4G4B4 (Mesa's TIC words for the matching gallium formats),
-  DXT1-5, and the bump formats V8U8, L6V5U5, X8L8V8U8, Q8W8V8U8 and
-  V16U16. No volume or palettized textures.
+  DXT1-5, the bump formats V8U8, L6V5U5, X8L8V8U8, Q8W8V8U8 and
+  V16U16, and last P8 (before DX8, with `PalTextures`, below). No volume textures.
 - **DXT1-5** are listed as FourCC codes in DDHALINFO and as texture
   formats. The surfaces hold rows of 4x4 blocks packed one after the
   other (as applications copy them), and `lPitch` is the whole size
@@ -1530,6 +1540,59 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
 - **Projected texture coordinates.** `D3DPTEXTURECAPS_PROJECTED` is
   advertised: without it the runtime strips D3DTTFF_PROJECTED and the
   count before the driver sees them.
+
+### Paletted textures
+
+The card samples no indexed format, so a P8 texture's block-linear copy
+holds its palette's entries as A8R8G8B8, and the CPU converts the
+indices when a level or its palette changed (`texmap.h` row `P8`,
+`TM_CONV_P8`, `pushbuf/g3d_pal.h`).
+
+- **The switch.** `PalTextures` (`SETTINGS.md`, read at every
+  DriverInit and logged when its value changes), 1
+  or absent, offers P8 at the end of the DX5-7 list and sets
+  `D3DPTEXTURECAPS_ALPHAPALETTE` (section 25). 0 hides them, and P8
+  textures are then not drawn (`its format is not one the driver
+  samples`). A change is in force after a restart.
+- **Not for DX8 programs.** They take other formats where P8 is missing,
+  as on cards without it, and gain nothing from it. 2 offers
+  `D3DFMT_P8` (`fmt8[]`) and the cap to them too, for `d3d8test p8`.
+- **The palettes** come from the DP2 tokens of every interface, DX5 to
+  DX8 (`docs/ddi/runtime.md` 6, "Palettes"). `d3d/pal.c` keeps them in a
+  table in the shared data (`d3d/paltab.h`, 4096 palettes for all
+  processes, 4 MB), keyed by the DirectDraw local and the palette handle:
+  the 256 entries as given, the alpha flag and a generation that only a
+  real change moves. The `G3D_TF_BGRA8` words are kept for 64 palettes and
+  made again for others. Grand Theft Auto III has a palette for each
+  texture, over 512 at once (`d3d8test p8` draws with 3000). `SETPALETTE` binds a
+  palette to the texture's top level (`SURFREC.pal_*`) and sets the alpha
+  flag from `DDRAWIPAL_ALPHA`. A DX8 palette always has alpha.
+  `UPDATEPALETTE` writes entries. DestroyDDLocal and the process census
+  free a local's or a process's palettes. A full table leaves the new
+  palette's textures white, logged.
+- **The conversion.** `d3dtex_bind` compares the palette's generation
+  with the one the copy was made with and marks every level written on a
+  change. `upload_conv` converts each written level from the surface's
+  rows into the vertex ring, and the 2D engine copies the bands into the
+  copy, after a `GRAPH_SERIALIZE` when queued draws still sample the old
+  copy. So a palette change costs nothing until a draw samples a texture
+  of it, and each texture drawn converts once: `d3dtest palanim`, 16 of
+  64 textures of 256x256 drawn a frame, 300 frames, converts 4800 levels
+  and adds 1.6 to 1.7 ms a frame (the VM, 8800 GT, 2026-12-21). A Lock,
+  Blt or TEXBLT converts the level it wrote. Mip levels take the top's
+  palette. A texture no `SETPALETTE` named samples opaque white, logged.
+- **Managed textures and TEXBLT.** The runtime announces the video copy's
+  palette with its own `SETPALETTE`, so the copy converts like any P8
+  texture. Blt and TEXBLT copy the indices.
+- **Colour keys** of a P8 texture are indices: the key is the entry of
+  the key index, all four channels (section 24). Another entry of the
+  same colour is discarded too, logged once.
+- **What it costs** is counted (`P8 conversions` in the profile, section
+  29) and logged per context at ContextDestroy (`ctx N: P8: ... levels
+  converted`). The first conversion of a context logs `texture: P8 ...
+  draws paletted textures`, which shows the games that take the path.
+- **Not offered:** `D3DFMT_A8P8`, P8 cube maps and volume textures, 1-,
+  2- and 4-bit palettes.
 
 ## 19. Transform and lighting
 
@@ -1737,8 +1800,8 @@ runtime passes such an application's DX5/DX6 render states through, so
 - TEXTUREHANDLE binds stage 0.
 - TEXTUREMAPBLEND: DECAL and COPY = SELECTARG1 texture for colour and
   alpha. MODULATE = texture x current with the texture's alpha if it has
-  an alpha channel, else the vertex's. MODULATEALPHA = both multiplied.
-  DECALALPHA = BLENDTEXTUREALPHA with the vertex alpha. ADD = texture +
+  an alpha channel or, on P8, an alpha palette, else the vertex's.
+  MODULATEALPHA = both multiplied. DECALALPHA = BLENDTEXTUREALPHA with the vertex alpha. ADD = texture +
   current with the vertex alpha. DECALMASK and MODULATEMASK ("not
   supported", DX6 SDK) as DECAL and MODULATE, not advertised.
 - TEXTUREMAG/MIN to MAG/MIN/MIPFILTER (MIPNEAREST point + nearest level,
@@ -1848,7 +1911,9 @@ without it.
   not generated: `shader/frontend/design.md` section 6, decision 13.
   The HAL logs COLORKEYBLENDENABLE once and discards keyed texels as
   without it. It reports no D3DPTEXTURECAPS_COLORKEYBLEND.
-- Keys on non-RGB textures (bump, DXT) are logged and ignored.
+- Keys on non-RGB textures (bump, DXT) are logged and ignored. A P8
+  texture's key is an index: the key colour is its palette entry
+  (section 18, "Paletted textures").
 - Logged once when keying first happens (`3D: COLORKEYENABLE with a
   keyed texture`).
 - Caps: D3DPTEXTURECAPS_TRANSPARENCY in the DX5-7 primitive caps, on
@@ -1875,12 +1940,14 @@ lists). The backing tests of the less obvious ones:
 | READSCANLINE | `ddtest`'s flip check ("GetScanLine 0..h-1 seen") |
 | multisample types 2, 4, 8 | `d3d8test fsaa` |
 | L6V5U5 | `d3dtest bump`, `d3d8test` texbem |
+| P8 at the end of the DX5-7 list, ALPHAPALETTE, with `PalTextures` | `d3dtest pal`, `d3d8test p8`'s alpha palette |
+| `D3DFMT_P8` at the end of `fmt8`, a texture only, and ALPHAPALETTE in D3DCAPS8, with `PalTextures` 2 only | `d3d8test p8` |
 | DDCAPS2_PRIMARYGAMMA, D3DCAPS2_FULLSCREENGAMMA | `gammatest` |
 | DDCAPS2_FLIPNOVSYNC, FLIPINTERVAL, DX8 intervals | `ddtest vsync`, `d3d8test present` |
 | vs 1.1, ps 1.4 | `shader/tests` fixtures on the card, `d3d8test`'s shader scenes |
 
-Not reported: vertex blending, volume textures, palettized textures,
-W-buffering, COLORKEYBLEND, range fog, edge antialiasing. Overlays are
+Not reported: vertex blending, volume textures, A8P8 and paletted cube
+maps, W-buffering, COLORKEYBLEND, range fog, edge antialiasing. Overlays are
 not offered (DDOverlay reports none). GetScanLine on the VBE fallback
 with a digital output reports the panel's lines while the head's timing
 registers show a stale VGA timing (`docs/hw/display.md`), which nothing
@@ -2070,7 +2137,8 @@ texture cache flushes (each with GRAPH_SERIALIZE), the state the draws
 emitted again (`vs const`/`ps const` are the constant sets built,
 `vertex reuses` the DX8 draws that took an earlier copy of their call,
 `binds kept` the stream bindings not emitted again, `lookup steps` the
-hash chain entries compared). Line 5: bytes: vertices the CPU copied into
+hash chain entries compared, `P8 conversions` the P8 texture levels
+converted with their palette, section 18). Line 5: bytes: vertices the CPU copied into
 the ring (VRAM through BAR1), indices and constants pushed inline
 (constants: only the words that changed), the whole pushbuffer, CPU
 copies, indices read on the CPU, 2D-engine copies, followed by the VxD calls by code.

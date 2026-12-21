@@ -650,6 +650,56 @@ What the software emulation does, as ddtest measured it against the HAL
 A DX8-level driver announces no DX9 query types, and no query token has
 arrived (questions-settled.md 10).
 
+### Palettes
+
+From `d3dtest palprobe` and `d3d8test palprobe` (the VM, 2026-12-21),
+which log what reaches the HAL for P8 textures on the DX7, DX6, DX5 and
+DX8 interfaces:
+
+- **Every interface hands a texture's palette over in DrawPrimitives2.**
+  Before the first draw that samples a P8 texture comes `SETPALETTE`
+  (the palette handle, the palette's `DDRAWIPAL_*` flags, the
+  CreateSurfaceEx handle of the texture's top level), then
+  `UPDATEPALETTE` with all 256 entries. A `SetEntries` between two draws
+  sends an `UPDATEPALETTE` before the second, in the same buffer. A
+  `SetPalette` of another palette sends `SETPALETTE` and `UPDATEPALETTE`
+  of it. DirectDraw's palette callbacks (CreatePalette, SetPalette,
+  SetEntries, DestroyPalette), registered for the probe, are never called
+  for a texture's palette. The live surface local's `lpDDPalette` is set
+  too, and `dwContentsStamp` grows with every `SetEntries`.
+- **The handles.** DX5 to DX7: the palette handle is the palette
+  global's `dwHandle`, numbered from 1 for each DirectDraw object, and a
+  released palette's number is given out again. No token says a palette
+  is gone. A mip chain gets one `SETPALETTE`, for its top level, and
+  `SetPalette` on a lower level fails with `DDERR_NOTONMIPMAPSUBLEVEL`.
+  DX8: the handle is the palette's number + 1. `SetCurrentTexturePalette`
+  and `SetTexture` send `SETPALETTE` for the bound texture with the
+  palette then current, and `SetPaletteEntries` an `UPDATEPALETTE`.
+- **`UPDATEPALETTE`** carries `wStateCount` 1, one
+  `D3DHAL_DP2UPDATEPALETTE` and its `wNumEntries` DWORDs. An entry is a
+  `PALETTEENTRY` read as a DWORD: red in the low byte, then green,
+  blue and `peFlags` in the top byte (0x00ff0300 is R 0, G 3, B 255).
+- **Alpha.** `peFlags` arrives as the application gave it, with and
+  without `DDPCAPS_ALPHA`. Only `SETPALETTE`'s flags tell the two apart:
+  0x381 without, 0x2381 with (`DDRAWIPAL_ALPHA`, 0x2000). DX8 sends
+  0x2201: its palettes always have alpha, 0xff unless the application
+  sets another with `D3DPTEXTURECAPS_ALPHAPALETTE` reported.
+  `CreatePalette(DDPCAPS_ALPHA)` needs no palette cap of the HAL.
+- **Managed textures.** DX7 announces the system-memory original's
+  palette first, then makes the video copy, sends `SETPALETTE` and
+  `UPDATEPALETTE` for the copy's handle and fills it with a TEXBLT.
+- **A DX8 state block** that records `SetCurrentTexturePalette` reaches
+  the driver as no token while it is recorded. `ApplyStateBlock` sends
+  the `SETPALETTE` (`d3d8test p8`).
+- **Without P8 in the format list** DirectDraw still creates video-memory
+  P8 textures on every interface, while DX8 refuses `D3DFMT_P8`:
+  `CheckDeviceFormat` gives `D3DERR_NOTAVAILABLE`, `CreateTexture`
+  `D3DERR_INVALIDCALL`.
+- **The DX5 interface** has no managed textures: `GetHandle` of a
+  `DDSCAPS2_TEXTUREMANAGE` texture fails with `DDERR_INVALIDOBJECT`, and
+  of a texture whose width is no power of two with
+  `D3DERR_TEXTURE_BADSIZE`.
+
 ## 7. Legacy Direct3D (DX3, DX5 and DX6 applications)
 
 - **CreateSurfaceEx handles exist for every interface.** For Motorhead

@@ -888,6 +888,48 @@ row and `gl_has_genmip`, `genmip.c`, docs/history/plans/gl14-plan.md WP6 and D12
 - *Mipmaps*: given level by level as any chain, or generated (above, on
   the 2D engine as R32_FLOAT).
 
+**Paletted textures** (`pal.c`, `GL_EXT_paletted_texture` and
+`GL_EXT_shared_texture_palette`, the points G1-G12 of
+`docs/plans/paletted.md`). The card samples no index format, so a
+colour index image keeps its indices and the chain holds them looked
+up:
+
+- *Tables*: every texture object has one (NULL while it is the initial
+  one, a single white RGBA entry), each proxy target one without
+  entries, and the context the shared one. `glColorTableEXT` takes a
+  power of two up to 256 entries, unpacked as a 1D image's pixels with
+  the transfer operations, kept as R, G, B, A bytes with the base
+  format of its internal format. A proxy's table is resized without
+  data, and one wider than 256 reads width 0. Every change gives the
+  table a new stamp (`gl_screen.pal_stamp`).
+- *Images*: `GL_COLOR_INDEX1_EXT` to `GL_COLOR_INDEX16_EXT` are the base
+  `GL_BASE_INDEX`. Such a level keeps one byte a texel in process
+  memory (`gl_tex_image.idx`, `GL_TEXTURE_INDEX_SIZE_EXT` 8 for all six
+  formats), unpacked from `GL_COLOR_INDEX` data of an integer type with
+  the index shift, offset and I_TO_I map. Its place in the chain is
+  `GL_TH_RGBA8` whatever the table, so a table of another base format
+  needs no new chain.
+- *Conversion*: the table in force is the shared one while
+  `GL_SHARED_TEXTURE_PALETTE_EXT` is on, else the texture's own. An
+  entry becomes a texel by table 3.15 (luminance (L, L, L, 1), alpha
+  (0, 0, 0, A), intensity (I, I, I, I)), an index beyond the table reads
+  entry index & (width - 1), and the environment takes the texture as
+  one of the table's base format (`unit_base`, as a depth texture's
+  mode). A chain records the stamp it was converted with (`pal_conv`).
+  `gl_tex_validate` converts every level of a texture a unit samples
+  when the stamps differ: `g3d_pal_row` (`pushbuf/g3d_pal.c`) writes the
+  rows into the vertex ring and the 2D engine copies them in
+  (`gl_tex_put_rows`). A table that changes while nothing samples the
+  texture costs nothing, and a shared table changed every frame
+  converts each texture drawn after the change once. A sub-image of a
+  chain that is current converts its rectangle at once. The context's
+  log line at its end counts the conversions at draws.
+- *Not offered*: `glCopyTexImage` into an index format
+  (`GL_INVALID_VALUE`) and `glCopyTexSubImage` into an index level
+  (`GL_INVALID_OPERATION`), `GL_GENERATE_MIPMAP` below an index image
+  (no levels, one log line a context). The tables are in no attribute
+  group, the shared enable is in `GL_TEXTURE_BIT` and `GL_ENABLE_BIT`.
+
 **The program cache, constants, bindings** (`draw.c`): fixed-function
 keys hashed, looked up linearly by hash in a table of 128 programs
 (`GL_MAX_PROGS`), compiled by the shader compiler, each program at a fresh
@@ -1478,7 +1520,15 @@ coverage of the sharpened alpha, the test replaced`).
   bound of the Unreal engine"). Every name
   added must keep the string at 999 bytes or less: 15 bytes are left,
   and `GL_IBM_texture_mirrored_repeat` (the ARB name's code, 31 bytes
-  with its space) stays pending. `GL_ARB_texture_compression`'s
+  with its space) stays pending. The two paletted textures' names (54
+  bytes, `PalTextures`, section 8) take the place of three that give
+  way while either is named (`GL_EXT_SW_GIVE` in `caps.c`):
+  `GL_NV_blend_square`, `GL_SGIX_depth_texture` and `GL_SGIX_shadow`
+  (56 bytes, the SGIX pair named in `caps.c` as the next to give way).
+  Their features stay in force under GL 1.4's and the ARB names. A
+  program that asks for the SGIX names alone takes its other path: Paul's
+  Projects' shadow-map demo (`docs/software.md` "The GL 1.4 tech demos")
+  its 8-bit one. `GL_ARB_texture_compression`'s
   seven `ARB` entry names derive from the core compressed commands and
   are handed out by that row.
 
@@ -1518,6 +1568,10 @@ coverage of the sharpened alpha, the test replaced`).
     fewer units, docs/history/plans/gl14-plan.md WP9): 2, 3 or 4 is at
     most that many texture units, `GL_MAX_TEXTURE_UNITS` too, and 0 or
     absent the limit row's
+  - `PalTextures` (`GL_OPT_PAL`, read as nv50hal.dll reads it): 1 or
+    absent puts the rows of `GL_EXT_paletted_texture` and
+    `GL_EXT_shared_texture_palette` in force, 0 leaves them out
+    (`SETTINGS.md` "Paletted textures")
   - `TaaVariant` (transparency antialiasing's
     variant, `gl_os.taa_variant`, read as nv50hal.dll reads it: absent and
     every value not named the default, the alpha sharpened by its
@@ -1611,8 +1665,13 @@ is in `docs/ddi/runtime.md` 15a: a request without stencil still gets
 the stencil format, and format 2 is reached only by a program that
 scores the formats itself, as Quake III does.
 
-**Extensions that are not offered.** Not offered for any game, and accepted as such: paletted
-textures, `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,
+**Extensions behind a switch.** `GL_EXT_paletted_texture` and
+`GL_EXT_shared_texture_palette` are reported unless `PalTextures` is 0
+(section 8). It is 1 by default, as for the Direct3D driver's P8
+textures (`hal32/design.md` 18).
+
+**Extensions that are not offered.** Not offered for any game, and accepted as such:
+`GL_EXT_color_subtable` (its `glColorSubTableEXT` is the paletted row's), `GL_ATI_pn_triangles`, `GL_3DFX_*`, `GL_WIN_swap_hint`,
 `GL_SGI_cull_vertex`, FXT1 and `GL_EXT_clip_volume_hint` (a hint, which may
 be added empty if a binary insists). Not planned unless a game needs them:
 `GL_ATI_texture_env_combine3`, vendor vertex-buffer extensions and `GL_NV_vertex_array_range`. Not
@@ -1936,6 +1995,15 @@ Deliberate, each logged once where a program can run into it:
     sample, without the coverage mask
   - whether `MSAA_MASK` affects `CLEAR_BUFFERS` is not measured (gl/
     clears with every sample's mask)
+- Paletted textures (section 5): every colour index format keeps 8 bits
+  an index (`GL_TEXTURE_INDEX_SIZE_EXT` 8, the extension lets the GL
+  choose), so `GL_COLOR_INDEX1_EXT` to `GL_COLOR_INDEX4_EXT` keep more
+  than their size and an index beyond the table reads entry index &
+  (width - 1). A table is at most 256 entries (a wider one is
+  `GL_INVALID_VALUE`, its proxy width 0). `GL_GENERATE_MIPMAP` makes no
+  levels below an index image (an average of indices is no index) and
+  logs it once a context. Levels of one texture with index formats of
+  other sizes make it incomplete.
 - The cube-map proxy (`GL_PROXY_TEXTURE_CUBE_MAP`) records a square level
   up to `GL_CUBE_MAX` and zeroes any other without an error (GL 1.3
   3.8.1, as Mesa). The internal formats 1 to 4 in

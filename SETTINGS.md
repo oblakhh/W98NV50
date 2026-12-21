@@ -103,6 +103,21 @@ forced here or chosen by the game, and it is off by default. It works
 on cutouts a game draws with an alpha test. Cutouts a game blends stay
 as they are.
 
+### Paletted textures
+
+Some older games draw with 8-bit paletted textures: each texel is a
+number that picks one of 256 colours, and a game can change the
+colours of many textures at once by changing the palette. The card
+has no such textures, so the driver turns them into full-colour ones
+whenever a texture or its palette changes. This is on by default, in
+Direct3D and in OpenGL, and the tab has no control for it.
+
+To turn it off, for instance to compare a game's picture, add the
+DWORD value `PalTextures` = 0 with Regedit (see "Where the settings
+are kept") and restart Windows. A game then takes the textures it
+takes on cards without paletted textures. Delete the value to turn
+it on again.
+
 ### Primary screen
 
 Which of the card's two ports shows the Windows desktop when two
@@ -233,5 +248,6 @@ apply at once. A value that is absent means the default.
 
 The switch files set these values in the same key, each 1 by default:
 `MiniVDD`, `DosFlip`, `DosRetrace` and `LfbWC`, and `LogTo` (0
-automatic, 7 with COM1). Developers find the test switches in
+automatic, 7 with COM1). `PalTextures` (0 off, 1 on, 1 by default) is
+the one value you set yourself, with Regedit. Developers find the test switches in
 `vxd/design.md` "Registry switches" in the source.

@@ -470,7 +470,7 @@ int main(void)
             else CHECKF(!strcmp(gl_lo_names[i], gl_ext_names[gl_lo_entry[i] - GL_E_COUNT]), "op %u", i);
             fixed += gl_lo_fixed[i];
         }
-        CHECK(GL_LO_COUNT == 160 && fixed == 131);     /* GL 1.1's 138 and 119, then GL 1.2 and 1.3's, 1.4's */
+        CHECK(GL_LO_COUNT == 162 && fixed == 131);     /* GL 1.1's 138 and 119, then GL 1.2 and 1.3's, 1.4's, the paletted tables' two (custom) */
         CHECK(gl_lo_fixed[GL_LO_Begin] && !gl_lo_fixed[GL_LO_TexImage2D] && !gl_lo_fixed[GL_LO_CallLists]);
     }
 

@@ -167,6 +167,9 @@ enum gl_cap {
      * GL_ENABLE_BIT, 1.4 table 6.9), mapped by gl_has_scolor; drawn (WP5:
      * ffmap.c, the generators' specular add) */
     GLC_COLOR_SUM,
+    /* GL_EXT_shared_texture_palette (pal.c; GL_TEXTURE_BIT and
+     * GL_ENABLE_BIT), mapped by gl_has_shpal; drawn (gl_tex_validate) */
+    GLC_SHARED_TEXTURE_PALETTE,
     GLC_COUNT,                     /* the enables of gl_state.en and unit_en (u64 words: at most 64) */
     /* the evaluator map enables (5.1; GL_ENABLE_BIT, GL_EVAL_BIT): bits of
      * gl_state.eval_en (GLC_EVAL_BIT), in the order of their GL values
@@ -184,11 +187,13 @@ enum gl_cap {
  * enables, which have no effect without a multisample buffer (1.3 3.2.1,
  * 4.1.3) and have one on a pixel format's sample buffers
  * (docs/history/plans/msaa-plan.md WP2, hwstate.c): nothing to log;
- * GL 1.4's WP5: GL_COLOR_SUM (ffmap.c) */
+ * GL 1.4's WP5: GL_COLOR_SUM (ffmap.c); GL_EXT_shared_texture_palette's
+ * enable (gl_tex_validate) */
 #define GLC_DRAWN_MASK ((1ull << GLC_AUTO_NORMAL) | (1ull << GLC_LINE_STIPPLE) | (1ull << GLC_POLYGON_STIPPLE) | \
                         (1ull << GLC_POLYGON_SMOOTH) | (1ull << GLC_COLOR_LOGIC_OP) | (1ull << GLC_TEXTURE_3D) | \
                         (1ull << GLC_MULTISAMPLE) | (1ull << GLC_SAMPLE_ALPHA_TO_COVERAGE) | \
-                        (1ull << GLC_SAMPLE_ALPHA_TO_ONE) | (1ull << GLC_SAMPLE_COVERAGE) | (1ull << GLC_COLOR_SUM))
+                        (1ull << GLC_SAMPLE_ALPHA_TO_ONE) | (1ull << GLC_SAMPLE_COVERAGE) | (1ull << GLC_COLOR_SUM) | \
+                        (1ull << GLC_SHARED_TEXTURE_PALETTE))
 #define GLC_UNDRAWN(i) ((i) >= GLC_FIRST_UNIMPL && (i) < GLC_COUNT && !((GLC_DRAWN_MASK >> (i)) & 1))
 #define GLC_EVAL_BIT(cap) (1u << ((cap) - GLC_MAP1_COLOR_4))
 /* en, unit_en and gl_scr.cap_logged have a bit for each cap below GLC_COUNT,
@@ -445,7 +450,10 @@ struct gl_arr_copy {
 /* GL's base internal formats (GL 1.1 table 3.15; GL 1.4's DEPTH_COMPONENT,
  * 3.8.1, while gl_has_depth_tex) */
 enum gl_base { GL_BASE_NONE = 0, GL_BASE_ALPHA, GL_BASE_LUMINANCE, GL_BASE_LUMINANCE_ALPHA, GL_BASE_INTENSITY,
-               GL_BASE_RGB, GL_BASE_RGBA, GL_BASE_DEPTH, GL_BASE_COUNT };
+               GL_BASE_RGB, GL_BASE_RGBA, GL_BASE_DEPTH,
+               /* GL_EXT_paletted_texture's colour index formats (pal.c): an
+                * image of indices, sampled as its table's base format */
+               GL_BASE_INDEX, GL_BASE_COUNT };
 /* what a texel is stored as (tex.c gl_tex_fmt): RGBA and RGB bytes (RGB with
  * alpha read as one), and one or two bytes for the luminance, alpha and
  * intensity formats, sampled through the TIC's swizzles; then the S3TC
@@ -480,6 +488,23 @@ struct gl_tex_image {
     u8 base, hw;                    /* enum gl_base, enum gl_th */
     u8 in_bo;                       /* its texels are the object's chain at this level */
     u8 border;                      /* GL_TEXTURE_BORDER as given (E4: the border texels are not stored; WP4) */
+    u8 *idx;                        /* a colour index level's indices (GL_BASE_INDEX; pal.c): w x h (x d) bytes,
+                                     * the chain holding them converted; NULL for any other */
+};
+
+/* A colour table of GL_EXT_paletted_texture (pal.c): a texture's, a
+ * proxy's or the context's shared one (GL_EXT_shared_texture_palette).
+ * Initially one RGBA entry (1, 1, 1, 1) (docs/plans/paletted.md G6) */
+#define GL_PAL_MAX 256              /* the widest table kept (G2) */
+struct gl_pal {
+    GLint internal;                 /* GL_COLOR_TABLE_FORMAT_EXT as asked */
+    u32 width;                      /* GL_COLOR_TABLE_WIDTH_EXT: a power of two up to GL_PAL_MAX; 0: a proxy that
+                                     * could not be */
+    u8 base;                        /* enum gl_base of internal */
+    u32 stamp;                      /* unique to these contents (gl_screen.pal_stamp): a chain converted with it is
+                                     * current */
+    GLubyte rgba[GL_PAL_MAX * 4];   /* the entries as unpacked (R, G, B, A after the transfer); the base keeps its
+                                     * components of them (pal.c) */
 };
 
 /* A texture object (3.8.8): a name, its parameters, its images, and the
@@ -531,6 +556,11 @@ struct gl_texobj {
     u32 tsc_bias;                   /* the bias it was made with: object's + unit's, clamped (the float's bits) */
     u32 batch;                      /* the last batch (gl_scr.batch) a draw or an upload used it in */
     struct gl_genmip_keep *gm;      /* what its faces' last mipmap chains on the CPU left (genmip.c), NULL: none */
+    /* GL_EXT_paletted_texture (pal.c): its table, and what its colour
+     * index levels' texels in the chain were converted with */
+    struct gl_pal *pal;             /* NULL: the initial one (gl_pal_init) */
+    u32 pal_conv;                   /* the stamp of the table its colour index levels were converted with, 0: none */
+    u8 pal_base;                    /* that table's base format (the border colour's, tsc_of) */
 };
 
 /* the texture names of one context or of contexts sharing them
@@ -647,6 +677,10 @@ struct gl_context {
          * over a sub-image's footprint */
         u32 gm_gpu, gm_cpu, gm_rb, gm_fp;
         u64 gm_cpu_us;
+        /* GL_EXT_paletted_texture (pal.c): chains of colour index levels
+         * converted at a draw (a table changed or not yet applied), and
+         * their texels in 1024s and the remainder */
+        u32 pal_conv, pal_kt, pal_t;
     } stat;
     u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */
     u8 unit_3d[GL_TEX_UNITS];       /* it samples its 3D texture (GL 1.2: before 2D, after the cube map) */
@@ -687,6 +721,12 @@ struct gl_context {
     struct gl_texobj *bound_3d[GL_TEX_UNITS];   /* GL_TEXTURE_BINDING_3D of each unit (GL_TEXTURE_BIT) */
     struct gl_tex_image proxy[4][GL_TEX_LEVELS];/* GL_PROXY_TEXTURE_1D, _2D (WP4), _3D's (GL 1.2; WP3) and
                                                  * _CUBE_MAP's (GL_ARB_texture_cube_map, GL 1.3; WP6) levels */
+    /* GL_EXT_paletted_texture (pal.c; no attribute group): the four proxies'
+     * tables (no entries are read) and GL_EXT_shared_texture_palette's
+     * shared table (NULL: the initial one, gl_pal_init); its enable is
+     * GLC_SHARED_TEXTURE_PALETTE */
+    struct gl_pal *proxy_pal[4];
+    struct gl_pal *shpal;
     /* evaluators (no attribute group but the enables and grids in st; WP6) */
     struct gl_map1 map1[GL_MAPS];   /* GL_MAP1_COLOR_4 + k */
     struct gl_map2 map2[GL_MAPS];   /* GL_MAP2_COLOR_4 + k */
@@ -725,7 +765,8 @@ struct gl_context {
 #define GL_LOG_COPYCTX  0x1000000u  /* DrvCopyContext's one-time line (WP2, WP8) */
 #define GL_LOG_LEVEL0   0x2000000u  /* level 0 given at another size drops the other levels (tex.c chain_alloc) */
 #define GL_LOG_GENMIP   0x4000000u  /* the first CPU mipmap chain of a base level of 64 K texels or more (genmip.c) */
-/* 0x8000000u .. 0x80000000u are free; the lead hands them out */
+#define GL_LOG_PALMIP   0x8000000u  /* GL_GENERATE_MIPMAP on a colour index image: no levels generated (pal.c, G12) */
+/* 0x10000000u .. 0x80000000u are free; the lead hands them out */
 
 struct gl_drawable {
     struct gl_drawable_desc d;
@@ -837,6 +878,7 @@ struct gl_screen {
     struct gl_dfree *dfree;
     u32 ndfree, capdfree;
     u32 ntex;                       /* texture objects alive */
+    u32 pal_stamp;                  /* the last stamp a colour table took (pal.c; 1: gl_pal_init's) */
     /* logs */
     u8 stub_logged[GL_E_COUNT + GL_X_COUNT];   /* an entry not implemented was logged (gl_stub_hit) */
     u8 err_logged[GL_E_COUNT + GL_X_COUNT];    /* a GL error of the entry was logged (gl_error) */
@@ -1171,6 +1213,19 @@ static __inline int gl_has_shadow(void)         /* GL_TEXTURE_COMPARE_MODE, _FUN
 static __inline int gl_has_sgix_shadow(void)    /* GL_TEXTURE_COMPARE_SGIX, _OPERATOR_SGIX (WP7): its row alone */
 {
     return gl_caps_has_ext("GL_SGIX_shadow");
+}
+/* 8-bit paletted textures (docs/plans/paletted.md 3.3; pal.c): the colour
+ * index formats, the tables and their entries by GL_EXT_paletted_texture's
+ * row, the shared table and its enable by GL_EXT_shared_texture_palette's
+ * (which needs the first). Both rows are in force only while the registry
+ * switch PalTextures is on (GL_OPT_PAL; caps.c) */
+static __inline int gl_has_paltex(void)
+{
+    return gl_caps_has_ext("GL_EXT_paletted_texture");
+}
+static __inline int gl_has_shpal(void)
+{
+    return gl_caps_has_ext("GL_EXT_shared_texture_palette") && gl_has_paltex();
 }
 /* the texture unit's LOD bias (1.4 3.8.8, GL_TEXTURE_FILTER_CONTROL), a
  * feature of 1.4 whose row is reported since G18 */
@@ -1610,6 +1665,23 @@ void gl_tex_env_stage(GLenum mode, u32 base, struct ff_tss *t);
  * scales as the 2X/4X operations or the stage's shifts (unit: the unit's
  * own number, for a GL_TEXTUREn_ARB source) */
 void gl_tex_combine_stage(GLenum mode, const struct gl_combine *cb, u32 unit, struct ff_tss *t);
+
+/* ------------------------------------------------------------ pal.c */
+
+/* GL_EXT_paletted_texture and GL_EXT_shared_texture_palette
+ * (docs/plans/paletted.md 3.3): the tables, the index images' conversion */
+extern const struct gl_pal gl_pal_init;     /* every table's initial one: one RGBA entry (1, 1, 1, 1) */
+/* the table t's index levels read: the shared one while its enable is on, else t's own */
+const struct gl_pal *gl_pal_of(const struct gl_context *c, const struct gl_texobj *t);
+/* entry i by table 6.1 (glGetColorTableEXT, glGetTexImage) */
+void gl_pal_get_rgba(const struct gl_pal *p, u32 i, u8 *rgba);
+/* gl_tex_validate, for a unit that samples t's index levels: converted
+ * again when the table in force is not the one they were; 0, or 1 (no
+ * ring space) */
+int  gl_pal_validate(struct gl_context *c, struct gl_texobj *t);
+/* an object's table and every level's indices freed (tex.c obj_unref) */
+void gl_pal_obj_free(struct gl_texobj *t);
+void gl_pal_context_fini(struct gl_context *c);    /* the proxies' and the shared table (context.c) */
 
 /* ------------------------------------------------------------ ffmap.c */
 

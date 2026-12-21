@@ -47,6 +47,9 @@ struct gl_bo {
                                  * enums, so that a version's features are shown to be taken by the
                                  * version alone (test_gl_scenes' core12/version and core13/version,
                                  * docs/history/plans/gl13-plan.md WP8). Not a switch of gl32 */
+#define GL_OPT_PAL        8u    /* PalTextures = 1: GL_EXT_paletted_texture and GL_EXT_shared_texture_palette
+                                 * (caps.c's rows, docs/plans/paletted.md 3.2); without it neither row is in
+                                 * force, also under GL_OPT_EXT_TEST */
 
 struct gl_os {
     void *ctx;                  /* passed back to every hook */

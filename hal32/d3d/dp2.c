@@ -15,6 +15,7 @@
 #include "d3d/d3d.h"
 #include "d3d/sb.h"
 #include "d3d/idx.h"
+#include "d3d/paltab.h"
 
 static const char *opname(DWORD op)
 {
@@ -153,10 +154,8 @@ static const BYTE *token_end(const D3DHAL_DP2COMMAND *c, const BYTE *end, DWORD 
     case D3DDP2OP_VIEWPORTINFO: return p + n * sizeof(D3DHAL_DP2VIEWPORTINFO);
     case D3DDP2OP_WINFO: return p + n * sizeof(D3DHAL_DP2WINFO);
     case D3DDP2OP_SETPALETTE: return p + n * sizeof(D3DHAL_DP2SETPALETTE);
-    case D3DDP2OP_UPDATEPALETTE:
-        for (i = 0; i < n && p + sizeof(D3DHAL_DP2UPDATEPALETTE) <= end; i++)
-            p += sizeof(D3DHAL_DP2UPDATEPALETTE) + ((const D3DHAL_DP2UPDATEPALETTE *)p)->wNumEntries * sizeof(DWORD);
-        return p;
+    case D3DDP2OP_UPDATEPALETTE:        /* one structure whatever the count (paltab.h); past the end: the overrun check */
+        return paltab_update_end(p, end) ? paltab_update_end(p, end) : end + 1;
     case D3DDP2OP_ZRANGE: return p + n * sizeof(D3DHAL_DP2ZRANGE);
     case D3DDP2OP_SETMATERIAL: return p + n * sizeof(D3DHAL_DP2SETMATERIAL);
     case D3DDP2OP_SETLIGHT:
@@ -1028,6 +1027,14 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         ctx->dirty |= D3DDIRTY_VSCONST;
         break;
     }
+    case D3DDP2OP_SETPALETTE: {         /* P8 textures (pal.c) */
+        DWORD i;
+        for (i = 0; i < c->wStateCount; i++) d3dpal_set(ctx, (const D3DHAL_DP2SETPALETTE *)p + i);
+        break;
+    }
+    case D3DDP2OP_UPDATEPALETTE:
+        d3dpal_update(ctx, (const D3DHAL_DP2UPDATEPALETTE *)p);
+        break;
     case D3DDP2OP_ZRANGE: {
         const D3DHAL_DP2ZRANGE *z = (const D3DHAL_DP2ZRANGE *)p + (c->wStateCount ? c->wStateCount - 1 : 0);
         ctx->zmin = z->dvMinZ;

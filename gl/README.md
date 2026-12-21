@@ -127,10 +127,15 @@ generators. How it is built and why is `design.md`. The shell is
   | `GL_ARB_depth_texture` | `depthtex/sample` |
   | `GL_ARB_shadow` | `shadow/compare` |
   | `GL_SGIX_depth_texture`, `GL_SGIX_shadow` | `shadow/sgix` |
+  | `GL_EXT_paletted_texture` (unless `PalTextures` = 0) | `paltex` |
+  | `GL_EXT_shared_texture_palette` (unless `PalTextures` = 0) | `shpal` |
 
   `GL_IBM_texture_mirrored_repeat` (the same code as the ARB name) waits
   in `pending[]`: with it `GL_EXTENSIONS` would be 1015 bytes, over the
   999 bytes Unreal Tournament 436 and Deus Ex start with (`design.md` 7).
+  The paletted rows are in force unless the switch `PalTextures` is 0
+  (`design.md` 8), and while they are named, `GL_NV_blend_square` and
+  the SGIX pair leave the string (`design.md` 7).
 
   The pixel formats are rows with their tests as well (`design.md` 9).
 
@@ -197,6 +202,7 @@ is in `docs/open-points.md`, "OpenGL".
 | `draw.c` | the program cache, constants, the draw, the batch kick, edge-flag runs |
 | `ffmap.c` | GL state into the fixed-function generators' state block and constants |
 | `hwstate.c` | GL state into 3D-class methods (stipples, logic operation, smoothing among them) |
+| `pal.c` | 8-bit paletted textures (`GL_EXT_paletted_texture`, `GL_EXT_shared_texture_palette`): the colour tables and their queries, the indices of colour index levels, their conversion into the chain through `pushbuf/g3d_pal.c` (`design.md` 5) |
 | `tex.c`, `tex_int.h` | texture objects, images, parameters, environments (combine), uploads through the pixel core, TIC/TSC entries, cube maps, 1D and 3D textures, proxies, borders (E4, X2), priorities and residency. GL 1.4's depth textures, their modes and the compare (`design.md` 5) |
 | `light.c` | lighting state |
 | `texgen.c` | texture coordinate generation state |
@@ -245,12 +251,12 @@ is in `docs/open-points.md`, "OpenGL".
 | `make hw-test` | the card | `build/gl-gpu`: every scene group in three buffer configurations, under forced FSAA 2x/4x/8x, on the multisample pixel formats, `GlClampSpec`, forced anisotropy, two texture units (`GlTexUnits` 2), and the alpha-test groups under transparency antialiasing |
 | `gltest` | the guest | the scenes through `OPENGL32.DLL` and the ICD, plus the WGL cases (`tools/win98/gltest`, `docs/testing.md`) |
 
-The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 531 scenes in 75
+The scenes (`tests/scenes.c` and `tests/scenes_*.c`, 549 scenes in 77
 groups, among them `basic`, `xform`, `raster`, `read`, `tex`, `arrays`, `cva`,
 `mtex`, `envadd`, `clip`, `stencil`, `bgra`, `lists`, `compat`, `fog`,
 `fogdist`, `aniso`, `combine`, `combine4`, `lodbias`, `texlod`, `edge`,
 `light`, `material`, `texgen`, `texmat`, `cube`, `swap`, `fsaa`,
-`index`, `accum`, `eval`, `attrib`, `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`, `deftex`, `stipple`, `logicop`, `edgeflag`, `wide`, `select`, `feedback`, `packed`, `tex3d`, `spec`, `core12`, `core13`, `tex13`, `s3tc`, `msaa`, `tex4` (four texture units), `taa` (transparency antialiasing)) draw
+`index`, `accum`, `eval`, `attrib`, `pixstore`, `rpos`, `bitmap`, `drawpix`, `copypix`, `zsrect`, `tex1d`, `copytex`, `getteximage`, `texlevel`, `proxy`, `texborder`, `texindex`, `deftex`, `stipple`, `logicop`, `edgeflag`, `wide`, `select`, `feedback`, `packed`, `tex3d`, `spec`, `core12`, `core13`, `tex13`, `s3tc`, `msaa`, `tex4` (four texture units), `taa` (transparency antialiasing), `paltex`, `shpal` (paletted textures)) draw
 through the GL API only and judge their read-back against pictures they
 compute from GL's rules.
 
@@ -336,7 +342,11 @@ compute from GL's rules.
   among them, against a reference written from the extensions' and
   1.3's text, Unreal Tournament's
   three environments, the LOD bias), `test_gl_texlod`
-  (`GL_SGIS_texture_lod`, `GL_CLAMP_TO_EDGE`), `test_gl_light`
+  (`GL_SGIS_texture_lod`, `GL_CLAMP_TO_EDGE`), `test_gl_pal` (the
+  paletted textures: refused with `PalTextures` = 0, the chain's texels
+  converted from the indices at the first draw and after a table
+  change only, a sub-image at once, the shared table, the levels,
+  `GL_EXTENSIONS` within 999 bytes), `test_gl_light`
   (glLight, glLightModel, glMaterial, glColorMaterial, 948 lit
   vertices and 396 back colours against GL 1.1 2.13.1 in doubles,
   `GL_EXT_rescale_normal` and positions of any w among them, the
@@ -623,6 +633,26 @@ output are in `docs/testing.md` 2.6, the runs on record in
   coordinate beside them), `targets` (1D, cube and 3D textures on units 1
   to 3), `attrib`, `list`, `state` (every unit's queries and raster
   coordinates), `feedback` (unit 0's coordinates only, 5.3).
+- `paltex` (GL_EXT_paletted_texture, `docs/plans/paletted.md` G1-G12):
+  `basic` (16 x 16 indices through a 256-entry table), `bases` (the six
+  base formats of a table under `GL_REPLACE` and `GL_MODULATE`),
+  `change` (a new table, a part of one, another base between draws, a
+  second texture's table kept), `subimage` (a current chain and a stale
+  one), `mip` (own levels at levels of detail 0, 1 and 2, a new table
+  reaching every level), `filter` (`GL_LINEAR` magnified), `widths`
+  (1 to 256 entries, index & (width - 1)), `formats` (the six index
+  formats, the six integer types, the index shift, offset and I_TO_I
+  map), `1d`, `3d`, `cube` (the other targets), `get` (the tables and
+  their parameters in several formats, `glGetTexImage` of indices and
+  through the table, `GL_TEXTURE_INDEX_SIZE_EXT`), `errors`, `lists`
+  (the tables compiled with their data, a proxy's at once).
+- `shpal` (GL_EXT_shared_texture_palette): `basic` (the shared table
+  over a texture's own while enabled), `many` (four textures changed by
+  one change of the shared table, the initial table after it),
+  `state` (the enable in `GL_TEXTURE_BIT` and `GL_ENABLE_BIT` and in a
+  list, the tables in no group), `quake` (Quake II's way: one `GL_RGB`
+  table of 256, `GL_COLOR_INDEX8_EXT` images with their own levels,
+  `GL_MODULATE`).
 - `lists`: `undefined` (`glCallList`, `glCallLists`, `glIsList`,
   `glDeleteLists` of lists that are not defined, inside `glBegin`/`glEnd`
   too, errors), `compile` (nothing executed under `GL_COMPILE`),

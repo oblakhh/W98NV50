@@ -52,6 +52,7 @@ is in `docs/architecture.md` (sections 5 to 7).
 | `d3d/draw.c` | the draw path: keys, the program cache, constants, render states, viewport, streams, indices, points |
 | `d3d/tnl.c` | transforms, lights, material, clip planes into the fixed-function constants |
 | `d3d/texture.c`, `d3d/texmap.h` | texture copies, uploads, TIC slots, the TSC cache, bindings. The formats and sampler states as `pushbuf/g3d_tex` descriptions |
+| `d3d/pal.c`, `d3d/paltab.h` | P8 textures' palettes from the DP2 tokens, the `PalTextures` switch |
 | `d3d/shadow.c` | render-target shadows, multisampled shadows and their resolve, Z companions, the 16-bit Z buffer's twin and its choice of the scaled 24-bit format |
 | `d3d/zpass.c` | the 16-bit Z lock's conversion pass on the card |
 | `d3d/hw.c` | the 3D context's buffers, the framebuffer binding, clears |
@@ -102,7 +103,8 @@ of a `FAULT` line into a function.
 
 ## Registry switches
 
-All are DWORD values under `HKLM\Software\W98NV50\nv50`, absent = 0. The
+All are DWORD values under `HKLM\Software\W98NV50\nv50`, absent = 0 but for
+`PalTextures`. The
 user-facing settings (vsync, frame limit, anisotropy, FSAA, transparency
 antialiasing) are not
 here: they come from the driver tab or `nvset` through the VxD.
@@ -119,6 +121,7 @@ here: they come from the driver tab or `nvset` through the VxD.
 | `LockCensus` | 1: count the entries that arrive with and without the Win16 lock | DriverInit, ContextCreate | `docs/ddi/runtime.md` section 5 |
 | `SehOff` | 1: no exception frame (a fault hangs Windows as it did before) | DriverInit, ContextCreate | `design.md` section 4 |
 | `SehTest`, `SehTestPid`, `SehTestAfter`, `SehTestCount` | fault injection | DriverInit, ContextCreate | `haltest fault`, `design.md` section 4 |
+| `PalTextures` | absent or 1: P8 textures offered in the DX5-7 list, 2: to DX8 programs too (`d3d8test p8` sets and removes it), 0: not offered. The one value here that defaults to 1. nv50gl.dll reads the same value for its paletted extensions. `SETTINGS.md` names it for users | DriverInit | `design.md` section 18, "Paletted textures" |
 | `GpuBudgetMB` | caps the budget of the GPU's own copies at that many MB, a test switch (`d3d8test textures` sets and removes it) | DriverInit, ContextCreate | `design.md` section 5 |
 
 A `.reg` file and `regedit /s file.reg` set one in the guest (an example

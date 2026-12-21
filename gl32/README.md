@@ -62,7 +62,8 @@ printer), `pushbuf/`, `core/msaa.c` and `core/settings.c`.
 - Switches under `HKLM\Software\W98NV50\nv50`, read when the DLL loads:
   `GlOff`, `GlLog`, `GlClampSpec` (each = 1), `GlMsFormats` (default 1,
   and 0 offers the three plain formats only), `GlTexUnits` (2, 3 or 4: at
-  most that many texture units, for an A/B run), `TaaVariant` (transparency
+  most that many texture units, for an A/B run), `PalTextures` (1: the
+  paletted textures' extensions), `TaaVariant` (transparency
   antialiasing's variant for comparison and debugging, shared with
   nv50hal.dll: `hal32/README.md` "Registry switches"). What
   they do is in `gl/design.md` section 8.

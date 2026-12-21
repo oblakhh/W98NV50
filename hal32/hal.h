@@ -45,6 +45,7 @@ extern NV50DD_BLOCK *blk;               /* nv50.drv's shared block (DriverInit) 
 void hal_log(const char *fmt, ...);
 /* a DWORD of HKLM\Software\W98NV50\nv50, 0 when absent or not a DWORD */
 DWORD hal_reg_dword(const char *name);
+DWORD hal_reg_dword_or(const char *name, DWORD def);   /* absent or not a DWORD: def */
 
 /* vxd.c: nv50core.vxd through this process's handle */
 DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size);   /* 0 or a Win32 error */
@@ -285,6 +286,14 @@ typedef struct {
     DWORD st_y0, st_y1;     /* the rows the open locks cover */
     BOOL  st_write;         /* a lock without READONLY: the rows go back at the last Unlock */
     DWORD tex_slot;         /* a level of texture slot - 1 (d3d/texture.c), 0 = none */
+    /* a P8 texture (hal32/design.md 18, "Paletted textures"): its indices
+     * in system memory, which the CPU reads at its own speed for the
+     * conversion (VRAM through BAR1 is uncached); not in vid_used. The top
+     * level keeps the palette SETPALETTE named for it (d3d/pal.c): the
+     * DirectDraw local and the handle, and the palette table's entry + 1
+     * found for them last */
+    BOOL  sys;
+    DWORD pal_dd, pal_h, pal_i;
     DWORD fourcc;           /* DXT1-5: rows of 4x4 blocks, pitch = one row of blocks; 0 = RGB */
     DWORD owner, opid;      /* the process instance that made it (hal_process_key) and its pid: the census */
     const void *gbl;        /* the DirectDraw global it was made for: compared, never read (the sweep) */

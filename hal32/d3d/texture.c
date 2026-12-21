@@ -48,10 +48,12 @@
 #include "d3d/d3d.h"
 #include "g3d.h"
 #include "g3d_tex.h"
+#include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
 #include "ir/ir.h"
 #include "d3d/texconv.h"
 #include "d3d/texmap.h"
+#include "g3d_pal.h"
 
 #define MAX_TEX    HAL_MAX_SURFACES     /* each texture has a surface of its own: never the first to run out */
 #define MAX_CUBE   (HAL_MAX_SURFACES / 6 + 1)  /* a cube has six surfaces or more */
@@ -67,6 +69,7 @@
 #define NFMT TEXMAP_NFMT
 #define BUMP TM_BUMP
 #define CONV_L6V5U5 TM_CONV_L6V5U5
+#define CONV_P8 TM_CONV_P8
 typedef char texmap_numbers[(TM_ADDR_WRAP == D3DTADDRESS_WRAP && TM_ADDR_MIRROR == D3DTADDRESS_MIRROR &&
                              TM_ADDR_CLAMP == D3DTADDRESS_CLAMP && TM_ADDR_BORDER == D3DTADDRESS_BORDER &&
                              TM_TFG_POINT == D3DTFG_POINT && TM_TFG_LINEAR == D3DTFG_LINEAR &&
@@ -87,6 +90,7 @@ typedef struct {
     DWORD tic;                          /* TIC entry + 1, 0 = none */
     DWORD seq;                          /* the fence after which no queued work reads the copy (0 = none) */
     DWORD used;                         /* use_tick at its last lookup: the copies' least recently used */
+    DWORD pal_gen;                      /* P8: the palette generation the copy holds (pal.c), 0 = none yet */
 } TEX;
 
 static TEX tex[MAX_TEX];
@@ -149,6 +153,11 @@ static DWORD format_of(LPDDRAWI_DDRAWSURFACE_LCL s, const SURFREC *r)
     }
     if (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) {
         const DDPIXELFORMAT *pf = &s->lpGbl->ddpfSurface;
+        if ((pf->dwFlags & DDPF_PALETTEINDEXED8) && r->bpp == 8 && hal_pal_on) {      /* P8: the last row */
+            for (i = 0; i < NFMT; i++)
+                if (fmts[i].fourcc == TM_PAL8) return i;
+            return NFMT;
+        }
         if (!(pf->dwFlags & DDPF_RGB) || (pf->dwFlags & (DDPF_PALETTEINDEXED8 | DDPF_FOURCC))) return NFMT;
         rmask = pf->dwRBitMask;
         amask = (pf->dwFlags & DDPF_ALPHAPIXELS) ? pf->dwRGBAlphaBitMask : 0;
@@ -653,6 +662,34 @@ BOOL d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4])
                     lcl->dwFlags, lcl->ddckCKSrcBlt.dwColorSpaceLowValue, lcl->ddckCKSrcBlt.dwColorSpaceHighValue);
         return FALSE;
     }
+    if (fmts[t->fmt].conv == CONV_P8) {
+        /* P8: the key is an index; its entry in the copy is the key colour,
+         * all four channels (the copy's alpha is 0xff without an alpha
+         * palette). Another entry of that colour is discarded too, logged
+         * once (docs/plans/paletted.md R3) */
+        static DWORD n_dup, n_range, scanned;
+        DWORD gen, k = lcl->ddckCKSrcBlt.dwColorSpaceLowValue & 0xFF, i, dup = 0;
+        const u32 *pal = d3dpal_of(LVL(t, 0, 0), &gen);
+        u32 key = pal[k];
+        if (lcl->ddckCKSrcBlt.dwColorSpaceHighValue != lcl->ddckCKSrcBlt.dwColorSpaceLowValue && n_range++ < 4)
+            hal_log("colour key %08lx..%08lx on a P8 texture: index %lu alone keyed", lcl->ddckCKSrcBlt.dwColorSpaceLowValue,
+                    lcl->ddckCKSrcBlt.dwColorSpaceHighValue, k);
+        if (!n_dup && gen != scanned) {      /* each palette generation once, until one is found */
+            scanned = gen;
+            for (i = 0; i < 256; i++) dup += i != k && pal[i] == key;
+            if (dup) {
+                n_dup++;
+                hal_log("colour key index %lu of a P8 texture: %lu other entries have its colour %08lx, their texels "
+                        "are not drawn either (logged once)", k, dup, key);
+            }
+        }
+        mask[0] = 0x00FF0000;
+        mask[1] = 0x0000FF00;
+        mask[2] = 0x000000FF;
+        mask[3] = 0xFF000000;
+        texconv_ckey(key, key, mask, lo, hi);
+        return TRUE;
+    }
     if (lcl->dwFlags & DDRAWISURF_HASPIXELFORMAT) {
         const DDPIXELFORMAT *pf = &lcl->lpGbl->ddpfSurface;
         if (!(pf->dwFlags & DDPF_RGB) || (pf->dwFlags & (DDPF_FOURCC | DDPF_PALETTEINDEXED8 | DDPF_BUMPDUDV))) {
@@ -811,14 +848,16 @@ void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b)
     }
 }
 
-/* A level whose copy is not its texels (CONV_L6V5U5): the CPU converts
- * the surface's rows into the vertex ring, in bands of at most
+/* A level whose copy is not its texels (CONV_L6V5U5, CONV_P8): the CPU
+ * converts the surface's rows into the vertex ring, in bands of at most
  * CONV_BAND bytes, and the 2D engine copies each band into its rows of
  * the block-linear copy. The surface is read through its CPU mapping
- * (uncached video memory: one row at a time into a buffer with wide
- * reads, then converted), after the GPU is done writing it (a Blt). */
+ * after the GPU is done writing it (a Blt): uncached video memory one row
+ * at a time into a buffer with wide reads, then converted; a P8 texture's
+ * system memory directly. pal: a P8 level's palette, G3D_TF_BGRA8 words
+ * (g3d_pal_row). */
 #define CONV_BAND (1u << 20)
-static void upload_conv(TEX *t, SURFREC *r, const struct g3d_tex_level *lv, DWORD off)
+static void upload_conv(TEX *t, SURFREC *r, const struct g3d_tex_level *lv, DWORD off, const u32 *pal)
 {
     static BYTE row[4096 * 2];
     const struct g3d_tex_fmt *f = hw_fmt(t);
@@ -836,16 +875,23 @@ static void upload_conv(TEX *t, SURFREC *r, const struct g3d_tex_level *lv, DWOR
         src = (src + 255) & ~(u64)255;
         PROF_BYTES(PB_CPUCOPY, sbytes * n);
         for (y = 0; y < n; y++) {
-            CopyMemory(row, (const BYTE *)r->cpu + (y0 + y) * r->pitch, sbytes);
-            texconv_l6v5u5(row, dst + y * aligned, w);
+            const BYTE *src = (const BYTE *)r->cpu + (y0 + y) * r->pitch;
+            if (pal && r->sys) {
+                g3d_pal_row((u32 *)(dst + y * aligned), src, w, pal);
+                continue;
+            }
+            CopyMemory(row, src, sbytes);
+            if (pal) g3d_pal_row((u32 *)(dst + y * aligned), row, w, pal);
+            else texconv_l6v5u5(row, dst + y * aligned, w);
         }
         PROF_BYTES(PB_GPUCOPY, w * f->bpb * n);
         blt_copy_rows(t->gpu + off, tm, w, h, y0, src, aligned, n, f->copy);
     }
 }
 
-/* face k level l from its DirectDraw surface into the block-linear copy */
-static void upload(TEX *t, DWORD k, DWORD l)
+/* face k level l from its DirectDraw surface into the block-linear copy
+ * (pal: a P8 texture's palette) */
+static void upload(TEX *t, DWORD k, DWORD l, const u32 *pal)
 {
     SURFREC *r = LVL(t, k, l);
     const struct g3d_tex_fmt *f = hw_fmt(t);
@@ -856,7 +902,7 @@ static void upload(TEX *t, DWORD k, DWORD l)
     DWORD pitch = r->pitch;
     if (fmts[t->fmt].conv) {
         PROF_COUNT(PK_TEXUP, 1);
-        upload_conv(t, r, &lv, off);
+        upload_conv(t, r, &lv, off, pal);
         return;
     }
     if (pitch % 64) {                   /* rows the 2D engine does not take: realigned by the CPU */
@@ -881,7 +927,8 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
 {
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
     TEX *t;
-    DWORD l, k, slot, tsc, n = 0, seq;
+    DWORD l, k, slot, tsc, n = 0, seq, gen;
+    const u32 *pal = NULL;
     PROF_PUSH(PC_TEX);
     PROF_COUNT(PK_TEXBIND, 1);
     if (!(t = tex_of(c, stage, &lcl))) {
@@ -891,6 +938,16 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
     if (!t->tic) tic_take(t);
     else tic_touch(t->tic - 1, FALSE);
     slot = t->tic - 1;
+    if (fmts[t->fmt].conv == CONV_P8) {
+        /* the palette changed since the copy was made: every level again,
+         * converted with the palette now in force (pal.c) */
+        pal = d3dpal_of(LVL(t, 0, 0), &gen);
+        if (gen != t->pal_gen) {
+            for (k = 0; k < t->nface; k++)
+                for (l = 0; l < t->nlvl; l++) LVL(t, k, l)->cpu_written = TRUE;
+            t->pal_gen = gen;
+        }
+    }
     for (k = 0; k < t->nface; k++)
         for (l = 0; l < t->nlvl; l++) {
             SURFREC *r = LVL(t, k, l);
@@ -899,9 +956,25 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
                 r->cpu_written = TRUE;
             }
             if (!r->cpu_written) continue;
-            upload(t, k, l);
+            if (pal && !n && !seq_passed(t->seq)) {
+                /* a queued draw samples the old copy: it reads it before
+                 * the 2D engine writes the new one (gl/tex.c does the same) */
+                pb_space(chan_pb(), 2);
+                pb_method1(chan_pb(), NV50_SUBCH_3D, NV50_3D_GRAPH_SERIALIZE, 0);
+            }
+            upload(t, k, l, pal);
             r->cpu_written = FALSE;
             n++;
+            if (pal) {
+                PROF_COUNT(PK_PALCONV, 1);
+                c->pal_conv++;
+                c->pal_texels += r->width * r->height;
+                if (!c->pal_conv_logged) {
+                    c->pal_conv_logged = TRUE;
+                    hal_log("texture: P8 %lux%lu, %lu levels: ctx %lu (interface %lu, pid %lx) draws paletted textures",
+                            LVL(t, 0, 0)->width, LVL(t, 0, 0)->height, t->nlvl, c->id, c->dxif, GetCurrentProcessId());
+                }
+            }
         }
     if (n) {
         n_uploads += n;
