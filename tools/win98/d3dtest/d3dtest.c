@@ -115,6 +115,7 @@
 #include "nv50core/api.h"
 #include "../common/tlog.h"
 #include "msaa.h"
+#include "z16rows.h"
 
 static int fails;
 static BOOL g_stencil;                  /* render(): a Z buffer with 8 stencil bits (D24S8) */
@@ -3782,6 +3783,7 @@ typedef struct {
     DWORD mem;
     LPDIRECT3DVIEWPORT3 vp3;            /* the current viewport of a version-3 device (Clear2) */
     LPDIRECT3DVIEWPORT2 vp2;            /* the current viewport of a version-2 device (Clear) */
+    LPDIRECTDRAWSURFACE4 rt;            /* the target (lscene_zmixed's DX7 device) */
 } LDEV;
 typedef void (*LSCENE)(LDEV *);
 
@@ -3966,6 +3968,7 @@ static BOOL l_render(int ver, REFCLSID type, DWORD mem, const DDPIXELFORMAT *pf,
     d.ver = ver;
     d.mem = mem;
     if (!(rt = l_surface(w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | mem, pf))) return FALSE;
+    d.rt = rt;
     l_z = NULL;
     if (l_zbuf) {
         DDPIXELFORMAT zpf;
@@ -4584,14 +4587,15 @@ static void lscene_zslope(LDEV *d)
  * sits on a rounding point of the card's sub-pixel grid, the two passes'
  * triangles get different depth planes, and on a float depth buffer the
  * second pass, ZWRITEENABLE off and ZFUNC LESSEQUAL or EQUAL, fails on a
- * pattern of pixels (hal32/design.md 14, "Depth of 16-bit Z buffers").
- * The HAL puts both passes on its grid for 16-bit buffers. 24 quads of
- * 10x10 pixels, each a fan of two triangles, their top and bottom edges
- * at k/256 or (k + 1/2)/256 of a pixel above a pixel edge, pass 1 there
- * plus 4 ulps (red), pass 2 there minus 4 ulps (green); depth only along
- * y, 16 grid steps a pixel, on a grid value at each pixel centre. Every
- * quad must show green. */
-#define TP_GRID 262144.0                /* the HAL's depth grid for 16-bit buffers: 2^18 (FFPS_DEPTH16_BITS) */
+ * pattern of pixels. The HAL's scaled 24-bit buffer for a 16-bit request
+ * stores both passes' depths on its grid (hal32/design.md 14, "The
+ * 24-bit buffer"). 24 quads of 10x10 pixels, each a fan of two
+ * triangles, their top and bottom edges at k/256 or (k + 1/2)/256 of a
+ * pixel above a pixel edge, pass 1 there plus 4 ulps (red), pass 2 there
+ * minus 4 ulps (green); depth only along y, 16 quarter steps of a 16-bit
+ * step a pixel, on a multiple of 2^-18 at each pixel centre. Every quad
+ * must show green. */
+#define TP_Q 262144.0                   /* quarter steps of a 16-bit step in 1.0: 2^18 */
 static DWORD tp_func;                   /* pass 2's ZFUNC */
 
 static float tp_ulps(float f, int n)
@@ -4613,7 +4617,7 @@ static void tp_quad(LDEV *d, DWORD i, DWORD j, int ulps, DWORD c)
         float y = (k == 0 || k == 1) ? yt : yb;
         v[k].sx = (k == 0 || k == 3) ? x0 : x1;
         v[k].sy = tp_ulps(y, ulps);
-        v[k].sz = (float)((259600.0 + 16.0 * ((double)y + 0.5)) / TP_GRID);
+        v[k].sz = (float)((259600.0 + 16.0 * ((double)y + 0.5)) / TP_Q);
         v[k].rhw = 1.0f;
         v[k].color = c;
         v[k].specular = 0;
@@ -4650,71 +4654,346 @@ static void lscene_twopass(LDEV *d)
     l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
 }
 
-/* The edges of the grid steps (hal32/design.md 14, "The depth of a
- * 16-bit Z buffer"): flat quads over a written first pass (red) at depths
- * on the HAL's grid, a second pass with ZWRITEENABLE off. Rows 1 to 4
- * modulate (ZERO x SRCCOLOR, half red: 0x800000 where they pass). Row 1:
- * LESSEQUAL, the first pass 0.49 of a grid step past a grid value, the
- * second at 0.51, either side of the rounding edge: it passes. Row 2:
- * LESSEQUAL 1.2 grid steps behind: it fails. Row 3: GREATEREQUAL at 0.51
- * and 0.49: it passes. Row 4: LESS at the first pass's own depth: it
- * fails. Rows 5 to 7 paint green without blending, under LESSEQUAL:
- * either side of the edge it fails (no lean for a pass that paints), at
- * the same depth it passes, and 0.73 of a 16-bit step behind where a
- * 16-bit buffer would round both to one step (Half-Life's open gate in
- * its wall, docs/software.md) it fails. */
-static void lscene_twopass_edge(LDEV *d)
+/* The 16-bit Z scenes of z16rows.h (hal32/design.md 14, "The 24-bit
+ * buffer"): rows of flat quads, depths in quarter steps of a 16-bit step
+ * (g = 4 of the 24-bit buffer).
+ * Rows of 5 pixels every 6, from x 2 to 67. */
+static DWORD z_row0;                    /* the first z16_edge row of the scene */
+
+static void z_states(LDEV *d, BOOL zw, DWORD func, BOOL modulate)
 {
-    static const float z1[7] = { 0.49f, 0.49f, 0.51f, 0.1f, 0.49f, 0.1f, 2.4f },
-                       z2[7] = { 0.51f, 1.69f, 0.49f, 0.1f, 0.51f, 0.1f, 5.32f };
-    static const DWORD f2[7] = { D3DCMP_LESSEQUAL, D3DCMP_LESSEQUAL, D3DCMP_GREATEREQUAL, D3DCMP_LESS, D3DCMP_LESSEQUAL,
-                                 D3DCMP_LESSEQUAL, D3DCMP_LESSEQUAL };
-    DWORD r;
+    l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, modulate);
+    if (modulate) {
+        l_rs(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_ZERO);
+        l_rs(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_SRCCOLOR);
+    }
+    l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, zw);
+    l_rs(d, D3DRENDERSTATE_ZFUNC, func);
+}
+
+static void z_row(LDEV *d, DWORD r, float z, DWORD color)
+{
+    float y0 = (float)(2 + 6 * r) - 0.5f;
+    l_quad_z(d, 1.5f, y0, 67.5f, y0 + 5.0f, 0.0f, 0.0f, 1.0f, 1.0f, color, z);
+}
+
+static void z_back(LDEV *d)             /* the background at 0.999, depth written */
+{
     l_base(d);
     l_rs(d, D3DRENDERSTATE_ZENABLE, TRUE);
-    l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
-    l_rs(d, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+    z_states(d, TRUE, D3DCMP_ALWAYS, FALSE);
     l_quad_z(d, -0.5f, -0.5f, 69.5f, 44.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF101010, 0.999f);
-    for (r = 0; r < 7; r++) {
-        float y0 = (float)(2 + 6 * r) - 0.5f;
-        l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
-        l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
-        l_rs(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
-        l_quad_z(d, 1.5f, y0, 67.5f, y0 + 5.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFF0000, (float)((157284.0 + z1[r]) / TP_GRID));
-        if (r < 4) {
-            l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
-            l_rs(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_ZERO);
-            l_rs(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_SRCCOLOR);
-        }
-        l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, FALSE);
-        l_rs(d, D3DRENDERSTATE_ZFUNC, f2[r]);
-        l_quad_z(d, 1.5f, y0, 67.5f, y0 + 5.0f, 0.0f, 0.0f, 1.0f, 1.0f, r < 4 ? 0xFF800000 : 0xFF00FF00,
-                 (float)((157284.0 + z2[r]) / TP_GRID));
-    }
+}
+
+static void z_end(LDEV *d)
+{
     l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+    l_rs(d, D3DRENDERSTATE_ZBIAS, 0);
     l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
     l_rs(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
     l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
 }
 
-static DWORD want_twopass_edge(DWORD x, DWORD y)
+/* z16_edge: a first pass painted red at q1, a second at q2 with
+ * ZWRITEENABLE off that modulates (ZERO x SRCCOLOR, half red where it
+ * passes) or paints green */
+static void lscene_z16edge(LDEV *d)
 {
-    static const DWORD c[7] = { 0x800000, 0xFF0000, 0x800000, 0xFF0000, 0xFF0000, 0x00FF00, 0xFF0000 };
-    DWORD r = (y - 2) / 6;
-    if (x < 2 || x >= 68 || y < 2 || (y - 2) % 6 >= 5 || r >= 7) return 0x101010;
-    return c[r];
+    DWORD r;
+    z_back(d);
+    for (r = 0; r < 7; r++) {
+        const Z16ROW *e = &z16_edge[z_row0 + r];
+        z_states(d, TRUE, D3DCMP_LESSEQUAL, FALSE);
+        z_row(d, r, (float)((Z16_EDGE_BASE + e->q1) / Z16_Q), 0xFFFF0000);
+        z_states(d, FALSE, e->func, e->modulate);
+        z_row(d, r, (float)((Z16_EDGE_BASE + e->q2) / Z16_Q), e->modulate ? 0xFF800000 : 0xFF00FF00);
+    }
+    z_end(d);
 }
 
-/* The grid against a clear and ZBIAS (hal32/design.md 14, "The depth of
- * a 16-bit Z buffer"). Through IDirect3DDevice3 the Z buffer is cleared
- * to 0.3 (Clear2), off the grid: row 1 draws at 0.3 under LESSEQUAL and
+static DWORD want_z16rows(DWORD x, DWORD y, const Z16ROW *rows, DWORD n)
+{
+    DWORD r = (y - 2) / 6;
+    if (x < 2 || x >= 68 || y < 2 || (y - 2) % 6 >= 5 || r >= n) return 0x101010;
+    if (!rows[r].shown) return rows[r].q1 == Z16_Q ? 0x101010 : 0xFF0000;
+    return rows[r].modulate ? 0x800000 : 0x00FF00;
+}
+
+static DWORD want_z16edge(DWORD x, DWORD y)
+{
+    return want_z16rows(x, y, z16_edge + z_row0, 7);
+}
+
+/* z16_far: the buffer at 1.0 (IDirect3DDevice3: Clear2; IDirect3DDevice2,
+ * whose viewport clears no depth: a quad with ZFUNC ALWAYS), then green
+ * rows just in front of it */
+static void lscene_z16far(LDEV *d)
+{
+    D3DRECT rc;
+    DWORD r;
+    l_base(d);
+    l_rs(d, D3DRENDERSTATE_ZENABLE, TRUE);
+    if (d->ver == 3) {
+        rc.x1 = 0; rc.y1 = 0; rc.x2 = 70; rc.y2 = 45;
+        IDirect3DViewport3_Clear2(d->vp3, 1, &rc, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
+    } else {
+        z_states(d, TRUE, D3DCMP_ALWAYS, FALSE);
+        l_quad_z(d, -0.5f, -0.5f, 69.5f, 44.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF101010, (float)(Z16_FAR_BASE / Z16_Q));
+    }
+    for (r = 0; r < Z16_FAR_ROWS; r++) {
+        z_states(d, FALSE, z16_far[r].func, FALSE);
+        z_row(d, r, (float)(z16_far[r].q2 / Z16_Q), 0xFF00FF00);
+    }
+    z_end(d);
+}
+
+static DWORD want_z16far(DWORD x, DWORD y)
+{
+    return want_z16rows(x, y, z16_far, Z16_FAR_ROWS);
+}
+
+/* z16_bias: per row a depth, per column of 16 pixels a base (red), a
+ * blocker m4 quarter steps nearer (blue) and a decal with ZBIAS n (green)
+ * under LESSEQUAL */
+static void lscene_z16bias(LDEV *d)
+{
+    DWORD r, c;
+    z_back(d);
+    for (r = 0; r < Z16_BIAS_Z; r++)
+        for (c = 0; c < Z16_BIAS_COLS; c++) {
+            float x0 = (float)(2 + 17 * c) - 0.5f, y0 = (float)(2 + 10 * r) - 0.5f;
+            double q = z16_bias_q[r];
+            z_states(d, TRUE, D3DCMP_ALWAYS, FALSE);
+            l_quad_z(d, x0, y0, x0 + 15.0f, y0 + 8.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFF0000, (float)(q / Z16_Q));
+            z_states(d, TRUE, D3DCMP_LESSEQUAL, FALSE);
+            l_quad_z(d, x0, y0, x0 + 15.0f, y0 + 8.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF0000FF,
+                     (float)((q - z16_bias[c].m4) / Z16_Q));
+            z_states(d, FALSE, D3DCMP_LESSEQUAL, FALSE);
+            l_rs(d, D3DRENDERSTATE_ZBIAS, z16_bias[c].n);
+            l_quad_z(d, x0, y0, x0 + 15.0f, y0 + 8.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF00FF00, (float)(q / Z16_Q));
+            l_rs(d, D3DRENDERSTATE_ZBIAS, 0);
+        }
+    z_end(d);
+}
+
+static DWORD want_z16bias(DWORD x, DWORD y)
+{
+    DWORD r = (y - 2) / 10, c = (x - 2) / 17;
+    if (x < 2 || y < 2 || (x - 2) % 17 >= 15 || (y - 2) % 10 >= 8 || r >= Z16_BIAS_Z || c >= Z16_BIAS_COLS) return 0x101010;
+    return z16_bias[c].shown ? 0x00FF00 : 0x0000FF;
+}
+
+/* The Z lock: each column's value written through a Lock into rows 1 and
+ * 2, then green draws at v / 65535 under EQUAL (row 1, shown) and LESS
+ * (row 2, hidden); draws at (v + f) / 65535 in row 3, read back through
+ * a Lock, and a marker per column in row 4, drawn without depth: green
+ * where the lock read z16_lock_read, red where not */
+static void lscene_z16lock(LDEV *d)
+{
+    DWORD c, got[Z16_LOCK_COLS];
+    z_back(d);
+    for (c = 0; c < Z16_LOCK_COLS; c++) l_z16(2 + 11 * c, 2, z16_lock_v[c], 10, 11);
+    for (c = 0; c < Z16_LOCK_COLS; c++) {
+        float x0 = (float)(2 + 11 * c) - 0.5f, z = (float)((double)z16_lock_v[c] / 65535.0);
+        z_states(d, FALSE, D3DCMP_EQUAL, FALSE);
+        l_quad_z(d, x0, 1.5f, x0 + 10.0f, 6.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF00FF00, z);
+        z_states(d, FALSE, D3DCMP_LESS, FALSE);
+        l_quad_z(d, x0, 7.5f, x0 + 10.0f, 12.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF00FF00, z);
+        z_states(d, TRUE, D3DCMP_ALWAYS, FALSE);
+        l_quad_z(d, x0, 13.5f, x0 + 10.0f, 18.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF0000FF,
+                 (float)(((double)z16_lock_v[c] + z16_lock_f[c]) / 65535.0));
+    }
+    for (c = 0; c < Z16_LOCK_COLS; c++) got[c] = l_z16(2 + 11 * c + 5, 16, 0, 0, 0);
+    l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
+    for (c = 0; c < Z16_LOCK_COLS; c++) {
+        float x0 = (float)(2 + 11 * c) - 0.5f;
+        if (got[c] != z16_lock_read[c])
+            say("L%d Z lock: a draw at %lu + %lu/10 read %08lx, want %lu", d->ver, (DWORD)z16_lock_v[c],
+                (DWORD)(z16_lock_f[c] * 10.0 + 0.5), got[c], (DWORD)z16_lock_read[c]);
+        l_quad_z(d, x0, 19.5f, x0 + 10.0f, 24.5f, 0.0f, 0.0f, 1.0f, 1.0f,
+                 got[c] == z16_lock_read[c] ? 0xFF00FF00 : 0xFFFF0000, 0.5f);
+    }
+    z_end(d);
+}
+
+static DWORD want_z16lock(DWORD x, DWORD y)
+{
+    if (x < 2 || (x - 2) % 11 >= 10 || (x - 2) / 11 >= Z16_LOCK_COLS || y < 2 || y >= 25) return 0x101010;
+    if (y < 7) return 0x00FF00;
+    if (y < 13) return 0x101010;
+    if (y < 14) return NOCHECK;
+    if (y < 19) return 0x0000FF;
+    if (y < 20) return NOCHECK;
+    return 0x00FF00;
+}
+
+/* DDBLT_DEPTHFILL (DirectDraw's emulation writes the lock twin): each
+ * value of z16_fill_v into two rows, a green draw at v / 65535 under EQUAL
+ * (shown) and one under LESS (hidden) */
+static void lscene_z16fill(LDEV *d)
+{
+    DWORD i;
+    DDBLTFX fx;
+    RECT rc;
+    z_back(d);
+    for (i = 0; i < Z16_FILLS; i++) {
+        float z = (float)z16_fill_z(z16_fill_v[i]);
+        ZeroMemory(&fx, sizeof fx);
+        fx.dwSize = sizeof fx;
+        fx.dwFillDepth = z16_fill_v[i];
+        rc.left = 0; rc.right = 70; rc.top = (LONG)(2 + 12 * i); rc.bottom = rc.top + 11;
+        if (FAILED(IDirectDrawSurface4_Blt(l_z, &rc, NULL, NULL, DDBLT_DEPTHFILL | DDBLT_WAIT, &fx)))
+            say("L%d depth fill %04lx: refused", d->ver, (DWORD)z16_fill_v[i]);
+        z_states(d, FALSE, D3DCMP_EQUAL, FALSE);
+        z_row(d, 2 * i, z, 0xFF00FF00);
+        z_states(d, FALSE, D3DCMP_LESS, FALSE);
+        z_row(d, 2 * i + 1, z, 0xFF00FF00);
+    }
+    z_end(d);
+}
+
+static DWORD want_z16fill(DWORD x, DWORD y)
+{
+    DWORD r = (y - 2) / 6;
+    if (x < 2 || x >= 68 || y < 2 || (y - 2) % 6 >= 5 || r >= 2 * Z16_FILLS) return 0x101010;
+    return r & 1 ? 0x101010 : 0x00FF00;
+}
+
+/* One Z buffer, two contexts (hal32/design.md 14, "The 24-bit buffer":
+ * the first bind chooses the buffer's format, and its scale belongs to
+ * the buffer). z_mixed 0: the IDirect3DDevice3 binds it first, drawing
+ * the background and a base at 0.3 (depth only), then an
+ * IDirect3DDevice2 on the same target draws the rows; 1: the other way
+ * round. Rows: green at 0.3 under EQUAL (shown), a step behind under
+ * LESSEQUAL (hidden), a step in front under LESS (shown), red at 0.6
+ * under LESS (hidden). A DX7 context cannot share the buffer here: the
+ * DirectDraw object of DirectDrawCreate gives no IDirectDraw7
+ * (E_NOINTERFACE). */
+static DWORD z_mixed;
+
+static void zm_quad(LDEV *d, BOOL two, DWORD r, float z, DWORD func, DWORD color)
+{
+    D3DTLVERTEX v[4];
+    DWORD i;
+    float y0 = (float)(2 + 6 * r) - 0.5f;
+    for (i = 0; i < 4; i++) {
+        v[i].sx = (i & 1) ? 67.5f : 1.5f;
+        v[i].sy = (i & 2) ? y0 + 5.0f : y0;
+        v[i].sz = z;
+        v[i].rhw = 1.0f;
+        v[i].color = color;
+        v[i].specular = 0;
+        v[i].tu = v[i].tv = 0.0f;
+    }
+    if (two) {
+        IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_ZFUNC, func);
+        IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, 0);
+    } else {
+        IDirect3DDevice3_SetRenderState(d->d3, D3DRENDERSTATE_ZFUNC, func);
+        IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+    }
+}
+
+static void zm_draw(LDEV *d, BOOL two, BOOL base)
+{
+    const float zc = 0.3f, st = 1.0f / 65536.0f;
+    DWORD r;
+    if (two) {
+        IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_ZENABLE, TRUE);
+        IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_CULLMODE, D3DCULL_NONE);
+        IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_ZWRITEENABLE, base);
+    } else {
+        IDirect3DDevice3_SetRenderState(d->d3, D3DRENDERSTATE_ZENABLE, TRUE);
+        IDirect3DDevice3_SetRenderState(d->d3, D3DRENDERSTATE_CULLMODE, D3DCULL_NONE);
+        IDirect3DDevice3_SetRenderState(d->d3, D3DRENDERSTATE_ZWRITEENABLE, base);
+    }
+    if (base) {
+        D3DTLVERTEX v[4];
+        DWORD i;
+        for (i = 0; i < 4; i++) {
+            v[i].sx = (i & 1) ? 69.5f : -0.5f;
+            v[i].sy = (i & 2) ? 44.5f : -0.5f;
+            v[i].sz = 0.999f;
+            v[i].rhw = 1.0f;
+            v[i].color = 0xFF101010;
+            v[i].specular = 0;
+            v[i].tu = v[i].tv = 0.0f;
+        }
+        if (two) {
+            IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+            IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, 0);
+        } else {
+            IDirect3DDevice3_SetRenderState(d->d3, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+            IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+        }
+        for (r = 0; r < 4; r++) zm_quad(d, two, r, zc, D3DCMP_ALWAYS, 0xFF101010);
+        return;
+    }
+    zm_quad(d, two, 0, zc, D3DCMP_EQUAL, 0xFF00FF00);
+    zm_quad(d, two, 1, zc + st, D3DCMP_LESSEQUAL, 0xFF00FF00);
+    zm_quad(d, two, 2, zc - st, D3DCMP_LESS, 0xFF00FF00);
+    zm_quad(d, two, 3, 0.6f, D3DCMP_LESS, 0xFFFF0000);
+}
+
+static void lscene_zmixed(LDEV *d)
+{
+    LPDIRECTDRAWSURFACE rt1 = NULL;
+    LPDIRECT3DVIEWPORT2 vp2 = NULL;
+    D3DVIEWPORT2 vp;
+    LDEV e = *d;
+    HRESULT hr;
+    l_base(d);
+    if (!z_mixed) zm_draw(d, FALSE, TRUE);
+    IDirect3DDevice3_EndScene(d->d3);
+    e.d2 = NULL;
+    ZeroMemory(&vp, sizeof vp);
+    vp.dwSize = sizeof vp;
+    vp.dwWidth = 70;
+    vp.dwHeight = 45;
+    vp.dvClipX = -1.0f;
+    vp.dvClipY = 1.0f;
+    vp.dvClipWidth = 2.0f;
+    vp.dvClipHeight = 2.0f;
+    vp.dvMaxZ = 1.0f;
+    if (FAILED(hr = IDirectDrawSurface4_QueryInterface(d->rt, &IID_IDirectDrawSurface, (LPVOID *)&rt1)) ||
+        FAILED(hr = IDirect3D2_CreateDevice(l_d3d2, &IID_IDirect3DHALDevice, rt1, &e.d2)) ||
+        FAILED(hr = IDirect3D2_CreateViewport(l_d3d2, &vp2, NULL))) {
+        say("L%d two contexts: no IDirect3DDevice2 on the target (%08lx)", d->ver, hr);
+    } else {
+        IDirect3DDevice2_AddViewport(e.d2, vp2);
+        IDirect3DViewport2_SetViewport2(vp2, &vp);
+        IDirect3DDevice2_SetCurrentViewport(e.d2, vp2);
+        if (SUCCEEDED(IDirect3DDevice2_BeginScene(e.d2))) {
+            zm_draw(&e, TRUE, z_mixed != 0);
+            IDirect3DDevice2_EndScene(e.d2);
+        }
+        IDirect3DDevice2_DeleteViewport(e.d2, vp2);
+    }
+    if (vp2) IDirect3DViewport2_Release(vp2);
+    if (e.d2) IDirect3DDevice2_Release(e.d2);
+    if (rt1) IDirectDrawSurface_Release(rt1);
+    IDirect3DDevice3_BeginScene(d->d3);
+    if (z_mixed) zm_draw(d, FALSE, FALSE);
+    z_end(d);
+}
+
+static DWORD want_zmixed(DWORD x, DWORD y)
+{
+    DWORD r = (y - 2) / 6;
+    if (x < 2 || x >= 68 || y < 2 || (y - 2) % 6 >= 5 || r >= 4) return 0x101010;
+    return r == 0 || r == 2 ? 0x00FF00 : 0x101010;
+}
+
+/* A clear and ZBIAS on the 24-bit buffer (hal32/design.md 14, "The
+ * 24-bit buffer"). Through IDirect3DDevice3 the Z buffer is cleared to
+ * 0.3 (Clear2), between two 16-bit steps: row 1 draws at 0.3 under LESSEQUAL and
  * row 2 under EQUAL, both shown; row 3 one 16-bit step behind 0.3 stays
  * hidden. Through IDirect3DDevice2, whose Clear takes no depth, rows 1 to
  * 3 are not drawn. Rows 4 and 5: a surface (red)
- * whose depth runs over 25 grid steps along x, around 0.1 and 0.4, then
- * the same quad with ZBIAS 1 (green) under LESSEQUAL: it covers it
- * everywhere, where one ZBIAS step is half a grid step (0.1) and two. */
-static void lscene_gridclear(LDEV *d)
+ * whose depth runs over 25 quarter steps along x, around 0.1 and 0.4,
+ * then the same quad with ZBIAS 1 (green) under LESSEQUAL: it covers it
+ * everywhere. */
+static void lscene_zclear(LDEV *d)
 {
     D3DRECT r;
     D3DTLVERTEX v[4];
@@ -4760,7 +5039,7 @@ static void lscene_gridclear(LDEV *d)
     l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
 }
 
-static DWORD want_gridclear(DWORD x, DWORD y)
+static DWORD want_zclear(DWORD x, DWORD y)
 {
     if (x < 2 || x >= 68) return 0x101010;
     if ((l_ver == 3 && ((y >= 2 && y < 7) || (y >= 10 && y < 15))) || (y >= 26 && y < 31) || (y >= 34 && y < 39))
@@ -4769,8 +5048,7 @@ static DWORD want_gridclear(DWORD x, DWORD y)
 }
 
 /* scene_farplane's rows through IDirect3DDevice3 (Clear2 to 1.0) and
- * IDirect3DDevice2 (the viewport's Clear, to 1.0), on a 16-bit Z buffer:
- * the depth on the HAL's grid */
+ * IDirect3DDevice2 (the viewport's Clear, to 1.0), on a 16-bit Z buffer */
 static void lfp_quad(LDEV *d, DWORD r, float zl, float zr, float rhw, DWORD c)
 {
     D3DTLVERTEX v[4];
@@ -4942,11 +5220,32 @@ static void l_scenes(void)
     tp_func = D3DCMP_EQUAL;
     l_expect(lscene_twopass, "16-bit Z: a second pass with y a few ulps off, ZFUNC EQUAL, covers the first "
              "(Half-Life's lightmaps on alpha-tested surfaces)", want_twopass, 0);
-    l_expect(lscene_twopass_edge, "16-bit Z: modulating second passes either side of a grid step's edge (LESSEQUAL, "
-             "GREATEREQUAL: shown), 1.2 grid steps behind and LESS over itself (hidden); painting ones across the edge "
-             "(hidden), at the same depth (shown) and 0.73 of a 16-bit step behind (hidden)", want_twopass_edge, 2);
-    l_expect(lscene_gridclear, "16-bit Z: draws at a cleared depth off the grid (LESSEQUAL, EQUAL: shown; a step "
-             "behind: hidden), ZBIAS 1 over a surface at 0.1 and 0.4 (shown)", want_gridclear, 0);
+    z_row0 = 0;
+    l_expect(lscene_z16edge, "16-bit Z: modulating second passes either side of an edge of a quarter step (LESSEQUAL, "
+             "GREATEREQUAL: shown), 1.2 quarter steps behind and LESS over itself (hidden); painting ones across the "
+             "edge (hidden), at the same depth (shown) and 0.73 of a step behind (hidden)", want_z16edge, 2);
+    z_row0 = 7;
+    l_expect(lscene_z16edge, "16-bit Z: a modulating pass a step behind (hidden), EQUAL at the same depth (shown) and "
+             "across an edge (hidden), modulating EQUAL within a quarter step, LESSEQUAL 0.9 behind and GREATEREQUAL "
+             "0.9 in front (shown), LESS a quarter step in front (shown)", want_z16edge, 2);
+    l_expect(lscene_z16far, "16-bit Z: the far plane, cleared to 1.0: draws 0.3 of a quarter step in front (EQUAL, "
+             "LESSEQUAL shown, LESS hidden), 0.7 and 1.3 in front (LESS shown, EQUAL hidden)", want_z16far, 0);
+    l_expect(lscene_z16bias, "16-bit Z: ZBIAS 1 and 2 at 0.5 and 0.75 over a blocker a quarter step less or more "
+             "than n steps in front (shown, hidden)", want_z16bias, 0);
+    l_expect(lscene_z16lock, "16-bit Z: values written through a Lock, then draws at them (EQUAL shown, LESS hidden); "
+             "draws read back through a Lock", want_z16lock, 0);
+    l_expect(lscene_z16fill, "16-bit Z: DDBLT_DEPTHFILL 0xFFFF, 0x4CCD and 0, then draws at them (EQUAL shown, LESS "
+             "hidden; for 0xFFFF 0.3 of a quarter step in front)", want_z16fill, 0);
+    if (l_ver == 3 && l_d3d2) {
+        z_mixed = 0;
+        l_expect(lscene_zmixed, "16-bit Z: one buffer, written at 0.3 by an IDirect3DDevice3 that binds it first, "
+                 "drawn by an IDirect3DDevice2 (EQUAL and in front shown, a step behind hidden)", want_zmixed, 0);
+        z_mixed = 1;
+        l_expect(lscene_zmixed, "16-bit Z: one buffer, written at 0.3 by an IDirect3DDevice2 that binds it first, "
+                 "drawn by an IDirect3DDevice3 (EQUAL and in front shown, a step behind hidden)", want_zmixed, 0);
+    }
+    l_expect(lscene_zclear, "16-bit Z: draws at a cleared depth between two 16-bit steps (LESSEQUAL, EQUAL: shown; "
+             "a step behind: hidden), ZBIAS 1 over a surface at 0.1 and 0.4 (shown)", want_zclear, 0);
     fp_flags = D3DDP_DONOTCLIP;
     l_expect(lscene_farplane, "16-bit Z: XYZRHW depths at 1.0 and outside [0, 1], D3DDP_DONOTCLIP (drawn, clamped "
              "to [0, 1])", want_farplane, 0);

@@ -52,13 +52,13 @@ is in `docs/architecture.md` (sections 5 to 7).
 | `d3d/draw.c` | the draw path: keys, the program cache, constants, render states, viewport, streams, indices, points |
 | `d3d/tnl.c` | transforms, lights, material, clip planes into the fixed-function constants |
 | `d3d/texture.c`, `d3d/texmap.h` | texture copies, uploads, TIC slots, the TSC cache, bindings. The formats and sampler states as `pushbuf/g3d_tex` descriptions |
-| `d3d/shadow.c` | render-target shadows, multisampled shadows and their resolve, Z companions, the 16-bit Z buffer's twin |
+| `d3d/shadow.c` | render-target shadows, multisampled shadows and their resolve, Z companions, the 16-bit Z buffer's twin and its choice of the scaled 24-bit format |
 | `d3d/zpass.c` | the 16-bit Z lock's conversion pass on the card |
 | `d3d/hw.c` | the 3D context's buffers, the framebuffer binding, clears |
 | `d3d/shader.c` | DX8 vertex and pixel shader tokens |
 | `d3d/legacy.c`, `d3d/legacy.h` | DX5/DX6 texture render states mapped to stage 0 |
 | `d3d/d3d.h` | the Direct3D part's internals, PsDebug's bits |
-| `d3d/hidx.h`, `hown.h`, `idx.h`, `vtx.h`, `sb.h`, `zconv.h`, `zconv24.h`, `zbias.h`, `texconv.h` | header-only pieces free of Windows types: the handle hash, handle ownership, SSE2 index work, vertex copies, the state-block arena, the Z conversion, the scaled 24-bit Z buffer's conversions (`docs/plans/z24.md`, not used yet), ZBIAS's polygon offset, texel conversions |
+| `d3d/hidx.h`, `hown.h`, `idx.h`, `vtx.h`, `sb.h`, `zconv.h`, `zconv24.h`, `zbias.h`, `texconv.h` | header-only pieces free of Windows types: the handle hash, handle ownership, SSE2 index work, vertex copies, the state-block arena, the Z conversion, the scaled 24-bit Z buffer's conversions, ZBIAS's polygon offset, texel conversions |
 | `ddi/` | the Win9x DirectDraw/Direct3D DDI declarations (`dx9ddi.h` and the files it includes), written for this project. Provenance in `ddi/SOURCES.md`, coverage in `docs/ddi/headers.md` |
 | `tests/` | host tests of the header-only pieces (below) |
 
@@ -85,7 +85,7 @@ of a `FAULT` line into a function.
   the abandon rule, dead owners, the 3 s line, the 10 s takeover),
   `test_seh` (the exception handler's stage machine), `test_sb` (the
   state-block arena), `test_hidx`, `test_hown`, `test_idx`, `test_vtx`,
-  `test_zconv`, `test_zconv24`, `test_zbias`, `test_texconv`, `test_legacy`, and `test_texmap`
+  `test_zconv`, `test_zconv24`, `test_zbias`, `test_z16rows`, `test_texconv`, `test_legacy`, and `test_texmap`
   (texture.c's layouts, TIC and TSC words and zpass.c's depth entries,
   word for word against the outputs of the code before
   `pushbuf/g3d_tex.c` took them over, with their digests. `tex_old.h` is
@@ -119,6 +119,7 @@ here: they come from the driver tab or `nvset` through the VxD.
 | `LockCensus` | 1: count the entries that arrive with and without the Win16 lock | DriverInit, ContextCreate | `docs/ddi/runtime.md` section 5 |
 | `SehOff` | 1: no exception frame (a fault hangs Windows as it did before) | DriverInit, ContextCreate | `design.md` section 4 |
 | `SehTest`, `SehTestPid`, `SehTestAfter`, `SehTestCount` | fault injection | DriverInit, ContextCreate | `haltest fault`, `design.md` section 4 |
+| `GpuBudgetMB` | caps the budget of the GPU's own copies at that many MB, a test switch (`d3d8test textures` sets and removes it) | DriverInit, ContextCreate | `design.md` section 5 |
 
 A `.reg` file and `regedit /s file.reg` set one in the guest (an example
 is in `design.md` "PsDebug").

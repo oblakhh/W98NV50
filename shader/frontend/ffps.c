@@ -239,7 +239,7 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
     if (ir_module_init(m, SH_STAGE_PIXEL)) return sh_diag_set(diag, SH_ERR_NOMEM, ~0u, "ffps: out of memory");
     if (k->version != FF_KEY_VERSION || k->nstages > FF_MAX_STAGES || k->fog > FFPS_FOG_EXP2 || k->fog_pos > 1 ||
         (k->fog_pos && k->fog < FFPS_FOG_LINEAR) || k->fog_abs > 1 || (k->fog_abs && (k->fog < FFPS_FOG_LINEAR || k->fog_pos)) ||
-        k->dither > FFPS_DITHER_444 || k->ckey > 1 || (!k->a2c && k->a2c_ref) || k->depth16 > FFPS_DEPTH16_CEIL ||
+        k->dither > FFPS_DITHER_444 || k->ckey > 1 || (!k->a2c && k->a2c_ref) || k->pad ||
         (k->ckey && (!k->nstages || !k->st[0].tex))) {
         ir_module_fini(m);
         return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffps: bad key (version %u, %u stages, fog %u)",
@@ -328,24 +328,6 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
     /* transparency antialiasing's sharpened alpha, the alpha's last step (a2c.c) */
     if (k->a2c != SH_PS_A2C_NONE) ffg_a2c(g, k->a2c, k->a2c_ref, p.cur);
     ffg_mov(g, ffg_do(oc, IR_MASK_XYZW), ffg_t(p.cur));
-    /* a 16-bit Z buffer's depth (the key's depth16): the fragment's window
-     * z on the grid of 2^-FFPS_DEPTH16_BITS, which the depth test then
-     * compares and the Z buffer stores. FFPS_DEPTH16_NEAREST rounds to
-     * the nearest grid value, FFPS_DEPTH16_FLOOR down and
-     * FFPS_DEPTH16_CEIL up. Every operation is exact in float but the
-     * rounding itself; saturated (design.md section 5) */
-    if (k->depth16) {
-        s32 ps = ffg_in(g, IR_SEM_POSITION, 0), t = ffg_temp(g), od = ffg_out(g, IR_SEM_DEPTH, 0);
-        const float grid = (float)(1ul << FFPS_DEPTH16_BITS);
-        float sc = k->depth16 == FFPS_DEPTH16_CEIL ? -grid : grid;
-        m->outputs[od].flags |= IR_IOF_SCALAR;
-        ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_i(ps), FFG_Z), ffg_l1(sc));
-        if (k->depth16 == FFPS_DEPTH16_NEAREST)
-            ffg_op2(g, IR_OP_ADD, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_t(t), FFG_X), ffg_l1(0.5f));
-        ffg_op1(g, IR_OP_FLR, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_t(t), FFG_X));
-        ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_t(t), FFG_X), ffg_l1(1.0f / sc));
-        ffg_sat(g, ffg_do(od, IR_MASK_X), ffg_rep(ffg_t(t), FFG_X));
-    }
 
     if (g->err) {
         ir_module_fini(m);

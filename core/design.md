@@ -126,7 +126,7 @@ unmaps them. BAR1 and BAR3 run through their own GPU page tables once
   `vram_alloc_tail` from the tail). It is **untyped** by design: all
   of it is what nouveau calls type 0x01, "no bank swizzle". Kinds of that
   type (pitch-linear, tiled colour 0x70, the multisampled colour kinds,
-  Z32_FLOAT 0x40+ms, Z32_FLOAT_S8 0x60+ms) are accepted. The bank-swizzled
+  Z32_FLOAT 0x40+ms, Z32_FLOAT_S8 0x60+ms, Z24_S8 0x20+ms) are accepted. The bank-swizzled
   kinds Mesa uses for Z16 and Z24S8 are refused (`core/bo.c`).
 - **Instance memory** (`core/instmem.c`): page tables, RAMHT, RAMFC, DMA
   objects and PGRAPH contexts live in one carve-out at the top of usable

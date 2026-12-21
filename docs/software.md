@@ -443,7 +443,10 @@ screen, one frame in eight never shown. With vsync on it holds 60 fps.
 The rest of the lock's cost is the wait for the frame's draws, the
 conversion and the copy, which PGRAPH runs one after the other, and the
 write-back's comparison (0.7 ms of CPU a frame,
-[open-points.md](open-points.md)).
+[open-points.md](open-points.md)). These figures are a Z32_FLOAT
+buffer's. The game's buffer is now the scaled 24-bit one
+(`hal32/design.md` 14, "The 24-bit buffer"), whose lock the CPU
+converts, and its rate on it is not measured.
 
 #### The shadow over the car's front (ours, fixed)
 
@@ -779,6 +782,45 @@ the briefing and the loadout lead to Lord Bafford's Manor in the VM
 (2026-12-06). It draws no fog in 3.2 million draw tokens: `thiefd.exe`
 names no fog setting, and its two missions carry no fog chunk. It is no
 table fog test.
+
+### Unreal Special Edition demo
+
+The 1998 demo of Unreal, engine build 205. It runs on the test PC with
+the GeForce GTS 250 (2026-12-21). **Needs**: DirectDraw.
+
+- **Renderers**: the build has only `SoftDrv.SoftwareRenderDevice`,
+  Glide and PowerVR SGL, no Direct3D and no OpenGL. It runs with
+  `GameRenderDevice=SoftDrv.SoftwareRenderDevice`, so the game draws
+  every pixel itself and the driver only shows its DirectDraw picture.
+- **The fires of the intro flight** show a black dither pattern. The
+  likely source is the software renderer's stipple translucency,
+  `FastTranslucency=True` in its settings (not verified).
+- **Below 10 fps at some spots**: the second saved game's shattered
+  screen, and weapon impacts on walls. In the same session the game's
+  log fills with "Indefinite ScreenY triangle coordinate error", 142300
+  lines and 7 MB. Whether the slow spots coincide with these lines is
+  not verified.
+- **Through Glide** with dgVoodoo 1.50 Beta2
+  (https://github.com/dege-diosg/dgVoodoo, LGPL 2.1), its `GLIDE2X.DLL`
+  in the game's `System` folder and
+  `GameRenderDevice=GlideDrv.GlideRenderDevice`: the game finds "Glide
+  2.43", and the wrapper draws through one DX7 context (ContextCreate
+  interface 3) on a 1024x768x16 flip chain of three buffers, 60 flips a
+  second with vsync. It looks right, the fires and the slow spots
+  included, with no error line in the driver's log and none of the
+  software renderer's log lines (the test PC, played by hand,
+  2026-12-21). The wrapper keeps its settings inside its DLL and
+  refuses forced antialiasing, since Glide programs lock the frame
+  buffer.
+- **The exit through Glide ends in "illegal operation"**: a fault in
+  KERNEL32.DLL at 0187:bff88396 after the game's log says "Shutting down
+  Glide...", with EAX c00309c0 and ESI and EBX inside WinDrv.dll's data
+  (10a0b1e0, 10a0b208: the game's own window code, image base
+  10a00000). Before it the wrapper destroys its flip chain and the
+  desktop's mode comes back, both without an error line. Its D3D context
+  is still open then, and the HAL's cleanup at the process's end frees
+  it. The HAL's exception guard catches nothing. Whose fault it is, is
+  open ([open-points.md](open-points.md)).
 
 ### Unreal Tournament (GOTY)
 
@@ -1151,15 +1193,16 @@ Both run on the test PC with the GeForce GTS 250 (2026-12-17).
   clipped ones as fans, with its whole 32768-vertex buffer on every
   call. The two passes' vertices differ in the last bit of y or z, so
   their depths differ by about one ulp. On a float depth the lightmap
-  failed in short dashes over a near wall seen at a flat angle (Uplink's
-  first room, the VM and the test PC). The HAL puts the depth of such
-  contexts on a grid (`hal32/design.md` section 14, "The depth of a
-  16-bit Z buffer"): at that wall, over 13 views a few mouse counts
-  apart, 48326 lightmap pixels failed with float depth, 186 with the
-  nearest 16-bit step for every draw and none with the grid's rule (the
-  VM, 2026-12-18). On a grid of whole 16-bit steps a gate that slides
-  into a wall showed its bars through it at a distance, as on a real
-  16-bit buffer. The finer grid keeps them apart.
+  fails in short dashes over a near wall seen at a flat angle (Uplink's
+  first room, the VM and the test PC). The HAL gives such a context a
+  scaled 24-bit Z buffer (`hal32/design.md` section 14, "The 24-bit
+  buffer"): at that wall, over 13 views a few mouse counts apart, 48326
+  lightmap pixels fail with float depth and none on the 24-bit buffer
+  (`docs/testing.md` 8.4). With whole 16-bit steps a gate that slides
+  into a wall shows its bars through it at a distance, as on a real
+  16-bit buffer. Four integers a step keep them apart. On the test PC
+  with the GeForce GTS 250 Uplink and Gunman Chronicles look right in
+  Direct3D, Uplink's `timerefresh` about 500 fps (2026-12-21).
 - **MDK** (`MDK95.EXE`, the Windows 95 version that draws by itself
   through DirectDraw) plays right.
 
@@ -1769,6 +1812,14 @@ fps (2026-12-08). **Every title of the Start menu starts** from its
 shortcut ([tests/games.md](../tests/games.md) "On the test PC", GDI
 screenshots, 2026-12-05), except Quake 2, whose installed configuration picks its software renderer, and
 Humus' volumetric fog demo, which lacks its DLLs.
+
+**With the scaled 24-bit Z buffer as the one design for pre-DX7 16-bit
+Z** (`hal32/design.md` 14, the GTS 250, played by hand, 2026-12-21): Half-Life: Uplink and Gunman Chronicles
+in Direct3D look right, and Motorhead, FIFA 2000, Road Rash, Shadows of
+the Empire and Unreal Tournament look right and run well. The demos of
+Tomb Raider III (the India demo) and Drakan: Order of the Flame run
+well and look right too. All three kinds of pre-DX7 context appear in
+the log of that session (interfaces 0, 1 and 2), with no error line.
 
 ### The test tools' own quirks
 

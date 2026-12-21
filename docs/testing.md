@@ -727,11 +727,13 @@ filtering, address modes, mip selection, DXT1-5 with NVIDIA's DXT1 decode,
 TEXBLT, NEAREST at 1:1 with texel corners on pixel centres on the legacy
 interfaces and in a DX3 execute buffer), bump mapping, colour keying, table fog, ZBIAS (with a shadow
 on a steep ground under a nearer object, which covers it only through
-DX7's slope factor), second passes over a first on a 16-bit Z
-buffer (Half-Life's lightmaps: a few ulps apart, either side of a
-step's edge), XYZRHW draws at z 1.0 and outside [0, 1] (drawn, the
-depth clamped, with the runtime's clipping off; with it on only
-reported), transform and
+DX7's slope factor), the 16-bit Z buffer of pre-DX7 contexts (second
+passes over a first a few ulps or a fraction of a step apart as
+Half-Life's lightmaps, the far plane, ZBIAS steps, values written
+through a Lock or a depth fill and drawn at, two contexts on one
+buffer: `hal32/design.md` 14), XYZRHW draws at z 1.0 and outside
+[0, 1] (drawn, the depth clamped, with the runtime's clipping off; with
+it on only reported), transform and
 lighting against the runtime's software T&L, legacy DX5/DX6 interfaces,
 DX3 execute buffers and the Z buffer a DX3 game clears through a Lock,
 new 16-bit, 24-bit and stencil Z buffers never cleared over memory that
@@ -744,6 +746,12 @@ bpp), `legacy` (with dither), `dither`, `zundef`. `fs16` (a probe). `entries`:
 GetInfo, SetRenderTarget and the clears of the DX7, DX6, DX5 and DX3
 interfaces, each clear read back. `exitlive`: a DX7 device left alive at
 ExitProcess (DDHELP's ContextDestroyAll).
+
+**The 16-bit Z scenes.** `legacy`'s 16-bit Z scenes judge the HAL's
+scaled 24-bit buffer (`hal32/design.md` 14, "The 24-bit buffer"). On
+plain Z32_FLOAT the two-pass, edge and far-plane scenes fail. With the
+depth rounded in the pixel program, the design before it, the lock and
+depth fill scenes failed (8.4).
 
 #### 3.2.3 `d3d8test`
 
@@ -1535,9 +1543,9 @@ its setup and date where recorded.
 
 | Suite | Command | Result | Failures | Setup | Date |
 | --- | --- | --- | --- | --- | --- |
-| Host tests | `make test` | ends "all tests passed". The toolchain checks' figures are in [build.md](build.md) "Cross-checks" | 0 | reference host | 2026-12-18 |
+| Host tests | `make test` | ends "all tests passed". The toolchain checks' figures are in [build.md](build.md) "Cross-checks" | 0 | reference host | 2026-12-21 |
 | Card tests, whole | `make hw-test` | ends "hw tests passed". Its parts are the rows below. 5 min 52 s with the build up to date, right after a VM session | 0 | card B | 2026-12-18 |
-| Card tests, whole, on the 8800 GT | `make hw-test` | ends "hw tests passed", every suite with card B's counts in the rows below (fixtures 281 cases and 189 programs, `ff` 101989 checks, `nv50` 3051 runs and 24 linked draws, `msaa` 810 checks, `gl-gpu` 41973 checks, the multisample probe 120), the card POSTed by `nv50tool post` | 0 | the 8800 GT | 2026-12-19 |
+| Card tests, whole, on the 8800 GT | `make hw-test` | ends "hw tests passed": fixtures 189 programs, `ff` 89880 checks (101989 before `test_ff`'s case of the depth rounded in the pixel program went), `nv50` 3051 runs and 24 linked draws, `msaa` ok, `gl-gpu` 41973 checks, the multisample probe 120. 5 min 29 s right after a VM session | 0 | the 8800 GT | 2026-12-21 |
 | Shader suites, duration | `info`, `vram-test`, `shader-gpu smoke`, `fixtures`, `ff`, `nv50` | 22 s for the six | 0 | card A | 2026-11-03 |
 | Shader fixtures | `shader-gpu fixtures` | 281 cases, 189 programs on the card, 13 skipped | 0 | card B | 2026-12-18 |
 | Fixed function | `shader-gpu ff` | 101989 checks, no `RT_FAULT` line in the kernel's log | 0 | card B | 2026-12-18 |
@@ -1567,26 +1575,26 @@ unless the row says otherwise.
 | --- | --- | --- | --- | --- |
 | `ddtest` | none | 281 lines. On a build without the clear of a new chain its 4 checks fail | 0 | 2026-12-19 |
 | `ddtest` | `exclkill` | the desktop's base on display after the kill, the desktop's mode at the end | 0 | 2026-12-04 |
-| `d3dtest` | none | 343 lines | 0 | 2026-12-19 |
-| `d3dtest` | `legacy` | 150 lines, the far-plane scenes' three reported runs among them | 0 | 2026-12-18 |
-| `d3dtest` | `fog` | 27 lines | 0 | 2026-12-18 |
-| `d3dtest` | `zundef` | 3 checks (5 lines), 3 failures on a build without the clear | 0 | 2026-12-19 |
+| `d3dtest` | none | 355 lines | 0 | 2026-12-21 |
+| `d3dtest` | `legacy` | 162 lines, the far-plane scenes' three reported runs among them | 0 | 2026-12-21 |
+| `d3dtest` | `fog` | 27 lines | 0 | 2026-12-21 |
+| `d3dtest` | `zundef` | 3 checks (5 lines), 3 failures on a build without the clear | 0 | 2026-12-21 |
 | `d3dtest` | `fsaa` | 37 lines | 0 | 2026-12-02 |
 | `d3dtest` | `entries`, `exitlive` | 8 checks, 2 checks | 0 | 2026-11-17 |
-| `d3d8test` | none | 406 lines | 0 | 2026-12-19 |
+| `d3d8test` | none | 406 lines | 0 | 2026-12-21 |
 | `d3d8test` | `textures` | 8 checks: 3000 textures twice, 64 MB of copies in 48 MB twice | 0 | 2026-12-18 |
 | `d3d8test` | `trails` | 8 checks, 190.8 frames a second with READONLY locks, 152.5 with writable ones | 0 | 2026-12-18 |
 | `d3d8test` | `video` | 4 passes of 240 frames, 0 pixels wrong. On a build without the clear all 4 fail (19353600 pixels black without multisampling, 8.4 million with 4x) | 0 | 2026-12-19 |
 | `d3d8test` | `stale` | 19 checks. On a build without the clear the 6 checks of a black screen fail, every pixel magenta | 0 | 2026-12-19 |
 | `d3d8test` | `draw` | 280 checks | 0 | 2026-12-01 |
 | `d3d8test` | `exit`, `present` | 4 lines, 21 lines with every interval measured | 0 | not recorded |
-| `d3d8test` | `fsaa` | 174 lines (132 checks) | 0 | 2026-12-18 |
+| `d3d8test` | `fsaa` | 174 lines (132 checks) | 0 | 2026-12-21 |
 | `d3d8test` | `taa` | 76 checks, the same with the sharpened alpha the default, with `TaaVariant` 2 and with the scenes at the screen's corner | 0 | 2026-12-03 |
-| `gammatest` | none | 341 lines, 0 skips | 0 | 2026-12-18 |
+| `gammatest` | none | 341 lines, 0 skips | 0 | 2026-12-21 |
 | `gammatest` | `crash` with `GammaDeathReset` 0 | reports what Windows does | 0 | 2026-12-04 |
 | `gdibench` | `matrix` | 15 modes, 0 pixels different | 0 | 2026-11-02 |
 | `gdibench` | `soak 60` | 2.9 million operations, 59 checks, 5 mode switches | 0 | 2026-11-02 |
-| `gltest` | none | 7538 checks with `deftex` (the reference VM), 7502 before it (the test PC with the GTS 250, 2026-12-15) | 0 | 2026-12-18 |
+| `gltest` | none | 7538 checks with `deftex` (the reference VM), 7502 before it (the test PC with the GTS 250, 2026-12-15) | 0 | 2026-12-21 |
 | `gltest` | `bpp=16` | 7486 checks | 0 | 2026-12-02 |
 | `gltest` | `fsaa:forced` | 21166 checks | 0 | 2026-12-08 |
 | `gltest` | `msaa:4` | 7058 checks | 0 | 2026-12-08 |
@@ -1722,3 +1730,66 @@ log's `card:` line is the `[W]` one with the issues address, the start
 is native and `D3DTEST` from the kit's `BENCH` gives 320 lines, 0
 failures. Removed the same way, the main INF installs again and the log
 says "a confirmed card".
+
+### 8.4 The 16-bit Z buffer
+
+The scaled 24-bit buffer for a pre-DX7 context's 16-bit request
+(`hal32/design.md` 14, "The 24-bit buffer") against plain Z32_FLOAT and
+against depth rounded in the pixel program on a grid of 2^-18, the
+design it replaced. One build in the VM on the GeForce GTS 250, the
+designs by a registry switch of that build, Uplink restarted for each
+(2026-12-18).
+
+- **The scenes.** `d3dtest legacy` (3.2.2): the 24-bit buffer passes
+  every scene. The rounding in the pixel program fails the Z lock and
+  depth fill scenes: a value written at v / 65535 lies off its grid, so
+  a draw at it fails EQUAL or passes LESS. Plain Z32_FLOAT fails the
+  two-pass, edge and far-plane scenes.
+- **Uplink** in Direct3D at 1024x768x16. Lightmap pixels: a diagnostic
+  build (not committed) paints every pixel a test-only DESTCOLOR x
+  SRCCOLOR pass passes red. Over the 13 views of each save point, time
+  frozen by `host_framerate 0.00001`, a pixel counts for a design where
+  another design's lightmap pass painted it and this one left it
+  unpainted (green above 20). Gate pixels: the frozen view at `zf4`,
+  pixels in the rectangle (448, 256)-(608, 384) around the gate behind
+  the far wall that differ by more than 24 in a channel from plain
+  Z32_FLOAT's view. Two shots of that view on Z32_FLOAT differ in 14.
+  `timerefresh` at `zf`: the console's line, the second and third run
+  of each start (the first is about 10 % lower on both designs), three
+  starts each, alternating.
+
+  | | Z32_FLOAT | rounding in the pixel program | 24-bit, g = 4 | 24-bit, g = 1 |
+  | --- | --- | --- | --- | --- |
+  | failed lightmap pixels at `zf` (the wall) | 48326 | 0 | 0 | |
+  | at `zf2` | 3 | 7 | 0 | |
+  | at `zf3` (the fence, EQUAL) | 113 | 33 | 25 | |
+  | gate pixels at `zf4` | | 48 | 48 | 557 |
+  | `timerefresh` at `zf`, fps | | 422.5 to 431.4 | 517.2 to 528.7 | |
+  | the same with forced 4x FSAA and transparency antialiasing | | 203.8, 204.1 | 213.5, 213.5 | |
+
+  With g = 1 the gate's bars show through the wall, as on a real 16-bit
+  buffer. With g = 4 its view is pixel for pixel the rounding's. Under
+  forced 4x the 24-bit buffer's companion is kind 0x22, and `zf` shows
+  no failed lightmap pixel and `zf4` no gate. Every `timerefresh` run of
+  the 24-bit buffer beats every run of the rounding, by 19.9 % at the
+  closest.
+- **The suites on both cards** with the 24-bit buffer the default
+  (2026-12-20): `make hw-test` passed on the GeForce 8800 GT. In the VM
+  on the 8800 GT and on the test PC with the GeForce GTS 250 the six
+  programs of `gates.sh`, `d3dtest fog` and `zundef`, `d3d8test
+  textures`, `trails`, `video` and `stale` and gltest (7538 checks) had
+  0 failures. With the rounding in the pixel program `d3dtest legacy`
+  failed its 4 lock and depth fill scenes on both. `make hw-test` has
+  not run on the GTS 250 with the 24-bit buffer.
+- **The one design** (the build without the rounding and `Z16Mode`,
+  2026-12-21): `make test` and `make hw-test` on the 8800 GT passed, and
+  in the VM on the 8800 GT `gates.sh` (ddtest 280 lines, d3dtest 355,
+  `d3dtest legacy` 162, d3d8test 406, `d3d8test fsaa` 174, gammatest
+  341), `d3dtest fog` 27 and `zundef` 5, `d3d8test textures` 46,
+  `trails` 12, `video` 14 and `stale` 21 lines and gltest's 7538 checks
+  had 0 failures and no FAULT or `[E]` line. On the test PC with the
+  GTS 250 the same programs of this build had 0 failures with the same
+  line counts (ddtest 281).
+- **The test PC** with the GTS 250 (2026-12-21, played by hand):
+  Half-Life: Uplink in Direct3D looks right, `timerefresh` about 500
+  fps. Gunman Chronicles in Direct3D looks right and plays well.

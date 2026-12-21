@@ -125,6 +125,9 @@ typedef struct {
      * decisions logged (TD10: a key each, at most 16 a context) */
     DWORD taa_on;
     DWORD taa_seen[16], taa_nseen;
+    /* the lean (window depth) prepare chose for the draw on a scaled
+     * 24-bit Z buffer (zbias.h zbias_lean24, hal32/design.md 14) */
+    double zlean;
     /* item 12 (guard.c): faults caught in this context's entries; at
      * SEH_CTX_MAX (16) it is dead: ctx_of does not find it, so its
      * entries answer D3DHAL_CONTEXT_BAD without running, until
@@ -143,6 +146,14 @@ typedef struct {
  * (context.c) */
 extern DWORD d3d_taa_variant;
 void d3d_read_taa_variant(void);
+
+/* The scaled 24-bit Z buffer of a pre-DX7 context's 16-bit request
+ * (hal32/design.md 14, "The 24-bit buffer"): g of its integers make one
+ * 16-bit step, and a pass that only tests and only modulates leans by
+ * D3D_Z24_LEAN eighths of a step (zbias.h zbias_lean24) */
+#define D3D_Z24_G       4u              /* 16-bit steps of g integers: the one place to change it */
+#define D3D_Z24_LEAN    1u              /* eighths of a 16-bit step: u = 1/8 */
+void zeta_z24(SURFREC *z, const D3DCTX *c);     /* shadow.c: the first bind chooses the format */
 
 D3DCTX *ctx_of(ULONG_PTR id);          /* a live context (not a dead one) */
 D3DCTX *ctx_of_any(ULONG_PTR id);      /* dead ones too (ContextDestroy) */

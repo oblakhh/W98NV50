@@ -19,6 +19,7 @@
 #include "d3d/idx.h"
 #include "d3d/vtx.h"
 #include "d3d/zbias.h"
+#include "d3d/zconv24.h"
 #include "g3d.h"
 #include "msaa.h"
 #include "hw/nv50_3d.h"
@@ -247,6 +248,7 @@ static struct {
     u64 b_gpu[D3D_MAX_STREAMS];
     BOOL d2_init;
     BOOL vp_rhw;                        /* the viewport as emitted is for XYZRHW vertices */
+    double vp_lean;                     /* the lean the viewport's depth was emitted with (zrange) */
     BOOL vp_cleared;                    /* a Clear wrote VIEWPORT_HORIZ (d3ddraw_vp_cleared) */
     DWORD pcmap[8];                     /* the bound programs' POINT_COORD_REPLACE_MAP (sh_nv50_linkage) */
     POINTST pt;                         /* the point state as emitted (point_state) */
@@ -1061,6 +1063,10 @@ static void emit_rs(D3DCTX *c)
         SURFREC *zb = d3dhw_bound_z();
         float factor = 0.0f, units = 0.0f;
         BOOL on = zb && zbias_offset(c->rs[D3DRS_ZBIAS], zb->bpp, c->dxif, &factor, &units);
+        if (on && zb->zg) {             /* a scaled 24-bit buffer: n g of its integers, the factor as above */
+            float f24;
+            zbias_offset24(c->rs[D3DRS_ZBIAS], zb->zg, 1, &f24, &units);
+        }
         pb_begin(p, S3D, NV50_3D_POLYGON_OFFSET_POINT_ENABLE, 3);
         pb_push(p, on);
         pb_push(p, on);
@@ -1080,14 +1086,51 @@ static void emit_rs(D3DCTX *c)
     }
 }
 
+/* The depth part of the viewport: XYZRHW z is the depth itself, clip-space
+ * z [0, 1] maps to the viewport's MinZ..MaxZ (ZRANGE). On a scaled 24-bit
+ * Z buffer (hal32/design.md 14, "The 24-bit buffer") all of it is scaled
+ * by 65535 g / (2^24 - 1) (zconv24.h z24_viewport), and the draw's lean
+ * (prepare, zbias.h zbias_lean24) moves the translate and widens the
+ * depth range by as much, which otherwise discards what the lean moves
+ * past its end (VIEW_VOLUME_CLIP_CTRL G3D_CLIP_SCISSOR). */
+static void zrange(D3DCTX *c, BOOL rhw, float *zs, float *zt, float *zn, float *zf)
+{
+    const SURFREC *zb = d3dhw_bound_z();
+    float zmin = rhw ? 0.0f : c->zmin, zmax = rhw ? 1.0f : c->zmax;
+    st.vp_lean = 0.0;
+    if (zb && zb->zg) {
+        z24_viewport(zmin, zmax, zb->zg, Z24_NEAREST, c->zlean, zs, zt, zn, zf);
+        if (c->zlean < 0.0) *zn = (float)((double)*zn + c->zlean);
+        if (c->zlean > 0.0) *zf = (float)((double)*zf + c->zlean);
+        st.vp_lean = c->zlean;
+        return;
+    }
+    *zs = zmax - zmin;
+    *zt = zmin;
+    *zn = zmin;
+    *zf = zmax;
+}
+
+/* a lean that changed alone: the translate and the depth range */
+static void emit_zlean(D3DCTX *c)
+{
+    struct pb *p = chan_pb();
+    float zs, zt, zn, zf;
+    zrange(c, st.vp_rhw, &zs, &zt, &zn, &zf);
+    pb_space(p, 6);
+    m1(NV50_3D_VIEWPORT_TRANSLATE_Z(0), fui(zt));
+    pb_begin(p, S3D, NV50_3D_DEPTH_RANGE_NEAR(0), 2);
+    pb_push(p, fui(zn));
+    pb_push(p, fui(zf));
+}
+
 static void emit_viewport(D3DCTX *c, const SURFREC *rt)
 {
     struct pb *p = chan_pb();
     DWORD x = c->vx, y = c->vy, w = c->vw ? c->vw : rt->width, h = c->vh ? c->vh : rt->height;
     BOOL rhw = (c->ff.decl & FF_DECL_XYZRHW) != 0;
-    /* depth: XYZRHW z is the depth itself; clip-space z [0, 1] maps to
-     * the viewport's MinZ..MaxZ (ZRANGE) */
-    float zs = rhw ? 1.0f : c->zmax - c->zmin, zt = rhw ? 0.0f : c->zmin, nudge;
+    float zs, zt, zn, zf, nudge;
+    zrange(c, rhw, &zs, &zt, &zn, &zf);
     if (x + w > rt->width) w = rt->width > x ? rt->width - x : 0;
     if (y + h > rt->height) h = rt->height > y ? rt->height - y : 0;
     pb_space(p, 30);
@@ -1116,8 +1159,8 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
     pb_push(p, fui((float)y + (float)h * 0.5f + 0.5f - nudge));
     pb_push(p, fui(zt));
     pb_begin(p, S3D, NV50_3D_DEPTH_RANGE_NEAR(0), 2);
-    pb_push(p, fui(rhw ? 0.0f : c->zmin));
-    pb_push(p, fui(rhw ? 1.0f : c->zmax));
+    pb_push(p, fui(zn));
+    pb_push(p, fui(zf));
     st.vp_rhw = rhw;
     pb_begin(p, S3D, NV50_3D_VIEWPORT_HORIZ(0), 2);   /* also what clears cover */
     pb_push(p, x | w << 16);
@@ -1417,8 +1460,6 @@ static void point_state(const D3DCTX *c, BOOL points, BOOL vp_size)
     st.pt_known = TRUE;
 }
 
-static DWORD n_depth16_log;
-
 /* a pass that only modulates the colour stored: blended DESTCOLOR x
  * SRCCOLOR (Half-Life's lightmaps), ZERO x SRCCOLOR or DESTCOLOR x ZERO,
  * so its result is the stored colour times its own. If it passes
@@ -1481,30 +1522,18 @@ static BOOL prepare(D3DCTX *c, BOOL points)
         }
     }
     taa_sharp(c);
-    /* a 16-bit Z buffer's depth in pre-DX7 contexts (hal32/design.md 14,
-     * "The depth of a 16-bit Z buffer"): the pixel program puts the depth
-     * on a grid (FFPS_DEPTH16_BITS), so that two passes a few ulps apart
-     * test as one. A draw that writes depth takes the nearest grid value,
-     * and so does one that only tests, unless it only modulates what is
-     * stored (light_pass): then it leans toward the comparison's passing
-     * side under LESSEQUAL and GREATEREQUAL, so that it passes over its
-     * own surface also where the two passes' depths lie either side of an
-     * edge. Not under ZBIAS, whose polygon offset an exported depth would
-     * lose: its n steps keep it in front. */
+    /* a scaled 24-bit Z buffer (hal32/design.md 14, "The 24-bit buffer")
+     * rounds every depth to its grid on the card. A pass that only tests
+     * and only modulates what is stored (light_pass) leans a fraction of a
+     * 16-bit step toward the comparison's passing side under LESSEQUAL and
+     * GREATEREQUAL, on the viewport's translate (zrange), so that it passes
+     * over its own surface also where two passes' depths lie either side
+     * of a step's edge */
     {
         const SURFREC *zb = d3dhw_bound_z();
-        DWORD m = FFPS_DEPTH16_NONE;
-        if (zb && zb->bpp == 16 && c->dxif < ZBIAS_SLOPE_IF && c->rs[D3DRS_ZENABLE] && !c->rs[D3DRS_ZBIAS]) {
-            m = FFPS_DEPTH16_NEAREST;
-            if (!c->rs[D3DRS_ZWRITEENABLE] && light_pass(c)) {
-                if (c->rs[D3DRS_ZFUNC] == D3DCMP_LESSEQUAL) m = FFPS_DEPTH16_FLOOR;
-                if (c->rs[D3DRS_ZFUNC] == D3DCMP_GREATEREQUAL) m = FFPS_DEPTH16_CEIL;
-            }
-        }
-        c->ff.depth16 = m;
-        if (c->ff.depth16 && !n_depth16_log++)
-            hal_log("3D: ctx %lu (interface %lu): a 16-bit Z buffer: the pixel programs put the depth on a grid "
-                    "of 2^-%u", c->id, c->dxif, FFPS_DEPTH16_BITS);
+        c->zlean = 0.0;
+        if (zb && zb->zg && c->rs[D3DRS_ZENABLE] && !c->rs[D3DRS_ZWRITEENABLE] && light_pass(c))
+            c->zlean = zbias_lean24(zb->zlean, zb->zg, c->rs[D3DRS_ZFUNC]);
     }
     c->ff.rt_dither = rt_dither(rt);    /* the key's dither: with DITHERENABLE (ff_dither_mode) */
     if (c->ff.rt_dither && c->ff.dither_enable && !n_dither_log++)
@@ -1614,6 +1643,7 @@ again:
     PROF_PUSH(PC_RS);
     if (c->dirty & D3DDIRTY_RS) { emit_rs(c); PROF_COUNT(PK_RS, 1); }
     if (c->dirty & D3DDIRTY_VIEWPORT) { emit_viewport(c, rt); c->dirty |= D3DDIRTY_VSCONST; PROF_COUNT(PK_VP, 1); }
+    else if (c->zlean != st.vp_lean) emit_zlean(c);
     PROF_POP(PC_RS);
     /* the pixel stage's table-fog depth select follows the projection
      * matrix and the depth range, which only mark the vertex constants */

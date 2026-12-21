@@ -12,7 +12,8 @@
  * back, the 32-bit word with the depth in its high or its low 24 bits,
  * and the twin's row converters (SSE2, as zconv.h's). Header only, free
  * of Windows types: hal32/tests/test_zconv24.c checks them against a
- * model of the card. Nothing in the driver uses them yet.
+ * model of the card. The HAL's users: hal32/design.md 14, "The 24-bit
+ * buffer".
  *
  * Only 16-bit Z buffers become such a buffer, so a Z lock serves only
  * the 16-bit format. The 24 and 32-bit lock formats stay refused, as
@@ -27,9 +28,9 @@
 #define Z24_N 16777215.0        /* 2^24 - 1: the stored integer of depth 1.0 */
 
 /* How the card turns window depth into the stored integer: rounding to
- * nearest, or truncation (the probe of docs/plans/z24.md decides). For
- * truncation the translate carries half a stored integer, which turns it
- * into rounding to nearest. */
+ * nearest, or truncation. The card rounds to nearest (docs/hw/3d.md "The
+ * scaled 24-bit Z buffer"). For truncation the translate carries half a
+ * stored integer, which turns it into rounding to nearest. */
 #define Z24_NEAREST 0
 #define Z24_TRUNC   1
 

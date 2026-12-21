@@ -163,7 +163,9 @@ error instead of hanging Windows.
   shader programs, copies the vertices into a ring in VRAM and draws.
   The 3D engine renders into block-linear copies of the surfaces, and
   the 2D engine copies between the two layouts when the other side is
-  needed. Every depth buffer is a 32-bit float buffer inside the card.
+  needed. Every depth buffer is a 32-bit float buffer inside the card,
+  apart from an older game's 16-bit one, which is a scaled 24-bit
+  buffer.
 - **Caps** are advertised only with a passing test behind each one
   (`hal32/d3d/init.c`).
 
@@ -280,7 +282,9 @@ relies on". These standing decisions explain much of what you see
   the front end and are refused.
 - **Boot clocks.** The driver reads the clocks and drives only the fan.
 - **Every Z buffer is Z32_FLOAT**, whatever depth the application
-  asked for, because the VRAM heap is untyped.
+  asked for, because the VRAM heap is untyped. The one exception is a
+  pre-DX7 context's 16-bit buffer, a scaled 24-bit one
+  (`hal32/design.md` 14).
 - **256 MB of Windows-facing video memory**, which is what many
   Windows 98 games expect. The GPU's own copies use the rest.
 - **One DirectDraw channel for all processes**, one GDI channel, one

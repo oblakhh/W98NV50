@@ -200,10 +200,12 @@ included.
   kind of the other type (`vmmnv50.c nv50_vmm_valid`). Our heap is all
   type 0x01: `nv50_bo_alloc` accepts the type-0x01 kinds (0x70 and 0x74,
   Mesa's tiled colour kinds, 0x40-0x43 Z32_FLOAT, 0x60-0x63 Z32_S8_X24,
-  0x78/0x79 multisampled colour) and refuses the bank-swizzled ones
-  (0x18-0x1b zeta, 0x28-0x2b Z24S8) with `NV50_ERR_UNSUPP`. The heap
-  stays untyped and Z stays Z32_FLOAT(_S8) (`docs/hw/3d.md`, decision of
-  2026-11-10 in `docs/history.md`).
+  0x20-0x23 Z24_S8, 0x78/0x79 multisampled colour) and refuses the
+  bank-swizzled ones (0x18-0x1b zeta, 0x28-0x2b Z24S8) with
+  `NV50_ERR_UNSUPP`. The heap stays untyped and Z stays Z32_FLOAT(_S8)
+  (`docs/hw/3d.md`, decision of 2026-11-10 in `docs/history.md`), apart
+  from the scaled 24-bit buffer on kind 0x20 (`docs/hw/3d.md` "The scaled
+  24-bit Z buffer").
 - The texture unit checks a texture's layout against its page's kind:
   block-linear on kind 0 traps (`docs/hw/3d.md`).
 - **Compression tags** (`comptag.c`, 2026-11-10): a `vram_heap` of

@@ -218,15 +218,25 @@ typedef struct {
     DWORD sh_bytes;         /* the shadow's bytes (and the 8x intermediate's) counted in vid_gpu_used */
     DWORD sh_tmp_handle;    /* 8x: the 2w x h intermediate of the two-pass resolve, 0 = none */
     u64   sh_tmp_gpu;
-    /* a Z buffer: block-linear Z32_FLOAT (or with S8), no CPU access to
-     * that; a 16-bit one has a linear R16 twin, its fpVidMem, filled on
-     * Lock by the card's conversion into an R16 target (d3d/zpass.c) and
-     * an M2MF copy, or from a raw M2MF copy of the depth into a staging
-     * buffer that the CPU converts, and written back before the next
-     * draw if the CPU wrote it (d3d/shadow.c zeta_resolve/upload,
-     * 2026-11-12: Motorhead reads Z back for its lens flares) */
+    /* a Z buffer: block-linear Z32_FLOAT (or with S8, or the scaled 24-bit
+     * buffer below), no CPU access to that; a 16-bit one has a linear R16
+     * twin, its fpVidMem, filled on Lock by the card's conversion into an
+     * R16 target (d3d/zpass.c) and an M2MF copy, or from a raw M2MF copy
+     * of the depth into a staging buffer that the CPU converts, and
+     * written back before the next draw if the CPU wrote it (d3d/shadow.c
+     * zeta_resolve/upload, 2026-11-12: Motorhead reads Z back for its lens
+     * flares) */
     BOOL  zeta;
     DWORD zfmt;             /* NV_G80_ZETA_FORMAT_* */
+    /* a 16-bit Z buffer a pre-DX7 context bound first becomes a scaled
+     * 24-bit buffer (d3d/shadow.c zeta_z24, design.md 14 "The 24-bit
+     * buffer"): kind Z24_S8 with ZETA_FORMAT Z24_X8, the depth in bits
+     * 0-23, g of its integers one 16-bit step (d3d/zconv24.h). Everything
+     * that reads or writes its depth reads zg */
+    DWORD zg;               /* g, 0 = not such a buffer */
+    DWORD zlean;            /* its lean in eighths of a 16-bit step (d3d/zbias.h zbias_lean24) */
+    DWORD zbound;           /* the interface + 1 of the context whose bind chose its format, which then
+                             * stays; 0 = not bound yet */
     DWORD zl_handle;        /* the twin's BO, 0 = none (the CPU cannot lock the buffer) */
     DWORD zl_cpu;
     u64   zl_gpu;

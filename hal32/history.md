@@ -414,6 +414,24 @@ of the tab's checkbox. Keep and the blending bit were removed, and
 `TaaVariant` stays a registry-only switch for comparison and debugging.
 TA6 measured the cost (`docs/software.md` "Transparency antialiasing").
 
+## The 16-bit Z buffer (2026-12-17 to 2026-12-21)
+
+Half-Life's Direct3D renderer showed its lightmaps in dashes on the
+Z32_FLOAT buffer of a 16-bit request, its two passes a few ulps apart.
+The first cure rounded each depth of a pre-DX7 context's draws in the
+pixel program onto a grid of 2^-18, nearest for writes and painting
+passes, down or up for test-only modulating passes (2026-12-18). It
+cost the early depth test and per-sample depth, and a value written
+through the Z lock missed the grid. The plan `docs/plans/z24.md`
+then probed the card's 24-bit depth kinds of the untyped heap, built
+the scaled 24-bit buffer behind the registry switch `Z16Mode` beside the
+rounding, and compared the two in Uplink (`docs/testing.md` 8.4). The
+24-bit buffer met every exit criterion: no more failed lightmap pixels,
+the same hidden gate, `timerefresh` about 20 % higher, the lock and
+depth fill scenes passed. It became the one design (design.md 14, "The
+24-bit buffer"), and the rounding, its key field `ffps_key.depth16` and
+`Z16Mode` went (2026-12-21).
+
 ## Decisions
 
 | Date | Decision | Reason |
@@ -440,6 +458,7 @@ TA6 measured the cost (`docs/software.md` "Transparency antialiasing").
 | 2026-12-01 | Transparency antialiasing decided per draw from the render states in `emit_rs`, the alpha test and `MULTISAMPLE_CTRL` written together | one write path, no state left on for a later draw (the plan's TR7) |
 | 2026-12-02 | Transparency antialiasing replaces the alpha test with alpha to coverage of the alpha sharpened by its derivatives, at 4x and 8x only, with `TaaVariant` 2 and 3 kept for comparison and debugging | the owner's choice from the capture pairs; keep's code went with it |
 | 2026-12-06 | The Direct3D device description offers 16-bit Z only (`dwDeviceZBufferBitDepth`), DirectDraw's depths and ZPixelFormats unchanged | the Shadows of the Empire demo took a 32-bit Z buffer and clears it through a Lock the HAL refuses for it, and every Z buffer is Z32_FLOAT inside, so the 16-bit twin's lock costs no precision. Extending the twin to 32 bits stays open |
+| 2026-12-21 | A pre-DX7 context's 16-bit Z buffer is a scaled 24-bit buffer (kind 0x20, Z24_X8_UNORM, g = 4, a lean of 1/8 of a step), with no other design kept. A buffer the 24-bit format cannot take (an allocation refused, a DX7 or DX8 context's) is plain Z32_FLOAT | every exit criterion of `docs/plans/z24.md` held on both cards. Keeping the rounding for the buffers that stay Z32_FLOAT would keep a second design for cases that only a refused allocation reaches |
 
 ## Overturned
 
@@ -458,6 +477,9 @@ TA6 measured the cost (`docs/software.md` "Transparency antialiasing").
 - **The take point at the line wrap** (H3 until H5).
 - **The `PerfOff` switches** (2026-11-09 to 2026-11-10).
 - **`FsaaProbe`** (2026-11-10, F5's probe).
+- **The depth of a 16-bit Z buffer rounded in the pixel program**
+  (2026-12-18 to 2026-12-21) and the switch `Z16Mode` that chose it:
+  the scaled 24-bit buffer replaced it.
 - **The PsDebug capture** (bit 0x100000 and `CapDataMs`, 2026-11-09):
   removed after the APS analysis.
 - **Sampling a lower mip level or a cube face through TIC views**
