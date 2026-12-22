@@ -50,6 +50,7 @@ test`. With the card in a Linux PC, follow `environment.md`.
 | [plans/container-build.md](plans/container-build.md) | test what we ship: every kit from the build image, a release checked by checksum |
 | [plans/paletted.md](plans/paletted.md) | 8-bit paletted textures: P8 in Direct3D, the paletted texture extensions in OpenGL, a converted copy made again when the palette changes. Done with 0.13.0 |
 | [plans/z24.md](plans/z24.md) | a 24-bit depth buffer for 16-bit depth requests: the probe, the comparison and the verdict. Done with 0.13.0 |
+| [plans/third-connector.md](plans/third-connector.md) | the native display path on a card's third socket (the GeForce 9800 GT's HDMI): the probe, three ports, the interface's version 10 |
 
 Every code folder has a `README.md` (what it is, its files, how to
 build and test it). The larger ones have a `design.md` with their

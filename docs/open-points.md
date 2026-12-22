@@ -239,8 +239,8 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   GeForce 9800 GT's HDMI socket is connector 2 and stays dark under
   Windows (`docs/hw/9800gt.md` "Outputs"), as the VGA socket of the XFX
   GTS 250 board would (`docs/hw/display.md`). More ports reach the API's
-  port numbers, the GeForce tab and the saved settings, so it needs a
-  plan. It is settled when a screen on a third connector gets the
+  port numbers, the GeForce tab and the saved settings. The plan is
+  `docs/plans/third-connector.md`. It is settled when a screen on a third connector gets the
   desktop on the 9800 GT.
 - **The PDISPLAY reset is not on the recovery ladder.** The reset,
   followed by the VBIOS's display scripts (34 writes, all inside
