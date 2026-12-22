@@ -1563,22 +1563,22 @@ its setup and date where recorded.
 | Suite | Command | Result | Failures | Setup | Date |
 | --- | --- | --- | --- | --- | --- |
 | Host tests | `make test` | ends "all tests passed". The toolchain checks' figures are in [build.md](build.md) "Cross-checks" | 0 | reference host | 2026-12-21 |
-| Card tests, whole | `make hw-test` | ends "hw tests passed". Its parts are the rows below. 5 min 52 s with the build up to date, right after a VM session | 0 | card B | 2026-12-18 |
+| Card tests, whole | `make hw-test` | ends "hw tests passed". Its parts are the rows below. 5 min 40 s, right after a VM session | 0 | card B | 2026-12-22 |
 | Card tests, whole, on the 8800 GT | `make hw-test` | ends "hw tests passed": fixtures 189 programs, `ff` 89880 checks (101989 before `test_ff`'s case of the depth rounded in the pixel program went), `nv50` 3051 runs and 24 linked draws, `msaa` ok, `gl-gpu` 43301 checks with `paltex` and `shpal` (41973 before them), the multisample probe 120 | 0 | the 8800 GT | 2026-12-21 |
 | Shader suites, duration | `info`, `vram-test`, `shader-gpu smoke`, `fixtures`, `ff`, `nv50` | 22 s for the six | 0 | card A | 2026-11-03 |
-| Shader fixtures | `shader-gpu fixtures` | 281 cases, 189 programs on the card, 13 skipped | 0 | card B | 2026-12-18 |
-| Fixed function | `shader-gpu ff` | 101989 checks, no `RT_FAULT` line in the kernel's log | 0 | card B | 2026-12-18 |
-| Back end | `shader-gpu nv50` | 3051 program runs plus 24 linked draws | 0 | card B | 2026-12-18 |
+| Shader fixtures | `shader-gpu fixtures` | 281 cases, 189 programs on the card, 13 skipped | 0 | card B | 2026-12-22 |
+| Fixed function | `shader-gpu ff` | 89880 checks | 0 | card B | 2026-12-22 |
+| Back end | `shader-gpu nv50` | 3051 program runs plus 24 linked draws | 0 | card B | 2026-12-22 |
 | Multisampling and the viewport | `shader-gpu msaa` | 810 checks at 2x, 4x and 8x, the XYZRHW depths outside [0, 1] and at 1.0 among them | 0 | card B | 2026-12-18 |
 | Stress | `nv50tool stress 3600 3 1` | the 1 h criterion, figures in 2.4 | 0 | card A | 2026-11-01 |
 | Stress on the 8800 GT | `nv50tool init`, then `nv50tool stress 3600 3 1` | ends "stress: ok" at the undivided core clock: 55700 rounds, 188970 fills, 188035 blits, 188103 M2MF copies, 187965 fence bursts (3103960 fences), 47000 full verifications, 9584 ring wraps, 1741 channel re-creates, 3481 buffer re-allocations, 2321 injected faults handled, no DMAR or AER line. GPU sensor 58-60 C, fan 1720-1727 rpm | 0 | the 8800 GT | 2026-12-12 |
-| OpenGL, whole | `gl-gpu` | 43301 checks with `paltex` and `shpal`, 41973 before them (card B, 2026-12-18), 41781 before `deftex` (2026-12-08). The core's `[E]` lines are only those of the probes' deliberate traps | 0 | the 8800 GT | 2026-12-21 |
+| OpenGL, whole | `gl-gpu` | 43301 checks with `paltex` and `shpal`, 41973 before them (card B, 2026-12-18), 41781 before `deftex` (2026-12-08). The core's `[E]` lines are only those of the probes' deliberate traps | 0 | the 8800 GT, card B | 2026-12-21, 2026-12-22 |
 | OpenGL, the paletted groups | `gl-gpu paltex shpal` | 249 checks in every configuration | 0 | the 8800 GT | 2026-12-21 |
 | OpenGL, duration | `gl-gpu` | 204 s with the copies kept off glibc's `rep movsb` (2.6), 244 s with it, back to back | 0 | card B | 2026-11-28 |
 | OpenGL, one forced FSAA level of every group | `gl-gpu` | about 6 s and 652 checks | 0 | card B | 2026-11-16 |
 | OpenGL, `spec` group | `gl-gpu spec` | 111 checks at GL 1.2, 333 with forced FSAA | 0 | card B | 2026-11-22 |
 | OpenGL, `genmip` group | `gl-gpu genmip` | 339 checks | 0 | card B | 2026-11-30 |
-| Multisample probe | `gl-gpu msprobe a2c a2one mask batch smooth points taa edge` | 120 checks, `edge`'s 24 among them | 0 | card B | 2026-12-18 |
+| Multisample probe | `gl-gpu msprobe a2c a2one mask batch smooth points taa edge` | 120 checks, `edge`'s 24 among them | 0 | card B | 2026-12-22 |
 | Scenes on Mesa | `make gl-ref-check` | 9246 checks, 536 known (2.7) | 0 | reference host, Mesa 26.0.8 | 2026-11-27 |
 | Scenes on Mesa, `lists` group | `gl-ref lists` | 148 checks per configuration | 0 | reference host | 2026-11-21 |
 
@@ -1589,7 +1589,8 @@ Right after a VM session every card suite passes (2026-11-08,
 ### 8.2 The guest test programs
 
 Counted in lines where the program prints one line a check, in the VM
-unless the row says otherwise.
+unless the row says otherwise. The runs on the GeForce 9800 GT are in
+[hw/9800gt.md](hw/9800gt.md) "The confirming run".
 
 | Program | Arguments | Result | Failures | Date |
 | --- | --- | --- | --- | --- |
@@ -1806,8 +1807,7 @@ designs by a registry switch of that build, Uplink restarted for each
   programs of `gates.sh`, `d3dtest fog` and `zundef`, `d3d8test
   textures`, `trails`, `video` and `stale` and gltest (7538 checks) had
   0 failures. With the rounding in the pixel program `d3dtest legacy`
-  failed its 4 lock and depth fill scenes on both. `make hw-test` has
-  not run on the GTS 250 with the 24-bit buffer.
+  failed its 4 lock and depth fill scenes on both.
 - **The one design** (the build without the rounding and `Z16Mode`,
   2026-12-21): `make test` and `make hw-test` on the 8800 GT passed, and
   in the VM on the 8800 GT `gates.sh` (ddtest 280 lines, d3dtest 355,
@@ -1817,6 +1817,14 @@ designs by a registry switch of that build, Uplink restarted for each
   had 0 failures and no FAULT or `[E]` line. On the test PC with the
   GTS 250 the same programs of this build had 0 failures with the same
   line counts (ddtest 281).
+- **The GTS 250 in the dev host** with the 24-bit buffer and the
+  paletted textures (2026-12-22, the card POSTed by a VM start first):
+  in the VM `gates.sh` (ddtest 281 lines, d3dtest 355, `d3dtest legacy`
+  162, d3d8test 406, `d3d8test fsaa` 174, gammatest 341), `d3dtest pal`,
+  `palanim` and `backfill`, `d3d8test p8` and gltest at 32 and 16 bpp
+  (7790 and 7788 checks) had 0 failures and no FAULT or `[E]` line.
+  Then `make hw-test` passed (gl-gpu 43301 checks, 189 fixture programs
+  match).
 - **The test PC** with the GTS 250 (2026-12-21, played by hand):
   Half-Life: Uplink in Direct3D looks right, `timerefresh` about 500
   fps. Gunman Chronicles in Direct3D looks right and plays well.

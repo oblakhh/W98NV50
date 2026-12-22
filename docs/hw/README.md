@@ -29,7 +29,7 @@ in that document under "Not understood". Open work is in
 | `3d.md` | The 3D engine and the shader hardware: ISA, textures, vertex fetch, rasterisation, depth and stencil, ROP rounding, fog, multisampling, compression, bandwidth |
 | `display.md` | The display: connectors and sinks, the VBE path, native modesetting on EVO, release and DOS boxes, recovery, flip pacing |
 | `ctxprog.md` | The PGRAPH context program and default context: the core's port of nouveau's generator, the confirmed masks and what the core refuses, the harness that runs nouveau's own, the upload sequence, what was verified on the card |
-| `ctxprog-nv92-tpc8.txt`, `ctxprog-nv92-tpc7.txt` | The envydis listings of the two cards' context programs (generated, do not edit) |
+| `ctxprog-nv92-tpc8.txt`, `ctxprog-nv92-tpc7.txt` | The envydis listings of the context programs of the two confirmed unit masks (generated, do not edit) |
 | `registers.md` | Where the register and method definitions come from: rnndb snapshot, generator, naming, cross-checks |
 | `history.md` | The dated hardware log, append-only. Code comments cite it as "docs/history/hardware-2026-12-13.md DATE" |
 

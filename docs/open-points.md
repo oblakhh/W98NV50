@@ -224,6 +224,14 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 
 ## Display
 
+- **A third connector.** The native path makes its two ports of DCB
+  connectors 0 and 1 (`core/disp/native.c`, `NV50_NATIVE_PORTS`). The
+  GeForce 9800 GT's HDMI socket is connector 2 and stays dark under
+  Windows (`docs/hw/9800gt.md` "Outputs"), as the VGA socket of the XFX
+  GTS 250 board would (`docs/hw/display.md`). More ports reach the API's
+  port numbers, the GeForce tab and the saved settings, so it needs a
+  plan. It is settled when a screen on a third connector gets the
+  desktop on the 9800 GT.
 - **The PDISPLAY reset is not on the recovery ladder.** The reset,
   followed by the VBIOS's display scripts (34 writes, all inside
   PDISPLAY, no memory or clock init), brings the picture back from a
@@ -313,6 +321,32 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 
 ## DirectDraw and Direct3D
 
+- **An XYZRHW draw at z 1.0 is not drawn** (the VM, the GeForce GTS
+  250, 2026-12-18): through IDirect3DDevice3 and IDirect3DDevice2 a
+  quad at exactly 1.0 over a Z buffer cleared to 1.0 fails LESSEQUAL and
+  EQUAL, and a quad at 1.0 under ZFUNC ALWAYS writes nothing, on the
+  scaled 24-bit buffer and on Z32_FLOAT alike. Draws a fraction of a
+  step in front of 1.0 pass. Not known: whether the clip or DEPTH_RANGE
+  drops them, and whether DX7 and DX8 contexts do the same. A game that
+  draws its sky at 1.0 would lose it. It is settled when such a draw
+  shows, with a far-plane row at 1.0 in `d3dtest legacy`'s far-plane
+  scene (`tools/win98/d3dtest/z16rows.h`).
+- **A Lock of a back buffer that is still on screen** under vsync off
+  shows the buffer half written. Under latest wins the back buffer may
+  stay on screen until the take point or be the start written and not
+  taken yet (`hal32/design.md` section 7), and a Lock of a render
+  target resolves its shadow into that memory and copies the CPU's rows
+  back at Unlock (section 13). The Driver demo draws its letterboxed
+  intro so every frame: a fill and a Lock of the back buffer, flipped
+  with `DDFLIP_NOVSYNC`. 13 of 21 captures of the intro in a row show
+  a black band, most of about 15 lines, one of 56 (the VM, the 8800 GT,
+  2026-12-21), where the memory held the fill between the Lock's resolve
+  and the Unlock. The attract chase is clean since fills go into the
+  shadow. A
+  card of 1999 flipped at once, so its back buffer was off screen. It is
+  settled when such a Lock goes to the shadow (copies from and to the
+  block-linear shadow) or waits for the take, and the intro's captures
+  show no band.
 - **Direct3D features not offered until a game needs them:**
   COLORKEYBLENDENABLE (keyed texels are discarded as they are without
   it, which is logged, and keys on bump and DXT textures are ignored),
@@ -361,15 +395,19 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   a frame in 3DMark2001's Lobby. These costs are in `hal32/design.md`
   26, 27. It is settled when a profile of the game list shows which of
   them matter and those change, or when they are judged not worth it.
-- **The 16-bit Z lock's remaining cost** in Motorhead at 1600x1200 is
-  4.07 ms a lock, and the game runs at 142 fps, or 280 with the lock
-  refused (`docs/software.md` "Motorhead"). The lock's time goes to the
-  wait for the frame's draws (about 2 ms), the conversion pass (0.64
-  ms) and the copy (1.34 ms at 2.9 GB/s), serialised in PGRAPH
-  (`hal32/design.md` 14). A VRAM twin read through BAR1 would suit short
-  locks, and the write-back's comparison (0.7 ms of CPU) could move to
-  the card. Neither is tried. It is settled when they are tried and
-  measured, or dropped.
+- **The 16-bit Z lock's remaining cost** in Motorhead at 1600x1200 was
+  4.07 ms a lock on a Z32_FLOAT buffer, and the game ran at 142 fps, or
+  280 with the lock refused (`docs/software.md` "Motorhead"). The lock's
+  time went to the wait for the frame's draws (about 2 ms), the
+  conversion pass on the card (0.64 ms) and the copy (1.34 ms at 2.9
+  GB/s), serialised in PGRAPH (`hal32/design.md` 14). Motorhead's
+  buffer is now the scaled 24-bit one, whose lock the CPU converts
+  (`zconv24_to16`), and its lock time and frame rate on it are not
+  measured. It looks right and runs well on the test PC. A conversion
+  pass on the card for the 24-bit buffer, a VRAM twin read through BAR1
+  for short locks, and the write-back's comparison (0.7 ms of CPU) on
+  the card are not tried. It is settled when Motorhead's lock on the
+  24-bit buffer is measured and these are tried, or dropped.
 - **Only 16-bit Z buffers can be locked**: 24/32-bit, stencil and
   multisampled ones answer DDERR_CANTLOCKSURFACE, which is logged. The
   Direct3D device description offers 16 bits only, so DX3 to DX6 games
@@ -813,6 +851,12 @@ and in `docs/ddi/runtime.md`.
 
 ## Applications
 
+- **The Final Fantasy VIII demo's field and battle scenes** are not run
+  with the paletted textures: the VM's keys move its title menu's cursor
+  once and then select nothing (`docs/software.md` "Final Fantasy VIII
+  demo"). It is settled when a field or a battle scene has run with
+  `PalTextures` 1 and 0 (on the test PC with a keyboard, or with input
+  that reaches the game) and its result is in `docs/software.md`.
 - **Deus Ex's colour sum in a fogged level**: its logo makes a pixel
   program with the colour sum and looks alike with and without
   `GL_EXT_secondary_color`, but no fogged level has been captured with
@@ -872,6 +916,17 @@ and in `docs/ddi/runtime.md`.
   (the SDK's full reference rasterizer installed in a guest, or Windows
   XP with NVIDIA's driver) is compared in `docs/software.md` "DirectX 8.1
   SDK: Direct3D samples", or when it is dropped.
+- **The Unreal Special Edition demo's fault at exit through Glide**,
+  test PC, GeForce GTS 250: with dgVoodoo 1.50 Beta2 as its Glide the
+  game ends in "illegal operation" in KERNEL32.DLL after "Shutting down
+  Glide...", with registers inside the game's WinDrv.dll
+  (`docs/software.md` "Unreal Special Edition demo"). The driver's log
+  has no error line. Not known: whether the game, the wrapper or
+  something the driver answers at the mode's return causes it. It is
+  settled when the same exit is tried in the VM or on another driver,
+  and the cause is in `docs/software.md`. The software renderer's
+  dither and slow spots stay unverified there and matter less, since
+  the wrapper shows neither.
 - **DOS games on the games disk**: Duke Nukem 3D is measured, and Doom,
   Doom II and Comanche 3 are played by hand (`docs/software.md`). It is
   settled when the others are tried in a full-screen DOS box and

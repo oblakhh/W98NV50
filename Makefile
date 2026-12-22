@@ -85,7 +85,7 @@ SHADER_GPU     := $(BUILD)/shader-gpu
 SHADER_GPU_SRC := $(wildcard shader/tests/gpu/*.c) tools/linux/bringup.c tools/gen/d3dasm.c $(wildcard shader/backend/nv50/sim/*.c)
 
 CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/tests/test_*.c))
-# nouveau's programs for the two cards' masks (make gen-ctxprog): test data
+# nouveau's programs for the two confirmed masks (make gen-ctxprog): test data
 # the core's generator is held to, linked into the core's tests only
 CTXPROG_REF  := $(patsubst %.c,$(BUILD)/%.o,$(wildcard core/tests/ctxprog/*.c))
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))

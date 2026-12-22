@@ -10,7 +10,7 @@
 #include "hw/nv50_defs.h"
 #include "nv50_classes.h"
 #include "grctx.h"
-#include "ctxprog/gr_ctxprog_nv92_tpc8.h"   /* nouveau's programs for the two cards' masks */
+#include "ctxprog/gr_ctxprog_nv92_tpc8.h"   /* nouveau's programs for the two confirmed masks */
 #include "ctxprog/gr_ctxprog_nv92_tpc7.h"
 
 static struct nv50_core core;

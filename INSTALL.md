@@ -101,7 +101,8 @@ offers and how you try one.
   Windows' start logo and the desktop: in the resolution and colours
   you had before when the driver offers them, otherwise at 640x480,
   True Color. With two screens connected, the one on the card's port 1
-  is the primary.
+  is the primary. On the GeForce 9800 GT use the DVI or the VGA
+  socket: its HDMI socket stays dark under Windows.
 - **Resolution and refresh rate:** Display Properties > Settings (and
   Advanced > Adapter for the refresh rate). The lists offer what your
   screen says it can take (its EDID).

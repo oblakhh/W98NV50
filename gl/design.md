@@ -2080,4 +2080,5 @@ Phase 8's gates 8.0 to 8.9, their exit criteria and their states are in
 
 Optional steps beside the gates, each with its own small check: forced
 FSAA from the driver tab (built, `gltest fsaa:forced`), and for Quake 2
-`GL_SGIS_multitexture` and `GL_EXT_point_parameters` (not built).
+`GL_EXT_point_parameters` (built with GL 1.4's row, `point14/atten`) and
+`GL_SGIS_multitexture` (not built).

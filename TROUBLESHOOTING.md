@@ -201,6 +201,9 @@ If yours is not there, or runs differently, please report it.
   methods.
 - **Programs see at most 256 MB of video memory**, which is what many
   Windows 98 games expect. The driver itself uses all of it.
+- **The driver uses two sockets of a card.** The HDMI socket of the
+  GeForce 9800 GT is its third: the start-up screens show there, and
+  the picture goes when Windows starts. Use the DVI or the VGA socket.
 - **No TV output**, and no sound over HDMI.
 - **A screen without EDID** (an old analog monitor, some switch boxes)
   gets at most 1024x768 at 60 Hz. A digital screen's refresh list

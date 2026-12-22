@@ -1,6 +1,6 @@
 # Roadmap
 
-Here you see where W98NV50 goes next, in six items. Each one tells you
+Here you see where W98NV50 goes next, in four items. Each one tells you
 its goal, what "done" means and what is not planned. The one list of
 every known open item is [open-points.md](open-points.md), the design
 the items build on is [architecture.md](architecture.md), and how the
@@ -27,12 +27,11 @@ Multi-monitor beyond clone mode, TV-out, video decode, power management
 **Goal.** The driver runs on more cards of the Tesla generation, in
 this order.
 
-- **The other G92 cards.** The GeForce GTS 250 and the GeForce 8800 GT
-  are confirmed. For the others the code is in place: the core builds
+- **The other G92 cards.** The GeForce GTS 250, 8800 GT and 9800 GT
+  (`10DE:0614`) are confirmed. For the others the code is in place: the core builds
   the context program for the card it finds, reads the board's facts
   from its BIOS, and the kit's second INF offers the driver for them
   (`INSTALL.md` section 10). What is missing is a run on each of them.
-  The GeForce 9800 GT comes next.
 - **The GeForce GTX 200 series**, the cards with the GT200 chip, the
   second generation of the family: the GeForce GTX 260, 275, 280 and
   285. The chip has its own 3D class and display class, a context
@@ -87,57 +86,7 @@ the default only after them.
 window (A0000h). Changes to how DOS programs that do not use a linear
 framebuffer run.
 
-## 4. A faster depth buffer for older games
-
-**Goal.** An older Direct3D game that asks for a 16-bit depth buffer
-gets one that the card itself keeps on the game's grid: a 24-bit
-integer buffer with a scaled depth range. The G92 has no 16-bit depth
-format, so today the pixel program rounds each depth for such games
-(`hal32/design.md` section 14), which costs the card's early depth test
-and gives every sample of a pixel the same depth. With the 24-bit
-buffer the card rounds, the early depth test stays, and depths a game
-writes through a lock compare equal to depths it draws. The chips from
-the GT200 on have a 16-bit depth format of their own, which serves the
-same games there.
-
-**Done means.** The 24-bit buffer draws the 16-bit test scenes like the
-rounding does, shows no more failed pixels in Half-Life's Direct3D
-renderer, is measurably faster there, and passes `make hw-test` and the
-conformance suites on every confirmed card and on the test PC. Then it
-becomes the default and the rounding goes.
-
-**Not planned.** A change for DirectX 7 and 8 games or for OpenGL, which
-keep their depth formats.
-
-## 5. 8-bit paletted textures
-
-**Goal.** A game that keeps its textures as 8-bit indices into a
-palette gets them: the `P8` texture format in Direct3D with its palette
-calls, and `GL_EXT_paletted_texture` with
-`GL_EXT_shared_texture_palette` in OpenGL. Cards of the late 1990s had
-this in hardware and games of those years count on it. NVIDIA's cards
-lost it with the GeForce 6 series, and the G92 has no paletted texture
-format. The driver therefore keeps the indices and gives the card a
-converted copy, made again when the game changes the palette (palette
-animation).
-
-Games that use paletted textures, by their players' reports: Final
-Fantasy VIII and Driver (wrong pictures without them), Thief, Thief II
-and System Shock 2, Quake II and Kingpin with their "8-bit textures"
-option, GLQuake, Daikatana, Forsaken, Homeworld and Incoming. Most fall
-back to 16-bit textures when the driver offers none, some with a
-visible loss.
-
-**Done means.** The format and the two extensions are advertised only
-with their passing tests (rule 1): Direct3D cases for a texture with
-its palette, a palette change between two draws and a palette shared by
-many textures, the same in `gl-gpu` and `gltest`, and one game of each
-kind that shows the difference on the test PC.
-
-**Not planned.** Paletted render targets. Palettes with an alpha
-channel beyond what the two interfaces define.
-
-## 6. Test what we ship
+## 4. Test what we ship
 
 **Goal.** Every kit that goes to the VM or the test PC is built in the
 build image, with the compilers CI and the releases use, and a release

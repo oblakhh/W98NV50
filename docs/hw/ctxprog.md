@@ -3,10 +3,10 @@
 Here you find the PGRAPH context-switch microcode and the default
 context image the core uploads: how the core generates them with its
 port of nouveau's generator, which hardware inputs the generator reads,
-what it makes for the GTS 250 and the GeForce 8800 GT, which unit masks
-are confirmed and what the core refuses, the upload and per-channel
-sequences, and how the port is checked against nouveau's own generator.
-You need it when you touch `core/gr.c` or `core/grctx*`, the harness in
+what it makes for the supported cards, which unit masks are confirmed
+and what the core refuses, the upload and per-channel sequences, and how
+the port is checked against nouveau's own generator. You need it when
+you touch `core/gr.c` or `core/grctx*`, the harness in
 `tools/gen/ctxprog/`, or port the driver to another Tesla chip. The
 bring-up around it is in `bringup.md`.
 
@@ -14,7 +14,8 @@ The core runs nouveau's generator on the live chipset and 0x1540 before
 its first write to the card, as nouveau runs it at init. On the GTS 250
 the program is the one nouveau uploads to that card: a mmiotrace shows
 nouveau writing exactly these 259 words (2026-11-01, "Verified on the
-card"). The 8800 GT reads `f30f007f` and gets the program for that mask.
+card"). The 8800 GT and the 9800 GT read `f30f007f` and get the program
+for that mask.
 
 In this document: [What it is](#what-it-is),
 [The generator in the core](#the-generator-in-the-core),

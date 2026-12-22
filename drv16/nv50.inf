@@ -1,7 +1,7 @@
-; nv50.inf - W98NV50 display driver for the GeForce GTS 250 (G92b) and
-; the GeForce 8800 GT (G92) on Windows 98. Installs nv50.drv (16-bit
-; display driver on the DIB engine), nv50core.vxd (the GPU owner, loaded
-; at boot as the display's mini-VDD),
+; nv50.inf - W98NV50 display driver for the GeForce GTS 250 (G92b), the
+; GeForce 8800 GT and the GeForce 9800 GT (G92) on Windows 98. Installs
+; nv50.drv (16-bit display driver on the DIB engine), nv50core.vxd (the
+; GPU owner, loaded at boot as the display's mini-VDD),
 ; nv50hal.dll (DirectDraw/Direct3D), nv50cpl.dll (the "GeForce" page in
 ; Display Properties > Settings > Advanced, registered under this adapter's
 ; key, HKR, so it leaves with the driver; docs/history/plans/drivertab-plan.md T5)

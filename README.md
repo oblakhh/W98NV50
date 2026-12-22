@@ -2,9 +2,9 @@
 
 W98NV50 is a graphics driver for Windows 98 Second Edition, written
 from scratch for NVIDIA cards of the Tesla generation. It currently
-works for selected cards with the G92 chip, such as the GeForce GTS 250
-and the GeForce 8800 GT, with experimental support for additional
-cards.
+works for selected cards with the G92 chip, such as the GeForce GTS 250,
+the GeForce 8800 GT and the GeForce 9800 GT, with experimental support
+for additional cards.
 
 The driver gives games DirectDraw, Direct3D up to DirectX 8.1 and
 OpenGL 1.4 - and it tries to behave well with DOS games running on
@@ -73,8 +73,9 @@ the clocks is delicate and poorly documented, so we stay with what
 is more than enough and enjoy a quiet, cool system. Switch to
 Windows XP when you want the card at full blast.
 
-Not there yet, but possible in the future: suspend and standby,
-video overlays, TV output.
+Not there yet, but possible in the future: a third socket on one card
+(the HDMI socket of the GeForce 9800 GT stays dark, use DVI or VGA),
+suspend and standby, video overlays, TV output.
 
 ## Requirements
 

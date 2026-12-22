@@ -46,7 +46,7 @@ one, port its nouveau handler and add a case to `core/tests/test_bios.c`.
 
 **The script budget.** One top-level run stops with `NV50_ERR_HW`, loudly,
 at 840 opcodes or 16 levels of nesting: four times the largest run any
-script of either card's ROM makes (210). nouveau has no such limit. The
+script of the GTS 250's or the 8800 GT's ROM makes (210). nouveau has no such limit. The
 budget keeps a damaged image from looping in ring 0 (`core/disp/design.md`,
 "Loud waits").
 
