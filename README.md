@@ -94,21 +94,23 @@ video overlays, TV output.
 | --------------- | ------- | ---- | -------- | --------------- | ------ | ------ |
 | GeForce GTS 250 | `10DE:0615` | G92b | 8        | 400 / 810 / 400 | 0.10.0 | tested |
 | GeForce 8800 GT | `10DE:0611` | G92  | 7        | 400 / 810 / 500 | 0.11.0 | tested |
+| GeForce 9800 GT | `10DE:0614` | G92  | 7        | 400 / 810 / 400 | 0.13.0 | tested |
 
 - **Clusters** are the chip's shader clusters, the units that do the
   3D work.
 - **Clocks** are core / shader / memory, as the driver runs the card.
   These are the clocks the card's BIOS starts it with. They are lower
   than the 3D clocks NVIDIA's drivers switch to (about 740 / 1840 /
-  1100 on a GTS 250, 600 / 1500 / 900 on an 8800 GT). Every tested
-  game ran at these clocks. Scenes that fill the screen many times
+  1100 on a GTS 250, 600 / 1500 / 900 on an 8800 GT and a 9800 GT).
+  Every tested game ran at these clocks. Scenes that fill the screen many times
   over are slower than the card's full speed.
 - **Since** is the first driver version which supported the card.
 - **Tested** means: runs on a real PC, with the games in [GAMES.md](GAMES.md).
 
 Other GeForce cards with the G92 chip (8800 GTS 512, 8800 GS, 9600
-GSO, 9800 GT, 9800 GTX and GTX+, GTS 240, GT 230, GT 330) are not
-confirmed yet. The kit's `TRY\NV50TRY.INF` offers the driver for them:
+GSO, 9800 GTX and GTX+, GTS 240, GT 230, GT 330, and 8800 GT and 9800
+GT boards with another ID) are not confirmed yet. The kit's
+`TRY\NV50TRY.INF` offers the driver for them:
 [INSTALL.md](INSTALL.md) section 10 says how to try one and what to
 send us, whether it works or not.
 

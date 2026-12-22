@@ -136,7 +136,7 @@ its run on a card, with its reference program
 | Mask (generator's bits) | Read on | Program | Context | Non-zero words |
 | --- | --- | --- | --- | --- |
 | `0x030f00ff`: TPCs 0-7, 4 partitions, 2 MPs | GeForce GTS 250 (cards A and B, `f30f00ff`). The generated program ran on card A in the test PC: the driver's log, `d3dtest`, `d3d8test` and `gltest` with 0 failures, 2026-12-15 | 259 words | 0x66700 bytes | 2463 |
-| `0x030f007f`: TPCs 0-6 | GeForce 8800 GT (`f30f007f`, `nv50tool peek 1540`, 2026-12-12). The generated program ran in the reference VM, 2026-12-14 | 240 words | 0x66600 bytes | 2232 |
+| `0x030f007f`: TPCs 0-6 | GeForce 8800 GT (`f30f007f`, `nv50tool peek 1540`, 2026-12-12). The generated program ran in the reference VM, 2026-12-14. GeForce 9800 GT (`f30f007f`, NV50INFO, 2026-12-22), the program ran on the test PC | 240 words | 0x66600 bytes | 2232 |
 
 ### What the core refuses
 

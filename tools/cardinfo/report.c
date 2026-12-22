@@ -1453,7 +1453,7 @@ static void vbios_tables(struct ci_buf *r, const struct nv50_bios *b, const stru
         else if (tr == NV50_OK && t.trip_mode) {
             nv50_therm_trip_text(&t, pts, sizeof pts);
             ci_printf(r, "Fan: a PWM fan with trip points on GPIO line %u: the driver runs them as nouveau does, %u-%u %%, "
-                      "%s (trip mode has run on no card yet)\n", t.line, (u32)t.min_duty, (u32)t.max_duty, pts);
+                      "%s (trip mode runs on the GeForce 9800 GT)\n", t.line, (u32)t.min_duty, (u32)t.max_duty, pts);
         } else if (tr == NV50_OK)
             ci_printf(r, "Fan: a PWM fan in linear mode on GPIO line %u: the driver runs its curve, %u-%u %% over %u-%u C\n",
                       t.line, (u32)t.min_duty, (u32)t.max_duty, (u32)t.t_lo, (u32)t.t_hi);

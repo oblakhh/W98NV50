@@ -38,6 +38,7 @@ nv50gl.dll=1
 [Models]
 %GTS250.DeviceDesc%=NV50, PCI\VEN_10DE&DEV_0615
 %GF8800GT.DeviceDesc%=NV50, PCI\VEN_10DE&DEV_0611
+%GF9800GT.DeviceDesc%=NV50, PCI\VEN_10DE&DEV_0614
 
 [NV50]
 CopyFiles=NV50.Copy
@@ -117,3 +118,4 @@ Provider="W98NV50"
 DiskName="W98NV50 display driver disk"
 GTS250.DeviceDesc="NVIDIA GeForce GTS 250 (W98NV50)"
 GF8800GT.DeviceDesc="NVIDIA GeForce 8800 GT (W98NV50)"
+GF9800GT.DeviceDesc="NVIDIA GeForce 9800 GT (W98NV50)"

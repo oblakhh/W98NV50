@@ -257,9 +257,9 @@ fan controller").
   range) or holds more than nouveau's 10 points (`therm: a PWM fan on
   GPIO N with trip points the driver does not drive`). The start logs
   the points once (`therm: trip points`).
-  Trip mode has run on no card: the GTS 250s and the 8800 GT have no
-  trip points, and the boards whose public images have them are not
-  tried yet ([../plans/tesla.md](../plans/tesla.md) section 2).
+  Trip mode runs on the 9800 GT ([9800gt.md](9800gt.md) "Fan and
+  temperature"), whose card stayed below its first point in every test
+  so far. The GTS 250s and the 8800 GT have no trip points.
   `test_therm` checks it against nouveau's code worked by hand.
 - It does not program the hardware thermal alarms nouveau sets
   (0x20480/0x204c0/0x204c4/0x20414): they raise PBUS interrupts the

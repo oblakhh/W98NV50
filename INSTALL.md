@@ -214,7 +214,8 @@ a card gets on the list.
 section 4 says how to find them):
 
 - GeForce 8800 GTS 512: `10DE:0600`
-- GeForce 9800 GT: `10DE:0601`, `10DE:0605`, `10DE:0614`, `10DE:0414`
+- GeForce 9800 GT on another ID than the tested one: `10DE:0601`,
+  `10DE:0605`, `10DE:0414`
 - GeForce 8800 GT on another ID than the tested one: `10DE:0602`
 - GeForce GT 230: `10DE:0603`
 - GeForce 8800 GS: `10DE:0606`, `10DE:060D`

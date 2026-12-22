@@ -921,7 +921,7 @@ static void test_fan_trip(void)
     CHECK(ci_report(&be, 0, &res) == 0);
     CHECK(res.refused == 0 && bad_reads == 0);
     CHECK(has("Fan: a PWM fan with trip points on GPIO line 4: the driver runs them as nouveau does, 35-100 %, "
-              "65 C 40 %, 70 C 40 %, 75 C 75 %, 80 C 85 %, 85 C 100 % (hysteresis 3 3 3 3 3 C) (trip mode has run on no card yet)\n"));
+              "65 C 40 %, 70 C 40 %, 75 C 75 %, 80 C 85 %, 85 C 100 % (hysteresis 3 3 3 3 3 C) (trip mode runs on the GeForce 9800 GT)\n"));
     /* duty_lut[5] = 0 at 70 C: raised to the 40 % under it */
     CHECK(bios("\nfan pwm-trip line 4 duty 35-100 points 65/40/3 70/40/3 75/75/3 80/85/3 85/100/3 normalised\n"));
     CHECK(bios("\nselfcheck same\n"));

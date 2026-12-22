@@ -22,6 +22,7 @@ in that document under "Not understood". Open work is in
 | --- | --- |
 | `basics.md` | What all supported cards share: identity registers, PCI layout, the VBIOS (image, tables, init scripts, VRAM it owns, state it leaves), POST and reset, the clocks policy, thermal and fan, MMIO quirks, write-combining, what differs per card, a checklist for adding a card, the nouveau reference dumps |
 | `gts250.md` | The GeForce GTS 250 (G92b): identity values, the two boards card A and card B, their VBIOS tables, clocks and PWM fan |
+| `9800gt.md` | The GeForce 9800 GT (G92, 7 TPCs): the 8800 GT's chip at the GTS 250's memory clock, three outputs, a fan run by trip points, the run that confirmed it |
 | `8800gt.md` | The GeForce 8800 GT (G92, 7 TPCs): what differs and what it took in the driver, the halved core clock, its ADT7473 fan controller |
 | `bringup.md` | GPU core bring-up: what init leaves on the card, what is ported from nouveau and where the core diverges, channels, PFIFO, PGRAPH contexts, TLBs, fences, interrupts, hang dumps, system memory and M2MF, instance memory and the VRAM heap, the stress run, the comparison with nouveau's trace |
 | `2d.md` | The NV50_2D engine and GDI/DirectDraw acceleration: drawing rules, colour keys, stretch sampling, costs, CPU access to VRAM, gdibench results |
