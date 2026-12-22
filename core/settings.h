@@ -34,14 +34,16 @@
 #define NV50_SETTING_FSAA       (1u << 10)  /* T10 */
 #define NV50_SETTING_FPS_MAX    (1u << 11)  /* T3, 2026-11-10 */
 #define NV50_SETTING_FLAGS      (1u << 12)  /* the NV50_FLAG_* switches (docs/history/plans/transparency-aa-plan.md TD9) */
-#define NV50_SETTING_DISPLAY    (NV50_SETTING_SCALE1 | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2)
+#define NV50_SETTING_SCALE3     (1u << 13)  /* API 10 */
+#define NV50_SETTING_DISPLAY    (NV50_SETTING_SCALE1 | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2 | \
+                                 NV50_SETTING_SCALE3)
 
 /* Every field at its default, gen 0. */
 void nv50_settings_defaults(struct nv50_settings *s);
 
 /* Brings every field into its range in place: a number outside it to the
  * nearest end (fan_fixed 150 -> 100), an unknown
- * choice to the default (vsync 7 -> APP, a scale 9 -> CENTRE, primary 3 ->
+ * choice to the default (vsync 7 -> APP, a scale 9 -> CENTRE, primary 4 ->
  * 1, secondary 2 -> off), NONE to CENTRE (the same picture; API 9 keeps
  * one name for it), aniso to the power of two at or below it inside 2..16
  * (1 is the application's choice, 0; 6 -> 4, 99 -> 16), fsaa likewise
@@ -62,14 +64,16 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
 /* The registry form (docs/history/plans/drivertab-plan.md T2):
  * HKLM\NV50_SETTINGS_KEY holds one DWORD value per stored field, named like
  * the field ("scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary",
- * "secondary", "scale2", "aniso", "fsaa", "fps_max", "flags"; API 9: the "scale" and "output" values of API 8
- * are no longer read, so the display starts from the policy's defaults).
+ * "secondary", "scale2", "aniso", "fsaa", "fps_max", "flags", "scale3").
+ * A key an API 9 driver wrote reads the same: every name kept its meaning,
+ * and scale3, which it does not have, is its default. API 8's "scale" and
+ * "output" are not read.
  * nv50core.vxd reads them at load (a value that is absent or not a number
  * keeps its default; then the whole set is clamped) and writes all of them
  * after every SETTINGS_SET that changed a value. gen and gamma[] are not
  * stored. */
 #define NV50_SETTINGS_KEY   "Software\\W98NV50\\nv50"
-#define NV50_SETTINGS_NREG  12u
+#define NV50_SETTINGS_NREG  13u
 
 /* The i-th stored value (0 .. NV50_SETTINGS_NREG - 1): its name, and its
  * NV50_SETTING_* bit in *bit (may be NULL); NULL past the end. */

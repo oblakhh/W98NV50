@@ -50,11 +50,12 @@ files and how you build and test them.
 `include/nv50core/api.h` is an ABI (rule 3 of `CONTRIBUTING.md` "What
 the code relies on"). Every client
 (nv50.drv, nv50hal.dll, nv50gl.dll, nv50cpl.dll, the Win98 tools) checks
-`NV50CORE_API_VERSION` (9) in `GET_INFO`. An incompatible change bumps
+`NV50CORE_API_VERSION` (10) in `GET_INFO`. An incompatible change bumps
 it. New calls and
 fields taken from reserved space are compatible and do not bump it. The
 header is the documentation of each call's arguments, and its version
-history lists every compatible addition within 9 (new calls such as
+history lists every compatible addition within 9 (the version before,
+new calls such as
 BO_OWN and BO_STATS, which an older VxD answers with
 ERROR_NOT_SUPPORTED, new flags such as `NV50_BO_FLAG_COMPRESS`, the
 settings `aniso`, `fsaa` (clamped to 0, 2, 4 or 8), `fps_max` and the

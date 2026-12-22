@@ -151,14 +151,14 @@ graphics off and HPET on. Both ran Windows 98 SE with DirectX 9.0a.
 ## 5. Screens and capture
 
 - **The card's ports.** Port 1 is the DCB's connector 0, port 2
-  connector 1. On the GTS 250 and the 8800 GT both are DVI-I sockets,
+  connector 1, port 3 connector 2. On the GTS 250 and the 8800 GT both are DVI-I sockets,
   and each carries a digital (TMDS) and an analog (DAC) output
   ([hw/display.md](hw/display.md) "Outputs and connectors"). The tested
-  9800 GT has a DVI-I socket on port 1 and a VGA socket, analog only, on
-  port 2. Its HDMI socket is not driven
+  9800 GT has a DVI-I socket on port 1, a VGA socket, analog only, on
+  port 2 and an HDMI socket on port 3
   ([hw/9800gt.md](hw/9800gt.md) "Outputs"). Note which screen is on
-  which port: the logs name ports, and the primary screen is port 1's
-  when both have one.
+  which port: the logs name ports, and the primary screen is the lowest
+  port's when more than one has a screen and the setting names no other.
 - **A digital monitor** on DVI or HDMI, and **an analog monitor**
   through a DVI-I-to-VGA adapter for the DAC path. Tested with an EIZO
   EV2436W (1920x1200) on both.

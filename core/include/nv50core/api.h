@@ -117,8 +117,16 @@
  *    it 0, and the clients then name the GeForce GTS 250 as before
  *    (core/board.c nv50_board_find). The names by ID moved from this
  *    file's NV50_BOARD_NAME into that table later, with no bump: nothing
- *    that crosses the interface changed. */
-#define NV50CORE_API_VERSION   9u
+ *    that crosses the interface changed.
+ * 10: a third port (docs/display-policy.md): ports are 1 to 3, DCB
+ *    connectors 0 to 2 (NV50_PORT_MAX). mode_set_in and nv50_settings gain
+ *    scale3 at their ends, disp_ports_out has three ports, port_info says
+ *    which socket the port is (socket), disp_ports_out.blind names the port
+ *    driven blind, which is the one the VBIOS drove at takeover. Layout
+ *    change: mode_set_in 32 bytes, nv50_settings 68, port_info 80,
+ *    disp_ports_out 264. The registry's values keep their names and
+ *    meanings, scale3 is new. */
+#define NV50CORE_API_VERSION   10u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
 /* 16-bit callers (nv50.drv) use the VxD's protected-mode API entry instead
@@ -230,11 +238,11 @@ struct nv50_info {
                              * mode is up with the hardware cursor available; 0
                              * otherwise (the VBE path, after MODE_RELEASE, before
                              * MODE_SET). Was reserved. */
-    u32 disp_screens;       /* API 9 (was disp_outputs): bit p - 1 set when port p (1, 2) has a
+    u32 disp_screens;       /* API 9 (was disp_outputs): bit p - 1 set when port p (1 to 3) has a
                              * screen (EDID, or the DAC load detect); 0 before the probe */
     u32 disp_heads;         /* API 9 (was disp_outputs_up): bit h set while head h shows the
                              * desktop (0 the primary, 1 the secondary) */
-    u32 disp_primary;       /* API 9: the port head 0 drives (1, 2), 0 none */
+    u32 disp_primary;       /* API 9: the port head 0 drives (1 to 3), 0 none */
     u32 disp_secondary;     /* API 9: the port head 1 drives, 0 none */
     u32 disp_refresh;       /* API 9: the primary's refresh in Hz, 0 none */
     u32 curs_heads;         /* API 9: cursor pages to write: head h's is curs_lin + h * 0x1000 for
@@ -249,15 +257,20 @@ struct nv50_info {
 #define NV50_PCI_DEVICE(pci_id) ((u32)(pci_id) >> 16)
 
 /* Ports and screens (API 9, docs/display-policy.md). Port 1 is the card's
- * DVI-I connector 0 (DCB connector 0), port 2 connector 1; each has an
- * analog (DAC) and a digital (TMDS) DCB entry. The probe reads each
- * port's EDID over its DDC lines (shared by both entries) and takes the
- * signal type from it (byte 20 bit 7); without an EDID the DAC load detect
- * may still find an analog screen. The primary screen is the only one, or
- * with two the port mode_set_in.primary names; head 0 drives it. The
- * secondary (mode_set_in.secondary on, a second screen, a timing that
- * fits) is head 1 with its own timing. With no screen found at all, port 1
- * is driven blind: both signals at the no-EDID cap. */
+ * DCB connector 0, port 2 connector 1, port 3 connector 2 (API 10); each
+ * has an analog (DAC) or a digital (TMDS) DCB entry or both (a DVI-I
+ * socket), and a port the board does not have has neither (port_info
+ * dcb_dac and dcb_tmds 0xffffffff). The probe reads each port's EDID over
+ * its DDC lines (shared by both entries) and takes the signal type from it
+ * (byte 20 bit 7); without an EDID the DAC load detect may still find an
+ * analog screen. The primary screen is the only one, or with more the port
+ * mode_set_in.primary names when it has one, else the lowest port with
+ * one; head 0 drives it. The secondary (mode_set_in.secondary on, a second
+ * screen, a timing that fits) is the lowest other port with a screen, on
+ * head 1 with its own timing; a third screen stays dark. With no screen
+ * found at all, the port the VBIOS drove at takeover (else port 1) is
+ * driven blind: all its signals at the no-EDID cap. */
+#define NV50_PORT_MAX        3u          /* API 10: ports 1 .. 3 */
 #define NV50_SCREEN_NONE     0u          /* nothing found on the port */
 #define NV50_SCREEN_ANALOG   1u          /* an analog screen (EDID input analog, or no EDID and load seen) */
 #define NV50_SCREEN_DIGITAL  2u          /* a digital screen (EDID input digital) */
@@ -485,7 +498,7 @@ struct nv50_submit_out {
  * timing (DMT, else GTF) at a rate inside its EDID's range limits or a
  * listed mode; without an EDID up to 1024x768 at 60 Hz. */
 struct nv50_mode_list_in {
-    u32 primary;            /* the primary port with two screens (1, 2; 0 = 1) */
+    u32 primary;            /* the primary port with more than one screen (1 to 3; 0 = 1) */
     u32 reserved;           /* 0 */
 };
 
@@ -541,7 +554,7 @@ struct nv50_mode_list_out {
  * NV50_ERR_HW / NV50_ERR_TIMEOUT (the engine; state logged).
  *
  * The policy (API 9, docs/display-policy.md): head 0 drives the primary
- * screen (the only one, or with two the port `primary` names): a digital
+ * screen (the only one, or with more the port `primary` names): a digital
  * screen at its EDID preferred timing with the desktop scaled in by the
  * port's scaling, an analog one at the desktop mode's own timing at
  * `refresh` (or the nearest rate below it that fits; 0 = 60 Hz when it
@@ -555,9 +568,10 @@ struct nv50_mode_set_in {
     u32 id;
     u32 refresh;            /* API 9: Hz the user chose, 0 the default, NV50_REFRESH_OPTIMAL the EDID's */
     u32 flags;              /* 0 (reserved) */
-    u32 primary;            /* API 9: the primary port with two screens: 1 or 2 (0 = 1) */
+    u32 primary;            /* API 9: the primary port with more than one screen: 1 to 3 (0 = 1) */
     u32 secondary;          /* API 9: NV50_SECONDARY_ON shows the desktop on the second screen too */
     u32 scale1, scale2;     /* API 9: NV50_SCALE_* of port 1 and port 2 (digital screens) */
+    u32 scale3;             /* API 10: port 3's */
 };
 
 struct nv50_mode_set_out {
@@ -567,7 +581,7 @@ struct nv50_mode_set_out {
     u32 flags;              /* NV50_MODEF_* of the mode set */
     u32 out_width, out_height;      /* native: the primary's timing; else the mode */
     u32 view_width, view_height;    /* native: the picture on that timing (scaling); else the mode */
-    u32 primary;            /* API 9: the port head 0 drives (1, 2); 0 on the VBE path */
+    u32 primary;            /* API 9: the port head 0 drives (1 to 3); 0 on the VBE path */
     u32 refresh;            /* API 9: the primary's refresh, Hz */
     u32 secondary;          /* API 9: the port head 1 drives, 0 none */
     u32 sec_why;            /* NV50_SEC_* */
@@ -840,8 +854,8 @@ struct nv50_screen {
  *
  * Who reads what: nv50hal.dll vsync and fps_max (at every flip chain and
  * Direct3D context it creates, and at most every 250 ms while flipping;
- * a changed gen is a changed policy), nv50.drv primary, secondary, scale1
- * and scale2 (at every native mode set, and at once on its
+ * a changed gen is a changed policy), nv50.drv primary, secondary, scale1,
+ * scale2 and scale3 (at every native mode set, and at once on its
  * NV50_ESC_SETTINGS escape, T2; API 9), the
  * fan fan_mode and fan_fixed (the VxD, at load and at every SETTINGS_SET
  * that changes them, T4), nv50hal.dll aniso (at every Direct3D context,
@@ -869,8 +883,8 @@ struct nv50_settings {
     u32 fan_fixed;          /* percent for NV50_FAN_FIXED, 0..100; the fan never runs below the
                              * VBIOS's minimum duty nor below its curve: the VxD raises a floor
                              * below the minimum to it when it stores (T4); default 50 */
-    u32 primary;            /* API 9 (was output): the primary port with two screens, 1 or 2;
-                             * default 1 */
+    u32 primary;            /* API 9 (was output): the primary port with more than one screen,
+                             * 1 to 3 (3 since API 10); default 1 */
     u32 gamma[3];           /* reserved (T7, per channel): 0 */
     u32 flags;              /* NV50_FLAG_* (was reserved, same layout, 2026-12-01): switches, each
                              * 0 by default; the clamp clears the bits it does not know
@@ -895,6 +909,7 @@ struct nv50_settings {
                              * counting refreshes (30 at 60 Hz: every 2nd); core/settings.h
                              * nv50_flip_rule. Above the refresh it caps how many frames a game
                              * renders with vsync off; with a wait it changes nothing there */
+    u32 scale3;             /* API 10: NV50_SCALE_* of port 3; default CENTRE */
 };
 
 #define NV50_FLAG_TAA       (1u << 0)   /* settings.flags: transparency antialiasing: alpha to coverage on
@@ -1011,16 +1026,27 @@ struct nv50_port_info {
     u32 width, height, refresh;     /* the timing it receives now, 0 when no head drives it */
     u32 scale;              /* NV50_SCALE_* in effect (digital, driven) */
     u32 name[6];            /* "ENC EV2436W": the EDID's vendor and name, NUL-terminated; "" none */
+    u32 socket;             /* API 10: NV50_SOCKET_*: what the socket is, where the VBIOS says it */
 };
+
+/* port_info.socket: the kind of socket, from the VBIOS's connector table
+ * when it names each kind once and the port's DCB entries fit the kind
+ * (core/disp/native.c nv50_native_sockets); a card with two DVI-I sockets
+ * has none to tell apart */
+#define NV50_SOCKET_UNKNOWN  0u
+#define NV50_SOCKET_DVI      1u
+#define NV50_SOCKET_VGA      2u
+#define NV50_SOCKET_HDMI     3u
 
 struct nv50_disp_ports_out {
     u32 state;              /* NV50_DISPS_* */
-    u32 screens;            /* ports with a screen, 0..2 */
-    u32 primary;            /* the port head 0 drives (1, 2), 0 none */
+    u32 screens;            /* ports with a screen, 0..3 */
+    u32 primary;            /* the port head 0 drives (1 to 3), 0 none */
     u32 secondary;          /* the port head 1 drives, 0 none */
     u32 sec_why;            /* NV50_SEC_* */
-    u32 blind;              /* 1: no screen found; port 1 is driven with both signals at the no-EDID cap */
-    struct nv50_port_info port[2];
+    u32 blind;              /* no screen found: the port driven with all its signals at the no-EDID cap
+                             * (API 10; 1 was the only one before), else 0 */
+    struct nv50_port_info port[NV50_PORT_MAX];
 };
 
 /* DISP_RESCAN (API 9, no bump; an older core answers the unknown code
@@ -1038,7 +1064,7 @@ struct nv50_disp_rescan_out {
     u32 state;              /* NV50_DISPS_* */
     u32 changed;            /* 1: this call found another screen situation on a port than was known */
     u32 stale;              /* 1: the screens differ from what the mode up was set with (until the next set) */
-    u32 screens;            /* ports with a screen now, 0..2 */
+    u32 screens;            /* ports with a screen now, 0..3 */
 };
 
 /* DISP_IDENTIFY: on 1 points each head driving a screen at a picture of

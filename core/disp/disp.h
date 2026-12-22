@@ -764,11 +764,12 @@ void nv50_native_edid_test(struct nv50_core *c);         /* every port's EDID re
  * probe without one (a screen whose EDID does not read; a hooked EDID
  * answers too), and the DAC load detect's result per port
  * (NV50_DACLOAD_*; 0 = run it). NULL / 0 in production. */
+#define NV50_NATIVE_PORTS   3       /* DCB connectors 0 .. 2 (api.h NV50_PORT_MAX) */
 struct nv50_native_hooks {
-    const u8 *edid[2];
-    u32 edid_len[2];
-    u32 ddc_ack[2];
-    u32 load[2];
+    const u8 *edid[NV50_NATIVE_PORTS];
+    u32 edid_len[NV50_NATIVE_PORTS];
+    u32 ddc_ack[NV50_NATIVE_PORTS];
+    u32 load[NV50_NATIVE_PORTS];
 };
 extern struct nv50_native_hooks nv50_native_hooks;
 
@@ -797,12 +798,12 @@ extern struct nv50_native_hooks nv50_native_hooks;
 #define NV50_NATIVE_DAC_MAX     400000u
 #define NV50_NATIVE_TMDS_MAX    165000u
 
-/* A port: one of the card's DVI-I connectors (DCB connector 0 = port 1,
- * 1 = port 2) with its analog and digital DCB entries and what the probe
- * found on it. */
-#define NV50_NATIVE_PORTS   2
+/* A port: one of the card's connectors (DCB connector 0 = port 1, 1 =
+ * port 2, 2 = port 3) with its analog and digital DCB entries (both on a
+ * DVI-I socket, one on a VGA or an HDMI socket, none on a connector the
+ * board does not have) and what the probe found on it. */
 struct nv50_port {
-    u32 id;                         /* 1, 2 */
+    u32 id;                         /* 1, 2, 3 */
     u32 dac_outp, tmds_outp;        /* the connector's DCB entries, ~0 none */
     u32 i2c;                        /* its DDC port (the entries' DCB I2C index), ~0 none */
     u32 screen;                     /* NV50_SCREEN_* */
@@ -810,6 +811,8 @@ struct nv50_port {
     struct nv50_edid_caps caps;     /* caps.valid NV_FALSE: no EDID (the no-EDID cap) */
     char name[24];                  /* "ENC EV2436W", "no EDID", "nothing" */
     u32 dac_or;                     /* the ANALOG entry's OR mask (the DAC the load detect tests) */
+    u32 tmds_or, tmds_link;         /* the TMDS entry's OR mask and its links (1 A, 2 B, 3 both) */
+    u32 socket;                     /* NV50_SOCKET_* (nv50_native_sockets) */
     /* the rescan's rule for a screen found with an EDID (core/disp/design.md 14) */
     u32 ddc_silent;                 /* rescans in a row in which its DDC lines answered nothing */
     u32 edid_misses;                /* rescans in a row in which its EDID did not read */
@@ -841,9 +844,24 @@ u32  nv50_native_port_rates(const struct nv50_port *p, nv_bool blind, u32 w, u32
  * the highest fitting rate below it, else the lowest above it; 0 when
  * nothing fits. A digital screen: its preferred timing's rate. */
 u32  nv50_native_pick_hz(const struct nv50_port *p, nv_bool blind, u32 w, u32 h, u32 req);
-/* The primary port's index (0, 1): the only screen, or with two the
- * preferred port (1, 2; anything else 1); with none port 1 (blind). */
+/* The primary port's index among `ports` (NV50_NATIVE_PORTS of them): the
+ * only screen, or with more the preferred port (`pref`, 1 to 3) when it has
+ * one, else the lowest port with one; 0 with none (a card with no screen
+ * found drives nv50_native.blind_port instead). */
 u32  nv50_native_primary(const struct nv50_port *ports, u32 pref);
+/* The second screen's: the lowest port other than `prim` with a screen,
+ * NV50_NATIVE_NOPORT when there is none. A third screen stays dark. */
+#define NV50_NATIVE_NOPORT  (~0u)
+u32  nv50_native_second(const struct nv50_port *ports, u32 prim);
+/* The ports' sockets (port.socket) from the VBIOS's connector table and
+ * the ports' DCB entries: a table that names DVI, VGA and HDMI at most once
+ * each says which kinds the board has, and a port is the kind its entries
+ * make it (analog and digital DVI, analog alone VGA, digital alone HDMI, or
+ * a DVI-D socket on a board without HDMI). The table's order is not used:
+ * the GeForce 9800 GT's entries 0 and 1 are the other way round from its
+ * DCB's connectors. A kind the table names twice, or that two ports would
+ * be, leaves every such port unnamed. */
+void nv50_native_sockets(const struct nv50_bios *b, struct nv50_port *ports);
 
 /* what head h shows */
 struct nv50_native_head {
@@ -862,7 +880,8 @@ struct nv50_native {
     u32 state;                      /* NV50_DISPS_* (api.h) */
     struct nv50_port port[NV50_NATIVE_PORTS];
     u32 screens;                    /* ports with a screen */
-    nv_bool blind;                  /* no screen found: port 1, both signals, the no-EDID cap */
+    nv_bool blind;                  /* no screen found: blind_port, all its signals, the no-EDID cap */
+    u32 blind_port;                 /* index: the port the VBIOS drove at takeover, else the first the board has */
     /* The session's primary: the port head 0 drove at the last set and the
      * request's `primary` that chose it. While requests name the same
      * `primary`, head 0 stays on that port whatever a rescan found since

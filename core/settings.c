@@ -24,6 +24,7 @@ void nv50_settings_defaults(struct nv50_settings *s)
     s->aniso = NV50_ANISO_APP;
     s->fsaa = NV50_FSAA_APP;
     s->fps_max = 0;
+    s->scale3 = NV50_SCALE_CENTRE;
 }
 
 /* 0, or the power of two at or below a inside 2..max */
@@ -52,12 +53,13 @@ u32 nv50_settings_clamp(struct nv50_settings *s)
     u32 m = 0, i;
     if (s->scale1 > NV50_SCALE_ASPECT || s->scale1 == NV50_SCALE_NONE) { s->scale1 = NV50_SCALE_CENTRE; m |= NV50_SETTING_SCALE1; }
     if (s->scale2 > NV50_SCALE_ASPECT || s->scale2 == NV50_SCALE_NONE) { s->scale2 = NV50_SCALE_CENTRE; m |= NV50_SETTING_SCALE2; }
+    if (s->scale3 > NV50_SCALE_ASPECT || s->scale3 == NV50_SCALE_NONE) { s->scale3 = NV50_SCALE_CENTRE; m |= NV50_SETTING_SCALE3; }
     if (s->vsync > NV50_VSYNC_OFF) { s->vsync = NV50_VSYNC_APP; m |= NV50_SETTING_VSYNC; }
     if (s->fps_div != 1) { s->fps_div = 1; m |= NV50_SETTING_FPS_DIV; }     /* retired: fps_max is the limit */
     if (fps_level(s->fps_max) != s->fps_max) { s->fps_max = fps_level(s->fps_max); m |= NV50_SETTING_FPS_MAX; }
     if (s->fan_mode > NV50_FAN_VBIOS) { s->fan_mode = NV50_FAN_AUTO; m |= NV50_SETTING_FAN_MODE; }
     if (s->fan_fixed > 100) { s->fan_fixed = 100; m |= NV50_SETTING_FAN_FIXED; }
-    if (s->primary != 1 && s->primary != 2) { s->primary = 1; m |= NV50_SETTING_PRIMARY; }
+    if (s->primary < 1 || s->primary > NV50_PORT_MAX) { s->primary = 1; m |= NV50_SETTING_PRIMARY; }
     if (s->secondary > NV50_SECONDARY_ON) { s->secondary = NV50_SECONDARY_OFF; m |= NV50_SETTING_SECONDARY; }
     if (aniso_level(s->aniso) != s->aniso) { s->aniso = aniso_level(s->aniso); m |= NV50_SETTING_ANISO; }
     if (fsaa_level(s->fsaa) != s->fsaa) { s->fsaa = fsaa_level(s->fsaa); m |= NV50_SETTING_FSAA; }
@@ -88,6 +90,7 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
     if (cur->fsaa != old.fsaa) m |= NV50_SETTING_FSAA;
     if (cur->fps_max != old.fps_max) m |= NV50_SETTING_FPS_MAX;
     if (cur->flags != old.flags) m |= NV50_SETTING_FLAGS;
+    if (cur->scale3 != old.scale3) m |= NV50_SETTING_SCALE3;
     /* the reserved fields are 0 on both sides after a clamp */
     cur->gen = old.gen;
     if (m) {
@@ -100,12 +103,12 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
 /* in the order the VxD logs them */
 static const char *const reg_names[NV50_SETTINGS_NREG] = {
     "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary", "scale2", "aniso", "fsaa", "fps_max",
-    "flags"
+    "flags", "scale3"
 };
 static const u32 reg_bits[NV50_SETTINGS_NREG] = {
     NV50_SETTING_SCALE1, NV50_SETTING_VSYNC, NV50_SETTING_FPS_DIV, NV50_SETTING_FAN_MODE, NV50_SETTING_FAN_FIXED,
     NV50_SETTING_PRIMARY, NV50_SETTING_SECONDARY, NV50_SETTING_SCALE2, NV50_SETTING_ANISO, NV50_SETTING_FSAA,
-    NV50_SETTING_FPS_MAX, NV50_SETTING_FLAGS
+    NV50_SETTING_FPS_MAX, NV50_SETTING_FLAGS, NV50_SETTING_SCALE3
 };
 
 const char *nv50_settings_reg_name(u32 i, u32 *bit)
@@ -130,6 +133,7 @@ u32 *nv50_settings_reg_field(struct nv50_settings *s, u32 i)
     case 9: return &s->fsaa;
     case 10: return &s->fps_max;
     case 11: return &s->flags;
+    case 12: return &s->scale3;
     default: return NULL;
     }
 }

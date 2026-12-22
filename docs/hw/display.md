@@ -48,6 +48,9 @@ In this document: [Outputs and connectors](#outputs-and-connectors),
 | port 1 | 0 | 0 ANALOG on DAC1 (`or` 2), 1 TMDS on SOR0 (`or` 1) | port 0, PNVIO 0xe138 | DVI-I-1 (`disp-probe`, 2026-11-08) |
 | port 2 | 1 | 2 ANALOG on DAC2 (`or` 4), 3 TMDS on SOR1 (`or` 2) | port 1, PNVIO 0xe150 | DVI-I-2, presumably (not checked) |
 
+That is the GTS 250 and the 8800 GT. The 9800 GT's three ports are in
+[9800gt.md](9800gt.md) "Outputs".
+
 Every entry may use either head. A connector's two entries share its DDC
 lines, so one EDID read serves both (`disp-probe`, 2026-11-08). The G92
 uses nouveau's g84 display class and g84 devinit
@@ -68,15 +71,15 @@ core when the card's configuration space names it
 | --- | --- | --- | --- |
 | 0, DVI-I | 1 TMDS on SOR0 (link 3), 2 ANALOG on DAC2 | port 1 | as port 1 |
 | 1, HDMI | 3 TMDS on SOR1 (link 1) | port 2 | as port 2, without infoframes |
-| 2, VGA | 0 ANALOG on DAC1 | port 0 | no: the native path has two ports, connectors 0 and 1 |
+| 2, VGA | 0 ANALOG on DAC1 | port 0 | as port 3 |
 
 Only the connector fields move: the hashes that pick the display
 scripts stay the same. The open logs `vbios: the XFX GeForce GTS 250
 (subsystem 1682:2605), PCI 10de:0615: its DCB entries 0-3 replaced by
 nouveau's`. The repair has run on no card: it is that image's table
 with nouveau's values (`test_bios`, `nv50tool dcb --rom ... --subsys
-1682:2605`, 2026-12-14). On that board a screen on the VGA connector
-gets no picture from the native path.
+1682:2605`, 2026-12-14). The connector table names DVI-I twice, so the
+tab shows that board's three ports without their sockets' names.
 
 - **Head-to-OR routing is a core-channel method**, `SOR_SET_CONTROL(or)`
   at 0x600 + or x 0x40 (`cl507d.h`): nouveau only reads the result back at

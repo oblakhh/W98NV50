@@ -18,7 +18,12 @@
  * framebuffer base (1 MiB, never the VBIOS's VRAM) in every answer, the
  * quiet release (interrupts off, nothing acked or run while released),
  * the re-init over the channel the VBIOS leaves without the 2 s wait, and
- * the engine's memory kept across releases. No hardware.
+ * the engine's memory kept across releases; and the boards' socket
+ * layouts (test_boards): the connectors, the DCB and the VBIOS connector
+ * table of the GeForce GTS 250, 8800 GT, 9800 GT and the XFX GeForce GTS
+ * 250 with one, two and three screens on every port, the primary, the
+ * second screen, the blind port at takeover and the sockets' names. No
+ * hardware.
  */
 #include "testcore.h"
 #include "disp/disp.h"
@@ -73,7 +78,7 @@ static void gamma_test_ramp(u16 *r)
  * compilers, this pins the numbers the VxD's size checks use. */
 static void test_abi(void)
 {
-    CHECK_EQ(NV50CORE_API_VERSION, 9);                            /* API 9: the display policy */
+    CHECK_EQ(NV50CORE_API_VERSION, 10);                           /* API 10: a third port */
     CHECK_EQ(sizeof(struct nv50_info), 136);                      /* API 9: disp_refresh, curs_heads appended */
     CHECK_EQ(offsetof(struct nv50_info, disp_state), 92);
     CHECK_EQ(offsetof(struct nv50_info, curs_lin), 108);          /* API 6: was reserved[0] */
@@ -81,8 +86,10 @@ static void test_abi(void)
     CHECK_EQ(offsetof(struct nv50_info, disp_secondary), 124);
     CHECK_EQ(offsetof(struct nv50_info, curs_heads), 132);
     CHECK_EQ(sizeof(struct nv50_mode_list_in), 8);
-    CHECK_EQ(sizeof(struct nv50_port_info), 76);
-    CHECK_EQ(sizeof(struct nv50_disp_ports_out), 24 + 2 * 76);
+    CHECK_EQ(sizeof(struct nv50_port_info), 80);                  /* API 10: socket appended */
+    CHECK_EQ(offsetof(struct nv50_port_info, socket), 76);
+    CHECK_EQ(sizeof(struct nv50_disp_ports_out), 24 + 3 * 80);
+    CHECK_EQ(NV50_PORT_MAX, NV50_NATIVE_PORTS);
     CHECK_EQ(sizeof(struct nv50_disp_identify_in), 8);
     CHECK_EQ(NV50_IOCTL_DISP_PORTS, 0x48);
     CHECK_EQ(NV50_IOCTL_DISP_IDENTIFY, 0x49);
@@ -96,7 +103,8 @@ static void test_abi(void)
     CHECK_EQ(NV50_IOCTL_CURSOR_MOVE, 0x47);
     CHECK_EQ(sizeof(struct nv50_mode), 32);                       /* API 9: refresh_mask */
     CHECK_EQ(sizeof(struct nv50_mode_list_out), 4 + 64 * 32);
-    CHECK_EQ(sizeof(struct nv50_mode_set_in), 28);                /* API 9: the policy */
+    CHECK_EQ(sizeof(struct nv50_mode_set_in), 32);                /* API 9: the policy; API 10: scale3 */
+    CHECK_EQ(offsetof(struct nv50_mode_set_in, scale3), 28);
     CHECK_EQ(offsetof(struct nv50_mode_set_in, primary), 12);
     CHECK_EQ(offsetof(struct nv50_mode_set_in, scale2), 24);
     CHECK_EQ(sizeof(struct nv50_mode_set_out), 68);
@@ -394,7 +402,9 @@ static void test_native_rom(void)
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_INVAL);
     in.scale1 = 0; in.flags = 1;
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_INVAL);
-    in.flags = 0; in.primary = 3;
+    in.flags = 0; in.primary = 0; in.scale3 = 4;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_INVAL);
+    in.scale3 = 0; in.primary = 4;
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_INVAL);
     in.primary = 0; in.secondary = 2;
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_INVAL);
@@ -2173,7 +2183,7 @@ static void crt_edid(u8 *e, u32 pref_clock_10khz)
  * 1024x768 as the secondary; a CRT preferring 85 gets 85. */
 static void test_optimal(void)
 {
-    static struct nv50_port ports[2];
+    static struct nv50_port ports[NV50_NATIVE_PORTS];
     static u8 crt[128];
     u32 def, mask, i, lowest;
     FILE *f;
@@ -2267,7 +2277,7 @@ static void test_optimal(void)
 /* the policy's pure decisions for one port */
 static void test_policy(void)
 {
-    static struct nv50_port ports[2];
+    static struct nv50_port ports[NV50_NATIVE_PORTS];
     struct nv50_disp_timing t;
     u32 why, def, mask;
     memset(ports, 0, sizeof ports);
@@ -2331,8 +2341,256 @@ static void test_policy(void)
     CHECK_EQ(nv50_native_pick_hz(&ports[0], NV_TRUE, 800, 600, 0), 60);
 }
 
+/* ---------------------------------------------------------------- the boards' sockets */
+
+/* A board's DCB (its entries' two words each, as the ROM has them) and
+ * connector table (its entries), put into the loaded ROM's own tables, and
+ * the ports they make */
+struct board {
+    const char *name;
+    u32 pci_id, subsys;
+    u32 dcb[10];                    /* entries 0-4, the rest end the table */
+    u32 conn[6];                    /* the entries' four bytes, little-endian; 0xff ends it */
+    struct { u32 dac, tmds, i2c, socket; } port[3];
+    u32 dac_or[3], sor_or[3];       /* the DAC and the SOR of each port */
+};
+#define NO 0xffffffffu
+static const struct board boards[5] = {
+    { "GeForce 9800 GT", 0x061410deu, 0,        /* VBIOS 62.92.63.00.10 */
+      { 0x04011310, 0x00000028, 0x02000300, 0x00020028, 0x01000302, 0x00020030, 0x02022322, 0x00020010, 0xff, 0 },
+      { 0x00000100, 0x00001030, 0x00002261, 0xff, 0xff, 0xff },
+      { { 1, 2, 0, NV50_SOCKET_DVI }, { 0, NO, 1, NV50_SOCKET_VGA }, { NO, 3, 2, NV50_SOCKET_HDMI } },
+      { 2, 4, 0 }, { 1, 0, 2 } },
+    { "GeForce GTS 250", 0x061510deu, 0,        /* VBIOS 62.92.af.00.0b */
+      { 0x02000300, 0x00000028, 0x01000302, 0x00020030, 0x04011310, 0x00000028, 0x02011312, 0x00020030, 0xff, 0 },
+      { 0x00001030, 0x00002130, 0xff, 0xff, 0xff, 0xff },
+      { { 0, 1, 0, 0 }, { 2, 3, 1, 0 }, { NO, NO, NO, 0 } },
+      { 2, 4, 0 }, { 1, 2, 0 } },
+    { "GeForce 8800 GT", 0x061110deu, 0,        /* VBIOS 62.92.12.00.04: connector 2 is its TV output */
+      { 0x02000300, 0x00000028, 0x01000302, 0x00000030, 0x04011310, 0x00000028, 0x02011312, 0x00000030, 0x010223f1, 0x00c0c080 },
+      { 0x00001030, 0x00002130, 0x00000210, 0x00000211, 0x00000213, 0xff },
+      { { 0, 1, 0, 0 }, { 2, 3, 1, 0 }, { NO, NO, NO, 0 } },
+      { 2, 4, 0 }, { 1, 2, 0 } },
+    { "XFX GeForce GTS 250", 0x061510deu, 0x26051682u,  /* VBIOS 62.92.79.00.06, its DCB repaired as nouveau does */
+      { 0x02000300, 0x00000028, 0x01010312, 0x00020030, 0x04021310, 0x00000028, 0x02021322, 0x00020010, 0xff, 0 },
+      { 0x00001030, 0x00002130, 0xff, 0xff, 0xff, 0xff },
+      { { 2, 1, 1, 0 }, { NO, 3, 2, 0 }, { 0, NO, 0, 0 } },
+      { 4, 0, 2 }, { 1, 2, 0 } },
+    /* the reference 9800 GT with 1 GB: DVI-I and HDMI in the connector
+     * table, but both connectors of the DCB analog and digital: no names */
+    { "GeForce 9800 GT, reference board", 0x061410deu, 0,
+      { 0x02000300, 0x00000028, 0x01000302, 0x00020030, 0x04011310, 0x00000028, 0x02011312, 0x00020030, 0x010223f1, 0x00c0c080 },
+      { 0x00001030, 0x00002161, 0x00000210, 0x00000211, 0x00000213, 0xff },
+      { { 0, 1, 0, 0 }, { 2, 3, 1, 0 }, { NO, NO, NO, 0 } },
+      { 2, 4, 0 }, { 1, 2, 0 } },
+};
+
+static u32 prom_rd(u32 off, u32 n)
+{
+    u32 v = 0, i;
+    for (i = 0; i < n; i++) v |= ((fake_reg(0x300000 + ((off + i) & ~3u)) >> (8 * ((off + i) & 3))) & 0xff) << (8 * i);
+    return v;
+}
+
+static void prom_wr32(u32 off, u32 v)
+{
+    u32 i;
+    for (i = 0; i < 4; i++) {
+        u32 a = 0x300000 + ((off + i) & ~3u), s = 8 * ((off + i) & 3);
+        fake_set_reg(a, (fake_reg(a) & ~(0xffu << s)) | ((v >> (8 * i)) & 0xff) << s);
+    }
+}
+
+/* The fake card as board b, `mask` its ports with a screen: a digital one
+ * where the port has a TMDS entry (`analog`: where it has a DAC), an analog
+ * one on the others. `sor`, `dac`: the OR the VBIOS drives head 0 with at
+ * takeover (~0 none). The probe has run. */
+static struct nv50_native *board_up(const struct board *b, u32 mask, nv_bool analog, u32 sor, u32 dac)
+{
+    static struct nv50_mode_list_out list;
+    u32 dcb, conn, hdr, cnt, i;
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+    memset(&nv50_native_hooks, 0, sizeof nv50_native_hooks);
+    CHECK(test_bringup(&core, NULL, 1) == NV50_OK);
+    fake_vbios_display();
+    for (i = 0; i < 2; i++) fake_set_reg(0x610b74 + i * 8, i == sor ? 0x00000101 : 0);
+    for (i = 0; i < 3; i++) fake_set_reg(0x610b5c + i * 8, i == dac ? 0x00000001 : 0);
+    CHECK_EQ(load_rom_into_prom(), 0);
+    core.pci_id = b->pci_id;
+    core.subsys = b->subsys;
+    dcb = prom_rd(0x36, 2);
+    hdr = prom_rd(dcb + 1, 1); cnt = prom_rd(dcb + 2, 1);
+    CHECK_EQ(prom_rd(dcb, 1), 0x40); CHECK_EQ(prom_rd(dcb + 3, 1), 8);
+    for (i = 0; i < cnt; i++) {
+        prom_wr32(dcb + hdr + i * 8, i < 5 && b->dcb[2 * i] != 0xff ? b->dcb[2 * i] : 0x0000000e);
+        prom_wr32(dcb + hdr + i * 8 + 4, i < 5 ? b->dcb[2 * i + 1] : 0);
+    }
+    conn = prom_rd(dcb + 0x14, 2);
+    hdr = prom_rd(conn + 1, 1); cnt = prom_rd(conn + 2, 1);
+    CHECK_EQ(prom_rd(conn, 1), 0x40); CHECK_EQ(prom_rd(conn + 3, 1), 4);
+    for (i = 0; i < cnt; i++) prom_wr32(conn + hdr + i * 4, i < 6 ? b->conn[i] : 0xff);
+    nv50_disp_hooks.fake_update_done = 1;
+    for (i = 0; i < 3; i++) {
+        nv_bool dig = b->port[i].tmds != NO && !(analog && b->port[i].dac != NO);
+        if (!(mask & (1u << i))) continue;
+        nv50_native_hooks.edid[i] = dig ? edid_ms2130 : edid_ev2436w;
+        nv50_native_hooks.edid_len[i] = dig ? 256 : 128;
+    }
+    CHECK_EQ(nv50_mode_list(&core, NULL, &list), NV50_OK);
+    return core.native;
+}
+
+/* what the engine shows armed after the UPDATE: head h's outputs are port
+ * p's (a digital screen its SOR, an analog one its DAC; both: `blind`) */
+static void board_arm(const struct board *b, const struct nv50_native *n, u32 h, u32 p, nv_bool blind)
+{
+    u32 i, k = h * 0x540;
+    nv_bool dig = n->port[p].screen == NV50_SCREEN_DIGITAL;
+    if (!h) {
+        for (i = 0; i < 2; i++) fake_set_reg(0x610b74 + i * 8, 0);
+        for (i = 0; i < 3; i++) fake_set_reg(0x610b5c + i * 8, 0);
+    }
+    for (i = 0; i < 2 && (dig || blind); i++) if (b->sor_or[p] & (1u << i)) fake_set_reg(0x610b74 + i * 8, 0x100u | 1u << h);
+    for (i = 0; i < 3 && (!dig || blind); i++) if (b->dac_or[p] & (1u << i)) fake_set_reg(0x610b5c + i * 8, 1u << h);
+    fake_set_reg(0x610ad4 + k, (dig ? 148500 : 65000) | (2u << 22));
+    fake_set_reg(0x610afc + k, dig ? 0x04650898 : (806u << 16 | 1344));
+}
+
+static u32 board_outps(const struct board *b, const struct nv50_native *n, u32 p)
+{
+    return 1u << (n->port[p].screen == NV50_SCREEN_DIGITAL ? b->port[p].tmds : b->port[p].dac);
+}
+
+static void test_board(const struct board *b)
+{
+    struct nv50_mode_set_in in;
+    struct nv50_mode_set_out out;
+    struct nv50_disp_ports_out po;
+    struct nv50_disp_rescan_out rs;
+    struct nv50_native *n;
+    struct nv50_info info;
+    u32 have = 0, mask, pref, i, k;
+    int before = fails;
+
+    for (i = 0; i < 3; i++) if (b->port[i].dac != NO || b->port[i].tmds != NO) have |= 1u << i;
+    /* every set of screens the board can have, each port named the primary:
+     * with one screen that screen; with more the named port's, else the
+     * lowest; the second screen the lowest other */
+    for (mask = 1; mask < 8; mask++) {
+        if (mask & ~have) continue;
+        for (k = 0; k < 2; k++) {
+            n = board_up(b, mask, k ? NV_TRUE : NV_FALSE, NO, NO);
+            CHECK(n != NULL);
+            if (!n) return;
+            CHECK(!n->blind);
+            CHECK_EQ(nv50_disp_ports(&core, &po), NV50_OK);
+            CHECK_EQ(po.blind, 0);
+            for (i = 0; i < 3; i++) {
+                CHECK_EQ(n->port[i].dac_outp, b->port[i].dac); CHECK_EQ(n->port[i].tmds_outp, b->port[i].tmds);
+                CHECK_EQ(n->port[i].i2c, b->port[i].i2c);
+                CHECK_EQ(po.port[i].dcb_dac, b->port[i].dac); CHECK_EQ(po.port[i].dcb_tmds, b->port[i].tmds);
+                CHECK_EQ(po.port[i].socket, b->port[i].socket);
+                CHECK_EQ(po.port[i].screen != NV50_SCREEN_NONE, (mask >> i) & 1u);
+            }
+            for (pref = 0; pref <= 3; pref++) {
+                u32 prim, sec, lo = mask & 1 ? 0 : mask & 2 ? 1 : 2, rest;
+                prim = pref && (mask & (1u << (pref - 1))) ? pref - 1 : lo;
+                rest = mask & ~(1u << prim);
+                sec = !rest ? NO : rest & 1 ? 0 : rest & 2 ? 1 : 2;
+                CHECK_EQ(nv50_native_primary(n->port, pref), prim);
+                CHECK_EQ(nv50_native_second(n->port, prim), sec);
+                memset(&in, 0, sizeof in);
+                in.id = 8; in.primary = pref; in.secondary = 1;
+                /* each port its own scaling, so a mix-up shows */
+                in.scale1 = NV50_SCALE_CENTRE; in.scale2 = NV50_SCALE_FULL; in.scale3 = NV50_SCALE_ASPECT;
+                board_arm(b, n, 0, prim, NV_FALSE);
+                if (sec != NO) board_arm(b, n, 1, sec, NV_FALSE);
+                CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+                CHECK_EQ(out.primary, prim + 1);
+                CHECK_EQ(n->head[0].outps, board_outps(b, n, prim));
+                CHECK_EQ(n->head[0].scale, n->port[prim].screen == NV50_SCREEN_DIGITAL ? prim + 1 : NV50_SCALE_CENTRE);
+                CHECK_EQ(out.sec_why, sec == NO ? NV50_SEC_NOSCREEN : NV50_SEC_UP);
+                CHECK_EQ(out.secondary, sec == NO ? 0 : sec + 1);
+                if (sec != NO) {
+                    CHECK_EQ(n->head[1].outps, board_outps(b, n, sec));
+                    CHECK_EQ(n->head[1].scale, n->port[sec].screen == NV50_SCREEN_DIGITAL ? sec + 1 : NV50_SCALE_CENTRE);
+                }
+                nv50_core_get_info(&core, &info);
+                CHECK_EQ(info.disp_screens, mask);
+                CHECK_EQ(info.disp_primary, prim + 1); CHECK_EQ(info.disp_secondary, sec == NO ? 0 : sec + 1);
+            }
+            nv50_core_close(&core);
+        }
+    }
+    /* no screen: the port the VBIOS drives is driven blind, with what it
+     * has; nothing driven: port 1 */
+    for (i = 0; i < 4; i++) {
+        u32 p = i < 3 ? i : 0, want = 0, r;
+        if (i < 3 && !(have & (1u << i))) continue;
+        if (i < 3 && !b->sor_or[i]) continue;   /* a DAC in use is "a screen without EDID", below */
+        n = board_up(b, 0, NV_FALSE, i < 3 ? b->sor_or[i] - 1 : NO, NO);       /* SOR0 is or 1, SOR1 or 2 */
+        CHECK(n->blind); CHECK_EQ(n->blind_port, p); CHECK_EQ(n->screens, 0);
+        CHECK_EQ(nv50_disp_ports(&core, &po), NV50_OK);
+        CHECK_EQ(po.blind, p + 1);
+        memset(&in, 0, sizeof in);
+        in.id = 8; in.primary = 3; in.secondary = 1;     /* what the setting names has no screen either */
+        board_arm(b, n, 0, p, NV_TRUE);
+        CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+        CHECK_EQ(out.primary, p + 1); CHECK_EQ(out.sec_why, NV50_SEC_NOSCREEN);
+        if (b->port[p].dac != NO) want |= 1u << b->port[p].dac;
+        if (b->port[p].tmds != NO) want |= 1u << b->port[p].tmds;
+        CHECK_EQ(n->head[0].outps, want);
+        CHECK_EQ(n->head[0].t.clock, 65000);
+        in.id = 11;                                     /* 1280x1024 is over the cap */
+        CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_RANGE);
+        /* a screen found on another port later: the second screen; the
+         * blind port is not looked at, the desktop stays */
+        for (r = 0; r < 3; r++) {
+            nv50_native_hooks.edid[r] = b->port[r].tmds != NO ? edid_ms2130 : edid_ev2436w;
+            nv50_native_hooks.edid_len[r] = b->port[r].tmds != NO ? 256 : 128;
+        }
+        CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+        CHECK_EQ(rs.changed, 1); CHECK_EQ(n->port[p].screen, NV50_SCREEN_NONE); CHECK_EQ(n->blind_port, p);
+        r = nv50_native_second(n->port, p);
+        CHECK_EQ(r, p ? 0 : (have & 2) ? 1 : 2);
+        if (r > 2) { nv50_core_close(&core); continue; }
+        in.id = 8;
+        board_arm(b, n, 0, p, NV_TRUE);
+        board_arm(b, n, 1, r, NV_FALSE);
+        CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+        CHECK_EQ(out.primary, p + 1); CHECK_EQ(out.secondary, r + 1); CHECK_EQ(n->head[0].outps, want);
+        nv50_core_close(&core);
+    }
+    /* a DAC the VBIOS drives, no EDID: an analog screen on its port */
+    for (i = 0; i < 3; i++) {
+        if (!b->dac_or[i]) continue;
+        n = board_up(b, 0, NV_FALSE, NO, b->dac_or[i] == 1 ? 0 : b->dac_or[i] == 2 ? 1 : 2);
+        CHECK(!n->blind); CHECK_EQ(n->screens, 1); CHECK_EQ(n->port[i].screen, NV50_SCREEN_ANALOG);
+        CHECK_EQ(n->blind_port, i);
+        CHECK_EQ(nv50_native_primary(n->port, 1), i);
+        nv50_core_close(&core);
+    }
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+    memset(&nv50_native_hooks, 0, sizeof nv50_native_hooks);
+    if (fails != before) fprintf(stderr, "test_native: ... on the %s\n", b->name);
+}
+
+/* the ports' numbers as DISP_IDENTIFY draws them: three pictures */
+static void test_ident_digits(void)
+{
+    static u8 pix[3][70 * 50];
+    u32 i, k, on;
+    for (i = 0; i < 3; i++) nv50_native_ident_draw(pix[i], 70, 50, 70, 8, i + 1, 1, 0);
+    CHECK(memcmp(pix[0], pix[1], sizeof pix[0]) && memcmp(pix[0], pix[2], sizeof pix[0]) && memcmp(pix[1], pix[2], sizeof pix[0]));
+    for (i = 0; i < 3; i++) {
+        for (k = on = 0; k < sizeof pix[i]; k++) on += pix[i][k];
+        CHECK(on >= 4 * 4 * 10);        /* cells of 4 x 4 */
+    }
+}
+
 int main(void)
 {
+    test_ident_digits();
     test_abi();
     test_table();
     test_window();
@@ -2345,7 +2603,9 @@ int main(void)
         FILE *f;
         if (!path) path = test_vm_file(buf, sizeof buf, "gts250.rom");
         f = fopen(path, "rb");
-        if (f) { fclose(f); test_native_rom(); test_blind(); test_rescan(); test_dos_prepare(); test_ladder(); test_safe_set(); }
+        if (f) { fclose(f); test_native_rom(); test_blind(); test_rescan(); test_dos_prepare(); test_ladder(); test_safe_set();
+                 test_board(&boards[0]); test_board(&boards[1]); test_board(&boards[2]);
+                 test_board(&boards[3]); test_board(&boards[4]); }
         else fprintf(stderr, "test_native: no ROM image (NV50_TEST_ROM or $VM_DIR/gts250.rom): native sequence skipped\n");
     }
     if (fails) { fprintf(stderr, "test_native: %d failure(s)\n", fails); return 1; }
