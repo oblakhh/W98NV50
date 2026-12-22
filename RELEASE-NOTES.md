@@ -12,6 +12,11 @@ To update from 0.13.0, follow `INSTALL.md` section 7.
 
 ### What is new
 
+- **HDMI on the GeForce 9800 GT**: a screen on its HDMI socket works,
+  alone or as one of two. The GeForce tab names the sockets, and
+  `NVSET ports` lists what is on them.
+- **A screen the driver cannot identify** keeps the socket that showed
+  the start-up screens. Before, it was always the first one.
 - **No more black bands** in the intro of the Driver demo with V-sync
   off. Other Direct3D games that draw that way gain too.
 

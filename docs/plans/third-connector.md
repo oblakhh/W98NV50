@@ -96,3 +96,29 @@ their colours. S4 gets a switch that says what the frame is.
   API change.
 - **The tab's page is full.** A third scaling row needs space, or one
   scaling control for the port chosen.
+
+## 7. Results of S1 to S4 (2026-12-23)
+
+HDMI alone shows the desktop from the start on, in every mode and
+scaling tried, through mode changes, DOS boxes and restarts. The gates,
+the paletted and fill tests, `gltest` and `make hw-test` pass on the
+9800 GT, but for one pixel of `d3d8test video` in some runs, as with
+0.13.0 (`docs/open-points.md`). A second and a third screen were made up with `RescanTest`.
+
+For two sockets nothing changes: the core of 0.13.0 and this one, given
+the same requests on the ROMs of the GTS 250 and the 8800 GT, answer
+alike and log the same but for the wording of the blind rule and two
+more registers in the probe's line. The tab with two ports is the same
+picture.
+
+Where the work differs from sections 2 and 3:
+
+- **The names** follow from a port's DCB entries, not from the
+  connector table's order. By order the 9800 GT's DVI and VGA sockets
+  would have had no names.
+- **`disp_ports_out.blind`** is the number of the blind port.
+- **`NVSET ports`** did not exist and is new.
+- **The dark first start** is most likely the capture device: it does
+  not always lock on the 25 MHz raster of the text screens. A later
+  start and some DOS boxes were dark there too, with the card's
+  registers as in the good ones. The desktop always showed.

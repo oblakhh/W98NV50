@@ -246,7 +246,9 @@ reference sink:
   VBIOS's text raster armed (0x610af8 `020d0320`, 25.18 MHz), the VBIOS
   holding EVO (0x6194e8 `0x803`, 0x610200 `0d07001b`). The card sends
   the picture. The way back to the desktop worked every time (test PC,
-  2026-11-15). The cause at 25 MHz is inferred.
+  2026-11-15). The cause at 25 MHz is inferred. The start-up screens
+  use the same raster and can stay dark the same way, on the 9800 GT's
+  HDMI socket too.
 - On the VBE path it changes the VBIOS's mode list and outputs ("Mode
   list").
 

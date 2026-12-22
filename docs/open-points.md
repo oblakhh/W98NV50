@@ -207,9 +207,8 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
     down while a game heats the card.
   - The DCB fixup (`docs/hw/display.md` "Outputs and connectors")
     repairs the DCB of the XFX GTS 250 with subsystem 1682:2605. On
-    that board the native path drives the DVI-I and the HDMI
-    connector, not the VGA one, which the repaired table puts on
-    connector 2. It is settled by a report from such a board
+    that board the native path drives the DVI-I, the HDMI and the VGA
+    connector as ports 1 to 3. It is settled by a report from such a board
     (`NV50INFO.ZIP` and the driver's log, `INSTALL.md` section 10) that
     shows the repaired table and a picture on each connector a screen is
     on.
@@ -234,14 +233,11 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 
 ## Display
 
-- **A third connector.** The native path makes its two ports of DCB
-  connectors 0 and 1 (`core/disp/native.c`, `NV50_NATIVE_PORTS`). The
-  GeForce 9800 GT's HDMI socket is connector 2 and stays dark under
-  Windows (`docs/hw/9800gt.md` "Outputs"), as the VGA socket of the XFX
-  GTS 250 board would (`docs/hw/display.md`). More ports reach the API's
-  port numbers, the GeForce tab and the saved settings. The plan is
-  `docs/plans/third-connector.md`. It is settled when a screen on a third connector gets the
-  desktop on the 9800 GT.
+- **To verify: the third port with two real screens, and on the other
+  cards.** Steps S5 and S6 of `docs/plans/third-connector.md`. It is
+  settled when each pair of the 9800 GT's sockets shows the desktop on
+  both screens, and the GTS 250 and the 8800 GT pass the gates and
+  `make hw-test` with the three-port core.
 - **The PDISPLAY reset is not on the recovery ladder.** The reset,
   followed by the VBIOS's display scripts (34 writes, all inside
   PDISPLAY, no memory or clock init), brings the picture back from a
@@ -326,6 +322,13 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 
 ## DirectDraw and Direct3D
 
+- **One wrong pixel now and then on the 9800 GT.** `d3d8test video`
+  reads one pixel of 60 frames wrong in 5 of 61 runs in the VM, four
+  times at 4x and once without multisampling, 0.13.0 the same. Each case
+  is one flipped bit, four of them at x mod 8 = 7, y mod 8 = 3, so this
+  board's memory is the suspect: the GTS 250 in the test PC has none in
+  200 runs. It is settled when the 9800 GT shows it in the test PC too,
+  or another card in the VM does not.
 - **A Lock of a back buffer that is still on screen** under vsync off
   shows the buffer half written, where the Lock does not go to the shadow
   (`hal32/design.md` section 13): in a DirectDraw game without Direct3D,

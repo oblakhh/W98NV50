@@ -73,8 +73,8 @@ the clocks is delicate and poorly documented, so we stay with what
 is more than enough and enjoy a quiet, cool system. Switch to
 Windows XP when you want the card at full blast.
 
-Not there yet, but possible in the future: HDMI output,
-suspend and standby, video overlays, TV output.
+Not there yet, but possible in the future: suspend and standby,
+video overlays, TV output.
 
 ## Requirements
 
