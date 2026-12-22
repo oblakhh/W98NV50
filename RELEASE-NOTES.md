@@ -6,7 +6,7 @@ was known not to work, newest first. To install, follow `INSTALL.md`.
 The settings are in `SETTINGS.md`, the tested games in `GAMES.md`, and
 troubleshooting and today's known limits in `TROUBLESHOOTING.md`.
 
-## W98NV50 0.13.0
+## W98NV50 0.13.0 (2026-12-25)
 
 A third card, the GeForce 9800 GT. Older Direct3D games run faster,
 and 8-bit paletted textures work. To update from 0.12.0, follow

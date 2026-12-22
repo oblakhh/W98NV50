@@ -254,7 +254,7 @@ acceleration (`TROUBLESHOOTING.md` "A card that is not confirmed").
    GeForce 8800 GT. Long lines are cut short with "...":
 
    ```
-   NV50INFO 0.12.0, the card-information tool of W98NV50
+   NV50INFO 0.13.0, the card-information tool of W98NV50
    MS-DOS 7.10, no Windows.
    NVIDIA graphics 01:00.0: ID 10de:0611, subsystem 10de:053c, ...
    VBE 3.0: "NVIDIA", 14336 KiB, 30 modes, 27 with a linear framebuffer.
