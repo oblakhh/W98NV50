@@ -165,7 +165,7 @@ destroyed with `Destroy_Process` (0x34).
 
 ## 6. Settings and the registry
 
-The user settings are `struct nv50_settings` (api.h, 64 bytes; model in
+The user settings are `struct nv50_settings` (api.h, 68 bytes; model in
 `core/settings.c`: defaults, clamps, registry form, the flip rule). **The VxD is the only writer** of the key
 `HKLM\Software\W98NV50\nv50`. The Windows 98 registry ignores the case
 of key names and keeps the spelling a key was created with, so a key
@@ -176,8 +176,8 @@ log](../docs/history.md#2026-12-08-capitals)).
 
 - At load it reads one DWORD per field, named like the field (`scale1`,
   `vsync`, `fps_div`, `fan_mode`, `fan_fixed`, `primary`, `secondary`,
-  `scale2`, `aniso`, `fsaa`, `fps_max`, `flags`; a decimal string is
-  taken too)
+  `scale2`, `aniso`, `fsaa`, `fps_max`, `flags`, `scale3`; a decimal
+  string is taken too)
   through VMM's `_RegOpenKey`/`_RegQueryValueEx`, takes the defaults of
   `core/settings.c` for what is absent and clamps; one `settings: <name>
   <value> (registry | default | ...)` line each. No INF writes defaults:
@@ -243,7 +243,7 @@ default. The kit's `.REG` files and `tools/vm/nvreg.sh` set them.
 | `DispFallback` | every MODE_SET | the mode set's give-up B (`core/disp/design.md` section 16): 0 (default) re-init and LEAVE, 1 FULL, 2 LEAVE as it is |
 | `DispTest` | every MODE_SET, armed once per value | test hook, `kind << 8 \| count`: 1 the next count sets fail before they push (`fail_set`), 2 the next count inits take the first idle read (`early_take`), 3 the next init fails at step count 1-3 (`fail_init`), 4 the next count supervisor requests dropped (`skip_super`; at stage 1 it wedges the engine: a session's last test), 5 the next count requests left unacked (`stick_intr`: the storm guard trips, interrupts are polled for the rest of the boot), 6 the storm guard allows count x 1000 passes |
 | `DosFlipTest` | with the mini-VDD's switches | test hook: starts written inside a moving window of lines are split 40 us apart, to find the line on which the display takes the start (`docs/testing.md`) |
-| `RescanTest` | every DISP_RESCAN | test hook: port 2's DAC load test answers this value (1: a screen without EDID; 0 the DAC's own answer), so a VM without a second screen can plug one in |
+| `RescanTest` | every DISP_RESCAN | test hook: port 2's DAC load test answers its low byte (1: a screen without EDID; 0 the DAC's own answer), so a VM without a second screen can plug one in, and port 1's its second byte (257: both, two more screens for a card whose own is on port 3) |
 | `EdidTest` | every DISP_RESCAN | test hook: 1 reads every port's EDID once more through the core's DDC code and logs it with the rescan's address probe (0x50 answered or not), the primary's too (the rescan skips it), after probing the ports when nothing has (the VBE path); nothing is kept (`nv50_native_edid_test`) |
 | `GammaDeathReset` | when a program ends: the death of a process that owned buffers, or the end or last buffer of the program whose ramp the gamma rule keeps | test hook: 0 leaves out the identity ramp the VxD puts back then (section 5), with a `TEST HOOK` line, so that what Windows does after a killed program shows (`gammatest crash`). Absent or 1: the reset |
 | `RefuseCardTest` | at load | test hook: 1 the card check refuses the card at the engines' first init (`refuse_test`, nothing written to the engines), 2 the open is skipped as if it had refused the card. Each is a `TEST HOOK` line. Shows what Windows does on a card the driver refuses (`docs/testing.md` section 2.3) |

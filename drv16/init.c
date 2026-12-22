@@ -56,6 +56,7 @@ WORD    wPrimary       = 1;
 WORD    wSecondary     = NV50_SECONDARY_OFF;
 WORD    wScale1        = NV50_SCALE_CENTRE;
 WORD    wScale2        = NV50_SCALE_CENTRE;
+WORD    wScale3        = NV50_SCALE_CENTRE;
 DWORD   dwRefresh      = 0;     /* the refresh Display Properties chose: Hz, 0 adapter default, NV50_REFRESH_OPTIMAL */
 
 WORD    OurVMHandle   = 0;  /* The current VM's ID. */
@@ -210,26 +211,28 @@ void ReadDisplayConfig( void )
 struct nv50_settings nvsettings;        /* the last SETTINGS_GET (not on the stack: SS != DS) */
 BOOL settings_get( void )
 {
-    WORD prim, sec, s1, s2;
+    WORD prim, sec, s1, s2, s3;
     DWORD e = nvvxd_call( NV50_IOCTL_SETTINGS_GET, NULL, &nvsettings );
     static DWORD last_gen = 0xFFFFFFFFul;
     if( e ) {
-        dbg_printf( "settings: SETTINGS_GET %lu: primary %u secondary %u scaling %u/%u stay\n", e, wPrimary, wSecondary,
-                    wScale1, wScale2 );
+        dbg_printf( "settings: SETTINGS_GET %lu: primary %u secondary %u scaling %u/%u/%u stay\n", e, wPrimary, wSecondary,
+                    wScale1, wScale2, wScale3 );
         return FALSE;
     }
-    prim = nvsettings.primary == 2 ? 2 : 1;
+    prim = nvsettings.primary >= 1 && nvsettings.primary <= NV50_PORT_MAX ? (WORD)nvsettings.primary : 1;
     sec = nvsettings.secondary == NV50_SECONDARY_ON ? NV50_SECONDARY_ON : NV50_SECONDARY_OFF;
     s1 = (WORD)(nvsettings.scale1 > NV50_SCALE_ASPECT || !nvsettings.scale1 ? NV50_SCALE_CENTRE : nvsettings.scale1);
     s2 = (WORD)(nvsettings.scale2 > NV50_SCALE_ASPECT || !nvsettings.scale2 ? NV50_SCALE_CENTRE : nvsettings.scale2);
-    if( nvsettings.gen != last_gen || prim != wPrimary || sec != wSecondary || s1 != wScale1 || s2 != wScale2 )
-        dbg_printf( "settings: gen %lu: primary port %u, second screen %s, scaling port 1 %u port 2 %u (vsync %lu, fps 1/%lu)\n",
-                    nvsettings.gen, prim, sec ? "on" : "off", s1, s2, nvsettings.vsync, nvsettings.fps_div );
+    s3 = (WORD)(nvsettings.scale3 > NV50_SCALE_ASPECT || !nvsettings.scale3 ? NV50_SCALE_CENTRE : nvsettings.scale3);
+    if( nvsettings.gen != last_gen || prim != wPrimary || sec != wSecondary || s1 != wScale1 || s2 != wScale2 || s3 != wScale3 )
+        dbg_printf( "settings: gen %lu: primary port %u, second screen %s, scaling port 1 %u port 2 %u port 3 %u (vsync %lu, fps 1/%lu)\n",
+                    nvsettings.gen, prim, sec ? "on" : "off", s1, s2, s3, nvsettings.vsync, nvsettings.fps_div );
     last_gen = nvsettings.gen;
     wPrimary = prim;
     wSecondary = sec;
     wScale1 = s1;
     wScale2 = s2;
+    wScale3 = s3;
     return TRUE;
 }
 

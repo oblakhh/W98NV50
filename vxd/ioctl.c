@@ -283,13 +283,18 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
         u32 t = 0;
         if ((r = ensure_ready(v)) != NV50_OK) return win32_error(r);
         /* RescanTest (a DWORD beside DispTest, read at every rescan): port
-         * 2's DAC load test answers this value, so a VM without a second
+         * 2's DAC load test answers its low byte, so a VM without a second
          * screen can plug one in (1: a screen without EDID; 0: the DAC's
-         * own answer again) */
+         * own answer again), port 1's its second byte (0x101: both, for a
+         * card whose screen is on port 3) */
         if (vxd_reg_number("RescanTest", &t)) t = 0;
-        if (t != nv50_native_hooks.load[1]) {
-            os_warn("native: RescanTest %u: TEST HOOK: port 2's load test answers %u from now on", t, t);
-            nv50_native_hooks.load[1] = t;
+        if ((t & 0xffu) != nv50_native_hooks.load[1]) {
+            os_warn("native: RescanTest %u: TEST HOOK: port 2's load test answers %u from now on", t, t & 0xffu);
+            nv50_native_hooks.load[1] = t & 0xffu;
+        }
+        if (((t >> 8) & 0xffu) != nv50_native_hooks.load[0]) {
+            os_warn("native: RescanTest %u: TEST HOOK: port 1's load test answers %u from now on", t, (t >> 8) & 0xffu);
+            nv50_native_hooks.load[0] = (t >> 8) & 0xffu;
         }
         /* EdidTest (read at every rescan): 1 reads every port's EDID once
          * more and logs it, the primary's too, probing the ports first when
@@ -319,8 +324,8 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
         struct nv50_mode_set_out out;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         if ((r = ensure_ready(v)) != NV50_OK) return win32_error(r);
-        os_info("ioctl: MODE_SET id %u refresh %u flags %x primary %u secondary %u scale %u/%u", in.id, in.refresh, in.flags,
-                in.primary, in.secondary, in.scale1, in.scale2);
+        os_info("ioctl: MODE_SET id %u refresh %u flags %x primary %u secondary %u scale %u/%u/%u", in.id, in.refresh, in.flags,
+                in.primary, in.secondary, in.scale1, in.scale2, in.scale3);
         disp_test_switches();
         vxd_minivdd_switches();
         vxd_process_gamma_mode_set(v);
@@ -480,9 +485,9 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
         }
         changed = nv50_settings_store(&v->settings, &in, &clamped);
         clamped |= fan;
-        os_info("settings: SET gen %u: primary port %u, secondary %s, scaling %u/%u, vsync %u, frame limit %u fps "
+        os_info("settings: SET gen %u: primary port %u, secondary %s, scaling %u/%u/%u, vsync %u, frame limit %u fps "
                 "(0 none), fan mode %u at %u %%, anisotropy %u, fsaa %u, taa %s (changed %x, clamped %x)", s->gen,
-                s->primary, s->secondary ? "on" : "off", s->scale1, s->scale2, s->vsync, s->fps_max, s->fan_mode,
+                s->primary, s->secondary ? "on" : "off", s->scale1, s->scale2, s->scale3, s->vsync, s->fps_max, s->fan_mode,
                 s->fan_fixed, s->aniso, s->fsaa, s->flags & NV50_FLAG_TAA ? "on" : "off", changed, clamped);
         if (changed) vxd_settings_save(v);
         if (v->open && (changed & (NV50_SETTING_FAN_MODE | NV50_SETTING_FAN_FIXED)))

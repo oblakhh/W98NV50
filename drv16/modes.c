@@ -266,9 +266,11 @@ static BOOL native_set( const struct vbe_mode *m )
     in.secondary = wSecondary;
     in.scale1 = wScale1;
     in.scale2 = wScale2;
+    in.scale3 = wScale3;
     _fmemset( &out, 0, sizeof out );
-    dbg_printf( "native_set: MODE_SET id %u (%ux%ux%u) refresh %lu primary %u secondary %u scaling %u/%u ...\n", m->number,
-                m->width, m->height, m->bpp, dwRefresh, wPrimary, wSecondary, wScale1, wScale2 );
+    dbg_printf( "native_set: MODE_SET id %u (%ux%ux%u) refresh %lu primary %u secondary %u scaling %u/%u/%u ...\n", m->number,
+                m->width, m->height, m->bpp, dwRefresh, wPrimary, wSecondary, wScale1, wScale2,
+                wScale3 );
     e = nvvxd_call( NV50_IOCTL_MODE_SET, &in, &out );
     native_set_err = e;
     dbg_printf( "native_set: MODE_SET -> %lu: %lux%lux%lu pitch %lu at VRAM %lx; port %lu: picture %lux%lu on %lux%lu @ %lu Hz; "
@@ -866,8 +868,9 @@ void __far RestoreDesktopMode( void )
  * while Windows runs. In _TEXT like the rest of Control. */
 LONG native_settings( void )
 {
-    WORD old_prim = wPrimary, old_sec = wSecondary, old_s1 = wScale1, old_s2 = wScale2;
-    DWORD raw_prim = nvsettings.primary, raw_sec = nvsettings.secondary, raw_s1 = nvsettings.scale1, raw_s2 = nvsettings.scale2, e;
+    WORD old_prim = wPrimary, old_sec = wSecondary, old_s1 = wScale1, old_s2 = wScale2, old_s3 = wScale3;
+    DWORD raw_prim = nvsettings.primary, raw_sec = nvsettings.secondary, raw_s1 = nvsettings.scale1, raw_s2 = nvsettings.scale2;
+    DWORD raw_s3 = nvsettings.scale3, e;
     LONG bits = 0;
     if( !settings_get() ) return -1;
     if( !native_active && native_failed && !native_final && wEnabled && cur_mode ) {
@@ -895,7 +898,8 @@ LONG native_settings( void )
         dbg_printf( "settings: the VBE path: the display policy does not apply\n" );
         return 1 + (bits | NV50_ESCS_NOTNATIVE);
     }
-    if( wPrimary == old_prim && wSecondary == old_sec && wScale1 == old_s1 && wScale2 == old_s2 ) {
+    if( wPrimary == old_prim && wSecondary == old_sec && wScale1 == old_s1 && wScale2 == old_s2 &&
+        wScale3 == old_s3 ) {
         /* the same policy, but other screens than the mode up was set with
          * (DISP_RESCAN: one plugged in or pulled since) and a second screen
          * wanted: the same set as for a changed policy shows it or turns
@@ -915,8 +919,9 @@ LONG native_settings( void )
         dbg_printf( "settings: the display policy for the next mode set (the display is not ours now)\n" );
         return 1 + bits;
     }
-    dbg_printf( "settings: primary %u -> %u, second screen %u -> %u, scaling %u/%u -> %u/%u: %ux%ux%u set again\n", old_prim,
-                wPrimary, old_sec, wSecondary, old_s1, old_s2, wScale1, wScale2, wScreenX, wScreenY, wBpp );
+    dbg_printf( "settings: primary %u -> %u, second screen %u -> %u, scaling %u/%u/%u -> %u/%u/%u: %ux%ux%u set again\n", old_prim,
+                wPrimary, old_sec, wSecondary, old_s1, old_s2, old_s3, wScale1, wScale2, wScale3, wScreenX, wScreenY,
+                wBpp );
     if( SetDisplayMode( wScreenX, wScreenY, SDM_KEEP | SDM_NOFALLBACK ) ) {
         CallVDD( VDD_POST_MODE_CHANGE );
         CallVDD( VDD_SAVE_DRIVER_STATE );
@@ -936,6 +941,7 @@ LONG native_settings( void )
         wSecondary = old_sec;
         wScale1 = old_s1;
         wScale2 = old_s2;
+        wScale3 = old_s3;
         if( !SetDisplayMode( wScreenX, wScreenY, SDM_KEEP ) )
             dbg_printf( "settings: SET FAILED again: the desktop may be dark\n" );
         CallVDD( VDD_POST_MODE_CHANGE );
@@ -948,13 +954,15 @@ LONG native_settings( void )
         nvsettings.secondary = raw_sec;
         nvsettings.scale1 = raw_s1;
         nvsettings.scale2 = raw_s2;
+        nvsettings.scale3 = raw_s3;
         e = nvvxd_call( NV50_IOCTL_SETTINGS_SET, &nvsettings, &nvsettings );
-        dbg_printf( "settings: the set with primary %u second screen %u scaling %u/%u FAILED: back to the old values (stored: "
-                    "SETTINGS_SET %lu, gen %lu)\n", wPrimary, wSecondary, wScale1, wScale2, e, nvsettings.gen );
+        dbg_printf( "settings: the set with primary %u second screen %u scaling %u/%u/%u FAILED: back to the old values (stored: "
+                    "SETTINGS_SET %lu, gen %lu)\n", wPrimary, wSecondary, wScale1, wScale2, wScale3, e, nvsettings.gen );
         wPrimary = old_prim;
         wSecondary = old_sec;
         wScale1 = old_s1;
         wScale2 = old_s2;
+        wScale3 = old_s3;
         /* the core gave the path up (GET_INFO: FAILED): the VBE path at
          * once, since it would take another set now as a retry */
         if( !nvvxd_call( NV50_IOCTL_GET_INFO, NULL, &nvinfo ) && nvinfo.disp_state == NV50_DISPS_FAILED ) {
