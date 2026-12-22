@@ -204,14 +204,35 @@ def test_verdicts(work, pkg_dir, zpath):
     expect(rc == 0 and verdict(out) == "supported as is", "the folder: %r" % verdict(out))
     expect("left unread: NV50INFO/FIRMWARE/" in out, "the folder's FIRMWARE left unread:\n" + out)
 
-    z = mutate(pkg_dir, work / "id", device=0x0614)
+    # an output on a third connector (the 9800 GT's HDMI): a note, the verdict stays
+    z = mutate(pkg_dir, work / "conn2", bios=(("  1: TMDS   or 1 heads 3 connector 0 i2c 0", "  1: TMDS   or 1 heads 3 connector 2 i2c 0"),))
+    rc, out, _ = check(work, z)
+    expect("note: DCB output 1 (TMDS) is on connector 2: the driver drives connectors 0 and 1 only" in out,
+           "a third connector:\n" + out)
+
+    # a card nothing had POSTed: REGS.TXT with PMC and PTIMER alone (report.c cold_ok)
+    files = read_pkg(pkg_dir)
+    head = [ln for ln in files["REGS.TXT"].decode().splitlines(True) if ln.startswith("#")][:2]
+    files["REGS.TXT"] = ("".join(head) + "# range PMC 000000-000000\n000000 092a00a2\n# range PMC 000100-000200\n"
+                         "000100 00000000\n000140 00000000\n000200 40030000\n# range PTIMER 009400-009410\n"
+                         "009400 00000000\n009410 00000000\n# skipped everything else: the card is not POSTed\n"
+                         "# end: 5 registers\n").encode()
+    rep = files["REPORT.TXT"].decode()
+    rep = re.sub(r"(?m)^State: .*$", "State: NOT POSTED (PTIMER stands still, PFB off or VRAM size 0): nothing has "
+                 "run the VBIOS's init scripts", rep)
+    files["REPORT.TXT"] = rep.encode()
+    z = mutate(pkg_dir, work / "cold", files=files)
+    rc, out, _ = check(work, z)
+    expect(verdict(out).startswith("not known: the card was not POSTed"), "a cold card: %r\n%s" % (verdict(out), out))
+
+    z = mutate(pkg_dir, work / "id", device=0x0605)
     rc, out, _ = check(work, z)
     expect(verdict(out) == "needs its PCI ID", "another PCI ID: %r\n%s" % (verdict(out), out))
     expect("NOT in the driver's INF, offered as not confirmed by TRY\\NV50TRY.INF" in out,
-           "0614 is the second INF's (core/board.c):\n" + out)
+           "0605 is the second INF's (core/board.c):\n" + out)
     expect("against the reference tools/cardinfo/ref/8800gt:" in out, "a G92 with the 8800 GT's mask:\n" + out)
     # the nearest reference: the same device, else a G92 with the same unit mask
-    z = mutate(pkg_dir, work / "units", regs={0x1540: 0xf30f00ff}, device=0x0614,
+    z = mutate(pkg_dir, work / "units", regs={0x1540: 0xf30f00ff}, device=0x0605,
                report=[("Units 0x1540 f30f007f", "Units 0x1540 f30f00ff")])
     rc, out, _ = check(work, z)
     expect("against the reference tools/cardinfo/ref/gts250:" in out, "a G92 with the GTS 250's mask:\n" + out)
@@ -228,7 +249,7 @@ def test_verdicts(work, pkg_dir, zpath):
            "2232 non-zero words" in out and "the mask is confirmed on the GeForce 8800 GT" in out,
            "the 8800 GT's program from the core:\n" + out)
 
-    z = mutate(pkg_dir, work / "mask", regs={0x1540: 0xf30f00bf}, device=0x0614,
+    z = mutate(pkg_dir, work / "mask", regs={0x1540: 0xf30f00bf}, device=0x0605,
                report=[("Units 0x1540 f30f007f", "Units 0x1540 f30f00bf")])
     rc, out, _ = check(work, z)
     expect(verdict(out) == "needs its PCI ID", "mask 030f00bf: %r\n%s" % (verdict(out), out))

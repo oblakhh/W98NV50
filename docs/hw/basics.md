@@ -181,6 +181,7 @@ table (a fan chip). The parsers are in `core/bios/`, card A's values in
 | Fact | Evidence |
 | --- | --- |
 | A UEFI host with its own graphics first does not POST the card: VRAM size reads 0 (0x10020c = 0), PTIMER reads 0 and stands still, PMC_ENABLE `40030000`, PFB 0x100200-0x10020c all 0. `nv50tool info` still exits 0 | `nv50tool info` after a host boot, 2026-11-01 |
+| On a card nothing has POSTed, reads beyond PMC and PTIMER can hang the whole host: the card report's register walk froze a UEFI host twice on a GeForce 9800 GT (10de:0614), with no kernel message. Which read hangs is not known. `nv50tool info` on the same card was fine. So the report reads only PMC and PTIMER on such a card (`tools/cardinfo/README.md`) | the dev host, 2026-12-22 |
 | With "Init Display First: PEG" the host's CSM runs the legacy ROM at boot, a full POST: PMC_ENABLE `c0110111`, VRAM and PTIMER live | card B, 2026-11-14 |
 | The option ROM run by SeaBIOS in the VM POSTs the card: PFB as nouveau sets it, PTIMER runs, PMC_ENABLE `c0110111`. It POSTs a warm card as well as a cold one | `nv50tool info` after a VM run, 2026-11-01. Card B cold after a warm host reboot, 2026-11-14 |
 | vfio-pci's secondary-bus reset (on every open and release, every QEMU start and `system_reset`, 1.1 s each) **does not reset the GPU core**: PTIMER kept counting across resets (0x33356c29fa0 -> 0x33854ae0f80 = 21.4 s, the wall-clock interval), PMC_ENABLE stayed `dff3d113`, PFB unchanged | kernel log (`unlocked secondary bus reset`), `nv50tool info`, 2026-11-01 and 2026-11-06 |

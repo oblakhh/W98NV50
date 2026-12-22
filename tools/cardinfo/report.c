@@ -95,6 +95,7 @@ struct ci {
     /* the chip */
     u32 boot0, chipset, pmc_enable, units, u154c;
     nv_bool stopped, walk_done, display, fuse_on, prom_on;
+    nv_bool cold;           /* not POSTed: only the registers of cold_ok() read */
     u32 ptimer0_lo, ptimer0_hi;
     nv_bool ptimer0;
     /* configuration space */
@@ -145,10 +146,23 @@ static nv_bool pfb_named(const struct ci *c, u32 off)
     }
 }
 
+/* A card nothing has POSTed (PFB off in PMC_ENABLE): its clocks and units
+ * are as the power-on left them, and a read of the wrong one can hang the
+ * PC. A GeForce 9800 GT in a UEFI host froze it during the walk
+ * (docs/hw/basics.md "POST and reset behaviour"). Only what `nv50tool
+ * info` reads on such a card is read: PMC and PTIMER's time (PFB, off in
+ * PMC_ENABLE, the guard refuses anyway) */
+static nv_bool cold_ok(u32 off)
+{
+    return off == 0x000000u || off == 0x000100u || off == 0x000140u || off == 0x000200u || off == 0x009400u ||
+           off == 0x009410u;
+}
+
 /* Section 3.3: what is never read. NULL when `off` may be read now. */
 static const char *denied(const struct ci *c, u32 off)
 {
     if (c->stopped) return "BOOT0 stopped the walk";
+    if (c->cold && !cold_ok(off)) return "the card is not POSTed";
     if (off & 3u) return "unaligned";
     if (off >= 0x01000000u) return "outside BAR0";
     if (off >= 0x0c0000u && off < 0x0c1000u) return "a VGA port mirror";
@@ -284,6 +298,17 @@ static void walk(struct ci *c)
         c->ptimer0_hi = rd(c, 0x009410);
         c->ptimer0 = NV_TRUE;
         ci_printf(&c->regs_txt, "# ptimer first reading 009400 %08x 009410 %08x\n", c->ptimer0_lo, c->ptimer0_hi);
+    }
+    if (!(c->pmc_enable & PMC_EN_PFB)) {
+        /* not POSTed: the time once more (running or not) and the VRAM size, then nothing */
+        ci_printf(&c->regs_txt, "# range PTIMER 009400-009410\n");
+        rec(c, 0x009400);
+        rec(c, 0x009410);
+        c->cold = NV_TRUE;
+        c->res->cold = NV_TRUE;
+        skipped(c, "everything else", "the card is not POSTed (PFB off in PMC_ENABLE): its units may hang a read");
+        c->walk_done = NV_TRUE;
+        return;
     }
     range(c, "PBUS", 0x001100, 0x001100);
     range(c, "PBUS", 0x001140, 0x001140);
@@ -504,6 +529,7 @@ static void images(struct ci *c)
      * the clear and the restore lies only read_prom's bounded loop of
      * reads. */
     if (c->stopped) c->prom_why = "BOOT0 stopped the walk";
+    else if (c->cold) c->prom_why = "the card is not POSTed";
     else if (!c->cfg_ok) c->prom_why = "the configuration space (0x50) was not readable";
     else if (c->be->driver_running) c->prom_why = "a vendor driver runs on the card";
     else if (shadow && !c->be->pci_wr32)
@@ -1029,6 +1055,10 @@ static void rep_chip(struct ci *c)
     ci_puts(r, "State:");
     if (!posted) {
         ci_puts(r, " NOT POSTED (PTIMER stands still, PFB off or VRAM size 0): nothing has run the VBIOS's init scripts\n");
+        if (c->cold) {
+            ci_puts(r, "Nothing else was read: on a card nobody has POSTed a read can hang the PC.\n");
+            return;
+        }
     } else {
         /* a driver's state now: PGRAPH on, BAR1 or BAR3 in VM mode. A BAR
          * channel in 0x1704 alone outlives the driver: a POST does not clear
@@ -1504,6 +1534,12 @@ static void rep_verdict(struct ci *c)
         ci_puts(r, "Verdict: not yet: the driver runs on the G92 chip only. Send the report.\n");
         return;
     }
+    if (c->cold) {
+        ci_puts(r, "Verdict: not known yet: nothing has started the card (not POSTed), so only its ID was read. Make it "
+                   "the PC's display card, start the PC and run NV50INFO again (on Linux: nv50tool post, or a VM start, "
+                   "first).\n");
+        return;
+    }
     if (rep_has(c, "NOT PORTED") || rep_has(c, "WALKS STOP")) {
         ci_puts(r, "Verdict: not yet: the card's BIOS asks for steps the driver lacks.\n");
         return;
@@ -1684,7 +1720,7 @@ int ci_report(const struct ci_backend *be, u32 switches, struct ci_result *res)
     ci_printf(&c->regs_txt, "# tool %s, %s %s\n", be->tool ? be->tool : "?", W98NV50_NAME_STR, W98NV50_VERSION_STR);
     walk(c);
     images(c);
-    if (!c->stopped) {
+    if (!c->stopped && !c->cold) {
         if (switches & CI_SW_DACSENSE) dacsense(c);
         if (switches & CI_SW_I2C) i2c_scan(c);
         if (switches & CI_SW_EDID) edid_read(c);
@@ -1694,7 +1730,7 @@ int ci_report(const struct ci_backend *be, u32 switches, struct ci_result *res)
     rep_head(c);
     rep_pci(c);
     rep_chip(c);
-    if (!c->stopped) {
+    if (!c->stopped && !c->cold) {
         rep_memory(c);
         rep_clocks(c);
         rep_display(c);

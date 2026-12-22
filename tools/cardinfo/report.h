@@ -134,6 +134,7 @@ struct ci_result {
     u32 files;          /* files handed to the sink */
     u32 boot0, chipset;
     nv_bool stopped;    /* BOOT0 0, ffffffff or outside the NV50 family: no register past it read */
+    nv_bool cold;       /* not POSTed (PFB off in PMC_ENABLE): PMC and PTIMER's time read, nothing else */
     nv_bool prom, c0000;    /* the images in the package */
     int sink_error;     /* a file the sink refused */
     /* config 0x50 read back after the PROM read put it back differs from

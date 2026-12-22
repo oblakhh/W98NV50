@@ -880,7 +880,7 @@ static void test_dcb_fixup(void)
     CHECK(has("\nVerdict: supported. Install with NV50.INF (INSTALL.TXT section 4).\n"));
     /* the verdict by ID: a 9800 GT is offered by the second INF, an ID no INF has is not */
     counts_reset();
-    put16(cfg, 0x02, 0x0614);
+    put16(cfg, 0x02, 0x0605);
     build_card(0x092a80a2u, 0xc0110111u);
     backend(&be);
     be.pci_wr32 = be_pci_wr32;
@@ -936,6 +936,26 @@ static void test_fan_trip(void)
     CHECK(bios("\nfan gpio-other line 4 pwm: the driver leaves it at its POST duty, trip points refused: a minimum duty of 0 %"));
     build_rom();
     build_cfg();
+}
+
+/* a card nothing has POSTed (PMC_ENABLE 40030000, as a UEFI host leaves
+ * it): PMC and PTIMER's time, no PROM, nothing else */
+static void test_cold(void)
+{
+    struct ci_backend be;
+    struct ci_result res;
+    counts_reset();
+    build_card(0x092a00a2u, 0x40030000u);
+    backend(&be);
+    be.pci_wr32 = be_pci_wr32;
+    CHECK(ci_report(&be, 0, &res) == 0);
+    CHECK(res.cold && !res.stopped && res.refused == 0 && bad_reads == 0);
+    CHECK(nreads <= 9u && prom_reads == 0 && !res.prom && res.writes == 0 && nwrites == 0);
+    CHECK(has("State: NOT POSTED") && has("Nothing else was read"));
+    CHECK(has("\nVerdict: not known yet: nothing has started the card (not POSTed)"));
+    CHECK(file("NV50INFO.ZIP", NULL) && file("NV50INFO/REGS.TXT", NULL));
+    CHECK(holds("NV50INFO/REGS.TXT", "# skipped everything else: the card is not POSTed"));
+    build_card(0x092880a2u, 0xc0110111u);
 }
 
 /* BOOT0 0 and a chip outside the family stop the walk after one read */
@@ -1034,6 +1054,7 @@ int main(void)
     test_dcb_fixup();
     test_fan_trip();
     test_stop();
+    test_cold();
     test_deep();
     files_free();
     if (fails) { fprintf(stderr, "test_cardinfo: %d failures\n", fails); return 1; }
