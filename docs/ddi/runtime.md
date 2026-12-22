@@ -61,14 +61,14 @@ in the repository):
 | 6 | `DDCREATEDRIVEROBJECT`: the DRV writes the current mode into DDHALINFO (in the shared block) and calls `SetInfo(sel:off, FALSE)`, which returns TRUE. Out: the HAL's module handle |
 | 7 | Two classic DCI requests (`dwVersion` 0x100, `dwCommand` 1 = DCICREATEPRIMARYSURFACE). The DRV declines them (Control returns 0): DirectDraw works without DCI |
 
-- **DriverInit runs again for every new DirectDraw object**, and
-  DestroyDDLocal follows the release of the enumeration's object
-  (Boids and Billboard, 2026-11-03). Not always: in the boots of 2026-11-14
-  DriverInit ran once (`call 1` in its log line) while `haltest` made
-  hundreds of windowed DirectDraw objects in other processes, and 32
-  times and more in one 3DMark2001 SE run (full screen, mode changes).
-  Whether a mode change or exclusive mode is what brings it is not
-  known.
+- **DriverInit can run again within a boot**, and DestroyDDLocal follows
+  the release of the enumeration's object (Boids and Billboard,
+  2026-11-03). Neither exclusive mode nor a mode change brings it:
+  `ddtest`, with exclusive mode and six mode sets, has one DriverInit in
+  its log, as has `d3dtest` with its 187 DX7 contexts. Direct3D 8
+  programs do: 25 in one `d3d8test` run (the VM, 2026-12-22), 32 and
+  more in one 3DMark2001 SE run. `haltest`'s hundreds of windowed
+  DirectDraw objects in other processes brought none (2026-11-14).
 - **The HAL is not loaded into the application.** After DirectDrawCreate
   and many HAL calls, `GetModuleHandle("NV50HAL.DLL")` in ddtest returns
   NULL. The callbacks are reached at their shared-arena addresses
@@ -326,6 +326,14 @@ What the software emulation does, as ddtest measured it against the HAL
   no `GETMULTISAMPLEQUALITYLEVELS` during the FSAA runs (2026-11-10). The
   HAL answers unknown types `DDERR_CURRENTLYNOTAVAIL` (as vmhal9x) and the
   runtime carries on.
+- **A DX7 application sends no `DXVERSION`** on the 9.0c runtime:
+  `d3dtest` (IDirect3DDevice7) logs every GetDriverInfo query and no
+  GetDriverInfo2 at all, `d3d8test` on the same build 66 times 0x802 (the
+  VM, 2026-12-22).
+- **GUID_ZPixelFormats is asked for with the DX8 format list too**: once
+  in a `d3dtest` run and 25 times in a `d3d8test` run, once for each
+  DriverInit (the VM, 2026-12-22), though the list has `ZSTENCIL`
+  entries.
 - **Multisample types in the DX8 format list**:
   `DDPIXELFORMAT.MultiSampleCaps.wFlipMSTypes` / `wBltMSTypes`, bit n - 1
   = `D3DMULTISAMPLE_n_SAMPLES`. With bits 2 and 3 on R5G6B5 the runtime's
@@ -386,12 +394,12 @@ What the software emulation does, as ddtest measured it against the HAL
 ## 5. Contexts
 
 - **`dwhContext` in ContextCreate carries the application's interface
-  version**: 3 for DX7 applications (the DX7 SDK samples, Deus Ex), 4 for
-  DX8 applications, 1 for Motorhead (DX5). `hal32/d3d/context.c` documents
-  the table as 5 DX9, 4 DX8, 3 DX7, 2 DX6, 1 DX5, 0 DX3 (after vmhal9x).
-  Sega Bass Fishing, recorded as an IDirect3DDevice3 (DX6) application,
-  arrived with 3 (2026-11-13). Which reading is right, and which
-  interface gives 2, is open (questions-settled.md 27).
+  version**: 4 for DX8 applications, 3 for IDirect3DDevice7 (the DX7 SDK
+  samples, Deus Ex, Sega Bass Fishing), 2 for IDirect3DDevice3 (DX6), 1
+  for IDirect3DDevice2 (DX5, Motorhead) and 0 for the DX3 interface.
+  `d3dtest legacy` logs 2 for each of its IDirect3DDevice3 devices and 1
+  for each IDirect3DDevice2 (the VM, 2026-12-22). vmhal9x's table, which
+  `hal32/d3d/context.c` cites, adds 5 for DX9.
 - **The structure is the DX7 form for every interface**: the DirectDraw
   local and the surface locals (`lpDDLcl`, `lpDDSLcl`, `lpDDSZLcl`, and `dwPID`
   is set too), never the legacy `lpDDGbl`/`lpDDS` interface pointers.
@@ -561,15 +569,20 @@ What the software emulation does, as ddtest measured it against the HAL
   SETMATERIAL. Sega Bass Fishing, ContextCreate interface 3: FVF 0x112
   (XYZ | NORMAL | TEX1), flags 0x8/0x9/0x1c, 17 SETLIGHT tokens a frame
   (lights 1-15 disabled, light 0 one directional), WINFO 1 .. 20021, a
-  projection with near 1 and far at infinity (2026-11-13). Whether this
-  is a DX6 interface getting T&L or a DX7 one depends on §5's open
-  interface numbering, and `shader/frontend/design.md` §8 states that
-  DX6-and-older interfaces have no hardware T&L and that the runtime
-  lights them with its DX6 rules and sends TL vertices.
-- **SETTRANSFORM numbering**: DX7 numbers 1-6 and 16-23 and DX8's 256 + n
-  (`D3DTS_WORLDMATRIX(n)`) are all handled (`hal32/d3d/tnl.c`). Which
-  form each DX version sends for world matrices is not recorded
-  (questions-settled.md 13).
+  projection with near 1 and far at infinity (2026-11-13). Interface 3
+  is a DX7 device (section 5), so this agrees with
+  `shader/frontend/design.md` §8: DX6-and-older interfaces have no
+  hardware T&L, and the runtime lights them with its DX6 rules and sends
+  TL vertices.
+- **SETTRANSFORM numbering**: a DX7 application's world matrices come as
+  1, 4, 5 and 6 (`D3DTRANSFORMSTATE_WORLD` to `WORLD3`), a DX8
+  application's as 256 + n (`D3DTS_WORLDMATRIX(n)`), the first one, which
+  is `D3DTS_WORLD`, as 256 (the types `d3dtest` and `d3d8test` log, the
+  VM, 2026-12-21). View and projection are 2 and 3, the texture matrices
+  16 to 23. `hal32/d3d/tnl.c` handles all of them.
+- **`D3DRENDERSTATE_SCENECAPTURE` (62) arrives as 1** in a DX7 context's
+  first DrawPrimitives2 call, after its clear (`d3dtest`, the VM,
+  2026-12-21).
 - **Indices**: the runtime batches, and 3DMark2000's Adventure never sent an
   index beyond the call's `dwVertexLength` (the HAL's scan, 16 log lines
   budgeted, never fired, 2026-11-03). DRAWINDEXEDPRIMITIVE's
@@ -601,15 +614,16 @@ What the software emulation does, as ddtest measured it against the HAL
   frame in 3DMark2001, 2026-11-09). What changes with those callbacks
   registered is open (questions-settled.md 19).
 - **Vertex declarations** (CREATEVERTEXSHADER without code) carry the
-  `D3DVSD_*` tokens with `D3DVSD_END()` inside `dwDeclSize` (16 bytes for
-  STREAM, two REGs, END). For fixed-function processing the runtime
+  `D3DVSD_*` tokens with `D3DVSD_END()` inside `dwDeclSize` (16 bytes
+  for STREAM, two REGs, END). For fixed-function processing the runtime
   refuses SKIP, FLOAT4/UBYTE4 colours, SHORT2/UBYTE4/D3DCOLOR texture
   coordinates and SHORT4 normals with `D3DERR_INVALIDCALL` before the
   driver sees them. FLOAT1 point size and D3DCOLOR specular are taken
-  (d3d8test probe, 2026-11-07). No game seen sends a declaration: they use
-  FVF codes, or software vertex processing where they want vertex shaders
-  (the UT2003 demo, and 3DMark2001's shader tests on a driver that offers no
-  vertex shaders).
+  (d3d8test probe, 2026-11-07), also with vertex shaders offered (the
+  same probe on the VM and the test PC, 2026-12-22). No game seen sends
+  a declaration: they use FVF codes, or software vertex processing where
+  they want vertex shaders (the UT2003 demo, and 3DMark2001's shader
+  tests on a driver that offers no vertex shaders).
 - **State blocks are the driver's job.** The DX8 runtime sends
   `D3DDP2OP_STATESET` (BEGIN, END, EXECUTE, CAPTURE, DELETE) to a
   DX8-level driver for a non-pure HAL device and emulates nothing. The
@@ -712,9 +726,12 @@ DX8 interfaces:
   / `TextureDestroy` are not registered and nothing misses them.
 - **The runtime translates at least part of TEXTUREMAPBLEND**:
   `TEXTUREMAPBLEND` 2 (MODULATE) came once at the start together with
-  stage 0 `COLOROP MODULATE / TEXTURE / DIFFUSE` (Motorhead, 2026-11-10).
-  Whether it translates every value and the DX5 filter and address states
-  is open (questions-settled.md 30). The HAL maps them to stage 0 itself
+  stage 0 `COLOROP MODULATE / TEXTURE / DIFFUSE` (Motorhead,
+  2026-11-10). The values themselves reach the driver all the same:
+  `d3dtest legacy`'s 1 (DECAL) and 2 arrive as render state 21
+  (2026-12-20). Which other values and which DX5 filter and address
+  states the runtime turns into stage states besides is open
+  (questions-settled.md 30). The HAL maps them to stage 0 itself
   (`hal32/d3d/legacy.c`, Wine's ddraw table), and both paths work in
   `d3dtest legacy` through IDirect3DDevice3 and IDirect3DDevice2.
 - **DX7's SetTexture of a mip level or a cube face binds texture handle 0**

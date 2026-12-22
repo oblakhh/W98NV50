@@ -807,13 +807,13 @@ On the test PC: [The bare-metal runs](#the-bare-metal-runs-on-the-test-pc).
 
 ### Sega Bass Fishing
 
-Activision Value, 1999. **Needs**: DX6 fixed function
+Activision Value, 1999. **Needs**: DX7 fixed function
 with hardware T&L and flat shading. The attract loop, the menu, the lure
 selection and the fishing are right, the water judged by eye (the VM,
 2026-11-17).
 
 - **What it does** (a per-call DrawPrimitives2 trace, 2026-11-13):
-  IDirect3DDevice3 with ContextCreate interface 3 (runtime.md §5),
+  a DX7 device (ContextCreate interface 3, runtime.md §5),
   640x480x16, a 16-bit Z buffer never locked. The 2D layers are
   D3DTLVERTEX (FVF 0x1c4). The 3D scenes are **FVF 0x112 (XYZ | NORMAL |
   TEX1, untransformed)** with SETTRANSFORM (the far plane at infinity),

@@ -55,7 +55,7 @@ Quake 2                      | 1997 | OpenGL 1.1          | 0.11.0 | works
 Quake III Arena              | 1999 | OpenGL 1.1          | 0.13.0 | works
 Return to Castle Wolfenstein | 2001 | OpenGL 1.1          | 0.10.0 | works
 Road Rash                    | 1996 | DirectDraw          | 0.13.0 | works
-Sega Bass Fishing            | 1999 | DirectX 6           | 0.10.0 | works
+Sega Bass Fishing            | 1999 | DirectX 7           | 0.10.0 | works
 Serious Sam TFE demo         | 2001 | OpenGL 1.1          | 0.11.0 | works
 Serious Sam TSE demo         | 2002 | OpenGL 1.1          | 0.10.0 | works
 Shadows of the Empire        | 1997 | Direct3D 3          | 0.13.0 | works

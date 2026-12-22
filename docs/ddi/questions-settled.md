@@ -24,13 +24,10 @@ bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
 
 ## Hand-off and versions
 
-1. **Runtime version numbers.** Settled for what the driver sees:
-   `DDVERSIONINFO` arrives twice, `dwParam1` 0x930 then 0x902
-   ([runtime.md](runtime.md) section 2); DX8 applications send
-   `D3DGDI2_TYPE_DXVERSION` 0x802 ([runtime.md](runtime.md) section 3).
-   Open: the `dwDXVersion` a DX7 application sends on the 9.0c runtime,
-   if it sends one (`DD_RUNTIME_VERSION` is 0x0902 in ReactOS, 0x0700 in
-   the DX7-era headers); the HAL logs every DXVERSION.
+1. **Runtime version numbers.** Settled: `DDVERSIONINFO` arrives twice,
+   `dwParam1` 0x930 then 0x902 ([runtime.md](runtime.md) section 2). DX8
+   applications send `D3DGDI2_TYPE_DXVERSION` 0x802, DX7 applications send
+   none (2026-12-22, [runtime.md](runtime.md) section 3).
 2. **`D3DGDI2_TYPE_GETDDIVERSION`.** Settled for the driver: DX8
    applications do not send it to a DX8-level driver (runtime.md section
    3, 2026-11-07). Not pursued: whether DX9 applications send it and
@@ -80,16 +77,15 @@ bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
 12. **Filter numbering.** Settled: DX7 contexts send DX7 filter numbers,
     DX8 contexts `D3DTEXF_*` (runtime.md section 5). Not pursued: DX8
     applications on a DX7-level driver (the driver is DX8-level).
-13. **World matrices.** Open: does `D3DDP2OP_SETTRANSFORM` carry world
-    matrices as `D3DTRANSFORMSTATE_WORLD` (1, 4, 5, 6) or
-    `D3DTS_WORLDMATRIX(n)` (256 + n), per application DX version? Sega
-    Bass Fishing sends the DX6 numbers (type 1 WORLD, 3 PROJECTION); the
-    HAL accepts both forms (runtime.md section 6).
+13. **World matrices.** Settled (2026-12-21): DX7 applications send
+    `D3DTRANSFORMSTATE_WORLD` (1, 4, 5, 6), DX8 applications
+    `D3DTS_WORLDMATRIX(n)` (256 + n) (runtime.md section 6).
 14. **DDI-only render states** (numbers confirmed by windows-rs and the
     SDK text; `D3DINFINITEINSTRUCTIONS` = 0xffffffff is the default of
-    196/197). Open for the DX7 ones: when `D3DRENDERSTATE_SCENECAPTURE`
-    (62, against the `SceneCapture` callback) and `EVICTMANAGEDTEXTURES`
-    (61) are sent, and with what values. Not pursued:
+    196/197). Known: `D3DRENDERSTATE_SCENECAPTURE` (62) arrives as 1 in a
+    DX7 context's first DrawPrimitives2 call (runtime.md section 6). Open:
+    whether it comes as 0 at a scene's end and in DX8 contexts, and when
+    `EVICTMANAGEDTEXTURES` (61) is sent. Not pursued:
     `D3DRS_DELETERTPATCH` (169; patches are not advertised) and
     `D3DRS_MAXVERTEXSHADERINST`/`MAXPIXELSHADERINST` (196/197, DX9).
 15. **`lpdwRStates`.** Open: must the driver mirror render state changes
@@ -141,9 +137,9 @@ bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
     `D3DHAL_GLOBALDRIVERDATA.lpTextureFormats`, or are the two lists
     independent? What is `dwPrivateFormatBitCount` used for on 9x? The
     HAL keeps both lists in step, so nothing has shown it.
-23. **Z formats.** Open: is `GUID_ZPixelFormats` still queried when the
-    DX8 format list contains `D3DFORMAT_OP_ZSTENCIL` entries? Not
-    recorded since the driver became DX8-level.
+23. **Z formats.** Settled (2026-12-22): `GUID_ZPixelFormats` is still
+    queried when the DX8 format list contains `D3DFORMAT_OP_ZSTENCIL`
+    entries, for DX7 and DX8 programs alike (runtime.md section 3).
 
 ## Gamma
 
@@ -174,18 +170,10 @@ refreshes shader constants (runtime.md section 6).
 
 ## Raised since
 
-27. **ContextCreate's interface numbers.** Open. `hal32/d3d/context.c`
-    documents `dwhContext` as 5 DX9, 4 DX8, 3 DX7, 2 DX6, 1 DX5, 0 DX3
-    (after vmhal9x). Observed: 1 for Motorhead (DX5), 3 for DX7
-    applications, 4 for DX8 ones, 0 for the DX3 interface (`d3dtest
-    entries`, runtime.md section 5), and 3 for Sega Bass Fishing,
-    recorded as an IDirect3DDevice3 (DX6) application that receives
-    untransformed vertices, SETTRANSFORM and SETLIGHT on the T&L HAL
-    (2026-11-13). `shader/frontend/design.md` section 8 says DX6-and-older
-    interfaces get no hardware T&L. Either Bass Fishing is a DX7
-    application, or a DX6 interface gets 3 and T&L. Settles with the HAL
-    log's `ContextCreate` line for `d3dtest legacy`'s L3 scenes
-    (certainly IDirect3DDevice3) and L2 scenes (IDirect3DDevice2).
+27. **ContextCreate's interface numbers.** Settled (2026-12-22): 4 DX8, 3
+    IDirect3DDevice7, 2 IDirect3DDevice3, 1 IDirect3DDevice2, 0 the DX3
+    interface (runtime.md section 5). Sega Bass Fishing's 3 is a DX7
+    device, which is why it gets hardware T&L.
 28. **DX9 applications on a DX8-level driver.** Open: which tokens reach
     the driver for a d3d9 application's vs_1_1/ps_1_1 (CREATEVERTEXSHADER
     with the declaration and code, nothing, or a failure)? Are `dcl`
@@ -198,8 +186,9 @@ refreshes shader constants (runtime.md section 6).
     D3DCAPS8.Caps2 (runtime.md section 4); the HAL sets them.
 30. **Legacy state translation.** Open: which of TEXTUREMAPBLEND's values
     and the DX5 filter and address states the runtime translates into
-    stage states itself (it does MODULATE for Motorhead). Both paths
-    work; the HAL logs `legacy:` lines that tell.
+    stage states itself (it does MODULATE for Motorhead). The values
+    reach the driver too, and the HAL translates them (runtime.md section
+    7), so both paths work.
 31. **Colour keys on managed textures.** Settled (2026-11-10): `d3dtest
     ckey`'s "colour key, managed texture" scene passes on the HAL; the HAL
     reads the key from the runtime's surface local at draw time

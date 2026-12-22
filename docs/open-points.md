@@ -6,7 +6,7 @@ what would settle it. The first section holds what only the maintainer
 can do: decisions, and tests with hands on a real PC. After it, each
 part of the system has a section with its open work and its unanswered
 questions. Limits we chose on purpose, such as the DirectX 8.1 level
-and the boot clocks, are in the root README's "Known limits" and in
+and the boot clocks, are in TROUBLESHOOTING.md "Known limits" and in
 [architecture.md](architecture.md) section 1 instead. The order of the
 larger work is [roadmap.md](roadmap.md).
 
@@ -54,12 +54,21 @@ reading of the documents' sizes and rules at the end.
 - **Upstream reports to file** (`issues/`, gitignored). These are bugs
   we found in other projects, written up for the maintainer to file.
   Ready: `envytools-rnndb-vga-cr-start-address-and-g80-head-stat`,
-  `nethid-i3-usb-unconfigured`, `nethid-win98-vm-first-test`,
-  `openwatcom2-ox-mkfp-segment-dropped`,
+  `mesa-dlist-proxy-cube-map-compiled`,
+  `mesa-interleavedarrays-secondary-fog`,
+  `mesa-popattrib-color-sum-fog-source`,
+  `mesa-popattrib-enable-bit-lights`, `nethid-i3-usb-unconfigured`,
+  `nethid-win98-vm-first-test`, `openwatcom2-ox-mkfp-segment-dropped`,
+  `rcagent-kill-system-processes`,
   `ubuntu-driverctl-files-installed-at-root`,
   `vmdisp9x-ow2-segname-text-fixup`,
   `win98-quickinstall-eltorito-seabios-div0`. Drafts:
-  `qemu-pam-readonly-kvm`, `vmdisp9x-vesamini-shutdown-hang-g92`,
+  `mesa-bitmap-no-secondary-color`, `mesa-getintegerv-matrix-as-colour`,
+  `mesa-getteximage-depth-transfer-and-index-crash`,
+  `mesa-llvmpipe-multidraw-first-count-zero`,
+  `mesa-texcompress-s3tc-encoder-typos`,
+  `nouveau-therm-fan-trip-overflow`, `qemu-pam-readonly-kvm`,
+  `vmdisp9x-vesamini-shutdown-hang-g92`,
   `vmhal9x-dx5-texblend-decalalpha-texturemin`. Each one is settled when
   it is filed or dropped.
 - **Golden images.** The design planned comparisons against Windows XP
@@ -188,21 +197,22 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   just been switched on. It is settled when `nv50tool fanctl` has run
   on the cold card and `nv50tool fanctl vbios` has quieted it there,
   and `docs/hw/8800gt.md` has both.
-- **Untried on a card: trip mode and the XFX GeForce GTS 250's DCB
-  fixup.** Both are built from public images and nouveau's code, and
-  none of us has a board that needs them. Each is settled by a report
-  from such a board (`NV50INFO.ZIP` and the driver's log, `INSTALL.md`
-  section 10), or by what more that report shows the board needs.
-  - Trip mode (`docs/hw/basics.md` "Thermal and fan") runs a fan whose
-    VBIOS table has trip points, as a Club3D's and a Palit's 9800 GT
-    have. The report settles it when the log's `therm:` lines follow
-    the points up and down while a game heats the card.
+- **Not seen on a card: a rise of the fan in trip mode, and the XFX
+  GeForce GTS 250's DCB fixup.** Both are built from public images and
+  nouveau's code.
+  - Trip mode (`docs/hw/basics.md` "Thermal and fan") runs the fan of the
+    GeForce 9800 GT, which stayed at its minimum, below its first point
+    at 70 C, in every test (`docs/hw/9800gt.md` "Fan and temperature").
+    It is settled when a log's `therm:` lines follow the points up and
+    down while a game heats the card.
   - The DCB fixup (`docs/hw/display.md` "Outputs and connectors")
     repairs the DCB of the XFX GTS 250 with subsystem 1682:2605. On
     that board the native path drives the DVI-I and the HDMI
     connector, not the VGA one, which the repaired table puts on
-    connector 2. The report settles it when it shows the repaired
-    table and a picture on each connector a screen is on.
+    connector 2. It is settled by a report from such a board
+    (`NV50INFO.ZIP` and the driver's log, `INSTALL.md` section 10) that
+    shows the repaired table and a picture on each connector a screen is
+    on.
 - **The init-script interpreter shifts by a count the image gives.**
   `init_shift` (COPY), `init_io_restrict_prog` and `init_xlat` in
   `core/bios/init.c` shift by a byte of the script, as nouveau's do. A
@@ -273,10 +283,6 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   OPENGL32.DLL and the ICD do around the switch is in
   `docs/ddi/runtime.md` 15a. It is settled when both pass in the
   reference VM with `NativeDisplay=0`.
-- **To verify: a DOS box started full screen by a PIF.** Graphics-mode
-  DOS programs and Alt+Enter work. A PIF set to full screen is untried.
-  It is settled when one run in the reference VM or on the test PC is
-  in `docs/hw/display.md` "Release and DOS boxes".
 - **Where a scaled raster takes the display start.** The mini-VDD's
   commit avoids the two lines before the picture's height, measured for
   unscaled rasters only. The test PC shows its DOS box's 800x600 scaled
@@ -287,16 +293,15 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 - Columns written into the VBE framebuffer stay at 96 ns a byte even
   with write-combining. That is roadmap item 3, the shadow framebuffer
   (`docs/plans/shadowfb-plan.md`), not an entry here.
-- **Log lines that can pass 254 characters.** The VxD's `os_log` cuts a
-  line at 254 characters (`vxd/design.md` 8). By an estimate of their
-  formats, these lines can pass it and lose their end: in
-  `core/disp/native.c` the give-up C line, the mode set's line and the
-  "mode ... up" line, in `vxd/process.c` the GAMMA_SET line, in
-  `vxd/minivdd.c` the two lines of flip statistics, and in `vxd/ioctl.c`
-  the settings' SET line. Test scripts and documents look for some of
-  them by their start, so a split keeps the start. It is settled when
-  each is measured in a log, and the ones that get cut are split or
-  shortened.
+- **Log lines that pass 254 characters.** The VxD's `os_log` cuts a
+  line at 254 characters (`vxd/design.md` 8). Three lines lose their
+  end: in `vxd/minivdd.c` the two lines of flip statistics ("starts
+  written with the raster ..." and "the starts by value ..."), and in
+  `core/disp/native.c` the "mode ... up" line when it ends with "AFTER A
+  FAILED FIRST ATTEMPT". The others stay within the bound in every log
+  measured (2026-12-22). Test scripts and documents look for some of them
+  by their start, so a split keeps the start. It is settled when the
+  three are split or shortened.
 
 ## GDI driver
 
@@ -321,16 +326,6 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 
 ## DirectDraw and Direct3D
 
-- **An XYZRHW draw at z 1.0 is not drawn** (the VM, the GeForce GTS
-  250, 2026-12-18): through IDirect3DDevice3 and IDirect3DDevice2 a
-  quad at exactly 1.0 over a Z buffer cleared to 1.0 fails LESSEQUAL and
-  EQUAL, and a quad at 1.0 under ZFUNC ALWAYS writes nothing, on the
-  scaled 24-bit buffer and on Z32_FLOAT alike. Draws a fraction of a
-  step in front of 1.0 pass. Not known: whether the clip or DEPTH_RANGE
-  drops them, and whether DX7 and DX8 contexts do the same. A game that
-  draws its sky at 1.0 would lose it. It is settled when such a draw
-  shows, with a far-plane row at 1.0 in `d3dtest legacy`'s far-plane
-  scene (`tools/win98/d3dtest/z16rows.h`).
 - **A Lock of a back buffer that is still on screen** under vsync off
   shows the buffer half written. Under latest wins the back buffer may
   stay on screen until the take point or be the start written and not
@@ -432,24 +427,25 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   next chain. CSAA is out of scope. Each follow-up is settled when it is
   done or dropped.
 - **No guard band: the runtime clips at the screen's pixel centres.**
-  This is a known limit, not planned (decided 2026-12-03), and the root
-  README lists it under "Known limits". With software vertex processing
-  the runtime clips every primitive, pre-transformed ones included, at
-  D3D's clip volume, whose x and y planes run through the centres of the
-  screen's first row and column. It does so because the HAL offers no
-  guard band (`hal32/d3d/init.c` `extcaps`). Under FSAA those pixels
-  then keep only the samples below and right of their centres.
-  `d3d8test fsaa`'s edge scene on such a device at a forced 4x has 167
-  of 16384 pixels off (an info line, VM, card B, 2026-12-03), where
-  hardware vertex processing has none (`hal32/design.md` 15). Under the
-  HAL's clip setting the hardware covers every sample with vertices up
-  to 1e6 pixels out (`docs/hw/3d.md` "Rasterisation and interpolation",
-  VIEW_VOLUME_CLIP_CTRL), so a guard band (Wine offers -32768 to 32768)
-  would let the runtime pass such primitives on. Which other runtime
-  paths clip, DX7's HAL device with untransformed vertices among them,
-  is not measured. It is settled when the HAL offers a guard band, the
-  scene is judged and passes on a software-vertex-processing device and
-  d3dtest's clipping scenes still pass, or when it is dropped.
+  This is a known limit, not planned (decided 2026-12-03), and
+  TROUBLESHOOTING.md lists it under "Known limits". With software vertex
+  processing the runtime clips every primitive, pre-transformed ones
+  included, at D3D's clip volume, whose x and y planes run through the
+  centres of the screen's first row and column. It does so because the
+  HAL offers no guard band (`hal32/d3d/init.c` `extcaps`). Under FSAA
+  those pixels then keep only the samples below and right of their
+  centres. `d3d8test fsaa`'s edge scene on such a device at a forced 4x
+  has 167 of 16384 pixels off (an info line, VM, card B, 2026-12-03),
+  where hardware vertex processing has none (`hal32/design.md` 15).
+  Under the HAL's clip setting the hardware covers every sample with
+  vertices up to 1e6 pixels out (`docs/hw/3d.md` "Rasterisation and
+  interpolation", VIEW_VOLUME_CLIP_CTRL), so a guard band (Wine offers
+  -32768 to 32768) would let the runtime pass such primitives on. Which
+  other runtime paths clip, DX7's HAL device with untransformed vertices
+  among them, is not measured. It is settled when the HAL offers a guard
+  band, the scene is judged and passes on a software-vertex-processing
+  device and d3dtest's clipping scenes still pass, or when it is
+  dropped.
 - **Fault answers no fault has exercised.** The runtime does not call
   Clear, Clear2 or SetRenderTarget, since every interface sends clears
   and targets as tokens (`docs/ddi/runtime.md` 10). Their fault frames
@@ -520,7 +516,8 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   (`docs/hw/bringup.md` "Instance memory and the VRAM heap"). The native
   path's 225 / 717 MB is read from a log, and the VBE path's is not. It
   is settled when someone reads the `VRAM budgets:` line of a
-  `NativeDisplay=0` boot.
+  `NativeDisplay=0` boot. The one on record is of a build with a 32 MiB
+  carve-out and says 240 / 686 MB, as the arithmetic gives there.
 - **Table fog of a DX5 game without a projection**: a DX3 context
   fogs pre-transformed vertices by w, a DX5 or DX6 context that sets no
   projection by z (`hal32/design.md` 24, "Table fog of execute
@@ -547,10 +544,11 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   Table fog behind a vertex shader and the 16-bpp dither read it. Its z
   passes the `10_epilogue` fixtures, and x and y are confirmed through
   the dither's 4x4 pattern in the guest. The card runner
-  (`shader/tests/gpu/gpu_stage.c`) skips four of the 179 fixtures, the
-  ones with position x, y or 1/w != 1 (`shader/backend/nv50/design.md`
-  2). It is settled when the runner draws those fixtures at their w and
-  position and they match the interpreter.
+  (`shader/tests/gpu/gpu_stage.c`) skips the 13 fixture programs that
+  read the position's x or y, or a 1/w other than 1
+  (`shader/backend/nv50/design.md` 2). It is settled when the runner
+  draws those fixtures at their w and position and they match the
+  interpreter.
 - **Backend encodings and paths without a measurement or a test**: the
   16-bit address wrap of relative constant reads beyond +-4096 (from
   isa.rst), Mesa's `exit` with predicate 0 (not emitted), `interp cent`
@@ -690,8 +688,11 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   TSE demo with vsync held 0.04 % of its frames a refresh more with the
   late copy, against 0.47 % without, and 54 of 16565 copies went after
   the blank (`docs/software.md` "The Serious Sam demos: the revolver's
-  flash and the dips"). It is settled when a run on the test PC shows no
-  missed blanks and no late copies, or when the copy waits for the blank
+  flash and the dips"). On the test PC four `gltest` runs, with 410
+  waits in their longest window, have 0 or 1 missed blanks and 0 to 3
+  late copies each, and a run of Unreal Tournament with 1105 waits has
+  none (2026-12-15 to 2026-12-22). It is settled when the longer runs
+  there show no missed blanks and no late copies either, or when the copy waits for the blank
   on the GPU: a vertical-blank interrupt in the VxD releasing a
   semaphore the channel acquires, with no poll and no tear.
 - **Forced FSAA, not done or not judged** (`gl/design.md` 6, 12 and
@@ -745,10 +746,6 @@ from the DirectX runtime to MTRR.VXD. The numbered ones come from
 `docs/ddi/questions-settled.md`, and what is known of each stands there
 and in `docs/ddi/runtime.md`.
 
-- **Question 1: the DXVERSION a DX7 application sends.** DX8
-  applications send 0x802. Whether a DX7 application sends one on the
-  9.0c runtime, and which, is not recorded. It is settled when someone
-  reads a `d3dtest` run's log for the line.
 - **Question 4: NOTHANDLED for a GetDriverInfo2 type.** The runtime
   goes on when a type is answered HANDLED with DDERR_CURRENTLYNOTAVAIL,
   the HAL's answer. Its reaction to DDHAL_DRIVER_NOTHANDLED is not
@@ -758,15 +755,11 @@ and in `docs/ddi/runtime.md`.
   Whether ddraw passes it on as GetDriverInfo's dwContext and
   GetHeapAlignment's dwInstance is not known. It is settled when the HAL
   logs dwContext and compares it with its return value.
-- **Question 13: world-matrix numbering.** SETTRANSFORM's world
-  matrices come as D3DTRANSFORMSTATE_WORLD (1, 4, 5, 6) or
-  D3DTS_WORLDMATRIX(n) (256 + n), and the HAL takes both. Which form
-  each DX version sends is not recorded (Sega Bass Fishing: 1). It is
-  settled when `d3dtest` and `d3d8test` runs log the types.
-- **Question 14: render states 61 and 62.** When the runtime sends
-  EVICTMANAGEDTEXTURES and SCENECAPTURE, and with what values, is not
-  recorded. It is settled when someone reads the DP2 log of a DX7
-  sample and a DX8 game for them.
+- **Question 14: render states 61 and 62.** SCENECAPTURE (62) arrives as
+  1 in a DX7 context's first DrawPrimitives2 call. Whether it comes as 0
+  when a scene ends and in DX8 contexts, and when the runtime sends
+  EVICTMANAGEDTEXTURES (61), is not recorded. It is settled when someone
+  reads the DP2 log of a DX7 sample and a DX8 game for them.
 - **Question 15: lpdwRStates.** Whether the runtime expects the driver
   to mirror render states into its array (DX7), or for DX8 contexts
   too, is not known. The HAL does not mirror them, and nothing has
@@ -792,20 +785,11 @@ and in `docs/ddi/runtime.md`.
   dwPrivateFormatBitCount does on 9x, is not known. The HAL keeps both
   lists in step. It is settled when a test build drops a format from one
   list and a DX7 and a DX8 program enumerate.
-- **Question 23: ZPixelFormats with a DX8 format list.** Whether the
-  runtime still asks for GUID_ZPixelFormats when the DX8 list has
-  ZSTENCIL entries is not known. It is settled when someone reads the
-  GetDriverInfo log of one DX7 and one DX8 program.
 - **Question 25: gamma caps.** Whether DirectDraw offers
   IDirectDrawGammaControl, and d3d8 forwards SetGammaRamp, without
   DDCAPS2_PRIMARYGAMMA / D3DCAPS2_FULLSCREENGAMMA is not known. It is
   settled when `gammatest` runs on the VBE path, where the caps are off,
   and someone reads its "skip" lines.
-- **Question 27: ContextCreate's interface numbers.** Observed are 0
-  (DX3), 1 (DX5), 3 (DX7), 4 (DX8), and 3 for Sega Bass Fishing, which
-  is recorded as a DX6 application that gets hardware T&L, while DX6
-  interfaces get none. It is settled when someone reads the
-  ContextCreate lines of `d3dtest legacy`'s L3 and L2 scenes.
 - **Question 28: DX9 applications on the DX8-level device.** Which
   tokens reach the driver for a d3d9 program's vs_1_1/ps_1_1, whether
   `dcl` tokens are stripped, and whether GETD3DCAPS9 is needed are not
@@ -813,27 +797,17 @@ and in `docs/ddi/runtime.md`.
   samples included, and whether Max Payne 2 renders through d3d8.dll or
   d3d9.dll is not recorded. It is settled when a d3d9 build of a
   d3d8test scene runs with the HAL's token log on.
-- **Question 30: legacy state translation.** Which TEXTUREMAPBLEND
-  values and DX5 filter and address states the runtime turns into stage
-  states itself is not known. It does MODULATE for Motorhead, and both
-  paths work. It is settled when someone reads the HAL's `legacy:` lines
-  of a `d3dtest legacy` run.
+- **Question 30: legacy state translation.** The TEXTUREMAPBLEND values
+  reach the HAL as the application sets them, and the HAL translates
+  them. Which values and which DX5 filter and address states the runtime
+  turns into stage states besides is not known. It does MODULATE for
+  Motorhead, and both paths work. It is settled when a `d3dtest legacy`
+  run logs the stage states each context gets from the runtime.
 - **Question 35: NVIDIA's fog interpolation.** Whether NVIDIA's Windows
   driver of the time interpolated fog z linearly on the screen or
   perspective-correctly under varying rhw is not known. W98NV50 does
   the latter. It is settled when a capture of a fog scene under NVIDIA's
   driver on a GeForce 8 is compared.
-- **Fixed-function declarations with vertex shaders offered.** The DX8
-  runtime refused SKIP and non-FVF types for fixed-function processing
-  in d3d8test's probe of 2026-11-07, before VertexShaderVersion was set.
-  Whether it still refuses them with vertex shaders offered is not run.
-  It is settled when the probe runs again and the answer is in
-  `docs/ddi/runtime.md` 6.
-- **DriverInit's repeats.** DriverInit runs once in a boot with many
-  windowed DirectDraw objects, and 32 times or more in one 3DMark2001 SE
-  run (`docs/ddi/runtime.md` 2). Whether a mode change or exclusive mode
-  brings the repeats is not known. It is settled when ddtest's
-  exclusive-mode and mode-change cases are counted against the log.
 - **The Win16-lock census of games.** Which entries a DX7 and a DX8 game
   send without the Win16 lock is not recorded, apart from 3DMark2001
   SE's. GetFlipStatus and DllMain are not counted. The run needs hands
@@ -928,9 +902,10 @@ and in `docs/ddi/runtime.md`.
   dither and slow spots stay unverified there and matter less, since
   the wrapper shows neither.
 - **DOS games on the games disk**: Duke Nukem 3D is measured, and Doom,
-  Doom II and Comanche 3 are played by hand (`docs/software.md`). It is
-  settled when the others are tried in a full-screen DOS box and
-  recorded in `docs/software.md`, or dropped.
+  Doom II, Comanche 3, Hexen and Wolfenstein 3D run on the test PC
+  (`docs/software.md`). It is settled when the others, F-22 Lightning II
+  among them, are tried in a full-screen DOS box and recorded in
+  `docs/software.md`, or dropped.
 
 ## Tools, tests and environment
 

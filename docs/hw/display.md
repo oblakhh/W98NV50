@@ -1096,6 +1096,9 @@ VBIOS do:
   them (the second Alt+Enter: "fatal exception 0D at C000:FFFF", the
   shutdown's mode set never returns, the VBE fallback's 4F02 answers
   014F, 2026-11-08): not a property of the card or of the driver.
+- **A PIF set to full screen works**: Doom II from such a PIF starts full
+  screen and quits through its own keys (the test PC, a GTS 250,
+  2026-12-05).
 - **On bare metal the round trip works without those aids** (the test
   PC, card A with VBIOS 62.92.89.00.07, 1024x768x32 centred on the
   capture device, 2026-11-15, five round trips): the text screen readable

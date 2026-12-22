@@ -54,8 +54,9 @@ static const Z16ROW z16_edge[Z16_EDGE_ROWS] = {
 /* the far plane: the buffer cleared to 1.0 (IDirect3DDevice3's Clear2,
  * IDirect3DDevice2 a quad 0.1 q in front of it with ZFUNC ALWAYS, which
  * the buffer stores as 1.0), then a painting pass at q2. No draw lies at
- * 1.0 itself: an XYZRHW draw at z 1.0 is not drawn
- * (docs/open-points.md) */
+ * 1.0 itself: while clipping is on, the runtime passes no XYZRHW draw at
+ * z 1.0 to the driver (hal32/design.md 14, "Depths outside [0, 1] and the
+ * far plane"). scene_farplane draws at 1.0 with it off */
 #define Z16_FAR_ROWS 7
 static const Z16ROW z16_far[Z16_FAR_ROWS] = {
     { Z16_Q, Z16_Q - 0.3, Z16_EQUAL, 0, 1 },
