@@ -975,7 +975,13 @@ whole chains into each S3TC format and `GL_RGBA8`, timed to `glFinish`.
 `gl/tests/scenes_texspeed.c` (2.6's `gl-gpu texspeed`) in the guest, info
 lines. `readspeed` (only when named): the read-back timing of
 `gl/tests/scenes_readspeed.c` (2.6's `gl-gpu readspeed`) in a 512 x 512
-window, info lines. `crash`: two children that kill themselves inside a
+window, info lines. `palspeed` (only when named): the palette-animation
+bound of `docs/plans/paletted.md` 6, 64 colour index textures of 256 x
+256 with 16 drawn a frame, the tables unchanged against the shared table
+and each drawn texture's own table changed every frame, twice, info lines
+and a check of the 4 ms. The ICD's line `context converted N colour index
+chains` at each context's end counts the conversions (16, 4816, 4816:
+none of the 48 textures not drawn). `crash`: two children that kill themselves inside a
 frame, the VxD's buffer objects and channels (`BO_STATS`) back to before.
 `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp).
 `aniso:forced`: the tab's anisotropy set to 16, the `aniso` group judged
@@ -993,7 +999,7 @@ for a run beside another 3D program (3.3).
 **Arguments.** none: every scene group, `pf`, `wgl`, `swap`, `share`,
 `copy`, `font`, `getproc`. A group or `group/name`. `msaa:N`, `pf`, `wgl`,
 `wgl:NAME`, `swap`, `share`, `copy`, `font`, `getproc`, `dxtspeed`,
-`texspeed`, `readspeed`, `crash`, `generic`, `aniso:forced`,
+`texspeed`, `readspeed`, `palspeed`, `crash`, `generic`, `aniso:forced`,
 `fsaa:forced`, `fsaa:N`, `taa:forced`, `scenes`. `bpp=N` first: the
 desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does).
 
@@ -1595,6 +1601,7 @@ unless the row says otherwise.
 | `d3dtest` | `zundef` | 3 checks (5 lines), 3 failures on a build without the clear | 0 | 2026-12-21 |
 | `d3dtest` | `pal` | 207 lines: DX7 and DX6 at 32 and 16 bpp, DX5 at 32 and 16 bpp without the managed scene | 0 | 2026-12-21 |
 | `d3dtest` | `palanim` | 1.72 and 1.65 ms more a frame with the palette changed every frame (bound 4 ms), 4800 levels converted in 300 frames, none of the 48 textures not drawn | 0 | 2026-12-21 |
+| `d3dtest` | `backfill` | 34 lines: colour fills, Lock writes and draws into a flip chain's back buffer at 32 and 16 bpp | 0 | 2026-12-21 |
 | `d3dtest` | `fsaa` | 37 lines | 0 | 2026-12-02 |
 | `d3dtest` | `entries`, `exitlive` | 8 checks, 2 checks | 0 | 2026-11-17 |
 | `d3d8test` | none | 406 lines | 0 | 2026-12-21 |
@@ -1614,6 +1621,7 @@ unless the row says otherwise.
 | `gltest` | none, `bpp=16` | 7790 and 7788 checks with the paletted groups (the reference VM, the 8800 GT) | 0 | 2026-12-21 |
 | `gltest` | none, with `PalTextures` = 0 | 7541 checks, 7502 before `deftex` (the test PC with the GTS 250, 2026-12-15) | 0 | 2026-12-21 |
 | `gltest` | `paltex shpal getproc`, the same at `bpp=16` | 278 and 279 checks | 0 | 2026-12-21 |
+| `gltest` | `palspeed` | 22 checks: 2.02 and 2.11 ms more a frame with the shared table changed every frame, 1.94 and 2.07 ms with each texture's own (bound 4 ms), 4816 chains converted in 301 frames, none of the 48 textures not drawn | 0 | 2026-12-21 |
 | `gltest` | `bpp=16` | 7486 checks | 0 | 2026-12-02 |
 | `gltest` | `fsaa:forced` | 21166 checks | 0 | 2026-12-08 |
 | `gltest` | `msaa:4` | 7058 checks | 0 | 2026-12-08 |

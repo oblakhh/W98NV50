@@ -339,9 +339,21 @@ keys, alpha palettes.
   looks the same but for up to 24 levels a channel on 8887 pixels at
   the banner's and the text's edges (captures with `PalTextures` 1 and
   0, the VM, the 8800 GT, 2026-12-21).
-- **Input**: after the title, QEMU's `sendkey` arrows and the keys its
-  `ff8input.cfg` names (Select is D) did not move the menu's cursor, so
-  no field or battle scene was reached in the VM.
+- **Input**: the title menu takes keys only through rcinput's VxD path
+  (`rcremote keydown --vxd up`, held 0.3 s, then `keyup`), and that
+  moves its cursor once. After it neither the Select key its
+  `ff8input.cfg` names (D) nor F, S, C, Space, Enter or the arrows
+  change the menu, so no field or battle scene is reached in the VM
+  (2026-12-21).
+
+### Forsaken demo
+
+Acclaim, 1998 (`ForsakenHW.exe`, started by its launcher's "Generic 3d
+Accelerator"). **Needs**: DX5 fixed function (ContextCreate interface
+0, the pre-DX7 states of `legacy.c`), colour keys. It takes no P8
+textures when the HAL lists them: the intro, the menus and the Volcano
+level send no palette token (the VM, the 8800 GT, 2026-12-21). The
+demo ships as a 7-Zip archive and is unpacked inside the guest.
 
 ### Grand Theft Auto III
 
@@ -398,6 +410,52 @@ on it holds its vsync limit: 59.9 frames a second in every ten-second
 stretch of a session's log, with the HAL's line "Lock of a 1024x768
 render target ... through a copy in system memory (3072 KB)" (a
 GeForce GTS 250, 2026-12-18).
+
+### Homeworld (the downloadable demo, DLD_05.1)
+
+Relic, 1999. It starts on its own software renderer at 640x480x16. Its
+Options, Video page offers "(GL) Default OpenGL" and "(D3D) Primary
+Display", and its menus take the mouse only through rcinput's VxD path
+(`rcremote rmove --vxd` in small steps, then `down --vxd` and
+`up --vxd`). **Needs** with OpenGL: GL 1.1, format 3 (R5G6B5, depth 16)
+at 800x600x16.
+
+- **Paletted textures**: its code names `GL_EXT_paletted_texture`,
+  `GL_EXT_shared_texture_palette` and `glColorTableEXT`, and `/nopal`
+  turns them off. With the ICD it makes no colour index texture: the
+  context ends with no conversion count, and the training mission's
+  first frame looks the same with `PalTextures` 1 and 0 (the VM, the
+  8800 GT, 2026-12-21).
+- **GL errors** (the game's, not looked into): one `glTexImage2D`
+  `GL_INVALID_ENUM`, one `glTexEnvi(GL_TEXTURE_ENV, 0)` and one
+  `glPopMatrix` `GL_STACK_UNDERFLOW` on the projection matrix. The
+  pictures show no fault.
+
+### Incoming demo
+
+Rage, 1998, from the self-extracting `INCOMING.EXE`. **Needs**: DX5
+fixed function (ContextCreate interface 1), colour keys. Its menus take
+keys only through rcinput's VxD path.
+
+- **Paletted textures**: with P8 listed it makes its 128x64 textures P8
+  with palettes of flags 0x381 and keys index 0, whose colour one other
+  entry shares. Without P8 the same textures are R5G6B5. The main menu
+  looks alike both ways. The scene behind it moves, so the two captures
+  differ there (the VM, the 8800 GT, 2026-12-21).
+
+### Kingpin: Life of Crime demo
+
+Xatrix, 1999, the Quake 2 engine with its own `ref_gl.dll`. **Needs**:
+as [Quake 2](#quake-2).
+
+- **Paletted textures** follow its `gl_ext_palettedtexture`, which is 0
+  in the demo. With `+set gl_ext_palettedtexture 1` it logs "using
+  GL_EXT_shared_texture_palette" and the context converts 51 to 56
+  colour index chains (1058 to 1282 K texels). The first level's
+  opening scene then shows the coarser colours of its 8-bit palette on
+  the walls and the crates, as the game intends. With 0 it logs
+  "ignoring GL_EXT_shared_texture_palette" and draws its textures in
+  true colour (`+map sr1` captures, the VM, the 8800 GT, 2026-12-21).
 
 ### Max Payne (v1.05)
 
@@ -832,6 +890,16 @@ level with everything drawn at 58 to 60 fps (the VM and the test PC,
   redraws it. The machine test says "Unable to load level 4" (a level
   the demo lacks).
 
+### System Shock 2 demo
+
+Irrational and Looking Glass, 1999 (`shock2.exe`, "System Shock 2
+Final 1.07"), installed to `C:\Sshock2 Demo`. Its installer offers the
+Intel codec, which is declined. **Needs**: as the Thief demo
+(ContextCreate interface 2). Its menus take the mouse through
+rcinput's VxD path. It takes no P8 textures when the HAL lists them:
+the menus, the intro movie and the training level's start send no
+palette token (the VM, the 8800 GT, 2026-12-21).
+
 ### Thief: The Dark Project demo
 
 Looking Glass, the build of 1998-11-27. **Needs**: DX6 fixed function (IDirect3DDevice3,
@@ -842,6 +910,15 @@ the briefing and the loadout lead to Lord Bafford's Manor in the VM
 names no fog setting, and its two missions carry no fog chunk. It is no
 table fog test. It takes no P8 textures when the HAL lists them: the
 training mission sends no palette token (the VM, the 8800 GT,
+2026-12-21).
+
+### Thief II: The Metal Age demo
+
+Looking Glass, 2000, installed to `C:\Program Files\thf2demo`.
+**Needs**: as the Thief demo (ContextCreate interface 2). Its menus
+take the mouse through rcinput's VxD path (`click --vxd`). It takes no
+P8 textures when the HAL lists them: its menus and the first mission,
+"The Unwelcome Guest", send no palette token (the VM, the 8800 GT,
 2026-12-21).
 
 ### Unreal Special Edition demo
@@ -1275,7 +1352,10 @@ Both run at every GL level to 1.4.0 with no stub called and no GL error
 
 - **GLQuake 0.97** with the Quake shareware 1.06 data sets 640x480x16
   and gets format 1 (R5G6B5, depth 24, stencil 8). It asks for
-  `glColorTableEXT` (NULL with `PalTextures` = 0, `gl/design.md` 8). `timedemo demo1`: 946
+  `glColorTableEXT` (NULL with `PalTextures` = 0, `gl/design.md` 8),
+  but makes no colour index texture with the ICD: its demo loop ends
+  with no conversion count with `PalTextures` 1 (the VM, the 8800 GT,
+  2026-12-21). `timedemo demo1`: 946
   to 951 fps after `scr_conspeed 99999`. It sets no swap interval, so at
   the driver's vsync "application" it runs at 59.5 fps. Its setup copies
   3dfx's MiniGL `opengl32.dll` beside `glquake.exe`, which would replace
@@ -1615,8 +1695,9 @@ A string of 1024 bytes or more is not logged and would pass, but Quake
 III 1.11 keeps only 1023. 15 bytes are left, and
 `GL_IBM_texture_mirrored_repeat` (31 with its space, asked for by no
 program here) stays in `caps.c`'s `pending[]`. Unless `PalTextures` is 0
-the two paletted names (54 bytes) take the place of `GL_NV_blend_square`
-and the SGIX pair (`gl/design.md` 7).
+the two paletted names (54 bytes) take the place of `GL_NV_blend_square`,
+`GL_ARB_window_pos` and `GL_SGIS_texture_lod`, which no program here
+asks for (`gl/design.md` 7).
 
 ### S3TC in the OpenGL programs
 

@@ -65,7 +65,7 @@ static u32 tsc_lod(void)                /* min in bits 0-11, max in 12-23 of wor
 static void unreported(void)
 {
     GLfloat f = 5.0f;
-    if (strstr((const char *)G(GetString)(GL_EXTENSIONS), "GL_SGIS_texture_lod")) return;
+    if (gl_caps_has_ext("GL_SGIS_texture_lod")) return;     /* in force, named or not (caps.c GL_EXT_SW_GIVE) */
     G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3); CHECK(err() == GL_INVALID_ENUM);
     G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 1); CHECK(err() == GL_INVALID_ENUM);
     G(TexParameterf)(GL_TEXTURE_2D, GL_TEXTURE_MIN_LOD, 1.0f); CHECK(err() == GL_INVALID_ENUM);

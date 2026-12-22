@@ -333,7 +333,7 @@ static const struct gl_ext exts[] = {
      * complete under a maximum level, the level sampled from a base
      * level, the clamps, the state (texlod;
      * G18: card B, the VM at 32 and 16 bpp) */
-    { "GL_SGIS_texture_lod", "texlod", NULL, X_GL, 0 },
+    { "GL_SGIS_texture_lod", "texlod", NULL, X_GL, GL_EXT_SW_GIVE },
     /* GL_CLAMP_TO_EDGE as a wrap mode: the edge texels on s, on t and on
      * both under NEAREST and LINEAR, whatever GL_CLAMP is taken as (edge;
      * G18: card B, the VM at 32 and 16 bpp) */
@@ -448,7 +448,7 @@ static const struct gl_ext exts[] = {
     /* the sixteen glWindowPos*ARB: the depth range, the colours with
      * lighting on, the coordinates without generation or matrix, the
      * distance, bitmaps, pixels, selection, lists (wpos; WP1; V14) */
-    { "GL_ARB_window_pos", "wpos", NULL, X_GL, 0 },
+    { "GL_ARB_window_pos", "wpos", NULL, X_GL, GL_EXT_SW_GIVE },
     /* glMultiDrawArraysEXT and glMultiDrawElementsEXT: each index type,
      * zero counts, locked arrays, lists, the errors (mdraw; WP1; V14) */
     { "GL_EXT_multi_draw_arrays", "mdraw", NULL, X_GL, 0 },
@@ -487,8 +487,8 @@ static const struct gl_ext exts[] = {
     { "GL_ARB_shadow", "shadow/compare", NULL, X_GL, 0 },
     /* the same formats and compare under the SGIX names (shadow/sgix;
      * WP7; V14) */
-    { "GL_SGIX_depth_texture", "shadow/sgix", NULL, X_GL, GL_EXT_SW_GIVE },
-    { "GL_SGIX_shadow", "shadow/sgix", NULL, X_GL, GL_EXT_SW_GIVE },
+    { "GL_SGIX_depth_texture", "shadow/sgix", NULL, X_GL, 0 },
+    { "GL_SGIX_shadow", "shadow/sgix", NULL, X_GL, 0 },
     /* 8-bit paletted textures (docs/plans/paletted.md S7, S10; pal.c), in
      * force only while PalTextures is on: the colour index formats, the
      * texture's colour table, glColorTableEXT, glColorSubTableEXT (P's

@@ -91,7 +91,7 @@ static void unreported(u32 opts)
     x = (const char *)G(GetString)(GL_EXTENSIONS);
     CHECK(!strstr(x, "GL_EXT_paletted_texture") && !strstr(x, "GL_EXT_shared_texture_palette"));
     /* the names that give way to them are named (caps.c GL_EXT_SW_GIVE) */
-    CHECK(strstr(x, "GL_NV_blend_square ") && strstr(x, "GL_SGIX_depth_texture ") && strstr(x, "GL_SGIX_shadow "));
+    CHECK(strstr(x, "GL_NV_blend_square ") && strstr(x, "GL_ARB_window_pos ") && strstr(x, "GL_SGIS_texture_lod "));
     CHECK(!gl_drv_get_proc("glColorTableEXT") && !gl_drv_get_proc("glColorSubTableEXT") &&
           !gl_drv_get_proc("glGetColorTableEXT") && !gl_drv_get_proc("glGetColorTableParameterivEXT") &&
           !gl_drv_get_proc("glGetColorTableParameterfvEXT"));
@@ -135,9 +135,10 @@ static void offered(void)
     printf("test_gl_pal: GL_EXTENSIONS %u bytes with PalTextures on\n", (unsigned)strlen(x));
     /* reported (caps.c exts[]): both named, and three names give way to them with their features in force */
     if (strstr(x, "GL_EXT_paletted_texture ")) {
-        CHECK(!strstr(x, "GL_NV_blend_square") && !strstr(x, "GL_SGIX_depth_texture") && !strstr(x, "GL_SGIX_shadow"));
-        CHECK(gl_caps_has_ext("GL_NV_blend_square") && gl_caps_has_ext("GL_SGIX_depth_texture") &&
-              gl_caps_has_ext("GL_SGIX_shadow"));
+        CHECK(!strstr(x, "GL_NV_blend_square") && !strstr(x, "GL_ARB_window_pos") && !strstr(x, "GL_SGIS_texture_lod"));
+        CHECK(strstr(x, "GL_SGIX_depth_texture ") && strstr(x, "GL_SGIX_shadow"));
+        CHECK(gl_caps_has_ext("GL_NV_blend_square") && gl_caps_has_ext("GL_ARB_window_pos") &&
+              gl_caps_has_ext("GL_SGIS_texture_lod"));
     }
     CHECK(!strstr(x, "GL_EXT_shared_texture_palette ") || strstr(x, "GL_EXT_paletted_texture "));
     G(Enable)(GL_SHARED_TEXTURE_PALETTE_EXT);

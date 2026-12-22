@@ -14,7 +14,7 @@ pass (CLAUDE.md rule 1).
 Games of 1997 to 2000 ship their art as 8-bit indices. With no paletted
 format they take their 16-bit path, some with a visible loss (banding,
 wrong pictures in Final Fantasy VIII and Driver by their players'
-reports, `docs/roadmap.md` 4). Palette animation (water, fire, lights)
+reports). Palette animation (water, fire, lights)
 works only with a palette the card applies, or it costs the game a
 re-upload of every texture it animates.
 
@@ -902,12 +902,42 @@ The games (section 9), in the VM with `PalTextures` 1 and 0
   A4R4G4B4 and R5G6B5 textures and differs by up to 24 levels a channel
   at the banner's and text's edges.
 - **Driver demo** takes P8 for its city textures (A1R5G5B5 with 0). A
-  black band in some frames comes with 0 too (`docs/open-points.md`).
+  black band in some frames comes with 0 too. It is not P8's: the game
+  colour-fills its back buffer every frame under `DDFLIP_NOVSYNC`, and
+  the fill landed in memory still on screen. Fills onto a back buffer
+  now go into its shadow (`d3dtest backfill`), and the attract chase
+  shows no band. The intro's Lock every frame still does
+  (`docs/open-points.md` "DirectDraw and Direct3D").
 - **Thief demo** (the regression check) runs its menu and the training
   mission as before and takes no P8.
 
-Not done: the other games of section 9 (`docs/open-points.md`
-"Applications") and `gltest palspeed` (`docs/open-points.md` "OpenGL").
+The other games of section 9, in the VM with `PalTextures` 1 and, where
+a game takes the path, 0 (`docs/software.md`, 2026-12-21):
+
+- **Incoming** takes P8 for its 128x64 textures (DX5 interface,
+  palettes of flags 0x381, a colour key at index 0), R5G6B5 with 0. Its
+  menu looks alike both ways.
+- **Kingpin** takes `GL_EXT_shared_texture_palette` with its
+  `gl_ext_palettedtexture 1` (51 to 56 index chains converted), and its
+  first level shows its own 8-bit palette's colours.
+- **Thief II, System Shock 2 and Forsaken** send no palette token.
+  **Homeworld** with its OpenGL renderer and **GLQuake 0.97** make no
+  index texture with the ICD (no conversion count).
+- **Final Fantasy VIII**'s field and battle scenes are not reached: the
+  VM's keys select nothing in its title menu (`docs/open-points.md`
+  "Applications").
+
+`gltest palspeed` (section 6's bound for OpenGL), two runs back to back
+on the build with the shadow fill:
+
+| Run | Unchanged | Shared table changed | Each texture's table changed |
+| --- | --- | --- | --- |
+| 1 | 0.279 ms a frame | 2.299 ms (2.020 more) | 2.222 ms (1.943 more) |
+| 2 | 0.129 ms | 2.234 ms (2.105 more) | 2.199 ms (2.070 more) |
+
+Each changed way converted 4816 chains (16 textures in each of 301
+frames), the unchanged one 16, so the 48 textures not drawn converted 0
+times. 22 checks, 0 failures.
 
 ### S2: the converter
 
@@ -971,6 +1001,12 @@ Projects' shadow-map demo asks for it and takes its 8-bit path while
 the switch is on. The owner may choose other names before the default
 turns to 1.
 
+The names chosen since: `GL_NV_blend_square`, `GL_ARB_window_pos` and
+`GL_SGIS_texture_lod` give way instead (57 bytes, the string 981), the
+SGIX pair stays named. No game or engine of 1996 to 2004 whose code
+could be read asks for one of the three, and each is a core feature
+(`gl/design.md` 7).
+
 Checks, the 8800 GT, 2026-12-21:
 
 - `make test` ("all tests passed", `test_gl_pal` 61 checks), `make
@@ -992,5 +1028,4 @@ Checks, the 8800 GT, 2026-12-21:
   13.0 % lower with 1, came from two caps lookups at every draw of an
   index texture (`gl_pal_of`), since removed.
 
-Not done here: `gltest palspeed` and section 6's palette-animation
-bound for OpenGL, and S11.
+Not done here: S11. `gltest palspeed` is in "S3 to S6" above.

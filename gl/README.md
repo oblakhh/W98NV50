@@ -134,8 +134,8 @@ generators. How it is built and why is `design.md`. The shell is
   in `pending[]`: with it `GL_EXTENSIONS` would be 1015 bytes, over the
   999 bytes Unreal Tournament 436 and Deus Ex start with (`design.md` 7).
   The paletted rows are in force unless the switch `PalTextures` is 0
-  (`design.md` 8), and while they are named, `GL_NV_blend_square` and
-  the SGIX pair leave the string (`design.md` 7).
+  (`design.md` 8), and while they are named, `GL_NV_blend_square`,
+  `GL_ARB_window_pos` and `GL_SGIS_texture_lod` leave the string (`design.md` 7).
 
   The pixel formats are rows with their tests as well (`design.md` 9).
 

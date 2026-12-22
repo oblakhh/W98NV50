@@ -921,7 +921,11 @@ up:
   rows into the vertex ring and the 2D engine copies them in
   (`gl_tex_put_rows`). A table that changes while nothing samples the
   texture costs nothing, and a shared table changed every frame
-  converts each texture drawn after the change once. A sub-image of a
+  converts each texture drawn after the change once: `gltest palspeed`,
+  16 of 64 textures of 256x256 drawn a frame, 300 frames, converts 4816
+  chains (none of the 48 not drawn) and adds 1.9 to 2.1 ms a frame with
+  the shared table or the textures' own tables changed every frame (the
+  VM, the 8800 GT, 2026-12-21). A sub-image of a
   chain that is current converts its rectangle at once. The context's
   log line at its end counts the conversions at draws.
 - *Not offered*: `glCopyTexImage` into an index format
@@ -1523,12 +1527,16 @@ coverage of the sharpened alpha, the test replaced`).
   with its space) stays pending. The two paletted textures' names (54
   bytes, `PalTextures`, section 8) take the place of three that give
   way while either is named (`GL_EXT_SW_GIVE` in `caps.c`):
-  `GL_NV_blend_square`, `GL_SGIX_depth_texture` and `GL_SGIX_shadow`
-  (56 bytes, the SGIX pair named in `caps.c` as the next to give way).
-  Their features stay in force under GL 1.4's and the ARB names. A
-  program that asks for the SGIX names alone takes its other path: Paul's
-  Projects' shadow-map demo (`docs/software.md` "The GL 1.4 tech demos")
-  its 8-bit one. `GL_ARB_texture_compression`'s
+  `GL_NV_blend_square`, `GL_ARB_window_pos` and `GL_SGIS_texture_lod`
+  (57 bytes, the string then 981). These are the three names no game or
+  engine of 1996 to 2004 whose code could be read looks for, and each
+  is a core feature (GL 1.4, 1.4 and 1.2), so their features stay in
+  force and a program that reads `GL_VERSION` uses them. The next to
+  give way would be `GL_ARB_texture_mirrored_repeat`,
+  `GL_EXT_blend_func_separate` and `GL_EXT_draw_range_elements`. The
+  SGIX pair stays named, because Paul's Projects' shadow-map demo
+  (`docs/software.md` "The GL 1.4 tech demos") takes its 24-bit path
+  only with it. `GL_ARB_texture_compression`'s
   seven `ARB` entry names derive from the core compressed commands and
   are handed out by that row.
 
