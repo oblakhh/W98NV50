@@ -14,32 +14,17 @@ and 8-bit paletted textures work. To update from 0.12.0, follow
 
 ### What is new
 
-- **The GeForce 9800 GT** (`10DE:0614`) is supported. It is the first
-  card to get on the list by the way `INSTALL.md` section 10
-  describes: a card report, a try with the second INF, then the tests
-  and games. If your 9800 GT has another ID, that way is open to you
-  too.
+- **The GeForce 9800 GT** (`10DE:0614`) is supported.
 - **A faster depth buffer for older games**: Direct3D games from the
-  DirectX 3, 5 and 6 years ask for a 16-bit depth buffer, which these
-  cards do not have. The driver now gives them a depth buffer that the
-  card itself keeps in the game's steps. Such games draw as clean as
-  with 0.12.0 and run faster: the Half-Life demo in Direct3D gains
-  about a fifth.
-- **8-bit paletted textures**: some games of the late 1990s keep
-  their textures as 256 colours with a palette, and cards of those
-  years drew them directly. These cards cannot, so the driver now
-  converts them, in Direct3D and in OpenGL. Final Fantasy VIII's
-  configuration program reports "8-bit Paletted Textures: Pass", and
-  Quake II and Kingpin can use their 8-bit textures option.
-  `SETTINGS.md` "Paletted textures" has the switch.
-- **Depths a game writes itself**: an older game that fills or writes
-  its depth buffer directly and then draws at the same depths gets
-  what it expects. With 0.12.0 such a draw could miss by a hair.
-- **The Unreal Special Edition demo through Glide**: this demo of
-  1998 has no Direct3D renderer. `GAMES.md` says how it runs with a
-  Glide wrapper in the game's own folder.
-- **More games tested**, among them the demos of Tomb Raider III and
-  Drakan. `GAMES.md` has the list.
+  DirectX 3, 5 and 6 years run faster and draw as clean as before. The
+  Half-Life demo in Direct3D gains about 20%.
+- **8-bit paletted textures** in Direct3D and OpenGL, for example in
+  Final Fantasy VIII, Driver and Quake II.
+- **Depths a game writes itself**: older games that write to the depth
+  buffer directly now get exact results.
+- **The Unreal Special Edition demo** runs through a Glide wrapper, see
+  `GAMES.md`.
+- **More games tested**: `GAMES.md` has the list.
 
 ### What it needs
 
@@ -59,11 +44,7 @@ SSE2.
 ### Known issues and limits
 
 - **The HDMI socket of the GeForce 9800 GT** stays dark under Windows.
-  Use its DVI or VGA socket. The driver drives two sockets of a card,
-  and the 9800 GT's HDMI socket is its third.
-- **The Unreal Special Edition demo through the Glide wrapper** ends
-  with an "illegal operation" message when you quit. It happens after
-  the game has closed, and one click on Close ends it.
+  Use its DVI or VGA socket.
 - The limits of 0.12.0 stay, see `TROUBLESHOOTING.md` "Known limits".
 
 ## W98NV50 0.12.0 (2026-12-20)

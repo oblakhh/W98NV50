@@ -518,7 +518,7 @@ without Windows 98 support), two-GPU boards until one GPU works.
   showed both refusals in the reference VM, the VBE desktop and
   Windows' VGA driver ([../testing.md](../testing.md) 2.3). A kit built
   with the 8800 GT marked not confirmed installed from `TRY\` and ran
-  `D3DTEST` with 0 failures ([../testing.md](../testing.md) 8.3). The
+  `D3DTEST` with 0 failures. The
   normal build after it: `d3dtest`, `d3d8test` and `gltest` with 0
   failures, the log naming "a confirmed card", `make hw-test` passes
   (2026-12-14).

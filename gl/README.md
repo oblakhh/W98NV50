@@ -397,8 +397,8 @@ compute from GL's rules.
 ### The scene groups
 
 How the scenes are run on the card, their configurations and their
-output are in `docs/testing.md` 2.6, the runs on record in
-`docs/testing.md` 8. The groups and what each scene judges:
+output are in `docs/testing.md` 2.6, the count of a good run in
+`docs/testing.md` 8.1. The groups and what each scene judges:
 
 - `core12` (1.2.1 2.8, 3.3, 3.4, 6.1.11, table 6.25): `range-max` (one
   `glDrawRangeElements` of exactly `GL_MAX_ELEMENTS_VERTICES` vertices
@@ -460,8 +460,7 @@ output are in `docs/testing.md` 2.6, the runs on record in
   texels, or modulated under GL_SINGLE_COLOR), no secondary colour
   without lighting, both faces' secondary colours and a back face's term
   alone, fog after the clamped sum, GL_FLAT's provoking vertex for both
-  colours, the raster colour and feedback's primary colours (its counts:
-  `docs/testing.md` 8.1).
+  colours, the raster colour and feedback's primary colours.
 - `core13` (GL 1.3): `names` (the 34 core multitexture entries: the
   selectors and their queries, every `glMultiTexCoord` form on both
   units, two units drawn and from a list), `transpose` (the three
@@ -515,8 +514,7 @@ output are in `docs/testing.md` 2.6, the runs on record in
   `npot-chain`, `s3tc`, `footprint`, `depth`, `proxy`, `flag-off`,
   `attrib`, `list`: every level against the box mean of the level
   before, within one step, `footprint`'s base levels of 16384 texels or
-  more, which gl/ makes again over a sub-image's footprint only, the
-  group's count: `docs/testing.md` 8.1), `depthtex` (`state`, `sample`, `upload`, `copy`, `copysub`,
+  more, which gl/ makes again over a sub-image's footprint only), `depthtex` (`state`, `sample`, `upload`, `copy`, `copysub`,
   `1d`, `mipmap`, `level`, `proxy`, `getteximage`, `errors`, `attrib`,
   `list`) and `shadow` (`state`, `compare`, `linear`, `projected`,
   `clamp-r`, `border`, `non-depth`, `unit1`, `fsaa`, `sgix`), judged
@@ -664,8 +662,7 @@ output are in `docs/testing.md` 2.6, the runs on record in
   (`glDrawArrays`, `glDrawElements`, `glArrayElement` compiled by
   element), `redefine`, `delete` (and `glGenLists`' names), `in-begin`
   (`glCallList(s)` between `glBegin` and `glEnd`), `errors` (the list
-  commands' errors and the commands given while compiling, its count on
-  Mesa: `docs/testing.md` 8.1). `compat/unit-numbers` (not GL: Quake III's
+  commands' errors and the commands given while compiling). `compat/unit-numbers` (not GL: Quake III's
   `r_primitives 3` strip with unit numbers 0 and 1 as
   `glMultiTexCoord2fARB` targets draws as with the enums, 2 stays
   GL_INVALID_ENUM).

@@ -53,7 +53,7 @@ The choice is yours.
 - **Picture quality**: antialiasing (FSAA) up to 8x, transparency
   antialiasing for leaves and fences, anisotropic filtering up to 16x.
 - **Compatibility** with early 3D engines: 16-bit render paths, table
-  fog and the oldest Direct3D interfaces.
+  fog, 8-bit paletted textures and the oldest Direct3D interfaces.
 - **Two screens**: the same picture on the second port, digital or
   analog, and GPU scaling for flat panels.
 - **Control**: vsync options, a frame limiter and the fan speed, on the
@@ -73,8 +73,7 @@ the clocks is delicate and poorly documented, so we stay with what
 is more than enough and enjoy a quiet, cool system. Switch to
 Windows XP when you want the card at full blast.
 
-Not there yet, but possible in the future: a third socket on one card
-(the HDMI socket of the GeForce 9800 GT stays dark, use DVI or VGA),
+Not there yet, but possible in the future: HDMI output,
 suspend and standby, video overlays, TV output.
 
 ## Requirements

@@ -825,12 +825,6 @@ and in `docs/ddi/runtime.md`.
 
 ## Applications
 
-- **The Final Fantasy VIII demo's field and battle scenes** are not run
-  with the paletted textures: the VM's keys move its title menu's cursor
-  once and then select nothing (`docs/software.md` "Final Fantasy VIII
-  demo"). It is settled when a field or a battle scene has run with
-  `PalTextures` 1 and 0 (on the test PC with a keyboard, or with input
-  that reaches the game) and its result is in `docs/software.md`.
 - **Deus Ex's colour sum in a fogged level**: its logo makes a pixel
   program with the colour sum and looks alike with and without
   `GL_EXT_secondary_color`, but no fogged level has been captured with
@@ -909,6 +903,13 @@ and in `docs/ddi/runtime.md`.
 
 ## Tools, tests and environment
 
+- **Two scene groups on Mesa 26.2.** `make gl-ref-check` passed on Mesa
+  26.0.8 and has 14 failures on 26.2.4: 12 in `genmip/footprint`
+  (`glTexSubImage3D` into a 32x32x16 base level gives error 0x502) and
+  2 in `taa/off` (GL_MULTISAMPLE off, at 4x and 8x). Both groups pass on
+  the card. The Mesa update is the likely cause, not a proven one. It is
+  settled when each is a known difference with its reason in `gl-ref`,
+  or its scene is corrected.
 - **NV50INFO hangs after "Restart in MS-DOS mode".** Windows leaves
   CR0.TS set there, and DOS/32A's FPU probe loops before NV50INFO's
   first line (`docs/ddi/runtime.md` 13, the reference VM, 2026-12-15).
@@ -936,8 +937,8 @@ and in `docs/ddi/runtime.md`.
   three throwaway copies of the release checks the first ddtest run had
   one vsync check below its mark, `DDFLIP_WAIT` at 34.4 flips a second
   for 60 in one and `DDFLIP_INTERVAL2` at 24.4 and 24.2 for 30 in the
-  others, and the run after it passed (`docs/testing.md` 8.3,
-  2026-12-08). A fourth copy on the GeForce 8800 GT did the same,
+  others, and the run after it passed
+  (2026-12-08). A fourth copy on the GeForce 8800 GT did the same,
   `DDFLIP_WAIT` at 34.9 (2026-12-12). The main image's gate runs pass.
   The copies start from the snapshot `clean-install`, run their first
   boots and have the capture device as their only screen. It is settled

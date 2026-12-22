@@ -105,18 +105,10 @@ as they are.
 
 ### Paletted textures
 
-Some older games draw with 8-bit paletted textures: each texel is a
-number that picks one of 256 colours, and a game can change the
-colours of many textures at once by changing the palette. The card
-has no such textures, so the driver turns them into full-colour ones
-whenever a texture or its palette changes. This is on by default, in
-Direct3D and in OpenGL, and the tab has no control for it.
-
-To turn it off, for instance to compare a game's picture, add the
-DWORD value `PalTextures` = 0 with Regedit (see "Where the settings
-are kept") and restart Windows. A game then takes the textures it
-takes on cards without paletted textures. Delete the value to turn
-it on again.
+Some games of the late 1990s use textures of 256 colours with a
+palette. The driver converts them for the card. To turn this off, add
+the DWORD value `PalTextures` = 0 with Regedit (see
+"Where the settings are kept") and restart Windows.
 
 ### Primary screen
 

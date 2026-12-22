@@ -425,7 +425,7 @@ cost the early depth test and per-sample depth, and a value written
 through the Z lock missed the grid. The plan `docs/plans/z24.md`
 then probed the card's 24-bit depth kinds of the untyped heap, built
 the scaled 24-bit buffer behind the registry switch `Z16Mode` beside the
-rounding, and compared the two in Uplink (`docs/testing.md` 8.4). The
+rounding, and compared the two in Uplink (`docs/plans/z24.md` section 5). The
 24-bit buffer met every exit criterion: no more failed lightmap pixels,
 the same hidden gate, `timerefresh` about 20 % higher, the lock and
 depth fill scenes passed. It became the one design (design.md 14, "The

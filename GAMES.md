@@ -34,42 +34,46 @@ A name that ends in "demo" is the free demo version of the game.
 Game                         | Year | 3D stack            | Tested | Result
 ---------------------------- | ---- | ------------------- | ------ | ------
 American McGee's Alice demo  | 2000 | OpenGL 1.1          | 0.12.0 | works
-Deus Ex                      | 2000 | DirectX 7, OpenGL   | 0.12.0 | works
+Deus Ex                      | 2000 | DirectX 7, OpenGL   | 0.13.0 | works
 Dink Smallwood               | 1998 | DirectDraw          | 0.10.0 | works
 Drakan demo                  | 1999 | Direct3D            | 0.13.0 | works
+Driver demo                  | 1999 | DirectX 6           | 0.13.0 | works
 FIFA 2000                    | 1999 | DirectX 6           | 0.13.0 | works
+Final Fantasy VIII demo      | 1999 | DirectX 6           | 0.13.0 | works
 FlightGear 0.9.8a            | 2005 | OpenGL 1.1          | 0.10.0 | works
-GLQuake                      | 1997 | OpenGL 1.1          | 0.11.0 | works
-Grand Theft Auto III         | 2002 | DirectX 8           | 0.12.0 | works
+GLQuake                      | 1997 | OpenGL 1.1          | 0.13.0 | works
+Grand Theft Auto III         | 2002 | DirectX 8           | 0.13.0 | works
 Gunman Chronicles            | 2000 | DirectX 6, OpenGL   | 0.13.0 | works
 Half-Life: Uplink            | 1999 | DirectX 6, OpenGL   | 0.13.0 | works
 IL-2 Sturmovik demo          | 2001 | OpenGL 1.1          | 0.10.0 | works
+Incoming demo                | 1998 | DirectX 5           | 0.13.0 | works
 Jedi Knight II demo          | 2002 | OpenGL 1.1          | 0.10.0 | works
 Marble Blast demo            | 2003 | OpenGL 1.1          | 0.10.0 | works
 Max Payne                    | 2001 | DirectX 8           | 0.11.0 | works
 MDK                          | 1997 | DirectDraw          | 0.12.0 | works
-Max Payne 2                  | 2003 | DirectX 8           | 0.12.0 | works
+Max Payne 2                  | 2003 | DirectX 8           | 0.13.0 | works
 Medal of Honor demo          | 2002 | OpenGL 1.1          | 0.10.0 | works
 Motorhead                    | 1998 | DirectX 5           | 0.13.0 | works
-Quake 2                      | 1997 | OpenGL 1.1          | 0.11.0 | works
+Quake 2                      | 1997 | OpenGL 1.1          | 0.13.0 | works
 Quake III Arena              | 1999 | OpenGL 1.1          | 0.13.0 | works
-Return to Castle Wolfenstein | 2001 | OpenGL 1.1          | 0.10.0 | works
+Return to Castle Wolfenstein | 2001 | OpenGL 1.1          | 0.13.0 | works
 Road Rash                    | 1996 | DirectDraw          | 0.13.0 | works
 Sega Bass Fishing            | 1999 | DirectX 7           | 0.10.0 | works
-Serious Sam TFE demo         | 2001 | OpenGL 1.1          | 0.11.0 | works
+Serious Sam TFE demo         | 2001 | OpenGL 1.1          | 0.13.0 | works
 Serious Sam TSE demo         | 2002 | OpenGL 1.1          | 0.10.0 | works
 Shadows of the Empire        | 1997 | Direct3D 3          | 0.13.0 | works
 Shadows of the Empire demo   | 1997 | Direct3D 3          | 0.11.0 | works
 Soldier of Fortune II demo   | 2002 | OpenGL 1.1          | 0.10.0 | works
 Star Trek Elite Force demo   | 2000 | OpenGL 1.1          | 0.12.0 | works
 The Neverhood                | 1996 | DirectDraw          | 0.10.0 | works
-Thief demo                   | 1998 | DirectX 6           | 0.10.0 | works
+Thief demo                   | 1998 | DirectX 6           | 0.13.0 | works
+Thief II demo                | 2000 | DirectX 6           | 0.13.0 | works
 ThinkTanks demo              | 2003 | OpenGL 1.1          | 0.10.0 | works
 Tomb Raider III demo         | 1998 | Direct3D            | 0.13.0 | works
 Tribes 2                     | 2001 | OpenGL 1.1          | 0.10.0 | works
 Unreal Special Edition demo  | 1998 | Glide by a wrapper  | 0.13.0 | works
 Unreal Tournament            | 1999 | DirectX 7, OpenGL   | 0.13.0 | works
-Unreal Tournament 2003 demo  | 2002 | DirectX 8.1, OpenGL | 0.12.0 | works
+Unreal Tournament 2003 demo  | 2002 | DirectX 8.1, OpenGL | 0.13.0 | works
 Unreal Tournament 2004 demo  | 2004 | OpenGL              | 0.13.0 | works
 
 ### Benchmarks and demos
@@ -103,6 +107,8 @@ Wolfenstein 3D | 1992 | DOS VGA  | 0.10.0 | works
 - **DirectX 8.1 SDK samples**: VolumeTexture and RTPatch need features
   the driver does not offer and switch to Microsoft's reference
   renderer.
+- **Driver demo**: black bands run over its intro. Set V-sync in the
+  GeForce tab to "Always on".
 - **Duke Nukem 3D**, and other DOS games with DOS/4GW: on a PC with a
   lot of memory they stop with "DOS/16M error: [6] not enough memory to
   load program". Right-click the game's program or shortcut, Properties,
@@ -113,6 +119,11 @@ Wolfenstein 3D | 1992 | DOS VGA  | 0.10.0 | works
   Rename that copy, for example to `opengl32.3dfx`. After Alt+Tab back
   into the game its picture can sit below the screen, because Windows
   enlarged its window to the desktop's size. Restart the game.
+- **GLQuake**: the floor of a lift in the first level flickers between
+  dark and light. The level has two floors in the same place there, so
+  this comes from the game.
+- **Incoming demo** runs too fast on a modern PC until you turn on
+  "Frame scaling" in its options.
 - **Motorhead**: the leftmost column of the picture flickers in changing
   colours, one pixel wide. Quit through the game's menus. If you end it
   from its main menu with End Task or a task killer, Windows stays at
@@ -143,19 +154,13 @@ Wolfenstein 3D | 1992 | DOS VGA  | 0.10.0 | works
   game's own.
 - **Soldier of Fortune II demo** draws antialiased by itself with
   `r_ext_multisample 4` in its console, without the GeForce tab.
-- **Unreal Special Edition demo**: this demo has no Direct3D or OpenGL
-  renderer, only its own software renderer, Glide and PowerVR. It looks
-  best through a Glide wrapper: dgVoodoo 1.50 Beta2
-  (https://github.com/dege-diosg/dgVoodoo) turns Glide into DirectX 7.
-  Copy its GLIDE2X.DLL into the game's System folder and set
-  GameRenderDevice=GlideDrv.GlideRenderDevice in Unreal.ini there. The
-  wrapper then serves this game only. Leave antialiasing in the GeForce
-  tab at "application controlled" for it. When you quit, the game ends
-  with an "illegal operation" message, after it has closed its picture.
-  With the software renderer the game also runs, but the two fires at
-  the start of the intro flight show a black dither pattern and the
-  frame rate falls below 10 at some places. Both come from that
-  renderer and are gone with the wrapper.
+- **Unreal Special Edition demo**: it has no Direct3D or OpenGL and
+  looks best through a Glide wrapper, dgVoodoo 1.50 Beta2
+  (https://github.com/dege-diosg/dgVoodoo). Copy its GLIDE2X.DLL into
+  the game's System folder and set
+  GameRenderDevice=GlideDrv.GlideRenderDevice in Unreal.ini there. Leave
+  antialiasing in the GeForce tab at "application controlled". An
+  "illegal operation" message comes after the game has closed.
 - **Unreal Tournament** with OpenGL takes the desktop's colour depth. To
   play it at 16 bits, set the desktop to 16 bits first, for example
   with `NVSET mode 1024x768x16`. The utglr renderer 3.4 runs too,

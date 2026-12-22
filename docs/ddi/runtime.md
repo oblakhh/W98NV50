@@ -1314,7 +1314,7 @@ DX8 interfaces:
   Have Disk at `C:\W98NV50\TRY` installs `NV50TRY.INF` with the five
   files of `C:\W98NV50`, without asking for a disk, and Windows keeps
   the INF as `INF\OTHER\W98NV50NV50TRY.INF` (the reference VM,
-  2026-12-14, [testing.md](../testing.md) 8.3).
+  2026-12-14).
 - **The monitor's name** comes from the EDID read through the VBIOS
   (VBE/DDC): "<the EDID's model name> on <the INF's DeviceDesc>", e.g.
   "EV2436W on NVIDIA GeForce GTS 250 (...)" for the analog monitor, the

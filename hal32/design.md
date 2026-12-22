@@ -1050,7 +1050,7 @@ a DirectDraw game sets its ramp on its new primary again.
   - **Measured** in Uplink against plain Z32_FLOAT and against depth
     rounded in the pixel program, the design of before: no failed
     lightmap pixel at the wall, the gate hidden, `timerefresh` at the
-    wall about 20 % above the rounding (`docs/testing.md` 8.4).
+    wall about 20 % above the rounding (`docs/plans/z24.md` section 5).
   - `d3dtest legacy` draws through IDirect3DDevice3 and
     IDirect3DDevice2 (`docs/testing.md` 3.2.2,
     `hal32/tests/test_z16rows.c` models the buffer on the scenes' rows):
