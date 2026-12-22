@@ -4,7 +4,9 @@
  * is the display policy's (docs/display-policy.md); the frame limit a
  * trackbar (comctl32's msctls_trackbar32) with its value beside it.
  * nv50cpl.c greys what
- * the screens or the display path do not offer. 256 DLU wide: the page
+ * the screens or the display path do not offer, and on a card with a third
+ * port shows port 3's controls, hidden here, and moves the group's others
+ * to make room (three_ports): the page keeps its size. 256 DLU wide: the page
  * area of Display Properties > Advanced at MS Sans Serif 8 (measured on a
  * screenshot, 2026-11-10), the groups 6 DLU from either edge. Every
  * mnemonic is unique on the page and none is A, the sheet's Apply (a
@@ -21,6 +23,7 @@ BEGIN
     LTEXT           "Primary screen:", IDC_PRIM_LBL, 12, 16, 56, 8
     AUTORADIOBUTTON "Port 1", IDC_PRIM_1, 70, 15, 174, 10, WS_GROUP | WS_TABSTOP
     AUTORADIOBUTTON "Port 2", IDC_PRIM_2, 70, 26, 174, 10, NOT WS_TABSTOP
+    AUTORADIOBUTTON "Port 3", IDC_PRIM_3, 70, 33, 174, 10, NOT WS_TABSTOP | NOT WS_VISIBLE | WS_DISABLED
     LTEXT           "Second screen:", IDC_SEC_LBL, 12, 40, 56, 8
     AUTORADIOBUTTON "&Same picture", IDC_SEC_ON, 70, 39, 62, 10, WS_GROUP | WS_TABSTOP
     AUTORADIOBUTTON "O&ff", IDC_SEC_OFF, 134, 39, 30, 10, NOT WS_TABSTOP
@@ -28,6 +31,8 @@ BEGIN
     COMBOBOX        IDC_SCALE1, 70, 52, 96, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
     LTEXT           "Scaling, port 2:", IDC_SCALE2_LBL, 12, 68, 56, 8
     COMBOBOX        IDC_SCALE2, 70, 66, 96, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    LTEXT           "Scaling, port 3:", IDC_SCALE3_LBL, 12, 73, 56, 8, NOT WS_VISIBLE | WS_DISABLED
+    COMBOBOX        IDC_SCALE3, 70, 71, 62, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP | NOT WS_VISIBLE | WS_DISABLED
     PUSHBUTTON      "&Identify ports", IDC_IDENTIFY, 176, 52, 68, 14, WS_TABSTOP | WS_GROUP
     LTEXT           "", IDC_DISP_NOTE, 12, 80, 232, 18, SS_NOPREFIX | WS_GROUP
 

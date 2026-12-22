@@ -25,7 +25,7 @@ Windows 98 is in `docs/ddi/runtime.md` section 12.
 
 | Group | Controls | How it applies |
 | --- | --- | --- |
-| Display | the primary screen (port 1 / port 2, each with the screen DISP_PORTS found: its EDID name and signal type. Greyed with one screen), the second screen (same picture / off, with the reason when it stays off), the scaling of each port (centred / full / keep aspect: a port with a digital screen only), "Identify ports" (a large port number on each screen for 3 s, DISP_IDENTIFY) | SETTINGS_SET, then `ExtEscape(NV50_ESC_SETTINGS)` on the display DC so nv50.drv sets the mode again (`drv16/design.md` "The settings escape") |
+| Display | the primary screen (a line per port the card has, each with its socket where DISP_PORTS names it and the screen found there: its EDID name and signal type. Greyed with one screen), the second screen (same picture / off, with the reason when it stays off and the port of a third screen, which stays dark), the scaling of each port (centred / full / keep aspect: a port with a digital screen only), "Identify ports" (a large port number on each screen for 3 s, DISP_IDENTIFY) | SETTINGS_SET, then `ExtEscape(NV50_ESC_SETTINGS)` on the display DC so nv50.drv sets the mode again (`drv16/design.md` "The settings escape") |
 | Direct3D and DirectDraw (full screen) | vsync, the frame limit, anisotropic filtering, antialiasing (FSAA), transparency antialiasing (each below the table) | SETTINGS_SET. nv50hal.dll takes the values at the next flip chain or context and within 250 ms while running, FSAA from the next game on, transparency antialiasing within 250 ms (nv50hal.dll, nv50gl.dll) |
 | Fan | automatic (the VBIOS's curve), fixed N % (a floor under the curve, at least the VBIOS's minimum), do not control (the card's power-on duty, named from THERM_GET's `vbios_duty`). The temperature, duty and target are read every second while the page is shown | SETTINGS_SET (the VxD applies a fan change at once), THERM_GET |
 | About | nv50core.vxd's API, the board (by GET_INFO's `pci_id`), the GPU, VRAM, the display path and mode | GET_INFO |
@@ -61,6 +61,12 @@ The Direct3D and DirectDraw group's controls:
   and sets the old values again (on the VBE path when the engine itself
   failed), the page says so and stays open
   (`PSNRET_INVALID_NOCHANGEPAGE`).
+- **A card with a third port** gets port 3's radio button and scaling.
+  The template holds them hidden, and `three_ports` in `nv50cpl.c` shows
+  them and moves the Display group's other controls closer, so the group
+  and the page keep their size. A card with two ports shows the template
+  as it is. A `primary` the card has no port for shows as port 1 and is
+  stored only when the user picks another.
 - **Greyed controls say why**: the Display group when the native display
   path is not up (on the VBE path the VBIOS chooses) or nv50.drv does not
   answer the escape. After a native failure in this session (GET_INFO

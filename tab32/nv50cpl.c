@@ -4,11 +4,14 @@
  * (docs/history/plans/drivertab-plan.md T5): the driver's settings for the
  * GeForce GTS 250 and 8800 GT, one page "GeForce" with four groups:
  *
- *   Display     the display policy (docs/display-policy.md, API 9): the
- *               primary screen, port 1 or port 2, each with the screen
+ *   Display     the display policy (docs/display-policy.md, API 10): the
+ *               primary screen, one of the ports the card has (two, or
+ *               three: three_ports lays the group out for them), each with
+ *               its socket where the VBIOS names it and the screen
  *               DISP_PORTS found (its EDID name and signal type; greyed
  *               with one screen); the second screen on or off (a note says
- *               why it stays off); the scaling of port 1 and of port 2
+ *               why it stays off, and that a third one stays dark); the
+ *               scaling of each port
  *               (centred / full / keep aspect; a port with a digital screen
  *               only); "Identify ports", a large port number on each
  *               screen for 3 s (DISP_IDENTIFY: each display head points at
@@ -230,6 +233,8 @@ struct page {
     int rescan_tick;                    /* readouts since the last DISP_RESCAN */
     int stale_tried;                    /* the escape was sent for the screens as they are now */
     int dirty;
+    int nports;                         /* 3 on a card with a third port (three_ports), else 2 */
+    u32 prim_shown;                     /* the primary the radio buttons show for p->cur */
     int fan_timer;                      /* the readout's timer runs (the page is shown) */
 };
 
@@ -355,17 +360,71 @@ static const char *screen_word(DWORD s)
     return s == NV50_SCREEN_DIGITAL ? "digital" : s == NV50_SCREEN_ANALOG ? "analog" : "";
 }
 
-/* "Port 1: ENC EV2436W (analog)", "Port 2: nothing found" */
+static BOOL port_there(const struct page *p, int i)
+{
+    return !p->ports_e && (p->ports.port[i].dcb_dac != 0xffffffffu || p->ports.port[i].dcb_tmds != 0xffffffffu);
+}
+
+/* The Display group on a card with a third port: port 3's radio button and
+ * scaling shown, the others moved closer (dialog units; the group and the
+ * page keep their size). With two ports the template stays as it is. */
+static void three_ports(HWND h)
+{
+    static const struct { WORD id; short x, y, w, h; } at[] = {
+        { IDC_PRIM_LBL, 12, 14, 56, 8 },     { IDC_PRIM_1, 70, 13, 174, 10 },     { IDC_PRIM_2, 70, 23, 174, 10 },
+        { IDC_PRIM_3, 70, 33, 174, 10 },     { IDC_SEC_LBL, 12, 46, 56, 8 },      { IDC_SEC_ON, 70, 45, 62, 10 },
+        { IDC_SEC_OFF, 134, 45, 30, 10 },    { IDC_SCALE1_LBL, 12, 59, 56, 8 },   { IDC_SCALE1, 70, 57, 62, 48 },
+        { IDC_SCALE2_LBL, 142, 59, 28, 8 },  { IDC_SCALE2, 172, 57, 62, 48 },     { IDC_SCALE3_LBL, 12, 73, 56, 8 },
+        { IDC_SCALE3, 70, 71, 62, 48 },      { IDC_IDENTIFY, 172, 71, 62, 14 },   { IDC_DISP_NOTE, 12, 86, 232, 17 } };
+    unsigned i;
+    for (i = 0; i < sizeof at / sizeof at[0]; i++) {
+        HWND c = GetDlgItem(h, at[i].id);
+        RECT r;
+        r.left = at[i].x;
+        r.top = at[i].y;
+        r.right = at[i].x + at[i].w;
+        r.bottom = at[i].y + at[i].h;
+        MapDialogRect(h, &r);
+        if (c) SetWindowPos(c, NULL, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+    SetDlgItemTextA(h, IDC_SCALE2_LBL, "port 2:");
+}
+
+/* "Port 1: ENC EV2436W (analog)", "Port 2: nothing found", with the
+ * socket where the VBIOS names it: "Port 3 (HDMI): nothing found" */
 static void port_label(char *t, const struct page *p, int i)
 {
     const struct nv50_port_info *o = &p->ports.port[i];
-    const char *name = (const char *)o->name;
+    static const char *const sockets[4] = { "", " (DVI)", " (VGA)", " (HDMI)" };
+    const char *name = (const char *)o->name, *sock = p->ports_e || o->socket > NV50_SOCKET_HDMI ? "" : sockets[o->socket];
     if (p->ports_e || o->screen == NV50_SCREEN_NONE)
-        wsprintfA(t, "Port &%d: nothing found", i + 1);
+        wsprintfA(t, "Port &%d%s: nothing found", i + 1, sock);
     else if (!o->edid)
-        wsprintfA(t, "Port &%d: a screen without EDID (%s)", i + 1, screen_word(o->screen));
+        wsprintfA(t, "Port &%d%s: a screen without EDID (%s)", i + 1, sock, screen_word(o->screen));
     else
-        wsprintfA(t, "Port &%d: %s (%s)", i + 1, name[0] ? name : "unnamed", screen_word(o->screen));
+        wsprintfA(t, "Port &%d%s: %s (%s)", i + 1, sock, name[0] ? name : "unnamed", screen_word(o->screen));
+}
+
+static u32 scale_of(const struct nv50_settings *s, int i)
+{
+    return i == 0 ? s->scale1 : i == 1 ? s->scale2 : s->scale3;
+}
+
+static const WORD scale_ids[3] = { IDC_SCALE1, IDC_SCALE2, IDC_SCALE3 };
+static const WORD scale_lbls[3] = { IDC_SCALE1_LBL, IDC_SCALE2_LBL, IDC_SCALE3_LBL };
+
+/* The port of a third screen, 0 when at most two are connected: the one
+ * that is neither the primary nor the lowest other (docs/display-policy.md) */
+static int third_port(const struct nv50_disp_ports_out *po)
+{
+    int i, second = 0;
+    if (po->screens < 3 || !po->primary) return 0;
+    for (i = 1; i <= (int)NV50_PORT_MAX; i++) {
+        if (i == (int)po->primary || po->port[i - 1].screen == NV50_SCREEN_NONE) continue;
+        if (second) return i;
+        second = i;
+    }
+    return 0;
 }
 
 /* The radio buttons, the combo boxes and the notes from p->cur and what
@@ -376,17 +435,20 @@ static void show(HWND h, struct page *p)
     const struct nv50_disp_ports_out *po = &p->ports;
     BOOL disp = ((p->native && p->esc) || p->later) && !p->ports_e;
     BOOL two = disp && po->screens >= 2;
-    char t[240];
-    int i;
+    char t[300];
+    int i, third;
     p->loading = 1;
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < p->nports; i++) {
         port_label(t, p, i);
         SetDlgItemTextA(h, IDC_PRIM_1 + i, t);
     }
-    CheckRadioButton(h, IDC_PRIM_1, IDC_PRIM_2, s->primary == 2 ? IDC_PRIM_2 : IDC_PRIM_1);
+    p->prim_shown = s->primary >= 1 && s->primary <= (u32)p->nports ? s->primary : 1;
+    CheckRadioButton(h, IDC_PRIM_1, IDC_PRIM_3, IDC_PRIM_1 + (int)p->prim_shown - 1);
     CheckRadioButton(h, IDC_SEC_ON, IDC_SEC_OFF, s->secondary ? IDC_SEC_ON : IDC_SEC_OFF);
-    SendDlgItemMessageA(h, IDC_SCALE1, CB_SETCURSEL, (WPARAM)(s->scale1 >= 1 && s->scale1 <= 3 ? s->scale1 - 1 : 0), 0);
-    SendDlgItemMessageA(h, IDC_SCALE2, CB_SETCURSEL, (WPARAM)(s->scale2 >= 1 && s->scale2 <= 3 ? s->scale2 - 1 : 0), 0);
+    for (i = 0; i < 3; i++) {
+        u32 v = scale_of(s, i);
+        SendDlgItemMessageA(h, scale_ids[i], CB_SETCURSEL, (WPARAM)(v >= 1 && v <= 3 ? v - 1 : 0), 0);
+    }
     CheckRadioButton(h, IDC_VSYNC_APP, IDC_VSYNC_OFF, IDC_VSYNC_APP + (int)(s->vsync <= 2 ? s->vsync : 0));
     SendDlgItemMessageA(h, IDC_FPS, TBM_SETPOS, TRUE, (LPARAM)pos_of_fps(s->fps_max));
     fps_value(h, p, s->fps_max);
@@ -397,15 +459,16 @@ static void show(HWND h, struct page *p)
 
     enable(h, IDC_GRP_DISP, disp);
     enable(h, IDC_PRIM_LBL, two);
-    enable(h, IDC_PRIM_1, two);                   /* greyed with one screen: it is the primary */
-    enable(h, IDC_PRIM_2, two);
+    for (i = 0; i < p->nports; i++)               /* greyed with one screen: it is the primary */
+        enable(h, IDC_PRIM_1 + i, two && po->port[i].screen != NV50_SCREEN_NONE);
     enable(h, IDC_SEC_LBL, disp);
     enable(h, IDC_SEC_ON, disp);
     enable(h, IDC_SEC_OFF, disp);
-    enable(h, IDC_SCALE1_LBL, disp && po->port[0].screen == NV50_SCREEN_DIGITAL);   /* analog screens never scale */
-    enable(h, IDC_SCALE1, disp && po->port[0].screen == NV50_SCREEN_DIGITAL);
-    enable(h, IDC_SCALE2_LBL, disp && po->port[1].screen == NV50_SCREEN_DIGITAL);
-    enable(h, IDC_SCALE2, disp && po->port[1].screen == NV50_SCREEN_DIGITAL);
+    for (i = 0; i < p->nports; i++) {
+        BOOL dig = disp && po->port[i].screen == NV50_SCREEN_DIGITAL;       /* analog screens never scale */
+        enable(h, scale_lbls[i], dig);
+        enable(h, scale_ids[i], dig);
+    }
     enable(h, IDC_IDENTIFY, p->native && !p->ports_e && po->primary);
     if (p->later)
         lstrcpyA(t, "The native display failed this session: applies at the next start.");
@@ -414,7 +477,9 @@ static void show(HWND h, struct page *p)
     else if (!p->esc)
         lstrcpyA(t, "Not available: nv50.drv does not take settings (an older driver?).");
     else if (po->blind)
-        lstrcpyA(t, "No screen was recognised: port 1 gets both signals, at most 1024x768 at 60 Hz.");
+        wsprintfA(t, "No screen was recognised: port %lu gets %s, at most 1024x768 at 60 Hz.", (DWORD)po->blind,
+                  po->blind <= NV50_PORT_MAX && (po->port[po->blind - 1].dcb_dac == 0xffffffffu ||
+                                                 po->port[po->blind - 1].dcb_tmds == 0xffffffffu) ? "a signal" : "both signals");
     else if (s->secondary && po->sec_why == NV50_SEC_NOFIT)
         wsprintfA(t, "The second screen stays off: nothing it declares fits %lux%lu.", (DWORD)p->info.fb_width,
                   (DWORD)p->info.fb_height);
@@ -428,6 +493,10 @@ static void show(HWND h, struct page *p)
                   (DWORD)po->port[po->primary - 1].refresh, po->secondary ? "; the second screen shows the same" : "");
     else
         lstrcpyA(t, "Applies at once: the desktop mode is set again.");
+    if (disp && !p->later && !po->blind && (third = third_port(po)) != 0) {
+        if (s->secondary) wsprintfA(t + lstrlenA(t), "\r\nThree screens are connected: the one on port %d stays dark.", third);
+        else lstrcatA(t, "\r\nThree screens are connected: at most two can show the desktop.");
+    }
     SetDlgItemTextA(h, IDC_DISP_NOTE, t);         /* enabled always: it says why the rest is grey */
     p->loading = 0;
 }
@@ -447,13 +516,14 @@ static int checked(HWND h, int first, int n)
 static void read_controls(HWND h, const struct page *p, struct nv50_settings *s)
 {
     LRESULT sel;
-    int v;
-    if ((v = checked(h, IDC_PRIM_1, 2)) >= 0 && (u32)v + 1 != p->cur.primary) s->primary = (u32)v + 1;
+    int v, i;
+    if ((v = checked(h, IDC_PRIM_1, p->nports)) >= 0 && (u32)v + 1 != p->prim_shown) s->primary = (u32)v + 1;
     if ((v = checked(h, IDC_SEC_ON, 2)) >= 0 && (u32)(v == 0) != p->cur.secondary) s->secondary = v == 0 ? NV50_SECONDARY_ON : NV50_SECONDARY_OFF;
-    sel = SendDlgItemMessageA(h, IDC_SCALE1, CB_GETCURSEL, 0, 0);
-    if (sel >= 0 && sel < 3 && (u32)sel + 1 != p->cur.scale1) s->scale1 = (u32)sel + 1;
-    sel = SendDlgItemMessageA(h, IDC_SCALE2, CB_GETCURSEL, 0, 0);
-    if (sel >= 0 && sel < 3 && (u32)sel + 1 != p->cur.scale2) s->scale2 = (u32)sel + 1;
+    for (i = 0; i < p->nports; i++) {
+        u32 *f = i == 0 ? &s->scale1 : i == 1 ? &s->scale2 : &s->scale3;
+        sel = SendDlgItemMessageA(h, scale_ids[i], CB_GETCURSEL, 0, 0);
+        if (sel >= 0 && sel < 3 && (u32)sel + 1 != scale_of(&p->cur, i)) *f = (u32)sel + 1;
+    }
     if ((v = checked(h, IDC_VSYNC_APP, 3)) >= 0 && (u32)v != p->cur.vsync) s->vsync = (u32)v;
     sel = SendDlgItemMessageA(h, IDC_FPS, TBM_GETPOS, 0, 0);
     if (fps_of_pos(sel) != p->cur.fps_max) s->fps_max = fps_of_pos(sel);
@@ -487,6 +557,7 @@ static void fill_lists(HWND h, const struct page *p)
     for (i = 0; i < 3; i++) {
         SendDlgItemMessageA(h, IDC_SCALE1, CB_ADDSTRING, 0, (LPARAM)scale_items[i]);
         SendDlgItemMessageA(h, IDC_SCALE2, CB_ADDSTRING, 0, (LPARAM)scale_items[i]);
+        SendDlgItemMessageA(h, IDC_SCALE3, CB_ADDSTRING, 0, (LPARAM)scale_items[i]);
     }
     for (i = 0; i < 5; i++) SendDlgItemMessageA(h, IDC_ANISO, CB_ADDSTRING, 0, (LPARAM)aniso_items[i]);
     for (i = 0; i < 4; i++) SendDlgItemMessageA(h, IDC_FSAA, CB_ADDSTRING, 0, (LPARAM)fsaa_items[i]);
@@ -587,11 +658,12 @@ static void refresh_state(struct page *p)
     p->native = !e1 && (p->info.core_flags & NV50_COREF_NATIVE_DISP) && p->info.disp_state == NV50_DISPS_UP;
     p->later = !e1 && (p->info.core_flags & NV50_COREF_NATIVE_DISP) && p->info.disp_state == NV50_DISPS_FAILED;
     plog("page: GET_INFO %lu (API %lu, disp state %lu, screens %lx, heads %lx), DISP_PORTS %lu (%lu screen(s), primary "
-         "port %lu, secondary port %lu, why %lu; port 1 %s \"%s\", port 2 %s \"%s\"), SCANOUT_STATUS %lu (%lu Hz)", e1,
+         "port %lu, secondary port %lu, why %lu; port 1 %s \"%s\", port 2 %s \"%s\", port 3 %s \"%s\"), SCANOUT_STATUS %lu (%lu Hz)", e1,
          (DWORD)p->info.api_version, (DWORD)p->info.disp_state, (DWORD)p->info.disp_screens, (DWORD)p->info.disp_heads,
          p->ports_e, (DWORD)p->ports.screens, (DWORD)p->ports.primary, (DWORD)p->ports.secondary, (DWORD)p->ports.sec_why,
          screen_word(p->ports.port[0].screen), (const char *)p->ports.port[0].name, screen_word(p->ports.port[1].screen),
-         (const char *)p->ports.port[1].name, e3, p->hz);
+         (const char *)p->ports.port[1].name, port_there(p, 2) ? screen_word(p->ports.port[2].screen) : "none",
+         (const char *)p->ports.port[2].name, e3, p->hz);
 }
 
 static void page_init(HWND h, struct page *p)
@@ -602,20 +674,22 @@ static void page_init(HWND h, struct page *p)
     memset(&p->cur, 0, sizeof p->cur);
     memset(&p->fan, 0, sizeof p->fan);
     refresh_state(p);
+    p->nports = port_there(p, 2) ? 3 : 2;       /* the board's: the same for the page's life */
+    if (p->nports == 3) three_ports(h);
     e2 = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &p->cur, sizeof p->cur);
     p->therm = vxd_call(NV50_IOCTL_THERM_GET, NULL, 0, &p->fan, sizeof p->fan);
     dc = display_dc(&created);
     p->esc = dc != NULL;
     if (dc) display_dc_done(dc, created);
-    plog("page: SETTINGS_GET %lu (gen %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps %lu (0 none)), THERM_GET %lu; "
+    plog("page: SETTINGS_GET %lu (gen %lu: primary %lu, secondary %lu, scaling %s/%s/%s, vsync %s, fps %lu (0 none)), THERM_GET %lu; "
          "native %d (failed this session %d), escape %s%s", e2, (DWORD)p->cur.gen, (DWORD)p->cur.primary,
          (DWORD)p->cur.secondary, name_of(scale_names, 4, p->cur.scale1), name_of(scale_names, 4, p->cur.scale2),
-         name_of(vsync_names, 3, p->cur.vsync), (DWORD)p->cur.fps_max, p->therm, p->native, p->later,
+         name_of(scale_names, 4, p->cur.scale3), name_of(vsync_names, 3, p->cur.vsync), (DWORD)p->cur.fps_max, p->therm, p->native, p->later,
          p->esc ? "yes" : "no", created ? " (on the data object's device)" : "");
     if (e2) {
         /* nothing to show: the defaults, and Apply will try again */
         p->cur.primary = 1;
-        p->cur.scale1 = p->cur.scale2 = NV50_SCALE_CENTRE;
+        p->cur.scale1 = p->cur.scale2 = p->cur.scale3 = NV50_SCALE_CENTRE;
         p->cur.fps_div = 1;
     }
     fill_lists(h, p);
@@ -687,7 +761,7 @@ static void rescan(HWND h, struct page *p)
     if (!p->dirty) {
         show(h, p);
     } else {
-        for (i = 0; i < 2; i++) {       /* the labels only: the user's choices stay */
+        for (i = 0; i < p->nports; i++) {       /* the labels only: the user's choices stay */
             port_label(t, p, i);
             SetDlgItemTextA(h, IDC_PRIM_1 + i, t);
         }
@@ -718,17 +792,17 @@ static BOOL apply(HWND h, struct page *p)
         complain(h, t);
         return FALSE;
     }
-    plog("apply: SETTINGS_SET gen %lu -> %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps %lu (0 none), fan mode %lu "
+    plog("apply: SETTINGS_SET gen %lu -> %lu: primary %lu, secondary %lu, scaling %s/%s/%s, vsync %s, fps %lu (0 none), fan mode %lu "
          "at %lu %%, anisotropy %lu, fsaa %lu, taa %s", (DWORD)now.gen, (DWORD)got.gen, (DWORD)got.primary,
          (DWORD)got.secondary, name_of(scale_names, 4, got.scale1), name_of(scale_names, 4, got.scale2),
-         name_of(vsync_names, 3, got.vsync), (DWORD)got.fps_max, (DWORD)got.fan_mode, (DWORD)got.fan_fixed,
+         name_of(scale_names, 4, got.scale3), name_of(vsync_names, 3, got.vsync), (DWORD)got.fps_max, (DWORD)got.fan_mode, (DWORD)got.fan_fixed,
          (DWORD)got.aniso, (DWORD)got.fsaa, got.flags & NV50_FLAG_TAA ? "on" : "off");
     p->cur = got;
     p->dirty = 0;
     fan_refresh(h, p);
     fill_fan(h, p);                     /* what the VxD stored: a floor below the minimum shows raised */
     display = got.primary != now.primary || got.secondary != now.secondary || got.scale1 != now.scale1 ||
-              got.scale2 != now.scale2;
+              got.scale2 != now.scale2 || got.scale3 != now.scale3;
     if (display) {
         r = settings_escape();
         plog("apply: NV50_ESC_SETTINGS -> %d", r);
@@ -742,6 +816,7 @@ static BOOL apply(HWND h, struct page *p)
                 back.secondary = now.secondary;
                 back.scale1 = now.scale1;
                 back.scale2 = now.scale2;
+                back.scale3 = now.scale3;
                 e = vxd_call(NV50_IOCTL_SETTINGS_SET, &back, sizeof back, &got, sizeof got);
                 plog("apply: the display settings back: SETTINGS_SET %lu", e);
             }
@@ -804,9 +879,10 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             LRESULT sel = SendDlgItemMessageA(h, IDC_FSAA, CB_GETCURSEL, 0, 0);
             fsaa_note(h, p, sel >= 0 && sel < 4 ? fsaa_levels[sel] : 0);
         }
-        if ((code == BN_CLICKED && ((id >= IDC_PRIM_1 && id <= IDC_SEC_OFF) || (id >= IDC_VSYNC_APP && id <= IDC_VSYNC_OFF) ||
+        if ((code == BN_CLICKED && ((id >= IDC_PRIM_1 && id <= IDC_PRIM_3) || id == IDC_SEC_ON || id == IDC_SEC_OFF ||
+                                    (id >= IDC_VSYNC_APP && id <= IDC_VSYNC_OFF) ||
                                     (id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS) || id == IDC_TAA)) ||
-            (code == CBN_SELCHANGE && (id == IDC_SCALE1 || id == IDC_SCALE2 || id == IDC_ANISO || id == IDC_FSAA)) ||
+            (code == CBN_SELCHANGE && (id == IDC_SCALE1 || id == IDC_SCALE2 || id == IDC_SCALE3 || id == IDC_ANISO || id == IDC_FSAA)) ||
             (code == EN_CHANGE && id == IDC_FAN_PCT)) {
             p->dirty = 1;
             SendMessageA(GetParent(h), PSM_CHANGED, (WPARAM)h, 0);

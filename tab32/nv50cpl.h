@@ -11,17 +11,20 @@
 /* Display: the display policy (native path only, API 9) */
 #define IDC_GRP_DISP        110
 #define IDC_PRIM_LBL        111
-#define IDC_PRIM_1          112     /* primary port 1, 2, in order */
+#define IDC_PRIM_1          112     /* primary port 1, 2, 3, in order */
 #define IDC_PRIM_2          113
-#define IDC_SEC_LBL         114
+#define IDC_PRIM_3          114     /* (port 3's controls are shown on a card that has one) */
+#define IDC_SEC_LBL         117
 #define IDC_SEC_ON          115     /* the second screen: same picture, off, in order */
 #define IDC_SEC_OFF         116
-#define IDC_SCALE1_LBL      117
+#define IDC_SCALE1_LBL      124
 #define IDC_SCALE1          118     /* combo: NV50_SCALE_CENTRE .. ASPECT */
 #define IDC_SCALE2_LBL      119
 #define IDC_SCALE2          120
 #define IDC_DISP_NOTE       121
 #define IDC_IDENTIFY        122
+#define IDC_SCALE3_LBL      128
+#define IDC_SCALE3          129
 
 /* Direct3D and DirectDraw: vsync and the frame limit */
 #define IDC_GRP_D3D         130
@@ -34,7 +37,7 @@
 #define IDC_ANISO_LBL       137
 #define IDC_ANISO           138     /* combo: aniso application, 2, 4, 8, 16 (T9) */
 #define IDC_FSAA            139     /* combo: fsaa application, 2, 4, 8 (T10) */
-#define IDC_FSAA_LBL        125     /* (ids 123-129 were free) */
+#define IDC_FSAA_LBL        125     /* (ids 123-129, with IDC_TAA and the Display group's) */
 #define IDC_TAA             123     /* checkbox: transparency antialiasing (flags NV50_FLAG_TAA) */
 #define IDC_FSAA_NOTE       126     /* the video memory the level costs at the desktop mode */
 #define IDC_FPS_VAL         127     /* the frame limit's value, beside the trackbar */
