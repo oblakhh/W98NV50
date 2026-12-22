@@ -735,7 +735,10 @@ DVI-to-HDMI cable, [hardware.md](hardware.md) section 5):
 - **DVI RGB taken for YCbCr**: without the EDID handshake the VBIOS's
   DVI output carries no AVI InfoFrame, and the dongle decodes the RGB as
   YCbCr (black arrives as 0, 133, 0). capshot puts the planes back when
-  a frame is not real YCbCr. `--raw` keeps ffmpeg's conversion
+  a frame is not real YCbCr. That is a guess, and a picture of saturated
+  colours alone (`disp-set`'s test bars) fools it: `--frame ycbcr` takes
+  the frame as it is, `--frame gbr` puts the planes back. The native
+  path's frames are `ycbcr`. `--raw` keeps ffmpeg's conversion
   (`docs/hw/display.md` "The capture device").
 - **Limits**: the dongle smears single-pixel columns, and a pure black
   border of certain widths around a scaled picture makes it show "no
