@@ -353,7 +353,7 @@ change. One vCPU, 512 MB.
 | `TRANSFER`, `TRANSFER_MT` | `$VM_DIR/transfer.img`, `$TRANSFER@@1M` | D:, and its mtools address (FAT32 at 1 MiB) |
 | `GAMES`, `GAMES_MT` | `$VM_DIR/games.img`, `$GAMES@@1M` | E: |
 | `GAMES_SRC`, `GAMES_SIZE` | `~/Games` (environment overrides), 16 (GiB, sparse) | what `make-games.sh` copies |
-| `ROM` | `$VM_DIR/gts250.rom` | the card's option ROM for QEMU (5.8) |
+| `ROM` | `$VM_DIR/gts250.rom` | the card's option ROM for QEMU (5.8). `VM_ROM=<file>` in the environment names another card's |
 | `SERIAL` | `$VM_DIR/serial.log` | COM1 |
 | `DEBUGCON` | `$VM_DIR/debugcon.log` | port 0xE9 |
 | `MON` | `$VM_DIR/mon.sock` | QEMU's HMP monitor socket |
