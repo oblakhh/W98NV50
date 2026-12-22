@@ -38,14 +38,16 @@ NVSET fps none|15..200            the frame limit
 NVSET aniso app|2|4|8|16          anisotropic filtering
 NVSET fsaa app|2|4|8              antialiasing (FSAA)
 NVSET taa on|off                  transparency antialiasing
-NVSET primary 1|2                 the primary screen's port
+NVSET primary 1|2|3               the primary screen's port
 NVSET secondary on|off            the same picture on screen two
 NVSET scale1 centre|full|aspect   port 1's scaling
 NVSET scale2 centre|full|aspect   port 2's scaling
+NVSET scale3 centre|full|aspect   port 3's scaling
 NVSET fan auto|fixed N|vbios      the fan mode
 NVSET fan                         shows the temperature and the fan
 NVSET mode                        shows the desktop's mode
 NVSET mode 800x600x16             sets the desktop's mode and keeps it
+NVSET ports                       shows the ports and their screens
 NVSET rescan                      looks at the ports again
 NVSET reset                       every setting back to its default
 ```
@@ -112,17 +114,20 @@ the DWORD value `PalTextures` = 0 with Regedit (see
 
 ### Primary screen
 
-Which of the card's two ports shows the Windows desktop when two
-screens are connected: port 1 (the default) or port 2. The tab names
-the screen it found on each port. If the chosen screen cannot show the
-desktop's mode, the change applies at the next start of Windows.
+Which of the card's ports shows the Windows desktop when more than one
+screen is connected: port 1 (the default), port 2 or, on a card with
+three sockets, port 3. The tab names the screen it found on each port.
+If the chosen port has no screen, the lowest port with one shows the
+desktop. If the chosen screen cannot show the desktop's mode, the
+change applies at the next start of Windows.
 
 ### Second screen
 
 "Same picture" shows the desktop on the second screen too (clone
 mode). "Off" (the default) leaves it dark. The tab tells you when the
 second screen stays off because it cannot show the mode. A full-screen
-DOS box shows on both screens either way.
+DOS box shows on both screens either way. The card shows two screens
+at a time. With three connected, the tab says which one stays dark.
 
 ### Scaling
 
@@ -232,10 +237,11 @@ apply at once. A value that is absent means the default.
 | `aniso`     | anisotropic filtering     | 0 application, 2, 4, 8, 16    |
 | `fsaa`      | antialiasing              | 0 application, 2, 4, 8        |
 | `flags`     | transparency antialiasing | bit 0: 1 on                   |
-| `primary`   | primary screen            | 1 or 2                        |
+| `primary`   | primary screen            | 1, 2 or 3 (the port)          |
 | `secondary` | second screen             | 0 off, 1 same picture         |
 | `scale1`    | port 1's scaling          | 1 centred, 2 full, 3 aspect   |
 | `scale2`    | port 2's scaling          | the same                      |
+| `scale3`    | port 3's scaling          | the same                      |
 | `fan_mode`  | fan mode                  | 0 auto, 1 fixed, 2 left alone |
 | `fan_fixed` | the fixed fan minimum     | percent, 0 to 100             |
 

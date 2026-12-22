@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * nvset.exe - the driver's settings from the command line, through
- * nv50core.vxd (SETTINGS_GET / SETTINGS_SET, api.h API 9). What the
+ * nv50core.vxd (SETTINGS_GET / SETTINGS_SET, api.h API 10). What the
  * driver tab's Apply will do (docs/history/plans/drivertab-plan.md T0), so every
  * step of the tab track can be tried before the tab exists:
  *
@@ -18,7 +18,9 @@
  *   NVSET fps none|off|0       no frame limit
  *   NVSET scale1 centre|full|aspect   port 1's scaling (a digital screen)
  *   NVSET scale2 centre|full|aspect   port 2's
- *   NVSET primary 1|2          the primary screen's port when two are connected
+ *   NVSET scale3 centre|full|aspect   port 3's, on a card that has one
+ *   NVSET primary 1|2|3        the primary screen's port when more than one
+ *                              is connected
  *   NVSET secondary on|off     the same picture on the second screen (head 1)
  *   NVSET fan auto|fixed N|vbios   the fan (T4): the VBIOS's curve by
  *                              temperature; N percent as a floor under the
@@ -51,6 +53,9 @@
  *                              Tournament's OpenGL renderer, keeps it);
  *                              the mode it was is printed first, to put
  *                              it back with the same command
+ *   NVSET ports                what is on each port the card has: the
+ *                              socket where the VBIOS names it, the
+ *                              screen, which head drives it
  *   NVSET rescan               look at the ports again (DISP_RESCAN: a
  *                              screen plugged in or pulled while Windows
  *                              runs; not the primary's port), print what
@@ -251,17 +256,40 @@ static void show(const char *what, const struct nv50_settings *s)
     else lstrcpyA(an, "app");
     if (s->fsaa) wsprintfA(fs, "%lux", (DWORD)s->fsaa);
     else lstrcpyA(fs, "app");
-    say("%s gen %lu: primary port %lu, secondary %s, scaling port 1 %s port 2 %s, vsync %s, fps %s, fan %s (fixed %lu %%), "
+    say("%s gen %lu: primary port %lu, secondary %s, scaling port 1 %s port 2 %s port 3 %s, vsync %s, fps %s, fan %s (fixed %lu %%), "
         "aniso %s, fsaa %s, taa %s", what, (DWORD)s->gen, (DWORD)s->primary, name_of(onoff_names, 2, s->secondary),
-        name_of(scale_names, 4, s->scale1), name_of(scale_names, 4, s->scale2), name_of(vsync_names, 3, s->vsync),
+        name_of(scale_names, 4, s->scale1), name_of(scale_names, 4, s->scale2),
+        name_of(scale_names, 4, s->scale3), name_of(vsync_names, 3, s->vsync),
         fp, name_of(fan_names, 3, s->fan_mode), (DWORD)s->fan_fixed, an, fs, taa);
+}
+
+/* DISP_PORTS: one line for each port the card has */
+static void show_ports(HANDLE h)
+{
+    static const char *const sockets[4] = { "", " (DVI)", " (VGA)", " (HDMI)" };
+    static struct nv50_disp_ports_out po;
+    DWORD n = 0, i;
+    ZeroMemory(&po, sizeof po);
+    if (!DeviceIoControl(h, NV50_IOCTL_DISP_PORTS, NULL, 0, &po, sizeof po, &n, NULL) || n != sizeof po) {
+        say("DISP_PORTS failed (error %lu): no native display path", GetLastError());
+        return;
+    }
+    for (i = 0; i < NV50_PORT_MAX; i++) {
+        const struct nv50_port_info *p = &po.port[i];
+        if (p->dcb_dac == 0xffffffffu && p->dcb_tmds == 0xffffffffu) continue;
+        say("port %lu%s: %s \"%s\"%s%s%s", i + 1, name_of(sockets, 4, p->socket), p->screen == NV50_SCREEN_DIGITAL ? "digital" :
+            p->screen == NV50_SCREEN_ANALOG ? "analog" : "nothing", (const char *)p->name,
+            po.primary == i + 1 ? ", the primary (head 0)" : "", po.secondary == i + 1 ? ", the second screen (head 1)" : "",
+            po.blind == i + 1 ? ", driven blind" : "");
+    }
+    if (po.screens > 2) say("%lu screens: two are shown at a time, the others stay dark", (DWORD)po.screens);
 }
 
 static void usage(void)
 {
-    say("usage: NVSET [show | reset | rescan | vsync app|on|off | fps none|15..200 |");
-    say("              scale1 centre|full|aspect | scale2 ... |");
-    say("              primary 1|2 | secondary on|off | fan [auto|fixed N|vbios] | aniso app|2|4|8|16 |");
+    say("usage: NVSET [show | reset | ports | rescan | vsync app|on|off | fps none|15..200 |");
+    say("              scale1 centre|full|aspect | scale2 ... | scale3 ... |");
+    say("              primary 1|2|3 | secondary on|off | fan [auto|fixed N|vbios] | aniso app|2|4|8|16 |");
     say("              fsaa app|2|4|8 | taa on|off | mode [WxH[xBPP][@HZ]]] ...");
 }
 
@@ -281,7 +309,7 @@ void __stdcall start(void)
     HANDLE h;
     DWORD n = 0;
     int argc, i, v;
-    BOOL set = FALSE, rescan = FALSE, escape = FALSE, mode_show = FALSE, mode_set = FALSE;
+    BOOL set = FALSE, rescan = FALSE, ports = FALSE, escape = FALSE, mode_show = FALSE, mode_set = FALSE;
     DEVMODEA dm;
     UINT rc = 0;
 
@@ -319,6 +347,10 @@ void __stdcall start(void)
             rescan = TRUE;
             continue;
         }
+        if (lstrcmpiA(k, "ports") == 0) {
+            ports = TRUE;
+            continue;
+        }
         if (lstrcmpiA(k, "mode") == 0) {
             ZeroMemory(&dm, sizeof dm);
             dm.dmSize = sizeof dm;
@@ -348,7 +380,9 @@ void __stdcall start(void)
             want.scale1 = (u32)(v ? v : (int)NV50_SCALE_CENTRE);
         } else if (lstrcmpiA(k, "scale2") == 0 && (v = scale_choice(val)) >= 0) {
             want.scale2 = (u32)(v ? v : (int)NV50_SCALE_CENTRE);
-        } else if (lstrcmpiA(k, "primary") == 0 && (lstrcmpiA(val, "1") == 0 || lstrcmpiA(val, "2") == 0)) {
+        } else if (lstrcmpiA(k, "scale3") == 0 && (v = scale_choice(val)) >= 0) {
+            want.scale3 = (u32)(v ? v : (int)NV50_SCALE_CENTRE);
+        } else if (lstrcmpiA(k, "primary") == 0 && val[0] >= '1' && val[0] < '1' + (int)NV50_PORT_MAX && !val[1]) {
             want.primary = (u32)(val[0] - '0');
         } else if (lstrcmpiA(k, "secondary") == 0 && (v = choice(val, onoff_names, 2)) >= 0) {
             want.secondary = (u32)v;
@@ -382,24 +416,18 @@ void __stdcall start(void)
 
     if (rescan) {
         struct nv50_disp_rescan_out rs;
-        struct nv50_disp_ports_out po;
         ZeroMemory(&rs, sizeof rs);
-        ZeroMemory(&po, sizeof po);
         if (!DeviceIoControl(h, NV50_IOCTL_DISP_RESCAN, NULL, 0, &rs, sizeof rs, &n, NULL) || n != sizeof rs) {
             say("DISP_RESCAN failed (error %lu): an nv50core.vxd without it?", GetLastError());
             ExitProcess(1);
         }
         say("rescan: display state %lu, %s, %lu screen(s)%s", (DWORD)rs.state, rs.changed ? "the screens CHANGED" : "nothing new",
             (DWORD)rs.screens, rs.stale ? "; the mode up was set with other screens" : "");
-        if (DeviceIoControl(h, NV50_IOCTL_DISP_PORTS, NULL, 0, &po, sizeof po, &n, NULL) && n == sizeof po)
-            for (i = 0; i < 2; i++)
-                say("port %d: %s \"%s\"%s%s", i + 1, po.port[i].screen == NV50_SCREEN_DIGITAL ? "digital" :
-                    po.port[i].screen == NV50_SCREEN_ANALOG ? "analog" : "nothing", (const char *)po.port[i].name,
-                    po.primary == (DWORD)i + 1 ? ", the primary (head 0)" : "",
-                    po.secondary == (DWORD)i + 1 ? ", the second screen (head 1)" : "");
+        show_ports(h);
         escape = rs.stale && cur.secondary;
         if (rs.stale && !cur.secondary) say("the second screen is off (NVSET secondary on shows the desktop on it)");
     }
+    if (ports && !rescan) show_ports(h);
     if (mode_show) {
         show_mode(mode_set ? "was" : "now");
         if (mode_set) {
@@ -418,7 +446,7 @@ void __stdcall start(void)
         }
     }
     if (!set && !escape) {
-        if (!rescan) {
+        if (!rescan && !ports) {
             show("settings", &cur);
             show_fan(h);
         }
@@ -444,7 +472,7 @@ void __stdcall start(void)
         show_fan(h);
     }
     }
-    if (escape || got.scale1 != cur.scale1 || got.scale2 != cur.scale2 || got.primary != cur.primary ||
+    if (escape || got.scale1 != cur.scale1 || got.scale2 != cur.scale2 || got.scale3 != cur.scale3 || got.primary != cur.primary ||
         got.secondary != cur.secondary) {
         /* nv50.drv takes the display policy from the VxD; the escape makes
          * it look now (a mode set again when it differs from the mode up) */

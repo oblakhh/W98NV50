@@ -195,9 +195,9 @@ the chipset `--chipset N` names (hex, 92 by default).
 | `disp-probe [--save prefix]` | DCB outputs, connectors, EDID over our I2C (`--save` writes each port's EDID) | DAC load detection |
 | `disp-state` | PDISPLAY status and the core method mirror | no |
 | `disp-init [--dump f] [--hold s]` | brings up the EVO core channel (also the recovery of environment.md 4.5) | yes |
-| `disp-ports` | init, then what is on each port (API 9) | yes |
+| `disp-ports` | init, then what is on each port the card has, with its socket where the VBIOS names it | yes |
 | `disp-set ...` | a native mode with a test pattern, scaling, LUT, cursor, a second head (options in the usage line, beside them `--out2 N[,M]`, `--mode2 WxH` and `--scale2 m` for the second head, `--flip-test N` for N timed base flips on every head up) | yes |
-| `native-set ...` | the VxD's own display sequence through the api.h calls: `--primary 1\|2`, `--secondary on\|off`, `--scale1 m`, `--scale2 m`, `--refresh N\|optimal`, `--src WxH`, `--bpp`, `--hold s`, `--identify S` (DISP_IDENTIFY for S seconds of the hold), `--then-primary N` (a second MODE_SET with that primary), `--release leave\|fini\|full`. The one-head `--outputs` of API 7 is gone (API 9's ports) | yes |
+| `native-set ...` | the VxD's own display sequence through the api.h calls: `--primary 1\|2\|3`, `--secondary on\|off`, `--scale1 m`, `--scale2 m`, `--scale3 m`, `--refresh N\|optimal`, `--src WxH`, `--bpp`, `--hold s`, `--identify S` (DISP_IDENTIFY for S seconds of the hold), `--then-primary N` (a second MODE_SET with that primary), `--release leave\|fini\|full`. The one-head `--outputs` of API 7 is gone (API 9's ports) | yes |
 | `disp-reset` | nouveau's PDISPLAY reset alone (the POST's 0x3c3 sequence: VPLLs parked, PMC_ENABLE bit 30 off for 10 ms), the state before, 0x610200/0x610030/0x6194e8/0x610010 after. It frees a core channel busy for good. A mode set after it fails until the VBIOS's display scripts run again: `post --part unknown,dcb`, or the whole POST (docs/hw/display.md "Recovering a wedged engine") | yes |
 
 **`vbe-fb`, expected:** 4096 of 4096 words equal BAR1's at all six
