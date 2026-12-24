@@ -130,7 +130,8 @@ A few rules keep the driver stable. Each has a reason:
 The driver can support the cards of NVIDIA's Tesla generation, which
 nouveau calls the NV50 family: GeForce 8, 9, 100, 200 and 300 series.
 Older and newer cards work differently and are out of scope. It is
-confirmed on the GeForce GTS 250 and the 8800 GT. The other cards with
+confirmed on the GeForce GTS 250, the 8800 GT and the 9800 GT
+(`10DE:0614`). The other cards with
 a G92 chip are the closest to them.
 
 **If you own such a card**, you need to build nothing:

@@ -281,3 +281,11 @@ FogCoordPointer	now
 # imm.c (WP5)
 SecondaryColor3f	fixed
 FogCoordf	fixed
+# ---- GL_EXT_paletted_texture (docs/plans/paletted.md G9): the two tables compiled with their data
+# under the unpack state (list.c's savers; a proxy's glColorTableEXT executed at once), the queries not
+# pal.c
+ColorTableEXT	custom
+ColorSubTableEXT	custom
+GetColorTableEXT	now
+GetColorTableParameterivEXT	now
+GetColorTableParameterfvEXT	now

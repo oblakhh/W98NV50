@@ -126,7 +126,7 @@ unmaps them. BAR1 and BAR3 run through their own GPU page tables once
   `vram_alloc_tail` from the tail). It is **untyped** by design: all
   of it is what nouveau calls type 0x01, "no bank swizzle". Kinds of that
   type (pitch-linear, tiled colour 0x70, the multisampled colour kinds,
-  Z32_FLOAT 0x40+ms, Z32_FLOAT_S8 0x60+ms) are accepted. The bank-swizzled
+  Z32_FLOAT 0x40+ms, Z32_FLOAT_S8 0x60+ms, Z24_S8 0x20+ms) are accepted. The bank-swizzled
   kinds Mesa uses for Z16 and Z24S8 are refused (`core/bo.c`).
 - **Instance memory** (`core/instmem.c`): page tables, RAMHT, RAMFC, DMA
   objects and PGRAPH contexts live in one carve-out at the top of usable
@@ -378,7 +378,7 @@ ours, the display supervisor every 20 ms (`vxd_disp_tick_start`).
 | instance placement (tail, children head/tail), PRAMIN window moves, wo64 order | `core/tests/test_fifo.c` | nouveau `nvkm_mm`, `nv50_instobj_*_slow`, `nvkm_wo64` |
 | RAMHT hash | `test_fifo.c` | nouveau's formula and hand-computed values. **envytools documents no G80 hash** (`docs/hw/fifo/g80-pfifo.rst` is a stub, `puller.rst` describes only the lookup) |
 | RAMFC, RAMHT config word, channel table, run list, DMA objects, engine block, PD in the instance block, notifier ctxdma, debug submit validation, two channels and teardown | `test_fifo.c` | rnndb `G80_RAMFC`, `PFIFO.RAMHT`, `CACHE1_IB_CONFIG`, `CACHE1_DMA_FETCH`, `CHAN_TABLE`, `G80_DMAOBJ` fields |
-| the generated program uploaded and a channel's context written as nouveau's for both cards' masks, generated once per mask. A mask no card has runs unconfirmed. Refusal of a mask without a TPC or a partition before any PGRAPH write. `nv50_core_init` writes nothing on a refused mask or chipset. `force_init` stops at PGRAPH | `test_fifo.c` | the reference programs of `core/tests/ctxprog/`, docs/hw/ctxprog.md |
+| the generated program uploaded and a channel's context written as nouveau's for both confirmed masks, generated once per mask. A mask no card has runs unconfirmed. Refusal of a mask without a TPC or a partition before any PGRAPH write. `nv50_core_init` writes nothing on a refused mask or chipset. `force_init` stops at PGRAPH | `test_fifo.c` | the reference programs of `core/tests/ctxprog/`, docs/hw/ctxprog.md |
 | unexpected small-PT size or page shift fails `nv50_vm_pde`. BAR1 PTEs carry the BO kind. Non-zero memtype refused | `test_mmu.c` | `vmmnv50.c nv50_vmm_pde`, `nouveau_ttm_io_mem_reserve` |
 | GPIO interrupt acked and its line masked with PMC interrupts still on. PBUS fault acked. DISP drops to polling. Core lock balanced | `test_fifo.c` | `gpio/nv50.c`, `bus/nv50.c` |
 | destroy with unconsumed IB waits the full timeout, then completes | `test_fifo.c` | rule 7 |
@@ -419,8 +419,8 @@ from `core/tests/traces/`:
 GT's BOOT0 (`092880a2`) and 0x1540 (`f30f007f`): the TPC 7 trap enables
 are absent, the upload is 240 `W0 00400328` lines and the context
 image is that program's (`docs/hw/ctxprog.md` "Confirmed masks"). The
-two sets together pin both cards' sequences: a change
-for one card shows in its own set only.
+two sets together pin the sequences of both confirmed masks: a change
+for one mask shows in its own set only.
 
 Format (docstring of `mmt2trace.py`): `W0/R0` BAR0, `WM/RM` VRAM through
 PRAMIN (address = VRAM address), `W1`, `W3` BAR windows. `xN` runs of

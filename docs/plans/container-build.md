@@ -2,7 +2,7 @@
 
 Here you find the plan for building every kit we test in the build
 image, so that the kit a release publishes is the kit that ran on the
-cards. It belongs to [roadmap.md](../roadmap.md) item 6. The image is
+cards. It belongs to [roadmap.md](../roadmap.md) item 4. The image is
 `docker/Dockerfile` ([build.md](../build.md) "The build container").
 
 ## The situation (measured 2026-12-20)

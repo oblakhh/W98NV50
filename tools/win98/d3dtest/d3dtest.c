@@ -115,6 +115,7 @@
 #include "nv50core/api.h"
 #include "../common/tlog.h"
 #include "msaa.h"
+#include "z16rows.h"
 
 static int fails;
 static BOOL g_stencil;                  /* render(): a Z buffer with 8 stencil bits (D24S8) */
@@ -3782,6 +3783,7 @@ typedef struct {
     DWORD mem;
     LPDIRECT3DVIEWPORT3 vp3;            /* the current viewport of a version-3 device (Clear2) */
     LPDIRECT3DVIEWPORT2 vp2;            /* the current viewport of a version-2 device (Clear) */
+    LPDIRECTDRAWSURFACE4 rt;            /* the target (lscene_zmixed's DX7 device) */
 } LDEV;
 typedef void (*LSCENE)(LDEV *);
 
@@ -3966,6 +3968,7 @@ static BOOL l_render(int ver, REFCLSID type, DWORD mem, const DDPIXELFORMAT *pf,
     d.ver = ver;
     d.mem = mem;
     if (!(rt = l_surface(w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | mem, pf))) return FALSE;
+    d.rt = rt;
     l_z = NULL;
     if (l_zbuf) {
         DDPIXELFORMAT zpf;
@@ -4584,14 +4587,15 @@ static void lscene_zslope(LDEV *d)
  * sits on a rounding point of the card's sub-pixel grid, the two passes'
  * triangles get different depth planes, and on a float depth buffer the
  * second pass, ZWRITEENABLE off and ZFUNC LESSEQUAL or EQUAL, fails on a
- * pattern of pixels (hal32/design.md 14, "Depth of 16-bit Z buffers").
- * The HAL puts both passes on its grid for 16-bit buffers. 24 quads of
- * 10x10 pixels, each a fan of two triangles, their top and bottom edges
- * at k/256 or (k + 1/2)/256 of a pixel above a pixel edge, pass 1 there
- * plus 4 ulps (red), pass 2 there minus 4 ulps (green); depth only along
- * y, 16 grid steps a pixel, on a grid value at each pixel centre. Every
- * quad must show green. */
-#define TP_GRID 262144.0                /* the HAL's depth grid for 16-bit buffers: 2^18 (FFPS_DEPTH16_BITS) */
+ * pattern of pixels. The HAL's scaled 24-bit buffer for a 16-bit request
+ * stores both passes' depths on its grid (hal32/design.md 14, "The
+ * 24-bit buffer"). 24 quads of 10x10 pixels, each a fan of two
+ * triangles, their top and bottom edges at k/256 or (k + 1/2)/256 of a
+ * pixel above a pixel edge, pass 1 there plus 4 ulps (red), pass 2 there
+ * minus 4 ulps (green); depth only along y, 16 quarter steps of a 16-bit
+ * step a pixel, on a multiple of 2^-18 at each pixel centre. Every quad
+ * must show green. */
+#define TP_Q 262144.0                   /* quarter steps of a 16-bit step in 1.0: 2^18 */
 static DWORD tp_func;                   /* pass 2's ZFUNC */
 
 static float tp_ulps(float f, int n)
@@ -4613,7 +4617,7 @@ static void tp_quad(LDEV *d, DWORD i, DWORD j, int ulps, DWORD c)
         float y = (k == 0 || k == 1) ? yt : yb;
         v[k].sx = (k == 0 || k == 3) ? x0 : x1;
         v[k].sy = tp_ulps(y, ulps);
-        v[k].sz = (float)((259600.0 + 16.0 * ((double)y + 0.5)) / TP_GRID);
+        v[k].sz = (float)((259600.0 + 16.0 * ((double)y + 0.5)) / TP_Q);
         v[k].rhw = 1.0f;
         v[k].color = c;
         v[k].specular = 0;
@@ -4650,71 +4654,346 @@ static void lscene_twopass(LDEV *d)
     l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
 }
 
-/* The edges of the grid steps (hal32/design.md 14, "The depth of a
- * 16-bit Z buffer"): flat quads over a written first pass (red) at depths
- * on the HAL's grid, a second pass with ZWRITEENABLE off. Rows 1 to 4
- * modulate (ZERO x SRCCOLOR, half red: 0x800000 where they pass). Row 1:
- * LESSEQUAL, the first pass 0.49 of a grid step past a grid value, the
- * second at 0.51, either side of the rounding edge: it passes. Row 2:
- * LESSEQUAL 1.2 grid steps behind: it fails. Row 3: GREATEREQUAL at 0.51
- * and 0.49: it passes. Row 4: LESS at the first pass's own depth: it
- * fails. Rows 5 to 7 paint green without blending, under LESSEQUAL:
- * either side of the edge it fails (no lean for a pass that paints), at
- * the same depth it passes, and 0.73 of a 16-bit step behind where a
- * 16-bit buffer would round both to one step (Half-Life's open gate in
- * its wall, docs/software.md) it fails. */
-static void lscene_twopass_edge(LDEV *d)
+/* The 16-bit Z scenes of z16rows.h (hal32/design.md 14, "The 24-bit
+ * buffer"): rows of flat quads, depths in quarter steps of a 16-bit step
+ * (g = 4 of the 24-bit buffer).
+ * Rows of 5 pixels every 6, from x 2 to 67. */
+static DWORD z_row0;                    /* the first z16_edge row of the scene */
+
+static void z_states(LDEV *d, BOOL zw, DWORD func, BOOL modulate)
 {
-    static const float z1[7] = { 0.49f, 0.49f, 0.51f, 0.1f, 0.49f, 0.1f, 2.4f },
-                       z2[7] = { 0.51f, 1.69f, 0.49f, 0.1f, 0.51f, 0.1f, 5.32f };
-    static const DWORD f2[7] = { D3DCMP_LESSEQUAL, D3DCMP_LESSEQUAL, D3DCMP_GREATEREQUAL, D3DCMP_LESS, D3DCMP_LESSEQUAL,
-                                 D3DCMP_LESSEQUAL, D3DCMP_LESSEQUAL };
-    DWORD r;
+    l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, modulate);
+    if (modulate) {
+        l_rs(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_ZERO);
+        l_rs(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_SRCCOLOR);
+    }
+    l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, zw);
+    l_rs(d, D3DRENDERSTATE_ZFUNC, func);
+}
+
+static void z_row(LDEV *d, DWORD r, float z, DWORD color)
+{
+    float y0 = (float)(2 + 6 * r) - 0.5f;
+    l_quad_z(d, 1.5f, y0, 67.5f, y0 + 5.0f, 0.0f, 0.0f, 1.0f, 1.0f, color, z);
+}
+
+static void z_back(LDEV *d)             /* the background at 0.999, depth written */
+{
     l_base(d);
     l_rs(d, D3DRENDERSTATE_ZENABLE, TRUE);
-    l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
-    l_rs(d, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+    z_states(d, TRUE, D3DCMP_ALWAYS, FALSE);
     l_quad_z(d, -0.5f, -0.5f, 69.5f, 44.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF101010, 0.999f);
-    for (r = 0; r < 7; r++) {
-        float y0 = (float)(2 + 6 * r) - 0.5f;
-        l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
-        l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
-        l_rs(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
-        l_quad_z(d, 1.5f, y0, 67.5f, y0 + 5.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFF0000, (float)((157284.0 + z1[r]) / TP_GRID));
-        if (r < 4) {
-            l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
-            l_rs(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_ZERO);
-            l_rs(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_SRCCOLOR);
-        }
-        l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, FALSE);
-        l_rs(d, D3DRENDERSTATE_ZFUNC, f2[r]);
-        l_quad_z(d, 1.5f, y0, 67.5f, y0 + 5.0f, 0.0f, 0.0f, 1.0f, 1.0f, r < 4 ? 0xFF800000 : 0xFF00FF00,
-                 (float)((157284.0 + z2[r]) / TP_GRID));
-    }
+}
+
+static void z_end(LDEV *d)
+{
     l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+    l_rs(d, D3DRENDERSTATE_ZBIAS, 0);
     l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
     l_rs(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
     l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
 }
 
-static DWORD want_twopass_edge(DWORD x, DWORD y)
+/* z16_edge: a first pass painted red at q1, a second at q2 with
+ * ZWRITEENABLE off that modulates (ZERO x SRCCOLOR, half red where it
+ * passes) or paints green */
+static void lscene_z16edge(LDEV *d)
 {
-    static const DWORD c[7] = { 0x800000, 0xFF0000, 0x800000, 0xFF0000, 0xFF0000, 0x00FF00, 0xFF0000 };
-    DWORD r = (y - 2) / 6;
-    if (x < 2 || x >= 68 || y < 2 || (y - 2) % 6 >= 5 || r >= 7) return 0x101010;
-    return c[r];
+    DWORD r;
+    z_back(d);
+    for (r = 0; r < 7; r++) {
+        const Z16ROW *e = &z16_edge[z_row0 + r];
+        z_states(d, TRUE, D3DCMP_LESSEQUAL, FALSE);
+        z_row(d, r, (float)((Z16_EDGE_BASE + e->q1) / Z16_Q), 0xFFFF0000);
+        z_states(d, FALSE, e->func, e->modulate);
+        z_row(d, r, (float)((Z16_EDGE_BASE + e->q2) / Z16_Q), e->modulate ? 0xFF800000 : 0xFF00FF00);
+    }
+    z_end(d);
 }
 
-/* The grid against a clear and ZBIAS (hal32/design.md 14, "The depth of
- * a 16-bit Z buffer"). Through IDirect3DDevice3 the Z buffer is cleared
- * to 0.3 (Clear2), off the grid: row 1 draws at 0.3 under LESSEQUAL and
+static DWORD want_z16rows(DWORD x, DWORD y, const Z16ROW *rows, DWORD n)
+{
+    DWORD r = (y - 2) / 6;
+    if (x < 2 || x >= 68 || y < 2 || (y - 2) % 6 >= 5 || r >= n) return 0x101010;
+    if (!rows[r].shown) return rows[r].q1 == Z16_Q ? 0x101010 : 0xFF0000;
+    return rows[r].modulate ? 0x800000 : 0x00FF00;
+}
+
+static DWORD want_z16edge(DWORD x, DWORD y)
+{
+    return want_z16rows(x, y, z16_edge + z_row0, 7);
+}
+
+/* z16_far: the buffer at 1.0 (IDirect3DDevice3: Clear2; IDirect3DDevice2,
+ * whose viewport clears no depth: a quad with ZFUNC ALWAYS), then green
+ * rows just in front of it */
+static void lscene_z16far(LDEV *d)
+{
+    D3DRECT rc;
+    DWORD r;
+    l_base(d);
+    l_rs(d, D3DRENDERSTATE_ZENABLE, TRUE);
+    if (d->ver == 3) {
+        rc.x1 = 0; rc.y1 = 0; rc.x2 = 70; rc.y2 = 45;
+        IDirect3DViewport3_Clear2(d->vp3, 1, &rc, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
+    } else {
+        z_states(d, TRUE, D3DCMP_ALWAYS, FALSE);
+        l_quad_z(d, -0.5f, -0.5f, 69.5f, 44.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF101010, (float)(Z16_FAR_BASE / Z16_Q));
+    }
+    for (r = 0; r < Z16_FAR_ROWS; r++) {
+        z_states(d, FALSE, z16_far[r].func, FALSE);
+        z_row(d, r, (float)(z16_far[r].q2 / Z16_Q), 0xFF00FF00);
+    }
+    z_end(d);
+}
+
+static DWORD want_z16far(DWORD x, DWORD y)
+{
+    return want_z16rows(x, y, z16_far, Z16_FAR_ROWS);
+}
+
+/* z16_bias: per row a depth, per column of 16 pixels a base (red), a
+ * blocker m4 quarter steps nearer (blue) and a decal with ZBIAS n (green)
+ * under LESSEQUAL */
+static void lscene_z16bias(LDEV *d)
+{
+    DWORD r, c;
+    z_back(d);
+    for (r = 0; r < Z16_BIAS_Z; r++)
+        for (c = 0; c < Z16_BIAS_COLS; c++) {
+            float x0 = (float)(2 + 17 * c) - 0.5f, y0 = (float)(2 + 10 * r) - 0.5f;
+            double q = z16_bias_q[r];
+            z_states(d, TRUE, D3DCMP_ALWAYS, FALSE);
+            l_quad_z(d, x0, y0, x0 + 15.0f, y0 + 8.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFF0000, (float)(q / Z16_Q));
+            z_states(d, TRUE, D3DCMP_LESSEQUAL, FALSE);
+            l_quad_z(d, x0, y0, x0 + 15.0f, y0 + 8.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF0000FF,
+                     (float)((q - z16_bias[c].m4) / Z16_Q));
+            z_states(d, FALSE, D3DCMP_LESSEQUAL, FALSE);
+            l_rs(d, D3DRENDERSTATE_ZBIAS, z16_bias[c].n);
+            l_quad_z(d, x0, y0, x0 + 15.0f, y0 + 8.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF00FF00, (float)(q / Z16_Q));
+            l_rs(d, D3DRENDERSTATE_ZBIAS, 0);
+        }
+    z_end(d);
+}
+
+static DWORD want_z16bias(DWORD x, DWORD y)
+{
+    DWORD r = (y - 2) / 10, c = (x - 2) / 17;
+    if (x < 2 || y < 2 || (x - 2) % 17 >= 15 || (y - 2) % 10 >= 8 || r >= Z16_BIAS_Z || c >= Z16_BIAS_COLS) return 0x101010;
+    return z16_bias[c].shown ? 0x00FF00 : 0x0000FF;
+}
+
+/* The Z lock: each column's value written through a Lock into rows 1 and
+ * 2, then green draws at v / 65535 under EQUAL (row 1, shown) and LESS
+ * (row 2, hidden); draws at (v + f) / 65535 in row 3, read back through
+ * a Lock, and a marker per column in row 4, drawn without depth: green
+ * where the lock read z16_lock_read, red where not */
+static void lscene_z16lock(LDEV *d)
+{
+    DWORD c, got[Z16_LOCK_COLS];
+    z_back(d);
+    for (c = 0; c < Z16_LOCK_COLS; c++) l_z16(2 + 11 * c, 2, z16_lock_v[c], 10, 11);
+    for (c = 0; c < Z16_LOCK_COLS; c++) {
+        float x0 = (float)(2 + 11 * c) - 0.5f, z = (float)((double)z16_lock_v[c] / 65535.0);
+        z_states(d, FALSE, D3DCMP_EQUAL, FALSE);
+        l_quad_z(d, x0, 1.5f, x0 + 10.0f, 6.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF00FF00, z);
+        z_states(d, FALSE, D3DCMP_LESS, FALSE);
+        l_quad_z(d, x0, 7.5f, x0 + 10.0f, 12.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF00FF00, z);
+        z_states(d, TRUE, D3DCMP_ALWAYS, FALSE);
+        l_quad_z(d, x0, 13.5f, x0 + 10.0f, 18.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF0000FF,
+                 (float)(((double)z16_lock_v[c] + z16_lock_f[c]) / 65535.0));
+    }
+    for (c = 0; c < Z16_LOCK_COLS; c++) got[c] = l_z16(2 + 11 * c + 5, 16, 0, 0, 0);
+    l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
+    for (c = 0; c < Z16_LOCK_COLS; c++) {
+        float x0 = (float)(2 + 11 * c) - 0.5f;
+        if (got[c] != z16_lock_read[c])
+            say("L%d Z lock: a draw at %lu + %lu/10 read %08lx, want %lu", d->ver, (DWORD)z16_lock_v[c],
+                (DWORD)(z16_lock_f[c] * 10.0 + 0.5), got[c], (DWORD)z16_lock_read[c]);
+        l_quad_z(d, x0, 19.5f, x0 + 10.0f, 24.5f, 0.0f, 0.0f, 1.0f, 1.0f,
+                 got[c] == z16_lock_read[c] ? 0xFF00FF00 : 0xFFFF0000, 0.5f);
+    }
+    z_end(d);
+}
+
+static DWORD want_z16lock(DWORD x, DWORD y)
+{
+    if (x < 2 || (x - 2) % 11 >= 10 || (x - 2) / 11 >= Z16_LOCK_COLS || y < 2 || y >= 25) return 0x101010;
+    if (y < 7) return 0x00FF00;
+    if (y < 13) return 0x101010;
+    if (y < 14) return NOCHECK;
+    if (y < 19) return 0x0000FF;
+    if (y < 20) return NOCHECK;
+    return 0x00FF00;
+}
+
+/* DDBLT_DEPTHFILL (DirectDraw's emulation writes the lock twin): each
+ * value of z16_fill_v into two rows, a green draw at v / 65535 under EQUAL
+ * (shown) and one under LESS (hidden) */
+static void lscene_z16fill(LDEV *d)
+{
+    DWORD i;
+    DDBLTFX fx;
+    RECT rc;
+    z_back(d);
+    for (i = 0; i < Z16_FILLS; i++) {
+        float z = (float)z16_fill_z(z16_fill_v[i]);
+        ZeroMemory(&fx, sizeof fx);
+        fx.dwSize = sizeof fx;
+        fx.dwFillDepth = z16_fill_v[i];
+        rc.left = 0; rc.right = 70; rc.top = (LONG)(2 + 12 * i); rc.bottom = rc.top + 11;
+        if (FAILED(IDirectDrawSurface4_Blt(l_z, &rc, NULL, NULL, DDBLT_DEPTHFILL | DDBLT_WAIT, &fx)))
+            say("L%d depth fill %04lx: refused", d->ver, (DWORD)z16_fill_v[i]);
+        z_states(d, FALSE, D3DCMP_EQUAL, FALSE);
+        z_row(d, 2 * i, z, 0xFF00FF00);
+        z_states(d, FALSE, D3DCMP_LESS, FALSE);
+        z_row(d, 2 * i + 1, z, 0xFF00FF00);
+    }
+    z_end(d);
+}
+
+static DWORD want_z16fill(DWORD x, DWORD y)
+{
+    DWORD r = (y - 2) / 6;
+    if (x < 2 || x >= 68 || y < 2 || (y - 2) % 6 >= 5 || r >= 2 * Z16_FILLS) return 0x101010;
+    return r & 1 ? 0x101010 : 0x00FF00;
+}
+
+/* One Z buffer, two contexts (hal32/design.md 14, "The 24-bit buffer":
+ * the first bind chooses the buffer's format, and its scale belongs to
+ * the buffer). z_mixed 0: the IDirect3DDevice3 binds it first, drawing
+ * the background and a base at 0.3 (depth only), then an
+ * IDirect3DDevice2 on the same target draws the rows; 1: the other way
+ * round. Rows: green at 0.3 under EQUAL (shown), a step behind under
+ * LESSEQUAL (hidden), a step in front under LESS (shown), red at 0.6
+ * under LESS (hidden). A DX7 context cannot share the buffer here: the
+ * DirectDraw object of DirectDrawCreate gives no IDirectDraw7
+ * (E_NOINTERFACE). */
+static DWORD z_mixed;
+
+static void zm_quad(LDEV *d, BOOL two, DWORD r, float z, DWORD func, DWORD color)
+{
+    D3DTLVERTEX v[4];
+    DWORD i;
+    float y0 = (float)(2 + 6 * r) - 0.5f;
+    for (i = 0; i < 4; i++) {
+        v[i].sx = (i & 1) ? 67.5f : 1.5f;
+        v[i].sy = (i & 2) ? y0 + 5.0f : y0;
+        v[i].sz = z;
+        v[i].rhw = 1.0f;
+        v[i].color = color;
+        v[i].specular = 0;
+        v[i].tu = v[i].tv = 0.0f;
+    }
+    if (two) {
+        IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_ZFUNC, func);
+        IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, 0);
+    } else {
+        IDirect3DDevice3_SetRenderState(d->d3, D3DRENDERSTATE_ZFUNC, func);
+        IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+    }
+}
+
+static void zm_draw(LDEV *d, BOOL two, BOOL base)
+{
+    const float zc = 0.3f, st = 1.0f / 65536.0f;
+    DWORD r;
+    if (two) {
+        IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_ZENABLE, TRUE);
+        IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_CULLMODE, D3DCULL_NONE);
+        IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_ZWRITEENABLE, base);
+    } else {
+        IDirect3DDevice3_SetRenderState(d->d3, D3DRENDERSTATE_ZENABLE, TRUE);
+        IDirect3DDevice3_SetRenderState(d->d3, D3DRENDERSTATE_CULLMODE, D3DCULL_NONE);
+        IDirect3DDevice3_SetRenderState(d->d3, D3DRENDERSTATE_ZWRITEENABLE, base);
+    }
+    if (base) {
+        D3DTLVERTEX v[4];
+        DWORD i;
+        for (i = 0; i < 4; i++) {
+            v[i].sx = (i & 1) ? 69.5f : -0.5f;
+            v[i].sy = (i & 2) ? 44.5f : -0.5f;
+            v[i].sz = 0.999f;
+            v[i].rhw = 1.0f;
+            v[i].color = 0xFF101010;
+            v[i].specular = 0;
+            v[i].tu = v[i].tv = 0.0f;
+        }
+        if (two) {
+            IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+            IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, 0);
+        } else {
+            IDirect3DDevice3_SetRenderState(d->d3, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+            IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+        }
+        for (r = 0; r < 4; r++) zm_quad(d, two, r, zc, D3DCMP_ALWAYS, 0xFF101010);
+        return;
+    }
+    zm_quad(d, two, 0, zc, D3DCMP_EQUAL, 0xFF00FF00);
+    zm_quad(d, two, 1, zc + st, D3DCMP_LESSEQUAL, 0xFF00FF00);
+    zm_quad(d, two, 2, zc - st, D3DCMP_LESS, 0xFF00FF00);
+    zm_quad(d, two, 3, 0.6f, D3DCMP_LESS, 0xFFFF0000);
+}
+
+static void lscene_zmixed(LDEV *d)
+{
+    LPDIRECTDRAWSURFACE rt1 = NULL;
+    LPDIRECT3DVIEWPORT2 vp2 = NULL;
+    D3DVIEWPORT2 vp;
+    LDEV e = *d;
+    HRESULT hr;
+    l_base(d);
+    if (!z_mixed) zm_draw(d, FALSE, TRUE);
+    IDirect3DDevice3_EndScene(d->d3);
+    e.d2 = NULL;
+    ZeroMemory(&vp, sizeof vp);
+    vp.dwSize = sizeof vp;
+    vp.dwWidth = 70;
+    vp.dwHeight = 45;
+    vp.dvClipX = -1.0f;
+    vp.dvClipY = 1.0f;
+    vp.dvClipWidth = 2.0f;
+    vp.dvClipHeight = 2.0f;
+    vp.dvMaxZ = 1.0f;
+    if (FAILED(hr = IDirectDrawSurface4_QueryInterface(d->rt, &IID_IDirectDrawSurface, (LPVOID *)&rt1)) ||
+        FAILED(hr = IDirect3D2_CreateDevice(l_d3d2, &IID_IDirect3DHALDevice, rt1, &e.d2)) ||
+        FAILED(hr = IDirect3D2_CreateViewport(l_d3d2, &vp2, NULL))) {
+        say("L%d two contexts: no IDirect3DDevice2 on the target (%08lx)", d->ver, hr);
+    } else {
+        IDirect3DDevice2_AddViewport(e.d2, vp2);
+        IDirect3DViewport2_SetViewport2(vp2, &vp);
+        IDirect3DDevice2_SetCurrentViewport(e.d2, vp2);
+        if (SUCCEEDED(IDirect3DDevice2_BeginScene(e.d2))) {
+            zm_draw(&e, TRUE, z_mixed != 0);
+            IDirect3DDevice2_EndScene(e.d2);
+        }
+        IDirect3DDevice2_DeleteViewport(e.d2, vp2);
+    }
+    if (vp2) IDirect3DViewport2_Release(vp2);
+    if (e.d2) IDirect3DDevice2_Release(e.d2);
+    if (rt1) IDirectDrawSurface_Release(rt1);
+    IDirect3DDevice3_BeginScene(d->d3);
+    if (z_mixed) zm_draw(d, FALSE, FALSE);
+    z_end(d);
+}
+
+static DWORD want_zmixed(DWORD x, DWORD y)
+{
+    DWORD r = (y - 2) / 6;
+    if (x < 2 || x >= 68 || y < 2 || (y - 2) % 6 >= 5 || r >= 4) return 0x101010;
+    return r == 0 || r == 2 ? 0x00FF00 : 0x101010;
+}
+
+/* A clear and ZBIAS on the 24-bit buffer (hal32/design.md 14, "The
+ * 24-bit buffer"). Through IDirect3DDevice3 the Z buffer is cleared to
+ * 0.3 (Clear2), between two 16-bit steps: row 1 draws at 0.3 under LESSEQUAL and
  * row 2 under EQUAL, both shown; row 3 one 16-bit step behind 0.3 stays
  * hidden. Through IDirect3DDevice2, whose Clear takes no depth, rows 1 to
  * 3 are not drawn. Rows 4 and 5: a surface (red)
- * whose depth runs over 25 grid steps along x, around 0.1 and 0.4, then
- * the same quad with ZBIAS 1 (green) under LESSEQUAL: it covers it
- * everywhere, where one ZBIAS step is half a grid step (0.1) and two. */
-static void lscene_gridclear(LDEV *d)
+ * whose depth runs over 25 quarter steps along x, around 0.1 and 0.4,
+ * then the same quad with ZBIAS 1 (green) under LESSEQUAL: it covers it
+ * everywhere. */
+static void lscene_zclear(LDEV *d)
 {
     D3DRECT r;
     D3DTLVERTEX v[4];
@@ -4760,7 +5039,7 @@ static void lscene_gridclear(LDEV *d)
     l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
 }
 
-static DWORD want_gridclear(DWORD x, DWORD y)
+static DWORD want_zclear(DWORD x, DWORD y)
 {
     if (x < 2 || x >= 68) return 0x101010;
     if ((l_ver == 3 && ((y >= 2 && y < 7) || (y >= 10 && y < 15))) || (y >= 26 && y < 31) || (y >= 34 && y < 39))
@@ -4769,8 +5048,7 @@ static DWORD want_gridclear(DWORD x, DWORD y)
 }
 
 /* scene_farplane's rows through IDirect3DDevice3 (Clear2 to 1.0) and
- * IDirect3DDevice2 (the viewport's Clear, to 1.0), on a 16-bit Z buffer:
- * the depth on the HAL's grid */
+ * IDirect3DDevice2 (the viewport's Clear, to 1.0), on a 16-bit Z buffer */
 static void lfp_quad(LDEV *d, DWORD r, float zl, float zr, float rhw, DWORD c)
 {
     D3DTLVERTEX v[4];
@@ -4942,11 +5220,32 @@ static void l_scenes(void)
     tp_func = D3DCMP_EQUAL;
     l_expect(lscene_twopass, "16-bit Z: a second pass with y a few ulps off, ZFUNC EQUAL, covers the first "
              "(Half-Life's lightmaps on alpha-tested surfaces)", want_twopass, 0);
-    l_expect(lscene_twopass_edge, "16-bit Z: modulating second passes either side of a grid step's edge (LESSEQUAL, "
-             "GREATEREQUAL: shown), 1.2 grid steps behind and LESS over itself (hidden); painting ones across the edge "
-             "(hidden), at the same depth (shown) and 0.73 of a 16-bit step behind (hidden)", want_twopass_edge, 2);
-    l_expect(lscene_gridclear, "16-bit Z: draws at a cleared depth off the grid (LESSEQUAL, EQUAL: shown; a step "
-             "behind: hidden), ZBIAS 1 over a surface at 0.1 and 0.4 (shown)", want_gridclear, 0);
+    z_row0 = 0;
+    l_expect(lscene_z16edge, "16-bit Z: modulating second passes either side of an edge of a quarter step (LESSEQUAL, "
+             "GREATEREQUAL: shown), 1.2 quarter steps behind and LESS over itself (hidden); painting ones across the "
+             "edge (hidden), at the same depth (shown) and 0.73 of a step behind (hidden)", want_z16edge, 2);
+    z_row0 = 7;
+    l_expect(lscene_z16edge, "16-bit Z: a modulating pass a step behind (hidden), EQUAL at the same depth (shown) and "
+             "across an edge (hidden), modulating EQUAL within a quarter step, LESSEQUAL 0.9 behind and GREATEREQUAL "
+             "0.9 in front (shown), LESS a quarter step in front (shown)", want_z16edge, 2);
+    l_expect(lscene_z16far, "16-bit Z: the far plane, cleared to 1.0: draws 0.3 of a quarter step in front (EQUAL, "
+             "LESSEQUAL shown, LESS hidden), 0.7 and 1.3 in front (LESS shown, EQUAL hidden)", want_z16far, 0);
+    l_expect(lscene_z16bias, "16-bit Z: ZBIAS 1 and 2 at 0.5 and 0.75 over a blocker a quarter step less or more "
+             "than n steps in front (shown, hidden)", want_z16bias, 0);
+    l_expect(lscene_z16lock, "16-bit Z: values written through a Lock, then draws at them (EQUAL shown, LESS hidden); "
+             "draws read back through a Lock", want_z16lock, 0);
+    l_expect(lscene_z16fill, "16-bit Z: DDBLT_DEPTHFILL 0xFFFF, 0x4CCD and 0, then draws at them (EQUAL shown, LESS "
+             "hidden; for 0xFFFF 0.3 of a quarter step in front)", want_z16fill, 0);
+    if (l_ver == 3 && l_d3d2) {
+        z_mixed = 0;
+        l_expect(lscene_zmixed, "16-bit Z: one buffer, written at 0.3 by an IDirect3DDevice3 that binds it first, "
+                 "drawn by an IDirect3DDevice2 (EQUAL and in front shown, a step behind hidden)", want_zmixed, 0);
+        z_mixed = 1;
+        l_expect(lscene_zmixed, "16-bit Z: one buffer, written at 0.3 by an IDirect3DDevice2 that binds it first, "
+                 "drawn by an IDirect3DDevice3 (EQUAL and in front shown, a step behind hidden)", want_zmixed, 0);
+    }
+    l_expect(lscene_zclear, "16-bit Z: draws at a cleared depth between two 16-bit steps (LESSEQUAL, EQUAL: shown; "
+             "a step behind: hidden), ZBIAS 1 over a surface at 0.1 and 0.4 (shown)", want_zclear, 0);
     fp_flags = D3DDP_DONOTCLIP;
     l_expect(lscene_farplane, "16-bit Z: XYZRHW depths at 1.0 and outside [0, 1], D3DDP_DONOTCLIP (drawn, clamped "
              "to [0, 1])", want_farplane, 0);
@@ -6128,6 +6427,173 @@ static void fsaa_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     DestroyWindow(wnd);
 }
 
+/* ------------------------------------------- backfill (`d3dtest backfill`) */
+
+/* Colour fills (DDBLT_COLORFILL) onto the back buffer of a DX7 flip chain
+ * that Direct3D draws into: the Driver demo clears its back buffer so
+ * every frame (docs/software.md "Driver demo"), and the HAL fills the
+ * buffer's shadow (hal32/design.md section 13). Each frame is flipped and
+ * the front read back: a whole fill under a triangle with a fill of part
+ * of it drawn after the triangle, a fill of part of the CPU's writes of a
+ * Lock under a triangle, a whole fill alone, and a Lock of the back
+ * buffer after a fill. */
+#define BF_C1 0x00103050
+#define BF_C2 0x00C03060
+#define BF_WH 0x00FFFFFF
+
+static DWORD bf_pack(DWORD c, DWORD bpp)
+{
+    if (bpp == 32) return c;
+    return ((c >> 19) & 31) << 11 | ((c >> 10) & 63) << 5 | ((c >> 3) & 31);
+}
+
+static void bf_fill(LPDIRECTDRAWSURFACE7 s, const RECT *r, DWORD c, DWORD bpp, const char *what)
+{
+    DDBLTFX fx;
+    HRESULT hr;
+    ZeroMemory(&fx, sizeof fx);
+    fx.dwSize = sizeof fx;
+    fx.dwFillColor = bf_pack(c, bpp);
+    hr = IDirectDrawSurface7_Blt(s, (RECT *)r, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+    check(SUCCEEDED(hr), "%s: Blt COLORFILL %06lx onto the back buffer%s (%08lx)", what, c, r ? " (part of it)" : "", hr);
+}
+
+static void bf_tri(LPDIRECT3DDEVICE7 d, float x, float y)
+{
+    TLV t[3];
+    if (FAILED(IDirect3DDevice7_BeginScene(d))) return;
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_FLAT);
+    t[0] = fs_v(x, y, FS_FG); t[1] = fs_v(x + 48, y, FS_FG); t[2] = fs_v(x, y + 48, FS_FG);
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLELIST, TLV_FVF, t, 3, 0);
+    IDirect3DDevice7_EndScene(d);
+}
+
+/* n points of `s` against their colours */
+static void bf_check(LPDIRECTDRAWSURFACE7 s, DWORD bpp, const int (*pt)[2], const DWORD *want, int n, const char *what)
+{
+    DDSURFACEDESC2 sd;
+    int i, bad = 0, tol = bpp == 16 ? 8 : 0;
+    char m[160];
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface7_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        check(FALSE, "%s: Lock for the read-back", what);
+        return;
+    }
+    m[0] = 0;
+    for (i = 0; i < n; i++) {
+        DWORD got = fs_widen(pixel(&sd, bpp, (DWORD)pt[i][0], (DWORD)pt[i][1]), bpp);
+        if (fs_diff(got, want[i]) > tol) {
+            if (!bad) wsprintfA(m, " (first at %d,%d: %06lx, want %06lx)", pt[i][0], pt[i][1], got, want[i]);
+            bad++;
+        }
+    }
+    IDirectDrawSurface7_Unlock(s, NULL);
+    check(bad == 0, "%s: %d of %d points off%s", what, bad, n, m);
+}
+
+static void bf_chain(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, DWORD bpp)
+{
+    static const int p1[5][2] = { { 100, 100 }, { 12, 12 }, { 25, 12 }, { 210, 210 }, { 300, 300 } };
+    static const int p2[7][2] = { { 112, 25 }, { 117, 25 }, { 122, 25 }, { 200, 100 }, { 305, 305 }, { 304, 354 }, { 12, 12 } };
+    static const int p3[3][2] = { { 100, 100 }, { 112, 25 }, { 304, 354 } };
+    static const int p4[2][2] = { { 100, 100 }, { 420, 420 } };
+    DWORD w1[5], w2[7], w3[3], w4[2];
+    DDSURFACEDESC2 sd;
+    DDSCAPS2 caps;
+    LPDIRECTDRAWSURFACE7 prim = NULL, back = NULL;
+    LPDIRECT3DDEVICE7 dev = NULL;
+    RECT r;
+    HRESULT hr;
+    char what[64];
+    int i;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX | DDSCAPS_3DDEVICE;
+    sd.dwBackBufferCount = 1;
+    hr = IDirectDraw7_CreateSurface(dd, &sd, &prim, NULL);
+    check(SUCCEEDED(hr), "backfill %lu bpp: flip chain with one back buffer (%08lx)", bpp, hr);
+    if (!prim) return;
+    ZeroMemory(&caps, sizeof caps);
+    caps.dwCaps = DDSCAPS_BACKBUFFER;
+    IDirectDrawSurface7_GetAttachedSurface(prim, &caps, &back);
+    if (back) hr = IDirect3D7_CreateDevice(d3d, &IID_IDirect3DHALDevice, back, &dev);
+    check(dev != NULL, "backfill %lu bpp: HAL device on the back buffer (%08lx)", bpp, hr);
+    if (dev) {
+        /* 1: the whole back buffer filled, a triangle, a fill of part of it over the triangle, one elsewhere */
+        wsprintfA(what, "backfill %lu bpp, frame 1", bpp);
+        bf_fill(back, NULL, BF_C1, bpp, what);
+        bf_tri(dev, 8, 8);
+        SetRect(&r, 20, 10, 40, 20);
+        bf_fill(back, &r, BF_C2, bpp, what);
+        SetRect(&r, 200, 200, 260, 240);
+        bf_fill(back, &r, BF_C2, bpp, what);
+        IDirectDrawSurface7_Flip(prim, NULL, DDFLIP_WAIT);
+        w1[0] = BF_C1; w1[1] = FS_FG; w1[2] = BF_C2; w1[3] = BF_C2; w1[4] = BF_C1;
+        bf_check(prim, bpp, p1, w1, 5, what);
+        /* 2: the other buffer (black since the chain was made): the CPU's white blocks, a fill over half of one, a triangle */
+        wsprintfA(what, "backfill %lu bpp, frame 2", bpp);
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        hr = IDirectDrawSurface7_Lock(back, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL);
+        check(SUCCEEDED(hr), "%s: Lock of the back buffer (%08lx)", what, hr);
+        if (SUCCEEDED(hr)) {
+            int x, y;
+            for (y = 20; y < 30; y++)
+                for (x = 110; x < 120; x++) {
+                    BYTE *p = (BYTE *)sd.lpSurface + y * sd.lPitch + x * (bpp / 8);
+                    BYTE *q = (BYTE *)sd.lpSurface + (y + 280) * sd.lPitch + (x + 190) * (bpp / 8);
+                    if (bpp == 16) *(WORD *)p = *(WORD *)q = 0xFFFF;
+                    else *(DWORD *)p = *(DWORD *)q = BF_WH;
+                }
+            IDirectDrawSurface7_Unlock(back, NULL);
+        }
+        SetRect(&r, 115, 20, 125, 30);
+        bf_fill(back, &r, BF_C2, bpp, what);
+        bf_tri(dev, 300, 350);
+        IDirectDrawSurface7_Flip(prim, NULL, DDFLIP_WAIT);
+        w2[0] = BF_WH; w2[1] = BF_C2; w2[2] = BF_C2; w2[3] = 0; w2[4] = BF_WH; w2[5] = FS_FG; w2[6] = 0;
+        bf_check(prim, bpp, p2, w2, 7, what);
+        /* 3: frame 1's buffer filled whole, nothing drawn */
+        wsprintfA(what, "backfill %lu bpp, frame 3", bpp);
+        bf_fill(back, NULL, BF_C1, bpp, what);
+        IDirectDrawSurface7_Flip(prim, NULL, DDFLIP_WAIT);
+        for (i = 0; i < 3; i++) w3[i] = BF_C1;
+        bf_check(prim, bpp, p3, w3, 3, what);
+        /* 4: a Lock of the back buffer after a whole fill and a fill of part of it */
+        wsprintfA(what, "backfill %lu bpp, a Lock after the fills", bpp);
+        bf_fill(back, NULL, BF_C2, bpp, what);
+        SetRect(&r, 400, 400, 440, 440);
+        bf_fill(back, &r, BF_C1, bpp, what);
+        w4[0] = BF_C2; w4[1] = BF_C1;
+        bf_check(back, bpp, p4, w4, 2, what);
+        IDirect3DDevice7_Release(dev);
+    }
+    if (back) IDirectDrawSurface7_Release(back);
+    IDirectDrawSurface7_Release(prim);
+}
+
+static void backfill_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    HWND wnd = CreateWindowExA(WS_EX_TOPMOST, "STATIC", "d3dtest", WS_POPUP | WS_VISIBLE, 0, 0, 640, 480, NULL, NULL,
+                               NULL, NULL);
+    static const DWORD bpps[2] = { 32, 16 };
+    HRESULT hr;
+    int i;
+    hr = IDirectDraw7_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    check(SUCCEEDED(hr), "backfill: SetCooperativeLevel exclusive (%08lx)", hr);
+    for (i = 0; i < 2; i++) {
+        hr = IDirectDraw7_SetDisplayMode(dd, 640, 480, bpps[i], 0, 0);
+        check(SUCCEEDED(hr), "backfill: SetDisplayMode 640x480x%lu (%08lx)", bpps[i], hr);
+        if (SUCCEEDED(hr)) bf_chain(dd, d3d, bpps[i]);
+    }
+    IDirectDraw7_RestoreDisplayMode(dd);
+    IDirectDraw7_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+    DestroyWindow(wnd);
+}
+
 /* ------------------------------------------- entries (`d3dtest entries`) */
 
 /* The calls that might reach the HAL entries no game or test program was
@@ -6421,6 +6887,1123 @@ static void entries_tests(HMODULE ddraw, LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     IDirectDraw_Release(dd1);
 }
 
+/* --------------------------------------- pal: 8-bit paletted textures */
+
+/*
+ * P8 textures (docs/plans/paletted.md 4.2; hal32/design.md 18): a texture
+ * of 8-bit indices with a DirectDraw palette, drawn 1:1 with point
+ * sampling and texel centres on pixel centres, read back and compared
+ * pixel by pixel with the palette's entry of each index (exact into an
+ * X8R8G8B8 target, within one 5- or 6-bit step into an R5G6B5 one).
+ * Through IDirect3DDevice7, IDirect3DDevice3 and IDirect3DDevice2
+ * (TEXTUREHANDLE), each into both targets: the texture, a palette
+ * changed between two draws of one batch, another palette attached
+ * between two draws, 32 textures on one palette changed between frames,
+ * a Lock of a sub-rectangle, a system-to-video Blt and a 2D Blt between
+ * P8 surfaces, a mip chain of one index a level, LINEAR filtering (the
+ * entries' ramp, not the indices'), COLORKEYENABLE with a key index,
+ * DDPCAPS_ALPHA palettes blended over a known colour, and a managed
+ * texture. `d3dtest pal` runs these; `d3dtest palprobe` runs the same
+ * calls with every judgement a note and every step said, so the HAL's
+ * log shows what each call hands it (plan step S1). `d3dtest palanim`
+ * times palette animation: 64 textures of 256x256 on one palette, 16
+ * drawn each frame, the palette changed every frame against not.
+ */
+#define PW 160
+#define PH 72
+
+typedef struct {
+    int ver;                            /* 7: IDirect3DDevice7, 3: IDirect3DDevice3, 2: IDirect3DDevice2 */
+    DWORD bpp;                          /* the target's: 32 (X8R8G8B8) or 16 (R5G6B5) */
+    LPDIRECT3DDEVICE7 d7;
+    LPDIRECT3DDEVICE3 d3;
+    LPDIRECT3DDEVICE2 d2;
+    LPDIRECTDRAWSURFACE7 rt7;
+    LPDIRECTDRAWSURFACE4 rt4;
+    LPDIRECTDRAWSURFACE rt1;
+    LPDIRECT3DVIEWPORT3 vp3;
+    LPDIRECT3DVIEWPORT2 vp2;
+} PDEV;
+
+typedef struct {
+    LPDIRECTDRAWSURFACE7 s7;
+    LPDIRECTDRAWSURFACE4 s4;
+    LPDIRECT3DTEXTURE2 t2;
+    D3DTEXTUREHANDLE th;
+    DWORD w, h, levels;
+} PTEX;
+
+static LPDIRECTDRAW7 p_dd7;
+static LPDIRECT3D7 g_pd3d;
+static BOOL p_probe;                    /* palprobe: notes, not checks */
+static char p_tag[24];                  /* "DX7 32", "DX6 16", ... */
+static DWORD p_img[PH][PW];             /* the target read back, X8R8G8B8 */
+
+static void pcheck(BOOL ok, const char *fmt, ...)
+{
+    char buf[400];
+    va_list ap;
+    va_start(ap, fmt);
+    wvsprintfA(buf, fmt, ap);
+    va_end(ap);
+    if (p_probe) say("palprobe %s: %s %s", p_tag, ok ? "as a check: ok  " : "as a check: FAILS", buf);
+    else check(ok, "pal %s: %s", p_tag, buf);
+}
+
+static void pstep(const char *fmt, ...)
+{
+    char buf[300];
+    va_list ap;
+    if (!p_probe) return;
+    va_start(ap, fmt);
+    wvsprintfA(buf, fmt, ap);
+    va_end(ap);
+    say("palprobe %s: step: %s", p_tag, buf);
+}
+
+/* entry i of palette set k: the red channel differs for every index of a set */
+static PALETTEENTRY pe_of(DWORD k, DWORD i)
+{
+    PALETTEENTRY e;
+    e.peRed = (BYTE)(i + k * 85);
+    e.peGreen = (BYTE)(i * 7 + k * 50 + 3);
+    e.peBlue = (BYTE)(255 - i + k * 30);
+    e.peFlags = 0;
+    return e;
+}
+static DWORD rgb_pe(PALETTEENTRY e) { return (DWORD)e.peRed << 16 | (DWORD)e.peGreen << 8 | e.peBlue; }
+static DWORD rgb_of_set(DWORD k, DWORD i) { return rgb_pe(pe_of(k, i)); }
+
+typedef BYTE (*PIDX)(DWORD l, DWORD x, DWORD y);
+static BYTE idx_pattern(DWORD l, DWORD x, DWORD y) { (void)l; return (BYTE)(x * 5 + y * 67 + (x * y >> 4)); }
+static BYTE idx_pattern2(DWORD l, DWORD x, DWORD y) { (void)l; return (BYTE)(255 - x * 3 - y * 11); }
+static BYTE idx_pattern3(DWORD l, DWORD x, DWORD y) { (void)l; return (BYTE)((x ^ y) * 9 + 1); }
+static BYTE idx_levels(DWORD l, DWORD x, DWORD y) { (void)x; (void)y; return (BYTE)(10 + l * 20); }
+
+static void p_rs(PDEV *d, D3DRENDERSTATETYPE s, DWORD v)
+{
+    if (d->ver == 7) IDirect3DDevice7_SetRenderState(d->d7, s, v);
+    else if (d->ver == 3) IDirect3DDevice3_SetRenderState(d->d3, s, v);
+    else IDirect3DDevice2_SetRenderState(d->d2, s, v);
+}
+
+static void p_tss(PDEV *d, D3DTEXTURESTAGESTATETYPE s, DWORD v)
+{
+    if (d->ver == 7) IDirect3DDevice7_SetTextureStageState(d->d7, 0, s, v);
+    else if (d->ver == 3) IDirect3DDevice3_SetTextureStageState(d->d3, 0, s, v);
+}
+
+/* point or linear sampling, with or without nearest mip levels; clamped */
+static void p_filter(PDEV *d, BOOL linear, BOOL mip)
+{
+    if (d->ver == 2) {
+        p_rs(d, D3DRENDERSTATE_TEXTUREMAG, linear ? D3DFILTER_LINEAR : D3DFILTER_NEAREST);
+        p_rs(d, D3DRENDERSTATE_TEXTUREMIN, mip ? D3DFILTER_MIPNEAREST : linear ? D3DFILTER_LINEAR : D3DFILTER_NEAREST);
+        p_rs(d, D3DRENDERSTATE_TEXTUREADDRESS, D3DTADDRESS_CLAMP);
+        return;
+    }
+    p_tss(d, D3DTSS_MAGFILTER, linear ? D3DTFG_LINEAR : D3DTFG_POINT);
+    p_tss(d, D3DTSS_MINFILTER, linear ? D3DTFN_LINEAR : D3DTFN_POINT);
+    p_tss(d, D3DTSS_MIPFILTER, mip ? D3DTFP_POINT : D3DTFP_NONE);
+    p_tss(d, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+    p_tss(d, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+}
+
+static void p_state(PDEV *d)
+{
+    p_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
+    p_rs(d, D3DRENDERSTATE_CULLMODE, D3DCULL_NONE);
+    p_rs(d, D3DRENDERSTATE_DITHERENABLE, FALSE);
+    p_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+    p_rs(d, D3DRENDERSTATE_COLORKEYENABLE, FALSE);
+    if (d->ver == 7) IDirect3DDevice7_SetRenderState(d->d7, D3DRENDERSTATE_LIGHTING, FALSE);
+    if (d->ver == 2) {
+        p_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_COPY);    /* texture colour and alpha (legacy.h) */
+    } else {
+        p_tss(d, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        p_tss(d, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+        p_tss(d, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        p_tss(d, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    }
+    p_filter(d, FALSE, FALSE);
+}
+
+static void p_fill(PDEV *d, DWORD rgb)
+{
+    DDBLTFX fx;
+    ZeroMemory(&fx, sizeof fx);
+    fx.dwSize = sizeof fx;
+    fx.dwFillColor = pack(rgb, d->bpp);
+    if (d->ver == 7) IDirectDrawSurface7_Blt(d->rt7, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+    else IDirectDrawSurface4_Blt(d->rt4, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+}
+
+static void p_close(PDEV *d)
+{
+    if (d->vp3) { IDirect3DDevice3_DeleteViewport(d->d3, d->vp3); IDirect3DViewport3_Release(d->vp3); }
+    if (d->vp2) { IDirect3DDevice2_DeleteViewport(d->d2, d->vp2); IDirect3DViewport2_Release(d->vp2); }
+    if (d->d7) IDirect3DDevice7_Release(d->d7);
+    if (d->d3) IDirect3DDevice3_Release(d->d3);
+    if (d->d2) IDirect3DDevice2_Release(d->d2);
+    if (d->rt1) IDirectDrawSurface_Release(d->rt1);
+    if (d->rt7) IDirectDrawSurface7_Release(d->rt7);
+    if (d->rt4) IDirectDrawSurface4_Release(d->rt4);
+    ZeroMemory(d, sizeof *d);
+}
+
+static BOOL p_open(PDEV *d, int ver, DWORD bpp, DWORD w, DWORD h)
+{
+    DDPIXELFORMAT pf;
+    D3DVIEWPORT2 vp;
+    HRESULT hr = E_FAIL;
+    ZeroMemory(d, sizeof *d);
+    d->ver = ver;
+    d->bpp = bpp;
+    ZeroMemory(&pf, sizeof pf);
+    pf.dwSize = sizeof pf;
+    pf.dwFlags = DDPF_RGB;
+    pf.dwRGBBitCount = bpp;
+    pf.dwRBitMask = bpp == 16 ? 0xF800 : 0x00FF0000;
+    pf.dwGBitMask = bpp == 16 ? 0x07E0 : 0x0000FF00;
+    pf.dwBBitMask = bpp == 16 ? 0x001F : 0x000000FF;
+    ZeroMemory(&vp, sizeof vp);
+    vp.dwSize = sizeof vp;
+    vp.dwWidth = w;
+    vp.dwHeight = h;
+    vp.dvClipX = -1.0f;
+    vp.dvClipY = 1.0f;
+    vp.dvClipWidth = 2.0f;
+    vp.dvClipHeight = 2.0f;
+    vp.dvMaxZ = 1.0f;
+    if (ver == 7) {
+        if (!(d->rt7 = surface(p_dd7, w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, &pf, &hr)))
+            goto fail;
+        if (FAILED(hr = IDirect3D7_CreateDevice(g_pd3d, &IID_IDirect3DHALDevice, d->rt7, &d->d7))) goto fail;
+    } else {
+        if (!(d->rt4 = l_surface(w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, &pf))) goto fail;
+        if (ver == 3) {
+            if (FAILED(hr = IDirect3D3_CreateDevice(l_d3d3, &IID_IDirect3DHALDevice, d->rt4, &d->d3, NULL))) goto fail;
+            if (FAILED(hr = IDirect3D3_CreateViewport(l_d3d3, &d->vp3, NULL))) goto fail;
+            IDirect3DDevice3_AddViewport(d->d3, d->vp3);
+            IDirect3DViewport3_SetViewport2(d->vp3, &vp);
+            IDirect3DDevice3_SetCurrentViewport(d->d3, d->vp3);
+        } else {
+            if (FAILED(hr = IDirectDrawSurface4_QueryInterface(d->rt4, &IID_IDirectDrawSurface, (LPVOID *)&d->rt1)))
+                goto fail;
+            if (FAILED(hr = IDirect3D2_CreateDevice(l_d3d2, &IID_IDirect3DHALDevice, d->rt1, &d->d2))) goto fail;
+            if (FAILED(hr = IDirect3D2_CreateViewport(l_d3d2, &d->vp2, NULL))) goto fail;
+            IDirect3DDevice2_AddViewport(d->d2, d->vp2);
+            IDirect3DViewport2_SetViewport2(d->vp2, &vp);
+            IDirect3DDevice2_SetCurrentViewport(d->d2, d->vp2);
+        }
+    }
+    return TRUE;
+fail:
+    check(FALSE, "pal %s: the HAL device on a %lu-bit target (%08lx)", p_tag, bpp, hr);
+    p_close(d);
+    return FALSE;
+}
+
+static void p_begin(PDEV *d)
+{
+    if (d->ver == 7) IDirect3DDevice7_BeginScene(d->d7);
+    else if (d->ver == 3) IDirect3DDevice3_BeginScene(d->d3);
+    else IDirect3DDevice2_BeginScene(d->d2);
+    p_state(d);
+}
+
+static void p_end(PDEV *d)
+{
+    if (d->ver == 7) IDirect3DDevice7_EndScene(d->d7);
+    else if (d->ver == 3) IDirect3DDevice3_EndScene(d->d3);
+    else IDirect3DDevice2_EndScene(d->d2);
+}
+
+/* a quad of D3DTLVERTEX, texture coordinates (u0, v0)-(u1, v1) */
+static void p_quad(PDEV *d, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, DWORD c)
+{
+    D3DTLVERTEX v[4];
+    DWORD i;
+    for (i = 0; i < 4; i++) {
+        v[i].sx = (i & 1) ? x1 : x0;
+        v[i].sy = (i & 2) ? y1 : y0;
+        v[i].sz = 0.5f;
+        v[i].rhw = 1.0f;
+        v[i].color = c;
+        v[i].specular = 0;
+        v[i].tu = (i & 1) ? u1 : u0;
+        v[i].tv = (i & 2) ? v1 : v0;
+    }
+    if (d->ver == 7) IDirect3DDevice7_DrawPrimitive(d->d7, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+    else if (d->ver == 3) IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+    else IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, 0);
+}
+
+/* the texture 1:1 at (x, y): w x h pixels, texel centres on pixel centres */
+static void p_draw(PDEV *d, DWORD x, DWORD y, DWORD w, DWORD h)
+{
+    p_quad(d, (float)x - 0.5f, (float)y - 0.5f, (float)(x + w) - 0.5f, (float)(y + h) - 0.5f, 0.0f, 0.0f, 1.0f, 1.0f,
+           0xFFFFFFFF);
+}
+
+static void p_bind(PDEV *d, PTEX *t)
+{
+    if (d->ver == 7) IDirect3DDevice7_SetTexture(d->d7, 0, t ? t->s7 : NULL);
+    else if (d->ver == 3) IDirect3DDevice3_SetTexture(d->d3, 0, t ? t->t2 : NULL);
+    else IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_TEXTUREHANDLE, t ? t->th : 0);
+}
+
+/* the target into p_img (X8R8G8B8) */
+static BOOL p_read(PDEV *d)
+{
+    DDSURFACEDESC2 sd;
+    DWORD x, y;
+    HRESULT hr;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    hr = d->ver == 7 ? IDirectDrawSurface7_Lock(d->rt7, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL)
+                     : IDirectDrawSurface4_Lock(d->rt4, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL);
+    if (FAILED(hr)) return FALSE;
+    for (y = 0; y < PH && y < sd.dwHeight; y++)
+        for (x = 0; x < PW && x < sd.dwWidth; x++) {
+            DWORD p = pixel(&sd, d->bpp, x, y);
+            if (d->bpp == 16) {
+                DWORD r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
+                p = (r << 19 | (r >> 2) << 16) | (g << 10 | (g >> 4) << 8) | (b << 3 | b >> 2);
+            }
+            p_img[y][x] = p & 0xFFFFFF;
+        }
+    if (d->ver == 7) IDirectDrawSurface7_Unlock(d->rt7, NULL);
+    else IDirectDrawSurface4_Unlock(d->rt4, NULL);
+    return TRUE;
+}
+
+/* the farthest channel distance */
+static DWORD p_diff(DWORD a, DWORD b)
+{
+    DWORD k, d = 0;
+    for (k = 0; k < 24; k += 8) {
+        DWORD u = (a >> k) & 0xFF, v = (b >> k) & 0xFF, e = u > v ? u - v : v - u;
+        if (e > d) d = e;
+    }
+    return d;
+}
+
+typedef DWORD (*PWANT)(DWORD x, DWORD y);   /* the colour expected at (x, y) of a rectangle */
+
+/* the rectangle (x0, y0, w, h) of p_img against want(); the bad pixels */
+static DWORD p_judge(PDEV *d, DWORD x0, DWORD y0, DWORD w, DWORD h, PWANT want, DWORD tol, char *where)
+{
+    DWORD x, y, bad = 0, t = tol + (d->bpp == 16 ? 8 : 0);
+    if (where) where[0] = 0;
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            DWORD e = want(x, y), g = p_img[y0 + y][x0 + x];
+            if (p_diff(e, g) > t) {
+                if (!bad && where) wsprintfA(where, " first at %lu,%lu: %06lx, want %06lx", x0 + x, y0 + y, g, e);
+                bad++;
+            }
+        }
+    return bad;
+}
+
+/* the judge and its line */
+static void p_expect(PDEV *d, DWORD x0, DWORD y0, DWORD w, DWORD h, PWANT want, DWORD tol, const char *what)
+{
+    char where[96];
+    DWORD bad = p_judge(d, x0, y0, w, h, want, tol, where);
+    pcheck(bad == 0, "%s: %lu of %lu pixels wrong%s", what, bad, w * h, where);
+}
+
+static LPDIRECTDRAWPALETTE p_palette(PDEV *d, DWORD set, BOOL alpha)
+{
+    PALETTEENTRY pe[256];
+    LPDIRECTDRAWPALETTE p = NULL;
+    DWORD i, caps = DDPCAPS_8BIT | DDPCAPS_ALLOW256 | (alpha ? DDPCAPS_ALPHA : 0);
+    HRESULT hr;
+    for (i = 0; i < 256; i++) pe[i] = pe_of(set, i);
+    hr = d->ver == 7 ? IDirectDraw7_CreatePalette(p_dd7, caps, pe, &p, NULL)
+                     : IDirectDraw4_CreatePalette(l_dd4, caps, pe, &p, NULL);
+    if (FAILED(hr)) {
+        pcheck(FALSE, "CreatePalette (caps %08lx): %08lx", caps, hr);
+        return NULL;
+    }
+    pstep("CreatePalette set %lu caps %08lx: %08lx", set, caps, (DWORD)p);
+    return p;
+}
+
+static void p_entries(LPDIRECTDRAWPALETTE p, DWORD set)
+{
+    PALETTEENTRY pe[256];
+    DWORD i;
+    HRESULT hr;
+    for (i = 0; i < 256; i++) pe[i] = pe_of(set, i);
+    hr = IDirectDrawPalette_SetEntries(p, 0, 0, 256, pe);
+    pstep("SetEntries %08lx: 256 of set %lu: %08lx", (DWORD)p, set, hr);
+    if (FAILED(hr)) pcheck(FALSE, "SetEntries: %08lx", hr);
+}
+
+/* the indices of every level from f (DX7 or DX4 surfaces) */
+static void p_fill_tex(PTEX *t, PIDX f)
+{
+    DDSURFACEDESC2 sd;
+    LPDIRECTDRAWSURFACE7 l7 = t->s7, n7;
+    LPDIRECTDRAWSURFACE4 l4 = t->s4, n4;
+    DDSCAPS2 caps;
+    DWORD l, x, y;
+    HRESULT hr;
+    if (l7) IDirectDrawSurface7_AddRef(l7);
+    if (l4) IDirectDrawSurface4_AddRef(l4);
+    for (l = 0; l < t->levels && (l7 || l4); l++) {
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        hr = l7 ? IDirectDrawSurface7_Lock(l7, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL)
+                : IDirectDrawSurface4_Lock(l4, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL);
+        if (SUCCEEDED(hr)) {
+            for (y = 0; y < sd.dwHeight; y++)
+                for (x = 0; x < sd.dwWidth; x++) ((BYTE *)sd.lpSurface)[y * sd.lPitch + x] = f(l, x, y);
+            if (l7) IDirectDrawSurface7_Unlock(l7, NULL);
+            else IDirectDrawSurface4_Unlock(l4, NULL);
+        } else {
+            pcheck(FALSE, "Lock of level %lu: %08lx", l, hr);
+        }
+        ZeroMemory(&caps, sizeof caps);
+        caps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP;
+        n7 = NULL;
+        n4 = NULL;
+        if (l + 1 < t->levels) {
+            if (l7) IDirectDrawSurface7_GetAttachedSurface(l7, &caps, &n7);
+            else IDirectDrawSurface4_GetAttachedSurface(l4, &caps, &n4);
+        }
+        if (l7) IDirectDrawSurface7_Release(l7);
+        if (l4) IDirectDrawSurface4_Release(l4);
+        l7 = n7;
+        l4 = n4;
+    }
+    if (l7) IDirectDrawSurface7_Release(l7);
+    if (l4) IDirectDrawSurface4_Release(l4);
+}
+
+static void p_free(PTEX *t)
+{
+    if (t->t2) IDirect3DTexture2_Release(t->t2);
+    if (t->s7) IDirectDrawSurface7_Release(t->s7);
+    if (t->s4) IDirectDrawSurface4_Release(t->s4);
+    ZeroMemory(t, sizeof *t);
+}
+
+/* a P8 texture of the device's DirectDraw object: video memory, or
+ * managed (DDSCAPS2_TEXTUREMANAGE); its indices from f, its palette p */
+static BOOL p_tex(PDEV *d, PTEX *t, DWORD w, DWORD h, DWORD levels, BOOL managed, PIDX f, LPDIRECTDRAWPALETTE p)
+{
+    DDSURFACEDESC2 sd;
+    HRESULT hr;
+    ZeroMemory(t, sizeof *t);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT | (levels > 1 ? DDSD_MIPMAPCOUNT : 0);
+    sd.dwWidth = w;
+    sd.dwHeight = h;
+    sd.dwMipMapCount = levels;
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | (managed ? 0 : DDSCAPS_VIDEOMEMORY) |
+                        (levels > 1 ? DDSCAPS_MIPMAP | DDSCAPS_COMPLEX : 0);
+    sd.ddsCaps.dwCaps2 = managed ? DDSCAPS2_TEXTUREMANAGE : 0;
+    sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
+    sd.ddpfPixelFormat.dwFlags = DDPF_RGB | DDPF_PALETTEINDEXED8;
+    sd.ddpfPixelFormat.dwRGBBitCount = 8;
+    t->w = w;
+    t->h = h;
+    t->levels = levels;
+    if (d->ver == 7) hr = IDirectDraw7_CreateSurface(p_dd7, &sd, &t->s7, NULL);
+    else hr = IDirectDraw4_CreateSurface(l_dd4, &sd, &t->s4, NULL);
+    pstep("CreateSurface P8 %lux%lu, %lu levels%s: %08lx", w, h, levels, managed ? ", managed" : "", hr);
+    if (FAILED(hr)) {
+        pcheck(FALSE, "CreateSurface P8 %lux%lu, %lu levels%s: %08lx", w, h, levels, managed ? ", managed" : "", hr);
+        ZeroMemory(t, sizeof *t);
+        return FALSE;
+    }
+    if (d->ver != 7) {
+        if (FAILED(hr = IDirectDrawSurface4_QueryInterface(t->s4, &IID_IDirect3DTexture2, (LPVOID *)&t->t2))) {
+            pcheck(FALSE, "IDirect3DTexture2: %08lx", hr);
+            p_free(t);
+            return FALSE;
+        }
+        if (d->ver == 2 && (FAILED(hr = IDirect3DTexture2_GetHandle(t->t2, d->d2, &t->th)) || !t->th)) {
+            pcheck(FALSE, "GetHandle: %08lx", hr);
+            p_free(t);
+            return FALSE;
+        }
+    }
+    if (f) p_fill_tex(t, f);
+    if (p) {
+        hr = d->ver == 7 ? IDirectDrawSurface7_SetPalette(t->s7, p) : IDirectDrawSurface4_SetPalette(t->s4, p);
+        pstep("SetPalette %08lx on the texture: %08lx", (DWORD)p, hr);
+        if (FAILED(hr)) pcheck(FALSE, "SetPalette: %08lx", hr);
+    }
+    return TRUE;
+}
+
+static HRESULT p_setpal(PDEV *d, PTEX *t, LPDIRECTDRAWPALETTE p)
+{
+    HRESULT hr = d->ver == 7 ? IDirectDrawSurface7_SetPalette(t->s7, p) : IDirectDrawSurface4_SetPalette(t->s4, p);
+    pstep("SetPalette %08lx on the texture: %08lx", (DWORD)p, hr);
+    return hr;
+}
+
+/* the expectations: palette set p_set over the pattern p_pat, at level p_lvl */
+static DWORD p_set;
+static PIDX p_pat;
+static DWORD want_pat(DWORD x, DWORD y) { return rgb_of_set(p_set, p_pat(0, x, y)); }
+static RECT p_lockr;
+static DWORD want_locked(DWORD x, DWORD y)
+{
+    BYTE i = idx_pattern(0, x, y);
+    if ((LONG)x >= p_lockr.left && (LONG)x < p_lockr.right && (LONG)y >= p_lockr.top && (LONG)y < p_lockr.bottom)
+        i = (BYTE)(i + 100);
+    return rgb_of_set(0, i);
+}
+
+static void p_scene_texture(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (p_tex(d, &t, 64, 64, 1, FALSE, idx_pattern, a)) {
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        p_end(d);
+        pstep("drawn, read back");
+        if (p_read(d)) {
+            p_set = 0;
+            p_pat = idx_pattern;
+            p_expect(d, 0, 0, 64, 64, want_pat, 0, "texture: every index its entry");
+        }
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* SetEntries between two draws of one batch: the first quad keeps the old colours */
+static void p_scene_change(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (p_tex(d, &t, 64, 64, 1, FALSE, idx_pattern, a)) {
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        pstep("drawn left; SetEntries next, in the same scene");
+        p_entries(a, 1);
+        p_draw(d, 80, 0, 64, 64);
+        p_end(d);
+        pstep("drawn right, read back");
+        if (p_read(d)) {
+            p_pat = idx_pattern;
+            p_set = 0;
+            p_expect(d, 0, 0, 64, 64, want_pat, 0, "change: the draw before SetEntries, the old entries");
+            p_set = 1;
+            p_expect(d, 80, 0, 64, 64, want_pat, 0, "change: the draw after SetEntries, the new entries");
+        }
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* another palette attached between two draws */
+static void p_scene_setpalette(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a, b;
+    PTEX t;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (!(b = p_palette(d, 2, FALSE))) {
+        IDirectDrawPalette_Release(a);
+        return;
+    }
+    if (p_tex(d, &t, 64, 64, 1, FALSE, idx_pattern, a)) {
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        pstep("drawn left; SetPalette(B) next, in the same scene");
+        p_setpal(d, &t, b);
+        p_draw(d, 80, 0, 64, 64);
+        p_end(d);
+        if (p_read(d)) {
+            p_pat = idx_pattern;
+            p_set = 0;
+            p_expect(d, 0, 0, 64, 64, want_pat, 0, "setpalette: the draw before, palette A");
+            p_set = 2;
+            p_expect(d, 80, 0, 64, 64, want_pat, 0, "setpalette: the draw after SetPalette, palette B");
+        }
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+    IDirectDrawPalette_Release(b);
+}
+
+/* 32 textures of 8x8 on one palette: drawn, the palette changed, drawn */
+static void p_scene_shared(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    static PTEX t[32];
+    DWORD i, k, n = 0, bad[2] = { 0, 0 };
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    for (i = 0; i < 32; i++)
+        if (p_tex(d, &t[i], 8, 8, 1, FALSE, idx_pattern, a)) n++;
+    if (n == 32) {
+        for (k = 0; k < 2; k++) {
+            if (k) p_entries(a, 3);
+            p_fill(d, 0x101010);
+            p_begin(d);
+            for (i = 0; i < 32; i++) {
+                p_bind(d, &t[i]);
+                p_draw(d, (i % 16) * 10, (i / 16) * 10, 8, 8);
+            }
+            p_end(d);
+            if (!p_read(d)) continue;
+            p_pat = idx_pattern;
+            p_set = k ? 3 : 0;
+            for (i = 0; i < 32; i++) bad[k] += p_judge(d, (i % 16) * 10, (i / 16) * 10, 8, 8, want_pat, 0, NULL);
+        }
+        pcheck(bad[0] == 0, "shared: 32 textures on one palette: %lu pixels wrong", bad[0]);
+        pcheck(bad[1] == 0, "shared: the palette changed, all 32 drawn again: %lu pixels wrong", bad[1]);
+    }
+    p_bind(d, NULL);
+    for (i = 0; i < 32; i++) p_free(&t[i]);
+    IDirectDrawPalette_Release(a);
+}
+
+/* indices changed through a Lock of a sub-rectangle */
+static void p_scene_lock(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    DDSURFACEDESC2 sd;
+    DWORD x, y;
+    HRESULT hr;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (p_tex(d, &t, 64, 64, 1, FALSE, idx_pattern, a)) {
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        p_end(d);
+        p_read(d);
+        SetRect(&p_lockr, 16, 8, 40, 24);
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        hr = d->ver == 7 ? IDirectDrawSurface7_Lock(t.s7, &p_lockr, &sd, DDLOCK_WAIT, NULL)
+                         : IDirectDrawSurface4_Lock(t.s4, &p_lockr, &sd, DDLOCK_WAIT, NULL);
+        pstep("Lock of 16,8-40,24: %08lx", hr);
+        if (SUCCEEDED(hr)) {
+            for (y = 0; y < 16; y++)
+                for (x = 0; x < 24; x++)
+                    ((BYTE *)sd.lpSurface)[y * sd.lPitch + x] = (BYTE)(idx_pattern(0, 16 + x, 8 + y) + 100);
+            if (d->ver == 7) IDirectDrawSurface7_Unlock(t.s7, &p_lockr);
+            else IDirectDrawSurface4_Unlock(t.s4, &p_lockr);
+        }
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        p_end(d);
+        if (SUCCEEDED(hr) && p_read(d)) p_expect(d, 0, 0, 64, 64, want_locked, 0, "lock: a sub-rectangle's new indices");
+        else pcheck(FALSE, "lock: Lock of a sub-rectangle %08lx", hr);
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* indices from a system-memory surface (Blt) and from another P8 texture (2D Blt) */
+static void p_scene_blt(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t, u;
+    DDSURFACEDESC2 sd;
+    LPDIRECTDRAWSURFACE7 m7 = NULL;
+    LPDIRECTDRAWSURFACE4 m4 = NULL;
+    DWORD x, y;
+    HRESULT hr = E_FAIL;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (!p_tex(d, &t, 64, 64, 1, FALSE, idx_pattern, a)) {
+        IDirectDrawPalette_Release(a);
+        return;
+    }
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT;
+    sd.dwWidth = 64;
+    sd.dwHeight = 64;
+    sd.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
+    sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
+    sd.ddpfPixelFormat.dwFlags = DDPF_RGB | DDPF_PALETTEINDEXED8;
+    sd.ddpfPixelFormat.dwRGBBitCount = 8;
+    if (d->ver == 7) hr = IDirectDraw7_CreateSurface(p_dd7, &sd, &m7, NULL);
+    else hr = IDirectDraw4_CreateSurface(l_dd4, &sd, &m4, NULL);
+    if (SUCCEEDED(hr)) {
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        hr = m7 ? IDirectDrawSurface7_Lock(m7, NULL, &sd, DDLOCK_WAIT, NULL)
+                : IDirectDrawSurface4_Lock(m4, NULL, &sd, DDLOCK_WAIT, NULL);
+        if (SUCCEEDED(hr)) {
+            for (y = 0; y < 64; y++)
+                for (x = 0; x < 64; x++) ((BYTE *)sd.lpSurface)[y * sd.lPitch + x] = idx_pattern2(0, x, y);
+            if (m7) IDirectDrawSurface7_Unlock(m7, NULL);
+            else IDirectDrawSurface4_Unlock(m4, NULL);
+        }
+        hr = m7 ? IDirectDrawSurface7_Blt(t.s7, NULL, m7, NULL, DDBLT_WAIT, NULL)
+                : IDirectDrawSurface4_Blt(t.s4, NULL, m4, NULL, DDBLT_WAIT, NULL);
+        pstep("Blt system memory -> texture: %08lx", hr);
+    }
+    pcheck(SUCCEEDED(hr), "blt: system-memory P8 surface onto the texture (%08lx)", hr);
+    p_fill(d, 0x101010);
+    p_begin(d);
+    p_bind(d, &t);
+    p_draw(d, 0, 0, 64, 64);
+    p_end(d);
+    if (SUCCEEDED(hr) && p_read(d)) {
+        p_set = 0;
+        p_pat = idx_pattern2;
+        p_expect(d, 0, 0, 64, 64, want_pat, 0, "blt: the system-memory surface's indices");
+    }
+    if (p_tex(d, &u, 64, 64, 1, FALSE, idx_pattern3, NULL)) {
+        hr = d->ver == 7 ? IDirectDrawSurface7_Blt(t.s7, NULL, u.s7, NULL, DDBLT_WAIT, NULL)
+                         : IDirectDrawSurface4_Blt(t.s4, NULL, u.s4, NULL, DDBLT_WAIT, NULL);
+        pstep("Blt P8 texture -> P8 texture: %08lx", hr);
+        pcheck(SUCCEEDED(hr), "blt: one P8 texture onto another (%08lx)", hr);
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        p_end(d);
+        if (SUCCEEDED(hr) && p_read(d)) {
+            p_set = 0;
+            p_pat = idx_pattern3;
+            p_expect(d, 0, 0, 64, 64, want_pat, 0, "blt: the other texture's indices");
+        }
+        p_free(&u);
+    }
+    if (m7) IDirectDrawSurface7_Release(m7);
+    if (m4) IDirectDrawSurface4_Release(m4);
+    p_bind(d, NULL);
+    p_free(&t);
+    IDirectDrawPalette_Release(a);
+}
+
+/* a 64x64 chain of 7 levels, one index each, every level drawn at its size */
+static DWORD p_lvl;
+static DWORD want_level(DWORD x, DWORD y) { (void)x; (void)y; return rgb_of_set(p_set, idx_levels(p_lvl, 0, 0)); }
+static const DWORD lvl_x[7] = { 0, 68, 104, 124, 136, 144, 150 };
+static void p_scene_mip(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    DWORD k, l, bad;
+    char what[96], where[96];
+    LPDIRECTDRAWSURFACE7 l1 = NULL;
+    DDSCAPS2 caps;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (p_tex(d, &t, 64, 64, 7, FALSE, idx_levels, a)) {
+        if (d->ver == 7) {          /* a sublevel takes no palette: every level uses the top's */
+            ZeroMemory(&caps, sizeof caps);
+            caps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP;
+            if (SUCCEEDED(IDirectDrawSurface7_GetAttachedSurface(t.s7, &caps, &l1))) {
+                HRESULT hr = IDirectDrawSurface7_SetPalette(l1, a);
+                pstep("SetPalette on level 1: %08lx", hr);
+                pcheck(hr == DDERR_NOTONMIPMAPSUBLEVEL, "mip: SetPalette on a sublevel refused (%08lx)", hr);
+                IDirectDrawSurface7_Release(l1);
+            }
+        }
+        for (k = 0; k < 2; k++) {
+            if (k) p_entries(a, 1);
+            p_fill(d, 0x101010);
+            p_begin(d);
+            p_filter(d, FALSE, TRUE);
+            p_bind(d, &t);
+            for (l = 0; l < 7; l++) p_draw(d, lvl_x[l], 0, 64 >> l, 64 >> l);
+            p_end(d);
+            if (!p_read(d)) continue;
+            p_set = k;
+            for (l = 0; l < 7; l++) {
+                p_lvl = l;
+                bad = p_judge(d, lvl_x[l], 0, 64 >> l, 64 >> l, want_level, 0, where);
+                wsprintfA(what, "mip: level %lu drawn at its size%s: %lu pixels wrong%s", l,
+                          k ? " after the palette changed" : "", bad, where);
+                pcheck(bad == 0, "%s", what);
+            }
+        }
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* LINEAR between two texels of black and white entries (indices 7 and 250) */
+static DWORD want_ramp(DWORD x, DWORD y)
+{
+    /* u at the pixel centre (x + 0.5) / 64 of 2 texels, clamped */
+    float t = ((float)x + 0.5f) / 32.0f - 0.5f;
+    DWORD v;
+    (void)y;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    v = (DWORD)(t * 255.0f + 0.5f);
+    return v << 16 | v << 8 | v;
+}
+static BYTE idx_two(DWORD l, DWORD x, DWORD y) { (void)l; (void)y; return x ? 250 : 7; }
+static void p_scene_filter(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    PALETTEENTRY e[2];
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    e[0].peRed = e[0].peGreen = e[0].peBlue = 0;
+    e[1].peRed = e[1].peGreen = e[1].peBlue = 255;
+    e[0].peFlags = e[1].peFlags = 0;
+    IDirectDrawPalette_SetEntries(a, 0, 7, 1, &e[0]);
+    IDirectDrawPalette_SetEntries(a, 0, 250, 1, &e[1]);
+    if (p_tex(d, &t, 2, 1, 1, FALSE, idx_two, a)) {
+        p_fill(d, 0x101010);
+        p_begin(d);
+        p_filter(d, TRUE, FALSE);
+        p_bind(d, &t);
+        p_quad(d, -0.5f, -0.5f, 63.5f, 7.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+        p_end(d);
+        if (p_read(d)) p_expect(d, 0, 0, 64, 8, want_ramp, 4, "filter: LINEAR between two entries, the entries' ramp");
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* COLORKEYENABLE with key index 37: its texels are not drawn */
+static DWORD want_keyed(DWORD x, DWORD y)
+{
+    BYTE i = idx_pattern(0, x, y);
+    return i == 37 ? 0x204060 : rgb_of_set(0, i);
+}
+static void p_scene_ckey(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    DDCOLORKEY ck;
+    PALETTEENTRY dup;
+    HRESULT hr;
+    DWORD x, y, n = 0;
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (p_tex(d, &t, 64, 64, 1, FALSE, idx_pattern, a)) {
+        ck.dwColorSpaceLowValue = ck.dwColorSpaceHighValue = 37;
+        hr = d->ver == 7 ? IDirectDrawSurface7_SetColorKey(t.s7, DDCKEY_SRCBLT, &ck)
+                         : IDirectDrawSurface4_SetColorKey(t.s4, DDCKEY_SRCBLT, &ck);
+        pstep("SetColorKey index 37: %08lx", hr);
+        p_fill(d, 0x204060);
+        p_begin(d);
+        p_rs(d, D3DRENDERSTATE_COLORKEYENABLE, TRUE);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        p_end(d);
+        if (p_read(d)) p_expect(d, 0, 0, 64, 64, want_keyed, 0, "ckey: the texels of key index 37 not drawn");
+        /* entry 200 made the colour of entry 37: discarded as well (a NOTE) */
+        dup = pe_of(0, 37);
+        IDirectDrawPalette_SetEntries(a, 0, 200, 1, &dup);
+        p_fill(d, 0x204060);
+        p_begin(d);
+        p_rs(d, D3DRENDERSTATE_COLORKEYENABLE, TRUE);
+        p_bind(d, &t);
+        p_draw(d, 0, 0, 64, 64);
+        p_end(d);
+        if (p_read(d)) {
+            for (y = 0; y < 64; y++)
+                for (x = 0; x < 64; x++)
+                    if (idx_pattern(0, x, y) == 200 && p_img[y][x] == 0x204060) n++;
+            say("NOTE pal %s: ckey: index 200 with the key index's colour: %lu of its texels not drawn either", p_tag, n);
+        }
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* a DDPCAPS_ALPHA palette (alphas 0, 0x80, 0xff in peFlags) blended over
+ * 0x204060; the same entries without DDPCAPS_ALPHA draw opaque. Before DX7
+ * once more under TEXTUREMAPBLEND MODULATE, whose alpha is the texture's
+ * when the texture has one: an alpha palette counts, although the P8
+ * format names no alpha (Final Fantasy VIII's backgrounds) */
+static BYTE idx_three(DWORD l, DWORD x, DWORD y) { (void)l; (void)y; return (BYTE)(x / 16 < 3 ? x / 16 : 2); }
+static BOOL p_alpha_on;
+static DWORD want_alpha(DWORD x, DWORD y)
+{
+    static const DWORD al[3] = { 0, 0x80, 0xFF };
+    DWORD i = x / 16 < 3 ? x / 16 : 2, c = rgb_of_set(0, i), a = p_alpha_on ? al[i] : 255, k, r = 0;
+    (void)y;
+    for (k = 0; k < 24; k += 8) {
+        DWORD s = (c >> k) & 0xFF, b = (0x204060 >> k) & 0xFF;
+        r |= ((s * a + b * (255 - a) + 127) / 255) << k;
+    }
+    return r;
+}
+static void p_scene_alpha(PDEV *d)
+{
+    PALETTEENTRY pe[256];
+    LPDIRECTDRAWPALETTE p;
+    PTEX t;
+    DWORD i, k, m;
+    HRESULT hr;
+    for (k = 0; k < 2; k++) {
+        for (i = 0; i < 256; i++) pe[i] = pe_of(0, i);
+        pe[0].peFlags = 0;
+        pe[1].peFlags = 0x80;
+        pe[2].peFlags = 0xFF;
+        p = NULL;
+        hr = d->ver == 7 ? IDirectDraw7_CreatePalette(p_dd7, DDPCAPS_8BIT | DDPCAPS_ALLOW256 | (k ? 0 : DDPCAPS_ALPHA),
+                                                       pe, &p, NULL)
+                         : IDirectDraw4_CreatePalette(l_dd4, DDPCAPS_8BIT | DDPCAPS_ALLOW256 | (k ? 0 : DDPCAPS_ALPHA),
+                                                       pe, &p, NULL);
+        pstep("CreatePalette%s: %08lx", k ? "" : " DDPCAPS_ALPHA", hr);
+        if (FAILED(hr)) {
+            pcheck(FALSE, "alpha: CreatePalette%s (%08lx)", k ? "" : " DDPCAPS_ALPHA", hr);
+            continue;
+        }
+        /* 64 wide: DX5's GetHandle refuses a width that is not a power
+         * of two (D3DERR_TEXTURE_BADSIZE); columns 48-63 repeat the third */
+        if (p_tex(d, &t, 64, 8, 1, FALSE, idx_three, p)) {
+          for (m = 0; m < (d->ver < 7 ? 2u : 1u); m++) {
+            p_fill(d, 0x204060);
+            p_begin(d);
+            if (m) p_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_MODULATE);
+            p_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+            p_rs(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_SRCALPHA);
+            p_rs(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_INVSRCALPHA);
+            p_bind(d, &t);
+            p_draw(d, 0, 0, 64, 8);
+            p_end(d);
+            p_alpha_on = !k;
+            if (p_read(d))
+                p_expect(d, 0, 0, 64, 8, want_alpha, 1,
+                         k ? m ? "alpha: the same entries without DDPCAPS_ALPHA under MODULATE, opaque"
+                               : "alpha: the same entries without DDPCAPS_ALPHA, opaque"
+                           : m ? "alpha: a DDPCAPS_ALPHA palette under MODULATE, alphas 0, 0x80, 0xff blended"
+                               : "alpha: a DDPCAPS_ALPHA palette, alphas 0, 0x80, 0xff blended");
+            p_bind(d, NULL);
+            p_state(d);
+          }
+            p_free(&t);
+        }
+        IDirectDrawPalette_Release(p);
+    }
+}
+
+/* a managed P8 texture, then a palette change */
+static void p_scene_managed(PDEV *d)
+{
+    LPDIRECTDRAWPALETTE a;
+    PTEX t;
+    DWORD k;
+    if (d->ver == 2) {                  /* texture management came with DX6 (DDSCAPS2_TEXTUREMANAGE) */
+        say("info: pal %s: managed: no managed textures on the DX5 interface", p_tag);
+        return;
+    }
+    if (!(a = p_palette(d, 0, FALSE))) return;
+    if (p_tex(d, &t, 64, 64, 1, TRUE, idx_pattern, a)) {
+        for (k = 0; k < 2; k++) {
+            if (k) p_entries(a, 1);
+            p_fill(d, 0x101010);
+            p_begin(d);
+            p_bind(d, &t);
+            p_draw(d, 0, 0, 64, 64);
+            p_end(d);
+            p_set = k;
+            p_pat = idx_pattern;
+            if (p_read(d)) p_expect(d, 0, 0, 64, 64, want_pat, 0, k ? "managed: after the palette changed" : "managed");
+        }
+        p_bind(d, NULL);
+        p_free(&t);
+    }
+    IDirectDrawPalette_Release(a);
+}
+
+/* the format list ends with P8; ALPHAPALETTE in the device's caps */
+static DWORD p_nfmt, p_p8_at;
+static HRESULT WINAPI p_enum4(LPDDPIXELFORMAT f, LPVOID ctx)
+{
+    (void)ctx;
+    p_nfmt++;
+    if ((f->dwFlags & DDPF_PALETTEINDEXED8) && f->dwRGBBitCount == 8) p_p8_at = p_nfmt;
+    return D3DENUMRET_OK;
+}
+static HRESULT WINAPI p_enum2(LPDDSURFACEDESC s, LPVOID ctx)
+{
+    return p_enum4(&s->ddpfPixelFormat, ctx);
+}
+static void p_scene_caps(PDEV *d)
+{
+    DWORD tc = 0;
+    p_nfmt = p_p8_at = 0;
+    if (d->ver == 7) {
+        D3DDEVICEDESC7 dd;
+        IDirect3DDevice7_EnumTextureFormats(d->d7, p_enum4, NULL);
+        if (SUCCEEDED(IDirect3DDevice7_GetCaps(d->d7, &dd))) tc = dd.dpcTriCaps.dwTextureCaps;
+    } else if (d->ver == 3) {
+        D3DDEVICEDESC hw, sw;
+        IDirect3DDevice3_EnumTextureFormats(d->d3, p_enum4, NULL);
+        ZeroMemory(&hw, sizeof hw);
+        ZeroMemory(&sw, sizeof sw);
+        hw.dwSize = sw.dwSize = sizeof hw;
+        if (SUCCEEDED(IDirect3DDevice3_GetCaps(d->d3, &hw, &sw))) tc = hw.dpcTriCaps.dwTextureCaps;
+    } else {
+        D3DDEVICEDESC hw, sw;
+        IDirect3DDevice2_EnumTextureFormats(d->d2, p_enum2, NULL);
+        ZeroMemory(&hw, sizeof hw);
+        ZeroMemory(&sw, sizeof sw);
+        hw.dwSize = sw.dwSize = sizeof hw;
+        if (SUCCEEDED(IDirect3DDevice2_GetCaps(d->d2, &hw, &sw))) tc = hw.dpcTriCaps.dwTextureCaps;
+    }
+    pcheck(p_p8_at && p_p8_at == p_nfmt, "caps: P8 in the texture formats at %lu of %lu (the last)", p_p8_at, p_nfmt);
+    pcheck((tc & D3DPTEXTURECAPS_ALPHAPALETTE) != 0, "caps: D3DPTEXTURECAPS_ALPHAPALETTE (texture caps %08lx)", tc);
+}
+
+static void p_scenes(int ver, DWORD bpp)
+{
+    PDEV d;
+    wsprintfA(p_tag, "DX%d %lu", ver == 7 ? 7 : ver == 3 ? 6 : 5, bpp);
+    if (!p_open(&d, ver, bpp, PW, PH)) return;
+    if (bpp == 32) p_scene_caps(&d);
+    p_scene_texture(&d);
+    p_scene_change(&d);
+    p_scene_setpalette(&d);
+    p_scene_shared(&d);
+    p_scene_lock(&d);
+    p_scene_blt(&d);
+    p_scene_mip(&d);
+    p_scene_filter(&d);
+    p_scene_ckey(&d);
+    p_scene_alpha(&d);
+    p_scene_managed(&d);
+    p_close(&d);
+}
+
+/* Palette animation (plan section 6): 64 textures of 256x256 on one
+ * palette, the same 16 drawn each frame (a million texels), 300 frames
+ * with the palette changed every frame against 300 without, a device of
+ * its own each (the HAL logs the conversions per context at its end),
+ * twice. A frame ends with a Lock of one row of the target. */
+static double p_ms(LARGE_INTEGER a, LARGE_INTEGER b, LARGE_INTEGER f)
+{
+    return (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)f.QuadPart;
+}
+static BYTE idx_anim(DWORD l, DWORD x, DWORD y) { (void)l; return (BYTE)(x + y); }
+static void palanim_tests(void)
+{
+    static PTEX t[64];
+    LPDIRECTDRAWPALETTE a = NULL;
+    PALETTEENTRY pe[256];
+    PDEV d;
+    LARGE_INTEGER f, t0, t1;
+    DDSURFACEDESC2 sd;
+    RECT row;
+    DWORD run, k, fr, i, n = 0;
+    double ms[2][2];
+    lstrcpyA(p_tag, "DX7 32");
+    QueryPerformanceFrequency(&f);
+    SetRect(&row, 0, 0, 64, 1);
+    for (run = 0; run < 2; run++)
+        for (k = 0; k < 2; k++) {
+            if (!p_open(&d, 7, 32, 256, 256)) return;
+            if (!a && !(a = p_palette(&d, 0, FALSE))) { p_close(&d); return; }
+            if (!n)
+                for (i = 0; i < 64; i++)
+                    if (p_tex(&d, &t[i], 256, 256, 1, FALSE, idx_anim, a)) n++;
+            if (n != 64) {
+                check(FALSE, "palanim: 64 textures of 256x256 (%lu made)", n);
+                p_close(&d);
+                goto out;
+            }
+            say("palanim run %lu: %s: device %lu", run + 1, k ? "the palette changed every frame" : "the palette unchanged",
+                run * 2 + k + 1);
+            for (fr = 0; fr < 301; fr++) {
+                if (fr == 1) QueryPerformanceCounter(&t0);     /* the first frame makes the copies */
+                if (k) {
+                    for (i = 0; i < 256; i++) pe[i] = pe_of(0, (i + fr) & 255);
+                    IDirectDrawPalette_SetEntries(a, 0, 0, 256, pe);
+                }
+                p_begin(&d);
+                for (i = 0; i < 16; i++) {
+                    p_bind(&d, &t[i]);
+                    p_quad(&d, (float)(i % 4) * 64.0f, (float)(i / 4) * 64.0f, (float)(i % 4) * 64.0f + 64.0f,
+                           (float)(i / 4) * 64.0f + 64.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+                }
+                p_end(&d);
+                ZeroMemory(&sd, sizeof sd);
+                sd.dwSize = sizeof sd;
+                if (SUCCEEDED(IDirectDrawSurface7_Lock(d.rt7, &row, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL)))
+                    IDirectDrawSurface7_Unlock(d.rt7, &row);
+            }
+            QueryPerformanceCounter(&t1);
+            ms[run][k] = p_ms(t0, t1, f) / 300.0;
+            p_bind(&d, NULL);
+            p_close(&d);
+        }
+    for (run = 0; run < 2; run++) {
+        double diff = ms[run][1] - ms[run][0];
+        say("info: palanim run %lu: %ld.%03ld ms a frame unchanged, %ld.%03ld ms with the palette changed every frame: "
+            "%ld.%03ld ms more for 16 textures of 256x256 (bound 4 ms)", run + 1, (long)ms[run][0],
+            (long)(ms[run][0] * 1000.0) % 1000, (long)ms[run][1], (long)(ms[run][1] * 1000.0) % 1000,
+            (long)diff, (long)((diff < 0 ? -diff : diff) * 1000.0) % 1000);
+        check(diff <= 4.0, "palanim run %lu: a palette change costs at most 4 ms a frame", run + 1);
+    }
+out:
+    for (i = 0; i < 64; i++) p_free(&t[i]);
+    if (a) IDirectDrawPalette_Release(a);
+}
+
+static void pal_tests(HMODULE ddraw, LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, BOOL anim)
+{
+    DDCREATE create = (DDCREATE)GetProcAddress(ddraw, "DirectDrawCreate");
+    LPDIRECTDRAW dd1 = NULL;
+    p_dd7 = dd;
+    g_pd3d = d3d;
+    if (anim) {
+        say("palanim (palette animation: 64 textures of 256x256 on one palette, 16 drawn a frame)");
+        palanim_tests();
+        return;
+    }
+    say("%s (8-bit paletted textures through IDirect3DDevice7, IDirect3DDevice3 and IDirect3DDevice2)",
+        p_probe ? "palprobe" : "pal");
+    p_scenes(7, 32);
+    p_scenes(7, 16);
+    if (!create || FAILED(create(NULL, &dd1, NULL))) {
+        check(FALSE, "pal: DirectDrawCreate");
+        return;
+    }
+    IDirectDraw_SetCooperativeLevel(dd1, NULL, DDSCL_NORMAL);
+    if (FAILED(IDirectDraw_QueryInterface(dd1, &IID_IDirectDraw4, (LPVOID *)&l_dd4))) l_dd4 = NULL;
+    if (l_dd4 && FAILED(IDirectDraw4_QueryInterface(l_dd4, &IID_IDirect3D3, (LPVOID *)&l_d3d3))) l_d3d3 = NULL;
+    if (FAILED(IDirectDraw_QueryInterface(dd1, &IID_IDirect3D2, (LPVOID *)&l_d3d2))) l_d3d2 = NULL;
+    if (l_d3d3) {
+        p_scenes(3, 32);
+        p_scenes(3, 16);
+    } else check(FALSE, "pal: no IDirect3D3");
+    if (l_d3d2 && l_dd4) {
+        p_scenes(2, 32);
+        p_scenes(2, 16);
+    } else check(FALSE, "pal: no IDirect3D2");
+    if (l_d3d2) IDirect3D2_Release(l_d3d2);
+    if (l_d3d3) IDirect3D3_Release(l_d3d3);
+    if (l_dd4) IDirectDraw4_Release(l_dd4);
+    l_d3d2 = NULL;
+    l_d3d3 = NULL;
+    l_dd4 = NULL;
+    IDirectDraw_Release(dd1);
+}
+
 void __stdcall start(void)
 {
     HMODULE ddraw = LoadLibraryA("ddraw.dll");
@@ -6447,6 +8030,12 @@ void __stdcall start(void)
     if (lstrlenA(GetCommandLineA()) >= 4 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "fsaa") == 0) {
         say("fsaa (T10: forced full-screen antialiasing on a DX7 flip chain)");
         fsaa_tests(dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 8 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 8, "backfill") == 0) {
+        say("backfill (colour fills onto a DX7 flip chain's back buffer that Direct3D draws into)");
+        backfill_tests(dd, d3d);
         IDirect3D7_Release(d3d);
         goto done;
     }
@@ -6505,6 +8094,22 @@ void __stdcall start(void)
     }
     if (lstrlenA(GetCommandLineA()) >= 6 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "zundef") == 0) {
         zundef_tests(dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 7 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 7, "palanim") == 0) {
+        pal_tests(ddraw, dd, d3d, TRUE);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 8 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 8, "palprobe") == 0) {
+        p_probe = TRUE;
+        pal_tests(ddraw, dd, d3d, FALSE);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 4 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, " pal") == 0) {
+        pal_tests(ddraw, dd, d3d, FALSE);
         IDirect3D7_Release(d3d);
         goto done;
     }

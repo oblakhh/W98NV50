@@ -102,6 +102,7 @@ enum {
     PK_BLTSTILL,    /* GetBltStatus answered WASSTILLDRAWING */
     PK_VTXREUSE,    /* DX8 draws whose vertices an earlier copy of the call held (vtx.h) */
     PK_BINDKEPT,    /* stream bindings kept: the draw's were the ones bound */
+    PK_PALCONV,     /* P8 texture levels converted with their palette (d3d/texture.c) */
     PK_N
 };
 

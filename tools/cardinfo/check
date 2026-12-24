@@ -36,6 +36,7 @@ indented below, and the verdict:
     verdict: needs its PCI ID
     verdict: needs porting: <list>
     verdict: out of scope: <why>
+    verdict: not known: the card was not POSTed, ... (only PMC and PTIMER read)
 
 A package with the copy at C0000h alone (NV50INFO /WIN, or a PROM read
 that failed) has its init scripts, thermal table, fan and performance
@@ -640,6 +641,10 @@ def steps(say, work, dest, files, rep, regs, bad, cfg, br, a, build, fmt, bios, 
                        "laptop's BIOS" % name, j)
     if name and re.search(r"GX2|GTX 295", name):
         return verdict(say, "out of scope: a two-GPU board (%s) until one GPU works" % name, j)
+    if state.startswith("NOT POSTED") and len(regs) <= 8:
+        # the report read only PMC and PTIMER on a card nothing had POSTed
+        # (report.c cold_ok): nothing to judge
+        return verdict(say, "not known: the card was not POSTed, only its ID was read: ask for a run after a POST", j)
     if CHIPS[chip][1]:
         j.port("chipset %02x (%s): %s" % (chip, CHIPS[chip][0], CHIPS[chip][1]))
 
@@ -752,6 +757,10 @@ def judge_tables(say, tables_out, j, label):
             j.notes.append("DCB output %s (%s) is not driven by core/disp" % (idx, typ))
         elif i2c != "15" and ports.get(i2c) and ports[i2c] not in DRIVEN_I2C:
             j.port("DCB output %s's I2C port %s: %s" % (idx, i2c, ports[i2c]))
+        elif int(conn) > 1:
+            # core/disp/native.c makes its two ports of connectors 0 and 1
+            j.notes.append("DCB output %s (%s) is on connector %s: the driver drives connectors 0 and 1 only, "
+                           "that socket stays dark" % (idx, typ, conn))
     fan = report_value(tables_out, r"^(Fan: .*)$")
     if fan:
         say("   " + fan)

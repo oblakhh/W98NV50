@@ -98,6 +98,8 @@ void gls_reset_shadow(struct gls *e);
 void gls_reset_core14(struct gls *e);
 void gls_reset_tex4(struct gls *e);
 void gls_reset_taa(struct gls *e);
+extern const struct gls_scene gls_scenes_pal[];         /* paltex, shpal (docs/plans/paletted.md S7, S8) */
+void gls_reset_pal(struct gls *e);
 
 /* may a scene use GL version v (12, 13, 14): v <= e->core (gls.core); if not,
  * one "info ... not offered" line and 0, and the scene returns without a

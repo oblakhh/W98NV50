@@ -45,6 +45,7 @@ extern NV50DD_BLOCK *blk;               /* nv50.drv's shared block (DriverInit) 
 void hal_log(const char *fmt, ...);
 /* a DWORD of HKLM\Software\W98NV50\nv50, 0 when absent or not a DWORD */
 DWORD hal_reg_dword(const char *name);
+DWORD hal_reg_dword_or(const char *name, DWORD def);   /* absent or not a DWORD: def */
 
 /* vxd.c: nv50core.vxd through this process's handle */
 DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size);   /* 0 or a Win32 error */
@@ -218,15 +219,25 @@ typedef struct {
     DWORD sh_bytes;         /* the shadow's bytes (and the 8x intermediate's) counted in vid_gpu_used */
     DWORD sh_tmp_handle;    /* 8x: the 2w x h intermediate of the two-pass resolve, 0 = none */
     u64   sh_tmp_gpu;
-    /* a Z buffer: block-linear Z32_FLOAT (or with S8), no CPU access to
-     * that; a 16-bit one has a linear R16 twin, its fpVidMem, filled on
-     * Lock by the card's conversion into an R16 target (d3d/zpass.c) and
-     * an M2MF copy, or from a raw M2MF copy of the depth into a staging
-     * buffer that the CPU converts, and written back before the next
-     * draw if the CPU wrote it (d3d/shadow.c zeta_resolve/upload,
-     * 2026-11-12: Motorhead reads Z back for its lens flares) */
+    /* a Z buffer: block-linear Z32_FLOAT (or with S8, or the scaled 24-bit
+     * buffer below), no CPU access to that; a 16-bit one has a linear R16
+     * twin, its fpVidMem, filled on Lock by the card's conversion into an
+     * R16 target (d3d/zpass.c) and an M2MF copy, or from a raw M2MF copy
+     * of the depth into a staging buffer that the CPU converts, and
+     * written back before the next draw if the CPU wrote it (d3d/shadow.c
+     * zeta_resolve/upload, 2026-11-12: Motorhead reads Z back for its lens
+     * flares) */
     BOOL  zeta;
     DWORD zfmt;             /* NV_G80_ZETA_FORMAT_* */
+    /* a 16-bit Z buffer a pre-DX7 context bound first becomes a scaled
+     * 24-bit buffer (d3d/shadow.c zeta_z24, design.md 14 "The 24-bit
+     * buffer"): kind Z24_S8 with ZETA_FORMAT Z24_X8, the depth in bits
+     * 0-23, g of its integers one 16-bit step (d3d/zconv24.h). Everything
+     * that reads or writes its depth reads zg */
+    DWORD zg;               /* g, 0 = not such a buffer */
+    DWORD zlean;            /* its lean in eighths of a 16-bit step (d3d/zbias.h zbias_lean24) */
+    DWORD zbound;           /* the interface + 1 of the context whose bind chose its format, which then
+                             * stays; 0 = not bound yet */
     DWORD zl_handle;        /* the twin's BO, 0 = none (the CPU cannot lock the buffer) */
     DWORD zl_cpu;
     u64   zl_gpu;
@@ -275,6 +286,14 @@ typedef struct {
     DWORD st_y0, st_y1;     /* the rows the open locks cover */
     BOOL  st_write;         /* a lock without READONLY: the rows go back at the last Unlock */
     DWORD tex_slot;         /* a level of texture slot - 1 (d3d/texture.c), 0 = none */
+    /* a P8 texture (hal32/design.md 18, "Paletted textures"): its indices
+     * in system memory, which the CPU reads at its own speed for the
+     * conversion (VRAM through BAR1 is uncached); not in vid_used. The top
+     * level keeps the palette SETPALETTE named for it (d3d/pal.c): the
+     * DirectDraw local and the handle, and the palette table's entry + 1
+     * found for them last */
+    BOOL  sys;
+    DWORD pal_dd, pal_h, pal_i;
     DWORD fourcc;           /* DXT1-5: rows of 4x4 blocks, pitch = one row of blocks; 0 = RGB */
     DWORD owner, opid;      /* the process instance that made it (hal_process_key) and its pid: the census */
     const void *gbl;        /* the DirectDraw global it was made for: compared, never read (the sweep) */
@@ -333,6 +352,7 @@ void  blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch,
 /* 2D-engine fill of a pitch-linear w x h surface with 0 (black, index 0
  * at 8 bpp); emits, no kick */
 void  blt_black(u64 dst, DWORD pitch, DWORD w, DWORD h, DWORD bpp);
+void  blt_fill_tiled(u64 dst, DWORD w, DWORD h, DWORD fmt, DWORD color, const RECT *rects, DWORD n);   /* tile mode 0 */
 /* M2MF copy of h rows of w * cpp bytes (pb_nv50_m2mf_rect): the engine
  * for system memory; each side pitch-linear (pitch) or block-linear
  * (pitch 0, tile mode tm) */
@@ -360,6 +380,7 @@ DWORD WINAPI GetBltStatus32(LPDDHAL_GETBLTSTATUSDATA d);
 BOOL  shadow_attach(SURFREC *r);        /* give a render target its shadow (at the forced or asked level, T10) */
 void  shadow_upload(SURFREC *r);        /* linear -> shadow if the linear side is newer (emits, no kick) */
 void  shadow_resolve(SURFREC *r);       /* shadow -> linear if the GPU side is newer (emits, kicks) */
+BOOL  shadow_fill(SURFREC *r, const RECT *rects, DWORD n, DWORD color);   /* a colour fill into a back buffer's 1x shadow */
 void  zeta_resolve(SURFREC *z);         /* depth -> its linear twin if the depth is newer (emits, kicks) */
 void  zeta_upload(SURFREC *z);          /* twin -> depth if the twin is newer (emits, kicks) */
 BOOL  shadow_lock(SURFREC *r, LPDDHAL_LOCKDATA d);  /* a render target's Lock through its system-memory copy */
@@ -376,7 +397,10 @@ void  d3dhw_state_lost(void);           /* methods were dropped (chan_drop_dead)
 void  d3dtex_gpu_written(void);
 
 /* flip.c: flips and vertical blank; vsync and the frame limit (T3) */
-void  flip_wait_for(DWORD cpu);         /* memory leaving the screen: wait until it has (not with vsync off) */
+#define FW_BLT  0                       /* flip_wait_for's callers, for the flip log's counts */
+#define FW_FILL 1
+#define FW_LOCK 2
+void  flip_wait_for(DWORD cpu, DWORD what);     /* memory leaving the screen: wait until it has (not with vsync off) */
 void  flip_poll(void);                  /* hal_enter: a start waiting for the take point (vsync off) */
 void  flip_reset(void);                 /* GDI's screen back on display */
 void  flip_new_chain(void);             /* log the next chain's first flips */

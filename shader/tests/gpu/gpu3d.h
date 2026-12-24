@@ -34,7 +34,11 @@ struct gpu3d {
     struct nv50_bo *txc;                /* TIC table at +0, TSC table at +0x10000 */
     struct nv50_bo *zeta;               /* Z32_FLOAT, block-linear, when GPU3D_ZETA */
     u32 z_format;                       /* 0: Z32_FLOAT (kind 0x40 + ms); NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT:
-                                         * kind 0x60 + ms, 8 bytes an element; for the zeta gpu3d_targets* makes next */
+                                         * kind 0x60 + ms, 8 bytes an element; any other ZETA_FORMAT (the Z24
+                                         * ones): 4 bytes an element on kind z_kind; for the zeta
+                                         * gpu3d_targets* makes next */
+    u32 z_kind;                         /* 0: the kind z_format implies; else this PTE kind, the sample count's
+                                         * own (shader-gpu z24: 0x10 + ms, 0x20 + ms) */
     u32 z_flags;                        /* extra NV50_BO_FLAG_* for that zeta (COMPRESS: no CPU mapping,
                                          * gpu3d_depth then returns 0) */
     u32 z_bpp;                          /* the current zeta's bytes an element */

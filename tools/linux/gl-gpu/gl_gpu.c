@@ -106,6 +106,8 @@
  * The GL is opened with GL_OPT_EXT_TEST (gl/gl_os.h): the extensions
  * caps.c has implemented but does not report yet give their entries and
  * enums, so their scenes run here before their rows are added (rule 1).
+ * GL_OPT_PAL (gl32's PalTextures on) puts the paletted textures' rows in
+ * force beside them.
  *
  * The struct gl_os here is the in-process core's: buffer objects from
  * nv50_bo_alloc (VRAM, block-linear kinds for the drawables; pinned host
@@ -712,7 +714,7 @@ int main(int argc, char **argv)
     os.aniso = aniso;
     os.fsaa = fsaa;
     os.taa = taa;
-    os.options = GL_OPT_EXT_TEST;       /* the pending extensions' scenes (caps.c) */
+    os.options = GL_OPT_EXT_TEST | GL_OPT_PAL;   /* the pending extensions' scenes (caps.c), PalTextures on */
     if (gl_drv_open(&os)) {
         printf("gl-gpu: FAIL gl_drv_open\n");
         nv50_core_close(&core);
@@ -820,7 +822,7 @@ int main(int argc, char **argv)
         }
         if (n && !gl_drv_lost()) {
             gl_drv_close();
-            os.options = GL_OPT_CLAMP_SPEC | GL_OPT_EXT_TEST;
+            os.options = GL_OPT_CLAMP_SPEC | GL_OPT_EXT_TEST | GL_OPT_PAL;
             if (gl_drv_open(&os)) say(0, "gl_drv_open with GL_OPT_CLAMP_SPEC");
             else run_config(&clamp_config, spec, n);
         }
@@ -841,7 +843,7 @@ int main(int argc, char **argv)
             for (i = 0; i < 2; i++) an[n++] = all[i];
         if (n && !gl_drv_lost() && (os.options & GL_OPT_CLAMP_SPEC)) {
             gl_drv_close();             /* GL_CLAMP as before for s3tc/border's model */
-            os.options = GL_OPT_EXT_TEST;
+            os.options = GL_OPT_EXT_TEST | GL_OPT_PAL;
             if (gl_drv_open(&os)) {
                 say(0, "gl_drv_open without GL_OPT_CLAMP_SPEC");
                 n = 0;
@@ -865,7 +867,7 @@ int main(int argc, char **argv)
             for (i = 0; i < 3; i++) un[n++] = all[i];
         if (n && !gl_drv_lost()) {
             gl_drv_close();
-            os.options = GL_OPT_EXT_TEST;
+            os.options = GL_OPT_EXT_TEST | GL_OPT_PAL;
             os.tex_units = 2;
             if (gl_drv_open(&os)) say(0, "gl_drv_open with two texture units");
             else run_config(&units_config, un, n);

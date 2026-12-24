@@ -34,6 +34,8 @@
 #include "msaa.h"
 #include "hw/nv50_defs.h"
 #include "d3d/zconv.h"
+#include "d3d/zconv24.h"
+#include "d3d/zbias.h"
 
 static DWORD shadow_format(const SURFREC *r)
 {
@@ -253,6 +255,38 @@ void shadow_resolve(SURFREC *r)
     PROF_POP(PC_SHADOW);
 }
 
+/* A colour fill onto a flip chain's back buffer (blt.c Blt32): into its
+ * 1x shadow, which is then the newer side. A fill of part of it brings
+ * the linear side's changes into the shadow first. Not for a multisampled
+ * shadow (every sample would need the colour) or memory outside a chain:
+ * FALSE, and the fill goes to the linear surface as before. */
+static DWORD n_shfill;
+
+BOOL shadow_fill(SURFREC *r, const RECT *rects, DWORD n, DWORD color)
+{
+    DWORD i;
+    BOOL whole = FALSE;
+    if (!r->sh_handle || r->ms != 1 || !r->window) return FALSE;
+    for (i = 0; i < n; i++)
+        if (rects[i].left <= 0 && rects[i].top <= 0 && rects[i].right >= (LONG)r->width &&
+            rects[i].bottom >= (LONG)r->height)
+            whole = TRUE;
+    PROF_PUSH(PC_SHADOW);
+    if (whole) {
+        gdi_check(r);
+        r->sh_lin_newer = FALSE;        /* the fill replaces whatever either side holds */
+    } else {
+        shadow_upload(r);
+    }
+    blt_fill_tiled(r->sh_gpu, r->width, r->height, copy_format(r), color, rects, n);
+    r->sh_gpu_newer = TRUE;
+    PROF_POP(PC_SHADOW);
+    if (n_shfill++ < 2)
+        hal_log("colour fill %08lx onto the %lux%lu back buffer at %08lx%s: into its shadow", color, r->width, r->height,
+                r->cpu, whole ? "" : " (part of it)");
+    return TRUE;
+}
+
 /* A 16-bit Z buffer's linear twin (hal.h zl_*): the depth (block-linear
  * Z32_FLOAT) converted to D3D's 16-bit Z (round(z * 65535), zconv.h's
  * rule) by the card into an R16 target (d3d/zpass.c, since 2026-11-13
@@ -339,7 +373,7 @@ void zeta_resolve(SURFREC *z)
     PROF_COUNT(PK_RESOLVE, 1);
     if ((timed = n_timed < 4) != 0) QueryPerformanceCounter(&t0);
     rows = zband_rows(z);
-    if (zeta_gpu(z)) {
+    if (!z->zg && zeta_gpu(z)) {        /* the card's pass reads Z32_FLOAT only: a 24-bit buffer's is the CPU's */
         /* the card's 16-bit values copied out in bands; the snapshot the
          * upload compares with is a CPU copy of each band as it arrives
          * (a twin in VRAM: a second M2MF copy, the CPU reads VRAM only
@@ -390,7 +424,8 @@ void zeta_resolve(SURFREC *z)
         if (timed && !b) first_us = us_since(&t0);
         for (k = y; k < y + n; k++) {
             float *s = (float *)(z->zs_cpu + k * z->zs_pitch);
-            zconv_to16(s, (u16 *)(z->zl_cpu + k * z->zl_pitch), (u16 *)s, z->width);
+            if (z->zg) zconv24_to16((const u32 *)s, (u16 *)(z->zl_cpu + k * z->zl_pitch), (u16 *)s, z->width, z->zg, 0);
+            else zconv_to16(s, (u16 *)(z->zl_cpu + k * z->zl_pitch), (u16 *)s, z->width);
         }
     }
     z->zl_res_seq = z->last_seq;
@@ -427,7 +462,9 @@ void zeta_upload(SURFREC *z)
                               z->width);
         if (same) continue;
         for (k = y; k < y + n; k++)
-            zconv_to32((const u16 *)(z->zl_cpu + k * z->zl_pitch), (float *)(z->zs_cpu + k * z->zs_pitch), z->width);
+            if (z->zg) zconv24_from16((const u16 *)(z->zl_cpu + k * z->zl_pitch), (u32 *)(z->zs_cpu + k * z->zs_pitch),
+                                      z->width, z->zg, 0);
+            else zconv_to32((const u16 *)(z->zl_cpu + k * z->zl_pitch), (float *)(z->zs_cpu + k * z->zs_pitch), z->width);
         blt_m2mf_rows(z->gpu, 0, 0, z->zs_gpu, z->zs_pitch, 0, z->width, z->height, y, n, 4);
         if ((seq = chan_submit()) != 0) z->last_seq = seq;
         bands++;
@@ -439,7 +476,7 @@ void zeta_upload(SURFREC *z)
         PROF_COUNT(PK_SHUP, 1);
         z->zs_seq = z->last_seq;
         z->zl_res_seq = z->last_seq;
-        z->zl_snap = FALSE;             /* those staging rows hold floats now */
+        z->zl_snap = FALSE;             /* those staging rows hold depth words now */
     }
     if (n_logged < 4) {     /* 1600x1200 (2026-11-13): Motorhead changes none, the comparison 0.7 ms */
         n_logged++;
@@ -462,9 +499,13 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
         z->zms_handle = 0;
         z->zms_bytes = 0;
     }
-    base = z->zfmt == NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT ? NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 : NV_G80_STORAGE_TYPE_Z32_MS1;
-    kind = nv50_ms_kind(base, base == NV_G80_STORAGE_TYPE_Z32_MS1 ? 32 : 64, samples);
-    bytes = nv50_ms_surface_bytes(z->width, z->height, base == NV_G80_STORAGE_TYPE_Z32_MS1 ? 32 : 64, samples);
+    /* a 24-bit buffer's companion is 24-bit too (kind 0x20 + ms, drawn
+     * at 2x to 8x by the probe, docs/hw/3d.md "The scaled 24-bit Z
+     * buffer"), uncompressed: the core has no compression mode for it */
+    base = z->zfmt == NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT ? NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1
+           : z->zg ? NV_G80_STORAGE_TYPE_Z24_S8_MS1 : NV_G80_STORAGE_TYPE_Z32_MS1;
+    kind = nv50_ms_kind(base, base == NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 ? 64 : 32, samples);
+    bytes = nv50_ms_surface_bytes(z->width, z->height, base == NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 ? 64 : 32, samples);
     if (!vid_gpu_room(bytes)) {
         hal_log("Z companion %lux%lu at %lux: %lu KB does not fit the GPU budget (%lu of %lu MB in use): drawing without "
                 "depth", z->width, z->height, samples, bytes >> 10, vid_gpu_used >> 20, vid_gpu_total() >> 20);
@@ -478,7 +519,7 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
      * depth without a fault (C4), as an uncompressed companion's VRAM would.
      * Out of tag cells the VxD maps it uncompressed and logs it; a refusal
      * retries uncompressed. */
-    comp = samples >= 4 ? NV50_BO_FLAG_COMPRESS : 0;
+    comp = samples >= 4 && !z->zg ? NV50_BO_FLAG_COMPRESS : 0;
     z->zms_handle = bo_alloc(bytes, kind, comp, &z->zms_gpu, "Z companion", z->width, z->height);
     if (!z->zms_handle && comp) {
         comp = 0;
@@ -492,7 +533,7 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
     z->zms_undef = TRUE;                /* defined at its first bind (hw.c z_define) */
     vid_gpu_used += bytes;
     hal_log("Z companion for %lux%lu (%s) at %lux: kind %02lx%s, %lu KB, GPU %08lx%08lx", z->width, z->height,
-            base == NV_G80_STORAGE_TYPE_Z32_MS1 ? "Z32" : "Z32_S8", samples, kind, comp ? " compressed" : "", bytes >> 10,
+            base == NV_G80_STORAGE_TYPE_Z32_MS1 ? "Z32" : z->zg ? "Z24" : "Z32_S8", samples, kind, comp ? " compressed" : "", bytes >> 10,
             (DWORD)(z->zms_gpu >> 32), (DWORD)z->zms_gpu);
     if (!z->zms_warned) {
         z->zms_warned = TRUE;
@@ -591,6 +632,58 @@ BOOL shadow_unlock(SURFREC *r)
         r->sh_lin_newer = TRUE;
     }
     return TRUE;
+}
+
+/* The first 3D bind of a Z buffer chooses its format for good
+ * (hal32/design.md 14, "The 24-bit buffer"): a 16-bit one that a
+ * pre-DX7 context binds first becomes a scaled 24-bit buffer (kind
+ * Z24_S8, ZETA_FORMAT Z24_X8, depth in bits 0-23; docs/hw/3d.md "The
+ * scaled 24-bit Z buffer"). Only a 1x buffer without stencil and with
+ * its lock twin, as a pre-DX7 game's 16-bit buffer is. Its BO takes the place of
+ * the Z32_FLOAT one, which no 3D bind has used yet, and the twin is
+ * written into it before the first draw (zeta_upload): it holds what a
+ * Lock or a depth fill before the bind left. Every other buffer stays as
+ * CreateSurface made it. A bind by a context of another family is logged
+ * once. */
+void zeta_z24(SURFREC *z, const D3DCTX *c)
+{
+    static DWORD n_log, n_other, n_fail;
+    DWORD bytes, h, kind;
+    u64 gpu;
+    if (z->zbound) {
+        if (z->bpp == 16 && (z->zbound > ZBIAS_SLOPE_IF) != (c->dxif >= ZBIAS_SLOPE_IF) && !n_other++)
+            hal_log("Z buffer %lux%lu, %s by an interface %lu context, bound by an interface %lu one: %s", z->width,
+                    z->height, z->zg ? "made 24-bit" : "kept Z32_FLOAT", z->zbound - 1, c->dxif,
+                    z->zg ? "its depth scale, ZBIAS steps, lean, clears and lock stay the buffer's"
+                          : "it stays Z32_FLOAT");
+        return;
+    }
+    z->zbound = c->dxif + 1;
+    if (z->bpp != 16 || c->dxif >= ZBIAS_SLOPE_IF) return;
+    if (z->ms != 1 || z->zfmt != NV_G80_ZETA_FORMAT_Z32_FLOAT || z->zc_handle || !z->zl_handle || !z->zs_handle) {
+        if (n_fail++ < 4) hal_log("Z buffer %lux%lu: stays Z32_FLOAT (%lux, format %02lx, %s lock twin)", z->width,
+                                  z->height, z->ms, z->zfmt, z->zl_handle && z->zs_handle ? "a" : "no");
+        return;
+    }
+    bytes = nv50_ms_surface_bytes(z->width, z->height, 32, 1);
+    kind = nv50_ms_kind(NV_G80_STORAGE_TYPE_Z24_S8_MS1, 32, 1);
+    if (!(h = bo_alloc(bytes, kind, 0, &gpu, "24-bit Z buffer", z->width, z->height))) {
+        if (n_fail++ < 4) hal_log("Z buffer %lux%lu: stays Z32_FLOAT (no 24-bit BO)", z->width, z->height);
+        return;
+    }
+    chan_wait(z->last_seq, PW_FREE);    /* a resolve before the bind may still read the old one */
+    bo_free(z->handle);
+    z->handle = h;
+    z->gpu = gpu;
+    z->zfmt = NV_G80_ZETA_FORMAT_Z24_X8_UNORM;
+    z->zg = D3D_Z24_G;
+    z->zlean = D3D_Z24_LEAN;
+    z->zl_newer = TRUE;                 /* the twin into the new depth before the first draw */
+    z->zl_snap = FALSE;
+    if (n_log++ < 8)
+        hal_log("Z buffer %lux%lu: scaled 24-bit for an interface %lu context's 16-bit request: kind %02lx, Z24_X8, "
+                "g %lu, lean %lu/8 of a step, %lu KB, GPU %08lx%08lx", z->width, z->height, c->dxif, kind, z->zg,
+                z->zlean, bytes >> 10, (DWORD)(gpu >> 32), (DWORD)gpu);
 }
 
 void shadow_free(SURFREC *r)

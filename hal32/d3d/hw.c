@@ -12,6 +12,7 @@
  */
 #include "d3d/d3d.h"
 #include "d3d/zbias.h"
+#include "d3d/zconv24.h"
 #include "g3d.h"
 #include "msaa.h"
 #include "hw/nv50_3d.h"
@@ -260,6 +261,7 @@ SURFREC *d3dhw_bind(D3DCTX *c)
     if (!d3dhw_ready() || !rt || rt->zeta) return NULL;
     if (!shadow_attach(rt)) return NULL;
     if (z && (!z->zeta || z->width < rt->width || z->height < rt->height)) z = NULL;
+    if (z) zeta_z24(z, c);              /* the first bind chooses the buffer's format (shadow.c) */
     if (z && !(zaddr = shadow_zeta(z, rt->ms, rt->width, rt->height))) z = NULL;
     shadow_upload(rt);
     if (z) zeta_upload(z);              /* the CPU's depth (a Lock, a depth fill) into the buffer */
@@ -294,14 +296,11 @@ void d3dhw_clear(D3DCTX *c, DWORD flags, DWORD color, float z, DWORD stencil, co
         return;
     }
     if (!hw.z) buffers &= G3D_CLEAR_COLOR;
-    /* a 16-bit Z buffer in a pre-DX7 context: the clear's depth on the grid
-     * the pixel programs round to (hal32/design.md 14, "The depth of a
-     * 16-bit Z buffer"), so that a draw at the cleared depth compares
-     * equal to it */
-    if (hw.z && hw.z->bpp == 16 && c->dxif < ZBIAS_SLOPE_IF) {
-        const float g = (float)(1ul << FFPS_DEPTH16_BITS);
-        z = !(z > 0.0f) ? 0.0f : z >= 1.0f ? 1.0f : (float)(long)(z * g + 0.5f) / g;
-    }
+    /* so that a draw at the cleared depth compares equal to it: on a
+     * scaled 24-bit buffer (hal32/design.md 14, "The 24-bit buffer") the
+     * integer a draw at z stores, round(65535 g z), as the float the card
+     * converts back to it */
+    if (hw.z && hw.z->zg) z = z24_clear(z, hw.z->zg, Z24_NEAREST);
     if (rt->ms > 1) {
         /* every sample: the clear runs with multisample rasterization on
          * whatever the last draw's state was (D3D's first Clear precedes

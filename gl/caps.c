@@ -254,48 +254,61 @@ struct gl_ext_proc { const char *name; gl_proc proc; };
 #define X_GL   0u
 #define X_WGL  1u
 #define X_BOTH 2u
-struct gl_ext { const char *name; const char *test; const struct gl_ext_proc *procs; u32 str; };
+/* a row's switch: GL_EXT_SW_PAL is in force only with GL_OPT_PAL (gl32's
+ * PalTextures, docs/plans/paletted.md 3.2). GL_EXT_SW_GIVE: a name left
+ * out of GL_EXTENSIONS while a GL_EXT_SW_PAL row is named there, its
+ * feature still in force, so that the string keeps to the Unreal
+ * engine's 999 bytes (gl/design.md 7) */
+#define GL_EXT_SW_PAL  1u
+#define GL_EXT_SW_GIVE 2u
+struct gl_ext { const char *name; const char *test; const struct gl_ext_proc *procs; u32 str; u32 sw; };
 static const struct gl_ext_proc swap_control_procs[] = {
     { "wglSwapIntervalEXT", (gl_proc)gl_wglSwapIntervalEXT },
     { "wglGetSwapIntervalEXT", (gl_proc)gl_wglGetSwapIntervalEXT },
     { NULL, NULL },
 };
+/* is a row in force by its switch (GL_EXT_SW_PAL: GL_OPT_PAL) */
+static int switched_on(const struct gl_ext *x)
+{
+    return !(x->sw & GL_EXT_SW_PAL) || (gl_scr.options & GL_OPT_PAL);
+}
+
 static const struct gl_ext exts[] = {
     /* the interval's state on the card and in the guest; what it does to
      * the swap in the guest: gltest swap's interval cases at 0, 1 and 2
      * (G7, 2026-11-15). In GL_EXTENSIONS, where Quake 2 and the Serious
      * Engine look for it (Quake III asks for its function by address) */
-    { "WGL_EXT_swap_control", "swap/interval", swap_control_procs, X_BOTH },
+    { "WGL_EXT_swap_control", "swap/interval", swap_control_procs, X_BOTH, 0 },
     /* two units through glActiveTextureARB, glClientActiveTextureARB and
      * glMultiTexCoord*ARB: every pair of environment modes, unit 1
      * alone, each unit's coordinates and state (mtex;
      * G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
-    { "GL_ARB_multitexture", "mtex", NULL, X_GL },
+    { "GL_ARB_multitexture", "mtex", NULL, X_GL, 0 },
     /* GL_ADD on the six base formats and on unit 1 (envadd;
      * G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_texture_env_add", "envadd", NULL, X_GL },
+    { "GL_EXT_texture_env_add", "envadd", NULL, X_GL, 0 },
     /* glLockArraysEXT/glUnlockArraysEXT: locked arrays copied once, the
      * same pictures as unlocked, Quake III's colours enabled after the
      * lock, a repointed array, the errors (cva;
      * G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_compiled_vertex_array", "cva", NULL, X_GL },
+    { "GL_EXT_compiled_vertex_array", "cva", NULL, X_GL, 0 },
     /* GL_BGR_EXT, GL_BGRA_EXT in glTexImage2D, glTexSubImage2D and
      * glReadPixels (bgra; G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_bgra", "bgra", NULL, X_GL },
+    { "GL_EXT_bgra", "bgra", NULL, X_GL, 0 },
     /* glDrawRangeElements and its EXT name: six primitives, a range
      * whose end is below its start (arrays/range;
      * G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_draw_range_elements", "arrays/range", NULL, X_GL },
+    { "GL_EXT_draw_range_elements", "arrays/range", NULL, X_GL, 0 },
     /* GL_FOG_DISTANCE_MODE_NV in glFog and glGet: EYE_RADIAL_NV on a
      * plane in small quads, EYE_PLANE's signed z in front of and across
      * the eye plane, EYE_PLANE_ABSOLUTE_NV (the default), the errors
      * (fogdist; G10: card B, the VM at 32 and 16 bpp) */
-    { "GL_NV_fog_distance", "fogdist", NULL, X_GL },
+    { "GL_NV_fog_distance", "fogdist", NULL, X_GL, 0 },
     /* GL_TEXTURE_MAX_ANISOTROPY_EXT per texture: the level 16:1, 4:1
      * and 4:4 footprints sample at 1, 2, 4 and 16, the state, the
      * driver's forced 16 (aniso, gl-gpu's forced run, gltest
      * aniso:forced; G10: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_texture_filter_anisotropic", "aniso", NULL, X_GL },
+    { "GL_EXT_texture_filter_anisotropic", "aniso", NULL, X_GL, 0 },
     /* GL_COMBINE as a unit's environment: the six functions, the four
      * sources, the colour and alpha operands, GL_RGB_SCALE and
      * GL_ALPHA_SCALE 1, 2, 4 on each function, on one unit and on two, the
@@ -303,62 +316,62 @@ static const struct gl_ext exts[] = {
      * G18: card B, the VM at 32 and 16 bpp). One implementation under both
      * names: the EXT one's numbers are the ARB one's, which adds
      * GL_SUBTRACT and the operands the EXT one leaves out */
-    { "GL_EXT_texture_env_combine", "combine", NULL, X_GL },
-    { "GL_ARB_texture_env_combine", "combine", NULL, X_GL },
+    { "GL_EXT_texture_env_combine", "combine", NULL, X_GL, 0 },
+    { "GL_ARB_texture_env_combine", "combine", NULL, X_GL, 0 },
     /* GL_COMBINE4_NV: GL_ADD and GL_ADD_SIGNED as Arg0 Arg1 + Arg2 Arg3,
      * the fourth source and operand, GL_ZERO and GL_TEXTUREn_ARB as
      * sources (combine4;
      * G18: card B, the VM at 32 and 16 bpp) */
-    { "GL_NV_texture_env_combine4", "combine4", NULL, X_GL },
+    { "GL_NV_texture_env_combine4", "combine4", NULL, X_GL, 0 },
     /* GL_TEXTURE_LOD_BIAS_EXT of each unit: the level a 2:1 and a 4:1
      * footprint sample at biases between -2 and the maximum, each unit
      * its own, the state (lodbias;
      * G18: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_texture_lod_bias", "lodbias", NULL, X_GL },
+    { "GL_EXT_texture_lod_bias", "lodbias", NULL, X_GL, 0 },
     /* GL_TEXTURE_BASE_LEVEL, GL_TEXTURE_MAX_LEVEL, GL_TEXTURE_MIN_LOD and
      * GL_TEXTURE_MAX_LOD (GL 1.2's numbers): a chain of four levels that is
      * complete under a maximum level, the level sampled from a base
      * level, the clamps, the state (texlod;
      * G18: card B, the VM at 32 and 16 bpp) */
-    { "GL_SGIS_texture_lod", "texlod", NULL, X_GL },
+    { "GL_SGIS_texture_lod", "texlod", NULL, X_GL, GL_EXT_SW_GIVE },
     /* GL_CLAMP_TO_EDGE as a wrap mode: the edge texels on s, on t and on
      * both under NEAREST and LINEAR, whatever GL_CLAMP is taken as (edge;
      * G18: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_texture_edge_clamp", "edge", NULL, X_GL },
+    { "GL_EXT_texture_edge_clamp", "edge", NULL, X_GL, 0 },
     /* GL_TEXTURE_CUBE_MAP_ARB's binding, enable and six face targets, cube
      * completeness, the face a direction picks and its orientation, the
      * REFLECTION_MAP_ARB and NORMAL_MAP_ARB generation (cube; for
      * Unreal Tournament 2003's specular cube maps;
      * G21: card B, the VM at 32 and 16 bpp) */
-    { "GL_ARB_texture_cube_map", "cube", NULL, X_GL },
+    { "GL_ARB_texture_cube_map", "cube", NULL, X_GL, 0 },
     /* GL_RESCALE_NORMAL_EXT: the normals times 1 / sqrt(m31^2 + m32^2 +
      * m33^2) of the inverse modelview, lit like normalised ones under a
      * uniform scale and unlike them under another (light/rescale; Unreal
      * Tournament 2003's renderer enables it without asking;
      * G22: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_rescale_normal", "light/rescale", NULL, X_GL },
+    { "GL_EXT_rescale_normal", "light/rescale", NULL, X_GL, 0 },
     /* 3D textures under GL 1.2's numbers with glTexImage3DEXT and
      * glTexSubImage3DEXT (glext.in): slices, filtering on r, chains, the
      * wrap on r, sub-images, copies, read-back, proxies, the attribute
      * stacks, lists, the errors, the largest size (tex3d; docs/history/plans/gl13-plan.md
      * WP3; V12: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_texture3D", "tex3d", NULL, X_GL },
+    { "GL_EXT_texture3D", "tex3d", NULL, X_GL, 0 },
     /* GL_LIGHT_MODEL_COLOR_CONTROL_EXT: the specular term added after
      * texturing, single colour as before, two-sided lighting, fog after the
      * sum, flat shading, colour material, the state (spec; WP4;
      * V12: card B, the VM at 32 and 16 bpp) */
-    { "GL_EXT_separate_specular_color", "spec", NULL, X_GL },
+    { "GL_EXT_separate_specular_color", "spec", NULL, X_GL, 0 },
     /* GL_DOT3_RGB_ARB and GL_DOT3_RGBA_ARB as combine functions: 4 (a - 0.5)
      * . (b - 0.5) into every channel (RGBA: alpha too, the alpha function
      * ignored), under the RGB and alpha scales, on unit 1, the errors
      * (tex13/dot3-*; docs/history/plans/gl13-plan.md WP7;
      * V13: card B, the VM at 32 and 16 bpp) */
-    { "GL_ARB_texture_env_dot3", "tex13/dot3-rgb", NULL, X_GL },
+    { "GL_ARB_texture_env_dot3", "tex13/dot3-rgb", NULL, X_GL, 0 },
     /* GL_CLAMP_TO_BORDER_ARB on s, t and r: the border colour beyond the
      * edge under NEAREST and LINEAR, each base format's border colour, mip
      * levels, 1D, 3D and cube map faces, GlClampSpec, the state
      * (tex13/border-*; WP7; V13: card B, the VM at 32 and 16 bpp) */
-    { "GL_ARB_texture_border_clamp", "tex13/border-2d", NULL, X_GL },
+    { "GL_ARB_texture_border_clamp", "tex13/border-2d", NULL, X_GL, 0 },
     /* glCompressedTexImage1D/2D/3DARB, glCompressedTexSubImage1D/2D/3DARB
      * and glGetCompressedTexImageARB: GL 1.3's compressed entries under
      * their ARB names, its enums by version; raw DXT images on 2D and cube
@@ -366,30 +379,30 @@ static const struct gl_ext exts[] = {
      * queries, proxies, lists, the errors (s3tc/arb-names and the raw
      * s3tc scenes; docs/history/plans/s3tc-plan.md; VS: card B, the VM at 32 and
      * 16 bpp) */
-    { "GL_ARB_texture_compression", "s3tc/arb-names", NULL, X_GL },
+    { "GL_ARB_texture_compression", "s3tc/arb-names", NULL, X_GL, 0 },
     /* the four formats (RGB and RGBA DXT1, DXT3, DXT5) as raw blocks and
      * encoded from images by glTexImage2D, glCopyTexImage2D and the
      * sub-image calls, decoded by the card's rule for glGetTexImage; the
      * generic GL_COMPRESSED_RGB and _RGBA as RGB DXT1 and DXT5;
      * GL_NUM_COMPRESSED_TEXTURE_FORMATS 3 (s3tc; VS: card B, the VM at 32
      * and 16 bpp) */
-    { "GL_EXT_texture_compression_s3tc", "s3tc/formats", NULL, X_GL },
+    { "GL_EXT_texture_compression_s3tc", "s3tc/formats", NULL, X_GL, 0 },
     /* GL_RGB_S3TC and GL_RGB4_S3TC as RGB DXT1, GL_RGBA_S3TC and
      * GL_RGBA4_S3TC as DXT3, by the image commands and the compressed ones,
      * the internal format answered as given (s3tc/s3-names; the Quake III
      * engine's games look for this name only; VS: card B, the VM at 32 and
      * 16 bpp) */
-    { "GL_S3_s3tc", "s3tc/s3-names", NULL, X_GL },
+    { "GL_S3_s3tc", "s3tc/s3-names", NULL, X_GL, 0 },
     /* wglGetExtensionsStringARB (gl32/wgl.c, answered by DrvGetProcAddress
      * while this row is in force): the WGL string (gl_caps_wgl_string), the
      * same with a context current, with none and after the last one went,
      * NULL for no DC; GL_EXTENSIONS keeps no WGL name but
      * WGL_EXT_swap_control (wgl:strings; docs/history/plans/msaa-plan.md MV,
      * 2026-11-23: the VM at 32 and 16 bpp, gltest wgl 163 and 164 checks) */
-    { "WGL_ARB_extensions_string", "wgl:strings", NULL, X_WGL },
+    { "WGL_ARB_extensions_string", "wgl:strings", NULL, X_WGL, 0 },
     /* wglGetExtensionsStringEXT: the same string (wgl:strings; MV,
      * 2026-11-23: the VM at 32 and 16 bpp) */
-    { "WGL_EXT_extensions_string", "wgl:strings", NULL, X_WGL },
+    { "WGL_EXT_extensions_string", "wgl:strings", NULL, X_WGL, 0 },
     /* wglGetPixelFormatAttribivARB, wglGetPixelFormatAttribfvARB and
      * wglChoosePixelFormatARB (gl32/wgl.c over gl/pf.c) with no context
      * current: every attribute of every format against its descriptor, the
@@ -397,12 +410,12 @@ static const struct gl_ext exts[] = {
      * and order with the requests of NeHe 46, Soldier of Fortune II and the
      * Serious Engine (wgl:choose), the dummy window's flow (wgl:flow; MV,
      * 2026-11-23: the VM at 32 and 16 bpp) */
-    { "WGL_ARB_pixel_format", "wgl:attribs", NULL, X_WGL },
+    { "WGL_ARB_pixel_format", "wgl:attribs", NULL, X_WGL, 0 },
     /* WGL_SAMPLE_BUFFERS_ARB and WGL_SAMPLES_ARB of the nine formats with
      * samples (pfs[]): the queries on each format's drawable (msaa/buffers;
      * MV, 2026-11-23: card B, gl-gpu's seven multisample configurations;
      * the VM at 32 and 16 bpp, gltest msaa:2/4/8 and wgl:set) */
-    { "WGL_ARB_multisample", "msaa/buffers", NULL, X_WGL },
+    { "WGL_ARB_multisample", "msaa/buffers", NULL, X_WGL, 0 },
     /* glSampleCoverageARB (glext.in, derived from GL 1.3's glSampleCoverage;
      * the enums are GL 1.3's) and the multisample state with an effect on a
      * drawable of a format with samples: GL_MULTISAMPLE, the coverage mask,
@@ -410,7 +423,7 @@ static const struct gl_ext exts[] = {
      * copies (the msaa group; MV, 2026-11-23: card B, the whole gl-gpu 0
      * failures of 29110 checks; the VM at 32 and 16 bpp, gltest msaa:2/4/8
      * 5321 and 5319 checks each, fsaa:forced 15991 and 15983) */
-    { "GL_ARB_multisample", "msaa/buffers", NULL, X_GL },
+    { "GL_ARB_multisample", "msaa/buffers", NULL, X_GL, 0 },
     /* GL 1.4's names (docs/history/plans/gl14-plan.md section 2) but
      * GL_IBM_texture_mirrored_repeat (pending[], below), each the same code
      * as its core feature (gl_int.h's gl_has_* gates), its entries
@@ -424,59 +437,72 @@ static const struct gl_ext exts[] = {
      * apart, SRC_ALPHA_SATURATE as alpha 1 (blend14/separate); GL_SRC_COLOR
      * and its complement as source factors, GL_DST_COLOR and its complement
      * as destination factors (blend14/square) */
-    { "GL_EXT_blend_color", "blend14/color", NULL, X_GL },
-    { "GL_EXT_blend_minmax", "blend14/minmax", NULL, X_GL },
-    { "GL_EXT_blend_subtract", "blend14/subtract", NULL, X_GL },
-    { "GL_EXT_blend_func_separate", "blend14/separate", NULL, X_GL },
-    { "GL_NV_blend_square", "blend14/square", NULL, X_GL },
+    { "GL_EXT_blend_color", "blend14/color", NULL, X_GL, 0 },
+    { "GL_EXT_blend_minmax", "blend14/minmax", NULL, X_GL, 0 },
+    { "GL_EXT_blend_subtract", "blend14/subtract", NULL, X_GL, 0 },
+    { "GL_EXT_blend_func_separate", "blend14/separate", NULL, X_GL, 0 },
+    { "GL_NV_blend_square", "blend14/square", NULL, X_GL, GL_EXT_SW_GIVE },
     /* GL_INCR_WRAP and GL_DECR_WRAP across 255 and 0, under write masks,
      * a volume counted in two passes (swrap; WP1; V14) */
-    { "GL_EXT_stencil_wrap", "swrap", NULL, X_GL },
+    { "GL_EXT_stencil_wrap", "swrap", NULL, X_GL, 0 },
     /* the sixteen glWindowPos*ARB: the depth range, the colours with
      * lighting on, the coordinates without generation or matrix, the
      * distance, bitmaps, pixels, selection, lists (wpos; WP1; V14) */
-    { "GL_ARB_window_pos", "wpos", NULL, X_GL },
+    { "GL_ARB_window_pos", "wpos", NULL, X_GL, GL_EXT_SW_GIVE },
     /* glMultiDrawArraysEXT and glMultiDrawElementsEXT: each index type,
      * zero counts, locked arrays, lists, the errors (mdraw; WP1; V14) */
-    { "GL_EXT_multi_draw_arrays", "mdraw", NULL, X_GL },
+    { "GL_EXT_multi_draw_arrays", "mdraw", NULL, X_GL, 0 },
     /* GL_MIRRORED_REPEAT on s, t, both and r, 1D, nearest and linear
      * across the seams, under GlClampSpec (tex14/mirror; WP2; V14) */
-    { "GL_ARB_texture_mirrored_repeat", "tex14/mirror", NULL, X_GL },
+    { "GL_ARB_texture_mirrored_repeat", "tex14/mirror", NULL, X_GL, 0 },
     /* GL_TEXTUREn as combine sources: a unit reading another's texture,
      * both swapped, alpha sources, a disabled source unit (tex14/crossbar,
      * also at two units; WP2; V14) */
-    { "GL_ARB_texture_env_crossbar", "tex14/crossbar", NULL, X_GL },
+    { "GL_ARB_texture_env_crossbar", "tex14/crossbar", NULL, X_GL, 0 },
     /* glPointParameterf(v)ARB and EXT: linear and quadratic attenuation
      * against 3.3 in doubles, the clamps, smooth points, polygon mode,
      * formats with samples (point14; WP4; V14) */
-    { "GL_ARB_point_parameters", "point14/atten", NULL, X_GL },
-    { "GL_EXT_point_parameters", "point14/atten", NULL, X_GL },
+    { "GL_ARB_point_parameters", "point14/atten", NULL, X_GL, 0 },
+    { "GL_EXT_point_parameters", "point14/atten", NULL, X_GL, 0 },
     /* the seventeen EXT entries and GL_COLOR_SUM: the current colour and
      * arrays of every type, lighting, after the stages and before fog,
      * flat, the raster position, immediate mode, lists (scolor; WP5;
      * V14) */
-    { "GL_EXT_secondary_color", "scolor/sum", NULL, X_GL },
+    { "GL_EXT_secondary_color", "scolor/sum", NULL, X_GL, 0 },
     /* the five EXT entries and GL_FOG_COORDINATE_SOURCE_EXT: linear, exp
      * and exp2 from the attribute, interpolated, no absolute value,
      * arrays, the raster position, lists (fogcoord; WP5; V14) */
-    { "GL_EXT_fog_coord", "fogcoord/coord", NULL, X_GL },
+    { "GL_EXT_fog_coord", "fogcoord/coord", NULL, X_GL, 0 },
     /* GL_GENERATE_MIPMAP_SGIS: each storage against a box filter, 1D, 3D,
      * cube faces, sub-images, copies, base and maximum level, S3TC,
      * depth, proxies (genmip; WP6; V14) */
-    { "GL_SGIS_generate_mipmap", "genmip/2d", NULL, X_GL },
+    { "GL_SGIS_generate_mipmap", "genmip/2d", NULL, X_GL, 0 },
     /* the depth formats stored as 32-bit floats, GL_DEPTH_TEXTURE_MODE
      * under each environment, uploads of every type, copies from drawn
      * depths, levels, proxies (depthtex; WP7; V14) */
-    { "GL_ARB_depth_texture", "depthtex/sample", NULL, X_GL },
+    { "GL_ARB_depth_texture", "depthtex/sample", NULL, X_GL, 0 },
     /* the compare by the sampler: LEQUAL and GEQUAL at the exact boundary,
      * linear, projected shadows, the reference clamped, the border, unit
      * 1, under forced FSAA (shadow; WP7; V14) */
-    { "GL_ARB_shadow", "shadow/compare", NULL, X_GL },
+    { "GL_ARB_shadow", "shadow/compare", NULL, X_GL, 0 },
     /* the same formats and compare under the SGIX names (shadow/sgix;
      * WP7; V14) */
-    { "GL_SGIX_depth_texture", "shadow/sgix", NULL, X_GL },
-    { "GL_SGIX_shadow", "shadow/sgix", NULL, X_GL },
-    { NULL, NULL, NULL, X_GL },         /* ends with a NULL name */
+    { "GL_SGIX_depth_texture", "shadow/sgix", NULL, X_GL, 0 },
+    { "GL_SGIX_shadow", "shadow/sgix", NULL, X_GL, 0 },
+    /* 8-bit paletted textures (docs/plans/paletted.md S7, S10; pal.c), in
+     * force only while PalTextures is on: the colour index formats, the
+     * texture's colour table, glColorTableEXT, glColorSubTableEXT (P's
+     * own, G1), glGetColorTableEXT and the two parameter queries; indices
+     * through tables of every base format and width, sub-images, levels,
+     * the 1D, 3D and cube targets, the queries, errors and lists (paltex;
+     * the 8800 GT, the VM at 32 and 16 bpp) */
+    { "GL_EXT_paletted_texture", "paltex/basic", NULL, X_GL, GL_EXT_SW_PAL },
+    /* the shared table over a texture's own while its enable is on, one
+     * change converting each texture drawn after it once, the enable's
+     * groups, Quake II's way (shpal; S8, S10: the 8800 GT, the VM at 32
+     * and 16 bpp) */
+    { "GL_EXT_shared_texture_palette", "shpal/basic", NULL, X_GL, GL_EXT_SW_PAL },
+    { NULL, NULL, NULL, X_GL, 0 },         /* ends with a NULL name */
 };
 
 /* implemented, not reported yet (above). Since docs/history/plans/gl13-plan.md
@@ -512,8 +538,8 @@ static const struct gl_ext pending[] = {
      * (the reference VM, 2026-11-27: 1015 bytes fault, 984 and 978 run;
      * docs/software.md "The `GL_EXTENSIONS` bound of the Unreal engine"); no program here
      * asks for the IBM name */
-    { "GL_IBM_texture_mirrored_repeat", "tex14/mirror", NULL, X_GL },
-    { NULL, NULL, NULL, X_GL },
+    { "GL_IBM_texture_mirrored_repeat", "tex14/mirror", NULL, X_GL, 0 },
+    { NULL, NULL, NULL, X_GL, 0 },
 };
 
 /* 1023 characters and the terminator (D4): the string as Quake III 1.11 and
@@ -543,10 +569,13 @@ const GLubyte *gl_caps_string(GLenum name)
     }
     case GL_VERSION: return (const GLubyte *)(GL_CORE_STR " " GL_BUILD_ID);
     case GL_EXTENSIONS: {
-        u32 i, n = 0;
+        u32 i, n = 0, give = 0;
+        for (i = 0; exts[i].name; i++)
+            if ((exts[i].sw & GL_EXT_SW_PAL) && switched_on(&exts[i])) give = 1;
         for (i = 0; exts[i].name && !core_only(); i++) {
             const char *s = exts[i].name;
-            if (exts[i].str == X_WGL) continue;     /* the WGL string's alone */
+            if (exts[i].str == X_WGL || !switched_on(&exts[i])) continue;  /* the WGL string's alone; a switch off */
+            if (give && (exts[i].sw & GL_EXT_SW_GIVE)) continue;           /* room for the paletted rows */
             while (*s && n + 2 < sizeof ext_string) ext_string[n++] = (GLubyte)*s++;
             ext_string[n++] = ' ';
         }
@@ -670,10 +699,10 @@ int gl_caps_has_ext(const char *name)
     if (same(name, "GL_VERSION_1_4")) return gl_caps_core(14);
     if (core_only()) return 0;
     for (i = 0; exts[i].name; i++)
-        if (same(exts[i].name, name)) return 1;
+        if (same(exts[i].name, name)) return switched_on(&exts[i]);
     if (ext_test())
         for (i = 0; pending[i].name; i++)
-            if (same(pending[i].name, name)) return 1;
+            if (same(pending[i].name, name)) return switched_on(&pending[i]);
     return 0;
 }
 

@@ -8,13 +8,13 @@ for people, and it holds for agents too.
 ## State
 
 Desktop and native modesetting, DirectDraw and Direct3D up to the DirectX 8.1 level, an
-OpenGL 1.4.0 ICD with S3TC and multisample pixel formats, transparency
-antialiasing, full-screen DOS boxes with the mini-VDD, the GeForce tab.
-Cards: the GeForce GTS 250 and the GeForce 8800 GT (`README.md`
+OpenGL 1.4.0 ICD with S3TC and multisample pixel formats, 8-bit
+paletted textures, transparency antialiasing, full-screen DOS boxes with the mini-VDD, the GeForce tab.
+Cards: the GeForce GTS 250, 8800 GT and 9800 GT (`README.md`
 "Supported cards"). Next: `docs/roadmap.md` (stabilisation and
 compatibility, more Tesla-generation cards, the shadow framebuffer for
-DOS games, a faster depth buffer for older games, 8-bit paletted
-textures, test what we ship); the work list is `docs/open-points.md`.
+DOS games, test what we ship); the work list
+is `docs/open-points.md`.
 Larger work starts from a plan in `docs/plans/` with exit criteria; do not
 start an item's implementation before its plan is agreed.
 
@@ -96,8 +96,8 @@ an agent that follows documents a person can read needs no extra ones.
    "license".
 4. **Say "the graphics card"** where the model does not matter, and
    name the model where it does. Card-specific facts go to the card's
-   file (`docs/hw/gts250.md`, `docs/hw/8800gt.md`), shared ones to
-   `docs/hw/basics.md` and the topic files.
+   file (`docs/hw/gts250.md`, `docs/hw/8800gt.md`, `docs/hw/9800gt.md`),
+   shared ones to `docs/hw/basics.md` and the topic files.
 5. **A code change updates its documents in the same commit.** A game
    result goes into `GAMES.md`, what a developer needs to know about
    the game into `docs/software.md`.

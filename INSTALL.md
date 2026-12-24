@@ -101,7 +101,8 @@ offers and how you try one.
   Windows' start logo and the desktop: in the resolution and colours
   you had before when the driver offers them, otherwise at 640x480,
   True Color. With two screens connected, the one on the card's port 1
-  is the primary.
+  is the primary. On the GeForce 9800 GT use the DVI or the VGA
+  socket: its HDMI socket stays dark under Windows.
 - **Resolution and refresh rate:** Display Properties > Settings (and
   Advanced > Adapter for the refresh rate). The lists offer what your
   screen says it can take (its EDID).
@@ -214,7 +215,8 @@ a card gets on the list.
 section 4 says how to find them):
 
 - GeForce 8800 GTS 512: `10DE:0600`
-- GeForce 9800 GT: `10DE:0601`, `10DE:0605`, `10DE:0614`, `10DE:0414`
+- GeForce 9800 GT on another ID than the tested one: `10DE:0601`,
+  `10DE:0605`, `10DE:0414`
 - GeForce 8800 GT on another ID than the tested one: `10DE:0602`
 - GeForce GT 230: `10DE:0603`
 - GeForce 8800 GS: `10DE:0606`, `10DE:060D`
@@ -252,7 +254,7 @@ acceleration (`TROUBLESHOOTING.md` "A card that is not confirmed").
    GeForce 8800 GT. Long lines are cut short with "...":
 
    ```
-   NV50INFO 0.12.0, the card-information tool of W98NV50
+   NV50INFO 0.13.0, the card-information tool of W98NV50
    MS-DOS 7.10, no Windows.
    NVIDIA graphics 01:00.0: ID 10de:0611, subsystem 10de:053c, ...
    VBE 3.0: "NVIDIA", 14336 KiB, 30 modes, 27 with a linear framebuffer.

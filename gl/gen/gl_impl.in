@@ -265,3 +265,10 @@ FogCoordPointer
 # imm.c (WP5)
 SecondaryColor3f
 FogCoordf
+# ---- GL_EXT_paletted_texture (docs/plans/paletted.md 3.3): glext.in's five
+# pal.c
+ColorTableEXT
+ColorSubTableEXT
+GetColorTableEXT
+GetColorTableParameterivEXT
+GetColorTableParameterfvEXT

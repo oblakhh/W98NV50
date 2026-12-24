@@ -1910,6 +1910,8 @@ const char *const gl_lo_names[GL_LO_COUNT] = {
     "glMultiDrawElements",
     "glSecondaryColor3f",
     "glFogCoordf",
+    "glColorTableEXT",
+    "glColorSubTableEXT",
 };
 
 const unsigned short gl_lo_entry[GL_LO_COUNT] = {
@@ -2073,6 +2075,8 @@ const unsigned short gl_lo_entry[GL_LO_COUNT] = {
     GL_E_COUNT + GL_X_MultiDrawElements,
     GL_E_COUNT + GL_X_SecondaryColor3f,
     GL_E_COUNT + GL_X_FogCoordf,
+    GL_E_COUNT + GL_X_ColorTableEXT,
+    GL_E_COUNT + GL_X_ColorSubTableEXT,
 };
 
 const unsigned char gl_lo_fixed[GL_LO_COUNT] = {
@@ -2081,4 +2085,5 @@ const unsigned char gl_lo_fixed[GL_LO_COUNT] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1,
     1, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1,
+    0, 0,
 };

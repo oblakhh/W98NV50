@@ -155,10 +155,12 @@ static struct {
     DWORD flips, writes, still, limited, queued, skipped, same, by_line, timed, limit, nostatus, reports, late_max, crossed;
     DWORD ahead;                /* run ahead: written after Flip returned, once the GPU was done */
     DWORD lead;                 /* Flips that waited for the GPU work of FLIP_LEAD flips back (flip_lead) */
+    DWORD shown[3];             /* nowait: Blts, fills and Locks onto memory on screen or about to be (FW_*) */
     LARGE_INTEGER t0;
 } fs;
 static struct {
     DWORD flips, writes, still, limited, skipped;
+    DWORD shown[3];
     LARGE_INTEGER first, last;
 } ft;                           /* the whole chain */
 
@@ -384,11 +386,31 @@ void flip_poll(void)
     flip_write(q);
 }
 
+static DWORD n_shown;           /* flip_wait_for's on-screen writes logged for the current chain */
+
 /* Before the CPU or the GPU draws on memory that may still be on screen. */
-void flip_wait_for(DWORD cpu)
+void flip_wait_for(DWORD cpu, DWORD what)
 {
     DWORD t0 = GetTickCount();
-    if (flip_rule_now.nowait) return;           /* vsync off: it tears, as it always did */
+    if (flip_rule_now.nowait) {                 /* vsync off: it tears, as it always did */
+        /* counted for the flip log: the start written last (on screen, or
+         * shown at the take point), or the memory it replaces before the
+         * take. Under latest wins either may be the application's back
+         * buffer, and what it draws there shows half done. */
+        if (blk->halFlipChain && what <= FW_LOCK &&
+            (cpu == blk->fbFlat + scan_base || (flip_pending && cpu == flip_old_cpu && flip_takes() < 1))) {
+            struct nv50_scanout_status_out st;
+            fs.shown[what]++;
+            ft.shown[what]++;
+            if (n_shown++ < 8)
+                hal_log("%s onto the memory on screen at %lx (no wait), line %lu: %s", what == FW_FILL ? "fill" :
+                        what == FW_LOCK ? "Lock" : "Blt", cpu - blk->fbFlat, scan_status(&st) ? st.line : 0,
+                        cpu == blk->fbFlat + scan_base ? (flip_pending && flip_taken < 1 ? "the start written, not taken yet"
+                                                                                         : "the start on screen")
+                                                       : "the start before it, until the take point");
+        }
+        return;
+    }
     /* run ahead: the memory on screen is about to be replaced by a start
      * not written yet; write it (after its GPU work), then wait for its take */
     if (flip_queued && flip_ready && cpu == blk->fbFlat + scan_base) flip_settle();
@@ -430,12 +452,12 @@ static void flip_summary(void)
     if (us <= 0) us = 1;
     hal_log("flips: chain done after %lu flips in %lu ms (%lu.%lu a second), %lu starts written; WASSTILLDRAWING %lu "
             "(%lu held by the frame limit), %lu never shown (latest wins); vsync %s, frame limit %lu fps (0 none), the "
-            "last rule %lu take(s)%s%s%s",
+            "last rule %lu take(s)%s%s%s; onto memory on screen (no wait): %lu Blts, %lu fills, %lu Locks",
             ft.flips, (DWORD)(us / 1000), (DWORD)((__int64)(ft.flips - 1) * 1000000 / us),
             (DWORD)((__int64)(ft.flips - 1) * 10000000 / us % 10), ft.writes, ft.still, ft.limited, ft.skipped,
             vsync_name(hal_settings(FALSE)->vsync), (DWORD)hal_settings(FALSE)->fps_max, flip_rule_now.takes,
             flip_rule_now.nowait ? ", no wait" : "", flip_rule_now.latest ? ", latest wins" : "",
-            rule_time_text(&flip_rule_now, m));
+            rule_time_text(&flip_rule_now, m), ft.shown[FW_BLT], ft.shown[FW_FILL], ft.shown[FW_LOCK]);
 }
 
 /* GDI's screen back on display (the chain destroyed). */
@@ -460,6 +482,7 @@ void flip_new_chain(void)
     char m[48];
     n_flips = 0;
     n_calls = 0;
+    n_shown = 0;
     flip_queued = NULL;
     flip_ready = FALSE;
     ZeroMemory(&fs, sizeof fs);
@@ -498,13 +521,16 @@ static void flip_stats(void)
             "WASSTILLDRAWING %lu (%lu held by the frame limit), latest wins: %lu queued, %lu never shown, %lu to "
             "the start written already; seen taken on the counter %lu, by time %lu, by the 100 ms limit %lu, status "
             "failed %lu; a write took up to %lu lines, %lu may have crossed the take point; %lu written after Flip "
-            "returned (run ahead), %lu held to %lu frames ahead of the GPU",
+            "returned (run ahead), %lu held to %lu frames ahead of the GPU; onto memory on screen (no wait): %lu "
+            "Blts, %lu fills, %lu Locks",
             (DWORD)(us / 1000), (DWORD)(600000000 / us), (DWORD)(600000000 % us * 10 / us), fs.writes,
             vsync_name(hal_settings(FALSE)->vsync), flip_rule_now.takes, flip_rule_now.nowait ? ", no wait" : "",
             rule_time_text(&flip_rule_now, m), fs.still, fs.limited, fs.queued, fs.skipped, fs.same, fs.by_line, fs.timed, fs.limit, fs.nostatus,
-            fs.late_max, fs.crossed, fs.ahead, fs.lead, (DWORD)FLIP_LEAD);
+            fs.late_max, fs.crossed, fs.ahead, fs.lead, (DWORD)FLIP_LEAD, fs.shown[FW_BLT], fs.shown[FW_FILL],
+            fs.shown[FW_LOCK]);
     fs.t0 = now;
     fs.ahead = fs.lead = 0;
+    ZeroMemory(fs.shown, sizeof fs.shown);
     fs.writes = fs.still = fs.limited = fs.queued = fs.skipped = fs.same = 0;
     fs.by_line = fs.timed = fs.limit = fs.nostatus = fs.late_max = fs.crossed = 0;
 }

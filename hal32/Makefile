@@ -33,8 +33,8 @@ SHADER  = $(filter-out $(ROOT)/shader/ir/print.c,$(wildcard $(ROOT)/shader/ir/*.
           $(wildcard $(ROOT)/shader/frontend/*.c) $(wildcard $(ROOT)/shader/backend/nv50/*.c)
 SRCS    = nv50hal.c vxd.c guard.c prof.c surface.c blt.c flip.c crt.c $(wildcard d3d/*.c) $(ROOT)/core/settings.c $(ROOT)/core/msaa.c \
           $(ROOT)/pushbuf/pb.c $(ROOT)/pushbuf/pb_nv50.c \
-          $(ROOT)/pushbuf/g3d.c $(ROOT)/pushbuf/g3d_tex.c $(SHADER)
-HDRS    = $(wildcard $(ROOT)/core/include/nv50core/*.h) $(ROOT)/core/settings.h $(ROOT)/core/msaa.h $(wildcard $(ROOT)/shader/include/*.h $(ROOT)/shader/*/*.h $(ROOT)/shader/backend/nv50/*.h) hal.h seh.h lock.h prof.h nv50dd.h $(wildcard d3d/*.h) $(wildcard ddi/*.h) $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h $(ROOT)/pushbuf/g3d.h $(ROOT)/pushbuf/g3d_tex.h
+          $(ROOT)/pushbuf/g3d.c $(ROOT)/pushbuf/g3d_tex.c $(ROOT)/pushbuf/g3d_pal.c $(SHADER)
+HDRS    = $(wildcard $(ROOT)/core/include/nv50core/*.h) $(ROOT)/core/settings.h $(ROOT)/core/msaa.h $(wildcard $(ROOT)/shader/include/*.h $(ROOT)/shader/*/*.h $(ROOT)/shader/backend/nv50/*.h) hal.h seh.h lock.h prof.h nv50dd.h $(wildcard d3d/*.h) $(wildcard ddi/*.h) $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h $(ROOT)/pushbuf/g3d.h $(ROOT)/pushbuf/g3d_tex.h $(ROOT)/pushbuf/g3d_pal.h
 
 all: $(OUT)/nv50hal.dll
 

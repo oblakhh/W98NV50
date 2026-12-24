@@ -3,7 +3,7 @@
 Here is how you test the driver when you change the code, from the unit
 tests on your Linux machine up to applications on a real PC: what each
 level runs, what it needs, how you run it, and what a pass looks like.
-The latest result of every suite is in section 8. How you build is in
+What a good run of each suite gives is in section 8. How you build is in
 [build.md](build.md), how you set up the host and the VM in
 [environment.md](environment.md), and the tools themselves in
 [tools.md](tools.md). Figures marked "reference setup" were measured on
@@ -153,8 +153,8 @@ Builds `build/nv50tool`, `build/shader-gpu` and `build/gl-gpu` and runs
 It ends with **`hw tests passed`**. `shader-gpu bw`, `zconv time` and `gl-gpu msprobe
 time` and `taatime` stay out: they print numbers that move with host
 load (`time` judges a ratio). A new card test joins `hw-test.sh` only
-after its first card run was clean. The counts and durations on record
-are in section 8.1.
+after its first card run was clean. The counts of a good run are in
+section 8.1.
 
 ### 2.3 nv50tool
 
@@ -507,7 +507,7 @@ within the resolve's rounding.
 `gl-gpu: FAIL ...` with the first three wrong pixels (`x,y=got/want`
 RGBA) and a map of the lowest rows, `gl-gpu: info ...`, gl/'s own `gl:
 ...` log. The last line `gl-gpu: done: N failure(s) of M checks`. The
-run on record is in 8.1.
+count of a good run is in 8.1.
 
 ### 2.7 gl-ref
 
@@ -535,8 +535,8 @@ llvmpipe's aliased smooth points and polygons in the `msaa` group. Checks about 
 and strings, its 8-bit storage of RGBA4/RGB5_A1/RGB5, its completeness
 rule, the card's 1/256 filter weights, GL 2.0's sizes that are not powers
 of two) print `gl-ref: known ...` with the reason and are not counted.
-Without libEGL it prints `gl-ref: skipped`. The run on record is in
-8.1.
+Without libEGL it prints `gl-ref: skipped`. What a good run
+gives is in 8.1.
 
 Known differences on Mesa 26.0, each with its reason:
 
@@ -647,7 +647,7 @@ comments are in `tools/win98/`.
 
 ### 3.2 The programs
 
-The latest result on record of each program is in section 8.2.
+What a good run of each program gives is in section 8.2.
 
 | Program | Purpose | Run by `gates.sh` | Detail |
 | --- | --- | --- | --- |
@@ -727,11 +727,13 @@ filtering, address modes, mip selection, DXT1-5 with NVIDIA's DXT1 decode,
 TEXBLT, NEAREST at 1:1 with texel corners on pixel centres on the legacy
 interfaces and in a DX3 execute buffer), bump mapping, colour keying, table fog, ZBIAS (with a shadow
 on a steep ground under a nearer object, which covers it only through
-DX7's slope factor), second passes over a first on a 16-bit Z
-buffer (Half-Life's lightmaps: a few ulps apart, either side of a
-step's edge), XYZRHW draws at z 1.0 and outside [0, 1] (drawn, the
-depth clamped, with the runtime's clipping off; with it on only
-reported), transform and
+DX7's slope factor), the 16-bit Z buffer of pre-DX7 contexts (second
+passes over a first a few ulps or a fraction of a step apart as
+Half-Life's lightmaps, the far plane, ZBIAS steps, values written
+through a Lock or a depth fill and drawn at, two contexts on one
+buffer: `hal32/design.md` 14), XYZRHW draws at z 1.0 and outside
+[0, 1] (drawn, the depth clamped, with the runtime's clipping off; with
+it on only reported), transform and
 lighting against the runtime's software T&L, legacy DX5/DX6 interfaces,
 DX3 execute buffers and the Z buffer a DX3 game clears through a Lock,
 new 16-bit, 24-bit and stencil Z buffers never cleared over memory that
@@ -740,10 +742,26 @@ anisotropy, forced FSAA.
 
 **Arguments.** none: everything, `aniso`, `bump`, `ckey`, `fog`, `fsaa`
 (with transparency antialiasing's ladder at 4x, and 4x once more at 16
-bpp), `legacy` (with dither), `dither`, `zundef`. `fs16` (a probe). `entries`:
+bpp), `legacy` (with dither), `dither`, `zundef`, `pal`: P8 textures on
+the DX7, DX6 and DX5 interfaces at 32 and 16 bpp (the caps, a palette
+change and another palette between draws, 32 textures on one palette,
+a Lock, Blts, a mip chain, LINEAR between entries, a colour key, alpha
+palettes, a managed texture). `palanim`: the palette-animation bound of
+`docs/plans/paletted.md` 6, timed, only when named. `backfill`, only
+when named: colour fills onto a DX7 flip chain's back buffer that
+Direct3D draws into, whole and in part, under and over a triangle and
+over a Lock's writes, at 640x480 with 32 and 16 bpp, each frame flipped
+and the front read back (`hal32/design.md` 13). `fs16` and
+`palprobe` (probes: what reaches the HAL, checks as notes). `entries`:
 GetInfo, SetRenderTarget and the clears of the DX7, DX6, DX5 and DX3
 interfaces, each clear read back. `exitlive`: a DX7 device left alive at
 ExitProcess (DDHELP's ContextDestroyAll).
+
+**The 16-bit Z scenes.** `legacy`'s 16-bit Z scenes judge the HAL's
+scaled 24-bit buffer (`hal32/design.md` 14, "The 24-bit buffer"). On
+plain Z32_FLOAT the two-pass, edge and far-plane scenes fail. With the
+depth rounded in the pixel program, the design before it, the lock and
+depth fill scenes failed ([plans/z24.md](plans/z24.md) section 5).
 
 #### 3.2.3 `d3d8test`
 
@@ -774,7 +792,10 @@ exit (judged by whether its last unpresented draws stay off the
 repainted desktop).
 
 **Arguments.** none: everything, `fsaa`, `aniso`, `limits`, `textures`,
-`present`, `trails`, `video`, `stale`, `exit`, `taa`: transparency antialiasing with the driver's switch on
+`present`, `trails`, `video`, `stale`, `exit`, `p8` (P8 textures, with
+`PalTextures` 2 for the run: the caps, Wine's `p8_texture_test` with palettes switched between draws, an
+alpha palette, a state block, a managed texture's LockRect,
+UpdateTexture, a mip chain), `palprobe` (its probe), `taa`: transparency antialiasing with the driver's switch on
 (forced 2x (not taken), 4x, 8x and 1x on X8R8G8B8 and R5G6B5, explicit 4x
 with MULTISAMPLEMASK, the ladder, a point-sampled texture's every alpha, a
 bilinear cutout, the Serious Engine's layers, the cases left alone, a live
@@ -954,7 +975,13 @@ whole chains into each S3TC format and `GL_RGBA8`, timed to `glFinish`.
 `gl/tests/scenes_texspeed.c` (2.6's `gl-gpu texspeed`) in the guest, info
 lines. `readspeed` (only when named): the read-back timing of
 `gl/tests/scenes_readspeed.c` (2.6's `gl-gpu readspeed`) in a 512 x 512
-window, info lines. `crash`: two children that kill themselves inside a
+window, info lines. `palspeed` (only when named): the palette-animation
+bound of `docs/plans/paletted.md` 6, 64 colour index textures of 256 x
+256 with 16 drawn a frame, the tables unchanged against the shared table
+and each drawn texture's own table changed every frame, twice, info lines
+and a check of the 4 ms. The ICD's line `context converted N colour index
+chains` at each context's end counts the conversions (16, 4816, 4816:
+none of the 48 textures not drawn). `crash`: two children that kill themselves inside a
 frame, the VxD's buffer objects and channels (`BO_STATS`) back to before.
 `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp).
 `aniso:forced`: the tab's anisotropy set to 16, the `aniso` group judged
@@ -972,7 +999,7 @@ for a run beside another 3D program (3.3).
 **Arguments.** none: every scene group, `pf`, `wgl`, `swap`, `share`,
 `copy`, `font`, `getproc`. A group or `group/name`. `msaa:N`, `pf`, `wgl`,
 `wgl:NAME`, `swap`, `share`, `copy`, `font`, `getproc`, `dxtspeed`,
-`texspeed`, `readspeed`, `crash`, `generic`, `aniso:forced`,
+`texspeed`, `readspeed`, `palspeed`, `crash`, `generic`, `aniso:forced`,
 `fsaa:forced`, `fsaa:N`, `taa:forced`, `scenes`. `bpp=N` first: the
 desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does).
 
@@ -990,7 +1017,8 @@ strings and `wglGetProcAddress` of extension entry points.
 `GetRandomRgn(SYSRGN)` with the window, client and DC origin beside it,
 half covered, a quarter covered, uncovered. The time of
 `GetClientRect`+`ClientToScreen`, `GetRandomRgn`+`GetRegionData` and
-`GET_INFO`. Lines also in `C:\GLPROBE.TXT`. `done: N failure(s)` counts
+`GET_INFO`. Lines also in `C:\GLPROBE.TXT`. Its two `FAIL` lines are the
+escapes 0x1100 and 0x1102, which nv50.drv does not answer. `done: N failure(s)` counts
 calls that failed (`FAIL` lines), not answers such as "absent".
 
 **Arguments.** none.
@@ -1215,7 +1243,7 @@ copy made from `clean-install` as above):
   says. The restart prompt comes only after both Close buttons. The
   desktop comes back at VBEMP's 1024x768x32 (not the INF's 640x480),
   self-test ok, no `[E]` line. The test programs pass with no FAULT
-  line (their counts: 8.3). `NVSET mode` to 800x600x32 and back, the
+  line. `NVSET mode` to 800x600x32 and back, the
   GeForce tab with the screen, the settings and the fan, `NVLOG /q`, a
   full restart back at 1024x768x32 with the settings `NVSET` changed.
   The class key's `shellex\PropertySheetHandlers` holds the one handler
@@ -1234,7 +1262,7 @@ copy made from `clean-install` as above):
   wizard lists the one model "NVIDIA GeForce 8800 GT (W98NV50)", asks
   nothing on the way, and asks to restart only after both Close
   buttons. The desktop comes back at 1024x768x32 with no `[E]` line,
-  the test programs pass (8.3), and so do `NVSET mode` to 800x600x32
+  the test programs pass, and so do `NVSET mode` to 800x600x32
   and back, the GeForce tab (About "GeForce 8800 GT, GPU NV92, 512 MB
   VRAM.", the fan "The VBIOS drives the fan."), `NVLOG /q` and a full
   restart with the setting `NVSET` changed. The way back to VGA was not
@@ -1519,206 +1547,61 @@ What is most likely to differ on real hardware is listed in
 `TROUBLESHOOTING.md` and `docs/hardware.md` section 4. The test PC's runs are in `docs/software.md` and
 `docs/history/gates-2026-12.md`.
 
-## 8. Results on record
+## 8. What a good run looks like
 
-The latest result of every suite and test program, each stated here
-once. Other documents link to this section instead of repeating a
-count. A run is judged by its failures, the counts grow as checks are
-added. The setups are those of [hardware.md](hardware.md),
-"VM" is the reference VM with card B. The counts that stood when a gate
-passed are that gate's evidence in [history/gates-2026-12.md](history/gates-2026-12.md).
+A run passes with 0 failures, whatever its count. The counts tell you
+that it was complete. They are those of version 0.13.0 and grow when
+checks are added. They were the same on the GeForce GTS 250 and the
+8800 GT. Older runs are in
+[history/test-records-2026-12.md](history/test-records-2026-12.md).
 
 ### 8.1 On the host and on the card
 
-Each row is the latest run of a suite on the host or on the card, with
-its setup and date where recorded.
+| Command | What it ends with |
+| --- | --- |
+| `make test` | "all tests passed" |
+| `make hw-test` | "hw tests passed", after about 6 minutes |
+| `shader-gpu fixtures` | 281 cases, 189 programs on the card, 13 skipped |
+| `shader-gpu ff` | 89880 checks |
+| `shader-gpu nv50` | 3051 program runs and 24 linked draws |
+| `gl-gpu` | 43301 checks, after about 3.5 minutes |
+| the multisample probe of `make hw-test` | 120 checks |
+| `make gl-ref-check` | 9370 checks, 532 known differences. On Mesa 26.2.4 `genmip/footprint` and `taa/off` fail 14 of them ([open-points.md](open-points.md) "Two scene groups on Mesa 26.2") |
 
-| Suite | Command | Result | Failures | Setup | Date |
-| --- | --- | --- | --- | --- | --- |
-| Host tests | `make test` | ends "all tests passed". The toolchain checks' figures are in [build.md](build.md) "Cross-checks" | 0 | reference host | 2026-12-18 |
-| Card tests, whole | `make hw-test` | ends "hw tests passed". Its parts are the rows below. 5 min 52 s with the build up to date, right after a VM session | 0 | card B | 2026-12-18 |
-| Card tests, whole, on the 8800 GT | `make hw-test` | ends "hw tests passed", every suite with card B's counts in the rows below (fixtures 281 cases and 189 programs, `ff` 101989 checks, `nv50` 3051 runs and 24 linked draws, `msaa` 810 checks, `gl-gpu` 41973 checks, the multisample probe 120), the card POSTed by `nv50tool post` | 0 | the 8800 GT | 2026-12-19 |
-| Shader suites, duration | `info`, `vram-test`, `shader-gpu smoke`, `fixtures`, `ff`, `nv50` | 22 s for the six | 0 | card A | 2026-11-03 |
-| Shader fixtures | `shader-gpu fixtures` | 281 cases, 189 programs on the card, 13 skipped | 0 | card B | 2026-12-18 |
-| Fixed function | `shader-gpu ff` | 101989 checks, no `RT_FAULT` line in the kernel's log | 0 | card B | 2026-12-18 |
-| Back end | `shader-gpu nv50` | 3051 program runs plus 24 linked draws | 0 | card B | 2026-12-18 |
-| Multisampling and the viewport | `shader-gpu msaa` | 810 checks at 2x, 4x and 8x, the XYZRHW depths outside [0, 1] and at 1.0 among them | 0 | card B | 2026-12-18 |
-| Stress | `nv50tool stress 3600 3 1` | the 1 h criterion, figures in 2.4 | 0 | card A | 2026-11-01 |
-| Stress on the 8800 GT | `nv50tool init`, then `nv50tool stress 3600 3 1` | ends "stress: ok" at the undivided core clock: 55700 rounds, 188970 fills, 188035 blits, 188103 M2MF copies, 187965 fence bursts (3103960 fences), 47000 full verifications, 9584 ring wraps, 1741 channel re-creates, 3481 buffer re-allocations, 2321 injected faults handled, no DMAR or AER line. GPU sensor 58-60 C, fan 1720-1727 rpm | 0 | the 8800 GT | 2026-12-12 |
-| OpenGL, whole | `gl-gpu` | 41973 checks with `deftex` (41781 before it, 2026-12-08). The core's `[E]` lines are only those of the probes' deliberate traps | 0 | card B | 2026-12-18 |
-| OpenGL, duration | `gl-gpu` | 204 s with the copies kept off glibc's `rep movsb` (2.6), 244 s with it, back to back | 0 | card B | 2026-11-28 |
-| OpenGL, one forced FSAA level of every group | `gl-gpu` | about 6 s and 652 checks | 0 | card B | 2026-11-16 |
-| OpenGL, `spec` group | `gl-gpu spec` | 111 checks at GL 1.2, 333 with forced FSAA | 0 | card B | 2026-11-22 |
-| OpenGL, `genmip` group | `gl-gpu genmip` | 339 checks | 0 | card B | 2026-11-30 |
-| Multisample probe | `gl-gpu msprobe a2c a2one mask batch smooth points taa edge` | 120 checks, `edge`'s 24 among them | 0 | card B | 2026-12-18 |
-| Scenes on Mesa | `make gl-ref-check` | 9246 checks, 536 known (2.7) | 0 | reference host, Mesa 26.0.8 | 2026-11-27 |
-| Scenes on Mesa, `lists` group | `gl-ref lists` | 148 checks per configuration | 0 | reference host | 2026-11-21 |
-
-Right after a VM session every card suite passes (2026-11-08,
-2026-11-10), and so does a card the host's restart left cold once
-`nv50tool post` has POSTed it (card B, 2026-12-06, 2.1).
+`gl-gpu` prints a few `[E]` lines of the core: the traps its probes
+cause on purpose. Start the card tests right after a VM session, or
+POST the card first (2.1).
 
 ### 8.2 The guest test programs
 
-Counted in lines where the program prints one line a check, in the VM
-unless the row says otherwise.
+A line count is the number of lines with the program's prefix. No run
+has a FAULT or an `[E]` line.
 
-| Program | Arguments | Result | Failures | Date |
-| --- | --- | --- | --- | --- |
-| `ddtest` | none | 281 lines. On a build without the clear of a new chain its 4 checks fail | 0 | 2026-12-19 |
-| `ddtest` | `exclkill` | the desktop's base on display after the kill, the desktop's mode at the end | 0 | 2026-12-04 |
-| `d3dtest` | none | 343 lines | 0 | 2026-12-19 |
-| `d3dtest` | `legacy` | 150 lines, the far-plane scenes' three reported runs among them | 0 | 2026-12-18 |
-| `d3dtest` | `fog` | 27 lines | 0 | 2026-12-18 |
-| `d3dtest` | `zundef` | 3 checks (5 lines), 3 failures on a build without the clear | 0 | 2026-12-19 |
-| `d3dtest` | `fsaa` | 37 lines | 0 | 2026-12-02 |
-| `d3dtest` | `entries`, `exitlive` | 8 checks, 2 checks | 0 | 2026-11-17 |
-| `d3d8test` | none | 406 lines | 0 | 2026-12-19 |
-| `d3d8test` | `textures` | 8 checks: 3000 textures twice, 64 MB of copies in 48 MB twice | 0 | 2026-12-18 |
-| `d3d8test` | `trails` | 8 checks, 190.8 frames a second with READONLY locks, 152.5 with writable ones | 0 | 2026-12-18 |
-| `d3d8test` | `video` | 4 passes of 240 frames, 0 pixels wrong. On a build without the clear all 4 fail (19353600 pixels black without multisampling, 8.4 million with 4x) | 0 | 2026-12-19 |
-| `d3d8test` | `stale` | 19 checks. On a build without the clear the 6 checks of a black screen fail, every pixel magenta | 0 | 2026-12-19 |
-| `d3d8test` | `draw` | 280 checks | 0 | 2026-12-01 |
-| `d3d8test` | `exit`, `present` | 4 lines, 21 lines with every interval measured | 0 | not recorded |
-| `d3d8test` | `fsaa` | 174 lines (132 checks) | 0 | 2026-12-18 |
-| `d3d8test` | `taa` | 76 checks, the same with the sharpened alpha the default, with `TaaVariant` 2 and with the scenes at the screen's corner | 0 | 2026-12-03 |
-| `gammatest` | none | 341 lines, 0 skips | 0 | 2026-12-18 |
-| `gammatest` | `crash` with `GammaDeathReset` 0 | reports what Windows does | 0 | 2026-12-04 |
-| `gdibench` | `matrix` | 15 modes, 0 pixels different | 0 | 2026-11-02 |
-| `gdibench` | `soak 60` | 2.9 million operations, 59 checks, 5 mode switches | 0 | 2026-11-02 |
-| `gltest` | none | 7538 checks with `deftex` (the reference VM), 7502 before it (the test PC with the GTS 250, 2026-12-15) | 0 | 2026-12-18 |
-| `gltest` | `bpp=16` | 7486 checks | 0 | 2026-12-02 |
-| `gltest` | `fsaa:forced` | 21166 checks | 0 | 2026-12-08 |
-| `gltest` | `msaa:4` | 7058 checks | 0 | 2026-12-08 |
-| `gltest` | `msaa:2`, `msaa:8` | 7031 checks each | 0 | 2026-11-30 |
-| `gltest` | `taa:forced`, `bpp=16 taa:forced` | 3593 checks, 3594 checks, the same with `TaaVariant` 2 | 0 | 2026-12-02 |
-| `gltest` | `scenes` | 7040 checks | 0 | 2026-12-01 |
-| `gltest` | `getproc`, `wgl`, `tex4`, `core14/version` | 23 (24 at 16 bpp), 163, 90 (91), 78 checks | 0 | 2026-11-27 |
-| `gltest` | `pf` | 32 checks (33 at 16 bpp) | 0 | 2026-11-23 |
-| `gltest` | `share`, `copy`, `font` | 14, 17, 29 checks | 0 | 2026-11-21 |
-| `gltest` | `swap` with the tab at 4x, `aniso:forced`, `crash` | 167, 31, 4 checks, the settings put back | 0 | 2026-11-16 |
-| `gltest` | `generic` with `GlOff` = 1 and with `bpp=8` | no driver format, "GDI Generic" | 0 | 2026-11-16 |
-| `vbetest` | none | 30 LFB modes in 14336 KiB, VBE 3.00, the capture device's EDID read whole (DDC2), 18 modes after the VBIOS's second mode set since the boot | 0 | 2026-12-03 |
-| `xmmtest` | none | ok with `-cpu pentium3,+sse2` | 0 | 2026-11-09 |
-| The release programs on the 8800 GT | `gates.sh`, `d3dtest fog` and `zundef`, `d3d8test textures`, `trails`, `video` and `stale`, `gltest`, `gldemo full=1024x768x32` and `cycle=3` | the counts of the rows above. `trails` 218.0 frames a second with READONLY locks, 171.6 with writable ones. No FAULT line | 0 | 2026-12-19 |
+| Program | What it gives |
+| --- | --- |
+| `ddtest` | 281 lines |
+| `d3dtest` | 355 lines |
+| `d3dtest legacy` | 162 lines |
+| `d3dtest fog`, `zundef` | 27 and 5 lines |
+| `d3dtest pal`, `backfill` | 215 and 34 lines |
+| `d3dtest palanim` | 11 lines, less than 4 ms more a frame with the palette changed every frame |
+| `d3d8test` | 407 lines, 0 known failures |
+| `d3d8test fsaa` | 174 lines |
+| `d3d8test p8` | 56 lines |
+| `d3d8test textures`, `trails`, `video`, `stale` | 47, 12, 14 and 21 lines |
+| `gammatest` | 341 lines, 0 skips |
+| `gltest` | 7790 checks |
+| `gltest bpp=16` | 7788 checks |
+| `gltest` with `PalTextures` = 0 | 7541 checks |
+| `gltest palspeed` | 22 checks, less than 4 ms more a frame |
 
-Results in words:
+`ddtest` and `gammatest` can come out one line short: a line of the
+driver's log then ran into one of theirs. The other programs and
+arguments of 3.2 pass with 0 failures as well.
 
-- **On the GeForce 8800 GT** (the reference VM, 2026-12-12, the driver
-  installed through the INF for `DEV_0611`, a native 1024x768x32
-  desktop on the capture device): `gates.sh --hal` passes in 9 min 35 s
-  with the counts of the table, 0 failures and no FAULT line, with the
-  VBIOS's thermal divider off (`docs/hw/8800gt.md` "The halved core
-  clock") as with it. With the table's counts and 0 failures:
-  `gltest`, `gltest msaa:4`, `gltest fsaa:forced`, `gltest taa:forced`,
-  `d3d8test taa`, `d3dtest fsaa`. `vbetest`: VBE 3.00, 18 LFB modes in 14336
-  KiB at `fb000000` (BAR3 + 16 MiB), the capture device's EDID through
-  4F15h. `dosbox-rt.sh`: every mode set at the first attempt and every
-  release by the mini-VDD in four runs, a picture at every return to
-  the desktop. Some full-screen switches stay "no signal", the capture
-  device's known miss of the text raster (`docs/hw/display.md` "The
-  capture device"): 1 of 12 in two runs of 5 round trips with the
-  thermal divider on, 3 of 7 in runs of 2 and 3 with it off. With the
-  build that names the board (`glrun.sh`, one boot, 2026-12-12), 0
-  failures and no FAULT line in each: `gltest bpp=16` (7492 checks),
-  `gltest msaa:2` and `msaa:8` (7058 each, the table's older rows have
-  fewer checks), `gltest scenes` (7067), `getproc`, `wgl`, `tex4`, `pf`,
-  `share`, `copy` and `font` with the table's counts, `d3d8test` (356
-  lines, its adapter line added), `d3d8test draw`, `exit` and
-  `present`, `d3dtest entries` and `exitlive`. `glprobe` reads
-  `GL_RENDERER` "W98NV50 GeForce 8800 GT (NV92)", and `d3d8test`'s
-  adapter line reads "NVIDIA GeForce 8800 GT (W98NV50)", driver
-  NV50HAL.DLL 0.10.0.0, PCI 10de:0611, and the GeForce tab's About box
-  "GeForce 8800 GT, GPU NV92, 512 MB VRAM.". `glprobe`'s two `FAIL` lines are
-  the escapes 0x1100 and 0x1102, which nv50.drv does not answer.
-- **On card A in the test PC** with the build that names the board
-  (2026-12-12, its five driver files put over a 0.10.0 install through
-  `tools/remote/winupdate.sh`, the programs started through rcagent, each
-  run's lines read with `NVLOG`, section 7): the native 1024x768x32
-  desktop on port 1, the self-test ok and no `[E]` line after the
-  restart. The GeForce tab's About box reads "GeForce GTS 250, GPU NV92,
-  1024 MB VRAM.". With the table's counts, 0 failures and no FAULT or
-  `[E]` line: the programs of `gates.sh --hal`, `gltest`, `gltest
-  msaa:4`, `fsaa:forced` and `taa:forced`, `d3d8test taa` and `d3dtest
-  fsaa`. The same with the counts of the 8800 GT's runs above: d3d8test
-  356 lines, `gltest bpp=16` 7492 checks, `msaa:2` and `msaa:8` 7058
-  each. `glprobe`
-  reads `GL_RENDERER` "W98NV50 GeForce GTS 250 (NV92)", byte for byte
-  the 0.10.0 kit's string, and its two `FAIL` lines are the escapes
-  0x1100 and 0x1102 as with 0.10.0 on the same PC. `vbetest`: VBE 3.00,
-  33 LFB modes in 14336 KiB at `f5000000` (BAR3 + 16 MiB), the
-  monitor's EDID through 4F15h (DDC2). The settings after the runs are
-  those before them. The DOS box round trip was not run there: the PC
-  has no capture device and no rcinput.vxd for keys in a full-screen
-  DOS box.
-- **`gltest dxtspeed`**: 27.3 MB of RGBA a second into RGB DXT1, 51.6
-  RGBA DXT1, 43.5 DXT3, 41.1 DXT5. A 256 x 256 image takes 9.4, 5.0, 5.9
-  and 6.4 ms against 0.13 into `GL_RGBA8` (2026-11-23). The timings of
-  `texspeed` and `readspeed` are in `gl/design.md` 11.
-- **`gltest` groups**: each group has as many checks as in `gl-gpu`'s
-  base configurations (2026-11-27).
-- **`haltest`** (2026-11-14): `stress 300` 6.06 million lock
-  acquisitions, 0 waits. `stress` three times and `stress 15 d3d8,tex7`
-  four times 0 failures, 556 000 d3d8 draws. `sb` 20 rounds, `abandon`
-  and `abandon same` 0 failures. `kill 5` (LockHoldMs 2000,
-  2026-12-04): each death inside CreateSurfaceEx taken over at once, its
-  four SURFRECs swept 5 s after it, video memory the same before and
-  after (230400 KB), DirectDraw working afterwards. `endtask` (2026-12-04):
-  four End Tasks of a child held in an entry, a DirectDraw child served
-  after each (`docs/ddi/runtime.md` section 10).
-  `fault` for entries 5, 8, 9, 10, 15 (d3d8 and tex7), 18, 19 and 25
-  (kinds 1, 3-7) 0 failures each, one FAULT line per fault, the lock
-  given back. `fault 25 1 0 100`: the context dead after 16.
-- **`sehtest`** (2026-11-14): both variants 0 failures. A fault costs
-  1.5 us (jump) or 1.0 us (context), a guarded call without one 6.7 ns.
-  The access-violation record's two parameters are 0 and ffffffff
-  whatever the access (`docs/ddi/runtime.md` section 10).
-- **`inputtest`** (2026-11-13): rcinput.vxd's keys and mouse reach
-  DirectInput, keybd_event's do not.
-- **`dispprobe`** (2026-11-02): answered for the VM's VBIOS. It is in
-  the kit for a PC's.
-- **`glprobe`** (2026-11-15): run in the VM and on the test PC, the
-  answers are in `docs/ddi/runtime.md`.
-- **`LFBTEST`**: in a full-screen DOS box under the driver its eight
-  colour bars stand in a white frame on the screen, `C:\LFBTEST.LOG`
-  has `PhysBasePtr = BAR3 + 1000000`, and the desktop is back afterwards
-  (`docs/hw/display.md` "Framebuffer address"). On the 8800 GT in the
-  reference VM (started through rcagent, 2026-12-12): VBE 3.0, 14336
-  KB, 19 modes, mode 112h at `fb000000` = BAR3 + 16 MiB (id
-  `061110de`), 4F02h answers 004F, 0 of 307200 pixels differ on the
-  read-back, exit 0. The capture device had no picture 9 s after the
-  start. Back in its window the DOS box then hit the VM's
-  "fatal exception 0D at C000:0000FFFF" (`docs/open-points.md` "Crashes
-  inside the VBIOS image, in the VM only"). `nv50tool vbe-fb` (2.3)
-  is the same check from Linux.
-- **`HELLO.EXE`** (2026-11-01): answered,
-  `toolchain.md` "Load tests on Windows 98 SE".
+### 8.3 On a fresh install
 
-### 8.3 The fresh install
-
-The kit on a clean guest (3.4), card B, the 0.10.0 kit, 2026-12-08:
-ddtest 273 lines, d3dtest 308, d3d8test 355, `gltest basic tex pf` 355
-checks (the ICD from the INF's `OpenGLDrivers` entry, format 1 the
-driver's), no FAULT line. ddtest's first run had one failure, its
-`DDFLIP_INTERVAL2` check at 24.2 flips a second for 30, and the run
-after it none ([open-points.md](open-points.md) "ddtest's flip rates in
-a copy of the reference VM").
-
-The same on the GeForce 8800 GT (the kit built from the current tree,
-2026-12-12): ddtest 273 lines, d3dtest 308, d3d8test 356 (its adapter
-line names the 8800 GT), `gltest basic tex pf` 355 checks, the renderer
-"W98NV50 GeForce 8800 GT (NV92)", no FAULT line. ddtest's first run had
-one failure, its `DDFLIP_WAIT` check at 34.9 flips a second for 60, and
-the two runs after it none.
-
-The second INF, `TRY\NV50TRY.INF`, in the reference VM (2026-12-14),
-from a kit built for the test with the 8800 GT marked not confirmed in
-`core/board.c` and its line taken out of `nv50.inf`. The driver removed
-as TROUBLESHOOTING.md "Removing the driver by hand" says, Have Disk at
-`C:\W98NV50\TRY` offers "NVIDIA GeForce 8800 GT (W98NV50, not
-confirmed)" and copies the files from `C:\W98NV50` without a question.
-Device Manager and the GeForce tab name the card "(not confirmed)", the
-log's `card:` line is the `[W]` one with the issues address, the start
-is native and `D3DTEST` from the kit's `BENCH` gives 320 lines, 0
-failures. Removed the same way, the main INF installs again and the log
-says "a confirmed card".
+The test programs of the kit's `BENCH` folder give the counts of 8.2.
+The first `ddtest` run in a fresh copy of the VM can fail one vsync
+check, and the next run passes ([open-points.md](open-points.md)
+"ddtest's flip rates in a copy of the reference VM").

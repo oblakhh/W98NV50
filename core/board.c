@@ -23,6 +23,7 @@ static const struct nv50_board boards[] = {
     /* device   name                           confirmed */
     { 0x0615u, "GeForce GTS 250",               1 },
     { 0x0611u, "GeForce 8800 GT",               1 },
+    { 0x0614u, "GeForce 9800 GT",               1 },
     { 0x0600u, "GeForce 8800 GTS 512",          0 },
     { 0x0601u, "GeForce 9800 GT",               0 },
     { 0x0602u, "GeForce 8800 GT",               0 },
@@ -34,7 +35,6 @@ static const struct nv50_board boards[] = {
     { 0x0610u, "GeForce 9600 GSO",              0 },
     { 0x0612u, "GeForce 9800 GTX/9800 GTX+",    0 },
     { 0x0613u, "GeForce 9800 GTX+",             0 },
-    { 0x0614u, "GeForce 9800 GT",               0 },
     { 0x0410u, "GeForce GT 330",                0 },
     { 0x0414u, "GeForce 9800 GT",               0 },
     { 0x0418u, "GeForce GT 330 OEM",            0 },

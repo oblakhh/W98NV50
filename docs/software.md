@@ -293,6 +293,33 @@ counter. The game's own pointer shows and the hardware cursor is hidden.
 The palette is right on the native LUT, in clone mode on both screens,
 and with the framebuffer at VRAM 1 MiB.
 
+### Driver demo
+
+GT Interactive, 1999. **Needs**: DX6 fixed function (ContextCreate
+interface 2), colour keys. With "Use 8bit texture support" in its
+`Config.exe` the city's textures are P8, else A1R5G5B5.
+
+- **The black band (ours, fixed in part)**: it clears its back buffer
+  every frame and flips without vsync, so the fill could land on memory
+  still on screen. Fills now go into the back buffer's shadow
+  ([hal32/design.md](../hal32/design.md) section 13). The intro writes
+  through a Lock and still shows a thin band
+  ([open-points.md](open-points.md) "DirectDraw and Direct3D").
+
+### Final Fantasy VIII demo
+
+Square, 1999, 640x480x16. **Needs**: DX6 fixed function (ContextCreate
+interface 2), colour keys. Its title menu draws P8 textures with alpha
+palettes, without P8 A4R4G4B4 and R5G6B5 ones. `FF8Config.exe` tests for
+"8-bit Paletted Textures". Its backgrounds are tiles drawn with
+TEXTUREMAPBLEND MODULATE and an alpha test: an alpha palette counts as
+the texture's alpha there (`hal32/design.md` 24).
+
+### Forsaken demo
+
+Acclaim, 1998. **Needs**: DX5 fixed function (ContextCreate interface
+0), colour keys. It uses no P8 textures.
+
 ### Grand Theft Auto III
 
 **Needs**: DX8 fixed function, 1024x768x32 on the test PC (the owner's
@@ -309,6 +336,10 @@ format)", 28 times in one drive, and drew white. The HAL's TIC entries
 and the textures' GPU copies are caches now (`hal32/design.md` 18
 "Textures"). `d3d8test textures` draws 3000 textures: before the
 change 1976 cells of 3000 were white.
+
+With `PalTextures` 2 the game makes each of its textures P8 with a
+palette of its own, over 512 in the city. By default it finds no P8 and
+takes other formats.
 
 #### "Trails": one or two frames a second (ours, fixed)
 
@@ -348,6 +379,24 @@ on it holds its vsync limit: 59.9 frames a second in every ten-second
 stretch of a session's log, with the HAL's line "Lock of a 1024x768
 render target ... through a copy in system memory (3072 KB)" (a
 GeForce GTS 250, 2026-12-18).
+
+### Homeworld demo
+
+Relic, 1999. It starts on its software renderer. OpenGL and Direct3D are
+in its Options, Video page. **Needs** with OpenGL: GL 1.1. It names the
+paletted texture extensions but makes no such texture. It causes three
+GL errors of its own, with no fault in the picture.
+
+### Incoming demo
+
+Rage, 1998. **Needs**: DX5 fixed function (ContextCreate interface 1),
+colour keys. Its small textures are P8, without P8 R5G6B5.
+
+### Kingpin: Life of Crime demo
+
+Xatrix, 1999, on the Quake 2 engine. **Needs**: as [Quake 2](#quake-2).
+`+set gl_ext_palettedtexture 1` turns its paletted textures on. The
+picture is then coarser, as the game intends.
 
 ### Max Payne (v1.05)
 
@@ -443,7 +492,9 @@ screen, one frame in eight never shown. With vsync on it holds 60 fps.
 The rest of the lock's cost is the wait for the frame's draws, the
 conversion and the copy, which PGRAPH runs one after the other, and the
 write-back's comparison (0.7 ms of CPU a frame,
-[open-points.md](open-points.md)).
+[open-points.md](open-points.md)). These figures are a Z32_FLOAT
+buffer's. On the scaled 24-bit buffer the game has now, the rate is not
+measured.
 
 #### The shadow over the car's front (ours, fixed)
 
@@ -496,6 +547,9 @@ name and for no locked arrays. It draws every polygon in immediate mode.
   included), full screen 1024x768, vsync off: **378.8 to 380.0 fps** at
   GL 1.4.0 (a GTS 250, 2026-11-27), **472.6 and 472.9** on the 8800 GT
   (2026-12-12). The installed `gl_swapinterval 1` gives 60 fps.
+- **Paletted textures**: with `gl_ext_palettedtexture` 1 it uses the
+  shared palette for its solid textures and its sky. `timedemo 1` is
+  about 2 % slower with it (the 8800 GT, 2026-12-21).
 - **Modes**: its mode list is its own (`gl_mode` 5, 7 and 8 are modes
   the display lacks). 22 switches by `vid_fullscreen` leave the timedemo
   unchanged. Alt+Tab minimises its window and leaves the display's mode.
@@ -512,8 +566,9 @@ frame a 256 x 256 image of internal format 3 on the default texture
 object (name 0), whose minification filter is still the mipmap filter of
 `gl_texturemode`. Then it sets both filters to `GL_LINEAR` and draws one
 quad under `GL_REPLACE` with the alpha test on (`Draw_StretchRaw`,
-without `GL_EXT_shared_texture_palette`, which the driver does not
-offer). The scene `deftex/cinematic` draws that sequence.
+without `GL_EXT_shared_texture_palette`, which the driver reports unless
+`PalTextures` is 0). The scene `deftex/cinematic` draws that
+sequence.
 
 In the reference VM both play, with 3.14 and with the 3.20 executable
 and renderer, full screen and in a window, and under forced FSAA 4x with
@@ -687,13 +742,13 @@ On the test PC: [The bare-metal runs](#the-bare-metal-runs-on-the-test-pc).
 
 ### Sega Bass Fishing
 
-Activision Value, 1999. **Needs**: DX6 fixed function
+Activision Value, 1999. **Needs**: DX7 fixed function
 with hardware T&L and flat shading. The attract loop, the menu, the lure
 selection and the fishing are right, the water judged by eye (the VM,
 2026-11-17).
 
 - **What it does** (a per-call DrawPrimitives2 trace, 2026-11-13):
-  IDirect3DDevice3 with ContextCreate interface 3 (runtime.md §5),
+  a DX7 device (ContextCreate interface 3, runtime.md §5),
   640x480x16, a 16-bit Z buffer never locked. The 2D layers are
   D3DTLVERTEX (FVF 0x1c4). The 3D scenes are **FVF 0x112 (XYZ | NORMAL |
   TEX1, untransformed)** with SETTRANSFORM (the far plane at infinity),
@@ -770,6 +825,11 @@ level with everything drawn at 58 to 60 fps (the VM and the test PC,
   redraws it. The machine test says "Unable to load level 4" (a level
   the demo lacks).
 
+### System Shock 2 demo
+
+Irrational and Looking Glass, 1999. **Needs**: as the Thief demo. It
+uses no P8 textures.
+
 ### Thief: The Dark Project demo
 
 Looking Glass, the build of 1998-11-27. **Needs**: DX6 fixed function (IDirect3DDevice3,
@@ -778,7 +838,26 @@ ContextCreate interface 2, a 16-bit Z buffer). Its main menu runs at
 the briefing and the loadout lead to Lord Bafford's Manor in the VM
 (2026-12-06). It draws no fog in 3.2 million draw tokens: `thiefd.exe`
 names no fog setting, and its two missions carry no fog chunk. It is no
-table fog test.
+table fog test. It uses no P8 textures.
+
+### Thief II: The Metal Age demo
+
+Looking Glass, 2000. **Needs**: as the Thief demo. It uses no P8
+textures.
+
+### Unreal Special Edition demo
+
+Engine build 205 of 1998, with a software renderer, Glide and PowerVR
+SGL, no Direct3D and no OpenGL. **Needs**: DirectDraw.
+
+- **With its software renderer** the fires of the intro flight show a
+  dither pattern, and some places fall below 10 fps. The driver only
+  shows the finished picture.
+- **Through Glide** with dgVoodoo 1.50 Beta2 (`GAMES.md` has the setup)
+  it draws through one DX7 context at 1024x768x16 and looks right. The
+  wrapper refuses forced antialiasing.
+- **Quitting it through Glide** ends in "illegal operation"
+  ([open-points.md](open-points.md)).
 
 ### Unreal Tournament (GOTY)
 
@@ -803,7 +882,8 @@ the multitexture, CVA, compressed, secondary-colour and paletted
 entries. It looks for 13 extensions, none of them required: multitexture,
 CVA, the EXT and ARB combine modes and combine4, the secondary colour,
 LOD bias and `GL_SGIS_texture_lod`, anisotropy, the two compression
-names, `GL_EXT_bgra` and paletted textures. "Missing function '%s' for
+names, `GL_EXT_bgra` and paletted textures (reported unless `PalTextures`
+is 0, `gl/design.md` 8). "Missing function '%s' for
 '%s' support" switches an extension off when one of its functions is
 missing. Its switches (`UseMultiTexture`, `MaxTMUnits`, `UseS3TC`,
 `UseVertexSpecular`, `MaxAnisotropy` and more) sit in its ini section.
@@ -1151,15 +1231,10 @@ Both run on the test PC with the GeForce GTS 250 (2026-12-17).
   clipped ones as fans, with its whole 32768-vertex buffer on every
   call. The two passes' vertices differ in the last bit of y or z, so
   their depths differ by about one ulp. On a float depth the lightmap
-  failed in short dashes over a near wall seen at a flat angle (Uplink's
-  first room, the VM and the test PC). The HAL puts the depth of such
-  contexts on a grid (`hal32/design.md` section 14, "The depth of a
-  16-bit Z buffer"): at that wall, over 13 views a few mouse counts
-  apart, 48326 lightmap pixels failed with float depth, 186 with the
-  nearest 16-bit step for every draw and none with the grid's rule (the
-  VM, 2026-12-18). On a grid of whole 16-bit steps a gate that slides
-  into a wall showed its bars through it at a distance, as on a real
-  16-bit buffer. The finer grid keeps them apart.
+  fails in short dashes over a near wall seen at a flat angle (Uplink's
+  first room, the VM and the test PC). The HAL gives such a context a
+  scaled 24-bit Z buffer (`hal32/design.md` section 14, "The 24-bit
+  buffer"), and both games look right on it.
 - **MDK** (`MDK95.EXE`, the Windows 95 version that draws by itself
   through DirectDraw) plays right.
 
@@ -1170,11 +1245,16 @@ Both run at every GL level to 1.4.0 with no stub called and no GL error
 
 - **GLQuake 0.97** with the Quake shareware 1.06 data sets 640x480x16
   and gets format 1 (R5G6B5, depth 24, stencil 8). It asks for
-  `glColorTableEXT` (NULL: no paletted textures). `timedemo demo1`: 946
+  `glColorTableEXT` (NULL with `PalTextures` = 0, `gl/design.md` 8),
+  but makes no paletted texture. `timedemo demo1`: 946
   to 951 fps after `scr_conspeed 99999`. It sets no swap interval, so at
   the driver's vsync "application" it runs at 59.5 fps. Its setup copies
   3dfx's MiniGL `opengl32.dll` beside `glquake.exe`, which would replace
   Windows' `opengl32.dll` and with it nv50gl.dll.
+- **GLQuake's flickering lift floor in e1m1** (the game's own): lowered,
+  the top of the lift (`func_door` model `*15`, z -192) lies in the plane
+  of the world's floor. [Other GLQuake engines show it
+  too](https://sourceforge.net/p/quakespasm/bugs/9).
 - **GLQuake after Alt+Tab** (the game's own, left as it is): leaving
   the game switches back to the desktop's mode, and Windows enlarges
   its window to 1024x768 on the way. Back in the game, it sets 640x480
@@ -1509,7 +1589,10 @@ cause is in the games' launchers (`UnrealTournament.exe` and
 A string of 1024 bytes or more is not logged and would pass, but Quake
 III 1.11 keeps only 1023. 15 bytes are left, and
 `GL_IBM_texture_mirrored_repeat` (31 with its space, asked for by no
-program here) stays in `caps.c`'s `pending[]`.
+program here) stays in `caps.c`'s `pending[]`. Unless `PalTextures` is 0
+the two paletted names (54 bytes) take the place of `GL_NV_blend_square`,
+`GL_ARB_window_pos` and `GL_SGIS_texture_lod`, which no program here
+asks for (`gl/design.md` 7).
 
 ### S3TC in the OpenGL programs
 

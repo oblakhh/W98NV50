@@ -122,7 +122,7 @@ The board's facts need the board: the package of section 3.
 | Unit mask, context program | `core/gr.c` `card_check` | the program generated for the live mask. A mask without a TPC or a partition, a program over 512 words and a context size out of bounds are refused with nothing written: the engines' first init fails and nv50.drv runs on the VBIOS's VBE modes. A mask not confirmed on a card runs, with a warning in the log |
 | Opcodes, budget | `core/bios/init.c` | an unported opcode stops its script loudly, a run stops at 840 opcodes |
 | PTHERM | `core/therm.c` | writes only in the 8800 GT's exact state, logs any other |
-| Fan | `core/therm.c` | drives a PWM fan with a linear curve or trip points from the VBIOS (trip mode has run on no card), leaves any other alone, and one whose trip points would stop it |
+| Fan | `core/therm.c` | drives a PWM fan with a linear curve or trip points from the VBIOS (trip mode runs on the 9800 GT), leaves any other alone, and one whose trip points would stop it |
 | Loud waits, VBIOS-owned VRAM | rules 7 and 6 | a hang logs PGRAPH and PFIFO first |
 
 What Windows shows on a refused card is in
@@ -518,7 +518,7 @@ without Windows 98 support), two-GPU boards until one GPU works.
   showed both refusals in the reference VM, the VBE desktop and
   Windows' VGA driver ([../testing.md](../testing.md) 2.3). A kit built
   with the 8800 GT marked not confirmed installed from `TRY\` and ran
-  `D3DTEST` with 0 failures ([../testing.md](../testing.md) 8.3). The
+  `D3DTEST` with 0 failures. The
   normal build after it: `d3dtest`, `d3d8test` and `gltest` with 0
   failures, the log naming "a confirmed card", `make hw-test` passes
   (2026-12-14).

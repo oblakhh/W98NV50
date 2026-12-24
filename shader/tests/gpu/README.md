@@ -31,6 +31,7 @@ passed once (`tools/linux/hw-test.sh`).
 | `bw_gpu.c` | bus and engine baselines (numbers only, nothing judged) |
 | `comp_gpu.c` | compressed colour and depth targets against uncompressed ones. Its header comment says what each output line means |
 | `zconv_gpu.c` | the HAL's 16-bit Z lock (`hal32/d3d/zpass.c`, `SH_INT_ZCONV16_FP`) against `hal32/d3d/zconv.h` |
+| `z24_gpu.c` | the 24-bit Z buffer with a scaled depth range of `docs/plans/z24.md`: kinds, the store rule, interpolation, polygon offset, the lean, the depth range, the fill rate |
 | `run_gpu.c` | the commands below |
 
 ## Commands
@@ -44,6 +45,7 @@ passed once (`tools/linux/hw-test.sh`).
 | `msaa [1\|2\|4\|8] [a2c] [lut] [edge] [zprobe]` | multisampling: targets, sample positions, the resolve. Alpha to coverage with a pixel program's alpha outside [0, 1], with MULTISAMPLE_ENABLE 0 and at 1x (`a2c` alone, `lut` also writes COVERAGE_LUT). The viewport's edges under VIEW_VOLUME_CLIP_CTRL's settings, per sample, with the HAL's and gl/'s viewports, and the HAL's XYZRHW depths outside [0, 1] and at 1.0 (`edge` alone, also at 1x). `zprobe [n]` prints the depths and edges under every candidate setting | yes (without `lut`, `zprobe`) |
 | `comp [4\|8] [render\|write2d\|exhaust\|stale\|zeta [single\|double] [z32\|z32s8]]` | colour and depth compression: compressed targets against uncompressed ones, read back only through the GPU | `render write2d exhaust stale`, `zeta single` |
 | `zconv [check\|time]` | the 16-bit Z lock's conversion: a 1600x1200 Z32_FLOAT depth with every whole step, every rounding edge and the specials, sampled into an R16 target and compared pixel by pixel. `time` prints the pass and M2MF timings | `check` |
+| `z24 [reg\|kinds\|store\|interp\|offset\|lean\|range\|fill] [kind=0x..] [fmt=0x..] [full] [mismatch]` | the probe of `docs/plans/z24.md` step 1: which Z24 kinds and formats draw at 1x to 8x, where Z sits in the word, the float-to-Z24 rule of draws and clears with the depth range scaled by 65535 g / (2^24 - 1), interpolation against the exact plane, POLYGON_OFFSET's unit, a second pass leaned by VIEWPORT_TRANSLATE_Z, DEPTH_RANGE and the depth clamp, the depth fill rate against Z32_FLOAT. Its header comment says what each part prints | no (probe) |
 | `bw [z]` | clocks, 2D fill and copy rates, full-screen quads at 1x to 8x | no (numbers that move with host load) |
 | `assume [exit\|cbound\|cube\|zerowins\|texmask\|texinf\|texwrap\|texraw]` | the model probes: an exit flag under a false predicate, `ld c[]` beyond the bound, cube major-axis division, `MUL_ZERO_WINS` in mul and mad, texture result masks, infinities and NaN in coordinates, WRAP, reads of texture results before the wait | no (probes) |
 | `filter`, `tri`, `cube`, `tex2`, `rtcopy` | the probes that measured the bilinear and trilinear filter weights, the cube-face table and face clamping, the run-to-run stability of two filtered fetches, and the 2D-engine copy between block-linear and pitch-linear targets | no (probes) |

@@ -73,7 +73,10 @@ static u32 mini(u32 v, u32 k) { return v >> k ? v >> k : 1u; }
 
 int gl_tex_genmip_on(const struct gl_texobj *t, u32 level)
 {
-    return t && t->gen_mipmap && (GLint)level == t->base_level && t->base_level < t->max_level;
+    /* never below a colour index image: an average of indices is no index
+     * (GL_EXT_paletted_texture; docs/plans/paletted.md G12, pal.c logs it) */
+    return t && t->gen_mipmap && (GLint)level == t->base_level && t->base_level < t->max_level &&
+           level < GL_TEX_LEVELS && t->img[level].base != GL_BASE_INDEX;
 }
 
 /* the 2D engine's surface format the reduction of storage th takes (H8),

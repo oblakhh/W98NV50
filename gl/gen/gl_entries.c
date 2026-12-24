@@ -973,6 +973,18 @@ static __inline void l_FogCoordf(struct gl_context *c, GLfloat coord)
     gli_FogCoordf(c, coord);
 }
 
+static __inline void l_ColorTableEXT(struct gl_context *c, GLenum target, GLenum internalFormat, GLsizei width, GLenum format, GLenum type, const GLvoid *table)
+{
+    if (c->list.compiling && gl_ls_ColorTableEXT(c, target, internalFormat, width, format, type, table)) return;
+    gli_ColorTableEXT(c, target, internalFormat, width, format, type, table);
+}
+
+static __inline void l_ColorSubTableEXT(struct gl_context *c, GLenum target, GLsizei start, GLsizei count, GLenum format, GLenum type, const GLvoid *data)
+{
+    if (c->list.compiling && gl_ls_ColorSubTableEXT(c, target, start, count, format, type, data)) return;
+    gli_ColorSubTableEXT(c, target, start, count, format, type, data);
+}
+
 /* ---- the entries */
 
 static void GLAPIENTRY e_NewList(GLuint list, GLenum mode)
@@ -5383,6 +5395,41 @@ static void GLAPIENTRY x_WindowPos3svARB(const GLshort *v)
     if (c) l_WindowPos3f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2]);
 }
 
+static void GLAPIENTRY x_ColorTableEXT(GLenum target, GLenum internalFormat, GLsizei width, GLenum format, GLenum type, const GLvoid *table)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_ColorTableEXT;
+    if (c) l_ColorTableEXT(c, target, internalFormat, width, format, type, table);
+}
+
+static void GLAPIENTRY x_ColorSubTableEXT(GLenum target, GLsizei start, GLsizei count, GLenum format, GLenum type, const GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_ColorSubTableEXT;
+    if (c) l_ColorSubTableEXT(c, target, start, count, format, type, data);
+}
+
+static void GLAPIENTRY x_GetColorTableEXT(GLenum target, GLenum format, GLenum type, GLvoid *data)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_GetColorTableEXT;
+    if (c) gli_GetColorTableEXT(c, target, format, type, data);
+}
+
+static void GLAPIENTRY x_GetColorTableParameterivEXT(GLenum target, GLenum pname, GLint *params)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_GetColorTableParameterivEXT;
+    if (c) gli_GetColorTableParameterivEXT(c, target, pname, params);
+}
+
+static void GLAPIENTRY x_GetColorTableParameterfvEXT(GLenum target, GLenum pname, GLfloat *params)
+{
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_GetColorTableParameterfvEXT;
+    if (c) gli_GetColorTableParameterfvEXT(c, target, pname, params);
+}
+
 const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
     (gl_proc)x_ActiveTextureARB,
     (gl_proc)x_ClientActiveTextureARB,
@@ -5575,6 +5622,11 @@ const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
     (gl_proc)x_WindowPos3ivARB,
     (gl_proc)x_WindowPos3sARB,
     (gl_proc)x_WindowPos3svARB,
+    (gl_proc)x_ColorTableEXT,
+    (gl_proc)x_ColorSubTableEXT,
+    (gl_proc)x_GetColorTableEXT,
+    (gl_proc)x_GetColorTableParameterivEXT,
+    (gl_proc)x_GetColorTableParameterfvEXT,
     NULL
 };
 
@@ -5770,6 +5822,11 @@ const char *const gl_ext_names[GL_X_COUNT + 1] = {
     "glWindowPos3ivARB",
     "glWindowPos3sARB",
     "glWindowPos3svARB",
+    "glColorTableEXT",
+    "glColorSubTableEXT",
+    "glGetColorTableEXT",
+    "glGetColorTableParameterivEXT",
+    "glGetColorTableParameterfvEXT",
     NULL
 };
 
@@ -5965,5 +6022,10 @@ const char *const gl_ext_exts[GL_X_COUNT + 1] = {
     "GL_ARB_window_pos",
     "GL_ARB_window_pos",
     "GL_ARB_window_pos",
+    "GL_EXT_paletted_texture",
+    "GL_EXT_paletted_texture",
+    "GL_EXT_paletted_texture",
+    "GL_EXT_paletted_texture",
+    "GL_EXT_paletted_texture",
     NULL
 };

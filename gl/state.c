@@ -113,6 +113,8 @@ int gl_cap_index(GLenum cap)
     case GL_SAMPLE_COVERAGE: return gl_caps_core(13) ? GLC_SAMPLE_COVERAGE : -1;
     /* GL 1.4's (docs/history/plans/gl14-plan.md 3.5): by its row or version */
     case GL_COLOR_SUM: return gl_has_scolor() ? GLC_COLOR_SUM : -1;
+    /* GL_EXT_shared_texture_palette (pal.c): by its row */
+    case GL_SHARED_TEXTURE_PALETTE_EXT: return gl_has_shpal() ? GLC_SHARED_TEXTURE_PALETTE : -1;
     default:
         if (cap >= GL_CLIP_PLANE0 && cap <= GL_CLIP_PLANE5) return GLC_CLIP_PLANE0 + (int)(cap - GL_CLIP_PLANE0);
         if (cap >= GL_LIGHT0 && cap <= GL_LIGHT7) return GLC_LIGHT0 + (int)(cap - GL_LIGHT0);
@@ -133,6 +135,7 @@ static u32 cap_dirty(int cap)
     case GLC_COLOR_SUM: return GL_D_PROG;               /* the keys' specular add (D4; WP5) */
     case GLC_TEXTURE_2D: case GLC_TEXTURE_CUBE_MAP: case GLC_TEXTURE_1D: case GLC_TEXTURE_3D:
         return GL_D_TEX;                /* gl_tex_validate decides whether the unit samples */
+    case GLC_SHARED_TEXTURE_PALETTE: return GL_D_TEX;  /* the table an index texture reads (pal.c) */
     case GLC_CULL_FACE: case GLC_POLYGON_OFFSET_FILL: case GLC_POLYGON_OFFSET_LINE: case GLC_POLYGON_OFFSET_POINT:
     case GLC_LINE_SMOOTH: case GLC_POINT_SMOOTH: case GLC_LINE_STIPPLE: case GLC_POLYGON_STIPPLE:
     case GLC_POLYGON_SMOOTH:

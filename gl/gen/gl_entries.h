@@ -1082,7 +1082,12 @@ enum gl_xentry {
     GL_X_WindowPos3ivARB = 188,
     GL_X_WindowPos3sARB = 189,
     GL_X_WindowPos3svARB = 190,
-    GL_X_COUNT = 191
+    GL_X_ColorTableEXT = 191,
+    GL_X_ColorSubTableEXT = 192,
+    GL_X_GetColorTableEXT = 193,
+    GL_X_GetColorTableParameterivEXT = 194,
+    GL_X_GetColorTableParameterfvEXT = 195,
+    GL_X_COUNT = 196
 };
 extern const gl_proc gl_ext_table[GL_X_COUNT + 1];
 extern const char *const gl_ext_names[GL_X_COUNT + 1];   /* "glActiveTextureARB", ..., NULL */
@@ -1279,6 +1284,11 @@ typedef void (GLAPIENTRY *gl_pfn_WindowPos3iARB)(GLint x, GLint y, GLint z);
 typedef void (GLAPIENTRY *gl_pfn_WindowPos3ivARB)(const GLint *v);
 typedef void (GLAPIENTRY *gl_pfn_WindowPos3sARB)(GLshort x, GLshort y, GLshort z);
 typedef void (GLAPIENTRY *gl_pfn_WindowPos3svARB)(const GLshort *v);
+typedef void (GLAPIENTRY *gl_pfn_ColorTableEXT)(GLenum target, GLenum internalFormat, GLsizei width, GLenum format, GLenum type, const GLvoid *table);
+typedef void (GLAPIENTRY *gl_pfn_ColorSubTableEXT)(GLenum target, GLsizei start, GLsizei count, GLenum format, GLenum type, const GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_GetColorTableEXT)(GLenum target, GLenum format, GLenum type, GLvoid *data);
+typedef void (GLAPIENTRY *gl_pfn_GetColorTableParameterivEXT)(GLenum target, GLenum pname, GLint *params);
+typedef void (GLAPIENTRY *gl_pfn_GetColorTableParameterfvEXT)(GLenum target, GLenum pname, GLfloat *params);
 
 void gli_ActiveTextureARB(struct gl_context *c, GLenum texture);
 void gli_ClientActiveTextureARB(struct gl_context *c, GLenum texture);
@@ -1311,5 +1321,10 @@ void gli_SecondaryColorPointer(struct gl_context *c, GLint size, GLenum type, GL
 void gli_WindowPos3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z);
 void gli_BlendColor(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha);
 void gli_BlendEquation(struct gl_context *c, GLenum mode);
+void gli_ColorTableEXT(struct gl_context *c, GLenum target, GLenum internalFormat, GLsizei width, GLenum format, GLenum type, const GLvoid *table);
+void gli_ColorSubTableEXT(struct gl_context *c, GLenum target, GLsizei start, GLsizei count, GLenum format, GLenum type, const GLvoid *data);
+void gli_GetColorTableEXT(struct gl_context *c, GLenum target, GLenum format, GLenum type, GLvoid *data);
+void gli_GetColorTableParameterivEXT(struct gl_context *c, GLenum target, GLenum pname, GLint *params);
+void gli_GetColorTableParameterfvEXT(struct gl_context *c, GLenum target, GLenum pname, GLfloat *params);
 
 #endif

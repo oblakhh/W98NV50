@@ -250,7 +250,7 @@ static void surf_free(SURFREC *r)
             free_error(" (Z staging)", r->zs_handle, e);
         vid_gpu_used -= r->zs_pitch * r->height;
     }
-    vid_used -= r->size;
+    if (!r->sys) vid_used -= r->size;
     ZeroMemory(r, sizeof *r);
 }
 
@@ -391,7 +391,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out, zout;
     DWORD i, pitch, e, rows = g->wHeight, ms_app = ms_app_of(s), ms = 1, zc, zin_kind = 0;
-    BOOL zeta = (s->ddsCaps.dwCaps & DDSCAPS_ZBUFFER) != 0, stencil = FALSE;
+    BOOL zeta = (s->ddsCaps.dwCaps & DDSCAPS_ZBUFFER) != 0, stencil = FALSE, sys = FALSE;
     for (i = 0; i < MAX_SURFACES && surfs[i].handle; i++)
         ;
     if (i == MAX_SURFACES) return DDERR_OUTOFVIDEOMEMORY;
@@ -420,7 +420,31 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
                                   stencil ? 64 : 32, ms);
     }
     in.size = (u64)pitch * rows;
-    if (!in.size || vid_used + in.size > vid_total()) return DDERR_OUTOFVIDEOMEMORY;
+    if (hal_pal_on && !zeta && bpp == 8 && (s->ddsCaps.dwCaps & DDSCAPS_TEXTURE) &&
+        (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_PALETTEINDEXED8)) {
+        /* a P8 texture's indices: system memory, which the CPU reads
+         * cached when it converts them (hal32/design.md 18); VRAM if the
+         * core has none to give (its conversion then reads through BAR1) */
+        struct nv50_bo_alloc_in sin = in;
+        sin.domain = NV50_BO_DOMAIN_SYSMEM;
+        sin.flags = NV50_BO_FLAG_CPU_MAP | NV50_BO_FLAG_CONTIG;
+        ZeroMemory(&out, sizeof out);
+        if (vxd_call(NV50_IOCTL_BO_ALLOC, &sin, sizeof sin, &out, sizeof out) == 0 && out.handle && out.cpu_lin) {
+            sys = TRUE;
+        } else {
+            static DWORD n_p8vram;
+            if (out.handle) {
+                struct nv50_bo_free_in f;
+                ZeroMemory(&f, sizeof f);
+                f.handle = out.handle;
+                vxd_call(NV50_IOCTL_BO_FREE, &f, sizeof f, NULL, 0);
+            }
+            if (n_p8vram++ < 4)
+                hal_log("CreateSurface %lux%lu P8 texture: no system memory for its indices (%lu KB): in VRAM, read "
+                        "through BAR1 when converted", (DWORD)g->wWidth, (DWORD)g->wHeight, (DWORD)(in.size >> 10));
+        }
+    }
+    if (!in.size || (!sys && vid_used + in.size > vid_total())) return DDERR_OUTOFVIDEOMEMORY;
     zc = 0;
     if (zeta && ms >= 4) {
         /* docs/history/plans/fsaa-compression-plan.md C4: a 4x/8x Z buffer is
@@ -444,8 +468,8 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
                     (DWORD)g->wHeight, ms);
         }
     }
-    ZeroMemory(&out, sizeof out);
-    if ((e = vxd_call(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &out, sizeof out)) != 0 || !out.cpu_lin) {
+    if (!sys) ZeroMemory(&out, sizeof out);
+    if (!sys && ((e = vxd_call(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &out, sizeof out)) != 0 || !out.cpu_lin)) {
         hal_log("BO_ALLOC %lux%lu, %lu bpp: error %lu", (DWORD)g->wWidth, (DWORD)g->wHeight, bpp, e);
         if (!e && out.handle) {
             struct nv50_bo_free_in f;
@@ -497,7 +521,8 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
                         zeta ? " (Z buffer allocated at that level)" : "");
     surfs[i].fourcc = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_FOURCC)
                           ? g->ddpfSurface.dwFourCC : 0;
-    vid_used += surfs[i].size;
+    surfs[i].sys = sys;
+    if (!sys) vid_used += surfs[i].size;
     g->fpVidMem = out.cpu_lin;
     g->lPitch = (LONG)(zeta ? ((DWORD)g->wWidth * (bpp / 8) + 63) & ~63ul : pitch);
     if (zeta && ms == 1 && !stencil && bpp == 16) {
@@ -834,7 +859,7 @@ static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
                     (d->dwFlags & DDLOCK_READONLY) ? "" : ", its changes copied back at the next draw");
         return DDHAL_DRIVER_NOTHANDLED;
     }
-    flip_wait_for((DWORD)d->lpDDSurface->lpGbl->fpVidMem);    /* not while it is still on screen */
+    flip_wait_for((DWORD)d->lpDDSurface->lpGbl->fpVidMem, FW_LOCK);   /* not while it is still on screen */
     if (r && shadow_lock(r, d)) return DDHAL_DRIVER_HANDLED;   /* a render target: through system memory */
     if (r) {
         shadow_resolve(r);              /* Direct3D: what was drawn, into the linear surface */

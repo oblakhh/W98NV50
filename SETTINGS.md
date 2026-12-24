@@ -103,6 +103,13 @@ forced here or chosen by the game, and it is off by default. It works
 on cutouts a game draws with an alpha test. Cutouts a game blends stay
 as they are.
 
+### Paletted textures
+
+Some games of the late 1990s use textures of 256 colours with a
+palette. The driver converts them for the card. To turn this off, add
+the DWORD value `PalTextures` = 0 with Regedit (see
+"Where the settings are kept") and restart Windows.
+
 ### Primary screen
 
 Which of the card's two ports shows the Windows desktop when two
@@ -137,10 +144,11 @@ port is which.
 ### Fan
 
 - **Automatic** (the default): the driver follows the temperature
-  curve of the card's BIOS.
+  curve or steps of the card's BIOS.
 - **Fixed**: a minimum speed in percent. The fan still speeds up when
   the card gets hot, and the driver does not go below the minimum the
-  card's BIOS names (27 % on the tested GTS 250).
+  card's BIOS names (27 % on the tested GTS 250, 35 % on the tested
+  9800 GT).
 - **Do not control**: the driver leaves the fan at the speed the card
   starts with (73 % on the tested GTS 250).
 
@@ -233,5 +241,6 @@ apply at once. A value that is absent means the default.
 
 The switch files set these values in the same key, each 1 by default:
 `MiniVDD`, `DosFlip`, `DosRetrace` and `LfbWC`, and `LogTo` (0
-automatic, 7 with COM1). Developers find the test switches in
-`vxd/design.md` "Registry switches" in the source.
+automatic, 7 with COM1). `PalTextures` (0 off, 1 on, 1 by default) is
+the one value you set yourself, with Regedit. Developers find the test
+switches in `vxd/design.md` "Registry switches" in the source.

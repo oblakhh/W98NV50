@@ -57,6 +57,9 @@ static void test_kinds(void)
     CHECK_EQ(nv50_ms_kind(0x60, 64, 2), 0x61);
     CHECK_EQ(nv50_ms_kind(0x60, 64, 4), 0x62);
     CHECK_EQ(nv50_ms_kind(0x60, 64, 8), 0x63);
+    CHECK_EQ(nv50_ms_kind(0x20, 32, 1), 0x20);
+    CHECK_EQ(nv50_ms_kind(0x20, 32, 2), 0x21);
+    CHECK_EQ(nv50_ms_kind(0x20, 32, 8), NV_G80_STORAGE_TYPE_Z24_S8_MS8);
     CHECK_EQ(nv50_ms_kind(0x78, 32, 4), NV_G80_STORAGE_TYPE_BLOCKLINEAR_32_MS4);
     CHECK_EQ(nv50_ms_kind(0x40, 32, 4), NV_G80_STORAGE_TYPE_Z32_MS4);
     CHECK_EQ(nv50_ms_kind(0x60, 64, 8), NV_G80_STORAGE_TYPE_Z32_S8_X24_MS8);
@@ -64,7 +67,9 @@ static void test_kinds(void)
     CHECK_EQ(nv50_ms_kind(0x74, 128, 4), 0x74);    /* 128-bit colour: not ours */
     /* every kind the HAL can ask for is a "no bank swizzle" one the
      * untyped heap takes: mmu/nv50.c nv50_mmu_kind() type 0x01
-     * (core/mmu.c nv50_kind[]): 0x40-0x43, 0x60-0x63, 0x70, 0x78, 0x79 */
+     * (core/mmu.c nv50_kind[]): 0x20-0x23, 0x40-0x43, 0x60-0x63, 0x70, 0x78, 0x79 */
+    CHECK(nv50_mmu_kind_valid(0x20) && nv50_mmu_kind_type(0x20) == 0x01);
+    CHECK(nv50_mmu_kind_valid(0x23) && nv50_mmu_kind_type(0x23) == 0x01);
     CHECK(nv50_mmu_kind_valid(0x41) && nv50_mmu_kind_type(0x41) == 0x01);
     CHECK(nv50_mmu_kind_valid(0x43) && nv50_mmu_kind_type(0x43) == 0x01);
     CHECK(nv50_mmu_kind_valid(0x61) && nv50_mmu_kind_type(0x61) == 0x01);

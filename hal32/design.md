@@ -534,6 +534,13 @@ default.
   The test switch `GpuBudgetMB` (DWORD in `HKLM\Software\W98NV50\nv50`,
   read at DriverInit and at every ContextCreate) caps the copies' budget
   at that many MB (`d3d8test textures` sets it to 48 and removes it).
+- **P8 textures live in system memory**: a texture surface with
+  `DDPF_PALETTEINDEXED8` gets a `NV50_BO_DOMAIN_SYSMEM` BO (`CPU_MAP`,
+  `CONTIG`), its mapping the surface's `fpVidMem`, outside `vid_used`
+  like the Z twin (section 14). Lock hands out cached memory and the
+  conversion reads it at memory speed (section 18). Without system
+  memory from the core the surface goes to VRAM, logged four times
+  (`CreateSurface ... P8 texture: no system memory ...`).
 
 ## 6. The DirectDraw channel and Blt
 
@@ -701,7 +708,10 @@ checked by `ddtest vsync` and `d3d8test present`. Per chain the log shows
 the settings (`flip chain: vsync ..., frame limit N fps`), the first two
 Flip calls' flags and rule (`at least N us apart` for a time limit), and
 at the end `flips: chain done after N flips in T ms (R a second), W starts
-written; WASSTILLDRAWING S (L held by the frame limit) ...`.
+written; WASSTILLDRAWING S (L held by the frame limit) ...`. Under
+`nowait` that line and the reports every 600 flips count the Blts, fills
+and Locks onto memory on screen or about to be (`onto memory on screen
+(no wait)`), and the first eight are logged with the line counter.
 
 **Running ahead.** Under latest wins only, a Direct3D frame (a target
 with a render-target shadow, whose resolve was just queued) that its rule
@@ -735,7 +745,8 @@ The HAL has no palette callbacks. The 9x runtime sets the primary's
 palette through DDRAW16 and the display driver's SetPalette whatever the
 HAL offers (`docs/ddi/runtime.md` section 2). The speed is made in
 nv50.drv's SetRAMDAC (`drv16/design.md` section 7, and for the measurement
-`docs/hw/display.md` "Palette").
+`docs/hw/display.md` "Palette"). A texture's palette reaches the HAL in
+DrawPrimitives2 instead (section 18, "Paletted textures").
 
 ## 9. Gamma
 
@@ -865,6 +876,16 @@ a DirectDraw game sets its ramp on its new primary again.
   - a Blt from or onto the surface, a Flip to it, a Lock of it: shadow to
     linear if the GPU side is newer. A Blt onto it and a writable Lock
     then make the linear side newer.
+  - a colour fill onto a flip chain's back buffer (`DDSCAPS_BACKBUFFER`)
+    with a 1x shadow goes into the shadow (`shadow_fill`, the shadow then
+    newer, the linear side copied in first for a fill of part of it). The
+    memory gets the frame whole at the Flip's resolve. Under latest wins
+    (section 7) the back buffer may still be on screen until the take
+    point, or be the start written and not taken yet, and a fill of the
+    memory there showed black until the frame's resolve: the Driver
+    demo's black band (`docs/software.md` "Driver demo", `d3dtest
+    backfill`). A Lock of such a buffer still resolves into the memory
+    (`docs/open-points.md`, "DirectDraw and Direct3D").
 - Shadows follow the memory (`SURFREC`), so flip chains, whose memory
   moves between surfaces on Flip, keep theirs. DirectDraw-only programs
   never get a shadow, and every `shadow_*` returns at once without one.
@@ -883,18 +904,21 @@ a DirectDraw game sets its ramp on its new primary again.
 
 ## 14. Z buffers
 
-- **Always Z32_FLOAT.** Z buffers are block-linear Z32_FLOAT (kind
-  0x40), or Z32_FLOAT with an 8-bit stencil (kind 0x60), whatever depth
-  the application asked for (D16, D24X8, D24S8). Mesa's kinds for Z16 and
-  Z24S8 are bank-swizzled, which the core does not hand out (it has no
-  typed VRAM heap). A float depth buffer is at least as precise as 24-bit
-  fixed point over [0, 1] and gives old games more precision than they
-  asked for. Stencil follows the render states when the Z buffer has it,
-  one-sided only (DX7 has no two-sided stencil).
+- **Z32_FLOAT, apart from one case.** Z buffers are block-linear
+  Z32_FLOAT (kind 0x40), or Z32_FLOAT with an 8-bit stencil (kind 0x60),
+  whatever depth the application asked for (D16, D24X8, D24S8). Mesa's
+  kinds for Z16 and Z24S8 are bank-swizzled, which the core does not hand
+  out (it has no typed VRAM heap). A float depth buffer is at least as
+  precise as 24-bit fixed point over [0, 1] and gives old games more
+  precision than they asked for. The one case is a 16-bit buffer that a
+  pre-DX7 context binds first: it becomes a scaled 24-bit buffer (below).
+  Stencil follows the render states when the Z buffer has it, one-sided
+  only (DX7 has no two-sided stencil).
 - **ZBIAS** (DX5-DX8, D3DPRASTERCAPS_ZBIAS) is a polygon offset toward the
   viewer: units of -n steps of the Z format the application asked for
-  (2^-16 on a 16-bit buffer, 2^-24 on a 32-bit one, while the buffers are
-  all Z32_FLOAT, whose unit is 2^-24 over [0.5, 1)) on every interface,
+  (2^-16 on a 16-bit buffer, 2^-24 on a 32-bit one, on Z32_FLOAT, whose
+  unit is 2^-24 over [0.5, 1), and n g integers on the 24-bit buffer
+  below) on every interface,
   and a slope factor that depends on the interface (`d3d/zbias.h`, sent
   by `draw.c emit_rs`, the units measured on the card, 2026-11-13,
   `docs/hw/3d.md`):
@@ -940,73 +964,113 @@ a DirectDraw game sets its ramp on its new primary again.
   take their Z depth from it, and the demo took 32 of 16, 24 and 32.
   DirectDraw's `dwZBufferBitDepths` and the ZPixelFormats list keep 24,
   32 and the stencil format for the applications that ask for them.
-  Every Z buffer is Z32_FLOAT inside, so 16 costs no precision (`d3dtest
-  legacy` L1, 2026-12-06).
-- **The depth of a 16-bit Z buffer.** In pre-DX7 contexts (interface 0
-  to 2) the pixel program puts the depth of every draw with ZENABLE and
-  no ZBIAS on a grid when the application made the Z buffer with 16
-  bits (`ffps_key.depth16`, `shader/frontend/ffps.c`, chosen in
-  `draw.c prepare`). The grid is 2^-18, a quarter of a 16-bit step
-  (`FFPS_DEPTH16_BITS`), and every value on it is exact in float. A
-  draw that writes depth takes the nearest grid value, and so does a
-  draw that only tests. A test-only draw that only modulates the stored
-  colour (blended DESTCOLOR x SRCCOLOR, ZERO x SRCCOLOR or DESTCOLOR x
-  ZERO: a lightmap) takes the value below under LESSEQUAL and the value
-  above under GREATEREQUAL. A clear of such a buffer takes the nearest
-  grid value too (`hw.c d3dhw_clear`), so a draw at the cleared depth
-  compares equal to it.
-  - Why: Half-Life's Direct3D renderer draws a wall twice, the texture
-    with Z writes and the lightmap without them under LESSEQUAL (EQUAL
-    on alpha-tested surfaces). Its two passes' vertices differ in the
-    last bit of y or z, and on a float buffer the lightmap failed in
-    short dashes over a near wall seen at a flat angle. The grid makes
-    such depths one value, and the value below makes the lightmap cover
-    its surface also where the two depths lie either side of a grid
-    value's edge. A lightmap passes over what is stored up to 1.5 grid
-    steps behind it and at worst lights a surface in front of it
-    slightly wrong. A pass that paints its own colour (a decal, a
-    sprite, an additive effect) keeps the nearest value, so nothing
-    hidden comes through a wall. Under EQUAL, depths either side of an
-    edge still differ, and that comparison has no tolerance.
-  - The grid's size is a trade. On a grid of whole 16-bit steps,
-    surfaces less than a step apart collapse into one, as on a real
-    16-bit buffer: in Uplink an open gate slid 6.9 units into a wall
-    1570 units away (0.73 of a step, a step being 9.4 units there)
-    showed its bars through the wall. A finer grid keeps such surfaces
-    apart, and the share of EQUAL pixels either side of an edge grows
-    with each halving. Measured in the VM (2026-12-18), against float
-    depth: the gate's bars, 591 pixels on 2^-16, 23 to 45 (the frame's
-    noise, no bars) on 2^-17, 2^-18 and 2^-20. At the fence with EQUAL
-    lightmaps, no failed pixel on any of these grids. At the wall with
-    the lightmap dashes, none failed on any of them.
-  - ZBIAS draws keep the rasterised depth, because an exported depth
-    replaces the one the polygon offset acts on. Their n steps of 2^-16
-    keep them in front of the grid's depths above z = 1/16, where one
-    ZBIAS step is at least half a grid step. The 2026-11-13 sweep
-    (rectangles behind by eighths of a step) and the shadow scenes draw
-    as before.
-  - The Z lock (below) reads a grid depth as its 16-bit value. A depth
-    written through the lock, v / 65535, lies on the grid only for 0
-    and 65535, the clears games write. Other written values lie up to
-    half a grid step off the depth a draw at that value takes, so an
-    EQUAL draw against them can fail.
-  - The cost: an exported depth turns off the early depth test, and
-    under forced multisampling every sample of a pixel takes the
-    pixel's depth, so intersections of surfaces are not antialiased.
-    Edges keep their coverage. Uplink's `timerefresh` at the wall: 421
-    to 429 frames a second with the grid, 478 to 488 without it (the VM,
-    2026-12-18). With forced 4x FSAA and transparency antialiasing the
-    wall shows no failed lightmap pixel.
+  A 16-bit buffer is the 24-bit buffer below inside in pre-DX7
+  contexts and Z32_FLOAT in DX7 and DX8 ones, both finer than 16 bits
+  (`d3dtest legacy` L1).
+- **The 24-bit buffer.** A 16-bit Z buffer that a pre-DX7 context
+  (interface 0 to 2) binds first becomes a 24-bit integer buffer whose
+  depth range is scaled so that g of its integers make one 16-bit step
+  (the card's answers in `docs/hw/3d.md` "The scaled 24-bit Z buffer").
+  The card then rounds every depth to its grid, so two passes a few ulps
+  apart store and compare one value, with early depth rejection and
+  per-sample depth kept.
+  - **Why.** Half-Life's Direct3D renderer draws a wall twice, the
+    texture with Z writes and the lightmap without them under LESSEQUAL
+    (EQUAL on alpha-tested surfaces). Its two passes' vertices differ in
+    the last bit of y or z (`docs/software.md` "Gunman Chronicles and
+    MDK"). A 16-bit buffer of the time rounds both to one step. On
+    Z32_FLOAT, which tells them apart, the lightmap fails in short
+    dashes over a near wall seen at a flat angle. The G92 has no 16-bit
+    depth format.
+  - **The choice.** `d3d/shadow.c zeta_z24`, called by `hw.c
+    d3dhw_bind` before the buffer's first draw or clear: a 1x buffer
+    without stencil, with its lock twin (every 16-bit buffer has one).
+    A new BO of kind 0x20 (Z24_S8, no bank swizzle, the untyped heap's)
+    replaces the Z32_FLOAT one, `zfmt` becomes Z24_X8_UNORM (depth in
+    bits 0-23), `zg` holds g (`D3D_Z24_G` in `d3d/d3d.h`, 4) and
+    `zlean` the lean (`D3D_Z24_LEAN`, 1/8 of a step). The twin is
+    written into it before the first draw, since a Lock or a depth fill
+    may come before the bind. Logged once per buffer. Every other buffer
+    keeps the format CreateSurface gave it, and a buffer keeps its
+    format for its life.
+  - **g = 4.** With g = 1 the buffer is a real 16-bit buffer, and
+    surfaces less than a step apart collapse into one. In Uplink an open
+    gate slid 6.9 units into a wall 1570 units away (0.73 of a step, a
+    step being 9.4 units there) then shows its bars through the wall.
+    With g = 4 it stays hidden. A finer grid also splits more pairs of
+    passes across an edge, g times as many as at g = 1, which the lean
+    below covers.
+  - **Everything that reads or writes its depth reads `zg`:** the
+    viewport's Z scale and translate and DEPTH_RANGE (`draw.c zrange`,
+    `zconv24.h z24_viewport`, 65535 g / (2^24 - 1)), clears (`hw.c
+    d3dhw_clear`, `z24_clear`: the integer a draw at that depth stores),
+    ZBIAS (`emit_rs`, `zbias.h zbias_offset24`: n g integers, which are n
+    16-bit steps at every depth), the Z lock and depth fills (`shadow.c
+    zeta_resolve` and `zeta_upload` with `zconv24_to16` and
+    `zconv24_from16`: a read rounds to the nearest 16-bit value, a write
+    stores v g, CPU only, the card's R16 pass reads Z32_FLOAT only) and
+    the companion of a forced FSAA level (`shadow_zeta`: kind 0x20 + ms,
+    uncompressed, the core has no compression mode for it). A value
+    written through the lock or a depth fill, v / 65535, is the integer
+    a draw at v / 65535 stores, so the two meet under EQUAL.
+  - **The lean.** A pass with ZENABLE, ZWRITEENABLE off that only
+    modulates the stored colour (`draw.c light_pass`: blended DESTCOLOR
+    x SRCCOLOR, ZERO x SRCCOLOR or DESTCOLOR x ZERO, a lightmap) leans
+    1/8 of a 16-bit step toward its passing side under LESSEQUAL and
+    GREATEREQUAL (`zbias.h zbias_lean24`), on the viewport's translate.
+    Rounding alone cannot join two depths either side of a step's edge,
+    and the lean makes such a lightmap cover its surface. It passes over
+    what is stored up to 1/8 of a step behind it and at worst lights a
+    surface in front of it slightly wrong. A pass that paints its own
+    colour (a decal, a sprite, an additive effect) does not lean, so
+    nothing hidden comes through a wall. Under EQUAL, depths either side
+    of an edge still differ, and that comparison has no tolerance.
+    DEPTH_RANGE moves its near end down (or its far end up) by as much,
+    since the card discards depths outside the range under the HAL's
+    clip setting. When only the lean changes between draws, `emit_zlean`
+    sends the translate and the range alone. With g = 4 the lean is half
+    a stored integer, so a leaning pass stores and compares the floor of
+    its depth in integers under LESSEQUAL and the ceiling under
+    GREATEREQUAL.
+  - **Where a 16-bit buffer stays Z32_FLOAT.** A DX7 or DX8 context's
+    16-bit buffer is Z32_FLOAT. So is a pre-DX7 context's when its
+    24-bit BO or its lock twin could not be allocated, or when it asks
+    for 16 bits with stencil, which no entry of the ZPixelFormats list
+    offers. Each is logged. On such a buffer depth is plain float: draws
+    are right, and two passes a few ulps apart can fail in dashes (the
+    reason above). No other design for them is kept.
+  - **Contexts of the other family.** A DX7 or DX8 context that binds a
+    24-bit buffer uses the buffer's scale, clears, lock, lean and ZBIAS
+    steps, with its own slope factor. A pre-DX7 context that binds a
+    16-bit buffer a DX7 or DX8 context chose keeps it Z32_FLOAT. The
+    first such bind is logged. Through one DirectDraw object an
+    application cannot make either: DirectDrawCreate's object gives no
+    IDirectDraw7 (`d3dtest legacy` meets E_NOINTERFACE), and the DX8
+    runtime makes its own.
+  - **Measured** in Uplink against plain Z32_FLOAT and against depth
+    rounded in the pixel program, the design of before: no failed
+    lightmap pixel at the wall, the gate hidden, `timerefresh` at the
+    wall about 20 % above the rounding (`docs/plans/z24.md` section 5).
   - `d3dtest legacy` draws through IDirect3DDevice3 and
-    IDirect3DDevice2:
+    IDirect3DDevice2 (`docs/testing.md` 3.2.2,
+    `hal32/tests/test_z16rows.c` models the buffer on the scenes' rows):
     - two passes with y 4 ulps apart at the rounding points of the
       card's sub-pixel grid (LESSEQUAL and EQUAL),
-    - flat second passes on the grid: modulating ones either side of an
-      edge, 1.2 grid steps behind and under LESS over themselves,
-      painting ones across the edge, at the same depth and 0.73 of a
-      16-bit step behind,
-    - draws at a cleared depth off the grid (IDirect3DDevice3 only),
-    - ZBIAS 1 over a surface at 0.1 and 0.4.
+    - flat second passes a fraction of a quarter step apart
+      (`tools/win98/d3dtest/z16rows.h`): modulating ones either side of
+      an edge, within a quarter step, 1.2 quarter steps and a step
+      behind, under LESS over themselves, painting ones across the edge,
+      at the same depth, a quarter step in front and 0.73 of a 16-bit
+      step behind, EQUAL ones,
+    - draws at a cleared depth between two 16-bit steps
+      (IDirect3DDevice3 only), and just in front of a clear to 1.0,
+    - ZBIAS 1 over a surface at 0.1 and 0.4, ZBIAS 1 and 2 at 0.5 and
+      0.75 over blockers a quarter step less and more than n steps in
+      front,
+    - values written through a Lock and by DDBLT_DEPTHFILL, then drawn at
+      under EQUAL and LESS, and draws read back through a Lock,
+    - one buffer drawn by an IDirect3DDevice3 and an IDirect3DDevice2,
+      each of them binding it first.
 - **Depths outside [0, 1] and the far plane.** An XYZRHW draw's depth
   is clamped to [0, 1], never clipped: VIEW_VOLUME_CLIP_CTRL is
   `G3D_CLIP_SCISSOR_ZCLAMP` while the viewport is the one for XYZRHW
@@ -1019,9 +1083,7 @@ a DirectDraw game sets its ramp on its new primary again.
   Windows). Transformed vertices keep the clip at the near and far
   planes.
   - The pixel program sees the fragment's z as rasterised, outside
-    [0, 1] too, and the card clamps the depth it exports. The 16-bit
-    grid saturates its depth itself (`ffps.c`), so the interpreter's
-    result is the card's.
+    [0, 1] too, and the card clamps the depth it exports.
   - Under `G3D_CLIP_SCISSOR` the card drops every fragment whose depth
     lies outside DEPTH_RANGE, by as little as one ulp, and cuts a
     primitive at 0 and 1 (`docs/hw/3d.md` "Rasterisation and
@@ -1198,10 +1260,12 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   `dwCommandOffset` included: that is where the runtime's execute-buffer
   path takes over (section 24, "Execute buffers"). State tokens only
   update the context's state and dirty bits, while CLEAR, TEXBLT,
-  BUFFERBLT and the draw tokens act. SETPALETTE/UPDATEPALETTE, VOLUMEBLT,
-  the patch tokens and SETPRIORITY/SETTEXLOD/dirty rects are walked and
-  logged but do nothing: palettized and volume textures and patches are
-  not offered. The runtimes send clears and render-target changes of every
+  BUFFERBLT and the draw tokens act. SETPALETTE and UPDATEPALETTE keep
+  P8 textures' palettes (section 18, "Paletted textures"). UPDATEPALETTE
+  is sized as one structure and its entries whatever `wStateCount` says
+  (`d3d/paltab.h`). VOLUMEBLT, the patch tokens and
+  SETPRIORITY/SETTEXLOD/dirty rects are walked and logged but do
+  nothing: volume textures and patches are not offered. The runtimes send clears and render-target changes of every
   interface as tokens. The Clear, Clear2 and SetRenderTarget callbacks are
   registered but never called (`d3dtest entries`, 2026-11-17).
 - **Clears** (`d3d/hw.c d3dhw_clear`, `pushbuf/g3d.c g3d_clear`): each
@@ -1420,8 +1484,8 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   in reverse order (the VM, 2026-12-18).
 - **Formats** as listed to the runtime: A8R8G8B8, X8R8G8B8, R5G6B5,
   A1R5G5B5, A4R4G4B4 (Mesa's TIC words for the matching gallium formats),
-  DXT1-5, and the bump formats V8U8, L6V5U5, X8L8V8U8, Q8W8V8U8 and
-  V16U16. No volume or palettized textures.
+  DXT1-5, the bump formats V8U8, L6V5U5, X8L8V8U8, Q8W8V8U8 and
+  V16U16, and last P8 (before DX8, with `PalTextures`, below). No volume textures.
 - **DXT1-5** are listed as FourCC codes in DDHALINFO and as texture
   formats. The surfaces hold rows of 4x4 blocks packed one after the
   other (as applications copy them), and `lPitch` is the whole size
@@ -1489,6 +1553,59 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
 - **Projected texture coordinates.** `D3DPTEXTURECAPS_PROJECTED` is
   advertised: without it the runtime strips D3DTTFF_PROJECTED and the
   count before the driver sees them.
+
+### Paletted textures
+
+The card samples no indexed format, so a P8 texture's block-linear copy
+holds its palette's entries as A8R8G8B8, and the CPU converts the
+indices when a level or its palette changed (`texmap.h` row `P8`,
+`TM_CONV_P8`, `pushbuf/g3d_pal.h`).
+
+- **The switch.** `PalTextures` (`SETTINGS.md`, read at every
+  DriverInit and logged when its value changes), 1
+  or absent, offers P8 at the end of the DX5-7 list and sets
+  `D3DPTEXTURECAPS_ALPHAPALETTE` (section 25). 0 hides them, and P8
+  textures are then not drawn (`its format is not one the driver
+  samples`). A change is in force after a restart.
+- **Not for DX8 programs.** They take other formats where P8 is missing,
+  as on cards without it, and gain nothing from it. 2 offers
+  `D3DFMT_P8` (`fmt8[]`) and the cap to them too, for `d3d8test p8`.
+- **The palettes** come from the DP2 tokens of every interface, DX5 to
+  DX8 (`docs/ddi/runtime.md` 6, "Palettes"). `d3d/pal.c` keeps them in a
+  table in the shared data (`d3d/paltab.h`, 4096 palettes for all
+  processes, 4 MB), keyed by the DirectDraw local and the palette handle:
+  the 256 entries as given, the alpha flag and a generation that only a
+  real change moves. The `G3D_TF_BGRA8` words are kept for 64 palettes and
+  made again for others. Grand Theft Auto III has a palette for each
+  texture, over 512 at once (`d3d8test p8` draws with 3000). `SETPALETTE` binds a
+  palette to the texture's top level (`SURFREC.pal_*`) and sets the alpha
+  flag from `DDRAWIPAL_ALPHA`. A DX8 palette always has alpha.
+  `UPDATEPALETTE` writes entries. DestroyDDLocal and the process census
+  free a local's or a process's palettes. A full table leaves the new
+  palette's textures white, logged.
+- **The conversion.** `d3dtex_bind` compares the palette's generation
+  with the one the copy was made with and marks every level written on a
+  change. `upload_conv` converts each written level from the surface's
+  rows into the vertex ring, and the 2D engine copies the bands into the
+  copy, after a `GRAPH_SERIALIZE` when queued draws still sample the old
+  copy. So a palette change costs nothing until a draw samples a texture
+  of it, and each texture drawn converts once: `d3dtest palanim`, 16 of
+  64 textures of 256x256 drawn a frame, 300 frames, converts 4800 levels
+  and adds 1.6 to 1.7 ms a frame (the VM, 8800 GT, 2026-12-21). A Lock,
+  Blt or TEXBLT converts the level it wrote. Mip levels take the top's
+  palette. A texture no `SETPALETTE` named samples opaque white, logged.
+- **Managed textures and TEXBLT.** The runtime announces the video copy's
+  palette with its own `SETPALETTE`, so the copy converts like any P8
+  texture. Blt and TEXBLT copy the indices.
+- **Colour keys** of a P8 texture are indices: the key is the entry of
+  the key index, all four channels (section 24). Another entry of the
+  same colour is discarded too, logged once.
+- **What it costs** is counted (`P8 conversions` in the profile, section
+  29) and logged per context at ContextDestroy (`ctx N: P8: ... levels
+  converted`). The first conversion of a context logs `texture: P8 ...
+  draws paletted textures`, which shows the games that take the path.
+- **Not offered:** `D3DFMT_A8P8`, P8 cube maps and volume textures, 1-,
+  2- and 4-bit palettes.
 
 ## 19. Transform and lighting
 
@@ -1696,8 +1813,8 @@ runtime passes such an application's DX5/DX6 render states through, so
 - TEXTUREHANDLE binds stage 0.
 - TEXTUREMAPBLEND: DECAL and COPY = SELECTARG1 texture for colour and
   alpha. MODULATE = texture x current with the texture's alpha if it has
-  an alpha channel, else the vertex's. MODULATEALPHA = both multiplied.
-  DECALALPHA = BLENDTEXTUREALPHA with the vertex alpha. ADD = texture +
+  an alpha channel or, on P8, an alpha palette, else the vertex's.
+  MODULATEALPHA = both multiplied. DECALALPHA = BLENDTEXTUREALPHA with the vertex alpha. ADD = texture +
   current with the vertex alpha. DECALMASK and MODULATEMASK ("not
   supported", DX6 SDK) as DECAL and MODULATE, not advertised.
 - TEXTUREMAG/MIN to MAG/MIN/MIPFILTER (MIPNEAREST point + nearest level,
@@ -1807,7 +1924,9 @@ without it.
   not generated: `shader/frontend/design.md` section 6, decision 13.
   The HAL logs COLORKEYBLENDENABLE once and discards keyed texels as
   without it. It reports no D3DPTEXTURECAPS_COLORKEYBLEND.
-- Keys on non-RGB textures (bump, DXT) are logged and ignored.
+- Keys on non-RGB textures (bump, DXT) are logged and ignored. A P8
+  texture's key is an index: the key colour is its palette entry
+  (section 18, "Paletted textures").
 - Logged once when keying first happens (`3D: COLORKEYENABLE with a
   keyed texture`).
 - Caps: D3DPTEXTURECAPS_TRANSPARENCY in the DX5-7 primitive caps, on
@@ -1834,12 +1953,14 @@ lists). The backing tests of the less obvious ones:
 | READSCANLINE | `ddtest`'s flip check ("GetScanLine 0..h-1 seen") |
 | multisample types 2, 4, 8 | `d3d8test fsaa` |
 | L6V5U5 | `d3dtest bump`, `d3d8test` texbem |
+| P8 at the end of the DX5-7 list, ALPHAPALETTE, with `PalTextures` | `d3dtest pal`, `d3d8test p8`'s alpha palette |
+| `D3DFMT_P8` at the end of `fmt8`, a texture only, and ALPHAPALETTE in D3DCAPS8, with `PalTextures` 2 only | `d3d8test p8` |
 | DDCAPS2_PRIMARYGAMMA, D3DCAPS2_FULLSCREENGAMMA | `gammatest` |
 | DDCAPS2_FLIPNOVSYNC, FLIPINTERVAL, DX8 intervals | `ddtest vsync`, `d3d8test present` |
 | vs 1.1, ps 1.4 | `shader/tests` fixtures on the card, `d3d8test`'s shader scenes |
 
-Not reported: vertex blending, volume textures, palettized textures,
-W-buffering, COLORKEYBLEND, range fog, edge antialiasing. Overlays are
+Not reported: vertex blending, volume textures, A8P8 and paletted cube
+maps, W-buffering, COLORKEYBLEND, range fog, edge antialiasing. Overlays are
 not offered (DDOverlay reports none). GetScanLine on the VBE fallback
 with a digital output reports the panel's lines while the head's timing
 registers show a stale VGA timing (`docs/hw/display.md`), which nothing
@@ -2029,7 +2150,8 @@ texture cache flushes (each with GRAPH_SERIALIZE), the state the draws
 emitted again (`vs const`/`ps const` are the constant sets built,
 `vertex reuses` the DX8 draws that took an earlier copy of their call,
 `binds kept` the stream bindings not emitted again, `lookup steps` the
-hash chain entries compared). Line 5: bytes: vertices the CPU copied into
+hash chain entries compared, `P8 conversions` the P8 texture levels
+converted with their palette, section 18). Line 5: bytes: vertices the CPU copied into
 the ring (VRAM through BAR1), indices and constants pushed inline
 (constants: only the words that changed), the whole pushbuffer, CPU
 copies, indices read on the CPU, 2D-engine copies, followed by the VxD calls by code.

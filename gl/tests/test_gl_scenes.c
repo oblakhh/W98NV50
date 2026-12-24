@@ -87,7 +87,10 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      /* WP9's: the units, their state, feedback, the stacks (the pictures not) */
                                      "tex4/units ", "tex4/state ", "tex4/feedback ", "tex4/attrib glPop",
                                      "tex4/texmat GL_", "tex4/list the list compiled",
-                                     "tex4/immediate glMultiTexCoord" };
+                                     "tex4/immediate glMultiTexCoord",
+                                     /* paletted textures' (docs/plans/paletted.md S7, S8): the tables, the queries,
+                                      * the errors, lists and the shared table's enable (the pictures not) */
+                                     "paltex/get ", "paltex/errors ", "paltex/lists ", "shpal/state " };
 
 static void print(void *ctx, const char *line)
 {
@@ -132,7 +135,7 @@ int main(void)
         for (c = 0; c < 2; c++) {
             struct gls e;
             memset(&e, 0, sizeof e);
-            setup_opts = GL_OPT_EXT_TEST;   /* G8's scenes run before their caps rows (caps.c pending) */
+            setup_opts = GL_OPT_EXT_TEST | GL_OPT_PAL;   /* G8's scenes run before their caps rows (caps.c pending) */
             CHECK(setup(sizes[s][0], sizes[s][1], colors[c], 24, colors[c] == GL_DRV_COLOR_BGRA8 ? 8 : 0) == 0);
             CHECK(gls_bind(&e, proc, NULL) == 0);
             CHECK(gls_bind_ext(&e, xproc, NULL) == 0);

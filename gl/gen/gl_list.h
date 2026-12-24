@@ -171,7 +171,9 @@ enum gl_lop {
     GL_LO_MultiDrawElements = 157,    /* custom */
     GL_LO_SecondaryColor3f = 158,
     GL_LO_FogCoordf = 159,
-    GL_LO_COUNT = 160
+    GL_LO_ColorTableEXT = 160,    /* custom */
+    GL_LO_ColorSubTableEXT = 161,    /* custom */
+    GL_LO_COUNT = 162
 };
 
 extern const char *const gl_lo_names[GL_LO_COUNT];       /* "glBegin", ... */
@@ -354,6 +356,8 @@ int gl_ls_MultiDrawArrays(struct gl_context *c, GLenum mode, const GLint *first,
 int gl_ls_MultiDrawElements(struct gl_context *c, GLenum mode, const GLsizei *count, GLenum type, const GLvoid *const *indices, GLsizei drawcount);
 int gl_ls_SecondaryColor3f(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue);
 int gl_ls_FogCoordf(struct gl_context *c, GLfloat coord);
+int gl_ls_ColorTableEXT(struct gl_context *c, GLenum target, GLenum internalFormat, GLsizei width, GLenum format, GLenum type, const GLvoid *table);
+int gl_ls_ColorSubTableEXT(struct gl_context *c, GLenum target, GLsizei start, GLsizei count, GLenum format, GLenum type, const GLvoid *data);
 
 /* gl/list.c: the values a v form copies for pname: what the command itself reads of its
  * array (a name it does not know is refused by the command when the list runs) */

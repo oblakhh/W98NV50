@@ -6,6 +6,47 @@ was known not to work, newest first. To install, follow `INSTALL.md`.
 The settings are in `SETTINGS.md`, the tested games in `GAMES.md`, and
 troubleshooting and today's known limits in `TROUBLESHOOTING.md`.
 
+## W98NV50 0.13.0 (2026-12-25)
+
+A third card, the GeForce 9800 GT. Older Direct3D games run faster,
+and 8-bit paletted textures work. To update from 0.12.0, follow
+`INSTALL.md` section 7.
+
+### What is new
+
+- **The GeForce 9800 GT** (`10DE:0614`) is supported.
+- **A faster depth buffer for older games**: Direct3D games from the
+  DirectX 3, 5 and 6 years run faster and draw as clean as before. The
+  Half-Life demo in Direct3D gains about 20%.
+- **8-bit paletted textures** in Direct3D and OpenGL, for example in
+  Final Fantasy VIII, Driver and Quake II.
+- **Depths a game writes itself**: older games that write to the depth
+  buffer directly now get exact results.
+- **The Unreal Special Edition demo** runs through a Glide wrapper, see
+  `GAMES.md`.
+- **More games tested**: `GAMES.md` has the list.
+
+### What it needs
+
+A GeForce GTS 250 (`10DE:0615`), a GeForce 8800 GT (`10DE:0611`) or
+now a GeForce 9800 GT (`10DE:0614`) as the PC's only display adapter,
+Windows 98 Second Edition with DirectX 9.0c recommended and a CPU with
+SSE2.
+
+### Tested with
+
+- **A real PC**: the PC of 0.12.0, with a GeForce GTS 250 and with a
+  GeForce 9800 GT.
+- **A virtual machine**: the one of 0.12.0, with the 8800 GT and with
+  a GTS 250 passed through.
+- The games and benchmarks in `GAMES.md`.
+
+### Known issues and limits
+
+- **The HDMI socket of the GeForce 9800 GT** stays dark under Windows.
+  Use its DVI or VGA socket.
+- The limits of 0.12.0 stay, see `TROUBLESHOOTING.md` "Known limits".
+
 ## W98NV50 0.12.0 (2026-12-20)
 
 A way in for cards the driver does not know yet, and fixes for games.

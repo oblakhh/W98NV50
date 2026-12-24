@@ -40,6 +40,15 @@ On Linux, with the card on vfio-pci:
 
     flock -w 60 tmp/card.lock build/nv50tool report --out DIR [switches]
 
+**A card nothing has POSTed** (PFB off in PMC_ENABLE, as a UEFI host
+with its own graphics leaves it) is read no further than PMC and
+PTIMER: on such a card a read of the wrong unit can hang the PC
+([docs/hw/basics.md](../../docs/hw/basics.md) "POST and reset
+behaviour"). The report then skips the PROM and the switches, and its
+verdict is "not known yet". `check` answers such a package with "not
+known". POST the card first: make it the PC's display card, or on
+Linux run `nv50tool post` or start the VM.
+
 Each writes `NV50INFO/`, `NV50INFO.ZIP` and the images in
 `NV50INFO/FIRMWARE/`, NV50INFO.EXE beside itself, nv50tool into `DIR`. nv50tool maps BAR0 without write access unless a
 writing switch is given and leaves the bus master bit off. `nv50_core_open` never runs.

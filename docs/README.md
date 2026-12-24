@@ -45,9 +45,11 @@ test`. With the card in a Linux PC, follow `environment.md`.
 | [display-policy.md](display-policy.md) | which screen gets which mode: ports, clone mode, scaling |
 | [toolchain.md](toolchain.md) | Open Watcom and MinGW for Windows 98: the recipes and the pitfalls |
 | [history.md](history.md), [history/](history/) | the timeline and the decision log, and the archive: older designs, executed plans, the gate log |
-| [plans/](plans/) | plans for larger work that is not done yet |
+| [plans/](plans/) | plans for larger work: the ones not done yet, and a finished one until it moves to the archive |
 | [plans/tesla.md](plans/tesla.md) | more Tesla cards without having them: the card-information package, the effort per chip |
 | [plans/container-build.md](plans/container-build.md) | test what we ship: every kit from the build image, a release checked by checksum |
+| [plans/paletted.md](plans/paletted.md) | 8-bit paletted textures: P8 in Direct3D, the paletted texture extensions in OpenGL, a converted copy made again when the palette changes. Done with 0.13.0 |
+| [plans/z24.md](plans/z24.md) | a 24-bit depth buffer for 16-bit depth requests: the probe, the comparison and the verdict. Done with 0.13.0 |
 
 Every code folder has a `README.md` (what it is, its files, how to
 build and test it). The larger ones have a `design.md` with their
@@ -98,7 +100,7 @@ only one document uses is explained there.
   uploads the one its port of nouveau's generator makes for the card
   ([hw/ctxprog.md "What it is"](hw/ctxprog.md#what-it-is)).
 - **DAC**: the digital-to-analog converter that drives an analog (VGA)
-  screen. Each of the card's two DVI-I ports has a DAC and a SOR
+  screen. A DVI-I port has a DAC and a SOR, a VGA port only a DAC
   ([hw/display.md "Outputs and connectors"](hw/display.md#outputs-and-connectors)).
 - **DCB**: the Device Control Block, as NVIDIA names it: the VBIOS's
   table of the card's outputs, their connectors and their I2C buses
@@ -129,8 +131,8 @@ only one document uses is explained there.
   the picture. A game asks for it, or the GeForce tab forces it
   ([hal32/design.md section 15](../hal32/design.md#15-multisampling),
   [hw/3d.md "Multisampling"](hw/3d.md#multisampling)).
-- **G92, NV92, Tesla**: the GTS 250's chip is a G92b. nouveau calls the
-  chipset NV92, a member of its NV50 family, and NVIDIA calls the
+- **G92, NV92, Tesla**: the 8800 GT and the 9800 GT carry a G92, the
+  GTS 250 its shrink, the G92b. nouveau calls the chipset NV92, a member of its NV50 family, and NVIDIA calls the
   generation Tesla ([hw/basics.md "Identity"](hw/basics.md#identity),
   the opening of [architecture.md](architecture.md)).
 - **HAL**: the hardware abstraction layer that DirectDraw and Direct3D
@@ -185,7 +187,7 @@ only one document uses is explained there.
   ([hal32/design.md section 18](../hal32/design.md#18-textures),
   [software.md "S3TC in the OpenGL programs"](software.md#s3tc-in-the-opengl-programs)).
 - **SOR**: the part of the display engine that drives a digital (TMDS)
-  screen. Each DVI-I port has one beside its DAC
+  screen. A DVI-I port has one beside its DAC
   ([hw/display.md "Outputs and connectors"](hw/display.md#outputs-and-connectors),
   [hw/display.md "Heads, ORs and clocks"](hw/display.md#heads-ors-and-clocks)).
 - **T&L**: transform and lighting, the per-vertex work of fixed-function

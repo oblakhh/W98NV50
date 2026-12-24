@@ -44,9 +44,9 @@
  *     is not driven. An 0x25 entry's duty above 100 is 100 (nouveau's u8
  *     cast wraps it). From the highest point up a step up goes there at
  *     once. Trip mode
- *     has run on no card: the GTS 250s and the 8800 GT have none, public
- *     images of other G84 and G92 boards do (docs/plans/tesla.md section
- *     2), and test_therm checks it against nouveau's code by hand.
+ *     runs on the 9800 GT (docs/hw/9800gt.md), the GTS 250s and the 8800
+ *     GT have none, and test_therm checks it against nouveau's code by
+ *     hand.
  * The modes (docs/history/plans/drivertab-plan.md T4, api.h NV50_FAN_*): AUTO
  * is the VBIOS's curve (nouveau's NVKM_THERM_CTRL_AUTO); FIXED is a user duty
  * as a floor under the curve, never below the VBIOS's minimum (nouveau's

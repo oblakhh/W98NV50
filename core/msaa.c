@@ -58,6 +58,7 @@ u32 nv50_ms_kind(u32 base_kind, u32 bpp, u32 samples)
     switch (base_kind) {
     case NV_G80_STORAGE_TYPE_Z32_MS1:        return NV_G80_STORAGE_TYPE_Z32_MS1 + ms;
     case NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1: return NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 + ms;
+    case NV_G80_STORAGE_TYPE_Z24_S8_MS1:     return NV_G80_STORAGE_TYPE_Z24_S8_MS1 + ms;
     case NV_G80_STORAGE_TYPE_BLOCKLINEAR:
         if (bpp != 32) return NV_G80_STORAGE_TYPE_BLOCKLINEAR;
         if (ms == 2) return NV_G80_STORAGE_TYPE_BLOCKLINEAR_32_MS4;

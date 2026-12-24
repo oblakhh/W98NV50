@@ -45,7 +45,9 @@ u32 nv50_ms_mode(u32 samples);
  * single-sample kind the driver uses today (Mesa nv50_mt_choose_storage_type
  * with ms = log2(samples), the compression bits cleared): colour 0x70 ->
  * 0x70 (2x), 0x78 (4x), 0x79 (8x); Z32_FLOAT 0x40 -> 0x40 + ms; Z32_S8
- * 0x60 -> 0x60 + ms; colour of 16 bits (and less) an element stays 0x70
+ * 0x60 -> 0x60 + ms; Z24_S8 0x20 -> 0x20 + ms (the scaled 24-bit
+ * buffer of hal32/design.md 14, not Mesa's: its kinds are 0x28 + ms with
+ * bank swizzle); colour of 16 bits (and less) an element stays 0x70
  * at every count (Mesa's `case 16: case 8:`). `bpp` is the element's
  * bits. All of them are "no bank swizzle" kinds the core's untyped heap
  * takes (core/mmu.c, core/bo.c). Other bases: unchanged. */

@@ -7,7 +7,7 @@
  * OPENGL32.DLL, and whatever driver it loads (nv50gl.dll, the ICD).
  *
  *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | copy | font | getproc | wgl | wgl:NAME | dxtspeed | texspeed |
- *           readspeed | crash | generic | aniso:forced | fsaa:forced | fsaa:N | msaa:N | taa:forced] ...
+ *           readspeed | palspeed | crash | generic | aniso:forced | fsaa:forced | fsaa:N | msaa:N | taa:forced] ...
  *
  *   basic, xform, raster, read, tex, swap, G8's arrays, cva, mtex,
  *   envadd, clip, stencil, bgra, G9's lists and compat (and read/depth,
@@ -122,6 +122,11 @@
  *            glReadPixels of depths, colours and stencil indices,
  *            glCopyTexSubImage2D into RGBA8, ALPHA8 and LUMINANCE8,
  *            glGetTexImage, the shadow-map demo's 8-bit step; info lines
+ *   palspeed the cost of palette animation (only when named,
+ *            docs/plans/paletted.md section 6): 64 colour index textures
+ *            of 256x256, 16 drawn a frame, the tables unchanged against
+ *            the shared table and the textures' own tables changed every
+ *            frame, twice; info lines and a check of the 4 ms bound
  *   getproc  wglGetProcAddress (DrvGetProcAddress) by the version
  *            GL_VERSION names (docs/history/plans/gl13-plan.md section 5,
  *            docs/history/plans/gl14-plan.md section 5): every core-named entry of
@@ -134,8 +139,9 @@
  *            multisample, compression) and the EXT and ARB names of 1.4's
  *            (blend colour, equation, separate, fog coordinate, multiple
  *            draws, point parameters, secondary colour, window position)
- *            only by their extension's name, a GL 1.1 name NULL or
- *            OPENGL32.DLL's own export
+ *            and GL_EXT_paletted_texture's five only by their extension's
+ *            name, a GL 1.1 name NULL or OPENGL32.DLL's own export;
+ *            GL_EXTENSIONS at most 999 bytes (gl/design.md 7)
  *   crash    process death (step G4's check of CHAN_OWN and BO_OWN on the
  *            real path): a child process makes a context, draws and
  *            kills itself inside the frame (TerminateProcess: no DLL
@@ -1574,6 +1580,9 @@ static void getproc(void)
                                             "glCompressedTexImage1DARB", "glCompressedTexSubImage3DARB",
                                             "glCompressedTexSubImage2DARB", "glCompressedTexSubImage1DARB",
                                             "glGetCompressedTexImageARB" };
+    /* GL_EXT_paletted_texture's five, glColorSubTableEXT among them (docs/plans/paletted.md G1) */
+    static const char *const ext_pal[] = { "glColorTableEXT", "glColorSubTableEXT", "glGetColorTableEXT",
+                                           "glGetColorTableParameterivEXT", "glGetColorTableParameterfvEXT" };
     static const char *const v11[] = { "glBegin", "glTexImage2D", "glBindTexture", "glDrawElements" };
     struct win x;
     const char *ver, *ext;
@@ -1617,8 +1626,15 @@ static void getproc(void)
     getproc_names(ext_point, 2, has_word(ext, "GL_EXT_point_parameters"), "GL_EXT_point_parameters");
     getproc_names(ext_scolor, sizeof ext_scolor / sizeof ext_scolor[0], has_word(ext, "GL_EXT_secondary_color"),
                   "GL_EXT_secondary_color");
-    getproc_names(arb_wpos, sizeof arb_wpos / sizeof arb_wpos[0], has_word(ext, "GL_ARB_window_pos"),
-                  "GL_ARB_window_pos");
+    /* in force with GL 1.4 while its name gives way to the paletted names (caps.c GL_EXT_SW_GIVE) */
+    getproc_names(arb_wpos, sizeof arb_wpos / sizeof arb_wpos[0], v >= 14 || has_word(ext, "GL_ARB_window_pos"),
+                  "GL_ARB_window_pos or GL 1.4");
+    getproc_names(ext_pal, sizeof ext_pal / sizeof ext_pal[0], has_word(ext, "GL_EXT_paletted_texture"),
+                  "GL_EXT_paletted_texture");
+    /* the shared palette is the paletted textures' companion; the string within the Unreal engine's 999 bytes */
+    check(!has_word(ext, "GL_EXT_shared_texture_palette") || has_word(ext, "GL_EXT_paletted_texture"),
+          "getproc: GL_EXT_shared_texture_palette with GL_EXT_paletted_texture");
+    check(lstrlenA(ext) <= 999, "getproc: GL_EXTENSIONS %d bytes (at most 999)", lstrlenA(ext));
     for (i = 0; i < (int)(sizeof v11 / sizeof v11[0]); i++) {
         PROC f = p_wglGetProcAddress(v11[i]), d = GetProcAddress(ogl, v11[i]);
         check(f == NULL || f == d, "getproc: %s: %08lx (NULL or OPENGL32.DLL's %08lx)", v11[i], (DWORD)f, (DWORD)d);
@@ -2512,6 +2528,132 @@ static void texspeed(void)
     close_window(&x);
 }
 
+/* ------------------------------------------------------------ palspeed */
+
+/* Palette animation (docs/plans/paletted.md section 6, d3dtest palanim's
+ * counterpart): 64 GL_COLOR_INDEX8_EXT textures of 256x256, the same 16
+ * drawn each frame (a million texels) in a 256x256 window, 300 frames
+ * timed after a first one that makes the copies, each frame ended by a
+ * one-pixel glReadPixels. Three ways, a context each (the ICD logs the
+ * conversions per context when it goes: 16 chains unchanged, 4816 with a
+ * change every frame, none of the 48 textures not drawn): the tables
+ * unchanged, the shared table changed every frame
+ * (GL_SHARED_TEXTURE_PALETTE_EXT, as Quake 2), each drawn texture's own
+ * table changed every frame. Twice, back to back. */
+static void pal_table(GLubyte *t, DWORD shift)
+{
+    DWORD i;
+    for (i = 0; i < 256; i++) {
+        DWORD j = (i + shift) & 255;
+        t[i * 4 + 0] = (GLubyte)j;
+        t[i * 4 + 1] = (GLubyte)(255 - j);
+        t[i * 4 + 2] = (GLubyte)(j * 7);
+        t[i * 4 + 3] = 255;
+    }
+}
+
+static int near8(int a, int b, int tol)
+{
+    return a - b <= tol && b - a <= tol;
+}
+
+static void palspeed(void)
+{
+    static const char *const way[3] = { "the tables unchanged", "the shared table changed every frame",
+                                        "each drawn texture's table changed every frame" };
+    struct win x;
+    GLubyte *idx, tbl[256 * 4], px[4];
+    GLuint tex[64];
+    DWORD run, k, fr, i, y;
+    LONGLONG t0 = 0, t1;
+    long us[2][3];
+    if (!(idx = (GLubyte *)HeapAlloc(GetProcessHeap(), 0, 256 * 256))) {
+        check(0, "palspeed: memory");
+        return;
+    }
+    for (y = 0; y < 256; y++)
+        for (i = 0; i < 256; i++) idx[y * 256 + i] = (GLubyte)((i >> 3) + (y >> 3) * 3);   /* 8x8 blocks */
+    for (run = 0; run < 2; run++)
+        for (k = 0; k < 3; k++) {
+            us[run][k] = -1;
+            if (open_window(&x, 256, 256, 1, "palspeed")) goto out;
+            if (!x.e.gl.ColorTableEXT) {
+                out("info palspeed: not offered: GL_EXT_paletted_texture (PalTextures 0?)");
+                close_window(&x);
+                goto out;
+            }
+            x.e.gl.Viewport(0, 0, 256, 256);
+            x.e.gl.MatrixMode(GL_PROJECTION);
+            x.e.gl.LoadIdentity();
+            x.e.gl.Ortho(0.0, 256.0, 0.0, 256.0, -1.0, 1.0);
+            x.e.gl.MatrixMode(GL_MODELVIEW);
+            x.e.gl.LoadIdentity();
+            x.e.gl.Disable(GL_DITHER);
+            x.e.gl.Enable(GL_TEXTURE_2D);
+            x.e.gl.TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+            pal_table(tbl, 0);
+            x.e.gl.ColorTableEXT(GL_SHARED_TEXTURE_PALETTE_EXT, GL_RGBA, 256, GL_RGBA, GL_UNSIGNED_BYTE, tbl);
+            if (k == 1) x.e.gl.Enable(GL_SHARED_TEXTURE_PALETTE_EXT);
+            x.e.gl.GenTextures(64, tex);
+            for (i = 0; i < 64; i++) {
+                x.e.gl.BindTexture(GL_TEXTURE_2D, tex[i]);
+                x.e.gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                x.e.gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                x.e.gl.ColorTableEXT(GL_TEXTURE_2D, GL_RGBA, 256, GL_RGBA, GL_UNSIGNED_BYTE, tbl);
+                x.e.gl.TexImage2D(GL_TEXTURE_2D, 0, GL_COLOR_INDEX8_EXT, 256, 256, 0, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, idx);
+            }
+            check(x.e.gl.GetError() == GL_NO_ERROR, "palspeed run %lu: 64 textures of 256x256 made (%s)", run + 1, way[k]);
+            for (fr = 0; fr < 301; fr++) {
+                if (fr == 1) t0 = now_us();     /* the first frame makes the copies */
+                if (k == 1) {
+                    pal_table(tbl, fr);
+                    x.e.gl.ColorTableEXT(GL_SHARED_TEXTURE_PALETTE_EXT, GL_RGBA, 256, GL_RGBA, GL_UNSIGNED_BYTE, tbl);
+                }
+                if (k == 2) pal_table(tbl, fr);
+                for (i = 0; i < 16; i++) {
+                    float l = (float)(i % 4) * 64.0f, b = (float)(i / 4) * 64.0f;
+                    x.e.gl.BindTexture(GL_TEXTURE_2D, tex[i]);
+                    if (k == 2) x.e.gl.ColorTableEXT(GL_TEXTURE_2D, GL_RGBA, 256, GL_RGBA, GL_UNSIGNED_BYTE, tbl);
+                    x.e.gl.Begin(GL_QUADS);
+                    x.e.gl.TexCoord2f(0.0f, 0.0f);
+                    x.e.gl.Vertex2f(l, b);
+                    x.e.gl.TexCoord2f(1.0f, 0.0f);
+                    x.e.gl.Vertex2f(l + 64.0f, b);
+                    x.e.gl.TexCoord2f(1.0f, 1.0f);
+                    x.e.gl.Vertex2f(l + 64.0f, b + 64.0f);
+                    x.e.gl.TexCoord2f(0.0f, 1.0f);
+                    x.e.gl.Vertex2f(l, b + 64.0f);
+                    x.e.gl.End();
+                }
+                x.e.gl.ReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            }
+            t1 = now_us();
+            us[run][k] = (long)((t1 - t0) / 300);
+            /* the last frame: pixel (0, 0) shows texel (2, 2), index 0, through the last table (within a
+             * 5-bit step at 16 bpp) */
+            {
+                int tol = desktop_bpp() < 24 ? 8 : 0;
+                check(near8(px[0], tbl[0], tol) && near8(px[1], tbl[1], tol) && near8(px[2], tbl[2], tol),
+                      "palspeed run %lu: %s: the last frame drawn with the last table: %02x%02x%02x, expected "
+                      "%02x%02x%02x", run + 1, way[k], px[0], px[1], px[2], tbl[0], tbl[1], tbl[2]);
+            }
+            check(x.e.gl.GetError() == GL_NO_ERROR, "palspeed run %lu: %s: no GL error", run + 1, way[k]);
+            x.e.gl.DeleteTextures(64, tex);
+            close_window(&x);
+        }
+    for (run = 0; run < 2; run++)
+        for (k = 1; k < 3; k++) {
+            long d = us[run][k] - us[run][0];
+            out("info palspeed run %lu: %ld.%03ld ms a frame with %s, %ld.%03ld ms with %s: %s%ld.%03ld ms for 16 "
+                "textures of 256x256 (bound 4 ms)", run + 1, us[run][0] / 1000, us[run][0] % 1000, way[0],
+                us[run][k] / 1000, us[run][k] % 1000, way[k], d < 0 ? "-" : "+", (d < 0 ? -d : d) / 1000,
+                (d < 0 ? -d : d) % 1000);
+            check(d <= 4000, "palspeed run %lu: %s costs at most 4 ms a frame", run + 1, way[k]);
+        }
+out:
+    HeapFree(GetProcessHeap(), 0, idx);
+}
+
 /* the speed of read-backs (gl/tests/scenes_readspeed.c, the code
  * build/gl-gpu readspeed runs on the card from Linux) */
 static void readspeed(void)
@@ -3041,7 +3183,7 @@ void WINAPI _start(void)
     const char *swap_only = NULL, *wgl_only = NULL;
     unsigned argc = 0, nscenes = 0, i;
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
-    int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0, want_texspeed = 0, want_readspeed = 0, want_wgl = 0, want_scenes = 0;
+    int want_copy = 0, want_font = 0, want_getproc = 0, want_dxtspeed = 0, want_texspeed = 0, want_readspeed = 0, want_palspeed = 0, want_wgl = 0, want_scenes = 0;
     int want_aniso_forced = 0, want_fsaa_forced = 0, want_taa_forced = 0;
     DWORD fsaa_level = 0, msaa_level = 0;
     char *p;
@@ -3077,6 +3219,7 @@ void WINAPI _start(void)
         else if (is(argv[i], "dxtspeed")) want_dxtspeed = 1;
         else if (is(argv[i], "texspeed")) want_texspeed = 1;
         else if (is(argv[i], "readspeed")) want_readspeed = 1;
+        else if (is(argv[i], "palspeed")) want_palspeed = 1;
         else if (is(argv[i], "scenes")) want_scenes = 1;
         else if (is(argv[i], "generic")) want_generic = 1;
         else if (is(argv[i], "crash")) want_crash = 1;
@@ -3147,6 +3290,7 @@ void WINAPI _start(void)
     if (want_dxtspeed) dxtspeed();
     if (want_texspeed) texspeed();
     if (want_readspeed) readspeed();
+    if (want_palspeed) palspeed();
     if (want_crash) crash();
     if (want_aniso_forced) aniso_forced();
     if (want_fsaa_forced) fsaa_forced(fsaa_level, scenes, nscenes);

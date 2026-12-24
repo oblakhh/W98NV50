@@ -30,7 +30,8 @@ static DWORD n_map_log, n_end_log;
  * a format without dwRGBAlphaBitMask does not). DXT2-5 count as alpha
  * (Wine's test takes every FOURCC as without), DXT1 as without (its
  * DDPIXELFORMAT has no alpha; its 1-bit alpha is punch-through); DX6
- * introduced them, so no DX5 game asks */
+ * introduced them, so no DX5 game asks. A P8 texture has alpha when its
+ * palette has: its format never names one */
 static BOOL tex_alpha(D3DCTX *c)
 {
     LPDDRAWI_DDRAWSURFACE_LCL s;
@@ -41,6 +42,7 @@ static BOOL tex_alpha(D3DCTX *c)
     if (pf->dwFlags & DDPF_FOURCC)
         return pf->dwFourCC == MAKEFOURCC('D', 'X', 'T', '2') || pf->dwFourCC == MAKEFOURCC('D', 'X', 'T', '3') ||
                pf->dwFourCC == MAKEFOURCC('D', 'X', 'T', '4') || pf->dwFourCC == MAKEFOURCC('D', 'X', 'T', '5');
+    if (pf->dwFlags & DDPF_PALETTEINDEXED8) return d3dpal_alpha(surf_of(s->lpGbl));
     return (pf->dwFlags & DDPF_ALPHAPIXELS) && pf->dwRGBAlphaBitMask;
 }
 

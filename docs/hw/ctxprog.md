@@ -3,10 +3,10 @@
 Here you find the PGRAPH context-switch microcode and the default
 context image the core uploads: how the core generates them with its
 port of nouveau's generator, which hardware inputs the generator reads,
-what it makes for the GTS 250 and the GeForce 8800 GT, which unit masks
-are confirmed and what the core refuses, the upload and per-channel
-sequences, and how the port is checked against nouveau's own generator.
-You need it when you touch `core/gr.c` or `core/grctx*`, the harness in
+what it makes for the supported cards, which unit masks are confirmed
+and what the core refuses, the upload and per-channel sequences, and how
+the port is checked against nouveau's own generator. You need it when
+you touch `core/gr.c` or `core/grctx*`, the harness in
 `tools/gen/ctxprog/`, or port the driver to another Tesla chip. The
 bring-up around it is in `bringup.md`.
 
@@ -14,7 +14,8 @@ The core runs nouveau's generator on the live chipset and 0x1540 before
 its first write to the card, as nouveau runs it at init. On the GTS 250
 the program is the one nouveau uploads to that card: a mmiotrace shows
 nouveau writing exactly these 259 words (2026-11-01, "Verified on the
-card"). The 8800 GT reads `f30f007f` and gets the program for that mask.
+card"). The 8800 GT and the 9800 GT read `f30f007f` and get the program
+for that mask.
 
 In this document: [What it is](#what-it-is),
 [The generator in the core](#the-generator-in-the-core),
@@ -136,7 +137,7 @@ its run on a card, with its reference program
 | Mask (generator's bits) | Read on | Program | Context | Non-zero words |
 | --- | --- | --- | --- | --- |
 | `0x030f00ff`: TPCs 0-7, 4 partitions, 2 MPs | GeForce GTS 250 (cards A and B, `f30f00ff`). The generated program ran on card A in the test PC: the driver's log, `d3dtest`, `d3d8test` and `gltest` with 0 failures, 2026-12-15 | 259 words | 0x66700 bytes | 2463 |
-| `0x030f007f`: TPCs 0-6 | GeForce 8800 GT (`f30f007f`, `nv50tool peek 1540`, 2026-12-12). The generated program ran in the reference VM, 2026-12-14 | 240 words | 0x66600 bytes | 2232 |
+| `0x030f007f`: TPCs 0-6 | GeForce 8800 GT (`f30f007f`, `nv50tool peek 1540`, 2026-12-12). The generated program ran in the reference VM, 2026-12-14. GeForce 9800 GT (`f30f007f`, NV50INFO, 2026-12-22), the program ran on the test PC | 240 words | 0x66600 bytes | 2232 |
 
 ### What the core refuses
 

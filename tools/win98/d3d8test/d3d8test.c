@@ -3821,6 +3821,7 @@ static void s_decl_tc(void) { g_ok = scene_decl_tc(g_arg); }
 static void s_decl_light(void) { g_ok = scene_decl_light(); }
 static void s_projbump(void) { g_ok = scene_projbump(g_arg); }
 
+static BOOL g_only_p8;                  /* below */
 static void caps_and_formats(D3DDISPLAYMODE *dm)
 {
     D3DCAPS8 c;
@@ -3841,6 +3842,7 @@ static void caps_and_formats(D3DDISPLAYMODE *dm)
         { D3DFMT_D24X8, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, "D24X8 depth", TRUE },
         { D3DFMT_L8, 0, D3DRTYPE_TEXTURE, "L8 texture (not offered)", FALSE },
         { D3DFMT_A8R8G8B8, 0, D3DRTYPE_VOLUMETEXTURE, "volume texture (not offered)", FALSE },
+        { D3DFMT_P8, 0, D3DRTYPE_TEXTURE, "P8 texture (only with PalTextures 2)", FALSE },
     };
     UINT i;
     HRESULT hr = IDirect3D8_GetDeviceCaps(g_d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, &c);
@@ -3881,6 +3883,7 @@ static void caps_and_formats(D3DDISPLAYMODE *dm)
     check(c.MaxPointSize == 64.0f && (c.FVFCaps & D3DFVFCAPS_PSIZE), "point caps: MaxPointSize %ld (64), "
           "FVFCAPS_PSIZE %s", (long)c.MaxPointSize, (c.FVFCaps & D3DFVFCAPS_PSIZE) ? "yes" : "no");
     for (i = 0; i < sizeof fm / sizeof fm[0]; i++) {
+        if (g_only_p8 && fm[i].f == D3DFMT_P8) continue;       /* p8_caps judges it */
         hr = IDirect3D8_CheckDeviceFormat(g_d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, dm->Format, fm[i].usage, fm[i].rt,
                                           fm[i].f);
         check(SUCCEEDED(hr) == fm[i].want, "CheckDeviceFormat %s: %s (%08lx)", fm[i].name,
@@ -3897,6 +3900,390 @@ static BOOL g_only_aniso;               /* "d3d8test aniso": the device, then an
 static BOOL g_only_limits;              /* "d3d8test limits": the device, then limit_tests() only */
 static BOOL g_only_textures;            /* "d3d8test textures": the device, then texture_tests() only */
 static BOOL g_no_settings;              /* "d3d8test draw": the driver's settings are not changed */
+static BOOL g_only_p8;                  /* "d3d8test p8" / "palprobe": the device, then p8_tests() only */
+
+/* ------------------------------------------------------------ P8 */
+
+/*
+ * D3DFMT_P8 textures (docs/plans/paletted.md 4.3): the format's caps, Wine's
+ * p8_texture_test as a scene (two 1x1 textures under palettes 0 and 1,
+ * SetCurrentTexturePalette between the draws, a palette switch for the same
+ * texture, the alpha palette blended), SetPaletteEntries with alpha entries
+ * (test_set_palette), a managed 64x64 texture with a LockRect of a
+ * sub-rectangle, UpdateTexture from a SYSTEMMEM P8 texture into a DEFAULT
+ * one (a TEXBLT of 8-bit rows), a mip chain of one index a level, and a
+ * state block that records SetCurrentTexturePalette. `d3d8test p8` runs
+ * them; `d3d8test palprobe` makes the same calls with every step said and
+ * nothing judged (plan step S1).
+ */
+static BOOL p8_probe;
+
+static void p8_step(const char *fmt, ...)
+{
+    char buf[300];
+    va_list ap;
+    if (!p8_probe) return;
+    va_start(ap, fmt);
+    wvsprintfA(buf, fmt, ap);
+    va_end(ap);
+    say("palprobe DX8: step: %s", buf);
+}
+
+static void p8_compare(const char *what, int tol)
+{
+    if (p8_probe) say("palprobe DX8: (not judged) %s", what);
+    else compare(what, tol);
+}
+
+static PALETTEENTRY p8_pe(DWORD k, DWORD i)
+{
+    PALETTEENTRY e;
+    e.peRed = (BYTE)(i + k * 85);
+    e.peGreen = (BYTE)(i * 7 + k * 50 + 3);
+    e.peBlue = (BYTE)(255 - i + k * 30);
+    e.peFlags = 0xFF;                   /* D3D8: peFlags is the alpha */
+    return e;
+}
+static DWORD p8_rgb(DWORD k, DWORD i) { PALETTEENTRY e = p8_pe(k, i); return (DWORD)e.peRed << 16 | (DWORD)e.peGreen << 8 | e.peBlue; }
+
+static HRESULT p8_palette(UINT n, DWORD k)
+{
+    PALETTEENTRY pe[256];
+    DWORD i;
+    HRESULT hr;
+    for (i = 0; i < 256; i++) pe[i] = p8_pe(k, i);
+    hr = IDirect3DDevice8_SetPaletteEntries(g_dev, n, pe);
+    p8_step("SetPaletteEntries(%u) set %lu: %08lx", n, k, hr);
+    return hr;
+}
+
+static BYTE p8_pattern(UINT l, UINT x, UINT y) { (void)l; return (BYTE)(x * 5 + y * 67 + (x * y >> 4)); }
+static BYTE p8_levels(UINT l, UINT x, UINT y) { (void)x; (void)y; return (BYTE)(10 + l * 20); }
+
+static IDirect3DTexture8 *p8_tex(UINT w, UINT h, UINT levels, D3DPOOL pool, BYTE (*f)(UINT, UINT, UINT))
+{
+    IDirect3DTexture8 *t = NULL;
+    UINT l, x, y;
+    HRESULT hr = IDirect3DDevice8_CreateTexture(g_dev, w, h, levels, 0, D3DFMT_P8, pool, &t);
+    p8_step("CreateTexture P8 %ux%u, %u levels, pool %u: %08lx", w, h, levels, (UINT)pool, hr);
+    if (FAILED(hr)) {
+        check(FALSE, "P8: CreateTexture %ux%u, %u levels, pool %u (%08lx)", w, h, levels, (UINT)pool, hr);
+        return NULL;
+    }
+    if (!f || pool == D3DPOOL_DEFAULT) return t;
+    for (l = 0; l < levels; l++) {
+        D3DLOCKED_RECT lr;
+        UINT lw = w >> l ? w >> l : 1, lh = h >> l ? h >> l : 1;
+        if (FAILED(IDirect3DTexture8_LockRect(t, l, &lr, NULL, 0))) continue;
+        for (y = 0; y < lh; y++)
+            for (x = 0; x < lw; x++) ((BYTE *)lr.pBits)[y * lr.Pitch + x] = f(l, x, y);
+        IDirect3DTexture8_UnlockRect(t, l);
+    }
+    return t;
+}
+
+/* the texture at (x, y), w x h pixels, texel centres on pixel centres */
+static void p8_quad(int x, int y, int w, int h)
+{
+    TTLV v[4];
+    float x0 = (float)x - 0.5f, y0 = (float)y - 0.5f, x1 = (float)(x + w) - 0.5f, y1 = (float)(y + h) - 0.5f;
+    v[0] = ttv(x0, y0, 0, 0); v[1] = ttv(x1, y0, 1, 0); v[2] = ttv(x0, y1, 0, 1); v[3] = ttv(x1, y1, 1, 1);
+    IDirect3DDevice8_SetVertexShader(g_dev, TTLV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLESTRIP, 2, v, sizeof(TTLV));
+}
+
+static void p8_stage(IDirect3DTexture8 *t, DWORD mip)
+{
+    tex_stage(t, D3DTEXF_POINT, D3DTEXF_POINT, mip);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+}
+
+static void p8_want_pattern(int x0, int y0, int w, int h, DWORD k, BYTE (*f)(UINT, UINT, UINT))
+{
+    int x, y;
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) want[y0 + y][x0 + x] = p8_rgb(k, f(0, x, y));
+}
+
+static void p8_caps(void)
+{
+    D3DCAPS8 c;
+    static const struct { D3DFORMAT f; DWORD usage; D3DRESOURCETYPE rt; const char *name; BOOL want; } fm[] = {
+        { D3DFMT_P8, 0, D3DRTYPE_TEXTURE, "P8 texture", TRUE },
+        { D3DFMT_P8, 0, D3DRTYPE_CUBETEXTURE, "P8 cube texture (not offered)", FALSE },
+        { D3DFMT_P8, 0, D3DRTYPE_VOLUMETEXTURE, "P8 volume texture (not offered)", FALSE },
+        { D3DFMT_P8, D3DUSAGE_RENDERTARGET, D3DRTYPE_TEXTURE, "P8 render target texture (not offered)", FALSE },
+        { D3DFMT_A8P8, 0, D3DRTYPE_TEXTURE, "A8P8 texture (not offered)", FALSE },
+    };
+    UINT i;
+    HRESULT hr;
+    for (i = 0; i < sizeof fm / sizeof fm[0]; i++) {
+        hr = IDirect3D8_CheckDeviceFormat(g_d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, g_adapter_fmt, fm[i].usage, fm[i].rt,
+                                          fm[i].f);
+        if (p8_probe) say("palprobe DX8: CheckDeviceFormat %s: %08lx", fm[i].name, hr);
+        else check(SUCCEEDED(hr) == fm[i].want, "P8: CheckDeviceFormat %s: %s (%08lx)", fm[i].name,
+                   SUCCEEDED(hr) ? "yes" : "no", hr);
+    }
+    hr = IDirect3DDevice8_GetDeviceCaps(g_dev, &c);
+    if (p8_probe) say("palprobe DX8: TextureCaps %08lx", c.TextureCaps);
+    else check(SUCCEEDED(hr) && (c.TextureCaps & D3DPTEXTURECAPS_ALPHAPALETTE), "P8: D3DPTEXTURECAPS_ALPHAPALETTE "
+               "(TextureCaps %08lx)", c.TextureCaps);
+}
+
+/* Wine's p8_texture_test as a scene: texture A index 1, texture B index 2,
+ * A under palette 0 at the left, B under palette 1 at the right, then A
+ * under palette 1 below; with SetPaletteEntries(0) changed between two draws
+ * of A in the same scene */
+static IDirect3DTexture8 *p8_a, *p8_b;
+static BYTE p8_one(UINT l, UINT x, UINT y) { (void)l; (void)x; (void)y; return 1; }
+static BYTE p8_two(UINT l, UINT x, UINT y) { (void)l; (void)x; (void)y; return 2; }
+static void s_p8_palettes(void)
+{
+    HRESULT hr;
+    p8_palette(0, 0);
+    p8_palette(1, 1);
+    p8_stage(p8_a, D3DTEXF_NONE);
+    hr = IDirect3DDevice8_SetCurrentTexturePalette(g_dev, 0);
+    p8_step("SetCurrentTexturePalette(0): %08lx; draw A left", hr);
+    tex_quad(0, 0, 32, 32);
+    hr = IDirect3DDevice8_SetCurrentTexturePalette(g_dev, 1);
+    p8_step("SetCurrentTexturePalette(1): %08lx; draw B right", hr);
+    p8_stage(p8_b, D3DTEXF_NONE);
+    tex_quad(64, 0, 96, 32);
+    p8_step("draw A below, palette 1 still current");
+    p8_stage(p8_a, D3DTEXF_NONE);
+    tex_quad(0, 64, 32, 96);
+    IDirect3DDevice8_SetCurrentTexturePalette(g_dev, 0);
+    p8_step("palette 0: draw A, SetPaletteEntries(0) set 2, draw A again");
+    tex_quad(32, 64, 48, 96);
+    p8_palette(0, 2);
+    tex_quad(48, 64, 64, 96);
+    want_fill(0x00202020);
+    want_rect(0, 0, 32, 32, p8_rgb(0, 1));
+    want_rect(64, 0, 96, 32, p8_rgb(1, 2));
+    want_rect(0, 64, 32, 96, p8_rgb(1, 1));
+    want_rect(32, 64, 48, 96, p8_rgb(0, 1));
+    want_rect(48, 64, 64, 96, p8_rgb(2, 1));
+}
+
+/* the alpha palette: entry 1 with alpha 0x80, blended over the background */
+static void s_p8_alpha(void)
+{
+    PALETTEENTRY pe[256];
+    DWORD i, k, c, r = 0;
+    HRESULT hr;
+    for (i = 0; i < 256; i++) pe[i] = p8_pe(0, i);
+    pe[1].peFlags = 0x80;
+    hr = IDirect3DDevice8_SetPaletteEntries(g_dev, 3, pe);
+    p8_step("SetPaletteEntries(3) with alpha 0x80 at entry 1: %08lx", hr);
+    if (!p8_probe) check(SUCCEEDED(hr), "P8: SetPaletteEntries with an alpha entry, ALPHAPALETTE set (%08lx)", hr);
+    IDirect3DDevice8_SetCurrentTexturePalette(g_dev, 3);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ALPHABLENDENABLE, TRUE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    p8_stage(p8_a, D3DTEXF_NONE);
+    tex_quad(0, 0, 32, 32);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ALPHABLENDENABLE, FALSE);
+    IDirect3DDevice8_SetCurrentTexturePalette(g_dev, 0);
+    want_fill(0x00202020);
+    c = p8_rgb(0, 1);
+    for (k = 0; k < 24; k += 8) r |= ((((c >> k) & 0xFF) * 0x80 + 0x20 * 0x7F + 127) / 255) << k;
+    want_rect(0, 0, 32, 32, r);
+}
+
+static IDirect3DTexture8 *p8_t;
+static void s_p8_managed(void)
+{
+    D3DLOCKED_RECT lr;
+    RECT r;
+    int x, y;
+    p8_palette(0, 0);
+    IDirect3DDevice8_SetCurrentTexturePalette(g_dev, 0);
+    p8_stage(p8_t, D3DTEXF_NONE);
+    p8_quad(0, 0, 64, 64);
+    SetRect(&r, 16, 8, 40, 24);
+    if (SUCCEEDED(IDirect3DTexture8_LockRect(p8_t, 0, &lr, &r, 0))) {
+        for (y = 0; y < 16; y++)
+            for (x = 0; x < 24; x++) ((BYTE *)lr.pBits)[y * lr.Pitch + x] = (BYTE)(p8_pattern(0, 16 + x, 8 + y) + 100);
+        IDirect3DTexture8_UnlockRect(p8_t, 0);
+        p8_step("LockRect 16,8-40,24 of the managed texture, new indices");
+    }
+    p8_quad(64, 0, 64, 64);
+    want_fill(0x00202020);
+    p8_want_pattern(0, 0, 64, 64, 0, p8_pattern);
+    p8_want_pattern(64, 0, 64, 64, 0, p8_pattern);
+    for (y = 8; y < 24; y++)
+        for (x = 16; x < 40; x++) want[y][64 + x] = p8_rgb(0, (BYTE)(p8_pattern(0, x, y) + 100));
+}
+
+static void s_p8_update(void)
+{
+    IDirect3DTexture8 *src = p8_tex(64, 64, 1, D3DPOOL_SYSTEMMEM, NULL), *dst = p8_tex(64, 64, 1, D3DPOOL_DEFAULT, NULL);
+    D3DLOCKED_RECT lr;
+    HRESULT hr = E_FAIL;
+    int x, y;
+    want_fill(0x00202020);
+    if (src && dst && SUCCEEDED(IDirect3DTexture8_LockRect(src, 0, &lr, NULL, 0))) {
+        for (y = 0; y < 64; y++)
+            for (x = 0; x < 64; x++) ((BYTE *)lr.pBits)[y * lr.Pitch + x] = p8_pattern(0, x, y);
+        IDirect3DTexture8_UnlockRect(src, 0);
+        hr = IDirect3DDevice8_UpdateTexture(g_dev, (IDirect3DBaseTexture8 *)src, (IDirect3DBaseTexture8 *)dst);
+        p8_step("UpdateTexture SYSTEMMEM -> DEFAULT: %08lx", hr);
+        if (!p8_probe) check(SUCCEEDED(hr), "P8: UpdateTexture from a SYSTEMMEM P8 texture (%08lx)", hr);
+        p8_palette(1, 1);
+        IDirect3DDevice8_SetCurrentTexturePalette(g_dev, 1);
+        p8_stage(dst, D3DTEXF_NONE);
+        p8_quad(0, 0, 64, 64);
+        p8_want_pattern(0, 0, 64, 64, 1, p8_pattern);
+        IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+    }
+    if (src) IDirect3DTexture8_Release(src);
+    if (dst) IDirect3DTexture8_Release(dst);
+}
+
+static const int p8_lx[7] = { 0, 64, 96, 112, 120, 124, 126 };
+static void s_p8_mip(void)
+{
+    IDirect3DTexture8 *t = p8_tex(64, 64, 7, D3DPOOL_MANAGED, p8_levels);
+    int l;
+    want_fill(0x00202020);
+    if (!t) return;
+    p8_palette(0, 0);
+    IDirect3DDevice8_SetCurrentTexturePalette(g_dev, 0);
+    p8_stage(t, D3DTEXF_POINT);
+    for (l = 0; l < 7; l++) {
+        p8_quad(p8_lx[l], 0, 64 >> l, 64 >> l);
+        want_rect(p8_lx[l], 0, p8_lx[l] + (64 >> l), 64 >> l, p8_rgb(0, p8_levels(l, 0, 0)));
+    }
+    p8_palette(0, 1);
+    for (l = 0; l < 7; l++) {
+        p8_quad(p8_lx[l], 64, 64 >> l, 64 >> l);
+        want_rect(p8_lx[l], 64, p8_lx[l] + (64 >> l), 64 + (64 >> l), p8_rgb(1, p8_levels(l, 0, 0)));
+    }
+    IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+    IDirect3DTexture8_Release(t);
+}
+
+static void s_p8_stateblock(void)
+{
+    DWORD h = 0;
+    HRESULT hr;
+    p8_palette(0, 0);
+    p8_palette(1, 1);
+    IDirect3DDevice8_BeginStateBlock(g_dev);
+    IDirect3DDevice8_SetCurrentTexturePalette(g_dev, 1);
+    hr = IDirect3DDevice8_EndStateBlock(g_dev, &h);
+    p8_step("state block recording SetCurrentTexturePalette(1): %08lx, handle %lx", hr, h);
+    IDirect3DDevice8_SetCurrentTexturePalette(g_dev, 0);
+    p8_stage(p8_a, D3DTEXF_NONE);
+    tex_quad(0, 0, 32, 32);
+    if (SUCCEEDED(hr)) {
+        hr = IDirect3DDevice8_ApplyStateBlock(g_dev, h);
+        p8_step("ApplyStateBlock: %08lx; draw A", hr);
+        tex_quad(64, 0, 96, 32);
+        IDirect3DDevice8_DeleteStateBlock(g_dev, h);
+    }
+    IDirect3DDevice8_SetCurrentTexturePalette(g_dev, 0);
+    want_fill(0x00202020);
+    want_rect(0, 0, 32, 32, p8_rgb(0, 1));
+    want_rect(64, 0, 96, 32, p8_rgb(1, 1));
+}
+
+/* run() with P8 notes in the probe */
+static void p8_run(SCENE s, const char *name)
+{
+    base_state();
+    clear(0x00202020);
+    if (!begin()) {
+        check(FALSE, "%s: BeginScene failed", name);
+        return;
+    }
+    s();
+    end();
+    p8_compare(name, 0);
+}
+
+/* a palette for each of 3000 textures, as Grand Theft Auto III makes
+ * them: each texture is one texel of index 1 and drawn as one pixel. In
+ * order with the palettes set, then in reverse with none set again */
+static BOOL p8_many_set;
+static void s_p8_many(void)
+{
+    PALETTEENTRY pe[256];
+    UINT k;
+    for (k = 0; k < g_tm_n; k++) {
+        UINT i = p8_many_set ? k : g_tm_n - 1 - k;
+        DWORD c = tm_col(i);
+        int x = (int)(i % W), y = (int)(i / W);
+        if (p8_many_set) {
+            FillMemory(pe, sizeof pe, 0xFF);
+            pe[1].peRed = (BYTE)(c >> 16); pe[1].peGreen = (BYTE)(c >> 8); pe[1].peBlue = (BYTE)c;
+            IDirect3DDevice8_SetPaletteEntries(g_dev, 100 + i, pe);
+        }
+        IDirect3DDevice8_SetCurrentTexturePalette(g_dev, 100 + i);
+        p8_stage(g_tm[i], D3DTEXF_NONE);
+        p8_quad(x, y, 1, 1);
+        want_rect(x, y, x + 1, y + 1, c & 0xFFFFFF);
+    }
+    IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+}
+
+static void p8_many(void)
+{
+    for (g_tm_n = 0; g_tm_n < TM_N; g_tm_n++)
+        if (!(g_tm[g_tm_n] = p8_tex(1, 1, 1, D3DPOOL_MANAGED, p8_one))) break;
+    check(g_tm_n == TM_N, "P8: %u textures made (%u asked)", g_tm_n, (UINT)TM_N);
+    p8_many_set = TRUE;
+    p8_run(s_p8_many, "P8: 3000 textures, each with its own palette");
+    p8_many_set = FALSE;
+    p8_run(s_p8_many, "P8: the 3000 again in reverse order");
+    tm_release();
+}
+
+/* PalTextures 2 for the run: P8 for DX8 programs, which the driver does
+ * not offer by itself (read at DriverInit, i.e. at Direct3DCreate8) */
+static void p8_switch(BOOL on)
+{
+    static DWORD old;
+    static BOOL had;
+    DWORD v = 2, n = sizeof old, ty;
+    HKEY k;
+    if (RegCreateKeyExA(HKEY_LOCAL_MACHINE, "Software\\W98NV50\\nv50", 0, NULL, 0, KEY_READ | KEY_WRITE, NULL, &k, NULL) !=
+        ERROR_SUCCESS)
+        return;
+    if (on) had = RegQueryValueExA(k, "PalTextures", NULL, &ty, (BYTE *)&old, &n) == ERROR_SUCCESS;
+    if (on || had) RegSetValueExA(k, "PalTextures", 0, REG_DWORD, (const BYTE *)(on ? &v : &old), sizeof v);
+    else RegDeleteValueA(k, "PalTextures");
+    RegCloseKey(k);
+}
+
+static void p8_tests(void)
+{
+    say("%s (D3DFMT_P8 textures, SetPaletteEntries, SetCurrentTexturePalette)", p8_probe ? "palprobe" : "p8");
+    p8_caps();
+    p8_a = p8_tex(1, 1, 1, D3DPOOL_MANAGED, p8_one);
+    p8_b = p8_tex(1, 1, 1, D3DPOOL_MANAGED, p8_two);
+    if (p8_a && p8_b) {
+        p8_run(s_p8_palettes, "P8: two 1x1 textures under palettes 0 and 1, a palette switch and a change between draws");
+        p8_run(s_p8_alpha, "P8: the alpha palette, alpha 0x80 blended");
+        p8_run(s_p8_stateblock, "P8: a state block recording SetCurrentTexturePalette");
+    }
+    p8_t = p8_tex(64, 64, 1, D3DPOOL_MANAGED, p8_pattern);
+    if (p8_t) {
+        p8_run(s_p8_managed, "P8: a managed 64x64 texture, then a LockRect of a sub-rectangle");
+        IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+        IDirect3DTexture8_Release(p8_t);
+        p8_t = NULL;
+    }
+    p8_run(s_p8_update, "P8: UpdateTexture from a SYSTEMMEM P8 texture (TEXBLT of 8-bit rows)");
+    p8_run(s_p8_mip, "P8: a mip chain of one index a level, each drawn at its size, then a palette change");
+    IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+    if (p8_a) IDirect3DTexture8_Release(p8_a);
+    if (p8_b) IDirect3DTexture8_Release(p8_b);
+    p8_a = p8_b = NULL;
+    p8_many();
+}
 
 static void tests(void)
 {
@@ -3982,6 +4369,10 @@ static void tests(void)
     }
     if (g_only_textures) {
         texture_tests();
+        goto out;
+    }
+    if (g_only_p8) {
+        p8_tests();
         goto out;
     }
     run(s_three_up, "DrawPrimitiveUP: list, strip, fan (SETSTREAMSOURCEUM)", 0);
@@ -6521,6 +6912,25 @@ void WINAPI start(void)
         say("start: textures (more live textures than TIC entries, more copies than the GPU's budget)");
         g_only_textures = TRUE;
         tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
+    if (lstrlenA(cl) >= 8 && lstrcmpiA(cl + lstrlenA(cl) - 8, "palprobe") == 0) {
+        say("start: palprobe (what reaches the HAL of D3DFMT_P8 textures and their palettes)");
+        g_only_p8 = TRUE;
+        p8_probe = TRUE;
+        p8_switch(TRUE);
+        tests();
+        p8_switch(FALSE);
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
+    if (lstrlenA(cl) >= 3 && lstrcmpiA(cl + lstrlenA(cl) - 3, " p8") == 0) {
+        say("start: p8 (D3DFMT_P8 textures and their palettes)");
+        g_only_p8 = TRUE;
+        p8_switch(TRUE);
+        tests();
+        p8_switch(FALSE);
         say("done: %d failure(s), %d known failure(s)", fails, fails_known);
         ExitProcess(fails != 0);
     }

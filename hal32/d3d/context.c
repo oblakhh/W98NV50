@@ -287,6 +287,7 @@ static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d)
         for (i = 0; i < 128; i++)
             if (c->tokens[i]) hal_log("  token %lu: %lu", i, c->tokens[i]);
     }
+    d3dpal_report(c);                   /* its P8 textures' conversions */
     prof_context(c->id, FALSE);         /* the profile's summary of the context */
     hal_lock_report("ContextDestroy");
     d3d_decl_forget(c->id);
@@ -364,6 +365,7 @@ void d3d_sweep(DWORD key, struct hal_recs *r)
         }
     r->handles += n;
     if (n && !++d3d_handle_gen) d3d_handle_gen = 1;
+    d3dpal_forget(NULL, key);           /* its palettes (pal.c) */
 }
 
 /* The copy lives in the heap of the process that made it, at an address
@@ -742,6 +744,7 @@ static DWORD DestroyDDLocal32_body(LPDDHAL_DESTROYDDLOCALDATA d)
         }
     if (!++d3d_handle_gen) d3d_handle_gen = 1;
     hal_log("DestroyDDLocal: dd local %08lx, %lu handles", (DWORD)d->pDDLcl, n);
+    d3dpal_forget(d->pDDLcl, 0);        /* its palettes (pal.c) */
     d->ddRVal = DD_OK;
     return DDHAL_DRIVER_HANDLED;
 }

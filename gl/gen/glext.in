@@ -215,3 +215,10 @@ WindowPos3iARB	void	GLint x, GLint y, GLint z	GL_ARB_window_pos
 WindowPos3ivARB	void	const GLint *v	GL_ARB_window_pos
 WindowPos3sARB	void	GLshort x, GLshort y, GLshort z	GL_ARB_window_pos
 WindowPos3svARB	void	const GLshort *v	GL_ARB_window_pos
+# GL_EXT_paletted_texture (docs/plans/paletted.md 3.3, G1): its four entries and glColorSubTableEXT,
+# which its specification lists among its own (Mesa's glext.h files it under GL_EXT_color_subtable)
+ColorTableEXT	void	GLenum target, GLenum internalFormat, GLsizei width, GLenum format, GLenum type, const GLvoid *table	GL_EXT_paletted_texture
+ColorSubTableEXT	void	GLenum target, GLsizei start, GLsizei count, GLenum format, GLenum type, const GLvoid *data	GL_EXT_paletted_texture
+GetColorTableEXT	void	GLenum target, GLenum format, GLenum type, GLvoid *data	GL_EXT_paletted_texture
+GetColorTableParameterivEXT	void	GLenum target, GLenum pname, GLint *params	GL_EXT_paletted_texture
+GetColorTableParameterfvEXT	void	GLenum target, GLenum pname, GLfloat *params	GL_EXT_paletted_texture
