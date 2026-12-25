@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: MIT
+#
+# The one build (docs/build.md "Continuous integration"), called by
+# ci.yaml, snapshot.yaml and release.yaml: make, make test (no hardware)
+# and make baremetal in the build container (docker/Dockerfile). The kit
+# W98NV50-<version>.zip, the card-information program alone
+# NV50INFO-<version>.zip and SHA256SUMS become the artifact w98nv50-kit.
+# With `stamp` (release or snapshot) .github/stamp.sh puts the date, and
+# for a snapshot the version, into the checkout after the tests.
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      stamp:
+        type: string
+        default: ''
+    outputs:
+      version:
+        description: the version the kit carries
+        value: ${{ jobs.kit.outputs.version }}
+
+permissions:
+  contents: read
+
+env:
+  DOCKER_BUILD_RECORD_UPLOAD: false
+  IMAGE: w98nv50-build:ci
+
+jobs:
+  kit:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.stamp.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: docker
+          file: docker/Dockerfile
+          load: true
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha,scope=w98nv50-build
+          cache-to: type=gha,mode=max,scope=w98nv50-build
+
+      # the MinGW DLLs carry it as their PE time stamp
+      - name: SOURCE_DATE_EPOCH
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      - name: make, make test
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SOURCE_DATE_EPOCH -v "$PWD:/work" "$IMAGE"
+          sh -ec 'make -j"$(nproc)"; make -j"$(nproc)" test'
+
+      - name: Stamp
+        id: stamp
+        env:
+          STAMP: ${{ inputs.stamp }}
+        run: |
+          if [ -n "$STAMP" ]; then
+            version=$(sh .github/stamp.sh "$STAMP")
+            echo "KIT_STAMPED=1" >> "$GITHUB_ENV"
+          else
+            version=$(sed -n 's/^#define W98NV50_VERSION_STR *"\([^"]*\)".*/\1/p' core/include/nv50core/version.h)
+          fi
+          git diff
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: make baremetal (make win98, then the kit)
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SOURCE_DATE_EPOCH -e KIT_STAMPED
+          -v "$PWD:/work" "$IMAGE" make -j"$(nproc)" baremetal
+
+      - name: SHA256SUMS
+        env:
+          VERSION: ${{ steps.stamp.outputs.version }}
+        run: |
+          mkdir dist
+          cp "install/out/W98NV50-$VERSION.zip" "install/out/NV50INFO-$VERSION.zip" dist/
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: w98nv50-kit
+          path: dist/*
+          if-no-files-found: error
