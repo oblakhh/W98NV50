@@ -16,7 +16,7 @@
 Signature="$CHICAGO$"
 Class=DISPLAY
 Provider=%Provider%
-DriverVer=12/25/2026,0.13.0.0
+DriverVer=12/25/2026,0.14.0.0
 
 [DestinationDirs]
 DefaultDestDir=11
