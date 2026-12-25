@@ -22,6 +22,10 @@ the families are used together is in
 | [`dos/`](dos/README.md) | DOS programs: the PCI bus, VGA and VBE modes, a DOS game's timing and flips, the card-information package (`NV50INFO`) | DOS, a DOS box | Open Watcom to build, a PC or the VM to run |
 | [`remote/`](remote/README.md) | the shim for rcagent's client, `winupdate.sh` | Linux | the rcagent repository, a PC or VM running the agent |
 
+**The next version.** `tools/setversion.py --bugfix`, `--minor` or
+`--major` sets it in every file that has it
+([docs/build.md](../docs/build.md) "Releases").
+
 **Optional parts.** The tools that need hardware beyond the card are
 optional for a new setup: the capture tools (`tools/vm/capd.py`,
 `capview.sh`, `capshot.py`, `tools/capture/`) need a capture device on

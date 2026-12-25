@@ -419,12 +419,16 @@ from every change that users notice.
    release with the section of the notes as its text. The date in the
    INF's `DriverVer` and in the kit's `RELNOTES.TXT` is the day of the
    merge (`.github/stamp.sh release`).
-7. Start the next version with a pull request to `devel`: the new numbers
-   in `core/include/nv50core/version.h` (`W98NV50_VERSION_MAJOR`,
-   `_MINOR`, `_PATCH`, `_STR` and `_RC`) and in `DriverVer`
-   (`drv16/nv50.inf`), a new section at the top of `RELEASE-NOTES.md`,
-   and the date behind the old one's heading. `make test` checks that
-   the numbers agree.
+7. Start the next version with a pull request to `devel`:
+
+       git fetch --tags
+       tools/setversion.py --minor     # or --bugfix, --major, or X.Y.Z
+
+   It sets the numbers in `core/include/nv50core/version.h` and in the
+   INF's `DriverVer`, puts a new section on top of `RELEASE-NOTES.md` and
+   the date behind the old one's heading. It commits nothing. The same
+   command changes your mind later: a version that is not released yet
+   gets its section renamed. `--dry-run` shows what it would do.
 
 `release.yaml` stops before the build when the version is released
 already, when the version's places do not agree
@@ -436,8 +440,8 @@ commit replaces the files and leaves the text as it is.
 **An urgent fix** for the released driver, when `devel` cannot be released:
 
 1. Start `hotfix/<topic>` from `main`. It holds the fix, its test, the
-   next patch number (0.14.1) in the places of step 7, and its section
-   in the notes.
+   next patch number (`tools/setversion.py --bugfix`) and its section in
+   the notes.
 2. Test it on a card, open a pull request to `main` and merge it with a
    merge commit. That publishes it.
 3. Bring it into `devel` at once: start `fix/merge-<version>` from `devel`,

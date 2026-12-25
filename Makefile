@@ -222,6 +222,7 @@ test: all gen-stale
 	@BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh --check
 	@BUILD=$(BUILD) $(PYTHON) -I tools/cardinfo/tests/test_check.py
 	@$(PYTHON) -I tools/gen/tests/test_gen_tools.py
+	@$(PYTHON) -I tools/gen/tests/test_setversion.py
 	@BUILD=$(BUILD) $(PYTHON) -I tools/remote/test_shim.py
 	@BUILD=$(BUILD) $(PYTHON) -I tools/linux/tests/test_glstrings.py
 	@$(MAKE) --no-print-directory watcom-check
