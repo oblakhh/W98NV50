@@ -22,6 +22,76 @@ installed ([README.md](README.md)), nothing else.
 - [GAMES.md](GAMES.md) is the list of tested games. A result for a game
   that is already there is welcome too, from another PC or card.
 
+## How code gets in
+
+Two branches are permanent, and nobody commits to either of them
+directly:
+
+| Branch | What it holds | What a merge into it does |
+| --- | --- | --- |
+| `main` | the released driver. What you read there is what you can download | publishes a [release](https://github.com/oblakhh/W98NV50/releases/latest) |
+| `devel` | everything finished since then, for the next release. It builds and passes the tests that need no card | publishes a [snapshot](https://github.com/oblakhh/W98NV50/releases/tag/snapshot) for testers |
+
+### Your change, step by step
+
+1. For something larger, open an issue first, so that we can agree on
+   the way before you put work into it. A small fix needs none.
+2. Fork the repository and start a branch from the tip of `devel`:
+
+   ```
+   git remote add upstream https://github.com/oblakhh/W98NV50.git
+   git fetch upstream
+   git switch -c feature/my-change upstream/devel
+   ```
+
+   Name it `feature/...` for something new and `fix/...` for a bug.
+3. Keep it to **one topic**: one feature, or one issue. Several small
+   pull requests are better than a big one.
+4. Commit in steps that each build, with the part in the subject:
+   `fifo: create IB-mode channel`, `hal32: ...`, `docs: ...`.
+5. Update the documents in the same branch ("The documents" below). If
+   users notice the change, add a line to the next version's section at
+   the top of [RELEASE-NOTES.md](RELEASE-NOTES.md).
+6. Run `make test`. If you changed the core or anything that writes to
+   the card, run `make hw-test` too. Without a card, say so in the pull
+   request, and we test it for you.
+7. Open the pull request **against `devel`**. GitHub suggests `main`, so
+   change the base branch. Fill in the template: what changed, which
+   card and which games you tried.
+
+The pull request is built and tested when you open it and again at
+every push to it. A branch without one is not built, so push unfinished
+work as you like. A new contributor's first build waits for a
+maintainer's click.
+
+A maintainer reads the change before it runs on a real card. When the
+build is green and the questions are answered, it is merged into `devel`,
+and the snapshot built from it is ready to try a little later. An issue
+it closes ("Closes #12") stays open until the next release brings the
+fix to `main`.
+
+### How we merge
+
+- **A small pull request is squashed** into one commit on `devel`.
+- **A larger one keeps its commits**, with a merge commit, when each of
+  them builds and says something of its own. Tidy the branch before.
+- **When `devel` has moved on**, rebase your branch on it. Do not merge
+  `devel` into your branch.
+- **The branch is deleted** after the merge. The next change starts
+  from the new tip of `devel`.
+
+### Releases and urgent fixes
+
+A release is a decision of the maintainer: a pull request from `devel` to
+`main`, tested on real cards and with games. Merging it builds the
+driver, sets the tag and publishes the release.
+
+One case does not wait for `devel`: a serious bug in the released driver.
+Its fix starts from `main` as `hotfix/...`, goes back to `main` with a
+version of its own, and from there into `devel`.
+
+[docs/build.md](docs/build.md) "Releases" has both as a checklist.
+
 ## 2. Fix bugs and improve compatibility
 
 ### What you can do without a card
@@ -71,21 +141,6 @@ check for every step.
 
 [docs/testing.md](docs/testing.md) has the test programs that run in
 the guest and what they print when all is well.
-
-### Sending your change
-
-Open a pull request against `main` once you have code to share. Small
-pull requests with one topic are reviewed fastest. Its template asks
-what you changed, which card you tested on and which documents you
-updated.
-
-- Run `make test` before you push. If you changed the core or anything
-  that writes to the card, run `make hw-test` too, and say in the pull
-  request which card and which games you tried.
-- Name the part in the commit subject: `fifo: create IB-mode channel`,
-  `hal32: ...`, `docs: ...`.
-- Keep the documents current in the same pull request ("The
-  documents" below).
 
 ### The extended setup: a VM and a real PC
 

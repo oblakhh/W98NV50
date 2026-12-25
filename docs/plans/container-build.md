@@ -67,7 +67,7 @@ with the same SHA-256.
   zip, builds the same commit in the image and compares.
 - `winupdate.sh` and `deploy.sh` print the commit and the checksum of
   what they send.
-- [build.md](../build.md) "Releases" gets the rule: tag only when CI's
+- [build.md](../build.md) "Releases" gets the rule: merge only when CI's
   kit has the checksum of the kit that passed on the cards.
 
 **Exit**: for one release three checksums agree: CI's artifact, the
@@ -81,8 +81,8 @@ the fallback), `docker/README.md`, `docs/toolchain.md` "Versions",
 
 ## Until then
 
-A release is tested on CI's own kit, as [build.md](../build.md)
-"Releases" step 2 says.
+A release is tested on the snapshot's kit or on a build of the same
+commit, as [build.md](../build.md) "Releases" step 3 says.
 
 ## Risks and limits
 

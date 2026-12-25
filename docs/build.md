@@ -344,73 +344,106 @@ the reference host's, are in [toolchain.md](toolchain.md) "Versions".
 
 ## Continuous integration
 
-`.github/workflows/ci.yaml` builds every push to any branch, every pull
-request and a manual run ("Run workflow" on the Actions page). It builds
-the image with `docker/build-push-action` and keeps its layers in the
-GitHub Actions cache, so a run after the first one takes the image from
-the cache and only builds when the Dockerfile changes. Then it runs, in
-the container, as the runner's user:
+[CONTRIBUTING.md](../CONTRIBUTING.md) "How code gets in" explains the
+branches. These workflows in `.github/workflows/` serve them:
 
-1. `make`,
-2. `make test`,
-3. `make baremetal` (which runs `make win98` first),
+| Workflow | Runs on | Does |
+| --- | --- | --- |
+| `ci.yaml` | a pull request to `devel` or `main`, opened or pushed to, and by hand | the build |
+| `target.yaml` | every pull request | refuses one to `main` that does not come from `devel` or `hotfix/` |
+| `snapshot.yaml` | a merge into `devel` | the build, then the snapshot |
+| `release.yaml` | a merge into `main` | the build, then the release |
+| `build.yaml` | called by the others | the one build they share |
 
-with `SOURCE_DATE_EPOCH` set to the commit's time, so the MinGW DLLs
-carry it as their PE time stamp. The kit `install/out/W98NV50-<version>.zip`
-and `install/out/NV50INFO-<version>.zip` are kept as the run's artifact
-`w98nv50-kit` (Actions > the run > Artifacts). A newer push to the same branch cancels the older run,
-except on `main`.
+A push to a branch without a pull request starts nothing. To build one
+anyway, use "Run workflow" of `CI` on the Actions page.
+
+The build runs `make`, `make test` and `make baremetal` (which runs
+`make win98` first) in the build container, as the runner's user. The
+image's layers are in the GitHub Actions cache, so it is built anew only
+when the Dockerfile changes. `SOURCE_DATE_EPOCH` is the commit's time,
+which the MinGW DLLs carry as their PE time stamp. The artifact
+`w98nv50-kit` (Actions > the run > Artifacts) has the kit
+`W98NV50-<version>.zip`, `NV50INFO-<version>.zip` and `SHA256SUMS`. A
+newer push to a pull request cancels its older run.
+
+The workflows need no secrets. The publishing jobs ask for `contents:
+write` for the run's own `GITHUB_TOKEN`. A pull request from a fork gets
+a token that can only read.
+
+### Snapshots
+
+Each merge into `devel` replaces the kit of the one pre-release
+[`snapshot`](https://github.com/oblakhh/W98NV50/releases/tag/snapshot).
+Before the kit is built, `.github/stamp.sh snapshot` gives it the
+version `X.Y.Z-snapshot-YYYYMMDD-HHMM`: `X.Y.Z` is the next release, the
+time that of the merge. The GeForce tab, the log and `VERSION.TXT` show
+it, so a report names the build it is about. The release's text is the
+next version's section of `RELEASE-NOTES.md`.
+
+### Repository settings
+
+GitHub keeps these outside the repository (Settings > Rules and
+General):
+
+- The default branch is `main`.
+- A ruleset for `main` and `devel`: a pull request is required, with no
+  approvals (nobody can approve their own), the check `build / kit`
+  must pass, no force push, no deletion. For `main` the check `target`
+  too.
+- Merge methods: merge commits and squash for `devel`, merge commits only
+  for `main`. No rebase merges.
+- "Automatically delete head branches" is on. The ruleset keeps `devel`
+  from being deleted after a release.
 
 ## Releases
 
-`.github/workflows/release.yaml` publishes a GitHub release for every
-tag `vX.Y.Z` you push. Before it builds anything, it checks that the
-INF and the release notes agree with the version of
-`core/include/nv50core/version.h` (`tools/gen/check_version.py`, "The
-version" above), that the tag is `v` and that version, and that
-`RELEASE-NOTES.md` has a section `## W98NV50 X.Y.Z` (a date may follow)
-with text in it, which `.github/release-notes.sh X.Y.Z` prints. The
-workflow stops on a mismatch. Then it builds the
-kit as CI does (`make`, `make test`, `make baremetal` in the
-container) and publishes the release "W98NV50 X.Y.Z" with three files,
-`W98NV50-X.Y.Z.zip`, `NV50INFO-X.Y.Z.zip` and `SHA256SUMS`. Its description is the release
-notes' section followed by a short paragraph on how to install. If the
-release exists already, the workflow replaces its files and leaves its
-text as it is.
+The version on `devel` is always the next release's. Its section in
+`RELEASE-NOTES.md`, `## W98NV50 X.Y.Z` without a date, collects a line
+from every change that users notice.
 
-A manual run of the workflow builds the same files as the artifact
-`w98nv50-release` and publishes nothing. Use it to try a release
-before you tag it.
+**To release:**
 
-Work reaches `main` through pull requests, one topic each, from short
-feature branches. `main` stays buildable and tested on a card, and CI
-uploads the kit of every push as the artifact `w98nv50-kit` for
-testers. A release is a tag on `main`, made when enough has gathered.
+1. Bring `devel` to rest: what is not ready waits in its branch.
+2. If the version or the notes need a last change, make a pull request
+   to `devel`. A card new in this release has its row in the README's
+   "Supported cards" table, with the version under "Since".
+3. Test that state of `devel`, with the snapshot or a build of your own:
+   the suites of [testing.md](testing.md) in the VM and on the test PC,
+   `make hw-test`, and games. Note the games in `GAMES.md`.
+4. Open a pull request from `devel` to `main`, titled "W98NV50 X.Y.Z". Say
+   in it what was tested on which card.
+5. Merge it with a **merge commit**. A squash would make the two
+   branches differ for good.
+6. `release.yaml` builds the kit, sets the tag `vX.Y.Z` and publishes the
+   release with the section of the notes as its text. The date in the
+   INF's `DriverVer` and in the kit's `RELNOTES.TXT` is the day of the
+   merge (`.github/stamp.sh release`).
+7. Start the next version with a pull request to `devel`: the new numbers
+   in `core/include/nv50core/version.h` (`W98NV50_VERSION_MAJOR`,
+   `_MINOR`, `_PATCH`, `_STR` and `_RC`) and in `DriverVer`
+   (`drv16/nv50.inf`), a new section at the top of `RELEASE-NOTES.md`,
+   and the date behind the old one's heading. `make test` checks that
+   the numbers agree.
 
-To release:
+`release.yaml` stops before the build when the version is released
+already, when the version's places do not agree
+(`tools/gen/check_version.py`, "The version" above) or when the notes
+have no section for it. The tag comes last, so a failed build leaves
+none: run it again from the Actions page. A second run for the same
+commit replaces the files and leaves the text as it is.
 
-1. In a commit of its own, set the new version in
-   `core/include/nv50core/version.h` (`W98NV50_VERSION_MAJOR`,
-   `_MINOR`, `_PATCH`, `_STR` and `_RC`) and in the INF's `DriverVer`
-   (`drv16/nv50.inf`, today's date and the four numbers), and add the
-   section `## W98NV50 X.Y.Z (date)` at the top of `RELEASE-NOTES.md`.
-   A card new in this release gets its row in the README's "Supported
-   cards" table, with the version under "Since". `make test` checks
-   that these agree.
-2. Test CI's own kit before you merge: take the artifact `w98nv50-kit`
-   of the pull request's last run, put exactly those files on the test
-   PC and into the VM, and run the suites of [testing.md](testing.md)
-   on them. The kits built on the host have the same code today, but
-   nothing guarantees it (`docs/plans/container-build.md`).
-3. Bring the commit to `main`. Merge pull requests with a merge commit
-   or by rebase, not by squash, so their commits stay as they are.
-4. Tag the commit on `main` and push the tag:
+**An urgent fix** for the released driver, when `devel` cannot be released:
 
-       git tag -a v0.13.0 -m "W98NV50 0.13.0"
-       git push origin v0.13.0
-
-The workflow needs no secrets. It publishes with the run's own
-`GITHUB_TOKEN`, to which the publishing job asks for `contents: write`.
+1. Start `hotfix/<topic>` from `main`. It holds the fix, its test, the
+   next patch number (0.14.1) in the places of step 7, and its section
+   in the notes.
+2. Test it on a card, open a pull request to `main` and merge it with a
+   merge commit. That publishes it.
+3. Bring it into `devel` at once: start `fix/merge-<version>` from `devel`,
+   merge `main` into it, keep `devel`'s version numbers and both sections
+   of the notes, and open a pull request to `devel`. Merge that one with a
+   merge commit too.
 
 ## Generators and committed generated files
 

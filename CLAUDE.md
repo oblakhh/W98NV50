@@ -140,6 +140,57 @@ an agent that follows documents a person can read needs no extra ones.
 | Setting up a host, VM and test PC | `docs/environment.md`, `docs/hardware.md` |
 | Toolchain facts (Watcom, MinGW) | `docs/toolchain.md` |
 
+## Branches, pull requests and releases
+
+A simplified Gitflow. `CONTRIBUTING.md` "How code gets in" explains it to
+people, `docs/build.md` "Continuous integration" and "Releases" has the
+workflows and the checklists. These rules hold for every session:
+
+1. **`main` is the released driver**, and the default branch. Nothing is
+   on it, no document either, that is not in the release. A merge into
+   it publishes: `release.yaml` builds, tags `vX.Y.Z` and makes the
+   GitHub release. Never tag by hand.
+2. **`devel` is the next release**: finished changes that build and pass
+   `make test`. A merge into it publishes the pre-release `snapshot`,
+   version `X.Y.Z-snapshot-YYYYMMDD-HHMM`. A green build does not mean
+   that a card has run it: say which it is.
+3. **Never commit to `main` or `devel`**, not even a typo or a version
+   number. Everything goes through a pull request.
+4. **Every piece of work is a branch from the tip of `devel`**:
+   `feature/<topic>`, or `fix/<topic>` for a bug. One topic, one issue,
+   as small as it can be. Work that needs an unmerged branch waits for
+   it, or says in its pull request what it is built on.
+5. **Before a pull request**: rebase on `origin/devel` (never merge `devel`
+   into the branch), tidy the commits, `make test`, the card tests that
+   the change calls for, the documents, and a line in the top section of
+   `RELEASE-NOTES.md` when users notice the change.
+6. **The pull request goes to `devel`**, with the template filled in. State
+   only tests that ran, with card and place. It is built when it is
+   opened and at every push. Branches without one are never built by
+   GitHub, so push to an open pull request only what is worth a run.
+7. **Merging**: a small pull request is squashed, a larger one with
+   commits worth keeping gets a merge commit. `devel` to `main` and `main`
+   to `devel` always get a merge commit, never a squash. The branch is
+   deleted afterwards.
+8. **A release** is the owner's decision: a pull request from `devel` to
+   `main`, after the tests on the cards and a round of games. The
+   version on `devel` is always the next one, and its section in the notes
+   has no date: the build puts the day of the merge into the kit. After
+   the release a pull request to `devel` starts the next version.
+9. **An urgent fix** of the released driver is the one exception:
+   `hotfix/<topic>` from `main`, with the next patch number, by pull
+   request to `main`, then `main` back into `devel` by pull request at
+   once.
+10. **A contributor's pull request** goes to `devel` as well. Read all of
+    it, the workflows and scripts first, before anything of it is built
+    or run on our machines: a driver can harm a PC, a build script the
+    host.
+11. **Pushing, opening, merging and releasing are the owner's.** Push
+    only when they ask, force push only a feature branch and only when
+    they ask, and never rewrite `main` or `devel`.
+12. **What the owner reviews is checked out in the main folder.** Extra
+    worktrees under `tmp/` are for parallel work only.
+
 ## Conventions
 
 - Portable C lives in `core/`, `shader/`, `gl/` and `pushbuf/`;
@@ -147,12 +198,8 @@ an agent that follows documents a person can read needs no extra ones.
   `gl32/`, `tab32/`.
 - Log through `os_log()`; it goes to stderr on Linux, to COM1 and the log
   ring in the VxD.
-- Commits are small and name the part or track: `fifo: create IB-mode
-  channel`, `disp: policy: ...`, `docs: ...`. Work happens on a feature branch
-  and reaches `main` through a pull request, one topic each (the
-  template is `.github/pull_request_template.md`). A release is a tag
-  on `main` (`docs/build.md` "Releases"). Push only when the owner
-  asks.
+- Commits are small, each builds, and the subject names the part:
+  `fifo: create IB-mode channel`, `disp: policy: ...`, `docs: ...`.
 - Bugs found in other projects (vmdisp9x, QuickInstall, distro packages...)
   go into `issues/` (gitignored), one Markdown file per issue: title, link to
   the affected repository or tracker, status (ready / draft), description,
