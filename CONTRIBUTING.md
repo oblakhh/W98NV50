@@ -24,10 +24,9 @@ installed ([README.md](README.md)), nothing else.
 
 ## How code gets in
 
-Two branches are permanent, and nobody commits to either of them
-directly:
+Two branches are permanent. Your change reaches them by pull request:
 
-| Branch | What it holds | What a merge into it does |
+| Branch | What it holds | What a change to it does |
 | --- | --- | --- |
 | `main` | the released driver. What you read there is what you can download | publishes a [release](https://github.com/oblakhh/W98NV50/releases/latest) |
 | `devel` | everything finished since then, for the next release. It builds and passes the tests that need no card | publishes a [snapshot](https://github.com/oblakhh/W98NV50/releases/tag/snapshot) for testers |
@@ -60,8 +59,7 @@ directly:
    card and which games you tried.
 
 The pull request is built and tested when you open it and again at
-every push to it. A branch without one is not built, so push unfinished
-work as you like. A new contributor's first build waits for a
+every push to it. A new contributor's first build waits for a
 maintainer's click.
 
 A maintainer reads the change before it runs on a real card. When the
@@ -72,11 +70,14 @@ fix to `main`.
 
 ### How we merge
 
-- **A small pull request is squashed** into one commit on `devel`.
-- **A larger one keeps its commits**, with a merge commit, when each of
-  them builds and says something of its own. Tidy the branch before.
+- **A pull request is squashed** into one commit on `devel`, or rebased
+  onto it when each of its commits builds and says something of its own.
+  `devel` has no merge commits, so its history is one line.
 - **When `devel` has moved on**, rebase your branch on it. Do not merge
   `devel` into your branch.
+- **The maintainer's own work** goes to `devel` from its `feature/` or
+  `fix/` branch without a pull request, once the branch's build is green.
+  `main` takes nothing without one.
 - **The branch is deleted** after the merge. The next change starts
   from the new tip of `devel`.
 

@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: MIT
 #
-# Pull requests (docs/build.md "Continuous integration"): build.yaml for
-# every pull request to devel or main, when it is opened and at every push
-# to it. A branch without a pull request is not built, except by hand
-# ("Run workflow").
+# Branches and pull requests (docs/build.md "Continuous integration"):
+# build.yaml for every push to a feature/ or fix/ branch and for every pull
+# request to devel or main. devel takes only a commit whose check
+# "build / kit" is green. Other branches are built by hand ("Run
+# workflow").
 name: CI
 
 on:
+  push:
+    branches: ['feature/**', 'fix/**']
   pull_request:
     branches: [devel, main]
   workflow_dispatch:
@@ -14,11 +17,17 @@ on:
 permissions:
   contents: read
 
-# a newer push to the same pull request cancels the older run
+# a newer push to the same branch or pull request cancels the older run
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
+    # a pull request from our own feature/ or fix/ branch: the push has
+    # built the same commit, and its check counts
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      !(startsWith(github.head_ref, 'feature/') || startsWith(github.head_ref, 'fix/'))
     uses: ./.github/workflows/build.yaml

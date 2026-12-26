@@ -151,44 +151,50 @@ workflows and the checklists. These rules hold for every session:
    it publishes: `release.yaml` builds, tags `vX.Y.Z` and makes the
    GitHub release. Never tag by hand.
 2. **`devel` is the next release**: finished changes that build and pass
-   `make test`. A merge into it publishes the pre-release `snapshot`,
+   `make test`. A push to it publishes the pre-release `snapshot`,
    version `X.Y.Z-snapshot-YYYYMMDD-HHMM`. A green build does not mean
    that a card has run it: say which it is.
-3. **Never commit to `main` or `devel`**, not even a typo or a version
-   number. Everything goes through a pull request.
+3. **`main` changes only by pull request.** Our own work goes to `devel`
+   without one, from its branch and only when the owner says so for
+   that branch (rule 6).
 4. **Every piece of work is a branch from the tip of `devel`**:
    `feature/<topic>`, or `fix/<topic>` for a bug. One topic, one issue,
-   as small as it can be. Work that needs an unmerged branch waits for
-   it, or says in its pull request what it is built on.
-5. **Before a pull request**: rebase on `origin/devel` (never merge `devel`
+   as small as it can be. Longer work is a **stack**: each branch starts
+   from the one before, two or three deep. Each step is fit for release
+   by itself (what is unfinished is off by default), and the lowest goes
+   to `devel` first. Work that does not need the other is not stacked.
+5. **Before it goes to `devel`**: rebase on `origin/devel` (never merge `devel`
    into the branch), tidy the commits, `make test`, the card tests that
    the change calls for, the documents, and a line in the top section of
-   `RELEASE-NOTES.md` when users notice the change.
-6. **The pull request goes to `devel`**, with the template filled in. State
-   only tests that ran, with card and place. It is built when it is
-   opened and at every push. Branches without one are never built by
-   GitHub, so push to an open pull request only what is worth a run.
-7. **Merging**: a small pull request is squashed, a larger one with
-   commits worth keeping gets a merge commit. `devel` to `main` and `main`
-   to `devel` always get a merge commit, never a squash. The branch is
-   deleted afterwards.
+   `RELEASE-NOTES.md` when users notice the change. Push the branch:
+   GitHub builds every push to it.
+6. **Onto `devel`**: when the build of the branch's last commit is green,
+   tell the owner what ran, on which card and where, and what did not.
+   After their yes for this branch: `git push origin <branch>:devel`, a
+   fast-forward. GitHub refuses a commit without a green build. Look at
+   the snapshot's run afterwards, then delete the branch.
+7. **A pull request to `devel`** is for contributors and for topics worth a
+   discussion. Fill in the template. Rebase merge when each commit says
+   something of its own, else squash, never a merge commit. `devel` to
+   `main` always gets a merge commit.
 8. **A release** is the owner's decision: a pull request from `devel` to
    `main`, after the tests on the cards and a round of games. The
    version on `devel` is always the next one, and its section in the notes
    has no date: the build puts the day of the merge into the kit. After
-   the release a pull request to `devel` starts the next version, with
+   the release a commit on `devel` starts the next version, with
    `tools/setversion.py`, never by hand.
 9. **An urgent fix** of the released driver is the one exception:
    `hotfix/<topic>` from `main`, with the next patch number, by pull
-   request to `main`, then `main` back into `devel` by pull request at
-   once.
+   request to `main`, then `main` merged back into `devel` at once
+   (`docs/build.md` "Releases").
 10. **A contributor's pull request** goes to `devel` as well. Read all of
     it, the workflows and scripts first, before anything of it is built
     or run on our machines: a driver can harm a PC, a build script the
     host.
-11. **Pushing, opening, merging and releasing are the owner's.** Push
-    only when they ask, force push only a feature branch and only when
-    they ask, and never rewrite `main` or `devel`.
+11. **`feature/` and `fix/` branches of our own may be pushed, and force
+    pushed after a rebase, without asking.** Pushing to `devel` needs the
+    owner's yes each time. Pull requests and releases are theirs. Never
+    rewrite `main` or `devel`, and never touch a contributor's branch.
 12. **What the owner reviews is checked out in the main folder.** Extra
     worktrees under `tmp/` are for parallel work only.
 

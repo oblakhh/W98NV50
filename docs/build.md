@@ -349,14 +349,18 @@ branches. These workflows in `.github/workflows/` serve them:
 
 | Workflow | Runs on | Does |
 | --- | --- | --- |
-| `ci.yaml` | a pull request to `devel` or `main`, opened or pushed to, and by hand | the build |
+| `ci.yaml` | a push to a `feature/` or `fix/` branch, a pull request to `devel` or `main`, and by hand | the build |
 | `target.yaml` | every pull request | refuses one to `main` that does not come from `devel` or `hotfix/` |
-| `snapshot.yaml` | a merge into `devel` | the build, then the snapshot |
+| `snapshot.yaml` | a push to `devel` | the build, then the snapshot |
 | `release.yaml` | a merge into `main` | the build, then the release |
 | `build.yaml` | called by the others | the one build they share |
 
-A push to a branch without a pull request starts nothing. To build one
-anyway, use "Run workflow" of `CI` on the Actions page.
+A push to another branch starts nothing. To build one anyway, use "Run
+workflow" of `CI` on the Actions page. A pull request from a `feature/` or
+`fix/` branch of this repository is not built a second time: the check
+belongs to the commit, and the push has built it. For the same reason
+`devel` takes a branch's commits as they are once the last one is green,
+and a rebase needs a new build.
 
 The build runs `make`, `make test` and `make baremetal` (which runs
 `make win98` first) in the build container, as the runner's user. The
@@ -365,7 +369,7 @@ when the Dockerfile changes. `SOURCE_DATE_EPOCH` is the commit's time,
 which the MinGW DLLs carry as their PE time stamp. The artifact
 `w98nv50-kit` (Actions > the run > Artifacts) has the kit
 `W98NV50-<version>.zip`, `NV50INFO-<version>.zip` and `SHA256SUMS`. A
-newer push to a pull request cancels its older run.
+newer push to a branch or pull request cancels its older run.
 
 The workflows need no secrets. The publishing jobs ask for `contents:
 write` for the run's own `GITHUB_TOKEN`. A pull request from a fork gets
@@ -373,11 +377,12 @@ a token that can only read.
 
 ### Snapshots
 
-Each merge into `devel` replaces the kit of the one pre-release
+Each push to `devel`, a merge included, replaces the kit of the one
+pre-release
 [`snapshot`](https://github.com/oblakhh/W98NV50/releases/tag/snapshot).
 Before the kit is built, `.github/stamp.sh snapshot` gives it the
 version `X.Y.Z-snapshot-YYYYMMDD-HHMM`: `X.Y.Z` is the next release, the
-time that of the merge. The GeForce tab, the log and `VERSION.TXT` show
+time that of the commit. The GeForce tab, the log and `VERSION.TXT` show
 it, so a report names the build it is about. The release's text is the
 next version's section of `RELEASE-NOTES.md`.
 
@@ -387,12 +392,15 @@ GitHub keeps these outside the repository (Settings > Rules and
 General):
 
 - The default branch is `main`.
-- A ruleset for `main` and `devel`: a pull request is required, with no
-  approvals (nobody can approve their own), the check `build / kit`
-  must pass, no force push, no deletion. For `main` the check `target`
-  too.
-- Merge methods: merge commits and squash for `devel`, merge commits only
-  for `main`. No rebase merges.
+- A ruleset for `main`: a pull request is required, with no approvals
+  (nobody can approve their own), the checks `build / kit` and `target`
+  must pass, no force push, no deletion.
+- A ruleset for `devel`: the check `build / kit` must pass, linear
+  history, no force push, no deletion. It requires no pull request and
+  nobody bypasses it.
+- Merge methods: merge commits, squash and rebase are on. The ruleset for
+  `main` allows merge commits only, the linear history of `devel` the
+  other two.
 - "Automatically delete head branches" is on. The ruleset keeps `devel`
   from being deleted after a release.
 
@@ -405,8 +413,8 @@ from every change that users notice.
 **To release:**
 
 1. Bring `devel` to rest: what is not ready waits in its branch.
-2. If the version or the notes need a last change, make a pull request
-   to `devel`. A card new in this release has its row in the README's
+2. If the version or the notes need a last change, bring it to
+   `devel`. A card new in this release has its row in the README's
    "Supported cards" table, with the version under "Since".
 3. Test that state of `devel`, with the snapshot or a build of your own:
    the suites of [testing.md](testing.md) in the VM and on the test PC,
@@ -419,7 +427,7 @@ from every change that users notice.
    release with the section of the notes as its text. The date in the
    INF's `DriverVer` and in the kit's `RELNOTES.TXT` is the day of the
    merge (`.github/stamp.sh release`).
-7. Start the next version with a pull request to `devel`:
+7. Start the next version on `devel`:
 
        git fetch --tags
        tools/setversion.py --minor     # or --bugfix, --major, or X.Y.Z
@@ -446,8 +454,10 @@ commit replaces the files and leaves the text as it is.
    merge commit. That publishes it.
 3. Bring it into `devel` at once: start `fix/merge-<version>` from `devel`,
    merge `main` into it, keep `devel`'s version numbers and both sections
-   of the notes, and open a pull request to `devel`. Merge that one with a
-   merge commit too.
+   of the notes. Push the branch, and when it is green, push it to
+   `devel`. This is the one merge commit there: take "Require linear
+   history" out of the ruleset for that push and put it back. Copying
+   the fix instead would make the version conflict at the next release.
 
 ## Generators and committed generated files
 
