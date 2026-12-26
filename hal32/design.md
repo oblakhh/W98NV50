@@ -499,7 +499,8 @@ default.
   return).
 - **A render target's Lock goes through system memory**
   (`d3d/shadow.c` `shadow_lock`): every Lock of a surface with a shadow,
-  except a Z buffer, a FOURCC surface and a `DDLOCK_WRITEONLY` lock.
+  except a Z buffer, a FOURCC surface and a `DDLOCK_WRITEONLY` lock (a
+  flip chain's back buffer takes that one too, section 13).
   M2MF copies the locked rows into a buffer in system memory that the
   surface keeps until it is freed (`st_handle`, 3 MB at 1024x768x32,
   outside both budgets), and the Lock returns a pointer into it
@@ -884,8 +885,12 @@ a DirectDraw game sets its ramp on its new primary again.
     point, or be the start written and not taken yet, and a fill of the
     memory there showed black until the frame's resolve: the Driver
     demo's black band (`docs/software.md` "Driver demo", `d3dtest
-    backfill`). A Lock of such a buffer still resolves into the memory
-    (`docs/open-points.md`, "DirectDraw and Direct3D").
+    backfill`).
+  - a Lock of such a back buffer (`shadow_lock_direct`): the rows go from
+    the shadow into the Lock's copy in system memory (section 5) and back
+    into the shadow at the last Unlock, past the memory for the same
+    reason. With forced or explicit multisampling, on a front buffer and
+    without a shadow a Lock resolves into the memory as before.
 - Shadows follow the memory (`SURFREC`), so flip chains, whose memory
   moves between surfaces on Flip, keep theirs. DirectDraw-only programs
   never get a shadow, and every `shadow_*` returns at once without one.

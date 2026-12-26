@@ -37,7 +37,7 @@ American McGee's Alice demo  | 2000 | OpenGL 1.1          | 0.12.0 | works
 Deus Ex                      | 2000 | DirectX 7, OpenGL   | 0.13.0 | works
 Dink Smallwood               | 1998 | DirectDraw          | 0.10.0 | works
 Drakan demo                  | 1999 | Direct3D            | 0.13.0 | works
-Driver demo                  | 1999 | DirectX 6           | 0.13.0 | works
+Driver demo                  | 1999 | DirectX 6           | 0.14.0 | works
 FIFA 2000                    | 1999 | DirectX 6           | 0.13.0 | works
 Final Fantasy VIII demo      | 1999 | DirectX 6           | 0.13.0 | works
 FlightGear 0.9.8a            | 2005 | OpenGL 1.1          | 0.10.0 | works
@@ -107,8 +107,6 @@ Wolfenstein 3D | 1992 | DOS VGA  | 0.10.0 | works
 - **DirectX 8.1 SDK samples**: VolumeTexture and RTPatch need features
   the driver does not offer and switch to Microsoft's reference
   renderer.
-- **Driver demo**: black bands run over its intro. Set V-sync in the
-  GeForce tab to "Always on".
 - **Duke Nukem 3D**, and other DOS games with DOS/4GW: on a PC with a
   lot of memory they stop with "DOS/16M error: [6] not enough memory to
   load program". Right-click the game's program or shortcut, Properties,

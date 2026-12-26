@@ -6436,7 +6436,9 @@ static void fsaa_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
  * the front read back: a whole fill under a triangle with a fill of part
  * of it drawn after the triangle, a fill of part of the CPU's writes of a
  * Lock under a triangle, a whole fill alone, and a Lock of the back
- * buffer after a fill. */
+ * buffer after a fill. Then the Locks, which go to the shadow too: a Lock
+ * that reads what was drawn and writes, under a second triangle, and two
+ * Locks of parts open at once with DDFLIP_NOVSYNC, over many flips. */
 #define BF_C1 0x00103050
 #define BF_C2 0x00C03060
 #define BF_WH 0x00FFFFFF
@@ -6491,6 +6493,80 @@ static void bf_check(LPDIRECTDRAWSURFACE7 s, DWORD bpp, const int (*pt)[2], cons
     }
     IDirectDrawSurface7_Unlock(s, NULL);
     check(bad == 0, "%s: %d of %d points off%s", what, bad, n, m);
+}
+
+static void bf_block(const DDSURFACEDESC2 *sd, DWORD bpp, int x, int y, DWORD c)
+{
+    int i, j;
+    for (j = 0; j < 8; j++)
+        for (i = 0; i < 8; i++) {
+            BYTE *p = (BYTE *)sd->lpSurface + (y + j) * sd->lPitch + (x + i) * (bpp / 8);
+            if (bpp == 16) *(WORD *)p = (WORD)bf_pack(c, bpp);
+            else *(DWORD *)p = c;
+        }
+}
+
+static void bf_locks(LPDIRECTDRAWSURFACE7 prim, LPDIRECTDRAWSURFACE7 back, LPDIRECT3DDEVICE7 dev, DWORD bpp)
+{
+    static const int p5[5][2] = { { 104, 104 }, { 12, 12 }, { 204, 14 }, { 300, 300 }, { 639, 479 } };
+    static const int p6[4][2] = { { 304, 304 }, { 104, 404 }, { 12, 12 }, { 500, 470 } };
+    DWORD w5[5], w6[4], got;
+    DDSURFACEDESC2 sd, s2;
+    RECT ra, rb;
+    HRESULT hr;
+    char what[64];
+    int i, bad = 0, failed = 0, tol = bpp == 16 ? 8 : 0;
+    /* 5: the CPU sees the fill and the triangle, writes two blocks, a second triangle is drawn over one */
+    wsprintfA(what, "backfill %lu bpp, a Lock that reads and writes", bpp);
+    bf_fill(back, NULL, BF_C1, bpp, what);
+    bf_tri(dev, 8, 8);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    hr = IDirectDrawSurface7_Lock(back, NULL, &sd, DDLOCK_WAIT, NULL);
+    check(SUCCEEDED(hr), "%s: Lock (%08lx)", what, hr);
+    if (SUCCEEDED(hr)) {
+        got = fs_widen(pixel(&sd, bpp, 12, 12), bpp);
+        check(fs_diff(got, FS_FG) <= tol, "%s: the CPU reads the triangle (%06lx)", what, got);
+        got = fs_widen(pixel(&sd, bpp, 639, 479), bpp);
+        check(fs_diff(got, BF_C1) <= tol, "%s: the CPU reads the fill in the last pixel (%06lx)", what, got);
+        bf_block(&sd, bpp, 100, 100, BF_C2);
+        bf_block(&sd, bpp, 200, 10, BF_C2);
+        IDirectDrawSurface7_Unlock(back, NULL);
+    }
+    bf_tri(dev, 200, 10);
+    IDirectDrawSurface7_Flip(prim, NULL, DDFLIP_WAIT);
+    w5[0] = BF_C2; w5[1] = FS_FG; w5[2] = FS_FG; w5[3] = BF_C1; w5[4] = BF_C1;
+    bf_check(prim, bpp, p5, w5, 5, what);
+    /* 6: the Driver demo's intro: a fill and Locks a frame, flips that wait for nothing */
+    wsprintfA(what, "backfill %lu bpp, 60 frames of a fill and two Locks", bpp);
+    for (i = 0; i < 60; i++) {
+        DDBLTFX fx;
+        DWORD c = i & 1 ? BF_C1 : BF_C2;
+        ZeroMemory(&fx, sizeof fx);
+        fx.dwSize = sizeof fx;
+        fx.dwFillColor = bf_pack(c, bpp);
+        IDirectDrawSurface7_Blt(back, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+        SetRect(&ra, 300, 300, 320, 320);
+        SetRect(&rb, 100, 400, 120, 420);
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        s2 = sd;
+        if (FAILED(IDirectDrawSurface7_Lock(back, &ra, &sd, DDLOCK_WAIT, NULL))) { failed++; break; }
+        if (FAILED(IDirectDrawSurface7_Lock(back, &rb, &s2, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) failed++;
+        else bf_block(&s2, bpp, 0, 0, BF_WH);
+        bf_block(&sd, bpp, 0, 0, FS_FG);
+        if (!failed) IDirectDrawSurface7_Unlock(back, &rb);
+        IDirectDrawSurface7_Unlock(back, &ra);
+        if (FAILED(IDirectDrawSurface7_Flip(prim, NULL, DDFLIP_WAIT | DDFLIP_NOVSYNC))) failed++;
+        w6[0] = FS_FG; w6[1] = BF_WH; w6[2] = w6[3] = c;
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        if (FAILED(IDirectDrawSurface7_Lock(prim, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) { failed++; break; }
+        for (got = 0; got < 4; got++)
+            if (fs_diff(fs_widen(pixel(&sd, bpp, (DWORD)p6[got][0], (DWORD)p6[got][1]), bpp), w6[got]) > tol) bad++;
+        IDirectDrawSurface7_Unlock(prim, NULL);
+    }
+    check(!failed && !bad, "%s: %d of 240 points off, %d calls failed", what, bad, failed);
 }
 
 static void bf_chain(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, DWORD bpp)
@@ -6569,6 +6645,7 @@ static void bf_chain(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, DWORD bpp)
         bf_fill(back, &r, BF_C1, bpp, what);
         w4[0] = BF_C2; w4[1] = BF_C1;
         bf_check(back, bpp, p4, w4, 2, what);
+        bf_locks(prim, back, dev, bpp);
         IDirect3DDevice7_Release(dev);
     }
     if (back) IDirectDrawSurface7_Release(back);

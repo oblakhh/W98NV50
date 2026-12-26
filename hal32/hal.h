@@ -285,6 +285,7 @@ typedef struct {
     DWORD st_locks;         /* locks open on it */
     DWORD st_y0, st_y1;     /* the rows the open locks cover */
     BOOL  st_write;         /* a lock without READONLY: the rows go back at the last Unlock */
+    BOOL  st_direct;        /* the open locks' rows come from and go to the shadow, not the memory */
     DWORD tex_slot;         /* a level of texture slot - 1 (d3d/texture.c), 0 = none */
     /* a P8 texture (hal32/design.md 18, "Paletted textures"): its indices
      * in system memory, which the CPU reads at its own speed for the
@@ -384,6 +385,7 @@ BOOL  shadow_fill(SURFREC *r, const RECT *rects, DWORD n, DWORD color);   /* a c
 void  zeta_resolve(SURFREC *z);         /* depth -> its linear twin if the depth is newer (emits, kicks) */
 void  zeta_upload(SURFREC *z);          /* twin -> depth if the twin is newer (emits, kicks) */
 BOOL  shadow_lock(SURFREC *r, LPDDHAL_LOCKDATA d);  /* a render target's Lock through its system-memory copy */
+BOOL  shadow_lock_direct(const SURFREC *r, DWORD caps); /* a Lock of it goes to the shadow, past the memory */
 BOOL  shadow_unlock(SURFREC *r);        /* its Unlock: written rows back; FALSE: not a lock of shadow_lock's */
 void  shadow_free(SURFREC *r);          /* the shadow, the 8x intermediate, a Z buffer's companion and R16 target */
 /* a Z buffer's surface at `samples` for a target of w x h: itself or its
@@ -400,6 +402,7 @@ void  d3dtex_gpu_written(void);
 #define FW_BLT  0                       /* flip_wait_for's callers, for the flip log's counts */
 #define FW_FILL 1
 #define FW_LOCK 2
+#define FW_SHLOCK 3                     /* a Lock that leaves the memory alone (shadow_lock_direct): not counted */
 void  flip_wait_for(DWORD cpu, DWORD what);     /* memory leaving the screen: wait until it has (not with vsync off) */
 void  flip_poll(void);                  /* hal_enter: a start waiting for the take point (vsync off) */
 void  flip_reset(void);                 /* GDI's screen back on display */

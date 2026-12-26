@@ -299,12 +299,11 @@ GT Interactive, 1999. **Needs**: DX6 fixed function (ContextCreate
 interface 2), colour keys. With "Use 8bit texture support" in its
 `Config.exe` the city's textures are P8, else A1R5G5B5.
 
-- **The black band (ours, fixed in part)**: it clears its back buffer
-  every frame and flips without vsync, so the fill could land on memory
-  still on screen. Fills now go into the back buffer's shadow
-  ([hal32/design.md](../hal32/design.md) section 13). The intro writes
-  through a Lock and still shows a thin band
-  ([open-points.md](open-points.md) "DirectDraw and Direct3D").
+- **It draws on a back buffer that may still be on screen**: every frame
+  it clears the buffer, the intro also writes through a Lock, and it
+  flips without vsync. Fills and Locks go into the back buffer's shadow
+  ([hal32/design.md](../hal32/design.md) section 13), else black bands
+  show.
 
 ### Final Fantasy VIII demo
 

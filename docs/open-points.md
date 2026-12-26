@@ -327,21 +327,13 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 ## DirectDraw and Direct3D
 
 - **A Lock of a back buffer that is still on screen** under vsync off
-  shows the buffer half written. Under latest wins the back buffer may
-  stay on screen until the take point or be the start written and not
-  taken yet (`hal32/design.md` section 7), and a Lock of a render
-  target resolves its shadow into that memory and copies the CPU's rows
-  back at Unlock (section 13). The Driver demo draws its letterboxed
-  intro so every frame: a fill and a Lock of the back buffer, flipped
-  with `DDFLIP_NOVSYNC`. 13 of 21 captures of the intro in a row show
-  a black band, most of about 15 lines, one of 56 (the VM, the 8800 GT,
-  2026-12-21), where the memory held the fill between the Lock's resolve
-  and the Unlock. The attract chase is clean since fills go into the
-  shadow. A
-  card of 1999 flipped at once, so its back buffer was off screen. It is
-  settled when such a Lock goes to the shadow (copies from and to the
-  block-linear shadow) or waits for the take, and the intro's captures
-  show no band.
+  shows the buffer half written, where the Lock does not go to the shadow
+  (`hal32/design.md` section 13): in a DirectDraw game without Direct3D,
+  whose surfaces have none, and with antialiasing. Under latest wins the
+  back buffer may stay on screen until the take point or be the start
+  written and not taken yet (section 7). A card of 1999 flipped at once,
+  so its back buffer was off screen. No game is known to show it. It is
+  settled when such a Lock waits for the take or gets memory of its own.
 - **Direct3D features not offered until a game needs them:**
   COLORKEYBLENDENABLE (keyed texels are discarded as they are without
   it, which is logged, and keys on bump and DXT textures are ignored),

@@ -12,6 +12,9 @@ To update from 0.13.0, follow `INSTALL.md` section 7.
 
 ### What is new
 
+- **No more black bands** in the intro of the Driver demo with V-sync
+  off. Other Direct3D games that draw that way gain too.
+
 ## W98NV50 0.13.0 (2026-12-25)
 
 A third card, the GeForce 9800 GT. Older Direct3D games run faster,

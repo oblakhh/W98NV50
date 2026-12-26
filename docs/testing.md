@@ -1583,7 +1583,7 @@ has a FAULT or an `[E]` line.
 | `d3dtest` | 355 lines |
 | `d3dtest legacy` | 162 lines |
 | `d3dtest fog`, `zundef` | 27 and 5 lines |
-| `d3dtest pal`, `backfill` | 215 and 34 lines |
+| `d3dtest pal`, `backfill` | 215 and 46 lines |
 | `d3dtest palanim` | 11 lines, less than 4 ms more a frame with the palette changed every frame |
 | `d3d8test` | 407 lines, 0 known failures |
 | `d3d8test fsaa` | 174 lines |
