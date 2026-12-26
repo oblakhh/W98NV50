@@ -24,6 +24,7 @@ static __thread u32 my_tid, my_pid;
 static volatile u32 fake_now = 1000;
 static volatile int clock_auto;
 static volatile u32 dead_pid[8];
+static volatile u32 die_pid, die_at;     /* that process dies when the clock gets there (0: none) */
 static volatile u32 alive_asks;
 static pthread_mutex_t log_mx = PTHREAD_MUTEX_INITIALIZER;
 static char logs[32][600];
@@ -42,7 +43,10 @@ static int t_alive(u32 pid)
 }
 static void t_sleep(u32 ms)
 {
-    if (clock_auto) __sync_fetch_and_add(&fake_now, ms);
+    if (clock_auto) {
+        u32 now = __sync_add_and_fetch(&fake_now, ms);
+        if (die_pid && now >= die_at) dead_pid[0] = die_pid;
+    }
     sched_yield();
 }
 static void t_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -78,6 +82,7 @@ static void reset(void)
 {
     memset(&L, 0, sizeof L);
     memset((void *)dead_pid, 0, sizeof dead_pid);
+    die_pid = 0;
     n_logs = 0;
     clock_auto = 0;
     fake_now = 1000;
@@ -227,18 +232,14 @@ static void test_dead_later(void)
 {
     struct waiter w;
     pthread_t th;
-    u32 a0, t0;
     reset();
     clock_auto = 1;
     owned_by(0x72, 0x7200, "DrawPrimitives2", 1);
     memset(&w, 0, sizeof w);
     w.tid = 0x62; w.pid = 0x6200; w.what = "Blt";
-    a0 = alive_asks;
-    t0 = fake_now;
+    die_at = fake_now + 30;                     /* the owner dies after 30 ms of the waiter's sleeps: by the */
+    die_pid = 0x7200;                           /* clock, as a thread that watches it can be late on a busy host */
     pthread_create(&th, NULL, waiter_main, &w);
-    while (alive_asks == a0) sched_yield();     /* its first look: alive */
-    while (fake_now - t0 < 30) sched_yield();   /* 30 ms of its sleeps later */
-    dead_pid[0] = 0x7200;                       /* the owner dies */
     pthread_join(th, NULL);
     CHECK(w.r == HL_DEAD, "died while waited for: taken over (%d)", w.r);
     CHECK(w.t.waited_ms >= 30 && w.t.waited_ms <= 30 + HL_ALIVE_MS + 2, "died while waited for: within %u ms (%u)",
