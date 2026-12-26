@@ -203,6 +203,10 @@ If yours is not there, or runs differently, please report it.
   Windows 98 games expect. The driver itself uses all of it.
 - **Two screens at a time**, also on a card with three sockets. A third
   one stays dark, and the GeForce tab says which.
+- **An HDMI screen can stay dark in a full-screen DOS box** when another
+  screen is connected too. It comes back with the desktop. Beside a DVI
+  screen it helps to make the HDMI screen the primary one, beside a VGA
+  screen it does not.
 - **No TV output**, and no sound over HDMI.
 - **A screen without EDID** (an old analog monitor, some switch boxes
   and adapters) gets at most 1024x768 at 60 Hz. On a DVI socket a

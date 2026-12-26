@@ -233,11 +233,26 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 
 ## Display
 
-- **To verify: the third port with two real screens, and on the other
-  cards.** Steps S5 and S6 of `docs/plans/third-connector.md`. It is
-  settled when each pair of the 9800 GT's sockets shows the desktop on
-  both screens, and the GTS 250 and the 8800 GT pass the gates and
-  `make hw-test` with the three-port core.
+- **To verify: the three-port core on the other cards.** Step S5 of
+  `docs/plans/third-connector.md`. It is settled when the GTS 250 and
+  the 8800 GT pass the gates and `make hw-test` with it.
+- **The capture device on HDMI stays dark in a full-screen DOS box**
+  when a second screen is on, though its SOR is on head 0 after the
+  VBIOS's mode set (the 9800 GT in the VM, 2026-12-26):
+
+  | Screens, the first the primary | Head 0 | HDMI's SOR (0x610b78) | HDMI |
+  | --- | --- | --- | --- |
+  | DVI, HDMI | 800x525 | `00002101` | dark |
+  | HDMI, DVI | 800x525 | `00000101` | picture |
+  | VGA, HDMI | 900x449 (720x400 at 70 Hz) | `00003101` | dark |
+  | HDMI, VGA | 900x449 | `00000101` | dark |
+
+  Bits 12 and 13 are the sync polarities, and the VBIOS sets them for
+  one output only: the other keeps the desktop's. So the device may
+  refuse the mixed pair of the first row and the 70 Hz of the last two.
+  Neither is proven. It is settled when the second output leaves for the
+  VBIOS with polarities the device takes and shows the DOS box beside a
+  DVI screen, or when that turns out not to be the cause.
 - **The PDISPLAY reset is not on the recovery ladder.** The reset,
   followed by the VBIOS's display scripts (34 writes, all inside
   PDISPLAY, no memory or clock init), brings the picture back from a
