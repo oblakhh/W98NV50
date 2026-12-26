@@ -813,9 +813,11 @@ struct nv50_port {
     u32 dac_or;                     /* the ANALOG entry's OR mask (the DAC the load detect tests) */
     u32 tmds_or, tmds_link;         /* the TMDS entry's OR mask and its links (1 A, 2 B, 3 both) */
     u32 socket;                     /* NV50_SOCKET_* (nv50_native_sockets) */
+    u32 hpd;                        /* the HDMI socket's hotplug function in the GPIO table, 0 none or another socket */
     /* the rescan's rule for a screen found with an EDID (core/disp/design.md 14) */
     u32 ddc_silent;                 /* rescans in a row in which its DDC lines answered nothing */
     u32 edid_misses;                /* rescans in a row in which its EDID did not read */
+    nv_bool assumed;                /* an analog screen only because the VBIOS drives the DAC: not load-tested */
     nv_bool pulled;                 /* taken away by that rule: a head still on the DAC is no screen */
 };
 #define NV50_NATIVE_DDC_GONE    2u  /* rescans in a row without an answer that take an EDID screen away */

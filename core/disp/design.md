@@ -246,7 +246,8 @@ for a view-only UPDATE; the core refuses any `mode_set_in.flags`.
   per port (3 tries); nouveau's DAC load detect (the BIT A test value) on
   the port's DAC when no head drives it. A port's screen is digital or
   analog by the EDID's input byte, analog by the load detect without an
-  EDID, else none. Only reads, the I2C bit-bang and the ~10 ms load test:
+  EDID, digital by the HDMI socket's hotplug pin (section 14), else none.
+  Only reads, the I2C bit-bang and the ~10 ms load test:
   the VBIOS's picture stays. A failure is kept (state FAILED) and
   `NV50_COREF_NATIVE_DISP` stays clear, so nv50.drv keeps the VBE path.
 - **Policy functions** (pure, unit-tested): `nv50_native_primary` (the
@@ -499,9 +500,25 @@ drives the DAC of a port `pulled` marks, the driven DAC does not make
 mode set). `pulled` clears when an EDID reads or the DAC is idle again
 (the load test decides then). A screen found by the load test alone has
 no EDID to lose: on a driven DAC it stays listed (the accepted limit).
-The connector's hotplug pin cannot tell either: on a DVI-I connector it
-follows the DVI-I-to-VGA adapter, not the screen behind it
-(`docs/hw/display.md` "Outputs and connectors").
+A DVI-I connector's hotplug pin cannot tell either: it follows the
+DVI-I-to-VGA adapter, not the screen behind it (`docs/hw/display.md`
+"Outputs and connectors").
+
+**The HDMI socket's hotplug pin** (`hpd_plugged`) does tell, since only a
+digital screen fits there. The port named the HDMI socket takes the pin
+from the connector table's HDMI entry (`hdmi_hpd`):
+
+- Plugged and no EDID: a digital screen without EDID. It gets the desktop
+  mode's own timing within the no-EDID cap of 1024x768 at 60 Hz. As the
+  primary it keeps that until the next start, since the rescan does not
+  look at the primary's port.
+- A screen found with an EDID stays listed while the pin says plugged,
+  also when its DDC lines go silent.
+
+The VBIOS drives the VGA socket's DAC when it finds no screen at all, and
+a driven DAC counts as an analog screen (`assumed`). With that and an
+HDMI screen without EDID both are guesses, so both get the picture, also
+with the second screen switched off (`both_guessed`).
 
 **Against nouveau** (`nouveau_connector.c` `nouveau_connector_detect`,
 `nouveau_connector_ddc_detect`, rule 5). nouveau asks the address probe

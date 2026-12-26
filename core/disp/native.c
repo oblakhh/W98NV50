@@ -441,15 +441,24 @@ static nv_bool ddc_answers(struct nv50_core *c, struct nv50_native *n, const str
     return nv50_i2c_probe(&bus, 0x50);
 }
 
+/* Does the HDMI socket's hotplug pin say "plugged"? Only that socket's
+ * tells: a DVI-I connector's follows an empty VGA adapter as well
+ * (docs/hw/display.md "Outputs and connectors"). */
+static nv_bool hpd_plugged(struct nv50_core *c, const struct nv50_native *n, const struct nv50_port *p)
+{
+    return p->hpd && nv50_gpio_get(c, &n->bios, (u8)p->hpd, 0xff) == 1 ? NV_TRUE : NV_FALSE;
+}
+
 /* A rescan of a port whose screen was found with an EDID, and the EDID
  * did not read this time (core/disp/design.md 14): the screen stays as it
- * was while the DDC lines answer (a read that failed) and after one
+ * was while the DDC lines answer (a read that failed) or the HDMI
+ * socket's hotplug pin says it is plugged in, and after one
  * rescan in which they do not; the second such rescan in a row takes it
  * away, also from a DAC a head drives, which the load test cannot look at.
  * Its caps are already cleared (probe_edid). */
 static void edid_lost(struct nv50_core *c, struct nv50_native *n, struct nv50_port *p, const struct nv50_port *was)
 {
-    nv_bool answers = ddc_answers(c, n, p);
+    nv_bool answers = ddc_answers(c, n, p) || hpd_plugged(c, n, p) ? NV_TRUE : NV_FALSE;
     u32 silent = answers ? 0u : was->ddc_silent + 1u, misses = was->edid_misses + 1u;
     if (silent < NV50_NATIVE_DDC_GONE) {
         *p = *was;
@@ -459,7 +468,7 @@ static void edid_lost(struct nv50_core *c, struct nv50_native *n, struct nv50_po
             os_info("native: rescan: port %u: no answer on the DDC lines (%u of %u in a row): \"%s\" stays listed", p->id,
                     silent, NV50_NATIVE_DDC_GONE, p->name);
         else if (misses == 1)
-            os_info("native: rescan: port %u: the DDC lines answer, the EDID did not read: \"%s\" stays listed", p->id,
+            os_info("native: rescan: port %u: still plugged in, the EDID did not read: \"%s\" stays listed", p->id,
                     p->name);
         return;
     }
@@ -494,8 +503,10 @@ static void port_detect(struct nv50_core *c, struct nv50_native *n, struct nv50_
      * not "a screen without EDID": the next mode set turns that head off */
     if (p->pulled && !p->caps.valid && driven) driven = NV_FALSE;
     else p->pulled = NV_FALSE;
+    p->assumed = driven && !p->caps.valid ? NV_TRUE : NV_FALSE;
     if (p->caps.valid) p->screen = p->caps.digital ? NV50_SCREEN_DIGITAL : NV50_SCREEN_ANALOG;
     else if (load_seen(p->load) || driven) p->screen = NV50_SCREEN_ANALOG;
+    else if (hpd_plugged(c, n, p)) p->screen = NV50_SCREEN_DIGITAL;     /* it does not say what it is: the no-EDID cap */
     else p->screen = NV50_SCREEN_NONE;
     /* the entry the signal needs */
     if (p->screen == NV50_SCREEN_DIGITAL && p->tmds_outp == ~0u) {
@@ -550,6 +561,20 @@ void nv50_native_sockets(const struct nv50_bios *b, struct nv50_port *ports)
         used[kind]++;
     }
     for (i = 0; i < NV50_NATIVE_PORTS; i++) if (used[ports[i].socket] > 1) ports[i].socket = NV50_SOCKET_UNKNOWN;
+}
+
+/* The hotplug function of the port that is the HDMI socket: the connector
+ * table's HDMI entry names it (one such entry, or no port is that socket) */
+static void hdmi_hpd(const struct nv50_bios *b, struct nv50_port *ports)
+{
+    struct nv50_conn_entry e;
+    u8 ver = 0, hdr = 0, cnt = 0, len = 0, f = NV50_DCB_GPIO_UNUSED;
+    u32 i;
+    if (!nv50_conn_table(b, &ver, &hdr, &cnt, &len)) return;
+    for (i = 0; i < cnt; i++)
+        if (nv50_conn_parse(b, (u8)i, &ver, &len, &e) && socket_of_type(e.type) == NV50_SOCKET_HDMI) f = nv50_conn_hpd_func(e.hpd);
+    for (i = 0; i < NV50_NATIVE_PORTS; i++)
+        ports[i].hpd = ports[i].socket == NV50_SOCKET_HDMI && f != NV50_DCB_GPIO_UNUSED ? f : 0u;
 }
 
 static const char *socket_name(u32 s)
@@ -654,6 +679,7 @@ int nv50_native_probe(struct nv50_core *c)
     for (i = 0; i < NV50_NATIVE_PORTS; i++)
         if (n->port[i].socket != NV50_SOCKET_UNKNOWN)
             os_info("native: port %u is the %s socket", n->port[i].id, socket_name(n->port[i].socket));
+    hdmi_hpd(&n->bios, n->port);
     n->blind_port = takeover_port(c, n);
     /* what is on each port */
     n->screens = 0;
@@ -663,7 +689,8 @@ int nv50_native_probe(struct nv50_core *c)
         port_detect(c, n, p, NULL);
         if (p->screen != NV50_SCREEN_NONE) n->screens++;
         os_info("native: port %u (dcb DAC %d, TMDS %d): %s screen \"%s\"%s", p->id, (int)p->dac_outp, (int)p->tmds_outp,
-                screen_name(p->screen), p->name, p->caps.valid ? "" : load_seen(p->load) ? " (load detect)" : "");
+                screen_name(p->screen), p->name, p->caps.valid ? "" : load_seen(p->load) ? " (load detect)" :
+                p->screen == NV50_SCREEN_DIGITAL ? " (hotplug pin)" : "");
     }
     n->blind = n->screens == 0 ? NV_TRUE : NV_FALSE;
     if (n->blind)
@@ -743,7 +770,8 @@ int nv50_native_rescan(struct nv50_core *c, struct nv50_disp_rescan_out *out)
         if (same_screen(old, p)) continue;
         changed++;
         os_info("native: rescan: port %u: %s screen \"%s\" -> %s screen \"%s\"%s", p->id, screen_name(old->screen), old->name,
-                screen_name(p->screen), p->name, p->caps.valid ? "" : load_seen(p->load) ? " (load detect)" : "");
+                screen_name(p->screen), p->name, p->caps.valid ? "" : load_seen(p->load) ? " (load detect)" :
+                p->screen == NV50_SCREEN_DIGITAL ? " (hotplug pin)" : "");
         if (p->caps.valid && p->caps.preferred_valid)
             os_info("native: rescan: port %u: preferred %ux%u @ %u kHz (total %ux%u, %u Hz)", p->id, p->caps.dtd[0].hdisplay,
                     p->caps.dtd[0].vdisplay, p->caps.dtd[0].clock, p->caps.dtd[0].htotal, p->caps.dtd[0].vtotal,
@@ -1413,6 +1441,16 @@ static u32 port_scale(const struct nv50_port *p, nv_bool blind, u32 scale, u32 w
     return scale;
 }
 
+/* Two screens the probe only guesses at: an analog one because the VBIOS
+ * drives its DAC (it does that too when it finds no screen at all), and
+ * one on the HDMI socket that sends no EDID. Which of them is really there
+ * nothing tells, so both get the picture, whatever the setting says. */
+static nv_bool both_guessed(const struct nv50_port *a, const struct nv50_port *b)
+{
+    if (a->caps.valid || b->caps.valid) return NV_FALSE;
+    return (a->assumed && b->screen == NV50_SCREEN_DIGITAL) || (b->assumed && a->screen == NV50_SCREEN_DIGITAL) ? NV_TRUE : NV_FALSE;
+}
+
 static void why_log(char *buf, u32 len, u32 why)
 {
     static const struct { u32 bit; const char *name; } names[] = {
@@ -1498,7 +1536,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     os_memset(cfg, 0, sizeof cfg);
     second = nv50_native_second(n->port, prim);
     sp = second == NV50_NATIVE_NOPORT ? NULL : &n->port[second];
-    if (!in->secondary) sec_why = NV50_SEC_OFF;
+    if (!in->secondary && !(sp && both_guessed(p, sp))) sec_why = NV50_SEC_OFF;
     else if (!sp) sec_why = NV50_SEC_NOSCREEN;     /* (a blind primary is no screen either) */
     else {
         shz = nv50_native_pick_hz(sp, NV_FALSE, m.width, m.height, NV50_REFRESH_OPTIMAL);

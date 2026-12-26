@@ -2026,7 +2026,7 @@ static void test_rescan(void)
     CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.stale, 0); CHECK_EQ(rs.screens, 2);
     CHECK_EQ(n->port[1].screen, NV50_SCREEN_ANALOG); CHECK(n->port[1].caps.valid);
     CHECK_EQ(n->port[1].ddc_silent, 0); CHECK_EQ(n->port[1].edid_misses, 3);
-    CHECK_EQ(fake_log_count("port 2: the DDC lines answer, the EDID did not read"), 1);
+    CHECK_EQ(fake_log_count("port 2: still plugged in, the EDID did not read"), 1);
     nv50_native_hooks.ddc_ack[1] = 0;
     CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);    /* silent once */
     CHECK_EQ(rs.changed, 0); CHECK_EQ(n->port[1].ddc_silent, 1);
@@ -2452,6 +2452,7 @@ static void board_arm(const struct board *b, const struct nv50_native *n, u32 h,
     }
     for (i = 0; i < 2 && (dig || blind); i++) if (b->sor_or[p] & (1u << i)) fake_set_reg(0x610b74 + i * 8, 0x100u | 1u << h);
     for (i = 0; i < 3 && (!dig || blind); i++) if (b->dac_or[p] & (1u << i)) fake_set_reg(0x610b5c + i * 8, 1u << h);
+    dig = dig && n->port[p].caps.valid;         /* without EDID: the desktop mode's timing */
     fake_set_reg(0x610ad4 + k, (dig ? 148500 : 65000) | (2u << 22));
     fake_set_reg(0x610afc + k, dig ? 0x04650898 : (806u << 16 | 1344));
 }
@@ -2575,6 +2576,85 @@ static void test_board(const struct board *b)
     if (fails != before) fprintf(stderr, "test_native: ... on the %s\n", b->name);
 }
 
+/* A screen on the HDMI socket that sends no EDID: the socket's hotplug pin
+ * says it is there (the 9800 GT's: function 0x08, GPIO line 1, whose level
+ * is bit 6 of 0xe104). A DVI-I socket's pin says nothing. */
+static void test_hdmi_pin(void)
+{
+    const struct board *b = &boards[0];
+    struct nv50_mode_set_in in;
+    struct nv50_mode_set_out out;
+    struct nv50_disp_rescan_out rs;
+    struct nv50_native *n;
+    struct nv50_disp_timing t;
+    u32 why, i;
+
+    /* both pins read "plugged" after the probe found nothing: a rescan
+     * finds the HDMI socket's screen, not one on the DVI-I socket */
+    n = board_up(b, 2, NV_FALSE, NO, NO);
+    CHECK_EQ(n->port[0].hpd, 0); CHECK_EQ(n->port[1].hpd, 0); CHECK_EQ(n->port[2].hpd, 0x08);
+    CHECK_EQ(n->screens, 1); CHECK_EQ(n->port[2].screen, NV50_SCREEN_NONE);
+    fake_set_reg(0xe104, 0x00000044);
+    fake_log_clear();
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 1); CHECK_EQ(rs.screens, 2);
+    CHECK_EQ(fake_log_count("(hotplug pin)"), 1);
+    CHECK_EQ(n->port[0].screen, NV50_SCREEN_NONE);
+    CHECK_EQ(n->port[2].screen, NV50_SCREEN_DIGITAL); CHECK(!n->port[2].caps.valid);
+    CHECK_EQ(nv50_native_port_timing(&n->port[2], NV_FALSE, 1024, 768, 60, &t, &why), 0);
+    CHECK_EQ(t.clock, 65000);
+    CHECK_EQ(nv50_native_port_timing(&n->port[2], NV_FALSE, 1280, 1024, 60, &t, &why), -1);
+    /* it comes up as the second screen on its SOR */
+    memset(&in, 0, sizeof in);
+    in.id = 8; in.primary = 1; in.secondary = 1;
+    board_arm(b, n, 0, 1, NV_FALSE);
+    board_arm(b, n, 1, 2, NV_FALSE);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 2); CHECK_EQ(out.secondary, 3);
+    CHECK_EQ(n->head[1].outps, 1u << 3); CHECK_EQ(n->head[1].t.clock, 65000);
+    /* its EDID reads later, stops reading while plugged, then it is pulled */
+    nv50_native_hooks.edid[2] = edid_ms2130; nv50_native_hooks.edid_len[2] = 256;
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 1); CHECK(n->port[2].caps.valid);
+    nv50_native_hooks.edid[2] = NULL; nv50_native_hooks.edid_len[2] = 0;
+    for (i = 0; i < 4; i++) {
+        CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+        CHECK_EQ(rs.changed, 0); CHECK(n->port[2].caps.valid);
+    }
+    fake_set_reg(0xe104, 0);
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK); CHECK_EQ(rs.changed, 0);
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK); CHECK_EQ(rs.changed, 1);
+    CHECK_EQ(n->port[2].screen, NV50_SCREEN_NONE); CHECK_EQ(rs.screens, 1);
+    nv50_core_close(&core);
+    /* the VGA socket's DAC driven by the VBIOS and the HDMI pin, no EDID on
+     * either: both guessed, both get the picture with the setting off; with
+     * an EDID on one of them the setting decides */
+    n = board_up(b, 0, NV_FALSE, NO, 2);
+    CHECK_EQ(n->port[1].screen, NV50_SCREEN_ANALOG); CHECK(n->port[1].assumed);
+    fake_set_reg(0xe104, 0x00000040);
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.screens, 2); CHECK_EQ(n->port[2].screen, NV50_SCREEN_DIGITAL);
+    in.id = 8; in.secondary = 0;
+    board_arm(b, n, 0, 1, NV_FALSE);
+    board_arm(b, n, 1, 2, NV_FALSE);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 2); CHECK_EQ(out.secondary, 3); CHECK_EQ(out.sec_why, NV50_SEC_UP);
+    nv50_native_hooks.edid[2] = edid_ms2130; nv50_native_hooks.edid_len[2] = 256;
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    board_arm(b, n, 0, 1, NV_FALSE);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.secondary, 0); CHECK_EQ(out.sec_why, NV50_SEC_OFF);
+    nv50_core_close(&core);
+    /* the boards without an HDMI socket look at no pin */
+    for (i = 1; i < 5; i++) {
+        n = board_up(&boards[i], 1, NV_FALSE, NO, NO);
+        CHECK_EQ(n->port[0].hpd | n->port[1].hpd | n->port[2].hpd, 0);
+        nv50_core_close(&core);
+    }
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+    memset(&nv50_native_hooks, 0, sizeof nv50_native_hooks);
+}
+
 /* the ports' numbers as DISP_IDENTIFY draws them: three pictures */
 static void test_ident_digits(void)
 {
@@ -2605,7 +2685,7 @@ int main(void)
         f = fopen(path, "rb");
         if (f) { fclose(f); test_native_rom(); test_blind(); test_rescan(); test_dos_prepare(); test_ladder(); test_safe_set();
                  test_board(&boards[0]); test_board(&boards[1]); test_board(&boards[2]);
-                 test_board(&boards[3]); test_board(&boards[4]); }
+                 test_board(&boards[3]); test_board(&boards[4]); test_hdmi_pin(); }
         else fprintf(stderr, "test_native: no ROM image (NV50_TEST_ROM or $VM_DIR/gts250.rom): native sequence skipped\n");
     }
     if (fails) { fprintf(stderr, "test_native: %d failure(s)\n", fails); return 1; }

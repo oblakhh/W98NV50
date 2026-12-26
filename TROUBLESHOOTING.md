@@ -204,8 +204,9 @@ If yours is not there, or runs differently, please report it.
 - **Two screens at a time**, also on a card with three sockets. A third
   one stays dark, and the GeForce tab says which.
 - **No TV output**, and no sound over HDMI.
-- **A screen without EDID** (an old analog monitor, some switch boxes)
-  gets at most 1024x768 at 60 Hz. A digital screen's refresh list
+- **A screen without EDID** (an old analog monitor, some switch boxes
+  and adapters) gets at most 1024x768 at 60 Hz. On a DVI socket a
+  digital one is not found when another screen is. A digital screen's refresh list
   shows only "Optimal" and "Adapter default", since it runs at its own
   timing.
 - **The VESA fallback** has no flat-panel scaling choice and no gamma.

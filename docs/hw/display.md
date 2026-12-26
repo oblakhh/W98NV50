@@ -200,6 +200,9 @@ DTD = DMT 1920x1200@60 exactly (193.25 MHz, total 2592x1245, sync -+,
 On a DVI-I port through a DVI-to-HDMI cable. A convenience, not a
 reference sink:
 
+- **It can stop answering on the DDC lines** with its stream open and the
+  hotplug pin on "plugged". It still shows the picture it is sent.
+  Pulling its USB plug brings the EDID back (2026-12-26).
 - **It presents an EDID only while its video stream is open.** With the
   dongle idle nouveau saw both DVI-I connectors disconnected and no
   EDID. With a reader on its video device, DVI-I-1 connected with a

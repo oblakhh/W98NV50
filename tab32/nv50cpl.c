@@ -465,7 +465,8 @@ static void show(HWND h, struct page *p)
     enable(h, IDC_SEC_ON, disp);
     enable(h, IDC_SEC_OFF, disp);
     for (i = 0; i < p->nports; i++) {
-        BOOL dig = disp && po->port[i].screen == NV50_SCREEN_DIGITAL;       /* analog screens never scale */
+        /* analog screens never scale, nor one without EDID (it gets the mode's own timing) */
+        BOOL dig = disp && po->port[i].screen == NV50_SCREEN_DIGITAL && po->port[i].edid;
         enable(h, scale_lbls[i], dig);
         enable(h, scale_ids[i], dig);
     }
