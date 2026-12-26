@@ -176,7 +176,8 @@ workflows and the checklists. These rules hold for every session:
    `main`, after the tests on the cards and a round of games. The
    version on `devel` is always the next one, and its section in the notes
    has no date: the build puts the day of the merge into the kit. After
-   the release a pull request to `devel` starts the next version.
+   the release a pull request to `devel` starts the next version, with
+   `tools/setversion.py`, never by hand.
 9. **An urgent fix** of the released driver is the one exception:
    `hotfix/<topic>` from `main`, with the next patch number, by pull
    request to `main`, then `main` back into `devel` by pull request at
