@@ -240,7 +240,7 @@ default. The kit's `.REG` files and `tools/vm/nvreg.sh` set them.
 | `DosFlip` | the same | 1 (default): a DOS program's display start written as one (section 11); 0 the VBIOS's three writes |
 | `DosRetrace` | the same | 1 (default): the retrace bit lasts 15 lines in such a program; 0 as the VBIOS set it. Needs `DosFlip` |
 | `LfbWC` | at load | 1 (default): write-combining for the VBE modes' linear framebuffer (section 12); 0 uncached |
-| `ShadowLfb` | `Init_Complete` and every MODE_SET | 1: a DOS program's linear framebuffer is kept in ordinary memory (section 11, "The shadow framebuffer"). 0 (default): none of it runs. Needs `MiniVDD` and `DosFlip` |
+| `ShadowLfb` | `Init_Complete` and every MODE_SET | 1 (default): a DOS program's linear framebuffer is kept in ordinary memory (section 11, "The shadow framebuffer"); 0 none of it runs. Needs `MiniVDD` and `DosFlip` |
 | `ShadowLfbKB` | the first time `ShadowLfb` is 1 (a restart applies a change) | how much memory it may use, default 8192. The rest of the framebuffer stays direct |
 | `ShadowLfbTest` | with `ShadowLfb` | test hook: that many clean pages of the picture on show are compared with the card after every flip and tick (about 0.7 ms a page) |
 | `DispFallback` | every MODE_SET | the mode set's give-up B (`core/disp/design.md` section 16): 0 (default) re-init and LEAVE, 1 FULL, 2 LEAVE as it is |
@@ -463,12 +463,12 @@ program the pacing was seen in does not call it, a hook of the interrupt
 does not reach the protected-mode interface's copy, and a wait for the
 display inside ring 0 would hold up the game's timer interrupts.
 
-**The shadow framebuffer** (`shadow.c`, `ShadowLfb`, off by default).
+**The shadow framebuffer** (`shadow.c`, `ShadowLfb`, on by default).
 While a DOS program is full screen in a VBE mode with the linear
 framebuffer, the page-table entries of the window it draws into point at
 ordinary memory, so its reads and writes run at memory speed. The driver
 copies what changed to the card. `core/shadowfb.c` keeps the books, and
-`docs/plans/shadowfb-plan.md` has the reasons.
+`docs/history/plans/shadowfb-plan.md` has the reasons.
 
 - **Start**: the first time the switch is 1, the window's page tables are
   mapped, all 4096 entries checked, INT 10h hooked in VMM's V86 chain and

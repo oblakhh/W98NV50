@@ -1,6 +1,6 @@
 # Plan: 8-bit paletted textures
 
-Roadmap item 4. A game keeps a texture as 8-bit indices and a palette
+A game keeps a texture as 8-bit indices and a palette
 of 256 colours. The G92 samples no indexed format, so the driver keeps
 the indices and gives the card a converted copy. It makes the copy again
 when the indices or the palette change, and only for textures that a

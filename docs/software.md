@@ -1392,7 +1392,7 @@ linear framebuffer.
   card in rows. Else it draws straight into the framebuffer, and draws a
   mirror by reading the picture back from the card. So **a small mirror
   is the slow case**, not a large one.
-- **The shadow framebuffer** (`SHADOW1.REG`, off by default) takes that
+- **The shadow framebuffer** (on by default, `SHADOW0.REG` turns it off) takes that
   away. Flips a second and the share of the time the game's own code
   runs, 800x600, standing still, two runs each (the 9800 GT in the VM,
   2026-12-27, `tools/dos/mirrormap`):
@@ -1419,14 +1419,25 @@ linear framebuffer.
   bytes as one (`DosFlip`), which ended the frames shown from a half
   written start. It makes the linear framebuffer write-combining
   (`LfbWC`), which lifts the frames shown one frame after the one
-  before from 65 % to 82 %, and the columns stay the limit. It makes
-  the retrace bit longer in the card (`DosRetrace`), because a trap of
+  before from 65 % to 82 %, and it draws into ordinary memory
+  (`ShadowLfb`), which makes that 97 %. It makes the retrace bit longer in the card (`DosRetrace`), because a trap of
   port 3DAh cost the game its sound's timing.
 - **"Wobbly" pacing** is not the driver holding the game up: every
   120 Hz tick arrives on time, a wait for the retrace misses the pulse
   about once in 500 frames under Windows, and the raster's 59.8 Hz walks
   against the game's 120 Hz clock. Plain DOS is not compared
   ([open-points.md](open-points.md)).
+
+### Blood and Shadow Warrior in a full-screen DOS box
+
+The shareware versions (Blood 1.11, Shadow Warrior 1.2), both on the
+Build engine like Duke Nukem 3D, run at 800x600 on the test PC with the
+shadow framebuffer on and no defects seen (a GTS 250, 2026-12-27). They
+set VBE mode 103h with the linear framebuffer and flip through a ring of
+seven pages by the protected-mode interface. 97 to 99 % of their frames
+come one frame after the one before, and the longest copy takes 0.25 ms.
+**Needs**: a full-screen DOS box, and the fixed DPMI memory size of Duke
+Nukem 3D.
 
 ### Doom and Doom II in a full-screen DOS box
 

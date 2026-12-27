@@ -219,11 +219,7 @@ If yours is not there, or runs differently, please report it.
   its top-left part until Windows restarts.
 - **Full-screen DOS boxes belong to the card's BIOS.** On the tested
   digital screens it shows every DOS mode in a 640x480 picture at 60
-  Hz, and an 800x600 game is scaled down into it. Pixels a game writes
-  down a column, like Duke Nukem 3D's walls, cost one trip to the card
-  each, so very busy scenes can drop to 30 frames a second for a
-  moment. The shadow framebuffer avoids that. It is off by default, see
-  `SETTINGS.md`.
+  Hz, and an 800x600 game is scaled down into it.
 - **The primary screen is the one Windows started on.** A screen you
   plug in later becomes the second screen.
 - **Gamma ramps**: a game's ramp ends with the game. A ramp set by a

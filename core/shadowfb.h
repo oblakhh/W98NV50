@@ -3,7 +3,7 @@
  * shadowfb.h - the bookkeeping of the shadow framebuffer: which pages of
  * the VBE modes' linear framebuffer (the window) point at ordinary memory
  * while a DOS program is full screen, and when each is copied to the card
- * (docs/plans/shadowfb-plan.md sections 3 to 8 and 11).
+ * (docs/history/plans/shadowfb-plan.md sections 3 to 8 and 11).
  *
  * A page is direct (its page-table entry holds the window's frame, as VMM
  * made it) or shadowed (it holds a pool page's frame). Everything that

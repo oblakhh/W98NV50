@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * shadow.c - the shadow framebuffer's Windows side (ShadowLfb, default 0;
- * docs/plans/shadowfb-plan.md): while a DOS program is full screen in a
+ * shadow.c - the shadow framebuffer's Windows side (ShadowLfb, default 1;
+ * docs/history/plans/shadowfb-plan.md): while a DOS program is full screen in a
  * VBE mode with the linear framebuffer, the page-table entries of the
  * window it draws into point at ordinary memory. Which pages, and when
  * each is copied to the card, is core/shadowfb.c's business. Here are the
@@ -17,7 +17,7 @@
  *  - a time-out once a frame: pages the program has begun to use are
  *    taken, and what it drew into the page on show is copied.
  *
- * All of it is needed only with the DWORD ShadowLfb 1 in the settings key.
+ * The DWORD ShadowLfb 0 in the settings key turns all of it off.
  * With 0 no page table is mapped, no function and no interrupt is hooked
  * and no time-out runs. core/shadowfb.c allows no call inside another:
  * sh_busy, which the time-out respects, sees to that.
@@ -550,17 +550,20 @@ static nv_bool start(struct nv50_core *c)
     return NV_TRUE;
 }
 
+static nv_bool sh_needs_logged;     /* said once: this is read at every MODE_SET */
+
 /* minivdd.c: with the other switches, task time. need: MiniVDD and DosFlip
  * are on and the card is open. NV_TRUE: the functions 39 and 43 are wanted. */
 nv_bool vxd_shadow_switches(struct vxd_state *v, nv_bool need)
 {
-    u32 on = 0, kb = 8192, test = 0;
-    if (vxd_reg_number("ShadowLfb", &on)) on = 0;
+    u32 on = 1, kb = 8192, test = 0;
+    if (vxd_reg_number("ShadowLfb", &on)) on = 1;       /* absent: on */
     if (!on && !sh_ready) return NV_FALSE;
     if (vxd_reg_number("ShadowLfbKB", &kb)) kb = 8192;
     if (vxd_reg_number("ShadowLfbTest", &test)) test = 0;
     if (on && !need) {
-        os_warn("shadow: ShadowLfb %u needs MiniVDD 1 and DosFlip 1: off", on);
+        if (sh_ready || !sh_needs_logged) os_info("shadow: ShadowLfb %u needs MiniVDD 1 and DosFlip 1: off", on);
+        sh_needs_logged = NV_TRUE;
         on = 0;
     }
     if (on && !sh_ready && !sh_failed) {

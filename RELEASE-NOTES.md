@@ -20,10 +20,10 @@ To update from 0.13.0, follow `INSTALL.md` section 7.
   HDMI socket it gets a picture too, at most 1024x768 at 60 Hz.
 - **No more black bands** in the intro of the Driver demo with V-sync
   off. Other Direct3D games that draw that way gain too.
-- **The shadow framebuffer for VESA DOS games** (experimental, off by
-  default). Duke Nukem 3D at 800x600 keeps its 60 frames a second in
-  front of a mirror, where it fell to about 21. Run `SHADOW1.REG` from
-  the kit and restart to try it, `SHADOW0.REG` to turn it off again.
+- **Faster VESA DOS games**: they draw into ordinary memory now, the
+  shadow framebuffer. Duke Nukem 3D at 800x600 keeps its 60 frames a
+  second in front of a mirror, where it fell to about 21. If a game
+  shows a wrong picture, run `SHADOW0.REG` from the kit and restart.
   `SETTINGS.md` says what it does.
 
 ## W98NV50 0.13.0 (2026-12-25)

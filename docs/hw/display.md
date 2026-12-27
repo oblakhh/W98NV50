@@ -1393,9 +1393,10 @@ nothing is trapped for it):
   frame after the one before and 1147 two (test PC, 2026-11-19). With PAT
   write-combining 82 % of its frames in one frame and 14 % in two,
   against 65 % and 28 % uncached (test PC, the build of
-  2026-11-19). The columns stay the limit: what would make them fast is
-  ordinary memory under the program's framebuffer with a copy to the
-  card at each flip (the shadow framebuffer, `docs/plans/shadowfb-plan.md`).
+  2026-11-19). Columns are fast only in ordinary memory, which is what
+  the shadow framebuffer gives a program (`vxd/design.md` section 11):
+  a page in columns takes 0.86 ms instead of 18 to 22 in the VM, and Duke
+  Nukem 3D has 97 % of its frames in one (test PC, 2026-12-27).
 
 #### The driver does not hold a DOS program up
 

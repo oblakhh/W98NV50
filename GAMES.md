@@ -90,16 +90,18 @@ OpenGL 1.4 tech demos             | ?    | OpenGL 1.4  | 0.10.0 | works
 
 ### DOS games
 
-Game              | Year | 3D stack | Tested | Result
------------------ | ---- | -------- | ------ | ------
-Comanche 3        | 1997 | DOS VESA | 0.14.0 | works
-Doom              | 1993 | DOS VGA  | 0.13.0 | works
-Doom II           | 1994 | DOS VGA  | 0.13.0 | works
-Duke Nukem 3D     | 1996 | DOS VESA | 0.14.0 | works, see below
-Epic Pinball      | 1993 | DOS VGA  | 0.14.0 | works
-F-22 Lightning II | 1996 | DOS VESA | 0.14.0 | works
-Hexen             | 1995 | DOS VGA  | 0.13.0 | works
-Wolfenstein 3D    | 1992 | DOS VGA  | 0.10.0 | works
+Game                       | Year | 3D stack | Tested | Result
+-------------------------- | ---- | -------- | ------ | ------
+Blood (shareware)          | 1997 | DOS VESA | 0.14.0 | works
+Comanche 3                 | 1997 | DOS VESA | 0.14.0 | works
+Doom                       | 1993 | DOS VGA  | 0.13.0 | works
+Doom II                    | 1994 | DOS VGA  | 0.13.0 | works
+Duke Nukem 3D              | 1996 | DOS VESA | 0.14.0 | works, see below
+Epic Pinball               | 1993 | DOS VGA  | 0.14.0 | works
+F-22 Lightning II          | 1996 | DOS VESA | 0.14.0 | works
+Hexen                      | 1995 | DOS VGA  | 0.13.0 | works
+Shadow Warrior (shareware) | 1997 | DOS VESA | 0.14.0 | works
+Wolfenstein 3D             | 1992 | DOS VGA  | 0.10.0 | works
 
 ## Notes
 
@@ -109,11 +111,9 @@ Wolfenstein 3D    | 1992 | DOS VGA  | 0.10.0 | works
 - **DirectX 8.1 SDK samples**: VolumeTexture and RTPatch need features
   the driver does not offer and switch to Microsoft's reference
   renderer.
-- **Duke Nukem 3D** slows down in front of small and distant mirrors.
-  The shadow framebuffer cures that (`SHADOW1.REG`, see `SETTINGS.md`).
-  Do not leave a running game with the Windows key: it can freeze
-  after the return. Then press the Windows key again and close the DOS
-  box.
+- **Duke Nukem 3D**: do not leave a running game with the Windows key.
+  It can freeze after the return. Then press the Windows key again and
+  close the DOS box.
 - **Duke Nukem 3D**, and other DOS games with DOS/4GW: on a PC with a
   lot of memory they stop with "DOS/16M error: [6] not enough memory to
   load program". Right-click the game's program or shortcut, Properties,

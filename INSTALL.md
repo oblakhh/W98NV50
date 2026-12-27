@@ -170,8 +170,8 @@ All names are short (8.3).
   signal off. Restart after each (`SETTINGS.md` "The switch files").
 - `LFBWC0.REG`, `LFBWC1.REG`: the fast video memory for DOS programs in
   VESA linear-framebuffer modes off, and on again. Restart after each.
-- `SHADOW1.REG`, `SHADOW0.REG`: the shadow framebuffer for the same
-  modes, an experiment, on and off (`SETTINGS.md` "The switch files").
+- `SHADOW0.REG`, `SHADOW1.REG`: the shadow framebuffer for the same
+  modes off, and on again (`SETTINGS.md` "The switch files").
   Restart after each.
 - `REMOVE.REG`: after going back to the standard VGA driver, takes out
   the OpenGL entry, the GeForce tab's registration and the driver's

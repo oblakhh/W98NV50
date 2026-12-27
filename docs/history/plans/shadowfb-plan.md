@@ -1,9 +1,10 @@
 # The shadow framebuffer: ordinary memory under a DOS program's VBE framebuffer
 
-Written 2026-11-19. Steps S0 to S3 are done in the VM, and the text has
-their findings. The bookkeeping is `core/shadowfb.c`, the Windows side
-`vxd/shadow.c` (`vxd/design.md` section 11). On the test PC only Duke
-Nukem 3D has run with it (step S5). It is roadmap item 3 (`docs/roadmap.md`) and takes up the columns written into the VBE framebuffer, parked in
+Written 2026-11-19, carried out in December 2026. The shadow framebuffer
+is on by default since 2026-12-27. How it works today is in
+`vxd/design.md` section 11, what is left to test in
+`docs/open-points.md`. The bookkeeping is `core/shadowfb.c`, the Windows
+side `vxd/shadow.c`. The plan takes up the columns written into the VBE framebuffer, parked in
 `docs/history/plans/minivdd-plan.md` section 5d. The facts it rests on are in
 `docs/hw/display.md` "Release and DOS boxes", `docs/ddi/runtime.md`
 section 13 and `docs/software.md` "Duke Nukem 3D in a full-screen DOS box"; what this file adds is
@@ -72,8 +73,8 @@ answers it with three properties:
    a bank call, an allocation that fails) ends in sync-down, a loud log
    line and the direct mapping of today (section 11).
 
-It is off by default until section 13's tests have run (`ShadowLfb`,
-section 10).
+It is on by default (`ShadowLfb`, section 10), by the owner's decision
+of 2026-12-27, before the tests of S5 and S6 are complete.
 
 ## 3. The mechanism
 
@@ -608,8 +609,7 @@ system-arena mapping. Banked access is unchanged with the shadow off
 DWORDs under `HKLM\Software\W98NV50\nv50`, read with the others in
 `vxd_minivdd_switches` (at `Init_Complete` and every MODE_SET):
 
-- `ShadowLfb`: 0 (the default until the gates of section 14 have
-  passed) nothing of this plan runs; 1 on. Needs `MiniVDD` 1 and
+- `ShadowLfb`: 0 nothing of this plan runs; 1, the default, on. Needs `MiniVDD` 1 and
   `DosFlip` 1; with either 0 it is off and the log says why. Turning it
   off while a VM is armed: sync-down, disarm.
 - `ShadowLfbKB`: the pool's limit in KB, default 8192 (Duke Nukem 3D
@@ -791,7 +791,7 @@ on the same boot arrangement:
 | S4 | The owner's decisions (section 15), the kit (`SHADOW0.REG`, `SHADOW1.REG`, the new `VBEPACE`), docs | the points of section 15 answered |
 | S5 | In part: Duke Nukem 3D passes on the test PC (`docs/software.md`), without a switch to the desktop. The phases have not run there. The test PC, 13.4 steps 1 and 2 | phases pass; Duke Nukem 3D: the share of one-frame flips above today's 82 %, no wrong frame, Alt+Tab and return right, the owner finds nothing worse |
 | S6 | The test PC, 13.4 step 3 | each chosen game runs with the shadow as without, or better; findings in `docs/software.md` |
-| S7 | The default: `ShadowLfb` 1 | the owner's decision after S6 |
+| S7 | The default: `ShadowLfb` 1 | Done: the owner's decision, 2026-12-27, ahead of S5 and S6 |
 
 Findings go where the repository keeps them: hardware and timing into
 `docs/hw/display.md`, VMM and VDD behaviour into `docs/ddi/runtime.md`
@@ -853,11 +853,11 @@ Open after S0:
 - Which other DOS games (13.4), and the default after S6. The owner's.
 - Whether a DirectDraw program in the background comes back right after
   the zeroing (3.4), and whether 8 MB is the right limit. The owner
-  confirms both before the default changes (S7).
+  has not judged either yet.
 
 ## 16. Rollback
 
-`ShadowLfb` 0 (the default; `SHADOW0.REG`, or `tools/vm/nvreg.sh
+`ShadowLfb` 0 (`SHADOW0.REG`, or `tools/vm/nvreg.sh
 ShadowLfb 0`): at the next MODE_SET nothing of this plan runs, and
 without a restart of the VxD the hooks of section 8 stay installed and
 pass everything through. In the source: one call from `flip_commit` and

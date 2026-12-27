@@ -41,7 +41,7 @@ files and how you build and test them.
 | `clk.c` | the clocks as the VBIOS set them, read only (CLOCKS_GET) |
 | `msaa.c/.h` | the multisampling model: layouts, PTE kinds, the 3D engine's modes, the resolve |
 | `logring.c/.h` | the log ring the VxD keeps in locked memory |
-| `shadowfb.c/.h` | the shadow framebuffer's bookkeeping: which pages of a DOS program's linear framebuffer point at ordinary memory, and when each is copied to the card (`docs/plans/shadowfb-plan.md`). The driver does not call it yet |
+| `shadowfb.c/.h` | the shadow framebuffer's bookkeeping: which pages of a DOS program's linear framebuffer point at ordinary memory, and when each is copied to the card (`docs/history/plans/shadowfb-plan.md`). The driver does not call it yet |
 | `mode_vbe.c` | the api.h display calls on the VBE path (the VBIOS drives the display) and the dispatch to `disp/native.c` |
 | `tests/` | unit tests on a fake card and integration tests on the simgpu model (below) |
 | `LICENSE.nouveau` | the copyright and permission notices of the nouveau files the ports in core/ come from (`bar.c`, `bios/`, `clk.c`, `disp/`, `fifo.c`, `gr.c`, `instmem.c`, `intr.c`, `mmu.c`, `therm.c`), `NOUVEAU.TXT` in the kit |

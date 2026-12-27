@@ -3,7 +3,7 @@
  * dostrace.c - TEST HOOK, DosTrace (a DWORD in the settings key, read once
  * at Init_Complete, never set in normal use): what happens around a
  * full-screen DOS program, for the shadow of the linear framebuffer
- * (docs/plans/shadowfb-plan.md section 14, S0).
+ * (docs/history/plans/shadowfb-plan.md section 14, S0).
  *
  * With the value absent or 0 nothing here is registered and every entry
  * returns at once. With 1:

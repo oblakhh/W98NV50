@@ -299,9 +299,34 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   first whether the 6- or 8-bit width of the DAC is the same at both. It
   is settled when three returns in a row are right, in the VM and on the
   test PC.
-- Columns written into the VBE framebuffer stay at 96 ns a byte even
-  with write-combining. That is roadmap item 3, the shadow framebuffer
-  (`docs/plans/shadowfb-plan.md`), not an entry here.
+- **Duke Nukem 3D can freeze after a switch to the desktop.** On the
+  test PC at 800x600 it hangs on the return after the Windows key. More
+  Alt+Enter brings it back, but only its menu, and New Game then freezes
+  it. It is the same with the shadow framebuffer on and off, with sound
+  and without (2026-12-27). Closing the DOS box and starting the game
+  again helps. The VM does not show it: after six returns with the
+  shadow and three without, the game flips and its 120 Hz clock runs. So
+  it is open whether the driver has a part in it. It is settled when the
+  test PC shows it with `MiniVDD` 0 as well, or does not.
+- **To verify: the shadow framebuffer beyond the Build engine.** It is
+  on by default (`vxd/design.md` section 11), and on the test PC only
+  Duke Nukem 3D, Blood and Shadow Warrior have run with it. It is
+  settled when these have passed there:
+  - `VBEPACE 10 vmrdx` and its phases `a b 2 k`, all of them passed in
+    the VM.
+  - A game that draws into the picture on show without flips (it may
+    tear), one that flips through INT 10h 4F07h, and one in a
+    high-colour mode. Each goes into `docs/software.md`.
+  - A DirectDraw program in the background while a DOS game starts: its
+    video memory from 256 KB to 8 MB is zeroed. In the VM the DirectX
+    sample Water came back right.
+- **Not known about the shadow framebuffer**: whether a program can run
+  between the VBIOS's mode set and the first function 47, whether
+  anything but the CPU changes the accessed bits of its page-table
+  entries, and what a second `_MapPhysToLinear` of a range that reaches
+  outside the window does (`docs/history/plans/shadowfb-plan.md` 3.4,
+  8.3). Nothing seen depends on them. It is settled when a log shows one
+  of them happen, or a test that provokes it does not.
 - **Log lines that pass 254 characters.** The VxD's `os_log` cuts a
   line at 254 characters (`vxd/design.md` 8). Three lines lose their
   end: in `vxd/minivdd.c` the two lines of flip statistics ("starts
