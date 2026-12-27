@@ -5999,6 +5999,63 @@ static void fsaa_edges(IDirect3DDevice8 *dev, const char *what, int w, int h, in
             FE_N * FE_N, row, col, bx, by, got0);
 }
 
+/* A picture drawn from (0, 0) without a Clear on a forced level
+ * (hal32/design.md 15, "The first column and row"): every sample of the
+ * back buffer another colour each frame, then a pre-transformed quad
+ * from (0, 0) to (w, h), which covers every pixel's centre. Every pixel
+ * of the target's edges must be the quad's. */
+static void fsaa_corner(IDirect3DDevice8 *dev, const char *what, int w, int h, D3DFORMAT fmt)
+{
+    static const DWORD stale[4] = { 0x00FF0000, 0x000000FF, 0x00FFFFFF, 0x00000000 };
+    IDirect3DSurface8 *back = NULL;
+    D3DLOCKED_RECT lr;
+    int k, i, x, y, off[4] = { 0, 0, 0, 0 };
+    DWORD seen = 0;
+    for (k = 0; k < 4; k++) {
+        TLV r[4];
+        float a, b;
+        int pass;
+        if (FAILED(IDirect3DDevice8_BeginScene(dev))) return;
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, FALSE);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
+        IDirect3DDevice8_SetVertexShader(dev, TLV_FVF);
+        for (pass = 0; pass < 2; pass++) {
+            DWORD c = pass ? 0x0000FF00 : stale[k];
+            a = pass ? 0.0f : -0.5f;
+            b = pass ? 0.0f : 0.5f;
+            r[0] = tv(a, a, c); r[1] = tv((float)w + b, a, c); r[2] = tv(a, (float)h + b, c);
+            r[3] = tv((float)w + b, (float)h + b, c);
+            IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLESTRIP, 2, r, sizeof(TLV));
+        }
+        IDirect3DDevice8_EndScene(dev);
+        back = NULL;
+        if (FAILED(IDirect3DDevice8_GetBackBuffer(dev, 0, D3DBACKBUFFER_TYPE_MONO, &back)) || !back) return;
+        if (SUCCEEDED(IDirect3DSurface8_LockRect(back, &lr, NULL, D3DLOCK_READONLY))) {
+            for (i = 0; i < 4; i++) {
+                int n = i & 1 ? w : h, j;
+                for (j = 0; j < n; j++) {
+                    DWORD p;
+                    x = i == 0 ? 0 : i == 2 ? w - 1 : j;
+                    y = i == 1 ? 0 : i == 3 ? h - 1 : j;
+                    if (fmt == D3DFMT_R5G6B5) p = ((const WORD *)((const BYTE *)lr.pBits + y * lr.Pitch))[x];
+                    else p = ((const DWORD *)((const BYTE *)lr.pBits + y * lr.Pitch))[x] & 0xFFFFFF;
+                    if (p == (fmt == D3DFMT_R5G6B5 ? 0x07E0u : 0x0000FF00u)) continue;
+                    off[i]++;
+                    if (!i) seen = p;
+                }
+            }
+            IDirect3DSurface8_UnlockRect(back);
+        } else {
+            check(FALSE, "%s, a quad from 0,0: LockRect", what);
+        }
+        IDirect3DSurface8_Release(back);
+        IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+        pump();
+    }
+    check(!(off[0] | off[1] | off[2] | off[3]), "%s, a quad from 0,0 over four other colours, no Clear: pixels off in the first "
+          "column %d (%06lx), first row %d, last column %d, last row %d", what, off[0], seen, off[1], off[2], off[3]);
+}
+
 /* D3DRS_MULTISAMPLEMASK: a rectangle in FS_FG over FS_BG drawn with the
  * mask, read at its centre from the front buffer after Present: on an
  * N-sample target of the application's (MultiSampleType) the pixel
@@ -6098,7 +6155,9 @@ static BOOL fsaa_set(DWORD level)
 
 /* The edges' scene on a device with software vertex processing at a
  * forced level: the runtime transforms and clips the untransformed
- * rectangles itself (the HAL offers no guard band), printed only */
+ * rectangles itself, at the centres of the first column and row (the HAL
+ * offers no guard band), and the resolve leaves the samples out that it
+ * cuts off (hal32/design.md 15, "The first column and row") */
 static void fsaa_edges_swvp(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
 {
     IDirect3DDevice8 *dev = NULL;
@@ -6123,7 +6182,7 @@ static void fsaa_edges_swvp(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD lev
         return;
     }
     pump();
-    fsaa_edges(dev, what, FS_W, FS_H, fmt == D3DFMT_R5G6B5 ? 8 : 2, FALSE);
+    fsaa_edges(dev, what, FS_W, FS_H, fmt == D3DFMT_R5G6B5 ? 8 : 2, TRUE);
     IDirect3DDevice8_Release(dev);
     pump();
 }
@@ -6186,6 +6245,7 @@ static void fsaa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
     pump();
     fsaa_compare(dev, 0, 0, 128, 128, N, tol, level == 0, what);
     fsaa_edges(dev, what, FS_W, FS_H, tol, TRUE);
+    fsaa_corner(dev, what, FS_W, FS_H, fmt);
     if (level) {
         char w2[80];
         /* the application turns multisample rasterization off: whole pixels */

@@ -455,19 +455,20 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   processing the runtime clips every primitive, pre-transformed ones
   included, at D3D's clip volume, whose x and y planes run through the
   centres of the screen's first row and column. It does so because the
-  HAL offers no guard band (`hal32/d3d/init.c` `extcaps`). Under FSAA
-  those pixels then keep only the samples below and right of their
-  centres. `d3d8test fsaa`'s edge scene on such a device at a forced 4x
-  has 167 of 16384 pixels off (an info line, VM, card B, 2026-12-03),
-  where hardware vertex processing has none (`hal32/design.md` 15).
+  HAL offers no guard band (`hal32/d3d/init.c` `extcaps`). With a
+  multisample type the application asked for, those pixels then keep only
+  the samples below and right of their centres. A forced level's resolve
+  leaves the others out (`hal32/design.md` 15, "The first column and
+  row"), and `d3d8test fsaa`'s edge scene passes on such a device at a
+  forced 4x.
   Under the HAL's clip setting the hardware covers every sample with
   vertices up to 1e6 pixels out (`docs/hw/3d.md` "Rasterisation and
   interpolation", VIEW_VOLUME_CLIP_CTRL), so a guard band (Wine offers
   -32768 to 32768) would let the runtime pass such primitives on. Which
   other runtime paths clip, DX7's HAL device with untransformed vertices
   among them, is not measured. It is settled when the HAL offers a guard
-  band, the scene is judged and passes on a software-vertex-processing
-  device and d3dtest's clipping scenes still pass, or when it is
+  band, the scene passes on a software-vertex-processing device with a
+  type the application asked for and d3dtest's clipping scenes still pass, or when it is
   dropped.
 - **Fault answers no fault has exercised.** The runtime does not call
   Clear, Clear2 or SetRenderTarget, since every interface sends clears
@@ -874,15 +875,6 @@ and in `docs/ddi/runtime.md`.
   `docs/software.md` "Unreal Tournament 436 with its OpenGL renderer in
   the VM", "The bare-metal runs on the test PC". It is settled when one
   session covers them, or when they are dropped.
-- **Motorhead's left column, test PC, GeForce GTS 250**: Motorhead
-  (DirectX 5) shows a flickering column of changing colours, one pixel
-  wide, at the left edge of its picture, which sits in the middle of a
-  wider screen with black bars. The VM at 1600x1200 does not show it.
-  Not known: whether the test PC's resolution brings it, whether the
-  column is the clear colour or the border of a clamped texture, and
-  since which version. It is settled when the cause is in
-  `docs/software.md` and the column is gone or shown to be the game's
-  own.
 - **No game has uploaded precompressed RGB DXT1 data**: Unreal
   Tournament and Deus Ex pass their DXT1 textures as
   `GL_COMPRESSED_RGB_S3TC_DXT1_EXT` (index 3 of a three-colour block

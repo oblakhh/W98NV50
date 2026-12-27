@@ -227,6 +227,21 @@ void shadow_upload(SURFREC *r)
     PROF_POP(PC_SHADOW);
 }
 
+/* The first column and row of a forced level, from the samples inside
+ * the picture of an application that draws from (0, 0) (core/msaa.h
+ * nv50_ms_edge_blit). An application that asked for its samples keeps
+ * them all. */
+static void resolve_edges(const SURFREC *r, u64 dst, DWORD dst_pitch)
+{
+    struct nv50_ms_blit b;
+    DWORD i;
+    if (!r->ms_forced) return;
+    for (i = 0; i < NV50_MS_EDGE_BLITS; i++) {
+        nv50_ms_edge_blit(r->width, r->height, r->ms, i, &b);
+        blt_ms(dst, dst_pitch, r->sh_gpu, 0, copy_format(r), &b);
+    }
+}
+
 void shadow_resolve(SURFREC *r)
 {
     DWORD seq;
@@ -241,11 +256,13 @@ void shadow_resolve(SURFREC *r)
         if (nv50_ms_resolve_passes(r->ms) == 2) {       /* 8x: through the 2w x h intermediate */
             nv50_ms_resolve_blit(r->width, r->height, r->ms, 0, NV50_MS_RESOLVE_PHASE16, &b);
             blt_ms(r->sh_tmp_gpu, 0, r->sh_gpu, 0, copy_format(r), &b);
+            resolve_edges(r, r->sh_tmp_gpu, 0);
             nv50_ms_resolve_blit(r->width, r->height, r->ms, 1, NV50_MS_RESOLVE_PHASE16, &b);
             blt_ms(r->gpu, r->pitch, r->sh_tmp_gpu, 0, copy_format(r), &b);
         } else {
             nv50_ms_resolve_blit(r->width, r->height, r->ms, 0, NV50_MS_RESOLVE_PHASE16, &b);
             blt_ms(r->gpu, r->pitch, r->sh_gpu, 0, copy_format(r), &b);
+            resolve_edges(r, r->gpu, r->pitch);
         }
     } else {
         blt_copy(r->gpu, r->pitch, 0, r->sh_gpu, 0, 0, r->width, r->height, copy_format(r));

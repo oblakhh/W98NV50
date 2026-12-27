@@ -129,8 +129,7 @@ Wolfenstein 3D             | 1992 | DOS VGA  | 0.10.0 | works
   this comes from the game.
 - **Incoming demo** runs too fast on a modern PC until you turn on
   "Frame scaling" in its options.
-- **Motorhead**: the leftmost column of the picture flickers in changing
-  colours, one pixel wide. Quit through the game's menus. If you end it
+- **Motorhead**: quit through the game's menus. If you end it
   from its main menu with End Task or a task killer, Windows stays at
   the game's 256-colour mode with its last picture, because Windows'
   DirectDraw helper ends with it. Windows still runs underneath: restart

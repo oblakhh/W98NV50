@@ -417,8 +417,8 @@ void blt_ms(u64 dst, DWORD dst_pitch, u64 src, DWORD src_pitch, DWORD fmt, const
     }
     pb_nv50_2d_operation(PB(), NV50_2D_OPERATION_SRCCOPY, 0);
     pb_nv50_2d_color_key(PB(), 0, 0, 0);
-    if (dst_pitch) pb_nv50_2d_surface(PB(), 0, dst, dst_pitch, b->dw, b->dh, fmt);
-    else pb_nv50_2d_surface_tiled(PB(), 0, dst, 0, b->dw, b->dh, fmt);
+    if (dst_pitch) pb_nv50_2d_surface(PB(), 0, dst, dst_pitch, b->tw, b->th, fmt);
+    else pb_nv50_2d_surface_tiled(PB(), 0, dst, 0, b->tw, b->th, fmt);
     if (src_pitch) pb_nv50_2d_surface(PB(), 1, src, src_pitch, b->sw, b->sh, fmt);
     else pb_nv50_2d_surface_tiled(PB(), 1, src, 0, b->sw, b->sh, fmt);
     pb_nv50_2d_blit_ctl(PB(), b->control, 0, 0, b->dw, b->dh, b->du_int, b->du_frac, b->dv_int, b->dv_frac, b->sx_int,

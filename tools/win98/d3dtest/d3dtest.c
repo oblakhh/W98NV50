@@ -8081,6 +8081,237 @@ static void pal_tests(HMODULE ddraw, LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, BOOL ani
     IDirectDraw_Release(dd1);
 }
 
+/* ------------------------------------------- edges (`d3dtest edges`) */
+
+/* A picture drawn from (0, 0) without a Clear (Motorhead;
+ * hal32/design.md 15, "The first column and row"). Direct3D's pixel
+ * centres are at whole coordinates, so a pre-transformed quad from (0, 0)
+ * to (width, height) covers every pixel, but with several samples a pixel
+ * those left of and above the centres of the first column and row lie
+ * outside it. A flip chain's back buffer is filled with another colour each
+ * frame and drawn over with such a quad, and every pixel must be the
+ * quad's, on every edge: through IDirect3DDevice7, 3 and 2, at 1x and
+ * every forced level. A texture drawn 1:1 at the corner must stay as it
+ * is, texel for texel: the picture is neither shifted nor filtered. */
+#define ED_W 640
+#define ED_H 480
+
+static BYTE ed_index(DWORD l, DWORD x, DWORD y) { (void)l; return idx_pattern(0, x, y); }
+static DWORD ed_want(DWORD x, DWORD y) { return rgb_of_set(0, ed_index(0, x, y)); }
+
+static void ed_solid(PDEV *d, DWORD rgb, float x0, float y0, float x1, float y1)
+{
+    p_bind(d, NULL);
+    if (d->ver == 2) {
+        p_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_MODULATE);
+    } else {
+        p_tss(d, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        p_tss(d, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    }
+    p_quad(d, x0, y0, x1, y1, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF000000 | rgb);
+}
+
+/* the target against one colour: pixels off in the first and last column
+ * and row and elsewhere */
+static BOOL ed_read(PDEV *d, DWORD rgb, DWORD off[5], DWORD *first)
+{
+    DDSURFACEDESC2 sd;
+    DWORD x, y, p, i, want = pack(rgb, d->bpp);
+    HRESULT hr;
+    for (i = 0; i < 5; i++) off[i] = 0;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    hr = d->ver == 7 ? IDirectDrawSurface7_Lock(d->rt7, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL)
+                     : IDirectDrawSurface4_Lock(d->rt4, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL);
+    if (FAILED(hr)) return FALSE;
+    for (y = 0; y < ED_H; y++)
+        for (x = 0; x < ED_W; x++) {
+            p = pixel(&sd, d->bpp, x, y);
+            if (d->bpp == 32) p &= 0xFFFFFF;
+            if (p == want) continue;
+            if (!x && y == ED_H / 2) *first = p;
+            i = !x ? 0 : !y ? 1 : x == ED_W - 1 ? 2 : y == ED_H - 1 ? 3 : 4;
+            off[i]++;
+        }
+    if (d->ver == 7) IDirectDrawSurface7_Unlock(d->rt7, NULL);
+    else IDirectDrawSurface4_Unlock(d->rt4, NULL);
+    return TRUE;
+}
+
+/* a flip chain on ver's DirectDraw object and the HAL device on its back buffer */
+static BOOL ed_open(PDEV *d, int ver, DWORD bpp, LPDIRECTDRAWSURFACE7 *prim7, LPDIRECTDRAWSURFACE4 *prim4)
+{
+    DDSURFACEDESC2 sd;
+    DDSCAPS2 caps;
+    D3DVIEWPORT2 vp;
+    HRESULT hr;
+    ZeroMemory(d, sizeof *d);
+    d->ver = ver;
+    d->bpp = bpp;
+    *prim7 = NULL;
+    *prim4 = NULL;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX | DDSCAPS_3DDEVICE;
+    sd.dwBackBufferCount = 1;
+    ZeroMemory(&caps, sizeof caps);
+    caps.dwCaps = DDSCAPS_BACKBUFFER;
+    ZeroMemory(&vp, sizeof vp);
+    vp.dwSize = sizeof vp;
+    vp.dwWidth = ED_W;
+    vp.dwHeight = ED_H;
+    vp.dvClipX = -1.0f;
+    vp.dvClipY = 1.0f;
+    vp.dvClipWidth = 2.0f;
+    vp.dvClipHeight = 2.0f;
+    vp.dvMaxZ = 1.0f;
+    if (ver == 7) {
+        if (FAILED(hr = IDirectDraw7_CreateSurface(p_dd7, &sd, prim7, NULL)) ||
+            FAILED(hr = IDirectDrawSurface7_GetAttachedSurface(*prim7, &caps, &d->rt7)) ||
+            FAILED(hr = IDirect3D7_CreateDevice(g_pd3d, &IID_IDirect3DHALDevice, d->rt7, &d->d7))) goto fail;
+        return TRUE;
+    }
+    if (FAILED(hr = IDirectDraw4_CreateSurface(l_dd4, &sd, prim4, NULL)) ||
+        FAILED(hr = IDirectDrawSurface4_GetAttachedSurface(*prim4, &caps, &d->rt4))) goto fail;
+    if (ver == 3) {
+        if (FAILED(hr = IDirect3D3_CreateDevice(l_d3d3, &IID_IDirect3DHALDevice, d->rt4, &d->d3, NULL)) ||
+            FAILED(hr = IDirect3D3_CreateViewport(l_d3d3, &d->vp3, NULL))) goto fail;
+        IDirect3DDevice3_AddViewport(d->d3, d->vp3);
+        IDirect3DViewport3_SetViewport2(d->vp3, &vp);
+        IDirect3DDevice3_SetCurrentViewport(d->d3, d->vp3);
+    } else {
+        if (FAILED(hr = IDirectDrawSurface4_QueryInterface(d->rt4, &IID_IDirectDrawSurface, (LPVOID *)&d->rt1)) ||
+            FAILED(hr = IDirect3D2_CreateDevice(l_d3d2, &IID_IDirect3DHALDevice, d->rt1, &d->d2)) ||
+            FAILED(hr = IDirect3D2_CreateViewport(l_d3d2, &d->vp2, NULL))) goto fail;
+        IDirect3DDevice2_AddViewport(d->d2, d->vp2);
+        IDirect3DViewport2_SetViewport2(d->vp2, &vp);
+        IDirect3DDevice2_SetCurrentViewport(d->d2, d->vp2);
+    }
+    return TRUE;
+fail:
+    check(FALSE, "edges DX%d %lu bpp: the HAL device on a flip chain (%08lx)", ver == 2 ? 5 : ver == 3 ? 6 : 7, bpp, hr);
+    return FALSE;
+}
+
+static void ed_level(int ver, DWORD bpp, DWORD level)
+{
+    static const DWORD stale[4] = { 0xFF0000, 0x0000FF, 0xFFFFFF, 0x000000 };
+    LPDIRECTDRAWSURFACE7 prim7;
+    LPDIRECTDRAWSURFACE4 prim4;
+    LPDIRECTDRAWPALETTE pal;
+    PDEV d;
+    PTEX t;
+    DWORD off[5], sum[5], i, k, shown[4];
+    char tag[40];
+    wsprintfA(tag, "edges DX%d %lu bpp %lux", ver == 2 ? 5 : ver == 3 ? 6 : 7, bpp, level ? level : 1);
+    if (!fs_set(level)) {
+        check(FALSE, "%s: SETTINGS_SET fsaa", tag);
+        return;
+    }
+    if (ed_open(&d, ver, bpp, &prim7, &prim4)) {
+        for (i = 0; i < 5; i++) sum[i] = 0;
+        for (k = 0; k < 4; k++) {
+            p_fill(&d, stale[k]);
+            p_begin(&d);
+            ed_solid(&d, 0x00FF00, 0.0f, 0.0f, (float)ED_W, (float)ED_H);
+            p_end(&d);
+            shown[k] = pack(0x00FF00, bpp);
+            if (!ed_read(&d, 0x00FF00, off, &shown[k])) check(FALSE, "%s: Lock", tag);
+            for (i = 0; i < 5; i++) sum[i] += off[i];
+            if (prim7) IDirectDrawSurface7_Flip(prim7, NULL, DDFLIP_WAIT);
+            if (prim4) IDirectDrawSurface4_Flip(prim4, NULL, DDFLIP_WAIT);
+        }
+        check(!(sum[0] | sum[1] | sum[2] | sum[3] | sum[4]), "%s: a quad from 0,0 over four other colours, no Clear: pixels off "
+              "in the first column %lu, first row %lu, last column %lu, last row %lu, elsewhere %lu (column 0 reads %06lx %06lx "
+              "%06lx %06lx)", tag, sum[0], sum[1], sum[2], sum[3], sum[4], shown[0], shown[1], shown[2], shown[3]);
+        ZeroMemory(&t, sizeof t);
+        if ((pal = p_palette(&d, 0, FALSE)) != NULL && p_tex(&d, &t, 64, 64, 1, FALSE, ed_index, pal)) {
+            /* texel centres on pixel centres, then, on the legacy
+             * interfaces, texel corners on them (section 16's nudge) */
+            for (k = 0; k < (ver == 7 ? 1u : 2u); k++) {
+                char where[96];
+                p_fill(&d, 0xFF00FF);
+                p_begin(&d);
+                p_bind(&d, &t);
+                if (k) p_quad(&d, 0.0f, 0.0f, 64.0f, 64.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+                else p_draw(&d, 0, 0, 64, 64);
+                p_end(&d);
+                p_bind(&d, NULL);
+                if (p_read(&d)) {
+                    DWORD bad = p_judge(&d, 0, 0, 64, 64, ed_want, 0, where);
+                    check(!bad, "%s: a texture drawn 1:1 at the top left corner, its %s on the pixels' centres: %lu pixels off%s", tag,
+                          k ? "corners" : "texels", bad, where);
+                } else {
+                    check(FALSE, "%s: Lock", tag);
+                }
+            }
+        }
+        p_free(&t);
+        if (pal) IDirectDrawPalette_Release(pal);
+    }
+    p_close(&d);
+    if (prim7) IDirectDrawSurface7_Release(prim7);
+    if (prim4) IDirectDrawSurface4_Release(prim4);
+}
+
+static void edges_tests(HMODULE ddraw, LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    static const DWORD bpps[2] = { 32, 16 }, lv[4] = { 0, 2, 4, 8 };
+    static const int vers[3] = { 7, 3, 2 };
+    DDCREATE create = (DDCREATE)GetProcAddress(ddraw, "DirectDrawCreate");
+    HWND wnd = CreateWindowExA(WS_EX_TOPMOST, "STATIC", "d3dtest", WS_POPUP | WS_VISIBLE, 0, 0, ED_W, ED_H, NULL, NULL,
+                               NULL, NULL);
+    struct nv50_settings saved, got;
+    LPDIRECTDRAW dd1 = NULL;
+    HRESULT hr;
+    int v, b, i;
+    say("edges (a picture from 0,0 over a flip chain's old contents, at 1x and every forced level)");
+    p_dd7 = dd;
+    g_pd3d = d3d;
+    if (!fs_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &saved, sizeof saved)) {
+        check(FALSE, "edges: SETTINGS_GET through nv50core.vxd (error %lu)", GetLastError());
+        DestroyWindow(wnd);
+        return;
+    }
+    if (!create || FAILED(create(NULL, &dd1, NULL)) ||
+        FAILED(IDirectDraw_QueryInterface(dd1, &IID_IDirectDraw4, (LPVOID *)&l_dd4)) ||
+        FAILED(IDirectDraw4_QueryInterface(l_dd4, &IID_IDirect3D3, (LPVOID *)&l_d3d3)) ||
+        FAILED(IDirectDraw_QueryInterface(dd1, &IID_IDirect3D2, (LPVOID *)&l_d3d2))) {
+        check(FALSE, "edges: IDirectDraw4, IDirect3D3, IDirect3D2");
+        goto out;
+    }
+    for (v = 0; v < 3; v++) {
+        hr = vers[v] == 7 ? IDirectDraw7_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN)
+                          : IDirectDraw4_SetCooperativeLevel(l_dd4, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+        for (b = 0; b < 2 && SUCCEEDED(hr); b++) {
+            hr = vers[v] == 7 ? IDirectDraw7_SetDisplayMode(dd, ED_W, ED_H, bpps[b], 0, 0)
+                              : IDirectDraw4_SetDisplayMode(l_dd4, ED_W, ED_H, bpps[b], 0, 0);
+            if (SUCCEEDED(hr))
+                for (i = 0; i < 4; i++) ed_level(vers[v], bpps[b], lv[i]);
+        }
+        check(SUCCEEDED(hr), "edges: exclusive %dx%d (%08lx)", ED_W, ED_H, hr);
+        if (vers[v] == 7) {
+            IDirectDraw7_RestoreDisplayMode(dd);
+            IDirectDraw7_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+        } else {
+            IDirectDraw4_RestoreDisplayMode(l_dd4);
+            IDirectDraw4_SetCooperativeLevel(l_dd4, wnd, DDSCL_NORMAL);
+        }
+    }
+out:
+    if (!fs_io(NV50_IOCTL_SETTINGS_SET, &saved, sizeof saved, &got, sizeof got))
+        check(FALSE, "edges: putting the settings back (SETTINGS_SET)");
+    if (l_d3d2) IDirect3D2_Release(l_d3d2);
+    if (l_d3d3) IDirect3D3_Release(l_d3d3);
+    if (l_dd4) IDirectDraw4_Release(l_dd4);
+    l_d3d2 = NULL;
+    l_d3d3 = NULL;
+    l_dd4 = NULL;
+    if (dd1) IDirectDraw_Release(dd1);
+    DestroyWindow(wnd);
+}
+
 void __stdcall start(void)
 {
     HMODULE ddraw = LoadLibraryA("ddraw.dll");
@@ -8107,6 +8338,12 @@ void __stdcall start(void)
     if (lstrlenA(GetCommandLineA()) >= 4 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "fsaa") == 0) {
         say("fsaa (T10: forced full-screen antialiasing on a DX7 flip chain)");
         fsaa_tests(dd, d3d);
+        edges_tests(ddraw, dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 5 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "edges") == 0) {
+        edges_tests(ddraw, dd, d3d);
         IDirect3D7_Release(d3d);
         goto done;
     }

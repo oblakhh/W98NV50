@@ -275,6 +275,66 @@ static void test_resolve(void)
     }
 }
 
+/* The first column, row and corner: which elements of the surface a
+ * destination element's bilinear tap reads (ORIGIN_CORNER: position p
+ * lies between the centres of elements floor(p - 1/2) and the next), and
+ * so which samples each pixel of the picture is the mean of. */
+static u32 tap(s32 i, u32 f, u32 step, u32 k, u32 el[2])
+{
+    u32 p2 = (u32)(i * 2) + (f >> 31) + k * step * 2 - 1;  /* twice (position - 1/2): whole numbers here */
+    el[0] = p2 / 2;
+    el[1] = p2 / 2 + 1;
+    return p2 & 1 ? 2 : 1;
+}
+
+static void test_edges(void)
+{
+    static const u32 lv[3] = { 2, 4, 8 };
+    enum { W = 6, H = 5 };
+    u32 n, i, k, x, y, a, c;
+    for (n = 0; n < 3; n++) {
+        u32 l = lv[n], sx = nv50_ms_shift_x(l), sy = nv50_ms_shift_y(l), two = l == 8, bad = 0;
+        u32 got[H][2 * W];              /* bit s: sample s of the pixel, per element of the destination */
+        struct nv50_ms_blit b;
+        memset(got, 0, sizeof got);
+        for (i = 0; i <= NV50_MS_EDGE_BLITS; i++) {
+            if (i) nv50_ms_edge_blit(W, H, l, i - 1, &b);
+            else nv50_ms_resolve_blit(W, H, l, 0, 0, &b);
+            CHECK_EQ(b.tw, two ? 2 * W : W);
+            CHECK_EQ(b.th, H);
+            CHECK_EQ(b.sw, W << sx);
+            CHECK_EQ(b.sh, H << sy);
+            CHECK_EQ(b.dw, i == 1 || i == 3 ? 1 : b.tw);
+            CHECK_EQ(b.dh, i >= 2 ? 1 : b.th);
+            for (y = 0; y < b.dh; y++)
+                for (x = 0; x < b.dw; x++) {
+                    u32 ex[2], ey[2], nx = tap(b.sx_int, b.sx_frac, b.du_int, x, ex), ny = tap(b.sy_int, b.sy_frac, b.dv_int, y, ey);
+                    u32 m = 0;
+                    for (a = 0; a < nx; a++)
+                        for (c = 0; c < ny; c++) {
+                            int s;
+                            if (ex[a] >> sx != (two ? x / 2 : x) || ey[c] >> sy != y) bad++;    /* another pixel's */
+                            s = nv50_ms_sample_at(l, ex[a] & ((1u << sx) - 1), ey[c] & ((1u << sy) - 1));
+                            if (s < 0) bad++;
+                            else m |= 1u << s;
+                        }
+                    got[y][x] = m;
+                }
+        }
+        CHECK_EQ(bad, 0);
+        for (y = 0; y < H; y++)
+            for (x = 0; x < W; x++) {
+                u32 want = 0, m = two ? got[y][2 * x] | got[y][2 * x + 1] : got[y][x];
+                for (k = 0; k < l; k++) {
+                    u32 px = 0, py = 0;
+                    nv50_ms_sample_pos(l, k, &px, &py, NULL, NULL);
+                    if ((x || px > 8) && (y || py > 8)) want |= 1u << k;
+                }
+                CHECK_EQ(m, want);
+            }
+    }
+}
+
 /* the replication: DU = 1 / N, SRC = -(1/2 - 1/(2N)): element i reads
  * floor(SRC + i / N + 1/2) = floor((i + 1/2) / N) = pixel i / N, never on
  * a half (the engine truncates fractions, docs/history/hardware-2026-12-13.md 2026-11-02) */
@@ -596,6 +656,7 @@ int main(void)
     test_positions();
     test_cover();
     test_resolve();
+    test_edges();
     test_upload();
     test_cost();
     test_a2c_mask();

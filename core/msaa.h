@@ -86,6 +86,7 @@ u32 nv50_ms_tri_cover(u32 samples, const s32 v[3][2], u32 px, u32 py, int *on_ed
 struct nv50_ms_blit {
     u32 control;            /* NV50_2D_BLIT_CONTROL: FILTER_* | ORIGIN_* */
     u32 dw, dh;             /* destination elements written, from (0, 0) */
+    u32 tw, th;             /* the destination surface's size in elements */
     u32 sw, sh;             /* the source surface's size in elements */
     u32 du_int, du_frac;    /* BLIT_DU_DX */
     u32 dv_int, dv_frac;    /* BLIT_DV_DY */
@@ -110,6 +111,21 @@ struct nv50_ms_blit {
 u32  nv50_ms_resolve_passes(u32 samples);
 void nv50_ms_resolve_blit(u32 w, u32 h, u32 samples, u32 pass, s32 phase16, struct nv50_ms_blit *b);
 #define NV50_MS_RESOLVE_PHASE16 0   /* F1 (docs/history/plans/fsaa-plan.md): the bilinear filter's phase, 0 = Mesa's origin */
+
+/* The first column and row of a forced level's picture
+ * (hal32/design.md 15). An application that does not know of the samples
+ * draws from (0, 0), which is the centre of the first pixel: the samples
+ * left of the first column's centres and above the first row's lie outside
+ * its picture and keep what the memory held. These blits give the column,
+ * the row and the pixel in both the mean of the other samples, those of a
+ * pixel's right half, lower half and lower right quarter (every sample
+ * lies off the centre lines, and each half is whole elements of the
+ * block). i counts from 0 to NV50_MS_EDGE_BLITS - 1, in this order, on
+ * the resolve's source and destination: after the only pass at 2x and 4x,
+ * between the two at 8x (into the intermediate, where the pixel's left
+ * element takes its right one's samples). */
+#define NV50_MS_EDGE_BLITS 3u
+void nv50_ms_edge_blit(u32 w, u32 h, u32 samples, u32 i, struct nv50_ms_blit *b);
 
 /* The upload the other way (a Blt or Lock wrote the linear picture; the
  * next draw needs it in every sample): a point-sampled blit replicating

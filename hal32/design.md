@@ -1295,11 +1295,28 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   and explicit type: with 0x1080 167 of 16384 pixels are off at every
   level from 2x to 8x, with `G3D_CLIP_SCISSOR` none (VM, card B,
   2026-12-03). `d3d8test taa`'s scenes start at the screen's corner. A
-  device with software vertex processing still loses those samples (167
-  pixels at a forced 4x, the scene's info line): the HAL offers no guard
-  band (`d3d/init.c` `extcaps`), so the runtime itself clips every
-  primitive, pre-transformed ones included, at the clip volume before the
-  HAL sees it.
+  device with software vertex processing loses those samples in every
+  primitive: the HAL offers no guard band (`d3d/init.c` `extcaps`), so the
+  runtime itself clips every primitive, pre-transformed ones included, at
+  the clip volume before the HAL sees it. A forced level does not show it
+  (next point), a level the application asked for does.
+- **The first column and row.** Direct3D's pixel centres are at whole
+  coordinates, so a picture drawn from (0, 0) starts at the centre of the
+  first pixel. At one sample a pixel that covers every pixel. With more
+  samples, those left of the first column's centres and above the first
+  row's lie outside the picture. A game that never clears leaves an old
+  frame in them, and the resolve mixes it in at half weight (Motorhead's
+  flickering left column). On a forced level the resolve therefore gives
+  the first column, the first row and the corner pixel the mean of the
+  samples right of and below the centre alone (`core/msaa.h`
+  `nv50_ms_edge_blit`, `shadow.c resolve_edges`): three thin blits after
+  the main one, at 8x between its two passes. Nothing moves and no other
+  pixel changes. An application that asked for its samples gets all of
+  them, since it knows of them. Moving the geometry or its first vertices
+  by half a pixel would blur or stretch textures drawn 1:1, and drawing
+  such pictures with one sample would take the antialiasing away.
+  `d3dtest edges` (interfaces 7, 3 and 2) and `d3d8test fsaa` check
+  every edge.
 - **Transparency antialiasing** (the `flags` switch `NV50_FLAG_TAA`, the
   tab's checkbox, `nvset taa on|off`, `docs/history/plans/transparency-aa-plan.md`).
   `emit_rs` writes `ALPHA_TEST_ENABLE` and `MULTISAMPLE_CTRL` together

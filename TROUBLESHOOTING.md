@@ -191,9 +191,10 @@ If yours is not there, or runs differently, please report it.
   cards").
 - **Transparency antialiasing needs 4x or 8x FSAA** and works on
   alpha-tested cutouts. Cutouts a game blends stay as they are.
-- **Direct3D with software vertex processing and FSAA**: polygons that
-  cover the screen's top row and left column lose some of their
-  samples there. Hardware vertex processing is not affected.
+- **Direct3D with software vertex processing and antialiasing chosen in
+  the game**: polygons that cover the screen's top row and left column
+  lose some of their samples there. Hardware vertex processing and the
+  FSAA of the driver's tab are not affected.
 - **No suspend or standby.** After Windows' Standby or the BIOS's
   suspend to RAM the screen most likely stays dark. Monitor power
   saving, the screen switching off after some minutes, is fine.

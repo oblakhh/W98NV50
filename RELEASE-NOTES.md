@@ -33,6 +33,8 @@ To update from 0.13.0, follow `INSTALL.md` section 7.
 - **No more tearing in Half-Life's Direct3D renderer** with V-sync
   "Always on". Full-screen games that copy their pictures to the screen
   wait for the refresh now, and follow the frame limit.
+- **No more flickering column** at the left edge of Motorhead with
+  antialiasing on. Other games that draw that way gain too.
 - **Faster VESA DOS games**: they draw into ordinary memory now, the
   shadow framebuffer. Duke Nukem 3D at 800x600 keeps its 60 frames a
   second in front of a mirror, where it fell to about 21. If a game

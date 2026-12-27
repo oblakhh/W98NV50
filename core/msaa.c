@@ -170,6 +170,8 @@ void nv50_ms_resolve_blit(u32 w, u32 h, u32 samples, u32 pass, s32 phase16, stru
     b->control = NV50_2D_BLIT_CONTROL_FILTER_BILINEAR | NV50_2D_BLIT_CONTROL_ORIGIN_CORNER;
     b->dw = w << dmx;
     b->dh = h << dmy;
+    b->tw = b->dw;
+    b->th = b->dh;
     b->sw = w << smx;
     b->sh = h << smy;
     b->du_int = 1u << (smx - dmx);              /* Mesa: du_dx = (w << 32) / w, << (src ms_x - dst ms_x) */
@@ -183,6 +185,28 @@ void nv50_ms_resolve_blit(u32 w, u32 h, u32 samples, u32 pass, s32 phase16, stru
     origin(smy - dmy, phase16, &b->sy_int, &b->sy_frac);
 }
 
+void nv50_ms_edge_blit(u32 w, u32 h, u32 samples, u32 i, struct nv50_ms_blit *b)
+{
+    u32 l = nv50_ms_level(samples), column = i != 1, row = i != 0;
+    nv50_ms_resolve_blit(w, h, l, 0, 0, b);
+    if (column) b->dw = 1;
+    if (row) b->dh = 1;
+    if (l == 1) return;                 /* one sample, the centre: the plain copy again */
+    if (l == 2) {                       /* 2 x 1 elements, the second lower right of the centre */
+        b->sx_int = 1;
+        b->sx_frac = 0x80000000u;
+        return;
+    }
+    if (column) {
+        b->sx_int = l == 8 ? 3 : 1;     /* the middle of elements 2 and 3 of 4, or element 1 of 2 */
+        b->sx_frac = l == 8 ? 0 : 0x80000000u;
+    }
+    if (row) {                          /* element row 1 of 2 */
+        b->sy_int = 1;
+        b->sy_frac = 0x80000000u;
+    }
+}
+
 void nv50_ms_upload_blit(u32 w, u32 h, u32 samples, u32 rule, struct nv50_ms_blit *b)
 {
     u32 l = nv50_ms_level(samples), mx = nv50_ms_shift_x(l), my = nv50_ms_shift_y(l);
@@ -190,6 +214,8 @@ void nv50_ms_upload_blit(u32 w, u32 h, u32 samples, u32 rule, struct nv50_ms_bli
                  (rule == NV50_MS_UPLOAD_CORNER ? NV50_2D_BLIT_CONTROL_ORIGIN_CORNER : NV50_2D_BLIT_CONTROL_ORIGIN_CENTER);
     b->dw = w << mx;
     b->dh = h << my;
+    b->tw = b->dw;
+    b->th = b->dh;
     b->sw = w;
     b->sh = h;
     b->du_int = mx ? 0 : 1;                     /* 1 / N */

@@ -447,6 +447,15 @@ VM, 2026-11-13).
 - **Its menus read DirectInput** and swallow a key during their
   transition animations.
 
+#### The flickering left column with FSAA (ours, fixed)
+
+The game draws its picture from (0, 0) and never clears. With FSAA the
+samples left of the first column's centres and above the first row's keep
+what the buffer held before, and the resolve mixed that in: a column and
+a row, one pixel wide, of half the picture and half an old frame. A
+forced level's resolve leaves those samples out (`hal32/design.md` 15,
+"The first column and row").
+
 #### "Crashed the VM on load" (ours, fixed)
 
 The quick race's mode set was followed by a process that died inside

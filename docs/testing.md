@@ -745,7 +745,8 @@ lighting against the runtime's software T&L, legacy DX5/DX6 interfaces,
 DX3 execute buffers and the Z buffer a DX3 game clears through a Lock,
 new 16-bit, 24-bit and stencil Z buffers never cleared over memory that
 held set bits (a quad drawn with the depth test is whole), dither,
-anisotropy, forced FSAA.
+anisotropy, forced FSAA (with every edge of a picture drawn from (0, 0)
+over an old frame).
 
 **Arguments.** none: everything, `aniso`, `bump`, `ckey`, `fog`, `fsaa`
 (with transparency antialiasing's ladder at 4x, and 4x once more at 16
@@ -758,7 +759,10 @@ palettes, a managed texture). `palanim`: the palette-animation bound of
 when named: colour fills onto a DX7 flip chain's back buffer that
 Direct3D draws into, whole and in part, under and over a triangle and
 over a Lock's writes, at 640x480 with 32 and 16 bpp, each frame flipped
-and the front read back (`hal32/design.md` 13). `fs16` and
+and the front read back (`hal32/design.md` 13). `edges`: the picture's
+edges at 1x and every forced level through interfaces 7, 3 and 2 at 32
+and 16 bpp (`hal32/design.md` 15, "The first column and row"), a part of
+`fsaa` too. `fs16` and
 `palprobe` (probes: what reaches the HAL, checks as notes). `entries`:
 GetInfo, SetRenderTarget and the clears of the DX7, DX6, DX5 and DX3
 interfaces, each clear read back. `exitlive`: a DX7 device left alive at
