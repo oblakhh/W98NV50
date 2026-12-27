@@ -305,6 +305,11 @@ reference sink:
   VBIOS clears the framebuffer with `rep stosw` through the banked 64 KB
   VGA window (C000:4535), and under passthrough QEMU traps every one of
   those writes: a 1600x1200x32 set takes about a minute (VM, 2026-11-01).
+- The VBIOS seems to clear the picture, not all video memory: in the VM
+  4F02h for 800x600x8 takes 6.0 s with the clear and 0.3 s without, where
+  the VDD needs 56 s to write 14 MB through the same window. This is
+  inferred from the times (2026-12-26), the memory behind the picture was
+  not read.
 - 4F06 (logical scanline): at 800x600x8 the VBIOS gives 832 bytes when
   asked for an aligned pitch (2026-11-02). The 2D engine needs 64-byte
   pitches.

@@ -1415,7 +1415,8 @@ DX8 interfaces:
   - **Every VBE call of any VM** (the system VM's too) ends in
     VESA_CALL_POST_PROCESSING (47): EDX's low word the function
     (`4f02`), its high word the mode of a 4F02h as the program gave it
-    (`4103`, `c103`), the client's AX the VBIOS's answer.
+    (`4103`, `c103`), the client's AX the VBIOS's answer. It comes twice
+    for one 4F02h of a DOS program (VM).
   - **Before the VBIOS runs a VBE call** the VDD calls VESA_SUPPORT (41,
     EAX's low word the function, the client's registers as the program
     set them).

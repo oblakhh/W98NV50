@@ -434,6 +434,8 @@ def check_vxd_link(env):
 # Core unit tests that need no fake card (only the C library's stdio and
 # string functions) and the core files they test.
 RUN_TESTS = {"core/tests/test_logring.c": ["core/logring.c"],
+             # the shadow framebuffer's bookkeeping, its random walk included
+             "core/tests/test_shadowfb.c": ["core/shadowfb.c"],
              # the boards by PCI ID, as the VxD's compiler builds the table
              "core/tests/test_board.c": ["core/board.c"],
              # the context program generator against nouveau's references and golden digests:
