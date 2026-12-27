@@ -30,6 +30,9 @@ To update from 0.13.0, follow `INSTALL.md` section 7.
   HDMI socket it gets a picture too, at most 1024x768 at 60 Hz.
 - **No more black bands** in the intro of the Driver demo with V-sync
   off. Other Direct3D games that draw that way gain too.
+- **No more tearing in Half-Life's Direct3D renderer** with V-sync
+  "Always on". Full-screen games that copy their pictures to the screen
+  wait for the refresh now, and follow the frame limit.
 - **Faster VESA DOS games**: they draw into ordinary memory now, the
   shadow framebuffer. Duke Nukem 3D at 800x600 keeps its 60 frames a
   second in front of a mirror, where it fell to about 21. If a game

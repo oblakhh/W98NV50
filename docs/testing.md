@@ -702,11 +702,14 @@ DDFLIP_WAIT, vertical-blank waits, GetScanLine), exclusive modes 640x480x8/16/32
 reclaim of a killed child's surfaces, flip rates under every vsync /
 frame-limit setting (a frame limit by time passes when the rate stays at
 or under the limit and at most a tenth below it, since a guest on a loaded host misses slots: 112 of
-120 a second at a host load of 4 to 5, 2026-11-27).
+120 a second at a host load of 4 to 5, 2026-11-27), frames shown by Blt
+(under vsync "on" one a refresh or at the frame limit, with at most 2 %
+of the copies begun while the raster is in the picture: a test that loses
+the processor before it reads the counter sees a good copy as late).
 
 **Arguments.** none: everything, `desktop`: the primary and surface checks
 in the current mode. `gdi16`: GDI's 16-bit readback calibration, `vsync`,
-`reclaim`, `exclkill`: a child in exclusive mode at 640x480x16 with its
+`vsyncblt` (frames shown by Blt alone), `reclaim`, `exclkill`: a child in exclusive mode at 640x480x16 with its
 flip chain's second buffer on display ended by a plain TerminateProcess,
 the display's start for 5 s after it, the mode, then a second start with
 every HRESULT logged, the desktop's mode put back at the end (checks: the

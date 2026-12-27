@@ -209,6 +209,19 @@ u32 nv50_flip_takes_time(u32 us, u32 lines, u32 total, u32 frame_us)
     return us < first ? 0 : 1 + (us - first) / frame_us;
 }
 
+u32 nv50_blank_since(u32 line, u32 total, u32 active_end, u32 take_line, u32 pic_first, u32 pic_lines, u32 *left)
+{
+    u32 start = pic_first + pic_lines, end = pic_first, since;
+    if (take_line && take_line < active_end) {
+        start = take_line;
+        end = 0;
+    }
+    if (line >= total || start > total || (line < start && line >= end)) return NV50_IN_PICTURE;
+    since = line >= start ? line - start : line + total - start;
+    *left = total - start + end - since;
+    return since;
+}
+
 u32 nv50_flip_lead(u32 *hist, u32 n, u32 *pos, u32 seq)
 {
     u32 oldest;

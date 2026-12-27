@@ -1222,6 +1222,10 @@ Both run on the test PC with the GeForce GTS 250 (2026-12-17).
   Uplink): IDirect3DDevice3 (interface 2), pre-transformed vertices
   with two texture coordinates (FVF 0x244), a 16-bit target and a
   16-bit Z buffer. It presents with Blt, not Flip, and sets no ZBIAS.
+  Vsync "on" holds that Blt for the vertical blank (`hal32/design.md`
+  section 7, "A Blt that shows a frame"): Uplink at 640x480x16 with FSAA
+  8x runs at 60 fps and none of 3812 copies ends inside the picture (the
+  VM, 2026-12-27).
   Each wall takes two passes: the texture with Z writes and LESSEQUAL,
   then the lightmap without Z writes, blended DESTCOLOR x SRCCOLOR,
   under LESSEQUAL (EQUAL on alpha-tested surfaces such as fences).

@@ -122,7 +122,9 @@ window.
 
 - **Application-controlled** (the default): the game decides.
 - **Always on**: every picture waits for the refresh. No tearing, and
-  the frame rate does not exceed the refresh rate.
+  the frame rate does not exceed the refresh rate. This holds for
+  full-screen games that copy their pictures to the screen too, such as
+  Half-Life in Direct3D.
 - **Always off**: no picture waits. The highest frame rate, with
   tearing. Use it for benchmarks.
 
@@ -135,7 +137,8 @@ At most this many pictures a second: none (the default) or 15 to 200
 in steps of 5. With vsync off it caps what the game draws, which keeps
 the card cool and old games at a sane speed. With vsync on, a limit
 that divides the refresh rate shows every 2nd or 3rd refresh (30 at
-60 Hz).
+60 Hz). Direct3D and DirectDraw games that copy their pictures to the
+screen follow the limit only with vsync "Always on".
 
 ### Anisotropic filtering
 

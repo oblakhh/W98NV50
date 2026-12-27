@@ -586,6 +586,48 @@ static void test_takes_time(void)
     CHECK_EQ(nv50_flip_takes_time(2000000, 625, 625, 20000), 99);
 }
 
+/* the raster outside the picture: where a Blt that shows a frame goes out */
+static void test_blank(void)
+{
+    u32 left = 0, line, bad = 0, sum = 0;
+    /* native, 1024x768 scaled to 1440x1080 on 1125 lines, the picture on lines 41..1120 */
+    CHECK_EQ(nv50_blank_since(41, 1125, 1121, 1121, 41, 1080, &left), NV50_IN_PICTURE);
+    CHECK_EQ(nv50_blank_since(1120, 1125, 1121, 1121, 41, 1080, &left), NV50_IN_PICTURE);
+    CHECK_EQ(nv50_blank_since(1121, 1125, 1121, 1121, 41, 1080, &left), 0);
+    CHECK_EQ(left, 45);
+    CHECK_EQ(nv50_blank_since(1124, 1125, 1121, 1121, 41, 1080, &left), 3);
+    CHECK_EQ(left, 42);
+    CHECK_EQ(nv50_blank_since(0, 1125, 1121, 1121, 41, 1080, &left), 4);
+    CHECK_EQ(left, 41);
+    CHECK_EQ(nv50_blank_since(40, 1125, 1121, 1121, 41, 1080, &left), 44);
+    CHECK_EQ(left, 1);
+    /* native, 768 lines centred on 1080: the bars belong to it */
+    CHECK_EQ(nv50_blank_since(964, 1125, 1121, 1121, 197, 768, &left), NV50_IN_PICTURE);
+    CHECK_EQ(nv50_blank_since(965, 1125, 1121, 1121, 197, 768, &left), 0);
+    CHECK_EQ(left, 357);
+    CHECK_EQ(nv50_blank_since(196, 1125, 1121, 1121, 197, 768, &left), 356);
+    CHECK_EQ(left, 1);
+    /* VBE 1024x768: visible on lines 35..802, the frame fetched from line 0 to 767 */
+    CHECK_EQ(nv50_blank_since(0, 806, 803, 768, 35, 768, &left), NV50_IN_PICTURE);
+    CHECK_EQ(nv50_blank_since(767, 806, 803, 768, 35, 768, &left), NV50_IN_PICTURE);
+    CHECK_EQ(nv50_blank_since(768, 806, 803, 768, 35, 768, &left), 0);
+    CHECK_EQ(left, 38);
+    CHECK_EQ(nv50_blank_since(805, 806, 803, 768, 35, 768, &left), 37);
+    CHECK_EQ(left, 1);
+    /* a counter past its total, or a picture longer than the frame: nothing to go by */
+    CHECK_EQ(nv50_blank_since(1125, 1125, 1121, 1121, 41, 1080, &left), NV50_IN_PICTURE);
+    CHECK_EQ(nv50_blank_since(3, 525, 480, 480, 100, 480, &left), NV50_IN_PICTURE);
+    /* every line is in the picture or in the one blank */
+    for (line = 0; line < 1125; line++) {
+        u32 s = nv50_blank_since(line, 1125, 1121, 1121, 41, 1080, &left);
+        if (s == NV50_IN_PICTURE) continue;
+        sum++;
+        if (s + left != 45) bad++;
+    }
+    CHECK_EQ(sum, 45);
+    CHECK_EQ(bad, 0);
+}
+
 /* the bounded run-ahead: Flip k waits for the fence of Flip k - n */
 static void test_lead(void)
 {
@@ -642,6 +684,7 @@ int main(void)
     test_rule_limit();
     test_takes_line();
     test_takes_time();
+    test_blank();
     test_lead();
     if (fails) {
         fprintf(stderr, "test_settings: %d failure(s)\n", fails);

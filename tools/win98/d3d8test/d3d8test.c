@@ -4502,7 +4502,8 @@ out:
  * ms of Clear + Present to settle, then the Presents in 2 s against the
  * refresh measured on the display's line counter: a held case at refresh / n
  * within 4 % and 2 frames, one that is not held at least at 1.5 x
- * refresh. */
+ * refresh. In full screen the runtime shows the COPY swap effects' frames
+ * with Flip too, so they follow the same rules. */
 
 static HANDLE g_vxd = INVALID_HANDLE_VALUE;
 static struct nv50_settings g_saved;
@@ -4584,24 +4585,30 @@ struct pcase {
     DWORD vsync, div, interval;
     DWORD n;                            /* refreshes a Present, 0 = not held */
     const char *what;
+    DWORD swap;                         /* the swap effect, 0 = FLIP */
 };
 
 static const struct pcase pcases[] = {
-    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_ONE, 1, "application, interval ONE" },
-    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "application, interval DEFAULT" },
-    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_IMMEDIATE, 0, "application, interval IMMEDIATE: not held" },
-    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_TWO, 2, "application, interval TWO" },
-    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_THREE, 3, "application, interval THREE" },
-    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_FOUR, 4, "application, interval FOUR" },
-    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_IMMEDIATE, 1, "vsync on: IMMEDIATE waits" },
-    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_TWO, 1, "vsync on: TWO ignored" },
-    { NV50_VSYNC_OFF, 1, D3DPRESENT_INTERVAL_ONE, 0, "vsync off: ONE not held" },
-    { NV50_VSYNC_OFF, 1, D3DPRESENT_INTERVAL_THREE, 0, "vsync off: THREE ignored" },
-    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_ONE, 2, "frame limit 1/2" },
-    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_IMMEDIATE, 2, "frame limit 1/2 with IMMEDIATE: still 1/2" },
-    { NV50_VSYNC_APP, 3, D3DPRESENT_INTERVAL_TWO, 3, "frame limit 1/3 over TWO: the larger, 3" },
-    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_FOUR, 4, "frame limit 1/2 under FOUR: the larger, 4" },
-    { NV50_VSYNC_OFF, 4, D3DPRESENT_INTERVAL_ONE, 4, "vsync off, frame limit 1/4" },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_ONE, 1, "application, interval ONE", 0 },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "application, interval DEFAULT", 0 },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_IMMEDIATE, 0, "application, interval IMMEDIATE: not held", 0 },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_TWO, 2, "application, interval TWO", 0 },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_THREE, 3, "application, interval THREE", 0 },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_FOUR, 4, "application, interval FOUR", 0 },
+    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_IMMEDIATE, 1, "vsync on: IMMEDIATE waits", 0 },
+    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_TWO, 1, "vsync on: TWO ignored", 0 },
+    { NV50_VSYNC_OFF, 1, D3DPRESENT_INTERVAL_ONE, 0, "vsync off: ONE not held", 0 },
+    { NV50_VSYNC_OFF, 1, D3DPRESENT_INTERVAL_THREE, 0, "vsync off: THREE ignored", 0 },
+    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_ONE, 2, "frame limit 1/2", 0 },
+    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_IMMEDIATE, 2, "frame limit 1/2 with IMMEDIATE: still 1/2", 0 },
+    { NV50_VSYNC_APP, 3, D3DPRESENT_INTERVAL_TWO, 3, "frame limit 1/3 over TWO: the larger, 3", 0 },
+    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_FOUR, 4, "frame limit 1/2 under FOUR: the larger, 4", 0 },
+    { NV50_VSYNC_OFF, 4, D3DPRESENT_INTERVAL_ONE, 4, "vsync off, frame limit 1/4", 0 },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "application, COPY", D3DSWAPEFFECT_COPY },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "application, COPY_VSYNC", D3DSWAPEFFECT_COPY_VSYNC },
+    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "vsync on, COPY", D3DSWAPEFFECT_COPY },
+    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "vsync on, COPY_VSYNC", D3DSWAPEFFECT_COPY_VSYNC },
+    { NV50_VSYNC_ON, 2, D3DPRESENT_INTERVAL_DEFAULT, 2, "vsync on, frame limit 1/2: COPY", D3DSWAPEFFECT_COPY },
 };
 
 static void present_tests(void)
@@ -4682,6 +4689,7 @@ static void present_tests(void)
             continue;
         }
         pp.FullScreen_PresentationInterval = c->interval;
+        pp.SwapEffect = c->swap ? (D3DSWAPEFFECT)c->swap : D3DSWAPEFFECT_FLIP;
         hr = IDirect3DDevice8_Reset(dev, &pp);
         if (FAILED(hr)) {
             check(FALSE, "present %s: Reset with interval %08lx (%08lx)", c->what, c->interval, hr);

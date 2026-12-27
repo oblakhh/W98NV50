@@ -154,6 +154,18 @@ u32 nv50_flip_takes_line(u32 wline, u32 take, u32 wraps, u32 line);
  * total 0 (unknown) one take per 50 ms. */
 u32 nv50_flip_takes_time(u32 us, u32 lines, u32 total, u32 frame_us);
 
+/* The raster (line, of `total` a frame) outside the desktop's picture,
+ * where a copy onto the memory on show does not tear: from the line where
+ * the display has fetched the picture's last line until it starts again.
+ * That is natively the picture's end to its first line (centred or scaled
+ * inside the sink's timing: pic_first, pic_lines), and on the VBE path,
+ * whose display fetches a frame ahead (take_line before active_end), take_line
+ * to the counter's wrap. Returns the lines since that began and *left the
+ * lines until it ends (at least 1), or NV50_IN_PICTURE. All from
+ * SCANOUT_STATUS (api.h). */
+#define NV50_IN_PICTURE 0xffffffffu
+u32 nv50_blank_since(u32 line, u32 total, u32 active_end, u32 take_line, u32 pic_first, u32 pic_lines, u32 *left);
+
 /* Running ahead, bounded (hal32/flip.c flip_lead): hist[0..n-1] holds the
  * fences of the last n Flips as a ring whose oldest entry is at *pos (0 =
  * none yet; the caller zeroes both for a new chain). The new Flip's fence

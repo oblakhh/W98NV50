@@ -714,6 +714,40 @@ written; WASSTILLDRAWING S (L held by the frame limit) ...`. Under
 and Locks onto memory on screen or about to be (`onto memory on screen
 (no wait)`), and the first eight are logged with the line counter.
 
+**A Blt that shows a frame.** Some full-screen programs show their
+frames with a Blt from the back buffer onto the primary (Half-Life's
+Direct3D renderer). Under vsync "on" that copy waits for the vertical blank
+(`blt.c shows_frame`, `flip.c flip_blt_wait`), and the frame limit counts
+it. "Application" and "off" leave Blts alone, the frame limit too.
+
+- **Which Blt**: a copy without a colour key from other video memory onto
+  the memory on show, over more than half of the screen, by the process
+  in exclusive mode. Small Blts, fills, copies from system memory, windowed
+  programs and GDI are never held.
+- **The order**: the words of the copy are written but not kicked. The
+  frame's own work, an FSAA resolve included, is waited for first. Then
+  comes the frame limit's time, then the blank, then the kick. So only the
+  copy itself runs in the blank: 0.14 to 0.37 ms on a GeForce GTS 250 up
+  to 1024x768x32, where the blank of 1920x1080 at 60 Hz lasts 0.66 ms.
+  The entry waits for the copy's end.
+- **The blank** is where `SCANOUT_STATUS` has the counter outside the
+  picture (`core/settings.c nv50_blank_since`). The next one counts from
+  the last one's start by time, less an eighth of a frame. A poll that
+  misses a blank waits for the next one: the frame is a refresh late but
+  whole.
+- **The wait is inside the entry**, like WaitForVerticalBlank's, and ends
+  after the refreshes the rule asks for and two more. The HAL lock is held
+  meanwhile. The answer is not DDERR_WASSTILLDRAWING: a Flip may be
+  written at any time after the take point, but this copy only in the
+  blank, which a program that asks again now and then would keep missing.
+- **Two screens**: the copy follows the primary screen's blank.
+- **Direct3D 8's COPY swap effects** in full screen reach the HAL as
+  Flips, so they follow the rules above (`d3d8test present`).
+
+The log has the first eight such copies with the line counter, and
+`frames shown by Blt` every 600 frames and at the chain's end. Checked by
+`ddtest vsyncblt`.
+
 **Settings for one game.** A program may have its own vsync, frame limit,
 anisotropy, FSAA and transparency antialiasing (`core/profile.h`, keys
 under `Software\W98NV50\nv50\Games`). `hal_settings` returns the general

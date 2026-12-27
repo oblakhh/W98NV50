@@ -406,6 +406,9 @@ void  d3dtex_gpu_written(void);
 #define FW_LOCK 2
 #define FW_SHLOCK 3                     /* a Lock that leaves the memory alone (shadow_lock_direct): not counted */
 void  flip_wait_for(DWORD cpu, DWORD what);     /* memory leaving the screen: wait until it has (not with vsync off) */
+BOOL  flip_blt_shows(DWORD cpu);        /* vsync "on", and this memory is on show: a frame's Blt onto it waits (below) */
+void  flip_blt_wait(void);              /* the GPU's work so far done, the frame limit's time over, the raster in the blank */
+void  flip_blt_done(void);              /* that Blt's copy is finished: statistics */
 void  flip_poll(void);                  /* hal_enter: a start waiting for the take point (vsync off) */
 void  flip_reset(void);                 /* GDI's screen back on display */
 void  flip_new_chain(void);             /* log the next chain's first flips */
