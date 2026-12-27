@@ -16,12 +16,12 @@ WENV   := WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h
 CFLAGS := -q -wx -we -wcd=303 -fr -s -zl -zls -mf -fpi87 -ei -6s -fp6 -oeatxhn -d0 -zastd=c99 -bt=vxd
 INC    := -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I.
 
-CORE   := bar board bo clk comptag fence fifo gr grctx grctx_nv50 instmem intr logring mmu mode_vbe owner screen settings therm vram
+CORE   := bar board bo clk comptag fence fifo gr grctx grctx_nv50 instmem intr logring mmu mode_vbe owner screen settings shadowfb therm vram
 # core/bios (VBIOS tables and init-script interpreter, M0) and core/disp
 BIOS   := tables init devinit
 DISP   := i2c disp evo mode edid native curs
 # main.obj first: the DDB is the first thing in the data object
-OBJS   := $(OUT)/main.obj $(OUT)/ioctl.obj $(OUT)/log.obj $(OUT)/dostrace.obj $(OUT)/minivdd.obj $(OUT)/process.obj $(OUT)/registry.obj $(OUT)/vmm9x.obj $(OUT)/win9x_vxd.obj \
+OBJS   := $(OUT)/main.obj $(OUT)/ioctl.obj $(OUT)/log.obj $(OUT)/dostrace.obj $(OUT)/shadow.obj $(OUT)/minivdd.obj $(OUT)/process.obj $(OUT)/registry.obj $(OUT)/vmm9x.obj $(OUT)/win9x_vxd.obj \
           $(addprefix $(OUT)/core_,$(addsuffix .obj,$(CORE))) \
           $(addprefix $(OUT)/bios_,$(addsuffix .obj,$(BIOS))) \
           $(addprefix $(OUT)/disp_,$(addsuffix .obj,$(DISP)))

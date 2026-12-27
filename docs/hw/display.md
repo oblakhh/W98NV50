@@ -397,7 +397,9 @@ read back equal through BAR1, and what the driver writes through BAR1
 in the VM and reads one in 680 us (2026-12-26). An `INVLPG` with the read
 that follows costs 68 ns.
 
-In a VBE mode the pitch in 8-byte units is in CR13 (64h for 800 bytes).
+In a VBE mode the pitch in 8-byte units is in CR13 (64h for 800 bytes),
+its upper bits in CR3B (4F06h with 2560 and 5120 bytes: 40h and 1, 80h
+and 2).
 The bank of the A0000h window is in CR1C to CR1F, in units of 32 KB: 4F05h
 and the protected-mode interface write CR1C, CR1D, CR1E and CR1F with the
 low and high byte of twice the bank for both the read and the write

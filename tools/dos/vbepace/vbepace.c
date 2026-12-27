@@ -37,6 +37,11 @@
  *                  rows) and of a page mirrored in place, row by row
  *                  through a buffer, as Build-engine games draw a mirror;
  *                  each in ordinary memory too, for comparison
+ *               d  a bar drawn into the page on show once a retrace, no flip
+ *               g  the same with 2560 bytes a line (4F06h), G with 5120
+ *               x  pages drawn whole in columns, one colour a frame, and
+ *                  shown: through 4F07h after a wait for the retrace, then
+ *                  through the protected-mode interface without one
  *               2  the linear framebuffer mapped again, whole and in part
  *                  (DPMI 0800h): the addresses, and whether a write
  *                  through one mapping is read through the others
@@ -46,10 +51,13 @@
  *                  the driver's calls came before Windows saved the
  *                  video memory
  *               b  INT 10h AH=0Fh as an INT in protected mode and through
- *                  DPMI 0300h (for DosTrace: does the driver see both)
+ *                  DPMI 0300h (for DosTrace: does the driver see both),
+ *                  then text the BIOS draws into the page on show, read
+ *                  and drawn over through the linear framebuffer
  *               k  the bank set by 4F05h and by the protected-mode
  *                  interface, and memory written through one view and read
- *                  through the other
+ *                  through the other; between them the mode set again
+ *                  with the memory kept
  *               s  the driver's own measurements (DosTrace: page tables,
  *                  the second view of the memory, costs, time-outs)
  *               c  the VGA's start registers CR0C and CR0D written through
@@ -568,6 +576,98 @@ static void phase_crtc(u32 secs)
     vbe(0x4F07, 0x0080, 0, 0, 0);           /* page 0 again, CR35 too */
 }
 
+/* A program that draws into the page on show and never flips: a white bar
+ * moves over the picture, once a retrace. wide: with a line of so many
+ * bytes (4F06h), of which the screen shows the first 800. At the end the bar
+ * stands still, 200 pixels from the left, for two seconds. */
+static void bar(u32 x, u8 c, u32 line)
+{
+    u32 i, y;
+    for (i = 0; i < 40; i++) for (y = 0; y < yres; y++) fb[y * line + x + i] = c;
+}
+
+static void phase_visible(u32 secs, u32 wide)
+{
+    u64 t0, t, end;
+    u32 n = 0, x = 0, line = pitch, y;
+    struct rmregs rm;
+    mark(wide ? "[g] the page on show, a long line" : "[d] the page on show");
+    note_s("\n[%s] a bar drawn into the page on show, no flip\n", wide ? "g" : "d");
+    vbe(0x4F07, 0x0080, 0, 0, 0);
+    if (wide) {
+        memset(&rm, 0, sizeof rm);
+        rm.eax = 0x4F06;
+        rm.ecx = wide;
+        if (rm_int(0x10, &rm) || (rm.eax & 0xFFFF) != 0x004F) { note("bar: 4F06h was refused\n", 0, 0, 0, 0); return; }
+        line = rm.ebx & 0xFFFF;
+    }
+    for (y = 0; y < yres; y++) memset((void *)(fb + y * line), 1, xres);
+    t0 = rdtsc();
+    end = t0 + tsc_hz * secs;
+    do {
+        wait_retrace();
+        bar(x, 1, line);
+        x = (x + 8) % (xres - 40);
+        bar(x, 15, line);
+        n++;
+        t = rdtsc();
+    } while (t < end);
+    bar(x, 1, line);
+    bar(200, 15, line);
+    mark("bar: stands");
+    end = rdtsc() + tsc_hz * 2u;
+    while (rdtsc() < end) ;
+    note("bar: %lu steps in %lu ms (%lu a second), %lu bytes a line\n", n, us_of(t - t0) / 1000u, (u32)((u64)n * tsc_hz / (t - t0)),
+         line);
+    if (wide) {
+        memset(&rm, 0, sizeof rm);
+        rm.eax = 0x4F06;
+        rm.ecx = xres;
+        rm_int(0x10, &rm);
+    }
+    draw_pages();
+}
+
+/* A game's frame: a page drawn whole, in columns, then shown. Each frame has
+ * one colour, so any picture with two colours shows old content. Half the
+ * phase waits for the retrace and calls 4F07h, half goes through the
+ * protected-mode interface without waiting. */
+static void phase_draw(u32 secs)
+{
+    u64 t0, t, half = tsc_hz * secs / 2u, a, draw;
+    u32 how, n, p = 0, x, y, start;
+    mark("[x] pages drawn in columns and shown");
+    note("\n[x] pages drawn in columns, one colour a frame, and shown\n", 0, 0, 0, 0);
+    for (how = 0; how < 2; how++) {
+        if (how && !pmi_start) break;
+        mark(how ? "x: interface" : "x: 4F07h");
+        n = 0; draw = 0; t0 = rdtsc();
+        do {
+            volatile u8 *base;
+            u8 c = (u8)(1 + n % 6);
+            p = (p + 1) % pages;
+            base = fb + p * page_bytes;
+            a = rdtsc();
+            for (x = 0; x < xres; x++) for (y = 0; y < yres; y++) base[y * pitch + x] = c;
+            draw += rdtsc() - a;
+            if (how) {
+                start = p * page_bytes / 4u;
+                pmi_call(pmi_start, 0x4F07, 0x0080, start & 0xFFFF, start >> 16);
+            } else {
+                wait_retrace();
+                vbe(0x4F07, 0x0000, 0, (u16)(p * yres), 0);
+            }
+            n++;
+            t = rdtsc();
+        } while (t - t0 < half);
+        note(how ? "draw: the interface: " : "draw: own wait, 4F07h: ", 0, 0, 0, 0);
+        note("%lu frames in %lu ms (%lu a second), %lu us to draw one\n", n, us_of(t - t0) / 1000u,
+             (u32)((u64)n * tsc_hz / (t - t0)), us_of(draw) / n);
+    }
+    vbe(0x4F07, 0x0080, 0, 0, 0);
+    draw_pages();
+}
+
 /* How fast the linear framebuffer takes the program's writes: the last
  * page filled one byte at a time in columns (as a game draws walls) and
  * in rows, for half the phase each. Uncached video memory takes some tens
@@ -768,6 +868,60 @@ static void phase_away(void)
     draw_pages();
 }
 
+/* until the driver, where it keeps the framebuffer in memory, has had a
+ * few frames to take the pages just touched */
+static void settle(void)
+{
+    u64 end = rdtsc() + tsc_hz / 4u;
+    while (rdtsc() < end) ;
+}
+
+/* The BIOS draws two characters at the top left of the page on show: they
+ * must be in what the program reads, nothing else may have changed, and
+ * what the program draws over them must stay. */
+#define CELLS_X 80u
+#define CELLS_Y 64u
+static void text_check(u32 fn, const char *name)
+{
+    static u8 seen[CELLS_X * CELLS_Y];
+    struct rmregs rm;
+    u32 x, y, drawn = 0, out = 0, bad = 0, right = 0, low = 0;
+    for (y = 0; y < CELLS_Y; y++) for (x = 0; x < CELLS_X; x++) fb[y * pitch + x] = PAT(x, y, 5);
+    settle();
+    memset(&rm, 0, sizeof rm);
+    rm.eax = 0x0200;                        /* the cursor to 0, 0 */
+    rm_int(0x10, &rm);
+    if (fn == 0x13) {
+        memcpy(lin_ptr((u32)dos_seg * 16), "WM", 2);
+        memset(&rm, 0, sizeof rm);
+        rm.eax = 0x1300;
+        rm.ebx = 0x000F;
+        rm.ecx = 2;
+        rm.es = dos_seg;
+        rm_int(0x10, &rm);
+    } else for (x = 0; x < 2; x++) {
+        memset(&rm, 0, sizeof rm);
+        rm.eax = 0x0E00 | (x ? 'M' : 'W');
+        rm.ebx = 0x000F;
+        rm_int(0x10, &rm);
+    }
+    for (y = 0; y < CELLS_Y; y++) for (x = 0; x < CELLS_X; x++) seen[y * CELLS_X + x] = fb[y * pitch + x];
+    for (y = 0; y < CELLS_Y; y++) for (x = 0; x < CELLS_X; x++) {
+        if (seen[y * CELLS_X + x] == PAT(x, y, 5)) continue;
+        if (x < 32 && y < 32) {
+            drawn++;
+            if (x > right) right = x;
+            if (y > low) low = y;
+        } else out++;
+    }
+    for (y = 0; y < CELLS_Y; y++) for (x = 0; x < CELLS_X; x++) fb[y * pitch + x] = PAT(x, y, 6);
+    settle();
+    for (y = 0; y < CELLS_Y; y++) for (x = 0; x < CELLS_X; x++) if (fb[y * pitch + x] != PAT(x, y, 6)) bad++;
+    note_s("bios: text by %s:", name);
+    note(" %lu bytes drawn (to %lu, %lu), %lu outside the characters", drawn, right, low, out);
+    note(", %lu wrong after drawing over them%s\n", bad, (u32)(drawn && !out && !bad ? ": ok" : ": FAIL"), 0, 0);
+}
+
 static void phase_bios(void)
 {
     union REGS r;
@@ -781,7 +935,11 @@ static void phase_bios(void)
     note("\n[b] INT 10h AH=0Fh, an INT in protected mode: AX %04lx", r.w.ax, 0, 0, 0);
     note("; DPMI 0300h (AX=0F01h): AX %04lx; DosTrace %s\n", vbe(0x0F01, 0x2222, 0, 0, 0), (u32)(a < 0 ? "off" : "on"), 0, 0);
     drv(11, 0);
+    text_check(0x0E, "AH=0Eh");
+    text_check(0x13, "AH=13h");
 }
+
+static u32 mode_number(void);
 
 static void phase_bank(void)
 {
@@ -792,7 +950,17 @@ static void phase_bank(void)
     for (how = 0; how < 2; how++) {
         u32 bank = 0x100000 / (vm.gran_kb * 1024u);
         if (how && !pmi_window) { note("bank: no protected-mode interface\n", 0, 0, 0, 0); break; }
+        /* the mode set again with bit 15, the memory kept: the driver's
+         * shadow, held off by the first way, is on again for the second */
+        if (how) {
+            for (i = 0; i < 4096; i++) fb[0x180000 + i] = PAT(i, 9, 1);
+            settle();
+            vbe(0x4F02, (u16)(0xC000 | mode_number()), 0, 0, 0);
+            for (i = 0; i < 4096; i++) if (fb[0x180000 + i] != PAT(i, 9, 1)) bad++;
+            note("bank: the mode set again with the memory kept: %lu bytes wrong so far\n", bad, 0, 0, 0);
+        }
         for (i = 0; i < 4096; i++) fb[0x100000 + i] = PAT(i, 3, how);
+        settle();
         drv(9, 0);
         if (how) pmi_call(pmi_window, 0x4F05, 0, 0, bank);
         else vbe(0x4F05, 0, 0, (u16)bank, 0);
@@ -949,6 +1117,7 @@ static u32 secs;
 static int mode = -1, mode_set;
 
 static int mode_is_set(void) { return mode_set; }
+static u32 mode_number(void) { return (u32)mode; }
 
 /* the VBE mode, its pages drawn, at the first phase that needs it */
 static void ensure_mode(void)
@@ -1069,6 +1238,10 @@ int main(int argc, char **argv)
         case 'c': ensure_mode(); phase_crtc(secs); break;
         case 'm': ensure_mode(); phase_mem(secs); break;
         case 'r': ensure_mode(); phase_read(secs); break;
+        case 'd': ensure_mode(); phase_visible(secs, 0); break;
+        case 'g': ensure_mode(); phase_visible(secs, 2560); break;
+        case 'G': ensure_mode(); phase_visible(secs, 5120); break;
+        case 'x': ensure_mode(); phase_draw(secs); break;
         case '2': ensure_mode(); phase_second(); break;
         case 'a': ensure_mode(); phase_away(); break;
         case 'b': ensure_mode(); phase_bios(); break;

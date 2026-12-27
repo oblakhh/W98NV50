@@ -161,8 +161,10 @@ full-screen DOS box:
 - `VBEPACE`: what a DOS game's timer and page flips meet, measured
   inside the program. With `tools/capture/capwatch.py` on the capture
   stream it counts frames shown from a wrong start. Its phases `2`, `a`,
-  `b`, `k` and `s` look at what a shadow of the framebuffer meets, with
-  the driver's `DosTrace` on (testing.md 2.3).
+  `b`, `k` and `r` check that a program finds its pixels again: through a
+  second mapping, a switch to the desktop, the BIOS's text, the bank
+  window (testing.md 2.3, `ShadowLfb`). `d`, `g` and `x` draw as games do:
+  into the page on show, with a long line, whole pages in columns. `s` needs the driver's `DosTrace`.
 - `NV50INFO`: the card-information package, for the owner of a card we
   do not have (the section above).
 

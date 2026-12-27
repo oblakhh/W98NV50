@@ -270,6 +270,7 @@ static void vxd_system_exit(u32 msg)
 {
     if (vxd.exited) return;
     vxd.exited = NV_TRUE;
+    vxd_shadow_stop();
     vxd_disp_tick_stop();
     if (!vxd.open) return;
     os_info("control: message %02x, Windows is going down: the card is left for the next owner", msg);

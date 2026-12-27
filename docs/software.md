@@ -1385,6 +1385,31 @@ linear framebuffer.
   second, without waiting for the retrace bit (so its starts spread over
   the raster), and still reads port 3DAh 82000 times a second. Its
   engine draws walls and sprites in columns.
+- **It draws in one of two ways**, chosen anew at each flip from the
+  frame before (its `nextpage`, read from the running game). When the
+  mirrors and see-through parts cover more than an eighth of all it drew,
+  it draws the next frame in its own memory and copies the picture to the
+  card in rows. Else it draws straight into the framebuffer, and draws a
+  mirror by reading the picture back from the card. So **a small mirror
+  is the slow case**, not a large one.
+- **The shadow framebuffer** (`SHADOW1.REG`, off by default) takes that
+  away. Flips a second and the share of the time the game's own code
+  runs, 800x600, standing still, two runs each (the 9800 GT in the VM,
+  2026-12-27, `tools/dos/mirrormap`):
+
+  | View | Off | On |
+  | --- | --- | --- |
+  | a small mirror (512 wide) | 29.6, 74 % | 59.7, 7 % |
+  | a wall of mirror | 59.7, 9 % | 59.7, 8 % |
+  | no mirror | 59.7, 19 % | 59.7, 6 % |
+
+  59.7 is the raster's rate, which the game waits for.
+
+  On the test PC (a GTS 250, 2026-12-27) `DNRATE` in front of a mirror at
+  a medium distance shows 60 instead of about 21, and 97 % of the frames
+  in play come one frame after the one before. The longest copy at a flip
+  takes 0.25 ms, the longest tick 0.65 ms, so neither can cost the game a
+  tick of its 120 Hz clock (8.3 ms).
 - **What the driver does for it**, each switch in `SETTINGS.md` "The
   switch files", each measurement in [hw/display.md](hw/display.md)
   "Release and DOS boxes": it puts the second screen on head 0 before

@@ -99,6 +99,9 @@ void nv50_shadow_init(struct nv50_shadow *s, const struct nv50_shadow_port *port
  * syncs down, 4F05h holds the VM off. ax, bx: the program's. ms: any clock. */
 void nv50_shadow_int10(struct nv50_shadow *s, u32 vm, u32 ax, u32 bx, u32 ms);
 
+/* A call that touches no video memory (section 8.1 of the plan). */
+nv_bool nv50_shadow_int10_passes(u32 ax);
+
 /* A 4F02h has returned (mini-VDD function 47), the VM owns the display;
  * ok: AX was 004Fh. Arms for a mode with the linear framebuffer. NV_TRUE:
  * newly armed, and this is the moment for nv50_shadow_take_zero. The
@@ -119,7 +122,7 @@ void nv50_shadow_fail(struct nv50_shadow *s, u32 cause);
 
 /* ---- the pool */
 
-/* Pages the pool should grow by now: NV50_SHADOW_PIECE, less at the limit, or 0. */
+/* Pages the pool may grow by: NV50_SHADOW_PIECE, less at the limit, or 0. */
 u32 nv50_shadow_pool_want(const struct nv50_shadow *s);
 /* `n` locked pages at these physical addresses. They get the slots from
  * the pool's old size on. Returns the pages accepted (all, or 0). */

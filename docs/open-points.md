@@ -290,6 +290,15 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   frame is seen. It is settled when `DosFlipTest` finds the line on the
   test PC's screen (testing.md 3.5) and `docs/hw/display.md` "Display
   start (VGA CRTC)" records it.
+- **Duke Nukem 3D has wrong colours after the second return from the
+  desktop.** At 800x600 the first Alt+Tab and return is right. From the
+  second on the picture is right and its palette is not, until the game's
+  menu sets the palette again. The same false colours come with and
+  without the shadow framebuffer (the VM, 2026-12-27). The VDD's save
+  and restore of the DAC around the driver's own is the place to look,
+  first whether the 6- or 8-bit width of the DAC is the same at both. It
+  is settled when three returns in a row are right, in the VM and on the
+  test PC.
 - Columns written into the VBE framebuffer stay at 96 ns a byte even
   with write-combining. That is roadmap item 3, the shadow framebuffer
   (`docs/plans/shadowfb-plan.md`), not an entry here.
@@ -974,6 +983,9 @@ and in `docs/ddi/runtime.md`.
   there the ROM shadow is the cause (`docs/environment.md` 5.7): the
   image is blank when INT 10h AH=00h returns, and its first line of text
   came before `romguard.py` had the image back. It now waits for that.
+  Duke Nukem 3D dies there too when it quits, and so does the next DOS
+  program after a DOS box was terminated, each in the second of a restore
+  in romguard's log (2026-12-27).
   For the others the shadow is the suspect, and the tools in the VM avoid
   `COMMAND.COM`. It is settled when the crashes are traced to the
   shadow (and go with the entry above), or reproduced on a PC.

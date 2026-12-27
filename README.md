@@ -49,7 +49,8 @@ The choice is yours.
 - **DOS games** in VGA and VESA modes, full screen or in a window. In a
   full-screen DOS box both screens show the game, page flipping works
   without torn or wrong frames, and VESA games draw into fast video
-  memory.
+  memory. An experimental switch lets them draw into ordinary memory,
+  which speeds up mirrors in Duke Nukem 3D.
 - **Picture quality**: antialiasing (FSAA) up to 8x, transparency
   antialiasing for leaves and fences, anisotropic filtering up to 16x.
 - **Compatibility** with early 3D engines: 16-bit render paths, table

@@ -170,8 +170,7 @@ void nv50_shadow_disarm(struct nv50_shadow *s, nv_bool card_newer)
     s->vm = 0;
 }
 
-/* Calls that touch no video memory (section 8.1 of the plan). */
-static nv_bool int10_passes(u32 ax)
+nv_bool nv50_shadow_int10_passes(u32 ax)
 {
     u32 ah = (ax >> 8) & 0xFFu, al = ax & 0xFFu;
     if (ah == 0x4Fu)
@@ -195,7 +194,7 @@ void nv50_shadow_int10(struct nv50_shadow *s, u32 vm, u32 ax, u32 bx, u32 ms)
         return;
     }
     /* the VDD's own calls while it saves and restores: every page is direct */
-    if (s->state != NV50_SHADOW_ARMED || s->paused || int10_passes(ax)) return;
+    if (s->state != NV50_SHADOW_ARMED || s->paused || nv50_shadow_int10_passes(ax)) return;
     if (ax == 0x4F05u) {
         nv50_shadow_fail(s, NV50_SHADOW_C_BANK);
         return;
@@ -252,7 +251,7 @@ void nv50_shadow_resume(struct nv50_shadow *s)
 u32 nv50_shadow_pool_want(const struct nv50_shadow *s)
 {
     if (s->state != NV50_SHADOW_ARMED || s->paused || s->pool_full) return 0;
-    if (s->nfree >= NV50_SHADOW_PIECE || s->pool >= s->limit) return 0;
+    if (s->pool >= s->limit) return 0;
     return NV_MIN(NV50_SHADOW_PIECE, s->limit - s->pool);
 }
 

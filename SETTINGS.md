@@ -189,6 +189,8 @@ restart Windows for it to take effect.
 | `DOSRETR0.REG` | only the longer retrace signal off                 |
 | `LFBWC0.REG`   | the fast video memory for VESA DOS games off       |
 | `LFBWC1.REG`   | the fast video memory on again                     |
+| `SHADOW1.REG`  | the shadow framebuffer on (experimental, see below)|
+| `SHADOW0.REG`  | the shadow framebuffer off again                   |
 | `LOGCOM1.REG`  | the driver's log on COM1 too (a null-modem cable)  |
 | `LOGAUTO.REG`  | the log back to normal                             |
 | `VGAMODE.REG`  | Windows starts on its plain VGA driver next time   |
@@ -211,6 +213,11 @@ turns off:
 - **Fast video memory in VESA modes** (`LFBWC0.REG`). The driver makes
   the memory a VESA game draws into write-combined, so a row of pixels
   is written in a fraction of the time.
+- **The shadow framebuffer** (`SHADOW1.REG` turns it on, it is off
+  otherwise). A VESA game with a linear framebuffer then draws into
+  ordinary memory, and the driver copies what changed to the card. This
+  helps most where a game reads its picture back or draws in columns. It
+  is an experiment: a game that draws into the picture on show may tear.
 
 ## The VESA fallback
 
@@ -246,7 +253,8 @@ apply at once. A value that is absent means the default.
 | `fan_fixed` | the fixed fan minimum     | percent, 0 to 100             |
 
 The switch files set these values in the same key, each 1 by default:
-`MiniVDD`, `DosFlip`, `DosRetrace` and `LfbWC`, and `LogTo` (0
-automatic, 7 with COM1). `PalTextures` (0 off, 1 on, 1 by default) is
-the one value you set yourself, with Regedit. Developers find the test
-switches in `vxd/design.md` "Registry switches" in the source.
+`MiniVDD`, `DosFlip`, `DosRetrace` and `LfbWC`. Two more are 0 by
+default: `ShadowLfb`, and `LogTo` (0 automatic, 7 with COM1).
+`PalTextures` (0 off, 1 on, 1 by default) is the one value you set
+yourself, with Regedit. Developers find the test switches in
+`vxd/design.md` "Registry switches" in the source.

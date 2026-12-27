@@ -240,8 +240,12 @@ default. The kit's `.REG` files and `tools/vm/nvreg.sh` set them.
 | `DosFlip` | the same | 1 (default): a DOS program's display start written as one (section 11); 0 the VBIOS's three writes |
 | `DosRetrace` | the same | 1 (default): the retrace bit lasts 15 lines in such a program; 0 as the VBIOS set it. Needs `DosFlip` |
 | `LfbWC` | at load | 1 (default): write-combining for the VBE modes' linear framebuffer (section 12); 0 uncached |
+| `ShadowLfb` | `Init_Complete` and every MODE_SET | 1: a DOS program's linear framebuffer is kept in ordinary memory (section 11, "The shadow framebuffer"). 0 (default): none of it runs. Needs `MiniVDD` and `DosFlip` |
+| `ShadowLfbKB` | the first time `ShadowLfb` is 1 (a restart applies a change) | how much memory it may use, default 8192. The rest of the framebuffer stays direct |
+| `ShadowLfbTest` | with `ShadowLfb` | test hook: that many clean pages of the picture on show are compared with the card after every flip and tick (about 0.7 ms a page) |
 | `DispFallback` | every MODE_SET | the mode set's give-up B (`core/disp/design.md` section 16): 0 (default) re-init and LEAVE, 1 FULL, 2 LEAVE as it is |
 | `DispTest` | every MODE_SET, armed once per value | test hook, `kind << 8 \| count`: 1 the next count sets fail before they push (`fail_set`), 2 the next count inits take the first idle read (`early_take`), 3 the next init fails at step count 1-3 (`fail_init`), 4 the next count supervisor requests dropped (`skip_super`; at stage 1 it wedges the engine: a session's last test), 5 the next count requests left unacked (`stick_intr`: the storm guard trips, interrupts are polled for the rest of the boot), 6 the storm guard allows count x 1000 passes |
+| `DosFlipRate` | with the mini-VDD's switches | for measuring: 1 to 60 logs a DOS program's page flips a second (`flip: ... starts in ... ms`) every so many seconds. 0 (default): no line |
 | `DosFlipTest` | with the mini-VDD's switches | test hook: starts written inside a moving window of lines are split 40 us apart, to find the line on which the display takes the start (`docs/testing.md`) |
 | `DosTrace` | at `Init_Complete` (a restart applies it) | test hook (`dostrace.c`): 1 logs which of the VDD's calls, control messages and INT 10h calls come around a full-screen DOS box, and lets `VBEPACE` ask for measurements (`docs/testing.md` section 2.3). It hooks INT 10h and registers eleven more mini-VDD functions. Absent or 0: none of that |
 | `RescanTest` | every DISP_RESCAN | test hook: port 2's DAC load test answers its low byte (1: a screen without EDID; 0 the DAC's own answer), so a VM without a second screen can plug one in, and port 1's its second byte (257: both, two more screens for a card whose own is on port 3) |
@@ -458,6 +462,40 @@ Serving INT 10h 4F07h in the driver was considered and not built: the
 program the pacing was seen in does not call it, a hook of the interrupt
 does not reach the protected-mode interface's copy, and a wait for the
 display inside ring 0 would hold up the game's timer interrupts.
+
+**The shadow framebuffer** (`shadow.c`, `ShadowLfb`, off by default).
+While a DOS program is full screen in a VBE mode with the linear
+framebuffer, the page-table entries of the window it draws into point at
+ordinary memory, so its reads and writes run at memory speed. The driver
+copies what changed to the card. `core/shadowfb.c` keeps the books, and
+`docs/plans/shadowfb-plan.md` has the reasons.
+
+- **Start**: the first time the switch is 1, the window's page tables are
+  mapped, all 4096 entries checked, INT 10h hooked in VMM's V86 chain and
+  the mini-VDD functions 39 and 43 registered. A failure says so, and the
+  driver works as without the switch.
+- **On** at the first function 47 after a 4F02h with the linear bit. The
+  memory (`ShadowLfbKB`) is allocated then, in pieces of 256 KB. After a
+  mode set that clears, the VBIOS's 256 KB are read from the card and the
+  other pages zeroed on both sides. About 40 ms, nearly all of it the
+  reading. After a mode set that keeps the memory, pages come by use.
+- **A display start** copies the dirty pages of its picture before it is
+  committed. **A time-out every 16 ms** takes pages the program has begun
+  to use, for at most 1.5 ms, and copies what is dirty in the picture on
+  show. It leaves a tick out while the BIOS draws or sets a mode.
+- **The card gets everything back** before a mode set, a BIOS call that
+  draws, the VDD's save (43 pauses, because the VDD makes bank calls of
+  its own before 39) and at the VM's end. After the VDD's restore the
+  pages the program had used are read back in one go.
+- **A program that uses the bank window** (4F05h, or a write to CR1C to
+  CR1F from outside the BIOS) has its pages direct until its next mode
+  set.
+- **An entry that is not what the driver left there** ends the shadow
+  until the restart. The memory is freed only when all 4096 entries hold
+  the window again, and never when Windows goes down.
+
+Each session ends with two `shadow: ... ended` lines: pages zeroed, read
+and copied, what took them back, and the longest flip and tick.
 
 ## 12. Write-combining
 

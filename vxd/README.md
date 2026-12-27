@@ -16,6 +16,7 @@ come from.
 | --- | --- |
 | `main.c` | the DDB (exported as ordinal 1), the control procedure (a naked register-interface wrapper around `nv50vxd_control`), the 16-bit PM API entry, the fan timer and the display supervisor tick |
 | `ioctl.c` | the requests of `core/include/nv50core/api.h`, for DeviceIoControl and the PM API alike, and the display test switches |
+| `shadow.c` | the shadow framebuffer (`ShadowLfb`): a DOS program's linear framebuffer kept in ordinary memory (`design.md` section 11) |
 | `dostrace.c` | the test hook `DosTrace`: what comes around a full-screen DOS box, logged, and the measurements `VBEPACE` asks for (`design.md` section 7) |
 | `minivdd.c` | the mini-VDD functions: the release before the VBIOS's mode set for a DOS box, a DOS program's display start written as one (the CRTC port trap), the longer retrace bit (CR11), the switches `MiniVDD`, `DosSecond`, `DosFlip`, `DosRetrace` |
 | `process.c` | the Win32 processes Windows announced, for BO_OWN, CHAN_OWN and the reclaim of a dead process's buffers and channels |

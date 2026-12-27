@@ -1,0 +1,5 @@
+REGEDIT4
+
+[HKEY_LOCAL_MACHINE\Software\W98NV50\nv50]
+"ShadowLfb"=dword:00000001
+

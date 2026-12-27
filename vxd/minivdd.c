@@ -200,7 +200,8 @@ static u32 mv_hold_run;             /* the VM's execution time at the first held
 static u32 mv_low_seen, mv_tri_row; /* while written at once: low bytes seen, CR35 after them in a row */
 static u32 mv_low_row;              /* held bytes written late, in a row with no CR35 */
 static u32 mv_gap_max;              /* the longest CR0C/CR0D -> CR35, us */
-static u64 mv_last_commit;
+static u64 mv_last_commit, mv_first_commit, mv_rate_t;
+static u32 mv_rate, mv_rate_n;       /* DosFlipRate: seconds a line, 0 none */
 /* where the starts were written: head 0's line counter at the CR35 write
  * by raster region, and the time from one start to the next */
 #define FLIP_LINES 6u
@@ -331,7 +332,19 @@ static void flip_stats(u32 line)
         k = d < 5000u ? 0 : d < 14000u ? 1 : d < 20000u ? 2 : d < 30000u ? 3 : d < 37000u ? 4 : d < 54000u ? 5 : 6;
         mv_h_gap[k]++;
     }
+    else mv_first_commit = now;
     mv_last_commit = now;
+    if (mv_rate) {                                                  /* DosFlipRate: a line every so many seconds */
+        if (!mv_rate_t) mv_rate_t = now;
+        else mv_rate_n++;
+        if (now - mv_rate_t >= (u64)mv_rate * 1000000u) {
+            d = (u32)(now - mv_rate_t) / 1000u;
+            os_info("minivdd: flip: %u starts in %u ms: %u.%u a second", mv_rate_n, d, mv_rate_n * 1000u / d,
+                    mv_rate_n * 10000u / d % 10u);
+            mv_rate_t = now;
+            mv_rate_n = 0;
+        }
+    }
 }
 
 /* TEST HOOK, DosFlipTest (a DWORD in the settings key, read with the other
@@ -429,6 +442,14 @@ static void flip_commit(u32 cr35)
     flip_stats(line);
 }
 
+/* the shadow framebuffer before a start that comes without CR35: the
+ * bytes of mask bits 0 (CR0C) and 1 (CR0D), the rest as the card has it */
+static void shadow_low(u32 mask, u32 c0, u32 d0)
+{
+    u32 a = nv_rd32(&mv_vxd->core, 0x61940c), b = nv_rd32(&mv_vxd->core, 0x619434);
+    vxd_shadow_flip(mv_flip_vm, (mask & 1u ? c0 : a & 0xffu) << 8 | (mask & 2u ? d0 : (a >> 8) & 0xffu) | (b >> 8 & 0xffu) << 16);
+}
+
 static void flush_timeout_entry(void);
 
 static void flip_flush_arm(void)
@@ -457,6 +478,7 @@ void __cdecl nv50vxd_flip_flush(void)
         return;
     }
     vdd_get_vm_info();
+    if (vxd_shadow_on && mv_crtc_vm == mv_flip_vm) shadow_low(mv_pend, mv_held[0], mv_held[1]);
     f = cpu_save_flags_cli();
     if (mv_crtc_vm == mv_flip_vm) {
         idx = io_in8(0x3d4);
@@ -514,7 +536,13 @@ u32 __cdecl nv50vxd_crtc_out(u32 vm, u32 index, u32 data)
         flip_flush_arm();
         return 1;
     }
+    if (index >= 0x1cu && index <= 0x1fu && vxd_shadow_on) vxd_shadow_bank(vm);
     if (index == 0x35u && mv_pend) {
+        if (vxd_shadow_on) {
+            r = nv_rd32(&mv_vxd->core, 0x61940c);
+            r = ((mv_pend & 1u) ? mv_held[0] : r & 0xffu) << 8 | ((mv_pend & 2u) ? mv_held[1] : (r >> 8) & 0xffu) | data << 16;
+            vxd_shadow_flip(vm, r);
+        }
         if (vxd_dostrace_on) vxd_dostrace_inside(1);
         flip_commit(data);
         if (vxd_dostrace_on) vxd_dostrace_inside(0);
@@ -524,6 +552,7 @@ u32 __cdecl nv50vxd_crtc_out(u32 vm, u32 index, u32 data)
      * low bytes again, FLIP_LOWONLY times in a row, and they are held again */
     if (mv_lowonly) {
         if (r < 2u) {
+            if (vxd_shadow_on) shadow_low(1u << r, data, data);
             if (mv_low_seen == 2u) mv_tri_row = 0;      /* low bytes again with no CR35 since */
             if (r == 1u) mv_low_seen = 2u; else if (!mv_low_seen) mv_low_seen = 1u;
         } else if (index == 0x35u && mv_low_seen) {
@@ -658,6 +687,7 @@ static void flip_disarm(const char *why, nv_bool vm_alive)
 {
     u32 vm = mv_flip_vm;
     if (!vm) return;
+    vxd_shadow_vm_gone(vm, why);
     mv_flip_vm = 0;
     mv_pend = 0;
     if (!vm_alive) mv_cr11_set = 0;
@@ -676,8 +706,8 @@ static void flip_disarm(const char *why, nv_bool vm_alive)
             "came without one: the protected-mode interface)", mv_h_line[0], mv_h_line[1], mv_h_line[2], mv_h_line[3],
             mv_h_line[4], mv_h_line[5], mv_n_4f07[0], mv_n_4f07[1], mv_n_4f07[2]);
     os_info("minivdd: flip: from one start to the next: under 5 ms %u, to 14 ms %u, one frame (14-20 ms) %u, 20-30 ms %u, two "
-            "frames (30-37 ms) %u, 37-54 ms %u, longer %u", mv_h_gap[0], mv_h_gap[1], mv_h_gap[2], mv_h_gap[3], mv_h_gap[4],
-            mv_h_gap[5], mv_h_gap[6]);
+            "frames (30-37 ms) %u, 37-54 ms %u, longer %u; the first to the last in %u ms", mv_h_gap[0], mv_h_gap[1], mv_h_gap[2], mv_h_gap[3], mv_h_gap[4],
+            mv_h_gap[5], mv_h_gap[6], mv_last_commit ? (u32)((mv_last_commit - mv_first_commit) / 1000u) : 0);
     os_info("minivdd: flip: the starts by value (4-byte units x count): %x x%u, %x x%u, %x x%u, %x x%u, %x x%u, %x x%u, %x x%u, "
             "%x x%u, %x x%u, %x x%u, others x%u; %u the same as the one before, %u out of the order first seen; %u written "
             "through the ports (the mirror did not read back)",
@@ -708,7 +738,8 @@ static void flip_arm(u32 vm, u32 mode)
     if (mv_flip_vm != vm) {
         mv_n_traps = mv_n_commit = mv_n_guard = mv_n_flush = 0;
         mv_low_row = mv_gap_max = mv_low_seen = mv_tri_row = 0;
-        mv_last_commit = 0;
+        mv_last_commit = mv_first_commit = mv_rate_t = 0;
+        mv_rate_n = 0;
         os_memset(mv_h_line, 0, sizeof mv_h_line);
         os_memset(mv_h_gap, 0, sizeof mv_h_gap);
         os_memset(mv_n_4f07, 0, sizeof mv_n_4f07);
@@ -817,12 +848,20 @@ u32 __cdecl nv50vxd_minivdd(u32 fn, u32 vm, struct client_regs *r, u32 eax, u32 
     if (fn >= MINIVDD_NFUNC || !mv_vxd) return 0;
     if (vxd_dostrace_on) {
         vxd_dostrace_minivdd(fn, vm, r, eax, edx);
-        if (!mv_served(fn)) return 0;
+        if (!mv_served(fn)) {
+            vxd_shadow_minivdd(fn, vm, r, edx);
+            return 0;
+        }
+    }
+    if (fn == MINIVDD_PRE_HIRES_SAVE_RESTORE || fn == MINIVDD_CHECK_SCREEN_SWITCH_OK) {     /* registered for the shadow only */
+        vxd_shadow_minivdd(fn, vm, r, edx);
+        return 0;
     }
     mv_log(fn, vm, r, eax, ecx, edx);
     if (fn >= MINIVDD_PRE_HIRES_TO_VGA && fn <= MINIVDD_POST_VGA_TO_HIRES) mv_log_outputs(fn);
     if (fn == MINIVDD_PRE_HIRES_TO_VGA) mv_to_vga(vm);
     if (mv_flip) flip_event(fn, vm, r, eax, edx);
+    if (vxd_shadow_on) vxd_shadow_minivdd(fn, vm, r, edx);
     return 0;
 }
 
@@ -894,7 +933,22 @@ static const struct { u32 fn; void (*entry)(void); } mv_traced[] = {
     { 41, mv_t41 }, { 43, mv_t43 }, { 45, mv_t45 }, { 46, mv_t46 }
 };
 
-/* DosSecond and DosFlip, read at Init_Complete and again at every
+/* for shadow.c: carry clear too, and only with ShadowLfb 1 */
+static void shadow_entries(void)
+{
+    if (!mv_table[MINIVDD_PRE_HIRES_SAVE_RESTORE]) mv_table[MINIVDD_PRE_HIRES_SAVE_RESTORE] = (u32)mv_t39;
+    if (!mv_table[MINIVDD_CHECK_SCREEN_SWITCH_OK]) mv_table[MINIVDD_CHECK_SCREEN_SWITCH_OK] = (u32)mv_t43;
+}
+
+u32 vxd_minivdd_crtc_vm(void)
+{
+    vdd_get_vm_info();
+    return mv_crtc_vm;
+}
+
+u32 vxd_minivdd_flip_vm(void) { return mv_flip_vm; }
+
+/* DosSecond, DosFlip and the rest, read at Init_Complete and again at every
  * MODE_SET (ioctl.c), so a change applies from the next mode set on: the
  * next return from a DOS box, a settings change. Task time (the registry). */
 void vxd_minivdd_switches(void)
@@ -905,6 +959,9 @@ void vxd_minivdd_switches(void)
     if (!vxd_reg_number("DosFlip", &n)) flip = n ? 1u : 0u;
     if (!vxd_reg_number("DosRetrace", &n)) ret = n ? 1u : 0u;
     n = 0;
+    if (vxd_reg_number("DosFlipRate", &n) || n > 60u) n = 0;
+    mv_rate = n;
+    n = 0;
     if (vxd_reg_number("DosFlipTest", &n)) n = 0;
     if (n != mv_test) {
         mv_test = n;
@@ -914,6 +971,7 @@ void vxd_minivdd_switches(void)
     }
     if (!mv_vxd->open) flip = 0;
     if (!flip) ret = 0;
+    if (vxd_shadow_switches(mv_vxd, flip ? NV_TRUE : NV_FALSE)) shadow_entries();
     if (sec == mv_second && flip == mv_flip && ret == mv_retrace && mv_switches_logged) return;
     mv_switches_logged = NV_TRUE;
     mv_second = sec;

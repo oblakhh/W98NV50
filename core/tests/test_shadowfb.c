@@ -409,7 +409,7 @@ static void test_pool(void)
     set_mode(VM1, KEEP, 118);
     CHECK_EQ(nv50_shadow_take_used(&sh, 32), 0);        /* no pool: direct */
     CHECK_EQ(grow(), 64);
-    CHECK_EQ(nv50_shadow_pool_want(&sh), 0);            /* 64 free */
+    CHECK_EQ(nv50_shadow_pool_want(&sh), 64);
     for (i = 0; i < 200; i++) prog_write(i, 0, i);
     CHECK_EQ(nv50_shadow_take_used(&sh, 1), 1);
     CHECK_EQ(grow(), 64);
