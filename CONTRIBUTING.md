@@ -44,8 +44,9 @@ Two branches are permanent. Your change reaches them by pull request:
    ```
 
    Name it `feature/...` for something new and `fix/...` for a bug.
-3. Keep it to **one topic**: one feature, or one issue. Several small
-   pull requests are better than a big one.
+3. Keep it to **one topic**: a whole working feature with its tests and
+   documents, or one fix. Unrelated changes get a pull request of their
+   own.
 4. Commit in steps that each build, with the part in the subject:
    `fifo: create IB-mode channel`, `hal32: ...`, `docs: ...`.
 5. Update the documents in the same branch ("The documents" below). If
@@ -76,7 +77,8 @@ fix to `main`.
 - **When `devel` has moved on**, rebase your branch on it. Do not merge
   `devel` into your branch.
 - **The maintainer's own work** goes to `devel` from its `feature/` or
-  `fix/` branch without a pull request, once the branch's build is green.
+  `fix/` branch without a pull request, tidied into few commits and once
+  the branch's build is green.
   `main` takes nothing without one.
 - **The branch is deleted** after the merge. The next change starts
   from the new tip of `devel`.
