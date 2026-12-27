@@ -222,9 +222,6 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 
 ## Display
 
-- **To verify: the three-port core on the other cards.** Step S5 of
-  `docs/history/plans/third-connector.md`. It is settled when the GTS 250 and
-  the 8800 GT pass the gates and `make hw-test` with it.
 - **The capture device on HDMI stays dark in a full-screen DOS box**
   when a second screen is on, though its SOR is on head 0 after the
   VBIOS's mode set (the 9800 GT in the VM, 2026-12-26):
@@ -360,13 +357,6 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 
 ## DirectDraw and Direct3D
 
-- **One wrong pixel now and then on the 9800 GT.** `d3d8test video`
-  reads one pixel of 60 frames wrong in 5 of 61 runs in the VM, four
-  times at 4x and once without multisampling, 0.13.0 the same. Each case
-  is one flipped bit, four of them at x mod 8 = 7, y mod 8 = 3, so this
-  board's memory is the suspect: the GTS 250 in the test PC has none in
-  200 runs. It is settled when the 9800 GT shows it in the test PC too,
-  or another card in the VM does not.
 - **A Lock of a back buffer that is still on screen** under vsync off
   shows the buffer half written, where the Lock does not go to the shadow
   (`hal32/design.md` section 13): in a DirectDraw game without Direct3D,

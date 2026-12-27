@@ -103,7 +103,7 @@ HDMI alone shows the desktop from the start on, in every mode and
 scaling tried, through mode changes, DOS boxes and restarts. The gates,
 the paletted and fill tests, `gltest` and `make hw-test` pass on the
 9800 GT, but for one pixel of `d3d8test video` in some runs, as with
-0.13.0 (`docs/open-points.md`). A second and a third screen were made up with `RescanTest`.
+0.13.0: that card's memory, not the driver. A second and a third screen were made up with `RescanTest`.
 
 For two sockets nothing changes: the core of 0.13.0 and this one, given
 the same requests on the ROMs of the GTS 250 and the 8800 GT, answer
