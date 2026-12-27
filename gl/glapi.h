@@ -994,7 +994,7 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_RGBA_S3TC                      0x83A2
 #define GL_RGBA4_S3TC                     0x83A3
 
-/* GL_EXT_paletted_texture (docs/plans/paletted.md 3.3): the six colour
+/* GL_EXT_paletted_texture (docs/history/plans/paletted.md 3.3): the six colour
  * index formats, the level's index size and the colour table's
  * parameters under GL 1.2's imaging names (the EXT names have the same
  * values, GL_COLOR_TABLE_FORMAT_EXT 0x80D8 ... _INTENSITY_SIZE_EXT 0x80DF);

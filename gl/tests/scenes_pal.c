@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * scenes_pal.c - the scenes of 8-bit paletted textures
- * (docs/plans/paletted.md S7, S8 and the points G1-G12 of its results):
+ * (docs/history/plans/paletted.md S7, S8 and the points G1-G12 of its results):
  * `paltex` (GL_EXT_paletted_texture) and `shpal`
  * (GL_EXT_shared_texture_palette). Written against the GL API and judged
  * against the specifications (scenes_int.h). A scene runs while its row

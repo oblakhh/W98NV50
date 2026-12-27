@@ -750,7 +750,7 @@ the DX7, DX6 and DX5 interfaces at 32 and 16 bpp (the caps, a palette
 change and another palette between draws, 32 textures on one palette,
 a Lock, Blts, a mip chain, LINEAR between entries, a colour key, alpha
 palettes, a managed texture). `palanim`: the palette-animation bound of
-`docs/plans/paletted.md` 6, timed, only when named. `backfill`, only
+`docs/history/plans/paletted.md` 6, timed, only when named. `backfill`, only
 when named: colour fills onto a DX7 flip chain's back buffer that
 Direct3D draws into, whole and in part, under and over a triangle and
 over a Lock's writes, at 640x480 with 32 and 16 bpp, each frame flipped
@@ -764,7 +764,7 @@ ExitProcess (DDHELP's ContextDestroyAll).
 scaled 24-bit buffer (`hal32/design.md` 14, "The 24-bit buffer"). On
 plain Z32_FLOAT the two-pass, edge and far-plane scenes fail. With the
 depth rounded in the pixel program, the design before it, the lock and
-depth fill scenes failed ([plans/z24.md](plans/z24.md) section 5).
+depth fill scenes failed ([history/plans/z24.md](history/plans/z24.md) section 5).
 
 #### 3.2.3 `d3d8test`
 
@@ -979,7 +979,7 @@ whole chains into each S3TC format and `GL_RGBA8`, timed to `glFinish`.
 lines. `readspeed` (only when named): the read-back timing of
 `gl/tests/scenes_readspeed.c` (2.6's `gl-gpu readspeed`) in a 512 x 512
 window, info lines. `palspeed` (only when named): the palette-animation
-bound of `docs/plans/paletted.md` 6, 64 colour index textures of 256 x
+bound of `docs/history/plans/paletted.md` 6, 64 colour index textures of 256 x
 256 with 16 drawn a frame, the tables unchanged against the shared table
 and each drawn texture's own table changed every frame, twice, info lines
 and a check of the 4 ms. The ICD's line `context converted N colour index

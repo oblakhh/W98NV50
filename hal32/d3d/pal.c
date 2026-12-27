@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * pal.c - the palettes of P8 textures (hal32/design.md 18, "Paletted
- * textures"; docs/plans/paletted.md 3.2).
+ * textures"; docs/history/plans/paletted.md 3.2).
  *
  * The runtimes of every interface, DX5 to DX8, hand a texture's palette to
  * the HAL in DrawPrimitives2, before the draw that samples it

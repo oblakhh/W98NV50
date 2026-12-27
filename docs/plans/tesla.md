@@ -1,13 +1,15 @@
 # More Tesla cards, without having them
 
-**Status: proposed, roadmap item 2.** Here you find how W98NV50 can
-add graphics cards nobody of us owns: the other G92 boards, the GeForce
-9800 GT first, then the other chips of the Tesla generation. It holds
-what is true today, a card-information package that a card's owner
-produces, and the steps with their exit criteria. Nothing of it is
-built yet. Sources: the repository, `ref/` (nouveau at the pinned
-commit, envytools, Mesa), `/usr/share/misc/pci.ids` (2026.02.12) and
-the host tools run on the three VBIOS images we own (2026-12-14).
+**Status: in part done, roadmap item 2.** The card-information package
+(`tools/cardinfo/README.md`) and the try package are in the kit, and the
+GeForce 9800 GT is confirmed. The other cards are open. Here you find
+how W98NV50 can add graphics cards nobody of us owns: the other G92
+boards, the GeForce 9800 GT first, then the other chips of the Tesla
+generation. It holds what is true today, a card-information package that
+a card's owner produces, and the steps with their exit criteria.
+Sources: the repository, `ref/` (nouveau at the pinned commit,
+envytools, Mesa), `/usr/share/misc/pci.ids` (2026.02.12) and the host
+tools run on the three VBIOS images we own (2026-12-14).
 
 **In short.** nouveau describes the chips, not the boards: a board's
 facts come from its VBIOS and a few registers (section 1.4). The tool

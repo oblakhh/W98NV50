@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * test_pal.c - hal32/d3d/paltab.h, the HAL's palettes for P8 textures
- * (docs/plans/paletted.md 4.1): entries by DirectDraw local and handle,
+ * (docs/history/plans/paletted.md 4.1): entries by DirectDraw local and handle,
  * two locals with the same handle kept apart, updates clamped to 256, the
  * words of the copy with and without alpha, the generation counting each
  * change and only changes, a texture's record seeing a change once, a

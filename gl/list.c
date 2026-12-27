@@ -1047,7 +1047,7 @@ int gl_ls_TexSubImage3D(struct gl_context *c, GLenum target, GLint level, GLint 
     return GL_LS_DONE(c);
 }
 
-/* GL_EXT_paletted_texture's tables (docs/plans/paletted.md G9): the data
+/* GL_EXT_paletted_texture's tables (docs/history/plans/paletted.md G9): the data
  * copied under the unpack state as a 1D image of `width` (`count`)
  * pixels. glColorTableEXT of a proxy target is executed when called, not
  * compiled (P 5.4) */

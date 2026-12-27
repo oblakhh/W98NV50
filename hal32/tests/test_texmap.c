@@ -337,7 +337,7 @@ static void test_formats(void)
     memset(&g, 0, sizeof g);
     dg_init(&g.old);
     dg_init(&g.now);
-    /* texture.c's formats before the move, then P8 (docs/plans/paletted.md), the last */
+    /* texture.c's formats before the move, then P8 (docs/history/plans/paletted.md), the last */
     CHECK(TEXMAP_NFMT == NFMT + 1, "texmap.h has %u formats, texture.c had %u and P8 came after them", (unsigned)TEXMAP_NFMT,
           (unsigned)NFMT);
     CHECK(TEXMAP_NFMT > NFMT && texmap_fmts[NFMT].bpp == 8 && texmap_fmts[NFMT].fourcc == TM_PAL8 &&

@@ -6967,7 +6967,7 @@ static void entries_tests(HMODULE ddraw, LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
 /* --------------------------------------- pal: 8-bit paletted textures */
 
 /*
- * P8 textures (docs/plans/paletted.md 4.2; hal32/design.md 18): a texture
+ * P8 textures (docs/history/plans/paletted.md 4.2; hal32/design.md 18): a texture
  * of 8-bit indices with a DirectDraw palette, drawn 1:1 with point
  * sampling and texel centres on pixel centres, read back and compared
  * pixel by pixel with the palette's entry of each index (exact into an

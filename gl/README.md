@@ -631,7 +631,7 @@ output are in `docs/testing.md` 2.6, the count of a good run in
   coordinate beside them), `targets` (1D, cube and 3D textures on units 1
   to 3), `attrib`, `list`, `state` (every unit's queries and raster
   coordinates), `feedback` (unit 0's coordinates only, 5.3).
-- `paltex` (GL_EXT_paletted_texture, `docs/plans/paletted.md` G1-G12):
+- `paltex` (GL_EXT_paletted_texture, `docs/history/plans/paletted.md` G1-G12):
   `basic` (16 x 16 indices through a 256-entry table), `bases` (the six
   base formats of a table under `GL_REPLACE` and `GL_MODULATE`),
   `change` (a new table, a part of one, another base between draws, a

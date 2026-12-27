@@ -890,7 +890,7 @@ row and `gl_has_genmip`, `genmip.c`, docs/history/plans/gl14-plan.md WP6 and D12
 
 **Paletted textures** (`pal.c`, `GL_EXT_paletted_texture` and
 `GL_EXT_shared_texture_palette`, the points G1-G12 of
-`docs/plans/paletted.md`). The card samples no index format, so a
+`docs/history/plans/paletted.md`). The card samples no index format, so a
 colour index image keeps its indices and the chain holds them looked
 up:
 

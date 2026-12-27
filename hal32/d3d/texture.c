@@ -666,7 +666,7 @@ BOOL d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4])
         /* P8: the key is an index; its entry in the copy is the key colour,
          * all four channels (the copy's alpha is 0xff without an alpha
          * palette). Another entry of that colour is discarded too, logged
-         * once (docs/plans/paletted.md R3) */
+         * once (docs/history/plans/paletted.md R3) */
         static DWORD n_dup, n_range, scanned;
         DWORD gen, k = lcl->ddckCKSrcBlt.dwColorSpaceLowValue & 0xFF, i, dup = 0;
         const u32 *pal = d3dpal_of(LVL(t, 0, 0), &gen);

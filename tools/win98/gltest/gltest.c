@@ -123,7 +123,7 @@
  *            glCopyTexSubImage2D into RGBA8, ALPHA8 and LUMINANCE8,
  *            glGetTexImage, the shadow-map demo's 8-bit step; info lines
  *   palspeed the cost of palette animation (only when named,
- *            docs/plans/paletted.md section 6): 64 colour index textures
+ *            docs/history/plans/paletted.md section 6): 64 colour index textures
  *            of 256x256, 16 drawn a frame, the tables unchanged against
  *            the shared table and the textures' own tables changed every
  *            frame, twice; info lines and a check of the 4 ms bound
@@ -1580,7 +1580,7 @@ static void getproc(void)
                                             "glCompressedTexImage1DARB", "glCompressedTexSubImage3DARB",
                                             "glCompressedTexSubImage2DARB", "glCompressedTexSubImage1DARB",
                                             "glGetCompressedTexImageARB" };
-    /* GL_EXT_paletted_texture's five, glColorSubTableEXT among them (docs/plans/paletted.md G1) */
+    /* GL_EXT_paletted_texture's five, glColorSubTableEXT among them (docs/history/plans/paletted.md G1) */
     static const char *const ext_pal[] = { "glColorTableEXT", "glColorSubTableEXT", "glGetColorTableEXT",
                                            "glGetColorTableParameterivEXT", "glGetColorTableParameterfvEXT" };
     static const char *const v11[] = { "glBegin", "glTexImage2D", "glBindTexture", "glDrawElements" };
@@ -2530,7 +2530,7 @@ static void texspeed(void)
 
 /* ------------------------------------------------------------ palspeed */
 
-/* Palette animation (docs/plans/paletted.md section 6, d3dtest palanim's
+/* Palette animation (docs/history/plans/paletted.md section 6, d3dtest palanim's
  * counterpart): 64 GL_COLOR_INDEX8_EXT textures of 256x256, the same 16
  * drawn each frame (a million texels) in a 256x256 window, 300 frames
  * timed after a first one that makes the copies, each frame ended by a

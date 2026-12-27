@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * paltab.h - the HAL's palettes for P8 textures (hal32/design.md 18,
- * "Paletted textures"; docs/plans/paletted.md 3.2). Header only, free of
+ * "Paletted textures"; docs/history/plans/paletted.md 3.2). Header only, free of
  * Windows types: hal32/tests/test_pal.c checks it on the host.
  *
  * A palette is keyed by two words, the DirectDraw local and the palette's

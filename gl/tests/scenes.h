@@ -539,7 +539,7 @@ struct gls_gl {
     gl_pfn_WindowPos3ivARB WindowPos3ivARB;
     gl_pfn_WindowPos3sARB WindowPos3sARB;
     gl_pfn_WindowPos3svARB WindowPos3svARB;
-    /* GL_EXT_paletted_texture's entries (docs/plans/paletted.md S7): NULL while its row is not in force */
+    /* GL_EXT_paletted_texture's entries (docs/history/plans/paletted.md S7): NULL while its row is not in force */
     gl_pfn_ColorTableEXT ColorTableEXT;
     gl_pfn_ColorSubTableEXT ColorSubTableEXT;
     gl_pfn_GetColorTableEXT GetColorTableEXT;

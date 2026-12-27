@@ -223,7 +223,7 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 ## Display
 
 - **To verify: the three-port core on the other cards.** Step S5 of
-  `docs/plans/third-connector.md`. It is settled when the GTS 250 and
+  `docs/history/plans/third-connector.md`. It is settled when the GTS 250 and
   the 8800 GT pass the gates and `make hw-test` with it.
 - **The capture device on HDMI stays dark in a full-screen DOS box**
   when a second screen is on, though its SOR is on head 0 after the

@@ -3905,7 +3905,7 @@ static BOOL g_only_p8;                  /* "d3d8test p8" / "palprobe": the devic
 /* ------------------------------------------------------------ P8 */
 
 /*
- * D3DFMT_P8 textures (docs/plans/paletted.md 4.3): the format's caps, Wine's
+ * D3DFMT_P8 textures (docs/history/plans/paletted.md 4.3): the format's caps, Wine's
  * p8_texture_test as a scene (two 1x1 textures under palettes 0 and 1,
  * SetCurrentTexturePalette between the draws, a palette switch for the same
  * texture, the alpha palette blended), SetPaletteEntries with alpha entries

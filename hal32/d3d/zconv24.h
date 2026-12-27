@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * zconv24.h - a 24-bit integer Z buffer that serves a 16-bit depth
- * request (docs/plans/z24.md): its depth range is scaled by
+ * request (docs/history/plans/z24.md): its depth range is scaled by
  * s = 65535 g / (2^24 - 1), so g of its stored integers make one step of
  * a 16-bit buffer. g is a power of two, 1, 4 or 16 (at most 256). With
  * g = 1 the stored value is the 16-bit value itself.

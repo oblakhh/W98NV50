@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* test_g3d_pal.c - pushbuf/g3d_pal.c (docs/plans/paletted.md 3.1, 4.1)
+/* test_g3d_pal.c - pushbuf/g3d_pal.c (docs/history/plans/paletted.md 3.1, 4.1)
  * against its definition, restated here byte by byte:
  *   - a word's bytes in memory are B, G, R, A for G3D_TF_BGRA8 and R, G,
  *     B, A for G3D_TF_RGBA8, for random components;
