@@ -383,6 +383,21 @@ reference sink:
 
 ### Framebuffer address
 
+BAR1 shows the same memory as the VBE modes' window in a full-screen DOS
+box, after the driver's release and the VBIOS's mode set: 4 KB written
+by the program at 0, 1 MB, 2.6 MB, 8 MB and in the last page of the 14 MB
+read back equal through BAR1, and what the driver writes through BAR1
+(all but the first of these) is what the program reads (`VBEPACE` phase
+`s`, VM, 9800 GT). `rep movsd` through BAR1 writes a 4 KB page in 1.4 us
+in the VM and reads one in 680 us (2026-12-26). An `INVLPG` with the read
+that follows costs 68 ns.
+
+In a VBE mode the pitch in 8-byte units is in CR13 (64h for 800 bytes).
+The bank of the A0000h window is in CR1C to CR1F, in units of 32 KB: 4F05h
+and the protected-mode interface write CR1C, CR1D, CR1E and CR1F with the
+low and high byte of twice the bank for both the read and the write
+window.
+
 - **Every VBE mode's PhysBasePtr is BAR3 + 16 MiB**, not BAR1: 0xFB000000
   in the VM (BAR3 at 0xFA000000, 32 MiB, QEMU `info mtree`: "BAR 3
   mmaps[0]", 2026-11-01), `f7000000` on the test PC (`LFBTEST`,

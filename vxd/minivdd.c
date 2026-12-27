@@ -500,6 +500,7 @@ u32 __cdecl nv50vxd_crtc_out(u32 vm, u32 index, u32 data)
     vdd_get_vm_info();
     if (mv_crtc_vm != vm) return 0;                     /* not on the display */
     mv_n_traps++;
+    if (vxd_dostrace_on) vxd_dostrace_crtc(index, data);
     if (r < 2u && !mv_trace_on && mv_n_first++ >= 3u) mv_trace_on = NV_TRUE;   /* the trace: from the fourth flip on */
     flip_trace(0, index, data);
     if (r < 2u && !mv_lowonly) {
@@ -514,7 +515,9 @@ u32 __cdecl nv50vxd_crtc_out(u32 vm, u32 index, u32 data)
         return 1;
     }
     if (index == 0x35u && mv_pend) {
+        if (vxd_dostrace_on) vxd_dostrace_inside(1);
         flip_commit(data);
+        if (vxd_dostrace_on) vxd_dostrace_inside(0);
         return 1;
     }
     /* written at once (a program of the low bytes alone): CR35 after the
@@ -805,11 +808,17 @@ static void mv_to_vga(u32 vm)
             (u32)(os_time_us() - t0), mv_to_vga_n);
 }
 
+static nv_bool mv_served(u32 fn);
+
 /* One call of the VDD. The result's bit 0 is the carry it gets back; the
  * functions served here are notifications (no answer is read). */
 u32 __cdecl nv50vxd_minivdd(u32 fn, u32 vm, struct client_regs *r, u32 eax, u32 ecx, u32 edx)
 {
     if (fn >= MINIVDD_NFUNC || !mv_vxd) return 0;
+    if (vxd_dostrace_on) {
+        vxd_dostrace_minivdd(fn, vm, r, eax, edx);
+        if (!mv_served(fn)) return 0;
+    }
     mv_log(fn, vm, r, eax, ecx, edx);
     if (fn >= MINIVDD_PRE_HIRES_TO_VGA && fn <= MINIVDD_POST_VGA_TO_HIRES) mv_log_outputs(fn);
     if (fn == MINIVDD_PRE_HIRES_TO_VGA) mv_to_vga(vm);
@@ -856,6 +865,33 @@ static const struct { u32 fn; void (*entry)(void); } mv_entries[] = {
     { MINIVDD_ENABLE_TRAPS, mv_e13 }, { MINIVDD_DISABLE_TRAPS, mv_e14 },
     { MINIVDD_POST_HIRES_SAVE_RESTORE, mv_e40 },
     { MINIVDD_VESA_CALL_POST_PROCESSING, mv_e47 }, { MINIVDD_PRE_INT_10_MODE_SET, mv_e48 }
+};
+
+static nv_bool mv_served(u32 fn)
+{
+    u32 i;
+    for (i = 0; i < sizeof mv_entries / sizeof mv_entries[0]; i++) if (mv_entries[i].fn == fn) return NV_TRUE;
+    return NV_FALSE;
+}
+
+/* TEST HOOK (DosTrace, dostrace.c): the functions the driver has no use
+ * for, registered to see when they come. Each returns with carry clear,
+ * "not done here". Left out: those of one port or memory access, those
+ * whose answer the VDD uses (0-3, 11, 12, 35-38) and those from 49 on. */
+MV_ENTRY(mv_t8, 8)
+MV_ENTRY(mv_t10, 10)
+MV_ENTRY(mv_t15, 15)
+MV_ENTRY(mv_t26, 26)
+MV_ENTRY(mv_t28, 28)
+MV_ENTRY(mv_t29, 29)
+MV_ENTRY(mv_t39, 39)
+MV_ENTRY(mv_t41, 41)
+MV_ENTRY(mv_t43, 43)
+MV_ENTRY(mv_t45, 45)
+MV_ENTRY(mv_t46, 46)
+static const struct { u32 fn; void (*entry)(void); } mv_traced[] = {
+    { 8, mv_t8 }, { 10, mv_t10 }, { 15, mv_t15 }, { 26, mv_t26 }, { 28, mv_t28 }, { 29, mv_t29 }, { 39, mv_t39 },
+    { 41, mv_t41 }, { 43, mv_t43 }, { 45, mv_t45 }, { 46, mv_t46 }
 };
 
 /* DosSecond and DosFlip, read at Init_Complete and again at every
@@ -924,4 +960,7 @@ void vxd_minivdd_register(struct vxd_state *v)
     os_info("minivdd: VDD %x: dispatch table at %08x, %u entries; %u function(s) registered (%u had an entry before)", ver,
             (u32)mv_table, mv_count, (u32)(sizeof mv_entries / sizeof mv_entries[0]) + 2u, taken);
     vxd_minivdd_switches();
+    if (vxd_dostrace_start(v))
+        for (i = 0; i < sizeof mv_traced / sizeof mv_traced[0]; i++)
+            if (!mv_table[mv_traced[i].fn]) mv_table[mv_traced[i].fn] = (u32)mv_traced[i].entry;
 }

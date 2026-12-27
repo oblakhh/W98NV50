@@ -1416,11 +1416,23 @@ DX8 interfaces:
     VESA_CALL_POST_PROCESSING (47): EDX's low word the function
     (`4f02`), its high word the mode of a 4F02h as the program gave it
     (`4103`, `c103`), the client's AX the VBIOS's answer.
-  - **A full-screen VBE program sent to the background** (Alt+Tab): the
-    VM stops at once, the VDD saves its video memory through the
-    VBIOS's bank calls (28 s for 14 MB in the VM, where every VGA port
+  - **Before the VBIOS runs a VBE call** the VDD calls VESA_SUPPORT (41,
+    EAX's low word the function, the client's registers as the program
+    set them).
+  - **A full-screen VBE program sent to the background** (Alt+Tab,
+    Alt+Enter or Ctrl+Esc, the same calls in the same order): the
+    VM stops at once, CHECK_SCREEN_SWITCH_OK (43), the VDD's own 4F05h,
+    4F01h and 4F07h, **PRE_HIRES_SAVE_RESTORE** (39), then the VDD saves
+    the VM's video memory through the
+    VBIOS's bank calls (27 s for 14 MB in the VM, where every VGA port
     access is an exit to QEMU), POST_HIRES_SAVE_RESTORE (40), then
-    PRE_VGA_TO_HIRES and the desktop. **Back to it** (its taskbar
+    PRE_VGA_TO_HIRES and the desktop. No Set_Device_Focus or VM_Suspend
+    comes before the save. **What a mini-VDD writes to the card in
+    function 39 is in the save**: marks written there at four offsets
+    from 384 KB to 3 MB are in the program's memory after its return
+    (`VBEPACE` phase `a`). Function 39 comes before the restore as well.
+    The program can also go on right after function 40, with no
+    PRE_VGA_TO_HIRES and no restore (seen once, after Ctrl+Esc). **Back to it** (its taskbar
     button): nv50.drv's `SwitchToBgnd` comes *first* here, then
     ENABLE_TRAPS, PRE_HIRES_TO_VGA, the VDD's own 4F02h with bit 15 set
     (`c103`: keep the memory), the memory restored, POST_HIRES_SAVE_
@@ -1456,7 +1468,35 @@ DX8 interfaces:
   mapping of the VBE framebuffer (BAR3 + 16 MiB) uses the page-table
   entries of the VxD's own `_MapPhysToLinear` of BAR3: PAT bits set on
   the VxD's mapping changed the speed of the DOS program's writes (VM,
-  `VBEPACE` phase `m`, 2026-11-19).
+  `VBEPACE` phase `m`, 2026-11-19). `_MapPhysToLinear` keeps a list of
+  the ranges it has mapped (first and last physical address, linear
+  address) and looks there first. A range that lies inside a listed one
+  gets the address in that mapping, and no page-table entry is read or
+  written. Any other range, one that only overlaps too, gets a mapping
+  with entries of its own (read from VMM's code in the VM's memory,
+  0xC02317FB in this installation). The service takes a lock, so it is
+  for contexts that may wait. A DOS program that maps the framebuffer
+  twice and a part of it at an offset gets three addresses in the one
+  mapping (`VBEPACE` phase `2`).
+- **All VMs run on one page directory**: CR3 and the directory entries
+  of the VxD's mappings are the same at `Init_Complete` and in a
+  full-screen DOS VM. CR4 is 200h: no global pages (PGE), no virtual
+  8086 extensions (VME) (VM).
+- **The V86 interrupt chain sees every INT 10h of a DOS program**
+  (`Hook_V86_Int_Chain`, VMM 0041h, installed at `Init_Complete`): one
+  issued in real mode, one through DPMI 0300h and an `INT 10h`
+  instruction in protected mode under DOS/32A, each before the VBIOS
+  runs. The VDD's own calls in a VM pass it too.
+- **`_PageAllocate` works while a DOS program is full screen**: 64 fixed
+  pages in about 10 us, from a mini-VDD function in the VM's context and
+  from a `Schedule_VM_Event` (VMM 000Fh) callback, which a time-out may
+  schedule and which comes within microseconds (VM).
+- **A global time-out is as fine as the interrupts that arrive.** VMM
+  serves it when it handles the next event. In a full-screen DOS program
+  that computes and touches no port a 1 ms time-out comes 2 to 5 ms late,
+  and 5 to 10 ms late when the program has set the timer to 120 Hz: once
+  a tick. A program that flips through INT 10h all the time brings most
+  of them within 1 ms (`VBEPACE` phase `s`, VM, 2026-12-26).
 - **`Get_VM_Exec_Time`** (VMM 0040h, EBX = the VM) returns the
   milliseconds the VM has run: it stands still while the VM is off the
   CPU (the driver's time-out for held CRTC bytes counts by it,

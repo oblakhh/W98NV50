@@ -262,7 +262,8 @@ void vpicd_force_default_behavior(u32 handle);
 #define MINIVDD_VIRTUALIZE_CRTC_IN          16u
 #define MINIVDD_VIRTUALIZE_CRTC_OUT         17u
 #define MINIVDD_POST_HIRES_SAVE_RESTORE    40u
-#define MINIVDD_VESA_CALL_POST_PROCESSING  47u
+#define MINIVDD_VESA_SUPPORT               41u     /* before the VBIOS runs a VBE call */
+#define MINIVDD_VESA_CALL_POST_PROCESSING  47u     /* after it */
 #define MINIVDD_PRE_INT_10_MODE_SET        48u
 #define MINIVDD_NFUNC_40                   49u     /* the table of Windows 95 */
 #define MINIVDD_NFUNC                      62u     /* the table of Windows 98 */

@@ -36,17 +36,6 @@ reading of the documents' sizes and rules at the end.
 
 ### Decisions
 
-- **Rule 6 and the shadow framebuffer's copy.** The shadow framebuffer
-  (roadmap item 3) copies a DOS program's dirty pages into VRAM from
-  offset 0, where the VBIOS's VBE modes scan out. It copies only bytes
-  the program wrote, at the addresses it wrote, in a mode the VBIOS set
-  for it, and nothing above 16 MiB. Rule 6 leaves the VRAM the VBIOS
-  owns untouched: the first 256 KB and the last 1 MB. The plan reads the
-  rule as allowing this copy. Whether that reading holds is the
-  maintainer's to confirm before step S3, together with the other DOS
-  games the plan tests and the default after S6
-  (`docs/plans/shadowfb-plan.md` 3.3, 15). It is settled when the
-  maintainer has decided and the decision is written into the plan.
 - **`ref/README.md` says `dumps/` holds "the VBIOS image"**. It holds
   none and has not held one, since no VBIOS goes into git
   (`docs/history.md` decision log 2026-10-30). It is settled when the
@@ -920,13 +909,6 @@ and in `docs/ddi/runtime.md`.
   the card. The Mesa update is the likely cause, not a proven one. It is
   settled when each is a known difference with its reason in `gl-ref`,
   or its scene is corrected.
-- **NV50INFO hangs after "Restart in MS-DOS mode".** Windows leaves
-  CR0.TS set there, and DOS/32A's FPU probe loops before NV50INFO's
-  first line (`docs/ddi/runtime.md` 13, the reference VM, 2026-12-15).
-  The kit's README sends users to F8's "Command prompt only" instead.
-  On a PC the path is untested. It is settled when a PC shows the bit
-  clear, or the program clears it (a real-mode `clts` before the
-  extender's start) and runs to its end on that path in the VM.
 - **The ICD's census and test switches are not built**: `GlCensus` (log
   every name asked of DrvGetProcAddress, every entry at its first call,
   unknown enums, the pixel format, call counts), `GlExtOff` (hide named
@@ -988,8 +970,11 @@ and in `docs/ddi/runtime.md`.
   romguard's first restore of the boot one second after the fill
   (2026-12-12). Keys and Ctrl+Alt+Del reached nothing, and
   `system_reset` brought the guest back. The test PC finishes the same
-  program. The ROM shadow is
-  the suspect (`docs/environment.md` 5.7), and the tools in the VM avoid
+  program. `VBEPACE` died the same way at 00C9:EF0A and 00C9:FF41, and
+  there the ROM shadow is the cause (`docs/environment.md` 5.7): the
+  image is blank when INT 10h AH=00h returns, and its first line of text
+  came before `romguard.py` had the image back. It now waits for that.
+  For the others the shadow is the suspect, and the tools in the VM avoid
   `COMMAND.COM`. It is settled when the crashes are traced to the
   shadow (and go with the entry above), or reproduced on a PC.
 - **To verify: the option ROM stop at a VM start** happened once

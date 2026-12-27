@@ -6,8 +6,8 @@
 # its way back, the mode search, the pages, the flips, the log), not the
 # driver and not the numbers.
 #
-# AUTOEXEC.BAT runs `VBEPACE 2` (every phase, 2 s each) and `VBEPACE 2 f 1FF`
-# (no such mode: exit 4). Output in build/dos/vbepace/selftest/: e9.log (the
+# AUTOEXEC.BAT runs `VBEPACE 2` (the default phases, 2 s each), `VBEPACE 2 r`
+# and `VBEPACE 2 f 1FF` (no such mode: exit 4). Output in build/dos/vbepace/selftest/: e9.log (the
 # steps), VBEPACE.LOG (the report), shotNN.ppm (a screendump a second).
 # Needs what lfbtest's selftest needs (FreeDOS's kernel and FreeCOM are
 # fetched once into build/dos/freedos/). Runs under nice 19 for about 30 s.
@@ -41,7 +41,7 @@ grub-mkrescue -d /usr/lib/grub/i386-pc -o "$OUT/grub.iso" "$OUT/iso" > "$OUT/gru
 cp "$FD/x/BIN/KERNL386.SYS" "$OUT/files/KERNEL.SYS"
 cp "$FD/x/BIN/COMMAND.COM" "$OUT/files/COMMAND.COM"
 printf 'SHELL=C:\\COMMAND.COM C:\\ /E:1024 /P=C:\\AUTOEXEC.BAT\r\n' > "$OUT/files/FDCONFIG.SYS"
-printf '@ECHO OFF\r\nC:\r\nCD \\\r\nVBEPACE 2\r\nVBEPACE 2 f 1FF\r\n' > "$OUT/files/AUTOEXEC.BAT"
+printf '@ECHO OFF\r\nC:\r\nCD \\\r\nVBEPACE 2\r\nVBEPACE 2 r\r\nVBEPACE 2 f 1FF\r\n' > "$OUT/files/AUTOEXEC.BAT"
 truncate -s 64M "$OUT/disk.img"
 echo 'start=2048, type=6, bootable' | sfdisk -q "$OUT/disk.img"
 mkfs.fat -F 16 --offset 2048 -h 2048 -g 16/63 -n VBEPACE "$OUT/disk.img" $((64 * 1024 - 1024)) >/dev/null
@@ -75,5 +75,6 @@ cat "$OUT/VBEPACE.LOG"
 n=$(grep -c "^flips: [0-9]* in " "$OUT/VBEPACE.LOG" || true)
 t=$(grep -c "^timer: [0-9]* ticks of 120 Hz arrived" "$OUT/VBEPACE.LOG" || true)
 e=$(grep -c "vbepace: exit 4" "$OUT/VBEPACE.LOG" || true)
-echo "selftest: $n flip phases and $t timer reports, $e of 1 refused mode; screendumps in $OUT"
-[ "$n" -ge 3 ] && [ "$t" -ge 4 ] && [ "$e" = 1 ]
+w=$(grep -c "^read: written in .* 0 of .*: ok" "$OUT/VBEPACE.LOG" || true)
+echo "selftest: $n flip phases and $t timer reports, $e of 1 refused mode, $w of 2 patterns read back right; screendumps in $OUT"
+[ "$n" -ge 3 ] && [ "$t" -ge 4 ] && [ "$e" = 1 ] && [ "$w" = 2 ]

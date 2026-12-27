@@ -283,6 +283,7 @@ u32 __cdecl nv50vxd_control(u32 msg, u32 vm, u32 ecx, u32 edx, u32 esi, u32 edi)
         seen_msgs[msg >> 5] |= 1u << (msg & 31);
         os_info("control: first message %02x (vm %08x edx %08x esi %08x)", msg, vm, edx, esi);
     }
+    if (vxd_dostrace_on) vxd_dostrace_control(msg, vm, edx, esi);
     switch (msg) {
     case DEVICE_INIT:
     case SYS_DYNAMIC_DEVICE_INIT:

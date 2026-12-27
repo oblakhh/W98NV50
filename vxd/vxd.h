@@ -104,4 +104,13 @@ void vxd_minivdd_register(struct vxd_state *v);
 void vxd_minivdd_switches(void);                 /* DosSecond, DosFlip: at every MODE_SET */
 void vxd_minivdd_vm_gone(u32 vm);                /* VM_Not_Executeable */
 
+/* dostrace.c: TEST HOOK, DosTrace: what comes around a full-screen DOS
+ * program, logged; off (NV_FALSE, nothing registered) in normal use */
+extern nv_bool vxd_dostrace_on;
+nv_bool vxd_dostrace_start(struct vxd_state *v);
+void vxd_dostrace_minivdd(u32 fn, u32 vm, struct client_regs *r, u32 eax, u32 edx);
+void vxd_dostrace_control(u32 msg, u32 vm, u32 edx, u32 esi);
+void vxd_dostrace_crtc(u32 index, u32 data);
+void vxd_dostrace_inside(u32 in);
+
 #endif
