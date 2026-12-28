@@ -454,7 +454,7 @@ samples left of the first column's centres and above the first row's keep
 what the buffer held before, and the resolve mixed that in: a column and
 a row, one pixel wide, of half the picture and half an old frame. A
 forced level's resolve leaves those samples out (`hal32/design.md` 15,
-"The first column and row").
+"The first column and row"). At 8x on the test PC the column is gone.
 
 #### "Crashed the VM on load" (ours, fixed)
 
@@ -993,7 +993,8 @@ without them).
 - **With vs 1.1 advertised it takes hardware T&L, not vertex shaders**:
   DX8 vertex declarations without code and the HAL's fixed-function
   vertex programs. It creates its own ps 1.1 pixel shaders (up to 73
-  instructions). The program cache resets once ("after 160 programs").
+  instructions). The program cache fills up and starts again
+  (`docs/open-points.md` "The program cache starts again as a whole").
   Without vertex shaders offered it uses software vertex processing.
 - **Frame rates**: the fly-by on Antalus 249 to 250 fps, the botmatch
   with 12 bots 131 to 136 (a GTS 250, the VM, 2026-11-16), the fly-by
@@ -1234,7 +1235,7 @@ Both run on the test PC with the GeForce GTS 250 (2026-12-17).
   Vsync "on" holds that Blt for the vertical blank (`hal32/design.md`
   section 7, "A Blt that shows a frame"): Uplink at 640x480x16 with FSAA
   8x runs at 60 fps and none of 3812 copies ends inside the picture (the
-  VM, 2026-12-27).
+  VM, 2026-12-27). On the test PC it shows no tearing.
   Each wall takes two passes: the texture with Z writes and LESSEQUAL,
   then the lightmap without Z writes, blended DESTCOLOR x SRCCOLOR,
   under LESSEQUAL (EQUAL on alpha-tested surfaces such as fences).

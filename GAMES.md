@@ -44,25 +44,25 @@ FlightGear 0.9.8a            | 2005 | OpenGL 1.1          | 0.10.0 | works
 GLQuake                      | 1997 | OpenGL 1.1          | 0.13.0 | works
 Grand Theft Auto III         | 2002 | DirectX 8           | 0.13.0 | works
 Gunman Chronicles            | 2000 | DirectX 6, OpenGL   | 0.13.0 | works
-Half-Life: Uplink            | 1999 | DirectX 6, OpenGL   | 0.13.0 | works
+Half-Life: Uplink            | 1999 | DirectX 6, OpenGL   | 0.14.0 | works
 IL-2 Sturmovik demo          | 2001 | OpenGL 1.1          | 0.10.0 | works
 Incoming demo                | 1998 | DirectX 5           | 0.13.0 | works
 Jedi Knight II demo          | 2002 | OpenGL 1.1          | 0.10.0 | works
 Marble Blast demo            | 2003 | OpenGL 1.1          | 0.10.0 | works
-Max Payne                    | 2001 | DirectX 8           | 0.11.0 | works
+Max Payne                    | 2001 | DirectX 8           | 0.14.0 | works
 MDK                          | 1997 | DirectDraw          | 0.12.0 | works
 Max Payne 2                  | 2003 | DirectX 8           | 0.13.0 | works
 Medal of Honor demo          | 2002 | OpenGL 1.1          | 0.10.0 | works
-Motorhead                    | 1998 | DirectX 5           | 0.13.0 | works
+Motorhead                    | 1998 | DirectX 5           | 0.14.0 | works
 Quake 2                      | 1997 | OpenGL 1.1          | 0.13.0 | works
 Quake III Arena              | 1999 | OpenGL 1.1          | 0.13.0 | works
 Return to Castle Wolfenstein | 2001 | OpenGL 1.1          | 0.13.0 | works
 Road Rash                    | 1996 | DirectDraw          | 0.13.0 | works
-Sega Bass Fishing            | 1999 | DirectX 7           | 0.10.0 | works
+Sega Bass Fishing            | 1999 | DirectX 7           | 0.14.0 | works
 Serious Sam TFE demo         | 2001 | OpenGL 1.1          | 0.13.0 | works
 Serious Sam TSE demo         | 2002 | OpenGL 1.1          | 0.10.0 | works
-Shadows of the Empire        | 1997 | Direct3D 3          | 0.13.0 | works
-Shadows of the Empire demo   | 1997 | Direct3D 3          | 0.11.0 | works
+Shadows of the Empire        | 1997 | Direct3D 3          | 0.14.0 | works
+Shadows of the Empire demo   | 1997 | Direct3D 3          | 0.14.0 | works
 Soldier of Fortune II demo   | 2002 | OpenGL 1.1          | 0.10.0 | works
 Star Trek Elite Force demo   | 2000 | OpenGL 1.1          | 0.12.0 | works
 The Neverhood                | 1996 | DirectDraw          | 0.10.0 | works
@@ -73,7 +73,7 @@ Tomb Raider III demo         | 1998 | Direct3D            | 0.13.0 | works
 Tribes 2                     | 2001 | OpenGL 1.1          | 0.10.0 | works
 Unreal Special Edition demo  | 1998 | Glide by a wrapper  | 0.13.0 | works
 Unreal Tournament            | 1999 | DirectX 7, OpenGL   | 0.13.0 | works
-Unreal Tournament 2003 demo  | 2002 | DirectX 8.1, OpenGL | 0.13.0 | works
+Unreal Tournament 2003 demo  | 2002 | DirectX 8.1, OpenGL | 0.14.0 | works
 Unreal Tournament 2004 demo  | 2004 | OpenGL              | 0.13.0 | works
 
 ### Benchmarks and demos

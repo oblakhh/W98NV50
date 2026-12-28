@@ -357,6 +357,13 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
 
 ## DirectDraw and Direct3D
 
+- **The program cache starts again as a whole** when its 160 places are
+  full (`hal32/design.md` 22). In a match of the UT2003 demo that
+  happens about every 30 seconds (the test PC, 2026-12-28), and one frame
+  then most likely takes 27 to 41 ms instead of about 10 (the demo's
+  botmatch in the VM, where 0.13.0 does the same). It is settled when the
+  cache holds more programs or drops only unused ones, and the botmatch
+  shows no such frame, or when it is dropped.
 - **A Lock of a back buffer that is still on screen** under vsync off
   shows the buffer half written, where the Lock does not go to the shadow
   (`hal32/design.md` section 13): in a DirectDraw game without Direct3D,
