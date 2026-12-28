@@ -70,6 +70,7 @@ void glv_close(void);                           /* the handle, at FreeLibrary */
 void glv_os(struct gl_os *os);                  /* the hooks for gl_drv_open */
 int  glv_screen(struct nv50_screen *s);         /* SCREEN_GET; 0, or non-zero */
 int  glv_scanout(struct nv50_scanout_status_out *st);    /* SCANOUT_STATUS; 0, or non-zero (no head to ask) */
+void glv_game(void);                                    /* DllMain: the settings of this program alone, if it has any */
 const struct nv50_settings *glv_settings(int now);      /* SETTINGS_GET, at most every 250 ms unless `now` */
 u64  glv_time_us(void);                         /* microseconds, monotonic (QueryPerformanceCounter) */
 DWORD glv_win16(void);                          /* the Win16 lock's count if this thread holds it, else 0 */

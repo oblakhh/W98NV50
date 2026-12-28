@@ -144,6 +144,7 @@ static DWORD flip_old_cpu;      /* memory shown before the flip: not to be drawn
 static DWORD scan_base;         /* the start we set last (offset in the window) */
 static DWORD n_flips;
 static struct nv50_flip_rule flip_rule_now;    /* the last Flip's rule (the chain's default before one) */
+static u32 flip_vsync, flip_fps;               /* the settings it came from, for the log: DDHELP may end a chain */
 static SURFREC *flip_queued;    /* latest wins: the target to write once the pending start is taken */
 static BOOL flip_ready;         /* flip_queued's rule let it be written: only its GPU work holds it (run ahead) */
 static u32 flip_lead_hist[FLIP_LEAD], flip_lead_pos;    /* the fences of the last FLIP_LEAD Direct3D flips (flip_lead) */
@@ -455,7 +456,7 @@ static void flip_summary(void)
             "last rule %lu take(s)%s%s%s; onto memory on screen (no wait): %lu Blts, %lu fills, %lu Locks",
             ft.flips, (DWORD)(us / 1000), (DWORD)((__int64)(ft.flips - 1) * 1000000 / us),
             (DWORD)((__int64)(ft.flips - 1) * 10000000 / us % 10), ft.writes, ft.still, ft.limited, ft.skipped,
-            vsync_name(hal_settings(FALSE)->vsync), (DWORD)hal_settings(FALSE)->fps_max, flip_rule_now.takes,
+            vsync_name(flip_vsync), (DWORD)flip_fps, flip_rule_now.takes,
             flip_rule_now.nowait ? ", no wait" : "", flip_rule_now.latest ? ", latest wins" : "",
             rule_time_text(&flip_rule_now, m), ft.shown[FW_BLT], ft.shown[FW_FILL], ft.shown[FW_LOCK]);
 }
@@ -493,6 +494,8 @@ void flip_new_chain(void)
     flip_ok_qpc.QuadPart = 0;
     if (scan_status(&st) && st.frame_us) flip_refresh_us = st.frame_us;   /* the mode may have changed */
     nv50_flip_rule(s, 0, 0, flip_refresh_us, &flip_rule_now);
+    flip_vsync = s->vsync;
+    flip_fps = s->fps_max;
     hal_log("flip chain: vsync %s, frame limit %lu fps (0 none; settings gen %lu), frame %lu us; the rule without "
             "flags %lu take(s)%s", vsync_name(s->vsync), (DWORD)s->fps_max, (DWORD)s->gen, flip_refresh_us,
             flip_rule_now.takes, rule_time_text(&flip_rule_now, m));
@@ -524,7 +527,7 @@ static void flip_stats(void)
             "returned (run ahead), %lu held to %lu frames ahead of the GPU; onto memory on screen (no wait): %lu "
             "Blts, %lu fills, %lu Locks",
             (DWORD)(us / 1000), (DWORD)(600000000 / us), (DWORD)(600000000 % us * 10 / us), fs.writes,
-            vsync_name(hal_settings(FALSE)->vsync), flip_rule_now.takes, flip_rule_now.nowait ? ", no wait" : "",
+            vsync_name(flip_vsync), flip_rule_now.takes, flip_rule_now.nowait ? ", no wait" : "",
             rule_time_text(&flip_rule_now, m), fs.still, fs.limited, fs.queued, fs.skipped, fs.same, fs.by_line, fs.timed, fs.limit, fs.nostatus,
             fs.late_max, fs.crossed, fs.ahead, fs.lead, (DWORD)FLIP_LEAD, fs.shown[FW_BLT], fs.shown[FW_FILL],
             fs.shown[FW_LOCK]);
@@ -550,11 +553,12 @@ static DWORD Flip32_in(LPDDHAL_FLIPDATA d, DWORD *save)
 static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
 {
     SURFREC *targ = surf_of(d->lpSurfTarg->lpGbl), *curr = surf_of(d->lpSurfCurr->lpGbl);
+    const struct nv50_settings *s = hal_settings(FALSE);
     struct nv50_flip_rule r;
     LARGE_INTEGER now;
     DWORD takes;
     char m[48];
-    nv50_flip_rule(hal_settings(FALSE), (d->dwFlags & DDFLIP_NOVSYNC) != 0, (d->dwFlags & FLIP_INTERVAL_MASK) >> 24,
+    nv50_flip_rule(s, (d->dwFlags & DDFLIP_NOVSYNC) != 0, (d->dwFlags & FLIP_INTERVAL_MASK) >> 24,
                    flip_refresh_us, &r);
     if (++n_calls <= 2)
         hal_log("Flip call %lu of this chain: flags %08lx, to %lx, from %lx, a flip pending: %lu; rule: %lu take(s)%s%s%s",
@@ -567,6 +571,8 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
         return DDHAL_DRIVER_HANDLED;
     }
     flip_rule_now = r;
+    flip_vsync = s->vsync;
+    flip_fps = s->fps_max;
     /* run ahead: the last Flip's target, held only by its GPU work, is
      * written first (waiting for that work): one frame ahead at most */
     if (flip_queued && flip_ready) flip_settle();

@@ -21,6 +21,11 @@
  *                         get in (after the 10 s takeover), or with
  *                         "same" the same thread goes on (the abandon
  *                         rule); LockTest is 0 again at the end
+ *   haltest first [s]     for s seconds (default 60) `first` children, two at
+ *                         a time, over and over: does the HAL's work at a
+ *                         process's first entry (its lookup of the program,
+ *                         hal32/vxd.c own_lookup) get in the way of the
+ *                         loader? A child that hangs is ended after 30 s
  *   haltest fault ENTRY KIND [AFTER [COUNT [ROLE]]]  item 12
  *                         (docs/history/plans/seh-plan.md section 6): a victim child (role by
  *                         entry, or ROLE: dd, tex7, d3d8, modes) armed with
@@ -35,6 +40,10 @@
  *   haltest set NAME N    HKLM\Software\W98NV50\nv50 NAME = N (DWORD; the
  *                         HAL reads LockOff, LockHoldMs, LockTest at the
  *                         next DriverInit or ContextCreate)
+ *   haltest start wait|leave CMD...  a launcher: starts CMD and waits for
+ *                         it, or ends at once (settings through the program
+ *                         that started a game, hal32/games.h). CMD may be
+ *                         another `haltest start`. No DirectDraw of its own
  *   haltest role ROLE ... one child (below), also to start from outside:
  *                         `role kill` for rcagent's kill
  *
@@ -54,6 +63,10 @@
  *               win: with a visible window of its own (endtask)
  *   abandon [same]  one DX7 texture with LockTest armed, then waits (or
  *               goes on for 10 iterations)
+ *   first       a thread that starts processes and loads DLLs without a
+ *               pause, while the main one makes a D3D8 device, its first
+ *               HAL entries, and draws
+ *   none        ends at once (what `first` starts)
  *   mix [n]     one process: a d3d8 and a dd iteration in turn, n times
  *               (what needs two processes and what does not)
  * The leak check is the parent's: video memory (GetAvailableVidMem) and
@@ -898,6 +911,98 @@ static void sub_stress(DWORD secs, const char *list)
     leak_check("stress", free0, &s0, have0);
 }
 
+/* ------------------------------------------------------------ start */
+
+/* The command line behind `start wait|leave`, its quotes as they are */
+static int sub_start(BOOL wait)
+{
+    const char *c = GetCommandLineA();
+    PROCESS_INFORMATION pi;
+    STARTUPINFOA si;
+    DWORD code = 0;
+    int i;
+    if (*c == '"') for (c++; *c && *c != '"'; c++) ;
+    for (i = 0; i < 3; i++) {
+        while (*c && *c != ' ') c++;
+        while (*c == ' ') c++;
+    }
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    if (!CreateProcessA(NULL, (char *)c, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        check(FALSE, "start: CreateProcess of %s (error %lu)", c, GetLastError());
+        return 1;
+    }
+    say("start: pid %08lx started pid %08lx%s: %s", GetCurrentProcessId(), pi.dwProcessId, wait ? "" : " and ends", c);
+    if (!wait) return 0;
+    WaitForInputIdle(pi.hProcess, 5000);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    GetExitCodeProcess(pi.hProcess, &code);
+    say("start: pid %08lx ended with %lu", pi.dwProcessId, code);
+    return (int)code;
+}
+
+/* ------------------------------------------------------------ first */
+
+static volatile LONG first_stop, first_procs, first_dlls;
+
+static DWORD WINAPI first_loader(void *arg)
+{
+    static const char *const dlls[] = { "WINMM.DLL", "COMDLG32.DLL", "WINSPOOL.DRV", "OLEAUT32.DLL" };
+    char self[MAX_PATH], cmd[MAX_PATH + 32];
+    PROCESS_INFORMATION pi;
+    STARTUPINFOA si;
+    HMODULE m;
+    DWORD i;
+    (void)arg;
+    GetModuleFileNameA(NULL, self, sizeof self);
+    for (i = 0; !first_stop; i++) {
+        if ((m = LoadLibraryA(dlls[i % 4])) != NULL) {
+            FreeLibrary(m);
+            first_dlls++;
+        }
+        if (i % 4) continue;
+        wsprintfA(cmd, "\"%s\" role none", self);
+        ZeroMemory(&si, sizeof si);
+        si.cb = sizeof si;
+        if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) continue;
+        first_procs++;
+        WaitForSingleObject(pi.hProcess, 5000);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    return 0;
+}
+
+static int role_first(void)
+{
+    IDirect3DTexture8 *ring[4] = { NULL, NULL, NULL, NULL };
+    DWORD id, i;
+    HANDLE t;
+    t = CreateThread(NULL, 0, first_loader, NULL, 0, &id);
+    if (d3d8_open(0)) {
+        for (i = 0; i < 3; i++) d3d8_step(0, i, ring);
+        ring_free(ring);
+    }
+    first_stop = 1;
+    check(WaitForSingleObject(t, 20000) == WAIT_OBJECT_0, "first: the loader thread ends");
+    d3d8_close();
+    say("first: %ld process(es) started, %ld DLL load(s) meanwhile", first_procs, first_dlls);
+    return fails;
+}
+
+static void sub_first(DWORD secs)
+{
+    DWORD end = GetTickCount() + secs * 1000, n = 0, bad = 0;
+    CHILD c[2];
+    int i;
+    while ((LONG)(GetTickCount() - end) < 0) {
+        for (i = 0; i < 2; i++) spawn(&c[i], "first");
+        for (i = 0; i < 2; i++, n++)
+            if (reap(&c[i], 30000)) bad++;
+    }
+    check(n && !bad, "first: %lu program(s) in %lu s, %lu with a failure or ended by the watchdog", n, secs, bad);
+}
+
 static void sub_sb(void)
 {
     CHILD c[2];
@@ -1498,6 +1603,7 @@ void WINAPI start(void)
     int code = 0;
     rnd_state = GetTickCount() ^ GetCurrentProcessId();
     parse_args();
+    if (is(0, "start") && nargs > 2) ExitProcess((UINT)sub_start(!is(1, "leave")));
     stop_ev = CreateEventA(NULL, TRUE, FALSE, EV_STOP);         /* opens it in a child */
     if (is(0, "role") && nargs >= 2) {
         int k = (int)num(nargs > 2 ? args[2] : NULL, 0);
@@ -1510,6 +1616,8 @@ void WINAPI start(void)
             code = role_tex7(TRUE);
         }
         else if (is(1, "d3d8")) code = role_d3d8(k);
+        else if (is(1, "first")) code = role_first();
+        else if (is(1, "none")) ExitProcess(0);
         else if (is(1, "sb8")) code = role_sb8(k & 1);
         else if (is(1, "abandon")) code = role_abandon(is(2, "same"));
         else if (is(1, "mix")) code = role_mix(num(nargs > 2 ? args[2] : NULL, 500));
@@ -1527,6 +1635,7 @@ void WINAPI start(void)
         else IDirectDraw_SetCooperativeLevel(parent_dd, NULL, DDSCL_NORMAL);
         if (is(0, "stress")) sub_stress(num(nargs > 1 ? args[1] : NULL, 60), nargs > 2 ? args[2] : NULL);
         else if (is(0, "sb")) sub_sb();
+        else if (is(0, "first")) sub_first(num(nargs > 1 ? args[1] : NULL, 60));
         else if (is(0, "kill")) sub_kill(num(nargs > 1 ? args[1] : NULL, 20));
         else if (is(0, "endtask")) sub_endtask(num(nargs > 1 ? args[1] : NULL, 4));
         else if (is(0, "abandon")) sub_abandon(is(1, "same"));
@@ -1538,8 +1647,8 @@ void WINAPI start(void)
         else if (is(0, "fault") && nargs >= 3)
             sub_fault(num(args[1], 0), num(args[2], 1), num(nargs > 3 ? args[3] : NULL, 0), num(nargs > 4 ? args[4] : NULL, 0),
                       nargs > 5 ? args[5] : NULL);
-        else check(FALSE, "usage: haltest stress [s] | sb | kill [n] | endtask [n] | abandon [same] | fault ENTRY KIND [AFTER [COUNT [ROLE]]] "
-                          "| fault arm ENTRY KIND [AFTER [COUNT [PID]]] | fault all KIND | fault disarm | set NAME N | role ROLE ...");
+        else check(FALSE, "usage: haltest stress [s] | sb | first [s] | kill [n] | endtask [n] | abandon [same] | fault ENTRY KIND [AFTER [COUNT [ROLE]]] "
+                          "| fault arm ENTRY KIND [AFTER [COUNT [PID]]] | fault all KIND | fault disarm | set NAME N | start wait|leave CMD | role ROLE ...");
         if (parent_dd && !wedged_exit) IDirectDraw_Release(parent_dd);
     }
     say("done: %d failure(s)", fails);

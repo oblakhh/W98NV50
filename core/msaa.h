@@ -7,13 +7,12 @@
  * way, the sample positions, and the video memory a forced level costs.
  *
  * One model for every client: nv50hal.dll allocates and resolves with it
- * (hal32/d3d/shadow.c), the
- * conformance scenes compute their expected edge coverage from the sample
- * positions (tools/win98/d3d8test), and the card test of step F1
- * (shader/tests/gpu/msaa_gpu.c) checks every formula against the
- * hardware. Portable (CLAUDE.md rule 2), no C library, 32-bit arithmetic
- * (the CRT-less Win98 tools link it); core/tests/test_msaa.c tests every
- * rule against Mesa's nv50 driver.
+ * (hal32/d3d/shadow.c), the conformance scenes compute their expected
+ * edge coverage from the sample positions (tools/win98/d3d8test), and the
+ * card test of step F1 (shader/tests/gpu/msaa_gpu.c) checks every formula
+ * against the hardware. Portable (CLAUDE.md rule 2), no C library, 32-bit
+ * arithmetic (the CRT-less Win98 tools link it); core/tests/test_msaa.c
+ * tests every rule against Mesa's nv50 driver.
  *
  * The layout (envytools g80-surface; Mesa nv50_miptree.c): a surface of
  * `samples` samples a pixel is an ordinary block-linear surface of

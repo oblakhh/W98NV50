@@ -14,8 +14,9 @@ driver has three tabs there, in the second row:
 - **Output**: the screen that shows the desktop, the scaling of digital
   screens, the second screen, and what the driver sends now.
 - **Games**: vsync, the frame limit, anisotropic filtering,
-  antialiasing and transparency antialiasing. They apply to
-  Direct3D and OpenGL games.
+  antialiasing and transparency antialiasing, for all games or for one
+  ("Settings for one game" below). They apply to Direct3D and OpenGL
+  games.
 - **GeForce**: the fan mode, with the card's temperature and fan
   speed, a switch for DOS games, and "About" with the driver's
   version, the card, its memory and the display mode. "Copy" puts these
@@ -23,12 +24,61 @@ driver has three tabs there, in the second row:
 
 ![The Output tab](docs/images/output-tab.png)
 
-![The Games tab](docs/images/games-tab.png)
-
 ![The GeForce tab](docs/images/geforce-tab.png)
 
 Nothing changes until you press Apply or OK. They apply what you
 changed on all three tabs.
+
+## Settings for one game
+
+At the top of the Games tab, "Settings for:" says whose settings you
+see. "All games" holds the general ones, for every game that has no
+settings of its own.
+
+![The Games tab](docs/images/games-tab.png)
+
+To give a game its own settings:
+
+1. Press "Add game..." and pick the game's EXE file.
+2. Check the name for the list and press OK.
+3. Choose the settings that this game needs. The others stay at
+   "Default". In brackets you see what that is now, the setting for all
+   games.
+4. Press Apply, then start the game.
+
+![Adding a game](docs/images/add-game.png)
+
+"Remove" takes the game out of the list. It uses the settings for all
+games again. The list has room for 64 games.
+
+A game's own settings apply when it starts. If it runs already, start
+it again. They belong to the EXE file in its folder: after you move or
+rename the folder, add the game again.
+
+**Launchers.** Many games start from a small program that then starts
+another EXE, and the second one draws. Add either of them. A program
+without an entry of its own takes the settings of the program that
+started it, or of the one that started that. The nearest one in the
+list counts, and its settings are not mixed with another's.
+
+Some launchers close before the game shows its first picture. The driver
+then takes the entry whose EXE is in the game's folder or in a folder
+above it. If there are two in the same folder, it takes neither.
+
+If a game still gets the settings for all games, add the EXE that
+draws. To find it, run `NVLOG` after the
+game ran, open `C:\NVLOG.TXT` (see `TROUBLESHOOTING.md`) and look for a
+line like this:
+
+    settings: C:\GAMES\QUAKE2\QUAKE2.EXE: the general settings
+
+It names the EXE that draws. A Direct3D or DirectDraw game's line has
+"pid" and a number before the path. With settings from the list the
+line ends with the name there and what you set. "Started by" or "by the
+folder of" names the launcher if they are its settings.
+
+`NVSET` shows and changes the settings for all games only. `NVSET reset`
+leaves the games' own ones alone.
 
 ## NVSET
 
@@ -250,9 +300,9 @@ scaling choice and gamma. Remove the line to go back.
 ## Where the settings are kept
 
 The driver keeps its settings in the registry under
-`HKEY_LOCAL_MACHINE\Software\W98NV50\nv50`. Only the driver writes
-them, so change them with the tabs or `NVSET`, which also make them
-apply at once. A value that is absent means the default.
+`HKEY_LOCAL_MACHINE\Software\W98NV50\nv50`. Change them with the tabs
+or `NVSET`, which also make them apply at once. A value that is absent
+means the default.
 
 | Value       | Setting                   | Values                        |
 | ----------- | ------------------------- | ----------------------------- |
@@ -268,6 +318,10 @@ apply at once. A value that is absent means the default.
 | `scale3`    | port 3's scaling          | the same                      |
 | `fan_mode`  | fan mode                  | 0 auto, 1 fixed, 2 left alone |
 | `fan_fixed` | the fixed fan minimum     | percent, 0 to 100             |
+
+Each game with settings of its own has a key under `Games` there, with
+its `Path` and `Name` and those of the values `vsync`, `fps_max`,
+`aniso`, `fsaa` and `taa` (0 off, 1 on) that you set for it.
 
 The switch files set these values in the same key, each 1 by default:
 `MiniVDD`, `DosFlip`, `DosRetrace` and `LfbWC`. "Faster VESA graphics"

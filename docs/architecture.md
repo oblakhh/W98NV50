@@ -116,9 +116,10 @@ VxD's own side in `vxd/design.md`.
   up nothing. The VxD tracks which process owns which buffer and
   channel and frees them once the GPU is idle (`vxd/design.md`
   section 5).
-- **Settings, fan, log.** The VxD is the only writer of the settings
-  in the registry (`SETTINGS.md` for users, `vxd/design.md` sections 6
-  and 7). It drives the fan from the VBIOS's tables and keeps a 4 MB
+- **Settings, fan, log.** The VxD is the only writer of the general
+  settings in the registry (`SETTINGS.md` for users, `vxd/design.md`
+  sections 6 and 7). The Games tab writes the settings for one game, and
+  the two drivers read them (`hal32/design.md` section 7). It drives the fan from the VBIOS's tables and keeps a 4 MB
   log ring that `NVLOG` reads.
 
 **The ioctl API.** `core/include/nv50core/api.h` is the ABI between

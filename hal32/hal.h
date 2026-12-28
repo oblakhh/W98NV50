@@ -174,7 +174,9 @@ void  d3d_sweep(DWORD key, struct hal_recs *r);
 extern u64   fb_gpu;                   /* GPU address of VRAM 0 (the primary), from GET_INFO */
 /* The driver's settings (api.h API 8) as the VxD keeps them: read now when
  * `now` (a flip chain, a Direct3D context), else at most every
- * HAL_SETTINGS_MS; the defaults when the VxD does not answer. Never NULL. */
+ * HAL_SETTINGS_MS; the defaults when the VxD does not answer. With the
+ * calling game's own values over them (vxd.c own_settings). Inside an
+ * entry only, and good until it ends. Never NULL. */
 #define HAL_SETTINGS_MS 250
 const struct nv50_settings *hal_settings(BOOL now);
 /* TRUE while the display has a gamma ramp (a native mode: GAMMA_GET's

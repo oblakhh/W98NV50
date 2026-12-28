@@ -839,19 +839,23 @@ synchronised by named events. Roles `dd` (fill, Blt, Lock and read back
 every pixel), `tex7` (DX7 mipmapped textures made, locked, released),
 `d3d8` (a textured quad per new texture, the centre read back), `sb8`
 (state blocks recorded interleaved with a partner), `kill`, `abandon`,
-`mix` (d3d8 and dd in one process). Afterwards video memory and the VxD's
-BOs back where they were (the leak check is the parent's, after every
-child is gone, a child retries DDERR_SURFACEBUSY). Faults injected into
-each entry point (the structured-exception frame).
+`mix` (d3d8 and dd in one process), `first` (the first entries of a
+process whose other thread starts programs and loads DLLs). Afterwards
+video memory and the VxD's BOs back where they were (the leak check is
+the parent's, after every child is gone, a child retries
+DDERR_SURFACEBUSY). Faults injected into each entry point (the
+structured-exception frame).
 
 **Arguments.** `stress [s [roles]]` (default 60 s, dd,tex7,d3d8,d3d8),
-`sb`, `kill [n]`, `endtask [n]` (n children, default 4, held inside
-CreateSurfaceEx by LockHoldMs, set 2000 first, each to be ended by the
-Close Program dialog after the line `END TASK NOW`: Ctrl+Alt+Del, the
-victim "zz endtask victim", End Task, and End Task again at "not
-responding", then a dd child after each says whether DirectDraw still
-serves), `abandon [same]`, `set NAME N` (a DWORD of the HAL's registry
-key), `role ROLE ...` (one child). `fault ENTRY KIND [AFTER [COUNT
+`sb`, `first [s]` (two `first` children at a time for s seconds, default
+60, each ended by a watchdog after 30 s), `kill [n]`, `endtask [n]`
+(n children, default 4, held inside CreateSurfaceEx by LockHoldMs, set
+2000 first, each to be ended by the Close Program dialog after the line
+`END TASK NOW`: Ctrl+Alt+Del, the victim "zz endtask victim", End Task,
+and End Task again at "not responding", then a dd child after each says
+whether DirectDraw still serves), `abandon [same]`, `set NAME N` (a
+DWORD of the HAL's registry key), `start wait|leave CMD` (a launcher:
+starts CMD, then waits for it or ends at once), `role ROLE ...` (one child). `fault ENTRY KIND [AFTER [COUNT
 [ROLE]]]` (a victim child armed with `SehTest` for its pid beside a
 bystander, then a dd pass and the leak check, the victim logs every
 HRESULT that is not S_OK), `fault arm ENTRY KIND [AFTER [COUNT [PID]]]`
@@ -1188,6 +1192,48 @@ After a plain terminate of a full-screen DirectDraw program (`rcremote
 kill --hard --keep-mode`) DDHELP normally puts the desktop back, but where
 DDHELP goes with the program (Motorhead in its 8-bit menu,
 `docs/ddi/runtime.md` 2) the display keeps its last frame.
+
+**Settings for one game** (`hal32/design.md` section 7). A program has
+settings of its own when the Games tab lists its path, so two copies in
+two folders are two programs:
+
+1. Copy `ddtest`, `gltest` and `haltest` into two folders. Add the copies
+   of the first folder on the Games tab: `ddtest` with a frame limit of
+   30, `gltest` with a frame limit of 30 and V-sync "Always on",
+   `haltest` with anisotropic filtering 8x.
+2. `ddtest vsync` and `gltest swap` in both folders, `ddtest` without
+   `rcremote run --nofocus`, since it needs the whole screen. The second
+   folder's end with 0 failures. The first folder's show 30 a second, or
+   less where the test asks for a longer interval. They end with 17 and 7
+   failures at 60 Hz: the test sets the values for all games and expects
+   those rates, and the game's own values win. A FAIL line with a rate
+   above 30.2 is a fault.
+3. `haltest role mix 2` in the two folders in turn, 80 times. Windows
+   gives most of them the process ID of the one before. Then
+   `haltest role d3d8 0` in one folder, ended with `rcremote kill`, and
+   `role mix 2` in the other, a few times.
+4. `haltest first 60` in both folders at the same time: 0 failures, and no
+   child ended by the watchdog.
+5. **Launchers.** With only the first folder's `haltest` on the tab, run
+   `haltest start wait CMD` there, CMD being a program of the second
+   folder with its quotes: `ddtest vsync`, `gltest swap`,
+   `haltest role mix 2`, and `haltest start wait` with one of these behind
+   it for three levels. Each has the first folder's settings, and the log
+   names that `haltest` after `started by`. With an entry of its own a
+   program has that one's settings alone. With `start leave` the launcher
+   ends at once, and `haltest role mix 2` has the general settings. If
+   the program is in a folder below the launcher's, it has the
+   launcher's, and the log says `by the folder of`.
+   `gltest` may still have the launcher's: it looks as soon as it loads
+   the driver, often before the launcher is gone.
+
+The log has a line `settings: pid P is PATH` for every program that
+flipped or drew. It names the game for each copy of the first folder and
+says `the general settings` for the second. A line `gets` with the game's
+values belongs to the first folder's alone. `gltest` with a forced FSAA
+level fails its pixel tests at the edges, and `d3d8test` with a forced
+anisotropy those that compare with 1x, the same as with these values set
+for all games.
 
 ### 3.4 Fresh install: the kit on a clean guest
 

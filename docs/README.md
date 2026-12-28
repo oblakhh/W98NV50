@@ -47,7 +47,6 @@ test`. With the card in a Linux PC, follow `environment.md`.
 | [history.md](history.md), [history/](history/) | the timeline and the decision log, and the archive: older designs, executed plans, the gate log |
 | [plans/](plans/) | plans for larger work: the ones not done yet, and a finished one until it moves to the archive |
 | [plans/tesla.md](plans/tesla.md) | more Tesla cards without having them: the card-information package, the effort per chip |
-| [plans/tabs-settings.md](plans/tabs-settings.md) | three tabs instead of one, and settings for a single game |
 | [plans/container-build.md](plans/container-build.md) | test what we ship: every kit from the build image, a release checked by checksum |
 
 Every code folder has a `README.md` (what it is, its files, how to

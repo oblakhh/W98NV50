@@ -714,6 +714,57 @@ written; WASSTILLDRAWING S (L held by the frame limit) ...`. Under
 and Locks onto memory on screen or about to be (`onto memory on screen
 (no wait)`), and the first eight are logged with the line counter.
 
+**Settings for one game.** A program may have its own vsync, frame limit,
+anisotropy, FSAA and transparency antialiasing (`core/profile.h`, keys
+under `Software\W98NV50\nv50\Games`). `hal_settings` returns the general
+copy or the program's own (`vxd.c own_settings`):
+
+- **The lookup** (`own_lookup`) runs once per process, at its first
+  `hal_settings`, inside an entry and under the HAL lock. It takes the
+  program's full path from Toolhelp's process snapshot and compares it
+  with each game's `Path` in the registry (`games_lookup` in `games.h`,
+  which nv50gl.dll's `DllMain` calls too). It opens no file. A program
+  that the snapshot does not name gets the general settings and is not
+  looked up again.
+- **A program without an entry** takes that of the program that started
+  it, or of the one that started that. The nearest entry counts, as a
+  whole. The walk uses the same snapshot and only goes to processes that
+  stand before the child in it, so it ends, and no newer process is taken
+  for a parent (`nv50_process_find`, `docs/ddi/runtime.md` section 10). A
+  starter that has ended is not in the snapshot, so its path is lost.
+- **After a launcher that has closed** the entry counts whose EXE is in
+  the program's folder or in one above it, the nearest one, and none if
+  two are equally near (`nv50_path_near`). An entry in a drive's root
+  does not count here. A program whose starters all still run up to
+  KERNEL32, such as one started from Explorer, never takes this way.
+- **Not `GetModuleFileNameA`**: inside an entry it can wait for a thread
+  that waits for the Win16 lock the entry holds (`docs/ddi/runtime.md`
+  section 10). `haltest first` starts programs that load DLLs and start
+  processes during their first entries.
+- **The result** stands in `own[]` beside the process's slot in `procs[]`
+  and counts only while its cookie is the slot's. The next process gets
+  another cookie, also when Windows gives it the same process ID or the
+  one before was killed.
+- **The game's copy** is made again when the general settings change, so
+  a new general value reaches a running game where the game has none of
+  its own. A change to the game's own values applies at its next start.
+- **On every draw** `hal_settings` compares the process ID and its slot's
+  cookie with those it found last (`found`) and asks `vxd_slot`, which
+  calls VirtualQuery, only when one differs. A new process with a dead
+  one's ID has been through `vxd_slot` before it draws or flips: making
+  its context or chain takes its key there, and the dead one's cookie
+  goes.
+- **Under `LockOff`** every process gets the general settings, since two
+  may be inside at once.
+- DDHELP, which cleans up after dead programs, has the general settings.
+  The flip log names the settings of the chain's last Flip, whoever ends
+  the chain.
+
+The log has a line for each process with its path and game (`settings:
+pid P is PATH, the game "NAME": vsync 1`, with `started by PATH` before
+the name when the entry is another program's), and one with the values it
+gets whenever they change.
+
 **Running ahead.** Under latest wins only, a Direct3D frame (a target
 with a render-target shadow, whose resolve was just queued) that its rule
 lets be written but whose GPU work is not done does not hold Flip: it

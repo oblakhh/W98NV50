@@ -28,6 +28,7 @@ Windows 98 is in `docs/ddi/runtime.md` section 12.
 | Output, Desktop | the screen of the desktop (a radio button per socket: its name where DISP_PORTS has it, else its port number, and the screen's EDID name and signal type. Greyed with one screen), beside each the scaling (a socket with a digital screen only, empty otherwise) | SETTINGS_SET, then `ExtEscape(NV50_ESC_SETTINGS)` on the display DC so nv50.drv sets the mode again (`drv16/design.md` "The settings escape") |
 | Output, Second screen | the same picture on a second screen, and a line that says which socket has it and which third one stays dark, or why it is off, or why the page is grey | the same |
 | Output, Current setup | the desktop's mode, the timing its screen gets (DISP_PORTS), the socket of the next start when the setting's socket got its screen after this one, "Identify": a large port number on each screen for 3 s (DISP_IDENTIFY) | reads only |
+| Games, top | "Settings for:": all games or one, "Add game..." (the EXE by comdlg32's dialog, then `IDD_ADDGAME` for the name), "Remove", and the game's path | the registry keys under `Games` (`core/profile.h`), which nv50hal.dll and nv50gl.dll read when the game starts |
 | Games, Frame rate | vsync, the frame limit (none or 15 to 200 fps in steps of 5) | SETTINGS_SET. nv50hal.dll and nv50gl.dll take the values at the next flip chain or context and within 250 ms while running |
 | Games, Picture quality | antialiasing (FSAA) and anisotropic filtering, the application's choice or forced, and transparency antialiasing (`hal32/design.md` section 15) | SETTINGS_SET. FSAA from the next game on, the others within 250 ms |
 | GeForce, Fan | automatic (the VBIOS's curve), at least N % (a floor under the curve, at least the VBIOS's minimum), do not control (the card's power-on duty, named from THERM_GET's `vbios_duty`), the temperature and the duty | SETTINGS_SET (the VxD applies a fan change at once), THERM_GET |
@@ -49,6 +50,15 @@ How the pages work:
   it sends only the transparency antialiasing bit. Only Output sends the
   escape, when a display setting changed. Cancel has nothing to undo:
   nothing is applied before Apply.
+- **Settings for one game** are a model in memory (`struct games`) from
+  the page's first show to Apply. The five lists show one entry of it.
+  A game's lists begin with "Default (...)", which names the value for
+  all games. Apply writes the games added, changed or removed, each with
+  only the values that differ from "Default", then the general settings.
+  The path is stored in its long form, in which Windows reports a running
+  program. A new game's name is the product name from the EXE's version
+  block, else its folder's name. An EXE that is in the list already is
+  shown, not added twice. At 64 games "Add game..." is grey.
 - **Keyboard**: every mnemonic is unique on its page and none is A, so
   Alt+A reaches the sheet's Apply (`nv50cpl.rc`).
 - **When the display setting cannot apply now**: a screen that cannot
@@ -97,8 +107,9 @@ MinGW i686 with no C runtime (`-nostartfiles -nodefaultlibs`, its own
 ANSI. An ordinary per-process DLL (not the HAL's shared arena). Imports
 from KERNEL32, USER32, GDI32 and ADVAPI32 only, audited against Windows 98 SE's
 export lists by `tools/gen/check_imports.py` in the Makefile. comctl32's
-`CreatePropertySheetPageA` is bound at run time with GetProcAddress, as
-no comctl32 export list exists yet. The recipe is `docs/toolchain.md`'s MinGW DLL recipe.
+`CreatePropertySheetPageA`, comdlg32's `GetOpenFileNameA` and
+version.dll's three functions are bound at run time with GetProcAddress,
+as no export lists of these DLLs exist yet. The recipe is `docs/toolchain.md`'s MinGW DLL recipe.
 
 ## Trying it
 

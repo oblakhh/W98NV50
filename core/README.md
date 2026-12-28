@@ -36,6 +36,7 @@ files and how you build and test them.
 | `owner.c` | the buffers and channels of a process that died (BO_OWN, CHAN_OWN) and the channels CHAN_DESTROY hands over, and the gamma rule: a ramp kept across mode sets while its process holds them (`disp/design.md` 10) |
 | `screen.c` | the desktop as nv50.drv reports it (SCREEN_GET/SET), for the OpenGL driver's swaps |
 | `settings.c/.h` | the user settings: defaults, clamps, registry form, the flip and frame-limit rules |
+| `profile.c/.h` | settings for one game: the registry names, comparing two paths, a game's values over the general ones |
 | `therm.c` | temperature and the PWM fan (the VBIOS's curve, a floor, or hands off) |
 | `adt7473.c/.h` | the ADT7473 fan controller of the GeForce 8800 GT's board, read only: its registers over I2C and their decode (nv50tool's `fanctl`, not linked into the VxD) |
 | `clk.c` | the clocks as the VBIOS set them, read only (CLOCKS_GET) |
@@ -111,7 +112,7 @@ predate the bring-up. What the card confirmed is in `docs/hw/bringup.md`.
 | `tests/test_comptag.c`, `test_msaa.c` | the compression tag pool. The multisampling model against Mesa's nv50 driver |
 | `tests/test_bios.c` | the VBIOS tables and interpreter (`bios/README.md`) |
 | `tests/test_disp.c`, `test_native.c`, `test_cursor.c`, `test_edid.c`, `test_scanout.c` | the display engine (`disp/README.md`) and the VBE path's scanout calls |
-| `tests/test_settings.c`, `test_therm.c`, `test_clk.c` | the settings model and flip rules. The fan control and PTHERM's thermal input against the fake card's PROM and the ROM images in `$VM_DIR`. The clock read paths |
+| `tests/test_settings.c`, `test_profile.c`, `test_therm.c`, `test_clk.c` | the settings model and flip rules. A game's own settings. The fan control and PTHERM's thermal input against the fake card's PROM and the ROM images in `$VM_DIR`. The clock read paths |
 | `tests/test_adt7473.c` | the ADT7473 decode on the registers read from the 8800 GT's chip |
 | `tests/test_screen.c`, `test_logring.c` | SCREEN_GET/SET. The log ring |
 | `tests/test_shadowfb.c` | the shadow framebuffer's rules one by one, then a random walk against a model, also built with Open Watcom |

@@ -1814,6 +1814,9 @@ fetch". What they settled in the design:
   glv_settings`) at the first textured draw of every batch, and the
   swap reads it three or four times. Asking less often saves ring-0
   time and no frame rate, so it stays.
+- **A game's own settings** (`core/profile.h`, `SETTINGS.md` "Settings
+  for one game") are looked up once, in nv50gl.dll's `DllMain`, by the
+  program's full path. `glv_settings` lays them over every copy it reads.
 - **`glFinish` waits for everything sent**, as GL says. Unreal
   Tournament 2003 and Quake III call it every frame, and the GPU idles
   at each frame's start until the next first kick. A `glFinish` before

@@ -320,7 +320,8 @@ confirmed)"**. The rest is the same.
 3. **A game or two** (`GAMES.md`), and if you like the test programs
    in `BENCH` (`D3DTEST`, `D3D8TEST`, `GLTEST`).
 
-About on the GeForce tab names your card with "not confirmed", and the first lines of the driver's log say the same.
+About on the GeForce tab names your card with "not confirmed", and the
+first lines of the driver's log say the same.
 
 ### Going back
 

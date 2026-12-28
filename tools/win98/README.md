@@ -41,7 +41,7 @@ only.
 | `d3dtest/` | DX7 Direct3D checks | yes |
 | `d3d8test/` (with `shaders.asm`, assembled at build time by `tools/gen/d3dasm.c`: Windows 98 has no d3dx8 assembler) | DX8 path and shader checks, Present rates | yes |
 | `gammatest/` | gamma ramps through GDI, DirectDraw, D3D8 | |
-| `haltest/` | the HAL from several processes at once: stress, state blocks, killed owners (TerminateProcess, and End Task by hand: `haltest endtask`), the lock's switches, and faults injected into each entry point (`haltest fault`, the `SehTest` switches) | |
+| `haltest/` | the HAL from several processes at once: stress, state blocks, killed owners (TerminateProcess, and End Task by hand: `haltest endtask`), a launcher for the settings of one game (`haltest start`), the lock's switches, and faults injected into each entry point (`haltest fault`, the `SehTest` switches) | |
 | `sehtest/` | the HAL's structured-exception frame (`hal32/seh.h`) in an ordinary process | |
 | `gdibench/` | nv50.drv's 2D path: timings, a pixel check against the DIB engine, every mode, a soak | yes |
 | `gltest/` | the OpenGL conformance scenes (`gl/tests/scenes*.c`) through the system's `OPENGL32.DLL` (bound by name at run time, as games bind it), the pixel-format list, the window and display cases, `wglShareLists`, process death, the generic fallback. It links `gl/tests/scenes*.c` and `hal32/crt.c` | yes |

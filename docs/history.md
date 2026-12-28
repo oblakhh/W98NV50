@@ -49,6 +49,7 @@ are in that folder's own `history.md` (for example `hal32/history.md`).
 | 2026-12-21 | 8-bit paletted textures, for 0.13.0, by the plan `docs/history/plans/paletted.md`: one converter for both drivers (`pushbuf/README.md`), `GL_EXT_paletted_texture` and `GL_EXT_shared_texture_palette` in the ICD (`gl/design.md`), the `P8` texture format in Direct3D with its palettes from the DP2 tokens (`docs/ddi/runtime.md` 6 "Palettes", `hal32/design.md`), the switch `PalTextures` (`SETTINGS.md`). On the way, a colour fill onto a back buffer went into its shadow. |
 | 2026-12-22 to 12-26 | The third connector, by the plan `docs/history/plans/third-connector.md`: the HDMI socket of the GeForce 9800 GT, alone or as one of two screens, in the core, the clients and the GeForce tab. |
 | 2026-12-26 to 12-27 | The shadow framebuffer for VESA DOS games, by the plan `docs/history/plans/shadowfb-plan.md` (S0 to S4): the measurements in the VM, the bookkeeping with a random walk against a model, the page-table entries of the linear framebuffer switched to ordinary memory, the copy at each flip and tick. Duke Nukem 3D keeps 60 frames a second in front of a mirror on the test PC, where it had about 21. |
+| 2026-12-26 to 12-28 | Three tabs instead of one, and settings for one game, by the plan `docs/history/plans/tabs-settings.md`: the pages measured in the sheet (`docs/ddi/runtime.md` section 12), a checkbox for the shadow framebuffer, the program found by the process list inside a HAL entry (section 10), the launcher's settings for the game it starts. |
 
 ## Decision log
 

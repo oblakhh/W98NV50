@@ -15,10 +15,13 @@ To update from 0.13.0, follow `INSTALL.md` section 7.
 - **Three tabs instead of one** in Display Properties > Settings >
   Advanced...: Output for the screens, Games for V-sync, the frame
   limit and the picture quality, GeForce for the fan, DOS games and
-  the card. OK
-  and Apply are on the screen at 800x600 now. V-sync and the frame
-  limit are lists. "Copy" puts the lines a report needs on the
-  clipboard.
+  the card. OK and Apply are on the screen at 800x600 now. V-sync and
+  the frame limit are lists. "Copy" puts the lines a report needs on
+  the clipboard.
+- **Settings for one game**: add a game's EXE on the Games tab and give
+  it its own V-sync, frame limit, antialiasing or anisotropic filtering.
+  All other games keep the general settings. The game's launcher will
+  do too. `SETTINGS.md` "Settings for one game" says how.
 - **HDMI on the GeForce 9800 GT**: a screen on its HDMI socket works,
   alone or as one of two. The Output tab names the sockets, and
   `NVSET ports` lists what is on them.

@@ -11,7 +11,9 @@
  *               next start. The rescan (DISP_RESCAN) runs when the page is
  *               shown and every 4 s while it is
  *   Games       vsync, the frame limit, anisotropic filtering, FSAA and
- *               transparency antialiasing
+ *               transparency antialiasing, for all games or for one: a
+ *               game's own values are keys of the registry that the two
+ *               drivers read (core/profile.h), the VxD has no part in them
  *   GeForce     the fan, with the temperature read every second while the
  *               page is shown, the shadow framebuffer's switch for DOS games
  *               (ShadowLfb in the registry, no setting of api.h), and About
@@ -40,9 +42,9 @@
  * IShellPropSheetExt), vtables in C as the T1 probe (tabprobe, since removed) proved
  * them in the VM; ANSI, no C runtime (-nodefaultlibs; memset/memcpy below
  * for what GCC emits itself), imports from kernel32, user32, gdi32 and
- * advapi32 only (check_imports.py); comctl32 (CreatePropertySheetPageA) is bound at
- * run time with GetProcAddress, there being no Win98 SE export list for it
- * yet. Log: port 0xE9 (debugcon.log), lines "nv50cpl: ...".
+ * advapi32 only (check_imports.py); comctl32 (CreatePropertySheetPageA),
+ * comdlg32 (GetOpenFileNameA) and version.dll are bound at run time with
+ * GetProcAddress, there being no Win98 SE export lists for them yet. Log: port 0xE9 (debugcon.log), lines "nv50cpl: ...".
  */
 #define COBJMACROS
 #define CONST_VTABLE
@@ -50,12 +52,13 @@
 #include <ole2.h>
 #include <shlobj.h>
 #include <prsht.h>
+#include <commdlg.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include "nv50core/api.h"
 #include "nv50core/version.h"
 #include "board.h"
-#include "settings.h"
+#include "profile.h"
 #include "nv50cpl.h"
 
 /* GCC would turn these loops back into calls to themselves */
@@ -211,6 +214,25 @@ static const struct page_def {
 } page_defs[] = { { IDD_OUTPUT, "Output" }, { IDD_GAMES, "Games" }, { IDD_GEFORCE, "GeForce" } };
 #define NPAGES  (sizeof page_defs / sizeof page_defs[0])
 
+/* The Games page's model: what the user has chosen and not applied yet
+ * too. The controls show one game of it, or all games. */
+#define NAME_MAX 64
+struct game {
+    char key[16];                       /* its registry key, empty: not stored yet */
+    char name[NAME_MAX];
+    char path[MAX_PATH];
+    struct nv50_profile p;              /* its own values; a value without its bit is "Default" */
+    int dirty;
+};
+struct games {
+    struct nv50_profile all;            /* the general values the user changed */
+    struct game g[NV50_GAMES_MAX];      /* sorted by name */
+    int n;
+    int sel;                            /* the game shown, -1 all games */
+    char gone[NV50_GAMES_MAX][16];      /* the keys of the games removed */
+    int ngone;
+};
+
 struct page {
     const struct page_def *def;
     struct nv50_info info;
@@ -229,6 +251,7 @@ struct page {
     int stale_tried;                    /* the escape was sent for the screens as they are now */
     int dirty;
     int nports;                         /* 3 in IDD_OUTPUT3, else 2 */
+    struct games *games;                /* the Games page's, else NULL */
     u32 prim_shown;                     /* the primary the radio buttons show for p->cur */
     int timer;                          /* SHOWN_TIMER runs (the page is shown) */
 };
@@ -248,6 +271,7 @@ static const DWORD aniso_levels[5] = { NV50_ANISO_APP, 2, 4, 8, 16 };
 static const char *const fsaa_items[4] = { "Application-controlled", "2x", "4x", "8x" };
 static const DWORD fsaa_levels[4] = { NV50_FSAA_APP, 2, 4, 8 };
 static const char *const taa_items[2] = { "Off", "On" };
+static const DWORD taa_levels[2] = { 0, 1 };
 
 /* The frame limit's list: entry 0 none, k = 1..FPS_LAST is 10 + 5k fps
  * (15..200) */
@@ -284,20 +308,40 @@ static void fill(HWND h, int id, const char *const *items, int n)
     for (i = 0; i < n; i++) SendDlgItemMessageA(h, id, CB_ADDSTRING, 0, (LPARAM)items[i]);
 }
 
-static int fsaa_index(DWORD a)
+/* Games' lists, in core/profile.h's order. levels NULL: the entry is the
+ * value (vsync), items NULL: the frame limit. */
+static const struct {
+    WORD id;
+    int n;
+    const char *const *items;
+    const DWORD *levels;
+} lists[NV50_PROFILE_N] = {
+    { IDC_VSYNC, 3, vsync_items, NULL },
+    { IDC_FPS, FPS_LAST + 1, NULL, NULL },
+    { IDC_ANISO, 5, aniso_items, aniso_levels },
+    { IDC_FSAA, 4, fsaa_items, fsaa_levels },
+    { IDC_TAA, 2, taa_items, taa_levels },
+};
+
+static u32 item_value(int i, int k)
 {
-    int i;
-    for (i = 0; i < 4; i++)
-        if (fsaa_levels[i] == a) return i;
+    return !lists[i].items ? fps_of((DWORD)k) : lists[i].levels ? lists[i].levels[k] : (u32)k;
+}
+
+static int item_index(int i, u32 v)
+{
+    int k;
+    if (!lists[i].items) return (int)fps_index(v);
+    for (k = 0; k < lists[i].n; k++)
+        if (item_value(i, k) == v) return k;
     return 0;
 }
 
-static int aniso_index(DWORD a)
+static void item_text(char *t, int i, int k)
 {
-    int i;
-    for (i = 0; i < 5; i++)
-        if (aniso_levels[i] == a) return i;
-    return 0;
+    if (lists[i].items) lstrcpyA(t, lists[i].items[k]);
+    else if (!k) lstrcpyA(t, "None");
+    else wsprintfA(t, "%lu frames per second", fps_of((DWORD)k));
 }
 
 static const char *name_of(const char *const *names, DWORD n, DWORD v)
@@ -467,16 +511,67 @@ static void show_output(HWND h, struct page *p)
     p->loading = 0;
 }
 
-/* Games' controls from p->cur. */
+/* Value i for all games: the user's choice, else the VxD's */
+static u32 all_value(const struct page *p, int i)
+{
+    const struct nv50_profile *a = &p->games->all;
+    return a->set & (1u << i) ? a->v[i] : nv50_profile_get(&p->cur, (u32)i);
+}
+
+/* The list of games, the one shown chosen in it */
+static void show_names(HWND h, const struct page *p)
+{
+    const struct games *g = p->games;
+    int i;
+    SendDlgItemMessageA(h, IDC_GAME, CB_RESETCONTENT, 0, 0);
+    SendDlgItemMessageA(h, IDC_GAME, CB_ADDSTRING, 0, (LPARAM)"All games");
+    for (i = 0; i < g->n; i++) SendDlgItemMessageA(h, IDC_GAME, CB_ADDSTRING, 0, (LPARAM)g->g[i].name);
+    choose(h, IDC_GAME, g->sel + 1);
+}
+
+/* A path into a control one line high, its middle left out if it is too long */
+static void show_path(HWND h, int id, const char *path)
+{
+    char t[MAX_PATH + 8];
+    HWND c = GetDlgItem(h, id);
+    HDC dc = GetDC(c);
+    HGDIOBJ old = SelectObject(dc, (HGDIOBJ)SendMessageA(c, WM_GETFONT, 0, 0));
+    RECT r;
+    GetClientRect(c, &r);
+    lstrcpynA(t, path, MAX_PATH);
+    DrawTextA(dc, t, -1, &r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX | DT_PATH_ELLIPSIS | DT_MODIFYSTRING);
+    SelectObject(dc, old);
+    ReleaseDC(c, dc);
+    SetWindowTextA(c, t);
+}
+
+/* The game's controls: its values, or those of all games */
 static void show_games(HWND h, struct page *p)
 {
-    const struct nv50_settings *s = &p->cur;
+    const struct games *g = p->games;
+    const struct game *one = g->sel >= 0 ? &g->g[g->sel] : NULL;
+    char t[80], d[64];
+    int i, k;
     p->loading = 1;
-    choose(h, IDC_VSYNC, s->vsync <= 2 ? (int)s->vsync : 0);
-    choose(h, IDC_FPS, (int)fps_index(s->fps_max));
-    choose(h, IDC_FSAA, fsaa_index(s->fsaa));
-    choose(h, IDC_TAA, (s->flags & NV50_FLAG_TAA) ? 1 : 0);
-    choose(h, IDC_ANISO, aniso_index(s->aniso));
+    if (one) show_path(h, IDC_GAME_PATH, one->path);
+    else SetDlgItemTextA(h, IDC_GAME_PATH, "For every game that has no settings of its own.");
+    enable(h, IDC_GAME_ADD, g->n < (int)NV50_GAMES_MAX);
+    enable(h, IDC_GAME_REMOVE, one != NULL);
+    for (i = 0; i < (int)NV50_PROFILE_N; i++) {
+        SendDlgItemMessageA(h, lists[i].id, CB_RESETCONTENT, 0, 0);
+        if (one) {
+            item_text(d, i, item_index(i, all_value(p, i)));
+            wsprintfA(t, "Default (%s)", d);
+            SendDlgItemMessageA(h, lists[i].id, CB_ADDSTRING, 0, (LPARAM)t);
+        }
+        for (k = 0; k < lists[i].n; k++) {
+            item_text(t, i, k);
+            SendDlgItemMessageA(h, lists[i].id, CB_ADDSTRING, 0, (LPARAM)t);
+        }
+        if (!one) k = item_index(i, all_value(p, i));
+        else k = one->p.set & (1u << i) ? item_index(i, one->p.v[i]) + 1 : 0;
+        choose(h, lists[i].id, k);
+    }
     p->loading = 0;
 }
 
@@ -504,16 +599,17 @@ static void read_output(HWND h, const struct page *p, struct nv50_settings *s)
     }
 }
 
-static void read_games(HWND h, const struct page *p, struct nv50_settings *s)
+/* The user chose an entry of list i: into the model. */
+static void game_chosen(HWND h, struct page *p, int i)
 {
-    int v;
-    if ((v = chosen(h, IDC_VSYNC, 3)) >= 0 && (u32)v != p->cur.vsync) s->vsync = (u32)v;
-    if ((v = chosen(h, IDC_FPS, FPS_LAST + 1)) >= 0 && fps_of((DWORD)v) != p->cur.fps_max) s->fps_max = fps_of((DWORD)v);
-    if ((v = chosen(h, IDC_FSAA, 4)) >= 0 && fsaa_levels[v] != p->cur.fsaa) s->fsaa = fsaa_levels[v];
-    if ((v = chosen(h, IDC_ANISO, 5)) >= 0 && aniso_levels[v] != p->cur.aniso) s->aniso = aniso_levels[v];
-    /* the switch's bit alone, the other bits as the VxD has them */
-    if ((v = chosen(h, IDC_TAA, 2)) >= 0 && v != ((p->cur.flags & NV50_FLAG_TAA) != 0))
-        s->flags = v ? s->flags | NV50_FLAG_TAA : s->flags & ~NV50_FLAG_TAA;
+    struct games *g = p->games;
+    struct nv50_profile *f = g->sel >= 0 ? &g->g[g->sel].p : &g->all;
+    int own = g->sel >= 0, k = chosen(h, lists[i].id, lists[i].n + own) - own;     /* -1: "Default" */
+    if (k < -own) return;
+    if (k >= 0) f->v[i] = item_value(i, k);
+    if (own ? k >= 0 : f->v[i] != nv50_profile_get(&p->cur, (u32)i)) f->set |= 1u << i;
+    else f->set &= ~(1u << i);
+    if (own) g->g[g->sel].dirty = 1;
 }
 
 static void read_geforce(HWND h, const struct page *p, struct nv50_settings *s)
@@ -525,21 +621,6 @@ static void read_geforce(HWND h, const struct page *p, struct nv50_settings *s)
         UINT n = GetDlgItemInt(h, IDC_FAN_PCT, &ok, FALSE);
         if (ok && n != p->cur.fan_fixed) s->fan_fixed = n > 100 ? 100 : n;   /* the VxD raises it to the minimum */
     }
-}
-
-static void fill_games(HWND h)
-{
-    char t[40];
-    DWORD k;
-    fill(h, IDC_VSYNC, vsync_items, 3);
-    SendDlgItemMessageA(h, IDC_FPS, CB_ADDSTRING, 0, (LPARAM)"None");
-    for (k = 1; k <= FPS_LAST; k++) {
-        wsprintfA(t, "%lu frames per second", fps_of(k));
-        SendDlgItemMessageA(h, IDC_FPS, CB_ADDSTRING, 0, (LPARAM)t);
-    }
-    fill(h, IDC_FSAA, fsaa_items, 4);
-    fill(h, IDC_TAA, taa_items, 2);
-    fill(h, IDC_ANISO, aniso_items, 5);
 }
 
 /* The readout from p->fan (THERM_GET), beside the radio buttons */
@@ -700,6 +781,245 @@ static void init_output(HWND h, struct page *p)
     show_output(h, p);
 }
 
+/* ------------------------------------------------- settings for one game */
+
+/* A string value into t[size], empty when it is not there */
+static void reg_text(HKEY k, const char *name, char *t, DWORD size)
+{
+    DWORD type = 0, n = size;
+    memset(t, 0, size);
+    if (RegQueryValueExA(k, name, NULL, &type, (BYTE *)t, &n) || type != REG_SZ) t[0] = 0;
+    t[size - 1] = 0;
+}
+
+static const char *file_part(const char *path)
+{
+    const char *f = path;
+    for (; *path; path++)
+        if (*path == '\\') f = path + 1;
+    return f;
+}
+
+/* A new game's place in the list, which is sorted by name */
+static struct game *game_insert(struct games *g, const char *name)
+{
+    int i = g->n++;
+    for (; i > 0 && lstrcmpiA(g->g[i - 1].name, name) > 0; i--) g->g[i] = g->g[i - 1];
+    memset(&g->g[i], 0, sizeof g->g[i]);
+    lstrcpynA(g->g[i].name, name, NAME_MAX);
+    return &g->g[i];
+}
+
+static void games_load(struct games *g)
+{
+    char sub[16], path[MAX_PATH], name[NAME_MAX];
+    HKEY games, k;
+    DWORD i, n;
+    LONG e;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, NV50_GAMES_KEY, 0, KEY_READ, &games)) return;
+    for (i = 0; i < NV50_GAMES_MAX; i++) {
+        n = sizeof sub;
+        if ((e = RegEnumKeyExA(games, i, sub, &n, NULL, NULL, NULL, NULL)) == ERROR_NO_MORE_ITEMS) break;
+        if (e || RegOpenKeyExA(games, sub, 0, KEY_READ, &k)) continue;
+        reg_text(k, "Path", path, sizeof path);
+        reg_text(k, "Name", name, sizeof name);
+        if (path[0]) {
+            struct game *o = game_insert(g, name[0] ? name : file_part(path));
+            lstrcpyA(o->key, sub);
+            lstrcpyA(o->path, path);
+            for (n = 0; n < NV50_PROFILE_N; n++) {
+                DWORD type = 0, size = 63;
+                BYTE b[64];
+                if (!RegQueryValueExA(k, nv50_profile_name(n), NULL, &type, b, &size) &&
+                    nv50_settings_reg_parse(type, b, size, &o->p.v[n]))
+                    o->p.set |= 1u << n;
+            }
+        }
+        RegCloseKey(k);
+    }
+    RegCloseKey(games);
+    plog("Games: %d game(s) with settings of their own", g->n);
+}
+
+/* One game into its key, a free one (0000 on) when it is new */
+static LONG game_store(HKEY games, struct game *o)
+{
+    DWORD i, how;
+    HKEY k;
+    LONG e;
+    if (o->key[0]) {
+        e = RegCreateKeyExA(games, o->key, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL);
+    } else {
+        for (i = 0;; i++) {
+            wsprintfA(o->key, "%04lu", i);
+            e = RegCreateKeyExA(games, o->key, 0, NULL, 0, KEY_WRITE, NULL, &k, &how);
+            if (e || how == REG_CREATED_NEW_KEY) break;
+            RegCloseKey(k);
+        }
+        if (e) o->key[0] = 0;
+    }
+    if (e) return e;
+    e = RegSetValueExA(k, "Path", 0, REG_SZ, (const BYTE *)o->path, (DWORD)lstrlenA(o->path) + 1);
+    if (!e) e = RegSetValueExA(k, "Name", 0, REG_SZ, (const BYTE *)o->name, (DWORD)lstrlenA(o->name) + 1);
+    for (i = 0; i < NV50_PROFILE_N && !e; i++) {
+        DWORD v = o->p.v[i];
+        if (o->p.set & (1u << i)) e = RegSetValueExA(k, nv50_profile_name(i), 0, REG_DWORD, (const BYTE *)&v, sizeof v);
+        else RegDeleteValueA(k, nv50_profile_name(i));
+    }
+    RegCloseKey(k);
+    plog("apply Games: key %s \"%s\" %s: own values %lx (error %ld)", o->key, o->name, o->path, (DWORD)o->p.set, e);
+    return e;
+}
+
+/* The games removed, added and changed, into the registry. What an error
+ * leaves is tried again at the next Apply. */
+static LONG games_store(struct games *g)
+{
+    HKEY games;
+    LONG e = 0;
+    int i, work = g->ngone;
+    for (i = 0; i < g->n; i++) work |= g->g[i].dirty;
+    if (!work) return 0;
+    if ((e = RegCreateKeyExA(HKEY_LOCAL_MACHINE, NV50_GAMES_KEY, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &games, NULL)) != 0) return e;
+    while (g->ngone && !e) {
+        e = RegDeleteKeyA(games, g->gone[g->ngone - 1]);
+        plog("apply Games: key %s removed (error %ld)", g->gone[g->ngone - 1], e);
+        if (e == ERROR_FILE_NOT_FOUND) e = 0;
+        if (!e) g->ngone--;
+    }
+    for (i = 0; i < g->n && !e; i++)
+        if (g->g[i].dirty && !(e = game_store(games, &g->g[i]))) g->g[i].dirty = 0;
+    RegCloseKey(games);
+    return e;
+}
+
+/* The product's name from the EXE's version block, FALSE without one */
+static BOOL product_name(char *t, const char *path)
+{
+    typedef DWORD (WINAPI *size_fn)(LPCSTR, LPDWORD);
+    typedef BOOL (WINAPI *info_fn)(LPCSTR, DWORD, DWORD, LPVOID);
+    typedef BOOL (WINAPI *query_fn)(LPCVOID, LPCSTR, LPVOID *, PUINT);
+    HMODULE m = LoadLibraryA("VERSION.DLL");
+    size_fn size = m ? (size_fn)(void *)GetProcAddress(m, "GetFileVersionInfoSizeA") : NULL;
+    info_fn info = m ? (info_fn)(void *)GetProcAddress(m, "GetFileVersionInfoA") : NULL;
+    query_fn query = m ? (query_fn)(void *)GetProcAddress(m, "VerQueryValueA") : NULL;
+    DWORD n, zero;
+    void *b = NULL;
+    char sub[60];
+    const char *v;
+    WORD *tr;
+    UINT len;
+    t[0] = 0;
+    if (size && info && query && (n = size(path, &zero)) != 0 && (b = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, n)) != NULL &&
+        info(path, 0, n, b) && query(b, "\\VarFileInfo\\Translation", (void **)&tr, &len) && len >= 4) {
+        wsprintfA(sub, "\\StringFileInfo\\%04x%04x\\ProductName", tr[0], tr[1]);
+        if (query(b, sub, (void **)&v, &len) && len) {
+            while (*v == ' ') v++;
+            lstrcpynA(t, v, NAME_MAX);
+        }
+    }
+    if (b) HeapFree(GetProcessHeap(), 0, b);
+    if (m) FreeLibrary(m);
+    return t[0] != 0;
+}
+
+/* The name to begin with: the product's, else the folder's, else (a
+ * program in a drive's root) the file's */
+static void propose_name(char *t, const char *path)
+{
+    char dir[MAX_PATH];
+    if (product_name(t, path)) return;
+    lstrcpyA(dir, path);
+    if (file_part(dir) > dir) dir[file_part(dir) - dir - 1] = 0;
+    lstrcpynA(t, file_part(dir) > dir ? file_part(dir) : file_part(path), NAME_MAX);
+}
+
+/* The dialog after the choice of the EXE. lp: the new game, its path and
+ * a name to begin with filled in */
+static INT_PTR CALLBACK name_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    struct game *o = (struct game *)GetWindowLongA(h, DWL_USER);
+    char *t;
+    int i;
+    switch (msg) {
+    case WM_INITDIALOG:
+        o = (struct game *)lp;
+        SetWindowLongA(h, DWL_USER, (LONG)lp);
+        show_path(h, IDC_ADD_PATH, o->path);
+        SendDlgItemMessageA(h, IDC_ADD_NAME, EM_LIMITTEXT, NAME_MAX - 1, 0);
+        SetDlgItemTextA(h, IDC_ADD_NAME, o->name);
+        SendDlgItemMessageA(h, IDC_ADD_NAME, EM_SETSEL, 0, -1);
+        SetFocus(GetDlgItem(h, IDC_ADD_NAME));
+        return FALSE;
+    case WM_COMMAND:
+        if (LOWORD(wp) == IDC_ADD_NAME && HIWORD(wp) == EN_CHANGE && o) {
+            GetDlgItemTextA(h, IDC_ADD_NAME, o->name, NAME_MAX);
+            for (t = o->name; *t == ' '; t++) {}
+            enable(h, IDOK, *t != 0);
+            for (i = 0; t[i]; i++) o->name[i] = t[i];       /* without the blanks before it */
+            o->name[i] = 0;
+        } else if (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL) {
+            EndDialog(h, LOWORD(wp));
+        } else {
+            break;
+        }
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* "Add game...": the EXE, then its name. TRUE when the model changed. */
+static BOOL game_add(HWND h, struct page *p)
+{
+    typedef BOOL (WINAPI *open_fn)(LPOPENFILENAMEA);
+    struct games *g = p->games;
+    HMODULE m = LoadLibraryA("COMDLG32.DLL");
+    open_fn open = m ? (open_fn)(void *)GetProcAddress(m, "GetOpenFileNameA") : NULL;
+    char file[MAX_PATH];
+    struct game o, *n;
+    OPENFILENAMEA of;
+    BOOL ok;
+    DWORD len;
+    int i;
+    memset(&of, 0, sizeof of);
+    memset(&o, 0, sizeof o);
+    file[0] = 0;
+    of.lStructSize = OPENFILENAME_SIZE_VERSION_400A;        /* Windows 98 takes no other */
+    of.hwndOwner = GetParent(h);
+    of.lpstrFilter = "Programs (*.exe)\0*.exe\0";
+    of.lpstrFile = file;
+    of.nMaxFile = sizeof file;
+    of.lpstrTitle = "Add game";
+    of.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+    ok = open && open(&of);
+    if (m) FreeLibrary(m);
+    if (!ok) return FALSE;
+    /* the form in which Windows reports a running program */
+    len = GetLongPathNameA(file, o.path, sizeof o.path);
+    if (!len || len >= sizeof o.path) lstrcpyA(o.path, file);
+    for (i = 0; i < g->n; i++)
+        if (nv50_path_same(g->g[i].path, o.path)) {         /* there already: shown */
+            g->sel = i;
+            return FALSE;
+        }
+    propose_name(o.name, o.path);
+    if (DialogBoxParamA(g_inst, MAKEINTRESOURCEA(IDD_ADDGAME), GetParent(h), name_proc, (LPARAM)&o) != IDOK) return FALSE;
+    n = game_insert(g, o.name);
+    lstrcpyA(n->path, o.path);
+    n->dirty = 1;
+    g->sel = (int)(n - g->g);
+    return TRUE;
+}
+
+static void game_remove(struct games *g)
+{
+    int i = g->sel;
+    if (i < 0) return;
+    if (g->g[i].key[0]) lstrcpyA(g->gone[g->ngone++], g->g[i].key);
+    for (g->n--; i < g->n; i++) g->g[i] = g->g[i + 1];
+    g->sel = -1;
+}
+
 static void page_init(HWND h, struct page *p)
 {
     DWORD e;
@@ -717,7 +1037,11 @@ static void page_init(HWND h, struct page *p)
         init_output(h, p);
         break;
     case IDD_GAMES:
-        fill_games(h);
+        p->games = (struct games *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *p->games);
+        if (!p->games) break;
+        p->games->sel = -1;
+        games_load(p->games);
+        show_names(h, p);
         show_games(h, p);
         break;
     default:
@@ -863,7 +1187,15 @@ static BOOL apply(HWND h, struct page *p)
     want = now;
     switch (p->def->id) {
     case IDD_OUTPUT: read_output(h, p, &want); break;
-    case IDD_GAMES:  read_games(h, p, &want); break;
+    case IDD_GAMES:
+        if (!p->games) return TRUE;
+        if ((e = (DWORD)games_store(p->games)) != 0) {
+            wsprintfA(t, "The registry did not take the settings of a game (error %lu).", e);
+            complain(h, p, t);
+            return FALSE;
+        }
+        nv50_profile_apply(&p->games->all, &now, &want);
+        break;
     default:
         read_geforce(h, p, &want);
         /* the registry first: at every SETTINGS_SET, one that changes
@@ -901,6 +1233,7 @@ static BOOL apply(HWND h, struct page *p)
         show_output(h, p);
         break;
     case IDD_GAMES:
+        p->games->all.set = 0;
         show_games(h, p);
         break;
     default:
@@ -969,6 +1302,28 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             copy_about(h);
             break;
         }
+        if (p->def->id == IDD_GAMES) {
+            int i;
+            if (!p->games) break;
+            if (code == CBN_SELCHANGE && id == IDC_GAME) {
+                if ((i = chosen(h, IDC_GAME, p->games->n + 1)) >= 0) p->games->sel = i - 1;
+                show_games(h, p);
+                break;
+            }
+            if (code == BN_CLICKED && (id == IDC_GAME_ADD || id == IDC_GAME_REMOVE)) {
+                BOOL new = id == IDC_GAME_REMOVE || game_add(h, p);
+                if (id == IDC_GAME_REMOVE) game_remove(p->games);
+                show_names(h, p);
+                show_games(h, p);
+                /* the button with the focus may be grey now */
+                SendMessageA(h, WM_NEXTDLGCTL, (WPARAM)GetDlgItem(h, IDC_GAME), TRUE);
+                if (new) changed(h, p);
+                break;
+            }
+            if (code != CBN_SELCHANGE) break;
+            for (i = 0; i < (int)NV50_PROFILE_N; i++)
+                if (lists[i].id == id) game_chosen(h, p, i);
+        }
         if (code == BN_CLICKED && id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS) fan_enable(h, p);
         /* every other button, every list and the fan's edit is a setting */
         if (code == BN_CLICKED || code == CBN_SELCHANGE || (code == EN_CHANGE && id == IDC_FAN_PCT)) changed(h, p);
@@ -998,6 +1353,7 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_DESTROY:
         page_hidden(h, p);
         SetWindowLongA(h, DWL_USER, 0);
+        if (p->games) HeapFree(GetProcessHeap(), 0, p->games);
         HeapFree(GetProcessHeap(), 0, p);
         break;
     }

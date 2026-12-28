@@ -62,7 +62,12 @@ STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Games"
 FONT 8, "MS Sans Serif"
 BEGIN
-    /* above: room for "Settings for:" and the game's path */
+    LTEXT           "Settings &for:", IDC_GAME_LBL, 8, 6, 44, 8
+    COMBOBOX        IDC_GAME, 54, 4, 100, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    PUSHBUTTON      "A&dd game...", IDC_GAME_ADD, 160, 3, 46, 14, WS_TABSTOP | WS_GROUP
+    PUSHBUTTON      "&Remove", IDC_GAME_REMOVE, 210, 3, 40, 14, WS_TABSTOP | WS_GROUP
+    LTEXT           "", IDC_GAME_PATH, 54, 19, 196, 8, SS_NOPREFIX | WS_GROUP
+
     GROUPBOX        "Frame rate", IDC_GRP_RATE, 6, 30, 244, 46
     LTEXT           "&V-sync:", IDC_VSYNC_LBL, 12, 43, 80, 8
     COMBOBOX        IDC_VSYNC, 96, 41, 146, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
@@ -77,6 +82,18 @@ BEGIN
     LTEXT           "Anisotropic filterin&g:", IDC_ANISO_LBL, 12, 125, 84, 8
     COMBOBOX        IDC_ANISO, 96, 123, 146, 72, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
     LTEXT           "Transparency antialiasing: for fences and leaves, with FSAA 4x or 8x.\r\nA change applies to the next game you start.", IDC_QUALITY_NOTE, 12, 140, 232, 24, SS_NOPREFIX | WS_GROUP
+END
+
+IDD_ADDGAME DIALOG 20, 40, 214, 66
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Add game"
+FONT 8, "MS Sans Serif"
+BEGIN
+    LTEXT           "", IDC_ADD_PATH, 8, 8, 198, 8, SS_NOPREFIX
+    LTEXT           "&Name in the list:", IDC_ADD_LBL, 8, 25, 60, 8
+    EDITTEXT        IDC_ADD_NAME, 70, 23, 136, 12, ES_AUTOHSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "OK", IDOK, 100, 45, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 156, 45, 50, 14
 END
 
 IDD_GEFORCE DIALOG 0, 0, 256, 218

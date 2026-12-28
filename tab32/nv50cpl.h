@@ -10,6 +10,7 @@
 #define IDD_OUTPUT3         101     /* with three */
 #define IDD_GAMES           102
 #define IDD_GEFORCE         103
+#define IDD_ADDGAME         104     /* the name of a game just added */
 
 /* Output: the display policy (native path only) */
 #define IDC_GRP_DESK        110
@@ -28,7 +29,13 @@
 #define IDC_SETUP           123     /* the desktop's mode, the timing of its screen */
 #define IDC_IDENTIFY        124
 
-/* Games: lists, each in the order of its values in nv50cpl.c */
+/* Games: lists, each in the order of its values in nv50cpl.c (one game's
+ * begin with "Default") */
+#define IDC_GAME_LBL        125
+#define IDC_GAME            126     /* "All games", then the games by name */
+#define IDC_GAME_ADD        127
+#define IDC_GAME_REMOVE     128
+#define IDC_GAME_PATH       129
 #define IDC_GRP_RATE        130
 #define IDC_VSYNC_LBL       131
 #define IDC_VSYNC           132     /* NV50_VSYNC_APP, ON, OFF */
@@ -42,6 +49,11 @@
 #define IDC_ANISO_LBL       140
 #define IDC_ANISO           141     /* aniso: application, 2, 4, 8, 16 */
 #define IDC_QUALITY_NOTE    142
+
+/* IDD_ADDGAME */
+#define IDC_ADD_PATH        180
+#define IDC_ADD_LBL         181
+#define IDC_ADD_NAME        182
 
 /* GeForce: the fan */
 #define IDC_GRP_FAN         150

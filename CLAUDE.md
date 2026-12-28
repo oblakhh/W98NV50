@@ -12,8 +12,8 @@ OpenGL 1.4.0 ICD with S3TC and multisample pixel formats, 8-bit
 paletted textures, transparency antialiasing, full-screen DOS boxes with the mini-VDD and the shadow framebuffer, the driver's three tabs.
 Cards: the GeForce GTS 250, 8800 GT and 9800 GT (`README.md`
 "Supported cards"). Next: `docs/roadmap.md` (stabilisation and
-compatibility, more Tesla-generation cards, test what we ship, three
-tabs and settings per game); the work list is `docs/open-points.md`.
+compatibility, more Tesla-generation cards, test what we ship); the
+work list is `docs/open-points.md`.
 Larger work starts from a plan in `docs/plans/` with exit criteria; do not
 start an item's implementation before its plan is agreed.
 

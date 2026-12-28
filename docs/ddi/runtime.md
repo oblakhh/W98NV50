@@ -1036,6 +1036,58 @@ DX8 interfaces:
   victims of consecutive runs had one pid, 2026-11-14): anything kept
   per process must be keyed by more than the pid (the HAL uses its VxD
   slot's cookie, `hal_process_key`).
+- **`GetModuleFileNameA` waits for the process's loader lock.** It takes
+  no Win16 lock and touches no disk: it copies the path KERNEL32 keeps
+  with the module. But it does so inside the process's own critical
+  section (process database + 0x60), and `LoadLibrary` holds that one
+  while it maps the DLL and runs its `DllMain`. KERNEL32 orders this
+  section before the Win16 lock: `CreateProcess` takes it, then the Win16
+  lock, then KERNEL32's own. Most HAL entries arrive with the Win16 lock
+  held (section 5), so a call there takes the two the other way round. A
+  thread that waits for the Win16 lock in its `DllMain` or in
+  `CreateProcess` and a HAL entry that waits for that thread would then
+  stop Windows for good (KERNEL32 4.10.2222 disassembled. Measured in the
+  reference VM, 2026-12-27, the other thread asleep for 1500 ms):
+
+  | Call | Another thread holds the Win16 lock | Another thread is in a `DllMain` |
+  | --- | --- | --- |
+  | `GetModuleFileNameA` | 0 ms | 1496 ms, with the caller holding the Win16 lock too |
+  | Toolhelp's process snapshot | 0 ms | 0 ms |
+  | `OpenProcess`, `CreateFileA` of the VxD, `VirtualAlloc`, `RegOpenKeyExA` | 0 ms | 0 ms |
+  | `FindAtomA`, for comparison | 1496 ms | 0 ms |
+
+- **Toolhelp names a process by the same path.**
+  `CreateToolhelp32Snapshot` with `TH32CS_SNAPPROCESS` and
+  `Process32First` / `Process32Next` gave in `szExeFile` the string of
+  `GetModuleFileNameA` in every case below. It takes KERNEL32's own lock,
+  as `OpenProcess` does, and 7 us with the reference VM's desktop running.
+- **Toolhelp names a process's parent, and never a wrong one.**
+  `th32ParentProcessID` is made from the parent pointer in the child's
+  process database (+0x48). `CreateProcess` takes a reference on the
+  parent's database for it, and KERNEL32 gives it back when the child's
+  own is freed. So while a child lives, its parent's ID belongs to no
+  other process, also after the parent has ended. The snapshot lists the
+  processes in the order they were created, a parent before its children
+  (KERNEL32 4.10.2222 disassembled. Measured in the reference VM,
+  2026-12-27: a child whose starter had ended at once started 300
+  programs. All 300 stood last in the list, none got the starter's ID, and
+  299 had the ID of the one before them. After the child's end, 100 of 100
+  programs got the starter's ID in one run and none in another).
+- **A process that has ended has no path.** It leaves the snapshot at
+  once. `OpenProcess` with its ID still works while a child lives, and
+  gives its exit code. Its modules and its command line are freed.
+- **Toolhelp's snapshot is safe in `DllMain`.** It takes KERNEL32's own
+  lock and no other. KERNEL32 takes the process's loader lock, which
+  `DllMain` runs under, before that one.
+- **Windows reports a program's path in the long form with A to Z in
+  capitals**, however it was started: by its long, short or mixed path,
+  by a relative name in a DOS box or from Start > Run
+  (`C:\PPLONG~1\PATHPR~1.EXE` is `C:\PP LONG FOLDER NAME\PATH
+  PROBE.EXE`), and from a CD. Letters outside ASCII keep the case the
+  folder has. `GetShortPathNameA` turns them into capitals. A program on a
+  SUBST drive has the SUBST drive's letter. The HAL sees the program's own
+  path inside its entries, and DDHELP's in DriverInit (the reference VM,
+  2026-12-27).
 - **A thread killed inside a HAL entry point** can leave methods written
   and not kicked in a shared pushbuffer, and the HAL lock owned: the next entry from any process takes the lock over at
   once and drops the words (`hal_recover`). Measured 2026-11-14 with
