@@ -186,7 +186,9 @@ log](../docs/history.md#2026-12-08-capitals)).
   a value changed (logged as `settings: SET gen N`) and writes the values
   back with `_RegCreateKey`/`_RegSetValueEx`/`_RegFlushKey`. A changed fan
   mode or floor applies at once. SETTINGS_SET reports a value it clamped
-  (a fan floor below the VBIOS's minimum is raised to it).
+  (a fan floor below the VBIOS's minimum is raised to it). Every
+  SETTINGS_SET, one that changes nothing too, reads the mini-VDD's
+  switches again (section 7): the GeForce tab applies `ShadowLfb` so.
 - Readers: nv50.drv (the display policy, at DriverInit, before every
   native set and on its settings escape), nv50hal.dll (vsync, frame
   limit, anisotropy, FSAA, the transparency antialiasing switch of
@@ -229,18 +231,19 @@ log](../docs/history.md#2026-12-08-capitals)).
 
 ## 7. Registry switches
 
-DWORDs in the same key, none written by the driver; absent means the
-default. The kit's `.REG` files and `tools/vm/nvreg.sh` set them.
+DWORDs in the same key; absent means the default. The GeForce tab writes
+`ShadowLfb` (`tab32/README.md`), the kit's `.REG` files and
+`tools/vm/nvreg.sh` set the others.
 
 | Value | Read | Meaning |
 | --- | --- | --- |
 | `LogTo` | at load | where the log goes (section 8) |
 | `MiniVDD` | at `Init_Complete` (a restart applies it) | 1 (default): the mini-VDD functions are registered; 0: nothing is registered, the driver as without a mini-VDD |
-| `DosSecond` | `Init_Complete` and every MODE_SET | a second screen in a full-screen DOS box: 1 (default) its output onto head 0 before the VBIOS's mode set, 0 head 1 off |
+| `DosSecond` | `Init_Complete`, every MODE_SET and every SETTINGS_SET | a second screen in a full-screen DOS box: 1 (default) its output onto head 0 before the VBIOS's mode set, 0 head 1 off |
 | `DosFlip` | the same | 1 (default): a DOS program's display start written as one (section 11); 0 the VBIOS's three writes |
 | `DosRetrace` | the same | 1 (default): the retrace bit lasts 15 lines in such a program; 0 as the VBIOS set it. Needs `DosFlip` |
 | `LfbWC` | at load | 1 (default): write-combining for the VBE modes' linear framebuffer (section 12); 0 uncached |
-| `ShadowLfb` | `Init_Complete` and every MODE_SET | 1 (default): a DOS program's linear framebuffer is kept in ordinary memory (section 11, "The shadow framebuffer"); 0 none of it runs. Needs `MiniVDD` and `DosFlip` |
+| `ShadowLfb` | the same | 1 (default): a DOS program's linear framebuffer is kept in ordinary memory (section 11, "The shadow framebuffer"); 0 none of it runs. Needs `MiniVDD` and `DosFlip` |
 | `ShadowLfbKB` | the first time `ShadowLfb` is 1 (a restart applies a change) | how much memory it may use, default 8192. The rest of the framebuffer stays direct |
 | `ShadowLfbTest` | with `ShadowLfb` | test hook: that many clean pages of the picture on show are compared with the card after every flip and tick (about 0.7 ms a page) |
 | `DispFallback` | every MODE_SET | the mode set's give-up B (`core/disp/design.md` section 16): 0 (default) re-init and LEAVE, 1 FULL, 2 LEAVE as it is |
@@ -487,6 +490,9 @@ copies what changed to the card. `core/shadowfb.c` keeps the books, and
   draws, the VDD's save (43 pauses, because the VDD makes bank calls of
   its own before 39) and at the VM's end. After the VDD's restore the
   pages the program had used are read back in one go.
+- **Switched off** while a program runs, the card gets everything back at
+  once, or at the end of the event that is under way: function 47 can
+  give up the CPU while it allocates the memory.
 - **A program that uses the bank window** (4F05h, or a write to CR1C to
   CR1F from outside the BIOS) has its pages direct until its next mode
   set.

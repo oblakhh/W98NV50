@@ -165,8 +165,8 @@ helped.
 
 ### The second screen shows no DOS picture
 
-Make the other port the primary on the GeForce tab, and please send a
-report with the log.
+Show the desktop on the other socket (the Output tab), and please send
+a report with the log.
 
 ### OpenGL fails after a DOS box on the VESA fallback
 
@@ -202,7 +202,7 @@ If yours is not there, or runs differently, please report it.
 - **Programs see at most 256 MB of video memory**, which is what many
   Windows 98 games expect. The driver itself uses all of it.
 - **Two screens at a time**, also on a card with three sockets. A third
-  one stays dark, and the GeForce tab says which.
+  one stays dark, and the Output tab says which.
 - **An HDMI screen can stay dark in a full-screen DOS box** when another
   screen is connected too. It comes back with the desktop. Beside a DVI
   screen it helps to make the HDMI screen the primary one, beside a VGA

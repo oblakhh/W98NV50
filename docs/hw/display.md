@@ -158,7 +158,7 @@ tab shows that board's three ports without their sockets' names.
   screen on port 1 as the primary, the capture device on port 2 through
   a DVI-D-to-HDMI cable, plugged by hand, 2026-12-05). At one
   boot port 2's DDC gave no EDID and the load test found nothing. The
-  rescan with the GeForce tab shown found "HJW HD TO USB" on port 2 81
+  rescan with the driver's tab shown found "HJW HD TO USB" on port 2 81
   s into that boot, and nv50.drv set the mode again with it as the
   second screen at 1920x1080. The boot after found it at once. Pulled
   with the page open: the first

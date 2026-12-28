@@ -90,7 +90,7 @@ Sound Blaster 16, a transfer disk and a games disk.
   ([environment.md](environment.md) 5.5).
 - A guest whose display class key is not `Class\Display\0002` needs the
   key's name changed in `tab32/nv50cpl.reg` before that file registers
-  the GeForce tab by hand. An install through the INF needs nothing.
+  the tabs by hand. An install through the INF needs nothing.
 
 ## 4. The test PC
 

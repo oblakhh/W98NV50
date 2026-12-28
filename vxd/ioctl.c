@@ -490,6 +490,9 @@ static u32 ioctl_do(struct vxd_state *v, struct dioc_params *p)
                 s->primary, s->secondary ? "on" : "off", s->scale1, s->scale2, s->scale3, s->vsync, s->fps_max, s->fan_mode,
                 s->fan_fixed, s->aniso, s->fsaa, s->flags & NV50_FLAG_TAA ? "on" : "off", changed, clamped);
         if (changed) vxd_settings_save(v);
+        /* the DOS box switches too: the GeForce tab writes ShadowLfb and then
+         * sends this with nothing changed, since a DOS box brings no MODE_SET */
+        vxd_minivdd_switches();
         if (v->open && (changed & (NV50_SETTING_FAN_MODE | NV50_SETTING_FAN_FIXED)))
             nv50_therm_set_mode(c, s->fan_mode, s->fan_fixed);
         if (!p->out_buf) return 0;      /* the stored copy back is optional */

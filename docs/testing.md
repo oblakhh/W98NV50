@@ -239,22 +239,23 @@ ones a user may need). Every DWORD the VxD reads is listed in
 | --- | --- | --- |
 | `DispTest` | every MODE_SET | kind << 8 \| count, armed once per value (the same value again does nothing, delete it after the test: it arms again at the first mode set of the next boot): kind 1 `fail_set`, 2 `early_take`, 3 `fail_init` at step count (1-3) for one init, 4 `skip_super`, 5 `stick_intr`, 6 the storm guard's count x 1000 passes. Each arming is a `disp: DispTest ... TEST HOOK armed` line |
 | `DispFallback` | every time | 0, 1 or 2 as `--fallback` |
-| `RescanTest` | every `DISP_RESCAN` | port 2's DAC load test answers its value, so a machine without a second screen can test hotplug: with 1 the next rescan (`NVSET rescan`, or the GeForce tab shown) finds "a screen without EDID" on port 2 and, with the second screen on, nv50.drv sets the mode again with head 1 on DAC2 (`settings: the screens changed`, `MODE_SET -> 0 ... secondary port 2`). Its second byte does the same for port 1: with 257 a card whose screen is on port 3 has three. Taking it away and the run on record are below the table |
+| `RescanTest` | every `DISP_RESCAN` | port 2's DAC load test answers its value, so a machine without a second screen can test hotplug: with 1 the next rescan (`NVSET rescan`, or the Output tab shown) finds a screen without EDID ("Unknown screen") on port 2 and, with the second screen on, nv50.drv sets the mode again with head 1 on DAC2 (`settings: the screens changed`, `MODE_SET -> 0 ... secondary port 2`). Its second byte does the same for port 1: with 257 a card whose screen is on port 3 has three. Taking it away and the run on record are below the table |
 | `EdidTest` | every `DISP_RESCAN` | 1: every port's EDID read once more through the core's DDC code and logged (`native: port N (i2c ...): EDID ...` or `no EDID`) with the rescan's address probe (`EdidTest: port N: address 0x50 acknowledged` or `not acknowledged`), the primary's too, also on the VBE path (the ports probed first). `NVSET rescan` triggers it. A probe's look at what the DDC lines answer at a given moment. Delete it afterwards |
 | `GammaDeathReset` | when a program ends (the death of a process that owned buffers, the end or last buffer of the program whose ramp the gamma rule keeps) | 0: the VxD does not put the identity ramp back then (`gamma: GammaDeathReset 0: TEST HOOK`), so `gammatest crash` shows what Windows itself does after a killed program. gammatest reads the value and reports instead of judging. Delete it afterwards |
 | `RefuseCardTest` | when the VxD loads | 1: the card check refuses the card at the engines' first init, as it refuses a unit mask it cannot run (`gr: the card check refuses this card: RefuseCardTest`). 2: the VxD skips the open, as the open refuses a chip other than the G92 (`init: RefuseCardTest 2`). Both write nothing to the card. What Windows does then is below the table. Delete it afterwards |
 | `MiniVDD` | when Windows starts | 0: nothing is registered with the VDD (`vxd/minivdd.c`, `vxd/design.md`): the DOS box as Windows handles it without a mini-VDD. Kit: `MINIVDD0.REG`, `MINIVDD1.REG` (the four mini-VDD values deleted: the defaults) |
-| `DosSecond` | every MODE_SET | a second screen in a full-screen DOS box: 1 the same picture, its output put onto head 0 before the VBIOS's mode set. 0 dark |
-| `DosFlip` | every MODE_SET | 1: a DOS program's display start in a VBE mode written as one. 0: the VBIOS's three writes. Kit: `DOSFLIP0.REG` |
-| `DosRetrace` | every MODE_SET | 1: port 3DAh's retrace bit lasts 15 lines in such a program, by CR11. 0: as the VBIOS set it. Needs `DosFlip`. Kit: `DOSRETR0.REG` |
+| `DosSecond` | every MODE_SET and SETTINGS_SET | a second screen in a full-screen DOS box: 1 the same picture, its output put onto head 0 before the VBIOS's mode set. 0 dark |
+| `DosFlip` | every MODE_SET and SETTINGS_SET | 1: a DOS program's display start in a VBE mode written as one. 0: the VBIOS's three writes. Kit: `DOSFLIP0.REG` |
+| `DosRetrace` | every MODE_SET and SETTINGS_SET | 1: port 3DAh's retrace bit lasts 15 lines in such a program, by CR11. 0: as the VBIOS set it. Needs `DosFlip`. Kit: `DOSRETR0.REG` |
 | `LfbWC` | when the VxD loads | 0: the VBE modes' linear framebuffer, BAR3's upper 16 MiB, stays uncached. Else MTRR.VXD is asked for write-combining over it and, where it refuses (the VM, the test PC), the PAT bit is set on the VxD's mapping of it, which is the DOS program's too (`bar3: ...` lines, then the CPU's memory types, `mtrr: ...`). `VBEPACE`'s phase `m` shows it: 0.8 ns a byte against 42 in the VM. Kit: `LFBWC0.REG`, `LFBWC1.REG` |
 | `DosFlipRate` | every MODE_SET | n (1 to 60): every n seconds a log line with the page flips a second of the DOS program on the display. How fast a game runs, without its own counter. Delete it afterwards |
 | `DosFlipTest` | at a MODE_SET | a test hook (`vxd/minivdd.c` `flip_test_window`): it splits the display start's two halves 40 us apart while the line counter is inside a window that moves every 4 s (1: 64 lines through the whole raster, n >= 16: 8 lines from line n on, over 64 lines), each window a `TEST HOOK` log line, to find on a screen the line on which the display takes the start: under `VBEPACE 40 vf` the frames from a wrong start come many times a second while the window holds it. Delete it afterwards |
-| `ShadowLfb`, `ShadowLfbKB`, `ShadowLfbTest` | every MODE_SET (`ShadowLfbKB` when Windows starts) | the shadow framebuffer (`vxd/design.md` section 11). With `ShadowLfb` 1 a DOS session in a VBE mode leaves `shadow: vm ... on` and `shadow: vm ... ended` lines. `ShadowLfbTest` 4 compares four pages with the card at every flip and tick and ends with `shadow: TEST: n pages compared with the card, 0 wrong`. It costs about 3 ms each time, so no speed is measured with it. `VBEPACE`'s phases `r a b 2 k` check it from the program's side. Delete all three afterwards |
+| `ShadowLfb`, `ShadowLfbKB`, `ShadowLfbTest` | every MODE_SET and SETTINGS_SET (`ShadowLfbKB` when Windows starts) | the shadow framebuffer (`vxd/design.md` section 11). With `ShadowLfb` 1 a DOS session in a VBE mode leaves `shadow: vm ... on` and `shadow: vm ... ended` lines. `ShadowLfbTest` 4 compares four pages with the card at every flip and tick and ends with `shadow: TEST: n pages compared with the card, 0 wrong`. It costs about 3 ms each time, so no speed is measured with it. `VBEPACE`'s phases `r a b 2 k` check it from the program's side. Delete all three afterwards |
 | `DosTrace` | when Windows starts | a test hook (`vxd/dostrace.c`): 1 writes a table of the VDD's calls, the control messages and the INT 10h calls around a DOS box into the log each time the desktop is back (`dostrace: #...`: first and last time, how often). `VBEPACE`'s phases `s` (page tables, BAR1 against the window, costs, time-outs), `a` (what comes before Windows saves the video memory), `b` and `k` ask it for more. It writes video memory only in pages `VBEPACE` has mapped. Delete it afterwards |
 | `LogTo` | when the VxD loads | the log's targets (environment.md 5.9) |
 
-A DOS box round trip applies a change of the three `Dos*` values. One
+A DOS box round trip or any `NVSET` command that sets something applies
+a change of the three `Dos*` values and of `ShadowLfb`. One
 `minivdd: DosSecond ..., DosFlip ..., DosRetrace ...` line says so.
 
 **`RescanTest`, taking it away:** the value deleted, `NVSET secondary
@@ -1223,7 +1224,7 @@ copy is made with the VM off, and the copy runs in its own `VM_DIR`
 6. `rcremote run --wait` of `C:\W98NV50\BENCH\DDTEST.EXE`,
    `D3DTEST.EXE`, `D3D8TEST.EXE`, `GLTEST.EXE basic tex pf` (results in
    the copy's `debugcon.log`: LogTo is automatic and the VM's port 0xE9
-   reads back), a mode change in Display Properties, the GeForce tab,
+   reads back), a mode change in Display Properties, the three tabs,
    `NVLOG /q`, a full restart, then TROUBLESHOOTING.md's way back to
    VGA and `REMOVE.REG`.
 
@@ -1235,7 +1236,7 @@ settings changed with the previous kit's `NVSET` (vsync, FSAA,
 anisotropy, the fan), then section 4 again with `C:\W98NV50`. Checked
 afterwards: the settings the VxD reads, the class key's
 `shellex\PropertySheetHandlers` (`regedit /e` through the agent), the
-GeForce tab's count and its About box, `INF\OTHER`, the kit's test
+driver's three tabs, each there once, and About, `INF\OTHER`, the kit's test
 programs from the new `BENCH`, then the way back to VGA and
 `REMOVE.REG`.
 
@@ -1247,7 +1248,7 @@ copy made from `clean-install` as above):
   desktop comes back at VBEMP's 1024x768x32 (not the INF's 640x480),
   self-test ok, no `[E]` line. The test programs pass with no FAULT
   line. `NVSET mode` to 800x600x32 and back, the
-  GeForce tab with the screen, the settings and the fan, `NVLOG /q`, a
+  driver's tab with the screen, the settings and the fan, `NVLOG /q`, a
   full restart back at 1024x768x32 with the settings `NVSET` changed.
   The class key's `shellex\PropertySheetHandlers` holds the one handler
   `W98NV50`, and the five files in SYSTEM equal the kit's. The way back
@@ -1266,15 +1267,15 @@ copy made from `clean-install` as above):
   nothing on the way, and asks to restart only after both Close
   buttons. The desktop comes back at 1024x768x32 with no `[E]` line,
   the test programs pass, and so do `NVSET mode` to 800x600x32
-  and back, the GeForce tab (About "GeForce 8800 GT, GPU NV92, 512 MB
+  and back, the driver's tab (About "GeForce 8800 GT, GPU NV92, 512 MB
   VRAM.", the fan "The VBIOS drives the fan."), `NVLOG /q` and a full
   restart with the setting `NVSET` changed. The way back to VGA was not
   run on this card.
 - **On the test PC** (card A, 2026-12-08), through the INF over an
   earlier build: the wizard's first page asks what to do ("Specify the
   location of the driver (Advanced)", then the list page), and Windows
-  asks to restart right after Finish. Afterwards the tab shows one
-  GeForce tab with its About line, and the driver's log has no `[E]`
+  asks to restart right after Finish. Afterwards Advanced shows the driver's
+  tab once with its About line, and the driver's log has no `[E]`
   line.
 
 **The release's version strings in a guest** (card B, screens
@@ -1283,7 +1284,7 @@ marked with an earlier date):
 
 | Where | What it shows |
 | --- | --- |
-| The GeForce tab's About box | "W98NV50 x.y.z: nv50core.vxd API 10, this page API 10." |
+| About on the GeForce tab | "W98NV50 x.y.z" in its first line |
 | Explorer's Version tab | nv50hal.dll and nv50.drv: file version x.y.z, company W98NV50, product "W98NV50 GeForce GTS 250 driver for Windows 98", copyright "the W98NV50 contributors" and the license. nv50gl.dll and nv50cpl.dll take the same strings from `hal32/version.rc`. nv50core.vxd has no Version tab: it carries no version resource |
 | dxdiag's Display page (`dxdiag /t`) | card name "NVIDIA GeForce GTS 250 (W98NV50)", manufacturer "W98NV50", "Driver Version" in dxdiag's own form of x.y.z.0, for example 0.10.0000.0000 for 0.10.0.0 |
 | The first log line of each file | `nv50core.vxd x.y.z: dynamic, api 10`, `DriverInit: nv50.drv x.y.z`, `DLL attach (nv50hal.dll x.y.z, ...)`, `nv50gl.dll x.y.z loaded at ...`, `nv50cpl.dll x.y.z loaded in ...` |
@@ -1308,7 +1309,7 @@ and a change of `LfbWC` or `MiniVDD` needs a restart. Logs: `NVLOG` on
 the PC (section 7), `C:\VBEPACE.LOG` for VBEPACE (`tools/dos/README.md`).
 
 **Screens plugged in while Windows runs** (hotplug by rescan, the
-build with `DISP_RESCAN`). The rescan runs while the GeForce tab is
+build with `DISP_RESCAN`). The rescan runs while the Output tab is
 shown (every 4 s) or on `NVSET rescan`. It skips the primary's port by
 design. On the test PC, with the capture device on port 1 and port 2
 the primary, pulling and re-plugging the non-primary screen is seen by
@@ -1317,22 +1318,22 @@ after 4 s) and its picture comes back. Pulling the primary's screen
 changes nothing (the test PC, 2026-11-19). With the second screen
 plugged in after the start:
 
-1. Start Windows with one screen on port 1, "Second screen: Same
-   picture" set. Plug the second screen into port 2. Open Display
-   Properties > Settings > Advanced > GeForce: within 4 s the page
+1. Start Windows with one screen on port 1, "Same picture on a
+   second screen" ticked. Plug the second screen into port 2. Open Display
+   Properties > Settings > Advanced > Output: within 4 s the page
    names the screen on port 2 and it shows the desktop. Expected log
    lines: `native: rescan: port 2: none screen ... -> digital screen`,
    `settings: the screens changed`, `MODE_SET -> 0 ... secondary port
    2`.
 2. With the page open, pull that screen: within 8 s (two rescans with
-   its DDC silent) "Port 2: nothing found", the note "only one screen is
-   connected". Plug it in again.
+   its DDC silent) "Port 2: nothing connected", the line "Only one screen is
+   connected." Plug it in again.
 3. The same with the screens swapped (the one left at boot on port 2,
    the other plugged into port 1): the desktop stays on port 2 and
-   port 1 becomes the second screen. Choosing "Port 1" as the primary
-   and Apply moves the desktop.
+   port 1 becomes the second screen. Choosing port 1 for the
+   desktop and Apply moves the desktop.
 4. An analog screen (the DVI-I to VGA adapter) plugged into the free
-   port: found by its EDID, or as "a screen without EDID" by the load
+   port: found by its EDID, or as "Unknown screen" by the load
    test. Pulled while it shows the desktop: one found by its EDID is
    gone within 8 s (`no answer on the DDC lines in 2 rescans in a row`)
    and head 1 goes off. One found by the load test stays listed (the

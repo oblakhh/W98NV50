@@ -2,7 +2,7 @@
 
 What the driver shows on which screen: the card's ports, the primary and
 the second screen, which timings a screen may receive, scaling, and the
-GeForce tab's Display group. It is the user-facing rule set the native
+driver's Output tab. It is the user-facing rule set the native
 modesetting (`core/disp/`, API 10) implements; the code's contracts are in
 `core/disp/design.md` and what the card does when the policy runs is in
 `docs/hw/display.md` "The display policy, as verified on the card". The
@@ -48,13 +48,15 @@ A single-screen driver that can mirror to a second screen safely.
 - **The socket's name** (DVI, VGA, HDMI) stands beside the port number in
   the tab and in `NVSET ports` when the VBIOS's connector table names
   each kind at most once. A card with two DVI-I sockets gets no names.
-- **Screens plugged in or pulled later** are seen when the GeForce tab is
+- **Screens plugged in or pulled later** are seen when the Output tab is
   shown, and every 4 s while it is (`DISP_RESCAN`), on every port but the
   primary's: such a screen can become the second screen at once (the tab
-  sends nv50.drv the settings escape when "show the same picture" is on,
+  sends nv50.drv the settings escape when the second screen is on,
   and the mode is set again), never the primary by itself. Head 0 stays
   on the port the session started with until the tab names another
-  primary; the primary rule proper applies again at the next start.
+  primary; the primary rule proper applies again at the next start. The
+  tab shows the setting's port chosen and names it as the next start's
+  in "Current setup".
   Hot-plug interrupts are not used.
 - A primary chosen in the tab that cannot take the desktop mode applies
   at the next start (then 640x480 at 60 Hz if it must) instead of being
@@ -141,15 +143,16 @@ is turned off), so the DOS program shows on both screens; the VBIOS
 keeps a connected screen's output there (`docs/hw/display.md` "Release
 and DOS boxes"). Head 1 comes back with the next mode set.
 
-## The GeForce tab, Display group
+## The Output tab
 
-- Primary screen: one line per port the card has (each with its socket
-  where it has a name, the detected screen's EDID name and signal type;
-  greyed with one screen, and a port without a screen always).
-- Second screen: show the same picture / off; a note when it stays off
-  because nothing fits, and one that names the port of a third screen.
-- Scaling for each port (digital screens only).
-- **Identify ports**: shows a large "1", "2" or "3" on each driven port's screen for
+- "Show the desktop on:": one line per port the card has (each with its
+  socket where it has a name, the detected screen's EDID name and signal
+  type; greyed with one screen, and a port without a screen always).
+  Beside it the scaling of the port (digital screens only).
+- "Same picture on a second screen", and a line that names its port and
+  the port of a third screen, or says why it stays off.
+- "Current setup": the desktop's mode and the timing of its screen.
+- **Identify**: shows a large "1", "2" or "3" on each driven port's screen for
   3 s (per-head, so a mirrored desktop still shows different numbers):
   each head points at its own picture of its port's number (white on
   dark grey); a flip or a mode set ends it early.

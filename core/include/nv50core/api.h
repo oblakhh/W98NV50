@@ -1015,7 +1015,7 @@ struct nv50_clocks {
 
 /* ---------------------------------------------------------------- ports (API 9)
  * DISP_PORTS: what the probe found on each port and what each head drives
- * now (the tab's Display group). Probes first, as MODE_LIST does. */
+ * now (the Output tab). Probes first, as MODE_LIST does. */
 struct nv50_port_info {
     u32 screen;             /* NV50_SCREEN_* */
     u32 edid;               /* 1: an EDID was read (the name and limits are its) */
@@ -1058,7 +1058,7 @@ struct nv50_disp_ports_out {
  * on NV50_ESC_SETTINGS when `stale` is set and the second screen is on.
  * Nothing is done (state says why) before the probe, after a failure and
  * while the display is released to the VBIOS. Hot-plug interrupts are not
- * used: the GeForce tab calls this when it is shown and every few seconds
+ * used: the Output tab calls this when it is shown and every few seconds
  * while it is. */
 struct nv50_disp_rescan_out {
     u32 state;              /* NV50_DISPS_* */

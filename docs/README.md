@@ -15,7 +15,7 @@ text.
 | [README.md](../README.md) | what the driver is, what it needs, the supported cards, the short install |
 | [INSTALL.md](../INSTALL.md) | the install step by step, the BIOS settings, updating |
 | [GAMES.md](../GAMES.md) | the tested games with their results, and how to report a game |
-| [SETTINGS.md](../SETTINGS.md) | every setting: the GeForce tab, `NVSET`, the switch files |
+| [SETTINGS.md](../SETTINGS.md) | every setting: the driver's tabs, `NVSET`, the switch files |
 | [TROUBLESHOOTING.md](../TROUBLESHOOTING.md) | the log, what to try when something fails, the known limits, removing the driver |
 | [RELEASE-NOTES.md](../RELEASE-NOTES.md) | what each release brought |
 
@@ -47,6 +47,7 @@ test`. With the card in a Linux PC, follow `environment.md`.
 | [history.md](history.md), [history/](history/) | the timeline and the decision log, and the archive: older designs, executed plans, the gate log |
 | [plans/](plans/) | plans for larger work: the ones not done yet, and a finished one until it moves to the archive |
 | [plans/tesla.md](plans/tesla.md) | more Tesla cards without having them: the card-information package, the effort per chip |
+| [plans/tabs-settings.md](plans/tabs-settings.md) | three tabs instead of one, and settings for a single game |
 | [plans/container-build.md](plans/container-build.md) | test what we ship: every kit from the build image, a release checked by checksum |
 
 Every code folder has a `README.md` (what it is, its files, how to
@@ -126,7 +127,7 @@ only one document uses is explained there.
   ([core/design.md section 7](../core/design.md#7-fences)).
 - **FSAA, MSAA**: full-scene antialiasing, done here by multisampling.
   Each pixel keeps 2, 4 or 8 samples, and a resolve averages them into
-  the picture. A game asks for it, or the GeForce tab forces it
+  the picture. A game asks for it, or the Games tab forces it
   ([hal32/design.md section 15](../hal32/design.md#15-multisampling),
   [hw/3d.md "Multisampling"](hw/3d.md#multisampling)).
 - **G92, NV92, Tesla**: the 8800 GT and the 9800 GT carry a G92, the
@@ -199,7 +200,7 @@ only one document uses is explained there.
   digital screen
   ([hw/display.md "Outputs and connectors"](hw/display.md#outputs-and-connectors)).
 - **Transparency antialiasing**: antialiased edges for alpha-tested
-  cutouts. With the GeForce tab's switch on and a 4x or 8x FSAA, the
+  cutouts. With the Games tab's switch on and a 4x or 8x FSAA, the
   driver turns the alpha test of such a draw (GREATER or GEQUAL against
   a reference of 64 to 191, blending off) into alpha to coverage
   ([hal32/design.md section 15](../hal32/design.md#15-multisampling),

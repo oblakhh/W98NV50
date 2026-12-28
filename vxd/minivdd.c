@@ -37,7 +37,8 @@
  *              VBIOS's three writes.
  *   DosRetrace 1 port 3DAh's retrace bit lasts 15 lines in such a program
  *              (the default; needs DosFlip), 0 as the VBIOS set it.
- * DosSecond, DosFlip and DosRetrace are read again at every MODE_SET.
+ * DosSecond, DosFlip and DosRetrace are read again at every MODE_SET and
+ * SETTINGS_SET.
  * Registered only at a boot load (Init_Complete arrives), never when a
  * tool loaded the VxD beside another display driver.
  */
@@ -949,8 +950,8 @@ u32 vxd_minivdd_crtc_vm(void)
 u32 vxd_minivdd_flip_vm(void) { return mv_flip_vm; }
 
 /* DosSecond, DosFlip and the rest, read at Init_Complete and again at every
- * MODE_SET (ioctl.c), so a change applies from the next mode set on: the
- * next return from a DOS box, a settings change. Task time (the registry). */
+ * MODE_SET and SETTINGS_SET (ioctl.c), so a change applies from the next
+ * return from a DOS box or Apply on. Task time (the registry). */
 void vxd_minivdd_switches(void)
 {
     u32 n, sec = NV50_DOS2ND_SAME, flip = 1, ret = 1;

@@ -1225,6 +1225,17 @@ DX8 interfaces:
   Management, then C, then A. A page 256 DLU wide fills the sheet's width
   like the General page (2026-11-10). The DLL unloads cleanly (objects 0,
   pages 0 at PROCESS_DETACH).
+- **One handler can add several pages.** `AddPages` calls the sheet's
+  callback once a page, and three calls succeed. With Windows' five tabs
+  that makes two rows, and the row of the chosen tab comes to the front.
+  With pages of 256x218 DLU the sheet is 410x466 pixels at small fonts,
+  the page 384x354, and OK's lower edge is 456 below the sheet's top: on
+  the screen at 640x480. At large fonts (120 dpi) they are 542x568 and
+  512x436, and OK's lower edge is at 557: on the screen at 800x600, not
+  at 640x480 (the reference VM, 2026-12-27).
+- **A page that answers `PSNRET_INVALID` to `PSN_APPLY`** keeps the sheet
+  open, and the sheet turns to it. The pages after it get no `PSN_APPLY`
+  and stay changed until the next OK, which reaches them (the same run).
 - **Win98 SE's regedit removes keys** with `regedit /s` of a REGEDIT4 file
   with `[-key]` lines (2026-11-08).
 - **The display class key**: `Enum\PCI\VEN_10DE&DEV_0615...\Driver` names

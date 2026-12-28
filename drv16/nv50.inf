@@ -2,7 +2,7 @@
 ; GeForce 8800 GT and the GeForce 9800 GT (G92) on Windows 98. Installs
 ; nv50.drv (16-bit display driver on the DIB engine), nv50core.vxd (the
 ; GPU owner, loaded at boot as the display's mini-VDD),
-; nv50hal.dll (DirectDraw/Direct3D), nv50cpl.dll (the "GeForce" page in
+; nv50hal.dll (DirectDraw/Direct3D), nv50cpl.dll (the driver's pages in
 ; Display Properties > Settings > Advanced, registered under this adapter's
 ; key, HKR, so it leaves with the driver; docs/history/plans/drivertab-plan.md T5)
 ; and nv50gl.dll (the OpenGL installable client driver: Windows 98's
@@ -69,7 +69,7 @@ HKR,DEFAULT,Mode,,"32,640,480"
 HKR,DEFAULT,RefreshRate,,-1
 HKR,DEFAULT,DDC,,1
 
-; the driver tab (tab32/nv50cpl.c): desk.cpl loads the handlers under the
+; the driver's tabs (tab32/nv50cpl.c): desk.cpl loads the handlers under the
 ; adapter's own key on Settings > Advanced (docs/history/hardware-2026-12-13.md "driver tab T1")
 [NV50.Tab]
 HKR,"shellex\PropertySheetHandlers\W98NV50",,,"{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}"

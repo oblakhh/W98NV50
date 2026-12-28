@@ -1,6 +1,6 @@
 # Roadmap
 
-Here you see where W98NV50 goes next, in three items. Each one tells you
+Here you see where W98NV50 goes next, in four items. Each one tells you
 its goal, what "done" means and what is not planned. The one list of
 every known open item is [open-points.md](open-points.md), the design
 the items build on is [architecture.md](architecture.md), and how the
@@ -78,3 +78,16 @@ the checksum of the kit that passed on the cards.
 
 **Not planned.** The Linux-side test tools in the image: they need the
 card, and they do not ship.
+
+## 4. Three tabs, and settings per game
+
+**Goal.** The driver's tab fits the screen at 800x600, and a game can have
+its own V-sync, frame limit and picture quality while all others keep the
+general ones. The plan is `docs/plans/tabs-settings.md`.
+
+**Done means.** The plan's exit criteria: three tabs with every setting of
+today, and two games with different settings that show it on the test PC,
+one after the other, without a restart.
+
+**Not planned.** Ready-made settings for known games. Settings per game
+for DOS programs, the screens or the fan.

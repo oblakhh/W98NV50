@@ -727,8 +727,8 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   setting reaches a live window only at its next size. The 128 MB VRAM
   margin is a guess, the check counts only the buffer objects that
   exist, and its fallback ran on the host only (on the 1 GB card the
-  largest case, 1600x1200x32 at 8x, takes 198 MB and fits). The tab's
-  cost line is Direct3D's (two back buffers and Z, `nv50_fsaa_cost`),
+  largest case, 1600x1200x32 at 8x, takes 198 MB and fits). The cost
+  `nv50_fsaa_cost` counts is Direct3D's (two back buffers and Z),
   while a GL window takes one multisampled colour buffer, its
   single-sampled picture and Z. There has been no forced-FSAA run on the
   test PC. Each item is settled when it is done, judged or dropped.
@@ -750,17 +750,17 @@ You find the procedures for the display tests in `docs/testing.md` 3.5
   settled when `GL_SGIS_multitexture` is built with its scene and
   `caps.c` row, or recorded as not planned.
 
-## Driver tab
+## Driver tabs
 
-- **The GeForce tab logs only to port 0xE9**, so on a PC its lines are
+- **The driver's tabs log only to port 0xE9**, so on a PC its lines are
   lost, while nv50.drv and the HAL use the VxD's log ring there
   (`tab32/nv50cpl.c`, `vxd/design.md` 8). It is settled when `plog`
   follows `LogTo` through LOG_WRITE as the other clients do.
-- **No Windows 98 SE export list for comctl32**, so the tab binds
+- **No Windows 98 SE export list for comctl32**, so the DLL binds
   `CreatePropertySheetPageA` with GetProcAddress instead of importing it
   under `check_imports.py`'s audit (`tab32/README.md`,
   `tools/win98/exports/`). It is settled when the list is made from the
-  reference VM's COMCTL32.DLL and the tab imports the function.
+  reference VM's COMCTL32.DLL and the DLL imports the function.
 
 ## Windows runtime
 
@@ -1039,7 +1039,7 @@ and in `docs/ddi/runtime.md`.
   A holder that thunks deadlocks against a waiter that holds the Win16
   lock, until the 10 s takeover (`hal32/design.md` 3). It is settled
   when `check_imports` gains the list.
-- **`install-display.sh`'s key sequence predates the GeForce tab**: it
+- **`install-display.sh`'s key sequence predates the driver's tabs**: it
   drives Display Properties blind to install a driver from an INF
   (`docs/tools.md`). It is settled when it is rechecked on a snapshot
   and fixed, or when the script is removed in favour of the manual

@@ -61,7 +61,7 @@ what Windows changes after a failed start).
 in a throwaway VM: repeatable for another card or VBIOS, and the only
 way to get the list without a guest), `install-display.sh` (a scripted
 first install of a display driver from a snapshot. Its key sequence
-predates the GeForce tab, so recheck it before you use it).
+predates the driver's tabs, so recheck it before you use it).
 
 ## Linux card tools
 

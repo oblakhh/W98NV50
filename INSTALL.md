@@ -105,9 +105,9 @@ offers and how you try one.
 - **Resolution and refresh rate:** Display Properties > Settings (and
   Advanced > Adapter for the refresh rate). The lists offer what your
   screen says it can take (its EDID).
-- **The GeForce tab** (Display Properties > Settings > Advanced... >
-  **GeForce**) and `NVSET` have the driver's own settings:
-  `SETTINGS.md`.
+- **The driver's tabs** (Display Properties > Settings > Advanced... >
+  **Output**, **Games** and **GeForce**) and `NVSET` have the driver's
+  own settings: `SETTINGS.md`.
 - **Games:** `GAMES.md` lists the tested ones and the settings some of
   them need.
 
@@ -151,7 +151,7 @@ All names are short (8.3).
   folder.
 - `NV50.DRV`, `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL`,
   `NV50GL.DLL`: the driver. The display driver, the part that owns the
-  card (it loads at boot), DirectDraw and Direct3D, the GeForce tab,
+  card (it loads at boot), DirectDraw and Direct3D, the driver's tabs,
   and OpenGL (the INF registers it as the system's OpenGL driver).
 - `NVLOG.EXE`: gets the driver's log into `C:\NVLOG.TXT` (section 6).
 - `NVSET.EXE`: the driver's settings from the command line. `NVSET`
@@ -170,11 +170,8 @@ All names are short (8.3).
   signal off. Restart after each (`SETTINGS.md` "The switch files").
 - `LFBWC0.REG`, `LFBWC1.REG`: the fast video memory for DOS programs in
   VESA linear-framebuffer modes off, and on again. Restart after each.
-- `SHADOW0.REG`, `SHADOW1.REG`: the shadow framebuffer for the same
-  modes off, and on again (`SETTINGS.md` "The switch files").
-  Restart after each.
 - `REMOVE.REG`: after going back to the standard VGA driver, takes out
-  the OpenGL entry, the GeForce tab's registration and the driver's
+  the OpenGL entry, the tabs' registration and the driver's
   settings (`TROUBLESHOOTING.md` "Removing the driver by hand").
 - `BENCH\`: test programs you may be asked to run. The Windows ones
   (`DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`, ...) write their results
@@ -323,8 +320,7 @@ confirmed)"**. The rest is the same.
 3. **A game or two** (`GAMES.md`), and if you like the test programs
    in `BENCH` (`D3DTEST`, `D3D8TEST`, `GLTEST`).
 
-The About group on the GeForce tab names your card with "(not
-confirmed)", and the first lines of the driver's log say the same.
+About on the GeForce tab names your card with "not confirmed", and the first lines of the driver's log say the same.
 
 ### Going back
 

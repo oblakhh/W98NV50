@@ -12,8 +12,15 @@ To update from 0.13.0, follow `INSTALL.md` section 7.
 
 ### What is new
 
+- **Three tabs instead of one** in Display Properties > Settings >
+  Advanced...: Output for the screens, Games for V-sync, the frame
+  limit and the picture quality, GeForce for the fan, DOS games and
+  the card. OK
+  and Apply are on the screen at 800x600 now. V-sync and the frame
+  limit are lists. "Copy" puts the lines a report needs on the
+  clipboard.
 - **HDMI on the GeForce 9800 GT**: a screen on its HDMI socket works,
-  alone or as one of two. The GeForce tab names the sockets, and
+  alone or as one of two. The Output tab names the sockets, and
   `NVSET ports` lists what is on them.
 - **A screen the driver cannot identify** keeps the socket that showed
   the start-up screens. Before, it was always the first one. On the
@@ -23,7 +30,8 @@ To update from 0.13.0, follow `INSTALL.md` section 7.
 - **Faster VESA DOS games**: they draw into ordinary memory now, the
   shadow framebuffer. Duke Nukem 3D at 800x600 keeps its 60 frames a
   second in front of a mirror, where it fell to about 21. If a game
-  shows a wrong picture, run `SHADOW0.REG` from the kit and restart.
+  shows a wrong picture, untick "Faster VESA graphics" on the GeForce
+  tab.
   `SETTINGS.md` says what it does.
 
 ## W98NV50 0.13.0 (2026-12-25)

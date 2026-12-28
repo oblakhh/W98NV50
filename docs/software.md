@@ -1392,8 +1392,8 @@ linear framebuffer.
   card in rows. Else it draws straight into the framebuffer, and draws a
   mirror by reading the picture back from the card. So **a small mirror
   is the slow case**, not a large one.
-- **The shadow framebuffer** (on by default, `SHADOW0.REG` turns it off) takes that
-  away. Flips a second and the share of the time the game's own code
+- **The shadow framebuffer** (on by default, a switch on the
+  GeForce tab) takes that away. Flips a second and the share of the time the game's own code
   runs, 800x600, standing still, two runs each (the 9800 GT in the VM,
   2026-12-27, `tools/dos/mirrormap`):
 
@@ -1703,7 +1703,7 @@ no samples, 266 to 285 at 2x, 200 to 222 at 4x, 173 at 8x.
 
 ### Forced FSAA in the OpenGL games
 
-The driver tab's FSAA reaches the OpenGL games, which see nothing and
+The Games tab's FSAA reaches the OpenGL games, which see nothing and
 need no setting: the ICD gives the window multisampled buffers and logs
 them once (`drawable 1024x768x32: fsaa 4x forced by the driver's
 setting (4x asked) ... 39936 KB in all`). Quake III 1.32 and the UT2003
@@ -1726,7 +1726,7 @@ GDI screenshot during a run stalls the game for about 0.68 s.
 
 ### Transparency antialiasing
 
-With the GeForce tab's "Transparency antialiasing" on and a forced 4x
+With the Games tab's "Transparency antialiasing" on and a forced 4x
 or 8x, the alpha-tested cutouts of the Serious Sam TFE demo, Quake III
 Arena 1.32 and 3DMark2001 SE's Car Chase and Advanced Pixel Shader tests
 get antialiased edges. The cutouts the programs blend are left alone,

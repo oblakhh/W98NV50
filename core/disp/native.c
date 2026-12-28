@@ -18,7 +18,7 @@
  *    failure too: then NV50_COREF_NATIVE_DISP stays clear and the display
  *    driver keeps its VBE path. The limits are applied at every MODE_LIST
  *    and MODE_SET.
- *  - The rescan (nv50_native_rescan, DISP_RESCAN: the GeForce tab when it
+ *  - The rescan (nv50_native_rescan, DISP_RESCAN: the Output tab when it
  *    is shown, nv50.drv on the settings escape): the same look at every
  *    port but the primary's, while the path is available or up; a screen
  *    found with an EDID goes when its DDC lines answer nothing in two

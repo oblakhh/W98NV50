@@ -133,8 +133,6 @@ txt install/dosflip0.reg    DOSFLIP0.REG
 txt install/dosretr0.reg    DOSRETR0.REG
 txt install/lfbwc0.reg      LFBWC0.REG
 txt install/lfbwc1.reg      LFBWC1.REG
-txt install/shadow0.reg     SHADOW0.REG
-txt install/shadow1.reg     SHADOW1.REG
 txt install/remove.reg      REMOVE.REG
 # README.TXT is the root README.md down to its kit-end marker (the rest is for people who build it)
 grep -q '^<!-- kit-end' README.md || { echo "baremetal.sh: README.md has no kit-end marker"; exit 1; }

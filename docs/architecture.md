@@ -49,7 +49,7 @@ feed the GPU themselves. The fourth is the settings tab.
    |  OPENGL32.DLL                       |
    v                                     v
  nv50hal.dll      nv50gl.dll          nv50.drv              nv50cpl.dll
- DirectDraw,      OpenGL 1.4          16-bit display        the GeForce tab
+ DirectDraw,      OpenGL 1.4          16-bit display        the driver's tabs
  Direct3D,        (one channel        driver (DIB engine    (desk.cpl)
  shader compiler  per process)        minidriver)
    |  DeviceIoControl, then direct       |  protected-mode API,       |
@@ -69,10 +69,10 @@ feed the GPU themselves. The fourth is the settings tab.
 | `nv50.drv` | the display driver GDI draws with, forked from vmdisp9x | `drv16/` | Open Watcom, 16-bit |
 | `nv50hal.dll` | the DirectDraw and Direct3D HAL with the shader compiler | `hal32/`, `shader/`, `pushbuf/` | MinGW-w64, SSE2 |
 | `nv50gl.dll` | the OpenGL driver that Windows' `OPENGL32.DLL` loads | `gl/`, `gl32/`, `shader/`, `pushbuf/` | MinGW-w64, SSE2 |
-| `nv50cpl.dll` | the GeForce tab in Display Properties | `tab32/` | MinGW-w64, no SSE |
+| `nv50cpl.dll` | the driver's tabs in Display Properties | `tab32/` | MinGW-w64, no SSE |
 
 The INF (`drv16/nv50.inf`) copies the five files, registers the VxD as
-the mini-VDD, lists the modes, registers the tab and names the OpenGL
+the mini-VDD, lists the modes, registers the tabs and names the OpenGL
 driver.
 
 **The same core on Linux.** `core/` is portable C behind a small OS
@@ -204,9 +204,10 @@ copy by the 2D engine into the window. Extensions, pixel formats and
 limits are advertised only with a passing test scene. Reference:
 `gl/design.md`.
 
-### 4.5 The GeForce tab (nv50cpl.dll)
+### 4.5 The driver's tabs (nv50cpl.dll)
 
 A small COM server that Display Properties loads for this adapter. It
+adds the pages Output, Games and GeForce. It
 reads and sets the core's settings and asks the display driver to set
 the mode again when a display setting changed. `NVSET.EXE` does the
 same from the command line. Reference: `tab32/README.md`.
@@ -365,7 +366,7 @@ of it.
 | `vxd/`, `drv16/` | `nv50core.vxd` and `nv50.drv` |
 | `hal32/`, `shader/`, `pushbuf/` | the DirectDraw and Direct3D HAL, the shader compiler, the pushbuffer encoder |
 | `gl/`, `gl32/` | the OpenGL implementation and its Windows shell |
-| `tab32/` | the GeForce tab |
+| `tab32/` | the driver's tabs |
 | `install/` | the kit's script, its batch and registry files |
 | `tests/`, `tools/` | the game and sample lists, the Linux, VM, Windows 98 and DOS tools |
 | `docs/` | the documentation ([README.md](README.md) is its map) |

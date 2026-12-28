@@ -91,7 +91,7 @@ RCAGENT's, from its own repository (docs/environment.md 5.17).
     once so Windows' shutdown is not held up, docs/environment.md 5.9).
   - `nvlog /clear` empties the ring.
 - **nvset**: the driver's settings through nv50core.vxd (SETTINGS_GET /
-  SETTINGS_SET, api.h), what the GeForce tab's Apply does. `nvset`
+  SETTINGS_SET, api.h), what Apply on the driver's tabs does. `nvset`
   alone prints them. Its commands: `vsync app|on|off`, `fps N|none` (15..200 in steps of
   5), `scale1|scale2|scale3 centre|full|aspect` (docs/display-policy.md),
   `primary 1|2|3`, `secondary on|off`, `fan auto|fixed N|vbios` (and `fan`

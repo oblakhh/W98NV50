@@ -101,7 +101,7 @@ void vxd_disp_tick_stop(void);
 /* minivdd.c: the VDD's mini-VDD functions registered (Init_Complete of a
  * boot load; the `MiniVDD` registry switch) */
 void vxd_minivdd_register(struct vxd_state *v);
-void vxd_minivdd_switches(void);                 /* DosSecond, DosFlip: at every MODE_SET */
+void vxd_minivdd_switches(void);                 /* DosSecond, DosFlip: at every MODE_SET and SETTINGS_SET */
 void vxd_minivdd_vm_gone(u32 vm);                /* VM_Not_Executeable */
 
 u32  vxd_minivdd_crtc_vm(void);                  /* the VM that owns the display */

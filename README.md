@@ -57,7 +57,8 @@ The choice is yours.
 - **Two screens**: the same picture on the second port, digital or
   analog, and GPU scaling for flat panels.
 - **Control**: vsync options, a frame limiter and the fan speed, on the
-  driver's own GeForce tab in Display Properties or with `NVSET.EXE`.
+  driver's own tabs in Display Properties or with `NVSET.EXE`. A game
+  can have settings of its own.
 
 **Not included and not planned**
 
@@ -152,7 +153,7 @@ and the first start. Windows copies these five files to
 | `NV50.DRV`     | the display driver that draws the Windows desktop   |
 | `NV50HAL.DLL`  | DirectDraw and Direct3D                             |
 | `NV50GL.DLL`   | OpenGL                                              |
-| `NV50CPL.DLL`  | the GeForce tab in Display Properties               |
+| `NV50CPL.DLL`  | the driver's three tabs in Display Properties       |
 
 ## Uninstalling
 
@@ -165,10 +166,13 @@ has every step and the files to delete.
 
 ## Settings
 
-The GeForce tab in Display Properties > Settings > Advanced... and the
-command-line program `NVSET.EXE` let you set the screens, vsync,
-antialiasing, anisotropic filtering, the fan and more.
-[SETTINGS.md](SETTINGS.md) explains every setting.
+The tabs Output, Games and GeForce in Display Properties > Settings >
+Advanced... and the command-line program `NVSET.EXE` let you set the
+screens, vsync, antialiasing, anisotropic filtering, the fan and more,
+for all games or for one. [SETTINGS.md](SETTINGS.md) explains every
+setting.
+
+![The driver's three tabs: Output, Games and GeForce](docs/images/tabs.png)
 
 ## Troubleshooting
 

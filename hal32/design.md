@@ -1172,7 +1172,7 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
 - **Budget.** Shadows (every level), intermediates and companions are
   counted in `vid_gpu_used` (section 5). A level that does not fit falls
   back one level, logged (`fsaa 8x does not fit ...`). `nv50_fsaa_cost`
-  computes what the tab shows.
+  computes what a level takes.
 - **Compression.** 4x and 8x 32-bpp colour shadows (kinds 0x78/0x79) and
   4x/8x Z companions are allocated with `NV50_BO_FLAG_COMPRESS`
   (`docs/hw/3d.md`: 3.5x / 5x the colour fill rate at the boot memory

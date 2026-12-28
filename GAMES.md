@@ -158,13 +158,13 @@ Wolfenstein 3D             | 1992 | DOS VGA  | 0.10.0 | works
   its picture half a pixel off and never covers them. The line is the
   game's own.
 - **Soldier of Fortune II demo** draws antialiased by itself with
-  `r_ext_multisample 4` in its console, without the GeForce tab.
+  `r_ext_multisample 4` in its console, without the Games tab.
 - **Unreal Special Edition demo**: it has no Direct3D or OpenGL and
   looks best through a Glide wrapper, dgVoodoo 1.50 Beta2
   (https://github.com/dege-diosg/dgVoodoo). Copy its GLIDE2X.DLL into
   the game's System folder and set
   GameRenderDevice=GlideDrv.GlideRenderDevice in Unreal.ini there. Leave
-  antialiasing in the GeForce tab at "application controlled". An
+  antialiasing in the Games tab at "Application-controlled". An
   "illegal operation" message comes after the game has closed.
 - **Unreal Tournament** with OpenGL takes the desktop's colour depth. To
   play it at 16 bits, set the desktop to 16 bits first, for example

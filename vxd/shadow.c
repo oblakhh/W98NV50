@@ -39,6 +39,7 @@ static struct nv50_shadow sh;
 static struct nv50_core *sh_core;
 static nv_bool sh_ready, sh_failed; /* the page tables are mapped and the hooks are in, or cannot be */
 static volatile u32 sh_busy;
+static nv_bool sh_off;              /* ShadowLfb 0 came while sh_busy: end() does it */
 static u32 sh_kb, sh_test;
 static u32 sh_lin;                  /* the window's linear address */
 static u32 *sh_pt[5];               /* its page tables */
@@ -208,12 +209,17 @@ static void summary(const char *why)
 
 /* Around every event: count what it took back, and say so when it ended the shadow. */
 static u32 ev_down;
+/* SETTINGS_SET can come in where an event gives up the CPU: function 47
+ * allocates the memory. The switch then waits for the event's end, or the
+ * program would draw into memory that nothing copies to the card. */
+static void switch_off(void);
 static void begin(void) { sh_busy++; ev_down = sh.n_down; }
 static void end(u32 dn, const char *why)
 {
     if (sh_live && sh.n_down != ev_down) sh_down[dn] += sh.n_down - ev_down;
     if (sh_live && sh.state != NV50_SHADOW_ARMED) summary(why);
     sh_busy--;
+    if (sh_off && !sh_busy) switch_off();
 }
 
 /* ------------------------------------------------------------ the pages on show */
@@ -499,6 +505,14 @@ void vxd_shadow_vm_gone(u32 vm, const char *why)
     pool_free();
 }
 
+static void switch_off(void)
+{
+    sh_off = NV_FALSE;
+    vxd_shadow_on = NV_FALSE;
+    vxd_shadow_vm_gone(sh.vm, "ShadowLfb 0");
+    os_info("shadow: ShadowLfb 0: off");
+}
+
 /* main.c: Windows goes down */
 void vxd_shadow_stop(void)
 {
@@ -579,10 +593,9 @@ nv_bool vxd_shadow_switches(struct vxd_state *v, nv_bool need)
         if (test) os_warn("shadow: ShadowLfbTest %u: TEST HOOK: that many pages a flip and a tick are compared with the card", test);
     }
     on = on && sh_ready ? 1u : 0u;
-    if (!on && vxd_shadow_on) {
-        vxd_shadow_on = NV_FALSE;
-        vxd_shadow_vm_gone(sh.vm, "ShadowLfb 0");
-        os_info("shadow: ShadowLfb 0: off");
+    sh_off = !on && vxd_shadow_on ? NV_TRUE : NV_FALSE;
+    if (sh_off) {
+        if (!sh_busy) switch_off();
     } else if (on && !vxd_shadow_on) {
         vxd_shadow_on = NV_TRUE;
         if (sh_kb != (kb & ~(NV50_SHADOW_PIECE * 4u - 1u))) os_info("shadow: another ShadowLfbKB applies from the restart on");

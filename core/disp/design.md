@@ -471,7 +471,7 @@ nouveau's. On the way back nothing is special: nv50.drv's
 
 ## 14. Rescan and hotplug
 
-DISP_RESCAN (`nv50_native_rescan`; the GeForce tab when it is shown and
+DISP_RESCAN (`nv50_native_rescan`; the Output tab when it is shown and
 every 4 s while it is, nv50.drv on the settings escape) looks again at
 every port but the primary's, while the path is available or up: the
 EDID read and, on an idle DAC, the load test. It touches no head; the

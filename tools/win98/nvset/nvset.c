@@ -6,9 +6,10 @@
  * step of the tab track can be tried before the tab exists:
  *
  *   NVSET                      the settings (the same as NVSET SHOW)
- *   NVSET vsync app|on|off     full-screen flips: the application's flags,
- *                              always wait for the display, never wait
- *   NVSET fps N                the frame limit: at most N full-screen flips
+ *   NVSET vsync app|on|off     full-screen flips and every OpenGL swap: the
+ *                              application's choice, always wait for the
+ *                              display, never wait
+ *   NVSET fps N                the frame limit: at most N of the same
  *                              a second, 15..200 in steps of 5 (the VxD
  *                              rounds down to the step); with vsync off a
  *                              cap on the frames a game renders (120 at
@@ -62,7 +63,7 @@
  *                              is on them, and when the second screen is
  *                              on and the screens changed send nv50.drv
  *                              the escape, which sets the mode again: what
- *                              the GeForce tab does when it is shown
+ *                              the Output tab does when it is shown
  *
  * Several pairs go in one call (NVSET vsync off fps 120): one SETTINGS_SET.
  * The VxD clamps (core/settings.c), keeps what it stored in the registry
