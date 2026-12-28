@@ -173,7 +173,7 @@ BOOL shadow_attach(SURFREC *r)
 }
 
 /* GDI's screen under a flip chain (2026-11-18, the UT2003 demo's exit;
- * docs/open-points.md). The chain's buffer at offset 0 is GDI's screen
+ * hal32/design.md 13). The chain's buffer at offset 0 is GDI's screen
  * memory, and GDI may draw into it while the chain lives: the UT2003 demo
  * destroys its window before it releases the device, Windows repaints the
  * desktop into that buffer (then the back buffer), and the runtime's last

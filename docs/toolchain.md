@@ -392,8 +392,6 @@ ring-0 code.
 The guest tools that import msvcrt (gdibench) rely on the import audit.
 mingw-w64 13.0.0's headers default `__MSVCRT_VERSION__` to 0x600, the
 VC6-era msvcrt of Windows 98 SE, where 11.0.1's defaulted to 0x700.
-Pinning `-D__MSVCRT_VERSION__=0x600` would turn post-VC6 CRT calls into
-compile errors (docs/open-points.md).
 
 ### Load tests on Windows 98 SE
 
@@ -486,7 +484,7 @@ nv50hal.dll's `DllMain` and its CPUID check are built
 `target("no-sse,fpmath=387")`: on a CPU without SSE2 the DLL refuses to
 load with "this CPU has no SSE2" on port 0xE9, and DirectDraw runs
 unaccelerated (checked with `-cpu pentium3`). nv50gl.dll has no such
-check ([open-points.md](open-points.md) "OpenGL"). The HAL inherits the application's MXCSR instead of
+check. The HAL inherits the application's MXCSR instead of
 its x87 control word, and nothing in it depends on the rounding mode.
 
 ## GNU make's wildcard follows the locale

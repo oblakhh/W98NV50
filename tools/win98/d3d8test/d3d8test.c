@@ -5259,7 +5259,7 @@ static void video_tests(void)
 }
 
 /* ------------------------------------------------------------ stale
- * Grand Theft Auto III before its menu (docs/open-points.md): a new
+ * Grand Theft Auto III before its menu: a new
  * full-screen flip chain shows buffers the program has not drawn yet
  * (hal32/design.md 7, "A new flip chain is black"). A first device at 1024x768
  * clears every buffer of its chain magenta and presents it, then goes.
@@ -5445,7 +5445,7 @@ static void stale_tests(void)
 
 
 /* ------------------------------------------------------------ exit
- * docs/open-points.md (the UT2003 demo's Direct3D exit, 2026-11-18): a
+ * The UT2003 demo's Direct3D exit (hal32/design.md 13, 2026-11-18): a
  * full-screen device in the desktop's own mode (no mode set at the end,
  * which would repaint the whole screen), one back buffer, FLIP. After an
  * odd number of Presents the back buffer is GDI's screen memory; the

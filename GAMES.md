@@ -111,6 +111,9 @@ Wolfenstein 3D             | 1992 | DOS VGA  | 0.10.0 | works
 - **DirectX 8.1 SDK samples**: VolumeTexture and RTPatch need features
   the driver does not offer and switch to Microsoft's reference
   renderer.
+- **Driver demo**: with antialiasing on and V-sync off, black bands
+  show. Give the game its own settings on the Games tab, with V-sync
+  "Always on".
 - **Duke Nukem 3D**: do not leave a running game with the Windows key.
   It can freeze after the return. Then press the Windows key again and
   close the DOS box.

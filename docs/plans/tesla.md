@@ -498,7 +498,7 @@ without Windows 98 support), two-GPU boards until one GPU works.
   that DOS package's REGS.TXT and PCI.TXT. `NV50INFO.EXE` grew from
   166014 to 214286 bytes. A thousand mutated images under
   `-fsanitize=address,undefined` find no fault in the report's code,
-  only the interpreter's shifts ([../open-points.md](../open-points.md)).
+  only the interpreter's shifts by 32 or more, which the x86 CPU masks.
 - G1: `clocks --rom` and the DCB listing without a card. nouveau's DCB
   fixup for 1682:2605 in `core/bios/tables.c`: the core reads config
   dwords 0 and 0x2c at the open, and every reader of the DCB gets the

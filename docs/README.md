@@ -29,7 +29,7 @@ text.
 | [environment.md](environment.md) | setting up the Linux host, the Windows 98 VM and a test PC |
 | [testing.md](testing.md) | the tests on Linux, on the card and in Windows 98, and their results |
 | [tools.md](tools.md) | the tools and scripts by purpose. The inventory is `tools/README.md` |
-| [roadmap.md](roadmap.md), [open-points.md](open-points.md) | what comes next, and everything known to be open |
+| [roadmap.md](roadmap.md), [open-points.md](open-points.md) | what comes next, and what is known to be wrong or untested |
 
 With no card you can still build and run most tests: `make && make
 test`. With the card in a Linux PC, follow `environment.md`.

@@ -70,7 +70,9 @@ The first installation goes through Windows' driver wizard with
    card > Driver > Update Driver opens the same wizard.)
 2. Next > **"Display a list of all the drivers in a specific location,
    so you can select the driver you want"** > Next > **Have Disk...** >
-   type `C:\W98NV50` (or Browse to it) > OK.
+   type `C:\W98NV50` (or Browse to it) > OK. If W98NV50 was installed
+   before, the list already shows your card. Use Have Disk all the
+   same, so that Windows takes the files of this kit.
 3. A "Select Device" window lists your card's model, e.g. **"NVIDIA
    GeForce GTS 250 (W98NV50)"**: OK. Back in the wizard ("Location of driver:
    `C:\W98NV50\NV50.INF`"): Next. Windows copies the files. If Windows
@@ -100,8 +102,11 @@ offers and how you try one.
 - The boot screens still come from the card's own BIOS. Then you see
   Windows' start logo and the desktop: in the resolution and colours
   you had before when the driver offers them, otherwise at 640x480,
-  True Color. With two screens connected, the one on the card's port 1
-  is the primary.
+  True Color. That is what you get after Windows' standard VGA driver,
+  and on a flat panel it can be a small picture in the middle of the
+  screen. Choose your resolution in Display Properties > Settings.
+  With two screens connected, the one on the card's port 1 is the
+  primary.
 - **Resolution and refresh rate:** Display Properties > Settings (and
   Advanced > Adapter for the refresh rate). The lists offer what your
   screen says it can take (its EDID).

@@ -78,7 +78,9 @@ Windows stays in 16 colours with the driver still installed. Then:
    installed, so you can look around, run NVLOG and come back as
    described above.
 3. Without Safe mode: F8 > "Command prompt only", then `cd \W98NV50`
-   and `VGAMODE`. `NV50MODE` is the way back.
+   and `VGAMODE`, and restart with Ctrl+Alt+Del. `NV50MODE` is the way
+   back. If Windows still starts with W98NV50, do the same once more:
+   after a failed start the driver puts its settings back one time.
 4. Then try the VESA fallback: add `NativeDisplay=0` under `[display]`
    in `C:\WINDOWS\SYSTEM.INI` and restart. The driver leaves the
    display modes to the card's BIOS. Remove the line to undo it.
@@ -191,6 +193,9 @@ If yours is not there, or runs differently, please report it.
   cards").
 - **Transparency antialiasing needs 4x or 8x FSAA** and works on
   alpha-tested cutouts. Cutouts a game blends stay as they are.
+- **Antialiasing with V-sync off** can show black bands in games that
+  draw on a picture that is still on the screen, such as the Driver
+  demo. Set V-sync to "Always on" for such a game.
 - **Direct3D with software vertex processing and antialiasing chosen in
   the game**: polygons that cover the screen's top row and left column
   lose some of their samples there. Hardware vertex processing and the
@@ -235,7 +240,7 @@ Display Properties > Settings > Advanced... > Adapter > Change... >
 Next > "Display a list of all the drivers in a specific location..." >
 Next > **Show all hardware** > Manufacturers: **(Standard display
 types)** > Models: **Standard PCI Graphics Adapter (VGA)** > Next >
-Finish > Close > Close, and **Yes** to the restart.
+Next > Finish > Close > Close, and **Yes** to the restart.
 
 Windows comes back in 640x480 with 16 colours on its VGA driver, and
 W98NV50 is not loaded any more. This works in Safe mode too. You can

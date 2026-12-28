@@ -22,9 +22,6 @@ runtime.md, sections 2 (hand-off, placement, mode changes, surfaces,
 palettes, flip chains), 3 (GetDriverInfo, the multisample bits), 5, 6
 and 9 (the DX7 path).
 
-Questions still open are tracked in [../open-points.md](../open-points.md),
-section "Windows runtime", under their numbers.
-
 ## Conventions
 
 - "The HAL" is `hal32/` (nv50hal.dll), "the DRV" `drv16/` (nv50.drv),

@@ -807,8 +807,7 @@ struct nv50_gamma_lut_out {
  * VRAM is the VBIOS's VGA memory then (rule 6). The answer is a snapshot:
  * ask at every swap, just before the copy is queued. SwitchToBgnd reaches
  * nv50.drv after the VBIOS has taken the display (about 3 s on the native
- * path, docs/hw/display.md "Release and DOS boxes"); docs/open-points.md
- * has what that leaves open.
+ * path, docs/hw/display.md "Release and DOS boxes").
  *
  * SCREEN_SET takes FOREGROUND only with a geometry it accepts: bpp 8, 15,
  * 16, 24 or 32, width and height 1..NV50_SCREEN_MAX, pitch at least the

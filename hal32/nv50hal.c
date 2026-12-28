@@ -478,7 +478,7 @@ static BOOL detach_last(DWORD pid)
             left++;
     }
     /* one line per process that leaves: whether a killed one was seen
-     * gone and when the 3D buffers go (open-points, 2026-11-15) */
+     * gone and when the 3D buffers go */
     hal_log("DLL detach (pid %lx): %d other process(es) attached, %ld untracked%s", pid, left, (long)untracked,
             !left && untracked <= 0 ? ": the last one, the 3D buffers go" : "");
     return !left && untracked <= 0;

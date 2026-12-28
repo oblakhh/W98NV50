@@ -10,7 +10,7 @@
  * MODULATE together with stage-0 COLOROP MODULATE / TEXTURE / DIFFUSE,
  * so the runtime translated that one; whether it does so for every value
  * and for TEXTUREMAG/MIN/ADDRESS is not known (docs/ddi/questions-settled.md
- * 30, docs/open-points.md "Windows runtime").
+ * 30).
  * Both work: the last write wins, as in Wine. MODULATE's alpha (the
  * texture's if it has alpha, else the vertex's) follows stage 0's texture
  * at every texture change, and an ALPHAOP the runtime writes as its own

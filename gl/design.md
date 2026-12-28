@@ -1147,7 +1147,10 @@ channels is needed. Windowed and full screen are one path. Per swap
    (median 8) after the blank. The test program `gldemo` alone misses none in 3599 (card
    B, the reference VM, a profiling build, 2026-11-25, `docs/software.md`
    "The Serious Sam demos: the revolver's flash and the dips"). The
-   window's count line gives these copies beside the missed blanks.
+   window's count line gives these copies beside the missed blanks. On the
+   test PC windows of up to 410 waits had 0 or 1 missed blanks and 0 to 3
+   late copies, and 1105 waits of Unreal Tournament had none
+   (2026-12-22).
 3. **The visible region**: `GetRandomRgn(hdc, rgn, SYSRGN)` and
    `GetRegionData`, which Windows 98 answers in the DC's coordinates
    (`docs/ddi/runtime.md` 15a), moved by `GetDCOrgEx` to the drawable's.
@@ -2004,8 +2007,6 @@ Deliberate, each logged once where a program can run into it:
     centre for all its samples (3.6.6 decides per sample)
   - depth and stencil pixel rectangles are written by the CPU into every
     sample, without the coverage mask
-  - whether `MSAA_MASK` affects `CLEAR_BUFFERS` is not measured (gl/
-    clears with every sample's mask)
 - Paletted textures (section 5): every colour index format keeps 8 bits
   an index (`GL_TEXTURE_INDEX_SIZE_EXT` 8, the extension lets the GL
   choose), so `GL_COLOR_INDEX1_EXT` to `GL_COLOR_INDEX4_EXT` keep more
@@ -2074,7 +2075,7 @@ Deliberate, each logged once where a program can run into it:
   resolves into the drawable's single-sampled buffer and copies that,
   one pass more than a resolve straight into the window's rectangles.
 
-What is open about any of these is in `docs/open-points.md`, "OpenGL".
+These limits stay until a program needs more.
 
 ## 13. The OpenGL gates
 

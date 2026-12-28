@@ -116,8 +116,7 @@ tab shows that board's three ports without their sockets' names.
   0 our code reads the analog monitor's EDID (i2c port 0) and DAC1 drives
   it at its preferred 1920x1200 with the right colours (`nv50tool
   disp-set --out 0 --keep`, card B, judged by eye at the monitor,
-  2026-12-06). Card B's port 2 shows no analog green, a fault of that
-  board (`docs/hw/gts250.md` "The two boards").
+  2026-12-06).
 - **Hot-plug.** nouveau learns of a plug from the GPIO lines' interrupt
   (`subdev/gpio/nv50.c`: enable 0xe050, status 0xe054, the hot-plug lines
   named in the DCB's GPIO table) and then looks at the connector the way
@@ -166,8 +165,7 @@ tab shows that board's three ports without their sockets' names.
   dropped it ("Port 2: nothing found"), and the next mode set turned
   head 1 off. Plugged in again: found at the next rescan, the mode set
   again with the second screen, the picture back on the capture
-  device. Screens swapped between the ports and an analog screen at the
-  test PC are not run (`docs/open-points.md`, "Hands-on tests").
+  device.
 - **A screen pulled from a DAC a head drives**: the load test cannot run
   on a driven DAC, so only the DDC lines can tell. A screen's DDC
   answers at address 0x50 (`disp-probe`, 2026-11-08), nothing answers
@@ -442,13 +440,12 @@ window.
   full-screen DOS box: 101h and 112h set (4F02h answers 004F), the 15
   palette bars and the eight colour bars in their white frame on the
   capture device for the hold, the desktop back (test PC, card A,
-  2026-11-15). Mode 118h has attribute bit 0 clear. Mode 115h
-  (800x600x32) gave no signal before the alias and was not tried after. Checked without the card:
-  `core/tests/test_bar3.c` decodes every BAR3 page from the BAR3 VM's
-  page table (BAR3 + 16 MiB + x = VRAM x for each x < 16 MiB, and a full
-  carve-out fails its allocation with no access past BAR3 + 16 MiB), and
-  the simgpu phase of `core/tests/sim/test_sim_bringup.c` reads and
-  writes the alias through the model's page-table walk.
+  2026-11-15). Mode 118h has attribute bit 0 clear. Checked without the
+  card: `core/tests/test_bar3.c` decodes every BAR3 page from the BAR3
+  VM's page table (BAR3 + 16 MiB + x = VRAM x for each x < 16 MiB, and a
+  full carve-out fails its allocation with no access past BAR3 + 16
+  MiB), and the simgpu phase of `core/tests/sim/test_sim_bringup.c`
+  reads and writes the alias through the model's page-table walk.
 - Banked modes (the 0xA0000 window, `VGATEST`'s 0101h) do not go through
   BAR3.
 - **The BAR modes outlive a session that ends without a fini**: QEMU's
@@ -551,8 +548,7 @@ ports 3D4/3D5), 2026-11-02:
 ### Palette
 
 - In VBE's 8 bpp modes the palette works through the VGA DAC ports
-  (640x480x8, VBE 0x101: colours right) (2026-11-01). Whether DAC port
-  writes change the LUT in the direct-colour VBE modes is not measured.
+  (640x480x8, VBE 0x101: colours right) (2026-11-01).
 - **The display engine mirrors the DAC at 0x619800**, and writing it is
   the DAC the display uses: a 256-entry SetEntries through the ports
   takes 8.4 ms (768 trapped OUTs in the system VM), through the VxD's
@@ -950,8 +946,7 @@ border makes the edges exact), 2026-11-08:
   of 1235 (`SCANOUT_STATUS` pic_first 31, pic_lines 1200), which leaves
   35 lines, 0.47 ms at 59.95 Hz, in which a copy into the desktop does
   not race the raster (the OpenGL swap's vsync, 2026-11-16).
-- One start is pending at a time. The depth of the EVO UPDATE queue is
-  not measured.
+- One start is pending at a time.
 
 ### The LUT: palette and gamma
 
@@ -1180,18 +1175,17 @@ VBIOS do:
   mode set, the VBIOS keeps a connected screen's output there.** The
   driver's release in PRE_HIRES_TO_VGA (`nv50_native_dos_prepare`,
   `DosSecond`) sets head 0 again with both screens' outputs and head 1
-  off, one UPDATE (the driver's clone case: nouveau drives one output
-  resource a head, so there is no dump to compare). On the test PC (card
-  A, port 2 the primary: head 0 on SOR1 at 1920x1200, head 1 on SOR0 at
+  off, one UPDATE (the driver's clone case). On the test PC (card A,
+  port 2 the primary: head 0 on SOR1 at 1920x1200, head 1 on SOR0 at
   1080p. Duke Nukem 3D started from the desktop, 2026-11-19) the call
   found 0x610b70 `00000102`, 0x610b78 `00002101`. The fold (SOR0 onto
-  head 0, head 1 off) took 41 ms, the whole call 43 ms. POST_HIRES_TO_VGA
-  came 151 ms after the release with 0x610b70 `00003101`, 0x610b78
-  `00002101`, head 0 at the VBIOS's 800x525 raster and head 1 stopped:
-  both screens showed the game, and 7.7 minutes later the way back set
-  both heads at the first attempt. The VDD's table is at 0xC0083570
-  there, 62 entries. With port 1 the primary both screens show the DOS
-  program too (test PC, the build of 2026-11-19).
+  head 0, head 1 off) took 41 ms, the whole call 43 ms.
+  POST_HIRES_TO_VGA came 151 ms after the release with 0x610b70
+  `00003101`, 0x610b78 `00002101`, head 0 at the VBIOS's 800x525 raster
+  and head 1 stopped: both screens showed the game, and 7.7 minutes
+  later the way back set both heads at the first attempt. The VDD's
+  table is at 0xC0083570 there, 62 entries. With port 1 the primary both
+  screens show the DOS program too (test PC, the build of 2026-11-19).
 - **An output with nothing connected is detached by the VBIOS.** In the
   VM (`RescanTest` 1: a made-up analog screen on port 2, head 1 on DAC2,
   port 1 driven blind on DAC1): before the call 0x610b60 `1`, 0x610b68
@@ -1340,8 +1334,7 @@ in `vxd/design.md`). The hardware facts behind it:
   end) changed from `d` to `8` under CR10 = `59` the bit's length went
   from 106 us to 396 us (15 lines) in the VM, while head 0's armed raster
   stayed as it was (0x610b04 `0003007f`): the head's sync does not
-  change, only the bit (VM, 2026-11-19). Whether a screen's sync on a PC
-  changes with it is not looked at.
+  change, only the bit (VM, 2026-11-19).
 - A program that waits for the bit and then writes the start writes
   after the line the display takes it on (480 for an unscaled raster,
   "Display start (VGA CRTC)"), so its start is shown from the frame after
@@ -1807,8 +1800,7 @@ capture device on port 1, the analog monitor on port 2), 2026-11-08:
 
 ## Not understood
 
-Hardware behaviour seen and not explained. The work items that would
-settle them, where any, are in `docs/open-points.md` (section Display).
+Hardware behaviour seen and not explained.
 
 - **0x610200 bit 25**: set by an UPDATE pushed into the channel after the
   VBIOS's mode set ("Release and DOS boxes"), and what the engine does

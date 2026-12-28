@@ -25,13 +25,9 @@ desktop (1024x768x32) or, for the DX8.1 samples, their default
 **How they are judged**: by eye (photos of the card's monitor for the
 runs before the capture device, then the capture device), by frames read
 out of VRAM through BAR1 (`tools/vm/fbdump.py`), and, where a picture
-needed proof, by both flip buffers read out of the guest. Golden images
-taken with NVIDIA's driver under Windows XP were planned
-(`tests/golden/<sample>/<res>.png`, compared by
-`tools/capture/compare.py`) and have not been taken. The DX7 reference
-rasterizer is not installed (the SDK ships only its symbols).
-Pixel-exact checks are the job of the test programs (`ddtest`,
-`d3dtest`, `d3d8test`).
+needed proof, by both flip buffers read out of the guest. Pixel-exact
+checks are the job of the test programs (`ddtest`, `d3dtest`,
+`d3d8test`).
 
 ## DX7.0a SDK: DirectDraw samples
 

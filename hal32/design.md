@@ -618,7 +618,7 @@ default.
   `NV50_BAR1_IDENT_DEFAULT`): three buffers of every native mode up to
   1920x1200x32. On the VBE path nv50.drv caps it at 16 MB, because a
   flip there moves the VGA CRTC start, which nothing has driven past
-  16 MB (`docs/open-points.md`, "DirectDraw and Direct3D"): two
+  16 MB: two
   1600x1200x32 buffers or three at 1280x1024x32. A chain that does not
   fit gets DDERR_OUTOFVIDEOMEMORY, and `ddtest flipat W H BPP BACKS` checks
   one.
@@ -650,8 +650,7 @@ default.
   not followed any further (`flip.c` `flip_takes`). Lock and Blt on the buffer
   that is leaving the screen wait until the flip is done.
 - **One start pending** at a time, whatever the chain length: a third
-  buffer does not queue a second flip (no true triple buffering:
-  `docs/open-points.md`, "DirectDraw and Direct3D").
+  buffer does not queue a second flip (no true triple buffering).
 - **A killed program's chain**: DDHELP flips back to GDI's surface and
   destroys the chain through DestroySurface (`flip_reset`), and the sweep
   (section 1) frees a chain an ended process still holds 5 s later. When
@@ -975,7 +974,9 @@ a DirectDraw game sets its ramp on its new primary again.
     the shadow into the Lock's copy in system memory (section 5) and back
     into the shadow at the last Unlock, past the memory for the same
     reason. With forced or explicit multisampling, on a front buffer and
-    without a shadow a Lock resolves into the memory as before.
+    without a shadow a Lock resolves into the memory as before. With
+    vsync off the frame can then show half written, which is accepted:
+    vsync "on" avoids it.
 - Shadows follow the memory (`SURFREC`), so flip chains, whose memory
   moves between surfaces on Flip, keep theirs. DirectDraw-only programs
   never get a shadow, and every `shadow_*` returns at once without one.
@@ -987,8 +988,8 @@ a DirectDraw game sets its ramp on its new primary again.
   takes the memory before the next draw or resolve (`d3d/shadow.c`
   `gdi_check`, `d3d8test exit`). The case that needs it, the UT2003
   demo's exit, is in `docs/software.md` "Unreal Tournament 2003 demo
-  (v2206)". The GDI drawing the count does not see is in
-  `docs/open-points.md`, "DirectDraw and Direct3D".
+  (v2206)". Drawing that goes to the DIB engine without BitBlt and
+  ExtTextOut is not counted.
 - A shadow that does not fit the GPU budget is refused (logged), and the
   draws into that target are skipped.
 
@@ -1024,7 +1025,9 @@ a DirectDraw game sets its ramp on its new primary again.
     came in front of its car (`docs/software.md` "Motorhead"). These
     contexts mostly draw on 16-bit Z (the device description below),
     where one step is 2^-16, 128 times the 2 x 2^-24 within which drawn
-    depths lie of their plane (`docs/hw/3d.md` "Depth and stencil").
+    depths lie of their plane (`docs/hw/3d.md` "Depth and stencil"). On a
+    24- or 32-bit buffer one step is less than that. If a pre-DX7 game
+    shows z-fighting there, try a larger step first.
   The decision and its reasons are in `docs/history.md` (2026-12-13).
   `hal32/tests/test_zbias.c` pins the values on every interface.
   d3dtest draws a shadow with ZBIAS 16 on a steep ground under a nearer
@@ -2144,8 +2147,7 @@ covered by the regression runs (`ddtest`, `d3dtest`, `d3d8test`,
   resolve (a 2D-engine copy), the vertex ring's reuse, texture copies,
   `flip_write`. Both nv50.drv and the hang report read REF too. Whether a 3D
   QUERY_GET is written only after the 2D-engine copies before it have
-  landed is not measured on this card, so REF stays (the test that
-  would decide it: `docs/open-points.md`, "DirectDraw and Direct3D").
+  landed is not measured on this card, so REF stays.
 - **The pushbuffer is 256 KB** (`blt.c HAL_PB_SIZE`). The `pb` waits (up
   to 17 a frame in 3DMark2001's Lobby) are the CPU waiting for the GPU to
   fetch. With the constants sent as differences there is less to fetch.

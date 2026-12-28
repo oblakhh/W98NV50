@@ -5,18 +5,15 @@ headers cannot answer, with what is known now. Code and other documents
 cite them by number ("questions-settled.md 19"), so
 every number stays, also for a question that is closed. The facts
 themselves live in [runtime.md](runtime.md) and the other topic files of
-this directory; the questions still open are tracked in
-[docs/open-points.md](../open-points.md), section "Windows runtime", under
-the same numbers.
+this directory.
 
-Each entry has one of three states:
+Each entry has one of two states:
 
 - **Settled**: the answer, with a pointer to where the fact is recorded.
-- **Open**: tracked in `docs/open-points.md`; what is already known is
-  given here.
-- **Not pursued**: the question only matters to a DX9-level driver. The
-  driver is DX8-level (Direct3D ends at DX8.1), so these are not pursued;
-  [docs/history.md](../history.md) records the dropped DX9 work.
+- **Not pursued**: the answer is not known, and nothing in the driver
+  depends on it. What is known is given. Many of these matter only to a
+  DX9-level driver, and this one ends at DX8.1
+  ([docs/history.md](../history.md) records the dropped DX9 work).
 
 Sources besides the guest: the Microsoft-derived references (windows-rs
 bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
@@ -38,12 +35,12 @@ bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
    `GETEXTENDEDMODECOUNT`, `GETADAPTERGROUP` or `DEFER_AGP_FREES` has
    arrived, the FSAA runs included (runtime.md section 3). Not pursued:
    what a DX9-level driver is asked.
-4. **Refusals.** Open. Known: the GetDriverInfo order (runtime.md section
+4. **Refusals.** Not pursued. Known: the GetDriverInfo order (runtime.md section
    3), and the runtime carries on when a GetDriverInfo2 type is answered
    HANDLED with `DDERR_CURRENTLYNOTAVAIL` (the HAL's answer, as
    vmhal9x's). Not known: its reaction to `DDHAL_DRIVER_NOTHANDLED` for a
    GetDriverInfo2 type.
-5. **32-bit init entry.** Open: what is done with the return value of the
+5. **32-bit init entry.** Not pursued: what is done with the return value of the
    `DD32BITDRIVERDATA.szEntryPoint` function (`DriverInit` returns 1, as
    vmhal9x's does): is it the `dwContext` of `DDHAL_GETDRIVERINFODATA`
    and the `dwInstance` of `DDHAL_GETHEAPALIGNMENTDATA`?
@@ -83,16 +80,16 @@ bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
 14. **DDI-only render states** (numbers confirmed by windows-rs and the
     SDK text; `D3DINFINITEINSTRUCTIONS` = 0xffffffff is the default of
     196/197). Known: `D3DRENDERSTATE_SCENECAPTURE` (62) arrives as 1 in a
-    DX7 context's first DrawPrimitives2 call (runtime.md section 6). Open:
+    DX7 context's first DrawPrimitives2 call (runtime.md section 6). Not pursued:
     whether it comes as 0 at a scene's end and in DX8 contexts, and when
     `EVICTMANAGEDTEXTURES` (61) is sent. Not pursued:
     `D3DRS_DELETERTPATCH` (169; patches are not advertised) and
     `D3DRS_MAXVERTEXSHADERINST`/`MAXPIXELSHADERINST` (196/197, DX9).
-15. **`lpdwRStates`.** Open: must the driver mirror render state changes
+15. **`lpdwRStates`.** Not pursued: must the driver mirror render state changes
     into the runtime's array (DX7 behaviour), also for DX8 contexts? The
     HAL does not mirror them, and nothing in the DX7 or DX8 samples or
     the games has visibly missed it.
-16. **Buffer swapping.** Open. Known: the DX7 path offers
+16. **Buffer swapping.** Not pursued. Known: the DX7 path offers
     `SWAPCOMMANDBUFFER`, `SWAPVERTEXBUFFER` and `REQVERTEXBUFSIZE` (flags
     0x8, 0xc, 0x1c), and a driver that swaps nothing is accepted
     (runtime.md section 6). Vertices come from a vertex buffer surface for
@@ -113,7 +110,7 @@ bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
     buffers, textures, command and vertex buffers for every interface,
     DX5 included; `TextureCreate`/`TextureDestroy` are not needed and the
     texture handle is the surface handle (runtime.md sections 7 and 9).
-19. **Vertex and index buffers with the D3DBuffer callbacks.** Open.
+19. **Vertex and index buffers with the D3DBuffer callbacks.** Not pursued.
     Known: without them (the HAL's state) DX8 buffers stay in the
     runtime's system memory and the driver sees no Lock (runtime.md
     section 6). Not known: with `DDHAL_DDEXEBUFCALLBACKS` registered,
@@ -126,13 +123,13 @@ bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
     (`DDHAL_LOCKDATA`), `lpVB` (`DDRAWI_DDRAWSURFACE_MORE`) or
     `ddsCapsMore` (`DDRAWI_DIRECTDRAW_GBL`) in the 9x branch; the layout is
     the `WIN95` one ([headers.md](headers.md)).
-21. **Lock of buffers.** Open, after 19: are `DDLOCK_DISCARDCONTENTS` /
+21. **Lock of buffers.** Not pursued, as 19: are `DDLOCK_DISCARDCONTENTS` /
     `DDLOCK_NOOVERWRITE` passed through on 9x for DX8 buffer locks (the
     renaming scheme of [docs/architecture.md](../architecture.md) depends on it)?
 
 ## Formats and caps
 
-22. **DX8 format list.** Open: must the `DDPF_D3DFORMAT` entries
+22. **DX8 format list.** Not pursued: must the `DDPF_D3DFORMAT` entries
     (GETFORMATCOUNT/GETFORMAT) also appear in
     `D3DHAL_GLOBALDRIVERDATA.lpTextureFormats`, or are the two lists
     independent? What is `dwPrivateFormatBitCount` used for on 9x? The
@@ -146,7 +143,7 @@ bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
 24. **Where the ramps go.** Settled (2026-11-10): DirectDraw's and
     Direct3D 8's ramps end in GDI's device gamma, nv50.drv's
     `DDIGammaRamp` (runtime.md section 11).
-25. **Which caps the runtimes want.** Open. Known: gammatest passes (0
+25. **Which caps the runtimes want.** Not pursued. Known: gammatest passes (0
     failures, 0 skips) with `DDCAPS2_PRIMARYGAMMA` and
     `D3DCAPS2_FULLSCREENGAMMA` set (the native path sets them,
     `hal32/vxd.c` `hal_gamma`), and Win98's GDI passes ramps far from the
@@ -174,7 +171,7 @@ refreshes shader constants (runtime.md section 6).
     IDirect3DDevice7, 2 IDirect3DDevice3, 1 IDirect3DDevice2, 0 the DX3
     interface (runtime.md section 5). Sega Bass Fishing's 3 is a DX7
     device, which is why it gets hardware T&L.
-28. **DX9 applications on a DX8-level driver.** Open: which tokens reach
+28. **DX9 applications on a DX8-level driver.** Not pursued: which tokens reach
     the driver for a d3d9 application's vs_1_1/ps_1_1 (CREATEVERTEXSHADER
     with the declaration and code, nothing, or a failure)? Are `dcl`
     tokens stripped? Is `GETD3DCAPS9` needed? Settles with a d3d9 build
@@ -184,7 +181,7 @@ refreshes shader constants (runtime.md section 6).
 29. **PresentationIntervals.** Settled (2026-11-15): d3d8 keys on
     `DDCAPS2_FLIPINTERVAL` and `DDCAPS2_FLIPNOVSYNC` in the driver's
     D3DCAPS8.Caps2 (runtime.md section 4); the HAL sets them.
-30. **Legacy state translation.** Open: which of TEXTUREMAPBLEND's values
+30. **Legacy state translation.** Not pursued: which of TEXTUREMAPBLEND's values
     and the DX5 filter and address states the runtime translates into
     stage states itself (it does MODULATE for Motorhead). The values
     reach the driver too, and the HAL translates them (runtime.md section
@@ -205,10 +202,11 @@ refreshes shader constants (runtime.md section 6).
     the reference VM, after Windows was switched to 16 colours (runtime.md
     section 12). On the test PC port 0xE9 reads 0xFF, so the automatic
     `LogTo` keeps nv50.drv's lines in the ring (the VxD's `log:` line,
-    2026-12-08). Open: the VxD under vga.drv on a PC, whether the
-    real-mode REGEDIT import of `vgamode.reg` works, and whether "Init
-    Display First: PEG" switches the onboard graphics off by itself.
-35. **NVIDIA's own driver as the reference for fog.** Open: whether it
+    2026-12-08). The real-mode REGEDIT import of `VGAMODE.BAT`
+    works (the reference VM, 2026-12-29). Not pursued: the
+    VxD under vga.drv on a PC, and whether "Init Display First: PEG"
+    switches the onboard graphics off by itself.
+35. **NVIDIA's own driver as the reference for fog.** Not pursued: whether it
     interpolates the fog z linearly on the screen or perspective-correctly
     under varying rhw (W98NV50 does the latter;
     `shader/frontend/design.md` section 7). Needs a capture from NVIDIA's

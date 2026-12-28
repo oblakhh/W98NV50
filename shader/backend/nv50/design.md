@@ -105,7 +105,7 @@ sampler / stage number (`texauto ... $tN $sN`). 1D textures are sampled as
   filled in by `sh_nv50_link`). Position z and w are what the table-fog
   epilogue uses (`frontend/fog.c`); x, y are laid out and the 16-bpp
   dither reads them (`frontend/dither.c`). The card runner draws at
-  w = 1 and checks z only (`docs/open-points.md`, "Shaders"); the
+  w = 1 and checks z only, and d3dtest's table fog scenes cover other w; the
   dither's 4x4 pattern lines up with D3D's window pixel at 2560 of 2560
   pixels (`d3dtest legacy` in the reference VM, 2026-11-10). VPOS and VFACE inputs
   are not translated (section 7).

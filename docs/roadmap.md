@@ -1,8 +1,8 @@
 # Roadmap
 
 Here you see where W98NV50 goes next, in three items. Each one tells you
-its goal, what "done" means and what is not planned. The one list of
-every known open item is [open-points.md](open-points.md), the design
+its goal, what "done" means and what is not planned. The list of
+open items is [open-points.md](open-points.md), the design
 the items build on is [architecture.md](architecture.md), and how the
 project got here is in [history.md](history.md).
 

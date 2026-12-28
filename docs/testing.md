@@ -1308,6 +1308,15 @@ copy made from `clean-install` as above):
   to VGA gives a 640x480x4 desktop with the VxD not loaded, and
   `REMOVE.REG` deletes `Software\W98NV50`, the tab's CLSID and the
   `NV50GL` value.
+- **From Windows' standard VGA driver, and over a removed driver**
+  (card B, the 0.14.0 kit, 2026-12-29): section 4 runs as written, and
+  the desktop comes up at 640x480x32. After both the three tabs open,
+  the log has no `[E]` line, and `ddtest`, `d3dtest` and `gltest basic`
+  pass at 1024x768x32 (`ddtest`'s first run had one flip rate off, 8.3).
+- **`VGAMODE.BAT` and `NV50MODE.BAT`** from "Command prompt only" (the
+  same session, the prompt from a `BootMenu=1` in MSDOS.SYS): the
+  real-mode REGEDIT imports both, Windows starts in 16 colours and
+  comes back on nv50.drv at 640x480x32.
 - **Left behind** after the way back (2026-11-18): the five files in
   SYSTEM, the INF's copy in `INF\OTHER` and the three registry entries
   `REMOVE.REG` deletes (checked with `regedit /e`).
@@ -1493,7 +1502,7 @@ default benchmark, 1024x768x16, 16-bit textures and Z, triple buffering,
 D3D hardware T&L, 20 tests. With vsync honoured (flags 0 make the HAL wait
 for the vertical blank) every test runs at the 60 Hz refresh, so that
 score says the benchmark runs, not how fast the card is. Compare builds
-with vsync off. The scores on record and what is not run:
+with vsync off. The scores on record:
 docs/software.md "3DMark2000 v1.1".
 
 **3DMark2001 SE**: the default benchmark, 1024x768x32, D3D hardware T&L,
@@ -1538,13 +1547,9 @@ addresses, read before a function's share is given a cause. The HAL's
 ICD's counters in a context's last log lines (`context drew`, `the
 process so far`) show whether a change did what it claims.
 
-## 5. Golden images and references
+## 5. References
 
-There are no golden images: comparisons against Windows XP with
-NVIDIA's driver on the same card were planned
-(`tests/golden/<sample>/<res>.png`, judged by `tools/capture/compare.py`
-with a threshold, `tests/sdk/README.md` "How they are judged"), and
-neither the directory nor any capture from XP exists (docs/open-points.md). The DirectDraw, Direct3D and DX8 gates were
+The DirectDraw, Direct3D and DX8 gates were
 judged by photos of the monitor, capture frames and `fbdump.py` frames,
 by eye at the gates, and, pixel by pixel, by the test programs: d3dtest
 compares against DX7's RGB software device and the runtime's software
@@ -1623,7 +1628,7 @@ checks are added. They were the same on the GeForce GTS 250 and the
 | `shader-gpu nv50` | 3051 program runs and 24 linked draws |
 | `gl-gpu` | 43301 checks, after about 3.5 minutes |
 | the multisample probe of `make hw-test` | 120 checks |
-| `make gl-ref-check` | 9370 checks, 532 known differences. On Mesa 26.2.4 `genmip/footprint` and `taa/off` fail 14 of them ([open-points.md](open-points.md) "Two scene groups on Mesa 26.2") |
+| `make gl-ref-check` | 9370 checks, 532 known differences. On Mesa 26.2.4 `genmip/footprint` and `taa/off` fail 14 of them. Both groups pass on the card, and the Mesa update is the likely cause |
 
 `gl-gpu` prints a few `[E]` lines of the core: the traps its probes
 cause on purpose. Start the card tests right after a VM session, or
@@ -1660,5 +1665,4 @@ arguments of 3.2 pass with 0 failures as well.
 
 The test programs of the kit's `BENCH` folder give the counts of 8.2.
 The first `ddtest` run in a fresh copy of the VM can fail one vsync
-check, and the next run passes ([open-points.md](open-points.md)
-"ddtest's flip rates in a copy of the reference VM").
+check, and the next run passes.

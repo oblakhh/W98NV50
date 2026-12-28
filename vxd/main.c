@@ -50,7 +50,7 @@ void __cdecl nv50vxd_fan_tick(void);
  * off, a long ring-0 call, an SMI). The longest lateness of each minute
  * is logged when it reaches FAN_LATE_LOG_US: the log of a session then
  * says whether timed work was held up (a DOS game's timer, sound), and
- * how long the fan can go unwatched (docs/open-points.md). The tick sees
+ * how long the fan can go unwatched. The tick sees
  * only the stretches it falls into: a 100 ms one about one time in five. */
 #define FAN_LATE_LOG_US 5000u
 static u64 fan_last_us;

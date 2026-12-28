@@ -34,7 +34,7 @@ nothing from `ref/`, since the generated files are committed (rule 4).
 | What | For | Where it comes from |
 | --- | --- | --- |
 | `gcc`, `make`, `ar`, `python3` | everything on Linux | distribution (`build-essential`, `python3`) |
-| `python3-pil` | `tools/capture/compare.py` only | distribution |
+| `python3-pil` | `tools/capture/capwatch.py`, `tools/vm/run3dm.sh`, `tools/gen/dxtc_corpus.py` | distribution |
 | Open Watcom 2 (`wcc`, `wcc386`, `wasm`, `wlink`, `wlib`, `wrc`, `wcl`) | `vxd/`, `drv16/`, the Win16 test programs, `make watcom-check`, `make drv16-check` | the `ow-snapshot.tar.xz` of an open-watcom-v2 GitHub release, unpacked into `/opt/watcom` (environment.md). The build image pins a dated one ("The build container") |
 | `i686-w64-mingw32-gcc` (win32 thread model) | `hal32/`, `tab32/`, `tools/win98`, `make mingw-check`, `make ddi-check` | Ubuntu package `gcc-mingw-w64-i686-win32` |
 | `i686-w64-mingw32-windres` | `tab32/` (the tab's dialog resource), the version resources of `hal32/`, `tab32/` and `gl32/` | same package family (binutils-mingw-w64) |

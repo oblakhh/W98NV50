@@ -553,7 +553,9 @@ That return takes about 9 s in the VM, because the fill's byte writes
 trap one by one. Two ways to end the guard by mistake: a client that
 holds the monitor socket for more than 30 s (open a connection per
 command), and a debugger on `127.0.0.1:1234` (the gdb stub takes one
-client).
+client). A program that calls INT 10h before the guard has restored the
+image can die inside it ("fatal exception 0D" at C000). `system_reset` brings
+the guest back. The test PC does not show it.
 
 If the option ROM still fails: pass the ROM explicitly (5.8), boot the
 host with `video=efifb:off`, or give the host a second graphics card
@@ -834,7 +836,7 @@ The guest has a PCnet card on QEMU's user network and sees the host as
 10.0.2.2. The host reaches the guest only through a `hostfwd`. **The
 SMB share** (`\\10.0.2.4\qemu`) is not usable: Windows 98 needs SMB1
 with LANMAN/NTLM authentication, which current Samba disables and
-QEMU's built-in `smb=` cannot enable (docs/open-points.md).
+QEMU's built-in `smb=` cannot enable.
 
 **RCAGENT** ([github.com/oblakhh/RCAGENT](https://github.com/oblakhh/RCAGENT))
 is an agent on the Windows 98 machine (`rcagent.exe`), an optional
@@ -871,8 +873,7 @@ Scripts call the client through the shim `tools/remote/rcremote.py`
 
 - **No `COMMAND.COM` in the VM**: no `run --shell`, no `run --capture`.
   Both open a DOS box, and DOS boxes in the VM can crash inside the
-  VBIOS image (docs/open-points.md "Crashes inside the VBIOS image, in
-  the VM only"). Start the program itself with `run --wait` and read its
+  VBIOS image (5.7). Start the program itself with `run --wait` and read its
   result from `$DEBUGCON`, `$SERIAL` or its log. The DOS box tests start
   `command.com` on purpose.
 - **Input for DirectInput and full-screen DOS boxes** goes through the
@@ -949,7 +950,7 @@ Wine's ddraw and d3d8 tests cross-compile with MinGW, but several call
 APIs Windows 98 lacks, mostly Unicode variants. Build them with
 `UNICODE` off and stub what remains. If that is not enough, run them
 under KernelEx in a second, clearly labelled VM image, since KernelEx
-patches system DLLs (docs/open-points.md).
+patches system DLLs.
 
 ### 5.22 Tracing the card's trapped accesses
 
@@ -984,8 +985,8 @@ section 2, and where trouble on another PC is most likely in
 - **The log** goes to the VxD's ring on a PC, and `TROUBLESHOOTING.md`
   "Getting the log" says how to get it, through a hang too. For the
   `LOGCOM1.REG` log on a null-modem cable, read it on the host with
-  `picocom -b 115200 /dev/ttyUSB0 | tee nv50.log` (untried,
-  docs/open-points.md).
+  `picocom -b 115200 /dev/ttyUSB0 | tee nv50.log` (untried
+  on a real cable).
 - **Remote control**: RCAGENT as 5.17 says (step 5). The BIOS, the F8
   menu and DOS need hands or a USB keyboard the host drives (5.13). New
   driver files go in through `tools/remote/winupdate.sh` (tools.md).

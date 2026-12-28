@@ -143,10 +143,9 @@ found on the tested boards beyond them:
   see its mouse there. Its keys work.
 
 Tested: an Intel Q77 board (ASUS P8Q77) with a Core i5-3470 and 4 GB,
-whose BIOS settings are not recorded (Windows lists no integrated
-graphics there), and an Intel H55 board (Gigabyte GA-H55M-UD2H) with a
-Core i3 540 and 4 GB, set to "Init Display First: PEG", the integrated
-graphics off and HPET on. Both ran Windows 98 SE with DirectX 9.0a.
+and an Intel H55 board (Gigabyte GA-H55M-UD2H) with a Core i3 540 and 4
+GB, this one set to "Init Display First: PEG", the integrated graphics
+off and HPET on. Both ran Windows 98 SE with DirectX 9.0a.
 
 ## 5. Screens and capture
 

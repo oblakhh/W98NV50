@@ -6,41 +6,42 @@ was known not to work, newest first. To install, follow `INSTALL.md`.
 The settings are in `SETTINGS.md`, the tested games in `GAMES.md`, and
 troubleshooting and today's known limits in `TROUBLESHOOTING.md`.
 
-## W98NV50 0.14.0
+## W98NV50 0.14.0 (2026-12-29)
 
-To update from 0.13.0, follow `INSTALL.md` section 7.
+Every game can have its own settings, VESA DOS games run faster, and
+the HDMI socket of the GeForce 9800 GT works. To update from 0.13.0,
+follow `INSTALL.md` section 7.
 
 ### What is new
 
-- **Three tabs instead of one** in Display Properties > Settings >
-  Advanced...: Output for the screens, Games for V-sync, the frame
-  limit and the picture quality, GeForce for the fan, DOS games and
-  the card. OK and Apply are on the screen at 800x600 now. V-sync and
-  the frame limit are lists. "Copy" puts the lines a report needs on
-  the clipboard.
-- **Settings for one game**: add a game's EXE on the Games tab and give
-  it its own V-sync, frame limit, antialiasing or anisotropic filtering.
-  All other games keep the general settings. The game's launcher will
-  do too. `SETTINGS.md` "Settings for one game" says how.
-- **HDMI on the GeForce 9800 GT**: a screen on its HDMI socket works,
-  alone or as one of two. The Output tab names the sockets, and
-  `NVSET ports` lists what is on them.
-- **A screen the driver cannot identify** keeps the socket that showed
-  the start-up screens. Before, it was always the first one. On the
-  HDMI socket it gets a picture too, at most 1024x768 at 60 Hz.
-- **No more black bands** in the intro of the Driver demo with V-sync
-  off. Other Direct3D games that draw that way gain too.
-- **No more tearing in Half-Life's Direct3D renderer** with V-sync
-  "Always on". Full-screen games that copy their pictures to the screen
-  wait for the refresh now, and follow the frame limit.
-- **No more flickering column** at the left edge of Motorhead with
-  antialiasing on. Other games that draw that way gain too.
+- **Settings for each game**: give a game its own V-sync, frame limit,
+  antialiasing or anisotropic filtering. All other games keep the
+  general settings. `SETTINGS.md` "Settings for one game" says how, also
+  for games that start through a launcher.
+- **Settings that are easier to find**: the driver's tab in Display
+  Properties > Settings > Advanced... is now three. "Output" has the
+  screens. "Games" has V-sync, the frame limit and the picture quality,
+  for all games or for one. "GeForce" has the fan, DOS games and the
+  card. They fit on the screen at 800x600, and "Copy" puts the lines a
+  report needs on the clipboard.
 - **Faster VESA DOS games**: they draw into ordinary memory now, the
   shadow framebuffer. Duke Nukem 3D at 800x600 keeps its 60 frames a
   second in front of a mirror, where it fell to about 21. If a game
   shows a wrong picture, untick "Faster VESA graphics" on the GeForce
-  tab.
-  `SETTINGS.md` says what it does.
+  tab. `SETTINGS.md` says what it does.
+- **HDMI on the GeForce 9800 GT**: a screen on its HDMI socket works,
+  alone or as one of two. The Output tab names the sockets. A screen
+  the driver cannot identify gets a picture too, on the socket that
+  showed the start-up screens.
+- **No more tearing in games that copy their pictures to the screen**,
+  for example Half-Life in Direct3D. With V-sync "Always on" they wait
+  for the refresh now, and they follow the frame limit.
+- **No more flickering column at the left edge** of older Direct3D
+  games when antialiasing is forced in the driver, for example in
+  Motorhead.
+- **No more black bands** in games that draw on a picture still on the
+  screen, for example the Driver demo with V-sync off. With
+  antialiasing on, set V-sync to "Always on" for these games.
 
 ## W98NV50 0.13.0 (2026-12-25)
 

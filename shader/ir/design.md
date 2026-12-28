@@ -353,8 +353,7 @@ Instruction semantics: DirectX 8/9 SDK instruction reference (as
 remembered: the SDK is not in the repository) cross-read with Wine
 `dlls/wined3d/glsl_shader.c` and `shader_sm1.c`, and Wine's d3d8 visual
 tests for behaviour measured on Windows. These cases are decided as
-follows; none is checked against the reference rasterizer or Windows
-(the item is in `docs/open-points.md`, "Shaders"):
+follows; none is checked against the reference rasterizer or Windows:
 
 * `texbeml` luminance factor: applied to all four components (Wine) and
   clamped to [0,1]. The clamp is measured on Windows only for the

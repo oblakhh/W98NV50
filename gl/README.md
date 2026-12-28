@@ -181,8 +181,7 @@ every core entry of 1.2 and 1.3 (`gen/glext.in`), has its `gli_`
 function in the file of its family (the file table below) or derives
 from one. An entry that is not built would call `gl_stub_hit`
 (`GL_INVALID_OPERATION` and one log line a process). None does, `grep
--h 'gl_stub_hit(gl_entry_cur)' gl/*.c` finds nothing. What is open
-is in `docs/open-points.md`, "OpenGL".
+-h 'gl_stub_hit(gl_entry_cur)' gl/*.c` finds nothing.
 
 ## Files
 
