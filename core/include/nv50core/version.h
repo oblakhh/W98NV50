@@ -29,15 +29,15 @@
 
 #define W98NV50_VERSION_MAJOR  0
 #define W98NV50_VERSION_MINOR  14
-#define W98NV50_VERSION_PATCH  1
+#define W98NV50_VERSION_PATCH  2
 #define W98NV50_VERSION_BUILD  0
-#define W98NV50_VERSION_STR    "0.14.1"
+#define W98NV50_VERSION_STR    "0.14.2"
 /* the project's name (docs/history.md, decision log 2026-12-05) */
 #define W98NV50_NAME_STR       "W98NV50"
 /* the issue tracker: where the core's log line on a card the driver is not
  * confirmed on sends its owner (core/bar.c), and NV50INFO's last screen */
 #define W98NV50_ISSUES_URL     "https://github.com/oblakhh/W98NV50/issues"
 /* the four numbers, comma-separated: VERSIONINFO's FILEVERSION and PRODUCTVERSION */
-#define W98NV50_VERSION_RC     0,14,1,0
+#define W98NV50_VERSION_RC     0,14,2,0
 
 #endif /* NV50CORE_VERSION_H */
