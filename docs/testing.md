@@ -787,7 +787,7 @@ explicit, MULTISAMPLEMASK, rectangles over the screen's top row and left
 column at the full colour), ZBIAS, limits (4096x4096 textures,
 MaxTextureRepeat, textures and render target textures whose sizes are no
 powers of two, in 32 and 16 bits), many textures (3000 live ones drawn
-twice, more than the 2047 TIC entries, and 64 MB of texture copies in a
+twice, more than the 2046 TIC entries, and 64 MB of texture copies in a
 GPU budget capped at 48 MB), point sprites, Present rates, a lockable back buffer read
 every frame into a texture at 1024x768x32 (the locks' pixels and
 rectangle, writes through a lock kept, frames a second with READONLY

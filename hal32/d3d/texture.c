@@ -57,7 +57,8 @@
 
 #define MAX_TEX    HAL_MAX_SURFACES     /* each texture has a surface of its own: never the first to run out */
 #define MAX_CUBE   (HAL_MAX_SURFACES / 6 + 1)  /* a cube has six surfaces or more */
-#define NTIC       2047                 /* TIC entries 0..2046 (the table has 2048, 2047 is zpass.c's) */
+#define NTIC       2046                 /* TIC entries 0..2045 (the table has 2048, 2047 is zpass.c's) */
+#define NULL_TIC   NTIC                 /* what an application's shader samples where no texture is set */
 #define MAX_LEVELS 13                   /* 4096 x 4096 */
 #define MAX_TSC    512
 #define TS_ADDRESSW 25                  /* D3DTSS_ADDRESSW (DX8; DX7's d3dtypes.h stops at 24) */
@@ -115,6 +116,7 @@ static DWORD n_tic_taken, n_copy_dropped;
 static DWORD tsc_tab[MAX_TSC][8], n_tsc;
 static DWORD bound_tic[FF_MAX_STAGES], bound_tsc[FF_MAX_STAGES];
 static BOOL flush_needed;
+static BOOL null_tic;                   /* NULL_TIC is written */
 static DWORD n_created, n_uploads;
 
 /* the format of the texture's copy as the 3D engine samples it */
@@ -327,6 +329,7 @@ void d3dtex_reset(void)
     tic_init();
     next_free = 0;
     n_tsc = 0;
+    null_tic = FALSE;
     for (i = 0; i < FF_MAX_STAGES; i++) bound_tic[i] = bound_tsc[i] = ~0ul;
     flush_needed = TRUE;
 }
@@ -920,6 +923,47 @@ static void upload(TEX *t, DWORD k, DWORD l, const u32 *pal)
     blt_copy(t->gpu + off, 0, tm, src, pitch, 0, row / f->cpb, rows, f->copy);
 }
 
+/* An application's pixel shader samples a stage without a texture:
+ * opaque black, as DirectX 8 and 9 have it (Wine's dummy textures,
+ * WINED3D_LEGACY_UNBOUND_RESOURCE_COLOR). Without a binding of its own the
+ * unit keeps the texture of an earlier draw: Halo's lights showed one
+ * (d3d8test, "a stage without a texture"). A 1x1 texture whose components
+ * come from the entry, 0 0 0 1, never from its texel. Its address is the
+ * table's own, linear memory: so the entry says pitch layout (Mesa's
+ * nv50_create_texture_view without a memtype), else the card traps
+ * LINEAR_MISMATCH at each draw. */
+static void bind_null(D3DCTX *c, DWORD stage, DWORD dbg)
+{
+    DWORD tsc;
+    if (!null_tic) {
+        u32 *e = (u32 *)(d3dhw_txc_cpu() + NULL_TIC * 32);
+        u64 at = d3dhw_txc_gpu();
+        e[0] = G3D_TIC0(A8B8G8R8, UNORM, UNORM, UNORM, UNORM, ZERO, ZERO, ZERO, ONE_FLOAT);
+        e[1] = (u32)at;
+        e[2] = 0x00001000u | NV_TIC_2_BORDER_SOURCE_COLOR | NV_TIC_2_NORMALIZED_COORDS | NV_TIC_2_LAYOUT_PITCH |
+               NV_TIC_2_TEXTURE_TYPE_TWO_D_NO_MIPMAP | ((u32)(at >> 32) & 0xffu);
+        e[3] = 256;                     /* pitch */
+        e[4] = 1;                       /* width */
+        e[5] = 1u << 16 | 1u;           /* depth, height */
+        e[6] = e[7] = 0;
+        (void)*(volatile u32 *)&e[7];
+        null_tic = TRUE;
+        flush_needed = TRUE;
+    }
+    tsc = sampler(c, stage, dbg, TRUE); /* clamped: a border colour never shows */
+    if (flush_needed) {
+        g3d_tex_flush(chan_pb());
+        PROF_COUNT(PK_TEXFLUSH, 1);
+        flush_needed = FALSE;
+    }
+    if (bound_tic[stage] != NULL_TIC || bound_tsc[stage] != tsc) {
+        g3d_tex_bind(chan_pb(), 2, stage, NULL_TIC, tsc);
+        PROF_COUNT(PK_TEXBINDHW, 1);
+        bound_tic[stage] = NULL_TIC;
+        bound_tsc[stage] = tsc;
+    }
+}
+
 /* Before a draw that samples the stage's texture as texture unit `stage`
  * of the fragment program: the block-linear copy brought up to date, the
  * sampler, the binding. */
@@ -932,6 +976,7 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
     PROF_PUSH(PC_TEX);
     PROF_COUNT(PK_TEXBIND, 1);
     if (!(t = tex_of(c, stage, &lcl))) {
+        bind_null(c, stage, dbg);
         PROF_POP(PC_TEX);
         return;
     }

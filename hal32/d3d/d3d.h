@@ -200,6 +200,7 @@ DWORD    d3dhw_epoch(void);             /* 0: no 3D context (none is made); else
 #define  D3D_CODE_INTERNAL (G3D_SEG_SIZE - 0x3000u)
 #define  D3D_CODE_INTERNAL_SIZE 0x2000u
 DWORD    d3dhw_txc_cpu(void);           /* CPU address of the TIC table (TSC table at G3D_TSC_OFF) */
+u64      d3dhw_txc_gpu(void);
 u64      d3dhw_cb_gpu(void);            /* constant buffers, G3D_CB_MAX each */
 BYTE    *d3dhw_ring(DWORD n, u64 *gpu); /* vertex ring space */
 void     d3dhw_ring_fence(DWORD seq);

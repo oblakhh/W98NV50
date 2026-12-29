@@ -64,6 +64,12 @@ mov oD0, c4
 
 # ---------------------------------------------------------- pixel shaders
 
+=== ps_null
+ps_1_1
+tex t0
+tex t1
+mad r0, t1.a, c0, t1
+
 === ps_mod
 ps_1_1
 tex t0

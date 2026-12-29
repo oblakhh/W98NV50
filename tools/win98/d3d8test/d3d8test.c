@@ -2134,6 +2134,32 @@ static void scene_ps_mod(void)
     ps_done(g_psh);
 }
 
+/* A stage the shader samples without a texture reads opaque black: r0 =
+ * t1.a * c0 + t1 = c0. A draw with the checker in stage 1 comes first, on
+ * the right, so that a driver which leaves the unit alone shows it. */
+static DWORD f_null(int bx, int by) { (void)bx; (void)by; return 0x00336699; }
+static void scene_ps_null(void)
+{
+    float tc[4][12];
+    int x, y;
+    g_psh = make_ps(ps_null, "ps_1_1 tex t0, t1; mad r0, t1.a, c0, t1");
+    want_blocks(f_null);
+    for (y = 0; y < 64; y++)
+        for (x = 64; x < 128; x++) want[y][x] = tx_checker(0, (UINT)(x - 64) / 16, (UINT)y / 16) & 0x00FFFFFF;
+    if (!g_psh || !g_stex) return;
+    ps_stage(0, (IDirect3DBaseTexture8 *)g_stex, D3DTADDRESS_CLAMP);
+    ps_stage(1, (IDirect3DBaseTexture8 *)g_stex, D3DTADDRESS_CLAMP);
+    IDirect3DDevice8_SetPixelShader(g_dev, g_psh);
+    tc_2d(tc, 0, TQ0, TQ0, TQ1, TQ1);
+    tc_2d(tc, 2, TQ0, TQ0, TQ1, TQ1);
+    PSC(0, 0.0f, 0.0f, 0.0f, 0.0f);
+    ps_quad(64, 0, 128, 64, 0xFFFFFFFF, 4, tc, FVF_T2T2);
+    IDirect3DDevice8_SetTexture(g_dev, 1, NULL);
+    PSC(0, 0.2f, 0.4f, 0.6f, 1.0f);
+    ps_quad(0, 0, 64, 64, 0xFFFFFFFF, 4, tc, FVF_T2T2);
+    ps_done(g_psh);
+}
+
 /* Wine d3d9 visual.c constant_clamp_ps_test: c1 = (1.25, -0.5, -1.5),
  * c2 = (-0.5, 1.25, 2) are clamped to [-1, 1] when a 1.x shader reads
  * them (the def in the 1.4 shader too): mov r1, c1; add r0, r1, c2 =
@@ -2956,6 +2982,7 @@ static void shader_tests(void)
 
     run(scene_ps_mod, "ps_1_1: tex t0; mul r0, t0, c0 = (1, 0.6, 0.2)", 1);
     run(scene_ps_clamp, "ps_1_1 / ps_1_4: constants clamped to [-1, 1] (Wine constant_clamp_ps_test)", 1);
+    run(scene_ps_null, "ps_1_1: a stage without a texture samples opaque black, not the draw before", 1);
     run(scene_ps_mods, "ps_1_1: v0_bx2, v0_bias, mov_x2, mov_d2 on (204, 153, 102)", 1);
     run(scene_ps_coissue, "ps_1_1: co-issued mul.rgb + mov.a, alpha test GREATEREQUAL 0xC0", 1);
     run(scene_ps_cnd, "ps_1_1 / ps_1_4: cnd (Wine cnd_test)", 1);
@@ -3680,7 +3707,7 @@ static void limit_tests(void)
 }
 
 /* ------------------------------------------------------------ textures
- * More live textures than the TIC table has entries (2047), and more
+ * More live textures than the TIC table has entries (2046), and more
  * textures' copies than the GPU's budget holds (texture_tests, `d3d8test
  * textures` runs only them; hal32/design.md 18, "TIC and TSC").
  *
@@ -3793,7 +3820,7 @@ static void texture_tests(void)
     g_tm_cell = 1;
     if (tm_make(TM_N, 4)) {
         g_tm_rev = FALSE;
-        run(scene_texmany, "textures: 3000 live textures, one pixel each (more than the 2047 TIC entries)", 2);
+        run(scene_texmany, "textures: 3000 live textures, one pixel each (more than the 2046 TIC entries)", 2);
         g_tm_rev = TRUE;
         run(scene_texmany, "textures: the 3000 again in reverse order (the first ones' entries were taken)", 2);
     }

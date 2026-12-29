@@ -1580,7 +1580,9 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   and 2100676 TSC cases and zpass's 8836, and checks digests recorded
   from the old code.
 - **TIC and TSC.** The tables hold 2048 entries each (entry 2047 is the
-  Z lock pass's). TIC entries 0..2046 go to textures as draws bind them:
+  Z lock pass's, 2046 the opaque black an application's pixel shader
+  samples in a stage without a texture, as DirectX 8 and 9 have it). TIC
+  entries 0..2045 go to textures as draws bind them:
   a texture without one takes a free entry, else the least recently bound
   entry no queued work reads, whose texture loses it and takes another at
   its next bind. Only when queued work reads all of them does the HAL
