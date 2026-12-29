@@ -384,6 +384,10 @@ What the software emulation does, as ddtest measured it against the HAL
   such bit (`hal32/d3d/init.c` masks it out of D3DCAPS8).
   `D3DCAPS2_FULLSCREENGAMMA` is the same bit as `DDCAPS2_PRIMARYGAMMA`
   (0x20000).
+- **The driver version** that IDirect3D8 and 9 GetAdapterIdentifier and
+  IDirectDraw7 GetDeviceIdentifier return is the numeric FILEVERSION of
+  the HAL's DLL (NV50HAL.DLL, which they name as the driver), not
+  nv50.drv's (2026-12-29).
 - **The vertex shader handle** the runtime gives a declaration has bit 0
   set (3 for d3d8test's), and is the one SETVERTEXSHADER and
   DELETEVERTEXSHADER pass (2026-11-07).

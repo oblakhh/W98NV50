@@ -15,6 +15,9 @@ To update from 0.14.1, follow `INSTALL.md` section 7.
 - **Halo: Combat Evolved** runs, with its lights and energy shields.
   DirectX 8 and 9 games get volume textures and textures in the size of
   the screen for it.
+- **Games see driver version 10.14.2.0.** They compare it with NVIDIA's
+  version numbers, and 0.14.2.0 is lower than any of those. The driver's
+  own version stays 0.14.2.
 
 ## W98NV50 0.14.1 (2026-12-31)
 

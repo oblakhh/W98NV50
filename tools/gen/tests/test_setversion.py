@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 FILES = ("core/include/nv50core/version.h", "core/board.c", "drv16/nv50.inf", "drv16/res/display.rcv",
-         "hal32/version.rc", "README.md", "INSTALL.md", "RELEASE-NOTES.md")
+         "hal32/version.rc", "hal32/nv50hal.rc", "README.md", "INSTALL.md", "RELEASE-NOTES.md")
 fails = 0
 
 

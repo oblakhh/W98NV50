@@ -6,13 +6,18 @@
  * VER_INTERNALNAME and VER_ORIGINALFILENAME first; the numbers come from
  * core/include/nv50core/version.h (windres -I core/include). What
  * Explorer's file properties and dxdiag show; nothing in the driver
- * reads it.
+ * reads it. VER_FILEMAJOR, when defined first, is FILEVERSION's major
+ * number instead (nv50hal.rc).
  */
 #include <winver.h>
 #include "nv50core/version.h"
 
+#ifndef VER_FILEMAJOR
+#define VER_FILEMAJOR W98NV50_VERSION_MAJOR
+#endif
+
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     W98NV50_VERSION_RC
+FILEVERSION     VER_FILEMAJOR, W98NV50_VERSION_MINOR, W98NV50_VERSION_PATCH, W98NV50_VERSION_BUILD
 PRODUCTVERSION  W98NV50_VERSION_RC
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0
