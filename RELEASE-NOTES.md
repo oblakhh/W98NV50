@@ -43,6 +43,30 @@ follow `INSTALL.md` section 7.
   screen, for example the Driver demo with V-sync off. With
   antialiasing on, set V-sync to "Always on" for these games.
 
+### What it needs
+
+As before: a GeForce GTS 250 (`10DE:0615`), a GeForce 8800 GT
+(`10DE:0611`) or a GeForce 9800 GT (`10DE:0614`) as the PC's only
+display adapter, Windows 98 Second Edition with DirectX 9.0c
+recommended and a CPU with SSE2.
+
+### Tested with
+
+- **A real PC**: the PC of 0.13.0, with a GeForce GTS 250.
+- **A virtual machine**: the one of 0.13.0, with a GTS 250 passed
+  through. HDMI was tested there with a GeForce 9800 GT and an earlier
+  build of this version.
+- **Installing**: from Windows' standard VGA driver, over a removed
+  W98NV50 and over an earlier build.
+- The games in `GAMES.md`.
+
+### Known issues and limits
+
+- **An HDMI screen can stay dark in a full-screen DOS box** when a
+  second screen is on, see `TROUBLESHOOTING.md`.
+- The limits of 0.13.0 stay, except for the HDMI socket. See
+  `TROUBLESHOOTING.md` "Known limits".
+
 ## W98NV50 0.13.0 (2026-12-25)
 
 A third card, the GeForce 9800 GT. Older Direct3D games run faster,

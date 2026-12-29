@@ -44,11 +44,9 @@ documents of `docs/hw/`, and the larger work is in
 ## Checks
 
 - **To verify: the shadow framebuffer beyond the Build engine.** It is on
-  by default (`vxd/design.md` section 11). Missing on the test PC:
-  `VBEPACE 10 vmrdx` and its phases `a b 2 k`, a game that draws without
-  flips, one that flips through INT 10h 4F07h, one in a high-colour mode,
-  and a DirectDraw program in the background while a DOS game starts,
-  whose video memory from 256 KB to 8 MB is zeroed.
+  by default (`vxd/design.md` section 11). Not run yet: a game in a
+  high-colour mode, and a DirectDraw program in the background while a
+  DOS game starts, whose video memory from 256 KB to 8 MB is zeroed.
 - **The fan's trip mode has not been seen to raise the fan.** The GeForce
   9800 GT's fan should get faster from 70 C on (`docs/hw/9800gt.md` "Fan
   and temperature"), and no test has made the card that hot. It is
