@@ -773,11 +773,16 @@ static void scene_colorwrite(DWORD mask)
 
 /* ------------------------------------------------------------ textures */
 
-static IDirect3DTexture8 *make_tex(UINT w, UINT h, UINT levels, DWORD (*texel)(UINT l, UINT x, UINT y))
+static WORD to565(DWORD c) { return (WORD)(((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F)); }
+static WORD to1555(DWORD c) { return (WORD)(0x8000 | ((c >> 9) & 0x7C00) | ((c >> 6) & 0x03E0) | ((c >> 3) & 0x001F)); }
+static WORD to4444(DWORD c) { return (WORD)(0xF000 | ((c >> 12) & 0x0F00) | ((c >> 8) & 0x00F0) | ((c >> 4) & 0x000F)); }
+
+/* f: A8R8G8B8, R5G6B5, A1R5G5B5 or A4R4G4B4 */
+static IDirect3DTexture8 *make_tex_fmt(D3DFORMAT f, UINT w, UINT h, UINT levels, DWORD (*texel)(UINT l, UINT x, UINT y))
 {
     IDirect3DTexture8 *t = NULL;
     UINT l;
-    if (FAILED(IDirect3DDevice8_CreateTexture(g_dev, w, h, levels, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &t))) return NULL;
+    if (FAILED(IDirect3DDevice8_CreateTexture(g_dev, w, h, levels, 0, f, D3DPOOL_MANAGED, &t))) return NULL;
     for (l = 0; l < levels; l++) {
         D3DLOCKED_RECT lr;
         UINT x, y, lw = w >> l ? w >> l : 1, lh = h >> l ? h >> l : 1;
@@ -786,10 +791,22 @@ static IDirect3DTexture8 *make_tex(UINT w, UINT h, UINT levels, DWORD (*texel)(U
             return NULL;
         }
         for (y = 0; y < lh; y++)
-            for (x = 0; x < lw; x++) ((DWORD *)((BYTE *)lr.pBits + y * lr.Pitch))[x] = texel(l, x, y);
+            for (x = 0; x < lw; x++) {
+                BYTE *p = (BYTE *)lr.pBits + y * lr.Pitch;
+                DWORD c = texel(l, x, y);
+                if (f == D3DFMT_R5G6B5) ((WORD *)p)[x] = to565(c);
+                else if (f == D3DFMT_A1R5G5B5) ((WORD *)p)[x] = to1555(c);
+                else if (f == D3DFMT_A4R4G4B4) ((WORD *)p)[x] = to4444(c);
+                else ((DWORD *)p)[x] = c;
+            }
         IDirect3DTexture8_UnlockRect(t, l);
     }
     return t;
+}
+
+static IDirect3DTexture8 *make_tex(UINT w, UINT h, UINT levels, DWORD (*texel)(UINT l, UINT x, UINT y))
+{
+    return make_tex_fmt(D3DFMT_A8R8G8B8, w, h, levels, texel);
 }
 
 static const DWORD checker[4] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFF00 };
@@ -914,10 +931,6 @@ static DWORD cube_col(DWORD f, DWORD l)
     DWORD v = c[f];
     return l ? (v & 0xFF808080) | 0x00404040 : v;   /* level 1: the same hue, other values */
 }
-
-static WORD to565(DWORD c) { return (WORD)(((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F)); }
-static WORD to1555(DWORD c) { return (WORD)(0x8000 | ((c >> 9) & 0x7C00) | ((c >> 6) & 0x03E0) | ((c >> 3) & 0x001F)); }
-static WORD to4444(DWORD c) { return (WORD)(0xF000 | ((c >> 12) & 0x0F00) | ((c >> 8) & 0x00F0) | ((c >> 4) & 0x000F)); }
 
 static IDirect3DCubeTexture8 *make_cube(D3DFORMAT fmt, UINT size)
 {
@@ -3475,6 +3488,158 @@ static void memory_tests(void)
     }
 }
 
+/* Textures whose sizes are no powers of two (D3DPTEXTURECAPS_
+ * NONPOW2CONDITIONAL: one level, CLAMP, no DXT). Two parts per size: a
+ * managed texture filled by the CPU, and a render target texture drawn
+ * into and then sampled, which is what Halo does with one of the screen's
+ * size. A texel's colour names its place, so a wrong pitch or a wrong
+ * scale of the coordinates shows. The 16-bit formats take one of the eight
+ * full colours, which each of them holds exactly, from every bit of the
+ * place. Each is drawn 1:1, its four corners in the target's four
+ * quarters. */
+static UINT g_np_w, g_np_h;
+static BOOL g_np_16;                    /* a 16-bit format */
+static DWORD np_full(UINT x, UINT y)
+{
+    UINT k = x * 0x9E3779B1u ^ y * 0x85EBCA77u;     /* scattered: no shift gives the same picture */
+    k = (k ^ k >> 15) * 0xC2B2AE3Du >> 29;
+    return 0xFF000000 | (k & 4 ? 0xFF0000 : 0) | (k & 2 ? 0xFF00 : 0) | (k & 1 ? 0xFF : 0);
+}
+static DWORD np_col(UINT x, UINT y)
+{
+    if (g_np_16) return np_full(x, y);
+    return 0xFF000000 | ((x * 7 + y) & 0xFF) << 16 | (y & 0xFF) << 8 | (x & 0xFF);
+}
+static DWORD tx_np(UINT l, UINT x, UINT y) { (void)l; return np_col(x, y); }
+/* the render target's picture: cells of 16x16 texels */
+static DWORD np_cell(UINT x, UINT y)
+{
+    x /= 16; y /= 16;
+    if (g_np_16) return np_full(x, y) & 0x00FFFFFF;
+    return ((x * 37 + 20) & 0xFF) << 16 | ((y * 53 + 40) & 0xFF) << 8 | ((x + y) & 1 ? 0xC0 : 0x30);
+}
+
+static BOOL g_np_rt;
+static void scene_np2(void)
+{
+    UINT qw = g_np_w < W / 2 ? g_np_w : W / 2, qh = g_np_h < H / 2 ? g_np_h : H / 2, q, x, y;
+    want_fill(0x00202020);
+    tex_stage(g_ltex, D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_NONE);
+    IDirect3DDevice8_SetVertexShader(g_dev, TTLV_FVF);
+    for (q = 0; q < 4; q++) {
+        UINT tx = q & 1 ? g_np_w - qw : 0, ty = q & 2 ? g_np_h - qh : 0, sx = q & 1 ? W / 2 : 0, sy = q & 2 ? H / 2 : 0;
+        float u0 = ((float)tx + 0.5f) / (float)g_np_w, u1 = ((float)(tx + qw) + 0.5f) / (float)g_np_w;
+        float v0 = ((float)ty + 0.5f) / (float)g_np_h, v1 = ((float)(ty + qh) + 0.5f) / (float)g_np_h;
+        TTLV v[4];
+        v[0] = ttv((float)sx, (float)sy, u0, v0);
+        v[1] = ttv((float)(sx + qw), (float)sy, u1, v0);
+        v[2] = ttv((float)sx, (float)(sy + qh), u0, v1);
+        v[3] = ttv((float)(sx + qw), (float)(sy + qh), u1, v1);
+        IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLESTRIP, 2, v, sizeof(TTLV));
+        for (y = 0; y < qh; y++)
+            for (x = 0; x < qw; x++)
+                want[sy + y][sx + x] = (g_np_rt ? np_cell(tx + x, ty + y) : np_col(tx + x, ty + y)) & 0x00FFFFFF;
+    }
+    IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+}
+
+/* the cells drawn into the render target texture */
+static BOOL np_draw(IDirect3DTexture8 *t)
+{
+    IDirect3DSurface8 *s = NULL;
+    BOOL ok = FALSE;
+    UINT x, y;
+    if (FAILED(IDirect3DTexture8_GetSurfaceLevel(t, 0, &s))) return FALSE;
+    if (SUCCEEDED(IDirect3DDevice8_SetRenderTarget(g_dev, s, NULL))) {
+        IDirect3DDevice8_Clear(g_dev, 0, NULL, D3DCLEAR_TARGET, 0x00FF00FF, 1.0f, 0);
+        if (begin()) {
+            base_state();
+            IDirect3DDevice8_SetVertexShader(g_dev, TLV_FVF);
+            for (y = 0; y < g_np_h; y += 16)
+                for (x = 0; x < g_np_w; x += 16) {
+                    TLV v[6];
+                    rect_list(v, (int)x, (int)y, (int)(x + 16 < g_np_w ? x + 16 : g_np_w),
+                              (int)(y + 16 < g_np_h ? y + 16 : g_np_h), np_cell(x, y));
+                    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, v, sizeof(TLV));
+                }
+            end();
+            ok = TRUE;
+        }
+    }
+    IDirect3DSurface8_Release(s);
+    return SUCCEEDED(IDirect3DDevice8_SetRenderTarget(g_dev, g_rt, g_z)) && ok;
+}
+
+static void np2_tests(void)
+{
+    static const UINT size[][2] = { { 3, 5 }, { 33, 17 }, { 100, 60 }, { 400, 300 }, { 640, 480 }, { 800, 600 },
+                                    { 1024, 768 }, { 1280, 1024 }, { 1600, 1200 } };
+    /* filled by the CPU; drawn into */
+    static const struct { D3DFORMAT f; const char *n; } cf[4] = {
+        { D3DFMT_A8R8G8B8, "A8R8G8B8" }, { D3DFMT_R5G6B5, "R5G6B5" }, { D3DFMT_A1R5G5B5, "A1R5G5B5" },
+        { D3DFMT_A4R4G4B4, "A4R4G4B4" } };
+    static const struct { D3DFORMAT f; const char *n; } rf[3] = {
+        { D3DFMT_A8R8G8B8, "A8R8G8B8" }, { D3DFMT_X8R8G8B8, "X8R8G8B8" }, { D3DFMT_R5G6B5, "R5G6B5" } };
+    BOOL cf_ok[4], rf_ok[3];
+    D3DCAPS8 c;
+    HRESULT hr;
+    char name[96];
+    UINT i, k;
+    IDirect3DDevice8_GetDeviceCaps(g_dev, &c);
+    if ((c.TextureCaps & D3DPTEXTURECAPS_POW2) && !(c.TextureCaps & D3DPTEXTURECAPS_NONPOW2CONDITIONAL)) {
+        say("SKIP np2: only powers of two are offered (TextureCaps %08lx)", c.TextureCaps);
+        return;
+    }
+    for (k = 0; k < 4; k++) {
+        hr = IDirect3D8_CheckDeviceFormat(g_d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, g_adapter_fmt, 0, D3DRTYPE_TEXTURE,
+                                          cf[k].f);
+        cf_ok[k] = SUCCEEDED(hr);
+        if (FAILED(hr)) say("SKIP np2: %s textures: not offered (%08lx)", cf[k].n, hr);
+    }
+    for (k = 0; k < 3; k++) {
+        rf_ok[k] = FALSE;
+        if (rf[k].f != D3DFMT_R5G6B5 && g_bpp != 32) {
+            say("SKIP np2: %s render target textures: a 16-bit desktop cannot show their colours exactly", rf[k].n);
+            continue;
+        }
+        hr = IDirect3D8_CheckDeviceFormat(g_d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, g_adapter_fmt, D3DUSAGE_RENDERTARGET,
+                                          D3DRTYPE_TEXTURE, rf[k].f);
+        rf_ok[k] = SUCCEEDED(hr);
+        if (FAILED(hr)) say("SKIP np2: %s render target textures: the runtime gives none on this desktop (%08lx)", rf[k].n, hr);
+    }
+    for (i = 0; i < sizeof size / sizeof size[0]; i++) {
+        g_np_w = size[i][0];
+        g_np_h = size[i][1];
+        g_np_rt = FALSE;
+        for (k = 0; k < 4; k++) {
+            if (!cf_ok[k]) continue;
+            g_np_16 = cf[k].f != D3DFMT_A8R8G8B8;
+            g_ltex = make_tex_fmt(cf[k].f, g_np_w, g_np_h, 1, tx_np);
+            check(g_ltex != NULL, "np2: %ux%u %s texture created", g_np_w, g_np_h, cf[k].n);
+            if (!g_ltex) continue;
+            wsprintfA(name, "np2: %ux%u %s filled by the CPU, its corners 1:1", g_np_w, g_np_h, cf[k].n);
+            run(scene_np2, name, 0);
+            IDirect3DTexture8_Release(g_ltex);
+        }
+        if (g_np_w < 100) continue;
+        g_np_rt = TRUE;
+        for (k = 0; k < 3; k++) {
+            if (!rf_ok[k]) continue;
+            g_np_16 = rf[k].f == D3DFMT_R5G6B5;
+            g_ltex = NULL;
+            hr = IDirect3DDevice8_CreateTexture(g_dev, g_np_w, g_np_h, 1, D3DUSAGE_RENDERTARGET, rf[k].f, D3DPOOL_DEFAULT,
+                                                &g_ltex);
+            check(SUCCEEDED(hr), "np2: %ux%u %s render target texture (%08lx)", g_np_w, g_np_h, rf[k].n, hr);
+            if (FAILED(hr)) continue;
+            check(np_draw(g_ltex), "np2: %ux%u %s drawn into", g_np_w, g_np_h, rf[k].n);
+            wsprintfA(name, "np2: %ux%u %s render target sampled, its corners 1:1", g_np_w, g_np_h, rf[k].n);
+            run(scene_np2, name, 0);
+            IDirect3DTexture8_Release(g_ltex);
+        }
+    }
+    g_ltex = NULL;
+}
+
 static void limit_tests(void)
 {
     D3DCAPS8 c;
@@ -3510,6 +3675,7 @@ static void limit_tests(void)
             IDirect3DTexture8_Release(g_ltex);
         }
     }
+    np2_tests();
     memory_tests();
 }
 

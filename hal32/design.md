@@ -1663,6 +1663,10 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
 - **Projected texture coordinates.** `D3DPTEXTURECAPS_PROJECTED` is
   advertised: without it the runtime strips D3DTTFF_PROJECTED and the
   count before the driver sees them.
+- **Sizes that are no powers of two.** `D3DPTEXTURECAPS_NONPOW2CONDITIONAL`
+  is in the DX8 caps, which DirectX 9 reads too: one level, CLAMP, no
+  DXT, render targets included. DX5 to DX7 programs do not see it. Backed
+  by `d3d8test limits`.
 
 ### Paletted textures
 

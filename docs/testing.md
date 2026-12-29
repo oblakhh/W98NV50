@@ -637,8 +637,8 @@ comments are in `tools/win98/`.
   so `grep '^ddtest:' "$DEBUGCON"` works.
 - A check line is `<tool>: ok   <what>` or `<tool>: FAIL <what>`. d3dtest
   also prints `SKIP <what>: <why>` (counted apart). d3d8test prints
-  `FAIL(known: <why>)` for scenes known to fail, counted apart from the
-  failures.
+  such lines without counting them, and `FAIL(known: <why>)` for scenes
+  known to fail, counted apart from the failures.
 - The last line counts: `d3dtest: done: 0 failure(s)`, `ddtest: done, 0
   failure(s)`, `d3d8test: done: 0 failure(s), 0 known failure(s)`,
   `gammatest: done: 0 failure(s), 0 skip(s)`, `haltest: done: 0
@@ -785,9 +785,10 @@ beyond the viewport's MaxZ (Wine's `depth_clamp_test`), user clip planes
 behind a vs (clip space), fog after a shader, anisotropy, FSAA (forced and
 explicit, MULTISAMPLEMASK, rectangles over the screen's top row and left
 column at the full colour), ZBIAS, limits (4096x4096 textures,
-MaxTextureRepeat), many textures (3000 live ones drawn twice, more than
-the 2047 TIC entries, and 64 MB of texture copies in a GPU budget capped
-at 48 MB), point sprites, Present rates, a lockable back buffer read
+MaxTextureRepeat, textures and render target textures whose sizes are no
+powers of two, in 32 and 16 bits), many textures (3000 live ones drawn
+twice, more than the 2047 TIC entries, and 64 MB of texture copies in a
+GPU budget capped at 48 MB), point sprites, Present rates, a lockable back buffer read
 every frame into a texture at 1024x768x32 (the locks' pixels and
 rectangle, writes through a lock kept, frames a second with READONLY
 and with writable locks), Max Payne 2's logo videos (six textures given

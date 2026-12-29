@@ -243,6 +243,12 @@ static void caps8(D3DCAPS8 *c)
     c->TextureCaps = (h->dpcTriCaps.dwTextureCaps & ~(DWORD)(D3DPTEXTURECAPS_TRANSPARENCY |
                                                              (hal_pal_on == 2 ? 0 : D3DPTEXTURECAPS_ALPHAPALETTE))) | D3DPTEXTURECAPS_MIPMAP |
                      D3DPTEXTURECAPS_CUBEMAP_POW2 | D3DPTEXTURECAPS_MIPCUBEMAP;     /* d3d8test: cubes with two levels */
+    /* sizes that are no powers of two with one level, CLAMP and no DXT, as
+     * the cards of DirectX 8's day offer them: Halo makes a render target
+     * texture of the screen's size and refuses to start without it.
+     * d3d8test limits, the np2 scenes (CLAUDE.md rule 1). DX8 and DX9 only:
+     * older games keep what they were tested with */
+    c->TextureCaps |= D3DPTEXTURECAPS_NONPOW2CONDITIONAL;
     /* only the DX6+ filter bits (MINF/MIPF/MAGF), the DX5 ones are gone;
      * anisotropic on 2D textures (d3d8test aniso), not on cubes (no
      * scene samples a cube anisotropically) */
