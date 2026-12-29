@@ -798,10 +798,13 @@ DX8 interfaces:
 
 ## 8. DX9 applications on a DX8-level driver
 
-- The 9.0c runtime is expected to run DX9 applications on a DX8-level
-  driver through its own conversion (`docs/architecture.md`). Not verified: no
-  d3d9 program has run with the HAL's log on (questions-settled.md 28).
-- No `GETD3DCAPS9`, `GETDDIVERSION` or DX9 token has been seen.
+- The 9.0c runtime runs DX9 applications on a DX8-level driver through
+  its own conversion (`docs/architecture.md`). d3d9.dll asks
+  GetDriverInfo2 for D3DCAPS9 (type 16, 304 bytes) under version 902,
+  and when the driver declines, for D3DCAPS8 and the DX8 format list
+  under version 802 (2026-12-29).
+- A managed volume texture made, locked, drawn and changed through
+  IDirect3DDevice9 needs nothing DX8 does not (2026-12-29).
 - Max Payne 2 v1.01 runs with its vertex and pixel shaders on the
   DX8-level device.
 
@@ -864,6 +867,27 @@ DX8 interfaces:
   (as applications copy them), the driver's `lPitch` is the whole size,
   and DirectDraw reports it to the application as `dwLinearSize`
   (Windows' behaviour per Wine's tests, `hal32/design.md`).
+- **Volume textures** (DX8, `d3d8test volume`, the VM, 2026-12-29):
+  - Each mip level is a surface of its own with `DDSCAPS2_VOLUME`
+    (0x00200000) in ddsCaps2, the lower ones with
+    `DDSCAPS2_MIPMAPSUBLEVEL` too. Its slices stand in the low word of
+    dwCaps4. No capability bit in DDMoreSurfaceCaps is needed.
+  - The application's SlicePitch is the driver's `lSlicePitch`. DXT1-5
+    slices with packed rows of blocks and `lPitch` as for 2D surfaces
+    (above) come out right.
+  - A locked box arrives in DDHAL_LOCKDATA's `rArea` with `bHasRect` set:
+    left and right in the low words, front and back in the high words of
+    the same two fields, top and bottom plain. The lock flags are 0x841,
+    without `DDLOCK_HASVOLUMETEXTUREBOXRECT` (0x8000). Without a box
+    `bHasRect` is 0 and `rArea` holds leftovers. Only dynamic volumes
+    are locked in the driver. The runtime locks managed and
+    system-memory ones itself.
+  - Managed volumes and UpdateTexture come as one `D3DDP2OP_VOLUMEBLT`
+    for all levels, with the box that was locked, not the whole volume.
+  - Outside `D3DPOOL_SCRATCH` a volume has at most as many levels as its
+    width or height gives. 4x4x64 with four levels, or with 0 (all),
+    fails with D3DERR_DRIVERINTERNALERROR in system memory too, and
+    the driver is not asked.
 - **Handles belong to a DirectDraw local** (one per process and DirectDraw
   object). The table is keyed by both (`hal32/d3d/context.c`).
 - **Texture memory as applications see it**: a 1024x1024x32 texture and a

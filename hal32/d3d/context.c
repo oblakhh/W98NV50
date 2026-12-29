@@ -615,6 +615,7 @@ static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAW
         c->lcl.ddckCKSrcBlt = s->ddckCKSrcBlt;     /* as it was then; pre-DX8 keys are read live (d3d_surface_orig) */
         c->gbl.fpVidMem = s->lpGbl->fpVidMem;
         c->gbl.lPitch = s->lpGbl->lPitch;         /* dwLinearSize for buffers: the same DWORD */
+        if (vol_depth(s)) c->gbl.lSlicePitch = s->lpGbl->lSlicePitch;     /* a union: only then it is one */
         c->gbl.wWidth = s->lpGbl->wWidth;
         c->gbl.wHeight = s->lpGbl->wHeight;
         if (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) c->gbl.ddpfSurface = s->lpGbl->ddpfSurface;

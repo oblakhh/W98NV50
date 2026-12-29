@@ -12,6 +12,10 @@ To update from 0.14.1, follow `INSTALL.md` section 7.
 
 ### What is new
 
+- **Halo: Combat Evolved** runs, with its lights and energy shields.
+  DirectX 8 and 9 games get volume textures and textures in the size of
+  the screen for it.
+
 ## W98NV50 0.14.1 (2026-12-31)
 
 To update from 0.14.0, follow `INSTALL.md` section 7.

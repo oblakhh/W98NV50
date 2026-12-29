@@ -70,6 +70,20 @@ tex t0
 tex t1
 mad r0, t1.a, c0, t1
 
+=== ps_vol2
+ps_1_1
+tex t0
+tex t1
+mul r0, t0, c0
+mad r0, t1, c1, r0
+
+=== ps_vol14
+ps_1_4
+texld r0, t0.xyz
+texld r1, t1.xyz
+mul r0, r0, c0
+mad r0, r1, c1, r0
+
 === ps_mod
 ps_1_1
 tex t0

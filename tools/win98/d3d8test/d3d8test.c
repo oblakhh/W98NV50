@@ -65,6 +65,11 @@
  * indices +-8192 (MaxTextureRepeat), and GetAvailableTextureMem against
  * the video memory a texture and a render target take (memory_tests).
  *
+ * Volume textures (volume_tests, `d3d8test volume` alone): every slice and
+ * level of each format and of extreme sizes, filtering between slices and
+ * between levels, addressing in the third direction, LockBox,
+ * UpdateTexture, two volumes in a shader.
+ *
  * Transparency antialiasing (taa_tests, `d3d8test taa` only): alpha to
  * coverage on alpha-tested draws with the driver's switch on, against
  * nv50_ms_a2c_mask (docs/history/plans/transparency-aa-plan.md TA2; its comment
@@ -3848,6 +3853,430 @@ static void texture_tests(void)
     tm_device_drop(hw, dev, rt, z);
 }
 
+/* ------------------------------------------------------- volume textures
+ * volume_tests, `d3d8test volume` alone (hal32/design.md 18, "Volume
+ * textures"). A texel's colour is its place: in the 32-bit formats x, y
+ * and z + 64 * level, in the others one of eight full colours from all
+ * four (DXT: from its block), so every format shows it exactly. Tiles of
+ * 16x16 pixels are drawn 1:1, each at one r. */
+static IDirect3DVolumeTexture8 *g_vol, *g_vol2;
+static UINT g_vw, g_vh, g_vd, g_vl;     /* the volume's size; the level drawn */
+static D3DFORMAT g_vf;
+static BOOL g_vbox;                     /* the box written later is there */
+static UINT g_va;                       /* the address mode in W */
+
+static BOOL vol_dxt(D3DFORMAT f)
+{
+    return f == D3DFMT_DXT1 || f == D3DFMT_DXT2 || f == D3DFMT_DXT3 || f == D3DFMT_DXT4 || f == D3DFMT_DXT5;
+}
+static BOOL vol_32(D3DFORMAT f) { return f == D3DFMT_A8R8G8B8 || f == D3DFMT_X8R8G8B8; }
+
+static BOOL in_vbox(UINT l, UINT x, UINT y, UINT z) { return !l && x >= 4 && x < 12 && y >= 2 && y < 6 && z >= 3 && z < 6; }
+
+static DWORD vol_col(D3DFORMAT f, UINT l, UINT x, UINT y, UINT z)
+{
+    UINT k;
+    if (g_vbox && in_vbox(l, x, y, z)) return 0xFFFF00FF;
+    if (vol_32(f)) return 0xFF000000 | (x & 255) << 16 | (y & 255) << 8 | ((z + 64 * l) & 255);
+    if (vol_dxt(f)) { x /= 4; y /= 4; }
+    k = ((x ^ x >> 3) + 3 * (y ^ y >> 3) + 5 * (z ^ z >> 3) + 7 * l) & 7;
+    return 0xFF000000 | (k & 4 ? 0xFF0000 : 0) | (k & 2 ? 0xFF00 : 0) | (k & 1 ? 0xFF : 0);
+}
+
+static UINT vsize(UINT n, UINT l) { return n >> l ? n >> l : 1; }
+
+/* one level through LockBox, the whole of it or the box above */
+static BOOL vol_fill(IDirect3DVolumeTexture8 *t, D3DFORMAT f, UINT l, BOOL box)
+{
+    D3DLOCKED_BOX lb;
+    D3DBOX b;
+    UINT x, y, z, w = vsize(g_vw, l), h = vsize(g_vh, l), d = vsize(g_vd, l), x0 = 0, y0 = 0, z0 = 0;
+    if (box) {
+        b.Left = x0 = 4; b.Top = y0 = 2; b.Front = z0 = 3;
+        b.Right = 12; b.Bottom = 6; b.Back = 6;
+        w = 8; h = 4; d = 3;
+    }
+    if (FAILED(IDirect3DVolumeTexture8_LockBox(t, l, &lb, box ? &b : NULL, 0))) return FALSE;
+    if (vol_dxt(f)) { w = (w + 3) / 4; h = (h + 3) / 4; }
+    for (z = 0; z < d; z++)
+        for (y = 0; y < h; y++) {
+            BYTE *p = (BYTE *)lb.pBits + z * lb.SlicePitch + y * lb.RowPitch;
+            for (x = 0; x < w; x++) {
+                DWORD c = vol_dxt(f) ? vol_col(f, l, x * 4, y * 4, z) : vol_col(f, l, x0 + x, y0 + y, z0 + z);
+                if (vol_32(f)) ((DWORD *)p)[x] = c;
+                else if (f == D3DFMT_R5G6B5) ((WORD *)p)[x] = to565(c);
+                else if (f == D3DFMT_A1R5G5B5) ((WORD *)p)[x] = to1555(c);
+                else if (f == D3DFMT_A4R4G4B4) ((WORD *)p)[x] = to4444(c);
+                else {
+                    WORD *q = (WORD *)p + x * (f == D3DFMT_DXT1 ? 4 : 8);
+                    if (f != D3DFMT_DXT1) {
+                        q[0] = q[1] = q[2] = q[3] = 0xFFFF;
+                        if (f == D3DFMT_DXT4 || f == D3DFMT_DXT5) q[1] = q[2] = q[3] = 0;
+                        q += 4;
+                    }
+                    q[0] = q[1] = to565(c);
+                    q[2] = q[3] = 0;
+                }
+            }
+        }
+    IDirect3DVolumeTexture8_UnlockBox(t, l);
+    return TRUE;
+}
+
+static IDirect3DVolumeTexture8 *make_vol(D3DFORMAT f, UINT w, UINT h, UINT d, UINT levels, D3DPOOL pool, BOOL fill)
+{
+    IDirect3DVolumeTexture8 *t = NULL;
+    UINT l;
+    HRESULT hr = IDirect3DDevice8_CreateVolumeTexture(g_dev, w, h, d, levels, 0, f, pool, &t);
+    g_vw = w; g_vh = h; g_vd = d; g_vf = f; g_vl = 0;
+    if (FAILED(hr)) {
+        say("info: volume: CreateVolumeTexture %ux%ux%u, %u levels, format %lu, pool %lu: %08lx", w, h, d, levels, (DWORD)f,
+            (DWORD)pool, hr);
+        return NULL;
+    }
+    for (l = 0; fill && l < levels; l++)
+        if (!vol_fill(t, f, l, FALSE)) {
+            say("info: volume: LockBox of level %u failed", l);
+            IDirect3DVolumeTexture8_Release(t);
+            return NULL;
+        }
+    return t;
+}
+
+static void vol_stage(DWORD s, IDirect3DVolumeTexture8 *t, DWORD filter)
+{
+    ps_stage(s, (IDirect3DBaseTexture8 *)t, D3DTADDRESS_CLAMP);
+    IDirect3DDevice8_SetTextureStageState(g_dev, s, D3DTSS_ADDRESSW, D3DTADDRESS_CLAMP);
+    IDirect3DDevice8_SetTextureStageState(g_dev, s, D3DTSS_MAGFILTER, filter);
+    IDirect3DDevice8_SetTextureStageState(g_dev, s, D3DTSS_MINFILTER, filter);
+    IDirect3DDevice8_SetTextureStageState(g_dev, s, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(g_dev, s, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+}
+
+/* the texels from (tx, ty) of the level at r, 1:1, in tile `tile` */
+static void vol_tile(UINT tile, UINT tx, UINT ty, float r, UINT l)
+{
+    float tc[4][12];
+    UINT w = vsize(g_vw, l), h = vsize(g_vh, l), tw = w - tx < 16 ? w - tx : 16, th = h - ty < 16 ? h - ty : 16, k;
+    float x = (float)(tile % 8 * 16), y = (float)(tile / 8 * 16);
+    tc_2d(tc, 0, (float)tx / w, (float)ty / h, (float)(tx + tw) / w, (float)(ty + th) / h);
+    for (k = 0; k < 4; k++) tc[k][2] = r;
+    ps_quad(x - 0.5f, y - 0.5f, x + tw - 0.5f, y + th - 0.5f, 0xFFFFFFFF, 3, tc, FVF_T3);
+}
+
+static void vol_want(UINT tile, UINT tx, UINT ty, UINT z, UINT l)
+{
+    UINT x, y, w = vsize(g_vw, l), h = vsize(g_vh, l);
+    for (y = 0; y < 16 && ty + y < h; y++)
+        for (x = 0; x < 16 && tx + x < w; x++)
+            want[tile / 8 * 16 + y][tile % 8 * 16 + x] = vol_col(g_vf, l, tx + x, ty + y, z) & 0xFFFFFF;
+}
+
+/* up to 64 tiles: the slices of level g_vl at their centres, all of them or
+ * the first, the last and those between evenly, at the near and the far
+ * corner */
+static void scene_vol(void)
+{
+    UINT d = vsize(g_vd, g_vl), w = vsize(g_vw, g_vl), h = vsize(g_vh, g_vl), n = d < 32 ? d : 32, i, k;
+    want_fill(0x00202020);
+    vol_stage(0, g_vol, D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MIPFILTER, D3DTEXF_POINT);
+    for (k = 0; k < 2; k++)
+        for (i = 0; i < n; i++) {
+            UINT z = n < 2 ? 0 : i * (d - 1) / (n - 1), tx = k && w > 16 ? w - 16 : 0, ty = k && h > 16 ? h - 16 : 0;
+            vol_tile(k * 32 + i, tx, ty, ((float)z + 0.5f) / d, g_vl);
+            vol_want(k * 32 + i, tx, ty, z, g_vl);
+        }
+    ps_done(0);
+}
+
+/* LINEAR halfway between two slices: the mean of both */
+static void scene_vol_linear(void)
+{
+    UINT z, x, y;
+    want_fill(0x00202020);
+    vol_stage(0, g_vol, D3DTEXF_LINEAR);
+    for (z = 0; z + 1 < g_vd; z++) {
+        vol_tile(z, 0, 0, (float)(z + 1) / g_vd, 0);
+        for (y = 0; y < g_vh; y++)
+            for (x = 0; x < g_vw; x++) {
+                DWORD a = vol_col(g_vf, 0, x, y, z), b = vol_col(g_vf, 0, x, y, z + 1), c = 0, s;
+                for (s = 0; s < 24; s += 8) c |= (((a >> s & 255) + (b >> s & 255)) / 2) << s;
+                want[z / 8 * 16 + y][z % 8 * 16 + x] = c;
+            }
+    }
+    ps_done(0);
+}
+
+/* MIPFILTER LINEAR halfway between levels g_vl and g_vl + 1: level 0 drawn
+ * 1:1 has LOD 0, D3DTSS_MIPMAPLODBIAS makes it g_vl + 0.5, and the rule
+ * gives the mean of the nearest texel of both levels. How finely the
+ * hardware divides the way between two levels is left to it: volume_tests
+ * allows 1/32 of it, and one step of a 16-bit target. */
+static void scene_vol_mip(void)
+{
+    union { float f; DWORD u; } bias;
+    UINT z, x, y, l = g_vl;
+    want_fill(0x00202020);
+    vol_stage(0, g_vol, D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+    bias.f = (float)l + 0.5f;
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MIPMAPLODBIAS, bias.u);
+    for (z = 0; z < g_vd; z++) {
+        vol_tile(z, 0, 0, ((float)z + 0.5f) / g_vd, 0);
+        for (y = 0; y < g_vh; y++)
+            for (x = 0; x < g_vw; x++) {
+                DWORD a = vol_col(g_vf, l, x >> l, y >> l, z >> l), c = 0, s;
+                DWORD b = vol_col(g_vf, l + 1, x >> (l + 1), y >> (l + 1), z >> (l + 1));
+                for (s = 0; s < 24; s += 8) c |= (((a >> s & 255) + (b >> s & 255)) / 2) << s;
+                want[z / 8 * 16 + y][z % 8 * 16 + x] = c;
+            }
+    }
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MIPMAPLODBIAS, 0);
+    ps_done(0);
+}
+
+/* r from two volumes before the first slice to two behind the last */
+static void scene_vol_address(void)
+{
+    static const DWORD mode[3] = { D3DTADDRESS_WRAP, D3DTADDRESS_MIRROR, D3DTADDRESS_CLAMP };
+    int i, d = (int)g_vd;
+    want_fill(0x00202020);
+    vol_stage(0, g_vol, D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ADDRESSW, mode[g_va]);
+    for (i = 0; i < 5 * d && i < 64; i++) {
+        int k = i - 2 * d, m = ((k % (2 * d)) + 2 * d) % (2 * d);
+        int z = g_va == 0 ? m % d : g_va == 1 ? (m < d ? m : 2 * d - 1 - m) : k < 0 ? 0 : k >= d ? d - 1 : k;
+        vol_tile((UINT)i, 0, 0, ((float)k + 0.5f) / d, 0);
+        vol_want((UINT)i, 0, 0, (UINT)z, 0);
+    }
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ADDRESSW, D3DTADDRESS_WRAP);
+    ps_done(0);
+}
+
+/* c0 = red, c1 = green: x of one slice of the first volume, y of another
+ * slice of the second */
+#define FVF_T3T3 (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX2 | D3DFVF_TEXCOORDSIZE3(0) | D3DFVF_TEXCOORDSIZE3(1))
+static void scene_vol_ps(void)
+{
+    float tc[4][12];
+    UINT z, x, y, k;
+    want_fill(0x00202020);
+    g_psh = g_arg ? make_ps(ps_vol14, "ps_1_4: two volumes, texld from t0.xyz and t1.xyz")
+                  : make_ps(ps_vol2, "ps_1_1: two volumes, tex t0 and t1");
+    if (!g_psh) return;
+    vol_stage(0, g_vol, D3DTEXF_POINT);
+    vol_stage(1, g_vol2, D3DTEXF_POINT);
+    IDirect3DDevice8_SetPixelShader(g_dev, g_psh);
+    PSC(0, 1.0f, 0.0f, 1.0f, 0.0f);
+    PSC(1, 0.0f, 1.0f, 0.0f, 0.0f);
+    for (z = 0; z < g_vd; z++) {
+        UINT z2 = g_vd - 1 - z;
+        tc_2d(tc, 0, 0.0f, 0.0f, 1.0f, 1.0f);
+        tc_2d(tc, 3, 0.0f, 0.0f, 1.0f, 1.0f);
+        for (k = 0; k < 4; k++) { tc[k][2] = ((float)z + 0.5f) / g_vd; tc[k][5] = ((float)z2 + 0.5f) / g_vd; }
+        ps_quad((float)(z % 8 * 16) - 0.5f, (float)(z / 8 * 16) - 0.5f, (float)(z % 8 * 16 + g_vw) - 0.5f,
+                (float)(z / 8 * 16 + g_vh) - 0.5f, 0xFFFFFFFF, 6, tc, FVF_T3T3);
+        for (y = 0; y < g_vh; y++)
+            for (x = 0; x < g_vw; x++)
+                want[z / 8 * 16 + y][z % 8 * 16 + x] =
+                    (vol_col(g_vf, 0, x, y, z) & 0xFF00FF) | (vol_col(D3DFMT_R5G6B5, 0, x, y, z2) & 0x00FF00);
+    }
+    ps_done(g_psh);
+}
+
+/* one stage, one state: a volume, a cube, a 2D texture, the volume again */
+static void scene_vol_change(void)
+{
+    float tc[4][12];
+    UINT x, y;
+    want_fill(0x00202020);
+    vol_stage(0, g_vol, D3DTEXF_POINT);
+    vol_tile(0, 0, 0, 1.5f / g_vd, 0);
+    vol_want(0, 0, 0, 1, 0);
+    IDirect3DDevice8_SetTexture(g_dev, 0, (IDirect3DBaseTexture8 *)g_cube);
+    tc_const(tc, 0, 3, 0.0f, 1.0f, 0.0f, 0.0f);
+    ps_quad(15.5f, -0.5f, 31.5f, 15.5f, 0xFFFFFFFF, 3, tc, FVF_T3);
+    want_rect(16, 0, 32, 16, cube_col(2, 0) & 0xFFFFFF);
+    IDirect3DDevice8_SetTexture(g_dev, 0, (IDirect3DBaseTexture8 *)g_ltex);
+    tc_2d(tc, 0, 0.0f, 0.0f, 1.0f, 1.0f);
+    ps_quad(31.5f, -0.5f, 47.5f, 15.5f, 0xFFFFFFFF, 2, tc, FVF_T2);
+    for (y = 0; y < 16; y++)
+        for (x = 0; x < 16; x++) want[y][32 + x] = tx_checker(0, x / 4, y / 4) & 0xFFFFFF;
+    IDirect3DDevice8_SetTexture(g_dev, 0, (IDirect3DBaseTexture8 *)g_vol);
+    vol_tile(3, 0, 0, 5.5f / g_vd, 0);
+    vol_want(3, 0, 0, 5, 0);
+    ps_done(0);
+}
+
+/* 40 volumes of 2 MB each, then again from the last: more copies than the budget */
+#define VM_N 40
+static IDirect3DVolumeTexture8 *g_vm[VM_N];
+static void scene_vol_many(void)
+{
+    UINT i, k;
+    want_fill(0x00202020);
+    vol_stage(0, g_vm[0], D3DTEXF_POINT);
+    for (k = 0; k < 2; k++)
+        for (i = 0; i < VM_N; i++) {
+            UINT n = k ? VM_N - 1 - i : i;
+            IDirect3DDevice8_SetTexture(g_dev, 0, (IDirect3DBaseTexture8 *)g_vm[n]);
+            vol_tile(n, n, n, ((float)n + 0.5f) / g_vd, 0);
+            vol_want(n, n, n, n, 0);
+        }
+    ps_done(0);
+}
+
+static void volume_budget(void)
+{
+    IDirect3DDevice8 *main_dev = g_dev, *dev;
+    IDirect3DSurface8 *main_rt = g_rt, *main_z = g_z, *rt, *z;
+    HWND hw;
+    UINT i;
+    BOOL ok;
+    if (g_no_settings) return;
+    tm_budget(48);
+    ok = tm_device(&hw, &dev, &rt, &z);
+    check(ok, "volume: a device with the GPU's budget capped at 48 MB");
+    if (ok) {
+        g_dev = dev; g_rt = rt; g_z = z;
+        for (i = 0; i < VM_N && (g_vm[i] = make_vol(D3DFMT_A8R8G8B8, 64, 64, 128, 1, D3DPOOL_MANAGED, TRUE)) != NULL; i++)
+            ;
+        check(i == VM_N, "volume: %u volumes of 64x64x128 made (%u asked)", i, VM_N);
+        if (i == VM_N) run(scene_vol_many, "volume: 40 volumes (80 MB of copies in a 48 MB budget), there and back", 0);
+        while (i--) IDirect3DVolumeTexture8_Release(g_vm[i]);
+        g_dev = main_dev; g_rt = main_rt; g_z = main_z;
+    }
+    tm_device_drop(hw, dev, rt, z);
+    tm_budget(0);
+    ok = tm_device(&hw, &dev, &rt, &z);
+    check(ok, "volume: a device with the budget back");
+    tm_device_drop(hw, dev, rt, z);
+}
+
+static void volume_tests(void)
+{
+    static const struct { D3DFORMAT f; const char *n; } vf[] = {
+        { D3DFMT_A8R8G8B8, "A8R8G8B8" }, { D3DFMT_X8R8G8B8, "X8R8G8B8" }, { D3DFMT_R5G6B5, "R5G6B5" },
+        { D3DFMT_A1R5G5B5, "A1R5G5B5" }, { D3DFMT_A4R4G4B4, "A4R4G4B4" }, { D3DFMT_DXT1, "DXT1" }, { D3DFMT_DXT2, "DXT2" },
+        { D3DFMT_DXT3, "DXT3" }, { D3DFMT_DXT4, "DXT4" }, { D3DFMT_DXT5, "DXT5" } };
+    static const UINT vs[][3] = { { 4, 4, 64 }, { 64, 64, 64 }, { 2, 2, 2 }, { 1, 1, 8 }, { 128, 64, 32 }, { 256, 16, 4 },
+                                  { 512, 4, 2 }, { 8, 8, 512 } };
+    static const char *const an[3] = { "WRAP", "MIRROR", "CLAMP" };
+    D3DCAPS8 c;
+    char name[128];
+    UINT i, l;
+    D3DDISPLAYMODE dm;
+    IDirect3DDevice8_GetDeviceCaps(g_dev, &c);
+    say("info: volume: TextureCaps %08lx, filters %08lx, addressing %08lx, MaxVolumeExtent %lu", c.TextureCaps,
+        c.VolumeTextureFilterCaps, c.VolumeTextureAddressCaps, c.MaxVolumeExtent);
+    if (!(c.TextureCaps & D3DPTEXTURECAPS_VOLUMEMAP)) {
+        say("SKIP volume: not offered");
+        return;
+    }
+    IDirect3D8_GetAdapterDisplayMode(g_d3d, D3DADAPTER_DEFAULT, &dm);
+    g_vbox = FALSE;
+    for (i = 0; i < sizeof vf / sizeof vf[0]; i++) {
+        HRESULT hr = IDirect3D8_CheckDeviceFormat(g_d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, dm.Format, 0,
+                                                  D3DRTYPE_VOLUMETEXTURE, vf[i].f);
+        if (FAILED(hr)) { say("SKIP volume: %s is not offered", vf[i].n); continue; }
+        g_vol = make_vol(vf[i].f, 16, 8, 8, 4, D3DPOOL_MANAGED, TRUE);
+        check(g_vol != NULL, "volume: %s 16x8x8, 4 levels", vf[i].n);
+        if (!g_vol) continue;
+        for (g_vl = 0; g_vl < 4; g_vl++) {     /* DXT: levels 2 (4x2) and 3 (2x1) are smaller than a block */
+            wsprintfA(name, "volume: %s, every slice of level %u", vf[i].n, g_vl);
+            run(scene_vol, name, 0);
+        }
+        IDirect3DVolumeTexture8_Release(g_vol);
+    }
+    for (i = 0; i < sizeof vs / sizeof vs[0]; i++) {
+        for (l = 1; vs[i][0] >> l || vs[i][1] >> l; l++)    /* the runtime counts width and height only */
+            ;
+        g_vol = make_vol(D3DFMT_A8R8G8B8, vs[i][0], vs[i][1], vs[i][2], l, D3DPOOL_MANAGED, TRUE);
+        check(g_vol != NULL, "volume: %ux%ux%u, %u levels", vs[i][0], vs[i][1], vs[i][2], l);
+        if (!g_vol) continue;
+        for (g_vl = 0; g_vl < l; g_vl++) {
+            wsprintfA(name, "volume: %ux%ux%u, level %u", vs[i][0], vs[i][1], vs[i][2], g_vl);
+            run(scene_vol, name, 0);
+        }
+        IDirect3DVolumeTexture8_Release(g_vol);
+    }
+    if (c.RasterCaps & D3DPRASTERCAPS_MIPMAPLODBIAS) {
+        g_vol = make_vol(D3DFMT_R5G6B5, 16, 8, 8, 4, D3DPOOL_MANAGED, TRUE);
+        check(g_vol != NULL, "volume: R5G6B5 16x8x8, 4 levels, for MIPFILTER LINEAR");
+        for (g_vl = 0; g_vol && g_vl < 3; g_vl++) {
+            wsprintfA(name, "volume: MIPFILTER LINEAR halfway between levels %u and %u", g_vl, g_vl + 1);
+            run(scene_vol_mip, name, g_bpp == 32 ? 8 : 16);
+        }
+        if (g_vol) IDirect3DVolumeTexture8_Release(g_vol);
+    } else say("SKIP volume: MIPFILTER LINEAR: no MIPMAPLODBIAS offered");
+    g_vol = make_vol(D3DFMT_A8R8G8B8, 16, 8, 8, 1, D3DPOOL_MANAGED, TRUE);
+    g_vol2 = make_vol(D3DFMT_R5G6B5, 16, 8, 8, 1, D3DPOOL_MANAGED, TRUE);
+    g_vf = D3DFMT_A8R8G8B8;
+    g_cube = make_cube(D3DFMT_A8R8G8B8, 16);
+    g_ltex = make_tex(4, 4, 1, tx_checker);
+    check(g_vol && g_vol2 && g_cube && g_ltex, "volume: the textures of the next scenes");
+    if (g_vol && g_vol2 && g_cube && g_ltex) {
+        run(scene_vol_linear, "volume: LINEAR halfway between two slices", 1);
+        for (g_va = 0; g_va < 3; g_va++) {
+            wsprintfA(name, "volume: %s in W, r from -2 to 3", an[g_va]);
+            run(scene_vol_address, name, 0);
+        }
+        for (g_arg = 0; g_arg < 2; g_arg++)
+            run(scene_vol_ps, g_arg ? "volume: two in a ps 1.4" : "volume: two in a ps 1.1", 0);
+        run(scene_vol_change, "volume: a stage from a volume to a cube, to 2D and back", 0);
+        g_vbox = TRUE;
+        check(vol_fill(g_vol, D3DFMT_A8R8G8B8, 0, TRUE), "volume: LockBox of a box in the middle, managed");
+        run(scene_vol, "volume: the box written after the first draw", 0);
+        g_vbox = FALSE;
+    }
+    if (g_vol) IDirect3DVolumeTexture8_Release(g_vol);
+    if (g_vol2) IDirect3DVolumeTexture8_Release(g_vol2);
+    if (g_cube) IDirect3DCubeTexture8_Release(g_cube);
+    if (g_ltex) IDirect3DTexture8_Release(g_ltex);
+    g_cube = NULL;
+    g_ltex = NULL;
+    /* from system memory: all of it, then the dirty box only */
+    g_vol2 = make_vol(D3DFMT_A8R8G8B8, 16, 8, 8, 4, D3DPOOL_SYSTEMMEM, TRUE);
+    g_vol = make_vol(D3DFMT_A8R8G8B8, 16, 8, 8, 4, D3DPOOL_DEFAULT, FALSE);
+    check(g_vol && g_vol2, "volume: one in system memory, one in the default pool");
+    if (g_vol && g_vol2) {
+        HRESULT hr = IDirect3DDevice8_UpdateTexture(g_dev, (IDirect3DBaseTexture8 *)g_vol2, (IDirect3DBaseTexture8 *)g_vol);
+        check(SUCCEEDED(hr), "volume: UpdateTexture (%08lx)", hr);
+        for (g_vl = 0; g_vl < 4; g_vl++) {
+            wsprintfA(name, "volume: UpdateTexture, level %u", g_vl);
+            run(scene_vol, name, 0);
+        }
+        g_vl = 0;
+        g_vbox = TRUE;
+        check(vol_fill(g_vol2, D3DFMT_A8R8G8B8, 0, TRUE), "volume: LockBox of a box, system memory");
+        hr = IDirect3DDevice8_UpdateTexture(g_dev, (IDirect3DBaseTexture8 *)g_vol2, (IDirect3DBaseTexture8 *)g_vol);
+        check(SUCCEEDED(hr), "volume: UpdateTexture of the box (%08lx)", hr);
+        run(scene_vol, "volume: UpdateTexture of the box", 0);
+        g_vbox = FALSE;
+    }
+    if (g_vol) IDirect3DVolumeTexture8_Release(g_vol);
+    if (g_vol2) IDirect3DVolumeTexture8_Release(g_vol2);
+    g_vol = g_vol2 = NULL;
+    /* the only volumes whose locks reach the driver */
+    if (c.Caps2 & D3DCAPS2_DYNAMICTEXTURES) {
+        HRESULT hr = IDirect3DDevice8_CreateVolumeTexture(g_dev, 16, 8, 8, 1, D3DUSAGE_DYNAMIC, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT,
+                                                          &g_vol);
+        g_vw = 16; g_vh = g_vd = 8; g_vf = D3DFMT_A8R8G8B8; g_vl = 0;
+        check(SUCCEEDED(hr) && vol_fill(g_vol, g_vf, 0, FALSE), "volume: a dynamic one made and filled (%08lx)", hr);
+        if (g_vol) {
+            run(scene_vol, "volume: dynamic", 0);
+            g_vbox = TRUE;
+            check(vol_fill(g_vol, g_vf, 0, TRUE), "volume: LockBox of a box, dynamic");
+            run(scene_vol, "volume: dynamic, the box written", 0);
+            g_vbox = FALSE;
+            IDirect3DVolumeTexture8_Release(g_vol);
+            g_vol = NULL;
+        }
+    }
+    volume_budget();
+}
+
 /* ------------------------------------------------------------ runner */
 
 typedef void (*SCENE)(void);
@@ -4034,7 +4463,7 @@ static void caps_and_formats(D3DDISPLAYMODE *dm)
         { D3DFMT_D24S8, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, "D24S8 depth", TRUE },
         { D3DFMT_D24X8, D3DUSAGE_DEPTHSTENCIL, D3DRTYPE_SURFACE, "D24X8 depth", TRUE },
         { D3DFMT_L8, 0, D3DRTYPE_TEXTURE, "L8 texture (not offered)", FALSE },
-        { D3DFMT_A8R8G8B8, 0, D3DRTYPE_VOLUMETEXTURE, "volume texture (not offered)", FALSE },
+        { D3DFMT_A8R8G8B8, 0, D3DRTYPE_VOLUMETEXTURE, "A8R8G8B8 volume texture", TRUE },
         { D3DFMT_P8, 0, D3DRTYPE_TEXTURE, "P8 texture (only with PalTextures 2)", FALSE },
     };
     UINT i;
@@ -4091,6 +4520,7 @@ typedef IDirect3D8 *(WINAPI *CREATE8)(UINT);
 static void aniso_tests(void);
 static BOOL g_only_aniso;               /* "d3d8test aniso": the device, then aniso_tests() only */
 static BOOL g_only_limits;              /* "d3d8test limits": the device, then limit_tests() only */
+static BOOL g_only_volume;              /* "d3d8test volume": the device, then volume_tests() only */
 static BOOL g_only_textures;            /* "d3d8test textures": the device, then texture_tests() only */
 static BOOL g_no_settings;              /* "d3d8test draw": the driver's settings are not changed */
 static BOOL g_only_p8;                  /* "d3d8test p8" / "palprobe": the device, then p8_tests() only */
@@ -4560,6 +4990,10 @@ static void tests(void)
         limit_tests();
         goto out;
     }
+    if (g_only_volume) {
+        volume_tests();
+        goto out;
+    }
     if (g_only_textures) {
         texture_tests();
         goto out;
@@ -4672,6 +5106,7 @@ static void tests(void)
     }
     limit_tests();
     texture_tests();
+    volume_tests();
     aniso_tests();
     shader_tests();
     point_tests();
@@ -7165,6 +7600,13 @@ void WINAPI start(void)
     if (lstrlenA(cl) >= 6 && lstrcmpiA(cl + lstrlenA(cl) - 6, "limits") == 0) {
         say("start: limits (4096x4096 textures, MaxTextureRepeat, GetAvailableTextureMem)");
         g_only_limits = TRUE;
+        tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
+    if (lstrlenA(cl) >= 6 && lstrcmpiA(cl + lstrlenA(cl) - 6, "volume") == 0) {
+        say("start: volume (volume textures)");
+        g_only_volume = TRUE;
         tests();
         say("done: %d failure(s), %d known failure(s)", fails, fails_known);
         ExitProcess(fails != 0);

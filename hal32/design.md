@@ -1373,9 +1373,10 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   BUFFERBLT and the draw tokens act. SETPALETTE and UPDATEPALETTE keep
   P8 textures' palettes (section 18, "Paletted textures"). UPDATEPALETTE
   is sized as one structure and its entries whatever `wStateCount` says
-  (`d3d/paltab.h`). VOLUMEBLT, the patch tokens and
-  SETPRIORITY/SETTEXLOD/dirty rects are walked and logged but do
-  nothing: volume textures and patches are not offered. The runtimes send clears and render-target changes of every
+  (`d3d/paltab.h`). VOLUMEBLT copies volume textures (section 18,
+  "Volume textures"). The patch tokens and SETPRIORITY/SETTEXLOD/dirty
+  rects are walked and logged but do nothing: patches are not offered.
+  The runtimes send clears and render-target changes of every
   interface as tokens. The Clear, Clear2 and SetRenderTarget callbacks are
   registered but never called (`d3dtest entries`, 2026-11-17).
 - **Clears** (`d3d/hw.c d3dhw_clear`, `pushbuf/g3d.c g3d_clear`): each
@@ -1597,7 +1598,8 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
 - **Formats** as listed to the runtime: A8R8G8B8, X8R8G8B8, R5G6B5,
   A1R5G5B5, A4R4G4B4 (Mesa's TIC words for the matching gallium formats),
   DXT1-5, the bump formats V8U8, L6V5U5, X8L8V8U8, Q8W8V8U8 and
-  V16U16, and last P8 (before DX8, with `PalTextures`, below). No volume textures.
+  V16U16, and last P8 (before DX8, with `PalTextures`, below). Volume
+  textures: the RGB formats and DXT1-5 (below).
 - **DXT1-5** are listed as FourCC codes in DDHALINFO and as texture
   formats. The surfaces hold rows of 4x4 blocks packed one after the
   other (as applications copy them), and `lPitch` is the whole size
@@ -1669,6 +1671,29 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   is in the DX8 caps, which DirectX 9 reads too: one level, CLAMP, no
   DXT, render targets included. DX5 to DX7 programs do not see it. Backed
   by `d3d8test limits`.
+
+### Volume textures
+
+DX8 and DX9 programs only. A8R8G8B8, X8R8G8B8, R5G6B5, A1R5G5B5, A4R4G4B4
+and DXT1-5, powers of two up to 512 a side, mip levels, WRAP, MIRROR and
+CLAMP in the third direction. No anisotropic filtering, also when the
+driver's setting forces it, no border colour, no render targets. What the
+runtime sends is in `docs/ddi/runtime.md` 9. Backed by `d3d8test volume`.
+
+- **Memory** (`surface.c`): a level is one surface with its slices one
+  after the other. `SURFREC.depth` and `slice` keep their number and
+  size, and the runtime gets the size in `lSlicePitch`.
+- **Lock** of a box returns the address of the box's first texel
+  (`d3d/volume.h`). DirectDraw knows rectangles only.
+- **VOLUMEBLT** (`d3dtex_volume_blt`) is copied by the CPU like TEXBLT,
+  in every level both volumes have.
+- **The copy the card samples** has the block-linear 3D layout
+  (`g3d_tex_level3d`), and `upload` fills it slice by slice through the 2D
+  engine. A slice of a small level that does not start at a multiple of
+  256 bytes goes through the vertex ring, since the 2D engine takes no
+  other start.
+- `d3dtex_target` says `IR_TEX_3D`, which the pixel program's key
+  carries, so one shader has a program for each kind of texture.
 
 ### Paletted textures
 
@@ -2073,6 +2098,7 @@ lists). The backing tests of the less obvious ones:
 | 4096x4096 textures, MaxTextureRepeat 8192 | `d3d8test limits` |
 | READSCANLINE | `ddtest`'s flip check ("GetScanLine 0..h-1 seen") |
 | multisample types 2, 4, 8 | `d3d8test fsaa` |
+| volume textures, MaxVolumeExtent 512 | `d3d8test volume` |
 | L6V5U5 | `d3dtest bump`, `d3d8test` texbem |
 | P8 at the end of the DX5-7 list, ALPHAPALETTE, with `PalTextures` | `d3dtest pal`, `d3d8test p8`'s alpha palette |
 | `D3DFMT_P8` at the end of `fmt8`, a texture only, and ALPHAPALETTE in D3DCAPS8, with `PalTextures` 2 only | `d3d8test p8` |
@@ -2080,8 +2106,7 @@ lists). The backing tests of the less obvious ones:
 | DDCAPS2_FLIPNOVSYNC, FLIPINTERVAL, DX8 intervals | `ddtest vsync`, `d3d8test present` |
 | vs 1.1, ps 1.4 | `shader/tests` fixtures on the card, `d3d8test`'s shader scenes |
 
-Not reported: vertex blending, volume textures, A8P8 and paletted cube
-maps, W-buffering, COLORKEYBLEND, range fog, edge antialiasing. Overlays are
+Not reported: vertex blending, A8P8, paletted cube maps and volumes, W-buffering, COLORKEYBLEND, range fog, edge antialiasing. Overlays are
 not offered (DDOverlay reports none). GetScanLine on the VBE fallback
 with a digital output reports the panel's lines while the head's timing
 registers show a stale VGA timing (`docs/hw/display.md`), which nothing

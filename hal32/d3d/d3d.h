@@ -253,7 +253,7 @@ void tnl_lights(D3DCTX *c);                     /* enabled lights into c->ff */
 void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order, DWORD nvec);
 
 /* texture.c: textures (D3) */
-DWORD d3dtex_target(D3DCTX *c, DWORD stage);  /* IR_TEX_2D / IR_TEX_CUBE of the stage's texture, 0 = none */
+DWORD d3dtex_target(D3DCTX *c, DWORD stage);  /* IR_TEX_2D / _CUBE / _3D of the stage's texture, 0 = none */
 /* the stage's texture has a source colour key: its range for the pixel
  * program (ffconst.h FFPS_C_CKEY_LO / HI) */
 BOOL  d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4]);
@@ -269,6 +269,7 @@ void d3ddraw_vp_cleared(void);          /* draw.c: a Clear set VIEWPORT_HORIZ (h
 void d3ddraw_cb_reset(void);            /* draw.c: the constant buffers are new memory (d3dhw_ready) */
 void d3dtex_unbind(void);
 void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b);
+void d3dtex_volume_blt(D3DCTX *c, const D3DHAL_DP2VOLUMEBLT *b);
 
 /* dp2.c: DrawPrimitives2 and the other per-context calls */
 DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d);
@@ -294,6 +295,8 @@ void d3d_read_ps_debug(void);           /* context.c */
 /* The largest point the hardware draws: Mesa nv50_screen.c max_point_size
  * 64. Caps MaxPointSize (init.c); every size is clamped to it (draw.c). */
 #define D3D_MAX_POINT_SIZE 64.0f
+
+#define D3D_MAX_VOLUME 512u             /* a volume texture's side, MaxVolumeExtent */
 
 /* Pre-DX7 contexts' geometry moves up and left by this much of a pixel
  * (draw.c emit_viewport): a texel's edge on a pixel centre, which the

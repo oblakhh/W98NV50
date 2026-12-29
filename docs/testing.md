@@ -788,7 +788,11 @@ column at the full colour), ZBIAS, limits (4096x4096 textures,
 MaxTextureRepeat, textures and render target textures whose sizes are no
 powers of two, in 32 and 16 bits), many textures (3000 live ones drawn
 twice, more than the 2046 TIC entries, and 64 MB of texture copies in a
-GPU budget capped at 48 MB), point sprites, Present rates, a lockable back buffer read
+GPU budget capped at 48 MB), volume textures (every slice and level of
+each format and of extreme sizes, filtering between slices and between
+mip levels, addressing in the third direction, LockBox, UpdateTexture,
+two volumes in a shader, more of them than the
+budget holds), point sprites, Present rates, a lockable back buffer read
 every frame into a texture at 1024x768x32 (the locks' pixels and
 rectangle, writes through a lock kept, frames a second with READONLY
 and with writable locks), Max Payne 2's logo videos (six textures given
@@ -1613,10 +1617,8 @@ What is most likely to differ on real hardware is listed in
 ## 8. What a good run looks like
 
 A run passes with 0 failures, whatever its count. The counts tell you
-that it was complete. They are those of version 0.13.0 and grow when
-checks are added. They were the same on the GeForce GTS 250 and the
-8800 GT. Older runs are in
-[history/test-records-2026-12.md](history/test-records-2026-12.md).
+that it was complete, and they grow when checks are added. Older runs
+are in [history/test-records-2026-12.md](history/test-records-2026-12.md).
 
 ### 8.1 On the host and on the card
 
@@ -1642,15 +1644,16 @@ has a FAULT or an `[E]` line.
 
 | Program | What it gives |
 | --- | --- |
-| `ddtest` | 281 lines |
-| `d3dtest` | 355 lines |
-| `d3dtest legacy` | 162 lines |
-| `d3dtest fog`, `zundef` | 27 and 5 lines |
+| `ddtest` | 354 lines |
+| `d3dtest` | 363 lines |
+| `d3dtest legacy` | 166 lines |
+| `d3dtest fog`, `zundef` | 35 and 5 lines |
 | `d3dtest pal`, `backfill` | 215 and 46 lines |
 | `d3dtest palanim` | 11 lines, less than 4 ms more a frame with the palette changed every frame |
-| `d3d8test` | 407 lines, 0 known failures |
+| `d3d8test` | 681 lines, 0 known failures |
 | `d3d8test fsaa` | 174 lines |
 | `d3d8test p8` | 56 lines |
+| `d3d8test volume` | 171 lines |
 | `d3d8test textures`, `trails`, `video`, `stale` | 47, 12, 14 and 21 lines |
 | `gammatest` | 341 lines, 0 skips |
 | `gltest` | 7790 checks |

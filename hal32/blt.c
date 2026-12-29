@@ -331,6 +331,21 @@ void blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, 
     st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
 }
 
+void blt_copy_slice(u64 dst, DWORD dst_tm, DWORD depth, u64 src, DWORD src_pitch, DWORD w, DWORD h, DWORD fmt)
+{
+    if (!pb_space(PB(), PB_NV50_2D_OPERATION_WORDS + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_COLOR_KEY_WORDS +
+                          PB_NV50_2D_BLIT_WORDS)) {
+        give_up("no ring space");
+        return;
+    }
+    pb_nv50_2d_operation(PB(), NV50_2D_OPERATION_SRCCOPY, 0);
+    pb_nv50_2d_color_key(PB(), 0, 0, 0);
+    pb_nv50_2d_surface_tiled3d(PB(), 0, dst, dst_tm, depth, 0, w, h, fmt);
+    pb_nv50_2d_surface(PB(), 1, src, src_pitch, w, h, fmt);
+    pb_nv50_2d_blit(PB(), 0, 0, w, h, 0, 0);
+    st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
+}
+
 void blt_black(u64 dst, DWORD pitch, DWORD w, DWORD h, DWORD bpp)
 {
     if (!pb_space(PB(), PB_NV50_2D_OPERATION_WORDS + PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_FILL_WORDS)) {

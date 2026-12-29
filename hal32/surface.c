@@ -12,6 +12,7 @@
  */
 #include "hal.h"
 #include "d3d/d3d.h"
+#include "d3d/volume.h"
 #include "msaa.h"
 #include "hw/nv50_defs.h"
 
@@ -385,12 +386,22 @@ static DWORD ms_app_of(LPDDRAWI_DDRAWSURFACE_LCL s)
     return s->lpSurfMore ? s->lpSurfMore->ddsCapsEx.dwCaps3 & DDSCAPS3_MULTISAMPLE_MASK : 0;
 }
 
+/* a volume texture's level: DDSCAPS2_VOLUME, the slices in dwCaps4's low
+ * word (dwVolumeDepth) */
+DWORD vol_depth(LPDDRAWI_DDRAWSURFACE_LCL s)
+{
+    DWORD d;
+    if (!s->lpSurfMore || !(s->lpSurfMore->ddsCapsEx.dwCaps2 & DDSCAPS2_VOLUME)) return 0;
+    d = s->lpSurfMore->ddsCapsEx.dwCaps4 & 0xFFFF;
+    return d ? d : 1;
+}
+
 static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
 {
     LPDDRAWI_DDRAWSURFACE_GBL g = s->lpGbl;
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out, zout;
-    DWORD i, pitch, e, rows = g->wHeight, ms_app = ms_app_of(s), ms = 1, zc, zin_kind = 0;
+    DWORD i, pitch, e, rows = g->wHeight, ms_app = ms_app_of(s), ms = 1, zc, zin_kind = 0, depth = vol_depth(s);
     BOOL zeta = (s->ddsCaps.dwCaps & DDSCAPS_ZBUFFER) != 0, stencil = FALSE, sys = FALSE;
     for (i = 0; i < MAX_SURFACES && surfs[i].handle; i++)
         ;
@@ -419,7 +430,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
         in.memtype = nv50_ms_kind(stencil ? NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 : NV_G80_STORAGE_TYPE_Z32_MS1,
                                   stencil ? 64 : 32, ms);
     }
-    in.size = (u64)pitch * rows;
+    in.size = (u64)pitch * rows * (depth ? depth : 1);
     if (hal_pal_on && !zeta && bpp == 8 && (s->ddsCaps.dwCaps & DDSCAPS_TEXTURE) &&
         (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_PALETTEINDEXED8)) {
         /* a P8 texture's indices: system memory, which the CPU reads
@@ -508,6 +519,13 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     surfs[i].pitch = pitch;
     surfs[i].width = g->wWidth;
     surfs[i].height = g->wHeight;
+    if (depth) {                        /* the slices one after the other; the runtime hands lSlicePitch on */
+        surfs[i].depth = depth;
+        surfs[i].slice = pitch * rows;
+        g->lSlicePitch = (LONG)(pitch * rows);
+        D3D_LOG("CreateSurface: volume level %lux%lux%lu, %lu bpp, slice %lu", (DWORD)g->wWidth, (DWORD)g->wHeight, depth, bpp,
+                pitch * rows);
+    }
     surfs[i].bpp = bpp;
     surfs[i].alpha = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_ALPHAPIXELS);
     surfs[i].zeta = zeta;
@@ -871,6 +889,26 @@ static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
         }
     }
     if (!r || (r->window && r->win_off < blk->cur.pitch * blk->cur.height)) wait_gdi();
+    if (r && r->depth && d->bHasRect) {
+        struct vol_level v;             /* a box packed into the rectangle, without a flag that says so: its
+                                         * address from here (d3d8test volume with dynamic textures) */
+        DWORD off;
+        v.w = r->width;
+        v.h = r->height;
+        v.d = r->depth;
+        v.side = r->fourcc ? 4 : 1;     /* DXT: blocks of 4x4 texels */
+        v.bpb = r->bpp * v.side * v.side / 8;
+        v.pitch = r->pitch;
+        v.slice = r->slice;
+        off = vol_lock_offset(&v, (DWORD)d->rArea.left, (DWORD)d->rArea.top, (DWORD)d->rArea.right, (DWORD)d->rArea.bottom);
+        if (off == ~0ul) {
+            d->ddRVal = DDERR_INVALIDRECT;
+            return DDHAL_DRIVER_HANDLED;
+        }
+        d->lpSurfData = (LPVOID)(d->lpDDSurface->lpGbl->fpVidMem + off);
+        d->ddRVal = DD_OK;
+        return DDHAL_DRIVER_HANDLED;
+    }
     return DDHAL_DRIVER_NOTHANDLED;
 }
 

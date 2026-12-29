@@ -378,6 +378,23 @@ stretch of a session's log, with the HAL's line "Lock of a 1024x768
 render target ... through a copy in system memory (3072 KB)" (a
 GeForce GTS 250, 2026-12-18).
 
+### Halo: Combat Evolved (1.0.10)
+
+A DirectX 9 game that draws with vs 1.1 and ps 1.1 to 1.4 here. It plays
+at 1024x768 with every setting up, 55 frames a second on average on the
+test PC (2026-12-29).
+
+- **At start** it makes a render target texture of the screen's size.
+  Without `D3DPTEXTURECAPS_NONPOW2CONDITIONAL` it stops with "video
+  driver is known to have serious issues".
+- **Dynamic lights** (gunfire on a wall) use a cube map and a volume
+  texture next to two 2D ones, **energy shields** two volumes of noise.
+  Without volume textures it leaves those stages empty.
+- **`config.txt`** in its folder has rules by card and driver version.
+  The card falls under NVIDIA's unknown ones, and a version below
+  NVIDIA's 4.14.10.4467 brings workarounds for old drivers. It runs with
+  the file as shipped.
+
 ### Homeworld demo
 
 Relic, 1999. It starts on its software renderer. OpenGL and Direct3D are
@@ -1531,9 +1548,9 @@ HAL device unless noted.
 
 ### DirectX 8.1 SDK: Direct3D samples
 
-All 34 run, every one on the HAL but VolumeTexture and RTPatch, which
-offer the reference rasterizer for features not advertised (the VM,
-2026-11-07 to 2026-12-03), the SDK's prebuilt samples on their
+All 34 run, every one on the HAL but RTPatch, which offers the
+reference rasterizer for patches, not advertised (the VM, 2026-11-07 to
+2026-12-29), the SDK's prebuilt samples on their
 default windowed 400x300x32 device.
 
 - **CD3DFont** (in every sample) records a state block and applies two
@@ -1553,8 +1570,8 @@ default windowed 400x300x32 device.
   and draw what they say).
 - **VolumeFog** needs A8R8G8B8 as a render-target format.
 - **EnhancedMesh** without tessellation (N-patches not advertised).
-  **VolumeTexture** and **RTPatch**: volume textures and patches not
-  advertised.
+  **RTPatch**: patches not advertised.
+- **VolumeTexture** on "HAL (hw vp)": the stack of coloured slices.
 
 ### DirectX 9 SDK samples
 

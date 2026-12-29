@@ -53,6 +53,7 @@
 #include "ir/ir.h"
 #include "d3d/texconv.h"
 #include "d3d/texmap.h"
+#include "d3d/volume.h"
 #include "g3d_pal.h"
 
 #define MAX_TEX    HAL_MAX_SURFACES     /* each texture has a surface of its own: never the first to run out */
@@ -85,6 +86,7 @@ typedef char texmap_numbers[(TM_ADDR_WRAP == D3DTADDRESS_WRAP && TM_ADDR_MIRROR 
 typedef struct {
     SURFREC *lvl[MAX_LEVELS];           /* face 0 (2D: the texture); lvl[0] == NULL: a free record */
     DWORD nlvl, nface, fmt;
+    DWORD depth;                        /* a volume: level 0's slices, 0 = not one */
     DWORD cube;                         /* faces 1..5: cubes[cube - 1], 0 = none */
     DWORD bo, bytes;                    /* the copy's BO and its size (counted in vid_gpu_used); 0 = no copy */
     u64   gpu;
@@ -127,6 +129,7 @@ static const struct g3d_tex_fmt *hw_fmt(const TEX *t) { return &g3d_tex_fmts[fmt
  * in a face, tile mode, size in blocks and pitch */
 static DWORD level(const TEX *t, DWORD l, struct g3d_tex_level *lv)
 {
+    if (t->depth) return g3d_tex_level3d(hw_fmt(t), LVL(t, 0, 0)->width, LVL(t, 0, 0)->height, t->depth, l, lv);
     return g3d_tex_level(hw_fmt(t), LVL(t, 0, 0)->width, LVL(t, 0, 0)->height, l, lv);
 }
 
@@ -172,14 +175,20 @@ static DWORD format_of(LPDDRAWI_DDRAWSURFACE_LCL s, const SURFREC *r)
     return NFMT;
 }
 
+/* a level's texels (a volume's narrow end gets smaller in depth only) */
+static DWORD level_texels(LPDDRAWI_DDRAWSURFACE_LCL s)
+{
+    DWORD d = vol_depth(s);
+    return (DWORD)s->lpGbl->wWidth * s->lpGbl->wHeight * (d ? d : 1);
+}
+
 /* the next smaller mip level DirectDraw attached to s */
 static LPDDRAWI_DDRAWSURFACE_LCL next_level(LPDDRAWI_DDRAWSURFACE_LCL s)
 {
     LPATTACHLIST a;
     for (a = s->lpAttachList; a; a = a->lpLink)
         if (a->lpAttached && a->lpAttached != s && (a->lpAttached->ddsCaps.dwCaps & DDSCAPS_MIPMAP) &&
-            (DWORD)a->lpAttached->lpGbl->wWidth * a->lpAttached->lpGbl->wHeight <
-                (DWORD)s->lpGbl->wWidth * s->lpGbl->wHeight)
+            level_texels(a->lpAttached) < level_texels(s))
             return a->lpAttached;
     return NULL;
 }
@@ -370,7 +379,8 @@ static void tic_write(DWORD entry, const TEX *t)
     level(t, 0, &l0);
     d.tic0 = hw_fmt(t)->tic0;
     d.addr = t->gpu;
-    d.target = t->nface == 6 ? G3D_TEX_CUBE : G3D_TEX_2D;
+    d.target = t->depth ? G3D_TEX_3D : t->nface == 6 ? G3D_TEX_CUBE : G3D_TEX_2D;
+    d.depth = t->depth;
     d.tile_mode = l0.tile_mode;
     d.width = LVL(t, 0, 0)->width;
     d.height = LVL(t, 0, 0)->height;
@@ -434,7 +444,8 @@ static BOOL copy_make(TEX *t)
     SURFREC *top = LVL(t, 0, 0);
     DWORD e, k, l, tries;
     ZeroMemory(&in, sizeof in);
-    in.size = (g3d_tex_size(hw_fmt(t), top->width, top->height, t->nlvl, t->nface) + 4095) & ~4095ul;
+    in.size = ((t->depth ? g3d_tex_size3d(hw_fmt(t), top->width, top->height, t->depth, t->nlvl)
+                         : g3d_tex_size(hw_fmt(t), top->width, top->height, t->nlvl, t->nface)) + 4095) & ~4095ul;
     in.align = 4096;
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.layout = NV50_BO_LAYOUT_BLOCK;
@@ -493,15 +504,24 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
     t = &tex[i];
     ZeroMemory(t, sizeof *t);
     t->fmt = f;
+    t->depth = top->depth;
+    if (t->depth && (fmts[f].conv || is_cube(s))) {     /* never offered (init.c fmt8) */
+        ZeroMemory(t, sizeof *t);
+        if (tf_first(TF_FORMAT)) hal_log(TF_LOG "%lux%lux%lu %s: not a volume texture's format", top->width, top->height,
+                                         top->depth, fmts[f].name);
+        return NULL;
+    }
     /* the levels, as long as each is a surface of ours with the size
      * Mesa's layout gives it (u_minify) */
     while (l && t->nlvl < MAX_LEVELS) {
         SURFREC *r = surf_of(l->lpGbl);
-        DWORD want_w = top->width >> t->nlvl, want_h = top->height >> t->nlvl;
+        DWORD want_w = top->width >> t->nlvl, want_h = top->height >> t->nlvl,
+              want_d = top->depth >> t->nlvl;
         if (!want_w) want_w = 1;
+        if (top->depth && !want_d) want_d = 1;
         if (!want_h) want_h = 1;
         if (!r || r->zeta || r->bpp != top->bpp || r->fourcc != top->fourcc || r->width != want_w ||
-            r->height != want_h ||
+            r->height != want_h || r->depth != want_d ||
             (r->tex_slot && r->tex_slot != i + 1)) {
             static DWORD n_cut;
             if (r && t->nlvl && r->tex_slot && r->tex_slot != i + 1 && n_cut++ < 16)
@@ -629,12 +649,12 @@ static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl)
 }
 
 /* the stage's texture as the 3D engine samples it (made here): IR_TEX_2D,
- * IR_TEX_CUBE, or 0 for none */
+ * IR_TEX_CUBE, IR_TEX_3D, or 0 for none */
 DWORD d3dtex_target(D3DCTX *c, DWORD stage)
 {
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
     TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl) : NULL;
-    return !t ? 0 : t->nface == 6 ? IR_TEX_CUBE : IR_TEX_2D;
+    return !t ? 0 : t->depth ? IR_TEX_3D : t->nface == 6 ? IR_TEX_CUBE : IR_TEX_2D;
 }
 
 /* Colour keying (D3DRENDERSTATE_COLORKEYENABLE, shader/frontend/design.md
@@ -725,7 +745,7 @@ BOOL d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4])
  * as CLAMP_TO_EDGE"). The driver's settings may force anisotropic
  * filtering (api.h settings.aniso, texmap.h), read through hal_settings,
  * so a change reaches a running game within HAL_SETTINGS_MS. */
-static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg, BOOL cube)
+static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg, BOOL cube, BOOL volume)
 {
     const DWORD *s = c->ts[stage];
     struct texmap_ts in;
@@ -743,7 +763,8 @@ static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg, BOOL cube)
     in.max_mip_level = s[D3DTSS_MAXMIPLEVEL];
     in.border = s[D3DTSS_BORDERCOLOR];
     texmap_sampler(&g, &in, (dbg & D3D_PSDBG_POINT) != 0, (dbg & D3D_PSDBG_CLAMP) != 0, cube,
-                   hal_settings(FALSE)->aniso);
+                   volume ? 0 : hal_settings(FALSE)->aniso);
+    if (volume) g.max_aniso = 1;        /* not offered for them (caps8) */
     g3d_tsc_entry(k, &g);
     for (i = 0; i < n_tsc; i++)
         if (!memcmp(tsc_tab[i], k, sizeof k)) return i;
@@ -851,6 +872,67 @@ void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b)
     }
 }
 
+/* D3DDP2OP_VOLUMEBLT (UpdateTexture of a volume, and the runtime's own
+ * copy of a managed one): a box of the source volume to a corner of the
+ * destination, in every mip level both have, by the CPU like TEXBLT. */
+void d3dtex_volume_blt(D3DCTX *c, const D3DHAL_DP2VOLUMEBLT *b)
+{
+    LPDDRAWI_DDRAWSURFACE_LCL dst = b->dwDDDestSurface ? d3d_surface(c->ddlcl, b->dwDDDestSurface) : NULL,
+                              src = b->dwDDSrcSurface ? d3d_surface(c->ddlcl, b->dwDDSrcSurface) : NULL;
+    struct vol_copy v;
+    DWORD lv;
+    static DWORD n_lost;
+    flush_needed = TRUE;                /* the copy writes texels the cache may hold */
+    if (!b->dwDDDestSurface) return;
+    v.x0 = b->srcBox.Left;
+    v.y0 = b->srcBox.Top;
+    v.z0 = b->srcBox.Front;
+    v.x1 = b->srcBox.Right;
+    v.y1 = b->srcBox.Bottom;
+    v.z1 = b->srcBox.Back;
+    v.x = b->dwDestX;
+    v.y = b->dwDestY;
+    v.z = b->dwDestZ;
+    D3D_LOG("VOLUMEBLT: handle %lu to handle %lu, box %lu,%lu,%lu - %lu,%lu,%lu to %lu,%lu,%lu", b->dwDDSrcSurface,
+            b->dwDDDestSurface, (DWORD)v.x0, (DWORD)v.y0, (DWORD)v.z0, (DWORD)v.x1, (DWORD)v.y1, (DWORD)v.z1, (DWORD)v.x,
+            (DWORD)v.y, (DWORD)v.z);
+    if (!dst || !src || !vol_depth(dst) || !vol_depth(src)) {
+        if (n_lost++ < 8)
+            hal_log("ctx %lu: VOLUMEBLT from handle %lu to handle %lu: no such volume, not copied", c->id, b->dwDDSrcSurface,
+                    b->dwDDDestSurface);
+        return;
+    }
+    for (lv = 0; dst && src && lv < MAX_LEVELS; lv++) {
+        struct vol_level s, t;
+        BYTE *sp, *dp;
+        DWORD sbpb, dbpb, sbw, dbw, spitch, dpitch, row, rows, y, z;
+        u32 w, h, d;
+        SURFREC *sr = surf_of(src->lpGbl), *dr = surf_of(dst->lpGbl);
+        if (!texels(src, &sp, &spitch, &sbpb, &sbw) || !texels(dst, &dp, &dpitch, &dbpb, &dbw) || sbpb != dbpb || sbw != dbw)
+            break;
+        s.w = src->lpGbl->wWidth;
+        s.h = src->lpGbl->wHeight;
+        s.d = vol_depth(src);
+        s.slice = sr ? sr->slice : (DWORD)src->lpGbl->lSlicePitch;
+        t.w = dst->lpGbl->wWidth;
+        t.h = dst->lpGbl->wHeight;
+        t.d = vol_depth(dst);
+        t.slice = dr ? dr->slice : (DWORD)dst->lpGbl->lSlicePitch;
+        if (!vol_clip(&v, &s, &t, &w, &h, &d)) break;
+        row = (w + sbw - 1) / sbw * sbpb;
+        rows = (h + sbw - 1) / sbw;
+        PROF_BYTES(PB_CPUCOPY, row * rows * d);
+        for (z = 0; z < d; z++)
+            for (y = 0; y < rows; y++)
+                CopyMemory(dp + (v.z + z) * t.slice + (v.y / dbw + y) * dpitch + v.x / dbw * dbpb,
+                           sp + (v.z0 + z) * s.slice + (v.y0 / sbw + y) * spitch + v.x0 / sbw * sbpb, row);
+        if (dr) dr->cpu_written = TRUE;
+        vol_next(&v);
+        dst = next_level(dst);
+        src = next_level(src);
+    }
+}
+
 /* A level whose copy is not its texels (CONV_L6V5U5, CONV_P8): the CPU
  * converts the surface's rows into the vertex ring, in bands of at most
  * CONV_BAND bytes, and the 2D engine copies each band into its rows of
@@ -908,6 +990,26 @@ static void upload(TEX *t, DWORD k, DWORD l, const u32 *pal)
         upload_conv(t, r, &lv, off, pal);
         return;
     }
+    if (r->depth) {                     /* a volume: slice by slice */
+        DWORD y, z, aligned = (row + 63) & ~63ul;
+        PROF_COUNT(PK_TEXUP, 1);
+        PROF_BYTES(PB_GPUCOPY, row * rows * r->depth);
+        for (z = 0; z < r->depth; z++) {
+            BOOL ring = pitch % 64 || (z * r->slice) % 256;     /* packed DXT rows, or a start the 2D engine does not take */
+            src = r->gpu + z * r->slice;
+            if (ring) {
+                BYTE *dst = d3dhw_ring(aligned * rows + 256, &src);
+                if (!dst) return;
+                dst += (DWORD)((256 - (src & 255)) & 255);
+                src = (src + 255) & ~(u64)255;
+                for (y = 0; y < rows; y++)
+                    CopyMemory(dst + y * aligned, (const BYTE *)r->cpu + z * r->slice + y * pitch, row);
+            }
+            blt_copy_slice(t->gpu + off + g3d_tex_zslice(&lv, z), tm, lv.depth, src, ring ? aligned : pitch,
+                           row / f->cpb, rows, f->copy);
+        }
+        return;
+    }
     if (pitch % 64) {                   /* rows the 2D engine does not take: realigned by the CPU */
         DWORD y, aligned = (row + 63) & ~63ul;
         BYTE *dst = d3dhw_ring(aligned * rows + 256, &src);
@@ -950,7 +1052,7 @@ static void bind_null(D3DCTX *c, DWORD stage, DWORD dbg)
         null_tic = TRUE;
         flush_needed = TRUE;
     }
-    tsc = sampler(c, stage, dbg, TRUE); /* clamped: a border colour never shows */
+    tsc = sampler(c, stage, dbg, TRUE, FALSE); /* clamped: a border colour never shows */
     if (flush_needed) {
         g3d_tex_flush(chan_pb());
         PROF_COUNT(PK_TEXFLUSH, 1);
@@ -1030,7 +1132,7 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
         }
         flush_needed = TRUE;
     }
-    tsc = sampler(c, stage, dbg, t->nface == 6);
+    tsc = sampler(c, stage, dbg, t->nface == 6, t->depth != 0);
     if (flush_needed) {
         g3d_tex_flush(chan_pb());
         PROF_COUNT(PK_TEXFLUSH, 1);

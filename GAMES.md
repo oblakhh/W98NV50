@@ -45,6 +45,7 @@ GLQuake                      | 1997 | OpenGL 1.1          | 0.13.0 | works
 Grand Theft Auto III         | 2002 | DirectX 8           | 0.13.0 | works
 Gunman Chronicles            | 2000 | DirectX 6, OpenGL   | 0.13.0 | works
 Half-Life: Uplink            | 1999 | DirectX 6, OpenGL   | 0.14.0 | works
+Halo: Combat Evolved         | 2003 | DirectX 9           | 0.14.2 | works
 IL-2 Sturmovik demo          | 2001 | OpenGL 1.1          | 0.10.0 | works
 Incoming demo                | 1998 | DirectX 5           | 0.14.0 | works
 Jedi Knight II demo          | 2002 | OpenGL 1.1          | 0.10.0 | works
@@ -74,7 +75,7 @@ Tribes 2                     | 2001 | OpenGL 1.1          | 0.10.0 | works
 Unreal Special Edition demo  | 1998 | Glide by a wrapper  | 0.13.0 | works
 Unreal Tournament            | 1999 | DirectX 7, OpenGL   | 0.13.0 | works
 Unreal Tournament 2003 demo  | 2002 | DirectX 8.1, OpenGL | 0.14.0 | works
-Unreal Tournament 2004 demo  | 2004 | DirectX 8.1, OpenGL | 0.14.0 | works
+Unreal Tournament 2004 demo  | 2004 | DirectX 8.1, OpenGL | 0.14.2 | works
 
 ### Benchmarks and demos
 
@@ -109,9 +110,8 @@ Wolfenstein 3D             | 1992 | DOS VGA  | 0.10.0 | works
 - **3DMark2001 SE**: the thin dark lines near the horizon of the
   Advanced Pixel Shader test are the benchmark's own. Other cards show
   them too.
-- **DirectX 8.1 SDK samples**: VolumeTexture and RTPatch need features
-  the driver does not offer and switch to Microsoft's reference
-  renderer.
+- **DirectX 8.1 SDK samples**: RTPatch needs a feature the driver does
+  not offer and switches to Microsoft's reference renderer.
 - **Driver demo**: with antialiasing on and V-sync off, black bands
   show. Give the game its own settings on the Games tab, with V-sync
   "Always on".
